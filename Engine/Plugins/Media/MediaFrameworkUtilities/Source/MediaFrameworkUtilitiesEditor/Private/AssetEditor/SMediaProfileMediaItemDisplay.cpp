@@ -1031,13 +1031,6 @@ void SMediaProfileMediaOutputDisplay::SetInvertAlphaChannelMask(bool bInInvertAl
 	if (TSharedPtr<SMediaCaptureImageBase> CaptureImageWidget = StaticCastSharedPtr<SMediaCaptureImageBase>(ImageWidget))
 	{
 		CaptureImageWidget->SetAlphaInverted(bInInvertAlphaChannelMask);
-
-		if (!bInInvertAlphaChannelMask && RenderTargetOutputInfoIndex == INDEX_NONE)
-		{
-			// For viewports, automatically disable the checkerboard if the alpha is set to non-inverted match the behavior
-			// of the level editor viewport RGBA feature.
-			SetDrawAlphaBlendedCheckerboard(false);
-		}
 	}
 }
 
@@ -1053,10 +1046,14 @@ void SMediaProfileMediaOutputDisplay::SetDrawAlphaBlendedCheckerboard(bool bInDr
 
 bool SMediaProfileMediaOutputDisplay::IsDrawAlphaBlendedCheckerboardEnabled() const
 {
-	// For viewports, don't allow checkerboard to be enabled if the alpha is not inverted to match the behavior
-	// of the level editor viewport RGBA feature. Allow it for render targets since render targets may have
-	// a standard alpha content instead of scene color
-	return RenderTargetOutputInfoIndex != INDEX_NONE ? true : GetInvertAlphaChannelMask();
+	// UE-354997: Don't allow alpha blended checkerboards for media outputs for now as they can inadvertently be passed to the media output stream
+	return false;
+}
+
+bool SMediaProfileMediaOutputDisplay::CanShowAlphaCheckerboard() const
+{
+	// UE-354997: Don't allow alpha blended checkerboards for media outputs for now as they can inadvertently be passed to the media output stream
+	return false;
 }
 
 void SMediaProfileMediaOutputDisplay::AddToolbarEntries(FToolMenuSection& Section)

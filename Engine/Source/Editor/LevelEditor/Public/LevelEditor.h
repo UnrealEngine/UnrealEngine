@@ -339,6 +339,10 @@ public:
 	/** Delegate used to capture skeletal meshes to single-frame animations when 'keeping simulation changes' */
 	DECLARE_DELEGATE_RetVal_OneParam(UAnimSequence*, FCaptureSingleFrameAnimSequence, USkeletalMeshComponent* /*Component*/);
 	virtual FCaptureSingleFrameAnimSequence& OnCaptureSingleFrameAnimSequence() { return CaptureSingleFrameAnimSequenceDelegate; }
+
+	/** Delegate used to determine if users should be able to enable the alpha-blended checkerboard for the level viewport */
+	DECLARE_DELEGATE_RetVal(bool, FGetVisualizeCheckerboardEnabled);
+	virtual FGetVisualizeCheckerboardEnabled& OnGetVisualizeCheckerboardEnabled() { return GetVisualizeCheckerboardEnabled; }
 	
 	/**  Add a custom filter to the outliner filter bar. These are all AND'd together
 	 * @see FLevelEditorOutlinerSettings
@@ -499,6 +503,9 @@ private:
 	/** Delegate used to capture skeletal meshes to single-frame animations when 'keeping simulation changes' */
 	FCaptureSingleFrameAnimSequence CaptureSingleFrameAnimSequenceDelegate;
 
+	/** Delegate used to determine if 'Visualize Alpha with Checkerboard' checkbox is enabled in the level viewports  */
+	FGetVisualizeCheckerboardEnabled GetVisualizeCheckerboardEnabled;
+	
 	/** All extender delegates for the level viewport menus */
 	TArray<FLevelViewportMenuExtender_SelectedObjects> LevelViewportDragDropContextMenuExtenders;
 	TArray<FLevelViewportMenuExtender_SelectedActors> LevelViewportContextMenuExtenders;

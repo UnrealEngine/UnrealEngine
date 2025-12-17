@@ -518,7 +518,7 @@ protected:
 				);
 				InvertAlphaEntry.Visibility = TAttribute<bool>::CreateSP(this, &SMediaProfileMediaItemDisplayBase::CanInvertAlphaChannelMask);
 
-				OptionsSubMenuSection.AddMenuEntry(
+				FToolMenuEntry& AlphaCheckerboardEntry = OptionsSubMenuSection.AddMenuEntry(
 					"VisualizeAlphaWithCheckerboard",
 					LOCTEXT("VisualizeWithCheckerboardLabel", "Visualize Alpha with Checkerboard"),
 					LOCTEXT("VisualizeWithCheckerboardToolTip", "Displays a checkerboard underneath the viewport to help visualize the alpha channel"),
@@ -539,6 +539,7 @@ protected:
 					),
 					EUserInterfaceActionType::ToggleButton
 				);
+				AlphaCheckerboardEntry.Visibility = TAttribute<bool>::CreateSP(this, &SMediaProfileMediaItemDisplayBase::CanShowAlphaCheckerboard);
 			}),
 			/*bInOpenSubMenuOnClick=*/false,
 			TAttribute<FSlateIcon>::CreateLambda(
@@ -872,6 +873,12 @@ protected:
 		return true;
 	}
 
+	/** Indicates whether the media item display can show the 'Visualize Alpha with Checkerboard' option in the toolbar dropdown menu */
+	virtual bool CanShowAlphaCheckerboard() const
+	{
+		return true;	
+	}
+	
 	/** Gets whether this panel is currently maximized in the viewport */
 	bool IsMaximized() const
 	{
@@ -1044,6 +1051,7 @@ protected:
 	virtual bool CanInvertAlphaChannelMask() const override { return true; }
 	virtual void SetDrawAlphaBlendedCheckerboard(bool bInDrawAlphaBlendedCheckerboard) override;
 	virtual bool IsDrawAlphaBlendedCheckerboardEnabled() const override;
+	virtual bool CanShowAlphaCheckerboard() const override;
 
 	virtual void AddToolbarEntries(FToolMenuSection& Section) override;
 	virtual void AppendToolbarCommandList(FToolMenuContext& Context) override;

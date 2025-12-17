@@ -1028,12 +1028,16 @@ FToolMenuEntry CreateChannelsSubmenu(const TWeakPtr<::SLevelViewport>& LevelView
 					}),
 					FCanExecuteAction::CreateLambda([LevelViewportWeak]
 					{
+						FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
+						const bool bEnabled = LevelEditorModule.OnGetVisualizeCheckerboardEnabled().IsBound() ?
+							LevelEditorModule.OnGetVisualizeCheckerboardEnabled().Execute() : true;
+						
 						if (const TSharedPtr<::SLevelViewport> Viewport = LevelViewportWeak.Pin())
 						{
-							return Viewport->GetViewportClient()->ChannelMaskParams.bInvertAlphaChannelMask;
+							return bEnabled && Viewport->GetViewportClient()->ChannelMaskParams.bInvertAlphaChannelMask;
 						}
 
-						return false;
+						return bEnabled;
 					}),
 					FGetActionCheckState::CreateLambda([LevelViewportWeak]
 					{

@@ -237,13 +237,18 @@ namespace MediaProfilePlaybackManager
 					CachedViewportFlags.bDrawAxes = ViewportClient.bDrawAxes;
 					CachedViewportFlags.bDisableInput = ViewportClient.bDisableInput;
 					CachedViewportFlags.bAllowCinematicControl = ViewportClient.AllowsCinematicControl();
+					CachedViewportFlags.bDrawAlphaBlendedCheckerboard = ViewportClient.ChannelMaskParams.bDrawAlphaBlendedCheckerboard;
 					CachedViewportFlags.VisibilityDelegate = ViewportClient.VisibilityDelegate;
 
 					ViewportClient.SetRealtime(true);
 					ViewportClient.bSetListenerPosition = false;
 					ViewportClient.bDrawAxes = false;
 					ViewportClient.SetAllowCinematicControl(false);
+					ViewportClient.ChannelMaskParams.bDrawAlphaBlendedCheckerboard = false;
 					ViewportClient.VisibilityDelegate.BindLambda([] { return true; });
+
+					FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
+					LevelEditorModule.OnGetVisualizeCheckerboardEnabled().BindLambda([] { return false; });
 
 					const bool bDisableInput = InCaptureOptions.ResizeMethod != EMediaCaptureResizeMethod::ResizeInRenderPass;
 					ViewportClient.bDisableInput = bDisableInput ? true : ViewportClient.bDisableInput;
@@ -284,8 +289,12 @@ namespace MediaProfilePlaybackManager
 				ViewportClient.bDrawAxes = CachedViewportFlags.bDrawAxes;
 				ViewportClient.bDisableInput = CachedViewportFlags.bDisableInput;
 				ViewportClient.SetAllowCinematicControl(CachedViewportFlags.bAllowCinematicControl);
+				ViewportClient.ChannelMaskParams.bDrawAlphaBlendedCheckerboard = CachedViewportFlags.bDrawAlphaBlendedCheckerboard;
 				ViewportClient.VisibilityDelegate = CachedViewportFlags.VisibilityDelegate;
 
+				FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
+				LevelEditorModule.OnGetVisualizeCheckerboardEnabled().Unbind();
+				
 				if (TSharedPtr<FSceneViewport> LevelViewport = PinnedViewportInterface->GetSharedActiveViewport())
 				{
 					LevelViewport->SetFixedViewportSize(CachedViewportFlags.ViewportSize.X, CachedViewportFlags.ViewportSize.Y);
@@ -330,6 +339,7 @@ namespace MediaProfilePlaybackManager
 			bool bDrawAxes = false;
 			bool bDisableInput = false;
 			bool bAllowCinematicControl = false;
+			bool bDrawAlphaBlendedCheckerboard = false;
 			FEngineShowFlags EngineShowFlags = ESFIM_Editor;
 			FEngineShowFlags LastEngineShowFlags = ESFIM_Game;
 			FViewportStateGetter VisibilityDelegate;
@@ -778,7 +788,11 @@ UMediaCapture* UMediaProfilePlaybackManager::OpenManagedViewportOutputFromIndex(
 		return MediaCapture;
 	}
 
-	return nullptr;
+	// If the capture failed to start, mark the capture as errored, clean up its capture resources, and return it
+	CapturesWithError.Add(MediaCapture);
+	CleanUpCaptureResources(MediaOutput);
+	
+	return MediaCapture;
 }
 
 UMediaCapture* UMediaProfilePlaybackManager::OpenManagedViewportOutput(UMediaOutput* InMediaOutput, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture)
@@ -910,7 +924,11 @@ UMediaCapture* UMediaProfilePlaybackManager::OpenActiveViewportOutputFromIndex(i
 		return MediaCapture;
 	}
 
-	return nullptr;
+	// If the capture failed to start, mark the capture as errored, clean up its capture resources, and return it
+	CapturesWithError.Add(MediaCapture);
+	CleanUpCaptureResources(MediaOutput);
+	
+	return MediaCapture;
 }
 
 UMediaCapture* UMediaProfilePlaybackManager::OpenActiveViewportOutput(UMediaOutput* InMediaOutput, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture)
@@ -964,7 +982,11 @@ UMediaCapture* UMediaProfilePlaybackManager::OpenRenderTargetOutputFromIndex(int
 		return MediaCapture;
 	}
 
-	return nullptr;
+	// If the capture failed to start, mark the capture as errored, clean up its capture resources, and return it
+	CapturesWithError.Add(MediaCapture);
+	CleanUpCaptureResources(MediaOutput);
+	
+	return MediaCapture;
 }
 
 UMediaCapture* UMediaProfilePlaybackManager::OpenRenderTargetOutput(UMediaOutput* InMediaOutput, UTextureRenderTarget2D* InRenderTarget, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture)
@@ -1147,31 +1169,7 @@ void UMediaProfilePlaybackManager::PostStopCapture(int32 InMediaOutputIndex, FCl
 
 	if (InArgs.bDestroyCaptureObjects)
 	{
-		ManagedOutputViewports.RemoveAll([MediaOutput](const TSharedPtr<MediaProfilePlaybackManager::FManagedViewport>& InManagedViewport)
-		{
-			return InManagedViewport->MediaOutput == MediaOutput && InManagedViewport->Consumers.IsEmpty();
-		});
-
-		ActiveOutputViewports.RemoveAll([MediaOutput](const TSharedPtr<MediaProfilePlaybackManager::FActiveViewport>& InViewport)
-		{
-			return InViewport->MediaOutput == MediaOutput;
-		});
-
-#if WITH_EDITOR
-		if (ManagedOutputViewports.IsEmpty())
-		{
-			FEditorDelegates::PostPIEStarted.RemoveAll(this);
-			FEditorDelegates::PrePIEEnded.RemoveAll(this);
-		}
-
-		if (ActiveOutputViewports.IsEmpty())
-		{
-			if (GEditor)
-			{
-				GEditor->OnLevelViewportClientListChanged().RemoveAll(this);
-			}
-		}
-#endif
+		CleanUpCaptureResources(MediaOutput);
 
 		MediaCapture->OnStateChangedNative.RemoveAll(this);
 		MediaOutputCaptures.Remove(InMediaOutputIndex);
@@ -1423,6 +1421,29 @@ void UMediaProfilePlaybackManager::OnCaptureStateChanged(UMediaCapture* InMediaC
 	{
 		CapturesWithError.Remove(InMediaCapture);
 	}
+	else if (InMediaCapture->GetState() == EMediaCaptureState::Stopped)
+	{
+		// If the capture has been stopped due to an error, try and clean up any resources the media capture was using
+		if (CapturesWithError.Contains(InMediaCapture))
+		{
+			if (const int32* MediaOutputIndex = MediaOutputCaptures.FindKey(InMediaCapture))
+			{
+				UMediaProfile* MediaProfile = GetOwningMediaProfile();
+				if (!MediaProfile)
+				{
+					return;
+				}
+				
+				UMediaOutput* MediaOutput = MediaProfile->GetMediaOutput(*MediaOutputIndex);
+				if (!IsValid(MediaOutput))
+				{
+					return;
+				}
+				
+				CleanUpCaptureResources(MediaOutput);
+			}
+		}
+	}
 }
 
 void UMediaProfilePlaybackManager::QueueRestartCapture(UMediaOutput* InMediaOutput, FRecaptureFunc InRestartCaptureFunc)
@@ -1499,6 +1520,35 @@ void UMediaProfilePlaybackManager::Cleanup()
 	if (GEditor)
 	{
 		GEditor->OnLevelViewportClientListChanged().RemoveAll(this);
+	}
+#endif
+}
+
+void UMediaProfilePlaybackManager::CleanUpCaptureResources(UMediaOutput* InMediaOutput)
+{
+	ManagedOutputViewports.RemoveAll([InMediaOutput](const TSharedPtr<MediaProfilePlaybackManager::FManagedViewport>& InManagedViewport)
+		{
+			return InManagedViewport->MediaOutput == InMediaOutput && InManagedViewport->Consumers.IsEmpty();
+		});
+
+	ActiveOutputViewports.RemoveAll([InMediaOutput](const TSharedPtr<MediaProfilePlaybackManager::FActiveViewport>& InViewport)
+	{
+		return InViewport->MediaOutput == InMediaOutput;
+	});
+
+#if WITH_EDITOR
+	if (ManagedOutputViewports.IsEmpty())
+	{
+		FEditorDelegates::PostPIEStarted.RemoveAll(this);
+		FEditorDelegates::PrePIEEnded.RemoveAll(this);
+	}
+
+	if (ActiveOutputViewports.IsEmpty())
+	{
+		if (GEditor)
+		{
+			GEditor->OnLevelViewportClientListChanged().RemoveAll(this);
+		}
 	}
 #endif
 }

@@ -370,6 +370,9 @@ private:
 	/** Cleans up all open sources and outputs, and deletes any managed state */
 	void Cleanup();
 
+	/** Cleans up any managed resources used by the specified media output, such as active viewports or managed viewports */
+	void CleanUpCaptureResources(UMediaOutput* InMediaOutput);
+	
 	/** Handles cleaning up resources and invoking the post StopCapture callback. */
 	void PostStopCapture(int32 InMediaOutputIndex, FCloseOutputArgs InArgs);
 	
