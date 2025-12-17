@@ -228,6 +228,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<UTextureRenderTarget2D> NormalDetailRT;
 
+	UPROPERTY()
+	TObjectPtr<class UNiagaraSystem> OceanPatchSystem;
+
 	FDelegateHandle ShouldDisableCPUThrottlingDelegateHandle;
 
 	// Find/create the level set renderer singleton actor as required. Return whether the found or created actor.
