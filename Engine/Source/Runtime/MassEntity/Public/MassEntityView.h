@@ -116,7 +116,7 @@ struct FMassEntityView
 		return (T*)GetSharedFragmentPtr(*T::StaticStruct());
 	}
 
-	template<UE::Mass::CConstSharedFragment T>
+	/*template<UE::Mass::CConstSharedFragment T>
 	UE_DEPRECATED(5.5, "Using GetSharedFragmentDataPtr with const shared fragments is deprecated. Use GetConstSharedFragmentDataPtr instead")
 	T* GetSharedFragmentDataPtr() const
 	{
@@ -128,7 +128,7 @@ struct FMassEntityView
 	T& GetSharedFragmentData() const
 	{
 		return const_cast<T&>(GetConstSharedFragmentData<T>());
-	}
+	}*/
 
 	FStructView GetSharedFragmentDataStruct(const UScriptStruct* FragmentType) const
 	{

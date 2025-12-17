@@ -731,11 +731,6 @@ void FMassObserverManager::ReleaseCreationHandle(FCreationNotificationHandle InC
 //----------------------------------------------------------------------//
 // DEPRECATED
 //----------------------------------------------------------------------//
-bool FMassObserverManager::OnPostEntitiesCreated(UE::Mass::FProcessingContext&, const FMassArchetypeEntityCollection& EntityCollection)
-{
-	return OnPostEntitiesCreated(EntityCollection);
-}
-
 bool FMassObserverManager::OnPostEntitiesCreated(UE::Mass::FProcessingContext&, TConstArrayView<FMassArchetypeEntityCollection> EntityCollections)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("OnPostEntitiesCreated")
@@ -798,16 +793,6 @@ void FMassObserverManager::FCreationContext::AppendEntities(const TConstArrayVie
 
 void FMassObserverManager::FCreationContext::AppendEntities(const TConstArrayView<FMassEntityHandle>, FMassArchetypeEntityCollection&&)
 {
-}
-
-FMassObserverManager::FCreationContext::FCreationContext(const int32)
-	: FCreationContext()
-{}
-
-const FMassArchetypeEntityCollection& FMassObserverManager::FCreationContext::GetEntityCollection() const
-{
-	static FMassArchetypeEntityCollection DummyInstance;
-	return DummyInstance;
 }
 
 void FMassObserverManager::HandleElementsImpl(UE::Mass::FProcessingContext& ProcessingContext, TConstArrayView<FMassArchetypeEntityCollection> EntityCollections

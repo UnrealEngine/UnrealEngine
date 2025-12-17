@@ -7,10 +7,6 @@
 //----------------------------------------------------------------------//
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityTraitBase)
-void UMassEntityTraitBase::DestroyTemplate() const 
-{
-
-}
 
 bool UMassEntityTraitBase::ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World, FAdditionalTraitRequirements& OutTraitRequirements) const
 {
@@ -31,13 +27,3 @@ void UMassEntityTraitBase::PostInitProperties()
 }
 
 #endif // WITH_EDITOR
-
-//-----------------------------------------------------------------------------
-// DEPRECATED
-//-----------------------------------------------------------------------------
-bool UMassEntityTraitBase::ValidateTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
-{
-	TArray<const UStruct*> AdditionalRequirements;
-	FAdditionalTraitRequirements AdditionalTraitRequirementsWrapper(AdditionalRequirements);
-	return ValidateTemplate(BuildContext, World, AdditionalTraitRequirementsWrapper);
-}

@@ -4,9 +4,6 @@
 
 #include "MassLODTypes.h"
 #include "MassEntityHandle.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "MassEntityTypes.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "Engine/DataTable.h"
 #include "Misc/MTAccessDetector.h"
 #include "InstanceDataTypes.h"
@@ -519,22 +516,6 @@ protected:
 	TBitArray<> DirtyData;
 	/** Indices to Data that are available for reuse */
 	TArray<int32> FreeIndices;
-
-public:
-	UE_DEPRECATED(5.5, "Deprecated. Using hashes in Mass Visualization is being phased out. Use FISMCSharedDataKey instead.")
-	FMassISMCSharedData& GetAndMarkDirtyChecked(const uint32 Hash);
-	UE_DEPRECATED(5.5, "Deprecated. Using hashes in Mass Visualization is being phased out. Use FISMCSharedDataKey instead.")
-	FMassISMCSharedData* GetAndMarkDirty(const uint32 Hash);	
-	template<typename... TArgs>
-	UE_DEPRECATED(5.5, "Deprecated. Using hashes in Mass Visualization is being phased out. Use FISMCSharedDataKey instead.")
-	FMassISMCSharedData& FindOrAdd(const uint32 Hash, TArgs&&... InNewInstanceArgs);
-	UE_DEPRECATED(5.5, "Deprecated. Using hashes in Mass Visualization is being phased out. Use FISMCSharedDataKey instead.")
-	FMassISMCSharedData* Find(const uint32 Hash);
-	template<typename... TArgs>
-	UE_DEPRECATED(5.5, "Deprecated. Using hashes in Mass Visualization is being phased out. Use FISMCSharedDataKey instead.")
-	FMassISMCSharedData& Add(const uint32 Hash, TArgs&&... InNewInstanceArgs);
-	UE_DEPRECATED(5.5, "Deprecated. Using hashes in Mass Visualization is being phased out. Use FISMCSharedDataKey instead.")
-	void Remove(const uint32 Hash);
 };
 
 
@@ -803,21 +784,3 @@ typedef FMassInstancedStaticMeshInfoArrayViewAccessDetector FMassInstancedStatic
 typedef TArrayView<FMassInstancedStaticMeshInfo> FMassInstancedStaticMeshInfoArrayView;
 
 #endif // ENABLE_MT_DETECTOR
-
-//-----------------------------------------------------------------------------
-// DEPRECATED
-//-----------------------------------------------------------------------------
-
-template<typename... TArgs>
-FMassISMCSharedData& FMassISMCSharedDataMap::FindOrAdd(const uint32 Hash, TArgs&&... InNewInstanceArgs)
-{
-	static FMassISMCSharedData Dummy;
-	return Dummy;
-}
-
-template<typename... TArgs>
-FMassISMCSharedData& FMassISMCSharedDataMap::Add(const uint32 Hash, TArgs&&... InNewInstanceArgs)
-{
-	static FMassISMCSharedData Dummy;
-	return Dummy;
-}

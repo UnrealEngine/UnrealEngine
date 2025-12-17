@@ -123,26 +123,3 @@ bool FStaticMeshInstanceVisualizationDesc::IsValid() const
 	}
 	return false;
 }
-
-//-----------------------------------------------------------------------------
-// FMassISMCSharedDataMap - DEPRECATED
-//-----------------------------------------------------------------------------
-FMassISMCSharedData& FMassISMCSharedDataMap::GetAndMarkDirtyChecked(const uint32 Hash)
-{
-	static FMassISMCSharedData Dummy;
-	return Dummy;
-}
-
-FMassISMCSharedData* FMassISMCSharedDataMap::GetAndMarkDirty(const uint32 Hash)
-{
-	return nullptr;
-}
-
-FMassISMCSharedData* FMassISMCSharedDataMap::Find(const uint32 Hash)
-{
-	return nullptr;
-}
-
-void FMassISMCSharedDataMap::Remove(const uint32 Hash)
-{
-}

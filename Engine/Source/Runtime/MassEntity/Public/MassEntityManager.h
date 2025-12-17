@@ -9,10 +9,6 @@
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "MassEntityQuery.h"
 #endif
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "StructUtils/InstancedStruct.h"
-#include "StructUtils/StructUtilsTypes.h"
-#endif
 #include "MassObserverManager.h"
 #include "Containers/MpscQueue.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
@@ -722,15 +718,21 @@ public:
 	 */
 	UE_API void AppendCommands(const TSharedPtr<FMassCommandBuffer>& InOutCommandBuffer);
 
+private:
+	template<typename T, typename... TArgs>
+	const FSharedStruct& GetOrCreateSharedFragmentByHash(const uint32 Hash, TArgs&&... InArgs)
+	{
+		static_assert(UE::Mass::CSharedFragment<T>, "Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.");
+		return SharedFragmentsContainer.FindOrAdd<T>(Hash, Forward<TArgs>(InArgs)...);
+	}
+
 	template<typename T>
-	UE_DEPRECATED(5.5, "This method will no longer be exposed. Use GetOrCreateConstSharedFragment instead.")
 	const FConstSharedStruct& GetOrCreateConstSharedFragmentByHash(const uint32 Hash, const T& Fragment)
 	{
 		static_assert(UE::Mass::CConstSharedFragment<T>, "Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 		return ConstSharedFragmentsContainer.FindOrAdd(Hash, T::StaticStruct(), reinterpret_cast<const uint8*>(&Fragment));
 	}
 
-private:
 	template<typename T>
 	const FSharedStruct& GetOrCreateSharedFragmentByHash(const uint32 Hash, const T& Fragment)
 	{
@@ -776,14 +778,6 @@ public:
 	//-----------------------------------------------------------------------------
 	// Shared fragments
 	//-----------------------------------------------------------------------------
-	template<typename T, typename... TArgs>
-	UE_DEPRECATED(5.5, "This method will no longer be exposed. Use GetOrCreateSharedFragment instead.")
-	const FSharedStruct& GetOrCreateSharedFragmentByHash(const uint32 Hash, TArgs&&... InArgs)
-	{
-		static_assert(UE::Mass::CSharedFragment<T>, "Given struct doesn't represent a valid shared fragment type. Make sure to inherit from FMassSharedFragment or one of its child-types.");
-		return SharedFragmentsContainer.FindOrAdd<T>(Hash, Forward<TArgs>(InArgs)...);
-	}
-
 	/**
 	 * Returns or creates a shared struct associated to a given shared fragment set of values
 	 * identified internally by a CRC.
@@ -812,9 +806,7 @@ public:
 		static_assert(UE::Mass::CConstSharedFragment<T>,
 			"Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 		const uint32 Hash = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(Fragment));
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return GetOrCreateConstSharedFragmentByHash(Hash, Fragment);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
@@ -877,9 +869,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			"Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 		T Struct(Forward<TArgs>(InArgs)...);
 		const uint32 Hash = UE::StructUtils::GetStructInstanceCrc32(FConstStructView::Make(Struct));
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return GetOrCreateConstSharedFragmentByHash(Hash, MoveTemp(Struct));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
@@ -996,9 +986,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			"Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 		T Fragment(Forward<TArgs>(InArgs)...);
 		const uint32 Hash = UE::StructUtils::GetStructInstanceCrc32(HashingHelperStruct);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return GetOrCreateConstSharedFragmentByHash(Hash, MoveTemp(Fragment));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**

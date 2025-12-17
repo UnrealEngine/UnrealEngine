@@ -129,7 +129,4 @@ protected:
 
 	/** Indices to InstancedStaticMeshInfos that need their SMComponent constructed */
 	TArray<FStaticMeshInstanceVisualizationDescHandle> InstancedSMComponentsRequiringConstructing;
-
-	UE_DEPRECATED(5.5, "This flavor of BuildLODSignificanceForInfo is no longer supported and is defunct.")
-	void BuildLODSignificanceForInfo(FMassInstancedStaticMeshInfo& Info) {}
 };

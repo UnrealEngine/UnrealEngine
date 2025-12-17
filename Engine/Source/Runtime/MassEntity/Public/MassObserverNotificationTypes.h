@@ -390,10 +390,6 @@ namespace UE::Mass
 			UE_API void AppendEntities(const TConstArrayView<FMassEntityHandle>);
 			UE_DEPRECATED(5.6, "Manually adding entities directly to the creation context is not longer supported and is not taking place automatically")
 			UE_API void AppendEntities(const TConstArrayView<FMassEntityHandle>, FMassArchetypeEntityCollection&&);
-			UE_DEPRECATED(5.5, "This constructor is now deprecated and defunct. Use one of the others instead.")
-			UE_API explicit FCreationContext(const int32);
-			UE_DEPRECATED(5.5, "This function is now deprecated since FEntityCreationContext can contain more than a single collection now. Use GetEntityCollections instead.")
-			UE_API const FMassArchetypeEntityCollection& GetEntityCollection() const;
 			
 			/**
 			 *	Called in response to composition mutating operation - these operations invalidate stored collections

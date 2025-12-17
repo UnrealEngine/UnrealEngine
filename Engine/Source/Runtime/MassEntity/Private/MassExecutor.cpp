@@ -222,18 +222,6 @@ FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessingContex
 //-----------------------------------------------------------------------------
 // DEPRECATED
 //-----------------------------------------------------------------------------
-void RunProcessorsView(TArrayView<UMassProcessor* const> Processors, FProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection* EntityCollection)
-{
-	if (EntityCollection)
-	{
-		RunProcessorsView(Processors, ProcessingContext, MakeArrayView(EntityCollection, 1));
-	}
-	else
-	{
-		RunProcessorsView(Processors, ProcessingContext);
-	}
-}
-
 inline FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessingContext& ProcessingContext, TFunction<void()> OnDoneNotification
 		, ENamedThreads::Type CurrentThread)
 {
