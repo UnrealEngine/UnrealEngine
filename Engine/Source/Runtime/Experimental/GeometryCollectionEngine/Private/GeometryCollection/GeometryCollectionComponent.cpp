@@ -3966,6 +3966,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		SimulationParameters.InitialOverlapDepenetrationVelocity = BodyInstance.GetMaxDepenetrationVelocity();
 		SimulationParameters.SleepThresholdMultiplier = BodyInstance.GetSleepThresholdMultiplier();
 		SimulationParameters.bUseDamagePropagation = DamagePropagationData.bEnabled;
+		SimulationParameters.bGyroscopicTorqueEnabled = BodyInstance.bGyroscopicTorqueEnabled;
 		SimulationParameters.BreakDamagePropagationFactor = DamagePropagationData.BreakDamagePropagationFactor;
 		SimulationParameters.ShockDamagePropagationFactor = DamagePropagationData.ShockDamagePropagationFactor;
 		SimulationParameters.WorldTransform = GetComponentToWorld();

@@ -1751,6 +1751,7 @@ void FGeometryCollectionPhysicsProxy::InitializeBodiesPT(Chaos::FPBDRigidsSolver
 				Handle->SetAngularEtherDrag(Parameters.AngularDamping);
 				Handle->SetInitialOverlapDepenetrationVelocity(Parameters.InitialOverlapDepenetrationVelocity);
 				Handle->SetSleepThresholdMultiplier(Parameters.SleepThresholdMultiplier);
+				Handle->SetGyroscopicTorqueEnabled(Parameters.bGyroscopicTorqueEnabled);
 			}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
