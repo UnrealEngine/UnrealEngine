@@ -50,30 +50,33 @@ namespace UE::Dataflow
 			return GetOutputValue(OutputName, Default);
 		}
 
-		bool HasUptoDateCachedValue() const
+		bool HasUptoDateCachedValue(FName CacheName = NAME_None) const
 		{
 			if (Node)
 			{
-				const FContextCacheKey Key = ComputeCacheKey();
+				FContextCacheKey Key = ComputeCacheKey();
+				Key = HashCombine(Key, GetTypeHash(CacheName));
 				return EvaluationContext.HasData(Key, Node->GetTimestamp());
 			}
 			return false;
 		}
 
 		template<typename T>
-		const T& GetCachedValue() const
+		const T& GetCachedValue(FName CacheName = NAME_None) const
 		{
-			static const T StaticDefaultValue;
-			const FContextCacheKey Key = ComputeCacheKey();
+			static const T StaticDefaultValue{};
+			FContextCacheKey Key = ComputeCacheKey();
+			Key = HashCombine(Key, GetTypeHash(CacheName));
 			return EvaluationContext.GetData<T>(Key, nullptr, StaticDefaultValue);
 		}
 
 		template<typename T>
-		void CacheValue(T&& InValue) const
+		void CacheValue(T&& InValue, FName CacheName = NAME_None) const
 		{
 			if (Node)
 			{
-				const FContextCacheKey Key = ComputeCacheKey();
+				FContextCacheKey Key = ComputeCacheKey();
+				Key = HashCombine(Key, GetTypeHash(CacheName));
 				EvaluationContext.SetData(Key, nullptr, Forward<T>(InValue), Node->GetGuid(), /*Node->GetValueHash()*/0, Node->GetTimestamp());
 			}
 		}
