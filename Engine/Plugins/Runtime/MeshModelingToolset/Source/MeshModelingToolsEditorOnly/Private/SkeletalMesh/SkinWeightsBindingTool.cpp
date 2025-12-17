@@ -269,9 +269,9 @@ void USkinWeightsBindingTool::Render(IToolsContextRenderAPI* RenderAPI)
 		float PDIScale = RenderAPI->GetCameraState().GetPDIScalingFactor();
 		const TDenseGrid3<FOccupancyGrid3::EDomain>& OccupancyGrid = Occupancy->GetOccupancyStateGrid(); 
 
-		for (int32 Index = 0; Index < OccupancyGrid.Size(); Index++)
+		for (int32 Index = 0; Index < OccupancyGrid.Num(); Index++)
 		{
-			FVector3i OccupancyIndex(OccupancyGrid.ToIndex(Index));
+			FVector3i OccupancyIndex(OccupancyGrid.GetCoords(Index));
 
 			const FOccupancyGrid3::EDomain Domain = OccupancyGrid[OccupancyIndex];
 			if (bShowBoundary && Domain == FOccupancyGrid3::EDomain::Boundary)

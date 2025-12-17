@@ -46,7 +46,7 @@ public:
 	 */
 	void Clear(const PixelType& ClearValue)
 	{
-		Image.AssignAll(ClearValue);
+		Image.Assign(ClearValue);
 	}
 
 	/**

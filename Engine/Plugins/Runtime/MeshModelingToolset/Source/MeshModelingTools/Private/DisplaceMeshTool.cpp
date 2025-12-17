@@ -861,7 +861,7 @@ namespace DisplaceMeshToolLocals{
 			Parameters.DisplacementMap->GetPlatformData()->Mips.Num() < 1)
 		{
 			Parameters.DisplaceField = FSampledScalarField2f();
-			Parameters.DisplaceField.GridValues.AssignAll(0);
+			Parameters.DisplaceField.GridValues.Assign(0);
 			return;
 		}
 
@@ -869,7 +869,7 @@ namespace DisplaceMeshToolLocals{
 		if (!UE::AssetUtils::ReadTexture(Parameters.DisplacementMap, DisplacementMapValues, false)) 
 		{
 			Parameters.DisplaceField = FSampledScalarField2f();
-			Parameters.DisplaceField.GridValues.AssignAll(0);
+			Parameters.DisplaceField.GridValues.Assign(0);
 		}
 		else
 		{

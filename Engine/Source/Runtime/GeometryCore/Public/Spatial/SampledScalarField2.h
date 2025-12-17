@@ -56,7 +56,7 @@ public:
 	void Resize(int64 Width, int64 Height, const ValueType& InitValue)
 	{
 		GridValues.Resize(Width, Height);
-		GridValues.AssignAll(InitValue);
+		GridValues.Assign(InitValue);
 	}
 
 	int32 Width() const

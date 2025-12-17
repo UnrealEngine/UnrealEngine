@@ -1,18 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// Port of geometry3Sharp DenseGrid2
-
 #pragma once
 
 #include "CoreMinimal.h"
-#include "BoxTypes.h"
 #include "IntBoxTypes.h"
 
 #include "HAL/PlatformAtomics.h"
 
-namespace UE
-{
-namespace Geometry
+namespace UE::Geometry
 {
 
 /**
@@ -26,108 +21,156 @@ protected:
 	TArray64<ElemType> Buffer;
 
 	/** dimensions per axis */
-	int64 DimensionX, DimensionY;
+	FVector2i Dimensions;
 
 public:
 	/**
 	 * Create empty grid
 	 */
-	TDenseGrid2() : DimensionX(0), DimensionY(0)
+	TDenseGrid2() : Dimensions(0, 0)
 	{
+	}
+
+	TDenseGrid2(int32 DimX, int32 DimY)
+		: Dimensions(DimX, DimY)
+	{
+		Buffer.SetNumUninitialized(Num());
 	}
 
 	TDenseGrid2(int32 DimX, int32 DimY, ElemType InitialValue)
+		: Dimensions(DimX, DimY)
 	{
-		DimensionX = (int64)DimX;
-		DimensionY = (int64)DimY;
-		Buffer.Init(InitialValue, Size());
+		Buffer.Init(InitialValue, Num());
 	}
 
+	UE_DEPRECATED(5.8, "Please use Num instead.")
 	int64 Size() const
 	{
-		return DimensionX * DimensionY;
+		return Num();
 	}
 
-	int64 Width() const
+	int64 Num() const
 	{
-		return DimensionX;
+		return static_cast<int64>(Dimensions.X) * static_cast<int64>(Dimensions.Y);
 	}
 
-	int64 Height() const
+	int32 Width() const
 	{
-		return DimensionY;
+		return Dimensions.X;
 	}
 
-	FVector2i GetDimensions() const
+	int32 Height() const
 	{
-		return FVector2i((int32)DimensionX, (int32)DimensionY);
+		return Dimensions.Y;
+	}
+
+	const FVector2i& GetDimensions() const
+	{
+		return Dimensions;
 	}
 
 	void Resize(int32 DimX, int32 DimY, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
-		DimensionX = (int64)DimX;
-		DimensionY = (int64)DimY;
-		Buffer.SetNumUninitialized( DimensionX*DimensionY, AllowShrinking);
+		Dimensions = FVector2i(DimX, DimY);
+		Buffer.SetNumUninitialized(Num(), AllowShrinking);
 	}
 
+	UE_DEPRECATED(5.8, "Please use Assign instead.")
 	void AssignAll(ElemType Value)
 	{
-		for (int64 i = 0, Num = Size(); i < Num; ++i)
+		Assign(Value);
+	}
+
+	void Assign(ElemType Value)
+	{
+		for (int64 Idx = 0, N = Num(); Idx < N; ++Idx)
 		{
-			Buffer[i] = Value;
+			Buffer[Idx] = Value;
 		}
 	}
 
-	void SetMin(const FVector2i& IJK, ElemType NewValue)
+	void SetMin(const FVector2i& XY, ElemType MinValue)
 	{
-		int64 Idx = (int64)IJK.X + (DimensionX * (int64)IJK.Y);
-		if (NewValue < Buffer[Idx])
+		const int64 Idx = GetIndex(XY);
+		if (MinValue < Buffer[Idx])
 		{
-			Buffer[Idx] = NewValue;
+			Buffer[Idx] = MinValue;
 		}
 	}
 
-	void SetMax(const FVector2i& IJK, ElemType NewValue)
+	void SetMax(const FVector2i& XY, ElemType MaxValue)
 	{
-		int64 Idx = (int64)IJK.X + (DimensionX * (int64)IJK.Y);
-		if (NewValue > Buffer[Idx])
+		const int64 Idx = GetIndex(XY);
+		if (MaxValue > Buffer[Idx])
 		{
-			Buffer[Idx] = NewValue;
+			Buffer[Idx] = MaxValue;
 		}
 	}
 
-	constexpr ElemType& operator[](int64 Idx)
+	bool IsValidIndex(int32 X, int32 Y) const
 	{
-		return Buffer[Idx];
-	}
-	constexpr const ElemType& operator[](int64 Idx) const
-	{
-		return Buffer[Idx];
+		return X >= 0 && Y >= 0 && X < Dimensions.X && Y < Dimensions.Y;
 	}
 
-	constexpr ElemType& operator[](FVector2i Idx)
+	bool IsValidIndex(const FVector2i& XY) const
 	{
-		return Buffer[(int64)Idx.X + DimensionX * (int64)Idx.Y];
+		return IsValidIndex(XY.X, XY.Y);
 	}
-	constexpr const ElemType& operator[](FVector2i Idx) const
+
+	constexpr ElemType& operator[](int64 Index)
 	{
-		return Buffer[(int64)Idx.X + DimensionX * (int64)Idx.Y];
+		return const_cast<ElemType&>(const_cast<const TDenseGrid2*>(this)->operator[](Index));
 	}
+
+	constexpr const ElemType& operator[](int64 Index) const
+	{
+		return Buffer[Index];
+	}
+
+	constexpr ElemType& operator[](FVector2i XY)
+	{
+		return const_cast<ElemType&>(const_cast<const TDenseGrid2*>(this)->operator[](XY));
+	}
+
+	constexpr const ElemType& operator[](FVector2i XY) const
+	{
+		return Buffer[GetIndex(XY)];
+	}
+
 	constexpr ElemType& At(int32 X, int32 Y)
 	{
-		return Buffer[(int64)X + DimensionX * (int64)Y];
+		return const_cast<ElemType&>(const_cast<const TDenseGrid2*>(this)->At(X, Y));
 	}
+
 	constexpr const ElemType& At(int32 X, int32 Y) const
 	{
-		return Buffer[(int64)X + DimensionX * (int64)Y];
+		return Buffer[GetIndex(X, Y)];
 	}
+
+	constexpr ElemType& At(FVector2i XY)
+	{
+		return const_cast<ElemType&>(const_cast<const TDenseGrid2*>(this)->At(XY));
+	}
+
+	constexpr const ElemType& At(FVector2i XY) const
+	{
+		return Buffer[GetIndex(XY)];
+	}
+
+	UE_DEPRECATED(5.8, "Please use the int32 overloads instead.")
 	constexpr ElemType& At(int64 X, int64 Y)
 	{
-		return Buffer[X + DimensionX * Y];
+		check(static_cast<int32>(X) <= MAX_int32);
+		check(static_cast<int32>(Y) <= MAX_int32);
+		return const_cast<ElemType&>(const_cast<const TDenseGrid2*>(this)->At(static_cast<int32>(X), static_cast<int32>(Y)));
 	}
+
+	UE_DEPRECATED(5.8, "Please use the int32 overloads instead.")
 	constexpr const ElemType& At(int64 X, int64 Y) const
 	{
-		return Buffer[X + DimensionX * Y];
+		check(static_cast<int32>(X) <= MAX_int32);
+		check(static_cast<int32>(Y) <= MAX_int32);
+		return const_cast<ElemType&>(const_cast<const TDenseGrid2*>(this)->At(static_cast<int32>(X), static_cast<int32>(Y)));
 	}
 
 	TArray64<ElemType>& GridValues()
@@ -139,43 +182,78 @@ public:
 		return Buffer;
 	}
 
+	UE_DEPRECATED(5.8, "Please use Process instead.")
+	void Apply(TFunctionRef<ElemType(ElemType)> Func)
+	{
+		for (int64 Idx = 0, N = Num(); Idx < N; ++Idx)
+		{
+			Buffer[Idx] = Func(Buffer[Idx]);
+		}
+	}
+
+	/**
+	* Call a function on all values.
+	*/
+	template<typename ProcessFunc>
+	void Process(ProcessFunc Func)
+	{
+		for (int64 Idx = 0, N = Num(); Idx < N; ++Idx)
+		{
+			Func(Buffer[Idx]);
+		}
+	}
+
+	/**
+	* Call a function on the value at (X,Y).
+	*/
+	template<typename ProcessFunc>
+	void Process(int32 X, int32 Y, ProcessFunc Func)
+	{
+		Func(At(X, Y));
+	}
+
+	/**
+	* Call a function on the value at (X,Y).
+	*/
+	template<typename ProcessFunc>
+	void Process(const FVector2i& XY, ProcessFunc Func)
+	{
+		Func(At(XY.X, XY.Y));
+	}
 
 	void GetXPair(int32 X0, int32 Y, ElemType& AOut, ElemType& BOut) const
 	{
-		int64 Offset = DimensionX * (int64)Y;
+		const int64 Offset = static_cast<int64>(Dimensions.X) * Y;
 		AOut = Buffer[Offset + X0];
 		BOut = Buffer[Offset + X0 + 1];
 	}
 
-	void Apply(TFunctionRef<ElemType(ElemType)> ApplyFunc)
-	{
-		for (int64 Idx = 0, Num = Size(); Idx < Num; Idx++)
-		{
-			Buffer[Idx] = F(Buffer[Idx]);
-		}
-	}
-
 	FAxisAlignedBox2i Bounds() const
 	{
-		return FAxisAlignedBox2i({ 0, 0}, { (int32)DimensionX, (int32)DimensionY});
-	}
-	FAxisAlignedBox2i BoundsInclusive() const
-	{
-		return FAxisAlignedBox2i({ 0, 0}, { (int32)(DimensionX - 1), (int32)(DimensionY - 1)});
+		return FAxisAlignedBox2i({0, 0}, {Dimensions.X, Dimensions.Y});
 	}
 
-	FVector2i GetCoords(int64 LinearIndex) const
+	FAxisAlignedBox2i BoundsInclusive() const
 	{
-		checkSlow(LinearIndex >= 0);
-		return FVector2i((int32)(LinearIndex % (int64)DimensionX), (int32)(LinearIndex / (int64)DimensionX));
+		return FAxisAlignedBox2i({0, 0}, {Dimensions.X - 1, Dimensions.Y - 1});
 	}
+
+	FVector2i GetCoords(int64 Index) const
+	{
+		checkSlow(Index >= 0);
+		const int32 X = static_cast<int32>(Index % static_cast<int64>(Dimensions.X));
+		const int32 Y = static_cast<int32>(Index / static_cast<int64>(Dimensions.X));
+		return FVector2i(X, Y);
+	}
+
 	int64 GetIndex(int32 X, int32 Y) const
 	{
-		return X + DimensionX * Y;
+		return X + static_cast<int64>(Dimensions.X) * Y;
 	}
-	int64 GetIndex(const FVector2i& IJK) const
+
+	int64 GetIndex(const FVector2i& XY) const
 	{
-		return IJK.X + DimensionX * IJK.Y;
+		return GetIndex(XY.X, XY.Y);
 	}
 };
 
@@ -189,28 +267,27 @@ typedef TDenseGrid2<int32> FDenseGrid2i;
 namespace DenseGrid
 {
 
-	inline void AtomicIncrement(FDenseGrid2i& Grid, int32 i, int32 j)
-	{
-		FPlatformAtomics::InterlockedIncrement(&Grid.At(i, j));
-	}
+inline void AtomicIncrement(FDenseGrid2i& Grid, int32 i, int32 j)
+{
+	FPlatformAtomics::InterlockedIncrement(&Grid.At(i, j));
+}
 
-	inline void AtomicDecrement(FDenseGrid2i& Grid, int32 i, int32 j)
+inline void AtomicDecrement(FDenseGrid2i& Grid, int32 i, int32 j)
+{
+	FPlatformAtomics::InterlockedDecrement(&Grid.At(i, j));
+}
+
+inline void AtomicIncDec(FDenseGrid2i& Grid, int32 i, int32 j, bool bDecrement = false)
+{
+	if (bDecrement)
 	{
 		FPlatformAtomics::InterlockedDecrement(&Grid.At(i, j));
 	}
-
-	inline void AtomicIncDec(FDenseGrid2i& Grid, int32 i, int32 j, bool bDecrement = false)
+	else
 	{
-		if (bDecrement)
-		{
-			FPlatformAtomics::InterlockedDecrement(&Grid.At(i, j));
-		}
-		else
-		{
-			FPlatformAtomics::InterlockedIncrement(&Grid.At(i, j));
-		}
+		FPlatformAtomics::InterlockedIncrement(&Grid.At(i, j));
 	}
 }
+}
 
-} // end namespace UE::Geometry
-} // end namespace UE
+}

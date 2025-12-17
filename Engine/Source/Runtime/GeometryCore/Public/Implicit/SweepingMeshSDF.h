@@ -690,9 +690,10 @@ private:
 		});
 
 		double max_dist = ExactBand * (double)GetDiagLength(DX);
-		ParallelFor(Grid.Size(), [this, &Origin, DX, NI, NJ, NK, &Distances, max_dist, upper_bound, &closest_tri](int LinearIdx)
+		check(Grid.Num() <= MAX_int32);
+		ParallelFor(static_cast<int32>(Grid.Num()), [this, &Origin, DX, NI, NJ, NK, &Distances, max_dist, upper_bound, &closest_tri](int LinearIdx)
 		{
-			FVector3i Idx = Grid.ToIndex(LinearIdx);
+			FVector3i Idx = Grid.GetCoords(LinearIdx);
 			if (Distances[Idx] == 1) {
 				int I = Idx.X, J = Idx.Y, K = Idx.Z;
 				FVector3d p((float)I * GetDim(DX, 0) + Origin[0], (float)J * GetDim(DX, 1) + Origin[1], (float)K * GetDim(DX, 2) + Origin[2]);
@@ -801,7 +802,7 @@ private:
 		// this returns the FCriticalSection to use for the given span of values
 		auto GetGridSectionLock = [this, SectionSize, &Distances, &GridSections](FVector3i CellGridIndex) -> FCriticalSection*
 		{
-			int64 CellLinearIndex = Distances.ToLinear(CellGridIndex);
+			int64 CellLinearIndex = Distances.GetIndex(CellGridIndex);
 			int64 SectionIndex = CellLinearIndex / SectionSize;
 			checkSlow(SectionIndex <= MAX_int32);
 			return &GridSections[(int32)SectionIndex];
@@ -821,7 +822,8 @@ private:
 
 		TArray<int> PendingCellQueue;
 		TArray<bool> done; 
-		done.SetNumZeroed(Distances.Size());
+		check(Distances.Num() <= MAX_int32);
+		done.SetNumZeroed(static_cast<int32>(Distances.Num()));
 
 		// this lambda combines the per-chunk queues into a single queue which we can pass to a ParallelFor
 		auto FlattenSectionQueues = [&PendingCellQueue, &SectionQueues]()
@@ -875,7 +877,7 @@ private:
 					int near_tid = Spatial->FindNearestTriangle(p, dsqr);
 					Distances[Idx] = (float)FMathd::Sqrt(dsqr);
 					closest_tri[Idx] = near_tid;
-					int idx_linear = Distances.ToLinear(Idx);
+					int idx_linear = static_cast<int32>(Distances.GetIndex(Idx));
 					if (done[idx_linear] == false)
 					{
 						done[idx_linear] = true;
@@ -902,7 +904,7 @@ private:
 				ParallelFor(PendingCellQueue.Num(), [&](int QIdx)
 				{
 					int cur_linear_index = PendingCellQueue[QIdx];
-					FVector3i cur_idx = Distances.ToIndex(cur_linear_index);
+					FVector3i cur_idx = Distances.GetCoords(cur_linear_index);
 					for (FVector3i idx_offset : IndexUtil::GridOffsets26) 
 					{
 						FVector3i nbr_idx = cur_idx + idx_offset;
@@ -910,7 +912,7 @@ private:
 						{
 							continue;
 						}
-						int nbr_linear_idx = Distances.ToLinear(nbr_idx);
+						int nbr_linear_idx = static_cast<int32>(Distances.GetIndex(nbr_idx));
 
 						// Note: this is technically unsafe to do because other threads might be writing to this memory location
 						// which could in theory mean that the value being read is garbage or stale. However the only possible values are true and false. 

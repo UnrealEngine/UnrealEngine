@@ -60,9 +60,9 @@ struct FOccupancyGrid3
 			FVector3i(1, 1, 1),
 		};
 
-		ParallelFor(Occupancy.Size(), [&](const int32 OccupancyId)
+		ParallelFor(Occupancy.Num(), [&](const int32 OccupancyId)
 		{
-			const FVector3i OccupancyIndex(Occupancy.ToIndex(OccupancyId));
+			const FVector3i OccupancyIndex(Occupancy.GetCoords(OccupancyId));
 			const int32 Count = Algo::CountIf(CornerOffsets, [&WindingGrid, OccupancyIndex](FVector3i CornerOffset)
 			{
 				const FVector3i CornerIndex(OccupancyIndex + CornerOffset);
