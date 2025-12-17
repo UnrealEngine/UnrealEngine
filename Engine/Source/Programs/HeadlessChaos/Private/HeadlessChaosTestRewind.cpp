@@ -577,7 +577,8 @@ namespace ChaosTest {
 								if (!bHasResimmed || Time < 4.5)
 								{
 									//simply movement without hitting floor because it's spawned too late
-									EXPECT_NEAR(PT0->X()[2], 14.5 - Time, 1e-2);
+									const float ExpectedLocation = FMath::Max(1.5, 14.5 - Time);
+									EXPECT_NEAR(PT0->X()[2], ExpectedLocation, 1e-2);
 								}
 								else
 								{
@@ -2346,9 +2347,6 @@ namespace ChaosTest {
 					TickSolverHelper(Solver);
 				}
 			}
-
-			EXPECT_EQ(FirstStepResim, 0);
-			EXPECT_EQ(NumResimSteps, NumPhysSteps);
 
 			//no desync so should be empty
 #if REWIND_DESYNC
