@@ -687,26 +687,26 @@ void FStateTreeViewModel::HandleEnableStateBreakpoint(EStateTreeBreakpointType T
 	if (CanAddStateBreakpoint(Type))
 	{
 		const FScopedTransaction Transaction(LOCTEXT("AddStateBreakpoint", "Add State Breakpoint(s)"));
-		EditorData->Modify();
+		EditorData->Modify(/*bAlwaysMarkDirty*/false);
 		for (int Index = 0; Index < ValidatedSelectedStates.Num(); ++Index)
 		{
 			const UStateTreeState* SelectedState = ValidatedSelectedStates[Index];
 			if (HasBreakpoint[Index] == false && SelectedState != nullptr)
 			{
-				EditorData->AddBreakpoint(SelectedState->ID, Type);	
+				EditorData->AddBreakpoint(SelectedState->ID, Type);
 			}
 		}
 	}
 	else if (CanRemoveStateBreakpoint(Type))
 	{
 		const FScopedTransaction Transaction(LOCTEXT("RemoveStateBreakpoint", "Remove State Breakpoint(s)"));
-		EditorData->Modify();
+		EditorData->Modify(/*bAlwaysMarkDirty*/false);
 		for (int Index = 0; Index < ValidatedSelectedStates.Num(); ++Index)
 		{
 			const UStateTreeState* SelectedState = ValidatedSelectedStates[Index];
 			if (HasBreakpoint[Index] && SelectedState != nullptr)
 			{
-				EditorData->RemoveBreakpoint(SelectedState->ID, Type);	
+				EditorData->RemoveBreakpoint(SelectedState->ID, Type);
 			}
 		}
 	}

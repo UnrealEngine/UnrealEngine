@@ -146,6 +146,7 @@ struct FStateTreeDebugger : FTickableGameObject, UE::StateTreeDebugger::ITraceRe
 	void SetAsset(const UStateTree* Asset)
 	{
 		StateTreeAsset = Asset;
+		InstanceRootAsset = Asset;
 	}
 
 	/** Forces a single refresh to latest state. Useful when simulation is paused. */
@@ -443,6 +444,15 @@ private:
 
 	/** Module used to access the store client and analysis sessions .*/
 	IStateTreeModule& StateTreeModule;
+
+	/**
+	 * The StateTree asset associated to the selected instance.
+	 * This can be different from 'StateTreeAsset' if the debugger is associated to a linked asset.
+	 */
+	TWeakObjectPtr<const UStateTree> InstanceRootAsset;
+
+	/** The StateTree asset associated to the last frame event processed by the debugger */
+	TWeakObjectPtr<const UStateTree> CurrentFrameStateTreeAsset;
 
 	/** The StateTree asset associated to this debugger. All instances will be using this asset. */
 	TWeakObjectPtr<const UStateTree> StateTreeAsset;

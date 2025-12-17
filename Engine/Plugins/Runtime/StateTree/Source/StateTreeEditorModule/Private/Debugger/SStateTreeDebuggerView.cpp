@@ -24,6 +24,7 @@
 #include "StateTreeModule.h"
 #include "StateTreeViewModel.h"
 #include "SWarningOrErrorBox.h"
+#include "Toolkits/ToolkitManager.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -178,7 +179,10 @@ void SStateTreeDebuggerView::OnPIEStarted(const bool bIsSimulating)
 
 void SStateTreeDebuggerView::OnPIEStopped(const bool bIsSimulating)
 {
-	StopRecording();
+	if (UStateTreeEditorSettings::Get().bEnableLegacyDebuggerWindow)
+	{
+		StopRecording();
+	}
 
 	check(Debugger);
 	Debugger->StopSessionAnalysis();
@@ -560,10 +564,13 @@ void SStateTreeDebuggerView::ConstructView(const TSharedRef<FUICommandList>& InC
 				FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection*/true, /*InCommandList*/nullptr);
 				for (const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>& InstanceDescriptor : InstanceDescriptors)
 				{
-					if (InstanceDescriptor.Get().StateTree != Debugger->GetAsset())
+					// Add instance to the list if the asset associated to the view is the instance's main asset, or one of its linked assets.
+					if (InstanceDescriptor.Get().StateTree != Debugger->GetAsset()
+						&& !InstanceDescriptor.Get().LinkedStateTrees.Contains(Debugger->GetAsset()))
 					{
 						continue;
 					}
+
 					const FText Label = Debugger->DescribeInstance(InstanceDescriptor.Get());
 
 					FUIAction ItemAction(FExecuteAction::CreateSPLambda(Debugger.ToSharedRef(), [Debugger, InstanceId = InstanceDescriptor.Get().Id]
@@ -1006,6 +1013,12 @@ void SStateTreeDebuggerView::OnBreakpointHit(const FStateTreeInstanceDebugId Ins
 			{
 				return Breakpoint.IsMatchingEvent(Event);
 			});
+	}
+
+	// Bring attention to the Editor associated to the breakpoint
+	if (const TSharedPtr<IToolkit> FoundAssetEditor = FToolkitManager::Get().FindEditorForAsset(StateTree.Get()))
+	{
+		FoundAssetEditor->BringToolkitToFront();
 	}
 }
 

@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 
@@ -85,6 +85,8 @@ void FStateTreeTraceProvider::AppendInstanceEvent(
 	const double InWorldRecordingTime,
 	const EStateTreeTraceEventType InEventType)
 {
+	using namespace UE::StateTreeDebugger;
+
 	if (InEventType == EStateTreeTraceEventType::Push)
 	{
 		TWeakObjectPtr<const UStateTree> WeakStateTree;
@@ -92,8 +94,8 @@ void FStateTreeTraceProvider::AppendInstanceEvent(
 		{
 			if (const UStateTree* StateTree = WeakStateTree.Get())
 			{
-				const TSharedRef<UE::StateTreeDebugger::FInstanceDescriptor>* Descriptor = Descriptors.FindByPredicate(
-					[InInstanceId](const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>& Descriptor)
+				const TSharedRef<FInstanceDescriptor>* Descriptor = Descriptors.FindByPredicate(
+					[InInstanceId](const TSharedRef<const FInstanceDescriptor>& Descriptor)
 					{
 						return Descriptor.Get().Id == InInstanceId;
 					});
@@ -102,11 +104,26 @@ void FStateTreeTraceProvider::AppendInstanceEvent(
 				// In that case we can reuse the existing entries
 				if (Descriptor == nullptr)
 				{
-					Descriptors.Emplace(MakeShared<UE::StateTreeDebugger::FInstanceDescriptor>(
+					TSharedRef<FInstanceDescriptor>& NewDescriptor = Descriptors.Emplace_GetRef(MakeShared<FInstanceDescriptor>(
 						StateTree
 						, InInstanceId
 						, InInstanceName
-						, TRange<double>(InWorldRecordingTime, UE::StateTreeDebugger::FInstanceDescriptor::ActiveInstanceEndTime)));
+						, TRange<double>(InWorldRecordingTime, FInstanceDescriptor::ActiveInstanceEndTime)));
+
+					// Build list of statically linked assets
+					// This can then be used when processing events and breakpoints set in linked assets
+					auto GatherLinkedStateTrees = [](const auto& Self, const UStateTree* InStateTree, TArray<TWeakObjectPtr<const UStateTree>>& OutAssets)->void
+						{
+							for (const FCompactStateTreeState& State : InStateTree->GetStates())
+							{
+								if (State.LinkedAsset)
+								{
+									OutAssets.Add(State.LinkedAsset);
+									Self(Self, State.LinkedAsset, OutAssets);
+								}
+							}
+						};
+					GatherLinkedStateTrees(GatherLinkedStateTrees, StateTree, NewDescriptor.Get().LinkedStateTrees);
 
 					check(InstanceIdToDebuggerEntryTimelines.Find(InInstanceId) == nullptr);
 					InstanceIdToDebuggerEntryTimelines.Add(InInstanceId, EventsTimelines.Num());

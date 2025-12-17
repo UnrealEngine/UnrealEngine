@@ -127,6 +127,25 @@ void FStateTreeDebugger::Tick(const float DeltaTime)
 		}
 	}
 
+	// QOL: try to select an instance by default
+	if (GetSelectedInstanceId().IsInvalid() && IsAnalysisSessionActive())
+	{
+		TArray<const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>> InstanceDescriptors;
+		GetSessionInstanceDescriptors(InstanceDescriptors);
+
+		for (const TSharedRef<const UE::StateTreeDebugger::FInstanceDescriptor>& InstanceDescriptor : InstanceDescriptors)
+		{
+			const UE::StateTreeDebugger::FInstanceDescriptor& Descriptor = InstanceDescriptor.Get();
+			// Add instance to the list if the asset associated to the view is the instance's main asset, or one of its linked assets.
+			if (Descriptor.StateTree != GetAsset()
+				&& !Descriptor.LinkedStateTrees.Contains(GetAsset()))
+			{
+				continue;
+			}
+			SelectInstance(Descriptor.Id);
+		}
+	}
+
 	if (StateTreeAsset.IsValid()
 		&& IsAnalysisSessionActive()
 		&& !IsAnalysisSessionPaused())
@@ -155,6 +174,7 @@ void FStateTreeDebugger::StopSessionAnalysis()
 		AnalysisSession->Stop(/*WaitOnAnalysis*/true);
 	}
 
+	CurrentFrameStateTreeAsset.Reset();
 	bSessionAnalysisActive = false;
 	bSessionAnalysisPaused = false;
 	LastProcessedRecordedWorldTime = 0;
@@ -204,6 +224,18 @@ void FStateTreeDebugger::SelectInstance(const FStateTreeInstanceDebugId Instance
 	if (SelectedInstanceId != InstanceId)
 	{
 		SelectedInstanceId = InstanceId;
+
+		// The debugger can be associated to a StateTree asset used as a linked StateTree in active instances.
+		// Those active instances are available for the user to select and in that case we need to fetch the main
+		// StateTree (i.e., associated to the runtime instance) to read the proper event timeline.
+		InstanceRootAsset = StateTreeAsset;
+		if (const TSharedPtr<const UE::StateTreeDebugger::FInstanceDescriptor> FoundDescriptor = GetDescriptor(SelectedInstanceId))
+		{
+			if (const UStateTree* FoundStateTree = FoundDescriptor->StateTree.Get())
+			{
+				InstanceRootAsset = FoundStateTree;
+			}
+		}
 
 		// Update event collection for newly debugged instance
 		SetScrubStateCollection(GetMutableEventCollection(InstanceId));
@@ -753,7 +785,7 @@ void FStateTreeDebugger::ReadTrace(const uint64 FrameIndex)
 				, FrameProvider
 				, *TargetFrame
 				, /*ITraceReader*/this
-				, UE::StateTreeDebugger::FTraceFilter(StateTreeAsset.Get())
+				, UE::StateTreeDebugger::FTraceFilter(InstanceRootAsset.Get())
 				, LastTraceReadTime);
 		}
 	}
@@ -770,7 +802,7 @@ void FStateTreeDebugger::ReadTrace(const double ScrubTime)
 			*Session
 			, ScrubTime
 			, this
-			, UE::StateTreeDebugger::FTraceFilter(StateTreeAsset.Get())
+			, UE::StateTreeDebugger::FTraceFilter(InstanceRootAsset.Get())
 			, LastTraceReadTime);
 
 		SendNotifications();
@@ -811,8 +843,15 @@ void FStateTreeDebugger::SendNotifications()
 
 bool FStateTreeDebugger::EvaluateBreakpoints(const FStateTreeInstanceDebugId InstanceId, const FStateTreeTraceEventVariantType& Event)
 {
+	// Keep track of the StateTree associated to the last frame update so breakpoints are tested against the right asset.
+	if (const FStateTreeTraceInstanceFrameEvent* FrameEvent = Event.TryGet<FStateTreeTraceInstanceFrameEvent>())
+	{
+		CurrentFrameStateTreeAsset = FrameEvent->WeakStateTree;
+	}
+
 	if (StateTreeAsset == nullptr // asset is required to properly match state handles
-		|| HitBreakpoint.IsSet() // Only consider first hit breakpoint in the frame
+		|| CurrentFrameStateTreeAsset != StateTreeAsset // ignore events from a different asset (required for linked statetree)
+		|| HitBreakpoint.IsSet() // only consider first hit breakpoint in the frame
 		|| Breakpoints.IsEmpty()
 		|| (SelectedInstanceId.IsValid() && InstanceId != SelectedInstanceId)) // ignore events not for the selected instances
 	{

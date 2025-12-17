@@ -101,6 +101,7 @@ struct FInstanceDescriptor : TSharedFromThis<FInstanceDescriptor>
 	static constexpr double ActiveInstanceEndTime = std::numeric_limits<double>::max();
 	TRange<double> Lifetime = TRange<double>(0);
 	TWeakObjectPtr<const UStateTree> StateTree = nullptr;
+	TArray<TWeakObjectPtr<const UStateTree>> LinkedStateTrees;
 	FString Name;
 	FStateTreeInstanceDebugId Id = FStateTreeInstanceDebugId::Invalid;
 };
