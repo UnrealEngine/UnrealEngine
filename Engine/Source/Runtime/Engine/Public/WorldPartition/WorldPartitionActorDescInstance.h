@@ -124,9 +124,9 @@ public:
 	ENGINE_API const FString& GetActorNameString() const;
 	ENGINE_API const FString& GetActorLabelString() const;
 	ENGINE_API const FString& GetDisplayClassNameString() const;
-		
+
 protected:
-	virtual FBox GetLocalEditorBounds() const { return ActorDesc->GetEditorBounds(); }
+	virtual FBox GetLocalEditorBounds(bool bInForceComputeOnChildContainerInstance = false) const;
 
 	ENGINE_API bool StartAsyncLoad();
 	ENGINE_API void FlushAsyncLoad() const;
@@ -175,6 +175,11 @@ protected:
 	virtual ENGINE_API void UnregisterChildContainerInstance();
 	virtual ENGINE_API void UpdateChildContainerInstance();
 
+private:
+	/** Called by UActorDescContainerInstance::OnActorDescUpdating */
+	void OnUpdating();
+	void InvalidateCachedBounds();
+
 protected:
 	TObjectPtr<UActorDescContainerInstance>		ContainerInstance;
 
@@ -193,5 +198,7 @@ protected:
 	FWorldPartitionActorDesc*					ActorDesc;
 
 	TObjectPtr<UActorDescContainerInstance>		ChildContainerInstance;
+
+	mutable TOptional<FBox>						ChildContainerLocalEditorBoundsCache;
 #endif // WITH_EDITOR
 };

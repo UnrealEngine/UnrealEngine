@@ -584,21 +584,24 @@ void UActorDescContainerInstance::OnActorDescUpdating(FWorldPartitionActorDesc* 
 	// It is possible for a container instance with an instancing context to listen to updates but not newly added actors
 	// so it might not find the actor if it was newly added (through the edit of a different instance of the same Level Instance)
 	// See UActorDescContainerInstance::RegisterDelegates
-	if (TUniquePtr<FWorldPartitionActorDescInstance>* ActorDescInstance = GetActorDescInstancePtr(InActorDesc->GetGuid()))
+	if (TUniquePtr<FWorldPartitionActorDescInstance>* ActorDescInstanceUniquePtr = GetActorDescInstancePtr(InActorDesc->GetGuid()))
 	{
-		check(ActorDescInstance->IsValid());
+		check(ActorDescInstanceUniquePtr->IsValid());
+		FWorldPartitionActorDescInstance* ActorDescInstance = ActorDescInstanceUniquePtr->Get();
 
-		if (bCreateChildContainerHierarchy && ActorDescInstance->Get()->IsChildContainerInstance())
+		if (bCreateChildContainerHierarchy && ActorDescInstance->IsChildContainerInstance())
 		{
-			ActorDescInstance->Get()->UnregisterChildContainerInstance();
+			ActorDescInstance->UnregisterChildContainerInstance();
 		}
 
 		if (UWorldPartition* WorldPartition = GetOuterWorldPartition())
 		{
-			WorldPartition->OnActorDescInstanceUpdating(ActorDescInstance->Get());
+			WorldPartition->OnActorDescInstanceUpdating(ActorDescInstance);
 		}
 
-		OnActorDescInstanceUpdatingEvent.Broadcast(ActorDescInstance->Get());
+		ActorDescInstance->OnUpdating();
+
+		OnActorDescInstanceUpdatingEvent.Broadcast(ActorDescInstance);
 	}
 }
 
