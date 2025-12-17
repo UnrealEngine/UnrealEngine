@@ -1,36 +1,36 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "LeaveWithDirtyPackagesWorkflow.h"
+#include "AskUserAboutDirtyPackagesWorkflow.h"
 
 #include "Framework/Models/SandboxSystemModel.h"
 
 namespace UE::SandboxedEditing
 {
-FLeaveWithDirtyPackagesWorkflow::FLeaveWithDirtyPackagesWorkflow(
+FAskUserAboutDirtyPackagesWorkflow::FAskUserAboutDirtyPackagesWorkflow(
 	const TSharedRef<FSandboxSystemModel>& InSandboxModel, FOnCleanupWorkflow InCleanupWorkflowDelegate
 	)
 	: SandboxModel(InSandboxModel)
 	, CleanupWorkflowDelegate(MoveTemp(InCleanupWorkflowDelegate))
 {}
 
-void FLeaveWithDirtyPackagesWorkflow::RevertDirtyPackages()
+void FAskUserAboutDirtyPackagesWorkflow::RevertDirtyPackages()
 {
 	const bool bSuccess = SandboxModel->RevertDirtyPackages();
 	BroadcastEndWorkflowDelegates(bSuccess ? EWorkflowResult::Success : EWorkflowResult::Error);
 }
 
-void FLeaveWithDirtyPackagesWorkflow::SaveDirtyPackages()
+void FAskUserAboutDirtyPackagesWorkflow::SaveDirtyPackages()
 {
 	const bool bSuccess = SandboxModel->SaveDirtyPackages();
 	BroadcastEndWorkflowDelegates(bSuccess ? EWorkflowResult::Success : EWorkflowResult::Error);
 }
 
-void FLeaveWithDirtyPackagesWorkflow::Cancel()
+void FAskUserAboutDirtyPackagesWorkflow::Cancel()
 {
 	BroadcastEndWorkflowDelegates(EWorkflowResult::Cancelled);
 }
 
-void FLeaveWithDirtyPackagesWorkflow::BroadcastEndWorkflowDelegates(EWorkflowResult InResult)
+void FAskUserAboutDirtyPackagesWorkflow::BroadcastEndWorkflowDelegates(EWorkflowResult InResult)
 {
 	OnWorkflowEndedDelegate.Broadcast(InResult);
 	CleanupWorkflowDelegate.ExecuteIfBound(InResult);

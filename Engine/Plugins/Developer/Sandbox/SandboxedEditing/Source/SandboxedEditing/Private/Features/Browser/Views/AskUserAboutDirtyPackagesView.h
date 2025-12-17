@@ -11,15 +11,15 @@ class SNotificationItem;
 namespace UE::SandboxedEditing
 {
 class FLeaveSandboxViewModel;
-class FLeaveWithDirtyPackagesWorkflow;
+class FAskUserAboutDirtyPackagesWorkflow;
 
 /** Visualizes the notification for leaving the sandbox with dirty packages. */
-class FLeaveWithDirtyPackagesNotificationView : public FNoncopyable
+class FAskUserAboutDirtyPackagesView : public FNoncopyable
 {
 public:
 	
-	explicit FLeaveWithDirtyPackagesNotificationView(const TSharedRef<FLeaveSandboxViewModel>& InLeaveViewModel);
-	~FLeaveWithDirtyPackagesNotificationView();
+	explicit FAskUserAboutDirtyPackagesView(const TSharedRef<FLeaveSandboxViewModel>& InLeaveViewModel);
+	~FAskUserAboutDirtyPackagesView();
 	
 private:
 	
@@ -32,7 +32,7 @@ private:
 	FDelegateHandle HandleWorkflowEndHandle;
 
 	/** Show the notification for when the user is trying to leave the sandbox even though there are modified assets. */
-	void ShowNotification(FLeaveWithDirtyPackagesWorkflow& InWorkflow);
+	void ShowNotification(FAskUserAboutDirtyPackagesWorkflow& InWorkflow);
 	
 	/** Saves all dirty assets, hides the notification, and proceeds with the leave operation. */
 	void HandleSaveAll() const;

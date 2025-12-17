@@ -4,11 +4,11 @@
 
 #include "Active/ActiveSandboxDetailsViewModel.h"
 #include "Active/ActiveSandboxTrackerViewModel.h"
+#include "Leaving/LeaveSandboxViewModel.h"
 #include "List/FilterSandboxViewModel.h"
 #include "List/SandboxListViewModel.h"
 #include "SandboxControlsViewModel.h"
 #include "SandboxMetaDataViewModel.h"
-#include "Active/LeaveSandboxViewModel.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE::FileSandboxUI

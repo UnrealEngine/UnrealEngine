@@ -9,7 +9,8 @@ namespace UE::SandboxedEditing
 {
 class FSandboxSystemModel;
 
-class FLeaveWithDirtyPackagesWorkflow : public FNoncopyable
+/** Workflow for asking the user what to do about dirty packages, i.e. when leaving the sandbox. */
+class FAskUserAboutDirtyPackagesWorkflow : public FNoncopyable
 {
 public:
 	
@@ -17,7 +18,7 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnCleanupWorkflow, EWorkflowResult)
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnEndWorkflow, EWorkflowResult)
 	
-	explicit FLeaveWithDirtyPackagesWorkflow(const TSharedRef<FSandboxSystemModel>& InSandboxModel, FOnCleanupWorkflow InCleanupWorkflowDelegate);
+	explicit FAskUserAboutDirtyPackagesWorkflow(const TSharedRef<FSandboxSystemModel>& InSandboxModel, FOnCleanupWorkflow InCleanupWorkflowDelegate);
 	
 	/** Discards all dirty packages, and reloads them. */
 	void RevertDirtyPackages();

@@ -3,10 +3,10 @@
 #pragma once
 
 #include "Commands/BrowserCommandBindings.h"
-#include "NotificationViews/LeaveWithDirtyPackagesNotificationView.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 #include "ViewModels/BrowserViewModels.h"
+#include "Views/AskUserAboutDirtyPackagesView.h"
 
 class SDockTab;
 class FSpawnTabArgs;
@@ -52,7 +52,7 @@ private:
 	const TSharedRef<FBrowserCommandBindings> CommandBindings;
 	
 	/** Displays editor notifications (toaster, dialogue, etc.) for when the user tries to leave the sandbox with in-memory changes. */
-	FLeaveWithDirtyPackagesNotificationView LeaveWithDirtyPackagesView;
+	FAskUserAboutDirtyPackagesView LeaveWithDirtyPackagesView;
 	
 	void RegisterTabSpawner();
 	void UnregisterTabSpawner();

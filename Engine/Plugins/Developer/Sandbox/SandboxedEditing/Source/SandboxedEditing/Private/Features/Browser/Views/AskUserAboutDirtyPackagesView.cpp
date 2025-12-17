@@ -1,8 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "LeaveWithDirtyPackagesNotificationView.h"
+#include "AskUserAboutDirtyPackagesView.h"
 
-#include "Features/Browser/ViewModels/Active/LeaveSandboxViewModel.h"
+#include "Features/Browser/ViewModels/Leaving/LeaveSandboxViewModel.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -10,23 +10,23 @@
 
 namespace UE::SandboxedEditing
 {
-FLeaveWithDirtyPackagesNotificationView::FLeaveWithDirtyPackagesNotificationView(const TSharedRef<FLeaveSandboxViewModel>& InLeaveViewModel)
+FAskUserAboutDirtyPackagesView::FAskUserAboutDirtyPackagesView(const TSharedRef<FLeaveSandboxViewModel>& InLeaveViewModel)
 	: LeaveViewModel(InLeaveViewModel)
 {
-	LeaveViewModel->OnCreateLeaveWithDirtyPackageWorkflow().AddRaw(this, &FLeaveWithDirtyPackagesNotificationView::ShowNotification);
+	LeaveViewModel->OnCreateLeaveWithDirtyPackageWorkflow().AddRaw(this, &FAskUserAboutDirtyPackagesView::ShowNotification);
 }
 
-FLeaveWithDirtyPackagesNotificationView::~FLeaveWithDirtyPackagesNotificationView()
+FAskUserAboutDirtyPackagesView::~FAskUserAboutDirtyPackagesView()
 {
 	LeaveViewModel->OnCreateLeaveWithDirtyPackageWorkflow().RemoveAll(this);
 	
-	if (FLeaveWithDirtyPackagesWorkflow* Workflow = LeaveViewModel->GetLeaveWithDirtyPackageWorkflow())
+	if (FAskUserAboutDirtyPackagesWorkflow* Workflow = LeaveViewModel->GetLeaveWithDirtyPackageWorkflow())
 	{
 		Workflow->OnWorkflowEnded().Remove(HandleWorkflowEndHandle);
 	}
 }
 
-void FLeaveWithDirtyPackagesNotificationView::ShowNotification(FLeaveWithDirtyPackagesWorkflow& InWorkflow)
+void FAskUserAboutDirtyPackagesView::ShowNotification(FAskUserAboutDirtyPackagesWorkflow& InWorkflow)
 {
 	HideNotification();
 	HandleWorkflowEndHandle = InWorkflow.OnWorkflowEnded().AddLambda([this](auto){ HideNotification(); });
@@ -41,50 +41,50 @@ void FLeaveWithDirtyPackagesNotificationView::ShowNotification(FLeaveWithDirtyPa
 		FNotificationButtonInfo(
 			LOCTEXT("Unsaved.SaveAll.Title", "Save all"),
 			LOCTEXT("Unsaved.SaveAll.ToolTip", "Save all unsaved assets"),
-			FSimpleDelegate::CreateRaw(this, &FLeaveWithDirtyPackagesNotificationView::HandleSaveAll),
+			FSimpleDelegate::CreateRaw(this, &FAskUserAboutDirtyPackagesView::HandleSaveAll),
 			SNotificationItem::CS_None
 			),
 		FNotificationButtonInfo(
 			LOCTEXT("Unsaved.DiscardAll.Title", "Discard"),
 			LOCTEXT("Unsaved.DiscardAll.ToolTip", "Discard all unsaved assets"),
-			FSimpleDelegate::CreateRaw(this, &FLeaveWithDirtyPackagesNotificationView::HandleRevert),
+			FSimpleDelegate::CreateRaw(this, &FAskUserAboutDirtyPackagesView::HandleRevert),
 			SNotificationItem::CS_None
 			),
 		FNotificationButtonInfo(
 			LOCTEXT("Unsaved.Cancel.Title", "Cancel"),
 			LOCTEXT("Unsaved.Cancel.ToolTip", "Does not leave the sandbox"),
-			FSimpleDelegate::CreateLambda([this]{ HideNotification(); }),
+			FSimpleDelegate::CreateRaw(this, &FAskUserAboutDirtyPackagesView::HandleCancel),
 			SNotificationItem::CS_None
 			)
 	};
 	Notification = NotificationManager.AddNotification(NotificationInfo);
 }
 
-void FLeaveWithDirtyPackagesNotificationView::HandleSaveAll() const
+void FAskUserAboutDirtyPackagesView::HandleSaveAll() const
 {
-	if (FLeaveWithDirtyPackagesWorkflow* Workflow = LeaveViewModel->GetLeaveWithDirtyPackageWorkflow())
+	if (FAskUserAboutDirtyPackagesWorkflow* Workflow = LeaveViewModel->GetLeaveWithDirtyPackageWorkflow())
 	{
 		Workflow->SaveDirtyPackages();
 	}
 }
 
-void FLeaveWithDirtyPackagesNotificationView::HandleRevert() const
+void FAskUserAboutDirtyPackagesView::HandleRevert() const
 {
-	if (FLeaveWithDirtyPackagesWorkflow* Workflow = LeaveViewModel->GetLeaveWithDirtyPackageWorkflow())
+	if (FAskUserAboutDirtyPackagesWorkflow* Workflow = LeaveViewModel->GetLeaveWithDirtyPackageWorkflow())
 	{
 		Workflow->RevertDirtyPackages();
 	}
 }
 
-void FLeaveWithDirtyPackagesNotificationView::HandleCancel() const
+void FAskUserAboutDirtyPackagesView::HandleCancel() const
 {
-	if (FLeaveWithDirtyPackagesWorkflow* Workflow = LeaveViewModel->GetLeaveWithDirtyPackageWorkflow())
+	if (FAskUserAboutDirtyPackagesWorkflow* Workflow = LeaveViewModel->GetLeaveWithDirtyPackageWorkflow())
 	{
 		Workflow->Cancel();
 	}
 }
 
-void FLeaveWithDirtyPackagesNotificationView::HideNotification()
+void FAskUserAboutDirtyPackagesView::HideNotification()
 {
 	if (Notification)
 	{

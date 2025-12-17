@@ -2,9 +2,8 @@
 
 #include "ActiveSandboxDetailsViewModel.h"
 
-#include "LeaveSandboxViewModel.h"
+#include "Features/Browser/ViewModels/Leaving/LeaveSandboxViewModel.h"
 #include "Framework/Models/SandboxSystemModel.h"
-#include "Types/GatheredFileChanges.h"
 
 namespace UE::SandboxedEditing
 {

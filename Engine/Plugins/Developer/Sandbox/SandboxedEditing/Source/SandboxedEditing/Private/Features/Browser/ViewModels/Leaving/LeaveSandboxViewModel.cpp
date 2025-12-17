@@ -2,12 +2,14 @@
 
 #include "LeaveSandboxViewModel.h"
 
-#include "Features/Browser/ViewModels/Workflows/LeaveWithDirtyPackagesWorkflow.h"
 #include "Framework/Models/SandboxSystemModel.h"
+#include "Types/GatheredFileChanges.h"
 
 namespace UE::SandboxedEditing
 {
-FLeaveSandboxViewModel::FLeaveSandboxViewModel(const TSharedRef<FSandboxSystemModel> InModel)
+FLeaveSandboxViewModel::FLeaveSandboxViewModel(
+	const TSharedRef<FSandboxSystemModel> InModel
+	)
 	: Model(InModel)
 {}
 
@@ -27,14 +29,13 @@ void FLeaveSandboxViewModel::LeaveSandbox()
 	const TArray<UPackage*> DirtyPackages = Model->GetInMemoryChanges();
 	if (!DirtyPackages.IsEmpty())
 	{
-		LeaveWithDirtyPackagesWorkflow = MakeUnique<FLeaveWithDirtyPackagesWorkflow>(
+		LeaveWithDirtyPackagesWorkflow = MakeUnique<FAskUserAboutDirtyPackagesWorkflow>(
 			Model, 
-			FLeaveWithDirtyPackagesWorkflow::FOnCleanupWorkflow::CreateRaw(this, &FLeaveSandboxViewModel::OnDirtyPackagesHandled)
+			FAskUserAboutDirtyPackagesWorkflow::FOnCleanupWorkflow::CreateRaw(this, &FLeaveSandboxViewModel::OnDirtyPackagesHandled)
 			);
 		OnCreateLeaveWithDirtyPackageWorkflowDelegate.Broadcast(*LeaveWithDirtyPackagesWorkflow);
+		return;
 	}
-	
-	// TODO: In the future, add logic for persisting active sandbox changes here.
 }
 
 bool FLeaveSandboxViewModel::CanLeaveSandbox(FText* OutReason) const
@@ -42,12 +43,13 @@ bool FLeaveSandboxViewModel::CanLeaveSandbox(FText* OutReason) const
 	return !LeaveWithDirtyPackagesWorkflow && Model->IsAllowedToLeaveSandbox(OutReason);
 }
 
-void FLeaveSandboxViewModel::OnDirtyPackagesHandled(FLeaveWithDirtyPackagesWorkflow::EWorkflowResult InResult)
+void FLeaveSandboxViewModel::OnDirtyPackagesHandled(FAskUserAboutDirtyPackagesWorkflow::EWorkflowResult InResult)
 {
 	LeaveWithDirtyPackagesWorkflow.Reset();
 	
-	if (InResult == FLeaveWithDirtyPackagesWorkflow::EWorkflowResult::Success)
+	if (InResult == FAskUserAboutDirtyPackagesWorkflow::EWorkflowResult::Success)
 	{
+		// Proceed with the leave operation.
 		LeaveSandbox();
 	}
 }
