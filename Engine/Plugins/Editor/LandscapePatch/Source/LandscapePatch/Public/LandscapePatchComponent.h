@@ -103,6 +103,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
 	LANDSCAPEPATCH_API void SetEditLayerGuid(const FGuid& GuidIn);
 
+		
+	/**
+	 * Tries to assign the patch to the landscape 
+	 * @param InLandscape Landscape actor on which the patch component should be applied. Passing an null actor will un-assign the patch component from any landscape
+	 * @param InEditLayerName Name of the edit layer on which the patch component should be assigned. The layer name has to be present on the landscape and it has to be a Landscape Patch Edit Layer for this to succeed
+	 * @return true if the patch was successfully assigned (or un-assigned) to (from) the landscape's edit layer
+	 */
+	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
+	LANDSCAPEPATCH_API bool AssignToLandscape(ALandscape* InLandscape, const FName& InEditLayerName);
+
 	/**
 	 * Returns the result of GetTypeHash(GetFullName()) for this component. Useful for quick deterministic
 	 * (though not lexical) ordering of same-priority patches. 

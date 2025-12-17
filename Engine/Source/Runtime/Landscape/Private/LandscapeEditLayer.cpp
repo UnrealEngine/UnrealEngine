@@ -411,6 +411,16 @@ void ULandscapeEditLayerBase::SetWeightmapLayerAllocationBlendInternal(const TMa
 
 #endif // WITH_EDITORONLY_DATA
 
+FName ULandscapeEditLayerBase::GetNameBP() const
+{
+#if WITH_EDITOR
+	return GetName();
+#else // WITH_EDITOR
+	return NAME_None;
+#endif // !WITH_EDITOR
+}
+
+
 // ----------------------------------------------------------------------------------
 
 bool ULandscapeEditLayer::SupportsTargetType(ELandscapeToolTargetType InType) const

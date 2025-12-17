@@ -844,6 +844,49 @@ void ULandscapePatchComponent::SetEditLayerGuid(const FGuid& GuidIn)
 #endif
 }
 
+bool ULandscapePatchComponent::AssignToLandscape(ALandscape* InLandscape, const FName& InEditLayerName)
+{
+	bool bSuccess = false;
+
+#if WITH_EDITOR
+	Modify(false);
+	bSuccess = BindToLandscape(InLandscape);
+	if (bSuccess && (InLandscape != nullptr))
+	{
+		const ULandscapeEditLayerBase* LocalEditLayer = InLandscape->GetEditLayerConst(InEditLayerName);
+		if (LocalEditLayer != nullptr)
+		{
+			const ULandscapePatchEditLayer* PatchEditLayer = Cast<const ULandscapePatchEditLayer>(LocalEditLayer);
+			if (PatchEditLayer != nullptr)
+			{
+				bSuccess = BindToEditLayer(LocalEditLayer->GetGuid());
+			}
+			else
+			{
+				UE_LOG(LogLandscapePatch, Warning, TEXT("Edit layer with the given name (%s) on landscape %s is not a patch edit layer (%s). "
+					"(Package: %s"),
+					*InEditLayerName.ToString(),
+					*InLandscape->GetActorLabel(),
+					*LocalEditLayer->GetClass()->GetName(),
+					*GetNameSafe(GetPackage()));
+				bSuccess = false;
+			}
+		}
+		else
+		{
+			UE_LOG(LogLandscapePatch, Warning, TEXT("Could not find an edit layer with the given name (%s) on landscape %s for the patch. "
+				"(Package: %s"),
+				*InEditLayerName.ToString(),
+				*InLandscape->GetActorLabel(),
+				*GetNameSafe(GetPackage()));
+			bSuccess = false;
+		}
+	}
+#endif
+
+	return bSuccess;
+}
+
 uint32 ULandscapePatchComponent::GetFullNameHash() const
 {
 	// TODO: If needed, we can cache this value, but then we need to update it in

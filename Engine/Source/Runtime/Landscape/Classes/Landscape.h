@@ -382,6 +382,18 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category = "Landscape|Editor", meta=(DevelopmentOnly))
 	TArray<FName> GetTargetLayerNames(bool bInIncludeVisibilityLayer = false) const;
 
+	/**
+	* @return the list of edit layers on this landscape (editor-only : returns nothing at runtime)
+	*/
+	UFUNCTION(BlueprintCallable, DisplayName = GetEditLayers, Category = "Landscape|Editor", meta = (DevelopmentOnly))
+	const TArray<ULandscapeEditLayerBase*> GetEditLayersBP() const;
+
+	/**
+	* @return the edit layer whose name matches the parameter on this landscape (editor-only : returns nothing at runtime)
+	*/
+	UFUNCTION(BlueprintCallable, DisplayName = GetEditLayer, Category = "Landscape|Editor", meta = (DevelopmentOnly))
+	const ULandscapeEditLayerBase* GetEditLayerByNameBP(const FName& InLayerName) const;
+
 	bool IsValidRenderTargetFormatHeightmap(EPixelFormat InRenderTargetFormat, bool& bOutCompressHeight);
 	bool IsValidRenderTargetFormatWeightmap(EPixelFormat InRenderTargetFormat, int32& OutNumChannels);
 

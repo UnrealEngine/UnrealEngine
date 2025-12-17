@@ -38,7 +38,7 @@ struct FOnLandscapeEditLayerDataChangedParams
 * Base class for all landscape edit layers. By implementing the various virtual functions, we are able to customize the behavior of the edit layer
 *  wrt the landscape tools in a generic way (e.g. does it support sculpting tools? painting tools? can it be collapsed?, etc.)
 */
-UCLASS(MinimalAPI, Abstract)
+UCLASS(MinimalAPI, Abstract, BlueprintType)
 class ULandscapeEditLayerBase : public UObject
 #if CPP && WITH_EDITOR
 	, public UE::Landscape::EditLayers::IEditLayerRendererProvider
@@ -257,6 +257,14 @@ public:
 	UE_INTERNAL LANDSCAPE_API virtual void SetWeightmapLayerAllocationBlend(const TMap<TObjectPtr<ULandscapeLayerInfoObject>, bool>& InWeightmapLayerAllocationBlend, bool bInModify);
 
 #endif // WITH_EDITOR
+
+	// BP accessors 
+
+	/**
+	* @return the name of the edit layer (editor-only : returns an invalid name at runtime)
+	*/
+	UFUNCTION(BlueprintCallable, DisplayName = GetName, Category = "Landscape|Editor", meta = (DevelopmentOnly))
+	FName GetNameBP() const;
 
 	UE_DEPRECATED(5.7, "Register custom context menu actions using RegisterCustomEditLayerClassLayout from ILandscapeEditorModule")
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

@@ -8344,6 +8344,24 @@ TArray<FName> ALandscape::GetTargetLayerNames(bool bInIncludeVisibilityLayer) co
 	return Result;
 }
 
+const TArray<ULandscapeEditLayerBase*> ALandscape::GetEditLayersBP() const
+{
+#if WITH_EDITOR
+		return GetEditLayers();
+#else // WITH_EDITOR
+		return {};
+#endif // !WITH_EDITOR
+}
+
+const ULandscapeEditLayerBase* ALandscape::GetEditLayerByNameBP(const FName& InLayerName) const
+{
+#if WITH_EDITOR
+	return ObjectPtrWrap(GetEditLayer(InLayerName));
+#else // WITH_EDITOR
+	return nullptr;
+#endif // !WITH_EDITOR
+}
+
 
 #if WITH_EDITOR
 
