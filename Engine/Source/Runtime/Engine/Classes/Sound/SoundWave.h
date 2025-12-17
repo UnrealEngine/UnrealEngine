@@ -1230,8 +1230,12 @@ public:
 #if WITH_EDITORONLY_DATA
 	ENGINE_API void SetTimecodeInfo(const FSoundWaveTimecodeInfo& InTimecode);
 	ENGINE_API TOptional<FSoundWaveTimecodeInfo> GetTimecodeInfo() const;
+
+protected:
+	ENGINE_API void FixTimeCodeInfo();
 #endif //WITH_EDITORONLY_DATA	
 
+public:
 	/**
 	* Overwrite sample rate. Used for procedural soundwaves, as well as sound waves that are resampled on compress/decompress.
 	*/
