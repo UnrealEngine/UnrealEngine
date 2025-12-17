@@ -23,22 +23,26 @@ public:
 	bool bShowSelection = true;
 
 	/** Material used to display the transform selection */
-	UPROPERTY(EditAnywhere, Category = "Surface|Selection", meta = (EditCondition = "bShowSelection"))
+	UPROPERTY(EditAnywhere, Category = "Surface|Selection", meta = (EditCondition = bShowSelection))
 	TObjectPtr<UMaterialInterface> SelectionMaterial = nullptr;
 
 	/** Show vertex attribute if available from the node or the override below */
 	UPROPERTY(EditAnywhere, Category = "Surface|Attribute")
 	bool bShowVertexAttributeAsVertexColor = true;
 
-	/** Vertex attribute to display - if not empty this will override any attribute displayed fro the node */
-	UPROPERTY(EditAnywhere, Category = "Surface|Attribute", meta = (EditCondition = "bShowVertexAttributeAsVertexColor"))
+	/** control whether the attribute override shoudl be used or not */
+	UPROPERTY(EditAnywhere, Category = "Surface|Attribute", meta = (InlineEditConditionToggle, EditCondition = bShowVertexAttributeAsVertexColor))
+	bool bUseVertexAttributeOverride = false;
+
+	/** Vertex attribute to display - if not empty this will override any attribute displayed for the node */
+	UPROPERTY(EditAnywhere, Category = "Surface|Attribute", meta = (EditCondition = bUseVertexAttributeOverride))
 	FString VertexAttributeOverride;
 
 	/** If true use the color ramp to color vertices from the attribute */
-	UPROPERTY(EditAnywhere, Category = "Surface|Attribute", meta = (EditCondition = "bShowVertexAttributeAsVertexColor"))
+	UPROPERTY(EditAnywhere, Category = "Surface|Attribute", meta = (EditCondition = bShowVertexAttributeAsVertexColor))
 	bool bUseColorRamp = false;
 
-	/** Vertex attribute to display - if not empty this will override any attribute displayed for the node */
+	/** Color ramp to use to display an single value attribute - ignored for vector based attributes */
 	UPROPERTY(EditAnywhere, Category = "Surface|Attribute", meta = (EditCondition = "bShowVertexAttributeAsVertexColor && bUseColorRamp"))
 	FLinearColorRamp ColorRamp;
 

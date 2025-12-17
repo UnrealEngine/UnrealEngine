@@ -54,6 +54,7 @@ const int32 UDataflowGeometryCollectionRenderSettings::GetHashFromProperties() c
 	TypeHash = HashCombine(TypeHash, GetTypeHash(bShowSelection));
 	TypeHash = HashCombine(TypeHash, GetTypeHash(SelectionMaterial));
 	TypeHash = HashCombine(TypeHash, GetTypeHash(bShowVertexAttributeAsVertexColor));
+	TypeHash = HashCombine(TypeHash, GetTypeHash(bUseVertexAttributeOverride));
 	TypeHash = HashCombine(TypeHash, GetTypeHash(VertexAttributeOverride));
 	TypeHash = HashCombine(TypeHash, GetTypeHash(bUseColorRamp));
 
@@ -140,8 +141,11 @@ namespace UE::Dataflow::Private
 						if (bShowAttributeIfAvailable)
 						{
 							FDataflowNode::FAttributeKey AttributeKey;
-							AttributeKey.AttributeName = Settings ? FName(Settings->VertexAttributeOverride): NAME_None;
-							AttributeKey.GroupName = FGeometryCollection::VerticesGroup;
+							if (Settings && Settings->bUseVertexAttributeOverride)
+							{
+								AttributeKey.AttributeName = Settings ? FName(Settings->VertexAttributeOverride) : NAME_None;
+								AttributeKey.GroupName = FGeometryCollection::VerticesGroup;
+							}
 							if (AttributeKey.AttributeName.IsNone())
 							{
 								AttributeKey = Instance.GetVertexAttributeToVisualize();
