@@ -3893,7 +3893,11 @@ namespace ObjectTools
 			}
 			
 			// Give systems opportunity to clean up references to the objects being deleted
-			FEditorDelegates::OnAssetsPreDelete.Broadcast(ShownObjectsToDelete);
+			{
+				TArray<UObject*> ObjectsToPreDelete;
+				Algo::Transform(ObjectsToDelete, ObjectsToPreDelete, [](const TWeakObjectPtr<UObject>& ObjectWeakPtr) { return ObjectWeakPtr.Get(); });
+				FEditorDelegates::OnAssetsPreDelete.Broadcast(ObjectsToPreDelete);
+			}
 
 			// Load the asset tools module to get access to the browser type maps
 			FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
