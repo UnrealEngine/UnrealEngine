@@ -122,8 +122,10 @@ void UPCGDifferenceData::PostLoad()
 
 void UPCGDifferenceData::VisitDataNetwork(TFunctionRef<void(const UPCGData*)> Action) const
 {
-	check(GetSource());
-	GetSource()->VisitDataNetwork(Action);
+	if (GetSource())
+	{
+		GetSource()->VisitDataNetwork(Action);
+	}
 
 	if (GetDifference())
 	{
