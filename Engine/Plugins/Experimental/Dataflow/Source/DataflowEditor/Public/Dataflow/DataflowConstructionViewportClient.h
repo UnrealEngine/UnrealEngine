@@ -12,6 +12,7 @@ class FDataflowEditorToolkit;
 class FDataflowConstructionScene;
 class USelection;
 class IClickDragBehaviorTarget;
+class FEditor2DMouseWheelZoomBehaviorTarget;
 namespace UE::Dataflow
 {
 	class IDataflowConstructionViewMode;
@@ -51,6 +52,10 @@ public:
 	/** Return the widget mode only used for tooling */
 	UE::Widget::EWidgetMode GetToolWidgetMode() const {return WidgetMode;}
 
+	UE_API void ShowMeshEdges(bool bShow);
+
+	UE_API void FocusViewportOnBoundingBox(const FBox& BoundingBox, bool bInstant);
+
 protected:
 
 	// FGCObject
@@ -71,10 +76,12 @@ private:
 	UE_API virtual bool CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const override;
 	UE_API virtual UE::Widget::EWidgetMode GetWidgetMode() const override;
 	UE_API virtual void SetWidgetMode(UE::Widget::EWidgetMode NewMode) override;
+	UE_API virtual bool ShouldOrbitCamera() const override;
 
 	UE_API void UpdateFromSettings();
 
 	TUniquePtr<IClickDragBehaviorTarget> OrthoScrollBehaviorTarget;
+	TUniquePtr<FEditor2DMouseWheelZoomBehaviorTarget> ZoomBehaviorTarget;
 	TArray<TObjectPtr<UInputBehavior>> BehaviorsFor2DMode;
 
 	/** Toolkit used to create the viewport client */

@@ -30,13 +30,13 @@ void SDataflowConstructionViewport::Construct(const FArguments& InArgs, const FA
 {
 	SAssetEditorViewport::FArguments ParentArgs;
 	ParentArgs._EditorViewportClient = InArgs._ViewportClient;
+	DataflowClient = InArgs._ViewportClient;
 	SAssetEditorViewport::Construct(ParentArgs, InViewportConstructionArgs);
 	Client->VisibilityDelegate.BindSP(this, &SDataflowConstructionViewport::IsVisible);
 }
 
 TWeakPtr<FDataflowConstructionScene> SDataflowConstructionViewport::GetConstructionScene() const
 {
-	const TSharedPtr<FDataflowConstructionViewportClient> DataflowClient = StaticCastSharedPtr<FDataflowConstructionViewportClient>(Client);
 	if (DataflowClient)
 	{
 		if (const TSharedPtr<FDataflowEditorToolkit> Toolkit = DataflowClient->GetDataflowEditorToolkit().Pin())
@@ -59,11 +59,11 @@ void SDataflowConstructionViewport::BuildVisualizationMenu(FToolMenuSection& Men
 				{
 					if (const TSharedPtr<SDataflowConstructionViewport> Viewport = StaticCastSharedPtr<SDataflowConstructionViewport>(WeakViewport.Pin()))
 					{
-						if (const TSharedPtr<FEditorViewportClient> ViewportClient = Viewport->GetViewportClient())
+						if (const TSharedPtr<FDataflowConstructionViewportClient> DataflowClient = Viewport->GetDataflowClient())
 						{
 							for (const TPair<FName, TUniquePtr<UE::Dataflow::IDataflowConstructionVisualization>>& Visualization : UE::Dataflow::FDataflowConstructionVisualizationRegistry::GetInstance().GetVisualizations())
 							{
-								Visualization.Value->ExtendViewportShowMenu(StaticCastSharedPtr<FDataflowConstructionViewportClient>(ViewportClient), Menu);
+								Visualization.Value->ExtendViewportShowMenu(DataflowClient, Menu);
 							}
 						}
 					}
@@ -178,21 +178,26 @@ TSharedPtr<IPreviewProfileController> SDataflowConstructionViewport::CreatePrevi
 
 void SDataflowConstructionViewport::OnFocusViewportToSelection()
 {
+	FocusViewportToSelection(/*bInstant*/false);
+}
+
+void SDataflowConstructionViewport::FocusViewportToSelection(bool bInstant)
+{
 	const UDataflowEditorMode* const DataflowEdMode = GetEdMode();
 
-	if (DataflowEdMode)
+	if (DataflowEdMode && DataflowClient)
 	{
 		FBox BoundingBox = DataflowEdMode->SelectionBoundingBox();
 		if (BoundingBox.IsValid && !(BoundingBox.Min == FVector::Zero() && BoundingBox.Max == FVector::Zero()))
 		{
-			if (Client->IsOrtho())
+			if (DataflowClient->IsOrtho())
 			{
 				const FVector Center = BoundingBox.GetCenter();
 				const FVector Extent = BoundingBox.GetExtent() * 0.5;
 				BoundingBox = FBox(Center - Extent, Center + Extent);
 			}
 
-			Client->FocusViewportOnBox(BoundingBox);
+			DataflowClient->FocusViewportOnBoundingBox(BoundingBox, bInstant);
 		}
 	}
 }
@@ -341,7 +346,6 @@ void SDataflowConstructionViewport::PopulateViewportOverlays(TSharedRef<SOverlay
 
 FText SDataflowConstructionViewport::GetOverlayText() const
 {
-	const TSharedPtr<FDataflowConstructionViewportClient> DataflowClient = StaticCastSharedPtr<FDataflowConstructionViewportClient>(Client);
 	if (DataflowClient)
 	{
 		return FText::FromString(DataflowClient->GetOverlayString());

@@ -22,6 +22,7 @@
 #include "SGraphPanel.h"
 #include "SNodePanel.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
+#include "BaseBehaviors/MouseWheelBehavior.h"
 #include "Behaviors/2DViewportBehaviorTargets.h"
 
 #define LOCTEXT_NAMESPACE "DataflowConstructionViewportClient"
@@ -60,10 +61,20 @@ FDataflowConstructionViewportClient::FDataflowConstructionViewportClient(FEditor
 	}
 }
 
+bool FDataflowConstructionViewportClient::ShouldOrbitCamera() const
+{
+	if (ConstructionViewMode && ConstructionViewMode->IsPerspective())
+	{
+		return FEditorViewportClient::ShouldOrbitCamera();
+	}
+	return false;
+}
+
+
 void FDataflowConstructionViewportClient::UpdateFromSettings()
 {
 	BehaviorsFor2DMode.Reset();
-	OrthoScrollBehaviorTarget.Reset();
+	OrthoScrollBehaviorTarget = MakeUnique<FEditor2DScrollBehaviorTarget>(this);
 
 	bool bUseRightMouseButton = true;
 	bool bUseMiddleMouseButton = true;
@@ -73,34 +84,38 @@ void FDataflowConstructionViewportClient::UpdateFromSettings()
 		bUseMiddleMouseButton = (Options->ConstructionViewportMousePanButton == EDataflowConstructionViewportMousePanButton::Middle || Options->ConstructionViewportMousePanButton == EDataflowConstructionViewportMousePanButton::RightOrMiddle);
 	}
 
-	if (!bUseRightMouseButton)
-	{
-		// Intercept right mouse drag with a do-nothing ClickDragInputBehavior
-		const TObjectPtr<ULocalClickDragInputBehavior> RightMouseClickDragBehavior = NewObject<ULocalClickDragInputBehavior>();
-		RightMouseClickDragBehavior->Initialize();
+	// We'll have the priority of our viewport behaviors be lower (i.e. higher numerically) than both the gizmo default and the tool default
+	constexpr int ViewportBehaviorPriority = FMath::Max(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY, FInputCapturePriority::DEFAULT_TOOL_PRIORITY) + 3;
 
-		// We'll have the priority of our viewport behaviors be lower (i.e. higher numerically) than both the gizmo default and the tool default
-		constexpr int ViewportBehaviorPriority = FMath::Max(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY, FInputCapturePriority::DEFAULT_TOOL_PRIORITY) + 2;
-		RightMouseClickDragBehavior->SetDefaultPriority(ViewportBehaviorPriority);
-		RightMouseClickDragBehavior->SetUseRightMouseButton();
-		RightMouseClickDragBehavior->CanBeginClickDragFunc = [](const FInputDeviceRay& InputDeviceRay)
-			{
-				return FInputRayHit(TNumericLimits<float>::Max()); // bHit is true. Depth is max to lose the standard tiebreaker.
-			};
-		BehaviorsFor2DMode.Add(RightMouseClickDragBehavior);
+	if (bUseRightMouseButton)
+	{
+		UClickDragInputBehavior* const RightMouseClickDragInputBehavior = NewObject<UClickDragInputBehavior>();
+		RightMouseClickDragInputBehavior->Initialize(OrthoScrollBehaviorTarget.Get());
+		RightMouseClickDragInputBehavior->SetDefaultPriority(ViewportBehaviorPriority);
+		RightMouseClickDragInputBehavior->SetUseRightMouseButton();
+		BehaviorsFor2DMode.Add(RightMouseClickDragInputBehavior);
 	}
 
 	if (bUseMiddleMouseButton)
 	{
-		OrthoScrollBehaviorTarget = MakeUnique<FEditor2DScrollBehaviorTarget>(this);
 		UClickDragInputBehavior* const MiddleMouseClickDragInputBehavior = NewObject<UClickDragInputBehavior>();
 		MiddleMouseClickDragInputBehavior->Initialize(OrthoScrollBehaviorTarget.Get());
-
-		// We'll have the priority of our viewport behaviors be lower (i.e. higher numerically) than both the gizmo default and the tool default
-		constexpr int ViewportBehaviorPriority = FMath::Max(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY, FInputCapturePriority::DEFAULT_TOOL_PRIORITY) + 3;
 		MiddleMouseClickDragInputBehavior->SetDefaultPriority(ViewportBehaviorPriority);
 		MiddleMouseClickDragInputBehavior->SetUseMiddleMouseButton();
 		BehaviorsFor2DMode.Add(MiddleMouseClickDragInputBehavior);
+	}
+
+	ZoomBehaviorTarget = MakeUnique<FEditor2DMouseWheelZoomBehaviorTarget>(this);
+	{
+		constexpr float CameraFarPlaneWorldZ = -10.0f;
+		constexpr float CameraNearPlaneProportionZ = 0.8f;
+		ZoomBehaviorTarget->SetCameraFarPlaneWorldZ(CameraFarPlaneWorldZ);
+		ZoomBehaviorTarget->SetCameraNearPlaneProportionZ(CameraNearPlaneProportionZ);
+		ZoomBehaviorTarget->SetZoomLimits(0.001, 100000);
+		UMouseWheelInputBehavior* const ZoomBehavior = NewObject<UMouseWheelInputBehavior>();
+		ZoomBehavior->Initialize(ZoomBehaviorTarget.Get());
+		ZoomBehavior->SetDefaultPriority(ViewportBehaviorPriority);
+		BehaviorsFor2DMode.Add(ZoomBehavior);
 	}
 
 	if (const UDataflowEditorOptions* const Options = UDataflowEditorOptions::StaticClass()->GetDefaultObject<UDataflowEditorOptions>())
@@ -173,6 +188,12 @@ void FDataflowConstructionViewportClient::Tick(float DeltaSeconds)
 	}
 }
 
+void FDataflowConstructionViewportClient::ShowMeshEdges(bool bShow)
+{
+	EngineShowFlags.SetMeshEdges(bShow);
+	Invalidate();
+}
+
 USelection* FDataflowConstructionViewportClient::GetSelectedComponents() const 
 {
 	if (const TSharedPtr<FDataflowConstructionScene> DataflowConstructionScenePtr = ConstructionScene.Pin())
@@ -197,8 +218,23 @@ bool FDataflowConstructionViewportClient::InputKey(const FInputKeyEventArgs& Eve
 			return true;
 		}
 	}
+	// Only route input keys to the super class if we are in perspective view mode
+	// This is to avoid being able to orbit the camera in 2D views
+	if (ConstructionViewMode && ConstructionViewMode->IsPerspective())
+	{
+		return FDataflowEditorViewportClientBase::InputKey(EventArgs);
+	}
 
-	return FEditorViewportClient::InputKey(EventArgs);
+	// We'll support disabling input like our base class, even if it does not end up being used.
+	if (bDisableInput)
+	{
+		return true;
+	}
+
+	// Our viewport manipulation is placed in the input router that ModeTools manages
+	return ModeTools
+		? ModeTools->InputKey(this, EventArgs.Viewport, EventArgs.Key, EventArgs.Event)
+		: false;
 }
 
 
@@ -319,6 +355,21 @@ void FDataflowConstructionViewportClient::OnViewportClicked(HHitProxy* HitProxy)
 	OnSelectionChangedMulticast.Broadcast(CurrentlySelectedComponents, DataflowElements);
 }
 
+void FDataflowConstructionViewportClient::FocusViewportOnBoundingBox(const FBox& BoundingBox, bool bInstant)
+{
+	FDataflowEditorViewportClientBase::FocusViewportOnBox(BoundingBox, bInstant);
+
+	// make sure we adjust the near and far planes for 2D since the focus function above may move the camera so that the zero plane is no longer visible
+	if (ConstructionViewMode && !ConstructionViewMode->IsPerspective())
+	{
+		const double AbsZ = FMath::Abs(ViewTransformPerspective.GetLocation().Z);
+		constexpr double CameraFarPlaneWorldZ = -10.0;
+		constexpr double CameraNearPlaneProportionZ = 0.8;
+		OverrideFarClipPlane(static_cast<float>(AbsZ - CameraFarPlaneWorldZ));
+		OverrideNearClipPlane(static_cast<float>(AbsZ * (1.0 - CameraNearPlaneProportionZ)));
+	}
+}
+
 void FDataflowConstructionViewportClient::SetConstructionViewMode(const UE::Dataflow::IDataflowConstructionViewMode* InViewMode)
 {
 	checkf(InViewMode, TEXT("SetConstructionViewMode received null IDataflowConstructionViewMode pointer"));
@@ -330,18 +381,30 @@ void FDataflowConstructionViewportClient::SetConstructionViewMode(const UE::Data
 
 	ConstructionViewMode = InViewMode;
 
-	//
-	// Update input behaviors
-	//
+	if (ConstructionViewMode && ConstructionViewMode->IsPerspective())
+	{
+		OverrideFarClipPlane(0);
+		OverrideNearClipPlane(UE_KINDA_SMALL_NUMBER);
+	}
+	else
+	{
+		const double AbsZ = FMath::Abs(ViewTransformPerspective.GetLocation().Z);
+		constexpr double CameraFarPlaneWorldZ = -10.0;
+		constexpr double CameraNearPlaneProportionZ = 0.8;
+		OverrideFarClipPlane(static_cast<float>(AbsZ - CameraFarPlaneWorldZ));
+		OverrideNearClipPlane(static_cast<float>(AbsZ * (1.0 - CameraNearPlaneProportionZ)));
+	}
 
 	BehaviorSet->RemoveAll();
 
-	for (UInputBehavior* const Behavior : BaseBehaviors)
+	if (InViewMode->IsPerspective())
 	{
-		BehaviorSet->Add(Behavior);
+		for (UInputBehavior* const Behavior : BaseBehaviors)
+		{
+			BehaviorSet->Add(Behavior);
+		}
 	}
-
-	if (!InViewMode->IsPerspective())
+	else
 	{
 		for (UInputBehavior* const Behavior : BehaviorsFor2DMode)
 		{
@@ -355,19 +418,9 @@ void FDataflowConstructionViewportClient::SetConstructionViewMode(const UE::Data
 		ModeTools->GetInteractiveToolsContext()->InputRouter->RegisterSource(this);
 	}
 
-
-	SetViewportType((ELevelViewportType)ConstructionViewMode->GetViewportType());
-
 	if (const FViewportCameraTransform* const FoundPreviousTransform = SavedInactiveViewTransforms.Find(InViewMode->GetName()))
 	{
-		if (ConstructionViewMode->IsPerspective())
-		{
-			ViewTransformPerspective = *FoundPreviousTransform;
-		}
-		else
-		{
-			ViewTransformOrthographic = *FoundPreviousTransform;
-		}
+		ViewTransformPerspective = *FoundPreviousTransform;
 	}
 	else
 	{
@@ -375,9 +428,10 @@ void FDataflowConstructionViewportClient::SetConstructionViewMode(const UE::Data
 	}
 
 	bDrawAxes = ConstructionViewMode->IsPerspective();
+	//EngineShowFlags.SetGrid(ConstructionViewMode->IsPerspective());
+
 	Invalidate();
 }
-
 
 void FDataflowConstructionViewportClient::Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI)
 {

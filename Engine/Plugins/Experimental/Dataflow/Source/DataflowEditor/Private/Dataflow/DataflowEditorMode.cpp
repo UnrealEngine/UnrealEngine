@@ -107,8 +107,7 @@ void UDataflowEditorMode::Enter()
 	}
 
 	// Reset tracking of whether we've seen a valid mesh in 2D or 3D viewports
-	bFirstValid2DMesh = true;
-	bFirstValid3DMesh = true;
+	FirstTimeRefocusedViews.Reset();
 }
 
 void UDataflowEditorMode::SetDataflowEditor(UDataflowEditor* InDataflowEditor) 
@@ -590,6 +589,11 @@ void UDataflowEditorMode::RefocusConstructionViewportClient()
 		// This will happen in FocusViewportOnBox anyways; do it now to get a consistent end result
 		PinnedVC->ToggleOrbitCamera(false);
 
+		const bool bPerspectiveView = (ConstructionViewMode && ConstructionViewMode->IsPerspective());
+		const FVector  ViewportPosition = bPerspectiveView ? FVector(0, 150, 200) : FVector(0, 0, -100);
+		const FRotator ViewportOrientation = ConstructionViewMode ? ConstructionViewMode->GetViewportOrientation() : FRotator::ZeroRotator;
+		PinnedVC->SetInitialViewTransform(ELevelViewportType::LVT_Perspective, ViewportPosition, ViewportOrientation, DEFAULT_ORTHOZOOM);
+
 		const FBox SceneBounds = SceneBoundingBox();
 		constexpr bool bInstant = true;
 		PinnedVC->FocusViewportOnBox(SceneBounds, bInstant);
@@ -625,15 +629,10 @@ void UDataflowEditorMode::FirstTimeFocusConstructionViewport()
 	const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin();
 	if (ConstructionScenePtr && ConstructionScenePtr->HasRenderableGeometry())
 	{
-		const bool bIs2D = !ConstructionViewMode->IsPerspective();
-		if (bIs2D && bFirstValid2DMesh)
+		const FName ViewModeName = ConstructionViewMode? ConstructionViewMode->GetName(): NAME_None;
+		if (!FirstTimeRefocusedViews.Contains(ViewModeName))
 		{
-			bFirstValid2DMesh = false;
-			RefocusConstructionViewportClient();
-		}
-		else if (!bIs2D && bFirstValid3DMesh)
-		{
-			bFirstValid3DMesh = false;
+			FirstTimeRefocusedViews.Add(ViewModeName);
 			RefocusConstructionViewportClient();
 		}
 	}

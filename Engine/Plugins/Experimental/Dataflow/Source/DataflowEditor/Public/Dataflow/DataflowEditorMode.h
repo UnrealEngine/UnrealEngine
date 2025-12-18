@@ -226,8 +226,7 @@ private:
 	void OnConstructionSceneUpdated();
 
 	// The first time we get a valid mesh, refocus the camera on it
-	bool bFirstValid2DMesh = true;
-	bool bFirstValid3DMesh = true;
+	TSet<FName> FirstTimeRefocusedViews;
 
 	// Whether the rest space viewport should focus on the rest space mesh on the next tick
 	bool bShouldFocusConstructionView = true;

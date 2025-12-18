@@ -6,6 +6,7 @@
 
 class UDataflowEditorMode;
 class FDataflowConstructionScene;
+class FDataflowConstructionViewportClient;
 class SRichTextBlock;
 
 struct FToolMenuSection;
@@ -16,7 +17,7 @@ class SDataflowConstructionViewport : public SBaseCharacterFXEditorViewport, pub
 {
 public:
 	SLATE_BEGIN_ARGS(SDataflowConstructionViewport) {}
-	SLATE_ARGUMENT(TSharedPtr<FEditorViewportClient>, ViewportClient)
+	SLATE_ARGUMENT(TSharedPtr<FDataflowConstructionViewportClient>, ViewportClient)
 	SLATE_END_ARGS()
 
 	SDataflowConstructionViewport();
@@ -37,12 +38,17 @@ public:
 	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 
 	FText GetOverlayText() const;
+	void FocusViewportToSelection(bool bInstant);
+
+	TSharedPtr<FDataflowConstructionViewportClient> GetDataflowClient() const { return DataflowClient; }
 
 private:
 	static void BuildVisualizationMenu(FToolMenuSection& MenuSection);
 	static void BuildViewMenu(FToolMenuSection& MenuSection);
 
 	TWeakPtr<FDataflowConstructionScene> GetConstructionScene() const;
+
+	TSharedPtr<FDataflowConstructionViewportClient> DataflowClient;
 
 	/** Pointer to the box into which the overlay text items are added */
 	TSharedPtr<SRichTextBlock> OverlayText;
