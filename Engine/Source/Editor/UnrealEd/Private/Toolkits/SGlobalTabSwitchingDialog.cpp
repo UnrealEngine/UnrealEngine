@@ -151,6 +151,7 @@ public:
 			{
 				// Don't use DrawAttention since it steals focus
 				DockTab->ActivateInParent(ETabActivationCause::SetDirectly);
+				DockTab->FlashTab();
 			}
 		}
 	}
@@ -205,6 +206,7 @@ public:
 			{
 				// Don't use DrawAttention since it steals focus
 				DockTab->ActivateInParent(ETabActivationCause::SetDirectly);
+				DockTab->FlashTab();
 			}
 		}
 	}
@@ -286,6 +288,7 @@ public:
 		{
 			// Don't use DrawAttention since it steals focus
 			DockTab->ActivateInParent(ETabActivationCause::SetDirectly);
+			DockTab->FlashTab();
 		}
 	}
 

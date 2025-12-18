@@ -2,6 +2,7 @@
 
 #include "EditorUtilitySubsystem.h"
 
+#include "ContentBrowserModule.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -15,11 +16,13 @@
 #include "Engine/BlueprintCore.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameFramework/Actor.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "IBlutilityModule.h"
+#include "IContentBrowserSingleton.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
@@ -466,6 +469,44 @@ UEditorUtilityWidget* UEditorUtilitySubsystem::SpawnAndRegisterTabWithIdGenerate
 	return SpawnAndRegisterTabAndGetIDGeneratedClass(InGeneratedWidgetBlueprint, InTabID);
 }
 
+void UEditorUtilitySubsystem::ExtendTabContextMenu(FMenuBuilder& InMenuBuilder, FName InTabId)
+{
+	InMenuBuilder.BeginSection("DockingTabAssetOptions", LOCTEXT("AssetTabSection", "Assets"));
+	{
+		InMenuBuilder.AddMenuEntry(
+			LOCTEXT("BrowseAssetInContentBrowser", "Browse to Asset"),
+			LOCTEXT("BrowseAssetInContentBrowserTooltip", "Browse to asset in content browser"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.BrowseContent"),
+			FUIAction(
+				FExecuteAction::CreateUObject(this, &UEditorUtilitySubsystem::OnBrowseAssetInContentBrowser, InTabId),
+				FCanExecuteAction::CreateUObject(this, &UEditorUtilitySubsystem::OnCanBrowseAssetInContentBrowser, InTabId)
+			)
+		);
+	}
+	InMenuBuilder.EndSection();
+}
+
+void UEditorUtilitySubsystem::OnBrowseAssetInContentBrowser(FName InTabId)
+{
+	UEditorUtilityWidgetBlueprint** UtilityWidget = RegisteredTabs.Find(InTabId);
+	if (UtilityWidget == nullptr || (*UtilityWidget) == nullptr)
+	{
+		return;
+	}
+
+	if (const FContentBrowserModule* ContentBrowserModule = FModuleManager::GetModulePtr<FContentBrowserModule>("ContentBrowser"))
+	{
+		const TArray<UObject*> Assets {*UtilityWidget};
+		ContentBrowserModule->Get().SyncBrowserToAssets(Assets);
+	}
+}
+
+bool UEditorUtilitySubsystem::OnCanBrowseAssetInContentBrowser(FName InTabId)
+{
+	UEditorUtilityWidgetBlueprint** UtilityWidget = RegisteredTabs.Find(InTabId);
+	return UtilityWidget != nullptr && (*UtilityWidget) != nullptr;
+}
+
 void UEditorUtilitySubsystem::RegisterTabAndGetIDGeneratedClass(UWidgetBlueprintGeneratedClass* InGeneratedWidgetBlueprint, FName& NewTabID)
 {
 	if (InGeneratedWidgetBlueprint && !IsRunningCommandlet())
@@ -517,6 +558,7 @@ bool UEditorUtilitySubsystem::SpawnRegisteredTabByID(FName NewTabID)
 				if (WidgetToSpawn)
 				{
 					check(*WidgetToSpawn);
+					NewDockTab->SetOnExtendContextMenu(SDockTab::FExtendContextMenu::CreateUObject(this, &UEditorUtilitySubsystem::ExtendTabContextMenu, NewTabID));
 					BlutilityModule->AddLoadedScriptUI(*WidgetToSpawn);
 					return true;
 				}

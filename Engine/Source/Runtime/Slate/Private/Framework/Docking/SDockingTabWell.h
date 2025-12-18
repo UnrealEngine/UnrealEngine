@@ -47,6 +47,9 @@ public:
 
 	/** @return All child tabs in this node */
 	const TSlotlessChildren<SDockTab>& GetTabs() const;
+	
+	/** @return Index of the tab in this dock or INDEX_NONE */
+	int32 GetTabIndex(const TSharedPtr<SDockTab>& InTab) const;
 
 	/**
 	 * Add a new tab (InTab) to the TabWell at location (AtIndex).

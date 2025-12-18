@@ -160,8 +160,7 @@ public:
 	 */
 	SLATE_API void ReserveSpaceForWindowChrome(EChromeElement Element, bool bIncludePaddingForMenuBar, bool bOnlyMinorTabs);
 
-public:
-	/** SWidget interface */
+	//~ Begin SWidget
 	SLATE_API virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
 	SLATE_API virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
 	SLATE_API virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
@@ -169,6 +168,10 @@ public:
 	SLATE_API virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual bool SupportsKeyboardFocus() const override { return true; }
+	//~ End SWidget
+
+	/** Create and show context menu for a specific tab */
+	void ShowContextMenu(const TSharedRef<SDockTab>& InContextTab, const FWidgetPath& InWidgetPath);
 
 protected:
 
@@ -179,6 +182,8 @@ protected:
 	}
 
 	SLATE_API void CloseForegroundTab();
+	
+	void CloseTab(TSharedPtr<SDockTab> InTab);
 
 	enum class ETabsToClose : uint8
 	{
@@ -194,6 +199,8 @@ protected:
 	};
 
 	SLATE_API void CloseTabsInDirectionFromForegroundTab(ETabsToClose TabsToClose, ECloseTabsDirection Direction);
+	
+	void CloseTabsInDirectionFromTab(TSharedPtr<SDockTab> InTab, ETabsToClose InTabsToClose, ECloseTabsDirection InDirection);
 
 	/**
 	 * Close all the background tabs.
@@ -201,6 +208,8 @@ protected:
 	 * @param  TabsToClose   Close just document tabs or both document and tool tabs.
 	 */
 	SLATE_API void CloseAllButForegroundTab(ETabsToClose TabsToClose);
+	
+	void CloseAllButTab(TSharedPtr<SDockTab> InTab, ETabsToClose InTabsToClose);
 
 	SLATE_API FReply TabWellRightClicked( const FGeometry& TabWellGeometry, const FPointerEvent& MouseEvent );
 
@@ -253,23 +262,35 @@ private:
 
 	/** Moves the foreground tab to a sidebar */
 	SLATE_API void MoveForegroundTabToSidebar();
+	
+	/** Moves the foreground tab to a sidebar */
+	void MoveTabToSidebar(TSharedPtr<SDockTab> InTab);
 
 	/** Unhides the tab well, revealing all tab headers */
 	SLATE_API FReply UnhideTabWell();
 
 	/** Only allow closing the tab well when the tab allows it. */
 	SLATE_API bool CanCloseForegroundTab() const;
+	
+	bool CanCloseTab(TSharedPtr<SDockTab> InTab) const;
 
 	static int32 GetIncrementFromCloseTabsDirection(ECloseTabsDirection);
 
 	/** Only allow closing tabs to the right when there is more than one tab open, the tab is of type Document or Major, and the tab is not furthest to the right. */
 	SLATE_API bool CanCloseTabsInDirectionOfForegroundTab(ECloseTabsDirection Direction) const;
+	
+	bool CanCloseTabsInDirectionOfTab(TSharedPtr<SDockTab> InTab, ECloseTabsDirection InDirection) const;
 
 	/** Only allow closing all other tabs when there are more then one tab open and the tab is of type Document or Major. */
 	SLATE_API bool CanCloseAllButForegroundTab() const;
+	
+	bool CanCloseAllButTab(TSharedPtr<SDockTab> InTab) const;
 
 	/** @return true if the foreground tab can be moved to a sidebar */
 	SLATE_API bool CanMoveForegroundTabToSidebar() const;
+	
+	/** @return true if the tab can be moved to a sidebar */
+	bool CanMoveTabToSidebar(TSharedPtr<SDockTab> InTab) const;
 
 	/** @return true if the specified tab can be moved to a sidebar */
 	SLATE_API bool IsTabAllowedInSidebar(TSharedPtr<SDockTab> Tab) const;
@@ -288,7 +309,7 @@ private:
 
 	FOverlayManagement OverlayManagement;
 
-	SLATE_API TSharedRef<SWidget> MakeContextMenu();
+	SLATE_API TSharedRef<SWidget> MakeContextMenu(const TSharedPtr<SDockTab>& InTab);
 
 	/** Show the docking cross */
 	SLATE_API void ShowCross();

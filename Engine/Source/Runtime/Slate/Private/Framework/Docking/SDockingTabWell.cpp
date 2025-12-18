@@ -42,6 +42,16 @@ const TSlotlessChildren<SDockTab>& SDockingTabWell::GetTabs() const
 	return Tabs;
 }
 
+int32 SDockingTabWell::GetTabIndex(const TSharedPtr<SDockTab>& InTab) const
+{
+	if (!InTab.IsValid())
+	{
+		return INDEX_NONE;
+	}
+
+	return Tabs.Find(InTab.ToSharedRef());
+}
+
 int32 SDockingTabWell::GetNumTabs() const
 {
 	return Tabs.Num();

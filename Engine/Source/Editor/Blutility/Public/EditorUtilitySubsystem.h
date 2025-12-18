@@ -23,6 +23,7 @@
 
 #define UE_API BLUTILITY_API
 
+class FMenuBuilder;
 class FOutputDevice;
 class FSpawnTabArgs;
 class FSubsystemCollectionBase;
@@ -185,9 +186,12 @@ protected:
 
 	TMap<TSharedRef<SDockTab>, UEditorUtilityWidget*> SpawnedFromGeneratedClassTabs;
 
-
 private:
 	FName GenerateNewTabID(const UObject* WidgetObject, const FName& OptionalPostfix);
+	
+	void ExtendTabContextMenu(FMenuBuilder& InMenuBuilder, FName InTabId);
+	void OnBrowseAssetInContentBrowser(FName InTabId);
+	bool OnCanBrowseAssetInContentBrowser(FName InTabId);
 
 	IConsoleObject* RunTaskCommandObject = nullptr;
 	IConsoleObject* CancelAllTasksCommandObject = nullptr;

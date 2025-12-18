@@ -51,9 +51,15 @@ FReply SDockTab::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerE
 		}
 		else if ( MouseEvent.GetEffectingButton() == EKeys::RightMouseButton )
 		{
-			// We clicked on the tab, so it should be active
-			ActivateInParent(ETabActivationCause::UserClickedOnTab);
-			// ... but let the tab well bring up the context menu or whatever it wants to do with the right click.
+			// Show context menu for this tab otherwise let tab well handle it
+			if (const TSharedPtr<SDockingTabStack> DockingTabStack = GetParentDockTabStack())
+			{
+				const FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
+				DockingTabStack->ShowContextMenu(SharedThis(this), WidgetPath);
+				return FReply::Handled();
+			}
+
+			// let the tab well bring up the context menu or whatever it wants to do with the right click.
 			return FReply::Unhandled();
 		}
 	}
