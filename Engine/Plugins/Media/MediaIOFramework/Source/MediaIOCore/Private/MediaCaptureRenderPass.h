@@ -84,6 +84,12 @@ namespace UE::MediaCapture
 		 */
 		FExecutePass ExecutePassDelegate;
 
+		/**
+		 * Delegate invoked to query whether the pass should be executed.
+		 */
+		DECLARE_DELEGATE_RetVal_TwoParams(bool, FShouldExecutePass, const UE::MediaCaptureData::FCaptureFrameArgs& /*Args*/, FRDGViewableResource* /*InputResource*/);
+		FShouldExecutePass ShouldExecutePassDelegate;
+
 		/** Name of the pass. */
 		FName Name;
 
