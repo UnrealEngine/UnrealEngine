@@ -11,6 +11,7 @@
 #include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "ChaosClothAsset/ClothCollectionToDynamicMeshNode.h"
 #include "ChaosClothAsset/ClothCollectionQueryNode.h"
+#include "ChaosClothAsset/ClothRenderableTypes.h"
 #include "ChaosClothAsset/ColorScheme.h"
 #include "ChaosClothAsset/CopySimulationToRenderMeshNode.h"
 #include "ChaosClothAsset/CustomRegionResizingNode.h"
@@ -409,6 +410,8 @@ namespace UE::Chaos::ClothAsset
 			UE::Dataflow::FRenderingViewModeFactory::GetInstance().RegisterViewMode(MakeUnique<FClothRenderViewMode>());
 
 			UE::Dataflow::FRenderingFactory::GetInstance()->RegisterCallbacks(MakeUnique<FClothSurfaceRenderCallbacks>());
+
+			UE::Chaos::ClothAsset::RegisterClothRenderableTypes();
 		}
 
 		static void DeregisterRenderingCallbacks()

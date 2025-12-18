@@ -4,7 +4,6 @@
 
 #include "Components/DynamicMeshComponent.h"
 #include "Dataflow/DataflowRenderingViewMode.h"
-#include "Dataflow/DataflowRenderingViewMode.h"
 #include "DataflowRendering/DataflowRenderableComponents.h"
 #include "DataflowRendering/DataflowRenderableType.h"
 #include "DataflowRendering/DataflowRenderableTypeInstance.h"
@@ -15,6 +14,7 @@
 
 #include "UObject/ObjectPtr.h"
 
+#include "ChaosClothAsset/ClothDataflowViewModes.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosClothAsset/ClothPatternToDynamicMesh.h"
@@ -36,7 +36,11 @@ namespace UE::Chaos::ClothAsset
 	{
 		UE_DATAFLOW_IRENDERABLE_PRIMARY_TYPE(FManagedArrayCollection, Collection);
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(SimSurface);
-		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(UE::Dataflow::FDataflowConstruction3DViewMode);
+
+		virtual bool IsViewModeSupported(const UE::Dataflow::IDataflowConstructionViewMode& InViewMode) const override
+		{
+			return InViewMode.GetName() == UE::Chaos::ClothAsset::FCloth3DSimViewMode::Name;
+		}
 
 		virtual bool CanRender(const UE::Dataflow::FRenderableTypeInstance& Instance) const override
 		{
@@ -50,6 +54,7 @@ namespace UE::Chaos::ClothAsset
 
 			const TSharedRef<const FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(MoveTemp(Collection));
 			const FCollectionClothConstFacade ClothFacade(ClothCollection);
+
 			if (ClothFacade.HasValidSimulationData())
 			{
 				FDynamicMesh3 DynamicMesh;
@@ -79,7 +84,13 @@ namespace UE::Chaos::ClothAsset
 	{
 		UE_DATAFLOW_IRENDERABLE_PRIMARY_TYPE(FManagedArrayCollection, Collection);
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(RenderSurface);
-		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(UE::Dataflow::FDataflowConstruction3DViewMode);
+
+		virtual bool IsViewModeSupported(const UE::Dataflow::IDataflowConstructionViewMode& InViewMode) const override
+		{
+			return InViewMode.GetName() == UE::Dataflow::FDataflowConstruction3DViewMode::Name
+				|| InViewMode.GetName() == UE::Chaos::ClothAsset::FClothRenderViewMode::Name
+				;
+		}
 
 		virtual bool CanRender(const UE::Dataflow::FRenderableTypeInstance& Instance) const override
 		{
@@ -129,7 +140,13 @@ namespace UE::Chaos::ClothAsset
 	{
 		UE_DATAFLOW_IRENDERABLE_PRIMARY_TYPE(FManagedArrayCollection, Collection);
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(Pattern);
-		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(UE::Dataflow::FDataflowConstruction2DViewMode);
+
+		virtual bool IsViewModeSupported(const UE::Dataflow::IDataflowConstructionViewMode& InViewMode) const override
+		{
+			return InViewMode.GetName() == UE::Dataflow::FDataflowConstruction2DViewMode::Name
+				|| InViewMode.GetName() == UE::Chaos::ClothAsset::FCloth2DSimViewMode::Name
+				;
+		}
 
 		virtual bool CanRender(const UE::Dataflow::FRenderableTypeInstance& Instance) const override
 		{
@@ -147,7 +164,7 @@ namespace UE::Chaos::ClothAsset
 			{
 				FDynamicMesh3 DynamicMesh;
 				FClothPatternToDynamicMesh Converter;
-				Converter.Convert(ClothCollection, INDEX_NONE, EClothPatternVertexType::Sim2D, DynamicMesh);
+				Converter.Convert(ClothCollection, INDEX_NONE, EClothPatternVertexType::Sim2D, DynamicMesh, /*bDisableAttributes*/false, INDEX_NONE, /*bFlip2DSimFaces*/true);
 
 				// only create components for the one that have vertices
 				if (DynamicMesh.VertexCount() > 0)
@@ -160,6 +177,7 @@ namespace UE::Chaos::ClothAsset
 
 						UMaterialInterface* TwoSidedMaterial = Private::GetTwoSidedMaterialForRenderingTypes();
 						Component->SetOverrideRenderMaterial(TwoSidedMaterial);
+						Component->SetWorldScale3D(FVector(100, 100, 100));
 					}
 				}
 			}

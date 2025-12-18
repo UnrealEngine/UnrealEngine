@@ -31,9 +31,10 @@ public:
 	typedef int32 NormalIDType;
 	typedef int32 ColorIDType;
 
-	FClothPatternWrapper(const FCollectionClothConstFacade& ClothFacade, int32 PatternIndex, EClothPatternVertexType VertexDataType) :
-		VertexDataType(VertexDataType),
-		Cloth(ClothFacade)
+	FClothPatternWrapper(const FCollectionClothConstFacade& ClothFacade, int32 PatternIndex, EClothPatternVertexType VertexDataType, bool bInFlip2DSimFaces = false)
+		: VertexDataType(VertexDataType)
+		, Cloth(ClothFacade)
+		, bFlip2DSimFaces(bInFlip2DSimFaces)
 	{
 		NumTexCoords = 0;
 		if (PatternIndex == INDEX_NONE)
@@ -340,6 +341,10 @@ public:
 			break;
 		case EClothPatternVertexType::Sim2D:
 			Face = Cloth.GetSimIndices2D()[TriID];
+			if (bFlip2DSimFaces)
+			{
+				Swap(Face[0], Face[1]);
+			}
 			break;
 		case EClothPatternVertexType::Sim3D:
 			Face = Cloth.GetSimIndices3D()[TriID];
@@ -531,13 +536,17 @@ public:
 			ID0 = Face[0];
 			ID1 = Face[1];
 			ID2 = Face[2];
+			if (bFlip2DSimFaces)
+			{
+				Swap(ID0, ID1);
+			}
 
 			return true;
 		}
 		else
 		{
-		return GetTri(TriID, ID0, ID1, ID2); 
-	}
+			return GetTri(TriID, ID0, ID1, ID2); 
+		}
 	}
 	
 	const TArray<int32>& GetUVIDs(int32 LayerID) const 
@@ -614,6 +623,7 @@ private:
 	TArray<VertIDType> VertIDs;		// indices into Positions2D or Positions3D
 	TArray<NormalIDType> NormalIDs; // indices into Normals (and all per vertex data other than positions)
 	int32 NumTexCoords;
+	bool bFlip2DSimFaces = false;
 	
 	TArray<FName> WeightMapNames;
 
@@ -629,13 +639,14 @@ void FClothPatternToDynamicMesh::Convert(
 	EClothPatternVertexType VertexDataType,
 	UE::Geometry::FDynamicMesh3& MeshOut,
 	bool bDisableAttributes,
-	int32 MaterialOffset)
+	int32 MaterialOffset, 
+	bool bFlip2DSimFaces)
 {
 	const FCollectionClothConstFacade ClothFacade(ClothCollection);
 
 	// Actual conversion
 	UE::Geometry::TToDynamicMesh<FClothPatternWrapper> PatternToDynamicMesh;
-	FClothPatternWrapper PatternWrapper(ClothFacade, PatternIndex, VertexDataType);
+	FClothPatternWrapper PatternWrapper(ClothFacade, PatternIndex, VertexDataType, bFlip2DSimFaces);
 
 	auto TriangleToGroupFunction = [](FClothPatternWrapper::TriIDType) { return 0; };
 
@@ -736,13 +747,14 @@ void FClothPatternToDynamicMesh::Convert(
 	int32 PatternIndex,
 	EClothPatternVertexType VertexDataType,
 	UE::Geometry::FDynamicMesh3& MeshOut,
-	int32 MaterialOffset)
+	int32 MaterialOffset,
+	bool bFlip2DSimFaces)
 {
 	const TArray<TSharedRef<const FManagedArrayCollection>>& ClothCollections = ClothAssetMeshIn->GetClothCollections();
 	check(ClothCollections.IsValidIndex(LODIndex));
 
 	constexpr bool bDisableAttributes = false;
-	Convert(ClothCollections[LODIndex], PatternIndex, VertexDataType, MeshOut, bDisableAttributes, MaterialOffset);
+	Convert(ClothCollections[LODIndex], PatternIndex, VertexDataType, MeshOut, bDisableAttributes, MaterialOffset, bFlip2DSimFaces);
 }
 
 }	// namespace UE::Chaos::ClothAsset

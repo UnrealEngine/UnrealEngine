@@ -33,7 +33,8 @@ public:
 		EClothPatternVertexType VertexDataType,
 		UE::Geometry::FDynamicMesh3& MeshOut,
 		bool bDisableAttributes = false,
-		int32 MaterialOffset = INDEX_NONE);
+		int32 MaterialOffset = INDEX_NONE,
+		bool bFlip2DSimFaces = false);
 
 	UE_API void Convert(
 		const UChaosClothAsset* ClothAssetMeshIn,
@@ -41,7 +42,8 @@ public:
 		int32 PatternIndex,
 		EClothPatternVertexType VertexDataType,
 		UE::Geometry::FDynamicMesh3& MeshOut,
-		int32 MaterialOffset = INDEX_NONE);
+		int32 MaterialOffset = INDEX_NONE, 
+		bool bFlip2DSimFaces = false);
 };
 
 }	// namespace UE::Chaos::ClothAsset
