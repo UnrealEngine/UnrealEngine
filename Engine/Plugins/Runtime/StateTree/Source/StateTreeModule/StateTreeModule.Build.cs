@@ -12,7 +12,7 @@ namespace UnrealBuildTool.Rules
 		/// </summary>
 		protected bool IsStateTreeTraceRecordingSupported(ReadOnlyTargetRules target)
 		{
-			// Allow debugger traces on all non-shipping desktop targets and shipping editors (UEFN)
+			// Allow debugger traces on all non-shipping targets and shipping editors (UEFN)
 			return (Target.Configuration != UnrealTargetConfiguration.Shipping || Target.bBuildEditor);
 		}
 
