@@ -123,9 +123,11 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 
 	for (int32 FrameNumber : FilteredFrameIndices)
 	{
+		int32 FrameNumberToTry = FrameNumber;
+
 		TPair<FString, FString> FramePath;
-		FramePath.Key = CameraPaths.Key[FrameNumber];
-		FramePath.Value = CameraPaths.Value[FrameNumber];
+		FramePath.Key = CameraPaths.Key[FrameNumberToTry];
+		FramePath.Value = CameraPaths.Value[FrameNumberToTry];
 
 		TOptional<FMetaHumanCalibrationPatternDetector::FDetectedFrame> DetectedFrame = 
 			PatternDetector->DetectPattern(CameraPair, FramePath, InOptions->SharpnessThreshold);
@@ -134,7 +136,7 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 		{
 			for (int32 TryAttempt = 1; TryAttempt <= 5; ++TryAttempt)
 			{
-				int32 FrameNumberToTry = FrameNumber + TryAttempt;
+				FrameNumberToTry = FrameNumber + TryAttempt;
 
 				// Invalid index, nothing to retry
 				if (!CameraPaths.Key.IsValidIndex(FrameNumberToTry) ||
@@ -163,7 +165,7 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 
 		if (DetectedFrame.IsSet())
 		{
-			DetectedFrames.Add(FrameNumber, MoveTemp(DetectedFrame.GetValue()));
+			DetectedFrames.Add(FrameNumberToTry, MoveTemp(DetectedFrame.GetValue()));
 		}
 	}
 

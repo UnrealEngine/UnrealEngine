@@ -546,34 +546,37 @@ void SMetaHumanCalibrationGeneratorWindow::RunAutomaticFrameSelection()
 
 		TPair<FString, FString> FramePair = ImageViewer->GetFramePath(FrameIndex);
 
-		TPromise<FDetectedFrame> Promise;
-		TFuture<FDetectedFrame> Future = Promise.GetFuture();
+		TPromise<TPair<int32, FDetectedFrame>> Promise;
+		TFuture<TPair<int32, FDetectedFrame>> Future = Promise.GetFuture();
 
 		// Safe to capture this pointer because the Automatic Frame Selection process is a blocking process
 		// Note: Only 1 task in the queue because we are waiting for it to finish before kicking of the next one
 		auto Task = [this, &Promise, FramePair, Cameras, FrameIndex, FramePaths, FilteredFrameIndices]()
 			{
+				int32 FrameIndexToTry = FrameIndex;
+
 				FDetectedFrame DetectedFrame = DetectForFrame(Cameras, FramePair);
 
 				if (DetectedFrame.IsEmpty())
 				{
 					for (int32 TryAttempt = 1; TryAttempt < 5; ++TryAttempt)
 					{
-						int32 NewFrameIndex = FrameIndex + TryAttempt;
-						if (!FramePaths.Key.IsValidIndex(NewFrameIndex) ||
-							!FramePaths.Value.IsValidIndex(NewFrameIndex))
+						FrameIndexToTry = FrameIndex + TryAttempt;
+
+						if (!FramePaths.Key.IsValidIndex(FrameIndexToTry) ||
+							!FramePaths.Value.IsValidIndex(FrameIndexToTry))
 						{
 							break;
 						}
 
-						if (FilteredFrameIndices.Contains(NewFrameIndex))
+						if (FilteredFrameIndices.Contains(FrameIndexToTry))
 						{
 							break;
 						}
 
 						TPair<FString, FString> NewFramePair;
-						NewFramePair.Key = FramePaths.Key[NewFrameIndex];
-						NewFramePair.Value = FramePaths.Value[NewFrameIndex];
+						NewFramePair.Key = FramePaths.Key[FrameIndexToTry];
+						NewFramePair.Value = FramePaths.Value[FrameIndexToTry];
 
 						DetectedFrame = DetectForFrame(Cameras, NewFramePair);
 
@@ -583,7 +586,8 @@ void SMetaHumanCalibrationGeneratorWindow::RunAutomaticFrameSelection()
 						}
 					}
 				}
-				Promise.SetValue(DetectedFrame);
+
+				Promise.SetValue({ FrameIndexToTry, DetectedFrame });
 			};
 
 		using namespace UE::Tasks;
@@ -600,11 +604,11 @@ void SMetaHumanCalibrationGeneratorWindow::RunAutomaticFrameSelection()
 			}
 		}
 
-		FDetectedFrame DetectedFrame = Future.Get();
+		TPair<int32, FDetectedFrame> DetectedFrame = Future.Get();
 
-		if (!DetectedFrame.IsEmpty())
+		if (!DetectedFrame.Value.IsEmpty())
 		{
-			DetectedFrames.Add(FrameIndex, MoveTemp(DetectedFrame));
+			DetectedFrames.Add(DetectedFrame.Key, MoveTemp(DetectedFrame.Value));
 		}
 
 		if (bCanceled)
