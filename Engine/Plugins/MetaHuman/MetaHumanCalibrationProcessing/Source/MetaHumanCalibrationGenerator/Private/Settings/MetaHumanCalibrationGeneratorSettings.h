@@ -28,7 +28,7 @@ public:
 	int32 NumberOfPointsThreshold = 50;
 
 	/** Size of the map to be used for getting an estimate of the coverage of the chessboard in the footage */
-	UPROPERTY(config, EditAnywhere, Category = "Visualization", meta = (ClampMin = "1", UIMin = "1"))
+	UPROPERTY(config, EditAnywhere, Category = "Visualization", meta = (ClampMin = "1", UIMin = "1", ClampMax = "64", UIMax = "64", NoSpinbox = "true"))
 	FIntVector2 CoverageMap = FIntVector2(8, 8);
 
 	/** The parameter used to determine which frames will be involved in the automatic frame selection (N-th frame) */
@@ -44,7 +44,7 @@ public:
 	int32 MinimumPointsPerBlock = 5;
 
 	/** Size of the map for getting an estimate of the coverage for the automated frame selection process */
-	UPROPERTY(config, EditAnywhere, Category = "Frame Selection", meta = (ClampMin = "1", UIMin = "1"))
+	UPROPERTY(config, EditAnywhere, Category = "Frame Selection", meta = (ClampMin = "1", UIMin = "1", ClampMax = "64", UIMax = "64", NoSpinbox = "true"))
 	FIntVector2 AutomaticFrameSelectionCoverageMap = FIntVector2(6, 8);
 
 	/** Last config used to perform the calibration process */
