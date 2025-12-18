@@ -6,6 +6,7 @@
 #include "PCGModule.h"
 
 #if WITH_EDITOR
+#include "CoreGlobals.h"
 #include "ContentBrowserModule.h"
 #include "FileHelpers.h"
 #include "IContentBrowserSingleton.h"
@@ -172,6 +173,8 @@ UPackage* UPCGAssetExporterUtils::CreateAsset(const UClass* AssetClass, const FP
 	// Save the file
 	if (Package && Parameters.bSaveOnExportEnded)
 	{
+		// Set GIsRunningUnattendedScript to 'true' if it isn't already set while running commandlets
+		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, GIsRunningUnattendedScript || IsRunningCommandlet());
 		FEditorFileUtils::PromptForCheckoutAndSave({ Package }, /*bCheckDirty=*/false, /*bPromptToSave=*/false);
 	}
 
@@ -234,6 +237,8 @@ void UPCGAssetExporterUtils::UpdateAssets(const TArray<FAssetData>& PCGAssets, c
 	// Save the file(s)
 	if (!PackagesToSave.IsEmpty() && Parameters.bSaveOnExportEnded)
 	{
+		// Set GIsRunningUnattendedScript to 'true' if it isn't already set while running commandlets
+		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, GIsRunningUnattendedScript || IsRunningCommandlet());
 		FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, /*bCheckDirty=*/false, /*bPromptToSave=*/false);
 	}
 #else

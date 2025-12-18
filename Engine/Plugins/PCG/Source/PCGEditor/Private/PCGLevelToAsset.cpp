@@ -14,6 +14,7 @@
 #include "Helpers/PCGTagHelpers.h"
 #include "Metadata/PCGMetadata.h"
 
+#include "CoreGlobals.h"
 #include "ContentBrowserModule.h"
 #include "FileHelpers.h"
 #include "IContentBrowserSingleton.h"
@@ -54,6 +55,8 @@ void UPCGLevelToAsset::CreateOrUpdatePCGAssets(const TArray<FAssetData>& WorldAs
 	// Save the file(s)
 	if (!PackagesToSave.IsEmpty() && Parameters.bSaveOnExportEnded)
 	{
+		// Set GIsRunningUnattendedScript to 'true' if it isn't already set while running commandlets
+		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, GIsRunningUnattendedScript || IsRunningCommandlet());
 		FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, false, false);
 	}
 }
