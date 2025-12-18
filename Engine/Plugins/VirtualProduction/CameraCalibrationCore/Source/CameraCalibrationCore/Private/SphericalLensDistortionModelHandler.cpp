@@ -62,7 +62,8 @@ FVector2D USphericalLensDistortionModelHandler::ComputeDistortedUV(const FVector
 		return InScreenUV;
 	}
 
-	FVector2D X = (InScreenUV - CxCy) / FxFy; // normalized coords (undistorted)
+	// @todo distortion offset to replace the 0.5 below
+	FVector2D X = (InScreenUV - FVector2D(0.5f, 0.5f)) / FxFy; // normalized coords (undistorted)
 
 	const float R2 = X.X * X.X + X.Y * X.Y;
 	const float R4 = R2 * R2;
@@ -119,7 +120,9 @@ FVector2D USphericalLensDistortionModelHandler::ComputeUndistortedUV(const FVect
 
 		P = (Pd - Tangential) * InvRadial;
 	}
-	return P * FxFy + CxCy; // undistorted UV
+
+	// @todo distortion offset to replace the 0.5 below
+	return P * FxFy + FVector2D(0.5f, 0.5f); // undistorted UV
 }
 
 void USphericalLensDistortionModelHandler::InitDistortionMaterials()
