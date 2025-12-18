@@ -68,6 +68,7 @@ void UCineSplineMetadata::InsertPoint(int32 Index, float Alpha, bool bClosedLoop
 			AbsolutePosition.Points[i].InVal += 1.0f;
 			PointRotation.Points[i].InVal += 1.0f;
 		}
+		AutoSetTangents();
 	}
 }
 
@@ -108,6 +109,7 @@ void UCineSplineMetadata::UpdatePoint(int32 Index, float Alpha, bool bClosedLoop
 		FocusDistance.Points[Index].OutVal = FMath::LerpStable(PrevFocusDistanceVal, NextFocusDistanceVal, Alpha);
 		PointRotation.Points[Index].OutVal = FMath::LerpStable(PrevRotationVal, NextRotationVal, Alpha);
 	}
+	AutoSetTangents();
 }
 
 void UCineSplineMetadata::AddPoint(float InputKey)
@@ -136,6 +138,8 @@ void UCineSplineMetadata::AddPoint(float InputKey)
 	FocusDistance.Points.Emplace(NewInputKey, NewFocusDistanceVal);
 	AbsolutePosition.Points.Emplace(NewInputKey, NewAbsolutePositionVal);
 	PointRotation.Points.Emplace(NewInputKey, NewRotationVal);
+
+	AutoSetTangents();
 }
 
 void UCineSplineMetadata::RemovePoint(int32 Index)
@@ -157,6 +161,8 @@ void UCineSplineMetadata::RemovePoint(int32 Index)
 		FocusDistance.Points[i].InVal -= 1.0f;
 		PointRotation.Points[i].InVal -= 1.0f;
 	}
+
+	AutoSetTangents();
 }
 
 void UCineSplineMetadata::DuplicatePoint(int32 Index)
@@ -187,7 +193,7 @@ void UCineSplineMetadata::DuplicatePoint(int32 Index)
 		FocusDistance.Points[i].InVal += 1.0f;
 		PointRotation.Points[i].InVal += 1.0f;
 	}
-
+	AutoSetTangents();
 }
 
 void UCineSplineMetadata::CopyPoint(const USplineMetadata* FromSplineMetadata, int32 FromIndex, int32 ToIndex)
@@ -205,6 +211,8 @@ void UCineSplineMetadata::CopyPoint(const USplineMetadata* FromSplineMetadata, i
 		FocusDistance.Points[ToIndex].OutVal = FromMetadata->FocusDistance.Points[FromIndex].OutVal;
 		AbsolutePosition.Points[ToIndex].OutVal = FromMetadata->AbsolutePosition.Points[FromIndex].OutVal;
 		PointRotation.Points[ToIndex].OutVal = FromMetadata->PointRotation.Points[FromIndex].OutVal;
+
+		AutoSetTangents();
 	}
 }
 
@@ -216,6 +224,67 @@ void UCineSplineMetadata::Reset(int32 NumPoints)
 	FocusDistance.Points.Reset(NumPoints);
 	AbsolutePosition.Points.Reset(NumPoints);
 	PointRotation.Points.Reset(NumPoints);
+}
+
+void UCineSplineMetadata::AutoSetTangents()
+{
+	Modify();
+	FocalLength.AutoSetTangents(0.0f, false);
+	Aperture.AutoSetTangents(0.0f, false);
+	FocusDistance.AutoSetTangents(0.0f, false);
+	PointRotation.AutoSetTangents(0.0f, false);
+}
+
+void UCineSplineMetadata::SetTangentType(int32 Index, ECineSplineMetadataTangentType TangentType)
+{
+	check(Index < FocalLength.Points.Num());
+	check(Index >= 0);
+
+	EInterpCurveMode Mode = ConvertCineSplineMetadataTangentTypeToInterpCurveMode(TangentType);
+	if (Mode != CIM_Unknown)
+	{
+		Modify();
+		FocalLength.Points[Index].InterpMode = Mode;
+		Aperture.Points[Index].InterpMode = Mode;
+		FocusDistance.Points[Index].InterpMode = Mode;
+		PointRotation.Points[Index].InterpMode = Mode;
+	}
+}
+
+EInterpCurveMode ConvertCineSplineMetadataTangentTypeToInterpCurveMode(ECineSplineMetadataTangentType MetadataTangentType)
+{
+	switch (MetadataTangentType)
+	{
+		case ECineSplineMetadataTangentType::Linear:
+			return CIM_Linear;
+		case ECineSplineMetadataTangentType::Curve:
+			return CIM_CurveAuto;
+		case ECineSplineMetadataTangentType::Constant:
+			return CIM_Constant;
+		case ECineSplineMetadataTangentType::CurveClamped:
+			return CIM_CurveAutoClamped;
+
+		default:
+			return CIM_Unknown;
+	}
+}
+
+ECineSplineMetadataTangentType ConvertInterpCurveModeToCineSplineMetadataTangentType(EInterpCurveMode InterpCurveMode)
+{
+	switch (InterpCurveMode)
+	{
+		case CIM_Linear:
+			return ECineSplineMetadataTangentType::Linear;
+		case CIM_CurveAuto:
+			return ECineSplineMetadataTangentType::Curve;
+		case CIM_Constant:
+			return ECineSplineMetadataTangentType::Constant;
+		case CIM_CurveAutoClamped:
+			return ECineSplineMetadataTangentType::CurveClamped;
+
+		default:
+			return ECineSplineMetadataTangentType::Linear;
+	}
 }
 
 #if WITH_EDITORONLY_DATA

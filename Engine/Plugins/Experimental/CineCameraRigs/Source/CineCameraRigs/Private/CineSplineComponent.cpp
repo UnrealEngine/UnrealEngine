@@ -289,6 +289,10 @@ FCineSplinePointData UCineSplineComponent::GetSplineDataAtPosition(const float I
 void UCineSplineComponent::UpdateSpline()
 {
 	USplineComponent::UpdateSpline();
+	if (CineSplineMetadata)
+	{
+		CineSplineMetadata->AutoSetTangents();
+	}
 	if (OnSplineEdited.IsBound())
 	{
 		OnSplineEdited.Broadcast();

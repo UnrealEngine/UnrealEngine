@@ -7,6 +7,8 @@
 #include "Layout/Visibility.h"
 #include "Types/SlateEnums.h"
 #include "ScopedTransaction.h"
+#include "CineSplineMetadata.h"
+#include "Widgets/Input/SComboBox.h"
 
 #include "SplineMetadataDetailsFactory.h"
 
@@ -38,6 +40,7 @@ public:
 	TOptional<float> ApertureValue;
 	TOptional<float> FocusDistanceValue;
 	TOptional<FQuat> PointRotationValue;
+	TOptional<ECineSplineMetadataTangentType> InterpTypeValue;
 
 	USplineComponent* SplineComp = nullptr;
 	TSet<int32> SelectedKeys;
@@ -49,7 +52,6 @@ private:
 
 	EVisibility IsEnabled() const { return (SelectedKeys.Num() > 0) ? EVisibility::Visible : EVisibility::Collapsed; }
 	bool IsOnePointSelected() const { return SelectedKeys.Num() == 1; }
-
 
 	TOptional<float> GetAbsolutePosition() const { return AbsolutePositionValue; }
 	void OnSetAbsolutePosition(float NewValue, ETextCommit::Type CommitInfo);
@@ -66,7 +68,18 @@ private:
 	TOptional<float> GetRotation(EAxis::Type Axis) const;
 	void OnSetRotation(float NewValue, ETextCommit::Type CommitInfo, EAxis::Type Axis);
 
+	FText GetInterpType() const;
+	void OnInterpTypeChanged(TSharedPtr<FString> NewValue, ESelectInfo::Type SelectInfo);
+
+	TSharedRef<SWidget> OnGenerateInterpTypeComboWidget(TSharedPtr<FString> InComboString);
+	void OnInterpTypeComboWidgetOpened();
+	void UpdateInterpTypes();
+
 	UCineSplineMetadata* GetMetadata() const;
+
 private:
 	TUniquePtr<FScopedTransaction> EditSliderValueTransaction;
+
+	TArray<TSharedPtr<FString>> InterpTypes;
+	TSharedPtr<SComboBox<TSharedPtr<FString>>> InterpTypeComboBox;
 };

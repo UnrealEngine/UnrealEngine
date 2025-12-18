@@ -40,6 +40,22 @@ struct FCineSplineCurveDefaults
 	FQuat DefaultPointRotation;
 };
 
+/** Interpolation type for CineSpline Metadata */
+UENUM()
+enum class ECineSplineMetadataTangentType : uint8
+{
+	Linear,
+	Curve,
+	Constant,
+	CurveClamped
+};
+
+/** Convert ECineSplineMetadataTangentType value to EInterpCurveMode value */
+UE_API EInterpCurveMode ConvertCineSplineMetadataTangentTypeToInterpCurveMode(ECineSplineMetadataTangentType MetadataTangentType);
+
+/** Convert EInterpCurveMode value to ECineSplineMetadataTangentType value */
+UE_API ECineSplineMetadataTangentType ConvertInterpCurveModeToCineSplineMetadataTangentType(EInterpCurveMode InterpCurveMode);
+
 UCLASS()
 class UCineSplineMetadata : public USplineMetadata
 {
@@ -71,6 +87,12 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Camera")
 	FInterpCurveQuat PointRotation;
+
+	/** Automatically set the tangents on the metadata parameters based on surrounding points */
+	UE_API void AutoSetTangents();
+
+	/** Specify tangent type on the spline point metadata */
+	UE_API void SetTangentType(int32 Index, ECineSplineMetadataTangentType TangentType);
 };
 
 #undef UE_API

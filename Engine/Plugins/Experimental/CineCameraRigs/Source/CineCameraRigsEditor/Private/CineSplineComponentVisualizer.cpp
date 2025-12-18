@@ -33,6 +33,10 @@ public:
 		UI_COMMAND(VisualizeSplineLength, "Show Spline Length", "Whether the visualization should show spline length.", EUserInterfaceActionType::ToggleButton, FInputChord());
 		UI_COMMAND(VisualizePointRotation, "Show Point Rotation", "Whether the visualization should show point rotation arrows.", EUserInterfaceActionType::ToggleButton, FInputChord());
 		UI_COMMAND(ManipulatePointRotation, "Manipulate Point Rotation", "Use rotation manipulator to edit PointRotation metadata.", EUserInterfaceActionType::ToggleButton, FInputChord());
+		UI_COMMAND(SetMetadataToLinear, "Linear", "Set spline point to Linear type", EUserInterfaceActionType::RadioButton, FInputChord());
+		UI_COMMAND(SetMetadataToCurve, "Curve", "Set spline point to Curve type", EUserInterfaceActionType::RadioButton, FInputChord());
+		UI_COMMAND(SetMetadataToConstant, "Constant", "Set spline point to Constant type", EUserInterfaceActionType::RadioButton, FInputChord());
+		UI_COMMAND(SetMetadataToCurveClamped, "CurveClamped", "Set spline point to CurveClamped type", EUserInterfaceActionType::RadioButton, FInputChord());
 	}
 
 public:
@@ -41,6 +45,10 @@ public:
 	TSharedPtr<FUICommandInfo> VisualizeSplineLength;
 	TSharedPtr<FUICommandInfo> VisualizePointRotation;
 	TSharedPtr<FUICommandInfo> ManipulatePointRotation;
+	TSharedPtr<FUICommandInfo> SetMetadataToLinear;
+	TSharedPtr<FUICommandInfo> SetMetadataToCurve;
+	TSharedPtr<FUICommandInfo> SetMetadataToConstant;
+	TSharedPtr<FUICommandInfo> SetMetadataToCurveClamped;
 };
 
 FCineSplineComponentVisualizer::FCineSplineComponentVisualizer()
@@ -82,6 +90,31 @@ void FCineSplineComponentVisualizer::OnRegister()
 		FExecuteAction::CreateSP(this, &FCineSplineComponentVisualizer::OnSetManipulatePointRotation),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &FCineSplineComponentVisualizer::IsManipulatePointRotation)
+	);
+
+	SplineComponentVisualizerActions->MapAction(
+		Commands.SetMetadataToLinear,
+		FExecuteAction::CreateSP(this, &FCineSplineComponentVisualizer::OnSetMetadataTangent, ECineSplineMetadataTangentType::Linear),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &FCineSplineComponentVisualizer::IsMetadataTangent, ECineSplineMetadataTangentType::Linear)
+	);
+	SplineComponentVisualizerActions->MapAction(
+		Commands.SetMetadataToCurve,
+		FExecuteAction::CreateSP(this, &FCineSplineComponentVisualizer::OnSetMetadataTangent, ECineSplineMetadataTangentType::Curve),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &FCineSplineComponentVisualizer::IsMetadataTangent, ECineSplineMetadataTangentType::Curve)
+	);
+	SplineComponentVisualizerActions->MapAction(
+		Commands.SetMetadataToConstant,
+		FExecuteAction::CreateSP(this, &FCineSplineComponentVisualizer::OnSetMetadataTangent, ECineSplineMetadataTangentType::Constant),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &FCineSplineComponentVisualizer::IsMetadataTangent, ECineSplineMetadataTangentType::Constant)
+	);
+	SplineComponentVisualizerActions->MapAction(
+		Commands.SetMetadataToCurveClamped,
+		FExecuteAction::CreateSP(this, &FCineSplineComponentVisualizer::OnSetMetadataTangent, ECineSplineMetadataTangentType::CurveClamped),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &FCineSplineComponentVisualizer::IsMetadataTangent, ECineSplineMetadataTangentType::CurveClamped)
 	);
 }
 
@@ -179,16 +212,22 @@ void FCineSplineComponentVisualizer::DrawVisualization(
 void FCineSplineComponentVisualizer::GenerateContextMenuSections(FMenuBuilder& InMenuBuilder) const
 {
 	FSplineComponentVisualizer::GenerateContextMenuSections(InMenuBuilder);
-
-	InMenuBuilder.BeginSection("CineSpline", LOCTEXT("CineSpline", "CineSpline"));
+	if (GetEditedSplineComponent() != nullptr)
 	{
-		InMenuBuilder.AddMenuEntry(FCineSplineComponentVisualizerCommands::Get().VisualizeNormalizedPosition);
-		InMenuBuilder.AddMenuEntry(FCineSplineComponentVisualizerCommands::Get().VisualizeSplineLength);
-		InMenuBuilder.AddMenuEntry(FCineSplineComponentVisualizerCommands::Get().VisualizePointRotation);
-		InMenuBuilder.AddMenuEntry(FCineSplineComponentVisualizerCommands::Get().ManipulatePointRotation);
+		InMenuBuilder.BeginSection("CineSpline", LOCTEXT("CineSpline", "CineSpline"));
+		{
+			InMenuBuilder.AddMenuEntry(FCineSplineComponentVisualizerCommands::Get().VisualizeNormalizedPosition);
+			InMenuBuilder.AddMenuEntry(FCineSplineComponentVisualizerCommands::Get().VisualizeSplineLength);
+			InMenuBuilder.AddMenuEntry(FCineSplineComponentVisualizerCommands::Get().VisualizePointRotation);
+			InMenuBuilder.AddMenuEntry(FCineSplineComponentVisualizerCommands::Get().ManipulatePointRotation);
+			InMenuBuilder.AddSubMenu(
+				LOCTEXT("CineSplineMetadataTangentType", "Metadata Tangent Type"),
+				LOCTEXT("CineSplineMetadataTangentTypeTooltip", "Define the type of the metadata tangent"),
+				FNewMenuDelegate::CreateSP(this, &FCineSplineComponentVisualizer::GenerateMetadataTangentTypeSubMenu)
+			);
+		}
+		InMenuBuilder.EndSection();
 	}
-	InMenuBuilder.EndSection();
-
 }
 
 bool FCineSplineComponentVisualizer::HandleInputDelta(FEditorViewportClient* ViewportClient, FViewport* Viewport, FVector& DeltaTranslate, FRotator& DeltaRotate, FVector& DeltaScale)
@@ -306,5 +345,61 @@ bool FCineSplineComponentVisualizer::IsManipulatePointRotation() const
 {
 	return bManipulatePointRotation;
 }
+
+void FCineSplineComponentVisualizer::GenerateMetadataTangentTypeSubMenu(FMenuBuilder& MenuBuilder) const
+{
+	if (const UCineSplineComponent* SplineComp = Cast<UCineSplineComponent>(GetEditedSplineComponent()))
+	{
+		MenuBuilder.AddMenuEntry(FCineSplineComponentVisualizerCommands::Get().SetMetadataToLinear);
+		MenuBuilder.AddMenuEntry(FCineSplineComponentVisualizerCommands::Get().SetMetadataToCurve);
+		MenuBuilder.AddMenuEntry(FCineSplineComponentVisualizerCommands::Get().SetMetadataToConstant);
+		MenuBuilder.AddMenuEntry(FCineSplineComponentVisualizerCommands::Get().SetMetadataToCurveClamped);
+	}
+}
+
+void FCineSplineComponentVisualizer::OnSetMetadataTangent(ECineSplineMetadataTangentType TangentType)
+{
+	if (UCineSplineComponent* SplineComp = Cast<UCineSplineComponent>(GetEditedSplineComponent()))
+	{
+		check(SelectionState);
+		const TSet<int32>& SelectedKeys = SelectionState->GetSelectedKeys();
+		for (int32 SelectedKeyIndex : SelectedKeys)
+		{
+			check(SelectedKeyIndex >= 0);
+			check(SelectedKeyIndex < SplineComp->GetNumberOfSplinePoints());
+			SplineComp->CineSplineMetadata->SetTangentType(SelectedKeyIndex, TangentType);
+		}
+		SplineComp->CineSplineMetadata->AutoSetTangents();
+	}
+}
+
+bool FCineSplineComponentVisualizer::IsMetadataTangent(ECineSplineMetadataTangentType TangentType)
+{
+	if (IsKeySelectionValid())
+	{
+		UCineSplineComponent* SplineComp = Cast<UCineSplineComponent>(GetEditedSplineComponent());
+		check(SplineComp != nullptr);
+		check(SelectionState);
+
+		EInterpCurveMode Mode = ConvertCineSplineMetadataTangentTypeToInterpCurveMode(TangentType);
+		if(Mode != CIM_Unknown)
+		{
+			const TSet<int32>& SelectedKeys = SelectionState->GetSelectedKeys();
+			for (int32 SelectedKeyIndex : SelectedKeys)
+			{
+				check(SelectedKeyIndex >= 0);
+				check(SelectedKeyIndex < SplineComp->GetNumberOfSplinePoints());
+				const auto& SelectedPoint = SplineComp->CineSplineMetadata->FocalLength.Points[SelectedKeyIndex];
+				if (SelectedPoint.InterpMode == Mode)
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
 
 #undef LOCTEXT_NAMESPACE
