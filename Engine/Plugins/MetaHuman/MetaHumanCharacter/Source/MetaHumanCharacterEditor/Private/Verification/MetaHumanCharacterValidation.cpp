@@ -55,6 +55,10 @@ bool UMetaHumanCharacterValidationContext::ValidateWardrobeItem(const class UMet
 		{
 			ExtensionVerification->VerifyGroomWardrobeItem(InWardrobeItem, PrincipalAsset, AssetReport.Get());
 		}
+		else if (PrincipalAsset->IsA<UChaosOutfitAsset>())
+		{
+			ExtensionVerification->VerifyOutfitWardrobeItem(InWardrobeItem, PrincipalAsset, AssetReport.Get());
+		}
 	}
 
 	UMetaHumanVerificationRuleCollection* VerificationCollection = NewObject<UMetaHumanVerificationRuleCollection>();

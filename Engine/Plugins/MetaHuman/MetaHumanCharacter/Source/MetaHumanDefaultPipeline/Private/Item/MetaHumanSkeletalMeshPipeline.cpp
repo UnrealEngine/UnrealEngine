@@ -74,7 +74,16 @@ void UMetaHumanSkeletalMeshPipeline::AssembleItem(
 	const FOnAssemblyComplete& OnComplete) const
 {
 	const FInstancedStruct& BuildOutput = ItemBuiltData.ItemBuiltData[BaseItemPath].BuildOutput;
-	const FMetaHumanSkeletalMeshPipelineBuildOutput& SkelMeshBuildOutput = BuildOutput.Get<FMetaHumanSkeletalMeshPipelineBuildOutput>();
+	const FMetaHumanSkeletalMeshPipelineBuildOutput* SkelMeshBuildOutputPtr = BuildOutput.GetPtr<FMetaHumanSkeletalMeshPipelineBuildOutput>();
+	if (!SkelMeshBuildOutputPtr)
+	{
+		UE_LOGFMT(LogMetaHumanDefaultPipeline, Error, "Invalid type for build output provided to SkeletalMesh pipeline during assembly");
+
+		OnComplete.ExecuteIfBound(FMetaHumanAssemblyOutput());
+		return;
+	}
+
+	const FMetaHumanSkeletalMeshPipelineBuildOutput& SkelMeshBuildOutput = *SkelMeshBuildOutputPtr;
 
 	if (!AssemblyInput.GetPtr<FMetaHumanSkeletalMeshPipelineAssemblyInput>())
 	{
