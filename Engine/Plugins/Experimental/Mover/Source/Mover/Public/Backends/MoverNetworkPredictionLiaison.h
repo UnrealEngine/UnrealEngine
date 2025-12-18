@@ -34,6 +34,12 @@ public:
 	// Get latest local input prior to simulation step. Called by Network Prediction system on owner's instance (autonomous or authority).
 	UE_API void ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd);
 
+	// Query whether a rollback / resim should occur based on how different the predicted and authority sync states were. Called by Network Prediction system.
+	UE_API bool ShouldReconcile(const FMoverSyncState* PredictedSyncState, const FMoverSyncState* AuthoritySyncState) const;
+
+	// Query whether a rollback / resim should occur based on how different the predicted and authority aux states were. Called by Network Prediction system.
+	UE_API bool ShouldReconcile(const FMoverAuxStateContext* PredictedAuxState, const FMoverAuxStateContext* AuthorityAuxState) const;
+
 	// Restore a previous frame prior to resimulating. Called by Network Prediction system.
 	UE_API void RestoreFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState);
 

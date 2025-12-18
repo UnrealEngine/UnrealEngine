@@ -484,19 +484,73 @@ struct FNetworkPredictionDriverBase
 	//
 	//	Determines if Sync/Aux state have diverged enough to force a correction.
 	//	The default implementation will call ShouldReconcile on the state itself: bool FMySyncState::ShouldReconcile(const FMySyncState& Authority) const.
+	//  May also be defined as Driver member functions (separately for Synx/Aux):  bool MyDriver::ShouldReconcile(const FMySyncState* PredictedState, const FMySyncState* AuthorityState).
 	// -----------------------------------------------------------------------------------------------------------------------------------
-	static bool ShouldReconcile(const TSyncAuxPair<StateTypes>& Predicted, const TSyncAuxPair<StateTypes>& Authority)
+	static bool ShouldReconcile(DriverType* Driver, const TSyncAuxPair<StateTypes>& Predicted, const TSyncAuxPair<StateTypes>& Authority)
 	{
-		return ShouldReconcile(Predicted.Sync, Authority.Sync) || ShouldReconcile(Predicted.Aux, Authority.Aux);
+		return CallShouldReconcileSyncStateMemberFunc(Driver, Predicted.Sync, Authority.Sync) ||
+			   CallShouldReconcileAuxStateMemberFunc(Driver, Predicted.Aux, Authority.Aux);
 	}
 
-	template<typename StateType>
-	static bool ShouldReconcile(const StateType* Predicted, const StateType* Authority)
+	struct CShouldReconcileSyncStateMemberFuncable
 	{
+		template <typename InDriverType, typename...>
+		auto Requires(InDriverType* Driver, const SyncType* Predicted, const SyncType* Authority) -> decltype(
+			Driver->ShouldReconcile(Predicted, Authority)
+			);
+	};
+
+	struct CShouldReconcileAuxStateMemberFuncable
+	{
+		template <typename InDriverType, typename...>
+		auto Requires(InDriverType* Driver, const AuxType* Predicted, const AuxType* Authority) -> decltype(
+			Driver->ShouldReconcile(Predicted, Authority)
+			);
+	};
+
+	
+	static constexpr bool HasShouldReconcileSyncState = TModels_V<CShouldReconcileSyncStateMemberFuncable, DriverType, SyncType, SyncType>;
+	static constexpr bool HasShouldReconcileAuxState  = TModels_V<CShouldReconcileAuxStateMemberFuncable,  DriverType, AuxType,  AuxType>;
+
+
+	template<bool HasFunc = HasShouldReconcileSyncState>
+	static typename TEnableIf<HasFunc, bool>::Type CallShouldReconcileSyncStateMemberFunc(DriverType* Driver, const SyncType* Predicted, const SyncType* Authority)
+	{
+		npCheckSlow(Driver);
+		return Driver->ShouldReconcile(Predicted, Authority);
+	}
+
+	template<bool HasFunc = HasShouldReconcileSyncState>
+	static typename TEnableIf<!HasFunc, bool>::Type CallShouldReconcileSyncStateMemberFunc(DriverType* Driver, const SyncType* Predicted, const SyncType* Authority)
+	{
+		// ShouldReconcile member function isn't required on the driver, as we'll fall back to querying the StateTypes directly
 		return Predicted->ShouldReconcile(*Authority);
 	}
-	
-	static bool ShouldReconcile(const void* Predicted, const void* Authority) { return false; }
+
+	static bool CallShouldReconcileSyncStateMemberFunc(DriverType* Driver, const void* Predicted, const void* Authority)
+	{
+		return false;
+	}
+
+
+	template<bool HasFunc = HasShouldReconcileAuxState>
+	static typename TEnableIf<HasFunc, bool>::Type CallShouldReconcileAuxStateMemberFunc(DriverType* Driver, const AuxType* Predicted, const AuxType* Authority)
+	{
+		npCheckSlow(Driver);
+		return Driver->ShouldReconcile(Predicted, Authority);
+	}
+
+	template<bool HasFunc = HasShouldReconcileAuxState>
+	static typename TEnableIf<!HasFunc, bool>::Type CallShouldReconcileAuxStateMemberFunc(DriverType* Driver, const AuxType* Predicted, const AuxType* Authority)
+	{
+		// ShouldReconcile member function isn't required on the driver, as we'll fall back to querying the StateTypes directly
+		return Predicted->ShouldReconcile(*Authority);
+	}
+
+	static bool CallShouldReconcileAuxStateMemberFunc(DriverType* Driver, const void* Predicted, const void* Authority)
+	{
+		return false; 
+	}
 
 	// -----------------------------------------------------------------------------------------------------------------------------------
 	//	Interpolate
