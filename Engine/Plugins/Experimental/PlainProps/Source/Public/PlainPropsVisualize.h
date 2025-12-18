@@ -73,11 +73,19 @@ struct FLoadStructPlan
 	uint64					Handle;
 };
 
+struct FLateLoadPlans
+{
+	FLateLoadPlans* Next;
+	uint8 Data[0];
+};
+
 struct FLoadBatch
 {
 	FSchemaBatchId			BatchId;
 	uint32					NumReadSchemas;
 	uint32					NumPlans;
+	uint32					MaxPlans;
+	FLateLoadPlans*			LatePlans;
 	FLoadStructPlan			Plans[0];
 };
 

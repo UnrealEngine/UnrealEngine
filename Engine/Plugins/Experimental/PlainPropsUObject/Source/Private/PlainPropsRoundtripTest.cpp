@@ -485,15 +485,14 @@ private:
 class FPersistentBatchLoader
 {
 public:
-	FPersistentBatchLoader(const FCustomBindings& Customs, FMemoryView Data, TPair<FSensitiveName, FSensitiveName> RemapNames)
+	FPersistentBatchLoader(const FCustomBindings& InCustoms, FMemoryView Data, TPair<FSensitiveName, FSensitiveName> RemapNames)
+	: Customs(InCustoms)
 	{
 		// Read ids
 		FByteReader It(Data);
 		verify(It.Grab<uint32>() == Magics[0]);
 		ReadStableNames(It);
 
-// todo: re-enable remap package name
-#if 0
 		// Remap original/saved names to load/instance runtime names,
 		// for now if the package name of the batch itself has been saved (e.g. for a blueprint class scope name),
 		// then replace it with its load/instance package name
@@ -504,7 +503,6 @@ public:
 				*Name = FSensitiveName(RemapNames.Value);
 			}
 		}
-#endif
 
 		// Read and mount schemas
 		verify(It.Grab<uint32>() == Magics[1]);
@@ -533,7 +531,7 @@ public:
 		check(!Objects.IsEmpty());
 
 		// Finally create load plans
-		TConstArrayView<FStructId> LoadStructIds = RuntimeIds.Translation.GetStructIds(NumStructSchemas(Batch));
+		LoadStructIds = RuntimeIds.Translation.GetStructIds(NumStructSchemas(Batch));
 		Plans = CreateLoadPlans(Batch, Customs, GUE.Schemas, LoadStructIds, ESchemaFormat::StableNames);
 	}
 
@@ -566,20 +564,29 @@ public:
 	{
 		check(HasObject(ObjectIndex));
 		FStructView In = Objects[ObjectMap[ObjectIndex]];
+		if (!HasLoadPlan(In.Schema.Id, *Plans))
+		{
+			UpdateLoadPlans(*Plans, Customs, GUE.Schemas, LoadStructIds);
+			++NumUpdates;
+		}
 		LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
 		++NumLoaded;
 	}
 
 	static void PrintDebugInfo()
 	{
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Loaded {NumLoaded} exports", NumLoaded);
+		UE_LOGFMT(LogPlainPropsUObject, Display,
+			"Loaded {NumLoaded} exports, {NumUpdates} load plan updates", NumLoaded, NumUpdates);
 	}
 
 private:
 	static inline int32			NumLoaded = 0;
+	static inline int32			NumUpdates = 0;
 
+	const FCustomBindings&		Customs;
 	const FSchemaBatch*			TranslatedSchemas = nullptr;
 	TArray<FSensitiveName>		Names;
+	TArray<FStructId>			LoadStructIds;
 	FLoadBatchPtr				Plans;
 	TArray<FStructView>			Objects;
 	TConstArrayView<uint32>		ObjectMap;
@@ -1455,6 +1462,7 @@ struct FPlainPropsLinkerSandbox
 
 	static void Shutdown()
 	{
+		MountedBaselinePackages.Empty();
 		MountedPlainpropsPackages.Empty();
 		SavedPackages.Empty();
 	}
@@ -1529,7 +1537,7 @@ struct FPlainPropsLinkerSandbox
 
 		if (PendingClasses.Num())
 		{
-			// Re-bind dynamic classes whenever their CDO has been recompiled
+			// Re-bind blueprint classes whenever their CDO has been recompiled
 			for (const UClass* Class : PendingClasses)
 			{
 				FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Class));
@@ -1546,7 +1554,7 @@ struct FPlainPropsLinkerSandbox
 			}
 			PendingClasses.Reset();
 		}
-		// Bind blueprint generated classes at the time we load its CDO.
+		// Bind dynamic classes at the time we load their CDO.
 		// This is first time the struct binding is needed,
 		// and we also know for sure that the UClass has already been linked.
 		if (Object->HasAllFlags(RF_ClassDefaultObject))
@@ -1555,7 +1563,7 @@ struct FPlainPropsLinkerSandbox
 			if (!Class->HasAllClassFlags(CLASS_Native))
 			{
 				FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Class));
-				UE_LOGFMT(LogPlainPropsUObject, Log, " Binding loaded blueprint class {BindId} for loading CDO {CDO}",
+				UE_LOGFMT(LogPlainPropsUObject, Log, " Binding loaded dynamic class {BindId} for loading CDO {CDO}",
 					GUE.Debug.Print(Id), *Object->GetPathName());
 				check(!GUE.Schemas.FindStruct(Id))
 				UE::BindStruct(Id, Class);
@@ -1565,20 +1573,7 @@ struct FPlainPropsLinkerSandbox
 			TRACE_CPUPROFILER_EVENT_SCOPE(LoadPlainProps);
 			BatchLoader.LoadObject(Object, ExportIndex);
 		}
-// todo: re-enable bind dynamic class
-#if 0
-		// Bind dynamic classes other than blueprints right after we have loaded them
-		if (const UClass* Class = Cast<UClass>(Object))
-		{
-			if (!Class->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
-			{
-				FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Class));
-				UE_LOGFMT(LogPlainPropsUObject, Display, " Binding loaded dynamic class {BindId}", GUE.Debug.Print(Id));
-				check(!GUE.Schemas.FindStruct(Id))
-				UE::BindStruct(Id, Class);
-			}
-		}
-#endif
+
 #if WITH_EDITOR
 		const int32 Pos = Ar.Tell();
 		check(Pos == SerializeContext->SerializedObjectScriptStartOffset);
@@ -2023,8 +2018,6 @@ static FName GenerateDroppedPackageName(FName Name, int32 NewNumber = 0)
 
 static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPackagesFunc, int32 NewNumber = INDEX_NONE)
 {
-// todo: re-enable drop packages
-#if 0
 	for (UPackage* Package : Packages)
 	{
 		ForEachObjectWithPackage(Package, [](UObject* Object)
@@ -2043,7 +2036,6 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 	}
 
 	DropPackagesFunc(MoveTemp(Packages), NewNumber);
-#endif
 }
 
 int32 RoundtripViaLinkerBatch(
@@ -2085,22 +2077,6 @@ int32 RoundtripViaLinkerBatch(
 			}
 			UPackage* Package = Cast<UPackage>(PackageObj);
 			if (Package->HasAnyPackageFlags(PKG_CompiledIn))
-			{
-				continue;
-			}
-			// todo: re-enable blueprints
-			bool bExclude = false;
-			ForEachObjectWithPackage(Package, [&bExclude](UObject* Object)
-			{
-				UClass* Class = Object->GetClass();
-				if (Class->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
-				{
-					bExclude = true;
-					return false;
-				}
-				return true;
-			});
-			if (bExclude)
 			{
 				continue;
 			}
@@ -2289,14 +2265,24 @@ int32 RoundtripViaLinkerBatch(
 		}
 	}
 
-	TRACE_CPUPROFILER_EVENT_FLUSH();
-	TRACE_CPUPROFILER_EVENT_SCOPE(Shutdown);
 	FPersistentBatchLoader::PrintDebugInfo();
+	TRACE_CPUPROFILER_EVENT_FLUSH();
 	
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(CollectGarbage);
+		UE_LOGFMT(LogPlainPropsUObject, Log, "Collecting garbage...");
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	}
+
 #if UE_BUILD_DEBUG
 	// Note: Shutdown is too slow to be enabled by default.
-	// It will reset and flush all the linkers which takes ~15s for ~3000 packages in Release config
-	FPlainPropsLinkerSandbox::Shutdown();
+	// It will reset and flush all the linkers which loads and detaches all bulk data from the saved memory archive.
+	// This takes ~15s for ~3000 packages in Release config.
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Shutdown);
+		FScopeLoadTestPackage LoadScope(/*bPlainProps*/false);
+		FPlainPropsLinkerSandbox::Shutdown();
+	}
 #endif
 
 #endif // PP_WITH_ENGINE_HOOKS
