@@ -17,7 +17,13 @@ public:
 	float Float = 0.0f;
 	
 	UFUNCTION(BlueprintCallable, Category="Main") 
-	float TestFunc(const float InFloat) const 
+	float TestFuncWithRequiredParam(const float InFloat) const 
+	{
+		return 100.0f + Float + InFloat; 
+	}
+	
+	UFUNCTION(BlueprintCallable, Category="Main") 
+	float TestFuncWithOptionalParam(const float InFloat = 3.0f) const 
 	{
 		return 100.0f + Float + InFloat; 
 	}

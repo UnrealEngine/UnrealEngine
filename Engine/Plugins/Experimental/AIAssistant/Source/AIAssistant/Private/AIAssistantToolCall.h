@@ -20,24 +20,20 @@ namespace UE::AIAssistant
 	public:
 
 		/**
+		 * Function input params.
 		 * Holds either a JSON object or a JSON string.
-		 * Usage -
-		 *		FFunctionInputParamsJson FunctionInputParamsJson;
-		 *		...
-		 *		FunctionInputParamsJson.Set<FString>(SomeJsonString);
-		 *		or
-		 *		FunctionInputParamsJson.Set<TSharedPtr<FJsonObject>>(SomeJsonSharedObjectPtr);
 		 */
 		using FFunctionInputParamsJson = TVariant<TSharedPtr<FJsonObject>, FString>;
 
 		/**
-		 * Tool call result.
-		 * Either JSON object or text describing the error.
+		 * Tool call output result.
+		 * Either JSON object or text describing an error.
 		 */
 		using FToolCallResult = TValueOrError<const TSharedPtr<FJsonObject>, const FText>;
 		
 		/**
 		 * Initializes use of this class.
+		 * Makes sure necessary modules are loaded.
 		 */
 		static void Initialize();
 		
@@ -46,35 +42,44 @@ namespace UE::AIAssistant
 		 * @param InInstanceObject UObject to call the function on.
 		 * @param InFunction UFunction to call on the UObject.
 		 */
-		FObjectFunctionToolCall(TNotNull<UObject*> InInstanceObject, TNotNull<UFunction*> InFunction);
+		FObjectFunctionToolCall(
+			TNotNull<UObject*> InInstanceObject, TNotNull<UFunction*> InFunction);
 		
 		/**
-		 * Constructs with a UFunction on a UObject instance, but specialized for UObjects that are UClasses where the function can be found by name.
+		 * Constructs with a UFunction on a UObject instance, but using the UObject's UClass 
+		 * where the function can be found by name.
 		 * @param InInstanceObject UObject to call the function on.
 		 * @param InFunctionName UFunction name to find and call on the UObject.
+		 * @return A function call object.
 		 */
-		static TOptional<FObjectFunctionToolCall> FromNamedClassFunction(TNotNull<UObject*> InInstanceObject, const FName& InFunctionName)
-		{
-			check(!InFunctionName.IsNone());
-		
-			UFunction* Function = InInstanceObject->GetClass()->FindFunctionByName(InFunctionName);
-			check(Function);
-
-			return TOptional(FObjectFunctionToolCall(InInstanceObject, Function));
-		}
+		static FObjectFunctionToolCall ConstructWithNamedClassFunction(
+			TNotNull<UObject*> InInstanceObject, const FName& InFunctionName);
 		
 		/**
-		 * Given a JSON containing input parameters for a tool call, execute a function with those input parameters.
-		 * @param FunctionInputParamsJson The JSON object or string containing the function parameters.
+		 * Given a JSON containing input parameters for a tool call, execute the function with those 
+		 * input parameters.
+		 * @param FunctionInputParamsJson The optional JSON object or string containing the function 
+		 *		parameters. If the function this class was initialized with has required params, then
+		 *		this must be supplied with JSON that provides those required params. Otherwise, an
+		 *		error will result. If the function this class was initialized with has no required 
+		 *		params, then this does not need to be supplied.
 		 * @return Tool call result. (See above). When tool result does not have an error -
- 		 *		Returned objects will either be (1) the object itself, or (2) a value named 'returnValue' inside an object.
-		 *		May be null if (1) function does not return a value, or (2) if function does return a value and that return value was null.
+ 		 *		Returned objects will either be (1) the object itself, or (2) a value named 
+ 		 *		'returnValue' inside an object. And this may be null if (1) function does not 
+ 		 *		return a value, or (2) if function does return a value and that return value 
+ 		 *		is null.
 		 */
-		FToolCallResult Execute(const FFunctionInputParamsJson& FunctionInputParamsJson) const;
+		FToolCallResult Execute(const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson = 
+			TOptional<FFunctionInputParamsJson>()) const;
 		
 	private:
+
+		TValueOrError<const TSharedRef<FJsonObject>, const FText> 
+		BuildValidFunctionInputParamsJsonObject(
+			const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson) const;
 		
 		TNotNull<UObject*> InstanceObject;
 		TNotNull<UFunction*> Function;
+		TSharedPtr<FJsonObject> FunctionSchemaJsonObject;
 	};
 }
