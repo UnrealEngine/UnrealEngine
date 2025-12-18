@@ -114,7 +114,7 @@ namespace
 					TArray<UObject*> PropertyObjects;
 					PropertyHandle->GetOuterObjects(PropertyObjects);
 
-					if (PropertyObjects.IsValidIndex(InIndex))
+					if (PropertyObjects.IsValidIndex(InIndex) && PropertyObjects[InIndex])
 					{
 						PropertyPackage = PropertyObjects[InIndex]->GetPackage();
 						bForceUniqueId = PropertyHandle->HasMetaData(PropertyObjects[InIndex]->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) ? NAME_UniqueIdWhenEditedOnDefault : NAME_UniqueIdWhenEditedOnInstance);
