@@ -556,6 +556,7 @@ void UMovementModeStateMachine::QueueInstantMovementEffect_Internal(const FSched
 
 void UMovementModeStateMachine::QueueActiveLayeredMove(const TSharedPtr<FLayeredMoveInstance>& LayeredMove)
 {
+	UE::TRWScopeLock QueueLock(LayeredMoveQueueLock, SLT_Write);
 	QueuedLayeredMoveInstances.Add(LayeredMove);
 }
 
