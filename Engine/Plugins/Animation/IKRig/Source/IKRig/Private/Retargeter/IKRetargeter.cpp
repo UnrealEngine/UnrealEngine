@@ -426,7 +426,6 @@ void UIKRetargeter::PostLoadConvertEverythingToOps()
 
 				Settings->SpeedThreshold = Chain->Settings.SpeedPlanting.SpeedThreshold;
 				Settings->Stiffness = Chain->Settings.SpeedPlanting.UnplantStiffness;
-				Settings->CriticalDamping = Chain->Settings.SpeedPlanting.UnplantCriticalDamping;
 			}
 		}
 	}

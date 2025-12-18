@@ -1,14 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Retargeter/IKRetargetOps.h"
 #include "Kismet/KismetMathLibrary.h"
+#include "Retargeter/IKRetargetOps.h"
 
 #include "SpeedPlantingOp.generated.h"
 
 #define UE_API IKRIG_API
 
 #define LOCTEXT_NAMESPACE "SpeedPlantingOp"
+
+struct FIKRigGoal;
 
 USTRUCT(BlueprintType)
 struct FRetargetSpeedPlantingSettings
@@ -42,37 +44,53 @@ struct FIKRetargetSpeedPlantingOpSettings : public FIKRetargetOpSettingsBase
 
 	/** Range 0 to 100. Default 15. The maximum speed a source bone can be moving while being considered 'planted'.
 	*  The target IK goal will not be allowed to move whenever the source bone speed drops below this threshold speed. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta = (ClampMin = "0.0", ClampMax = "100.0", UIMin = "0.0", UIMax = "100.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "100.0"))
 	double SpeedThreshold = 15.0f;
+	
+	/**
+	* The spring strength determines how hard it will pull towards the target when planting and unplanting.
+	* The value is the frequency (hz) at which it will oscillate when there is no damping. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta=(Input, ClampMin = "0.0", UIMin = "0.0", UIMax = "10.0"))
+	double SpringStrength = 3.0f;
+	// Deprecated in 5.8, replaced with higher-level "Strength" param
+	UPROPERTY(meta=(DeprecatedProperty))
+	double Stiffness;
 
-	// How stiff the spring model is that smoothly pulls the IK position after unplanting (more stiffness means more oscillation around the target value)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta = (ClampMin = "0.0", UIMin = "0.0"))
-	double Stiffness = 250.0f;
-
-	// How much damping to apply to the spring (0 means no damping, 1 means critically damped which means no oscillation)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	double CriticalDamping = 1.0f;
+	/* Adjust size of goal debug drawing in viewport. Red is planted, green is unplanted. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "10.0"))
+	double DebugDrawSize = 5.0;
 
 	UE_API virtual const UClass* GetControllerType() const override;
 
 	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+
+	/** Custom override to load old "Stiffness" as new "Strength" */
+	virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
 };
 
 struct FSpeedPlantingGoalState
 {
 	FSpeedPlantingGoalState(
 		const FName InGoalName,
-		const FRetargetSpeedPlantingSettings* InSettings,
-		const FVector& InInitialGoalPosition) :
+		const FRetargetSpeedPlantingSettings* InSettings) :
 		GoalName(InGoalName),
-		Settings(InSettings),
-		PrevGoalPosition(InInitialGoalPosition) {};
+		Settings(InSettings) {};
+
+	void Update(
+		FIKRigGoal* IKRigGoal,
+		const double InDeltaTime,
+		const FIKRetargetSpeedPlantingOpSettings& InSettings);
+
+	void Reset();
 	
 	FName GoalName;
-	const FRetargetSpeedPlantingSettings *Settings;
-	FVectorSpringState PositionSpring;
-	FVector PrevGoalPosition;
+	const FRetargetSpeedPlantingSettings* Settings;
+	FVectorSpringState PositionSpringState;
+	FVector CurrentPosition;
+	FVector TargetPosition;
 	double CurrentSpeedValue = -1.0f;
+	bool bIsPlanted = false;
+	bool bWasReset = true;
 
 #if WITH_EDITOR
 	bool bFoundCurveInSourceComponent = false;
@@ -128,13 +146,18 @@ struct FIKRetargetSpeedPlantingOp : public FIKRetargetOpBase
 
 #if WITH_EDITOR
 public:
+	UE_API virtual void DebugDraw(
+		FPrimitiveDrawInterface* InPDI,
+		const FTransform& InSourceTransform,
+		const FTransform& InComponentTransform,
+		const double InComponentScale,
+		const FIKRetargetDebugDrawState& InEditorState) const override;
+	UE_API virtual bool HasDebugDrawing() override { return true; };
 	UE_API virtual FText GetWarningMessage() const override;
 	UE_API virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
 	UE_API virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
 	UE_API virtual uint8* GetChainSettingsMemory(const FName InChainName) override;
 #endif
-
-	bool ResetThisTick;
 
 private:
 	

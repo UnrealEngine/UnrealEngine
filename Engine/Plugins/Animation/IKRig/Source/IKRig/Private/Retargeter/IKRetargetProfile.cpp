@@ -242,7 +242,6 @@ void FRetargetProfile::MergeWithOtherProfile(const FRetargetProfile& OtherProfil
 					{
 						SettingsInProfile->SpeedThreshold = OtherChainSettings.SpeedPlanting.SpeedThreshold;
 						SettingsInProfile->Stiffness = OtherChainSettings.SpeedPlanting.UnplantStiffness;
-						SettingsInProfile->CriticalDamping = OtherChainSettings.SpeedPlanting.UnplantCriticalDamping;
 					}
 				}
 			}

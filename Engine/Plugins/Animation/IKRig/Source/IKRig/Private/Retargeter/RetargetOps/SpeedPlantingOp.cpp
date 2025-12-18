@@ -9,6 +9,11 @@
 #include "Retargeter/IKRetargetOpUtils.h"
 #include "Retargeter/RetargetOps/RunIKRigOp.h"
 
+#if WITH_EDITOR
+#include "PrimitiveDrawingUtils.h"
+#include "Engine/EngineTypes.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SpeedPlantingOp)
 
 #define LOCTEXT_NAMESPACE "SpeedPlantingOp"
@@ -31,6 +36,77 @@ void FIKRetargetSpeedPlantingOpSettings::CopySettingsAtRuntime(const FIKRetarget
 	// copy chains
 	const FIKRetargetSpeedPlantingOpSettings* NewSettings = reinterpret_cast<const FIKRetargetSpeedPlantingOpSettings*>(InSettingsToCopyFrom);
 	IKRetargetOpUtils::CopyChainSettingsAtRuntime(NewSettings->ChainsToSpeedPlant, ChainsToSpeedPlant);
+}
+
+void FIKRetargetSpeedPlantingOpSettings::PostLoad(const FIKRigObjectVersion::Type InVersion)
+{
+	SpringStrength = FMath::Sqrt(Stiffness) / (2.0 * PI);
+}
+
+void FSpeedPlantingGoalState::Update(
+	FIKRigGoal* IKRigGoal,
+	const double InDeltaTime,
+	const FIKRetargetSpeedPlantingOpSettings& InSettings)
+{
+	// negative speed means no curve was found
+	// (we never want to pin a goal that is missing a curve)
+	if (CurrentSpeedValue < 0.0f)
+	{
+		return;
+	}
+
+	// forcibly update current position when op is reset
+	if (bWasReset)
+	{
+		CurrentPosition = TargetPosition = IKRigGoal->Position;
+		bWasReset = false;
+	}
+
+	// update target position
+	{
+		// update if the goal should be planted
+		const bool bWasPlanted = bIsPlanted;
+		bIsPlanted = CurrentSpeedValue < InSettings.SpeedThreshold;
+
+		// if we planted this tick, record the location to stay planted at
+		if (bIsPlanted && !bWasPlanted)
+		{
+			// update target position only once when first planted
+			TargetPosition = IKRigGoal->Position;
+		}
+
+		if (!bIsPlanted)
+		{
+			// if source is unplanted, continuously update target
+			TargetPosition  = IKRigGoal->Position;
+		}
+	}
+	
+	// run the goal position through a spring damper to un-plant it
+	const double AngularFrequency = InSettings.SpringStrength * 2.0f * PI;
+	const double Stiffness = AngularFrequency * AngularFrequency;
+	constexpr double Mass = 1.0;
+	constexpr double TargetVelocityAmount = 0.0;
+	constexpr double CriticalDamping = 1.0;
+	CurrentPosition = UKismetMathLibrary::VectorSpringInterp(
+		CurrentPosition,
+		TargetPosition,
+		PositionSpringState,
+		Stiffness,
+		CriticalDamping,
+		InDeltaTime,
+		Mass,
+		TargetVelocityAmount);
+
+	// set the actual goal to the current position from the spring
+	IKRigGoal->Position = CurrentPosition;
+}
+
+void FSpeedPlantingGoalState::Reset()
+{
+	bIsPlanted = false;
+	bWasReset = true;
+	PositionSpringState.Reset();
 }
 
 bool FIKRetargetSpeedPlantingOp::Initialize(
@@ -63,37 +139,23 @@ bool FIKRetargetSpeedPlantingOp::Initialize(
 	const FIKRigGoalContainer& GoalContainer = InProcessor.GetIKRigGoalContainer();
 	for (const FRetargetSpeedPlantingSettings& SettingsForChain : Settings.ChainsToSpeedPlant)
 	{
-		const FName TargetChainName = SettingsForChain.TargetChainName;
-		const FResolvedBoneChain* TargetBoneChain = BoneChains.GetResolvedBoneChainByName(
+		FName TargetChainName = SettingsForChain.TargetChainName;
+		const FResolvedBoneChain* SourceBoneChain = nullptr;
+		const FResolvedBoneChain* TargetBoneChain = nullptr;
+		if (!FIKRetargetRunIKRigOp::ValidateIKChain(
 			TargetChainName,
-			ERetargetSourceOrTarget::Target,
-			ParentOp->Settings.IKRigAsset);
-		if (TargetBoneChain == nullptr)
+			GoalContainer,
+			BoneChains,
+			this,
+			InParentOp,
+			InLog,
+			SourceBoneChain /*out*/,
+			TargetBoneChain /*out*/))
 		{
-			InLog.LogWarning( FText::Format(
-			LOCTEXT("SpeedPlantingMissingChain", "Speed Planting Op: chain data is out of sync with IK Rig. Missing target chain, '{0}."),
-			FText::FromName(TargetChainName)));
-			continue;
-		}
-
-		if (TargetBoneChain->IKGoalName == NAME_None)
-		{
-			InLog.LogWarning( FText::Format(
-			LOCTEXT("SpeedPlantingChainWithoutGoal", "Speed Planting Op: specified chain does not have an IK goal. Cannot speed plant, '{0}."),
-			FText::FromName(TargetChainName)));
-			continue;
-		}
-
-		const FIKRigGoal* Goal = GoalContainer.FindGoalByName(TargetBoneChain->IKGoalName);
-		if (Goal == nullptr)
-		{
-			InLog.LogWarning( FText::Format(
-			LOCTEXT("SpeedPlantingRigWithoutGoal", "Speed Planting Op: target chain references a goal that is not present in the IK Rig, '{0}."),
-			FText::FromName(TargetBoneChain->IKGoalName)));
 			continue;
 		}
 		
-		GoalsToPlant.Emplace(TargetBoneChain->IKGoalName, &SettingsForChain, Goal->Position);
+		GoalsToPlant.Emplace(TargetBoneChain->IKGoalName, &SettingsForChain);
 	}
 
 	bIsInitialized = !GoalsToPlant.IsEmpty();
@@ -120,24 +182,8 @@ void FIKRetargetSpeedPlantingOp::Run(
 		{
 			continue; // goal excluded, just ignore it
 		}
-		
-		if (GoalToPlant.CurrentSpeedValue < 0.0f || GoalToPlant.CurrentSpeedValue > Settings.SpeedThreshold)
-		{
-			GoalToPlant.PrevGoalPosition = IKRigGoal->Position;
-			GoalToPlant.PositionSpring.Reset();
-			continue;
-		}
 
-		// run the goal position through a spring damper to un-plant it
-		IKRigGoal->Position = UKismetMathLibrary::VectorSpringInterp(
-				GoalToPlant.PrevGoalPosition,
-				IKRigGoal->Position,
-				GoalToPlant.PositionSpring,
-				static_cast<float>(Settings.Stiffness),
-				static_cast<float>(Settings.CriticalDamping),
-				static_cast<float>(InDeltaTime),
-				1.0f /*mass*/,
-				0.0f /*target velocity amount*/);
+		GoalToPlant.Update(IKRigGoal, InDeltaTime, Settings);
 	}
 }
 
@@ -196,10 +242,8 @@ void FIKRetargetSpeedPlantingOp::OnPlaybackReset()
 {
 	for (FSpeedPlantingGoalState& GoalToPlant : GoalsToPlant)
 	{
-		GoalToPlant.PositionSpring.Reset();
+		GoalToPlant.Reset();
 	}
-	
-	ResetThisTick = true;
 }
 
 void FIKRetargetSpeedPlantingOp::AnimGraphPreUpdateMainThread(
@@ -259,7 +303,33 @@ TArray<FName> FIKRetargetSpeedPlantingOp::GetRequiredSpeedCurves() const
 	return MoveTemp(OutSpeedCurveNames);
 }
 
+
+
 #if WITH_EDITOR
+
+void FIKRetargetSpeedPlantingOp::DebugDraw(
+	FPrimitiveDrawInterface* InPDI,
+	const FTransform& InSourceTransform,
+	const FTransform& InComponentTransform,
+	const double InComponentScale,
+	const FIKRetargetDebugDrawState& InEditorState) const
+{
+	for (const FSpeedPlantingGoalState& GoalToPlant : GoalsToPlant)
+	{
+		const FVector WorldPosition = InComponentTransform.TransformPosition(GoalToPlant.CurrentPosition);
+		DrawWireSphere(
+				InPDI,
+				WorldPosition,
+				GoalToPlant.bIsPlanted ? FLinearColor::Red : FLinearColor::Green,
+				Settings.DebugDrawSize,
+				12,
+				SDPG_MAX,
+				0.0f,
+				0.001f,
+				false);
+	}
+}
+
 FText FIKRetargetSpeedPlantingOp::GetWarningMessage() const
 {
 	// warn about missing curves
@@ -301,44 +371,9 @@ uint8* FIKRetargetSpeedPlantingOp::GetChainSettingsMemory(const FName InChainNam
 
 void FIKRetargetSpeedPlantingOp::RegenerateChainSettings(const FIKRetargetOpBase* InParentOp)
 {
-	const FIKRetargetRunIKRigOp* ParentOp = reinterpret_cast<const FIKRetargetRunIKRigOp*>(InParentOp);
-	if (!ensure(ParentOp))
-	{
-		return;
-	}
-	
-	// find the target chains that require goal retargeting
-	const TArray<FName> RequiredTargetChains = ParentOp->GetRequiredTargetChains();
-	if (RequiredTargetChains.IsEmpty())
-	{
-		// NOTE: if there's no chains, we don't clear the settings
-		// this allows users to clear and reassign a different rig and potentially retain/restore compatible settings
-		return;
-	}
-
-	// remove chains that are not required
-	Settings.ChainsToSpeedPlant.RemoveAll([&RequiredTargetChains](const FRetargetSpeedPlantingSettings& InChainSettings)
-	{
-		return !RequiredTargetChains.Contains(InChainSettings.TargetChainName);
-	});
-	
-	// add any required chains not already present
-	for (FName RequiredTargetChain : RequiredTargetChains)
-	{
-		bool bFound = false;
-		for (const FRetargetSpeedPlantingSettings& ChainToSpeedPlant : Settings.ChainsToSpeedPlant)
-		{
-			if (ChainToSpeedPlant.TargetChainName == RequiredTargetChain)
-			{
-				bFound = true;
-				break;
-			}
-		}
-		if (!bFound)
-		{
-			Settings.ChainsToSpeedPlant.Emplace(RequiredTargetChain);
-		}
-	}
+	constexpr bool bSkipUnmappedChains = true;
+	constexpr bool bSkipNonIKChains = true;
+	IKRetargetOpUtils::SynchronizeChainSettingsWithIKRig(Settings.ChainsToSpeedPlant, InParentOp, bSkipUnmappedChains, bSkipNonIKChains);
 }
 
 FIKRetargetSpeedPlantingOpSettings UIKRetargetSpeedPlantingController::GetSettings()
