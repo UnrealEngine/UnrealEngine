@@ -1643,6 +1643,11 @@ private:
 	 */
 	void UpdateCharacterPreviewMaterialHiddenFacesMask(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
 
+	/**
+	* Gets measurements from face and body, either from dna or from character state
+	*/
+	TMap<FString, float> GetFaceAndBodyMeasurements(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, bool bGetMeasuresFromDNA) const;
+
 private:
 
 	static ELodUpdateOption GetUpdateOptionForEditing();
