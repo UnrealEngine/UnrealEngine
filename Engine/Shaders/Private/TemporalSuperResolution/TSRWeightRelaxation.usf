@@ -35,7 +35,7 @@ Texture2D<tsr_half>  InputMoireLumaTexture;
 Texture2D<tsr_halfC> InputTexture;
 Texture2D<tsr_half4> InputSceneTranslucencyTexture;
 
-RWTexture2DArray<uint> R8Output;
+RWTexture2DArray<tsr_ushort> R8Output;
 
 //------------------------------------------------------- GLOBALS
 static uint2 GGroupId = 0;

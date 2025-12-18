@@ -129,10 +129,10 @@ void FetchThinGeometryEdge(
 	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
 	{
 		tsr_short2 ClampedFetchPixelPos = PixelPos.GetElement(ElementIndex);
-		uint EncodedThinGeometryWeight = ThinGeometryTexture[ClampedFetchPixelPos];
+		tsr_short EncodedThinGeometryWeight = ThinGeometryTexture[ClampedFetchPixelPos];
 		
-		tsr_half Weight = tsr_half(EncodedThinGeometryWeight >> 1) * rcp(tsr_half(127.0));
-		bool UseMultiplyOperation = bool(EncodedThinGeometryWeight & 0x1u);
+		tsr_half Weight = tsr_half(EncodedThinGeometryWeight >> tsr_ushort(1)) * rcp(tsr_half(127.0));
+		bool UseMultiplyOperation = (EncodedThinGeometryWeight & tsr_ushort(0x1))!= tsr_ushort(0x0);
 
 		HistoryRelaxationWeight.SetElement(ElementIndex, Weight);
 		IsClusterHoleRegion.SetElement(ElementIndex, UseMultiplyOperation);

@@ -42,7 +42,7 @@ Texture2D<tsr_half> ReprojectedHistoryCoverageTexture;
 Texture2D<tsr_half2> DecimateMaskTexture;
 
 RWTexture2DArray<tsr_half> HistoryCoverageOutput;
-RWTexture2DArray<uint> R8Output;
+RWTexture2DArray<tsr_ushort> R8Output;
 
 //------------------------------------------------------- GLOBALS
 static uint2 GGroupId = 0;
@@ -109,8 +109,8 @@ void FetchCommonInput(
 		tsr_short2 ClampedFetchPixelPos = PixelPos.GetElement(ElementIndex);
 		CurrentCoverage.SetElement(ElementIndex, CurrentCoverageTexture[ClampedFetchPixelPos]);
 
-		uint EncodedDilateMask = R8Output[int3(ClampedFetchPixelPos,0)];
-		bHasReprojectionOffset.SetElement(ElementIndex, (EncodedDilateMask & 0x80u) != 0u);
+		tsr_ushort EncodedDilateMask = R8Output[int3(ClampedFetchPixelPos,0)];
+		bHasReprojectionOffset.SetElement(ElementIndex, (EncodedDilateMask & tsr_ushort(0x80)) != tsr_ushort(0));
 #if CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION
 		ReprojectionOffset.SetElement(ElementIndex, DecodeReprojectionOffset(R8Output[int3(ClampedFetchPixelPos, ThinGeometryTextureIndex)]));
 #endif
@@ -255,7 +255,7 @@ TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> VerticalThinEdge
 
 #endif // !CONFIG_SKY_RELAXATION
 
-tsr_tensor_uint EncodeThinGeometryWeight(tsr_tensor_half ThinGeometryEdge
+tsr_tensor_ushort EncodeThinGeometryWeight(tsr_tensor_half ThinGeometryEdge
 	, tsr_tensor_bool IsClusterHoleRegion,
 	tsr_tensor_half Weight
 )
@@ -266,8 +266,8 @@ tsr_tensor_uint EncodeThinGeometryWeight(tsr_tensor_half ThinGeometryEdge
 	Weight = select(IsClusterHoleRegion, Weight, tsr_tensor_half::Const(0));
 	Weight = select(ThinGeometryEdge > tsr_tensor_half::Const(0), ThinGeometryEdge, Weight);
 	IsClusterHoleRegion = select(ThinGeometryEdge > tsr_tensor_half::Const(0), tsr_tensor_bool::Const(false), IsClusterHoleRegion);
-	tsr_tensor_uint Encoded = bit_shift_left(tsr_tensor_uint::CastFrom<tsr_half>(Weight * tsr_half(127.0)),tsr_tensor_uint::Const(0x1u));
-	Encoded = bit_or(Encoded,select(IsClusterHoleRegion,tsr_tensor_uint::Const(0x1u),tsr_tensor_uint::Const(0)));
+	tsr_tensor_ushort Encoded = bit_shift_left(tsr_tensor_ushort::CastFrom<tsr_half>(Weight * tsr_half(127.0)),tsr_tensor_ushort::Const(tsr_ushort(0x1)));
+	Encoded = bit_or(Encoded,select(IsClusterHoleRegion,tsr_tensor_ushort::Const(tsr_ushort(0x1)),tsr_tensor_ushort::Const(0)));
 	return Encoded;
 }
 
@@ -407,7 +407,7 @@ void DetectThinGeometryCS(
 		ReprojectedHistoryCoverage = CurrentCoverage;
 	}
 
-	tsr_tensor_uint EncodedThinGeometryEdge = EncodeThinGeometryWeight(
+	tsr_tensor_ushort EncodedThinGeometryEdge = EncodeThinGeometryWeight(
 		ThinGeometryEdge
 		,IsClusterHoleRegion
 		,HistoryRelaxationWeight
