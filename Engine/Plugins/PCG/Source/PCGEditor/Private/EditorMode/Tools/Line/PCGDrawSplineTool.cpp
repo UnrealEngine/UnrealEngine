@@ -168,15 +168,21 @@ namespace PCGDrawSplineTool
 
 			virtual void Revert(USplineComponent& Spline) override
 			{
-				for (int32 i = 0; i < HitLocations.Num(); ++i)
+				// A spline is invalid if it has just a single point. If after removing all the hit locations we have less than or exactly 1 point, just clear the spline.
+				if (HitLocations.Num() - Spline.GetNumberOfSplinePoints() <= 1)
 				{
-					if (Spline.GetNumberOfSplinePoints() <= 0)
-					{
-						break;
-					}
-					Spline.RemoveSplinePoint(Spline.GetNumberOfSplinePoints() - 1, false);
+					// Since Reset is not exposed, will set an empty array of points
+					Spline.SetSplinePoints({}, ESplineCoordinateSpace::World, /*bUpdateSpline=*/true);
 				}
-				Spline.UpdateSpline();
+				else
+				{
+					for (int32 i = 0; i < HitLocations.Num(); ++i)
+					{
+						Spline.RemoveSplinePoint(Spline.GetNumberOfSplinePoints() - 1, /*bUpdateSpline=*/false);
+					}
+
+					Spline.UpdateSpline();
+				}
 			}
 
 			virtual FString ToString() const override
