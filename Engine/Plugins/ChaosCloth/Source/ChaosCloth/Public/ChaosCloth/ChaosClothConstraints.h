@@ -12,6 +12,8 @@
 #include "Chaos/Deformable/GaussSeidelCorotatedCodimensionalConstraints.h"
 #include "Chaos/PBDExtremeDeformationConstraints.h"
 
+class FBuoyancyField;
+
 struct FManagedArrayCollection;
 
 namespace Chaos
@@ -91,6 +93,8 @@ namespace Chaos
 			Softs::FSolverReal MeshScale,
 			Softs::FSolverReal MaxDistancesScale = (Softs::FSolverReal)1.,
 			const FRotation3& LocalSpaceRotation = FRotation3::Identity,
+			const FReal LocalSpaceScale = (Softs::FSolverReal)1.,
+			const FSolverVec3 LocalSpaceLocation = FSolverVec3::ZeroVector,
 			const FRotation3& ReferenceSpaceRotation = FRotation3::Identity);
 
 		// NOTE: this only does something if using the PBDSolver. Force-based solver constraints are activated automatically
@@ -126,6 +130,9 @@ namespace Chaos
 		const TSharedPtr<Softs::FPBDSelfCollisionSphereConstraints>& GetSelfCollisionSphereConstraints() const
 		{ return SelfCollisionSphereConstraints; }
 		const TSharedPtr<Softs::FVelocityAndPressureField>& GetVelocityAndPressureField() const { return VelocityAndPressureField; }
+		
+		const TSharedPtr<FBuoyancyField>& GetBuoyancyField() const { return BuoyancyField; }
+
 		const TSharedPtr<Softs::FExternalForces>& GetExternalForces() const { return ExternalForces; }
 		const TSharedPtr<Softs::FPBDSoftBodyCollisionConstraint>& GetCollisionConstraint() const { return CollisionConstraint; }
 		const TSharedPtr<Softs::FPBDSkinnedTriangleMeshCollisionConstraints>& GetSkinnedTriangleCollisionsConstraint() const { return SkinnedTriangleCollisionsConstraint; }
@@ -189,6 +196,12 @@ namespace Chaos
 			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 			const FTriangleMesh& TriangleMesh
 		);
+		void CreateBuoyancyField(
+			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
+			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
+			const FTriangleMesh& TriangleMesh
+		);
+
 		void CreateExternalForces(
 			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
 			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps
@@ -239,6 +252,7 @@ namespace Chaos
 		//~ Begin Force-based solver only constraints
 		Softs::FSolverVec3 SolverWindVelocity; // Set from solver and added to wind from the config
 		TSharedPtr<Softs::FVelocityAndPressureField> VelocityAndPressureField;
+		TSharedPtr<FBuoyancyField> BuoyancyField;
 		TSharedPtr<Softs::FExternalForces> ExternalForces;
 		TSharedPtr<Softs::FPBDSoftBodyCollisionConstraint> CollisionConstraint;
 		TSharedPtr<Softs::FPBDSkinnedTriangleMeshCollisionConstraints> SkinnedTriangleCollisionsConstraint;

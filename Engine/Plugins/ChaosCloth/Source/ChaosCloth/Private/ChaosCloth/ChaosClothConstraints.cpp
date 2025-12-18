@@ -40,6 +40,7 @@
 #include "PhysicsProxy/PerSolverFieldSystem.h"
 #include "Utils/ClothingMeshUtils.h"
 #include "HAL/IConsoleManager.h"
+#include "BuoyancyField.h"
 
 namespace Chaos {
 
@@ -54,6 +55,13 @@ bool bEnableGS = false;
 bool bDoPlanarCollisionConstraints = false;
 Softs::FSolverReal PlanarCollisionTol = 0.f;
 Softs::FSolverReal PlanarCollisionStiffness = 1e10;
+
+// #todo(dmp): once we decide what we want to do for enabling buoyancy by default or controlling it some way, we can 
+// enable it for shipping
+namespace ChaosClothConstraintsBuoyancyConsoleVariables
+{
+	bool bEnableBuoyancy = false;
+}
 
 #if !UE_BUILD_SHIPPING
     static FAutoConsoleVariableRef CVarClothbEnableGS(TEXT("p.Chaos.Cloth.EnableGaussSeidel"), bEnableGS, TEXT("Use Gauss Seidel constraints instead of XPBD [def: false]"));
@@ -115,6 +123,8 @@ Softs::FSolverReal PlanarCollisionStiffness = 1e10;
 	static FAutoConsoleVariableRef CVarClothPlanarCollisionTol(TEXT("p.Chaos.Cloth.PlanarCollisionTol"), PlanarCollisionTol, TEXT("Collision tolerance for XPBD planar constraint [def: 0.]"));
 
 	static FAutoConsoleVariableRef CVarClothPlanarCollisionStiffness(TEXT("p.Chaos.Cloth.PlanarCollisionStiffness"), PlanarCollisionStiffness, TEXT("Collision stiffness for XPBD planar constraint [def: 1e10.]"));
+	
+	static FAutoConsoleVariableRef CVarClothEnableBuoyancy(TEXT("p.Chaos.Cloth.EnableBuoyancy"), ChaosClothConstraintsBuoyancyConsoleVariables::bEnableBuoyancy, TEXT("Query water bodies for drag and buoyancy effects with cloth [def: false]"));
 #endif
 
 class FClothConstraints::FRuleCreator
@@ -825,8 +835,16 @@ void FClothConstraints::AddRules(
 		// External Forces
 		CreateExternalForces(ConfigProperties, WeightMaps);
 
-		// Velocity Field
-		CreateVelocityAndPressureField(ConfigProperties, WeightMaps, TriangleMesh);
+		if (!ChaosClothConstraintsBuoyancyConsoleVariables::bEnableBuoyancy)
+		{
+			// Velocity Field
+			CreateVelocityAndPressureField(ConfigProperties, WeightMaps, TriangleMesh);
+		}
+		else
+		{
+			// Buoyancy Field
+			CreateBuoyancyField(ConfigProperties, WeightMaps, TriangleMesh);
+		}
 
 		// PerSolverField
 		if (PerSolverField)
@@ -1480,6 +1498,26 @@ void FClothConstraints::CreateVelocityAndPressureField(
 	}
 }
 
+void FClothConstraints::CreateBuoyancyField(
+	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
+	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
+	const FTriangleMesh& TriangleMesh)
+{
+	if (Evolution)
+	{
+		// Always create buoyancy field--we allow turning it on via blueprints
+		constexpr Softs::FSolverReal WorldScale = (Softs::FSolverReal)100.;
+		BuoyancyField = MakeShared<FBuoyancyField>(
+			Evolution->GetSoftBodyParticles(ParticleRangeId),
+			&TriangleMesh,
+			ConfigProperties,
+			WeightMaps,
+			WorldScale
+			);
+		++NumExternalForceRules;
+	}
+}
+
 void FClothConstraints::CreateExternalForces(
 	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
 	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps)
@@ -1754,6 +1792,11 @@ void FClothConstraints::CreateForceBasedRules(const TSharedPtr<Softs::FMultiResC
 		RuleCreator.AddExternalForceRule_Apply(VelocityAndPressureField.Get());
 
 		// TODO Linear System
+	}
+
+	if (BuoyancyField)
+	{
+		RuleCreator.AddExternalForceRule_Apply(BuoyancyField.Get());		
 	}
 
 	if (PerSolverField)
@@ -2482,6 +2525,11 @@ void FClothConstraints::UpdateFromSolver(const FSolverVec3& SolverGravity, bool 
 		ExternalForces->SetSolverWind(InSolverWindVelocity, LegacyWindAdaptation);
 	}
 	SolverWindVelocity = InSolverWindVelocity;
+
+	if (BuoyancyField)
+	{
+		BuoyancyField->SetSolverGravity(SolverGravity);
+	}
 }
 
 void FClothConstraints::Update(
@@ -2493,6 +2541,8 @@ void FClothConstraints::Update(
 	Softs::FSolverReal MeshScale,
 	Softs::FSolverReal MaxDistancesScale,
 	const FRotation3& LocalSpaceRotation,
+	const FReal LocalSpaceScale,
+	const FSolverVec3 LocalSpaceLocation,
 	const FRotation3& ReferenceSpaceRotation)
 {
 	if (EdgeConstraints)
@@ -2617,6 +2667,23 @@ void FClothConstraints::Update(
 			bEnableAerodynamics,
 			SolverWindVelocity,
 			LocalSpaceRotation,
+			ReferenceSpaceRotation
+		);
+	}
+	if (BuoyancyField)
+	{
+		constexpr FSolverReal WorldScale = 100.f;
+		const bool bPointBasedWindDisablesAccurateWind = ClothingSimulationClothConsoleVariables::CVarLegacyDisablesAccurateWind.GetValueOnAnyThread();
+		const bool bEnableAerodynamics = !(bUsePointBasedWindModel && bPointBasedWindDisablesAccurateWind);
+		BuoyancyField->SetPropertiesAndBuoyancy(
+			ConfigProperties,
+			WeightMaps,
+			WorldScale,
+			bEnableAerodynamics,
+			SolverWindVelocity,
+			LocalSpaceRotation,
+			LocalSpaceScale,
+			LocalSpaceLocation,
 			ReferenceSpaceRotation
 		);
 	}

@@ -454,12 +454,26 @@ namespace UE::Chaos::ClothAsset
 		// Update world forces
 		if (UWorld* const World = ClothComponentAdapter.GetOwnerComponent().GetWorld())
 		{
+			static IConsoleVariable* const UsesBuoyancy = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Cloth.EnableBuoyancy"));
+			const bool bUsesBuoyancy = UsesBuoyancy ? UsesBuoyancy->GetBool() : false;
+
+			FBox BoundingBox;
+			if (World->PhysicsField || bUsesBuoyancy)
+			{
+				BoundingBox = CalculateBounds_AnyThread().GetBox().TransformBy(ClothComponentAdapter.GetOwnerComponent().GetComponentTransform());
+			}
+
 			if (UPhysicsFieldComponent* const PhysicsField = World->PhysicsField)
 			{
-				const FBox BoundingBox = CalculateBounds_AnyThread().GetBox().TransformBy(ClothComponentAdapter.GetOwnerComponent().GetComponentTransform());
-
 				PhysicsField->FillTransientCommands(false, BoundingBox, Solver->GetTime(), Solver->GetPerSolverField().GetTransientCommands());
 				PhysicsField->FillPersistentCommands(false, BoundingBox, Solver->GetTime(), Solver->GetPerSolverField().GetPersistentCommands());
+			}
+											
+			// broadphase against water bodies			
+			if (bUsesBuoyancy)
+			{				
+				// find all buoyancy fields and compute collisions				
+				Solver->PreSimulate_BuoyancyField_GameThread(DeltaTime, World, BoundingBox);
 			}
 		}
 

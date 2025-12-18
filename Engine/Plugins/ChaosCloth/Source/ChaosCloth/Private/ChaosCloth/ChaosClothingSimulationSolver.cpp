@@ -16,6 +16,8 @@
 #include "Chaos/SkinnedTriangleMesh.h"
 #include "Chaos/WeightedLatticeImplicitObject.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "BuoyancyField.h"
+
 #if INTEL_ISPC
 #include "ChaosClothingSimulationSolver.ispc.generated.h"
 #endif
@@ -2511,6 +2513,23 @@ FBoxSphereBounds FClothingSimulationSolver::CalculateBounds() const
 		}
 
 		return FBoxSphereBounds(LocalSpaceLocation, FVector(0.f), 0.f);
+	}
+}
+
+
+void FClothingSimulationSolver::PreSimulate_BuoyancyField_GameThread(float dt, const UWorld* World, const FBox BoundingBox)
+{
+	auto& AllConstraints = GetAllClothConstraints();
+
+	for (auto& Pair : AllConstraints)
+	{
+		int32 Key = Pair.Key;
+		::Chaos::FClothConstraints* Constraints = Pair.Value.Get();
+
+		if (FBuoyancyField *BuoyancyField = Constraints->GetBuoyancyField().Get())
+		{
+			BuoyancyField->PreSimulate_GameThread(dt, World, BoundingBox);
+		}
 	}
 }
 

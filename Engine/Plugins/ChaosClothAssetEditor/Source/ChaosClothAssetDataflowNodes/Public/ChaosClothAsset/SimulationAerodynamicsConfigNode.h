@@ -94,6 +94,30 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "10", EditCondition = "bEnableOuterLift", InteractorName = "OuterLift"))
 	FChaosClothAssetWeightedValue OuterLift = { true, 0.035f, 1.f, TEXT("OuterLift"), true };
 	
+	/*
+	 * If true, drag and buoyancy will be used when cloth is submerged under water bodies  
+	 */
+	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (InteractorName = "UseWithWaterBodies"))
+	bool bUseWithWaterBodies = false;
+	
+	/* 
+	 * Thickness for cloth when used for buoyancy calculations
+	 */
+	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "1", InteractorName = "BuoyancyThickness", EditCondition = "bUseWithWaterBodies"))
+	float BuoyancyThickness = .00001;
+
+	/* 
+	 * Density of fluid underwater
+	 */
+	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "10", ClampMin = "0", ClampMax = "10000", InteractorName = "WaterDensity", EditCondition = "bUseWithWaterBodies"))
+	float WaterDensity = 1000.0f;
+
+	/* 
+	 * Turbulence of fluid underwater
+	 */
+	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (ClampMin = "0", ClampMax = "1", InteractorName = "WaterTurbulenceRatio", EditCondition = "bUseWithWaterBodies"))
+	float WaterTurbulenceRatio = 0.f;
+
 	FChaosClothAssetSimulationAerodynamicsConfigNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 private:

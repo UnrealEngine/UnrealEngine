@@ -344,8 +344,6 @@ void UBuoyancySubsystem::UpdateNetMode()
 	}
 }
 
-// #todo(dmp): the current use of this method is on whatever thread Cloth is evaluated with, which is not the physics thread,
-//  but we are using the FBuoyancyWaterSplineData, which is stored on the PT after it is created from the Buoyancy plugin
 bool UBuoyancySubsystem::QueryWaterBody(const FVector& InputPosition, const TSharedPtr<FBuoyancyWaterSplineData> WaterData,
 	FVector& WaterVel, FVector& WaterPlaneN, FVector& WaterPlanePos)
 {		
@@ -398,9 +396,16 @@ bool UBuoyancySubsystem::QueryWaterBody(const FVector& InputPosition, const TSha
 	return false;
 }
 
-bool UBuoyancySubsystem::FindOverlappingWaterBodies(const FBox BoundingBox, TArray<const TSharedPtr<FBuoyancyWaterSplineData>>& WaterBodyPhysicsProxies)
+bool UBuoyancySubsystem::FindOverlappingWaterBodies(const FBox BoundingBox, 
+	bool ComputePlane, 
+	FVector &ClosestWaterPlaneLocation,
+	FVector &ClosestWaterPlaneNormal,
+	FVector &ClosestWaterPlaneVelocity,
+	TArray<const TSharedPtr<FBuoyancyWaterSplineData>>& CollisionWaterBodySplineData)
 {
-	if (!SplineData)
+	check(IsInGameThread());
+
+	if (!SplineData && !ComputePlane)
 	{
 		return false;
 	}
@@ -416,7 +421,7 @@ bool UBuoyancySubsystem::FindOverlappingWaterBodies(const FBox BoundingBox, TArr
 
 	TArray<FOverlapResult> Overlaps;
 			
-	// perform overlap test
+	// perform overlap test to find collisions with the input bounding box
 	bool bHit = GetWorld()->OverlapMultiByObjectType(
 		Overlaps,
 		BoundingBox.GetCenter(),
@@ -426,40 +431,78 @@ bool UBuoyancySubsystem::FindOverlappingWaterBodies(const FBox BoundingBox, TArr
 		QueryParams
 	);
 
-	WaterBodyPhysicsProxies.Empty();
+	CollisionWaterBodySplineData.Empty();
 				
 	bool bFoundWaterBody = false;
 
 	// if we have a hit, find the water bodies we are colliding with
 	if (bHit)
 	{
+		float MinDistance = TNumericLimits <float>::Max();
+
 		for (const FOverlapResult& Result : Overlaps)
 		{
 			UWaterBodyComponent* WaterBodyComponent = Cast<UWaterBodyComponent>(Result.Component->GetAttachParent());
 			if (WaterBodyComponent)
-			{						
-				for (UPrimitiveComponent* WaterPrimitiveComponent : WaterBodyComponent->GetCollisionComponents(true))
+			{	
+				if (ComputePlane)
 				{
-					// Add each object (probably just one) to the objects list
-					if (WaterPrimitiveComponent)
+					const TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> QueryResult = 
+						WaterBodyComponent->TryQueryWaterInfoClosestToWorldLocation(BoundingBox.GetCenter(),
+							EWaterBodyQueryFlags::ComputeLocation
+							| EWaterBodyQueryFlags::ComputeNormal
+							| EWaterBodyQueryFlags::ComputeVelocity
+							| EWaterBodyQueryFlags::ComputeDepth);
+
+					if (!QueryResult.HasValue())
 					{
-						FBodyInstance& BodyInstance = WaterPrimitiveComponent->BodyInstance;
-						if (BodyInstance.IsValidBodyInstance())
+						continue;
+					}
+
+					const FWaterBodyQueryResult &WaterCollisionResult = QueryResult.GetValue();
+
+					const FVector WaterPlaneLocation = WaterCollisionResult.GetWaterPlaneLocation();
+					const FVector WaterPlaneNormal = WaterCollisionResult.GetWaterPlaneNormal();
+					const FVector WaterPlaneVelocity = WaterCollisionResult.GetVelocity();
+
+					const float DistanceToInput = FVector::Distance(WaterPlaneLocation, BoundingBox.GetCenter());
+
+					if (DistanceToInput < MinDistance && WaterCollisionResult.GetWaterPlaneDepth() > SMALL_NUMBER)
+					{
+						bFoundWaterBody = true;
+
+						MinDistance = DistanceToInput;
+
+						ClosestWaterPlaneLocation = WaterPlaneLocation;
+						ClosestWaterPlaneNormal = WaterPlaneNormal;
+						ClosestWaterPlaneVelocity = WaterPlaneVelocity;
+					}
+				}
+				else
+				{
+					for (UPrimitiveComponent* WaterPrimitiveComponent : WaterBodyComponent->GetCollisionComponents(true))
+					{
+						// Add each object (probably just one) to the objects list
+						if (WaterPrimitiveComponent)
 						{
-							Chaos::FSingleParticlePhysicsProxy* WaterProxy = BodyInstance.GetPhysicsActor();
-							
-							// if we found a valid physics actor, get the PT spline data associated with the particle
-							// #todo(dmp): resolve issues with threading since this method is called from the GT but we are
-							// querying PT data here that is created from the Buoyancy plugin.
-							if (WaterProxy)
+							FBodyInstance& BodyInstance = WaterPrimitiveComponent->BodyInstance;
+							if (BodyInstance.IsValidBodyInstance())
 							{
-								bFoundWaterBody = true;
-								Chaos::FRigidBodyHandle_External& Body_External = WaterProxy->GetGameThreadAPI();								
+								Chaos::FSingleParticlePhysicsProxy* WaterProxy = BodyInstance.GetPhysicsActor();
+							
+								// if we found a valid physics actor, get the PT spline data associated with the particle
+								// #todo(dmp): resolve issues with threading since this method is called from the GT but we are
+								// querying PT data here that is created from the Buoyancy plugin.
+								if (WaterProxy)
+								{									
+									Chaos::FRigidBodyHandle_External& Body_External = WaterProxy->GetGameThreadAPI();								
 								
-								const TSharedPtr<FBuoyancyWaterSplineData> *TmpData = SplineData->GetData_PT(WaterProxy->GetGameThreadAPI());								
-								if (TmpData)
-								{
-									WaterBodyPhysicsProxies.Add(*TmpData);
+									const TSharedPtr<FBuoyancyWaterSplineData> *TmpData = SplineData->GetData_PT(WaterProxy->GetGameThreadAPI());								
+									if (TmpData)
+									{
+										bFoundWaterBody = true;
+										CollisionWaterBodySplineData.Add(*TmpData);
+									}
 								}
 							}
 						}

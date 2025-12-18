@@ -13,7 +13,7 @@ namespace Chaos::Softs
 {
 
 // Velocity field used solely for aerodynamics effects, use Chaos Fields for other types of fields.
-class FVelocityAndPressureField final
+class FVelocityAndPressureField
 {
 public:
 	static constexpr FSolverReal DefaultDragCoefficient = (FSolverReal)0.5;
@@ -108,7 +108,7 @@ public:
 	{
 	}
 
-	~FVelocityAndPressureField() = default;
+	virtual ~FVelocityAndPressureField() {}
 
 	CHAOS_API void UpdateForces(const FSolverParticles& InParticles, const FSolverReal /*Dt*/);
 
@@ -206,7 +206,7 @@ public:
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(WindVelocity, FVector3f);
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(WindVelocitySpace, int32);
 
-private:
+protected:
 	bool AreAerodynamicsEnabled() const { return QuarterRho > (FSolverReal)0.; }
 
 	CHAOS_API void InitColor(const FSolverParticlesRange& InParticles);
@@ -225,6 +225,20 @@ private:
 		const TConstArrayView<FRealSingle>& PressureMultipliers);
 
 
+	FSolverVec3 CalculateForceLowLevel(const FSolverVec3 &InV, const FSolverVec3 &InN, const FSolverReal InQuarterRho, const FSolverReal InDoubleArea, 
+		FSolverReal InCdI, FSolverReal InCdO, const FSolverReal InClI, const FSolverReal InClO, const FSolverReal InCp, const FSolverReal InTr) const
+	{		
+		// Set the aerodynamic forces
+		const FSolverReal VDotN = FSolverVec3::DotProduct(InV, InN);
+		const FSolverReal VSquare = FSolverVec3::DotProduct(InV, InV);
+
+		const FSolverReal TurbulenceFactor = VSquare > UE_SMALL_NUMBER ? ((1.f - InTr) / FMath::Sqrt(VSquare) + InTr) : 1.f;
+
+		return InQuarterRho * InDoubleArea * TurbulenceFactor * (VDotN >= (FSolverReal)0. ?  // The flow can hit either side of the triangle, so the normal might need to be reversed
+			(InCdI - InClI) * VDotN * InV + InClI * VSquare * InN :
+			(InClO - InCdO) * VDotN * InV - InClO * VSquare * InN) + InDoubleArea * (FSolverReal)0.5 * InCp * InN;
+	}
+
 	FSolverVec3 CalculateForce(const TConstArrayView<FSolverVec3>& Xs, const TConstArrayView<FSolverVec3>& Vs, int32 ElementIndex, const FSolverVec3& InVelocity, const FSolverReal CdI, const FSolverReal CdO, const FSolverReal ClI, const FSolverReal ClO, const FSolverReal Cp) const
 	{
 		const TVec3<int32>& Element = Elements[ElementIndex];
@@ -242,15 +256,7 @@ private:
 			Vs[Element[2]]);
 		const FSolverVec3 V = InVelocity - SurfaceVelocity;
 
-		// Set the aerodynamic forces
-		const FSolverReal VDotN = FSolverVec3::DotProduct(V, N);
-		const FSolverReal VSquare = FSolverVec3::DotProduct(V, V);
-
-		const FSolverReal TurbulenceFactor = VSquare > UE_SMALL_NUMBER ? ((1.f - TurbulenceRatio) / FMath::Sqrt(VSquare) + TurbulenceRatio) : 1.f;
-
-		return QuarterRho * DoubleArea * TurbulenceFactor * (VDotN >= (FSolverReal)0. ?  // The flow can hit either side of the triangle, so the normal might need to be reversed
-			(CdI - ClI) * VDotN * V + ClI * VSquare * N :
-			(ClO - CdO) * VDotN * V - ClO * VSquare * N) + DoubleArea * (FSolverReal)0.5 * Cp * N;
+		return CalculateForceLowLevel(V, N, QuarterRho, DoubleArea, CdI, CdO, ClI, ClO, Cp, TurbulenceRatio);
 	}
 
 	void UpdateField(const FSolverParticles& InParticles, int32 ElementIndex, const FSolverVec3& InVelocity, const FSolverReal CdI, const FSolverReal CdO, const FSolverReal ClI, const FSolverReal ClO, const FSolverReal Cp)
@@ -284,14 +290,8 @@ private:
 			V *= FMath::Sqrt(MaxVelocitySquared / RelVelocitySquared);
 		}
 
-		// Set the aerodynamic forces
-		const FSolverReal VDotN = FSolverVec3::DotProduct(V, N);
-		const FSolverReal VSquare = FSolverVec3::DotProduct(V, V);
-		const FSolverReal TurbulenceFactor = VSquare > UE_SMALL_NUMBER ? ((1.f - TurbulenceRatio) / FMath::Sqrt(VSquare) + TurbulenceRatio) : 1.f;
 
-		return QuarterRho * DoubleArea * TurbulenceFactor * (VDotN >= (FSolverReal)0. ?  // The flow can hit either side of the triangle, so the normal might need to be reversed
-			(CdI - ClI) * VDotN * V + ClI * VSquare * N :
-			(ClO - CdO) * VDotN * V - ClO * VSquare * N) + DoubleArea * (FSolverReal)0.5 * Cp * N;
+		return CalculateForceLowLevel(V, N, QuarterRho, DoubleArea, CdI, CdO, ClI, ClO, Cp, TurbulenceRatio);
 	}
 
 	void UpdateField(const FSolverParticles& InParticles, int32 ElementIndex, const FSolverVec3& InVelocity, const FSolverReal CdI, const FSolverReal CdO, const FSolverReal ClI, const FSolverReal ClO, const FSolverReal Cp, const FSolverReal MaxVelocitySquared)
@@ -299,7 +299,7 @@ private:
 		Forces[ElementIndex] = CalculateForce(TConstArrayView<FSolverVec3>(InParticles.XArray()), TConstArrayView<FSolverVec3>(InParticles.GetV()), ElementIndex, InVelocity, CdI, CdO, ClI, ClO, Cp, MaxVelocitySquared);
 	}
 
-private:
+protected:
 	int32 Offset;
 	int32 NumParticles;
 	TConstArrayView<TArray<int32>> PointToTriangleMap; // Points use global indexing. May point to PointToTriangleMapLocal or data in the original FTriangleMesh

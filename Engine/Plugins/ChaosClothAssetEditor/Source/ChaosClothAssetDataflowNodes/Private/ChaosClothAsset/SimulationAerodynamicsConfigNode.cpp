@@ -60,4 +60,11 @@ void FChaosClothAssetSimulationAerodynamicsConfigNode::AddProperties(FPropertyHe
 				return ClothFacade.GetSolverAirDamping();
 			}, {});
 	}
+		
+	if (bUseWithWaterBodies)
+	{
+		PropertyHelper.SetProperty(this, &BuoyancyThickness);
+		PropertyHelper.SetProperty(this, &WaterDensity);
+		PropertyHelper.SetProperty(this, &WaterTurbulenceRatio);
+	}
 }
