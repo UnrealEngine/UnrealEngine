@@ -2037,7 +2037,10 @@ bool UPrimitiveComponent::ShouldComponentAddToScene() const
 	const bool bIsTemporarilyHiddenInEditor = false;
 #endif
 
-	return bSceneAdd && (ShouldRender() || (CastShadow && bCastHiddenShadow && !bIsHiddenInEditor) || bAffectIndirectLightingWhileHidden || bRayTracingFarField);
+	return bSceneAdd && (ShouldRender() ||
+						 (CastShadow && bCastHiddenShadow && !bIsHiddenInEditor) ||
+						 (bAffectDynamicIndirectLighting && bAffectIndirectLightingWhileHidden && !bIsHiddenInEditor) ||
+						 bRayTracingFarField);
 }
 
 bool UPrimitiveComponent::ShouldCreatePhysicsState() const
