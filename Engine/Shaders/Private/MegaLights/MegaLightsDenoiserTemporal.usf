@@ -219,10 +219,11 @@ void DenoiserTemporalCS(
 
 	GroupMemoryBarrierWithGroupSync();
 
-	LIGHTING_TYPE ResolvedLighting;
-	FNeighborhood Neighborhood;
 	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 	{
+  		LIGHTING_TYPE ResolvedLighting;
+		FNeighborhood Neighborhood;
+
 	#if DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1
 		// We can load directly from LDS when downsampling is disabled
 		PACKED_LIGHTING_TYPE PackedLighting = SharedResolvedLightingYCoCg[GroupThreadId.x + SHARED_TILE_BORDER][GroupThreadId.y + SHARED_TILE_BORDER];
@@ -253,10 +254,7 @@ void DenoiserTemporalCS(
 			Print(DebugContext, TEXT("CenterSpecular      : "));
 			Print(DebugContext, dpv_hi(ResolvedLighting), FontValue);
 		}
-	}
 
-	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
-	{
 		FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
 		uint EncodedReprojectionVector = EncodedReprojectionVectorTexture[ScreenCoord];
 		
@@ -490,15 +488,17 @@ void DenoiserTemporalCS(
 					SpecularMoments = 0.0;
 				}
 			}
+
+			const uint Random = Rand3DPCG16(int3(ScreenCoord, MegaLightsStateFrameIndex)).x;
+			const float QuantizationRand = Rand16ToFloat(Random);
+			DiffuseLighting = QuantizeFloatColor(DiffuseLighting, TargetFormatQuantizationError, QuantizationRand);
+			SpecularLighting = QuantizeFloatColor(SpecularLighting, TargetFormatQuantizationError, QuantizationRand);
 		}
 
 		AddTextBackground(DebugContext, FontBackground);
 
-		const uint Random = Rand3DPCG16(int3(ScreenCoord, MegaLightsStateFrameIndex)).x;
-		const float QuantizationRand = Rand16ToFloat(Random);
-
-		RWDiffuseLighting[ScreenCoord] = QuantizeFloatColor(DiffuseLighting, TargetFormatQuantizationError, QuantizationRand);
-		RWSpecularLighting[ScreenCoord] = QuantizeFloatColor(SpecularLighting, TargetFormatQuantizationError, QuantizationRand);
+		RWDiffuseLighting[ScreenCoord] = DiffuseLighting;
+		RWSpecularLighting[ScreenCoord] = SpecularLighting;
 		RWLightingMoments[ScreenCoord] = float4(DiffuseMoments, SpecularMoments);
 		RWNumFramesAccumulated[ScreenCoord] = PackNumFramesAccumulated(NumFramesAccumulated);
 	}
