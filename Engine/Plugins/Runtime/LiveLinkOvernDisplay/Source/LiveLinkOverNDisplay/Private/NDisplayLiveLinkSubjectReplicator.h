@@ -59,6 +59,9 @@ public:
 	/** Initializes all required callbacks and LiveLink source */
 	void Initialize();
 	
+	/** Releases all internal resources and callbacks */
+	void Release();
+
 	/** Registers ourself as sync object in nDisplay */
 	void Activate();
 	
@@ -99,6 +102,12 @@ protected:
 
 	/** Listen for modular feature removed in case LiveLink gets unloaded */
 	void OnModularFeatureRemoved(const FName& Type , IModularFeature* ModularFeature);
+
+	/** Post-failover handler. It's a callback that informs about new p-node ID */
+	void OnDisplayClusterPrimaryNodeChanged(const FString& NewPrimaryId);
+
+	/** A helper to enable/disable all the subjects */
+	void SetSubjectsEnabled(bool bIncludeDisabled, bool bIncludeVirtual, bool bEnabled);
 
 private:
 
