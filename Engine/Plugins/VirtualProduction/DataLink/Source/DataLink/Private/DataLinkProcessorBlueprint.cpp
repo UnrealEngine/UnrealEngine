@@ -2,6 +2,7 @@
 
 #include "DataLinkProcessorBlueprint.h"
 #include "DataLinkExecutor.h"
+#include "Engine/World.h"
 
 UObject* UDataLinkProcessorBlueprint::GetContextObject() const
 {
@@ -33,9 +34,14 @@ void UDataLinkProcessorBlueprint::OnFinalize(const FDataLinkExecutor& InExecutor
 
 UWorld* UDataLinkProcessorBlueprint::GetWorld() const
 {
-	if (UObject* ContextObject = GetContextObject())
+	if (UObject* Context = GetContextObject())
 	{
-		return ContextObject->GetWorld();
+		if (UWorld* World = Context->GetWorld())
+		{
+			return World;
+		}
 	}
-	return nullptr;
+	// Blueprint processors could use latent action nodes like 'Delay' that require a valid world from GetWorld().
+	// If context object does not have a valid world, default to GWorld
+	return GWorld;
 }
