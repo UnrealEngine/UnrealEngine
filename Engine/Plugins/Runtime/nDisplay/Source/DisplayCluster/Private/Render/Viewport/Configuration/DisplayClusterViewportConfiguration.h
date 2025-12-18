@@ -120,6 +120,12 @@ public:
 		return RenderFrameSettings;
 	}
 
+	/**
+	* Returns true if unused resources on offscreen nodes should be optimized.
+	*/
+	bool ShouldOptimizeOutOffscreenNodeResources() const;
+
+
 	/** Sets the rendering frame settings. */
 	void SetRenderFrameSettings(const FDisplayClusterRenderFrameSettings& InRenderFrameSettings)
 	{

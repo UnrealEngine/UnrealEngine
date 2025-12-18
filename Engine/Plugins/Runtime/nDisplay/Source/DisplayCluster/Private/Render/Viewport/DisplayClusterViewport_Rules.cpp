@@ -152,6 +152,28 @@ bool FDisplayClusterViewport::IsInternalViewport() const
 	return false;
 }
 
+bool FDisplayClusterViewport::IsOuterViewport() const
+{
+	// Ignore ICVFX internal resources.
+	if (EnumHasAnyFlags(GetRenderSettingsICVFX().RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::InternalResource))
+	{
+		return false;
+	}
+
+	// Ignore internal tile viewports.
+	switch (GetRenderSettings().TileSettings.GetType())
+	{
+	case EDisplayClusterViewportTileType::None:
+	case EDisplayClusterViewportTileType::Source:
+		break;
+
+	default:
+		return false;
+	}
+
+	return true;
+}
+
 bool FDisplayClusterViewport::IsExternalRendering() const
 {
 	if (PostRenderSettings.Replace.IsEnabled())
@@ -188,8 +210,17 @@ bool FDisplayClusterViewport::ShouldDisableViewportResources() const
 
 	// Any other viewports on the headless node that do not use a backbuffer media output.
 	if (Configuration->IsClusterNodeRenderingOffscreen()
+		&& Configuration->ShouldOptimizeOutOffscreenNodeResources()
 		&& !Configuration->GetRenderFrameSettings().CurrentNode.bHasBackbufferMediaOutput)
 	{
+		// Exception: Outer viewports on an Offscreen nodes.
+		if (IsOuterViewport())
+		{
+			// Outer viewports are always used on offscreen nDisplay nodes.
+			// They will allocate resources and be rendered even when otherwise unused (e.g. not consumed by media).
+			return false;
+		}
+
 		// Resources should not be allocated for these viewports.
 		return true;
 	}
@@ -458,6 +489,7 @@ bool FDisplayClusterViewport::IsResourceUsed(const EDisplayClusterViewportResour
 
 	// Any other viewports on the headless node that do not use a backbuffer media output.
 	if (Configuration->IsClusterNodeRenderingOffscreen()
+		&& Configuration->ShouldOptimizeOutOffscreenNodeResources()
 	&& !Configuration->GetRenderFrameSettings().CurrentNode.bHasBackbufferMediaOutput)
 	{
 		// Backbuffer not used: skip related resources.
@@ -465,6 +497,15 @@ bool FDisplayClusterViewport::IsResourceUsed(const EDisplayClusterViewportResour
 		{
 		case EDisplayClusterViewportResource::OutputFrameTargetableResources:
 		case EDisplayClusterViewportResource::AdditionalFrameTargetableResources:
+
+			// Exception: Outer viewports on an Offscreen nodes.
+			if (IsOuterViewport())
+			{
+				// Outer viewports are always used on offscreen nDisplay nodes.
+				// They will allocate resources and be rendered even when otherwise unused (e.g. not consumed by media).
+				break;
+			}
+
 			// Skip FrameTargetable RTTs (final composite copied to backbuffer).
 			return false;
 

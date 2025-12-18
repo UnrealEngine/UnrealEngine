@@ -326,6 +326,10 @@ public:
 	*/
 	bool IsInternalViewport() const;
 
+	/** Return true if this Outer viewport.
+	*/
+	bool IsOuterViewport() const;
+
 	/** Returns true if the RTT of this viewport is changed externally.
 	* This means that this viewport will not be rendered.
 	* This function is used as the basis for many others. Be careful when making changes to it.

@@ -144,8 +144,9 @@ void FDisplayClusterViewportConfiguration_ICVFXCamera::Update()
 	// CK composition requires target viewports.
 	&& !TargetViewports.IsEmpty())
 			{
-		// Create CK only if this node renders to the backbuffer.
-		if (!Configuration.IsClusterNodeRenderingOffscreen() // visible node
+		// Create CK only when used.
+		if (!(Configuration.IsClusterNodeRenderingOffscreen()
+			&& Configuration.ShouldOptimizeOutOffscreenNodeResources())
 		|| Configuration.GetRenderFrameSettings().CurrentNode.bHasBackbufferMediaOutput) // or backbuffer shared by media
 				{
 			// Performance: Do not render CK if InnerFrustum is not visible.
