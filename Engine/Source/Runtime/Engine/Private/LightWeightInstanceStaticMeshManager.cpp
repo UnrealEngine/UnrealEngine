@@ -18,14 +18,14 @@
 #include "TimerManager.h"
 #endif // WITH_EDITOR
 
-ALightWeightInstanceStaticMeshManager::ALightWeightInstanceStaticMeshManager(const FObjectInitializer& ObjectInitializer)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+ADEPRECATED_LightWeightInstanceStaticMeshManager::ADEPRECATED_LightWeightInstanceStaticMeshManager(const FObjectInitializer& ObjectInitializer)
 	:Super(ObjectInitializer)
 {
 #if WITH_EDITORONLY_DATA
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Still create the deprecated InstancedStaticMeshComponent so the old data can be serialized during loading
 	InstancedStaticMeshComponent_DEPRECATED = CreateDefaultSubobject<UHierarchicalInstancedStaticMeshComponent>(TEXT("InstancedStaticMeshComponent0"));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	ISMComponent = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("ISMComponent0"));
@@ -42,11 +42,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #if WITH_EDITORONLY_DATA
-void ALightWeightInstanceStaticMeshManager::PostLoad()
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::PostLoad()
 {
 	Super::PostLoad();
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (InstancedStaticMeshComponent_DEPRECATED != nullptr && InstancedStaticMeshComponent_DEPRECATED->PerInstanceSMData.Num() > 0)
 	{
 		// assume new ISM component is still empty
@@ -88,11 +87,10 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			RenderingIndicesToDataIndices[DataIndex] = DataIndex;
 		}
 	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 #endif
 
-void ALightWeightInstanceStaticMeshManager::SetRepresentedClass(UClass* ActorClass)
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::SetRepresentedClass(UClass* ActorClass)
 {
 	Super::SetRepresentedClass(ActorClass);
 
@@ -110,13 +108,11 @@ void ALightWeightInstanceStaticMeshManager::SetRepresentedClass(UClass* ActorCla
 
 	if (ISMComponent)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		ISMComponent->OnPostPopulatePerInstanceData();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
-int32 ALightWeightInstanceStaticMeshManager::ConvertCollisionIndexToInstanceIndex(int32 InIndex, const UPrimitiveComponent* RelevantComponent) const
+int32 ADEPRECATED_LightWeightInstanceStaticMeshManager::ConvertCollisionIndexToInstanceIndex(int32 InIndex, const UPrimitiveComponent* RelevantComponent) const
 {
 	if (ensureMsgf(RenderingIndicesToDataIndices.IsValidIndex(InIndex), TEXT("Invalid index [ %d ]"), InIndex))
 	{
@@ -126,13 +122,13 @@ int32 ALightWeightInstanceStaticMeshManager::ConvertCollisionIndexToInstanceInde
 	return InIndex;
 }
 
-void ALightWeightInstanceStaticMeshManager::AddNewInstanceAt(FLWIData* InitData, int32 Index)
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::AddNewInstanceAt(FLWIData* InitData, int32 Index)
 {
 	Super::AddNewInstanceAt(InitData, Index);
 	AddInstanceToRendering(Index);
 }
 
-void ALightWeightInstanceStaticMeshManager::RemoveInstance(const int32 Index)
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::RemoveInstance(const int32 Index)
 {
 #if WITH_EDITOR
 	Modify();
@@ -142,7 +138,7 @@ void ALightWeightInstanceStaticMeshManager::RemoveInstance(const int32 Index)
 	Super::RemoveInstance(Index);
 }
 
-void ALightWeightInstanceStaticMeshManager::AddInstanceToRendering(int32 DataIndex)
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::AddInstanceToRendering(int32 DataIndex)
 {
 	if (!ensureMsgf(RenderingIndicesToDataIndices.Contains(DataIndex) == false, TEXT("LWI rendering instance added more than once. Index: %d"), DataIndex))
 	{
@@ -156,7 +152,7 @@ void ALightWeightInstanceStaticMeshManager::AddInstanceToRendering(int32 DataInd
 	const int32 RenderingIdx = RenderingIndicesToDataIndices.Add(DataIndex);
 
 	UE_LOG(LogLightWeightInstance, Verbose,
-		TEXT("ALightWeightInstanceStaticMeshManager::AddInstanceToRendering - manager [ %s ] adding instance at data index [ %d ] rendering index [ %d ], did cancel pending delete? [ %s ]"),
+		TEXT("ADEPRECATED_LightWeightInstanceStaticMeshManager::AddInstanceToRendering - manager [ %s ] adding instance at data index [ %d ] rendering index [ %d ], did cancel pending delete? [ %s ]"),
 		*GetActorNameOrLabel(),
 		DataIndex,
 		RenderingIdx,
@@ -179,7 +175,7 @@ void ALightWeightInstanceStaticMeshManager::AddInstanceToRendering(int32 DataInd
 	}
 }
 
-void ALightWeightInstanceStaticMeshManager::RemoveInstanceFromRendering(int32 DataIndex)
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::RemoveInstanceFromRendering(int32 DataIndex)
 {
 	if (IsIndexValid(DataIndex))
 	{
@@ -189,25 +185,25 @@ void ALightWeightInstanceStaticMeshManager::RemoveInstanceFromRendering(int32 Da
 #if WITH_EDITOR
 			if (GEditor)
 			{
-				GEditor->GetTimerManager()->SetTimerForNextTick(this, &ALightWeightInstanceStaticMeshManager::PostRemoveInstanceFromRendering);
+				GEditor->GetTimerManager()->SetTimerForNextTick(this, &ADEPRECATED_LightWeightInstanceStaticMeshManager::PostRemoveInstanceFromRendering);
 			}
 			else
 #endif // WITH_EDITOR
 			{
-				GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ALightWeightInstanceStaticMeshManager::PostRemoveInstanceFromRendering);
+				GetWorld()->GetTimerManager().SetTimerForNextTick(this, &ADEPRECATED_LightWeightInstanceStaticMeshManager::PostRemoveInstanceFromRendering);
 			}
 		}
 
 		DataIndicesToBeDeleted.AddUnique(DataIndex);
 
 		UE_LOG(LogLightWeightInstance, Verbose,
-			TEXT("ALightWeightInstanceStaticMeshManager::RemoveInstanceFromRendering - manager [ %s ] removing instance at data index [ %d ]"),
+			TEXT("ADEPRECATED_LightWeightInstanceStaticMeshManager::RemoveInstanceFromRendering - manager [ %s ] removing instance at data index [ %d ]"),
 			*GetActorNameOrLabel(),
 			DataIndex);
 	}
 }
 
-void ALightWeightInstanceStaticMeshManager::PostRemoveInstanceFromRendering()
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::PostRemoveInstanceFromRendering()
 {
 	TArray<int32> RenderingIndicesToBeDeleted;
 	for (int32 DataIndex : DataIndicesToBeDeleted)
@@ -215,7 +211,7 @@ void ALightWeightInstanceStaticMeshManager::PostRemoveInstanceFromRendering()
 		RenderingIndicesToBeDeleted.Add(DataIndicesToRenderingIndices[DataIndex]);
 
 		UE_LOG(LogLightWeightInstance, Verbose,
-			TEXT("ALightWeightInstanceStaticMeshManager::PostRemoveInstanceFromRendering - manager [ %s ] removing instance at data index [ %d ] rendering index [ %d ]"),
+			TEXT("ADEPRECATED_LightWeightInstanceStaticMeshManager::PostRemoveInstanceFromRendering - manager [ %s ] removing instance at data index [ %d ] rendering index [ %d ]"),
 			*GetActorNameOrLabel(),
 			DataIndex,
 			DataIndicesToRenderingIndices[DataIndex]);
@@ -249,21 +245,21 @@ void ALightWeightInstanceStaticMeshManager::PostRemoveInstanceFromRendering()
 	DataIndicesToBeDeleted.Reset();
 }
 
-void ALightWeightInstanceStaticMeshManager::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
-	DOREPLIFETIME(ALightWeightInstanceStaticMeshManager, StaticMesh);
-	DOREPLIFETIME(ALightWeightInstanceStaticMeshManager, RenderingIndicesToDataIndices);
-	DOREPLIFETIME(ALightWeightInstanceStaticMeshManager, DataIndicesToRenderingIndices);
+	DOREPLIFETIME(ADEPRECATED_LightWeightInstanceStaticMeshManager, StaticMesh);
+	DOREPLIFETIME(ADEPRECATED_LightWeightInstanceStaticMeshManager, RenderingIndicesToDataIndices);
+	DOREPLIFETIME(ADEPRECATED_LightWeightInstanceStaticMeshManager, DataIndicesToRenderingIndices);
 }
 
-void ALightWeightInstanceStaticMeshManager::OnRep_StaticMesh()
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::OnRep_StaticMesh()
 {
 	OnStaticMeshSet();
 }
 
-void ALightWeightInstanceStaticMeshManager::OnRep_Transforms()
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::OnRep_Transforms()
 {
 	Super::OnRep_Transforms();
 
@@ -273,7 +269,7 @@ void ALightWeightInstanceStaticMeshManager::OnRep_Transforms()
 	}
 }
 
-void ALightWeightInstanceStaticMeshManager::PostActorSpawn(const FActorInstanceHandle& Handle)
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::PostActorSpawn(const FActorInstanceHandle& Handle)
 {
 	Super::PostActorSpawn(Handle);
 
@@ -281,7 +277,7 @@ void ALightWeightInstanceStaticMeshManager::PostActorSpawn(const FActorInstanceH
 	RemoveInstanceFromRendering(Handle.GetInstanceIndex());
 }
 
-void ALightWeightInstanceStaticMeshManager::SetInstancedStaticMeshParams()
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::SetInstancedStaticMeshParams()
 {
 	FName CollisionProfileName("LightWeightInstancedStaticMeshPhysics");
 	ISMComponent->SetCollisionProfileName(CollisionProfileName);
@@ -305,13 +301,13 @@ void ALightWeightInstanceStaticMeshManager::SetInstancedStaticMeshParams()
 	}
 } 
 
-void ALightWeightInstanceStaticMeshManager::SetStaticMeshFromActor(AActor* InActor)
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::SetStaticMeshFromActor(AActor* InActor)
 {
 	ensureMsgf(false, TEXT("ALightWeightInstanceManager::SetStaticMeshFromActor was called on %s. Projects should override this function in subclasses."), *GetNameSafe(InActor));
 	ClearStaticMesh();
 }
 
-void ALightWeightInstanceStaticMeshManager::OnStaticMeshSet()
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::OnStaticMeshSet()
 {
 #if WITH_EDITOR
 	Modify();
@@ -341,7 +337,7 @@ void ALightWeightInstanceStaticMeshManager::OnStaticMeshSet()
 	}
 }
 
-void ALightWeightInstanceStaticMeshManager::ClearStaticMesh()
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::ClearStaticMesh()
 {
 #if WITH_EDITOR
 	Modify();
@@ -351,7 +347,7 @@ void ALightWeightInstanceStaticMeshManager::ClearStaticMesh()
 	OnStaticMeshSet();
 }
 
-FText ALightWeightInstanceStaticMeshManager::GetSMInstanceDisplayName(const FSMInstanceId& InstanceId) const
+FText ADEPRECATED_LightWeightInstanceStaticMeshManager::GetSMInstanceDisplayName(const FSMInstanceId& InstanceId) const
 {
 	check(InstanceId.ISMComponent == ISMComponent);
 
@@ -359,7 +355,7 @@ FText ALightWeightInstanceStaticMeshManager::GetSMInstanceDisplayName(const FSMI
 	return FText::Format(NSLOCTEXT("LightWeightInstanceStaticMeshManager", "DisplayNameFmt", "{0} - Instance {1}"), OwnerDisplayName, InstanceId.InstanceIndex);
 }
 
-FText ALightWeightInstanceStaticMeshManager::GetSMInstanceTooltip(const FSMInstanceId& InstanceId) const
+FText ADEPRECATED_LightWeightInstanceStaticMeshManager::GetSMInstanceTooltip(const FSMInstanceId& InstanceId) const
 {
 	check(InstanceId.ISMComponent == ISMComponent);
 	
@@ -367,7 +363,7 @@ FText ALightWeightInstanceStaticMeshManager::GetSMInstanceTooltip(const FSMInsta
 	return FText::Format(NSLOCTEXT("LightWeightInstanceStaticMeshManager", "TooltipFmt", "Instance {0} on {1}"), InstanceId.InstanceIndex, OwnerDisplayPath);
 }
 
-bool ALightWeightInstanceStaticMeshManager::CanEditSMInstance(const FSMInstanceId& InstanceId) const
+bool ADEPRECATED_LightWeightInstanceStaticMeshManager::CanEditSMInstance(const FSMInstanceId& InstanceId) const
 {
 	check(InstanceId.ISMComponent == ISMComponent);
 
@@ -375,7 +371,7 @@ bool ALightWeightInstanceStaticMeshManager::CanEditSMInstance(const FSMInstanceI
 	return InstanceManager->CanEditSMInstance(InstanceId);
 }
 
-bool ALightWeightInstanceStaticMeshManager::CanMoveSMInstance(const FSMInstanceId& InstanceId, const ETypedElementWorldType InWorldType) const
+bool ADEPRECATED_LightWeightInstanceStaticMeshManager::CanMoveSMInstance(const FSMInstanceId& InstanceId, const ETypedElementWorldType InWorldType) const
 {
 	check(InstanceId.ISMComponent == ISMComponent);
 
@@ -383,7 +379,7 @@ bool ALightWeightInstanceStaticMeshManager::CanMoveSMInstance(const FSMInstanceI
 	return InstanceManager->CanMoveSMInstance(InstanceId, InWorldType);
 }
 
-bool ALightWeightInstanceStaticMeshManager::GetSMInstanceTransform(const FSMInstanceId& InstanceId, FTransform& OutInstanceTransform, bool bWorldSpace) const
+bool ADEPRECATED_LightWeightInstanceStaticMeshManager::GetSMInstanceTransform(const FSMInstanceId& InstanceId, FTransform& OutInstanceTransform, bool bWorldSpace) const
 {
 	check(InstanceId.ISMComponent == ISMComponent);
 
@@ -397,7 +393,7 @@ bool ALightWeightInstanceStaticMeshManager::GetSMInstanceTransform(const FSMInst
 	return false;
 }
 
-bool ALightWeightInstanceStaticMeshManager::SetSMInstanceTransform(const FSMInstanceId& InstanceId, const FTransform& InstanceTransform, bool bWorldSpace, bool bMarkRenderStateDirty, bool bTeleport)
+bool ADEPRECATED_LightWeightInstanceStaticMeshManager::SetSMInstanceTransform(const FSMInstanceId& InstanceId, const FTransform& InstanceTransform, bool bWorldSpace, bool bMarkRenderStateDirty, bool bTeleport)
 {
 	check(InstanceId.ISMComponent == ISMComponent);
 
@@ -411,7 +407,7 @@ bool ALightWeightInstanceStaticMeshManager::SetSMInstanceTransform(const FSMInst
 	return false;
 }
 
-void ALightWeightInstanceStaticMeshManager::NotifySMInstanceMovementStarted(const FSMInstanceId& InstanceId)
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::NotifySMInstanceMovementStarted(const FSMInstanceId& InstanceId)
 {
 	check(InstanceId.ISMComponent == ISMComponent);
 
@@ -419,7 +415,7 @@ void ALightWeightInstanceStaticMeshManager::NotifySMInstanceMovementStarted(cons
 	InstanceManager->NotifySMInstanceMovementStarted(InstanceId);
 }
 
-void ALightWeightInstanceStaticMeshManager::NotifySMInstanceMovementOngoing(const FSMInstanceId& InstanceId)
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::NotifySMInstanceMovementOngoing(const FSMInstanceId& InstanceId)
 {
 	check(InstanceId.ISMComponent == ISMComponent);
 
@@ -427,7 +423,7 @@ void ALightWeightInstanceStaticMeshManager::NotifySMInstanceMovementOngoing(cons
 	InstanceManager->NotifySMInstanceMovementOngoing(InstanceId);
 }
 
-void ALightWeightInstanceStaticMeshManager::NotifySMInstanceMovementEnded(const FSMInstanceId& InstanceId)
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::NotifySMInstanceMovementEnded(const FSMInstanceId& InstanceId)
 {
 	check(InstanceId.ISMComponent == ISMComponent);
 
@@ -435,7 +431,7 @@ void ALightWeightInstanceStaticMeshManager::NotifySMInstanceMovementEnded(const 
 	InstanceManager->NotifySMInstanceMovementEnded(InstanceId);
 }
 
-void ALightWeightInstanceStaticMeshManager::NotifySMInstanceSelectionChanged(const FSMInstanceId& InstanceId, const bool bIsSelected)
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::NotifySMInstanceSelectionChanged(const FSMInstanceId& InstanceId, const bool bIsSelected)
 {
 	check(InstanceId.ISMComponent == ISMComponent);
 
@@ -443,7 +439,7 @@ void ALightWeightInstanceStaticMeshManager::NotifySMInstanceSelectionChanged(con
 	InstanceManager->NotifySMInstanceSelectionChanged(InstanceId, bIsSelected);
 }
 
-bool ALightWeightInstanceStaticMeshManager::DeleteSMInstances(TArrayView<const FSMInstanceId> InstanceIds)
+bool ADEPRECATED_LightWeightInstanceStaticMeshManager::DeleteSMInstances(TArrayView<const FSMInstanceId> InstanceIds)
 {
 	TArray<int32> DataIndices;
 	GetLWIDataIndices(InstanceIds, DataIndices);
@@ -462,7 +458,7 @@ bool ALightWeightInstanceStaticMeshManager::DeleteSMInstances(TArrayView<const F
 	return true;
 }
 
-bool ALightWeightInstanceStaticMeshManager::DuplicateSMInstances(TArrayView<const FSMInstanceId> InstanceIds, TArray<FSMInstanceId>& OutNewInstanceIds)
+bool ADEPRECATED_LightWeightInstanceStaticMeshManager::DuplicateSMInstances(TArrayView<const FSMInstanceId> InstanceIds, TArray<FSMInstanceId>& OutNewInstanceIds)
 {
 	TArray<int32> DataIndices;
 	GetLWIDataIndices(InstanceIds, DataIndices);
@@ -482,7 +478,7 @@ bool ALightWeightInstanceStaticMeshManager::DuplicateSMInstances(TArrayView<cons
 	return true;
 }
 
-void ALightWeightInstanceStaticMeshManager::DuplicateLWIInstances(TArrayView<const int32> DataIndices, TArray<int32>& OutNewDataIndices)
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::DuplicateLWIInstances(TArrayView<const int32> DataIndices, TArray<int32>& OutNewDataIndices)
 {
 	OutNewDataIndices.Reset(DataIndices.Num());
 	for (int32 DataIndex : DataIndices)
@@ -498,7 +494,7 @@ void ALightWeightInstanceStaticMeshManager::DuplicateLWIInstances(TArrayView<con
 	}
 }
 
-void ALightWeightInstanceStaticMeshManager::GetLWIDataIndices(TArrayView<const FSMInstanceId> InstanceIds, TArray<int32>& OutDataIndices) const
+void ADEPRECATED_LightWeightInstanceStaticMeshManager::GetLWIDataIndices(TArrayView<const FSMInstanceId> InstanceIds, TArray<int32>& OutDataIndices) const
 {
 	OutDataIndices.Reset(InstanceIds.Num());
 	for (const FSMInstanceId& InstanceId : InstanceIds)
@@ -511,13 +507,14 @@ void ALightWeightInstanceStaticMeshManager::GetLWIDataIndices(TArrayView<const F
 	}
 }
 
-int32 ALightWeightInstanceStaticMeshManager::ConvertInternalIndexToHandleIndex(int32 InInternalIndex) const
+int32 ADEPRECATED_LightWeightInstanceStaticMeshManager::ConvertInternalIndexToHandleIndex(int32 InInternalIndex) const
 {
 	return DataIndicesToRenderingIndices[InInternalIndex];
 }
 
-int32 ALightWeightInstanceStaticMeshManager::ConvertHandleIndexToInternalIndex(int32 InHandleIndex) const
+int32 ADEPRECATED_LightWeightInstanceStaticMeshManager::ConvertHandleIndexToInternalIndex(int32 InHandleIndex) const
 {
 	return RenderingIndicesToDataIndices[InHandleIndex];
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
