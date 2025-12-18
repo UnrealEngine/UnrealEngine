@@ -803,6 +803,8 @@ void ULevelStreaming::ServerUpdateLevelVisibility(bool bIsVisible, bool bTryMake
 				LevelVisibility.PackageName = PlayerController->NetworkRemapPath(LevelVisibility.PackageName, false);
 				LevelVisibility.VisibilityRequestId = TransactionId;
 				PlayerController->ServerUpdateLevelVisibility(LevelVisibility);
+				// No need to loop on all player controllers as ServerUpdateLevelVisibility only needs to be done once per connection
+				break;
 			}
 		}
 	}
