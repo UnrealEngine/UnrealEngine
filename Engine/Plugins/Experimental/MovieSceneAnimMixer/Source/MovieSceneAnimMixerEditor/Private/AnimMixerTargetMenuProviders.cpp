@@ -230,7 +230,7 @@ void FAnimNextInjectionTargetMenuProvider::PopulateAnimNextTargetSubmenu(
 		SNew(SVariablePickerCombo)
 		.PickerArgs(PickerArgs)
 		.VariableName(LOCTEXT("SelectInjectionSite", "Select Injection Site...")),
-		LOCTEXT("InjectionSitePickerLabel", ""),
+		FText(),
 		/*bNoIndent=*/ true
 	);
 }
