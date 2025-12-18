@@ -437,23 +437,35 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 
 void SMetaHumanCharacterEditorBodyModelToolView::OnBeginConstraintEditing()
 {
-	Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties())->OnBeginConstraintEditing();
+	if (UMetaHumanCharacterParametricBodyProperties* ParametricBodyProerties = Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties()))
+	{
+		ParametricBodyProerties->OnBeginConstraintEditing();
+	}
 }
 
 void SMetaHumanCharacterEditorBodyModelToolView::OnParametricConstraintsChanged(bool bInCommit)
 {
-	Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties())->OnConstraintItemsChanged(bInCommit);
+	if (UMetaHumanCharacterParametricBodyProperties* ParametricBodyProerties = Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties()))
+	{
+		ParametricBodyProerties->OnConstraintItemsChanged(bInCommit);
+	}
 }
 
 FReply SMetaHumanCharacterEditorBodyModelToolView::OnResetButtonClicked() const
 {
-	Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties())->ResetConstraints();
+	if (UMetaHumanCharacterParametricBodyProperties* ParametricBodyProerties = Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties()))
+	{
+		ParametricBodyProerties->ResetConstraints();
+	}
 	return FReply::Handled();
 }
 
 FReply SMetaHumanCharacterEditorBodyModelToolView::OnPerformParametricFitButtonClicked() const
 {
-	Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties())->PerformParametricFit();
+	if (UMetaHumanCharacterParametricBodyProperties* ParametricBodyProerties = Cast<UMetaHumanCharacterParametricBodyProperties>(GetParametricProperties()))
+	{
+		ParametricBodyProerties->PerformParametricFit();
+	}
 	return FReply::Handled();
 }
 
