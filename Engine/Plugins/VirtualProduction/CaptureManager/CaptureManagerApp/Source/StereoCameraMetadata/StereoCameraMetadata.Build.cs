@@ -7,8 +7,6 @@ public class StereoCameraMetadata : ModuleRules
 {
 	public StereoCameraMetadata(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",

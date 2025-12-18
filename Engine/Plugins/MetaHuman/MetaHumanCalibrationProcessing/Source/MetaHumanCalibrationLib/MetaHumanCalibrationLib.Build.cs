@@ -5,20 +5,8 @@ using System.IO;
 
 public class MetaHumanCalibrationLib : ModuleRules
 {
-	protected bool BuildForDevelopment
-	{
-		get
-		{
-			// Check if source is available
-			string SourceFilesPath = Path.Combine(ModuleDirectory, "Private");
-			return Directory.Exists(SourceFilesPath) &&
-				   Directory.GetFiles(SourceFilesPath).Length > 0;
-		}
-	}
-
 	public MetaHumanCalibrationLib(ReadOnlyTargetRules Target) : base(Target)
 	{
-		bUsePrecompiled = !BuildForDevelopment;
 		IWYUSupport = IWYUSupport.None;
 		CppCompileWarningSettings.UndefinedIdentifierWarningLevel = WarningLevel.Off;
 		CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Warning;
