@@ -588,40 +588,40 @@ bool FText3DGlyphLoader::MergedWithNext(const TSharedPtr<FPolygon2f> Contour, co
 
 TSharedPtr<FPolygon2f> FText3DGlyphLoader::RemoveBadPoints(const TSharedPtr<FPolygon2f> Contour) const
 {
-	int32 First = 0;
-
-	for (int32 Point = First;;)
+	int32 VertexCount = Contour->VertexCount();
+	if (VertexCount < 4)
 	{
-		bool bPointRemoved = false;
+		return nullptr;
+	}
 
-		while (IsBadNormal(Contour, Point) || MergedWithNext(Contour, Point))
+	int32 CheckVertexIndex = 0;
+	int32 ConsecutiveCleanVertices = 0;
+
+	while (ConsecutiveCleanVertices < VertexCount)
+	{
+		if (IsBadNormal(Contour, CheckVertexIndex) || MergedWithNext(Contour, CheckVertexIndex))
 		{
-			bPointRemoved = true;
+			Contour->RemoveVertex(CheckVertexIndex);
 
-			if (Contour->VertexCount() < 4)
+			// Update count since we removed one
+			VertexCount = Contour->VertexCount();
+			if (VertexCount < 4)
 			{
-				return TSharedPtr<FPolygon2f>();
+				return nullptr;
 			}
 
-			Contour->RemoveVertex(Point);
-			const int32 Current = (Point - 1 + Contour->VertexCount()) % Contour->VertexCount();
+			// After removal, the next vertex now occupies CheckVertexIndex
+			// Wrap around if we removed the last vertex
+			CheckVertexIndex = CheckVertexIndex % VertexCount;
 
-			if (Point == 0)
-			{
-				First = Current;
-			}
-
-			Point = Current;
+			// Reset counter since we made a change
+			ConsecutiveCleanVertices = 0;
 		}
-
-		if (!bPointRemoved)
+		else
 		{
-			Point = (Point + 1) % Contour->VertexCount();
-
-			if (Point == First)
-			{
-				break;
-			}
+			// This vertex was clean, move to next
+			ConsecutiveCleanVertices++;
+			CheckVertexIndex = (CheckVertexIndex + 1) % VertexCount;
 		}
 	}
 
