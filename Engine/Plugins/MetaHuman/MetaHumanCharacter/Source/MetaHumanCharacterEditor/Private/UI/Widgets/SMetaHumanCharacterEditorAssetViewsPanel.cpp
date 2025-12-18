@@ -1796,7 +1796,7 @@ void SMetaHumanCharacterEditorAssetViewsPanel::OnSearchBoxTextChanged(const FTex
 
 void SMetaHumanCharacterEditorAssetViewsPanel::OnItemSelectionChanged(TSharedPtr<FMetaHumanCharacterAssetViewItem> InSelectedItem, ESelectInfo::Type InSelectInfo)
 {
-	if (InSelectInfo == ESelectInfo::Direct)
+	if (!InSelectedItem.IsValid() || InSelectInfo == ESelectInfo::Direct)
 	{
 		return;
 	}
@@ -1814,7 +1814,7 @@ void SMetaHumanCharacterEditorAssetViewsPanel::OnItemSelectionChanged(TSharedPtr
 			const bool bIsSelectedItemInAssetView = SelectedItems.ContainsByPredicate(
 				[InSelectedItem](const TSharedPtr<FMetaHumanCharacterAssetViewItem>& SelectedItem)
 				{
-					return SelectedItem->AssetData == InSelectedItem->AssetData;
+					return SelectedItem.IsValid() && SelectedItem->AssetData == InSelectedItem->AssetData;
 				});
 
 			if (bIsSelectedItemInAssetView || SelectedItems.IsEmpty())
