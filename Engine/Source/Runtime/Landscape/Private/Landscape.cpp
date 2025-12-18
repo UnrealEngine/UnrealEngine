@@ -5283,8 +5283,7 @@ void ALandscapeProxy::UpgradeSharedProperties(ALandscape* InParentLandscape)
 void ALandscapeProxy::DisplayObsoleteEditLayerMapCheck(ALandscape* InParentLandscape)
 {
 	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
-	ULandscapeSubsystem* LandscapeSubsystem = GetWorld() ? GetWorld()->GetSubsystem<ULandscapeSubsystem>() : nullptr;
-	checkf(LandscapeInfo != nullptr && LandscapeSubsystem != nullptr, TEXT("DisplayObsoleteEditLayerMapCheck can only be called after the proxies are registered to ULandscapeInfo"));
+	checkf(LandscapeInfo != nullptr, TEXT("DisplayObsoleteEditLayerMapCheck can only be called after the proxies are registered to ULandscapeInfo"));
 
 	TMap<FGuid, FName> ObsoleteEditLayers = GetObsoleteEditLayersInComponents();
 
