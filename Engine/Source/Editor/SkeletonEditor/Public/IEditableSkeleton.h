@@ -24,10 +24,10 @@ enum class ESocketParentType : int32
 class IEditableSkeleton
 {
 public:
-	/** Get the skeleton. Const - to modify the skeleton you should use the wrapper methods below */
+	/** Get the skeleton. Const - to modify the skeleton you should use the wrapper methods below. Use IsSkeletonValid first, as the Skeleton is not guaranteed to exist. */
 	virtual const class USkeleton& GetSkeleton() const = 0;
 
-	/** Checks to see if the editable skeleton is valid. It is possible to force-delete the USkeleton. */
+	/** Checks to see if the editable skeleton is valid. It is possible for Skeleton to be non-existent (if deleted externally). */
 	virtual bool IsSkeletonValid() const = 0;
 	
 	/** Get the blend profiles that this skeleton currently contains */

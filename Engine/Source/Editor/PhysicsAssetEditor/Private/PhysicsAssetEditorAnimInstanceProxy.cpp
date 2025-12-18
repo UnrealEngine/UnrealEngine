@@ -71,7 +71,10 @@ void FPhysicsAssetEditorAnimInstanceProxy::UpdateAnimationNode(const FAnimationU
 {
 	if (CurrentAsset != nullptr)
 	{
-		FAnimPreviewInstanceProxy::UpdateAnimationNode(InContext);
+		if (InContext.AnimInstanceProxy && InContext.AnimInstanceProxy->IsSkeletonValid())
+		{
+			FAnimPreviewInstanceProxy::UpdateAnimationNode(InContext);
+		}
 	}
 	else
 	{

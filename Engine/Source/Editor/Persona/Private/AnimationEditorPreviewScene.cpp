@@ -176,7 +176,8 @@ void FAnimationEditorPreviewScene::SetPreviewMeshComponent(UDebugSkelMeshCompone
 
 void FAnimationEditorPreviewScene::SetPreviewMesh(USkeletalMesh* NewPreviewMesh, bool bAllowOverrideBaseMesh)
 {
-	if (NewPreviewMesh != nullptr && GetEditableSkeleton().IsValid() && !GetEditableSkeleton()->GetSkeleton().IsCompatibleMesh(NewPreviewMesh))
+	if (NewPreviewMesh != nullptr && GetEditableSkeleton().IsValid() && GetEditableSkeleton()->IsSkeletonValid() && 
+		!GetEditableSkeleton()->GetSkeleton().IsCompatibleMesh(NewPreviewMesh))
 	{
 		const USkeleton& Skeleton = GetEditableSkeleton()->GetSkeleton();
 		const bool bSkipSkeletonCompatibility = PersonaToolkit.IsValid() && PersonaToolkit.Pin()->CanPreviewMeshUseDifferentSkeleton(); 
@@ -411,7 +412,9 @@ void FAnimationEditorPreviewScene::RefreshAdditionalMeshes(bool bAllowOverrideBa
 	AdditionalMeshes.Empty();
 
 	// add new components
-	UDataAsset* PreviewSceneAdditionalMeshes = GetEditableSkeleton().IsValid() ? GetEditableSkeleton()->GetSkeleton().GetAdditionalPreviewSkeletalMeshes() : nullptr;
+	UDataAsset* PreviewSceneAdditionalMeshes = 
+		GetEditableSkeleton().IsValid() && GetEditableSkeleton()->IsSkeletonValid() 
+		? GetEditableSkeleton()->GetSkeleton().GetAdditionalPreviewSkeletalMeshes() : nullptr;
 	if (PreviewSceneAdditionalMeshes == nullptr)
 	{
 		PreviewSceneAdditionalMeshes = PreviewSceneDescription->DefaultAdditionalMeshes;
@@ -492,7 +495,7 @@ void FAnimationEditorPreviewScene::AddPreviewAttachedObjects()
 		}
 	}
 
-	if(GetEditableSkeleton().IsValid())
+	if(GetEditableSkeleton().IsValid() && GetEditableSkeleton()->IsSkeletonValid())
 	{
 		const USkeleton& Skeleton = GetEditableSkeleton()->GetSkeleton();
 
@@ -589,7 +592,7 @@ void FAnimationEditorPreviewScene::RemoveAttachedComponent( bool bRemovePreviewA
 
 	if( !bRemovePreviewAttached )
 	{
-		if(GetEditableSkeleton().IsValid())
+		if(GetEditableSkeleton().IsValid() && GetEditableSkeleton()->IsSkeletonValid())
 		{
 			const USkeleton& Skeleton = GetEditableSkeleton()->GetSkeleton();
 			for(auto Iter = Skeleton.PreviewAttachedAssetContainer.CreateConstIterator(); Iter; ++Iter)
@@ -678,7 +681,8 @@ void FAnimationEditorPreviewScene::SetPreviewAnimationAsset(UAnimationAsset* Ani
 {
 	if (SkeletalMeshComponent)
 	{
-		const USkeleton* Skeleton = GetEditableSkeleton().IsValid() ? &GetEditableSkeleton()->GetSkeleton() : nullptr;
+		const USkeleton* Skeleton = GetEditableSkeleton().IsValid() && GetEditableSkeleton()->IsSkeletonValid() 
+			? &GetEditableSkeleton()->GetSkeleton() : nullptr;
 
 		RemoveAttachedComponent(false);
 
@@ -870,7 +874,8 @@ void FAnimationEditorPreviewScene::ClearSelectedBone()
 
 void FAnimationEditorPreviewScene::SetSelectedBone(const FName& BoneName, ESelectInfo::Type InSelectInfo)
 {
-	const int32 BoneIndex = GetEditableSkeleton().IsValid() ? GetEditableSkeleton()->GetSkeleton().GetReferenceSkeleton().FindBoneIndex(BoneName) : INDEX_NONE;
+	const int32 BoneIndex = GetEditableSkeleton().IsValid() && GetEditableSkeleton()->IsSkeletonValid() 
+		? GetEditableSkeleton()->GetSkeleton().GetReferenceSkeleton().FindBoneIndex(BoneName) : INDEX_NONE;
 	if (BoneIndex != INDEX_NONE)
 	{
 		SetSelectedBones({BoneName}, InSelectInfo);
@@ -883,7 +888,7 @@ void FAnimationEditorPreviewScene::SetSelectedBone(const FName& BoneName, ESelec
 
 void FAnimationEditorPreviewScene::SetSelectedBones(const TArray<FName>& InBoneNames, ESelectInfo::Type InSelectInfo)
 {
-	if (!GetEditableSkeleton().IsValid())
+	if (!GetEditableSkeleton().IsValid() || !GetEditableSkeleton()->IsSkeletonValid())
 	{
 		return;
 	}

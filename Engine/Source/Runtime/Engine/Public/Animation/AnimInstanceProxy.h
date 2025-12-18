@@ -363,6 +363,12 @@ public:
 		return ActorTransform;
 	}
 
+	/** There are times when the skeleton is not set - for example if it has been deleted and we are in an editor window update. In these situations, use this to check before calling GetSkeleton() */
+	bool IsSkeletonValid() const
+	{
+		return Skeleton != nullptr;
+	}
+
 	/** Get the current skeleton we are using. Note that this will return nullptr outside of pre/post update */
 	USkeleton* GetSkeleton() 
 	{ 
