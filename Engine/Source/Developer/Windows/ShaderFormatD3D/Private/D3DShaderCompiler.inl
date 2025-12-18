@@ -91,7 +91,7 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 	// Add parameters for shader resources (constant buffers, textures, samplers, etc. */
 	for (uint32 ResourceIndex = 0; ResourceIndex < ShaderDesc.BoundResources; ResourceIndex++)
 	{
-		D3D1x_SHADER_INPUT_BIND_DESC BindDesc;
+		D3D1x_SHADER_INPUT_BIND_DESC BindDesc{};
 		Reflector->GetResourceBindingDesc(ResourceIndex, &BindDesc);
 
 		if (!IsCompatibleBinding(BindDesc, BindingSpace))
@@ -99,11 +99,14 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 			continue;
 		}
 
+		const FString BindDescName(BindDesc.Name);
+
 		if (BindDesc.Type == D3D_SIT_CBUFFER || BindDesc.Type == D3D_SIT_TBUFFER)
 		{
 			const uint32 CBIndex = BindDesc.BindPoint;
 			ID3D1xShaderReflectionConstantBuffer* ConstantBuffer = Reflector->GetConstantBufferByName(BindDesc.Name);
-			D3D1x_SHADER_BUFFER_DESC CBDesc;
+
+			D3D1x_SHADER_BUFFER_DESC CBDesc{};
 			ConstantBuffer->GetDesc(&CBDesc);
 
 			const FString ConstantBufferName(CBDesc.Name);
@@ -121,14 +124,18 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 					for (uint32 ConstantIndex = 0; ConstantIndex < CBDesc.Variables; ConstantIndex++)
 					{
 						ID3D1xShaderReflectionVariable* Variable = ConstantBuffer->GetVariableByIndex(ConstantIndex);
-						D3D1x_SHADER_VARIABLE_DESC VariableDesc;
+
+						D3D1x_SHADER_VARIABLE_DESC VariableDesc{};
 						Variable->GetDesc(&VariableDesc);
+
 						if (VariableDesc.uFlags & D3D_SVF_USED)
 						{
+							const FString VariableName(VariableDesc.Name);
+
 							AddUnboundShaderParameterError(
 								Input,
 								ShaderParameterParser,
-								ANSI_TO_TCHAR(VariableDesc.Name),
+								VariableName,
 								Output);
 						}
 					}
@@ -139,20 +146,23 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 					for (uint32 ConstantIndex = 0; ConstantIndex < CBDesc.Variables; ConstantIndex++)
 					{
 						ID3D1xShaderReflectionVariable* Variable = ConstantBuffer->GetVariableByIndex(ConstantIndex);
-						D3D1x_SHADER_VARIABLE_DESC VariableDesc;
+
+						D3D1x_SHADER_VARIABLE_DESC VariableDesc{};
 						Variable->GetDesc(&VariableDesc);
+
 						if (VariableDesc.uFlags & D3D_SVF_USED)
 						{
-							CompileData.bGlobalUniformBufferUsed = true;
+							const FString VariableName(VariableDesc.Name);
 
 							HandleReflectedGlobalConstantBufferMember(
-								FString(VariableDesc.Name),
+								VariableName,
 								CBIndex,
 								VariableDesc.StartOffset,
 								VariableDesc.Size,
 								Output
 							);
 
+							CompileData.bGlobalUniformBufferUsed = true;
 							CompileData.UsedUniformBufferSlots[CBIndex] = true;
 						}
 					}
@@ -173,14 +183,18 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 					for (uint32 ConstantIndex = 0; ConstantIndex < CBDesc.Variables; ConstantIndex++)
 					{
 						ID3D1xShaderReflectionVariable* Variable = ConstantBuffer->GetVariableByIndex(ConstantIndex);
-						D3D1x_SHADER_VARIABLE_DESC VariableDesc;
+
+						D3D1x_SHADER_VARIABLE_DESC VariableDesc{};
 						Variable->GetDesc(&VariableDesc);
+
 						if (VariableDesc.uFlags & D3D_SVF_USED)
 						{
+							const FString VariableName(VariableDesc.Name);
+
 							HandleReflectedRootConstantBufferMember(
 								Input,
 								ShaderParameterParser,
-								FString(VariableDesc.Name),
+								VariableName,
 								VariableDesc.StartOffset,
 								VariableDesc.Size,
 								Output
@@ -224,19 +238,19 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 					{
 						ID3D1xShaderReflectionVariable* Variable = ConstantBuffer->GetVariableByIndex(ConstantIndex);
 
-						D3D1x_SHADER_VARIABLE_DESC VariableDesc;
+						D3D1x_SHADER_VARIABLE_DESC VariableDesc{};
 						Variable->GetDesc(&VariableDesc);
 
 						if (VariableDesc.uFlags & D3D_SVF_USED)
 						{
-							const FString MemberName(VariableDesc.Name);
+							const FString VariableName(VariableDesc.Name);
 
 							HandleReflectedUniformBufferConstantBufferMember(
 								Input,
 								Reason,
 								ConstantBufferName,
 								CBIndex,
-								MemberName,
+								VariableName,
 								VariableDesc.StartOffset,
 								VariableDesc.Size,
 								Output
@@ -272,7 +286,7 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 			}
 			else if (ParameterType == EShaderParameterType::Sampler)
 			{
-				HandleReflectedShaderSampler(FString(BindDesc.Name), BindDesc.BindPoint, Output);
+				HandleReflectedShaderSampler(BindDescName, BindDesc.BindPoint, Output);
 				CompileData.NumSamplers = FMath::Max(CompileData.NumSamplers, BindDesc.BindPoint + BindCount);
 			}
 			else
@@ -280,7 +294,7 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 				EShaderCodeResourceBindingType ResourceBindingType = D3DBindDescToShaderCodeResourceBinding(BindDesc);
 				AddShaderValidationSRVType(BindDesc.BindPoint, ResourceBindingType, Output);
 
-				HandleReflectedShaderResource(FString(BindDesc.Name), BindDesc.BindPoint, Output);
+				HandleReflectedShaderResource(BindDescName, BindDesc.BindPoint, Output);
 				CompileData.NumSRVs = FMath::Max(CompileData.NumSRVs, BindDesc.BindPoint + BindCount);
 			}
 		}
@@ -326,14 +340,13 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 				EShaderCodeResourceBindingType ResourceBindingType = D3DBindDescToShaderCodeResourceBinding(BindDesc);
 				AddShaderValidationUAVType(BindDesc.BindPoint, ResourceBindingType, Output);
 
-				HandleReflectedShaderUAV(FString(BindDesc.Name), BindDesc.BindPoint, Output);
+				HandleReflectedShaderUAV(BindDescName, BindDesc.BindPoint, Output);
 				CompileData.NumUAVs = FMath::Max(CompileData.NumUAVs, BindDesc.BindPoint + BindCount);
 			}
 		}
 		else if (BindDesc.Type == D3D_SIT_STRUCTURED || BindDesc.Type == D3D_SIT_BYTEADDRESS)
 		{
 			check(BindDesc.BindCount == 1);
-			FString BindDescName(BindDesc.Name);
 
 			EShaderCodeResourceBindingType ResourceBindingType = D3DBindDescToShaderCodeResourceBinding(BindDesc);
 			AddShaderValidationSRVType(BindDesc.BindPoint, ResourceBindingType, Output);
@@ -342,7 +355,7 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 
 			// https://learn.microsoft.com/en-us/windows/win32/api/d3d12shader/ns-d3d12shader-d3d12_shader_input_bind_desc
 			// If the shader resource is a structured buffer, the field contains the stride of the type in bytes
-			if ( BindDesc.Type == D3D_SIT_STRUCTURED)
+			if (BindDesc.Type == D3D_SIT_STRUCTURED)
 			{
 				UpdateStructuredBufferStride(Input, BindDescName, BindDesc.BindPoint, BindDesc.NumSamples, Output);
 			}
@@ -357,7 +370,7 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 			EShaderCodeResourceBindingType ResourceBindingType = D3DBindDescToShaderCodeResourceBinding(BindDesc);
 			AddShaderValidationSRVType(BindDesc.BindPoint, ResourceBindingType, Output);
 
-			HandleReflectedShaderResource(FString(BindDesc.Name), BindDesc.BindPoint, Output);
+			HandleReflectedShaderResource(BindDescName, BindDesc.BindPoint, Output);
 			CompileData.NumSRVs = FMath::Max(CompileData.NumSRVs, BindDesc.BindPoint + 1);
 		}
 	}
@@ -626,7 +639,7 @@ bool RemoveUnusedInterpolators(
 				{
 					if (ParamDesc.ReadWriteMask != 0)
 					{
-						FString SemanticName = ANSI_TO_TCHAR(ParamDesc.SemanticName);
+						FString SemanticName(ParamDesc.SemanticName);
 
 						CompileData.ShaderInputs.AddUnique(SemanticName);
 
@@ -648,7 +661,7 @@ bool RemoveUnusedInterpolators(
 					// if (ParamDesc.ReadWriteMask != 0)
 					{
 						// Keep system values
-						CompileData.ShaderInputs.AddUnique(FString(ANSI_TO_TCHAR(ParamDesc.SemanticName)));
+						CompileData.ShaderInputs.AddUnique(FString(ParamDesc.SemanticName));
 					}
 				}
 			}

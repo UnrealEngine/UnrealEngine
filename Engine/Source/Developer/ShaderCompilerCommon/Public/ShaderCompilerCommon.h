@@ -209,7 +209,7 @@ SHADERCOMPILERCOMMON_API EUniformBufferMemberReflectionReason ShouldReflectUnifo
 );
 
 extern SHADERCOMPILERCOMMON_API void HandleReflectedGlobalConstantBufferMember(
-	const FString& MemberName,
+	FStringView MemberName,
 	uint32 ConstantBufferIndex,
 	int32 ReflectionOffset,
 	int32 ReflectionSize,
@@ -230,7 +230,7 @@ extern SHADERCOMPILERCOMMON_API void HandleReflectedUniformBufferConstantBufferM
 extern SHADERCOMPILERCOMMON_API void HandleReflectedRootConstantBufferMember(
 	const FShaderCompilerInput& Input,
 	const FShaderParameterParser& ShaderParameterParser,
-	const FString& MemberName,
+	FStringView MemberName,
 	int32 ReflectionOffset,
 	int32 ReflectionSize,
 	FShaderCompilerOutput& CompilerOutput
@@ -261,7 +261,7 @@ inline void HandleReflectedUniformBuffer(const FShaderCompilerInput& Input, FStr
 }
 
 extern SHADERCOMPILERCOMMON_API void HandleReflectedShaderResource(
-	const FString& ResourceName,
+	FStringView ResourceName,
 	int32 BindOffset,
 	int32 ReflectionSlot,
 	int32 BindCount,
@@ -270,7 +270,7 @@ extern SHADERCOMPILERCOMMON_API void HandleReflectedShaderResource(
 
 extern SHADERCOMPILERCOMMON_API void UpdateStructuredBufferStride(
 	const FShaderCompilerInput& Input,
-	const FString& ResourceName,
+	FStringView ResourceName,
 	uint16 BindPoint,
 	uint16 Stride,
 	FShaderCompilerOutput& CompilerOutput
@@ -291,48 +291,48 @@ extern SHADERCOMPILERCOMMON_API void AddShaderValidationUBSize(
 	uint32_t Size,
 	FShaderCompilerOutput& CompilerOutput);
 
-inline void HandleReflectedShaderResource(const FString& ResourceName, int32 ReflectionSlot, int32 BindCount, FShaderCompilerOutput& CompilerOutput)
+inline void HandleReflectedShaderResource(FStringView ResourceName, int32 ReflectionSlot, int32 BindCount, FShaderCompilerOutput& CompilerOutput)
 {
 	HandleReflectedShaderResource(ResourceName, 0, ReflectionSlot, BindCount, CompilerOutput);
 }
 
-inline void HandleReflectedShaderResource(const FString& ResourceName, int32 ReflectionSlot, FShaderCompilerOutput& CompilerOutput)
+inline void HandleReflectedShaderResource(FStringView ResourceName, int32 ReflectionSlot, FShaderCompilerOutput& CompilerOutput)
 {
 	HandleReflectedShaderResource(ResourceName, ReflectionSlot, 1, CompilerOutput);
 }
 
 extern SHADERCOMPILERCOMMON_API void HandleReflectedShaderUAV(
-	const FString& UAVName,
+	FStringView UAVName,
 	int32 BindOffset,
 	int32 ReflectionSlot,
 	int32 BindCount,
 	FShaderCompilerOutput& CompilerOutput
 );
 
-inline void HandleReflectedShaderUAV(const FString& UAVName, int32 ReflectionSlot, int32 BindCount, FShaderCompilerOutput& CompilerOutput)
+inline void HandleReflectedShaderUAV(FStringView UAVName, int32 ReflectionSlot, int32 BindCount, FShaderCompilerOutput& CompilerOutput)
 {
 	HandleReflectedShaderUAV(UAVName, 0, ReflectionSlot, BindCount, CompilerOutput);
 }
 
-inline void HandleReflectedShaderUAV(const FString& UAVName, int32 ReflectionSlot, FShaderCompilerOutput& CompilerOutput)
+inline void HandleReflectedShaderUAV(FStringView UAVName, int32 ReflectionSlot, FShaderCompilerOutput& CompilerOutput)
 {
 	HandleReflectedShaderUAV(UAVName, ReflectionSlot, 1, CompilerOutput);
 }
 
 extern SHADERCOMPILERCOMMON_API void HandleReflectedShaderSampler(
-	const FString& SamplerName,
+	FStringView SamplerName,
 	int32 BindOffset,
 	int32 ReflectionSlot,
 	int32 BindCount,
 	FShaderCompilerOutput& CompilerOutput
 );
 
-inline void HandleReflectedShaderSampler(const FString& SamplerName, int32 ReflectionSlot, int32 BindCount, FShaderCompilerOutput& CompilerOutput)
+inline void HandleReflectedShaderSampler(FStringView SamplerName, int32 ReflectionSlot, int32 BindCount, FShaderCompilerOutput& CompilerOutput)
 {
 	HandleReflectedShaderSampler(SamplerName, 0, ReflectionSlot, BindCount, CompilerOutput);
 }
 
-inline void HandleReflectedShaderSampler(const FString& SamplerName, int32 ReflectionSlot, FShaderCompilerOutput& CompilerOutput)
+inline void HandleReflectedShaderSampler(FStringView SamplerName, int32 ReflectionSlot, FShaderCompilerOutput& CompilerOutput)
 {
 	HandleReflectedShaderSampler(SamplerName, ReflectionSlot, 1, CompilerOutput);
 }
@@ -346,7 +346,7 @@ extern SHADERCOMPILERCOMMON_API void AddNoteToDisplayShaderParameterStructureOnC
 extern SHADERCOMPILERCOMMON_API void AddUnboundShaderParameterError(
 	const FShaderCompilerInput& CompilerInput,
 	const FShaderParameterParser& ShaderParameterParser,
-	const FString& ParameterBindingName,
+	FStringView ParameterBindingName,
 	FShaderCompilerOutput& CompilerOutput);
 
 // Convert generated UniformBuffer code and references into something the shader compilers can use.
