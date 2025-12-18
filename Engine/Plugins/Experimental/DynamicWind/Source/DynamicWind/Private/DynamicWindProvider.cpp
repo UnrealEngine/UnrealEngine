@@ -2,6 +2,7 @@
 
 #include "DynamicWindProvider.h"
 #include "DynamicWindSkeletalData.h"
+#include "DynamicWindLog.h"
 #include "Animation/Skeleton.h"
 #include "Engine/Texture.h"
 #include "GlobalRenderResources.h"
@@ -22,6 +23,8 @@ DECLARE_GPU_STAT(DynamicWind);
 
 namespace
 {
+
+static const FGuid DynamicWindTransformProviderId(DYNAMIC_WIND_TRANSFORM_PROVIDER_GUID);
 
 TAutoConsoleVariable<float> CVarDynamicWindOverrideSpeed(
 	TEXT("DynamicWind.OverrideSpeed"),
@@ -120,7 +123,17 @@ IMPLEMENT_GLOBAL_SHADER(FDynamicWindEvalCS, "/Plugin/DynamicWind/DynamicWindEval
 FDynamicWindTransformProvider::FDynamicWindTransformProvider(FScene& InScene)
 : Scene(InScene)
 , BoneDataBuffer(1, TEXT("DynamicWind.BoneDataBuffer"))
+{}
+
+FDynamicWindTransformProvider::~FDynamicWindTransformProvider()
+{	
+	check(!bIsRegistered);
+}
+
+bool FDynamicWindTransformProvider::Register()
 {
+	check(!bIsRegistered);
+
 	if (auto TransformProvider = Scene.GetExtensionPtr<FSkinningTransformProvider>())
 	{
 		// Register GPU dynamic wind transform provider
@@ -129,15 +142,88 @@ FDynamicWindTransformProvider::FDynamicWindTransformProvider(FScene& InScene)
 			FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FDynamicWindTransformProvider::ProvideTransforms),
 			true /* Use skeleton batching */
 		);
+
+		OnProxyCreateRenderThreadResources =
+			Nanite::FSkinnedSceneProxyDelegates::OnCreateRenderThreadResources.AddLambda(
+				[this](const Nanite::FSkinnedSceneProxy* InSkinnedSceneProxy)
+				{
+					if (&InSkinnedSceneProxy->GetScene() == &Scene)
+					{
+						PRAGMA_DISABLE_DEPRECATION_WARNINGS
+						RegisterSceneProxy(InSkinnedSceneProxy);
+						PRAGMA_ENABLE_DEPRECATION_WARNINGS
+					}
+				}
+			);
+
+		OnProxyDestroyRenderThreadResources =
+			Nanite::FSkinnedSceneProxyDelegates::OnDestroyRenderThreadResources.AddLambda(
+				[this](const Nanite::FSkinnedSceneProxy* InSkinnedSceneProxy)
+				{
+					if (&InSkinnedSceneProxy->GetScene() == &Scene)
+					{
+						PRAGMA_DISABLE_DEPRECATION_WARNINGS
+						UnregisterSceneProxy(InSkinnedSceneProxy);
+						PRAGMA_ENABLE_DEPRECATION_WARNINGS
+					}
+				}
+			);
+
+		bIsRegistered = true;
+		return true;
 	}
+
+	return false;
 }
 
-FDynamicWindTransformProvider::~FDynamicWindTransformProvider()
-{}
+bool FDynamicWindTransformProvider::Unregister()
+{
+	if (bIsRegistered)
+	{
+		if (auto TransformProvider = Scene.GetExtensionPtr<FSkinningTransformProvider>())
+		{
+			TransformProvider->UnregisterProvider(DynamicWindTransformProviderId);
+		}
+
+		if (OnProxyCreateRenderThreadResources.IsValid())
+		{
+			Nanite::FSkinnedSceneProxyDelegates::OnCreateRenderThreadResources.Remove(OnProxyCreateRenderThreadResources);
+			OnProxyCreateRenderThreadResources.Reset();
+		}
+
+		if (OnProxyDestroyRenderThreadResources.IsValid())
+		{
+			Nanite::FSkinnedSceneProxyDelegates::OnDestroyRenderThreadResources.Remove(OnProxyDestroyRenderThreadResources);
+			OnProxyDestroyRenderThreadResources.Reset();
+		}
+
+		bIsRegistered = false;
+		return true;
+	}
+
+	return false;
+}
 	
 void FDynamicWindTransformProvider::RegisterSceneProxy(const Nanite::FSkinnedSceneProxy* InProxy)
 {
-	USkeletalMesh* SkeletalMesh = const_cast<USkeletalMesh*>(CastChecked<USkeletalMesh>(InProxy->GetSkinnedAsset()));
+	if (!bIsRegistered)
+	{
+		UE_LOG(LogDynamicWind, Verbose, TEXT("Trying to register SkinnedSceneProxy (SkinnedAsset=%s), when the provider is not registered."), *GetNameSafe(InProxy->GetSkinnedAsset()));
+		return;
+	}
+
+	const FSkinningSceneExtensionProxy* SkinningSceneExtProxy = InProxy->GetSkinningSceneExtensionProxy();
+	if (SkinningSceneExtProxy == nullptr || SkinningSceneExtProxy->GetTransformProviderId() != DynamicWindTransformProviderId)
+	{
+		return;
+	}
+
+	USkeletalMesh* SkeletalMesh = const_cast<USkeletalMesh*>(Cast<USkeletalMesh>(InProxy->GetSkinnedAsset()));
+	if (SkeletalMesh == nullptr)
+	{
+		return;
+	}
+
 	const USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
 	const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
 	const uint32 NumBonesInSkeleton = RefSkeleton.GetNum();
@@ -215,6 +301,18 @@ void FDynamicWindTransformProvider::RegisterSceneProxy(const Nanite::FSkinnedSce
 
 void FDynamicWindTransformProvider::UnregisterSceneProxy(const Nanite::FSkinnedSceneProxy* InProxy)
 {
+	if (!bIsRegistered)
+	{
+		UE_LOG(LogDynamicWind, Verbose, TEXT("Trying to unregister SkinnedSceneProxy (SkinnedAsset=%s), when the provider is not registered."), *GetNameSafe(InProxy->GetSkinnedAsset()));
+		return;
+	}
+
+	const FSkinningSceneExtensionProxy* SkinningSceneExtProxy = InProxy->GetSkinningSceneExtensionProxy();
+	if (SkinningSceneExtProxy == nullptr || SkinningSceneExtProxy->GetTransformProviderId() != DynamicWindTransformProviderId)
+	{
+		return;
+	}
+
 	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InProxy->GetSkinnedAsset());
 	const USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
 	auto EntryID = SkeletonLookup.FindId(Skeleton->GetGuid());

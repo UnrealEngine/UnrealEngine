@@ -8,11 +8,12 @@
 #include "Containers/Map.h"
 #include "DynamicWindLog.h"
 #include "DynamicWindParameters.h"
-#include "DynamicWindProvider.h"
 #include "DynamicWindSubsystem.generated.h"
 
 class USkeleton;
 class UInstancedSkinnedMeshComponent;
+class FDynamicWindTransformProvider;
+namespace Nanite { class FSkinnedSceneProxy; }
 
 UCLASS(BlueprintType, ClassGroup = (Rendering, Common))
 class DYNAMICWIND_API UDynamicWindSubsystem : public UWorldSubsystem
@@ -20,14 +21,14 @@ class DYNAMICWIND_API UDynamicWindSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 
 public:
-	UDynamicWindSubsystem();
-
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 
 	virtual void PostInitialize() override;
 	virtual void PreDeinitialize() override;
 
+	UE_DEPRECATED(5.7, "This method no longer has any effect. It shouldn't be used externally and will be removed next release")
 	void RegisterSceneProxy(const Nanite::FSkinnedSceneProxy* InSkinnedProxy);
+	UE_DEPRECATED(5.7, "This method no longer has any effect. It shouldn't be used externally and will be removed next release")
 	void UnregisterSceneProxy(const Nanite::FSkinnedSceneProxy* InSkinnedProxy);
 
 public:
@@ -38,11 +39,7 @@ public:
 	void UpdateWindParameters(const FDynamicWindParameters& Parameters);
 
 private:
-	bool bInitialized = false;
+	using FTransformProviderPtr = TSharedPtr<FDynamicWindTransformProvider, ESPMode::ThreadSafe>;
 
-	TUniquePtr<FDynamicWindTransformProvider> TransformProvider;
-	FGuid TransformProviderId;
-
-	FDelegateHandle OnCreateRenderThreadResources;
-	FDelegateHandle OnDestroyRenderThreadResources;
+	FTransformProviderPtr TransformProvider;
 };

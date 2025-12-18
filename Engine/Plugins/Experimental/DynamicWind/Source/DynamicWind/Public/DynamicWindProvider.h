@@ -23,8 +23,13 @@ public:
 	explicit FDynamicWindTransformProvider(FScene& InScene);
 	FDynamicWindTransformProvider() = delete;
 	~FDynamicWindTransformProvider();
-	
+
+	bool Register();
+	bool Unregister();
+
+	UE_DEPRECATED(5.7, "This method will be made private in the next release. It shouldn't be used externally")
 	void RegisterSceneProxy(const Nanite::FSkinnedSceneProxy* InProxy);
+	UE_DEPRECATED(5.7, "This method will be made private in the next release. It shouldn't be used externally")
 	void UnregisterSceneProxy(const Nanite::FSkinnedSceneProxy* InProxy);
 
 	int32 UpdateParameters(const FDynamicWindParameters& Parameters);
@@ -62,4 +67,9 @@ private:
 	uint64 LastSimulatedFrameNumber = 0u;
 
 	float BlendedWindAmplitude = -1.0f;
+
+	FDelegateHandle OnProxyCreateRenderThreadResources;
+	FDelegateHandle OnProxyDestroyRenderThreadResources;
+
+	bool bIsRegistered = false;
 };

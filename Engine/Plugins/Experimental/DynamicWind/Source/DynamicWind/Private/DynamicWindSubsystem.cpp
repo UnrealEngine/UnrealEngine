@@ -17,6 +17,7 @@
 #include "ScenePrivate.h"
 #include "NaniteSceneProxy.h"
 #include "DynamicWindSkeletalData.h"
+#include "DynamicWindProvider.h"
 
 namespace
 {
@@ -28,13 +29,6 @@ TAutoConsoleVariable<bool> CVarDynamicWindEnable(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
-}
-
-UDynamicWindSubsystem::UDynamicWindSubsystem()
-: bInitialized(false)
-, TransformProvider(nullptr)
-, TransformProviderId(DYNAMIC_WIND_TRANSFORM_PROVIDER_GUID)
-{
 }
 
 bool UDynamicWindSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -52,111 +46,48 @@ void UDynamicWindSubsystem::PostInitialize()
 		{
 			if (FScene* RenderScene = Scene->GetRenderScene())
 			{
-				TransformProvider = MakeUnique<FDynamicWindTransformProvider>(*RenderScene);
+				TransformProvider = MakeShared<FDynamicWindTransformProvider, ESPMode::ThreadSafe>(*RenderScene);
 
-				OnCreateRenderThreadResources =
-					Nanite::FSkinnedSceneProxyDelegates::OnCreateRenderThreadResources.AddLambda(
-						[this](const Nanite::FSkinnedSceneProxy* InSkinnedSceneProxy)
-						{
-							RegisterSceneProxy(InSkinnedSceneProxy);
-						}
-					);
-
-				OnDestroyRenderThreadResources =
-					Nanite::FSkinnedSceneProxyDelegates::OnDestroyRenderThreadResources.AddLambda(
-						[this](const Nanite::FSkinnedSceneProxy* InSkinnedSceneProxy)
-						{
-							UnregisterSceneProxy(InSkinnedSceneProxy);
-						}
-					);
-
-
+				// Transform provider must be registered on the render thread
+				ENQUEUE_RENDER_COMMAND(RegisterDynamicWindProvider)
+				(
+					[ProviderToRegister = TransformProvider](FRHICommandListImmediate&)
+					{
+						ProviderToRegister->Register();
+					}
+				);
 			}
 		}
 	}
-
-	bInitialized =
-		TransformProvider.IsValid() &&
-		OnCreateRenderThreadResources.IsValid() &&
-		OnDestroyRenderThreadResources.IsValid();
 }
 
 void UDynamicWindSubsystem::PreDeinitialize()
 {
-	bInitialized = false;
-
-	if (OnCreateRenderThreadResources.IsValid())
+	if (TransformProvider.IsValid())
 	{
-		Nanite::FSkinnedSceneProxyDelegates::OnCreateRenderThreadResources.Remove(OnCreateRenderThreadResources);
-		OnCreateRenderThreadResources.Reset();
+		// Transform provider must be unregistered and destroyed on the render thread
+		ENQUEUE_RENDER_COMMAND(UnregisterAndDestroyDynamicWindProvider)
+		(
+			[ProviderToDestroy = MoveTemp(TransformProvider)](FRHICommandListImmediate&) mutable
+			{
+				ProviderToDestroy->Unregister();
+				ProviderToDestroy.Reset(); // should be the last reference out
+			}
+		);
 	}
-
-	if (OnDestroyRenderThreadResources.IsValid())
-	{
-		Nanite::FSkinnedSceneProxyDelegates::OnDestroyRenderThreadResources.Remove(OnDestroyRenderThreadResources);
-		OnDestroyRenderThreadResources.Reset();
-	}
-
-	TransformProvider.Reset();
 
 	Super::PreDeinitialize();
 }
 
 void UDynamicWindSubsystem::RegisterSceneProxy(const Nanite::FSkinnedSceneProxy* InSkinnedProxy)
-{
-	if (&InSkinnedProxy->GetScene() != GetWorld()->Scene)
-	{
-		return;
-	}
-
-	FSkinningSceneExtensionProxy* Proxy = InSkinnedProxy->GetSkinningSceneExtensionProxy();
-
-	if (!Proxy || Proxy->GetTransformProviderId() != TransformProviderId)
-	{
-		return;
-	}
-
-	if (const USkinnedAsset* SkinnedAsset = Proxy->GetSkinnedAsset())
-	{
-		if (!bInitialized)
-		{
-			UE_LOG(LogDynamicWind, Verbose, TEXT("Trying to register SkinnedSceneProxy (SkinnedAsset=%s), when the subsystem is not initialized."), *SkinnedAsset->GetName());
-			return;
-		}
-
-		TransformProvider->RegisterSceneProxy(InSkinnedProxy);
-	}
-}
+{}
 
 void UDynamicWindSubsystem::UnregisterSceneProxy(const Nanite::FSkinnedSceneProxy* InSkinnedProxy)
-{
-	if (&InSkinnedProxy->GetScene() != GetWorld()->Scene)
-	{
-		return;
-	}
-
-	FSkinningSceneExtensionProxy* Proxy = InSkinnedProxy->GetSkinningSceneExtensionProxy();
-
-	if (!Proxy || Proxy->GetTransformProviderId() != TransformProviderId)
-	{
-		return;
-	}
-
-	if (const USkinnedAsset* SkinnedAsset = Proxy->GetSkinnedAsset())
-	{
-		if (!bInitialized)
-		{
-			UE_LOG(LogDynamicWind, Verbose, TEXT("Trying to unregister SkinnedSceneProxy (SkinnedAsset=%s), when the subsystem is not initialized."), *SkinnedAsset->GetName());
-			return;
-		}
-
-		TransformProvider->UnregisterSceneProxy(InSkinnedProxy);
-	}
-}
+{}
 
 float UDynamicWindSubsystem::GetBlendedWindAmplitude() const
 {
-	if (TransformProvider)
+	if (TransformProvider.IsValid())
 	{
 		return TransformProvider->GetBlendedWindAmplitude();
 	}
@@ -166,11 +97,11 @@ float UDynamicWindSubsystem::GetBlendedWindAmplitude() const
 
 void UDynamicWindSubsystem::UpdateWindParameters(const FDynamicWindParameters& Parameters)
 {
-	if (bInitialized)
+	if (TransformProvider.IsValid())
 	{
-		ENQUEUE_RENDER_COMMAND(UpdateFoliageWindSimulationInputs)
+		ENQUEUE_RENDER_COMMAND(UpdateDynamicWindParameters)
 		(
-			[WindProvider = TransformProvider.Get(), WindParameters = Parameters](FRHICommandListImmediate&) mutable
+			[WindProvider=TransformProvider, WindParameters=Parameters](FRHICommandListImmediate&) mutable
 			{
 				WindProvider->UpdateParameters(WindParameters);
 			}
