@@ -69,6 +69,20 @@ FAutoConsoleVariableRef	CVarPreventDuplicateMouseEventsForTouch(
 	TEXT("Hack to get around multiple mouse events being triggered for touch events on Windows 7 and lower.  Enabling this will prevent pen tablets from working on windows 7 since until we switch to the windows 8 sdk (and can use WM_POINTER* events) we cannot detect the difference")
 );
 
+static bool bUsePointerMessagesForTouch = true;
+FAutoConsoleVariableRef CVarUsePointerMessagesForTouch(
+	TEXT("WindowsApplication.UsePointerMessagesForTouch"),
+	bUsePointerMessagesForTouch,
+	TEXT("Uses the WM_POINTER messages for touch input instead of WM_TOUCH. This avoids touch input generating mouse messages.")
+);
+
+static bool bUsePointerMessagesForPen = true;
+FAutoConsoleVariableRef CVarUsePointerMessagesForPen(
+	TEXT("WindowsApplication.UsePointerMessagesForPen"),
+	bUsePointerMessagesForPen,
+	TEXT("Uses the WM_POINTER messages for pen input instead of WM_TOUCH. This avoids pen input generating mouse messages.")
+);
+
 namespace UE::WindowsApplication::TouchpadSensitivity
 {
 	DECLARE_LOG_CATEGORY_EXTERN(LogWindowsTouchpad, Display, VeryVerbose);
@@ -2314,6 +2328,41 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 			}
 			break;
 
+		case WM_POINTERDOWN:
+		case WM_POINTERUPDATE:
+		case WM_POINTERUP:
+			{
+				UINT32 PointerId = GET_POINTERID_WPARAM(wParam);
+				POINTER_INPUT_TYPE Type;
+
+				if (GetPointerType(PointerId, &Type))
+				{
+					// Touch input is handled using WM_POINTER instead of WM_TOUCH. WM_TOUCH generates mouse messages
+					// for each touch, resulting in double input and flickering between touch and mouse input modes.
+					// While you can filter some of the mouse events, there is always one additional WM_MOUSEMOVE that
+					// can't be filtered out when using WM_TOUCH. The newer (Windows 8) WM_POINTER messages do not have
+					// this issue.
+
+					if (bUsePointerMessagesForTouch && Type == PT_TOUCH)
+					{
+						DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam );
+						// Handled
+						return 0;
+					}
+
+					if (bUsePointerMessagesForPen && Type == PT_PEN)
+					{
+						DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam );
+						// Handled
+						return 0;
+					}
+				}
+
+				// Let Windows handle all other cases by forwarding to DefWindowProc where it generally translates to
+				// other message types.
+			}
+			break;
+
 		case WM_SETCURSOR:
 		{
 			DeferMessage(CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam);
@@ -3534,6 +3583,174 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 				}
 				break;
 			}
+
+		case WM_POINTERDOWN:
+			{
+				FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::TouchInputHardwareName);
+
+				int32 PointerId = GET_POINTERID_WPARAM(wParam);
+
+				// Touch and pen input share a common POINTER_INFO member allowing both to use the same code
+				POINTER_INPUT_TYPE Type;
+				POINTER_TOUCH_INFO TouchInfo;
+				POINTER_PEN_INFO PenInfo;
+				POINTER_INFO* PointerInfo = nullptr;
+
+				if (GetPointerType(PointerId, &Type))
+				{
+					if (Type == PT_TOUCH)
+					{
+						if (GetPointerTouchInfo(PointerId, &TouchInfo))
+						{
+							PointerInfo = &TouchInfo.pointerInfo;
+						}
+					}
+					else if (Type == PT_PEN)
+					{
+						if (GetPointerPenInfo(PointerId, &PenInfo))
+						{
+							PointerInfo = &PenInfo.pointerInfo;
+						}
+					}
+				}
+
+				if (PointerInfo == nullptr)
+				{
+					return 0;
+				}
+
+				FVector2D Location(PointerInfo->ptPixelLocation.x, PointerInfo->ptPixelLocation.y);
+
+				int32 TouchIndex = GetTouchIndexForID(PointerId);
+				if (TouchIndex == INDEX_NONE)
+				{
+					TouchIndex = GetFirstFreeTouchIndex();
+					check(TouchIndex >= 0);
+
+					TouchInfoArray[TouchIndex].TouchID = TOptional<int32>(PointerId);
+					TouchInfoArray[TouchIndex].HasMoved = false;
+					TouchInfoArray[TouchIndex].PreviousLocation = Location;
+
+					UE_LOG(LogWindowsDesktop, Verbose, TEXT("OnTouchStarted at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, PointerId);
+					MessageHandler->OnTouchStarted(CurrentNativeEventWindowPtr, Location, 1.0f, TouchIndex, 0);
+				}
+			
+				return 0;
+			}
+			break;
+
+
+		case WM_POINTERUPDATE:
+			{
+				FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::TouchInputHardwareName);
+
+				int32 PointerId = GET_POINTERID_WPARAM(wParam);
+		
+				// Touch and pen input share a common POINTER_INFO member allowing both to use the same code
+				POINTER_INPUT_TYPE Type;
+				POINTER_TOUCH_INFO TouchInfo;
+				POINTER_PEN_INFO PenInfo;
+				POINTER_INFO* PointerInfo = nullptr;
+
+				if (GetPointerType(PointerId, &Type))
+				{
+					if (Type == PT_TOUCH)
+					{
+						if (GetPointerTouchInfo(PointerId, &TouchInfo))
+						{
+							PointerInfo = &TouchInfo.pointerInfo;
+						}
+					}
+					else if (Type == PT_PEN)
+					{
+						if (GetPointerPenInfo(PointerId, &PenInfo))
+						{
+							PointerInfo = &PenInfo.pointerInfo;
+						}
+					}
+				}
+
+				if (PointerInfo == nullptr)
+				{
+					return 0;
+				}
+
+				FVector2D Location(PointerInfo->ptPixelLocation.x, PointerInfo->ptPixelLocation.y);
+
+				int32 TouchIndex = GetTouchIndexForID(PointerId);
+				if (TouchIndex >= 0)
+				{
+					UE_LOG(LogWindowsDesktop, Verbose, TEXT("OnTouchMoved at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, PointerId);
+
+					if (bEnableFirstTouchEvent)
+					{
+						// track first move event, for helping with "pop" on the filtered small movements
+						if (!TouchInfoArray[TouchIndex].HasMoved)
+						{
+							if (TouchInfoArray[TouchIndex].PreviousLocation != Location)
+							{
+								TouchInfoArray[TouchIndex].HasMoved = true;
+								MessageHandler->OnTouchFirstMove(Location, 1.0f, TouchIndex, 0);
+							}
+						}
+					}
+
+					TouchInfoArray[TouchIndex].PreviousLocation = Location;
+					MessageHandler->OnTouchMoved(Location, 1.0f, TouchIndex, 0);
+				}
+
+				return 0;
+			}
+			break;
+
+		case WM_POINTERUP:
+			{
+				FInputDeviceScope InputScope(nullptr, UE::WindowsInput::InputClassName, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice().GetId(), UE::WindowsInput::TouchInputHardwareName);
+
+				int32 PointerId = GET_POINTERID_WPARAM(wParam);
+
+				// Touch and pen input share a common POINTER_INFO member allowing both to use the same code
+				POINTER_INPUT_TYPE Type;
+				POINTER_TOUCH_INFO TouchInfo;
+				POINTER_PEN_INFO PenInfo;
+				POINTER_INFO* PointerInfo = nullptr;
+
+				if (GetPointerType(PointerId, &Type))
+				{
+					if (Type == PT_TOUCH)
+					{
+						if (GetPointerTouchInfo(PointerId, &TouchInfo))
+						{
+							PointerInfo = &TouchInfo.pointerInfo;
+						}
+					}
+					else if (Type == PT_PEN)
+					{
+						if (GetPointerPenInfo(PointerId, &PenInfo))
+						{
+							PointerInfo = &PenInfo.pointerInfo;
+						}
+					}
+				}
+
+				if (PointerInfo == nullptr)
+				{
+					return 0;
+				}
+
+				FVector2D Location(PointerInfo->ptPixelLocation.x, PointerInfo->ptPixelLocation.y);
+			
+				int32 TouchIndex = GetTouchIndexForID(PointerId);
+				if (TouchIndex >= 0)
+				{
+					TouchInfoArray[TouchIndex].TouchID = TOptional<int32>();
+					UE_LOG(LogWindowsDesktop, Verbose, TEXT("OnTouchEnded at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, PointerId);
+					MessageHandler->OnTouchEnded(Location, TouchIndex, 0);
+				}
+
+				return 0;
+			}
+			break;
 
 			// Window focus and activation
 		case WM_MOUSEACTIVATE:
