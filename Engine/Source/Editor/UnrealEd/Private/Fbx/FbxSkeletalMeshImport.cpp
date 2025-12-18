@@ -2175,6 +2175,8 @@ USkeletalMesh* UnFbx::FFbxImporter::ImportSkeletalMesh(FImportSkeletalMeshArgs &
 		if (ExistSkelMeshDataPtr)
 		{
 			SkeletalMeshImportUtils::RestoreExistingSkelMeshData(ExistSkelMeshDataPtr, SkeletalMesh, ImportSkeletalMeshArgs.LodIndex, ImportOptions->bCanShowDialog, ImportOptions->bImportAsSkeletalSkinning, ImportOptions->bResetToFbxOnMaterialConflict);
+
+			SkeletalMesh->GetRefBasesInvMatrix().Reset();
 		}
 
 		SkeletalMesh->CalculateInvRefMatrices();
@@ -2686,7 +2688,7 @@ USkeletalMesh* UnFbx::FFbxImporter::ReimportSkeletalMesh(USkeletalMesh* Mesh, UF
 		//Posteditchange will be call at the end of the reimport which will reallocate the render ressource
 		FScopedSkeletalMeshPostEditChange ScopedPostEditChange(Mesh);
 
-		FScopedSlowTask SlowTask(100.0f, NSLOCTEXT("SkeltalMeshReimportFactory", "SkeletalMeshReimportTask", "Reimporting skeletal mesh..."));
+		FScopedSlowTask SlowTask(100.0f, NSLOCTEXT("SkeletalMeshReimportFactory", "SkeletalMeshReimportTask", "Reimporting skeletal mesh..."));
 		SlowTask.MakeDialog();
 
 		//The fbx file is valid we can reimport the skeletal mesh
