@@ -23,6 +23,11 @@ namespace UE::Chaos::ClothAsset
 		return FText(LOCTEXT("Cloth2DSimViewTooltipText", "2D Simulation Mesh"));
 	}
 
+	FRotator FCloth2DSimViewMode::GetViewportOrientation() const
+	{
+		return FRotator(90, -90, 0);
+	}
+
 	const FName FCloth3DSimViewMode::Name = FName("Cloth3DSimView");
 
 	FName FCloth3DSimViewMode::GetName() const

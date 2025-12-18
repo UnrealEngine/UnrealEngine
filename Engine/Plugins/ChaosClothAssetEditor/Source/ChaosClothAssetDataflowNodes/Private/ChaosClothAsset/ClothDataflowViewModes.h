@@ -15,6 +15,7 @@ namespace UE::Chaos::ClothAsset
 		virtual FName GetName() const override;
 		virtual FText GetButtonText() const override;
 		virtual FText GetTooltipText() const override;
+		virtual FRotator GetViewportOrientation() const override;
 	};
 
 	class FCloth3DSimViewMode : public UE::Dataflow::FDataflowConstruction3DViewModeBase

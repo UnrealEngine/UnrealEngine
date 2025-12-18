@@ -35,6 +35,7 @@ namespace UE::Dataflow
 		virtual FText GetButtonText() const = 0;
 		virtual FText GetTooltipText() const = 0;
 		virtual ELevelViewportType GetViewportType() const = 0;
+		virtual FRotator GetViewportOrientation() const { return FRotator::ZeroRotator; }
 		
 		DATAFLOWEDITOR_API bool IsPerspective() const;
 	};
@@ -64,6 +65,7 @@ namespace UE::Dataflow
 		DATAFLOWEDITOR_API virtual FName GetName() const override;
 		DATAFLOWEDITOR_API virtual FText GetButtonText() const override;
 		DATAFLOWEDITOR_API virtual FText GetTooltipText() const override;
+		DATAFLOWEDITOR_API virtual FRotator GetViewportOrientation() const override;
 	};
 
 	class FDataflowConstruction3DViewMode : public FDataflowConstruction3DViewModeBase
@@ -75,6 +77,7 @@ namespace UE::Dataflow
 		DATAFLOWEDITOR_API virtual FName GetName() const override;
 		DATAFLOWEDITOR_API virtual FText GetButtonText() const override;
 		DATAFLOWEDITOR_API virtual FText GetTooltipText() const override;
+		DATAFLOWEDITOR_API virtual FRotator GetViewportOrientation() const override;
 	};
 
 	// UV view mode (same as 2D but with a different name and button text)
@@ -87,6 +90,7 @@ namespace UE::Dataflow
 		DATAFLOWEDITOR_API virtual FName GetName() const override;
 		DATAFLOWEDITOR_API virtual FText GetButtonText() const override;
 		DATAFLOWEDITOR_API virtual FText GetTooltipText() const override;
+		DATAFLOWEDITOR_API virtual FRotator GetViewportOrientation() const override;
 	};
 
 	class FDataflowConstructionMaterialViewMode : public FDataflowConstruction3DViewModeBase

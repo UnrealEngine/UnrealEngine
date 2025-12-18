@@ -41,6 +41,11 @@ namespace UE::Dataflow
 	{
 		return FText(LOCTEXT("2DViewTooltipText", "Default 2D View"));
 	}
+
+	FRotator FDataflowConstruction2DViewMode::GetViewportOrientation() const
+	{
+		return FRotator(90, -90, 0);
+	}
 	
 	////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -61,6 +66,11 @@ namespace UE::Dataflow
 		return FText(LOCTEXT("3DViewTooltipText", "Default 3D View"));
 	}
 
+	FRotator FDataflowConstruction3DViewMode::GetViewportOrientation() const
+	{ 
+		return FRotator(30, -30, 0);
+	}
+
 	////////////////////////////////////////////////////////////////////////////////////////////////
 
 	FName FDataflowConstructionUVViewMode::Name = FName("UVView");
@@ -78,6 +88,11 @@ namespace UE::Dataflow
 	FText FDataflowConstructionUVViewMode::GetTooltipText() const
 	{
 		return FText(LOCTEXT("UVViewTooltipText", "UV/Texture Coordinate View"));
+	}
+
+	FRotator FDataflowConstructionUVViewMode::GetViewportOrientation() const
+	{
+		return FRotator(-90, 0, 0);
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////
