@@ -275,8 +275,11 @@ const TArray<UTextureRenderTarget2D*>& UTG_BlueprintFunctionLibrary::RenderTextu
 
 void UTG_BlueprintFunctionLibrary::ExportTextureGraph(UObject* WorldContextObject, UTextureGraphBase* InTextureGraph, bool bOverwriteTextures, bool bSave, bool bExportAll)
 {
-	UTG_AsyncExportTask* Task = UTG_AsyncExportTask::TG_AsyncExportTask(InTextureGraph, bOverwriteTextures, bSave, bExportAll);
-	Task->ActivateBlocking(nullptr);
+	if (InTextureGraph != nullptr)
+	{
+		UTG_AsyncExportTask* Task = UTG_AsyncExportTask::TG_AsyncExportTask(InTextureGraph, bOverwriteTextures, bSave, bExportAll);
+		Task->ActivateBlocking(nullptr);
+	}
 }
 
 void UTG_BlueprintFunctionLibrary::AddParamWarning(FName ParamName, UObject* ObjectPtr, FString FunctionName)
