@@ -3,6 +3,9 @@
 #include "PersistSandboxViewModel.h"
 
 #include "PersistWorkflowUserChoice.h"
+#include "Interface/Feedback/AggregatePersistFeedback.h"
+#include "Persist/Feedback/SlowTaskPersistFeedback.h"
+#include "Persist/Feedback/SummaryPersistFeedback.h"
 
 namespace UE::SandboxedEditing
 {
@@ -33,7 +36,13 @@ void FPersistSandboxViewModel::OnCleanupPersistWorkflow(const FPersistWorkflowUs
 {
 	if (InPersistResult.UserAction == EPersistWorkflowAction::Persist)
 	{
-		Model->PersistFiles(*InPersistResult.FilesToPersist);
+		FileSandboxUI::FSlowTaskPersistFeedback ProgressBarFeedback(InPersistResult.FilesToPersist->Num());
+		ProgressBarFeedback.SlowTask.MakeDialogDelayed(0.2f);
+		FileSandboxUI::FSummaryPersistFeedback SummaryFeedback(ActivePersistWorkflow->GetPersistableFiles());
+		FileSandboxCore::FAggregatePersistFeedback Aggregate({ &ProgressBarFeedback, &SummaryFeedback });
+		Model->PersistFiles(*InPersistResult.FilesToPersist, &Aggregate);
+		
+		OnRequestPersistSummaryNotificationDelegate.Broadcast(SummaryFeedback.Summary);
 	}
 	
 	ActivePersistWorkflow.Reset();

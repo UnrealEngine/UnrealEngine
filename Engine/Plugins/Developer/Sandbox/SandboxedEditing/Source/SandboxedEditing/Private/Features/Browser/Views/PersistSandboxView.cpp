@@ -6,7 +6,9 @@
 #include "Features/Browser/ViewModels/Persist/PersistSandboxViewModel.h"
 #include "Features/Browser/Widgets/Sandboxed/SPersistOperationWidget.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/SWindow.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "FPersistSandboxView"
 
@@ -16,14 +18,16 @@ FPersistSandboxView::FPersistSandboxView(const TSharedRef<FPersistSandboxViewMod
 	: PersistViewModel(InPersistViewModel)
 {
 	PersistViewModel->OnStartPersistWorkflow().AddRaw(this, &FPersistSandboxView::ShowPersistWorkflow);
+	PersistViewModel->OnRequestPersistSummaryNotification().AddRaw(this, &FPersistSandboxView::ShowPersistSummary);
 }
 
 FPersistSandboxView::~FPersistSandboxView()
 {
 	PersistViewModel->OnStartPersistWorkflow().RemoveAll(this);
+	PersistViewModel->OnRequestPersistSummaryNotification().RemoveAll(this);
 }
 
-void FPersistSandboxView::ShowPersistWorkflow(FPersistSandboxWorkflow& InWorkflow)
+void FPersistSandboxView::ShowPersistWorkflow(FPersistSandboxWorkflow& InWorkflow) const
 {
 	const TSharedRef<SWindow> NewWindow = SNew(SWindow)
 		.Title(LOCTEXT("PersistSubmitWindowTitle", "Persist Sandbox"))
@@ -50,6 +54,51 @@ void FPersistSandboxView::ShowPersistWorkflow(FPersistSandboxWorkflow& InWorkflo
 	{
 		Workflow->CancelPersist();
 	}
+}
+
+namespace PersistViewDetail
+{
+static FText BuildErrorSubtext(const FileSandboxUI::FPersistSummary& InSummary)
+{
+	return FText::Format(LOCTEXT("Persist.SubText.WithErrorsFmt", "{0} persisted. {1} errors.\nSee log for details."), 
+		InSummary.Edited + InSummary.Added + InSummary.Deleted,
+		InSummary.FailedFiles.Num()
+		);
+}
+static FText BuildSuccessSubtext(const FileSandboxUI::FPersistSummary& InSummary)
+{
+	return FText::Format(
+		LOCTEXT("Persist.SubText.SuccessFmt", "{0}{1}{2}"),
+		InSummary.Edited > 0 ? FText::Format(LOCTEXT("Edited", "Edited {0} files.\n"), InSummary.Edited) : FText::GetEmpty(),
+		InSummary.Added > 0 ? FText::Format(LOCTEXT("Added", "Added {0} files.\n"), InSummary.Added) : FText::GetEmpty(),
+		InSummary.Deleted > 0 ? FText::Format(LOCTEXT("Removed", "Removed {0} files."), InSummary.Deleted) : FText::GetEmpty()
+		);
+}
+}
+
+void FPersistSandboxView::ShowPersistSummary(const FileSandboxUI::FPersistSummary& InSummary) const
+{
+	FSlateNotificationManager& NotificationManager = FSlateNotificationManager::Get();
+
+	const bool bHasErrors = !InSummary.FailedFiles.IsEmpty();
+	const FText Title = bHasErrors 
+		? LOCTEXT("Persist.Title.WithErrors", "Persist completed with errors")
+		: LOCTEXT("Persist.Title.Success", "Persist successful");
+	
+	FNotificationInfo Info(Title);
+	Info.bFireAndForget = false;
+	Info.SubText = bHasErrors ? PersistViewDetail::BuildErrorSubtext(InSummary) : PersistViewDetail::BuildSuccessSubtext(InSummary);
+	
+	const TSharedPtr<SNotificationItem> Item = NotificationManager.AddNotification(Info);
+	Item->SetCompletionState(bHasErrors ? SNotificationItem::CS_Fail : SNotificationItem::CS_Success);
+	Item->RegisterActiveTimer(3.f, FWidgetActiveTimerDelegate::CreateLambda([WeakItem = Item.ToWeakPtr()](auto, auto)
+	{
+		if (const TSharedPtr<SNotificationItem> ItemPin = WeakItem.Pin())
+		{
+			ItemPin->ExpireAndFadeout();
+		}
+		return EActiveTimerReturnType::Stop;
+	}));
 }
 }
 

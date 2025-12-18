@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Features/Browser/ViewModels/Persist/PersistSandboxWorkflow.h"
+#include "Persist/Feedback/PersistSummary.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -14,7 +15,6 @@ class FPersistSandboxViewModel;
 class FPersistSandboxView : public FNoncopyable
 {
 public:
-	
 	explicit FPersistSandboxView(const TSharedRef<FPersistSandboxViewModel>& InPersistViewModel);
 	~FPersistSandboxView();
 	
@@ -23,7 +23,10 @@ private:
 	/** Notifies when FPersistSandboxWorkflow starts. */
 	const TSharedRef<FPersistSandboxViewModel> PersistViewModel;
 	
-	void ShowPersistWorkflow(FPersistSandboxWorkflow& InWorkflow);
+	/** Shows a modal in which the user can select the files to persist. */
+	void ShowPersistWorkflow(FPersistSandboxWorkflow& InWorkflow) const;
+	/** Shows a notification summarizing the result of the operation. */
+	void ShowPersistSummary(const FileSandboxUI::FPersistSummary& InSummary) const;
 };
 }
 

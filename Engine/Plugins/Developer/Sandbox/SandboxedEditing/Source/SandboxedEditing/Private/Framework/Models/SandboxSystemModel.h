@@ -8,6 +8,7 @@
 
 namespace UE::FileSandboxCore
 {
+class IPersistFeedback;
 struct FGatheredFileChanges;
 class ISandboxInstance;
 }
@@ -68,7 +69,7 @@ public:
 	/** Persists all changes */
 	void PersistAllChanges() const;
 	/** Persists given files. */
-	void PersistFiles(TConstArrayView<FString> InFiles) const;
+	void PersistFiles(TConstArrayView<FString> InFiles, FileSandboxCore::IPersistFeedback* InFeedback = nullptr) const;
 	/** @return Whether all changes can be persisted */
 	bool CanPersistAllChanges() const;
 	

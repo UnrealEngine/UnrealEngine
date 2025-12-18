@@ -229,14 +229,19 @@ void FSandboxSystemModel::PersistAllChanges() const
 	}
 }
 
-void FSandboxSystemModel::PersistFiles(TConstArrayView<FString> InFiles) const
+void FSandboxSystemModel::PersistFiles(TConstArrayView<FString> InFiles, FileSandboxCore::IPersistFeedback* InFeedback) const
 {
 	using namespace FileSandboxCore;
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
 	ISandboxManager& SandboxManager = Module.GetSandboxManager();
 	if (ISandboxInstance* Instance = SandboxManager.GetActiveSandboxInstance())
 	{
-		Instance->PersistSandbox(FPersistArgs{ InFiles });
+		const FPersistArgs Args 
+		{
+			.Files = InFiles,
+			.Feedback = InFeedback
+		};
+		Instance->PersistSandbox(Args);
 	}
 }
 

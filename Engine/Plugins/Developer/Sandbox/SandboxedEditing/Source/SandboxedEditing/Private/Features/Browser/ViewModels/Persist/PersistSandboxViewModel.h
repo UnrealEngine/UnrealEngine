@@ -6,11 +6,14 @@
 #include "Framework/Models/SandboxSystemModel.h"
 #include "Templates/UnrealTemplate.h"
 
+namespace UE::FileSandboxUI { struct FPersistSummary; }
+
 namespace UE::SandboxedEditing
 {
 enum class EPersistWorkflowAction : uint8;
 DECLARE_MULTICAST_DELEGATE_OneParam(FPersistSandboxWorkflowDelegate, FPersistSandboxWorkflow&)
 DECLARE_MULTICAST_DELEGATE_OneParam(FPersistWorkflowActionDelegate, EPersistWorkflowAction);
+DECLARE_MULTICAST_DELEGATE_OneParam(FRequestPersistSummaryNotificationDelegate, const FileSandboxUI::FPersistSummary&)
 
 /** Handles the logic of persisting a sandbox. */
 class FPersistSandboxViewModel : public FNoncopyable
@@ -33,6 +36,9 @@ public:
 	/** Invoked when the persist workflow has ended. */
 	FPersistWorkflowActionDelegate& OnEndPersistWorkflow() { return OnEndPersistWorkflowDelegate; }
 	
+	/** Invoked when a persist operation is performed to show a notification for the result. */
+	FRequestPersistSummaryNotificationDelegate& OnRequestPersistSummaryNotification() { return OnRequestPersistSummaryNotificationDelegate; }
+	
 private:
 	
 	/** Used to persist changes via the sandbox system. */
@@ -45,6 +51,9 @@ private:
 	FPersistSandboxWorkflowDelegate OnStartPersistWorkflowDelegate;
 	/** Invoked when the persist workflow has ended. */
 	FPersistWorkflowActionDelegate OnEndPersistWorkflowDelegate;
+	
+	/** Invoked when a persist operation is performed to show a notification for the result. */
+	FRequestPersistSummaryNotificationDelegate OnRequestPersistSummaryNotificationDelegate;
 	
 	/** Handles the workflow ending, possibly persisting InFilesToPersist. */
 	void OnCleanupPersistWorkflow(const FPersistWorkflowUserChoice& InPersistResult);

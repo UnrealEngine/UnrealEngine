@@ -12,7 +12,8 @@ public class FileSandboxUI : ModuleRules
             new string[]
             {
                 "Core",
-                "Slate",
+                "Slate", 
+                "FileSandboxCore",
             }
         );
 
@@ -21,7 +22,6 @@ public class FileSandboxUI : ModuleRules
             {
                 "CoreUObject",
                 "Engine",
-                "FileSandboxCore",
                 "SlateCore",
                 "ToolWidgets"
             }
