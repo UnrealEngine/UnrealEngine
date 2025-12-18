@@ -368,25 +368,8 @@ void FPCGGraphCache::GrowCache_Unsafe()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCache::GrowCache_Unsafe);
 
-	TLruCache<FPCGCacheEntryKey, FPCGDataCollection> CacheDataCopy(CacheData.Max());
-
-	// Iteration begins from most recent, so this reverses the temporal order.
-	for (TLruCache<FPCGCacheEntryKey, FPCGDataCollection>::TIterator It(CacheData); It; ++It)
-	{
-		CacheDataCopy.Add(It.Key(), It.Value());
-	}
-
-	// Resize and flush
 	const int32 NewSize = (CacheData.Num() > 0) ? (2 * CacheData.Num()) : GPCGGraphCacheInitialCapacity;
-	ClearCacheInternal(NewSize, /*bClearMemory=*/false);
-
-	UE_LOG(LogPCG, Log, TEXT("Graph cache capacity increased to %d entries."), CacheData.Max());
-
-	// Copy back. Restore temporal order.
-	for (TLruCache<FPCGCacheEntryKey, FPCGDataCollection>::TIterator It(CacheDataCopy); It; ++It)
-	{
-		AddToCacheInternal(It.Key(), It.Value(), /*bAddToMemory=*/false);
-	}
+	CacheData.SetMaxNumElements(NewSize);
 }
 
 void FPCGGraphCache::AddDataToAccountedMemory(const FPCGDataCollection& InCollection)
