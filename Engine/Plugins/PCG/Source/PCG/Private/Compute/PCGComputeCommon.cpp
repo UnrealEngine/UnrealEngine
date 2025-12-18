@@ -105,7 +105,7 @@ namespace PCGComputeHelpers
 
 	int32 GetMaxOutputDataCount(const FPCGDataTypeIdentifier& InDataType)
 	{
-		if (InDataType.IsChildOf(EPCGDataType::BaseTexture) || InDataType.IsChildOf(FPCGDataTypeInfoRawBuffer::AsId()))
+		if (InDataType.IsChildOf(EPCGDataType::BaseTexture) || InDataType.IsChildOf(FPCGDataTypeInfoRawBuffer::AsId()) || InDataType.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
 		{
 			// These data types can only emit a single data.
 			return 1;
