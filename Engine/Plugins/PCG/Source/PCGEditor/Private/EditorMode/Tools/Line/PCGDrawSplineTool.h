@@ -30,14 +30,6 @@ class UPCGInteractiveToolSettings_SplineBase : public UPCGInteractiveToolSetting
 	GENERATED_BODY()
 
 public:
-	// ~Begin UPCGInteractiveToolSettings Interface
-
-	/** This function is called by the builder using UPCGInteractiveToolSettings_SplineBase default class which prohibits to have override
-	 * implementation of this function by child classes. Mark it final for that reason, to be revisited if we change the tool classes hierarchy. */
-	virtual bool IsWorkingActorCompatible(const AActor* InActor) const override final;
-
-	// ~End UPCGInteractiveToolSettings Interface
-
 	UPCGInteractiveToolSettings_SplineBase();
 	
 	USplineComponent* GetWorkingSplineComponent(FName DataInstanceIdentifier) const;
@@ -65,6 +57,11 @@ public:
 	/** The settings to manipulate raycast results, such as normals or offsets of a spline point. */
 	UPROPERTY(EditAnywhere, Category = "Raycast", meta = (ShowOnlyInnerProperties))
 	FPCGToolRaycastSettings Settings{};
+
+protected:
+	/** This function is called indirectly by the builder using UPCGInteractiveToolSettings_SplineBase default class which prohibits to have override
+	 * implementation of this function by child classes. Mark it final for that reason, to be revisited if we change the tool classes hierarchy. */
+	virtual bool IsWorkingActorCompatibleInternal(const AActor* InActor) const override final;
 };
 
 UCLASS()

@@ -54,10 +54,66 @@ const UScriptStruct* UPCGInteractiveToolSettings_Volume::GetWorkingDataType() co
 	return FPCGInteractiveToolWorkingData_Volume::StaticStruct();
 }
 
-bool UPCGInteractiveToolSettings_Volume::IsWorkingActorCompatible(const AActor* InActor) const
+bool UPCGInteractiveToolSettings_Volume::IsWorkingActorCompatibleInternal(const AActor* InActor) const
 {
 	// Working actor needs to be a volume or have a box component
-	return Super::IsWorkingActorCompatible(InActor) && InActor && (InActor->IsA<AVolume>() || InActor->GetComponentByClass<UBoxComponent>() != nullptr);
+	return InActor && (InActor->IsA<AVolume>() || InActor->GetComponentByClass<UBoxComponent>() != nullptr);
+}
+
+bool UPCGInteractiveToolSettings_Volume::IsActorClassCompatibleInternal(TSubclassOf<AActor> InClass) const
+{	
+	// Accept volumes or actors that have a box component
+	if (InClass != nullptr)
+	{
+		if (InClass->IsChildOf<AVolume>())
+		{
+			return true;
+		}		
+		
+		bool bActorClassHasBoxComponent = false;
+
+		if (AActor* ActorCDO = InClass->GetDefaultObject<AActor>())
+		{
+			bActorClassHasBoxComponent |= ActorCDO->GetComponentByClass<UBoxComponent>() != nullptr;
+
+			// Check subobjects to cover for BP classes.
+			if (!bActorClassHasBoxComponent && Cast<UBlueprintGeneratedClass>(InClass) != nullptr)
+			{
+				TArray<FSubobjectDataHandle> SubobjectHandles;
+				USubobjectDataSubsystem::Get()->GatherSubobjectData(ActorCDO, SubobjectHandles);
+
+				const FSubobjectDataHandle* FoundHandle = SubobjectHandles.FindByPredicate(
+					[](const FSubobjectDataHandle& Handle)
+					{
+						if (FSubobjectData* SubobjectData = Handle.GetData())
+						{
+							if (const UActorComponent* ComponentTemplate = SubobjectData->GetComponentTemplate())
+							{
+								return ComponentTemplate->IsA<UBoxComponent>();
+							}
+						}
+
+						return false;
+					}
+				);
+
+				if (FoundHandle && FoundHandle->IsValid())
+				{
+					bActorClassHasBoxComponent |= (FoundHandle->GetData()->GetObject<UBoxComponent>() != nullptr);
+				}
+			}
+		}
+
+		return bActorClassHasBoxComponent;
+	}
+	
+	return false;
+}
+
+TOptional<TSubclassOf<AActor>> UPCGInteractiveToolSettings_Volume::GetFallbackActorClassToSpawn() const
+{
+	TSubclassOf<AActor> Result = APCGVolume::StaticClass();
+	return Result;
 }
 
 AVolume* UPCGInteractiveToolSettings_Volume::GetWorkingVolume(FName DataInstanceIdentifier) const
@@ -78,64 +134,6 @@ UBoxComponent* UPCGInteractiveToolSettings_Volume::GetWorkingBoxComponent(FName 
 	}
 
 	return nullptr;
-}
-
-void UPCGInteractiveToolSettings_Volume::SetActorClassToSpawn(TSubclassOf<AActor> InClass)
-{
-	TSubclassOf<AActor> Class = InClass;
-
-	bool bClassIsValid = (Class != nullptr);
-
-	// Accept volumes or actors that have a box component
-	if (bClassIsValid)
-	{
-		if (!Class->IsChildOf(AVolume::StaticClass()))
-		{
-			bool bActorClassHasBoxComponent = false;
-
-			if (AActor* ActorCDO = Class->GetDefaultObject<AActor>())
-			{
-				bActorClassHasBoxComponent |= ActorCDO->GetComponentByClass<UBoxComponent>() != nullptr;
-
-				// Check subobjects to cover for BP classes.
-				if (!bActorClassHasBoxComponent && Cast<UBlueprintGeneratedClass>(Class) != nullptr)
-				{
-					TArray<FSubobjectDataHandle> SubobjectHandles;
-					USubobjectDataSubsystem::Get()->GatherSubobjectData(ActorCDO, SubobjectHandles);
-
-					const FSubobjectDataHandle* FoundHandle = SubobjectHandles.FindByPredicate(
-						[](const FSubobjectDataHandle& Handle)
-						{
-							if (FSubobjectData* SubobjectData = Handle.GetData())
-							{
-								if (const UActorComponent* ComponentTemplate = SubobjectData->GetComponentTemplate())
-								{
-									return ComponentTemplate->IsA<UBoxComponent>();
-								}
-							}
-
-							return false;
-						}
-					);
-
-					if (FoundHandle && FoundHandle->IsValid())
-					{
-						bActorClassHasBoxComponent |= (FoundHandle->GetData()->GetObject<UBoxComponent>() != nullptr);
-					}
-				}
-			}
-
-			bClassIsValid &= bActorClassHasBoxComponent;
-		}
-	}
-
-	if(!bClassIsValid)
-	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid class used in volume tool. Will use PCGVolume instead."));
-		Class = APCGVolume::StaticClass();
-	}
-
-	Super::SetActorClassToSpawn(Class);
 }
 
 void UPCGVolumeTool::Setup()

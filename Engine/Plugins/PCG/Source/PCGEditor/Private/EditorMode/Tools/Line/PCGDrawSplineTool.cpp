@@ -200,10 +200,10 @@ namespace PCGDrawSplineTool
 	}
 } // namespace PCGDrawSplineTool
 
-bool UPCGInteractiveToolSettings_SplineBase::IsWorkingActorCompatible(const AActor* InActor) const
+bool UPCGInteractiveToolSettings_SplineBase::IsWorkingActorCompatibleInternal(const AActor* InActor) const
 {
 	// Working actor needs to have a root component to attach a spline to it.
-	return Super::IsWorkingActorCompatible(InActor) && InActor && InActor->GetRootComponent();
+	return InActor && InActor->GetRootComponent();
 }
 
 UPCGInteractiveToolSettings_SplineBase::UPCGInteractiveToolSettings_SplineBase()

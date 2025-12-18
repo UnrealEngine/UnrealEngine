@@ -26,7 +26,6 @@ public:
 	virtual FName GetToolTag() const override;
 	virtual const UScriptStruct* GetWorkingDataType() const override;
 	virtual void RegisterPropertyWatchers() override;
-	virtual bool IsWorkingActorCompatible(const AActor* InActor) const override final;
 	// ~End UPCGInteractiveToolSettings interface
 
 	/** The brush shape to use. */
@@ -53,6 +52,9 @@ public:
 
 	/** Tracks the last point that was added. Used for min-spacing during drag. */
 	TOptional<FTransform> LastPointTransform;
+
+protected:
+	virtual bool IsWorkingActorCompatibleInternal(const AActor* InActor) const override final;
 };
 
 UCLASS(Transient)
