@@ -5430,7 +5430,7 @@ void UPrimitiveComponent::ReleaseSceneProxy()
 		const uint32 NumRefs = SceneData.OwnerLastRenderTimePtr->NumAlwaysVisibleComponents.fetch_sub(1, std::memory_order_relaxed);
 		check(NumRefs > 0);
 	}
-	SceneData.OwnerLastRenderTimePtr = nullptr;
+	// Leave SceneData.OwnerLastRenderTimePtr valid. It might still be referenced on the rendering thread.
 	SceneProxy = nullptr;
 	SceneData.SceneProxy = nullptr;
 	SceneData.bAlwaysVisible = false;
