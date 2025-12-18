@@ -6358,6 +6358,14 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		}
 	}
 
+#if RHI_RAYTRACING
+	if (IsRayTracingEnabled(GetShaderPlatform()))
+	{
+		// Nanite raytracing manager update must run before GPUScene update since it can modify primitive data
+		Nanite::GRayTracingManager.Update();
+	}
+#endif
+
 	if (SceneInfosWithStaticDrawListUpdate.Num() > 0)
 	{
 		CacheMeshDrawCommandsTask = GraphBuilder.AddSetupTask([this, &SceneInfosWithStaticDrawListUpdate]
@@ -6507,14 +6515,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			}
 		});
 	}
-
-#if RHI_RAYTRACING
-	if (IsRayTracingEnabled(GetShaderPlatform()))
-	{
-		// Nanite raytracing manager update must run before GPUScene update since it can modify primitive data
-		Nanite::GRayTracingManager.Update();
-	}
-#endif
 	
 	{
 		RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, UpdateGPUScene);
