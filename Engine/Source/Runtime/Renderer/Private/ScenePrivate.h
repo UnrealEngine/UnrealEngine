@@ -1762,6 +1762,9 @@ public:
 	 */
 	bool bRegisteredReflectionCapturesHasChanged;
 
+	/** Set to true for one frame whenever Scene's Skylight changes. Which allows one frame to RequestStaticMeshUpdate for the Scene's Primitives.*/
+	bool bSkylightHasChanged;
+	
 	/** True if AllocatedReflectionCaptureState has changed. Allows to update cached single capture id. */
 	bool AllocatedReflectionCaptureStateHasChanged;
 
@@ -1805,6 +1808,7 @@ public:
 
 	FReflectionEnvironmentSceneData(ERHIFeatureLevel::Type InFeatureLevel) :
 		bRegisteredReflectionCapturesHasChanged(true),
+		bSkylightHasChanged(false),
 		AllocatedReflectionCaptureStateHasChanged(false),
 		CubemapArray(InFeatureLevel),
 		MaxAllocatedReflectionCubemapsGameThread(0),
