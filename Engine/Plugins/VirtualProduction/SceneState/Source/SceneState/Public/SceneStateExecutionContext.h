@@ -191,7 +191,7 @@ struct FSceneStateExecutionContext
 	const FSceneStateConduit* GetConduit(const FSceneStateMachine& InStateMachine, uint16 InRelativeIndex) const;
 
 	/** Returns the State Instance of this context for the given state, adding a new one if it's not found */
-	FSceneStateInstance* FindOrAddStateInstance(const FSceneState& InState) const;
+	FSceneStateInstance& FindOrAddStateInstance(const FSceneState& InState) const;
 
 	/** Returns the existing State Instance of this context for the given state absolute index. Null if not found */
 	FSceneStateInstance* FindStateInstance(uint16 InAbsoluteIndex) const;
@@ -264,6 +264,9 @@ struct FSceneStateExecutionContext
 
 	/** Returns the function instance of this context for the given function absolute index. Returns an invalid view if not found */
 	FStructView FindFunctionInstance(uint16 InAbsoluteIndex) const;
+
+	/** Called to set the status of the given state */
+	void SetStateStatus(const FSceneState& InState, FSceneStateInstance& InStateInstance, UE::SceneState::EExecutionStatus InStatus) const;
 
 private:
 	/** Retrieves the parent execution context if existing. Can be null */

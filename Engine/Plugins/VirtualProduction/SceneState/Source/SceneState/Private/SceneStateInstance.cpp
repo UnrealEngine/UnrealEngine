@@ -19,9 +19,25 @@ namespace UE::SceneState::Private
 
 } // UE::SceneState::Private
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FSceneStateInstance::FSceneStateInstance()
 	: InstanceId(UE::SceneState::Private::GetNextInstanceId())
 {
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+UE::SceneState::EExecutionStatus FSceneStateInstance::GetStatus() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return Status;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void FSceneStateInstance::SetStatus(UE::SceneState::EExecutionStatus InStatus)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Status = InStatus;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 uint16 FSceneStateInstance::GetInstanceId() const

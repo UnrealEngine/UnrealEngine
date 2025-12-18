@@ -7,6 +7,8 @@
 #include "SceneStateReentryGuard.h"
 #include "SceneState.generated.h"
 
+#define UE_API SCENESTATE_API
+
 struct FConstStructView;
 struct FSceneStateExecutionContext;
 struct FSceneStateInstance;
@@ -42,13 +44,13 @@ struct FSceneState
 	GENERATED_BODY()
 
 	/** Called the state becomes the active state in its parent state machine */
-	SCENESTATE_API void Enter(const FSceneStateExecutionContext& InContext) const;
+	UE_API void Enter(const FSceneStateExecutionContext& InContext) const;
 
 	/** Called on every tick while the state is active */
-	SCENESTATE_API void Tick(const FSceneStateExecutionContext& InContext, float InDeltaSeconds) const;
+	UE_API void Tick(const FSceneStateExecutionContext& InContext, float InDeltaSeconds) const;
 
 	/** Called when the state is no longer active in its parent state machine */
-	SCENESTATE_API void Exit(const FSceneStateExecutionContext& InContext) const;
+	UE_API void Exit(const FSceneStateExecutionContext& InContext) const;
 
 	FSceneStateRange GetTaskRange() const
 	{
@@ -71,20 +73,20 @@ struct FSceneState
 	}
 
 	/** Starts pending tasks whose prerequisites are satisfied */
-	void UpdateActiveTasks(const FSceneStateExecutionContext& InContext, FSceneStateInstance& InInstance) const;
+	void UpdateActiveTasks(const FSceneStateExecutionContext& InContext) const;
 
 	/** Returns the State Name used for logging. Returns an empty string view if metadata is not available */
 	FStringView GetStateName(const FSceneStateExecutionContext& InContext) const;
 
 	/** Returns whether there's any Task pending to finish */
-	SCENESTATE_API bool HasPendingTasks(const FSceneStateExecutionContext& InContext) const;
+	UE_API bool HasPendingTasks(const FSceneStateExecutionContext& InContext) const;
 
 	/** Called on start to create the required task instances that will run for this state */
-	SCENESTATE_API void AllocateTaskInstances(const FSceneStateExecutionContext& InContext, TConstArrayView<FConstStructView> InTemplateTaskInstances) const;
+	UE_API void AllocateTaskInstances(const FSceneStateExecutionContext& InContext, TConstArrayView<FConstStructView> InTemplateTaskInstances) const;
 
 private:
 	/** Instances the instanced references in source data into the target data using the provided duplication functor */
-	SCENESTATE_API void InstanceTaskObjects(UObject* InOuter
+	UE_API void InstanceTaskObjects(UObject* InOuter
 		, TConstArrayView<FStructView> InTargets
 		, TConstArrayView<FConstStructView> InSources
 		, TFunctionRef<UObject*(FObjectDuplicationParameters&)> InDuplicationFunc) const;
@@ -120,3 +122,5 @@ private:
 	friend UE::SceneState::Editor::FBlueprintCompilerContext;
 	friend UE::SceneState::Editor::FStateMachineCompiler;
 };
+
+#undef UE_API

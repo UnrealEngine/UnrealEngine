@@ -25,16 +25,16 @@ void FSceneState::Enter(const FSceneStateExecutionContext& InContext) const
 	}
 
 	// Enter State, add a State Instance if not already present
-	FSceneStateInstance* Instance = InContext.FindOrAddStateInstance(*this);
-	if (!Instance || Instance->Status == EExecutionStatus::Running)
+	FSceneStateInstance& Instance = InContext.FindOrAddStateInstance(*this);
+	if (Instance.GetStatus() == EExecutionStatus::Running)
 	{
 		return;
 	}
 
 	UE_LOG(LogSceneState, Verbose, TEXT("State (%s) receiving enter"), GetStateName(InContext).GetData());
 
-	Instance->ElapsedTime = 0.f;
-	Instance->Status = EExecutionStatus::Running;
+	Instance.ElapsedTime = 0.f;
+	InContext.SetStateStatus(*this, Instance, EExecutionStatus::Running);
 
 	// Apply Event Handlers before anything else starts so the Event Data becomes available to substate machines and tasks
 	CaptureEvents(InContext);
@@ -52,7 +52,7 @@ void FSceneState::Enter(const FSceneStateExecutionContext& InContext) const
 
 	// Setup each Task
 	InContext.ForEachTask(*this,
-		[&InContext, Instance](const FSceneStateTask& InTask, FStructView InTaskInstance)->EIterationResult
+		[&InContext](const FSceneStateTask& InTask, FStructView InTaskInstance)->EIterationResult
 		{
 			InTask.Setup(InContext, InTaskInstance);
 			return EIterationResult::Continue;
@@ -63,7 +63,7 @@ void FSceneState::Enter(const FSceneStateExecutionContext& InContext) const
 		StateMachine.Start(InContext);
 	}
 
-	UpdateActiveTasks(InContext, *Instance);
+	UpdateActiveTasks(InContext);
 }
 
 void FSceneState::Tick(const FSceneStateExecutionContext& InContext, float InDeltaSeconds) const
@@ -77,7 +77,7 @@ void FSceneState::Tick(const FSceneStateExecutionContext& InContext, float InDel
 	}
 
 	FSceneStateInstance* Instance = InContext.FindStateInstance(*this);
-	if (!Instance || Instance->Status != EExecutionStatus::Running)
+	if (!Instance || Instance->GetStatus() != EExecutionStatus::Running)
 	{
 		return;
 	}
@@ -86,7 +86,7 @@ void FSceneState::Tick(const FSceneStateExecutionContext& InContext, float InDel
 
 	Instance->ElapsedTime += InDeltaSeconds;
 
-	UpdateActiveTasks(InContext, *Instance);
+	UpdateActiveTasks(InContext);
 
 	for (const FSceneStateMachine& StateMachine : InContext.GetStateMachines(*this))
 	{
@@ -112,7 +112,7 @@ void FSceneState::Exit(const FSceneStateExecutionContext& InContext) const
 	}
 
 	FSceneStateInstance* Instance = InContext.FindStateInstance(*this);
-	if (!Instance || Instance->Status != EExecutionStatus::Running)
+	if (!Instance || Instance->GetStatus() != EExecutionStatus::Running)
 	{
 		return;
 	}
@@ -139,7 +139,7 @@ void FSceneState::Exit(const FSceneStateExecutionContext& InContext) const
 		Transition.Exit(InContext);
 	}
 
-	Instance->Status = EExecutionStatus::Finished;
+	InContext.SetStateStatus(*this, *Instance, EExecutionStatus::Finished);
 	Instance->ElapsedTime = 0.f;
 
 	InContext.RemoveStateInstance(*this);
@@ -148,7 +148,7 @@ void FSceneState::Exit(const FSceneStateExecutionContext& InContext) const
 	ResetCapturedEvents(InContext);
 }
 
-void FSceneState::UpdateActiveTasks(const FSceneStateExecutionContext& InContext, FSceneStateInstance& InInstance) const
+void FSceneState::UpdateActiveTasks(const FSceneStateExecutionContext& InContext) const
 {
 	using namespace UE::SceneState;
 
@@ -170,7 +170,7 @@ void FSceneState::UpdateActiveTasks(const FSceneStateExecutionContext& InContext
 
 	// Start all the Tasks that haven't started yet and that meet their pre-requisites
 	InContext.ForEachTask(*this,
-		[&InContext, &InInstance, &FindTaskInstance](const FSceneStateTask& InTask, FStructView InTaskInstance)->EIterationResult
+		[&InContext, &FindTaskInstance](const FSceneStateTask& InTask, FStructView InTaskInstance)->EIterationResult
 		{
 			FSceneStateTaskInstance* TaskInstance = InTaskInstance.GetPtr<FSceneStateTaskInstance>();
 			if (!TaskInstance || TaskInstance->GetStatus() != EExecutionStatus::NotStarted)

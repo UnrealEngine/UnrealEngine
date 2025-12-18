@@ -477,9 +477,9 @@ const FSceneStateConduit* FSceneStateExecutionContext::GetConduit(const FSceneSt
 	return &ConduitsView[AbsoluteIndex];
 }
 
-FSceneStateInstance* FSceneStateExecutionContext::FindOrAddStateInstance(const FSceneState& InState) const
+FSceneStateInstance& FSceneStateExecutionContext::FindOrAddStateInstance(const FSceneState& InState) const
 {
-	return &StateInstances.FindOrAdd(GetStateIndex(InState));
+	return StateInstances.FindOrAdd(GetStateIndex(InState));
 }
 
 FSceneStateInstance* FSceneStateExecutionContext::FindStateInstance(uint16 InAbsoluteIndex) const
@@ -712,6 +712,16 @@ FConstStructView FSceneStateExecutionContext::FindFunction(uint16 InAbsoluteInde
 FStructView FSceneStateExecutionContext::FindFunctionInstance(uint16 InAbsoluteIndex) const
 {
 	return FunctionInstanceViews.FindRef(InAbsoluteIndex);
+}
+
+void FSceneStateExecutionContext::SetStateStatus(const FSceneState& InState, FSceneStateInstance& InStateInstance, UE::SceneState::EExecutionStatus InStatus) const
+{
+	if (InStateInstance.GetStatus() == InStatus)
+	{
+		return;
+	}
+
+	InStateInstance.SetStatus(InStatus);
 }
 
 const FSceneStateExecutionContext* FSceneStateExecutionContext::FindParentContext() const

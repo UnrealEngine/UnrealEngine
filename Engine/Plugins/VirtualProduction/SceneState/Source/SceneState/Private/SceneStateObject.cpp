@@ -40,7 +40,7 @@ bool USceneStateObject::IsActive() const
 	if (const FSceneState* RootState = GetRootState())
 	{
 		const FSceneStateInstance* RootStateInstance = RootExecutionContext.FindStateInstance(*RootState);
-		return RootStateInstance && RootStateInstance->Status == UE::SceneState::EExecutionStatus::Running;
+		return RootStateInstance && RootStateInstance->GetStatus() == UE::SceneState::EExecutionStatus::Running;
 	}
 	return false;
 }
