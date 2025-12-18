@@ -440,10 +440,8 @@ namespace uba
 			posY += 3;
 		}
 
-		if (pos.y < posY)
-			return;
-
-		outResult.section = 1;
+		if (pos.y >= posY)
+			outResult.section = 1;
 
 		if (m_config.showActiveProcessGraph)
 		{
@@ -503,10 +501,8 @@ namespace uba
 				return;
 		}
 
-		if (pos.y < posY)
-			return;
-
-		outResult.section = 2;
+		if (pos.y >= posY)
+			outResult.section = 2;
 
 		SessionRec sortedSessions[1024];
 		Populate(sortedSessions, m_traceView, m_config.SortActiveRemoteSessions);

@@ -1055,9 +1055,10 @@ namespace uba
 				bool* values = &m_config.showProgress;
 				values[m_buttonSelected] = !values[m_buttonSelected];
 
-				VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, NULL, NULL, { m_clientWidth, m_clientHeight });
+				PaintContext* context = m_backend.CreateContext(m_clientWidth, m_clientHeight);
 				HitTestResult res;
-				HitTest(res, context, { -1, -1 });
+				HitTest(res, *context, { -1, -1 });
+				m_backend.DeleteContext(context);
 				UpdateScrollbars(true);
 				Redraw(false);
 			}
