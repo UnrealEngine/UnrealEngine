@@ -61,12 +61,14 @@ static bool CreateSkeletalMesh(USkeletalMesh* SkeletalMesh, const TArray<UE::Geo
 		MaterialView = Materials;
 	}
 
-	static constexpr bool bRecomputeTangents = false;
-	static constexpr bool bRecomputeNormals = false;
-	static constexpr bool bCacheOptimize = false;
-
+	FStaticToSkeletalMeshConverter::FInitializationParams Parameters;
+	Parameters.Materials = MaterialView;
+	Parameters.bRecomputeNormals = false;
+	Parameters.bRecomputeTangents = false;
+	Parameters.bCacheOptimize = false;
+	
 	if (!FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
-		SkeletalMesh, MeshDescriptions, MaterialView, ReferenceSkeleton, bRecomputeNormals, bRecomputeTangents, bCacheOptimize))
+		SkeletalMesh, MeshDescriptions, ReferenceSkeleton, Parameters))
 	{
 		return false;
 	}

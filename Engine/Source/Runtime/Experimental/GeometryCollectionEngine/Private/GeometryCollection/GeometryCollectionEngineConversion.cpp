@@ -2108,16 +2108,17 @@ void FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh(const 
 
 	TArray<const FMeshDescription*> MeshDescriptions = { &MeshDescription };
 
-	// Update the skeletal mesh from the description 
-	constexpr bool bRecomputeNormals = false;
-	constexpr bool bRecomputeTangents = false;
+	// Update the skeletal mesh from the description
+	FStaticToSkeletalMeshConverter::FInitializationParams Parameters;
+	Parameters.Materials = SkeletalMaterials;
+	Parameters.bRecomputeNormals = false;
+	Parameters.bRecomputeTangents = false;
+	
 	FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 		&OutSkeletalMesh,
 		MeshDescriptions,
-		SkeletalMaterials,
 		OutSkeleton.GetReferenceSkeleton(),
-		bRecomputeNormals,
-		bRecomputeTangents);
+		Parameters);
 
 	// finalize skeletal mesh binding to skeleton 
 	OutSkeletalMesh.SetSkeleton(&OutSkeleton);

@@ -126,13 +126,14 @@ bool UClothAssetEditorSkeletalMeshConverter::ExportToSkeletalMesh(const UChaosCl
 		SkeletalMaterials.Emplace(UMaterial::GetDefaultMaterial(MD_Surface));
 	}
 
-	constexpr bool bRecomputeNormals = false;
-	constexpr bool bRecomputeTangents = false;
+	FStaticToSkeletalMeshConverter::FInitializationParams Parameters;
+		Parameters.Materials = SkeletalMaterials;
+		Parameters.bRecomputeNormals = false;
+		Parameters.bRecomputeTangents = false;
+	
 	return FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 		&SkeletalMesh,
 		MeshDescriptions,
-		SkeletalMaterials,
 		ClothAssetBase.GetRefSkeleton(),
-		bRecomputeNormals,
-		bRecomputeTangents);
+		Parameters);
 }

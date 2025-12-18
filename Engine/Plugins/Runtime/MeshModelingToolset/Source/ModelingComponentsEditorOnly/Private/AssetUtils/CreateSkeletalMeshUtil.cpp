@@ -151,10 +151,16 @@ UE::AssetUtils::ECreateSkeletalMeshResult UE::AssetUtils::CreateSkeletalMeshAsse
 		NewSkeletalMesh->NaniteSettings = Options.NaniteSettings;
 	}
 	
+	FStaticToSkeletalMeshConverter::FInitializationParams Parameters;
+	Parameters.Materials = MaterialView;
+	Parameters.bRecomputeNormals = Options.bEnableRecomputeNormals;
+	Parameters.bRecomputeTangents = Options.bEnableRecomputeTangents;
+	
 	if (!FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
-		NewSkeletalMesh, MeshDescriptions, MaterialView, 
+		NewSkeletalMesh,
+		MeshDescriptions, 
 		Options.RefSkeleton ? *Options.RefSkeleton : Options.Skeleton->GetReferenceSkeleton(),
-		Options.bEnableRecomputeNormals, Options.bEnableRecomputeTangents))
+		Parameters))
 	{
 		return ECreateSkeletalMeshResult::UnknownError;
 	}
