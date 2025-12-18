@@ -51,7 +51,7 @@ class SAppleWebBrowserWidget : public SViewport
 	SLATE_BEGIN_ARGS(SAppleWebBrowserWidget)
 		: _InitialURL("about:blank")
 		, _UseTransparency(false)
-		, _AllowScreenshots(true)
+		, _AllowScreenshots(false)
 	{ }
 
 	SLATE_ARGUMENT(FString, InitialURL);
