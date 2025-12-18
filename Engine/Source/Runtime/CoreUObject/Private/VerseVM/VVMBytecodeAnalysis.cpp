@@ -102,8 +102,8 @@ static TSet<uint32> ComputeJumpTargets(VProcedure& Procedure)
 			case EOpcode::Yield:
 				static_cast<FOpYield&>(CurrentOp).ForEachJump(AddOffset);
 				break;
-			case EOpcode::BeginDefaultConstructor:
-				static_cast<FOpBeginDefaultConstructor&>(CurrentOp).ForEachJump(AddOffset);
+			case EOpcode::JumpIfDefaultSubObject:
+				static_cast<FOpJumpIfDefaultSubObject&>(CurrentOp).ForEachJump(AddOffset);
 				break;
 			default:
 				bHandled = false;
@@ -251,8 +251,8 @@ TUniquePtr<FCFG> MakeBytecodeCFG(VProcedure& Procedure)
 				// yield PC, then from some later PC to the `ResumeOffset`.
 				AppendSuccessor(FindBlock(static_cast<FOpYield*>(LastOp)->ResumeOffset.GetLabeledPC()));
 				break;
-			case EOpcode::BeginDefaultConstructor:
-				AppendSuccessor(FindBlock(static_cast<FOpBeginDefaultConstructor*>(LastOp)->OnDefaultSubObject.GetLabeledPC()));
+			case EOpcode::JumpIfDefaultSubObject:
+				AppendSuccessor(FindBlock(static_cast<FOpJumpIfDefaultSubObject*>(LastOp)->OnDefaultSubObject.GetLabeledPC()));
 				AppendSuccessor(*CFG->Blocks[I + 1]); // Fall through to the next one.
 				break;
 			default:

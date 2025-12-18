@@ -1182,9 +1182,11 @@ namespace UnrealBuildTool
 				.CapturesAwaitPC()
 				.CapturesBatchedRefs()
 				.Suspends();
-			Inst("BeginDefaultConstructor")
+			Inst("JumpIfDefaultSubObject")
 				.Arg("Object", Role.Use)
 				.Jump("OnDefaultSubObject");
+			Inst("BeginDefaultConstructor")
+				.Arg("Object", Role.Use);
 			Inst("EndDefaultConstructor")
 				.Arg("Object", Role.Use)
 				.Arg("ConstructedToken", Role.Use)

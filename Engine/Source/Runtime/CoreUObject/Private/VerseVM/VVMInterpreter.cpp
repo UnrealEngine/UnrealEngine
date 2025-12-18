@@ -5184,6 +5184,23 @@ class AUTORTFM_DISABLE FInterpreter
 	OP(MoveConcreteDefaultObject)
 	OP(EndModuleData)
 
+	BEGIN_OP_CASE(JumpIfDefaultSubObject)
+	{
+		VValue ObjectOperand = GetOperand(Op.Object);
+		V_DIE_IF(ObjectOperand.IsPlaceholder());
+		if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
+		{
+			ObjectOperand = Wrapper->WrappedObject();
+		}
+		if (UObject* Object = ObjectOperand.ExtractUObject())
+		{
+			if (Object->HasAnyFlags(RF_DefaultSubObject))
+			{
+				NextPC = Op.OnDefaultSubObject.GetLabeledPC();
+			}
+		}
+	}
+	END_OP_CASE(JumpIfDefaultSubObject)
 	// NOTE: These two instructions must run in the same FInterpreter as each other, because they push+pop InstantiationContext.
 	// This is currently the case because CallWithSelf requires a concrete Self.
 	BEGIN_OP_CASE(BeginDefaultConstructor)
@@ -5197,10 +5214,6 @@ class AUTORTFM_DISABLE FInterpreter
 				if (Object->HasAnyFlags(RF_ClassDefaultObject))
 				{
 					InstantiationContext.Emplace(FInstantiationContext{.Outer = Object, .Flags = RF_Public | RF_Transactional | RF_ArchetypeObject | RF_DefaultSubObject});
-				}
-				else if (Object->HasAnyFlags(RF_DefaultSubObject))
-				{
-					NextPC = Op.OnDefaultSubObject.GetLabeledPC();
 				}
 			}
 		}
@@ -5255,7 +5268,7 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		else
 		{
-			V_DIE_IF(Context.NativeFrame()->EffectToken.Follow().IsPlaceholder());
+			V_DIE_IF(EffectToken.Get(Context).IsPlaceholder());
 			V_DIE_UNLESS(Context.NativeFrame()->IsCurrent(Context));
 			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
 				ModuleCDO = Module->GetDefaultObject();

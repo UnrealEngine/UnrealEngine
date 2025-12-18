@@ -59,7 +59,7 @@ inline bool IsBranch(EOpcode Opcode)
 		case EOpcode::CreateFieldICUObject:
 		case EOpcode::EndTask:
 		case EOpcode::Yield:
-		case EOpcode::BeginDefaultConstructor:
+		case EOpcode::JumpIfDefaultSubObject:
 			return true;
 		default:
 			return false;
@@ -113,7 +113,7 @@ inline bool MightFallThrough(EOpcode Opcode)
 		case EOpcode::CreateFieldICValueObjectField:
 		case EOpcode::CreateFieldICNativeStruct:
 		case EOpcode::CreateFieldICUObject:
-		case EOpcode::BeginDefaultConstructor:
+		case EOpcode::JumpIfDefaultSubObject:
 			return true;
 		default:
 			break;
