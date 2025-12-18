@@ -119,10 +119,19 @@ public sealed record class DotnetProjectInfo : IDotnetProjectInfo
 	private static DotnetProjectInfo ReadImpl(FileReference file, IReadOnlyDictionary<string, string> globalProperties)
 	{
 		using ProjectCollection projectCollection = new();
+
+		// See Gauntlet.Automation.cs for context.
+		const string includeGauntletPluginsKey = "EpicGamesIncludeGauntletPlugins";
+		Dictionary<string, string> globalPropertiesWithDefaults = new(globalProperties);
+		if (!globalProperties.ContainsKey(includeGauntletPluginsKey))
+		{
+			globalPropertiesWithDefaults[includeGauntletPluginsKey] = "false";
+		}
+
 		ProjectOptions projectOptions = new()
 		{
-			GlobalProperties = globalProperties.ToDictionary(),
-			LoadSettings = ProjectLoadSettings.IgnoreMissingImports | ProjectLoadSettings.IgnoreInvalidImports,
+			GlobalProperties = globalPropertiesWithDefaults,
+			LoadSettings = ProjectLoadSettings.IgnoreMissingImports | ProjectLoadSettings.IgnoreInvalidImports | ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition,
 			ProjectCollection = projectCollection,
 		};
 		Project project = Project.FromFile(file.FullName, projectOptions);
