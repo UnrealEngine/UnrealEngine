@@ -70,27 +70,24 @@ TSharedPtr<FSlateStyleSet> UText3DDefaultStyleExtension::GetCustomStyles() const
 	return TextStyleSet;
 }
 
-UText3DStyleBase* UText3DDefaultStyleExtension::GetStyle(FName InStyle) const
+UText3DStyleBase* UText3DDefaultStyleExtension::GetStyle(FName InStyleName) const
 {
-	// Look for overrides first
-	for (UText3DStyleBase* FormatStyle : Styles)
-	{
-		const FName StyleName = FormatStyle->GetStyleName();
-		if (StyleName.IsEqual(InStyle))
+	auto FindStyleFunctor = [InStyleName](UText3DStyleBase* InStyle)->bool
 		{
-			return FormatStyle;
-		}
+			return InStyle && InStyle->GetStyleName() == InStyleName;
+		};
+
+	// Look for overrides first
+	if (const TObjectPtr<UText3DStyleBase>* FormatStyle = Styles.FindByPredicate(FindStyleFunctor))
+	{
+		return *FormatStyle;
 	}
 
 	if (StyleSet)
 	{
-		for (UText3DStyleBase* FormatStyle : StyleSet->GetStyles())
+		if (const TObjectPtr<UText3DStyleBase>* FormatStyle = StyleSet->GetStyles().FindByPredicate(FindStyleFunctor))
 		{
-			const FName StyleName = FormatStyle->GetStyleName();
-			if (StyleName.IsEqual(InStyle))
-			{
-				return FormatStyle;
-			}
+			return *FormatStyle;
 		}
 	}
 
