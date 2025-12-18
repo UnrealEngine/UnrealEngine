@@ -16,6 +16,7 @@
 #include "GameFeatureData.h"
 #include "GameFeaturePluginStateMachine.h"
 #include "GameFeatureStateChangeObserver.h"
+#include "GameFeatureStateHandleReferenceController.h"
 #include "GameplayTagsManager.h"
 #include "HAL/Platform.h"
 #include "Interfaces/IPluginManager.h"
@@ -4135,7 +4136,19 @@ bool UGameFeaturesSubsystem::FindPluginDependencyStateMachinesToDeactivate(const
 		UGameFeaturePluginStateMachine* Dependency = FindGameFeaturePluginStateMachine(DependencyURL);
 		if (Dependency)
 		{
-			OutDependencyMachines.Add(Dependency);
+			// deactivate by default will mean loaded, so make that our default state as we check our min required from the StateHandle, if there is a ref count
+			EGameFeaturePluginState MinRequiredState = EGameFeaturePluginState::Loaded;
+			FGameFeatureStateHandleReferenceController::Get().GetMinimumRequiredStateForGameFeaturePlugin(DependencyURL, MinRequiredState);
+
+			// only if our min required state is less then active should allow these to deactivate, otherwise something still has a ref count on this depends being active
+			if (MinRequiredState <= EGameFeaturePluginState::Loaded)
+			{
+				OutDependencyMachines.Add(Dependency);
+			}
+			else
+			{
+				UE_LOG(LogGameFeatures, Verbose, TEXT("FindPluginDependencyStateMachinesToDeactivate skipped '%s' as it still has an 'Active' minimum reuqired state"), *DependencyName);
+			}
 		}
 		else
 		{

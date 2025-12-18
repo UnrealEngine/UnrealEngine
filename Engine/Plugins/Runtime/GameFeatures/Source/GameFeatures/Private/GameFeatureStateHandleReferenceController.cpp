@@ -318,6 +318,18 @@ void FGameFeatureStateHandleReferenceController::AddOrUpdateReference(const FGam
 	}
 }
 
+/** From the RefCounts return the lowest GFP state required by a GFP we are tracking */
+bool FGameFeatureStateHandleReferenceController::GetMinimumRequiredStateForGameFeaturePlugin(const FString& GameFeaturePluginURL, EGameFeaturePluginState& OutPluginState)
+{
+	const FGameFeatureStateRefCount* RefCount = Internal->GFPReferenceCount.Find(GameFeaturePluginURL);
+	if (RefCount)
+	{
+		return RefCount->GetHighestRefCountDestPluginState(OutPluginState);
+	}
+
+	return false;
+}
+
 bool FGameFeatureStateHandleReferenceController::GetDowngradedTargetState(const FString& PluginURL, EGameFeaturePluginState& OutTransitionState) const
 {
 	const FGameFeatureStateRefCount* RefCount = Internal->GFPReferenceCount.Find(PluginURL);

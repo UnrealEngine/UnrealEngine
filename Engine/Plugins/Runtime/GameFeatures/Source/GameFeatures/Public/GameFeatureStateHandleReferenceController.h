@@ -44,6 +44,9 @@ public:
 	/** Adds or Updates the GFP URL to the PluginState */
 	UE_API void AddOrUpdateReference(const FGameFeatureStateHandle& StateHandle, const FString& GameFeaturePluginURL, EGameFeaturePluginState PluginState, bool bCollectDepends = true);
 
+	/** From the RefCounts gets the lowest GFP state required by a GFP we are tracking into OutPluginState */
+	UE_API bool GetMinimumRequiredStateForGameFeaturePlugin(const FString& GameFeaturePluginURL, EGameFeaturePluginState& OutPluginState);
+
 private:
 	FGameFeatureStateHandleReferenceController();
 	FGameFeatureStateHandleReferenceController(FGameFeatureStateHandleReferenceController const&) = delete;
