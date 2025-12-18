@@ -1015,7 +1015,7 @@ void FRenderCommandFence::BeginFence(ESyncDepth SyncDepth)
 				UE::Tasks::FTaskEvent PipeEvent { UE_SOURCE_LOCATION };
 				Event.AddPrerequisites(PipeEvent);
 
-				ENQUEUE_RENDER_COMMAND(BeginFence)([PipeEvent = MoveTemp(PipeEvent)](FRHICommandList&) mutable
+				ENQUEUE_RENDER_COMMAND(BeginFence)(Pipe, [PipeEvent = MoveTemp(PipeEvent)](FRHICommandList&) mutable
 				{
 					PipeEvent.Trigger();
 				});
