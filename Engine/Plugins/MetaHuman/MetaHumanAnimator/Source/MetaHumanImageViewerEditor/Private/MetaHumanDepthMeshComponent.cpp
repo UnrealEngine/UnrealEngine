@@ -40,7 +40,8 @@ void UMetaHumanDepthMeshComponent::OnRegister()
 	Super::OnRegister();
 
 	SetMaterial(0, CustomMaterialUtils::CreateDepthMeshMaterial(TEXT("Depth Mesh Material")));
-	
+	SetCastShadow(false);
+
 	UpdateMaterialTexture();
 	UpdateMaterialDepth();
 	SetCameraCalibration(CameraCalibration.Get());
@@ -63,22 +64,17 @@ void UMetaHumanDepthMeshComponent::PostEditChangeProperty(FPropertyChangedEvent&
 
 FBoxSphereBounds UMetaHumanDepthMeshComponent::CalcBounds(const FTransform& InLocalToWorld) const
 {
-	// Extend BB to account for the WPO material applied to the mesh. Prevents object being frustum culled too early
+	// Extend BB to account for the WPO material applied to the mesh. Prevents object being frustum culled too early.
+	// Its hard do to this accurately since the BB here is in local coordinate system but the WPO we need to
+	// account for is in world coords and we dont readily know the local->world transformation. 
+	// 
+	// Instead just use a huge BB so that, in effect, the object is never frustum culled.
+	// Avoid using MAX_FLT here since this BB will be subsequently transformed into world coords
+	// and we dont want a overflow if, for example, this BB is scaled up.
+	// The idea is that the BB is effectivly infinite regardless of what realistic subsequent
+	// transformations are applied to it.
 
-	FBoxSphereBounds Plane = UProceduralMeshComponent::CalcBounds(InLocalToWorld);
-
-	Plane.BoxExtent /= BoundsScale;
-
-	FBox PlaneBox = Plane.GetBox();
-
-	FBox ExtrudedBox = FBox(FVector(0, PlaneBox.Min.Y, PlaneBox.Min.Z), PlaneBox.Max);
-
-	FBoxSphereBounds Extruded = FBoxSphereBounds(ExtrudedBox);
-
-	Extruded.BoxExtent *= BoundsScale;
-	Extruded.SphereRadius *= BoundsScale;
-
-	return Extruded;
+	return FSphere(FVector::ZeroVector, 1'000'000'000'000);
 }
 
 void UMetaHumanDepthMeshComponent::SetDepthTexture(UTexture* InDepthTexture)
@@ -171,7 +167,7 @@ void UMetaHumanDepthMeshComponent::SetDepthPlaneTransform(bool bInNotifyMaterial
 		const FCameraCalibration& DepthCalibration = *DepthCalibrationPtr;
 
 		FTransform Transform = FTransform(FVector(-DepthCalibration.PrincipalPoint.X, -DepthCalibration.PrincipalPoint.Y, 0)); // center mesh on principle point
-		const float DesiredDistance = DepthFar; // scale so that when object is placed at the desired distance from camera it fills the fov
+		const float DesiredDistance = DepthNear; // scale so that when object is placed at the desired distance from camera it fills the fov
 		const float DistanceScale = DepthCalibration.FocalLength.X / DesiredDistance;
 		Transform *= FTransform(FRotator(0), FVector(0), FVector(1.0 / DistanceScale, 1.0 / DistanceScale, 1));
 		Transform *= FTransform(FRotator(0, 90, 0)); // rotate 90 about Z axis
