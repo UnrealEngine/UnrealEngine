@@ -381,6 +381,7 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 
 	// Translated from GuidCache, but kept as separate variable to avoid calling the same functions multiple times
 	const bool bIsFullNameStableForNetworking = Object->IsFullNameStableForNetworking();
+	const bool bIsStableForNetworking = Object->IsNameStableForNetworking();
 	const bool bIsDynamic = !bIsFullNameStableForNetworking;
 	const bool bIsStatic = !bIsDynamic;
 
