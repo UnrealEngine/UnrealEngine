@@ -440,7 +440,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Rebuild octree
 		PCGCollapsePoints::Algo::RebuildOctree(Context, ExecState, OutState);
 
-		Context->OutputData.TaggedData.Emplace_GetRef().Data = OutPointData;
+		Context->OutputData.TaggedData.Emplace_GetRef(Inputs[IterationIndex]).Data = OutPointData;
 		return EPCGTimeSliceInitResult::Success;
 	});
 
