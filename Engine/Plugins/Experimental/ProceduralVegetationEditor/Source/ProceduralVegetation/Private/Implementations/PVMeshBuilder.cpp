@@ -6,13 +6,13 @@
 
 #include "ProceduralVegetationModule.h"
 #include "Algo/MaxElement.h"
-#include "Elements/PCGPrintElement.h"
 #include "Facades/PVBoneFacade.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVBudVectorsFacade.h"
 #include "Facades/PVFoliageFacade.h"
 #include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
+#include "Facades/PVTreeFacade.h"
 
 void MergeMaterials(const TArray<FTrunkGenerationMaterialSetup>& InMaterialSetups, TArray<FLocalDynamicMeshData>& MeshDatas)
 {
@@ -79,11 +79,13 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	OutGeometryCollection.AddElements(1, OutGeometryCollection.GeometryGroup);
 	OutGeometryCollection.AddElements(TriangleCount, OutGeometryCollection.FacesGroup);
 	OutGeometryCollection.AddElements(VertexCount, OutGeometryCollection.VerticesGroup);
-	OutGeometryCollection.SetNumUVLayers(1);
+	OutGeometryCollection.SetNumUVLayers(3);
 
 	TManagedArray<FVector3f>& Vertices = OutGeometryCollection.Vertex;
 	TManagedArray<FVector3f>& Normals = OutGeometryCollection.Normal;
 	TManagedArray<FVector2f>& UVs = *OutGeometryCollection.FindUVLayer(0);
+	TManagedArray<FVector2f>& UVs1 = *OutGeometryCollection.FindUVLayer(1);
+	TManagedArray<FVector2f>& UVs2 = *OutGeometryCollection.FindUVLayer(2);
 	TManagedArray<FIntVector>& Indices = OutGeometryCollection.Indices;
 	TManagedArray<int32>& MaterialIDAttribute = OutGeometryCollection.MaterialID;
 
@@ -164,6 +166,8 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 			Vertices[VertexIndex] = static_cast<FVector3f>(Vertex.Position);
 			Normals[VertexIndex] = static_cast<FVector3f>(Vertex.Normal);
 			UVs[VertexIndex] = Vertex.UV;
+			UVs1[VertexIndex] = Vertex.UV1;
+			UVs2[VertexIndex] = Vertex.UV2;
 			PointIDs[VertexIndex] = Vertex.NjordPixelId;
 			++VertexIndex;
 		}
@@ -744,7 +748,7 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 	const TManagedArray<FVector3f>& PointPositions = PointFacade.GetPositions();
 	const TManagedArray<TArray<FVector3f>>& PointBudDirections = BudVectorFacade.GetBudDirections();
 	const TManagedArray<float>& PointScales = PointFacade.GetPointScales();
-
+	
 	const float MaxPointScale = *Algo::MaxElement(PointScales);
 	const float MaxScaleRatio = 1.0f / (MaxPointScale * UE_TWO_PI);
 	int32 PolyGroupIndex = 0;
@@ -762,11 +766,18 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 
 	float Displacement_UV_V = 0.0f;
 	FVector3f PreviousPosition = PointPositions[PrimitivePoints[0]];
+
+	auto SafeDivide = [](const double InNumerator, const double InDenominator)
+	{
+		return FMath::IsNearlyZero(InDenominator) ? InNumerator : (InNumerator / InDenominator);
+	};
 	
 	for (int32 Index = 0; Index < PrimitivePoints.Num(); ++Index)
 	{
 		const int32& PointIndex = PrimitivePoints[Index];
 		const float NjordPixelId = PointIndex;
+		
+		const float LengthFromRoot = PointFacade.GetLengthFromRoot(PointIndex);
 
 		float TextureCoordV = PointFacade.GetTextureCoordV(PointIndex);
 		float TextureCoordUOffset = PointFacade.GetTextureCoordUOffset(PointIndex);
@@ -827,12 +838,16 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 		PreviousAimVector = UpdatedAimVector;
 		PreviousUpVector = PointUp;
 
+		FVector2f UV1 = FVector2f(0, 1.0 - Displacement_UV_V);
+		const FVector2f UV2 = FVector2f(LengthFromRoot * 0.01, SafeDivide(PointScale, MaxPointScale));
+		const float UVOGenerationOffset = GenerationNumber - 1;
+
 		const float BranchGradient = PointFacade.GetBranchGradient(PointIndex);
 		const float ProfileFallOff = MeshBuilderParams.PlantProfileFallOff.GetRichCurveConst()->Eval(BranchGradient);
 		if (PointScale == 0.0f)
 		[[unlikely]]
 		{
-			CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(PointPosition, UpdatedAimVector, FVector2f(0.0f, TextureCoordV), NjordPixelId));
+			CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(PointPosition, UpdatedAimVector, FVector2f(UVOGenerationOffset, TextureCoordV), UV1, UV2, NjordPixelId));
 		}
 		else
 		[[likely]]
@@ -843,9 +858,11 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 			{
 				float UV_U = (1 - (static_cast<float>(Division) / PointDivisions)) + TextureCoordUOffset;
 				UV_U = FMath::GetMappedRangeValueUnclamped(OldRange, NewRange, FMath::Wrap(UV_U, OldRange.X, OldRange.Y));
+				UV_U += UVOGenerationOffset;
 
 				float Displacement_UV_U = (static_cast<float>(Division) / PointDivisions);
-					
+				UV1.X = 1 - Displacement_UV_U;
+				
 				float ProfileMultiplier = 1.0f;
 				if (bShouldApplyProfile)
 				{
@@ -881,15 +898,18 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 
 				const FVector3f Normal = FVector3f((RadialPoint - PointPosition).GetUnsafeNormal());
 
-				CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(RadialPoint, Normal, FVector2f(UV_U, TextureCoordV), NjordPixelId));
+				CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(RadialPoint, Normal, FVector2f(UV_U, TextureCoordV), UV1, UV2, NjordPixelId));
 			}
 		}
 
+		FVector2f UV0 = FVector2f(FMath::GetMappedRangeValueUnclamped(OldRange, NewRange, FMath::Wrap(TextureCoordUOffset, OldRange.X, OldRange.Y)),
+				TextureCoordV);
+		UV0.X += UVOGenerationOffset;
+
+		UV1.X = 0;
+		
 		const FLocalDynamicMeshData::FVertex FirstVertex = OutLocalMeshData.Vertices[CurrentIndices[0]];
-		CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(FirstVertex.Position, FirstVertex.Normal,
-			FVector2f(FMath::GetMappedRangeValueUnclamped(OldRange, NewRange, FMath::Wrap(TextureCoordUOffset, OldRange.X, OldRange.Y)),
-				TextureCoordV),
-			NjordPixelId));
+		CurrentIndices.Add(OutLocalMeshData.Vertices.Emplace(FirstVertex.Position, FirstVertex.Normal,UV0, UV1, UV2 ,NjordPixelId));
 
 		PreviousPosition = PointPosition;
 		
@@ -1050,7 +1070,7 @@ void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection
 						});
 
 				const bool PrimitiveIsTrunk = PlantFacade.IsTrunkIndex(PrimitiveIndex);
-				const int32 GenerationNumber = BranchFacade.GetHierarchyGenerationNumber(PrimitiveIndex);
+				const int32 GenerationNumber = PV::Facades::FTreeFacade::GetGenerationNumberFromSourceBud(Collection, PrimitiveIndex);
 
 				MeshesData[PrimitiveIndex].MaterialID = BranchFacade.GetBranchUVMaterial(PrimitiveIndex);
 

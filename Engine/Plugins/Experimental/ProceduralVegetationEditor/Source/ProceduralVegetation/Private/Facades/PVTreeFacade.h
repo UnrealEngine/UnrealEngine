@@ -30,7 +30,7 @@ namespace PV::Facades
 
 		static void RemoveBranches(const FBranchFacade& InBranchFacade, TArray<int>& InBranchesToRemove, FManagedArrayCollection& OutCollection);
 		
-
+		static int32 GetGenerationNumberFromSourceBud(const FManagedArrayCollection& Collection, int32 BranchIndex);
 	private:
 		static void GatherChildBranches(const FBranchFacade& InBranchFacade, const int InParentIndex, TArray<int32>& OutBranchesToRemove);
 	};
