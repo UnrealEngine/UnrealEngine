@@ -4,6 +4,8 @@
 
 #include "Data/PCGSurfaceData.h"
 
+#include "PCGCommon.h"
+
 #include "PixelFormat.h"
 #include "RendererInterface.h"
 #include "RHI.h"
@@ -32,27 +34,11 @@ enum class UE_DEPRECATED(5.5, "EPCGTextureDensityFunction has been deprecated.")
 	Multiply
 };
 
-/** Method used to determine the value for a sample based on the value of nearby texels. */
-UENUM(BlueprintType)
-enum class EPCGTextureFilter : uint8
-{
-	Point UMETA(Tooltip="Takes the value of whatever texel the sample lands in."),
-	Bilinear UMETA(Tooltip="Bilinearly interpolates the values of the four nearest texels to the sample location.")
-};
-
 UENUM()
 enum class EPCGTextureAddressMode : uint8
 {
 	Clamp UMETA(ToolTip = "Clamps UV to 0-1."),
 	Wrap UMETA(ToolTip = "Tiles the texture to fit.")
-};
-
-UENUM()
-enum class EPCGTextureResourceType : uint8
-{
-	TextureObject UMETA(ToolTip = "UObject texture such as UTexture2D or UTextureRenderTarget2D."),
-	ExportedTexture UMETA(ToolTip = "Texture handle exported from a texture on the GPU."),
-	Invalid UMETA(Hidden)
 };
 
 namespace PCGTextureSamplingHelpers
@@ -232,7 +218,7 @@ public:
 	//~Begin UPCGBaseTextureData interface
 	virtual UTexture* GetTexture() const override { return Texture.IsValid() ? Texture.Get() : nullptr; }
 	virtual FTextureRHIRef GetTextureRHI() const override;
-	virtual TRefCountPtr<IPooledRenderTarget> GetRefCountedTexture() const { return TextureHandle; }
+	virtual TRefCountPtr<IPooledRenderTarget> GetRefCountedTexture() const override { return TextureHandle; }
 	virtual int GetTextureSlice() const override { return TextureIndex; }
 	//~End UPCGBaseTextureData interface
 	

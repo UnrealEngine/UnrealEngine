@@ -16,11 +16,13 @@
 #include "Compute/DataInterfaces/PCGLandscapeDataInterface.h"
 #include "Compute/DataInterfaces/PCGRawBufferDataInterface.h"
 #include "Compute/DataInterfaces/PCGStaticMeshDataInterface.h"
+#include "Compute/DataInterfaces/PCGTexture2DArrayDataInterface.h"
 #include "Compute/DataInterfaces/PCGTextureDataInterface.h"
 #include "Compute/DataInterfaces/PCGVirtualTextureDataInterface.h"
 #include "Compute/Packing/PCGDataCollectionPacking.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGTextureData.h"
+#include "Data/PCGTexture2DArrayData.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Editor/IPCGEditorModule.h"
 
@@ -67,6 +69,13 @@ namespace PCGComputeHelpers
 			ElementCount.X = TextureSize.X;
 			ElementCount.Y = TextureSize.Y;
 		}
+		else if (const UPCGTexture2DArrayData* Texture2DArrayData = Cast<UPCGTexture2DArrayData>(InData))
+		{
+			const FIntPoint TextureResolution = Texture2DArrayData->GetResolution();
+			ElementCount.X = TextureResolution.X;
+			ElementCount.Y = TextureResolution.Y;
+			ElementCount.Z = Texture2DArrayData->GetArraySize();
+		}
 		else if (const UPCGRawBufferData* RawBufferData = Cast<UPCGRawBufferData>(InData))
 		{
 			ElementCount.X = RawBufferData->GetNumUint32s();
@@ -82,7 +91,30 @@ namespace PCGComputeHelpers
 
 	EPCGElementDimension GetElementDimension(const FPCGDataTypeIdentifier& InDataType)
 	{
-		return !!(InDataType & EPCGDataType::BaseTexture) ? EPCGElementDimension::Two : EPCGElementDimension::One;
+		if (InDataType.IsChildOf(EPCGDataType::BaseTexture))
+		{
+			return EPCGElementDimension::Two;
+		}
+		else if (InDataType.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
+		{
+			return EPCGElementDimension::Three;
+		}
+
+		return EPCGElementDimension::One;
+	}
+
+	int32 GetMaxOutputDataCount(const FPCGDataTypeIdentifier& InDataType)
+	{
+		if (InDataType.IsChildOf(EPCGDataType::BaseTexture) || InDataType.IsChildOf(FPCGDataTypeInfoRawBuffer::AsId()))
+		{
+			// These data types can only emit a single data.
+			return 1;
+		}
+		else
+		{
+			// No limit.
+			return INT32_MAX;
+		}
 	}
 
 	const TArray<FPCGDataTypeIdentifier>& GetAllowedInputTypesList()
@@ -96,7 +128,8 @@ namespace PCGComputeHelpers
 			EPCGDataType::VirtualTexture,
 			EPCGDataType::StaticMeshResource,
 			EPCGDataType::ProxyForGPU,
-			FPCGDataTypeInfoRawBuffer::AsId()
+			FPCGDataTypeInfoRawBuffer::AsId(),
+			FPCGDataTypeInfoTexture2DArray::AsId()
 		};
 
 		return AllowedTypes;
@@ -110,7 +143,8 @@ namespace PCGComputeHelpers
 			EPCGDataType::Param,
 			EPCGDataType::ProxyForGPU,
 			EPCGDataType::BaseTexture,
-			FPCGDataTypeInfoRawBuffer::AsId()
+			FPCGDataTypeInfoRawBuffer::AsId(),
+			FPCGDataTypeInfoTexture2DArray::AsId()
 		};
 
 		return AllowedTypes;
@@ -363,6 +397,14 @@ namespace PCGComputeHelpers
 		else if (PinProperties.AllowedTypes.Intersects(EPCGDataType::BaseTexture))
 		{
 			UPCGTextureDataInterface* TextureDataInterface = Context.NewObject_AnyThread<UPCGTextureDataInterface>(InParams.ObjectOuter);
+			TextureDataInterface->SetRequiresExport(InParams.bRequiresExport);
+			TextureDataInterface->SetInitializeFromDataCollection(InParams.bProducedByCPU);
+
+			DataInterface = TextureDataInterface;
+		}
+		else if (PinProperties.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
+		{
+			UPCGTexture2DArrayDataInterface* TextureDataInterface = Context.NewObject_AnyThread<UPCGTexture2DArrayDataInterface>(InParams.ObjectOuter);
 			TextureDataInterface->SetRequiresExport(InParams.bRequiresExport);
 			TextureDataInterface->SetInitializeFromDataCollection(InParams.bProducedByCPU);
 

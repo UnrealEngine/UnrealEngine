@@ -11,7 +11,10 @@
 #include "Compute/PCGComputeSource.h"
 #include "Compute/PCGKernelHelpers.h"
 #include "Compute/Elements/PCGCustomHLSLKernel.h"
+#include "Data/PCGTexture2DArrayData.h"
+#include "Data/PCGLandscapeData.h"
 #include "Data/PCGPointData.h"
+#include "Data/PCGTextureData.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 
 #include "Internationalization/Regex.h"
@@ -425,6 +428,7 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 	TArray<FString> PointDataPins;
 	TArray<FString> LandscapeDataPins;
 	TArray<FString> TextureDataPins;
+	TArray<FString> TextureArrayDataPins;
 	TArray<FString> VirtualTextureDataPins;
 	TArray<FString> RawBufferDataPins;
 	TArray<FString> StaticMeshDataPins;
@@ -449,6 +453,11 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 		if (!!(Pin.AllowedTypes & EPCGDataType::BaseTexture))
 		{
 			TextureDataPins.Add(Pin.Label.ToString());
+		}
+
+		if (!!(Pin.AllowedTypes & FPCGDataTypeInfoTexture2DArray::AsId()))
+		{
+			TextureArrayDataPins.Add(Pin.Label.ToString());
 		}
 
 		if (!!(Pin.AllowedTypes & EPCGDataType::VirtualTexture))
@@ -538,7 +547,7 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 
 	if (!TextureDataPins.IsEmpty())
 	{
-		InputDeclarations += TEXT("/*** INPUT TEXTURE DATA FUNCTIONS ***/\n\n");
+		InputDeclarations += TEXT("/*** INPUT TEXTURE 2D DATA FUNCTIONS ***/\n\n");
 
 		const bool bMultiPin = TextureDataPins.Num() > 1;
 
@@ -553,12 +562,47 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 			"// Computes an unclamped texture coordinate.\n"
 			"float2 {0}_GetTexCoords(uint DataIndex, float3 WorldPos);\n"
 			"float4 {0}_Sample(uint DataIndex, float2 TexCoords);\n"
-			"// Computes sample coordinates of the WorldPos relative to the texture data's bounds.\n"
+			"// Computes sample coordinates of the WorldPos relative to the texture data's transform.\n"
 			"float4 {0}_SampleWorldPos(uint DataIndex, float3 WorldPos);\n"
 			"float4 {0}_Load(uint DataIndex, uint2 ElementIndex);\n"
 			"float2 {0}_GetTexelSize(uint DataIndex);\n"
-			"float2 {0}_GetTexelSizeWorld(uint DataIndex);\n"),
+			"float2 {0}_GetTexelSizeWorld(uint DataIndex);\n"
+			"float4x4 {0}_GetTransform(uint DataIndex);\n"
+			"uint {0}_GetNumMips(uint DataIndex);\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureDataPins[0] });
+
+		InputDeclarations += TEXT("\n");
+	}
+
+	if (!TextureArrayDataPins.IsEmpty())
+	{
+		InputDeclarations += TEXT("/*** INPUT TEXTURE 2D ARRAY DATA FUNCTIONS ***/\n\n");
+
+		const bool bMultiPin = TextureArrayDataPins.Num() > 1;
+
+		if (bMultiPin)
+		{
+			InputDeclarations += TEXT("// Valid pins: ") + FString::Join(TextureArrayDataPins, TEXT(", ")) + TEXT("\n\n");
+		}
+
+		InputDeclarations += FString::Format(TEXT(
+			"uint {0}_GetNumData();\n"
+			"// NumElements: Size in XY, ArraySize in Z.\n"
+			"uint3 {0}_GetNumElements(uint DataIndex);\n"
+			"uint2 {0}_GetSize(uint DataIndex);\n"
+			"uint {0}_GetArraySize(uint DataIndex);\n"
+			"// Computes an unclamped texture coordinate.\n"
+			"float2 {0}_GetTexCoords(uint DataIndex, float3 WorldPos);\n"
+			"float4 {0}_Sample(uint DataIndex, float2 TexCoords, uint InSliceIndex);\n"
+			"// Computes sample coordinates of the WorldPos relative to the texture data's transform.\n"
+			"float4 {0}_SampleWorldPos(uint DataIndex, float3 WorldPos, uint InSliceIndex);\n"
+			"float4 {0}_Load(uint DataIndex, uint ElementIndex, uint SliceIndex);\n"
+			"float4 {0}_Load(uint DataIndex, uint ElementIndex, uint SliceIndex, uint MipIndex);\n"
+			"float2 {0}_GetTexelSize(uint DataIndex);\n"
+			"float2 {0}_GetTexelSizeWorld(uint DataIndex);\n"
+			"float4x4 {0}_GetTransform(uint DataIndex);\n"
+			"uint {0}_GetNumMips(uint DataIndex);\n"),
+			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureArrayDataPins[0] });
 
 		InputDeclarations += TEXT("\n");
 	}
@@ -654,6 +698,7 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 	TArray<FString> DataCollectionDataPins;
 	TArray<FString> PointDataPins;
 	TArray<FString> TextureDataPins;
+	TArray<FString> TextureArrayDataPins;
 	TArray<FString> RawBufferDataPins;
 
 	for (const FPCGPinProperties& Pin : OutputPinProperties())
@@ -671,6 +716,11 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 		if (!!(Pin.AllowedTypes & EPCGDataType::BaseTexture))
 		{
 			TextureDataPins.Add(Pin.Label.ToString());
+		}
+
+		if (!!(Pin.AllowedTypes & FPCGDataTypeInfoTexture2DArray::AsId()))
+		{
+			TextureArrayDataPins.Add(Pin.Label.ToString());
 		}
 	}
 
@@ -733,7 +783,7 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 
 	if (!TextureDataPins.IsEmpty())
 	{
-		OutputDeclarations += TEXT("/*** OUTPUT TEXTURE DATA FUNCTIONS ***/\n\n");
+		OutputDeclarations += TEXT("/*** OUTPUT TEXTURE 2D DATA FUNCTIONS ***/\n\n");
 
 		const bool bMultiPin = TextureDataPins.Num() > 1;
 
@@ -748,8 +798,39 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 			"float2 {0}_GetTexCoords(uint DataIndex, float3 WorldPos);\n"
 			"float2 {0}_GetTexelSize(uint DataIndex);\n"
 			"float2 {0}_GetTexelSizeWorld(uint DataIndex);\n"
+			"uint {0}_GetNumMips(uint DataIndex);\n"
+			"float4x4 {0}_GetTransform(uint DataIndex);\n"
+			"uint {0}_GetNumMips(uint DataIndex);\n"
 			"void {0}_Store(uint DataIndex, uint2 ElementIndex, float4 Value);\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureDataPins[0] });
+
+		OutputDeclarations += TEXT("\n");
+	}
+
+	if (!TextureArrayDataPins.IsEmpty())
+	{
+		OutputDeclarations += TEXT("/*** OUTPUT TEXTURE 2D ARRAY DATA FUNCTIONS ***/\n\n");
+
+		const bool bMultiPin = TextureArrayDataPins.Num() > 1;
+
+		if (bMultiPin)
+		{
+			OutputDeclarations += TEXT("// Valid pins: ") + FString::Join(TextureArrayDataPins, TEXT(", ")) + TEXT("\n\n");
+		}
+
+		OutputDeclarations += FString::Format(TEXT(
+			"uint {0}_GetNumData();\n"
+			"// NumElements: Size in XY, ArraySize in Z.\n"
+			"uint3 {0}_GetNumElements(uint DataIndex);\n"
+			"uint2 {0}_GetSize(uint DataIndex);\n"
+			"uint {0}_GetArraySize(uint DataIndex);\n"
+			"float2 {0}_GetTexCoords(uint DataIndex, float3 WorldPos);\n"
+			"float2 {0}_GetTexelSize(uint DataIndex);\n"
+			"float2 {0}_GetTexelSizeWorld(uint DataIndex);\n"
+			"float4x4 {0}_GetTransform(uint DataIndex);\n"
+			"uint {0}_GetNumMips(uint DataIndex);\n"
+			"void {0}_Store(uint DataIndex, uint2 ElementIndex, uint SliceIndex, float4 Value);\n"),
+			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureArrayDataPins[0] });
 
 		OutputDeclarations += TEXT("\n");
 	}
@@ -791,6 +872,7 @@ void UPCGCustomHLSLSettings::UpdateHelperDeclarations()
 		{
 			TArray<FString> DataCollectionPinNames;
 			TArray<FString> TextureDataPinNames;
+			TArray<FString> TextureArrayDataPinNames;
 
 			for (const FPCGPinProperties& Properties : InputPinProperties())
 			{
@@ -802,6 +884,11 @@ void UPCGCustomHLSLSettings::UpdateHelperDeclarations()
 				if (!!(Properties.AllowedTypes & EPCGDataType::BaseTexture))
 				{
 					TextureDataPinNames.Add(Properties.Label.ToString());
+				}
+
+				if (!!(Properties.AllowedTypes & FPCGDataTypeInfoTexture2DArray::AsId()))
+				{
+					TextureArrayDataPinNames.Add(Properties.Label.ToString());
 				}
 			}
 
@@ -815,6 +902,11 @@ void UPCGCustomHLSLSettings::UpdateHelperDeclarations()
 				if (!!(Properties.AllowedTypes & EPCGDataType::BaseTexture))
 				{
 					TextureDataPinNames.Add(Properties.Label.ToString());
+				}
+
+				if (!!(Properties.AllowedTypes & FPCGDataTypeInfoTexture2DArray::AsId()))
+				{
+					TextureArrayDataPinNames.Add(Properties.Label.ToString());
 				}
 			}
 
@@ -850,6 +942,24 @@ void UPCGCustomHLSLSettings::UpdateHelperDeclarations()
 				HelperDeclarations += FString::Format(
 					TEXT("bool {0}_GetThreadData(uint ThreadIndex, out uint OutDataIndex, out uint2 OutElementIndex);\n"),
 					{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureDataPinNames[0] });
+
+				HelperDeclarations += TEXT("\n");
+			}
+
+			if (!TextureArrayDataPinNames.IsEmpty())
+			{
+				HelperDeclarations += TEXT("\n// Returns false if thread has no data to operate on.\n");
+
+				const bool bMultiPin = TextureArrayDataPinNames.Num() > 1;
+
+				if (bMultiPin)
+				{
+					HelperDeclarations += TEXT("// Valid pins: ") + FString::Join(TextureArrayDataPinNames, TEXT(", ")) + TEXT("\n");
+				}
+
+				HelperDeclarations += FString::Format(
+					TEXT("bool {0}_GetThreadData(uint ThreadIndex, out uint OutDataIndex, out uint3 OutElementIndex);\n"),
+					{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : TextureArrayDataPinNames[0] });
 
 				HelperDeclarations += TEXT("\n");
 			}
@@ -938,12 +1048,10 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 			}
 		}
 
-		if (!!(Properties.AllowedTypes & EPCGDataType::Landscape))
+		// Enforce single data on pin types that don't support a dynamic number of data.
+		if (Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoLandscape::AsId()) || Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
 		{
-			// Don't allow multiple data on this pin because we do not support a dynamic number of landscapes bound to a
-			// compute kernel.
 			Properties.bAllowMultipleData = false;
-
 			Properties.bAllowEditMultipleData = false;
 		}
 		else
@@ -992,16 +1100,29 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 			Properties.bShowPropertiesGPU = !IsTextureKernel();
 		}
 
-		if (!!(Properties.AllowedTypes & EPCGDataType::BaseTexture))
+		// Enforce single data on pin types that don't support a dynamic number of data.
+		if (Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoBaseTexture2D::AsId()))
 		{
-			// Texture outputs are single-data for now.
 			Properties.bAllowMultipleData = false;
 			Properties.bAllowEditMultipleData = false;
+			Properties.PropertiesGPU.bShowTexturePinSettings = true;
+
+			// Don't show texture array settings for non-array textures.
+			Properties.PropertiesGPU.bShowTextureArrayPinSettings = false;
+		}
+		else if (Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
+		{
+			Properties.bAllowMultipleData = false;
+			Properties.bAllowEditMultipleData = false;
+			Properties.PropertiesGPU.bShowTextureArrayPinSettings = true;
+
+			// Also show normal texture settings for texture arrays.
 			Properties.PropertiesGPU.bShowTexturePinSettings = true;
 		}
 		else
 		{
 			Properties.PropertiesGPU.bShowTexturePinSettings = false;
+			Properties.PropertiesGPU.bShowTextureArrayPinSettings = false;
 		}
 
 		Properties.PropertiesGPU.bAllowEditInitMode = !bInitModeDrivenByKernel;

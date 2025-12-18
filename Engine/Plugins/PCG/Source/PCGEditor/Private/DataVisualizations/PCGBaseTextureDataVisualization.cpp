@@ -13,17 +13,11 @@
 #include "Engine/Texture.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
-namespace PCGBaseTextureVisualizationConstants
-{
-	static const FSoftObjectPath PlaneMeshPath(TEXT("/Engine/BasicShapes/Plane.Plane"));
-	static const FSoftObjectPath DebugMaterialPath(TEXT("Material'/PCG/DebugObjects/PCG_DebugMaterialTexture.PCG_DebugMaterialTexture'"));
-}
-
 TArray<TSharedPtr<FStreamableHandle>> FPCGBaseTextureDataVisualization::LoadRequiredResources(const UPCGData* Data) const
 {
 	TArray<TSharedPtr<FStreamableHandle>> LoadHandles;
-	LoadHandles.Add(UAssetManager::GetStreamableManager().RequestAsyncLoad(PCGBaseTextureVisualizationConstants::PlaneMeshPath, nullptr));
-	LoadHandles.Add(UAssetManager::GetStreamableManager().RequestAsyncLoad(PCGBaseTextureVisualizationConstants::DebugMaterialPath, nullptr));
+	LoadHandles.Add(UAssetManager::GetStreamableManager().RequestAsyncLoad(PCGTextureVisualizationConstants::PlaneMeshPath, nullptr));
+	LoadHandles.Add(UAssetManager::GetStreamableManager().RequestAsyncLoad(PCGTextureVisualizationConstants::DebugMaterialPath, nullptr));
 
 	return LoadHandles;
 }
@@ -57,7 +51,12 @@ FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const 
 		}
 		else if (WeakData->GetTextureResourceType() == EPCGTextureResourceType::ExportedTexture)
 		{
-			Texture = UPCGVisualizationTexture2D::Create(WeakData);
+			FPCGVisualizationTexture2DParams VisParams;
+			VisParams.TextureRHI = WeakData->GetTextureRHI();
+			VisParams.Resolution = WeakData->GetTextureSize();
+			VisParams.SliceIndex = WeakData->GetTextureSlice();
+
+			Texture = UPCGVisualizationTexture2D::Create(VisParams);
 			InOutParams.ManagedResources.Add(Texture);
 		}
 		else

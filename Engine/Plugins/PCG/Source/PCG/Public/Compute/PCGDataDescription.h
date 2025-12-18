@@ -191,6 +191,15 @@ public:
 	bool IsAttributeAllocated(const FPCGKernelAttributeDesc& InAttributeDesc) const { return IsAttributeAllocated(InAttributeDesc.GetAttributeId()); }
 	PCG_API bool IsAttributeAllocated(int32 InAttributeId) const;
 
+	uint16 GetTextureArraySize() const { return TextureArraySize; }
+	void SetTextureArraySize(uint16 InTextureArraySize) { TextureArraySize = InTextureArraySize; }
+
+	const FTransform& GetTextureTransform() const { return TextureTransform; }
+	void SetTextureTransform(const FTransform& InTransform) { TextureTransform = InTransform; }
+
+	// There's no store shader function to write to particular mips so we always generate textures with 1 mip for now.
+	const int32 GetTextureNumMips() const { return 1; }
+
 	TConstArrayView<int32> GetTagStringKeys() const { return MakeConstArrayView(TagStringKeys); }
 	TArrayView<int32> GetTagStringKeysMutable();
 	void SetTagStringKeys(TConstArrayView<int32> InTagStringKeys) { TagStringKeys = InTagStringKeys; }
@@ -220,6 +229,8 @@ private:
 	/** Texture format used to create a render target UAV from this data. If this description represents a CPU texture data, then this format will be a narrowed conversion from its EPixelFormat. */
 	EPCGRenderTargetFormat RenderTargetFormat = EPCGRenderTargetFormat::RGBA16f;
 	EPCGTextureFilter TextureFilter = EPCGTextureFilter::Bilinear;
+	FTransform TextureTransform = FTransform::Identity;
+	uint16 TextureArraySize = 0;
 };
 
 /** Data description for a data collection (FPCGDataCollection). */
@@ -261,6 +272,10 @@ struct FPCGDataCollectionDesc
 	PCG_API void SetRenderTargetFormatForAllData(EPCGRenderTargetFormat InRenderTargetFormat);
 
 	PCG_API void SetTextureFilterForAllData(EPCGTextureFilter InTextureFilter);
+
+	PCG_API void SetTextureArraySizeForAllData(uint16 InTextureArraySize);
+
+	PCG_API void SetTextureTransformForAllData(const FTransform& InTransform);
 
 private:
 	FPCGDataCollectionDesc() = default;

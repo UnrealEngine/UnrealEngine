@@ -13,6 +13,7 @@
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
 #include "Compute/Packing/PCGDataCollectionPacking.h"
+#include "Data/PCGTexture2DArrayData.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Helpers/PCGSettingsHelpers.h"
 
@@ -256,6 +257,8 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 
 	const FPCGPinPropertiesGPUStruct& Props = OutputPinProps.PropertiesGPU;
 
+	const int32 MaximumOutputDataCount = PCGComputeHelpers::GetMaxOutputDataCount(OutputPinProps.AllowedTypes);
+
 	if (Props.InitializationMode == EPCGPinInitMode::FromInputPins)
 	{
 		TArray<FName> InitPins;
@@ -411,16 +414,23 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 
 					DataDesc.SetTagStringKeys(InputDataDesc.GetTagStringKeys());
 					DataDesc.AllocateProperties(InputDataDesc.GetAllocatedProperties());
+
+					if (OutPinDesc->GetDataDescriptions().Num() >= MaximumOutputDataCount)
+					{
+						break;
+					}
 				}
 			}
 			// Take pairs of datas, where the pairs are given by each data of each pin to each data of every other pin.
 			else if (Props.DataMultiplicity == EPCGDataMultiplicity::CartesianProduct)
 			{
-				for (int InputPinIndex = 0; InputPinIndex < NumInitPins; ++InputPinIndex)
+				bool bDone = false;
+
+				for (int InputPinIndex = 0; InputPinIndex < NumInitPins && !bDone; ++InputPinIndex)
 				{
 					const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InputDescs[InputPinIndex];
 
-					for (int OtherInputPinIndex = InputPinIndex + 1; OtherInputPinIndex < NumInitPins; ++OtherInputPinIndex)
+					for (int OtherInputPinIndex = InputPinIndex + 1; OtherInputPinIndex < NumInitPins && !bDone; ++OtherInputPinIndex)
 					{
 						const TSharedPtr<const FPCGDataCollectionDesc> OtherInputDesc = InputDescs[OtherInputPinIndex];
 
@@ -475,6 +485,17 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 								}
 
 								DataDesc.AllocateProperties(InputDataDesc.GetAllocatedProperties() | OtherInputDataDesc.GetAllocatedProperties());
+
+								bDone = OutPinDesc->GetDataDescriptions().Num() >= MaximumOutputDataCount;
+								if (bDone)
+								{
+									break;
+								}
+							}
+
+							if (bDone)
+							{
+								break;
 							}
 						}
 					}
@@ -500,7 +521,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 					MaxDataCount = FMath::Max(MaxDataCount, DataCount);
 				}
 
-				AddDataPairwise(MaxDataCount);
+				AddDataPairwise(FMath::Min(MaxDataCount, MaximumOutputDataCount));
 			}
 			else
 			{
@@ -509,7 +530,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 		}
 		else if (Props.DataCountMode == EPCGDataCountMode::Fixed)
 		{
-			AddDataPairwise(Props.DataCount);
+			AddDataPairwise(FMath::Min(Props.DataCount, MaximumOutputDataCount));
 		}
 		else
 		{
@@ -523,9 +544,10 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 			Desc.ScaleElementCount(Multiplier);
 		}
 
-		if (OutputPinProps.AllowedTypes.IsChildOf(EPCGDataType::BaseTexture))
+		if (OutputPinProps.AllowedTypes.IsChildOf(EPCGDataType::BaseTexture) || OutputPinProps.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
 		{
 			// This code assumes texture output pins are single data.
+			ensure(MaximumOutputDataCount == 1);
 			const FPCGDataDesc* InputDesc = (!InputDescs.IsEmpty() && InputDescs[0] && !InputDescs[0]->GetDataDescriptions().IsEmpty()) ? &InputDescs[0]->GetDataDescriptions()[0] : nullptr;
 
 			if (OutputPinProps.PropertiesGPU.TextureFormatInheritanceMode == EPCGPropertyInheritanceMode::FromInput && InputDesc)
@@ -545,21 +567,60 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 			{
 				OutPinDesc->SetTextureFilterForAllData(OutputPinProps.PropertiesGPU.TextureFilter);
 			}
+
+			if (OutputPinProps.PropertiesGPU.TextureArraySizeInheritanceMode == EPCGPropertyInheritanceMode::FromInput && InputDesc)
+			{
+				OutPinDesc->SetTextureArraySizeForAllData(InputDesc->GetTextureArraySize());
+			}
+			else
+			{
+				OutPinDesc->SetTextureArraySizeForAllData(OutputPinProps.PropertiesGPU.TextureArraySize);
+			}
+
+			if (OutputPinProps.PropertiesGPU.TextureTransformInheritanceMode == EPCGPropertyInheritanceMode::FromInput && InputDesc)
+			{
+				OutPinDesc->SetTextureTransformForAllData(InputDesc->GetTextureTransform());
+			}
+			else if (!OutputPinProps.PropertiesGPU.bInitializeTextureTransformFromGenerationVolume && OutputPinProps.PropertiesGPU.TextureTransformInheritanceMode == EPCGPropertyInheritanceMode::Custom)
+			{
+				OutPinDesc->SetTextureTransformForAllData(OutputPinProps.PropertiesGPU.TextureTransform);
+			}
+			else
+			{
+				TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
+				if (FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr)
+				{
+					const FBox OriginalLocalBounds = Context->ExecutionSource->GetExecutionState().GetOriginalLocalSpaceBounds();
+					FTransform Transform = Context->ExecutionSource->GetExecutionState().GetOriginalTransform();
+					Transform.SetScale3D(Transform.GetScale3D() * 0.5 * (OriginalLocalBounds.Max - OriginalLocalBounds.Min));
+					OutPinDesc->SetTextureTransformForAllData(Transform);
+				}
+			}
 		}
 	}
 	else if (Props.InitializationMode == EPCGPinInitMode::Custom)
 	{
-		for (int I = 0; I < Props.DataCount; ++I)
+		TArray<FPCGDataDesc>& DataDescriptions = OutPinDesc->GetDataDescriptionsMutable();
+
+		const int32 DataCount = FMath::Min(Props.DataCount, MaximumOutputDataCount);
+
+		for (int I = 0; I < DataCount; ++I)
 		{
+			FPCGDataDesc* DataDesc = nullptr;
+
 			const EPCGElementDimension ElementDimension = PCGComputeHelpers::GetElementDimension(OutputPinProps.AllowedTypes);
 
 			if (ElementDimension == EPCGElementDimension::One)
 			{
-				OutPinDesc->GetDataDescriptionsMutable().Emplace(OutputPinProps.AllowedTypes, Props.ElementCount);
+				DataDesc = &OutPinDesc->GetDataDescriptionsMutable().Emplace_GetRef(OutputPinProps.AllowedTypes, Props.ElementCount);
 			}
 			else if (ElementDimension == EPCGElementDimension::Two)
 			{
-				OutPinDesc->GetDataDescriptionsMutable().Emplace(OutputPinProps.AllowedTypes, Props.NumElements2D);
+				DataDesc = &OutPinDesc->GetDataDescriptionsMutable().Emplace_GetRef(OutputPinProps.AllowedTypes, Props.NumElements2D);
+			}
+			else if (ElementDimension == EPCGElementDimension::Three && OutputPinProps.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
+			{
+				DataDesc = &OutPinDesc->GetDataDescriptionsMutable().Emplace_GetRef(OutputPinProps.AllowedTypes, FIntVector3(Props.NumElements2D.X, Props.NumElements2D.Y, Props.TextureArraySize));
 			}
 			else
 			{
@@ -568,10 +629,27 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 			}
 		}
 
-		if (OutputPinProps.AllowedTypes.IsChildOf(EPCGDataType::BaseTexture))
+		if (OutputPinProps.AllowedTypes.IsChildOf(EPCGDataType::BaseTexture) || OutputPinProps.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
 		{
 			OutPinDesc->SetRenderTargetFormatForAllData(OutputPinProps.PropertiesGPU.TextureFormat);
 			OutPinDesc->SetTextureFilterForAllData(OutputPinProps.PropertiesGPU.TextureFilter);
+			OutPinDesc->SetTextureArraySizeForAllData(OutputPinProps.PropertiesGPU.TextureArraySize);
+
+			if (OutputPinProps.PropertiesGPU.bInitializeTextureTransformFromGenerationVolume)
+			{
+				TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
+				if (FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr)
+				{
+					const FBox OriginalLocalBounds = Context->ExecutionSource->GetExecutionState().GetOriginalLocalSpaceBounds();
+					FTransform Transform = Context->ExecutionSource->GetExecutionState().GetOriginalTransform();
+					Transform.SetScale3D(Transform.GetScale3D() * 0.5 * (OriginalLocalBounds.Max - OriginalLocalBounds.Min));
+					OutPinDesc->SetTextureTransformForAllData(Transform);
+				}
+			}
+			else
+			{
+				OutPinDesc->SetTextureTransformForAllData(OutputPinProps.PropertiesGPU.TextureTransform);
+			}
 		}
 	}
 	else

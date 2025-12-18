@@ -7,6 +7,7 @@
 #include "PCGModule.h"
 #include "Components/PCGProceduralISMComponent.h"
 #include "Compute/PCGComputeCommon.h"
+#include "Data/PCGTexture2DArrayData.h"
 #include "Data/PCGTextureData.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/DataInterfaces/PCGDataCollectionDataInterface.h"
@@ -812,9 +813,13 @@ void FPCGComputeGraphElement::ExecuteDebugDraw(FPCGComputeGraphContext* InContex
 
 			DataToDisplay = Readback.TaggedData.Data.Get();
 		}
-		else if (const UPCGTextureData* Data = Cast<UPCGTextureData>(DataToDebug.Data.Get()))
+		else if (Cast<UPCGTextureData>(DataToDebug.Data.Get()))
 		{
 			DataToDisplay = DataToDebug.DataPendingInit;
+		}
+		else if (Cast<UPCGTexture2DArrayData>(DataToDebug.Data.Get()))
+		{
+			DataToDisplay = DataToDebug.Data;
 		}
 
 		AllDataToDebug.RemoveAtSwap(Index);
@@ -855,12 +860,20 @@ void FPCGComputeGraphElement::StoreDataForInspection(FPCGComputeGraphContext* In
 				TaggedData.Tags.Append(DataToInspect.Tags);
 				DataCollection.TaggedData.Add(TaggedData);
 			}
-			else if (const UPCGTextureData* TextureData = Cast<UPCGTextureData>(DataToInspect.Data.Get()))
+			else if (Cast<UPCGTextureData>(DataToInspect.Data.Get()))
 			{
 				const bool bReadbackTextureDataOnInspect = CVarReadbackTextureDataOnInspect.GetValueOnGameThread();
 
 				FPCGTaggedData TaggedData;
 				TaggedData.Data = bReadbackTextureDataOnInspect ? DataToInspect.DataPendingInit : DataToInspect.Data;
+				TaggedData.Pin = DataToInspect.PinLabel;
+				TaggedData.Tags = DataToInspect.Tags;
+				DataCollection.TaggedData.Add(TaggedData);
+			}
+			else if (Cast<UPCGTexture2DArrayData>(DataToInspect.Data.Get()))
+			{
+				FPCGTaggedData TaggedData;
+				TaggedData.Data = DataToInspect.Data;
 				TaggedData.Pin = DataToInspect.PinLabel;
 				TaggedData.Tags = DataToInspect.Tags;
 				DataCollection.TaggedData.Add(TaggedData);

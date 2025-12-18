@@ -837,4 +837,20 @@ private:
 
 #endif // PCG_EXECUTION_CACHE_VALIDATION_ENABLED
 
+UENUM()
+enum class EPCGTextureResourceType : uint8
+{
+	TextureObject UMETA(ToolTip = "UObject texture such as UTexture2D or UTextureRenderTarget2D."),
+	ExportedTexture UMETA(ToolTip = "Texture handle exported from a texture on the GPU."),
+	Invalid UMETA(Hidden)
+};
+
+/** Method used to determine the value for a sample based on the value of nearby texels. */
+UENUM(BlueprintType)
+enum class EPCGTextureFilter : uint8
+{
+	Point UMETA(Tooltip="Takes the value of whatever texel the sample lands in."),
+	Bilinear UMETA(Tooltip="Bilinearly interpolates the values of the four nearest texels to the sample location.")
+};
+
 #undef UE_API

@@ -6,6 +6,7 @@
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Packing/PCGDataCollectionPacking.h"
 #include "Data/PCGBasePointData.h"
+#include "Data/PCGTexture2DArrayData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
@@ -259,10 +260,20 @@ FPCGDataDesc::FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBin
 	ElementCount = PCGComputeHelpers::GetElementCount(InTaggedData.Data);
 	ElementDimension = PCGComputeHelpers::GetElementDimension(InTaggedData.Data);
 
+	// @todo_pcg: Implement a way for a UPCGData to generate its data description.
+	if (const UPCGTexture2DArrayData* Texture2DArrayData = Cast<UPCGTexture2DArrayData>(InTaggedData.Data))
+	{
+		SetTextureArraySize(Texture2DArrayData->GetArraySize());
+		SetRenderTargetFormat(PCGComputeHelpers::GetPCGRenderTargetFormatFromPixelFormat(Texture2DArrayData->GetFormat()));
+		SetTextureFilter(Texture2DArrayData->GetFilter());
+		SetTextureTransform(Texture2DArrayData->GetTransform());
+	}
+
 	if (const UPCGBaseTextureData* TextureData = Cast<UPCGBaseTextureData>(InTaggedData.Data))
 	{
 		SetTextureFilter(TextureData->Filter);
 		SetRenderTargetFormat(PCGComputeHelpers::GetPCGRenderTargetFormatFromPixelFormat(TextureData->GetTextureFormat()));
+		SetTextureTransform(TextureData->GetTransform());
 	}
 
 	TagStringKeys.Reserve(InTaggedData.Tags.Num());
@@ -788,6 +799,22 @@ void FPCGDataCollectionDesc::SetTextureFilterForAllData(EPCGTextureFilter InText
 	for (FPCGDataDesc& DataDesc : DataDescs)
 	{
 		DataDesc.SetTextureFilter(InTextureFilter);
+	}
+}
+
+void FPCGDataCollectionDesc::SetTextureArraySizeForAllData(uint16 InTextureArraySize)
+{
+	for (FPCGDataDesc& DataDesc : DataDescs)
+	{
+		DataDesc.SetTextureArraySize(InTextureArraySize);
+	}
+}
+
+void FPCGDataCollectionDesc::SetTextureTransformForAllData(const FTransform& InTransform)
+{
+	for (FPCGDataDesc& DataDesc : DataDescs)
+	{
+		DataDesc.SetTextureTransform(InTransform);
 	}
 }
 

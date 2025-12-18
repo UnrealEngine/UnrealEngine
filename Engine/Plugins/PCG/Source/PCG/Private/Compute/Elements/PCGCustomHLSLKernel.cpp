@@ -10,6 +10,7 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
 #include "Compute/DataInterfaces/Elements/PCGCustomHLSLDataInterface.h"
+#include "Data/PCGTexture2DArrayData.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 
 #include "ComputeFramework/ComputeSource.h"
@@ -289,7 +290,22 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 		// Generators always produce a single texture data with known size.
 		OutDataDesc->GetDataDescriptionsMutable().Emplace(EPCGDataType::BaseTexture, FIntVector4(NumElementsX, NumElementsY, 0, 0));
 		OutDataDesc->SetRenderTargetFormatForAllData(TextureFormat);
-		OutDataDesc->SetTextureFilterForAllData(TextureFilter);
+
+		if (CustomHLSLSettings->bOverrideTextureTransform)
+		{
+			OutDataDesc->SetTextureTransformForAllData(CustomHLSLSettings->TextureTransform);
+		}
+		else
+		{
+			TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
+			if (FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr)
+			{
+				const FBox OriginalLocalBounds = Context->ExecutionSource->GetExecutionState().GetOriginalLocalSpaceBounds();
+				FTransform Transform = Context->ExecutionSource->GetExecutionState().GetOriginalTransform();
+				Transform.SetScale3D(Transform.GetScale3D() * 0.5 * (OriginalLocalBounds.Max - OriginalLocalBounds.Min));
+				OutDataDesc->SetTextureTransformForAllData(Transform);
+			}
+		}
 	}
 	else
 	{
@@ -868,7 +884,7 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 
 			InitializeKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::InitializeFunctionKeyword);
 		}
-		else if (!!(PinProps.AllowedTypes & EPCGDataType::BaseTexture))
+		else if (!!(PinProps.AllowedTypes & EPCGDataType::BaseTexture) || PinProps.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
 		{
 			InitializeKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::StoreFunctionKeyword);
 		}

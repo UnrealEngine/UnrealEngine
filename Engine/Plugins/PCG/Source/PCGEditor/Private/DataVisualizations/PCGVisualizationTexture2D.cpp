@@ -2,8 +2,6 @@
 
 #include "DataVisualizations/PCGVisualizationTexture2D.h"
 
-#include "Data/PCGTextureData.h"
-
 #include "RHIStaticStates.h"
 #include "RenderCaptureInterface.h"
 #include "TextureResource.h"
@@ -72,10 +70,9 @@ void FPCGVisualizationTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList
 
 	FRHICommandListImmediate& RHICmdList = RHICmdListBase.GetAsImmediate();
 
-	const UPCGBaseTextureData* TextureData = Owner->GetTextureData();
-	FTextureRHIRef SourceTextureRHI = TextureData ? TextureData->GetTextureRHI() : nullptr;
+	FTextureRHIRef SourceTextureRHI = Owner->GetTextureRHI();
 
-	if (TextureData && SourceTextureRHI.IsValid())
+	if (SourceTextureRHI.IsValid())
 	{
 		RenderCaptureInterface::FScopedCapture RenderCapture(PCGVisTexture2DHelpers::GTriggerGPUCaptureDispatches > 0, &RHICmdList, TEXT("FPCGVisualizationTextureResource::InitRHI::CopySource"));
 		PCGVisTexture2DHelpers::GTriggerGPUCaptureDispatches = FMath::Max(PCGVisTexture2DHelpers::GTriggerGPUCaptureDispatches - 1, 0);
@@ -97,7 +94,7 @@ void FPCGVisualizationTexture2DResource::InitRHI(FRHICommandListBase& RHICmdList
 
 		// Copy the source texture.
 		FRHICopyTextureInfo CopyInfo;
-		CopyInfo.SourceSliceIndex = TextureData->GetTextureSlice();
+		CopyInfo.SourceSliceIndex = Owner->GetSliceIndex();
 		RHICmdList.CopyTexture(SourceTextureRHI, TextureRHI, CopyInfo);
 
 		RHICmdList.Transition(FRHITransitionInfo(TextureRHI, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
@@ -131,26 +128,38 @@ FTextureResource* UPCGVisualizationTexture2D::CreateResource()
 
 float UPCGVisualizationTexture2D::GetSurfaceWidth() const
 {
-	return TextureData.Get() ? TextureData.Get()->GetTextureSize().X : 1u;
+	return Resolution.X;
 }
 
 float UPCGVisualizationTexture2D::GetSurfaceHeight() const
 {
-	return TextureData.Get() ? TextureData.Get()->GetTextureSize().Y : 1u;
+	return Resolution.Y;
 }
 
-void UPCGVisualizationTexture2D::Init(TWeakObjectPtr<const UPCGBaseTextureData> InTextureData)
+FTextureRHIRef UPCGVisualizationTexture2D::GetTextureRHI() const
 {
-	TextureData = InTextureData;
+	return TextureRHI;
+}
+
+uint16 UPCGVisualizationTexture2D::GetSliceIndex() const
+{
+	return SliceIndex;
+}
+
+void UPCGVisualizationTexture2D::Init(const FPCGVisualizationTexture2DParams& InParams)
+{
+	TextureRHI = InParams.TextureRHI;
+	Resolution = InParams.Resolution;
+	SliceIndex = InParams.SliceIndex;
 
 	UpdateResource();
 }
 
-UPCGVisualizationTexture2D* UPCGVisualizationTexture2D::Create(TWeakObjectPtr<const UPCGBaseTextureData> InTextureData)
+UPCGVisualizationTexture2D* UPCGVisualizationTexture2D::Create(const FPCGVisualizationTexture2DParams& InParams)
 {
 	UPCGVisualizationTexture2D* NewTexture = NewObject<UPCGVisualizationTexture2D>(GetTransientPackage(), NAME_None, RF_Transient);
 
-	NewTexture->Init(InTextureData);
+	NewTexture->Init(InParams);
 
 	return NewTexture;
 }

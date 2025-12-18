@@ -104,6 +104,9 @@ namespace PCGComputeHelpers
 	EPCGElementDimension GetElementDimension(const UPCGData* InData);
 	EPCGElementDimension GetElementDimension(const FPCGDataTypeIdentifier& InDataType);
 
+	/** Maximum number of data that a GPU node pin of the given type can receive/emit. */
+	int32 GetMaxOutputDataCount(const FPCGDataTypeIdentifier& InDataType);
+
 	/** PCG data types supported in GPU node inputs. */
 	const TArray<FPCGDataTypeIdentifier>& GetAllowedInputTypesList();
 

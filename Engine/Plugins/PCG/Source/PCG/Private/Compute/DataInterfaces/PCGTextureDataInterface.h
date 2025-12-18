@@ -4,6 +4,7 @@
 
 #include "Compute/PCGDataDescription.h"
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
+#include "Compute/DataInterfaces/PCGTextureInfo.h"
 #include "Data/PCGTextureData.h"
 
 #include "RHIResources.h"
@@ -24,29 +25,6 @@ namespace PCGTextureDataInterfaceConstants
 	constexpr uint32 MAX_NUM_SRV_BINDINGS = 8;
 	constexpr uint32 MAX_NUM_UAV_BINDINGS = 1;
 }
-
-struct FPCGTextureBindingInfo
-{
-	explicit FPCGTextureBindingInfo(const UPCGBaseTextureData* InTextureData);
-	FPCGTextureBindingInfo(const FPCGDataDesc& InDataDesc, const FTransform& InTransform);
-	bool operator==(const FPCGTextureBindingInfo& Other) const;
-	bool IsValid() const;
-
-	EPCGTextureResourceType ResourceType = EPCGTextureResourceType::TextureObject;
-	FTextureRHIRef Texture = nullptr;
-	TRefCountPtr<IPooledRenderTarget> ExportedTexture = nullptr;
-	FIntPoint Size = FIntPoint::ZeroValue;
-	ETextureDimension Dimension = ETextureDimension::Texture2D;
-	EPixelFormat Format = EPixelFormat::PF_Unknown;
-	EPCGTextureFilter Filter = EPCGTextureFilter::Bilinear;
-	FTransform Transform = FTransform::Identity;
-};
-
-struct FPCGTextureInfo
-{
-	int BindingIndex = 0;
-	int SliceIndex = 0;
-};
 
 /** Data Interface allowing sampling of a texture. */
 UCLASS(ClassGroup = (Procedural))
