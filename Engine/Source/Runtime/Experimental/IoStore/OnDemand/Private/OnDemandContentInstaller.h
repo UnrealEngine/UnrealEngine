@@ -180,12 +180,11 @@ class FOnDemandContentInstaller
 			Variant.Emplace<FFlushLastAccess>(MoveTemp(Args), MoveTemp(OnCompleted));
 		}
 
-		bool				IsCancelled() const			{ return bCancelled; }
+		bool				IsCancelled() const			{ return bCancelled.load(std::memory_order_relaxed); }
 		bool				TryCancel()
 		{ 
-			bool bPrev = bCancelled;
-			bCancelled = true;
-			return bPrev == false;
+			bool bExpected = false; 
+			return bCancelled.compare_exchange_strong(bExpected, true);
 		}
 		bool				IsOk() const				{ return !IsCancelled() && !Result.HasError(); }
 		FString				GetErrorString() const		{ return IsOk() ? TEXT("Ok") : IsCancelled() ? TEXT("Cancelled") : LexToString(Result.GetError()); }
@@ -216,7 +215,7 @@ class FOnDemandContentInstaller
 		int32						Priority = 0;
 		uint64						StartTimeCycles = FPlatformTime::Cycles64();
 		FResult						Result = MakeValue();
-		bool						bCancelled = false;
+		std::atomic_bool			bCancelled{ false };
 		FRequestVariant				Variant;
 	};
 

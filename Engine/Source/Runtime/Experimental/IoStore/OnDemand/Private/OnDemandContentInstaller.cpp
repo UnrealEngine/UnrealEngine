@@ -1786,6 +1786,30 @@ void FOnDemandContentInstaller::Shutdown()
 		}
 	}
 
+	// Need special handling to cancel install requests
+	InstallerPipe.Launch(TEXT("OnDemandContentInstallerShutdown"),
+		[this]
+		{
+			TUniqueLock Lock(Mutex);
+			for (FRequest* Request : RunningRequests)
+			{
+				if (Request->IsInstall() == false)
+				{
+					continue;
+				}
+
+				FRequest::FInstall& Install = Request->AsInstall();
+
+				if (Install.bHttpRequestsIssued)
+				{
+					int32 NumCancelled = 0;
+					TryCancelHttpRequestsForInstallRequest(Install, NumCancelled);
+					UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Cancelled %d HTTP request(s) due to install request cancellation"), NumCancelled);
+				}
+			}
+		}
+	);
+
 	// Wait for the current request(s) to finish
 	for (;;)
 	{
@@ -1801,6 +1825,7 @@ void FOnDemandContentInstaller::Shutdown()
 			TUniqueLock Lock(Mutex);
 			if (RunningRequests.IsEmpty())
 			{
+				UE_LOG(LogIoStoreOnDemand, Display, TEXT("Content installer shutdown flushed requests after %.2lf"), WaitTimeSeconds);
 				break;
 			}
 		}
