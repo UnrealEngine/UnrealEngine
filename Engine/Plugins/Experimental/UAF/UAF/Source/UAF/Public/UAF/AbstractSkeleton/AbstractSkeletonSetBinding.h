@@ -7,7 +7,7 @@
 #include "Animation/BuiltInAttributeTypes.h"
 #include "UAF/Attributes/AttributeBindingIndex.h"
 #include "UAF/Attributes/AttributeBindingData.h"
-#include "UAF/ValueRuntime/AttributeCollection.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
 
 #include "AbstractSkeletonSetBinding.generated.h"
 

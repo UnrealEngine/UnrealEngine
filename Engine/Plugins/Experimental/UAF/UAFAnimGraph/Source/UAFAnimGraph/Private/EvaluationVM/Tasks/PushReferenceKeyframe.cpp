@@ -25,10 +25,10 @@ void FAnimNextPushReferenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) con
 
 	if (VM.GetActiveNamedSet())
 	{
-		FAttributeCollectionStack Collection(VM.GetActiveNamedSet());
+		FValueBundleStack Collection(VM.GetActiveNamedSet());
 		Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local, bIsAdditive));
 
-		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));
+		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
 	}
 	else
 	{

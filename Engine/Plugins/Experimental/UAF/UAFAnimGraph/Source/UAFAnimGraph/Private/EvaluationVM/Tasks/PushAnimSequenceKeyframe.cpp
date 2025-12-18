@@ -57,7 +57,7 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 				ValueSpace = FValueSpace(EValueSpaceType::Local, bIsAdditive);
 			}
 
-			FAttributeCollectionStack Collection(VMContext.GetNamedSet());
+			FValueBundleStack Collection(VMContext.GetNamedSet());
 			Collection.InitWithValueSpace(ValueSpace);
 
 			FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, VMContext, Collection, bUseRawData);
@@ -76,7 +76,7 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 						// This attribute is present within the current named set
 
 						FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FTransformAnimationAttribute>();
-						TBoundValueMap<FTransformAnimationAttribute>* Map = Collection.FindSetMap<FTransformAnimationAttribute>(MappingKey);
+						TBoundValueMap<FTransformAnimationAttribute>* Map = Collection.GetBoundValueMaps().Find<FTransformAnimationAttribute>(MappingKey);
 						checkf(Map != nullptr, TEXT("This attribute exists within our named set but isn't present in the output collection"));
 
 						const FTransform RootMotionTransform = AnimSequence->ExtractRootMotion(ExtractionContext);
@@ -85,7 +85,7 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 				}
 			}
 
-			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));
+			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
 		}
 		else
 		{
@@ -128,10 +128,10 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 	{
 		if (VMContext.IsValid())
 		{
-			FAttributeCollectionStack Collection(VMContext.GetNamedSet());
+			FValueBundleStack Collection(VMContext.GetNamedSet());
 			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
-			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));
+			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
 		}
 		else
 		{

@@ -20,8 +20,8 @@
 
 namespace UE::UAF::Private
 {
-	static FAttributeCollectionStack BuildPerValueWeights(
-		const FAttributeCollection& Input,
+	static FValueBundleStack BuildPerValueWeights(
+		const FValueBundle& Input,
 		UE::UAF::FEvaluationVM& VM,
 		const FBlendSampleData* BlendData,
 		const IBlendProfileInterface* BlendProfile,
@@ -32,16 +32,17 @@ namespace UE::UAF::Private
 		UScriptStruct* FloatAttributeType = FFloatAnimationAttribute::StaticStruct();
 
 		// Build our per-value weights (only for bound values)
-		FAttributeCollectionStack PerValueWeights(VM.GetActiveNamedSet());
+		FValueBundleStack PerValueWeights(VM.GetActiveNamedSet());
+		FBoundMapCollection& PerValueWeightMaps = PerValueWeights.GetBoundValueMaps();
 
-		for (auto It = Input.CreateConstSetMapIterator(); It; ++It)
+		for (auto It = Input.GetBoundValueMaps().CreateConstIterator(); It; ++It)
 		{
 			UScriptStruct* AttributeType = It.GetAttributeType();
 
 			// Every attribute type maps to a float, our weight
 			FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(AttributeType, FloatAttributeType);
 
-			TBoundValueMap<FFloatAnimationAttribute>* SetWeights = PerValueWeights.AddSetMap<FFloatAnimationAttribute>(MappingKey);
+			TBoundValueMap<FFloatAnimationAttribute>* SetWeights = PerValueWeightMaps.Add<FFloatAnimationAttribute>(MappingKey);
 
 			if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneMap = Cast<FBoneTransformAnimationAttribute>(It.GetMap()))
 			{
@@ -113,8 +114,8 @@ namespace UE::UAF::Private
 		return PerValueWeights;
 	}
 
-	static FAttributeCollectionStack BuildPerValueWeights(
-		const FAttributeCollection& Input,
+	static FValueBundleStack BuildPerValueWeights(
+		const FValueBundle& Input,
 		UE::UAF::FEvaluationVM& VM,
 		const USkeleton* SourceSkeleton,
 		const TArray<float>& BoneMaskWeights,
@@ -127,16 +128,17 @@ namespace UE::UAF::Private
 
 		// Build our per-value weights (only for bound values)
 		// By default, the layered values are ignored unless they have weight
-		FAttributeCollectionStack PerValueWeights(VM.GetActiveNamedSet());
+		FValueBundleStack PerValueWeights(VM.GetActiveNamedSet());
+		FBoundMapCollection& PerValueWeightMaps = PerValueWeights.GetBoundValueMaps();
 
-		for (auto It = Input.CreateConstSetMapIterator(); It; ++It)
+		for (auto It = Input.GetBoundValueMaps().CreateConstIterator(); It; ++It)
 		{
 			UScriptStruct* AttributeType = It.GetAttributeType();
 
 			// Every attribute type maps to a float, our weight
 			FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(AttributeType, FloatAttributeType);
 
-			TBoundValueMap<FFloatAnimationAttribute>* SetWeights = PerValueWeights.AddSetMap<FFloatAnimationAttribute>(MappingKey);
+			TBoundValueMap<FFloatAnimationAttribute>* SetWeights = PerValueWeightMaps.Add<FFloatAnimationAttribute>(MappingKey);
 
 			if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneMap = Cast<FBoneTransformAnimationAttribute>(It.GetMap()))
 			{
@@ -255,7 +257,7 @@ void FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEval
 
 	if (VM.GetActiveNamedSet())
 	{
-		TUniquePtr<FAttributeCollection> Input;
+		TUniquePtr<FValueBundle> Input;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, Input))
 		{
 			// We have no inputs, nothing to do
@@ -264,7 +266,7 @@ void FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEval
 
 		const float BlendWeight = BlendData->GetClampedWeight();
 
-		const FAttributeCollectionStack PerValueWeights = Private::BuildPerValueWeights(*Input, VM, BlendData, BlendProfile, bPerBoneDataUsesSkeletonIndex);
+		const FValueBundleStack PerValueWeights = Private::BuildPerValueWeights(*Input, VM, BlendData, BlendProfile, bPerBoneDataUsesSkeletonIndex);
 
 		// Modify our input in place
 		Transformers::FOverwrite::Apply(VM.GetTransformerMap(), *Input, PerValueWeights, BlendWeight, *Input);
@@ -397,14 +399,14 @@ void FAnimNextBlendAddKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluation
 
 	if (VM.GetActiveNamedSet())
 	{
-		TUniquePtr<FAttributeCollection> InputB;
+		TUniquePtr<FValueBundle> InputB;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, InputB))
 		{
 			// We have no inputs, nothing to do
 			return;
 		}
 
-		TUniquePtr<FAttributeCollection> InputA;
+		TUniquePtr<FValueBundle> InputA;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, InputA))
 		{
 			// We have a single input, leave it on top of the stack
@@ -414,7 +416,7 @@ void FAnimNextBlendAddKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluation
 
 		const float BlendWeight = BlendDataA->GetClampedWeight();
 
-		const FAttributeCollectionStack PerValueWeightsA = Private::BuildPerValueWeights(*InputA, VM, BlendDataA, BlendProfile, bPerBoneDataUsesSkeletonIndex);
+		const FValueBundleStack PerValueWeightsA = Private::BuildPerValueWeights(*InputA, VM, BlendDataA, BlendProfile, bPerBoneDataUsesSkeletonIndex);
 
 		// Modify input B in place
 		// We flip A and B here because state is pushed in reversed order
@@ -551,14 +553,14 @@ void FAnimNextBlendKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluationVM&
 
 	if (VM.GetActiveNamedSet())
 	{
-		TUniquePtr<FAttributeCollection> Layer;
+		TUniquePtr<FValueBundle> Layer;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, Layer))
 		{
 			// We have no inputs, nothing to do
 			return;
 		}
 
-		TUniquePtr<FAttributeCollection> Base;
+		TUniquePtr<FValueBundle> Base;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, Base))
 		{
 			// We have a single input, leave it on top of the stack
@@ -566,7 +568,7 @@ void FAnimNextBlendKeyframePerBoneWithScaleTask::Execute(UE::UAF::FEvaluationVM&
 			return;
 		}
 
-		const FAttributeCollectionStack PerValueWeightsLayer = Private::BuildPerValueWeights(*Base, VM, SourceSkeleton, BoneMaskWeights, *BlendProfile, CurveMaskWeights, AttributeMaskWeights, ScaleFactor);
+		const FValueBundleStack PerValueWeightsLayer = Private::BuildPerValueWeights(*Base, VM, SourceSkeleton, BoneMaskWeights, *BlendProfile, CurveMaskWeights, AttributeMaskWeights, ScaleFactor);
 
 		// Apply our layer onto our base and modify it in-place
 		Transformers::FLayer::Apply(VM.GetTransformerMap(), *Base, *Layer, PerValueWeightsLayer, ScaleFactor, *Base);

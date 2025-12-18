@@ -6,7 +6,7 @@
 #include "EvaluationVM/KeyframeState.h"
 #include "TransformArrayOperations.h"
 #include "Animation/AnimationAsset.h"
-#include "UAF/ValueRuntime/AttributeCollection.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
 #include "UAF/ValueRuntime/Transformers/AdditiveSpace.h"
 #include "UAF/ValueRuntime/Transformers/BoneSpace.h"
 
@@ -46,22 +46,22 @@ void FUAFApplyAdditiveKeyframePerBoneTask::Execute(UE::UAF::FEvaluationVM& VM) c
 	if (VM.GetActiveNamedSet())
 	{
 		// Pop our top two poses, the top one being the additive pose and the second one the base
-		TUniquePtr<FAttributeCollection> AdditiveInput;
+		TUniquePtr<FValueBundle> AdditiveInput;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, AdditiveInput))
 		{
 			// We have no inputs, nothing to do
 			return;
 		}
 
-		TUniquePtr<FAttributeCollection> BaseInput;
+		TUniquePtr<FValueBundle> BaseInput;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, BaseInput))
 		{
 			// We have a single input, discard it since it must be the additive pose, either way something went wrong
 			// Push the reference pose since we'll expect a non-additive pose
-			FAttributeCollectionStack Collection(VM.GetActiveNamedSet());
+			FValueBundleStack Collection(VM.GetActiveNamedSet());
 			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
-			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));
+			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
 			UE_LOG(LogAnimation, Warning, TEXT("FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead."));
 			return;
 		}
@@ -70,10 +70,10 @@ void FUAFApplyAdditiveKeyframePerBoneTask::Execute(UE::UAF::FEvaluationVM& VM) c
 		if (!AdditiveSpace.IsAdditive())
 		{
 			// Additive input must be additive, push reference pose if not the case
-			FAttributeCollectionStack Collection(VM.GetActiveNamedSet());
+			FValueBundleStack Collection(VM.GetActiveNamedSet());
 			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
-			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));
+			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
 			UE_LOG(LogAnimation, Warning, TEXT("FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead."));
 			return;
 		}
@@ -83,16 +83,17 @@ void FUAFApplyAdditiveKeyframePerBoneTask::Execute(UE::UAF::FEvaluationVM& VM) c
 		UScriptStruct* FloatAttributeType = FFloatAnimationAttribute::StaticStruct();
 
 		// Build our per-value weights (only for bound values)
-		FAttributeCollectionStack PerValueWeights(VM.GetActiveNamedSet());
+		FValueBundleStack PerValueWeights(VM.GetActiveNamedSet());
+		FBoundMapCollection& PerValueWeightMaps = PerValueWeights.GetBoundValueMaps();
 
-		for (auto It = BaseInput->CreateConstSetMapIterator(); It; ++It)
+		for (auto It = BaseInput->GetBoundValueMaps().CreateConstIterator(); It; ++It)
 		{
 			UScriptStruct* AttributeType = It.GetAttributeType();
 
 			// Every attribute type maps to a float, our weight
 			FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(AttributeType, FloatAttributeType);
 
-			TBoundValueMap<FFloatAnimationAttribute>* SetWeights = PerValueWeights.AddSetMap<FFloatAnimationAttribute>(MappingKey);
+			TBoundValueMap<FFloatAnimationAttribute>* SetWeights = PerValueWeightMaps.Add<FFloatAnimationAttribute>(MappingKey);
 
 			if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneMap = Cast<FBoneTransformAnimationAttribute>(It.GetMap()))
 			{

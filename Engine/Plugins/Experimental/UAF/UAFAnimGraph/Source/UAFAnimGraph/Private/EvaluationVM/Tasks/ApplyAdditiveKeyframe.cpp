@@ -5,7 +5,7 @@
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/KeyframeState.h"
 #include "TransformArrayOperations.h"
-#include "UAF/ValueRuntime/AttributeCollection.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
 #include "UAF/ValueRuntime/Transformers/AdditiveSpace.h"
 #include "UAF/ValueRuntime/Transformers/BoneSpace.h"
 
@@ -34,27 +34,27 @@ void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) con
 
 	if (VM.GetActiveNamedSet())
 	{
-		TUniquePtr<FAttributeCollection> AdditiveCollection;
+		TUniquePtr<FValueBundle> AdditiveCollection;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, AdditiveCollection))
 		{
 			// We have no inputs, nothing to do
-			FAttributeCollectionStack Collection(VM.GetActiveNamedSet());
+			FValueBundleStack Collection(VM.GetActiveNamedSet());
 			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
-			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));
+			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
 			UE_LOG(LogAnimation, Warning, TEXT("FAnimNextApplyAdditiveKeyframeTask::Execute: Could not apply additive keyframe - no inputs provided. Pushing a ref pose instead."));
 			return;
 		}
 
-		TUniquePtr<FAttributeCollection> BaseCollection;
+		TUniquePtr<FValueBundle> BaseCollection;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, BaseCollection))
 		{
 			// We have a single input, discard it since it must be the additive pose, either way something went wrong
 			// Push the reference pose since we'll expect a non-additive pose
-			FAttributeCollectionStack Collection(VM.GetActiveNamedSet());
+			FValueBundleStack Collection(VM.GetActiveNamedSet());
 			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
-			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));
+			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
 			UE_LOG(LogAnimation, Warning, TEXT("FAnimNextApplyAdditiveKeyframeTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead."));
 			return;
 		}
@@ -63,10 +63,10 @@ void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) con
 		if (!AdditiveSpace.IsAdditive())
 		{
 			// Additive input must be additive, push reference pose if not the case
-			FAttributeCollectionStack Collection(VM.GetActiveNamedSet());
+			FValueBundleStack Collection(VM.GetActiveNamedSet());
 			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
-			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));
+			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
 			UE_LOG(LogAnimation, Warning, TEXT("FAnimNextApplyAdditiveKeyframeTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead."));
 			return;
 		}
@@ -184,7 +184,7 @@ float FAnimNextApplyAdditiveKeyframeTask::GetInterpolationAlpha(const UE::UAF::F
 	return FMath::Clamp(Alpha, 0.0f, 1.0f);
 }
 
-float FAnimNextApplyAdditiveKeyframeTask::GetInterpolationAlpha(const UE::UAF::FAttributeCollection& CollectionA, const UE::UAF::FAttributeCollection& CollectionB) const
+float FAnimNextApplyAdditiveKeyframeTask::GetInterpolationAlpha(const UE::UAF::FValueBundle& CollectionA, const UE::UAF::FValueBundle& CollectionB) const
 {
 	using namespace UE::UAF;
 
@@ -193,8 +193,8 @@ float FAnimNextApplyAdditiveKeyframeTask::GetInterpolationAlpha(const UE::UAF::F
 	if (AlphaSourceCurveName != NAME_None && AlphaCurveInputIndex != INDEX_NONE)
 	{
 		const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>();
-		const FAttributeCollection& AlphaCurveCollection = AlphaCurveInputIndex == 0 ? CollectionA : CollectionB;
-		if (const TBoundValueMap<FFloatAnimationAttribute>* FloatMap = AlphaCurveCollection.FindSetMap<FFloatAnimationAttribute>(MappingKey))
+		const FValueBundle& AlphaCurveCollection = AlphaCurveInputIndex == 0 ? CollectionA : CollectionB;
+		if (const TBoundValueMap<FFloatAnimationAttribute>* FloatMap = AlphaCurveCollection.GetBoundValueMaps().Find<FFloatAnimationAttribute>(MappingKey))
 		{
 			const FAttributeTypedSetPtr& TypedSet = FloatMap->GetTypedSet();
 			if (FAttributeSetIndex CurveIndex = TypedSet->FindIndex(AlphaSourceCurveName))

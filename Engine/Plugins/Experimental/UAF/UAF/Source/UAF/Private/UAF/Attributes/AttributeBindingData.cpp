@@ -336,7 +336,7 @@ namespace UE::UAF
 				FAttributeNamedSetPtr NamedSet = *NamedSetIt;
 				const FName SetName = NamedSet->GetName();
 
-				FAttributeCollectionPtr DefaultAttributeValues = MakeShared<FAttributeCollectionHeap>(NamedSet);
+				FAttributeCollectionPtr DefaultAttributeValues = MakeShared<FValueBundleHeap>(NamedSet);
 				DefaultAttributeValues->SetValueSpace(FValueSpace(EValueSpaceType::Local));
 
 				for (auto TypedSetIt = NamedSet->CreateTypedSetIterator(); TypedSetIt; ++TypedSetIt)
@@ -348,7 +348,7 @@ namespace UE::UAF
 					}
 
 					FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFrom(TypedSetIt->GetType()).To<FBoneTransformAnimationAttribute>();
-					TBoundValueMap<FBoneTransformAnimationAttribute>* DefaultValues = DefaultAttributeValues->AddSetMap<FBoneTransformAnimationAttribute>(MappingKey);
+					TBoundValueMap<FBoneTransformAnimationAttribute>* DefaultValues = DefaultAttributeValues->GetBoundValueMaps().Add<FBoneTransformAnimationAttribute>(MappingKey);
 
 					// Set every value within our map
 					const int32 NumValues = DefaultValues->Num();

@@ -12,9 +12,9 @@ namespace UE::UAF::Transformers
 
 	void FMakeAdditiveSpace::Apply(
 		const FValueTransformerMapPtr& TransformerMap,
-		const FAttributeCollection& Base,
-		const FAttributeCollection& Input,
-		FAttributeCollection& AdditiveOutput)
+		const FValueBundle& Base,
+		const FValueBundle& Input,
+		FValueBundle& AdditiveOutput)
 	{
 		// Named sets must match as it ensures that our inputs have the same sizes/shapes
 		checkf(Base.GetNamedSet() == Input.GetNamedSet(), TEXT("Base and Input collections must use the same named set"));
@@ -40,79 +40,86 @@ namespace UE::UAF::Transformers
 		AdditiveOutput.SetValueSpace(OutputSpace);
 
 		// Bound value maps
-		OuterJoinBy(
-			FValueTransformerListWithBoundMapCollectionJoinOp(),
-			[&AdditiveOutput](FRawTransformerFunc Transformer, const FBoundValueMap* BaseMap, const FBoundValueMap* InputMap)
-			{
-				if (InputMap == nullptr)
+		{
+			FBoundMapCollection& AdditiveOutputMaps = AdditiveOutput.GetBoundValueMaps();
+
+			OuterJoinBy(
+				FValueTransformerListWithBoundMapCollectionJoinOp(),
+				[&AdditiveOutputMaps](FRawTransformerFunc Transformer, const FBoundValueMap* BaseMap, const FBoundValueMap* InputMap)
 				{
-					// The base doesn't have a matching pair in our input, nothing to convert
-					return;
-				}
+					if (InputMap == nullptr)
+					{
+						// The base doesn't have a matching pair in our input, nothing to convert
+						return;
+					}
 
-				if (Transformer == nullptr)
+					if (Transformer == nullptr)
+					{
+						// No transformer was found for this value type, retain the input as-is
+						AdditiveOutputMaps.Append(InputMap->Duplicate(AdditiveOutputMaps.GetAllocator()));
+						return;
+					}
+
+					// Transform our matching pair, note that the base map might be missing
+					// If it is missing, transformer specializations should use a default value
+					FBoundValueMap* OutputMap = nullptr;
+
+					FTransformBoundValueMapFunc TypedTransformer = reinterpret_cast<FTransformBoundValueMapFunc>(Transformer);
+					(*TypedTransformer)(BaseMap, InputMap, OutputMap, AdditiveOutputMaps.GetAllocator());
+
+					checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
+					checkf(OutputMap->GetAllocator() == AdditiveOutputMaps.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
+					AdditiveOutputMaps.Append(OutputMap);
+				},
+				TransformerList->CreateBoundValueMapTransformerIterator(),
+				Base.GetBoundValueMaps().CreateConstIterator(),
+				Input.GetBoundValueMaps().CreateConstIterator());
+		}
+
+		// Unbound value maps
+		{
+			FUnboundMapCollection& AdditiveOutputMaps = AdditiveOutput.GetUnboundValueMaps();
+
+			OuterJoinBy(
+				FValueTransformerListWithUnboundMapCollectionJoinOp(),
+				[&AdditiveOutputMaps](FRawTransformerFunc Transformer, const FUnboundValueMap* BaseMap, const FUnboundValueMap* InputMap)
 				{
-					// No transformer was found for this value type, retain the input as-is
-					AdditiveOutput.AppendSetMap(InputMap->Duplicate(AdditiveOutput.GetAllocator()));
-					return;
-				}
+					if (InputMap == nullptr)
+					{
+						// The base doesn't have a matching pair in our input, nothing to convert
+						return;
+					}
 
-				// Transform our matching pair, note that the base map might be missing
-				// If it is missing, transformer specializations should use a default value
-				FBoundValueMap* OutputMap = nullptr;
+					if (Transformer == nullptr)
+					{
+						// No transformer was found for this value type, retain the input as-is
+						AdditiveOutputMaps.Append(InputMap->Duplicate(AdditiveOutputMaps.GetAllocator()));
+						return;
+					}
 
-				FTransformBoundValueMapFunc TypedTransformer = reinterpret_cast<FTransformBoundValueMapFunc>(Transformer);
-				(*TypedTransformer)(BaseMap, InputMap, OutputMap, AdditiveOutput.GetAllocator());
+					// Transform our matching pair, note that the base map might be missing
+					// If it is missing, transformer specializations should use a default value
+					FUnboundValueMap* OutputMap = nullptr;
 
-				checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
-				checkf(OutputMap->GetAllocator() == AdditiveOutput.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
-				AdditiveOutput.AppendSetMap(OutputMap);
-			},
-			TransformerList->CreateBoundValueMapTransformerIterator(),
-			Base.CreateConstSetMapIterator(),
-			Input.CreateConstSetMapIterator());
+					FTransformUnboundValueMapFunc TypedTransformer = reinterpret_cast<FTransformUnboundValueMapFunc>(Transformer);
+					(*TypedTransformer)(BaseMap, InputMap, OutputMap, AdditiveOutputMaps.GetAllocator());
 
-		// Name/value maps
-		OuterJoinBy(
-			FValueTransformerListWithUnboundMapCollectionJoinOp(),
-			[&AdditiveOutput](FRawTransformerFunc Transformer, const FUnboundValueMap* BaseMap, const FUnboundValueMap* InputMap)
-			{
-				if (InputMap == nullptr)
-				{
-					// The base doesn't have a matching pair in our input, nothing to convert
-					return;
-				}
-
-				if (Transformer == nullptr)
-				{
-					// No transformer was found for this value type, retain the input as-is
-					FUnboundValueMap* MapCopy = InputMap->Duplicate(AdditiveOutput.GetAllocator());
-					AdditiveOutput.AppendMap(MapCopy);
-					return;
-				}
-
-				// Transform our matching pair, note that the base map might be missing
-				// If it is missing, transformer specializations should use a default value
-				FUnboundValueMap* OutputMap = nullptr;
-
-				FTransformUnboundValueMapFunc TypedTransformer = reinterpret_cast<FTransformUnboundValueMapFunc>(Transformer);
-				(*TypedTransformer)(BaseMap, InputMap, OutputMap, AdditiveOutput.GetAllocator());
-
-				checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
-				checkf(OutputMap->GetAllocator() == AdditiveOutput.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
-				AdditiveOutput.AppendMap(OutputMap);
-			},
-			TransformerList->CreateUnboundValueMapTransformerIterator(),
-			Base.CreateConstMapIterator(),
-			Input.CreateConstMapIterator());
+					checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
+					checkf(OutputMap->GetAllocator() == AdditiveOutputMaps.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
+					AdditiveOutputMaps.Append(OutputMap);
+				},
+				TransformerList->CreateUnboundValueMapTransformerIterator(),
+				Base.GetUnboundValueMaps().CreateConstIterator(),
+				Input.GetUnboundValueMaps().CreateConstIterator());
+		}
 	}
 
 	void FApplyAdditiveSpace::Apply(
 		const FValueTransformerMapPtr& TransformerMap,
-		const FAttributeCollection& Base,
-		const FAttributeCollection& Additive,
+		const FValueBundle& Base,
+		const FValueBundle& Additive,
 		float AdditiveWeight,
-		FAttributeCollection& Output)
+		FValueBundle& Output)
 	{
 		const bool bIsOutputBase = &Base == &Output;
 		if (bIsOutputBase && !FAnimWeight::IsRelevant(AdditiveWeight))
@@ -122,17 +129,17 @@ namespace UE::UAF::Transformers
 		}
 
 		// Allocator is irrelevant since it will remain empty
-		FAttributeCollectionHeap EmptyCollection(Additive.GetNamedSet());
+		FValueBundleHeap EmptyCollection(Additive.GetNamedSet());
 		FApplyAdditiveSpace::Apply(TransformerMap, Base, Additive, EmptyCollection, AdditiveWeight, Output);
 	}
 
 	void FApplyAdditiveSpace::Apply(
 		const FValueTransformerMapPtr& TransformerMap,
-		const FAttributeCollection& Base,
-		const FAttributeCollection& Additive,
-		const FAttributeCollection& PerValueWeights,
+		const FValueBundle& Base,
+		const FValueBundle& Additive,
+		const FValueBundle& PerValueWeights,
 		float DefaultWeight,
-		FAttributeCollection& Output)
+		FValueBundle& Output)
 	{
 		// Named sets must match as it ensures that our inputs have the same sizes / shapes
 		checkf(Base.GetNamedSet() == Additive.GetNamedSet(), TEXT("Base and Additive collections must use the same named set"));
@@ -161,14 +168,16 @@ namespace UE::UAF::Transformers
 			// Our output collection matches one of our inputs, we'll modify it in place
 			FReallocFun OutputAllocator = Output.GetAllocator();
 
-			// Set maps
+			// Bound value maps
 			{
+				const FBoundMapCollection& PerValueWeightMaps = PerValueWeights.GetBoundValueMaps();
+
 				// Keep a list of set maps that needs to be appended to our output
 				TArray<FBoundValueMap*, TInlineAllocator<8>> PendingMaps;
 
 				OuterJoinBy(
 					FValueTransformerListWithBoundMapCollectionJoinOp(),
-					[&PerValueWeights, DefaultWeight, bIsOutputBase, FloatValueType, OutputAllocator, &PendingMaps](FRawTransformerFunc Transformer, FBoundValueMap* BaseMap, FBoundValueMap* AdditiveMap)
+					[&PerValueWeightMaps, DefaultWeight, bIsOutputBase, FloatValueType, OutputAllocator, &PendingMaps](FRawTransformerFunc Transformer, FBoundValueMap* BaseMap, FBoundValueMap* AdditiveMap)
 					{
 						if (AdditiveMap == nullptr)
 						{
@@ -220,7 +229,7 @@ namespace UE::UAF::Transformers
 
 						// We cannot join our weights because their value type differs
 						const FAttributeMappingKey MappingKey = AdditiveMap->GetMappingKey().To(FloatValueType);
-						const FBoundValueMap* PerValueWeightMap = PerValueWeights.FindSetMap(MappingKey);
+						const FBoundValueMap* PerValueWeightMap = PerValueWeightMaps.Find(MappingKey);
 
 						FTransformBoundValueMapFunc TypedTransformer = reinterpret_cast<FTransformBoundValueMapFunc>(Transformer);
 						(*TypedTransformer)(BaseMap, AdditiveMap, PerValueWeightMap, DefaultWeight, OutputMap, OutputAllocator);
@@ -235,17 +244,18 @@ namespace UE::UAF::Transformers
 					},
 					TransformerList->CreateBoundValueMapTransformerIterator(),
 					// Remove the const qualifier since we'll mutate one in place as our output
-					const_cast<FAttributeCollection&>(Base).CreateSetMapIterator(),
-					const_cast<FAttributeCollection&>(Additive).CreateSetMapIterator());
+					const_cast<FValueBundle&>(Base).GetBoundValueMaps().CreateIterator(),
+					const_cast<FValueBundle&>(Additive).GetBoundValueMaps().CreateIterator());
 
 				// Append our pending entries
+				FBoundMapCollection& OutputMaps = Output.GetBoundValueMaps();
 				for (FBoundValueMap* Map : PendingMaps)
 				{
-					Output.AddSetMap(Map);
+					OutputMaps.Add(Map);
 				}
 			}
 
-			// Name/value maps
+			// Unbound value maps
 			{
 				// Keep a list of maps that needs to be appended to our output
 				TArray<FUnboundValueMap*, TInlineAllocator<8>> PendingMaps;
@@ -342,13 +352,14 @@ namespace UE::UAF::Transformers
 					},
 					TransformerList->CreateUnboundValueMapTransformerIterator(),
 					// Remove the const qualifier since we'll mutate one in place as our output
-					const_cast<FAttributeCollection&>(Base).CreateMapIterator(),
-					const_cast<FAttributeCollection&>(Additive).CreateMapIterator());
+					const_cast<FValueBundle&>(Base).GetUnboundValueMaps().CreateIterator(),
+					const_cast<FValueBundle&>(Additive).GetUnboundValueMaps().CreateIterator());
 
 				// Append our pending entries
+				FUnboundMapCollection& OutputMaps = Output.GetUnboundValueMaps();
 				for (FUnboundValueMap* Map : PendingMaps)
 				{
-					Output.AddMap(Map);
+					OutputMaps.Add(Map);
 				}
 			}
 		}
@@ -358,99 +369,108 @@ namespace UE::UAF::Transformers
 			Output.Reset(Base.GetNamedSet());
 			Output.SetValueSpace(BaseSpace);
 
-			// Set maps
-			OuterJoinBy(
-				FValueTransformerListWithBoundMapCollectionJoinOp(),
-				[&PerValueWeights, DefaultWeight, FloatValueType, &Output](FRawTransformerFunc Transformer, const FBoundValueMap* BaseMap, const FBoundValueMap* AdditiveMap)
-				{
-					if (AdditiveMap == nullptr)
-					{
-						// The base doesn't have a matching pair in our input, nothing to apply
-						return;
-					}
+			// Bound value maps
+			{
+				const FBoundMapCollection& PerValueWeightMaps = PerValueWeights.GetBoundValueMaps();
+				FBoundMapCollection& OutputMaps = Output.GetBoundValueMaps();
 
-					if (Transformer == nullptr)
+				OuterJoinBy(
+					FValueTransformerListWithBoundMapCollectionJoinOp(),
+					[&PerValueWeightMaps, DefaultWeight, FloatValueType, &OutputMaps](FRawTransformerFunc Transformer, const FBoundValueMap* BaseMap, const FBoundValueMap* AdditiveMap)
 					{
-						// No transformer was found for this value type, retain the one with the largest weight
-						FBoundValueMap* MapCopy;
-						if (BaseMap == nullptr || DefaultWeight >= 0.5f)
+						if (AdditiveMap == nullptr)
 						{
-							// Additive map has more weight or we have no base
-							MapCopy = AdditiveMap->Duplicate(Output.GetAllocator());
-						}
-						else
-						{
-							// Base map has more weight
-							MapCopy = BaseMap->Duplicate(Output.GetAllocator());
+							// The base doesn't have a matching pair in our input, nothing to apply
+							return;
 						}
 
-						Output.AppendSetMap(MapCopy);
-						return;
-					}
-
-					// Transform our matching pair, note that the base map might be missing
-					// If it is missing, transformer specializations should use a default value
-					FBoundValueMap* OutputMap = nullptr;
-
-					// We cannot join our weights because their value type differs
-					const FAttributeMappingKey MappingKey = AdditiveMap->GetMappingKey().To(FloatValueType);
-					const FBoundValueMap* PerValueWeightMap = PerValueWeights.FindSetMap(MappingKey);
-
-					FTransformBoundValueMapFunc TypedTransformer = reinterpret_cast<FTransformBoundValueMapFunc>(Transformer);
-					(*TypedTransformer)(BaseMap, AdditiveMap, PerValueWeightMap, DefaultWeight, OutputMap, Output.GetAllocator());
-
-					checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
-					checkf(OutputMap->GetAllocator() == Output.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
-					Output.AppendSetMap(OutputMap);
-				},
-				TransformerList->CreateBoundValueMapTransformerIterator(),
-				Base.CreateConstSetMapIterator(),
-				Additive.CreateConstSetMapIterator());
-
-			// Name/value maps
-			OuterJoinBy(
-				FValueTransformerListWithUnboundMapCollectionJoinOp(),
-				[DefaultWeight, &Output](FRawTransformerFunc Transformer, const FUnboundValueMap* BaseMap, const FUnboundValueMap* AdditiveMap)
-				{
-					if (AdditiveMap == nullptr)
-					{
-						// The base doesn't have a matching pair in our input, nothing to apply
-						return;
-					}
-
-					if (Transformer == nullptr)
-					{
-						// No transformer was found for this value type, retain the one with the largest weight
-						FUnboundValueMap* MapCopy;
-						if (BaseMap == nullptr || DefaultWeight >= 0.5f)
+						if (Transformer == nullptr)
 						{
-							// Additive map has more weight or we have no base
-							MapCopy = AdditiveMap->Duplicate(Output.GetAllocator());
-						}
-						else
-						{
-							// Base map has more weight
-							MapCopy = BaseMap->Duplicate(Output.GetAllocator());
+							// No transformer was found for this value type, retain the one with the largest weight
+							FBoundValueMap* MapCopy;
+							if (BaseMap == nullptr || DefaultWeight >= 0.5f)
+							{
+								// Additive map has more weight or we have no base
+								MapCopy = AdditiveMap->Duplicate(OutputMaps.GetAllocator());
+							}
+							else
+							{
+								// Base map has more weight
+								MapCopy = BaseMap->Duplicate(OutputMaps.GetAllocator());
+							}
+
+							OutputMaps.Append(MapCopy);
+							return;
 						}
 
-						Output.AppendMap(MapCopy);
-						return;
-					}
+						// Transform our matching pair, note that the base map might be missing
+						// If it is missing, transformer specializations should use a default value
+						FBoundValueMap* OutputMap = nullptr;
 
-					// Transform our matching pair, note that the base map might be missing
-					// If it is missing, transformer specializations should use a default value
-					FUnboundValueMap* OutputMap = nullptr;
+						// We cannot join our weights because their value type differs
+						const FAttributeMappingKey MappingKey = AdditiveMap->GetMappingKey().To(FloatValueType);
+						const FBoundValueMap* PerValueWeightMap = PerValueWeightMaps.Find(MappingKey);
 
-					FTransformUnboundValueMapFunc TypedTransformer = reinterpret_cast<FTransformUnboundValueMapFunc>(Transformer);
-					(*TypedTransformer)(BaseMap, AdditiveMap, DefaultWeight, OutputMap, Output.GetAllocator());
+						FTransformBoundValueMapFunc TypedTransformer = reinterpret_cast<FTransformBoundValueMapFunc>(Transformer);
+						(*TypedTransformer)(BaseMap, AdditiveMap, PerValueWeightMap, DefaultWeight, OutputMap, OutputMaps.GetAllocator());
 
-					checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
-					checkf(OutputMap->GetAllocator() == Output.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
-					Output.AppendMap(OutputMap);
-				},
-				TransformerList->CreateUnboundValueMapTransformerIterator(),
-				Base.CreateConstMapIterator(),
-				Additive.CreateConstMapIterator());
+						checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
+						checkf(OutputMap->GetAllocator() == OutputMaps.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
+						OutputMaps.Append(OutputMap);
+					},
+					TransformerList->CreateBoundValueMapTransformerIterator(),
+					Base.GetBoundValueMaps().CreateConstIterator(),
+					Additive.GetBoundValueMaps().CreateConstIterator());
+			}
+
+			// Unbound value maps
+			{
+				FUnboundMapCollection& OutputMaps = Output.GetUnboundValueMaps();
+
+				OuterJoinBy(
+					FValueTransformerListWithUnboundMapCollectionJoinOp(),
+					[DefaultWeight, &OutputMaps](FRawTransformerFunc Transformer, const FUnboundValueMap* BaseMap, const FUnboundValueMap* AdditiveMap)
+					{
+						if (AdditiveMap == nullptr)
+						{
+							// The base doesn't have a matching pair in our input, nothing to apply
+							return;
+						}
+
+						if (Transformer == nullptr)
+						{
+							// No transformer was found for this value type, retain the one with the largest weight
+							FUnboundValueMap* MapCopy;
+							if (BaseMap == nullptr || DefaultWeight >= 0.5f)
+							{
+								// Additive map has more weight or we have no base
+								MapCopy = AdditiveMap->Duplicate(OutputMaps.GetAllocator());
+							}
+							else
+							{
+								// Base map has more weight
+								MapCopy = BaseMap->Duplicate(OutputMaps.GetAllocator());
+							}
+
+							OutputMaps.Append(MapCopy);
+							return;
+						}
+
+						// Transform our matching pair, note that the base map might be missing
+						// If it is missing, transformer specializations should use a default value
+						FUnboundValueMap* OutputMap = nullptr;
+
+						FTransformUnboundValueMapFunc TypedTransformer = reinterpret_cast<FTransformUnboundValueMapFunc>(Transformer);
+						(*TypedTransformer)(BaseMap, AdditiveMap, DefaultWeight, OutputMap, OutputMaps.GetAllocator());
+
+						checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
+						checkf(OutputMap->GetAllocator() == OutputMaps.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
+						OutputMaps.Append(OutputMap);
+					},
+					TransformerList->CreateUnboundValueMapTransformerIterator(),
+					Base.GetUnboundValueMaps().CreateConstIterator(),
+					Additive.GetUnboundValueMaps().CreateConstIterator());
+			}
 		}
 	}
 
@@ -466,7 +486,7 @@ namespace UE::UAF::Transformers
 				// Our base is missing, use the reference pose
 				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
 				const FAttributeCollectionPtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
-				Base = ReferenceValues->FindSetMap(Input->GetMappingKey());
+				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
 			if (Output == nullptr)
@@ -563,7 +583,7 @@ namespace UE::UAF::Transformers
 				// Our base is missing, use the user authored default values
 				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
 				const FAttributeCollectionPtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
-				Base = ReferenceValues->FindSetMap(Input->GetMappingKey());
+				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
 			if (Output == nullptr)
@@ -647,7 +667,7 @@ namespace UE::UAF::Transformers
 				// Our base is missing, use the reference pose
 				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
 				const FAttributeCollectionPtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
-				Base = ReferenceValues->FindSetMap(Additive->GetMappingKey());
+				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
 			if (Output == nullptr)
@@ -805,7 +825,7 @@ namespace UE::UAF::Transformers
 				// Our base is missing, use the user authored default values
 				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
 				const FAttributeCollectionPtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
-				Base = ReferenceValues->FindSetMap(Additive->GetMappingKey());
+				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
 			if (Output == nullptr)

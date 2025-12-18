@@ -8,7 +8,7 @@ namespace UE::UAF::Transformers
 {
 	FName FSanitize::TransformerName = TEXT("UAF::Transformers::Sanitize");
 
-	void FSanitize::Apply(const FValueTransformerMapPtr& TransformerMap, FAttributeCollection& Collection)
+	void FSanitize::Apply(const FValueTransformerMapPtr& TransformerMap, FValueBundle& Collection)
 	{
 		const FValueTransformerList* TransformerList = TransformerMap->Find(TransformerName);
 		if (TransformerList == nullptr)
@@ -26,7 +26,7 @@ namespace UE::UAF::Transformers
 				(*TypedTransformer)(Map);
 			},
 			TransformerList->CreateBoundValueMapTransformerIterator(),
-			Collection.CreateSetMapIterator());
+			Collection.GetBoundValueMaps().CreateIterator());
 
 		// Name/value maps
 		InnerJoinBy(
@@ -37,7 +37,7 @@ namespace UE::UAF::Transformers
 				(*TypedTransformer)(Map);
 			},
 			TransformerList->CreateUnboundValueMapTransformerIterator(),
-			Collection.CreateMapIterator());
+			Collection.GetUnboundValueMaps().CreateIterator());
 	}
 
 	namespace Private

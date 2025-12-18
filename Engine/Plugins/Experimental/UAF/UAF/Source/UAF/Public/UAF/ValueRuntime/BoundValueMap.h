@@ -121,7 +121,7 @@ namespace UE::UAF
 		// The indirect allocator function pointer
 		FReallocFun ReallocFun = nullptr;
 
-		friend class FAttributeCollection;
+		friend class FValueBundle;
 		friend class FValueRuntimeRegistry;
 		friend void ReleaseBoundValueMap(FBoundValueMap* Map);
 	};

@@ -6,7 +6,7 @@
 #include "EvaluationVM/KeyframeState.h"
 #include "TransformArrayOperations.h"
 #include "Animation/InputScaleBias.h"
-#include "UAF/ValueRuntime/AttributeCollection.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
 #include "UAF/ValueRuntime/Transformers/Accumulate.h"
 #include "UAF/ValueRuntime/Transformers/Interpolate.h"
 #include "UAF/ValueRuntime/Transformers/Overwrite.h"
@@ -39,14 +39,14 @@ void FAnimNextBlendTwoKeyframesTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	{
 		// Pop our top two poses, we'll re-use the top keyframe for our result
 
-		TUniquePtr<FAttributeCollection> CollectionB;
+		TUniquePtr<FValueBundle> CollectionB;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, CollectionB))
 		{
 			// We have no inputs, nothing to do
 			return;
 		}
 
-		TUniquePtr<FAttributeCollection> CollectionA;
+		TUniquePtr<FValueBundle> CollectionA;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, CollectionA))
 		{
 			// We have a single input, leave it on top of the stack
@@ -164,7 +164,7 @@ float FAnimNextBlendTwoKeyframesTask::GetInterpolationAlpha(const UE::UAF::FKeyf
 	return FMath::Clamp(Alpha, 0.0f, 1.0f);
 }
 
-float FAnimNextBlendTwoKeyframesTask::GetInterpolationAlpha(const UE::UAF::FAttributeCollection& CollectionA, const UE::UAF::FAttributeCollection& CollectionB) const
+float FAnimNextBlendTwoKeyframesTask::GetInterpolationAlpha(const UE::UAF::FValueBundle& CollectionA, const UE::UAF::FValueBundle& CollectionB) const
 {
 	using namespace UE::UAF;
 
@@ -173,8 +173,8 @@ float FAnimNextBlendTwoKeyframesTask::GetInterpolationAlpha(const UE::UAF::FAttr
 	if (AlphaSourceCurveName != NAME_None && AlphaCurveInputIndex != INDEX_NONE)
 	{
 		const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>();
-		const FAttributeCollection& AlphaCurveCollection = AlphaCurveInputIndex == 0 ? CollectionA : CollectionB;
-		if (const TBoundValueMap<FFloatAnimationAttribute>* FloatMap = AlphaCurveCollection.FindSetMap<FFloatAnimationAttribute>(MappingKey))
+		const FValueBundle& AlphaCurveCollection = AlphaCurveInputIndex == 0 ? CollectionA : CollectionB;
+		if (const TBoundValueMap<FFloatAnimationAttribute>* FloatMap = AlphaCurveCollection.GetBoundValueMaps().Find<FFloatAnimationAttribute>(MappingKey))
 		{
 			const FAttributeTypedSetPtr& TypedSet = FloatMap->GetTypedSet();
 			if (FAttributeSetIndex CurveIndex = TypedSet->FindIndex(AlphaSourceCurveName))
@@ -218,7 +218,7 @@ void FAnimNextBlendOverwriteKeyframeWithScaleTask::Execute(UE::UAF::FEvaluationV
 
 	if (VM.GetActiveNamedSet())
 	{
-		TUniquePtr<FAttributeCollection> Collection;
+		TUniquePtr<FValueBundle> Collection;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, Collection))
 		{
 			// We have no inputs, nothing to do
@@ -281,14 +281,14 @@ void FAnimNextBlendAddKeyframeWithScaleTask::Execute(UE::UAF::FEvaluationVM& VM)
 	{
 		// Pop our top two poses, we'll re-use the top keyframe for our result
 
-		TUniquePtr<FAttributeCollection> CollectionB;
+		TUniquePtr<FValueBundle> CollectionB;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, CollectionB))
 		{
 			// We have no inputs, nothing to do
 			return;
 		}
 
-		TUniquePtr<FAttributeCollection> CollectionA;
+		TUniquePtr<FValueBundle> CollectionA;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, CollectionA))
 		{
 			// We have a single input, leave it on top of the stack

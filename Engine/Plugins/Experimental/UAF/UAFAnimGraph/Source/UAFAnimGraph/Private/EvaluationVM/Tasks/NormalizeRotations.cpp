@@ -5,7 +5,7 @@
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/KeyframeState.h"
 #include "TransformArrayOperations.h"
-#include "UAF/ValueRuntime/AttributeCollection.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
 #include "UAF/ValueRuntime/Transformers/Sanitize.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NormalizeRotations)
@@ -16,7 +16,7 @@ void FAnimNextNormalizeKeyframeRotationsTask::Execute(UE::UAF::FEvaluationVM& VM
 
 	if (VM.GetActiveNamedSet())
 	{
-		TUniquePtr<FAttributeCollection> Collection;
+		TUniquePtr<FValueBundle> Collection;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, Collection))
 		{
 			// We have no inputs, nothing to do

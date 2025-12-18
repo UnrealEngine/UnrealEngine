@@ -16,7 +16,7 @@
 #include "Animation/AnimSequence.h"
 #include "HAL/ConsoleManager.h"
 #include "Logging/StructuredLog.h"
-#include "UAF/ValueRuntime/AttributeCollection.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
 #include "EvaluationVM/EvaluationTaskContext.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "RetargetingTools.h"
@@ -294,7 +294,7 @@ namespace Private
 				// and we have nothing to subtract it from, we should probably use the additive identity
 				const FAttributeNamedSetPtr& NamedSet = OutBoneTransforms.GetTypedSet()->GetNamedSet();
 				const FAttributeCollectionPtr ReferenceValues = NamedSet->GetDefaultAttributeValues();
-				const TBoundValueMap<FBoneTransformAnimationAttribute>* ReferenceBoneTransforms = ReferenceValues->FindSetMap<FBoneTransformAnimationAttribute>(OutBoneTransforms.GetMappingKey());
+				const TBoundValueMap<FBoneTransformAnimationAttribute>* ReferenceBoneTransforms = ReferenceValues->GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(OutBoneTransforms.GetMappingKey());
 				check(ReferenceBoneTransforms != nullptr && !ReferenceBoneTransforms->IsEmpty());
 
 				const FTransform& RootRefTransform = ReferenceBoneTransforms->GetData()->Value;
@@ -604,12 +604,12 @@ void FDecompressionTools::GetAnimationPose(const UAnimSequence* AnimSequence, co
 
 }
 
-void FDecompressionTools::GetAnimationPose(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FEvaluationTaskContext& VMContext, FAttributeCollection& OutCollection, bool bForceUseRawData)
+void FDecompressionTools::GetAnimationPose(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FEvaluationTaskContext& VMContext, FValueBundle& OutCollection, bool bForceUseRawData)
 {
 	using namespace UE::UAF;
 
 	const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>();
-	TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutCollection.FindSetMap<FBoneTransformAnimationAttribute>(MappingKey);
+	TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutCollection.GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(MappingKey);
 	if (BoneTransforms == nullptr || BoneTransforms->IsEmpty())
 	{
 		// Not requesting bone transforms
@@ -777,7 +777,7 @@ void FDecompressionTools::GetAnimationCurves(const UAnimSequence* AnimSequence, 
 	AnimSequence->EvaluateCurveData(OutCurves, ExtractionContext.CurrentTime, bForceUseRawData);
 }
 
-void FDecompressionTools::GetAnimationCurves(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FEvaluationTaskContext& VMContext, FAttributeCollection& OutCollection, bool bForceUseRawData)
+void FDecompressionTools::GetAnimationCurves(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FEvaluationTaskContext& VMContext, FValueBundle& OutCollection, bool bForceUseRawData)
 {
 	using namespace UE::UAF;
 
@@ -817,7 +817,7 @@ void FDecompressionTools::GetAnimationCurves(const UAnimSequence* AnimSequence, 
 				ensureMsgf(Curves.IsSorted(), TEXT("Decompressed curves must be sorted"));
 
 				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>();
-				TBoundValueMap<FFloatAnimationAttribute>* FloatAttributes = OutCollection.FindSetMap<FFloatAnimationAttribute>(MappingKey);
+				TBoundValueMap<FFloatAnimationAttribute>* FloatAttributes = OutCollection.GetBoundValueMaps().Find<FFloatAnimationAttribute>(MappingKey);
 				TUnboundValueMap<FFloatAnimationAttribute>* FloatMap = nullptr;
 
 				if (FloatAttributes != nullptr && !FloatAttributes->IsEmpty())
@@ -849,7 +849,7 @@ void FDecompressionTools::GetAnimationCurves(const UAnimSequence* AnimSequence, 
 							// This curve isn't mapped within our binding, it is dynamically defined
 							if (FloatMap == nullptr)
 							{
-								FloatMap = OutCollection.AddMap<FFloatAnimationAttribute>();
+								FloatMap = OutCollection.GetUnboundValueMaps().Add<FFloatAnimationAttribute>();
 							}
 
 							FloatMap->Append(CurveElement.Name, FFloatAnimationAttribute{ CurveElement.Value });
@@ -859,7 +859,7 @@ void FDecompressionTools::GetAnimationCurves(const UAnimSequence* AnimSequence, 
 				else
 				{
 					// We have no float attributes within our named set, everything is dynamically defined
-					FloatMap = OutCollection.AddMap<FFloatAnimationAttribute>();
+					FloatMap = OutCollection.GetUnboundValueMaps().Add<FFloatAnimationAttribute>();
 
 					for (int32 DecompressedCurveIndex = 0; DecompressedCurveIndex < NumDecompressedCurves; ++DecompressedCurveIndex)
 					{
@@ -907,7 +907,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 	}
 }
 
-void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FEvaluationTaskContext& VMContext, FAttributeCollection& OutCollection, bool bForceUseRawData)
+void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FEvaluationTaskContext& VMContext, FValueBundle& OutCollection, bool bForceUseRawData)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_EvaluateAttributes);
 
@@ -962,7 +962,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 						{
 							// This attribute is present within the current named set
 
-							FBoundValueMap* Map = OutCollection.FindSetMap(FAttributeMappingKey::MakeFromTo(AttributeType));
+							FBoundValueMap* Map = OutCollection.GetBoundValueMaps().Find(FAttributeMappingKey::MakeFromTo(AttributeType));
 							checkf(Map != nullptr, TEXT("This attribute exists within our named set but isn't present in the output collection"));
 
 							Map->SetValueWithSetter(SetIndex, [&ExtractionContext, &BakedAttribute](UScriptStruct* ValueType, uint8* OutValuePtr)
@@ -978,7 +978,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 					else
 					{
 						// This attribute type is unknown within our binding, it is dynamic
-						FUnboundValueMap* AttributeMap = OutCollection.FindOrAddMap(AttributeType);
+						FUnboundValueMap* AttributeMap = OutCollection.GetUnboundValueMaps().FindOrAdd(AttributeType);
 
 						AttributeMap->AddWithSetter(AttributeName, [&ExtractionContext, &BakedAttribute](UScriptStruct* ValueType, uint8* OutValuePtr)
 							{

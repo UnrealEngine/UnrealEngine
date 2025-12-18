@@ -14,7 +14,7 @@ class UAbstractSkeletonSetBinding;
 
 namespace UE::UAF
 {
-	using FAttributeCollectionPtr = TSharedPtr<class FAttributeCollection, ESPMode::ThreadSafe>;
+	using FAttributeCollectionPtr = TSharedPtr<class FValueBundle, ESPMode::ThreadSafe>;
 	using FAttributeBindingDataPtr = TRefCountPtr<const class FAttributeBindingData>;
 
 	// Our baked abstract skeleton binding data

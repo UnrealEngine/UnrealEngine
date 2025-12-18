@@ -53,14 +53,14 @@ void FModifyCurveTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 	if (VM.GetActiveNamedSet())
 	{
-		if (const TUniquePtr<FAttributeCollection>* Collection = VM.PeekValue<TUniquePtr<FAttributeCollection>>(ATTRIBUTE_STACK_NAME, 0))
+		if (const TUniquePtr<FValueBundle>* Collection = VM.PeekValue<TUniquePtr<FValueBundle>>(ATTRIBUTE_STACK_NAME, 0))
 		{
 			FAttributeNamedSetPtr NamedSet = (*Collection)->GetNamedSet();
 			if (FAttributeTypedSetPtr FloatTypedSet = NamedSet->FindTypedSet<FFloatAnimationAttribute>())
 			{
 				FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>();
 				
-				if (TUnboundValueMap<FFloatAnimationAttribute>* FloatMap = (*Collection)->FindMap<FFloatAnimationAttribute>())
+				if (TUnboundValueMap<FFloatAnimationAttribute>* FloatMap = (*Collection)->GetUnboundValueMaps().Find<FFloatAnimationAttribute>())
 				{
 					for (const FModifyCurveParameters& CurveParameters : SharedData->ModifyCurveParameters)
 					{
@@ -73,7 +73,7 @@ void FModifyCurveTask::Execute(UE::UAF::FEvaluationVM& VM) const
 					}
 				}
 
-				if (TBoundValueMap<FFloatAnimationAttribute>* FloatMap = (*Collection)->FindSetMap<FFloatAnimationAttribute>(MappingKey))
+				if (TBoundValueMap<FFloatAnimationAttribute>* FloatMap = (*Collection)->GetBoundValueMaps().Find<FFloatAnimationAttribute>(MappingKey))
 				{
 					for (const FModifyCurveParameters& CurveParameters : SharedData->ModifyCurveParameters)
 					{

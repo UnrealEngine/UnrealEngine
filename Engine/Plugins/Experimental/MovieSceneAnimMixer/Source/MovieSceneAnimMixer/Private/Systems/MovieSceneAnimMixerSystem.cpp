@@ -353,7 +353,7 @@ void FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Execute(UE::UAF::FEvaluat
 	if (VM.GetActiveNamedSet())
 	{
 		// TODO: Implement with new attribute runtime
-		TUniquePtr<FAttributeCollection> DiscardedCollection;
+		TUniquePtr<FValueBundle> DiscardedCollection;
 		(void)VM.PopValue(ATTRIBUTE_STACK_NAME, DiscardedCollection);
 		return;
 	}
@@ -488,7 +488,7 @@ void FMovieSceneAccumulateAbsoluteBlendTask::Execute(UE::UAF::FEvaluationVM& VM)
 	if (VM.GetActiveNamedSet())
 	{
 		// TODO: Implement with new attribute runtime
-		TUniquePtr<FAttributeCollection> DiscardedCollection;
+		TUniquePtr<FValueBundle> DiscardedCollection;
 		(void)VM.PopValue(ATTRIBUTE_STACK_NAME, DiscardedCollection);
 		return;
 

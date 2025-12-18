@@ -13,7 +13,7 @@ namespace UE::UAF
 	class FAttributeBindingData;
 
 	using FAttributeBindingDataPtr = TRefCountPtr<const class FAttributeBindingData>;
-	using FAttributeCollectionPtr = TSharedPtr<class FAttributeCollection, ESPMode::ThreadSafe>;
+	using FAttributeCollectionPtr = TSharedPtr<class FValueBundle, ESPMode::ThreadSafe>;
 	using FAttributeNamedSetPtr = TRefCountPtr<const class FAttributeNamedSet>;
 
 	class FAttributeNamedSet

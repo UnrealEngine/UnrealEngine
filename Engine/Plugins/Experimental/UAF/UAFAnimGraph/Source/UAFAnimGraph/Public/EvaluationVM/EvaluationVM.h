@@ -13,7 +13,7 @@
 #include "ReferencePose.h"
 #include "Misc/Crc.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
-#include "UAF/ValueRuntime/AttributeCollection.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
 #include "UAF/ValueRuntime/Transformers/Transformer.h"
 #include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 
@@ -341,9 +341,9 @@ namespace UE::UAF
 	extern UAFANIMGRAPH_API const FEvaluationVMStackName KEYFRAME_STACK_NAME;
 	ANIM_NEXT_ENABLE_EVALUATION_STACK_USAGE(TUniquePtr<FKeyframeState>)
 
-	// A stack of FAttributeCollection instances used when sampling sequences and blending their results
+	// A stack of FValueBundle instances used when sampling sequences and blending their results
 	extern UAFANIMGRAPH_API const FEvaluationVMStackName ATTRIBUTE_STACK_NAME;
-	ANIM_NEXT_ENABLE_EVALUATION_STACK_USAGE(TUniquePtr<FAttributeCollection>)
+	ANIM_NEXT_ENABLE_EVALUATION_STACK_USAGE(TUniquePtr<FValueBundle>)
 }
 
 #undef UE_API

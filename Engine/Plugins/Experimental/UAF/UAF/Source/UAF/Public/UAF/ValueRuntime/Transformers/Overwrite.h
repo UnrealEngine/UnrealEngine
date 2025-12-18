@@ -28,13 +28,13 @@ namespace UE::UAF::Transformers
 		// Overwrite attribute values
 		// Output = (A * Weight)
 		// This function supports outputting to its input
-		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, const FAttributeCollection& Input, float Weight, FAttributeCollection& Output);
+		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, const FValueBundle& Input, float Weight, FValueBundle& Output);
 
 		// Overwrite attribute values using per value weights (must be of type FFloatAnimationAttribute)
 		// If a weight isn't specified, the default weight will be used
 		// Output = A * (HasValueWeight ? ValueWeight : DefaultWeight)
 		// This function supports outputting to its input
-		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, const FAttributeCollection& Input, const FAttributeCollection& PerValueWeights, float DefaultWeight, FAttributeCollection& Output);
+		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, const FValueBundle& Input, const FValueBundle& PerValueWeights, float DefaultWeight, FValueBundle& Output);
 	};
 
 	//////////////////////////////////////////////////////////////////////////

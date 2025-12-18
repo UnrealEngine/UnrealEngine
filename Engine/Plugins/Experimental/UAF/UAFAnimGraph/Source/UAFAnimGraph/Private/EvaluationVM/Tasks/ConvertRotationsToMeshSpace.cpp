@@ -28,7 +28,7 @@ void FAnimNextConvertRotationsToMeshSpaceTask::Execute(UE::UAF::FEvaluationVM& V
 	{
 		for (int32 PoseIndex = 0; PoseIndex < NumPoses; ++PoseIndex)
 		{
-			TUniquePtr<FAttributeCollection>* Collection = VM.PeekValueMutable<TUniquePtr<FAttributeCollection>>(ATTRIBUTE_STACK_NAME, PoseIndex);
+			TUniquePtr<FValueBundle>* Collection = VM.PeekValueMutable<TUniquePtr<FValueBundle>>(ATTRIBUTE_STACK_NAME, PoseIndex);
 			if (Collection == nullptr || !Collection->IsValid())
 			{
 				// No pose to convert, we are done

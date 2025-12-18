@@ -30,10 +30,10 @@ namespace UE::UAF::Transformers
 		// This function supports outputting to either input
 		static UE_API void Apply(
 			const FValueTransformerMapPtr& TransformerMap,
-			const FAttributeCollection& Base,
-			const FAttributeCollection& Layer,
+			const FValueBundle& Base,
+			const FValueBundle& Layer,
 			float LayerWeight,
-			FAttributeCollection& Output);
+			FValueBundle& Output);
 
 		// Layer values onto a base
 		// Output = ValueInLayer ? lerp(BaseValue, LayerValue, HasLayerValueWeight ? LayerValueWeight : DefaultLayerWeight) : BaseValue
@@ -41,11 +41,11 @@ namespace UE::UAF::Transformers
 		// This function supports outputting to either input
 		static UE_API void Apply(
 			const FValueTransformerMapPtr& TransformerMap,
-			const FAttributeCollection& Base,
-			const FAttributeCollection& Layer,
-			const FAttributeCollection& PerValueLayerWeights,
+			const FValueBundle& Base,
+			const FValueBundle& Layer,
+			const FValueBundle& PerValueLayerWeights,
 			float DefaultLayerWeight,
-			FAttributeCollection& Output);
+			FValueBundle& Output);
 	};
 
 	//////////////////////////////////////////////////////////////////////////

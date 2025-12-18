@@ -28,13 +28,13 @@ namespace UE::UAF::Transformers
 		// Output = lerp(A, B, WeightB)
 		// Output = (A * (1.0 - WeightB)) + (B * WeightB)
 		// This function supports outputting to either input
-		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, const FAttributeCollection& InputA, const FAttributeCollection& InputB, float WeightB, FAttributeCollection& Output);
+		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, const FValueBundle& InputA, const FValueBundle& InputB, float WeightB, FValueBundle& Output);
 
 		// Interpolate attribute values
 		// If a weight isn't specified, the default weight will be used
 		// Output = lerp(A, B, HasValueWeightB ? ValueWeightB : DefaultWeightB)
 		// This function supports outputting to either input
-		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, const FAttributeCollection& InputA, const FAttributeCollection& InputB, const FAttributeCollection& PerValueWeightsB, float DefaultWeightB, FAttributeCollection& Output);
+		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, const FValueBundle& InputA, const FValueBundle& InputB, const FValueBundle& PerValueWeightsB, float DefaultWeightB, FValueBundle& Output);
 	};
 
 	//////////////////////////////////////////////////////////////////////////

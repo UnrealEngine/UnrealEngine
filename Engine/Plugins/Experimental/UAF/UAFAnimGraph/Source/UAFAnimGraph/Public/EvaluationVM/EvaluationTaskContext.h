@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UAF/Attributes/AttributeBindingData.h"
-#include "UAF/ValueRuntime/AttributeCollection.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
 
 #define UE_API UAFANIMGRAPH_API
 

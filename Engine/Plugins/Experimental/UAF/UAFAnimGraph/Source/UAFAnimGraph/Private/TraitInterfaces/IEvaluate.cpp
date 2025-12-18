@@ -13,7 +13,7 @@
 #include "Graph/TraceAnimNextGraphInstances.h"
 
 #include "UAF/Attributes/EngineAttributes.h"
-#include "UAF/ValueRuntime/AttributeCollection.h"
+#include "UAF/ValueRuntime/ValueBundle.h"
 
 namespace UE::UAF
 {
@@ -255,7 +255,7 @@ namespace UE::UAF
 			{
 				EvaluationProgram.Execute(EvaluationVM);
 
-				TUniquePtr<FAttributeCollection> Collection;
+				TUniquePtr<FValueBundle> Collection;
 				if (Private::GUseAbstractSkeletonRuntime && EvaluationVM.PopValue(ATTRIBUTE_STACK_NAME, Collection))
 				{
 					const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>();
@@ -266,8 +266,8 @@ namespace UE::UAF
 						// Attach to root for now for backwards compatibility
 						const FCompactPoseBoneIndex RootCompactPoseBoneIndex(0);
 
-						// Set maps
-						for (auto It = Collection->CreateConstSetMapIterator(); It; ++It)
+						// Bound value maps
+						for (auto It = Collection->GetBoundValueMaps().CreateIterator(); It; ++It)
 						{
 							const FBoundValueMap* Map = It.GetMap();
 							const FAttributeTypedSetPtr& TypedSet = Map->GetTypedSet();
@@ -329,8 +329,8 @@ namespace UE::UAF
 							}
 						}
 
-						// Name/value maps
-						for (auto It = Collection->CreateConstMapIterator(); It; ++It)
+						// Unbound value maps
+						for (auto It = Collection->GetUnboundValueMaps().CreateConstIterator(); It; ++It)
 						{
 							const FUnboundValueMap* Map = It.GetMap();
 							const UScriptStruct* ValueType = Map->GetValueType();

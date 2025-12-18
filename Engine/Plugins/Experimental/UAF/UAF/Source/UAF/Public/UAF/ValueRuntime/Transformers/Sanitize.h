@@ -25,7 +25,7 @@ namespace UE::UAF::Transformers
 
 		// Sanitize attribute values
 		// This can be used to normalize rotations (and other like values) as well as check for NaN/Inf values
-		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, FAttributeCollection& Collection);
+		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, FValueBundle& Collection);
 	};
 
 	//////////////////////////////////////////////////////////////////////////

@@ -24,9 +24,9 @@ namespace UE::UAF::Transformers
 		// Creates a new additive collection by subtracting the base from the specified Input
 		static UE_API void Apply(
 			const FValueTransformerMapPtr& TransformerMap,
-			const FAttributeCollection& Base,
-			const FAttributeCollection& Input,
-			FAttributeCollection& AdditiveOutput);
+			const FValueBundle& Base,
+			const FValueBundle& Input,
+			FValueBundle& AdditiveOutput);
 	};
 
 	// Attribute value transformer to apply additive values onto a base
@@ -46,10 +46,10 @@ namespace UE::UAF::Transformers
 		// This function supports outputting to either input
 		static UE_API void Apply(
 			const FValueTransformerMapPtr& TransformerMap,
-			const FAttributeCollection& Base,
-			const FAttributeCollection& Additive,
+			const FValueBundle& Base,
+			const FValueBundle& Additive,
 			float AdditiveWeight,
-			FAttributeCollection& Output);
+			FValueBundle& Output);
 
 		// Applies an additive collection onto a base by adding it using per value weights (must be of type FFloatAnimationAttribute)
 		// If a weight isn't specified, the default weight will be used
@@ -57,11 +57,11 @@ namespace UE::UAF::Transformers
 		// This function supports outputting to either input
 		static UE_API void Apply(
 			const FValueTransformerMapPtr& TransformerMap,
-			const FAttributeCollection& Base,
-			const FAttributeCollection& Additive,
-			const FAttributeCollection& PerValueWeights,
+			const FValueBundle& Base,
+			const FValueBundle& Additive,
+			const FValueBundle& PerValueWeights,
 			float DefaultWeight,
-			FAttributeCollection& Output);
+			FValueBundle& Output);
 	};
 
 	//////////////////////////////////////////////////////////////////////////

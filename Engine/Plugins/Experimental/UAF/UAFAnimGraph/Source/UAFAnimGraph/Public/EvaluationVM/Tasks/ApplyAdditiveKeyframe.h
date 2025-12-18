@@ -13,7 +13,7 @@ struct FInputScaleBiasClamp;
 
 namespace UE::UAF
 {
-	class FAttributeCollection;
+	class FValueBundle;
 	struct FKeyframeState;
 }
 
@@ -40,7 +40,7 @@ struct FAnimNextApplyAdditiveKeyframeTask : public FAnimNextEvaluationTask
 	// @TODO: Move this into shared method
 	// Compute the current alpha value for curves or return the interpolation alpha otherwise
 	UE_API float GetInterpolationAlpha(const UE::UAF::FKeyframeState* KeyframeA, const UE::UAF::FKeyframeState* KeyframeB) const;
-	UE_API float GetInterpolationAlpha(const UE::UAF::FAttributeCollection& CollectionA, const UE::UAF::FAttributeCollection& CollectionB) const;
+	UE_API float GetInterpolationAlpha(const UE::UAF::FValueBundle& CollectionA, const UE::UAF::FValueBundle& CollectionB) const;
 
 	// How much weight between the additive identity and the additive pose to apply: lerp(identity, additive, weight)
 	UPROPERTY()

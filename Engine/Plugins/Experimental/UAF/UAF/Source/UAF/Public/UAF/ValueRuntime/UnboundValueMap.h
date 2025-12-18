@@ -100,7 +100,7 @@ namespace UE::UAF
 		// The size in bytes of this container (excluding any externally allocated data)
 		int32 ContainerSize = 0;
 
-		friend class FAttributeCollection;
+		friend class FValueBundle;
 		friend class FValueRuntimeRegistry;
 		friend void ReleaseUnboundValueMap(FUnboundValueMap* Map);
 	};
