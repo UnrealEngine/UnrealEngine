@@ -63,8 +63,8 @@ void SEditorPerformanceStatusBarWidget::Construct(const FArguments& InArgs)
 {
 	this->ChildSlot
 		[
-			SNew(SButton)
-			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton"))
+			SAssignNew(StatusBarButton, SButton)
+			.ButtonStyle(FAppStyle::Get(), "EditorDiagnostics.StatusBarButton")
 			.Content()
 			[
 				SNew(SBox)
@@ -132,34 +132,41 @@ void SEditorPerformanceStatusBarWidget::UpdateState()
 
 		if (KPIValue.GetState() == FKPIValue::Bad)
 		{
-			if (EditorPerformanceSettings)
+			// Turn into a warning state if the severity warrants it
+			if (KPIValue.Severity == FKPIValue::ESeverity::Major)
 			{
-				if (EditorPerformanceSettings->NotifyList.Find(KPIValue.Path) != INDEX_NONE)
+				EditorPerformanceState = EEditorPerformanceState::Warnings;
+			}
+			else if (KPIValue.Severity == FKPIValue::ESeverity::Critical)
+			{
+				EditorPerformanceState = EEditorPerformanceState::Critical;
+			}
+
+			if (EditorPerformanceSettings && EditorPerformanceSettings->NotifyList.Find(KPIValue.Path) != INDEX_NONE)
+			{
+				// Turn into a warning state if the user wants to be notified
+				EditorPerformanceState = FMath::Max(EEditorPerformanceState::Warnings, EditorPerformanceState);
+
+				if (AcknowledgedNotifications.Find(KPIValue.Path) == INDEX_NONE && CurrentNotificationName.IsNone())
 				{
-					// Turn into a warning state if the user wants to be notified	
-					EditorPerformanceState = EEditorPerformanceState::Warnings;
+					NotificationTitle = KPIValue.DisplayName;
 
-					if (AcknowledgedNotifications.Find(KPIValue.Path) == INDEX_NONE && CurrentNotificationName.IsNone())
+					FKPIHint Hint;
+					if (EditorPerfModule.GetKPIRegistry().GetKPIHint(KPIValue.Id, Hint))
 					{
-						NotificationTitle = KPIValue.DisplayName;
-
-						FKPIHint Hint;
-						if (EditorPerfModule.GetKPIRegistry().GetKPIHint(KPIValue.Id, Hint))
-						{
-							CurrentNotificationMessage = Hint.Message;
-						}
-						else
-						{
-							CurrentNotificationMessage = FText::FromString(*FString::Printf(TEXT("%s - %s was %s but should be %s %s"),
-								*KPIValue.Category.ToString(),
-								*KPIValue.Name.ToString(),
-								*FKPIValue::GetValueAsString(KPIValue.CurrentValue, KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter),
-								*FKPIValue::GetComparisonAsPrettyString(KPIValue.Compare),
-								*FKPIValue::GetValueAsString(KPIValue.ThresholdValue.GetValue(), KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter)));
-						}
-
-						CurrentNotificationName = KPIValue.Path;
+						CurrentNotificationMessage = Hint.Message;
 					}
+					else
+					{
+						CurrentNotificationMessage = FText::FromString(*FString::Printf(TEXT("%s - %s was %s but should be %s %s"),
+							*KPIValue.Category.ToString(),
+							*KPIValue.Name.ToString(),
+							*FKPIValue::GetValueAsString(KPIValue.CurrentValue, KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter),
+							*FKPIValue::GetComparisonAsPrettyString(KPIValue.Compare),
+							*FKPIValue::GetValueAsString(KPIValue.ThresholdValue.GetValue(), KPIValue.DisplayType, KPIValue.CustomDisplayValueGetter)));
+					}
+
+					CurrentNotificationName = KPIValue.Path;
 				}
 			}
 
@@ -271,6 +278,11 @@ void SEditorPerformanceStatusBarWidget::UpdateState()
 		NotificationItem->SetCompletionState(SNotificationItem::CS_None);
 		NotificationItem->ExpireAndFadeout();
 	}
+
+	if (StatusBarButton)
+	{
+		StatusBarButton->SetButtonStyle(GetButtonStyle());
+	}
 }
 
 const FSlateBrush* SEditorPerformanceStatusBarWidget::GetStatusIcon() const
@@ -287,6 +299,10 @@ const FSlateBrush* SEditorPerformanceStatusBarWidget::GetStatusIcon() const
 		{
 			return FAppStyle::Get().GetBrush("EditorDiagnostics.StatusBar.BadgeBG");
 		}
+		case EEditorPerformanceState::Critical:
+		{
+			return FAppStyle::Get().GetBrush("Icons.Alert.Solid");
+		}
 	}
 }
 
@@ -296,6 +312,7 @@ const FSlateBrush* SEditorPerformanceStatusBarWidget::GetStatusBadgeIcon() const
 	{
 		default:
 		case EEditorPerformanceState::Good:
+		case EEditorPerformanceState::Critical:
 		{
 			return FAppStyle::Get().GetBrush("NoBrush");
 		}
@@ -310,6 +327,24 @@ const FSlateBrush* SEditorPerformanceStatusBarWidget::GetStatusBadgeIcon() const
 FText SEditorPerformanceStatusBarWidget::GetStatusToolTipText() const
 {
 	return FText::Format(LOCTEXT("ToolTipFormat", "Editor Diagnostics: {0}"), EditorPerformanceStateMessage);
+}
+
+const FButtonStyle* SEditorPerformanceStatusBarWidget::GetButtonStyle() const
+{
+	switch (EditorPerformanceState)
+	{
+		default:
+		case EEditorPerformanceState::Good:
+		case EEditorPerformanceState::Warnings:
+		{
+			return &FAppStyle::Get().GetWidgetStyle<FButtonStyle>("EditorDiagnostics.StatusBarButton");
+		}
+
+		case EEditorPerformanceState::Critical:
+		{
+			return &FAppStyle::Get().GetWidgetStyle<FButtonStyle>("EditorDiagnostics.StatusBarButtonAlert");
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

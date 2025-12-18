@@ -244,7 +244,7 @@ FString	FKPIValue::GetValueAsString( float Value, FKPIValue::EDisplayType Displa
 
 FGuid FKPIRegistry::DeclareKPIValue(const FName Category, const FText DisplayCategory, const FName Name, const FText DisplayName, float InitialValue, TOptional<float> ThresholdValue, FKPIValue::ECompare Compare, FKPIValue::EDisplayType Type)
 {
-	return DeclareKPIValue(FKPIValue(Category, DisplayCategory, Name, DisplayName, InitialValue, ThresholdValue, Compare, Type, FKPIValue::EState::NotSet));
+	return DeclareKPIValue(FKPIValue(Category, DisplayCategory, Name, DisplayName, FKPIValue::ESeverity::Minor, InitialValue, ThresholdValue, Compare, Type, FKPIValue::EState::NotSet));
 }
 
 FGuid FKPIRegistry::DeclareKPIValue( const FKPIValue& Value )

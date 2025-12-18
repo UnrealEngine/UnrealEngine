@@ -1177,6 +1177,19 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 
 		Set("EditorDiagnostics.SetShowActivityMonitor", new IMAGE_BRUSH_SVG("Starship/Common/Scalability_16", Icon20x20));
 		Set("EditorDiagnostics.SetShowStalls", new IMAGE_BRUSH_SVG("Starship/Common/Stall", Icon20x20));
+
+		Set("EditorDiagnostics.StatusBarButton", GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton"));
+
+		FButtonStyle StatusBarButtonAlert = GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton");
+		StatusBarButtonAlert
+					   .SetNormal(FSlateColorBrush(FStyleColors::Error))
+					   .SetNormalForeground(FStyleColors::ForegroundInverted)
+					   .SetHovered(FSlateColorBrush(FStyleColors::Error))
+					   .SetHoveredForeground(FStyleColors::ForegroundHover)
+					   .SetPressed(FSlateColorBrush(FStyleColors::Error))
+					   .SetPressedForeground(FStyleColors::ForegroundHover);
+
+		Set("EditorDiagnostics.StatusBarButtonAlert", StatusBarButtonAlert);
 	}
 
 	// Scene Outliner

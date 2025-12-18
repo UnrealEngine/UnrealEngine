@@ -9,8 +9,10 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+struct FButtonStyle;
 class FUICommandInfo;
 class FUICommandList;
+class SButton;
 class SNotificationItem;
 class SWidget;
 class FKPIValue;
@@ -21,6 +23,7 @@ enum class EEditorPerformanceState : uint8
 {
 	Good,
 	Warnings,
+	Critical
 };
 
 class SEditorPerformanceStatusBarWidget : public SCompoundWidget
@@ -36,6 +39,8 @@ private:
 	const FSlateBrush*				GetStatusIcon() const;
 	const FSlateBrush*				GetStatusBadgeIcon() const;
 	FText							GetStatusToolTipText() const;
+	const FButtonStyle*				GetButtonStyle() const;
+
 	void							UpdateState();
 	
 	TSharedPtr<SNotificationItem>	NotificationItem;
@@ -46,5 +51,6 @@ private:
 	TArray<FName>					AcknowledgedNotifications;
 	uint32							WarningCount = 0;
 
+	TSharedPtr<SButton>				StatusBarButton;
 };
 

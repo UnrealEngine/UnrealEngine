@@ -239,7 +239,7 @@ void FEditorPerformanceModule::InitializeKPIs()
 	VirtualAssetEfficiencyKPI	= KPIRegistry.DeclareKPIValue(CacheCategoryName, CacheCategoryText, VirtualAssetEfficiencyKPIName, VirtualAssetEfficiencyKPIText, 100.0, VirtualAssetEfficiencyKPILimit, FKPIValue::GreaterThan, FKPIValue::Percent);
 	AvailableMemoryKPI			= KPIRegistry.DeclareKPIValue(MemoryCategoryName, MemoryCategoryText, AvailableMemoryKPIName, AvailableMemoryKPIText, 128.0, NoSetLimit, FKPIValue::GreaterThanOrEqual, FKPIValue::GigaBytes);
 
-	FKPIValue MemoryPressureKPIValue = FKPIValue(MemoryCategoryName, MemoryCategoryText, MemoryPressureKPIName, MemoryPressureKPIText,
+	FKPIValue MemoryPressureKPIValue = FKPIValue(MemoryCategoryName, MemoryCategoryText, MemoryPressureKPIName, MemoryPressureKPIText, FKPIValue::ESeverity::Critical,
 									(int)FGenericPlatformMemoryStats::EMemoryPressureStatus::Nominal, MemoryPressureKPILimit,
 									FKPIValue::LessThan, FKPIValue::Custom);
 	MemoryPressureKPIValue.CustomDisplayValueGetter.BindRaw(this, &FEditorPerformanceModule::GetMemoryPressureDisplayValue);
@@ -247,7 +247,7 @@ void FEditorPerformanceModule::InitializeKPIs()
 	MemoryPressureKPI			= KPIRegistry.DeclareKPIValue(MoveTemp(MemoryPressureKPIValue));
 
 	FKPIValue DynamicInvalidationKPIValue = FKPIValue(EditorCategoryName, EditorCategoryText, DynamicInvalidationKPIName,
-		DynamicInvalidationKPIText, 0.0, DynamicInvalidationKPILimit, FKPIValue::GreaterThanOrEqual, FKPIValue::Custom);
+		DynamicInvalidationKPIText, FKPIValue::ESeverity::Major, 0.0, DynamicInvalidationKPILimit, FKPIValue::GreaterThanOrEqual, FKPIValue::Custom);
 	DynamicInvalidationKPIValue.CustomDisplayValueGetter.BindRaw(this, &FEditorPerformanceModule::GetDynamicInvalidationDisplayValue);
 	DynamicInvalidationKPI		= KPIRegistry.DeclareKPIValue(MoveTemp(DynamicInvalidationKPIValue));
 
@@ -651,9 +651,9 @@ void FEditorPerformanceModule::UpdateKPIs(float InDeltaTime)
 
 	DebugForceKPIIntoBadStateIfNeeded();
 
-	static TArray<FGuid> RecordedKPIEvent;
+	static TArray<FGuid, TInlineAllocator<4>> RecordedKPIEvents;
 	
-	const bool bGoodStateBefore = RecordedKPIEvent.IsEmpty();
+	const TArray<FGuid, TInlineAllocator<4>> RecordedKPIEventsBefore = RecordedKPIEvents;
 
 	// Check for KPIs that have exceeded their value
 	for (FKPIValues::TConstIterator It(GetKPIRegistry().GetKPIValues()); It; ++It)
@@ -662,7 +662,7 @@ void FEditorPerformanceModule::UpdateKPIs(float InDeltaTime)
 
 		if (KPIValue.GetState() == FKPIValue::Bad)
 		{
-			if (RecordedKPIEvent.Find(KPIValue.Id) == INDEX_NONE)
+			if (RecordedKPIEvents.Find(KPIValue.Id) == INDEX_NONE)
 			{
 				// KPI has exceeding the threshold for the first time	
 				const UEditorPerformanceSettings* EditorPerformanceSettings = GetDefault<UEditorPerformanceSettings>();
@@ -683,19 +683,17 @@ void FEditorPerformanceModule::UpdateKPIs(float InDeltaTime)
 				}
 
 				// Add this KPI to the list so we don't send the event again
-				RecordedKPIEvent.Emplace(KPIValue.Id);
+				RecordedKPIEvents.Emplace(KPIValue.Id);
 			}
 		}
 		else
 		{
 			// No longer exceeding threshold, so next time this KPI is exceeded we will record the event
-			RecordedKPIEvent.Remove(KPIValue.Id);
+			RecordedKPIEvents.Remove(KPIValue.Id);
 		}
 	}
 
-	const bool bGoodStateAfter = RecordedKPIEvent.IsEmpty();
-
-	if (bGoodStateBefore != bGoodStateAfter)
+	if (RecordedKPIEventsBefore != RecordedKPIEvents)
 	{
 		OnPerformanceStateChanged.Broadcast();
 	}

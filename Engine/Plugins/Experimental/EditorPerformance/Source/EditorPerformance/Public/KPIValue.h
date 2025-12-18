@@ -42,12 +42,21 @@ public:
 		Bad,
 	};
 
-	FKPIValue(FName NewCategory, FText NewDisplayCategory, FName NewName, FText NewDisplayName, float NewInitialValue, TOptional<float> NewThresholdValue, FKPIValue::ECompare NewCompare = ECompare::LessThan, FKPIValue::EDisplayType NewDisplayType=EDisplayType::Number, FKPIValue::EState NewState= NotSet):
+	enum ESeverity : uint8
+	{
+		Minor,
+		Major,
+		Critical,
+	};
+
+	FKPIValue(FName NewCategory, FText NewDisplayCategory, FName NewName, FText NewDisplayName, FKPIValue::ESeverity NewSeverity, float NewInitialValue, TOptional<float> NewThresholdValue,
+		FKPIValue::ECompare NewCompare = ECompare::LessThan, FKPIValue::EDisplayType NewDisplayType=EDisplayType::Number, FKPIValue::EState NewState=NotSet):
 		Id(FGuid::NewGuid()),
 		Category(NewCategory),
 		DisplayCategory(NewDisplayCategory),
 		Name(NewName),
 		DisplayName(NewDisplayName),
+		Severity(NewSeverity),
 		CurrentValue(NewInitialValue),
 		ThresholdValue(NewThresholdValue),
 		State(NewState),
@@ -76,6 +85,8 @@ public:
 	FText				DisplayName;
 
 	FName				Path;
+
+	ESeverity			Severity;
 
 	float				CurrentValue = 0;
 	TOptional<float>	ThresholdValue;
