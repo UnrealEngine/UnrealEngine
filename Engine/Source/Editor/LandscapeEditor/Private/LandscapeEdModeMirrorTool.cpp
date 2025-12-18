@@ -634,7 +634,9 @@ public:
 				TempMaxY = SourceMaxY;
 				LandscapeEdit.GetWeightData(LayerInfo, TempMinX, TempMinY, TempMaxX, TempMaxY, &SourceWeightData[0], SourceSizeX);
 				ApplyMirrorInternal<uint8>(SourceWeightData, DestWeightData, SourceSizeX, SourceSizeY, DestSizeX, DestSizeY, MirrorPos, BlendWidth);
-				LandscapeEdit.SetAlphaData(LayerInfo, DestMinX, DestMinY, DestMaxX, DestMaxY, &DestWeightData[0], DestSizeX, ELandscapeLayerPaintingRestriction::None);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				LandscapeEdit.SetAlphaData(LayerInfo, DestMinX, DestMinY, DestMaxX, DestMaxY, &DestWeightData[0], DestSizeX, ELandscapeLayerPaintingRestriction::None, /*bWeightAdjust = */false,  /*bTotalWeightAdjust = */false);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				//LayerInfo->IsReferencedFromLoadedData = true;
 			}
 		}

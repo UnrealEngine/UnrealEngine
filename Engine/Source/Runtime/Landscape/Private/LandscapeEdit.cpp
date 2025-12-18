@@ -3359,6 +3359,8 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 			WeightValues.Empty(EditingAlphaLayerData.Num());
 			WeightValues.AddZeroed(EditingAlphaLayerData.Num());
 			ComponentWeightmapLayerAllocations.Empty(EditingAlphaLayerData.Num());
+			// TODO [jonathan.bard] : remove all this once we get rid of non-edit layers, weight balancing at the data level is not reliable and weight blending with edit layers active 
+			//  is providing the same service in a non-destructive way
 			TArray<bool, TInlineAllocator<16>> IsNoBlendArray;
 			IsNoBlendArray.Empty(EditingAlphaLayerData.Num());
 			IsNoBlendArray.AddZeroed(EditingAlphaLayerData.Num());
@@ -3368,13 +3370,12 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 				// Lookup the original layer name
 				WeightValues[WeightLayerIndex] = EditingAlphaLayerData[WeightLayerIndex].AlphaValues;
 				new(ComponentWeightmapLayerAllocations) FWeightmapLayerAllocationInfo(ImportLayerInfos[EditingAlphaLayerData[WeightLayerIndex].LayerIndex].LayerInfo);
-				IsNoBlendArray[WeightLayerIndex] = (ImportLayerInfos[EditingAlphaLayerData[WeightLayerIndex].LayerIndex].LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::None);
+				IsNoBlendArray[WeightLayerIndex] = (ImportLayerInfos[EditingAlphaLayerData[WeightLayerIndex].LayerIndex].LayerInfo->GetBlendMethod() != ELandscapeTargetLayerBlendMethod::FinalWeightBlending);
 			}
 
 			// Discard the temporary alpha data
 			EditingAlphaLayerData.Empty();
-			
-			// Handle the special import method where each alpha map specifies the reminder from previous layers : apply it only to weight-blended layers
+
 			if (InImportMaterialLayerType == ELandscapeImportAlphamapType::Layered)
 			{
 				// For each layer...
@@ -3408,6 +3409,51 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 
 							// The current layer has been re-numbered
 							WeightLayerIndex--;
+						}
+					}
+				}
+			}
+
+			// Weight normalization for total should be 255...
+			if (WeightValues.Num())
+			{
+				for (int32 Idx = 0; Idx < WeightValues[0].Num(); Idx++)
+				{
+					int32 TotalWeight = 0;
+					int32 MaxLayerIdx = -1;
+					int32 MaxWeight = INT_MIN;
+
+					for (int32 WeightLayerIndex = 0; WeightLayerIndex < WeightValues.Num(); WeightLayerIndex++)
+					{
+						if (!IsNoBlendArray[WeightLayerIndex])
+						{
+							int32 Weight = WeightValues[WeightLayerIndex][Idx];
+							TotalWeight += Weight;
+							if (MaxWeight < Weight)
+							{
+								MaxWeight = Weight;
+								MaxLayerIdx = WeightLayerIndex;
+							}
+						}
+					}
+
+					if (TotalWeight > 0 && TotalWeight != 255)
+					{
+						// normalization...
+						float Factor = 255.0f / TotalWeight;
+						TotalWeight = 0;
+						for (int32 WeightLayerIndex = 0; WeightLayerIndex < WeightValues.Num(); WeightLayerIndex++)
+						{
+							if (!IsNoBlendArray[WeightLayerIndex])
+							{
+								WeightValues[WeightLayerIndex][Idx] = (uint8)(Factor * WeightValues[WeightLayerIndex][Idx]);
+								TotalWeight += WeightValues[WeightLayerIndex][Idx];
+							}
+						}
+
+						if (255 - TotalWeight && MaxLayerIdx >= 0)
+						{
+							WeightValues[MaxLayerIdx][Idx] += static_cast<uint8>(255 - TotalWeight);
 						}
 					}
 				}
@@ -3852,7 +3898,9 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 			{
 				if (MaterialLayerInfo.LayerInfo != nullptr && MaterialLayerInfo.LayerData.Num() > 0)
 				{
-					LandscapeEdit.SetAlphaData(MaterialLayerInfo.LayerInfo, InMinX, InMinY, InMaxX, InMaxY, MaterialLayerInfo.LayerData.GetData(), /*Stride = */0, ELandscapeLayerPaintingRestriction::None);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					LandscapeEdit.SetAlphaData(MaterialLayerInfo.LayerInfo, InMinX, InMinY, InMaxX, InMaxY, MaterialLayerInfo.LayerData.GetData(), /*Stride = */0, ELandscapeLayerPaintingRestriction::None, /*bWeightAdjust = */true, false);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					// Add to TargetLayers if needed.
 					if (!HasTargetLayer(MaterialLayerInfo.LayerInfo->GetLayerName()))

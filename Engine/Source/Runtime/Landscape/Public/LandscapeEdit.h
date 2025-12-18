@@ -336,6 +336,14 @@ private:
 	inline bool IsLayerAllowed(const ULandscapeLayerInfoObject* LayerInfo,
 	                          int32 ComponentIndexX, int32 SubIndexX, int32 SubX,
 	                          int32 ComponentIndexY, int32 SubIndexY, int32 SubY);
+
+	// counts the total influence of each weight-blended layer on this component
+	// TODO [jonathan.bard] : Remove when we get rid of non-edit layers (this is only used by ChooseReplacementLayer, which is only used by SetAlphaData, when bWeightAdjust == true)
+	inline TMap<const ULandscapeLayerInfoObject*, uint32> CountWeightBlendedLayerInfluence(int32 ComponentIndexX, int32 ComponentIndexY, TOptional<TArrayView<const uint8* const>> LayerDataPtrs);
+
+	// chooses a replacement layer to use when erasing from 100% influence on a texel
+	// TODO [jonathan.bard] : Remove when we get rid of non-edit layers (this is only used by SetAlphaData, when bWeightAdjust == true)
+	const ULandscapeLayerInfoObject* ChooseReplacementLayer(const ULandscapeLayerInfoObject* LayerInfo, int32 ComponentIndexX, int32 SubIndexX, int32 SubX, int32 ComponentIndexY, int32 SubIndexY, int32 SubY, TMap<FIntPoint, TMap<const ULandscapeLayerInfoObject*, uint32>>& LayerInfluenceCache, TArrayView<const uint8* const> LayerDataPtrs);
 };
 
 struct FLandscapeDoNotDirtyScope
@@ -495,7 +503,20 @@ struct TAlphamapAccessor
 		: LandscapeInfo(InLandscapeInfo)
 		, LandscapeEdit(InLandscapeInfo)
 		, LayerInfo(InLayerInfo)
-	{}
+	{
+		// should be no Layer change during FAlphamapAccessor lifetime...
+		if (InLandscapeInfo && InLayerInfo)
+		{
+			if (LayerInfo == ALandscapeProxy::VisibilityLayer)
+			{
+				bPerformLegacyWeightBalancing = false;
+			}
+			else
+			{
+				bPerformLegacyWeightBalancing = (LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending);
+			}
+		}
+	}
 
 	void GetData(int32& X1, int32& Y1, int32& X2, int32& Y2, TMap<FIntPoint, uint8>& Data)
 	{
@@ -534,7 +555,9 @@ struct TAlphamapAccessor
 				LandscapeComponent->RequestWeightmapUpdate();
 			}
 			
-			LandscapeEdit.SetAlphaData(LayerInfo, X1, Y1, X2, Y2, Data, /*Stride = */0, PaintingRestriction);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			LandscapeEdit.SetAlphaData(LayerInfo, X1, Y1, X2, Y2, Data, /*Stride = */0, PaintingRestriction, /*bWeightAdjust = */bPerformLegacyWeightBalancing, /*bTotalWeightAdjust = */false);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			//LayerInfo->IsReferencedFromLoadedData = true;
 		}
 	}
@@ -559,7 +582,7 @@ private:
 	FLandscapeEditDataInterface LandscapeEdit;
 	TSet<ULandscapeComponent*> ModifiedComponents;
 	ULandscapeLayerInfoObject* LayerInfo;
-	bool bPerformLegacyWeightBalancing;
+	bool bPerformLegacyWeightBalancing = false;
 };
 
 template<bool bInUseInterp, bool bInUseTotalNormalize>
