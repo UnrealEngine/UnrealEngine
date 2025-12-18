@@ -14,6 +14,15 @@
 namespace UE
 {
 
+namespace Private
+{
+
+typedef void LockImplementation(os_unfair_lock_t lock, os_unfair_lock_flags_t flags);
+
+CORE_API extern LockImplementation* LockWithFlags;
+
+} // namespace Private
+
 class FAppleRecursiveMutex final
 {
     os_unfair_lock Mutex {OS_UNFAIR_LOCK_INIT};
@@ -34,7 +43,7 @@ public:
 
         if (ThreadId.load(std::memory_order_relaxed) != CurrentThreadId)
 		{
-			os_unfair_lock_lock_with_flags(&Mutex, OS_UNFAIR_LOCK_FLAG_ADAPTIVE_SPIN);
+			Private::LockWithFlags(&Mutex, OS_UNFAIR_LOCK_FLAG_ADAPTIVE_SPIN);
 			ThreadId.store(CurrentThreadId, std::memory_order_relaxed);
 		}
 		++LockCount;
