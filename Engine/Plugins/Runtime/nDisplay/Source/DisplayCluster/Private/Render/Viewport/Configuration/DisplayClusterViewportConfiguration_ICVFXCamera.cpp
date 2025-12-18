@@ -138,17 +138,25 @@ void FDisplayClusterViewportConfiguration_ICVFXCamera::Update()
 	CameraViewport.Reset();
 	ChromakeyViewport.Reset();
 
-	if (GetOrCreateAndSetupInnerCameraViewport()
-	// CK only applies as composition over the rendered InnerFrustum image.
-	&& !CameraViewport->GetRenderSettings().bSkipRendering
-	// CK composition requires target viewports.
-	&& !TargetViewports.IsEmpty())
-			{
-		// Create CK only when used.
-		if (!(Configuration.IsClusterNodeRenderingOffscreen()
-			&& Configuration.ShouldOptimizeOutOffscreenNodeResources())
-		|| Configuration.GetRenderFrameSettings().CurrentNode.bHasBackbufferMediaOutput) // or backbuffer shared by media
-				{
+	if (GetOrCreateAndSetupInnerCameraViewport())
+	{
+		bool bShouldUseChromakeyViewport =
+			// CK only applies as composition over the rendered InnerFrustum image.
+			!CameraViewport->GetRenderSettings().bSkipRendering
+			// CK composition requires target viewports.
+			&& !TargetViewports.IsEmpty();
+
+		// Optimize CK viewport resources for offscreen nodes
+		if (Configuration.IsClusterNodeRenderingOffscreen()
+			&& Configuration.ShouldOptimizeOutOffscreenNodeResources()
+			// Optimize if backbuffer not used by media
+			&& !Configuration.GetRenderFrameSettings().CurrentNode.bHasBackbufferMediaOutput)
+		{
+			bShouldUseChromakeyViewport = false;
+		}
+
+		if (bShouldUseChromakeyViewport)
+		{
 			// Performance: Do not render CK if InnerFrustum is not visible.
 			// Updates the Chromakey viewport and configures it for use in the ICVFX rendering stack.
 			UpdateChromakeyViewport();
