@@ -370,7 +370,7 @@ static void BuildShaderOutput(
 				continue;
 			}
 
-			const FString InputAttrName(Attribute->semantic);
+			const FString InputAttrName(ANSI_TO_TCHAR(Attribute->semantic));
 			if (InputAttrName.StartsWith(AttributePrefix))
 			{
 				const uint32 AttributeIndex = ParseNumber(*InputAttrName + AttributePrefix.Len(), /*bEmptyIsZero:*/ true);
@@ -400,7 +400,7 @@ static void BuildShaderOutput(
 			else
 			{
 				// Only targets for pixel shaders must be tracked.
-				const FString OutputAttrName(Attribute->semantic);
+				const FString OutputAttrName(ANSI_TO_TCHAR(Attribute->semantic));
 				if (OutputAttrName.StartsWith(TargetPrefix))
 				{
 					const uint32 TargetIndex = ParseNumber(*OutputAttrName + TargetPrefix.Len(), /*bEmptyIsZero:*/ true);
@@ -567,7 +567,7 @@ static void GatherSpirvReflectionBindings(
 			for (int32 Index = BindingArray.Num() - 1; Index >= 0; --Index)
 			{
 				const SpvReflectDescriptorBinding* pBinding = BindingArray[Index];
-				const FString BindingName(pBinding->name);
+				const FString BindingName(ANSI_TO_TCHAR(pBinding->name));
 				if (BindingName.StartsWith(HeapPrefix))
 				{
 					const uint32 Binding = 0;  // single bindless heap per descriptor set
@@ -596,7 +596,7 @@ static void GatherSpirvReflectionBindings(
 			for (int32 Index = OutBindings.UniformBuffers.Num() - 1; Index >= 0; --Index)
 			{
 				const SpvReflectDescriptorBinding* pBinding = OutBindings.UniformBuffers[Index];
-				const FString BindingName(pBinding->name);
+				const FString BindingName(ANSI_TO_TCHAR(pBinding->name));
 				if (BindingName.StartsWith(kBindlessCBPrefix))
 				{
 					check(InternalState.bUseBindlessUniformBuffer || InternalState.bUseStaticUniformBufferBindings);
@@ -693,7 +693,7 @@ static bool BuildShaderOutputFromSpirv(
 	FSpirvReflectBindings Bindings;
 	GatherSpirvReflectionBindings(Reflection, Bindings, SerializedOutput.UsedBindlessUB, InternalState);
 
-	const FString UBOGlobalsNameSpv(CrossCompiler::FShaderConductorContext::GetIdentifierTable().GlobalsUniformBuffer);
+	const FString UBOGlobalsNameSpv(ANSI_TO_TCHAR(CrossCompiler::FShaderConductorContext::GetIdentifierTable().GlobalsUniformBuffer));
 	const FString UBORootParamNameSpv(FShaderParametersMetadata::kRootUniformBufferBindingName);
 
 	TBitArray<> UsedUniformBufferSlots;
@@ -728,7 +728,7 @@ static bool BuildShaderOutputFromSpirv(
 				checkf(!InternalState.bSupportsBindless || (DescriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER),
 					TEXT("Bindless shaders should only have uniform buffers."));
 
-				const FString ResourceName(Binding->name);
+				const FString ResourceName(ANSI_TO_TCHAR(Binding->name));
 
 				const bool bIsGlobalOrRootBuffer = ((UBOGlobalsNameSpv == ResourceName) || (UBORootParamNameSpv == ResourceName));
 				if ((bIsPackedUniformBuffer && !bIsGlobalOrRootBuffer) || ((!bIsPackedUniformBuffer) && bIsGlobalOrRootBuffer))
@@ -814,7 +814,7 @@ static bool BuildShaderOutputFromSpirv(
 							{
 								const SpvReflectBlockVariable& Member = Binding->block.members[MemberIndex];
 
-								const FString MemberName(Member.name);
+								FString MemberName(Member.name);
 								FStringView AdjustedMemberName(MemberName);
 
 								const EShaderParameterType BindlessParameterType = FShaderParameterParser::ParseAndRemoveBindlessParameterPrefix(AdjustedMemberName);

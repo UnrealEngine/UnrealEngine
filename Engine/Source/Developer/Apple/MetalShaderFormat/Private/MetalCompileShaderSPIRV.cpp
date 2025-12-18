@@ -431,20 +431,18 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				// Which is necessary to match the D3D binding scheme.
 				for (SpvReflectDescriptorBinding* Binding : Bindings)
 				{
-					const FString BindingName(Binding->name);
-
-					if (Binding->resource_type != SPV_REFLECT_RESOURCE_FLAG_CBV && ResourceTable.Contains(BindingName))
+					if (Binding->resource_type != SPV_REFLECT_RESOURCE_FLAG_CBV && ResourceTable.Contains(UTF8_TO_TCHAR(Binding->name)))
 					{
 						ResourceBindings.Add(Binding);
 						
-						FMetalResourceTableEntry Entry = ResourceTable.FindRef(BindingName);
+						FMetalResourceTableEntry Entry = ResourceTable.FindRef(UTF8_TO_TCHAR(Binding->name));
 						UsedSets.Add(FString(Entry.GetUniformBufferName()));
 						
 						continue;
 					}
 
 					// Add descriptor binding to argument bindings if it's a constant buffer with a name from 'TableNames'. Otherwise, add to common binding container.
-					if (Binding->resource_type == SPV_REFLECT_RESOURCE_FLAG_CBV && Binding->accessed && TableNames.Contains(BindingName))
+					if (Binding->resource_type == SPV_REFLECT_RESOURCE_FLAG_CBV && Binding->accessed && TableNames.Contains(UTF8_TO_TCHAR(Binding->name)))
 					{
 						check(Binding->descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
 						ArgumentBindings.Add(Binding);
@@ -572,7 +570,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				{
 					for (auto const& Binding : ResourceBindings)
 					{
-						FMetalResourceTableEntry* Entry = ResourceTable.Find(FString(Binding->name));
+						FMetalResourceTableEntry* Entry = ResourceTable.Find(UTF8_TO_TCHAR(Binding->name));
 						FString EntryUniformBufferName(Entry->GetUniformBufferName());
 						auto* ResourceArray = IABs.Find(EntryUniformBufferName);
 						if (!IABTier1Index.Contains(EntryUniformBufferName))
@@ -610,7 +608,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				
 				for (auto const& Binding : ResourceBindings)
 				{
-					FMetalResourceTableEntry* Entry = ResourceTable.Find(FString(Binding->name));
+					FMetalResourceTableEntry* Entry = ResourceTable.Find(UTF8_TO_TCHAR(Binding->name));
 					FString EntryUniformBufferName(Entry->GetUniformBufferName());
 					
 					for (uint32 j = 0; j < (uint32)TableNames.Num(); j++)
@@ -664,7 +662,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				
 				for (auto const& Pair : IABs)
 				{
-					const FString& Name = Pair.Key;
+					FString Name = Pair.Key;
 					auto const& ResourceArray = Pair.Value;
 					uint32 SetIndex = ResourceArray[0].SetIndex + IABOffsetIndex;
 
@@ -887,7 +885,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 							
 						FString TypeQualifier;
 
-						const SpvReflectTypeDescription& type = *Var->type_description;
+						auto const type = *Var->type_description;
 						uint32_t masked_type = type.type_flags & 0xF;
 							
 						switch (masked_type) {

@@ -151,23 +151,22 @@ public:
 	);
 
 	/** Gets parsing information from a parameter binding name. */
-	const FParsedShaderParameter& FindParameterInfos(FStringView ParameterName) const
+	const FParsedShaderParameter& FindParameterInfos(const FString& ParameterName) const
 	{
-		const FParsedShaderParameter* ShaderParameter = FindParameterInfosUnsafe(ParameterName);
-		checkf(ShaderParameter != nullptr, TEXT("Missing shader parameter '%.*s'"), ParameterName.Len(), ParameterName.GetData());
+		const FParsedShaderParameter* ShaderParameter = ParsedParameters.Find(ParameterName);
+		checkf(ShaderParameter != nullptr, TEXT("Missing shader parameter '%s'"), *ParameterName);
 		return *ShaderParameter;
 	}
 
-	const FParsedShaderParameter* FindParameterInfosUnsafe(FStringView ParameterName) const
+	const FParsedShaderParameter* FindParameterInfosUnsafe(const FString& ParameterName) const
 	{
-		const uint32 KeyHash = decltype(ParsedParameters)::KeyFuncsType::GetKeyHash(ParameterName);
-		return ParsedParameters.FindByHash(KeyHash, ParameterName);
+		return ParsedParameters.Find(ParameterName);
 	}
 
 	/** Validates the shader parameter in code is compatible with the shader parameter structure. */
 	RENDERCORE_API void ValidateShaderParameterType(
 		const FShaderCompilerInput& CompilerInput,
-		FStringView ShaderBindingName,
+		const FString& ShaderBindingName,
 		int32 ReflectionOffset,
 		int32 ReflectionSize,
 		bool bPlatformSupportsPrecisionModifier,
@@ -175,7 +174,7 @@ public:
 
 	void ValidateShaderParameterType(
 		const FShaderCompilerInput& CompilerInput,
-		FStringView ShaderBindingName,
+		const FString& ShaderBindingName,
 		int32 ReflectionOffset,
 		int32 ReflectionSize,
 		FShaderCompilerOutput& CompilerOutput) const

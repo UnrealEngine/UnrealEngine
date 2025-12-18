@@ -177,11 +177,12 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 		D3D12_SHADER_INPUT_BIND_DESC BindDesc;
 		ShaderReflection->GetResourceBindingDesc(ResourceIndex, &BindDesc);
 
-		const FString BindDescName(BindDesc.Name);
-
 		IRResourceType ResourceType = QuantizeD3DResourceType(BindDesc.Type);
 		bool bIsResourceTyped = IsD3DResourceTypeTyped(BindDesc.Type);
 		const uint32 BindIndex = BindDesc.BindPoint;
+
+		const bool bRootConstantsCB = (FCStringAnsi::Strcmp(BindDesc.Name, "UERootConstants") == 0);
+		const bool bIsRootCB = FCString::Strcmp(ANSI_TO_TCHAR(BindDesc.Name), FShaderParametersMetadata::kRootUniformBufferBindingName) == 0;
 		
 		switch (ResourceType)
 		{
@@ -191,7 +192,7 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 			else
 				OutputData.InvariantBuffers |= (1 << BindIndex);
 
-			CCHeaderWriter.WriteSRV(*BindDescName, BindIndex, BindDesc.BindCount);
+			CCHeaderWriter.WriteSRV(ANSI_TO_TCHAR(BindDesc.Name), BindIndex, BindDesc.BindCount);
 			NumSRVs = FMath::Max(NumSRVs, BindIndex + BindDesc.BindCount);
 			break;
 
@@ -206,20 +207,21 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 				OutputData.InvariantBuffers |= (1 << BindIndex);
 			}
 
-			CCHeaderWriter.WriteUAV(*BindDescName, BindIndex, BindDesc.BindCount);
+			CCHeaderWriter.WriteUAV(ANSI_TO_TCHAR(BindDesc.Name), BindIndex, BindDesc.BindCount);
 			NumUAVs = FMath::Max(NumUAVs, BindIndex + BindDesc.BindCount);
 			break;
 
 		case IRResourceTypeSampler:
-			CCHeaderWriter.WriteSamplerState(*BindDescName, BindIndex);
+			CCHeaderWriter.WriteSamplerState(ANSI_TO_TCHAR(BindDesc.Name), BindIndex);
 			NumSamplers = FMath::Max(NumSamplers, BindIndex + BindDesc.BindCount);
 			break;
 
 		case IRResourceTypeCBV:
 		{
-			const bool bIsGlobalCB = (FCStringAnsi::Strcmp(BindDesc.Name, "$Globals") == 0);
-			const bool bIsRootCB = (BindDescName == FShaderParametersMetadata::kRootUniformBufferBindingName);
-
+			bool bIsGlobalCB = (FCStringAnsi::Strcmp(BindDesc.Name, "$Globals") == 0);
+			
+			int32 ConstantBufferSize = 0;
+			
 			OutputData.ConstantBuffers |= (1 << BindIndex);
 			
 			// Global uniform buffer - handled specially as we care about the internal layout
@@ -233,19 +235,21 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 				D3D12_SHADER_BUFFER_DESC CBDesc;
 				ConstantBuffer->GetDesc(&CBDesc);
 
+				const uint32 CBIndex = BindIndex;
+
+				FString MbrString;
+
 				// Track all of the variables in this constant buffer.
 				for (uint32 ConstantIndex = 0; ConstantIndex < CBDesc.Variables; ConstantIndex++)
 				{
 					ID3D12ShaderReflectionVariable* Variable = ConstantBuffer->GetVariableByIndex(ConstantIndex);
 
-					D3D12_SHADER_VARIABLE_DESC VariableDesc{};
+					D3D12_SHADER_VARIABLE_DESC VariableDesc;
 					Variable->GetDesc(&VariableDesc);
 
 					if (VariableDesc.uFlags & D3D_SVF_USED)
 					{
-						const FString VariableName(VariableDesc.Name);
-
-						CCHeaderWriter.WritePackedUBField(*VariableName, VariableDesc.StartOffset, VariableDesc.Size);
+						CCHeaderWriter.WritePackedUBField(ANSI_TO_TCHAR(VariableDesc.Name), VariableDesc.StartOffset, VariableDesc.Size);
 						
 						const uint32 MbrOffset = VariableDesc.StartOffset / sizeof(float);
 						const uint32 MbrSize = VariableDesc.Size / sizeof(float);
@@ -256,12 +260,15 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 						unsigned DestCBIndex = 0;
 						InsertRange(CBRanges, BindIndex, SourceOffset, DestSize, DestCBIndex, DestCBPrecision, DestOffset);
 						
-						HandleReflectedGlobalConstantBufferMember(
-							VariableName,
-							BindIndex,
-							VariableDesc.StartOffset,
-							VariableDesc.Size,
-							Output);
+						{
+							HandleReflectedGlobalConstantBufferMember(
+													FString(VariableDesc.Name),
+													BindIndex,
+													VariableDesc.StartOffset,
+													VariableDesc.Size,
+													Output);
+						}
+
 					}
 				}
 			}
@@ -269,11 +276,10 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 			{
 				ID3D12ShaderReflectionConstantBuffer* ConstantBuffer = ShaderReflection->GetConstantBufferByName(BindDesc.Name);
 
-				D3D12_SHADER_BUFFER_DESC CBDesc{};
+				D3D12_SHADER_BUFFER_DESC CBDesc;
 				ConstantBuffer->GetDesc(&CBDesc);
 
 				const FString UniformBufferName(BindDesc.Name);
-
 				const EUniformBufferMemberReflectionReason Reason = ShouldReflectUniformBufferMembers(Input, UniformBufferName);
 				if (Reason != EUniformBufferMemberReflectionReason::None)
 				{
@@ -286,14 +292,12 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 
 						if (VariableDesc.uFlags & D3D_SVF_USED)
 						{
-							const FString VariableName(VariableDesc.Name);
-
 							HandleReflectedUniformBufferConstantBufferMember(
 								Input,
 								Reason,
 								UniformBufferName,
 								BindIndex,
-								VariableName,
+								FString(VariableDesc.Name),
 								VariableDesc.StartOffset,
 								VariableDesc.Size,
 								Output
@@ -794,7 +798,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 			if(bDumpDebugInfo)
 			{
 				ReflectionJSON = IRShaderReflectionCopyJSONString(AirReflection);
-				FString ReflectionString(ReflectionJSON);
+				FString ReflectionString = ANSI_TO_TCHAR(ReflectionJSON);
 				DumpDebugShaderText(Input, ReflectionString, TEXT("reflection.json"));
 				checkSlow(ReflectionJSON);
 			}
