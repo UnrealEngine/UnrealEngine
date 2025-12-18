@@ -329,9 +329,14 @@ void FRHICommandListBase::AttachBreadcrumbSubTree(FRHIBreadcrumbAllocator& Alloc
 	{
 		if (BreadcrumbAllocator)
 		{
+			// Make sure we have a reference to the allocator that was already active on the command list.
 			BreadcrumbAllocatorRefs.AddUnique(BreadcrumbAllocator.Get());
 		}
+
 		BreadcrumbAllocator = Allocator.AsShared();
+
+		// Take a reference on the new allocator we just swapped to.
+		BreadcrumbAllocatorRefs.AddUnique(BreadcrumbAllocator.Get());
 	}
 }
 #endif
