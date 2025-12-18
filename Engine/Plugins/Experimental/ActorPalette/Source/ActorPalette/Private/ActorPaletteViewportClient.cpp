@@ -135,6 +135,16 @@ FLinearColor FActorPaletteViewportClient::GetBackgroundColor() const
 	return MyBGColor;
 }
 
+void FActorPaletteViewportClient::Tick(float DeltaSeconds) 
+{
+	FEditorViewportClient::Tick(DeltaSeconds);
+
+	if ( this->IsRealtime() )
+	{
+		OwnedPreviewScene.GetWorld()->Tick(LEVELTICK_All, DeltaSeconds);
+	}
+}
+
 void FActorPaletteViewportClient::OpenWorldAsPalette(const FAssetData& InSourceWorldAsset)
 {
 	FScopedSlowTask SlowTask(0.0f, LOCTEXT("LoadingLevelAsPalette", "Loading Level into Actor Palette..."));

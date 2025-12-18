@@ -24,6 +24,7 @@ public:
 
 	// FEditorViewportClient interface
 	virtual FLinearColor GetBackgroundColor() const override;
+	void Tick(float DeltaSeconds) override;
 	// End of FEditorViewportClient interface
 
 	void OpenWorldAsPalette(const FAssetData& SourceWorldAsset);
