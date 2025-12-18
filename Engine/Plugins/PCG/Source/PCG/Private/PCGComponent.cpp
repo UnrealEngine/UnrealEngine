@@ -517,6 +517,9 @@ void UPCGComponent::SetPropertiesFromOriginal(const UPCGComponent* Original)
 		return;
 	}
 
+	// Make sure the tags match
+	ComponentTags = Original->ComponentTags;
+
 	const bool bGraphInstanceIsDifferent = !GraphInstance->IsEquivalent(Original->GraphInstance);
 
 #if WITH_EDITOR
@@ -530,8 +533,10 @@ void UPCGComponent::SetPropertiesFromOriginal(const UPCGComponent* Original)
 	bOverrideGenerationRadii = Original->bOverrideGenerationRadii;
 	GenerationRadii = Original->GenerationRadii;
 
-	UPCGGraph* OriginalGraph = Original->GraphInstance ? Original->GraphInstance->GetGraph() : nullptr;
-	if (OriginalGraph != GraphInstance->GetGraph())
+	// Make sure the Graph instance on the local component is the same than the graph instance on the original component
+	// (Same graph and same parameter overrides)
+	UPCGGraphInterface* OriginalGraph = Original->GraphInstance ? Original->GraphInstance->Graph : nullptr;
+	if (OriginalGraph != GraphInstance->Graph)
 	{
 		GraphInstance->SetGraph(OriginalGraph);
 	}
