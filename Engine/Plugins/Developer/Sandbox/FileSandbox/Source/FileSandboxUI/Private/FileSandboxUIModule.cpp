@@ -2,7 +2,7 @@
 
 #include "FileSandboxUIModule.h"
 
-#include "Mutex/SandboxEntryPointManager.h"
+#include "EntryPoint/SandboxEntryPointManager.h"
 
 namespace UE::FileSandboxUI
 {

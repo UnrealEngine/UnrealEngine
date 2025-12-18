@@ -3,7 +3,7 @@
 #pragma once
 
 #include "IFileSandboxUIModule.h"
-#include "Mutex/SandboxEntryPointManager.h"
+#include "EntryPoint/SandboxEntryPointManager.h"
 
 namespace UE::FileSandboxUI
 {

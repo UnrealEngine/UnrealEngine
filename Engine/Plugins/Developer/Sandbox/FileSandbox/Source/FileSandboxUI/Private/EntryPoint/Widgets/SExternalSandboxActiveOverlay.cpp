@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Mutex/Widgets/SExternalSandboxActiveOverlay.h"
+#include "SExternalSandboxActiveOverlay.h"
 
 #include "Components/VerticalBox.h"
 #include "EntryPoint/IExternalSandboxActiveViewModel.h"
