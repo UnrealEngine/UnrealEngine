@@ -529,6 +529,13 @@ bool FPCGCollapsePointsElement::ExecuteInternal(FPCGContext* InContext) const
 			CollapseState.OutputPointData->AllocateProperties(CollapseState.SourcePointData->GetAllocatedProperties());
 			CollapseState.OutputPointData->CopyUnallocatedPropertiesFrom(CollapseState.SourcePointData);
 
+			const bool bHasLastSelector = CollapseState.OutputPointData->HasCachedLastSelector();
+			FPCGAttributePropertyInputSelector LastSelector;
+			if (bHasLastSelector)
+			{
+				LastSelector = CollapseState.OutputPointData->GetCachedLastSelector();
+			}
+
 			// Build accessor list(s) + keys, based on settings
 			TArray<double> PartitionWeights;
 			TUniquePtr<IPCGAttributeAccessorKeys> OutputKeys = PCGAttributeAccessorHelpers::CreateKeys(CollapseState.OutputPointData, FPCGAttributePropertyOutputSelector());
@@ -624,6 +631,12 @@ bool FPCGCollapsePointsElement::ExecuteInternal(FPCGContext* InContext) const
 				}
 
 				++PartitionIndex;
+			}
+
+			// Set Last Selector if needed
+			if (bHasLastSelector)
+			{
+				CollapseState.OutputPointData->SetLastSelector(LastSelector);
 			}
 
 			return true;
