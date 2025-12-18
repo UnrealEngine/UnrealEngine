@@ -24,23 +24,26 @@
 void UText3DStaticMeshesRenderer::OnCreate()
 {
 	UText3DComponent* TextComponent = GetText3DComponent();
-
+	AActor* Owner = TextComponent->GetOwner();
+	const FAttachmentTransformRules AttachRule = FAttachmentTransformRules::SnapToTargetIncludingScale;
+	
 	if (!TextRoot)
 	{
 		TextRoot = NewObject<USceneComponent>(this, TEXT("TextRoot"));
-		TextRoot->SetupAttachment(TextComponent);
+		TextRoot->RegisterComponent();
+		Owner->AddOwnedComponent(TextRoot);
+		TextRoot->AttachToComponent(TextComponent, AttachRule);
 	}
 	else
 	{
 		FDetachmentTransformRules DetachRule = FDetachmentTransformRules::KeepRelativeTransform;
 		DetachRule.bCallModify = false;
 		TextRoot->DetachFromComponent(DetachRule);
-		const FAttachmentTransformRules AttachRule = FAttachmentTransformRules::KeepRelativeTransform;
 		TextRoot->AttachToComponent(TextComponent, AttachRule);
 
-		if (TextRoot->GetOwner() != TextComponent->GetOwner())
+		if (TextRoot->GetOwner() != Owner)
 		{
-			TextRoot->Rename(nullptr, TextComponent->GetOwner(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+			TextRoot->Rename(nullptr, Owner, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
 		}
 	}
 
@@ -268,7 +271,7 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 				CharacterMeshes.Add(MeshComponent);
 				Actor->AddOwnedComponent(MeshComponent);
 				MeshComponent->RegisterComponent();
-				MeshComponent->AttachToComponent(TextRoot, FAttachmentTransformRules::KeepRelativeTransform);
+				MeshComponent->AttachToComponent(TextRoot, FAttachmentTransformRules::SnapToTargetIncludingScale);
 			}
 		}
 	}

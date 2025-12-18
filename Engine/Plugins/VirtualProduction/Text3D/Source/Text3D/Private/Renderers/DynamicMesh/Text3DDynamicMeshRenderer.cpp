@@ -53,11 +53,15 @@ void UText3DDynamicMeshRenderer::FScopedMeshEditor::ProcessMesh(const TFunctionR
 void UText3DDynamicMeshRenderer::OnCreate()
 {
 	UText3DComponent* TextComponent = GetText3DComponent();
+	AActor* Owner = TextComponent->GetOwner();
+	const FAttachmentTransformRules AttachRule = FAttachmentTransformRules::SnapToTargetIncludingScale;
 
 	if (!DynamicMeshComponent)
 	{
 		DynamicMeshComponent = NewObject<UDynamicMeshComponent>(this, TEXT("Text3DDynamicMesh"));
-		DynamicMeshComponent->SetupAttachment(TextComponent);
+		DynamicMeshComponent->RegisterComponent();
+		Owner->AddOwnedComponent(DynamicMeshComponent);
+		DynamicMeshComponent->AttachToComponent(TextComponent, AttachRule);
 
 		// Setup collision
 		DynamicMeshComponent->SetComplexAsSimpleCollisionEnabled(true);
@@ -71,7 +75,6 @@ void UText3DDynamicMeshRenderer::OnCreate()
 		FDetachmentTransformRules DetachRule = FDetachmentTransformRules::KeepRelativeTransform;
 		DetachRule.bCallModify = false;
 		DynamicMeshComponent->DetachFromComponent(DetachRule);
-		const FAttachmentTransformRules AttachRule = FAttachmentTransformRules::KeepRelativeTransform;
 		DynamicMeshComponent->AttachToComponent(TextComponent, AttachRule);
 	}
 }
