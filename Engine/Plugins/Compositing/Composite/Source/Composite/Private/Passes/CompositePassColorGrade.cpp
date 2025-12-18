@@ -93,7 +93,7 @@ public:
 		Parameters->ShadowsMax = ColorGradingSettings.ShadowsMax;
 		Parameters->HighlightsMin = ColorGradingSettings.HighlightsMin;
 		Parameters->HighlightsMax = ColorGradingSettings.HighlightsMax;
-		Parameters->bIsTemperatureWhiteBalance = TemperatureSettings.TemperatureType;
+		Parameters->bIsTemperatureWhiteBalance = (TemperatureSettings.TemperatureType == ETemperatureMethod::TEMP_WhiteBalance);
 		Parameters->WhiteTemp = TemperatureSettings.WhiteTemp;
 		Parameters->WhiteTint = TemperatureSettings.WhiteTint;
 		Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();

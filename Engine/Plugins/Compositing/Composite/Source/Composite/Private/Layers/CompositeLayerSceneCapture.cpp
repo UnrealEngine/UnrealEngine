@@ -15,9 +15,20 @@ UCompositeLayerSceneCapture::UCompositeLayerSceneCapture(const FObjectInitialize
 	, bCustomRenderPass{false}
 {
 	Operation = ECompositeCoreMergeOp::Over;
+
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		// 5.7 hotfix: We must use delegates since adding virtual function overrides is not permitted
+		FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.AddUObject(this, &UCompositeLayerSceneCapture::OnEndOfFrameUpdate);
+#if WITH_EDITOR
+		FCoreUObjectDelegates::OnPreObjectPropertyChanged.AddUObject(this, &UCompositeLayerSceneCapture::OnObjectPreEditChange);
+#endif
+	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UCompositeLayerSceneCapture::~UCompositeLayerSceneCapture() = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UCompositeLayerSceneCapture::OnRemoved(const UWorld* World)
 {
@@ -36,6 +47,11 @@ void UCompositeLayerSceneCapture::BeginDestroy()
 	Super::BeginDestroy();
 
 	OnRemoved(GetWorld()); // Redundant remove call for safety
+
+	FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.RemoveAll(this);
+#if WITH_EDITOR
+	FCoreUObjectDelegates::OnPreObjectPropertyChanged.RemoveAll(this);
+#endif
 }
 
 #if WITH_EDITOR
@@ -62,6 +78,8 @@ void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& 
 void UCompositeLayerSceneCapture::PreEditUndo()
 {
 	Super::PreEditUndo();
+
+	RestorePrimitiveVisibilityState();
 }
 
 void UCompositeLayerSceneCapture::PostEditUndo()
@@ -119,38 +137,20 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerSceneCapture::GetActors() co
 
 void UCompositeLayerSceneCapture::SetActors(TArray<TSoftObjectPtr<AActor>> InActors)
 {
-	TArray<TWeakObjectPtr<UPrimitiveComponent>> ShowOnlyComponents;
-	ShowOnlyComponents.Reserve(InActors.Num());
+	RestorePrimitiveVisibilityState();
 
-	for (const TSoftObjectPtr<AActor>& SoftActor : InActors)
-	{
-		if (const AActor* Actor = SoftActor.Get())
-		{
-			for (UActorComponent* Component : Actor->GetComponents())
-			{
-				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
-				{
-					ShowOnlyComponents.Add(PrimitiveComponent);
-				}
-			}
-		}
-	}
+	Actors = MoveTemp(InActors);
+
+	UpdatePrimitiveVisibilityState();
 
 	USceneCaptureComponent2D* SceneCaptureComponent = GetSceneCaptureComponent();
 	if (IsValid(SceneCaptureComponent))
 	{
 		// First, we empty show-only actors since our previous logic used them
 		SceneCaptureComponent->ShowOnlyActors.Empty();
-		SceneCaptureComponent->ShowOnlyComponents = ShowOnlyComponents;
+		
+		UpdateSceneCaptureComponents(*SceneCaptureComponent);
 	}
-
-	RestorePrimitiveVisibilityState();
-
-	Actors = MoveTemp(InActors);
-
-	CachePrimitiveVisibilityState(ShowOnlyComponents);
-
-	UpdatePrimitiveVisibilityState();
 }
 
 bool UCompositeLayerSceneCapture::IsCustomRenderPass() const
@@ -201,20 +201,6 @@ UCompositeSceneCapture2DComponent* UCompositeLayerSceneCapture::GetSceneCaptureC
 	return nullptr;
 }
 
-void UCompositeLayerSceneCapture::CachePrimitiveVisibilityState(TArrayView<TWeakObjectPtr<UPrimitiveComponent>> InPrimitives)
-{
-	CachedVisibilityInSceneCapture.Reset();
-
-	for (const TWeakObjectPtr<UPrimitiveComponent>& PrimitiveComponent : InPrimitives)
-	{
-		TStrongObjectPtr<UPrimitiveComponent> Primitive = PrimitiveComponent.Pin();
-		if (Primitive.IsValid())
-		{
-			CachedVisibilityInSceneCapture.Add(Primitive.Get(), Primitive->bVisibleInSceneCaptureOnly);
-		}
-	}
-}
-
 void UCompositeLayerSceneCapture::UpdatePrimitiveVisibilityState()
 {
 	for (TSoftObjectPtr<AActor>& SoftActor : Actors)
@@ -235,16 +221,85 @@ void UCompositeLayerSceneCapture::UpdatePrimitiveVisibilityState()
 
 void UCompositeLayerSceneCapture::RestorePrimitiveVisibilityState()
 {
-	for (const TPair<TWeakObjectPtr<UPrimitiveComponent>, bool>& Pair : CachedVisibilityInSceneCapture)
+	// First, we restore current actors to class default, in case they have been deleted.
+	UPrimitiveComponent* CDO = UPrimitiveComponent::StaticClass()->GetDefaultObject<UPrimitiveComponent>();
+
+	for (TSoftObjectPtr<AActor>& SoftActor : Actors)
 	{
-		TStrongObjectPtr< UPrimitiveComponent> Primitive = Pair.Key.Pin();
-		if (Primitive.IsValid())
+		if (AActor* Actor = SoftActor.Get())
 		{
-			Primitive->Modify();
-			Primitive->SetVisibleInSceneCaptureOnly(Pair.Value);
+			for (UActorComponent* Component : Actor->GetComponents())
+			{
+				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+				{
+					PrimitiveComponent->Modify();
+					PrimitiveComponent->SetVisibleInSceneCaptureOnly(CDO->bVisibleInSceneCaptureOnly);
+				}
+			}
 		}
 	}
-
-	CachedVisibilityInSceneCapture.Reset();
 }
+
+void UCompositeLayerSceneCapture::UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent) const
+{
+	SceneCaptureComponent.ShowOnlyComponents.Reset(Actors.Num());
+
+	for (const TSoftObjectPtr<AActor>& SoftActor : Actors)
+	{
+		if (const AActor* Actor = SoftActor.Get())
+		{
+			for (UActorComponent* Component : Actor->GetComponents())
+			{
+				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+				{
+					SceneCaptureComponent.ShowOnlyComponents.Add(PrimitiveComponent);
+				}
+			}
+		}
+	}
+}
+
+void UCompositeLayerSceneCapture::OnEndOfFrameUpdate(UWorld* InWorld)
+{
+	/**
+	* In order to retain the ability to reference actors in sublevels, we prefer using weak pointer components on scene captures. However,
+	* primitive components may often be recreated (see RerunConstructionScripts(), FStaticMeshComponentRecreateRenderStateContext, dynamic
+	* text primitives, etc). To prevent issues with destroyed primitives disappearing in our scene captures, we re-register them every frame.
+	*/
+	if (IsEnabled())
+	{
+		ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+
+		if (IsValid(CompositeActor) && CompositeActor->GetCompositeLayers().Contains(this))
+		{
+			USceneCaptureComponent2D* SceneCaptureComponent = GetSceneCaptureComponent();
+
+			if (IsValid(SceneCaptureComponent))
+			{
+				UpdateSceneCaptureComponents(*SceneCaptureComponent);
+			}
+		}
+	}
+}
+
+#if WITH_EDITOR
+void UCompositeLayerSceneCapture::OnObjectPreEditChange(UObject* Object, const FEditPropertyChain& EditPropertyChain)
+{
+	if (Object == this)
+	{
+		if (EditPropertyChain.GetActiveMemberNode())
+		{
+			const FProperty* Property = EditPropertyChain.GetActiveMemberNode()->GetValue();
+			
+			if (Property)
+			{
+				if (Property->GetName() == GET_MEMBER_NAME_CHECKED(UCompositeLayerSceneCapture, Actors))
+				{
+					RestorePrimitiveVisibilityState();
+				}
+			}
+		}
+	}
+}
+#endif
 

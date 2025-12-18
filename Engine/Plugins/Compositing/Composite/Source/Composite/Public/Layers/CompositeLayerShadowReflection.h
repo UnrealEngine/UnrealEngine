@@ -95,14 +95,23 @@ public:
 	ECompositeHiddenInSceneCaptureConfiguration AutoConfigureActors;
 
 private:
-	/** Cache scene capture visibility on registered mesh actors primitives. */
-	void CachePrimitiveVisibilityState(TArrayView<TWeakObjectPtr<UPrimitiveComponent>> InPrimitives);
 
 	/** Update scene capture visibility on registered mesh actors primitives. */
-	void UpdatePrimitiveVisibilityState();
+	void UpdatePrimitiveVisibilityState(bool bInHiddenInSceneCapture, bool bInAffectIndirectLightingWhileHidden, bool bInCastHiddenShadow) const;
 
 	/** Restore scene capture visibility on registered mesh actors primitives. */
-	void RestorePrimitiveVisibilityState();
+	void RestorePrimitiveVisibilityState() const;
+
+	/** Update scene capture hidden components. */
+	void UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent) const;
+
+	/** 5.7 hotfix: End of frame callback. */
+	void OnEndOfFrameUpdate(UWorld* InWorld);
+
+#if WITH_EDITOR
+	/** 5.7 hotfix: Replacement for PreEditChange which can't be override in a hotfix. */
+	void OnObjectPreEditChange(UObject* Object, const FEditPropertyChain& EditPropertyChain);
+#endif
 
 	/** Find or create scene captures with CG and without CG. */
 	TStaticArray<TWeakObjectPtr<UCompositeShadowReflectionCatcherComponent>, 2> FindOrCreateSceneCapturePair(ACompositeActor& InOuter) const;
@@ -112,9 +121,11 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "")
 	TArray<TSoftObjectPtr<AActor>> Actors;
 
-	/** Cached visibility in scene capture state to restore initial values. */
-	UPROPERTY()
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.7, "CachedVisibilityInSceneCapture has been deprecated in the 5.7.2 hotfix.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "CachedVisibilityInSceneCapture has been deprecated in the 5.7.2 hotfix."))
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, FCompositeShadowReflectionPrimitiveState> CachedVisibilityInSceneCapture;
+#endif
 
 	/** Cached pointer to the scene captures with CG and without CG. */
 	mutable TStaticArray<TWeakObjectPtr<UCompositeShadowReflectionCatcherComponent>, 2> CachedSceneCaptures;

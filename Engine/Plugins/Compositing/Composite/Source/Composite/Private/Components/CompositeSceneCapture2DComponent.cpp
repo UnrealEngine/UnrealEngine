@@ -49,7 +49,11 @@ UCompositeSceneCapture2DComponent::UCompositeSceneCapture2DComponent(const FObje
 	ShowFlags.SetEyeAdaptation(false);
 	ShowFlags.SetLocalExposure(false);
 	ShowFlags.SetPostProcessMaterial(false);
-
+	/**
+	 * This can cause temporal ghosting artifacts on moving shadows, but remains preferable over the otherwise default shadow noise.
+	 * Automatically ignored with custom render passes, where post-processing does not apply.
+	 */
+	ShowFlags.SetTemporalAA(true);
 }
 
 void UCompositeSceneCapture2DComponent::BeginDestroy()

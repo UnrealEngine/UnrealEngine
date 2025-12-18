@@ -457,10 +457,7 @@ bool FCompositeCoreSceneViewExtension::IsActiveForViewFamily(const FSceneViewFam
 
 bool FCompositeCoreSceneViewExtension::IsActiveForView(const FSceneView& InView) const
 {
-	bool bIsActive = IsActiveForViewFamily(*InView.Family);
-	bIsActive &= CustomRenderTargetPerView_RenderThread.Contains(InView.GetViewKey()) || !ExternalInputs_RenderThread.IsEmpty();
-
-	return bIsActive;
+	return IsActiveForViewFamily(*InView.Family);
 }
 
 void FCompositeCoreSceneViewExtension::ApplyPreprocessing(FRDGBuilder& GraphBuilder, FSceneView& InView) const
@@ -545,20 +542,30 @@ UE::CompositeCore::FScopedExternalTextureMap::FScopedExternalTextureMap(const FC
 		Resource.Texture = FScreenPassTexture{ GSystemTextures.GetBlackDummy(GraphBuilder) };
 	}
 
-	const TRefCountPtr<IPooledRenderTarget>* CompositeRenderPassPtr = SVE.CustomRenderTargetPerView_RenderThread.Find(InView.GetViewKey());
-	if (CompositeRenderPassPtr != nullptr)
 	{
 		FPassInput& Resource = Textures.Add(BUILT_IN_CRP_ID);
-		Resource.Texture = FScreenPassTexture{ GraphBuilder.RegisterExternalTexture(*CompositeRenderPassPtr) };
-		Resource.Metadata.bInvertedAlpha = true;
+
+		const TRefCountPtr<IPooledRenderTarget>* CompositeRenderPassPtr = SVE.CustomRenderTargetPerView_RenderThread.Find(InView.GetViewKey());
+		if (CompositeRenderPassPtr != nullptr)
+		{
+			Resource.Texture = FScreenPassTexture{ GraphBuilder.RegisterExternalTexture(*CompositeRenderPassPtr) };
+			Resource.Metadata.bInvertedAlpha = true;
+		}
+		else
+		{
+			// Still provide an empty CRP target
+			Resource.Texture = FScreenPassTexture{ GSystemTextures.GetBlackDummy(GraphBuilder) };
+		}
 	}
 
 	RestoreToExternal.Reserve(SVE.ExternalInputs_RenderThread.Num());
 
 	for (const auto& Pair : SVE.ExternalInputs_RenderThread)
 	{
+		const TRefCountPtr<IPooledRenderTarget>& PooledRenderTarget = Pair.Value.RenderTarget;
+		FRDGTextureRef TextureResource = GraphBuilder.RegisterExternalTexture(PooledRenderTarget);
+		
 		FPassInput& Resource = Textures.Add(Pair.Key);
-		FRDGTextureRef TextureResource = GraphBuilder.RegisterExternalTexture(Pair.Value.RenderTarget);
 		Resource.Texture = FScreenPassTexture{ TextureResource };
 		Resource.Metadata = Pair.Value.Metadata;
 
@@ -572,7 +579,7 @@ UE::CompositeCore::FScopedExternalTextureMap::FScopedExternalTextureMap(const FC
 		 * GraphBuilder.UseExternalAccessMode(Buffer, AccessModeState.Access, AccessModeState.Pipelines); use in FRDGResourceDumpContext.
 		 */
 		FRHITexture* FamilyRenderTargetRHI = InView.Family->RenderTarget ? InView.Family->RenderTarget->GetRenderTargetTexture().GetReference() : nullptr;
-		if (TextureResource && (TextureResource->GetRHI() != FamilyRenderTargetRHI))
+		if (TextureResource && (PooledRenderTarget->GetRHI() != FamilyRenderTargetRHI))
 		{
 			GraphBuilder.UseInternalAccessMode(TextureResource);
 

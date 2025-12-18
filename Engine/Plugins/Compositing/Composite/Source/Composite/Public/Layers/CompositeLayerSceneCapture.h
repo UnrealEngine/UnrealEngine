@@ -10,6 +10,7 @@
 
 class AActor;
 class UPrimitiveComponent;
+class FEditPropertyChain;
 
 /**
 * Layer for scene capture (or custom render pass) render integration.
@@ -73,14 +74,22 @@ private:
 	/** Convenience function to access the actor-managed scene capture component. */
 	class UCompositeSceneCapture2DComponent* GetSceneCaptureComponent() const;
 
-	/** Cache scene capture visibility on registered mesh actors primitives. */
-	void CachePrimitiveVisibilityState(TArrayView<TWeakObjectPtr<UPrimitiveComponent>> InPrimitives);
-
 	/** Update scene capture visibility on registered mesh actors primitives. */
 	void UpdatePrimitiveVisibilityState();
 	
 	/** Restore scene capture visibility on registered mesh actors primitives. */
 	void RestorePrimitiveVisibilityState();
+
+	/** Update scene capture show only components. */
+	void UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent) const;
+
+	/** 5.7 hotfix: End of frame callback. */
+	void OnEndOfFrameUpdate(UWorld* InWorld);
+
+#if WITH_EDITOR
+	/** 5.7 hotfix: Replacement for PreEditChange which can't be override in a hotfix. */
+	void OnObjectPreEditChange(UObject* Object, const FEditPropertyChain& EditPropertyChain);
+#endif
 
 	/**
 	 * List of actors to be rendered from the scene capture.
@@ -90,9 +99,11 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "", meta = (AllowPrivateAccess = true))
 	TArray<TSoftObjectPtr<AActor>> Actors;
 
-	/** Cached visibility in scene capture state to restore initial values. */
-	UPROPERTY()
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.7, "CachedVisibilityInSceneCapture has been deprecated in the 5.7.2 hotfix.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "CachedVisibilityInSceneCapture has been deprecated in the 5.7.2 hotfix."))
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, bool> CachedVisibilityInSceneCapture;
+#endif
 
 	/** Visibility setting applied to registered actors. By default, registered meshes will only be visible in scene captures and no longer in the main render. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = IsVisibleInSceneCaptureOnly, BlueprintSetter = SetVisibleInSceneCaptureOnly, Category = "", meta = (AllowPrivateAccess = true))
