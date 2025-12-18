@@ -10,7 +10,7 @@
 
 namespace UE::PCG::EditorMode::Spline
 {
-	static const FLazyName DefaultWorkingSplineName = "PCG Tool Working Spline";
+	static const FLazyName DefaultWorkingSplineName = "PCGToolWorkingSpline";
 
 	USplineComponent* CreateComponent(
 		AActor* Actor,
