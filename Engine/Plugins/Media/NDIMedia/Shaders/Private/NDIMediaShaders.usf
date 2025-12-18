@@ -82,14 +82,13 @@ void NDIMediaUYVYAConvertPS(
 	out float4 OutColor : SV_Target0)
 {
 	float4 UYVYB = NDIMediaUYVYAConvertUB.YUVTexture.Sample(NDIMediaUYVYAConvertUB.SamplerB, InUV);
-	float4 UYVYT = NDIMediaUYVYAConvertUB.YUVTexture.Sample(NDIMediaUYVYAConvertUB.SamplerT, InUV);
-	float Alpha = NDIMediaUYVYAConvertUB.AlphaTexture.Sample(NDIMediaUYVYAConvertUB.SamplerT, InUV).w;
+	float4 UYVYP = NDIMediaUYVYAConvertUB.YUVTexture.Sample(NDIMediaUYVYAConvertUB.SamplerP, InUV);
+	float Alpha = NDIMediaUYVYAConvertUB.AlphaTexture.Sample(NDIMediaUYVYAConvertUB.SamplerP, InUV).w;
 
 	float PosX = 2.0f * InUV.x * NDIMediaUYVYAConvertUB.InputWidth;
-
-	float FracX = PosX % 2.0f;
 	float3 YUV;
-	YUV.x = (1 - FracX) * UYVYT.y + FracX * UYVYT.w;
+
+	YUV.x = (floor(PosX % 2.0f) == 0) ? UYVYP.y : UYVYP.w;
 	YUV.yz = UYVYB.zx;
 
 	OutColor = float4(ApplyColorProcessing(YUV, NDIMediaUYVYAConvertUB.ColorTransform, NDIMediaUYVYAConvertUB.CSTransform, NDIMediaUYVYAConvertUB.EOTF, NDIMediaUYVYAConvertUB.ToneMapMethod), Alpha);

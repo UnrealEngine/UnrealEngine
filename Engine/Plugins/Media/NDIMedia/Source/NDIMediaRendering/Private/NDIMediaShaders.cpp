@@ -16,7 +16,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FNDIMediaUYVYAConvertUB, )
 	SHADER_PARAMETER_TEXTURE(Texture2D, YUVTexture)
 	SHADER_PARAMETER_TEXTURE(Texture2D, AlphaTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, SamplerB)
-	SHADER_PARAMETER_SAMPLER(SamplerState, SamplerT)
+	SHADER_PARAMETER_SAMPLER(SamplerState, SamplerP)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FNDIMediaUYVYAConvertUB, "NDIMediaUYVYAConvertUB");
@@ -38,7 +38,7 @@ void FNDIMediaShaderUYVAtoBGRAPS::SetParameters(FRHIBatchedShaderParameters& InB
 		UB.YUVTexture = InParameters.YUVTexture;
 		UB.AlphaTexture = InParameters.AlphaTexture;
 		UB.SamplerB = TStaticSamplerState<SF_Bilinear>::GetRHI();
-		UB.SamplerT = TStaticSamplerState<SF_Trilinear>::GetRHI();
+		UB.SamplerP = TStaticSamplerState<SF_Point>::GetRHI();
 	}
 
 	TUniformBufferRef<FNDIMediaUYVYAConvertUB> Data = TUniformBufferRef<FNDIMediaUYVYAConvertUB>::CreateUniformBufferImmediate(UB, UniformBuffer_SingleFrame);
