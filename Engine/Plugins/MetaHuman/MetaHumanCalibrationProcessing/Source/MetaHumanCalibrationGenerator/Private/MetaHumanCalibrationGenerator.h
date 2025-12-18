@@ -38,6 +38,9 @@ public:
 
 	bool Reset(const UMetaHumanCalibrationGeneratorConfig* InConfig, const UFootageCaptureData* InCaptureData);
 
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Generator")
+	static bool ExportCalibration(UCameraCalibration* InCameraCalibration, const FDirectoryPath& InPath);
+
 private:
 
 	TSharedPtr<UE::Wrappers::FMetaHumanStereoCalibrator> StereoCalibrator;

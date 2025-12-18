@@ -13,6 +13,7 @@
 #include "AssetToolsModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "FileHelpers.h"
+#include "HAL/FileManager.h"
 
 #include "Utils/MetaHumanCalibrationNotificationManager.h"
 #include "Utils/MetaHumanCalibrationUtils.h"
@@ -449,6 +450,45 @@ bool UMetaHumanCalibrationGenerator::Reset(const UMetaHumanCalibrationGeneratorC
 	bSuccess = ConfigureCameras(InCaptureData);
 
 	return bSuccess;
+}
+
+bool UMetaHumanCalibrationGenerator::ExportCalibration(UCameraCalibration* InCameraCalibration, const FDirectoryPath& InPath)
+{
+	if (!InCameraCalibration)
+	{
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Invalid camera calibration provided"));
+		return false;
+	}
+
+	if (InPath.Path.IsEmpty())
+	{
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Invalid path provided"));
+		return false;
+	}
+
+	TSharedRef<UE::Wrappers::FMetaHumanStereoCalibrator> StereoCalibrator =
+		MakeShared<UE::Wrappers::FMetaHumanStereoCalibrator>();
+
+	TArray<FCameraCalibration> Calibrations;
+	TArray<TPair<FString, FString>> StereoReconstructionPairs;
+	InCameraCalibration->ConvertToTrackerNodeCameraModels(Calibrations, StereoReconstructionPairs);
+
+	static constexpr FStringView CalibFileName = TEXT("calib.json");
+	const FString BaseDirectory = InPath.Path / InCameraCalibration->GetName();
+
+	IFileManager& FileManager = IFileManager::Get();
+	if (!FileManager.DirectoryExists(*BaseDirectory))
+	{
+		bool bSuccess = FileManager.MakeDirectory(*BaseDirectory, true);
+		if (!bSuccess)
+		{
+			UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Failed to create a directory: %s"), *BaseDirectory);
+			return false;
+		}
+	}
+
+	const FString FullFilePath = BaseDirectory / FString(CalibFileName);
+	return StereoCalibrator->ExportCalibrations(Calibrations, FullFilePath);
 }
 
 #undef LOCTEXT_NAMESPACE
