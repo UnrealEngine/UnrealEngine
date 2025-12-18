@@ -109,7 +109,7 @@ struct FNDISpline_InstanceData
 	
 
 	// We cache the version of the current spline curves so that we can reset the curves structure if we're using the LUT
-	uint32 SplineCurvesVersion;
+	TOptional<uint32> SplineCurvesVersion;
 
 	inline bool ResetRequired(UNiagaraDataInterfaceSpline* Interface, FNiagaraSystemInstance* SystemInstance) const;
 	
@@ -201,6 +201,9 @@ public:
 	NIAGARA_API virtual bool Equals(const UNiagaraDataInterface* Other) const override;
 	virtual bool CanExecuteOnTarget(ENiagaraSimTarget Target)const override { return true; }
 	virtual bool HasPreSimulateTick() const override { return true; }
+#if WITH_NIAGARA_DEBUGGER
+	NIAGARA_API virtual void DrawDebugHud(FNDIDrawDebugHudContext& DebugHudContext) const override;
+#endif
 	//UNiagaraDataInterface Interface End
 
 	template<typename UseLUT, typename TransformHandlerType, typename SplineSampleType>
