@@ -824,7 +824,7 @@ FGuid UWorldPartitionRuntimeHashSet::RegisterWorldAssetStreaming(const UWorldPar
 		FName TargetPartitionName = TargetPartition->Name;
 		FGuid InstanceGuid = InParams.Guid;
 		FArchiveMD5 ArMD5;
-		ArMD5 << TargetPartitionName << InstanceGuid;
+		ArMD5 << TargetPartitionName << InstanceGuid << bIsHLODPass;
 		const FGuid CellGuid = ArMD5.GetGuidFromHash();
 		check(CellGuid.IsValid());
 		if (!bIsHLODPass)
