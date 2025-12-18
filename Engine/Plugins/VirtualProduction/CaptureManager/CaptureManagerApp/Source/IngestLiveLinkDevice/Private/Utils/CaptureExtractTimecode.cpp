@@ -4,6 +4,7 @@
 
 #include "Audio.h"
 #include "Async/Async.h"
+#include "CaptureManagerMediaRWModule.h"
 #include "Misc/FileHelper.h"
 #include "MediaPlaylist.h"
 #include "Sound/SoundWaveTimecodeInfo.h"
@@ -15,6 +16,7 @@
 #include "IMediaOptions.h"
 #include "IMediaEventSink.h"
 #include "IMediaTracks.h"
+#include "Serialization/JsonSerializer.h"
 
 #include "ParseTakeUtils.h"
 
@@ -76,6 +78,21 @@ FFrameRate FCaptureExtractVideoInfo::GetTimecodeRate() const
 	return TimecodeInfo.TimecodeRate;
 }
 
+bool FCaptureExtractVideoInfo::ContainsAudio() const
+{
+	return bContainsAudio;
+}
+
+float FCaptureExtractVideoInfo::GetAudioDurationSeconds() const
+{
+	return AudioDurationSeconds;
+}
+
+EMediaOrientation FCaptureExtractVideoInfo::GetVideoOrientation() const
+{
+	return VideoOrientation;
+}
+
 FCaptureExtractVideoInfo::FCaptureExtractVideoInfo()
 	: FrameRate(1, 1)
 {
@@ -100,8 +117,7 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfo(c
 		FString FFprobePath = GetFFprobePath(EncoderPath);
 		if (FPaths::FileExists(FFprobePath))
 		{
-			FExtractResult Result = ExtractInfoUsingFFProbe(InFilePath, FFprobePath);
-			return Result;
+			return ExtractInfoUsingFFProbe(InFilePath, FFprobePath);
 		}
 		else
 		{
@@ -111,8 +127,17 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfo(c
 	}
 	else
 	{
-		FExtractResult Result = ExtractInfoUsingElectraPlayer(InFilePath);
-		return Result;
+		// We gather audio duration via an audio reader if available and the format is supported.
+		FMediaRWManager& MediaManager = FModuleManager::LoadModuleChecked<FCaptureManagerMediaRWModule>("CaptureManagerMediaRW").Get();
+		TValueOrError<TUniquePtr<IAudioReader>, FText> AudioReaderResult = MediaManager.CreateAudioReader(InFilePath);
+		if (AudioReaderResult.HasValue())
+		{
+			bContainsAudio = true;
+			AudioDurationSeconds = static_cast<float>(AudioReaderResult.StealValue()->GetDuration().GetTotalSeconds());
+		}
+
+		// Frame rate, and timecode data is read from the electra player
+		return ExtractInfoUsingElectraPlayer(InFilePath);
 	}
 }
 
@@ -293,7 +318,7 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 {
 	using namespace UE::CaptureManager;
 
-	FString CommandArgs = FString::Format(TEXT("-v error -select_streams v:0 -show_entries format_tags=timecode:stream=r_frame_rate -of default=noprint_wrappers=1:nokey=1 \"{0}\""), { InFilePath });
+	FString CommandArgs = FString::Format(TEXT("-v error -show_entries stream=codec_type,r_frame_rate,duration:format_tags=timecode:stream_side_data=rotation -of json \"{0}\""), { InFilePath });
 
 	FProcessRunnerResult RunnerResult = FProcessRunner::Run(InFFProbePath, CommandArgs, nullptr, TimeoutPeriod);
 	
@@ -302,55 +327,116 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 		return MakeError(ECaptureExtractInfoError::InternalError);
 	}
 
-	bool bFoundTimecode = false;
-	bool bFoundFrameRate = false;
-
 	TArray<uint8> CommandOutput = RunnerResult.StealValue();
-	FString CommandOutputStr = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(CommandOutput.GetData()), CommandOutput.Num());
+	FString JsonString = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(CommandOutput.GetData()), CommandOutput.Num());
 
-	// Split the timecode and frame rate lines from the output
-	TArray<FString> OutputLinesStr;
-	CommandOutputStr.ParseIntoArrayLines(OutputLinesStr);
-
-	for (const FString& Line : OutputLinesStr)
+	TSharedPtr<FJsonObject> JsonObject;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(JsonString), JsonObject))
 	{
-		if (!bFoundFrameRate)
+		UE_LOG(LogCaptureExtractTimecode, Error, TEXT("Failed to parse ffprobe output for file \"%s\". Ensure ffprobe is up to date."), *FPaths::GetCleanFilename(InFilePath));
+		return MakeError(ECaptureExtractInfoError::FailedToParseJson);
+	}
+
+	// Streams
+	const TArray<TSharedPtr<FJsonValue>>* StreamsArray;
+	if (JsonObject->TryGetArrayField(TEXT("streams"), StreamsArray))
+	{
+		for (const TSharedPtr<FJsonValue>& Value : *StreamsArray)
 		{
-			TArray<FString> FrameRatePartsStr;
-			Line.ParseIntoArray(FrameRatePartsStr, TEXT("/"));
-			if (FrameRatePartsStr.Num() == 2)
+			TSharedPtr<FJsonObject> StreamObject = Value->AsObject();
+			if (StreamObject.IsValid())
 			{
-				int32 Numerator = FCString::Atoi(*FrameRatePartsStr[0]);
-				int32 Denominator = FCString::Atoi(*FrameRatePartsStr[1]);
+				FString CodecType;
+				if (!StreamObject->TryGetStringField(TEXT("codec_type"), CodecType)) 
+				{
+					continue;
+				}
 
-				FrameRate = FFrameRate(Numerator, Denominator);
-				bFoundFrameRate = true;
-				continue;
-			}
-		}
+				if (CodecType == TEXT("audio"))
+				{
+					// Audio Duration
+					float Duration = 0.0;
+					if (StreamObject->TryGetNumberField(TEXT("duration"), Duration))
+					{
+						bContainsAudio = true;
+						AudioDurationSeconds = Duration;
+					}
+				}
+				else if (CodecType == TEXT("video"))
+				{
+					// Frame Rate
+					FString FrameRateString;
+					if (StreamObject->TryGetStringField(TEXT("r_frame_rate"), FrameRateString)) 
+					{
+						TArray<FString> FrameRateComponents;
+						FrameRateString.ParseIntoArray(FrameRateComponents, TEXT("/"));
+						if (FrameRateComponents.Num() == 2)
+						{
+							int32 Numerator = FCString::Atoi(*FrameRateComponents[0]);
+							int32 Denominator = FCString::Atoi(*FrameRateComponents[1]);
+							FrameRate = FFrameRate(Numerator, Denominator);
+							TimecodeInfo.TimecodeRate = FrameRate;
+						}
+					}
 
-		if (!bFoundTimecode)
-		{
-			TArray<FString> TimecodePartsStr;
-			Line.ParseIntoArray(TimecodePartsStr, TEXT(":")); // We don't support DF timecode
-			if (TimecodePartsStr.Num() == 4)
-			{
-				int32 Hours = FCString::Atoi(*TimecodePartsStr[0]);
-				int32 Minutes = FCString::Atoi(*TimecodePartsStr[1]);
-				int32 Seconds = FCString::Atoi(*TimecodePartsStr[2]);
-				int32 Frames = FCString::Atoi(*TimecodePartsStr[3]);
-
-				constexpr bool bIsDropFrame = false;
-				TimecodeInfo.Timecode = FTimecode(Hours, Minutes, Seconds, Frames, bIsDropFrame);
-				bFoundTimecode = true;
-				continue;
+					// Video Orientation
+					int32 Rotation = 0;
+					const TArray<TSharedPtr<FJsonValue>>* SideDataArrayPointer;
+					if (StreamObject->TryGetArrayField(TEXT("side_data_list"), SideDataArrayPointer))
+					{
+						const TArray<TSharedPtr<FJsonValue>> SideDataArray = *SideDataArrayPointer;
+						if (SideDataArray.Num() > 0)
+						{
+							const TSharedPtr<FJsonObject>* SideDataObjectPointer;
+							if (SideDataArray[0]->TryGetObject(SideDataObjectPointer))
+							{
+								(*SideDataObjectPointer)->TryGetNumberField(TEXT("rotation"), Rotation);
+							}
+						}
+					}
+					switch (FMath::WrapExclusive(Rotation, 0, 360))
+					{
+						case 90:
+							VideoOrientation = EMediaOrientation::CW90;
+							break;
+						case 180:
+							VideoOrientation = EMediaOrientation::CW180;
+							break;
+						case 270:
+							VideoOrientation = EMediaOrientation::CW270;
+							break;
+						default:
+							VideoOrientation = EMediaOrientation::Original;
+					}
+				}
 			}
 		}
 	}
 
-	if (bFoundFrameRate)
+	// Timecode
+	const TSharedPtr<FJsonObject>* FormatObject;
+	if (JsonObject->TryGetObjectField(TEXT("format"), FormatObject)) 
 	{
-		TimecodeInfo.TimecodeRate = FrameRate;
+		const TSharedPtr<FJsonObject>* TagsObject;
+		if ((*FormatObject)->TryGetObjectField(TEXT("tags"), TagsObject)) 
+		{
+			FString TimecodeString;
+			if ((*TagsObject)->TryGetStringField(TEXT("timecode"), TimecodeString))
+			{
+				TArray<FString> TimecodeComponents;
+				TimecodeString.ParseIntoArray(TimecodeComponents, TEXT(":")); // We don't support DF timecode
+				if (TimecodeComponents.Num() == 4)
+				{
+					int32 Hours = FCString::Atoi(*TimecodeComponents[0]);
+					int32 Minutes = FCString::Atoi(*TimecodeComponents[1]);
+					int32 Seconds = FCString::Atoi(*TimecodeComponents[2]);
+					int32 Frames = FCString::Atoi(*TimecodeComponents[3]);
+
+					constexpr bool bIsDropFrame = false;
+					TimecodeInfo.Timecode = FTimecode(Hours, Minutes, Seconds, Frames, bIsDropFrame);
+				}
+			}
+		}
 	}
 
 	return MakeValue();

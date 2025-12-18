@@ -49,11 +49,6 @@ namespace UE::StereoVideoLiveLinkDevice::Private
 		TEXTVIEW("png")
 	};
 
-	FMediaRWManager& GetMediaRWManager()
-	{
-		return FModuleManager::LoadModuleChecked<FCaptureManagerMediaRWModule>("CaptureManagerMediaRW").Get();
-	}
-
 	static constexpr int32 MaximumVideoFilesCountPerTake = 2;
 	static constexpr int32 MaximumAudioFilesCountPerTake = 1;
 
@@ -523,8 +518,6 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 {
 	using namespace UE::CaptureManager;
 
-	FMediaRWManager& MediaManager = UE::StereoVideoLiveLinkDevice::Private::GetMediaRWManager();
-
 	FTakeMetadata TakeMetadata;
 
 	int32 TakeNumber = InTakeWithComponents.TakeNumber;
@@ -593,14 +586,29 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 
 			FString MediaFilePath = FPaths::ConvertRelativePathToFull(InTakeWithComponents.TakePath, Video.Path);
 
-			FCaptureExtractVideoInfo::FResult ExtractorOpt = FCaptureExtractVideoInfo::Create(MediaFilePath);
-			if (ExtractorOpt.IsValid())
+			FCaptureExtractVideoInfo::FResult ExtractResult = FCaptureExtractVideoInfo::Create(MediaFilePath);
+			if (ExtractResult.IsValid())
 			{
-				FCaptureExtractVideoInfo Extractor = ExtractorOpt.StealValue();
-				Video.TimecodeStart = Extractor.GetTimecode().ToString();			
-				Video.FrameRate = static_cast<float>(Extractor.GetFrameRate().AsDecimal());
-				VideoFrameRate = Extractor.GetFrameRate();
+				FCaptureExtractVideoInfo VideoFileInfo = ExtractResult.StealValue();
+				Video.TimecodeStart = VideoFileInfo.GetTimecode().ToString();			
+				Video.FrameRate = static_cast<float>(VideoFileInfo.GetFrameRate().AsDecimal());
+				VideoFrameRate = VideoFileInfo.GetFrameRate();
 				bVideoFrameRateSet = true;
+
+				switch (VideoFileInfo.GetVideoOrientation())
+				{
+					case EMediaOrientation::CW90:
+						Video.Orientation = FTakeMetadata::FVideo::EOrientation::CW90;
+						break;
+					case EMediaOrientation::CW180:
+						Video.Orientation = FTakeMetadata::FVideo::EOrientation::CW180;
+						break;
+					case EMediaOrientation::CW270:
+						Video.Orientation = FTakeMetadata::FVideo::EOrientation::CW270;
+						break;
+					default:
+						Video.Orientation = FTakeMetadata::FVideo::EOrientation::Original;
+				}
 			}
 
 			if (!Video.TimecodeStart.IsSet())

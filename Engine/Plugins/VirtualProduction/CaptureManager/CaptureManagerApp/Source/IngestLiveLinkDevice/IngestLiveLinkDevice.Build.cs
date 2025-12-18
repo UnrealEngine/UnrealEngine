@@ -22,6 +22,7 @@ public class IngestLiveLinkDevice : ModuleRules
 			"CaptureProtocolStack",
 			"CaptureDataUtils",
 			"CaptureDataConverter",
+			"CaptureManagerMediaRW",
 			"CaptureManagerUnrealEndpoint",
 			"CaptureUtils",
 			"Engine",
@@ -38,7 +39,8 @@ public class IngestLiveLinkDevice : ModuleRules
 			"CaptureManagerSettings",
 			"CoreUObject",
 			"UnrealEd",
-			"ElectraPlayerPlugin"
+			"ElectraPlayerPlugin",
+			"MJPEGDecoderElectra"
 		});
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;

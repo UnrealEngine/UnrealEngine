@@ -97,6 +97,10 @@
 		{
 			"Name": "ElectraPlayer",
 			"Enabled": true
+		},
+		{
+			"Name": "MJPEGDecoderElectra",
+			"Enabled": true
 		}
 	]
 }

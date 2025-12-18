@@ -42,6 +42,7 @@ enum ECaptureExtractInfoError : int32
 	UnhandledMedia = 5,
 	UnableToOpenMedia = 6,
 	FfprobeNotFound = 7,
+	FailedToParseJson = 8,
 };
 }
 
@@ -70,6 +71,9 @@ public:
 	UE_API FFrameRate GetFrameRate() const;
 	UE_API FTimecode GetTimecode() const;
 	UE_API FFrameRate GetTimecodeRate() const;
+	UE_API bool ContainsAudio() const;
+	UE_API float GetAudioDurationSeconds() const;
+	UE_API EMediaOrientation GetVideoOrientation() const;
 
 private:
 
@@ -86,6 +90,9 @@ private:
 
 	FFrameRate FrameRate;
 	UE::CaptureManager::FTimecodeInfo TimecodeInfo;
+	bool bContainsAudio = false;
+	float AudioDurationSeconds = 0.0f;
+	EMediaOrientation VideoOrientation = EMediaOrientation::Original;
 };
 
 class FCaptureExtractAudioTimecode final : public TSharedFromThis<FCaptureExtractAudioTimecode>

@@ -6,8 +6,6 @@
 #include "Settings/CaptureManagerSettings.h"
 #include "ImageUtils.h"
 
-#include "CaptureManagerMediaRWModule.h"
-
 #include "Misc/MessageDialog.h"
 #include "Utils/TakeDiscoveryExpressionParser.h"
 #include "Utils/VideoDeviceThumbnailExtractor.h"
@@ -35,11 +33,6 @@ static const TArray<FStringView> SupportedVideoFormats =
 	TEXTVIEW("mov")
 };
 
-
-FMediaRWManager& GetMediaRWManager()
-{
-	return FModuleManager::LoadModuleChecked<FCaptureManagerMediaRWModule>("CaptureManagerMediaRW").Get();
-}
 
 }
 
@@ -246,8 +239,6 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 {
 	using namespace UE::CaptureManager;
 
-	FMediaRWManager& MediaManager = UE::MonoVideoLiveLinkDevice::Private::GetMediaRWManager();
-
 	FTakeMetadata TakeMetadata;
 
 	FFileStatData FileData = IFileManager::Get().GetStatData(*InCurrentTakeFile);
@@ -315,42 +306,59 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 	Video.Path = InCurrentTakeFile;
 	Video.PathType = FTakeMetadata::FVideo::EPathType::File;
 
-	FCaptureExtractVideoInfo::FResult ExtractorOpt = FCaptureExtractVideoInfo::Create(Video.Path);
-	if (ExtractorOpt.IsValid())
+	FCaptureExtractVideoInfo::FResult ExtractResult = FCaptureExtractVideoInfo::Create(Video.Path);
+
+	if (ExtractResult.HasValue())
 	{
-		FCaptureExtractVideoInfo Extractor = ExtractorOpt.StealValue();
-		Video.TimecodeStart = Extractor.GetTimecode().ToString();
-		Video.FrameRate = static_cast<float>(Extractor.GetFrameRate().AsDecimal());
+		FCaptureExtractVideoInfo VideoFileInfo = ExtractResult.StealValue();
+		FString TimecodeStartString = VideoFileInfo.GetTimecode().ToString();
+		Video.TimecodeStart = TimecodeStartString;
+		Video.FrameRate = static_cast<uint16>(VideoFileInfo.GetFrameRate().AsDecimal());
+
+		switch (VideoFileInfo.GetVideoOrientation())
+		{
+			case EMediaOrientation::CW90:
+				Video.Orientation = FTakeMetadata::FVideo::EOrientation::CW90;
+				break;
+			case EMediaOrientation::CW180:
+				Video.Orientation = FTakeMetadata::FVideo::EOrientation::CW180;
+				break;
+			case EMediaOrientation::CW270:
+				Video.Orientation = FTakeMetadata::FVideo::EOrientation::CW270;
+				break;
+			default:
+				Video.Orientation = FTakeMetadata::FVideo::EOrientation::Original;
+		}
+
+		if (VideoFileInfo.ContainsAudio())
+		{
+			FTakeMetadata::FAudio Audio;
+			Audio.Name = TEXT("audio");
+			Audio.Path = InCurrentTakeFile;
+			Audio.Duration = VideoFileInfo.GetAudioDurationSeconds();
+
+			Audio.TimecodeStart = TimecodeStartString;
+			Audio.TimecodeRate = static_cast<float>(Video.FrameRate);
+
+			TakeMetadata.Audio.Add(MoveTemp(Audio));
+		}
+	}
+	else
+	{
+		UE_LOG(LogVideoLiveLinkDevice, Error, TEXT("Failed to read metadata for video file \"%s\""), *FPaths::GetCleanFilename(InCurrentTakeFile));
 	}
 
 	if (!Video.TimecodeStart.IsSet())
 	{
-		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine the timecode for the video file %s."), *InCurrentTakeFile);
+		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine the timecode for the video file \"%s\"."), *FPaths::GetCleanFilename(InCurrentTakeFile));
 	}
 
 	if (FMath::IsNearlyZero(Video.FrameRate))
 	{
-		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine frame rate for video file: %s"), *InCurrentTakeFile);
+		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine frame rate for video file: \"%s\""), *FPaths::GetCleanFilename(InCurrentTakeFile));
 	}
 
 	TakeMetadata.Video.Add(Video);
-
-	// Check if the video file contains audio stream by creating a audio reader from the file
-	// If creation fails, we assume that there is no audio in the file
-	TValueOrError<TUniquePtr<IAudioReader>, FText> AudioReaderResult = MediaManager.CreateAudioReader(InCurrentTakeFile);
-	
-	if (AudioReaderResult.HasValue())
-	{
-		FTakeMetadata::FAudio Audio;
-		Audio.Name = TEXT("audio");
-		Audio.Path = InCurrentTakeFile;
-		Audio.Duration = static_cast<float>(AudioReaderResult.StealValue()->GetDuration().GetTotalSeconds());
-
-		Audio.TimecodeStart = Video.TimecodeStart;
-		Audio.TimecodeRate = static_cast<float>(Video.FrameRate);
-
-		TakeMetadata.Audio.Add(MoveTemp(Audio));
-	}
 
 	return TakeMetadata;
 }
