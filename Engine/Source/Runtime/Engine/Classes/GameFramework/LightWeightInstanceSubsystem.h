@@ -27,21 +27,13 @@ struct FLightWeightInstanceSubsystem
 	ENGINE_API ~FLightWeightInstanceSubsystem();
 
 	// Returns the instance manager that handles the given handle
-	ENGINE_API ALightWeightInstanceManager* FindLightWeightInstanceManager(const FActorInstanceHandle& Handle) const;
+	ENGINE_API ADEPRECATED_LightWeightInstanceManager* FindLightWeightInstanceManager(const FActorInstanceHandle& Handle) const;
 
 	// Returns the instance manager that handles actors of type ActorClass in level Level
-	UE_DEPRECATED(5.3, "Use the version that takes in a position.")
-	ENGINE_API ALightWeightInstanceManager* FindLightWeightInstanceManager(UClass* ActorClass, const UDataLayerInstance* Layer, UWorld* World) const;
+	ENGINE_API ADEPRECATED_LightWeightInstanceManager* FindLightWeightInstanceManager(UClass& ActorClass, UWorld& World, const FVector& InPos, const UDataLayerInstance* DataLayer = nullptr) const;
 
 	// Returns the instance manager that handles instances of type Class that live in Level
-	UE_DEPRECATED(5.3, "Use the version that takes in a position.")
-	ENGINE_API ALightWeightInstanceManager* FindOrAddLightWeightInstanceManager(UClass* ActorClass, const UDataLayerInstance* DataLayer, UWorld* World);
-
-	// Returns the instance manager that handles actors of type ActorClass in level Level
-	ENGINE_API ALightWeightInstanceManager* FindLightWeightInstanceManager(UClass& ActorClass, UWorld& World, const FVector& InPos, const UDataLayerInstance* DataLayer = nullptr) const;
-
-	// Returns the instance manager that handles instances of type Class that live in Level
-	ENGINE_API ALightWeightInstanceManager* FindOrAddLightWeightInstanceManager(UClass& ActorClass, UWorld& World, const FVector& InPos, const UDataLayerInstance* DataLayer = nullptr);
+	ENGINE_API ADEPRECATED_LightWeightInstanceManager* FindOrAddLightWeightInstanceManager(UClass& ActorClass, UWorld& World, const FVector& InPos, const UDataLayerInstance* DataLayer = nullptr);
 
 	// Returns the actor specified by Handle if it exists. Returns nullptr if it doesn't
 	ENGINE_API AActor* GetActor_NoCreate(const FActorInstanceHandle& Handle) const;
@@ -64,29 +56,25 @@ struct FLightWeightInstanceSubsystem
 	// deletes the instance identified by Handle
 	ENGINE_API void DeleteInstance(const FActorInstanceHandle& Handle);
 
-	// Helper that converts a position (world space) into a coordinate for the LWI grid.
-	UE_DEPRECATED(5.3, "Use LWI Managers version of ConvertPositionToCoord()")
-	static ENGINE_API FInt32Vector3 ConvertPositionToCoord(const FVector& InPosition);
-
 	// Add a manager to the subsystem, thread safe.
-	ENGINE_API bool AddManager(ALightWeightInstanceManager* Manager);
+	ENGINE_API bool AddManager(ADEPRECATED_LightWeightInstanceManager* Manager);
 
 	// Remove a manager from the subsystem, thread safe.
-	ENGINE_API bool RemoveManager(ALightWeightInstanceManager* Manager);
+	ENGINE_API bool RemoveManager(ADEPRECATED_LightWeightInstanceManager* Manager);
 
 protected:
 	// Returns the class of the instance manager best suited to support instances of type ActorClass
 	ENGINE_API UClass* FindBestInstanceManagerClass(const UClass* ActorClass);
 
 	// Returns the index associated with Manager
-	ENGINE_API int32 GetManagerIndex(const ALightWeightInstanceManager* Manager) const;
+	ENGINE_API int32 GetManagerIndex(const ADEPRECATED_LightWeightInstanceManager* Manager) const;
 
 	// Returns the light weight instance manager at index Index
-	ENGINE_API const ALightWeightInstanceManager* GetManagerAt(int32 Index) const;
+	ENGINE_API const ADEPRECATED_LightWeightInstanceManager* GetManagerAt(int32 Index) const;
 
 private:
 	// TODO: preallocate the size of this based on a config variable
-	TArray<ALightWeightInstanceManager*> LWInstanceManagers;
+	TArray<ADEPRECATED_LightWeightInstanceManager*> LWInstanceManagers;
 
 	// Mutex to make sure we don't change the LWInstanceManagers array while reading/writing it.
 	mutable FTransactionallySafeRWLock LWIManagersRWLock;

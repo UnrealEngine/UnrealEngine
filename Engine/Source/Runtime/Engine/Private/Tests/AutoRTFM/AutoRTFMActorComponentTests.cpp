@@ -17,7 +17,6 @@
 #include "Engine/LevelStreamingPersistent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
-#include "GameFramework/LightWeightInstanceSubsystem.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
@@ -639,19 +638,6 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ForEachObjectOfClass_Reconstructed)
 	});
 
 	TestTrueExpr(CountAAutoRTFMTestActors() == InitialCount + 1u);
-}
-
-AUTORTFM_ACTOR_COMPONENT_TEST(LightWeightInstanceSubsystemTest)
-{
-	AutoRTFM::Testing::Commit([&]
-	{
-		FLightWeightInstanceSubsystem& LWI = FLightWeightInstanceSubsystem::Get();
-
-		FLWIData InitData = {};
-		FActorInstanceHandle Handle = LWI.CreateNewLightWeightInstance(Actor->GetClass(), &InitData, nullptr, World);
-
-		LWI.DeleteInstance(Handle);
-	});
 }
 
 }  // anonymous namespace

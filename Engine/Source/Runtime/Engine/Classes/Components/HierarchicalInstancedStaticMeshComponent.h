@@ -136,8 +136,6 @@ class UHierarchicalInstancedStaticMeshComponent : public UInstancedStaticMeshCom
 {
 	GENERATED_UCLASS_BODY()
 
-	friend class ALightWeightInstanceStaticMeshManager;
-
 	ENGINE_API ~UHierarchicalInstancedStaticMeshComponent();
 
 	TSharedPtr<TArray<FClusterNode>, ESPMode::ThreadSafe> ClusterTreePtr;
