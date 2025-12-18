@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -47,7 +47,7 @@ protected:
 
 	virtual void CloseSessionByRemoteSessionIDInternal(const FGuid& InSessionId) override;
 
-	virtual UE::TraceBasedDebuggers::FTraceSessionDescriptor& GetCurrentSessionDescriptorInternal() override;
+	virtual const UE::TraceBasedDebuggers::FTraceSessionDescriptor& GetCurrentSessionDescriptorInternal() override;
 	//~ End FRecordingControls interface
 
 	TSharedRef<SWidget> GenerateDataChannelsMenu();

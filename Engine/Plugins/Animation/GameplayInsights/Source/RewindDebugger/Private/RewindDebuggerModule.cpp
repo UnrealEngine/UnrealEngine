@@ -13,9 +13,12 @@
 #include "PropertyTraceMenu.h"
 #include "RewindDebugger.h"
 #include "RewindDebuggerCommands.h"
+#include "RewindDebuggerEngineEditorBridge.h"
+#include "RewindDebuggerRuntime/RewindDebuggerRuntime.h"
 #include "RewindDebuggerStyle.h"
 #include "SRewindDebugger.h"
 #include "ToolMenus.h"
+#include "TraceSessionsManager.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
@@ -26,6 +29,15 @@ const FName FRewindDebuggerModule::MainTabName("RewindDebugger2");
 const FName FRewindDebuggerModule::DetailsTabName("RewindDebuggerDetails2");
 const FName FRewindDebuggerModule::MainMenuName("RewindDebugger.MainMenu");
 const FName FRewindDebuggerModule::TrackContextMenuName("RewindDebugger.TrackContextMenu");
+const FName FRewindDebuggerModule::MainToolBarName = FName("RewindDebugger.ToolBar");
+const FName FRewindDebuggerModule::MainStatusBarName = FName("RewindDebugger.StatusBar");
+
+#include "TraceServices/ModuleService.h"
+
+FRewindDebuggerModule& FRewindDebuggerModule::Get()
+{
+	return FModuleManager::Get().LoadModuleChecked<FRewindDebuggerModule>(TEXT("RewindDebugger"));
+}
 
 FName FRewindDebuggerModule::GetMainTabName() const
 {
@@ -35,6 +47,11 @@ FName FRewindDebuggerModule::GetMainTabName() const
 FName FRewindDebuggerModule::GetDetailsTabName() const
 {
 	return DetailsTabName;
+}
+
+FName FRewindDebuggerModule::GetMainToolbarName() const
+{
+	return MainToolBarName;
 }
 
 TSharedRef<SDockTab> FRewindDebuggerModule::SpawnRewindDebuggerDetailsTab(const FSpawnTabArgs& SpawnTabArgs)
@@ -49,7 +66,7 @@ TSharedRef<SDockTab> FRewindDebuggerModule::SpawnRewindDebuggerDetailsTab(const 
 	RewindDebugger->SetIsDetailsPanelOpen(true);
 	
 	TSharedRef<SDockTab> MajorTab = SNew(SDockTab)
-		.TabRole(ETabRole::PanelTab);
+		.TabRole(PanelTab);
 
 	MajorTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda( [](TSharedRef<SDockTab>) { FRewindDebugger::Instance()->SetIsDetailsPanelOpen(false); }));
 
@@ -66,7 +83,7 @@ TSharedRef<SDockTab> FRewindDebuggerModule::SpawnRewindDebuggerTab(const FSpawnT
 	}
 	
 	const TSharedRef<SDockTab> MajorTab = SNew(SDockTab)
-		.TabRole(ETabRole::PanelTab)
+		.TabRole(PanelTab)
 		.OnTabClosed_Lambda([this](TSharedRef<SDockTab>)
 		{
 			// clear reference to widget so it will be destroyed
@@ -140,54 +157,35 @@ TSharedRef<SDockTab> FRewindDebuggerModule::SpawnRewindDebuggerTab(const FSpawnT
 							FIsActionChecked(),
 							FIsActionButtonVisible());
 
-	CommandList->MapAction(Commands.StartRecording, 
-							FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::StartRecording), 
-							FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanStartRecording),
-							FIsActionChecked(),
-							FIsActionButtonVisible::CreateLambda([]() { return !FRewindDebugger::Instance()->IsRecording();}));
-
-	CommandList->MapAction(Commands.StopRecording,
-							 FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::StopRecording),
-							 FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanStopRecording),
-							 FIsActionChecked(),
-							 FIsActionButtonVisible::CreateRaw(DebuggerInstance, &FRewindDebugger::CanStopRecording));
-
 	CommandList->MapAction(Commands.AutoEject,
-							 FExecuteAction::CreateLambda([DebuggerInstance]() { DebuggerInstance->SetShouldAutoEject(!DebuggerInstance->ShouldAutoEject()); }),
-							 FCanExecuteAction(),
-							 FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::ShouldAutoEject),
-							 FIsActionButtonVisible());
-							 
-	CommandList->MapAction(Commands.AutoRecord,
-							 FExecuteAction::CreateLambda([DebuggerInstance]() { DebuggerInstance->SetShouldAutoRecordOnPIE(!DebuggerInstance->ShouldAutoRecordOnPIE()); }),
-							 FCanExecuteAction(),
-							 FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::ShouldAutoRecordOnPIE),
-							 FIsActionButtonVisible());
-	
-	CommandList->MapAction(Commands.OpenTrace,
-							 FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::OpenTrace),
-							 FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanOpenTrace),
-							 FIsActionChecked(),
-							 FIsActionButtonVisible());
-	
-	CommandList->MapAction(Commands.AttachToSession,
-    						 FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::AttachToSession),
-    						 FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanOpenTrace),
-    						 FIsActionChecked(),
-    						 FIsActionButtonVisible());
-		
-	CommandList->MapAction(Commands.SaveTrace,
-							 FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::SaveTrace),
-							 FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanSaveTrace),
-							 FIsActionChecked(),
-							 FIsActionButtonVisible());
-	
-	CommandList->MapAction(Commands.ClearTrace,
-							 FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::ClearTrace),
-							 FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanClearTrace),
-							 FIsActionChecked(),
-							 FIsActionButtonVisible());
+							FExecuteAction::CreateLambda([DebuggerInstance]() { DebuggerInstance->SetShouldAutoEject(!DebuggerInstance->ShouldAutoEject()); }),
+							FCanExecuteAction(),
+							FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::ShouldAutoEject),
+							FIsActionButtonVisible());
 
+	CommandList->MapAction(Commands.AutoRecord,
+							FExecuteAction::CreateLambda([DebuggerInstance]() { DebuggerInstance->SetShouldAutoRecordOnPIE(!DebuggerInstance->ShouldAutoRecordOnPIE()); }),
+							FCanExecuteAction(),
+							FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::ShouldAutoRecordOnPIE),
+							FIsActionButtonVisible());
+
+	CommandList->MapAction(Commands.OpenTrace,
+							FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::OpenTrace),
+							FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanOpenTrace),
+							FIsActionChecked(),
+							FIsActionButtonVisible());
+
+	CommandList->MapAction(Commands.AttachToSession,
+							FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::AttachToSession),
+							FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanOpenTrace),
+							FIsActionChecked(),
+							FIsActionButtonVisible());
+
+	CommandList->MapAction(Commands.ClearTrace,
+							FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::ClearTraceAndActiveSession),
+							FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanClearTrace),
+							FIsActionChecked(),
+							FIsActionButtonVisible());
 
 	// Register PIE Rewind Debugger Commands
 	if (GEditor != nullptr)
@@ -233,8 +231,20 @@ static FBlueprintDoubleClickHandler BlueprintDoubleClickHandler;
 
 void FRewindDebuggerModule::StartupModule()
 {
-	UToolMenus::Get()->RegisterMenu(FRewindDebuggerModule::MainMenuName);
-	UToolMenus::Get()->RegisterMenu(FRewindDebuggerModule::TrackContextMenuName);
+	// @todo: this should only require UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS,
+	// but we currently need the runtime instance to create the trace sessions manager
+	// in order to generate the file name. This dependency needs to be removed if we want
+	// some programs to only uses the analysis functionalities.
+#if UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS && WITH_TRACE_BASED_DEBUGGERS
+	TraceSessionsManager = MakeShared<UE::TraceBasedDebuggers::FTraceSessionsManager>(
+		*RewindDebugger::FRewindDebuggerRuntime::Instance()
+		, UE::RewindDebugger::FRewindDebuggerEngineEditorBridge::Get()
+		, /*TraceModule*/nullptr
+		, /*SaveDirectorySubPathInUserDir*/TEXT("RewindDebugger"));
+#endif // UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS && WITH_TRACE_BASED_DEBUGGERS
+
+	UToolMenus::Get()->RegisterMenu(MainMenuName);
+	UToolMenus::Get()->RegisterMenu(TrackContextMenuName);
 
 	FRewindDebuggerStyle::Initialize();
 	FRewindDebuggerCommands::Register();

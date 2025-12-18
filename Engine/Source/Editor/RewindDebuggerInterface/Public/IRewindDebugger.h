@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
@@ -90,8 +90,19 @@ public:
 	/** @return the current visible range in Rewind Debugger recording time units */
 	virtual const TRange<double>& GetCurrentViewRange() const = 0;
 
-	/** @return the current analysis session */
+	/**
+	 * Returns pointer to the current analysis sessions for immediate access.
+	 * If the goal is to store in a variable for later access then GetAnalysisSessionAsShared should be used instead.
+	 * @return the current analysis session
+	 * @see GetAnalysisSessionAsShared
+	 */
 	virtual const TraceServices::IAnalysisSession* GetAnalysisSession() const = 0;
+
+	/**
+	 * Returns shared pointer to the current analysis sessions.
+	 * @return the current analysis session
+	 */
+	virtual TSharedPtr<const TraceServices::IAnalysisSession> GetAnalysisSessionAsShared() const = 0;
 
 	/** @return insights id for the root object currently debugged */
 	virtual uint64 GetRootObjectId() const = 0;

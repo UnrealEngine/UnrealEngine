@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public RewindDebuggerRuntime(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bAllowUETypesInNamespaces = true;
+
 			PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -13,6 +15,7 @@ namespace UnrealBuildTool.Rules
 				"CoreUObject",
 				"Engine",
 				"RewindDebuggerRuntimeInterface",
+				"TraceBasedDebuggers",
 				"TraceLog",
 			});
 		}

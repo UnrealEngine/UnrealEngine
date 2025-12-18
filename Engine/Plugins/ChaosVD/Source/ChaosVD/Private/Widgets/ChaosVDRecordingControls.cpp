@@ -232,7 +232,7 @@ void FChaosVDRecordingControls::CloseSessionByRemoteSessionIDInternal(const FGui
 	}
 }
 
-UE::TraceBasedDebuggers::FTraceSessionDescriptor& FChaosVDRecordingControls::GetCurrentSessionDescriptorInternal()
+const UE::TraceBasedDebuggers::FTraceSessionDescriptor& FChaosVDRecordingControls::GetCurrentSessionDescriptorInternal()
 {
 	if (const TSharedPtr<SChaosVDMainTab> MainTab = MainTabWeakPtr.Pin())
 	{

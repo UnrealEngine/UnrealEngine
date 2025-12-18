@@ -4,6 +4,7 @@
 
 #include "FindInBlueprintManager.h"
 #include "IRewindDebugger.h"
+#include "IRewindDebuggerModule.h"
 #include "IVisualLoggerProvider.h"
 #include "LogVisualizerSettings.h"
 #include "ObjectTrace.h"
@@ -70,7 +71,13 @@ FRewindDebuggerVLog::~FRewindDebuggerVLog()
 
 void FRewindDebuggerVLog::Initialize()
 {
-	UToolMenu* Menu = UToolMenus::Get()->FindMenu("RewindDebugger.ToolBar");
+	const IRewindDebuggerModule* RewindDebuggerModule = FModuleManager::GetModulePtr<IRewindDebuggerModule>("RewindDebugger");
+	if (!ensure(RewindDebuggerModule))
+	{
+		return;
+	}
+
+	UToolMenu* Menu = UToolMenus::Get()->FindMenu(RewindDebuggerModule->GetMainToolbarName());
 
 	FToolMenuSection& NewSection = Menu->AddSection("Visual Logger", LOCTEXT("Visual Logger", "Visual Logger"));
 
@@ -117,11 +124,10 @@ void FRewindDebuggerVLog::RenderLogEntry(const FVisualLogEntry& Entry, UCanvas* 
 			RenderingActor->AddLogEntry(Entry);
 		}
 	}
-	else
+	else if (const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
 	{
-		UWorld* World = IRewindDebugger::Instance()->GetWorldToVisualize();
+		UWorld* World = RewindDebugger->GetWorldToVisualize();
 		FVisualLogEntryRenderer::RenderLogEntry(World, Entry, &MatchCategoryFilters, Canvas, GEngine->GetMediumFont(), MonospaceFont.Get(), ScreenTextY);
-
 	}
 }
 
@@ -185,24 +191,26 @@ void FRewindDebuggerVLog::MakeLogLevelMenu(UToolMenu* Menu) const
 void FRewindDebuggerVLog::MakeCategoriesMenu(UToolMenu* Menu) const
 {
 	FToolMenuSection& Section = Menu->AddSection("Categories");
-	IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
-	if (const TraceServices::IAnalysisSession* Session = RewindDebugger->GetAnalysisSession())
+	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+
+	if (const TraceServices::IAnalysisSession* Session = RewindDebugger ? RewindDebugger->GetAnalysisSession() : nullptr)
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session);
 		if (const IVisualLoggerProvider* VisualLoggerProvider = Session->ReadProvider<IVisualLoggerProvider>("VisualLoggerProvider"))
 		{
 			VisualLoggerProvider->EnumerateCategories([&Section, this](const FName& Category)
 				{
+					const FText CategoryAsText = FText::FromName(Category);
 					Section.AddMenuEntry(Category,
-						FText::FromName(Category),
-						FText(),
+						CategoryAsText,
+						FText::Format(LOCTEXT("CategoryDesc", "Enable/Disable {0} category"), CategoryAsText),
 						FSlateIcon(),
 						FUIAction(
 							FExecuteAction::CreateLambda([Category, this]() { ToggleCategory(Category); }),
 							FCanExecuteAction(),
 							FGetActionCheckState::CreateLambda([Category, this]() { return IsCategoryActive(Category) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 						),
-						EUserInterfaceActionType::Check
+						EUserInterfaceActionType::ToggleButton
 					);
 				});
 		}

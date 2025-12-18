@@ -90,7 +90,7 @@ protected:
 	virtual void OnToggleRecordingStateInternal(const TSharedRef<FSessionInfo>& InSessionInfo) = 0;
 	virtual void CloseSessionByRemoteSessionIDInternal(const FGuid& InSessionId) = 0;
 
-	virtual FTraceSessionDescriptor& GetCurrentSessionDescriptorInternal() = 0;
+	virtual const FTraceSessionDescriptor& GetCurrentSessionDescriptorInternal() = 0;
 
 	UE_API void SelectTargetSession(FGuid SessionId);
 	UE_API TSharedPtr<FSessionInfo> GetCurrentSessionInfo() const;

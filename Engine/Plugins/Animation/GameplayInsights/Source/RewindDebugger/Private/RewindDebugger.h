@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
@@ -11,11 +11,18 @@
 #include "IRewindDebugger.h"
 #include "IRewindDebuggerTrackCreator.h"
 #include "RewindDebuggerTrack.h"
+#include "TraceSessionsManager.h"
 
 namespace TraceServices
 {
-	class IAnalysisSession;
+class IAnalysisSession;
 }
+
+namespace UE::RewindDebugger
+{
+struct FDebuggerRecordingControls;
+}
+
 class FMenuBuilder;
 class IGameplayProvider;
 class SDockTab;
@@ -57,6 +64,7 @@ public:
 	}
 
 	virtual const TraceServices::IAnalysisSession* GetAnalysisSession() const override;
+	virtual TSharedPtr<const TraceServices::IAnalysisSession> GetAnalysisSessionAsShared() const override;
 	virtual uint64 GetRootObjectId() const override;
 	virtual bool GetRootObjectPosition(FVector& OutPosition) const override;
 	virtual void SetRootObjectPosition(const TOptional<FVector>& InPosition) override;
@@ -83,8 +91,6 @@ public:
 	{
 		return DisplayWorldId == WorldId;
 	}
-
-	void OnConnection();
 
 	void GetTargetObjectIds(TArray<RewindDebugger::FObjectId>& OutTargetObjectIds) const;
 
@@ -121,10 +127,7 @@ public:
 
 	bool CanClearTrace() const;
 	void ClearTrace();
-
-	bool CanSaveTrace() const;
-	void SaveTrace(FString FileName);
-	void SaveTrace();
+	void ClearTraceAndActiveSession();
 
 	bool ShouldAutoRecordOnPIE() const;
 	void SetShouldAutoRecordOnPIE(bool InValue);
@@ -133,7 +136,7 @@ public:
 	void SetShouldAutoEject(bool InValue);
 
 	/** Stop recording: Stop tracing Object + Animation Data. */
-	void StopRecording();
+	void StopRecording() const;
 	bool CanStopRecording() const
 	{
 		return IsRecording();
@@ -219,7 +222,33 @@ public:
 		return TrackTypes;
 	};
 
+#if UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
+public:
+	bool ConnectToLiveSession(uint32 SessionID, FStringView InSessionAddress);
+	bool ConnectToLiveSession_Direct(const FGuid& RemoteSessionID);
+	bool ConnectToLiveSession_Relay(const FGuid& RemoteSessionID);
+
+	void CloseSessionByRemoteSessionID(const FGuid& RemoteSessionID);
+
+	const UE::TraceBasedDebuggers::FTraceSessionDescriptor& GetCurrentSessionDescriptor() const
+	{
+		return CurrentSessionDescriptor;
+	}
+
 private:
+	void OpenSession(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& SessionDescriptor);
+	void CloseActiveTraceSession();
+	void StopActiveTraceSessions() const;
+
+	const UE::TraceBasedDebuggers::FTraceSessionDescriptor& GetSessionDescriptor(const FGuid& RemoteSessionID) const;
+#endif // UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
+
+private:
+
+#if WITH_TRACE_BASED_DEBUGGERS
+	void StopLocalRecording() const;
+#endif
+
 	static void RefreshDebuggedObjects(TArray<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>>& InTracks, TArray<TSharedPtr<FDebugObjectInfo>>& OutObjects);
 
 	void OnTrackListChanged();
@@ -230,11 +259,17 @@ private:
 	void OnPIEStopped(bool bSimulating);
 	void OnPIESingleStepped(bool bSimulating);
 
+	bool CanUsePlaybackControls() const;
+
 	FDelegateHandle PreBeginPIEHandle;
 	FDelegateHandle PausePIEHandle;
 	FDelegateHandle ResumePIEHandle;
 	FDelegateHandle SingleStepPIEHandle;
 	FDelegateHandle ShutdownPIEHandle;
+
+	FDelegateHandle RecordingStartedHandle;
+	FDelegateHandle RecordingStoppedHandle;
+	FDelegateHandle ClearRecordingHandle;
 
 	void SetCurrentScrubTime(double Time);
 
@@ -254,7 +289,6 @@ private:
 	FOnTrackListChanged TrackListChangedDelegate;
 	FOnTrackCursor TrackCursorDelegate;
 
-	bool bTraceJustConnected = false;
 	bool bPIEStarted = false;
 	bool bPIESimulating = false;
 
@@ -280,15 +314,18 @@ private:
 
 	static void GetScrubTimeInformation(double InDebugTime, FScrubTimeInformation& InOutTimeInformation, uint16 InRecordingIndex, const TraceServices::IAnalysisSession* AnalysisSession);
 
+#if UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
+	UE::TraceBasedDebuggers::FTraceSessionDescriptor CurrentSessionDescriptor;
+#endif // UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
 	TArray<TSharedPtr<FDebugObjectInfo>> DebuggedObjects;
 	mutable TSharedPtr<FDebugObjectInfo> SelectedObject;
 
 	TArray<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>> DebugTracks;
 	TSharedPtr<RewindDebugger::FRewindDebuggerTrack> SelectedTrack;
+	TSharedPtr<UE::RewindDebugger::FDebuggerRecordingControls> RecordingControls;
 
 	TArray<RewindDebugger::FObjectId> CandidateIds;
 
-	mutable class IUnrealInsightsModule* UnrealInsightsModule = nullptr;
 	FTSTicker::FDelegateHandle TickerHandle;
 
 	TOptional<FVector> RootObjectPosition;

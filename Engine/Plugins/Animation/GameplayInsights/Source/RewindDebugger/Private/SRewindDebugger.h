@@ -55,6 +55,7 @@ public:
 	void Construct(const FArguments& InArgs, TSharedRef<FUICommandList> CommandList, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow);
 
 	SRewindDebugger();
+	virtual ~SRewindDebugger();
 	void TrackCursor(bool bReverse);
 	void RefreshTracks();
 

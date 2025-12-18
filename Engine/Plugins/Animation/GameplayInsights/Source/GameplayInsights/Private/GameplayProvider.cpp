@@ -770,9 +770,10 @@ void FGameplayProvider::AppendRecordingInfo(uint64 InWorldId, double InProfileTi
 	{
 		if (WorldInfos.IsValidIndex(*WorldIndex))
 		{
-			// Try to only keep track of the client world for now.
 			// We should put each world into its own timeline in the future, to support frame stepping in sync with server frames
-			if (WorldInfos[*WorldIndex].NetMode == FWorldInfo::ENetMode::Standalone || WorldInfos[*WorldIndex].NetMode == FWorldInfo::ENetMode::Client)
+			if (WorldInfos[*WorldIndex].NetMode == FWorldInfo::ENetMode::Standalone
+				|| WorldInfos[*WorldIndex].NetMode == FWorldInfo::ENetMode::Client
+				|| WorldInfos[*WorldIndex].NetMode == FWorldInfo::ENetMode::DedicatedServer)
 			{
 				FRecordingInfoMessage NewRecordingInfo;
 				NewRecordingInfo.WorldId = InWorldId;

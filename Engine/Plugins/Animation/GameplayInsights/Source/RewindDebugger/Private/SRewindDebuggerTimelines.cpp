@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SRewindDebuggerTimelines.h"
-#include "ISequencerWidgetsModule.h"
 #include "ObjectTrace.h"
 #include "RewindDebugger.h"
 #include "RewindDebuggerStyle.h"

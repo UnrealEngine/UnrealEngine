@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RewindDebugger.h"
 
@@ -8,7 +8,6 @@
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformFileManager.h"
 #include "IDesktopPlatform.h"
-#include "Insights/IUnrealInsightsModule.h"
 #include "IRewindDebuggerExtension.h"
 #include "Kismet2/DebuggerCommands.h"
 #include "LevelEditor.h"
@@ -16,15 +15,19 @@
 #include "Modules/ModuleManager.h"
 #include "ObjectTrace.h"
 #include "RewindDebuggerCommands.h"
+#include "RewindDebuggerEngineEditorBridge.h"
 #include "RewindDebuggerModule.h"
 #include "RewindDebuggerObjectTrack.h"
 #include "RewindDebuggerPlaceholderTrack.h"
+#include "RewindDebuggerRecordingControls.h"
 #include "RewindDebuggerRuntime/RewindDebuggerRuntime.h"
 #include "RewindDebuggerSettings.h"
 #include "RewindDebuggerTrackCreators.h"
+#include "SessionInfo.h"
 #include "SModalSessionBrowser.h"
 #include "ToolMenuDelegates.h"
 #include "ToolMenus.h"
+#include "TraceSessionsManager.h"
 #include "UnrealEdGlobals.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SNumericEntryBox.h"
@@ -57,26 +60,30 @@ static void TraceSubobjects(const UObject* OuterObject)
 
 FRewindDebugger::FRewindDebugger()
 {
-	if (RewindDebugger::FRewindDebuggerRuntime::Instance() == nullptr)
+	using namespace RewindDebugger;
+
+#if WITH_TRACE_BASED_DEBUGGERS
+	using namespace UE::TraceBasedDebuggers;
+
+	if (FRewindDebuggerRuntime::Instance() == nullptr)
 	{
-		RewindDebugger::FRewindDebuggerRuntime::Initialize();
+		FRewindDebuggerRuntime::Initialize();
 	}
 
-	if (RewindDebugger::FRewindDebuggerRuntime* Runtime = RewindDebugger::FRewindDebuggerRuntime::Instance())
+	if (FRewindDebuggerRuntime* Runtime = FRewindDebuggerRuntime::Instance())
 	{
-		Runtime->ClearRecording.AddRaw(this, &FRewindDebugger::OnClearRecording);
-		Runtime->RecordingStarted.AddRaw(this, &FRewindDebugger::OnRecordingStarted);
-		Runtime->RecordingStopped.AddRaw(this, &FRewindDebugger::OnRecordingStopped);
+		ClearRecordingHandle = Runtime->ClearRecording.AddRaw(this, &FRewindDebugger::OnClearRecording);
+		RecordingStartedHandle = Runtime->RecordingStarted.AddRaw(this, &FRewindDebugger::OnRecordingStarted);
+		RecordingStoppedHandle = Runtime->RecordingStopped.AddRaw(this, &FRewindDebugger::OnRecordingStopped);
 	}
+#endif // WITH_TRACE_BASED_DEBUGGERS
 
-	RewindDebugger::FRewindDebuggerTrackCreators::EnumerateCreators([this](const RewindDebugger::IRewindDebuggerTrackCreator* Creator)
+	FRewindDebuggerTrackCreators::EnumerateCreators([this](const IRewindDebuggerTrackCreator* Creator)
 		{
 			Creator->GetTrackTypes(TrackTypes);
 		});
 
 	RecordingDuration.Set(0);
-
-	UnrealInsightsModule = &FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 
 	PreBeginPIEHandle = FEditorDelegates::PreBeginPIE.AddRaw(this, &FRewindDebugger::OnPIEStarted);
 	PausePIEHandle = FEditorDelegates::PausePIE.AddRaw(this, &FRewindDebugger::OnPIEPaused);
@@ -99,7 +106,7 @@ FRewindDebugger::FRewindDebugger()
 			GetTargetObjectIds(CandidateIds);
 			// make sure all the SubObjects of the root object have been traced
 #if OBJECT_TRACE_ENABLED
-			for (const RewindDebugger::FObjectId& TargetObjectId : CandidateIds)
+			for (const FObjectId& TargetObjectId : CandidateIds)
 			{
 				if (const UObject* TargetObject = FObjectTrace::GetObjectFromId(TargetObjectId.GetMainId()))
 				{
@@ -119,6 +126,20 @@ FRewindDebugger::FRewindDebugger()
 
 			return true;
 		});
+
+#if WITH_TRACE_BASED_DEBUGGERS
+	using namespace UE::RewindDebugger;
+	if (const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = FRewindDebuggerEngineEditorBridge::Get().GetSessionsManager())
+	{
+		// Create remote sessions recording controls and register them to the main toolbar
+		RecordingControls = MakeShared<FDebuggerRecordingControls>(FRewindDebuggerModule::MainStatusBarName
+			, RemoteSessionManager.ToSharedRef()
+			, DebuggerGuid
+			, LogRewindDebugger);
+		RecordingControls->Initialize();
+		RecordingControls->AddToMenu(FRewindDebuggerModule::MainToolBarName);
+	}
+#endif // WITH_TRACE_BASED_DEBUGGERS
 }
 
 FRewindDebugger::~FRewindDebugger()
@@ -131,10 +152,14 @@ FRewindDebugger::~FRewindDebugger()
 
 	FTSTicker::RemoveTicker(TickerHandle);
 
+#if WITH_TRACE_BASED_DEBUGGERS
 	if (RewindDebugger::FRewindDebuggerRuntime* Runtime = RewindDebugger::FRewindDebuggerRuntime::Instance())
 	{
-		Runtime->RecordingStarted.RemoveAll(this);
+		Runtime->ClearRecording.Remove(ClearRecordingHandle);
+		Runtime->RecordingStarted.Remove(RecordingStartedHandle);
+		Runtime->RecordingStopped.Remove(RecordingStoppedHandle);
 	}
+#endif // WITH_TRACE_BASED_DEBUGGERS
 }
 
 void FRewindDebugger::Initialize()
@@ -224,7 +249,6 @@ void FRewindDebugger::OnPIESingleStepped(bool bSimulating)
 	}
 #endif // OBJECT_TRACE_ENABLED
 }
-
 
 void FRewindDebugger::OnPIEStopped(bool bSimulating)
 {
@@ -371,16 +395,16 @@ void FRewindDebugger::RefreshDebugTracks()
 	}
 }
 
-void FRewindDebugger::OnConnection()
-{
-	// queue up some operations to happen on the game thread next tick
-	bTraceJustConnected = true;
-	FTraceAuxiliary::OnConnection.RemoveAll(this);
-}
-
 bool FRewindDebugger::CanStartRecording() const
 {
-	return !IsRecording() && bPIESimulating;
+	// Relying on the recording controls since they rely on the
+	// sessions manager which also handles active sessions from other debuggers.
+	if (RecordingControls)
+	{
+		return RecordingControls->CanStartRecording();
+	}
+
+	return false;
 }
 
 void FRewindDebugger::StartRecording() const
@@ -390,11 +414,30 @@ void FRewindDebugger::StartRecording() const
 		return;
 	}
 
-	if (RewindDebugger::FRewindDebuggerRuntime* Runtime = RewindDebugger::FRewindDebuggerRuntime::Instance())
+	if (RecordingControls)
 	{
-		Runtime->StartRecording();
+		RecordingControls->StartRecording();
 	}
 }
+
+void FRewindDebugger::StopRecording() const
+{
+	if (RecordingControls)
+	{
+		RecordingControls->StopRecording();
+	}
+}
+
+#if WITH_TRACE_BASED_DEBUGGERS
+void FRewindDebugger::StopLocalRecording() const
+{
+	RewindDebugger::FRewindDebuggerRuntime* Runtime = RewindDebugger::FRewindDebuggerRuntime::Instance();
+	if (Runtime != nullptr && Runtime->IsRecording())
+	{
+		Runtime->StopRecording();
+	}
+}
+#endif // WITH_TRACE_BASED_DEBUGGERS
 
 void FRewindDebugger::OnClearRecording()
 {
@@ -412,13 +455,18 @@ void FRewindDebugger::OnClearRecording()
 
 void FRewindDebugger::OnRecordingStarted()
 {
-	IterateExtensions([this](IRewindDebuggerExtension* Extension)
+	// Previous implementation calling the following code was executed on the game thread
+	// after calling FTraceAuxiliary::Start, but we are now waiting for the connection
+	// to be ready (i.e. FTraceAuxiliary::OnConnection) which comes from a worker thread.
+	// Extensions code in 'RecordingStarted' might require to run on the Game thread so this
+	// is why we defer the callbacks.
+	ExecuteOnGameThread(UE_SOURCE_LOCATION, [this]
 		{
-			Extension->RecordingStarted(this);
-		}
-	);
-
-	UnrealInsightsModule->StartAnalysisForLastLiveSession(5.0);
+			IterateExtensions([this](IRewindDebuggerExtension* Extension)
+				{
+					Extension->RecordingStarted(this);
+				});
+		});
 }
 
 void FRewindDebugger::OnRecordingStopped()
@@ -432,18 +480,30 @@ void FRewindDebugger::OnRecordingStopped()
 
 bool FRewindDebugger::CanOpenTrace() const
 {
-	return !bPIEStarted;
+	return !bPIEStarted && !IsRecording();
 }
 
 
 void FRewindDebugger::OpenTrace(const FString& FilePath)
 {
-	ClearTrace();
+	ClearTraceAndActiveSession();
 
 	bDisplayWorldIdValid = false;
 
-	IUnrealInsightsModule& TraceInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
-	TraceInsightsModule.StartAnalysisForTraceFile(*FilePath);
+#if UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
+	using namespace UE::TraceBasedDebuggers;
+	if (const TSharedPtr<FTraceSessionsManager> TraceSessionsManager = FRewindDebuggerModule::Get().GetTraceSessionsManager())
+	{
+		FTraceSessionDescriptor NewSessionFromFileDescriptor;
+		NewSessionFromFileDescriptor.SessionName = TraceSessionsManager->LoadTraceFile(FilePath);
+		NewSessionFromFileDescriptor.bIsLiveSession = false;
+
+		if (NewSessionFromFileDescriptor.IsValid())
+		{
+			OpenSession(NewSessionFromFileDescriptor);
+		}
+	}
+#endif // UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
 
 	// todo: optionally open the map the trace file was recorded in
 }
@@ -481,19 +541,17 @@ void FRewindDebugger::OpenTrace()
 
 void FRewindDebugger::AttachToSession()
 {
-	ClearTrace();
 	const TSharedRef<SModalSessionBrowser> SessionBrowserModal = SNew(SModalSessionBrowser);
 
 	if (SessionBrowserModal->ShowModal() != EAppReturnType::Cancel)
 	{
+		ClearTrace();
+
 		bool bSuccess = false;
 		const SModalSessionBrowser::FTraceSessionInfo SessionInfo = SessionBrowserModal->GetSelectedTraceInfo();
 		if (SessionInfo.bIsValid)
 		{
-			const FString SessionAddress = SessionBrowserModal->GetSelectedTraceStoreAddress();
-			IUnrealInsightsModule& TraceInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
-			TraceInsightsModule.StartAnalysisForTrace(SessionInfo.TraceID);
-			bSuccess = TraceInsightsModule.GetAnalysisSession().IsValid();
+			bSuccess = ConnectToLiveSession(SessionInfo.TraceID, SessionBrowserModal->GetSelectedTraceStoreAddress());
 		}
 
 		if (!bSuccess)
@@ -510,7 +568,10 @@ bool FRewindDebugger::CanClearTrace() const
 
 void FRewindDebugger::ClearTrace()
 {
-	StopRecording();
+#if WITH_TRACE_BASED_DEBUGGERS
+	StopLocalRecording();
+#endif
+
 	RecordingDuration.Set(0);
 
 	CandidateIds.Empty();
@@ -528,64 +589,15 @@ void FRewindDebugger::ClearTrace()
 		}
 	);
 
-	IUnrealInsightsModule& TraceInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
-	// only way I can find to clear the session is trying to load a name that doesn't exist.
-	TraceInsightsModule.StartAnalysisForTraceFile(TEXT("0"));
-
 	RefreshDebugTracks();
 }
 
-bool FRewindDebugger::CanSaveTrace() const
+void FRewindDebugger::ClearTraceAndActiveSession()
 {
-	const TraceServices::IAnalysisSession* Session = GetAnalysisSession();
-	return Session != nullptr && Session->IsAnalysisComplete();
-}
-
-void FRewindDebugger::SaveTrace(FString FileName)
-{
-	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
-	{
-		if (Session->IsAnalysisComplete())
-		{
-			const FString SourceFileName = Session->GetName();
-
-			FPlatformFileManager& FileManager = FPlatformFileManager::Get();
-			IPlatformFile& PlatformFile = FileManager.GetPlatformFile();
-
-			PlatformFile.CopyFile(*FileName, *SourceFileName);
-		}
-
-	}
-}
-
-void FRewindDebugger::SaveTrace()
-{
-	const FString FolderPath = "";
-
-	TArray<FString> OutFilenames;
-	if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
-	{
-		FString ExtensionStr;
-		ExtensionStr += TEXT("Rewind Debugger Recording |*.utrace|");
-
-		DesktopPlatform->SaveFileDialog(
-			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
-			LOCTEXT("SaveDialogTitle", "Save Rewind Debugger Recording").ToString(),
-			FolderPath,
-			TEXT(""),
-			*ExtensionStr,
-			EFileDialogFlags::None,
-			OutFilenames
-		);
-	}
-
-	if (OutFilenames.Num() > 0)
-	{
-		if (OutFilenames[0].EndsWith(TEXT(".utrace")))
-		{
-			SaveTrace(OutFilenames[0]);
-		}
-	}
+#if UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
+	CloseActiveTraceSession();
+#endif
+	ClearTrace();
 }
 
 bool FRewindDebugger::ShouldAutoRecordOnPIE() const
@@ -614,12 +626,9 @@ void FRewindDebugger::SetShouldAutoEject(bool value)
 	RewindDebuggerSettings.SaveConfig();
 }
 
-void FRewindDebugger::StopRecording()
+bool FRewindDebugger::CanUsePlaybackControls() const
 {
-	if (RewindDebugger::FRewindDebuggerRuntime* Runtime = RewindDebugger::FRewindDebuggerRuntime::Instance())
-	{
-		Runtime->StopRecording();
-	}
+	return !bPIESimulating && !IsRecording();
 }
 
 bool FRewindDebugger::CanPause() const
@@ -642,12 +651,12 @@ void FRewindDebugger::Pause()
 
 bool FRewindDebugger::IsPlaying() const
 {
-	return ControlState == EControlState::Play && !bPIESimulating;
+	return ControlState == EControlState::Play && CanUsePlaybackControls();
 }
 
 bool FRewindDebugger::CanPlay() const
 {
-	return ControlState != EControlState::Play && !bPIESimulating && RecordingDuration.Get() > 0;
+	return ControlState != EControlState::Play && CanUsePlaybackControls() && RecordingDuration.Get() > 0;
 }
 
 void FRewindDebugger::Play()
@@ -665,7 +674,7 @@ void FRewindDebugger::Play()
 
 bool FRewindDebugger::CanPlayReverse() const
 {
-	return ControlState != EControlState::PlayReverse && !bPIESimulating && RecordingDuration.Get() > 0;
+	return ControlState != EControlState::PlayReverse && CanUsePlaybackControls() && RecordingDuration.Get() > 0;
 }
 
 void FRewindDebugger::PlayReverse()
@@ -683,7 +692,7 @@ void FRewindDebugger::PlayReverse()
 
 bool FRewindDebugger::CanScrub() const
 {
-	return !bPIESimulating && RecordingDuration.Get() > 0;
+	return CanUsePlaybackControls() && RecordingDuration.Get() > 0;
 }
 
 void FRewindDebugger::ScrubToStart()
@@ -790,11 +799,7 @@ UWorld* FRewindDebugger::GetWorldToVisualize() const
 
 bool FRewindDebugger::IsRecording() const
 {
-	if (const RewindDebugger::FRewindDebuggerRuntime* Runtime = RewindDebugger::FRewindDebuggerRuntime::Instance())
-	{
-		return Runtime->IsRecording();
-	}
-	return false;
+	return RecordingControls ? RecordingControls->IsRecording() : false;
 }
 
 bool FRewindDebugger::IsTraceFileLoaded() const
@@ -956,12 +961,22 @@ void FRewindDebugger::GetScrubTimeInformation(double InDebugTime, FScrubTimeInfo
 
 const TraceServices::IAnalysisSession* FRewindDebugger::GetAnalysisSession() const
 {
-	if (UnrealInsightsModule == nullptr)
-	{
-		UnrealInsightsModule = &FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
-	}
+	return GetAnalysisSessionAsShared().Get();
+}
 
-	return UnrealInsightsModule ? UnrealInsightsModule->GetAnalysisSession().Get() : nullptr;
+TSharedPtr<const TraceServices::IAnalysisSession> FRewindDebugger::GetAnalysisSessionAsShared() const
+{
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = nullptr;
+
+#if UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
+	using namespace UE::TraceBasedDebuggers;
+	if (const TSharedPtr<FTraceSessionsManager> TraceManager = FRewindDebuggerModule::Get().GetTraceSessionsManager())
+	{
+		Session = TraceManager->GetSession(CurrentSessionDescriptor.SessionName);
+	}
+#endif // UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
+
+	return Session;
 }
 
 uint64 FRewindDebugger::GetRootObjectId() const
@@ -990,6 +1005,131 @@ const FObjectInfo* FRewindDebugger::FindTypedOuterInfo(TNotNull<const UStruct*> 
 		ObjectId = ObjectInfo.GetOuterUObjectId();
 	}
 }
+
+#if UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
+
+bool FRewindDebugger::ConnectToLiveSession(const uint32 SessionID, const FStringView InSessionAddress)
+{
+	CloseActiveTraceSession();
+
+	using namespace UE::TraceBasedDebuggers;
+	if (const TSharedPtr<FTraceSessionsManager> TraceSessionsManager = FRewindDebuggerModule::Get().GetTraceSessionsManager())
+	{
+		FTraceSessionDescriptor NewSessionDescriptor;
+		NewSessionDescriptor.bIsLiveSession = true;
+		NewSessionDescriptor.SessionName = TraceSessionsManager->ConnectToLiveSession(InSessionAddress, SessionID);
+
+		if (NewSessionDescriptor.IsValid())
+		{
+			OpenSession(NewSessionDescriptor);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool FRewindDebugger::ConnectToLiveSession_Direct(const FGuid& RemoteSessionID)
+{
+	CloseActiveTraceSession();
+
+	using namespace UE::TraceBasedDebuggers;
+	if (const TSharedPtr<FTraceSessionsManager> TraceSessionsManager = FRewindDebuggerModule::Get().GetTraceSessionsManager())
+	{
+		FTraceSessionDescriptor NewSessionDescriptor;
+		NewSessionDescriptor.RemoteSessionID = RemoteSessionID;
+		NewSessionDescriptor.bIsLiveSession = true;
+		NewSessionDescriptor.SessionName = TraceSessionsManager->ConnectToLiveSession_Direct(RemoteSessionID, NewSessionDescriptor.SessionPort);
+
+		if (NewSessionDescriptor.IsValid())
+		{
+			OpenSession(NewSessionDescriptor);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool FRewindDebugger::ConnectToLiveSession_Relay(const FGuid& RemoteSessionID)
+{
+	CloseActiveTraceSession();
+
+	using namespace UE::TraceBasedDebuggers;
+	if (const TSharedPtr<FTraceSessionsManager> TraceSessionsManager = FRewindDebuggerModule::Get().GetTraceSessionsManager())
+	{
+		FTraceSessionDescriptor NewSessionDescriptor;
+		NewSessionDescriptor.bIsLiveSession = true;
+		NewSessionDescriptor.RemoteSessionID = RemoteSessionID;
+		NewSessionDescriptor.SessionName = TraceSessionsManager->ConnectToLiveSession_Relay(RemoteSessionID);
+
+		if (NewSessionDescriptor.IsValid())
+		{
+			OpenSession(NewSessionDescriptor);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FRewindDebugger::OpenSession(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& SessionDescriptor)
+{
+	ensureMsgf(!CurrentSessionDescriptor.IsValid(), TEXT("Expecting current session to be closed before opening a new one"));
+	CurrentSessionDescriptor = SessionDescriptor;
+}
+
+const UE::TraceBasedDebuggers::FTraceSessionDescriptor& FRewindDebugger::GetSessionDescriptor(const FGuid& RemoteSessionID) const
+{
+	if (CurrentSessionDescriptor.IsValid()
+		&& CurrentSessionDescriptor.RemoteSessionID == RemoteSessionID)
+	{
+		return CurrentSessionDescriptor;
+	}
+
+	static UE::TraceBasedDebuggers::FTraceSessionDescriptor InvalidSessionDescriptor;
+	return InvalidSessionDescriptor;
+}
+
+void FRewindDebugger::CloseActiveTraceSession()
+{
+	using namespace UE::TraceBasedDebuggers;
+	if (const TSharedPtr<FTraceSessionsManager> TraceManager = FRewindDebuggerModule::Get().GetTraceSessionsManager())
+	{
+		if (CurrentSessionDescriptor.IsValid())
+		{
+			TraceManager->CloseSession(CurrentSessionDescriptor.SessionName);
+		}
+	}
+
+	CurrentSessionDescriptor = {};
+}
+
+void FRewindDebugger::CloseSessionByRemoteSessionID(const FGuid& RemoteSessionID)
+{
+	using namespace UE::TraceBasedDebuggers;
+
+	if (!CurrentSessionDescriptor.IsValid()
+		|| CurrentSessionDescriptor.RemoteSessionID != RemoteSessionID)
+	{
+		return;
+	}
+
+	CloseActiveTraceSession();
+}
+
+void FRewindDebugger::StopActiveTraceSessions() const
+{
+	using namespace UE::TraceBasedDebuggers;
+	if (const TSharedPtr<FTraceSessionsManager> TraceManager = FRewindDebuggerModule::Get().GetTraceSessionsManager())
+	{
+		if (CurrentSessionDescriptor.IsValid())
+		{
+			TraceManager->StopSession(CurrentSessionDescriptor.SessionName);
+		}
+	}
+}
+#endif // UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
 
 void FRewindDebugger::Tick(float DeltaTime)
 {
@@ -1028,18 +1168,23 @@ void FRewindDebugger::Tick(float DeltaTime)
 			}
 
 			const double RecordingDurationValue = GameplayProvider->GetRecordingDuration();
+			bool bNewDataAvailable = false;
 			if (IsTraceFileLoaded() && RecordingDurationValue > RecordingDuration.Get())
 			{
-				// while trace file is loading up, force the trace range to update.
+				// while trace file is loading up or analysing a live session, force the trace range to update.
 				SetCurrentViewRange(GetCurrentViewRange());
+				bNewDataAvailable = true;
 			}
 			RecordingDuration.Set(RecordingDurationValue);
 
 			RefreshDebugTracks();
 
-			if (bPIESimulating)
+			const bool bRequiresScrubTimeUpdate = bPIESimulating || bNewDataAvailable;
+
+			if (bRequiresScrubTimeUpdate)
 			{
-				if (IsRecording())
+				if (IsRecording()
+					|| bNewDataAvailable)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebugger::Tick_UpdateSimulating);
 					SetCurrentScrubTime(RecordingDurationValue);
@@ -1313,7 +1458,7 @@ void FRewindDebugger::MakeWorldsMenu(UToolMenu* Menu)
 
 void FRewindDebugger::RegisterToolBar()
 {
-	UToolMenu* Menu = UToolMenus::Get()->RegisterMenu("RewindDebugger.ToolBar", NAME_None, EMultiBoxType::ToolBar);
+	UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(FRewindDebuggerModule::MainToolBarName, NAME_None, EMultiBoxType::ToolBar);
 
 	FToolMenuSection& Section = Menu->FindOrAddSection("VCRControls");
 	const FRewindDebuggerCommands& Commands = FRewindDebuggerCommands::Get();
@@ -1498,19 +1643,6 @@ void FRewindDebugger::RegisterToolBar()
 		TAttribute<FText>(),
 		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.LastFrame.small")));
 
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-		Commands.StartRecording,
-		FText(),
-		TAttribute<FText>(),
-		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.StartRecording.small")));
-
-
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-		Commands.StopRecording,
-		FText(),
-		TAttribute<FText>(),
-		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.StopRecording.small")));
-
 	Section.AddSeparator(NAME_None);
 
 	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
@@ -1524,12 +1656,6 @@ void FRewindDebugger::RegisterToolBar()
 		FText(),
 		TAttribute<FText>(),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FolderOpen")));
-
-	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-		Commands.SaveTrace,
-		FText(),
-		TAttribute<FText>(),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Save")));
 
 	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
 		Commands.ClearTrace,

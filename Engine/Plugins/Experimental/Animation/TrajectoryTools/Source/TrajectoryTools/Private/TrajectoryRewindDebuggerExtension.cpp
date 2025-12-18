@@ -7,6 +7,7 @@
 #include "IGameplayProvider.h"
 #include "Debug/DebugDrawService.h"
 #include "DrawDebugHelpers.h"
+#include "IRewindDebuggerModule.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Canvas.h"
 #include "SceneView.h"
@@ -159,7 +160,13 @@ void FRewindDebuggerTrajectory::UpdateState(IRewindDebugger* RewindDebugger)
 
 void FRewindDebuggerTrajectory::GenerateMenu()
 {
-	if (UToolMenu* Menu = UToolMenus::Get()->FindMenu("RewindDebugger.ToolBar"))
+	const IRewindDebuggerModule* RewindDebuggerModule = FModuleManager::GetModulePtr<IRewindDebuggerModule>("RewindDebugger");
+	if (!ensure(RewindDebuggerModule))
+	{
+		return;
+	}
+
+	if (UToolMenu* Menu = UToolMenus::Get()->FindMenu(RewindDebuggerModule->GetMainToolbarName()))
 	{
 		FToolMenuSection& Section = Menu->AddSection("TrajectoryWorkflows", LOCTEXT("Trajectory Tools","Trajectory Tools"));
 		

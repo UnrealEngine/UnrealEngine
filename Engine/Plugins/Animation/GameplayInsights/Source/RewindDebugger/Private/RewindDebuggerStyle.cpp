@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RewindDebuggerStyle.h"
 #include "Styling/AppStyle.h"
@@ -21,6 +21,8 @@ FRewindDebuggerStyle::FRewindDebuggerStyle() :
 	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT(""));
 
 	// Toolbar
+	Set("RewindDebugger.StartRecording", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Sequencer/PlaybackControls/PlayControlsRecord", Icon24x24));
+	Set("RewindDebugger.StopRecording", new CORE_IMAGE_BRUSH_SVG("Editor/Slate/Sequencer/PlaybackControls/PlayControlsStop", Icon24x24));
 	Set("RewindDebugger.StartRecording.small", new CORE_IMAGE_BRUSH("Editor/Slate/Sequencer/Transport_Bar/Record_24x", Icon24x24));
 	Set("RewindDebugger.StopRecording.small", new CORE_IMAGE_BRUSH("Editor/Slate/Sequencer/Transport_Bar/Recording_24x", Icon24x24));
 	Set("RewindDebugger.FirstFrame.small", new CORE_IMAGE_BRUSH("Editor/Slate/Sequencer/Transport_Bar/Go_To_Front_24x", Icon24x24));

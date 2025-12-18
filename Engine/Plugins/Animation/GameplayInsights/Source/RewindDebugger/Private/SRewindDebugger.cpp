@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SRewindDebugger.h"
 #include "ActorPickerMode.h"
@@ -14,15 +14,18 @@
 #include "Modules/ModuleManager.h"
 #include "ObjectTrace.h"
 #include "RewindDebuggerCommands.h"
+#include "RewindDebuggerEngineEditorBridge.h"
 #include "RewindDebuggerModule.h"
+#include "RewindDebuggerRuntime/RewindDebuggerRuntime.h"
 #include "RewindDebuggerSettings.h"
 #include "RewindDebuggerStyle.h"
-#include "SceneOutlinerModule.h"
 #include "Selection.h"
 #include "SSimpleTimeSlider.h"
+#include "StatusBarSubsystem.h"
 #include "Styling/SlateIconFinder.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
+#include "Widgets/SConnectionStatusBar.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -37,6 +40,18 @@ SRewindDebugger::SRewindDebugger()
 	, Commands(FRewindDebuggerCommands::Get())
 	, Settings(URewindDebuggerSettings::Get())
 {
+}
+
+SRewindDebugger::~SRewindDebugger()
+{
+#if WITH_TRACE_BASED_DEBUGGERS
+	// Sessions discovery no longer needed after closing the main debugger window
+	using namespace UE::RewindDebugger;
+	if (TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionManager = FRewindDebuggerEngineEditorBridge::Get().GetSessionsManager())
+	{
+		RemoteSessionManager->StopSessionDiscovery(DebuggerGuid);
+	}
+#endif // WITH_TRACE_BASED_DEBUGGERS
 }
 
 void SRewindDebugger::TrackCursor(const bool bReverse)
@@ -105,7 +120,6 @@ bool SRewindDebugger::ShouldHideTrackType(const FName& TrackType) const
 {
 	return Settings.HiddenTrackTypes.Contains(TrackType);
 }
-
 
 void SRewindDebugger::ToggleDisplayEmptyTracks()
 {
@@ -317,10 +331,7 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 		.OnScrubPositionChanged_Lambda(
 			[this](double NewScrubTime, bool bIsScrubbing)
 			{
-				if (bIsScrubbing)
-				{
-					OnScrubPositionChanged.ExecuteIfBound(NewScrubTime, bIsScrubbing);
-				}
+				OnScrubPositionChanged.ExecuteIfBound(NewScrubTime, bIsScrubbing);
 			})
 		.OnSelectionChanged_Lambda(
 			[this](TSharedPtr<RewindDebugger::FRewindDebuggerTrack> SelectedItem, ESelectInfo::Type SelectInfo)
@@ -334,8 +345,45 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 				}
 			});
 
+	TSharedPtr<SWidget> StatusBarWidget = SNullWidget::NullWidget;
 
-	const TSharedRef<SWidget> ToolBar = UToolMenus::Get()->GenerateWidget("RewindDebugger.ToolBar", ToolMenuContext);
+#if WITH_TRACE_BASED_DEBUGGERS
+	using namespace UE::RewindDebugger;
+	using namespace UE::TraceBasedDebuggers;
+	if (const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = FRewindDebuggerEngineEditorBridge::Get().GetSessionsManager())
+	{
+		// Start remote sessions discovery
+		RemoteSessionManager->StartSessionDiscovery(DebuggerGuid);
+
+		// Add status bar for connection statistics updates
+		if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
+		{
+			using namespace UE::Editor::Toolbars;
+			constexpr ECreateStatusBarOptions StatusBarOptions =
+				ECreateStatusBarOptions::HideContentBrowser
+				| ECreateStatusBarOptions::HideOutputLog
+				| ECreateStatusBarOptions::HideSourceControl;
+
+			StatusBarWidget = StatusBarSubsystem->MakeStatusBarWidget(FRewindDebuggerModule::MainStatusBarName, ConstructUnderMajorTab, StatusBarOptions);
+
+			const FName StatusBarToolbarID = FName(FRewindDebuggerModule::MainStatusBarName.ToString() + TEXT(".Toolbar"));
+			if (UToolMenu* StatusToolBarMenu = UToolMenus::Get()->ExtendMenu(StatusBarToolbarID))
+			{
+				FToolMenuSection& ConnectionStatusSection = StatusToolBarMenu->AddSection("ConnectionStatus");
+
+				constexpr bool bNoIndent = true;
+				constexpr bool bSearchable = false;
+				ConnectionStatusSection.AddEntry(FToolMenuEntry::InitWidget("ConnectionStatusBar"
+					, SNew(SConnectionStatusBar, UE::RewindDebugger::DebuggerGuid, RemoteSessionManager.ToSharedRef())
+					, FText::GetEmpty()
+					, bNoIndent
+					, bSearchable));
+			}
+		}
+	}
+#endif // WITH_TRACE_BASED_DEBUGGERS
+
+	const TSharedRef<SWidget> ToolBar = UToolMenus::Get()->GenerateWidget(FRewindDebuggerModule::MainToolBarName, ToolMenuContext);
 
 	ChildSlot
 		[
@@ -486,9 +534,14 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 										[
 											ScrollBar.ToSharedRef()
 										]
-
 								]
 						]
+				]
+				+ SVerticalBox::Slot()
+				.Padding(0.0f, 2.0f, 0.0f, 0.0f)
+				.AutoHeight()
+				[
+					StatusBarWidget.ToSharedRef()
 				]
 		];
 }
