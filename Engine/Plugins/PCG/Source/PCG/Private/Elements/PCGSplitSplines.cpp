@@ -265,6 +265,13 @@ bool FPCGSplitSplineElement::ExecuteInternal(FPCGContext* Context) const
 		}
 
 		TArray<FSplinePoint> SplinePoints = SplineData->GetSplinePoints();
+
+		if (SplinePoints.Num() < 2)
+		{
+			Outputs.Add(Input);
+			continue;
+		}
+
 		TConstArrayView<PCGMetadataEntryKey> SplinePointsEntryKeys = SplineData->GetConstVerticesEntryKeys();
 		check(SplinePoints.Num() == SplinePointsEntryKeys.Num() || SplinePointsEntryKeys.IsEmpty());
 
