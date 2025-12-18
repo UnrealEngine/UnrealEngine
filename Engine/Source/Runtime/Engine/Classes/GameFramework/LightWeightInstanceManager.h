@@ -116,7 +116,7 @@ protected:
 	ENGINE_API virtual UClass* GetActorClassToSpawn(const FActorInstanceHandle& Handle) const;
 
 	// Called after actor construction but before other systems see this actor spawn
-	ENGINE_API virtual void PreSpawnInitalization(const FActorInstanceHandle& Handle, AActor* SpawnedActor);
+	ENGINE_API virtual void PreSpawnInitialization(const FActorInstanceHandle& Handle, AActor* SpawnedActor);
 
 	// Called after spawning a new actor from a light weight instance
 	ENGINE_API virtual void PostActorSpawn(const FActorInstanceHandle& Handle);

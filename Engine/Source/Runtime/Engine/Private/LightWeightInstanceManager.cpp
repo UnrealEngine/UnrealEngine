@@ -129,9 +129,9 @@ AActor* ADEPRECATED_LightWeightInstanceManager::ConvertInstanceToActor(const FAc
 	{
 		FActorSpawnParameters SpawnParams;
 		SetSpawnParameters(SpawnParams);
-		SpawnParams.CustomPreSpawnInitalization = [this, &Handle](AActor* SpawnedActor)
+		SpawnParams.CustomPreSpawnInitialization = [this, &Handle](AActor* SpawnedActor)
 		{
-			PreSpawnInitalization(Handle, SpawnedActor);
+			PreSpawnInitialization(Handle, SpawnedActor);
 		};
 
 		NewActor = GetLevel()->GetWorld()->SpawnActor<AActor>(GetActorClassToSpawn(Handle), GetTransform(Handle), SpawnParams);
@@ -310,7 +310,7 @@ UClass* ADEPRECATED_LightWeightInstanceManager::GetActorClassToSpawn(const FActo
 	return RepresentedClass;
 }
 
-void ADEPRECATED_LightWeightInstanceManager::PreSpawnInitalization(const FActorInstanceHandle& Handle, AActor* SpawnedActor)
+void ADEPRECATED_LightWeightInstanceManager::PreSpawnInitialization(const FActorInstanceHandle& Handle, AActor* SpawnedActor)
 {
 	Handle.SetCachedActor(SpawnedActor);
 	Actors.Add(Handle.GetInstanceIndex(), SpawnedActor);

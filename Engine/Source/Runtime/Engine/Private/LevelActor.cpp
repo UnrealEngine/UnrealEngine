@@ -272,7 +272,7 @@ void LineCheckTracker::CaptureLineCheck(int32 LineCheckFlags, const FVector* Ext
  *  - The name number bit 31 is reserved to preserve the fast path name generation (see
  *	  GFastPathUniqueNameGeneration).
  *	- On some environments, cooking happens without network, so we can't retrieve the 
- *	  MAC adress for spawned actors, assign a default one in this case.
+ *	  MAC address for spawned actors, assign a default one in this case.
  **/
 class FActorGUIDGenerator
 {
@@ -726,9 +726,9 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 		FActorParentComponentSetter::Set(Actor, SpawnParameters.OverrideParentComponent);
 	}
 
-	if (SpawnParameters.CustomPreSpawnInitalization)
+	if (SpawnParameters.CustomPreSpawnInitialization)
 	{
-		SpawnParameters.CustomPreSpawnInitalization(Actor);
+		SpawnParameters.CustomPreSpawnInitialization(Actor);
 	}
 
 	if ( GUndo )
