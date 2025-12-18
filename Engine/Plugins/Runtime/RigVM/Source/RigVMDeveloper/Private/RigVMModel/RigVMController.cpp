@@ -11928,13 +11928,23 @@ URigVMPin* URigVMController::InsertArrayPin(URigVMPin* ArrayPin, int32 InIndex, 
 		Action.SetTitle(FString::Printf(TEXT("Insert Array Pin")));
 		GetActionStack()->BeginAction(Action);
 	}
+	
+	TFunction<void(URigVMPin*)> ClearPinPathCacheRecursively;
+	ClearPinPathCacheRecursively = [&](URigVMPin* InPin)
+		{
+			InPin->CachedPinPath.ResetCachedValue();
+			InPin->CachedPinPathWithNodePath.ResetCachedValue();
+			for (URigVMPin* SubPin : InPin->GetSubPins())
+			{
+				ClearPinPathCacheRecursively(SubPin);
+			}
+		};
 
 	for (int32 ExistingIndex = ArrayPin->GetSubPins().Num() - 1; ExistingIndex >= InIndex; ExistingIndex--)
 	{
 		URigVMPin* ExistingPin = ArrayPin->GetSubPins()[ExistingIndex];
 		RenameObject(ExistingPin, *FString::FormatAsNumber(ExistingIndex + 1));
-		ExistingPin->CachedPinPath.ResetCachedValue();
-		ExistingPin->CachedPinPathWithNodePath.ResetCachedValue();
+		ClearPinPathCacheRecursively(ExistingPin);
 
 		// temporarily force a the index based display name
 		// so that the ed graph node can pick that up during handling the notify
