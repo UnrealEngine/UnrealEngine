@@ -169,12 +169,16 @@ FMetaHumanCalibrationPatternDetector::DetectPattern(const TPair<FString, FString
 	FImage FirstCameraImage = MoveTemp(FirstCameraImageOpt.GetValue());
 	FImage SecondCameraImage = MoveTemp(SecondCameraImageOpt.GetValue());
 
+	float SharpnessThreshold = InSharpnessThreshold;
+
 	if (Scale.IsSet())
 	{
 		float ScaleValue = Scale.GetValue();
 
 		FImageCore::ResizeImageInPlace(FirstCameraImage, FirstCameraImage.SizeX * ScaleValue, FirstCameraImage.SizeY * ScaleValue);
 		FImageCore::ResizeImageInPlace(SecondCameraImage, SecondCameraImage.SizeX * ScaleValue, SecondCameraImage.SizeY * ScaleValue);
+
+		SharpnessThreshold *= ScaleValue;
 	}
 
 	TArray<FVector2D> FirstCameraImageCornerPoints;
@@ -187,8 +191,8 @@ FMetaHumanCalibrationPatternDetector::DetectPattern(const TPair<FString, FString
 
 	if (bFirstCameraDetectResult &&
 		bSecondCameraDetectResult &&
-		FirstCameraImageChessboardSharpness < InSharpnessThreshold &&
-		SecondCameraImageChessboardSharpness < InSharpnessThreshold)
+		FirstCameraImageChessboardSharpness < SharpnessThreshold &&
+		SecondCameraImageChessboardSharpness < SharpnessThreshold)
 	{
 		if (Scale.IsSet())
 		{
