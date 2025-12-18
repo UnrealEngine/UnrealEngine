@@ -77,6 +77,16 @@ DEFINE_LOG_CATEGORY(LogTurnkeySupport);
 namespace 
 {
 	FCriticalSection GTurnkeySection;
+
+	// The host platform's IniPlatformName, used to pick defaults.
+#if PLATFORM_WINDOWS
+	const FName GHostIniPlatformName("Windows");
+#elif PLATFORM_MAC
+	const FName GHostIniPlatformName("Mac");
+#else
+	// NAME_None disables this behavior and uses the fallback behavior for choosing a default.
+	const FName GHostIniPlatformName(NAME_None);
+#endif
 }
 
 static FString GetProjectPathForTurnkey()
@@ -627,6 +637,11 @@ public:
 		FTurnkeyEditorSupport::RunUAT(CommandLine, PlatformInfo->DisplayName, ContentPrepDescription, ContentPrepTaskName, ContentPrepIcon, &AnalyticsParamArray);
 	}
 
+	static FName GetPlatformForCustomBuild(ECustomBuildType Type, FString CustomBuildName)
+	{
+		return GetDefault<UPlatformsMenuSettings>()->GetPlatformForCustomBuild(Type, CustomBuildName);
+	}
+
 	static void SetPlatformForCustomBuild(ECustomBuildType Type, FString CustomBuildName, FName IniPlatformName)
 	{
 		UPlatformsMenuSettings* PlatformsSettings = GetMutableDefault<UPlatformsMenuSettings>();
@@ -956,6 +971,11 @@ public:
 		return GetDefault<UCookerSettings>()->bCookOnTheFlyForLaunchOn;
 	}
 
+	static FName GetCookPlatform()
+	{
+		return GetDefault<UPlatformsMenuSettings>()->CookPlatform;
+	}
+
 	static void SetCookPlatform(FName IniPlatformName)
 	{
 		UPlatformsMenuSettings* PlatformsSettings = GetMutableDefault<UPlatformsMenuSettings>();
@@ -991,6 +1011,11 @@ public:
 		CookOrPackage(PlatformsSettings->CookPlatform, PlatformsSettings->CookBuildTarget, EPrepareContentMode::CookOnly);
 	}
 
+	static FName GetPackagePlatform()
+	{
+		return GetDefault<UPlatformsMenuSettings>()->PackagePlatform;
+	}
+
 	static void SetPackagePlatform(FName IniPlatformName)
 	{
 		UPlatformsMenuSettings* PlatformsSettings = GetMutableDefault<UPlatformsMenuSettings>();
@@ -1012,6 +1037,11 @@ public:
 	{
 		const UPlatformsMenuSettings* PlatformsSettings = GetDefault<UPlatformsMenuSettings>();
 		CookOrPackage(PlatformsSettings->PackagePlatform, PlatformsSettings->PackageBuildTarget, EPrepareContentMode::Package);
+	}
+
+	static FName GetPrepareForDebuggingPlatform()
+	{
+		return GetDefault<UPlatformsMenuSettings>()->PrepareForDebuggingPlatform;
 	}
 
 	static void SetPrepareForDebuggingPlatform(FName IniPlatformName)
@@ -1528,13 +1558,21 @@ static void MakeCookContentMenuItems(UToolMenu* Menu)
 		{
 			ITargetDeviceServicesModule* TargetDeviceServicesModule = static_cast<ITargetDeviceServicesModule*>(FModuleManager::Get().LoadModule(TEXT("TargetDeviceServices")));
 
+			TArray<FName> SupportedPlatforms;
+			GetTurnkeyCategorizedPlatforms(&SupportedPlatforms, nullptr, nullptr);
+
 			// Always ensure a platform is selected to avoid confusion when the button is disabled. This occurs when
 			// there is no saved setting such as on first launch, or if the saved platform is no longer supported due to
 			// an SDK being uninstalled.
-			bool bUseNextPlatformAsDefault = !FTurnkeySupportCallbacks::CanCookContent();
-				
-			TArray<FName> SupportedPlatforms;
-			GetTurnkeyCategorizedPlatforms(&SupportedPlatforms, nullptr, nullptr);
+			FName SelectedPlatform = FTurnkeySupportCallbacks::GetCookPlatform();
+			bool bUseNextPlatformAsDefault = !SupportedPlatforms.Contains(SelectedPlatform);
+
+			// Use the host platform as the default selection as long as it's in the list and supported.
+			if (bUseNextPlatformAsDefault && SupportedPlatforms.Contains(GHostIniPlatformName))
+			{
+				FTurnkeySupportCallbacks::SetCookPlatform(GHostIniPlatformName);
+				bUseNextPlatformAsDefault = !FTurnkeySupportCallbacks::CanCookContent();
+			}
 
 			for (const FName& IniPlatformName : SupportedPlatforms)
 			{
@@ -1603,10 +1641,12 @@ static void MakeCookContentMenuItems(UToolMenu* Menu)
 					PlatformsSection.AddEntry(Entry);
 				}
 
+				// If the host platform is not supported, choose the first supported platform. If there are none, the
+				// last item in the list ends up selected.
 				if (bUseNextPlatformAsDefault)
 				{
 					FTurnkeySupportCallbacks::SetCookPlatform(IniPlatformName);
-					bUseNextPlatformAsDefault = false;
+					bUseNextPlatformAsDefault = !FTurnkeySupportCallbacks::CanCookContent();
 				}
 			}
 		}));
@@ -1712,13 +1752,21 @@ static void MakePackageProjectMenuItems(UToolMenu* Menu)
 		{
 			ITargetDeviceServicesModule* TargetDeviceServicesModule = static_cast<ITargetDeviceServicesModule*>(FModuleManager::Get().LoadModule(TEXT("TargetDeviceServices")));
 
+			TArray<FName> SupportedPlatforms;
+			GetTurnkeyCategorizedPlatforms(&SupportedPlatforms, nullptr, nullptr);
+
 			// Always ensure a platform is selected to avoid confusion when the button is disabled. This occurs when
 			// there is no saved setting such as on first launch, or if the saved platform is no longer supported due to
 			// an SDK being uninstalled.
-			bool bUseNextPlatformAsDefault = !FTurnkeySupportCallbacks::CanPackageProject();
+			FName SelectedPlatform = FTurnkeySupportCallbacks::GetPackagePlatform();
+			bool bUseNextPlatformAsDefault = !SupportedPlatforms.Contains(SelectedPlatform);
 
-			TArray<FName> SupportedPlatforms;
-			GetTurnkeyCategorizedPlatforms(&SupportedPlatforms, nullptr, nullptr);
+			// Use the host platform as the default selection as long as it's in the list and supported.
+			if (bUseNextPlatformAsDefault && SupportedPlatforms.Contains(GHostIniPlatformName))
+			{
+				FTurnkeySupportCallbacks::SetPackagePlatform(GHostIniPlatformName);
+				bUseNextPlatformAsDefault = !FTurnkeySupportCallbacks::CanPackageProject();
+			}
 
 			for (const FName& IniPlatformName : SupportedPlatforms)
 			{
@@ -1787,10 +1835,12 @@ static void MakePackageProjectMenuItems(UToolMenu* Menu)
 					PlatformsSection.AddEntry(Entry);
 				}
 
+				// If the host platform is not supported, choose the first supported platform. If there are none, the
+				// last item in the list ends up selected.
 				if (bUseNextPlatformAsDefault)
 				{
 					FTurnkeySupportCallbacks::SetPackagePlatform(IniPlatformName);
-					bUseNextPlatformAsDefault = false;
+					bUseNextPlatformAsDefault = !FTurnkeySupportCallbacks::CanPackageProject();
 				}
 			}
 		}));
@@ -1934,13 +1984,14 @@ static void MakePrepareForDebuggingMenuItems(UToolMenu* Menu)
 	{
 		PlatformsSection.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& PlatformsSection)
 		{
+			TArray<FName> SupportedPlatforms;
+			GetTurnkeyCategorizedPlatforms(&SupportedPlatforms, nullptr, nullptr);
+
 			// Always ensure a platform is selected to avoid confusion when the button is disabled. This occurs when
 			// there is no saved setting such as on first launch, or if the saved platform is no longer supported due to
 			// an SDK being uninstalled.
-			bool bUseNextPlatformAsDefault = !FTurnkeySupportCallbacks::CanPrepareForDebugging();
-
-			TArray<FName> SupportedPlatforms;
-			GetTurnkeyCategorizedPlatforms(&SupportedPlatforms, nullptr, nullptr);
+			FName SelectedPlatform = FTurnkeySupportCallbacks::GetPrepareForDebuggingPlatform();
+			bool bUseNextPlatformAsDefault = !SupportedPlatforms.Contains(SelectedPlatform) || (SelectedPlatform != TEXT("IOS") && SelectedPlatform != TEXT("TvOS"));
 
 			for (const FName& IniPlatformName : SupportedPlatforms)
 			{
@@ -1965,10 +2016,11 @@ static void MakePrepareForDebuggingMenuItems(UToolMenu* Menu)
 
 				PlatformsSection.AddEntry(Entry);
 
+				// Choose the first supported platform. If there are none, the last item in the list ends up selected.
 				if (bUseNextPlatformAsDefault)
 				{
 					FTurnkeySupportCallbacks::SetPrepareForDebuggingPlatform(IniPlatformName);
-					bUseNextPlatformAsDefault = false;
+					bUseNextPlatformAsDefault = !FTurnkeySupportCallbacks::CanPrepareForDebugging();
 				}
 			}
 		}));
@@ -2077,13 +2129,13 @@ static void MakePerCustomBuildMenu(UToolMenu* ToolMenu, ECustomBuildType Type, F
 
 		ITargetDeviceServicesModule* TargetDeviceServicesModule = static_cast<ITargetDeviceServicesModule*>(FModuleManager::Get().LoadModule(TEXT("TargetDeviceServices")));
 
+		TArray<FName> SupportedPlatforms;
+		GetTurnkeyCategorizedPlatforms(&SupportedPlatforms, nullptr, nullptr);
+
 		// Always ensure a device is selected to avoid confusion when the button is disabled. This occurs when
 		// there is no saved setting such as on first launch, or if the saved platform is no longer supported due to
 		// an SDK being uninstalled.
 		bool bUseNextDeviceAsDefault = !FTurnkeySupportCallbacks::CanExecuteCustomBuild(Type, CustomBuild.Name, bHasDeviceEntry);
-
-		TArray<FName> SupportedPlatforms;
-		GetTurnkeyCategorizedPlatforms(&SupportedPlatforms, nullptr, nullptr);
 
 		for (const FName& IniPlatformName : SupportedPlatforms)
 		{
@@ -2110,10 +2162,11 @@ static void MakePerCustomBuildMenu(UToolMenu* ToolMenu, ECustomBuildType Type, F
 						EUserInterfaceActionType::RadioButton
 					);
 
+					// Choose the first valid device as a default.
 					if (bUseNextDeviceAsDefault)
 					{
 						FTurnkeySupportCallbacks::SetDeviceIdForCustomBuild(Type, CustomBuild.Name, IniPlatformName, DeviceId);
-						bUseNextDeviceAsDefault = false;
+						bUseNextDeviceAsDefault = !FTurnkeySupportCallbacks::CanExecuteCustomBuild(Type, CustomBuild.Name, bHasDeviceEntry);
 					}
 				}
 			}
@@ -2123,13 +2176,22 @@ static void MakePerCustomBuildMenu(UToolMenu* ToolMenu, ECustomBuildType Type, F
 	{
 		FToolMenuSection& PlatformsSection = ToolMenu->AddSection("PlatformsSection", LOCTEXT("TurnkeySection_Platform", "Platform"));
 		{
+			TArray<FName> SupportedPlatforms;
+			GetTurnkeyCategorizedPlatforms(&SupportedPlatforms, nullptr, nullptr);
+
 			// Always ensure a platform is selected to avoid confusion when the button is disabled. This occurs when
 			// there is no saved setting such as on first launch, or if the saved platform is no longer supported due to
 			// an SDK being uninstalled.
-			bool bUseNextPlatformAsDefault = !FTurnkeySupportCallbacks::CanExecuteCustomBuild(Type, CustomBuild.Name, bHasDeviceEntry);
+			FName SelectedPlatform = FTurnkeySupportCallbacks::GetPlatformForCustomBuild(Type, CustomBuild.Name);
+			bool bUseNextPlatformAsDefault = !SupportedPlatforms.Contains(SelectedPlatform);
 
-			TArray<FName> SupportedPlatforms;
-			GetTurnkeyCategorizedPlatforms(&SupportedPlatforms, nullptr, nullptr);
+			// Use the host platform as the default selection as long as it's in the list.
+			if (bUseNextPlatformAsDefault && SupportedPlatforms.Contains(GHostIniPlatformName) &&
+				(CustomBuild.SpecificPlatforms.IsEmpty() || CustomBuild.SpecificPlatforms.Contains(GHostIniPlatformName)))
+			{
+				FTurnkeySupportCallbacks::SetPlatformForCustomBuild(Type, CustomBuild.Name, GHostIniPlatformName);
+				bUseNextPlatformAsDefault = !FTurnkeySupportCallbacks::CanExecuteCustomBuild(Type, CustomBuild.Name, bHasDeviceEntry);
+			}
 
 			for (const FName& IniPlatformName : SupportedPlatforms)
 			{
@@ -2200,10 +2262,11 @@ static void MakePerCustomBuildMenu(UToolMenu* ToolMenu, ECustomBuildType Type, F
 						PlatformsSection.AddEntry(Entry);
 					}
 
+					// If the host platform is not supported, choose the first platform.
 					if (bUseNextPlatformAsDefault)
 					{
 						FTurnkeySupportCallbacks::SetPlatformForCustomBuild(Type, CustomBuild.Name, IniPlatformName);
-						bUseNextPlatformAsDefault = false;
+						bUseNextPlatformAsDefault = !FTurnkeySupportCallbacks::CanExecuteCustomBuild(Type, CustomBuild.Name, bHasDeviceEntry);
 					}
 				}
 			}
