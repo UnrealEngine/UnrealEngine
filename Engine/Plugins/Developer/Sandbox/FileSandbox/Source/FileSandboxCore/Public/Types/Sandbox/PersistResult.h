@@ -24,9 +24,6 @@ enum class EPersistStatus : uint8
 /** Result of a persist.*/
 struct FPersistResult
 {
-	/** List of reasons for persist failure. */
-	TArray<FText> FailureReasons;
-
 	/** Success or failure of the session persist. */
 	EPersistStatus PersistStatus = EPersistStatus::NotAllowed;
 };

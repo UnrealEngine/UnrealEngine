@@ -9,6 +9,7 @@
 #include "IFileSandboxCoreModule.h"
 #include "ISandboxInstance.h"
 #include "ISandboxManager.h"
+#include "Interface/Feedback/AppendTextErrorHandler.h"
 #include "Misc/PackageName.h"
 #include "Sandbox/ConcertSandboxLock.h"
 #include "Types/Manager/LoadSandboxByNameArgs.h"
@@ -114,9 +115,10 @@ FPersistResult FConcertPackageSandbox::PersistSandbox(TArrayView<const FString> 
 	ISandboxManager& SandboxManager = IFileSandboxCoreModule::Get().GetSandboxManager();
 	if (ISandboxInstance* Sandbox = SandboxManager.GetActiveSandboxInstance())
 	{
-		const FPersistArgs Args { InFiles, InParams.bShouldMakeWritableIfNoSourceControl };
+		FAppendTextPersistFeedback ErrorAsTextFeedback;
+		const FPersistArgs Args { InFiles, InParams.bShouldMakeWritableIfNoSourceControl, &ErrorAsTextFeedback };
 		const FPersistResult Result = Sandbox->PersistSandbox(Args);
-		return ::FPersistResult(Result.FailureReasons, static_cast<::EPersistStatus>(Result.PersistStatus));
+		return ::FPersistResult(ErrorAsTextFeedback.AllErrors, static_cast<::EPersistStatus>(Result.PersistStatus));
 	}
 
 	return ::FPersistResult { .PersistStatus = ::EPersistStatus::Failure };

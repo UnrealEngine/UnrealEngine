@@ -6,10 +6,14 @@
 
 namespace UE::FileSandboxCore
 {
-/** Handles error that can occur during persist. */
-class IPersistErrorHandler
+/** You can implement this to get interactive information about a persist operation. */
+class IPersistFeedback
 {
 public:
+	
+	/** The file was successfully persisted. */
+	virtual void StartFile(const TCHAR* InFilename) = 0;
+	virtual void HandleSuccess(const TCHAR* InFilename) = 0;
 
 	virtual void HandleError_CheckoutNotAllowed(const TCHAR* InFilename) = 0;
 	virtual void HandleError_Checkout(const TCHAR* InFilename) = 0;
@@ -21,7 +25,7 @@ public:
 	virtual void HandleError_MoveFile(const TCHAR* InToFilename, const TCHAR* InFromFilename) = 0;
 	virtual void HandleError_DeleteFile(const TCHAR* InFilename) = 0;
 
-	virtual ~IPersistErrorHandler() = default;
+	virtual ~IPersistFeedback() = default;
 };
 }
 

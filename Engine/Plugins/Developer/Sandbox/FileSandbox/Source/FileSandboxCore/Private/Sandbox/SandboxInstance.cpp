@@ -2,21 +2,18 @@
 
 #include "SandboxInstance.h"
 
-#include "HAL/FileManager.h"
+#include "Interface/Feedback/AggregatePersistFeedback.h"
 #include "Misc/PackageName.h"
-#include "Persist/AggregatePersistErrorHandler.h"
-#include "Persist/AppendTextErrorHandler.h"
 #include "Persist/DiffUtils.h"
-#include "Persist/LogPersistErrorHandler.h"
+#include "Persist/LogPersistFeedback.h"
 #include "Types/Manager/SandboxInitArgs.h"
 #include "Types/Sandbox/DiscardResult.h"
 #include "Types/SandboxFileChange.h"
 #include "UObject/Package.h"
-#include "Utils/PackageSandboxUtils.h"
-#include "Utils/SandboxFileUtils.h"
-#include "Utils/SandboxDirectoryUtils.h"
 #include "Utils/AssetUtils.h"
 #include "Utils/FileChange/FileChange.h"
+#include "Utils/PackageSandboxUtils.h"
+#include "Utils/SandboxDirectoryUtils.h"
 #include "Utils/SandboxFileUtils.h"
 
 namespace UE::FileSandboxCore
@@ -136,9 +133,8 @@ FPersistResult FSandboxInstance::PersistSandbox(const FPersistArgs& InArgs)
 		}
 	};
 	
-	FAppendTextPersistErrorHandler ErrorsAsReasons;
-	FLogPersistErrorHandler ErrorLogger;
-	FAggregatePersistErrorHandler Aggregate({ &ErrorsAsReasons, &ErrorLogger });
+	FLogPersistFeedback ErrorLogger;
+	FAggregatePersistFeedback Aggregate({ InArgs.Feedback, &ErrorLogger });
 	const bool bFullSuccess = PlatformFile->PersistSandbox(
 		SourceControlSandbox.GetProxiedSourceControl(), InArgs, HandleFileOp, Aggregate
 		);
@@ -150,7 +146,6 @@ FPersistResult FSandboxInstance::PersistSandbox(const FPersistArgs& InArgs)
 
 	return FPersistResult
 	{ 
-		MoveTemp(ErrorsAsReasons.AllErrors),
 		bFullSuccess ? EPersistStatus::Success : EPersistStatus::Failure 
 	};
 }

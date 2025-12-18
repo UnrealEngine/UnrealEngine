@@ -11,7 +11,7 @@ class ISourceControlProvider;
 namespace UE::FileSandboxCore
 {
 class FSandboxedPlatformFilePath;
-class IPersistErrorHandler;
+class IPersistFeedback;
 enum class ESandboxFileChange : uint8;
 struct FPersistArgs;
 
@@ -29,20 +29,20 @@ ENUM_CLASS_FLAGS(EPersistFlags);
 
 /** Persists a file that is missing from the non-sandbox but exists in the sandbox. Registers the changes with Source Control if enabled. */
 bool AddFileWithSCC(
-	IPlatformFile& InPlatformFile, ISourceControlProvider& InSourceControlProvider, IPersistErrorHandler& InErrorHandler,
+	IPlatformFile& InPlatformFile, ISourceControlProvider& InSourceControlProvider, IPersistFeedback& InErrorHandler,
 	const TCHAR* InToFilename, const TCHAR* InFromFilename, 
 	EPersistFlags InFlags = EPersistFlags::None
 	);
 /** Persists a file that exists in both the non-sandbox and sandbox. Registers the changes with Source Control if enabled. */
 bool EditFileWithSCC(
-	IPlatformFile& InPlatformFile, ISourceControlProvider& InSourceControlProvider, IPersistErrorHandler& InErrorHandler,
+	IPlatformFile& InPlatformFile, ISourceControlProvider& InSourceControlProvider, IPersistFeedback& InErrorHandler,
 	const TCHAR* InToFilename, const TCHAR* InFromFilename, 
 	bool bMarkWriteable, 
 	EPersistFlags InFlags = EPersistFlags::None
 	);
 /** Persists a file that exists in non-sandbox but was removed in the sandbox. Registers the changes with Source Control if enabled. */
 bool DeleteFileWithSCC(
-	IPlatformFile& InPlatformFile, ISourceControlProvider& InSourceControlProvider, IPersistErrorHandler& InErrorHandler,
+	IPlatformFile& InPlatformFile, ISourceControlProvider& InSourceControlProvider, IPersistFeedback& InErrorHandler,
 	const TCHAR* InFilename
 	);
 
@@ -53,7 +53,7 @@ bool DeleteFileWithSCC(
  * Depending on the flags InFromFilename stays in the sandbox, and continues to be tracked as change, or is removed.
  */
 bool MoveSandboxFileToNonSandbox(
-	IPlatformFile& PlatformFile, IPersistErrorHandler& InErrorHandler, 
+	IPlatformFile& PlatformFile, IPersistFeedback& InErrorHandler, 
 	const TCHAR* InToFilename, const TCHAR* InFromFilename, 
 	EPersistFlags InFlags = EPersistFlags::None
 	);

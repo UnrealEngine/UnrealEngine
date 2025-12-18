@@ -17,7 +17,7 @@ class ISourceControlProvider;
 
 namespace UE::FileSandboxCore
 {
-class IPersistErrorHandler;
+class IPersistFeedback;
 enum class EFileChangeAction : uint8;
 enum class ESandboxFileChange : uint8;
 struct FDiscardSandboxArgs;
@@ -78,13 +78,13 @@ public:
 	 *	@param InSourceControlProvider The source control provider to register the changes with
 	 *	@param InParams	Parameters controlling the persist options specified by the user.
 	 *	@param InOnPersistFile Invoked for each file successfully persisted.
-	 *	@param InErrorHandler Handles any errors that occur during persist
+	 *	@param InPersistFeedback Handles any errors that occur during persist
 	 *	@return Whether the persist operation succeeded completely. False if there were errors.
 	 */
 	bool PersistSandbox(
 		ISourceControlProvider& InSourceControlProvider, const FPersistArgs& InParams, 
 		TFunctionRef<void(const FSandboxedPlatformFilePath&, ESandboxFileChange)> InOnPersistFile, 
-		IPersistErrorHandler& InErrorHandler
+		IPersistFeedback& InPersistFeedback
 		);
 
 	/** 
@@ -158,7 +158,7 @@ private:
 	/** Attempts to persist the file. */
 	ESandboxFileChange PersistItem(
 		const FSandboxedPlatformFilePath& InFile, ISourceControlProvider& InSourceControlProvider, 
-		const FPersistArgs& InParams, IPersistErrorHandler& InErrorHandler
+		const FPersistArgs& InParams, IPersistFeedback& InErrorHandler
 		);
 
 	FString GetSandboxRootPath() const;

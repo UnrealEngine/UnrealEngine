@@ -2,12 +2,12 @@
 
 #include "PersistUtils.h"
 
-#include "IPersistErrorHandler.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "ISourceControlProvider.h"
 #include "ISourceControlState.h"
-#include "SourceControlOperations.h"
-#include "GenericPlatform/GenericPlatformFile.h"
+#include "Interface/IPersistFeedback.h"
 #include "Misc/Paths.h"
+#include "SourceControlOperations.h"
 #include "Utils/AssetUtils.h"
 
 namespace UE::FileSandboxCore
@@ -15,7 +15,7 @@ namespace UE::FileSandboxCore
 namespace PersistDetail
 {
 static bool TryCheckout(
-	ISourceControlProvider& InSourceControlProvider, IPersistErrorHandler& InErrorHandler,
+	ISourceControlProvider& InSourceControlProvider, IPersistFeedback& InErrorHandler,
 	const TCHAR* InToFilename, const FSourceControlStateRef& ToFileSCCState
 	)
 {
@@ -44,7 +44,7 @@ static bool TryCheckout(
 }
 
 bool AddFileWithSCC(
-	IPlatformFile& InPlatformFile, ISourceControlProvider& InSourceControlProvider, IPersistErrorHandler& InErrorHandler,
+	IPlatformFile& InPlatformFile, ISourceControlProvider& InSourceControlProvider, IPersistFeedback& InErrorHandler,
 	const TCHAR* InToFilename, const TCHAR* InFromFilename,
 	EPersistFlags InFlags
 	)
@@ -82,7 +82,7 @@ bool AddFileWithSCC(
 }
 
 bool EditFileWithSCC(
-	IPlatformFile& InPlatformFile, ISourceControlProvider& InSourceControlProvider, IPersistErrorHandler& InErrorHandler,
+	IPlatformFile& InPlatformFile, ISourceControlProvider& InSourceControlProvider, IPersistFeedback& InErrorHandler,
 	const TCHAR* InToFilename, const TCHAR* InFromFilename, 
 	bool bMarkWriteable, 
 	EPersistFlags InFlags
@@ -113,7 +113,7 @@ bool EditFileWithSCC(
 }
 
 bool DeleteFileWithSCC(
-	IPlatformFile& InPlatformFile, ISourceControlProvider& InSourceControlProvider, IPersistErrorHandler& InErrorHandler, const TCHAR* InFilename
+	IPlatformFile& InPlatformFile, ISourceControlProvider& InSourceControlProvider, IPersistFeedback& InErrorHandler, const TCHAR* InFilename
 	)
 {
 	// If this file maps to a package then we need to flush its linker so that we can remove the file from disk
@@ -153,7 +153,7 @@ bool DeleteFileWithSCC(
 
 namespace PersistDetail
 {
-static bool CopyFile(IPlatformFile& InPlatformFile, IPersistErrorHandler& InErrorHandler, const TCHAR* InToFilename, const TCHAR* InFromFilename)
+static bool CopyFile(IPlatformFile& InPlatformFile, IPersistFeedback& InErrorHandler, const TCHAR* InToFilename, const TCHAR* InFromFilename)
 {
 	if (!InPlatformFile.CopyFile(InToFilename, InFromFilename, EPlatformFileRead::None, EPlatformFileWrite::AttemptDeleteAndCreate))
 	{
@@ -163,7 +163,7 @@ static bool CopyFile(IPlatformFile& InPlatformFile, IPersistErrorHandler& InErro
 	return true;
 }
 
-static bool MoveFile(IPlatformFile& InPlatformFile, IPersistErrorHandler& InErrorHandler, const TCHAR* InToFilename, const TCHAR* InFromFilename)
+static bool MoveFile(IPlatformFile& InPlatformFile, IPersistFeedback& InErrorHandler, const TCHAR* InToFilename, const TCHAR* InFromFilename)
 {
 	bool bSuccess = true;
 		
@@ -187,7 +187,7 @@ static bool MoveFile(IPlatformFile& InPlatformFile, IPersistErrorHandler& InErro
 }
 
 bool MoveSandboxFileToNonSandbox(
-	IPlatformFile& InPlatformFile, IPersistErrorHandler& InErrorHandler,
+	IPlatformFile& InPlatformFile, IPersistFeedback& InErrorHandler,
 	const TCHAR* InToFilename, const TCHAR* InFromFilename,
 	EPersistFlags InFlags
 	)

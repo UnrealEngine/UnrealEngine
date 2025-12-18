@@ -2,17 +2,25 @@
 
 #pragma once 
 
-#include "IPersistErrorHandler.h"
+#include "Interface/IPersistFeedback.h"
 #include "LogFileSandbox.h"
 #include "Logging/LogMacros.h"
 
 namespace UE::FileSandboxCore
 {
-class FLogPersistErrorHandler : public IPersistErrorHandler
+class FLogPersistFeedback : public IPersistFeedback
 {
 public:
 	
-	//~ Begin IPersistErrorHandler Interface
+	//~ Begin IPersistFeedback Interface
+	virtual void StartFile(const TCHAR* InFilename) override
+	{
+		UE_LOG(LogFileSandbox, Verbose, TEXT("Starting persist for file '%s'"), InFilename);
+	}
+	virtual void HandleSuccess(const TCHAR* InFilename) override
+	{
+		UE_LOG(LogFileSandbox, Verbose, TEXT("Persisted file '%s'"), InFilename);
+	}
 	virtual void HandleError_CheckoutNotAllowed(const TCHAR* InFilename) override
 	{
 		UE_LOG(LogFileSandbox, Warning, TEXT("Checkout of file '%s' from revision control was not allowed when persisting sandbox state!"), InFilename);
@@ -45,6 +53,6 @@ public:
 	{
 		UE_LOG(LogFileSandbox, Warning, TEXT("Failed to delete file '%s' using file system when persisting sandbox state!"), InFilename);
 	}
-	//~ End IPersistErrorHandler Interface
+	//~ End IPersistFeedback Interface
 };
 }

@@ -2,13 +2,13 @@
 
 #include "SandboxPlatformFile.h"
 
-#include "Algo/ForEach.h"
 #include "Containers/UnrealString.h"
 #include "Engine/GameEngine.h"
 #include "Engine/World.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "ISourceControlProvider.h"
+#include "Interface/IPersistFeedback.h"
 #include "JsonObjectConverter.h"
 #include "LogFileSandbox.h"
 #include "Logging/LogVerbosity.h"
@@ -18,19 +18,17 @@
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
 #include "RenderingThread.h"
+#include "Sandbox/Persist/DiffUtils.h"
 #include "Sandbox/Persist/DiscardUtils.h"
 #include "Sandbox/Persist/PersistUtils.h"
 #include "SandboxMountPoint.h"
-#include "Sandbox/Persist/DiffUtils.h"
 #include "Types/EBreakBehavior.h"
 #include "Types/Sandbox/PersistArgs.h"
-#include "Types/Sandbox/PersistResult.h"
 #include "Types/SandboxFileChange.h"
-#include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
 #include "Utils/AssetUtils.h"
-#include "Utils/SandboxFileUtils.h"
 #include "Utils/FileChange/FileChange.h"
+#include "Utils/SandboxFileUtils.h"
 
 #if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 #include "Utils/Watcher/DirectoryWatcherUtils.h"
@@ -681,7 +679,7 @@ FString FSandboxPlatformFile::ConvertToAbsolutePathForExternalAppForWrite(const 
 
 ESandboxFileChange FSandboxPlatformFile::PersistItem(
 	const FSandboxedPlatformFilePath& InFile,
-	ISourceControlProvider& InSourceControlProvider, const FPersistArgs& InParams, IPersistErrorHandler& InErrorHandler
+	ISourceControlProvider& InSourceControlProvider, const FPersistArgs& InParams, IPersistFeedback& InErrorHandler
 	)
 {
 	if (IsPathDeleted(InFile))
@@ -709,22 +707,24 @@ bool FSandboxPlatformFile::PersistSandbox(
 	ISourceControlProvider& InSourceControlProvider,
 	const FPersistArgs& InParams, 
 	TFunctionRef<void(const FSandboxedPlatformFilePath&, ESandboxFileChange)> InOnPersistFile,
-	IPersistErrorHandler& InErrorHandler
+	IPersistFeedback& InPersistFeedback
 	)
 {
-	FPersistResult OutResult;
 	// We need to disable the sandbox while we do this
 	bool bFullOperationSuccess = true;
 	TGuardValue<TAtomic<bool>, bool> DisableSandboxGuard(bSandboxEnabled, false);
 	for (const FString& File : InParams.Files)
 	{
+		InPersistFeedback.StartFile(*File);
+		
 		const FSandboxedPlatformFilePath FilePath = ToSandboxPath(File, true);
-		const ESandboxFileChange ActionPerformed = PersistItem(FilePath, InSourceControlProvider, InParams, InErrorHandler);
+		const ESandboxFileChange ActionPerformed = PersistItem(FilePath, InSourceControlProvider, InParams, InPersistFeedback);
 		const bool bSuccess = ActionPerformed != ESandboxFileChange::None;
 		
 		// if the file operation was successful, mark the file as persisted
 		if (bSuccess)
 		{
+			InPersistFeedback.HandleSuccess(*File);
 			InOnPersistFile(FilePath, ActionPerformed);
 		}
 

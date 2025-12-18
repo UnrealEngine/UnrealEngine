@@ -2,23 +2,23 @@
 
 #pragma once 
 
-#include "IPersistErrorHandler.h"
-#include "LogFileSandbox.h"
+#include "Interface/IPersistFeedback.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
-#include "Logging/LogMacros.h"
 
 #define LOCTEXT_NAMESPACE "FAppendTextPersistErrorHandler"
 
 namespace UE::FileSandboxCore
 {
-class FAppendTextPersistErrorHandler : public IPersistErrorHandler
+class FAppendTextPersistFeedback : public IPersistFeedback
 {
 public:
 	
 	TArray<FText> AllErrors;
 	
-	//~ Begin IPersistErrorHandler Interface
+	//~ Begin IPersistFeedback Interface
+	virtual void StartFile(const TCHAR* InFilename) override {}
+	virtual void HandleSuccess(const TCHAR* InFilename) override {}
 	virtual void HandleError_CheckoutNotAllowed(const TCHAR* InFilename) override
 	{
 		AllErrors.Emplace(FText::Format(
@@ -76,7 +76,7 @@ public:
 			FText::AsCultureInvariant(InFilename)
 			));
 	}
-	//~ End IPersistErrorHandler Interface
+	//~ End IPersistFeedback Interface
 };
 }
 

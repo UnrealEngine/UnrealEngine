@@ -9,6 +9,8 @@ class FString;
 
 namespace UE::FileSandboxCore
 {
+class IPersistFeedback;
+
 /** Input arguments for persisting a sandbox. */
 struct FPersistArgs
 {
@@ -17,5 +19,14 @@ struct FPersistArgs
 	
 	/** Whether to force the file writable when no source control provider is active. */
 	bool bShouldMakeWritableIfNoSourceControl = false;
+	
+	/** 
+	 * You can implement this to get interactive information about a persist operation.
+	 * Useful for displaying a message about the persist operation or a progress bar. 
+	 * 
+	 * You can aggregate actions.
+	 * @see FAggregatePersistFeedback
+	 */
+	IPersistFeedback* Feedback = nullptr;
 };
 }
