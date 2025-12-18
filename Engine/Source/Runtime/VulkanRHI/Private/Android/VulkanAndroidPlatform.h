@@ -200,7 +200,7 @@ public:
 	//#todo-rco: Detect Mali? Doing a clear on ColorAtt layout on empty cmd buffer causes issues
 	static bool RequiresSwapchainGeneralInitialLayout() { return true; }
 
-	static bool RequiresWaitingForFrameCompletionEvent() { return false; }
+	static bool RequiresWaitingForFrameCompletionEvent() { return bRequiresWaitingForFrameCompletionEvent; }
 	
 	// Does the platform allow a nullptr Pixelshader on the pipeline
 	static bool SupportsNullPixelShader() { return false; }
@@ -290,6 +290,9 @@ protected:
 
 	static bool bRequiresDepthStencilFullWrite;
 	static bool bRequiresMergedRenderPassDepthStencilLayout;
+	static bool bRequiresWaitingForFrameCompletionEvent;
+
+	static FAutoConsoleVariableRef CVarVulkanRequiresWaitingForFrameCompletionEvent;
 };
 
 #if VULKAN_SUPPORTS_GOOGLE_DISPLAY_TIMING

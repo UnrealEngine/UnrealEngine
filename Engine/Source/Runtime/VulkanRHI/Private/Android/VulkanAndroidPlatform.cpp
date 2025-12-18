@@ -88,6 +88,15 @@ static TAutoConsoleVariable<int32> CVarVulkanHasUnifiedMemory(
 );
 #endif
 
+FAutoConsoleVariableRef FVulkanAndroidPlatform::CVarVulkanRequiresWaitingForFrameCompletionEvent(
+	TEXT("r.Vulkan.RequiresWaitingForFrameCompletionEvent"),
+	FVulkanAndroidPlatform::bRequiresWaitingForFrameCompletionEvent,
+	TEXT("Whether Android VulkanRHI should wait for frame completion event.")
+	TEXT("  0 = don't wait (default)\n")
+	TEXT("  1 = wait"),
+	ECVF_RenderThreadSafe
+);
+
 // Vulkan function pointers
 #define DEFINE_VK_ENTRYPOINTS(Type,Func) Type VulkanDynamicAPI::Func = NULL;
 ENUM_VK_ENTRYPOINTS_ALL(DEFINE_VK_ENTRYPOINTS)
@@ -119,6 +128,7 @@ int32 FVulkanAndroidPlatform::AFBCWorkaroundOption = 0;
 int32 FVulkanAndroidPlatform::ASTCWorkaroundOption = 0;
 bool FVulkanAndroidPlatform::bRequiresDepthStencilFullWrite = false;
 bool FVulkanAndroidPlatform::bRequiresMergedRenderPassDepthStencilLayout = false;
+bool FVulkanAndroidPlatform::bRequiresWaitingForFrameCompletionEvent = false;
 
 #define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogRHI, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
 
