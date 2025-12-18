@@ -562,7 +562,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	LANDSCAPE_API void SetUseGeneratedLandscapeSplineMeshesActors(bool bInEnabled);
 	LANDSCAPE_API bool GetUseGeneratedLandscapeSplineMeshesActors() const;
 	LANDSCAPE_API bool PrepareTextureResources(bool bInWaitForStreaming);
-	bool PrepareTextureResourcesLimited(bool bInWaitForStreaming);
+
+	enum class EPrepareTextureResourcesLimitedMode : uint8
+	{
+		Default = 0,				// Default operation
+		WaitForStreaming = 1 << 0,	// Block until streaming completes
+		BypassRateLimit = 1 << 1	// Bypass rate limit and always call PrepareTextureResources
+	};
+	FRIEND_ENUM_CLASS_FLAGS(EPrepareTextureResourcesLimitedMode);
+	bool PrepareTextureResourcesLimited(EPrepareTextureResourcesLimitedMode Mode = EPrepareTextureResourcesLimitedMode::Default);
 
 	bool GetVisibilityLayerAllocationIndex() const { return 0; }
 	

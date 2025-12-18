@@ -7324,7 +7324,7 @@ bool ALandscapeProxy::UpdatePhysicalMaterialTasks(bool bInShouldMarkDirty)
 	if (ALandscape* Landscape = GetLandscapeActor())
 	{
 		// Physical material depends on the weightmaps, so make sure they are controlled by the texture streaming manager.
-		Landscape->PrepareTextureResourcesLimited(false);
+		Landscape->PrepareTextureResourcesLimited();
 	}
 
 	TSet<ULandscapeComponent*> OutdatedComponents;
