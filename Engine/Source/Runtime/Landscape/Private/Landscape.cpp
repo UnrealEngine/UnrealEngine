@@ -2602,9 +2602,15 @@ void ULandscapeComponent::CopyComponentDataToEditLayer(const FGuid& InSourceEdit
 	const ALandscapeProxy* LandscapeProxy = GetLandscapeProxy();
 	FLandscapeLayerComponentData* DestLayerComponentData = GetLayerData(InDestEditLayerGuid);
 
-	if (!InDestEditLayerGuid.IsValid() || DestLayerComponentData == nullptr || !DestLayerComponentData->IsInitialized() || !LandscapeProxy)
+	if (!InDestEditLayerGuid.IsValid() || !LandscapeProxy)
 	{
-		UE_LOG(LogLandscape, Error, TEXT("CopyDataToEditLayer: Failed to copy data to component: %s. Destination edit layer is invalid or Proxy is not yet registered with ALandscape"), *GetName());
+		UE_LOG(LogLandscape, Error, TEXT("CopyComponentDataToEditLayer: Failed to copy data to component: %s. Destination edit layer guid is invalid or Proxy is not yet registered with ALandscape"), *GetName());
+		return;
+	}
+
+	if (DestLayerComponentData == nullptr || !DestLayerComponentData->IsInitialized())
+	{
+		UE_LOG(LogLandscape, Error, TEXT("CopyComponentDataToEditLayer: Failed to copy data to component: %s. Destination edit layer data does not exist or is not initialized on component"), *GetName());
 		return;
 	}
 
@@ -2628,7 +2634,7 @@ void ULandscapeComponent::CopyComponentDataToEditLayer(const FGuid& InSourceEdit
 
 	if (DataToCopy == nullptr || !DataToCopy->IsInitialized())
 	{
-		UE_LOG(LogLandscape, Error, TEXT("CopyDataToEditLayer: Failed to copy data to destination layer for %s : Component: %s. Source layer GUID is invalid or data is not initialized properly"),
+		UE_LOG(LogLandscape, Error, TEXT("CopyComponentDataToEditLayer: Failed to copy data to destination layer for %s : Component: %s. Source layer GUID is invalid or data is not initialized properly"),
 			*LandscapeProxy->GetName(), *GetName());
 		return;
 	}
@@ -5386,7 +5392,13 @@ void ALandscapeProxy::DisplayObsoleteEditLayerMapCheck(ALandscape* InParentLands
 
 void ALandscapeProxy::FixupSharedData(ALandscape* Landscape, const bool bMapCheck)
 {
-	if ((Landscape == nullptr) || (Landscape == this))
+	if (Landscape == nullptr)
+	{
+		UE_LOG(LogLandscape, Error, TEXT("FixupSharedData: Invalid parent ALandscape. Proxy failed to synchronize parent properties."));
+		return;
+	}
+
+	if (Landscape == this)
 	{
 		return;
 	}
