@@ -410,6 +410,7 @@ namespace PCGHiGenGrid
 	PCG_API bool IsValidGrid(EPCGHiGenGrid InGrid);
 	PCG_API bool IsValidGridOrUninitialized(EPCGHiGenGrid InGrid);
 	PCG_API uint32 GridToGridSize(EPCGHiGenGrid InGrid);
+	/** Rounds up to the nearest power of 2 grid, clamping between GridMin and GridMax (excepting the unbounded grid, which may exceed GridMax). */
 	PCG_API EPCGHiGenGrid GridSizeToGrid(uint32 InGridSize);
 
 	PCG_API uint32 UninitializedGridSize();

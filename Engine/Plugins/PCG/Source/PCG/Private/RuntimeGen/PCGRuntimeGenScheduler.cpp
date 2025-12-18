@@ -510,7 +510,7 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 		{
 			bool bHasUnbounded = false;
 			PCGHiGenGrid::FSizeArray GridSizes;
-			ensure(PCGHelpers::GetGenerationGridSizes(OriginalComponent->GetGraph(), Inputs.PCGWorldActor, GridSizes, bHasUnbounded));
+			PCGHelpers::GetGenerationGridSizes(OriginalComponent->GetGraph(), Inputs.PCGWorldActor, GridSizes, bHasUnbounded);
 
 			if (GridSizes.IsEmpty() && !bHasUnbounded)
 			{
@@ -657,8 +657,6 @@ void FPCGRuntimeGenScheduler::TickQueueComponentsForGeneration(
 				for (int GridIndex = 0; GridIndex < GridSizes.Num(); ++GridIndex)
 				{
 					const uint32 GridSize = GridSizes[GridIndex];
-
-					ensure(PCGHiGenGrid::IsValidGridSize(GridSize));
 
 					const FIntVector GenSourceGridPosition = UPCGActorHelpers::GetCellCoord(GenSourcePosition, GridSize, bIs2DGrid);
 					const double GenerationRadius = OriginalComponent->GetGenerationRadiusFromGrid(PCGHiGenGrid::GridSizeToGrid(GridSize));
