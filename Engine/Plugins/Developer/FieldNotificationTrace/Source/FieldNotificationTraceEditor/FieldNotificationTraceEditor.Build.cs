@@ -23,6 +23,7 @@ public class FieldNotificationTraceEditor : ModuleRules
 			{
 				"GameplayInsights",
 				"RewindDebuggerInterface",
+				"RewindDebuggerRuntimeInterface",
 				"Slate",
 				"SlateCore",
 				"TraceAnalysis",

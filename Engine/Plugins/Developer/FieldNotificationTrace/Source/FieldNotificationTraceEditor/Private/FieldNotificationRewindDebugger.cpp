@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FieldNotificationRewindDebugger.h"
-
 #include "FieldNotificationTraceProvider.h"
+#include "IRewindDebugger.h"
 //#include "IGameplayProvider.h"
 
 namespace UE::FieldNotification
 {
 
-void FRewindDebugger::Update(float DeltaTime, IRewindDebugger* RewindDebugger)
+void FRewindDebuggerExtension::Update(float DeltaTime, IRewindDebugger* RewindDebugger)
 {
 	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
 	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
@@ -18,20 +18,20 @@ void FRewindDebugger::Update(float DeltaTime, IRewindDebugger* RewindDebugger)
 	
 	const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*RewindDebugger->GetAnalysisSession());
 	TraceServices::FFrame Frame;
-	if (FrameProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, RewindDebugger->CurrentTraceTime(), Frame))
+	if (FrameProvider.GetFrameFromTime(TraceFrameType_Game, RewindDebugger->CurrentTraceTime(), Frame))
 	{
 		// each tick update the UMG Preview Window with what we are trying to debug
 	}
 }
 
-void FRewindDebugger::RecordingStarted(IRewindDebugger*)
+void FRewindDebuggerRuntimeExtension::RecordingStarted()
 {
-	UE::Trace::ToggleChannel(TEXT("FieldNotificationChannel"), true);
+	Trace::ToggleChannel(TEXT("FieldNotificationChannel"), true);
 }
 
-void FRewindDebugger::RecordingStopped(IRewindDebugger*)
+void FRewindDebuggerRuntimeExtension::RecordingStopped()
 {
-	UE::Trace::ToggleChannel(TEXT("FieldNotificationChannel"), false);
+	Trace::ToggleChannel(TEXT("FieldNotificationChannel"), false);
 }
 
 } // namespace

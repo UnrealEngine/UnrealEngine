@@ -42,12 +42,12 @@ void FRewindDebuggerPlaybackExtension::Update(float DeltaTime, IRewindDebugger* 
 	}
 }
 
-void FRewindDebuggerPlaybackExtension::RecordingStarted(IRewindDebugger* RewindDebugger)
+void FRewindDebuggerPlaybackExtension::AnalysisSessionOpened(IRewindDebugger* RewindDebugger)
 {
 	StateTree::Delegates::OnTraceAnalysisStateChanged.Broadcast(EStateTreeTraceAnalysisStatus::Started);
 }
 
-void FRewindDebuggerPlaybackExtension::RecordingStopped(IRewindDebugger* RewindDebugger)
+void FRewindDebuggerPlaybackExtension::AnalysisSessionClosed(IRewindDebugger* RewindDebugger)
 {
 	StateTree::Delegates::OnTraceAnalysisStateChanged.Broadcast(EStateTreeTraceAnalysisStatus::Stopped);
 }

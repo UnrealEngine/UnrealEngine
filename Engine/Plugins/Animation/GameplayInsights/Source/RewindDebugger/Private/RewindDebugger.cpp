@@ -73,8 +73,6 @@ FRewindDebugger::FRewindDebugger()
 	if (FRewindDebuggerRuntime* Runtime = FRewindDebuggerRuntime::Instance())
 	{
 		ClearRecordingHandle = Runtime->ClearRecording.AddRaw(this, &FRewindDebugger::OnClearRecording);
-		RecordingStartedHandle = Runtime->RecordingStarted.AddRaw(this, &FRewindDebugger::OnRecordingStarted);
-		RecordingStoppedHandle = Runtime->RecordingStopped.AddRaw(this, &FRewindDebugger::OnRecordingStopped);
 	}
 #endif // WITH_TRACE_BASED_DEBUGGERS
 
@@ -156,8 +154,6 @@ FRewindDebugger::~FRewindDebugger()
 	if (RewindDebugger::FRewindDebuggerRuntime* Runtime = RewindDebugger::FRewindDebuggerRuntime::Instance())
 	{
 		Runtime->ClearRecording.Remove(ClearRecordingHandle);
-		Runtime->RecordingStarted.Remove(RecordingStartedHandle);
-		Runtime->RecordingStopped.Remove(RecordingStoppedHandle);
 	}
 #endif // WITH_TRACE_BASED_DEBUGGERS
 }
@@ -453,36 +449,10 @@ void FRewindDebugger::OnClearRecording()
 	);
 }
 
-void FRewindDebugger::OnRecordingStarted()
-{
-	// Previous implementation calling the following code was executed on the game thread
-	// after calling FTraceAuxiliary::Start, but we are now waiting for the connection
-	// to be ready (i.e. FTraceAuxiliary::OnConnection) which comes from a worker thread.
-	// Extensions code in 'RecordingStarted' might require to run on the Game thread so this
-	// is why we defer the callbacks.
-	ExecuteOnGameThread(UE_SOURCE_LOCATION, [this]
-		{
-			IterateExtensions([this](IRewindDebuggerExtension* Extension)
-				{
-					Extension->RecordingStarted(this);
-				});
-		});
-}
-
-void FRewindDebugger::OnRecordingStopped()
-{
-	IterateExtensions([this](IRewindDebuggerExtension* Extension)
-		{
-			Extension->RecordingStopped(this);
-		}
-	);
-}
-
 bool FRewindDebugger::CanOpenTrace() const
 {
 	return !bPIEStarted && !IsRecording();
 }
-
 
 void FRewindDebugger::OpenTrace(const FString& FilePath)
 {
@@ -1077,6 +1047,15 @@ void FRewindDebugger::OpenSession(const UE::TraceBasedDebuggers::FTraceSessionDe
 {
 	ensureMsgf(!CurrentSessionDescriptor.IsValid(), TEXT("Expecting current session to be closed before opening a new one"));
 	CurrentSessionDescriptor = SessionDescriptor;
+
+	// Notify extensions
+	IterateExtensions([this](IRewindDebuggerExtension* Extension)
+		{
+			Extension->AnalysisSessionOpened(this);
+		});
+
+	// Invalidate world Id to reselect one from the new analysis
+	bDisplayWorldIdValid = false;
 }
 
 const UE::TraceBasedDebuggers::FTraceSessionDescriptor& FRewindDebugger::GetSessionDescriptor(const FGuid& RemoteSessionID) const
@@ -1099,6 +1078,12 @@ void FRewindDebugger::CloseActiveTraceSession()
 		if (CurrentSessionDescriptor.IsValid())
 		{
 			TraceManager->CloseSession(CurrentSessionDescriptor.SessionName);
+
+			// Notify extensions
+			IterateExtensions([this](IRewindDebuggerExtension* Extension)
+				{
+					Extension->AnalysisSessionClosed(this);
+				});
 		}
 	}
 
@@ -1388,6 +1373,7 @@ void FRewindDebugger::SetDisplayWorld(uint64 WorldId)
 			Extension->Update(0.0, this);
 		});
 }
+
 void FRewindDebugger::MakeWorldsMenu(UToolMenu* Menu)
 {
 	const FRewindDebugger* RewindDebugger = Instance();

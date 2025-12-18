@@ -116,8 +116,6 @@ public:
 	/** Start a new Recording:  Start tracing Objects, increment the current recording index, and reset the recording elapsed time to 0 */
 	virtual void StartRecording() const override;
 	void OnClearRecording();
-	void OnRecordingStarted();
-	void OnRecordingStopped();
 
 	bool CanOpenTrace() const;
 	void OpenTrace(const FString& FilePath);
@@ -267,8 +265,6 @@ private:
 	FDelegateHandle SingleStepPIEHandle;
 	FDelegateHandle ShutdownPIEHandle;
 
-	FDelegateHandle RecordingStartedHandle;
-	FDelegateHandle RecordingStoppedHandle;
 	FDelegateHandle ClearRecordingHandle;
 
 	void SetCurrentScrubTime(double Time);

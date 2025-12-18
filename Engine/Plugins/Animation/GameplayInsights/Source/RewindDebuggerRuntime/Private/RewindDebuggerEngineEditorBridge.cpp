@@ -48,7 +48,6 @@ void FRewindDebuggerEngineEditorBridge::OnInitializeInternal()
 
 	if (FRewindDebuggerRuntime* Runtime = FRewindDebuggerRuntime::Instance())
 	{
-		//Runtime->ClearRecording.AddRaw(this, &FRewindDebugger::OnClearRecording);
 		RecordingStartedHandle = Runtime->RecordingStarted.AddRaw(this, &FRewindDebuggerEngineEditorBridge::HandleRecordingStarted);
 		RecordingStartFailedHandle = Runtime->RecordingStartFailed.AddRaw(this, &FRewindDebuggerEngineEditorBridge::HandleRecordingStartFailed);
 		RecordingStoppedHandle = Runtime->RecordingStopped.AddRaw(this, &FRewindDebuggerEngineEditorBridge::HandleRecordingStopped);

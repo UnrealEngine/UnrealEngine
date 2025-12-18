@@ -31,8 +31,8 @@ public:
 
 	/** Begin IRewindDebuggerExtension implementation */
 	virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger) override;
-	virtual void RecordingStarted(IRewindDebugger* RewindDebugger) override;
-	virtual void RecordingStopped(IRewindDebugger* RewindDebugger) override;
+	virtual void AnalysisSessionOpened(IRewindDebugger* RewindDebugger) override;
+	virtual void AnalysisSessionClosed(IRewindDebugger* RewindDebugger) override;
 	virtual void Clear(IRewindDebugger* RewindDebugger) override;
 	virtual FString GetName() { return TEXT("RewindDebuggerTrajectory"); }
 	/* End IRewindDebuggerExtension implementation */

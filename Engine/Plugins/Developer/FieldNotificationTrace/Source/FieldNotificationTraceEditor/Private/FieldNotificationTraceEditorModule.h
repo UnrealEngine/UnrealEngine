@@ -25,7 +25,8 @@ public:
 	//~ End IModuleInterface interface
 
 private:
-	FRewindDebugger RewindDebugger;
+	FRewindDebuggerExtension RewindDebuggerExtension;
+	FRewindDebuggerRuntimeExtension RewindDebuggerRuntimeExtension;
 	FTracksCreator TrackCreator;
 	FTraceServiceModule TraceModule;
 };

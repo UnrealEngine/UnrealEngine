@@ -1,19 +1,26 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "CoreMinimal.h"
-#include "IRewindDebugger.h"
 #include "IRewindDebuggerExtension.h"
+#include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
+
+class IRewindDebugger;
 
 namespace UE::FieldNotification
 {
 
-class FRewindDebugger : public IRewindDebuggerExtension
+class FRewindDebuggerExtension : public IRewindDebuggerExtension
 {
 public:
 	virtual void Update(float DeltaTime, IRewindDebugger* RewindDebugger) override;
-	virtual void RecordingStarted(IRewindDebugger* RewindDebugger) override;
-	virtual void RecordingStopped(IRewindDebugger* RewindDebugger) override;
+};
+
+//~ @todo this extension should be moved to a runtime module to support trace recording on non-editor targets
+class FRewindDebuggerRuntimeExtension : public IRewindDebuggerRuntimeExtension
+{
+public:
+	virtual void RecordingStarted() override;
+	virtual void RecordingStopped() override;
 };
 
 } //namespace

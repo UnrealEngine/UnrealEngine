@@ -95,13 +95,13 @@ void FRewindDebuggerTrajectory::Update(float DeltaTime, IRewindDebugger* RewindD
 	check(State.Trajectories.Num() == State.ObjectInfos.Num());
 }
 
-void FRewindDebuggerTrajectory::RecordingStarted(IRewindDebugger* RewindDebugger)
+void FRewindDebuggerTrajectory::AnalysisSessionOpened(IRewindDebugger* RewindDebugger)
 {
 	// Clear up any cached state / variables.
 	Reset();
 }
 
-void FRewindDebuggerTrajectory::RecordingStopped(IRewindDebugger* RewindDebugger)
+void FRewindDebuggerTrajectory::AnalysisSessionClosed(IRewindDebugger* RewindDebugger)
 {
 	
 }
