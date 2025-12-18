@@ -2560,13 +2560,18 @@ void SRemoteControlPanel::OpenPanelForEmbeddedPreset(const UWorld* InWorld)
 
 	URemoteControlPreset* SelectedEmbeddedPreset = nullptr;
 
-	for (TWeakObjectPtr<URemoteControlPreset> EmbeddedPresetWeak : EmbeddedPresets)
+	const ULevel* const SelectedLevel = InWorld ? InWorld->GetCurrentLevel() : nullptr;
+
+	if (SelectedLevel)
 	{
-		URemoteControlPreset* const EmbeddedPreset = EmbeddedPresetWeak.Get();
-		if (EmbeddedPreset && EmbeddedPreset->GetEmbeddedWorld() == InWorld)
+		for (TWeakObjectPtr<URemoteControlPreset> EmbeddedPresetWeak : EmbeddedPresets)
 		{
-			SelectedEmbeddedPreset = EmbeddedPreset;
-			break;
+			URemoteControlPreset* const EmbeddedPreset = EmbeddedPresetWeak.Get();
+			if (EmbeddedPreset && EmbeddedPreset->GetTypedOuter<ULevel>() == SelectedLevel)
+			{
+				SelectedEmbeddedPreset = EmbeddedPreset;
+				break;
+			}
 		}
 	}
 
