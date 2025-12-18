@@ -750,11 +750,17 @@ void FUnrealEndpoint::FImpl::OnMessengerUploadProgressed(
 
 void FUnrealEndpoint::FImpl::OnMessengerDisconnect()
 {
+	TMap<FGuid, TSharedRef<FLiveLinkHubExportManager>> LocalExportManagersByCaptureSourceID;
+
 	{
 		std::lock_guard<std::mutex> Lock(Mutex);
+		LocalExportManagersByCaptureSourceID = ExportManagersByCaptureSourceID;
 		ExportManagersByCaptureSourceID.Empty();
+
 		bIsConnected = false;
 	}
+
+	LocalExportManagersByCaptureSourceID.Empty();
 
 	ConditionVariable.notify_one();
 }
