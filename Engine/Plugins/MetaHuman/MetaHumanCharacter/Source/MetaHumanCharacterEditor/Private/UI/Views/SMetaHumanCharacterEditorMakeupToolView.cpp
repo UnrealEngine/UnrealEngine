@@ -87,7 +87,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMakeupToolView::CreateMakeupToolVie
 
 	const FVector2f UV = FVector2f(Character->SkinSettings.Skin.U, Character->SkinSettings.Skin.V);
 	const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	const FLinearColor DefaultPaletteColor = Subsystem->GetSkinTone(UV);
+
+	FLinearColor DefaultPaletteColor = FLinearColor::Black;
+
+	if (Subsystem->IsTextureSynthesisEnabled())
+	{
+		DefaultPaletteColor = Subsystem->GetSkinTone(UV);
+	}
 
 	const TSharedRef<SWidget> FoundationSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
