@@ -31,14 +31,18 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
+	virtual void PostLoad() override;
+
 	UPROPERTY(EditAnywhere, Category="Meshes", meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	bool bOverrideFoliage = false;
 
-	UPROPERTY(EditAnywhere, Category = "Meshes", EditFixedSize,
-		Meta = (NoResetToDefault, EditCondition="bOverrideFoliage", AllowedClasses = "/Script/Engine.StaticMesh,/Script/Engine.SkeletalMesh", Tooltip=
-			"List of Foliage meshes used for this plant\n\nList of all foliage meshes applied based on procedural vegetation preset."))
+	UPROPERTY()
 	TArray<TSoftObjectPtr<UObject>> FoliageMeshes;
-
+	
+	UPROPERTY(EditAnywhere, Category = "Meshes", EditFixedSize,
+		Meta = (NoResetToDefault, EditCondition="bOverrideFoliage", AllowedClasses = "/Script/Engine.StaticMesh,/Script/Engine.SkeletalMesh", ShowOnlyInnerProperties, FullyExpand="true", Tooltip=
+			"List of Foliage meshes used for this plant\n\nList of all foliage meshes applied based on procedural vegetation preset."))
+	TArray<struct FPVFoliageInfo> FoliageInfos;
 };
 
 class FPVFoliageElement : public FPVBaseElement

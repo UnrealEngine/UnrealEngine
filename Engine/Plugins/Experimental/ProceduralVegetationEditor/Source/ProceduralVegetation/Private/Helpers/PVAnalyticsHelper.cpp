@@ -10,6 +10,7 @@
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PVUtilities.h"
+#include "Implementations/PVFoliage.h"
 #include "UObject/UnrealTypePrivate.h"
 
 namespace PV::Analytics
@@ -127,11 +128,11 @@ namespace PV::Analytics
 		OutUniqueFoliageTriangles = 0;
 		OutTotalFoliageTriangles = 0;
 		
-		for (int32 FoliageNameIndex = 0; FoliageNameIndex < InFoliageFacade.NumFoliageNames(); ++FoliageNameIndex)
+		for (int32 FoliageIndex = 0; FoliageIndex < InFoliageFacade.NumFoliageInfo(); ++FoliageIndex)
 		{
-			FString FoliagePath = InFoliageFacade.GetFoliageName(FoliageNameIndex);
+			FPVFoliageInfo Foliage = InFoliageFacade.GetFoliageInfo(FoliageIndex);
 			
-			OutUniqueFoliageTriangles += PV::Utilities::GetMeshTriangles(FoliagePath);
+			OutUniqueFoliageTriangles += PV::Utilities::GetMeshTriangles(Foliage.Mesh.ToString());
 		}
 
 		int32 NumInstances = InFoliageFacade.NumFoliageEntries();
@@ -139,9 +140,9 @@ namespace PV::Analytics
 		for (int32 Id = 0; Id < NumInstances; Id++)
 		{
 			Facades::FFoliageEntryData Data = InFoliageFacade.GetFoliageEntry(Id);
-			FString FoliagePath = InFoliageFacade.GetFoliageName(Data.NameId);
+			FPVFoliageInfo FoliageInfo = InFoliageFacade.GetFoliageInfo(Data.NameId);
 
-			OutTotalFoliageTriangles += PV::Utilities::GetMeshTriangles(FoliagePath);
+			OutTotalFoliageTriangles += PV::Utilities::GetMeshTriangles(FoliageInfo.Mesh.ToString());
 		}
 	}
 

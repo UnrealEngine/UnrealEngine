@@ -12,6 +12,7 @@
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Helpers/PVAnalyticsHelper.h"
+#include "Implementations/PVFoliage.h"
 
 #define LOCTEXT_NAMESPACE "PVFoliagePaletteSettings"
 
@@ -56,20 +57,28 @@ void UPVFoliagePaletteSettings::PostEditChangeChainProperty(FPropertyChangedChai
 
 	if (MemberProperty && Property)
 	{
-		if (MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPVFoliagePaletteSettings, FoliageMeshes))
+		if (MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPVFoliagePaletteSettings, FoliageInfos))
 		{
 			FName Name = Property->GetFName();
 			
 			int Index = PropertyChangedEvent.GetArrayIndex(Name.ToString());
 
-			if (Index >= 0 && FoliageMeshes.Num() > Index)
+			if (Index >= 0 && FoliageInfos.Num() > Index)
 			{
-				if (!FoliageMeshes[Index].IsNull())
+				if (!FoliageInfos[Index].Mesh.IsNull())
 				{
-					FString MeshPath = FoliageMeshes[Index].ToString();
+					FString MeshPath = FoliageInfos[Index].Mesh.ToString();
 
 					PV::Analytics::SendFoliageMeshChangeEvent(MeshPath);	
 				}
+			}
+
+			// For backwards compatibility 
+			FoliageMeshes.Empty();
+
+			for (int i = 0; i < FoliageInfos.Num(); i++)
+			{
+				FoliageMeshes.Add(FoliageInfos[i].Mesh);
 			}
 		}
 	}
@@ -90,6 +99,22 @@ FPCGDataTypeIdentifier UPVFoliagePaletteSettings::GetOutputPinTypeIdentifier() c
 FPCGElementPtr UPVFoliagePaletteSettings::CreateElement() const
 {
 	return MakeShared<FPVFoliageElement>();
+}
+
+void UPVFoliagePaletteSettings::PostLoad()
+{
+	Super::PostLoad();
+
+	if (bOverrideFoliage)
+	{
+		if (FoliageInfos.Num() == 0)
+		{
+			for (int32 i = 0; i < FoliageMeshes.Num(); i++)
+			{
+				FoliageInfos.Emplace(FoliageMeshes[i]);
+			}
+		}
+	}
 }
 
 bool FPVFoliageElement::ExecuteInternal(FPCGContext* InContext) const
@@ -117,45 +142,47 @@ bool FPVFoliageElement::ExecuteInternal(FPCGContext* InContext) const
 
 			if (!Settings->bOverrideFoliage)
 			{
-				MutableSettings->FoliageMeshes.Empty();
+				MutableSettings->FoliageInfos.Empty();
 				MutableSettings->bOverrideFoliage = false;
-				for (int32 FoliageIndex = 0; FoliageIndex < Facade.NumFoliageNames(); ++FoliageIndex)
+				for (int32 FoliageIndex = 0; FoliageIndex < Facade.NumFoliageInfo(); ++FoliageIndex)
 				{
-					MutableSettings->FoliageMeshes.Emplace(FSoftObjectPath(Facade.GetFoliageName(FoliageIndex)));
+					FPVFoliageInfo FoliageInfo = Facade.GetFoliageInfo(FoliageIndex);
+					MutableSettings->FoliageInfos.Emplace(FoliageInfo);
 				}
 #if WITH_EDITOR
 				MutableSettings->PostEditChange();
 #endif
 			}
 
-			const int32 IterationLimit = FMath::Min(Settings->FoliageMeshes.Num(), Facade.NumFoliageNames());
-			TArray<FString> FoliageNames;
+			const int32 IterationLimit = FMath::Min(Settings->FoliageInfos.Num(), Facade.NumFoliageInfo());
+			TArray<FPVFoliageInfo> FoliageInfos;
+			
 			for (int32 i = 0; i < IterationLimit; ++i)
 			{
-				FoliageNames.Emplace(Settings->FoliageMeshes[i].ToString());
+				FoliageInfos.Emplace(Settings->FoliageInfos[i]);
 			}
 
-			if (Settings->FoliageMeshes.Num() > Facade.NumFoliageNames())
+			if (Settings->FoliageInfos.Num() > Facade.NumFoliageInfo())
 			{
 				UE_LOG(LogProceduralVegetation, Warning,
 				       TEXT("Num of Foliage meshes specified is greater than the number of available entries, ignoring the last %d entries"),
-				       Settings->FoliageMeshes.Num() - Facade.NumFoliageNames());
+				       Settings->FoliageInfos.Num() - Facade.NumFoliageInfo());
 			}
-			else if (Settings->FoliageMeshes.Num() < Facade.NumFoliageNames())
+			else if (Settings->FoliageInfos.Num() < Facade.NumFoliageInfo())
 			{
-				if (Settings->FoliageMeshes.Num() > 0)
+				if (Settings->FoliageInfos.Num() > 0)
 				{
 					UE_LOG(LogProceduralVegetation, Warning,
 					       TEXT("Num of Foliage meshes specified is less than the number of available entries, repeating the last entry"));
 
-					for (int32 i = Settings->FoliageMeshes.Num(); i < Facade.NumFoliageNames(); ++i)
+					for (int32 i = Settings->FoliageInfos.Num(); i < Facade.NumFoliageInfo(); ++i)
 					{
-						FoliageNames.Emplace(Settings->FoliageMeshes.Last().ToString());
+						FoliageInfos.Emplace(Settings->FoliageInfos.Last());
 					}
 				}
 			}
 
-			Facade.SetFoliageNames(FoliageNames);
+			Facade.SetFoliageInfos(FoliageInfos);
 
 			OutManagedArrayCollectionData->Initialize(MoveTemp(Collection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);

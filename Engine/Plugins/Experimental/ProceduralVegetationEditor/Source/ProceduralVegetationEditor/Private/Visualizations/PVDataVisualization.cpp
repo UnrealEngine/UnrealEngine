@@ -27,6 +27,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Materials/Material.h"
+#include "ProceduralVegetation/Private/Implementations/PVFoliage.h"
 
 #define LOCTEXT_NAMESPACE "PCGManagedArrayCollectionDataVisualization"
 
@@ -250,7 +251,7 @@ void FPVDataVisualization::FoliageGridRenderer(const FManagedArrayCollection& In
 {
 	const PV::Facades::FFoliageFacade FoliageFacade(InCollection);
 
-	const TArray<FString> FoliageNames = FoliageFacade.GetFoliageNames();
+	const TArray<FPVFoliageInfo> FoliageInfos = FoliageFacade.GetFoliageInfos();
 
 	FBox MaxFoliageBounds(ForceInit);
 	int ValidFoliageEntries = 0;
@@ -275,8 +276,10 @@ void FPVDataVisualization::FoliageGridRenderer(const FManagedArrayCollection& In
 			}
 		};
 
-	for (const FString& FoliageName : FoliageNames)
+	for (const FPVFoliageInfo& Info : FoliageInfos)
 	{
+		FString FoliageName = Info.Mesh.ToString();
+		
 		if (UObject* FoliageMesh = LoadObject<UObject>(nullptr, *FoliageName))
 		{
 			FBox Bounds = GetMeshBounds(Cast<UStaticMesh>(FoliageMesh));
@@ -296,10 +299,12 @@ void FPVDataVisualization::FoliageGridRenderer(const FManagedArrayCollection& In
 	const float FoliageHorizontalPadding = MaxFoliageBounds.GetSize().GetMax() + 100.0f;
 	const float FoliageVerticalPadding = MaxFoliageBounds.GetSize().GetMax() + 100.0f;
 
-	FVector FoliagePos = FVector(FoliageHorizontalPadding * FoliageNames.Num() / -2.0f, 0.0f, 0.0f);
+	FVector FoliagePos = FVector(FoliageHorizontalPadding * FoliageInfos.Num() / -2.0f, 0.0f, 0.0f);
 
-	for (const FString& FoliagePath : FoliageNames)
+	for (const FPVFoliageInfo& Info : FoliageInfos)
 	{
+		const FString& FoliagePath = Info.Mesh.ToString();
+		
 		UObject* FoliageObject = LoadObject<UObject>(nullptr, FoliagePath);
 		if (UStaticMesh* StaticFoliageMesh = Cast<UStaticMesh>(FoliageObject))
 		{

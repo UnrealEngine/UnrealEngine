@@ -7,17 +7,19 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVProfileFacade.h"
+#include "Helpers/PVFoliageJSONHelper.h"
 #include "Helpers/PVJSONHelper.h"
 #include "Helpers/PVUtilities.h"
+#include "Implementations/PVFoliage.h"
 
 void FPVPresetVariationInfo::Fill(FName InName, FManagedArrayCollection Collection)
 {
 	Name = InName;
 	
 	const PV::Facades::FFoliageFacade Facade(Collection);
-	for (int32 FoliageIndex = 0; FoliageIndex < Facade.NumFoliageNames(); ++FoliageIndex)
+	for (int32 FoliageIndex = 0; FoliageIndex < Facade.NumFoliageInfo(); ++FoliageIndex)
 	{
-		FoliageMeshes.Emplace(FSoftObjectPath(Facade.GetFoliageName(FoliageIndex)));
+		FoliageMeshes.Emplace(Facade.GetFoliageInfo(FoliageIndex).Mesh);
 	}
 
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
@@ -71,20 +73,43 @@ void UProceduralVegetationPreset::UpdateDataAsset()
 		UE_LOG(LogProceduralVegetation, Warning, TEXT("Please specify a JSON path"));
 		return;
 	}
-	
+	FString OutError;
 	IFileManager& FileManager = IFileManager::Get();
 	
 	TArray<FString> FileNames;
 	FileManager.FindFiles(FileNames, *JsonDirectoryPath.Path, TEXT("*.json"));
 
 	Variants.Empty();
+
+	FString JSONExtension = ".json";
+	FString FoliageDataFileName = "FoliageData" + JSONExtension;
+
+	if (!FileNames.Contains(FoliageDataFileName))
+	{
+		UE_LOG(LogProceduralVegetation, Warning, TEXT("Unable to find Foliage Data file"));
+		return;
+	}
+	else
+	{
+		FileNames.Remove(FoliageDataFileName);
+	}
+
+	FString FoliageDataPath = JsonDirectoryPath.Path / FoliageDataFileName;
+
+	PV::FoliageVariationsMap FoliageVariationsMap;
+
+	if (!PV::PVFoliageJSONHelper::LoadFoliageData(FoliageDataPath, FoliageFolder.Path, FoliageVariationsMap, OutError))
+	{
+		UE_LOG(LogProceduralVegetation, Warning, TEXT("Unable to load Foliage Data :  Error : %s"), *OutError);
+	}
 	
 	TArray<TSharedPtr<FJsonObject>> MetaFiles;
 	for (const auto& FileName : FileNames)
 	{
 		FString FullPath = JsonDirectoryPath.Path / FileName;
 		FManagedArrayCollection Collection;
-		FString OutError;
+		
+
 		if ( PV::LoadMegaPlantsJsonToCollection(Collection, FullPath, OutError))
 		{
 			UE_LOG(LogProceduralVegetation, Log, TEXT("Variant %s loaded from file"), *FPaths::GetBaseFilename(FullPath));
@@ -110,6 +135,17 @@ void UProceduralVegetationPreset::UpdateDataAsset()
 		else if (MetaFiles.Num() > 0 && VariantIndex > MetaFiles.Num() - 1)
 		{
 			PV::LoadMetaJsonToCollection(Pair.Value, MetaFiles[0]);
+		}
+
+		// load Foliage Data again
+		if (FoliageVariationsMap.Contains(Pair.Key))
+		{
+			FString VariationPresetPath = JsonDirectoryPath.Path / Pair.Key + JSONExtension;
+			
+			if (!PV::PVFoliageJSONHelper::LoadFoliageDataInCollection(Pair.Value, VariationPresetPath, FoliageVariationsMap[Pair.Key], OutError))
+			{
+				UE_LOG(LogProceduralVegetation, Warning, TEXT("Unable to load foliage data in collection:  Error : %s"), *OutError);
+			}
 		}
 		
 		VariantIndex++;
@@ -197,13 +233,8 @@ void UProceduralVegetationPreset::UpdateFoliageAndMaterialPath()
 		PV::Facades::FFoliageFacade FoliageFacade(Pair.Value);
 		PV::Facades::FBranchFacade BranchFacade(Pair.Value);
 			
-		for (int32 FoliageIndex = 0; FoliageIndex < FoliageFacade.NumFoliageNames(); FoliageIndex++)
+		for (int32 FoliageIndex = 0; FoliageIndex < FoliageFacade.NumFoliageInfo(); FoliageIndex++)
 		{
-			FString ShortName = FoliageFacade.GetFoliageName(FoliageIndex);
-			//FString ObjectName = FString::Format(TEXT("{0}.{1}"),{ ShortName, ShortName});
-			FString FullObjectName = FPaths::Combine(*FoliageFolder.Path, *ShortName);
-			FoliageFacade.SetFoliageName(FoliageIndex, FullObjectName);
-
 			if (!TrunkMaterialName.IsEmpty())
 			{
 				FString FullMaterialName = FPaths::Combine(*MaterialsFolder.Path, TrunkMaterialName + '.' + TrunkMaterialName);

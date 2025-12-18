@@ -11,6 +11,7 @@
 
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "Helpers/PVFoliageJSONHelper.h"
 #include "Helpers/PVJSONHelper.h"
 
 UPVImporterSettings::UPVImporterSettings()
@@ -68,7 +69,7 @@ bool FPVImporterElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 
-	PV::SetFoliagePaths(Collection, SkeletonFilePath);
+	PV::PVFoliageJSONHelper::SetFoliagePaths(Collection, SkeletonFilePath);
 	
 	UPVGrowthData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 	OutManagedArrayCollectionData->Initialize(MoveTemp(Collection));

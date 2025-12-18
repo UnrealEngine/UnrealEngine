@@ -6,6 +6,8 @@
 #include "IShrinkableFacade.h"
 #include "GeometryCollection/ManagedArrayAccessor.h"
 
+struct FPVFoliageInfo;
+
 namespace PV::Facades
 {
 	struct PROCEDURALVEGETATION_API FFoliageEntryData
@@ -17,6 +19,11 @@ namespace PV::Facades
 		FVector3f NormalVector;
 		float Scale;
 		float LengthFromRoot;
+		float ConditionUpAlignment;
+		float ConditionTip;
+		float ConditionLight;
+		float ConditionScale;
+		float ConditionHealth;
 		int32 ParentBoneID = INDEX_NONE;
 	};
 
@@ -58,11 +65,17 @@ namespace PV::Facades
 
 		void SetFoliageBranchId(const int32 Index, const int32 InputId);
 
-		int32 NumFoliageNames() const { return NamesAttribute.Num(); };
+		int32 NumFoliageNames() const { return FoliageInfoNamesAttribute.Num(); };
 
 		FString GetFoliageName(const int32 Index) const;
 
 		TArray<FString> GetFoliageNames() const;
+
+		int32 NumFoliageInfo() const { return FoliageInfoNamesAttribute.Num(); };
+
+		FPVFoliageInfo GetFoliageInfo(const int32 Index) const;
+
+		TArray<FPVFoliageInfo> GetFoliageInfos() const;
 
 		const FVector3f& GetPivotPoint(const int32 Index) const;
 
@@ -81,6 +94,10 @@ namespace PV::Facades
 		void SetFoliageName(const int32 Index, const FString& Input);
 
 		void SetFoliageNames(const TArray<FString>& InputNames);
+
+		void SetFoliageInfo(const int32 Index, const FString& Input);
+
+		void SetFoliageInfos(const TArray<FPVFoliageInfo>& InputNames);
 
 		void SetFoliagePath(const FString InPath);
 
@@ -102,7 +119,13 @@ namespace PV::Facades
 		const FManagedArrayCollection& ConstCollection;
 		FManagedArrayCollection* Collection = nullptr;
 
-		TManagedArrayAccessor<FString> NamesAttribute;
+		TManagedArrayAccessor<FString> FoliageInfoNamesAttribute;
+		TManagedArrayAccessor<float> FoliageInfoLightAttribute;
+		TManagedArrayAccessor<float> FoliageInfoScaleAttribute;
+		TManagedArrayAccessor<float> FoliageInfoTipAttribute;
+		TManagedArrayAccessor<float> FoliageInfoUpAlignmentAttribute;
+		TManagedArrayAccessor<float> FoliageInfoHealthAttribute;
+		
 		TManagedArrayAccessor<int32> NameIdsAttribute;
 		TManagedArrayAccessor<int32> BranchIdsAttribute;
 		TManagedArrayAccessor<FVector3f> PivotPointsAttribute;
@@ -110,6 +133,11 @@ namespace PV::Facades
 		TManagedArrayAccessor<FVector3f> NormalVectorsAttribute;
 		TManagedArrayAccessor<float> ScalesAttribute;
 		TManagedArrayAccessor<float> LengthFromRootAttribute;
+		TManagedArrayAccessor<float> ConditionLightAttribute;
+		TManagedArrayAccessor<float> ConditionScaleAttribute;
+		TManagedArrayAccessor<float> ConditionTipAttribute;
+		TManagedArrayAccessor<float> ConditionUpAlignmentAttribute;
+		TManagedArrayAccessor<float> ConditionHealthAttribute;
 		TManagedArrayAccessor<int32> ParentBoneIdsAttribute;
 		TManagedArrayAccessor<TArray<int32>> FoliageIdsAttribute;
 		TManagedArrayAccessor<FString> FoliagePathAttribute;

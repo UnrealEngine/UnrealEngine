@@ -54,6 +54,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
+#include "ProceduralVegetation/Private/Implementations/PVFoliage.h"
 
 #include "UObject/Package.h"
 
@@ -317,7 +318,10 @@ namespace PV::Export::Internal
 	FString GetFoliageName(const Facades::FFoliageFacade& FoliageFacade, int32 Id)
 	{
 		Facades::FFoliageEntryData Data = FoliageFacade.GetFoliageEntry(Id);
-		return FoliageFacade.GetFoliageName(Data.NameId);
+		
+		FPVFoliageInfo Info = FoliageFacade.GetFoliageInfo(Data.NameId);
+		
+		return Info.Mesh.ToString();
 	}
 
 	TArray<TObjectPtr<UMaterialInterface>> GetMaterialsFromCollection(const FManagedArrayCollection& Collection)
@@ -368,7 +372,7 @@ namespace PV::Export::Internal
 
 		const Facades::FFoliageFacade FoliageFacade(Collection);
 		const int32 NumInstances = FoliageFacade.NumFoliageEntries();
-		const int32 NumFoliageNames = FoliageFacade.NumFoliageNames();
+		const int32 NumFoliageNames = FoliageFacade.NumFoliageInfo();
 		
 		if (NumInstances == 0 || NumFoliageNames == 0)
 		{
@@ -394,8 +398,9 @@ namespace PV::Export::Internal
 
 			for (int32 FoliageNameIndex = 0; FoliageNameIndex < NumFoliageNames; ++FoliageNameIndex)
 			{
-				const FString FoliageName = FoliageFacade.GetFoliageName(FoliageNameIndex);
-
+				FPVFoliageInfo Info = FoliageFacade.GetFoliageInfo(FoliageNameIndex);
+				const FString FoliageName = Info.Mesh.ToString();
+				
 				if (FoliageNameToDynamicMeshResult.Contains(FoliageName))
 				{
 					UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Duplicate foliage name %s in foliage facade"), *FoliageName);
@@ -603,11 +608,13 @@ namespace PV::Export::Internal
 	TArray<FString> GetUsedFoliage(const Facades::FFoliageFacade& FoliageFacade)
 	{
 		TArray<FString> OutFoliageNames;
-		OutFoliageNames.Reserve(FoliageFacade.NumFoliageNames());
+		OutFoliageNames.Reserve(FoliageFacade.NumFoliageInfo());
 
-		for(int32 FoliageNameIndex = 0; FoliageNameIndex < FoliageFacade.NumFoliageNames(); ++FoliageNameIndex)
+		for(int32 FoliageNameIndex = 0; FoliageNameIndex < FoliageFacade.NumFoliageInfo(); ++FoliageNameIndex)
 		{
-			FString FoliageName = FoliageFacade.GetFoliageName(FoliageNameIndex);
+			FPVFoliageInfo Info = FoliageFacade.GetFoliageInfo(FoliageNameIndex);
+			FString FoliageName = Info.Mesh.ToString();
+			
 			if (ContainsFoliageName(FoliageFacade, FoliageName))
 			{
 				OutFoliageNames.Add(FoliageName);

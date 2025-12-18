@@ -5,6 +5,7 @@
 #include "DataTypes/PVMeshData.h"
 #include "DataTypes/PVFoliageMeshData.h"
 #include "Data/PCGBasePointData.h"
+#include "Facades/PVFoliageConditionFacade.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
@@ -27,6 +28,24 @@ FText UPVFoliageDistributorSettings::GetNodeTooltipText() const
 		"\tLower Threshold = fewer buds/branches retained, resulting in a sparser, pruned structure."
 		"\n\nPress Ctrl + L to lock/unlock node output"
 	); 
+}
+
+void UPVFoliageDistributorSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.Property
+		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPVFoliageDistributorSettings, OverrideDistribution))
+	{
+		if (OverrideDistribution)
+		{
+			Conditions = CustomConditions;
+		}
+		else
+		{
+			Conditions = DefaultConditions;
+		}	
+	}
 }
 #endif
 
@@ -81,6 +100,9 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPVFoliageDistributorSettings* Settings = InContext->GetInputSettings<UPVFoliageDistributorSettings>();
 	check(Settings);
 
+	UPVFoliageDistributorSettings* MutableSettings = const_cast<UPVFoliageDistributorSettings*>(Settings);
+	check(MutableSettings);
+
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
 		if(const UPVMeshData* InputData = Cast<UPVMeshData>(Input.Data))
@@ -129,8 +151,47 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 				.RandomSeed = Settings->RandomSeed
 			};
 
+			if (!Settings->OverrideDistribution)
+			{
+				PV::Facades::FFoliageConditionFacade FoliageConditionFacade(Collection);
+
+				auto DefaultConditionsData = FoliageConditionFacade.GetData();
+
+				for (auto ConditonInfo : DefaultConditionsData)
+				{
+					auto ConditionType = ConditonInfo.GetType();
+
+					if (ConditionType != EFoliageDistributionCondition::None)
+					{
+						
+						if (auto ConditionSettings = MutableSettings->DefaultConditions.GetSettings(ConditionType))
+						{
+							ConditionSettings->Weight = ConditonInfo.Weight;
+							ConditionSettings->Offset = ConditonInfo.Offset;
+
+							MutableSettings->DefaultConditions.SetConditionState(ConditionType, true);	
+						}
+					}
+				}
+
+				if (!MutableSettings->bCustomConditionSet)
+				{
+					MutableSettings->CustomConditions = MutableSettings->DefaultConditions;
+					MutableSettings->bCustomConditionSet = true;
+				}
+			}
+
+			if (!MutableSettings->OverrideDistribution)
+			{
+				MutableSettings->Conditions = MutableSettings->DefaultConditions;
+			}
+			else
+			{
+				MutableSettings->CustomConditions = MutableSettings->Conditions;
+			}	
+
 			FPVFoliage::DistributeFoliage(Collection, Collection, DistributionSettings, ScaleSettings, VectorSettings,
-												 PhyllotaxySettings, MiscSettings);
+												 PhyllotaxySettings, MiscSettings, Settings->Conditions);
 
 			OutManagedArrayCollectionData->Initialize(MoveTemp(Collection));
 			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);

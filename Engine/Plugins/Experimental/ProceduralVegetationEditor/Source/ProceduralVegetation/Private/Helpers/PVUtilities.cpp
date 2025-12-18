@@ -15,6 +15,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
+#include "Implementations/PVFoliage.h"
 #include "Misc/FileHelper.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 
@@ -23,7 +24,7 @@ namespace PV::Utilities
 #if WITH_EDITOR
 	static TAutoConsoleVariable<bool> CVarEnablePVDebugMode(
 		TEXT("PV.DebugMode.Enabled"),
-		false,
+		true,
 		TEXT("Enables debug mode for the Procedural Vegetation Editor"), 
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* ConsoleVariable)
 			{
@@ -67,9 +68,10 @@ namespace PV::Utilities
 
 		if (NumInstances > 0)
 		{
-			for (int32 FoliageNameIndex = 0; FoliageNameIndex < InFoliageFacade.NumFoliageNames(); ++FoliageNameIndex)
+			for (int32 FoliageNameIndex = 0; FoliageNameIndex < InFoliageFacade.NumFoliageInfo(); ++FoliageNameIndex)
 			{
-				FString FoliageName = InFoliageFacade.GetFoliageName(FoliageNameIndex);
+				FPVFoliageInfo FoliageInfo = InFoliageFacade.GetFoliageInfo(FoliageNameIndex);
+				FString FoliageName = FoliageInfo.Mesh.ToString();
 				FSoftObjectPath MeshPath(FoliageName);
 
 				UStaticMesh* StaticFoliageMesh = PackageExists(MeshPath.GetLongPackageName(), UStaticMesh::StaticClass()) ? LoadObject<UStaticMesh>(nullptr, *FoliageName) : nullptr;
@@ -108,8 +110,9 @@ namespace PV::Utilities
 			for (int32 Id = 0; Id < NumInstances; Id++)
 			{
 				Facades::FFoliageEntryData Data = InFoliageFacade.GetFoliageEntry(Id);
-				FString FoliageName = InFoliageFacade.GetFoliageName(Data.NameId);
-
+				FPVFoliageInfo FoliageInfo = InFoliageFacade.GetFoliageInfo(Data.NameId);
+				FString FoliageName = FoliageInfo.Mesh.ToString();
+				
 				const FTransform Transform = InFoliageFacade.GetFoliageTransform(Id);
 
 				InstanceTransformsMap.FindOrAdd(FoliageName).Add(Transform);
