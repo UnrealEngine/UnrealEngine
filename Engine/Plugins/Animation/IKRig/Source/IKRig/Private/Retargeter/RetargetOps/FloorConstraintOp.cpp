@@ -104,54 +104,6 @@ void FIKRetargetFloorConstraintOpSettings::AssignSkeletonAssets(const USkeleton*
 }
 #endif
 
-void FScalarOneEuroFilter::Tune(
-	const double InFrequency,
-	const double InMinCutoff,
-	const double InBeta,
-	const double InDerivativeCutoff)
-{
-	Frequency = InFrequency;
-	MinCuttoff = InMinCutoff;
-	Beta = InBeta;
-	DerivativeCutoff = InDerivativeCutoff;
-}
-
-double FScalarOneEuroFilter::Run(double InValue, double InDeltaTime)
-{
-	auto LowPass = [](const double InPrev, const double InCurrent, const double InAlpha) -> double
-		{
-			return InAlpha * InCurrent + (1.0 - InAlpha) * InPrev;
-		};
-
-	auto Alpha = [](const double InInvDeltaTime, const double InCutoff) -> double
-		{
-			const double Tau = 1.0 / (2.0 * UE_PI * InCutoff);
-			return 1.0 / (1.0 + Tau * InInvDeltaTime);
-		};
-		
-	if (bIsFirstRun)
-	{
-		PrevValue = InValue;
-		PrevValueDerivative = 0.0;
-		bIsFirstRun = false;
-	}
-
-	// compute the derivative of the signal
-	const double InvDeltaTime = 1.0 / FMath::Max(InDeltaTime, UE_KINDA_SMALL_NUMBER);
-	const double Derivative = (InValue - PrevValue) * InvDeltaTime;
-	const double LowPassDerivative = LowPass(PrevValueDerivative, Derivative, Alpha(InvDeltaTime, DerivativeCutoff));
-	PrevValueDerivative = LowPassDerivative;
-
-	// compute the cutoff frequency based on signal speed
-	const double Cutoff = MinCuttoff + Beta * FMath::Abs(LowPassDerivative);
-
-	// filter the signal
-	const double Result = LowPass(PrevValue, InValue, Alpha(InvDeltaTime, Cutoff));
-	PrevValue = Result;
-
-	return Result;
-}
-
 void FFootConstraint::Initialize(
 	const FTargetSkeleton& InTargetSkeleton,
 	const FFloorConstraintFootDefinition& InFootSettings,
@@ -289,12 +241,11 @@ void FToeConstraint::RunAfterParent(
 	double ThetaRadians = CalcToeCorrectionAngle();
 
 	// temporal filtering of the toe adjustment
-	AngleFilter.Tune(
-		AllToeSettings->FilterFrequency,
-		AllToeSettings->FilterMinCutoff,
-		AllToeSettings->FilterBeta,
-		AllToeSettings->FilterDerivCutoff);
-	ThetaRadians = AngleFilter.Run(ThetaRadians, InDeltaTime);
+	FOneEuroFilterSettings OneEuroFilterSettings;
+	OneEuroFilterSettings.CutoffFrequency = AllToeSettings->CutoffFrequency;
+	OneEuroFilterSettings.Responsiveness = AllToeSettings->Responsiveness;
+	OneEuroFilterSettings.VelocityCutoffFrequency = AllToeSettings->VelocityCutoffFrequency;
+	ThetaRadians = AngleFilter.Update(ThetaRadians, InDeltaTime, OneEuroFilterSettings);
 
 	// alpha the whole effect
 	ThetaRadians = FMath::Lerp(0, ThetaRadians, AllToeSettings->Alpha * InChainSettings->Alpha);

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "RetargetOpUtils.h"
 #include "Animation/BoneReference.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/IKRetargetProcessor.h"
@@ -14,23 +15,6 @@
 
 struct FIKRetargetOpSettingsBase;
 
-struct FOneEuroRotationFilter
-{
-	FQuat Update(
-		const FQuat& InTargetRotation,
-		double InDeltaTime,
-		const FIKRetargetFilterBoneOpSettings& InSettings);
-
-	void Reset() { bFirstRun = true; };
-
-private:
-	
-	FQuat PrevFilteredRot = FQuat::Identity;
-	FVector PrevHalfAngVel = FVector::ZeroVector;
-	FVector PrevPhiFilt = FVector::ZeroVector;
-	bool bFirstRun = true;
-};
-
 USTRUCT(BlueprintType)
 struct FFilterBoneData
 {
@@ -41,7 +25,7 @@ struct FFilterBoneData
 	FBoneReference TargetBone;
 
 	bool bIsReady = false;
-	FOneEuroRotationFilter Filter;
+	FOneEuroQuatFilter Filter;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Filter Bone Settings"))
@@ -53,29 +37,9 @@ struct FIKRetargetFilterBoneOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Setup, meta=(ReinitializeOnEdit))
 	TArray<FFilterBoneData> BonesToFilter;
 
-	/*/* When true, applies a One-Euro filter to smooth the rotation of the target bone #1#
+	/** The settings to control the One-Euro filter behavior */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="One Euro Filter")
-	bool bFilterRotation = true;*/
-
-	/* Hz. Sets the low-pass cutoff when motion is near zero.
-	 * Higher = less smoothing at rest (more responsive but more jitter).
-	 * Lower = more smoothing at rest (less jitter but more “stickiness”). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="One Euro Filter")
-	double MinFrequency = 1.5;
-
-	/* Raises the cutoff as angular speed grows.
-	 * Larger values are snappier on fast turns.
-	 * Smaller values are smoother but laggier during quick motion.
-	 * Typical sweet spot: 0.3 – 0.8 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="One Euro Filter")
-	double Responsiveness = 0.5;
-
-	/* Hz. Low-passes the raw angular velocity before we use it to adapt the derivative cutoff.
-	* If you see breathing/pumping of the smoothing during motion onsets or reversals, lower this value (e.g., 30 → 20 Hz).
-	* If responsiveness to fast changes is sluggish, raise this a bit.
-	* Good starting range: 15–30 Hz. Keep under Nyquist frequency (frame_rate/2). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="One Euro Filter")
-	double VelocityCutoffHz = 20.0;
+	FOneEuroFilterSettings FilterSettings;
 
 	/* If true, filter is reset when playback loops. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="One Euro Filter")

@@ -7,66 +7,6 @@
 #define LOCTEXT_NAMESPACE "FilterBoneOp"
 
 
-FQuat FOneEuroRotationFilter::Update(
-	const FQuat& InTargetRotation,
-	double InDeltaTime,
-	const FIKRetargetFilterBoneOpSettings& InSettings)
-{
-	if (bFirstRun)
-	{
-		PrevFilteredRot = InTargetRotation;
-		PrevHalfAngVel = FVector::ZeroVector;
-		bFirstRun = false;
-		return InTargetRotation;
-	}
-
-	// sanity check delta time
-	constexpr double MAX_DELTATIME = 1.0/15.0;
-	constexpr double MIN_DELTATIME = 1.0/240.0;
-	InDeltaTime = FMath::Clamp(InDeltaTime, MIN_DELTATIME, MAX_DELTATIME);
-
-	auto AlphaFromHz = [&InDeltaTime](double FreqCutoff) -> double
-	{
-		const double Tau = (FreqCutoff > 0.0) ? (1.0 / (2.0 * PI * FreqCutoff)) : UE_SMALL_NUMBER;
-		return 1.0 / (1.0 + Tau / FMath::Max(InDeltaTime, UE_KINDA_SMALL_NUMBER));
-	};
-
-	// This an adaptive first-order low-pass filter based on the "One-Euro" 2012 paper: https://gery.casiez.net/1euro/
-	//
-	// NOTE: because we are filtering rotations, and desire to use linear math,
-	// all calculations are done with the exponential map of the delta quaternion
-
-	// calc error from current filtered to target
-	FQuat ErrorQ = InTargetRotation * PrevFilteredRot.Inverse();
-	ErrorQ = ErrorQ.W < 0 ? -ErrorQ : ErrorQ; // negate if W negative
-
-	// convert into tangent space
-	// NOTE: this produces a 3d vector amenable to filtering, with |Phi| = angle/2 
-	const FQuat LogQ = ErrorQ.Log();
-	const FVector Phi(LogQ.X, LogQ.Y, LogQ.Z);
-	
-	// compute angular velocity that would reduce error to zero if fully applied
-	const FVector HalfAngVel = (InDeltaTime > 0.0) ? (Phi / InDeltaTime) : FVector::ZeroVector; // rad/s
-	// low-pass filter the velocity with fixed cutoff frequency
-	const double VelCutoffFreq = (InSettings.VelocityCutoffHz > 0.0) ? InSettings.VelocityCutoffHz : 20.0; // Hz
-	PrevHalfAngVel = FMath::Lerp(PrevHalfAngVel, HalfAngVel, AlphaFromHz(VelCutoffFreq));
-
-	// adaptive cutoff for the signal based on filtered speed
-	const double Speed = 2.0 * PrevHalfAngVel.Size(); // rad/s
-	const double FreqCutoff = InSettings.MinFrequency + InSettings.Responsiveness * Speed; // Hz
-	// take only a fraction of the filtered velocity this frame
-	const FVector PhiStep = PrevHalfAngVel * (AlphaFromHz(FreqCutoff) * InDeltaTime);
-	
-	// exponentiate back into SO(3)
-	const FQuat DeltaQ = FQuat(PhiStep.X, PhiStep.Y, PhiStep.Z, 0).Exp();
-	// integrate the angular velocity to get new rotation
-	const FQuat NewRotation = (DeltaQ * PrevFilteredRot).GetNormalized();
-	// store prev filtered rotation for next frame
-	PrevFilteredRot = NewRotation;
-	
-	return NewRotation;
-}
-
 const UClass* FIKRetargetFilterBoneOpSettings::GetControllerType() const
 {
 	return UIKRetargetFilterBoneController::StaticClass();
@@ -134,7 +74,7 @@ void FIKRetargetFilterBoneOp::Run(
 		}
 
 		FTransform TargetGlobalTransform = OutTargetGlobalPose[FilterBoneData.TargetBone.BoneIndex];
-		FQuat FilteredRotation = FilterBoneData.Filter.Update(TargetGlobalTransform.GetRotation(), InDeltaTime, Settings);
+		FQuat FilteredRotation = FilterBoneData.Filter.Update(TargetGlobalTransform.GetRotation(), InDeltaTime, Settings.FilterSettings);
 		TargetGlobalTransform.SetRotation(FilteredRotation);
 
 		// assign result and update children

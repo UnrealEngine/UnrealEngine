@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "RetargetOpUtils.h"
 #include "Retargeter/IKRetargetChainMapping.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Animation/BoneReference.h"
@@ -47,22 +48,18 @@ struct FFloorConstraintToesDefinition
 	/** Default 1.0. Range 0 to 1. Blend the effect of the toe solver on/off. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Toe Settings", meta = (ReinitializeOnEdit, ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	double Alpha = 1.0;
-	
-	/** Sampling frequency (Hz) used by the One Euro Filter. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Toe Filter", meta = (ClampMin = "1.0", UIMin = "1.0", UIMax = "240.0"))
-	float FilterFrequency = 120.0f;
-
-	/** Minimum cutoff frequency for the One Euro Filter (higher = less smoothing). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Toe Filter", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "10.0"))
-	float FilterMinCutoff = 8.0f;
 
 	/** Speed coefficient; increases cutoff when signal changes quickly (reactivity). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Toe Filter", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "5.0"))
-	float FilterBeta = 0.02f;
+	float Responsiveness = 0.02f;
+	
+	/** Minimum cutoff frequency for the One Euro Filter (higher = less smoothing). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Toe Filter", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "10.0"))
+	float CutoffFrequency = 8.0f;
 
 	/** Cutoff frequency for the derivative smoothing step. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Toe Filter", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "10.0"))
-	float FilterDerivCutoff = 1.0f;
+	float VelocityCutoffFrequency = 1.0f;
 	
 	/** An array of toes to bend when contacting the floor */
 	UPROPERTY(EditAnywhere, Category="Toe Definitions", meta=(ReinitializeOnEdit))
@@ -179,28 +176,6 @@ struct FIKRetargetFloorConstraintOpSettings : public FIKRetargetOpSettingsBase
 #endif
 };
 
-// filter a double over time using the "One Euro" method
-struct FScalarOneEuroFilter
-{
-	void Tune(
-		const double InFrequency,
-		const double InMinCutoff,
-		const double InBeta,
-		const double InDerivativeCutoff);
-	
-	double Run(double InValue, double InDeltaTime);
-
-private:
-	
-	double Frequency = 1.0;
-	double MinCuttoff = 1.0;
-	double Beta = 0.0;
-	double DerivativeCutoff = 1.0;
-	double PrevValue = 0.0;
-	double PrevValueDerivative = 0.0;
-	bool bIsFirstRun = true;
-};
-
 struct FToeConstraint
 {
 	// constant
@@ -218,7 +193,7 @@ struct FToeConstraint
 	FVector Start;
 	FVector End;
 	FVector PitchAxis;
-	FScalarOneEuroFilter AngleFilter;
+	FOneEuroScalarFilter AngleFilter;
 
 	void Initialize(
 		const FTargetSkeleton& InTargetSkeleton,
