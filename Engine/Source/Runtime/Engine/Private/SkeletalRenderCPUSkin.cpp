@@ -657,7 +657,7 @@ FORCEINLINE void UpdateMorphedVertex( VertexType& MorphedVertex, const VertexTyp
 		
 		if (!Info.VertexDeltaIterator.AtEnd() && Info.VertexDeltaIterator->SourceIdx == CurBaseVertIdx)
 		{
-			ApplyMorphBlend(MorphedVertex, *Info.VertexDeltaIterator, MorphWeights[MorphIdx]);
+			ApplyMorphBlend(MorphedVertex, *Info.VertexDeltaIterator, MorphWeights[Info.WeightIndex]);
 			++Info.VertexDeltaIterator;
 		}
 	}
