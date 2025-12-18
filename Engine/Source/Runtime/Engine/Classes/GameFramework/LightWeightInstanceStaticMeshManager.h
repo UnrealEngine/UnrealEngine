@@ -11,8 +11,8 @@
 
 DECLARE_DYNAMIC_DELEGATE_RetVal_OneParam(FActorInstanceHandle, FOnActorReady, FActorInstanceHandle, InHandle);
 
-UCLASS(BlueprintType, Blueprintable, Experimental, MinimalAPI, Deprecated, meta = (DeprecationMessage ="Deprecated in 5.8. Consider using InstancedActors for similar functionality"))
-class ADEPRECATED_LightWeightInstanceStaticMeshManager : public ADEPRECATED_LightWeightInstanceManager, public ISMInstanceManager
+UCLASS(BlueprintType, Blueprintable, Experimental, MinimalAPI)
+class ALightWeightInstanceStaticMeshManager : public ALightWeightInstanceManager, public ISMInstanceManager
 {
 	GENERATED_UCLASS_BODY()
 

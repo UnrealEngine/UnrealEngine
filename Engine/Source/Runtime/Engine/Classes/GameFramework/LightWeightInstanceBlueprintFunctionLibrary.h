@@ -7,8 +7,8 @@
 
 #include "LightWeightInstanceBlueprintFunctionLibrary.generated.h"
 
-UCLASS(MinimalAPI, Deprecated, meta = (DeprecationMessage ="Deprecated in 5.8. Consider using InstancedActors for similar functionality"))
-class UDEPRECATED_LightWeightInstanceBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
+UCLASS(MinimalAPI)
+class ULightWeightInstanceBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 

@@ -2,8 +2,8 @@
 	"FileVersion": 3,
 	"Version": 1,
 	"VersionName": "1.0",
-	"FriendlyName": "LightWeightInstancesEditor (DEPRECATED)",
-	"Description": "Light Weight Instances provide the flexibility and interaction of actors while having performance similar to instanced meshes. This plugin is now DEPRECATED. Use InstancedActors for similar functionality.",
+	"FriendlyName": "LightWeightInstancesEditor",
+	"Description": "Light Weight Instances provide the flexibility and interaction of actors while having performance similar to instanced meshes.",
 	"Category": "Other",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
@@ -14,7 +14,6 @@
 	"IsBetaVersion": true,
 	"IsExperimentalVersion": false,
 	"Installed": false,
-	"DeprecatedEngineVersion": "5.8",
 	"Modules": [
 		{
 			"Name": "LightWeightInstancesEditor",

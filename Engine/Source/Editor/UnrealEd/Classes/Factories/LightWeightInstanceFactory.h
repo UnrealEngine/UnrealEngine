@@ -7,10 +7,10 @@
 #include "Factories/Factory.h"
 #include "LightWeightInstanceFactory.generated.h"
 
-class ADEPRECATED_LightWeightInstanceManager;
+class ALightWeightInstanceManager;
 
-UCLASS(hidecategories=Object, MinimalAPI, Deprecated, meta = (DeprecationMessage ="Deprecated in 5.8. Consider using InstancedActors for similar functionality"))
-class UDEPRECATED_LightWeightInstanceFactory : public UFactory
+UCLASS(hidecategories=Object, MinimalAPI)
+class ULightWeightInstanceFactory : public UFactory
 {
 	GENERATED_UCLASS_BODY()
 

@@ -22,8 +22,6 @@
 
 #define LOCTEXT_NAMESPACE "LightWeightInstanceFactory"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 class FLWIFilter : public IClassViewerFilter
 {
 public:
@@ -41,15 +39,15 @@ public:
 	}
 };
 
-UDEPRECATED_LightWeightInstanceFactory::UDEPRECATED_LightWeightInstanceFactory(const FObjectInitializer& ObjectInitializer)
+ULightWeightInstanceFactory::ULightWeightInstanceFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	SupportedClass = ADEPRECATED_LightWeightInstanceManager::StaticClass();
+	SupportedClass = ALightWeightInstanceManager::StaticClass();
 	bCreateNew = true;
 	bEditAfterNew = true;
 }
 
-bool UDEPRECATED_LightWeightInstanceFactory::ConfigureProperties()
+bool ULightWeightInstanceFactory::ConfigureProperties()
 {
 	// Null the parent class to ensure one is selected
 	ParentClass = nullptr;
@@ -73,11 +71,11 @@ bool UDEPRECATED_LightWeightInstanceFactory::ConfigureProperties()
 	TSharedPtr<FLWIFilter> Filter = MakeShareable(new FLWIFilter);
 	Options.ClassFilters.Add(Filter.ToSharedRef());
 
-	Filter->AllowedChildrenOfClasses.Add(ADEPRECATED_LightWeightInstanceManager::StaticClass());
+	Filter->AllowedChildrenOfClasses.Add(ALightWeightInstanceManager::StaticClass());
 
 	const FText TitleText = LOCTEXT("CreateBlueprintOptions", "Pick Parent Class");
 	UClass* ChosenClass = nullptr;
-	const bool bPressedOk = SClassPickerDialog::PickClass(TitleText, Options, ChosenClass, ADEPRECATED_LightWeightInstanceManager::StaticClass());
+	const bool bPressedOk = SClassPickerDialog::PickClass(TitleText, Options, ChosenClass, ALightWeightInstanceManager::StaticClass());
 
 	if (bPressedOk)
 	{
@@ -89,7 +87,7 @@ bool UDEPRECATED_LightWeightInstanceFactory::ConfigureProperties()
 	return bPressedOk;
 };
 
-UObject* UDEPRECATED_LightWeightInstanceFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
+UObject* ULightWeightInstanceFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
 	UObject* LWIManager = nullptr;
 	if (ensure(SupportedClass == Class))
@@ -106,7 +104,5 @@ UObject* UDEPRECATED_LightWeightInstanceFactory::FactoryCreateNew(UClass* Class,
 	}
 	return LWIManager;
 }
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE // "LightWeightInstanceFactory"

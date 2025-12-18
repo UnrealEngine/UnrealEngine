@@ -27,8 +27,8 @@ struct FLWIData
 };
 
 
-UCLASS(BlueprintType, Blueprintable, Experimental, MinimalAPI, Deprecated, meta = (DeprecationMessage ="Deprecated in 5.8. Consider using InstancedActors for similar functionality"))
-class ADEPRECATED_LightWeightInstanceManager : public AActor, public IActorInstanceManagerInterface
+UCLASS(BlueprintType, Blueprintable, Experimental, MinimalAPI)
+class ALightWeightInstanceManager : public AActor, public IActorInstanceManagerInterface
 {
 	GENERATED_UCLASS_BODY()
 
@@ -37,7 +37,7 @@ class ADEPRECATED_LightWeightInstanceManager : public AActor, public IActorInsta
 	friend class ULightWeightInstanceBlueprintFunctionLibrary;
 
 public:
-	ENGINE_API virtual ~ADEPRECATED_LightWeightInstanceManager();
+	ENGINE_API virtual ~ALightWeightInstanceManager();
 
 	ENGINE_API virtual void Tick(float DeltaSeconds);
 

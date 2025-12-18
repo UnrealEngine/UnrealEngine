@@ -9,8 +9,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LightWeightInstanceManager)
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 // CVar variable that is the size of the grid managers are placed into.
 static int32 LWIGridSize = -1;
 static FAutoConsoleVariableRef CVarLWIGridSize
@@ -22,7 +20,7 @@ static FAutoConsoleVariableRef CVarLWIGridSize
 );
 
 
-ADEPRECATED_LightWeightInstanceManager::ADEPRECATED_LightWeightInstanceManager(const FObjectInitializer& ObjectInitializer)
+ALightWeightInstanceManager::ALightWeightInstanceManager(const FObjectInitializer& ObjectInitializer)
 	:Super(ObjectInitializer)
 {
 	bReplicates = true;
@@ -33,29 +31,29 @@ ADEPRECATED_LightWeightInstanceManager::ADEPRECATED_LightWeightInstanceManager(c
 	}
 }
 
-ADEPRECATED_LightWeightInstanceManager::~ADEPRECATED_LightWeightInstanceManager()
+ALightWeightInstanceManager::~ALightWeightInstanceManager()
 {
 	FLightWeightInstanceSubsystem::Get().RemoveManager(this);
 }
 
-void ADEPRECATED_LightWeightInstanceManager::SetRepresentedClass(UClass* ActorClass)
+void ALightWeightInstanceManager::SetRepresentedClass(UClass* ActorClass)
 {
 	RepresentedClass = ActorClass;
 }
 
-void ADEPRECATED_LightWeightInstanceManager::Tick(float DeltaSeconds)
+void ALightWeightInstanceManager::Tick(float DeltaSeconds)
 {
 	// do nothing
 }
 
-AActor* ADEPRECATED_LightWeightInstanceManager::FindActor(const FActorInstanceHandle& Handle)
+AActor* ALightWeightInstanceManager::FindActor(const FActorInstanceHandle& Handle)
 {
 	TObjectPtr<AActor>* FoundActor = Actors.Find(Handle.GetInstanceIndex());
 
 	return FoundActor ? *FoundActor : nullptr;
 }
 
-AActor* ADEPRECATED_LightWeightInstanceManager::FindOrCreateActor(const FActorInstanceHandle& Handle)
+AActor* ALightWeightInstanceManager::FindOrCreateActor(const FActorInstanceHandle& Handle)
 {
 	// make sure the handle doesn't have an actor already
 	if (ensure(!Handle.GetCachedActor()))
@@ -90,7 +88,7 @@ AActor* ADEPRECATED_LightWeightInstanceManager::FindOrCreateActor(const FActorIn
 	return Handle.GetCachedActor();
 }
 
-AActor* ADEPRECATED_LightWeightInstanceManager::ConvertInstanceToActor(const FActorInstanceHandle& Handle)
+AActor* ALightWeightInstanceManager::ConvertInstanceToActor(const FActorInstanceHandle& Handle)
 {
 #if !UE_BUILD_SHIPPING
 	check(!InstanceToActorConversionsInProgress.Contains(Handle.GetInstanceIndex()));
@@ -117,7 +115,7 @@ AActor* ADEPRECATED_LightWeightInstanceManager::ConvertInstanceToActor(const FAc
 	if (DestroyedActorIndices.Contains(Handle.GetInstanceIndex()))
 	{
 		UE_LOG(LogLightWeightInstance, Verbose,
-			TEXT("ADEPRECATED_LightWeightInstanceManager::ConvertInstanceToActor - manager [ %s ] had already spawned an actor for index [ %d ] that was destroyed"),
+			TEXT("ALightWeightInstanceManager::ConvertInstanceToActor - manager [ %s ] had already spawned an actor for index [ %d ] that was destroyed"),
 			*GetActorNameOrLabel(),
 			Handle.GetInstanceIndex());
 		return nullptr;
@@ -141,7 +139,7 @@ AActor* ADEPRECATED_LightWeightInstanceManager::ConvertInstanceToActor(const FAc
 		check(Handle.GetCachedActor() == NewActor);
 		check(NewActor == Actors.FindRef(Handle.GetInstanceIndex()));
 
-		NewActor->OnDestroyed.AddUniqueDynamic(this, &ADEPRECATED_LightWeightInstanceManager::OnSpawnedActorDestroyed);
+		NewActor->OnDestroyed.AddUniqueDynamic(this, &ALightWeightInstanceManager::OnSpawnedActorDestroyed);
 
 		PostActorSpawn(Handle);
 	}
@@ -149,12 +147,12 @@ AActor* ADEPRECATED_LightWeightInstanceManager::ConvertInstanceToActor(const FAc
 	return NewActor;
 }
 
-void ADEPRECATED_LightWeightInstanceManager::OnSpawnedActorDestroyed(AActor* DestroyedActor)
+void ALightWeightInstanceManager::OnSpawnedActorDestroyed(AActor* DestroyedActor)
 {
 	OnSpawnedActorDestroyed(DestroyedActor, FindIndexForActor(DestroyedActor));
 }
 
-void ADEPRECATED_LightWeightInstanceManager::OnSpawnedActorDestroyed(AActor* DestroyedActor, const int32 DestroyedActorInstanceIndex)
+void ALightWeightInstanceManager::OnSpawnedActorDestroyed(AActor* DestroyedActor, const int32 DestroyedActorInstanceIndex)
 {
 	check(DestroyedActor);
 	if (!ensure(DestroyedActorInstanceIndex != INDEX_NONE))
@@ -175,13 +173,13 @@ void ADEPRECATED_LightWeightInstanceManager::OnSpawnedActorDestroyed(AActor* Des
 	else
 	{
 		UE_LOG(LogLightWeightInstance, Error,
-			TEXT("ADEPRECATED_LightWeightInstanceManager::OnSpawnedActorDestroyed - manager [ %s ] DestroyedActorIndices already has an entry for index [ %d ]"),
+			TEXT("ALightWeightInstanceManager::OnSpawnedActorDestroyed - manager [ %s ] DestroyedActorIndices already has an entry for index [ %d ]"),
 			*GetActorNameOrLabel(),
 			DestroyedActorInstanceIndex);
 	}
 }
 
-int32 ADEPRECATED_LightWeightInstanceManager::FindIndexForActor(const AActor* InActor) const
+int32 ALightWeightInstanceManager::FindIndexForActor(const AActor* InActor) const
 {
 	for (const TPair<int32, TObjectPtr<AActor>>& ActorPair : Actors)
 	{
@@ -194,7 +192,7 @@ int32 ADEPRECATED_LightWeightInstanceManager::FindIndexForActor(const AActor* In
 	return INDEX_NONE;
 }
 
-FActorInstanceHandle ADEPRECATED_LightWeightInstanceManager::ConvertActorToLightWeightInstance(AActor* InActor)
+FActorInstanceHandle ALightWeightInstanceManager::ConvertActorToLightWeightInstance(AActor* InActor)
 {
 	if (!InActor)
 	{
@@ -239,13 +237,13 @@ FActorInstanceHandle ADEPRECATED_LightWeightInstanceManager::ConvertActorToLight
 	}
 }
 
-FLWIData* ADEPRECATED_LightWeightInstanceManager::AllocateInitData() const
+FLWIData* ALightWeightInstanceManager::AllocateInitData() const
 {
 	return new FLWIData;
 }
 
 
-bool ADEPRECATED_LightWeightInstanceManager::SetDataFromActor(FLWIData* InData, AActor* InActor) const
+bool ALightWeightInstanceManager::SetDataFromActor(FLWIData* InData, AActor* InActor) const
 {
 	if (!InData || !InActor)
 	{
@@ -257,17 +255,17 @@ bool ADEPRECATED_LightWeightInstanceManager::SetDataFromActor(FLWIData* InData, 
 	return true;
 }
 
-int32 ADEPRECATED_LightWeightInstanceManager::ConvertCollisionIndexToInstanceIndex(int32 InIndex, const UPrimitiveComponent* RelevantComponent) const
+int32 ALightWeightInstanceManager::ConvertCollisionIndexToInstanceIndex(int32 InIndex, const UPrimitiveComponent* RelevantComponent) const
 {
 	return InIndex;
 }
 
-int32 ADEPRECATED_LightWeightInstanceManager::GetGridSize() const
+int32 ALightWeightInstanceManager::GetGridSize() const
 {
 	return LWIGridSize;	
 }
 
-FInt32Vector3 ADEPRECATED_LightWeightInstanceManager::ConvertPositionToCoord(const FVector& InPosition) const
+FInt32Vector3 ALightWeightInstanceManager::ConvertPositionToCoord(const FVector& InPosition) const
 {
 	float GridSize = GetGridSize();
 	if (GridSize > 0)
@@ -282,7 +280,7 @@ FInt32Vector3 ADEPRECATED_LightWeightInstanceManager::ConvertPositionToCoord(con
 	return FInt32Vector3::ZeroValue;
 }
 
-FBox ADEPRECATED_LightWeightInstanceManager::ConvertPositionToGridBounds(const FVector& InPosition) const
+FBox ALightWeightInstanceManager::ConvertPositionToGridBounds(const FVector& InPosition) const
 {
 	float GridSize = GetGridSize();
 	if (GridSize > 0)
@@ -298,30 +296,30 @@ FBox ADEPRECATED_LightWeightInstanceManager::ConvertPositionToGridBounds(const F
 	return FBox(InPosition, InPosition);
 }
 
-void ADEPRECATED_LightWeightInstanceManager::SetSpawnParameters(FActorSpawnParameters& SpawnParams)
+void ALightWeightInstanceManager::SetSpawnParameters(FActorSpawnParameters& SpawnParams)
 {
 	SpawnParams.OverrideLevel = GetLevel();
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	SpawnParams.ObjectFlags = RF_Transactional;
 }
 
-UClass* ADEPRECATED_LightWeightInstanceManager::GetActorClassToSpawn(const FActorInstanceHandle& Handle) const
+UClass* ALightWeightInstanceManager::GetActorClassToSpawn(const FActorInstanceHandle& Handle) const
 {
 	return RepresentedClass;
 }
 
-void ADEPRECATED_LightWeightInstanceManager::PreSpawnInitalization(const FActorInstanceHandle& Handle, AActor* SpawnedActor)
+void ALightWeightInstanceManager::PreSpawnInitalization(const FActorInstanceHandle& Handle, AActor* SpawnedActor)
 {
 	Handle.SetCachedActor(SpawnedActor);
 	Actors.Add(Handle.GetInstanceIndex(), SpawnedActor);
 }
 
-void ADEPRECATED_LightWeightInstanceManager::PostActorSpawn(const FActorInstanceHandle& Handle)
+void ALightWeightInstanceManager::PostActorSpawn(const FActorInstanceHandle& Handle)
 {
 	// do nothing
 }
 
-bool ADEPRECATED_LightWeightInstanceManager::IsIndexValid(int32 Index) const
+bool ALightWeightInstanceManager::IsIndexValid(int32 Index) const
 {
 	if (ValidIndices.IsValidIndex(Index))
 	{
@@ -331,7 +329,7 @@ bool ADEPRECATED_LightWeightInstanceManager::IsIndexValid(int32 Index) const
 	return false;
 }
 
-bool ADEPRECATED_LightWeightInstanceManager::FindActorForHandle(const FActorInstanceHandle& Handle) const
+bool ALightWeightInstanceManager::FindActorForHandle(const FActorInstanceHandle& Handle) const
 {
 	if (Handle.GetCachedActor())
 	{
@@ -344,17 +342,17 @@ bool ADEPRECATED_LightWeightInstanceManager::FindActorForHandle(const FActorInst
 	return ResolvedActor != nullptr;
 }
 
-FVector ADEPRECATED_LightWeightInstanceManager::GetLocation(const FActorInstanceHandle& Handle) const
+FVector ALightWeightInstanceManager::GetLocation(const FActorInstanceHandle& Handle) const
 {
 	return GetTransform(Handle).GetTranslation();
 }
 
-FRotator ADEPRECATED_LightWeightInstanceManager::GetRotation(const FActorInstanceHandle& Handle) const
+FRotator ALightWeightInstanceManager::GetRotation(const FActorInstanceHandle& Handle) const
 {
 	return GetTransform(Handle).Rotator();
 }
 
-FTransform ADEPRECATED_LightWeightInstanceManager::GetTransform(const FActorInstanceHandle& Handle) const
+FTransform ALightWeightInstanceManager::GetTransform(const FActorInstanceHandle& Handle) const
 {
 	if (FindActorForHandle(Handle))
 	{
@@ -371,7 +369,7 @@ FTransform ADEPRECATED_LightWeightInstanceManager::GetTransform(const FActorInst
 	return FTransform();
 }
 
-FString ADEPRECATED_LightWeightInstanceManager::GetName(const FActorInstanceHandle& Handle) const
+FString ALightWeightInstanceManager::GetName(const FActorInstanceHandle& Handle) const
 {
 	if (FindActorForHandle(Handle))
 	{
@@ -382,27 +380,27 @@ FString ADEPRECATED_LightWeightInstanceManager::GetName(const FActorInstanceHand
 	return FString::Printf(TEXT("%s_%u"), *BaseInstanceName, Handle.GetInstanceIndex());
 }
 
-bool ADEPRECATED_LightWeightInstanceManager::DoesRepresentClass(const UClass* OtherClass) const
+bool ALightWeightInstanceManager::DoesRepresentClass(const UClass* OtherClass) const
 {
 	return OtherClass ? OtherClass->IsChildOf(GetRepresentedClassInternal()) : false;
 }
 
-bool ADEPRECATED_LightWeightInstanceManager::DoesAcceptClass(const UClass* OtherClass) const
+bool ALightWeightInstanceManager::DoesAcceptClass(const UClass* OtherClass) const
 {
 	return OtherClass ? OtherClass->IsChildOf(GetAcceptedClass()) : false;
 }
 
-UClass* ADEPRECATED_LightWeightInstanceManager::GetRepresentedClassInternal() const
+UClass* ALightWeightInstanceManager::GetRepresentedClassInternal() const
 {
 	return IsValid(RepresentedClass) ? RepresentedClass : nullptr;
 }
 
-UClass* ADEPRECATED_LightWeightInstanceManager::GetAcceptedClass() const
+UClass* ALightWeightInstanceManager::GetAcceptedClass() const
 {
 	return IsValid(AcceptedClass) ? AcceptedClass : nullptr;
 }
 
-int32 ADEPRECATED_LightWeightInstanceManager::AddNewInstance(FLWIData* InitData)
+int32 ALightWeightInstanceManager::AddNewInstance(FLWIData* InitData)
 {
 	if (!InitData)
 	{
@@ -418,7 +416,7 @@ int32 ADEPRECATED_LightWeightInstanceManager::AddNewInstance(FLWIData* InitData)
 	return DataIdx;
 }
 
-void ADEPRECATED_LightWeightInstanceManager::AddNewInstanceAt(FLWIData* InitData, int32 Index)
+void ALightWeightInstanceManager::AddNewInstanceAt(FLWIData* InitData, int32 Index)
 {
 	// allocate space on the end of the array if we need to
 	if (Index >= ValidIndices.Num())
@@ -432,7 +430,7 @@ void ADEPRECATED_LightWeightInstanceManager::AddNewInstanceAt(FLWIData* InitData
 	ValidIndices[Index] = true;
 }
 
-void ADEPRECATED_LightWeightInstanceManager::GrowDataArrays()
+void ALightWeightInstanceManager::GrowDataArrays()
 {
 	InstanceTransforms.AddUninitialized();
 	ValidIndices.AddUninitialized();
@@ -440,13 +438,13 @@ void ADEPRECATED_LightWeightInstanceManager::GrowDataArrays()
 	check(InstanceTransforms.Num() == ValidIndices.Num());
 }
 
-void ADEPRECATED_LightWeightInstanceManager::UpdateDataAtIndex(FLWIData* InData, int32 Index)
+void ALightWeightInstanceManager::UpdateDataAtIndex(FLWIData* InData, int32 Index)
 {
 	// Convert to local space.
 	InstanceTransforms[Index] = InData->Transform * GetActorTransform().Inverse();
 }
 
-void ADEPRECATED_LightWeightInstanceManager::RemoveInstance(const int32 Index)
+void ALightWeightInstanceManager::RemoveInstance(const int32 Index)
 {
 	if (ensure(IsIndexValid(Index)))
 	{
@@ -463,7 +461,7 @@ void ADEPRECATED_LightWeightInstanceManager::RemoveInstance(const int32 Index)
 	}
 }
 
-bool ADEPRECATED_LightWeightInstanceManager::HasAnyValidInstancesOrManagedActors() const
+bool ALightWeightInstanceManager::HasAnyValidInstancesOrManagedActors() const
 {
 	bool bHasAnyValidIndex = false;
 	for (const bool bIsIndexValid : ValidIndices)
@@ -477,32 +475,30 @@ bool ADEPRECATED_LightWeightInstanceManager::HasAnyValidInstancesOrManagedActors
 	return bHasAnyValidIndex;
 }
 
-void ADEPRECATED_LightWeightInstanceManager::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+void ALightWeightInstanceManager::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
-	DOREPLIFETIME(ADEPRECATED_LightWeightInstanceManager, RepresentedClass);
-	DOREPLIFETIME(ADEPRECATED_LightWeightInstanceManager, InstanceTransforms);
-	DOREPLIFETIME(ADEPRECATED_LightWeightInstanceManager, FreeIndices);
-	DOREPLIFETIME(ADEPRECATED_LightWeightInstanceManager, ValidIndices);
+	DOREPLIFETIME(ALightWeightInstanceManager, RepresentedClass);
+	DOREPLIFETIME(ALightWeightInstanceManager, InstanceTransforms);
+	DOREPLIFETIME(ALightWeightInstanceManager, FreeIndices);
+	DOREPLIFETIME(ALightWeightInstanceManager, ValidIndices);
 }
 
-void ADEPRECATED_LightWeightInstanceManager::OnRep_Transforms()
+void ALightWeightInstanceManager::OnRep_Transforms()
 {
 	// do nothing
 }
 #if WITH_EDITOR
-void ADEPRECATED_LightWeightInstanceManager::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+void ALightWeightInstanceManager::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	const FName Name = (PropertyChangedEvent.Property != nullptr) ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 
-	if (Name == GET_MEMBER_NAME_CHECKED(ADEPRECATED_LightWeightInstanceManager, RepresentedClass))
+	if (Name == GET_MEMBER_NAME_CHECKED(ALightWeightInstanceManager, RepresentedClass))
 	{
 		SetRepresentedClass(RepresentedClass);
 	}
 }
 #endif
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
