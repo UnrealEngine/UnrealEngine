@@ -246,16 +246,13 @@ namespace PV::Facades
 
 	TArray<FString> FFoliageFacade::GetFoliageNames() const
 	{
-		TArray<FString> FoliageNames;
 		if (NamesAttribute.IsValid())
 		{
-			for (int32 i = 0; i < NamesAttribute.Num(); i++)
-			{
-				FoliageNames.AddUnique(NamesAttribute[i]);
-			}
+			return NamesAttribute.Get().GetConstArray();
 		}
 
-		return FoliageNames;
+		const static TArray<FString> DefaultFoliageNames;
+		return DefaultFoliageNames;
 	}
 
 	const FVector3f& FFoliageFacade::GetPivotPoint(const int32 Index) const
