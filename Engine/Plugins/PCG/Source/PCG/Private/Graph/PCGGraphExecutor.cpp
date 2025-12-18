@@ -2359,27 +2359,53 @@ void FPCGGraphExecutor::CombineParams(FPCGGraphTask& Task)
 
 		const int32 NewNumberOfInputs = Task.TaskInput.TaggedData.Num() - AllParamsData.Num() + (CombinedParamData ? 1 : 0);
 		check(NewNumberOfInputs >= 0);
-
+		
 		TArray<FPCGTaggedData> TempTaggedData{};
+		TArray<FPCGCrc> TempDataCrcs{};
+
 		TempTaggedData.Reserve(NewNumberOfInputs);
-		for (FPCGTaggedData& TaggedData : Task.TaskInput.TaggedData)
+
+		bool bForwardCrcs = true;
+
+		if (!ensure(Task.TaskInput.TaggedData.Num() == Task.TaskInput.DataCrcs.Num()))
 		{
+			bForwardCrcs = false;
+			TempDataCrcs.SetNumZeroed(NewNumberOfInputs);
+		}
+		else
+		{
+			TempDataCrcs.Reserve(NewNumberOfInputs);
+		}
+
+		for (int32 i = 0; i < Task.TaskInput.TaggedData.Num(); ++i)
+		{
+			FPCGTaggedData& TaggedData = Task.TaskInput.TaggedData[i];
+
 			if (TaggedData.Pin != PCGPinConstants::DefaultParamsLabel)
 			{
-				TempTaggedData.Add(std::move(TaggedData));
+				TempTaggedData.Add(MoveTemp(TaggedData));
+
+				if (bForwardCrcs)
+				{
+					TempDataCrcs.Add(MoveTemp(Task.TaskInput.DataCrcs[i]));
+				}
 			}
 		}
 
-		// Add to the root set since we created a new object, that needs to be kept alive for the duration of the task.
 		if (CombinedParamData)
 		{
 			FPCGTaggedData CombineParams{};
 			CombineParams.Data = CombinedParamData;
 			CombineParams.Pin = PCGPinConstants::DefaultParamsLabel;
 			TempTaggedData.Add(CombineParams);
+			if (bForwardCrcs)
+			{
+				TempDataCrcs.Add(CombineParams.ComputeCrc(/*bFullDataCrc=*/true));
+			}
 		}
 
-		Task.TaskInput.TaggedData = std::move(TempTaggedData);
+		Task.TaskInput.TaggedData = MoveTemp(TempTaggedData);
+		Task.TaskInput.DataCrcs = MoveTemp(TempDataCrcs);
 	}
 }
 
