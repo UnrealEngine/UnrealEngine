@@ -254,15 +254,12 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 #if WITH_FREETYPE
 	for (const TConstEnumerateRef<FGlyphLine> GlyphLine : EnumerateRange(GlyphText->Lines))
 	{
-		const bool bIsRTL = (GlyphLine->TextDirection == TextBiDi::ETextDirection::RightToLeft);
-
 		for (const TConstEnumerateRef<FGlyphEntry> GlyphEntry : EnumerateRange(GlyphLine->Glyphs))
 		{
 			if (FGlyphText::IsValidGlyph(*GlyphEntry))
 			{
 				const TSharedPtr<FFreeTypeFace> FontFacePtr = GlyphEntry->Entry.FontFaceData->FontFace.Pin();
-				const uint16 Index = bIsRTL ? CharacterCount - 1 - CharacterIndex : CharacterIndex;
-				if (const UText3DCharacterBase* Character = Text3DComponent->GetCharacter(Index))
+				if (const UText3DCharacterBase* Character = Text3DComponent->GetCharacter(CharacterIndex))
 				{
 					GlyphText->Kernings[CharacterIndex] = Character->GetCharacterKerning();
                     GlyphText->FontFaces[CharacterIndex] = FontFacePtr;
@@ -293,14 +290,11 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 	for (TConstEnumerateRef<FGlyphLine> GlyphLine : EnumerateRange(GlyphText->Lines))
 	{
 		FVector Location = GetLineLocation(GlyphLine.GetIndex());
-		const bool bIsRTL = (GlyphLine->TextDirection == TextBiDi::ETextDirection::RightToLeft);
-
 		for (TConstEnumerateRef<FGlyphEntry> GlyphEntry : EnumerateRange(GlyphLine->Glyphs))
 		{
 			if (FGlyphText::IsValidGlyph(*GlyphEntry))
 			{
-				const uint16 Index = bIsRTL ? CharacterCount - 1 - CharacterIndex : CharacterIndex;
-				UText3DCharacterBase* Character = Text3DComponent->GetCharacter(Index);
+				UText3DCharacterBase* Character = Text3DComponent->GetCharacter(CharacterIndex);
 
 				if (!Character)
 				{
