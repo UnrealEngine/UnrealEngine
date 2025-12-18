@@ -1026,6 +1026,7 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 	LegacyContentSourceWidgets->AssetViewPtr->SetFilterBar(LegacyContentSourceWidgets->FilterListPtr);
 
 	LegacyContentSourceWidgets->SearchBoxPtr = SNew(SAssetSearchBox)
+				   .SuggestionListPlacement(EMenuPlacement::MenuPlacement_AboveAnchor) // Avoid showing suggestion on filtered content browser results...
 				   .HintText(this, &SContentBrowser::GetSearchAssetsHintText)
 				   .ShowSearchHistory(true)
 				   .OnTextChanged(this, &SContentBrowser::OnSearchBoxChanged)

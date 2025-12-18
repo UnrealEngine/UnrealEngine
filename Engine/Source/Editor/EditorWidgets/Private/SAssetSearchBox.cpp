@@ -97,16 +97,15 @@ void SAssetSearchBox::Construct( const FArguments& InArgs )
 				.OnKeyDownHandler(this, &SAssetSearchBox::HandleKeyDown)
 				.ShowSearchHistory(InArgs._ShowSearchHistory)
 				.OnSaveSearchClicked(InArgs._OnSaveSearchClicked)
-				.ToolTip(IDocumentation::Get()->CreateToolTip(NSLOCTEXT("AssetSearchBox", "FilterSearchHint", "Type here to search"), /*OverrideContent = */nullptr, "Shared/ContentBrowser", "AdvancedSearchSyntax"))
 			]
 			.MenuContent
-				(
+			(
 				SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("Menu.Background"))
 				.Padding( FMargin(2.f) )
 				[
 					SNew(SBox)
-					.MinDesiredWidth(175.f)	// to enforce some minimum width, ideally we define the minimum, not a fixed width
+					.WidthOverride(this, &SAssetSearchBox::GetSuggestionListWidth)
 					.HeightOverride(250.f)	// avoids flickering, ideally this would be adaptive to the content without flickering
 					[
 						SAssignNew(SuggestionListView, SListView< TSharedPtr<FSuggestionListEntry> >)
@@ -119,12 +118,31 @@ void SAssetSearchBox::Construct( const FArguments& InArgs )
 				]
 			)
 		];
+
+	// Set Search Tooltip
+	if (InArgs._ToolTipText.IsSet())
+	{
+		InputText->SetToolTipText(InArgs._ToolTipText);
+	}
+	else if (InArgs._ToolTip.IsSet())
+	{
+		InputText->SetToolTip(InArgs._ToolTip);
+	}
+	else
+	{
+		InputText->SetToolTip(IDocumentation::Get()->CreateToolTip(NSLOCTEXT("AssetSearchBox", "FilterSearchHint", "Type here to search"), /*OverrideContent = */nullptr, "Shared/ContentBrowser", "AdvancedSearchSyntax"));
+	}
 }
 
 void SAssetSearchBox::SetText(const TAttribute< FText >& InNewText)
 {
 	InputText->SetText(InNewText);
 	PreCommittedText = InNewText.Get();
+}
+
+FText SAssetSearchBox::GetText() const
+{
+	return InputText->GetText();
 }
 
 void SAssetSearchBox::SetError( const FText& InError )
@@ -430,6 +448,19 @@ FText SAssetSearchBox::DefaultSuggestionChosenImpl(const FText& SearchText, cons
 {
 	// Default implementation just uses the suggestion as the search text
 	return FText::FromString(Suggestion);
+}
+
+FOptionalSize SAssetSearchBox::GetSuggestionListWidth() const
+{
+	// to enforce some minimum width, ideally we define the minimum, not a fixed width
+	constexpr float MinWidth = 175.f;
+
+	if (!InputText.IsValid())
+	{
+		return MinWidth;
+	}
+
+	return FMath::Max(InputText->GetCachedGeometry().GetLocalSize().X, MinWidth);
 }
 
 void SAssetSearchBox::SetOnSaveSearchHandler(SFilterSearchBox::FOnSaveSearchClicked InOnSaveSearchHandler)

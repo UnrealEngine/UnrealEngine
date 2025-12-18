@@ -130,6 +130,9 @@ public:
 
 	/** Sets the text string currently being edited */
 	UE_API void SetText(const TAttribute< FText >& InNewText);
+	
+	/** Get the text string currently being edited */
+	UE_API FText GetText() const;
 
 	/** Set or clear the current error reporting information for this search box */
 	UE_API void SetError( const FText& InError );
@@ -185,7 +188,9 @@ private:
 	/** Default implementation of OnAssetSearchBoxSuggestionChosen, if no external implementation is provided */
 	static UE_API FText DefaultSuggestionChosenImpl(const FText& SearchText, const FString& Suggestion);
 
-private:
+	/** Returns the width for the suggestion list */
+	UE_API FOptionalSize GetSuggestionListWidth() const;
+
 	/** The editable text field */
 	TSharedPtr< SFilterSearchBox > InputText;
 
