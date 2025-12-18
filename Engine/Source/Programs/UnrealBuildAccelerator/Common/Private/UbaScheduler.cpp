@@ -209,7 +209,7 @@ namespace uba
 		}
 
 		if (m_writeTrackedInputs)
-			DirectoryCache().CreateDirectory(m_session.GetLogger(), StringBuffer<>(m_session.GetSessionDir()).Append(TCV("Inputs")).data);
+			DirectoryCache().CreateDirectory(m_session.GetLogger(), StringBuffer<>(m_session.GetSessionDir()).Append(TCV("inputs")).data);
 
 		m_session.SetOuterScheduler(this);
 	}

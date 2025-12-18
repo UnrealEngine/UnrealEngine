@@ -1290,6 +1290,7 @@ namespace uba
 		info.logLineFunc = [](void* userData, const tchar* line, u32 length, LogEntryType type) { ((ProcessImpl*)userData)->LogLine(false, TString(line, length), type); };
 		info.startSuspended = startSuspended;
 		info.rootsHandle = m_startInfo.rootsHandle;
+		info.trackInputs = m_startInfo.trackInputs;
 
 		ProcessImpl* parent = isChild ? this : nullptr;
 		ProcessHandle h = m_session.InternalRunProcess(info, true, parent, true, nullptr);
