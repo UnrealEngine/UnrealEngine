@@ -284,7 +284,7 @@ bool FPCGGraphExecutionInspection::DidNodeTriggerCPUToGPUUpload(const UPCGNode* 
 
 void FPCGGraphExecutionInspection::AddReferencedObjects(FReferenceCollector& Collector)
 {
-	PCG::TSharedScopeLock ReadLock(InspectionCacheLock);
+	FReadScopeLock ReadLock(InspectionCacheLock);
 	for (auto& Pair : InspectionCache)
 	{
 		Pair.Value.AddReferences(Collector);
