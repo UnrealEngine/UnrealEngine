@@ -377,6 +377,12 @@ void SRetargetOpList::CacheOpTypeMetaData()
 		{
 			continue;
 		}
+
+		// disallow adding abstract types to the stack
+		if (TempOp->IsAbstract())
+		{
+			continue;
+		}
 		
 		FIKRetargetOpMetaData OpMetaData;
 		OpMetaData.NiceName = TempOp->GetDefaultName();

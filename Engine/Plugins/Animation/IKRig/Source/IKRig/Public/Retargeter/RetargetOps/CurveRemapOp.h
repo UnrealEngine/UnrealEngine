@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Retargeter/IKRetargetOps.h"
+#include "Retargeter/RetargetOps/RetargetCurvesOp.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Animation/AnimCurveTypes.h"
 
@@ -54,7 +55,7 @@ struct FIKRetargetCurveRemapOpSettings : public FIKRetargetOpSettingsBase
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Remap Curves"))
-struct FIKRetargetCurveRemapOp : public FIKRetargetOpBase
+struct FIKRetargetCurveRemapOp : public FIKRetargetCurvesOpBase
 {
 	GENERATED_BODY()
 
@@ -105,6 +106,8 @@ public:
 		return true;
 	}
 
+	virtual bool IsAbstract() const override { return false; };
+
 	virtual bool IsSingleton() const override { return true; };
 
 	virtual bool HasCurveProcessing() const override
@@ -112,15 +115,12 @@ public:
 		return true;
 	}
 
-	virtual void ProcessAnimSequenceCurves(FIKRetargetOpBase::FCurveData InCurveMetaData, FIKRetargetOpBase::FFrameValues InCurveFrameValues,
-		FIKRetargetOpBase::FCurveData& OutCurveMetaData, FIKRetargetOpBase::FFrameValues& OutCurveFrameValues)const override;
+	virtual void ProcessAnimSequenceCurves(FIKRetargetCurvesOpBase::FCurveData InCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues InCurveFrameValues,
+		FIKRetargetCurvesOpBase::FCurveData& OutCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues& OutCurveFrameValues)const override;
 
 	UE_API virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) override;
 
 	UE_API virtual void AnimGraphEvaluateAnyThread(FPoseContext& Output) override;
-	
-	// cached curves, copied on the game thread in PreUpdate()
-	FBlendedHeapCurve SourceCurves;
 
 	UPROPERTY()
 	FIKRetargetCurveRemapOpSettings Settings;

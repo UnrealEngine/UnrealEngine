@@ -124,11 +124,11 @@ void FIKRetargetCurveRemapOp::AnimGraphEvaluateAnyThread(FPoseContext& Output)
 	}
 }
 
-void FIKRetargetCurveRemapOp::ProcessAnimSequenceCurves(FIKRetargetOpBase::FCurveData InCurveMetaData, FIKRetargetOpBase::FFrameValues InCurveFrameValues,
-	FIKRetargetOpBase::FCurveData& OutCurveMetaData, FIKRetargetOpBase::FFrameValues& OutCurveFrameValues) const
+void FIKRetargetCurveRemapOp::ProcessAnimSequenceCurves(FIKRetargetCurvesOpBase::FCurveData InCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues InCurveFrameValues,
+	FIKRetargetCurvesOpBase::FCurveData& OutCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues& OutCurveFrameValues) const
 {
-	FIKRetargetOpBase::FCurveData SourceCurveMetaData;
-	FIKRetargetOpBase::FFrameValues SourceCurveFrameValues;
+	FIKRetargetCurvesOpBase::FCurveData SourceCurveMetaData;
+	FIKRetargetCurvesOpBase::FFrameValues SourceCurveFrameValues;
 	TArray<FName> ValidSourceTargetNames;
 
 	if (Settings.bRemapCurves)

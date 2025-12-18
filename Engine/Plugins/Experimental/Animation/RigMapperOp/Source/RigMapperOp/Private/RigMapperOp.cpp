@@ -21,10 +21,10 @@ static FLinearColor MakeCurveColor(const FName& InCurveName)
 }
 
 void FRigMapperOpHelper::ProcessAnimSequenceCurves(
-	FIKRetargetOpBase::FCurveData InCurveMetaData, 
-	FIKRetargetOpBase::FFrameValues InCurveFrameValues, 
-	FIKRetargetOpBase::FCurveData& OutCurveMetaData, 
-	FIKRetargetOpBase::FFrameValues& OutCurveFrameValues,
+	FIKRetargetCurvesOpBase::FCurveData InCurveMetaData,
+	FIKRetargetCurvesOpBase::FFrameValues InCurveFrameValues,
+	FIKRetargetCurvesOpBase::FCurveData& OutCurveMetaData,
+	FIKRetargetCurvesOpBase::FFrameValues& OutCurveFrameValues,
 	bool bCopyAllSourceCurves) const
 {
 	// We need to copy the RigMapperProcessor to keep this method const. Revisit this for speed at some point.
@@ -78,6 +78,12 @@ void FRigMapperOpHelper::ProcessAnimSequenceCurves(
 				OutCurveMetaData.Colors.Add(InCurveMetaData.Colors[CurveIndex]);
 			}
 		}
+	}
+	else
+	{
+		// Fallback when the RigMapper processor is not valid, tp avoid empty output curves.
+		OutCurveMetaData = MoveTemp(InCurveMetaData);
+		OutCurveFrameValues = MoveTemp(InCurveFrameValues);
 	}
 }
 
@@ -194,7 +200,8 @@ bool FIKRetargetRigMapperOp::Initialize(const FIKRetargetProcessor& InProcessor,
 	return bIsInitialized;
 }
 
-void FIKRetargetRigMapperOp::ProcessAnimSequenceCurves(FIKRetargetOpBase::FCurveData InCurveMetaData, FIKRetargetOpBase::FFrameValues InCurveFrameValues, FIKRetargetOpBase::FCurveData& OutCurveMetaData, FIKRetargetOpBase::FFrameValues& OutCurveFrameValues) const
+void FIKRetargetRigMapperOp::ProcessAnimSequenceCurves(FIKRetargetCurvesOpBase::FCurveData InCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues InCurveFrameValues, 
+	FIKRetargetCurvesOpBase::FCurveData& OutCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues& OutCurveFrameValues) const
 {
 	Helper.ProcessAnimSequenceCurves(InCurveMetaData, InCurveFrameValues, OutCurveMetaData, OutCurveFrameValues, Settings.bCopyAllSourceCurves);
 }
@@ -360,7 +367,8 @@ bool FIKRetargetRigMapperUserDataOp::Initialize(const FIKRetargetProcessor& InPr
 	return bIsInitialized;
 }
 
-void FIKRetargetRigMapperUserDataOp::ProcessAnimSequenceCurves(FIKRetargetOpBase::FCurveData InCurveMetaData, FIKRetargetOpBase::FFrameValues InCurveFrameValues, FIKRetargetOpBase::FCurveData& OutCurveMetaData, FIKRetargetOpBase::FFrameValues& OutCurveFrameValues) const
+void FIKRetargetRigMapperUserDataOp::ProcessAnimSequenceCurves(FIKRetargetCurvesOpBase::FCurveData InCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues InCurveFrameValues, 
+	FIKRetargetCurvesOpBase::FCurveData& OutCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues& OutCurveFrameValues) const
 {
 	Helper.ProcessAnimSequenceCurves(InCurveMetaData, InCurveFrameValues, OutCurveMetaData, OutCurveFrameValues, Settings.bCopyAllSourceCurves);
 }

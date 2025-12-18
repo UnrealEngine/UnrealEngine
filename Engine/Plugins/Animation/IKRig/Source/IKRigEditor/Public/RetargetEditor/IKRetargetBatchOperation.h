@@ -2,9 +2,8 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "EditorAnimUtils.h"
-#include "Retargeter/IKRetargeter.h"
+#include "Retargeter/RetargetOps/RetargetCurvesOp.h"
 
 #include "IKRetargetBatchOperation.generated.h"
 
@@ -185,8 +184,8 @@ private:
 	UE_API void CleanupIfCancelled(const FScopedSlowTask& Progress) const;
 
 	// Set the processed curve data into the target animation sequence
-	UE_API void AddCurveValuesToAnimSequence(USkeleton* InTargetSkeleton, const FIKRetargetOpBase::FCurveData& InCurveMetaData,
-		const FIKRetargetOpBase::FFrameValues& InCurveValuesPerFrame, const FFrameRate& InFrameRate, const TArray<FFrameTime>& InFrameTimes, bool bInShouldTransact, IAnimationDataController& OutTargetSeqController) const;
+	UE_API void AddCurveValuesToAnimSequence(USkeleton* InTargetSkeleton, const FIKRetargetCurvesOpBase::FCurveData& InCurveMetaData,
+		const FIKRetargetCurvesOpBase::FFrameValues& InCurveValuesPerFrame, const FFrameRate& InFrameRate, const TArray<FFrameTime>& InFrameTimes, bool bInShouldTransact, IAnimationDataController& OutTargetSeqController) const;
 
 	
 	// Lists of assets to retarget. Populated from selection during init

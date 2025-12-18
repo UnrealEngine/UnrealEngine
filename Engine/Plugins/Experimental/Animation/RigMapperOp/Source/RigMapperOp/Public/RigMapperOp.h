@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Retargeter/IKRetargetOps.h"
+#include "Retargeter/RetargetOps/RetargetCurvesOp.h"
 #include "Retargeter/RetargetOps/CurveRemapOp.h"
 #include "Animation/AnimCurveTypes.h"
 #include "RigMapperProcessor.h"
@@ -71,8 +72,8 @@ public:
 
 	bool InitializeRigMapping(const TArray<URigMapperDefinition*>& InDefinitions);
 
-	void ProcessAnimSequenceCurves(FIKRetargetOpBase::FCurveData InCurveMetaData, FIKRetargetOpBase::FFrameValues InCurveFrameValues,
-		FIKRetargetOpBase::FCurveData& OutCurveMetaData, FIKRetargetOpBase::FFrameValues& OutCurveFrameValues, bool bCopyAllSourceCurves) const;
+	void ProcessAnimSequenceCurves(FIKRetargetCurvesOpBase::FCurveData InCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues InCurveFrameValues,
+		FIKRetargetCurvesOpBase::FCurveData& OutCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues& OutCurveFrameValues, bool bCopyAllSourceCurves) const;
 
 	void EvaluateRigMapping(const FBlendedCurve& InCurve, FBlendedCurve& OutCurve);
 
@@ -136,7 +137,7 @@ private:
 
 // Single definition RigMapper op with an option to use UserData definitions array
 USTRUCT(BlueprintType, meta = (DisplayName = "Single RigMapper"))
-struct FIKRetargetRigMapperOp : public FIKRetargetOpBase
+struct FIKRetargetRigMapperOp : public FIKRetargetCurvesOpBase
 {
 	GENERATED_BODY()
 	
@@ -180,10 +181,12 @@ public:
 		return FIKRetargetRigMapperOp::StaticStruct();
 	}
 
+	virtual bool IsAbstract() const override { return false; };
+
 	virtual bool IsSingleton() const override { return false; }
 
-	virtual void ProcessAnimSequenceCurves(FIKRetargetOpBase::FCurveData InCurveMetaData, FIKRetargetOpBase::FFrameValues InCurveFrameValues,
-		FIKRetargetOpBase::FCurveData& OutCurveMetaData, FIKRetargetOpBase::FFrameValues& OutCurveFrameValues) const;
+	virtual void ProcessAnimSequenceCurves(FIKRetargetCurvesOpBase::FCurveData InCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues InCurveFrameValues,
+		FIKRetargetCurvesOpBase::FCurveData& OutCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues& OutCurveFrameValues) const override;
 
 	UE_API virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) override;
 
@@ -193,9 +196,6 @@ public:
 
 	UPROPERTY()
 	FIKRetargetRigMapperOpSettings Settings;
-
-	// Cached curves, copied on the game thread in PreUpdate()
-	FBlendedHeapCurve SourceCurves;
 
 protected:
 	TArray<URigMapperDefinition*> GetDefinitionsToLoad(const USkeletalMesh* InTargetMesh);
@@ -224,7 +224,7 @@ public:
 
 // UserData definitions ONLY RigMapper op
 USTRUCT(BlueprintType, meta = (DisplayName = "UserData RigMapper"))
-struct FIKRetargetRigMapperUserDataOp : public FIKRetargetOpBase
+struct FIKRetargetRigMapperUserDataOp : public FIKRetargetCurvesOpBase
 {
 	GENERATED_BODY()
 
@@ -269,17 +269,16 @@ public:
 		return FIKRetargetRigMapperUserDataOp::StaticStruct();
 	}
 
+	virtual bool IsAbstract() const override { return false; };
+
 	virtual bool IsSingleton() const override { return false; }
 
-	virtual void ProcessAnimSequenceCurves(FIKRetargetOpBase::FCurveData InCurveMetaData, FIKRetargetOpBase::FFrameValues InCurveFrameValues,
-		FIKRetargetOpBase::FCurveData& OutCurveMetaData, FIKRetargetOpBase::FFrameValues& OutCurveFrameValues) const;
+	virtual void ProcessAnimSequenceCurves(FIKRetargetCurvesOpBase::FCurveData InCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues InCurveFrameValues,
+		FIKRetargetCurvesOpBase::FCurveData& OutCurveMetaData, FIKRetargetCurvesOpBase::FFrameValues& OutCurveFrameValues) const;
 
 	UE_API virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) override;
 
 	UE_API virtual void AnimGraphEvaluateAnyThread(FPoseContext& Output) override;
-
-	// Cached curves, copied on the game thread in PreUpdate()
-	FBlendedHeapCurve SourceCurves;
 
 	UPROPERTY()
 	FIKRetargetRigMapperUserDataOpSettings Settings;

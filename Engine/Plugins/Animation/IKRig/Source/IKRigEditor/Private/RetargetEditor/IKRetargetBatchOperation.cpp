@@ -536,8 +536,8 @@ void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationCon
 			for (const FInstancedStruct& OpStruct : InOpStack)
 			{
 				const UStruct* StructType = OpStruct.GetScriptStruct();
-				if (StructType && StructType->IsChildOf(FIKRetargetOpBase::StaticStruct()) &&
-					OpStruct.Get<FIKRetargetOpBase>().HasCurveProcessing())
+				if (StructType && StructType->IsChildOf(FIKRetargetCurvesOpBase::StaticStruct()) &&
+					OpStruct.Get<FIKRetargetCurvesOpBase>().HasCurveProcessing())
 				{
 					return false;
 				}
@@ -574,22 +574,22 @@ void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationCon
 		constexpr bool bShouldTransact = false;
 		TargetSeqController.OpenBracket(FText::FromString("Applying Curve Operations"), bShouldTransact);
 
-		FIKRetargetOpBase::FFrameValues InputCurveFrameValues;
-		FIKRetargetOpBase::FCurveData InputCurveMetaData;
+		FIKRetargetCurvesOpBase::FFrameValues InputCurveFrameValues;
+		FIKRetargetCurvesOpBase::FCurveData InputCurveMetaData;
 
 		TArray<FFrameTime> InputFrameTimes;
 		bool bLoadedData = FCurveUtils::LoadCurveValuesFromAnimSequence(SourceSequence, SourceSkeleton, InputCurveMetaData.Names, InputFrameTimes, InputCurveFrameValues, InputCurveMetaData.Flags, InputCurveMetaData.Colors);
 		if (bLoadedData)
 		{
-			FIKRetargetOpBase::FFrameValues OutputCurveFrameValues;
-			FIKRetargetOpBase::FCurveData OutputCurveMetaData;
+			FIKRetargetCurvesOpBase::FFrameValues OutputCurveFrameValues;
+			FIKRetargetCurvesOpBase::FCurveData OutputCurveMetaData;
 
 			for (const FInstancedStruct& OpStruct : InProcessor.GetRetargetOps())
 			{
 				const UStruct* StructType = OpStruct.GetScriptStruct();
-				if (StructType)
+				if (StructType && StructType->IsChildOf(FIKRetargetCurvesOpBase::StaticStruct()))
 				{
-					const FIKRetargetOpBase& Op = OpStruct.Get<FIKRetargetOpBase>();
+					const FIKRetargetCurvesOpBase& Op = OpStruct.Get<FIKRetargetCurvesOpBase>();
 					if (Op.IsEnabled())
 					{
 						Op.ProcessAnimSequenceCurves(InputCurveMetaData, InputCurveFrameValues, OutputCurveMetaData, OutputCurveFrameValues);
@@ -604,7 +604,7 @@ void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationCon
 			// set the output values and metadata into the anim sequence
 			// note that outputs are contained in the Input data variables since they are moved there after each operation
 			const FFrameRate InputFrameRate = FCurveUtils::GetAnimSequenceRate(SourceSequence);
-			AddCurveValuesToAnimSequence(SourceSkeleton, InputCurveMetaData, InputCurveFrameValues, InputFrameRate, InputFrameTimes, bShouldTransact, TargetSeqController);
+			AddCurveValuesToAnimSequence(TargetSkeleton, InputCurveMetaData, InputCurveFrameValues, InputFrameRate, InputFrameTimes, bShouldTransact, TargetSeqController);
 		}
 			
 		if(!bLoadedData)
@@ -617,7 +617,7 @@ void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationCon
 }
 
 
-void UIKRetargetBatchOperation::AddCurveValuesToAnimSequence(USkeleton* InTargetSkeleton, const FIKRetargetOpBase::FCurveData& InCurveMetaData, const FIKRetargetOpBase::FFrameValues& InCurveValuesPerFrame, 
+void UIKRetargetBatchOperation::AddCurveValuesToAnimSequence(USkeleton* InTargetSkeleton, const FIKRetargetCurvesOpBase::FCurveData& InCurveMetaData, const FIKRetargetCurvesOpBase::FFrameValues& InCurveValuesPerFrame,
 	const FFrameRate& InFrameRate, const TArray<FFrameTime> & InFrameTimes, bool bInShouldTransact, IAnimationDataController& OutTargetSeqController) const
 {
 	// remove existing float curves, as we will replace them all

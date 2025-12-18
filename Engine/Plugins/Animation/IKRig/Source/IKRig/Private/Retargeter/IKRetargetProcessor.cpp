@@ -13,6 +13,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Retargeter/RetargetOps/CopyBasePoseOp.h"
 #include "Retargeter/RetargetOps/ScaleSourceOp.h"
+#include "Retargeter/RetargetOps/RetargetCurvesOp.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetProcessor)
 
@@ -1676,10 +1677,17 @@ void FIKRetargetProcessor::OnAnimGraphEvaluateAnyThread(FPoseContext& Output)
 	bool bFirstCurveOp = true;
 	for (FInstancedStruct& OpStruct : OpStack)
 	{
+		const UStruct* StructType = OpStruct.GetScriptStruct();
 		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
-		Op.SetTakeInputCurvesFromSourceAnimInstance(bFirstCurveOp);
+		bool bHasCurveProcessing = false;
+		if (StructType && StructType->IsChildOf(FIKRetargetCurvesOpBase::StaticStruct()))
+		{
+			FIKRetargetCurvesOpBase& CurveOp = OpStruct.GetMutable<FIKRetargetCurvesOpBase>();
+			CurveOp.SetTakeInputCurvesFromSourceAnimInstance(bFirstCurveOp);
+			bHasCurveProcessing = CurveOp.IsEnabled() && CurveOp.HasCurveProcessing();
+		}
 		Op.AnimGraphEvaluateAnyThread(Output);
-		if (Op.IsEnabled() && Op.HasCurveProcessing())
+		if (bHasCurveProcessing)
 		{
 			bFirstCurveOp = false;
 		}
