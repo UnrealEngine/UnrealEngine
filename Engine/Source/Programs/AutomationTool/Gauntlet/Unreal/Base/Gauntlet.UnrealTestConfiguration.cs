@@ -17,6 +17,7 @@ namespace Gauntlet
 		private Dictionary<string, object> Params;
 		private HashSet<string> NonOptionParams;
 
+		public static readonly Regex CommandLineRegex = new Regex("(?:\"[^\"]*\"|[^\\s\"])+", RegexOptions.Compiled);
 		public static readonly Regex CommandlineOptionRegex = new Regex(@"-(?<option>-?[\w\d.:!\[\]\/\\?-]+)(=(?<value>(""(?:(?:\\""|[^""])+)"")|(?:\S+)))?", RegexOptions.Compiled);
 
 		// Give external people read-only access
@@ -323,6 +324,11 @@ namespace Gauntlet
 				FinalCommandline = string.Format("{0} {1}", FinalCommandline, AdditionalExplicitCommandLineArgs);
 			}
 			return FinalCommandline;
+		}
+
+		public static List<string> GetArgumentList(string Args)
+		{
+			return CommandLineRegex.Matches(Args).Select(Match => Match.Value).ToList();
 		}
 	}
 
