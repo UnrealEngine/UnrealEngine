@@ -44,6 +44,10 @@ public:
 	/** Gets the name identifier of the view. */
 	virtual const FName& GetToolViewNameID() const;
 
+	//~ Begin SWidget interface
+	virtual void OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent) override;
+	//~ End SWidget interface
+
 protected:
 	/** Gets the Tool this view is based on. */
 	virtual UInteractiveTool* GetTool() const { return Tool.Get(); }
@@ -218,8 +222,11 @@ protected:
 	/** Returns the visibility of a property. */
 	virtual EVisibility GetPropertyVisibility(FProperty* Property, void* PropertyContainerPtr) const;
 	
-	/** Returns whether the property is enabled */
+	/** Returns whether the property is enabled. */
 	virtual bool IsPropertyEnabled(FProperty* Property, void* PropertyContainerPtr) const;
+
+	/** Cancels any outstanding property change transaction. */
+	void CancelOutstandingTransaction();
 
 	/** Unique pointer to the property change transaction. */
 	TUniquePtr<FScopedTransaction> PropertyChangeTransaction;

@@ -2,6 +2,7 @@
 
 #include "SMetaHumanCharacterEditorToolView.h"
 
+#include "Editor.h"
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h" 
 #include "InteractiveTool.h"
@@ -10,7 +11,6 @@
 #include "MetaHumanCharacterEditorLog.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
-#include "Styling/StyleColors.h"
 #include "Styling/StyleColors.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 #include "UI/Widgets/SUVColorPicker.h"
@@ -76,6 +76,19 @@ void SMetaHumanCharacterEditorToolView::SetScrollOffset(float NewScrollOffset)
 const FName& SMetaHumanCharacterEditorToolView::GetToolViewNameID() const
 {
 	return UE::MetaHuman::Private::ToolViewNameID;
+}
+
+void SMetaHumanCharacterEditorToolView::OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent)
+{
+	SCompoundWidget::OnFocusChanging(PreviousFocusPath, NewWidgetPath, InFocusEvent);
+
+	/* Needed to avoid leaving a property-change FScopedTransaction open when a property widget loses focus.
+	Some widgets (e.g., SNumericEntryBox) commit values through different input paths and timings,
+	so we defer the check to the next tick and cancel any still-outstanding transaction. */
+	if(PropertyChangeTransaction.IsValid() && PropertyChangeTransaction->IsOutstanding())
+	{
+		GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateSP(this, &SMetaHumanCharacterEditorToolView::CancelOutstandingTransaction));
+	}
 }
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyNumericEntry(FProperty* InProperty, void* PropertyContainerPtr, const FString& InLabelOverride, const int32 InFractionalDigits)
@@ -762,6 +775,11 @@ void SMetaHumanCharacterEditorToolView::OnIntPropertyValueChanged(int32 Value, b
 	const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property);
 	if (ToolProperties && NumericProperty && PropertyContainerPtr)
 	{
+		if(bIsInteractive && !PropertyChangeTransaction.IsValid())
+		{
+			OnPreEditChangeProperty(Property, Property->GetName());
+		}
+
 		const TOptional<int32> MinValue = GetIntPropertyMinValue(Property);
 		const TOptional<int32> MaxValue = GetIntPropertyMaxValue(Property);
 
@@ -788,6 +806,11 @@ void SMetaHumanCharacterEditorToolView::OnFloatPropertyValueChanged(const float 
 	const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property);
 	if (ToolProperties && NumericProperty && PropertyContainerPtr)
 	{
+		if (bIsInteractive && !PropertyChangeTransaction.IsValid())
+		{
+			OnPreEditChangeProperty(Property, Property->GetName());
+		}
+
 		const TOptional<float> MinValue = GetFloatPropertyMinValue(Property);
 		const TOptional<float> MaxValue = GetFloatPropertyMaxValue(Property);
 		float ClampedValue = Value;
@@ -834,7 +857,8 @@ void SMetaHumanCharacterEditorToolView::OnFloatPropertyNormalizedValueChanged(fl
 
 void SMetaHumanCharacterEditorToolView::OnFloatPropertyValueCommited(const float Value, ETextCommit::Type Type, FProperty* Property, void* PropertyContainerPtr)
 {
-	OnFloatPropertyValueChanged(Value, /*bIsInteractive*/false, Property, PropertyContainerPtr);
+	const bool bIsInteractive = false;
+	OnFloatPropertyValueChanged(Value, bIsInteractive, Property, PropertyContainerPtr);
 }
 
 void SMetaHumanCharacterEditorToolView::OnFloatPropertyNormalizedValueCommited(float InValue, ETextCommit::Type InType, float InMinValue, float InMaxValue, FProperty* InProperty, void* InPropertyContainerPtr)
@@ -911,6 +935,15 @@ EVisibility SMetaHumanCharacterEditorToolView::GetPropertyVisibility(FProperty* 
 bool SMetaHumanCharacterEditorToolView::IsPropertyEnabled(FProperty* Property, void* PropertyContainerPtr) const
 {
 	return true;
+}
+
+void SMetaHumanCharacterEditorToolView::CancelOutstandingTransaction()
+{
+	if (PropertyChangeTransaction.IsValid() && PropertyChangeTransaction->IsOutstanding())
+	{
+		PropertyChangeTransaction->Cancel();
+		PropertyChangeTransaction.Reset();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
