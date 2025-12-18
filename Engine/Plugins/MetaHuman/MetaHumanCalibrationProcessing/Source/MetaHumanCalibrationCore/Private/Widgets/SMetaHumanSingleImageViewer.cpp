@@ -2,7 +2,32 @@
 
 #include "Widgets/SMetaHumanSingleImageViewer.h"
 
+#include "Utils/MetaHumanCalibrationUtils.h"
 #include "ImageUtils.h"
+
+namespace UE::MetaHuman::Private
+{
+
+TOptional<FImage> GetImage(const FString& InFullImagePath)
+{
+	FImage Image;
+
+	bool bSuccess = FImageUtils::LoadImage(*InFullImagePath, Image);
+	if (!bSuccess)
+	{
+		return {};
+	}
+	
+	// Converting to UE texture required format (BGRA8)
+	if (Image.Format != ERawImageFormat::BGRA8)
+	{
+		Image.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+	}
+
+	return Image;
+}
+
+}
 
 void SMetaHumanCalibrationSingleImageViewer::Construct(const FArguments& InArgs)
 {
@@ -43,7 +68,13 @@ void SMetaHumanCalibrationSingleImageViewer::ShowImage(int32 InImageIndex)
 		CameraImageTexture = nullptr;
 	}
 
-	CameraImageTexture.Reset(FImageUtils::ImportFileAsTexture2D(Images[InImageIndex]));
+	TOptional<FImage> MaybeImage = UE::MetaHuman::Private::GetImage(Images[InImageIndex]);
+	if (!MaybeImage.IsSet())
+	{
+		return;
+	}
+
+	CameraImageTexture.Reset(FImageUtils::CreateTexture2DFromImage(MaybeImage.GetValue()));
 
 	CameraImageViewerBrush.SetResourceObject(CameraImageTexture.Get());
 	CameraImageViewerBrush.SetImageSize(FVector2D(CameraImageTexture->GetSizeX(), CameraImageTexture->GetSizeY()));
