@@ -164,7 +164,7 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors_Impl()
 			UE_LOG(
 				LogGameInput,
 				Warning,
-				TEXT("A raw game input device (%s) was connected but will not be processed because it does not have an explict device configuration"),
+				TEXT("A raw game input device (%s) was connected but will not be processed because it does not have an explicit device configuration"),
 				*UE::GameInput::LexToString(Device));
 		}
 	}
