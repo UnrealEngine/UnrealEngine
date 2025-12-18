@@ -44,28 +44,66 @@ void FInterchangeOpenVDBImportModule::StartupModule()
 		}
 
 		// Scene import pipeline stacks
-		FInterchangeImportSettings& SceneImportSettings = ProjectSettings->SceneImportSettings;
-		FInterchangePipelineStack& PipelineStack = SceneImportSettings.PipelineStacks[TEXT("Scene")];
-		PipelineStack.PerTranslatorPipelines.Add(TranslatorPipelines);
-
-		// Asset import pipeline stacks
-		FInterchangeContentImportSettings& AssetImportSettings = ProjectSettings->ContentImportSettings;
-		FInterchangePipelineStack& AssetStack = AssetImportSettings.PipelineStacks[TEXT("Assets")];
-		AssetStack.PerTranslatorPipelines.Add(TranslatorPipelines);
-		FInterchangePipelineStack& TextureStack = AssetImportSettings.PipelineStacks[TEXT("Textures")];
-		TextureStack.PerTranslatorPipelines.Add(TranslatorPipelines);
-
-		// Asset import show dialog override (otherwise it doesn't show the import options dialog as OpenVDBs are Texture type assets)
 		{
-			FInterchangeDialogOverride& DialogOverrides = AssetImportSettings.ShowImportDialogOverride.FindOrAdd(
-				EInterchangeTranslatorAssetType::Textures
-			);
+			FInterchangeImportSettings& SceneImportSettings = ProjectSettings->SceneImportSettings;
+			const FName DefaultPipelineStack = SceneImportSettings.DefaultPipelineStack;
 
-			FInterchangePerTranslatorDialogOverride ImportDialogOverride;
-			ImportDialogOverride.Translator = TranslatorClassPath;
-			ImportDialogOverride.bShowImportDialog = true;
-			ImportDialogOverride.bShowReimportDialog = true;
-			DialogOverrides.PerTranslatorImportDialogOverride.Add(ImportDialogOverride);
+			if (SceneImportSettings.PipelineStacks.Contains(DefaultPipelineStack))
+			{
+				FInterchangePipelineStack& PipelineStack = SceneImportSettings.PipelineStacks[DefaultPipelineStack];
+				PipelineStack.PerTranslatorPipelines.Add(TranslatorPipelines);
+
+				UE_LOG(LogInterchangeOpenVDBImport, Log, TEXT("InterchangeOpenVDB's pipelines added to default Scene pipeline stack, %s"), *DefaultPipelineStack.ToString());
+			}
+			else
+			{
+				UE_LOG(LogInterchangeOpenVDBImport, Warning, TEXT("Cannot find Interchange default Scene's stack to add pipelines. InterchangeOpenVDB level import may not work properly."));
+			}
+		}
+
+		// Asset and Texture import pipeline stacks
+		{
+			FInterchangeContentImportSettings& AssetImportSettings = ProjectSettings->ContentImportSettings;
+
+			const FName DefaultPipelineStack = AssetImportSettings.DefaultPipelineStack;
+			if (AssetImportSettings.PipelineStacks.Contains(DefaultPipelineStack))
+			{
+				FInterchangePipelineStack& AssetStack = AssetImportSettings.PipelineStacks[DefaultPipelineStack];
+				AssetStack.PerTranslatorPipelines.Add(TranslatorPipelines);
+
+				UE_LOG(LogInterchangeOpenVDBImport, Log, TEXT("InterchangeOpenVDB's pipelines added to default Asset pipeline stack, %s"), *DefaultPipelineStack.ToString());
+			}
+			else
+			{
+				UE_LOG(LogInterchangeOpenVDBImport, Warning, TEXT("Cannot find Interchange default Asset's stack to add pipelines. InterchangeOpenVDB asset import may not work properly."));
+			}
+
+			if (AssetImportSettings.DefaultPipelineStackOverride.Contains(EInterchangeTranslatorAssetType::Textures))
+			{
+				const FName DefaultTextureStack = AssetImportSettings.DefaultPipelineStackOverride[EInterchangeTranslatorAssetType::Textures];
+				if (AssetImportSettings.PipelineStacks.Contains(DefaultTextureStack))
+				{
+					FInterchangePipelineStack& TextureStack = AssetImportSettings.PipelineStacks[DefaultTextureStack];
+					TextureStack.PerTranslatorPipelines.Add(TranslatorPipelines);
+
+					// Asset import show dialog override (otherwise it doesn't show the import options dialog as OpenVDBs are Texture type assets)
+					{
+						FInterchangeDialogOverride& DialogOverrides = AssetImportSettings.ShowImportDialogOverride.FindOrAdd(
+							EInterchangeTranslatorAssetType::Textures
+						);
+
+						FInterchangePerTranslatorDialogOverride ImportDialogOverride;
+						ImportDialogOverride.Translator = TranslatorClassPath;
+						ImportDialogOverride.bShowImportDialog = true;
+						ImportDialogOverride.bShowReimportDialog = true;
+						DialogOverrides.PerTranslatorImportDialogOverride.Add(ImportDialogOverride);
+					}
+				}
+				else
+				{
+					UE_LOG(LogInterchangeOpenVDBImport, Warning, TEXT("Cannot find Interchange default Textures's stack to add pipelines. InterchangeOpenVDB Texture import may not work properly."));
+				}
+			}
 		}
 #endif
 	};

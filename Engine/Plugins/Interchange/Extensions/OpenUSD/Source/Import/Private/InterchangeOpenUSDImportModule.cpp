@@ -10,6 +10,8 @@
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogInterchangeUSDModule, Log, All);
+
 void FInterchangeOpenUSDImportModule::StartupModule()
 {
 	using namespace UE::Interchange;
@@ -40,28 +42,48 @@ void FInterchangeOpenUSDImportModule::StartupModule()
 
 		// Asset import pipelines
 		{
-			FInterchangeTranslatorPipelines TranslatorPipelines;
-			TranslatorPipelines.Translator = TranslatorClassPath;
-			TranslatorPipelines.Pipelines.Add(FSoftObjectPath(TEXT("/InterchangeOpenUSD/Pipelines/DefaultUSDAssetsPipeline.DefaultUSDAssetsPipeline")));
-			TranslatorPipelines.Pipelines.Add(FSoftObjectPath(TEXT("/InterchangeOpenUSD/Pipelines/DefaultUSDPipelineAssetImport.DefaultUSDPipelineAssetImport")));
-			TranslatorPipelines.Pipelines.Add(FSoftObjectPath(TEXT("/Interchange/Pipelines/DefaultMaterialXPipeline.DefaultMaterialXPipeline")));
-			TranslatorPipelines.Pipelines.Add(FSoftObjectPath(TEXT("/Interchange/Pipelines/DefaultAudioPipeline.DefaultAudioPipeline")));
+			const FName DefaultPipelineStack = AssetImportSettings.DefaultPipelineStack;
+			if (AssetImportSettings.PipelineStacks.Contains(DefaultPipelineStack))
+			{
+				FInterchangeTranslatorPipelines TranslatorPipelines;
+				TranslatorPipelines.Translator = TranslatorClassPath;
+				TranslatorPipelines.Pipelines.Add(FSoftObjectPath(TEXT("/InterchangeOpenUSD/Pipelines/DefaultUSDAssetsPipeline.DefaultUSDAssetsPipeline")));
+				TranslatorPipelines.Pipelines.Add(FSoftObjectPath(TEXT("/InterchangeOpenUSD/Pipelines/DefaultUSDPipelineAssetImport.DefaultUSDPipelineAssetImport")));
+				TranslatorPipelines.Pipelines.Add(FSoftObjectPath(TEXT("/Interchange/Pipelines/DefaultMaterialXPipeline.DefaultMaterialXPipeline")));
+				TranslatorPipelines.Pipelines.Add(FSoftObjectPath(TEXT("/Interchange/Pipelines/DefaultAudioPipeline.DefaultAudioPipeline")));
 
-			FInterchangePipelineStack& PipelineStack = AssetImportSettings.PipelineStacks[TEXT("Assets")];
-			PipelineStack.PerTranslatorPipelines.Add(TranslatorPipelines);
+				FInterchangePipelineStack& PipelineStack = AssetImportSettings.PipelineStacks[DefaultPipelineStack];
+				PipelineStack.PerTranslatorPipelines.Add(TranslatorPipelines);
+				
+				UE_LOG(LogInterchangeUSDModule, Log, TEXT("InterchangeUSD's pipelines added to default Asset pipeline stack, %s"), *DefaultPipelineStack.ToString());
+			}
+			else
+			{
+				UE_LOG(LogInterchangeUSDModule, Warning, TEXT("Cannot find Interchange default Asset's stack to add pipelines. InterchangeUSD asset import may not work properly."));
+			}
 		}
 
 		// Scene import pipelines
 		{
-			FInterchangeTranslatorPipelines TranslatorPipelines;
-			TranslatorPipelines.Translator = TranslatorClassPath;
-			TranslatorPipelines.Pipelines.Add(FSoftObjectPath(TEXT("/InterchangeOpenUSD/Pipelines/DefaultUSDSceneAssetsPipeline.DefaultUSDSceneAssetsPipeline")));
-			TranslatorPipelines.Pipelines.Add(FSoftObjectPath(TEXT("/InterchangeOpenUSD/Pipelines/DefaultUSDSceneLevelPipeline.DefaultUSDSceneLevelPipeline")));
-			TranslatorPipelines.Pipelines.Add(FSoftObjectPath(TEXT("/InterchangeOpenUSD/Pipelines/DefaultUSDPipeline.DefaultUSDPipeline")));
-			TranslatorPipelines.Pipelines.Add(FSoftObjectPath(TEXT("/Interchange/Pipelines/DefaultMaterialXPipeline.DefaultMaterialXPipeline")));
+			const FName DefaultPipelineStack = SceneImportSettings.DefaultPipelineStack;
+			if (SceneImportSettings.PipelineStacks.Contains(DefaultPipelineStack))
+			{
+				FInterchangeTranslatorPipelines TranslatorPipelines;
+				TranslatorPipelines.Translator = TranslatorClassPath;
+				TranslatorPipelines.Pipelines.Add(FSoftObjectPath(TEXT("/InterchangeOpenUSD/Pipelines/DefaultUSDSceneAssetsPipeline.DefaultUSDSceneAssetsPipeline")));
+				TranslatorPipelines.Pipelines.Add(FSoftObjectPath(TEXT("/InterchangeOpenUSD/Pipelines/DefaultUSDSceneLevelPipeline.DefaultUSDSceneLevelPipeline")));
+				TranslatorPipelines.Pipelines.Add(FSoftObjectPath(TEXT("/InterchangeOpenUSD/Pipelines/DefaultUSDPipeline.DefaultUSDPipeline")));
+				TranslatorPipelines.Pipelines.Add(FSoftObjectPath(TEXT("/Interchange/Pipelines/DefaultMaterialXPipeline.DefaultMaterialXPipeline")));
 
-			FInterchangePipelineStack& PipelineStack = SceneImportSettings.PipelineStacks[TEXT("Scene")];
-			PipelineStack.PerTranslatorPipelines.Add(TranslatorPipelines);
+				FInterchangePipelineStack& PipelineStack = SceneImportSettings.PipelineStacks[DefaultPipelineStack];
+				PipelineStack.PerTranslatorPipelines.Add(TranslatorPipelines);
+
+				UE_LOG(LogInterchangeUSDModule, Log, TEXT("InterchangeUSD's pipelines added to default Scene pipeline stack, %s"), *DefaultPipelineStack.ToString());
+			}
+			else
+			{
+				UE_LOG(LogInterchangeUSDModule, Warning, TEXT("Cannot find Interchange default Scene's stack to add pipelines. InterchangeUSD level import may not work properly."));
+			}
 		}
 
 		// Asset import dialog overrides (we want to show the import and reimport dialog for all USD imports, of all asset types)

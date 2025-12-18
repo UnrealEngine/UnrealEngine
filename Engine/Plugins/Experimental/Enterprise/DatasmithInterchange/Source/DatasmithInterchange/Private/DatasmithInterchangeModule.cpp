@@ -80,14 +80,36 @@ public:
 		TranslatorPipeplines.Pipelines.Add(FSoftObjectPath(TEXT("/DatasmithInterchange/InterchangeDatasmithDefault.InterchangeDatasmithDefault")));
 		{
 			FInterchangeImportSettings& ImportSettings = FInterchangeProjectSettingsUtils::GetMutableDefaultImportSettings(false);
-			FInterchangePipelineStack& PipelineStack = ImportSettings.PipelineStacks[TEXT("Assets")];
-			PipelineStack.PerTranslatorPipelines.Add(TranslatorPipeplines);
+
+			const FName DefaultPipelineStack = ImportSettings.DefaultPipelineStack;
+			if (ImportSettings.PipelineStacks.Contains(DefaultPipelineStack))
+			{
+				FInterchangePipelineStack& PipelineStack = ImportSettings.PipelineStacks[DefaultPipelineStack];
+				PipelineStack.PerTranslatorPipelines.Add(TranslatorPipeplines);
+
+				UE_LOG(LogInterchangeDatasmith, Log, TEXT("InterchangeDatasmith's pipelines added to default Asset pipeline stack, %s"), *DefaultPipelineStack.ToString());
+			}
+			else
+			{
+				UE_LOG(LogInterchangeDatasmith, Warning, TEXT("Cannot find Interchange default Asset's stack to add pipelines. InterchangeDatasmith asset import may not work properly."));
+			}
 		}
 
 		{
 			FInterchangeImportSettings& ImportSettings = FInterchangeProjectSettingsUtils::GetMutableDefaultImportSettings(true);
-			FInterchangePipelineStack& PipelineStack = ImportSettings.PipelineStacks[TEXT("Scene")];
-			PipelineStack.PerTranslatorPipelines.Add(TranslatorPipeplines);
+
+			const FName DefaultPipelineStack = ImportSettings.DefaultPipelineStack;
+			if (ImportSettings.PipelineStacks.Contains(DefaultPipelineStack))
+			{
+				FInterchangePipelineStack& PipelineStack = ImportSettings.PipelineStacks[DefaultPipelineStack];
+				PipelineStack.PerTranslatorPipelines.Add(TranslatorPipeplines);
+
+				UE_LOG(LogInterchangeDatasmith, Log, TEXT("InterchangeDatasmith's pipelines added to default Scene pipeline stack, %s"), *DefaultPipelineStack.ToString());
+			}
+			else
+			{
+				UE_LOG(LogInterchangeDatasmith, Warning, TEXT("Cannot find Interchange default Scene's stack to add pipelines. InterchangeDatasmith level import may not work properly."));
+			}
 		}
 
 		FDatasmithReferenceMaterialManager::Create();
