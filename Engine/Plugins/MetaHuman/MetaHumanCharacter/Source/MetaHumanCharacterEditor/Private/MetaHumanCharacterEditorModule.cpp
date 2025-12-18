@@ -37,6 +37,7 @@
 #include "Tools/Customizations/MetaHumanCharacterImportBodyTemplatePropertiesCustomization.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewportToolBar.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "HAL/FileManager.h"
 
 DEFINE_LOG_CATEGORY(LogMetaHumanCharacterEditor)
 
@@ -104,8 +105,35 @@ bool FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled()
 {
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME);
 	const FString MetaHumanContentFolderPath = Plugin->GetContentDir() + TEXT("/Optional");
+	const FString MetaHumanBodyTexturesFolderPath = MetaHumanContentFolderPath / TEXT("BodyTextures");
+	IFileManager& FileManager = IFileManager::Get();
 
-	return FPaths::DirectoryExists(MetaHumanContentFolderPath);
+	// Perform a series of checks on folders and files in the Optional folder that are more likely to cause editor issues when not present 
+
+	if (!FPaths::DirectoryExists(MetaHumanContentFolderPath)
+		|| !FPaths::DirectoryExists(MetaHumanBodyTexturesFolderPath))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "MetaHuman Optional Content folder not found. MetaHuman Creator plugin initialized with limited features.");
+		return false;
+	}
+
+	TArray<FString> FoundFiles;
+	FileManager.FindFilesRecursive(FoundFiles, *MetaHumanContentFolderPath, TEXT("*.ar"), /*Files=*/true, /*Directories=*/false);
+	if (FoundFiles.IsEmpty())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "MetaHuman textures synthesis model data not found. Skin editing in the MetaHuman Creator plugin will not function correctly.");
+		return false;
+	}
+
+	FoundFiles.Reset();
+	FileManager.FindFiles(FoundFiles, *MetaHumanBodyTexturesFolderPath, TEXT("*.uasset"));
+	if (FoundFiles.IsEmpty())
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "MetaHuman default textures for body skeletal meshes not found. Skin editing in the MetaHuman Creator plugin will not function correctly.");
+		return false;
+	}
+
+	return true;
 }
 
 void FMetaHumanCharacterEditorModule::StartupModule()
