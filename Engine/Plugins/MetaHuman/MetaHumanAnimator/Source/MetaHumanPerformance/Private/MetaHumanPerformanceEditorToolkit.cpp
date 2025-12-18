@@ -1566,7 +1566,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleSequencerMovieSceneDataChanged(EM
 		HandleFrameRangeChanged(Performance->StartFrameToProcess, Performance->EndFrameToProcess);
 
 		// change the head movement reference frame if this is now outside the valid range.
-		uint32 HeadMovementReferenceFrame = FMath::Clamp(Performance->HeadMovementReferenceFrame, Performance->StartFrameToProcess, Performance->EndFrameToProcess);
+		uint32 HeadMovementReferenceFrame = FMath::Clamp(Performance->HeadMovementReferenceFrame, Performance->StartFrameToProcess, Performance->EndFrameToProcess - 1);
 		if (HeadMovementReferenceFrame != Performance->HeadMovementReferenceFrame)
 		{
 			Performance->HeadMovementReferenceFrame = HeadMovementReferenceFrame;
@@ -1574,7 +1574,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleSequencerMovieSceneDataChanged(EM
 		}
 
 		// change the neutral pose calibration frame if this is now outside the valid range.
-		uint32 NeutralPoseCalibrationFrame = FMath::Clamp(Performance->NeutralPoseCalibrationFrame, Performance->StartFrameToProcess, Performance->EndFrameToProcess);
+		uint32 NeutralPoseCalibrationFrame = FMath::Clamp(Performance->NeutralPoseCalibrationFrame, Performance->StartFrameToProcess, Performance->EndFrameToProcess - 1);
 		if (NeutralPoseCalibrationFrame != Performance->NeutralPoseCalibrationFrame)
 		{
 			Performance->NeutralPoseCalibrationFrame = NeutralPoseCalibrationFrame;
