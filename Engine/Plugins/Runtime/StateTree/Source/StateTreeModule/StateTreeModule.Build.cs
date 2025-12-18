@@ -2,7 +2,58 @@
 
 namespace UnrealBuildTool.Rules
 {
-	public class StateTreeModule : ModuleRules
+	public class StateTreeModuleBase : ModuleRules
+	{
+		public StateTreeModuleBase(ReadOnlyTargetRules Target) : base(Target)
+		{ }
+
+		/// <summary>
+		/// Returns true if the StateTree trace recording is supported by the provided target
+		/// </summary>
+		protected bool IsStateTreeTraceRecordingSupported(ReadOnlyTargetRules target)
+		{
+			// Allow debugger traces on all non-shipping desktop targets and shipping editors (UEFN)
+			return (Target.Configuration != UnrealTargetConfiguration.Shipping || Target.bBuildEditor);
+		}
+
+		/// <summary>
+		/// Returns true if the StateTreeDebugger (trace analysis) is supported by the provided target
+		/// </summary>
+		protected bool IsStateTreeDebuggerSupported(ReadOnlyTargetRules target)
+		{
+			// Allow debugger trace analysis on non-game targets on desktop platforms
+			// (consoles don't have TraceAnalysis support and RewindDebuggerInterface is only available on Editor and Program targets)
+			return IsStateTreeTraceRecordingSupported(target)
+				&& (Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop)
+				&& (Target.Type == TargetType.Editor || Target.Type == TargetType.Program));
+		}
+		
+		/// <summary>
+		/// Setup this module for StateTree debugging support (i.e., Trace recording and Trace analysis)
+		/// </summary>
+		public void SetupStateTreeDebuggingSupport(ReadOnlyTargetRules target)
+		{
+			if (IsStateTreeTraceRecordingSupported(target))
+			{
+				PublicDefinitions.Add("WITH_STATETREE_TRACE=1");
+			}
+			else
+			{
+				PublicDefinitions.Add("WITH_STATETREE_TRACE=0");
+			}
+
+			if (IsStateTreeDebuggerSupported(target))
+			{
+				PublicDefinitions.Add("WITH_STATETREE_TRACE_DEBUGGER=1");
+			}
+			else
+			{
+				PublicDefinitions.Add("WITH_STATETREE_TRACE_DEBUGGER=0");
+			}
+		}
+	}
+
+	public class StateTreeModule : StateTreeModuleBase
 	{
 		public StateTreeModule(ReadOnlyTargetRules Target) : base(Target)
 		{
@@ -52,38 +103,33 @@ namespace UnrealBuildTool.Rules
 				);
 			}
 
-			// Allow debugger traces on all non-shipping targets and shipping editors (UEFN)
-			if (Target.Configuration != UnrealTargetConfiguration.Shipping || Target.bBuildEditor)
+			SetupStateTreeDebuggingSupport(Target);
+
+			if (IsStateTreeTraceRecordingSupported(Target))
 			{
-				PublicDefinitions.Add("WITH_STATETREE_TRACE=1");
 				PublicDependencyModuleNames.AddRange(
 					new []
 					{
 						"TraceLog"
 					}
 				);
-				
-				// Allow debugger trace analysis on desktop platforms
-				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop))
-				{
-					PublicDefinitions.Add("WITH_STATETREE_TRACE_DEBUGGER=1");
-					PublicDependencyModuleNames.AddRange(
-						new []
-						{
+			}
+
+			if (IsStateTreeDebuggerSupported(Target))
+			{
+				PublicDefinitions.Add("WITH_STATETREE_TRACE_DEBUGGER=1");
+				PublicDependencyModuleNames.AddRange(
+					new[]
+					{
 							"TraceServices",
 							"TraceAnalysis"
-						}
-					);
-				}
-				else
-				{
-					PublicDefinitions.Add("WITH_STATETREE_TRACE_DEBUGGER=0");
-				}
-			}
-			else
-			{
-				PublicDefinitions.Add("WITH_STATETREE_TRACE=0");
-				PublicDefinitions.Add("WITH_STATETREE_TRACE_DEBUGGER=0");
+					});
+
+				PrivateDependencyModuleNames.AddRange(
+					new[]
+					{
+							"RewindDebuggerInterface"
+					});
 			}
 		}
 	}

@@ -7,6 +7,7 @@
 #include "Debugger/StateTreeTraceProvider.h"
 #include "Debugger/StateTreeTraceTypes.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
+#include "IRewindDebugger.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "StateTreeDelegates.h"
@@ -171,10 +172,20 @@ void FStateTreeDebugger::StopSessionAnalysis()
 		{
 			SyncToCurrentSessionDuration();
 		}
-		AnalysisSession->Stop(/*WaitOnAnalysis*/true);
+
+		// We are not responsible of the external analysis so we simply release it, otherwise we stop it.
+		if (bIsExternalSessionAnalysis)
+		{
+			AnalysisSession = nullptr;
+		}
+		else
+		{
+			AnalysisSession->Stop(/*WaitOnAnalysis*/true);
+		}
 	}
 
 	CurrentFrameStateTreeAsset.Reset();
+	bIsExternalSessionAnalysis = false;
 	bSessionAnalysisActive = false;
 	bSessionAnalysisPaused = false;
 	LastProcessedRecordedWorldTime = 0;
@@ -323,6 +334,21 @@ void FStateTreeDebugger::RequestAnalysisOfLatestTrace()
 
 bool FStateTreeDebugger::TryStartNewLiveSessionAnalysis(const float RetryPollingDuration)
 {
+	// RewindDebugger manages its session analysis without using the unreal insights module
+	//  so we need to use its analysis session first.
+	if (const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance())
+	{
+		if (const TSharedPtr<const TraceServices::IAnalysisSession> ExternalSession = RewindDebugger->GetAnalysisSessionAsShared())
+		{
+			AnalysisSession = ExternalSession;
+			bIsExternalSessionAnalysis = true;
+			bSessionAnalysisActive = true;
+			AnalysisDuration = 0;
+			LastTraceReadTime = 0;
+			return true;
+		}
+	}
+
 	TArray<FTraceDescriptor> Traces;
 	GetLiveTraces(Traces);
 

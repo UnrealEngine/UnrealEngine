@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -506,6 +506,9 @@ private:
 
 	/** List of new instances discovered by processing event in the analysis session. */
 	TArray<FStateTreeInstanceDebugId> NewInstances;
+
+	/** Indicates whether the analysis session is controlled by an external system, and we don't control its lifetime. */
+	bool bIsExternalSessionAnalysis = false;
 
 	/**
 	 * Indicates whether the analysis session is valid and active.
