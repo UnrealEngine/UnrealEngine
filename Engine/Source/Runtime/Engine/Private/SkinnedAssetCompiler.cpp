@@ -416,18 +416,10 @@ void FSkinnedAssetCompilingManager::FinishCompilation(TArrayView<USkinnedAsset* 
 			{
 				PendingSkinnedAssets.AddUnique(SkinnedAsset);
 			}
-
-			if (SkinnedAssetsWithPendingDependencies.Contains(SkinnedAsset))
+			else if (SkinnedAssetsWithPendingDependencies.Contains(SkinnedAsset))
 			{
-				// Add it to the next wave of meshes to finish, add its dependencies to the pending list
+				// Add it to the next wave of meshes to finish
 				NextPendingSkinnedAssets.AddUnique(SkinnedAsset);
-				for (USkinnedAsset* Dependency : SkinnedAsset->GetSkinnedAssetDependencies())
-				{
-					if (RegisteredSkinnedAsset.Contains(Dependency))
-					{
-						PendingSkinnedAssets.AddUnique(Dependency);
-					}
-				}
 			}
 
 			if (Options.bIncludeDependentAssets)
@@ -438,11 +430,28 @@ void FSkinnedAssetCompilingManager::FinishCompilation(TArrayView<USkinnedAsset* 
 				{
 					for (TWeakObjectPtr<USkinnedAsset>& ReverseDependency : *ReverseLookup)
 					{
-						if (ReverseDependency.IsValid())
+						if (USkinnedAsset* Dependent = ReverseDependency.Get())
 						{
-							NextPendingSkinnedAssets.AddUnique(ReverseDependency.Get());
+							NextPendingSkinnedAssets.AddUnique(Dependent);
 						}
 					}
+				}
+			}
+		}
+
+		// Recursively filter in all dependencies
+		for (int32 NextPendingIndex = 0; NextPendingIndex < NextPendingSkinnedAssets.Num(); ++NextPendingIndex)
+		{
+			USkinnedAsset* SkinnedAsset = NextPendingSkinnedAssets[NextPendingIndex];
+			for (USkinnedAsset* Dependency : SkinnedAsset->GetSkinnedAssetDependencies())
+			{
+				if (RegisteredSkinnedAsset.Contains(Dependency))
+				{
+					PendingSkinnedAssets.AddUnique(Dependency);
+				}
+				else if (SkinnedAssetsWithPendingDependencies.Contains(Dependency))
+				{
+					NextPendingSkinnedAssets.AddUnique(Dependency);
 				}
 			}
 		}
