@@ -38,7 +38,7 @@ namespace UE::AIAssistant
 
 		// Execute the predicate for the current argument and chain the next operation.
 		Predicate(Arguments[Index]).Next(
-			[Promise, Arguments = MoveTemp(Arguments), Predicate, Index](
+			[Promise, Arguments = MoveTemp(Arguments), Predicate=MoveTemp(Predicate), Index](
 				FFutureValueType Result) mutable
 			{
 				if (Result.HasError())
@@ -49,7 +49,7 @@ namespace UE::AIAssistant
 				else
 				{
 					// Otherwise, continue with the next item.
-					RunSequential(MoveTemp(Arguments), Predicate, Index + 1).Next(
+					RunSequential(MoveTemp(Arguments), MoveTemp(Predicate), Index + 1).Next(
 						[Promise](const FFutureValueType& FinalResult)
 						{
 							Promise->SetValue(FinalResult);

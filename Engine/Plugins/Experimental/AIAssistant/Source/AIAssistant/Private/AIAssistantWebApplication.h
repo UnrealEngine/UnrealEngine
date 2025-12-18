@@ -17,6 +17,7 @@
 #include "AIAssistantConversationReadyExecutor.h"
 #include "AIAssistantDelegateHandle.h"
 #include "AIAssistantLog.h"
+#include "AIAssistantSafeContinuation.h"
 #include "AIAssistantToolsetRegistry.h"
 #include "AIAssistantWebApi.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
@@ -143,6 +144,25 @@ namespace UE::AIAssistant
 		// Process a tool call message.
 		virtual TFuture<TValueOrError<void, FString>> ProcessToolCallContent(
 			const FToolCallContent& ToolCall);
+
+		// Run a continuation only if this object is still valid.
+		template <typename FPredicate>
+		auto SafeContinuation(FPredicate&& Predicate)
+		{
+			return UE::AIAssistant::SafeContinuation(
+				SharedThis(this).ToWeakPtr(),
+				Forward<FPredicate>(Predicate));
+		}
+
+		// Run a continuation only if this object is still valid, returning a default value if not.
+		template <typename FReturnFactory, typename FPredicate>
+		auto SafeContinuationOr(FReturnFactory DefaultFactory, FPredicate&& Predicate)
+		{
+			return UE::AIAssistant::SafeContinuationOr(
+				SharedThis(this).ToWeakPtr(),
+				Forward<FReturnFactory>(DefaultFactory),
+				Forward<FPredicate>(Predicate));
+		}
 
 	private:
 		// Handles deferring adding messages until a conversation is ready.

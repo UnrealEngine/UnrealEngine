@@ -40,17 +40,12 @@ namespace UE::AIAssistant
 			{
 				if (!ConversationReadyExecutor.SetCreatingConversation(true))
 				{
-					WebApi.CreateConversation().Next(
-						[WeakThis = SharedThis(this).ToWeakPtr()](
-							const TValueOrError<void, FString>& Result) -> void
+					WebApi.CreateConversation().Next(SafeContinuation(
+						[](auto This, const TValueOrError<void, FString>& Result)
 						{
-							auto This = WeakThis.Pin();
-							if (This)
-							{
-								This->ConversationReadyExecutor.SetCreatingConversation(false);
-								(void)This->HandleErrorResult(TEXT("CreateConversation"), Result);
-							}
-						});
+							This->ConversationReadyExecutor.SetCreatingConversation(false);
+							This->HandleErrorResult(TEXT("CreateConversation"), Result);
+						}));
 				}
 			});
 	}
@@ -58,13 +53,11 @@ namespace UE::AIAssistant
 	void FWebApplication::AddUserMessageToConversation(
 		FAddMessageToConversationOptions&& Options)
 	{
-		WithWebApiWhenConversationReady(
-			[WeakThis = SharedThis(this).ToWeakPtr(),
-			 Options = MoveTemp(Options)](FWebApi& WebApi) -> void
+		WithWebApiWhenConversationReady(SafeContinuation(
+			[Options = MoveTemp(Options)](auto This, FWebApi& WebApi) -> void
 			{
-				auto This = WeakThis.Pin();
-				if (This) WebApi.AddMessageToConversation(Options);
-			});
+				WebApi.AddMessageToConversation(Options);
+			}));
 	}
 
 	void FWebApplication::OnBeforeNavigation(
@@ -81,12 +74,9 @@ namespace UE::AIAssistant
 		EnsureInitialized();
 		bPageLoaded = true;
 
-		EnsureWebApi()->IsAvailable().Next(
-			[WeakThis = SharedThis(this).ToWeakPtr()](const auto& IsAvailable) mutable
+		EnsureWebApi()->IsAvailable().Next(SafeContinuation(
+			[](auto This, const auto& IsAvailable) mutable
 			{
-				auto This = WeakThis.Pin();
-				if (!This) return;
-
 				// If the assistant isn't loaded, reset the application's state.
 				if (This->HandleErrorResult(TEXT("IsAvailable"), IsAvailable))
 				{
@@ -105,7 +95,7 @@ namespace UE::AIAssistant
 				This->OnCultureChanged();
 				This->TryUpdateAgentEnvironment(This->bRequestedAgentEnvironmentIsUefn);
 				This->ConversationReadyExecutor.UpdateExecuteWhenReady();
-			});
+			}));
 	}
 
 	void FWebApplication::OnPageLoadError()
@@ -142,13 +132,9 @@ namespace UE::AIAssistant
 			[this, bUseUefnMode](FWebApi& WebApi) -> void
 			{
 				// Configure the agent's environment.
-				WebApi.AddAgentEnvironment(*GetAgentEnvironment(bUseUefnMode)).Next(
-					[WeakThis = SharedThis(this).ToWeakPtr(), bUseUefnMode](
-						const auto& Result) mutable -> void
+				WebApi.AddAgentEnvironment(*GetAgentEnvironment(bUseUefnMode)).Next(SafeContinuation(
+					[bUseUefnMode](auto This, const auto& Result) mutable -> void
 					{
-						auto This = WeakThis.Pin();
-						if (!This) return;
-
 						if (This->HandleErrorResult(TEXT("UpdateAgentEnvironment"), Result))
 						{
 							return;
@@ -165,7 +151,7 @@ namespace UE::AIAssistant
 						{
 							This->ResetState(ELoadState::Error);
 						}
-					});
+					}));
 			});
 	}
 
@@ -185,15 +171,10 @@ namespace UE::AIAssistant
 		if (!WithWebApi(
 			[this, ConversationId, Promise](FWebApi& WebApi) -> void
 			{
-				WebApi.GetConversation(ConversationId).Next(
-					[WeakThis = SharedThis(this).ToWeakPtr(), Promise](const auto& Result) -> void
+				WebApi.GetConversation(ConversationId).Next(SafeContinuationOr(
+					[Promise] { Promise->SetValue(MakeError(WebApplicationShutDownMessage)); },
+					[Promise](auto This, const auto& Result) -> void
 					{
-						auto This = WeakThis.Pin();
-						if (!This)
-						{
-							Promise->SetValue(MakeError(WebApplicationShutDownMessage));
-							return;
-						}
 						if (Result.HasError())
 						{
 							Promise->SetValue(MakeError(Result.GetError()));
@@ -206,7 +187,7 @@ namespace UE::AIAssistant
 							This->ProcessMessage(Message);
 						}
 						Promise->SetValue(MakeValue());
-					});
+					}));
 			}))
 		{
 			// If the web API is not available, return a failed future.
@@ -229,7 +210,8 @@ namespace UE::AIAssistant
 		Algo::TransformIf(
 			Message.MessageContent,
 			ToolCalls,
-			[](const auto& Item) {
+			[](const auto& Item)
+			{
 				const FToolCallContent* ToolCall = Item.Content.template TryGet<FToolCallContent>();
 				return ToolCall && ToolCall->ResponseRequired.Get(false);
 			},
@@ -238,15 +220,14 @@ namespace UE::AIAssistant
 		// Process each tool call sequentially.
 		RunSequential(
 			MoveTemp(ToolCalls),
-			[WeakThis = SharedThis(this).ToWeakPtr()](const FToolCallContent& ToolCall)
-				-> TFuture<TValueOrError<void, FString>>
-			{
-				auto This = WeakThis.Pin();
-				return This
-					? This->ProcessToolCallContent(ToolCall)
-					:  MakeFulfilledPromise<TValueOrError<void, FString>>(
-						MakeError(WebApplicationShutDownMessage)).GetFuture();
-			}).Next([Message](const TValueOrError<void, FString>& FinalResult)
+			SafeContinuationOr(
+				[] { return MakeFulfilledPromise<TValueOrError<void, FString>>(
+					MakeError(WebApplicationShutDownMessage)).GetFuture(); },
+				[](auto This, const FToolCallContent& ToolCall)
+					-> TFuture<TValueOrError<void, FString>>
+				{
+					return This->ProcessToolCallContent(ToolCall);
+				})).Next([Message](const TValueOrError<void, FString>& FinalResult)
 				{
 					if (FinalResult.HasError())
 					{
@@ -275,18 +256,17 @@ namespace UE::AIAssistant
 				MakeError(ErrorMessage)).GetFuture();
 		}
 		// Execute the tool and add the response to the conversation when the tool call completes.
-		return ToolsetRegistry.ExecuteTool(Name, ToolCall.ArgumentsRawJson).Next(
-			[WeakThis = SharedThis(this).ToWeakPtr(), Name, ToolCallId](
+		return ToolsetRegistry.ExecuteTool(Name, ToolCall.ArgumentsRawJson).Next(SafeContinuationOr(
+			[] { return TValueOrError<void, FString>(MakeError(WebApplicationShutDownMessage)); },
+			[Name, ToolCallId](
+				auto This,
 				const TValueOrError<FString, FString>& ToolResult) -> TValueOrError<void, FString>
 			{
-				auto This = WeakThis.Pin();
-				if (!This) return MakeError(WebApplicationShutDownMessage);
-
 				This->AddUserMessageToConversation(
 					CreateToolResponseMessage(Name, *ToolCallId, ToolResult));
 				if (ToolResult.HasError()) return MakeError(ToolResult.GetError());
 				return MakeValue();
-			});
+			}));
 	}
 
 	void FWebApplication::EnsureInitialized()
@@ -307,51 +287,39 @@ namespace UE::AIAssistant
 		// Subscribe to editor mode updates.
 		if (!UefnModeSubscription.IsSet())
 		{
-			UefnModeSubscription.Emplace(
-				[WeakThis = SharedThis(this).ToWeakPtr()](bool bIsUefnMode) -> void
+			UefnModeSubscription.Emplace(SafeContinuation(
+				[](auto This, bool bIsUefnMode) -> void
 				{
-					auto This = WeakThis.Pin();
-					if (This) This->TryUpdateAgentEnvironment(bIsUefnMode);
-				});
+					This->TryUpdateAgentEnvironment(bIsUefnMode);
+				}));
 		}
 
 		// Register for conversation updates.
-		(void)WithWebApi(
-			[WeakThis = SharedThis(this).ToWeakPtr()](FWebApi& WebApi)
+		(void)WithWebApi(SafeContinuation(
+			[](auto This, FWebApi& WebApi)
 			{
-				auto This = WeakThis.Pin();
-				if (!This) return;
-
-				WebApi.RegisterOnConversationUpdate(
-					[WeakThis](FConversationId Id) ->
+				WebApi.RegisterOnConversationUpdate(This->SafeContinuationOr(
+					[] {return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister; },
+					[](auto This, FConversationId Id) ->
 						UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
 					{
-						auto This = WeakThis.Pin();
-						if (!This)
-						{
-							return
-								UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
-						}
-
-						This->OnConversationUpdate(Id).Next(
-							[WeakThis](const auto& Result) {
-								auto This = WeakThis.Pin();
-								return This && !This->HandleErrorResult(
-									TEXT("OnConversationUpdate"), Result);
-							});
+						This->OnConversationUpdate(Id).Next(This->SafeContinuation(
+							[](auto This, const auto& Result)
+							{
+								This->HandleErrorResult(TEXT("OnConversationUpdate"), Result);
+							}));
 						return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
-					}).Next([WeakThis](auto HandleOrError) {
-						auto This = WeakThis.Pin();
-						if (!This) return;
-
-						if (This->HandleErrorResult(
-							TEXT("Error registering OnConversationUpdate"), HandleOrError))
+					})).Next(This->SafeContinuation(
+						[](auto This, auto HandleOrError) 
 						{
-							return;
-						}
-						This->OnConversationUpdateHandle.Emplace(HandleOrError.GetValue());
-					});
-			});
+							if (This->HandleErrorResult(
+								TEXT("Error registering OnConversationUpdate"), HandleOrError))
+							{
+								return;
+							}
+							This->OnConversationUpdateHandle.Emplace(HandleOrError.GetValue());
+						}));
+			}));
 	}
 
 	TSharedPtr<FWebApi> FWebApplication::EnsureWebApi()
@@ -373,13 +341,11 @@ namespace UE::AIAssistant
 	void FWebApplication::WithWebApiWhenConversationReady(
 		TFunction<void(FWebApi&)>&& UsingWebApi)
 	{
-		ConversationReadyExecutor.ExecuteWhenReady(
-			[WeakThis = SharedThis(this).ToWeakPtr(),
-			UsingWebApi = MoveTemp(UsingWebApi)]() mutable -> void
+		ConversationReadyExecutor.ExecuteWhenReady(SafeContinuation(
+			[UsingWebApi = MoveTemp(UsingWebApi)](auto This) mutable -> void
 			{
-				auto This = WeakThis.Pin();
-				if (This) (void)This->WithWebApi(MoveTemp(UsingWebApi));
-			});
+				This->WithWebApi(MoveTemp(UsingWebApi));
+			}));
 	}
 
 	void FWebApplication::ResetConversationState()
