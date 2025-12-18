@@ -79,13 +79,25 @@ namespace UE::MetaHuman::Pipeline
 	bool FHyprsenseSparseNode::SetTrackers(	const TSharedPtr<UE::NNE::IModelInstanceGPU>& InFaceTracker,
 										const TSharedPtr<UE::NNE::IModelInstanceGPU>& InFaceDetector)
 	{
-		using namespace UE::NNE;
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FaceTracker = InFaceTracker;
 		FaceDetector = InFaceDetector;
 
-		const TMap<TSharedPtr<IModelInstanceGPU>, ETrackerType> TrackerTypeMap = { {FaceTracker, ETrackerType::FaceTracker},
-			{FaceDetector, ETrackerType::FaceDetector} };
+		return SetTrackers(static_cast<TSharedPtr<UE::NNE::IModelInstanceRunSync>>(FaceTracker),
+						   static_cast<TSharedPtr<UE::NNE::IModelInstanceRunSync>>(FaceDetector));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	
+	bool FHyprsenseSparseNode::SetTrackers(	const TSharedPtr<UE::NNE::IModelInstanceRunSync>& InFaceTracker,
+										const TSharedPtr<UE::NNE::IModelInstanceRunSync>& InFaceDetector)
+	{
+		using namespace UE::NNE;
+
+		FaceTrackerModel = InFaceTracker;
+		FaceDetectorModel = InFaceDetector;
+
+		const TMap<TSharedPtr<IModelInstanceRunSync>, ETrackerType> TrackerTypeMap = { {FaceTrackerModel, ETrackerType::FaceTracker},
+			{FaceDetectorModel, ETrackerType::FaceDetector} };
 
 		const TMap<ETrackerType, UE::NNE::FTensorShape> InputValidationMap = { { ETrackerType::FaceDetector, FTensorShape::Make({1,3, (unsigned int)DetectorInputSizeY, (unsigned int)DetectorInputSizeX})},
 																 {ETrackerType::FaceTracker, FTensorShape::Make({1,3, (unsigned int)TrackerInputSizeY, (unsigned int)TrackerInputSizeX})}};
@@ -96,21 +108,62 @@ namespace UE::MetaHuman::Pipeline
 		return CheckTrackers(InputValidationMap, OutputValidationMap, TrackerTypeMap);
 	}
 
-	FHyprsenseSparseManagedNode::FHyprsenseSparseManagedNode(const FString& InName) : FHyprsenseSparseNode(InName)
+	FHyprsenseSparseManagedNode::FHyprsenseSparseManagedNode(const FString& InName, const FString& InNNEBackend) : FHyprsenseSparseNode(InName)
 	{
 		using namespace UE::NNE;
 
 		UNNEModelData* FaceTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_PLUGIN_NAME "/GenericTracker/FaceTracker.FaceTracker"));
 		UNNEModelData* FaceDetectorModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/MetaHumanCoreTech/GenericTracker/FaceDetector.FaceDetector"));
 
-		TWeakInterfacePtr<INNERuntimeGPU> Runtime = GetRuntime<INNERuntimeGPU>("NNERuntimeORTDml");
-		if (!Runtime.IsValid())
+		NNEBackend = InNNEBackend;
+		const FString Backend = GetNNEBackend();
+
+		if (Backend == "NNERuntimeORTDml") // GPU cases
 		{
-			return;
+			TWeakInterfacePtr<INNERuntimeGPU> Runtime = GetRuntime<INNERuntimeGPU>(Backend);
+			if (!Runtime.IsValid())
+			{
+				return;
+			}
+
+			TSharedPtr<IModelGPU> FaceTrackerModelGPU = Runtime->CreateModelGPU(FaceTrackerModelData);
+			if (!FaceTrackerModelGPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelGPU> FaceDetectorModelGPU = Runtime->CreateModelGPU(FaceDetectorModelData);
+			if (!FaceDetectorModelGPU)
+			{
+				return;
+			}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			verify(SetTrackers(FaceTrackerModelGPU->CreateModelInstanceGPU(), FaceDetectorModelGPU->CreateModelInstanceGPU()));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
-		TSharedPtr<IModelInstanceGPU> FaceTrackerModel(Runtime->CreateModelGPU(FaceTrackerModelData)->CreateModelInstanceGPU());
-		TSharedPtr<IModelInstanceGPU> FaceDetectorModel(Runtime->CreateModelGPU(FaceDetectorModelData)->CreateModelInstanceGPU());
-		verify(SetTrackers(FaceTrackerModel, FaceDetectorModel));
+		else
+		{
+			TWeakInterfacePtr<INNERuntimeCPU> Runtime = GetRuntime<INNERuntimeCPU>(Backend);
+			if (!Runtime.IsValid())
+			{
+				return;
+			}
+
+			TSharedPtr<IModelCPU> FaceTrackerModelCPU = Runtime->CreateModelCPU(FaceTrackerModelData);
+			if (!FaceTrackerModelCPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelCPU> FaceDetectorModelCPU = Runtime->CreateModelCPU(FaceDetectorModelData);
+			if (!FaceDetectorModelCPU)
+			{
+				return;
+			}
+
+			verify(SetTrackers(FaceTrackerModelCPU->CreateModelInstanceCPU(), FaceDetectorModelCPU->CreateModelInstanceCPU()));
+		}
 	}
 }
 #undef LOCTEXT_NAMESPACE

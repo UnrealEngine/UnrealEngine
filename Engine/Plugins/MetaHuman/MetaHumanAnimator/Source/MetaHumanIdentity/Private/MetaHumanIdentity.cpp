@@ -334,16 +334,35 @@ void UMetaHumanIdentity::StartPipeline(const TArray<FColor>& InImageData, int32 
 
 	UMetaHumanFaceContourTrackerAsset* FaceContourTracker = InPromotedFrame->ContourTracker;
 
-	bool bSetTrackersSuccessfully = GenericTracker->SetTrackers(FaceContourTracker->FullFaceTracker,
-		FaceContourTracker->FaceDetector,
-		FaceContourTracker->BrowsDenseTracker,
-		FaceContourTracker->EyesDenseTracker,
-		FaceContourTracker->MouthDenseTracker,
-		FaceContourTracker->LipzipDenseTracker,
-		FaceContourTracker->NasioLabialsDenseTracker,
-		FaceContourTracker->ChinDenseTracker,
-		FaceContourTracker->TeethDenseTracker,
-		FaceContourTracker->TeethConfidenceTracker);
+	// Handle back-compatibility of GPU models stored in UMetaHumanFaceContourTrackerAsset.
+	// Define an effective IModelInstanceRunSync to use that is either the deprecated IModelInstanceGPU
+	// if set or the new IModelInstanceRunSync if not.
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#define EFFECTIVE_TRACKER(TRACKER) TSharedPtr<UE::NNE::IModelInstanceRunSync> TRACKER = FaceContourTracker->TRACKER.IsValid() ? FaceContourTracker->TRACKER : FaceContourTracker->TRACKER##Model;
+	EFFECTIVE_TRACKER(FullFaceTracker)
+	EFFECTIVE_TRACKER(FaceDetector)
+	EFFECTIVE_TRACKER(BrowsDenseTracker)
+	EFFECTIVE_TRACKER(EyesDenseTracker)
+	EFFECTIVE_TRACKER(MouthDenseTracker)
+	EFFECTIVE_TRACKER(LipzipDenseTracker)
+	EFFECTIVE_TRACKER(NasioLabialsDenseTracker)
+	EFFECTIVE_TRACKER(ChinDenseTracker)
+	EFFECTIVE_TRACKER(TeethDenseTracker)
+	EFFECTIVE_TRACKER(TeethConfidenceTracker)
+#undef EFFECTIVE_TRACKER
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	bool bSetTrackersSuccessfully = GenericTracker->SetTrackers(FullFaceTracker,
+		FaceDetector,
+		BrowsDenseTracker,
+		EyesDenseTracker,
+		MouthDenseTracker,
+		LipzipDenseTracker,
+		NasioLabialsDenseTracker,
+		ChinDenseTracker,
+		TeethDenseTracker,
+		TeethConfidenceTracker);
 
 	if (!bSetTrackersSuccessfully)
 	{

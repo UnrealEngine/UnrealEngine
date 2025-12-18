@@ -28,6 +28,8 @@ namespace UE::MetaHuman::Pipeline
 			return false;
 		}
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		NNEModels[1] = EyebrowTracker;
 		NNEModels[3] = EyeTracker;
 		NNEModels[4] = LipsTracker;
@@ -36,6 +38,16 @@ namespace UE::MetaHuman::Pipeline
 		NNEModels[7] = ChinTracker;
 		NNEModels[8] = TeethTracker;
 		NNEModels[10] = TeethConfidenceTracker;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		NNERunSyncModels[1] = EyebrowTrackerModel;
+		NNERunSyncModels[3] = EyeTrackerModel;
+		NNERunSyncModels[4] = LipsTrackerModel;
+		NNERunSyncModels[5] = LipzipTrackerModel;
+		NNERunSyncModels[6] = NasolabialNoseTrackerModel;
+		NNERunSyncModels[7] = ChinTrackerModel;
+		NNERunSyncModels[8] = TeethTrackerModel;
+		NNERunSyncModels[10] = TeethConfidenceTrackerModel;
 
 		InitTransformLandmark131to159();
 
@@ -137,8 +149,7 @@ namespace UE::MetaHuman::Pipeline
 									 const TSharedPtr<UE::NNE::IModelInstanceGPU>& InTeethTracker,
 									 const TSharedPtr<UE::NNE::IModelInstanceGPU>& InTeethConfidenceTracker)
 	{
-		using namespace UE::NNE;
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FaceTracker = InFaceTracker;
 		FaceDetector = InFaceDetector;
 		EyebrowTracker = InEyebrowTracker;
@@ -150,16 +161,53 @@ namespace UE::MetaHuman::Pipeline
 		TeethTracker = InTeethTracker;
 		TeethConfidenceTracker = InTeethConfidenceTracker;
 
-		const TMap<TSharedPtr<IModelInstanceGPU>, ETrackerType> TrackerTypeMap = { {FaceTracker, ETrackerType::FaceTracker},
-																						{FaceDetector, ETrackerType::FaceDetector},
-																						{EyebrowTracker, ETrackerType::EyebrowTracker},
-																						{EyeTracker, ETrackerType::EyeTracker},
-																						{LipsTracker, ETrackerType::LipsTracker},
-																						{LipzipTracker, ETrackerType::LipzipTracker},
-																						{NasolabialNoseTracker, ETrackerType::NasoLabialTracker},
-																						{ChinTracker, ETrackerType::ChinTracker},
-																						{TeethTracker, ETrackerType::TeethTracker},
-																						{TeethConfidenceTracker, ETrackerType::TeethConfidenceTracker},
+		return SetTrackers(static_cast<TSharedPtr<UE::NNE::IModelInstanceRunSync>>(FaceTracker),
+						   static_cast<TSharedPtr<UE::NNE::IModelInstanceRunSync>>(FaceDetector),
+						   static_cast<TSharedPtr<UE::NNE::IModelInstanceRunSync>>(EyebrowTracker),
+						   static_cast<TSharedPtr<UE::NNE::IModelInstanceRunSync>>(EyeTracker),
+						   static_cast<TSharedPtr<UE::NNE::IModelInstanceRunSync>>(LipsTracker),
+						   static_cast<TSharedPtr<UE::NNE::IModelInstanceRunSync>>(LipzipTracker),
+						   static_cast<TSharedPtr<UE::NNE::IModelInstanceRunSync>>(NasolabialNoseTracker),
+						   static_cast<TSharedPtr<UE::NNE::IModelInstanceRunSync>>(ChinTracker),
+						   static_cast<TSharedPtr<UE::NNE::IModelInstanceRunSync>>(TeethTracker),
+						   static_cast<TSharedPtr<UE::NNE::IModelInstanceRunSync>>(TeethConfidenceTracker));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	
+	bool FHyprsenseNode::SetTrackers(const TSharedPtr<UE::NNE::IModelInstanceRunSync>& InFaceTracker,
+									 const TSharedPtr<UE::NNE::IModelInstanceRunSync>& InFaceDetector,
+									 const TSharedPtr<UE::NNE::IModelInstanceRunSync>& InEyebrowTracker,
+									 const TSharedPtr<UE::NNE::IModelInstanceRunSync>& InEyeTracker,
+									 const TSharedPtr<UE::NNE::IModelInstanceRunSync>& InLipsTracker,
+									 const TSharedPtr<UE::NNE::IModelInstanceRunSync>& InLipZipTracker,
+									 const TSharedPtr<UE::NNE::IModelInstanceRunSync>& InNasolabialNoseTracker,
+									 const TSharedPtr<UE::NNE::IModelInstanceRunSync>& InChinTracker,
+									 const TSharedPtr<UE::NNE::IModelInstanceRunSync>& InTeethTracker,
+									 const TSharedPtr<UE::NNE::IModelInstanceRunSync>& InTeethConfidenceTracker)
+	{
+		using namespace UE::NNE;
+
+		FaceTrackerModel = InFaceTracker;
+		FaceDetectorModel = InFaceDetector;
+		EyebrowTrackerModel = InEyebrowTracker;
+		EyeTrackerModel = InEyeTracker;
+		LipsTrackerModel = InLipsTracker;
+		LipzipTrackerModel = InLipZipTracker;
+		NasolabialNoseTrackerModel = InNasolabialNoseTracker;
+		ChinTrackerModel = InChinTracker;
+		TeethTrackerModel = InTeethTracker;
+		TeethConfidenceTrackerModel = InTeethConfidenceTracker;
+
+		const TMap<TSharedPtr<IModelInstanceRunSync>, ETrackerType> TrackerTypeMap = { {FaceTrackerModel, ETrackerType::FaceTracker},
+																						{FaceDetectorModel, ETrackerType::FaceDetector},
+																						{EyebrowTrackerModel, ETrackerType::EyebrowTracker},
+																						{EyeTrackerModel, ETrackerType::EyeTracker},
+																						{LipsTrackerModel, ETrackerType::LipsTracker},
+																						{LipzipTrackerModel, ETrackerType::LipzipTracker},
+																						{NasolabialNoseTrackerModel, ETrackerType::NasoLabialTracker},
+																						{ChinTrackerModel, ETrackerType::ChinTracker},
+																						{TeethTrackerModel, ETrackerType::TeethTracker},
+																						{TeethConfidenceTrackerModel, ETrackerType::TeethConfidenceTracker},
 		};
 
 		const TMap<ETrackerType, UE::NNE::FTensorShape> InputValidationMap = { { ETrackerType::FaceDetector, FTensorShape::Make({1,3, (unsigned int)DetectorInputSizeY, (unsigned int)DetectorInputSizeX})},
@@ -188,7 +236,7 @@ namespace UE::MetaHuman::Pipeline
 		return CheckTrackers(InputValidationMap, OutputValidationMap, TrackerTypeMap);
 	}
 
-	FHyprsenseManagedNode::FHyprsenseManagedNode(const FString& InName) : FHyprsenseNode(InName)
+	FHyprsenseManagedNode::FHyprsenseManagedNode(const FString& InName, const FString& InNNEBackend) : FHyprsenseNode(InName)
 	{
 		using namespace UE::NNE;
 
@@ -203,24 +251,151 @@ namespace UE::MetaHuman::Pipeline
 		UNNEModelData* TeethTrackerModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_PLUGIN_NAME "/GenericTracker/Teeth.Teeth"));
 		UNNEModelData* TeethConfidenceModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *FString("/" UE_PLUGIN_NAME "/GenericTracker/TeethConfidence.TeethConfidence"));
 
-		TWeakInterfacePtr<INNERuntimeGPU> Runtime = GetRuntime<INNERuntimeGPU>("NNERuntimeORTDml");
-		if (!Runtime.IsValid())
+		NNEBackend = InNNEBackend;
+		const FString Backend = GetNNEBackend();
+
+		if (Backend == "NNERuntimeORTDml") // GPU cases
 		{
-			return;
+			TWeakInterfacePtr<INNERuntimeGPU> Runtime = GetRuntime<INNERuntimeGPU>(Backend);
+			if (!Runtime.IsValid())
+			{
+				return;
+			}
+
+			TSharedPtr<IModelGPU> FaceTrackerModelGPU = Runtime->CreateModelGPU(FaceTrackerModelData);
+			if (!FaceTrackerModelGPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelGPU> FaceDetectorModelGPU = Runtime->CreateModelGPU(FaceDetectorModelData);
+			if (!FaceDetectorModelGPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelGPU> EyebrowTrackerModelGPU = Runtime->CreateModelGPU(EyebrowTrackerModelData);
+			if (!EyebrowTrackerModelGPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelGPU> EyeTrackerModelGPU = Runtime->CreateModelGPU(EyeTrackerModelData);
+			if (!EyeTrackerModelGPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelGPU> LipsTrackerModelGPU = Runtime->CreateModelGPU(LipsTrackerModelData);
+			if (!LipsTrackerModelGPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelGPU> LipZipTrackerModelGPU = Runtime->CreateModelGPU(LipZipTrackerModelData);
+			if (!LipZipTrackerModelGPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelGPU> NasolabialNoseTrackerModelGPU = Runtime->CreateModelGPU(NasolabialNoseTrackerModelData);
+			if (!NasolabialNoseTrackerModelGPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelGPU> ChinTrackerModelGPU = Runtime->CreateModelGPU(ChinTrackerModelData);
+			if (!ChinTrackerModelGPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelGPU> TeethTrackerModelGPU = Runtime->CreateModelGPU(TeethTrackerModelData);
+			if (!TeethTrackerModelGPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelGPU> TeethConfidenceModelGPU = Runtime->CreateModelGPU(TeethConfidenceModelData);
+			if (!TeethConfidenceModelGPU)
+			{
+				return;
+			}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			verify(SetTrackers(FaceTrackerModelGPU->CreateModelInstanceGPU(), FaceDetectorModelGPU->CreateModelInstanceGPU(), EyebrowTrackerModelGPU->CreateModelInstanceGPU(), EyeTrackerModelGPU->CreateModelInstanceGPU(), LipsTrackerModelGPU->CreateModelInstanceGPU(), LipZipTrackerModelGPU->CreateModelInstanceGPU(), NasolabialNoseTrackerModelGPU->CreateModelInstanceGPU(), ChinTrackerModelGPU->CreateModelInstanceGPU(), TeethTrackerModelGPU->CreateModelInstanceGPU(), TeethConfidenceModelGPU->CreateModelInstanceGPU()));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
+		else
+		{
+			TWeakInterfacePtr<INNERuntimeCPU> Runtime = GetRuntime<INNERuntimeCPU>(Backend);
+			if (!Runtime.IsValid())
+			{
+				return;
+			}
 
-		TSharedPtr<IModelInstanceGPU> FaceTrackerModel(Runtime->CreateModelGPU(FaceTrackerModelData)->CreateModelInstanceGPU());
-		TSharedPtr<IModelInstanceGPU> FaceDetectorModel(Runtime->CreateModelGPU(FaceDetectorModelData)->CreateModelInstanceGPU());
-		TSharedPtr<IModelInstanceGPU> EyebrowTrackerModel(Runtime->CreateModelGPU(EyebrowTrackerModelData)->CreateModelInstanceGPU());
-		TSharedPtr<IModelInstanceGPU> EyeTrackerModel(Runtime->CreateModelGPU(EyeTrackerModelData)->CreateModelInstanceGPU());
-		TSharedPtr<IModelInstanceGPU> LipsTrackerModel(Runtime->CreateModelGPU(LipsTrackerModelData)->CreateModelInstanceGPU());
-		TSharedPtr<IModelInstanceGPU> LipZipTrackerModel(Runtime->CreateModelGPU(LipZipTrackerModelData)->CreateModelInstanceGPU());
-		TSharedPtr<IModelInstanceGPU> NasolabialNoseTrackerModel(Runtime->CreateModelGPU(NasolabialNoseTrackerModelData)->CreateModelInstanceGPU());
-		TSharedPtr<IModelInstanceGPU> ChinTrackerModel(Runtime->CreateModelGPU(ChinTrackerModelData)->CreateModelInstanceGPU());
-		TSharedPtr<IModelInstanceGPU> TeethTrackerModel(Runtime->CreateModelGPU(TeethTrackerModelData)->CreateModelInstanceGPU());
-		TSharedPtr<IModelInstanceGPU> TeethConfidenceModel(Runtime->CreateModelGPU(TeethConfidenceModelData)->CreateModelInstanceGPU());
+			TSharedPtr<IModelCPU> FaceTrackerModelCPU = Runtime->CreateModelCPU(FaceTrackerModelData);
+			if (!FaceTrackerModelCPU)
+			{
+				return;
+			}
 
-		verify(SetTrackers(FaceTrackerModel, FaceDetectorModel, EyebrowTrackerModel, EyeTrackerModel, LipsTrackerModel, LipZipTrackerModel, NasolabialNoseTrackerModel, ChinTrackerModel, TeethTrackerModel, TeethConfidenceModel));
+			TSharedPtr<IModelCPU> FaceDetectorModelCPU = Runtime->CreateModelCPU(FaceDetectorModelData);
+			if (!FaceDetectorModelCPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelCPU> EyebrowTrackerModelCPU = Runtime->CreateModelCPU(EyebrowTrackerModelData);
+			if (!EyebrowTrackerModelCPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelCPU> EyeTrackerModelCPU = Runtime->CreateModelCPU(EyeTrackerModelData);
+			if (!EyeTrackerModelCPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelCPU> LipsTrackerModelCPU = Runtime->CreateModelCPU(LipsTrackerModelData);
+			if (!LipsTrackerModelCPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelCPU> LipZipTrackerModelCPU = Runtime->CreateModelCPU(LipZipTrackerModelData);
+			if (!LipZipTrackerModelCPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelCPU> NasolabialNoseTrackerModelCPU = Runtime->CreateModelCPU(NasolabialNoseTrackerModelData);
+			if (!NasolabialNoseTrackerModelCPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelCPU> ChinTrackerModelCPU = Runtime->CreateModelCPU(ChinTrackerModelData);
+			if (!ChinTrackerModelCPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelCPU> TeethTrackerModelCPU = Runtime->CreateModelCPU(TeethTrackerModelData);
+			if (!TeethTrackerModelCPU)
+			{
+				return;
+			}
+
+			TSharedPtr<IModelCPU> TeethConfidenceModelCPU = Runtime->CreateModelCPU(TeethConfidenceModelData);
+			if (!TeethConfidenceModelCPU)
+			{
+				return;
+			}
+
+			verify(SetTrackers(FaceTrackerModelCPU->CreateModelInstanceCPU(), FaceDetectorModelCPU->CreateModelInstanceCPU(), EyebrowTrackerModelCPU->CreateModelInstanceCPU(), EyeTrackerModelCPU->CreateModelInstanceCPU(), LipsTrackerModelCPU->CreateModelInstanceCPU(), LipZipTrackerModelCPU->CreateModelInstanceCPU(), NasolabialNoseTrackerModelCPU->CreateModelInstanceCPU(), ChinTrackerModelCPU->CreateModelInstanceCPU(), TeethTrackerModelCPU->CreateModelInstanceCPU(), TeethConfidenceModelCPU->CreateModelInstanceCPU()));
+		}
 	}
 }
 #undef LOCTEXT_NAMESPACE

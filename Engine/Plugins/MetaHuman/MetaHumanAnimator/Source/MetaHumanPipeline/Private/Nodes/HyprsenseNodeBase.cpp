@@ -13,6 +13,16 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogHyprsenseNodeBase, Verbose, All);
 
+// Macros for handling back-compatibility of GPU models
+
+#define EFFECTIVE_TRACKER(TRACKER) PRAGMA_DISABLE_DEPRECATION_WARNINGS \
+	TSharedPtr<IModelInstanceRunSync> Effective##TRACKER = TRACKER.IsValid() ? TRACKER : TRACKER##Model; \
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+#define EFFECTIVE_NNE_MODEL(INDEX) PRAGMA_DISABLE_DEPRECATION_WARNINGS \
+	TSharedPtr<IModelInstanceRunSync> EffectiveNNEModel = (NNEModels[INDEX] && NNEModels[INDEX].IsValid()) ? NNEModels[INDEX] : NNERunSyncModels[INDEX]; \
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 namespace UE::MetaHuman::Pipeline
 {
 	FHyprsenseNodeBase::FHyprsenseNodeBase(const FString& InTypeName, const FString& InName) : FNode(InTypeName, InName)
@@ -65,7 +75,7 @@ namespace UE::MetaHuman::Pipeline
 		}
 	}
 
-	bool FHyprsenseNodeBase::CheckTrackers(const TMap<ETrackerType, UE::NNE::FTensorShape>& InputValidationMap, const TMap<ETrackerType, TArray<UE::NNE::FTensorShape>>& OutputValidationMap, const TMap<TSharedPtr<UE::NNE::IModelInstanceGPU>, ETrackerType>& TrackerTypeMap)
+	bool FHyprsenseNodeBase::CheckTrackers(const TMap<ETrackerType, UE::NNE::FTensorShape>& InputValidationMap, const TMap<ETrackerType, TArray<UE::NNE::FTensorShape>>& OutputValidationMap, const TMap<TSharedPtr<UE::NNE::IModelInstanceRunSync>, ETrackerType>& TrackerTypeMap)
 	{
 		// TODO not that this function may be costly to call. It is currently only called in SetTrackers() but we may want to re-organize the code slightly if it is to
 		// be called separately
@@ -86,7 +96,7 @@ namespace UE::MetaHuman::Pipeline
 
 		for (auto Tuple : TrackerTypeMap)
 		{
-			TSharedPtr<IModelInstanceGPU>& Model = Tuple.Key;
+			TSharedPtr<IModelInstanceRunSync>& Model = Tuple.Key;
 			FTensorShape ModelInputInfo = InputValidationMap[Tuple.Value];
 			FString TrackerName = TrackerNames[Tuple.Value];
 
@@ -222,7 +232,7 @@ namespace UE::MetaHuman::Pipeline
 		for (auto Tuple : TrackerTypeMap)
 		{
 			FString TrackerName = TrackerNames[Tuple.Value];
-			TSharedPtr<IModelInstanceGPU>& Model = Tuple.Key;
+			TSharedPtr<IModelInstanceRunSync>& Model = Tuple.Key;
 			FTensorShape ModelInfo = NewInputValidationMap[Tuple.Value];
 			if (!Model.IsValid())
 			{
@@ -230,7 +240,7 @@ namespace UE::MetaHuman::Pipeline
 				ErrorMessage = TrackerName + " is invalid";
 				return false;
 			}
-			if (Model->SetInputTensorShapes({ ModelInfo }) != IModelInstanceGPU::ESetInputTensorShapesStatus::Ok)
+			if (Model->SetInputTensorShapes({ ModelInfo }) != IModelInstanceRunSync::ESetInputTensorShapesStatus::Ok)
 			{
 				EErrorCode = ErrorCode::InvalidTracker;
 				ErrorMessage = TrackerName + " is invalid";
@@ -264,13 +274,14 @@ namespace UE::MetaHuman::Pipeline
 			const int32 OutSize = 4212;
 			TArray<float, TAlignedHeapAllocator<64>> Scores{}, Boxes{};
 
-			if (FaceDetector.IsValid())
+			EFFECTIVE_TRACKER(FaceDetector);
+			if (EffectiveFaceDetector.IsValid())
 			{
 				Scores.SetNumUninitialized(1 * OutSize * 2);
 				Boxes.SetNumUninitialized(1 * OutSize * 4);
 				TArray<FTensorBindingCPU> Inputs = { {(void*)DetectorInputArray.GetData(), DetectorInputArray.Num() * sizeof(float)} };
 				TArray<FTensorBindingCPU> Outputs = { {(void*)Scores.GetData(), Scores.Num() * sizeof(float)}, {(void*)Boxes.GetData(), Boxes.Num() * sizeof(float)} };
-				if (FaceDetector->RunSync(Inputs, Outputs) != IModelInstanceGPU::ERunSyncStatus::Ok)
+				if (EffectiveFaceDetector->RunSync(Inputs, Outputs) != IModelInstanceRunSync::ERunSyncStatus::Ok)
 				{
 					EErrorCode = ErrorCode::FailedToTrack;
 					ErrorMessage = TEXT("Failed to run Face Detector model");
@@ -318,7 +329,8 @@ namespace UE::MetaHuman::Pipeline
 			const int32 Landmarks = 131;
 			TArray<float> OutputArrayCropped{}, Score{};
 
-			if (FaceTracker.IsValid())
+			EFFECTIVE_TRACKER(FaceTracker);
+			if (EffectiveFaceTracker.IsValid())
 			{
 				MHA_CPUPROFILER_EVENT_SCOPE(FHyprsenseNodeBase::FaceTracker_Run);
 
@@ -327,7 +339,8 @@ namespace UE::MetaHuman::Pipeline
 
 				TArray<FTensorBindingCPU> Inputs = { {(void*)ResizedNNInput.GetData(), ResizedNNInput.Num() * sizeof(float)} };
 				TArray<FTensorBindingCPU> Outputs = { {(void*)OutputArrayCropped.GetData(), OutputArrayCropped.Num() * sizeof(float)}, {(void*)Score.GetData(), Score.Num() * sizeof(float)} };
-				if (FaceTracker->RunSync(Inputs, Outputs) != IModelInstanceGPU::ERunSyncStatus::Ok)
+
+				if (EffectiveFaceTracker->RunSync(Inputs, Outputs) != IModelInstanceRunSync::ERunSyncStatus::Ok)
 				{
 					EErrorCode = ErrorCode::FailedToTrack;
 					ErrorMessage = TEXT("Failed to run Face Tracker model");
@@ -371,9 +384,10 @@ namespace UE::MetaHuman::Pipeline
 					{
 						if (ProcessPart[I])
 						{
-							if (NNEModels[I] != nullptr)
+							EFFECTIVE_NNE_MODEL(I);
+							if (EffectiveNNEModel != nullptr)
 							{
-								if (!NNEModels[I].IsValid())
+								if (!EffectiveNNEModel.IsValid())
 								{
 									EErrorCode = ErrorCode::InvalidTracker;
 									ErrorMessage = TrackerNames[ETrackerType(I)] + TEXT(" is invalid");
@@ -414,7 +428,8 @@ namespace UE::MetaHuman::Pipeline
 
 						TArray<FTensorBindingCPU> Inputs = { {(void*)NNInput.GetData(), NNInput.Num() * sizeof(float)} };
 
-						TConstArrayView<FTensorDesc> OutputDescs = NNEModels[InModelIndex]->GetOutputTensorDescs();
+						EFFECTIVE_NNE_MODEL(InModelIndex);
+						TConstArrayView<FTensorDesc> OutputDescs = EffectiveNNEModel->GetOutputTensorDescs();
 						TArray<TArray<float>> OutputArrays;
 						TArray<FTensorBindingCPU> Outputs;
 
@@ -426,7 +441,7 @@ namespace UE::MetaHuman::Pipeline
 							OutputArrays[i].SetNumUninitialized(Volume > 0 ? Volume : 1);
 							Outputs[i] = { (void*)OutputArrays[i].GetData(), OutputArrays[i].Num() * sizeof(float) };
 						}
-						if (NNEModels[InModelIndex]->RunSync(Inputs, Outputs) != IModelInstanceGPU::ERunSyncStatus::Ok)
+						if (EffectiveNNEModel->RunSync(Inputs, Outputs) != IModelInstanceRunSync::ERunSyncStatus::Ok)
 						{
 							return false;
 						}
@@ -471,7 +486,9 @@ namespace UE::MetaHuman::Pipeline
 							if (ProcessPart[InModelIdx])
 							{
 								ProcessedSuccessfully[InModelIdx] = true;
-								if (NNEModels[InModelIdx] != nullptr) // discard threads so that modelIdx is only models not face parts
+
+								EFFECTIVE_NNE_MODEL(InModelIdx);
+								if (EffectiveNNEModel != nullptr) // discard threads so that modelIdx is only models not face parts
 								{
 
 									switch (InModelIdx) // basic omp parallel sections
@@ -842,6 +859,26 @@ namespace UE::MetaHuman::Pipeline
 		return InversedLandmarks;
 	}
 
+	FString FHyprsenseNodeBase::GetNNEBackend(void) const
+	{
+		if (NNEBackend.IsEmpty())
+		{
+			const IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("mh.FaceTracker.Backend"));
+			if (ConsoleVariable)
+			{
+				return ConsoleVariable->GetString();
+			}
+
+			UE_LOG(LogHyprsenseNodeBase, Warning, TEXT("Failed to find mh.FaceTracker.Backend console variable"));
+			return "";
+		}
+		else
+		{
+			return NNEBackend;
+		}
+	}
 }
 
+#undef EFFECTIVE_TRACKER
+#undef EFFECTIVE_NNE_MODEL
 #undef LOCTEXT_NAMESPACE

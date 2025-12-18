@@ -16,6 +16,25 @@
 
 #define LOCTEXT_NAMESPACE "FaceContourTracker"
 
+TAutoConsoleVariable<FString> CVarMetaHumanFaceTrackerBackend
+{
+	TEXT("mh.FaceTracker.Backend"),
+#if PLATFORM_WINDOWS
+	"NNERuntimeORTDml",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTDml\" or \"NNERuntimeORTCpu\""),
+#elif PLATFORM_LINUX
+	"NNERuntimeORTCpu",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTCpu\""),
+#elif PLATFORM_MAC
+	"NNERuntimeORTCpu",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTCpu\""),
+#else // Console
+	"NNERuntimeORTCpu",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTCpu\""),
+#endif
+	ECVF_Default
+};
+
 #if WITH_EDITOR
 void UMetaHumanFaceContourTrackerAsset::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
 {
@@ -69,20 +88,20 @@ TArray<TSoftObjectPtr<UNNEModelData>> UMetaHumanFaceContourTrackerAsset::GetTrac
 	};
 }
 
-TArray<TSharedPtr<UE::NNE::IModelInstanceGPU>> UMetaHumanFaceContourTrackerAsset::GetTrackerModels() const
+TArray<TSharedPtr<UE::NNE::IModelInstanceRunSync>> UMetaHumanFaceContourTrackerAsset::GetTrackerModels() const
 {
 	return
 	{
-		FaceDetector,
-		FullFaceTracker,
-		BrowsDenseTracker,
-		EyesDenseTracker,
-		MouthDenseTracker,
-		LipzipDenseTracker,
-		NasioLabialsDenseTracker,
-		ChinDenseTracker,
-		TeethDenseTracker,
-		TeethConfidenceTracker
+		FaceDetectorModel,
+		FullFaceTrackerModel,
+		BrowsDenseTrackerModel,
+		EyesDenseTrackerModel,
+		MouthDenseTrackerModel,
+		LipzipDenseTrackerModel,
+		NasioLabialsDenseTrackerModel,
+		ChinDenseTrackerModel,
+		TeethDenseTrackerModel,
+		TeethConfidenceTrackerModel
 	};
 }
 
@@ -93,16 +112,16 @@ bool UMetaHumanFaceContourTrackerAsset::SetTrackerModels()
 		return false;
 	}
 
-	FaceDetector = LoadedTrackerModels[0];
-	FullFaceTracker = LoadedTrackerModels[1];
-	BrowsDenseTracker = LoadedTrackerModels[2];
-	EyesDenseTracker = LoadedTrackerModels[3];
-	MouthDenseTracker = LoadedTrackerModels[4];
-	LipzipDenseTracker = LoadedTrackerModels[5];
-	NasioLabialsDenseTracker = LoadedTrackerModels[6];
-	ChinDenseTracker = LoadedTrackerModels[7];
-	TeethDenseTracker = LoadedTrackerModels[8];
-	TeethConfidenceTracker = LoadedTrackerModels[9];
+	FaceDetectorModel = LoadedTrackerModels[0];
+	FullFaceTrackerModel = LoadedTrackerModels[1];
+	BrowsDenseTrackerModel = LoadedTrackerModels[2];
+	EyesDenseTrackerModel = LoadedTrackerModels[3];
+	MouthDenseTrackerModel = LoadedTrackerModels[4];
+	LipzipDenseTrackerModel = LoadedTrackerModels[5];
+	NasioLabialsDenseTrackerModel = LoadedTrackerModels[6];
+	ChinDenseTrackerModel = LoadedTrackerModels[7];
+	TeethDenseTrackerModel = LoadedTrackerModels[8];
+	TeethConfidenceTrackerModel = LoadedTrackerModels[9];
 
 	return true;
 }
@@ -225,7 +244,7 @@ bool UMetaHumanFaceContourTrackerAsset::LoadTrackersSynchronous()
 bool UMetaHumanFaceContourTrackerAsset::AreTrackerModelsLoaded() const
 {
 	TArray<TSoftObjectPtr<UNNEModelData>> ModelData = GetTrackerModelData();
-	TArray<TSharedPtr<UE::NNE::IModelInstanceGPU>> Models = GetTrackerModels();
+	TArray<TSharedPtr<UE::NNE::IModelInstanceRunSync>> Models = GetTrackerModels();
 	for (int i = 0; i < ModelData.Num(); i++)
 	{
 		if (!ModelData[i].IsNull() && (!ModelData[i].IsValid() || !Models[i].IsValid()))
@@ -248,30 +267,98 @@ bool UMetaHumanFaceContourTrackerAsset::CreateTrackerModels()
 	{
 		using namespace UE::NNE;
 
-		TWeakInterfacePtr<INNERuntimeGPU> Runtime = GetRuntime<INNERuntimeGPU>("NNERuntimeORTDml");
-		if (!Runtime.IsValid())
-		{
-			return false;
-		}
-
 		TArray<TSoftObjectPtr<UNNEModelData>> ModelDataArray = GetTrackerModelData();
 		LoadedTrackerModels.Empty();
 		LoadedTrackerModels.Reserve(ModelDataArray.Num());
-		for (const TSoftObjectPtr<UNNEModelData>& ModelData : ModelDataArray)
+
+		const FString Backend = GetNNEBackend();
+
+		if (Backend == "NNERuntimeORTDml") // GPU cases
 		{
-			if (!ModelData.IsNull() && ModelData.IsValid())
+			TWeakInterfacePtr<INNERuntimeGPU> Runtime = GetRuntime<INNERuntimeGPU>(Backend);
+			if (!Runtime.IsValid())
 			{
-				TSharedPtr<IModelGPU> UniqueModel = Runtime->CreateModelGPU(ModelData.Get());
-				if (!UniqueModel.IsValid())
+				return false;
+			}
+
+			TArray<TSharedPtr<UE::NNE::IModelInstanceGPU>> GPUModels;
+			GPUModels.Reserve(ModelDataArray.Num());
+
+			for (const TSoftObjectPtr<UNNEModelData>& ModelData : ModelDataArray)
+			{
+				if (!ModelData.IsNull() && ModelData.IsValid())
 				{
-					return false;
+					TSharedPtr<IModelGPU> UniqueModel = Runtime->CreateModelGPU(ModelData.Get());
+					if (!UniqueModel.IsValid())
+					{
+						return false;
+					}
+
+					TSharedPtr<IModelInstanceGPU> GPUModel = UniqueModel->CreateModelInstanceGPU();
+					GPUModels.Add(GPUModel);
+					LoadedTrackerModels.Emplace(GPUModel);
 				}
-				LoadedTrackerModels.Emplace(TSharedPtr<IModelInstanceGPU>(UniqueModel->CreateModelInstanceGPU()));
+			}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			if (GPUModels.Num() != GetTrackerModels().Num())
+			{
+				return false;
+			}
+
+			FaceDetector = GPUModels[0];
+			FullFaceTracker = GPUModels[1];
+			BrowsDenseTracker = GPUModels[2];
+			EyesDenseTracker = GPUModels[3];
+			MouthDenseTracker = GPUModels[4];
+			LipzipDenseTracker = GPUModels[5];
+			NasioLabialsDenseTracker = GPUModels[6];
+			ChinDenseTracker = GPUModels[7];
+			TeethDenseTracker = GPUModels[8];
+			TeethConfidenceTracker = GPUModels[9];
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+		else
+		{
+			TWeakInterfacePtr<INNERuntimeCPU> Runtime = GetRuntime<INNERuntimeCPU>(Backend);
+			if (!Runtime.IsValid())
+			{
+				return false;
+			}
+
+			for (const TSoftObjectPtr<UNNEModelData>& ModelData : ModelDataArray)
+			{
+				if (!ModelData.IsNull() && ModelData.IsValid())
+				{
+					TSharedPtr<IModelCPU> UniqueModel = Runtime->CreateModelCPU(ModelData.Get());
+					if (!UniqueModel.IsValid())
+					{
+						return false;
+					}
+					LoadedTrackerModels.Emplace(TSharedPtr<IModelInstanceRunSync>(UniqueModel->CreateModelInstanceCPU()));
+				}
 			}
 		}
 	}
 
 	return SetTrackerModels();
+}
+
+void UMetaHumanFaceContourTrackerAsset::SetNNEBackend(const FString& InNNEBackend)
+{
+	NNEBackend = InNNEBackend;
+}
+
+FString UMetaHumanFaceContourTrackerAsset::GetNNEBackend(void) const
+{
+	if (NNEBackend.IsEmpty())
+	{
+		return CVarMetaHumanFaceTrackerBackend.GetValueOnAnyThread();
+	}
+	else
+	{
+		return NNEBackend;
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

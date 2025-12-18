@@ -10,6 +10,7 @@
 #include "NNE.h"
 #include "NNEModelData.h"
 #include "NNERuntimeGPU.h"
+#include "NNERuntimeCPU.h"
 
 #define UE_API METAHUMANPIPELINE_API
 
@@ -115,7 +116,7 @@ namespace UE::MetaHuman::Pipeline
 			return Confidences;
 		}
 
-		UE_API bool CheckTrackers(const TMap<ETrackerType, UE::NNE::FTensorShape>& InputValidationMap, const TMap<ETrackerType, TArray<UE::NNE::FTensorShape>>& OutputValidationMap, const TMap<TSharedPtr<UE::NNE::IModelInstanceGPU>, ETrackerType>& TrackerTypeMap);
+		UE_API bool CheckTrackers(const TMap<ETrackerType, UE::NNE::FTensorShape>& InputValidationMap, const TMap<ETrackerType, TArray<UE::NNE::FTensorShape>>& OutputValidationMap, const TMap<TSharedPtr<UE::NNE::IModelInstanceRunSync>, ETrackerType>& TrackerTypeMap);
 
 		int32 TrackerInputSizeX = 256;
 		int32 TrackerInputSizeY = 256;
@@ -123,17 +124,40 @@ namespace UE::MetaHuman::Pipeline
 		TArray<int32> TrackerPartInputSizeX;
 		TArray<int32> TrackerPartInputSizeY;
 
+		UE_DEPRECATED(5.8, "FaceTracker is deprecated. Use FaceTrackerModel instead.")
 		TSharedPtr<UE::NNE::IModelInstanceGPU> FaceTracker{};
+		UE_DEPRECATED(5.8, "FaceDetector is deprecated. Use FaceDetectorModel instead.")
 		TSharedPtr<UE::NNE::IModelInstanceGPU> FaceDetector{};
+		UE_DEPRECATED(5.8, "EyebrowTracker is deprecated. Use EyebrowTrackerModel instead.")
 		TSharedPtr<UE::NNE::IModelInstanceGPU> EyebrowTracker{};
+		UE_DEPRECATED(5.8, "EyeTracker is deprecated. Use EyeTrackerModel instead.")
 		TSharedPtr<UE::NNE::IModelInstanceGPU> EyeTracker{};
+		UE_DEPRECATED(5.8, "LipsTracker is deprecated. Use LipsTrackerModel instead.")
 		TSharedPtr<UE::NNE::IModelInstanceGPU> LipsTracker{};
+		UE_DEPRECATED(5.8, "LipzipTracker is deprecated. Use LipzipTrackerModel instead.")
 		TSharedPtr<UE::NNE::IModelInstanceGPU> LipzipTracker{};
+		UE_DEPRECATED(5.8, "NasolabialNoseTracker is deprecated. Use NasolabialNoseTrackerModel instead.")
 		TSharedPtr<UE::NNE::IModelInstanceGPU> NasolabialNoseTracker{};
+		UE_DEPRECATED(5.8, "ChinTracker is deprecated. Use ChinTrackerModel instead.")
 		TSharedPtr<UE::NNE::IModelInstanceGPU> ChinTracker{};
+		UE_DEPRECATED(5.8, "TeethTracker is deprecated. Use TeethTrackerModel instead.")
 		TSharedPtr<UE::NNE::IModelInstanceGPU> TeethTracker{};
+		UE_DEPRECATED(5.8, "LipsNasoNoseTeethTracker is deprecated. Use LipsNasoNoseTeethTrackerModel instead.")
 		TSharedPtr<UE::NNE::IModelInstanceGPU> LipsNasoNoseTeethTracker{};
+		UE_DEPRECATED(5.8, "TeethConfidenceTracker is deprecated. Use TeethConfidenceTrackerModel instead.")
 		TSharedPtr<UE::NNE::IModelInstanceGPU> TeethConfidenceTracker{};
+
+		TSharedPtr<UE::NNE::IModelInstanceRunSync> FaceTrackerModel{};
+		TSharedPtr<UE::NNE::IModelInstanceRunSync> FaceDetectorModel{};
+		TSharedPtr<UE::NNE::IModelInstanceRunSync> EyebrowTrackerModel{};
+		TSharedPtr<UE::NNE::IModelInstanceRunSync> EyeTrackerModel{};
+		TSharedPtr<UE::NNE::IModelInstanceRunSync> LipsTrackerModel{};
+		TSharedPtr<UE::NNE::IModelInstanceRunSync> LipzipTrackerModel{};
+		TSharedPtr<UE::NNE::IModelInstanceRunSync> NasolabialNoseTrackerModel{};
+		TSharedPtr<UE::NNE::IModelInstanceRunSync> ChinTrackerModel{};
+		TSharedPtr<UE::NNE::IModelInstanceRunSync> TeethTrackerModel{};
+		TSharedPtr<UE::NNE::IModelInstanceRunSync> LipsNasoNoseTeethTrackerModel{};
+		TSharedPtr<UE::NNE::IModelInstanceRunSync> TeethConfidenceTrackerModel{};
 
 		TArray<TArray<float>> FaceTrackerOutputData;
 		TArray<TArray<float>> FaceDetectorOutputData;
@@ -147,13 +171,19 @@ namespace UE::MetaHuman::Pipeline
 		TArray<TArray<float>> LipsNasoNoseTeethTrackerOutputData;
 		TArray<TArray<float>> TeethConfidenceTrackerOutputData;
 
+		FString NNEBackend;
+		UE_API FString GetNNEBackend(void) const;
+
 		FString ErrorMessage{ "Not initialized." };
 		ErrorCode EErrorCode{};
 
 		bool bIsInitialized{};
 		bool bIsFaceDetected{};
 
+		UE_DEPRECATED(5.8, "NNEModels is deprecated. Use NNERunSyncModels instead.")
 		TArray<TSharedPtr<UE::NNE::IModelInstanceGPU>> NNEModels = { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
+
+		TArray<TSharedPtr<UE::NNE::IModelInstanceRunSync>> NNERunSyncModels = { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
 
 		// To make right part of eye/eyebrow to "left-looking" to make an input for partwise tracker.
 		const bool ImageFlipPart[FacePart::Num] = { true, false, true , false, false, false, false, false, false, false, false };
