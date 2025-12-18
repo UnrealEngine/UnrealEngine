@@ -506,7 +506,7 @@ protected:
 	TStrongObjectPtr<UControlRigReplay> ReplayStrongPtr;
 
 	TWeakObjectPtr<const URigVMUnitNode> DirectManipulationSubject;
-	mutable TArray<TSharedPtr<FString>> DirectManipulationTextList;
+	TArray<TSharedPtr<FString>> DirectManipulationTextList;
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> DirectManipulationCombo;
 	bool bRefreshDirectionManipulationTargetsRequired;
 	FSimpleMulticastDelegate RequestNavigateToConnectorWarningDelegate;
