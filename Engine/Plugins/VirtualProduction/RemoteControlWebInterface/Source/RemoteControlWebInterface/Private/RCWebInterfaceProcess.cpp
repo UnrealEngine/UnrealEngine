@@ -161,9 +161,9 @@ uint32 FRemoteControlWebInterfaceProcess::Run()
 
 	check(ReadPipe);
 	check(WritePipe);
-	
+
 #if PLATFORM_MAC
-	Args = FString::Printf(TEXT("-l %s %s"), *StartScript, *Args);
+	Args = FString::Printf(TEXT("-l \"%s\" %s"), *StartScript, *Args);
 	StartScript = TEXT("/bin/sh");
 #endif // PLATFORM_MAC
 
