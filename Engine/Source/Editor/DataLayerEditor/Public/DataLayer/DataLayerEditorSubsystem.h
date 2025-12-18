@@ -705,6 +705,9 @@ public:
 	 */
 	UE_API bool ApplyActorEditorContextDataLayersToActors(const TArray<AActor*>& InActors);
 
+	/** Returns whether the actor handle passes the data layers filter. */
+	UE_API bool PassDataLayersFilter(UWorld* World, const FWorldPartitionHandle& ActorHandle);
+
 	//~ Begin Deprecated
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -798,8 +801,6 @@ private:
 	UE_API void OnDataLayerEditorLoadingStateChanged(bool bIsFromUserChange);
 
 	UE_API bool SetDataLayerIsLoadedInEditorInternal(UDataLayerInstance* DataLayer, const bool bIsLoadedInEditor, const bool bIsFromUserChange);
-
-	UE_API bool PassDataLayersFilter(UWorld* World, const FWorldPartitionHandle& ActorHandle);
 
 	UE_API void BroadcastActorDataLayersChanged(const TWeakObjectPtr<AActor>& ChangedActor);
 	UE_API void BroadcastDataLayerChanged(const EDataLayerAction Action, const TWeakObjectPtr<const UDataLayerInstance>& ChangedDataLayer, const FName& ChangedProperty);

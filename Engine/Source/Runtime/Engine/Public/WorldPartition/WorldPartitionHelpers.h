@@ -138,8 +138,11 @@ public:
 		/* If not empty, iteration will be done only on those actors. */
 		TArray<FGuid> ActorGuids;
 
-		/* Custom filter function used to filter actors loading. */
+		/* Custom filter function used to filter actors loading based on actor desc. */
 		TUniqueFunction<bool(const FWorldPartitionActorDesc*)> FilterActorDesc;
+
+		/* Custom filter function used to filter actors loading based on actor desc instance. */
+		TUniqueFunction<bool(const FWorldPartitionActorDescInstance*)> FilterActorDescInstance;
 
 		/* Called right before releasing actor references and performing garbage collection. */
 		TUniqueFunction<void()> OnPreGarbageCollect;

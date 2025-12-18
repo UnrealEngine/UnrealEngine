@@ -189,19 +189,22 @@ void FWorldPartitionHelpers::ForEachActorWithLoading(UWorldPartition* WorldParti
 	{
 		if (Algo::AnyOf(Params.ActorClasses, [ActorDescInstance](UClass* ActorClass) { return IsActorDescClassCompatibleWith(ActorDescInstance->GetActorDesc(), ActorClass); }))
 		{
-			if (!Params.FilterActorDesc || Params.FilterActorDesc(ActorDescInstance->GetActorDesc()))
+			if (!Params.FilterActorDescInstance || Params.FilterActorDescInstance(ActorDescInstance))
 			{
-				WorldPartitionHelpers::LoadReferences(WorldPartition, ActorDescInstance->GetGuid(), Result.ActorReferences);
-
-				FWorldPartitionReference ActorReference(WorldPartition, ActorDescInstance->GetGuid());
-				if (!Func(*ActorReference))
+				if (!Params.FilterActorDesc || Params.FilterActorDesc(ActorDescInstance->GetActorDesc()))
 				{
-					return false;
-				}
+					WorldPartitionHelpers::LoadReferences(WorldPartition, ActorDescInstance->GetGuid(), Result.ActorReferences);
 
-				if (!Params.bKeepReferences && (Params.bGCPerActor || FWorldPartitionHelpers::ShouldCollectGarbage()))
-				{
-					CallGarbageCollect();
+					FWorldPartitionReference ActorReference(WorldPartition, ActorDescInstance->GetGuid());
+					if (!Func(*ActorReference))
+					{
+						return false;
+					}
+
+					if (!Params.bKeepReferences && (Params.bGCPerActor || FWorldPartitionHelpers::ShouldCollectGarbage()))
+					{
+						CallGarbageCollect();
+					}
 				}
 			}
 		}
