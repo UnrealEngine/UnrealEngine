@@ -1202,7 +1202,14 @@ void FMetaHumanCharacterEditorToolkit::ExportCombinedSkelMesh()
 
 	if (!AssetPathAndName.IsEmpty())
 	{
-		UMetaHumanCharacterEditorSubsystem::Get()->CreateCombinedFaceAndBodyMesh(MetaHumanCharacter, AssetPathAndName);
+		// Save dialog gives an object path, but we need a package path. As the path will be
+		// sanitized by the Geometry Script, the path e.g. /Game/Test.Test will become /Game/Test_Test,
+		// which won't be something that user has selected in the dialog.
+		// 
+		// To avoid that, we're just passing the package path (e.g. /Game/Test).
+		UMetaHumanCharacterEditorSubsystem::Get()->CreateCombinedFaceAndBodyMesh(
+			MetaHumanCharacter,
+			FPackageName::ObjectPathToPackageName(AssetPathAndName));
 	}
 }
 
