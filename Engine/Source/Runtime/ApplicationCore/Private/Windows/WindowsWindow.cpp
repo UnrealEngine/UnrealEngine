@@ -561,10 +561,8 @@ void FWindowsWindow::ReshapeWindow( int32 NewX, int32 NewY, int32 NewWidth, int3
 
 bool FWindowsWindow::GetFullScreenInfo( int32& X, int32& Y, int32& Width, int32& Height ) const
 {
-	bool bTrueFullscreen = ( WindowMode == EWindowMode::Fullscreen );
-
 	// Grab current monitor data for sizing
-	HMONITOR Monitor = MonitorFromWindow( HWnd, bTrueFullscreen ? MONITOR_DEFAULTTOPRIMARY : MONITOR_DEFAULTTONEAREST );
+	HMONITOR Monitor = MonitorFromWindow( HWnd, MONITOR_DEFAULTTONEAREST );
 	MONITORINFO MonitorInfo;
 	MonitorInfo.cbSize = sizeof(MONITORINFO);
 	GetMonitorInfo( Monitor, &MonitorInfo );
@@ -829,7 +827,7 @@ void FWindowsWindow::SetWindowMode( EWindowMode::Type NewWindowMode )
 			GetClientRect(HWnd, &ClientRect);
 
 			// Grab current monitor data for sizing
-			HMONITOR Monitor = MonitorFromWindow( HWnd, bTrueFullscreen ? MONITOR_DEFAULTTOPRIMARY : MONITOR_DEFAULTTONEAREST );
+			HMONITOR Monitor = MonitorFromWindow( HWnd, MONITOR_DEFAULTTONEAREST );
 			MONITORINFO MonitorInfo;
 			MonitorInfo.cbSize = sizeof(MONITORINFO);
 			GetMonitorInfo( Monitor, &MonitorInfo );
@@ -919,8 +917,7 @@ bool FWindowsWindow::GetRestoredDimensions(int32& X, int32& Y, int32& Width, int
 		if ((WindowExStyle & WS_EX_TOOLWINDOW) == 0)
 		{
 			// For windows without WS_EX_TOOLWINDOW window style WindowPlacement.rcNormalPosition is in workspace coordinates, so we need to convert the position to screen coordinates
-			const bool bTrueFullscreen = (WindowMode == EWindowMode::Fullscreen);
-			HMONITOR Monitor = MonitorFromWindow(HWnd, bTrueFullscreen ? MONITOR_DEFAULTTOPRIMARY : MONITOR_DEFAULTTONEAREST);
+			HMONITOR Monitor = MonitorFromWindow(HWnd, MONITOR_DEFAULTTONEAREST);
 			MONITORINFO MonitorInfo;
 			MonitorInfo.cbSize = sizeof(MONITORINFO);
 			GetMonitorInfo(Monitor, &MonitorInfo);

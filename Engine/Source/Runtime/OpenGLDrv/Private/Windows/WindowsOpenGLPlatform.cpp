@@ -565,7 +565,7 @@ void PlatformResizeGLContext(FPlatformOpenGLDevice* Device, FPlatformOpenGLConte
 		if (bFullscreen)
 		{
 			// Get the monitor info from the window handle.
-			HMONITOR hMonitor = MonitorFromWindow(Context->WindowHandle, MONITOR_DEFAULTTOPRIMARY);
+			HMONITOR hMonitor = MonitorFromWindow(Context->WindowHandle, MONITOR_DEFAULTTONEAREST);
 			MONITORINFOEX MonitorInfo;
 			memset(&MonitorInfo, 0, sizeof(MONITORINFOEX));
 			MonitorInfo.cbSize = sizeof(MONITORINFOEX);
