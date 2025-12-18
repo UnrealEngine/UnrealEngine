@@ -614,7 +614,7 @@ void FVulkanDynamicRHI::EnqueueEndOfPipeTask(TUniqueFunction<void()> TaskFunc, T
 
 void FVulkanDynamicRHI::RHIBlockUntilGPUIdle()
 {
-	TArray<FVulkanSyncPoint*, TInlineAllocator<(int32)EVulkanQueueType::Count>> EndOfQueueEvent;
+	TArray<FVulkanSyncPointRef, TInlineAllocator<(int32)EVulkanQueueType::Count>> EndOfQueueEvent;
 
 	// Create payloads with a signal for each queue
 	{
@@ -637,7 +637,7 @@ void FVulkanDynamicRHI::RHIBlockUntilGPUIdle()
 	KickSubmissionThread();
 
 	// Wait on each event
-	for (FVulkanSyncPoint* Event : EndOfQueueEvent)
+	for (FVulkanSyncPointRef& Event : EndOfQueueEvent)
 	{
 		ProcessInterruptQueueUntil(Event);
 	}

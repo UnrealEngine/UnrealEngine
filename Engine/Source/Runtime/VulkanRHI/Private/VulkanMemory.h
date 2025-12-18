@@ -859,7 +859,7 @@ namespace VulkanRHI
 		struct FUBPendingFree
 		{
 			FVulkanAllocation Allocation;
-			uint64 Frame = 0;
+			int64 Frame = 0;
 		};
 
 		struct
