@@ -139,7 +139,7 @@ UPCGSpatialData* UPCGSplineInteriorSurfaceData::CopyInternal(FPCGContext* Contex
 	NewData->SplineStruct = SplineStruct;
 	NewData->CachedBounds = CachedBounds;
 	NewData->CachedSplinePoints = CachedSplinePoints;
-	NewData->CachedSplinePoints2D = CachedSplinePoints2D;
+	NewData->CachedPolygon2D = CachedPolygon2D;
 #if WITH_EDITOR
 	NewData->bNeedsToCache = false;
 #endif
@@ -181,10 +181,21 @@ void UPCGSplineInteriorSurfaceData::CacheData(FPCGContext* Context)
 
 	// Cache the points which describe the polygon of our spline.
 	const TConstPCGValueRange<FTransform> TransformRange = PointData->GetConstTransformValueRange();
+	
+	TArray<FVector2D> SplinePoints2D;
+	SplinePoints2D.Reserve(TransformRange.Num());
+	CachedSplinePoints.Reserve(TransformRange.Num());
+	
 	for (const FTransform& PointTransform : TransformRange)
 	{
 		CachedSplinePoints.Add(PointTransform.GetLocation());
-		CachedSplinePoints2D.Add(FVector2D(PointTransform.GetLocation()));
+		SplinePoints2D.Add(FVector2D(PointTransform.GetLocation()));
+	}
+
+	CachedPolygon2D = UE::Geometry::FPolygon2d(MoveTemp(SplinePoints2D));
+	if (CachedPolygon2D.IsClockwise())
+	{
+		CachedPolygon2D.Reverse();
 	}
 }
 
@@ -214,10 +225,7 @@ bool UPCGSplineInteriorSurfaceData::PointInsidePolygon(const FTransform& InTrans
 
 	const FVector PointLocation = InTransform.GetLocation();
 
-	// Maximum distance a ray needs to travel to guarantee exiting the polygon at its widest point from the sample location.
-	const FVector::FReal MaxDistance = CachedBounds.Max.X - PointLocation.X + UE_KINDA_SMALL_NUMBER;
-
 	// Test sample location against spline interior.
 	// TODO: This could also consume a transform + bounds to accept rotated bounds that overlap the polygon.
-	return PCGSplineSamplerHelpers::PointInsidePolygon2D(CachedSplinePoints2D, FVector2D(PointLocation), MaxDistance);
+	return PCGSplineSamplerHelpers::PointInsidePolygon2D(CachedPolygon2D, FVector2D(PointLocation));
 }

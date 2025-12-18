@@ -4,6 +4,7 @@
 
 #include "PCGSettings.h"
 
+#include "Polygon2.h"
 #include "Curves/CurveFloat.h"
 
 #include "PCGSplineSampler.generated.h"
@@ -250,8 +251,10 @@ namespace PCGSplineSamplerHelpers
 
 	const UPCGPolyLineData* GetPolyLineData(const UPCGSpatialData* InSpatialData);
 
-	/** Tests if a point lies inside the given polygon by casting a ray to MaxDistance and counting the intersections. */
-	bool PointInsidePolygon2D(const TArray<FVector2D>& PolygonPoints, const FVector2D& Point, FVector::FReal MaxDistance);
+	/**
+	 * Tests if a point lies inside the given polygon. Polygon MUST be CounterClockwise otherwise the result will be incorrect.
+	 */
+	bool PointInsidePolygon2D(const UE::Geometry::FPolygon2d& PolygonPoints, const FVector2D& Point);
 
 	/** Projects a point in space onto the approximated surface defined by a closed spline. Returns the height of the point after projection. */
 	FVector::FReal ProjectOntoSplineInteriorSurface(const TArray<FVector>& SplinePoints, const FVector& PointToProject);

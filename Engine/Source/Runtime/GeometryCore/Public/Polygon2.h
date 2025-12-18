@@ -42,7 +42,7 @@ public:
 	/**
 	 * Construct polygon with given list of vertices
 	 */
-	TPolygon2(const TArray<TVector2<T>>& VertexList) : Vertices(VertexList)
+	TPolygon2(TArray<TVector2<T>> VertexList) : Vertices(MoveTemp(VertexList))
 	{
 	}
 

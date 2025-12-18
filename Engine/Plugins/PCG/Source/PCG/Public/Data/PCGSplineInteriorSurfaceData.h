@@ -5,6 +5,8 @@
 #include "Data/PCGSurfaceData.h"
 #include "Data/PCGSplineStruct.h"
 
+#include "Polygon2.h"
+
 #include "PCGSplineInteriorSurfaceData.generated.h"
 
 class UPCGSpatialData;
@@ -71,9 +73,12 @@ protected:
 	UPROPERTY(Transient)
 	TArray<FVector> CachedSplinePoints;
 
-	/** Cached list of 2D points to describe the polygon given by the spline. */
+	UE_DEPRECATED(5.8, "Not filled anymore, use CachedPolygon2D")
 	UPROPERTY(Transient)
 	TArray<FVector2D> CachedSplinePoints2D;
+
+	/** Cached polygon given by the spline. */
+	UE::Geometry::FPolygon2d CachedPolygon2D;
 
 #if WITH_EDITORONLY_DATA
 	/** Flag that indicates when we need to recompute our cached information. Preferable to serializing data that can be recreated on demand. */
