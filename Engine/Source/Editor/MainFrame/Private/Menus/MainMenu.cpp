@@ -244,39 +244,10 @@ void FMainMenu::RegisterEditMenu()
 		}
 		else
 		{
-#if !PLATFORM_MAC // Handled by app's menu in menu bar
-			{
-				IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-				FName CategoryName;
-				FName SectionName;
-				MainFrame.GetEditorSettingsDefaultSelectionOverride(CategoryName, SectionName);
-
-				if (CategoryName.IsNone())
-				{
-					CategoryName = FName("General");
-				}
-				if (SectionName.IsNone())
-				{
-					SectionName = FName("Appearance");
-				}
-
-				Section.AddMenuEntry(
-					"EditorPreferencesMenu",
-					LOCTEXT("EditorPreferencesMenuLabel", "Editor Preferences..."),
-					LOCTEXT("EditorPreferencesMenuToolTip", "Configure the behavior and features of the Unreal Editor."),
-					FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorPreferences.TabIcon"),
-					FUIAction(FExecuteAction::CreateStatic(&FSettingsMenu::OpenSettings, FName("Editor"), CategoryName, SectionName))
-				);
-			}
-#endif //if !PLATFORM_MAC
-
-			Section.AddMenuEntry(
-				"ProjectSettingsMenu",
-				LOCTEXT("ProjectSettingsMenuLabel", "Project Settings..."),
-				LOCTEXT("ProjectSettingsMenuToolTip", "Change the settings of the currently loaded project."),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "ProjectSettings.TabIcon"),
-				FUIAction(FExecuteAction::CreateStatic(&FSettingsMenu::OpenSettings, FName("Project"), FName("Project"), FName("General")))
-			);
+			const FGlobalEditorCommonCommands& GlobalEditorCommands = FGlobalEditorCommonCommands::Get();
+			Section.AddMenuEntry(GlobalEditorCommands.OpenEditorPreferences);
+			Section.AddMenuEntry(GlobalEditorCommands.OpenKeyboardShortcuts);
+			Section.AddMenuEntry(GlobalEditorCommands.OpenProjectSettings);
 		}
 
 		Section.AddDynamicEntry("PluginsEditor", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)

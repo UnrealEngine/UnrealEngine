@@ -1394,11 +1394,14 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 	// Editor preferences
 	{
 		Set("EditorPreferences.TabIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Preferences", Icon16x16));
+		Set("SystemWideCommands.OpenEditorPreferences", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Preferences", Icon16x16));
+		Set("SystemWideCommands.OpenKeyboardShortcuts", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Preferences", Icon16x16));
 	}
 
 	// Project settings
 	{
 		Set("ProjectSettings.TabIcon", new IMAGE_BRUSH_SVG("Starship/Common/ProjectSettings", Icon16x16));
+		Set("SystemWideCommands.OpenProjectSettings", new IMAGE_BRUSH_SVG("Starship/Common/ProjectSettings", Icon16x16));
 	}
 
 	// Main frame
