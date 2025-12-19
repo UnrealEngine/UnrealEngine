@@ -54,6 +54,7 @@ namespace UE::AIAssistant
 			return false;
 		}
 		ToolsetHandlers.Add(ToolsetHandler->GetToolsetName(), ToolsetHandler);
+		OnToolsetRegistryChanged.Broadcast();
 		return true;
 	}
 
@@ -71,6 +72,7 @@ namespace UE::AIAssistant
 				*ToolsetHandler->GetToolsetName());
 			return false;
 		}
+		OnToolsetRegistryChanged.Broadcast();
 		return true;
 	}
 

@@ -520,5 +520,56 @@ bool AIAssistantToolsetRegistryGetToolsetJsonSchemasMultipleTools::RunTest(
 	return true;
 }
 
+BEGIN_DEFINE_SPEC(
+	FAIAssistantToolsetRegistryOnToolsetRegisteredCallbackSpec,
+	"AI.Assistant.ToolsetRegistry.OnToolsetRegisteredCallback",
+	AIAssistantTest::Flags)
+	TUniquePtr<FToolsetRegistry> Registry;
+END_DEFINE_SPEC(FAIAssistantToolsetRegistryOnToolsetRegisteredCallbackSpec)
+
+void FAIAssistantToolsetRegistryOnToolsetRegisteredCallbackSpec::Define()
+{
+	BeforeEach([this]()
+	{
+		Registry = MakeUnique<FToolsetRegistry>();
+	});
+
+	AfterEach([this]()
+	{
+		Registry.Reset();
+	});
+
+	Describe("RegisterOnToolsetRegisteredCallback", [this]()
+	{
+		It("calls registered callbacks when a toolset is registered", [this]()
+		{
+			int32 CallCount = 0;
+			auto RaiiHandle = FDelegateHandleRaii::Create(
+				Registry->OnToolsetRegistered(),
+				Registry->OnToolsetRegistered().AddLambda([&]() { ++CallCount; }));
+
+			TestEqual(TEXT("CallCount_Initial"), CallCount, 0);
+
+			(void)Registry->RegisterToolset(MakeShared<FFakeToolset>(TEXT("Fake")));
+
+			TestEqual(TEXT("CallCount_AfterRegisterToolset"), CallCount, 1);
+		});
+
+		It("calls registered callbacks when a toolset is unregistered", [this]()
+		{
+			int32 CallCount = 0;
+			auto RaiiHandle = FDelegateHandleRaii::Create(
+				Registry->OnToolsetRegistered(),
+				Registry->OnToolsetRegistered().AddLambda([&]() { ++CallCount; }));
+
+			TSharedPtr<IToolsetHandler> Toolset = MakeShared<FFakeToolset>(TEXT("Fake"));
+			(void)Registry->RegisterToolset(Toolset);
+			TestEqual(TEXT("CallCount_AfterRegisterToolset"), CallCount, 1);
+
+			(void)Registry->UnregisterToolset(Toolset);
+			TestEqual(TEXT("CallCount_AfterUnregisterToolset"), CallCount, 2);
+		});
+	});
+}
 
 #endif

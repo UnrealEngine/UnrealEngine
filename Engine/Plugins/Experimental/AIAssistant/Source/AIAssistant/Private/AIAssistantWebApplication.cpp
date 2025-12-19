@@ -129,14 +129,14 @@ namespace UE::AIAssistant
 			});
 	}
 
-	void FWebApplication::TryUpdateAgentEnvironment(bool bUseUefnMode)
+	void FWebApplication::TryUpdateAgentEnvironment(bool bUseUefnMode, bool bForce)
 	{
 		bRequestedAgentEnvironmentIsUefn = bUseUefnMode;
 		// If the mode hasn't changed and the agent environment has been configured, do nothing.
 		bool bUefnModeChanged =
 			!bAgentEnvironmentIsUefn.IsSet() ||
 			bAgentEnvironmentIsUefn.GetValue() != bRequestedAgentEnvironmentIsUefn;
-		if (!bUefnModeChanged && ConversationReadyExecutor.IsAgentEnvironmentConfigured()) return;
+		if (!bForce && !bUefnModeChanged && ConversationReadyExecutor.IsAgentEnvironmentConfigured()) return;
 
 		(void)WithWebApi(
 			[this, bUseUefnMode](FWebApi& WebApi) -> void
@@ -321,6 +321,21 @@ namespace UE::AIAssistant
 			{
 				auto This = WeakThis.Pin();
 				if (!This) return;
+				
+				auto& Delegate = This->GetToolsetRegistry().OnToolsetRegistered();
+				This->OnToolsetRegisteredCallbackHandle = FDelegateHandleRaii::Create(
+						Delegate,
+						Delegate.AddLambda([WeakThis]()
+						{
+							auto This = WeakThis.Pin();
+							if (!This) return;
+
+							UE_LOG(
+								LogAIAssistant, Display,
+								TEXT("New toolset detected, reloading environment"));
+							This->TryUpdateAgentEnvironment(
+								This->bRequestedAgentEnvironmentIsUefn, true);
+						}));
 
 				WebApi.RegisterOnConversationUpdate(
 					[WeakThis](FConversationId Id) ->
@@ -395,6 +410,7 @@ namespace UE::AIAssistant
 	{
 		UE::TUniqueLock StateLock(StateMutex);
 		ResetConversationState();
+		OnToolsetRegisteredCallbackHandle.Reset();
 		ProcessedMessageIds.Empty();
 		MaybeWebApi.Reset();
 		bAgentEnvironmentIsUefn.Reset();

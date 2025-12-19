@@ -4,10 +4,12 @@
 
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "Delegates/Delegate.h"
 #include "Misc/Variant.h"
 #include "Templates/SharedPointer.h"
 
 #include "AIAssistantToolsetHandler.h"
+#include "AIAssistantDelegateHandle.h"
 
 namespace UE::AIAssistant
 {
@@ -53,10 +55,22 @@ namespace UE::AIAssistant
 		// Get the JSON schemas for all registered toolsets.
 		// Returns a JSON list concatenating all registered Toolset schemas.
 		FString GetToolsetJsonSchemas() const;
+		
+		// Delegate to be called when the toolset registry changes.
+		DECLARE_MULTICAST_DELEGATE(FOnToolsetRegistryChanged);
+
+		// Get the delegate for toolset registry changes.
+		FOnToolsetRegistryChanged& OnToolsetRegistered()
+		{
+			return OnToolsetRegistryChanged;
+		}
 
 	private:
 		// The set of registered toolset handlers.
 		TMap<FString, TSharedPtr<IToolsetHandler>> ToolsetHandlers;
+
+		// Callbacks to be called when the toolset registry changes.
+		FOnToolsetRegistryChanged OnToolsetRegistryChanged;
 	};
 
 }

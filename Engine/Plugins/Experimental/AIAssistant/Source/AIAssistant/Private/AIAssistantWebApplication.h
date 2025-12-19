@@ -79,7 +79,7 @@ namespace UE::AIAssistant
 		void OnCultureChanged();
 
 		// Update the agent environment exposed to the assistant.
-		void TryUpdateAgentEnvironment(bool bUseUefnMode);
+		void TryUpdateAgentEnvironment(bool bUseUefnMode, bool bForce = false);
 
 		// Check a result for an error, logging the error if one is present, setting the load state
 		// to error and returning true. Returns false if the result does not have an error.
@@ -183,6 +183,8 @@ namespace UE::AIAssistant
 		bool bApplicationAvailable = false;
 		// State of the application.
 		ELoadState LoadState = ELoadState::NotLoaded;
+
+		FDelegateHandleRaii OnToolsetRegisteredCallbackHandle;
 
 	public:
 		// Create a factory for web API instances.
