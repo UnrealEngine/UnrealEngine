@@ -1454,14 +1454,17 @@ UNiagaraNodeFunctionCall* FNiagaraStackGraphUtilities::FindFunctionCallNode(FGui
 {
 	TSharedRef<FNiagaraScriptGraphViewModel> GraphViewModel = EmitterViewModel->GetSharedScriptViewModel()->GetGraphViewModel();
 
-	TArray<UNiagaraNodeFunctionCall*> FunctionCalls;
-	GraphViewModel->GetGraph()->GetNodesOfClass<UNiagaraNodeFunctionCall>(FunctionCalls);
-
-	for(UNiagaraNodeFunctionCall* FunctionCall : FunctionCalls)
+	if (UNiagaraGraph* Graph = GraphViewModel->GetGraph())
 	{
-		if(FunctionCall->NodeGuid == FunctionCallGuid)
+		TArray<UNiagaraNodeFunctionCall*> FunctionCalls;
+		Graph->GetNodesOfClass<UNiagaraNodeFunctionCall>(FunctionCalls);
+
+		for(UNiagaraNodeFunctionCall* FunctionCall : FunctionCalls)
 		{
-			return FunctionCall;
+			if(FunctionCall->NodeGuid == FunctionCallGuid)
+			{
+				return FunctionCall;
+			}
 		}
 	}
 
