@@ -36,10 +36,26 @@ struct FPropsInfo
 	// Local transform of prop relative to attach bone
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
 	FTransform AttachTransform;
+	
+	// Prop mesh to anim sequence
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+	TObjectPtr<UAnimSequence> PropAnimSequence;
+	
+	// Prop mesh to anim sequence start time
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+	float PropAnimStartTime = 0.0f;
+	
+	// Prop mesh to anim sequence is looping
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+	bool PropAnimIsLooping = true;
 
 public:
 	const FPositionVertexBuffer& GetPositionVertexBuffer();
 	FMeshDescription* GetMeshDescription(int32 LodIndex);
+	
+	float ComputePropAnimPlayhead(float CharacterPlayhead) const;
+	void GetSkinnedVertices(const TArray<FMatrix44f>& RefToPoseMatrices, TArray<FVector3f>& VLocation);
+	void GetRefToAnimPoseMatrices(float AnimPlayhead, TArray<FMatrix44f>& OutRefToPose) const;
 };
 
 /**
