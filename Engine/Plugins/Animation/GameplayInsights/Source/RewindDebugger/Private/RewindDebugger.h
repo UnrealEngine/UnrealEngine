@@ -235,13 +235,13 @@ public:
 
 private:
 	void OpenSession(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& SessionDescriptor);
-	void CloseActiveTraceSession();
-	void StopActiveTraceSessions() const;
-
 	const UE::TraceBasedDebuggers::FTraceSessionDescriptor& GetSessionDescriptor(const FGuid& RemoteSessionID) const;
 #endif // UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
 
 private:
+
+	void CloseActiveTraceSession();
+	void StopActiveTraceSession() const;
 
 #if WITH_TRACE_BASED_DEBUGGERS
 	void StopLocalRecording() const;
