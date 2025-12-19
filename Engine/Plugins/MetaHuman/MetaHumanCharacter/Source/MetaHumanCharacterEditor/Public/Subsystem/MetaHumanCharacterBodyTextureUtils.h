@@ -4,6 +4,8 @@
 
 #include "MetaHumanCharacter.h"
 
+#define UE_API METAHUMANCHARACTEREDITOR_API
+
 namespace UE::MetaHuman::GeometryRemoval { struct FHiddenFaceMapTexture; }
 class FMetaHumanFaceTextureSynthesizer;
 class UMaterialInstanceDynamic;
@@ -37,4 +39,18 @@ public:
 
 	// See the similar functions in FMetaHumanCharacterTextureSynthesis 
 	static UTexture2D* CreateBodyTextureFromSource(EBodyTextureType InTextureType, FImageView InTextureImage);
+
+	static void UpdateBodySkinTone(
+		const FMetaHumanCharacterSkinProperties& InSkinProperties,
+		const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer,
+		const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet,
+		TNotNull<UMaterialInstanceDynamic*> InBodyMID);
+
+	UE_API static void UpdateBodyMaterialFromSkinProperties(
+		const FMetaHumanCharacterSkinProperties& InSkinProperties,
+		const TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InBodyTextures,
+		const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet,
+		TNotNull<UMaterialInstanceDynamic*> InBodyMID);
 };
+
+#undef UE_API

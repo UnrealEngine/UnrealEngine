@@ -1,17 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanCharacterBodyTextureUtils.h"
+#include "Subsystem/MetaHumanCharacterBodyTextureUtils.h"
 #include "Subsystem/MetaHumanCharacterSkinMaterials.h"
 #include "MetaHumanCharacterTextureSynthesis.h"
 #include "MetaHumanFaceTextureSynthesizer.h"
 #include "MetaHumanCharacterEditorModule.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanGeometryRemoval.h"
+#include "MetaHumanCharacterEditorLog.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Texture2D.h"
 #include "GenericPlatform/GenericPlatformMath.h"
 #include "UObject/Package.h"
 #include "TextureCompiler.h"
+#include "Logging/StructuredLog.h"
 
 namespace UE::MetaHuman
 {
@@ -21,6 +23,12 @@ namespace UE::MetaHuman
 		{
 			5, 18, 23, 12, 13, 15, 35, 11, 21 
 		};
+
+		if (InBodyTextureParam < 0 || InBodyTextureParam >= BodyTextureMapping.Num())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Body Texture Param outside valid range");
+			return BodyTextureMapping[0]; // Return the first texture id
+		}
 
 		const int32 MappedBodyTextureId = BodyTextureMapping[InBodyTextureParam];
 		return MappedBodyTextureId;	
@@ -264,74 +272,9 @@ void FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(const FM
 																		const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet,
 																		TNotNull<UMaterialInstanceDynamic*> InBodyMID)
 {
-	FVector3f RGBBias;
-	FVector3f RGBGain;
-	if (InFaceTextureSynthesizer.IsValid())
-	{
-		const FVector2f SkinUVFromUI{ InSkinProperties.U, InSkinProperties.V };
-		UE::MetaHuman::GetBiasGain(InFaceTextureSynthesizer, SkinUVFromUI, RGBBias, RGBGain);
-	}
-	else
-	{
-		// If texture synthesis not available use last committed bias and gain from character
-		RGBBias = InSkinProperties.BodyBias;
-		RGBGain = InSkinProperties.BodyGain;
-	}
+	UpdateBodySkinTone(InSkinProperties, InFaceTextureSynthesizer, InFaceMaterialSet, InBodyMID);
 	
-	InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
-		[RGBBias, RGBGain](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
-		{
-			Material->SetScalarParameterValue(TEXT("rbias"), RGBBias[0]);
-			Material->SetScalarParameterValue(TEXT("gbias"), RGBBias[1]);
-			Material->SetScalarParameterValue(TEXT("bbias"), RGBBias[2]);
-			Material->SetScalarParameterValue(TEXT("rgain"), RGBGain[0]);
-			Material->SetScalarParameterValue(TEXT("ggain"), RGBGain[1]);
-			Material->SetScalarParameterValue(TEXT("bgain"), RGBGain[2]);
-		}
-	);
-
-	InBodyMID->SetScalarParameterValue(TEXT("rbias"), RGBBias[0]);
-	InBodyMID->SetScalarParameterValue(TEXT("gbias"), RGBBias[1]);
-	InBodyMID->SetScalarParameterValue(TEXT("bbias"), RGBBias[2]);
-	InBodyMID->SetScalarParameterValue(TEXT("rgain"), RGBGain[0]);
-	InBodyMID->SetScalarParameterValue(TEXT("ggain"), RGBGain[1]);
-	InBodyMID->SetScalarParameterValue(TEXT("bgain"), RGBGain[2]);
-
-	// Set underwear and micro mask params
-	float ShowTopUnderwearParamValue = InSkinProperties.bShowTopUnderwear ? 1.0f : 0.0f;
-	float MicroMaskStrength = ShowTopUnderwearParamValue > 0.0f ? 1.0f : 0.0f;
-	InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
-		[ShowTopUnderwearParamValue, MicroMaskStrength](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
-		{
-			Material->SetScalarParameterValue(TEXT("Show Top Underwear"), ShowTopUnderwearParamValue);
-			Material->SetScalarParameterValue(TEXT("Micro MaskC Strength"), MicroMaskStrength);
-		}
-	);
-
-	InBodyMID->SetScalarParameterValue(TEXT("Show Top Underwear"), ShowTopUnderwearParamValue);
-	InBodyMID->SetScalarParameterValue(TEXT("Micro MaskB Strength"), MicroMaskStrength);
-
-	for (const TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& BodyTexturePair : InBodyTextures)
-	{
-		const EBodyTextureType TextureType = BodyTexturePair.Key;
-		const TObjectPtr<UTexture2D> Texture = BodyTexturePair.Value;
-
-		const FName TextureParameterName = FMetaHumanCharacterSkinMaterials::GetBodyTextureParameterName(TextureType, Texture->VirtualTextureStreaming);
-
-		// Update body and face materials - underwear mask is set on both 
-		if (TextureType <= EBodyTextureType::Body_Underwear_Mask)
-		{
-			InBodyMID->SetTextureParameterValue(TextureParameterName, Texture);
-		}
-
-		if (TextureType >= EBodyTextureType::Body_Underwear_Mask)
-		{
-			InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>([&TextureParameterName, Texture](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
-			{
-				Material->SetTextureParameterValue(TextureParameterName, Texture);
-			});
-		}
-	}
+	UpdateBodyMaterialFromSkinProperties(InSkinProperties, InBodyTextures, InFaceMaterialSet, InBodyMID);
 }
 
 void FMetaHumanCharacterBodyTextureUtils::SetMaterialHiddenFacesTexture(TNotNull<UMaterialInstanceDynamic*> InBodyMID, const UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture& InHiddenFacesTexture)
@@ -381,4 +324,88 @@ UTexture2D* FMetaHumanCharacterBodyTextureUtils::CreateBodyTextureFromSource(EBo
 	}
 
 	return Texture;
+}
+
+void FMetaHumanCharacterBodyTextureUtils::UpdateBodySkinTone(
+	const FMetaHumanCharacterSkinProperties& InSkinProperties,
+	const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer,
+	const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet,
+	TNotNull<UMaterialInstanceDynamic*> InBodyMID)
+{
+	FVector3f RGBBias;
+	FVector3f RGBGain;
+
+	if (InFaceTextureSynthesizer.IsValid())
+	{
+		const FVector2f SkinUVFromUI{ InSkinProperties.U, InSkinProperties.V };
+		UE::MetaHuman::GetBiasGain(InFaceTextureSynthesizer, SkinUVFromUI, RGBBias, RGBGain);
+	}
+	else
+	{
+		// If texture synthesis not available use last committed bias and gain from character
+		RGBBias = InSkinProperties.BodyBias;
+		RGBGain = InSkinProperties.BodyGain;
+	}
+
+	InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+		[RGBBias, RGBGain](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+		{
+			Material->SetScalarParameterValue(TEXT("rbias"), RGBBias[0]);
+			Material->SetScalarParameterValue(TEXT("gbias"), RGBBias[1]);
+			Material->SetScalarParameterValue(TEXT("bbias"), RGBBias[2]);
+			Material->SetScalarParameterValue(TEXT("rgain"), RGBGain[0]);
+			Material->SetScalarParameterValue(TEXT("ggain"), RGBGain[1]);
+			Material->SetScalarParameterValue(TEXT("bgain"), RGBGain[2]);
+		}
+	);
+
+	InBodyMID->SetScalarParameterValue(TEXT("rbias"), RGBBias[0]);
+	InBodyMID->SetScalarParameterValue(TEXT("gbias"), RGBBias[1]);
+	InBodyMID->SetScalarParameterValue(TEXT("bbias"), RGBBias[2]);
+	InBodyMID->SetScalarParameterValue(TEXT("rgain"), RGBGain[0]);
+	InBodyMID->SetScalarParameterValue(TEXT("ggain"), RGBGain[1]);
+	InBodyMID->SetScalarParameterValue(TEXT("bgain"), RGBGain[2]);
+}
+
+void FMetaHumanCharacterBodyTextureUtils::UpdateBodyMaterialFromSkinProperties(
+	const FMetaHumanCharacterSkinProperties& InSkinProperties, 
+	const TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InBodyTextures, 
+	const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, 
+	TNotNull<UMaterialInstanceDynamic*> InBodyMID)
+{
+	// Set underwear and micro mask params
+	float ShowTopUnderwearParamValue = InSkinProperties.bShowTopUnderwear ? 1.0f : 0.0f;
+	float MicroMaskStrength = ShowTopUnderwearParamValue > 0.0f ? 1.0f : 0.0f;
+	InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+		[ShowTopUnderwearParamValue, MicroMaskStrength](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+		{
+			Material->SetScalarParameterValue(TEXT("Show Top Underwear"), ShowTopUnderwearParamValue);
+			Material->SetScalarParameterValue(TEXT("Micro MaskC Strength"), MicroMaskStrength);
+		}
+	);
+
+	InBodyMID->SetScalarParameterValue(TEXT("Show Top Underwear"), ShowTopUnderwearParamValue);
+	InBodyMID->SetScalarParameterValue(TEXT("Micro MaskB Strength"), MicroMaskStrength);
+
+	for (const TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& BodyTexturePair : InBodyTextures)
+	{
+		const EBodyTextureType TextureType = BodyTexturePair.Key;
+		const TObjectPtr<UTexture2D> Texture = BodyTexturePair.Value;
+
+		const FName TextureParameterName = FMetaHumanCharacterSkinMaterials::GetBodyTextureParameterName(TextureType, Texture->VirtualTextureStreaming);
+
+		// Update body and face materials - underwear mask is set on both 
+		if (TextureType <= EBodyTextureType::Body_Underwear_Mask)
+		{
+			InBodyMID->SetTextureParameterValue(TextureParameterName, Texture);
+		}
+
+		if (TextureType >= EBodyTextureType::Body_Underwear_Mask)
+		{
+			InFaceMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>([&TextureParameterName, Texture](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+				{
+					Material->SetTextureParameterValue(TextureParameterName, Texture);
+				});
+		}
+	}
 }

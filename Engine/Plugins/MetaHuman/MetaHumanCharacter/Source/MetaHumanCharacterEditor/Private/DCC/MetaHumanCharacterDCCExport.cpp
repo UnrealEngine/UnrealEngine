@@ -7,7 +7,7 @@
 #include "MetaHumanCollection.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
-#include "MetaHumanCharacterBodyTextureUtils.h"
+#include "Subsystem/MetaHumanCharacterBodyTextureUtils.h"
 #include "MetaHumanCharacterThumbnailRenderer.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"

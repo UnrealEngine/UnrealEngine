@@ -5,7 +5,7 @@
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterTextureSynthesis.h"
-#include "MetaHumanCharacterBodyTextureUtils.h"
+#include "Subsystem/MetaHumanCharacterBodyTextureUtils.h"
 #include "MetaHumanCharacterSkelMeshUtils.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
 #include "MetaHumanCharacterPaletteProjectSettings.h"

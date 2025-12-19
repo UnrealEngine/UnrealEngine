@@ -611,6 +611,21 @@ private:
 	/** Updates thumbnail assets for the given character. */
 	void SaveCharacterThumbnails(TNotNull<UMetaHumanCharacter*> InCharacter);
 
+	/** Creates the MetaHumanCharacterEditorData generating the Face and Body SKMs as needed. */
+	[[nodiscard]] TSharedPtr<FMetaHumanCharacterEditorData> CreateEditorDataSKMsFromCharacter(
+		TNotNull<const UMetaHumanCharacter*> InCharacter, 
+		const FEditorDataForCharacterCreationParams& InParams);
+
+	/** Updates the Face and Body SKMs from the input Character data and state */
+	void SetupEditorDataSKMsFromCharacter(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<FMetaHumanCharacterEditorData> CharacterData);
+	
+	/** Generate the texture objects from the input Character properties */
+	void GenerateCharacterTextures(
+		TNotNull<const UMetaHumanCharacter*> InCharacter, 
+		TSharedRef<FMetaHumanCharacterEditorData> CharacterData,
+		TMap<EFaceTextureType, TObjectPtr<class UTexture2D>>& OutSynthesizedFaceTextures,
+		TMap<EBodyTextureType, TObjectPtr<class UTexture2D>>& OutBodyTextures);
+
 public:
 	//
 	// Character and Actor Initialization

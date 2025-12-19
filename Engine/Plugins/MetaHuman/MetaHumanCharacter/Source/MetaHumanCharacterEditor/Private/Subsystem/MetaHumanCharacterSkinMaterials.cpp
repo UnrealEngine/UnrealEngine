@@ -69,10 +69,34 @@ const FName FMetaHumanCharacterSkinMaterials::EyeEdgeSlotName = TEXT("eyeEdge_sh
 const FName FMetaHumanCharacterSkinMaterials::TeethSlotName = TEXT("teeth_shader_shader");
 const FName FMetaHumanCharacterSkinMaterials::EyelashesSlotName = TEXT("eyelashes_shader_shader");
 const FName FMetaHumanCharacterSkinMaterials::EyelashesHiLodSlotName = TEXT("eyelashes_HiLOD_shader_shader");
+const FName FMetaHumanCharacterSkinMaterials::BodySlotName = TEXT("body_shader_shader");
 const FName FMetaHumanCharacterSkinMaterials::UseCavityParamName = TEXT("Use Cavity");
 const FName FMetaHumanCharacterSkinMaterials::UseAnimatedMapsParamName = TEXT("Use Animated Maps");
 const FName FMetaHumanCharacterSkinMaterials::UseTextureOverrideParamName = TEXT("Use Texture Override");
 const FName FMetaHumanCharacterSkinMaterials::RoughnessUIMultiplyParamName = TEXT("Roughness UI Multiply");
+
+void FMetaHumanCharacterSkinMaterials::ForEachFaceMaterialSlot(const FMetaHumanCharacterFaceMaterialSet& InMaterialSet, TFunction<void(FName, const class UMaterialInterface*)> InCallback)
+{
+	for (EMetaHumanCharacterSkinMaterialSlot SkinMaterialSlot : TEnumRange<EMetaHumanCharacterSkinMaterialSlot>())
+	{
+		if (InMaterialSet.Skin.Contains(SkinMaterialSlot))
+		{
+			InCallback(FMetaHumanCharacterSkinMaterials::GetSkinMaterialSlotName(SkinMaterialSlot), Cast<const UMaterialInterface>(InMaterialSet.Skin[SkinMaterialSlot]));
+		}
+		else
+		{
+			InCallback(FMetaHumanCharacterSkinMaterials::GetSkinMaterialSlotName(SkinMaterialSlot), nullptr);
+		}
+	}
+
+	InCallback(FMetaHumanCharacterSkinMaterials::EyeLeftSlotName, InMaterialSet.EyeLeft);
+	InCallback(FMetaHumanCharacterSkinMaterials::EyeRightSlotName, InMaterialSet.EyeRight);
+	InCallback(FMetaHumanCharacterSkinMaterials::EyeShellSlotName, InMaterialSet.EyeShell);
+	InCallback(FMetaHumanCharacterSkinMaterials::EyeEdgeSlotName, InMaterialSet.LacrimalFluid);
+	InCallback(FMetaHumanCharacterSkinMaterials::TeethSlotName, InMaterialSet.Teeth);
+	InCallback(FMetaHumanCharacterSkinMaterials::EyelashesSlotName, InMaterialSet.Eyelashes);
+	InCallback(FMetaHumanCharacterSkinMaterials::EyelashesHiLodSlotName, InMaterialSet.EyelashesHiLods);
+}
 
 FName FMetaHumanCharacterSkinMaterials::GetSkinMaterialSlotName(EMetaHumanCharacterSkinMaterialSlot InSlot)
 {

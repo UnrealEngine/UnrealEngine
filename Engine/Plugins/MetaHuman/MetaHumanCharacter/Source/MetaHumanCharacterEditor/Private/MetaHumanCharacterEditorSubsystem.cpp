@@ -12,7 +12,7 @@
 #include "MetaHumanCharacterEditorMeshImportTaskRunner.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterTextureSynthesis.h"
-#include "MetaHumanCharacterBodyTextureUtils.h"
+#include "Subsystem/MetaHumanCharacterBodyTextureUtils.h"
 #include "MetaHumanCharacterSkelMeshUtils.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "MetaHumanCharacterInstance.h"
@@ -503,6 +503,143 @@ void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaH
 	FlushRenderingCommands();
 }
 
+TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::CreateEditorDataSKMsFromCharacter(
+	TNotNull<const UMetaHumanCharacter*> InCharacter, 
+	const FEditorDataForCharacterCreationParams& InParams)
+{
+	USkeletalMesh* FaceMesh;
+	USkeletalMesh* BodyMesh;
+	GetFaceAndBodySkeletalMeshes(InCharacter, InParams, FaceMesh, BodyMesh);
+
+	if (!FaceMesh || !BodyMesh)
+	{
+		return nullptr;
+	}
+
+	TSharedRef<FDNAToSkelMeshMap> FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceMesh));
+	const TSharedRef<FDNAToSkelMeshMap> BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyMesh));
+
+	if (InCharacter->HasFaceDNA())
+	{
+		TArray<uint8> FaceDNABuffer = InCharacter->GetFaceDNABuffer();
+		TSharedPtr<IDNAReader> FaceDNAReader = ReadDNAFromBuffer(&FaceDNABuffer);
+
+		// Update Face Mesh from DNA for joint only AR
+		if (FaceDNAReader.IsValid() && FaceDNAReader->GetBlendShapeChannelCount() == 0)
+		{
+			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(FaceDNAReader.ToSharedRef(),
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::All & ~FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::BaseMesh,
+				FaceDnaToSkelMeshMap, EMetaHumanCharacterOrientation::Y_UP, FaceMesh);
+		}
+	}
+
+	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState;
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState;
+	if (!InitializeIdentityStateForFaceAndBody(InCharacter, FaceState, BodyState))
+	{
+		return nullptr;
+	}
+
+	/*TSharedRef<FMetaHumanCharacterEditorData> CharacterData =*/ 
+	return MakeShared<FMetaHumanCharacterEditorData>(
+		FaceMesh, BodyMesh, 
+		FaceDnaToSkelMeshMap, BodyDnaToSkelMeshMap, 
+		FaceState.ToSharedRef(), BodyState.ToSharedRef());
+}
+
+void UMetaHumanCharacterEditorSubsystem::SetupEditorDataSKMsFromCharacter(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<FMetaHumanCharacterEditorData> CharacterData)
+{
+	if (InCharacter->HasBodyDNA() && InCharacter->bFixedBodyType)
+	{
+		// Already loaded mesh in GetFaceAndBodySkeletalMeshes via interchange - do nothing 
+	}
+	else if (InCharacter->HasBodyDNA() && !InCharacter->bFixedBodyType)
+	{
+		// If body DNA exists for non fixed types, update archetype from DNA
+		TArray<uint8> DNABuffer = InCharacter->GetBodyDNABuffer();
+		TSharedPtr<IDNAReader> BodyDnaReader = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
+
+		const FMetaHumanCharacterSkelMeshUtils::EUpdateFlags UpdateFlags =
+			FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::BaseMesh |
+			FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
+			FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights |
+			FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNA;
+
+		FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(
+			BodyDnaReader.ToSharedRef(),
+			UpdateFlags,
+			CharacterData->BodyDnaToSkelMeshMap,
+			EMetaHumanCharacterOrientation::Y_UP,
+			CharacterData->BodyMesh);
+
+		// Currently we need update the vertex normals from the state
+		const FMetaHumanRigEvaluatedState BodyVerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
+		FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(CharacterData->BodyMesh, BodyVerticesAndVertexNormals,
+			*CharacterData->BodyState, *CharacterData->BodyDnaToSkelMeshMap, ELodUpdateOption::All, EVertexPositionsAndNormals::NormalsOnly);
+		USkelMeshDNAUtils::RebuildRenderData(CharacterData->BodyMesh);
+		FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(CharacterData->BodyMesh);
+	}
+	else
+	{
+		// Update from state
+		const FMetaHumanRigEvaluatedState BodyVerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
+		UpdateBodyMeshInternal(CharacterData, BodyVerticesAndVertexNormals, ELodUpdateOption::All, true);
+	}
+
+	// Updates face from state with updates from body state applied
+	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
+	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(CharacterData->FaceMesh);
+
+	// Apply the head model data to the character
+	ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InCharacter->HeadModelSettings.Eyelashes, InCharacter->HeadModelSettings.Teeth,
+		/*bInUpdateEyelashes*/ true, /*bInUpdateTeeth*/ true, ELodUpdateOption::All);
+	USkelMeshDNAUtils::RebuildRenderData(CharacterData->FaceMesh);
+	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(CharacterData->FaceMesh);
+}
+
+void UMetaHumanCharacterEditorSubsystem::GenerateCharacterTextures(
+	TNotNull<const UMetaHumanCharacter*> InCharacter, 
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData, 
+	TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& OutSynthesizedFaceTextures, 
+	TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& OutBodyTextures)
+{
+	if (!InCharacter->HasHighResolutionTextures())
+	{
+		// Only need to initialize data for texture synthesis when the asset does not contain downloaded textures
+		FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(
+			FaceTextureSynthesizer,
+			InCharacter->SynthesizedFaceTexturesInfo,
+			OutSynthesizedFaceTextures,
+			CharacterData->CachedSynthesizedImages);
+	}
+	FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(InCharacter->SkinSettings.Skin, InCharacter->HighResBodyTexturesInfo, OutBodyTextures);
+
+	if (InCharacter->HasSynthesizedTextures())
+	{
+		// If we have synthesized textures, make an async request to load the data.
+		//
+		// The textures currently on the CharacterData will have their image data overwritten by
+		// the async task, but they won't be replaced with different textures, so it's safe to take
+		// references to them before the async work is done.
+		for (const TPair<EFaceTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InCharacter->SynthesizedFaceTexturesInfo)
+		{
+			const EFaceTextureType TextureType = TextureInfoPair.Key;
+
+			CharacterData->SynthesizedFaceTexturesFutures.FindOrAdd(TextureType) = InCharacter->GetSynthesizedFaceTextureDataAsync(TextureType);
+		}
+	}
+
+	for (const TPair<EBodyTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InCharacter->HighResBodyTexturesInfo)
+	{
+		const EBodyTextureType TextureType = TextureInfoPair.Key;
+
+		CharacterData->HighResBodyTexturesFutures.FindOrAdd(TextureType) = InCharacter->GetHighResBodyTextureDataAsync(TextureType);
+	}
+
+	// This may recreate textures, so need to wait here as they're used below
+	WaitForSynthesizedTextures(InCharacter, CharacterData, OutSynthesizedFaceTextures, OutBodyTextures);
+}
+
 void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(UMetaHumanCharacter* InCharacter) const
 {
 	if (!IsValid(InCharacter))
@@ -689,7 +826,10 @@ void UMetaHumanCharacterEditorSubsystem::UpdatePendingHighResBodyTextures(
 	}
 
 	// Textures were updated so call PostEditChange to refresh the material
-	InCharacterData->BodyMaterial->PostEditChange();
+	if (InCharacterData->BodyMaterial)
+	{
+		InCharacterData->BodyMaterial->PostEditChange();
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::WaitForSynthesizedTextures(
@@ -1030,151 +1170,44 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	TMap<EBodyTextureType, TObjectPtr<class UTexture2D>>& OutBodyTextures,
 	UE::Tasks::FTask InFaceTextureSynthesizerLoadTask)
 {
-	USkeletalMesh* FaceMesh = nullptr;
-	USkeletalMesh* BodyMesh = nullptr;
-	GetFaceAndBodySkeletalMeshes(InCharacter, InParams, FaceMesh, BodyMesh);
-
-	if (!FaceMesh || !BodyMesh)
+	TSharedPtr<FMetaHumanCharacterEditorData> CharacterData = CreateEditorDataSKMsFromCharacter(InCharacter, InParams);
+	if (!CharacterData.IsValid())
 	{
 		return nullptr;
 	}
 
-	TSharedRef<FDNAToSkelMeshMap> FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceMesh));
-	const TSharedRef<FDNAToSkelMeshMap> BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyMesh));
+	SetupEditorDataSKMsFromCharacter(InCharacter, CharacterData.ToSharedRef());
 
-	if (InCharacter->HasFaceDNA())
-	{
-		TArray<uint8> FaceDNABuffer = InCharacter->GetFaceDNABuffer();
-		TSharedPtr<IDNAReader> FaceDNAReader = ReadDNAFromBuffer(&FaceDNABuffer);
-		
-		// Update Face Mesh from DNA for joint only AR
-		if (FaceDNAReader.IsValid() && FaceDNAReader->GetBlendShapeChannelCount() == 0)
-		{
-			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(FaceDNAReader.ToSharedRef(),
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::All & ~FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::BaseMesh,
-				FaceDnaToSkelMeshMap, EMetaHumanCharacterOrientation::Y_UP, FaceMesh);
-		}
-	}
-	
-	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState;
-	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState;
-	if (!InitializeIdentityStateForFaceAndBody(InCharacter, FaceState, BodyState))
-	{
-		return nullptr;
-	}
-
-	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = MakeShared<FMetaHumanCharacterEditorData>(FaceMesh, BodyMesh,	FaceDnaToSkelMeshMap,
-		BodyDnaToSkelMeshMap, FaceState.ToSharedRef(), BodyState.ToSharedRef());
-
-
-
-	if (InCharacter->HasBodyDNA() && InCharacter->bFixedBodyType)
-	{
-		// Already loaded mesh in GetFaceAndBodySkeletalMeshes via interchange - do nothing 
-	}
-	else if (InCharacter->HasBodyDNA() && !InCharacter->bFixedBodyType)
-	{
-		// If body DNA exists for non fixed types, update archetype from DNA
-		TArray<uint8> DNABuffer = InCharacter->GetBodyDNABuffer();
-		TSharedPtr<IDNAReader> BodyDnaReader = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
-		
-		const FMetaHumanCharacterSkelMeshUtils::EUpdateFlags UpdateFlags =
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::BaseMesh |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights |
-				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNA ;
-	
-		FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(
-			BodyDnaReader.ToSharedRef(),
-			UpdateFlags,
-			CharacterData->BodyDnaToSkelMeshMap,
-			EMetaHumanCharacterOrientation::Y_UP,
-			CharacterData->BodyMesh);
-	
-		// Currently we need update the vertex normals from the state
-		const FMetaHumanRigEvaluatedState BodyVerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
-		FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(BodyMesh, BodyVerticesAndVertexNormals,
-			*CharacterData->BodyState, *CharacterData->BodyDnaToSkelMeshMap, ELodUpdateOption::All, EVertexPositionsAndNormals::NormalsOnly);
-		USkelMeshDNAUtils::RebuildRenderData(BodyMesh);
-		FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(BodyMesh);
-	}
-	else
-	{
-		// Update from state
-		const FMetaHumanRigEvaluatedState BodyVerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
-		UpdateBodyMeshInternal(CharacterData, BodyVerticesAndVertexNormals, ELodUpdateOption::All, true);
-	}
-	
-	// Updates face from state with updates from body state applied
-	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
-	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(CharacterData->FaceMesh);
 	// Make sure FaceTextureSynthesizer has been initialized before setting up the face textures.
 	//
 	// Functions called after this expect FaceTextureSynthesizer to be initialized, so this wait 
 	// must be done even if FaceTextureSynthesizer isn't used in this function itself.
 	InFaceTextureSynthesizerLoadTask.Wait();
-	if (!InCharacter->HasHighResolutionTextures())
-	{
-		// Only need to initialize data for texture synthesis when the asset does not contain downloaded textures
-		FMetaHumanCharacterTextureSynthesis::InitSynthesizedFaceData(FaceTextureSynthesizer,
-			InCharacter->SynthesizedFaceTexturesInfo,
-			OutSynthesizedFaceTextures,
-			CharacterData->CachedSynthesizedImages);
-	}
-	FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(InCharacter->SkinSettings.Skin, InCharacter->HighResBodyTexturesInfo, OutBodyTextures);
 
-	if (InCharacter->HasSynthesizedTextures())
-	{
-		// If we have synthesized textures, make an async request to load the data.
-		//
-		// The textures currently on the CharacterData will have their image data overwritten by
-		// the async task, but they won't be replaced with different textures, so it's safe to take
-		// references to them before the async work is done.
-		for (const TPair<EFaceTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InCharacter->SynthesizedFaceTexturesInfo)
-		{
-			const EFaceTextureType TextureType = TextureInfoPair.Key;
-
-			CharacterData->SynthesizedFaceTexturesFutures.FindOrAdd(TextureType) = InCharacter->GetSynthesizedFaceTextureDataAsync(TextureType);
-		}
-	}
-
-	for (const TPair<EBodyTextureType, FMetaHumanCharacterTextureInfo>& TextureInfoPair : InCharacter->HighResBodyTexturesInfo)
-	{
-		const EBodyTextureType TextureType = TextureInfoPair.Key;
-
-		CharacterData->HighResBodyTexturesFutures.FindOrAdd(TextureType) = InCharacter->GetHighResBodyTextureDataAsync(TextureType);
-	}
-
-	// Apply the head model data to the character
-	ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InCharacter->HeadModelSettings.Eyelashes, InCharacter->HeadModelSettings.Teeth,
-		/*bInUpdateEyelashes*/ true, /*bInUpdateTeeth*/ true, ELodUpdateOption::All);
-	USkelMeshDNAUtils::RebuildRenderData(FaceMesh);
-	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(FaceMesh);
+	GenerateCharacterTextures(InCharacter, CharacterData.ToSharedRef(), OutSynthesizedFaceTextures, OutBodyTextures);
 
 	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	const bool bForceUseExistingTextures = InCharacter->HasSynthesizedTextures() || InCharacter->SkinSettings.bEnableTextureOverrides;
+	const bool bUseFaceMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures();
 
 	// Apply the preview material type in the actor so it spawns with the correct preview materials
 	// and update all the skin material parameters
-	const bool bUseFaceMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures();
-	UpdateActorsSkinPreviewMaterial(CharacterData, InParams.PreviewMaterial, bUseFaceMaterialsWithVTSupport);
-
-	const bool bForceUseExistingTextures = InCharacter->HasSynthesizedTextures() || InCharacter->SkinSettings.bEnableTextureOverrides;
-	bool bTexturesHaveBeenRegenerated = false;
-	
-	// This may recreate textures, so need to wait here as they're used below
-	WaitForSynthesizedTextures(InCharacter, CharacterData, OutSynthesizedFaceTextures, OutBodyTextures);
+	UpdateActorsSkinPreviewMaterial(CharacterData.ToSharedRef(), InParams.PreviewMaterial, bUseFaceMaterialsWithVTSupport);
 
 	// Build a texture set considering any overrides in the skin settings
 	const FMetaHumanCharacterSkinTextureSet FinalSkinTextureSet =
 		InCharacter->SkinSettings.GetFinalSkinTextureSet(FMetaHumanCharacterSkinTextureSet
-														 {
-															 .Face = OutSynthesizedFaceTextures,
-															 .Body = OutBodyTextures
-														 });
+			{
+				.Face = OutSynthesizedFaceTextures,
+				.Body = OutBodyTextures
+			});
+	// Generate the textures if needed and then set them to the output textures
+	bool bTexturesHaveBeenRegenerated = false;
+	ApplySkinSettings(CharacterData.ToSharedRef(), InCharacter->SkinSettings, bForceUseExistingTextures, FinalSkinTextureSet, OutSynthesizedFaceTextures, OutBodyTextures, bTexturesHaveBeenRegenerated);
 
-	ApplySkinSettings(CharacterData, InCharacter->SkinSettings, bForceUseExistingTextures, FinalSkinTextureSet, OutSynthesizedFaceTextures, OutBodyTextures, bTexturesHaveBeenRegenerated);
-	ApplyMakeupSettings(CharacterData, InCharacter->MakeupSettings, bUseFaceMaterialsWithVTSupport);
-	ApplyEyesSettings(CharacterData, InCharacter->EyesSettings);
+	// Apply the rest of the material setttings
+	ApplyMakeupSettings(CharacterData.ToSharedRef(), InCharacter->MakeupSettings, bUseFaceMaterialsWithVTSupport);
+	ApplyEyesSettings(CharacterData.ToSharedRef(), InCharacter->EyesSettings);
 	FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes);
 	FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
 	// If there were existing textures, they should not have been regenerated
@@ -1198,7 +1231,11 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterFaceMeshFromDNA(TNotNull
 		OutCharacterData->FaceMesh = CreatedFaceMesh;
 		OutCharacterData->FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(CreatedFaceMesh));
 
-		FMetaHumanCharacterSkinMaterials::SetHeadMaterialsOnMesh(OutCharacterData->HeadMaterials, OutCharacterData->FaceMesh);
+		if (!OutCharacterData->HeadMaterials.Skin.IsEmpty())
+		{
+			FMetaHumanCharacterSkinMaterials::SetHeadMaterialsOnMesh(OutCharacterData->HeadMaterials, OutCharacterData->FaceMesh);
+		}
+
 		ForEachCharacterActor(OutCharacterData, [OutCharacterData](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
 			{
 				Actor->UpdateFaceComponentMesh(OutCharacterData->FaceMesh);
@@ -1217,17 +1254,29 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterBodyMeshFromDNA(TNotNull
 	const FString FullPackagePath = InGeneratedAssetsOuter->GetPackage()->GetName();
 	
 	USkeletalMesh* CreatedBodyMesh = FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(InDNAReader, FullPackagePath, BodyMeshName.ToString(), EMetaHumanImportDNAType::Body);
-	FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(CreatedBodyMesh, InDNAReader, false /*bIsFace*/);
-	OutCharacterData->BodyMesh = CreatedBodyMesh;
-	OutCharacterData->BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(CreatedBodyMesh));
+	if (CreatedBodyMesh)
+	{
+		FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(CreatedBodyMesh, InDNAReader, false /*bIsFace*/);
+		OutCharacterData->BodyMesh = CreatedBodyMesh;
+		OutCharacterData->BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(CreatedBodyMesh));
 
-	FMetaHumanCharacterSkinMaterials::SetBodyMaterialOnMesh(OutCharacterData->BodyMaterial, OutCharacterData->BodyMesh);
-	ForEachCharacterActor(OutCharacterData,
-	   [OutCharacterData](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
-	   {
-		   Actor->UpdateBodyComponentMesh(OutCharacterData->BodyMesh);
-		   Actor->OnBodyMeshUpdated();
-	   });
+		if (OutCharacterData->BodyMaterial)
+		{
+			// TODO: call assembly
+			FMetaHumanCharacterSkinMaterials::SetBodyMaterialOnMesh(OutCharacterData->BodyMaterial, OutCharacterData->BodyMesh);
+		}
+
+		ForEachCharacterActor(OutCharacterData,
+			[OutCharacterData](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+			{
+				Actor->UpdateBodyComponentMesh(OutCharacterData->BodyMesh);
+				Actor->OnBodyMeshUpdated();
+			});
+	}
+	else
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to generate Body Skeletal Mesh from DNA");
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::ResetTextureSynthesis()
@@ -1546,7 +1595,10 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 	OutGeneratedAssets.PhysicsAsset = CreatePhysicsAssetForCharacter(InCharacter, InOuterForGeneratedAssets, CharacterData->BodyState);
 	OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.PhysicsAsset, TEXT("Body"), FString::Format(TEXT("PHYS_{0}"), { InCharacter->GetName() }));
 
-	// Face and body textures and materials
+	FMetaHumanCommonDataUtils::SetPostProcessAnimBP(OutGeneratedAssets.FaceMesh, FMetaHumanCommonDataUtils::GetCharacterPluginFacePostProcessABPPath());
+	FMetaHumanCommonDataUtils::SetPostProcessAnimBP(OutGeneratedAssets.BodyMesh, FMetaHumanCommonDataUtils::GetCharacterPluginBodyPostProcessABPPath());
+
+	// Face and body materials
 	{
 		const FMetaHumanCharacterFaceMaterialSet& HeadMaterialSetDynamic = CharacterData->HeadMaterials;
 
@@ -1694,9 +1746,6 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 
 		Metadata.Object->ClearFlags(RF_Transient);
 	}
-
-	FMetaHumanCommonDataUtils::SetPostProcessAnimBP(OutGeneratedAssets.FaceMesh, FMetaHumanCommonDataUtils::GetCharacterPluginFacePostProcessABPPath());
-	FMetaHumanCommonDataUtils::SetPostProcessAnimBP(OutGeneratedAssets.BodyMesh, FMetaHumanCommonDataUtils::GetCharacterPluginBodyPostProcessABPPath());
 
 	// Set preview mesh on physics asset after it has been moved
 	OutGeneratedAssets.PhysicsAsset->SetPreviewMesh(OutGeneratedAssets.BodyMesh);
@@ -4078,7 +4127,10 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 	}
 
 	// Apply the skin material parameters to the face and body materials
-	FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(InCharacterData->HeadMaterials, InCharacterData->BodyMaterial, InSkinSettings);
+	if (/*InCharacterData->HeadMaterials && */InCharacterData->BodyMaterial)
+	{
+		FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(InCharacterData->HeadMaterials, InCharacterData->BodyMaterial, InSkinSettings);
+	}
 
 	InCharacterData->SkinSettings = InSkinSettings;
 }
@@ -4087,15 +4139,18 @@ void UMetaHumanCharacterEditorSubsystem::UpdateSkinTextures(TSharedRef<FMetaHuma
 															const FMetaHumanCharacterSkinProperties& InSkinProperties,
 															const FMetaHumanCharacterSkinTextureSet& InSkinTextureSet) const
 {
-	// Set the face textures to the face material
-	FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(InCharacterData->HeadMaterials, InSkinTextureSet.Face);
+	if (!InCharacterData->HeadMaterials.Skin.IsEmpty() && InCharacterData->BodyMaterial)
+	{
+		// Set the face textures to the face material
+		FMetaHumanCharacterSkinMaterials::ApplySynthesizedTexturesToFaceMaterial(InCharacterData->HeadMaterials, InSkinTextureSet.Face);
 
-	// Update the Body Material Parameters to match
-	FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InSkinProperties,
-																	   FaceTextureSynthesizer,
-																	   InSkinTextureSet.Body,
-																	   InCharacterData->HeadMaterials,
-																	   InCharacterData->BodyMaterial);
+		// Update the Body Material Parameters to match
+		FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InSkinProperties,
+			FaceTextureSynthesizer,
+			InSkinTextureSet.Body,
+			InCharacterData->HeadMaterials,
+			InCharacterData->BodyMaterial);
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::ApplyEyesSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterEyesSettings& InEyesSettings) const
@@ -4109,7 +4164,10 @@ void UMetaHumanCharacterEditorSubsystem::ApplyEyesSettings(TSharedRef<FMetaHuman
 	// Store the eye settings in the character data
 	InCharacterData->EyesSettings = InEyesSettings;
 
-	FMetaHumanCharacterSkinMaterials::ApplyEyeSettingsToMaterial(InCharacterData->HeadMaterials, InEyesSettings);
+	if (!InCharacterData->HeadMaterials.Skin.IsEmpty())
+	{
+		FMetaHumanCharacterSkinMaterials::ApplyEyeSettingsToMaterial(InCharacterData->HeadMaterials, InEyesSettings);
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::CommitEyesSettings(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterEyesSettings& InEyesSettings) const
@@ -4145,10 +4203,13 @@ void UMetaHumanCharacterEditorSubsystem::ApplyMakeupSettings(TSharedRef<FMetaHum
 {
 	InCharacterData->MakeupSettings = InMakeupSettings;
 
-	FMetaHumanCharacterSkinMaterials::ApplyFoundationMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Foundation, bInWithVTSupport);
-	FMetaHumanCharacterSkinMaterials::ApplyEyeMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Eyes, bInWithVTSupport);
-	FMetaHumanCharacterSkinMaterials::ApplyBlushMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Blush, bInWithVTSupport);
-	FMetaHumanCharacterSkinMaterials::ApplyLipsMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Lips, bInWithVTSupport);
+	if (!InCharacterData->HeadMaterials.Skin.IsEmpty())
+	{
+		FMetaHumanCharacterSkinMaterials::ApplyFoundationMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Foundation, bInWithVTSupport);
+		FMetaHumanCharacterSkinMaterials::ApplyEyeMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Eyes, bInWithVTSupport);
+		FMetaHumanCharacterSkinMaterials::ApplyBlushMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Blush, bInWithVTSupport);
+		FMetaHumanCharacterSkinMaterials::ApplyLipsMakeupToMaterial(InCharacterData->HeadMaterials, InMakeupSettings.Lips, bInWithVTSupport);
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::CommitMakeupSettings(UMetaHumanCharacter* InCharacter, const FMetaHumanCharacterMakeupSettings& InMakeupSettings) const
@@ -4231,12 +4292,15 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinProperties(
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to update face textures");
 	}
 
-	// Update the Body Material Parameters to match
-	FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InSkinProperties,
-																	   FaceTextureSynthesizer,
-																	   InOutBodyTextures,
-																	   InCharacterData->HeadMaterials,
-																	   InCharacterData->BodyMaterial);
+	if (!InCharacterData->HeadMaterials.Skin.IsEmpty() && InCharacterData->BodyMaterial)
+	{
+		// Update the Body Material Parameters to match
+		FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials(InSkinProperties,
+			FaceTextureSynthesizer,
+			InOutBodyTextures,
+			InCharacterData->HeadMaterials,
+			InCharacterData->BodyMaterial);
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateFaceMeshInternal(
@@ -5447,11 +5511,11 @@ void UMetaHumanCharacterEditorSubsystem::OnMeshImportIterationUpdate(float InPer
 	}
 	
 	TArray<FTransform> JointComponentTransforms = FMetaHumanCharacterSkelMeshUtils::GetUECoordinateComponentTransforms(CharacterData->BodyMesh, 
-	 	DNAReader, 
-	 	InJointPositions,
-	 	InJointRotations,
-	 	&CharacterData->BodyDnaToSkelMeshMap.Get(),
-	 	EMetaHumanCharacterOrientation::Y_UP);
+		DNAReader, 
+		InJointPositions,
+		InJointRotations,
+		&CharacterData->BodyDnaToSkelMeshMap.Get(),
+		EMetaHumanCharacterOrientation::Y_UP);
 	
 	// We only update vertex position render data while iterating so we don't update the body ref pose until complete
 	// Set debug bone transforms for visualization during iterating 
