@@ -274,7 +274,15 @@ bool UPCGMetadataVectorSettings::IsSupportedInputType(uint16 TypeId, uint32 Inpu
 {
 	bHasSpecialRequirement = false;
 
-	if (Operation == EPCGMetadataVectorOperation::RotateAroundAxis && InputIndex == 2)
+	if (Operation == EPCGMetadataVectorOperation::EulerBetweenVectors || Operation == EPCGMetadataVectorOperation::RotatorBetweenVectors)
+	{
+		return PCG::Private::IsOfTypes<FVector, FVector2D>(TypeId);
+	}
+	else if (Operation == EPCGMetadataVectorOperation::AngleBetweenVector2D)
+	{
+		return PCG::Private::IsOfTypes<FVector2D>(TypeId);
+	}
+	else if (Operation == EPCGMetadataVectorOperation::RotateAroundAxis && InputIndex == 2)
 	{
 		bHasSpecialRequirement = true;
 		return PCG::Private::IsOfTypes<double, float>(TypeId);
@@ -375,9 +383,18 @@ uint16 UPCGMetadataVectorSettings::GetOutputType(uint16 InputTypeId) const
 	if (Operation == EPCGMetadataVectorOperation::Dot ||
 		Operation == EPCGMetadataVectorOperation::Length ||
 		Operation == EPCGMetadataVectorOperation::Distance ||
+		Operation == EPCGMetadataVectorOperation::AngleBetweenVector2D ||
 		(Operation == EPCGMetadataVectorOperation::Cross && InputTypeId == (uint16)EPCGMetadataTypes::Vector2))
 	{
 		return (uint16)EPCGMetadataTypes::Double;
+	}
+	else if (Operation == EPCGMetadataVectorOperation::EulerBetweenVectors)
+	{
+		return (uint16)EPCGMetadataTypes::Vector;
+	}
+	else if (Operation == EPCGMetadataVectorOperation::RotatorBetweenVectors)
+	{
+		return (uint16)EPCGMetadataTypes::Rotator;
 	}
 	else
 	{
@@ -415,6 +432,12 @@ bool FPCGMetadataVectorElement::DoOperation(PCGMetadataOps::FOperationData& Oper
 						return Res;
 						});
 				}
+				else if (Operation == EPCGMetadataVectorOperation::AngleBetweenVector2D)
+				{
+					return DoBinaryOp<FVector2D, FVector2D>(OperationData, [Operation](const FVector2D& Value1, const FVector2D& Value2) -> double {
+							return FMath::RadiansToDegrees(FGenericPlatformMath::Atan2(Value1 ^ Value2, Value1 | Value2 ));
+						});
+				}
 				else
 				{
 					return DoBinaryOp<AttributeType, AttributeType>(OperationData, [Operation](const AttributeType& Value1, const AttributeType& Value2) -> double {
@@ -423,6 +446,18 @@ bool FPCGMetadataVectorElement::DoOperation(PCGMetadataOps::FOperationData& Oper
 						return Res;
 						});
 				}
+			}
+			else if (Operation == EPCGMetadataVectorOperation::EulerBetweenVectors)
+			{
+				return DoBinaryOp<FVector, FVector>(OperationData, [Operation](const FVector& Value1, const FVector& Value2) -> FVector {
+						return FQuat::FindBetweenVectors(Value1, Value2).Euler();
+					});
+			}
+			else if (Operation == EPCGMetadataVectorOperation::RotatorBetweenVectors)
+			{
+				return DoBinaryOp<FVector, FVector>(OperationData, [Operation](const FVector& Value1, const FVector& Value2) -> FRotator {
+						return FQuat::FindBetweenVectors(Value1, Value2).Rotator();
+					});
 			}
 			else
 			{
