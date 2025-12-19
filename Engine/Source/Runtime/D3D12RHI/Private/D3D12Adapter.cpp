@@ -1713,37 +1713,20 @@ FD3D12Adapter::~FD3D12Adapter()
 #if D3D12_SUPPORTS_DXGI_DEBUG
 	FPlatformProcess::FreeDllHandle(DxgiDebugDllHandle);
 #endif
-
-#if PLATFORM_WINDOWS
-	FPlatformProcess::FreeDllHandle(DxgiDllHandle);
-#endif
 }
 
-void FD3D12Adapter::CreateDXGIFactory(TRefCountPtr<IDXGIFactory2>& DxgiFactory2, bool bWithDebug, HMODULE DxgiDllHandle)
+void FD3D12Adapter::CreateDXGIFactory(TRefCountPtr<IDXGIFactory2>& DxgiFactory2, bool bWithDebug)
 {
 #if PLATFORM_WINDOWS
-	typedef HRESULT(WINAPI FCreateDXGIFactory2)(UINT, REFIID, void**);
-
-	FCreateDXGIFactory2* CreateDXGIFactory2FnPtr = (FCreateDXGIFactory2*)(void*)::GetProcAddress(DxgiDllHandle, "CreateDXGIFactory2");
-
-	check(CreateDXGIFactory2FnPtr);
-
 	const uint32 Flags = bWithDebug ? DXGI_CREATE_FACTORY_DEBUG : 0;
-	VERIFYD3D12RESULT(CreateDXGIFactory2FnPtr(Flags, IID_PPV_ARGS(DxgiFactory2.GetInitReference())));
+	VERIFYD3D12RESULT(CreateDXGIFactory2(Flags, IID_PPV_ARGS(DxgiFactory2.GetInitReference())));
 #endif // PLATFORM_WINDOWS
 }
 
 void FD3D12Adapter::CreateDXGIFactory(bool bWithDebug)
 {
 #if PLATFORM_WINDOWS
-	HMODULE UsedDxgiDllHandle = (HMODULE)0;
-
-	// Dynamically load this otherwise Win7 fails to boot as it's missing on that DLL
-	DxgiDllHandle = (HMODULE)FPlatformProcess::GetDllHandle(TEXT("dxgi.dll"));
-	check(DxgiDllHandle);
-	UsedDxgiDllHandle = DxgiDllHandle;
-
-	CreateDXGIFactory(DxgiFactory2, bWithDebug, UsedDxgiDllHandle);
+	CreateDXGIFactory(DxgiFactory2, bWithDebug);
 
 	InitDXGIFactoryVariants(DxgiFactory2);
 #endif // PLATFORM_WINDOWS

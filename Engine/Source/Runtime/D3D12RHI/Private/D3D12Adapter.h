@@ -280,7 +280,7 @@ public:
 	FORCEINLINE uint32 GetVRSTileSize() const { return VRSTileSize; }
 
 	void CreateDXGIFactory(bool bWithDebug);
-	static void CreateDXGIFactory(TRefCountPtr<IDXGIFactory2>& DxgiFactory2, bool bWithDebug, HMODULE DxgiDllHandle);
+	static void CreateDXGIFactory(TRefCountPtr<IDXGIFactory2>& DxgiFactory2, bool bWithDebug);
 	void InitDXGIFactoryVariants(IDXGIFactory2* InDxgiFactory2);
 	HRESULT EnumAdapters(IDXGIAdapter** TempAdapter) const;
 
@@ -497,10 +497,6 @@ public:
 	void SetResidencyPriority(ID3D12Pageable* Pageable, D3D12_RESIDENCY_PRIORITY HeapPriority,
 							  uint32 GPUIndex, TOptional<uint64> ResourceSize = {});
 
-#if PLATFORM_WINDOWS
-	HMODULE GetDxgiDllHandle() const { return DxgiDllHandle; };
-#endif
-
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	FD3D12BindlessDescriptorAllocator& GetBindlessDescriptorAllocator() { return BindlessDescriptorAllocator; }
 #endif
@@ -598,10 +594,6 @@ protected:
 	HMODULE DxgiDebugDllHandle{};
 	TRefCountPtr<IDXGIDebug> DXGIDebug;
 	HANDLE ExceptionHandlerHandle = INVALID_HANDLE_VALUE;
-#endif
-
-#if PLATFORM_WINDOWS
-	HMODULE DxgiDllHandle{};
 #endif
 
 	D3D_ROOT_SIGNATURE_VERSION RootSignatureVersion;
