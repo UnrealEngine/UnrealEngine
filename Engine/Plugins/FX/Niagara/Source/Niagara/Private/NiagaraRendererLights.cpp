@@ -228,21 +228,19 @@ FNiagaraDynamicDataBase* FNiagaraRendererLights::GenerateDynamicData(const FNiag
 		{
 			const FVector3f SimPos = DefaultPos;
 			const FLinearColor LightColor = DefaultColor;
-			const float LightExponent = DefaultExponent;
-			const float LightScattering = DefaultScattering;
 			const float Brightness = Properties->bAlphaScalesBrightness ? LightColor.A : 1.0f;
 
 			SimpleLightData& LightData = DynamicData->LightArray.AddDefaulted_GetRef();
 			LightData.LightEntry.Radius = LightRadius;
 			LightData.LightEntry.Color = FVector3f(LightColor) * Brightness + Properties->ColorAdd;
-			LightData.LightEntry.Exponent = Properties->bUseInverseSquaredFalloff ? 0 : LightExponent;
+			LightData.LightEntry.Exponent = Properties->bUseInverseSquaredFalloff ? 0 : DefaultExponent;
 			LightData.LightEntry.InverseExposureBlend = InverseExposureBlend;
 			LightData.LightEntry.bAffectTranslucency = Properties->bAffectsTranslucency;
 			LightData.LightEntry.bAllowMegaLights = Properties->bAllowMegaLights;
 			LightData.LightEntry.bMegaLightsCastShadows = Properties->bMegaLightsCastShadows;
-			LightData.LightEntry.VolumetricScatteringIntensity = LightScattering;
-			LightData.LightEntry.SpecularScale = Properties->SpecularScale;
-			LightData.LightEntry.DiffuseScale = Properties->DiffuseScale;
+			LightData.LightEntry.VolumetricScatteringIntensity = DefaultScattering;
+			LightData.LightEntry.SpecularScale = DefaultSpecularScale;
+			LightData.LightEntry.DiffuseScale = DefaultDiffuseScale;
 			LightData.LightEntry.LightId = FSimpleLightId(0, SourcePrimitiveId);
 
 			LightData.PerViewEntry.Position = SimToWorld.TransformPosition(FVector(SimPos));
