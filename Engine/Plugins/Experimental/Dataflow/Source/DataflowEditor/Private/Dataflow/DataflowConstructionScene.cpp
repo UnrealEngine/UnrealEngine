@@ -52,7 +52,7 @@ TArray<UDataflowRenderableTypeSettings*> FDataflowConstructionScene::GetRenderab
 	{
 		if (UDataflowRenderableTypeSettings* RenderSettings = RenderableInstance.GetRenderSettings())
 		{
-			RenderSettingsArray.Add(RenderSettings);
+			RenderSettingsArray.AddUnique(RenderSettings);
 		}
 	}
 	return RenderSettingsArray;

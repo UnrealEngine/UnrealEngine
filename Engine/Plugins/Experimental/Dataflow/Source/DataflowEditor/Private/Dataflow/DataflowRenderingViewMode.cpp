@@ -68,7 +68,7 @@ namespace UE::Dataflow
 
 	FRotator FDataflowConstruction3DViewMode::GetViewportOrientation() const
 	{ 
-		return FRotator(30, -30, 0);
+		return FRotator(-30, -30, 0);
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////

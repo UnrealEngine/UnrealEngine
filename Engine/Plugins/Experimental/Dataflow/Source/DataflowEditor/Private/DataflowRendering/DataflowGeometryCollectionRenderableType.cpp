@@ -3,9 +3,7 @@
 #include "DataflowRendering/DataflowGeometryCollectionRenderableType.h"
 
 #include "Components/DynamicMeshComponent.h"
-
 #include "Dataflow/DataflowRenderingViewMode.h"
-
 #include "DataflowRendering/DataflowRenderableComponents.h"
 #include "DataflowRendering/DataflowRenderableType.h"
 #include "DataflowRendering/DataflowRenderableTypeInstance.h"
@@ -29,9 +27,41 @@
 namespace GeometryCollectionSurfaceRenderableType::Private
 {
 	static const TCHAR* DefaultDataflowSelectionMaterialName = TEXT("/Engine/EditorMaterials/Dataflow/DataflowSelection");
+
+	static void AddLeavesToSelection(int32 TransformIndex, const TManagedArray<TSet<int32>>& ChildrenAttribute, FDataflowSelection& OutSelection)
+	{
+		const TSet<int32>& Children = ChildrenAttribute[TransformIndex];
+		if (Children.IsEmpty())
+		{
+			OutSelection.SetSelected(TransformIndex);
+		}
+		else
+		{
+			for (const int32 Child : Children)
+			{
+				AddLeavesToSelection(Child, ChildrenAttribute, OutSelection);
+			}
+		}
+	}
+
+	static void AddLeavesToSelection(const FManagedArrayCollection& Collection, const FDataflowSelection& InSelection, FDataflowSelection& OutSelection)
+	{
+		if (const TManagedArray<TSet<int32>>* ChildrenAttributePtr = Collection.FindAttribute<TSet<int32>>(FTransformCollection::ChildrenAttribute, FTransformCollection::TransformGroup))
+		{
+			const int32 NumTransforms = ChildrenAttributePtr->Num();
+			for (int32 TransformIndex = 0; TransformIndex < NumTransforms; ++TransformIndex)
+			{
+				if (InSelection.IsSelected(TransformIndex))
+				{
+					AddLeavesToSelection(TransformIndex, *ChildrenAttributePtr, OutSelection);
+				}
+			}
+		}
+	}
 }
 
-UDataflowGeometryCollectionRenderSettings::UDataflowGeometryCollectionRenderSettings(const FObjectInitializer& ObjectInitializer)
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+UDataflowGeometryCollectionSurfaceRenderSettings::UDataflowGeometryCollectionSurfaceRenderSettings(const FObjectInitializer& ObjectInitializer)
 {
 	SelectionMaterial = LoadObject<UMaterialInterface>(nullptr, GeometryCollectionSurfaceRenderableType::Private::DefaultDataflowSelectionMaterialName);
 
@@ -42,13 +72,13 @@ UDataflowGeometryCollectionRenderSettings::UDataflowGeometryCollectionRenderSett
 #if WITH_EDITOR
 	ColorRamp.OnColorCurveChangedDelegate.AddWeakLambda(this, [this](const TArray<FRichCurve*>& CHangedCurves)
 		{
-			FPropertyChangedEvent PropertyChangedEvent(UDataflowGeometryCollectionRenderSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UDataflowGeometryCollectionRenderSettings, ColorRamp)));
+			FPropertyChangedEvent PropertyChangedEvent(UDataflowGeometryCollectionSurfaceRenderSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UDataflowGeometryCollectionSurfaceRenderSettings, ColorRamp)));
 			PostEditChangeProperty(PropertyChangedEvent);
 		});
 #endif
 }
 
-const int32 UDataflowGeometryCollectionRenderSettings::GetHashFromProperties() const
+const int32 UDataflowGeometryCollectionSurfaceRenderSettings::GetHashFromProperties() const
 {
 	int32 TypeHash = 0;
 	TypeHash = HashCombine(TypeHash, GetTypeHash(bShowSelection));
@@ -66,6 +96,8 @@ const int32 UDataflowGeometryCollectionRenderSettings::GetHashFromProperties() c
 	return TypeHash;
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 namespace UE::Dataflow::Private
 {
 	int32 CurveSurfaceVertexThreshold = 50000;
@@ -78,7 +110,7 @@ namespace UE::Dataflow::Private
 		UE_DATAFLOW_IRENDERABLE_PRIMARY_TYPE(FManagedArrayCollection, Collection);
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(Surface);
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(FDataflowConstruction3DViewMode);
-		UE_DATAFLOW_IRENDERABLE_SETTINGS(UDataflowGeometryCollectionRenderSettings);
+		UE_DATAFLOW_IRENDERABLE_SETTINGS(UDataflowGeometryCollectionSurfaceRenderSettings);
 
 		virtual bool CanRender(const FRenderableTypeInstance& Instance) const
 		{
@@ -88,7 +120,7 @@ namespace UE::Dataflow::Private
 
 		virtual void GetPrimitiveComponents(const FRenderableTypeInstance& Instance, FRenderableComponents& OutComponents) const override
 		{
-			const UDataflowGeometryCollectionRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowGeometryCollectionRenderSettings>();
+			const UDataflowGeometryCollectionSurfaceRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowGeometryCollectionSurfaceRenderSettings>();
 
 			const bool bShowSelection = Settings ? Settings->bShowSelection : true;
 
@@ -217,15 +249,14 @@ namespace UE::Dataflow::Private
 			}
 			if (OutSelection.GetGroupName() == FTransformCollection::TransformGroup && OutSelection.AnySelected())
 			{
-				GeometryCollection::Facades::FCollectionTransformSelectionFacade SelectionFacade(Collection);
-				TArray<int32> SelectionToConvert = OutSelection.AsArray();
-				SelectionFacade.ConvertSelectionToRigidNodes(SelectionToConvert);
-				OutSelection.SetFromArray(SelectionToConvert);
+				const FDataflowSelection TransformSelection = OutSelection;
+				OutSelection.Clear();
+				GeometryCollectionSurfaceRenderableType::Private::AddLeavesToSelection(Collection, TransformSelection, OutSelection);
 			}
 		}
 
 		template<typename T>
-		void TransferTypedAttributeVertexColor(FGeometryCollection& GeomCollection, const FDataflowNode::FAttributeKey& ValueAttributeKey, const UDataflowGeometryCollectionRenderSettings* Settings) const
+		void TransferTypedAttributeVertexColor(FGeometryCollection& GeomCollection, const FDataflowNode::FAttributeKey& ValueAttributeKey, const UDataflowGeometryCollectionSurfaceRenderSettings* Settings) const
 		{
 			TManagedArray<FLinearColor>* ColorAttribute = GeomCollection.FindAttributeTyped<FLinearColor>(FGeometryCollection::ColorAttribute, FGeometryCollection::VerticesGroup);
 			const TManagedArray<T>* ValueAttribute = GeomCollection.FindAttributeTyped<T>(ValueAttributeKey.AttributeName, ValueAttributeKey.GroupName);
@@ -288,7 +319,7 @@ namespace UE::Dataflow::Private
 			}
 		}
 
-		void TransferAttributeToVisualizeToVertexColor(FGeometryCollection& GeomCollection, const FDataflowNode::FAttributeKey& ValueAttributeKey, const UDataflowGeometryCollectionRenderSettings* Settings) const
+		void TransferAttributeToVisualizeToVertexColor(FGeometryCollection& GeomCollection, const FDataflowNode::FAttributeKey& ValueAttributeKey, const UDataflowGeometryCollectionSurfaceRenderSettings* Settings) const
 		{
 			if (ValueAttributeKey.AttributeName.IsNone() || ValueAttributeKey.GroupName.IsNone())
 			{
@@ -373,6 +404,7 @@ namespace UE::Dataflow::Private
 		UE_DATAFLOW_IRENDERABLE_PRIMARY_TYPE(FManagedArrayCollection, Collection);
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(Uvs);
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(FDataflowConstructionUVViewMode);
+		UE_DATAFLOW_IRENDERABLE_SETTINGS(UDataflowGeometryCollectionUvsRenderSettings);
 
 		virtual bool CanRender(const FRenderableTypeInstance& Instance) const
 		{
@@ -382,9 +414,12 @@ namespace UE::Dataflow::Private
 
 		virtual void GetPrimitiveComponents(const FRenderableTypeInstance& Instance, FRenderableComponents& OutComponents) const override
 		{
+			const UDataflowGeometryCollectionUvsRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowGeometryCollectionUvsRenderSettings>();
+
 			const FManagedArrayCollection& Collection = GetCollection(Instance);
 
-			Rendering::AddUvDynamicMeshComponent(Collection, 0, OutComponents);
+			const int32 UVChannel = Settings ? Settings->UVChannel : 0;
+			Rendering::AddUvDynamicMeshComponent(Collection, UVChannel, OutComponents);
 		}
 	};
 
