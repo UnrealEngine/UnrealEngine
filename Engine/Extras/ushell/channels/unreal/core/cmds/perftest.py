@@ -321,6 +321,23 @@ class PerfTestBaseCmd(unrealcmd.Cmd):
         config_key      = "MaterialsToTest"
         return self._find_config(config_section, config_key)
 
+    def _get_asset_name(self, object_path) -> str:
+        # Remove spaces and quotes from the start and end.
+        s = object_path.strip(' \'"')
+        if not s:
+            return ''
+
+        # Remove any sub-objects by splitting on the first :.
+        s = s.split(':', 1)[0]
+
+        # Get the last segment
+        basename = s.rsplit('/', 1)[-1]
+
+        # Use the asset name rather than package name.
+        if '.' in basename:
+            basename = basename.rsplit('.', 1)[1]
+        return basename
+
     def _make_sequence_args(self, sequence:str) -> tuple[str]:
         return (f"-AutomatedPerfTest.SequencePerfTest.MapSequenceName={sequence}",)
 
@@ -345,7 +362,7 @@ class Sequence(PerfTestBaseCmd):
     Sequence Test - Runs a configured sequence in the project while collecting
     performance metrics.
     """
-    SequenceComboName   = unrealcmd.Arg(str,  "Sequence Combo Name")
+    SequenceComboName   = unrealcmd.Arg(str, "Sequence Combo Name")
 
     def main(self):
         args = self._make_sequence_args(self.args.SequenceComboName)
@@ -400,14 +417,15 @@ class StaticCamera(PerfTestBaseCmd):
     """
     Static Camera Test.
     """
-    MapName  = unrealcmd.Arg(str,  "Static Camera Test Map Name")
+    MapName  = unrealcmd.Opt("",  "Static Camera Test Map Name")
     def main(self):
-        args = self._make_static_cam_args(self.args.MapName)
+        args = (None,)
+        if self.args.MapName != "":
+           args = self._make_static_cam_args(self.args.MapName)
         return self.run_perftest(PerfTestType.CAMERA, *args)
 
     def complete_MapName(self, prefix):
-        yield from self._get_available_static_cameratests()
-
+        return [self._get_asset_name(x) for x in self._get_available_static_cameratests()]
 
 #-------------------------------------------------------------------------------
 class PerfTestDefault(PerfTestBaseCmd):
