@@ -42,6 +42,7 @@ public class ChaosClothAssetDataflowNodes : ModuleRules
 				"MeshDescription",
 				"MeshUtilitiesCommon",
 				"ModelingOperatorsEditorOnly",	// TODO: Someday remove editor dependencies, see UE-206172
+				"ModelingComponents",
 				"ModelingOperators",
 				"MeshConversionEngineTypes",
 				"RenderCore",
