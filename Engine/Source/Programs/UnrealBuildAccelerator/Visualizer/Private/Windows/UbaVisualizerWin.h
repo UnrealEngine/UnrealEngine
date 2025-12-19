@@ -39,10 +39,7 @@ namespace uba
 		void StartDragToScroll(const POINT& anchor);
 		void StopDragToScroll();
 		void SaveSettings();
-		void DirtyBitmaps(bool full);
 
-		void UpdateDefaultFont();
-		void UpdateProcessFont();
 		void ChangeFontSize(int offset);
 		virtual void Redraw(bool now) override;
 		virtual void StopUpdate() override;

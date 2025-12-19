@@ -53,6 +53,9 @@ namespace uba
 		void Reset();
 		bool Unselect();
 		void UpdateFont(Font& font, int height, bool createUnderline);
+		void UpdateDefaultFont();
+		void UpdateProcessFont();
+		void DirtyBitmaps(bool full);
 
 		enum VisualizerFlag
 		{

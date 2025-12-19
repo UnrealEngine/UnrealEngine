@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "UbaTraceReader.h"
+
 namespace uba
 {
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -12,6 +14,9 @@ namespace uba
 	struct RECT { int left; int top; int right; int bottom; };
 	using COLORREF = u32;
 	#define RGB(r,g,b) ((COLORREF)((u8(r)|(u16(u8(g))<<8))|(u32(u8(b))<<16)))
+	#define GET_RED(c) u8(c & 0xff)
+	#define GET_GREEN(c) u8((c >> 8) & 0xff)
+	#define GET_BLUE(c) u8((c >> 16) & 0xff)
 	#endif
 
 	using BrushHandle = void*;

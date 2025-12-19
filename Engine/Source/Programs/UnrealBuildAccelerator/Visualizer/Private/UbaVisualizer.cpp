@@ -1381,9 +1381,9 @@ namespace uba
 								context.DrawCached(process, rect, offsetY, textHeight, m_processFont, progressRect, [&](PaintContext& textCacheContext)
 									{
 										RECT rect2{ 0, int(process.bitmapOffset), 256, int(process.bitmapOffset) + m_processFont.height };
-										RECT rect3{ 0, int(process.bitmapOffset), processWidth, int(process.bitmapOffset) + m_processFont.height };
-										if (!done)
-											rect3.right = 256;
+										RECT rect3 = rect2;
+										if (done)
+											rect3.right = processWidth;
 
 										PaintProcessRect(textCacheContext, process, rect3, rect2, selected, true);
 
@@ -2819,6 +2819,83 @@ namespace uba
 			return true;
 		}
 		return false;
+	}
+
+	void Visualizer::UpdateFont(Font& font, int height, bool createUnderline)
+	{
+		font.height = height;
+
+		int fh = height;
+		font.offset = 0;
+		if (height <= 13)
+		{
+			++fh;
+			--font.offset;
+		}
+		if (height <= 11)
+			++fh;
+		if (height <= 9)
+			++fh;
+		if (height <= 8)
+			++fh;
+		if (height <= 6)
+		{
+			++fh;
+			--font.offset;
+		}
+		if (height <= 4)
+			--font.offset;
+
+		if (font.handle)
+			m_backend.DeleteFont(font.handle);
+		font.handle = 0;
+		if (font.handleUnderlined)
+			m_backend.DeleteFont(font.handleUnderlined);
+		font.handleUnderlined = 0;
+
+		font.handle = m_backend.CreateFont(m_config.fontName.c_str(), fh, false);
+		if (createUnderline)
+			font.handleUnderlined = m_backend.CreateFont(m_config.fontName.c_str(), fh, true);
+	}
+
+	void Visualizer::UpdateDefaultFont()
+	{
+		UpdateFont(m_defaultFont, m_config.fontSize, true);
+		m_sessionStepY = m_defaultFont.height + 4;
+		m_timelineFont = m_defaultFont;
+	}
+
+	void Visualizer::UpdateProcessFont()
+	{
+		m_zoomValue = 1.0f + float(m_config.boxHeight) / 30.0f;
+		int fontHeight = Max(int(m_config.boxHeight) - 2, 1);
+		UpdateFont(m_processFont, fontHeight, false);
+		m_progressRectLeft = int(13 + float(m_processFont.height) * 1.5f);
+	}
+
+	void Visualizer::DirtyBitmaps(bool full)
+	{
+		for (auto& session : m_traceView.sessions)
+			for (auto& processor : session.processors)
+				for (auto& process : processor.processes)
+				{
+					process.bitmapDirty = true;
+					if (full)
+						process.bitmap = 0;
+				}
+
+		for (auto& workTrack : m_traceView.workTracks)
+			for (auto& work : workTrack.records)
+			{
+				work.bitmapDirty = true;
+				if (full)
+					work.bitmap = 0;
+			}
+
+		if (!full)
+			return;
+
+		m_backend.Reset();
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
