@@ -4305,19 +4305,17 @@ const UPropertyBag* UPropertyBag::GetOrCreateFromDescs(const TConstArrayView<FPr
 
 	NewBag->PropertyDescs = MoveTemp(PropertyDescs);
 
-	// Fix IDs
-	for (FPropertyBagPropertyDesc& Desc : PropertyDescs)
-	{
-		if (!Desc.ID.IsValid())
-		{
-			Desc.ID = FGuid::NewGuid();
-		}
-	}
-
 	// Add properties (AddCppProperty() adds them backwards in the linked list)
 	for (int32 DescIndex = NewBag->PropertyDescs.Num() - 1; DescIndex >= 0; DescIndex--)
 	{
 		FPropertyBagPropertyDesc& Desc = NewBag->PropertyDescs[DescIndex];
+
+		// Fix IDs
+		if (!Desc.ID.IsValid())
+		{
+			Desc.ID = FGuid::NewGuid();
+		}
+
 		if (FProperty* NewProperty = UE::StructUtils::Private::CreatePropertyFromDesc(Desc, NewBag))
 		{
 #if WITH_EDITORONLY_DATA
