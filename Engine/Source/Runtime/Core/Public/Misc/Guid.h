@@ -383,11 +383,18 @@ public:
 	static CORE_API FGuid NewGuidFromHashBytes(const void* HashData, int64 DataLen);
 
 	/**
-	 * Returns a GUID which is a combinationof the two provided ones.
+	 * Returns a GUID which is a combination of the two provided ones.
 	 *
 	 * @return The combined GUID.
 	 */
 	static CORE_API FGuid Combine(const FGuid& GuidA, const FGuid& GuidB);
+
+	/**
+	 * Returns a GUID which is a combination of the two provided ones, ignoring any invalid ones in the process.
+	 *
+	 * @return The combined GUID, invalid if both inputs are invalid.
+	 */
+	static CORE_API FGuid CombineValid(const FGuid& GuidA, const FGuid& GuidB);
 
 	/**
 	 * Converts a string to a GUID.

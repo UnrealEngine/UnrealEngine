@@ -304,6 +304,21 @@ FGuid FGuid::Combine(const FGuid& GuidA, const FGuid& GuidB)
 	);
 }
 
+FGuid FGuid::CombineValid(const FGuid& GuidA, const FGuid& GuidB)
+{
+	if (GuidA.IsValid())
+	{
+		if (GuidB.IsValid())
+		{
+			return Combine(GuidA, GuidB);
+		}
+
+		return GuidA;
+	}
+
+	return GuidB;
+}
+
 bool FGuid::Parse(const TCHAR* GuidString, FGuid& OutGuid)
 {
 	return Parse(FStringView(GuidString), OutGuid);
