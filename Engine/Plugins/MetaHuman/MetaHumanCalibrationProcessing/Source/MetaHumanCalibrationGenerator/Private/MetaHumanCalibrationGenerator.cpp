@@ -21,6 +21,8 @@
 
 #include "MetaHumanCalibrationPatternDetector.h"
 
+#include "CaptureMetadata.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCalibrationGenerator)
 
 #define LOCTEXT_NAMESPACE "MetaHumanCalibrationGenerator"
@@ -83,7 +85,7 @@ static TArray<FCameraCalibration> MatchImageSequenceWithCalibration(const TArray
 
 	for (UImgMediaSource* ImgMediaSource : InImageSequences)
 	{
-		FString CameraName = ImgMediaSource->GetName();
+		FString CameraName = UE::MetaHuman::Image::GetCameraId(ImgMediaSource);
 
 		const FCameraCalibration* Match = InCameraCalibrations.FindByPredicate([CameraName](const FCameraCalibration& InCameraCalibration)
 		{
@@ -208,8 +210,8 @@ bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData*
 		return false;
 	}
 
-	FString FirstCameraName = FirstCameraImageSource->GetName();
-	FString SecondCameraName = SecondCameraImageSource->GetName();
+	FString FirstCameraName = UE::MetaHuman::Image::GetCameraId(FirstCameraImageSource);
+	FString SecondCameraName = UE::MetaHuman::Image::GetCameraId(SecondCameraImageSource);
 
 	FIntVector2 FirstCameraImageDimensions;
 	int32 NumberOfImages = 0;
@@ -284,8 +286,8 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 		return false;
 	}
 
-	FString FirstCameraName = InCaptureData->ImageSequences[0]->GetName();
-	FString SecondCameraName = InCaptureData->ImageSequences[1]->GetName();
+	FString FirstCameraName = GetCameraId(InCaptureData->ImageSequences[0]);
+	FString SecondCameraName = GetCameraId(InCaptureData->ImageSequences[1]);
 
 	using FFrameCameraPaths = TPair<TArray<FString>, TArray<FString>>;
 

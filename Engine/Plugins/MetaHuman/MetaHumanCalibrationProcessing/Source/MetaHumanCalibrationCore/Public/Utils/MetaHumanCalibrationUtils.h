@@ -5,6 +5,7 @@
 #include "Templates/Tuple.h"
 #include "Containers/UnrealString.h"
 #include "CaptureData.h"
+#include "CameraCalibration.h"
 
 #include "ImageCore.h"
 
@@ -50,6 +51,8 @@ TArray<int32> FilterFrameIndices(const TPair<TArray<FString>, TArray<FString>>& 
 {
 	return FilterFrameIndices(InImagePaths, FFilteringPredicate::CreateLambda(MoveTemp(InPredicate)));
 }
+
+UE_API FString GetCameraId(TObjectPtr<const UObject> InObject);
 
 }
 

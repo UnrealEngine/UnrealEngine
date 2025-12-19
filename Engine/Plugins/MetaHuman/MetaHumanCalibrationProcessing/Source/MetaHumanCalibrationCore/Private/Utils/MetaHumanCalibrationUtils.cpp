@@ -13,6 +13,9 @@
 #include "ImageSequenceUtils.h"
 #include "ImgMediaSource.h"
 
+#include "CaptureMetadata.h"
+#include "UObject/Package.h"
+
 #include "Async/ParallelFor.h"
 
 namespace UE::MetaHuman
@@ -268,6 +271,24 @@ TArray<int32> FilterFrameIndices(const TPair<TArray<FString>, TArray<FString>>& 
 	}
 
 	return FrameIndices;
+}
+
+FString GetCameraId(TObjectPtr<const UObject> InObject)
+{
+	check(InObject);
+	UPackage* Package = InObject->GetPackage();
+
+	check(Package);
+
+	FMetaData& Metadata = Package->GetMetaData();
+	FName CameraIdTag = GET_MEMBER_NAME_CHECKED(UCaptureMetadata, CameraId);
+
+	if (Metadata.HasValue(InObject, CameraIdTag))
+	{
+		return Metadata.GetValue(InObject, CameraIdTag);
+	}
+
+	return InObject->GetName();
 }
 
 }

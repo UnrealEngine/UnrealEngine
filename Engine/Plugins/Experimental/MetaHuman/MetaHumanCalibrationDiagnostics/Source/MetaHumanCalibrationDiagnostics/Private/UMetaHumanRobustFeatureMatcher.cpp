@@ -10,27 +10,52 @@
 
 #include "Misc/FileHelper.h"
 
+#include "CaptureMetadata.h"
 #include "Utils/MetaHumanCalibrationUtils.h"
 #include "Utils/MetaHumanCalibrationFrameResolver.h"
+#include "UObject/Package.h"
+
+#include "TakeDirectoryUtils.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanRobustFeatureMatcher, Log, All);
 
 namespace Private
 {
 
-int32 GetCalibrationIndex(const FString& ViewName, TArray<FCameraCalibration> Calibrations)
+static TOptional<FCameraCalibration> GetCalibrationForView(const TArray<FCameraCalibration>& InCameraCalibrations,
+														   TObjectPtr<UImgMediaSource> InView,
+														   int32 InViewIndex)
 {
-	for (int32 Index = 0; Index < Calibrations.Num(); ++Index)
-	{
-		const FString& CameraName = Calibrations[Index].CameraId;
+	check(InView);
 
-		if (ViewName.Contains(CameraName))
+	UPackage* Package = InView->GetPackage();
+	check(Package);
+
+	FMetaData& MetaData = Package->GetMetaData();
+
+	FName CameraIdTag = GET_MEMBER_NAME_CHECKED(UCaptureMetadata, CameraId);
+	if (MetaData.HasValue(InView, CameraIdTag))
+	{
+		FString CameraId = MetaData.GetValue(InView, CameraIdTag);
+
+		const FCameraCalibration* Found =
+			InCameraCalibrations.FindByPredicate([CameraId](const FCameraCalibration& InCameraCalibration)
+			{
+				return InCameraCalibration.CameraId == CameraId;
+			});
+
+		if (Found)
 		{
-			return Index;
+			return *Found;
 		}
 	}
 
-	return INDEX_NONE;
+	if (InCameraCalibrations.IsValidIndex(InViewIndex))
+	{
+		return InCameraCalibrations[InViewIndex];
+	}
+
+	return {};
 }
 
 }
@@ -74,13 +99,6 @@ bool UMetaHumanRobustFeatureMatcher::Init(UFootageCaptureData* InCaptureData, UM
 	TArray<TPair<FString, FString>> StereoReconstructionPairs;
 	InOptions->CameraCalibration->ConvertToTrackerNodeCameraModels(Calibrations, StereoReconstructionPairs);
 
-	bool bSuccess = FeatureMatcher->Init(Calibrations, InOptions->FeatureMatchErrorThreshold, InOptions->RatioThreshold);
-	if (!bSuccess)
-	{
-		UE_LOG(LogMetaHumanRobustFeatureMatcher, Error, TEXT("Failed to initialize the feature matching process."));
-		return false;
-	};
-
 	TOptional<FMetaHumanCalibrationFrameResolver> ResolverOpt = FMetaHumanCalibrationFrameResolver::CreateFromCaptureData(InCaptureData);
 	check(ResolverOpt.IsSet());
 
@@ -91,19 +109,49 @@ bool UMetaHumanRobustFeatureMatcher::Init(UFootageCaptureData* InCaptureData, UM
 		return false;
 	}
 
-	FIntVector2 ImageDimensions(0);
+	
 	static constexpr int32 ExpectedNumberOfCameras = 2;
+	TArray<FCameraCalibration> MatchedCalibrations;
+	MatchedCalibrations.Reserve(ExpectedNumberOfCameras);
+
 	for (int32 Index = 0; Index < ExpectedNumberOfCameras; ++Index)
 	{
 		UImgMediaSource* View = InCaptureData->ImageSequences[Index];
 
-		int32 NumberOfImages = 0;
-		FImageSequenceUtils::GetImageSequenceInfoFromAsset(View, ImageDimensions, NumberOfImages);
+		FString CameraId = UE::MetaHuman::Image::GetCameraId(View);
 
-		TArray<FString>& ImagePath = StereoPairImagePaths.Add(View->GetName());
+		TArray<FString>& ImagePath = StereoPairImagePaths.Add(CameraId);
 		Resolver.GetFramePathsForCameraIndex(Index, ImagePath);
 
-		FeatureMatcher->AddCamera(Calibrations[Index].CameraId, ImageDimensions.X, ImageDimensions.Y);
+		TOptional<FCameraCalibration> CameraCalibration = Private::GetCalibrationForView(Calibrations, View, Index);
+
+		if (CameraCalibration.IsSet())
+		{
+			MatchedCalibrations.Add(MoveTemp(CameraCalibration.GetValue()));
+		}
+		else
+		{
+			UE_LOG(LogMetaHumanRobustFeatureMatcher, Error, TEXT("Could not determine calibration for the camera %s."), *View->GetName());
+			return false;
+		}
+	}
+
+	if (MatchedCalibrations.Num() < ExpectedNumberOfCameras)
+	{
+		UE_LOG(LogMetaHumanRobustFeatureMatcher, Error, TEXT("Feature matching process expects 2 cameras with calibration but found %d"), MatchedCalibrations.Num());
+		return false;
+	}
+
+	bool bSuccess = FeatureMatcher->Init(MatchedCalibrations, InOptions->FeatureMatchErrorThreshold, InOptions->RatioThreshold);
+	if (!bSuccess)
+	{
+		UE_LOG(LogMetaHumanRobustFeatureMatcher, Error, TEXT("Failed to initialize the feature matching process."));
+		return false;
+	};
+
+	for (const FCameraCalibration& CameraCalibration : MatchedCalibrations)
+	{
+		FeatureMatcher->AddCamera(CameraCalibration.CameraId, CameraCalibration.ImageSize.X, CameraCalibration.ImageSize.Y);
 	}
 
 	return true;
@@ -188,4 +236,12 @@ TArray<FString> UMetaHumanRobustFeatureMatcher::GetImagePaths(const FString& InC
 	}
 
 	return TArray<FString>();
+}
+
+TArray<FString> UMetaHumanRobustFeatureMatcher::GetCameraNames() const
+{
+	TArray<FString> CameraNames;
+	StereoPairImagePaths.GenerateKeyArray(CameraNames);
+
+	return CameraNames;
 }

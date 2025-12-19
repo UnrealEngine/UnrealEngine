@@ -36,6 +36,7 @@
 
 #include "Misc/MessageDialog.h"
 #include "Utils/FrameOffsetCalculator.h"
+#include "CaptureMetadata.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanDepthGenerator)
 
@@ -107,6 +108,42 @@ static int32 GetResizeDepthFactor(EMetaHumanCaptureDepthResolutionType InDepthRe
 	return 1;
 }
 
+static TOptional<FCameraCalibration> GetCalibrationForView(const TArray<FCameraCalibration>& InCameraCalibrations,
+														   TObjectPtr<UImgMediaSource> InView,
+														   int32 InViewIndex)
+{
+	check(InView);
+
+	UPackage* Package = InView->GetPackage();
+	check(Package);
+
+	FMetaData& MetaData = Package->GetMetaData();
+
+	FName CameraIdTag = GET_MEMBER_NAME_CHECKED(UCaptureMetadata, CameraId);
+	if (MetaData.HasValue(InView, CameraIdTag))
+	{
+		FString CameraId = MetaData.GetValue(InView, CameraIdTag);
+		
+		const FCameraCalibration* Found = 
+			InCameraCalibrations.FindByPredicate([CameraId](const FCameraCalibration& InCameraCalibration)
+		{
+			return InCameraCalibration.CameraId == CameraId;
+		});
+
+		if (Found)
+		{
+			return *Found;
+		}
+	}
+
+	if (InCameraCalibrations.IsValidIndex(InViewIndex))
+	{
+		return InCameraCalibrations[InViewIndex];
+	}
+
+	return {};
+}
+
 class FDepthGenerator
 {
 public:
@@ -125,6 +162,7 @@ public:
 		PipelineError = 0,
 		DataError,
 		ImageLoadError,
+		InvalidCalibration
 	};
 
 	FDepthGenerator(FParameters InParameters);
@@ -202,8 +240,10 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 		FString ImageFilePath;
 
 		int32 FrameOffset = 0;
-		FTrackingPathUtils::GetTrackingFilePathAndInfo(InFootageCaptureData->ImageSequences[ViewIndex], ImageFilePath, FrameOffset, NumFrames);
-		
+
+		TObjectPtr<UImgMediaSource> ImageSequence = InFootageCaptureData->ImageSequences[ViewIndex];
+		FTrackingPathUtils::GetTrackingFilePathAndInfo(ImageSequence, ImageFilePath, FrameOffset, NumFrames);
+
 		FrameOffset += Offsets[ViewIndex];
 
 		FFrameNumberTransformer FrameNumberTransformer(FrameOffset);
@@ -213,7 +253,15 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 
 		for (const TSharedPtr<FDepthGenerateNode>& GenerateDepth : GenerateDepths->GetNodes())
 		{
-			GenerateDepth->Calibrations.Add(CameraCalibrations[ViewIndex]);
+			TOptional<FCameraCalibration> CameraCalibration = GetCalibrationForView(CameraCalibrations, ImageSequence, ViewIndex);
+
+			if (!CameraCalibration.IsSet())
+			{
+				UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Depth Generation Failed. Could not determine calibration for the camera %s."), *ImageSequence->GetName());
+				return MakeError(EDepthGenerationError::InvalidCalibration);
+			}
+
+			GenerateDepth->Calibrations.Add(MoveTemp(CameraCalibration.GetValue()));
 		}
 	}
 

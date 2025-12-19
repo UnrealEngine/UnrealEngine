@@ -59,6 +59,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Diagnostics")
 	TArray<FString> GetImagePaths(const FString& InCameraName);
 
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman | Calibration Diagnostics")
+	TArray<FString> GetCameraNames() const;
+
 private:
 
 	TMap<FString, TArray<FString>> StereoPairImagePaths;

@@ -852,7 +852,35 @@ void UFootageCaptureData::PopulateCameraNames(UFootageCaptureData* InFootageCapt
 	}
 }
 
-int32 CheckCalibrationArray(const TArray<FExtendedLensFile>& InCalibrationArray, const FString& InName, bool bIsDepth)
+#if WITH_EDITORONLY_DATA
+static int32 FindCameraByName(const TArray<TObjectPtr<UImgMediaSource>>& InSequence, const FString& InName)
+{
+	for (int32 Index = 0; Index < InSequence.Num(); ++Index)
+	{
+		TObjectPtr<const UImgMediaSource> ImageSequence = InSequence[Index];
+
+		UPackage* Package = ImageSequence.GetPackage();
+		check(Package);
+
+		FMetaData& MetaData = Package->GetMetaData();
+		if (!MetaData.HasValue(ImageSequence, "CameraId"))
+		{
+			// End the loop early as we are not supporting having partial metadata
+			return INDEX_NONE;
+		}
+
+		FString CameraId = MetaData.GetValue(ImageSequence, "CameraId");
+		if (CameraId == InName)
+		{
+			return Index;
+		}
+	}
+
+	return INDEX_NONE;
+}
+#endif
+
+static int32 CheckCalibrationArray(const TArray<FExtendedLensFile>& InCalibrationArray, const FString& InName, bool bIsDepth)
 {
 	int32 Index = 0;
 	for (const FExtendedLensFile& Calibration : InCalibrationArray)
@@ -892,10 +920,32 @@ int32 UFootageCaptureData::GetViewIndexByCameraName(const FString& InName) const
 		return Index;
 	}
 
-	ensure(CameraCalibrations.Num() == 1);
+	// Making sure that the code above returns if the CameraCalibrations array is empty
+	ensure(CameraCalibrations.Num() >= 1);
+
+	if (!CameraCalibrations[0])
+	{
+		return INDEX_NONE;
+	}
+
+	int32 Index = INDEX_NONE;
+
+#if WITH_EDITORONLY_DATA
+	Index = FindCameraByName(ImageSequences, InName);
+	if (Index != INDEX_NONE)
+	{
+		return Index;
+	}
+
+	Index = FindCameraByName(DepthSequences, InName);
+	if (Index != INDEX_NONE)
+	{
+		return Index;
+	}
+#endif
 
 	// Search for video camera
-	int32 Index = CheckCalibrationArray(CameraCalibrations[0]->CameraCalibrations, InName, false);
+	Index = CheckCalibrationArray(CameraCalibrations[0]->CameraCalibrations, InName, false);
 
 	if (Index != INDEX_NONE && ImageSequences.IsValidIndex(Index))
 	{
