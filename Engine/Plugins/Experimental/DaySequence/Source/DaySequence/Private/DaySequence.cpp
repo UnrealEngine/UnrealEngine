@@ -458,7 +458,7 @@ UBlueprint* UDaySequence::GetDirectorBlueprint() const
 
 FString UDaySequence::GetDirectorBlueprintName() const
 {
-	return GetDisplayName().ToString() + " (Director BP)";
+	return GetDisplayName().ToString() + "_DirectorBP";
 }
 
 void UDaySequence::SetDirectorBlueprint(UBlueprint* NewDirectorBlueprint)
