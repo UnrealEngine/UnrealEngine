@@ -185,6 +185,7 @@ struct FNiagaraDataInterfaceArrayImplInternal
 
 	NIAGARA_API static const FName Function_ClearName;
 	NIAGARA_API static const FName Function_ResizeName;
+	NIAGARA_API static const FName Function_ResizeAndFillName;
 	NIAGARA_API static const FName Function_SetArrayElemName;
 	NIAGARA_API static const FName Function_AddName;
 	NIAGARA_API static const FName Function_RemoveLastElemName;
@@ -683,6 +684,10 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 			check(BindingInfo.GetNumInputs() == 2 && BindingInfo.GetNumOutputs() == 0);
 			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMResize);
 		}
+		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_ResizeAndFillName)
+		{
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMResizeAndFill);
+		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_SetArrayElemName)
 		{
 			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMSetValue);
@@ -794,6 +799,7 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 
 			if ((FunctionInfo.DefinitionName == FNiagaraDataInterfaceArrayImplInternal::Function_ClearName) ||
 				(FunctionInfo.DefinitionName == FNiagaraDataInterfaceArrayImplInternal::Function_ResizeName) ||
+				(FunctionInfo.DefinitionName == FNiagaraDataInterfaceArrayImplInternal::Function_ResizeAndFillName) ||
 				(FunctionInfo.DefinitionName == FNiagaraDataInterfaceArrayImplInternal::Function_SetArrayElemName) ||
 				(FunctionInfo.DefinitionName == FNiagaraDataInterfaceArrayImplInternal::Function_AddName) ||
 				(FunctionInfo.DefinitionName == FNiagaraDataInterfaceArrayImplInternal::Function_RemoveLastElemName))
@@ -1162,6 +1168,33 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		{
 			const TArrayType DefaultValue = TArrayType(FNDIArrayImplHelper<TArrayType>::GetDefaultValue());
 			for (int32 i = OldNum; i < NewNum; ++i)
+			{
+				ArrayData.GetArray()[i] = DefaultValue;
+			}
+		}
+
+		InstanceData->bIsRenderDirty |= bShouldSyncToGpu;
+	}
+
+	void VMResizeAndFill(FVectorVMExternalFunctionContext& Context)
+	{
+		ensureMsgf(Context.GetNumInstances() == 1, TEXT("Setting the number of values in an array with more than one instance, which doesn't make sense"));
+		VectorVM::FUserPtrHandler<FNDIArrayInstanceData_GameThread<TArrayType>> InstanceData(Context);
+		FNDIInputParam<int32>			InNewNum(Context);
+		FNDIInputParam<bool>			InFillNewOnly(Context);
+		FNDIInputParam<TVMArrayType>	InDefaultValue(Context);
+
+		FWriteArrayRef ArrayData(Owner, InstanceData);
+
+		const int32 OldNum = ArrayData.GetArray().Num();
+		const int32 NewNum = FMath::Min(InNewNum.GetAndAdvance(), kSafeMaxElements);
+		ArrayData.GetArray().SetNumUninitialized(NewNum);
+
+		const int32 FirstToFill	= InFillNewOnly.GetAndAdvance() ? OldNum : 0;
+		if (NewNum > FirstToFill)
+		{
+			const TArrayType DefaultValue = InDefaultValue.GetAndAdvance();
+			for (int32 i = FirstToFill; i < NewNum; ++i)
 			{
 				ArrayData.GetArray()[i] = DefaultValue;
 			}

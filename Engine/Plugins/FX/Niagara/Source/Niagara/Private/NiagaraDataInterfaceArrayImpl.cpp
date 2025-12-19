@@ -14,6 +14,7 @@ const FName FNiagaraDataInterfaceArrayImplInternal::Function_GetName(TEXT("Get")
 
 const FName FNiagaraDataInterfaceArrayImplInternal::Function_ClearName(TEXT("Clear"));
 const FName FNiagaraDataInterfaceArrayImplInternal::Function_ResizeName(TEXT("Resize"));
+const FName FNiagaraDataInterfaceArrayImplInternal::Function_ResizeAndFillName(TEXT("ResizeAndFill"));
 const FName FNiagaraDataInterfaceArrayImplInternal::Function_SetArrayElemName(TEXT("SetArrayElem"));
 const FName FNiagaraDataInterfaceArrayImplInternal::Function_AddName(TEXT("Add"));
 const FName FNiagaraDataInterfaceArrayImplInternal::Function_RemoveLastElemName(TEXT("RemoveLastElem"));
@@ -101,6 +102,16 @@ void FNiagaraDataInterfaceArrayImplInternal::GetMutableFunctions(TArray<FNiagara
 		Sig.ModuleUsageBitmask = ENiagaraScriptUsageMask::System | ENiagaraScriptUsageMask::Emitter;
 		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Num"));
 		Sig.Description = NSLOCTEXT("Niagara", "Array_ResizeDesc", "Resizes the array to the specified size, initializing new elements with the default value.");
+	}
+
+	{
+		FNiagaraFunctionSignature& Sig = OutFunctions.Add_GetRef(DefaultMutableSig);
+		Sig.Name = FNiagaraDataInterfaceArrayImplInternal::Function_ResizeAndFillName;
+		Sig.ModuleUsageBitmask = ENiagaraScriptUsageMask::System | ENiagaraScriptUsageMask::Emitter;
+		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetIntDef(), TEXT("Num"));
+		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("FillNewOnly"));
+		Sig.Inputs.Emplace(ValueTypeDef, TEXT("Value"));
+		Sig.Description = NSLOCTEXT("Niagara", "Array_ResizeAndFillDesc", "Resizes the array to the specified size.  Will initialize all elements or only the new elements depending on Fill New Only.");
 	}
 
 	{
@@ -225,6 +236,7 @@ bool FNiagaraDataInterfaceArrayImplInternal::IsRWFunction(const FName FunctionNa
 	{
 		Function_ClearName,
 		Function_ResizeName,
+		Function_ResizeAndFillName,
 		Function_SetArrayElemName,
 		Function_AddName,
 		Function_RemoveLastElemName,
