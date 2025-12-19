@@ -579,7 +579,7 @@ bool UE::ShaderCompilerCommon::RemoveDeadCode(FShaderSource& InOutPreprocessedSh
 }
 
 void HandleReflectedGlobalConstantBufferMember(
-	const FString& InMemberName,
+	FStringView InMemberName,
 	uint32 ConstantBufferIndex,
 	int32 ReflectionOffset,
 	int32 ReflectionSize,
@@ -648,7 +648,7 @@ void HandleReflectedUniformBufferConstantBufferMember(
 void HandleReflectedRootConstantBufferMember(
 	const FShaderCompilerInput& Input,
 	const FShaderParameterParser& ShaderParameterParser,
-	const FString& InMemberName,
+	FStringView InMemberName,
 	int32 ReflectionOffset,
 	int32 ReflectionSize,
 	FShaderCompilerOutput& Output
@@ -760,7 +760,7 @@ EUniformBufferMemberReflectionReason ShouldReflectUniformBufferMembers(const FSh
 }
 
 void HandleReflectedShaderResource(
-	const FString& ResourceName,
+	FStringView ResourceName,
 	int32 BindOffset,
 	int32 ReflectionSlot,
 	int32 BindCount,
@@ -778,7 +778,7 @@ void HandleReflectedShaderResource(
 
 void UpdateStructuredBufferStride(
 	const FShaderCompilerInput& Input,
-	const FString& ResourceName,
+	FStringView ResourceName,
 	uint16 BindPoint,
 	uint16 Stride,
 	FShaderCompilerOutput& CompilerOutput
@@ -790,7 +790,13 @@ void UpdateStructuredBufferStride(
 	}
 	else
 	{
-		FString ErrorMessage = FString::Printf(TEXT("%s: Failed to set stride on parameter %s: Bind point %d, Stride %d"), *Input.GenerateShaderName(), *ResourceName, BindPoint, Stride);
+		FString ErrorMessage =
+			FString::Printf(TEXT("%s: Failed to set stride on parameter %.*s: Bind point %d, Stride %d"),
+				*Input.GenerateShaderName(),
+				ResourceName.Len(), ResourceName.GetData(),
+				BindPoint,
+				Stride
+			);
 		CompilerOutput.Errors.Add(FShaderCompilerError(*ErrorMessage));
 	}
 }
@@ -826,7 +832,7 @@ void AddShaderValidationUBSize(uint16 BindPoint,
 }
  
 void HandleReflectedShaderUAV(
-	const FString& UAVName,
+	FStringView UAVName,
 	int32 BindOffset,
 	int32 ReflectionSlot,
 	int32 BindCount,
@@ -843,7 +849,7 @@ void HandleReflectedShaderUAV(
 }
 
 void HandleReflectedShaderSampler(
-	const FString& SamplerName,
+	FStringView SamplerName,
 	int32 BindOffset,
 	int32 ReflectionSlot,
 	int32 BindCount,
@@ -876,7 +882,7 @@ void AddNoteToDisplayShaderParameterStructureOnCppSide(
 void AddUnboundShaderParameterError(
 	const FShaderCompilerInput& CompilerInput,
 	const FShaderParameterParser& ShaderParameterParser,
-	const FString& ParameterBindingName,
+	FStringView ParameterBindingName,
 	FShaderCompilerOutput& CompilerOutput)
 {
 	check(CompilerInput.RootParametersStructure);
@@ -885,8 +891,8 @@ void AddUnboundShaderParameterError(
 	check(!Member.bIsBindable);
 
 	FShaderCompilerError Error(FString::Printf(
-		TEXT("Error: Shader parameter %s could not be bound to %s's shader parameter structure %s."),
-		*ParameterBindingName,
+		TEXT("Error: Shader parameter %.*s could not be bound to %s's shader parameter structure %s."),
+		ParameterBindingName.Len(), ParameterBindingName.GetData(),
 		*CompilerInput.ShaderName,
 		CompilerInput.RootParametersStructure->GetStructTypeName()));
 	ShaderParameterParser.GetParameterFileAndLine(Member, Error.ErrorVirtualFilePath, Error.ErrorLineString);

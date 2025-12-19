@@ -323,7 +323,7 @@ void BuildMetalShaderOutput(
 	if (Frequency == SF_Vertex)
 	{
 		static const FString AttributePrefix = TEXT("in_ATTRIBUTE");
-		for (auto& Input : CCHeader.Inputs)
+		for (const CrossCompiler::FHlslccHeader::FInOut& Input : CCHeader.Inputs)
 		{
 			// Only process attributes.
 			if (Input.Name.StartsWith(AttributePrefix))
@@ -341,7 +341,7 @@ void BuildMetalShaderOutput(
 	// Only outputs for pixel shaders must be tracked.
 	if (Frequency == SF_Pixel)
 	{
-		for (auto& Output : CCHeader.Outputs)
+		for (const CrossCompiler::FHlslccHeader::FInOut& Output : CCHeader.Outputs)
 		{
 			// Handle targets.
 			if (Output.Name.StartsWith(TargetPrefix))
@@ -375,7 +375,7 @@ void BuildMetalShaderOutput(
 
 	// Then 'normal' uniform buffers.
 	bool bOutOfBounds = false;
-	for (auto& UniformBlock : CCHeader.UniformBlocks)
+	for (const CrossCompiler::FHlslccHeader::FAttribute& UniformBlock : CCHeader.UniformBlocks)
 	{
 		uint16 UBIndex = UniformBlock.Index;
 		if (UBIndex >= Header.Bindings.NumUniformBuffers)
@@ -402,7 +402,7 @@ void BuildMetalShaderOutput(
 	// Packed global uniforms
 	const uint16 BytesPerComponent = 4;
 	TMap<ANSICHAR, uint16> PackedGlobalArraySize;
-	for (auto& PackedGlobal : CCHeader.PackedGlobals)
+	for (const CrossCompiler::FHlslccHeader::FPackedGlobal& PackedGlobal : CCHeader.PackedGlobals)
 	{
 		HandleReflectedGlobalConstantBufferMember(
 			PackedGlobal.Name,
@@ -423,9 +423,9 @@ void BuildMetalShaderOutput(
 	
 	// Packed Uniform Buffers
 	TMap<int, TMap<CrossCompiler::EPackedTypeName, uint16> > PackedUniformBuffersSize;
-	for (auto& PackedUB : CCHeader.PackedUBs)
+	for (const CrossCompiler::FHlslccHeader::FPackedUB& PackedUB : CCHeader.PackedUBs)
 	{
-		for (auto& Member : PackedUB.Members)
+		for (const CrossCompiler::FHlslccHeader::FPackedUB::FMember& Member : PackedUB.Members)
 		{
 			uint32 ConstantBufferIndex = bBindlessEnabled ? 0 : (uint32)CrossCompiler::EPackedTypeName::HighP;
 
@@ -485,7 +485,7 @@ void BuildMetalShaderOutput(
 	
 	// Then samplers.
 	TMap<FString, uint32> SamplerMap;
-	for (auto& Sampler : CCHeader.Samplers)
+	for (const CrossCompiler::FHlslccHeader::FSampler& Sampler : CCHeader.Samplers)
 	{
 		HandleReflectedShaderResource(Sampler.Name, Sampler.Offset, Sampler.Count, ShaderOutput);
 
@@ -500,7 +500,7 @@ void BuildMetalShaderOutput(
 	Header.Bindings.NumSamplers = CCHeader.SamplerStates.Num();
 
 	// Then UAVs (images in Metal)
-	for (auto& UAV : CCHeader.UAVs)
+	for (const CrossCompiler::FHlslccHeader::FUAV& UAV : CCHeader.UAVs)
 	{
 		HandleReflectedShaderUAV(UAV.Name, UAV.Offset, UAV.Count, ShaderOutput);
 
@@ -510,7 +510,7 @@ void BuildMetalShaderOutput(
 			);
 	}
 
-	for (auto& SamplerState : CCHeader.SamplerStates)
+	for (const CrossCompiler::FHlslccHeader::FAttribute& SamplerState : CCHeader.SamplerStates)
 	{
 		if (!SamplerMap.Contains(SamplerState.Name))
 		{
@@ -538,7 +538,7 @@ void BuildMetalShaderOutput(
 		// Only needed for VS Input (to generate the stage-in function used to convert inputs).
         if (Frequency == SF_Vertex)
         {
-            Header.Bindings.IRConverterReflectionJSON = ANSI_TO_TCHAR(ShaderReflectionJSON);
+            Header.Bindings.IRConverterReflectionJSON = FString(ShaderReflectionJSON);
 			IRShaderReflectionReleaseString(ShaderReflectionJSON);
 			check(ShaderReflectionJSON && Header.Bindings.IRConverterReflectionJSON.Len() > 0);
         }

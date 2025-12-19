@@ -1266,7 +1266,7 @@ bool FShaderParameterParser::ParseAndModify(const FShaderCompilerInput& Compiler
 
 void FShaderParameterParser::ValidateShaderParameterType(
 	const FShaderCompilerInput& CompilerInput,
-	const FString& ShaderBindingName,
+	FStringView ShaderBindingName,
 	int32 ReflectionOffset,
 	int32 ReflectionSize,
 	bool bPlatformSupportsPrecisionModifier,
@@ -1361,9 +1361,9 @@ void FShaderParameterParser::ValidateShaderParameterType(
 
 			FShaderCompilerError Error;
 			Error.StrippedErrorMessage = FString::Printf(
-				TEXT("Error: Type %.*s of shader parameter %s in shader mismatch the shader parameter structure: %s expects a %s"),
+				TEXT("Error: Type %.*s of shader parameter %.*s in shader mismatch the shader parameter structure: %s expects a %s"),
 				ParsedParameter.ParsedType.Len(), ParsedParameter.ParsedType.GetData(),
-				*ShaderBindingName,
+				ShaderBindingName.Len(), ShaderBindingName.GetData(),
 				*CppCodeName,
 				*ExpectedShaderType);
 			GetParameterFileAndLine(ParsedParameter, Error.ErrorVirtualFilePath, Error.ErrorLineString);
@@ -1382,8 +1382,8 @@ void FShaderParameterParser::ValidateShaderParameterType(
 
 		FShaderCompilerError Error;
 		Error.StrippedErrorMessage = FString::Printf(
-			TEXT("Error: The size required to bind shader parameter %s is %i bytes, smaller than %s that is %i bytes in the parameter structure."),
-			*ShaderBindingName,
+			TEXT("Error: The size required to bind shader parameter %.*s is %i bytes, smaller than %s that is %i bytes in the parameter structure."),
+			ShaderBindingName.Len(), ShaderBindingName.GetData(),
 			ReflectionSize,
 			*CppCodeName,
 			ParsedParameter.MemberSize);
