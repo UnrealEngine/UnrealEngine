@@ -837,13 +837,18 @@ void ARecastNavMesh::PostRegisterAllComponents()
 	}
 
 	// Create and register link proxy if enabled.
-	for (FNavLinkGenerationJumpConfig& NavLinkJumpConfig : NavLinkJumpConfigs)
+
+	const FRecastNavMeshGenerator* MyGenerator = static_cast<FRecastNavMeshGenerator*>(GetGenerator());
+	if (MyGenerator && MyGenerator->IsGeneratingLinks())
 	{
-		if (bGenerateNavLinks && NavLinkJumpConfig.bEnabled && NavLinkJumpConfig.LinkProxyClass.Get() != nullptr)
+		for (FNavLinkGenerationJumpConfig& NavLinkJumpConfig : NavLinkJumpConfigs)
 		{
-			// If it's the first time, LinkProxyId will have the default invalid value so we need to generate an Id.
-			const FNavLinkId Id = NavLinkJumpConfig.LinkProxyId.IsValid() ? NavLinkJumpConfig.LinkProxyId :  FNavLinkId::GenerateUniqueId(); 
-			CreateAndRegisterJumpLinksProxy(NavLinkJumpConfig, Id);
+			if (NavLinkJumpConfig.bEnabled && NavLinkJumpConfig.LinkProxyClass.Get() != nullptr)
+			{
+				// If it's the first time, LinkProxyId will have the default invalid value so we need to generate an Id.
+				const FNavLinkId Id = NavLinkJumpConfig.LinkProxyId.IsValid() ? NavLinkJumpConfig.LinkProxyId : FNavLinkId::GenerateUniqueId();
+				CreateAndRegisterJumpLinksProxy(NavLinkJumpConfig, Id);
+			}
 		}
 	}
 }
