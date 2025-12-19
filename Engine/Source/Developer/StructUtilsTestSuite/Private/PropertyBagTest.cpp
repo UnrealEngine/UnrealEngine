@@ -1600,6 +1600,7 @@ struct FTest_SameBag : FAITestBase
 	{
 		static const FName TemperatureName(TEXT("Temperature"));
 		static const FName CountName(TEXT("Count"));
+		static const FName AmountName(TEXT("Amount"));
 
 		FInstancedPropertyBag BagA;
 		BagA.AddProperties({
@@ -1616,6 +1617,22 @@ struct FTest_SameBag : FAITestBase
 
 		// Same descriptors should result in same bag struct
 		AITEST_TRUE(TEXT("Property bags should match"), BagA.GetPropertyBagStruct() == BagB.GetPropertyBagStruct());
+
+		// Add a new property. They should not match.
+		BagB.AddProperties({ {AmountName, EPropertyBagPropertyType::UInt64} });
+		AITEST_FALSE(TEXT("Property bags not should match after adding a new property"), BagA.GetPropertyBagStruct() == BagB.GetPropertyBagStruct());
+
+		// Remove previous property. They should now matches.
+		BagB.RemovePropertiesByName({AmountName});
+		AITEST_TRUE(TEXT("Property bags should match after removing the new property"), BagA.GetPropertyBagStruct() == BagB.GetPropertyBagStruct());
+
+		// Remove exiting property. They should not matches.
+		BagB.RemovePropertiesByName({CountName});
+		AITEST_FALSE(TEXT("Property bags should not match after removing a property"), BagA.GetPropertyBagStruct() == BagB.GetPropertyBagStruct());
+
+		// Re-adding the property. They should now matches.
+		BagB.AddProperties({ {CountName, EPropertyBagPropertyType::Int32} });
+		AITEST_TRUE(TEXT("Property bags should match after readding the property"), BagA.GetPropertyBagStruct() == BagB.GetPropertyBagStruct());
 
 		return true;
 	}

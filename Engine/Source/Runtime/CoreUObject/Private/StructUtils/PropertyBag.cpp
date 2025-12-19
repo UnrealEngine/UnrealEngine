@@ -4264,12 +4264,6 @@ TArray<FPropertyBagPropertyDesc> UPropertyBag::SanitizePropertyDescs(const TArra
 		{
 			CheckType(Desc.Name, Desc.KeyType, Desc.KeyTypeObject);
 		}
-
-		// Fix ID
-		if (!Desc.ID.IsValid())
-		{
-			Desc.ID = FGuid::NewGuid();
-		}
 	}
 
 	// Remove properties with same name
@@ -4310,6 +4304,15 @@ const UPropertyBag* UPropertyBag::GetOrCreateFromDescs(const TConstArrayView<FPr
 	UPropertyBag* NewBag = NewObject<UPropertyBag>(GetTransientPackage(), *ScriptStructName, RF_Standalone | RF_Transient);
 
 	NewBag->PropertyDescs = MoveTemp(PropertyDescs);
+
+	// Fix IDs
+	for (FPropertyBagPropertyDesc& Desc : PropertyDescs)
+	{
+		if (!Desc.ID.IsValid())
+		{
+			Desc.ID = FGuid::NewGuid();
+		}
+	}
 
 	// Add properties (AddCppProperty() adds them backwards in the linked list)
 	for (int32 DescIndex = NewBag->PropertyDescs.Num() - 1; DescIndex >= 0; DescIndex--)
