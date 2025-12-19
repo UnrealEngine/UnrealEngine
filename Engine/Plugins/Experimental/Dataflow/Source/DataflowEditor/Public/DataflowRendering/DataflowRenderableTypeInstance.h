@@ -109,9 +109,9 @@ namespace UE::Dataflow
 			}
 			return Default;
 		}
-		/** Find the first output of a specific match type and return its value - non-anytype version */
+		/** Find the first output of a specific match type and optionally containing a specific metadata string and return its value - non-anytype version */
 		template <typename T UE_REQUIRES(!std::is_base_of_v<FDataflowAnyType, T>)>
-		const T& GetOutputValueByType(const T& Default) const
+		const T& GetOutputValueByType(const T& Default, FName Metadata = NAME_None) const
 		{
 			if (Node)
 			{
@@ -119,7 +119,10 @@ namespace UE::Dataflow
 				{
 					if (Output && Output->GetType() == TDataflowPolicyTypeName<T>::GetName())
 					{
-						return GetOutputValue<T>(Output->GetName(), Default);
+						if (Metadata.IsNone() || HasMetadata(*Output, Metadata))
+						{
+							return GetOutputValue<T>(Output->GetName(), Default);
+						}
 					}
 				}
 			}
@@ -128,7 +131,7 @@ namespace UE::Dataflow
 
 		/** Find the first output of a specific match type and return its value - anytype version */
 		template <typename T UE_REQUIRES(std::is_base_of_v<FDataflowAnyType, T>)>
-		const T::FStorageType& GetOutputValueByType(const T::FStorageType& Default) const
+		const T::FStorageType& GetOutputValueByType(const T::FStorageType& Default, FName Metadata = NAME_None) const
 		{
 			if (Node)
 			{
@@ -136,7 +139,10 @@ namespace UE::Dataflow
 				{
 					if (Output && T::FPolicyType::SupportsTypeStatic(Output->GetType()))
 					{
-						return GetOutputValue<typename T::FStorageType>(Output->GetName(), Default);
+						if (Metadata.IsNone() || HasMetadata(*Output, Metadata))
+						{
+							return GetOutputValue<typename T::FStorageType>(Output->GetName(), Default);
+						}
 					}
 				}
 			}
@@ -145,6 +151,8 @@ namespace UE::Dataflow
 
 	private:
 		UE_API FContextCacheKey ComputeCacheKey() const;
+
+		UE_API static bool HasMetadata(const FDataflowOutput& Output, FName Metadata);
 
 		FRenderableTypeInstance(FContext& InContext, const TSharedPtr<const FDataflowNode>& InNode, const FName InOutputName, const IRenderableType* InRenderableType)
 			: EvaluationContext(InContext)

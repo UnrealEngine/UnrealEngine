@@ -2,6 +2,7 @@
 
 #include "DataflowRendering/DataflowRenderableTypeUtils.h"
 #include "DataflowRendering/DataflowRenderableComponents.h"
+#include "DataflowRendering/DataflowRenderableTypeInstance.h"
 
 #include "Components/DynamicMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -42,10 +43,14 @@ namespace UE::Dataflow::Rendering
 
 	TSharedPtr<UE::Geometry::FDynamicMesh3> GenerateUvMesh(const FMeshDescription& MeshDescription, int32 UvChannel)
 	{
-		UE::Geometry::FMeshDescriptionUVsToDynamicMesh Converter;
-		Converter.UVLayerIndex = UvChannel;
-		Converter.ScaleFactor = Private::UvScaleFactor;
-		return Converter.GetUVMesh(&MeshDescription);
+		if (UvChannel < MeshDescription.GetNumUVElementChannels())
+		{
+			UE::Geometry::FMeshDescriptionUVsToDynamicMesh Converter;
+			Converter.UVLayerIndex = UvChannel;
+			Converter.ScaleFactor = Private::UvScaleFactor;
+			return Converter.GetUVMesh(&MeshDescription);
+		}
+		return {};
 	}
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -149,5 +154,12 @@ namespace UE::Dataflow::Rendering
 			return Component;
 		}
 		return nullptr;
+	}
+
+	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+	int32 GetUVChannelFromInstance(const FRenderableTypeInstance& Instance, int32 DefaultValue)
+	{
+		const static FName DataflowUVChannelName(TEXT("DataflowUVChannel"));
+		return Instance.GetOutputValueByType<int32>(DefaultValue, DataflowUVChannelName);
 	}
 }

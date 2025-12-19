@@ -111,6 +111,15 @@ namespace UE::Dataflow
 		return ::HashCombine(OutputCacheKey, RenderGroupHash);
 	}
 
+	bool FRenderableTypeInstance::HasMetadata(const FDataflowOutput& Output, FName Metadata)
+	{
+		if (const FProperty* Property = Output.GetProperty())
+		{
+			return Property->HasMetaData(Metadata);
+		}
+		return false;
+	}
+
 	UDataflowRenderableTypeSettings* FRenderableTypeInstance::GetRenderSettings() const
 	{
 		if (RenderableType && Node)

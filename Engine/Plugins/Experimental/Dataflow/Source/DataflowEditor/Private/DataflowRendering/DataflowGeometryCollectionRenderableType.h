@@ -49,18 +49,6 @@ public:
 	const int32 GetHashFromProperties() const ;
 };
 
-
-UCLASS(MinimalAPI, AutoExpandCategories = "UVs")
-class UDataflowGeometryCollectionUvsRenderSettings : public UDataflowRenderableTypeSettings
-{
-	GENERATED_BODY()
-
-public:
-	/** UV channel to display */
-	UPROPERTY(EditAnywhere, Category = "UVs", meta = (UIMIn = 0, UIMax = 7, ClampMin = 0, ClampMax = 7))
-	int32 UVChannel = 0;
-};
-
 namespace UE::Dataflow::Private
 {
 	void RegisterGeometryCollectionRenderableTypes();

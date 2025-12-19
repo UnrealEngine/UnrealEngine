@@ -12,3 +12,25 @@ class UDataflowRenderableTypeSettings : public UObject
 	GENERATED_BODY()
 };
 
+// Common types
+
+UCLASS(MinimalAPI, AutoExpandCategories = "UVs")
+class UDataflowUVsRenderSettings : public UDataflowRenderableTypeSettings
+{
+	GENERATED_BODY()
+
+public:
+	/** return the overriden channel if enabled or the default passed to this method */
+	int32 GetUVChannel(int32 DefaultChannel) const
+	{
+		return bOverrideUVchannel ? UVChannel : DefaultChannel;
+	}
+
+private:
+	UPROPERTY(EditAnywhere, Category = "UVs", meta = (InlineEditConditionToggle))
+	bool bOverrideUVchannel = false;
+
+	/** UV channel to display if oiverride is enabled */
+	UPROPERTY(EditAnywhere, Category = "UVs", meta = (UIMIn = 0, UIMax = 7, ClampMin = 0, ClampMax = 7, EditCondition = bOverrideUVchannel))
+	int32 UVChannel = 0;
+};

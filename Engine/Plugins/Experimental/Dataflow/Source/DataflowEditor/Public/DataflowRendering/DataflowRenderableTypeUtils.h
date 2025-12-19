@@ -22,6 +22,7 @@ namespace UE::Geometry
 namespace UE::Dataflow
 {
 	struct FRenderableComponents;
+	struct FRenderableTypeInstance;
 
 	namespace Rendering
 	{
@@ -61,6 +62,8 @@ namespace UE::Dataflow
 				}
 			}
 		}
+
+		int32 GetUVChannelFromInstance(const FRenderableTypeInstance& Instance, int32 DefaultValue = 0);
 	}
 }
 

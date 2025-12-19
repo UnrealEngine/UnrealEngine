@@ -10,6 +10,7 @@
 #include "DataflowRendering/DataflowRenderableType.h"
 #include "DataflowRendering/DataflowRenderableTypeInstance.h"
 #include "DataflowRendering/DataflowRenderableTypeRegistry.h"
+#include "DataflowRendering/DataflowRenderableTypeSettings.h"
 #include "DataflowRendering/DataflowRenderableTypeUtils.h"
 
 #include "Engine/SkeletalMesh.h"
@@ -45,12 +46,18 @@ namespace UE::Dataflow::Private
 		UE_DATAFLOW_IRENDERABLE_PRIMARY_TYPE(TObjectPtr<USkeletalMesh>, SkeletalMesh);
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(Uvs);
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(FDataflowConstructionUVViewMode);
+		UE_DATAFLOW_IRENDERABLE_SETTINGS(UDataflowUVsRenderSettings);
 
 		virtual void GetPrimitiveComponents(const FRenderableTypeInstance& Instance, FRenderableComponents& OutComponents) const override
 		{
+			const UDataflowUVsRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowUVsRenderSettings>();
+
 			if (const TObjectPtr<USkeletalMesh> SkeletalMesh = GetSkeletalMesh(Instance, nullptr))
 			{
-				Rendering::AddUvDynamicMeshComponent(*SkeletalMesh, 0, OutComponents);
+				const int32 UVChannel = Settings
+					? Settings->GetUVChannel(Rendering::GetUVChannelFromInstance(Instance))
+					: 0;
+				Rendering::AddUvDynamicMeshComponent(*SkeletalMesh, UVChannel, OutComponents);
 			}
 		}
 	};

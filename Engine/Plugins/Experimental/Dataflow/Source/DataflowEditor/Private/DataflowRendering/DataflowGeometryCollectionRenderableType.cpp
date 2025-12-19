@@ -404,7 +404,7 @@ namespace UE::Dataflow::Private
 		UE_DATAFLOW_IRENDERABLE_PRIMARY_TYPE(FManagedArrayCollection, Collection);
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(Uvs);
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(FDataflowConstructionUVViewMode);
-		UE_DATAFLOW_IRENDERABLE_SETTINGS(UDataflowGeometryCollectionUvsRenderSettings);
+		UE_DATAFLOW_IRENDERABLE_SETTINGS(UDataflowUVsRenderSettings);
 
 		virtual bool CanRender(const FRenderableTypeInstance& Instance) const
 		{
@@ -414,11 +414,13 @@ namespace UE::Dataflow::Private
 
 		virtual void GetPrimitiveComponents(const FRenderableTypeInstance& Instance, FRenderableComponents& OutComponents) const override
 		{
-			const UDataflowGeometryCollectionUvsRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowGeometryCollectionUvsRenderSettings>();
+			const UDataflowUVsRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowUVsRenderSettings>();
 
 			const FManagedArrayCollection& Collection = GetCollection(Instance);
 
-			const int32 UVChannel = Settings ? Settings->UVChannel : 0;
+			const int32 UVChannel = Settings
+				? Settings->GetUVChannel(Rendering::GetUVChannelFromInstance(Instance))
+				: 0;
 			Rendering::AddUvDynamicMeshComponent(Collection, UVChannel, OutComponents);
 		}
 	};
