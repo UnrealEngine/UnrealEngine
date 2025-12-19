@@ -8441,16 +8441,31 @@ private:
             true));
 
         SEffectSet DefaultEffects;
+        SEffectSet Effects;
         if (bMarkedAsConstructor || DefinitionAst.ValueDomain())
         {
             DefaultEffects = EffectSets::FunctionDefault;
+            Effects = GetEffectsFromAttributes(*ElementAnalysis.InvocationAst, DefaultEffects);
         }
-        else 
+        else
         {
             DefaultEffects = EffectSets::ParametricTypeDefault;
+            if (VerseFN::UploadedAtFNVersion::DisableParametricTypeEffectSpecifiers(_Context._Package->_UploadedAtFNVersion))
+            {
+                Effects = GetEffectsFromAttributes(*ElementAnalysis.InvocationAst, DefaultEffects);
+                if (Effects != DefaultEffects)
+                {
+                    AppendGlitch(
+                        DefinitionAst,
+                        EDiagnostic::ErrSemantic_Unimplemented,
+                        CUTF8String("Functions representing parametric types may not have any effect other than `converges`."));
+                }
+            }
+            else
+            {
+                Effects = DefaultEffects;
+            }
         }
-
-        const SEffectSet Effects = GetEffectsFromAttributes(*ElementAnalysis.InvocationAst, DefaultEffects);
 
         bool bClosed = ElementAnalysis.InvocationAst->HasAttributeClassHack(_Program->_closedClass, *_Program);
 

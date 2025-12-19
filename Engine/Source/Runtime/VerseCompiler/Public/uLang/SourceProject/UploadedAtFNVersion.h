@@ -67,5 +67,6 @@ namespace VerseFN
         inline bool EnforceInterfaceDataMustBeInitializedOrAccessible(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
         inline bool FixOverrideOfParametricFinalFields(const uint32_t CurrentVersion)      { return CurrentVersion >= 4000; }
         inline bool FixSubtypingIgnoringInheritedFields(const uint32_t CurrentVersion)     { return CurrentVersion >= FixSubtypingIgnoringInheritedFieldsVersion; }
+        inline bool DisableParametricTypeEffectSpecifiers(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
     }
 }
