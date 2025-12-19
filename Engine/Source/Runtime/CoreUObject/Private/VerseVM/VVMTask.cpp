@@ -23,7 +23,7 @@ TGlobalHeapPtr<VEmergentType> VTask::EmergentType;
 
 VTask::VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent)
 	: VValueObject(Context, TaskEmergentType)
-	, TIntrusiveTree(Context, Parent)
+	, TIntrusiveTree(Context, Parent, TIntrusiveTree::FAttachMode::Transactionally)
 	, ResumeSlot(Context, nullptr)
 	, YieldPC(YieldPC)
 	, YieldFrame(Context, YieldFrame)

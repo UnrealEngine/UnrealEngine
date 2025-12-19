@@ -11,22 +11,28 @@ namespace Verse
 template <typename DerivedType>
 struct TIntrusiveTree
 {
+	enum class FAttachMode
+	{
+		NonTransactionally,
+		Transactionally,
+	};
+
 	TWriteBarrier<DerivedType> Parent;
 	TWriteBarrier<DerivedType> LastChild;
 	TWriteBarrier<DerivedType> Prev;
 	TWriteBarrier<DerivedType> Next;
 
-	TIntrusiveTree(FAccessContext Context, DerivedType* Parent)
+	TIntrusiveTree(FAccessContext Context, DerivedType* Parent, FAttachMode Mode = FAttachMode::NonTransactionally)
 		: Parent(Context, Parent)
 	{
-		if (Parent)
+		switch (Mode)
 		{
-			if (Parent->LastChild)
-			{
-				Prev.Set(Context, Parent->LastChild.Get());
-				Parent->LastChild->Next.Set(Context, This());
-			}
-			Parent->LastChild.Set(Context, This());
+			case FAttachMode::NonTransactionally:
+				AttachToParent<FAttachMode::NonTransactionally>(Context);
+				break;
+			case FAttachMode::Transactionally:
+				AttachToParent<FAttachMode::Transactionally>(Context);
+				break;
 		}
 	}
 
@@ -98,6 +104,22 @@ struct TIntrusiveTree
 		Visitor.Visit(LastChild, TEXT("LastChild"));
 		Visitor.Visit(Prev, TEXT("Prev"));
 		Visitor.Visit(Next, TEXT("Next"));
+	}
+
+private:
+	template <FAttachMode Mode>
+	void AttachToParent(FAccessContext Context)
+	{
+		constexpr bool bTransactional = Mode == FAttachMode::Transactionally;
+		if (Parent)
+		{
+			if (Parent->LastChild)
+			{
+				Prev.template Set<bTransactional>(Context, Parent->LastChild.Get());
+				Parent->LastChild->Next.template Set<bTransactional>(Context, This());
+			}
+			Parent->LastChild.template Set<bTransactional>(Context, This());
+		}
 	}
 };
 } // namespace Verse
