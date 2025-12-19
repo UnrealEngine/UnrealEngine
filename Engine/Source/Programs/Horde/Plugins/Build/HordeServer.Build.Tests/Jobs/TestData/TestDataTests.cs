@@ -738,7 +738,6 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.AreEqual("TeamTest", streams[0].Tests[0].Team);
 		}
 
-
 		[TestMethod]
 		public async Task TestHealthReportAsync()
 		{
