@@ -1110,6 +1110,21 @@ static VM_FORCEINLINE const uint8 *VVM_random_2x(const bool CT_MultipleLoops, co
 	return InsPtr + 7;
 }
 
+static VM_FORCEINLINE VectorRegister4f VVM_noise(VectorRegister4f a)
+{
+	return GlobalVectorConstants::FloatZero;
+}
+
+static VM_FORCEINLINE VectorRegister4f VVM_noise(VectorRegister4f x, VectorRegister4f y)
+{
+	return GlobalVectorConstants::FloatZero;
+}
+
+static VM_FORCEINLINE VectorRegister4f VVM_noise(VectorRegister4f x, VectorRegister4f y, VectorRegister4f z)
+{
+	return GlobalVectorConstants::FloatZero;
+}
+
 VM_FORCEINLINE const uint8 *VVM_half_to_float(const bool CT_MultipleLoops, const uint8 *InsPtr, FVectorVMBatchState *BatchState, int NumLoops)
 {
 	uint16* RegIndices = (uint16*)InsPtr;
@@ -1938,7 +1953,7 @@ VM_FORCEINLINE VectorRegister4f VVM_Exec1f_round                           (FVec
 VM_FORCEINLINE VectorRegister4f VVM_Exec1f_sign                            (FVectorVMBatchState *BatchState, VectorRegister4f a)                                                                                { return VectorSign(a); }
 VM_FORCEINLINE VectorRegister4f VVM_Exec2f_step                            (FVectorVMBatchState *BatchState, VectorRegister4f a, VectorRegister4f b)                                                            { return VectorStep(VectorSubtract(b, a)); }
 VM_FORCEINLINE const uint8 *    VVM_Exec1null_random                       (VVM_NULL_FN_ARGS)                                                                                                                   { return VVM_random(CT_MultipleLoops, InsPtr, BatchState, ExecCtx, NumLoops); }
-VM_FORCEINLINE const uint8 *    VVM_Exec0null_noise                        (VVM_NULL_FN_ARGS)                                                                                                                   { return InsPtr; }
+VM_FORCEINLINE VectorRegister4f VVM_Exec1f_noise                           (FVectorVMBatchState* BatchState, VectorRegister4f a)																				{ return VVM_noise(a); }
 VM_FORCEINLINE VectorRegister4f VVM_Exec2f_cmplt                           (FVectorVMBatchState *BatchState, VectorRegister4f a, VectorRegister4f b)                                                            { return VectorCompareLT(a, b); }
 VM_FORCEINLINE VectorRegister4f VVM_Exec2f_cmple                           (FVectorVMBatchState *BatchState, VectorRegister4f a, VectorRegister4f b)                                                            { return VectorCompareLE(a, b); }
 VM_FORCEINLINE VectorRegister4f VVM_Exec2f_cmpgt                           (FVectorVMBatchState *BatchState, VectorRegister4f a, VectorRegister4f b)                                                            { return VectorCompareGT(a, b); }
@@ -1985,8 +2000,8 @@ VM_FORCEINLINE const uint8 *    VVM_Exec0null_outputdata_half              (VVM_
 VM_FORCEINLINE const uint8 *    VVM_Exec1null_acquireindex                 (VVM_NULL_FN_ARGS)                                                                                                                   { return VVM_acquireindex(CT_MultipleLoops, InsPtr, BatchState, ExecCtx); }
 VM_FORCEINLINE const uint8 *    VVM_Exec0null_external_func_call           (VVM_NULL_FN_ARGS)                                                                                                                   { return VVM_external_func_call(CT_MultipleLoops, InsPtr, BatchState, ExecCtx, NumLoops); }
 VM_FORCEINLINE const uint8 *    VVM_Exec1null_exec_index                   (VVM_NULL_FN_ARGS)                                                                                                                   { return VVM_exec_index(CT_MultipleLoops, InsPtr, BatchState, NumLoops); }
-VM_FORCEINLINE const uint8 *    VVM_Exec0null_noise2D                      (VVM_NULL_FN_ARGS)                                                                                                                   { return InsPtr; }
-VM_FORCEINLINE const uint8 *    VVM_Exec0null_noise3D                      (VVM_NULL_FN_ARGS)                                                                                                                   { return InsPtr; }
+VM_FORCEINLINE VectorRegister4f VVM_Exec2f_noise2D                         (FVectorVMBatchState* BatchState, VectorRegister4f x, VectorRegister4f y)															{ return VVM_noise(x, y); }
+VM_FORCEINLINE VectorRegister4f VVM_Exec3f_noise3D                         (FVectorVMBatchState* BatchState, VectorRegister4f x, VectorRegister4f y, VectorRegister4f z)										{ return VVM_noise(x, y, z); }
 VM_FORCEINLINE const uint8 *    VVM_Exec1null_enter_stat_scope             (VVM_NULL_FN_ARGS)                                                                                                                   { return InsPtr + 2; }
 VM_FORCEINLINE const uint8 *    VVM_Exec0null_exit_stat_scope              (VVM_NULL_FN_ARGS)                                                                                                                   { return InsPtr; }
 VM_FORCEINLINE const uint8 *    VVM_Exec0null_update_id                    (VVM_NULL_FN_ARGS)                                                                                                                   { return VVM_update_id(CT_MultipleLoops, InsPtr, BatchState, ExecCtx, NumLoops); }

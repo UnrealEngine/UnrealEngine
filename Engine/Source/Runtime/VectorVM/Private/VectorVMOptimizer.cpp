@@ -793,7 +793,7 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 			case EVectorVMOp::sign:                                 VVMOptimizeVecIns1;             break;
 			case EVectorVMOp::step:                                 VVMOptimizeVecIns2;             break;
 			case EVectorVMOp::random:                               VVMOptimizeVecIns1;             break;
-			case EVectorVMOp::noise:                                check(false);                   break;
+			case EVectorVMOp::noise:                                VVMOptimizeVecIns1;             break;
 			case EVectorVMOp::cmplt:                                VVMOptimizeVecIns2;             break;
 			case EVectorVMOp::cmple:                                VVMOptimizeVecIns2;             break;
 			case EVectorVMOp::cmpgt:                                VVMOptimizeVecIns2;             break;
@@ -956,8 +956,8 @@ uint32 OptimizeVectorVMScript(const uint8 *InBytecode, int InBytecodeLen, FVecto
 				VVMPushRegUsage(*OpPtrIn, VVM_RT_TEMPREG, 1);
 				OpPtrIn += 2;
 				break;
-			case EVectorVMOp::noise2D:                              check(false);               break;
-			case EVectorVMOp::noise3D:                              check(false);               break;
+			case EVectorVMOp::noise2D:                              VVMOptimizeVecIns2;             break;
+			case EVectorVMOp::noise3D:                              VVMOptimizeVecIns3;             break;
 			case EVectorVMOp::enter_stat_scope:						
 				Instruction->Stat.ID = *OpPtrIn;                    OpPtrIn += 2;               break;
 			case EVectorVMOp::exit_stat_scope:                                                  break;
