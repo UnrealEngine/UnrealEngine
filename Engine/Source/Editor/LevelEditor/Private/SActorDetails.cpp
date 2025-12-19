@@ -456,6 +456,7 @@ void SActorDetails::Construct(
 	DetailsViewArgs.HostCommandList = InCommandList;
 	DetailsViewArgs.HostTabManager = InTabManager;
 	DetailsViewArgs.bShowSectionSelector = true;
+	DetailsViewArgs.RightColumnMinWidth = 44.0f;
 
 	FPropertyEditorModule& PropPlugin = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	DetailsView = PropPlugin.CreateDetailView(DetailsViewArgs);
