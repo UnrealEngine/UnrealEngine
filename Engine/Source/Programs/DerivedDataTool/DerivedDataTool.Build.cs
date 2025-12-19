@@ -6,7 +6,10 @@ public class DerivedDataTool : ModuleRules
 {
 	public DerivedDataTool(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bTreatAsEngineModule = true;
+
 		PublicIncludePathModuleNames.Add("Launch");
+
 		PrivateDependencyModuleNames.Add("ApplicationCore");
 		PrivateDependencyModuleNames.Add("Core");
 		PrivateDependencyModuleNames.Add("DerivedDataCache");

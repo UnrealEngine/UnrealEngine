@@ -19,10 +19,17 @@
 
 DEFINE_LOG_CATEGORY(LogDerivedDataTool);
 
+// These macros are not defined by UBT for an Engine program with bTreatAsEngineModule=true.
+#define IMPLEMENT_ENCRYPTION_KEY_REGISTRATION()
+#define IMPLEMENT_SIGNING_KEY_REGISTRATION()
 IMPLEMENT_APPLICATION(DerivedDataTool, "DerivedDataTool");
 
 namespace UE::DerivedData::Tool
 {
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FCommand MakeCopyCommand();
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -65,7 +72,6 @@ int32 FCommand::Execute(const TCHAR* Tokens, const TCHAR* Options, TArray<const 
 	}
 	else
 	{
-		GetCache();
 		return Help(Stack);
 	}
 }
@@ -187,7 +193,9 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	}
 
 	FCommand RootCommand = FCommand(TEXT("DerivedDataTool"))
+		.SetUsage("[PathToProject.uproject]")
 		.AddCommand(MakeCreateCacheCommand())
+		.AddCommand(MakeCopyCommand())
 	;
 	return RootCommand.Execute(Command);
 }
