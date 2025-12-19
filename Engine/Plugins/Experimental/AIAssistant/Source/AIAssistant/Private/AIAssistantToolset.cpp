@@ -34,12 +34,7 @@ namespace UE::AIAssistant
 			: ToolsetHandler(InToolsetHandler)
 		{
 			TStrongObjectPtr<UAIAssistantToolset> Handler = ToolsetHandler.Pin();
-			if (Handler)
-			{
-				ToolsetName = Handler->GetName();
-				ToolsetVersion = Handler->GetVersion();
-				ToolsetSchema = Handler->GetJsonSchema();
-			}
+			ToolsetName = Handler ? Handler->GetName() : FString();
 		}
 
 		// Executes a tool with the given name and JSON input, returning a future with the JSON
@@ -74,7 +69,8 @@ namespace UE::AIAssistant
 		// Returns the JSON schema for the toolset
 		virtual FString GetToolsetJsonSchema() const override
 		{
-			return ToolsetSchema;
+			TStrongObjectPtr<UAIAssistantToolset> Handler = ToolsetHandler.Pin();
+			return Handler ? Handler->GetJsonSchema() : FString();
 		}
 
 		// Returns the name of the toolset
@@ -86,7 +82,8 @@ namespace UE::AIAssistant
 		// Returns the version of the toolset
 		virtual FString GetToolsetVersion() const override
 		{
-			return ToolsetVersion;
+			TStrongObjectPtr<UAIAssistantToolset> Handler = ToolsetHandler.Pin();
+			return Handler ? Handler->GetVersion(): FString();
 		}
 
 	  private:
@@ -97,18 +94,13 @@ namespace UE::AIAssistant
 		// into its map of handlers.  Cannot ask the owning UAIAssistantToolset for its name at that point, as
 		// it's being destroyed.
 		FString ToolsetName;
-
-		// Cached version, since caching the name was already necessary, might as well cache this as well.
-		FString ToolsetVersion;
-
-		// Cached schema, since caching the name was already necessary, might as well cache this as well.
-		FString ToolsetSchema;
 	};
 }
 
 void UAIAssistantToolset::PostInitProperties()
 {
 	Super::PostInitProperties();
+
 	// Only actual instances should register.
 	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 	{
@@ -128,32 +120,8 @@ void UAIAssistantToolset::BeginDestroy()
 
 FString UAIAssistantToolset::GetJsonSchema() const
 {
-	FString ToolsetName = GetName();
 	FString OutputString;
-	TSharedPtr<FJsonObject> Schema;
-
-	Schema = MakeShared<FJsonObject>();
-	check(Schema);
-
-	Schema->SetStringField(FString(TEXT("name")), ToolsetName);
-	Schema->SetStringField(FString(TEXT("version")), GetVersion());
-	Schema->SetStringField(FString(TEXT("description")), GetDescription());
-
-	TArray<TSharedPtr<FJsonValue>> ToolsArray;
-	TArray<TObjectPtr<UFunction>> ValidTools = GetValidToolMethods();
-	for (UFunction* Function : ValidTools)
-	{
-        if (Function)
-		{
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			TSharedPtr<FJsonObject> ToolEntry = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-			ToolsArray.Add(MakeShared<FJsonValueObject>(ToolEntry));
-		}
-	}
-	Schema->SetArrayField(FString(TEXT("tools")), ToolsArray);
+	TSharedPtr<FJsonObject> Schema = GenerateSchema();
 
 	if (!FJsonSerializer::Serialize(
 			Schema.ToSharedRef(),
@@ -161,10 +129,49 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		UE_LOG(
 			LogAIAssistant, Warning,
-			TEXT("Failed to generate valid toolset schema for toolset %s"), *ToolsetName);
+			TEXT("Failed to generate valid toolset schema for toolset %s"), *GetName());
 	}
 
 	return OutputString;
+}
+
+TSharedPtr<FJsonObject> UAIAssistantToolset::GenerateSchema() const
+{
+	TSharedPtr<FJsonObject> Schema = MakeShared<FJsonObject>();
+	check(Schema);
+	Schema->SetStringField(FString(TEXT("name")), GetName());
+	Schema->SetStringField(FString(TEXT("version")), GetVersion());
+	Schema->SetStringField(FString(TEXT("description")), GetDescription());
+
+	TArray<TSharedPtr<FJsonValue>> ToolsArray;
+	TArray<TObjectPtr<UFunction>> ValidTools = GetValidToolMethodsList();
+	for (UFunction* Function : ValidTools)
+	{
+        check(Function);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		TSharedPtr<FJsonObject> ToolEntry = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		ToolsArray.Add(MakeShared<FJsonValueObject>(ToolEntry));
+	}
+	Schema->SetArrayField(FString(TEXT("tools")), ToolsArray);
+	return Schema;
+}
+
+void UAIAssistantToolset::GenerateToolCallObjects()
+{
+	Tools.Empty();
+	TArray<TObjectPtr<UFunction>> ValidTools = GetValidToolMethodsList();
+	for (UFunction* Function : ValidTools)
+	{
+		check(Function);
+		const UE::AIAssistant::FObjectFunctionToolCall ToolCall =
+			UE::AIAssistant::FObjectFunctionToolCall(
+				TNotNull<UObject*>(this), TNotNull<UFunction*>(Function));
+		Tools.Add(
+			Function->GetName(), MakeShared<UE::AIAssistant::FObjectFunctionToolCall>(ToolCall));
+	}
 }
 
 void UAIAssistantToolset::Register()
@@ -177,6 +184,13 @@ void UAIAssistantToolset::Register()
 		{
 			UE_LOG(LogAIAssistant, Warning,
 				   TEXT("Toolset %s is already registered"), *ToolsetName);
+			return;
+		}
+
+		if (!HasValidTools())
+		{
+			UE_LOG(LogAIAssistant, Warning,
+				   TEXT("Unable to register Toolset %s: invalid tool list"), *ToolsetName);
 			return;
 		}
 
@@ -221,25 +235,26 @@ void UAIAssistantToolset::InvokeTool(
 	OutResult.Empty();
 	OutError.Empty();
 
-	if (RegisteredToolNames.IsEmpty())
+	// Ensure valid tool list is up to date
+	if (Tools.IsEmpty())
 	{
-		RegisterToolNames();
+		GenerateToolCallObjects();
 	}
 
-	UFunction* Function = GetClass()->FindFunctionByName(*ToolName);
-	if (!Function || !RegisteredToolNames.Contains(ToolName))
+	TSharedPtr<UE::AIAssistant::FObjectFunctionToolCall>* ToolCallPtr = Tools.Find(ToolName);
+	if (!ToolCallPtr)
 	{
 		OutError = FString::Printf(TEXT("Unknown tool %s"), *ToolName);
 		return;
 	}
+	TSharedPtr<UE::AIAssistant::FObjectFunctionToolCall> ToolCall = *ToolCallPtr;
+	check(ToolCall);
 
 	TSharedPtr<FJsonObject> ToolCallReturnValue;
 	UE::AIAssistant::FObjectFunctionToolCall::FFunctionInputParamsJson JsonParams;
 	JsonParams.Set<FString>(JsonInput);
-	const UE::AIAssistant::FObjectFunctionToolCall ToolCall =
-		UE::AIAssistant::FObjectFunctionToolCall(TNotNull<UObject*>(this), TNotNull<UFunction*>(Function));
 
-	UE::AIAssistant::FObjectFunctionToolCall::FToolCallResult ToolCallResult = ToolCall.Execute(JsonParams);
+	UE::AIAssistant::FObjectFunctionToolCall::FToolCallResult ToolCallResult = ToolCall->Execute(JsonParams);
 
 	if (ToolCallResult.HasError())
 	{
@@ -272,20 +287,29 @@ void UAIAssistantToolset::InvokeTool(
 	return;
 }
 
-void UAIAssistantToolset::RegisterToolNames()
+TArray<FString> UAIAssistantToolset::GetToolNames()
 {
-	TArray<TObjectPtr<UFunction>> ValidTools = GetValidToolMethods();
-
-	for (UFunction* Function : ValidTools)
+	TArray<TObjectPtr<UFunction>> ValidTools = GetValidToolMethodsList();
+	TArray<FString> ToolNames;
+	for (TObjectPtr<UFunction> FuncPtr : ValidTools)
 	{
-        if (Function)
-		{
-			RegisteredToolNames.Add(Function->GetName());
-		}
+		ToolNames.Add(FuncPtr->GetName());
 	}
+	return ToolNames;
 }
 
-TArray<TObjectPtr<UFunction>> UAIAssistantToolset::GetValidToolMethods() const
+bool UAIAssistantToolset::HasValidTools()
+{
+	GenerateToolCallObjects();
+	if (Tools.IsEmpty())
+	{
+		return false;
+	}
+	// TODO: when we have validation methods for tool schemas we can check them.
+	return true;
+}
+
+TArray<TObjectPtr<UFunction>> UAIAssistantToolset::GetValidToolMethodsList() const
 {
 	TArray<TObjectPtr<UFunction>> ValidTools;
 	for (TFieldIterator<UFunction> FuncIt(GetClass(), EFieldIterationFlags::None); FuncIt; ++FuncIt)

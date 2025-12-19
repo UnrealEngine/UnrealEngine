@@ -5,7 +5,9 @@
 #include "CoreMinimal.h"
 
 #include "Containers/UnrealString.h"
+#include "Dom/JsonObject.h"
 
+#include "AIAssistantToolCall.h"
 #include "AIAssistantToolsetHandler.h"
 
 #include "AIAssistantToolset.generated.h"
@@ -77,6 +79,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category=AssistantToolset)
 	void InvokeTool(const FString& ToolName, const FString& JsonInput, FString& OutResult, FString& OutError);
 
+	// Return list of tool names in this toolset.
+	UFUNCTION(BlueprintCallable, Category=AssistantToolset)
+	TArray<FString> GetToolNames();
+
 	// Overridden to automatically register toolset with AI Assistant subsystem.
 	// Subclasses should also override the ToolsetVersion property here.
 	virtual void PostInitProperties() override;
@@ -84,16 +90,23 @@ public:
 	virtual void BeginDestroy() override;
 
 private:
-	// Generate list of valid tool names.
-	void RegisterToolNames();
 
 	// Handler that implements IToolsetHandler to register with the AI Assistant.
 	TSharedPtr<UE::AIAssistant::FToolsetHandlerTrampoline> RegistryHandler;
 
-	// Generate list of valid tools.
-	TArray<TObjectPtr<UFunction>> GetValidToolMethods() const;
+	// Map of valid tool names to tool call objects.
+	TMap<FString, TSharedPtr<UE::AIAssistant::FObjectFunctionToolCall>> Tools;
 
-	// Array of valid tool names present in toolset schema.
-	TArray<FString> RegisteredToolNames;
+	// Whether the toolset has a valid set of tools.
+	bool HasValidTools();
+
+	// Generate schema from reflection data.
+	TSharedPtr<FJsonObject> GenerateSchema() const;
+
+	// Generate Tools list.
+	void GenerateToolCallObjects();
+
+	// Helper method to generate list of valid tools.
+	TArray<TObjectPtr<UFunction>> GetValidToolMethodsList() const;
 };
 
