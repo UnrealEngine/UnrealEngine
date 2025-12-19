@@ -205,17 +205,17 @@ FString	FKPIValue::GetValueAsString( float Value, FKPIValue::EDisplayType Displa
 
 		case EDisplayType::Bytes:
 		{
-			return FString::Printf(TEXT("%.2fb"), Value);
+			return FString::Printf(TEXT("%.2fB"), Value);
 		}
 
 		case EDisplayType::MegaBytes:
 		{
-			return FString::Printf(TEXT("%.2fMb"), Value);
+			return FString::Printf(TEXT("%.2fMB"), Value);
 		}
 
 		case EDisplayType::GigaBytes:
 		{
-			return FString::Printf(TEXT("%.2fGb"), Value);
+			return FString::Printf(TEXT("%.2fGB"), Value);
 		}
 
 		case EDisplayType::MegaBitsPerSecond:

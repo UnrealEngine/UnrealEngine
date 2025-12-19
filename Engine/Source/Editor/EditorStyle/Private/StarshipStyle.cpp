@@ -1169,7 +1169,9 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 	// Editor Diagnostics
 	{
 		Set("EditorPerformance.Report.Panel", new IMAGE_BRUSH_SVG("Starship/Common/Diagnostics_16", Icon16x16));
-		Set("EditorPerformance.Report.Warning", new CORE_IMAGE_BRUSH_SVG("Starship/Common/alert-triangle", Icon16x16, EStyleColor::Warning));
+		Set("EditorPerformance.Report.Minor", new CORE_IMAGE_BRUSH_SVG("Starship/Common/alert-triangle", Icon16x16, EStyleColor::Warning));
+		Set("EditorPerformance.Report.Major", new CORE_IMAGE_BRUSH_SVG("Starship/Common/alert-triangle", Icon16x16, EStyleColor::AccentOrange));
+		Set("EditorPerformance.Report.Critical", new CORE_IMAGE_BRUSH_SVG("Starship/Common/alert-triangle", Icon16x16, EStyleColor::Error));
 
 		Set("EditorDiagnostics.StatusBar.Icon", new IMAGE_BRUSH_SVG("Starship/Common/Diagnostics_16", Icon16x16));
 		Set("EditorDiagnostics.StatusBar.BadgeBG", new IMAGE_BRUSH_SVG("Starship/Common/DiagnosticsBadgeBG_16", Icon16x16));

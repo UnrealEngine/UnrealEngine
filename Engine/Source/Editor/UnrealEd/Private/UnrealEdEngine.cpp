@@ -98,9 +98,6 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 
 	RebuildTemplateMapData();
 
-	// Display warnings to the user about disk space issues
-	ValidateFreeDiskSpace();
-
 	// Build databases used by source code navigation
 	FSourceCodeNavigation::Initialize();
 
@@ -1562,41 +1559,3 @@ void UUnrealEdEngine::OnContentPathDismounted(const FString& AssetPath, const FS
 	MountPointCheckedForWritePermission.Remove(*AssetPath);
 }
 
-bool IsBelowFreeDiskSpaceLimit(const TCHAR* TestDir, FText& OutAppendMessage, const FText& LocationDescriptor, const uint64 MinMB = 5120)
-{
-	uint64 TotalDiskSpace = 0;
-	uint64 FreeDiskSpace = 0;
-
-	if (FPlatformMisc::GetDiskTotalAndFreeSpace(TestDir, TotalDiskSpace, FreeDiskSpace))
-	{
-		const uint64 HardDriveFreeMB = FreeDiskSpace / (1024 * 1024);
-		if (HardDriveFreeMB < MinMB)
-		{
-			static const FText AppendWarning = NSLOCTEXT("DriveSpaceDialog", "LowHardDriveSpaceFormatMsg", "{0}\n\n{1}\n\t\t{2}\n\t\tRecommended: {4} MB\n\t\tFree: {3} MB");
-
-			OutAppendMessage = FText::Format(AppendWarning, OutAppendMessage, LocationDescriptor, FText::FromString(FPaths::ConvertRelativePathToFull(TestDir)), HardDriveFreeMB, MinMB);
-
-			return true;
-		}
-	}
-	return false;
-}
-
-void UUnrealEdEngine::ValidateFreeDiskSpace() const
-{
-	FText Message = NSLOCTEXT("DriveSpaceDialog", "LowHardDriveSpaceMsgHeader", "The following locations have limited free space. To avoid potential problems, please consider freeing up at least the amounts recommended below.");
-	
-	bool bShowWarning = false;
-	bShowWarning |= IsBelowFreeDiskSpaceLimit(FPlatformProcess::BaseDir(), Message, NSLOCTEXT("DriveSpaceDialog", "BaseDirDescriptor", "The base engine directory:"));
-	bShowWarning |= IsBelowFreeDiskSpaceLimit(FPlatformMisc::ProjectDir(), Message, NSLOCTEXT("DriveSpaceDialog", "ProjectDirDescriptor", "The project directory:"));
-	bShowWarning |= IsBelowFreeDiskSpaceLimit(FPlatformProcess::UserDir(), Message, NSLOCTEXT("DriveSpaceDialog", "UserDirDescriptor", "The current user directory, for saving user-specific settings:"), 1024);
-
-	if (bShowWarning)
-	{
-		FEngineAnalytics::LowDriveSpaceDetected();
-
-		const FText Title = NSLOCTEXT("DriveSpaceDialog", "LowHardDriveSpaceMsgTitle", "Warning: Low Drive Space");
-
-		FMessageDialog::Open(EAppMsgType::Ok, Message, Title);
-	}
-}

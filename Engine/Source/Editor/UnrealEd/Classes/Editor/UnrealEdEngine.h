@@ -1025,12 +1025,6 @@ private:
 	*/
 	UNREALED_API int32 InternalGetNumDirtyPackagesThatNeedCheckout(bool bCheckIfAny) const;
 
-	/**
-	* Internal function to validate free space on drives used by Unreal Engine
-	* The intent is to notify the user of situations where stability maybe impacted.
-	*/
-	UNREALED_API void ValidateFreeDiskSpace() const;
-
 	/** Internal function to filter and add visualizers to a specific list */
 	UNREALED_API void AddVisualizers(AActor* Actor, TArray<FCachedComponentVisualizer>& Visualizers, TFunctionRef<bool(const TSharedPtr<FComponentVisualizer>&)> Condition);
 

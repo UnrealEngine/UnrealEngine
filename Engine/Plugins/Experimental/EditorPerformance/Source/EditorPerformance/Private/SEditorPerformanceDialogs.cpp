@@ -554,7 +554,23 @@ TSharedRef<SWidget> SEditorPerformanceReportDialog::GetKPIGridPanel()
 							FKPIValue KPIValue;
 							if (EditorPerfModule.GetKPIRegistry().GetKPIValue(KPIId, KPIValue))
 							{
-								return KPIValue.State == FKPIValue::Bad ? FAppStyle::Get().GetBrush("EditorPerformance.Report.Warning") : FAppStyle::GetNoBrush();
+								if (KPIValue.State == FKPIValue::Bad)
+								{
+									switch (KPIValue.Severity)
+									{
+									case FKPIValue::ESeverity::Critical:
+										return FAppStyle::Get().GetBrush("EditorPerformance.Report.Critical");
+									case FKPIValue::ESeverity::Major:
+										return FAppStyle::Get().GetBrush("EditorPerformance.Report.Major");
+									case FKPIValue::ESeverity::Minor:
+									default:
+										return FAppStyle::Get().GetBrush("EditorPerformance.Report.Minor");
+									}
+								}
+								else
+								{
+									return FAppStyle::GetNoBrush();
+								}
 							}
 							else
 							{

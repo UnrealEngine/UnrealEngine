@@ -49,8 +49,6 @@ public:
 	UE_API TSharedRef<SWidget>	CreateStatusBarWidget();
 	UE_API void ShowPerformanceReportTab();
 
-	UE_API void UpdateKPIs(float DeltaTime);
-
 	UE_API const FKPIRegistry& GetKPIRegistry() const;
 	UE_API const FString& GetKPIProfileName() const;
 
@@ -72,7 +70,8 @@ private:
 	void InitializeKPIs();
 	void TerminateKPIs();
 
-	void HeartBeatCallback();
+	void UpdateKPIsHighFrequency();
+	void UpdateKPIsLowFrequency();
 	void HitchSamplerCallback();
 
 	void DebugForceKPIIntoBadStateIfNeeded();
@@ -100,8 +99,12 @@ private:
 	float							EditorAssetRegistryScanTime = 0;
 	volatile int32					EditorAssetRegistryScanCount = 0;
 	FString							EditorMapName=TEXT("Boot");
-	FTimerHandle					HeartBeatTimerHandle;
-	const float						HeartBeatIntervalSeconds = 1.0f;
+
+	FTimerHandle					HighFrequencyUpdateTimerHandle;
+	const float						HighFrequencyUpdateIntervalSeconds = 1.0f;
+	FTimerHandle					LowFrequencyUpdateTimerHandle;
+	const float						LowFrequencyUpdateIntervalSeconds = 60.0f;
+
 	FTimerHandle					HitchSamplerTimerHandle;
 	const float						HitchSamplerIntervalSeconds = 0.1f;
 	const float						MinFPSForHitching = 15.0f;
@@ -133,6 +136,10 @@ private:
 	FGuid							AvailableMemoryKPI;
 	FGuid							MemoryPressureKPI;
 	FGuid							DynamicInvalidationKPI;
+
+	FGuid							EngineDirFreeSpaceKPI;
+	FGuid							ProjectDirFreeSpaceKPI;
+	FGuid							UserDirFreeSpaceKPI;
 };
 
 
