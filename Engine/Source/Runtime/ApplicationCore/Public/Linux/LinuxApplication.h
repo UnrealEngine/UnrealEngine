@@ -235,6 +235,12 @@ private:
 
 	void OnInputDeviceModuleRegistered(const FName& Type, IModularFeature* ModularFeature);
 
+	uint32 SDLDoubleClickTime;
+	uint32 SDLDoubleClickRadius;
+
+	const uint32 GetSDLDoubleClickTime();
+	const uint32 GetSDLDoubleClickRadius();
+
 	/** Stores context information about a currently active touch. */
 	struct FTouchContext
 	{
@@ -320,6 +326,12 @@ private:
 
 	/** True after every SDL_WINDOWEVENT_HIT_TEST until a following SDL_WINDOWEVENT_MOVED */
 	bool bFirstFrameOfWindowMove = false;
+
+	/** Used to detect a double click on the title bar area of the window */
+	float LastTitleBarClickX;
+	float LastTitleBarClickY;
+	uint64 LastTitleBarClickTimestampNS;
+	TSharedPtr< FLinuxWindow > LastTitleBarClickWindow;
 
 	/** Window that we think has been activated last. */
 	TSharedPtr< FLinuxWindow > CurrentlyActiveWindow;
