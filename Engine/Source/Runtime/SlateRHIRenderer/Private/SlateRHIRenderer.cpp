@@ -921,12 +921,7 @@ void FSlateRHIRenderer::PresentWindow_RenderThread(FRHICommandListImmediate& RHI
 	OnBackBufferReadyToPresentDelegate.Broadcast(*DrawPassInputs.Window, DrawPassOutputs.OutputTextureRHI);
 
 	uint32 StartTime = FPlatformTime::Cycles();
-
-	RHICmdList.EnqueueLambda([CurrentFrameCounter = GFrameCounterRenderThread](FRHICommandListImmediate& InRHICmdList)
-	{
-		UEngine::SetPresentLatencyMarkerStart(CurrentFrameCounter);
-	});
-
+	
 	FRHITexture* OptionalSDRBuffer = nullptr;
 
 	if (GRHIGlobals.NeedsExtraTransitions)
@@ -941,12 +936,17 @@ void FSlateRHIRenderer::PresentWindow_RenderThread(FRHICommandListImmediate& RHI
 		}
 	}
 
-	RHICmdList.EndDrawingViewport(DrawPassOutputs.ViewportRHI, FRHIPresentArgs(/*.FrameCounter*/ GFrameCounterRenderThread, /*.bPresent*/ true, /*.bLockToVsync*/ DrawPassInputs.bLockToVsync));
+	DrawPassOutputs.ViewportRHI->SetPresentLatencyCallbacks(
+		[CurrentFrameCounter = GFrameCounterRenderThread]()
+		{
+			UEngine::SetPresentLatencyMarkerStart(CurrentFrameCounter);
+		},
+		[CurrentFrameCounter = GFrameCounterRenderThread]()
+		{
+			UEngine::SetPresentLatencyMarkerEnd(CurrentFrameCounter);
+		});
 
-	RHICmdList.EnqueueLambda([CurrentFrameCounter = GFrameCounterRenderThread](FRHICommandListImmediate& InRHICmdList)
-	{
-		UEngine::SetPresentLatencyMarkerEnd(CurrentFrameCounter);
-	});
+	RHICmdList.EndDrawingViewport(DrawPassOutputs.ViewportRHI, FRHIPresentArgs(/*.FrameCounter*/ GFrameCounterRenderThread, /*.bPresent*/ true, /*.bLockToVsync*/ DrawPassInputs.bLockToVsync));
 
 	uint32 EndTime = FPlatformTime::Cycles();
 

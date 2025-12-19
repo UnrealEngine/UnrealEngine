@@ -1746,17 +1746,17 @@ void FViewport::EndRenderFrame(FRHICommandListImmediate& RHICmdList, bool bPrese
 {
 	check( IsInRenderingThread() );
 
-	RHICmdList.EnqueueLambda([CurrentFrameCounter = GFrameCounterRenderThread](FRHICommandListImmediate& InRHICmdList)
+	GetViewportRHI()->SetPresentLatencyCallbacks(
+		[CurrentFrameCounter = GFrameCounterRenderThread]()
 	{
 		UEngine::SetPresentLatencyMarkerStart(CurrentFrameCounter);
-	});
-
-	RHICmdList.EndDrawingViewport(GetViewportRHI(), FRHIPresentArgs(/*.FrameCounter*/ GFrameCounterRenderThread, /*.bPresent*/ bPresent, /*.bLockToVsync*/ bLockToVsync));
-
-	RHICmdList.EnqueueLambda([CurrentFrameCounter = GFrameCounterRenderThread](FRHICommandListImmediate& InRHICmdList)
+	},
+	[CurrentFrameCounter = GFrameCounterRenderThread]()
 	{
 		UEngine::SetPresentLatencyMarkerEnd(CurrentFrameCounter);
 	});
+
+	RHICmdList.EndDrawingViewport(GetViewportRHI(), FRHIPresentArgs(/*.FrameCounter*/ GFrameCounterRenderThread, /*.bPresent*/ bPresent, /*.bLockToVsync*/ bLockToVsync));
 }
 
 FRHIGPUMask FViewport::GetGPUMask(FRHICommandListImmediate& RHICmdList) const

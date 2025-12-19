@@ -2544,6 +2544,16 @@ public:
 	virtual void WaitForFrameEventCompletion() { }
 
 	virtual void IssueFrameEvent() { }
+
+	void SetPresentLatencyCallbacks(TFunction<void()>&& InBeginCallback, TFunction<void()>&& InEndCallback)
+	{
+		PresentBeginLatencyCallback = MoveTemp(InBeginCallback);
+		PresentEndLatencyCallback = MoveTemp(InEndCallback);
+	}
+
+protected:
+	TFunction<void()> PresentBeginLatencyCallback;
+	TFunction<void()> PresentEndLatencyCallback;
 };
 
 /** Used to specify a texture metadata plane when creating a view. */

@@ -386,6 +386,11 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 	}
 #endif
 
+	if (PresentBeginLatencyCallback)
+	{
+		PresentBeginLatencyCallback();
+	}
+
 	if (IsValidRef(CustomPresent))
 	{
 		SCOPE_CYCLE_COUNTER(STAT_D3D11CustomPresentTime);
@@ -444,6 +449,11 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 		{
 			CustomPresent->PostPresent();
 		}
+	}
+
+	if (PresentEndLatencyCallback)
+	{
+		PresentEndLatencyCallback();
 	}
 
 	FThreadHeartBeat::Get().PresentFrame();

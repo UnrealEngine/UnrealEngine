@@ -526,6 +526,11 @@ void FD3D12Viewport::PresentChecked(int32 SyncInterval)
 {
 	static constexpr uint32 MaxPresentFailures = 5;
 
+	if (PresentBeginLatencyCallback)
+	{
+		PresentBeginLatencyCallback();
+	}
+
 	// Present the back buffer to the viewport window.
 	// In case presentation failures are transient, don't fault on the first one.
 	HRESULT Result = PresentInternal(SyncInterval);
@@ -548,6 +553,11 @@ void FD3D12Viewport::PresentChecked(int32 SyncInterval)
 			CheckedPresentFailureCounter, MaxPresentFailures,
 			Result, *GetStateString()
 		);
+	}
+
+	if (PresentEndLatencyCallback)
+	{
+		PresentEndLatencyCallback();
 	}
 
 #if LOG_PRESENT

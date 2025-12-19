@@ -677,6 +677,11 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, bool bLockToVs
 
 	FPlatformAtomics::AtomicStore(&LockToVsync, bLockToVsync ? 1 : 0);
 
+	if (PresentBeginLatencyCallback)
+	{
+		PresentBeginLatencyCallback();
+	}
+
 	//Transition back buffer to presentable and submit that command
 	if (SupportsStandardSwapchain())
 	{
@@ -776,6 +781,11 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, bool bLockToVs
 		{
 			CustomPresent->PostPresent();
 		}
+	}
+
+	if (PresentEndLatencyCallback)
+	{
+		PresentEndLatencyCallback();
 	}
 
 	if (FVulkanPlatform::RequiresWaitingForFrameCompletionEvent() && !bHasCustomPresent)
