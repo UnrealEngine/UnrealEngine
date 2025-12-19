@@ -70,6 +70,11 @@ public:
 	FProxyInterpolationBase* GetInterpolationData() { return InterpolationData.Get(); }
 	const FProxyInterpolationBase* GetInterpolationData() const { return InterpolationData.Get(); }
 
+	void ResetInterpolationData()
+	{
+		InterpolationData.Reset();
+	}
+	
 	FORCEINLINE FRigidBodyHandle_External& GetGameThreadAPI()
 	{
 		return (FRigidBodyHandle_External&)*this;
@@ -185,6 +190,12 @@ public:
 			InterpolationData = MakeUnique<ErrorDataType>(InterpolationData.Get()->GetPullDataInterpIdx_External(), InterpolationData.Get()->GetInterpChannel_External());
 		}
 
+		return static_cast<ErrorDataType*>(InterpolationData.Get());
+	}
+	
+	template<typename ErrorDataType>
+	const ErrorDataType* GetErrorInterpolationData() const
+	{
 		return static_cast<ErrorDataType*>(InterpolationData.Get());
 	}
 

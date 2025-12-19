@@ -518,6 +518,11 @@ public:
 	FProxyInterpolationBase* GetInterpolationData() { return InterpolationData.Get(); }
 	const FProxyInterpolationBase* GetInterpolationData() const { return InterpolationData.Get(); }
 
+	void ResetInterpolationData()
+	{
+		InterpolationData.Reset();
+	}
+	
 	enum class EReplicationMode: uint8
 	{
 		Unknown,
@@ -825,6 +830,12 @@ public:
 			InterpolationData = MakeUnique<ErrorDataType>(InterpolationData.Get()->GetPullDataInterpIdx_External(), InterpolationData.Get()->GetInterpChannel_External());
 		}
 
+		return static_cast<ErrorDataType*>(InterpolationData.Get());
+	}
+	
+	template<typename ErrorDataType>
+	const ErrorDataType* GetErrorInterpolationData() const
+	{
 		return static_cast<ErrorDataType*>(InterpolationData.Get());
 	}
 

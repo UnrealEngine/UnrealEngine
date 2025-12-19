@@ -196,6 +196,17 @@ namespace Chaos
 
 			return static_cast<ErrorDataType*>(InterpolationData.Get());
 		}
+		
+		template<typename ErrorDataType>
+		const ErrorDataType* GetErrorInterpolationData() const
+		{
+			return static_cast<ErrorDataType*>(InterpolationData.Get());
+		}
+
+		void ResetInterpolationData()
+		{
+			InterpolationData.Reset();
+		}
 
 	private:
 		// An array of a particles that exist in the external implicit object union.

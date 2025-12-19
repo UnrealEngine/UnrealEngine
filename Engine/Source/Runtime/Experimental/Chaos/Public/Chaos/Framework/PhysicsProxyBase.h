@@ -319,6 +319,12 @@ public:
 
 	/** Get FErrorInterpolationSettings which stores custom settings for render interpolation error corrections, returns nullptr if there are no custom settings */
 	virtual FErrorInterpolationSettings* GetErrorInterpolationSettings() { return nullptr; }
+
+	/** Get FErrorInterpolationSettings which stores custom settings for render interpolation error corrections, returns nullptr if there are no custom settings */
+	virtual const FErrorInterpolationSettings* GetErrorInterpolationSettings() const { return nullptr; }
+
+	/** Reset FErrorInterpolationSettings */
+	virtual void ResetErrorInterpolationSettings() { }
 };
 
 // Render interpolation that can correct errors from resimulation / repositions through a linear decay over N simulation tick.
@@ -375,6 +381,16 @@ public:
 	{
 		return ErrorInterpolationSettings.Get();
 	}
+	
+	virtual const FErrorInterpolationSettings* GetErrorInterpolationSettings() const override
+    {
+		return ErrorInterpolationSettings.Get();
+	}
+
+	virtual void ResetErrorInterpolationSettings() override
+	{
+		ErrorInterpolationSettings.Reset();
+	}	
 
 protected:
 	int32 LastSimTick = 0;

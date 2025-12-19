@@ -331,7 +331,11 @@ struct FNetworkPhysicsSettingsResimulationErrorCorrection
 	GENERATED_BODY()
 
 	/** Apply these settings to Physics Object */
-	void ApplySettings_External(Chaos::FPhysicsObjectHandle PhysicsObject) const;
+	ENGINE_API void ApplySettings_External(Chaos::FPhysicsObjectHandle PhysicsObject, const bool bInForceOverride = false) const;
+
+	ENGINE_API static void ResetSettings_External(Chaos::FPhysicsObjectHandle PhysicsObject);
+
+	ENGINE_API static bool FromPhysicObject(Chaos::FPhysicsObjectHandle PhysicsObject, FNetworkPhysicsSettingsResimulationErrorCorrection& OutValue);
 
 	/** Enable override for post-resimulation error correction settings during render interpolation
 	* NOTE: This currently does not work if the experimental p.RenderInterp.ErrorVelocityCorrection CVar is set to true (false by default) */

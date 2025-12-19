@@ -213,14 +213,14 @@ UNetworkPhysicsSettingsComponent* UNetworkPhysicsSettingsComponent::GetSettingsF
 	return Value ? *Value : nullptr;
 }
 
-void FNetworkPhysicsSettingsResimulationErrorCorrection::ApplySettings_External(Chaos::FPhysicsObjectHandle PhysicsObject) const
+void FNetworkPhysicsSettingsResimulationErrorCorrection::ApplySettings_External(Chaos::FPhysicsObjectHandle PhysicsObject, const bool bInForceOverride/* = false*/) const
 {
 	if (!PhysicsObject)
 	{
 		return;
 	}
 
-	if (bOverrideResimErrorInterpolationSettings)
+	if (bOverrideResimErrorInterpolationSettings || bInForceOverride)
 	{
 		FLockedWritePhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockWrite({ &PhysicsObject, 1 });
 
@@ -287,6 +287,146 @@ void FNetworkPhysicsSettingsResimulationErrorCorrection::ApplySettings_External(
 			};
 		}
 	}
+}
+
+void FNetworkPhysicsSettingsResimulationErrorCorrection::ResetSettings_External(Chaos::FPhysicsObjectHandle PhysicsObject)
+{
+	if (!PhysicsObject)
+	{
+		return;
+	}
+
+	FLockedWritePhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockWrite({ &PhysicsObject, 1 });
+
+	if (const Chaos::FGeometryParticle* Particle = Interface->GetParticle(PhysicsObject))
+	{
+		if (!Particle->GetProxy())
+		{
+			return;
+		}
+
+		auto ResetSettingsHelper = [](auto Proxy)
+			{
+				if (FProxyInterpolationError* InterpolationError = Proxy->template GetOrCreateErrorInterpolationData<FProxyInterpolationError>())
+				{
+					InterpolationError->ResetErrorInterpolationSettings();
+				}
+			};
+
+		switch (Particle->GetProxy()->GetType())
+		{
+			case EPhysicsProxyType::SingleParticleProxy:
+			{
+				Chaos::FSingleParticlePhysicsProxy* SPProxy = static_cast<Chaos::FSingleParticlePhysicsProxy*>(Particle->GetProxy());
+				if (ensure(SPProxy))
+				{
+					ResetSettingsHelper(SPProxy);
+				}
+				break;
+			}
+			case EPhysicsProxyType::ClusterUnionProxy:
+			{
+				Chaos::FClusterUnionPhysicsProxy* CUProxy = static_cast<Chaos::FClusterUnionPhysicsProxy*>(Particle->GetProxy());
+				if (ensure(CUProxy))
+				{
+					ResetSettingsHelper(CUProxy);
+				}
+				break;
+			}
+			case EPhysicsProxyType::GeometryCollectionType:
+			{
+				FGeometryCollectionPhysicsProxy* GCProxy = static_cast<FGeometryCollectionPhysicsProxy*>(Particle->GetProxy());
+				if (ensure(GCProxy))
+				{
+					ResetSettingsHelper(GCProxy);
+				}
+				break;
+			}
+			default:
+			{
+				ensure(false);
+				break;
+			}
+		};
+	}
+}
+
+bool FNetworkPhysicsSettingsResimulationErrorCorrection::FromPhysicObject(Chaos::FPhysicsObjectHandle PhysicsObject, FNetworkPhysicsSettingsResimulationErrorCorrection& OutValue)
+{
+	if (!PhysicsObject)
+	{
+		return false;
+	}
+
+	FLockedReadPhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockRead({ &PhysicsObject, 1 });
+
+	if (const Chaos::FGeometryParticle* Particle = Interface->GetParticle(PhysicsObject))
+	{
+		if (!Particle->GetProxy())
+		{
+			return false;
+		}
+
+		auto GetSettingsHelper = [&OutValue](auto Proxy)
+		{
+			// Get the proxies error interpolation, create one if not already present
+			if (const FProxyInterpolationError* InterpolationError = Proxy->template GetErrorInterpolationData<FProxyInterpolationError>())
+			{
+				// Apply the custom settings
+				if (const FErrorInterpolationSettings* Settings = InterpolationError->GetErrorInterpolationSettings())
+				{
+					OutValue.ResimErrorCorrectionDuration = Settings->ErrorCorrectionDuration;
+					OutValue.ResimErrorMaximumDistanceBeforeSnapping = Settings->MaximumErrorCorrectionBeforeSnapping;
+					OutValue.ResimErrorMaximumDesyncTimeBeforeSnapping = Settings->MaximumErrorCorrectionDesyncTimeBeforeSnapping;
+					OutValue.ResimErrorDirectionalDecayMultiplier = Settings->ErrorDirectionalDecayMultiplier;
+					OutValue.bRenderInterpApplyExponentialDecay = Settings->bApplyExponentialDecay;
+					OutValue.RenderInterpExponentialDecayLinearHalfLife = Settings->ExponentialDecayLinearHalfLife;
+					OutValue.RenderInterpExponentialDecayAngularHalfLife = Settings->ExponentialDecayAngularHalfLife;
+					OutValue.RenderInterpMinimumLinearThreshold = Settings->MinimumLinearThreshold;
+					OutValue.RenderInterpMinimumAngularThreshold = Settings->MinimumAngularThreshold;
+					return true;
+				}
+			}
+			return false;
+		};
+
+		switch (Particle->GetProxy()->GetType())
+		{
+			case EPhysicsProxyType::SingleParticleProxy:
+			{
+				const Chaos::FSingleParticlePhysicsProxy* SPProxy = static_cast<Chaos::FSingleParticlePhysicsProxy*>(Particle->GetProxy());
+				if (ensure(SPProxy))
+				{
+					return GetSettingsHelper(SPProxy);
+				}
+				break;
+			}
+			case EPhysicsProxyType::ClusterUnionProxy:
+			{
+				const Chaos::FClusterUnionPhysicsProxy* CUProxy = static_cast<Chaos::FClusterUnionPhysicsProxy*>(Particle->GetProxy());
+				if (ensure(CUProxy))
+				{
+					return GetSettingsHelper(CUProxy);
+				}
+				break;
+			}
+			case EPhysicsProxyType::GeometryCollectionType:
+			{
+				const FGeometryCollectionPhysicsProxy* GCProxy = static_cast<FGeometryCollectionPhysicsProxy*>(Particle->GetProxy());
+				if (ensure(GCProxy))
+				{
+					return GetSettingsHelper(GCProxy);
+				}
+				break;
+			}
+			default:
+			{
+				ensure(false);
+				return false;
+			}
+		};
+	}
+	return false;
 }
 
 #pragma region // FNetworkPhysicsSettingsComponentAsync
