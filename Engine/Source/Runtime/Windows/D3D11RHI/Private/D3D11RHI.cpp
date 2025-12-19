@@ -307,6 +307,9 @@ void FD3D11DynamicRHI::ClearAllShaderResourcesForFrequency()
 	StateCache.ClearConstantBuffers<ShaderFrequency>();
 }
 
+// For D3D11Commands.cpp
+template void FD3D11DynamicRHI::ClearAllShaderResourcesForFrequency<SF_Compute>();
+
 void FD3D11DynamicRHI::ClearAllShaderResources()
 {
 	ClearAllShaderResourcesForFrequency<SF_Vertex>();
