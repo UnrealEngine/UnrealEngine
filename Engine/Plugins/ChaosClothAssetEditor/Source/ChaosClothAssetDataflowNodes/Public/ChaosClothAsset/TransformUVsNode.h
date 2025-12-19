@@ -17,7 +17,6 @@ struct FChaosClothAssetTransformUVsNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FChaosClothAssetTransformUVsNode, "TransformUVs", "Cloth", "Cloth Simulation Transform UV")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FClothCollection"), "Collection")
 
 public:
 
@@ -41,7 +40,7 @@ public:
 	int32 Pattern = INDEX_NONE;
 
 	/** UV channel to transform. All UV channels will be used when set to -1. */
-	UPROPERTY(EditAnywhere, Category = "Transform UVs", Meta = (UIMax = 5, ClampMin = -1))
+	UPROPERTY(EditAnywhere, Category = "Transform UVs", Meta = (DataflowUVChannel, UIMax = 5, ClampMin = -1))
 	int32 UVChannel = INDEX_NONE;
 
 	FChaosClothAssetTransformUVsNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());

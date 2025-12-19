@@ -251,7 +251,7 @@ namespace UE::Chaos::ClothAsset
 		virtual bool CanRender(const UE::Dataflow::FRenderableTypeInstance& Instance) const override
 		{
 			const FManagedArrayCollection& Collection = GetCollection(Instance);
-			return Collection.HasGroup(ClothCollectionGroup::SimVertices3D);
+			return (Collection.NumElements(ClothCollectionGroup::SimVertices3D) > 0);
 		}
 
 		virtual void GetPrimitiveComponents(const UE::Dataflow::FRenderableTypeInstance& Instance, UE::Dataflow::FRenderableComponents& OutComponents) const override
@@ -336,7 +336,7 @@ namespace UE::Chaos::ClothAsset
 		virtual bool CanRender(const UE::Dataflow::FRenderableTypeInstance& Instance) const override
 		{
 			const FManagedArrayCollection& Collection = GetCollection(Instance);
-			return Collection.HasGroup(ClothCollectionGroup::RenderVertices);
+			return (Collection.NumElements(ClothCollectionGroup::RenderVertices) > 0);
 		}
 
 		virtual void GetPrimitiveComponents(const UE::Dataflow::FRenderableTypeInstance& Instance, UE::Dataflow::FRenderableComponents& OutComponents) const override
@@ -393,7 +393,7 @@ namespace UE::Chaos::ClothAsset
 		virtual bool CanRender(const UE::Dataflow::FRenderableTypeInstance& Instance) const override
 		{
 			const FManagedArrayCollection& Collection = GetCollection(Instance);
-			return Collection.HasGroup(ClothCollectionGroup::SimVertices2D);
+			return (Collection.NumElements(ClothCollectionGroup::SimVertices2D) > 0);
 		}
 
 		virtual void GetPrimitiveComponents(const UE::Dataflow::FRenderableTypeInstance& Instance, UE::Dataflow::FRenderableComponents& OutComponents) const override

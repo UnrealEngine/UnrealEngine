@@ -13,7 +13,6 @@ struct FChaosClothAssetSimAccessoryMeshNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FChaosClothAssetSimAccessoryMeshNode, "SimAccessoryMeshNode", "Cloth", "Cloth Sim Accessory Mesh")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FClothCollection"), "Collection")
 
 public:
 

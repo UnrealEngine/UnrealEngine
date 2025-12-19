@@ -14,7 +14,6 @@ struct FChaosClothAssetImportSimulationCacheNode final : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FChaosClothAssetImportSimulationCacheNode, "ImportSimulationCache", "Cloth", "Cloth Simulation Import Cache")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FClothCollection"), "Collection")
 
 public:
 
