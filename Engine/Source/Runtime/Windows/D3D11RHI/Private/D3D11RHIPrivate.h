@@ -299,7 +299,6 @@ public:
 	D3D11RHI_API virtual void RHITick(float DeltaTime) final override;
 	D3D11RHI_API virtual void RHIBlockUntilGPUIdle() final override;
 	D3D11RHI_API virtual bool RHIGetAvailableResolutions(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate) final override;
-	D3D11RHI_API virtual bool RHIGetAvailableResolutionsForDisplay(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate, void* NativeMonitorHandle) final override;
 	D3D11RHI_API virtual void RHIGetSupportedResolution(uint32& Width, uint32& Height) final override;
 	D3D11RHI_API virtual void* RHIGetNativeDevice() final override;
 	D3D11RHI_API virtual void* RHIGetNativeCommandBuffer() final override;
@@ -494,7 +493,6 @@ protected:
 	TRefCountPtr<IDXGIFactory1> DXGIFactory1;
 #if PLATFORM_WINDOWS
 	TRefCountPtr<IDXGIFactory1> DXGIFactoryForDisplayList;
-	TRefCountPtr<IDXGIFactory1> DXGIFactoryForResolutions;
 #endif
 
 	// Whether HDR is available from the particular DXGI factories available
@@ -780,6 +778,7 @@ protected:
 	D3D11RHI_API bool SetupDisplayHDRMetaData();
 
 	D3D11RHI_API void UpdateMemoryStats();
+
 };
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

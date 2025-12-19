@@ -1704,135 +1704,6 @@ void FD3D11DynamicRHI::InitD3DDevice()
 	}
 }
 
-static bool GetAvailableResolutionsForOutput(IDXGIOutput* Output, ID3D11Device* Device, int32 CurrentOutput, FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate)
-{
-	// TODO: GetDisplayModeList is a terribly SLOW call.  It can take up to a second per invocation.
-	//  We might want to work around some DXGI badness here.
-	const DXGI_FORMAT DisplayFormats[] = { DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM };
-	DXGI_FORMAT Format = DisplayFormats[0];
-	bool bFoundValidResult = false;
-	uint32 NumModes = 0;
-
-	for (DXGI_FORMAT CurrentFormat : DisplayFormats)
-	{
-		const HRESULT HResult = Output->GetDisplayModeList(CurrentFormat, 0, &NumModes, NULL);
-
-		if (FAILED(HResult))
-		{
-			if (HResult == DXGI_ERROR_NOT_FOUND)
-			{
-				UE_LOG(LogD3D11RHI, Warning, TEXT("RHIGetAvailableResolutions failed with generic error."));
-			}
-			else if (HResult == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE)
-			{
-				UE_LOG(LogD3D11RHI, Warning, TEXT("RHIGetAvailableResolutions does not return results when running under remote desktop."));
-				return false;
-			}
-			else
-			{
-				UE_LOG(LogD3D11RHI, Warning, TEXT("RHIGetAvailableResolutions failed with unknown error (0x%x)."), HResult);
-				return false;
-			}
-		}
-		else
-		{
-			bFoundValidResult = true;
-			if (NumModes)
-			{
-				Format = CurrentFormat;
-				break;
-			}
-		}
-	}
-
-	// If we couldn't iterate any formats for this output, it might be dead in the driver and there's nothing we can do here except move on.
-	if (!bFoundValidResult)
-	{
-		// Grab diagnostic information from the output, if at all possible.
-		DXGI_OUTPUT_DESC OutputDesc;
-		FMemory::Memzero(OutputDesc);
-		HRESULT OutputDescRes = Output->GetDesc(&OutputDesc);
-
-		UE_LOG(LogD3D11RHI, Warning,
-			TEXT("RHIGetAvailableResolutions could not get any display modes from output %i (D:%i) (Res:'%s'(0x%08X)"),
-			CurrentOutput,
-			OutputDesc.AttachedToDesktop,
-			*GetD3D11ErrorString(OutputDescRes, Device), OutputDescRes);
-
-		return false;
-	}
-
-	if (NumModes > 0)
-	{
-		TArray<DXGI_MODE_DESC> ModeList;
-		HRESULT HResult;
-		do
-		{
-			VERIFYD3D11RESULT(Output->GetDisplayModeList(Format, 0, &NumModes, nullptr));
-			ModeList.SetNum(NumModes);
-			HResult = Output->GetDisplayModeList(Format, 0, &NumModes, ModeList.GetData());
-		} while (HResult == DXGI_ERROR_MORE_DATA);
-		VERIFYD3D11RESULT(HResult);
-
-		constexpr int32 MinAllowableResolutionX = 0;
-		constexpr int32 MinAllowableResolutionY = 0;
-		constexpr int32 MaxAllowableResolutionX = 10480;
-		constexpr int32 MaxAllowableResolutionY = 10480;
-		constexpr int32 MinAllowableRefreshRate = 0;
-		constexpr int32 MaxAllowableRefreshRate = 10480;
-		for (uint32 m = 0; m < NumModes; m++)
-		{
-			CA_SUPPRESS(6385);
-			if (((int32)ModeList[m].Width >= MinAllowableResolutionX) &&
-				((int32)ModeList[m].Width <= MaxAllowableResolutionX) &&
-				((int32)ModeList[m].Height >= MinAllowableResolutionY) &&
-				((int32)ModeList[m].Height <= MaxAllowableResolutionY)
-				)
-			{
-				bool bAddIt = true;
-				if (bIgnoreRefreshRate == false)
-				{
-					if (((int32)ModeList[m].RefreshRate.Numerator < MinAllowableRefreshRate * ModeList[m].RefreshRate.Denominator) ||
-						((int32)ModeList[m].RefreshRate.Numerator > MaxAllowableRefreshRate * ModeList[m].RefreshRate.Denominator)
-						)
-					{
-						continue;
-					}
-				}
-				else
-				{
-					// See if it is in the list already
-					for (int32 CheckIndex = 0; CheckIndex < Resolutions.Num(); CheckIndex++)
-					{
-						FScreenResolutionRHI& CheckResolution = Resolutions[CheckIndex];
-						if ((CheckResolution.Width == ModeList[m].Width) &&
-							(CheckResolution.Height == ModeList[m].Height))
-						{
-							// Already in the list...
-							bAddIt = false;
-							break;
-						}
-					}
-				}
-
-				if (bAddIt)
-				{
-					FScreenResolutionRHI& ScreenResolution = Resolutions.Emplace_GetRef();
-					ScreenResolution.Width = ModeList[m].Width;
-					ScreenResolution.Height = ModeList[m].Height;
-					ScreenResolution.RefreshRate = ModeList[m].RefreshRate.Numerator / ModeList[m].RefreshRate.Denominator;
-				}
-			}
-		}
-	}
-	else
-	{
-		UE_LOG(LogD3D11RHI, Warning, TEXT("No display modes found for the standard format DXGI_FORMAT_R8G8B8A8_UNORM!"));
-	}
-
-	return !Resolutions.IsEmpty();
-}
-
 /**
  *	Retrieve available screen resolutions.
  *
@@ -1843,51 +1714,165 @@ static bool GetAvailableResolutionsForOutput(IDXGIOutput* Output, ID3D11Device* 
  */
 bool FD3D11DynamicRHI::RHIGetAvailableResolutions(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate)
 {
-	// TODO: The resolution information can be stale if the adapter's factory isn't current. Use RHIGetAvailableResolutionsForDisplay instead.
-	TRefCountPtr<IDXGIOutput> Output;
-	const HRESULT HResult = Adapter.DXGIAdapter->EnumOutputs(0, Output.GetInitReference());
-	return SUCCEEDED(HResult) ? GetAvailableResolutionsForOutput(Output, GetDevice(), 0, Resolutions, bIgnoreRefreshRate) : false;
-}
+	int32 MinAllowableResolutionX = 0;
+	int32 MinAllowableResolutionY = 0;
+	int32 MaxAllowableResolutionX = 10480;
+	int32 MaxAllowableResolutionY = 10480;
+	int32 MinAllowableRefreshRate = 0;
+	int32 MaxAllowableRefreshRate = 10480;
 
-bool FD3D11DynamicRHI::RHIGetAvailableResolutionsForDisplay(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate, void* NativeMonitorHandle)
-{
-	HMONITOR MonitorHandle = static_cast<HMONITOR>(NativeMonitorHandle);
-	if (MonitorHandle == NULL)
+	if (MaxAllowableResolutionX == 0) //-V547
 	{
-		return false;
+		MaxAllowableResolutionX = 10480;
+	}
+	if (MaxAllowableResolutionY == 0) //-V547
+	{
+		MaxAllowableResolutionY = 10480;
+	}
+	if (MaxAllowableRefreshRate == 0) //-V547
+	{
+		MaxAllowableRefreshRate = 10480;
 	}
 
-	if (!DXGIFactoryForResolutions.IsValid() || !DXGIFactoryForResolutions->IsCurrent())
-	{
-		SafeCreateDXGIFactory(DXGIFactoryForResolutions.GetInitReference(), GRHIGlobals.IsDebugLayerEnabled);
-	}
+	HRESULT HResult = S_OK;
 
-	HRESULT HResult;
-	TRefCountPtr<IDXGIAdapter> DXGIAdapter;
-	for (int32 CurrentAdapter = 0; (HResult = DXGIFactoryForResolutions->EnumAdapters(CurrentAdapter, DXGIAdapter.GetInitReference())) != DXGI_ERROR_NOT_FOUND; ++CurrentAdapter)
+	int32 CurrentOutput = 0;
+	do 
 	{
-		if (FAILED(HResult))
-		{
-			return false;
-		}
-
 		TRefCountPtr<IDXGIOutput> Output;
-		for (int32 CurrentOutput = 0; (HResult = DXGIAdapter->EnumOutputs(CurrentOutput, Output.GetInitReference())) != DXGI_ERROR_NOT_FOUND; ++CurrentOutput)
-		{
-			if (FAILED(HResult))
-			{
-				return false;
-			}
+		HResult = Adapter.DXGIAdapter->EnumOutputs(CurrentOutput,Output.GetInitReference());
+		if(DXGI_ERROR_NOT_FOUND == HResult)
+			break;
+		if(FAILED(HResult))
+			return false;
 
-			DXGI_OUTPUT_DESC OutputDesc{};
-			HRESULT OutputDescRes = Output->GetDesc(&OutputDesc);
-			check(SUCCEEDED(OutputDescRes));
-			if (MonitorHandle == OutputDesc.Monitor)
+		// TODO: GetDisplayModeList is a terribly SLOW call.  It can take up to a second per invocation.
+		//  We might want to work around some DXGI badness here.
+		const DXGI_FORMAT DisplayFormats[] = {DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM};
+		DXGI_FORMAT Format = DisplayFormats[0];
+		bool bFoundValidResult = false;
+		uint32 NumModes = 0;	
+
+		for (DXGI_FORMAT CurrentFormat : DisplayFormats)
+		{
+			HResult = Output->GetDisplayModeList(CurrentFormat, 0, &NumModes, NULL);
+
+			if(FAILED(HResult))
 			{
-				return GetAvailableResolutionsForOutput(Output, GetDevice(), CurrentOutput, Resolutions, bIgnoreRefreshRate);
+				if (HResult == DXGI_ERROR_NOT_FOUND)
+				{
+					UE_LOG(LogD3D11RHI, Warning, TEXT("RHIGetAvailableResolutions failed with generic error."));
+					continue;
+				}
+				else if (HResult == DXGI_ERROR_MORE_DATA)
+				{
+					UE_LOG(LogD3D11RHI, Warning, TEXT("RHIGetAvailableResolutions failed trying to return too much data."));
+					continue;
+				}
+				else if (HResult == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE)
+				{
+					UE_LOG(LogD3D11RHI, Warning, TEXT("RHIGetAvailableResolutions does not return results when running under remote desktop."));
+					return false;
+				}
+				else
+				{
+					UE_LOG(LogD3D11RHI, Warning, TEXT("RHIGetAvailableResolutions failed with unknown error (0x%x)."), HResult);
+					return false;
+				}
+			}
+			else
+			{
+				bFoundValidResult = true;
+				if (NumModes)
+				{
+					Format = CurrentFormat;
+					break;
+				}
 			}
 		}
-	}
 
-	return false;
+		// If we couldn't iterate any formats for this output, it might be dead in the driver and there's nothing we can do here except move on.
+		if (!bFoundValidResult)
+		{
+			// Grab diagnostic information from the output, if at all possible.
+			DXGI_OUTPUT_DESC OutputDesc;
+			FMemory::Memzero(OutputDesc);
+			HRESULT OutputDescRes = Output->GetDesc(&OutputDesc);
+
+			UE_LOG(LogD3D11RHI, Warning,
+				TEXT("RHIGetAvailableResolutions could not get any display modes from output %i (D:%i) (Res:'%s'(0x%08X)"),
+				CurrentOutput,
+				OutputDesc.AttachedToDesktop,
+				*GetD3D11ErrorString(OutputDescRes, GetDevice()), OutputDescRes);
+
+			++CurrentOutput;
+			continue;
+		}
+
+		if (NumModes > 0)
+		{
+			DXGI_MODE_DESC* ModeList = new DXGI_MODE_DESC[NumModes];
+			VERIFYD3D11RESULT(Output->GetDisplayModeList(Format, 0, &NumModes, ModeList));
+
+			for (uint32 m = 0; m < NumModes; m++)
+			{
+				CA_SUPPRESS(6385);
+				if (((int32)ModeList[m].Width >= MinAllowableResolutionX) &&
+					((int32)ModeList[m].Width <= MaxAllowableResolutionX) &&
+					((int32)ModeList[m].Height >= MinAllowableResolutionY) &&
+					((int32)ModeList[m].Height <= MaxAllowableResolutionY)
+					)
+				{
+					bool bAddIt = true;
+					if (bIgnoreRefreshRate == false)
+					{
+						if (((int32)ModeList[m].RefreshRate.Numerator < MinAllowableRefreshRate * ModeList[m].RefreshRate.Denominator) ||
+							((int32)ModeList[m].RefreshRate.Numerator > MaxAllowableRefreshRate * ModeList[m].RefreshRate.Denominator)
+							)
+						{
+							continue;
+						}
+					}
+					else
+					{
+						// See if it is in the list already
+						for (int32 CheckIndex = 0; CheckIndex < Resolutions.Num(); CheckIndex++)
+						{
+							FScreenResolutionRHI& CheckResolution = Resolutions[CheckIndex];
+							if ((CheckResolution.Width == ModeList[m].Width) &&
+								(CheckResolution.Height == ModeList[m].Height))
+							{
+								// Already in the list...
+								bAddIt = false;
+								break;
+							}
+						}
+					}
+
+					if (bAddIt)
+					{
+						// Add the mode to the list
+						int32 Temp2Index = Resolutions.AddZeroed();
+						FScreenResolutionRHI& ScreenResolution = Resolutions[Temp2Index];
+
+						ScreenResolution.Width = ModeList[m].Width;
+						ScreenResolution.Height = ModeList[m].Height;
+						ScreenResolution.RefreshRate = ModeList[m].RefreshRate.Numerator / ModeList[m].RefreshRate.Denominator;
+					}
+				}
+			}
+
+			delete[] ModeList;
+		}
+		else
+		{
+			UE_LOG(LogD3D11RHI, Warning, TEXT("No display modes found for the standard format DXGI_FORMAT_R8G8B8A8_UNORM!"));
+		}
+
+		++CurrentOutput;
+
+	// TODO: Cap at 1 for default output
+	} while(CurrentOutput < 1); //-V654
+
+	return Resolutions.Num() > 0;
 }

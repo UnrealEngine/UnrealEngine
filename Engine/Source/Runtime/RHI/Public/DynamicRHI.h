@@ -759,21 +759,6 @@ public:
 	virtual bool RHIGetAvailableResolutions(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate) = 0;
 
 	/**
-	*	Retrieve available screen resolutions for the display.
-	*
-	*	@param	Resolutions			TArray<FScreenResolutionRHI> parameter that will be filled in.
-	*	@param	bIgnoreRefreshRate	If true, ignore refresh rates.
-	*	@param	NativeMonitorHandle	Platform-specific handle for the monitor.
-	*
-	*	@return	bool				true if successfully filled the array
-	*/
-	// FlushType: Thread safe
-	virtual bool RHIGetAvailableResolutionsForDisplay(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate, void* NativeMonitorHandle)
-	{
-		return RHIGetAvailableResolutions(Resolutions, bIgnoreRefreshRate);
-	}
-
-	/**
 	* Returns a supported screen resolution that most closely matches input.
 	* @param Width - Input: Desired resolution width in pixels. Output: A width that the platform supports.
 	* @param Height - Input: Desired resolution height in pixels. Output: A height that the platform supports.
@@ -1332,11 +1317,6 @@ inline void RHIResumeRendering()
 inline bool RHIGetAvailableResolutions(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate)
 {
 	return GDynamicRHI->RHIGetAvailableResolutions(Resolutions, bIgnoreRefreshRate);
-}
-
-inline bool RHIGetAvailableResolutionsForDisplay(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate, void* NativeMonitorHandle)
-{
-	return GDynamicRHI->RHIGetAvailableResolutionsForDisplay(Resolutions, bIgnoreRefreshRate, NativeMonitorHandle);
 }
 
 inline void RHIGetSupportedResolution(uint32& Width, uint32& Height)
