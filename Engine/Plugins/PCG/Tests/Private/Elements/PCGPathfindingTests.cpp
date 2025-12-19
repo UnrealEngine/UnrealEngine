@@ -10,25 +10,20 @@
 #include "Data/DataView/PCGDataViewInterface.h"
 #include "Data/PCGPointData.h"
 #include "Elements/PCGPathfindingElement.h"
-#include "Tests/PCGTestsCommon.h"
 #include "PCGTestsCommon.h"
+#include "Data/PCGPointArrayData.h"
 
-class FPCGPathfindingBaseTest: public FPCGBaseTest
+class FPCGPathfindingBaseTest: public PCGTests::FPCGSingleElementBaseTest<UPCGPathfindingSettings>
 {
 public:
 	FPCGPathfindingBaseTest(): 
-		FPCGBaseTest(),
+		FPCGSingleElementBaseTest(),
 		BaseStartPos(FRotator{}, FVector{ 0, 0, 0 }, FVector{}),
 		BaseGoalPos(FRotator{}, FVector{ 10, 10, 0 }, FVector{})
 	{
-		TestData.Reset(new PCGTestsCommon::FTestData());
-
-		PCGTestsCommon::GenerateSettings<UPCGPathfindingSettings>(*TestData);
-		Settings = CastChecked<UPCGPathfindingSettings>(TestData->Settings);
-		Settings->bOutputAsSpline = false;
-		Settings->bAcceptPartialPath = true;
-		PathfindingElement = TestData->Settings->GetElement();
-
+		TypedSettings->bOutputAsSpline = false;
+		TypedSettings->bAcceptPartialPath = true;
+		
 		TArray<FVector> Points;
 
 		Points.Add({ 0, 0, 0 });
@@ -61,7 +56,7 @@ public:
 		Points.Add({ 10, 8, 0 });
 		Points.Add({ 10, 9, 0 });
 
-		SimpleData = PCGTestsCommon::CreateEmptyBasePointData();
+		SimpleData = NewObject<UPCGPointArrayData>();
 		SimpleData->SetNumPoints(Points.Num());
 		SimpleData->SetDensity(1);
 		for (int i = 0; i < Points.Num(); i++)
@@ -72,11 +67,9 @@ public:
 
 	int GetPathfindingNumPoint()
 	{
-		Context = TestData->InitializeTestContext();
-
-		while (!PathfindingElement->Execute(Context.Get()))
-		{
-		}
+		ExecuteElement();
+		CHECK(NumErrors == 0);
+		CHECK(NumWarnings == 0);
 
 		const TArray<FPCGTaggedData>& Inputs = Context->InputData.GetAllSpatialInputs();
 		const TArray<FPCGTaggedData>& Outputs = Context->OutputData.GetAllSpatialInputs();
@@ -94,10 +87,6 @@ public:
 
 	int32 MiddleNodeIndex;
 
-	TUniquePtr<PCGTestsCommon::FTestData> TestData;
-	TUniquePtr<FPCGContext> Context;
-	UPCGPathfindingSettings* Settings;
-	FPCGElementPtr PathfindingElement;
 	FTransform BaseStartPos;
 	FTransform BaseGoalPos;
 
@@ -117,14 +106,14 @@ TEST_CASE_METHOD(FPCGPathfindingBaseTest, "PCG::PathfindingElement", "[PCG][Path
 	
 	DYNAMIC_SECTION("BaseTest with search distance = " << searchDistance)
 	{
-		FPCGTaggedData& SimpleTaggedData = TestData->InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
+		FPCGTaggedData& SimpleTaggedData = InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 		SimpleTaggedData.Data = SimpleData;
 		SimpleTaggedData.Pin = PCGPinConstants::DefaultInputLabel;
 
-		Settings->Start = BaseStartPos.GetLocation();
-		Settings->Goal = BaseGoalPos.GetLocation();
+		TypedSettings->Start = BaseStartPos.GetLocation();
+		TypedSettings->Goal = BaseGoalPos.GetLocation();
 
-		Settings->SearchDistance = searchDistance;
+		TypedSettings->SearchDistance = searchDistance;
 		CHECK_EQUAL(GetPathfindingNumPoint(), expectedPathLength);
 	}
 }
@@ -141,12 +130,12 @@ TEST_CASE_METHOD(FPCGPathfindingBaseTest, "PCG::PathfindingElement:WithCosts", "
 	
 	DYNAMIC_SECTION("With Cost function = " << (WithCostFunction ? "true" : "false"))
 	{
-		FPCGTaggedData& SimpleTaggedData = TestData->InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
+		FPCGTaggedData& SimpleTaggedData = InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 		SimpleTaggedData.Data = SimpleData;
 		SimpleTaggedData.Pin = PCGPinConstants::DefaultInputLabel;
 
-		Settings->Start = BaseStartPos.GetLocation();
-		Settings->Goal = BaseGoalPos.GetLocation();
+		TypedSettings->Start = BaseStartPos.GetLocation();
+		TypedSettings->Goal = BaseGoalPos.GetLocation();
 		
 		if (WithCostFunction)
 		{
@@ -159,36 +148,36 @@ TEST_CASE_METHOD(FPCGPathfindingBaseTest, "PCG::PathfindingElement:WithCosts", "
 			Attribute->SetValue(Key, 1000000.0);
 			SimpleData->GetMetadataEntryValueRange()[MiddleNodeIndex] = Key;
 
-			Settings->CostFunctionMode = EPCGPathfindingCostFunctionMode::CostMultiplier;
-			Settings->CostAttribute =  FPCGAttributePropertySelector::CreateSelectorFromString<FPCGAttributePropertyInputSelector>(CostAttributeName);			
+			TypedSettings->CostFunctionMode = EPCGPathfindingCostFunctionMode::CostMultiplier;
+			TypedSettings->CostAttribute =  FPCGAttributePropertySelector::CreateSelectorFromString<FPCGAttributePropertyInputSelector>(CostAttributeName);			
 		}
 
-		Settings->SearchDistance = 3.6;
+		TypedSettings->SearchDistance = 3.6;
 		CHECK_EQUAL(GetPathfindingNumPoint(), expectedPathLength);
 	}
 }
 
 TEST_CASE_METHOD(FPCGPathfindingBaseTest, "PCG::PathfindingElement:WithStartPosAsInput", "[PCG][PathfindingElement]")
 {
-	FPCGTaggedData& SimpleTaggedData = TestData->InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
+	FPCGTaggedData& SimpleTaggedData = InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 	SimpleTaggedData.Data = SimpleData;
 	SimpleTaggedData.Pin = PCGPinConstants::DefaultInputLabel;
 
-	UPCGBasePointData* StartPointData = PCGTestsCommon::CreateEmptyBasePointData();
+	UPCGBasePointData* StartPointData = NewObject<UPCGPointArrayData>();
 	StartPointData->SetNumPoints(1);
 	StartPointData->SetDensity(1);
 	StartPointData->GetTransformValueRange()[0] = BaseStartPos;
 	
-	FPCGTaggedData& StartPointTaggedData = TestData->InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
+	FPCGTaggedData& StartPointTaggedData = InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 	StartPointTaggedData.Data = StartPointData;
 	StartPointTaggedData.Pin = "Start";
-	Settings->bStartLocationsAsInput = true;
+	TypedSettings->bStartLocationsAsInput = true;
 
 	// Make sure the start pos is not used, so set it to an invalid value.
-	Settings->Start = FVector{ 1000, 1000, 1000 };
-	Settings->Goal = BaseGoalPos.GetLocation();	
+	TypedSettings->Start = FVector{ 1000, 1000, 1000 };
+	TypedSettings->Goal = BaseGoalPos.GetLocation();	
 	
-	Settings->SearchDistance = 3.6;
+	TypedSettings->SearchDistance = 3.6;
 	CHECK_EQUAL(GetPathfindingNumPoint(), 5);
 }
 
@@ -198,18 +187,18 @@ TEST_CASE_METHOD(FPCGPathfindingBaseTest, "PCG::PathfindingElement:WithStartPosA
 	
 	DYNAMIC_SECTION("With Copy From Orig = " << (WithCopyFromOriginatingPoints ? "true" : "false"))
 	{
-		FPCGTaggedData& SimpleTaggedData = TestData->InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
+		FPCGTaggedData& SimpleTaggedData = InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 		SimpleTaggedData.Data = SimpleData;
 		SimpleTaggedData.Pin = PCGPinConstants::DefaultInputLabel;
 
 		const FString PosAttributeName = "ThePosition";
 
-		UPCGBasePointData* StartPointData = PCGTestsCommon::CreateEmptyBasePointData();
+		UPCGBasePointData* StartPointData = NewObject<UPCGPointArrayData>();
 		StartPointData->SetNumPoints(1);
 		StartPointData->SetDensity(1);
 		StartPointData->GetTransformValueRange()[0] = FTransform(FRotator{}, FVector{ 1000, 1000, 1000 }, FVector{});
 
-		FPCGTaggedData& StartPointTaggedData = TestData->InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
+		FPCGTaggedData& StartPointTaggedData = InputData.TaggedData.Emplace_GetRef(FPCGTaggedData());
 		StartPointTaggedData.Data = StartPointData;
 		StartPointTaggedData.Pin = "Start";
 		FPCGMetadataAttribute<FVector>* Attribute = StartPointData->MutableMetadata()->CreateAttribute<FVector>(PosAttributeName, FVector(), /*bAllowsInterpolation=*/true, /*bOverrideParent=*/false);
@@ -219,15 +208,15 @@ TEST_CASE_METHOD(FPCGPathfindingBaseTest, "PCG::PathfindingElement:WithStartPosA
 		Attribute->SetValue(Key, BaseStartPos.GetLocation());
 		StartPointData->GetMetadataEntryValueRange()[0] = Key;
 
-		Settings->bStartLocationsAsInput = true;
-		Settings->StartLocationAttribute = FPCGAttributePropertySelector::CreateSelectorFromString<FPCGAttributePropertyInputSelector>(PosAttributeName);
+		TypedSettings->bStartLocationsAsInput = true;
+		TypedSettings->StartLocationAttribute = FPCGAttributePropertySelector::CreateSelectorFromString<FPCGAttributePropertyInputSelector>(PosAttributeName);
 
 		// Make sure the start pos is not used, so set it to an invalid value.
-		Settings->Start = FVector{ 1000, 1000, 1000 };
-		Settings->Goal = BaseGoalPos.GetLocation();
+		TypedSettings->Start = FVector{ 1000, 1000, 1000 };
+		TypedSettings->Goal = BaseGoalPos.GetLocation();
 		
-		Settings->SearchDistance = 3.6;
-		Settings->bCopyOriginatingPoints = WithCopyFromOriginatingPoints;
+		TypedSettings->SearchDistance = 3.6;
+		TypedSettings->bCopyOriginatingPoints = WithCopyFromOriginatingPoints;
 		
 		CHECK_EQUAL(GetPathfindingNumPoint(), 5);
 		
@@ -249,6 +238,4 @@ TEST_CASE_METHOD(FPCGPathfindingBaseTest, "PCG::PathfindingElement:WithStartPosA
 			CHECK(OutputAttribute == nullptr);
 		}
 	}
-
-
 }

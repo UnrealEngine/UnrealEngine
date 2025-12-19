@@ -19,6 +19,31 @@ namespace PCGTests
 
 	UPCGBasePointData* FPCGBaseTestWithContext::CreatePointData()
 	{
-		return FPCGContext::NewPointData_AnyThread(&Context);
+		return FPCGContext::NewPointData_AnyThread(GetContext());
+	}
+
+	FPCGTestsLogOutputDevice::FPCGTestsLogOutputDevice(): ThreadID(FPlatformTLS::GetCurrentThreadId())
+	{
+		GLog->AddOutputDevice(this);
+	}
+
+	FPCGTestsLogOutputDevice::~FPCGTestsLogOutputDevice()
+	{
+		GLog->RemoveOutputDevice(this);
+	}
+
+	void FPCGTestsLogOutputDevice::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category)
+	{
+		if (Verbosity <= ELogVerbosity::Warning)
+		{
+			if (NbMessageReceived.Contains(Verbosity))
+			{
+				NbMessageReceived[Verbosity]++;
+			}
+			else
+			{
+				NbMessageReceived.Add(Verbosity, 1);
+			}
+		}
 	}
 }
