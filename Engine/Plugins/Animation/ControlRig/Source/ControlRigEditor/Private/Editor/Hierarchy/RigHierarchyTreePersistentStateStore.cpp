@@ -10,7 +10,7 @@ namespace UE::ControlRigEditor
 {
 	TAutoConsoleVariable<bool> CVarControlRigHierarchyTreeUsePersistentStateStore(
 		TEXT("ControlRig.Editor.EnableRigHierarchyTreePersistentState"),
-		true,
+		false,
 		TEXT("When set to true the hierarchy uses stores and recalls its state during an editor session whenever reconstructed."));
 
 	TSharedPtr<FRigHierarchyTreePersistentStateStore> FRigHierarchyTreePersistentStateStore::Instance;
