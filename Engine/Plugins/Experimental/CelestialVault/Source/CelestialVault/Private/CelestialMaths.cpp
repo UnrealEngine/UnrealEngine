@@ -447,10 +447,14 @@ FDateTime UCelestialMaths::JulianDateToUTCDateTime(double JulianDate)
 
 double UCelestialMaths::DateTimeToGreenwichMeanSiderealTime(FDateTime UTCDateTime)
 {
-	double JulianDate = UTCDateTimeToJulianDate(UTCDateTime);
+    return ModPositive(DateTimeToGreenwichMeanSiderealTimeUnwrapped(UTCDateTime), 360.0);
+}
+
+double UCelestialMaths::DateTimeToGreenwichMeanSiderealTimeUnwrapped(FDateTime UTCDateTime)
+{
+    double JulianDate = UTCDateTimeToJulianDate(UTCDateTime);
 	double JulianCentury = JulianDateToJulianCenturies(JulianDate);
-	double SideralTime = 280.46061837 + 360.98564736629*(JulianDate-2451545.0) + 0.000387933 * JulianCentury * JulianCentury - 1.0/38710000.0 * JulianCentury * JulianCentury * JulianCentury;
-	return ModPositive(SideralTime, 360.0);
+	return 280.46061837 + 360.98564736629*(JulianDate-2451545.0) + 0.000387933 * JulianCentury * JulianCentury - 1.0/38710000.0 * JulianCentury * JulianCentury * JulianCentury;
 }
 
 double UCelestialMaths::JulianDateToGreenwichMeanSiderealTime(double JulianDate) {

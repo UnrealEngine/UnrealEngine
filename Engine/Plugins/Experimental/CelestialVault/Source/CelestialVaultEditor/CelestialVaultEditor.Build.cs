@@ -22,7 +22,8 @@ public class CelestialVaultEditor : ModuleRules
                 "Engine",
                 "Slate",
                 "SlateCore",
-                "UnrealEd", "CelestialVault"
+                "UnrealEd", 
+                "CelestialVault"
             }
         );
     }

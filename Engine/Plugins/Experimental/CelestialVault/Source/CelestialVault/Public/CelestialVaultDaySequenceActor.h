@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "CelestialDataTypes.h"
 #include "CelestialInputDataTypes.h"
+#include "DaylightSavings.h"
 #include "DaySequenceActor.h"
 #include "CelestialVaultDaySequenceActor.generated.h"
 
@@ -47,6 +48,12 @@ public: // Properties
 	TObjectPtr<USceneComponent> PlanetCenterComponent;
 
 	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category= "Celestial Vault", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<USceneComponent> NorthOffsetComponent;
+
+	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category= "Celestial Vault", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UStaticMeshComponent> CompassComponent;
+
+	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category= "Celestial Vault", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<USceneComponent> CelestialVaultComponent;
 
 	UPROPERTY(VisibleDefaultsOnly, BlueprintReadOnly, Category= "Celestial Vault", meta = (AllowPrivateAccess = "true"))
@@ -87,43 +94,81 @@ public: // Properties
 #pragma region DateTime related Properties
 
 	/* If true, ignore the Year Month Day value and use the current system Date */ 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Celestial Vault|Date & Location")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Date")
 	bool bUseCurrentDate = false;
 
 	/** Current Year*/ 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Celestial Vault|Date & Location", meta = (EditConditionHides, EditCondition = "bUseCurrentDate==false", ClampMin = "1", ClampMax = "9999"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Date", meta = (EditConditionHides, EditCondition = "!bUseCurrentDate", ClampMin = "1", ClampMax = "9999"))
 	int Year = 2025;
 
 	/** Current Month*/ 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Celestial Vault|Date & Location", meta = (EditConditionHides, EditCondition = "bUseCurrentDate==false", ClampMin = "1", ClampMax = "12"))
-	int Month = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Date", meta = (EditConditionHides, EditCondition = "!bUseCurrentDate", ClampMin = "1", ClampMax = "12"))
+	EMonth Month = EMonth::January;
 
 	/** Current Day*/ 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Celestial Vault|Date & Location", meta = (EditConditionHides, EditCondition = "bUseCurrentDate==false", ClampMin = "1", ClampMax = "31"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Date", meta = (EditConditionHides, EditCondition = "!bUseCurrentDate", ClampMin = "1", ClampMax = "31"))
 	int Day = 7;
 
-	/** Current Time Zone*/ 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Celestial Vault|Date & Location", meta = (ClampMin = "-11", ClampMax = "14"))
-	double GMT_TimeZone = -5.0;
+#pragma endregion
 
-	/** Set to true if your current date is during the DST period */ 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Celestial Vault|Date & Location")
-	bool bIsDaylightSavings = false;
+#pragma region Daylight Saving related Properties
+    
+	/** Define how the Daylight Savings are taken into consideration */ 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Daylight Savings")
+	EDaylightSavingsMode DaylightSavingsMode = EDaylightSavingsMode::Latitude;
+	
+	/** Rule that applies to determine the Daylight Saving stating day */ 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Daylight Savings", meta=(EditConditionHides, EditCondition = "DaylightSavingsMode!=EDaylightSavingsMode::None", DisplayName = "Starts On"))
+	FDaylightSavingsRule DaylightSavingsStart = FDaylightSavingsRule(EDaylightSavingRuleKind::NthDay, 2, EWeekDay::Sunday, 1, EMonth::March);  // Default to 2nd Sunday of March (US/Canada)
+
+	/** Rule that applies to determine the Daylight Saving ending day */ 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Daylight Savings", meta=(EditConditionHides, EditCondition = "DaylightSavingsMode!=EDaylightSavingsMode::None", DisplayName = "End On"))
+	FDaylightSavingsRule DaylightSavingsEnd = FDaylightSavingsRule(EDaylightSavingRuleKind::NthDay, 1, EWeekDay::Sunday, 1, EMonth::November); // Default to 1st Sunday of November (US/Canada)
+
+	/** Time of day when the new Daylight savings actually apply */ 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Daylight Savings",  meta = (EditConditionHides, EditCondition = "DaylightSavingsMode!=EDaylightSavingsMode::None", DisplayName = "Switch Hour", ClampMin=0, ClampMax=23))
+	int DaylightSavingsSwitchHour = 2;
+
+	/** Return true if the current Date and Time of the Celestial Vault Actor is inside the Daylight savings period */ 
+	UFUNCTION(BlueprintCallable, Category = "Daylight Savings")
+	bool IsDaylightSavingsNow() const;
+
+	/** Return true if the current Date Celestial Vault Actor with an arbitrary Time of day is inside the Daylight savings period */
+	UFUNCTION(BlueprintCallable, Category = "Daylight Savings")
+	bool IsDaylightSavingsAtTimeOfDay(double TimeOfDay) const;
+
+#pragma endregion
+
+#pragma region Location related Properties
+
+	/** Current Time Zone*/ 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Location", meta = (ClampMin = "-11", ClampMax = "14"))
+	double GMT_TimeZone = -5.0;
 	
 	/** Latitude of Level Origin on planet */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Celestial Vault|Date & Location", meta = (ForceUnits="Degrees", ClampMin = "-90", ClampMax = "90"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Location", meta = (ForceUnits="Degrees", ClampMin = "-90", ClampMax = "90"))
 	double Latitude = 45.0;
 
 	/** Longitude of Level Origin on planet */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Celestial Vault|Date & Location", meta = (ForceUnits="Degrees", ClampMin = "-180", ClampMax = "180"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Location", meta = (ForceUnits="Degrees", ClampMin = "-180", ClampMax = "180"))
 	double Longitude = -73.0;
+
+	/**
+	 * North Offset
+	 *
+	 * In most cases, this value is supposed to be 0.
+	 * But in some architecture cases, where the input geometry is aligned to the building main directions and not to the East/North axes,
+	 * this value helps rotate artificially the celestial vault to accomodate for this offset.  
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Location", meta = (ForceUnits="Degrees", ClampMin = "0", ClampMax = "360"))
+	double NorthOffset = 0.0;
 	
 	// Greenwich Mean Sidereal Time at corresponding to a 0 Time of Day (midnight in the morning) for the selected Date. 
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="Celestial Vault|Date & Location")
-	double GMST_AtTOD_0 = 0.0;
+	UPROPERTY(BlueprintReadOnly, Category="Location")
+	double GMST0_Unwrapped = 0.0;
 
 	// Transform to apply to the planet to have it located tangent to the Origin
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="Celestial Vault|Date & Location")
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="Location")
 	FTransform PlanetCenterTransform;
 	
 #pragma endregion
@@ -151,23 +196,23 @@ public: // Properties
 #pragma region Stars related Properties
 	
 	/** A Datatable containing a Celestial Star Catalog data */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Celestial Vault|Stars")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Stars")
 	TObjectPtr<UDataTable> CelestialStarCatalog = nullptr;
 
 	/** A Datatable containing a Fictional Star Catalog data */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Celestial Vault|Stars")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Stars")
 	TObjectPtr<UDataTable> FictionalStarCatalog = nullptr;
 	
 	/** All stars from the catalog with a Magnitude dimmer than this threshold won't be generated - Usually 6 is the naked eye visibility limit*/ 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Celestial Vault|Stars", meta = (ClampMin = "-30", ClampMax = "30"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Stars", meta = (ClampMin = "-30", ClampMax = "30"))
 	float MaxVisibleMagnitude = 6.0f;
 
 	/** If true, the Stars information will be kept in memory and queryable at runtime */ 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Celestial Vault|Stars")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Stars")
 	bool bKeepStarsInfo = false;
 	
 	/** Array of the created Stars information - Only populated if KeepStarsInfo is true */ 
-	UPROPERTY(BlueprintReadOnly, Category="Celestial Vault|Stars")
+	UPROPERTY(BlueprintReadOnly, Category="Stars")
 	TArray<FStellarBody> Stars;
 	
 #pragma endregion
@@ -175,15 +220,15 @@ public: // Properties
 #pragma region Planets related Properties
 
 	/** The Data Catalog containing all Planets data */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Celestial Vault|Planets")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planets")
 	TObjectPtr<UDataTable> PlanetsCatalog = nullptr;
 
 	/** Factor to artificially increase the Planetary bodies size */ 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Celestial Vault|Planets", meta = (ClampMin = "0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planets", meta = (ClampMin = "0"))
 	float PlanetsScale = 1.0f;
 
 	/** If true, the Stars information will be kept in memory and queryable at runtime */ 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Celestial Vault|Planets")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planets")
 	bool bKeepPlanetsInfos = false;
 	
 	/** Array of the created planetary bodies, with all their computed information - Only populated if KeepPlanetsInfos is true */ 
@@ -195,19 +240,19 @@ public: // Properties
 #pragma region Moon / Sun related Properties
 
 	/** Factor to artificially increase the Moon size */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Celestial Vault|Moons", meta = (ClampMin = "0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Moons", meta = (ClampMin = "0"))
 	float MoonScale = 2.0f;
 
 	/** Celestial Info for the Moon, at the beginning of the Day */  
-	UPROPERTY(BlueprintReadOnly, Category="Celestial Vault|Moons")
+	UPROPERTY(BlueprintReadOnly, Category="Moons")
 	FPlanetaryBody Moon;
 
 	/** If true, the moon Age (Phase) and location can be overriden */  
-	UPROPERTY(EditAnywhere, Category="Celestial Vault|Moons")
+	UPROPERTY(EditAnywhere, Category="Moons")
 	bool bManualControl = false;
 	
 	/** Lunar age. 0 = New Moon, 0.25 = First quarter, 0.5 = Full Moon, 1 = Next New Mo */  
-	UPROPERTY(EditAnywhere, Category="Celestial Vault|Moons", meta = (EditConditionHides, EditCondition = "bManualControl==true", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, Category="Moons", meta = (EditConditionHides, EditCondition = "bManualControl==true", ClampMin = "0", ClampMax = "1"))
 	float MoonAge = 0.2f;
 	
 	/** When faking the moon location, we need to give a location relative to the sun
@@ -218,16 +263,16 @@ public: // Properties
 	 *   (if HoursBehindSun < 12, we are ~1st quarter, so Age should be < 0.5, and if 12< < 24 age should be > 0.5) 
 	 * Any combination is possible, but manual control can lead to inconsistencies. 
 	 */  
-	UPROPERTY(EditAnywhere, Category="Celestial Vault|Moons", meta = (EditConditionHides, DisplayName="Moon Offset to Sun's Right Ascension", EditCondition = "bManualControl==true", ForceUnits="Hours", ClampMin = "0", ClampMax = "24"))
+	UPROPERTY(EditAnywhere, Category="Moons", meta = (EditConditionHides, DisplayName="Moon Offset to Sun's Right Ascension", EditCondition = "bManualControl==true", ForceUnits="Hours", ClampMin = "0", ClampMax = "24"))
 	float MoonOffset_RA = 12.0f;
 
 	/** When faking the moon location, we need to give a location relative to the sun
 	 * This is a way to control this "Vertically" using an offset in Declination. */ 
-	UPROPERTY(EditAnywhere, Category="Celestial Vault|Moons", meta = (EditConditionHides, DisplayName="Moon Offset to Sun's Declination", EditCondition = "bManualControl==true", ForceUnits="Degrees", ClampMin = "-45", ClampMax = "45"))
+	UPROPERTY(EditAnywhere, Category="Moons", meta = (EditConditionHides, DisplayName="Moon Offset to Sun's Declination", EditCondition = "bManualControl==true", ForceUnits="Degrees", ClampMin = "-45", ClampMax = "45"))
 	float MoonOffset_DEC = 15.0f;
 
 	/** Celestial Info for the Sun, at the beginning of the Day */  
-	UPROPERTY(BlueprintReadOnly, Category="Celestial Vault|Sun")
+	UPROPERTY(BlueprintReadOnly, Category="Sun")
 	FStellarBody Sun; 
 
 	/** Base Sun Intensity
@@ -237,7 +282,7 @@ public: // Properties
 	float SunLightIntensity = 120000.0f;
 	
 	/** Base Moonlight Intensity (for Full Moon)
-	 * Typically 0.1 Lux, up to 0.32 Lux when the moon is at it's perigee (SuperMoon)
+	 * Typically 0.1 Lux, up to 0.32 Lux when the moon is at its perigee (SuperMoon)
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault", meta=( ForceUnits="Lux", ClampMin = "0", ClampMax = "200000"))
 	float MoonLightIntensity = 0.1f;
@@ -256,9 +301,13 @@ public:
 public: // Functions
 
 	/** Returns the current defined day, without any Time, because the Time will be controlled by the DaySequence Time of day - Uses "Now" or the Year/Month/Day properties */ 
-	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Date & Location")
+	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Date")
 	FDateTime GetDate() const;
 
+	/** Returns the current defined day, with the Time defined by the DaySequence Time of day*/ 
+	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Date")
+	FDateTime GetDateAndTime() const;
+	
 	/** Returns the Celestial Info for the Sun, at a specific Julian Date */  
 	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Sun")
 	FStellarBody GetSun(double JulianDate) const; 
@@ -285,26 +334,32 @@ public: // Functions
 	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Queries")
 	bool GetPlanetaryBodyByVSOP87Type(EVSOP87BodyType VSOP87Type, FPlanetaryBody& FoundPlanetaryBodyInfo, FTransform& BodyTransform);
 
-	/** Returns the Celestial vault rotation angle for the current Date at t=0 midnight */
-	double GetDayCelestialVaultAngle() const;
-
+	/** Returns the Vault Angle for a specific time - This is the GMST angle... */ 
+	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|GMST")
+	double GetCelestialVaultAngle(double TimeOfDay) const;
+	
 #if WITH_EDITOR
 	
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	
 #endif
 
 private:
 	void InitStars();
 	void InitPlanetaryBodies();
 	FPlanetaryBody GetPlanetaryBodyInfo(const FPlanetaryBodyInputData& InputPlanetaryBody, double JulianDay) const;
+	void UpdatePlanetCenter();
 
 	UFUNCTION(BlueprintCallable, CallInEditor, Category= "Celestial Vault")
 	void RebuildAll();
 
 #if CELESTIAL_VAULT_ENABLE_DRAW_DEBUG
+
 	const FString CelestialVaultSF = TEXT("CelestialVault");
 	FDelegateHandle DrawDebugDelegateHandle ;
 	void DebugDrawCallback(UCanvas* Canvas, APlayerController* PC) const;
+
 #endif
 	
 };

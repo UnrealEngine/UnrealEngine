@@ -124,6 +124,15 @@ public:
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Time")
     static double DateTimeToGreenwichMeanSiderealTime(FDateTime UTCDateTime);
 
+    /**
+     * Return the Greenwich Mean Sidereal Time (GMST) for a specific DateTime, in Degrees, without doing any ModPositive, so unwrapped
+     * 
+     * By definition, the provided DateTime has to be the DateTime at the Greenwitch Meridian, so it's a UTC DateTime
+     */
+    UFUNCTION(BlueprintCallable, Category="Celestial Vault|Time")
+    static double DateTimeToGreenwichMeanSiderealTimeUnwrapped(FDateTime UTCDateTime);
+
+
     /** Return the Greenwich Mean Sidereal Time (GMST) for a specific Julian Date, In Degrees */
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Time")
     static double JulianDateToGreenwichMeanSiderealTime(double JulianDate);

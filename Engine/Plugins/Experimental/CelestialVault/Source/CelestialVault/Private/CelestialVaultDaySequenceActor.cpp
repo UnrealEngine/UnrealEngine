@@ -80,9 +80,28 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 		VolumetricCloudComponent->SetMaterial(VolumetricCloudDefaultMaterialRef.Object);
 	}
 
-	PlanetCenterComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Planet Center Transform"));
-	PlanetCenterComponent->SetupAttachment(RootComponent);
+	NorthOffsetComponent = CreateDefaultSubobject<USceneComponent>(TEXT("North Offset Transform"));
+	NorthOffsetComponent->SetupAttachment(RootComponent);
 
+	// Add an editor-only compass to visualize the North Offset
+	CompassComponent = CreateOptionalDefaultSubobject<UStaticMeshComponent>(TEXT("Compass"));
+	CompassComponent->SetupAttachment(NorthOffsetComponent);
+	CompassComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	CompassComponent->SetGenerateOverlapEvents(false);
+	CompassComponent->SetCastShadow(false);
+	CompassComponent->SetAffectDynamicIndirectLighting(false);
+	CompassComponent->SetCanEverAffectNavigation(false);
+	CompassComponent->bIsEditorOnly = true;
+	CompassComponent->SetHiddenInGame(true);
+	if (!IsTemplate())
+	{
+		static ConstructorHelpers::FObjectFinder<UStaticMesh> CompassDefaultMesh(TEXT("/CelestialVault/Editor/SM_Compass.SM_Compass"));
+		CompassComponent->SetStaticMesh(CompassDefaultMesh.Object);
+	}
+	
+	PlanetCenterComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Planet Center Transform"));
+	PlanetCenterComponent->SetupAttachment(NorthOffsetComponent);
+	
 	// Components Attached to Planet Center
 	SkyAtmosphereComponent = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("Sky Atmosphere"));
 	SkyAtmosphereComponent->SetupAttachment(PlanetCenterComponent);
@@ -181,6 +200,18 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 	}
 }
 
+bool ACelestialVaultDaySequenceActor::IsDaylightSavingsNow() const
+{
+	return UDaylightSavings::IsDaylightSavings(GetDateAndTime(), DaylightSavingsMode, Latitude, DaylightSavingsStart, DaylightSavingsEnd, DaylightSavingsSwitchHour);
+}
+
+bool ACelestialVaultDaySequenceActor::IsDaylightSavingsAtTimeOfDay(double TimeOfDay) const
+{
+	FDateTime Date = GetDate();
+	FTimespan ElapsedTimeOfDay = FTimespan::FromHours(TimeOfDay);
+	return UDaylightSavings::IsDaylightSavings(Date + ElapsedTimeOfDay, DaylightSavingsMode, Latitude, DaylightSavingsStart, DaylightSavingsEnd, DaylightSavingsSwitchHour);
+}
+
 //////// Protected Functions
 
 void ACelestialVaultDaySequenceActor::BeginPlay()
@@ -268,14 +299,9 @@ void ACelestialVaultDaySequenceActor::DebugDrawCallback(UCanvas* Canvas, APlayer
 		FString DebugMessage;
 		DebugMessage += FString("------ Celestial Vault ------\n");
 		DebugMessage += FString("    -- Time -- \n");
-		
 
-#if WITH_EDITORONLY_DATA
-		FDateTime LocalTime(Year, Month, Day, TimeOfDayPreview.Hours, TimeOfDayPreview.Minutes, TimeOfDayPreview.Seconds);
-#else
-		FDateTime LocalTime(Year, Month, Day, 12, 0, 0);
-#endif
-		FDateTime UTCTime = UCelestialMaths::LocalTimeToUTCTime(LocalTime, GMT_TimeZone, bIsDaylightSavings);
+		FDateTime LocalTime = GetDateAndTime();
+		FDateTime UTCTime = UCelestialMaths::LocalTimeToUTCTime(LocalTime, GMT_TimeZone, IsDaylightSavingsNow());
 		double JulianDate = UCelestialMaths::UTCDateTimeToJulianDate(UTCTime);
 		double JulianCenturies = UCelestialMaths::JulianDateToJulianCenturies(JulianDate); 
 		double GMST = UCelestialMaths::DateTimeToGreenwichMeanSiderealTime(UTCTime);
@@ -286,8 +312,9 @@ void ACelestialVaultDaySequenceActor::DebugDrawCallback(UCanvas* Canvas, APlayer
 		DebugMessage += FString::Printf(TEXT("    UTC Time: %s"), *UTCTime.ToFormattedString(TEXT("%d %b %Y, %H:%M:%S"))) + LINE_TERMINATOR;
 		DebugMessage += FString::Printf(TEXT("    Julian Date: %.5f"), JulianDate) + LINE_TERMINATOR;
 		DebugMessage += FString::Printf(TEXT("    Julian Centuries: %.5f"), JulianCenturies) + LINE_TERMINATOR;
-
-		DebugMessage += FString::Printf(TEXT("    GMST at 0:00: %s (%.5f)°"), *UCelestialMaths::Conv_DegreesToHMSString(GMST_AtTOD_0), GMST_AtTOD_0) + LINE_TERMINATOR;
+		DebugMessage += FString::Printf(TEXT("    Daylight Savings: %s"), IsDaylightSavingsNow() ? TEXT("Yes") : TEXT("No") ) + LINE_TERMINATOR;
+		
+	DebugMessage += FString::Printf(TEXT("    GMST at 0:00: %s (%.5f)°"), *UCelestialMaths::Conv_DegreesToHMSString(UCelestialMaths::ModPositive(GMST0_Unwrapped,360)), UCelestialMaths::ModPositive(GMST0_Unwrapped,360)) + LINE_TERMINATOR;
 		DebugMessage += FString::Printf(TEXT("    GMST: %s (%.5f)°"), *UCelestialMaths::Conv_DegreesToHMSString(GMST), GMST) + LINE_TERMINATOR;
 		DebugMessage += FString::Printf(TEXT("    LMST: %s (%.5f)°"), *UCelestialMaths::Conv_DegreesToHMSString(LMST), LMST) + LINE_TERMINATOR;
 
@@ -316,15 +343,22 @@ FDateTime ACelestialVaultDaySequenceActor::GetDate() const
 		return FDateTime::Now().GetDate();
 	}
 
-	if ( Day > FDateTime::DaysInMonth(Year, Month))
+	int32 ClampedMonth = FMath::Clamp(static_cast<int>(Month), 1, 12);
+	if ( Day > FDateTime::DaysInMonth(Year, ClampedMonth))
 	{
-		int32 ClampedDay = FDateTime::DaysInMonth(Year, Month);
-		int32 ClampedMonth = FMath::Clamp(Month, 1, 12);
+		int32 ClampedDay = FDateTime::DaysInMonth(Year, ClampedMonth);
 		UE_LOG(LogCelestialVault, Warning, TEXT("Day value (%d) over the number of days in month - Using %d instead"), Day, ClampedDay);
 		return FDateTime(Year, ClampedMonth, ClampedDay, 0,0,0);
 	}
 		
-	return FDateTime(Year, Month, Day, 0,0,0);
+	return FDateTime(Year, static_cast<int>(Month), Day, 0,0,0);
+}
+
+FDateTime ACelestialVaultDaySequenceActor::GetDateAndTime() const
+{
+	FDateTime Date = GetDate();
+	FTimespan ElapsedTimeOfDay = FTimespan::FromHours(GetTimeOfDay());
+	return Date + ElapsedTimeOfDay;
 }
 
 FStellarBody ACelestialVaultDaySequenceActor::GetSun(double JulianDate) const
@@ -332,7 +366,7 @@ FStellarBody ACelestialVaultDaySequenceActor::GetSun(double JulianDate) const
 	FStellarBody ResultSunInfo = UCelestialMaths::GetSunInformation(JulianDate, Latitude, Longitude);
 
 	// Location
-	FVector SunLocation = UCelestialMaths::RADECToXYZ_RH(ResultSunInfo.RA * 15.0, ResultSunInfo.DEC, 1000.0); // TODO - Add the Sun Distance To Sun 
+	FVector SunLocation = UCelestialMaths::RADECToXYZ_RH(ResultSunInfo.RA * 15.0, ResultSunInfo.DEC, UCelestialMaths::AstronomicalUnitsToMeters(ResultSunInfo.DistanceInAU) * 100); 
 	SunLocation.Y *= -1.0; // Convert to UE Frame by inverting Y
 	ResultSunInfo.UELocalTransform.SetLocation(SunLocation);
 	ResultSunInfo.DirectionTowardEarth = (FVector::ZeroVector - SunLocation).GetSafeNormal();
@@ -424,7 +458,7 @@ bool ACelestialVaultDaySequenceActor::GetClosestPlanetaryBody(FVector ObserverLo
 	BodyTransform = FTransform::Identity;
 	
 	// We query only if we generated the Planet Info  
-	if (!bKeepPlanetsInfos && PlanetsComponent)
+	if (!bKeepPlanetsInfos)
 	{
 		return false;
 	}
@@ -454,14 +488,14 @@ bool ACelestialVaultDaySequenceActor::GetClosestPlanetaryBody(FVector ObserverLo
 	}
 
 	// Check for planets now
-	FTransform PlanetComponentTransform = PlanetsComponent->GetComponentTransform();
-	for (FPlanetaryBody BodyInfo : Planets)
+	if (PlanetsComponent)
 	{
-		if (PlanetsComponent)
+		FTransform PlanetComponentTransform = PlanetsComponent->GetComponentTransform();
+		for (FPlanetaryBody BodyInfo : Planets)
 		{
 			// We need to compute the world Transform for the body, because the celestial vault has rotated and the Body UE Transform is local to the Sky. 
-			FTransform WorldTransform =  BodyInfo.UELocalTransform * PlanetComponentTransform;
-			
+			FTransform WorldTransform = BodyInfo.UELocalTransform * PlanetComponentTransform;
+
 			FVector DirectionToInstance = WorldTransform.GetLocation() - ObserverLocation;
 			DirectionToInstance.Normalize();
 
@@ -510,9 +544,15 @@ bool ACelestialVaultDaySequenceActor::GetPlanetaryBodyByVSOP87Type(EVSOP87BodyTy
 	return false;
 }
 
-double ACelestialVaultDaySequenceActor::GetDayCelestialVaultAngle() const
+double ACelestialVaultDaySequenceActor::GetCelestialVaultAngle(double TimeOfDay) const
 {
-	return GMST_AtTOD_0; 
+	// In order to animate the Celestial vault rotation, we'll use the GMST. But if we modulate the GMST angle, we'll have the 360->0 problem.
+	// We want a value without that problem, but we can't trick using a monotonically increasing value, because when DST changes, it's like if the GMST was going backwards at the DST switch hour. 
+	// Therefore, we keep trace of and "absolute/unwrapped" GMST0, and substract it from the GMST "absolute/unwrapped".
+	// In order to still have the proper GMST rotation at the beginning, we modulate it as a start reference.  
+	FDateTime LocalTime = GetDate() + FTimespan::FromHours(TimeOfDay);
+	FDateTime UTCTime = UCelestialMaths::LocalTimeToUTCTime(LocalTime, GMT_TimeZone, IsDaylightSavingsAtTimeOfDay(TimeOfDay));
+	return UCelestialMaths::ModPositive(GMST0_Unwrapped, 360) + UCelestialMaths::DateTimeToGreenwichMeanSiderealTimeUnwrapped(UTCTime) - GMST0_Unwrapped;
 }
 
 #if WITH_EDITOR
@@ -544,23 +584,34 @@ void ACelestialVaultDaySequenceActor::PostEditChangeProperty(FPropertyChangedEve
 		bRebuildSequence = true;
 	}
 
+	// North Offset
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, NorthOffset))
+	{
+		if (NorthOffsetComponent)
+		{
+			NorthOffsetComponent->SetRelativeRotation(FRotator(0, NorthOffset, 0));
+		}
+	}
+		
+	
 	// Time properties
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, bUseCurrentDate) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, Year) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, Month) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, Day) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, GMT_TimeZone) ||
-		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, bIsDaylightSavings) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, Latitude) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(ACelestialVaultDaySequenceActor, Longitude))
 	{
 		// DateTime has changed, we need to update the Reference CelestialVault Angle.
-		FDateTime LocalDateTimeZero = GetDate();
-		FDateTime UTCDateTimeZero = UCelestialMaths::LocalTimeToUTCTime(LocalDateTimeZero, GMT_TimeZone, bIsDaylightSavings);
-		GMST_AtTOD_0 = UCelestialMaths::DateTimeToGreenwichMeanSiderealTime(UTCDateTimeZero);
-		double CelestialVaultAngle = GetDayCelestialVaultAngle();
-		CelestialVaultComponent->SetRelativeRotation( FRotator(0.0, CelestialVaultAngle, 0.0) );
+		FDateTime LocalTime0 = GetDate();
+		FDateTime UTCTime0 = UCelestialMaths::LocalTimeToUTCTime(LocalTime0, GMT_TimeZone, IsDaylightSavingsAtTimeOfDay(0));
+		GMST0_Unwrapped = UCelestialMaths::DateTimeToGreenwichMeanSiderealTimeUnwrapped(UTCTime0);
+		
+		CelestialVaultComponent->SetRelativeRotation( FRotator(0.0, UCelestialMaths::ModPositive(GMST0_Unwrapped, 360), 0.0) );
 
+		UpdatePlanetCenter();
+		
 		bBuildAll = true;
 		bRebuildSequence = true;
 	}
@@ -608,6 +659,37 @@ void ACelestialVaultDaySequenceActor::PostEditChangeProperty(FPropertyChangedEve
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+
+void ACelestialVaultDaySequenceActor::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+
+	// Check the Validity of Daylight Savings Dates
+	if (FProperty* MemberProperty = PropertyChangedEvent.PropertyChain.GetHead()->GetValue()) // The Struct property that has changed is the Head of the Chain
+	{
+		// Is it a FDaylightSavingsRule property that changed? 
+		FStructProperty* StructProperty = CastField<FStructProperty>(MemberProperty);
+		if (StructProperty && StructProperty->Struct == FDaylightSavingsRule::StaticStruct())
+		{
+			// Now, check which property of this DaylightSavingsRule has changed
+			if (FProperty* InnerProperty = PropertyChangedEvent.PropertyChain.GetTail()->GetValue())
+			{
+				const FName PropName = InnerProperty->GetFName();
+
+				// Validate only if Fixed-Day related properties changed
+				if (PropName == GET_MEMBER_NAME_CHECKED(FDaylightSavingsRule, DayOfMonth) ||
+					PropName == GET_MEMBER_NAME_CHECKED(FDaylightSavingsRule, Month))
+				{
+					if (FDaylightSavingsRule* DaylightSavingsRule = StructProperty->ContainerPtrToValuePtr<FDaylightSavingsRule>(this))
+					{
+						DaylightSavingsRule->ClampToValidDate(Year);
+					}
+				}
+			}
+		}
+	}
 }
 #endif
 
@@ -744,9 +826,9 @@ void ACelestialVaultDaySequenceActor::InitPlanetaryBodies()
 	TRACE_CPUPROFILER_EVENT_SCOPE(ACelestialVaultDaySequenceActor::InitPlanetaryBodies);
 	
 	// Get the proper Julian day, at Midnight... The Daysequence will rotate the sky vault later 
-	FDateTime LocalTimeMidnight = GetDate();
-	FDateTime UTCTime = UCelestialMaths::LocalTimeToUTCTime(LocalTimeMidnight, GMT_TimeZone, bIsDaylightSavings);
-	double JulianDay = UCelestialMaths::UTCDateTimeToJulianDate(UTCTime);
+	FDateTime LocalTime0 = GetDate();
+	FDateTime UTCTime0 = UCelestialMaths::LocalTimeToUTCTime(LocalTime0, GMT_TimeZone, IsDaylightSavingsNow());
+	double JulianDay = UCelestialMaths::UTCDateTimeToJulianDate(UTCTime0);
 
 	// Init the sun
 	Sun = GetSun(JulianDay);
@@ -837,6 +919,17 @@ FPlanetaryBody ACelestialVaultDaySequenceActor::GetPlanetaryBodyInfo(const FPlan
 	return BodyInfo;
 }
 
+void ACelestialVaultDaySequenceActor::UpdatePlanetCenter()
+{
+	// Get the transformation in proper UE Frame units, and set it to the Component 
+	PlanetCenterTransform = UCelestialMaths::GetEarthCenterTransformUEFrame(Latitude, Longitude, 0);
+	PlanetCenterComponent->SetWorldTransform(PlanetCenterTransform);
+
+	// Adjust the SkyAtmosphere to the new radius
+	double Radius = PlanetCenterTransform.GetLocation().Length();
+	SkyAtmosphereComponent->SetBottomRadius(Radius / UE_ONE_KILOMETER);
+}
+
 void ACelestialVaultDaySequenceActor::RebuildAll()
 {
 	if (const UWorld* World = GetWorld())
@@ -845,19 +938,16 @@ void ACelestialVaultDaySequenceActor::RebuildAll()
 		SetActorTransform(FTransform::Identity);
 		
 		// DateTime has changed, we need to update the Reference CelestialVault Angle.
-		FDateTime LocalDateTimeZero = GetDate();
-		FDateTime UTCDateTimeZero = UCelestialMaths::LocalTimeToUTCTime(LocalDateTimeZero, GMT_TimeZone, bIsDaylightSavings);
-		GMST_AtTOD_0 = UCelestialMaths::DateTimeToGreenwichMeanSiderealTime(UTCDateTimeZero);
+		FDateTime LocalTime0 = GetDate();
+		FDateTime UTCTime0 = UCelestialMaths::LocalTimeToUTCTime(LocalTime0, GMT_TimeZone, IsDaylightSavingsAtTimeOfDay(0));
+		GMST0_Unwrapped = UCelestialMaths::DateTimeToGreenwichMeanSiderealTimeUnwrapped(UTCTime0);
+		
+		CelestialVaultComponent->SetRelativeRotation( FRotator(0.0, UCelestialMaths::ModPositive(GMST0_Unwrapped, 360.0), 0.0) );
 
-		// Get the transformation in proper UE Frame units, and set it to the Component 
-		PlanetCenterTransform = UCelestialMaths::GetEarthCenterTransformUEFrame(Latitude, Longitude, 0);
-		PlanetCenterComponent->SetWorldTransform(PlanetCenterTransform);
+		UpdatePlanetCenter();
 
 		// Rebuild Sky and Sequence
 		InitStars();
 		InitPlanetaryBodies();
-
-		double CelestialVaultAngle = GetDayCelestialVaultAngle();
-		CelestialVaultComponent->SetRelativeRotation( FRotator(0.0, CelestialVaultAngle, 0.0) );
 	}
 }
