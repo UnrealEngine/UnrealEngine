@@ -109,7 +109,7 @@ public:
 	using OffsetType = uint32;
 
 	/** The default sort order that define in which order attributes will be updated. */
-	static constexpr OffsetType DefaultSortOrder(OffsetType Offset) { return Offset * 100; }
+	static constexpr uint32 DefaultSortOrder(OffsetType Offset) { return Offset * 100; }
 
 
 	/** */
@@ -192,10 +192,10 @@ public:
 		OffsetType Offset;
 		FName Prerequisite;
 		FName ContainerName; // if the container IsNone, then the container is the SWidget itself.
+		FAttributeValueChangedDelegate OnValueChanged;
+		FInvalidateWidgetReasonAttribute InvalidationReason;
 		uint32 SortOrder;
 		uint8 ContainerIndex;
-		FInvalidateWidgetReasonAttribute InvalidationReason;
-		FAttributeValueChangedDelegate OnValueChanged;
 		SlateAttributePrivate::ESlateAttributeType AttributeType;
 		bool bAffectVisibility;
 	};
@@ -240,7 +240,9 @@ public:
 		};
 
 		SLATECORE_API FAttributeEntry AddContainedAttribute(FName AttributeName, OffsetType Offset, const FInvalidateWidgetReasonAttribute& ReasonGetter);
+		SLATECORE_API FAttributeEntry AddContainedAttribute(FName AttributeName, SIZE_T Offset, const FInvalidateWidgetReasonAttribute& ReasonGetter);
 		SLATECORE_API FAttributeEntry AddContainedAttribute(FName AttributeName, OffsetType Offset, FInvalidateWidgetReasonAttribute&& ReasonGetter);
+		SLATECORE_API FAttributeEntry AddContainedAttribute(FName AttributeName, SIZE_T Offset, FInvalidateWidgetReasonAttribute&& ReasonGetter);
 
 	public:
 		/** Change the InvalidationReason of an attribute defined in a base class. */

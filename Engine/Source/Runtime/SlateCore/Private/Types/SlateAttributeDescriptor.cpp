@@ -13,9 +13,9 @@ FSlateAttributeDescriptor::FAttribute::FAttribute(FName InName, OffsetType InOff
 	, Offset(InOffset)
 	, Prerequisite()
 	, ContainerName()
-	, SortOrder(DefaultSortOrder(InOffset))
-	, InvalidationReason(MoveTemp(InReason))
 	, OnValueChanged()
+	, InvalidationReason(MoveTemp(InReason))
+	, SortOrder(DefaultSortOrder(InOffset))
 	, AttributeType(SlateAttributePrivate::ESlateAttributeType::Member)
 	, bAffectVisibility(false)
 {
@@ -26,9 +26,9 @@ FSlateAttributeDescriptor::FAttribute::FAttribute(FName InContainerName, FName I
 	, Offset(InOffset)
 	, Prerequisite()
 	, ContainerName(InContainerName)
-	, SortOrder(DefaultSortOrder(InOffset))
-	, InvalidationReason(MoveTemp(InReason))
 	, OnValueChanged()
+	, InvalidationReason(MoveTemp(InReason))
+	, SortOrder(DefaultSortOrder(InOffset))
 	, AttributeType(SlateAttributePrivate::ESlateAttributeType::Contained)
 	, bAffectVisibility(false)
 {
@@ -133,10 +133,21 @@ FSlateAttributeDescriptor::FContainerInitializer::FAttributeEntry FSlateAttribut
 	return Descriptor.AddContainedAttribute(ContainerName, AttributeName, Offset, Reason);
 }
 
+FSlateAttributeDescriptor::FContainerInitializer::FAttributeEntry FSlateAttributeDescriptor::FContainerInitializer::AddContainedAttribute(FName AttributeName, SIZE_T Offset, const FInvalidateWidgetReasonAttribute& Reason)
+{
+	check(Offset <= std::numeric_limits<OffsetType>::max());
+	return Descriptor.AddContainedAttribute(ContainerName, AttributeName, (OffsetType)Offset, Reason);
+}
 
 FSlateAttributeDescriptor::FContainerInitializer::FAttributeEntry FSlateAttributeDescriptor::FContainerInitializer::AddContainedAttribute(FName AttributeName, OffsetType Offset, FInvalidateWidgetReasonAttribute&& Reason)
 {
 	return Descriptor.AddContainedAttribute(ContainerName, AttributeName, Offset, MoveTemp(Reason));
+}
+
+FSlateAttributeDescriptor::FContainerInitializer::FAttributeEntry FSlateAttributeDescriptor::FContainerInitializer::AddContainedAttribute(FName AttributeName, SIZE_T Offset, FInvalidateWidgetReasonAttribute&& Reason)
+{
+	check(Offset <= std::numeric_limits<OffsetType>::max());
+	return Descriptor.AddContainedAttribute(ContainerName, AttributeName, (OffsetType)Offset, MoveTemp(Reason));
 }
 
 
