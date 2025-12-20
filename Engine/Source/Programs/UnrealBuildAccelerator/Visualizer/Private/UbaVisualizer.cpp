@@ -11,7 +11,7 @@ namespace uba
 	u64 ConvertTime(const TraceView& view, u64 time);
 
 	#if !PLATFORM_WINDOWS
-	void OffsetRect(RECT* r, int x, int y) { r->left -= x; r->right -= x; r->top -= y; r->bottom -= y; }
+	void OffsetRect(RECT* r, int x, int y) { r->left += x; r->right += x; r->top += y; r->bottom += y; }
 	#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -63,7 +63,11 @@ namespace uba
 			SIZE clientSize = context.GetClientSize();
 
 			if (r.right > clientSize.cx)
+			{
 				OffsetRect(&r, -width - 15, 0);
+				if (r.left < 0)
+					OffsetRect(&r, -r.left, 0);
+			}
 			if (r.bottom > clientSize.cy)
 			{
 				OffsetRect(&r, 0, clientSize.cy - r.bottom);
@@ -1123,9 +1127,9 @@ namespace uba
 
 						//text.Appendf(TC(" - Cpu: %.1f%%"), cpuLoad * 100.0f);
 						//if (memAvail)
-						//	text.Appendf(TC(" Mem: %ls/%ls"), BytesToText(session.memTotal - memAvail).str, BytesToText(session.memTotal).str);
+						//	text.Appendf(TC(" Mem: %s/%s"), BytesToText(session.memTotal - memAvail).str, BytesToText(session.memTotal).str);
 						if (ping)
-							text.Appendf(TC(" Ping: %ls"), TimeToText(ping, false, m_traceView.frequency).str);
+							text.Appendf(TC(" Ping: %s"), TimeToText(ping, false, m_traceView.frequency).str);
 						if (!session.notification.empty())
 							text.Append(TCV(" - ")).Append(session.notification);
 					}
@@ -1792,14 +1796,14 @@ namespace uba
 			logger.AddWidth(3);
 
 			logger.AddSpace(2);
-			logger.Info(TC("  %ls"), process.description.c_str());
+			logger.Info(TC("  %s"), process.description.c_str());
 			if (process.type != TraceView::ProcessType_Task)
 			{
-				logger.Info(TC("  Host:        %ls"), m_processSelectedLocation.sessionIndex == 0 ? TC("local") : m_traceView.GetSession(m_processSelectedLocation).name.c_str());
+				logger.Info(TC("  Host:        %s"), m_processSelectedLocation.sessionIndex == 0 ? TC("local") : m_traceView.GetSession(m_processSelectedLocation).name.c_str());
 				logger.Info(TC("  ProcessId:  %6u"), process.id);
 			}
-			logger.Info(TC("  Start:     %7ls (%ls)"), TimeToText(process.start, true).str, GetWorldTime(process.start).data);
-			logger.Info(TC("  Duration:  %7ls"), TimeToText(duration, true).str);
+			logger.Info(TC("  Start:     %7s (%s)"), TimeToText(process.start, true).str, GetWorldTime(process.start).data);
+			logger.Info(TC("  Duration:  %7s"), TimeToText(duration, true).str);
 			if (!process.returnedReason.empty())
 				logger.Info(TC("  Returned: %7s"), process.returnedReason.data());
 			if (hasExited && process.exitCode != 0)
@@ -1945,9 +1949,9 @@ namespace uba
 			DrawTextLogger logger(context, m_popupFont.height, m_tooltipBackgroundBrush);
 
 			logger.AddSpace();
-			logger.Info(TC("  %ls"), selectedWork.description);
-			logger.Info(TC("  Start:     %ls (%ls)"), TimeToText(selectedWork.start, true).str, GetWorldTime(selectedWork.start).data);
-			logger.Info(TC("  Duration:  %ls"), TimeToText(duration, true).str);
+			logger.Info(TC("  %s"), selectedWork.description);
+			logger.Info(TC("  Start:     %s (%s)"), TimeToText(selectedWork.start, true).str, GetWorldTime(selectedWork.start).data);
+			logger.Info(TC("  Duration:  %s"), TimeToText(duration, true).str);
 			if (!selectedWork.entries.empty())
 				logger.AddSpace();
 			for (u32 i=0,e=u32(selectedWork.entries.size()); i!=e; ++i)
@@ -1958,7 +1962,7 @@ namespace uba
 				{
 					u64 start = entry.startTime ? entry.startTime : entry.time;
 					if (TimeToMs(start - selectedWork.start) > 1)
-						logger.Info(TC("   Start (%ls)"), TimeToText(start - selectedWork.start).str);
+						logger.Info(TC("   Start (%s)"), TimeToText(start - selectedWork.start).str);
 				}
 
 				if (entry.startTime)
@@ -1977,9 +1981,9 @@ namespace uba
 				if (!time && selectedWork.stop != ~0u)
 					time = selectedWork.stop - entry.time;
 				if (entry.count == 1)
-					logger.Info(TC("%s  %ls (%ls)"), (entry.startTime ? TC(" ") : TC("")), entry.text, TimeToText(time).str);
+					logger.Info(TC("%s  %s (%s)"), (entry.startTime ? TC(" ") : TC("")), entry.text, TimeToText(time).str);
 				else
-					logger.Info(TC("%s  %ls (%ls %u)"), (entry.startTime ? TC(" ") : TC("")), entry.text, TimeToText(time).str, entry.count);
+					logger.Info(TC("%s  %s (%s %u)"), (entry.startTime ? TC(" ") : TC("")), entry.text, TimeToText(time).str, entry.count);
 			}
 			logger.AddSpace();
 			logger.DrawAtCursor();
@@ -2028,16 +2032,16 @@ namespace uba
 			DrawTextLogger logger(context, m_popupFont.height, m_tooltipBackgroundBrush);
 			logger.AddSpace(3);
 			logger.SetColor(m_cpuColor).Info(TC("  Cpu: %.1f%%"), m_stats.cpuLoad * 100.0f);
-			logger.SetColor(m_memColor).Info(TC("  Mem: %ls/%ls"), BytesToText(m_stats.memTotal - m_stats.memAvail).str, BytesToText(m_stats.memTotal).str);
+			logger.SetColor(m_memColor).Info(TC("  Mem: %s/%s"), BytesToText(m_stats.memTotal - m_stats.memAvail).str, BytesToText(m_stats.memTotal).str);
 			if (m_stats.recvBytes || m_stats.sendBytes)
 			{
-				logger.SetColor(m_recvColor).Info(TC("  Recv: %lsit/s"), BytesToText(m_stats.recvBytesPerSecond*8).str);
-				logger.SetColor(m_sendColor).Info(TC("  Send: %lsit/s"), BytesToText(m_stats.sendBytesPerSecond*8).str);
+				logger.SetColor(m_recvColor).Info(TC("  Recv: %sit/s"), BytesToText(m_stats.recvBytesPerSecond*8).str);
+				logger.SetColor(m_sendColor).Info(TC("  Send: %sit/s"), BytesToText(m_stats.sendBytesPerSecond*8).str);
 			}
 			logger.SetColor(m_textColor);
 
 			if (m_stats.ping)
-				logger.Info(TC("  Ping: %ls"), TimeToText(m_stats.ping, false, m_traceView.frequency).str);
+				logger.Info(TC("  Ping: %s"), TimeToText(m_stats.ping, false, m_traceView.frequency).str);
 			if (m_stats.connectionCount)
 				logger.Info(TC("  Conn: %u"), u32(m_stats.connectionCount));
 
@@ -2058,16 +2062,16 @@ namespace uba
 		}
 		else if (m_buttonSelected != ~0u)
 		{
-			const wchar_t* tooltip[] =
+			const tchar* tooltip[] =
 			{
-#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) desc,
+#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) TC(desc),
 				UBA_VISUALIZER_FLAGS1
 #undef UBA_VISUALIZER_FLAG
 			};
 
 			context.SetFont(m_popupFont);
 			DrawTextLogger logger(context, m_popupFont.height, m_tooltipBackgroundBrush);
-			logger.Info(TC("%ls %ls"), TC("Show"), tooltip[m_buttonSelected]);
+			logger.Info(TC("%s %s"), TC("Show"), tooltip[m_buttonSelected]);
 			logger.DrawAtCursor();
 		}
 		else if (m_fetchedFilesSelected != ~0u)
@@ -2392,9 +2396,9 @@ namespace uba
 			if (session.disconnectTime == ~u64(0))
 			{
 				if (session.proxyCreated)
-					drawText(TC("Proxy(HOSTED): %ls"), session.proxyName.c_str());
+					drawText(TC("Proxy(HOSTED): %s"), session.proxyName.c_str());
 				else if (!session.proxyName.empty())
-					drawText(TC("Proxy: %ls"), session.proxyName.c_str());
+					drawText(TC("Proxy: %s"), session.proxyName.c_str());
 				else
 					drawText(TC("Proxy: None"));
 			}
@@ -2420,8 +2424,8 @@ namespace uba
 					sendPerS = u64(float(updateSend - session.prevSend) / duration);
 					recvPerS = u64(float(updateRecv - session.prevRecv) / duration);
 				}
-				drawText(TC("Recv: %ls (%sit/s)"), BytesToText(updateRecv), BytesToText(recvPerS*8));
-				drawText(TC("Send: %ls (%sit/s)"), BytesToText(updateSend), BytesToText(sendPerS*8));
+				drawText(TC("Recv: %s (%sit/s)"), BytesToText(updateRecv), BytesToText(recvPerS*8));
+				drawText(TC("Send: %s (%sit/s)"), BytesToText(updateSend), BytesToText(sendPerS*8));
 			}
 
 			int fileWidth = 700;
@@ -2430,7 +2434,7 @@ namespace uba
 				{
 					textRect.left = posX;
 					textRect.right = posX + fileWidth;
-					drawText(TC("%ls Files: %u (%u) %s"), fileType, u32(count), u32(activeCount), BytesToText(bytes));
+					drawText(TC("%s Files: %u (%u) %s"), fileType, u32(count), u32(activeCount), BytesToText(bytes));
 					u32 fileCount = 0;
 					for (auto rit = files.rbegin(), rend = files.rend(); rit != rend; ++rit)
 					{
@@ -2498,8 +2502,8 @@ namespace uba
 						recvPerS = u64(float(updateRecv - session.prevRecv) / duration);
 					}
 
-					drawText(TC("Recv: %ls (%sit/s)"), BytesToText(updateRecv), BytesToText(recvPerS*8));
-					drawText(TC("Send: %ls (%sit/s)"), BytesToText(updateSend), BytesToText(sendPerS*8));
+					drawText(TC("Recv: %s (%sit/s)"), BytesToText(updateRecv), BytesToText(recvPerS*8));
+					drawText(TC("Send: %s (%sit/s)"), BytesToText(updateSend), BytesToText(sendPerS*8));
 				}
 			}
 
@@ -2523,7 +2527,7 @@ namespace uba
 						writePerS = u64(float(drive.writeBytes.back()) / duration);
 					}
 
-					drawText(TC("%c: Rd %ls (%s/s) Wr %ls (%s/s) "), pair.first, BytesToText(drive.totalReadBytes).str, BytesToText(readPerS).str, BytesToText(drive.totalWriteBytes).str, BytesToText(writePerS).str);
+					drawText(TC("%c: Rd %s (%s/s) Wr %s (%s/s) "), pair.first, BytesToText(drive.totalReadBytes).str, BytesToText(readPerS).str, BytesToText(drive.totalWriteBytes).str, BytesToText(writePerS).str);
 				}
 			}
 		}
@@ -2564,11 +2568,11 @@ namespace uba
 	void Visualizer::WriteProcessStats(Logger& out, const TraceView::Process& process)
 	{
 		bool hasExited = process.stop != ~u64(0);
-		out.Info(TC("  %ls"), process.description.c_str());
+		out.Info(TC("  %s"), process.description.c_str());
 		out.Info(TC("  ProcessId: %u"), process.id);
-		out.Info(TC("  Start:     %ls"), TimeToText(process.start, true).str);
+		out.Info(TC("  Start:     %s"), TimeToText(process.start, true).str);
 		if (hasExited)
-			out.Info(TC("  Duration:  %ls"), TimeToText(process.stop - process.start, true).str);
+			out.Info(TC("  Duration:  %s"), TimeToText(process.stop - process.start, true).str);
 		if (hasExited && process.exitCode != 0)
 			out.Info(TC("  ExitCode:  %u"), process.exitCode);
 
@@ -2621,12 +2625,12 @@ namespace uba
 
 	void Visualizer::WriteWorkStats(Logger& out, const TraceView::WorkRecord& record)
 	{
-		out.Info(TC("  %ls"), record.description);
-		out.Info(TC("  Start:     %ls"), TimeToText(record.start, true).str);
+		out.Info(TC("  %s"), record.description);
+		out.Info(TC("  Start:     %s"), TimeToText(record.start, true).str);
 		if (record.stop != ~u64(0))
-			out.Info(TC("  Duration:  %ls"), TimeToText(record.stop - record.start, true).str);
+			out.Info(TC("  Duration:  %s"), TimeToText(record.stop - record.start, true).str);
 		for (auto& e : record.entries)
-			out.Info(TC("   %ls (%ls)"), e.text, TimeToText(e.time - record.start).str);
+			out.Info(TC("   %s (%s)"), e.text, TimeToText(e.time - record.start).str);
 	}
 
 	void Visualizer::PaintEmptyScreen(PaintContext& context)
@@ -2896,6 +2900,43 @@ namespace uba
 			return;
 
 		m_backend.Reset();
+	}
+
+	bool Visualizer::UpdateSelection(POINT pos)
+	{
+		HitTestResult res;
+		{
+			PaintContext* context = m_backend.CreateContext(m_clientWidth, m_clientHeight);
+			HitTest(res, *context, pos);
+			m_backend.DeleteContext(context);
+		}
+		m_activeSection = res.section;
+
+		if (res.processSelected == m_processSelected && res.processLocation == m_processSelectedLocation &&
+			res.sessionSelectedIndex == m_sessionSelectedIndex &&
+			res.statsSelected == m_statsSelected && res.stats == m_stats &&
+			res.buttonSelected == m_buttonSelected && res.timelineSelected == m_timelineSelected &&
+			res.activeProcessGraphSelected == m_activeProcessGraphSelected && 
+			res.activeProcessCount == m_activeProcessCount && 
+			res.fetchedFilesSelected == m_fetchedFilesSelected &&
+			res.workSelected == m_workSelected && res.workTrack == m_workTrack && res.workIndex == m_workIndex &&
+			res.hyperLink == m_hyperLinkSelected)
+			return false;
+		m_processSelected = res.processSelected;
+		m_processSelectedLocation = res.processLocation;
+		m_sessionSelectedIndex = res.sessionSelectedIndex;
+		m_statsSelected = res.statsSelected;
+		m_stats = res.stats;
+		m_activeProcessGraphSelected = res.activeProcessGraphSelected;
+		m_activeProcessCount = res.activeProcessCount;
+		m_buttonSelected = res.buttonSelected;
+		m_timelineSelected = res.timelineSelected;
+		m_fetchedFilesSelected = res.fetchedFilesSelected;
+		m_workSelected = res.workSelected;
+		m_workTrack = res.workTrack;
+		m_workIndex = res.workIndex;
+		m_hyperLinkSelected = res.hyperLink;
+		return true;
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

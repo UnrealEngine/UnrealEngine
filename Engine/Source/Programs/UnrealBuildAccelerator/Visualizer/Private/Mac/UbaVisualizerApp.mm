@@ -16,7 +16,7 @@ void cpp_render_example(float width, float height);
 
 namespace uba
 {
-	class VisualizerBackendMac : public VisualizerBackend
+	class VisualizerBackendMac final : public VisualizerBackend
 	{
 	public:
 		static constexpr int BitmapCacheHeight = 16*1024;
@@ -31,7 +31,7 @@ namespace uba
 			void* pixels;
 		};
 
-		struct PaintContextMac : PaintContext
+		struct PaintContextMac final : PaintContext
 		{
 			virtual SIZE GetClientSize() override
  			{
@@ -73,7 +73,7 @@ namespace uba
 				if (!cfStr)
 					return;
 
-				y -= 2;
+				y -= 2; // TODO: This should not be here
 
 				const void* keys[]   = { kCTFontAttributeName,			kCTForegroundColorAttributeName };
 				const void* values[] = { (CTFontRef)activeFont.handle,	activeTextColorRef };
@@ -194,24 +194,25 @@ namespace uba
 			}
 			virtual SIZE GetTextSize(StringView str) override
 			{
-				return { int(str.count)*8, 10 };
+				CFStringRef text = CFStringCreateWithBytes(kCFAllocatorDefault, reinterpret_cast<const UInt8*>(str.data), static_cast<CFIndex>(str.count), kCFStringEncodingUTF8, false);
+				const void* keys[]   = { kCTFontAttributeName };
+				const void* values[] = { activeFont.handle };
+				CFDictionaryRef attrs = CFDictionaryCreate(kCFAllocatorDefault, keys, values, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+				CFAttributedStringRef attr = CFAttributedStringCreate(kCFAllocatorDefault, text, attrs);
+				CTLineRef line = CTLineCreateWithAttributedString(attr);
+
+				double ascent, descent, leading;
+				double width = CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
+				double height = ascent + descent + leading;
+
+				CFRelease(line);
+				CFRelease(attr);
+				CFRelease(attrs);
+				CFRelease(text);
+				return { int(width), int(height) };
 			}
-			CGRect SrcTopLeftToImagePixels(CGImageRef img, CGRect topLeftPx)
-			{
-				size_t H = BitmapCacheHeight;//CGImageGetHeight(img);
-				// topLeftPx.origin.y is measured from top
-				return CGRectMake(topLeftPx.origin.x,
-								(CGFloat)H - topLeftPx.origin.y - topLeftPx.size.height,
-								topLeftPx.size.width,
-								topLeftPx.size.height);
-			}			
 			virtual void DrawCached(TraceView::BitmapCache& process, RECT rect, int offsetY, int textHeight, Font& processFont, RECT clippingRect, const Function<void(PaintContext& textCacheContext)>& func) override
 			{
-				//CGContextSaveGState(ctx);
-				//CGContextTranslateCTM(ctx, rect.left, rect.top);
-				//func(*this);
-				//CGContextRestoreGState(ctx);
-
 				if (!process.bitmap || process.bitmapDirty)
 				{
 					if (!process.bitmap)
@@ -282,27 +283,21 @@ namespace uba
 				CGRect destRect = CGRectMake(float(rect.left), float(rect.top + bltOffsetY), float(width), float(height));
 				CGRect sourceRect = CGRectMake(float(bitmapOffsetX), float(bitmapOffsetY), float(width), float(height));
 
-				if (false)
-				{
-					CGImageRef sub = CGImageCreateWithImageInRect(img, SrcTopLeftToImagePixels(img, sourceRect));
-					CGContextDrawImage(ctx, destRect, sub);
-					CGImageRelease(sub);
-				}
-				else
-				{
-					CGContextSaveGState(ctx);
-					CGContextClipToRect(ctx, destRect);
-					CGFloat sx = destRect.size.width  / sourceRect.size.width;
-					CGFloat sy = destRect.size.height / sourceRect.size.height;
-					CGContextTranslateCTM(ctx, destRect.origin.x - sourceRect.origin.x * sx, destRect.origin.y - sourceRect.origin.y * sy);
-					CGContextScaleCTM(ctx, sx, sy);
-					CGRect full = CGRectMake(0, 0, (CGFloat)256, (CGFloat)BitmapCacheHeight); // Draw whole image; clip ensures only desired region shows
-					CGContextDrawImage(ctx, full, img);
-					CGContextRestoreGState(ctx);
-				}
+				CGContextSaveGState(ctx);
+				CGContextClipToRect(ctx, destRect);
+				CGFloat sx = destRect.size.width  / sourceRect.size.width;
+				CGFloat sy = destRect.size.height / sourceRect.size.height;
+				CGContextTranslateCTM(ctx, destRect.origin.x - sourceRect.origin.x * sx, destRect.origin.y - sourceRect.origin.y * sy);
+				CGContextScaleCTM(ctx, sx, sy);
+				CGRect full = CGRectMake(0, 0, (CGFloat)256, (CGFloat)BitmapCacheHeight); // Draw whole image; clip ensures only desired region shows
+				CGContextDrawImage(ctx, full, img);
+				CGContextRestoreGState(ctx);
 			}
 
-			virtual POINT GetCursorClientPos() override { return {}; }
+			virtual POINT GetCursorClientPos() override
+			{
+				return owner.m_mousePos;
+			}
 
 			PaintContextMac(VisualizerBackendMac& o, CGContextRef c, SIZE s) : owner(o), ctx(c), clientSize(s)
 			{
@@ -341,8 +336,14 @@ namespace uba
 		virtual void Paint(const Function<void(PaintContext& context, RECT rect)>& func) override
 		{
 		}
-		virtual PaintContext* CreateContext(int clientWidth, int clientHeight) override { return nullptr; }
-		virtual void DeleteContext(PaintContext*) override {}
+		virtual PaintContext* CreateContext(int clientWidth, int clientHeight) override
+		{
+			return new PaintContextMac(*this, 0, {clientWidth, clientHeight});
+		}
+		virtual void DeleteContext(PaintContext* context) override
+		{
+			delete (PaintContextMac*)context;
+		}
 		virtual BrushHandle CreateSolidBrush(COLORREF color) override
 		{
 				float r = float(GET_RED(color))/255.0f;
@@ -377,6 +378,8 @@ namespace uba
 		Bitmap* m_lastBitmap = 0;
 		int m_lastBitmapOffset = BitmapCacheHeight;
 		Vector<Bitmap*> m_textBitmaps;
+
+		POINT m_mousePos;
 	};
 
 	class VisualizerMac : public Visualizer
@@ -410,7 +413,7 @@ namespace uba
 
 			UpdateDefaultFont();
 			UpdateProcessFont();
-			m_popupFont.handle = m_backend.CreateFont(TC("Consolas"), 16, false);
+			m_popupFont.handle = m_backend.CreateFont(TC("Menlo"), 16, false);
 			m_popupFont.height = 14;
 
 			InitBrushes();
@@ -421,8 +424,12 @@ namespace uba
 			NSRect rect = NSMakeRect(50, 50, 200, 100);
 			NSRectFill(rect);
 		}
-		virtual void FinishIncompatible()
+		virtual void FinishIncompatible() override
 		{
+		}
+		bool UpdateSelection() override
+		{
+			return Visualizer::UpdateSelection(((VisualizerBackendMac&)m_backend).m_mousePos);
 		}
 
 		void Paint(SIZE size)
@@ -442,12 +449,38 @@ namespace uba
 		{
 			UpdateTrace();
 		}
+
+		void MouseMove(CGFloat x, CGFloat y)
+		{
+			((VisualizerBackendMac&)m_backend).m_mousePos =  { (int)x, (int)y };
+			if (UpdateSelection() || m_config.showCursorLine)
+				;//Redraw(false);
+		}
+
+		void MouseDown(CGFloat x, CGFloat y)
+		{
+			((VisualizerBackendMac&)m_backend).m_mousePos =  { (int)x, (int)y };
+
+			if (m_buttonSelected != ~0u)
+			{
+				bool* values = &m_config.showProgress;
+				values[m_buttonSelected] = !values[m_buttonSelected];
+
+				PaintContext* context = m_backend.CreateContext(m_clientWidth, m_clientHeight);
+				HitTestResult res;
+				HitTest(res, *context, { -1, -1 });
+				m_backend.DeleteContext(context);
+				UpdateScrollbars(true);
+				Redraw(false);
+			}
+		}
 	};
 }
 
 @interface MyCanvasView : NSView
 {
 	NSTimeInterval _time;
+    NSTrackingArea* _tracking;
 	uba::VisualizerMac* _visualizer;
 }
 - (void)tick:(NSTimer *)timer;
@@ -503,6 +536,38 @@ namespace uba
 	_visualizer->Paint(size);
 }
 
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+
+    if (_tracking)
+	{
+        [self removeTrackingArea:_tracking];
+        _tracking = nil;
+    }
+
+    NSTrackingAreaOptions opts = NSTrackingMouseMoved | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect;
+
+    _tracking = [[NSTrackingArea alloc] initWithRect:NSZeroRect options:opts owner:self userInfo:nil];
+    [self addTrackingArea:_tracking];
+}
+
+- (BOOL)acceptsFirstResponder { return YES; }
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    [self.window setAcceptsMouseMovedEvents:YES];
+}
+
+- (void)mouseMoved:(NSEvent*)event {
+    NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+	_visualizer->MouseMove(p.x, p.y);
+}
+
+- (void)mouseDown:(NSEvent*)event
+{
+    NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+	_visualizer->MouseDown(p.x, p.y);
+}
 @end
 
 @interface AppDelegate : NSObject <NSWindowDelegate>

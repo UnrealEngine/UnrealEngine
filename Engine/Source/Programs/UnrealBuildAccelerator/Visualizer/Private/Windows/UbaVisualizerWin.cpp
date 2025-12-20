@@ -564,40 +564,7 @@ namespace uba
 		POINT pos;
 		GetCursorPos(&pos);
 		ScreenToClient(m_hwnd, &pos);
-
-		HitTestResult res;
-		{
-			PaintContext* context = m_backend.CreateContext(m_clientWidth, m_clientHeight);
-			HitTest(res, *context, pos);
-			m_backend.DeleteContext(context);
-		}
-		m_activeSection = res.section;
-
-		if (res.processSelected == m_processSelected && res.processLocation == m_processSelectedLocation &&
-			res.sessionSelectedIndex == m_sessionSelectedIndex &&
-			res.statsSelected == m_statsSelected && res.stats == m_stats &&
-			res.buttonSelected == m_buttonSelected && res.timelineSelected == m_timelineSelected &&
-			res.activeProcessGraphSelected == m_activeProcessGraphSelected && 
-			res.activeProcessCount == m_activeProcessCount && 
-			res.fetchedFilesSelected == m_fetchedFilesSelected &&
-			res.workSelected == m_workSelected && res.workTrack == m_workTrack && res.workIndex == m_workIndex &&
-			res.hyperLink == m_hyperLinkSelected)
-			return false;
-		m_processSelected = res.processSelected;
-		m_processSelectedLocation = res.processLocation;
-		m_sessionSelectedIndex = res.sessionSelectedIndex;
-		m_statsSelected = res.statsSelected;
-		m_stats = res.stats;
-		m_activeProcessGraphSelected = res.activeProcessGraphSelected;
-		m_activeProcessCount = res.activeProcessCount;
-		m_buttonSelected = res.buttonSelected;
-		m_timelineSelected = res.timelineSelected;
-		m_fetchedFilesSelected = res.fetchedFilesSelected;
-		m_workSelected = res.workSelected;
-		m_workTrack = res.workTrack;
-		m_workIndex = res.workIndex;
-		m_hyperLinkSelected = res.hyperLink;
-		return true;
+		return Visualizer::UpdateSelection(pos);
 	}
 
 	void VisualizerWin::UpdateScrollbars(bool redraw)
@@ -1111,7 +1078,7 @@ namespace uba
 			ClientToScreen(hWnd, &point);
 
 #define UBA_VISUALIZER_FLAG(name, defaultValue, desc) \
-				AppendMenuW(hMenu, MF_STRING | (m_config.name ? MF_CHECKED : 0), Popup_##name, desc);
+				AppendMenuW(hMenu, MF_STRING | (m_config.name ? MF_CHECKED : 0), Popup_##name, TC(desc));
 			UBA_VISUALIZER_FLAGS2
 #undef UBA_VISUALIZER_FLAG
 

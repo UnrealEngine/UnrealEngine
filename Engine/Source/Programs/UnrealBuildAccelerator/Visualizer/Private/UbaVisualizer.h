@@ -56,6 +56,7 @@ namespace uba
 		void UpdateDefaultFont();
 		void UpdateProcessFont();
 		void DirtyBitmaps(bool full);
+		bool UpdateSelection(POINT pos);
 
 		enum VisualizerFlag
 		{
