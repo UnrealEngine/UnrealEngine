@@ -32,7 +32,6 @@ struct FChaosClothAssetWeightMapToSelectionNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FChaosClothAssetWeightMapToSelectionNode, "WeightMapToSelection", "Cloth", "Cloth Weight Map To Selection")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FClothCollection"), "Collection")
 
 public:
 
@@ -47,7 +46,7 @@ public:
 	 * The name of the select attribute that will be added to the collection.
 	 * If left empty the same name as the Weight Map  name will be used instead.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Weight Map To Selection", Meta = (DataflowOutput))
+	UPROPERTY(EditAnywhere, Category = "Weight Map To Selection", Meta = (DataflowOutput, DataflowSelection))
 	FString SelectionName;
 
 	/** The type of element the selection refers to */
