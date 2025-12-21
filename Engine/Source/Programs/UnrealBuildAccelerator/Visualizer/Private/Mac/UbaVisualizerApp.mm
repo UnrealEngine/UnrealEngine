@@ -387,28 +387,30 @@ namespace uba
 	public:
 		VisualizerMac(VisualizerConfig& config, Logger& logger, VisualizerBackend& backend) : Visualizer(config, logger, backend)
 		{
-			char path[512];
-			GetFullPathNameW("~/Trace.uba", 512, path, nullptr);
-
-			m_fileName.Append(path);
-			if (true)
+			if (false)
 			{
-				m_trace.ReadFile(m_traceView, path, true);
+				char path[512];
+				GetFullPathNameW("~/Trace.uba", 512, path, nullptr);
 
-				m_startTime = GetTime();
+				m_fileName.Append(path);
+				if (true)
+				{
+					m_trace.ReadFile(m_traceView, path, true);
 
-				bool changed = true;
-				u64 time = 0;
-				m_traceView.finished = false;
-				m_trace.UpdateReadFile(m_traceView, time, changed);
-				m_pauseStart = m_startTime + time;
-				m_pauseTime = m_startTime - m_pauseStart;
-				m_autoScroll = true;
-				m_replay = 1;
+					m_startTime = GetTime();
+
+					bool changed = true;
+					u64 time = 0;
+					m_traceView.finished = false;
+					m_trace.UpdateReadFile(m_traceView, time, changed);
+					m_pauseStart = m_startTime + time;
+					m_pauseTime = m_startTime - m_pauseStart;
+					m_autoScroll = true;
+					m_replay = 1;
+				}
+				else
+					m_trace.ReadFile(m_traceView, path, false);
 			}
-			else
-				m_trace.ReadFile(m_traceView, path, false);
-
 			//m_config.boxHeight = 20;
 
 			UpdateDefaultFont();
@@ -416,13 +418,13 @@ namespace uba
 			m_popupFont.handle = m_backend.CreateFont(TC("Menlo"), 16, false);
 			m_popupFont.height = 14;
 
-			InitBrushes();
+			m_listenThread.Start([this]() { ThreadListen(); return 0; });
 		}
 		virtual void PaintEmptyScreen(PaintContext& context) override
 		{
-			[[NSColor blackColor] setFill];
-			NSRect rect = NSMakeRect(50, 50, 200, 100);
-			NSRectFill(rect);
+			//[[NSColor blackColor] setFill];
+			//NSRect rect = NSMakeRect(50, 50, 200, 100);
+			//NSRectFill(rect);
 		}
 		virtual void FinishIncompatible() override
 		{
@@ -434,11 +436,16 @@ namespace uba
 
 		void Paint(SIZE size)
 		{
+			auto& backend = (VisualizerBackendMac&)m_backend;
+
+			if (backend.colors.empty())
+				InitBrushes();
+
 			m_clientWidth = size.cx;
 			m_clientHeight = size.cy;
 
 			auto ctx = [[NSGraphicsContext currentContext] CGContext];
-			uba::VisualizerBackendMac::PaintContextMac context((VisualizerBackendMac&)m_backend, ctx, size);
+			uba::VisualizerBackendMac::PaintContextMac context(backend, ctx, size);
 			RECT r { 0, 0, size.cx, size.cy };
 
 			context.FillRect(r, m_backgroundBrush);
@@ -447,6 +454,19 @@ namespace uba
 
 		void Update()
 		{
+			//if (!m_started && m_hasTrace)
+			{
+				SCOPED_FUTEX(m_newTraceLock, lock);
+				if (!m_newTraceName.Equals(m_newTrace))
+				{
+					m_newTraceName.Clear().Append(m_newTrace);
+					m_usingNamed = true;
+					//m_hasTrace = true;
+					//m_started = true;
+					NewTrace(0, false);
+				}
+			}
+
 			UpdateTrace();
 		}
 
@@ -474,6 +494,51 @@ namespace uba
 				Redraw(false);
 			}
 		}
+
+		bool ThreadListen()
+		{
+			const tchar* channelName = TC("Default");
+
+			TraceChannel channel(m_logger);
+			if (!channel.Init(channelName))
+			{
+				m_logger.Error(TC("TODO"));
+				return false;
+			}
+
+			m_listenTimeout.Create(EventResetType_Auto);
+			
+			StringBuffer<256> traceName;
+			while (true)
+			{
+				traceName.Clear();
+				if (!channel.Read(traceName))
+				{
+					m_logger.Error(TC("TODO2"));
+					return false;
+				}
+				if (traceName.count)
+				{
+					if (!traceName.Equals(m_newTrace))
+					{
+						SCOPED_FUTEX(m_newTraceLock, lock);
+						m_newTrace = traceName.ToString();
+					}
+				}
+				else
+				{
+					SCOPED_FUTEX(m_newTraceLock, lock);
+					m_newTrace.clear();
+				}
+				Sleep(500);
+			}
+			return true;
+		}
+
+		Event m_listenTimeout;
+		Thread m_listenThread;
+		Futex m_newTraceLock;
+		TString m_newTrace;
 	};
 }
 
@@ -503,12 +568,7 @@ namespace uba
 
 		_visualizer = new uba::VisualizerMac(config, *logger, *backend);
 
-		// 60 FPS timer
-		[NSTimer scheduledTimerWithTimeInterval:(1.0/60.0)
-										 target:self
-									   selector:@selector(tick:)
-									   userInfo:nil
-										repeats:YES];
+		[NSTimer scheduledTimerWithTimeInterval:(1.0/60.0) target:self selector:@selector(tick:) userInfo:nil repeats:YES];
 	}
 	return self;
 }

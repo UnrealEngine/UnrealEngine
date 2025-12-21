@@ -280,6 +280,8 @@ namespace uba
 
 		#if PLATFORM_WINDOWS
 		HANDLE m_hostProcess = NULL;
+		#else
+		pid_t m_hostProcess = 0;
 		#endif
 	};
 }

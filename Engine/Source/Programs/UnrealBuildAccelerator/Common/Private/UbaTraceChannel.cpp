@@ -245,6 +245,13 @@ namespace uba
 	bool TraceChannel::Read(StringBufferBase& outTraceName)
 	{
 		#if UBA_USE_TRACE_CHANNEL_FILE
+		struct stat info;
+		if (stat(m_channelFile.c_str(), &info) == -1)
+			return false;
+		if (info.st_mtimespec.tv_nsec == m_lastModified.tv_nsec && info.st_mtimespec.tv_sec == m_lastModified.tv_sec)
+			return true;
+		m_lastModified = info.st_mtimespec;
+
 		return UpdateTraceFile(m_logger, m_channelFile, TC(""), TC(""), [&](StringView trace)
 			{
 				if (!outTraceName.count)

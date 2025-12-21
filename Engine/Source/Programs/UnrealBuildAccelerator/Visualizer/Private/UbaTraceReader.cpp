@@ -322,11 +322,13 @@ namespace uba
 
 #if PLATFORM_WINDOWS
 		if (m_hostProcess && WaitForSingleObject(m_hostProcess, 0) != WAIT_TIMEOUT)
+#else
+		if (m_hostProcess && kill(m_hostProcess, 0) != 0)
+#endif
 		{
 			StopAllActive(out, GetTime() - out.realStartTime);
 			keepRunning = false;
 		}
-#endif
 
 		if (keepRunning || m_namedTrace.empty())
 			return true;
@@ -373,11 +375,15 @@ namespace uba
 			bool replay = maxTime != ~u64(0);
 
 			u32 hostProcessId = traceReader.ReadU32();
-#if PLATFORM_WINDOWS
 			m_hostProcess = 0;
 			if (trackHost && !replay)
+			{
+#if PLATFORM_WINDOWS
 				m_hostProcess = OpenProcess(SYNCHRONIZE, FALSE, hostProcessId);
+#else
+				m_hostProcess = hostProcessId;
 #endif
+			}
 			u64 traceSystemStartTimeUs = 0;
 
 			if (version < TraceReadCompatibilityVersion || version > TraceVersion)
@@ -1562,10 +1568,11 @@ namespace uba
 		u64 unmapSize = 0;
 		if (m_hostProcess)
 			CloseHandle(m_hostProcess);
-		m_hostProcess = 0;
 #else
 		u64 unmapSize = 128 * 1024 * 1024;
 #endif
+		m_hostProcess = 0;
+
 		if (m_memoryBegin)
 			UnmapViewOfFile(m_logger, m_memoryBegin, unmapSize, TC("TraceReader"));
 		m_memoryBegin = nullptr;

@@ -27,7 +27,7 @@ namespace uba
 
 		#if UBA_USE_TRACE_CHANNEL_FILE
 		TString m_channelFile;
-
+		struct timespec m_lastModified;
 		#else
 		MutexHandle m_mutex = InvalidMutexHandle;
 		FileMappingHandle m_memHandle;
