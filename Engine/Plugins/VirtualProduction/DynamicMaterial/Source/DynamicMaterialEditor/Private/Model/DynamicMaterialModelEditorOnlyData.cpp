@@ -602,6 +602,12 @@ void UDynamicMaterialModelEditorOnlyData::SetMaterialFlags(UMaterial* InMaterial
 		InMaterial->SetUsageByFlag(UsageFlag, HasUsageFlag(DMUsageFlag));
 	}
 
+	// Must have at least 1 usage flag
+	if (UsageFlags == 0)
+	{
+		InMaterial->SetUsageByFlag(EMaterialUsage::MATUSAGE_StaticMesh, true);
+	}
+
 	InMaterial->TwoSided = HasGeneralFlag(EDMMaterialFlagsGeneral::TwoSided);
 	InMaterial->bTangentSpaceNormal = HasGeneralFlag(EDMMaterialFlagsGeneral::TangentSpaceNormal);
 	InMaterial->bUsesDistortion = HasGeneralFlag(EDMMaterialFlagsGeneral::UsesDistortion);
