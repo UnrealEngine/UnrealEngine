@@ -53,6 +53,7 @@ namespace uba
 			virtual void PolyPolyline(const POINT* points, const u32* lines, u32 lineCount) = 0;
 			virtual SIZE GetTextSize(StringView str) = 0;
 			virtual void DrawCached(TraceView::BitmapCache& process, RECT rect, int offsetY, int textHeight, Font& processFont, RECT clippingRect, const Function<void(PaintContext& textCacheContext)>& func) = 0;
+			virtual void EndCached() {}
 
 			virtual POINT GetCursorClientPos() = 0;
 		};

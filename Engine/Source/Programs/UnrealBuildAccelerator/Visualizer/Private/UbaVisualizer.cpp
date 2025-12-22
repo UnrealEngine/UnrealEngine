@@ -1589,6 +1589,8 @@ namespace uba
 			context.SetFont(m_defaultFont);
 		}
 
+		context.EndCached();
+
 		if (true)
 		{
 			Font& activeFont = context.GetFont();
@@ -2937,6 +2939,12 @@ namespace uba
 		m_workIndex = res.workIndex;
 		m_hyperLinkSelected = res.hyperLink;
 		return true;
+	}
+
+	void Visualizer::UnselectAndRedraw()
+	{
+		if (Unselect() || m_config.showCursorLine)
+			Redraw(false);
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

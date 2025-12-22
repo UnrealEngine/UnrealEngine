@@ -551,12 +551,6 @@ namespace uba
 		CloseClipboard();
 	}
 
-	void VisualizerWin::UnselectAndRedraw()
-	{
-		if (Unselect() || m_config.showCursorLine)
-			Redraw(false);
-	}
-
 	bool VisualizerWin::UpdateSelection()
 	{
 		if (!m_mouseOverWindow || m_dragToScrollCounter > 0)

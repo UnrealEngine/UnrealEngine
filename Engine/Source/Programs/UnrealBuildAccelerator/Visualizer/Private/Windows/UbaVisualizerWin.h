@@ -31,7 +31,6 @@ namespace uba
 		virtual void FinishIncompatible() override;
 
 		void CopyTextToClipboard(const TString& str);
-		void UnselectAndRedraw();
 		virtual bool UpdateSelection() override;
 		virtual void UpdateScrollbars(bool redraw) override;
 		void ThreadLoop();
