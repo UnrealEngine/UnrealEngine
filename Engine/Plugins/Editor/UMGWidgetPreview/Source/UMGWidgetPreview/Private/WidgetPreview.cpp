@@ -115,6 +115,7 @@ const UWidgetPreview* FPreviewableWidgetVariant::AsWidgetPreview() const
 UWidgetPreview::UWidgetPreview(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, bShouldOverrideWidgetSize(false)
+	, bDefaultConstructViewmodels(false)
 {
 	OverriddenWidgetSize = FVector2D(100,100);
 }
@@ -403,6 +404,16 @@ void UWidgetPreview::SetOverriddenWidgetSize(FVector2D InWidgetSize)
 		OnWidgetChanged().Broadcast(EWidgetPreviewWidgetChangeType::Resized);
 	}
 	
+}
+
+bool UWidgetPreview::ShouldDefaultConstructViewmodels() const
+{
+	return bDefaultConstructViewmodels;
+}
+
+void UWidgetPreview::SetDefaultConstructViewmodels(bool bInDefaultConstruct)
+{
+	bDefaultConstructViewmodels = bInDefaultConstruct;
 }
 
 void UWidgetPreview::PostLoad()

@@ -120,6 +120,9 @@ public:
 	UE_API const FVector2D GetOverriddenWidgetSize() const;
 	UE_API void SetOverriddenWidgetSize(FVector2D InWidgetSize);
 
+	UE_API bool ShouldDefaultConstructViewmodels() const;
+	UE_API void SetDefaultConstructViewmodels(bool bInDefaultConstruct);
+
 protected:
 	UE_API virtual void PostLoad() override;
 
@@ -154,6 +157,10 @@ private:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category = "Widget", DisplayName = "Widget Size", meta = (AllowPrivateAccess = "true", EditCondition="bShouldOverrideWidgetSize"))
 	FVector2D OverriddenWidgetSize;
+
+	/** When this preview is opened in the previewer, automatically construct any missing viewmodels. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter = ShouldDefaultConstructViewmodels, Setter = SetDefaultConstructViewmodels, Category = "Widget", meta = (AllowPrivateAccess = "true"))
+	bool bDefaultConstructViewmodels;
 
 	UPROPERTY(DuplicateTransient)
 	TObjectPtr<UUserWidget> WidgetInstance;

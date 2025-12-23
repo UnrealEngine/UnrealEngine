@@ -2,6 +2,7 @@
 
 #include "Widgets/SMVVMPreviewSourcePanel.h"
 
+#include "Blueprint/UserWidget.h"
 #include "DesktopPlatformModule.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -125,13 +126,34 @@ namespace UE::MVVM::Private
 
 		if (TSharedPtr<UMGWidgetPreview::IWidgetPreviewToolkit> PreviewEditor = WeakPreviewEditor.Pin())
 		{
-			if (const UUserWidget* NewWidget = PreviewEditor->GetPreview() ? PreviewEditor->GetPreview()->GetWidgetInstance() : nullptr)
+			if (UUserWidget* NewWidget = PreviewEditor->GetPreview() ? PreviewEditor->GetPreview()->GetWidgetInstance() : nullptr)
 			{
 				if (UMVVMView* View = UMVVMSubsystem::GetViewFromUserWidget(NewWidget))
 				{
 					WeakView = View;
+
+					const bool bShouldDefaultConstructViewmodels = PreviewEditor->GetPreview()->ShouldDefaultConstructViewmodels();
+
 					for (const FMVVMView_Source& ViewSource : View->GetSources())
 					{
+						/**
+						 * If we don't have a viewmodel, create one now. 
+						 * If the Viewmodel creation mode is manual, global or resolver based the viewmodel won't exist in editor
+						 * but we still want to show something in the preview.
+						 */
+						if (bShouldDefaultConstructViewmodels && !ViewSource.Source)
+						{
+							const FMVVMViewClass_Source& ClassSource = View->GetViewClass()->GetSource(ViewSource.ClassKey);
+							
+							if (UClass* SourceClass = ClassSource.GetSourceClass())
+							{
+								if (UObject* NewSource = NewObject<UObject>(NewWidget, SourceClass, NAME_None, RF_Transient))
+								{
+									View->SetViewModelByClass(NewSource);
+								}
+							}
+						}
+
 						FName SourceName = View->GetViewClass()->GetSource(ViewSource.ClassKey).GetName();
 						SourceList.Emplace(MakeShared<Private::SPreviewSourceEntry>(ViewSource.Source, SourceName));
 					}
