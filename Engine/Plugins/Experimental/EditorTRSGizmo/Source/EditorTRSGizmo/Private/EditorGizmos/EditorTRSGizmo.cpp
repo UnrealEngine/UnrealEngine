@@ -3618,7 +3618,7 @@ void UEditorTRSGizmo::BeginTranslateDelta() const
 	UGizmoElementTranslateGroup::FDeltaParameters DeltaParameters;
 	DeltaParameters.Transform = CurrentTransform;
 	DeltaParameters.TransformLocation2D = InteractionScreenObjectPos2D;
-	DeltaParameters.AxisList = InteractionAxisList.GetValue() == EAxisList::Screen ? EAxisList::XYZ : InteractionAxisList.GetValue();
+	DeltaParameters.AxisList = GetInteractionAxisList() == EAxisList::Screen ? EAxisList::XYZ : GetInteractionAxisList();
 	DeltaParameters.bIsIndirectInteraction = bIndirectManipulation;
 	DeltaParameters.PlaneNormal = InteractionPlanarNormal;
 	DeltaParameters.CoordinateSystem = GetCoordinateSystem();
@@ -3636,7 +3636,7 @@ void UEditorTRSGizmo::UpdateTranslateDelta() const
 	UGizmoElementTranslateGroup::FDeltaParameters DeltaParameters;
 	DeltaParameters.Transform = GetActiveTransform();
 	DeltaParameters.TransformLocation2D = InteractionScreenCurrPos;
-	DeltaParameters.AxisList = InteractionAxisList.GetValue() == EAxisList::Screen ? EAxisList::XYZ : InteractionAxisList.GetValue();
+	DeltaParameters.AxisList = GetInteractionAxisList() == EAxisList::Screen ? EAxisList::XYZ : GetInteractionAxisList();
 	DeltaParameters.bIsIndirectInteraction = bIndirectManipulation;
 	DeltaParameters.PlaneNormal = InteractionPlanarNormal;
 	DeltaParameters.CoordinateSystem = GetCoordinateSystem();
@@ -3717,7 +3717,7 @@ void UEditorTRSGizmo::OnClickDragRotateAxisInternal(
 		Angle = PreviousAngle + FMath::FindDeltaAngleRadians(FMath::UnwindRadians(PreviousAngle), Angle);
 
 		DeltaAngle = FMath::FindDeltaAngleRadians(PreviousAngle, Angle);
-		SnapRotateAngleDelta(DeltaAngle, InteractionAxisList);
+		SnapRotateAngleDelta(DeltaAngle, GetInteractionAxisList());
 
 		// The delta as it applies, corrected for the XY vs. Z discrepancy
 		const double AppliedDeltaAngle = DeltaAngle * ClockwiseCorrectionSignForAxis;
@@ -3768,7 +3768,7 @@ void UEditorTRSGizmo::OnClickDragRotateAxisInternal(
 			HitAngle = PreviousAngle + FMath::FindDeltaAngleRadians(FMath::UnwindRadians(PreviousAngle), HitAngle);
 
 			double HitAngleDelta = FMath::FindDeltaAngleRadians(PreviousAngle, HitAngle);
-			SnapRotateAngleDelta(HitAngleDelta, InteractionAxisList);
+			SnapRotateAngleDelta(HitAngleDelta, GetInteractionAxisList());
 
 			// Reapply the (potentially) snapped delta angle
 			HitAngle = PreviousAngle + HitAngleDelta;
@@ -3925,7 +3925,7 @@ void UEditorTRSGizmo::BeginScaleDelta() const
 	DeltaParameters.Transform = CurrentTransform;
 	DeltaParameters.TransformLocation2D = InteractionScreenObjectPos2D;
 	DeltaParameters.DeltaScale = InteractionDelta;
-	DeltaParameters.AxisList = InteractionAxisList.GetValue() == EAxisList::Screen ? EAxisList::XYZ : InteractionAxisList.GetValue();
+	DeltaParameters.AxisList = GetInteractionAxisList() == EAxisList::Screen ? EAxisList::XYZ : GetInteractionAxisList();
 	DeltaParameters.bIsIndirectInteraction = bIndirectManipulation;
 	DeltaParameters.PlaneNormal = InteractionPlanarNormal;
 	DeltaParameters.CoordinateSystem = GetCoordinateSystem();
@@ -3950,7 +3950,7 @@ void UEditorTRSGizmo::UpdateScaleDelta(const FVector& InDeltaScale) const
 	DeltaParameters.Transform = GetActiveTransform();
 	DeltaParameters.TransformLocation2D = InteractionScreenObjectPos2D;
 	DeltaParameters.DeltaScale = InDeltaScale;
-	DeltaParameters.AxisList = InteractionAxisList.GetValue() == EAxisList::Screen ? EAxisList::XYZ : InteractionAxisList.GetValue();
+	DeltaParameters.AxisList = GetInteractionAxisList() == EAxisList::Screen ? EAxisList::XYZ : GetInteractionAxisList();
 	DeltaParameters.bIsIndirectInteraction = bIndirectManipulation;
 	DeltaParameters.PlaneNormal = InteractionPlanarNormal;
 	DeltaParameters.CoordinateSystem = GetCoordinateSystem();
@@ -4543,8 +4543,8 @@ void UEditorTRSGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 
 	// Interaction Plane
 	{
-		UE::Geometry::FFrame3d Plane = TranslateGroupElement->MakePlane(CurrentTransform, GizmoViewContext, GetCoordinateSystem(), InteractionAxisList);
-		if (IsAxisSingular(InteractionAxisList))
+		UE::Geometry::FFrame3d Plane = TranslateGroupElement->MakePlane(CurrentTransform, GizmoViewContext, GetCoordinateSystem(), GetInteractionAxisList());
+		if (IsAxisSingular(GetInteractionAxisList()))
 		{
 			Plane = ModifyPlaneForView(Plane, GizmoViewContext, NormalToRemove);
 		}
@@ -4823,15 +4823,15 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 			ZAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::ZAxisVector, CurrentTransform);
 		}
 
-		FVector Delta((InteractionAxisList == EAxisList::X) ? PixelToWorldRatio * FVector2D::DotProduct(XAxisDir, DragDir) : 0.0,
-					  (InteractionAxisList == EAxisList::Y) ? PixelToWorldRatio * FVector2D::DotProduct(YAxisDir, DragDir) : 0.0,
-					  (InteractionAxisList == EAxisList::Z) ? PixelToWorldRatio * FVector2D::DotProduct(ZAxisDir, DragDir) : 0.0);
+		FVector Delta((GetInteractionAxisList() == EAxisList::X) ? PixelToWorldRatio * FVector2D::DotProduct(XAxisDir, DragDir) : 0.0,
+					  (GetInteractionAxisList() == EAxisList::Y) ? PixelToWorldRatio * FVector2D::DotProduct(YAxisDir, DragDir) : 0.0,
+					  (GetInteractionAxisList() == EAxisList::Z) ? PixelToWorldRatio * FVector2D::DotProduct(ZAxisDir, DragDir) : 0.0);
 		Delta = CurrentRotation * Delta;
 
 		FTransform CurrentTransformCopy = GetActiveTransform();
 		CurrentTransformCopy.AddToTranslation(Delta);
 
-		SnapTranslate(Delta, InteractionAxisList, DragPos.WorldRay);
+		SnapTranslate(Delta, GetInteractionAxisList(), DragPos.WorldRay);
 
 		ApplyTranslateDelta(Delta);
 
@@ -4854,7 +4854,7 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 			FTransform CurrentTransformCopy = GetActiveTransform();
 			CurrentTransformCopy.AddToTranslation(Delta);
 
-			SnapTranslate(Delta, InteractionAxisList, DragPos.WorldRay);
+			SnapTranslate(Delta, GetInteractionAxisList(), DragPos.WorldRay);
 
 			const FTransform CameraTransform(GizmoViewContext->GetViewMatrix());
 			const FVector DeltaBeforeCameraMove = CameraTransform.InverseTransformPosition(Delta);
@@ -4934,7 +4934,7 @@ void UEditorTRSGizmo::OnClickDragTranslatePlanar(const FInputDeviceRay& DragPos)
 		FTransform CurrentTransformCopy = GetActiveTransform();
 		CurrentTransformCopy.AddToTranslation(Delta);
 
-		SnapTranslate(Delta, InteractionAxisList, DragPos.WorldRay);
+		SnapTranslate(Delta, GetInteractionAxisList(), DragPos.WorldRay);
 
 		const FTransform CameraTransform(GizmoViewContext->GetViewMatrix());
 		const FVector DeltaBeforeCameraMove = CameraTransform.InverseTransformPosition(Delta);
@@ -4994,7 +4994,7 @@ void UEditorTRSGizmo::OnClickPressScreenSpaceTranslate(const FInputDeviceRay& Pr
 	InteractionPlanarNormal = -GizmoViewContext->GetViewDirection();
 	InteractionPlanarAxisX = GizmoViewContext->GetViewUp();
 	InteractionPlanarAxisY = GizmoViewContext->GetViewRight();
-	InteractionAxisList = EAxisList::Screen;
+	SetInteractionAxisList(EAxisList::Screen);
 
 	if (TranslateGroupElement)
 	{
@@ -5073,7 +5073,7 @@ void UEditorTRSGizmo::OnClickPressRotateAxis(const FInputDeviceRay& InPressPos)
 
 	// initialize pull data
 	InteractionScreenAxisDirection = GetScreenRotateAxisDir2(InPressPos);
-	InteractionAxisList = EAxisList::FromAxis(Axis, AxisDisplayInfo::GetAxisDisplayCoordinateSystem());
+	SetInteractionAxisList(EAxisList::FromAxis(Axis, AxisDisplayInfo::GetAxisDisplayCoordinateSystem()));
 	ClockwiseCorrectionSignForAxis = UE::Editor::InteractiveToolsFramework::Internal::GetClockwiseAngleSignForAxis(Axis);
 	InteractionScreenStartPos = InteractionScreenCurrPos = InPressPos.ScreenPosition;
 	InteractionDelta = FVector::ZeroVector;
@@ -5116,7 +5116,7 @@ void UEditorTRSGizmo::OnClickPressRotateAxis(const FInputDeviceRay& InPressPos)
 
 void UEditorTRSGizmo::OnClickPressScaleXAxis(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::X;
+	SetInteractionAxisList(EAxisList::X);
 	InteractionAxisOrigin = CurrentTransform.GetLocation();
 	InteractionAxisDirection = GetWorldAxis(FVector::XAxisVector);
 	OnClickPressScale(PressPos);
@@ -5124,7 +5124,7 @@ void UEditorTRSGizmo::OnClickPressScaleXAxis(const FInputDeviceRay& PressPos)
 
 void UEditorTRSGizmo::OnClickPressScaleYAxis(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::Y;
+	SetInteractionAxisList(EAxisList::Y);
 	InteractionAxisOrigin = CurrentTransform.GetLocation();
 	InteractionAxisDirection = GetWorldAxis(FVector::YAxisVector);
 	OnClickPressScale(PressPos);
@@ -5132,7 +5132,7 @@ void UEditorTRSGizmo::OnClickPressScaleYAxis(const FInputDeviceRay& PressPos)
 
 void UEditorTRSGizmo::OnClickPressScaleZAxis(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::Z;
+	SetInteractionAxisList(EAxisList::Z);
 	InteractionAxisOrigin = CurrentTransform.GetLocation();
 	InteractionAxisDirection = GetWorldAxis(FVector::ZAxisVector);
 
@@ -5141,19 +5141,19 @@ void UEditorTRSGizmo::OnClickPressScaleZAxis(const FInputDeviceRay& PressPos)
 
 void UEditorTRSGizmo::OnClickPressScaleXYPlanar(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::XY;
+	SetInteractionAxisList(EAxisList::XY);
 	OnClickPressScale(PressPos);
 }
 
 void UEditorTRSGizmo::OnClickPressScaleYZPlanar(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::YZ;
+	SetInteractionAxisList(EAxisList::YZ);
 	OnClickPressScale(PressPos);
 }
 
 void UEditorTRSGizmo::OnClickPressScaleXZPlanar(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::XZ;
+	SetInteractionAxisList(EAxisList::XZ);
 	OnClickPressScale(PressPos);
 }
 
@@ -5177,9 +5177,9 @@ void UEditorTRSGizmo::OnClickPressScale(const FInputDeviceRay& PressPos)
 	FVector2D ScreenAxisDirection = FVector2D::ZeroVector;
 	FVector AxisDirection = FVector::ZeroVector;
 
-	const bool bEnableX = static_cast<uint8>(InteractionAxisList) & static_cast<uint8>(EAxisList::X);
-	const bool bEnableY = static_cast<uint8>(InteractionAxisList) & static_cast<uint8>(EAxisList::Y);
-	const bool bEnableZ = static_cast<uint8>(InteractionAxisList) & static_cast<uint8>(EAxisList::Z);
+	const bool bEnableX = static_cast<uint8>(GetInteractionAxisList()) & static_cast<uint8>(EAxisList::X);
+	const bool bEnableY = static_cast<uint8>(GetInteractionAxisList()) & static_cast<uint8>(EAxisList::Y);
+	const bool bEnableZ = static_cast<uint8>(GetInteractionAxisList()) & static_cast<uint8>(EAxisList::Z);
 	const bool bEnableAll = bEnableX && bEnableY && bEnableZ;
 
 	if (bEnableAll)
@@ -5189,19 +5189,19 @@ void UEditorTRSGizmo::OnClickPressScale(const FInputDeviceRay& PressPos)
 	}
 	else
 	{
-		if (InteractionAxisList & EAxisList::X)
+		if (GetInteractionAxisList() & EAxisList::X)
 		{
 			ScreenAxisDirection += GetScreenProjectedAxis(GizmoViewContext, FVector::XAxisVector, CurrentTransform);
 			AxisDirection += GetWorldAxis(FVector::XAxisVector);
 		}
 
-		if (InteractionAxisList & EAxisList::Y)
+		if (GetInteractionAxisList() & EAxisList::Y)
 		{
 			ScreenAxisDirection += GetScreenProjectedAxis(GizmoViewContext, FVector::YAxisVector, CurrentTransform);
 			AxisDirection += GetWorldAxis(FVector::YAxisVector);
 		}
 
-		if (InteractionAxisList & EAxisList::Z)
+		if (GetInteractionAxisList() & EAxisList::Z)
 		{
 			ScreenAxisDirection += GetScreenProjectedAxis(GizmoViewContext, FVector::ZAxisVector, CurrentTransform);
 			AxisDirection += GetWorldAxis(FVector::ZAxisVector);
@@ -5223,8 +5223,8 @@ void UEditorTRSGizmo::OnClickPressScale(const FInputDeviceRay& PressPos)
 
 	// Interaction Plane
 	{
-		UE::Geometry::FFrame3d Plane = ScaleGroupElement->MakePlane(CurrentTransform, GizmoViewContext, GetCoordinateSystem(), InteractionAxisList);
-		if (IsAxisSingular(InteractionAxisList))
+		UE::Geometry::FFrame3d Plane = ScaleGroupElement->MakePlane(CurrentTransform, GizmoViewContext, GetCoordinateSystem(), GetInteractionAxisList());
+		if (IsAxisSingular(GetInteractionAxisList()))
 		{
 			Plane = ModifyPlaneForView(Plane, GizmoViewContext, NormalToRemove);
 		}
@@ -5424,7 +5424,7 @@ void UEditorTRSGizmo::OnClickDragScale(const FInputDeviceRay& DragPos)
 	}
 
 	FVector ScaleDelta = FVector::ZeroVector;
-	FVector AxisMultiplier = UE::Editor::GizmoMath::GetAxisMultiplier(InteractionAxisList);
+	FVector AxisMultiplier = UE::Editor::GizmoMath::GetAxisMultiplier(GetInteractionAxisList());
 
 	double ScaleSign = InteractionStartSign;
 
@@ -5434,7 +5434,7 @@ void UEditorTRSGizmo::OnClickDragScale(const FInputDeviceRay& DragPos)
 	ScaleDelta = RadialDeltaFromStart * AxisMultiplier;
 	FVector PreSnapScaleDelta = ScaleDelta;
 
-	SnapScaleDelta(ScaleDelta, InteractionAxisList);
+	SnapScaleDelta(ScaleDelta, GetInteractionAxisList());
 
 	const FVector PreviousAppliedDeltaScale = InteractionDelta;
 	InteractionDelta = ScaleDelta;
@@ -5563,9 +5563,9 @@ FVector UEditorTRSGizmo::ComputeScaleDelta(const FVector2D& InStartPos, const FV
 	const double ScaleDelta = FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir);
 
 	const FVector Scale(
-		(InteractionAxisList & EAxisList::X) ? ScaleDelta : 0.0f,
-		(InteractionAxisList & EAxisList::Y) ? ScaleDelta : 0.0f,
-		(InteractionAxisList & EAxisList::Z) ? ScaleDelta : 0.0f);
+		(GetInteractionAxisList() & EAxisList::X) ? ScaleDelta : 0.0f,
+		(GetInteractionAxisList() & EAxisList::Y) ? ScaleDelta : 0.0f,
+		(GetInteractionAxisList() & EAxisList::Z) ? ScaleDelta : 0.0f);
 
 	const FVector::FReal ScaleMax = Scale.GetMax();
 	const FVector::FReal ScaleMin = Scale.GetMin();
@@ -5612,7 +5612,7 @@ void UEditorTRSGizmo::ModifyScaleDeltaForScaleType(const EGizmoTransformScaleTyp
 			const FVector OriginalScaleSign = OriginalScale.GetSignVector();
 
 			int8 UniformSign = 1;
-			if (!UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::GetEffectiveSignForAxisList(InteractionAxisList, OriginalScaleSign, UniformSign))
+			if (!UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::GetEffectiveSignForAxisList(GetInteractionAxisList(), OriginalScaleSign, UniformSign))
 			{
 				ScaleSignModifier = OriginalScaleSign;
 			}
@@ -5661,7 +5661,7 @@ void UEditorTRSGizmo::ApplyScaleDelta(const FVector& InScaleDelta)
 
 	if (UEditorTransformProxy* EditorTransformProxy = Cast<UEditorTransformProxy>(ActiveTarget))
 	{
-		EditorTransformProxy->InputScaleDelta(InScaleDelta, InteractionAxisList);
+		EditorTransformProxy->InputScaleDelta(InScaleDelta, GetInteractionAxisList());
 
 		// Pull the scale directly from the transformed proxy.
 		// The actual applied scale can be post-processed, making the delta not match the actual result.
@@ -5785,7 +5785,7 @@ void UEditorTRSGizmo::OnClickDragRotateAxis(const FInputDeviceRay& InDragPos)
 {
 	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragRotateAxisName);
 
-	UGizmoElementRotateAxis* Element = RotateAxisSetElement->GetAxisElement(EAxis::FromAxisList(InteractionAxisList));
+	UGizmoElementRotateAxis* Element = RotateAxisSetElement->GetAxisElement(EAxis::FromAxisList(GetInteractionAxisList()));
 
 	OnClickDragRotateAxisInternal(
 		InDragPos,
@@ -5889,7 +5889,7 @@ void UEditorTRSGizmo::OnClickPressGimbalRotateAxis(const FInputDeviceRay& InPres
 	// initialize pull data
 	InteractionScreenAxisDirection = GetScreenGimbalRotateAxisDir2(InPressPos);
 	InteractionAxisDirection = GetGimbalRotationAxis(RotateID);
-	InteractionAxisList = EAxisList::FromAxis(Axis, AxisDisplayInfo::GetAxisDisplayCoordinateSystem());
+	SetInteractionAxisList(EAxisList::FromAxis(Axis, AxisDisplayInfo::GetAxisDisplayCoordinateSystem()));
 	ClockwiseCorrectionSignForAxis = UE::Editor::InteractiveToolsFramework::Internal::GetClockwiseAngleSignForAxis(Axis);
 	InteractionScreenStartPos = InteractionScreenCurrPos = InPressPos.ScreenPosition;
 	InteractionDelta = FVector::ZeroVector;
@@ -5926,7 +5926,7 @@ void UEditorTRSGizmo::OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragP
 {
 	Profiler->BeginScoped(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::DragGimbalRotateAxisName);
 
-	UGizmoElementRotateAxis* Element = RotateGimbalElement->GetAxisElement<UGizmoElementRotateAxis>(EAxis::FromAxisList(InteractionAxisList));
+	UGizmoElementRotateAxis* Element = RotateGimbalElement->GetAxisElement<UGizmoElementRotateAxis>(EAxis::FromAxisList(GetInteractionAxisList()));
 
 	OnClickDragRotateAxisInternal(
 		InDragPos,
@@ -5939,9 +5939,9 @@ void UEditorTRSGizmo::OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragP
 		{
 			const double DeltaAngle = FMath::RadiansToDegrees(InDeltaAngle) * InAngleSign;
 			const FVector DeltaRot(
-				InteractionAxisList == EAxisList::X ? DeltaAngle : 0.0,
-				InteractionAxisList == EAxisList::Y ? DeltaAngle : 0.0,
-				InteractionAxisList == EAxisList::Z ? DeltaAngle : 0.0);
+				GetInteractionAxisList() == EAxisList::X ? DeltaAngle : 0.0,
+				GetInteractionAxisList() == EAxisList::Y ? DeltaAngle : 0.0,
+				GetInteractionAxisList() == EAxisList::Z ? DeltaAngle : 0.0);
 
 			// @note: Using UE handyness false here because we've already accounted for it with ClockwiseCorrectionSignForAxis
 			constexpr bool bUseUEHandyness = false;
@@ -5973,9 +5973,9 @@ FQuat UEditorTRSGizmo::ComputeGimbalRotateDelta2(const FVector2D& InStartPos, co
 
 	const double Delta = FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir) * Interaction.RotateInteraction.PullMultiplier * InAngleSign;
 	const FVector DeltaRot(
-			InteractionAxisList == EAxisList::X ? Delta : 0.0,
-			InteractionAxisList == EAxisList::Y ? Delta : 0.0,
-			InteractionAxisList == EAxisList::Z ? Delta : 0.0);
+			GetInteractionAxisList() == EAxisList::X ? Delta : 0.0,
+			GetInteractionAxisList() == EAxisList::Y ? Delta : 0.0,
+			GetInteractionAxisList() == EAxisList::Z ? Delta : 0.0);
 
 	// @note: Using UE handyness flips the X and Y axis, but we do the opposite with ClockwiseCorrectionSignForAxis before it's applied here.
 	// Instead, we don't use UE handyness - we invert the entire input rotation
@@ -6042,7 +6042,7 @@ void UEditorTRSGizmo::OnClickPressScreenSpaceRotate(const FInputDeviceRay& InPre
 {
 	check(GizmoViewContext);
 
-	InteractionAxisList = EAxisList::Screen;
+	SetInteractionAxisList(EAxisList::Screen);
 
 	// Interaction Plane
 	if (const UGizmoElementRotateAxis* Element = RotateScreenSpaceElement2)
@@ -6310,7 +6310,7 @@ void UEditorTRSGizmo::OnClickPressArcBallRotate(const FInputDeviceRay& PressPos)
 	InteractionPlanarNormal = -GizmoViewContext->GetViewDirection();
 	InteractionPlanarAxisX = GizmoViewContext->GetViewUp();
 	InteractionPlanarAxisY = GizmoViewContext->GetViewRight();
-	InteractionAxisList = EAxisList::XYZ;
+	SetInteractionAxisList(EAxisList::XYZ);
 
 	auto NeedsInteraction = [&]()
 	{
@@ -6388,7 +6388,7 @@ void UEditorTRSGizmo::OnClickDragArcBallRotate(const FInputDeviceRay& DragPos)
 	FQuat DeltaRot = (FinalRotation * InvCurrentRot).GetNormalized();
 	if (!DeltaRot.IsIdentity())
 	{
-		SnapRotateDelta(DeltaRot, InteractionAxisList);
+		SnapRotateDelta(DeltaRot, GetInteractionAxisList());
 		ApplyRotateDelta(DeltaRot);
 		CurrentRotation = DeltaRot * CurrentRotation;
 	}

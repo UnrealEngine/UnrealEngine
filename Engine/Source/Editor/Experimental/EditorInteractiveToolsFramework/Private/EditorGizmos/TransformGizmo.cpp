@@ -663,6 +663,20 @@ void UTransformGizmo::SetModeLastHitPart(const EGizmoTransformMode InMode, const
 	}
 }
 
+EAxisList::Type UTransformGizmo::GetInteractionAxisList() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return InteractionAxisList;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void UTransformGizmo::SetInteractionAxisList(const EAxisList::Type InAxisList)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	InteractionAxisList = InAxisList;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 ETransformGizmoPartIdentifier UTransformGizmo::GetCurrentModeLastHitPart() const
 {
 	auto GetTransformMode = [&]()
@@ -2245,7 +2259,7 @@ void UTransformGizmo::OnClickPressTranslateXAxis(const FInputDeviceRay& PressPos
 {
 	InteractionAxisOrigin = CurrentTransform.GetLocation();
 	InteractionAxisDirection = GetWorldAxis(FVector::XAxisVector);
-	InteractionAxisList = EAxisList::X;
+	SetInteractionAxisList(EAxisList::X);
 	OnClickPressAxis(PressPos);
 }
 
@@ -2253,7 +2267,7 @@ void UTransformGizmo::OnClickPressTranslateYAxis(const FInputDeviceRay& PressPos
 {
 	InteractionAxisOrigin = CurrentTransform.GetLocation();
 	InteractionAxisDirection = GetWorldAxis(FVector::YAxisVector);
-	InteractionAxisList = EAxisList::Y;
+	SetInteractionAxisList(EAxisList::Y);
 	OnClickPressAxis(PressPos);
 }
 
@@ -2261,7 +2275,7 @@ void UTransformGizmo::OnClickPressTranslateZAxis(const FInputDeviceRay& PressPos
 {
 	InteractionAxisOrigin = CurrentTransform.GetLocation();
 	InteractionAxisDirection = GetWorldAxis(FVector::ZAxisVector);
-	InteractionAxisList = EAxisList::Z;
+	SetInteractionAxisList(EAxisList::Z);
 	OnClickPressAxis(PressPos);
 }
 
@@ -2346,7 +2360,7 @@ void UTransformGizmo::SnapTranslateDelta(FVector& InOutWorldDelta) const
 		FSceneSnapQueryRequest SnapRequest;
 		SnapRequest.RequestCoordinateSpace = QueriesAPI->GetCurrentCoordinateSystem();
 		SnapRequest.RequestType = ESceneSnapQueryType::Position;
-		SnapRequest.AxisList = InteractionAxisList;
+		SnapRequest.AxisList = GetInteractionAxisList();
 
 		FVector PositionToSnap = InOutWorldDelta;
 		if (SnapRequest.RequestCoordinateSpace == EToolContextCoordinateSystem::Local)
@@ -2397,7 +2411,7 @@ void UTransformGizmo::SnapRotateDelta(FQuat& InOutWorldDelta) const
 		FSceneSnapQueryRequest SnapRequest;
 		SnapRequest.RequestCoordinateSpace = QueriesAPI->GetCurrentCoordinateSystem();
 		SnapRequest.RequestType = ESceneSnapQueryType::Rotation;
-		SnapRequest.AxisList = InteractionAxisList;
+		SnapRequest.AxisList = GetInteractionAxisList();
 		SnapRequest.DeltaRotation = InOutWorldDelta;
 
 		TArray<FSceneSnapQueryResult> SnapResults;
@@ -2429,7 +2443,7 @@ void UTransformGizmo::SnapRotateAngleDelta(double& InOutAngleDelta) const
 		FSceneSnapQueryRequest SnapRequest;
 		SnapRequest.RequestCoordinateSpace = QueriesAPI->GetCurrentCoordinateSystem();
 		SnapRequest.RequestType = ESceneSnapQueryType::RotationAngle;
-		SnapRequest.AxisList = InteractionAxisList;
+		SnapRequest.AxisList = GetInteractionAxisList();
 		SnapRequest.RotationAngle = InOutAngleDelta;
 
 		TArray<FSceneSnapQueryResult> SnapResults;
@@ -2463,7 +2477,7 @@ void UTransformGizmo::SnapScaleDelta(FVector& InOutLocalScaleDelta) const
 		// Scale should always be in local space
 		SnapRequest.RequestCoordinateSpace = EToolContextCoordinateSystem::Local;
 		SnapRequest.RequestType = ESceneSnapQueryType::Scale;
-		SnapRequest.AxisList = InteractionAxisList;
+		SnapRequest.AxisList = GetInteractionAxisList();
 		SnapRequest.Scale = InOutLocalScaleDelta;
 
 		TArray<FSceneSnapQueryResult> SnapResults;
@@ -2488,10 +2502,11 @@ void UTransformGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 		const FVector2D ZAxisDir = GetScreenProjectedAxis(GizmoViewContext, FVector::ZAxisVector, CurrentTransform);
 
 		const float PixelToWorldRatio = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, CurrentTransform.GetLocation(), true);
-		
-		FVector Delta((InteractionAxisList == EAxisList::X) ? PixelToWorldRatio * FVector2D::DotProduct(XAxisDir, DragDir) : 0.0,
-					  (InteractionAxisList == EAxisList::Y) ? PixelToWorldRatio * FVector2D::DotProduct(YAxisDir, DragDir) : 0.0,
-					  (InteractionAxisList == EAxisList::Z) ? PixelToWorldRatio * FVector2D::DotProduct(ZAxisDir, DragDir) : 0.0);
+
+		const EAxisList::Type AxisList = GetInteractionAxisList();
+		FVector Delta((AxisList == EAxisList::X) ? PixelToWorldRatio * FVector2D::DotProduct(XAxisDir, DragDir) : 0.0,
+					  (AxisList == EAxisList::Y) ? PixelToWorldRatio * FVector2D::DotProduct(YAxisDir, DragDir) : 0.0,
+					  (AxisList == EAxisList::Z) ? PixelToWorldRatio * FVector2D::DotProduct(ZAxisDir, DragDir) : 0.0);
 		Delta = CurrentRotation * Delta;
 		
 		ApplyTranslateDelta(Delta);
@@ -2536,7 +2551,7 @@ void UTransformGizmo::OnClickPressTranslateXYPlanar(const FInputDeviceRay& Press
 	InteractionPlanarNormal = GetWorldAxis(FVector::ZAxisVector);
 	InteractionPlanarAxisX = GetWorldAxis(FVector::XAxisVector);
 	InteractionPlanarAxisY = GetWorldAxis(FVector::YAxisVector);
-	InteractionAxisList = EAxisList::XY;
+	SetInteractionAxisList(EAxisList::XY);
 	OnClickPressTranslatePlanar(PressPos);
 }
 
@@ -2546,7 +2561,7 @@ void UTransformGizmo::OnClickPressTranslateYZPlanar(const FInputDeviceRay& Press
 	InteractionPlanarNormal = GetWorldAxis(FVector::XAxisVector);
 	InteractionPlanarAxisX = GetWorldAxis(FVector::YAxisVector);
 	InteractionPlanarAxisY = GetWorldAxis(FVector::ZAxisVector);
-	InteractionAxisList = EAxisList::YZ;
+	SetInteractionAxisList(EAxisList::YZ);
 	OnClickPressTranslatePlanar(PressPos);
 }
 
@@ -2556,7 +2571,7 @@ void UTransformGizmo::OnClickPressTranslateXZPlanar(const FInputDeviceRay& Press
 	InteractionPlanarNormal = GetWorldAxis(FVector::YAxisVector);
 	InteractionPlanarAxisX = GetWorldAxis(FVector::ZAxisVector);
 	InteractionPlanarAxisY = GetWorldAxis(FVector::XAxisVector);
-	InteractionAxisList = EAxisList::XZ;
+	SetInteractionAxisList(EAxisList::XZ);
 	OnClickPressTranslatePlanar(PressPos);
 }
 
@@ -2630,7 +2645,7 @@ void UTransformGizmo::OnClickPressScreenSpaceTranslate(const FInputDeviceRay& Pr
 	InteractionPlanarNormal = -GizmoViewContext->GetViewDirection();
 	InteractionPlanarAxisX = GizmoViewContext->GetViewUp();
 	InteractionPlanarAxisY = GizmoViewContext->GetViewRight();
-	InteractionAxisList = EAxisList::Screen;
+	SetInteractionAxisList(EAxisList::Screen);
 	OnClickPressPlanar(PressPos);
 }
 
@@ -2646,43 +2661,43 @@ void UTransformGizmo::OnClickReleaseScreenSpaceTranslate(const FInputDeviceRay& 
 
 void UTransformGizmo::OnClickPressScaleXAxis(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::X;
+	SetInteractionAxisList(EAxisList::X);
 	OnClickPressScale(PressPos);
 }
 
 void UTransformGizmo::OnClickPressScaleYAxis(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::Y;
+	SetInteractionAxisList(EAxisList::Y);
 	OnClickPressScale(PressPos);
 }
 
 void UTransformGizmo::OnClickPressScaleZAxis(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::Z;
+	SetInteractionAxisList(EAxisList::Z);
 	OnClickPressScale(PressPos);
 }
 
 void UTransformGizmo::OnClickPressScaleXYPlanar(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::XY;
+	SetInteractionAxisList(EAxisList::XY);
 	OnClickPressScale(PressPos);
 }
 
 void UTransformGizmo::OnClickPressScaleYZPlanar(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::YZ;
+	SetInteractionAxisList(EAxisList::YZ);
 	OnClickPressScale(PressPos);
 }
 
 void UTransformGizmo::OnClickPressScaleXZPlanar(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::XZ;
+	SetInteractionAxisList(EAxisList::XZ);
 	OnClickPressScale(PressPos);
 }
 
 void UTransformGizmo::OnClickPressScaleXYZ(const FInputDeviceRay& PressPos)
 {
-	InteractionAxisList = EAxisList::XYZ;
+	SetInteractionAxisList(EAxisList::XYZ);
 	OnClickPressScale(PressPos);
 }
 
@@ -2690,15 +2705,16 @@ void UTransformGizmo::OnClickPressScale(const FInputDeviceRay& PressPos)
 {
 	FVector2D AxisDir(0.0, 0.0);
 
-	if (InteractionAxisList & EAxisList::X)
+	const EAxisList::Type AxisList = GetInteractionAxisList();
+	if (AxisList & EAxisList::X)
 	{
 		AxisDir += GetScreenProjectedAxis(GizmoViewContext, FVector::XAxisVector, CurrentTransform);
 	}
-	if (InteractionAxisList & EAxisList::Y)
+	if (AxisList & EAxisList::Y)
 	{
 		AxisDir += GetScreenProjectedAxis(GizmoViewContext, FVector::YAxisVector, CurrentTransform);
 	}
-	if (InteractionAxisList & EAxisList::Z)
+	if (AxisList & EAxisList::Z)
 	{
 		AxisDir += GetScreenProjectedAxis(GizmoViewContext, FVector::ZAxisVector, CurrentTransform);
 	}
@@ -2808,10 +2824,11 @@ FVector UTransformGizmo::ComputeScaleDelta(const FVector2D& InStartPos, const FV
 	const FVector2D DragDir = InEndPos - InStartPos;
 	const double ScaleDelta = FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir);
 
+	const EAxisList::Type AxisList = GetInteractionAxisList();
 	const FVector Scale(
-		(InteractionAxisList & EAxisList::X) ? ScaleDelta : 0.0f,
-		(InteractionAxisList & EAxisList::Y) ? ScaleDelta : 0.0f,
-		(InteractionAxisList & EAxisList::Z) ? ScaleDelta : 0.0f);
+		(AxisList & EAxisList::X) ? ScaleDelta : 0.0f,
+		(AxisList & EAxisList::Y) ? ScaleDelta : 0.0f,
+		(AxisList & EAxisList::Z) ? ScaleDelta : 0.0f);
 
 	const FVector::FReal ScaleMax = Scale.GetMax();
 	const FVector::FReal ScaleMin = Scale.GetMin();
@@ -2891,7 +2908,7 @@ void UTransformGizmo::OnClickPressRotateAxis(const FInputDeviceRay& InPressPos)
 	
 	// initialize pull data
 	InteractionScreenAxisDirection = GetScreenRotateAxisDir(InPressPos);
-	InteractionAxisList = AxisList[RotateID];
+	SetInteractionAxisList(AxisList[RotateID]);
 	InteractionScreenStartPos = InteractionScreenCurrPos = InPressPos.ScreenPosition;
 	RotateMode = EAxisRotateMode::Pull;
 
@@ -3146,10 +3163,11 @@ double UTransformGizmo::ComputeAxisRotateDeltaAngle(const FVector2D& InStartPos,
 
 FQuat UTransformGizmo::ComputeAxisRotateDelta(const double& InDeltaAngle)
 {
+	const EAxisList::Type AxisList = GetInteractionAxisList();
 	FRotator DeltaRot(
-		InteractionAxisList == EAxisList::Y ? InDeltaAngle : 0.0,
-		InteractionAxisList == EAxisList::Z ? InDeltaAngle : 0.0,
-		InteractionAxisList == EAxisList::X ? InDeltaAngle : 0.0);
+		AxisList == EAxisList::Y ? InDeltaAngle : 0.0,
+		AxisList == EAxisList::Z ? InDeltaAngle : 0.0,
+		AxisList == EAxisList::X ? InDeltaAngle : 0.0);
 
 	auto GetCoordinateSystem = [&]()
 	{
@@ -3191,10 +3209,12 @@ FQuat UTransformGizmo::ComputeGimbalRotateDelta(const FVector2D& InStartPos, con
 	DragDir -= DragDirToRemove;
 
 	const double Delta = FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir) * 0.25;
+	
+	const EAxisList::Type AxisList = GetInteractionAxisList();
 	const FVector DeltaRot(
-	 	   InteractionAxisList == EAxisList::X ? Delta : 0.0,
-	 	   InteractionAxisList == EAxisList::Y ? Delta : 0.0,
-	 	   InteractionAxisList == EAxisList::Z ? Delta : 0.0);
+	 	   AxisList == EAxisList::X ? Delta : 0.0,
+	 	   AxisList == EAxisList::Y ? Delta : 0.0,
+	 	   AxisList == EAxisList::Z ? Delta : 0.0);
 	
 	static constexpr bool bUseUEHandyness = true;
 	return AnimationCore::QuatFromEuler(DeltaRot, GetRotationContext().RotationOrder, bUseUEHandyness);
@@ -3228,7 +3248,7 @@ void UTransformGizmo::OnClickPressGimbalRotateAxis(const FInputDeviceRay& InPres
 	// initialize pull data
 	InteractionScreenAxisDirection = GetScreenGimbalRotateAxisDir(InPressPos);
 	InteractionAxisDirection = GetGimbalRotationAxis(RotateID);
-	InteractionAxisList = AxisList[RotateID];
+	SetInteractionAxisList(AxisList[RotateID]);
 	InteractionScreenStartPos = InteractionScreenCurrPos = InPressPos.ScreenPosition;
 	RotateMode = EAxisRotateMode::Pull;
 	
@@ -3308,10 +3328,12 @@ void UTransformGizmo::OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragP
 				HitAngle = InteractionCurrAngle + HitAngleDelta;
 
 				const double DeltaAngle = FMath::RadiansToDegrees(InteractionCurrAngle - HitAngle);
+
+				const EAxisList::Type AxisList = GetInteractionAxisList();
 				const FVector DeltaRot(
-					InteractionAxisList == EAxisList::X ? DeltaAngle : 0.0,
-					InteractionAxisList == EAxisList::Y ? DeltaAngle : 0.0,
-					InteractionAxisList == EAxisList::Z ? DeltaAngle : 0.0);
+					AxisList == EAxisList::X ? DeltaAngle : 0.0,
+					AxisList == EAxisList::Y ? DeltaAngle : 0.0,
+					AxisList == EAxisList::Z ? DeltaAngle : 0.0);
 	
 				static constexpr bool bUseUEHandyness = true;
 				const FQuat Delta = AnimationCore::QuatFromEuler(DeltaRot, GetRotationContext().RotationOrder, bUseUEHandyness);
@@ -3343,7 +3365,7 @@ void UTransformGizmo::OnClickPressScreenSpaceRotate(const FInputDeviceRay& InPre
 	InteractionPlanarNormal = -GizmoViewContext->GetViewDirection();
 	InteractionPlanarAxisX = GizmoViewContext->GetViewUp();
 	InteractionPlanarAxisY = GizmoViewContext->GetViewRight();
-	InteractionAxisList = EAxisList::Screen;
+	SetInteractionAxisList(EAxisList::Screen);
 
 	bTrySwitchingToNormalPull = false;
 	bInInteraction = false;
@@ -3534,7 +3556,7 @@ void UTransformGizmo::OnClickPressArcBallRotate(const FInputDeviceRay& PressPos)
 	InteractionPlanarNormal = -GizmoViewContext->GetViewDirection();
 	InteractionPlanarAxisX = GizmoViewContext->GetViewUp();
 	InteractionPlanarAxisY = GizmoViewContext->GetViewRight();
-	InteractionAxisList = EAxisList::XYZ;
+	SetInteractionAxisList(EAxisList::XYZ);
 
 	auto NeedsInteraction = [&]()
 	{

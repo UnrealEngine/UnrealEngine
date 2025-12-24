@@ -993,14 +993,18 @@ protected:
 	
 	UE_API ETransformGizmoPartIdentifier GetCurrentModeLastHitPart() const;
 	UE_API void SetModeLastHitPart(const EGizmoTransformMode InMode, const ETransformGizmoPartIdentifier InIdentifier);
-	
+
+	UE_API EAxisList::Type GetInteractionAxisList() const;
+	UE_API virtual void SetInteractionAxisList(const EAxisList::Type InAxisList);
+
 	//
 	// The values below are used in the context of a single click-drag interaction, ie if bInInteraction = true
 	// They otherwise should be considered uninitialized
 	//
 
+	UE_DEPRECATED(5.8, "Direct access to InteractionAxisList is deprecated. Please use the getter/setter.")
 	/** Active axis type (only valid between state target BeginModify/EndModify) */
-	UPROPERTY()
+	UPROPERTY(Getter, Setter)
 	TEnumAsByte<EAxisList::Type> InteractionAxisList;
 
 	/** Active world space axis origin (only valid between state target BeginModify/EndModify) */

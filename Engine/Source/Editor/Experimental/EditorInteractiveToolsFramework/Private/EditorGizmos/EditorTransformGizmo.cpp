@@ -54,7 +54,7 @@ void UEditorTransformGizmo::ApplyTranslateDelta(const FVector& InTranslateDelta)
 
 	if (UEditorTransformProxy* EditorTransformProxy = Cast<UEditorTransformProxy>(ActiveTarget))
 	{
-		EditorTransformProxy->InputTranslateDelta(InTranslateDelta, InteractionAxisList);
+		EditorTransformProxy->InputTranslateDelta(InTranslateDelta, GetInteractionAxisList());
 
 		// Update the cached current transform
 		CurrentTransform.AddToTranslation(InTranslateDelta);
@@ -76,7 +76,7 @@ void UEditorTransformGizmo::ApplyRotateDelta(const FQuat& InRotateDelta)
 		FQuat NewRotation = InRotateDelta * CurrentTransform.GetRotation();
 		CurrentTransform.SetRotation(NewRotation);
 
-		EditorTransformProxy->InputRotateDelta(InRotateDelta.Rotator(), InteractionAxisList);
+		EditorTransformProxy->InputRotateDelta(InRotateDelta.Rotator(), GetInteractionAxisList());
 	}
 	else
 	{
@@ -92,7 +92,7 @@ void UEditorTransformGizmo::ApplyScaleDelta(const FVector& InScaleDelta)
 	{
 		FVector StartScale = CurrentTransform.GetScale3D();
 
-		EditorTransformProxy->InputScaleDelta(InScaleDelta, InteractionAxisList);
+		EditorTransformProxy->InputScaleDelta(InScaleDelta, GetInteractionAxisList());
 
 		// Update the cached current transform
 		FVector NewScale = StartScale + InScaleDelta;
