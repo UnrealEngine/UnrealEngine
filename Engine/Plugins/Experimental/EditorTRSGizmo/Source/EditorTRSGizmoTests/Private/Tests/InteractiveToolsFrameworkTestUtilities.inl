@@ -12,6 +12,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
+#include "MessageLogModule.h"
 #include "UnrealClient.h"
 
 namespace UE::Editor::InteractiveToolsFramework::Tests
@@ -92,6 +93,10 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 				SharedEnvironment->EditorProvider->TopLevelWindow->Resize(SharedEnvironment->WindowSize);
 			}
 
+			// Restore MessageLog displayability
+			FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>(TEXT("MessageLog"));
+			MessageLogModule.EnableMessageLogDisplay(true);
+
 			SharedEnvironment.Reset();
 		}
 
@@ -161,6 +166,10 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 						SharedEnvironment->SecondaryWindows.Emplace(Window);
 					}
 				}
+
+				// Prevent MessageLog popup/focus stealing
+				FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>(TEXT("MessageLog"));;
+				MessageLogModule.EnableMessageLogDisplay(false);
 			}
 		}
 

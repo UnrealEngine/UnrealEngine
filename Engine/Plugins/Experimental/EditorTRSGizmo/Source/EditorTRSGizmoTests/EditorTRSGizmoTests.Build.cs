@@ -21,6 +21,7 @@ public class EditorTRSGizmoTests : ModuleRules
                 "InputCore",
                 "InteractiveToolsFramework",
                 "Json",
+                "MessageLog",
                 "Networking",
                 "Slate",
                 "SlateCore",
