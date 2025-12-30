@@ -1236,6 +1236,7 @@ namespace uba
 
 					StorageProxyCreateInfo proxyInfo { *proxyServer, *client, storageServerUid, TC("Wooohoo"), storageClient };
 					proxyInfo.useLocalStorage = proxyUseLocalStorage;
+					proxyInfo.Apply(config);
 
 					storageProxy = new StorageProxy(proxyInfo);
 
