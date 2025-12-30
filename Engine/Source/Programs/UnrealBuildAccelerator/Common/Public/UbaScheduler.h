@@ -135,12 +135,12 @@ namespace uba
 		void ProcessExited(ExitProcessInfo* info, const ProcessHandle& handle);
 		bool CanRun();
 		u32 PopCache();
-		u32 PopProcess(bool isLocal, RunStatus& outPrevStatus);
+		u32 PopProcess(bool isLocal, RunStatus& outPrevStatus, bool forReuse);
 		bool RunCacheQuery();
 		bool RunQueuedProcess(bool isLocal);
 		bool RaceRemoteProcess();
 		bool HandleReuseMessage(Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode);
-		void ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache);
+		void ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache, bool forReuse);
 		void SkipProcess(ProcessStartInfo2& info);
 		void UpdateStatusHitMissCount();
 		void UpdateQueueCounter(int offset);
