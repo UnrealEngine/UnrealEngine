@@ -2610,9 +2610,9 @@ namespace uba
 		u64 count = m_independentMappingActive;
 		str.Appendf(TC("Active: %llu, Created: %llu"), count, created);
 		m_trace.StatusUpdate(40, 7, str, LogEntryType_Info);
+		#endif
 
 		m_storage.TraceUpdate(m_trace, 300);
-		#endif
 	}
 
 	void SessionServer::WriteRemoteEnvironmentVariables(BinaryWriter& writer)

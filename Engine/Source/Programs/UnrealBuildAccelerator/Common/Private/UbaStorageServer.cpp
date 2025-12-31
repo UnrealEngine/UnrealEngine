@@ -663,7 +663,8 @@ namespace uba
 						}
 
 						bool deferCreation = false;
-						if (!AddCasFile(fileNameKey, hint.data, casKey, deferCreation, InvalidValue, 0, nullptr))
+						bool dropCasAfterUse = false;
+						if (!AddCasFile(fileNameKey, hint.data, casKey, deferCreation, InvalidValue, 0, nullptr, dropCasAfterUse))
 						{
 							m_logger.Error(TC("FetchBegin failed for cas file %s (%s) requested by client %u. Can't add cas file to database"), CasKeyString(casKey).str, hint.data, connectionInfo.GetId());
 							writer.WriteU16(0);

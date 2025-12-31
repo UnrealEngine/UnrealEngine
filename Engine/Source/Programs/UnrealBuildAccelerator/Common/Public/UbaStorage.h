@@ -110,6 +110,7 @@ namespace uba
 		};
 		using ExternalFileMappingsProvider = Function<bool(ExternalFileMapping& out, StringKey fileNameKey, const tchar* fileName)>;
 		virtual void RegisterExternalFileMappingsProvider(ExternalFileMappingsProvider&& provider) {}
+		virtual void DeleteExternalFileMapping(StringKey fileNameKey, const tchar* fileName) {}
 	};
 
 	struct StorageCreateInfo
@@ -219,11 +220,12 @@ namespace uba
 		};
 
 		virtual void RegisterExternalFileMappingsProvider(ExternalFileMappingsProvider&& provider) override;
+		virtual void DeleteExternalFileMapping(StringKey fileNameKey, const tchar* fileName) override;
 		virtual bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime = 0) final;
 		bool WriteCasFileNoCheck(WriteCasResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed, bool useMapping);
 		bool WriteCasFile(WriteCasResult& out, const tchar* fileName, const CasKey& casKey, bool useMapping);
 		bool VerifyExisting(bool& outReturnValue, CasEntryWriteLock& casEntryLock, const CasKey& casKey, CasEntry& casEntry, StringBufferBase& casFile);
-		bool AddCasFile(StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, bool deferCreation, u64 fileSize, u64 lastWriteTime, CasEntry** outEntry);
+		bool AddCasFile(StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, bool deferCreation, u64 fileSize, u64 lastWriteTime, CasEntry** outEntry, bool dropCasAfterUse);
 		void CasEntryAccessed(const CasKey& casKey);
 		virtual bool IsDisallowedPath(const tchar* fileName);
 		virtual bool DecompressMemoryToMemory(const u8* compressedData, u64 compressedSize, u8* writeData, u64 decompressedSize, const tchar* readHint, const tchar* writeHint) override;
@@ -350,9 +352,10 @@ namespace uba
 		FileMappingBuffer m_casDataBuffer;
 
 		Futex m_deferredCasCreationLookupLock;
-		using NameToCas = UnorderedMap<StringKey, CasKey>;
-		struct DeferedCasCreation { StringKey fileNameKey; TString fileName; List<NameToCas::iterator> names; u64 fileSize = InvalidValue; u64 lastWriteTime = 0;};
-		UnorderedMap<CasKey, DeferedCasCreation> m_deferredCasCreationLookup;
+		struct DeferredSource { CasKey key; TString fileName; u64 fileSize = InvalidValue; u64 lastWriteTime = 0; bool manualDelete = false; };
+		using NameToCas = UnorderedMap<StringKey, DeferredSource>;
+		struct DeferredCasCreation { Futex lock; List<NameToCas::iterator> sources; u32 refCount = 0; };
+		UnorderedMap<CasKey, DeferredCasCreation> m_deferredCasCreationLookup;
 		NameToCas m_deferredCasCreationLookupByName;
 
 		DirectoryCache m_dirCache;

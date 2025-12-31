@@ -2291,10 +2291,15 @@ namespace uba
 		if (registerToDir)
 			RegisterDeleteFile(key, fixedFilePath);
 
+		m_storage.DeleteExternalFileMapping(key, filePath);
+
 		SCOPED_FUTEX(m_virtualSourceFilesLock, virtualSourceFilesLock);
 		auto findIt = m_virtualSourceFiles.find(key); 
 		if (findIt == m_virtualSourceFiles.end())
+		{
+			//m_logger.Warning(TC("Failed to delete virtual file %s (%s)"), filePath, KeyToString(key).data);
 			return false;
+		}
 		VirtualSourceFile vsf = findIt->second;
 		m_virtualSourceFiles.erase(findIt);
 		virtualSourceFilesLock.Leave();
@@ -3866,6 +3871,7 @@ namespace uba
 		entry.createIndependentMapping = true; // We want independent mapping in casdb so they can be deleted
 		entry.isInvisible = transient;
 		entry.dropCasAfterUse = true;
+		entry.canBeFreed = false;
 
 		StringBuffer<> mappingName;
 		GetMappingString(mappingName, memoryHandle, mappingOffset, entry.canBeFreed);
