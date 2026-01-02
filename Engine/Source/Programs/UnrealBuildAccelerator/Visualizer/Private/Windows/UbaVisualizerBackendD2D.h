@@ -291,7 +291,8 @@ namespace uba
 			for (auto bm : m_textBitmaps)
 				bm->Release();
 			m_textBitmaps.clear();
-
+			m_lastBitmap = 0;
+			m_lastBitmapOffset = BitmapCacheHeight;
 		}
 
 		virtual void Resize(int width, int height) override

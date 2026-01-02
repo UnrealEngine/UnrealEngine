@@ -757,6 +757,7 @@ namespace uba
 
 					float horizontalScaleValue = m_config.horizontalScaleValue;
 					float newScaleValue = horizontalScaleValue;
+					int oldBoxHeight = m_config.boxHeight;
 					int newBoxHeight = m_config.boxHeight;
 
 					if (controlDown)
@@ -801,8 +802,9 @@ namespace uba
 					//if (!m_traceView.finished && m_scrollPosX <= minScroll)
 					//	m_autoScroll = true;
 
-
-					if (m_config.ShowReadWriteColors)
+					if (oldBoxHeight < newBoxHeight)
+						DirtyBitmaps(true);
+					else if (m_config.ShowReadWriteColors)
 						for (auto& session : m_traceView.sessions)
 							for (auto& processor : session.processors)
 								for (auto& process : processor.processes)
