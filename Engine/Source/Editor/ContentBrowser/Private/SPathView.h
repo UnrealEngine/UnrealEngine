@@ -633,6 +633,10 @@ protected:
 	void OnFavoriteUpdated(const FContentBrowserItemPath& InItemPath, bool bInAdded);
 	void UpdateItem(const FContentBrowserItemPath& InPath);
 
+private:
+	/** Retrieves only drag operation that favorites view will handle */
+	static TSharedPtr<FContentBrowserDataDragDropOp> GetFavoriteMoveOperation(const FDragDropEvent& InDragDropEvent);
+
 	FText Alias;
 	FText Shortcut;
 };
@@ -640,7 +644,8 @@ protected:
 template<>
 struct TWidgetTypeTraits<class SFavoritePathView>
 {
-	static constexpr bool SupportsInvalidation() { return true; }
+	// Disable invalidation otherwise drop indicators are not drawn
+	static constexpr bool SupportsInvalidation() { return false; }
 };
 
 /**

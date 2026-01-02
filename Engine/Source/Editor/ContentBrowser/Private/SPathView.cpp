@@ -2160,7 +2160,7 @@ TSharedRef<ITableRow> SPathView::GenerateTreeRow( TSharedPtr<FTreeItem> TreeItem
 	check(TreeItem.IsValid());
 
 	return
-		SNew( STableRow< TSharedPtr<FTreeItem> >, OwnerTable )
+		SNew(STableRow<TSharedPtr<FTreeItem>>, OwnerTable)
 		.OnDragDetected(this, &SPathView::OnFolderDragDetected)
 		[
 			SNew(SAssetTreeItem)
@@ -2959,28 +2959,47 @@ FText SFavoriteAssetTreeItem::GetToolTipText() const
 
 void SFavoriteAssetTreeItem::OnDragEnter(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
 {
-	if (const TSharedPtr<FContentBrowserDataDragDropOp> DragDropOp = InDragDropEvent.GetOperationAs<FContentBrowserDataDragDropOp>())
+	if (const TSharedPtr<FContentBrowserDataDragDropOp> DragDropOp = GetFavoriteMoveOperation(InDragDropEvent))
 	{
-		DragDropOp->SetToolTip(LOCTEXT("ReorderFavoriteFolder", "Reorder favorite folder"), FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK")));
+		DragDropOp->SetToolTip(LOCTEXT("AddOrReorderFavoriteFolder", "Add or Reorder favorite folder"), FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK")));
+	}
+	else
+	{
+		SAssetTreeItem::OnDragEnter(InGeometry, InDragDropEvent);
 	}
 }
 
 void SFavoriteAssetTreeItem::OnDragLeave(const FDragDropEvent& InDragDropEvent)
 {
-	if (const TSharedPtr<FContentBrowserDataDragDropOp> DragDropOp = InDragDropEvent.GetOperationAs<FContentBrowserDataDragDropOp>())
+	if (const TSharedPtr<FContentBrowserDataDragDropOp> DragDropOp = GetFavoriteMoveOperation(InDragDropEvent))
 	{
 		DragDropOp->SetToolTip(FText::GetEmpty(), nullptr);
+		bDraggedOver = false;
+	}
+	else
+	{
+		SAssetTreeItem::OnDragLeave(InDragDropEvent);
 	}
 }
 
 FReply SFavoriteAssetTreeItem::OnDragOver(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
 {
+	if (!GetFavoriteMoveOperation(InDragDropEvent))
+	{
+		return SAssetTreeItem::OnDragOver(InGeometry, InDragDropEvent);
+	}
+
 	// Let the tree handle this
 	return FReply::Unhandled();
 }
 
 FReply SFavoriteAssetTreeItem::OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
 {
+	if (!GetFavoriteMoveOperation(InDragDropEvent))
+	{
+		return SAssetTreeItem::OnDrop(InGeometry, InDragDropEvent);
+	}
+
 	// Let the tree handle this
 	return FReply::Unhandled();
 }
@@ -3017,6 +3036,23 @@ void SFavoriteAssetTreeItem::UpdateItem(const FContentBrowserItemPath& InPath)
 			Shortcut = FText::GetEmpty();
 		}
 	}
+}
+
+TSharedPtr<FContentBrowserDataDragDropOp> SFavoriteAssetTreeItem::GetFavoriteMoveOperation(const FDragDropEvent& InDragDropEvent)
+{
+	if (const TSharedPtr<FContentBrowserDataDragDropOp> DragDropOp = InDragDropEvent.GetOperationAs<FContentBrowserDataDragDropOp>())
+	{
+		// Drag operation contains only folders and CTRL is not pressed => Add/Reordering
+		if (!FSlateApplication::Get().GetModifierKeys().IsControlDown()
+			&& !DragDropOp->GetDraggedFolders().IsEmpty() 
+			&& DragDropOp->GetDraggedFiles().IsEmpty())
+		{
+			return DragDropOp;
+		}
+	}
+
+	// Drag operation contains assets files or folders while CTRL is pressed => Move/Copy
+	return nullptr;
 }
 
 SFavoritePathView::SFavoritePathView()
