@@ -31,7 +31,7 @@ namespace uba
 		UBA_VISUALIZER_FLAG(ScaleHorizontalWithScrollWheel, false, "Use scroll wheel to scale horizontally") \
 		UBA_VISUALIZER_FLAG(DarkMode, false, "Use dark mode to draw visualizer") \
 		UBA_VISUALIZER_FLAG(AutoSaveSettings, true, "Auto save Position/Settings on close") \
-		UBA_VISUALIZER_FLAG(ShowAllTraces, true, "Show all traces started on channe") \
+		UBA_VISUALIZER_FLAG(ShowAllTraces, true, "Show all traces started on channel") \
 		UBA_VISUALIZER_FLAG(SortActiveRemoteSessions, true, "Sort active sessions on top") \
 		UBA_VISUALIZER_FLAG(AutoScaleHorizontal, true, "Automatically scale horizontally to fit processes") \
 		UBA_VISUALIZER_FLAG(LockTimelineToBottom, true, "Lock timeline to always paint at bottom") \
@@ -55,7 +55,7 @@ namespace uba
 		u32 maxActiveProcessHeight = 16;
 		u32 boxHeight = 12;
 		float horizontalScaleValue = 0.5f;
-		bool useD2D = false;
+		bool useGDI = false;
 
 		#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) bool show##name = defaultValue;
 		UBA_VISUALIZER_FLAGS1

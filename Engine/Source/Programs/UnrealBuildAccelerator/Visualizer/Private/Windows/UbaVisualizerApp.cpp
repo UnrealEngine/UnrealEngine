@@ -323,9 +323,9 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 	visualizerConfig.ShowAllTraces = showAllTraces;
 	visualizerConfig.Load(logger);
 	if (useGDI)
-		visualizerConfig.useD2D = false;
+		visualizerConfig.useGDI = true;
 	if (useD2D)
-		visualizerConfig.useD2D = true;
+		visualizerConfig.useGDI = false;
 
 	NetworkBackendTcp networkBackend(logWriter);
 	VisualizerWin visualizer(visualizerConfig, logger);

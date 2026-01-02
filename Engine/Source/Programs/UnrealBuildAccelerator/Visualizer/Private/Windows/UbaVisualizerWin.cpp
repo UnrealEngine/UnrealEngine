@@ -58,7 +58,7 @@ namespace uba
 
 	VisualizerBackend& CreateBackend(VisualizerConfig& config, VisualizerWin& v)
 	{
-		if (config.useD2D)
+		if (!config.useGDI)
 		{
 			auto d2d = new VisualizerBackendD2D(v);
 			if (d2d->Create())

@@ -45,7 +45,7 @@ namespace uba
 		UBA_VISUALIZER_FLAGS2
 		#undef UBA_VISUALIZER_FLAG
 
-		config.GetValueAsBool(useD2D, TC("UseD2D"));
+		config.GetValueAsBool(useGDI, TC("UseGDI"));
 
 		fontSize = Min(fontSize, 30u);
 		return true;
@@ -73,7 +73,7 @@ namespace uba
 		UBA_VISUALIZER_FLAGS2
 		#undef UBA_VISUALIZER_FLAG
 
-		config.AddValue(TC("UseD2D"), useD2D);
+		config.AddValue(TC("UseGDI"), useGDI);
 
 		return config.SaveToFile(logger, filename.c_str());
 	}
