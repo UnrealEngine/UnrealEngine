@@ -20,13 +20,6 @@ static TAutoConsoleVariable<int32> CVarLumenSupported(
 	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarLumenSupportedSM5(
-	TEXT("r.Lumen.Supported.SM5"),
-	0,
-	TEXT("Whether to allow Lumen to run using deprecated SM5 path."),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarLumenAsyncCompute(
 	TEXT("r.Lumen.AsyncCompute"),
 	1,
