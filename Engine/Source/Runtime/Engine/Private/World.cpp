@@ -8981,6 +8981,7 @@ UWorld* FSeamlessTravelHandler::Tick()
 
 					const FName SendLoadedWorldName = It->PlayerController->NetworkRemapPath(LoadedWorldName, false);
 					It->PlayerController->ServerNotifyLoadedWorld(SendLoadedWorldName);
+					It->CleanupViewState();
 #if !UE_BUILD_SHIPPING
 					UE_LOG(LogNet, Verbose, TEXT("NotifyLoadedWorld End"));
 #endif
