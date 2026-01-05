@@ -4,13 +4,15 @@
 
 #include "Active/ActiveSandboxDetailsViewModel.h"
 #include "Active/ActiveSandboxTrackerViewModel.h"
+#include "FileState/FileStateColumnRegistry.h"
+#include "FileState/UnloadedSandboxFileStateViewModel.h"
 #include "Leaving/LeaveSandboxViewModel.h"
 #include "List/FilterSandboxViewModel.h"
+#include "List/SandboxColumnRegistry.h"
 #include "List/SandboxListViewModel.h"
 #include "Persist/PersistSandboxViewModel.h"
 #include "SandboxControlsViewModel.h"
 #include "SandboxMetaDataViewModel.h"
-#include "List/SandboxColumnRegistry.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE::FileSandboxUI { class IExternalSandboxActiveViewModel; }
@@ -26,11 +28,14 @@ struct FBrowserViewModels
 	const TSharedRef<FFilterSandboxViewModel> FilterSandboxViewModel;
 	/** Knows about the items that are displayed in the browser. */
 	const TSharedRef<FSandboxListViewModel> ListViewModel;
+	/** Knows the file action of the currently selected sandbox. */
+	const TSharedRef<FUnloadedSandboxFileStateViewModel> UnloadedSandboxFileStateViewModel;
 	
 	/** Handles actions that the user performs on the sandboxes via the UI. */
 	const TSharedRef<FSandboxControlsViewModel> ControlsViewModel;
 	/** Handles changing metadata of a sandbox. */
 	const TSharedRef<FSandboxMetaDataViewModel> MetaDataViewModel;
+	
 	
 	/** Handles persisting the active sandbox. */
 	const TSharedRef<FPersistSandboxViewModel> PersistViewModel;
@@ -46,11 +51,13 @@ struct FBrowserViewModels
 	
 	explicit FBrowserViewModels(
 		const FSandboxColumnRegistry& InSandboxColumns, 
+		const FFileStateColumnRegistry& InBrowserColumns,
 		const TSharedRef<FSandboxSystemModel>& InModel,
 		const TSharedRef<FileSandboxUI::IExternalSandboxActiveViewModel>& InExternalSandboxViewModel
 		)
 		: FilterSandboxViewModel(MakeShared<FFilterSandboxViewModel>(InSandboxColumns.GetBehaviorArray()))
 		, ListViewModel(MakeShared<FSandboxListViewModel>(InModel, FilterSandboxViewModel, InSandboxColumns.ColumnBehaviors))
+		, UnloadedSandboxFileStateViewModel(MakeShared<FUnloadedSandboxFileStateViewModel>(InModel, InBrowserColumns.ColumnBehaviors))
 		, ControlsViewModel(MakeShared<FSandboxControlsViewModel>(InModel))
 		, MetaDataViewModel(MakeShared<FSandboxMetaDataViewModel>(InModel))
 		, PersistViewModel(MakeShared<FPersistSandboxViewModel>(InModel))

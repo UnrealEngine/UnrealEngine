@@ -46,6 +46,9 @@ private:
 	
 	/** The columns that are displayed in the browser. */
 	const FSandboxColumnRegistry SandboxColumns;
+	/** The columns displayed for the file actions in the browser. */
+	const FFileStateColumnRegistry BrowserColumns;
+	
 	/** Holds all view models relevant for the browser. */
 	const FBrowserViewModels ViewModels;
 	/** Holds all explicit views. */

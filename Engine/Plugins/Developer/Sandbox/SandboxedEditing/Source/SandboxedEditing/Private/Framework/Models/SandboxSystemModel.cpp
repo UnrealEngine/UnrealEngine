@@ -250,13 +250,29 @@ bool FSandboxSystemModel::CanPersistAllChanges() const
 	return HasActiveSandbox();
 }
 
-FileSandboxCore::FGatheredFileChanges FSandboxSystemModel::GatherFileChanges() const
+FileSandboxCore::FGatheredFileChanges FSandboxSystemModel::GatherActiveFileChanges() const
 {
 	using namespace FileSandboxCore;
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
 	ISandboxManager& SandboxManager = Module.GetSandboxManager();
 	ISandboxInstance* Instance = SandboxManager.GetActiveSandboxInstance();
 	return Instance ? Instance->GatherChangedFiles() : FGatheredFileChanges{};
+}
+
+FileSandboxCore::FGatheredFileChanges FSandboxSystemModel::GatherFileChanges(const FString& InSandbox) const
+{
+	using namespace FileSandboxCore;
+	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
+	ISandboxManager& SandboxManager = Module.GetSandboxManager();
+	
+	FGatheredFileChanges Result;
+	SandboxManager.EnumerateFileChanges(InSandbox, [&Result](const FString& InPath, ESandboxFileChange InChange)
+	{
+		Result.NonSandboxPaths.Add(InPath);
+		Result.FileActions.Add(InChange);
+		return FileSandboxCore::EBreakBehavior::Continue;
+	});
+	return Result;
 }
 
 void FSandboxSystemModel::DiscardAllChanges() const

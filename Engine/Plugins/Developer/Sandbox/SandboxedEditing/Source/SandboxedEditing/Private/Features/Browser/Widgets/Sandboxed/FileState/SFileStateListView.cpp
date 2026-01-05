@@ -23,6 +23,8 @@ void SFileStateListView::Construct(const FArguments& InArgs, const TSharedRef<IF
 		.SelectionMode(ESelectionMode::None)
 		.HeaderRow(MakeHeaderRow())
 	];
+	
+	ViewModel->OnItemsChanged().AddSP(ListView.ToSharedRef(), &SListView<TSharedPtr<FFileStateItem>>::RequestListRefresh);
 }
 
 TSharedRef<SHeaderRow> SFileStateListView::MakeHeaderRow()

@@ -46,7 +46,7 @@ void FLeaveSandboxViewModel::LeaveSandbox()
 		return;
 	}
 	
-	const FileSandboxCore::FGatheredFileChanges FileChanges = Model->GatherFileChanges();
+	const FileSandboxCore::FGatheredFileChanges FileChanges = Model->GatherActiveFileChanges();
 	if (FileChanges.HasChanges())
 	{
 		AskUserToPersistWorkflow = MakeUnique<FAskUserToPersistWorkflow>(
@@ -82,7 +82,7 @@ void FLeaveSandboxViewModel::OnUserDecidedWhetherToPersist(EAskUserToPersistResu
 		// Subscribe before starting the workflow because it can complete "immediately" (due to modal window).
 		PersistViewModel->OnEndPersistWorkflow().AddRaw(this, &FLeaveSandboxViewModel::OnPersistOperationEnded);
 		
-		PersistViewModel->StartPersistWorkflow(Model->GatherFileChanges());
+		PersistViewModel->StartPersistWorkflow(Model->GatherActiveFileChanges());
 		
 		// If the workflow immediately ends (due to modal window) or fails, unsubscribe again
 		if (!PersistViewModel->GetPersistWorkflow())

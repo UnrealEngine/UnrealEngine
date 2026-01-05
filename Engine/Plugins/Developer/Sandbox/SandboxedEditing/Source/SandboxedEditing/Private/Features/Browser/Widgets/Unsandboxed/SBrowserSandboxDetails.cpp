@@ -2,6 +2,10 @@
 
 #include "SBrowserSandboxDetails.h"
 
+#include "Components/VerticalBox.h"
+#include "Features/Browser/ViewModels/FileState/FileStateColumnRegistry.h"
+#include "Features/Browser/ViewModels/FileState/UnloadedSandboxFileStateViewModel.h"
+#include "Features/Browser/Widgets/Sandboxed/FileState/SFileStateListView.h"
 #include "Features/Browser/Widgets/Shared/SSandboxDescription.h"
 #include "Internationalization/Text.h"
 #include "Widgets/Layout/SBox.h"
@@ -28,25 +32,23 @@ static TSharedRef<SWidget> MakeMessageWidget(TAttribute<FText> InMessageAttr)
 		];
 }
 }
-void SBrowserSandboxDetails::Construct(const FArguments& InArgs, const TSharedRef<FSandboxMetaDataViewModel>& InMetaDataViewModel)
+void SBrowserSandboxDetails::Construct(
+	const FArguments& InArgs, 
+	const TSharedRef<FSandboxMetaDataViewModel>& InMetaDataViewModel,
+	const TSharedRef<FUnloadedSandboxFileStateViewModel>& InFileActionsViewModel
+	)
 {
 	NumSelectedAttr = InArgs._NumSelected;
 	ChildSlot
 	[
-		SNew(SExpandableArea)
-		.BodyBorderImage(FAppStyle::Get().GetBrush("ToolPanel.GroupBorder"))
-		.HeaderContent()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("Details.Label", "Details"))
-			.ToolTipText(LOCTEXT("Details.ToolTip", "Shows more info about the selected sandbox"))
-		]
-		.BodyContent() [ MakeWidgetSwitcherContent(InArgs, InMetaDataViewModel) ]
+		MakeWidgetSwitcherContent(InArgs, InMetaDataViewModel, InFileActionsViewModel)
 	];
 }
 
 TSharedRef<SWidget> SBrowserSandboxDetails::MakeWidgetSwitcherContent(
-	const FArguments& InArgs, const TSharedRef<FSandboxMetaDataViewModel>& InMetaDataViewModel
+	const FArguments& InArgs, 
+	const TSharedRef<FSandboxMetaDataViewModel>& InMetaDataViewModel, 
+	const TSharedRef<FUnloadedSandboxFileStateViewModel>& InFileActionsViewModel
 	)
 {
 	return SNew(SBox)
@@ -57,8 +59,7 @@ TSharedRef<SWidget> SBrowserSandboxDetails::MakeWidgetSwitcherContent(
 
 			+SWidgetSwitcher::Slot()
 			[
-				SNew(SSandboxDescription, InMetaDataViewModel)
-				.SandboxPath(InArgs._SandboxPath)
+				MakeDetailContent(InArgs, InMetaDataViewModel, InFileActionsViewModel)
 			]
 			
 			+SWidgetSwitcher::Slot()
@@ -69,6 +70,56 @@ TSharedRef<SWidget> SBrowserSandboxDetails::MakeWidgetSwitcherContent(
 			+SWidgetSwitcher::Slot()
 			[
 				SandboxDetails::MakeMessageWidget(LOCTEXT("TooManySelected", "Select only one sandbox to view details."))
+			]
+		];
+}
+
+TSharedRef<SWidget> SBrowserSandboxDetails::MakeDetailContent(
+	const FArguments& InArgs,
+	const TSharedRef<FSandboxMetaDataViewModel>& InMetaDataViewModel, 
+	const TSharedRef<FUnloadedSandboxFileStateViewModel>& InFileActionsViewModel
+	)
+{
+	return SNew(SVerticalBox)
+		
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(5.f)
+		[
+			SNew(SExpandableArea)
+			.BodyBorderImage(FAppStyle::Get().GetBrush("ToolPanel.GroupBorder"))
+			.HeaderContent()
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("Description.Label", "Description"))
+				.ToolTipText(LOCTEXT("Description.ToolTip", "Allows you to edit the sandbox description"))
+			]
+			.BodyContent()
+			[
+				SNew(SSandboxDescription, InMetaDataViewModel)
+				.SandboxPath(InArgs._SandboxPath)
+			]
+		]
+		
+		+SVerticalBox::Slot()
+		.FillHeight(1.f)
+		.Padding(5.f)
+		[
+			SNew(SExpandableArea)
+			.BodyBorderImage(FAppStyle::Get().GetBrush("ToolPanel.GroupBorder"))
+			.HeaderContent()
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("Content.Label", "File Changes"))
+				.ToolTipText(LOCTEXT("Content.ToolTip", "Shows the files changed by this sandbox"))
+			]
+			.BodyContent()
+			[
+				SNew(SBorder)
+				[
+					SNew(SFileStateListView, InFileActionsViewModel)
+					.ColumnFactories(InArgs._ColumnFactories)
+				]
 			]
 		];
 }

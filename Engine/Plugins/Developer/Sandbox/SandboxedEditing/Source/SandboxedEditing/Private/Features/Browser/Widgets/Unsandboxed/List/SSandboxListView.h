@@ -20,6 +20,8 @@ class FSandboxListItem;
 class FSandboxListViewModel;
 enum class EBreakBehavior : uint8;
 
+DECLARE_DELEGATE_OneParam(FSandboxDelegate, TOptional<FString> /*InSandboxRoot*/);
+
 /** A list view containing all the sandboxes. */
 class SSandboxListView : public SCompoundWidget
 {
@@ -36,6 +38,8 @@ public:
 		SLATE_ATTRIBUTE(FText, HighlightText)
 		/** Used to build the columns. */
 		SLATE_ARGUMENT(FSandboxColumnFactoryMap, ColumnFactories)
+		/** Invoked when the selected sandbox changes. */
+		SLATE_EVENT(FSandboxDelegate, OnSelectedSandboxChanged)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const FViewModels& InViewModels);
@@ -72,6 +76,9 @@ private:
 	 */
 	TOptional<FDummySandboxItemInfo> DummyItem;
 	
+	/** Invoked when the selected sandbox changes. */
+	FSandboxDelegate OnSelectedSandboxChangedDelegate;
+	
 	/** @return The header row to display at the top of the table */
 	TSharedRef<SHeaderRow> MakeHeaderRow();
 	
@@ -85,6 +92,8 @@ private:
 	
 	void OnCreationWorkflowStarted(const FSandboxCreationWorkflow& InWorkflow);
 	void OnCreationWorkflowEnded();
+	
+	void OnSelectionChanged(TSharedPtr<FSandboxListItem> InItem, ESelectInfo::Type) const;
 };
 }
 

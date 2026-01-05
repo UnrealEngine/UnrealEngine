@@ -2,14 +2,15 @@
 
 #include "SPersistOperationWidget.h"
 
-#include "SPositiveActionButton.h"
-#include "Features/Browser/ViewModels/FileState/FileStateItem.h"
+#include "Features/Browser/ViewModels/FileState/FileStateItemUtils.h"
 #include "Features/Browser/ViewModels/FileState/StaticFileStateViewModel.h"
 #include "Features/Browser/ViewModels/Persist/PersistOperationViewModel.h"
-#include "FileState/SFileStateListView.h"
 #include "FileState/Columns/ActionFileStateColumn.h"
 #include "FileState/Columns/PathFileStateColumn.h"
 #include "FileState/Columns/PersistFileStateColumn.h"
+#include "FileState/SFileStateListView.h"
+#include "SPositiveActionButton.h"
+#include "Features/Browser/ViewModels/FileState/FileStateColumnRegistry.h"
 #include "Styling/AppStyle.h"
 #include "Types/GatheredFileChanges.h"
 #include "Widgets/Input/SButton.h"
@@ -21,57 +22,14 @@
 
 namespace UE::SandboxedEditing
 {
-namespace PersistOperationDetail
-{
-static TArray<TSharedPtr<FFileStateItem>> MakeItemsFromFileChanges(const FileSandboxCore::FGatheredFileChanges& InChanges)
-{
-	const TArray<FString>& NonSandboxPaths = InChanges.NonSandboxPaths;
-	const TArray<FileSandboxCore::ESandboxFileChange>& FileActions = InChanges.FileActions;
-	check(NonSandboxPaths.Num() == FileActions.Num());
-	
-	TArray<TSharedPtr<FFileStateItem>> Items;
-	for (int32 Index = 0; Index < NonSandboxPaths.Num(); ++Index)
-	{
-		Items.Emplace(MakeShared<FFileStateItem>(NonSandboxPaths[Index], FileActions[Index]));
-	}
-	return Items;
-}
-
-static void MakePersistColumns(
-	const TSharedRef<FPersistOperationViewModel>& InViewModel,
-	TMap<FName, TSharedRef<IFileStateColumnBehavior>>& OutBehaviors, 
-	TMap<FName, TSharedRef<IFileStateColumnWidgetFactory>>& OutFactories
-	)
-{
-	const TSharedRef<FPersistFileStateColumn> CheckboxColumn = MakeShared<FPersistFileStateColumn>(InViewModel);
-	const TSharedRef<FActionFileStateColumn> ActionColum = MakeShared<FActionFileStateColumn>();
-	const TSharedRef<FPathFileStateColumn> PathColumn = MakeShared<FPathFileStateColumn>();
-	
-	OutBehaviors = TMap<FName, TSharedRef<IFileStateColumnBehavior>>
-	{
-		{ PersistCheckboxColumn, CheckboxColumn },
-		{ FileActionColumn, ActionColum },
-		{ FilePathColumn, PathColumn }
-	};
-	OutFactories = TMap<FName, TSharedRef<IFileStateColumnWidgetFactory>>
-	{
-		{ PersistCheckboxColumn, CheckboxColumn },
-		{ FileActionColumn, ActionColum },
-		{ FilePathColumn, PathColumn }
-	};
-}
-}
-
 void SPersistOperationWidget::Construct(const FArguments& InArgs, const TSharedRef<FPersistOperationViewModel>& InViewModel)
 {
 	ViewModel = InViewModel;
 	
-	TMap<FName, TSharedRef<IFileStateColumnBehavior>> ColumnBehaviors;
-	TMap<FName, TSharedRef<IFileStateColumnWidgetFactory>> ColumnFactories;
-	PersistOperationDetail::MakePersistColumns(ViewModel.ToSharedRef(), ColumnBehaviors, ColumnFactories);
+	const FFileStateColumnRegistry Columns = GetColumnsForPersist(ViewModel.ToSharedRef());
 	const TSharedRef<FStaticFileStateViewModel> FileStateViewModel = MakeShared<FStaticFileStateViewModel>(
-		ColumnBehaviors, 
-		PersistOperationDetail::MakeItemsFromFileChanges(ViewModel->GetPersistableFiles())
+		Columns.ColumnBehaviors, 
+		MakeItemsFromFileChanges(ViewModel->GetPersistableFiles())
 		);
 	
 	ChildSlot
@@ -87,7 +45,7 @@ void SPersistOperationWidget::Construct(const FArguments& InArgs, const TSharedR
 				SNew(SBorder)
 				[
 					SNew(SFileStateListView, FileStateViewModel)
-					.ColumnFactories(ColumnFactories)
+					.ColumnFactories(Columns.ColumnFactories)
 				]
 			]
 

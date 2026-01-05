@@ -5,6 +5,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+class SSplitter;
 class SVerticalBox;
 
 namespace UE::SandboxedEditing
@@ -45,7 +46,7 @@ private:
 	/** Optionally adds the search widget (above session content), if specified by args. */
 	void AppendSearchWidget(const FArguments& InArgs, const TSharedRef<SVerticalBox>& Content);
 	/** Optionally adds the controls (below session content), if specified by args. */
-	void AppendDetailsWidget(const FArguments& InArgs, const TSharedRef<SVerticalBox>& Content);
+	void AppendDetailsWidget(const FArguments& InArgs, const TSharedRef<SSplitter>& Content);
 };
 }
 

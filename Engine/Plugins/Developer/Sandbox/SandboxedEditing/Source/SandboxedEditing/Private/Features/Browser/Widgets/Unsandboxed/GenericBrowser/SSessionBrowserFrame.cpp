@@ -6,8 +6,10 @@
 #include "Styling/ToolBarStyle.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SSessionBrowserFrame"
@@ -34,15 +36,26 @@ TSharedRef<SVerticalBox> SSessionBrowserFrame::CreateContent(const FArguments& I
 	AppendControlWidget(InArgs, Content);
 	AppendSearchWidget(InArgs, Content);
 	
+	const TSharedRef<SSplitter> Splitter = SNew(SSplitter)
+		.Orientation(Orient_Vertical)
+		.MinimumSlotHeight(80.0f) // Prevent widgets from overlapping.
+		
+		+SSplitter::Slot()
+		.Value(0.6)
+		[
+			InArgs._SessionContent.Widget
+		];
+			
+	
 	checkf(InArgs._SessionContent.Widget != SNullWidget::NullWidget, TEXT("This is a required argument."));
 	Content->AddSlot()
 	.FillHeight(1.0f)
 	.Padding(1.0f, 2.0f)
 	[
-		InArgs._SessionContent.Widget
+		Splitter
 	];
 	
-	AppendDetailsWidget(InArgs, Content);
+	AppendDetailsWidget(InArgs, Splitter);
 	
 	return Content;
 }
@@ -82,23 +95,19 @@ void SSessionBrowserFrame::AppendSearchWidget(const FArguments& InArgs, const TS
 	}
 }
 	
-void SSessionBrowserFrame::AppendDetailsWidget(const FArguments& InArgs, const TSharedRef<SVerticalBox>& Content)
+void SSessionBrowserFrame::AppendDetailsWidget(const FArguments& InArgs, const TSharedRef<SSplitter>& Content)
 {
 	const bool bHasDetailsWidget = InArgs._DetailsContent.Widget != SNullWidget::NullWidget;
 	if (bHasDetailsWidget)
 	{
 		Content->AddSlot()
-	   .AutoHeight()
-	   .Padding(FMargin(2.0f, 0.0f))
+		.Value(0.4)
 		[
-			SNew(SSeparator)
-		];
-	
-		Content->AddSlot()
-		.AutoHeight()
-		.Padding(FMargin(2.0f, 0.0f))
-		[
-			InArgs._DetailsContent.Widget
+			SNew(SBox)
+			.Padding(FMargin(2.0f, 0.0f))
+			[
+				InArgs._DetailsContent.Widget
+			]
 		];
 	}
 }

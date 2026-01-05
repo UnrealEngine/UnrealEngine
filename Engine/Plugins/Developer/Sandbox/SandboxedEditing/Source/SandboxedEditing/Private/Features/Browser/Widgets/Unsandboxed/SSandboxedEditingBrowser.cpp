@@ -10,6 +10,7 @@
 #include "SBrowserControls.h"
 #include "SBrowserFilters.h"
 #include "SBrowserSandboxDetails.h"
+#include "Features/Browser/ViewModels/FileState/UnloadedSandboxFileStateViewModel.h"
 #include "Features/Browser/ViewModels/List/FilterSandboxViewModel.h"
 #include "Utils/BreakBehavior.h"
 #include "Widgets/Text/STextBlock.h"
@@ -21,12 +22,14 @@ namespace UE::SandboxedEditing
 void SSandboxedEditingBrowser::Construct(const FArguments& InArgs, const FViewModels& InViewModels)
 {
 	ControlsViewModel = InViewModels.ControlsViewModel;
+	UnloadedSandboxFileStateViewModel = InViewModels.UnloadedSandboxFileStateViewModel;
 	CommandList = InArgs._CommandList;
 	
 	const SSandboxListView::FViewModels ListViewModels { InViewModels.ListViewModel, InViewModels.ControlsViewModel };
 	const TSharedRef<SSandboxListView> ListViewRef = SNew(SSandboxListView, ListViewModels)
-		.ColumnFactories(InArgs._ColumnFactories)
-		.HighlightText(InViewModels.FilterSandboxViewModel, &FFilterSandboxViewModel::GetSearchText);
+		.ColumnFactories(InArgs._SandboxColumnFactories)
+		.HighlightText(InViewModels.FilterSandboxViewModel, &FFilterSandboxViewModel::GetSearchText)
+		.OnSelectedSandboxChanged(this, &SSandboxedEditingBrowser::OnSelectedSandboxChanged);
 	ListView = ListViewRef;
 	
 	ChildSlot
@@ -37,9 +40,10 @@ void SSandboxedEditingBrowser::Construct(const FArguments& InArgs, const FViewMo
 		.SessionContent() [ ListViewRef ]
 		.DetailsContent()
 		[
-			SNew(SBrowserSandboxDetails, InViewModels.MetaDataViewModel)
+			SNew(SBrowserSandboxDetails, InViewModels.MetaDataViewModel, InViewModels.UnloadedSandboxFileStateViewModel)
 			.SandboxPath(ListViewRef, &SSandboxListView::GetSelectedItem)
 			.NumSelected(ListViewRef, &SSandboxListView::NumSelected)
+			.ColumnFactories(InArgs._FileActionsColumnFactories)
 		]
 	];
 	
@@ -98,6 +102,18 @@ bool SSandboxedEditingBrowser::CanDeleteSelection() const
 	});
 	
 	return bCanDelete;
+}
+
+void SSandboxedEditingBrowser::OnSelectedSandboxChanged(TOptional<FString> InSandbox) const
+{
+	if (InSandbox)
+	{
+		UnloadedSandboxFileStateViewModel->SetContent(*InSandbox);
+	}
+	else
+	{
+		UnloadedSandboxFileStateViewModel->ClearContent();
+	}
 }
 }
 

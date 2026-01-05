@@ -27,11 +27,13 @@ void SSandboxedEditingRoot::Construct(const FArguments& InArgs, const FBrowserVi
 	
 	const SSandboxedEditingBrowser::FViewModels ViewModels 
 	{ 
-		InViewModels.FilterSandboxViewModel, InViewModels.ListViewModel, InViewModels.ControlsViewModel, InViewModels.MetaDataViewModel 
+		InViewModels.FilterSandboxViewModel, InViewModels.ListViewModel, InViewModels.ControlsViewModel, InViewModels.MetaDataViewModel,
+		InViewModels.UnloadedSandboxFileStateViewModel
 	};
 	Browser = SNew(SSandboxedEditingBrowser, ViewModels)
 		.CommandList(CommandBindings)
-		.ColumnFactories(InArgs._ColumnFactories);
+		.SandboxColumnFactories(InArgs._SandboxColumnFactories)
+		.FileActionsColumnFactories(InArgs._FileActionsColumnFactories);
 	
 	UpdateWidgetContent();
 }

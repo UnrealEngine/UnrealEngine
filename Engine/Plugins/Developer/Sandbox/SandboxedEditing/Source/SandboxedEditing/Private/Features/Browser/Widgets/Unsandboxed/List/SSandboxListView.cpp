@@ -22,6 +22,7 @@ void SSandboxListView::Construct(const FArguments& InArgs, const FViewModels& In
 	ControlsViewModel = InViewModels.ControlsViewModel;
 	HighlightTextAttr = InArgs._HighlightText;
 	ColumnFactoryMap = InArgs._ColumnFactories;
+	OnSelectedSandboxChangedDelegate = InArgs._OnSelectedSandboxChanged;
 	
 	ChildSlot
 	[
@@ -30,6 +31,7 @@ void SSandboxListView::Construct(const FArguments& InArgs, const FViewModels& In
 		.OnGenerateRow(this, &SSandboxListView::OnGenerateRow)
 		.OnMouseButtonDoubleClick(this, &SSandboxListView::OnItemDoubleClicked)
 		.HeaderRow(MakeHeaderRow())
+		.OnSelectionChanged(this, &SSandboxListView::OnSelectionChanged)
 	];
 	
 	ControlsViewModel->OnCreationWorkflowStarted().AddSP(this, &SSandboxListView::OnCreationWorkflowStarted);
@@ -153,6 +155,13 @@ void SSandboxListView::OnCreationWorkflowEnded()
 		DummyItem.Reset();
 		ListView->RequestListRefresh();
 	}
+}
+
+void SSandboxListView::OnSelectionChanged(TSharedPtr<FSandboxListItem> InItem, ESelectInfo::Type) const
+{
+	OnSelectedSandboxChangedDelegate.ExecuteIfBound(
+		InItem ? TOptional<FString>(InItem->SandboxInfo.SandboxRoot) : TOptional<FString>()
+		);
 }
 }
 

@@ -74,7 +74,9 @@ public:
 	bool CanPersistAllChanges() const;
 	
 	/** @return The file changes that were performed by the sandbox. */
-	FileSandboxCore::FGatheredFileChanges GatherFileChanges() const;
+	FileSandboxCore::FGatheredFileChanges GatherActiveFileChanges() const;
+	/** @return The file changes of the specified sandbox. */
+	FileSandboxCore::FGatheredFileChanges GatherFileChanges(const FString& InSandbox) const;
 
 	/** Discards all changes */
 	void DiscardAllChanges() const;

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Features/Browser/ViewModels/FileState/FileStateColumns.h"
 #include "Features/Browser/ViewModels/List/SandboxColumns.h"
 #include "Sandboxed/SActiveSandbox.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -29,7 +30,9 @@ public:
 		/** The command list to bind selection-based commands to. */
 		SLATE_ARGUMENT(TSharedPtr<FUICommandList>, CommandList)
 		/** Used to build the columns. */
-		SLATE_ARGUMENT(FSandboxColumnFactoryMap, ColumnFactories)
+		SLATE_ARGUMENT(FSandboxColumnFactoryMap, SandboxColumnFactories)
+		/** Used to build the columns for the file actions list. */
+		SLATE_ARGUMENT(FFileStateColumnFactoryMap, FileActionsColumnFactories)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const FBrowserViewModels& InViewModels);
