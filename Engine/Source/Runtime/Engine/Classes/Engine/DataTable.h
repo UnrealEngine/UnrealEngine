@@ -81,7 +81,7 @@ class UDataTable
 {
 	GENERATED_UCLASS_BODY()
 
-	DECLARE_MULTICAST_DELEGATE(FOnDataTableChanged);
+	DECLARE_TS_MULTICAST_DELEGATE(FOnDataTableChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnDataTableImport);
 	
 	friend FDataTableEditorUtils;

@@ -43,7 +43,7 @@ class UCurveTable
 {
 	GENERATED_UCLASS_BODY()
 
-	DECLARE_MULTICAST_DELEGATE(FOnCurveTableChanged);
+	DECLARE_TS_MULTICAST_DELEGATE(FOnCurveTableChanged);
 
 	const TMap<FName, FRealCurve*>& GetRowMap() const { return RowMap; }
 	const TMap<FName, FRealCurve*>& GetRowMap() { return RowMap; }
