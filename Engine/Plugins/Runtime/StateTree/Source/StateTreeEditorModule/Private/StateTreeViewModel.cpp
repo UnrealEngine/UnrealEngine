@@ -1239,24 +1239,28 @@ void FStateTreeViewModel::PasteNode(TWeakObjectPtr<UStateTreeState> State, const
 
 void FStateTreeViewModel::PasteNodesToSelectedStates()
 {
+	TArray<UStateTreeState*> CurrentlySelectedStates;
+	GetSelectedStates(CurrentlySelectedStates);
+	PasteNodesToStates(CurrentlySelectedStates);
+}
+
+void FStateTreeViewModel::PasteNodesToStates(TConstArrayView<UStateTreeState*> States)
+{
 	if (UStateTreeEditorData* EditorData = TreeDataWeak.Get())
 	{
-		TArray<UStateTreeState*> CurrentlySelectedStates;
-		GetSelectedStates(CurrentlySelectedStates);
-
-		if (CurrentlySelectedStates.Num())
+		if (!States.IsEmpty())
 		{
 			using namespace UE::StateTreeEditor;
 			TArray<FClipboardEditorData, TInlineAllocator<4>> Clipboards;
-			Clipboards.AddDefaulted(CurrentlySelectedStates.Num());
+			Clipboards.AddDefaulted(States.Num());
 
-			for (int32 Idx = 0; Idx < CurrentlySelectedStates.Num(); ++Idx)
+			for (int32 Idx = 0; Idx < States.Num(); ++Idx)
 			{
 				FClipboardEditorData& Clipboard = Clipboards[Idx];
 
 				// any editor nodes and transitions
 				constexpr const UScriptStruct* TargetType = nullptr;
-				ImportTextAsClipboardEditorData(TargetType, EditorData, CurrentlySelectedStates[Idx], Clipboard);
+				ImportTextAsClipboardEditorData(TargetType, EditorData, States[Idx], Clipboard);
 
 				if (!Clipboard.IsValid())
 				{
@@ -1267,14 +1271,91 @@ void FStateTreeViewModel::PasteNodesToSelectedStates()
 			FScopedTransaction ScopedTransaction(LOCTEXT("PasteNodesToSelectedStatesTransaction", "Paste Nodes To Selected States"));
 			EditorData->Modify();
 
-			for (int32 Idx = 0; Idx < CurrentlySelectedStates.Num(); ++Idx)
+			for (int32 Idx = 0; Idx < States.Num(); ++Idx)
 			{
-				UStateTreeState* SelectedState = CurrentlySelectedStates[Idx];
+				UStateTreeState* SelectedState = States[Idx];
 
 				SelectedState->Modify();
 
 				PasteNodesToState(EditorData, SelectedState, Clipboards[Idx]);
 			}
+		}
+	}
+}
+
+void FStateTreeViewModel::MoveNode(TWeakObjectPtr<UStateTreeState> From, TWeakObjectPtr<UStateTreeState> To, const FGuid& ID)
+{
+	if (UStateTreeEditorData* EditorData = TreeDataWeak.Get())
+	{
+		UStateTreeState* FromState = From.Get();
+		UStateTreeState* ToState = To.Get();
+		if (FromState && ToState)
+		{
+			FScopedTransaction ScopedTransaction(LOCTEXT("MoveNodeTransaction", "Move Node To New State"));
+			const UE::StateTree::Editor::Private::FStateTreeStateNodeEditorHandle StateNodeHandle(EditorData, FromState, ID);
+			if (!StateNodeHandle.IsValid())
+			{
+				return;
+			}
+			
+			FromState->Modify();
+			ToState->Modify();
+			StateNodeHandle.EditorData->Modify();
+			
+			if (StateNodeHandle.IsTransition())
+			{
+				FStateTreeTransition& Transition = StateNodeHandle.GetTransitionArray()[StateNodeHandle.GetNodeIndex()];
+				UE::StateTree::PropertyHelpers::ModifyStateInPreAndPostEdit(
+					LOCTEXT("MoveNodeToState", "Move Node To State"),
+					ToState,
+					EditorData,
+					TEXT("Transitions"),
+					[&Transition](TNotNull<UStateTreeState*> InOwnerState, TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath& InPropertyPath)
+					{
+						InOwnerState->Transitions.Add(MoveTemp(Transition));
+					},
+					INDEX_NONE,
+					EPropertyChangeType::ValueSet);
+				DeleteNode(From, ID);
+			}
+			else
+			{
+				TArray<FStateTreeEditorNode>* TargetArray = nullptr;
+				const UScriptStruct* NodeType = StateNodeHandle.GetEditorNode().GetNode().GetScriptStruct();
+				FString RelativeNodePath;
+				if (NodeType->IsChildOf<FStateTreeTaskBase>())
+				{
+					TargetArray = &ToState->Tasks;
+					RelativeNodePath = "Tasks";
+				}
+				else if (NodeType->IsChildOf<FStateTreeConditionBase>())
+				{
+					TargetArray = &ToState->EnterConditions;
+					RelativeNodePath = "EnterConditions";
+				}
+				else if (NodeType->IsChildOf<FStateTreeConsiderationBase>())
+				{
+					TargetArray = &ToState->Considerations;
+					RelativeNodePath = "Considerations";
+				}
+				
+				FStateTreeEditorNode& EditorNode = StateNodeHandle.GetEditorNodeArray()[StateNodeHandle.GetNodeIndex()];
+				UE::StateTree::PropertyHelpers::ModifyStateInPreAndPostEdit(
+					LOCTEXT("MoveNodeToState", "Move Node To State"),
+					ToState,
+					EditorData,
+					RelativeNodePath,
+					[&TargetArray, &EditorNode](TNotNull<UStateTreeState*> InOwnerState, TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath& InPropertyPath)
+					{
+						TargetArray->Add(MoveTemp(EditorNode));
+					},
+					INDEX_NONE,
+					EPropertyChangeType::ValueSet);
+				DeleteNode(From, ID);
+			}
+			
+			OnStateNodesChanged.Broadcast(FromState);
+			OnStateNodesChanged.Broadcast(ToState);
 		}
 	}
 }

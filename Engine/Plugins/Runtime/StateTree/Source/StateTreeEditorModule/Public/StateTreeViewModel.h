@@ -189,6 +189,8 @@ public:
 	UE_API void CopyAllNodes(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
 	UE_API void PasteNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
 	UE_API void PasteNodesToSelectedStates();
+	UE_API void PasteNodesToStates(TConstArrayView<UStateTreeState*> States);
+	UE_API void MoveNode(TWeakObjectPtr<UStateTreeState> From, TWeakObjectPtr<UStateTreeState> To, const FGuid& ID);
 	UE_API void DuplicateNode(TWeakObjectPtr<UStateTreeState> State, const FGuid& ID);
 
 	// Force to update the view externally.

@@ -351,6 +351,38 @@ public:
 				return Other.ID == TransitionID;
 			});
 	}
+	
+	const FStateTreeEditorNode* GetNodeByID(const FGuid NodeID) const
+	{
+		for (const FStateTreeEditorNode& EnterCondition : EnterConditions)
+		{
+			if (EnterCondition.ID == NodeID)
+			{
+				return &EnterCondition;
+			}
+		}
+		for (const FStateTreeEditorNode& Task : Tasks)
+		{
+			if (Task.ID == NodeID)
+			{
+				return &Task;
+			}
+		}
+		for (const FStateTreeEditorNode& Consideration : Considerations)
+		{
+			if (Consideration.ID == NodeID)
+			{
+				return &Consideration;
+			}
+		}
+		
+		if (SingleTask.ID == NodeID)
+		{
+			return &SingleTask;
+		}
+		
+		return nullptr;
+	}
 
 	FGuid GetEventID() const
 	{

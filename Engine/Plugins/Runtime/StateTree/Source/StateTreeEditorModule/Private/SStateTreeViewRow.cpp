@@ -468,9 +468,10 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTasksWidget(const TSharedPtr<SScrollB
 				};
 
 			TasksBox->AddSlot()
-				.Padding(FMargin(0, 0, 6, 0))
+				.Padding(FMargin(0.0f))
 				[
 					SNew(SStateTreeContextMenuButton, StateTreeViewModel.ToSharedRef(), WeakState, TaskId)
+					.bAllowDragAndDrop(true)
 					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 					.ContentPadding(FMargin(0, 0))
 					[
@@ -747,8 +748,9 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeConditionsWidget(const TSharedPtr<SSc
 									[
 
 										SNew(SStateTreeContextMenuButton, StateTreeViewModel.ToSharedRef(), WeakState, ConditionId)
+										.bAllowDragAndDrop(true)
 										.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-										.ContentPadding(FMargin(2.f, 0.f))
+										.ContentPadding(FMargin(0.0f))
 										[
 											SNew(SHorizontalBox)
 										
@@ -2244,6 +2246,18 @@ TOptional<EItemDropZone> SStateTreeViewRow::HandleCanAcceptDrop(const FDragDropE
 	if (DragDropOperation.IsValid())
 	{
 		DragDropOperation->SetCanDrop(true);
+		
+		if (DragDropOperation->IsDraggingNode())
+		{
+			const bool bIsSameState = DragDropOperation->OriginState == TargetState;
+			DragDropOperation->SetCanDrop(!bIsSameState);
+			if (bIsSameState || DropZone != EItemDropZone::OntoItem)
+			{
+				return TOptional<EItemDropZone>();
+			}
+			
+			return DropZone;
+		}
 
 		// Cannot drop on selection or child of selection.
 		if (StateTreeViewModel && StateTreeViewModel->IsChildOfSelection(TargetState.Get()))
@@ -2265,17 +2279,32 @@ FReply SStateTreeViewRow::HandleAcceptDrop(const FDragDropEvent& DragDropEvent, 
 	{
 		if (StateTreeViewModel)
 		{
-			if (DropZone == EItemDropZone::AboveItem)
+			if (DragDropOperation->IsDraggingNode())
 			{
-				StateTreeViewModel->MoveSelectedStatesBefore(TargetState.Get());
-			}
-			else if (DropZone == EItemDropZone::BelowItem)
-			{
-				StateTreeViewModel->MoveSelectedStatesAfter(TargetState.Get());
+				if (DragDropOperation->bIsControlKeyDown)
+				{
+					StateTreeViewModel->CopyNode(DragDropOperation->OriginState.Get(), DragDropOperation->NodeID);
+					StateTreeViewModel->PasteNodesToStates(MakeConstArrayView({TargetState.Get()}));
+				}
+				else
+				{
+					StateTreeViewModel->MoveNode(DragDropOperation->OriginState, TargetState, DragDropOperation->NodeID);
+				}
 			}
 			else
 			{
-				StateTreeViewModel->MoveSelectedStatesInto(TargetState.Get());
+				if (DropZone == EItemDropZone::AboveItem)
+				{
+					StateTreeViewModel->MoveSelectedStatesBefore(TargetState.Get());
+				}
+				else if (DropZone == EItemDropZone::BelowItem)
+				{
+					StateTreeViewModel->MoveSelectedStatesAfter(TargetState.Get());
+				}
+				else
+				{
+					StateTreeViewModel->MoveSelectedStatesInto(TargetState.Get());
+				}
 			}
 
 			return FReply::Handled();

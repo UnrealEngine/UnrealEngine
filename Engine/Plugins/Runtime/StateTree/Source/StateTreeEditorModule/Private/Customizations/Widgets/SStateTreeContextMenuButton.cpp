@@ -5,6 +5,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Input/SMenuAnchor.h"
+#include "StateTreeDragDrop.h"
 #include "StateTreeState.h"
 #include "StateTreeViewModel.h"
 
@@ -26,9 +27,41 @@ void SStateTreeContextMenuButton::Construct(const FArguments& InArgs, const TSha
 		}
 	}
 
-	SButton::FArguments ButtonArgs;
+	TSharedRef<SStackBox> ButtonContent = SNew(SStackBox)
+		.Orientation(EOrientation::Orient_Horizontal);
+	if (InArgs._bAllowDragAndDrop)
+	{
+		ButtonContent->AddSlot()
+			.Padding(0.0f)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.MaxSize(16.0f)
+			[
+				SNew(SImage)
+				.Image(FCoreStyle::Get().GetBrush("VerticalBoxDragIndicatorShort"))
+				.Cursor(EMouseCursor::GrabHand)
+				.Visibility_Lambda([Weak = AsWeak()]()
+					{
+						if (const TSharedPtr<SWidget> Button = Weak.Pin())
+						{
+							return Button->IsHovered() ? EVisibility::Visible : EVisibility::Hidden;
+						}
+						return EVisibility::Hidden;
+					})
+			];
+	}
+	ButtonContent->AddSlot()
+		.Padding(0.0f)
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		.AutoSize()
+		[
+			InArgs._Content.Widget
+		];
 
+	SButton::FArguments ButtonArgs;
 	ButtonArgs
+	.AllowDragDrop(InArgs._bAllowDragAndDrop)
 	.OnClicked_Lambda([this]()
 	{
 		StateTreeViewModel->BringNodeToFocus(OwnerStateWeak.Get(), NodeID);
@@ -41,7 +74,7 @@ void SStateTreeContextMenuButton::Construct(const FArguments& InArgs, const TSha
 		.Placement(MenuPlacement_BelowAnchor)
 		.OnGetMenuContent(FOnGetContent::CreateSP(this, &SStateTreeContextMenuButton::MakeContextMenu))
 		[
-			InArgs._Content.Widget
+			ButtonContent
 		]
 	];
 
@@ -78,6 +111,12 @@ FReply SStateTreeContextMenuButton::OnMouseButtonUp(const FGeometry& MyGeometry,
 	}
 
 	return SButton::OnMouseButtonUp(MyGeometry, MouseEvent);
+}
+
+FReply SStateTreeContextMenuButton::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	const bool bIsControlDown = MouseEvent.GetModifierKeys().IsControlDown();
+	return FReply::Handled().BeginDragDrop(FStateTreeSelectedDragDrop::New(StateTreeViewModel, NodeID, OwnerStateWeak, bIsControlDown));
 }
 
 TSharedRef<SWidget> SStateTreeContextMenuButton::MakeContextMenu() const

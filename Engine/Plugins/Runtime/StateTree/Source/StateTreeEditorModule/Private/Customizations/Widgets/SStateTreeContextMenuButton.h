@@ -17,7 +17,8 @@ public:
 	SLATE_BEGIN_ARGS(SStateTreeContextMenuButton)
 		: _Content()
 		, _ButtonStyle(&FCoreStyle::Get().GetWidgetStyle< FButtonStyle >("Button"))
-		, _ContentPadding(FMargin(4.0, 2.0))
+		, _ContentPadding(FMargin(4.0f, 2.0f))
+		, _bAllowDragAndDrop(false)
 		{
 		}
 
@@ -30,12 +31,16 @@ public:
 		/** Spacing between button's border and the content. */
 		SLATE_ATTRIBUTE(FMargin, ContentPadding)
 
+		/** True if the button should detect drag on mouse down. */
+		SLATE_ARGUMENT(bool, bAllowDragAndDrop)
+
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<FStateTreeViewModel>& InStateTreeViewModel, const TWeakObjectPtr<UStateTreeState> InOwnerState, const FGuid& InSourceID, bool InbIsTransition = false);
 
 	//~ SWidget interface
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	//~ SWidget overrides
 
 	TSharedRef<SWidget> MakeContextMenu() const;
