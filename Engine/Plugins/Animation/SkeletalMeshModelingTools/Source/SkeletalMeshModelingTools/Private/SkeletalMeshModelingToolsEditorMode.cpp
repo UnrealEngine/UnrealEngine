@@ -467,13 +467,13 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 
 UDebugSkelMeshComponent* USkeletalMeshModelingToolsEditorMode::GetSkelMeshComponent() const
 {
-	FToolBuilderState State; GetToolManager()->GetContextQueriesAPI()->GetCurrentSelectionState(State);
-	UActorComponent* SkeletalMeshComponent = ToolBuilderUtil::FindFirstComponent(State, [&](UActorComponent* Component)
+	if (!Editor.IsValid())
 	{
-		return IsValid(Component) && Component->IsA<UDebugSkelMeshComponent>();
-	});
-
-	return Cast<UDebugSkelMeshComponent>(SkeletalMeshComponent);
+		return nullptr;
+	}
+	
+	TSharedRef<class IPersonaToolkit> PersonaToolKit = Editor.Pin()->GetPersonaToolkit();
+	return PersonaToolKit->GetPreviewMeshComponent();
 }
 
 
