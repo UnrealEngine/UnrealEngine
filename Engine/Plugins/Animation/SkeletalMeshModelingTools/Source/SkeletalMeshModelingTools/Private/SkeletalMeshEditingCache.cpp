@@ -595,7 +595,13 @@ TMap<FName, float> USkeletalMeshEditingCache::GetMorphTargetWeights() const
 		}
 	}
 
-	MorphTargetWeights.Append(MorphTargetOverrides);
+	for (TPair<FName, float>& Entry : MorphTargetWeights)
+	{
+		if (const float* Override = MorphTargetOverrides.Find(Entry.Key))
+		{
+			Entry.Value = *Override;
+		}
+	}
 
 	return MorphTargetWeights;	
 }
