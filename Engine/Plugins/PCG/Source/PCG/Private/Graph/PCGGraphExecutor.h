@@ -19,7 +19,6 @@
 
 #if WITH_EDITOR
 #include "Editor/IPCGEditorProgressNotification.h"
-#include "WorldPartition/WorldPartitionHandle.h" // Needed for FWorldPartitionReference
 #endif
 
 #include "PCGGraphExecutor.generated.h"
@@ -186,8 +185,12 @@ private:
 	void SetLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds) { PerExecutionCache.SetExecutionCacheBounds(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::LocalSpaceBounds, InBounds); }
 	void SetOriginalLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds) { PerExecutionCache.SetExecutionCacheBounds(InGraphExecutionTaskId, EPCGPerExecutionCacheDataType::OriginalLocalSpaceBounds, InBounds); }
 
-	static double GetTickBudgetInSeconds();
-		
+	double GetTickBudgetInSeconds() const;
+	int32 GetMaxNumProcessingTasks() const;
+	float GetMaxPercentageOfThreadsToUse() const;
+	float GetMaxPercentageOfExecutingThreads() const;
+	int32 GetMaxExecutingThreads() const;
+
 	struct FCachedResult
 	{
 		FPCGTaskId TaskId = InvalidPCGTaskId;

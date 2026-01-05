@@ -74,7 +74,13 @@ void IPCGBaseSubsystem::CancelGeneration(IPCGGraphExecutionSource* Source)
 
 double IPCGBaseSubsystem::GetTickEndTime() const
 {
-	return FPlatformTime::Seconds() + FPCGGraphExecutor::GetTickBudgetInSeconds();
+	if (GraphExecutor)
+	{
+		return FPlatformTime::Seconds() + GraphExecutor->GetTickBudgetInSeconds();
+	}
+
+	// No Graph Executor no budget
+	return FPlatformTime::Seconds();
 }
 
 double IPCGBaseSubsystem::Tick()
