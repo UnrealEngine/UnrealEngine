@@ -6,6 +6,7 @@
 #include "DynamicColumnGenerator.h"
 #include "MassEntityManager.h"
 #include "MassProcessingPhaseManager.h"
+#include "Templates/SharedPointer.h"
 #include "TypedElementDatabaseCommandBuffer.h"
 #include "TypedElementDatabaseScratchBuffer.h"
 #include "TypedElementDatabaseIndexTable.h"
@@ -14,6 +15,7 @@
 #include "Queries/TypedElementExtendedQueryStore.h"
 
 class UEditorDataStorage;
+struct FMassCommandBuffer;
 
 namespace UE::Editor::DataStorage
 {
@@ -50,6 +52,9 @@ namespace UE::Editor::DataStorage
 
 		FMassProcessingPhaseManager& GetMassPhaseManager();
 		const FMassProcessingPhaseManager& GetMassPhaseManager() const;
+
+		TSharedPtr<FMassCommandBuffer> GetSharedMassCommandBuffer();
+		TSharedPtr<const FMassCommandBuffer> GetSharedMassCommandBuffer() const;
 
 		// Finds the type information for the dynamic column
 		// Dynamic columns are specified by a template layout and a FName Identifier
@@ -98,6 +103,7 @@ namespace UE::Editor::DataStorage
 
 		FMassEntityManager& MassEntityManager;
 		FMassProcessingPhaseManager& MassPhaseManager;
+		TSharedPtr<FMassCommandBuffer> SharedMassCommandBuffer;
 
 		uint64 UpdateCycleId = 0;
 	};

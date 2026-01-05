@@ -1332,7 +1332,7 @@ UE::Editor::DataStorage::FQueryResult UEditorDataStorage::RunQuery(
 	if (ActiveEditorEntityManager)
 	{
 		return Environment->GetQueryStore().RunQuery(*ActiveEditorEntityManager, *Environment, 
-			FExtendedQueryStore::Handle(Query), InFlags, Callback);
+			FExtendedQueryStore::Handle(Query), InFlags | ERunQueryFlags::ForceCommandBufferFlush, Callback);
 	}
 	else
 	{

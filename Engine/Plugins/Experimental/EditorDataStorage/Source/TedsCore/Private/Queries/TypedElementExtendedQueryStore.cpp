@@ -378,13 +378,13 @@ namespace UE::Editor::DataStorage
 		return Result;
 	}
 
-	template<typename CallbackReference>
+	template<typename CallbackReference, typename ExecutionFlagsType>
 	FQueryResult FExtendedQueryStore::RunQueryCallbackCommon(
 		FMassEntityManager& EntityManager,
 		FEnvironment& Environment,
 		FMassExecutionContext* ParentContext,
 		Handle Query,
-		EDirectQueryExecutionFlags DirectExecutionFlags,
+		ExecutionFlagsType ExecutionFlags,
 		CallbackReference Callback)
 	{
 		FQueryResult Result;
@@ -400,15 +400,19 @@ namespace UE::Editor::DataStorage
 				{
 					if constexpr (std::is_same_v<CallbackReference, DirectQueryCallbackRef>)
 					{
+						static_assert(std::is_same_v<ExecutionFlagsType, EDirectQueryExecutionFlags>, 
+							"Running a direct query requires 'EDirectQueryExecutionFlags' flags.");
 						Result = FTypedElementQueryProcessorData::Execute(
-							Callback, QueryData->Description, QueryData->NativeQuery, EntityManager, Environment, DirectExecutionFlags);
+							Callback, QueryData->Description, QueryData->NativeQuery, EntityManager, Environment, ExecutionFlags);
 					}
 					else if constexpr (std::is_same_v<CallbackReference, Queries::TQueryFunction<void>>)
 					{
 						if (CheckCompatibility(QueryData->Description, Callback))
 						{
+							static_assert(std::is_same_v<ExecutionFlagsType, ERunQueryFlags>, 
+								"Calling run query requires 'ERunQueryFlags' flags.");
 							Result = FTypedElementQueryProcessorData::Execute(
-								Callback, QueryData->Description, QueryData->NativeQuery, EntityManager, Environment, DirectExecutionFlags);
+								Callback, QueryData->Description, QueryData->NativeQuery, EntityManager, Environment, ExecutionFlags);
 						}
 						else
 						{
@@ -455,7 +459,7 @@ namespace UE::Editor::DataStorage
 		FEnvironment& Environment, Handle Query, ERunQueryFlags Flags,
 		const Queries::TQueryFunction<void>& Callback)
 	{
-		return RunQueryCallbackCommon(EntityManager, Environment, nullptr, Query, static_cast<EDirectQueryExecutionFlags>(Flags), Callback);
+		return RunQueryCallbackCommon(EntityManager, Environment, nullptr, Query, Flags, Callback);
 	}
 	
 	FQueryResult FExtendedQueryStore::RunQuery(FMassEntityManager& EntityManager,

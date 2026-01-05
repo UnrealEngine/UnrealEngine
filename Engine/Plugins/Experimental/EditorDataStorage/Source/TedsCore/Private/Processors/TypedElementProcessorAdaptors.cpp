@@ -815,7 +815,7 @@ namespace UE::Editor::DataStorage
 					}
 					else
 					{ 
-						this->Context.Defer().template PushCommand<FMassDeferredAddCommand>(
+						this->Context.Defer().template PushCommand<FMassDeferredRemoveCommand>(
 							[RemovedColumns](FMassEntityManager& System)
 							{
 								if (System.IsEntityValid(RemovedColumns->Entity) && System.IsEntityBuilt(RemovedColumns->Entity))
@@ -1605,6 +1605,8 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	if (EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::AllowBoundQueries) || !Description.Callback.Function)
 	{
 		FMassExecutionContext Context(EntityManager);
+		Context.SetDeferredCommandBuffer(Environment.GetSharedMassCommandBuffer());
+		Context.SetFlushDeferredCommands(true);
 		auto ExecuteFunction = [&Result, &Callback, &Description, &Environment](FMassExecutionContext& Context)
 			{
 				using namespace Processors::Private;
@@ -1626,6 +1628,8 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 			NativeQuery.ForEachEntityChunk(Context, ExecuteFunction);
 		}
 		Context.FlushDeferred();
+		checkf(Environment.GetSharedMassCommandBuffer()->HasPendingCommands() == false,
+			TEXT("Shared Mass command buffer used by the editor data storage wasn't cleared after flushing."));
 	}
 	else
 	{
@@ -1640,7 +1644,7 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	FMassEntityQuery& NativeQuery,
 	FMassEntityManager& EntityManager,
 	UE::Editor::DataStorage::FEnvironment& Environment,
-	UE::Editor::DataStorage::EDirectQueryExecutionFlags ExecutionFlags)
+	UE::Editor::DataStorage::ERunQueryFlags ExecutionFlags)
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Queries;
@@ -1648,9 +1652,14 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	FQueryResult Result;
 	Result.Completed = FQueryResult::ECompletion::Fully;
 
-	if (EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::AllowBoundQueries) || !Description.Callback.Function)
+	if (EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::AllowBoundQueries) || !Description.Callback.Function)
 	{
 		FMassExecutionContext Context(EntityManager);
+		if (EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::ForceCommandBufferFlush))
+		{
+			Context.SetDeferredCommandBuffer(Environment.GetSharedMassCommandBuffer());
+			Context.SetFlushDeferredCommands(true);
+		}
 		auto ExecuteFunction = [&Result, &Callback, &Environment](FMassExecutionContext& Context)
 			{
 				using namespace Processors::Private;
@@ -1660,10 +1669,10 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 				Callback.Call(QueryContext, QueryContext.GetContextImplementation());
 				Result.Count += Context.GetNumEntities();
 			};
-		if (EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::ParallelizeChunks))
+		if (EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::ParallelizeChunks))
 		{
 			FMassEntityQuery::EParallelExecutionFlags Mode =
-				EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::AutoBalanceParallelChunkProcessing)
+				EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::AutoBalanceParallelChunkProcessing)
 				? FMassEntityQuery::EParallelExecutionFlags::AutoBalance
 				: FMassEntityQuery::EParallelExecutionFlags::Default;
 			NativeQuery.ParallelForEachEntityChunk(Context, ExecuteFunction, Mode);
@@ -1672,7 +1681,13 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 		{
 			NativeQuery.ForEachEntityChunk(Context, ExecuteFunction);
 		}
-		Context.FlushDeferred();
+		
+		if (EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::ForceCommandBufferFlush))
+		{
+			Context.FlushDeferred();
+			checkf(Environment.GetSharedMassCommandBuffer()->HasPendingCommands() == false,
+				TEXT("Shared Mass command buffer used by the editor data storage wasn't cleared after flushing."));
+		}
 	}
 	else
 	{
@@ -1711,6 +1726,7 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 			Result.Count += Context.GetNumEntities();
 		}
 	);
+
 	return Result;
 }
 

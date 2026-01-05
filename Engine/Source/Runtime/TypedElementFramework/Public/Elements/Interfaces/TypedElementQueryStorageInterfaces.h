@@ -343,7 +343,8 @@ namespace UE::Editor::DataStorage
 	ENUM_CLASS_FLAGS(EDirectQueryExecutionFlags);
 
 	// For now this is an exact mirror of EDirectQueryExecutionFlags (except deprecated flags) in order to separate the old and the new 
-	// query callbacks/context. Please keep both in sync until the old query callbacks/context has been fully deprecated.
+	// query callbacks/context. Please keep both in sync, except for new entries, until the old query callbacks/context has been fully 
+	// deprecated.
 	enum class ERunQueryFlags : uint32
 	{
 		Default = 0, //< No settings, use the default behavior.
@@ -356,6 +357,8 @@ namespace UE::Editor::DataStorage
 		AutoBalanceParallelChunkProcessing = 1 << 1,
 		IgnoreActiveState = 1 << 2, //< If set, a direct call will not check activatable queries if they're set.
 		AllowBoundQueries = 1 << 3, //< Stops checking if queries are bound when set, otherwise bound queries will assert.
+		/** Force commands added to the query callback's context or parent context to execute immediately after completing. */
+		ForceCommandBufferFlush = 1 << 4,
 	};
 	ENUM_CLASS_FLAGS(ERunQueryFlags);
 

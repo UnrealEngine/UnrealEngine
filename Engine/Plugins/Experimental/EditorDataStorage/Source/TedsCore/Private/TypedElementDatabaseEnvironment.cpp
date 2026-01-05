@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TypedElementDatabaseEnvironment.h"
+
+#include "MassCommandBuffer.h"
 #include "TypedElementDatabase.h"
 
 namespace UE::Editor::DataStorage
@@ -15,6 +17,7 @@ namespace UE::Editor::DataStorage
 		, ValueTagManager(DynamicColumnGenerator)
 		, MassEntityManager(InMassEntityManager)
 		, MassPhaseManager(InMassPhaseManager)
+		, SharedMassCommandBuffer(MakeShared<FMassCommandBuffer>())
 	{
 		DynamicColumnGenerator.SetQueryStore(Queries);
 	}
@@ -107,6 +110,16 @@ namespace UE::Editor::DataStorage
 	const FMassProcessingPhaseManager& FEnvironment::GetMassPhaseManager() const
 	{
 		return MassPhaseManager;
+	}
+
+	TSharedPtr<FMassCommandBuffer> FEnvironment::GetSharedMassCommandBuffer()
+	{
+		return SharedMassCommandBuffer;
+	}
+
+	TSharedPtr<const FMassCommandBuffer> FEnvironment::GetSharedMassCommandBuffer() const
+	{
+		return SharedMassCommandBuffer;
 	}
 
 	const UScriptStruct* FEnvironment::FindDynamicColumn(const UScriptStruct& Template, const FName& Identifier) const

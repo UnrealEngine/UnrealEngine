@@ -187,13 +187,13 @@ namespace UE::Editor::DataStorage
 			EExecutionMode ExecutionMode = EExecutionMode::Default;
 		};
 
-		template<typename CallbackReference>
+		template<typename CallbackReference, typename ExecutionFlagsType>
 		FQueryResult RunQueryCallbackCommon(
 			FMassEntityManager& EntityManager,
 			FEnvironment& Environment,
 			FMassExecutionContext* ParentContext,
 			Handle Query,
-			EDirectQueryExecutionFlags ExecutionFlags,
+			ExecutionFlagsType ExecutionFlags,
 			CallbackReference Callback);
 
 		FMassEntityQuery& SetupNativeQuery(FQueryDescription& Query, FExtendedQuery& StoredQuery, FEnvironment& Environment);
