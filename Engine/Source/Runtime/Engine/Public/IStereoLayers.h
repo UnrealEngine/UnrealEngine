@@ -156,7 +156,12 @@ public:
 		FTextureRHIRef						LeftTexture	 = nullptr;
 		// Uses LAYER_FLAG_... -- See: ELayerFlags
 		uint32				Flags		 = 0;
-	private: 
+
+#if WITH_EDITOR
+		FString Name;
+#endif
+		
+	private:
 		FShapeWrapper		Shape;
 	};
 

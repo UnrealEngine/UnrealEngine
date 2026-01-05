@@ -355,6 +355,7 @@ protected:
 	void DrawEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView);
 	void DrawBackgroundCompositedEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView);
 	void DrawEmulatedFaceLockedLayers_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView);
+	void DrawAllEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView);
 
 	/** TStereoLayerManager<FLayerDesc> */
 	virtual void MarkTextureForUpdate(uint32 LayerId) override;
@@ -510,10 +511,25 @@ public:
 	FOpenXRSwapchain* GetColorSwapchain_RenderThread();
 
 	bool RuntimeRequiresRHIContext() const { return bRuntimeRequiresRHIContext; }
+	
 private:
-
 	FDefaultStereoLayers_LayerRenderParams CalculateEmulatedLayerRenderParams(const FSceneView& InView);
-	class FEmulatedLayersPass* SetupEmulatedLayersRenderPass(FRDGBuilder& GraphBuilder, const FSceneView& InView, TArray<FDefaultStereoLayers::FStereoLayerToRender>& Layers, FRDGTextureRef RenderTarget, FDefaultStereoLayers_LayerRenderParams& OutRenderParams);
+	
+	class FEmulatedLayersPass* SetupEmulatedLayersRenderPass(
+		FRDGBuilder& GraphBuilder,
+		const FSceneView& InView,
+		TArray<FDefaultStereoLayers::FStereoLayerToRender>& Layers,
+		FRDGTextureRef RenderTarget,
+		FDefaultStereoLayers_LayerRenderParams& OutRenderParams);
+	
+	[[nodiscard]] FEmulatedLayersPass* SetupEmulatedLayerRenderPass(
+		FRDGBuilder& GraphBuilder,
+		const FSceneView& InView,
+		const FDefaultStereoLayers::FStereoLayerToRender& Layer,
+		FRDGTextureRef RenderTarget,
+		FRDGTextureRef DepthTarget,
+		FDefaultStereoLayers_LayerRenderParams& OutRenderParams);
+	
 	bool IsEmulatingStereoLayers();
 	void CopySwapchainTexture_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextureRef SrcTexture, FIntRect SrcRect, const FXRSwapChainPtr& DstSwapChain, FIntRect DstRect,
 								  bool bClearBlack, EXRCopyTextureBlendModifier SrcTextureCopyModifier, FStaticFeatureLevel FeatureLevel, FStaticShaderPlatform ShaderPlatform) const;
@@ -609,6 +625,7 @@ private:
 	TArray<uint32>			VisibleLayerIds_RenderThread;
 	TArray<FDefaultStereoLayers::FStereoLayerToRender> BackgroundCompositedEmulatedLayers;
 	TArray<FDefaultStereoLayers::FStereoLayerToRender> EmulatedFaceLockedLayers;
+	TArray<FDefaultStereoLayers::FStereoLayerToRender> EmulatedLayers;
 	TArray<FOpenXRLayer>	NativeLayers;
 
 	TUniquePtr<FFBFoveationImageGenerator> FBFoveationImageGenerator;

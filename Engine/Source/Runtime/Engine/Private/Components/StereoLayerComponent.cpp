@@ -169,6 +169,10 @@ void UStereoLayerComponent::TickComponent(float DeltaTime, enum ELevelTick TickT
 			Shape = NewObject<UStereoLayerShapeQuad>(this, NAME_None, RF_Public);
 		}
 		Shape->ApplyShape(LayerDesc);
+		
+#if WITH_EDITOR
+		LayerDesc.Name = GetOuter()->GetName() + TEXT('_') + GetName();
+#endif
 
 		if (LayerId)
 		{

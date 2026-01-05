@@ -1,46 +1,37 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OpenXRHMD.h"
+
+#include "AnalyticsEventAttribute.h"
+#include "ClearQuad.h"
+#include "Containers/ArrayView.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "DefaultStereoLayers.h"
+#include "Engine/Engine.h"
+#include "Engine/GameEngine.h"
+#include "Epic_openxr.h"
+#include "FBFoveationImageGenerator.h"
+#include "GameFramework/WorldSettings.h"
+#include "IHandTracker.h"
+#include "IOpenXRExtensionPlugin.h"
+#include "IOpenXRHMDModule.h"
+#include "Misc/App.h"
+#include "Misc/CString.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/Parse.h"
+#include "Modules/ModuleManager.h"
+#include "OpenXRCore.h"
+#include "OpenXRHMDSettings.h"
 #include "OpenXRHMD_Layer.h"
 #include "OpenXRHMD_RenderBridge.h"
 #include "OpenXRHMD_Swapchain.h"
-#include "OpenXRHMDSettings.h"
-#include "OpenXRCore.h"
-#include "IOpenXRExtensionPlugin.h"
-#include "IOpenXRHMDModule.h"
-
-#include "Misc/App.h"
-#include "Misc/ConfigCacheIni.h"
-#include "Misc/Parse.h"
-#include "Modules/ModuleManager.h"
-#include "EngineGlobals.h"
-#include "Engine/Engine.h"
-#include "GameFramework/PlayerController.h"
-#include "Engine/LocalPlayer.h"
-#include "PostProcess/PostProcessHMD.h"
-#include "GameFramework/WorldSettings.h"
-#include "Misc/CString.h"
-#include "Misc/CoreDelegates.h"
-#include "ClearQuad.h"
-#include "XRThreadUtils.h"
-#include "RenderUtils.h"
-#include "DataDrivenShaderPlatformInfo.h"
-#include "PipelineStateCache.h"
-#include "Slate/SceneViewport.h"
-#include "Engine/GameEngine.h"
-#include "ARSystem.h"
-#include "IHandTracker.h"
 #include "PixelShaderUtils.h"
-#include "GeneralProjectSettings.h"
-#include "Epic_openxr.h"
-#include "HDRHelper.h"
+#include "RenderUtils.h"
+#include "SceneView.h"
 #include "Shader.h"
-#include "ScreenRendering.h"
+#include "Slate/SceneViewport.h"
 #include "StereoRenderUtils.h"
-#include "DefaultStereoLayers.h"
-#include "FBFoveationImageGenerator.h"
-#include "AnalyticsEventAttribute.h"
-#include "Containers/ArrayView.h"
 
 #if PLATFORM_ANDROID
 #include "Android/AndroidApplication.h"
@@ -52,6 +43,7 @@
 #include "Misc/MessageDialog.h"
 #include "UnrealEdMisc.h"
 #endif
+
 static const TCHAR* HMDThreadString()
 {
 	if (IsInGameThread())
@@ -74,7 +66,20 @@ static const TCHAR* HMDThreadString()
 
 #define LOCTEXT_NAMESPACE "OpenXR"
 
-static const int64 OPENXR_SWAPCHAIN_WAIT_TIMEOUT = 100000000ll;		// 100ms in nanoseconds.
+static const int64 OPENXR_SWAPCHAIN_WAIT_TIMEOUT = 100000000ll; // 100ms in nanoseconds.
+
+namespace UE::OpenXR
+{
+	// This approach, albeit OpenXR compliant, uses one pass per stereo layer. Therefore, performance might be affected,
+	// specially as the number of layers increases. This could / should potentially be improved in the future with a single ordered pass with
+	// a custom depth test to apply depth to only layers that have it
+	static bool bRenderEmulatedLayerDepth = true;
+	static FAutoConsoleVariableRef CVarRenderEmulatedLayerDepth(
+		TEXT("XR.StereoLayers.RenderEmulatedLayerDepth"),
+		bRenderEmulatedLayerDepth,
+		TEXT("If true, emulated stereo layers will be rendered to be fully compliant with OpenXR and support depth.\n"),
+		ECVF_Default);
+}
 
 static TAutoConsoleVariable<int32> CVarOpenXRPausedIdleFPS(
 	TEXT("xr.OpenXRPausedIdleFPS"),
@@ -3221,6 +3226,9 @@ void FOpenXRHMD::SetupFrameLayers_GameThread()
 						if (Desc.HasShape<FQuadLayer>())
 						{
 							LayersToRender.Add(Desc);
+#if WITH_EDITOR
+							LayersToRender.Last().Name = Desc.Name;
+#endif
 						}
 					} // OpenXR compliant layer support (16 layers).
 					else
@@ -3262,61 +3270,73 @@ void FOpenXRHMD::SetupFrameLayers_GameThread()
 			return LayerCompare(A.Desc, B.Desc);
 		});
 
-		ENQUEUE_RENDER_COMMAND(OpenXRHMD_SetupFrameLayers)([this, SwapchainUpdates = MoveTemp(SwapchainUpdates),
+		ENQUEUE_RENDER_COMMAND(OpenXRHMD_SetupFrameLayers)(
+			[this, SwapchainUpdates = MoveTemp(SwapchainUpdates),
 			LayersToRender = MoveTemp(LayersToRender), XVisibleLayerIds=this->VisibleLayerIds](FRHICommandListImmediate& RHICmdList) mutable
-		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			VisibleLayerIds_RenderThread = MoveTemp(XVisibleLayerIds);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-			TArray<FOpenXRLayer> NativeLayersBackup = MoveTemp(NativeLayers);
-			NativeLayers.Reset(SwapchainUpdates.Num());
-
-			for (const FLayerToUpdateSwapchain& Update : SwapchainUpdates)
 			{
-				FOpenXRLayer& Layer = NativeLayers.Emplace_GetRef(Update.Desc);
-				int32 OldLayerIndex = NativeLayersBackup.IndexOfByPredicate([LayerId = Layer.Desc.Id](const FOpenXRLayer& Layer)
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					VisibleLayerIds_RenderThread = MoveTemp(XVisibleLayerIds);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+				TArray<FOpenXRLayer> NativeLayersBackup = MoveTemp(NativeLayers);
+				NativeLayers.Reset(SwapchainUpdates.Num());
+
+				for (const FLayerToUpdateSwapchain& Update : SwapchainUpdates)
 				{
-					if (Layer.Desc.Id == LayerId)
+					FOpenXRLayer& Layer = NativeLayers.Emplace_GetRef(Update.Desc);
+					int32 OldLayerIndex = NativeLayersBackup.IndexOfByPredicate(
+						[LayerId = Layer.Desc.Id](const FOpenXRLayer& Layer)
+						{
+							if (Layer.Desc.Id == LayerId)
+							{
+								return true;
+							}
+							return false;
+						});
+					
+					if (OldLayerIndex != INDEX_NONE)
 					{
-						return true;
+						Layer.RightEye = MoveTemp(NativeLayersBackup[OldLayerIndex].RightEye);
+						Layer.LeftEye = MoveTemp(NativeLayersBackup[OldLayerIndex].LeftEye);
+						NativeLayersBackup.RemoveAtSwap(OldLayerIndex);
 					}
-					return false;
-				});
-				if (OldLayerIndex != INDEX_NONE)
-				{
-					Layer.RightEye = MoveTemp(NativeLayersBackup[OldLayerIndex].RightEye);
-					Layer.LeftEye = MoveTemp(NativeLayersBackup[OldLayerIndex].LeftEye);
-					NativeLayersBackup.RemoveAtSwap(OldLayerIndex);
+
+					ConfigureLayerSwapchains(Update, Layer);
 				}
 
-				ConfigureLayerSwapchains(Update, Layer);
-			}
+				BackgroundCompositedEmulatedLayers.Reset();
+				EmulatedFaceLockedLayers.Reset();
+				EmulatedLayers.Reset();
 
-			BackgroundCompositedEmulatedLayers.Reset();
-			EmulatedFaceLockedLayers.Reset();
-
-			for (FDefaultStereoLayers::FStereoLayerToRenderTransfer& Layer : LayersToRender)
-			{
-				if(Layer.PositionType == ELayerType::FaceLocked)
+				if (UE::OpenXR::bRenderEmulatedLayerDepth)
 				{
-					// If we have at least one native layer, use it to render the 
-					// composited image of all the emulated face locked layers.
-					if (PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain.IsValid())
+					EmulatedLayers.Append(MoveTemp(LayersToRender));
+					Algo::Sort(EmulatedLayers);
+				}
+				else
+				{
+					for (FDefaultStereoLayers::FStereoLayerToRenderTransfer& Layer : LayersToRender)
 					{
-						EmulatedFaceLockedLayers.Emplace(MoveTemp(Layer));
-					}
-					else
-					{
-						BackgroundCompositedEmulatedLayers.Emplace(MoveTemp(Layer));
+						if (Layer.PositionType == ELayerType::FaceLocked)
+						{
+							// If we have at least one native layer, use it to render the 
+							// composited image of all the emulated face locked layers.
+							if (PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain.IsValid())
+							{
+								EmulatedFaceLockedLayers.Emplace(MoveTemp(Layer));
+							}
+							else
+							{
+								BackgroundCompositedEmulatedLayers.Emplace(MoveTemp(Layer));
+							}
+						}
+						else // Layer is not face locked
+						{
+							BackgroundCompositedEmulatedLayers.Emplace(MoveTemp(Layer));
+						}
 					}
 				}
-				else // Layer is not face locked
-				{
-					BackgroundCompositedEmulatedLayers.Emplace(MoveTemp(Layer));
-				}
-			}
-		});
+			});
 	} //GetStereoLayersDirty()
 }
 
@@ -3466,8 +3486,15 @@ void FOpenXRHMD::DrawEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, cons
 		return;
 	}
 
-	DrawBackgroundCompositedEmulatedLayers_RenderThread(GraphBuilder, InView);
-	DrawEmulatedFaceLockedLayers_RenderThread(GraphBuilder, InView);
+	if (UE::OpenXR::bRenderEmulatedLayerDepth)
+	{
+		DrawAllEmulatedLayers_RenderThread(GraphBuilder, InView);
+	}
+	else
+	{
+		DrawBackgroundCompositedEmulatedLayers_RenderThread(GraphBuilder, InView);
+		DrawEmulatedFaceLockedLayers_RenderThread(GraphBuilder, InView);
+	}
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FEmulatedLayersPass, )
@@ -3488,16 +3515,62 @@ void FOpenXRHMD::DrawEmulatedFaceLockedLayers_RenderThread(FRDGBuilder& GraphBui
 
 	FDefaultStereoLayers_LayerRenderParams RenderParams;
 	FEmulatedLayersPass* PassInfo = SetupEmulatedLayersRenderPass(GraphBuilder, InView, EmulatedFaceLockedLayers, RDGRenderTarget, RenderParams);
-	GraphBuilder.AddPass(RDG_EVENT_NAME("OpenXREmulatedFaceLockedLayerRender"), PassInfo, ERDGPassFlags::Raster,
+	
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("OpenXREmulatedFaceLockedLayerRender"),
+		PassInfo,
+		ERDGPassFlags::Raster,
 		[this, RenderParams](FRHICommandListImmediate& RHICmdList)
 		{
-			RHICmdList.SetViewport((float)RenderParams.Viewport.Min.X, (float)RenderParams.Viewport.Min.Y, 0.0f, (float)RenderParams.Viewport.Max.X, (float)RenderParams.Viewport.Max.Y, 1.0f);
+			RHICmdList.SetViewport(
+				(float)RenderParams.Viewport.Min.X,
+				(float)RenderParams.Viewport.Min.Y,
+				0.0f,
+				(float)RenderParams.Viewport.Max.X,
+				(float)RenderParams.Viewport.Max.Y,
+				1.0f);
 
 			// We need to clear to black + 0 alpha in order to composite opaque + transparent layers correctly
 			DrawClearQuad(RHICmdList, FLinearColor::Transparent);
 
 			FDefaultStereoLayers::StereoLayerRender(RHICmdList, EmulatedFaceLockedLayers, RenderParams);
 		});
+}
+
+void FOpenXRHMD::DrawAllEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView)
+{
+	FRDGTextureRef RDGDepthTexture = RegisterExternalTexture(
+		GraphBuilder,
+		PipelinedLayerStateRendering.DepthSwapchain->GetTexture(),
+		TEXT("OpenXR_Depth"));
+	
+	FTextureRHIRef RenderTarget = InView.Family->RenderTarget->GetRenderTargetTexture();
+	FRDGTextureRef RDGRenderTarget = RegisterExternalTexture(GraphBuilder, RenderTarget, TEXT("ViewFamilyTexture"));
+	
+	for (const FDefaultStereoLayers::FStereoLayerToRender& Layer : EmulatedLayers)
+	{
+		if (Layer.PositionType == ELayerType::FaceLocked)
+		{
+			continue;
+		}
+
+		FDefaultStereoLayers_LayerRenderParams RenderParams;
+		FEmulatedLayersPass* PassInfo = SetupEmulatedLayerRenderPass(GraphBuilder, InView, Layer, RDGRenderTarget, RDGDepthTexture, RenderParams);
+		
+		// Partially borrowed from FDefaultStereoLayers
+		GraphBuilder.AddPass(
+#if WITH_EDITOR
+			RDG_EVENT_NAME("OpenXREmulatedStereoLayerRender_%s", *Layer.Name),
+#else
+			RDG_EVENT_NAME("OpenXREmulatedStereoLayerRender"),
+#endif
+			PassInfo,
+			ERDGPassFlags::Raster,
+			[this, RenderParams, Layer](FRHICommandListImmediate& RHICmdList)
+			{
+				FDefaultStereoLayers::StereoLayerRender(RHICmdList, Layer, RenderParams);
+			});
+	}
 }
 
 void FOpenXRHMD::DrawBackgroundCompositedEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView)
@@ -3507,6 +3580,7 @@ void FOpenXRHMD::DrawBackgroundCompositedEmulatedLayers_RenderThread(FRDGBuilder
 
 	FDefaultStereoLayers_LayerRenderParams RenderParams;
 	FEmulatedLayersPass* PassInfo = SetupEmulatedLayersRenderPass(GraphBuilder, InView, BackgroundCompositedEmulatedLayers, RDGRenderTarget, RenderParams);
+	
 	// Partially borrowed from FDefaultStereoLayers
 	GraphBuilder.AddPass(RDG_EVENT_NAME("OpenXREmulatedLayerRender"), PassInfo, ERDGPassFlags::Raster,
 		[this, RenderParams](FRHICommandListImmediate& RHICmdList)
@@ -3524,7 +3598,12 @@ void FOpenXRHMD::DrawBackgroundCompositedEmulatedLayers_RenderThread(FRDGBuilder
 		});
 }
 
-FEmulatedLayersPass* FOpenXRHMD::SetupEmulatedLayersRenderPass(FRDGBuilder& GraphBuilder, const FSceneView& InView, TArray<FDefaultStereoLayers::FStereoLayerToRender>& Layers, FRDGTextureRef RenderTarget, FDefaultStereoLayers_LayerRenderParams& OutRenderParams)
+FEmulatedLayersPass* FOpenXRHMD::SetupEmulatedLayersRenderPass(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& InView,
+	TArray<FDefaultStereoLayers::FStereoLayerToRender>& Layers,
+	FRDGTextureRef RenderTarget,
+	FDefaultStereoLayers_LayerRenderParams& OutRenderParams)
 {
 	OutRenderParams = CalculateEmulatedLayerRenderParams(InView);
 	FEmulatedLayersPass* Pass = GraphBuilder.AllocParameters<FEmulatedLayersPass>();
@@ -3534,6 +3613,30 @@ FEmulatedLayersPass* FOpenXRHMD::SetupEmulatedLayersRenderPass(FRDGBuilder& Grap
 		Pass->LayerTextures.Add(FRDGTextureAccess(RDGTexture, ERHIAccess::SRVGraphics));
 	}
 
+	Pass->RenderTargets[0] = FRenderTargetBinding(RenderTarget, ERenderTargetLoadAction::ELoad);
+	return Pass;
+}
+
+class FEmulatedLayersPass* FOpenXRHMD::SetupEmulatedLayerRenderPass(
+	FRDGBuilder& GraphBuilder,
+	const FSceneView& InView,
+	const FDefaultStereoLayers::FStereoLayerToRender& Layer,
+	FRDGTextureRef RenderTarget,
+	FRDGTextureRef DepthTarget,
+	FDefaultStereoLayers_LayerRenderParams& OutRenderParams)
+{
+	OutRenderParams = CalculateEmulatedLayerRenderParams(InView);
+	FEmulatedLayersPass* Pass = GraphBuilder.AllocParameters<FEmulatedLayersPass>();
+
+	FRDGTextureRef RDGTexture = RegisterExternalTexture(GraphBuilder, Layer.Texture, TEXT("OpenXR_Layer"));
+	Pass->LayerTextures.Add(FRDGTextureAccess(RDGTexture, ERHIAccess::SRVGraphics));
+
+	Pass->RenderTargets.DepthStencil = FDepthStencilBinding(
+		DepthTarget,
+		ERenderTargetLoadAction::ELoad,
+		ERenderTargetLoadAction::ENoAction,
+		FExclusiveDepthStencil::DepthWrite_StencilNop);
+	
 	Pass->RenderTargets[0] = FRenderTargetBinding(RenderTarget, ERenderTargetLoadAction::ELoad);
 	return Pass;
 }
@@ -3562,7 +3665,8 @@ FDefaultStereoLayers_LayerRenderParams FOpenXRHMD::CalculateEmulatedLayerRenderP
 
 	FMatrix TrackerMatrix = FTranslationMatrix(-HmdLocation) * FInverseRotationMatrix(HmdOrientation.Rotator()) * EyeMatrix;
 
-	FDefaultStereoLayers_LayerRenderParams RenderParams{
+	FDefaultStereoLayers_LayerRenderParams RenderParams
+	{
 		InView.UnscaledViewRect, // Viewport
 		{
 			ViewProjectionMatrix,				// WorldLocked,
@@ -4551,9 +4655,15 @@ void FOpenXRHMD::RenderTexture_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextu
 {
 	if (SpectatorScreenController)
 	{
-		const bool bShouldPassLayersTexture = EnumHasAnyFlags(PipelinedLayerStateRendering.LayerStateFlags, EOpenXRLayerStateFlags::SubmitEmulatedFaceLockedLayer) && !CVarOpenXRDoNotCopyEmulatedLayersToSpectatorScreen.GetValueOnRenderThread();
-		const FRDGTextureRef LayersTexture = bShouldPassLayersTexture ?
-			RegisterExternalTexture(GraphBuilder, PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain->GetTextureRef(), TEXT("OpenXRLayersTexture")) : nullptr;
+		const bool bShouldPassLayersTexture =
+			EnumHasAnyFlags(PipelinedLayerStateRendering.LayerStateFlags, EOpenXRLayerStateFlags::SubmitEmulatedFaceLockedLayer) &&
+			!CVarOpenXRDoNotCopyEmulatedLayersToSpectatorScreen.GetValueOnRenderThread();
+		
+		const FRDGTextureRef LayersTexture =
+			bShouldPassLayersTexture ?
+			RegisterExternalTexture(GraphBuilder, PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain->GetTextureRef(), TEXT("OpenXRLayersTexture")) :
+			nullptr;
+		
 		SpectatorScreenController->RenderSpectatorScreen_RenderThread(GraphBuilder, BackBuffer, SrcTexture, LayersTexture, WindowSize);
 	}
 }

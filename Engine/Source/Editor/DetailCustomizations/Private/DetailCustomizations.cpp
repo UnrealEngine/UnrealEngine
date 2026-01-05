@@ -152,6 +152,7 @@
 #include "SplineComponentDetails.h"
 #include "StaticMeshActorDetails.h"
 #include "StaticMeshComponentDetails.h"
+#include "StereoLayerComponentCustomization.h"
 #include "SubScriptStructOfCustomization.h"
 #include "SupportedRangeTypes.h"	// StructsSupportingRangeVisibility
 #include "TemplateStringStructCustomization.h"
@@ -505,6 +506,8 @@ void FDetailCustomizationsModule::RegisterObjectCustomizations()
 	RegisterCustomClassLayout("SoundNodeDistanceCrossFade", FOnGetDetailCustomizationInstance::CreateStatic(&FCrossFadeCustomization::MakeInstance));
 	
 	RegisterCustomClassLayout("DecalComponent", FOnGetDetailCustomizationInstance::CreateStatic(&FDecalComponentDetails::MakeInstance));
+	
+	RegisterCustomClassLayout("StereoLayerComponent", FOnGetDetailCustomizationInstance::CreateStatic(&FStereoLayerComponentCustomization::MakeInstance));
 }
 
 #define LOCTEXT_NAMESPACE "DetailsSections"

@@ -47,9 +47,14 @@ public:
 		FTextureResource* Texture;
 		FTextureRHIRef Texture_Deprecated;
 
+#if WITH_EDITOR
+		FString Name;	
+#endif
+
 		XRBASE_API FStereoLayerToRenderTransfer(const FLayerDesc& Desc);
 		FStereoLayerToRenderTransfer(const FStereoLayerToRenderTransfer&) = default;
 	};
+	
 	struct FStereoLayerToRender
 	{
 		uint32 Id;
@@ -61,11 +66,19 @@ public:
 		FTransform Transform;
 		FTextureRHIRef Texture;
 
+#if WITH_EDITOR
+		FString Name;
+#endif
+
 		XRBASE_API FStereoLayerToRender(const FStereoLayerToRenderTransfer& Transfer);
 		FStereoLayerToRender(const FStereoLayerToRender&) = default;
 		FStereoLayerToRender(FStereoLayerToRender&&) = default;
+
+		[[nodiscard]] XRBASE_API bool operator < (const FStereoLayerToRender& Lhs);
+		[[nodiscard]] XRBASE_API bool operator > (const FStereoLayerToRender& Lhs);
 	};
 	static UE_API void StereoLayerRender(FRHICommandListImmediate& RHICmdList, TArrayView<const FStereoLayerToRender> LayersToRender, const FDefaultStereoLayers_LayerRenderParams& RenderParams);
+	static UE_API void StereoLayerRender(FRHICommandListImmediate& RHICmdList, const FStereoLayerToRender& Layer, const FDefaultStereoLayers_LayerRenderParams& RenderParams);
 
 protected:
 	

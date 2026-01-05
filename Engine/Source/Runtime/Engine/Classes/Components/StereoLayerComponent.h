@@ -11,7 +11,7 @@
 class UTexture;
 
 /** Used by IStereoLayer */
-UENUM()
+UENUM(BlueprintType)
 enum EStereoLayerType : int
 {
 	/** Location within the world */
@@ -367,6 +367,9 @@ public:
 	uint32 bNoAlphaChannel:1;
 
 	ENGINE_API void MarkStereoLayerDirty();
+	
+	EStereoLayerType GetStereoLayerType() const { return StereoLayerType; }
+	
 protected:
 	/** Texture displayed on the stereo layer (if stereoscopic textures are supported on the platform and more than one texture is provided, this will be the right eye) **/
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category= "StereoLayer")
@@ -401,7 +404,6 @@ protected:
 	/** Specifies which shape of layer it is.  Note that some shapes will be supported only on certain platforms! **/
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, NoClear, Instanced, Category = "StereoLayer", DisplayName="Stereo Layer Shape")
 	TObjectPtr<UStereoLayerShape> Shape;
-
 
 	/** Render priority among all stereo layers, higher priority render on top of lower priority **/
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, export, Category= "StereoLayer")
