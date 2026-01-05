@@ -1546,7 +1546,8 @@ namespace UnrealBuildTool
 				Parallel2.ForEach(ProjectFileToRules, Item =>
 				{
 					using ITimelineEvent t = Timeline.ScopeEvent(Item.Key?.GetFileName() ?? "Unknown");
-					QueryTargetsMode.WriteTargetInfo(Item.Key, Item.Value, QueryTargetsMode.GetDefaultOutputFile(Item.Key), new CommandLineArguments(GetTargetArguments(Arguments)), Logger);
+					QueryTargetsMode.WriteTargetInfo(Item.Key, Item.Value, QueryTargetsMode.GetDefaultOutputFile(Item.Key), new CommandLineArguments(GetTargetArguments(Arguments)), Logger,
+							/*bIncludeAllTargets*/ true, /*bIncludeParentAssembly*/ false, /*bIncludeProgramTargets*/ false);
 					Progress.Write(Interlocked.Increment(ref TasksFinished), ProjectFileToRules.Count);
 				});
 			}

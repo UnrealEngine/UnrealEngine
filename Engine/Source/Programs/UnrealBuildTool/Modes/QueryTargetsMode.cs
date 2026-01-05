@@ -30,6 +30,12 @@ namespace UnrealBuildTool
 		FileReference? OutputFile = null;
 
 		/// <summary>
+		/// Write out program targets, has presedence over IncludeAllTargets.
+		/// </summary>
+		[CommandLine("-DontIncludeProgramTargets", Value = "false")]
+		bool bIncludeProgramTargets = true;
+
+		/// <summary>
 		/// Write out all targets, even if a default is specified in the BuildSettings section of the Default*.ini files. 
 		/// </summary>
 		[CommandLine("-IncludeAllTargets")]
@@ -76,7 +82,7 @@ namespace UnrealBuildTool
 			}
 
 			// Write information about these targets
-			WriteTargetInfo(ProjectFile, Assembly, OutputFile, Arguments, Logger, bIncludeAllTargets, bIncludeParentAssembly);
+			WriteTargetInfo(ProjectFile, Assembly, OutputFile, Arguments, Logger, bIncludeAllTargets, bIncludeParentAssembly, bIncludeProgramTargets);
 			Logger.LogInformation("Written {OutputFile}", OutputFile);
 			return Task.FromResult(0);
 		}
@@ -108,7 +114,9 @@ namespace UnrealBuildTool
 		/// <param name="Logger">Logger for output</param>
 		/// <param name="bIncludeAllTargets">Include all targets even if a default target is specified for a given target type.</param>
 		/// <param name="bIncludeParentAssembly">Include all targets from parent assemblies (useful for EngineRules which can be chained)</param>
-		public static void WriteTargetInfo(FileReference? ProjectFile, RulesAssembly Assembly, FileReference OutputFile, CommandLineArguments Arguments, ILogger Logger, bool bIncludeAllTargets = true, bool bIncludeParentAssembly = false)
+		/// <param name="bIncludeProgramTargets">Include or exclude all program targets, has presedence over bIncludeAllTargets.</param>
+		public static void WriteTargetInfo(FileReference? ProjectFile, RulesAssembly Assembly, FileReference OutputFile, CommandLineArguments Arguments, ILogger Logger,
+			bool bIncludeAllTargets = true, bool bIncludeParentAssembly = false, bool bIncludeProgramTargets = true)
 		{
 			// Construct all the targets in this assembly
 			List<string> TargetNames = new List<string>();
@@ -143,23 +151,35 @@ namespace UnrealBuildTool
 						continue;
 					}
 
-					// Is this a default target?
 					bool? bIsDefaultTarget = null;
-					if (ProjectFile != null)
-					{
-						string? DefaultTargetName = ProjectFileGenerator.GetProjectDefaultTargetNameForType(ProjectFile.Directory, TargetRules.Type);
 
-						// GetProjectDefaultTargetNameForType returns
-						if (DefaultTargetName != null)
+					// Program targets are controlled by bIncludeProgramTargets which has presedence over bIncludeAllTargets
+					if (TargetRules.Type == TargetType.Program)
+					{
+						if (!bIncludeProgramTargets)
 						{
-							bIsDefaultTarget = DefaultTargetName == TargetName;
+							continue;
 						}
 					}
-
-					// If we don't want all targets, skip over non-defaults.
-					if (!bIncludeAllTargets && bIsDefaultTarget.HasValue && !bIsDefaultTarget.Value)
+					// Check if default target for Client, Editor, Game and Server targets
+					else
 					{
-						continue;
+						if (ProjectFile != null)
+						{
+							string? DefaultTargetName = ProjectFileGenerator.GetProjectDefaultTargetNameForType(ProjectFile.Directory, TargetRules.Type);
+
+							// GetProjectDefaultTargetNameForType returns
+							if (DefaultTargetName != null)
+							{
+								bIsDefaultTarget = DefaultTargetName == TargetName;
+							}
+						}
+
+						// If we don't want all targets, skip over non-defaults.
+						if (!bIncludeAllTargets && bIsDefaultTarget.HasValue && !bIsDefaultTarget.Value)
+						{
+							continue;
+						}
 					}
 
 					// Get the path to the target

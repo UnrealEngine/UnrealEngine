@@ -1466,7 +1466,7 @@ bool IsTargetInfoValid(const TArray<FTargetInfo>& Targets, TArray<FString>& Dire
 
 const TArray<FTargetInfo>& FDesktopPlatformBase::GetTargetsForProject(const FString& ProjectFile) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FDesktopPlatfomrBase::GetTargetsForProject");
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FDesktopPlatformBase::GetTargetsForProject");
 	// Normalize the project filename
 	FString NormalizedProjectFile = ProjectFile;
 	FPaths::NormalizeFilename(NormalizedProjectFile);
@@ -1532,6 +1532,7 @@ const TArray<FTargetInfo>& FDesktopPlatformBase::GetTargetsForProject(const FStr
 	// we only want this game's targets, not every program under the sun (note if running UnrealEditor without a project, this will
 	// still list all the programs). This matches what GenerateProjectFiles outputs when it performs this step
 	Arguments += TEXT(" -DontIncludeParentAssembly");
+	Arguments += TEXT(" -DontIncludeProgramTargets");
 
 	// Run UBT to update the list of targets. Try to run it without building first.
 	FString Output;
