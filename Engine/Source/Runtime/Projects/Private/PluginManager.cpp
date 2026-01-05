@@ -3706,6 +3706,7 @@ bool FPluginManager::UnmountExplicitlyLoadedPlugin(const FString& PluginName, FT
 	}
 
 	Plugin->SetIsMounted(false);
+	Plugin->bEnabled = false;
 
 	return true;
 }
