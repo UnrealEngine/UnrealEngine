@@ -151,11 +151,12 @@ namespace EpicGames.UBA
 		/// </summary>
 		/// <param name="session">Session</param>
 		/// <param name="cacheClients">List of cache clients</param>
+		/// <param name="config">Config for scheduler</param>
 		/// <param name="maxLocalProcessors">Max number of local processes scheduler can run in parallel</param>
 		/// <param name="forceRemote">Force all processes that can to run remote</param>
-		public static IScheduler CreateScheduler(ISessionServer session, IEnumerable<ICacheClient> cacheClients, int maxLocalProcessors, bool forceRemote)
+		public static IScheduler CreateScheduler(ISessionServer session, IEnumerable<ICacheClient> cacheClients, IConfig config, int maxLocalProcessors, bool forceRemote)
 		{
-			return new SchedulerImpl(session, cacheClients, maxLocalProcessors, forceRemote);
+			return new SchedulerImpl(session, cacheClients, config, maxLocalProcessors, forceRemote);
 		}
 	}
 }

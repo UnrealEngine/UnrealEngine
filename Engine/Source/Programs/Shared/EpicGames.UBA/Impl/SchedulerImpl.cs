@@ -134,7 +134,7 @@ namespace EpicGames.UBA.Impl
 		internal Func<IProcessFinishedInfo, ProcessFinishedResponse>? _processFinishedCallback;
 		readonly List<SchedulerProcess> _processes = [];
 
-		internal SchedulerImpl(ISessionServer server, IEnumerable<ICacheClient> cacheClients, int maxLocalProcessors, bool forceRemote)
+		internal SchedulerImpl(ISessionServer server, IEnumerable<ICacheClient> cacheClients, IConfig config, int maxLocalProcessors, bool forceRemote)
 		{
 			nint[] cc = new nint[cacheClients.Count()];
 			uint cacheClientCount = 0;
@@ -143,7 +143,6 @@ namespace EpicGames.UBA.Impl
 				cc[cacheClientCount++] = client.GetHandle();
 			}
 
-			using IConfig config = IConfig.LoadConfig("");
 			config.AddValue("Scheduler", "MaxLocalProcessors", maxLocalProcessors.ToString());
 			if (forceRemote)
 			{

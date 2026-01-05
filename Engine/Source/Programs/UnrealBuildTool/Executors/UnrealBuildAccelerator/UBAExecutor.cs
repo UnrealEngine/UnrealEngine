@@ -31,6 +31,7 @@ namespace UnrealBuildTool
 		readonly CancellationTokenSource _cancellationSource;
 		readonly bool _bCompactOutput;
 
+		IConfig? _config;
 		IServer? _server;
 		IStorageServer? _storageServer;
 		ISessionServer? _session;
@@ -277,40 +278,40 @@ namespace UnrealBuildTool
 			Log.BackupLogFile(ubaTraceFile);
 
 			FileReference configFile = FileReference.Combine(UbaBinariesDir, "UbaHost.toml");
-			IConfig config = EpicGames.UBA.IConfig.LoadConfig(configFile.FullName);
+			_config = EpicGames.UBA.IConfig.LoadConfig(configFile.FullName);
 			if (!String.IsNullOrEmpty(UBAConfig.CompressionLevel))
 			{
-				config.AddValue("Storage", "CompressionLevel", UBAConfig.CompressionLevel);
+				_config.AddValue("Storage", "CompressionLevel", UBAConfig.CompressionLevel);
 			}
 
 			if (!String.IsNullOrEmpty(UBAConfig.SharedMemoryTempFile))
 			{
-				config.AddValue("Storage", "SharedMemoryTempFile", UBAConfig.SharedMemoryTempFile);
+				_config.AddValue("Storage", "SharedMemoryTempFile", UBAConfig.SharedMemoryTempFile);
 			}
 
 			if (!UBAConfig.bCleanupOnDispose)
 			{
-				config.AddValue("Storage", "SkipCleanupOnShutdown", "true"); // For faster shutdown
+				_config.AddValue("Storage", "SkipCleanupOnShutdown", "true"); // For faster shutdown
 			}
 
 			if (UBAConfig.bWritePlaceholders)
 			{
-				config.AddValue("Session", "WritePlaceholders", "true");
+				_config.AddValue("Session", "WritePlaceholders", "true");
 			}
 
 			if (!String.IsNullOrEmpty(UBAConfig.SharedMemoryTempFile))
 			{
-				config.AddValue("Storage", "SharedMemoryTempFile", UBAConfig.SharedMemoryTempFile);
+				_config.AddValue("Storage", "SharedMemoryTempFile", UBAConfig.SharedMemoryTempFile);
 			}
 
 			if (!UBAConfig.bAllowDetour)
 			{
-				config.AddValue("Session", "AllowMemoryMaps", "false");
+				_config.AddValue("Session", "AllowMemoryMaps", "false");
 			}
 
 			if (UBAConfig.MaxRacingPercent > 0)
 			{
-				config.AddValue("Scheduler", "MaxRacingPercent", UBAConfig.MaxRacingPercent.ToString());
+				_config.AddValue("Scheduler", "MaxRacingPercent", UBAConfig.MaxRacingPercent.ToString());
 			}
 
 			EpicGames.UBA.ILogger ubaLogger = EpicGames.UBA.ILogger.GlobalLogger!;
@@ -787,7 +788,7 @@ namespace UnrealBuildTool
 				CompactOutput = _bCompactOutput,
 			};
 
-			using IScheduler scheduler = IScheduler.CreateScheduler(session, cache, NumParallelProcesses, UBAConfig.bForceBuildAllRemote);
+			using IScheduler scheduler = IScheduler.CreateScheduler(session, cache, _config!, NumParallelProcesses, UBAConfig.bForceBuildAllRemote);
 
 			// This must not outlive the cancellation token source being cancelled in order for it to correctly save results.
 			await using IActionResultStore resultStore = new ContentAddressableActionResultStore(new FileSystemStorageProvider(), logger);
