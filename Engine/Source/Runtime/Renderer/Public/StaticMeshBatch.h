@@ -31,7 +31,7 @@ private:
 	FStaticMeshBatch(const FStaticMeshBatch& InStaticMesh);
 };
 
-namespace DecalRendering { enum { DecalRenderTargetMode_NumBits = 5	}; }
+namespace DecalRendering { enum { DecalRenderTargetMode_NumBits = 6 }; }
 
 /**
  * FStaticMeshBatch data which is InitViews specific. Stored separately for cache efficiency.

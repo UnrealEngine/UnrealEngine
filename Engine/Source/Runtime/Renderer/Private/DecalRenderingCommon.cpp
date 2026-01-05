@@ -8,7 +8,7 @@
 #include "MaterialShared.h"
 #include "StaticMeshBatch.h"
 
-static_assert(DecalRendering::DecalRenderTargetMode_NumBits == ((int32)EDecalRenderTargetMode::Num - 1));
+static_assert(DecalRendering::DecalRenderTargetMode_NumBits == (int32)EDecalRenderTargetMode::Num);
 
 namespace DecalRendering
 {
