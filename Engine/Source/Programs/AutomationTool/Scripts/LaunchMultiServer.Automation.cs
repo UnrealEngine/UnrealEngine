@@ -680,7 +680,7 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 			Args += NoConsole ? " -nodebugoutput -noconsole" : " -log";
 			Args += NoNewConsole ? "" : " -newconsole ";
 
-			Args += String.Format(" -ConsoleTitle=\"{0} {1}\" -SessionName=\"{0} {1}\"", Params.ShortProjectName, AppTitle);
+			Args += String.Format(" -ConsoleTitle=\"{0} {1}\" -SessionName=\"{0} {1}\" ", Params.ShortProjectName, AppTitle);
 			Args += AdditionalArguments;
 			Args = Args.Trim();
 
