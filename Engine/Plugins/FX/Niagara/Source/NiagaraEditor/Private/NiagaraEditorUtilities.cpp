@@ -1962,39 +1962,62 @@ bool FNiagaraEditorUtilities::DoesItemMatchFilterText(const FText& FilterText, c
 
 TTuple<EScriptSource, FText> FNiagaraEditorUtilities::GetScriptSource(const FAssetData& ScriptAssetData)
 {
-	FString PackagePathLocal ="";
+	FString PackagePathLocal;
 	FPackageName::TryConvertGameRelativePackagePathToLocalPath(ScriptAssetData.PackagePath.ToString(), PackagePathLocal);
+
+	const auto ResolvePluginName =
+		[PackagePathLocal]() -> TOptional<FText>
+		{
+			int32 ContentFoundIndex = PackagePathLocal.Find(TEXT("/Content"));
+			if (ContentFoundIndex != INDEX_NONE)
+			{
+				const FString LeftPart = PackagePathLocal.Left(ContentFoundIndex);
+				const bool bFound = LeftPart.FindLastChar('/', ContentFoundIndex);
+
+				if (bFound)
+				{
+					const FString PluginName = LeftPart.RightChop(ContentFoundIndex + 1);
+
+					return FText::FromString(PluginName);
+				}
+			}
+			return {};
+		};
 
 	if(FPaths::IsUnderDirectory(PackagePathLocal, FPaths::EnginePluginsDir() / TEXT("FX")))
 	{
-		int32 ContentFoundIndex = PackagePathLocal.Find(TEXT("/Content"));
-
-		if(ContentFoundIndex != INDEX_NONE)
+		TOptional<FText> PluginName = ResolvePluginName();
+		if (PluginName.IsSet())
 		{
-			FString LeftPart = PackagePathLocal.Left(ContentFoundIndex);
-			bool bFound = LeftPart.FindLastChar('/', ContentFoundIndex);
-
-			if(bFound)
-			{
-				FString PluginName = LeftPart.RightChop(ContentFoundIndex + 1);
-				return TTuple<EScriptSource, FText>(EScriptSource::Niagara, FText::FromString(PluginName));
-			}
+			return TTuple<EScriptSource, FText>(EScriptSource::Niagara, PluginName.GetValue());
 		}
 	}
 	
 	if(FPaths::IsUnderDirectory(PackagePathLocal, FPaths::EnginePluginsDir()) || FPaths::IsUnderDirectory(PackagePathLocal, FPaths::ProjectPluginsDir()))
 	{
-		int32 ContentFoundIndex = PackagePathLocal.Find(TEXT("/Content"));
-
-		if(ContentFoundIndex != INDEX_NONE)
+		TOptional<FText> PluginName = ResolvePluginName();
+		if (PluginName.IsSet())
 		{
-			FString LeftPart = PackagePathLocal.Left(ContentFoundIndex);
-			bool bFound = LeftPart.FindLastChar('/', ContentFoundIndex);
+			return TTuple<EScriptSource, FText>(EScriptSource::Plugins, PluginName.GetValue());
+		}
+	}
 
-			if(bFound)
+	if (FPaths::IsRestrictedPath(PackagePathLocal))
+	{
+		const TArray<FString> PluginSourcePaths = { FPaths::ProjectDir(), FPaths::EngineDir() };
+		for (const FString& RestrictedPath : FPaths::GetRestrictedFolderNames())
+		{
+			for (const FString& PluginSourcePath : PluginSourcePaths)
 			{
-				FString PluginName = LeftPart.RightChop(ContentFoundIndex + 1);
-				return TTuple<EScriptSource, FText>(EScriptSource::Plugins, FText::FromString(PluginName));
+				const FString& RestrictedPluginPath = FPaths::Combine(PluginSourcePath, TEXT("Restricted/"), RestrictedPath, TEXT("Plugins/"));
+				if (FPaths::IsUnderDirectory(PackagePathLocal, RestrictedPluginPath))
+				{
+					TOptional<FText> PluginName = ResolvePluginName();
+					if (PluginName.IsSet())
+					{
+						return TTuple<EScriptSource, FText>(EScriptSource::Plugins, PluginName.GetValue());
+					}
+				}
 			}
 		}
 	}
