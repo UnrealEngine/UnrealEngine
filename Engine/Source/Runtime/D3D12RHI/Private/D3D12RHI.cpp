@@ -534,16 +534,20 @@ void FD3D12DynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmd
 	RHICmdList.EnqueueLambdaMultiPipe(GetEnabledRHIPipelines(), FRHICommandListBase::EThreadFence::Enabled, TEXT("D3D12 BeginFrame"),
 		[this](FD3D12ContextArray const& Contexts)
 	{
-		for (auto& Adapter : ChosenAdapters)
+		for (const TSharedPtr<FD3D12Adapter>& Adapter : ChosenAdapters)
 		{
-			for (auto& Device : Adapter->GetDevices())
+			for (FD3D12Device* const Device : Adapter->GetDevices())
 			{
 				Device->GetDefaultBufferAllocator().BeginFrame(Contexts);
 				Device->GetTextureAllocator().BeginFrame(Contexts);
 
 			#if D3D12_RHI_RAYTRACING
 				// @todo dev-pr - explicit use of graphics context - nothing is synchronizing async compute - needs refactor
-				Device->GetRayTracingCompactionRequestHandler()->Update(*Contexts[ERHIPipeline::Graphics]->GetSingleDeviceContext(Device->GetGPUIndex()));
+				FD3D12RayTracingCompactionRequestHandler* const RayTracingCompactionRequestHandler = Device->GetRayTracingCompactionRequestHandler();
+				if (RayTracingCompactionRequestHandler)
+				{
+					RayTracingCompactionRequestHandler->Update(*Contexts[ERHIPipeline::Graphics]->GetSingleDeviceContext(Device->GetGPUIndex()));
+				}
 			#endif
 			}
 		}

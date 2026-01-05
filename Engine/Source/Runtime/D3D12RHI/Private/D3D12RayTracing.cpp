@@ -3165,21 +3165,27 @@ private:
 
 void FD3D12Device::InitRayTracing()
 {
-	LLM_SCOPE_BYNAME(TEXT("FD3D12RT"));
-	check(RayTracingPipelineCache == nullptr);
-	RayTracingPipelineCache = new FD3D12RayTracingPipelineCache(GetParentAdapter());
+	if (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6)
+	{
+		LLM_SCOPE_BYNAME(TEXT("FD3D12RT"));
+		check(RayTracingPipelineCache == nullptr);
+		RayTracingPipelineCache = new FD3D12RayTracingPipelineCache(GetParentAdapter());
+	}
 }
 
 void FD3D12Device::CleanupRayTracing()
 {
-	delete RayTracingPipelineCache;
-	RayTracingPipelineCache = nullptr;
-
-	for (FD3D12Queue& Queue : Queues)
+	if (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6)
 	{
-		delete Queue.RayTracingDispatchRaysDescBuffer;
-		Queue.RayTracingDispatchRaysDescBuffer = nullptr;
-	}	
+		delete RayTracingPipelineCache;
+		RayTracingPipelineCache = nullptr;
+
+		for (FD3D12Queue& Queue : Queues)
+		{
+			delete Queue.RayTracingDispatchRaysDescBuffer;
+			Queue.RayTracingDispatchRaysDescBuffer = nullptr;
+		}
+	}
 }
 
 static D3D12_RAYTRACING_INSTANCE_FLAGS TranslateRayTracingInstanceFlags(ERayTracingInstanceFlags InFlags)

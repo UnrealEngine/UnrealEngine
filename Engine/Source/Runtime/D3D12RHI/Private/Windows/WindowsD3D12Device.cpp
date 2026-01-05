@@ -1574,53 +1574,63 @@ void FD3D12DynamicRHI::Init()
 				UE_LOG(LogD3D12RHI, Warning, TEXT("Failed to query support for 64 bit atomics"));
 			}
 
-			NvAPI_Status NvStatusSER = NvAPI_D3D12_IsNvShaderExtnOpCodeSupported(GetAdapter().GetD3DDevice(), NV_EXTN_OP_HIT_OBJECT_REORDER_THREAD, &GRHIGlobals.SupportsShaderExecutionReordering);
-			if (NvStatusSER == NVAPI_OK && GRHIGlobals.SupportsShaderExecutionReordering)
+			// NvAPI_D3D12_GetRaytracingCaps appears to leak about 100 MB so avoid calling if RayTracing is impossible
+			if (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6)
 			{
-				NVAPI_D3D12_RAYTRACING_THREAD_REORDERING_CAPS ReorderCaps = NVAPI_D3D12_RAYTRACING_THREAD_REORDERING_CAP_NONE;
-				NvStatusSER = NvAPI_D3D12_GetRaytracingCaps(
-					GetAdapter().GetD3DDevice(),
-					NVAPI_D3D12_RAYTRACING_CAPS_TYPE_THREAD_REORDERING,
-					&ReorderCaps,
-					sizeof(ReorderCaps));
-
-				if (NvStatusSER != NVAPI_OK || ReorderCaps == NVAPI_D3D12_RAYTRACING_THREAD_REORDERING_CAP_NONE)
+				NvAPI_Status NvStatusSER = NvAPI_D3D12_IsNvShaderExtnOpCodeSupported(GetAdapter().GetD3DDevice(), NV_EXTN_OP_HIT_OBJECT_REORDER_THREAD, &GRHIGlobals.SupportsShaderExecutionReordering);
+				if (NvStatusSER == NVAPI_OK && GRHIGlobals.SupportsShaderExecutionReordering)
 				{
-					GRHIGlobals.SupportsShaderExecutionReordering = false;
-				}
-			}
+					NVAPI_D3D12_RAYTRACING_THREAD_REORDERING_CAPS ReorderCaps = NVAPI_D3D12_RAYTRACING_THREAD_REORDERING_CAP_NONE;
+					NvStatusSER = NvAPI_D3D12_GetRaytracingCaps(
+						GetAdapter().GetD3DDevice(),
+						NVAPI_D3D12_RAYTRACING_CAPS_TYPE_THREAD_REORDERING,
+						&ReorderCaps,
+						sizeof(ReorderCaps));
 
-			if (GRHIGlobals.SupportsShaderExecutionReordering)
-			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Shader Execution Reordering interface supported!"));
-			}
-			else
-			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Shader Execution Reordering NOT supported!"));
-			}
-
-			// Ray Tracing Cluster Ops
-			{
-				GRHIGlobals.RayTracing.SupportsClusterOps = false;
-
-				NVAPI_D3D12_RAYTRACING_CLUSTER_OPERATIONS_CAPS ClusterOpsCaps = {};
-				NvAPI_Status NvStatusRayTracingClusterOps = NvAPI_D3D12_GetRaytracingCaps(GetAdapter().GetD3DDevice5(), NVAPI_D3D12_RAYTRACING_CAPS_TYPE_CLUSTER_OPERATIONS, &ClusterOpsCaps, sizeof(NVAPI_D3D12_RAYTRACING_CLUSTER_OPERATIONS_CAPS));
-
-				if (NvStatusRayTracingClusterOps == NVAPI_OK && ClusterOpsCaps == NVAPI_D3D12_RAYTRACING_CLUSTER_OPERATIONS_CAP_STANDARD)
-				{
-					GRHIGlobals.RayTracing.SupportsClusterOps = CheckPipelineStateCap(NVAPI_D3D12_PIPELINE_CREATION_STATE_FLAGS_ENABLE_CLUSTER_SUPPORT);
+					if (NvStatusSER != NVAPI_OK || ReorderCaps == NVAPI_D3D12_RAYTRACING_THREAD_REORDERING_CAP_NONE)
+					{
+						GRHIGlobals.SupportsShaderExecutionReordering = false;
+					}
 				}
 
-				if (GRHIGlobals.RayTracing.SupportsClusterOps)
+				if (GRHIGlobals.SupportsShaderExecutionReordering)
 				{
-					GRHIGlobals.RayTracing.ClusterAccelerationStructureAlignment = NVAPI_D3D12_RAYTRACING_CLAS_BYTE_ALIGNMENT;
-					GRHIGlobals.RayTracing.ClusterAccelerationStructureTemplateAlignment = NVAPI_D3D12_RAYTRACING_CLUSTER_TEMPLATE_BYTE_ALIGNMENT;
-					UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Ray Tracing Cluster Operations supported and enabled"));
+					UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Shader Execution Reordering interface supported!"));
 				}
 				else
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Ray Tracing Cluster Operations not supported on this device"));
+					UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Shader Execution Reordering NOT supported!"));
 				}
+
+				// Ray Tracing Cluster Ops
+				{
+					GRHIGlobals.RayTracing.SupportsClusterOps = false;
+
+					NVAPI_D3D12_RAYTRACING_CLUSTER_OPERATIONS_CAPS ClusterOpsCaps = {};
+					NvAPI_Status NvStatusRayTracingClusterOps = NvAPI_D3D12_GetRaytracingCaps(GetAdapter().GetD3DDevice5(), NVAPI_D3D12_RAYTRACING_CAPS_TYPE_CLUSTER_OPERATIONS, &ClusterOpsCaps, sizeof(NVAPI_D3D12_RAYTRACING_CLUSTER_OPERATIONS_CAPS));
+
+					if (NvStatusRayTracingClusterOps == NVAPI_OK && ClusterOpsCaps == NVAPI_D3D12_RAYTRACING_CLUSTER_OPERATIONS_CAP_STANDARD)
+					{
+						GRHIGlobals.RayTracing.SupportsClusterOps = CheckPipelineStateCap(NVAPI_D3D12_PIPELINE_CREATION_STATE_FLAGS_ENABLE_CLUSTER_SUPPORT);
+					}
+
+					if (GRHIGlobals.RayTracing.SupportsClusterOps)
+					{
+						GRHIGlobals.RayTracing.ClusterAccelerationStructureAlignment = NVAPI_D3D12_RAYTRACING_CLAS_BYTE_ALIGNMENT;
+						GRHIGlobals.RayTracing.ClusterAccelerationStructureTemplateAlignment = NVAPI_D3D12_RAYTRACING_CLUSTER_TEMPLATE_BYTE_ALIGNMENT;
+						UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Ray Tracing Cluster Operations supported and enabled"));
+					}
+					else
+					{
+						UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Ray Tracing Cluster Operations not supported on this device"));
+					}
+				}
+			}
+			else
+			{
+				GRHIGlobals.SupportsShaderExecutionReordering = false;
+				GRHIGlobals.RayTracing.SupportsClusterOps = false;
+				UE_LOG(LogD3D12RHI, Log, TEXT("Skipped NVAPI RT queries since we the feature level is below SM6"));
 			}
 		}
 		else

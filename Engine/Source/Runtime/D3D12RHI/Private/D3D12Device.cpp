@@ -383,24 +383,27 @@ void FD3D12Device::SetupAfterDeviceCreation()
 	UpdateMSAASettings();
 
 #if D3D12_RHI_RAYTRACING
-	check(RayTracingCompactionRequestHandler == nullptr);
-	RayTracingCompactionRequestHandler = new FD3D12RayTracingCompactionRequestHandler(this);
-	for (FD3D12Queue& Queue : Queues)
+	if (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6)
 	{
-		const size_t DispatchRaysSize = sizeof(D3D12_DISPATCH_RAYS_DESC);
+		check(RayTracingCompactionRequestHandler == nullptr);
+		RayTracingCompactionRequestHandler = new FD3D12RayTracingCompactionRequestHandler(this);
+		for (FD3D12Queue& Queue : Queues)
+		{
+			const size_t DispatchRaysSize = sizeof(D3D12_DISPATCH_RAYS_DESC);
 
-		const D3D12_RESOURCE_DESC DispatchRaysBufferDesc = CD3DX12_RESOURCE_DESC::Buffer(DispatchRaysSize, D3D12RHI_RESOURCE_FLAG_ALLOW_INDIRECT_BUFFER | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-		const FRHIBufferCreateDesc CreateDesc =
-			FRHIBufferCreateDesc::Create(TEXT("DispatchRaysDescBuffer"), DispatchRaysSize, 0, EBufferUsageFlags::DrawIndirect)
-			.SetGPUMask(GetGPUMask())
-			.SetInitialState(ERHIAccess::IndirectArgs);
+			const D3D12_RESOURCE_DESC DispatchRaysBufferDesc = CD3DX12_RESOURCE_DESC::Buffer(DispatchRaysSize, D3D12RHI_RESOURCE_FLAG_ALLOW_INDIRECT_BUFFER | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+			const FRHIBufferCreateDesc CreateDesc =
+				FRHIBufferCreateDesc::Create(TEXT("DispatchRaysDescBuffer"), DispatchRaysSize, 0, EBufferUsageFlags::DrawIndirect)
+				.SetGPUMask(GetGPUMask())
+				.SetInitialState(ERHIAccess::IndirectArgs);
 
-		Queue.RayTracingDispatchRaysDescBuffer = GetParentAdapter()->CreateRHIBuffer(
-			DispatchRaysBufferDesc,
-			256,
-			CreateDesc,
-			ED3D12ResourceStateMode::MultiState,
-			ED3D12Access::IndirectArgs);
+			Queue.RayTracingDispatchRaysDescBuffer = GetParentAdapter()->CreateRHIBuffer(
+				DispatchRaysBufferDesc,
+				256,
+				CreateDesc,
+				ED3D12ResourceStateMode::MultiState,
+				ED3D12Access::IndirectArgs);
+		}
 	}
 #endif // D3D12_RHI_RAYTRACING
 
