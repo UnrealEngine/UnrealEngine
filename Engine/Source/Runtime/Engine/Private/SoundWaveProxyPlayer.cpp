@@ -99,6 +99,30 @@ float FSoundWaveProxyPlayer::GetOutputSampleRate() const
 	return Settings.OutputSampleRate;
 }
 
+int32 FSoundWaveProxyPlayer::GetSourceNumChannels() const
+{
+	check(IsPlayerValid());
+	return NumChannels;
+}
+
+float FSoundWaveProxyPlayer::GetSourceSampleRate() const
+{
+	check(IsPlayerValid())
+	return SampleRate;
+}
+
+int32 FSoundWaveProxyPlayer::GetSourceNumFrames() const
+{
+	check(IsPlayerValid());
+	return NumFramesInWave;	
+}
+
+float FSoundWaveProxyPlayer::GetSourceDuration() const
+{
+	check(IsPlayerValid())
+	return DurationSeconds;
+}
+
 bool FSoundWaveProxyPlayer::IsPlayerValid() const
 {
 	return SoundWave.IsValid() && CompressedAudioInfo.IsValid();
@@ -594,6 +618,17 @@ float FSoundWaveProxyPlayer::GetCurrentPlaybackTimeSeconds() const
 	}
 	return SourceFrameIndex / SampleRate;	
 }
+
+int32 FSoundWaveProxyPlayer::GetCurrentPlaybackFrame() const
+{
+	if (!SoundWave)
+	{
+		return 0;
+	}
+	
+	return SourceFrameIndex;
+}
+
 
 float FSoundWaveProxyPlayer::GetPlaybackProgress() const
 {

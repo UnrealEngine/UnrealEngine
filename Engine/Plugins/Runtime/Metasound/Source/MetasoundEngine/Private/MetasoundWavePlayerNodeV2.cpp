@@ -242,10 +242,9 @@ namespace Metasound
 			, Inputs(MoveTemp(InInputs))
 			, Outputs(MoveTemp(InOutputs))
 		{
-			const int32 NumFramesPerBlock = InParams.OperatorSettings.GetNumFramesPerBlock();
 			const float SampleRate = InParams.OperatorSettings.GetSampleRate();
 			const int32 NumChannels = Outputs.Audio.Num();
-			FSoundWaveProxyPlayer::FSettings PlayerSettings(NumFramesPerBlock, SampleRate, NumChannels);
+			FSoundWaveProxyPlayer::FSettings PlayerSettings(SampleRate, NumChannels);
 			PlayerSettings.bMaintainAudioSync = Inputs.bMaintainAudioSync;
 			ProxyPlayer = FSoundWaveProxyPlayer::Create(PlayerSettings);
 
@@ -263,10 +262,9 @@ namespace Metasound
 			OperatorSettings = ResetParams.OperatorSettings;
 			Outputs.Reset(ResetParams, Outputs.Audio.Num());
 			
-			const int32 NumFramesPerBlock = ResetParams.OperatorSettings.GetNumFramesPerBlock();
             const float SampleRate = ResetParams.OperatorSettings.GetSampleRate();
             const int32 NumChannels = Outputs.Audio.Num();
-			FSoundWaveProxyPlayer::FSettings PlayerSettings(NumFramesPerBlock, SampleRate, NumChannels);
+			FSoundWaveProxyPlayer::FSettings PlayerSettings(SampleRate, NumChannels);
 			PlayerSettings.bMaintainAudioSync = Inputs.bMaintainAudioSync;
 			ProxyPlayer->Reset(PlayerSettings);
 

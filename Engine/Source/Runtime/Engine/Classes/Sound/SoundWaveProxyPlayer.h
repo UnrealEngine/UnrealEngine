@@ -23,12 +23,10 @@ public:
 
 	struct FSettings
 	{
-		FSettings(int32 InNumFramesPerBlock, float InOutputSampleRate, int32 InOutputNumChannels)
+		FSettings(float InOutputSampleRate, int32 InOutputNumChannels)
 			: OutputSampleRate(InOutputSampleRate)
 			, OutputNumChannels(InOutputNumChannels)
-			, NumFramesPerBlock(InNumFramesPerBlock)
 		{
-			check(NumFramesPerBlock > 0);
 			check(OutputSampleRate > 0.0f);
 			check(OutputNumChannels > 0);
 			check(OutputNumChannels <= 8);
@@ -38,7 +36,6 @@ public:
 		int32 OutputNumChannels = 0;
 		// Method for upmixing mono audio to multichannel output
 		Audio::EChannelMapMonoUpmixMethod MonoUpmixMethod = Audio::EChannelMapMonoUpmixMethod::FullVolume;
-		int32 NumFramesPerBlock = 0;
 		int32 MaxDecodeSizeFrames = 1024;
 		bool bMaintainAudioSync = false;
 	};
@@ -108,6 +105,30 @@ public:
 	 * @return the sample rate this player will render out to in Hz 
 	 */
 	UE_API float GetOutputSampleRate() const;
+
+	/**
+	 * 
+	 * @return the number of channels of the source sound wave
+	 */
+	UE_API int32 GetSourceNumChannels() const;
+
+	/**
+	 * 
+	 * @return Number of frames in the source sound wave
+	 */
+	UE_API int32 GetSourceNumFrames() const;
+
+	/**
+	 * 
+	 * @return Duration (in seconds) of the source sound wave 
+	 */
+	UE_API float GetSourceDuration() const;
+
+	/**
+	 * 
+	 * @return the sample rate of the source sound wave
+	 */
+	UE_API float GetSourceSampleRate() const;
 
 	/**
 	 * 
@@ -220,6 +241,13 @@ public:
 	 * @return Current Playback Position in Seconds
 	 */
 	UE_API float GetCurrentPlaybackTimeSeconds() const;
+
+	/**
+	 * The Current playback position into the Source 
+	 * 
+	 * @return Current Playback Position In Frames
+	 */
+	UE_API int32 GetCurrentPlaybackFrame() const;
 
 	/**
 	 * Returns the current playback progress based on the playback time into the source file
