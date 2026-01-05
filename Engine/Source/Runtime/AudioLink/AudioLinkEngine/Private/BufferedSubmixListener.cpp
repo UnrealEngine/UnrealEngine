@@ -56,7 +56,11 @@ bool FBufferedSubmixListener::Start(FAudioDevice* InAudioDevice, USoundSubmix* I
 
 bool FBufferedSubmixListener::Start(FAudioDevice* InAudioDevice)
 {
-	return Start(InAudioDevice, &InAudioDevice->GetMainSubmixObject());
+	if (ensure(InAudioDevice))
+	{
+		return Start(InAudioDevice, &InAudioDevice->GetMainSubmixObject());
+	}
+	return false;
 }
 
 void FBufferedSubmixListener::Stop(FAudioDevice* InAudioDevice)
