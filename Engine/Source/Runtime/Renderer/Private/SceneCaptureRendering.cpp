@@ -1060,6 +1060,10 @@ public:
 		((FTextureRenderTarget2DResource*)SceneCaptureRenderTarget)->Resize(GraphBuilder.RHICmdList, RenderTargetSize.X, RenderTargetSize.Y, bAutoGenerateMips);
 
 		RenderTargetTexture = SceneCaptureRenderTarget->GetRenderTargetTexture(GraphBuilder);
+
+		// If a Custom Render Pass output was accessed by Niagara, it will have converted it to external access, so switch it back to internal access.
+		// If it's already in internal access mode (the common expected case), this is a nop.
+		GraphBuilder.UseInternalAccessMode(RenderTargetTexture);
 	}
 
 	virtual void OnEndPass(FRDGBuilder& GraphBuilder) override
