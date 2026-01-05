@@ -2164,7 +2164,7 @@ bool ULevel::IncrementalUnregisterComponents(int32 NumComponentsToUnregister, FU
 		return NetMode == NM_DedicatedServer;
 	};
 
-	auto IncrementalUnregisterComponentsInternal = [this, NumComponentsToUnregister]()
+	auto IncrementalUnregisterComponentsInternal = [this, NumComponentsToUnregister, bIncrementalUnregisterComponents]()
 	{
 		// Find next valid actor to process components unregistration
 		int32 NumComponentsUnregistered = 0;
@@ -2182,7 +2182,7 @@ bool ULevel::IncrementalUnregisterComponents(int32 NumComponentsToUnregister, FU
 				Actor->RegisterAllActorTickFunctions(false, false);
 			}
 			CurrentActorIndexForUnregisterComponents++;
-			if (NumComponentsUnregistered > NumComponentsToUnregister)
+			if (bIncrementalUnregisterComponents && NumComponentsUnregistered > NumComponentsToUnregister)
 			{
 				break;
 			}

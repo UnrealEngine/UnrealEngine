@@ -4170,7 +4170,7 @@ void UWorld::RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, const
 		{
 			// Finish current level pending invisibility without time limit
 			check(Level->bIsBeingRemoved);
-			while (!Level->IncrementalUnregisterComponents(MAX_int32)) {}
+			while (!Level->IncrementalUnregisterComponents(0)) {}
 			bWaitForCompletion = true;
 			check(bFinishRemovingLevel);
 		}
