@@ -157,8 +157,11 @@ FDiscardResult FSandboxInstance::DiscardSandbox(const FDiscardArgs& InArgs)
 	
 	ManifestContent.Empty();
 	SaveManifest();
-	
-	Private::AppendPackagesWithInMemoryChanges(Result.PackagesPendingHotReload);
+
+	if (!IsEngineExitRequested())
+	{
+		Private::AppendPackagesWithInMemoryChanges(Result.PackagesPendingHotReload);
+	}
 	return Result;
 }
 
