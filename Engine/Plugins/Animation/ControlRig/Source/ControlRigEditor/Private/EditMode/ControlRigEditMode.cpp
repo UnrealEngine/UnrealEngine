@@ -488,6 +488,8 @@ void FControlRigEditMode::Enter()
 		{
 			Toolkit = MakeShareable(new FControlRigEditModeToolkit(*this));
 			Toolkit->Init(Owner->GetToolkitHost());
+			
+			Toolkit->GetToolkitCommands()->Append(CommandBindings.ToSharedRef());
 		}
 
 		FEditorModeTools* ModeManager = GetModeManager();
@@ -1143,22 +1145,6 @@ void FControlRigEditMode::DrawHUD(FEditorViewportClient* ViewportClient, FViewpo
 {
 	IPersonaEditMode::DrawHUD(ViewportClient, Viewport, View, Canvas);
 	DragToolHandler.RenderDragTool(View, Canvas);
-}
-
-bool FControlRigEditMode::InputKey(FEditorViewportClient* InViewportClient, FViewport* InViewport, FKey InKey, EInputEvent InEvent)
-{
-	if (InEvent != IE_Released)
-	{
-		TGuardValue<FEditorViewportClient*> ViewportGuard(CurrentViewportClient, InViewportClient);
-
-		FModifierKeysState KeyState = FSlateApplication::Get().GetModifierKeys();
-		if (CommandBindings->ProcessCommandBindings(InKey, KeyState, (InEvent == IE_Repeat)))
-		{
-			return true;
-		}
-	}
-
-	return FEdMode::InputKey(InViewportClient, InViewport, InKey, InEvent);
 }
 
 bool FControlRigEditMode::StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport)
