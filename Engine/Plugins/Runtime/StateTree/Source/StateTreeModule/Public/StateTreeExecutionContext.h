@@ -611,12 +611,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return CurrentlyProcessedParentFrame;
 	}
 
-	/** @return in progress transition or the latest requested transition. */
+	/** @return the currently processed temporary storage */
 	TSharedPtr<UE::StateTree::ExecutionContext::ITemporaryStorage> GetCurrentlyProcessedTemporaryStorage() const
 	{
-		// A transition requests can be in progress or already succeeded.
-		//Use the current transition request first (for linked frame).
-		return CurrentlyProcessedTemporaryStorage ? CurrentlyProcessedTemporaryStorage : RequestedTransition ? RequestedTransition->Selection : nullptr;
+		return GetCurrentlyProcessedStateSelection();
 	}
 
 	/** @return Array view to named external data descriptors associated with this context. Note: Init() must be called before calling this method. */
@@ -1006,6 +1004,9 @@ protected:
 	 * Tick the frame's evaluators and the frame's tasks.
 	 */
 	UE_API EStateTreeRunStatus TickEvaluatorsAndGlobalTasksForFrame(float DeltaTime, bool bTickGlobalTasks, int32 FrameIndex, const FStateTreeExecutionFrame* CurrentParentFrame, const TNotNull<FStateTreeExecutionFrame*> CurrentFrame);
+
+	/** @return in progress transition or the latest requested transition. */
+	UE_API TSharedPtr<FSelectStateResult> GetCurrentlyProcessedStateSelection() const;
 
 private:
 	/** Move the temporary data for each evaluators and tasks to instance data. */

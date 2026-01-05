@@ -4149,6 +4149,13 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickEvaluatorsAndGlobalTasksForF
 	return Result;
 }
 
+TSharedPtr<FStateTreeExecutionContext::FSelectStateResult> FStateTreeExecutionContext::GetCurrentlyProcessedStateSelection() const
+{
+	// A transition requests can be in progress or already succeeded.
+	//Use the current transition request first (for linked frame).
+	return CurrentlyProcessedTemporaryStorage ? CurrentlyProcessedTemporaryStorage : RequestedTransition ? RequestedTransition->Selection : nullptr;
+}
+
 void FStateTreeExecutionContext::MoveGlobalTemporariesToInstances(FStateTreeExecutionFrame& Frame)
 {
 	TNotNull<const UStateTree*> CurrentStateTree = Frame.StateTree;
