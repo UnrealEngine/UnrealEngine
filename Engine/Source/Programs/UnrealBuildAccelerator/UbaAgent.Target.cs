@@ -107,6 +107,11 @@ public class UbaAgentTarget : TargetRules
 				BinaryName = $"{BinaryPrefix}{Rules.LaunchModuleName}{BinaryExt}";
 				Rules.OutputFile = Path.Combine(BinariesFolder, BinaryName);
 			}
+			else
+			{
+				Rules.ExeBinariesSubFolder = "UnrealBuildAccelerator";
+				//Rules.OutputFile = Path.Combine(BinariesFolder, "UbaVisualizer");
+			}
 			Rules.GlobalDefinitions.AddRange(new string[] {
 				"UBA_DETOURS_LIBRARY=\"libUbaDetours.dylib\"",
 				"UBA_AGENT_EXECUTABLE=\"UbaAgent\"",
