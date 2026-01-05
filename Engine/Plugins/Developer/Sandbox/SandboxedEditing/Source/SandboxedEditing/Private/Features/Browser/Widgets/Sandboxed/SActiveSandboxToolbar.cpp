@@ -5,6 +5,7 @@
 #include "Features/Browser/Commands/BrowserCommands.h"
 #include "Features/Browser/ViewModels/Active/ActiveSandboxDetailsViewModel.h"
 #include "SandboxedEditingStyle.h"
+#include "SPrimaryButton.h"
 #include "Styling/AppStyle.h"
 #include "Utils/WidgetUtils.h"
 #include "Widgets/Layout/SBorder.h"
@@ -12,6 +13,8 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+
+#define LOCTEXT_NAMESPACE "SActiveSandboxToolbar"
 
 namespace UE::SandboxedEditing
 {
@@ -37,6 +40,17 @@ void SActiveSandboxToolbar::Construct(const FArguments& InArgs, const TSharedRef
 		[
 			SNew(SSeparator)
 			.Orientation(Orient_Vertical)
+		]
+		
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(FMargin(1.0f))
+		[
+			MakePrimaryButtonByCommand(
+				InArgs._CommandList, FBrowserCommands::Get().PersistSandbox,
+				LOCTEXT("PersistLabel", "Persist")
+				)
 		]
 
 		// Move all the other content to the right if the panel is big
@@ -82,3 +96,5 @@ FText SActiveSandboxToolbar::GetLeaveButtonToolTipText() const
 		: Reason;
 }
 }
+
+#undef LOCTEXT_NAMESPACE

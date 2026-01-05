@@ -24,9 +24,13 @@ public:
 
 	/** Starts the persist workflow. */
 	bool StartPersistWorkflow(FileSandboxCore::FGatheredFileChanges InFileChanges);
+	/** Starts a perist workflow by using the changes of the active sandbox. */
+	bool StartPersistWorkflowForActiveSandbox();
 	
 	/** @return Whether a persist workflow can be started */
 	bool CanStartPersistWorkflow() const;
+	/** @return Whether a persist workflow can be started for the active sandbox */
+	bool CanStartPersistWorkflowForActiveSandbox() const;
 	
 	/** @return The current persist workflow */
 	FPersistSandboxWorkflow* GetPersistWorkflow() const { return ActivePersistWorkflow.Get(); }

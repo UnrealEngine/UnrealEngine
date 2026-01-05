@@ -23,12 +23,34 @@ TSharedRef<SWidget> MakeIconButton(
 	const FOnClicked& OnClicked, 
 	const TAttribute<EVisibility>& Visibility = EVisibility::Visible
 	);
+
+/** Makes primary action button with a label. */
+TSharedRef<SWidget> MakePrimaryButton(
+	const TAttribute<FText>& Label,
+	const TAttribute<FText>& Tooltip,
+	const TAttribute<const FSlateBrush*>& Icon,
+	const TAttribute<bool>& EnabledAttribute,
+	const FOnClicked& OnClicked,
+	const TAttribute<EVisibility>& Visibility = EVisibility::Visible
+);
+
+
 /** Overload that determines the IsEnabled and OnClicked parameters from the command list. */
 TSharedRef<SWidget> MakeIconButtonByCommand(
 	const TAttribute<const FSlateBrush*>& Icon,
 	const TSharedPtr<FUICommandList>& InCommandList,
 	const TSharedPtr<FUICommandInfo>& InCommand,
 	const TAttribute<FText>& OverrideTooltip = {},
+	const TAttribute<EVisibility>& Visibility = EVisibility::Visible
+);
+
+/** Overload that determines the IsEnabled and OnClicked parameters from the command list. */
+TSharedRef<SWidget> MakePrimaryButtonByCommand(
+	const TSharedPtr<FUICommandList>& InCommandList,
+	const TSharedPtr<FUICommandInfo>& InCommand,
+	const TAttribute<FText>& InLabel,
+	const TAttribute<FText>& InOverrideTooltip = {},
+	const TAttribute<const FSlateBrush*>& InIcon = {},
 	const TAttribute<EVisibility>& Visibility = EVisibility::Visible
 );
 

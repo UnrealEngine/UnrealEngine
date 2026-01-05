@@ -27,9 +27,20 @@ bool FPersistSandboxViewModel::StartPersistWorkflow(FileSandboxCore::FGatheredFi
 	return false;
 }
 
+bool FPersistSandboxViewModel::StartPersistWorkflowForActiveSandbox()
+{
+	FileSandboxCore::FGatheredFileChanges FileChanges = Model->GatherActiveFileChanges();
+	return FileChanges.HasChanges() && StartPersistWorkflow(MoveTemp(FileChanges));
+}
+
 bool FPersistSandboxViewModel::CanStartPersistWorkflow() const
 {
 	return !ActivePersistWorkflow.IsValid();
+}
+
+bool FPersistSandboxViewModel::CanStartPersistWorkflowForActiveSandbox() const
+{
+	return CanStartPersistWorkflow() && Model->GatherActiveFileChanges().HasChanges();
 }
 
 void FPersistSandboxViewModel::OnCleanupPersistWorkflow(const FPersistWorkflowUserChoice& InPersistResult)

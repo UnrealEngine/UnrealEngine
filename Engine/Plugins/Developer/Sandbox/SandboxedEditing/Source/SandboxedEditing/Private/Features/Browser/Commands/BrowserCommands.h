@@ -25,6 +25,8 @@ public:
 	
 	/** Leaves the current sandbox. */
 	TSharedPtr<FUICommandInfo> LeaveSandbox;
+	/** Persists the current sandbox (without leaving). */
+	TSharedPtr<FUICommandInfo> PersistSandbox;
 };
 }
 

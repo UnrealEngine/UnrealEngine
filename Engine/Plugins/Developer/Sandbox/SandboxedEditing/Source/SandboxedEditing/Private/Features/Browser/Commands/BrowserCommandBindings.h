@@ -8,8 +8,9 @@
 
 namespace UE::SandboxedEditing
 {
-class FLeaveSandboxViewModel;
 class FActiveSandboxDetailsViewModel;
+class FLeaveSandboxViewModel;
+class FPersistSandboxViewModel;
 class FSandboxControlsViewModel;
 struct FBrowserViewModels;
 
@@ -29,6 +30,8 @@ private:
 	const TSharedRef<FSandboxControlsViewModel> ControlsViewModel;
 	/** Used to interact with the active sandbox. */
 	const TSharedRef<FLeaveSandboxViewModel> LeaveSandboxViewModel;
+	/** Used to persist the sandbox. */
+	const TSharedRef<FPersistSandboxViewModel> PersistViewModel;
 	
 	/** Holds our command bindings */
 	const TSharedRef<FUICommandList> CommandList;
@@ -41,6 +44,9 @@ private:
 	
 	void HandleLeaveSandbox();
 	bool CanLeaveSandbox();
+	
+	void HandlePersistSandbox();
+	bool CanPersistSandbox();
 };
 }
 

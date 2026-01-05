@@ -13,6 +13,7 @@ namespace UE::SandboxedEditing
 FBrowserCommandBindings::FBrowserCommandBindings(const FBrowserViewModels& InViewModels)
 	: ControlsViewModel(InViewModels.ControlsViewModel)
 	, LeaveSandboxViewModel(InViewModels.LeaveViewModel)
+	, PersistViewModel(InViewModels.PersistViewModel)
 	, CommandList(MakeShared<FUICommandList>())
 {
 	FBrowserCommands::Register();
@@ -26,6 +27,10 @@ FBrowserCommandBindings::FBrowserCommandBindings(const FBrowserViewModels& InVie
 	CommandList->MapAction(BrowserCommands.LeaveSandbox, 
 		FExecuteAction::CreateRaw(this, &FBrowserCommandBindings::HandleLeaveSandbox),
 		FCanExecuteAction::CreateRaw(this, &FBrowserCommandBindings::CanLeaveSandbox)
+		);
+	CommandList->MapAction(BrowserCommands.PersistSandbox,
+		FExecuteAction::CreateRaw(this, &FBrowserCommandBindings::HandlePersistSandbox),
+		FCanExecuteAction::CreateRaw(this, &FBrowserCommandBindings::CanPersistSandbox)
 		);
 }
 
@@ -53,5 +58,15 @@ void FBrowserCommandBindings::HandleLeaveSandbox()
 bool FBrowserCommandBindings::CanLeaveSandbox()
 {
 	return LeaveSandboxViewModel->CanLeaveSandbox();
+}
+
+void FBrowserCommandBindings::HandlePersistSandbox()
+{
+	PersistViewModel->StartPersistWorkflowForActiveSandbox();
+}
+
+bool FBrowserCommandBindings::CanPersistSandbox()
+{
+	return PersistViewModel->CanStartPersistWorkflowForActiveSandbox();
 }
 }

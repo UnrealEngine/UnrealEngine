@@ -4,6 +4,7 @@
 
 #include "SNegativeActionButton.h"
 #include "SPositiveActionButton.h"
+#include "SPrimaryButton.h"
 #include "Framework/SlateDelegates.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Commands/UICommandList.h"
@@ -39,6 +40,24 @@ TSharedRef<SWidget> MakeIconButton(
 		];
 }
 
+TSharedRef<SWidget> MakePrimaryButton(
+	const TAttribute<FText>& Label,
+	const TAttribute<FText>& Tooltip,
+	const TAttribute<const FSlateBrush*>& Icon,
+	const TAttribute<bool>& EnabledAttribute,
+	const FOnClicked& OnClicked,
+	const TAttribute<EVisibility>& Visibility
+)
+{
+	return SNew(SPrimaryButton)
+		.Icon(Icon)
+		.ToolTipText(Tooltip)
+		.IsEnabled(EnabledAttribute)
+		.OnClicked(OnClicked)
+		.Visibility(Visibility)
+		.Text(Label);
+}
+
 TSharedRef<SWidget> MakeIconButtonByCommand(
 	const TAttribute<const FSlateBrush*>& Icon,
 	const TSharedPtr<FUICommandList>& InCommandList,
@@ -63,8 +82,38 @@ TSharedRef<SWidget> MakeIconButtonByCommand(
 			}
 			return FReply::Handled();
 		}), 
-		Visibility)
-	;
+		Visibility
+		);
+}
+
+TSharedRef<SWidget> MakePrimaryButtonByCommand(
+	const TSharedPtr<FUICommandList>& InCommandList,
+	const TSharedPtr<FUICommandInfo>& InCommand,
+	const TAttribute<FText>& InLabel,
+	const TAttribute<FText>& InOverrideTooltip,
+	const TAttribute<const FSlateBrush*>& InIcon,
+	const TAttribute<EVisibility>& Visibility
+)
+{
+	return MakePrimaryButton(
+		InLabel, 
+		InOverrideTooltip.IsBound() || InOverrideTooltip.IsSet() ? InOverrideTooltip : InCommand->GetDescription(),
+		InIcon, 
+		TAttribute<bool>::CreateLambda([InCommandList, InCommand]
+			{
+				const FUIAction* Action = InCommandList->GetActionForCommand(InCommand);
+				return Action && Action->CanExecute();
+			}),
+		FOnClicked::CreateLambda([InCommandList, InCommand]
+			{
+				if (const FUIAction* Action = InCommandList->GetActionForCommand(InCommand))
+				{
+					Action->Execute();
+				}
+				return FReply::Handled();
+			}), 
+		Visibility
+	);
 }
 
 TSharedRef<SWidget> MakePositiveActionButton(
