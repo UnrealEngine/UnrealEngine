@@ -46,13 +46,6 @@ private:
 
 	void UpdateSettingsCategory(TSharedPtr<ISettingsCategory> SettingsCategory, UE::Editor::DataStorage::RowHandle ContainerRow, const bool bQueryExistingRows = true);
 
-	// This is a workaround for an issue where calling SetParentRow with a not-yet-assigned Target (child) row
-	// sometimes fails to establish the relationship.
-	void SetParentRowOnceBothRowsAreAssigned(
-		UE::Editor::DataStorage::FHierarchyHandle Hierarchy,
-		UE::Editor::DataStorage::RowHandle Target,
-		UE::Editor::DataStorage::RowHandle Parent);
-
 	bool bIsInitialized;
 	UE::Editor::DataStorage::QueryHandle SelectAllSettingsQuery;
 	UE::Editor::DataStorage::TableHandle SettingsContainerTable;
