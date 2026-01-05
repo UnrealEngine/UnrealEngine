@@ -674,13 +674,6 @@ void SDetailsView::SetRootObjectCustomizationInstance(TSharedPtr<IDetailRootObje
 	RerunCurrentFilter();
 }
 
-void SDetailsView::ClearSearch()
-{
-	CurrentFilter.FilterStrings.Empty();
-	SearchBox->SetText(FText::GetEmpty());
-	RerunCurrentFilter();
-}
-
 void SDetailsView::SetObjectFilter(TSharedPtr<FDetailsViewObjectFilter> InFilter)
 {
 	ObjectFilter = InFilter;

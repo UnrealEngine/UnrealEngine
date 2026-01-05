@@ -21,6 +21,9 @@
 #include "HAL/PlatformMisc.h"
 #include "IDetailCustomization.h"
 #include "IDetailGroup.h"
+#include "ISettingsEditorModule.h"
+#include "ISettingsEditorModule.h"
+#include "ISettingsEditorModule.h"
 #include "ISettingsModule.h"
 #include "ISettingsSection.h"
 #include "Interfaces/IInputBindingEditorModule.h"
@@ -224,6 +227,14 @@ public:
 	void UpdateUI()
 	{
 		FInputBindingManager& InputBindingManager = FInputBindingManager::Get();
+		
+		ISettingsEditorModule* SettingsEditorModule = FModuleManager::GetModulePtr<ISettingsEditorModule>(TEXT("SettingsEditor"));
+		const FString SearchKey = TEXT("keybind");
+		FName SearchContext = NAME_None;
+		if (TSharedPtr<IDetailsView> DetailsView = DetailBuilder->GetDetailsViewSharedPtr())
+		{
+			SearchContext = DetailsView->GetIdentifier();
+		}
 
 		for (TSharedPtr<FChordTreeItem>& TreeItem : ContextList)
 		{
@@ -276,7 +287,7 @@ public:
 					Row = &CategoryBuilder.AddCustomRow(CommandInfo->GetLabel());
 				}
 
-				// Set up search filter (for i.e. KeyBinding="F")
+				// Set up search filter (for i.e. keybind=F)
 				const TSharedRef<const FInputChord> FirstInputChord = CommandInfo->GetActiveChord(EMultipleKeyBindingIndex::Primary);
 				const TSharedRef<const FInputChord> SecondInputChord = CommandInfo->GetActiveChord(EMultipleKeyBindingIndex::Secondary);
 
@@ -285,18 +296,44 @@ public:
 
 				if (bFirstChordValid || bSecondChordValid)
 				{
-					static const FTextFormat KeyFormat = LOCTEXT("SearchKeyFilter", "KeyBinding=\"{0}\"");
+					static const FTextFormat KeyFormat = LOCTEXT("SearchKeyFilter", "keybind={0}");
 					static const FTextFormat TokenCombineFormat = INVTEXT("{0} {1}");
 
 					FText FirstKeyFilter, SecondKeyFilter;
 					if (bFirstChordValid)
 					{
-						FirstKeyFilter = FText::FormatOrdered(KeyFormat, FirstInputChord->GetInputText());
+						FText InputText = FirstInputChord->GetInputText();
+						FirstKeyFilter = FText::FormatOrdered(KeyFormat, InputText);
+
+						// Register search key and value for settings editor suggestions
+						if (SettingsEditorModule)
+						{
+							ISettingsEditorModule::FSearchTerm SearchTerm
+							{
+								.ContainerName = SearchContext,
+								.Key = SearchKey,
+								.Value = InputText.ToString()
+							};
+							SettingsEditorModule->RegisterSearchTerm(SearchTerm);
+						}
 					}
 
 					if (bSecondChordValid)
 					{
-						SecondKeyFilter = FText::FormatOrdered(KeyFormat, FirstInputChord->GetInputText());
+						FText InputText = SecondInputChord->GetInputText();
+						SecondKeyFilter = FText::FormatOrdered(KeyFormat, InputText);
+
+						// Register search key and value for settings editor suggestions
+						if (SettingsEditorModule)
+						{
+							ISettingsEditorModule::FSearchTerm SearchTerm
+							{
+								.ContainerName = SearchContext,
+								.Key = SearchKey,
+								.Value = InputText.ToString()
+							};
+							SettingsEditorModule->RegisterSearchTerm(SearchTerm);
+						}
 					}
 
 					FText FilterText = bFirstChordValid && bSecondChordValid
@@ -316,33 +353,19 @@ public:
 				.MaxDesiredWidth(0)
 				.MinDesiredWidth(500)
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					[
-						SNew(STextBlock)
-						.Text(CommandInfo->GetLabel())
-						.ToolTipText_Lambda([CommandInfo]() -> FText
+					SNew(STextBlock)
+					.Text(CommandInfo->GetLabel())
+					.ToolTipText_Lambda([CommandInfo]() -> FText
+					{
+						FText CommandInfoTooltip = CommandInfo->GetDescription();
+
+						if (InputBindingEditorModule::bShowBindingNames)
 						{
-							FText CommandInfoTooltip = CommandInfo->GetDescription();
+							CommandInfoTooltip = FText::Format(LOCTEXT("CommandInfoDebugToolTip", "{0}\n\nBinding Context: {1}\nCommand Name: {2}"), CommandInfoTooltip, FText::FromName(CommandInfo->GetBindingContext()), FText::FromName(CommandInfo->GetCommandName()));
+						}
 
-							if (InputBindingEditorModule::bShowBindingNames)
-							{
-								CommandInfoTooltip = FText::Format(LOCTEXT("CommandInfoDebugToolTip", "{0}\n\nBinding Context: {1}\nCommand Name: {2}"), CommandInfoTooltip, FText::FromName(CommandInfo->GetBindingContext()), FText::FromName(CommandInfo->GetCommandName()));
-							}
-
-							return CommandInfoTooltip;
-						})
-					]
-					+ SVerticalBox::Slot()
-					.Padding(0.0f, 3.0f, 0.0f, 3.0f)
-					.AutoHeight()
-					[
-						SNew(STextBlock)
-						.Font(IDetailLayoutBuilder::GetDetailFont())
-						.ColorAndOpacity(FLinearColor::Gray)
-						.Text(CommandInfo->GetDescription())
-					]
+						return CommandInfoTooltip;
+					})
 				];
 
 				Row->ValueContent()

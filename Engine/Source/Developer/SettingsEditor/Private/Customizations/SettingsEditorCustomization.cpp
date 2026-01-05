@@ -3,8 +3,11 @@
 #include "SettingsEditorCustomization.h"
 
 #include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
+#include "ISettingsEditorModule.h"
 #include "HAL/FileManager.h"
 #include "Misc/ConfigContext.h"
+#include "Modules/ModuleManager.h"
 #include "UObject/Package.h"
 
 TSharedRef<IDetailCustomization> FSettingsEditorCustomization::MakeInstance()
@@ -70,6 +73,14 @@ void FSettingsEditorCustomization::CustomizeDetails(IDetailLayoutBuilder& InDeta
 {
 	TArray<TWeakObjectPtr<UObject>> SettingsObjects;
 	InDetailLayoutBuilder.GetObjectsBeingCustomized(SettingsObjects);
+	
+	ISettingsEditorModule* SettingsEditorModule = FModuleManager::GetModulePtr<ISettingsEditorModule>(TEXT("SettingsEditor"));
+	const FString SearchKey = TEXT("cvar");
+	FName SearchContext = NAME_None;
+	if (const TSharedPtr<IDetailsView> DetailsView = InDetailLayoutBuilder.GetDetailsViewSharedPtr())
+	{
+		SearchContext = DetailsView->GetIdentifier();
+	}
 
 	for (const TWeakObjectPtr<UObject>& SettingsObject : SettingsObjects)
 	{
@@ -98,10 +109,49 @@ void FSettingsEditorCustomization::CustomizeDetails(IDetailLayoutBuilder& InDeta
 			{
 				continue;
 			}
+			
+			const FString& CVar = SettingsProperty->GetMetaData(TEXT("ConsoleVariable"));
+			if (!CVar.IsEmpty())
+			{
+				FDetailWidgetRow& Row = PropertyRow->CustomWidget(true);
+				Row.NameContent()
+				[
+					PropertyHandle->CreatePropertyNameWidget()
+				];
 
-			PropertyRow->OverrideResetToDefault(FResetToDefaultOverride::Create(
-				FIsResetToDefaultVisible::CreateSP(this, &FSettingsEditorCustomization::IsResetToDefaultVisible),
-				FResetToDefaultHandler::CreateSP(this, &FSettingsEditorCustomization::OnResetToDefault)));
+				Row.ValueContent()
+				[
+					PropertyHandle->CreatePropertyValueWidget()
+				];
+
+				// Allow searching of cvar in settings editor (for i.e. cvar=r.vsync)
+				Row.FilterString(FText::FromString(TEXT("cvar=") + CVar));
+
+				// Override reset to default
+				Row.OverrideResetToDefault(FResetToDefaultOverride::Create(
+					FIsResetToDefaultVisible::CreateSP(this, &FSettingsEditorCustomization::IsResetToDefaultVisible),
+					FResetToDefaultHandler::CreateSP(this, &FSettingsEditorCustomization::OnResetToDefault))
+				);
+				
+				// Register search key and value for settings editor suggestions
+				if (SettingsEditorModule)
+				{
+					ISettingsEditorModule::FSearchTerm SearchTerm
+					{
+						.ContainerName = SearchContext,
+						.Key = SearchKey,
+						.Value = CVar
+					};
+					SettingsEditorModule->RegisterSearchTerm(SearchTerm);
+				}
+			}
+			else
+			{
+				PropertyRow->OverrideResetToDefault(FResetToDefaultOverride::Create(
+					FIsResetToDefaultVisible::CreateSP(this, &FSettingsEditorCustomization::IsResetToDefaultVisible),
+					FResetToDefaultHandler::CreateSP(this, &FSettingsEditorCustomization::OnResetToDefault))
+				);
+			}
 		}
 	}
 }

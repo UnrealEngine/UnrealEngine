@@ -64,6 +64,18 @@ SDetailsViewBase::~SDetailsViewBase()
 	}
 }
 
+void SDetailsViewBase::ClearSearch()
+{
+	CurrentFilter.FilterStrings.Empty();
+	SearchBox->SetText(FText::GetEmpty());
+	RerunCurrentFilter();
+}
+
+void SDetailsViewBase::SetSearchText(const FText& InSearch)
+{
+	SearchBox->SetText(InSearch);
+}
+
 void SDetailsViewBase::OnGetChildrenForDetailTree(TSharedRef<FDetailTreeNode> InTreeNode, TArray< TSharedRef<FDetailTreeNode> >& OutChildren)
 {
 	InTreeNode->GetChildren(OutChildren);

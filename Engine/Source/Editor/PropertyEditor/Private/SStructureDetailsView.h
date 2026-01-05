@@ -81,8 +81,6 @@ public:
 	/** Invalidates cached state such as the "revert to default" arrow and edit conditions, without rebuilding the entire panel. */
 	virtual void InvalidateCachedState() override;
 	virtual void MoveScrollOffset(int32 DeltaOffset) override {}
-	virtual void ClearSearch() override;
-public:
 
 	// IDetailsView interface
 	virtual const TArray< TWeakObjectPtr<UObject> >& GetSelectedObjects() const override;

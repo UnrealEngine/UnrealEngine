@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SSettingsEditor.h"
+
+#include "Editor/EditorWidgets/Public/SAssetSearchBox.h"
 #include "UObject/UnrealType.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
@@ -43,6 +45,35 @@ SSettingsEditor::~SSettingsEditor()
 	FInternationalization::Get().OnCultureChanged().RemoveAll(this);
 }
 
+void SSettingsEditor::HandleSearchTermsChanged(const ISettingsEditorModule::FSearchTerm& InNewSearchTerm)
+{
+	if (InNewSearchTerm.ContainerName != SettingsContainer->GetName() || QuickSearchFiltersAdded.Contains(InNewSearchTerm.Key))
+	{
+		return;
+	}
+
+	QuickSearchFiltersAdded.Add(InNewSearchTerm.Key);
+
+	const FString SearchKey = InNewSearchTerm.Key;
+	SearchFiltersBox->AddSlot()
+	.Padding(0.f)
+    [
+    	SNew(SBox)
+    	.Padding(0.f, 8.f, 8.f, 8.f)
+    	[
+    		SNew(SCheckBox)
+    		.Style(FAppStyle::Get(), "DetailsView.SectionButton")
+    		.OnCheckStateChanged(this, &SSettingsEditor::OnSearchFilterButtonClicked, SearchKey)
+    		.IsChecked(this, &SSettingsEditor::IsSearchFilterButtonActive, SearchKey)
+    		[
+    			SNew(STextBlock)
+				.Text(FText::FromString(SearchKey))
+    			.ToolTipText(LOCTEXT("SearchFilterToolTip", "Toggles this search filter on/off"))
+    		]
+    	]
+    ];
+}
+
 
 /* SSettingsEditor interface
  *****************************************************************************/
@@ -70,12 +101,14 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 		DetailsViewArgs.bShowKeyablePropertiesOption = false;
 		DetailsViewArgs.bShowHiddenPropertiesWhilePlayingOption = false;
 		DetailsViewArgs.bShowPropertyMatrixButton = false;
+		DetailsViewArgs.bShowSectionSelector = false;
 		DetailsViewArgs.bAllowMultipleTopLevelObjects = true;
 		DetailsViewArgs.bCustomNameAreaLocation = true;
 		DetailsViewArgs.bCustomFilterAreaLocation = true;
 		DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 		DetailsViewArgs.RightColumnMinWidth = 50.f;
-		DetailsViewArgs.ViewIdentifier = TEXT("SSettingsEditor");
+		// Used to identify details view
+		DetailsViewArgs.ViewIdentifier = SettingsContainer ? SettingsContainer->GetName() : TEXT("SSettingsEditor");
 	}
 
 	SettingsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
@@ -140,8 +173,19 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					.FillWidth(1.0f)
+					.VAlign(VAlign_Center)
+					.Padding(0.f, 0.f, 0.f, 0.f)
 					[
-						SettingsView->GetFilterAreaWidget().ToSharedRef()
+						SAssignNew(SearchBox, SAssetSearchBox)
+						.HintText(LOCTEXT("FilterSearch", "Search..."))
+						.ShowSearchHistory(true)
+						.ToolTipText(this, &SSettingsEditor::GetSearchToolTipText)
+						.OnTextChanged(this, &SSettingsEditor::OnSearchTextChanged)
+						.OnTextCommitted(this, &SSettingsEditor::OnSearchTextCommitted)
+						.OnAssetSearchBoxSuggestionFilter(this, &SSettingsEditor::OnAssetSearchSuggestionFilter)
+						.OnAssetSearchBoxSuggestionChosen(this, &SSettingsEditor::OnAssetSearchSuggestionChosen)
+						.DelayChangeNotificationsWhileTyping(true)
+						.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SettingsEditorSearchBox")))
 					]
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
@@ -167,6 +211,13 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 					]
 				]
 				+ SVerticalBox::Slot()
+				.AutoHeight()
+				[
+					SAssignNew(SearchFiltersBox, SScrollBox)
+                    .Orientation(EOrientation::Orient_Horizontal)
+                    .ScrollBarThickness(FVector2D(1.f))
+				]
+				+ SVerticalBox::Slot()
 				.FillHeight(1.0f)
 				[
 					// settings area
@@ -187,6 +238,12 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 	FInternationalization::Get().OnCultureChanged().AddSP(this, &SSettingsEditor::HandleCultureChanged);
 	Model->OnSelectionChanged().AddSP(this, &SSettingsEditor::HandleModelSelectionChanged);
 	SettingsContainer->OnCategoryModified().AddSP(this, &SSettingsEditor::HandleSettingsContainerCategoryModified);
+	
+	// Update quick filters keys based on new search terms registered
+	if (ISettingsEditorModule* SettingsEditorModule = FModuleManager::GetModulePtr<ISettingsEditorModule>(TEXT("SettingsEditor")))
+	{
+		SettingsEditorModule->OnSearchTermsChanged().AddSP(this, &SSettingsEditor::HandleSearchTermsChanged);
+	}
 
 	ReloadCategories();
 }
@@ -754,6 +811,124 @@ FReply SSettingsEditor::HandleImportButtonClicked()
 	}
 
 	return FReply::Handled();
+}
+
+FText SSettingsEditor::GetSearchToolTipText() const
+{
+	FText ToolTipText = LOCTEXT("FilterSearchTooltip", "Type here to search...");
+
+	if (const ISettingsEditorModule* SettingsEditorModule = FModuleManager::GetModulePtr<ISettingsEditorModule>(TEXT("SettingsEditor")))
+	{
+		if (SettingsContainer)
+		{
+			if (const TMap<FString, TSet<FString>>* SearchTerms = SettingsEditorModule->FindSearchTerms(SettingsContainer->GetName()))
+			{
+				TArray<FString> Keys;
+				SearchTerms->GenerateKeyArray(Keys);
+				ToolTipText = FText::Format(INVTEXT("{0} ({1})"), ToolTipText, FText::FromString(FString::Join(Keys, TEXT(", "))));
+			}
+		}
+	}
+
+	return ToolTipText;
+}
+
+void SSettingsEditor::OnSearchTextChanged(const FText& InText)
+{
+	if (SettingsView.IsValid())
+	{
+		SettingsView->SetSearchText(InText);
+	}
+}
+
+void SSettingsEditor::OnSearchTextCommitted(const FText& InText, ETextCommit::Type InType)
+{
+	if (SettingsView.IsValid() && InType == ETextCommit::Type::OnCleared)
+	{
+		SettingsView->ClearSearch();
+	}
+}
+
+void SSettingsEditor::OnAssetSearchSuggestionFilter(const FText& InText, TArray<FAssetSearchBoxSuggestion>& OutSuggestion, FText& OutText)
+{
+	const ISettingsEditorModule* SettingsEditorModule = FModuleManager::GetModulePtr<ISettingsEditorModule>(TEXT("SettingsEditor"));
+	if (!SettingsEditorModule || !SettingsContainer)
+	{
+		return;
+	}
+
+	const TMap<FString, TSet<FString>>* SearchTerms = SettingsEditorModule->FindSearchTerms(SettingsContainer->GetName());
+	if (!SearchTerms)
+	{
+		return;
+	}
+
+	const FString ActiveSearch = InText.ToString();
+	const FText SettingsCategory = LOCTEXT("SettingsEditor", "Settings");
+	for (const TPair<FString, TSet<FString>>& SearchTerm : *SearchTerms)
+	{
+		if (ActiveSearch.Contains(SearchTerm.Key) || SearchTerm.Key.Contains(ActiveSearch))
+		{
+			FString SearchSuggestion = SearchTerm.Key + TEXT("=");
+			OutSuggestion.Add(FAssetSearchBoxSuggestion(SearchSuggestion, FText::FromString(SearchSuggestion), SettingsCategory));
+			FString SearchCopy = ActiveSearch;
+			SearchCopy.RemoveFromStart(SearchSuggestion);
+
+			for (const FString& SearchValue : SearchTerm.Value)
+			{
+				if (SearchCopy.IsEmpty() || SearchValue.StartsWith(SearchCopy))
+				{
+					SearchSuggestion = SearchTerm.Key + TEXT("=") + SearchValue;
+					OutSuggestion.Add(FAssetSearchBoxSuggestion(SearchSuggestion, FText::FromString(SearchSuggestion), SettingsCategory));
+				}
+			}
+		}
+	}
+}
+
+FText SSettingsEditor::OnAssetSearchSuggestionChosen(const FText& InText, const FString& InSuggestion)
+{
+	FString CurrentSearch = InText.ToString();
+	if (!InSuggestion.Contains(CurrentSearch))
+	{
+		for (const auto& Char : InSuggestion)
+		{
+			if (!CurrentSearch.IsEmpty() && CurrentSearch[0] == Char)
+			{
+				CurrentSearch.RemoveAt(0);
+			}
+			else
+			{
+				break;
+			}
+		}
+		
+		CurrentSearch = InSuggestion + CurrentSearch;
+	}
+	else
+	{
+		CurrentSearch = InSuggestion;
+	}
+
+	return FText::FromString(CurrentSearch);
+}
+
+ECheckBoxState SSettingsEditor::IsSearchFilterButtonActive(FString InFilter) const
+{
+	const FString ActiveSearch = SearchBox->GetText().ToString();
+	return ActiveSearch.StartsWith(InFilter) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SSettingsEditor::OnSearchFilterButtonClicked(ECheckBoxState InState, FString InFilter)
+{
+	if (InState == ECheckBoxState::Checked)
+	{
+		SearchBox->SetText(FText::FromString(InFilter + TEXT("=")));
+	}
+	else
+	{
+		SearchBox->SetText(FText::GetEmpty());
+	}
 }
 
 bool SSettingsEditor::HandleSettingsViewEnabled() const

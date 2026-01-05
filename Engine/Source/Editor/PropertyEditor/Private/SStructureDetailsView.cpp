@@ -301,13 +301,6 @@ void SStructureDetailsView::InvalidateCachedState()
 	}
 }
 
-void SStructureDetailsView::ClearSearch()
-{
-	CurrentFilter.FilterStrings.Empty();
-	SearchBox->SetText(FText::GetEmpty());
-	RerunCurrentFilter();
-}
-
 const TArray< TWeakObjectPtr<UObject> >& SStructureDetailsView::GetSelectedObjects() const
 {
 	static const TArray< TWeakObjectPtr<UObject> > DummyRef;

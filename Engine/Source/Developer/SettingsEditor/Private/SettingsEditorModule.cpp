@@ -196,6 +196,31 @@ public:
 	{
 		ShouldRegisterSettingsDelegate = MoveTemp(InShouldRegisterSettingDelegate);
 	}
+	
+	virtual void RegisterSearchTerm(const FSearchTerm& InSearchTerm) override
+	{
+		if (InSearchTerm.ContainerName.IsNone())
+		{
+			return;
+		}
+
+		SearchTerms
+			.FindOrAdd(InSearchTerm.ContainerName)
+			.FindOrAdd(InSearchTerm.Key.ToLower())
+			.Add(InSearchTerm.Value);
+
+		OnSearchTermsChangedDelegate.Broadcast(InSearchTerm);
+	}
+	
+	virtual FOnSearchTermsChanged::RegistrationType& OnSearchTermsChanged() override
+	{
+		return OnSearchTermsChangedDelegate;
+	}
+	
+	virtual const TMap<FString, TSet<FString>>* FindSearchTerms(FName InContainerName) const override
+	{
+		return SearchTerms.Find(InContainerName);
+	}
 
 private:
 
@@ -437,7 +462,8 @@ private:
 		}
 		
 		// Only extend rows that belong to settings editor
-		if (DetailsView->GetIdentifier() != TEXT("SSettingsEditor"))
+		const FName ViewIdentifier = DetailsView->GetIdentifier();
+		if (ViewIdentifier != TEXT("Project") && ViewIdentifier != TEXT("Editor"))
 		{
 			return;
 		}
@@ -506,6 +532,12 @@ private:
 
 	/** Delegate called to decide if a settings object should be registered with the module. */
 	FShouldRegisterSettingsDelegate ShouldRegisterSettingsDelegate;
+	
+	/** Used to store Context->Key->Values for search suggestions */
+	TMap<FName, TMap<FString, TSet<FString>>> SearchTerms;
+	
+	/** Delegate called when search suggestions changed */
+	FOnSearchTermsChanged OnSearchTermsChangedDelegate;
 };
 
 

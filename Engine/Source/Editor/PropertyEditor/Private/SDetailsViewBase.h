@@ -63,6 +63,9 @@ public:
 	{
 		return CurrentFilter.FilterStrings.Num() > 0;
 	}
+	
+	virtual void ClearSearch() override;
+	virtual void SetSearchText(const FText& InSearch) override;
 
 	virtual int32 GetNumVisibleTopLevelObjects() const override
 	{

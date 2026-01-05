@@ -65,8 +65,38 @@ public:
 	 */
 	virtual void UpdateSettings(bool bForce = false) = 0;
 
-public:
+	struct FSearchTerm
+	{
+		/** In what context is this search term used (i.e. project/editor) */
+		FName ContainerName;
+		
+		/** The key used to show suggestions values (i.e. cvar/keybind) */
+		FString Key;
+		
+		/** The value used for the actual search along the key */
+		FString Value;
+	};
+
+	/**
+	 * Registers search terms for suggestions
+	 * 
+	 * @param InSearchTerm The context, key and value to register
+	 */
+	virtual void RegisterSearchTerm(const FSearchTerm& InSearchTerm) = 0;
+
+	/** 
+	 * Delegate called when new search terms have been registered
+	 */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSearchTermsChanged, const FSearchTerm& /** SearchTerm */)
+	virtual FOnSearchTermsChanged::RegistrationType& OnSearchTermsChanged() = 0;
+	
+	/**
+	 * Find search terms based on container name
+	 * 
+	 * @param InContainerName The container name for context
+	 */
+	virtual const TMap<FString, TSet<FString>>* FindSearchTerms(FName InContainerName) const = 0;
 
 	/** Virtual destructor. */
-	virtual ~ISettingsEditorModule() = default;
+	virtual ~ISettingsEditorModule() override = default;
 };

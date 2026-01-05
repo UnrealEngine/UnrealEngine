@@ -3,19 +3,23 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Misc/NotifyHook.h"
+#include "ISettingsCategory.h"
+#include "ISettingsContainer.h"
+#include "ISettingsEditorModel.h"
+#include "ISettingsEditorModule.h"
+#include "ISettingsSection.h"
 #include "Layout/Visibility.h"
+#include "Misc/NotifyHook.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SOverlay.h"
-#include "ISettingsCategory.h"
-#include "ISettingsContainer.h"
-#include "ISettingsEditorModel.h"
-#include "ISettingsSection.h"
 
 class IDetailsView;
+class SAssetSearchBox;
+class SScrollBox;
 class SVerticalBox;
+struct FAssetSearchBoxSuggestion;
 struct FPropertyChangedEvent;
 
 /**
@@ -34,7 +38,7 @@ public:
 public:
 
 	/** Destructor. */
-	~SSettingsEditor();
+	virtual ~SSettingsEditor() override;
 
 public:
 
@@ -123,13 +127,23 @@ private:
 
 	/** Callback for importing all sections from a single ini. */
 	FReply HandleImportButtonClicked();
-private:
+
+	FText GetSearchToolTipText() const;
+	void OnSearchTextChanged(const FText& InText);
+	void OnSearchTextCommitted(const FText& InText, ETextCommit::Type InType);
+	void OnAssetSearchSuggestionFilter(const FText& InText, TArray<FAssetSearchBoxSuggestion>& OutSuggestion, FText& OutText);
+	FText OnAssetSearchSuggestionChosen(const FText& InText, const FString& InSuggestion);
+	void HandleSearchTermsChanged(const ISettingsEditorModule::FSearchTerm& InNewSearchTerm);
+	
+	ECheckBoxState IsSearchFilterButtonActive(FString InFilter) const;
+	void OnSearchFilterButtonClicked(ECheckBoxState InState, FString InFilter);
 
 	/** Holds the vertical box for settings categories. */
 	TSharedPtr<SVerticalBox> CategoriesBox;
 
 	/** Holds the overlay slot for custom widgets. */
 	SOverlay::FOverlaySlot* CustomWidgetSlot;
+
 	/** Holds a pointer to the view model. */
 	ISettingsEditorModelPtr Model;
 
@@ -147,4 +161,13 @@ private:
 	
 	/** Are we showing all settings at once */
 	bool bShowingAllSettings;
+
+	/** Actual search box with suggestions */
+	TSharedPtr<SAssetSearchBox> SearchBox;
+
+	/** Used to store quick filters checkboxes representing the keys of the suggestions (cvar, keybind, ...) */
+	TSharedPtr<SScrollBox> SearchFiltersBox;
+	
+	/** Used to keep track of the search filters added */
+	TSet<FString> QuickSearchFiltersAdded;
 };
