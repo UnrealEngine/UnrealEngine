@@ -295,10 +295,10 @@ namespace UE::ChooserEditor
 			SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
 			[
-				SNew(SScrollBox).Orientation(Orient_Horizontal)//.ConsumeMouseWheel(EConsumeMouseWheel::Never)
-					+ SScrollBox::Slot()
+				SNew(SScrollBox).Orientation(Orient_Horizontal)
+					+ SScrollBox::Slot().FillContentSize(1.0f)
 				[
-						TableView.ToSharedRef()
+					TableView.ToSharedRef()
 				]
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
