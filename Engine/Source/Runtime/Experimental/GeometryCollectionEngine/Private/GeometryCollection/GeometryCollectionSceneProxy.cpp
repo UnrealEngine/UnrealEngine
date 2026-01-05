@@ -498,7 +498,7 @@ void FGeometryCollectionSceneProxyBase::GetSectionMaterialProxies(TConstArrayVie
 	{
 		const FGeometryCollectionMeshElement& Section = InSectionArray[SectionIndex];
 
-		FMaterialRenderProxy* MaterialProxy = Materials[Section.MaterialIndex]->GetRenderProxy();
+		FMaterialRenderProxy* MaterialProxy = Materials.IsValidIndex(Section.MaterialIndex) ? Materials[Section.MaterialIndex]->GetRenderProxy() : nullptr;
 
 		if (MaterialProxy == nullptr)
 		{
