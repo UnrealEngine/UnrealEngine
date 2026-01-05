@@ -506,10 +506,11 @@ int32 FCompilerManagerImpl::CompileWithQueueImpl_AnyThread(TNotNull<UStateTree*>
 				const int32 DirtyAssetsIndex = DirtyAssets_AnyThread.IndexOfByKey(TObjectKey<UStateTree>(Dependency));
 				if (DirtyAssetsIndex != INDEX_NONE)
 				{
+					DirtyAssets_AnyThread.RemoveAtSwap(DirtyAssetsIndex, EAllowShrinking::No);
+
 					FStateTreeCompilerLog NewLog;
 					ProcessedAssets.Add(Dependency);
 					CompiledStateTreeCount += CompileWithQueueImpl_AnyThread(Dependency, NewLog, ProcessedAssets);
-					DirtyAssets_AnyThread.RemoveAtSwap(DirtyAssetsIndex);
 				}
 			}
 		}
