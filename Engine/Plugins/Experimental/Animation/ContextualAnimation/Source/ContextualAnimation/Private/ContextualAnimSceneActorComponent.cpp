@@ -950,7 +950,10 @@ void UContextualAnimSceneActorComponent::OnRep_Bindings()
 			{
 				if (Binding.GetActor() != GetOwner())
 				{
-					if (UContextualAnimSceneActorComponent* Comp = Binding.GetSceneActorComponent())
+					UContextualAnimSceneActorComponent* Comp = Binding.GetSceneActorComponent();
+
+					if (ensureMsgf(Comp, TEXT("%-21s UContextualAnimSceneActorComponent::OnRep_Bindings Actor: %s Current UContextualAnimSceneActorComponent INVALID"),
+						*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(Binding.GetActor())))
 					{
 						Comp->JoinScene(RepBindings.Bindings, RepBindings.WarpPoints, RepBindings.ExternalWarpTargets);
 					}

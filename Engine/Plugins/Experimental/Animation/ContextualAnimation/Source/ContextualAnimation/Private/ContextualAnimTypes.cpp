@@ -510,18 +510,18 @@ const FContextualAnimSceneBinding* FContextualAnimSceneBindings::GetPrimaryBindi
 
 bool FContextualAnimSceneBindings::BindActorToRole(AActor& ActorRef, FName Role, int32 SectionIdx, int32 AnimSetIdx)
 {
-	if (SceneAsset == nullptr)
-	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::BindActorToRole. Failed to bind Actor: '%s' (Net Role: %d) to Role: '%s'. Reason: Invalid SceneAsset"),
-			*GetNameSafe(&ActorRef), ActorRef.GetLocalRole(), *Role.ToString());
-		return false;
-	}
-
 	const UContextualAnimSceneActorComponent* Comp = ActorRef.FindComponentByClass<UContextualAnimSceneActorComponent>();
 	if (Comp == nullptr)
 	{
 		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::BindActorToRole. Failed to bind Actor: '%s' to Role: '%s'. Reason: Missing SceneActorComp"),
 			*GetNameSafe(&ActorRef), *Role.ToString());
+		return false;
+	}
+
+	if (SceneAsset == nullptr)
+	{
+		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::BindActorToRole. Failed to bind Actor: '%s' (Net Role: %d) to Role: '%s'. Reason: Invalid SceneAsset"),
+			*GetNameSafe(&ActorRef), ActorRef.GetLocalRole(), *Role.ToString());
 		return false;
 	}
 
