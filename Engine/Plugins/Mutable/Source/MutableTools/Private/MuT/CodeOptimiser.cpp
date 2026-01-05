@@ -322,6 +322,18 @@ namespace UE::Mutable::Private
 					bool bIsConstantSubgraph = true;
 					switch (SubgraphType)
 					{
+					case EOpType::IM_REFERENCE:
+					case EOpType::ME_REFERENCE:
+						if (Pass < 2)
+						{
+							bIsConstantSubgraph = false;
+						}
+						else
+						{
+							const ASTOpReferenceResource* Typed = static_cast<const ASTOpReferenceResource*>(SubgraphRoot.get());
+							bIsConstantSubgraph = Typed->bForceLoad;
+						}
+						break;
 					case EOpType::BO_PARAMETER:
 					case EOpType::NU_PARAMETER:
 					case EOpType::SC_PARAMETER:
