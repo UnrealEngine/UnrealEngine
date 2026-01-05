@@ -97,7 +97,7 @@ void UMeshComponent::SetMaterial(int32 ElementIndex, UMaterialInterface* Materia
 
 			if (Material)
 			{
-				Material->OnAssignedAsOverride(this);
+				Material->OnAssignedAsOverride(GetOwner());
 			}
 
 			// Precache PSOs again
