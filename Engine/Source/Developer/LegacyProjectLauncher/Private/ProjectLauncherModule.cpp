@@ -23,8 +23,8 @@ static const FName ProjectLauncherTabName("LegacyProjectLauncher");
 /**
  * Implements the SessionSProjectLauncher module.
  */
-class FProjectLauncherModule
-	: public IProjectLauncherModule
+class FLegacyProjectLauncherModule
+	: public ILegacyProjectLauncherModule
 {
 public:
 
@@ -32,7 +32,7 @@ public:
 	
 	virtual void StartupModule() override
 	{
-		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(ProjectLauncherTabName, FOnSpawnTab::CreateRaw(this, &FProjectLauncherModule::SpawnProjectLauncherTab))
+		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(ProjectLauncherTabName, FOnSpawnTab::CreateRaw(this, &FLegacyProjectLauncherModule::SpawnProjectLauncherTab))
 			.SetDisplayName(NSLOCTEXT("FProjectLauncherModule", "ProjectLauncherTabTitle", "Legacy Project Launcher"))
 			.SetTooltipText(NSLOCTEXT("FProjectLauncherModule", "ProjectLauncherTooltipText", "Open the Legacy Project Launcher tab."))
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Launcher.TabIcon"))
@@ -73,4 +73,4 @@ private:
 };
 
 
-IMPLEMENT_MODULE(FProjectLauncherModule, LegacyProjectLauncher);
+IMPLEMENT_MODULE(FLegacyProjectLauncherModule, LegacyProjectLauncher);

@@ -8,11 +8,11 @@
 /**
  * Interface for launcher UI modules.
  */
-class IProjectLauncherModule
+class ILegacyProjectLauncherModule
 	: public IModuleInterface
 {
 public:
 
 	/** Virtual destructor. */
-	virtual ~IProjectLauncherModule() = default;
+	virtual ~ILegacyProjectLauncherModule() = default;
 };
