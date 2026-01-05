@@ -1409,48 +1409,6 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 }
 
 
-void UCustomizableObjectSystemPrivate::GetMipStreamingConfig(const UCustomizableObjectInstance& Instance, bool bTextureStreamingEnabled, bool& bOutNeverStream, int32& OutMipsToSkip) const
-{
-	bOutNeverStream = false;
-
-	// From user-controlled per-state flag?
-	const FString CurrentState = Instance.GetCurrentState();
-
-	if (const UModelResources* ModelResources = Instance.GetCustomizableObject()->GetPrivate()->GetModelResources())
-	{
-		if (const FMutableStateData* State = ModelResources->StateUIDataMap.Find(CurrentState))
-		{
-			bOutNeverStream = State->bDisableTextureStreaming;
-		}
-
-#if WITH_EDITORONLY_DATA
-		// Was streaming disabled at object-compilation time? 
-		if (ModelResources->bIsTextureStreamingDisabled)
-		{
-			bOutNeverStream = true;
-		}
-#endif
-	}
-
-	OutMipsToSkip = 0; // 0 means generate all mips
-
-	// Streaming disabled from platform settings or from platform CustomizableObjectSystem properties?
-#if PLATFORM_SUPPORTS_TEXTURE_STREAMING
-	if (!IStreamingManager::Get().IsTextureStreamingEnabled() || !bTextureStreamingEnabled)
-	{
-		bOutNeverStream = true;
-	}
-#else
-	bOutNeverStream = true;
-#endif
-	
-	if (!bOutNeverStream)
-	{
-		OutMipsToSkip = 255; // This means skip all possible mips until only UTexture::GetStaticMinTextureResidentMipCount() are left
-	}
-}
-
-
 bool UCustomizableObjectSystemPrivate::IsReplaceDiscardedWithReferenceMeshEnabled() const
 {
 	return bReplaceDiscardedWithReferenceMesh;
@@ -2860,7 +2818,7 @@ namespace impl
 		const  TSharedPtr<UE::Mutable::Private::FSystem> MutableSystem = CustomizableObjectSystemPrivate->MutableSystem;
 		CustomizableObjectSystemPrivate->LastUpdateMutableTask = CustomizableObjectSystemPrivate->MutableTaskGraph.AddMutableThreadTask(
 			TEXT("Task_Mutable_ReleaseInstance"),
-			[InstanceID = OperationData->InstanceID, MutableSystem, bLiveUpdateMode = OperationData->bLiveUpdateMode]()
+			[InstanceID = OperationData->InstanceID, MutableSystem, bLiveUpdateMode = static_cast<bool>(OperationData->bLiveUpdateMode)]()
 			{
 				Task_Mutable_ReleaseInstance(InstanceID, MutableSystem, bLiveUpdateMode);
 			});
@@ -3146,18 +3104,34 @@ namespace impl
 		const int32 State = InstancePrivate->GetState();
 		const FString& StateName = ObjectPrivate->GetStateName(State);
 		const FMutableStateData* StateData = ModelResources.StateUIDataMap.Find(StateName);
-
+		
+		// Streaming disabled from platform settings or from platform CustomizableObjectSystem properties?
+#if PLATFORM_SUPPORTS_TEXTURE_STREAMING
+		if (!IStreamingManager::Get().IsTextureStreamingEnabled() ||
+			!Operation->bProgressiveMipStreamingEnabled
+#if WITH_EDITORONLY_DATA
+			|| ModelResources.bIsTextureStreamingDisabled // Was streaming disabled at object-compilation time? 
+#endif
+			)
+		{
+			Operation->bNeverStream = true;
+		}
+		else
+		{
+			Operation->bNeverStream = StateData ? StateData->bDisableTextureStreaming : false;
+		}
+#else
+		Operation->bNeverStream = true;
+#endif
+	
+		Operation->MipsToSkip = !Operation->bNeverStream ? 255 : 0; // // 0 means generate all mips. 255 means skip all possible mips until only UTexture::GetStaticMinTextureResidentMipCount() are left
+		
 		Operation->bLiveUpdateMode = false;
 
 		if (SystemPrivate->EnableMutableLiveUpdate)
 		{
 			Operation->bLiveUpdateMode = StateData ? StateData->bLiveUpdateMode : false;
 		}
-
-		Operation->bNeverStream = false;
-		Operation->MipsToSkip = 0;
-
-		SystemPrivate->GetMipStreamingConfig(*Instance, Operation->bProgressiveMipStreamingEnabled, Operation->bNeverStream, Operation->MipsToSkip);
 		
 		if (Operation->bLiveUpdateMode && (!Operation->bNeverStream || Operation->MipsToSkip > 0))
 		{
