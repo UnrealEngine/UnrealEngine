@@ -9,6 +9,7 @@
 #include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMFailureContext.h"
+#include "VerseVM/VVMFloatStateSaveRestore.h"
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMSamplingProfiler.h"
 #include "VerseVM/VVMTask.h"
@@ -23,6 +24,10 @@ template <typename TFunctor>
 void FRunningContext::EnterVM_Internal(EEnterVMMode Mode, TFunctor F)
 {
 	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
+	// As we enter the VM we need to ensure that we are running in the correct floating-point state for the
+	// VM's operations.
+	FFloatStateSaveRestoreGuard Guard;
 
 	FContextImpl* Impl = GetImpl();
 
