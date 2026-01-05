@@ -516,6 +516,8 @@ void UGizmoElementScaleAxis::UpdateDelta(const FDeltaParameters& InParameters)
 	// Delta Text Elements
 	if (DeltaWidgetElement)
 	{
+		DeltaWidgetElement->SetVisibleState(InParameters.bIsTrustworthy);
+	
 		// Start at 1.0 for Percentage (multiplier), and 0.0 for Default (offset)
 		const double ScaleBase = Interaction.GetScaleType() == EGizmoTransformScaleType::PercentageBased ? 1.0 : 0.0;
 

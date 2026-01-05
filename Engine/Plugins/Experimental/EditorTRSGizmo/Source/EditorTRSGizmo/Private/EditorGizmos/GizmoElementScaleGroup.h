@@ -92,6 +92,7 @@ public:
 		FVector PlaneIntersectionPoint = FVector::ZeroVector;
 		EAxisList::Type AxisList = EAxisList::None;
 		bool bIsIndirectInteraction = false;
+		bool bIsTrustworthy = true;
 	};
 
 public:

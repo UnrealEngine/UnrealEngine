@@ -996,6 +996,9 @@ protected:
 	
 	bool bAdditiveIndirectAxes = false;
 	
+	/** Set to true when an attempt to scale a target has no result */
+	bool bDetectedNonStandardScaling = false;
+	
 private:
 	TSharedPtr<UE::Editor::InteractiveToolsFramework::FTransformGizmoProfiler> Profiler;
 	

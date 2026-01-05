@@ -3955,6 +3955,7 @@ void UEditorTRSGizmo::UpdateScaleDelta(const FVector& InDeltaScale) const
 	DeltaParameters.PlaneNormal = InteractionPlanarNormal;
 	DeltaParameters.CoordinateSystem = GetCoordinateSystem();
 	DeltaParameters.PlaneIntersectionPoint = InteractionPlanarCurrPoint;
+	DeltaParameters.bIsTrustworthy = !bDetectedNonStandardScaling;
 
 	ScaleGroupElement->UpdateDelta(DeltaParameters);
 }
@@ -4312,6 +4313,8 @@ void UEditorTRSGizmo::OnClickPress(const FInputDeviceRay& PressPos)
 	{
 		Invoke(OnClickPressFunctions[static_cast<int>(LastHitPart)], this, PressPos);
 	}
+	
+	bDetectedNonStandardScaling = false;
 
 	if (bInInteraction)
 	{
@@ -5475,6 +5478,13 @@ void UEditorTRSGizmo::OnClickDragScale(const FInputDeviceRay& DragPos)
 		ApplyScaleDelta(ScaleDelta);
 
 		FVector PostDeltaScale = GetActiveTransform().GetScale3D();
+		
+		if (FMath::IsNearlyEqual((PreDeltaScale - PostDeltaScale).SquaredLength(), 0.0))
+		{
+			// The attempt at scaling appeared to have no effect.
+			// The reported scale cannot be trusted for the purposes of feeding percentage-based deltas.
+			bDetectedNonStandardScaling = true;
+		}
 
 		UE_CLOG(bLogScale, LogTransformGizmo, Verbose, TEXT("[%lli] UpdateCapture: ScaleDelta: %s | Pre: %s | Post: %s"), GFrameCounter, *ScaleDelta.ToString(), *PreDeltaScale.ToString(), *PostDeltaScale.ToString());
 	}
@@ -5586,7 +5596,7 @@ void UEditorTRSGizmo::ModifyScaleDeltaForScaleType(const EGizmoTransformScaleTyp
 	// Start and current scale info for current selection might be unavailable/unreliable.
 	// e.g. some editors might empty current selection when interacting with certain elements (e.g. Control Rig).
 	// Fallback is "Default" scaling (see bIsPercentageBasedScale below)
-	const bool bScaleInfoAvailable = !(StartObjectScale.IsZero() && CurrentObjectScale.IsZero());
+	const bool bScaleInfoAvailable = !bDetectedNonStandardScaling && !(StartObjectScale.IsZero() && CurrentObjectScale.IsZero());
 
 	// Get the global setting so we don't double-up any calculations, otherwise we can use custom logic for user-overridden percentage based scaling
 	const bool bIsGlobalPercentageBasedScale = GEditor->UsePercentageBasedScaling();

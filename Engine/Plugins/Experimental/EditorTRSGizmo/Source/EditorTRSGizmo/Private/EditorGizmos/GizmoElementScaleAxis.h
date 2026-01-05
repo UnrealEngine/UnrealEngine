@@ -53,6 +53,7 @@ public:
 		double Scale = 1.0;
 		bool bIsCursorInViewport = true; // Whether the cursor is currently within the viewport (determines some visibility)
 		bool bIsIndirectInteraction = false;
+		bool bIsTrustworthy = true;
 		EAxisList::Type AxisList = EAxisList::None;
 	};
 

@@ -25,6 +25,7 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 			AxisDeltaParameters.PlaneIntersectionPoint = InGroupParameters.PlaneIntersectionPoint;
 			AxisDeltaParameters.bIsIndirectInteraction = InGroupParameters.bIsIndirectInteraction;
 			AxisDeltaParameters.AxisList = InGroupParameters.AxisList;
+			AxisDeltaParameters.bIsTrustworthy = InGroupParameters.bIsTrustworthy;
 
 			AxisDeltaParameters.AxisDirection =
 				InGroupParameters.CoordinateSystem == EToolContextCoordinateSystem::Local
