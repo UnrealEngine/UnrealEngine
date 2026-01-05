@@ -608,7 +608,7 @@ void FPropertyTag::SerializeTaggedProperty(FStructuredArchive::FSlot Slot, FProp
 
 	// Ensure that we serialize what we expected to serialize.
 	const int64 EndOfProperty = UnderlyingArchive.Tell();
-	if (Size && (EndOfProperty - StartOfProperty != Size) 
+	if ((Size && (EndOfProperty - StartOfProperty != Size))
 #if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 	|| UnderlyingArchive.IsCriticalError()
 #endif//UE_INTERNAL_UNIVERSAL_PLACEHOLDERS

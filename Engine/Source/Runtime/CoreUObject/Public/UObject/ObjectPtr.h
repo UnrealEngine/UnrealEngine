@@ -890,7 +890,7 @@ namespace ObjectPtr_Private
 				// can't create a placeholder that necessarily conforms to the native code's
 				// requirements.
 				const UObject* Resolved = InObjectPtr;
-				if(Resolved && !(Resolved->IsA<T>()))
+				if(Resolved && !(InObjectPtr.template IsA<T>()))
 				{
 					InObjectPtr = nullptr;
 				}

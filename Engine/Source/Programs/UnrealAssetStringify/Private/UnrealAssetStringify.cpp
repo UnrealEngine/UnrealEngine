@@ -109,8 +109,8 @@ struct FUnrealAssetStringifyArgs
 
 bool FUnrealAssetStringifyArgs::ParseArgs(int32 ArgC, TCHAR* const ArgV[], FUnrealAssetStringifyArgs& OutArgs)
 {
-	int32 I = 1;
-	for(I; I < ArgC - 1; ++I)
+	int32 I;
+	for(I = 1; I < ArgC - 1; ++I)
 	{
 		if(FStringView(ArgV[I]) == TEXT("--save"))
 		{
