@@ -1081,6 +1081,13 @@ namespace UnrealBuildTool
 		public bool bCompilePython { get; set; } = true;
 
 		/// <summary>
+		/// Whether to compile with support for multiple platform-native views per slate window (right now only implemented on macOS)
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/BuildSettings.BuildSettings", "bMultiViewPerSlateWindowSupport")]
+		public bool bMultiViewPerSlateWindowSupport { get; set; } = false;
+
+		/// <summary>
 		/// Whether to compile with WITH_GAMEPLAY_DEBUGGER enabled with all Engine's default gameplay debugger categories.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]

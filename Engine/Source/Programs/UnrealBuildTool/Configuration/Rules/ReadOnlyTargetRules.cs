@@ -155,6 +155,8 @@ namespace UnrealBuildTool
 
 		public bool bCompileISPC => Inner.bCompileISPC;
 
+		public bool bMultiViewPerSlateWindowSupport => Inner.bMultiViewPerSlateWindowSupport;
+
 		public bool bUseGameplayDebugger => Inner.bUseGameplayDebugger;
 
 		public bool bUseGameplayDebuggerCore => Inner.bUseGameplayDebuggerCore;
