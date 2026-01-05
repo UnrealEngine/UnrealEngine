@@ -2297,7 +2297,6 @@ namespace UE::Mutable::Private
 					FInputMemoryStream Stream(RomLoadOp->m_streamBuffer.GetData(), RomLoadOp->m_streamBuffer.Num());
 					FInputArchive Arch(&Stream);
 
-					// TODO: Try to reuse buffer from PooledImages.
 					TManagedPtr<FImage> Value = FImage::StaticUnserialise(Arch);
 
 					Program.SetImageRomValue(RomIndex, Value);

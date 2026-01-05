@@ -178,12 +178,7 @@ namespace UE::Mutable::Private
 				}
 			}
 		}
-
-		m_pD->WorkingMemoryManager.PooledImages.Empty();
-		m_pD->WorkingMemoryManager.CacheResources.Empty();
-		check(m_pD->WorkingMemoryManager.TempImages.IsEmpty());
-		check(m_pD->WorkingMemoryManager.TempMeshes.IsEmpty());
-
+    	
 		m_pD->UpdateStats();
 	}
 
@@ -1017,12 +1012,6 @@ namespace UE::Mutable::Private
 
 		// Reduce the cache until it fits the limit.
 		m_pD->WorkingMemoryManager.EnsureBudgetBelow(0);
-
-		// If we don't constrain the memory budget, free the pooled images or they may pile up.
-		if (m_pD->WorkingMemoryManager.BudgetBytes == 0)
-		{
-			m_pD->WorkingMemoryManager.PooledImages.Empty();
-		}
 
 		m_pD->UpdateStats();
 	}

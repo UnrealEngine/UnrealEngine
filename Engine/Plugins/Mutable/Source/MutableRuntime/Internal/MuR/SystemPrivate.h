@@ -1504,16 +1504,6 @@ namespace UE::Mutable::Private
     	/** Only valid in initial generation. We can not load UObjects while streaming. */
     	TSharedPtr<FPassthroughObjectLoader> CurrentPassthroughObjectLoader;
     	
-		/** Resources that have been used in the past, but haven't been deallocated because they still fitted the memory budget and they could be reused. */
-		TMemoryTrackedArray<TSharedPtr<FImage>> PooledImages;
-
-		/** List of intermediate resources that are not soterd anywhere yet. They are still locally referenced by code. */
-		TMemoryTrackedArray<TSharedPtr<const FImage>> TempImages;
-		TMemoryTrackedArray<TSharedPtr<const FMesh>> TempMeshes;
-
-		/** List of resources that are currently in any cache position, and the number of positions they are in. */
-		TMemoryTrackedMap<TSharedPtr<const FResource>, int32> CacheResources;
-
 		/** Given a mutable model, find or create its rom cache. */
 		FModelCacheEntry* FindModelCache(const FModel*);
 		FModelCacheEntry& FindOrAddModelCache(const TSharedPtr<const FModel>&);
@@ -1928,12 +1918,6 @@ namespace UE::Mutable::Private
 		FORCEINLINE void EndRunnerThread()
 		{
 			CurrentInstanceCache->CheckHitCountsCleared();
-
-			// If this check fails it means some operation is not correctly handling resource management and didn't release
-			// a resource it created.
-			// This should be reported and reviewed, but it is not fatal. Some unnecessary memory may be used temporarily.
-			ensure(TempImages.Num() == 0);
-			ensure(TempMeshes.Num() == 0);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			// If this check fails it means have not set up correctly all the paths to debug threading for resource management.
