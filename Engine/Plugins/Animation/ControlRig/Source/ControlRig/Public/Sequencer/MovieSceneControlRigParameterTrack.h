@@ -228,10 +228,13 @@ private:
 	void CheckForNameChanges();
 
 #if WITH_EDITOR
+	void OnPreBeginPIE(bool bIsSimulating);
 	void OnEndPIE(bool bIsSimulating);
 	void OnShutdownPIE(bool bIsSimulating);
-	FDelegateHandle ShutdownPIEHandle;
+	void OnCleanupGameControlRigs();
+	FDelegateHandle OnPreBeginPIEHandle;
 	FDelegateHandle EndPIEHandle;
+	FDelegateHandle ShutdownPIEHandle;
 #endif
 
 private:
