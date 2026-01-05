@@ -167,7 +167,7 @@
     <File Name="Engine/Binaries/Mac/UnrealBuildAccelerator/UbaObjTool" Hash="2302dd9436a38889bf925a6e1d6185c41a3c4f0b" IsExecutable="true" />
     <File Name="Engine/Binaries/Mac/UnrealBuildAccelerator/UbaStorageProxy" Hash="6d4894e65ca1d3d1c556a634b03ceeacb4692f36" IsExecutable="true" />
     <File Name="Engine/Binaries/Mac/UnrealBuildAccelerator/UbaVisualizer.app/Contents/Info.plist" Hash="16650c65759ff0b3cdb0a6fef88d60ef4146c5ca" />
-    <File Name="Engine/Binaries/Mac/UnrealBuildAccelerator/UbaVisualizer.app/Contents/MacOS/UbaVisualizer" Hash="be3b02e6e8a2071d11a3fee88db892d2e2377d2a" />
+    <File Name="Engine/Binaries/Mac/UnrealBuildAccelerator/UbaVisualizer.app/Contents/MacOS/UbaVisualizer" Hash="be3b02e6e8a2071d11a3fee88db892d2e2377d2a" IsExecutable="true" />
     <File Name="Engine/Binaries/Mac/UnrealBuildAccelerator/UbaVisualizer.app/Contents/PkgInfo" Hash="9f9eea0cfe2d65f2c3d6b092e375b40782d08f31" />
     <File Name="Engine/Binaries/Mac/UnrealBuildAccelerator/UbaVisualizer.app/Contents/_CodeSignature/CodeResources" Hash="1ae46cafa02cbbc45d44652f04459bb085990f7c" />
     <File Name="Engine/Binaries/Mac/UnrealBuildAccelerator/libUbaDetours.dylib" Hash="fc580a9f7456b6369a3eef589d6c0fea593174c9" />
