@@ -1185,6 +1185,26 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 
 	if (IsServer() && (ClientConnections.Num() > 0 || UE::Net::Private::bUpdateReplicationSystemWithNoConnections) && !bSkipServerReplicateActors)
 	{
+		if (ReplicationSystem)
+		{
+			if (UEngineReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>())
+			{
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+				if (bReplicateTransactionally)
+				{
+					static const FName FlushDeferredName("UEngineReplicationBridge::FlushDeferred");
+					UE::RemoteExecutor::ExecuteTransactional(FlushDeferredName, [Bridge]() {
+						UE::Net::FDeferredReplicationSystemCalls::FlushDeferred(Bridge);
+					});
+				}
+				else
+#endif
+				{
+					UE::Net::FDeferredReplicationSystemCalls::FlushDeferred(Bridge);
+				}
+			}
+		}
+
 		// Update all clients.
 #if WITH_SERVER_CODE
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ServerReplicateActors);

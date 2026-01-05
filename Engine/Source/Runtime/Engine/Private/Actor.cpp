@@ -479,6 +479,11 @@ bool AActor::CheckActorComponents() const
 
 void AActor::ResetOwnedComponents()
 {
+	ResetOwnedComponents(EAddComponentForReplicationBehavior::Immediate);
+}
+
+void AActor::ResetOwnedComponents(EAddComponentForReplicationBehavior Type)
+{
 #if WITH_EDITOR
 	// Identify any natively-constructed components referenced by properties that either failed to serialize or came in as nullptr.
 	if(HasAnyFlags(RF_WasLoaded) && NativeConstructedComponentToPropertyMap.Num() > 0)
@@ -515,7 +520,7 @@ void AActor::ResetOwnedComponents()
 	ReplicatedComponents.Reset();
 	ReplicatedComponentsInfo.Reset();
 	
-	ForEachObjectWithOuter(this, [this](UObject* Child)
+	ForEachObjectWithOuter(this, [this, Type](UObject* Child)
 	{
 		UActorComponent* Component = Cast<UActorComponent>(Child);
 		if (Component && Component->GetOwner() == this)
@@ -526,7 +531,7 @@ void AActor::ResetOwnedComponents()
 			{
 				ReplicatedComponents.Add(Component);
 
-				AddComponentForReplication(Component);
+				AddComponentForReplication(Component, Type);
 			}
 		}
 	}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
@@ -1321,11 +1326,6 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 			// Migrated actors are unique to the server instance that currently owns their memory and are not replicated to other servers.
 			if (World)
 			{
-				// Notify replication systems that this actor has been destroyed.
-				FStopReplicatingActorParams StopRepParams(EEndPlayReason::Destroyed);
-				StopRepParams.StopReplicatingReason = UE::Net::EStopReplicatingReason::Migrated;
-				UE::Net::FReplicationSystemUtil::StopReplicatingActor(this, StopRepParams);
-
 				UE::Net::Private::FNetPropertyConditionManager::Get().NotifyObjectDestroyed(this);
 
 				if (FWorldContext* Context = GEngine->GetWorldContextFromWorld(World))
@@ -1356,6 +1356,13 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 			// Unregister the actor's tick function
 			RegisterAllActorTickFunctions(/*bRegisterTickFunctions*/ false, /*bIncludeComponents*/ true);
 		}
+
+		if (MigrationSendType == EObjectMigrationSendType::ReassignOwnership)
+		{
+			FStopReplicatingActorParams StopRepParams(EEndPlayReason::Destroyed);
+			StopRepParams.StopReplicatingReason = UE::Net::EStopReplicatingReason::Migrated;
+			UE::Net::FDeferredReplicationSystemCalls::StopReplicatingActorDefer(this, StopRepParams);
+		}
 	}
 	else if (MigrationContext.MigrationSide == EObjectMigrationSide::Receive)
 	{
@@ -1363,7 +1370,15 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 		UE_LOG(LogActor, Verbose, TEXT("%hs: Recv %s (LocalSrvId: %s. FromSrvId: %s. HasOwnership: %d. MigrationType: %s)"), __func__, *GetName(), *LocalServerId.ToString(), *MigrationContext.RemoteServerId.ToString(), bHasOwnership, ToString(MigrationRecvType));
 
 		// Build up the list of Components we have again (even if we previously owned this object, it could have been mutated)
-		ResetOwnedComponents();
+		EAddComponentForReplicationBehavior AddComponentForRepType = EAddComponentForReplicationBehavior::NeverAdd;
+		
+		// NOTE: This is unnecessary because  UActorComponent::PostMigrate() will explicitly defer start replication for itself.
+		//if (MigrationRecvType == EObjectMigrationRecvType::AssignedOwnership)
+		//{
+		//	AddComponentForRepType = EAddComponentForReplicationBehavior::Deferred;
+		//}
+
+		ResetOwnedComponents(AddComponentForRepType);
 
 		// We can get rid of this check further down the road...
 		// Set the actor's world transform if it has a native rootcomponent.
@@ -1386,7 +1401,7 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 		{
 			ensureMsgf(!bActorIsBeingDestroyed, TEXT("We do not want to be assigned ownership of Actors that have already been destroyed. We do not yet know what to do with it."));
 
-			UE::Net::FReplicationSystemUtil::StartReplicatingActor(this);
+			UE::Net::FDeferredReplicationSystemCalls::StartReplicatingActorDefer(this);
 
 			// Each component will be in charge of registering itself in its own PostMigrate, but we must register
 			// the Actor (which we'll do be saying it's currently the opposite of the deserialized value, then flipping it)

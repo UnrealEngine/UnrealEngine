@@ -5077,43 +5077,45 @@ static void UpdateNetConnectionControllerPosition(UNetConnection* NetConnection)
 
 void APlayerController::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 {
+	auto RemoveFromReplicationSystem = [](UNetDriver* NetDriver, AActor* Actor)
+	{
+		if (NetDriver->GetReplicationSystem())
+		{
+			FStopReplicatingActorParams StopRepParams(EEndPlayReason::Destroyed);
+			StopRepParams.StopReplicatingReason = UE::Net::EStopReplicatingReason::Migrated;
+			UE::Net::FDeferredReplicationSystemCalls::StopReplicatingActorDefer(Actor, StopRepParams);
+		}
+		else
+		{
+			NetDriver->RemoveNetworkActor(Actor);
+		}
+	};
+
+	auto AddToReplicationSystem = [](UNetDriver* NetDriver, AActor* Actor)
+	{
+		if (NetDriver->GetReplicationSystem())
+		{
+			UE::Net::FDeferredReplicationSystemCalls::StartReplicatingActorDefer(Actor);
+		}
+		else
+		{
+			NetDriver->AddNetworkActor(Actor);
+		}
+	};
+
 	// The ANoPawnPlayerController is server specific and should never be migrated between servers.
 	ensure(!IsA(ANoPawnPlayerController::StaticClass()));
 
-	auto GetNetPlayerIndex = [](UNetConnection* Connection)
-	{
-		if (UChildConnection* ChildConnection = Cast<UChildConnection>(Connection))
-		{
-			if (UNetConnection* ParentConnection = ChildConnection->GetParentConnection())
-			{
-				int32 NetPlayerIndex = 0;
-				const bool bFoundNetPlayerIndex = ParentConnection->GetNetPlayerIndex(ChildConnection, &NetPlayerIndex);
-				ensure(bFoundNetPlayerIndex);
-				return NetPlayerIndex;
-			}
-		}
+	// APlayerController::NetConnection is set to null when serialized between servers so it should be null here. This function
+	// is expected to set a new value of NetConnection if and when required.
+	ensure(NetConnection == nullptr);
 
-		return 0;
-	};
-
-	auto GetConnectionWithPlayerController = [](UNetDriver* Driver, APlayerController* PlayerController)
-	{
-		UNetConnection* OutConnection = nullptr;
-		Driver->ForEachClientConnection([&OutConnection, PlayerController](UNetConnection* Connection)
-		{
-			if (Connection->PlayerController == PlayerController)
-			{
-				OutConnection = Connection;
-				return true;
-			}
-
-			return false;
-		});
-
-		return OutConnection;
-	};
-	
 	Super::PostMigrate(MigrationContext);
+	
+	if (!ensure(GetWorld()) || !ensure(GetWorld()->GetNetDriver()))
+	{
+		return;
+	}
 	
 	const bool bHasOwnership = UE::RemoteObject::Handle::IsOwned(this);
 	
@@ -5124,118 +5126,199 @@ void APlayerController::PostMigrate(const FUObjectMigrationContext& MigrationCon
 		UE_LOG(LogPlayerController, Verbose, TEXT("[%s] APlayerController::PostMigrate [%s]: %s bHasOwnership=%d MigrationSide=Receive RecvType=%s PlayerId=%s"), 
 			   *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(), *GetName(), bHasOwnership, ToString(MigrationRecvType), *CachedConnectionPlayerId.ToDebugString());
 
-		ensure(NetConnection == nullptr);
+		const bool bAttachControllerToConnection = (MigrationRecvType == EObjectMigrationRecvType::AssignedOwnership);
 
-		const bool bAttachControllerToConnection = true;
-		const bool bRegisterWithWorld = (MigrationRecvType == EObjectMigrationRecvType::AssignedOwnership);
+		// Make sure to update NetConnection of a player controller that was loaned and is now returning, because the pointer will 
+		// be set to null when serialized.
+		const bool bUpdateNetConnection = (bAttachControllerToConnection || MigrationRecvType == EObjectMigrationRecvType::ReturnedLoan);
 
-		if (bAttachControllerToConnection)
+		if (bUpdateNetConnection)
 		{
+			// Set NetConnection to the local connection that matches the player id in the migrated player controller.
 			NetConnection = GetWorld()->GetNetDriver()->FindConnection(CachedConnectionPlayerId);
-			if (ensure(NetConnection))
+			
+			if (!ensureMsgf(NetConnection, TEXT("APlayerController::PostMigrate: Failed to find a NetConnection associated with player id %s"), *CachedConnectionPlayerId.ToDebugString()))
 			{
-				ensure(NetConnection->PlayerController);
-				ensure(NetConnection->PlayerController->IsA(ANoPawnPlayerController::StaticClass()));
-				
-				// The ANoPawnPlayerController actor has a low NetUpdateFrequency, so ForceNetUpdate() must be called because
-				// it's going to be detached from a connection.
-				NetConnection->PlayerController->ForceNetUpdate();
-				
-				// Detach the previous player controller from the network connection so that any attempts to send an RPC
-				// on that controller to the client will not succeed.
-				NetConnection->PlayerController->NetConnection = nullptr;
-				
-				const int32 PrevNetPlayerIndex = NetConnection->PlayerController->NetPlayerIndex;
-				const int32 PrevHandshakeTransactionId = NetConnection->PlayerController->GetClientHandshakeId();
-
-				// Destroy the previous player controller used by the connection.
-				UE_LOG(LogPlayerController, Verbose, TEXT("[%s] APLayerController::PostMigrate [%s]: Destroying previous controller %s"), 
-					   *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(), *GetNameSafe(NetConnection->PlayerController));
-				GetWorld()->RemoveController(NetConnection->PlayerController);
-				GetWorld()->DestroyActor(NetConnection->PlayerController, true);
-				
-				NetConnection->PlayerController = this;
-				NetConnection->OwningActor = this;
-				Player = NetConnection;
-				NetPlayerIndex = GetNetPlayerIndex(NetConnection);
-				SetClientHandshakeId(NetConnection->GetClientHandshakeId());
-				ensure(PrevNetPlayerIndex == NetPlayerIndex);
-				ensure(PrevHandshakeTransactionId == GetClientHandshakeId());
-
-				// Update Iris with the new Player/NetConnection
-				UpdateOwningNetConnection();
-
-				UE_LOG(LogPlayerController, Verbose, TEXT("[%s] APlayerController::PostMigrate [%s]: Binding %s to connection %s"), 
-					   *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(), 
-					   *GetName(), *NetConnection->GetName());
+				return;
 			}
+
+			// Set Player at the same time as NetConnection because it's used in APlayerController::GetConnection().
+			Player = NetConnection;
 		}
 
-		if (bRegisterWithWorld)
-		{
-			GetWorld()->AddController(this);
+		if (bAttachControllerToConnection)
+		{	
+			// It's assumed the current connection for the player id should be using an ANoPawnPlayerController.
+			ensure(NetConnection->PlayerController);
+			ensure(NetConnection->PlayerController.IsA<ANoPawnPlayerController>());
+			
+			ANoPawnPlayerController* PrevNoPawnPlayerController = Cast<ANoPawnPlayerController>(NetConnection->PlayerController);
+			if (PrevNoPawnPlayerController)
+			{
+				// Detach the network connection and its player controller.
+				NetConnection->PlayerController = nullptr;
+				NetConnection->OwningActor = nullptr;
+				PrevNoPawnPlayerController->NetConnection = nullptr;
+				PrevNoPawnPlayerController->Player = nullptr;
+
+				// Update the cached ANoPawnPlayerController to account for cases where this connection was established with an
+				// instance of ANoPawnPlayerController outside of APlayerController::PostMigrate() (e.g. a connection was opened
+				// with NMT_JoinNoPawn or NMT_JoinNoPawnSplit). Without this code we might lose reference to an instance of 
+				// ANoPawnPlayerController and create a controller leak.
+				NetConnection->CachedNoPawnPlayerController = PrevNoPawnPlayerController;
+
+				// Attach this migrated player controller to the network connection.
+				NetConnection->PlayerController = this;
+				NetConnection->OwningActor = this;
+
+				// Update the values of this migrated player controller that are associated with the connection.
+				NetPlayerIndex = PrevNoPawnPlayerController->NetPlayerIndex;
+				SetClientHandshakeId(NetConnection->GetClientHandshakeId());
+				LocalPlayerConnectionIdentifier = PrevNoPawnPlayerController->LocalPlayerConnectionIdentifier;
+				CachedConnectionPlayerId = PrevNoPawnPlayerController->CachedConnectionPlayerId;
+
+				// Stop replicating the old ANoPawnPlayerController since it's no longer used.
+				RemoveFromReplicationSystem(GetWorld()->GetNetDriver(), PrevNoPawnPlayerController);
+
+				UpdateOwningNetConnection();
+
+				UE_LOG(LogPlayerController, Verbose, TEXT("[%s] APlayerController::PostMigrate [%s]: Binding %s to connection %s"),
+					   *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(),
+					   *GetName(), *NetConnection->GetName());
+
+				// There should only be one registered controller in the world for this connection and associated player.
+				GetWorld()->RemoveController(PrevNoPawnPlayerController);
+				GetWorld()->AddController(this);
+			}
 		}
 	}
 	else if (MigrationContext.MigrationSide == EObjectMigrationSide::Send)
 	{
 		EObjectMigrationSendType MigrationSendType = MigrationContext.GetObjectMigrationSendType(this);
 
-		UE_LOG(LogPlayerController, Verbose, TEXT("[%s] APlayerController::PostMigrate [%s]: %s bHasOwnership=%d MigrationSide=Send SendType=%s PlayerId=%s"), 
+		UE_LOG(LogPlayerController, Verbose, TEXT("[%s] APlayerController::PostMigrate [%s]: %s bHasOwnership=%d MigrationSide=Send SendType=%s PlayerId=%s"),
 			   *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(), *GetName(), bHasOwnership, ToString(MigrationSendType), *CachedConnectionPlayerId.ToDebugString());
 
-		const bool bDetachControllerFromConnection = true;
-		const bool bDeregisterFromWorld = (MigrationSendType == EObjectMigrationSendType::ReassignOwnership);
+		const bool bDetachControllerToConnection = (MigrationSendType == EObjectMigrationSendType::ReassignOwnership);
 
-		if (bDetachControllerFromConnection)
+		if (bDetachControllerToConnection)
 		{
-			UNetConnection* PrevNetConnection = GetConnectionWithPlayerController(GetWorld()->GetNetDriver(), this);
-			if (ensure(PrevNetConnection))
+			// Lookup the local connection that matches the player id in the player controller being migrated away.
+			UNetConnection* PrevNetConnection = GetWorld()->GetNetDriver()->FindConnection(CachedConnectionPlayerId);
+		
+			if (!ensureMsgf(PrevNetConnection, TEXT("APlayerController::PostMigrate: Failed to find a connection associated with player id %s"), *CachedConnectionPlayerId.ToDebugString()))
 			{
-				ensure(PrevNetConnection->PlayerController == this);
-				ensure(PrevNetConnection->PlayerController);
-				ensure(PrevNetConnection->OwningActor);
+				return;
+			}
 
+			if (!ensureMsgf(PrevNetConnection->PlayerController == this, TEXT("APlayerController::PostMigrate: Connection doesn't match player controller being migrated away.")))
+			{
+				return;
+			}
+
+			if (ensure(PrevNetConnection->PlayerController))
+			{
+				// It's assumed this connection has a player controller associated that is not an instance of ANoPawnPlayerController.
+				ensure(!PrevNetConnection->PlayerController.IsA<ANoPawnPlayerController>());
+				ensure(PrevNetConnection->PlayerController != PrevNetConnection->CachedNoPawnPlayerController);
+
+				// Detach the network connection and its player controller.
+				PrevNetConnection->PlayerController->NetConnection = nullptr;
+				PrevNetConnection->PlayerController->Player = nullptr;
 				PrevNetConnection->PlayerController = nullptr;
 				PrevNetConnection->OwningActor = nullptr;
 
-				// Create a new instance of ANoPawnPlayerController for the connection to use while the original instance of APlayerController is migrated
-				// on another server. This controller will be destroyed when it's replaced by APlayerController when it returns to the server.
-				FActorSpawnParameters SpawnInfo;
-				SpawnInfo.ObjectFlags |= RF_Transient;
-				SpawnInfo.bDeferConstruction = true;
-				PrevNetConnection->PlayerController = GetWorld()->SpawnActor<APlayerController>(ANoPawnPlayerController::StaticClass(), FVector(), FRotator(), SpawnInfo);
-				PrevNetConnection->PlayerController->SetRole(ROLE_Authority);
-				PrevNetConnection->PlayerController->SetReplicates(true);
-				PrevNetConnection->PlayerController->SetAutonomousProxy(true);
-				// Set the NetConnection before FinishSpawning so that the AActor::UpdateOwningNetConnection call properly updates the Iris conection owner.
-				PrevNetConnection->PlayerController->NetConnection = PrevNetConnection;
-				PrevNetConnection->PlayerController->FinishSpawning(FTransform());
-				PrevNetConnection->PlayerController->CachedConnectionPlayerId = CachedConnectionPlayerId;
-				PrevNetConnection->PlayerController->NetPlayerIndex = NetPlayerIndex;
-				PrevNetConnection->PlayerController->SetClientHandshakeId(PrevNetConnection->GetClientHandshakeId());
+				auto BindAndInitializeConnectionAndController = [](UNetConnection* Connection, ANoPawnPlayerController* NoPawnPlayerController, const APlayerController* OldPlayerController)
+				{
+					// Bind the connection with the ANoPawnPlayerController.
+					Connection->PlayerController = NoPawnPlayerController;
+					Connection->OwningActor = NoPawnPlayerController;
+					NoPawnPlayerController->NetConnection = Connection;
+					NoPawnPlayerController->Player = Connection;
 
-				PrevNetConnection->OwningActor = PrevNetConnection->PlayerController;
+					// Make sure that the ANoPawnPlayerController has the correct connection related state.
+					NoPawnPlayerController->CachedConnectionPlayerId = OldPlayerController->CachedConnectionPlayerId;
+					NoPawnPlayerController->NetPlayerIndex = OldPlayerController->NetPlayerIndex;
+					NoPawnPlayerController->SetClientHandshakeId(Connection->GetClientHandshakeId());
+					NoPawnPlayerController->LocalPlayerConnectionIdentifier = OldPlayerController->LocalPlayerConnectionIdentifier;
+				};
+
+				// If the cached no pawn player controller was created in a different world, destroy it so that it will be re-created. This
+				// can happen during seamless travel and the world is destroyed but the connection remains open.
+				if (PrevNetConnection->CachedNoPawnPlayerController)
+				{
+					if (PrevNetConnection->CachedNoPawnPlayerController->GetWorld() != GetWorld())
+					{
+						UE_LOG(LogPlayerController, Verbose, TEXT("APlayerController::PostMigrate(): Destroying cached instance ANoPawnPlayerController because it was spawned in a different world."));
+
+						PrevNetConnection->CachedNoPawnPlayerController->Destroy();
+						PrevNetConnection->CachedNoPawnPlayerController = nullptr;
+					}
+				}
+
+				// If there is no cached instances of ANoPawnPlayerController, make sure one is spawned.
+				if (PrevNetConnection->CachedNoPawnPlayerController == nullptr)
+				{
+					UE_LOG(LogPlayerController, Verbose, TEXT("APlayerController::PostMigrate(): Spawning a new instance of ANoPawnPlayerController for connection %s"), *PrevNetConnection->GetName());
+
+					FActorSpawnParameters SpawnInfo;
+					SpawnInfo.ObjectFlags |= RF_Transient;
+					SpawnInfo.bDeferConstruction = true;
+					ANoPawnPlayerController* NewNoPawnPlayerController = GetWorld()->SpawnActor<ANoPawnPlayerController>(ANoPawnPlayerController::StaticClass(), FVector(), FRotator(), SpawnInfo);
+					if (ensure(NewNoPawnPlayerController))
+					{
+						// Attach this new instance of ANoPawnPlayerController to the network connection.
+						BindAndInitializeConnectionAndController(PrevNetConnection, NewNoPawnPlayerController, this);
+
+						// Initial configuration for the ANoPawnPlayerController.
+						NewNoPawnPlayerController->SetRole(ROLE_Authority);
+						NewNoPawnPlayerController->SetReplicates(true);
+						NewNoPawnPlayerController->SetAutonomousProxy(true);
+
+						// Finalizing spawning of the controller.
+						// When using Iris this will call AActor::UpdateOwningNetConnection() and StartReplication() (immediately and not deferred).
+						NewNoPawnPlayerController->FinishSpawning(FTransform());
+
+						// Cache the instances of ANoPawnPlayerController to avoid respawning it on player migration.
+						PrevNetConnection->CachedNoPawnPlayerController = NewNoPawnPlayerController;
+					}
+				}
+				else
+				{
+					ensure(PrevNetConnection->CachedNoPawnPlayerController->IsA<ANoPawnPlayerController>());
 				
-				// Update the position of NoPawnPlayerController during migration, so it will be correct when used for relevancy check. 
+					ANoPawnPlayerController* CachedNoPawnPlayerController = PrevNetConnection->CachedNoPawnPlayerController;
+
+					// Attach this cached instance of ANoPawnPlayerController to the network connection.
+					BindAndInitializeConnectionAndController(PrevNetConnection, CachedNoPawnPlayerController, this);
+				
+					// Start replicating the ANoPawnPlayerController.
+					AddToReplicationSystem(GetWorld()->GetNetDriver(), CachedNoPawnPlayerController);
+
+					// Since the player controller is being re-used, ensure that its initial state is the same as if it were just spawned.
+					//
+					// NOTE: This currently commented out because PostMigrate() can be called while Iris is replicating and Iris will ensure
+					//		 when calling AActor::UpdateOwningNetConnection() during replication. This seems to be okay for now since
+					//		 none of the state from ANoPawnPlayerController is changing between migrations.
+					//CachedNoPawnPlayerController->SetRole(ROLE_Authority);
+					//CachedNoPawnPlayerController->SetReplicates(true); // Calls AActor::UpdateOwningNetConnection().
+					//CachedNoPawnPlayerController->SetAutonomousProxy(true);
+				}
+
+				// Update the position of the ANoPawnPlayerController during migration, so it will be correct when used for relevancy check. 
 				UpdateNetConnectionControllerPosition(PrevNetConnection);
 
-				UE_LOG(LogPlayerController, Verbose, TEXT("[%s] APlayerController::PostMigrate [%s]: Replacing %s with new player controller %s on connection %s"), 
-					*FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(), 
-					*GetName(), *PrevNetConnection->PlayerController->GetName(), *PrevNetConnection->GetName());
-
-				GetWorld()->AddController(PrevNetConnection->PlayerController);
+				UE_LOG(LogPlayerController, Verbose, TEXT("[%s] APlayerController::PostMigrate [%s]: Replacing %s with new player controller %s on connection %s"),
+					   *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(),
+					   *GetName(), *PrevNetConnection->PlayerController->GetName(), *PrevNetConnection->GetName());
 
 				ensure(PrevNetConnection->PlayerController);
 				ensure(PrevNetConnection->OwningActor);
+
+				// There should only be one registered controller in the world for this connection and associated player.
+				GetWorld()->RemoveController(this);
+				GetWorld()->AddController(PrevNetConnection->PlayerController);
 			}
-		}
-
-		if (bDeregisterFromWorld)
-		{
-			UE_LOG(LogPlayerController, Verbose, TEXT("[%s] APlayerController::PostMigrate [%s]: Removing %s from the world"), 
-				   *FRemoteServerId::GetLocalServerId().ToString(), *FRemoteObjectId(this).ToString(), *GetName());
-
-			GetWorld()->RemoveController(this);
 		}
 	}
 }

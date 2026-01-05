@@ -5,6 +5,7 @@
 // HEADER_UNIT_SKIP - Can't find includes if UE_WITH_IRIS is not set
 
 
+#include "Iris/ReplicationSystem/ReplicationBridgeTypes.h"
 #include "Iris/ReplicationSystem/Conditionals/ReplicationCondition.h"
 #include "Net/Core/NetHandle/NetHandle.h"
 #include "Engine/EngineTypes.h"
@@ -93,7 +94,7 @@ struct FReplicationSystemUtil
 	/** Returns the UEngineReplicationBridge of the UReplicationSystem belonging to the main NetDriver of this World. May return null. */
 	ENGINE_API static UEngineReplicationBridge* GetEngineReplicationBridge(const UWorld* World);
 
-		/** Returns the NetHandle for any replicated object. The returned handle may be invalid. */
+	/** Returns the NetHandle for any replicated object. The returned handle may be invalid. */
 	ENGINE_API static FNetHandle GetNetHandle(const UObject* ReplicatedObject);
 
 	/** Start replicating actor and all of its registered components and subobjects. If any ReplicationSystem wants to replicate the actor a NetHandle will be created. */
@@ -181,6 +182,34 @@ struct FReplicationSystemUtil
 
 	/** Set the poll frequency for an object and its subobjects. */
 	ENGINE_API static void SetPollFrequency(const UObject* Object, float PollFrequency);
+};
+
+/** Expose internal deferred replication system calls to the rest of the engine. */
+class FDeferredReplicationSystemCalls
+{
+private:
+
+	/** 
+	 * Deferred version of the following functions:
+	 *	FReplicationSystemUtil::StartReplicatingActor(AActor*)
+	 *	FReplicationSystemUtil::StopReplicatingActor(AActor*, FStopReplicatingActorParams*)
+	 * 	FReplicationSystemUtil::StartReplicatingActorComponent(const AActor*, UActorComponent*)
+	 *	FReplicationSystemUtil::StopReplicatingActorComponent(UActorComponent*)
+	 *
+	 * The functions below are wrappers for equivalent functions in UEngineReplicationBridge.
+	 * 
+	 * All deferred functions will be processed when FlushDeferred() is called.
+	 */
+	static void StartReplicatingActorDefer(AActor* Actor);
+	static void StopReplicatingActorDefer(AActor* Actor, const FStopReplicatingActorParams& StopReplicatingActorParams);
+	static void StartReplicatingActorComponentDefer(const AActor* Actor, UActorComponent* ActorComponent);
+	static void StopReplicatingActorComponentDefer(UActorComponent* ActorComponent, EEndReplicationFlags EndReplicationFlags);
+	static void FlushDeferred(UEngineReplicationBridge* Bridge);
+
+	friend class ::AActor;
+	friend class ::UActorComponent;
+	friend class ::APlayerController;
+	friend class ::UNetDriver;
 };
 
 }

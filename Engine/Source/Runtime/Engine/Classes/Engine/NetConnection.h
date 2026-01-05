@@ -331,6 +331,15 @@ private:
 	UPROPERTY(transient)
 	TMap<int32, TObjectPtr<class UChildConnection>> ChildrenLookup;
 
+	/** 
+	 * Cache a pointer to an instance of ANoPawnPlayerController to avoid having to re-spawn it when changing this 
+	 * connection from a normal connection with a pawn and player controller to a no pawn connection.
+	 *
+	 * This is currently only used by APlayerController::PostMigrate() when migrating players between servers.
+	 */
+	UPROPERTY(transient)
+	TObjectPtr<class ANoPawnPlayerController> CachedNoPawnPlayerController;
+
 	int32 NextServerNetPlayerIndex = 1;
 
 public:
@@ -1888,6 +1897,11 @@ private:
 	ULevel* RepContextLevel;
 
 	friend struct FScopedRepContext;
+	
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// Required by APlayerController::PostMigrate() to read and update CachedNoPawnPlayerController.
+	friend class APlayerController;
+#endif
 
 	bool bAutoFlush;
 

@@ -1484,6 +1484,12 @@ void UNetConnection::CleanUp()
 	InTraceCollector = nullptr;
 	OutTraceCollector = nullptr;
 #endif
+
+	if (CachedNoPawnPlayerController)
+	{
+		CachedNoPawnPlayerController->Destroy();
+		CachedNoPawnPlayerController = nullptr;
+	}
 }
 
 void UNetConnection::DestroyOwningActor()

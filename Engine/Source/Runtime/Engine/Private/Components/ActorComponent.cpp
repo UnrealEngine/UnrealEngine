@@ -755,11 +755,34 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 			// Prevent tick functions from happening this frame (unregistering just prevents it from happening *next* frame)
 			SetComponentTickEnabled(false);
 		}
+
+		if (SendType == EObjectMigrationSendType::ReassignOwnership)
+		{
+			// It's not necessary to explicitly defer a call to StopReplicatingActorComponent(). It will automatically be
+			// deferred by the deferred call to StopReplicatingActor() for the parent actor.
+			//
+			// NOTE: This should be re-enabled if components ever migrate separately to actors
+			//
+			//UE::Net::FDeferredReplicationSystemCalls::StopReplicatingActorComponentDefer(this, EEndReplicationFlags::Migrated);
+
+			// Prevent calling StopReplicatingActorComponent() in EndPlay(). 
+			bCallStopReplicationInEndPlay = false;
+		}
 	}
 	else if (ensureMsgf(MigrationContext.MigrationSide == EObjectMigrationSide::Receive, TEXT("Invalid MigrationContext: Side was not Send or Receive")))
 	{
 		const EObjectMigrationRecvType RecvType = MigrationContext.GetObjectMigrationRecvType(this);
 		UE_LOG(LogActorComponent, VeryVerbose, TEXT("%hs: %s %s"), __func__, ToString(RecvType), *GetName());
+
+		// It's not necessary to explicitly defer a call to StartReplicatingActorComponent(). It will automatically be
+		// deferred by the deferred call to StartReplicatingActor() for the parent actor.
+		//
+		// NOTE: This should be re-enabled if components ever migrate separately to actors
+		// 
+		//if (RecvType == EObjectMigrationRecvType::AssignedOwnership)
+		//{
+		//	UE::Net::FDeferredReplicationSystemCalls::StartReplicatingActorComponentDefer(GetOwner(), this);
+		//}
 
 		// Add the actor and it's sub-objects to the network id cache since these objects are no longer considered remote and can be derferenced
 		// through the network id cache (e.g. by RPC argument and object deserialization).
@@ -1640,9 +1663,14 @@ void UActorComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 	check(bHasBegunPlay);
 
-	if (EndPlayReason != EEndPlayReason::EndPlayInEditor && EndPlayReason != EEndPlayReason::Quit)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (bCallStopReplicationInEndPlay)
+#endif
 	{
-		UE::Net::FReplicationSystemUtil::StopReplicatingActorComponent(this);
+		if (EndPlayReason != EEndPlayReason::EndPlayInEditor && EndPlayReason != EEndPlayReason::Quit)
+		{
+			UE::Net::FReplicationSystemUtil::StopReplicatingActorComponent(this);
+		}
 	}
 
 	// If we're in the process of being garbage collected it is unsafe to call out to blueprints

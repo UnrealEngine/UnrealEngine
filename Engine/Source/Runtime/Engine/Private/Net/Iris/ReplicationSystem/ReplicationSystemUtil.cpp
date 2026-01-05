@@ -910,5 +910,78 @@ void FReplicationSystemUtil::SetPollFrequency(const UObject* Object, float PollF
 	});
 }
 
+void FDeferredReplicationSystemCalls::StartReplicatingActorDefer(AActor* Actor)
+{
+	if (UWorld* World = Actor->GetWorld())
+	{
+		if (UNetDriver* NetDriver = World->GetNetDriver())
+		{
+			if (UReplicationSystem* ReplicationSystem = NetDriver->GetReplicationSystem())
+			{
+				if (UEngineReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>())
+				{
+					Bridge->StartReplicatingActorDefer(Actor);
+				}
+			}
+		}
+	}
+}
+
+void FDeferredReplicationSystemCalls::StopReplicatingActorDefer(AActor* Actor, const FStopReplicatingActorParams& StopReplicatingActorParams)
+{
+	if (UWorld* World = Actor->GetWorld())
+	{
+		if (UNetDriver* NetDriver = World->GetNetDriver())
+		{
+			if (UReplicationSystem* ReplicationSystem = NetDriver->GetReplicationSystem())
+			{
+				if (UEngineReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>())
+				{
+					Bridge->StopReplicatingActorDefer(Actor, StopReplicatingActorParams);
+				}
+			}
+		}
+	}
+}
+
+void FDeferredReplicationSystemCalls::StartReplicatingActorComponentDefer(const AActor* Actor, UActorComponent* ActorComponent)
+{
+	if (UWorld* World = ActorComponent->GetWorld())
+	{
+		if (UNetDriver* NetDriver = World->GetNetDriver())
+		{
+			if (UReplicationSystem* ReplicationSystem = NetDriver->GetReplicationSystem())
+			{
+				if (UEngineReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>())
+				{
+					Bridge->StartReplicatingComponentDefer(Actor, ActorComponent);
+				}
+			}
+		}
+	}
+}
+
+void FDeferredReplicationSystemCalls::StopReplicatingActorComponentDefer(UActorComponent* ActorComponent, EEndReplicationFlags EndReplicationFlags)
+{
+	if (UWorld* World = ActorComponent->GetWorld())
+	{
+		if (UNetDriver* NetDriver = World->GetNetDriver())
+		{
+			if (UReplicationSystem* ReplicationSystem = NetDriver->GetReplicationSystem())
+			{
+				if (UEngineReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>())
+				{
+					Bridge->StopReplicatingComponentDefer(ActorComponent, EndReplicationFlags);
+				}
+			}
+		}
+	}
+}
+
+void FDeferredReplicationSystemCalls::FlushDeferred(UEngineReplicationBridge* Bridge)
+{
+	Bridge->FlushDeferred();
+}
+
 } // end namespace UE::Net
 

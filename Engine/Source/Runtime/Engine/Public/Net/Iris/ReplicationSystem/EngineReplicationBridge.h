@@ -17,6 +17,8 @@ class UWorld;
 namespace UE::Net
 {
 	enum class ENetRefHandleError : uint32;
+
+	class FDeferredReplicationSystemCalls;
 }
 
 namespace UE::Net
@@ -185,7 +187,57 @@ private:
 	/** Return true if actors that have a local role other than ROLE_Authority can be replicated to clients (default: false). */
 	bool AllowReplicationOfActorsWithAnyRole() const;
 
+	/** Cancel a start or stop replicating request for an actor. */
+	void CancelDeferredActor(AActor* Actor);
+
+	/** Cancel a start or stop replicating request for a component. */
+	void CancelDeferredComponent(UActorComponent* Component);
+
+	/** 
+	 * Deferred versions of the following functions:
+	 *	StartReplicatingActor()
+	 *	StopReplicatingActor()
+	 *	StartReplicatingComponent()
+	 *	StopReplicatingComponent()
+	 *
+	 * These functions will be deferred until FlushDeferred() is called.
+	 * 
+	 * For any given actor or component, start can only be called if the object isn't already registered
+	 * in the replication system or stop has been previously deferred; and stop can only be called if the
+	 * object is already registered in the replication system or start has been previously deferred.
+	 *
+	 * When FlushDeferred() is called, two calls to start and stop for the same actor or component will
+	 * cancel out so neither action is performed.
+	 * 
+	 * If StopReplicatingActorDefer() gets called in FlushDeferred() then it will use the value of 
+	 * FStopReplicatingActorParams from the last call to StopReplicatingActorDefer().
+	 * 
+	 * If StartReplicatingComponentDefer() gets called in FlushDeferred() then it will use the value of
+	 * AActor* from the last call to StartReplicatingComponentDefer().
+	 * 
+	 * E.g. 
+	 * 	Assume these functions are called in order:
+	 *		StopReplicatingActorDefer(MyActor, StopParams1)
+	 *		StartReplicatingActorDefer(MyActor)
+	 *		StopReplicatingActorDefer(MyActor, StopParams2)
+	 * 
+	 * When calling FlushDeferred() then StopReplicatingActor() will be called for MyActor since it 
+	 * has the greater call count, and it will use the argument StopParams2 because that was the argument
+	 * from the last call to StopReplicatingActorDefer().
+	 *
+	 * The order of deferred calls is not currently guaranteed when processed in FlushDeferred().
+	 */
+	void StartReplicatingActorDefer(AActor* Instance);
+	void StopReplicatingActorDefer(AActor* Instance, const FStopReplicatingActorParams& Params);
+	void StartReplicatingComponentDefer(const UObject* RootObject, UActorComponent* Component);
+	void StopReplicatingComponentDefer(UActorComponent* Component, EEndReplicationFlags EndReplicationFlags);
+	
+	/** Process all deferred function calls. */
+	void FlushDeferred();
+
 private:
+
+	friend class UE::Net::FDeferredReplicationSystemCalls;
 
 	UE::Net::FNetObjectFactoryId ActorFactoryId;
 	UE::Net::FNetObjectFactoryId SubObjectFactoryId;
@@ -205,4 +257,31 @@ private:
 
 	bool bAllowExecutePreReplication = true;
 	bool bAllowReplicationOfActorsWithAnyRole = false;
+
+	struct FDeferredStartStop
+	{
+		/** 
+		 * Used to determine if start, stop or nothing should be called for an actor or component.
+		 * 
+		 *  < 0		Stop is called
+		 * == 0		Nothing happens
+		 *  > 0		Start is called
+		 */
+		int32 Count = 0;
+
+		/** The parameters passed into the last call to StopReplicatingActorDefer(). */
+		FStopReplicatingActorParams StopReplicatingActorParams = FStopReplicatingActorParams(EEndPlayReason::Type::Destroyed);
+
+		/** The end replication flags passed into the last call to StopReplicatingComponentDefer(). */
+		EEndReplicationFlags StopReplicatingComponentFlags = EEndReplicationFlags::None;
+
+		/** The root/parent UObject used by the component passed into the last call to StartReplicatingComponentDefer(). */
+		TObjectKey<UObject> RootObject;
+	};
+
+	/** A flag used to prevent adding or removing new deferred start and stops while flushing. */
+	bool bIsFlushDeferredRunning = false;
+
+	TMap<TObjectKey<AActor>, FDeferredStartStop> DeferredStartStopCallsActors;
+	TMap<TObjectKey<UActorComponent>, FDeferredStartStop> DeferredStartStopCallsComponents;
 };

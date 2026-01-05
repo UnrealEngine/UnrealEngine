@@ -628,6 +628,11 @@ void AActor::SetReplicatedComponentNetCondition(const UActorComponent* Replicate
 
 void AActor::AddComponentForReplication(UActorComponent* Component)
 {
+	AddComponentForReplication(Component, EAddComponentForReplicationBehavior::Immediate);
+}
+
+void AActor::AddComponentForReplication(UActorComponent* Component, EAddComponentForReplicationBehavior Type)
+{
 	constexpr EObjectFlags CDOFlags = RF_ClassDefaultObject | RF_ArchetypeObject;
 	if (ActorHasBegunPlay == EActorBeginPlayState::HasNotBegunPlay || HasAnyFlags(CDOFlags))
 	{
@@ -668,7 +673,14 @@ void AActor::AddComponentForReplication(UActorComponent* Component)
 
     if (NetCondition != COND_Never)
     {
-		UE::Net::FReplicationSystemUtil::StartReplicatingActorComponent(this, Component);
+		if (Type == EAddComponentForReplicationBehavior::Immediate)
+		{
+			UE::Net::FReplicationSystemUtil::StartReplicatingActorComponent(this, Component);
+		}
+		else if (Type == EAddComponentForReplicationBehavior::Deferred)
+		{
+			UE::Net::FDeferredReplicationSystemCalls::StartReplicatingActorComponentDefer(this, Component);
+		}
     }
 }
 

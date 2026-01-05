@@ -268,6 +268,13 @@ private:
 	/** Called from the constructor to initialize the class to its default settings */
 	ENGINE_API void InitializeDefaults();
 
+	enum class EAddComponentForReplicationBehavior : uint8
+	{
+		Immediate,
+		Deferred,
+		NeverAdd
+	};
+
 public:
 	/** Returns the properties used for network replication, this needs to be overridden by all actor classes with native replicated properties */
 	ENGINE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -3522,8 +3529,9 @@ protected:
 	 */
 	ENGINE_API void UpdateOwningNetConnection();
 
+	// Required by both these classes to call OnReplicationStartedForIris().
 	friend struct UE::Net::FReplicationSystemUtil;
-
+	friend class UEngineReplicationBridge;
 
 	/**
 	 * Updates the ReplicatePhysics condition. That information needs to be pushed to the ReplicationSystem.
@@ -4116,6 +4124,12 @@ public:
 	 */
 	ENGINE_API void ResetOwnedComponents();
 
+private:
+	
+	ENGINE_API void ResetOwnedComponents(EAddComponentForReplicationBehavior Type);
+
+public:
+
 	/** Called when the replicated state of a component changes to update the Actor's cached ReplicatedComponents array */
 	ENGINE_API void UpdateReplicatedComponent(UActorComponent* Component);
 
@@ -4312,6 +4326,7 @@ private:
 
 	/** Check if a new component is replicated by the actor and must be registered in the list */
 	ENGINE_API void AddComponentForReplication(UActorComponent* Component);
+	void AddComponentForReplication(UActorComponent* Component, EAddComponentForReplicationBehavior Type);
 
 	/** Remove a component from the replicated list */
 	ENGINE_API void RemoveReplicatedComponent(UActorComponent* Component);

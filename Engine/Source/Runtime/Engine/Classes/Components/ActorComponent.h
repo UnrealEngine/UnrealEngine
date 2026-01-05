@@ -405,6 +405,10 @@ private:
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	uint8 bComponentTickEnabled : 1 = false;
+
+	// When set to true the component will remove itself from Iris in EndPlay(). If set to false it's
+	// assumed that the component will be responsible for removing itself from Iris.
+	uint8 bCallStopReplicationInEndPlay : 1 = true;
 #endif
 
 public:
@@ -1433,7 +1437,6 @@ private:
 	friend class FComponentReregisterContextBase;
 	friend class FComponentRecreateRenderStateContext;
 	friend struct FActorComponentTickFunction;
-	friend struct UE::Net::FReplicationSystemUtil;
 #if WITH_EDITOR
 	friend struct SkeletalMeshUCSModifiedDataCleanupHelper;
 #endif
