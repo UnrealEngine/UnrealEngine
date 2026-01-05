@@ -38,6 +38,10 @@ class UDataLayerAsset : public UDataAsset
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	//~ End UObject interface
 
+	//~ Begin UDataAsset interface
+	ENGINE_API virtual FText GetDisplayNameText() const override;
+	//~ End UDataAsset interface
+
 public:
 	virtual bool CanEditDataLayerType() const;
 	ENGINE_API void SetType(EDataLayerType Type);

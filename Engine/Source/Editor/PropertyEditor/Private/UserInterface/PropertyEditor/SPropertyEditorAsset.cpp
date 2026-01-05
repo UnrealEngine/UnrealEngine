@@ -9,6 +9,7 @@
 #include "Containers/VersePath.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/LevelScriptActor.h"
+#include "Engine/DataAsset.h"
 #include "Editor.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectHash.h"
@@ -1229,6 +1230,10 @@ FText SPropertyEditorAsset::OnGetAssetName() const
 			else if (UField* AsField = Cast<UField>(Value.Object))
 			{
 				Name = AsField->GetDisplayNameText();
+			}
+			else if (UDataAsset* DataAsset = Cast<UDataAsset>(Value.Object))
+			{
+				Name = DataAsset->GetDisplayNameText();
 			}
 			else
 			{

@@ -71,6 +71,18 @@ bool UDataLayerAsset::CanEditChange(const FProperty* InProperty) const
 	return true;
 }
 
+FText UDataLayerAsset::GetDisplayNameText() const
+{
+	if (IsPrivate())
+	{
+		if (const UDataLayerInstance* DataLayerInstance = GetTypedOuter<UDataLayerInstance>())
+		{
+			return FText::FromString(DataLayerInstance->GetDataLayerShortName());
+		}
+	}
+	return Super::GetDisplayNameText();
+}
+
 void UDataLayerAsset::OnCreated()
 {
 	SetDebugColor(FColor::MakeRandomSeededColor(GetTypeHash(GetFullName())));

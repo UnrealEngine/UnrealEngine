@@ -27,6 +27,13 @@ void UDataAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	Super::GetAssetRegistryTags(Context);
 }
 
+#if WITH_EDITOR
+FText UDataAsset::GetDisplayNameText() const
+{
+	return FText::AsCultureInvariant(GetName());
+}
+#endif
+
 #if WITH_EDITORONLY_DATA
 void UDataAsset::Serialize(FStructuredArchive::FRecord Record)
 {

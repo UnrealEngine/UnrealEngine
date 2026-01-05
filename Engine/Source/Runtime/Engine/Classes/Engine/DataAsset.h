@@ -27,6 +27,10 @@ public:
 	ENGINE_API virtual void Serialize(FStructuredArchiveRecord Record) override;
 #endif
 
+#if WITH_EDITOR
+	ENGINE_API virtual FText GetDisplayNameText() const;
+#endif
+
 	/** Asset registry tag NativeClass with full path in export form Class'/Script/ModuleName.ClassName' of the first found parent native class */
 	static ENGINE_API const FName NativeClassTag;
 };
