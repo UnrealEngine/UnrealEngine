@@ -43,6 +43,7 @@ protected:
 	void ExecuteSave() const;
 	bool CanExecuteSave() const;
 	bool IsSaveButtonVisible() const;
+	void FindObjectInContentBrowser() const;
 
 	TSharedPtr<SWidget> Content = nullptr;
 	TWeakPtr<UE::Workspace::FWorkspaceEditor> WeakWorkspaceEditor = nullptr;

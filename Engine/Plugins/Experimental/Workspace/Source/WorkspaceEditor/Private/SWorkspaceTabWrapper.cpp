@@ -46,8 +46,7 @@ void SWorkspaceTabWrapper::Construct( const FArguments& InArgs, TSharedPtr<class
 		{
 			if (UWorkspaceTabMenuContext* Context = InMenu->FindContext<UWorkspaceTabMenuContext>())
 			{
-				TSharedRef<SWorkspaceTabWrapper> This = Context->TabWrapper.Pin().ToSharedRef();
-				
+				const TSharedRef<SWorkspaceTabWrapper> This = Context->TabWrapper.Pin().ToSharedRef();
 				const FToolMenuEntry SaveEntry = FToolMenuEntry::InitToolBarButton(
 					"Save",
 					FUIAction(
@@ -61,13 +60,7 @@ void SWorkspaceTabWrapper::Construct( const FArguments& InArgs, TSharedPtr<class
 
 				const FToolMenuEntry FindInContentBrowserEntry = FToolMenuEntry::InitToolBarButton(
 					"FindInContentBrowser",
-					FUIAction(FExecuteAction::CreateSPLambda(This, [This]() 
-						{
-							if (UObject* Asset = This->WeakDocumentObject.Get())
-							{
-								GEditor->SyncBrowserToObject(Asset);
-							}
-						})),
+					FUIAction(FExecuteAction::CreateSP(This, &SWorkspaceTabWrapper::FindObjectInContentBrowser)),
 					FText::GetEmpty(),
 					LOCTEXT("FindInContentBrowserTooltip", "Finds this asset in the content browser"),
 					FSlateIcon(FAppStyle::Get().GetStyleSetName(), "SystemWideCommands.FindInContentBrowser"));
@@ -373,6 +366,14 @@ bool SWorkspaceTabWrapper::IsSaveButtonVisible() const
 	}
 
 	return false;
+}
+
+void SWorkspaceTabWrapper::FindObjectInContentBrowser() const
+{
+	if (WeakDocumentObject.IsValid() && GEditor)
+	{
+		GEditor->SyncBrowserToObject(WeakDocumentObject.Get());
+	}
 }
 
 #undef LOCTEXT_NAMESPACE // "SWorkspaceTabWrapper"
