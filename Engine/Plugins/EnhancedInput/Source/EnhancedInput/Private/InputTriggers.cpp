@@ -342,6 +342,8 @@ ETriggerState UInputTriggerChordAction::UpdateState_Implementation(const UEnhanc
 	return EventData ? EventData->GetEvaluatedActionTriggerState() : ETriggerState::None;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 UInputTriggerCombo::UInputTriggerCombo()
 {
 	bShouldAlwaysTick = true;
@@ -440,6 +442,8 @@ ETriggerState UInputTriggerCombo::UpdateState_Implementation(const UEnhancedPlay
 EDataValidationResult UInputTriggerCombo::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
+
+	Context.AddWarning(LOCTEXT("ComboTriggerDeprecated", "The input combo trigger is deprecated and will be removed in a future release"));
 	
 	// You can't evaluate the combo if there are no combo steps!
 	if (ComboActions.IsEmpty())
@@ -471,5 +475,7 @@ EDataValidationResult UInputTriggerCombo::IsDataValid(FDataValidationContext& Co
 	return Result;
 }
 #endif // WITH_EDITOR
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

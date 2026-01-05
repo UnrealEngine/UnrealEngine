@@ -123,8 +123,10 @@ EDataValidationResult FEnhancedActionKeyMapping::IsDataValid(FDataValidationCont
 	{
 		if (Trigger != nullptr)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			// check if it the trigger is a combo or not
 			Trigger->IsA(UInputTriggerCombo::StaticClass()) ? bContextContainsComboTrigger = true : bContextContainsNonComboTrigger = true;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			
 			Result = CombineDataValidationResults(Result, Trigger->IsDataValid(Context));
 		}
@@ -144,10 +146,12 @@ EDataValidationResult FEnhancedActionKeyMapping::IsDataValid(FDataValidationCont
 		// we also need to check the input action triggers for combo triggers
 		for (const UInputTrigger* Trigger : Action->Triggers)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (Trigger != nullptr)
 			{
 				Trigger->IsA(UInputTriggerCombo::StaticClass()) ? bInputActionContainsComboTrigger = true : bInputActionContainsNonComboTrigger = true;
 			}
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		FFormatNamedArguments Args;

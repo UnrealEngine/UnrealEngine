@@ -486,7 +486,7 @@ protected:
 };
 
 USTRUCT(BlueprintType)
-struct FInputComboStepData
+struct UE_DEPRECATED(5.8, "The Input combo trigger and related types are deprecated") FInputComboStepData
 {
 	GENERATED_BODY()
 
@@ -507,7 +507,7 @@ struct FInputComboStepData
 };
 
 USTRUCT(BlueprintType)
-struct FInputCancelAction
+struct UE_DEPRECATED(5.8, "The Input combo trigger and related types are deprecated") FInputCancelAction
 {
 	GENERATED_BODY()
 
@@ -527,7 +527,7 @@ struct FInputCancelAction
  * Note: This will only trigger for one frame before resetting the combo trigger's progress 
  */
 UCLASS(MinimalAPI, NotBlueprintable, meta = (DisplayName = "Combo (Beta)", NotInputConfigurable = "true"))
-class UInputTriggerCombo : public UInputTrigger
+class UE_DEPRECATED(5.8, "UInputTriggerCombo has been deprecated.") UInputTriggerCombo final : public UInputTrigger
 {
 	GENERATED_BODY()
 
@@ -552,6 +552,8 @@ public:
 #if WITH_EDITOR
 	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	
 	/**
 	 * List of input actions that need to be completed (according to Combo Step Completion States) to trigger this action.
@@ -564,6 +566,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Trigger Settings", meta = (DisplayThumbnail = "false", DisplayName = "Cancel Actions"))
 	TArray<FInputCancelAction> InputCancelActions;
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	/** Determines what kind of trigger events can happen from the behavior of this trigger. */
 	virtual ETriggerEventsSupported GetSupportedTriggerEvents() const override { return ETriggerEventsSupported::All; }
 };

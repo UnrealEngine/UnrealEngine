@@ -61,7 +61,9 @@ void FEnhancedActionMappingCustomization::CustomizeHeader(TSharedRef<IPropertyHa
 
 	// TODO: Use FDetailArrayBuilder?
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const bool bContainsComboTrigger = DoesTriggerArrayContainCombo();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Pass our header row into the key struct customizeheader method so it populates our row with the key struct header
 	KeyStructCustomization = StaticCastSharedPtr<FKeyStructCustomization>(KeyStructInstance);
 	KeyStructCustomization->SetDefaultKeyName("ComboKey");
@@ -150,7 +152,9 @@ void FEnhancedActionMappingCustomization::RemoveMappingButton_OnClick() const
 
 void FEnhancedActionMappingCustomization::OnTriggersChanged() const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const bool bContainsComboTrigger = DoesTriggerArrayContainCombo();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	// if it is currently disabled and doesn't contain a combo now we should set the key to something other than ComboKey
 	if (!KeyStructCustomization->GetEnableKeySelector() && !bContainsComboTrigger)
@@ -204,6 +208,7 @@ void FEnhancedActionMappingCustomization::OnInputActionModifiersChanged() const
     }
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool FEnhancedActionMappingCustomization::DoesTriggerArrayContainCombo() const
 {
 	if (const FEnhancedActionKeyMapping* ActionKeyMapping = GetActionKeyMapping(MappingPropertyHandle))
@@ -231,6 +236,7 @@ bool FEnhancedActionMappingCustomization::DoesTriggerArrayContainCombo() const
 	
 	return false;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 //////////////////////////////////////////////////////////
 // FEnhancedInputDeveloperSettingsCustomization

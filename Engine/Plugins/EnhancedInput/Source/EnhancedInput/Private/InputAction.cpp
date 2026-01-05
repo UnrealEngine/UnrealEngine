@@ -174,9 +174,10 @@ EDataValidationResult UInputAction::IsDataValid(FDataValidationContext& Context)
 	{
 		if (Trigger)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			// check if it the trigger is a combo or not
 			Trigger->IsA(UInputTriggerCombo::StaticClass()) ? bContainsComboTrigger = true : bContainsNonComboTrigger = true;
-			
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Result = CombineDataValidationResults(Result, Trigger->IsDataValid(Context));
 		}
 		else

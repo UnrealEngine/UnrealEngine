@@ -18,7 +18,9 @@
 
 #define LOCTEXT_NAMESPACE "EnhancedInput"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const FKey FEnhancedInputKeys::ComboKey("ComboKey");
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 DEFINE_LOG_CATEGORY(LogEnhancedInput);
 
@@ -235,11 +237,13 @@ void FEnhancedInputModule::StartupModule()
 {
 	Library = NewObject<UEnhancedInputLibrary>(GetTransientPackage(), UEnhancedInputLibrary::StaticClass(), NAME_None);
 	Library->AddToRoot();
-	
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const FName NAME_EnhancedInput(TEXT("EnhancedInput"));
 	EKeys::AddMenuCategoryDisplayInfo(NAME_EnhancedInput, LOCTEXT("EnhancedInputSubCateogry", "Enhanced Input"), TEXT("GraphEditor.KeyEvent_16x"));
-	EKeys::AddKey(FKeyDetails(FEnhancedInputKeys::ComboKey, LOCTEXT("ComboKey", "Combo Key"), FKeyDetails::NotActionBindableKey, NAME_EnhancedInput));
-
+	EKeys::AddKey(FKeyDetails(FEnhancedInputKeys::ComboKey, LOCTEXT("ComboKey", "Combo Key (Deprecated)"), FKeyDetails::NotActionBindableKey, NAME_EnhancedInput));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 	if (!IsRunningDedicatedServer())
 	{
 #if ENABLE_DRAW_DEBUG
