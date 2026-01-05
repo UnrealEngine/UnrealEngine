@@ -2155,7 +2155,6 @@ bool ULevel::IncrementalUnregisterComponents(int32 NumComponentsToUnregister, FU
 
 	if (bIncrementalUnregisterComponentsCompleted)
 	{
-		check(bIncrementalUnregisterComponents);
 		check(IncrementalUnregisterComponentState == EIncrementalUnregisterComponentState::Init);
 		return true;
 	}
