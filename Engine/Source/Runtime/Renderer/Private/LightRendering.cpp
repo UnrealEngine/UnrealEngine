@@ -1015,7 +1015,7 @@ class FDeferredLightPS : public FGlobalShader
 		// When using Substrate, complex transmittance permutation is not used
 		if (Substrate::IsSubstrateEnabled())
 		{
-			if (!PermutationVector.Get<FDeferredLightPS::FHairComplexTransmittance>())
+			if (!PermutationVector.Get<FDeferredLightPS::FHairComplexTransmittance>() && !PermutationVector.Get< FVisualizeCullingDim >())
 			{
 				return false;
 			}
