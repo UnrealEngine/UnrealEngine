@@ -198,6 +198,19 @@ private:
 };
 
 template <typename SetType>
+VRef& GetOrCreateTransparentRef(FAllocationContext Context, VValue Value, SetType Set)
+{
+	VRef* Ref = Value.ExtractTransparentRef();
+	if (!Ref)
+	{
+		Ref = &VRef::New(Context, {});
+		Ref->SetNonTransactionally(Context, Value);
+		Set(VValue::TransparentRef(*Ref));
+	}
+	return *Ref;
+}
+
+template <typename SetType>
 VValue UnwrapTransparentRef(
 	FAllocationContext Context,
 	VValue Value,

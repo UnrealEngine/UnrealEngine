@@ -2295,12 +2295,11 @@ class AUTORTFM_DISABLE FInterpreter
 			{
 				FAIL();
 			}
-			if (VRef* Ref = Array->GetValue(Index).ExtractTransparentRef())
-			{
-				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
-			}
-			Array->SetValueTransactionally(Context, Index, ValueToSet);
-			return {FOpResult::Return};
+			VRef& Ref = GetOrCreateTransparentRef(
+				Context,
+				Array->GetValue(Index),
+				[&](VValue Ref) { Array->SetValue(Context, Index, Ref); });
+			return RefSetImpl(Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
 		}
 		// NOTE: `VPersistentMap` is a subtype of `VMutableMap`, so keep it above `VMutableMap`
 		if (VPersistentMap* PMap = Container.DynamicCast<VPersistentMap>())
@@ -2312,15 +2311,24 @@ class AUTORTFM_DISABLE FInterpreter
 				return {FOpResult::Error};
 			}
 
-			if (VRef* Ref = PMap->Find(Context, Argument).ExtractTransparentRef())
+			VValue Value = PMap->Find(Context, Argument);
+			VRef& Ref = GetOrCreateTransparentRef(Context, Value, [&](VValue Ref) {
+				if (Value.IsUninitialized())
+				{
+					PMap->AddTransactionally(Context, Argument, Ref);
+				}
+				else
+				{
+					PMap->Add(Context, Argument, Ref);
+				}
+			});
+			FOpResult Result = RefSetImpl(Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
+			if (!Result.IsReturn())
 			{
-				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
+				return Result;
 			}
 
-			bool bIsNewKey = !PMap->Find(Context, Argument);
-			PMap->AddTransactionally(Context, Argument, ValueToSet);
-
-			if (bIsNewKey)
+			if (Value.IsUninitialized())
 			{
 				VFunction* Function = &GlobalProgram->GetUpdatePersistentWeakMapPlayer();
 				VRestValue* Dest = nullptr;
@@ -2346,12 +2354,18 @@ class AUTORTFM_DISABLE FInterpreter
 		if (VMutableMap* Map = Container.DynamicCast<VMutableMap>())
 		{
 			REQUIRE_CONCRETE(IncomingEffectToken);
-			if (VRef* Ref = Map->Find(Context, Argument).ExtractTransparentRef())
-			{
-				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
-			}
-			Map->AddTransactionally(Context, Argument, ValueToSet);
-			return {FOpResult::Return};
+			VValue Value = Map->Find(Context, Argument);
+			VRef& Ref = GetOrCreateTransparentRef(Context, Value, [&](VValue Ref) {
+				if (Value.IsUninitialized())
+				{
+					Map->AddTransactionally(Context, Argument, Ref);
+				}
+				else
+				{
+					Map->Add(Context, Argument, Ref);
+				}
+			});
+			return RefSetImpl(Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
 		}
 		V_DIE("Unsupported container type passed!");
 	}
@@ -4170,12 +4184,11 @@ class AUTORTFM_DISABLE FInterpreter
 			if (Field->Type == EFieldType::Offset)
 			{
 				VRestValue& FieldValue = Object->GetFieldData(*EmergentType->CppClassInfo)[Field->Index];
-				if (VRef* Ref = FieldValue.GetRaw().ExtractTransparentRef())
-				{
-					return RefSetImpl(*Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
-				}
-				FieldValue.SetTransactionally(Context, Value);
-				return FOpResult{FOpResult::Return};
+				VRef& Ref = GetOrCreateTransparentRef(
+					Context,
+					FieldValue.GetRaw(),
+					[&](VValue Ref) { FieldValue.Set(Context, Ref); });
+				return RefSetImpl(Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
 			}
 			VNativeStruct& NativeStruct = ObjectOperand.StaticCast<VNativeStruct>();
 			if (Field->Type == EFieldType::FProperty)
@@ -4186,11 +4199,11 @@ class AUTORTFM_DISABLE FInterpreter
 			else if (Field->Type == EFieldType::FVerseProperty)
 			{
 				VRestValue* FieldValue = Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo));
-				if (VRef* Ref = FieldValue->GetRaw().ExtractTransparentRef())
-				{
-					return RefSetImpl(*Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
-				}
-				FieldValue->SetTransactionally(Context, Value);
+				VRef& Ref = GetOrCreateTransparentRef(
+					Context,
+					FieldValue->GetRaw(),
+					[&](VValue Ref) { FieldValue->Set(Context, Ref); });
+				return RefSetImpl(Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentBatchedRefs, CurrentLiveTask);
 			}
 			else
 			{
