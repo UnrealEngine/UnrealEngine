@@ -878,15 +878,15 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 	// Determine resim type
 	if (ResimConsoleVars::bIsBubbleResimEnabled)
 	{
-		// Bubble resim: Everything in the resim bubble fully resimulates, nothing resims as follower (as least for now)
+		// Bubble resim: Everything in the resim bubble fully resimulates unless marked for forced ResimAsFollower
 		QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_MarkAllParticlesInBubbleFullResim);
 		for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
 		{
-			DirtyParticleInfo.bResimAsFollower = false;
+			DirtyParticleInfo.bResimAsFollower = ParticlesToForceResimAsFollower.Contains(DirtyParticleInfo.GetObjectPtr());
 		}
 		for (FGeometryParticleHandle* GeometryParticle : ParticlesOverlappingBubble)
 		{
-			GeometryParticle->SetResimType(EResimType::FullResim);
+			GeometryParticle->SetResimType(ParticlesToForceResimAsFollower.Contains(GeometryParticle) ? EResimType::ResimAsFollower : EResimType::FullResim);
 		}
 	}
 	else
@@ -895,6 +895,12 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 		{
 			FGeometryParticleHandle* GeometryParticle = DirtyParticleInfo.GetObjectPtr();
 			DirtyParticleInfo.bResimAsFollower = GeometryParticle->ObjectState() != EObjectStateType::Dynamic && GeometryParticle->ObjectState() != EObjectStateType::Sleeping;
+
+			if (!DirtyParticleInfo.bResimAsFollower)
+			{
+				// Force resim as follower
+				DirtyParticleInfo.bResimAsFollower = ParticlesToForceResimAsFollower.Contains(GeometryParticle);
+			}
 		}
 	}
 
@@ -2558,6 +2564,18 @@ void FRewindData::SetTargetStateAtFrame(FGeometryParticleHandle& Handle, const i
 
 	PushStateAtFrame(Handle, Frame, Phase,
 		Position, Quaternion, LinVelocity, AngVelocity, bShouldSleep);
+}
+
+void FRewindData::ForceResimAsFollower(FGeometryParticleHandle* Handle, bool bForceResim)
+{
+	if (bForceResim)
+	{
+		ParticlesToForceResimAsFollower.Add(Handle);
+	}
+	else
+	{
+		ParticlesToForceResimAsFollower.Remove(Handle);
+	}
 }
 
 int32 FRewindData::GetLatestReceivedTargetStateFrame(Chaos::FGeometryParticleHandle& Handle) const

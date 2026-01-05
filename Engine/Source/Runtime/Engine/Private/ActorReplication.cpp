@@ -203,8 +203,11 @@ void AActor::OnRep_ReplicatedMovement()
 					DebugColor = FColor::Red;
 					break;
 				case EPhysicsReplicationMode::Default:
-				default:
 					DebugColor = FColor::Cyan;
+					break;
+				case EPhysicsReplicationMode::None:
+				default:
+					DebugColor = FColor::Black;
 					break;
 				}
 			}

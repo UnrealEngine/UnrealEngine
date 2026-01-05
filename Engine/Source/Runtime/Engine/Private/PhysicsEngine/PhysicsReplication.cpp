@@ -908,6 +908,20 @@ void FPhysicsReplicationAsync::OnPhysicsObjectUnregistered_Internal(Chaos::FCons
 
 	// Only clear Settings when PhysicsObject unregister (not when it stops replicating, hence why it's not baked into RemoveObjectFromReplication())
 	ObjectToSettings.Remove(PhysicsObject);
+
+
+	Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+	if (Chaos::FGeometryParticleHandle* Handle = Interface.GetParticle(PhysicsObject))
+	{
+		if (Chaos::FPhysicsSolverBase* SolverBase = GetSolver())
+		{
+			if (Chaos::FRewindData* RewindData = SolverBase->GetRewindData())
+			{
+				// Stop forcing resim as follower 
+				RewindData->ForceResimAsFollower(Handle, false);
+			}
+		}
+	}
 }
 
 void FPhysicsReplicationAsync::RegisterSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject, TWeakPtr<const FNetworkPhysicsSettingsData> InSettings)
@@ -1095,7 +1109,7 @@ void FPhysicsReplicationAsync::OnPostSolve_Internal()
 		for (auto Itr = ObjectToTarget.CreateIterator(); Itr; ++Itr)
 		{
 			FReplicatedPhysicsTargetAsync& Target = Itr.Value();
-			if (Target.RepMode != EPhysicsReplicationMode::Resimulation)
+			if (Target.RepMode == EPhysicsReplicationMode::Default || Target.RepMode == EPhysicsReplicationMode::PredictiveInterpolation)
 			{
 				Chaos::FConstPhysicsObjectHandle& PhysicsObject = Itr.Key();
 				if (Chaos::FGeometryParticleHandle* GeometryParticle = Interface.GetParticle(PhysicsObject))
@@ -1198,6 +1212,8 @@ void FPhysicsReplicationAsync::UpdateRewindDataTarget(const FPhysicsRepAsyncInpu
 		RewindData->SetTargetStateAtFrame(*Handle, LocalFrame, Chaos::FFrameAndPhase::EParticleHistoryPhase::PrePushData,
 			Input.TargetState.Position, Input.TargetState.Quaternion,
 			Input.TargetState.LinVel, FMath::DegreesToRadians(Input.TargetState.AngVel), (Input.TargetState.Flags & ERigidBodyFlags::Sleeping));
+
+		RewindData->ForceResimAsFollower(Handle, /*bForceResim*/ Input.RepMode == EPhysicsReplicationMode::None);
 	}
 }
 
@@ -1482,6 +1498,10 @@ void FPhysicsReplicationAsync::ApplyTargetStatesAsync(const float DeltaSeconds)
 
 			case EPhysicsReplicationMode::Resimulation:
 				bRemoveItr = ResimulationReplication(RigidHandle, Target, DeltaSeconds);
+				break;
+
+			case EPhysicsReplicationMode::None:
+				bRemoveItr = true;
 				break;
 		}
 		Target.TickCount++;
@@ -2643,8 +2663,11 @@ void FPhysicsReplicationAsync::DebugDrawReplicationMode(const FPhysicsRepAsyncIn
 				DebugColor = FColor::Red;
 				break;
 			case EPhysicsReplicationMode::Default:
-			default:
 				DebugColor = FColor::Cyan;
+				break;
+			case EPhysicsReplicationMode::None:
+			default:
+				DebugColor = FColor::Black;
 				break;
 			}
 		}

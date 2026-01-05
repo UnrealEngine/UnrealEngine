@@ -937,7 +937,6 @@ namespace Chaos
 				MRewindData->RemoveObject(Handle);
 			}
 			
-			Proxy->SetHandle(nullptr);
 			const int32 OffsetForRewind = (bResimDelayDestroyObject && MRewindData) ? MRewindData->Capacity() : 0;
 			PendingDestroyPhysicsProxy.Add(FPendingDestroyInfo{Proxy, GetCurrentFrame() + OffsetForRewind, Handle, UniqueIdx});
 			
@@ -1351,8 +1350,8 @@ namespace Chaos
 					// Use the handle to destroy the particle data
 					GetEvolution()->DestroyParticle(Info.Handle);
 				}
+				Info.Proxy->SetHandle(nullptr);
 
-				ensure(Info.Proxy->GetHandle_LowLevel() == nullptr);	//should have already cleared this out
 				delete Info.Proxy;
 				PendingDestroyPhysicsProxy.RemoveAtSwap(Idx, EAllowShrinking::No);
 			}

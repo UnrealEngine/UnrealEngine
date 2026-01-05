@@ -1762,6 +1762,8 @@ public:
 	void CHAOS_API SetTargetStateAtFrame(FGeometryParticleHandle& Handle, const int32 Frame, FFrameAndPhase::EParticleHistoryPhase Phase,
 		const FVector& Position, const FQuat& Quaternion, const FVector& LinVelocity, const FVector& AngVelocity, const bool bShouldSleep);
 
+	void CHAOS_API ForceResimAsFollower(FGeometryParticleHandle* Handle, bool bForceResim);
+
 	int32 CHAOS_API GetLatestReceivedTargetStateFrame(FGeometryParticleHandle& Handle) const;
 
 	/** Extract some history information before cleaning/pushing state*/
@@ -2237,6 +2239,8 @@ private:
 	TArray<const Private::FPBDIsland*> IslandValidationIslands;
 	TArray<const FGeometryParticleHandle*> IslandValidationIslandParticles;
 
+	TSet<const FGeometryParticleHandle*> ParticlesToForceResimAsFollower;
+
 	// BUBBLE RESIM
 	// Bubble resim needs to be enabled, see Chaos::ResimConsoleVars::bIsBubbleResimEnabled
 	// Bubble resim mitigates the cost of resimulations by restricting the amount of particles being resimulated
@@ -2291,12 +2295,12 @@ class IRewindCallback
 {
 public:
 	virtual ~IRewindCallback() = default;
-	/** Called before any sim callbacks are triggered but after physics data has marshalled over
+	/** Called before any sim callbacks are triggered but after physics data has marshaled over
 	*   This means brand new physics particles are already created for example, and any pending game thread modifications have happened
 	*   See ISimCallbackObject for recording inputs to callbacks associated with this PhysicsStep */
-	virtual void ProcessInputs_Internal(int32 PhysicsStep, const TArray<FSimCallbackInputAndObject>& SimCallbackInputs){}
+	virtual void ProcessInputs_Internal(int32 PhysicsStep, const TArray<FSimCallbackInputAndObject>& SimCallbackInputs) {}
 
-	/** Called after any presim callbacks are triggered and after physics data has marshalled over in order to modify the sim callback outputs */
+	/** Called after any presim callbacks are triggered and after physics data has marshaled over in order to modify the sim callback outputs */
 	virtual void ApplyCallbacks_Internal(int32 PhysicsStep, const TArray<ISimCallbackObject*>& SimCallbackObjects) {}
 
 	/** Called before any inputs are marshalled over to the physics thread.
@@ -2305,12 +2309,18 @@ public:
 	*/
 	virtual void ProcessInputs_External(int32 PhysicsStep, const TArray<FSimCallbackInputAndObject>& SimCallbackInputs) {}
 
-	/** Called before inputs are split into potential sub-steps and marshalled over to the physics thread.
+	/** Called before inputs are split into potential sub-steps and marshaled over to the physics thread.
 	*	The physics state has not been applied yet, and cannot be inspected anyway because this is triggered from the external thread (game thread)
 	*	Gives user the ability to call GetProducerInputData_External one last time.
 	*	Input data is shared amongst sub-steps. If NumSteps > 1 it means any input data injected will be shared for all sub-steps generated
 	*/
-	virtual void InjectInputs_External(int32 PhysicsStep, int32 NumSteps){}
+	virtual void InjectInputs_External(int32 PhysicsStep, int32 NumSteps) {}
+
+	/** Called on game thread for each physics thread task that gets queued up, before async inputs are marshaled.
+	*	Gives user the ability to call GetProducerInputData_External for each physics step.
+	*	Input data is shared amongst sub-steps. If NumSteps > 1 it means any input data injected will be shared for all sub-steps generated
+	*/
+	virtual void ProduceInputs_External(int32 PhysicsStep) {}
 
 	/** Called after sim step to give the option to rewind. Any pending inputs for the next frame will remain in the queue
 	*   Return the PhysicsStep to start resimulating from. Resim will run up until latest step passed into RecordInputs (i.e. latest physics sim simulated so far)
@@ -2324,7 +2334,7 @@ public:
 	/** Called before each rewind step. This is to give user code the opportunity to trigger other code before each rewind step
 	*   Usually to simulate external systems that ran in lock step with the physics sim
 	*/
-	virtual void PreResimStep_Internal(int32 PhysicsStep, bool bFirstStep){}
+	virtual void PreResimStep_Internal(int32 PhysicsStep, bool bFirstStep) {}
 
 	/** Called after each rewind step. This is to give user code the opportunity to trigger other code after each rewind step
 	*   Usually to simulate external systems that ran in lock step with the physics sim
@@ -2338,7 +2348,7 @@ public:
 	virtual void UnregisterRewindableSimCallback_Internal(ISimCallbackObject* Callback) {}
 
 	/** Called When resim is finished with debug information about the resim */
-	virtual void SetResimDebugInfo_Internal(const FResimDebugInfo& ResimDebugInfo){}
+	virtual void SetResimDebugInfo_Internal(const FResimDebugInfo& ResimDebugInfo) {}
 
 	/** Rewind Data holding the callback */
 	Chaos::FRewindData* RewindData = nullptr;

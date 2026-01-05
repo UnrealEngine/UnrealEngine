@@ -3386,18 +3386,23 @@ UENUM(BlueprintType)
 enum class EPhysicsReplicationMode : uint8
 {
 	/** Default physics replication.*/
-	Default UMETA(DisplayName = "Default"),
+	Default = 0 UMETA(DisplayName = "Default"),
 
-	/** Work In Progress. Physics replication performing velocity interpolation.
-	* Recommendation: Set on actors with a local role of ENetRole::ROLE_SimulatedProxy.
-	* Designed to handle local predictive interactions with other actors, especially actors of the local role ENetRole::ROLE_AutonomousProxy. */
-	PredictiveInterpolation UMETA(DisplayName = "Predictive Interpolation (WIP)"),
+	/** Physics replication performing velocity interpolation.
+	* Note: Not forward predicted which makes this not viable for ENetRole::ROLE_AutonomousProxy if input latency is of concern.
+	* Recommendation: All physics objects that interact should use the same replication mode. Use alongside a kinematic pawn (not physics simulated).
+	* Designed to handle local predictive interactions with other actors, especially actors of the local role ENetRole::ROLE_AutonomousProxy.
+	* Enable Project Settings > Physics Prediction for best result */
+	PredictiveInterpolation = 1 UMETA(DisplayName = "Predictive Interpolation"),
 
 	/** Work In Progress. Forward predicted replication by simulating physics and correcting errors through resimulating physics from a correct state in the past.
-	* Recommendation: Set on actors with a local role of ENetRole::ROLE_AutonomousProxy.
-	* Can be used for both ROLE_AutonomousProxy and ROLE_SimulatedProxy, though not recommended for ROLE_SimulatedProxy due to CPU performance.
+	* Recommendation: All physics objects that interact should use the same replication mode. Use on physics simulated pawns along with any physics objects that will interact with such pawns.
 	* Available when Project Settings > Physics Prediction is enabled. */
-	Resimulation UMETA(DisplayName = "Resimulation (WIP)"),
+	Resimulation = 2 UMETA(DisplayName = "Resimulation (WIP)"),
+
+	/** Don't apply physics replication
+	* Note: Can be used to temporarily disable physics replication for specific actors. */
+	None = 255 UMETA(DisplayName = "None"),
 };
 
 /** Specifies which player index will pass input to this actor/component */
