@@ -1332,13 +1332,15 @@ void UGameEngine::PreExit()
 	// Clean up all worlds
 	for (int32 WorldIndex = 0; WorldIndex < WorldList.Num(); ++WorldIndex)
 	{
-		UWorld* const World = WorldList[WorldIndex].World();
+		FWorldContext& WorldContext = WorldList[WorldIndex];
+		
+		UWorld* const World = WorldContext.World();
 		if ( World != NULL )
 		{
 			World->BeginTearingDown();
 
 			// Cancel any pending connection to a server
-			CancelPending(World);
+			CancelPending(WorldContext);
 
 			// Shut down any existing game connections
 			ShutdownWorldNetDriver(World);
@@ -1352,12 +1354,26 @@ void UGameEngine::PreExit()
 			
 			World->EndPlay(EEndPlayReason::Quit);
 
-			if (World->GetGameInstance() != nullptr)
+			if (WorldContext.OwningGameInstance != nullptr)
 			{
-				World->GetGameInstance()->Shutdown();
+				WorldContext.OwningGameInstance->Shutdown();
 			}
 
 			World->CleanupWorld();
+		}
+		else 
+		{
+			// A world may not be bound to the context in an early shutdown case such as the world failing to load. 
+			// Preserve the call to Shutdown to avoid introducing a different destruction order in an exceptional error 
+			// case.
+			
+			// Cancel any pending connection to a server
+			CancelPending(WorldContext);
+			
+			if (WorldContext.OwningGameInstance != nullptr)
+			{
+				WorldContext.OwningGameInstance->Shutdown();
+			}
 		}
 	}
 
