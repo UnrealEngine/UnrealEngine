@@ -149,6 +149,16 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, Category = "Utilities")
 	static ENGINE_API FSoftObjectPath GetSoftObjectPath(const UObject* Object);
 
+#if WITH_EDITOR
+	// Gets the UObject associated with a SoftPath, loading if necessary.
+	UFUNCTION(BlueprintPure, Category = "Utilities")
+	static UObject* GetObjectFromSoftPath(const FSoftObjectPath& Path);
+
+	// Gets the UClass associated with a SoftPath, loading if necessary.
+	UFUNCTION(BlueprintPure, Category = "Utilities")
+	static UClass* GetClassFromSoftPath(const FSoftClassPath& Path);
+#endif
+
 	// Returns the full file system path to a UObject
 	// If given a non-asset UObject, it will return an empty string
 	UFUNCTION(BlueprintPure, Category = "Utilities|Paths")

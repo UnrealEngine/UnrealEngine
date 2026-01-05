@@ -162,6 +162,30 @@ FSoftObjectPath UKismetSystemLibrary::GetSoftObjectPath(const UObject* Object)
 	return FSoftObjectPath(Object);
 }
 
+#if WITH_EDITOR
+UObject* UKismetSystemLibrary::GetObjectFromSoftPath(const FSoftObjectPath& Path)
+{
+	UObject* Object = nullptr;
+	Object = Path.ResolveObject();
+	if (!Object)
+	{
+		Object = Path.TryLoad();
+	}
+	return Object;
+}
+
+UClass* UKismetSystemLibrary::GetClassFromSoftPath(const FSoftClassPath& Path)
+{
+	UClass* Class = nullptr;
+	Class = Path.ResolveClass();
+	if (!Class)
+	{
+		Class = Path.TryLoadClass<UObject>();
+	}
+	return Class;
+}
+#endif
+
 FString UKismetSystemLibrary::GetSystemPath(const UObject* Object)
 {
 	if (Object && Object->IsAsset())
