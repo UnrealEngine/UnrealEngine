@@ -12,20 +12,22 @@ const FName UMovieGraphValueContainer::PropertyBagDefaultPropertyName("Value");
 UMovieGraphValueContainer::UMovieGraphValueContainer()
 {
 	PropertyName = PropertyBagDefaultPropertyName;
-	
+
+	MultiValueContainer = CreateDefaultSubobject<UMovieGraphMultiValueContainer>(TEXT("MultiValueContainer"));
+
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		// Add a default double property if one does not exist already
-		if (Value.GetNumPropertiesInBag() == 0)
+		if (MultiValueContainer->Values.GetNumPropertiesInBag() == 0)
 		{
-			Value.AddProperty(PropertyName, EPropertyBagPropertyType::Double);
+			MultiValueContainer->Values.AddProperty(PropertyName, EPropertyBagPropertyType::Double);
 		}
 	}
 }
 
 void UMovieGraphValueContainer::SetPropertyName(const FName& InName)
 {
-	if (const FPropertyBagPropertyDesc* Desc = Value.FindPropertyDescByName(PropertyName))
+	if (const FPropertyBagPropertyDesc* Desc = MultiValueContainer->Values.FindPropertyDescByName(PropertyName))
 	{
 		if (Desc->Name == InName)
 		{
@@ -40,7 +42,7 @@ void UMovieGraphValueContainer::SetPropertyName(const FName& InName)
 		NewDesc.Name = InName;
 
 		const UPropertyBag* NewPropBag = UPropertyBag::GetOrCreateFromDescs({NewDesc});
-		Value.MigrateToNewBagStruct(NewPropBag);
+		MultiValueContainer->Values.MigrateToNewBagStruct(NewPropBag);
 	}
 }
 
@@ -49,261 +51,196 @@ FName UMovieGraphValueContainer::GetPropertyName() const
 	return PropertyName;
 }
 
+void UMovieGraphValueContainer::PostLoad()
+{
+	Super::PostLoad();
+
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		// Migrate the old property bag over to the new multi-value container
+		if (Value.GetNumPropertiesInBag() > 0)
+		{
+			const TConstArrayView<FPropertyBagPropertyDesc> ExistingDescs = Value.GetPropertyBagStruct()->GetPropertyDescs();
+			MultiValueContainer->Values.AddProperties(ExistingDescs);
+			MultiValueContainer->Values.CopyMatchingValuesByName(Value);
+			Value.Reset();
+		}
+	}
+}
+
 bool UMovieGraphValueContainer::GetValueBool(bool& bOutValue) const
 {
-	TValueOrError<bool, EPropertyBagResult> Result = Value.GetValueBool(PropertyName);
-	return UE::MovieGraph::Private::GetOptionalValue<bool>(Result, bOutValue);
+	return MultiValueContainer->GetValueBool(PropertyName, bOutValue);
 }
 
 bool UMovieGraphValueContainer::GetValueByte(uint8& OutValue) const
 {
-	TValueOrError<uint8, EPropertyBagResult> Result = Value.GetValueByte(PropertyName);
-	return UE::MovieGraph::Private::GetOptionalValue<uint8>(Result, OutValue);
+	return MultiValueContainer->GetValueByte(PropertyName, OutValue);
 }
 
 bool UMovieGraphValueContainer::GetValueInt32(int32& OutValue) const
 {
-	TValueOrError<int32, EPropertyBagResult> Result = Value.GetValueInt32(PropertyName);
-	return UE::MovieGraph::Private::GetOptionalValue<int32>(Result, OutValue);
+	return MultiValueContainer->GetValueInt32(PropertyName, OutValue);
 }
 
 bool UMovieGraphValueContainer::GetValueInt64(int64& OutValue) const
 {
-	TValueOrError<int64, EPropertyBagResult> Result = Value.GetValueInt64(PropertyName);
-	return UE::MovieGraph::Private::GetOptionalValue<int64>(Result, OutValue);
+	return MultiValueContainer->GetValueInt64(PropertyName, OutValue);
 }
 
 bool UMovieGraphValueContainer::GetValueFloat(float& OutValue) const
 {
-	TValueOrError<float, EPropertyBagResult> Result = Value.GetValueFloat(PropertyName);
-	return UE::MovieGraph::Private::GetOptionalValue<float>(Result, OutValue);
+	return MultiValueContainer->GetValueFloat(PropertyName, OutValue);
 }
 
 bool UMovieGraphValueContainer::GetValueDouble(double& OutValue) const
 {
-	TValueOrError<double, EPropertyBagResult> Result = Value.GetValueDouble(PropertyName);
-	return UE::MovieGraph::Private::GetOptionalValue<double>(Result, OutValue);
+	return MultiValueContainer->GetValueDouble(PropertyName, OutValue);
 }
 
 bool UMovieGraphValueContainer::GetValueName(FName& OutValue) const
 {
-	TValueOrError<FName, EPropertyBagResult> Result = Value.GetValueName(PropertyName);
-	return UE::MovieGraph::Private::GetOptionalValue<FName>(Result, OutValue);
+	return MultiValueContainer->GetValueName(PropertyName, OutValue);
 }
 
 bool UMovieGraphValueContainer::GetValueString(FString& OutValue) const
 {
-	TValueOrError<FString, EPropertyBagResult> Result = Value.GetValueString(PropertyName);
-	return UE::MovieGraph::Private::GetOptionalValue<FString>(Result, OutValue);
+	return MultiValueContainer->GetValueString(PropertyName, OutValue);
 }
 
 bool UMovieGraphValueContainer::GetValueText(FText& OutValue) const
 {
-	TValueOrError<FText, EPropertyBagResult> Result = Value.GetValueText(PropertyName);
-	return UE::MovieGraph::Private::GetOptionalValue<FText>(Result, OutValue);
+	return MultiValueContainer->GetValueText(PropertyName, OutValue);
 }
 
 bool UMovieGraphValueContainer::GetValueEnum(uint8& OutValue, const UEnum* RequestedEnum) const
 {
-	TValueOrError<uint8, EPropertyBagResult> Result = Value.GetValueEnum(PropertyName, RequestedEnum);
-	return UE::MovieGraph::Private::GetOptionalValue<uint8>(Result, OutValue);
+	return MultiValueContainer->GetValueEnum(PropertyName, OutValue, RequestedEnum);
 }
 
 bool UMovieGraphValueContainer::GetValueStruct(FStructView& OutValue, const UScriptStruct* RequestedStruct) const
 {
-	TValueOrError<FStructView, EPropertyBagResult> Result = Value.GetValueStruct(PropertyName, RequestedStruct);
-	return UE::MovieGraph::Private::GetOptionalValue<FStructView>(Result, OutValue);
+	return MultiValueContainer->GetValueStruct(PropertyName, OutValue, RequestedStruct);
 }
 
-bool UMovieGraphValueContainer::GetValueObject(UObject* OutValue, const UClass* RequestedClass) const
+bool UMovieGraphValueContainer::GetValueObject(UObject*& OutValue, const UClass* RequestedClass) const
 {
-	TValueOrError<UObject*, EPropertyBagResult> Result = Value.GetValueObject(PropertyName, RequestedClass);
-	return UE::MovieGraph::Private::GetOptionalValue<UObject*>(Result, OutValue);
+	return MultiValueContainer->GetValueObject(PropertyName, OutValue, RequestedClass);
 }
 
 bool UMovieGraphValueContainer::GetValueClass(UClass*& OutValue) const
 {
-	TValueOrError<UClass*, EPropertyBagResult> Result = Value.GetValueClass(PropertyName);
-	return UE::MovieGraph::Private::GetOptionalValue<UClass*>(Result, OutValue);
+	return MultiValueContainer->GetValueClass(PropertyName, OutValue);
 }
 
 FString UMovieGraphValueContainer::GetValueSerializedString()
 {
-	TValueOrError<FString, EPropertyBagResult> Result = Value.GetValueSerializedString(PropertyName);
-	FString ResultString;
-	UE::MovieGraph::Private::GetOptionalValue<FString>(Result, ResultString);
-	return ResultString;
+	return MultiValueContainer->GetValueSerializedString(PropertyName);
 }
 
 bool UMovieGraphValueContainer::SetValueBool(const bool bInValue)
 {
-	Modify();
-	return Value.SetValueBool(PropertyName, bInValue) == EPropertyBagResult::Success;
+	return MultiValueContainer->SetValueBool(PropertyName, bInValue);
 }
 
 bool UMovieGraphValueContainer::SetValueByte(const uint8 InValue)
 {
-	Modify();
-	return Value.SetValueByte(PropertyName, InValue) == EPropertyBagResult::Success;
+	return MultiValueContainer->SetValueByte(PropertyName, InValue);
 }
 
 bool UMovieGraphValueContainer::SetValueInt32(const int32 InValue)
 {
-	Modify();
-	return Value.SetValueInt32(PropertyName, InValue) == EPropertyBagResult::Success;
+	return MultiValueContainer->SetValueInt32(PropertyName, InValue);
 }
 
 bool UMovieGraphValueContainer::SetValueInt64(const int64 InValue)
 {
-	Modify();
-	return Value.SetValueInt64(PropertyName, InValue) == EPropertyBagResult::Success;
+	return MultiValueContainer->SetValueInt64(PropertyName, InValue);
 }
 
 bool UMovieGraphValueContainer::SetValueFloat(const float InValue)
 {
-	Modify();
-	return Value.SetValueFloat(PropertyName, InValue) == EPropertyBagResult::Success;
+	return MultiValueContainer->SetValueFloat(PropertyName, InValue);
 }
 
 bool UMovieGraphValueContainer::SetValueDouble(const double InValue)
 {
-	Modify();
-	return Value.SetValueDouble(PropertyName, InValue) == EPropertyBagResult::Success;
+	return MultiValueContainer->SetValueDouble(PropertyName, InValue);
 }
 
 bool UMovieGraphValueContainer::SetValueName(const FName InValue)
 {
-	Modify();
-	return Value.SetValueName(PropertyName, InValue) == EPropertyBagResult::Success;
+	return MultiValueContainer->SetValueName(PropertyName, InValue);
 }
 
 bool UMovieGraphValueContainer::SetValueString(const FString& InValue)
 {
-	Modify();
-	return Value.SetValueString(PropertyName, InValue) == EPropertyBagResult::Success;
+	return MultiValueContainer->SetValueString(PropertyName, InValue);
 }
 
 bool UMovieGraphValueContainer::SetValueText(const FText& InValue)
 {
-	Modify();
-	return Value.SetValueText(PropertyName, InValue) == EPropertyBagResult::Success;
+	return MultiValueContainer->SetValueText(PropertyName, InValue);
 }
 
 bool UMovieGraphValueContainer::SetValueEnum(const uint8 InValue, const UEnum* Enum)
 {
-	Modify();
-	return Value.SetValueEnum(PropertyName, InValue, Enum) == EPropertyBagResult::Success;
+	return MultiValueContainer->SetValueEnum(PropertyName, InValue, Enum);
 }
 
 bool UMovieGraphValueContainer::SetValueStruct(FConstStructView InValue)
 {
-	Modify();
-	return Value.SetValueStruct(PropertyName, InValue) == EPropertyBagResult::Success;
+	return MultiValueContainer->SetValueStruct(PropertyName, InValue);
 }
 
 bool UMovieGraphValueContainer::SetValueObject(UObject* InValue)
 {
-	Modify();
-	return Value.SetValueObject(PropertyName, InValue) == EPropertyBagResult::Success;
+	return MultiValueContainer->SetValueObject(PropertyName, InValue);
 }
 
 bool UMovieGraphValueContainer::SetValueClass(UClass* InValue)
 {
-	Modify();
-	return Value.SetValueClass(PropertyName, InValue) == EPropertyBagResult::Success;
+	return MultiValueContainer->SetValueClass(PropertyName, InValue);
 }
 
 bool UMovieGraphValueContainer::SetValueSerializedString(const FString& NewValue)
 {
-	Modify();
-	return Value.SetValueSerializedString(PropertyName, NewValue) == EPropertyBagResult::Success;
+	return MultiValueContainer->SetValueSerializedString(PropertyName, NewValue);
 }
 
 EMovieGraphValueType UMovieGraphValueContainer::GetValueType() const
 {
-	if (const FPropertyBagPropertyDesc* Desc = Value.FindPropertyDescByName(PropertyName))
-	{
-		return static_cast<EMovieGraphValueType>(Desc->ValueType);
-	}
-
-	return EMovieGraphValueType::None;
+	return MultiValueContainer->GetValueType(PropertyName);
 }
 
 void UMovieGraphValueContainer::SetValueType(EMovieGraphValueType ValueType, UObject* InValueTypeObject)
 {
-	if (const FPropertyBagPropertyDesc* Desc = Value.FindPropertyDescByName(PropertyName))
-	{
-		Modify();
-
-		FPropertyBagPropertyDesc NewDesc;
-		NewDesc.Name = Desc->Name;
-		NewDesc.ValueType = static_cast<EPropertyBagPropertyType>(ValueType);
-		NewDesc.ContainerTypes = Desc->ContainerTypes;
-		NewDesc.ValueTypeObject = InValueTypeObject;
-
-		Value.Reset();
-		Value.AddProperties({NewDesc});
-
-#if WITH_EDITOR
-		// Send a property change event manually since the property bag doesn't seem to generate one in this scenario
-		FProperty* ValueProperty = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(UMovieGraphValueContainer, Value));
-		FPropertyChangedEvent PropertyEvent(ValueProperty, EPropertyChangeType::ValueSet);
-		PostEditChangeProperty(PropertyEvent);
-#endif // WITH_EDITOR
-	}
+	return MultiValueContainer->SetValueType(PropertyName, ValueType, InValueTypeObject);
 }
 
 const UObject* UMovieGraphValueContainer::GetValueTypeObject() const
 {
-	if (const FPropertyBagPropertyDesc* Desc = Value.FindPropertyDescByName(PropertyName))
-	{
-		return Desc->ValueTypeObject;
-	}
-	
-	return nullptr;
+	return MultiValueContainer->GetValueTypeObject(PropertyName);
 }
 
 void UMovieGraphValueContainer::SetValueTypeObject(const UObject* ValueTypeObject)
 {
-	if (const FPropertyBagPropertyDesc* Desc = Value.FindPropertyDescByName(PropertyName))
-	{
-		Modify();
-
-		FPropertyBagPropertyDesc NewDesc(*Desc);
-		NewDesc.ValueTypeObject = ValueTypeObject;
-
-		const UPropertyBag* NewPropBag = UPropertyBag::GetOrCreateFromDescs({NewDesc});
-		Value.MigrateToNewBagStruct(NewPropBag);
-	}
+	return MultiValueContainer->SetValueTypeObject(PropertyName, ValueTypeObject);
 }
 
 EMovieGraphContainerType UMovieGraphValueContainer::GetValueContainerType() const
 {
-	if (const FPropertyBagPropertyDesc* Desc = Value.FindPropertyDescByName(PropertyName))
-	{
-		return static_cast<EMovieGraphContainerType>(Desc->ContainerTypes.GetFirstContainerType());
-	}
-
-	return EMovieGraphContainerType::None;
+	return MultiValueContainer->GetValueContainerType(PropertyName);
 }
 
 void UMovieGraphValueContainer::SetValueContainerType(EMovieGraphContainerType ContainerType)
 {
-	if (const FPropertyBagPropertyDesc* Desc = Value.FindPropertyDescByName(PropertyName))
-	{
-		Modify();
-
-		FPropertyBagPropertyDesc NewDesc(*Desc);
-		NewDesc.ContainerTypes = { static_cast<EPropertyBagContainerType>(ContainerType) };
-
-		const UPropertyBag* NewPropBag = UPropertyBag::GetOrCreateFromDescs({NewDesc});
-		Value.MigrateToNewBagStruct(NewPropBag);
-	}
+	return MultiValueContainer->SetValueContainerType(PropertyName, ContainerType);
 }
 
 TValueOrError<FPropertyBagArrayRef, EPropertyBagResult> UMovieGraphValueContainer::GetArrayRef()
 {
-	return Value.GetMutableArrayRef(PropertyName);
+	return MultiValueContainer->GetArrayRef(PropertyName);
 }
 
 void UMovieGraphValueContainer::SetFromDesc(const FPropertyBagPropertyDesc* InDesc, const FString& InString)
@@ -319,9 +256,9 @@ void UMovieGraphValueContainer::SetFromDesc(const FPropertyBagPropertyDesc* InDe
 		NewDesc.ValueTypeObject = InDesc->ValueTypeObject;
 
 		PropertyName = InDesc->Name;
-		
-		Value.Reset();
-		Value.AddProperties({NewDesc});
+
+		MultiValueContainer->Values.Reset();
+		MultiValueContainer->Values.AddProperties({NewDesc});
 
 		SetValueSerializedString(InString);
 	}

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "MovieGraphCommon.h"
+#include "MovieGraphMultiValueContainer.h"
 #include "StructUtils/PropertyBag.h"
 #include "Templates/ValueOrError.h"
 
@@ -11,26 +12,11 @@
 
 #define UE_API MOVIERENDERPIPELINECORE_API
 
-namespace UE::MovieGraph::Private
-{
-	template<typename ReturnType>
-	bool GetOptionalValue(TValueOrError<ReturnType, EPropertyBagResult>& PropertyBagValue, ReturnType& OutValue)
-	{
-		// Convert the property bag-provided TValueOrError, which contains an EPropertyBagResult, to an output value and
-		// a bool (signifying if there was an error or not). EPropertyBagResult shouldn't be exposed on the MRQ API.
-		if (PropertyBagValue.HasValue())
-		{
-			OutValue = PropertyBagValue.StealValue();
-			return true;
-		}
-
-		return false;
-	}
-}
-
 /**
  * Holds a generic value, with an API for getting/setting the value, as well as getting/setting its type
- * and container (eg, array).
+ * and container type (eg, array).
+ *
+ * For a container that holds multiple values, see UMovieGraphMultiValueContainer.
  */
 UCLASS(MinimalAPI)
 class UMovieGraphValueContainer : public UObject
@@ -85,7 +71,7 @@ public:
 
 	/** Gets the object value (for a specific class) of the held data. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Config")
-	UE_API bool GetValueObject(UObject* OutValue, const UClass* RequestedClass = nullptr) const;
+	UE_API bool GetValueObject(UObject*& OutValue, const UClass* RequestedClass = nullptr) const;
 
 	/** Gets the UClass value of the held data. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Config")
@@ -99,24 +85,21 @@ public:
 	template <typename T>
 	bool GetValueEnum(T& OutValue) const
 	{
-		TValueOrError<T, EPropertyBagResult> Result = Value.GetValueEnum<T>(PropertyBagDefaultPropertyName);
-		return UE::MovieGraph::Private::GetOptionalValue<T>(Result, OutValue);
+		return GetValueEnum(PropertyName, OutValue);
 	}
 
 	/** Gets the struct value of the held data. Returns true on success, else false. */
 	template <typename T>
 	bool GetValueStruct(T* OutValue) const
 	{
-		TValueOrError<T*, EPropertyBagResult> Result = Value.GetValueStruct<T*>(PropertyBagDefaultPropertyName);
-		return UE::MovieGraph::Private::GetOptionalValue<T*>(Result, OutValue);
+		return MultiValueContainer->GetValueStruct(PropertyName, OutValue);
 	}
 
 	/** Gets the object value of the held data. Returns true on success, else false. */
 	template <typename T>
-	bool GetValueObject(T* OutValue) const
+	bool GetValueObject(T*& OutValue) const
 	{
-		TValueOrError<T*, EPropertyBagResult> Result = Value.GetValueObject<T*>(PropertyBagDefaultPropertyName);
-		return UE::MovieGraph::Private::GetOptionalValue<T*>(Result, OutValue);
+		return MultiValueContainer->GetValueObject(PropertyName, OutValue);
 	}
 
 	/** Sets the bool value of the held data. Returns true on success, else false. */
@@ -178,21 +161,21 @@ public:
 	template <typename T>
 	bool SetValueEnum(const T InValue)
 	{
-		return Value.SetValueEnum<T>(PropertyBagDefaultPropertyName, InValue) == EPropertyBagResult::Success;
+		return MultiValueContainer->SetValueEnum<T>(PropertyName, InValue);
 	}
 
 	/** Sets the struct value of the held data. Returns true on success, else false. */
 	template <typename T>
 	bool SetValueStruct(const T& InValue)
 	{
-		return Value.SetValueStruct<T>(PropertyBagDefaultPropertyName, InValue) == EPropertyBagResult::Success;
+		return MultiValueContainer->SetValueStruct<T>(PropertyName, InValue);
 	}
 
 	/** Sets the object value of the held data. Returns true on success, else false. */
 	template <typename T>
 	bool SetValueObject(T* InValue)
 	{
-		return Value.SetValueObject<T>(PropertyBagDefaultPropertyName, InValue) == EPropertyBagResult::Success;
+		return MultiValueContainer->SetValueObject<T>(PropertyName, InValue);
 	}
 
 	/** Gets the type of the stored data. */
@@ -235,6 +218,8 @@ public:
 	UE_API FName GetPropertyName() const;
 
 private:
+	virtual void PostLoad() override;
+	
 	/**
 	 * Sets the configuration of this container from a property desc. This is less safe than the strongly-typed methods,
 	 * and is reserved only for UMovieJobVariableAssignmentContainer to call. The serialized representation of the value
@@ -251,14 +236,18 @@ private:
 	UPROPERTY()
 	FName PropertyName;
 	
-	// Note: The property bag only stores one property, since the object only needs to store one value. This is an odd
-	// use of a property bag, but the property bag solves a number of issues that would be very difficult to solve
-	// otherwise. 1) Presentation of a property that can have its type changed within the details pane, 2) data storage
-	// of a property which can have its type changed, 3) the ability to set the value of the property from both Python
-	// and C++, and 4) the ability to change the property at runtime.
-	/** The value held by this object. */
-	UPROPERTY(EditAnywhere, meta=(ShowOnlyInnerProperties, FixedLayout), Category = "Value")
+	/** UNUSED (kept for backwards compatibility purposes in PostLoad()). The value held by this object. */
+	UPROPERTY()
 	FInstancedPropertyBag Value;
+
+	/**
+	 * The container that holds the single value.
+	 *
+	 * It's strange for a single-value class to internally hold a multi-value container. However, this was done in order to centralize the core
+	 * logic of how MRG interacts with property bags in primarily one class (the multi-value container).
+	 */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Value")
+	TObjectPtr<UMovieGraphMultiValueContainer> MultiValueContainer;
 };
 
 #undef UE_API

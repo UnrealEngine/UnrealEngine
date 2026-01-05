@@ -87,6 +87,13 @@ private:
 		DetailBuilder.GetCategoryNames(CategoryNames);
 		for (const FName& CategoryName : CategoryNames)
 		{
+			// Only go through top-level categories. Subcategories are currently not supported here (EditCategory() does not
+			// work properly with category names like "Foo|Bar").
+			if (CategoryName.ToString().Contains(TEXT("|")))
+			{
+				continue;
+			}
+
 			IDetailCategoryBuilder& CategoryBuilder = DetailBuilder.EditCategory(CategoryName);
 
 			TArray<TSharedRef<IPropertyHandle>> CategoryProperties;

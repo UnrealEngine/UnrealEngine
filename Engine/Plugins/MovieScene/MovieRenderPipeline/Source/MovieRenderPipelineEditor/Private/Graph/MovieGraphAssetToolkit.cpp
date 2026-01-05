@@ -5,6 +5,7 @@
 #include "Customizations/Graph/MovieGraphApplyCVarPresetNodeCustomization.h"
 #include "Customizations/Graph/MovieGraphCollectionsCustomization.h"
 #include "Customizations/Graph/MovieGraphExecuteScriptNodeCustomization.h"
+#include "Customizations/Graph/MovieGraphLightModifierCustomization.h"
 #include "Customizations/Graph/MovieGraphMultiLayerEXRNodeCustomization.h"
 #include "Customizations/Graph/MovieGraphMaterialParameterCollectionModifierNodeCustomization.h"
 #include "Customizations/Graph/MovieGraphMemberCustomization.h"
@@ -23,6 +24,7 @@
 #include "Graph/Nodes/MovieGraphApplyCVarPresetNode.h"
 #include "Graph/Nodes/MovieGraphCollectionNode.h"
 #include "Graph/Nodes/MovieGraphExecuteScriptNode.h"
+#include "Graph/Nodes/MovieGraphLightModifierNode.h"
 #include "Graph/Nodes/MovieGraphMaterialParameterCollectionModifierNode.h"
 #include "Graph/Nodes/MovieGraphModifierNode.h"
 #include "Graph/Nodes/MovieGraphPathTracerPassNode.h"
@@ -436,6 +438,10 @@ TSharedRef<SDockTab> FMovieGraphAssetToolkit::SpawnTab_RenderGraphDetails(const 
 		UMovieGraphModifierNode::StaticClass(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FMovieGraphModifiersCustomization::MakeInstance));
 
+	SelectedGraphObjectsDetailsWidget->RegisterInstancedCustomPropertyLayout(
+		UMovieGraphLightModifierNode::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FMovieGraphLightModifierCustomization::MakeInstance));
+
 	SelectedGraphObjectsDetailsWidget->RegisterInstancedCustomPropertyTypeLayout(
 		FMoviePipelinePostProcessPass::StaticStruct()->GetFName(),
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMovieGraphPostProcessPassCustomization::MakeInstance));
@@ -505,10 +511,16 @@ void FMovieGraphAssetToolkit::RegisterDetailsViewSections()
 		for (TFieldIterator<FProperty> PropertyIt(NodeClass); PropertyIt; ++PropertyIt)
 		{
 			const FProperty* NodeProperty = *PropertyIt;
-
 			const FString* CategoryMetadata = NodeProperty->FindMetaData(CategoryMetadataKey);
+
 			if (CategoryMetadata && !CategoryMetadata->IsEmpty() && !CategoriesToExclude.Contains(*CategoryMetadata))
 			{
+				// Only top-level categories can be added as sections.
+				if (CategoryMetadata->Contains(TEXT("|")))
+				{
+					continue;
+				}
+
 				const FName SectionName = FName(*CategoryMetadata);
 				const FText LocalizedCategory = FObjectEditorUtils::GetCategoryText(NodeProperty);
 				

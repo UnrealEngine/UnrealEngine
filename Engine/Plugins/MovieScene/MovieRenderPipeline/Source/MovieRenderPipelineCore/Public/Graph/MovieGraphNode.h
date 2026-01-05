@@ -4,8 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "MovieGraphPin.h"
-#include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
+#include "Graph/MovieGraphMultiValueContainer.h"
 #include "Graph/MovieGraphValueContainer.h"
 #include "Graph/MovieGraphFilenameResolveParams.h"
 #include "UObject/Interface.h"
@@ -201,6 +201,13 @@ public:
 	 * "OutValue". Returns true if "OutValue" was set and there were no errors, else returns false.
 	 */
 	MOVIERENDERPIPELINECORE_API virtual bool GetDynamicPropertyValue(const FName PropertyName, FString& OutValue);
+
+	/**
+	 * Gets the dynamic properties as a view. The view provides a scripting-friendly way of getting and modifying the values
+	 * within the dynamic properties.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	MOVIERENDERPIPELINECORE_API UMovieGraphMutableValueView* GetDynamicPropertiesView() const;
 
 	/** Gets the override property for the specified dynamic property. If one does not exist, returns nullptr. */
 	MOVIERENDERPIPELINECORE_API const FBoolProperty* FindOverridePropertyForDynamicProperty(const FName& InPropertyName) const;
@@ -433,6 +440,10 @@ protected:
 	/** Properties which can be dynamically declared on the node (vs. native properties which are always present). */
 	UPROPERTY(EditAnywhere, meta=(FixedLayout, ShowOnlyInnerProperties), Category = "Properties")
 	FInstancedPropertyBag DynamicProperties;
+
+	/** A property view which points to the dynamic properties on this node. */
+	UPROPERTY(Transient)
+	TObjectPtr<UMovieGraphMutableValueView> DynamicPropertiesView = nullptr;
 
 	/** Tracks which properties have been exposed on the node as inputs. */
 	UPROPERTY()
