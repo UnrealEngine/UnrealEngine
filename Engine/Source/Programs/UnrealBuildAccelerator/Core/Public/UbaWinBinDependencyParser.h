@@ -21,6 +21,8 @@ namespace uba
 	};
 
 	// These dlls should _always_ exist on all machines so we can filter them out from the list of imports to copy
+	// It should somewhat match what is found in Computer\HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs
+	// but also take info from wine source code which dlls that are custom implemented for wine.
 	static const wchar_t* g_knownSystemFiles[] = // Sorted lowercase
 	{
 		L"advapi32.dll",
@@ -67,7 +69,9 @@ namespace uba
 		L"sechost.dll",
 		L"setupapi.dll",
 		L"shell32.dll",
+		L"shlwapi.dll",
 		L"sspicli.dll",
+		L"tbs.dll",
 		L"ucrtbase.dll",
 		L"umpdc.dll",
 		L"umppc17706.dll",

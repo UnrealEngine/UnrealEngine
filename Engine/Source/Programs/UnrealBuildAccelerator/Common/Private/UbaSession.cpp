@@ -1725,11 +1725,11 @@ namespace uba
 
 		FixPath(applicationName, nullptr, 0, temp3.Clear());
 
-		bool isSystem = StartsWith(applicationName, m_systemPath.data);
-		if (isSystem && IsKnownSystemFile(applicationName))
+		bool isInSystemFolder = StartsWith(applicationName, m_systemPath.data);
+		if (isInSystemFolder && IsKnownSystemFile(applicationName))
 			return true;
 
-		BinaryModule& binaryModule = out.emplace_back(library, temp3.ToString(), attr, isSystem);(void)binaryModule;
+		BinaryModule& binaryModule = out.emplace_back(library, temp3.ToString(), attr, isInSystemFolder);(void)binaryModule;
 
 		StringBuffer<> errorStr;
 		BinaryInfo info;
@@ -3732,12 +3732,15 @@ namespace uba
 		//m_debugLogger->Info(TC("Mapping check (%s)"), fileName.data);
 		#endif
 
+		auto wg = MakeGuard([&]() { writer.WriteU32(GetFileMappingSize()); });
+
 		MemoryMap out;
 		u64 alignment = GetMemoryMapAlignment(fileName);
 		bool canBeFreed = true;
+		if (process.IsCancelled())
+			return false;
 		if (!GetOrCreateMemoryMapFromFile(out, fileNameKey, fileName.data, false, alignment, TC("Remap"), &process, canBeFreed))
 			return m_logger.Error(TC("Failed to remap %s"), fileName.data);
-		writer.WriteU32(GetFileMappingSize());
 		return true;
 	}
 

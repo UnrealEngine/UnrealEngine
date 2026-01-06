@@ -402,7 +402,8 @@ namespace uba
 		}
 
 		List<ModuleInfo> modules;
-		if (!ReadModules(modules, 0, application))
+		StringBuffer<512> virtualApplication;
+		if (!ReadModules(modules, virtualApplication, process.GetId(), application))
 			return false;
 
 		StringBuffer<MaxPath> applicationDir;
@@ -442,7 +443,7 @@ namespace uba
 
 		if (!isAbsolute)
 		{
-			appEnv.virtualApplication = modules.front().name;
+			appEnv.virtualApplication = virtualApplication.ToString();
 			startInfo.applicationStr = appEnv.virtualApplication;
 			startInfo.application = startInfo.applicationStr.c_str();
 		}
@@ -450,7 +451,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionClient::ReadModules(List<ModuleInfo>& outModules, u32 processId, const tchar* application)
+	bool SessionClient::ReadModules(List<ModuleInfo>& outModules, StringBufferBase& outVirtualApplication, u32 processId, const tchar* application)
 	{
 		TrackWorkScope tws(m_client, AsView(TC("ReadModules")), ColorWork);
 
@@ -474,7 +475,7 @@ namespace uba
 			StringBuffer<> moduleFile;
 			reader.ReadString(moduleFile);
 			u32 fileAttributes = reader.ReadU32();
-			bool isSystem = reader.ReadBool();
+			bool isInSystemFolder = reader.ReadBool();
 
 			CasKey casKey = reader.ReadCasKey();
 			if (casKey == CasKeyZero)
@@ -486,14 +487,23 @@ namespace uba
 				return m_logger.Error(TC("%s has min os version %u but current os is %u"), moduleFile.data, minOsVersion, m_osVersion);
 			#endif
 
-			if (isSystem)
+			// These are files in system folder that is not known to system
+			if (isInSystemFolder)
 			{
 				StringBuffer<> localSystemModule;
 				localSystemModule.Append(m_systemPath).Append(moduleFile.data + serverSystemPathLen);
-				if (FileExists(m_logger, localSystemModule.data) && !localSystemModule.EndsWith(TCV(".exe")))
+
+				// For non-windows we always use the local system file if it exists.
+				#if !PLATFORM_WINDOWS
+				if (FileExists(m_logger, localSystemModule.data))
 					continue;
-				moduleFile.Clear().Append(localSystemModule);
+				#endif
+				if (outModules.empty())
+					outVirtualApplication.Append(localSystemModule);
 			}
+			else if (outModules.empty())
+				outVirtualApplication.Append(moduleFile);
+			
 			outModules.emplace_back(moduleFile.data, casKey, fileAttributes);
 		}
 
