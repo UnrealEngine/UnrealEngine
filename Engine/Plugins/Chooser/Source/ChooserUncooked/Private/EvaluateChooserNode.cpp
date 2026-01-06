@@ -604,7 +604,7 @@ void UK2Node_EvaluateChooser2::ExpandNode(class FKismetCompilerContext& Compiler
 	UEdGraphPin* ExecInput = GetExecPin();
 	UEdGraphPin* ExecOutput = GetPassThroughPin(ExecInput);
 	UEdGraphPin* ResultPin = FindPin(TEXT("Result"));
-	check(ResultPin || (Chooser && Chooser->ResultType == EObjectChooserResultType::NoPrimaryResult));
+	ensure(Chooser == nullptr || ResultPin || Chooser->ResultType == EObjectChooserResultType::NoPrimaryResult);
 
 	UEdGraphPin* PreviousNodeExecOutput = nullptr;
 	
