@@ -58,12 +58,21 @@ struct FRuntimePartitionDesc
 {
 	GENERATED_USTRUCT_BODY()
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+    FRuntimePartitionDesc() = default;
+    ~FRuntimePartitionDesc() = default;
+    FRuntimePartitionDesc(const FRuntimePartitionDesc&) = default;
+    FRuntimePartitionDesc(FRuntimePartitionDesc&&) = default;
+    FRuntimePartitionDesc& operator=(const FRuntimePartitionDesc&) = default;
+    FRuntimePartitionDesc& operator=(FRuntimePartitionDesc&&) = default;
+    PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/** Name for this partition, used to map actors to it through the Actor.RuntimeGrid property  */
 	UPROPERTY(EditAnywhere, Category = RuntimeSettings, Meta = (EditCondition = "MainLayer != nullptr", HideEditConditionToggle))
 	FName Name;
 
 	/** Partition class */
-	//UE_DEPRECATED(5.7, "This property isn't used anymore")
+	UE_DEPRECATED(5.8, "This property is replaced by MainLayer")
 	UPROPERTY()
 	TSubclassOf<URuntimePartition> Class;
 

@@ -260,7 +260,6 @@ void UWorldPartitionRuntimeHashSet::SetDefaultValues()
 	check(RuntimePartitions.IsEmpty());
 
 	FRuntimePartitionDesc& RuntimePartitionDesc = RuntimePartitions.AddDefaulted_GetRef();
-	RuntimePartitionDesc.Class = URuntimePartitionLHGrid::StaticClass();
 	RuntimePartitionDesc.Name = TEXT("MainPartition");
 
 	RuntimePartitionDesc.MainLayer = NewObject<URuntimePartitionLHGrid>(this, NAME_None);
@@ -981,35 +980,59 @@ void UWorldPartitionRuntimeHashSet::PostEditChangeChainProperty(FPropertyChanged
 		{
 			FRuntimePartitionHLODSetup& RuntimePartitionHLODSetup = RuntimePartitionDesc.HLODSetups[HLODSetupsIndex];
 
-			for (int32 CurHLODSetupsIndex = 0; CurHLODSetupsIndex < RuntimePartitionDesc.HLODSetups.Num(); CurHLODSetupsIndex++)
+			// Rename HLOD if it clashes with another one
+			auto FindUniqueHLODName = [this, &RuntimePartitionDesc](FName TestedName, int32 SkipIndex)->FName
 			{
-				if (CurHLODSetupsIndex != HLODSetupsIndex)
+				bool FoundDuplicate;
+				do
 				{
-					if (RuntimePartitionHLODSetup.Name == RuntimePartitionDesc.HLODSetups[CurHLODSetupsIndex].Name)
+					FoundDuplicate = false;
+					for (int32 CurHLODSetupsIndex = 0; CurHLODSetupsIndex < RuntimePartitionDesc.HLODSetups.Num(); CurHLODSetupsIndex++)
 					{
-						RuntimePartitionHLODSetup.Name = *FString::Printf(TEXT("HLOD_%d"), RuntimePartitionHLODSetup.PartitionLayer->HLODIndex);
-						break;
+						if (CurHLODSetupsIndex != SkipIndex)
+						{
+							if (TestedName == RuntimePartitionDesc.HLODSetups[CurHLODSetupsIndex].Name)
+							{
+								FoundDuplicate = true;
+								TestedName.SetNumber(TestedName.GetNumber() + 1);
+								break;
+							}
+						}
 					}
-				}
-			}
+				} while (FoundDuplicate);
+				return TestedName;
+			};
 
+			RuntimePartitionHLODSetup.Name = FindUniqueHLODName(RuntimePartitionHLODSetup.Name, HLODSetupsIndex);
 			RuntimePartitionHLODSetup.PartitionLayer->Name = RuntimePartitionHLODSetup.Name;
 			RuntimePartitionHLODSetup.RowDisplayName = RuntimePartitionHLODSetup.PartitionLayer->Name;
 		}
 		else
 		{
-			for (int32 CurRuntimePartitionIndex = 0; CurRuntimePartitionIndex < RuntimePartitions.Num(); CurRuntimePartitionIndex++)
+			// Rename layer if it clashes with another one
+			auto FindUniquePartitionName = [this](FName TestedName, int32 SkipIndex)->FName
 			{
-				if (CurRuntimePartitionIndex != RuntimePartitionIndex)
+				bool FoundDuplicate;
+				do
 				{
-					if (RuntimePartitionDesc.Name == RuntimePartitions[CurRuntimePartitionIndex].Name)
+					FoundDuplicate = false;
+					for (int32 CurRuntimePartitionIndex = 0; CurRuntimePartitionIndex < RuntimePartitions.Num(); CurRuntimePartitionIndex++)
 					{
-						RuntimePartitionDesc.Name = RuntimePartitionDesc.Class->GetFName();
-						break;
+						if (CurRuntimePartitionIndex != SkipIndex)
+						{
+							if (TestedName == RuntimePartitions[CurRuntimePartitionIndex].Name)
+							{
+								FoundDuplicate = true;
+								TestedName.SetNumber(TestedName.GetNumber() + 1);
+								break;
+							}
+						}
 					}
-				}
-			}
+				} while (FoundDuplicate);
+				return TestedName;
+			};
 
+			RuntimePartitionDesc.Name = FindUniquePartitionName(RuntimePartitionDesc.Name, RuntimePartitionIndex);
 			RuntimePartitionDesc.MainLayer->Name = RuntimePartitionDesc.Name;
 		}
 	}
@@ -1357,3 +1380,4 @@ const FGuid* UWorldPartitionRuntimeHashSet::GetCustomHLODActorSourceCellOverride
 {
 	return CustomHLODActorToSourceCellsMap.Find(InActorGuid);
 }
+
