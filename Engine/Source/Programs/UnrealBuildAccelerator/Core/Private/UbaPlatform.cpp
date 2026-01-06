@@ -352,9 +352,17 @@ namespace uba
 		struct ModuleRec { u64 start; u64 size; HMODULE handle; u32 index; };
 		Map<u64, ModuleRec> moduleEndAddresses;
 
-		HMODULE loadedModules[512];
+		Vector<HMODULE> loadedModules(128);
 		DWORD needed = 0;
-		if (EnumProcessModules(GetCurrentProcess(), loadedModules, sizeof(loadedModules), &needed))
+		bool success = EnumProcessModules(GetCurrentProcess(), loadedModules.data(), u32(loadedModules.size()*sizeof(HMODULE)), &needed);
+		if (success && needed > loadedModules.size()*sizeof(HMODULE))
+		{
+			loadedModules.resize(needed/sizeof(HMODULE));
+			success = EnumProcessModules(GetCurrentProcess(), loadedModules.data(), u32(loadedModules.size()*sizeof(HMODULE)), &needed);
+			if (needed > loadedModules.size()*sizeof(HMODULE))
+				success = false;
+		}
+		if (success)
 		{
 			for (u32 i = 0, e = needed / sizeof(HMODULE); i != e; ++i)
 			{
