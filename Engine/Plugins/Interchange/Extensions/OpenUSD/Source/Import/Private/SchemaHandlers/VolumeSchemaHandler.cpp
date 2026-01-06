@@ -7,18 +7,21 @@
 #include "InterchangeUsdContext.h"
 #include "InterchangeUsdTranslator.h"
 #include "InterchangeUsdTraversalInfo.h"
+#include "SchemaHandlers/SchemaHandlerRegistry.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "USDErrorUtils.h"
 #include "USDPrimConversion.h"
+#include "USDShadeConversion.h"
 #include "USDTypesConversion.h"
 #include "UsdWrappers/UsdAttribute.h"
 #include "UsdWrappers/UsdPrim.h"
 
-#include "InterchangeManager.h"
 #include "InterchangeCommonAnimationPayload.h"
+#include "InterchangeManager.h"
 #include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeSceneNode.h"
+#include "InterchangeShaderGraphNode.h"
 #include "InterchangeSourceData.h"
 #include "InterchangeVolumeNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
@@ -29,6 +32,10 @@
 
 #include "Async/ParallelFor.h"
 #include "Components/HeterogeneousVolumeComponent.h"
+
+#include "USDIncludesStart.h"
+#include "pxr/base/tf/token.h"
+#include "USDIncludesEnd.h"
 
 #define LOCTEXT_NAMESPACE "VolumeSchemaHandler"
 
@@ -234,6 +241,81 @@ namespace UE::VolVolumeSchemaHandler::Private
 		AccumulatedInfo.PrimAssetNodes.Add(MaterialInstance);
 
 		return MaterialInstance;
+	}
+
+	UInterchangeShaderGraphNode* TryCreatingVolumetricShaderGraphNode(const UE::FUsdPrim& VolumePrim, UInterchangeUsdContext& UsdContext)
+	{
+		const bool bProvideMaterialIndices = false;
+		const pxr::TfToken MtlxToken{"mtlx"};	 // We no longer need to pass this, but there's no reason *not* to pass mtlx here either
+		UsdUtils::FUsdPrimMaterialAssignmentInfo Assignments = UsdUtils::GetPrimMaterialAssignments(
+			VolumePrim,
+			UsdUtils::GetDefaultTimeCode(),
+			bProvideMaterialIndices,
+			MtlxToken,
+			UsdContext.CachedMeshConversionOptions.MaterialPurpose
+		);
+
+		for (const UsdUtils::FUsdPrimMaterialSlot& Slot : Assignments.Slots)
+		{
+			if (Slot.AssignmentType != UsdUtils::EPrimAssignmentType::MaterialPrim)
+			{
+				continue;
+			}
+
+			// MaterialSource here is the material prim path
+			UE::FUsdPrim MaterialPrim = UsdContext.GetUsdStage().GetPrimAtPath(UE::FSdfPath{*Slot.MaterialSource});
+			const bool bMaterialXOutput = UsdUtils::HasSurfaceOutput(MaterialPrim, UnrealIdentifiers::MaterialXRenderContext)
+										  || UsdUtils::HasVolumeOutput(MaterialPrim, UnrealIdentifiers::MaterialXRenderContext)
+										  || UsdUtils::HasDisplacementOutput(MaterialPrim, UnrealIdentifiers::MaterialXRenderContext);
+			if (!bMaterialXOutput)
+			{
+				continue;
+			}
+
+			UInterchangeUsdTranslatorSettings* Settings = UsdContext.GetTranslatorSettings();
+			if (!Settings)
+			{
+				continue;
+			}
+
+			// Check if we have a handler capable of parsing MaterialX
+			// This is not a perfect check, but it should hopefully be good enough for now
+			bool bMaterialXHandler = false;
+			const TArray<FSchemaHandlerEntry>* HandlerEntries = &FSchemaHandlerRegistry::RegisteredHandlerEntries;
+			if (Settings && Settings->CustomHandlerEntries.Num() > 0)
+			{
+				HandlerEntries = &Settings->CustomHandlerEntries;
+			}
+			if (HandlerEntries)
+			{
+				for (const FSchemaHandlerEntry& Entry : *HandlerEntries)
+				{
+					const static FString MtlxString = *UnrealIdentifiers::MaterialXRenderContext.ToString();
+					if (Entry.bEnabled && Entry.DefaultRenderContexts.Contains(MtlxString))
+					{
+						bMaterialXHandler = true;
+					}
+				}
+			}
+			if (!bMaterialXHandler)
+			{
+				continue;
+			}
+
+			if (UInterchangeUSDTranslator* CurrentTranslator = UsdContext.GetTranslator())
+			{
+				FTraversalInfo TraversalInfo;
+				if (TOptional<FHandlerAccumulatedInfo> AccumulatedInfoForPrim = CurrentTranslator->TranslatePrim(MaterialPrim, TraversalInfo))
+				{
+					if (UInterchangeShaderGraphNode* MaterialNode = AccumulatedInfoForPrim->GetAssetNodeOfClass<UInterchangeShaderGraphNode>())
+					{
+						return MaterialNode;
+					}
+				}
+			}
+		}
+
+		return nullptr;
 	}
 
 	TSet<UInterchangeVolumeNode*> CreateVolumeNodes(
@@ -461,72 +543,19 @@ namespace UE::VolVolumeSchemaHandler::Private
 			}
 		}
 
-		// In case of MaterialX context, the volume material will be created from a shader graph
-		UInterchangeUsdTranslatorSettings* TranslatorSettings = UsdContext.GetTranslatorSettings();
-		if (TranslatorSettings && (TranslatorSettings->RenderContext == UnrealIdentifiers::MaterialXRenderContext))
+		// If we have a material with a MaterialX output and a MaterialX handler is enabled, then let's assume we'll end up parsing
+		// this material as a MaterialX shader graph and return that
+		if (UInterchangeShaderGraphNode* ShaderGraphMaterial = TryCreatingVolumetricShaderGraphNode(Prim, UsdContext))
 		{
-			const bool bProvideMaterialIndices = false;
-			UsdUtils::FUsdPrimMaterialAssignmentInfo Assignments = UsdUtils::GetPrimMaterialAssignments(
-				Prim,
-				UsdUtils::GetDefaultTimeCode(),
-				bProvideMaterialIndices,
-				UsdContext.CachedMeshConversionOptions.RenderContext,
-				UsdContext.CachedMeshConversionOptions.MaterialPurpose
-			);
-
-			for (const UsdUtils::FUsdPrimMaterialSlot& Slot : Assignments.Slots)
-			{
-				FString SlotName = Slot.MaterialSource;
-
-				if (Slot.AssignmentType != UsdUtils::EPrimAssignmentType::MaterialPrim)
-				{
-					continue;
-				}
-
-				// MaterialSource here is the material prim path
-				UE::FUsdPrim MaterialPrim = UsdContext.GetUsdStage().GetPrimAtPath(UE::FSdfPath{ *Slot.MaterialSource });
-
-				// Go through a prototype in case this material is inside an instance proxy, as this needs to match up with
-				// the polygon group name we're going to add to our mesh description.
-				UE::FUsdPrim MaterialPrototypePrim = UsdUtils::GetPrototypePrim(MaterialPrim);
-				if (MaterialPrototypePrim != MaterialPrim)
-				{
-					SlotName = MaterialPrototypePrim.GetPrimPath().GetString();
-				}
-
-				if (UInterchangeUSDTranslator* CurrentTranslator = UsdContext.GetTranslator())
-				{
-					FTraversalInfo TraversalInfo;
-					if (TOptional<FHandlerAccumulatedInfo> AccumulatedInfoForPrim = CurrentTranslator->TranslatePrim(MaterialPrototypePrim, TraversalInfo))
-					{
-						// The material node types don't share a base class...
-						UInterchangeBaseNode* MaterialNode = AccumulatedInfoForPrim->GetAssetNodeOfClass<UInterchangeBaseNode>();
-
-						OutMaterialInstanceUid = MaterialNode->GetUniqueID();
-
-						if (Slot.bMeshIsDoubleSided)
-						{
-							if (UInterchangeBaseNode* TwoSidedMaterial = GetOrCreateTwoSidedMaterial(MaterialNode, *UsdContext.GetNodeContainer()))
-							{
-								OutMaterialInstanceUid = TwoSidedMaterial->GetUniqueID();
-							}
-						}
-					}
-				}
-
-				if (!OutMaterialInstanceUid.IsEmpty())
-				{
-					break;
-				}
-			}
-
-			if (!OutMaterialInstanceUid.IsEmpty())
-			{
-				return VolumeNodes;
-			}
+			OutMaterialInstanceUid = ShaderGraphMaterial->GetUniqueID();
+			return VolumeNodes;
 		}
+
 		// Setup a new material instance node for this volume, which will be used by the Heterogeneous Volume Actor we'll also
 		// spawn for this volume prim.
+		//
+		// Note that this is slightly different from other material handling because in here we need a material *instance*, even if
+		// we'se using Unreal materials, so we don't use our regular SetSlotMaterialDependencies() call
 		//
 		// Note that there's only one material slot per actor, but that we really do need some kind of material to be put in there,
 		// so that we can at least assign our SVTs somewhere.

@@ -7,6 +7,7 @@
 #include "InterchangeUsdContext.h"
 #include "InterchangeUsdTranslator.h"
 #include "SchemaHandlers/SchemaHandler.h"
+#include "SchemaHandlers/SchemaHandlerEntry.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "USDErrorUtils.h"
 #include "USDNaniteAssemblyUtils.h"

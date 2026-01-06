@@ -4,6 +4,7 @@
 
 #include "SchemaHandlers/HandlerAccumulatedInfo.h"
 #include "SchemaHandlers/SchemaHandler.h"
+#include "SchemaHandlers/SchemaHandlerRegistry.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "UnrealUSDWrapper.h"
 #include "Usd/InterchangeUsdDefinitions.h"
@@ -235,7 +236,7 @@ TOptional<UE::Interchange::USD::FHandlerAccumulatedInfo> UInterchangeUSDTranslat
 
 		for (const TSharedRef<FSchemaHandler>& Handler : ImplPtr->SchemaHandlers)
 		{
-			if (Handler->CanHandlePrim(Prim, *UsdContext))
+			if (Handler->IsEnabled() && Handler->CanHandlePrim(Prim, *UsdContext))
 			{
 				Handler->OnTranslate(Prim, TraversalInfo, AccumulatedInfo, *UsdContext);
 			}
@@ -406,14 +407,20 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 	Context->USDZFilePath = USDZFilePath;
 	Context->DecompressedUSDZRoot = DecompressedUSDZRoot;
 
-	// Generate handlers for the translation
 	Impl = MakeUnique<UE::InterchangeUsdTranslator::Private::UInterchangeUSDTranslatorImpl>();
 	UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
 	if (!ImplPtr)
 	{
 		return false;
 	}
-	ImplPtr->SchemaHandlers = FSchemaHandlerRegistry::GenerateHandlers();
+
+	// Generate handlers for the translation
+	const TArray<FSchemaHandlerEntry>* HandlerEntries = &FSchemaHandlerRegistry::RegisteredHandlerEntries;
+	if (Settings && Settings->CustomHandlerEntries.Num() > 0)
+	{
+		HandlerEntries = &Settings->CustomHandlerEntries;
+	}
+	ImplPtr->SchemaHandlers = FSchemaHandlerRegistry::GenerateHandlers(HandlerEntries);
 
 	// Build info cache now that everything is setup
 	Context->SetupInterchangeInfoCache();
@@ -520,7 +527,10 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeUSDTranslator::GetMeshP
 	{
 		for (const TSharedRef<FSchemaHandler>& Handler : ImplPtr->SchemaHandlers)
 		{
-			Handler->OnGetMeshPayloadData(PayloadKey, PayloadAttributes, *UsdContext, Result);
+			if (Handler->IsEnabled())
+			{
+				Handler->OnGetMeshPayloadData(PayloadKey, PayloadAttributes, *UsdContext, Result);
+			}
 		}
 	}
 #endif	  // USE_USD_SDK
@@ -546,7 +556,10 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 	{
 		for (const TSharedRef<FSchemaHandler>& Handler : ImplPtr->SchemaHandlers)
 		{
-			Handler->OnGetTexturePayloadData(PayloadKey, AlternateTexturePath, *UsdContext, Result);
+			if (Handler->IsEnabled())
+			{
+				Handler->OnGetTexturePayloadData(PayloadKey, AlternateTexturePath, *UsdContext, Result);
+			}
 		}
 	}
 #endif	  // USE_USD_SDK
@@ -572,7 +585,10 @@ TOptional<UE::Interchange::FImportBlockedImage> UInterchangeUSDTranslator::GetBl
 	{
 		for (const TSharedRef<FSchemaHandler>& Handler : ImplPtr->SchemaHandlers)
 		{
-			Handler->OnGetBlockedTexturePayloadData(PayloadKey, AlternateTexturePath, *UsdContext, Result);
+			if (Handler->IsEnabled())
+			{
+				Handler->OnGetBlockedTexturePayloadData(PayloadKey, AlternateTexturePath, *UsdContext, Result);
+			}
 		}
 	}
 #endif	  // USE_USD_SDK
@@ -597,7 +613,10 @@ TArray<UE::Interchange::FAnimationPayloadData> UInterchangeUSDTranslator::GetAni
 	{
 		for (const TSharedRef<FSchemaHandler>& Handler : ImplPtr->SchemaHandlers)
 		{
-			Handler->OnGetAnimationPayloadData(PayloadQueries, *UsdContext, Result);
+			if (Handler->IsEnabled())
+			{
+				Handler->OnGetAnimationPayloadData(PayloadQueries, *UsdContext, Result);
+			}
 		}
 	}
 #endif	  // USE_USD_SDK
@@ -620,7 +639,10 @@ TOptional<UE::Interchange::FVolumePayloadData> UInterchangeUSDTranslator::GetVol
 	{
 		for (const TSharedRef<FSchemaHandler>& Handler : ImplPtr->SchemaHandlers)
 		{
-			Handler->OnGetVolumePayloadData(PayloadKey, *UsdContext, Result);
+			if (Handler->IsEnabled())
+			{
+				Handler->OnGetVolumePayloadData(PayloadKey, *UsdContext, Result);
+			}
 		}
 	}
 #endif	  // USE_USD_SDK
@@ -643,7 +665,10 @@ TOptional<UE::Interchange::FGroomPayloadData> UInterchangeUSDTranslator::GetGroo
 	{
 		for (const TSharedRef<FSchemaHandler>& Handler : ImplPtr->SchemaHandlers)
 		{
-			Handler->OnGetGroomPayloadData(PayloadKey, *UsdContext, Result);
+			if (Handler->IsEnabled())
+			{
+				Handler->OnGetGroomPayloadData(PayloadKey, *UsdContext, Result);
+			}
 		}
 	}
 #endif	  // USE_USD_SDK
@@ -666,7 +691,10 @@ TOptional<UE::Interchange::FInterchangeAudioPayloadData> UInterchangeUSDTranslat
 	{
 		for (const TSharedRef<FSchemaHandler>& Handler : ImplPtr->SchemaHandlers)
 		{
-			Handler->OnGetAudioPayloadData(PayloadKey, *UsdContext, Result);
+			if (Handler->IsEnabled())
+			{
+				Handler->OnGetAudioPayloadData(PayloadKey, *UsdContext, Result);
+			}
 		}
 	}
 #endif	  // USE_USD_SDK

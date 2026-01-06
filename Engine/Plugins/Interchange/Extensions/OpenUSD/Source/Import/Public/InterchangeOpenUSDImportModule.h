@@ -19,6 +19,6 @@ public:
 #if USE_USD_SDK
 private:
 	FDelegateHandle PostEngineInitHandle;
-	TArray<UE::Interchange::USD::FSchemaHandlerIdentifier> RegisteredHandlers;
+	TArray<FString> RegisteredHandlers;
 #endif	  // USE_USD_SDK
 };

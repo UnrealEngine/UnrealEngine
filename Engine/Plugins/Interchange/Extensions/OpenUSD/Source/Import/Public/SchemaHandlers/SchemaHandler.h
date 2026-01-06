@@ -9,6 +9,7 @@
 #include "Texture/InterchangeBlockedTexturePayloadData.h"
 #include "Texture/InterchangeTexturePayloadData.h"
 
+#include "SchemaHandlers/SchemaHandlerEntry.h"
 #include "UsdWrappers/UsdPrim.h"
 
 #include "Containers/AnsiString.h"
@@ -48,8 +49,6 @@ namespace UE
 
 namespace UE::Interchange::USD
 {
-	using FSchemaHandlerIdentifier = int32;
-
 	/**
 	 * Class that can be used to encapsulate the translation of prims of a certain type into Interchange nodes.
 	 *
@@ -63,15 +62,21 @@ namespace UE::Interchange::USD
 	 * accumulated Interchange nodes created for that prim.
 	 *
 	 * Whenever you don't want your handler to be invoked anymore (e.g. when your module is being shut down) you can unregister
-	 * your handler with FSchemaHandlerRegistry::Unregister(), passing the identifier that you received when calling Register().
+	 * your handler with FSchemaHandlerRegistry::Unregister(), passing the handler name
 	 */
 	class FSchemaHandler
 	{
 	public:
 		UE_API virtual ~FSchemaHandler();
 
-		/** Returns the name of this handler. This serves no practical purpose other than to help identifying and manipulating registered handlers */
+		/** Returns the name of this handler, which must be unique between all registered handlers */
 		virtual const FString& GetHandlerName() const = 0;
+
+		/** Gets whether this handler is enabled for this translation or not */
+		UE_API virtual bool IsEnabled() const;
+
+		/** Sets whether this handler is enabled for this translation or not */
+		UE_API virtual void SetEnabled(bool bEnabled);
 
 		/**
 		 * Returns the schema name of the prim type to which this handler applies ("Mesh", or "Material, or "Xform", etc.).
@@ -176,85 +181,11 @@ namespace UE::Interchange::USD
 			UInterchangeUsdContext& UsdContext,
 			TOptional<UE::Interchange::FInterchangeAudioPayloadData>& InOutPayloadData
 		);
+
+	protected:
+		bool bEnabled = true;
 	};
-
-	/** Main lambda invoked when spawning an FSchemaHandler */
-	using FSchemaHandlerGenerator = TFunction<TSharedRef<FSchemaHandler>()>;
-
-	/**
-	 * Represents a registered schema handler of a particular type.
-	 *
-	 * This class is used instead of directly tracking FSchemaHandlerGenerators in order to allow programmatically inspecting
-	 * and manipulating the registered handlers.
-	 */
-	class FSchemaHandlerEntry
-	{
-	public:
-		UE_API FSchemaHandlerEntry(const FString& HandlerName, const FString& SchemaName, FSchemaHandlerGenerator HandlerGenerator);
-
-		UE_API FSchemaHandlerIdentifier GetIdentifier() const;
-		UE_API const FString& GetHandlerName() const;
-		UE_API const FString& GetTargetSchemaName() const;
-		UE_API FSchemaHandlerGenerator GetHandlerGenerator() const;
-
-	private:
-		FSchemaHandlerIdentifier Identifier;
-		FString HandlerName;
-		FString SchemaName;
-		FSchemaHandlerGenerator HandlerGenerator;
-	};
-
-	/**
-	 * Static storage of all registered FSchemaHandlers.
-	 */
-	class FSchemaHandlerRegistry
-	{
-	public:
-		/**
-		 * Variable that stores the actual registered schema handlers.
-		 * This is intentionally exposed so as to allow free insertion/reorder/removal of registered handlers.
-		 */
-		static UE_API TArray<FSchemaHandlerEntry> RegisteredHandlerEntries;
-
-	public:
-		/**
-		 * Registers a schema handler of a particular type, so that it is invoked when translating USD files.
-		 * Usage:
-		 *     FSchemaHandlerIdentifier Id = FSchemaHandlerRegistry::Register<FImageableSchemaHandler>();
-		 */
-		template<typename SchemaHandlerType>
-		static FSchemaHandlerIdentifier Register()
-		{
-			SchemaHandlerType TempHandler{};
-
-			const FString& HandlerName = TempHandler.GetHandlerName();
-			const FString& SchemaName = TempHandler.GetTargetSchemaName();
-			FSchemaHandlerGenerator SpawnerFunc = []()
-			{
-				TSharedRef<FSchemaHandler> Result = MakeShared<SchemaHandlerType>();
-				return Result;
-			};
-
-			FSchemaHandlerEntry NewEntry{HandlerName, SchemaName, SpawnerFunc};
-			RegisteredHandlerEntries.Add(NewEntry);
-			return NewEntry.GetIdentifier();
-		}
-
-		/**
-		 * Unregisters a schema handler, so that it will no longer be invoked when translating USD files.
-		 */
-		static UE_API bool Unregister(FSchemaHandlerIdentifier Identifier);
-
-		/**
-		 * Spawns an instance of each entry in RegisteredHandlerEntries, in order.
-		 *
-		 * Before translation, the UInterchangeUSDTranslator calls this function and retains those same spawned handlers 
-		 * throughout the entire import process, so they are allowed to keep internal state between translation and 
-		 * payload retrieval
-		 */
-		static UE_API TArray<TSharedRef<FSchemaHandler>> GenerateHandlers();
-	};
-}
+}	 // namespace UE::Interchange::USD
 
 #undef UE_API
 

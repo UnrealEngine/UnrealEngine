@@ -2,6 +2,7 @@
 
 #include "InterchangeUsdTranslatorSettingsCustomization.h"
 
+#include "InterchangeUsdHandlerOrderWindow.h"
 #include "InterchangeUsdTranslator.h"
 #include "UnrealUSDWrapper.h"
 #include "USDMaterialUtils.h"
@@ -15,6 +16,7 @@
 #include "Styling/AppStyle.h"
 #include "UObject/Object.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 
 #define LOCTEXT_NAMESPACE "InterchangeUsdTranslatorSettingsCustomization"
@@ -50,79 +52,46 @@ void FInterchangeUsdTranslatorSettingsCustomization::CustomizeDetails(IDetailLay
 
 	IDetailCategoryBuilder& CatBuilder = DetailLayoutBuilder.EditCategory(TEXT("USD Translator"));
 
-	if (TSharedPtr<IPropertyHandle> RenderContextProperty = DetailLayoutBuilder.GetProperty(
-			GET_MEMBER_NAME_CHECKED(UInterchangeUsdTranslatorSettings, RenderContext)
+	if (TSharedPtr<IPropertyHandle> CustomHandlerProperty = DetailLayoutBuilder.GetProperty(
+			GET_MEMBER_NAME_CHECKED(UInterchangeUsdTranslatorSettings, CustomHandlerEntries)
 		))
 	{
-		DetailLayoutBuilder.HideProperty(RenderContextProperty);
+		DetailLayoutBuilder.HideProperty(CustomHandlerProperty);
 
-		// clang-format off
-		CatBuilder.AddCustomRow(FText::FromString(TEXT("RenderContextCustomization")))
-		.NameContent()
-		[
-			SNew(STextBlock)
-			.Text(FText::FromString(TEXT("Render Context")))
-			.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-			.ToolTipText(RenderContextProperty->GetToolTipText())
-		]
-		.ValueContent()
+		UInterchangeUsdTranslatorSettings* Settings = CurrentOptions;
+
+		CatBuilder.AddCustomRow(FText::FromString(TEXT("ConfigureHandlersButton")))
+		.WholeRowContent()
 		[
 			SNew(SBox)
-				.VAlign(VAlign_Center)
-				[
-					SNew(SComboBox<TSharedPtr<FString>>)
-						.OptionsSource(&RenderContextComboBoxItems)
-						.OnComboBoxOpening_Lambda([this]()
-						{
-							// We used to pull these from UsdUnreal::MaterialUtils::GetRegisteredRenderContexts(), but these are
-							// hard-coded for Interchange because that list may contain render contexts added in through the
-							// legacy USD render context registry, which we don't necessarily support on Interchange just yet (e.g. "mdl")
-							RenderContextComboBoxItems = {
-								MakeShared<FString>(TEXT("mtlx")),
-								MakeShared<FString>(TEXT("universal")),
-								MakeShared<FString>(TEXT("unreal")),
-							};
-						})
-						.OnGenerateWidget_Lambda([&](TSharedPtr<FString> Option)
-						{
-							TSharedPtr<SWidget> Widget = SNullWidget::NullWidget;
-							if (Option)
-							{
-								Widget = SNew(STextBlock)
-									.Text(FText::FromString(*Option))
-									.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"));
-							}
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Center)
+			.Padding(5.0f)
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.Text(LOCTEXT("EditSchemaHandlerButton", "Configure schema handlers"))
+				.OnClicked_Lambda([Settings, CustomHandlerProperty]()
+				{
+					FScopedTransaction Transaction(LOCTEXT("CustomHandlerTransaction", "Edit Custom Handlers"));
+					CustomHandlerProperty->NotifyPreChange();
 
-							return Widget.ToSharedRef();
-						})
-						.OnSelectionChanged_Lambda([this, RenderContextProperty](TSharedPtr<FString> ChosenOption, ESelectInfo::Type SelectInfo)
-						{
-							if (CurrentOptions && ChosenOption)
-							{
-								FScopedTransaction Transaction(LOCTEXT("RenderContextTransaction", "Edit Render Context"));
-								RenderContextProperty->NotifyPreChange();
-								{
-									CurrentOptions->RenderContext = **ChosenOption;
-								}
-								RenderContextProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
-								RenderContextProperty->NotifyFinishedChangingProperties();
-							}
+					bool bNeedNewTranslation = SInterchangeUsdHandlerOrderWindow::ShowWindow(Settings);
 
-						})
-						[
-							SNew(STextBlock)
-							.Text_Lambda([this]() -> FText
-							{
-								if (CurrentOptions)
-								{
-									return FText::FromString(CurrentOptions->RenderContext.ToString());
-								}
+					if (bNeedNewTranslation)
+					{
+						// These events are important as they're the thing that eventually causes
+						// SInterchangeTranslatorSettingsDialog to trigger OnTranslatorSettingsDialogClosed, and
+						// ultimately cause the code in SInterchangePipelineConfigurationDialog::OnEditTranslatorSettings()
+						// to trigger a new translation of the source file with the new translator (and schema handler)
+						// settings when bTranslatorSettingsChanged is true
+						CustomHandlerProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
+						CustomHandlerProperty->NotifyFinishedChangingProperties();
+					}
 
-								return FText::GetEmpty();
-							})
-							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-						]
-				]
+					return FReply::Handled();
+				})
+			]
 		];
 	}
 

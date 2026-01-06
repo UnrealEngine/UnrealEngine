@@ -7,24 +7,23 @@
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/HandlerAccumulatedInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
-#include "USDLog.h"
-#include "UsdWrappers/SdfPath.h"
 
-#include "InterchangeSceneNode.h"
-#include "Nodes/InterchangeBaseNodeContainer.h"
-
-namespace UE::USDSchemaHandler::Private
-{
-	// 0 means invalid/unused
-	static UE::Interchange::USD::FSchemaHandlerIdentifier LastUsedIdentifier = 0;
-}
+#define LOCTEXT_NAMESPACE "UsdSchemaHandler"
 
 namespace UE::Interchange::USD
 {
-	TArray<FSchemaHandlerEntry> FSchemaHandlerRegistry::RegisteredHandlerEntries;
-
 	FSchemaHandler::~FSchemaHandler()
 	{
+	}
+
+	bool FSchemaHandler::IsEnabled() const
+	{
+		return bEnabled;
+	}
+
+	void FSchemaHandler::SetEnabled(bool bInEnabled)
+	{
+		bEnabled = bInEnabled;
 	}
 
 	const FString& FSchemaHandler::GetTargetSchemaName() const
@@ -143,60 +142,8 @@ namespace UE::Interchange::USD
 
 		return false;
 	}
-
-	FSchemaHandlerEntry::FSchemaHandlerEntry(const FString& InHandlerName, const FString& InSchemaName, FSchemaHandlerGenerator InHandlerGenerator)
-		: Identifier(++UE::USDSchemaHandler::Private::LastUsedIdentifier)
-		, HandlerName(InHandlerName)
-		, SchemaName(InSchemaName)
-		, HandlerGenerator(InHandlerGenerator)
-	{
-	}
-
-	FSchemaHandlerIdentifier FSchemaHandlerEntry::GetIdentifier() const
-	{
-		return Identifier;
-	}
-
-	const FString& FSchemaHandlerEntry::GetHandlerName() const
-	{
-		return HandlerName;
-	}
-
-	const FString& FSchemaHandlerEntry::GetTargetSchemaName() const
-	{
-		return SchemaName;
-	}
-
-	FSchemaHandlerGenerator FSchemaHandlerEntry::GetHandlerGenerator() const
-	{
-		return HandlerGenerator;
-	}
-
-	bool FSchemaHandlerRegistry::Unregister(FSchemaHandlerIdentifier Identifier)
-	{
-		uint64 NumRemoved = RegisteredHandlerEntries.RemoveAll(
-			[Identifier](const FSchemaHandlerEntry& Rec)
-			{
-				return Rec.GetIdentifier() == Identifier;
-			}
-		);
-		return NumRemoved > 0;
-	}
-
-	TArray<TSharedRef<FSchemaHandler>> FSchemaHandlerRegistry::GenerateHandlers()
-	{
-		TArray<TSharedRef<FSchemaHandler>> Result;
-		Result.Reserve(RegisteredHandlerEntries.Num());
-
-		for (const FSchemaHandlerEntry& Entry : RegisteredHandlerEntries)
-		{
-			FSchemaHandlerGenerator Generator = Entry.GetHandlerGenerator();
-			TSharedRef<FSchemaHandler> NewHandler = Generator();
-			Result.Add(NewHandler);
-		}
-
-		return Result;
-	};
 }	 // namespace UE::Interchange::USD
+
+#undef LOCTEXT_NAMESPACE
 
 #endif	  // USE_USD_SDK

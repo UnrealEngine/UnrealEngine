@@ -13,15 +13,11 @@
 #include "USDConversionUtils.h"
 #include "USDShadeConversion.h"
 #include "UsdWrappers/UsdPrim.h"
-#include "UsdWrappers/UsdStage.h"
 
 #include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMaterialReferenceNode.h"
-#include "InterchangeSceneNode.h"
 #include "InterchangeShaderGraphNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
-
-#include "UDIMUtilities.h"
 
 namespace UE::Interchange::USD
 {
@@ -31,28 +27,10 @@ namespace UE::Interchange::USD
 		return HandlerName;
 	}
 
-	const FString& FUnrealMaterialSchemaHandler::GetTargetSchemaName() const
+	const TArray<FString>& FUnrealMaterialSchemaHandler::GetDefaultRenderContexts() const
 	{
-		const static FString SchemaName = TEXT("Material");
-		return SchemaName;
-	}
-
-	bool FUnrealMaterialSchemaHandler::CanHandlePrim(const UE::FUsdPrim& Prim, const UInterchangeUsdContext& UsdContext) const
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FUnrealMaterialSchemaHandler::CanHandlePrim)
-
-		if (!Prim.IsA(TEXT("Material")))
-		{
-			return false;
-		}
-
-		UInterchangeUsdTranslatorSettings* Settings = UsdContext.GetTranslatorSettings();
-		if (!Settings || Settings->RenderContext != UnrealIdentifiers::UnrealRenderContext)
-		{
-			return false;
-		}
-
-		return UsdUtils::HasSurfaceOutput(Prim, UnrealIdentifiers::UnrealRenderContext);
+		const static TArray<FString> RenderContexts{*UnrealIdentifiers::UnrealRenderContext.ToString()};
+		return RenderContexts;
 	}
 
 	bool FUnrealMaterialSchemaHandler::OnTranslate(
@@ -68,6 +46,25 @@ namespace UE::Interchange::USD
 		if (!NodeContainer)
 		{
 			return {};
+		}
+
+		// For the material schema handlers, we only touch the asset if no other handler has produced a material node yet.
+		// This helps manage the separate material handlers per render context, without having them partially overwrite the
+		// node with render-context-specific data over and over
+		const static TSet<UClass*> MaterialLikeClasses = {
+			UInterchangeMaterialInstanceNode::StaticClass(),
+			UInterchangeShaderGraphNode::StaticClass(),
+			UInterchangeMaterialReferenceNode::StaticClass()
+		};
+		for (const UInterchangeBaseNode* AssetNode : AccumulatedInfo.PrimAssetNodes)
+		{
+			for (const UClass* MaterialClass : MaterialLikeClasses)
+			{
+				if (AssetNode->IsA(MaterialClass))
+				{
+					return false;
+				}
+			}
 		}
 
 		const FString PrimPath = UsdUtils::GetPrototypePrimPath(Prim).GetString();

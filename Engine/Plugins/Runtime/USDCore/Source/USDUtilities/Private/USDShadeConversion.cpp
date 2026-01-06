@@ -3492,6 +3492,33 @@ bool UsdUtils::HasSurfaceOutput(const pxr::UsdPrim& MaterialPrim, const FName& R
 	return static_cast<bool>(MaterialOutput);
 }
 
+bool UsdUtils::HasSurfaceOutput(const pxr::UsdPrim& MaterialPrim, const TArray<FString>& RenderContexts)
+{
+	if (!MaterialPrim)
+	{
+		return false;
+	}
+
+	FScopedUsdAllocs UsdAllocs;
+
+	pxr::UsdShadeMaterial ShadeMaterial{MaterialPrim};
+	if (!ShadeMaterial)
+	{
+		return false;
+	}
+
+	for (const FString& RenderContext : RenderContexts)
+	{
+		pxr::UsdShadeOutput MaterialOutput = ShadeMaterial.GetSurfaceOutput(UnrealToUsd::ConvertToken(*RenderContext).Get());
+		if (MaterialOutput)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 bool UsdUtils::HasDisplacementOutput(const pxr::UsdPrim& MaterialPrim, const FName& RenderContext)
 {
 	if (!MaterialPrim)
@@ -3511,6 +3538,33 @@ bool UsdUtils::HasDisplacementOutput(const pxr::UsdPrim& MaterialPrim, const FNa
 	return static_cast<bool>(MaterialOutput);
 }
 
+bool UsdUtils::HasDisplacementOutput(const pxr::UsdPrim& MaterialPrim, const TArray<FString>& RenderContexts)
+{
+	if (!MaterialPrim)
+	{
+		return false;
+	}
+
+	FScopedUsdAllocs UsdAllocs;
+
+	pxr::UsdShadeMaterial ShadeMaterial{MaterialPrim};
+	if (!ShadeMaterial)
+	{
+		return false;
+	}
+
+	for (const FString& RenderContext : RenderContexts)
+	{
+		pxr::UsdShadeOutput MaterialOutput = ShadeMaterial.GetDisplacementOutput(UnrealToUsd::ConvertToken(*RenderContext).Get());
+		if (MaterialOutput)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 bool UsdUtils::HasVolumeOutput(const pxr::UsdPrim& MaterialPrim, const FName& RenderContext)
 {
 	if (!MaterialPrim)
@@ -3528,6 +3582,33 @@ bool UsdUtils::HasVolumeOutput(const pxr::UsdPrim& MaterialPrim, const FName& Re
 
 	pxr::UsdShadeOutput MaterialOutput = ShadeMaterial.GetVolumeOutput(UnrealToUsd::ConvertToken(*RenderContext.ToString()).Get());
 	return static_cast<bool>(MaterialOutput);
+}
+
+bool UsdUtils::HasVolumeOutput(const pxr::UsdPrim& MaterialPrim, const TArray<FString>& RenderContexts)
+{
+	if (!MaterialPrim)
+	{
+		return false;
+	}
+
+	FScopedUsdAllocs UsdAllocs;
+
+	pxr::UsdShadeMaterial ShadeMaterial{MaterialPrim};
+	if (!ShadeMaterial)
+	{
+		return false;
+	}
+
+	for (const FString& RenderContext : RenderContexts)
+	{
+		pxr::UsdShadeOutput MaterialOutput = ShadeMaterial.GetVolumeOutput(UnrealToUsd::ConvertToken(*RenderContext).Get());
+		if (MaterialOutput)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 bool UsdUtils::IsMaterialTranslucent(const pxr::UsdShadeMaterial& UsdShadeMaterial)

@@ -325,10 +325,12 @@ namespace UE::Interchange::USD
 		return HandlerName;
 	}
 
-	const FString& FUniversalMaterialSchemaHandler::GetTargetSchemaName() const
+	const TArray<FString>& FUniversalMaterialSchemaHandler::GetDefaultRenderContexts() const
 	{
-		const static FString SchemaName = TEXT("Material");
-		return SchemaName;
+		// The empty string corresponds to the 'universal' render context. When displaying on the UI, we'll swap this empty
+		// string to/from the actual 'universal' string
+		const static TArray<FString> RenderContexts{TEXT("")};
+		return RenderContexts;
 	}
 
 	TOptional<bool> FUniversalMaterialSchemaHandler::CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
@@ -358,10 +360,9 @@ namespace UE::Interchange::USD
 			return {};
 		}
 
-		// This handler works slightly differently: We'll only emit an asset node if we've found no other material-like asset node
-		// already produced for this prim. The idea is to act as a fallback material handler
-		//
-		// TODO: Add common base class to all material-like nodes?
+		// For the material schema handlers, we only touch the asset if no other handler has produced a material node yet.
+		// This helps manage the separate material handlers per render context, without having them partially overwrite the
+		// node with render-context-specific data over and over
 		const static TSet<UClass*> MaterialLikeClasses = {
 			UInterchangeMaterialInstanceNode::StaticClass(),
 			UInterchangeShaderGraphNode::StaticClass(),

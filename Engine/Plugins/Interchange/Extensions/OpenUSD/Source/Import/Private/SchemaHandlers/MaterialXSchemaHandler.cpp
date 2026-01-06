@@ -18,6 +18,7 @@
 
 #include "InterchangeManager.h"
 #include "InterchangeMaterialInstanceNode.h"
+#include "InterchangeMaterialReferenceNode.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeShaderGraphNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
@@ -76,9 +77,6 @@ namespace UE::MaterialXSchemaHandler::Private
 		TRACE_CPUPROFILER_EVENT_SCOPE(AddMaterialXShaderGraph)
 
 #if WITH_EDITOR
-		FName RenderContext = UsdContext.GetTranslatorSettings() ? UsdContext.GetTranslatorSettings()->RenderContext
-																  : UnrealIdentifiers::UnrealRenderContext;
-
 		TArray<FString> FilePaths = UsdUtils::GetMaterialXFilePaths(Prim);
 		for (const FString& File : FilePaths)
 		{
@@ -106,7 +104,7 @@ namespace UE::MaterialXSchemaHandler::Private
 
 		// Conditionally enable the shader graph for the time being as it crashes on Linux cause of a probable double free
 #if ENABLE_USD_MATERIALX
-		FUsdMaterialXShaderGraph ShaderGraph(Prim, *RenderContext.ToString());
+		FUsdMaterialXShaderGraph ShaderGraph(Prim, *UnrealIdentifiers::MaterialXRenderContext.ToString());
 		GeomPropValues = ShaderGraph.GetGeomPropValueNames();
 		if (MaterialX::DocumentPtr Document = ShaderGraph.GetDocument())
 		{
@@ -128,10 +126,10 @@ namespace UE::Interchange::USD
 		return HandlerName;
 	}
 
-	const FString& FMaterialXSchemaHandler::GetTargetSchemaName() const
+	const TArray<FString>& FMaterialXSchemaHandler::GetDefaultRenderContexts() const
 	{
-		const static FString SchemaName = TEXT("Material");
-		return SchemaName;
+		const static TArray<FString> RenderContexts{UnrealIdentifiers::MaterialXRenderContext.ToString()};
+		return RenderContexts;
 	}
 
 	bool FMaterialXSchemaHandler::CanHandlePrim(const UE::FUsdPrim& Prim, const UInterchangeUsdContext& UsdContext) const
@@ -139,25 +137,15 @@ namespace UE::Interchange::USD
 		TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialXSchemaHandler::CanHandlePrim)
 
 #if WITH_EDITOR && ENABLE_USD_MATERIALX
-		if (!Prim.IsA(TEXT("Material")))
+		if (!Prim.IsA(*GetTargetSchemaName()))
 		{
 			return false;
 		}
 
-		UInterchangeUsdTranslatorSettings* Settings = UsdContext.GetTranslatorSettings();
-		if (!Settings)
-		{
-			return false;
-		}
-
-		if (Settings->RenderContext != UnrealIdentifiers::MaterialXRenderContext)
-		{
-			return false;
-		}
-
-		return UsdUtils::HasSurfaceOutput(Prim, UnrealIdentifiers::MaterialXRenderContext)
-			   || UsdUtils::HasVolumeOutput(Prim, UnrealIdentifiers::MaterialXRenderContext)
-			   || UsdUtils::HasDisplacementOutput(Prim, UnrealIdentifiers::MaterialXRenderContext);
+		const TArray<FString>& RenderContexts = GetDefaultRenderContexts();
+		return UsdUtils::HasSurfaceOutput(Prim, RenderContexts)
+			   || UsdUtils::HasVolumeOutput(Prim, RenderContexts)
+			   || UsdUtils::HasDisplacementOutput(Prim, RenderContexts);
 #else	 // #if WITH_EDITOR && ENABLE_USD_MATERIALX
 		return false;
 #endif
@@ -178,6 +166,25 @@ namespace UE::Interchange::USD
 		if (!NodeContainer)
 		{
 			return {};
+		}
+
+		// For the material schema handlers, we only touch the asset if no other handler has produced a material node yet.
+		// This helps manage the separate material handlers per render context, without having them partially overwrite the
+		// node with render-context-specific data over and over
+		const static TSet<UClass*> MaterialLikeClasses = {
+			UInterchangeMaterialInstanceNode::StaticClass(),
+			UInterchangeShaderGraphNode::StaticClass(),
+			UInterchangeMaterialReferenceNode::StaticClass()
+		};
+		for (const UInterchangeBaseNode* AssetNode : AccumulatedInfo.PrimAssetNodes)
+		{
+			for (const UClass* MaterialClass : MaterialLikeClasses)
+			{
+				if (AssetNode->IsA(MaterialClass))
+				{
+					return false;
+				}
+			}
 		}
 
 		FString MaterialPrimName = Prim.GetName().ToString();

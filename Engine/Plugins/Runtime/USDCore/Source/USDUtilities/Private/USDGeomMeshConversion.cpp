@@ -4221,24 +4221,13 @@ UsdUtils::FUsdPrimMaterialAssignmentInfo UsdUtils::GetPrimMaterialAssignments(
 		return {};
 	};
 
-	auto FetchMaterialByComputingBoundMaterial = [&RenderContext, &MaterialPurpose](const pxr::UsdPrim& UsdPrim) -> TOptional<FString>
+	auto FetchMaterialByComputingBoundMaterial = [&MaterialPurpose](const pxr::UsdPrim& UsdPrim) -> TOptional<FString>
 	{
 		pxr::UsdShadeMaterialBindingAPI BindingAPI(UsdPrim);
 		pxr::UsdShadeMaterial ShadeMaterial = BindingAPI.ComputeBoundMaterial(MaterialPurpose);
 		if (!ShadeMaterial)
 		{
 			return {};
-		}
-
-		if (RenderContext.GetString().c_str() != UnrealIdentifiers::MaterialXRenderContext)
-		{
-			// Ignore this material if UsdToUnreal::ConvertMaterial would as well 
-			// in a MaterialX context we can have any type of material though (surface/displacement/volume)
-			pxr::UsdShadeShader SurfaceShader = ShadeMaterial.ComputeSurfaceSource(RenderContext);
-			if (!SurfaceShader)
-			{
-				return {};
-			}
 		}
 
 		pxr::UsdPrim ShadeMaterialPrim = ShadeMaterial.GetPrim();

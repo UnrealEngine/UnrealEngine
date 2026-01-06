@@ -14,6 +14,7 @@
 #include "SchemaHandlers/NaniteAssemblySchemaHandler.h"
 #include "SchemaHandlers/PointInstancerSchemaHandler.h"
 #include "SchemaHandlers/SchemaHandler.h"
+#include "SchemaHandlers/SchemaHandlerRegistry.h"
 #include "SchemaHandlers/SkeletonSchemaHandler.h"
 #include "SchemaHandlers/SpatialAudioSchemaHandler.h"
 #include "SchemaHandlers/UniversalMaterialSchemaHandler.h"
@@ -207,9 +208,9 @@ void FInterchangeOpenUSDImportModule::ShutdownModule()
 	using namespace UE::Interchange;
 	using namespace UE::Interchange::USD;
 
-	for (FSchemaHandlerIdentifier Id : RegisteredHandlers)
+	for (const FString& Name : RegisteredHandlers)
 	{
-		FSchemaHandlerRegistry::Unregister(Id);
+		FSchemaHandlerRegistry::Unregister(Name);
 	}
 
 	FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);

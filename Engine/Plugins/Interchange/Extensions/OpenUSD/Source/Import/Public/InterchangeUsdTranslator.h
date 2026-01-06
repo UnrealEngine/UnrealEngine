@@ -12,6 +12,7 @@
 #include "Volume/InterchangeVolumePayloadInterface.h"
 
 #include "InterchangeUsdTraversalInfo.h"
+#include "SchemaHandlers/SchemaHandlerEntry.h"
 #include "USDStageOptions.h"
 
 #include "UObject/Object.h"
@@ -61,14 +62,14 @@ class UInterchangeUsdTranslatorSettings : public UInterchangeTranslatorSettings
 	GENERATED_BODY()
 
 public:
-
 	/** Only import geometry prims with these specific purposes from the USD file */
 	UE_DEPRECATED(5.6, "This option is no longer a translator setting and has moved to the InterchangeUSDPipeline")
 	UPROPERTY()
 	int32 GeometryPurpose;
 
 	/** Specifies which set of shaders to use when parsing USD materials, in addition to the universal render context. */
-	UPROPERTY(EditAnywhere, Category = "USD Translator")
+	UE_DEPRECATED(5.6, "This is no longer used: Reorder and enable/disable the registered material schema handlers to control what render contexts are parsed (see the CustomHandlerEntries property).")
+	UPROPERTY()
 	FName RenderContext;
 
 	/** Specifies which material purpose to use when parsing USD material bindings, in addition to the "allPurpose" fallback */
@@ -137,6 +138,20 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category = "USD Translator", meta = (EditCondition = bTranslatePrimMetadata))
 	FString MetadataRegexFilter;
+
+	/**
+	 * Custom array of schema handlers to use for translation.
+	 * When this is empty, the default FSchemaHandlerRegistry::RegisteredHandlerEntries array will be used instead.
+	 *
+	 * It is expected for this array to essentially be a reorder of FSchemaHandlerRegistry::RegisteredHandlerEntries, with additionally
+	 * some modified property values on schema handler entries, if needed (e.g. enabled or custom render contexts).
+	 *
+	 * It is not sufficient to create a new FSchemaHandlerEntry instance from scratch and insert here directly: If you have a custom handler,
+	 * you want to register it on FSchemaHandlerRegistry instead, so as to also get the handler generator function correctly registered.
+	 * At that point, your handler will also be added to FSchemaHandlerRegistry::RegisteredHandlerEntries.
+	 */
+	UPROPERTY(EditAnywhere, Category = "USD Translator|Handlers", AdvancedDisplay)
+	TArray<FSchemaHandlerEntry> CustomHandlerEntries;
 
 public:
 	UInterchangeUsdTranslatorSettings();

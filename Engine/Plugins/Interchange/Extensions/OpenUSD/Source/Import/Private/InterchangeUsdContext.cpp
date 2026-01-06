@@ -278,9 +278,6 @@ void UInterchangeUsdContext::SetupMeshConversionOptions()
 		// really do anything anyway as the module doesn't use IMPLEMENT_MODULE_USD!
 		// Luckily we can get around this here because pxr::TfToken doesn't allocate on its own: At most USD makes a copy of the string, which it
 		// should allocate/deallocate on its own allocator.
-		CachedMeshConversionOptions.RenderContext = Settings->RenderContext == UnrealIdentifiers::UniversalRenderContext
-														? pxr::UsdShadeTokens->universalRenderContext
-														: pxr::TfToken{TCHAR_TO_UTF8(*Settings->RenderContext.ToString())};
 		CachedMeshConversionOptions.MaterialPurpose = Settings->MaterialPurpose.IsNone()
 														  ? pxr::UsdShadeTokens->allPurpose
 														  : pxr::TfToken{TCHAR_TO_UTF8(*Settings->MaterialPurpose.ToString())};

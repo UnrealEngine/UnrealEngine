@@ -4,18 +4,18 @@
 
 #if USE_USD_SDK
 
-#include "SchemaHandler.h"
+#include "SchemaHandlers/MaterialSchemaHandler.h"
 
 #define UE_API INTERCHANGEOPENUSDIMPORT_API
 
 namespace UE::Interchange::USD
 {
-	class FMaterialXSchemaHandler : public FSchemaHandler
+	class FMaterialXSchemaHandler : public FMaterialSchemaHandler
 	{
 	public:
 		UE_API virtual const FString& GetHandlerName() const override;
 
-		UE_API virtual const FString& GetTargetSchemaName() const override;
+		UE_API virtual const TArray<FString>& GetDefaultRenderContexts() const override;
 
 		UE_API virtual bool CanHandlePrim(const UE::FUsdPrim& Prim, const UInterchangeUsdContext& UsdContext) const override;
 

@@ -4,18 +4,18 @@
 
 #if USE_USD_SDK
 
-#include "SchemaHandler.h"
+#include "SchemaHandlers/MaterialSchemaHandler.h"
 
 #define UE_API INTERCHANGEOPENUSDIMPORT_API
 
 namespace UE::Interchange::USD
 {
-	class FUniversalMaterialSchemaHandler : public FSchemaHandler
+	class FUniversalMaterialSchemaHandler : public FMaterialSchemaHandler
 	{
 	public:
 		UE_API virtual const FString& GetHandlerName() const override;
 
-		UE_API virtual const FString& GetTargetSchemaName() const override;
+		UE_API const TArray<FString>& GetDefaultRenderContexts() const override;
 
 		UE_API virtual TOptional<bool> CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const override;
 
