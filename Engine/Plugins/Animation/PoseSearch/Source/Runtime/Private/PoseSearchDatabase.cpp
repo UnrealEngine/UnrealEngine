@@ -1248,6 +1248,9 @@ void UPoseSearchDatabase::SynchronizeWithExternalDependencies(TConstArrayView<UA
 		Modify();
 
 		DatabaseAnimationAssets = NewDatabaseAnimationAssets;
+
+		PostEditChange();
+
 		NotifySynchronizeWithExternalDependencies();
 	}
 }

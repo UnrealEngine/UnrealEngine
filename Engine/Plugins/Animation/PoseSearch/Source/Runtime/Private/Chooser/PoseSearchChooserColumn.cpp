@@ -227,6 +227,11 @@ void FPoseSearchColumn::DeleteRows(TArrayView<int> RowIndices)
 {
 	using namespace UE::PoseSearch;
 
+	if (RowIndices.IsEmpty())
+	{
+		return;
+	}
+
 	check(InternalDatabase);
 	InternalDatabase->Modify();
 	
@@ -241,6 +246,8 @@ void FPoseSearchColumn::DeleteRows(TArrayView<int> RowIndices)
 	{
 		FallbackDatabaseAnimationAsset->AnimAsset = GetReferencedObject(ChooserColumn_SpecialIndex_Fallback);
 	}
+
+	InternalDatabase->PostEditChange();
 
 	InternalDatabase->NotifySynchronizeWithExternalDependencies();
 	CheckConsistency();
