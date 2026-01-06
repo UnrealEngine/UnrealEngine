@@ -221,7 +221,7 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 			UE_LOG(LogPCG, Display, TEXT("\t\t\tType: %s"), *Type.ToString());
 			UE_LOG(LogPCG, Display, TEXT("\t\t\tNum Elements: %s (%s)"), *DataDesc.GetElementCount().ToString(), *UEnum::GetValueAsString(DataDesc.GetElementDimension()));
 
-			if (Type.IsChildOf(FPCGDataTypeInfoTexture2DSingleBase::AsId()) || Type.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
+			if (Type.IsChildOf(FPCGDataTypeInfoBaseTexture2D::AsId()) || Type.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
 			{
 				UE_LOG(LogPCG, Display, TEXT("\t\t\tFormat: %s"), *UEnum::GetValueAsString(DataDesc.GetRenderTargetFormat()));
 				UE_LOG(LogPCG, Display, TEXT("\t\t\tTransform: %s"), *DataDesc.GetTextureTransform().ToString());

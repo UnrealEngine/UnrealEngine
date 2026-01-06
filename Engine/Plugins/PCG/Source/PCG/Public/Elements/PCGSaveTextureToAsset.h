@@ -8,7 +8,7 @@
 
 #include "PCGSaveTextureToAsset.generated.h"
 
-class UPCGTexture2DSingleBaseData;
+class UPCGBaseTextureData;
 class UTexture2D;
 
 /** Save the input texture to a UTexture2D asset (format is always BGRA8). Outputs a soft object path attribute for the saved texture. Editor only. */
@@ -46,7 +46,7 @@ protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
 
 public:
-	TObjectPtr<const UPCGTexture2DSingleBaseData> InputTextureData = nullptr;
+	TObjectPtr<const UPCGBaseTextureData> InputTextureData = nullptr;
 	TObjectPtr<UTexture2D> ExportedTexture = nullptr;
 	uint8* RawReadbackData = nullptr;
 	int32 ReadbackWidth = INDEX_NONE;

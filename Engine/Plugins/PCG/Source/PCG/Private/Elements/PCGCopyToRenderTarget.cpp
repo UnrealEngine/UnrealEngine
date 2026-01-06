@@ -143,7 +143,7 @@ bool FPCGCopyToRenderTargetElement::ExecuteInternal(FPCGContext* InContext) cons
 
 		for (int Index = 0; Index < Inputs.Num(); ++Index)
 		{
-			const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(Inputs[Index].Data);
+			const UPCGBaseTextureData* TextureData = Cast<UPCGBaseTextureData>(Inputs[Index].Data);
 
 			if (!TextureData)
 			{

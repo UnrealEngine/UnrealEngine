@@ -13,7 +13,7 @@
 #include "PCGTextureDataInterface.generated.h"
 
 class FPCGTextureDataInterfaceParameters;
-class UPCGTexture2DSingleBaseData;
+class UPCGBaseTextureData;
 
 namespace PCGTextureDataInterfaceConstants
 {

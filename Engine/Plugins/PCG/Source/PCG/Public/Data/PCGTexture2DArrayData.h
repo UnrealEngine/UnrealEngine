@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Data/PCGTexture2DBaseData.h"
+#include "Data/PCGSurfaceData.h"
 
 #include "PCGCommon.h"
 
@@ -20,8 +20,8 @@ struct FPCGContext;
 struct FPCGPoint;
 struct IPooledRenderTarget;
 
-USTRUCT(meta = (PCG_DataTypeDisplayName = "Texture 2D Array"))
-struct FPCGDataTypeInfoTexture2DArray : public FPCGDataTypeInfoTexture2DBase
+USTRUCT()
+struct FPCGDataTypeInfoTexture2DArray : public FPCGDataTypeInfoSurface
 {
 	GENERATED_BODY()
 
@@ -35,18 +35,20 @@ struct FPCGTexture2DArrayDataInitParams
 };
 
 UCLASS(MinimalAPI)
-class UPCGTexture2DArrayData : public UPCGTexture2DBaseData
+class UPCGTexture2DArrayData : public UPCGSurfaceData
 {
 	GENERATED_BODY()
 
 public:
-	//~Begin UPCGData interface
+	// ~Begin UPCGData interface
 	PCG_ASSIGN_TYPE_INFO(FPCGDataTypeInfoTexture2DArray);
 	virtual bool IsCacheable() const { return Super::IsCacheable() && ResourceType != EPCGTextureResourceType::ExportedTexture; }
-	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) override { TextureHandle = nullptr; }
-	//~End UPCGData interface
+	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) override { ExportedTextureHandle = nullptr; }
+	// ~End UPCGData interface
 
 	//~Begin UPCGSpatialData interface
+	virtual FBox GetBounds() const override { return Bounds; }
+	virtual FBox GetStrictBounds() const override { return Bounds; }
 	virtual bool SamplePoint(const FTransform& InTransform, const FBox& InBounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override { return false; }
 
 protected:
@@ -64,8 +66,10 @@ public:
 	UTexture* GetTexture() const { return Texture.Get(); }
 	PCG_API FTextureRHIRef GetRHI() const;
 	EPCGTextureResourceType GetResourceType() const { return ResourceType; }
-	FIntPoint GetResolution() const override { return Resolution; }
-	virtual uint16 GetArraySize() const override { return ArraySize; }
+	TRefCountPtr<IPooledRenderTarget> GetRefCountedTexture() const { return ExportedTextureHandle; }
+	FIntPoint GetResolution() const { return Resolution; }
+	uint16 GetArraySize() const { return ArraySize; }
+	EPixelFormat GetFormat() const { return Format; }
 	EPCGTextureFilter GetFilter() const { return Filter; }
 
 protected:
@@ -77,6 +81,9 @@ protected:
 	UPROPERTY()
 	TWeakObjectPtr<UTexture> Texture = nullptr;
 
+	/** If initialized from an exported texture this holds a reference to the resource. */
+	TRefCountPtr<IPooledRenderTarget> ExportedTextureHandle = nullptr;
+
 	/** The type of underlying resource that this texture data represents. */
 	UPROPERTY()
 	EPCGTextureResourceType ResourceType = EPCGTextureResourceType::TextureObject;
@@ -85,5 +92,16 @@ protected:
 	FIntPoint Resolution = FIntPoint::ZeroValue;
 
 	UPROPERTY()
-	uint16 ArraySize = 1;
+	uint16 ArraySize = 0;
+
+	/** Format of the underlying texture resource. */
+	UPROPERTY()
+	TEnumAsByte<EPixelFormat> Format = EPixelFormat::PF_Unknown;
+
+	/** Method used to determine the value for a sample based on the value of nearby texels. */
+	UPROPERTY()
+	EPCGTextureFilter Filter = EPCGTextureFilter::Bilinear;
+
+	UPROPERTY()
+	FBox Bounds = FBox(EForceInit::ForceInit);
 };

@@ -63,7 +63,7 @@ bool FPCGByClassTest::RunTest(const FString& Parameters)
 		{TEXT("Polygon2D"), FPCGDataTypeIdentifier::Construct<UPCGPolygon2DData>()},
 		{TEXT("Landscape spline"), FPCGDataTypeIdentifier::Construct<UPCGLandscapeSplineData>()},
 		{TEXT("Landscape"), FPCGDataTypeIdentifier::Construct<UPCGLandscapeData>()},
-		{TEXT("Base texture"), FPCGDataTypeIdentifier::Construct<UPCGTexture2DSingleBaseData>()},
+		{TEXT("Base texture"), FPCGDataTypeIdentifier::Construct<UPCGBaseTextureData>()},
 		{TEXT("Texture"), FPCGDataTypeIdentifier::Construct<UPCGTextureData>()},
 		{TEXT("Proxy for GPU"), FPCGDataTypeIdentifier::Construct<UPCGProxyForGPUData>()},
 		{TEXT("Static mesh resource"), FPCGDataTypeIdentifier::Construct<UPCGStaticMeshResourceData>()},

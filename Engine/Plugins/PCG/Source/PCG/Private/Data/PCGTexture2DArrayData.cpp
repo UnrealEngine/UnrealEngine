@@ -43,7 +43,7 @@ bool UPCGTexture2DArrayData::Initialize(UTexture* InTexture, const FPCGTexture2D
 
 bool UPCGTexture2DArrayData::Initialize(TRefCountPtr<IPooledRenderTarget> InExportedTextureHandle, const FPCGTexture2DArrayDataInitParams& InParams)
 {
-	TextureHandle = InExportedTextureHandle;
+	ExportedTextureHandle = InExportedTextureHandle;
 	ResourceType = EPCGTextureResourceType::ExportedTexture;
 
 	return InitializeInternal(InParams);
@@ -58,7 +58,7 @@ FTextureRHIRef UPCGTexture2DArrayData::GetRHI() const
 	}
 	else
 	{
-		return TextureHandle ? TextureHandle->GetRHI() : nullptr;
+		return ExportedTextureHandle ? ExportedTextureHandle->GetRHI() : nullptr;
 	}
 }
 
@@ -96,7 +96,7 @@ void UPCGTexture2DArrayData::CopyTexture2DArrayData(UPCGTexture2DArrayData* NewT
 	CopyBaseSurfaceData(NewTextureData);
 
 	NewTextureData->Texture = Texture;
-	NewTextureData->TextureHandle = TextureHandle;
+	NewTextureData->ExportedTextureHandle = ExportedTextureHandle;
 	NewTextureData->ResourceType = ResourceType;
 	NewTextureData->Resolution = Resolution;
 	NewTextureData->ArraySize = ArraySize;
