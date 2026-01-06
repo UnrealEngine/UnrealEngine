@@ -1,12 +1,12 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "RewindDebuggerRuntimeModule.h"
+#include "Modules/ModuleManager.h"
 
 #if WITH_TRACE_BASED_DEBUGGERS
-#include "RewindDebuggerRuntimeModule.h"
-
 #include "EngineEditorBridge.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/IConsoleManager.h"
-#include "Modules/ModuleManager.h"
 #include "ObjectTrace.h"
 #include "RewindDebuggerAnimationRuntime.h"
 #include "RewindDebuggerEngineEditorBridge.h"
@@ -98,5 +98,9 @@ void FRewindDebuggerRuntimeModule::ShutdownModule()
 }
 
 IMPLEMENT_MODULE(FRewindDebuggerRuntimeModule, RewindDebuggerRuntime);
+
+#else
+
+IMPLEMENT_MODULE(FDefaultModuleImpl, RewindDebuggerRuntime);
 
 #endif // WITH_TRACE_BASED_DEBUGGERS
