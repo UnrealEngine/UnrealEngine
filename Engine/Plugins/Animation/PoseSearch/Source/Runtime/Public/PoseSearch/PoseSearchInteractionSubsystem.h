@@ -20,6 +20,8 @@ struct FAnimContextInfos;
 struct FTagToDatabases;
 } // namespace UE::PoseSearch
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnPoseSearchInteractionEvent, const UE::PoseSearch::FValidInteractionSearch&);
+
 // World subsystem accepting the publication of characters (via their AnimInstance(s)) FPoseSearchInteractionAvailability, representing the characters willingness to partecipate in an 
 // interaction with other characters from the next frame forward via Query_AnyThread method.
 //
@@ -79,6 +81,7 @@ class UPoseSearchInteractionSubsystem : public UTickableWorldSubsystem
 
 public:
 	static UE_API UPoseSearchInteractionSubsystem* GetSubsystem_AnyThread(const UObject* AnimInstance);
+	static UE_API UPoseSearchInteractionSubsystem* GetSubsystem_AnyThread(const UWorld* World);
 
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void Deinitialize() override;
@@ -111,6 +114,12 @@ public:
 	// use bCompareOwningActors = true in case you're querying the UPoseSearchInteractionSubsystem from a different AnimContext, 
 	// for example when using this API from a different ABP from a different skeletal mesh component
 	bool GetConstraint(const UObject* AnimContext, FName SocketName, float& OutDesiredReach, FTransform& OutTransform, bool bCompareOwningActors = false);
+
+	TConstArrayView<UE::PoseSearch::FInteractionIsland*> GetIslands() const { return Islands; }
+
+	FOnPoseSearchInteractionEvent OnInteractionStartedDelegate;
+	FOnPoseSearchInteractionEvent OnInteractionContinuingDelegate;
+	FOnPoseSearchInteractionEvent OnInteractionEndedDelegate;
 
 private:
 #if ENABLE_ANIM_DEBUG

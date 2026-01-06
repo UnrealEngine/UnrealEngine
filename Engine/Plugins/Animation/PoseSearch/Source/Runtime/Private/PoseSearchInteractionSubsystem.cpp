@@ -577,14 +577,20 @@ UPoseSearchInteractionSubsystem* UPoseSearchInteractionSubsystem::GetSubsystem_A
 {
 	if (AnimContext)
 	{
-		if (UWorld* World = AnimContext->GetWorld())
+		return GetSubsystem_AnyThread(AnimContext->GetWorld());
+	}
+	return nullptr;
+}
+
+UPoseSearchInteractionSubsystem* UPoseSearchInteractionSubsystem::GetSubsystem_AnyThread(const UWorld* World)
+{
+	if (World)
+	{
+		// We expect the subsystem to be already created from the GameThread.
+		// We don't create the subsystem from any thread
+		if (World->HasSubsystem<UPoseSearchInteractionSubsystem>())
 		{
-			// We expect the subsystem to be already created from the GameThread.
-			// We don't create the subsystem from any thread
-			if (World->HasSubsystem<UPoseSearchInteractionSubsystem>())
-			{
-				return World->GetSubsystem<UPoseSearchInteractionSubsystem>();
-			}
+			return World->GetSubsystem<UPoseSearchInteractionSubsystem>();
 		}
 	}
 	return nullptr;
@@ -598,7 +604,7 @@ void UPoseSearchInteractionSubsystem::Initialize(FSubsystemCollectionBase& Colle
 
 void UPoseSearchInteractionSubsystem::Deinitialize()
 {
-	ValidInteractionSearches.Update(Islands);
+	ValidInteractionSearches.Update(this);
 	DestroyAllIslands();
 	Super::Deinitialize();
 }
@@ -1402,7 +1408,7 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	FMemMark Mark(FMemStack::Get());
-	ValidInteractionSearches.Update(Islands);
+	ValidInteractionSearches.Update(this);
 
 	if (ShouldRegenerateAllIslands())
 	{

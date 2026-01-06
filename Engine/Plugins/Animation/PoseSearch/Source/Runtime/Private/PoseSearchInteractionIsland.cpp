@@ -683,7 +683,7 @@ void FValidInteractionSearch::AddReferencedObjects(FReferenceCollector& Collecto
 
 // FInteractionSearchContext
 ///////////////////////////////////////////////////////////
-void FValidInteractionSearches::Update(TConstArrayView<FInteractionIsland*> Islands)
+void FValidInteractionSearches::Update(const UPoseSearchInteractionSubsystem* InteractionSubsystem)
 {
 #if ENABLE_ANIM_DEBUG
 	UE_MT_SCOPED_WRITE_ACCESS(ThreadSafeCounter);
@@ -697,7 +697,7 @@ void FValidInteractionSearches::Update(TConstArrayView<FInteractionIsland*> Isla
 
 	FMemMark Mark(FMemStack::Get());
 	TMap<uint32, bool, TInlineSetAllocator<32, TMemStackSetAllocator<>>> ContinuingOrNewValidSearchContexts;
-	for (const FInteractionIsland* Island : Islands)
+	for (const FInteractionIsland* Island : InteractionSubsystem->GetIslands())
 	{
 		if (Island->IsInitialized())
 		{
@@ -728,7 +728,7 @@ void FValidInteractionSearches::Update(TConstArrayView<FInteractionIsland*> Isla
 	{
 		if (!ContinuingOrNewValidSearchContexts.Find(It->Key))
 		{
-			OnInteractionEnd(It->Value);
+			OnInteractionEnd(It->Value, InteractionSubsystem);
 			It.RemoveCurrent();
 		}
 	}
@@ -739,38 +739,50 @@ void FValidInteractionSearches::Update(TConstArrayView<FInteractionIsland*> Isla
 		const bool bIsContinuingValidSearchContexts = ContinuingOrNewValidSearchContexts.FindChecked(It->Key);
 		if (bIsContinuingValidSearchContexts)
 		{
-			OnInteractionContinuing(It->Value);
+			OnInteractionContinuing(It->Value, InteractionSubsystem);
 		}
 		else
 		{
-			OnInteractionStart(It->Value);
+			OnInteractionStart(It->Value, InteractionSubsystem);
 		}
 	}
 }
 
-void FValidInteractionSearches::OnInteractionStart(FValidInteractionSearch& ValidInteractionSearch)
+void FValidInteractionSearches::OnInteractionStart(FValidInteractionSearch& ValidInteractionSearch, const UPoseSearchInteractionSubsystem* InteractionSubsystem)
 {
+	check(InteractionSubsystem);
+
 #if ENABLE_VISUAL_LOG
 	ValidInteractionSearch.VLogContext(FColor::Blue);
 #endif
 
 	ValidInteractionSearch.DoDisableCollisions();
+
+	InteractionSubsystem->OnInteractionStartedDelegate.Broadcast(ValidInteractionSearch);
 }
 
-void FValidInteractionSearches::OnInteractionContinuing(FValidInteractionSearch& ValidInteractionSearch)
+void FValidInteractionSearches::OnInteractionContinuing(FValidInteractionSearch& ValidInteractionSearch, const UPoseSearchInteractionSubsystem* InteractionSubsystem)
 {
+	check(InteractionSubsystem);
+
 #if ENABLE_VISUAL_LOG
 	ValidInteractionSearch.VLogContext(FColor::Green);
 #endif
+
+	InteractionSubsystem->OnInteractionContinuingDelegate.Broadcast(ValidInteractionSearch);
 }
 
-void FValidInteractionSearches::OnInteractionEnd(FValidInteractionSearch& ValidInteractionSearch)
+void FValidInteractionSearches::OnInteractionEnd(FValidInteractionSearch& ValidInteractionSearch, const UPoseSearchInteractionSubsystem* InteractionSubsystem)
 {
+	check(InteractionSubsystem);
+
 #if ENABLE_VISUAL_LOG
 	ValidInteractionSearch.VLogContext(FColor::Black);
 #endif // ENABLE_VISUAL_LOG
 
 	ValidInteractionSearch.UndoDisableCollisions();
+
+	InteractionSubsystem->OnInteractionEndedDelegate.Broadcast(ValidInteractionSearch);
 }
 
 const FValidInteractionSearch* FValidInteractionSearches::Get(const FInteractionSearchContext& SearchContext) const

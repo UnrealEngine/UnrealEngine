@@ -113,16 +113,16 @@ private:
 
 struct FValidInteractionSearches
 {
-	void Update(TConstArrayView<FInteractionIsland*> Islands);
+	void Update(const UPoseSearchInteractionSubsystem* InteractionSubsystem);
 	const FValidInteractionSearch* Get(const FInteractionSearchContext& SearchContext) const;
 	// returns true if the tuple of AnimContexts (e.g. pair of AnimInstance(s) ~ Characters) from the SearchContext is used in any FValidInteractionSearch with any assigned roles
 	bool IsThereAnyValidSearchWithTheSameContexts(const FInteractionSearchContext& SearchContext) const;
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
 private:
-	static void OnInteractionStart(FValidInteractionSearch& ValidInteractionSearch);
-	static void OnInteractionContinuing(FValidInteractionSearch& ValidInteractionSearch);
-	static void OnInteractionEnd(FValidInteractionSearch& ValidInteractionSearch);
+	static void OnInteractionStart(FValidInteractionSearch& ValidInteractionSearch, const UPoseSearchInteractionSubsystem* InteractionSubsystem);
+	static void OnInteractionContinuing(FValidInteractionSearch& ValidInteractionSearch, const UPoseSearchInteractionSubsystem* InteractionSubsystem);
+	static void OnInteractionEnd(FValidInteractionSearch& ValidInteractionSearch, const UPoseSearchInteractionSubsystem* InteractionSubsystem);
 
 	// mapping from FValidInteractionSearch::GetHashForEquivalence to FValidInteractionSearch
 	TMap<uint32, FValidInteractionSearch> Searches;
