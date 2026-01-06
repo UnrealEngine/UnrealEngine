@@ -1646,35 +1646,10 @@ namespace UnrealBuildTool
 				foreach (UEBuildModuleCPP dependencyModule in referencedModules.Value.OfType<UEBuildModuleCPP>())
 				{
 					PluginInfo? dependencyPluginInfo = dependencyModule.Rules.Plugin;
-
-					ModuleDescriptor? dependencyModuleInfo = dependencyPluginInfo?.Descriptor.Modules?.FirstOrDefault(x => x.Name == dependencyModule.Name);
-					if (dependencyModuleInfo is not null)
-					{
-						bool isCompiledInConfiguration = dependencyModuleInfo.IsCompiledInConfiguration(
-							Platform,
-							Configuration,
-							TargetName,
-							TargetType,
-							Rules.bBuildDeveloperTools,
-							Rules.bBuildRequiresCookedData,
-							Architectures,
-							out string? invalidReason);
-						if (!isCompiledInConfiguration)
-						{
-							logger.LogWarning(
-								KnownLogEvents.Validation,
-								"{ProjectName} plugin dependency '{DependencyPluginName}' module '{DependencyModuleName}' is not enabled because {Reason}, but module '{ModuleName}' depends on it.",
-								projectName,
-								dependencyPluginInfo!.Name,
-								dependencyModule.Name,
-								invalidReason,
-								module.Name);
-						}
-					}
-
 					// Is the modules plugin enabled by default?
-					if (dependencyPluginInfo != null && !dependencyPluginInfo.IsEnabledByDefault(bAllowEnginePluginsEnabledByDefault))
+					if (dependencyPluginInfo != null && dependencyPluginInfo.IsEnabledByDefault(bAllowEnginePluginsEnabledByDefault) == false)
 					{
+						ModuleDescriptor? dependencyModuleInfo = dependencyPluginInfo.Descriptor.Modules?.FirstOrDefault(x => x.Name == dependencyModule.Name);
 						// Try and find the project plugin reference in the plugins list.
 						PluginReferenceDescriptor? projectPluginReference = ProjectDescriptor?.Plugins?.FirstOrDefault(x => x.Name == dependencyPluginInfo.Name);
 						if (projectPluginReference != null)
