@@ -599,7 +599,7 @@ void FRewindDebugger::SetShouldAutoEject(bool value)
 
 bool FRewindDebugger::CanUsePlaybackControls() const
 {
-	return !bPIESimulating && !IsRecording();
+	return !bPIESimulating;// && !IsRecording();
 }
 
 bool FRewindDebugger::CanPause() const
