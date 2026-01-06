@@ -227,6 +227,9 @@ public:
 
 	/** Get the size for the HiGen grid this execution source executes on. */
 	virtual uint32 GetGenerationGridSize() const { return PCGHiGenGrid::UninitializedGridSize(); }
+
+	/** Returns true if the generated artifacts are transient */
+	virtual bool IsInPreviewMode() const { return false; }
 };
 
 UINTERFACE(BlueprintType, MinimalAPI)

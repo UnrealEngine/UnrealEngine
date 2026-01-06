@@ -184,8 +184,6 @@ void IPCGSpatialDataVisualization::ExecuteDebugDisplayHelper(
 	Params[1] = Params[0];
 	Params[1].Descriptor.bReverseCulling = true;
 
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context ? Context->ExecutionSource.Get() : nullptr);
-
 	// Since the instance count is global, track the current instances applied and previously belong to the ISMCs.
 	int32 NumCurrentInstances = 0;
 	for (int32 Direction = 0; Direction < 2; ++Direction)
@@ -199,9 +197,9 @@ void IPCGSpatialDataVisualization::ExecuteDebugDisplayHelper(
 
 		UInstancedStaticMeshComponent* ISMC = nullptr;
 		
-		if (TargetActor && SourceComponent)
+		if (TargetActor && Context && Context->ExecutionSource.Get())
 		{
-			ISMC = UPCGActorHelpers::GetOrCreateISMC(TargetActor, SourceComponent, Params[Direction], Context);
+			ISMC = UPCGActorHelpers::GetOrCreateISMC(TargetActor, Context->ExecutionSource.Get(), Params[Direction], Context);
 		}
 		else
 		{

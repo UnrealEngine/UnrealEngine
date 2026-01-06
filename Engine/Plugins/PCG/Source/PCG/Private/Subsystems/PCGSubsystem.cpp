@@ -513,6 +513,22 @@ void UPCGSubsystem::DestroyAllPCGWorldActors()
 	}
 }
 
+AActor* UPCGSubsystem::GetOrCreateDebugActor()
+{
+	if (!DebugActor.IsValid())
+	{
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.bCreateActorPackage = false;
+		SpawnParams.bHideFromSceneOutliner = true;
+		SpawnParams.Name = TEXT("PCG_Debug");
+		SpawnParams.ObjectFlags = RF_Transient;
+		UPCGActorHelpers::FSpawnDefaultActorParams Params(GetWorld(), AActor::StaticClass(), FTransform::Identity, SpawnParams);
+		DebugActor = UPCGActorHelpers::SpawnDefaultActor(Params);
+	}
+
+	return DebugActor.Get();
+}
+
 void UPCGSubsystem::LogAbnormalComponentStates(bool bGroupByState) const
 {
 	TArray<UPCGComponent*> DeactivatedComponents;

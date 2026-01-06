@@ -136,6 +136,8 @@ public:
 	PCG_API void DestroyAllPCGWorldActors();
 	PCG_API void DestroyCurrentPCGWorldActor();
 	PCG_API void LogAbnormalComponentStates(bool bGroupByState) const;
+
+	PCG_API AActor* GetOrCreateDebugActor();
 #endif
 	PCG_API void RegisterPCGWorldActor(APCGWorldActor* InActor);
 	PCG_API void UnregisterPCGWorldActor(APCGWorldActor* InActor);
@@ -425,6 +427,9 @@ private:
 	PCG::FLock PCGWorldActorLock;
 
 #if WITH_EDITOR
+	/** Debug transient actor spawned to display in world PCG debug visualization data */
+	TWeakObjectPtr<AActor> DebugActor;
+
 	int32 NumLevelUnloadingActors = 0;
 
 	using FConstructionScriptSourceComponents = TMap<FName, TObjectKey<UPCGComponent>>;

@@ -74,9 +74,9 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 	return GetOrCreateManagedISMC(InTargetActor, InSourceComponent, InParams);
 }
 
-UInstancedStaticMeshComponent* UPCGActorHelpers::GetOrCreateISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, const FPCGISMComponentBuilderParams& InParams, FPCGContext* OptionalContext)
+UInstancedStaticMeshComponent* UPCGActorHelpers::GetOrCreateISMC(AActor* InTargetActor, IPCGGraphExecutionSource* ExecutionSource, const FPCGISMComponentBuilderParams& InParams, FPCGContext* OptionalContext)
 {
-	UPCGManagedISMComponent* MISMC = GetOrCreateManagedISMC(InTargetActor, InSourceComponent, InParams, OptionalContext);
+	UPCGManagedISMComponent* MISMC = GetOrCreateManagedISMC(InTargetActor, ExecutionSource, InParams, OptionalContext);
 	if (MISMC)
 	{
 		return MISMC->GetComponent();
@@ -87,11 +87,19 @@ UInstancedStaticMeshComponent* UPCGActorHelpers::GetOrCreateISMC(AActor* InTarge
 	}
 }
 
-UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, const FPCGISMComponentBuilderParams& InParams, FPCGContext* OptionalContext)
+UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTargetActor, IPCGGraphExecutionSource* InExecutionSource, const FPCGISMComponentBuilderParams& InParams, FPCGContext* OptionalContext)
 {
-	check(InTargetActor && InSourceComponent);
+	check(InTargetActor && InExecutionSource);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::GetOrCreateManagedISMC);
+
+	UObject* ExecutionSourceObject = CastChecked<UObject>(InExecutionSource);
+	
+	FPCGManagedResourceContainer* ResourceContainer = InExecutionSource->GetExecutionState().GetManagedResourceContainer();
+	if (!ResourceContainer)
+	{
+		return nullptr;
+	}
 
 	FISMComponentDescriptor Descriptor(InParams.Descriptor);
 
@@ -101,10 +109,10 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 		return nullptr;
 	}
 
-	auto AddTagsToComponent = [InSourceComponent, &InParams](UInstancedStaticMeshComponent* ISMC)
+	auto AddTagsToComponent = [ExecutionSourceObject, &InParams](UInstancedStaticMeshComponent* ISMC)
 	{
 		ISMC->ComponentTags.AddUnique(PCGHelpers::DefaultPCGTag);
-		ISMC->ComponentTags.AddUnique(InSourceComponent->GetFName());
+		ISMC->ComponentTags.AddUnique(ExecutionSourceObject->GetFName());
 			
 		for (FName ComponentTag : InParams.Descriptor.ComponentTags)
 		{
@@ -150,10 +158,10 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 		UPCGManagedISMComponent* MatchingResource = nullptr;
 		if(InParams.SettingsCrc.IsValid())
 		{
-			// If we explicitely are trying to find a RF_Transient through the params or if the PCGComponent itself is in preview mode
-			const bool bTransient = InParams.bTransient || (InSourceComponent->GetEditingMode() == EPCGEditorDirtyMode::Preview);
+			// If we explicitely are trying to find a RF_Transient through the params or if the Execution source itself is in preview mode
+			const bool bTransient = InParams.bTransient || (InExecutionSource->GetExecutionState().IsInPreviewMode());
 
-			InSourceComponent->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor, bTransient](UPCGManagedResource* InResource)
+			ResourceContainer->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor, bTransient](UPCGManagedResource* InResource)
 			{
 				// Early out if already found a match
 				if (MatchingResource)
@@ -194,7 +202,7 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 			UInstancedStaticMeshComponent* ISMC = Cast<UInstancedStaticMeshComponent>(MatchingResource->GeneratedComponent.Get());
 			if (ensure(ISMC))
 			{
-				ISMC->Modify(!InSourceComponent->IsInPreviewMode());
+				ISMC->Modify(!InExecutionSource->GetExecutionState().IsInPreviewMode());
 				AddTagsToComponent(ISMC);
 			}
 
@@ -203,7 +211,7 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 	}
 
 	// No matching ISM component found, let's create a new one
-	InTargetActor->Modify(!InSourceComponent->IsInPreviewMode());
+	InTargetActor->Modify(!InExecutionSource->GetExecutionState().IsInPreviewMode());
 
 	FString ComponentName;
 
@@ -218,7 +226,7 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 
 	ComponentName += StaticMesh->GetName();
 
-	EObjectFlags ObjectFlags = (InSourceComponent->IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
+	EObjectFlags ObjectFlags = (InExecutionSource->GetExecutionState().IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
 
 	// Used for debug data visualization
 	if (InParams.bTransient)
@@ -250,7 +258,7 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 	AddTagsToComponent(ISMC);
 
 	// Create managed resource on source component
-	UPCGManagedISMComponent* Resource = NewObject<UPCGManagedISMComponent>(InSourceComponent, NAME_None, InParams.bTransient ? RF_Transient : RF_NoFlags);
+	UPCGManagedISMComponent* Resource = NewObject<UPCGManagedISMComponent>(ExecutionSourceObject, NAME_None, InParams.bTransient ? RF_Transient : RF_NoFlags);
 	Resource->SetComponent(ISMC);
 	Resource->SetDescriptor(Descriptor);
 	if (InTargetActor->GetRootComponent())
@@ -259,16 +267,24 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 	}
 	
 	Resource->SetSettingsCrc(InParams.SettingsCrc);
-	InSourceComponent->AddToManagedResources(Resource);
+	ResourceContainer->AddManagedResource(Resource);
 
 	return Resource;
 }
 
-UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, const FPCGSkinnedMeshComponentBuilderParams& InParams, FPCGContext* OptionalContext)
+UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTargetActor, IPCGGraphExecutionSource* InExecutionSource, const FPCGSkinnedMeshComponentBuilderParams& InParams, FPCGContext* OptionalContext)
 {
-	check(InTargetActor && InSourceComponent);
+	check(InTargetActor && InExecutionSource);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::GetOrCreateManagedABMC);
+
+	UObject* ExecutionSourceObject = CastChecked<UObject>(InExecutionSource);
+
+	FPCGManagedResourceContainer* ResourceContainer = InExecutionSource->GetExecutionState().GetManagedResourceContainer();
+	if (!ResourceContainer)
+	{
+		return nullptr;
+	}
 
 	FSkinnedMeshComponentDescriptor Descriptor(InParams.Descriptor);
 
@@ -278,10 +294,10 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 		return nullptr;
 	}
 
-	auto AddTagsToComponent = [InSourceComponent, &InParams](UInstancedSkinnedMeshComponent* ISKMC)
+	auto AddTagsToComponent = [ExecutionSourceObject, &InParams](UInstancedSkinnedMeshComponent* ISKMC)
 	{
 		ISKMC->ComponentTags.AddUnique(PCGHelpers::DefaultPCGTag);
-		ISKMC->ComponentTags.AddUnique(InSourceComponent->GetFName());
+		ISKMC->ComponentTags.AddUnique(ExecutionSourceObject->GetFName());
 			
 		for (const FName& ComponentTag : InParams.Descriptor.ComponentTags)
 		{
@@ -299,7 +315,7 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 		UPCGManagedISKMComponent* MatchingResource = nullptr;
 		if(InParams.SettingsCrc.IsValid())
 		{
-			InSourceComponent->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor](UPCGManagedResource* InResource)
+			ResourceContainer->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor](UPCGManagedResource* InResource)
 			{
 				// Early out if already found a match
 				if (MatchingResource)
@@ -337,7 +353,7 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 			UInstancedSkinnedMeshComponent* ISKMC = Cast<UInstancedSkinnedMeshComponent>(MatchingResource->GeneratedComponent.Get());
 			if (ensure(ISKMC))
 			{
-				ISKMC->Modify(!InSourceComponent->IsInPreviewMode());
+				ISKMC->Modify(!InExecutionSource->GetExecutionState().IsInPreviewMode());
 				AddTagsToComponent(ISKMC);
 			}
 
@@ -346,11 +362,11 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 	}
 
 	// No matching ABM component found, let's create a new one
-	InTargetActor->Modify(!InSourceComponent->IsInPreviewMode());
+	InTargetActor->Modify(!InExecutionSource->GetExecutionState().IsInPreviewMode());
 
 	FString ComponentName = TEXT("ABM_") + SkinnedAsset->GetName();
 
-	EObjectFlags ObjectFlags = (InSourceComponent->IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
+	EObjectFlags ObjectFlags = (InExecutionSource->GetExecutionState().IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
 
 	// Used for debug data visualization
 	if (InParams.bTransient)
@@ -374,7 +390,7 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 	AddTagsToComponent(ISKMC);
 
 	// Create managed resource on source component
-	UPCGManagedISKMComponent* Resource = NewObject<UPCGManagedISKMComponent>(InSourceComponent, NAME_None, InParams.bTransient ? RF_Transient : RF_NoFlags);
+	UPCGManagedISKMComponent* Resource = NewObject<UPCGManagedISKMComponent>(ExecutionSourceObject, NAME_None, InParams.bTransient ? RF_Transient : RF_NoFlags);
 	Resource->SetComponent(ISKMC);
 	Resource->SetDescriptor(Descriptor);
 	if (InTargetActor->GetRootComponent())
@@ -383,7 +399,8 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 	}
 	
 	Resource->SetSettingsCrc(InParams.SettingsCrc);
-	InSourceComponent->AddToManagedResources(Resource);
+
+	ResourceContainer->AddManagedResource(Resource);
 
 	return Resource;
 }
@@ -401,9 +418,9 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 	return GetOrCreateManagedSplineMeshComponent(InTargetActor, InSourceComponent, InParams);
 }
 
-USplineMeshComponent* UPCGActorHelpers::GetOrCreateSplineMeshComponent(AActor* InTargetActor, UPCGComponent* InSourceComponent, const FPCGSplineMeshComponentBuilderParameters& InParams, FPCGContext* OptionalContext)
+USplineMeshComponent* UPCGActorHelpers::GetOrCreateSplineMeshComponent(AActor* InTargetActor, IPCGGraphExecutionSource* InExecutionSource, const FPCGSplineMeshComponentBuilderParameters& InParams, FPCGContext* OptionalContext)
 {
-	UPCGManagedSplineMeshComponent* ManagedComponent = GetOrCreateManagedSplineMeshComponent(InTargetActor, InSourceComponent, InParams, OptionalContext);
+	UPCGManagedSplineMeshComponent* ManagedComponent = GetOrCreateManagedSplineMeshComponent(InTargetActor, InExecutionSource, InParams, OptionalContext);
 	if (ManagedComponent)
 	{
 		return ManagedComponent->GetComponent();
@@ -414,9 +431,15 @@ USplineMeshComponent* UPCGActorHelpers::GetOrCreateSplineMeshComponent(AActor* I
 	}
 }
 
-UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshComponent(AActor* InTargetActor, UPCGComponent* InSourceComponent, const FPCGSplineMeshComponentBuilderParameters& InParams, FPCGContext* OptionalContext)
+UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshComponent(AActor* InTargetActor, IPCGGraphExecutionSource* InExecutionSource, const FPCGSplineMeshComponentBuilderParameters& InParams, FPCGContext* OptionalContext)
 {
-	check(InTargetActor && InSourceComponent);
+	check(InTargetActor && InExecutionSource);
+
+	FPCGManagedResourceContainer* ResourceContainer = InExecutionSource->GetExecutionState().GetManagedResourceContainer();
+	if (!ResourceContainer)
+	{
+		return nullptr;
+	}
 
 	const UStaticMesh* StaticMesh = InParams.Descriptor.StaticMesh;
 
@@ -455,7 +478,7 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 		UPCGManagedSplineMeshComponent* MatchingResource = nullptr;
 		if(InParams.SettingsCrc.IsValid())
 		{
-			InSourceComponent->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor](UPCGManagedResource* InResource)
+			ResourceContainer->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor](UPCGManagedResource* InResource)
 			{
 				// Early out if already found a match
 				if (MatchingResource)
@@ -492,7 +515,7 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 			USplineMeshComponent* SplineMeshComponent = MatchingResource->GetComponent();
 			if (ensure(SplineMeshComponent))
 			{
-				SplineMeshComponent->Modify(!InSourceComponent->IsInPreviewMode());
+				SplineMeshComponent->Modify(!InExecutionSource->GetExecutionState().IsInPreviewMode());
 
 				const USceneComponent* RootComponent = InTargetActor->GetRootComponent();
 				
@@ -511,10 +534,10 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 	}
 
 	// No matching component found, let's create a new one.
-	InTargetActor->Modify(!InSourceComponent->IsInPreviewMode());
+	InTargetActor->Modify(!InExecutionSource->GetExecutionState().IsInPreviewMode());
 
 	FString ComponentName = TEXT("PCGSplineMeshComponent_") + StaticMesh->GetName();
-	const EObjectFlags ObjectFlags = (InSourceComponent->IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
+	const EObjectFlags ObjectFlags = (InExecutionSource->GetExecutionState().IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
 	USplineMeshComponent* SplineMeshComponent = InParams.Descriptor.CreateComponent(InTargetActor, MakeUniqueObjectName(InTargetActor, InParams.Descriptor.ComponentClass, FName(ComponentName)), ObjectFlags);
 
 	// Init Component
@@ -540,16 +563,18 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 
 	AttachToRoot(SplineMeshComponent);
 
-	SplineMeshComponent->ComponentTags.Add(InSourceComponent->GetFName());
+	UObject* ExecutionSourceObject = CastChecked<UObject>(InExecutionSource);
+	SplineMeshComponent->ComponentTags.Add(ExecutionSourceObject->GetFName());
 	SplineMeshComponent->ComponentTags.Add(PCGHelpers::DefaultPCGTag);
 
 	// Create managed resource on source component
-	UPCGManagedSplineMeshComponent* Resource = NewObject<UPCGManagedSplineMeshComponent>(InSourceComponent);
+	UPCGManagedSplineMeshComponent* Resource = NewObject<UPCGManagedSplineMeshComponent>(ExecutionSourceObject);
 	Resource->SetComponent(SplineMeshComponent);
 	Resource->SetDescriptor(InParams.Descriptor);
 	Resource->SetSplineMeshParams(InParams.SplineMeshParams);
 	Resource->SetSettingsCrc(InParams.SettingsCrc);
-	InSourceComponent->AddToManagedResources(Resource);
+	
+	ResourceContainer->AddManagedResource(Resource);
 
 	return Resource;
 }

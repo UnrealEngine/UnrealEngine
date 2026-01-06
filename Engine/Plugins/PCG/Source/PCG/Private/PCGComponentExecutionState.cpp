@@ -194,6 +194,12 @@ uint32 FPCGComponentExecutionState::GetGenerationGridSize() const
 	return (IsPartitioned() || IsLocalSource()) ? Component->GetGenerationGridSize() : PCGHiGenGrid::UninitializedGridSize();
 }
 
+bool FPCGComponentExecutionState::IsInPreviewMode() const
+{
+	check(Component);
+	return Component->IsInPreviewMode();
+}
+
 FPCGTaskId FPCGComponentExecutionState::GetGenerationTaskId() const
 {
 	check(Component);

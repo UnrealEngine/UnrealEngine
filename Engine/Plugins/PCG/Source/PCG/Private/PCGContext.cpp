@@ -622,6 +622,23 @@ bool FPCGContext::IsExecutingGraphInspected() const
 
 	return Graph && Graph->IsInspecting() && Graph->GetInspectedStack() == *StackPtr;
 }
+
+AActor* FPCGContext::GetDebugDisplayActor() const
+{
+	if (AActor* Actor = GetTypedExecutionTarget<AActor>())
+	{
+		return Actor;
+	}
+	else if (IPCGGraphExecutionSource* ExecutionSourcePtr = ExecutionSource.Get())
+	{
+		if (UPCGSubsystem* PCGSubsystem = Cast<UPCGSubsystem>(ExecutionSource->GetExecutionState().GetSubsystem()))
+		{
+			return PCGSubsystem->GetOrCreateDebugActor();
+		}
+	}
+
+	return nullptr;
+}
 #endif // WITH_EDITOR
 
 void FPCGContext::AddStructReferencedObjects(FReferenceCollector& Collector)
