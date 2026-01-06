@@ -12,7 +12,7 @@ template <typename> class STreeView;
 class UAbstractSkeletonSetBinding;
 class FUICommandList;
 
-namespace UE::UAF::Sets
+namespace UE::UAF::Editor
 {
 	class SSetsSkeletonTree : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
 	{

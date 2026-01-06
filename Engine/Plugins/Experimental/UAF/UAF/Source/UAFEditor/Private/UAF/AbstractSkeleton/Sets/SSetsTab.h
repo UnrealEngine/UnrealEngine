@@ -9,7 +9,7 @@
 class SDockTab;
 class UAbstractSkeletonSetBinding;
 
-namespace UE::UAF::Sets
+namespace UE::UAF::Editor
 {
 	class SSetsSkeletonTree;
 	class SAttributesList;

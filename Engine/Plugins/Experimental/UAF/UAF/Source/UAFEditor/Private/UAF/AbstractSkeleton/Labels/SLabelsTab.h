@@ -10,13 +10,9 @@
 class UAbstractSkeletonLabelBinding;
 class SDockTab;
 
-namespace UE::UAF
+namespace UE::UAF::Editor
 {
 	class IAbstractSkeletonEditor;
-}
-
-namespace UE::UAF::Labels
-{
 	class SLabelBinding;
 	class SLabelSkeletonTree;
 

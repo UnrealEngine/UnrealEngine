@@ -2,7 +2,7 @@
 
 #include "UAF/AbstractSkeleton/Sets/AttributeDragDrop.h"
 
-namespace UE::UAF::Sets
+namespace UE::UAF::Editor
 {
 	TSharedRef<FAttributeDragDropOp> FAttributeDragDropOp::New(TArray<FAnimationAttributeIdentifier>&& InAttributes)
 	{
@@ -23,7 +23,7 @@ namespace UE::UAF::Sets
 				SNew(STextBlock)
 				.Text(Attributes.Num() == 1
 					? FText::FromName(Attributes[0].GetName())
-					: FText::Format(NSLOCTEXT("UE::UAF::Sets::FAttributeDragDropOp", "MultipleAttributesTooltip", "{0} attributes"), FText::AsNumber(Attributes.Num())))
+					: FText::Format(NSLOCTEXT("UE::UAF::Editor::FAttributeDragDropOp", "MultipleAttributesTooltip", "{0} attributes"), FText::AsNumber(Attributes.Num())))
 			];
 	}
 }

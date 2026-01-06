@@ -28,7 +28,7 @@ EAssetCommandResult UAssetDefinition_AbstractSkeletonLabelCollection::OpenAssets
 	{
 		TArray<UObject*> Assets = OpenArgs.LoadObjects<UObject>();
 		
-		MakeShared<UE::UAF::Labels::FLabelCollectionEditorToolkit>()->InitEditor(Assets);
+		MakeShared<UE::UAF::Editor::FLabelCollectionEditorToolkit>()->InitEditor(Assets);
 	}
 
 	return EAssetCommandResult::Handled;

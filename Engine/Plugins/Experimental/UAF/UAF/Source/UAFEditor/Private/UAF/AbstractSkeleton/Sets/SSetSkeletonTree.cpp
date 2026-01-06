@@ -14,10 +14,9 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Views/STreeView.h"
 
-#define LOCTEXT_NAMESPACE "UE::UAF::Sets::SSetsSkeletonTree"
+#define LOCTEXT_NAMESPACE "UE::UAF::Editor::SSetsSkeletonTree"
 
-// TODO: Move to UE::UAF::Editor
-namespace UE::UAF::Sets
+namespace UE::UAF::Editor
 {
 	void SSetsSkeletonTree::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding)
 	{

@@ -15,7 +15,7 @@ class FUICommandList;
 class SSearchBox;
 class UAbstractSkeletonSetBinding;
 
-namespace UE::UAF::Sets
+namespace UE::UAF::Editor
 {
 	class SSetBinding : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
 	{

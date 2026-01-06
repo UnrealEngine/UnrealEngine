@@ -4,7 +4,7 @@
 
 #include "UObject/NameTypes.h"
 
-namespace UE::UAF::Labels
+namespace UE::UAF::Editor
 {
 
 	class ILabelSkeletonTreeWidget

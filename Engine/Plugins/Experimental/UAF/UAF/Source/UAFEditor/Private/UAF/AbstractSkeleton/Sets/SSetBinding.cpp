@@ -15,10 +15,9 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 
-#define LOCTEXT_NAMESPACE "UE::UAF::Sets::SSetBinding"
+#define LOCTEXT_NAMESPACE "UE::UAF::Editor::SSetBinding"
 
-// TODO: Move to UE::UAF::Editor
-namespace UE::UAF::Sets
+namespace UE::UAF::Editor
 {
 	void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding)
 	{

@@ -22,7 +22,7 @@
 
 #define LOCTEXT_NAMESPACE "UE::UAF::FAbstractSkeletonEditor"
 
-namespace UE::UAF
+namespace UE::UAF::Editor
 {
 	namespace Tabs
 	{
@@ -168,7 +168,7 @@ namespace UE::UAF
 				TSharedRef<SDockTab> Tab = SNew(SDockTab);
 				SetsTab = Tab;
 
-				TSharedRef<SWidget> TabWidget = SNew(Sets::SSetsTab)
+				TSharedRef<SWidget> TabWidget = SNew(SSetsTab)
 					.ParentTab(Tab)
 					.SetBinding(SetBinding);
 
@@ -186,7 +186,7 @@ namespace UE::UAF
 				TSharedRef<SDockTab> Tab = SNew(SDockTab);
 				LabelsTab = Tab;
 
-				TSharedRef<SWidget> TabWidget = SNew(Labels::SLabelsTab)
+				TSharedRef<SWidget> TabWidget = SNew(SLabelsTab)
 					.ParentTab(Tab)
 					.LabelBinding(LabelBinding)
 					.AbstractSkeletonEditor(SharedThis(this));

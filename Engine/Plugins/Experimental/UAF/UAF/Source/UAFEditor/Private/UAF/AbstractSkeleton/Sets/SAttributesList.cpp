@@ -14,10 +14,9 @@
 #include "ToolMenus.h"
 #include "Widgets/Input/SSearchBox.h"
 
-#define LOCTEXT_NAMESPACE "UE::UAF::Sets::SAttributesList"
+#define LOCTEXT_NAMESPACE "UE::UAF::Editor::SAttributesList"
 
-// TODO: Move to UE::UAF::Editor
-using namespace UE::UAF::Sets;
+using namespace UE::UAF::Editor;
 
 static const FName ColumnId_Set("Set");
 static const FName ColumnId_Attribute("Attribute");

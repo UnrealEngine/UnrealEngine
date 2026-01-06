@@ -6,7 +6,7 @@
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Animation/AnimData/AttributeIdentifier.h"
 
-namespace UE::UAF::Sets
+namespace UE::UAF::Editor
 {
 	class FAttributeDragDropOp : public FDecoratedDragDropOp
 	{

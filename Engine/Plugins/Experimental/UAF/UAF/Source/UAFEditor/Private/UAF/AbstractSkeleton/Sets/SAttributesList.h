@@ -12,8 +12,7 @@
 
 class UAbstractSkeletonSetBinding;
 
-// TODO: Move to UE::UAF::Editor
-namespace UE::UAF::Sets
+namespace UE::UAF::Editor
 {
 
 	class SAttributesList : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
@@ -78,5 +77,5 @@ class UAttributesListMenuContext : public UObject
 	GENERATED_BODY()
 	
 public:
-	TWeakPtr<UE::UAF::Sets::SAttributesList> SetBindingWidget;
+	TWeakPtr<UE::UAF::Editor::SAttributesList> SetBindingWidget;
 };

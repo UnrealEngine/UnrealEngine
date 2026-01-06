@@ -15,9 +15,9 @@
 #include "UAF/AbstractSkeleton/Sets/SAttributesList.h"
 #include "Widgets/Docking/SDockTab.h"
 
-#define LOCTEXT_NAMESPACE "UE::UAF::Labels::SSetsTab"
+#define LOCTEXT_NAMESPACE "UE::UAF::Editor::SSetsTab"
 
-namespace UE::UAF::Sets
+namespace UE::UAF::Editor
 {
 	namespace Tabs
 	{

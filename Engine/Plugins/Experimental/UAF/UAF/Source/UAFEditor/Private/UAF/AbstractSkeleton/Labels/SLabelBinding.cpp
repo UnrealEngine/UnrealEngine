@@ -22,9 +22,9 @@
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/Views/STreeView.h"
 
-#define LOCTEXT_NAMESPACE "UE::UAF::Labels::SLabelBinding"
+#define LOCTEXT_NAMESPACE "UE::UAF::Editor::SLabelBinding"
 
-namespace UE::UAF::Labels
+namespace UE::UAF::Editor
 {
 	void SLabelBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonLabelBinding> InLabelBinding, TSharedPtr<ILabelsTab> InLabelsTabInterface)
 		{

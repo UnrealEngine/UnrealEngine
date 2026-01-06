@@ -7,7 +7,7 @@
 class UAbstractSkeletonLabelCollection;
 class UAbstractSkeletonLabelBinding;
 
-namespace UE::UAF::Labels
+namespace UE::UAF::Editor
 {
 
 	class ILabelBindingWidget

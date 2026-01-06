@@ -13,7 +13,7 @@ template<typename> class SListView;
 class SSearchBox;
 class STableViewBase;
 
-namespace UE::UAF::Labels
+namespace UE::UAF::Editor
 {
 	class SLabelCollection : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
 	{

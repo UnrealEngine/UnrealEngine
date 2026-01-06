@@ -10,7 +10,7 @@ class IPersonaToolkit;
 class UAbstractSkeletonLabelBinding;
 class UAbstractSkeletonSetBinding;
 
-namespace UE::UAF
+namespace UE::UAF::Editor
 {
 	class FAbstractSkeletonEditor : public FWorkflowCentricApplication, public IAbstractSkeletonEditor
 	{

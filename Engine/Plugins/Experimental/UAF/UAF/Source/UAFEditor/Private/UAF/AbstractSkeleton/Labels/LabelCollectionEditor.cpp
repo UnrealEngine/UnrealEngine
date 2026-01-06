@@ -8,7 +8,7 @@
 
 #define LOCTEXT_NAMESPACE "UE::UAF::FLabelCollectionEditorToolkit"
 
-namespace UE::UAF::Labels
+namespace UE::UAF::Editor
 {
 	static FName LabelsTabId("AbstractSkeletonLabelCollection_LabelsTab");
 
