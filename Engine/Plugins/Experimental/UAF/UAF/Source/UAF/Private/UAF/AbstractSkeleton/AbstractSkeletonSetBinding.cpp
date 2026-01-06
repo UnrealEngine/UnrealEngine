@@ -65,6 +65,8 @@ bool UAbstractSkeletonSetBinding::AddBoneToSet(const FName BoneName, const FName
 		return false; // Already exists in a set
 	}
 
+	Modify();
+
 	FAbstractSkeleton_BoneBinding& Binding = BoneBindings.AddDefaulted_GetRef();
 	Binding.BoneName = BoneName;
 	Binding.SetName = SetName;
@@ -82,6 +84,8 @@ bool UAbstractSkeletonSetBinding::RemoveBoneFromSet(const FName BoneName)
 
 	if (BindingIndex != INDEX_NONE)
 	{
+		Modify();
+
 		BoneBindings.RemoveAtSwap(BindingIndex);
 		OnBindingsChanged();
 		return true;
@@ -151,6 +155,8 @@ bool UAbstractSkeletonSetBinding::AddAttributeToSet(const FAnimationAttributeIde
 
 		if (ensure(UnboundAttribute))
 		{
+			Modify();
+
 			UnboundAttribute->SetName = SetName;
 			OnBindingsChanged();
 			return true;
@@ -160,6 +166,8 @@ bool UAbstractSkeletonSetBinding::AddAttributeToSet(const FAnimationAttributeIde
 			return false;
 		}
 	}
+
+	Modify();
 
 	FAbstractSkeleton_AttributeBinding& Binding = AttributeBindings.AddDefaulted_GetRef();
 	Binding.Attribute = Attribute;
@@ -178,6 +186,8 @@ bool UAbstractSkeletonSetBinding::RemoveAttributeFromSet(const FAnimationAttribu
 
 	if (BindingIndex != INDEX_NONE)
 	{
+		Modify();
+
 		FAbstractSkeleton_AttributeBinding& Binding = AttributeBindings[BindingIndex];
 
 		if (Binding.SetName.IsNone())
@@ -200,6 +210,8 @@ bool UAbstractSkeletonSetBinding::RemoveAttributeFromSet(const FAnimationAttribu
 
 bool UAbstractSkeletonSetBinding::RemoveAllFromSet(const FName SetName)
 {
+	Modify();
+
 	int32 bCountRemoved = 0;
 
 	bCountRemoved += BoneBindings.RemoveAll([&](const FAbstractSkeleton_BoneBinding& Binding)

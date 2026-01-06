@@ -43,7 +43,6 @@ namespace UE::UAF::Sets
 			virtual ETreeItem GetType() const = 0;
 			virtual void GetChildren(TArray<TSharedPtr<ITreeItem>>& OutChildren) = 0;
 			virtual TSharedRef<ITableRow> GenerateRow(const TSharedRef<STableViewBase>& OwnerTable) = 0;
-			virtual bool GenerateContextMenu(FMenuBuilder& Menu) = 0;
 			virtual void SortChildren() = 0;
 
 			SSetBinding& SetBindingWidget;
@@ -66,7 +65,6 @@ namespace UE::UAF::Sets
 			virtual ETreeItem GetType() const override { return StaticGetType(); }
 			virtual void GetChildren(TArray<TSharedPtr<ITreeItem>>& OutChildren) override;
 			virtual TSharedRef<ITableRow> GenerateRow(const TSharedRef<STableViewBase>& OwnerTable) override;
-			virtual bool GenerateContextMenu(FMenuBuilder& Menu) override;
 			virtual void SortChildren() override;
 
 			FAbstractSkeletonSet Set;
@@ -91,7 +89,6 @@ namespace UE::UAF::Sets
 			virtual ETreeItem GetType() const override { return StaticGetType(); }
 			virtual void GetChildren(TArray<TSharedPtr<ITreeItem>>& OutChildren) override;
 			virtual TSharedRef<ITableRow> GenerateRow(const TSharedRef<STableViewBase>& OwnerTable) override;
-			virtual bool GenerateContextMenu(FMenuBuilder& Menu) override;
 			virtual void SortChildren() override {};
 
 			FAbstractSkeleton_BoneBinding Binding;
@@ -113,7 +110,6 @@ namespace UE::UAF::Sets
 			virtual ETreeItem GetType() const override { return StaticGetType(); }
 			virtual void GetChildren(TArray<TSharedPtr<ITreeItem>>& OutChildren) override;
 			virtual TSharedRef<ITableRow> GenerateRow(const TSharedRef<STableViewBase>& OwnerTable) override;
-			virtual bool GenerateContextMenu(FMenuBuilder& Menu) override;
 			virtual void SortChildren() override {};
 
 			FAbstractSkeleton_AttributeBinding Binding;
@@ -148,6 +144,10 @@ namespace UE::UAF::Sets
 		void TreeView_OnGetChildren(TSharedPtr<ITreeItem> InItem, TArray<TSharedPtr<ITreeItem>>& OutChildren);
 
 		TSharedPtr<SWidget> TreeView_OnContextMenuOpening();
+
+		bool CanUnbindSelection() const;
+
+		void HandleUnbindSelection();
 
 	public:
 		TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding;

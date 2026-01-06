@@ -10,6 +10,7 @@
 #include "Styling/StyleColors.h" 
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
+#include "UAF/AbstractSkeleton/Sets/Commands.h"
 #include "UAF/AbstractSkeleton/Sets/SetDragDrop.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
@@ -74,7 +75,7 @@ namespace UE::UAF::Sets
 					.Padding(FMargin(1.0f, 1.0f))
 					[
 						SAssignNew(TreeView, STreeView<TSharedPtr<ITreeItem>>)
-							.SelectionMode(ESelectionMode::Single)
+							.SelectionMode(ESelectionMode::Multi)
 							.HighlightParentNodesForSelection(true)
 							.TreeItemsSource(&RootItems)
 							.OnGenerateRow(this, &SSetBinding::TreeView_OnGenerateRow)
@@ -127,22 +128,68 @@ namespace UE::UAF::Sets
 
 	TSharedPtr<SWidget> SSetBinding::TreeView_OnContextMenuOpening()
 	{
+		const Editor::FSetBindingEditorCommands& Commands = Editor::FSetBindingEditorCommands::Get();
+
 		FMenuBuilder MenuBuilder(true, CommandList.ToSharedRef());
 
+		MenuBuilder.AddMenuEntry(Commands.UnbindSelection);
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	bool SSetBinding::CanUnbindSelection() const
+	{
 		TArray<TSharedPtr<ITreeItem>> Selection = TreeView->GetSelectedItems();
-		if (Selection.Num() > 0)
+		
+		for (const TSharedPtr<ITreeItem>& Selected : Selection)
 		{
-			TSharedPtr<ITreeItem> Selected = Selection[0]; // Single selection only
-
-			const bool bShowMenu = Selected->GenerateContextMenu(MenuBuilder);
-
-			if (bShowMenu)
+			if (Selected->GetType() == FTreeItem_Bone::StaticGetType() || Selected->GetType() == FTreeItem_Attribute::StaticGetType())
 			{
-				return MenuBuilder.MakeWidget();
+				return true;
+			}
+			else
+			{
+				TSharedPtr<FTreeItem_Set> SetItem = StaticCastSharedPtr<FTreeItem_Set>(Selected);
+				if (!SetItem->Children.IsEmpty())
+				{
+					return true;
+				}
 			}
 		}
 
-		return SNullWidget::NullWidget;
+		return false;
+	}
+
+	void SSetBinding::HandleUnbindSelection()
+	{
+		const FScopedTransaction Transaction(LOCTEXT("UnbindSelection", "Unbind Selection"));
+		
+		TArray<TSharedPtr<ITreeItem>> Selection = TreeView->GetSelectedItems();
+
+		// Unbind all bones/attributes first
+		for (const TSharedPtr<ITreeItem>& Selected : Selection)
+		{
+			if (Selected->GetType() == FTreeItem_Bone::StaticGetType())
+			{
+				TSharedPtr<FTreeItem_Bone> BoneItem = StaticCastSharedPtr<FTreeItem_Bone>(Selected);
+				SetBinding->RemoveBoneFromSet(BoneItem->Binding.BoneName);
+			}
+			else if (Selected->GetType() == FTreeItem_Attribute::StaticGetType())
+			{
+				TSharedPtr<FTreeItem_Attribute> AttributeItem = StaticCastSharedPtr<FTreeItem_Attribute>(Selected);
+				SetBinding->RemoveAttributeFromSet(AttributeItem->Binding.Attribute);
+			}
+		}
+
+		// In a second pass, unbind all sets
+		for (const TSharedPtr<ITreeItem>& Selected : Selection)
+		{
+			if (Selected->GetType() == FTreeItem_Set::StaticGetType())
+			{
+				TSharedPtr<FTreeItem_Set> SetItem = StaticCastSharedPtr<FTreeItem_Set>(Selected);
+				SetBinding->RemoveAllFromSet(SetItem->Set.SetName);
+			}
+		}
 	}
 
 	void SSetBinding::PostUndo(bool bSuccess)
@@ -298,6 +345,12 @@ namespace UE::UAF::Sets
 	void SSetBinding::BindCommands()
 	{
 		CommandList = MakeShareable(new FUICommandList);
+
+		const Editor::FSetBindingEditorCommands& Commands = Editor::FSetBindingEditorCommands::Get();
+
+		CommandList->MapAction(Commands.UnbindSelection,
+			FExecuteAction::CreateSP(this, &SSetBinding::HandleUnbindSelection),
+			FCanExecuteAction::CreateSP(this, &SSetBinding::CanUnbindSelection));
 	}
 
 	TArray<TSharedPtr<SSetBinding::ITreeItem>> SSetBinding::GetAllTreeItems()
@@ -385,7 +438,6 @@ namespace UE::UAF::Sets
 						TSharedPtr<FTreeItem_Set> TargetSetTreeItem = StaticCastSharedPtr<FTreeItem_Set>(TargetTreeItem);
 
 						const FScopedTransaction Transaction(LOCTEXT("BindAttributeToSet", "Bind Attribute to Set"));
-						SetBindingWidget.SetBinding->Modify();
 
 						for (const TSharedPtr<SSetsSkeletonTree::FTreeItem>& Item : DragDropOp->Items)
 						{
@@ -401,7 +453,6 @@ namespace UE::UAF::Sets
 						TSharedPtr<FTreeItem_Set> TargetSetTreeItem = StaticCastSharedPtr<FTreeItem_Set>(TargetTreeItem);
 						
 						const FScopedTransaction Transaction(LOCTEXT("BindAttributeToSet", "Bind Attribute to Set"));
-						SetBindingWidget.SetBinding->Modify();
 
 						for (const FAnimationAttributeIdentifier& Attribute : DragDropOp->Attributes)
 						{
@@ -471,7 +522,6 @@ namespace UE::UAF::Sets
 					if (DragDropOp.IsValid())
 					{
 						const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
-						SetBindingWidget.SetBinding->Modify();
 
 						for (const TSharedPtr<SSetsSkeletonTree::FTreeItem>& Item : DragDropOp->Items)
 						{
@@ -532,7 +582,6 @@ namespace UE::UAF::Sets
 					if (DragDropOp.IsValid())
 					{
 						const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
-						SetBindingWidget.SetBinding->Modify();
 
 						for (const TSharedPtr<SSetsSkeletonTree::FTreeItem>& Item : DragDropOp->Items)
 						{
@@ -565,27 +614,6 @@ namespace UE::UAF::Sets
 					]
 
 			];
-	}
-
-	bool SSetBinding::FTreeItem_Set::GenerateContextMenu(FMenuBuilder& Menu)
-	{
-		FUIAction UnbindAll(
-			FExecuteAction::CreateLambda([&]()
-				{
-					FScopedTransaction Transaction(LOCTEXT("UnbindAllInSet", "Unbind All In Set"));
-					SetBindingWidget.SetBinding->Modify();
-
-					SetBindingWidget.SetBinding->RemoveAllFromSet(Set.SetName);
-				})
-		);
-
-		Menu.AddMenuEntry(
-			LOCTEXT("UnbindAllInSet_Label", "Unbind All In Set"),
-			LOCTEXT("UnbindAllInSet_Description", "Unbinds all attributes currently bound to this set."),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Unlink"),
-			UnbindAll);
-
-		return true;
 	}
 
 	void SSetBinding::FTreeItem_Set::SortChildren()
@@ -629,48 +657,6 @@ namespace UE::UAF::Sets
 
 				return false;
 			});
-	}
-
-	bool SSetBinding::FTreeItem_Bone::GenerateContextMenu(FMenuBuilder& Menu)
-	{
-		FUIAction UnbindBone(
-			FExecuteAction::CreateLambda([&]()
-			{
-				FScopedTransaction Transaction(LOCTEXT("RemoveBoneFromSet", "Remove Bone From Set"));
-				SetBindingWidget.SetBinding->Modify();
-
-				SetBindingWidget.SetBinding->RemoveBoneFromSet(Binding.BoneName);
-			})
-		);
-
-		Menu.AddMenuEntry(
-			LOCTEXT("UnbindBone_Label", "Unbind Bone"),
-			LOCTEXT("UnbindBone_Description", "Unbind the selected bone."),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Unlink"),
-			UnbindBone);
-
-		return true;
-	}
-	
-	bool SSetBinding::FTreeItem_Attribute::GenerateContextMenu(FMenuBuilder& Menu)
-	{
-		FUIAction UnbindAttribute(
-			FExecuteAction::CreateLambda([&]()
-			{
-				FScopedTransaction Transaction(LOCTEXT("RemoveAttributeFromSet", "Remove Attribute From Set"));
-				SetBindingWidget.SetBinding->Modify();
-
-				SetBindingWidget.SetBinding->RemoveAttributeFromSet(Binding.Attribute);
-			})
-		);
-
-		Menu.AddMenuEntry(
-			LOCTEXT("UnbindAttribute_Label", "Unbind Attribute"),
-			LOCTEXT("UnbindAttribute_Description", "Unbind the selected attribute."),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Unlink"),
-			UnbindAttribute);
-
-		return true;
 	}
 
 }
