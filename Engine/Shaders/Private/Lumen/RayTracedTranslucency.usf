@@ -625,7 +625,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(RayTracedTranslucencyHardwareRayTracing)
 			float DistanceToReceiver = length(ReceiverTranslatedWorldPosition);
 			float3 CameraToReceiver = ReceiverTranslatedWorldPosition / DistanceToReceiver;
 
-			Result.Radiance = GetFogOnLuminance(Result.Radiance, View.TranslatedWorldCameraOrigin, CameraToReceiver, DistanceToReceiver);
+			Result.Radiance = GetFogOnLuminance(Result.Radiance, View.TranslatedWorldCameraOrigin, CameraToReceiver, DistanceToReceiver, Result.bIsHit);
 		}
 
 		if (MaxLighting > MaxRayIntensity)

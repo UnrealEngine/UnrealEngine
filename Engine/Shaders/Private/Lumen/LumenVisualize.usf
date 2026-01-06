@@ -107,6 +107,12 @@ void VisualizeQuadsCS(
 
 #if TRACE_MESH_SDF
 	ConeTraceLumenSceneCards(TraceInput, TraceResult);
+
+	if (TraceResult.OpaqueHitDistance == TraceInput.VoxelTraceStartDistance)
+	{
+		// Restore miss distance
+		TraceResult.OpaqueHitDistance = TraceInput.MaxTraceDistance;
+	}
 #endif
 
 #if SCENE_TRACE_HEIGHTFIELDS
@@ -118,6 +124,8 @@ void VisualizeQuadsCS(
 #if TRACE_GLOBAL_SDF
 	ConeTraceLumenSceneVoxels(TraceInput, TraceResult);
 #endif
+
+	bool bHit = TraceResult.Transparency < .5f;
 
 #if RADIANCE_CACHE
 	TraceResult.Lighting += SampleRadianceCacheInterpolated(Coverage, PrimaryView.TranslatedWorldCameraOrigin, CameraVector, ConeAngle, /*RandomScalarForStochasticInterpolation*/ 0.5f).Radiance * TraceResult.Transparency;
@@ -131,7 +139,7 @@ void VisualizeQuadsCS(
 
 	if (SampleHeightFog > 0)
 	{
-		TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TraceInput.ConeTranslatedOrigin, CameraVector, TraceResult.OpaqueHitDistance);
+		TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TraceInput.ConeTranslatedOrigin, CameraVector, TraceResult.OpaqueHitDistance, bHit);
 	}
 
 	float4 FinalColor = 0.0f;

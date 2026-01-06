@@ -674,9 +674,9 @@ void TraceMeshSDFs(
 				Lighting += GetSkylightLeaking(RayWorldDirection, OpaqueHitDistance);
 				Lighting *= View.PreExposure;
 
-				if (SampleHeightFog > 0)
+				if (SampleHeightFogOnGI > 0)
 				{
-					Lighting.rgb = GetFogOnLuminance(Lighting.rgb, SamplePosition, RayWorldDirection, OpaqueHitDistance);
+					Lighting.rgb = GetFogOnLuminance(Lighting.rgb, SamplePosition, RayWorldDirection, OpaqueHitDistance, bHit);
 				}
 
 				#if DEBUG_VISUALIZE_TRACE_TYPES
@@ -862,9 +862,9 @@ void TraceVoxels(
 
 			TraceResult.Lighting *= View.PreExposure;
 
-			if (SampleHeightFog > 0)
+			if (SampleHeightFogOnGI > 0)
 			{
-				TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TranslatedWorldPosition, RayWorldDirection, TraceHitDistance);
+				TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TranslatedWorldPosition, RayWorldDirection, TraceHitDistance, bHit);
 			}
 
 			#if DEBUG_VISUALIZE_TRACE_TYPES

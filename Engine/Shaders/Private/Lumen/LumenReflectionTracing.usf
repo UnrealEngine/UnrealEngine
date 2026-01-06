@@ -673,12 +673,19 @@ void TraceMeshSDFs(FReflectionTracingCoord ReflectionTracingCoord, float TraceHi
 	float DistanceFade = saturate(4 * DistanceFromViewpoint / CardTraceEndDistanceFromCamera - 3);
 	DistanceFade = max(DistanceFade, saturate((OpaqueHitDistance - MaxMeshSDFTraceDistance * .7f) / (MaxMeshSDFTraceDistance * .3f)));
 
-	if (SampleHeightFog > 0)
+	Transparency = lerp(Transparency, 1, DistanceFade);
+
+	bool bHit = false;
+
+	if (Transparency < InterleavedGradientNoise(ReflectionTracingCoord.Coord + 0.5f, 0))
 	{
-		Lighting.rgb = GetFogOnLuminance(Lighting.rgb, TranslatedWorldPosition, RayData.Direction, TraceResult.OpaqueHitDistance);
+		bHit = true;
 	}
 
-	Transparency = lerp(Transparency, 1, DistanceFade);
+	if (SampleHeightFog > 0)
+	{
+		Lighting.rgb = GetFogOnLuminance(Lighting.rgb, TranslatedWorldPosition, RayData.Direction, TraceResult.OpaqueHitDistance, bHit);
+	}
 
 	Lighting += GetSkylightLeakingForReflections(RayData.Direction, TraceResult.GeometryWorldNormal, OpaqueHitDistance) * View.PreExposure;
 
@@ -694,13 +701,6 @@ void TraceMeshSDFs(FReflectionTracingCoord ReflectionTracingCoord, float TraceHi
 	#else
 		RWTraceRadiance[ReflectionTracingCoord.CoordFlatten] = Lighting;
 	#endif
-
-	bool bHit = false;
-
-	if (Transparency < InterleavedGradientNoise(ReflectionTracingCoord.Coord + 0.5f, 0))
-	{
-		bHit = true;
-	}
 
 	RWTraceHit[ReflectionTracingCoord.CoordFlatten] = EncodeRayDistance(OpaqueHitDistance, bHit);
 }
@@ -887,7 +887,7 @@ void TraceVoxels(FReflectionTracingCoord ReflectionTracingCoord, float TraceHitD
 
 	if (bNeedsFog && SampleHeightFog > 0)
 	{
-		TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TranslatedWorldPosition, RayData.Direction, TraceHitDistance);
+		TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, TranslatedWorldPosition, RayData.Direction, TraceHitDistance, bHit);
 	}
 
 	float MaxLighting = max3(TraceResult.Lighting.x, TraceResult.Lighting.y, TraceResult.Lighting.z);

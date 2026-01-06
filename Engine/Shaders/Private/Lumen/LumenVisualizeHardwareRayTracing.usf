@@ -646,7 +646,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 
 		if (SampleHeightFog > 0)
 		{
-			TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, Ray.Origin, Ray.Direction, TraceResult.OpaqueHitDistance);
+			TraceResult.Lighting.rgb = GetFogOnLuminance(TraceResult.Lighting.rgb, Ray.Origin, Ray.Direction, TraceResult.OpaqueHitDistance, Result.bIsHit);
 		}
 
 		LumenVisualizationFinalize(

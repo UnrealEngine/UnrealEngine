@@ -213,9 +213,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenScreenProbeGatherHardwareRayTracing)
 			Result.Radiance += GetSkylightLeaking(Ray.Direction, Result.TraceHitDistance);
 			Result.Radiance *= View.PreExposure;
 
-			if (SampleHeightFog > 0)
+			if (SampleHeightFogOnGI > 0)
 			{
-				Result.Radiance.rgb = GetFogOnLuminance(Result.Radiance.rgb, Ray.Origin, Ray.Direction, Result.TraceHitDistance);
+				Result.Radiance.rgb = GetFogOnLuminance(Result.Radiance.rgb, Ray.Origin, Ray.Direction, Result.TraceHitDistance, Result.bIsHit);
 			}
 
 			RWTraceRadiance[ScreenProbeTraceCoord] = QuantizeForFloatRenderTarget(Result.Radiance, Noise);

@@ -65,7 +65,9 @@ float3 SkylightLeakingColor;
 float ReflectionSkylightLeakingAverageAlbedo;
 float SkylightLeakingRoughness;
 float InvFullSkylightLeakingDistance;
-uint  SampleHeightFog;
+uint SampleHeightFog;
+uint SampleHeightFogOnGI;
+float MinDistanceForFoggingSky;
 
 float CalculateSkylightLeakingDistanceFactor(float HitDistance)
 {
@@ -110,13 +112,15 @@ float3 ClampMaxRayIntensity(float3 Radiance, float MaxRayIntensity)
 	return Radiance;
 }
 
-float3 GetFogOnLuminance(in float3 SurfaceLuminance, in float3 RayOrigin, in float3 RayDir, in float HitPosDistance)
+float3 GetFogOnLuminance(in float3 SurfaceLuminance, in float3 RayOrigin, in float3 RayDir, in float HitPosDistance, bool bIsHit)
 {
 	const float ExcludeDistance = 0.0f;
 
+	// Apply a minimum distance for fogging misses so that MaxTraceDistance is orthogonal from fog amount
+	float FoggingDistance = bIsHit ? HitPosDistance : max(MinDistanceForFoggingSky, HitPosDistance);
 	// We override the fog integration origin to match the traced ray.
 	bool bOverrideOrigin = true;
-	float4 HeightFogInscatteringAndTransmittance = GetExponentialHeightFog(0, ExcludeDistance, 0, GetPrimaryView(), bOverrideOrigin, RayOrigin, RayDir, HitPosDistance);
+	float4 HeightFogInscatteringAndTransmittance = GetExponentialHeightFog(0, ExcludeDistance, 0, GetPrimaryView(), bOverrideOrigin, RayOrigin, RayDir, FoggingDistance);
 
 	HeightFogInscatteringAndTransmittance.rgb *= View.PreExposure;
 
