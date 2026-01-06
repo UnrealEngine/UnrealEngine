@@ -6,6 +6,7 @@
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "SandboxSourceControlStateProxy.h"
+#include "SourceControlOperations.h"
 
 namespace UE::FileSandboxCore
 {
@@ -48,6 +49,18 @@ static TOptional<ECommandResult::Type> HandleSandboxedOp(const FSourceControlOpe
 			bAllSuccessful &= PlatformFile.DeleteFile(*InFile);
 		}
 		return bAllSuccessful ? ECommandResult::Succeeded : ECommandResult::Failed;
+	}
+	
+	if (OpName == TEXT("Copy"))
+	{
+		if (ensure(InFiles.Num() == 1))
+		{
+			TSharedRef<FCopy> CopyOp = StaticCastSharedRef<FCopy>(InOperation);
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			const bool bSuccess = PlatformFile.MoveFile(*CopyOp->GetDestination(), *InFiles[0]);
+			return bSuccess ? ECommandResult::Succeeded : ECommandResult::Failed;
+		}
+		return ECommandResult::Failed;
 	}
 	
 	return {};
