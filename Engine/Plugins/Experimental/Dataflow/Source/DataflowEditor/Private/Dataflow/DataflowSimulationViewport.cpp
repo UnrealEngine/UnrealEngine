@@ -166,8 +166,9 @@ void SDataflowSimulationViewport::BuildVisualizationMenu(FToolMenuSection& MenuS
 						}
 					}
 				}),
-			false,
-			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "DetailsView.ViewOptions")
+			/*bInopenSubMenuOnClick*/ false,
+			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "DetailsView.ViewOptions"),
+			/*bShouldCloseWindowAfterMenuSelection*/ false
 		);
 	}
 }
