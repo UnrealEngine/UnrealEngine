@@ -45,7 +45,7 @@
 	[
 		{
 			"Name" : "MovieSceneMixedControlRig",
-			"Type" : "Runtime",
+			"Type" : "DeveloperTool",
 			"LoadingPhase" : "Default"
 		}
 	]

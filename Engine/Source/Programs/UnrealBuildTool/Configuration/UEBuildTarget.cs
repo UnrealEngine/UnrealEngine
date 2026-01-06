@@ -3399,10 +3399,10 @@ namespace UnrealBuildTool
 						throw new BuildException("Unable to create binaries in less restricted locations than their input files.");
 					}
 				}
-
-				// Check for linking against modules prohibited by the EULA
-				CheckForEULAViolation(Logger);
 			}
+
+			// Check for linking against modules prohibited by the EULA
+			CheckForEULAViolation(Logger);
 
 			// Add all the plugins to be tracked
 			foreach (FileReference PluginFile in PluginsBase.EnumeratePlugins(ProjectFile))
@@ -3892,10 +3892,10 @@ namespace UnrealBuildTool
 						IEnumerable<UEBuildModule> NonRedistDeps = AllDependencies.Where((DependantModule) =>
 							DependantModule.GetDirectDependencyModules().Intersect(NonRedistModules).Any()
 						);
-						string Message = String.Format("Non-editor build cannot depend on non-redistributable modules. {0} depends on '{1}'.", Binary.ToString(), String.Join("', '", NonRedistModules));
+						string Message = $"Non-editor build cannot depend on non-redistributable modules. {Binary.ToString()} depends on '{String.Join("', '", NonRedistModules)}'.";
 						if (NonRedistDeps.Any())
 						{
-							Message = String.Format("{0}\nDependant modules '{1}'", Message, String.Join("', '", NonRedistDeps));
+							Message = $"{Message}\nDependant modules '{String.Join("', '", NonRedistDeps)}'";
 						}
 						if (Rules.bBreakBuildOnLicenseViolation)
 						{
@@ -3929,13 +3929,13 @@ namespace UnrealBuildTool
 			{
 				foreach (DirectoryReference ExtensionDir in Unreal.GetExtensionDirs(Unreal.EngineDirectory))
 				{
-					DirectoryReference SourceDeveloperDir = DirectoryReference.Combine(ExtensionDir, "Source/Developer");
+					DirectoryReference SourceDeveloperDir = DirectoryReference.Combine(ExtensionDir, "Source", "Developer");
 					if (Module.RulesFile.IsUnderDirectory(SourceDeveloperDir))
 					{
 						return false;
 					}
 
-					DirectoryReference SourceEditorDir = DirectoryReference.Combine(ExtensionDir, "Source/Editor");
+					DirectoryReference SourceEditorDir = DirectoryReference.Combine(ExtensionDir, "Source", "Editor");
 					if (Module.RulesFile.IsUnderDirectory(SourceEditorDir))
 					{
 						return false;
