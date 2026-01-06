@@ -344,8 +344,7 @@ namespace SlateIM
 
 	bool FSlateIMManager::CanUpdateSlateIM() const
 	{
-		// Disable SlateIM updates while we have an open modal
-		return !bIsSlateIMModalOpen;
+		return !bIsSlateIMModalOpen && !UE::IsSavingPackage(nullptr);
 	}
 
 	void FSlateIMManager::ValidateRootName(FName RootName) const
