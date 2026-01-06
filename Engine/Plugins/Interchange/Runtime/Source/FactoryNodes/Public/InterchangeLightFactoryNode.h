@@ -174,11 +174,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | PointLightFactory")
 	UE_API bool SetCustomLightFalloffExponent(float AttributeValue, bool bAddApplyDelegate = true);
 
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | PointLightFactory")
+	UE_API bool GetCustomSourceRadius(float& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | PointLightFactory")
+	UE_API bool SetCustomSourceRadius(float AttributeValue, bool bAddApplyDelegate = true);
+
 	UE_API virtual void CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object) override;
 
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(bUseInverseSquaredFalloff)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(LightFalloffExponent)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceRadius)
 };
 
 UCLASS(MinimalAPI, BlueprintType)

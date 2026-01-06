@@ -197,8 +197,15 @@ namespace UE::LuxLightSchemaHandler::Private
 		{
 			const FUsdStageInfo StageInfo(Prim.GetStage());
 
-			float Radius = 0.5f;
-			UsdUtils::GetAuthoredAttributeValue<float>(Prim, RadiusToken, Radius);
+			float Radius = 1.0f;
+			if (UInterchangePointLightNode* CastLightNode = Cast<UInterchangePointLightNode>(LightNode))
+			{
+				if (UsdUtils::GetAuthoredAttributeValue<float>(Prim, RadiusToken, Radius))
+				{
+					Radius = UsdToUnreal::ConvertDistance(StageInfo, Radius);
+					CastLightNode->SetCustomSourceRadius(Radius);
+				}
+			}
 
 			if (Prim.HasAPI(TEXT("ShapingAPI")))
 			{

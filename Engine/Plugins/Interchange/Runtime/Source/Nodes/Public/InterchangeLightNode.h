@@ -149,9 +149,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | PointLight")
 	UE_API bool SetCustomLightFalloffExponent(float AttributeValue);
 
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | PointLight")
+	UE_API bool GetCustomSourceRadius(float& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | PointLight")
+	UE_API bool SetCustomSourceRadius(float AttributeValue);
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseInverseSquaredFalloff)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(LightFalloffExponent)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceRadius)
 };
 
 UCLASS(MinimalAPI, BlueprintType)

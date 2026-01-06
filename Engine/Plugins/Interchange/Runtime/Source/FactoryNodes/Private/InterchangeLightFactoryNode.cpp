@@ -196,6 +196,16 @@ bool UInterchangePointLightFactoryNode::SetCustomLightFalloffExponent(float Attr
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER(UInterchangePointLightFactoryNode, LightFalloffExponent, float, UPointLightComponent)
 }
 
+bool UInterchangePointLightFactoryNode::GetCustomSourceRadius(float& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(SourceRadius, float)
+}
+
+bool UInterchangePointLightFactoryNode::SetCustomSourceRadius(float AttributeValue, bool bAddApplyDelegate)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER(UInterchangePointLightFactoryNode, SourceRadius, float, UPointLightComponent)
+}
+
 void UInterchangePointLightFactoryNode::CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object)
 {
 	Super::CopyWithObject(SourceNode, Object);
@@ -204,6 +214,7 @@ void UInterchangePointLightFactoryNode::CopyWithObject(const UInterchangeFactory
 	{
 		COPY_NODE_DELEGATES(LightFactoryNode, bUseInverseSquaredFalloff, bool, UPointLightComponent)
 		COPY_NODE_DELEGATES(LightFactoryNode, LightFalloffExponent, float, UPointLightComponent)
+		COPY_NODE_DELEGATES(LightFactoryNode, SourceRadius, float, UPointLightComponent)
 	}
 }
 
