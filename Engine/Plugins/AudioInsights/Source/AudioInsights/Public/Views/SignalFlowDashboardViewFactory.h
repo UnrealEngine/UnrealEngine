@@ -52,6 +52,7 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> CreateGraphSection();
 		TSharedRef<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> CreateSelectableList(const FText& HeadingText, const TArray<TSharedPtr<FSignalFlowDashboardEntry>>& ListSource);
 
+		void SetSearchBoxFilterText(const FText& NewText);
 		void OnSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> SelectedItem, ESelectInfo::Type SelectInfo);
 
 		virtual void ProcessEntries(EProcessReason Reason) override;
@@ -102,6 +103,7 @@ namespace UE::Audio::Insights
 		TSharedPtr<SSignalFlowGraph> GraphWidgetContents;
 
 		TSharedPtr<FSignalFlowDashboardEntry> SelectedItem;
+		FText SearchBoxFilterText;
 
 		bool bGraphRequiresRefresh = false;
 	};

@@ -138,6 +138,18 @@ namespace UE::Audio::Insights
 		return SNew(SVerticalBox)
 
 		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.MaxHeight(FSlateStyle::Get().GetSearchBoxMaxHeight())
+		.Padding(0.0f, 4.0f, 0.0f, 6.0f)
+		[
+			SNew(SSearchBox)
+			.SelectAllTextWhenFocused(true)
+			.HintText(LOCTEXT("AudioDashboard_SignalFlow_SearchBoxHintText", "Search"))
+			.MinDesiredWidth(200.0f)
+			.OnTextChanged(this, &FSignalFlowDashboardViewFactory::SetSearchBoxFilterText)
+		]
+
+		+ SVerticalBox::Slot()
 		.FillHeight(SourcesListHeightProp)
 		[
 			ActiveSourcesListView.ToSharedRef()
@@ -272,6 +284,12 @@ namespace UE::Audio::Insights
 			);
 	}
 
+	void FSignalFlowDashboardViewFactory::SetSearchBoxFilterText(const FText& NewText)
+	{
+		SearchBoxFilterText = NewText;
+		UpdateFilterReason = EProcessReason::FilterUpdated;
+	}
+
 	void FSignalFlowDashboardViewFactory::OnSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> InSelectedItem, ESelectInfo::Type SelectInfo)
 	{
 		if (!ActiveSourcesListView.IsValid() || !ActiveBusesListView.IsValid() || !ActiveSubmixesListView.IsValid())
@@ -335,11 +353,6 @@ namespace UE::Audio::Insights
 
 	void FSignalFlowDashboardViewFactory::ProcessEntries(EProcessReason Reason)
 	{
-		if (Reason != EProcessReason::EntriesUpdated)
-		{
-			return;
-		}
-
 		const TSharedPtr<const FSignalFlowTraceProvider> Provider = FindProvider<const FSignalFlowTraceProvider>();
 		if (!Provider.IsValid())
 		{
@@ -358,10 +371,17 @@ namespace UE::Audio::Insights
 		ActiveBuses.Reset();
 		ActiveSubmixes.Reset();
 
+		const FString FilterString = SearchBoxFilterText.ToString();
+
 		// Build the left-hand menus of selectable nodes from this device's data
 		for (const auto& [Key, Entry] : DeviceData)
 		{
 			if (!Entry.IsValid())
+			{
+				continue;
+			}
+
+			if (!SearchBoxFilterText.IsEmpty() && !Entry->GetDisplayName().ToString().Contains(FilterString))
 			{
 				continue;
 			}
