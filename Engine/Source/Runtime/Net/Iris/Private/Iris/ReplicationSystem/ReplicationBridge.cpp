@@ -387,10 +387,15 @@ void UReplicationBridge::InternalRequestAsyncStopReplication(FNetRefHandle Handl
 {
 	using namespace UE::Net::Private;
 
-	// Destroy SubObjects
+	UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("%hs: %s | EndFlags: %s"), __FUNCTION__, *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), ToCStr(LexToString(EndReplicationFlags)));
+	
 	FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager->GetInternalIndex(Handle);
 	if (ObjectInternalIndex != FNetRefHandleManager::InvalidInternalIndex)
 	{
+		FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectInternalIndex);
+
+		ObjectData.bIsAsyncStopping = true;
+
 		AddPendingEndReplication(Handle, EndReplicationFlags);
 
 		// If flush is required we need to wait to after scope update before we initialize async end replication, otherwise we can do it now.
@@ -411,7 +416,8 @@ void UReplicationBridge::InternalRequestAsyncStopReplication(FNetRefHandle Handl
 			// Tag subobject for async stop replication. The check against the scope is needed since the subobjects array might contain destroyed subobjects
 			if (NetRefHandleManager->IsScopableIndex(SubObjectInternalIndex))
 			{
-				UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("InternalRequestAsyncStopReplicationForSubObjects %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(SubObjectHandle));
+				//UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("InternalRequestAsyncStopReplicationForSubObjects %s"), *NetRefHandleManager->PrintObjectFromNetRefHandle(SubObjectHandle));
+				//TODO: Would be faster if we didn't do a recursive call here
 				InternalRequestAsyncStopReplication(SubObjectHandle, EndReplicationFlags);
 			}
 		}
@@ -437,14 +443,20 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 			UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("Ignoring EndReplication called on object already PendingEndReplication %s."), *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle));
 			return;
 		}
-		
+
+		// Store the stop replication reason
+		ObjectData.InternalDetachReason = EInternalDetachReason::Normal;
+
 		if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::Migrated))
 		{
 			ObjectData.CloseReason = ECloseReplicationReason::Migrated;
+			ObjectData.InternalDetachReason = EInternalDetachReason::Migrated;
 		}
 
 		if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::TearOff))
 		{
+			ObjectData.InternalDetachReason = EInternalDetachReason::TornOff;
+
 			// Add handle to list of objects pending EndReplication indicate that it should be destroyed during next update
 			// We need to do this to cover the case where the torn off object not yet has been added to the scope.
 			AddPendingEndReplication(Handle, EndReplicationFlags);
@@ -458,7 +470,7 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 		}
 		else 
 		{
-			// New objects, destroyed during the same frame with posted attachments(RPC):s needs to request a flush to ensure that they get a scope update
+			// New objects, destroyed during the same frame with posted attachments(RPC) need to request a flush to ensure that they get a scope update
 			const UE::Net::Private::FNetBlobManager& NetBlobManager = GetReplicationSystem()->GetReplicationSystemInternal()->GetNetBlobManager();
 			const bool bAllowAutoFlushOfUnProcessedReliableRPCs = bEnableFlushReliableRPCOnDestroy && ObjectData.bNeedsFullCopyAndQuantize;
 			if (bAllowAutoFlushOfUnProcessedReliableRPCs && NetBlobManager.HasUnprocessedReliableAttachments(InternalReplicationIndex))
@@ -467,17 +479,19 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 			}
 
 			const bool bFlushRequested = EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::Flush);
-			if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::AllowAsyncStopReplication))
+			const bool bAsyncStopRequested = EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::AllowAsyncStopReplication);
+			
+			if (bAsyncStopRequested)
 			{
-				// Defer stop replication until object is no longer scoped by any connections to allow restart replication.
-				AddPendingEndReplication(Handle, EndReplicationFlags);
+				// Defer stop replication until object is no longer scoped by any connections. This allows to restart replication on the object seamlessly if a start was requested for the same object while the objects are still relevant.
+
 
 				if (bFlushRequested)
 				{
 					InternalFlushStateData(Handle);
 				}
 
-				// Note: When using async stop replication We do not detach the instance until it is no longer referenced by an instance.
+				// Note: When using async stop we only detach the instance when it is no longer referenced by every client.
 				InternalRequestAsyncStopReplication(Handle, EndReplicationFlags);
 			}
 			else if (bFlushRequested)
@@ -536,9 +550,9 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 void UReplicationBridge::TearOffHandlesPendingTearOff()
 {
 	// Initiate tear off
-	for (FPendingEndReplicationInfo Info : MakeArrayView(HandlesPendingEndReplication))
+	for (const FPendingEndReplicationInfo& Info : MakeArrayView(HandlesPendingEndReplication))
 	{
-		if (EnumHasAnyFlags(Info.DestroyFlags, EEndReplicationFlags::TearOff))
+		if (EnumHasAnyFlags(Info.EndReplicationFlags, EEndReplicationFlags::TearOff))
 		{
 			InternalTearOff(Info.Handle);
 		}
@@ -560,11 +574,11 @@ void UReplicationBridge::UpdateHandlesPendingEndReplication()
 			{
 				FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectInternalIndex);
 				ObjectData.bPendingEndReplication = 1U;
-				DestroyLocalNetHandle(Info.Handle, Info.DestroyFlags);
+				DestroyLocalNetHandle(Info.Handle, Info.EndReplicationFlags);
 			}
 			else
 			{
-				if (EnumHasAnyFlags(Info.DestroyFlags, EEndReplicationFlags::AllowAsyncStopReplication))
+				if (EnumHasAnyFlags(Info.EndReplicationFlags, EEndReplicationFlags::AllowAsyncStopReplication))
 				{
 					FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectInternalIndex);
 					// We keep the object in scope but we mark it a not replicated which will stop replicating it for all clients
@@ -586,7 +600,7 @@ void UReplicationBridge::UpdateHandlesPendingEndReplication()
 				}
 			
 				// Keep object in the pending EndReplication-list until the object is no longer referenced by any ReplicationWriter
-				ObjectsStillPendingEndReplication.Add(FPendingEndReplicationInfo(Info.Handle, Info.DestroyFlags, EPendingEndReplicationImmediate::No));
+				ObjectsStillPendingEndReplication.Add(FPendingEndReplicationInfo(Info.Handle, Info.EndReplicationFlags, EPendingEndReplicationImmediate::No));
 			}
 		}
 	}
@@ -622,7 +636,7 @@ bool UReplicationBridge::RestartOrStopObjectPendingAsyncStopReplication(FNetRefH
 	bool bRestarted = false;
 
 	const int32 Index = HandlesPendingEndReplication.FindLastByPredicate([Handle](const FPendingEndReplicationInfo& Info){ return Info.Handle == Handle; });
-	if (Index != INDEX_NONE && EnumHasAnyFlags(HandlesPendingEndReplication[Index].DestroyFlags, EEndReplicationFlags::AllowAsyncStopReplication))
+	if (Index != INDEX_NONE && EnumHasAnyFlags(HandlesPendingEndReplication[Index].EndReplicationFlags, EEndReplicationFlags::AllowAsyncStopReplication))
 	{
 		UE_LOG_REPLICATIONBRIDGE(Verbose, TEXT("RestartOrStopObjectPendingAsyncStopReplication: %s ForceStop: %u"), *PrintObjectFromNetRefHandle(Handle), bForceStopReplication ? 1U : 0U);
 
@@ -635,11 +649,13 @@ bool UReplicationBridge::RestartOrStopObjectPendingAsyncStopReplication(FNetRefH
 			if (bForceStopReplication)
 			{
 				ObjectData.bPendingEndReplication = 1U;
-				DestroyLocalNetHandle(HandlesPendingEndReplication[Index].Handle, HandlesPendingEndReplication[Index].DestroyFlags);
+				DestroyLocalNetHandle(HandlesPendingEndReplication[Index].Handle, HandlesPendingEndReplication[Index].EndReplicationFlags);
 				bRestarted = false;
 			}
 			else
 			{
+				ObjectData.bIsAsyncStopping = false;
+
 				bRestarted = true;
 				if (NetRefHandleManager->IsDestroyedStartupObject(InternalObjectIndex))
 				{

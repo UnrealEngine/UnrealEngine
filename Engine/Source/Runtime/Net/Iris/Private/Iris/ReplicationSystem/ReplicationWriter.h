@@ -3,23 +3,31 @@
 #pragma once
 
 // This class will never be included from public headers
-#include "Net/Core/NetBitArray.h"
-#include "Iris/ReplicationSystem/NetRefHandleManager.h"
-#include "Iris/ReplicationSystem/ReplicationTypes.h"
-#include "Iris/ReplicationSystem/ReplicationRecord.h"
+
+#include "Containers/Array.h"
+#include "Containers/List.h"
+#include "Containers/Map.h"
+#include "Containers/Set.h"
+
+#include "Iris/Core/BitTwiddling.h"
+
 #include "Iris/DataStream/DataStream.h"
+
 #include "Iris/ReplicationSystem/AttachmentReplication.h"
 #include "Iris/ReplicationSystem/NetBlob/NetBlob.h"
-#include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "Iris/ReplicationSystem/NetExports.h"
+#include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/ObjectReferenceCache.h"
 #include "Iris/ReplicationSystem/ReplicationDataStreamDebug.h"
+#include "Iris/ReplicationSystem/ReplicationRecord.h"
+#include "Iris/ReplicationSystem/ReplicationTypes.h"
+
 #include "Iris/Stats/NetStats.h"
-#include "Containers/Array.h"
-#include "Containers/Map.h"
-#include "Containers/List.h"
-#include "Containers/Set.h"
+
 #include "Misc/EnumClassFlags.h"
+
+#include "Net/Core/NetBitArray.h"
 
 // Forward declaration
 class UReplicationSystem;
@@ -91,7 +99,7 @@ public:
 		Count
 	};
 
-	static_assert((uint8)(EReplicatedObjectState::Count) <= 32, "EReplicatedObjectState must fit in 5 bits. See FReplicationInfo::State and FReplicationRecord::FRecordInfo::ReplicatedObjectState members.");
+	static_assert(UE::Net::GetBitsNeeded(EReplicatedObjectState::Count) <= 5, "EReplicatedObjectState must fit in 5 bits. See FReplicationInfo::State and FReplicationRecord::FRecordInfo::ReplicatedObjectState members.");
 
 	static const TCHAR* LexToString(const EReplicatedObjectState State);
 

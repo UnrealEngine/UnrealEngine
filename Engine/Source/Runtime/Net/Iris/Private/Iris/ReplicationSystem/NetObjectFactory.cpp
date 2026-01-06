@@ -162,3 +162,48 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetObjectFactory::ReadHeader(UE::
 	return nullptr;
 }
 
+//------------------------------------------------------------------------
+
+const TCHAR* LexToString(UE::Net::EDetachReason Reason)
+{
+	using namespace UE::Net;
+
+	switch (Reason)
+	{
+		case EDetachReason::Stopped:
+		{
+			return TEXT("Stopped");
+		} break;
+
+		case EDetachReason::NoLongerRelevant:
+		{
+			return TEXT("NoLongerRelevant");
+		} break;
+
+		case EDetachReason::StaticDestroyed:
+		{
+			return TEXT("StaticDestroyed");
+		} break;
+
+		case EDetachReason::TornOff:
+		{
+			return TEXT("TornOff");
+		} break;
+
+		case EDetachReason::Migrated:
+		{
+			return TEXT("Migrated");
+		} break;
+
+		case EDetachReason::RootObjectStillRelevant:
+		{
+			return TEXT("RootObjectStillRelevant");
+		} break;
+
+		default:
+		{
+			ensure(false);
+			return TEXT("Missing");
+		} break;
+	}
+}

@@ -28,6 +28,30 @@ namespace UE::Net
 namespace UE::Net
 {
 
+enum class EDetachReason : uint32
+{
+	/** StopReplication called without a specific reason */
+	Stopped = 0U,
+
+	/** Object is still replicating but is no longer relevant to this connection */
+	NoLongerRelevant,
+
+	/** Object is being torn off permanently */
+	TornOff,
+
+	/** Object is migrating */
+	Migrated,
+
+	/** Special entry used in FSubObjectDetachContext when the root object stays relevant. */
+	RootObjectStillRelevant,
+
+	/** Special info sent for static (loaded) objects that are destroyed on the server. Even if never replicated they can ask the RepSystem to synchronize their destruction on clients. */
+	StaticDestroyed,
+
+	/** Put new entries above this one*/
+	MAX,
+};
+
 /** Contextual information passed to an header so it can serialize/deserialize itself  */
 struct FCreationHeaderContext
 {
@@ -90,6 +114,8 @@ public:
 	struct FPostInstantiationContext;
 	struct FPostInitContext;
 	struct FDestroyedContext;
+	struct FDetachContext;
+	struct FSubObjectDetachContext;
 	struct FWorldInfoContext;
 	struct FWorldInfoData;
 
@@ -139,13 +165,17 @@ public:
 	 */
 	virtual void PostInit(const FPostInitContext& Context) {}
 
+	//UE_DEPRECATED(5.8, "FDestroyedContext struct has been deprecated and replaced with the FDetachContext")
+	virtual void DetachedFromReplication(const FDestroyedContext& Context) {}
+
 	/**
-	 * Callback triggered when a replicated object is no longer relevant on the client.
+	 * Callback triggered when a replicated object is no longer replicated on the client.
 	 * This is where a factory would destroy dynamic objects, reset stable objects or put objects back in a pool.
 	 * Note that this callback is called on remotes (clients) only.
-	 * @param Context Gives access to the instance that should be destroyed along with details on what type of destruction is requested.
+	 * @param Context Gives access to the instance that is detached along with details on why the object is no longer replicated
+	 * @param SubObjectContext Optional structure passed only when the detached object is a subobject. Gives access to the root object of the subobject.
 	 */
-	virtual void DetachedFromReplication(const FDestroyedContext& Context) PURE_VIRTUAL(UNetObjectFactory::DetachedFromReplication, );
+	virtual void DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext) PURE_VIRTUAL(UNetObjectFactory::DetachedFromReplication,);
 
 	/** 
 	 * Optional callback triggered when a root object managed by this factory gets assigned a dynamic subobject. 
@@ -154,16 +184,19 @@ public:
 	 * @param RootObject The root object that owns the subobject
 	 * @param SubObjectCreated The subobject that was just instantiated
 	*/
-
 	virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) {}
+
+	//UE_DEPRECATED(5.8, "FDestroyedContext struct has been deprecated and replaced with the FDetachContext")
+	virtual void SubObjectDetachedFromReplication(const FDestroyedContext& Context) {}
 
 	/**
 	 * Optional callback triggered when a subobject will be detached from the replication system and potentially destroyed
-	 * by it's factory in DestroyReplicatedObject. Both static and dynamic subobjects will be passed to this function.
+	 * by it's factory. Both static and dynamic subobjects will be passed to this function.
 	 * Note that this callback is called on remotes (clients) only.
-	 * @param Context Gives access to the subobject about to be destroyed and the root object that owns him.
+	 * @param Context Gives access to the subobject that is no longer replicated.
+	 * @param SubObjectContext Gives access to the rootobject of the detached subobject
 	 */
-	virtual void SubObjectDetachedFromReplication(const FDestroyedContext& Context) {}
+	virtual void SubObjectDetachedFromReplication(const FDetachContext& Context, const FSubObjectDetachContext& SubObjectContext) {}
 
 	/**
 	 * Fetch world information about a replicated object so it can be updated in the network engine.
@@ -228,7 +261,7 @@ public:
 	};
 
 	/** Contextual information for the destroy callbacks */
-	struct FDestroyedContext
+	struct /*UE_DEPRECATED(5.8, "Replaced by the FDetachContext structure")*/ FDestroyedContext
 	{
 		/** The object about to be destroyed */
 		UObject* DestroyedInstance = nullptr;
@@ -244,6 +277,32 @@ public:
 
 		EReplicationBridgeDestroyInstanceReason DestroyReason = EReplicationBridgeDestroyInstanceReason::DoNotDestroy;
 		EReplicationBridgeDestroyInstanceFlags DestroyFlags = EReplicationBridgeDestroyInstanceFlags::None;
+	};
+	
+	/** Contextual information about an object that is no longer replicated to a client */
+	struct FDetachContext
+	{
+		/** The object that is no longer replicated. Can be null if the object was asked to stop replicating locally before the server authority sent a detach request.  */
+		UObject* DetachedInstance = nullptr;
+
+		/** The handle of the object */
+		UE::Net::FNetRefHandle DetachedObjectHandle;
+
+		/** The context that caused the object to be detached for this client. */
+		UE::Net::EDetachReason Reason = UE::Net::EDetachReason::Stopped;
+	};
+
+	/** Contextual information about the RootObject of a detached subobject. */
+	struct FSubObjectDetachContext
+	{
+		/** The root object instance of the detached subobject. */
+		UObject* RootObject = nullptr;
+
+		/** The root object handle of the detached subobject. */
+		UE::Net::FNetRefHandle RootObjectHandle;
+
+		/** The context in which the root object was detached. Will be set to RootObjectStillRelevant when only the subobject is no longer replicating. */
+		UE::Net::EDetachReason RootObjectDetachReason = UE::Net::EDetachReason::Stopped;
 	};
 
 	/** Details which info needs to be updated in GetWorldInfo */
@@ -319,3 +378,5 @@ protected:
 };
 
 ENUM_CLASS_FLAGS(UNetObjectFactory::EWorldInfoRequested);
+
+IRISCORE_API const TCHAR* LexToString(UE::Net::EDetachReason Reason);

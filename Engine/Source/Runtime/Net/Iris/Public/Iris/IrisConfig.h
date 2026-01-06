@@ -23,6 +23,9 @@ IRISCORE_API EReplicationSystem GetUseIrisReplicationCmdlineValue();
 UE_EXPERIMENTAL(5.7, "Experimental and subject for removal.")
 IRISCORE_API bool IsSchedulingCreationDependenciesFirst();
 
+UE_EXPERIMENTAL(5.8, "Only exposed for CVAR rollback")
+IRISCORE_API bool IsUsingNewDetachAPI();
+
 }
 
 /* NetBitStreamReader/Writer validation support */

@@ -489,8 +489,15 @@ void UNetActorFactory::SubObjectCreatedFromReplication(UE::Net::FNetRefHandle Ro
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UNetActorFactory::SubObjectDetachedFromReplication(const FDestroyedContext& Context)
 {
+	// DEPRECATED PATH
+	if (UE::Net::IsUsingNewDetachAPI())
+	{
+		return;
+	}
+
 	if (!Context.DestroyedInstance)
 	{
 		return;
@@ -512,6 +519,12 @@ void UNetActorFactory::SubObjectDetachedFromReplication(const FDestroyedContext&
 
 void UNetActorFactory::DetachedFromReplication(const FDestroyedContext& Context)
 {
+	// DEPRECATED PATH
+	if (UE::Net::IsUsingNewDetachAPI())
+	{
+		return;
+	}
+
 	UEngineReplicationBridge* ActorBridge = CastChecked<UEngineReplicationBridge>(Bridge);
 	UNetDriver* NetDriver = ActorBridge->GetNetDriver();
 
@@ -533,6 +546,82 @@ void UNetActorFactory::DetachedFromReplication(const FDestroyedContext& Context)
 			Actor->Destroy(true);
 		}
 	}	
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void UNetActorFactory::SubObjectDetachedFromReplication(const FDetachContext& Context, const FSubObjectDetachContext& SubObjectContext)
+{
+	using namespace UE::Net;
+
+	if (!UE::Net::IsUsingNewDetachAPI())
+	{
+		return;
+	}
+
+	if (!Context.DetachedInstance)
+	{
+		return;
+	}
+
+	if (Context.Reason == EDetachReason::TornOff)
+	{
+		return;
+	}
+
+	const bool bIsStable = Context.DetachedInstance->IsNameStableForNetworking();
+	const bool bWillBeDestroyed = !bIsStable;
+
+	if (!bWillBeDestroyed)
+	{
+		return;
+	}
+
+	if (AActor* ActorOwner = Cast<AActor>(SubObjectContext.RootObject))
+	{
+		ActorOwner->OnSubobjectDestroyFromReplication(Context.DetachedInstance);
+	}
+}
+
+void UNetActorFactory::DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext)
+{
+	using namespace UE::Net;
+
+	if (!UE::Net::IsUsingNewDetachAPI())
+	{
+		return;
+	}
+
+	AActor* Actor = Cast<AActor>(Context.DetachedInstance);
+	if (!Actor)
+	{
+		// Nothing to do since the actor instance has been detached already
+		return;
+	}
+
+	UEngineReplicationBridge* ActorBridge = CastChecked<UEngineReplicationBridge>(Bridge);
+	UNetDriver* NetDriver = ActorBridge->GetNetDriver();
+
+	const bool bIsDynamic = !Actor->IsNameStableForNetworking();
+	const bool bCanBeDestroyed = (bIsDynamic || Context.Reason == EDetachReason::StaticDestroyed) && NetDriver->ShouldClientDestroyActor(Actor);
+
+	if (Context.Reason == EDetachReason::TornOff)
+	{
+		if (!NetDriver->ShouldClientDestroyTearOffActors())
+		{
+			NetDriver->ClientSetActorTornOff(Actor);
+		}
+		else if (bCanBeDestroyed)
+		{
+			Actor->PreDestroyFromReplication();
+			Actor->Destroy(true);
+		}
+	}
+	else if (bCanBeDestroyed)
+	{
+		// Note that subobjects have already been detached by the ReplicationBridge
+		Actor->PreDestroyFromReplication();
+		Actor->Destroy(true);
+	}
 }
 
 TOptional<UNetActorFactory::FWorldInfoData> UNetActorFactory::GetWorldInfo(const FWorldInfoContext& Context) const

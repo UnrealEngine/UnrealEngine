@@ -5,8 +5,6 @@
 #include "Iris/Core/IrisLog.h"
 #include "Iris/Core/IrisProfiler.h"
 
-#include "Iris/ReplicationSystem/NetRefHandleManagerTypes.h"
-
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetSerializationContext.h"
 
@@ -41,6 +39,35 @@ static FAutoConsoleVariableRef CVarAllowCreateNetObjectForNetRefHandlePendingDes
 	bAllowCreateNetObjectForNetRefHandlePendingDestroy,
 	TEXT("If set to true we allow creation of a new NetObject for a NetRefHandle pending destroy that might still be replicating data to client. This is currently not fully supported and can lead to issues on the client.")
 );
+
+static_assert(GetDetachReasonBitsNeeded() <= 8U, "EInternalDetachReason is a uint8");
+
+const TCHAR* LexToString(EInternalDetachReason DetachReason)
+{
+	switch (DetachReason)
+	{
+		case EInternalDetachReason::Normal:
+			return TEXT("Normal");
+		case EInternalDetachReason::NotRelevant:
+			return TEXT("NotRelevant");
+		case EInternalDetachReason::StaticDestroyed:
+			return TEXT("StaticDestroyed");
+		case EInternalDetachReason::Migrated:
+			return TEXT("Migrated");
+		case EInternalDetachReason::TornOff:
+			return TEXT("TornOff");
+		case EInternalDetachReason::Max:
+		{
+			ensureMsgf(false, TEXT("Max entry should never be used except for calculating the bits needed"));
+			return TEXT("Max");
+		} break;
+		default:
+		{
+			ensure(false);
+			return TEXT("Missing");
+		};
+	}
+}
 
 static bool IsValidIndex(FInternalNetRefIndex InternalIndex)
 {

@@ -8,6 +8,7 @@
 
 //------------------------------------------------------------------------
 
+/** Flags controlling how the repsystem should deal with the object that will no longer be replicated. */
 enum class EEndReplicationFlags : uint32
 {
 	None								= 0U,
@@ -54,8 +55,9 @@ struct FReplicationBridgeCreateNetRefHandleResult
 	EReplicationBridgeCreateNetRefHandleResultFlags Flags = EReplicationBridgeCreateNetRefHandleResultFlags::None;
 };
 
-//------------------------------------------------------------------------
 
+//------------------------------------------------------------------------
+// Will be deprecated soon
 enum class EReplicationBridgeDestroyInstanceReason : uint32
 {
 	DoNotDestroy,
@@ -66,7 +68,7 @@ enum class EReplicationBridgeDestroyInstanceReason : uint32
 IRISCORE_API const TCHAR* LexToString(EReplicationBridgeDestroyInstanceReason Reason);
 
 //------------------------------------------------------------------------
-
+// Will be deprecated soon
 enum class EReplicationBridgeDestroyInstanceFlags : uint32
 {
 	None = 0U,

@@ -63,7 +63,11 @@ public:
 
 	ENGINE_API virtual FInstantiateResult InstantiateReplicatedObjectFromHeader(const FInstantiateContext& Context, const UE::Net::FNetObjectCreationHeader* Header) override;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ENGINE_API virtual void DetachedFromReplication(const FDestroyedContext& Context) override;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	ENGINE_API virtual void DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext) override;
 
 	ENGINE_API virtual TOptional<FWorldInfoData> GetWorldInfo(const FWorldInfoContext& Context) const override;
 

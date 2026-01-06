@@ -18,7 +18,9 @@
 #include "Iris/ReplicationSystem/NetDependencyData.h"
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
 #include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/NetRefHandleManagerTypes.h"
 #include "Iris/ReplicationSystem/ObjectReferenceTypes.h"
+#include "Iris/ReplicationSystem/ReplicationBridgeTypes.h"
 
 #include "Misc/TransactionallySafeCriticalSection.h"
 
@@ -36,8 +38,6 @@ namespace UE::Net
 	namespace Private
 	{
 		class FReplicationProtocolManager;
-
-		struct FCreateNetObjectParams;
 	}
 }
 
@@ -65,6 +65,7 @@ enum class ERemoveDependentObjectFlags : uint32
 ENUM_CLASS_FLAGS(ERemoveDependentObjectFlags);
 
 /** The reason that is replicated to clients when an on object is removed from the replication system. */
+//TODO: Make this deprecated
 enum class ECloseReplicationReason : uint8
 {
 	None = 0,
@@ -73,6 +74,11 @@ enum class ECloseReplicationReason : uint8
 	/** The number of bits required to hold the largest value above. */
 	MaxBits = 1U
 };
+
+consteval uint32 GetCloseReasonBits()
+{
+	return static_cast<uint32>(ECloseReplicationReason::MaxBits);
+}
 
 // Internal class to manage NetHandles and their internal data
 class FNetRefHandleManager
@@ -118,6 +124,8 @@ public:
 		uint16 bAllowDestroyInstanceFromRemote : 1U = 0;
 		uint16 bNeedsFullCopyAndQuantize : 1U = 0;
 		uint16 bWantsFullPoll : 1U = 0;
+		uint16 bIsAsyncStopping : 1U = 0;
+		/** Set to true when the object had StopReplication called directly on it */
 		uint16 bPendingEndReplication : 1U = 0;
 		uint16 bHasCachedCreationInfo : 1U = 0;
 		uint16 bIsDebugObject : 1U = 0;
@@ -128,7 +136,14 @@ public:
 		/** The async loading priority for references collected from this object */
 		EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Default;
 
+		//Deprecated reason
 		ECloseReplicationReason CloseReason = ECloseReplicationReason::None;
+
+		/** Stores the detach reason while the object is stopping replication */
+		EInternalDetachReason InternalDetachReason = EInternalDetachReason::Normal;
+
+		/** Returns true if this is a root object */
+		bool IsRootObject() const { return SubObjectRootIndex == InvalidInternalIndex; }
 	
 		/** Returns true if this is a SubObject */
 		bool IsSubObject() const { return SubObjectRootIndex != InvalidInternalIndex; }

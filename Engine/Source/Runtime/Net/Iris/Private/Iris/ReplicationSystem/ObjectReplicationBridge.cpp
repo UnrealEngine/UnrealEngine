@@ -447,7 +447,7 @@ void UObjectReplicationBridge::RemoveDestructionInfosForGroup(UE::Net::FNetObjec
 					ObjectsToRemove.Add(ObjectData.RefHandle);
 					ObjectIndicesToRemove.Add(InternalObjectIndex);
 				}
-			}			
+			}
 		}
 
 		for (FNetRefHandle Handle : MakeArrayView(ObjectsToRemove))
@@ -507,26 +507,37 @@ void UObjectReplicationBridge::ReadAndExecuteDestructionInfoFromRemote(FReplicat
 
 	UE_NET_TRACE_SCOPE(DestructionInfo, *Context.SerializationContext.GetBitStreamReader(), Context.SerializationContext.GetTraceCollector(), ENetTraceVerbosity::Trace);
 
-	// Destroy instance here, or defer to later?
+	//TODO: We need to support destruction messages that work on any stable objects, not just those with static path names
+
+	// Read the static path referencing the object
 	FNetObjectReference ReferenceToDestroy;
 	ReadFullNetObjectReference(Context.SerializationContext, ReferenceToDestroy);
 
+	// Read the NetFactoryId
 	const FNetObjectFactoryId NetFactoryId = (FNetObjectFactoryId)Context.SerializationContext.GetBitStreamReader()->ReadBits(FNetObjectFactoryRegistry::GetMaxBits());
 
-	// Destroy the reference
-	// Resolve the reference in order to be able to destroy it
-	if (const UObject* Instance = ObjectReferenceCache->ResolveObjectReference(ReferenceToDestroy, Context.SerializationContext.GetInternalContext()->ResolveContext))
+	// Find the object referenced by the path name
+	const UObject* Instance = ObjectReferenceCache->ResolveObjectReference(ReferenceToDestroy, Context.SerializationContext.GetInternalContext()->ResolveContext);
+	if (!Instance)
 	{
-		const FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(ReferenceToDestroy.GetRefHandle());
-		if (InternalReplicationIndex != FNetRefHandleManager::InvalidInternalIndex)
-		{
-			NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex).bPendingEndReplication = 1U;
-		}
+		// Object does not exist, nothing to destroy
+		return;
+	}
+	
+	// Look if this object has an internal index assigned. If it doesn't have one it's because it was never replicated to the client before
+	const FInternalNetRefIndex InternalReplicationIndex = NetRefHandleManager->GetInternalIndex(ReferenceToDestroy.GetRefHandle());
+	if (InternalReplicationIndex != FNetRefHandleManager::InvalidInternalIndex)
+	{
+		NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalReplicationIndex).bPendingEndReplication = 1U;
+	}
 
-		UE_LOG(LogIris, VeryVerbose, TEXT("ReadAndExecuteDestructionInfoFromRemote on %s | %s | NetFactoryId: %u"), *ReferenceToDestroy.ToString(), *ReferenceToDestroy.GetRefHandle().ToString(), NetFactoryId);
+	UE_LOG(LogIris, VeryVerbose, TEXT("ReadAndExecuteDestructionInfoFromRemote on %s | %s | NetFactoryId: %u"), *ReferenceToDestroy.ToString(), *ReferenceToDestroy.GetRefHandle().ToString(), NetFactoryId);
 
+	// Old deprecated path
+	if (!UE::Net::IsUsingNewDetachAPI())
+	{
 		constexpr EReplicationBridgeDestroyInstanceReason DestroyReason = EReplicationBridgeDestroyInstanceReason::Destroy;
-		const EReplicationBridgeDestroyInstanceFlags DestroyFlags = EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote;
+		constexpr EReplicationBridgeDestroyInstanceFlags DestroyFlags = EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote;
 
 		// if a subobject owner is to be destroyed we want to detach all subobjects before doing so to ensure we execute expected callbacks
 		// We keep tracking them internally
@@ -536,7 +547,8 @@ void UObjectReplicationBridge::ReadAndExecuteDestructionInfoFromRemote(FReplicat
 	}
 	else
 	{
-		//$TODO: Need to validate that it's safe if the resolve returns false
+		constexpr EDetachReason DetachReason = EDetachReason::StaticDestroyed;
+		DetachRootObjectFromRemote(ReferenceToDestroy.GetRefHandle(), DetachReason, NetFactoryId);
 	}
 }
 
@@ -953,9 +965,72 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingSubObject(UObje
 	return SubObjectRefHandle;
 }
 
-
-void UObjectReplicationBridge::DestroyNetObjectFromRemote(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason)
+UE::Net::EDetachReason ConvertDetachReasonFromInternalToPublic(UE::Net::Private::EInternalDetachReason InternalDetachReason)
 {
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+	switch (InternalDetachReason)
+	{
+		case EInternalDetachReason::Normal:
+		{
+			return EDetachReason::Stopped;
+		} break;
+
+		case EInternalDetachReason::NotRelevant:
+		{
+			return EDetachReason::NoLongerRelevant;
+		} break;
+
+		case EInternalDetachReason::StaticDestroyed:
+		{
+			return EDetachReason::StaticDestroyed;
+		} break;
+
+		case EInternalDetachReason::Migrated:
+		{
+			return EDetachReason::Migrated;
+		} break;
+
+		case EInternalDetachReason::TornOff:
+		{
+			return EDetachReason::TornOff;
+		} break;
+
+		default:
+		{
+			ensureMsgf(false, TEXT("Missing entry!"));
+		} break;
+	}
+
+	/* Convert the enum to the old deprecated reason enum if we want to be deprecation friendly
+	if (InternalDetachReason == EIrisDetachReason::Normal || 
+		InternalDetachReason == EIrisDetachReason::NotRelevant)
+	{
+		DestroyReason = EReplicationBridgeDestroyInstanceReason::Destroy;
+
+		// First rely on the object to tell if it was stable or not
+		UObject* ObjectInstance = NetRefHandleManager->GetReplicatedObjectInstance(InternalObjectIndex);
+		if (ObjectInstance)
+		{
+			if (ObjectInstance->IsNameStableForNetworking())
+			{
+				DestroyReason = EReplicationBridgeDestroyInstanceReason::DoNotDestroy;
+	  		}
+	 	}
+	}
+	// Fallback on the netrefhandle otherwise for backward compatibility
+	else if (ObjectData.RefHandle.IsStatic())
+	{
+		DestroyReason = EReplicationBridgeDestroyInstanceReason::DoNotDestroy;
+	}
+}*/
+
+	return EDetachReason::Stopped;
+}
+
+void UObjectReplicationBridge::DestroyNetObjectFromRemote(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason, UE::Net::Private::EInternalDetachReason InternalDetachReason)
+{
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
 	if (InternalObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
@@ -963,14 +1038,34 @@ void UObjectReplicationBridge::DestroyNetObjectFromRemote(UE::Net::Private::FInt
 		return;
 	}
 
+	ensure(InternalDetachReason != EInternalDetachReason::Max);
+
 	FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex);
 
-	ObjectData.bTearOff = (DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff);
+
+	ObjectData.bTearOff = (InternalDetachReason == EInternalDetachReason::TornOff);
+	ensure(!ObjectData.bTearOff || (InternalDetachReason == EInternalDetachReason::TornOff && DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff));
+
+	//TODO: Find why this is needed here? Is it to block client StopReplicatingNetRefHandle calls ?
 	ObjectData.bPendingEndReplication = 1U;
 
-	const EReplicationBridgeDestroyInstanceFlags DestroyFlags = (ObjectData.bAllowDestroyInstanceFromRemote ? EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote : EReplicationBridgeDestroyInstanceFlags::None);
+	EReplicationBridgeDestroyInstanceFlags DestroyFlags = EReplicationBridgeDestroyInstanceFlags::None;
+	
+	{
+		// This flag is set by the factory on object instantation.
+		// What it basically boils down to is that the object can be "MarkedForGarbage" when it is no longer replicated. So right now only dynamic objects that the factory created via NewObject.
+		// TODO: Decide if it's useful for the factory to register and keep a backup of objects it newed, and how to expose that trait back again in the detach context. The factory could be able tell which object it newed or not (IsNameStable, etc), but maybe it's less error prone to have it tag objects on creation and expose those same tags back on detachment.
+		if (ObjectData.bAllowDestroyInstanceFromRemote)
+		{
+			// If we considere this object to be destroyable, add the flag again here...
+			EnumAddFlags(DestroyFlags,  EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote);
+		}
+	}
 
-	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("DestroyNetObjectFromRemote for %s | DestroyReason: %s | DestroyFlags: %s "), *NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex), LexToString(DestroyReason), LexToString(DestroyFlags) );
+	// Convert from internal to public reason
+	EDetachReason PublicDetachReason = ConvertDetachReasonFromInternalToPublic(InternalDetachReason);
+
+	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("DestroyNetObjectFromRemote for %s | InternalReason: %s | PublicReason: %s |  DestroyReason: %s | DestroyFlags: %s "), *NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex), LexToString(InternalDetachReason), LexToString(PublicDetachReason), LexToString(DestroyReason), LexToString(DestroyFlags) );
 
 	const FNetRefHandle DestroyedObjectHandle = ObjectData.RefHandle;
 	ensureMsgf(DestroyedObjectHandle.IsValid(), TEXT("Object with InternalIndex assigned an invalid handle: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex));
@@ -979,12 +1074,31 @@ void UObjectReplicationBridge::DestroyNetObjectFromRemote(UE::Net::Private::FInt
 		return;
 	}
 
-	// if a subobject owner is to be destroyed we want to detach all subobjects before doing so to ensure we execute expected callbacks
-	// We keep tracking them internally
-	DetachSubObjectInstancesFromRemote(InternalObjectIndex, DestroyReason, DestroyFlags);
+	if (UE::Net::IsUsingNewDetachAPI() == false)
+	{
+		// if a root object is detaching, we want to detach all subobjects first to ensure we execute expected callbacks
+		// We keep tracking them internally
+		if (ObjectData.IsRootObject())
+		{
+			DetachSubObjectInstancesFromRemote(InternalObjectIndex, DestroyReason, DestroyFlags);
+		}
 		
-	// Allow derived bridges to cleanup any instance info they have stored
-	DetachInstanceFromRemote(DestroyedObjectHandle, DestroyReason, DestroyFlags, ObjectData.NetFactoryId);
+		// Tell factories to take care of the detached object.
+		DetachInstanceFromRemote(DestroyedObjectHandle, DestroyReason, DestroyFlags, ObjectData.NetFactoryId);
+	}
+	else
+	{
+		if (ObjectData.IsRootObject())
+		{
+			//TODO: Test how Iris behaves if a subobject is destroyed with a different reason (tearoff, etc.) from it's root object and we receive both the destruction messages at the same or different time.
+			//It feels like the root object reason migh always have priority over everything else ?
+			DetachRootObjectFromRemote(DestroyedObjectHandle, PublicDetachReason, ObjectData.NetFactoryId);
+		}
+		else
+		{
+			DetachSubObjectFromRemote(DestroyedObjectHandle, PublicDetachReason, ObjectData.NetFactoryId);
+		}
+	}
 
 	// Detach instance protocol
 	InternalDetachInstanceFromNetRefHandle(InternalObjectIndex);
@@ -1214,13 +1328,270 @@ void UObjectReplicationBridge::StopReplicatingNetObject(UObject* Instance, EEndR
 	}
 }
 
+void UObjectReplicationBridge::DetachRootObjectFromRemote(FNetRefHandle RootObjectHandle, UE::Net::EDetachReason DetachReason, UE::Net::FNetObjectFactoryId NetFactoryId)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("%hs: %s Reason: %s"), __FUNCTION__, *PrintObjectFromNetRefHandle(RootObjectHandle), LexToString(DetachReason));
+
+	if (!FNetObjectFactoryRegistry::IsValidFactoryId(NetFactoryId))
+	{
+		ensureMsgf(false, TEXT("Received invalid netfactory: %u for %s"), NetFactoryId,  *PrintObjectFromNetRefHandle(RootObjectHandle));
+		return;
+	}
+
+	UNetObjectFactory* RootObjectFactory = GetNetFactory(NetFactoryId);
+	
+	const FInternalNetRefIndex DetachedInternalIndex = NetRefHandleManager->GetInternalIndex(RootObjectHandle);
+
+	// The instance may be null even if the object was still replicating. This mostly happens when the local destroy paths call StopReplication early before waiting on the server to do it.
+	UObject* RootObjectInstance = GetObjectFromReferenceHandle(RootObjectHandle);
+
+	const UNetObjectFactory::FSubObjectDetachContext SubObjectDetachContext
+	{
+		.RootObject = RootObjectInstance,
+		.RootObjectHandle = RootObjectHandle,
+		.RootObjectDetachReason = DetachReason,
+	};
+
+	// Detach all the subobjects
+	for (const FInternalNetRefIndex SubObjectInternalIndex : NetRefHandleManager->GetChildSubObjects(DetachedInternalIndex))
+	{
+		UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("%hs: Subobject %s | Reason: %s"), __FUNCTION__, *NetRefHandleManager->PrintObjectFromIndex(SubObjectInternalIndex), LexToString(DetachReason));
+
+		FNetRefHandleManager::FReplicatedObjectData& SubObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(SubObjectInternalIndex);
+
+		SubObjectData.bTearOff = DetachReason == EDetachReason::TornOff;
+		SubObjectData.bPendingEndReplication = 1U;
+
+		const FNetRefHandle SubObjectHandle = SubObjectData.RefHandle;
+
+		//TODO: This commented code calls the old functions when the new API is enabled.
+		// But I'm not sure its worth the trouble to be 100% backwards compatible vs forcing users to migrate to the new path. Keeping it here before deciding on final design.
+		
+		/*
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		{			
+			EReplicationBridgeDestroyInstanceFlags SubObjectDestroyFlags = EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote;
+			{
+				// The subobject is allowed to be destroyed if both the owner and the subobject allows it.
+				if (SubObjectHandle.IsStatic() || !SubObjectData.bAllowDestroyInstanceFromRemote)
+				{
+					EnumRemoveFlags(SubObjectDestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote);
+				}
+
+				// TODO: need something better here...
+				if (RootObjectHandle.IsStatic() && SubObjectData.bAllowDestroyInstanceFromRemote)
+				{
+					// When ending replication of static objects without destroying them, we should always destroy instances spawned from replication
+					// as they will be recreated when the static object is scoped again.
+					EnumAddFlags(SubObjectDestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote);
+				}
+			}
+
+			// The deprecated struct	
+			const UNetObjectFactory::FDestroyedContext SubObjectDestroyContext
+			{
+				.DestroyedInstance = GetObjectFromReferenceHandle(SubObjectHandle),
+				.DestroyedObjectHandle = SubObjectHandle,
+				.RootObject = RootObjectInstance,
+				.RootObjectHandle = RootObjectHandle,
+				.DestroyReason = DestroyReason,
+				.DestroyFlags = SubObjectDestroyFlags,
+			};
+
+			// The deprecated functions would only be called if these conditions are met.
+			const bool bCallDeprecatedFunctions = SubObjectDestroyContext.DestroyedInstance != nullptr &&
+											SubObjectDestroyContext.RootObject != nullptr &&
+											DestroyReason != EReplicationBridgeDestroyInstanceReason::Migrated;
+			if (bCallDeprecatedFunctions)
+			{
+				RootObjectFactory->SubObjectDetachedFromReplication(SubObjectDestroyContext);
+			}
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		*/
+
+		const UNetObjectFactory::FDetachContext DetachContext
+		{
+			.DetachedInstance = GetObjectFromReferenceHandle(SubObjectHandle),
+			.DetachedObjectHandle = SubObjectHandle,
+			.Reason = DetachReason,
+		};
+
+		// Tell the root object he will lose this subobject
+		RootObjectFactory->SubObjectDetachedFromReplication(DetachContext, SubObjectDetachContext);
+
+		// Now ask the subobject's factory to handle the detachment
+		if (UNetObjectFactory* SubObjectFactory = GetNetFactory(SubObjectData.NetFactoryId))
+		{
+			/*PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			if (bCallDeprecatedFunctions)
+			{
+				SubObjectFactory->DetachedFromReplication(SubObjectDestroyContext);
+			}
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS*/
+
+			SubObjectFactory->DetachedFromReplication(DetachContext, SubObjectDetachContext);
+		}
+		
+		if (DetachReason != EDetachReason::Migrated)
+		{
+			UnregisterInstance(SubObjectHandle);
+		}
+	}
+
+	// Now that subobjects have been detached, handle the root object itself
+
+	// The deprecated function
+	/*
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	{
+		const UNetObjectFactory::FDestroyedContext DestroyContext
+		{
+			.DestroyedInstance = RootObjectInstance,
+			.DestroyedObjectHandle = RootObjectHandle,
+			.DestroyReason = DestroyReason,
+			.DestroyFlags = DestroyFlags,
+		};
+		if (DestroyContext.DestroyedInstance != nullptr &&
+			DestroyReason != EReplicationBridgeDestroyInstanceReason::Migrated)
+		{
+			RootObjectFactory->DetachedFromReplication(DestroyContext);
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	*/
+	
+	const UNetObjectFactory::FDetachContext DetachContext
+	{
+		.DetachedInstance = RootObjectInstance,
+		.DetachedObjectHandle = RootObjectHandle,
+		.Reason = DetachReason,
+	};
+	RootObjectFactory->DetachedFromReplication(DetachContext, {});
+
+	// Migrated objects need to keep the Handle->Pointer binding alive since proxies reuse pointers instead of recreating them. This won't be required in the future if proxies simply do not instantiate a local instance and use protocol data directly.
+	if (DetachReason == EDetachReason::Migrated)
+	{
+        return;
+	}
+
+	UnregisterInstance(RootObjectHandle);
+}
+
+void UObjectReplicationBridge::DetachSubObjectFromRemote(FNetRefHandle DetachedSubObjectHandle, UE::Net::EDetachReason DetachReason, UE::Net::FNetObjectFactoryId NetFactoryId)
+{
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("%hs: %s Reason: %s"), __FUNCTION__, *PrintObjectFromNetRefHandle(DetachedSubObjectHandle), LexToString(DetachReason));
+
+	if (!FNetObjectFactoryRegistry::IsValidFactoryId(NetFactoryId))
+	{
+		ensureMsgf(false, TEXT("Received invalid netfactory: %u for %s"), NetFactoryId,  *PrintObjectFromNetRefHandle(DetachedSubObjectHandle));
+		return;
+	}
+
+	UNetObjectFactory* SubObjectFactory = GetNetFactory(NetFactoryId);
+
+	const FInternalNetRefIndex SubObjectInternalIndex = NetRefHandleManager->GetInternalIndex(DetachedSubObjectHandle);
+
+	const FNetRefHandleManager::FReplicatedObjectData& DetachedSubObjectData = NetRefHandleManager->GetReplicatedObjectData(SubObjectInternalIndex);
+
+	if (!DetachedSubObjectData.IsSubObject())
+	{
+		ensureMsgf(false, TEXT("Detached obbject %s is not a subobject."), *PrintObjectFromNetRefHandle(DetachedSubObjectHandle));
+		return;
+	}
+
+	// The instance may be null even if the object was still replicating. This mostly happens when the root object decides to stop replication before the server requested it.
+	UObject* DetachedSubObjectInstance = GetObjectFromReferenceHandle(DetachedSubObjectHandle);
+	
+	const FInternalNetRefIndex RootObjectIndex = DetachedSubObjectData.SubObjectRootIndex;
+	const FNetRefHandle RootObjectHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(RootObjectIndex);
+	UObject* RootObjectInstance = GetObjectFromReferenceHandle(RootObjectHandle);
+	const FNetRefHandleManager::FReplicatedObjectData& RootObjectData = NetRefHandleManager->GetReplicatedObjectData(RootObjectIndex);
+
+	const UNetObjectFactory::FDetachContext DetachContext
+	{
+		.DetachedInstance = DetachedSubObjectInstance,
+		.DetachedObjectHandle = DetachedSubObjectHandle,
+		.Reason = DetachReason,
+	};
+
+	const UNetObjectFactory::FSubObjectDetachContext SubObjectDetachContext
+	{
+		.RootObject = RootObjectInstance,
+		.RootObjectHandle = RootObjectHandle,
+		.RootObjectDetachReason = EDetachReason::RootObjectStillRelevant,
+	};
+
+	// Start by telling the RootObject that one of it's subobject is no longer replicated.
+	if (UNetObjectFactory* RootObjectFactory = GetNetFactory(RootObjectData.NetFactoryId))
+	{
+		/*
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		{
+			EReplicationBridgeDestroyInstanceFlags SubObjectDestroyFlags = EReplicationBridgeDestroyInstanceFlags::None;
+			{
+				// The subobject is allowed to be destroyed if both the owner and the subobject allows it.
+				if (DetachedSubObjectData.bAllowDestroyInstanceFromRemote)
+				{
+					// When ending replication of static objects without destroying them, we should always destroy instances spawned from replication
+					// as they will be recreated when the static object is scoped again.
+					EnumAddFlags(SubObjectDestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote);
+				}
+			}
+			const UNetObjectFactory::FDestroyedContext SubObjectDestroyContext
+			{
+				.DestroyedInstance = GetObjectFromReferenceHandle(SubObjectHandle),
+				.DestroyedObjectHandle = SubObjectHandle,
+				.RootObject = RootObjectInstance,
+				.RootObjectHandle = RootObjectHandle,
+				.DestroyReason = DestroyReason,
+				.DestroyFlags = SubObjectDestroyFlags,
+			};
+
+			// The deprecated functions would only be called if those conditions were met.
+			const bool bCallDeprecatedFunctions =
+				SubObjectDestroyContext.DestroyedInstance != nullptr &&
+				SubObjectDestroyContext.RootObject != nullptr &&
+				DestroyReason != EReplicationBridgeDestroyInstanceReason::Migrated;
+			if (bCallDeprecatedFunctions)
+			{
+				RootObjectFactory->SubObjectDetachedFromReplication(SubObjectDestroyContext);
+			}
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		*/
+
+		RootObjectFactory->SubObjectDetachedFromReplication(DetachContext, SubObjectDetachContext);
+	}
+	
+	SubObjectFactory->DetachedFromReplication(DetachContext, SubObjectDetachContext);
+
+	// Migrated objects need to keep the Handle->Pointer binding alive since proxies reuse pointers instead of recreating them. This won't be required in the future if proxies simply do not instantiate a local instance and use protocol data directly.
+	if (DetachReason == EDetachReason::Migrated)
+	{
+		return;
+	}
+
+	UnregisterInstance(DetachedSubObjectHandle);
+}
+
+
 void UObjectReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags, UE::Net::FNetObjectFactoryId NetFactoryId)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
+	ensure(UE::Net::IsUsingNewDetachAPI() == false);
+
 	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("DetachInstanceFromRemote %s DestroyReason: %s DestroyFlags: %u"), *PrintObjectFromNetRefHandle(Handle), ToCStr(LexToString(DestroyReason)), unsigned(DestroyFlags));
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UNetObjectFactory::FDestroyedContext DestroyContext
 	{
 		.DestroyedInstance = GetObjectFromReferenceHandle(Handle),
@@ -1262,6 +1633,7 @@ void UObjectReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, ER
 			}
 		}
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (DestroyReason != EReplicationBridgeDestroyInstanceReason::Migrated)
 	{
@@ -1272,6 +1644,8 @@ void UObjectReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, ER
 void UObjectReplicationBridge::DetachSubObjectInstancesFromRemote(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags)
 {
 	using namespace UE::Net::Private;
+
+	ensure(UE::Net::IsUsingNewDetachAPI() == false);
 
 	if (InternalObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
 	{

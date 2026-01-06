@@ -306,8 +306,8 @@ private:
 	// Destroy all SubObjects owned by provided handle
 	void InternalDestroySubObjects(FNetRefHandle OwnerHandle, EEndReplicationFlags Flags);
 
-	// Internal method to stop replication by filtering out net oobject and once it is no longer replicating to any client it will be destroyed.
-	void InternalRequestAsyncStopReplication(FNetRefHandle OwnerHandle, EEndReplicationFlags Flags);
+	// Internal method to stop replication by filtering out the replicated object. Then once it is no longer replicating to any client it will be destroyed.
+	void InternalRequestAsyncStopReplication(FNetRefHandle Handle, EEndReplicationFlags Flags);
 
 	/**
 	 * Called from ReplicationSystem when a streaming container is about to unload.
@@ -354,10 +354,10 @@ private:
 
 	struct FPendingEndReplicationInfo
 	{
-		FPendingEndReplicationInfo(FNetRefHandle InHandle, EEndReplicationFlags InDestroyFlags, EPendingEndReplicationImmediate InImmediate) : Handle(InHandle), DestroyFlags(InDestroyFlags), Immediate(InImmediate) {}
+		FPendingEndReplicationInfo(FNetRefHandle InHandle, EEndReplicationFlags InEndReplicationFlags, EPendingEndReplicationImmediate InImmediate) : Handle(InHandle), EndReplicationFlags(InEndReplicationFlags), Immediate(InImmediate) {}
 
 		FNetRefHandle Handle;
-		EEndReplicationFlags DestroyFlags;
+		EEndReplicationFlags EndReplicationFlags;
 		EPendingEndReplicationImmediate Immediate;
 	};
 	TArray<FPendingEndReplicationInfo> HandlesPendingEndReplication;

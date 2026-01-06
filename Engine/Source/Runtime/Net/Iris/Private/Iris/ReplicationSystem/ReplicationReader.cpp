@@ -6,6 +6,7 @@
 
 #include "HAL/IConsoleManager.h"
 
+#include "Iris/Core/BitTwiddling.h"
 #include "Iris/Core/IrisDebugging.h"
 #include "Iris/Core/IrisLog.h"
 #include "Iris/Core/IrisProfiler.h"
@@ -201,7 +202,7 @@ struct FReplicationReader::FDispatchObjectInfo
 	bool bIsInitialState : 1 = false;
 	bool bHasState : 1 = false;
 	bool bHasAttachments : 1 = false;
-	bool bDestroy : 1 = false;
+	bool bDestroy : 1 = false; // deprecated: only kept for backward compatibility for now when IsUsingNewDetachAPI() == false
 	bool bTearOff : 1 = false;
 	
 	/** When true we will call EndReplication on the object after reading all the bunch */
@@ -216,7 +217,11 @@ struct FReplicationReader::FDispatchObjectInfo
 	/** When true we'll tell the RootObject's factory that this subobject was instantiated */
 	bool bShouldCallSubObjectCreatedFromReplication : 1 = false;
 
+	// deprecated: only kept for backward compatibility for now when IsUsingNewDetachAPI() == false
 	ECloseReplicationReason CloseReason = ECloseReplicationReason::None;
+
+	/** The reason we received about why this object is no longer replicated */
+	EInternalDetachReason InternalDetachReason = EInternalDetachReason::Normal;
 };
 
 //------------------------------------------------------------------------
@@ -230,8 +235,7 @@ bool ReadCloseReason(FNetSerializationContext& Context, ECloseReplicationReason&
 	const bool bHasDestroyReason = Reader.ReadBool();
 	if (bHasDestroyReason)
 	{
-		const uint32 MaxBits = static_cast<uint32>(ECloseReplicationReason::MaxBits);
-		OutReason = static_cast<ECloseReplicationReason>(Reader.ReadBits(MaxBits));
+		OutReason = static_cast<ECloseReplicationReason>(Reader.ReadBits(GetCloseReasonBits()));
 	}
 
 	return !Context.HasErrorOrOverflow();
@@ -486,6 +490,8 @@ uint32 FReplicationReader::ReadRootObjectsPendingDestroy(FNetSerializationContex
 		UE_NET_TRACE_NAMED_OBJECT_SCOPE(DestroyedObjectScope, FNetRefHandle::GetInvalid(), Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
 
 		FNetRefHandle IncompleteHandle = ReadNetRefHandleId(Context, Reader);
+
+		//===+ Deprecated path for IsUsingNewDetachAPI() == false
 		const bool bShouldDestroyInstance = Reader.ReadBool();
 		if (Context.HasErrorOrOverflow())
 		{
@@ -497,10 +503,18 @@ uint32 FReplicationReader::ReadRootObjectsPendingDestroy(FNetSerializationContex
 		{
 			break;
 		}
+		//===-
+
+		const EInternalDetachReason DetachReason = (EInternalDetachReason)Context.GetBitStreamReader()->ReadBits(GetDetachReasonBitsNeeded());
+		
+		if (Context.HasErrorOrOverflow())
+		{
+			break;
+		}
 
 		if (FPendingBatchData* PendingBatchData = PendingBatchHolder.Find(IncompleteHandle))
 		{
-			EnqueueEndReplication(PendingBatchData, bShouldDestroyInstance, IncompleteHandle, CloseReason);
+			EnqueueEndReplication(PendingBatchData, bShouldDestroyInstance, IncompleteHandle, CloseReason, DetachReason);
 			continue;
 		}
 
@@ -524,6 +538,9 @@ uint32 FReplicationReader::ReadRootObjectsPendingDestroy(FNetSerializationContex
 				Info.bHasAttachments = false;
 				Info.bShouldCallSubObjectCreatedFromReplication = false;
 				Info.CloseReason = CloseReason;
+				Info.InternalDetachReason = DetachReason;
+
+				UE_LOG(LogIris, Verbose, TEXT("%hs deferred end replication for RootObject: %s"), __FUNCTION__, *NetRefHandleManager->PrintObjectFromIndex(InternalIndex));
 
 				// Mark for dispatch
 				ObjectsToDispatchArray->CommitPendingDispatchObjectInfo();
@@ -592,7 +609,7 @@ void FReplicationReader::CleanupObjectData(FReplicatedObjectInfo& ObjectInfo)
 	}
 }
 
-void FReplicationReader::EndReplication(FInternalNetRefIndex InternalIndex, bool bTearOff, bool bDestroyInstance, ECloseReplicationReason CloseReason)
+void FReplicationReader::EndReplication(FInternalNetRefIndex InternalIndex, bool bTearOff, bool bDestroyInstance, ECloseReplicationReason CloseReason, EInternalDetachReason InternalDetachReason)
 {
 	if (InternalIndex == ObjectIndexForOOBAttachment)
 	{
@@ -623,7 +640,7 @@ void FReplicationReader::EndReplication(FInternalNetRefIndex InternalIndex, bool
 		DestroyReason = EReplicationBridgeDestroyInstanceReason::Destroy;
 	}
 		
-	FBridgeSerialization::DestroyNetObjectFromRemote(ReplicationBridge, InternalIndex, DestroyReason);
+	FBridgeSerialization::DestroyNetObjectFromRemote(ReplicationBridge, InternalIndex, DestroyReason, InternalDetachReason);
 
 	CleanupObjectData(*ObjectInfo);
 
@@ -1209,6 +1226,7 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 	uint32 NewBaselineIndex = FDeltaCompressionBaselineManager::InvalidBaselineIndex;
 
 	const bool bIsInitialState = bHasState && Reader.ReadBool();
+	
 	bool bShouldCallSubObjectCreatedFromReplication = false;
 	uint32 InternalIndex = ObjectIndexForOOBAttachment;
 
@@ -1368,9 +1386,15 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 		if (Info.bTearOff)
 		{
 			Info.bWantsDeferredEndReplication = true;
+
+			// TornOff objects don't go through the destruction flow on the sending side.
+			// So no detach reason was serialized in the writer.
+			Info.InternalDetachReason = EInternalDetachReason::TornOff;
 		}
 		else if (bIsForSubObject)
 		{
+			// TODO: Find real subobject reason
+			Info.InternalDetachReason = EInternalDetachReason::Normal;
 			if (bDestroySubObject)
 			{
 				Info.bWantsImmediateEndReplication = true;
@@ -1995,7 +2019,7 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 			FDispatchObjectInfo& Info = *PostDispatchObjectInfo.Info;
 			if (Info.bWantsImmediateEndReplication)
 			{
-				EndReplication(Info.InternalIndex, Info.bTearOff, Info.bDestroy, Info.CloseReason);
+				EndReplication(Info.InternalIndex, Info.bTearOff, Info.bDestroy, Info.CloseReason, Info.InternalDetachReason);
 			}
 		}
 
@@ -2398,7 +2422,7 @@ void FReplicationReader::DispatchEndReplication(FNetSerializationContext& Contex
 		if (Info.bWantsDeferredEndReplication)
 		{
 			// Detach and destroy object
-			EndReplication(Info.InternalIndex, Info.bTearOff, Info.bDestroy, Info.CloseReason);
+			EndReplication(Info.InternalIndex, Info.bTearOff, Info.bDestroy, Info.CloseReason, Info.InternalDetachReason);
 
 			if (Info.bCallEndReplicationOnSubObjects)
 			{
@@ -2407,7 +2431,7 @@ void FReplicationReader::DispatchEndReplication(FNetSerializationContext& Contex
 					// End replication for all subobjects and destroy dynamic ones
 					const FNetRefHandle SubObjectRefHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(SubObjectIndex);
 					const bool bShouldDestroySubObject = SubObjectRefHandle.IsDynamic();
-					EndReplication(SubObjectIndex, Info.bTearOff, bShouldDestroySubObject, Info.CloseReason);
+					EndReplication(SubObjectIndex, Info.bTearOff, bShouldDestroySubObject, Info.CloseReason, Info.InternalDetachReason);
 				}
 			}
 		}
@@ -2509,19 +2533,20 @@ void FReplicationReader::ProcessHugeObjectAttachment(FNetSerializationContext& C
 	}
 }
 
-bool FReplicationReader::EnqueueEndReplication(FPendingBatchData* PendingBatchData, bool bShouldDestroyInstance, FNetRefHandle NetRefHandleToEndReplication, ECloseReplicationReason CloseReason)
+bool FReplicationReader::EnqueueEndReplication(FPendingBatchData* PendingBatchData, bool bShouldDestroyInstance, FNetRefHandle NetRefHandleToEndReplication, ECloseReplicationReason CloseReason, EInternalDetachReason DetachReason)
 {
-	UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::EnqueueEndReplication for %s since %s has queued batches"), *NetRefHandleToEndReplication.ToString(), *PendingBatchData->Owner.ToString());
+	UE_LOG(LogIris, Verbose, TEXT("FReplicationReader::EnqueueEndReplication for %s since %s has queued batches | Reason: %s"), *NetRefHandleToEndReplication.ToString(), *PendingBatchData->Owner.ToString(), LexToString(DetachReason));
 
 	/* Template of the extra data we serialize in the chunk.
 	struct FEndReplicationData
 	{
 		FNetRefHandle EndReplicationHandle;
 		bool bShouldDestroyInstance : 1;
-		ECloseReplicationReason Reason : ECloseReplicationReason::MaxBits;
+		ECloseReplicationReason Reason : GetCloseReasonBits;
+		EInternalDetachReason Reason : GetDetachReasonBitsNeeded;
 	}
 	*/
-	constexpr uint32 MaxNumDataBits = (sizeof(FNetRefHandle) * 8U) + 1U /*bShouldDestroyInstance*/ + (uint32)ECloseReplicationReason::MaxBits;
+	constexpr uint32 MaxNumDataBits = (sizeof(FNetRefHandle) * 8U) + 1U /*bShouldDestroyInstance*/ + GetCloseReasonBits() + GetDetachReasonBitsNeeded();
 	constexpr uint32 NumDataWords = (MaxNumDataBits + 31U) / 32U;
 
 	static_assert(MaxNumDataBits < (1U << 30 /*bitsize of FQueuedDataChunk::NumBits*/), "Bits needed don't fit inside FQueuedDataChunk::NumBits");
@@ -2544,8 +2569,8 @@ bool FReplicationReader::EnqueueEndReplication(FPendingBatchData* PendingBatchDa
 	WriteUint64(&Writer, NetRefHandleToEndReplication.GetId());
 	Writer.WriteBool(bShouldDestroyInstance);
 	
-	const uint32 MaxBits = static_cast<uint32>(ECloseReplicationReason::MaxBits);
-	Writer.WriteBits(static_cast<uint32>(CloseReason), MaxBits);
+	Writer.WriteBits(static_cast<uint32>(CloseReason), GetCloseReasonBits());
+	Writer.WriteBits((uint32)DetachReason, GetDetachReasonBitsNeeded());
 	
 	Writer.CommitWrites();
 	ensure(Writer.GetPosBits() <= MaxNumDataBits);
@@ -2632,7 +2657,8 @@ void FReplicationReader::ProcessQueuedBatches()
 				{
 					FNetRefHandle EndReplicationHandle;
 					bool bShouldDestroyInstance : 1;
-					ECloseReplicationReason CloseReason : ECloseReplicationReason::MaxBits;
+				 	ECloseReplicationReason CloseReason : GetCloseReasonBits;
+				 	EInternalDetachReason DetachReason : GetDetachReasonBitsNeeded;
 				}
 				*/
 
@@ -2641,29 +2667,29 @@ void FReplicationReader::ProcessQueuedBatches()
 
 				const bool bShouldDestroyInstance = Reader.ReadBool();
 
-				const uint32 MaxReasonBits = (uint32)ECloseReplicationReason::MaxBits;
-				ECloseReplicationReason CloseReason = (ECloseReplicationReason)Reader.ReadBits(MaxReasonBits);
+				ECloseReplicationReason CloseReason = (ECloseReplicationReason)Reader.ReadBits(GetCloseReasonBits());
 
+				const EInternalDetachReason DetachReason = (EInternalDetachReason)Reader.ReadBits(GetDetachReasonBitsNeeded());
+				
 				if (Reader.IsOverflown())
 				{
 					ensureMsgf(false, TEXT("Error while reading end replication data. Should not happen"));
 					break;
 				}
-				
+
 				// End replication for object
 				const uint32 InternalIndex = NetRefHandleManager->GetInternalIndex(NetRefHandleToEndReplication);
 				if (InternalIndex != FNetRefHandleManager::InvalidInternalIndex)
 				{
 					constexpr bool bTearOff = false;
-
-					EndReplication(InternalIndex, bTearOff, bShouldDestroyInstance, CloseReason);
+					EndReplication(InternalIndex, bTearOff, bShouldDestroyInstance, CloseReason, DetachReason);
 
 					for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
 					{
 						// End replication for all subobjects and destroy dynamic ones
 						const FNetRefHandle SubObjectRefHandle = NetRefHandleManager->GetNetRefHandleFromInternalIndex(SubObjectIndex);
 						const bool bShouldDestroySubObject = SubObjectRefHandle.IsDynamic();
-						EndReplication(SubObjectIndex, bTearOff, bShouldDestroySubObject, CloseReason);
+						EndReplication(SubObjectIndex, bTearOff, bShouldDestroySubObject, CloseReason, DetachReason);
 					}
 				}
 

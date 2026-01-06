@@ -232,7 +232,7 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 		.Template = Template, // Force the template to be used as the default init state source. It's possible GetArchetype() will be different then the template
 	};
 
-	// We must defer call OnSubObjectCreatedFromReplication after the state has been applied to the owning actor in order to behave like old system.
+	// Call OnSubObjectCreatedFromReplication after the state has been applied to the owning actor
 	Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::ShouldCallSubObjectCreatedFromReplication;
 
 	// Created objects may be destroyed.
@@ -258,6 +258,7 @@ void UNetSubObjectFactory::SubObjectCreatedFromReplication(UE::Net::FNetRefHandl
 	ensureMsgf(false, TEXT("NetSubObjectFactory::SubObjectCreatedFromReplication should never be called since subobjects cannot have their own subobject list. RootObject: %s, SubObjectCreated: %s"), *Bridge->PrintObjectFromNetRefHandle(RootObject), *Bridge->PrintObjectFromNetRefHandle(SubObjectCreated));
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UNetSubObjectFactory::DetachedFromReplication(const FDestroyedContext& Context)
 {
 	// If the SubObject is being torn off it is up to owning actor to clean it up properly
@@ -279,6 +280,47 @@ void UNetSubObjectFactory::DetachedFromReplication(const FDestroyedContext& Cont
 
 	Context.DestroyedInstance->PreDestroyFromReplication();
 	Context.DestroyedInstance->MarkAsGarbage();
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void UNetSubObjectFactory::DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext)
+{
+	using namespace UE::Net;
+
+	UObject* DetachedSubObject = Context.DetachedInstance;
+	if (!DetachedSubObject)
+	{
+		// The instance has already been detached, nothing else to do here
+		return;
+	}
+
+	if (Context.Reason == EDetachReason::TornOff)
+	{
+		// If the SubObject is being torn off it is up to owning actor to clean it up properly
+		return;
+	}
+
+	if (!SubObjectContext.IsSet())
+	{
+		ensureMsgf(false, TEXT("The SubObjectContext should always exist for the NetSubObjectFactory"));
+		return;
+	}
+
+	const bool bIsStableSubObject = DetachedSubObject->IsNameStableForNetworking();
+
+	//TODO: Handle StaticDestroyed reason
+	const bool bCanBeDestroyed = !bIsStableSubObject;
+
+	//TODO: Decide if there are conditions where we could do things differently here when looking at the root object detach reason...
+
+	if (!bCanBeDestroyed)
+	{
+		// Nothing to do if the subobject shouldn't be destroyed
+		return;
+	}
+
+	DetachedSubObject->PreDestroyFromReplication();
+	DetachedSubObject->MarkAsGarbage();
 }
 
 TOptional<UNetObjectFactory::FWorldInfoData> UNetSubObjectFactory::GetWorldInfo(const FWorldInfoContext& Context) const

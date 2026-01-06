@@ -40,6 +40,9 @@ namespace UE::Net
 	namespace Private
 	{
 		typedef uint32 FInternalNetRefIndex;
+
+		enum class EInternalDetachReason : uint8;
+
 		class FObjectPollFrequencyLimiter;
 		class FObjectPoller;
 		class FReplicationSystemImpl;
@@ -467,16 +470,36 @@ private:
 
 	void RegisterRemoteInstance(FNetRefHandle RefHandle, UObject* InstancePtr, const UE::Net::FReplicationProtocol* Protocol, UE::Net::FReplicationInstanceProtocol* InstanceProtocol, uint32 ConnectionId);
 
+	/** 
+	 * Called when the authority tells a client that a root object is no longer replicated to this client.
+	 * Will remove the root object and all it's subobjects from the replication system locally and ask the factory to deal with the instance of the object.
+	 * @param RootObjectHandle The handle of the root object
+	 * @param DetachReason The reason why the object is no longer replicated
+	 * @param NetFactoryId The netobjectfactory of the detached object
+	 */
+	void DetachRootObjectFromRemote(FNetRefHandle RootObjectHandle, UE::Net::EDetachReason DetachReason, UE::Net::FNetObjectFactoryId NetFactoryId);
+
+	/**
+	 * Called when the authority tells a client that a specific subobject is no longer replicated to this client.
+	 * @param SubObjectHandle The handle of the sub object
+	 * @param DetachReason The reason why the object is no longer replicated
+	 * @param NetFactoryId The netobjectfactory of the detached object
+	 */
+	void DetachSubObjectFromRemote(FNetRefHandle SubObjectHandle, UE::Net::EDetachReason DetachReason, UE::Net::FNetObjectFactoryId NetFactoryId);
+
+	
 	/**
 	 * Called when the instance is detached from the protocol on request by the remote. 
 	 * @param Handle The handle of the object to destroy or tear off.
 	 * @param DestroyReason Reason for destroying the instance. 
 	 * @param DestroyFlags Special flags such as whether the instance may be destroyed when reason is TearOff, which may revert to destroying, or Destroy.
 	 */
+	//DEPRECATED: Will be replaced with DetachRootObjectFromRemote / DetachSubObjectFromRemote soon
 	void DetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags,  UE::Net::FNetObjectFactoryId NetFactoryId);
 
 	/** Detach a subobject on the client due to a request from the authority */
-	void DetachSubObjectInstancesFromRemote(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags);
+	//DEPRECATED: Will be replaced with DetachRootObjectFromRemote soon
+	void DetachSubObjectInstancesFromRemote(UE::Net::Private::FInternalNetRefIndex RootObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags);
 
 	void SetNetPushIdOnInstance(UE::Net::FReplicationInstanceProtocol* InstanceProtocol, FNetHandle NetHandle);
 
@@ -553,7 +576,7 @@ private:
 	 * @param InternalObjectIndex The index of the object to destroy
 	 * @DestroyReason How the object should be destroyed
 	 */
-	void DestroyNetObjectFromRemote(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason);
+	void DestroyNetObjectFromRemote(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason, UE::Net::Private::EInternalDetachReason InternalDetachReason);
 
 	void ReadAndExecuteDestructionInfoFromRemote(FReplicationBridgeSerializationContext& Context);
 
@@ -748,7 +771,10 @@ struct FAsyncLoadingSimulator
 /** Helper class to handle private functionnalities needed by Iris serialization classes */
 class FBridgeSerialization
 {
-public:
+private:
+
+	friend class FReplicationWriter;
+	friend class FReplicationReader;
 
 	static bool WriteNetRefHandleCreationInfo(UObjectReplicationBridge* Bridge, FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle)
 	{
@@ -760,9 +786,9 @@ public:
 		return Bridge->GetStaticDestructionInfo(Handle);
 	}
 
-	static void DestroyNetObjectFromRemote(UObjectReplicationBridge* Bridge, FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason)
+	static void DestroyNetObjectFromRemote(UObjectReplicationBridge* Bridge, FInternalNetRefIndex InternalObjectIndex, EReplicationBridgeDestroyInstanceReason DestroyReason, EInternalDetachReason InternalDetachReason)
 	{
-		Bridge->DestroyNetObjectFromRemote(InternalObjectIndex, DestroyReason);
+		Bridge->DestroyNetObjectFromRemote(InternalObjectIndex, DestroyReason, InternalDetachReason);
 	}
 
 	static void ReadAndExecuteDestructionInfoFromRemote(UObjectReplicationBridge* Bridge, FReplicationBridgeSerializationContext& Context)

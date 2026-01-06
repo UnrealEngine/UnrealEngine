@@ -106,6 +106,7 @@ UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicat
 	return Result;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UNetRootObjectFactory::DetachedFromReplication(const FDestroyedContext& Context)
 {
 	UE_LOG(LogIris, Verbose, TEXT("%hs: %s | Reason: %s | Flags: %s"), __FUNCTION__, *GetNameSafe(Context.DestroyedInstance), LexToString(Context.DestroyReason), LexToString(Context.DestroyFlags));
@@ -122,6 +123,35 @@ void UNetRootObjectFactory::DetachedFromReplication(const FDestroyedContext& Con
 
 		//TODO: Some objects will want to opt-out of being MarkAsGarbage to support verse semantics
 		Context.DestroyedInstance->MarkAsGarbage();
+	}
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void UNetRootObjectFactory::DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext)
+{
+	using namespace UE::Net;
+
+	UE_LOG(LogIris, Verbose, TEXT("%hs: %s | Reason: %s"), __FUNCTION__, *GetNameSafe(Context.DetachedInstance), LexToString(Context.Reason));
+
+	if (!Context.DetachedInstance)
+	{
+		return;
+	}
+
+	if (Context.Reason == EDetachReason::TornOff)
+	{
+		return;
+	}
+	
+	const bool bIsStable = Context.DetachedInstance->IsNameStableForNetworking();
+	const bool bCanBeDestroyed = !bIsStable || Context.Reason == EDetachReason::StaticDestroyed;
+	
+	if (bCanBeDestroyed)
+	{
+		Context.DetachedInstance->PreDestroyFromReplication();
+
+		//TODO: Some objects will want to opt-out of being MarkAsGarbage to support verse semantics
+		Context.DetachedInstance->MarkAsGarbage();
 	}
 }
 

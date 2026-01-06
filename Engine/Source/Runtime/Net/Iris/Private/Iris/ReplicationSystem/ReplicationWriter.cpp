@@ -14,10 +14,12 @@
 #include "Iris/PacketControl/PacketNotification.h"
 
 #include "Iris/ReplicationSystem/DeltaCompression/DeltaCompressionBaselineManager.h"
+
 #include "Iris/ReplicationSystem/Filtering/ReplicationFiltering.h"
+
 #include "Iris/ReplicationSystem/NetBlob/NetObjectBlobHandler.h"
 #include "Iris/ReplicationSystem/NetBlob/PartialNetObjectAttachmentHandler.h"
-#include "Iris/ReplicationSystem/NetRefHandleManager.h"
+
 #include "Iris/ReplicationSystem/ReplicationOperations.h"
 #include "Iris/ReplicationSystem/ReplicationOperationsInternal.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -2217,16 +2219,42 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 		// Write handle with the needed bitCount
 		WriteNetRefHandleId(Context, ObjectData.RefHandle);
 
-		// Write bit indicating if the static instance should be destroyed or not (could skip the bit for dynamic objects)
-		const bool bShouldDestroyInstance = ObjectData.RefHandle.IsDynamic() || NetRefHandleManager->IsDestroyedStartupObject(InternalIndex);
-		Writer.WriteBool(bShouldDestroyInstance);
-
-		const bool bHasDestroyReason = ObjectData.CloseReason != ECloseReplicationReason::None;
-		Writer.WriteBool(bHasDestroyReason);
-		if (bHasDestroyReason)
+		// Deprecated data needed for IsUsingNewDetachAPI() == false
 		{
-			const uint32 MaxBits = static_cast<uint32>(ECloseReplicationReason::MaxBits);
-			Writer.WriteBits(static_cast<uint32>(ObjectData.CloseReason), MaxBits);
+			// Write bit indicating if the static instance should be destroyed or not (could skip the bit for dynamic objects)
+			const bool bShouldDestroyInstance = ObjectData.RefHandle.IsDynamic() || NetRefHandleManager->IsDestroyedStartupObject(InternalIndex);
+			Writer.WriteBool(bShouldDestroyInstance);
+
+			const bool bHasDestroyReason = ObjectData.CloseReason != ECloseReplicationReason::None;
+			Writer.WriteBool(bHasDestroyReason);
+			if (bHasDestroyReason)
+			{
+				Writer.WriteBits(static_cast<uint32>(ObjectData.CloseReason), GetCloseReasonBits());
+			}
+		}
+
+
+		EInternalDetachReason Reason = ObjectData.InternalDetachReason;
+
+		// New path for IsUsingNewDetachAPI() == true
+		{
+			// Look if the object is stopping replication for an explicit reason
+			if (NetRefHandleManager->IsDestroyedStartupObject(InternalIndex))
+			{
+				Reason = EInternalDetachReason::StaticDestroyed;
+			}
+			else if (ObjectData.bTearOff)
+			{
+				// The object data reason should have been set already
+				ensure(Reason == EInternalDetachReason::TornOff);
+			}
+			// If the object is still replicating, then it's detaching because it's no longer relevant to this client
+			else if (!ObjectData.bIsAsyncStopping && !ObjectData.bPendingEndReplication)
+			{
+				Reason = EInternalDetachReason::NotRelevant;
+			}
+
+			Writer.WriteBits((uint32)Reason, GetDetachReasonBitsNeeded());
 		}
 
 		if (Writer.IsOverflown())

@@ -13,12 +13,37 @@ namespace UE::Net
 namespace UE::Net::Private
 {
 
-	/** Holds important parameters needed to create a NetObject */
-	struct FCreateNetObjectParams
-	{
-		FNetObjectFactoryId NetFactoryId = InvalidNetObjectFactoryId;
-		EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Default;
-		const UE::Net::FReplicationProtocol* ReplicationProtocol = nullptr;
-	};
+/** Holds important parameters needed to create a NetObject */
+struct FCreateNetObjectParams
+{
+	FNetObjectFactoryId NetFactoryId = InvalidNetObjectFactoryId;
+	EIrisAsyncLoadingPriority IrisAsyncLoadingPriority = EIrisAsyncLoadingPriority::Default;
+	const UE::Net::FReplicationProtocol* ReplicationProtocol = nullptr;
+};
+
+/** An internal Iris-only enum used to serialize the reason why an object is no longer replicated to a client. */
+enum class EInternalDetachReason : uint8
+{
+	/** Normal is simply a StopReplication call without any explicit reason given. */
+	Normal = 0U,
+	/** When a root object stops replicating to a client because it's no longer relevant. */
+	NotRelevant,
+	/** When a stable replicated object is destroyed even when the client loads it locally. */
+	StaticDestroyed,
+	/** When a replicated object is migrated from one game server to another. */
+	Migrated,
+	/** When a replicated object is torn off by the authority. */
+	TornOff,
+	/** Add new entries above this one. */
+	Max,
+};
+
+const TCHAR* LexToString(EInternalDetachReason DetachReason);
+
+consteval uint32 GetDetachReasonBitsNeeded()
+{
+	return UE::Net::GetBitsNeeded(static_cast<uint32>(EInternalDetachReason::Max) - 1U);
+}
+
 
 }
