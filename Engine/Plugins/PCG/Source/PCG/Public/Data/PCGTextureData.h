@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Data/PCGSurfaceData.h"
+#include "Data/PCGTexture2DBaseData.h"
 
 #include "PCGCommon.h"
 
@@ -51,40 +51,30 @@ namespace PCGTextureSamplingHelpers
 }
 
 /** Base type of 2D textures/render targets. */
-USTRUCT()
-struct FPCGDataTypeInfoBaseTexture2D : public FPCGDataTypeInfoSurface
+USTRUCT(meta = (PCG_DataTypeDisplayName = "Single Texture 2D Base"))
+struct FPCGDataTypeInfoTexture2DSingleBase : public FPCGDataTypeInfoTexture2DBase
 {
 	GENERATED_BODY()
 
 	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::BaseTexture)
 };
 
-USTRUCT()
-struct FPCGDataTypeInfoTexture2D : public FPCGDataTypeInfoBaseTexture2D
-{
-	GENERATED_BODY()
-
-	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Texture)
-};
-
 /** Base class for a 2D texture or render target. */
 UCLASS(MinimalAPI, Abstract)
-class UPCGBaseTextureData : public UPCGSurfaceData
+class UPCGTexture2DSingleBaseData : public UPCGTexture2DBaseData
 {
 	GENERATED_BODY()
 
 public:
-	// ~Being UObject interface
+	//~Being UObject interface
 	UE_API virtual void PostLoad() override;
-	// ~End UObject interface
+	//~End UObject interface
 
-	// ~Begin UPCGData interface
-	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoBaseTexture2D)
-	// ~End UPCGData interface
+	//~Begin UPCGData interface
+	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoTexture2DSingleBase)
+	//~End UPCGData interface
 
 	//~Begin UPCGSpatialData interface
-	UE_API virtual FBox GetBounds() const override;
-	UE_API virtual FBox GetStrictBounds() const override;
 	UE_API virtual bool SamplePoint(const FTransform& Transform, const FBox& Bounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const override;
 	//~End UPCGSpatialData interface
 
@@ -93,18 +83,19 @@ public:
 	UE_API virtual const UPCGPointArrayData* CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const override;
 	//~End UPCGSpatialDataWithPointCache interface
 
+	//~Begin UPCGTexture2DBaseData interface
+	virtual FIntPoint GetResolution() const override { return FIntPoint(Width, Height); }
+	//~End UPCGTexture2DBaseData interface
+
 	/** Sample using a local space 'UV' position. */
 	UE_API bool SamplePointLocal(const FVector2D& LocalPosition, FVector4& OutColor, float& OutDensity) const;
 
 	UE_API virtual bool IsValid() const;
 
-	virtual UTexture* GetTexture() const PURE_VIRTUAL(UPCGBaseTextureData::GetTexture, return nullptr;)
-	virtual FTextureRHIRef GetTextureRHI() const PURE_VIRTUAL(UPCGBaseTextureData::GetTextureResource, return nullptr;);
-	virtual EPCGTextureResourceType GetTextureResourceType() const PURE_VIRTUAL(UPCGBaseTextureData::GetTextureResourceType, return EPCGTextureResourceType::Invalid;);
-	virtual TRefCountPtr<IPooledRenderTarget> GetRefCountedTexture() const { return nullptr; }
+	virtual UTexture* GetTexture() const PURE_VIRTUAL(UPCGTexture2DSingleBaseData::GetTexture, return nullptr;)
+	virtual FTextureRHIRef GetTextureRHI() const PURE_VIRTUAL(UPCGTexture2DSingleBaseData::GetTextureResource, return nullptr;);
+	virtual EPCGTextureResourceType GetTextureResourceType() const PURE_VIRTUAL(UPCGTexture2DSingleBaseData::GetTextureResourceType, return EPCGTextureResourceType::Invalid;);
 	virtual int GetTextureSlice() const { return 0; }
-	virtual FIntPoint GetTextureSize() const { return FIntPoint(Width, Height); }
-	EPixelFormat GetTextureFormat() const { return Format; }
 
 protected:
 	UE_API const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
@@ -131,10 +122,6 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (DisplayName = "Density Source Channel", EditCondition = "bUseDensitySourceChannel"))
 	EPCGTextureColorChannel ColorChannel = EPCGTextureColorChannel::Alpha;
-
-	/** Method used to determine the value for a sample based on the value of nearby texels. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
-	EPCGTextureFilter Filter = EPCGTextureFilter::Bilinear;
 
 	/** The size of one texel in cm, used when calling ToPointData. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (UIMin = "1.0", ClampMin = "1.0"))
@@ -165,17 +152,10 @@ protected:
 	TArray<FLinearColor> ColorData;
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
-	FBox Bounds = FBox(EForceInit::ForceInit);
-
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
 	int32 Height = 0;
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
 	int32 Width = 0;
-
-	/** Format of the underlying texture resource. Note that for render targets this is distinct from the render target format. */
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
-	TEnumAsByte<EPixelFormat> Format = EPixelFormat::PF_Unknown;
 
 	UPROPERTY()
 	bool bSkipReadbackToCPU = false;
@@ -183,11 +163,26 @@ protected:
 	/** Used to make sure errors are only logged once when trying to sample points from a data which hasn't been read back into a CPU buffer. */
 	mutable bool bEmittedNoReadbackDataError = false;
 
-	UE_API void CopyBaseTextureData(UPCGBaseTextureData* NewTextureData) const;
+	UE_API void CopyBaseTextureData(UPCGTexture2DSingleBaseData* NewTextureData) const;
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "Use GetResolution instead")
+	virtual FIntPoint GetTextureSize() const { return GetResolution(); }
+	UE_DEPRECATED(5.8, "Use GetFormat instead")
+	EPixelFormat GetTextureFormat() const { return Format; }
+};
+
+USTRUCT(meta = (PCG_DataTypeDisplayName = "Texture 2D"))
+struct FPCGDataTypeInfoTexture2D : public FPCGDataTypeInfoTexture2DSingleBase
+{
+	GENERATED_BODY()
+
+	PCG_DECLARE_LEGACY_TYPE_INFO(EPCGDataType::Texture)
 };
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup=(Procedural))
-class UPCGTextureData : public UPCGBaseTextureData // Texture2D
+class UPCGTextureData : public UPCGTexture2DSingleBaseData // Texture2D
 {
 	GENERATED_BODY()
 
@@ -215,12 +210,12 @@ public:
 	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) override { TextureHandle = nullptr; }
 	//~End UPCGData interface
 
-	//~Begin UPCGBaseTextureData interface
+	//~Begin UPCGTexture2DSingleBaseData interface
 	virtual UTexture* GetTexture() const override { return Texture.IsValid() ? Texture.Get() : nullptr; }
 	virtual FTextureRHIRef GetTextureRHI() const override;
 	virtual TRefCountPtr<IPooledRenderTarget> GetRefCountedTexture() const override { return TextureHandle; }
 	virtual int GetTextureSlice() const override { return TextureIndex; }
-	//~End UPCGBaseTextureData interface
+	//~End UPCGTexture2DSingleBaseData interface
 	
 	//~Begin UPCGSpatialData interface
 protected:
@@ -270,9 +265,6 @@ protected:
 	UPROPERTY()
 	EPCGTextureResourceType ResourceType = EPCGTextureResourceType::TextureObject;
 
-	/** If initialized from an exported texture this holds a reference to the resource. */
-	TRefCountPtr<IPooledRenderTarget> TextureHandle = nullptr;
-
 	bool bUpdatedReadbackTextureResource = false;
 
 public:
@@ -282,6 +274,17 @@ public:
 	UE_DEPRECATED(5.6, "Internal object state removed from blueprint.")
 	UPROPERTY()
 	bool bReadbackFromGPUInitiated_DEPRECATED = false;
+};
+
+// Deprecated section
+UCLASS(MinimalAPI, Abstract, meta = (DeprecationMessage = "Deprecated 5.8, use UPCGTexture2DSingleBaseData instead"))
+class UPCGBaseTextureData : public UPCGTexture2DBaseData
+{
+	GENERATED_BODY()
+
+public:
+	UE_DEPRECATED(5.8, "Use UPCGTexture2DSingleBaseData instead")
+	UPCGBaseTextureData() {}
 };
 
 #undef UE_API

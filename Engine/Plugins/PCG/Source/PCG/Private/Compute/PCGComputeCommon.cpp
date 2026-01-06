@@ -63,9 +63,9 @@ namespace PCGComputeHelpers
 		{
 			ElementCount = Proxy->GetElementCount();
 		}
-		else if (const UPCGBaseTextureData* TextureData = Cast<UPCGBaseTextureData>(InData))
+		else if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(InData))
 		{
-			const FIntPoint TextureSize = TextureData->GetTextureSize();
+			const FIntPoint TextureSize = TextureData->GetResolution();
 			ElementCount.X = TextureSize.X;
 			ElementCount.Y = TextureSize.Y;
 		}

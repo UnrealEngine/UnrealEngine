@@ -1,0 +1,25 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Data/PCGTexture2DBaseData.h"
+
+#include "PCGContext.h"
+#include "Data/PCGBasePointData.h"
+#include "Data/PCGPointArrayData.h"
+#include "Data/PCGPointData.h"
+
+#include "TextureResource.h"
+#include "Engine/Texture.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGTexture2DBaseData)
+
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoTexture2DBase, UPCGTexture2DBaseData)
+
+void UPCGTexture2DBaseData::CopyTexture2DBaseData(UPCGTexture2DBaseData* NewTextureData) const
+{
+	CopyBaseSurfaceData(NewTextureData);
+
+	NewTextureData->Format = Format;
+	NewTextureData->Filter = Filter;
+	NewTextureData->TextureHandle = TextureHandle;
+	NewTextureData->Bounds = Bounds;
+}

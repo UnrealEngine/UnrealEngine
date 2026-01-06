@@ -261,18 +261,11 @@ FPCGDataDesc::FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBin
 	ElementDimension = PCGComputeHelpers::GetElementDimension(InTaggedData.Data);
 
 	// @todo_pcg: Implement a way for a UPCGData to generate its data description.
-	if (const UPCGTexture2DArrayData* Texture2DArrayData = Cast<UPCGTexture2DArrayData>(InTaggedData.Data))
+	if (const UPCGTexture2DBaseData* TextureData = Cast<UPCGTexture2DBaseData>(InTaggedData.Data))
 	{
-		SetTextureArraySize(Texture2DArrayData->GetArraySize());
-		SetRenderTargetFormat(PCGComputeHelpers::GetPCGRenderTargetFormatFromPixelFormat(Texture2DArrayData->GetFormat()));
-		SetTextureFilter(Texture2DArrayData->GetFilter());
-		SetTextureTransform(Texture2DArrayData->GetTransform());
-	}
-
-	if (const UPCGBaseTextureData* TextureData = Cast<UPCGBaseTextureData>(InTaggedData.Data))
-	{
-		SetTextureFilter(TextureData->Filter);
-		SetRenderTargetFormat(PCGComputeHelpers::GetPCGRenderTargetFormatFromPixelFormat(TextureData->GetTextureFormat()));
+		SetTextureArraySize(TextureData->GetArraySize());
+		SetRenderTargetFormat(PCGComputeHelpers::GetPCGRenderTargetFormatFromPixelFormat(TextureData->GetFormat()));
+		SetTextureFilter(TextureData->GetFilter());
 		SetTextureTransform(TextureData->GetTransform());
 	}
 

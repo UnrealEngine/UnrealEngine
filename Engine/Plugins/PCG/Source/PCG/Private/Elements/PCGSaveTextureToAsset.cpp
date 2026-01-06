@@ -93,7 +93,7 @@ bool FPCGSaveTextureToAssetElement::ExecuteInternal(FPCGContext* InContext) cons
 			PCGLog::InputOutput::LogFirstInputOnlyWarning(PCGPinConstants::DefaultInputLabel, InContext);
 		}
 
-		Context->InputTextureData = Cast<const UPCGBaseTextureData>(Inputs[0].Data);
+		Context->InputTextureData = Cast<const UPCGTexture2DSingleBaseData>(Inputs[0].Data);
 
 		if (!Context->InputTextureData)
 		{

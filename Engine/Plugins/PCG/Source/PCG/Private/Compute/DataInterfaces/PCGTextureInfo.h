@@ -4,14 +4,14 @@
 
 #include "Data/PCGTextureData.h"
 
-class UPCGBaseTextureData;
+class UPCGTexture2DSingleBaseData;
 class UPCGTexture2DArrayData;
 struct FPCGDataDesc;
 
 struct FPCGTextureBindingInfo
 {
 	FPCGTextureBindingInfo() = default;
-	explicit FPCGTextureBindingInfo(const UPCGBaseTextureData* InTextureData);
+	explicit FPCGTextureBindingInfo(const UPCGTexture2DSingleBaseData* InTextureData);
 	explicit FPCGTextureBindingInfo(const UPCGTexture2DArrayData* InTextureData);
 	FPCGTextureBindingInfo(const FPCGDataDesc& InDataDesc);
 	bool operator==(const FPCGTextureBindingInfo& Other) const;
