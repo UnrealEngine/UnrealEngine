@@ -24,8 +24,8 @@ namespace UnrealBuildTool
 	/// </summary>
 	class KDevelopGenerator : ProjectFileGenerator
 	{
-		public KDevelopGenerator(FileReference? InOnlyGameProject)
-			: base(InOnlyGameProject)
+		public KDevelopGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 		}
 

@@ -25,8 +25,8 @@ namespace UnrealBuildTool
 	class QMakefileGenerator : ProjectFileGenerator
 	{
 		/// Default constructor
-		public QMakefileGenerator(FileReference? InOnlyGameProject)
-			: base(InOnlyGameProject)
+		public QMakefileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 		}
 

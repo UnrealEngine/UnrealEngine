@@ -14,7 +14,7 @@ namespace UnrealBuildTool;
 /// <summary>
 /// Represents an existing C# project file, created by using MSBuild to parse the file from disk.
 /// </summary>
-class VCSharpProjectFile : MSBuildProjectFile
+internal class VCSharpProjectFile : MSBuildProjectFile
 {
 	/// <summary>
 	/// This is the GUID that Visual Studio uses to identify a C# project file in the solution
@@ -22,23 +22,17 @@ class VCSharpProjectFile : MSBuildProjectFile
 	public override string ProjectTypeGUID => "{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}";
 
 	/// <summary>
-	/// Platforms that this project supports
-	/// </summary>
-	public HashSet<string> Platforms = new HashSet<string>();
-
-	/// <summary>
 	/// Configurations that this project supports
 	/// </summary>
-	public HashSet<string> Configurations = new HashSet<string>();
+	public IReadOnlySet<string> Configurations => _configurations;
 
 	/// <summary>
 	/// Constructs a new project file object
 	/// </summary>
 	/// <param name="InitFilePath">The path to the project file on disk</param>
 	/// <param name="Logger">Logger for output</param>
-	/// <param name="BaseDir">The base directory for files within this project - if not specified, InitFilePath.Directory will be used</param>
-	public VCSharpProjectFile(FileReference InitFilePath, ILogger Logger, DirectoryReference? BaseDir = null)
-		: base(InitFilePath, BaseDir ?? InitFilePath.Directory, true)
+	public VCSharpProjectFile(FileReference InitFilePath, ILogger Logger)
+		: base(InitFilePath, InitFilePath.Directory, true)
 	{
 		try
 		{
@@ -65,8 +59,8 @@ class VCSharpProjectFile : MSBuildProjectFile
 							Match Match = Regex.Match(Condition, "^\\s*'\\$\\(Configuration\\)\\|\\$\\(Platform\\)'\\s*==\\s*'(.+)\\|(.+)'\\s*$");
 							if (Match.Success && Match.Groups.Count == 3)
 							{
-								Configurations.Add(Match.Groups[1].Value);
-								Platforms.Add(Match.Groups[2].Value);
+								_configurations.Add(Match.Groups[1].Value);
+								_platforms.Add(Match.Groups[2].Value);
 							}
 							else
 							{
@@ -80,9 +74,9 @@ class VCSharpProjectFile : MSBuildProjectFile
 			{
 				foreach (string c in GetProjectProperty("Configurations").Split(';'))
 				{
-					Configurations.Add(c);
+					_configurations.Add(c);
 				}
-				bool ConfigurationsFound = Configurations.Any();
+				bool ConfigurationsFound = _configurations.Any();
 
 				if (!ConfigurationsFound)
 				{
@@ -107,13 +101,13 @@ class VCSharpProjectFile : MSBuildProjectFile
 						{
 							foreach (string c in ParsedConfigurations)
 							{
-								Configurations.Add(c);
+								_configurations.Add(c);
 							}
 						}
 
 						// platforms change meaning quite a bit in .net core but typically you do not specify this and its derived from the build instead
 						// for most intents it is just Any CPU from .net framework
-						Platforms.Add("AnyCPU");
+						_platforms.Add("AnyCPU");
 
 						ConfigurationsFound = true;
 						break;
@@ -123,9 +117,9 @@ class VCSharpProjectFile : MSBuildProjectFile
 				// dotnet does not require you to specify configurations or platforms, if you do not debug and release are the defaults
 				if (!ConfigurationsFound)
 				{
-					Configurations.Add("Debug");
-					Configurations.Add("Release");
-					Platforms.Add("AnyCPU");
+					_configurations.Add("Debug");
+					_configurations.Add("Release");
+					_platforms.Add("AnyCPU");
 				}
 			}
 		}
@@ -136,11 +130,23 @@ class VCSharpProjectFile : MSBuildProjectFile
 	}
 
 	/// <summary>
+	/// Partially clone a VCSharpProjectFile, sharing platforms, configurations and cached project info, but with separate base class properties.
+	/// </summary>
+	/// <param name="other">The instance to partially clone</param>
+	public VCSharpProjectFile(VCSharpProjectFile other)
+		: base(other.ProjectFilePath, other.BaseDir, true)
+	{
+		_platforms = other._platforms;
+		_configurations = other._configurations;
+		_cachedProjectInfo = other._cachedProjectInfo;
+	}
+
+	/// <summary>
 	/// Extract information from the csproj file based on the supplied configuration
 	/// </summary>
 	public IDotnetProjectInfo GetProjectInfo(UnrealTargetConfiguration InConfiguration)
 	{
-		if (CachedProjectInfo.TryGetValue(InConfiguration, out IDotnetProjectInfo? value))
+		if (_cachedProjectInfo.TryGetValue(InConfiguration, out IDotnetProjectInfo? value))
 		{
 			return value;
 		}
@@ -151,7 +157,7 @@ class VCSharpProjectFile : MSBuildProjectFile
 		Properties.Add("EngineDirectory", Unreal.EngineDirectory.FullName);
 
 		DotnetProjectInfo Info = DotnetProjectInfo.Read(ProjectFilePath, Properties);
-		CachedProjectInfo.Add(InConfiguration, Info);
+		_cachedProjectInfo.Add(InConfiguration, Info);
 		return Info;
 	}
 
@@ -179,7 +185,7 @@ class VCSharpProjectFile : MSBuildProjectFile
 	{
 		// Find the matching platform name
 		string ProjectPlatformName;
-		if (Platforms.Contains("x64"))
+		if (_platforms.Contains("x64"))
 		{
 			ProjectPlatformName = "x64";
 		}
@@ -190,11 +196,11 @@ class VCSharpProjectFile : MSBuildProjectFile
 
 		// Find the matching configuration
 		string ProjectConfigurationName;
-		if (Configurations.Contains(SolutionConfiguration.ToString()))
+		if (_configurations.Contains(SolutionConfiguration.ToString()))
 		{
 			ProjectConfigurationName = SolutionConfiguration.ToString();
 		}
-		else if (Configurations.Contains("Development"))
+		else if (_configurations.Contains("Development"))
 		{
 			ProjectConfigurationName = "Development";
 		}
@@ -227,6 +233,16 @@ class VCSharpProjectFile : MSBuildProjectFile
 		throw new BuildException("Support for writing C# projects from UnrealBuildTool has been removed.");
 	}
 
+	/// <summary>
+	/// Platforms that this project supports
+	/// </summary>
+	private readonly HashSet<string> _platforms = [];
+
+	/// <summary>
+	/// Configurations that this project supports
+	/// </summary>
+	private readonly HashSet<string> _configurations = [];
+
 	/// Cache of parsed info about this project
-	protected readonly Dictionary<UnrealTargetConfiguration, IDotnetProjectInfo> CachedProjectInfo = [];
+	protected readonly Dictionary<UnrealTargetConfiguration, IDotnetProjectInfo> _cachedProjectInfo = [];
 }

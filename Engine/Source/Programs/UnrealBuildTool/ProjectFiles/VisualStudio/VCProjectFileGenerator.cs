@@ -131,10 +131,15 @@ namespace UnrealBuildTool
 		/// Default constructor
 		/// </summary>
 		/// <param name="InOnlyGameProject">The single project to generate project files for, or null</param>
+		/// <param name="CSharpProjCache">A cache for C# projects to prevent needing to parse projects multiple times</param>
 		/// <param name="InProjectFileFormat">Override the project file format to use</param>
 		/// <param name="InArguments">Additional command line arguments</param>
-		public VCProjectFileGenerator(FileReference? InOnlyGameProject, VCProjectFileFormat InProjectFileFormat, CommandLineArguments InArguments)
-			: base(InOnlyGameProject)
+		public VCProjectFileGenerator(
+			FileReference? InOnlyGameProject,
+			CSharpProjectCache CSharpProjCache,
+			VCProjectFileFormat InProjectFileFormat,
+			CommandLineArguments InArguments)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 			XmlConfig.ApplyTo(Settings);
 

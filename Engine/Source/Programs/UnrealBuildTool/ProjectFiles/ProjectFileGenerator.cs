@@ -454,6 +454,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected Dictionary<FileReference, ProjectFile> ModuleToNonEditorProjectFileMap = new Dictionary<FileReference, ProjectFile>();
 
+		protected CSharpProjectCache CSharpProjCache;
+
 		/// <summary>
 		/// If generating project files for a single project, the path to its .uproject file.
 		/// </summary>
@@ -519,20 +521,22 @@ namespace UnrealBuildTool
 		/// Default constructor.
 		/// </summary>
 		/// <param name="InOnlyGameProject">The project file passed in on the command line</param>
-		public ProjectFileGenerator(FileReference? InOnlyGameProject)
+		/// <param name="InCSharpProjCache">A cache for C# projects to prevent needing to parse projects multiple times</param>
+		public ProjectFileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache InCSharpProjCache)
 		{
 			OnlyGameProject = InOnlyGameProject;
 			XmlConfig.ApplyTo(this);
 
 			RootFolder = new PrimaryProjectFolder(this, "<Root>");
 			OnlyGameProjectDescriptor = OnlyGameProject != null && FileReference.Exists(OnlyGameProject) ? ProjectDescriptor.FromFile(OnlyGameProject) : null;
+			CSharpProjCache = InCSharpProjCache;
 		}
 
 		/// <summary>
 		/// Adds all rules project files to the solution.
 		/// </summary>
 		protected void AddRulesModules(Rules.RulesFileType RulesFileType, string ProgramSubDirectory, List<ProjectFile> AddedProjectFiles,
-			List<FileReference> UnrealProjectFiles, PrimaryProjectFolder RootFolder, PrimaryProjectFolder ProgramsFolder, ILogger Logger)
+			List<FileReference> UnrealProjectFiles, PrimaryProjectFolder RootFolder, PrimaryProjectFolder ProgramsFolder)
 		{
 			List<DirectoryReference> GameFolders = new List<DirectoryReference>();
 			List<DirectoryReference> BuildFolders = new List<DirectoryReference>();
@@ -562,7 +566,7 @@ namespace UnrealBuildTool
 				if (FileReference.Exists(ProjectFile))
 				{
 					using ITimelineEvent _ = Timeline.ScopeEvent(ProjectFile.GetFileName());
-					VCSharpProjectFile Project = new VCSharpProjectFile(ProjectFile, Logger);
+					VCSharpProjectFile Project = CSharpProjCache[ProjectFile];
 					lock (projectFiles)
 					{
 						projectFiles.Add(ProjectFile, Project);
@@ -621,7 +625,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds all the DotNet folder to the solution.
 		/// </summary>
-		private Task AddSharedDotNetModulesAsync(List<DirectoryReference> AllEngineDirectories, PrimaryProjectFolder ProgramsFolder, ILogger Logger)
+		private Task AddSharedDotNetModulesAsync(List<DirectoryReference> AllEngineDirectories, PrimaryProjectFolder ProgramsFolder)
 		{
 			List<Task> ProjectTasks = [];
 			foreach (DirectoryReference EngineDir in AllEngineDirectories)
@@ -647,7 +651,7 @@ namespace UnrealBuildTool
 
 							ProjectTasks.Add(Task.Run(() =>
 							{
-								VCSharpProjectFile Project = new VCSharpProjectFile(new FileReference(ProjectFile), Logger);
+								VCSharpProjectFile Project = CSharpProjCache[new FileReference(ProjectFile)];
 								Project.ShouldBuildForAllSolutionTargets = false;
 								AddExistingProjectFile(Project, bForceDevelopmentConfiguration: true);
 								lock (Folder)
@@ -732,7 +736,7 @@ namespace UnrealBuildTool
 							ProjectParseTasks.Add(Task.Run(() =>
 							{
 								using ITimelineEvent _ = Timeline.ScopeEvent(FoundProject.GetFileName());
-								VCSharpProjectFile Project = new VCSharpProjectFile(FoundProject, Logger);
+								VCSharpProjectFile Project = CSharpProjCache[FoundProject];
 
 								Project.ShouldBuildForAllSolutionTargets = true;
 								Project.ShouldBuildByDefaultForSolutionTargets = true;
@@ -771,7 +775,7 @@ namespace UnrealBuildTool
 			return Task.WhenAll(ProjectParseTasks);
 		}
 
-		private static VCSharpProjectFile CreateRulesAssemblyProject(Dictionary<RulesAssembly, DirectoryReference> RulesAssemblies, RulesAssembly RulesAssembly, DirectoryReference FSPathBase, ILogger Logger)
+		private VCSharpProjectFile CreateRulesAssemblyProject(Dictionary<RulesAssembly, DirectoryReference> RulesAssemblies, RulesAssembly RulesAssembly, DirectoryReference FSPathBase, ILogger Logger)
 		{
 			string ProjectFilename = RulesAssembly.GetSimpleAssemblyName() + ".csproj";
 			using ITimelineEvent _ = Timeline.ScopeEvent(ProjectFilename);
@@ -843,7 +847,7 @@ namespace UnrealBuildTool
 				Writer.WriteLine("</Project>");
 			}
 
-			VCSharpProjectFile ModuleFilesProject = new VCSharpProjectFile(ModuleFilesProjectLocation, Logger);
+			VCSharpProjectFile ModuleFilesProject = CSharpProjCache[ModuleFilesProjectLocation];
 			return ModuleFilesProject;
 		}
 
@@ -1511,21 +1515,21 @@ namespace UnrealBuildTool
 					}).ToList();
 
 				// Add UnrealBuildTool to the primary project
-				DotnetProjectTasks.Add(Task.Run(() => AddUnrealBuildToolProject(ProgramsFolder, Logger)));
+				DotnetProjectTasks.Add(Task.Run(() => AddUnrealBuildToolProject(ProgramsFolder)));
 
 				// Add AutomationTool to the primary project
-				DotnetProjectTasks.Add(Task.Run(() => AddAutomationToolProject(ProgramsFolder, Logger)));
+				DotnetProjectTasks.Add(Task.Run(() => AddAutomationToolProject(ProgramsFolder)));
 
 				// Add automation.csproj files to the primary project
 				DotnetProjectTasks.Add(Task.Run(() =>
-					AddRulesModules(Rules.RulesFileType.AutomationModule, "Automation", AutomationProjectFiles, AllGameProjects, RootFolder, ProgramsFolder, Logger)));
+					AddRulesModules(Rules.RulesFileType.AutomationModule, "Automation", AutomationProjectFiles, AllGameProjects, RootFolder, ProgramsFolder)));
 
 				// Add ubtplugin.csproj files to the primary project
 				DotnetProjectTasks.Add(Task.Run(() =>
-					AddRulesModules(Rules.RulesFileType.UbtPlugin, "UnrealBuildTool.Plugins", UbtPluginProjectFiles, AllGameProjects, RootFolder, ProgramsFolder, Logger)));
+					AddRulesModules(Rules.RulesFileType.UbtPlugin, "UnrealBuildTool.Plugins", UbtPluginProjectFiles, AllGameProjects, RootFolder, ProgramsFolder)));
 
 				// Add shared projects
-				DotnetProjectTasks.Add(Task.Run(() => AddSharedDotNetModulesAsync(AllEngineDirectories, ProgramsFolder, Logger)));
+				DotnetProjectTasks.Add(Task.Run(() => AddSharedDotNetModulesAsync(AllEngineDirectories, ProgramsFolder)));
 
 				if (bIncludeEnginePrograms)
 				{
@@ -2253,7 +2257,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Adds UnrealBuildTool to the primary project
 		/// </summary>
-		private void AddUnrealBuildToolProject(PrimaryProjectFolder ProgramsFolder, ILogger Logger)
+		private void AddUnrealBuildToolProject(PrimaryProjectFolder ProgramsFolder)
 		{
 			const string UnrealBuildToolFilename = "UnrealBuildTool.csproj";
 			using ITimelineEvent _ = Timeline.ScopeEvent(UnrealBuildToolFilename);
@@ -2262,7 +2266,7 @@ namespace UnrealBuildTool
 			FileReference ProjectFileName = FileReference.Combine(ProgramsDirectory, "UnrealBuildTool", UnrealBuildToolFilename);
 			if (FileReference.Exists(ProjectFileName))
 			{
-				VCSharpProjectFile UnrealBuildToolProject = new VCSharpProjectFile(ProjectFileName, Logger);
+				VCSharpProjectFile UnrealBuildToolProject = CSharpProjCache[ProjectFileName];
 				UnrealBuildToolProject.ShouldBuildForAllSolutionTargets = true;
 
 				// Store it off as we need it when generating target projects.
@@ -2283,7 +2287,7 @@ namespace UnrealBuildTool
 				FileReference UatTestsProjectFileName = FileReference.Combine(ProgramsDirectory, "AutomationTool.Tests", "AutomationTool.Tests.csproj");
 				if (FileReference.Exists(UatTestsProjectFileName))
 				{
-					VCSharpProjectFile UatTestsProject = new VCSharpProjectFile(UatTestsProjectFileName, Logger);
+					VCSharpProjectFile UatTestsProject = CSharpProjCache[UatTestsProjectFileName];
 					AddExistingProjectFile(UatTestsProject, bNeedsAllPlatformAndConfigurations: true, bForceDevelopmentConfiguration: true);
 					lock (ProgramsFolder)
 					{
@@ -2294,7 +2298,7 @@ namespace UnrealBuildTool
 				FileReference UbtTestsProjectFileName = FileReference.Combine(ProgramsDirectory, "UnrealBuildTool.Tests", "UnrealBuildTool.Tests.csproj");
 				if (FileReference.Exists(UbtTestsProjectFileName))
 				{
-					VCSharpProjectFile UbtTestsProject = new VCSharpProjectFile(UbtTestsProjectFileName, Logger);
+					VCSharpProjectFile UbtTestsProject = CSharpProjCache[UbtTestsProjectFileName];
 					AddExistingProjectFile(UbtTestsProject, bNeedsAllPlatformAndConfigurations: true, bForceDevelopmentConfiguration: true);
 					lock (ProgramsFolder)
 					{
@@ -2304,9 +2308,9 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void AddAutomationToolProject(PrimaryProjectFolder ProgramsFolder, ILogger Logger)
+		private void AddAutomationToolProject(PrimaryProjectFolder ProgramsFolder)
 		{
-			VCSharpProjectFile AutomationToolProject = AddSimpleCSharpProject("AutomationTool", Logger, bShouldBuildForAllSolutionTargets: true, bForceDevelopmentConfiguration: true);
+			VCSharpProjectFile AutomationToolProject = AddSimpleCSharpProject("AutomationTool", bShouldBuildForAllSolutionTargets: true, bForceDevelopmentConfiguration: true);
 			if (AutomationToolProject != null)
 			{
 				lock (ProgramsFolder)
@@ -2320,12 +2324,11 @@ namespace UnrealBuildTool
 		/// Adds a C# project to the primary project
 		/// </summary>
 		/// <param name="ProjectName">Name of project file to add</param>
-		/// <param name="Logger">Logger for output</param>
 		/// <param name="bShouldBuildForAllSolutionTargets"></param>
 		/// <param name="bForceDevelopmentConfiguration"></param>
 		/// <param name="bShouldBuildByDefaultForSolutionTargets"></param>
 		/// <returns>ProjectFile if the operation was successful, otherwise null.</returns>
-		private VCSharpProjectFile AddSimpleCSharpProject(string ProjectName, ILogger Logger, bool bShouldBuildForAllSolutionTargets = false, bool bForceDevelopmentConfiguration = false, bool bShouldBuildByDefaultForSolutionTargets = true)
+		private VCSharpProjectFile AddSimpleCSharpProject(string ProjectName, bool bShouldBuildForAllSolutionTargets = false, bool bForceDevelopmentConfiguration = false, bool bShouldBuildByDefaultForSolutionTargets = true)
 		{
 			VCSharpProjectFile Project;
 
@@ -2334,7 +2337,7 @@ namespace UnrealBuildTool
 			FileInfo Info = new FileInfo(ProjectFileName.FullName);
 			if (Info.Exists)
 			{
-				Project = new VCSharpProjectFile(ProjectFileName, Logger);
+				Project = CSharpProjCache[ProjectFileName];
 
 				Project.ShouldBuildForAllSolutionTargets = bShouldBuildForAllSolutionTargets;
 				Project.ShouldBuildByDefaultForSolutionTargets = bShouldBuildByDefaultForSolutionTargets;

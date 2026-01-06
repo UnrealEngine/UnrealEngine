@@ -189,6 +189,8 @@ namespace UnrealBuildTool
 				SingleTargetName = Arguments.GetString("-SingleTarget=");
 			}
 
+			CSharpProjectCache CSharpProjCache = new(Logger);
+
 			// Create each project generator and run it
 			Dictionary<ProjectFileFormat, ProjectFileGenerator> Generators = new();
 			foreach (ProjectFileFormat ProjectFileFormat in ProjectFileFormats.Distinct())
@@ -197,53 +199,53 @@ namespace UnrealBuildTool
 				switch (ProjectFileFormat)
 				{
 					case ProjectFileFormat.Make:
-						Generator = new MakefileGenerator(ProjectFile);
+						Generator = new MakefileGenerator(ProjectFile, CSharpProjCache);
 						break;
 					case ProjectFileFormat.CMake:
-						Generator = new CMakefileGenerator(ProjectFile);
+						Generator = new CMakefileGenerator(ProjectFile, CSharpProjCache);
 						break;
 					case ProjectFileFormat.QMake:
-						Generator = new QMakefileGenerator(ProjectFile);
+						Generator = new QMakefileGenerator(ProjectFile, CSharpProjCache);
 						break;
 					case ProjectFileFormat.KDevelop:
-						Generator = new KDevelopGenerator(ProjectFile);
+						Generator = new KDevelopGenerator(ProjectFile, CSharpProjCache);
 						break;
 					case ProjectFileFormat.CodeLite:
-						Generator = new CodeLiteGenerator(ProjectFile, Arguments);
+						Generator = new CodeLiteGenerator(ProjectFile, CSharpProjCache, Arguments);
 						break;
 					case ProjectFileFormat.VisualStudio:
-						Generator = new VCProjectFileGenerator(ProjectFile, VCProjectFileFormat.Default, Arguments);
+						Generator = new VCProjectFileGenerator(ProjectFile, CSharpProjCache, VCProjectFileFormat.Default, Arguments);
 						break;
 					case ProjectFileFormat.VisualStudio2022:
-						Generator = new VCProjectFileGenerator(ProjectFile, VCProjectFileFormat.VisualStudio2022, Arguments);
+						Generator = new VCProjectFileGenerator(ProjectFile, CSharpProjCache, VCProjectFileFormat.VisualStudio2022, Arguments);
 						break;
 					case ProjectFileFormat.VisualStudio2026:
-						Generator = new VCProjectFileGenerator(ProjectFile, VCProjectFileFormat.VisualStudio2026, Arguments);
+						Generator = new VCProjectFileGenerator(ProjectFile, CSharpProjCache, VCProjectFileFormat.VisualStudio2026, Arguments);
 						break;
 					case ProjectFileFormat.XCode:
-						Generator = new XcodeProjectFileGenerator(ProjectFile, Arguments);
+						Generator = new XcodeProjectFileGenerator(ProjectFile, CSharpProjCache, Arguments);
 						break;
 					case ProjectFileFormat.Eddie:
-						Generator = new EddieProjectFileGenerator(ProjectFile);
+						Generator = new EddieProjectFileGenerator(ProjectFile, CSharpProjCache);
 						break;
 					case ProjectFileFormat.VisualStudioCode:
-						Generator = new VSCodeProjectFileGenerator(ProjectFile);
+						Generator = new VSCodeProjectFileGenerator(ProjectFile, CSharpProjCache);
 						break;
 					case ProjectFileFormat.VisualStudioWorkspace:
-						Generator = new VSWorkspaceProjectFileGenerator(ProjectFile, Arguments);
+						Generator = new VSWorkspaceProjectFileGenerator(ProjectFile, CSharpProjCache, Arguments);
 						break;
 					case ProjectFileFormat.CLion:
-						Generator = new CLionGenerator(ProjectFile);
+						Generator = new CLionGenerator(ProjectFile, CSharpProjCache);
 						break;
 					case ProjectFileFormat.Rider:
-						Generator = new RiderProjectFileGenerator(ProjectFile, Arguments);
+						Generator = new RiderProjectFileGenerator(ProjectFile, CSharpProjCache, Arguments);
 						break;
 					case ProjectFileFormat.AndroidStudio:
-						Generator = new AndroidStudioFileGenerator(ProjectFile);
+						Generator = new AndroidStudioFileGenerator(ProjectFile, CSharpProjCache);
 						break;
 #if __VPROJECT_AVAILABLE__
 					case ProjectFileFormat.VProject:
-						Generator = new VProjectFileGenerator(ProjectFile);
+						Generator = new VProjectFileGenerator(ProjectFile, CSharpProjCache);
 						break;
 #endif
 					default:

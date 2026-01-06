@@ -11,8 +11,8 @@ namespace UnrealBuildTool
 {
 	class EddieProjectFileGenerator : ProjectFileGenerator
 	{
-		public EddieProjectFileGenerator(FileReference? InOnlyGameProject)
-			: base(InOnlyGameProject)
+		public EddieProjectFileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 		}
 

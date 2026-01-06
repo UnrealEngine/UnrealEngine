@@ -164,8 +164,8 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public VSCodeProjectFileGenerator(FileReference? InOnlyGameProject)
-			: base(InOnlyGameProject)
+		public VSCodeProjectFileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 			ProjectRoot = Unreal.RootDirectory;
 		}

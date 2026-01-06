@@ -28,8 +28,8 @@ namespace UnrealBuildTool
 		const bool bGenerateIntelliSenseData = true;
 
 		/// Default constructor
-		public MakefileGenerator(FileReference? InOnlyGameProject)
-			: base(InOnlyGameProject)
+		public MakefileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 		}
 

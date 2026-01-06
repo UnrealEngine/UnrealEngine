@@ -77,9 +77,11 @@ namespace UnrealBuildTool
 		private bool GenerateVsConfigOnly = false;
 #pragma warning restore IDE0044
 
-		public VSWorkspaceProjectFileGenerator(FileReference? InOnlyGameProject,
+		public VSWorkspaceProjectFileGenerator(
+			FileReference? InOnlyGameProject,
+			CSharpProjectCache CSharpProjCache,
 			CommandLineArguments InArguments)
-			: base(InOnlyGameProject)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 			Arguments = InArguments;
 			Arguments.ApplyTo(this);

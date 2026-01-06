@@ -21,8 +21,8 @@ namespace UnrealBuildTool
 	{
 		public override string ProjectFileExtension => ".gradle";
 
-		public AndroidStudioFileGenerator(FileReference? InOnlyGameProject)
-			: base(InOnlyGameProject)
+		public AndroidStudioFileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 		}
 

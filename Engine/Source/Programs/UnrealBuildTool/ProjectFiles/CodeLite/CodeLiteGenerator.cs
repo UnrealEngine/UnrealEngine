@@ -24,8 +24,8 @@ namespace UnrealBuildTool
 		public string CodeCompletionPreProcessorFileName = "CodeLitePreProcessor.txt";
 		readonly CodeliteProjectFileFormat ProjectFileFormat = CodeliteProjectFileFormat.CodeLite10;
 
-		public CodeLiteGenerator(FileReference? InOnlyGameProject, CommandLineArguments CommandLine)
-			: base(InOnlyGameProject)
+		public CodeLiteGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache, CommandLineArguments CommandLine)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 			if (CommandLine.HasOption("-cl10"))
 			{

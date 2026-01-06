@@ -65,8 +65,9 @@ namespace UnrealBuildTool
 #pragma warning restore IDE0044
 
 		public RiderProjectFileGenerator(FileReference? InOnlyGameProject,
+			CSharpProjectCache CSharpProjCache,
 			CommandLineArguments InArguments)
-			: base(InOnlyGameProject)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 			Arguments = InArguments;
 			Arguments.ApplyTo(this);
@@ -478,8 +479,8 @@ namespace UnrealBuildTool
 
 			// Generate all necessary .props files for C# projects
 			PrimaryProjectFolder ProgramsFolder = RootFolder.AddSubFolder("Programs");
-			AddRulesModules(Rules.RulesFileType.AutomationModule, "Automation", AutomationProjectFiles, AllGameProjects, RootFolder, ProgramsFolder, Logger);
-			AddRulesModules(Rules.RulesFileType.UbtPlugin, "UnrealBuildTool.Plugins", UbtPluginProjectFiles, AllGameProjects, RootFolder, ProgramsFolder, Logger);
+			AddRulesModules(Rules.RulesFileType.AutomationModule, "Automation", AutomationProjectFiles, AllGameProjects, RootFolder, ProgramsFolder);
+			AddRulesModules(Rules.RulesFileType.UbtPlugin, "UnrealBuildTool.Plugins", UbtPluginProjectFiles, AllGameProjects, RootFolder, ProgramsFolder);
 
 			Logger.LogDebug("Project generation complete ({NumGenerated} generated, {NumImported} imported)", GeneratedProjectFiles.Count,
 				OtherProjectFiles.Count);

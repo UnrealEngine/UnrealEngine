@@ -103,8 +103,8 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public XcodeProjectFileGenerator(FileReference? InOnlyGameProject, CommandLineArguments CommandLine)
-			: base(InOnlyGameProject)
+		public XcodeProjectFileGenerator(FileReference? InOnlyGameProject, CSharpProjectCache CSharpProjCache, CommandLineArguments CommandLine)
+			: base(InOnlyGameProject, CSharpProjCache)
 		{
 			SingleGameProject = InOnlyGameProject;
 			if (CommandLine.HasOption("-distribution"))
