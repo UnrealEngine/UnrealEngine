@@ -24,15 +24,38 @@ namespace UE::Audio::Insights
 		const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
 
 		SenderID = EventData.GetValue<uint32>("SenderID");
-		ReceiverID = EventData.GetValue<uint32>("ReceiverID");
-		SendLevel = EventData.GetValue<float>("SendLevel");
+
+		const TArrayView<const uint32> ReceiverIDs = EventData.GetArrayView<uint32>("ReceiverIDs");
+		const TArrayView<const float> SendLevels = EventData.GetArrayView<float>("SendLevels");
+		if (ensure(ReceiverIDs.Num() == SendLevels.Num()))
+		{
+			const int32 NumSends = ReceiverIDs.Num();
+			SendInfos.Reserve(NumSends);
+			for (int32 SendIndex = 0; SendIndex < NumSends; ++SendIndex)
+			{
+				SendInfos.Add(FSendInfoPair{ ReceiverIDs[SendIndex], SendLevels[SendIndex] });
+			}
+		}
+	}
+
+	uint32 FSignalFlowSendMessageBase::GetSizeOf() const
+	{
+		return sizeof(FSignalFlowSendMessageBase) + SendInfos.GetAllocatedSize();;
 	}
 
 	FSubmixToSubmixSendMessage::FSubmixToSubmixSendMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
-		: FSignalFlowSendMessageBase(InContext)
+		: FSignalFlowMessageBase(InContext)
 	{
 		const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
 
+		SenderID = EventData.GetValue<uint32>("SenderID");
+		ReceiverID = EventData.GetValue<uint32>("ReceiverID");
+		SendLevel = EventData.GetValue<float>("SendLevel");
 		bIsFinalStage = EventData.GetValue<bool>("IsFinalStage");
+	}
+
+	uint32 FSubmixToSubmixSendMessage::GetSizeOf() const
+	{
+		return sizeof(FSubmixToSubmixSendMessage);
 	}
 } // namespace UE::Audio::Insights

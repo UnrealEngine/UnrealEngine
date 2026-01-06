@@ -222,74 +222,61 @@ namespace UE::Audio::Insights
 	{
 		auto GetOwnerEntry = [this](const FSoundStopMessage& Msg)
 		{
-			return FindDeviceEntry(Msg.DeviceId, { ESignalFlowEntryType::OwnerObject, Msg.ActiveSoundPlayOrder });
+			return FindDeviceEntry(Msg.DeviceId, { Msg.DeviceId, ESignalFlowEntryType::OwnerObject, Msg.ActiveSoundPlayOrder });
 		};
 
 		auto GetOwnerEntryFromSoundWaveStop = [this](const FSoundWaveStopMessage& Msg)
 		{
-			return FindDeviceEntry(Msg.DeviceId, { ESignalFlowEntryType::OwnerObject, Msg.ActiveSoundPlayOrder });
-		};
-
-		auto CreateSoundwaveEntry = [this](const FSoundWaveStartMessage& Msg)
-		{
-			CreateAudioDeviceEntry(Msg, Msg.DeviceId);
-
-			return CreateEntry(Msg, Msg.DeviceId, ESignalFlowEntryType::SoundSource, Msg.WaveInstancePlayOrder);
+			return FindDeviceEntry(Msg.DeviceId, { Msg.DeviceId, ESignalFlowEntryType::OwnerObject, Msg.ActiveSoundPlayOrder });
 		};
 
 		auto GetSoundwaveEntry = [this](const ::Audio::FDeviceId DeviceId, const uint32 WaveInstancePlayOrder)
 		{
-			return FindDeviceEntry(DeviceId, { ESignalFlowEntryType::SoundSource, WaveInstancePlayOrder });
+			return FindDeviceEntry(DeviceId, { DeviceId, ESignalFlowEntryType::SoundSource, WaveInstancePlayOrder });
 		};
 
 		auto GetSoundwaveEntryFromMessage = [this](const FSoundWaveStopMessage& Msg)
 		{
-			return FindDeviceEntry(Msg.DeviceId, { ESignalFlowEntryType::SoundSource, Msg.WaveInstancePlayOrder });
+			return FindDeviceEntry(Msg.DeviceId, { Msg.DeviceId, ESignalFlowEntryType::SoundSource, Msg.WaveInstancePlayOrder });
 		};
 
-		auto GetSoundwaveEntryForSubmixSendMessage = [&GetSoundwaveEntry](const FSignalFlowSendMessageBase& Msg)
+		auto GetEntryFromSendMessage = [&GetSoundwaveEntry](const FSignalFlowSendMessageBase& Msg)
 		{
 			return GetSoundwaveEntry(Msg.DeviceId, Msg.SenderID);
 		};
 
-		auto CreateBusEntry = [this](const FAudioBusStartMessage& Msg)
-		{
-			CreateAudioDeviceEntry(Msg, Msg.DeviceId);
-
-			return CreateEntry(Msg, Msg.DeviceId, ESignalFlowEntryType::AudioBus, Msg.AudioBusId);
-		};
-
 		auto GetBusEntry = [this](const FAudioBusMessageBase& Msg)
 		{
-			return FindDeviceEntry(Msg.DeviceId, { ESignalFlowEntryType::AudioBus, Msg.AudioBusId });
-		};
-
-		auto CreateSubmixEntry = [this](const FSubmixMessageBase& Msg)
-		{
-			CreateAudioDeviceEntry(Msg, Msg.DeviceId);
-
-			return CreateEntry(Msg, Msg.DeviceId, ESignalFlowEntryType::Submix, Msg.SubmixId);
+			return FindDeviceEntry(Msg.DeviceId, { Msg.DeviceId, ESignalFlowEntryType::AudioBus, Msg.AudioBusId });
 		};
 
 		auto GetSubmixEntry = [this](const FSubmixMessageBase& Msg)
 		{
-			return FindDeviceEntry(Msg.DeviceId, { ESignalFlowEntryType::Submix, Msg.SubmixId });
+			return FindDeviceEntry(Msg.DeviceId, { Msg.DeviceId, ESignalFlowEntryType::Submix, Msg.SubmixId });
 		};
 
 		auto GetSubmixToSubmixEntry = [this](const FSubmixToSubmixSendMessage& Msg)
 		{
-			return FindDeviceEntry(Msg.DeviceId, { ESignalFlowEntryType::Submix, Msg.SenderID });
+			return FindDeviceEntry(Msg.DeviceId, { Msg.DeviceId, ESignalFlowEntryType::Submix, Msg.SenderID });
 		};
 
 		TSet<FSignalFlowEntryKey> RemovedKeys;
 
-		ProcessMessageQueue<FAudioBusStartMessage>(TraceMessages.BusStartMessages, CreateBusEntry,
+		ProcessMessageQueue<FAudioBusStartMessage>(TraceMessages.BusStartMessages, 
+		[this](const FAudioBusStartMessage& Msg) 
+		{ 
+			return CreateAudioBusEntry(Msg); 
+		},
 		[this](const FAudioBusStartMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
 		{
 			ProcessNewBusEntry(Msg, OutEntry);
 		});
 
-		ProcessMessageQueue<FAudioBusStartMessage>(TraceMessages.BusIsAlivePingMessages, CreateBusEntry,
+		ProcessMessageQueue<FAudioBusStartMessage>(TraceMessages.BusIsAlivePingMessages, 
+		[this](const FAudioBusStartMessage& Msg)
+		{
+			return CreateAudioBusEntry(Msg);
+		},
 		[this](const FAudioBusStartMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
 		{
 			ProcessNewBusEntry(Msg, OutEntry);
@@ -301,13 +288,21 @@ namespace UE::Audio::Insights
 			ProcessStopMessage(Msg.DeviceId, Msg.Timestamp, OutEntry, RemovedKeys);
 		});
 
-		ProcessMessageQueue<FSubmixLoadedMessage>(TraceMessages.SubmixLoadedMessages, CreateSubmixEntry,
+		ProcessMessageQueue<FSubmixLoadedMessage>(TraceMessages.SubmixLoadedMessages,
+		[this](const FSubmixLoadedMessage& Msg)
+		{
+			return CreateSubmixEntry(Msg);
+		},
 		[this](const FSubmixLoadedMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
 		{
 			ProcessNewSubmixEntry(Msg, OutEntry);
 		});
 
-		ProcessMessageQueue<FSubmixAlivePingMessage>(TraceMessages.SubmixAliveMessages, CreateSubmixEntry,
+		ProcessMessageQueue<FSubmixAlivePingMessage>(TraceMessages.SubmixAliveMessages,
+		[this](const FSubmixLoadedMessage& Msg)
+		{
+			return CreateSubmixEntry(Msg);
+		},
 		[this](const FSubmixAlivePingMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
 		{
 			ProcessNewSubmixEntry(Msg, OutEntry);
@@ -319,36 +314,50 @@ namespace UE::Audio::Insights
 			ProcessStopMessage(Msg.DeviceId, Msg.Timestamp, OutEntry, RemovedKeys);
 		});
 
-		ProcessMessageQueue<FSoundWaveStartMessage>(TraceMessages.SoundWaveStartMessages, CreateSoundwaveEntry,
+		ProcessMessageQueue<FSoundWaveStartMessage>(TraceMessages.SoundWaveStartMessages, 
+		[this](const FSoundWaveStartMessage& Msg)
+		{
+			return CreateSoundSourceEntry(Msg);
+		},
 		[this](const FSoundWaveStartMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
 		{
 			ProcessNewSoundwaveEntry(Msg, OutEntry);
 		});
 
-		ProcessMessageQueue<FSoundWaveIsAlivePingMessage>(TraceMessages.SoundWaveIsAlivePingMessages, CreateSoundwaveEntry,
+		ProcessMessageQueue<FSoundWaveIsAlivePingMessage>(TraceMessages.SoundWaveIsAlivePingMessages, 
+		[this](const FSoundWaveIsAlivePingMessage& Msg)
+		{
+			return CreateSoundSourceEntry(Msg);
+		},
 		[this](const FSoundWaveIsAlivePingMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
 		{
 			ProcessNewSoundwaveEntry(Msg, OutEntry);
 		});
 
-		ProcessMessageQueue<FSoundToBusSendMessage>(TraceMessages.SoundToBusSendMessages, GetSoundwaveEntryForSubmixSendMessage,
+		ProcessMessageQueue<FSoundToBusSendMessage>(TraceMessages.SoundToBusSendMessages, GetEntryFromSendMessage,
 		[this](const FSoundToBusSendMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
 		{
-			const FSignalFlowEntryKey OutputEntryKey{ ESignalFlowEntryType::AudioBus, Msg.ReceiverID };
-			ProcessOutputSendMessage(OutEntry, OutputEntryKey, Msg.SendLevel);
+			for (const FSignalFlowSendMessageBase::FSendInfoPair& BusSend : Msg.SendInfos)
+			{
+				const FSignalFlowEntryKey OutputEntryKey{ Msg.DeviceId, ESignalFlowEntryType::AudioBus, BusSend.ReceiverID };
+				ProcessOutputSendMessage(OutEntry, OutputEntryKey, BusSend.SendLevel);
+			}
 		});
 
-		ProcessMessageQueue<FSoundToSubmixSendMessage>(TraceMessages.SoundToSubmixSendMessages, GetSoundwaveEntryForSubmixSendMessage,
+		ProcessMessageQueue<FSoundToSubmixSendMessage>(TraceMessages.SoundToSubmixSendMessages, GetEntryFromSendMessage,
 		[this](const FSoundToSubmixSendMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
 		{
-			const FSignalFlowEntryKey OutputEntryKey{ ESignalFlowEntryType::Submix, Msg.ReceiverID };
-			ProcessOutputSendMessage(OutEntry, OutputEntryKey, Msg.SendLevel);
+			for (const FSignalFlowSendMessageBase::FSendInfoPair& SubmixSend : Msg.SendInfos)
+			{
+				const FSignalFlowEntryKey OutputEntryKey{ Msg.DeviceId, ESignalFlowEntryType::Submix, SubmixSend.ReceiverID };
+				ProcessOutputSendMessage(OutEntry, OutputEntryKey, SubmixSend.SendLevel);
+			}
 		});
 
 		ProcessMessageQueue<FSubmixToSubmixSendMessage>(TraceMessages.SubmixToSubmixSendMessages, GetSubmixToSubmixEntry,
 		[this](const FSubmixToSubmixSendMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
 		{
-			const FSignalFlowEntryKey OutputEntryKey{ Msg.bIsFinalStage ? ESignalFlowEntryType::AudioDevice : ESignalFlowEntryType::Submix, Msg.ReceiverID };
+			const FSignalFlowEntryKey OutputEntryKey{ Msg.DeviceId, Msg.bIsFinalStage ? ESignalFlowEntryType::AudioDevice : ESignalFlowEntryType::Submix, Msg.ReceiverID };
 			ProcessOutputSendMessage(OutEntry, OutputEntryKey, Msg.SendLevel);
 		});
 
@@ -380,13 +389,13 @@ namespace UE::Audio::Insights
 					RemovedKeys.Add((*OwnerObjectEntry)->GetSignalFlowEntryKey());
 				}
 
-				RemoveDeviceEntry(SoundStop.DeviceId, { ESignalFlowEntryType::OwnerObject, SoundStop.ActiveSoundPlayOrder });
+				RemoveDeviceEntry(SoundStop.DeviceId, { SoundStop.DeviceId, ESignalFlowEntryType::OwnerObject, SoundStop.ActiveSoundPlayOrder });
 			}
 
 			if (TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>* DeviceData = DeviceDataMap.Find(SoundStop.DeviceId))
 			{
 				// Remove the audio device entry if it's the only remaining entry in the map
-				if (DeviceData->Num() == 1 && DeviceData->Contains({ ESignalFlowEntryType::AudioDevice, SoundStop.DeviceId }))
+				if (DeviceData->Num() == 1 && DeviceData->Contains({ SoundStop.DeviceId, ESignalFlowEntryType::AudioDevice, SoundStop.DeviceId }))
 				{
 					DeviceDataMap.Remove(SoundStop.DeviceId);
 				}
@@ -410,17 +419,231 @@ namespace UE::Audio::Insights
 
 	void FSignalFlowTraceProvider::OnTimingViewTimeMarkerChanged(double TimeMarker)
 	{
+		TSet<FSignalFlowEntryKey> ActiveEntries;
+		TSet<FSignalFlowEntryKey> RemovedKeys;
+
+		const FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+
+		// IsAlive pings are sent every second - therefore we should only need to check for alive nodes from the last second
+		// Double this to 2s to ensure we do catch all alive sounds
+		constexpr double MaxLookbackTime = 2.0;
+		const double RangeCheckStart = FMath::Max(TimeMarker - MaxLookbackTime, 0.0);
+
+		/*
+		 * Audio Buses
+		*/
+		CacheManager.IterateOverRange<FAudioBusStartMessage>(AudioBusMessageNames::Start, RangeCheckStart, TimeMarker, [this, &ActiveEntries](const FAudioBusStartMessage& Msg)
+		{
+			TSharedPtr<FSignalFlowDashboardEntry>* Entry = CreateAudioBusEntry(Msg, &ActiveEntries);
+			if (Entry && Entry->IsValid())
+			{
+				ProcessNewBusEntry(Msg, Entry);
+			}
+		});
+
+		CacheManager.IterateOverRange<FAudioBusStopMessage>(AudioBusMessageNames::Stop, RangeCheckStart, TimeMarker, [this, &ActiveEntries, &RemovedKeys](const FAudioBusStopMessage& Msg)
+		{
+			const FSignalFlowEntryKey EntryKey = { Msg.DeviceId, ESignalFlowEntryType::AudioBus, Msg.AudioBusId };
+			TSharedPtr<FSignalFlowDashboardEntry>* Entry = FindDeviceEntry(Msg.DeviceId, EntryKey);
+			if (Entry && Entry->IsValid() && (*Entry)->Timestamp < Msg.Timestamp)
+			{
+				ActiveEntries.Remove(EntryKey);
+				ProcessStopMessage(Msg.DeviceId, Msg.Timestamp, Entry, RemovedKeys);
+			}
+		});
+
+		/*
+		 * Submixes
+		*/
+		CacheManager.IterateOverRange<FSubmixLoadedMessage>(SubmixMessageNames::Loaded, RangeCheckStart, TimeMarker, [this, &ActiveEntries](const FSubmixLoadedMessage& Msg)
+		{
+			TSharedPtr<FSignalFlowDashboardEntry>* Entry = CreateSubmixEntry(Msg, &ActiveEntries);
+			if (Entry && Entry->IsValid())
+			{
+				ProcessNewSubmixEntry(Msg, Entry);
+			}
+		});
+
+		CacheManager.IterateOverRange<FSubmixAlivePingMessage>(SubmixMessageNames::IsAlivePing, RangeCheckStart, TimeMarker, [this, &ActiveEntries](const FSubmixAlivePingMessage& Msg)
+		{
+			TSharedPtr<FSignalFlowDashboardEntry>* Entry = CreateSubmixEntry(Msg, &ActiveEntries);
+			if (Entry && Entry->IsValid())
+			{
+				ProcessNewSubmixEntry(Msg, Entry);
+			}
+		});
+
+		CacheManager.IterateOverRange<FSubmixUnloadedMessage>(SubmixMessageNames::Unloaded, RangeCheckStart, TimeMarker, [this, &ActiveEntries, &RemovedKeys](const FSubmixUnloadedMessage& Msg)
+		{
+			const FSignalFlowEntryKey EntryKey = { Msg.DeviceId, ESignalFlowEntryType::Submix, Msg.SubmixId };
+			TSharedPtr<FSignalFlowDashboardEntry>* Entry = FindDeviceEntry(Msg.DeviceId, EntryKey);
+			if (Entry && Entry->IsValid() && (*Entry)->Timestamp < Msg.Timestamp)
+			{
+				ActiveEntries.Remove(EntryKey);
+				ProcessStopMessage(Msg.DeviceId, Msg.Timestamp, Entry, RemovedKeys);
+			}
+		});
+
+		/*
+		 * Sound Sources
+		*/
+		CacheManager.IterateOverRange<FSoundWaveStartMessage>(SoundMessageNames::SoundWaveStart, RangeCheckStart, TimeMarker, [this, &ActiveEntries](const FSoundWaveStartMessage& Msg)
+		{
+			TSharedPtr<FSignalFlowDashboardEntry>* Entry = CreateSoundSourceEntry(Msg, &ActiveEntries);
+			if (Entry && Entry->IsValid())
+			{
+				ProcessNewSoundwaveEntry(Msg, Entry, &ActiveEntries);
+			}
+		});
+
+		CacheManager.IterateOverRange<FSoundWaveIsAlivePingMessage>(SoundMessageNames::SoundWaveIsAlivePing, RangeCheckStart, TimeMarker, [this, &ActiveEntries](const FSoundWaveIsAlivePingMessage& Msg)
+		{
+			TSharedPtr<FSignalFlowDashboardEntry>* Entry = CreateSoundSourceEntry(Msg, &ActiveEntries);
+			if (Entry && Entry->IsValid())
+			{
+				ProcessNewSoundwaveEntry(Msg, Entry, &ActiveEntries);
+			}
+		});
+
+		/*
+		 * Sound source stop
+		*/
+		CacheManager.IterateOverRange<FSoundWaveStopMessage>(SoundMessageNames::SoundWaveStop, RangeCheckStart, TimeMarker, [this, &ActiveEntries, &RemovedKeys](const FSoundWaveStopMessage& Msg)
+		{
+			const FSignalFlowEntryKey EntryKey = { Msg.DeviceId, ESignalFlowEntryType::SoundSource, Msg.WaveInstancePlayOrder };
+			TSharedPtr<FSignalFlowDashboardEntry>* Entry = FindDeviceEntry(Msg.DeviceId, EntryKey);
+			if (Entry && Entry->IsValid() && (*Entry)->Timestamp < Msg.Timestamp)
+			{
+				TSharedPtr<FSignalFlowDashboardEntry>* OwnerObjectEntry = FindDeviceEntry(Msg.DeviceId, { Msg.DeviceId, ESignalFlowEntryType::OwnerObject, Msg.ActiveSoundPlayOrder });
+				if (OwnerObjectEntry && OwnerObjectEntry->IsValid())
+				{
+					(*OwnerObjectEntry)->Outputs.Remove(EntryKey);
+				}
+		
+				ActiveEntries.Remove(EntryKey);
+				ProcessStopMessage(Msg.DeviceId, Msg.Timestamp, Entry, RemovedKeys);
+			}
+		});
+		
+		CacheManager.IterateOverRange<FSoundStopMessage>(SoundMessageNames::SoundStop, RangeCheckStart, TimeMarker, [this, &ActiveEntries, &RemovedKeys](const FSoundStopMessage& Msg)
+		{
+			const FSignalFlowEntryKey OwnerObjectEntryKey = { Msg.DeviceId, ESignalFlowEntryType::OwnerObject, Msg.ActiveSoundPlayOrder };
+			TSharedPtr<FSignalFlowDashboardEntry>* OwnerObjectEntry = FindDeviceEntry(Msg.DeviceId, OwnerObjectEntryKey);
+			if (OwnerObjectEntry && OwnerObjectEntry->IsValid() && (*OwnerObjectEntry)->Timestamp < Msg.Timestamp)
+			{
+				RemovedKeys.Add(OwnerObjectEntryKey);
+				ActiveEntries.Remove(OwnerObjectEntryKey);
+
+				RemoveDeviceEntry(Msg.DeviceId, OwnerObjectEntryKey);
+			}
+		});
+
+		/*
+		 * Send levels/remove unreferenced entries
+		*/
+		for (auto DeviceItr = DeviceDataMap.CreateIterator(); DeviceItr; ++DeviceItr)
+		{
+			for (auto DataItr = DeviceItr.Value().CreateIterator(); DataItr; ++DataItr)
+			{
+				if (ActiveEntries.Contains(DataItr.Key()))
+				{
+					CollectSendInfoForTimestamp(DataItr.Key(), &DataItr.Value(), CacheManager, TimeMarker, RangeCheckStart);
+				}
+				else
+				{
+					RemovedKeys.Add(DataItr.Key());
+					DataItr.RemoveCurrent();
+					bForceGraphRefresh = true;
+				}
+			}
+
+			if (DeviceItr.Value().Num() == 1 && DeviceItr.Value().Contains({ DeviceItr.Key(), ESignalFlowEntryType::AudioDevice, DeviceItr.Key() }))
+			{
+				RemovedKeys.Add({ DeviceItr.Key(), ESignalFlowEntryType::AudioDevice, DeviceItr.Key() });
+				DeviceItr.RemoveCurrent();
+				bForceGraphRefresh = true;
+			}
+		}
+
+		if (!RemovedKeys.IsEmpty())
+		{
+			RemoveInputs(RemovedKeys);
+			bForceGraphRefresh = true;
+		}
+				
+		if (bForceGraphRefresh)
+		{
+			OnRequestGraphRefresh.Broadcast();
+			bForceGraphRefresh = false;
+		}
+
 		// Call parent method to update LastMessageId
 		FTraceProviderBase::OnTimingViewTimeMarkerChanged(TimeMarker);
-
-		// TODO - Implement scrubbing
 	}
 
-	TSharedPtr<FSignalFlowDashboardEntry>* FSignalFlowTraceProvider::CreateEntry(const IAudioCachedMessage& Msg, const ::Audio::FDeviceId DeviceID, const ESignalFlowEntryType EntryType, const uint32 NodeID)
+	void FSignalFlowTraceProvider::CollectSendInfoForTimestamp(const FSignalFlowEntryKey& EntryKey, TSharedPtr<FSignalFlowDashboardEntry>* Entry, const FAudioInsightsCacheManager& CacheManager, const double TimeMarker, const double RangeCheckStart)
+	{
+		if (Entry == nullptr || !Entry->IsValid())
+		{
+			return;
+		}
+
+		switch (EntryKey.EntryType)
+		{
+			case ESignalFlowEntryType::SoundSource:
+			{
+				const FSoundToBusSendMessage* SoundToBusMsg = CacheManager.FindClosestMessage<FSoundToBusSendMessage>(SignalFlowMessageNames::SoundWaveToBusSend, TimeMarker, GetTypeHash(EntryKey), RangeCheckStart);
+				if (SoundToBusMsg)
+				{
+					for (const FSignalFlowSendMessageBase::FSendInfoPair& SendInfo : SoundToBusMsg->SendInfos)
+					{
+						const FSignalFlowEntryKey OutputEntryKey{ SoundToBusMsg->DeviceId, ESignalFlowEntryType::AudioBus, SendInfo.ReceiverID };
+						ProcessOutputSendMessage(Entry, OutputEntryKey, SendInfo.SendLevel);
+					}
+				}
+
+				const FSoundToSubmixSendMessage* SoundToSubmixMsg = CacheManager.FindClosestMessage<FSoundToSubmixSendMessage>(SignalFlowMessageNames::SoundWaveToSubmixSend, TimeMarker, GetTypeHash(EntryKey), RangeCheckStart);
+				if (SoundToSubmixMsg)
+				{
+					for (const FSignalFlowSendMessageBase::FSendInfoPair& SendInfo : SoundToSubmixMsg->SendInfos)
+					{
+						const FSignalFlowEntryKey OutputEntryKey{ SoundToSubmixMsg->DeviceId, ESignalFlowEntryType::Submix, SendInfo.ReceiverID };
+						ProcessOutputSendMessage(Entry, OutputEntryKey, SendInfo.SendLevel);
+					}
+				}
+				break;
+			}
+				
+
+			case ESignalFlowEntryType::AudioBus:
+			{
+				// TODO
+				break;
+			}
+
+			case ESignalFlowEntryType::Submix:
+			{
+				const FSubmixToSubmixSendMessage* SubmixToSubmixMsg = CacheManager.FindClosestMessage<FSubmixToSubmixSendMessage>(SignalFlowMessageNames::SubmixToSubmixSend, TimeMarker, GetTypeHash(EntryKey), RangeCheckStart);
+				if (SubmixToSubmixMsg)
+				{
+					const FSignalFlowEntryKey OutputEntryKey{ SubmixToSubmixMsg->DeviceId, ESignalFlowEntryType::Submix, SubmixToSubmixMsg->ReceiverID };
+					ProcessOutputSendMessage(Entry, OutputEntryKey, SubmixToSubmixMsg->SendLevel);
+				}
+				break;
+			}
+		}
+	}
+
+	void FSignalFlowTraceProvider::OnTimeControlMethodReset()
+	{
+		Reset();
+	}
+
+	TSharedPtr<FSignalFlowDashboardEntry>* FSignalFlowTraceProvider::CreateEntry(const IAudioCachedMessage& Msg, const ::Audio::FDeviceId DeviceID, const ESignalFlowEntryType EntryType, const uint32 NodeID, TSet<FSignalFlowEntryKey>* OutActiveEntriesTracker /*= nullptr*/)
 	{
 		TSharedPtr<FSignalFlowDashboardEntry>* ToReturn = nullptr;
 
-		UpdateDeviceEntry(DeviceID, { EntryType, NodeID }, [&ToReturn, &Msg, EntryType, DeviceID, NodeID](TSharedPtr<FSignalFlowDashboardEntry>& Entry)
+		UpdateDeviceEntry(DeviceID, { DeviceID, EntryType, NodeID }, [&ToReturn, &Msg, EntryType, DeviceID, NodeID](TSharedPtr<FSignalFlowDashboardEntry>& Entry)
 		{
 			if (!Entry.IsValid())
 			{
@@ -435,12 +658,17 @@ namespace UE::Audio::Insights
 			ToReturn = &Entry;
 		});
 
+		if (OutActiveEntriesTracker && ToReturn && ToReturn->IsValid())
+		{
+			OutActiveEntriesTracker->Add((*ToReturn)->GetSignalFlowEntryKey());
+		}
+
 		return ToReturn;
 	}
 
-	TSharedPtr<FSignalFlowDashboardEntry>* FSignalFlowTraceProvider::CreateAudioDeviceEntry(const IAudioCachedMessage& Msg, const::Audio::FDeviceId DeviceID)
+	TSharedPtr<FSignalFlowDashboardEntry>* FSignalFlowTraceProvider::CreateAudioDeviceEntry(const IAudioCachedMessage& Msg, const::Audio::FDeviceId DeviceID, TSet<FSignalFlowEntryKey>* OutActiveEntriesTracker /*= nullptr*/)
 	{
-		TSharedPtr<FSignalFlowDashboardEntry>* AudioDeviceEntry = CreateEntry(Msg, DeviceID, ESignalFlowEntryType::AudioDevice, DeviceID);
+		TSharedPtr<FSignalFlowDashboardEntry>* AudioDeviceEntry = CreateEntry(Msg, DeviceID, ESignalFlowEntryType::AudioDevice, DeviceID, OutActiveEntriesTracker);
 		if (AudioDeviceEntry && AudioDeviceEntry->IsValid())
 		{
 			(*AudioDeviceEntry)->Name = FText::Format(LOCTEXT("SignalFlow_AudioDevice", "Audio Device {0}"), static_cast<uint32>(DeviceID)).ToString();
@@ -448,6 +676,34 @@ namespace UE::Audio::Insights
 		}
 
 		return AudioDeviceEntry;
+	}
+
+	TSharedPtr<FSignalFlowDashboardEntry>* FSignalFlowTraceProvider::CreateOwnerEntry(const FSoundWaveStartMessage& Msg, TSet<FSignalFlowEntryKey>* OutActiveEntriesTracker /*= nullptr*/)
+	{
+		CreateAudioDeviceEntry(Msg, Msg.DeviceId, OutActiveEntriesTracker);
+
+		return CreateEntry(Msg, Msg.DeviceId, ESignalFlowEntryType::OwnerObject, Msg.ActiveSoundPlayOrder, OutActiveEntriesTracker);
+	}
+
+	TSharedPtr<FSignalFlowDashboardEntry>* FSignalFlowTraceProvider::CreateSoundSourceEntry(const FSoundWaveStartMessage& Msg, TSet<FSignalFlowEntryKey>* OutActiveEntriesTracker /*= nullptr*/)
+	{
+		CreateAudioDeviceEntry(Msg, Msg.DeviceId, OutActiveEntriesTracker);
+
+		return CreateEntry(Msg, Msg.DeviceId, ESignalFlowEntryType::SoundSource, Msg.WaveInstancePlayOrder, OutActiveEntriesTracker);
+	}
+
+	TSharedPtr<FSignalFlowDashboardEntry>* FSignalFlowTraceProvider::CreateAudioBusEntry(const FAudioBusStartMessage& Msg, TSet<FSignalFlowEntryKey>* OutActiveEntriesTracker /*= nullptr*/)
+	{
+		CreateAudioDeviceEntry(Msg, Msg.DeviceId, OutActiveEntriesTracker);
+
+		return CreateEntry(Msg, Msg.DeviceId, ESignalFlowEntryType::AudioBus, Msg.AudioBusId, OutActiveEntriesTracker);
+	}
+
+	TSharedPtr<FSignalFlowDashboardEntry>* FSignalFlowTraceProvider::CreateSubmixEntry(const FSubmixMessageBase& Msg, TSet<FSignalFlowEntryKey>* OutActiveEntriesTracker /*= nullptr*/)
+	{
+		CreateAudioDeviceEntry(Msg, Msg.DeviceId, OutActiveEntriesTracker);
+
+		return CreateEntry(Msg, Msg.DeviceId, ESignalFlowEntryType::Submix, Msg.SubmixId, OutActiveEntriesTracker);
 	}
 
 	void FSignalFlowTraceProvider::LinkInput(const FSignalFlowDashboardEntry& Entry, const FSignalFlowEntryKey& OutputKey, const ::Audio::FDeviceId DeviceID)
@@ -489,41 +745,32 @@ namespace UE::Audio::Insights
 
 			if (Msg.bIsMainSubmix)
 			{
-				const FSignalFlowEntryKey OutputAudioDeviceKey = { ESignalFlowEntryType::AudioDevice, Msg.DeviceId };
+				const FSignalFlowEntryKey OutputAudioDeviceKey = { Msg.DeviceId, ESignalFlowEntryType::AudioDevice, Msg.DeviceId };
 
-				EntryRef.Outputs.Add(OutputAudioDeviceKey);
+				EntryRef.Outputs.FindOrAdd(OutputAudioDeviceKey);
 				LinkInput(EntryRef, OutputAudioDeviceKey, Msg.DeviceId);
 			}
 		}
 	}
 
-	void FSignalFlowTraceProvider::ProcessNewSoundwaveEntry(const FSoundWaveStartMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+	void FSignalFlowTraceProvider::ProcessNewSoundwaveEntry(const FSoundWaveStartMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry, TSet<FSignalFlowEntryKey>* OutActiveEntriesTracker /*= nullptr*/)
 	{
-		auto CreateOwnerEntry = [this](const FSoundWaveStartMessage& Msg)
-		{
-			CreateAudioDeviceEntry(Msg, Msg.DeviceId);
-
-			return CreateEntry(Msg, Msg.DeviceId, ESignalFlowEntryType::OwnerObject, Msg.ActiveSoundPlayOrder);
-		};
-
 		if (OutEntry && OutEntry->IsValid())
 		{
 			FSignalFlowDashboardEntry& EntryRef = *OutEntry->Get();
 			EntryRef.Name = Msg.Name;
 			EntryRef.IconName = FSignalFlowTraceProviderPrivate::GetSourceIconName(Msg.EntryType);
 
-			if (TSharedPtr<FSignalFlowDashboardEntry>* OwnerObjectEntry = CreateOwnerEntry(Msg))
+			TSharedPtr<FSignalFlowDashboardEntry>* OwnerObjectEntry = CreateOwnerEntry(Msg, OutActiveEntriesTracker);
+			if (OwnerObjectEntry && OwnerObjectEntry->IsValid())
 			{
-				if (OwnerObjectEntry->IsValid())
-				{
-					(*OwnerObjectEntry)->Name = Msg.ActorLabel;
-					(*OwnerObjectEntry)->EntryType = ESignalFlowEntryType::OwnerObject;
-					(*OwnerObjectEntry)->Name = Msg.ActorLabel;
-					(*OwnerObjectEntry)->IconName = FName(Msg.ActorIconName);
+				(*OwnerObjectEntry)->Name = Msg.ActorLabel;
+				(*OwnerObjectEntry)->EntryType = ESignalFlowEntryType::OwnerObject;
+				(*OwnerObjectEntry)->Name = Msg.ActorLabel;
+				(*OwnerObjectEntry)->IconName = FName(Msg.ActorIconName);
 
-					LinkInput((**OwnerObjectEntry), EntryRef.GetSignalFlowEntryKey(), Msg.DeviceId);
-					FSignalFlowOutputData& OutputInfo = (*OwnerObjectEntry)->Outputs.FindOrAdd(EntryRef.GetSignalFlowEntryKey());
-				}
+				LinkInput((**OwnerObjectEntry), EntryRef.GetSignalFlowEntryKey(), Msg.DeviceId);
+				(*OwnerObjectEntry)->Outputs.FindOrAdd(EntryRef.GetSignalFlowEntryKey());
 			}
 		}
 	}

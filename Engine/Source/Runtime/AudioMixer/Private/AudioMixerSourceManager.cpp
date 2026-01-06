@@ -281,16 +281,16 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundToSubmixSend)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, SenderID)
-	UE_TRACE_EVENT_FIELD(uint32, ReceiverID)
-	UE_TRACE_EVENT_FIELD(float, SendLevel)
+	UE_TRACE_EVENT_FIELD(uint32[], ReceiverIDs)
+	UE_TRACE_EVENT_FIELD(float[], SendLevels)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(Audio, SoundToBusSend)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_FIELD(uint32, SenderID)
-	UE_TRACE_EVENT_FIELD(uint32, ReceiverID)
-	UE_TRACE_EVENT_FIELD(float, SendLevel)
+	UE_TRACE_EVENT_FIELD(uint32[], ReceiverIDs)
+	UE_TRACE_EVENT_FIELD(float[], SendLevels)
 UE_TRACE_EVENT_END()
 
 // Audio Bus messages
@@ -435,20 +435,6 @@ namespace Audio
 				<< AudioBusStop.DeviceId(InDeviceId)
 				<< AudioBusStop.AudioBusId(InObjectId)
 				<< AudioBusStop.Timestamp(FPlatformTime::Cycles64());
-		}
-	}
-
-	void TraceSourceToBusSendMessage(const uint32 InDeviceId, const uint32 InSourcePlayOrder, const uint32 InBusID, const float InSendLevel)
-	{
-		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
-		if (bChannelEnabled)
-		{
-			UE_TRACE_LOG(Audio, SoundToBusSend, AudioMixerChannel)
-				<< SoundToBusSend.DeviceId(InDeviceId)
-				<< SoundToBusSend.Timestamp(FPlatformTime::Cycles64())
-				<< SoundToBusSend.SenderID(InSourcePlayOrder)
-				<< SoundToBusSend.ReceiverID(InBusID)
-				<< SoundToBusSend.SendLevel(InSendLevel);
 		}
 	}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
@@ -618,6 +604,85 @@ namespace Audio
 
 				break;
 			}
+		}
+	}
+
+	void FMixerSourceManager::TraceSourceToSubmixSendMessage(const FSourceInfo& SourceInfo) const
+	{
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+
+		if (!bChannelEnabled || SourceInfo.SubmixSends.IsEmpty())
+		{
+			return;
+		}
+
+		TArray<uint32, TInlineAllocator<32>> SendReceiverIDs;
+		TArray<float, TInlineAllocator<32>> SendLevels;
+
+		SendReceiverIDs.Reserve(SourceInfo.SubmixSends.Num());
+		SendLevels.Reserve(SourceInfo.SubmixSends.Num());
+
+		for (const Audio::FMixerSourceSubmixSend& SubmixSend : SourceInfo.SubmixSends)
+		{
+			const FMixerSubmixPtr SubmixPtr = SubmixSend.Submix.Pin();
+			if (SubmixPtr.IsValid())
+			{
+				SendReceiverIDs.Add(GetTypeHash(SubmixPtr->GetPathName()));
+				SendLevels.Add(SubmixSend.SendLevel);
+			}
+		}
+
+		if (!SendReceiverIDs.IsEmpty() && ensure(SendReceiverIDs.Num() == SendLevels.Num()))
+		{
+			UE_TRACE_LOG(Audio, SoundToSubmixSend, AudioMixerChannel)
+				<< SoundToSubmixSend.DeviceId(MixerDevice->DeviceID)
+				<< SoundToSubmixSend.Timestamp(FPlatformTime::Cycles64())
+				<< SoundToSubmixSend.SenderID(SourceInfo.PlayOrder)
+				<< SoundToSubmixSend.ReceiverIDs(SendReceiverIDs.GetData(), SendReceiverIDs.Num())
+				<< SoundToSubmixSend.SendLevels(SendLevels.GetData(), SendLevels.Num());
+		}
+	}
+
+	void FMixerSourceManager::TraceSourceToBusSendMessage(const uint32 SourceId, const FSourceInfo& SourceInfo) const
+	{
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+		if (!bChannelEnabled)
+		{
+			return;
+		}
+
+		TArray<uint32, TInlineAllocator<32>> BusReceiverIDs;
+		TArray<float, TInlineAllocator<32>> BusSendLevels;
+
+		for (int32 AudioBusSendType = 0; AudioBusSendType < (int32)EBusSendType::Count; ++AudioBusSendType)
+		{
+			for (uint32 AudioBusId : SourceInfo.AudioBusSends[AudioBusSendType])
+			{
+				const TSharedPtr<FMixerAudioBus>* AudioBusPtr = AudioBuses.Find(AudioBusId);
+				if (AudioBusPtr && AudioBusPtr->IsValid())
+				{
+					FAudioBusSend* SourceToBusSendInfo = (*AudioBusPtr)->AudioBusSends[AudioBusSendType].FindByPredicate([SourceId](const FAudioBusSend& BusSendInfo)
+					{
+						return BusSendInfo.SourceId == SourceId;
+					});
+
+					if (SourceToBusSendInfo)
+					{
+						BusReceiverIDs.Add(AudioBusId);
+						BusSendLevels.Add(SourceToBusSendInfo->SendLevel);
+					}
+				}
+			}
+		}
+
+		if (!BusReceiverIDs.IsEmpty() && ensure(BusReceiverIDs.Num() == BusSendLevels.Num()))
+		{
+			UE_TRACE_LOG(Audio, SoundToBusSend, AudioMixerChannel)
+				<< SoundToBusSend.DeviceId(MixerDevice->DeviceID)
+				<< SoundToBusSend.Timestamp(FPlatformTime::Cycles64())
+				<< SoundToBusSend.SenderID(SourceInfo.PlayOrder)
+				<< SoundToBusSend.ReceiverIDs(BusReceiverIDs.GetData(), BusReceiverIDs.Num())
+				<< SoundToBusSend.SendLevels(BusSendLevels.GetData(), BusSendLevels.Num());
 		}
 	}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
@@ -1438,8 +1503,6 @@ namespace Audio
 						AudioBusPtr->BusName = AudioBusSend.AudioBusName;
 						TraceAudioBusStartMessage(MixerDevice->DeviceID, AudioBusSend.AudioBusId, AudioBusSend.AudioBusName, AudioBusSend.BusChannels);
 					}
-
-					TraceSourceToBusSendMessage(MixerDevice->DeviceID, SourceInfo.PlayOrder, AudioBusSend.AudioBusId, AudioBusSend.SendLevel);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 					
 					// Store on this source, which buses its sending its audio to
@@ -2267,8 +2330,6 @@ namespace Audio
 				AudioBusPtr->BusName = InBusName;
 				TraceAudioBusStartMessage(MixerDevice->DeviceID, AudioBusId, InBusName, SourceInfo.NumInputChannels);
 			}
-
-			TraceSourceToBusSendMessage(MixerDevice->DeviceID, SourceInfo.PlayOrder, SourceInfo.AudioBusId, BusSendLevel);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 			// Check to see if we need to create new bus data. If we are not playing a bus with this id, then we
@@ -3337,18 +3398,8 @@ namespace Audio
 					<< SoundDistanceAttenuation.ActiveSoundPlayOrder(SourceInfo.ActiveSoundPlayOrder)
 					<< SoundDistanceAttenuation.DistanceAttenuation(SourceInfo.DistanceAttenuationSourceDestination);
 
-				for (const Audio::FMixerSourceSubmixSend& SubmixSend : SourceInfo.SubmixSends)
-				{
-					if (SubmixSend.Submix.Pin().IsValid())
-					{
-						UE_TRACE_LOG(Audio, SoundToSubmixSend, AudioMixerChannel)
-							<< SoundToSubmixSend.DeviceId(MixerDevice->DeviceID)
-							<< SoundToSubmixSend.Timestamp(FPlatformTime::Cycles64())
-							<< SoundToSubmixSend.SenderID(SourceInfo.PlayOrder)
-							<< SoundToSubmixSend.ReceiverID(GetTypeHash(SubmixSend.Submix.Pin()->GetPathName()))
-							<< SoundToSubmixSend.SendLevel(SubmixSend.SendLevel);
-					}
-				}
+				TraceSourceToSubmixSendMessage(SourceInfo);
+				TraceSourceToBusSendMessage(SourceId, SourceInfo);
 			}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		}

@@ -502,7 +502,7 @@ namespace UE::Audio::Insights
 			if (!DeviceData->IsEmpty())
 			{
 				const ::Audio::FDeviceId DeviceID = Provider->GetFilteredAudioDeviceID();
-				const TSharedPtr<FSignalFlowDashboardEntry>* DeviceEntry = DeviceData->Find({ ESignalFlowEntryType::AudioDevice, DeviceID });
+				const TSharedPtr<FSignalFlowDashboardEntry>* DeviceEntry = DeviceData->Find({ DeviceID, ESignalFlowEntryType::AudioDevice, DeviceID });
 
 				if (DeviceEntry && DeviceEntry->IsValid())
 				{
@@ -738,7 +738,7 @@ namespace UE::Audio::Insights
 
 		// Create a dummy node in between the input and output nodes
 		// We can use these dummy connection nodes to help order and position real nodes in the graph and reduce connections crossing
-		const FSignalFlowEntryKey DummyConnectionEntryKey = FSignalFlowEntryKey(TreeDepthPair.LayerID, HashCombine(GetTypeHash(InputKey), TreeDepthPair.TreeDepth));
+		const FSignalFlowEntryKey DummyConnectionEntryKey = FSignalFlowEntryKey(InputKey.DeviceID, TreeDepthPair.LayerID, HashCombine(GetTypeHash(InputKey), TreeDepthPair.TreeDepth));
 		TSharedPtr<FDummyConnectionNode> DummyConnectionNode = MakeShared<FDummyConnectionNode>(DummyConnectionEntryKey, TreeDepthPair.TreeDepth, TreeDepthPair.LayerID, InputNode->Entry->Timestamp);
 		
 		DummyConnectionNode->ConnectionOutputKey = ConnectionOutputNodeKey;

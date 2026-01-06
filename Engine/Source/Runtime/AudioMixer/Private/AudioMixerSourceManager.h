@@ -385,25 +385,6 @@ namespace Audio
 
 		void AudioMixerThreadCommand(TFunction<void()>&& InFunction, const char* InDebugString = nullptr, bool bInDeferExecution = false);
 
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
-
-		void RegisterAudioBusEnvelopeFollowerCVars();
-		void UnregisterAudioBusEnvelopeFollowerCVars();
-
-		void OnStartAudioBusEnvelopeFollowerCVarChanged(IConsoleVariable* InStartAudioBusEnvelopeFollowerCVar);
-		void OnStopAudioBusEnvelopeFollowerCVarChanged(IConsoleVariable* InStopAudioBusEnvelopeFollowerCVar);
-
-		void StartAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId);
-		void StopAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId);
-
-		IConsoleVariable* StartAudioBusEnvelopeFollowerCVar = nullptr;
-		IConsoleVariable* StopAudioBusEnvelopeFollowerCVar  = nullptr;
-
-		double BusIsAlivePingTimeSec = 0.0;
-		static constexpr double BusIsAlivePingWaitTimeSec = 1.0;
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
-
 		// Critical section to ensure mutating effect chains is thread-safe
 		FCriticalSection EffectChainMutationCriticalSection;
 
@@ -638,6 +619,28 @@ namespace Audio
 		void LogCallstack(uint32 InThreadId);
 
 		TSharedRef<FMixerAudioBus> FindOrAddAudioBus(const FAudioBusKey BusKey, const int32 InNumChannels, const bool bIsAutomatic, bool* bOutAlreadyExisted = nullptr);
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+
+		void RegisterAudioBusEnvelopeFollowerCVars();
+		void UnregisterAudioBusEnvelopeFollowerCVars();
+
+		void OnStartAudioBusEnvelopeFollowerCVarChanged(IConsoleVariable* InStartAudioBusEnvelopeFollowerCVar);
+		void OnStopAudioBusEnvelopeFollowerCVarChanged(IConsoleVariable* InStopAudioBusEnvelopeFollowerCVar);
+
+		void StartAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId);
+		void StopAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId);
+
+		void TraceSourceToSubmixSendMessage(const FSourceInfo& SourceInfo) const;
+		void TraceSourceToBusSendMessage(const uint32 SourceId, const FSourceInfo& SourceInfo) const;
+
+		IConsoleVariable* StartAudioBusEnvelopeFollowerCVar = nullptr;
+		IConsoleVariable* StopAudioBusEnvelopeFollowerCVar = nullptr;
+
+		double BusIsAlivePingTimeSec = 0.0;
+		static constexpr double BusIsAlivePingWaitTimeSec = 1.0;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		// Array of listener transforms
 		TArray<FTransform> ListenerTransforms;

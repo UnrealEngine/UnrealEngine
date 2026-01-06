@@ -32,11 +32,16 @@ namespace UE::Audio::Insights
 		FSignalFlowSendMessageBase() = default;
 		FSignalFlowSendMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext);
 
-		virtual uint32 GetSizeOf() const override { return sizeof(FSignalFlowSendMessageBase); }
+		virtual uint32 GetSizeOf() const override;
+
+		struct FSendInfoPair
+		{
+			uint32 ReceiverID = INDEX_NONE;
+			float SendLevel = 0.0f;
+		};
 
 		uint32 SenderID = INDEX_NONE;
-		uint32 ReceiverID = INDEX_NONE;
-		float SendLevel = 0.0f;
+		TArray<FSendInfoPair> SendInfos;
 	};
 
 	struct FSoundToBusSendMessage : public FSignalFlowSendMessageBase
@@ -47,7 +52,7 @@ namespace UE::Audio::Insights
 		{
 		}
 
-		virtual uint64 GetID() const override { return GetTypeHash(FSignalFlowEntryKey{ ESignalFlowEntryType::AudioBus, SenderID }); }
+		virtual uint64 GetID() const override { return GetTypeHash(FSignalFlowEntryKey{ DeviceId, ESignalFlowEntryType::SoundSource, SenderID }); }
 		virtual const FName GetMessageName() const override { return SignalFlowMessageNames::SoundWaveToBusSend; }
 	};
 
@@ -59,18 +64,22 @@ namespace UE::Audio::Insights
 		{
 		}
 
-		virtual uint64 GetID() const override { return GetTypeHash(FSignalFlowEntryKey{ ESignalFlowEntryType::SoundSource, SenderID }); }
+		virtual uint64 GetID() const override { return GetTypeHash(FSignalFlowEntryKey{ DeviceId, ESignalFlowEntryType::SoundSource, SenderID }); }
 		virtual const FName GetMessageName() const override { return SignalFlowMessageNames::SoundWaveToSubmixSend; }
 	};
 
-	struct FSubmixToSubmixSendMessage : public FSignalFlowSendMessageBase
+	struct FSubmixToSubmixSendMessage : public FSignalFlowMessageBase
 	{
 		FSubmixToSubmixSendMessage() = default;
 		FSubmixToSubmixSendMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
 
-		virtual uint64 GetID() const override { return GetTypeHash(FSignalFlowEntryKey{ ESignalFlowEntryType::Submix, SenderID }); }
+		virtual uint64 GetID() const override { return GetTypeHash(FSignalFlowEntryKey{ DeviceId, ESignalFlowEntryType::Submix, SenderID }); }
 		virtual const FName GetMessageName() const override { return SignalFlowMessageNames::SubmixToSubmixSend; }
+		virtual uint32 GetSizeOf() const override;
 
+		uint32 SenderID = INDEX_NONE;
+		uint32 ReceiverID = INDEX_NONE;
+		float SendLevel = 0.0f;
 		bool bIsFinalStage = false;
 	};
 
@@ -114,7 +123,7 @@ namespace UE::Audio::Insights
 		virtual UObject* GetObject() override { return FSoftObjectPath(Name).ResolveObject(); }
 		virtual bool IsValid() const override { return SignalFlowNodeID != static_cast<uint32>(INDEX_NONE); }
 
-		FSignalFlowEntryKey GetSignalFlowEntryKey() const { return { EntryType, SignalFlowNodeID }; }
+		FSignalFlowEntryKey GetSignalFlowEntryKey() const { return { DeviceId, EntryType, SignalFlowNodeID }; }
 
 		::Audio::FDeviceId DeviceId = INDEX_NONE;
 		ESignalFlowEntryType EntryType = ESignalFlowEntryType::SoundSource;

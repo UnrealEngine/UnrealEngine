@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AudioDefines.h"
 #include "CoreTypes.h"
 #include "HAL/Platform.h"
 #include "Templates/TypeHash.h"
@@ -25,28 +26,39 @@ namespace UE::Audio::Insights
 	struct FSignalFlowEntryKey
 	{
 		FSignalFlowEntryKey() = default;
-		FSignalFlowEntryKey(const ESignalFlowEntryType InEntryType, const uint32 InEntryID)
-			: EntryType(InEntryType)
+		FSignalFlowEntryKey(const ::Audio::FDeviceId InDeviceID, const ESignalFlowEntryType InEntryType, const uint32 InEntryID)
+			: DeviceID(InDeviceID)
+			, EntryType(InEntryType)
 			, EntryID(InEntryID)
 		{
 		}
 
 		friend uint32 GetTypeHash(const FSignalFlowEntryKey& Key)
 		{
-			return HashCombine(GetTypeHash(static_cast<int32>(Key.EntryType)), GetTypeHash(Key.EntryID));
+			return HashCombine(GetTypeHash(Key.DeviceID), GetTypeHash(static_cast<int32>(Key.EntryType)), GetTypeHash(Key.EntryID));
 		}
 
 		bool operator==(const FSignalFlowEntryKey& InOther) const
 		{
-			return EntryType == InOther.EntryType && EntryID == InOther.EntryID;
+			return DeviceID == InOther.DeviceID && EntryType == InOther.EntryType && EntryID == InOther.EntryID;
 		}
 
 		bool operator<(const FSignalFlowEntryKey& InOther) const
 		{
-			return EntryType == InOther.EntryType ? EntryID < InOther.EntryID 
-												  : static_cast<int32>(EntryType) < static_cast<int32>(InOther.EntryType);
+			if (DeviceID != InOther.DeviceID)
+			{
+				return DeviceID < InOther.DeviceID;
+			}
+
+			if (EntryType != InOther.EntryType)
+			{
+				return static_cast<int32>(EntryType) < static_cast<int32>(InOther.EntryType);
+			}
+
+			return EntryID < InOther.EntryID;
 		}
 
+		::Audio::FDeviceId DeviceID = INDEX_NONE;
 		ESignalFlowEntryType EntryType = ESignalFlowEntryType::SoundSource;
 		uint32 EntryID = INDEX_NONE;
 	};
