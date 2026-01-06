@@ -22,6 +22,11 @@ uint32 URollbackBlackboard::BlackboardEntryBase::ComputeBufferSize(EBlackboardSi
 			// TODO: Warn if FixedBufferSize is invalid
 			BufferSize = FMath::Max(BufferSize, FixedBufferSize);
 			break;
+		
+		case EBlackboardSizingPolicy::SingleEntry:
+			// TODO: only allocate 1 element if our simulation is not async
+			BufferSize = 2;		// Even for a single value entry, we need 2 slots in async simulations to avoid potential thread contention
+			break;
 
 		default:	//TODO: warn about an unhandled policy type
 			break;
@@ -40,7 +45,12 @@ URollbackBlackboard::BlackboardEntryBase::BlackboardEntryBase(const EntrySetting
 
 void URollbackBlackboard::BlackboardEntryBase::RollBack(uint32 NewPendingFrame)
 {
-	// Goal: adjust entry to point at the value from the prior frame. May make the entry invalidated, if there were no values that old.
+	if (Settings.RollbackPolicy == EBlackboardRollbackPolicy::IgnoreRollback)
+	{
+		return;
+	}
+
+	// Goal: adjust entry indices to point at the value from the frame prior to NewPendingFrame. May make the entire entry invalidated, if there were no value slots that old.
 	check(ExternalIdx == InternalIdx);
 
 	const uint32 LowestPossibleIdx = (ExternalIdx > Timestamps.Capacity()) ? (ExternalIdx - Timestamps.Capacity()) : 0u;
@@ -56,9 +66,8 @@ void URollbackBlackboard::BlackboardEntryBase::RollBack(uint32 NewPendingFrame)
 		}
 	}
 
-	// If we made it here, then there are no entries that weren't rolled back, so let's make it clear
+	// If we made it here, then there are no value slots that weren't rolled back, so let's make it clear
 	Timestamps[ExternalIdx].Invalidate();
-
 
 }
 

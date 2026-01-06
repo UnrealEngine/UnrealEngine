@@ -52,12 +52,12 @@ enum class EBlackboardSizingPolicy : uint8
 	 */
 	FixedBackendBufferSize UMETA(Hidden),
 
-	/** Minimizes data size for blackboard entries where thread contention and rolling back shouldn't change the value.
-	 * Example: a statistic tracking the maximum time spent in a particular mode's simulation tick. 
-	 * Note this will still have multiple elements for asynchronous simulations, to prevent thread contention over the entry.
-	 * NOT YET IMPLEMENTED
+	/** Buffer size is minimal, for a single value slot. Useful for cases where rolling back shouldn't change the value, 
+	 * or for short-lived values that are only set & read within the same simulation frame.
+	 * Example: a statistic tracking the maximum time spent in a particular mode's simulation tick.
+	 * Note this will still have 2 elements for asynchronous simulations, to prevent thread contention over the entry.
 	 */
-	SingleEntry UMETA(Hidden),
+	SingleEntry,
 };
 
 /**
@@ -83,8 +83,11 @@ enum class EBlackboardPersistencePolicy : uint8
 UENUM()
 enum class EBlackboardRollbackPolicy : uint8
 {
-	/** Entries occurring after the rollback time are effectively erased and no longer retrievable. New entries may be written during resimulation. */
+	/** Entry changes occurring after the rollback time are effectively erased and no longer retrievable. New entries may be written during resimulation. */
 	InvalidatedOnRollback,
+
+	/** Current value does not change when a rollback occurs. Typically paired with the SingleEntry sizing policy. */
+	IgnoreRollback,
 
 	/** Entries are not invalidated during rollback, and may be read/written during resim. If left alone, they will persist. NOT YET IMPLEMENTED. */
 	WritableDuringResimulation UMETA(Hidden),
@@ -289,7 +292,7 @@ public:
 	{
 		// TODO: Verify this isn't happening mid-sim on the sim thread (_Internal should be used instead)
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry_Internal(ObjName)))
 		{
 			Entry->SetEntryValue(Obj);
 			return true;
@@ -303,7 +306,7 @@ public:
 	template<typename EntryT>
 	bool TryGet(FName ObjName, EntryT& OutFoundValue) const
 	{
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry_Internal(ObjName)))
 		{
 			return Entry->TryGetEntryValue(CurrentSimTimeStamp, OutFoundValue);
 		}
@@ -317,7 +320,7 @@ public:
 	template<typename EntryT>
 	EntryT* TryGetRef(FName ObjName) const
 	{
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry_Internal(ObjName)))
 		{
 			return Entry->TryGetEntryRef(CurrentSimTimeStamp);
 		}
@@ -334,7 +337,7 @@ private:
 		check((bIsSimulationInProgress && (InProgressSimFrameThreadId == FPlatformTLS::GetCurrentThreadId())) || 
 			  (bIsRollbackInProgress && (InRollbackThreadId == FPlatformTLS::GetCurrentThreadId()))) ;
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry_Internal(ObjName)))
 		{
 			Entry->SetEntryValue_Internal(Obj, InProgressSimTimeStamp);
 			return true;
@@ -349,7 +352,7 @@ private:
 		check((bIsSimulationInProgress && (InProgressSimFrameThreadId == FPlatformTLS::GetCurrentThreadId())) ||
 			  (bIsRollbackInProgress && (InRollbackThreadId == FPlatformTLS::GetCurrentThreadId())));
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry_Internal(ObjName)))
 		{
 			return Entry->TryGetEntryValue_Internal(InProgressSimTimeStamp, OutFoundValue);
 		}
@@ -358,12 +361,12 @@ private:
 	}
 
 	template<typename EntryT>
-	EntryT* TryGetRef_Internal(FName ObjName) const
+	const EntryT* TryGetRef_Internal(FName ObjName) const
 	{
 		check((bIsSimulationInProgress && (InProgressSimFrameThreadId == FPlatformTLS::GetCurrentThreadId())) ||
 			  (bIsRollbackInProgress && (InRollbackThreadId == FPlatformTLS::GetCurrentThreadId())));
 
-		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry(ObjName)))
+		if (BlackboardEntry<EntryT>* Entry = static_cast<BlackboardEntry<EntryT>*>(FindEntry_Internal(ObjName)))
 		{
 			return Entry->TryGetEntryRef_Internal(InProgressSimTimeStamp);
 		}
@@ -373,7 +376,7 @@ private:
 
 
 
-	BlackboardEntryBase* FindEntry(FName EntryName) const
+	BlackboardEntryBase* FindEntry_Internal(FName EntryName) const
 	{
 		if (const TUniquePtr<BlackboardEntryBase>* EntryPtr = EntryMap.Find(EntryName))
 		{
@@ -452,10 +455,12 @@ public:
 	}
 
 	template<typename EntryT>
-	EntryT* TryGetRef(FName ObjName) const
+	const EntryT* TryGetRef(FName ObjName) const
 	{
 		return Blackboard->TryGetRef_Internal<EntryT>(ObjName);
 	}
+	
+	// TODO: Also support a mutable TryGetRef that gives you a writable reference
 
 	UE_API void BeginSimulationFrame(const FMoverTimeStep& PendingTimeStep);
 	UE_API void EndSimulationFrame();
