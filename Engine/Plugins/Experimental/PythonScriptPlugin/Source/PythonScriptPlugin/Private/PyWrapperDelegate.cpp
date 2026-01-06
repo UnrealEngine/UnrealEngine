@@ -255,7 +255,7 @@ struct TPyDelegateInvocation<FMulticastScriptDelegate>
 
 	static void Call(const FMulticastScriptDelegate& Delegate, void* Params)
 	{
-		Delegate.ProcessMulticastDelegate<UObject>(Params);
+		Delegate.ProcessDelegate<UObject>(Params);
 	}
 };
 

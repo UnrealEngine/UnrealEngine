@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Concepts/CompleteType.h"
+#include "Concepts/Scalar.h"
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/UnrealString.h"
@@ -12,6 +14,7 @@
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/NameTypes.h"
+#include <type_traits>
 
 namespace UE::Core::Private
 {
@@ -24,6 +27,143 @@ namespace UE::Core::Private
 
 		using ThreadSafetyMode = InThreadSafetyMode;
 		using UnicastThreadSafetyModeForMulticasts = FNotThreadSafeNotCheckedDelegateMode;
+	};
+
+	// Describes a type which is constructible with a ForceInit argument.
+	template <typename T>
+	concept CForceInitable = UE::CCompleteType<T> && std::is_constructible_v<T, EForceInit>;
+
+	// The code below effectively reimplements a minimal version of TTuple, tailored to the needs
+	// of delegates' param structs passed to ProcessEvent.
+	//
+	// It distinguishes a return element from parameter elements, giving it a different member name for
+	// easy access, forcing its default value with either value init or EForceInit depending on the type.
+	// 
+	// It also directly constructs the elements rather than default construct and copy assign, and uses
+	// perfect forwarding so that moves happen instead of copies where possible.
+
+	template <typename T>
+	struct TDelegateWrapperReturnBase
+	{
+		std::remove_cv_t<std::remove_reference_t<T>> ReturnValue = {};
+	};
+	template <CForceInitable T>
+	struct TDelegateWrapperReturnBase<T>
+	{
+		std::remove_cv_t<std::remove_reference_t<T>> ReturnValue = T(ForceInit);
+	};
+
+	template <typename T, uint32 Index>
+	struct TDelegateWrapperParmBase
+	{
+		using MemberType = std::remove_cv_t<std::remove_reference_t<T>>;
+
+		MemberType Member;
+
+		// This odd constraint is to allow selection of the correct MoveOut overload by specifying the
+		// index when they are merged into the derived class's overload set.
+		//
+		// The argument is a const reference because we want it to compile when passed a const param,
+		// but the move will only happen when the the original parameter was a non-const reference, so
+		// it's fine.
+		template <uint32 CallIndex>
+			requires (Index == CallIndex)
+		UE_REWRITE void MoveOut(const MemberType& Out)
+		{
+			if constexpr (std::is_reference_v<T> && !std::is_const_v<std::remove_reference_t<T>>)
+			{
+				const_cast<MemberType&>(Out) = MoveTemp(this->Member);
+			}
+		}
+	};
+
+	// This is the dedicated tuple type, but it takes a function type instead of a list of types,
+	// and it requires a TIntegerSequence parameter, which is hidden inside TTuple's
+	// implementation but provided explicitly here because this doesn't need to have the nicest API.
+	template <typename FuncType, typename IndexSequenceType>
+	struct TDelegateWrapperParms;
+
+	template <typename RetType, typename... ArgTypes, uint32... Indices>
+	struct TDelegateWrapperParms<RetType(ArgTypes...), TIntegerSequence<uint32, Indices...>> : TDelegateWrapperParmBase<ArgTypes, Indices>..., TDelegateWrapperReturnBase<RetType>
+	{
+		// Merge all parameters' MoveOut overloads into a common overload set.
+		using TDelegateWrapperParmBase<ArgTypes, Indices>::MoveOut...;
+
+		template <typename... ConstructorArgTypes>
+		[[nodiscard]] UE_REWRITE TDelegateWrapperParms(ConstructorArgTypes&&... Args)
+			: TDelegateWrapperParmBase<ArgTypes, Indices>{ Forward<ConstructorArgTypes>(Args) }...
+		{
+		}
+	};
+
+	template <typename... ArgTypes, uint32... Indices>
+	struct TDelegateWrapperParms<void(ArgTypes...), TIntegerSequence<uint32, Indices...>> : TDelegateWrapperParmBase<ArgTypes, Indices>...
+	{
+		// Merge all parameters' MoveOut overloads into a common overload set.
+		using TDelegateWrapperParmBase<ArgTypes, Indices>::MoveOut...;
+
+		template <typename... ConstructorArgTypes>
+		[[nodiscard]] UE_REWRITE TDelegateWrapperParms(ConstructorArgTypes&&... Args)
+			: TDelegateWrapperParmBase<ArgTypes, Indices>{ Forward<ConstructorArgTypes>(Args) }...
+		{
+		}
+	};
+
+	template <typename T>
+	struct TDelegateCallTraits
+	{
+		using Type = std::conditional_t<std::is_reference_v<T>, T, const T&>;
+	};
+
+	template <typename T>
+		requires UE::CScalar<std::remove_reference_t<T>>
+	struct TDelegateCallTraits<T>
+	{
+		using Type = std::remove_cv_t<std::remove_reference_t<T>>;
+	};
+
+	template <typename T>
+	using TDelegateCallTraits_T = typename TDelegateCallTraits<T>::Type;
+
+	template <typename RetType, typename... ParamTypes>
+	struct TDelegateFunctionWrapper
+	{
+	private:
+		template <typename DelegateType, uint32... Indices>
+		static RetType CallWrapperImpl(const DelegateType& Delegate, TIntegerSequence<uint32, Indices...>, ParamTypes... Args)
+		{
+			using TupleType = TDelegateWrapperParms<RetType(ParamTypes...), TIntegerSequence<uint32, Indices...>>;
+
+			TupleType Parms((ParamTypes&&)Args...);
+
+			// TMulticastScriptDelegate::ProcessMulticastDelegate was renamed to ProcessDelegate to allow this template to be
+			// be used for single cast and multicasts without needing a special construct to select the correct name.
+			Delegate.template ProcessDelegate<UObject>(&Parms);
+
+			// Copy out params only from the struct to the arguments.
+			(Parms.template MoveOut<Indices>(Args), ...);
+
+			// Copy return value from the struct if there is one.
+			if constexpr (!std::is_void_v<RetType>)
+			{
+				// Make sure uint32 -> bool is supported
+				if constexpr (std::is_same_v<const RetType, const bool>)
+				{
+					return !!Parms.ReturnValue;
+				}
+				else
+				{
+					return MoveTemp(Parms.ReturnValue);
+				}
+			}
+		}
+
+	public:
+		template <typename ScriptDelegateType>
+		UE_REWRITE static RetType CallWrapper(const ScriptDelegateType& Delegate, ParamTypes... Args)
+		{
+			return CallWrapperImpl(Delegate, TMakeIntegerSequence<uint32, sizeof...(ParamTypes)>{}, Args...);
+		}
 	};
 }
 
@@ -748,7 +888,7 @@ public:
 	 * @param	Params				Parameter structure
 	 */
 	template <class UObjectTemplate>
-	void ProcessMulticastDelegate(void* Parameters) const
+	void ProcessDelegate(void* Parameters) const
 	{
 		{
 			FReadAccessScope ReadScope = const_cast<TMulticastScriptDelegate*>(this)->GetReadAccessScope();
@@ -778,6 +918,13 @@ public:
 			// inspect the multicast delegate itself (e.g., when using the serialization system to inspect/explore data or find references)
 			CompactInvocationList();
 		}
+	}
+
+	template <class UObjectTemplate>
+	UE_DEPRECATED(5.8, "ProcessMulticastDelegate has been deprecated, please use ProcessDelegate instead.")
+	UE_REWRITE void ProcessMulticastDelegate(void* Parameters) const
+	{
+		ProcessDelegate(Parameters);
 	}
 
 	/**

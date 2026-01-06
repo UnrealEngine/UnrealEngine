@@ -3326,7 +3326,7 @@ public:
 		//Process delegate
 		if (DelegateAddr)
 		{
-			DelegateAddr->ProcessMulticastDelegate<UObject>(Parameters);
+			DelegateAddr->ProcessDelegate<UObject>(Parameters);
 		}
 		
 		//Clean parameters

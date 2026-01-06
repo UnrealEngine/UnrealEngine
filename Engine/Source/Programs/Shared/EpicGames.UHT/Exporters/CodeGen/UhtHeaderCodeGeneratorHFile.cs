@@ -183,9 +183,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					else if (field is UhtFunction function)
 					{
-						using UhtCodeBlockComment blockComment = new(builder, field);
-						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, function.DefineScope);
-						AppendDelegate(builder, function);
 					}
 					else if (field is UhtClass classObj)
 					{
@@ -798,40 +795,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			if (enumObj.IsVerseField)
 			{
 				builder.Append("V_DECLARE_IMPORTED_ENUM(").Append(Module.Api.TrimEnd()).Append(", ").Append(enumObj.SourceName).Append(");\r\n");
-			}
-			return builder;
-		}
-
-		private StringBuilder AppendDelegate(StringBuilder builder, UhtFunction function)
-		{
-			using (UhtMacroCreator macro = new(builder, this, function, DelegateMacroSuffix))
-			{
-				string exportFunctionName = GetDelegateFunctionExportName(function);
-				string extraParameter = GetDelegateFunctionExtraParameter(function);
-
-				bool addAPI = true;
-
-				UhtClass? outerClass = function.Outer as UhtClass;
-				if (outerClass != null)
-				{
-					builder.Append("static ");
-					if (outerClass.ClassFlags.HasFlag(EClassFlags.RequiredAPI))
-					{
-						addAPI = false;
-					}
-				}
-
-				//if (!function.FunctionFlags.HasAnyFlags(EFunctionFlags.RequiredAPI)) // TODO: This requires too much fixup for now
-				//{
-				//	addAPI = false
-				//}
-
-				if (addAPI)
-				{
-					builder.Append(Module.Api);
-				}
-
-				AppendNativeFunctionHeader(builder, function, UhtPropertyTextType.EventFunctionArgOrRetVal, true, exportFunctionName, extraParameter, UhtFunctionExportFlags.None, 0, "; \\\r\n");
 			}
 			return builder;
 		}
