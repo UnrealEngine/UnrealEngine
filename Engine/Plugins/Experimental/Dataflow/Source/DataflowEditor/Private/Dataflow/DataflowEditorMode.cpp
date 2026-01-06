@@ -780,8 +780,17 @@ void UDataflowEditorMode::ViewportResized(FViewport* Viewport, uint32 /*Unused*/
 
 FBox UDataflowEditorMode::SceneBoundingBox() const
 {
+	const FBox DefaultFocusBox(FVector(-50, -50, 0), FVector(+50, +50, +100));
+
 	const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin();
-	return ConstructionScenePtr ? ConstructionScenePtr->GetBoundingBox() : FBox(FVector(-100.), FVector(100.));
+	FBox BoxToReturn = ConstructionScenePtr 
+		? ConstructionScenePtr->GetBoundingBox() 
+		: DefaultFocusBox;
+	if (!BoxToReturn.IsValid)
+	{
+		BoxToReturn = DefaultFocusBox;
+	}
+	return BoxToReturn;
 }
 
 FBox UDataflowEditorMode::SelectionBoundingBox() const
