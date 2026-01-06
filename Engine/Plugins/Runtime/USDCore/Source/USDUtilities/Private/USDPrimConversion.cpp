@@ -104,6 +104,7 @@
 #include "pxr/usd/usdLux/diskLight.h"
 #include "pxr/usd/usdLux/distantLight.h"
 #include "pxr/usd/usdLux/domeLight.h"
+#include "pxr/usd/usdLux/domeLight_1.h"
 #include "pxr/usd/usdLux/lightAPI.h"
 #include "pxr/usd/usdLux/rectLight.h"
 #include "pxr/usd/usdLux/shadowAPI.h"
@@ -2017,12 +2018,14 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 				}
 			}
 		}
-		else if (pxr::UsdLuxDomeLight DomeLight{UsdPrim})
+		else if (UsdPrim.IsA<pxr::UsdLuxDomeLight>() || UsdPrim.IsA<pxr::UsdLuxDomeLight_1>())
 		{
+			pxr::UsdLuxNonboundableLightBase LightBase{UsdPrim};
+
 			if (PropertyPath == UnrealIdentifiers::IntensityPropertyName)
 			{
-				pxr::UsdAttribute IntensityAttr = SphereLight.GetIntensityAttr();
-				pxr::UsdAttribute ExposureAttr = SphereLight.GetExposureAttr();
+				pxr::UsdAttribute IntensityAttr = LightBase.GetIntensityAttr();
+				pxr::UsdAttribute ExposureAttr = LightBase.GetExposureAttr();
 
 				if (IntensityAttr && ExposureAttr)
 				{
@@ -6714,7 +6717,7 @@ TArray<UE::FUsdAttribute> UsdUtils::GetAttributesForProperty(const UE::FUsdPrim&
 				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsRadius)}
 			};
 		}
-		else if (UsdPrim.IsA<pxr::UsdLuxDistantLight>() || UsdPrim.IsA<pxr::UsdLuxDomeLight>())
+		else if (UsdPrim.IsA<pxr::UsdLuxDistantLight>() || UsdPrim.IsA<pxr::UsdLuxDomeLight>() || UsdPrim.IsA<pxr::UsdLuxDomeLight_1>())
 		{
 			return {
 				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},

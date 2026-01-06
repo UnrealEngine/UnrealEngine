@@ -34,6 +34,7 @@
 #include "pxr/usd/usdLux/diskLight.h"
 #include "pxr/usd/usdLux/distantLight.h"
 #include "pxr/usd/usdLux/domeLight.h"
+#include "pxr/usd/usdLux/domeLight_1.h"
 #include "pxr/usd/usdLux/lightAPI.h"
 #include "pxr/usd/usdLux/rectLight.h"
 #include "pxr/usd/usdLux/shadowAPI.h"
@@ -225,8 +226,16 @@ bool UsdToUnreal::ConvertDomeLight(
 {
 	FScopedUsdAllocs UsdAllocs;
 
-	pxr::UsdLuxDomeLight DomeLight{Prim};
-	if (!DomeLight)
+	pxr::UsdAttribute TextureFileAttr;
+	if (pxr::UsdLuxDomeLight DomeLight{Prim})
+	{
+		TextureFileAttr = DomeLight.GetTextureFileAttr();
+	}
+	else if (pxr::UsdLuxDomeLight_1 DomeLight1{Prim})
+	{
+		TextureFileAttr = DomeLight1.GetTextureFileAttr();
+	}
+	if (!TextureFileAttr)
 	{
 		return false;
 	}
@@ -234,21 +243,21 @@ bool UsdToUnreal::ConvertDomeLight(
 	// Revert the allocator in case we end up creating a texture on the ansi allocator or something like that
 	FScopedUnrealAllocs UEAllocs;
 
-	const FString ResolvedDomeTexturePath = UsdUtils::GetResolvedAssetPath(DomeLight.GetTextureFileAttr());
+	const FString ResolvedDomeTexturePath = UsdUtils::GetResolvedAssetPath(TextureFileAttr);
 	if (ResolvedDomeTexturePath.IsEmpty())
 	{
 		FScopedUsdAllocs Allocs;
 
 		pxr::SdfAssetPath TextureAssetPath;
-		DomeLight.GetTextureFileAttr().Get<pxr::SdfAssetPath>(&TextureAssetPath);
+		TextureFileAttr.Get<pxr::SdfAssetPath>(&TextureAssetPath);
 
 		// Show a good warning for this because it's easy to pick some cubemap asset from the engine (that usually don't come with the
 		// source texture) and have the dome light silently not work again
 		FString TargetAssetPath = UsdToUnreal::ConvertString(TextureAssetPath.GetAssetPath());
 		USD_LOG_USERWARNING(FText::Format(
-			LOCTEXT("MissingDomeLightTexture", "Failed to find texture '{0}' used for UsdLuxDomeLight '{1}'!"),
+			LOCTEXT("MissingDomeLightTexture", "Failed to find texture '{0}' used for DomeLight '{1}'!"),
 			FText::FromString(TargetAssetPath),
-			FText::FromString(UsdToUnreal::ConvertPath(DomeLight.GetPrim().GetPath()))
+			FText::FromString(UsdToUnreal::ConvertPath(Prim.GetPath()))
 		));
 
 		return true;
@@ -269,7 +278,7 @@ bool UsdToUnreal::ConvertDomeLight(
 
 	if (UUsdAssetUserData* TextureUserData = UsdUnreal::ObjectUtils::GetOrCreateAssetUserData(Cubemap))
 	{
-		TextureUserData->PrimPaths.AddUnique(UsdToUnreal::ConvertPath(DomeLight.GetPrim().GetPath()));
+		TextureUserData->PrimPaths.AddUnique(UsdToUnreal::ConvertPath(Prim.GetPath()));
 	}
 
 	if (Cubemap)
@@ -637,16 +646,20 @@ bool UnrealToUsd::ConvertSkyLightComponent(const USkyLightComponent& LightCompon
 		return false;
 	}
 
-	pxr::UsdLuxDomeLight Light{Prim};
-	if (!Light)
+	pxr::UsdAttribute TextureFileAttr;
+	if (pxr::UsdLuxDomeLight DomeLight{Prim})
 	{
-		return false;
+		TextureFileAttr = DomeLight.GetTextureFileAttr();
+	}
+	else if (pxr::UsdLuxDomeLight_1 DomeLight1{Prim})
+	{
+		TextureFileAttr = DomeLight1.GetTextureFileAttr();
 	}
 
 #if WITH_EDITORONLY_DATA
 	FUsdStageInfo StageInfo(Prim.GetStage());
 
-	if (pxr::UsdAttribute Attr = Light.CreateTextureFileAttr())
+	if (TextureFileAttr)
 	{
 		if (UTextureCube* TextureCube = LightComponent.Cubemap)
 		{
@@ -667,8 +680,8 @@ bool UnrealToUsd::ConvertSkyLightComponent(const USkyLightComponent& LightCompon
 				}
 
 				UsdUtils::MakePathRelativeToLayer(UE::FSdfLayer{Prim.GetStage()->GetEditTarget().GetLayer()}, FilePath);
-				Attr.Set<pxr::SdfAssetPath>(pxr::SdfAssetPath{UnrealToUsd::ConvertString(*FilePath).Get()}, UsdTimeCode);
-				UsdUtils::NotifyIfOverriddenOpinion(Attr);
+				TextureFileAttr.Set<pxr::SdfAssetPath>(pxr::SdfAssetPath{UnrealToUsd::ConvertString(*FilePath).Get()}, UsdTimeCode);
+				UsdUtils::NotifyIfOverriddenOpinion(TextureFileAttr);
 			}
 		}
 	}

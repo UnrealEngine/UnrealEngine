@@ -84,7 +84,7 @@ namespace UE::LuxLightSchemaHandler::Private
 		{
 			return UInterchangeRectLightNode::StaticClass();
 		}
-		else if (Prim.IsA(TEXT("DomeLight")))
+		else if (Prim.IsA(TEXT("DomeLight")) || Prim.IsA(TEXT("DomeLight_1")))
 		{
 			return UInterchangeSkyLightNode::StaticClass();
 		}
@@ -303,7 +303,7 @@ namespace UE::LuxLightSchemaHandler::Private
 				}
 			}
 		}
-		else if (Prim.IsA(TEXT("DomeLight")))
+		else if (Prim.IsA(TEXT("DomeLight")) || Prim.IsA(TEXT("DomeLight_1")))
 		{
 			UInterchangeSkyLightNode* CastLightNode = Cast<UInterchangeSkyLightNode>(LightNode);
 			if (!ensure(CastLightNode))

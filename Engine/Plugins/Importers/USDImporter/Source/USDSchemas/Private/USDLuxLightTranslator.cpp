@@ -26,6 +26,7 @@
 #include "USDIncludesStart.h"
 #include "pxr/usd/usdLux/diskLight.h"
 #include "pxr/usd/usdLux/domeLight.h"
+#include "pxr/usd/usdLux/domeLight_1.h"
 #include "pxr/usd/usdLux/lightAPI.h"
 #include "pxr/usd/usdLux/rectLight.h"
 #include "USDIncludesEnd.h"
@@ -51,28 +52,36 @@ void FUsdLuxLightTranslator::CreateAssets()
 
 	const FString VolumePrimPathString = PrimPath.GetString();
 	pxr::UsdPrim Prim = GetPrim();
-	pxr::UsdLuxDomeLight DomeLight{Prim};
-	if (!DomeLight)
+
+	pxr::UsdAttribute TextureFileAttr;
+	if (pxr::UsdLuxDomeLight DomeLight{Prim})
 	{
-		// Only dome lights make assets for now
+		TextureFileAttr = DomeLight.GetTextureFileAttr();
+	}
+	else if (pxr::UsdLuxDomeLight_1 DomeLight1{Prim})
+	{
+		TextureFileAttr = DomeLight1.GetTextureFileAttr();
+	}
+	if (!TextureFileAttr)
+	{
 		return;
 	}
 
-	const FString ResolvedDomeTexturePath = UsdUtils::GetResolvedAssetPath(DomeLight.GetTextureFileAttr());
+	const FString ResolvedDomeTexturePath = UsdUtils::GetResolvedAssetPath(TextureFileAttr);
 	if (ResolvedDomeTexturePath.IsEmpty())
 	{
 		FScopedUsdAllocs Allocs;
 
 		pxr::SdfAssetPath TextureAssetPath;
-		DomeLight.GetTextureFileAttr().Get<pxr::SdfAssetPath>(&TextureAssetPath);
+		TextureFileAttr.Get<pxr::SdfAssetPath>(&TextureAssetPath);
 
 		// Show a good warning for this because it's easy to pick some cubemap asset from the engine (that usually don't come with the
 		// source texture) and have the dome light silently not work again
 		FString TargetAssetPath = UsdToUnreal::ConvertString(TextureAssetPath.GetAssetPath());
 		USD_LOG_USERWARNING(FText::Format(
-			LOCTEXT("FailToFindTexture", "Failed to find texture '{0}' used for UsdLuxDomeLight '{1}'!"),
+			LOCTEXT("FailToFindTexture", "Failed to find texture '{0}' used for DomeLight '{1}'!"),
 			FText::FromString(TargetAssetPath),
-			FText::FromString(UsdToUnreal::ConvertPath(DomeLight.GetPrim().GetPath()))
+			FText::FromString(UsdToUnreal::ConvertPath(Prim.GetPath()))
 		));
 
 		return;
@@ -99,7 +108,7 @@ void FUsdLuxLightTranslator::CreateAssets()
 
 	if (UUsdAssetUserData* TextureUserData = UsdUnreal::ObjectUtils::GetOrCreateAssetUserData(Texture))
 	{
-		TextureUserData->PrimPaths.AddUnique(UsdToUnreal::ConvertPath(DomeLight.GetPrim().GetPath()));
+		TextureUserData->PrimPaths.AddUnique(UsdToUnreal::ConvertPath(Prim.GetPath()));
 	}
 
 	if (Texture)

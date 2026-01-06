@@ -95,6 +95,7 @@
 #include "pxr/usd/usdLux/diskLight.h"
 #include "pxr/usd/usdLux/distantLight.h"
 #include "pxr/usd/usdLux/domeLight.h"
+#include "pxr/usd/usdLux/domeLight_1.h"
 #include "pxr/usd/usdLux/rectLight.h"
 #include "pxr/usd/usdLux/shapingAPI.h"
 #include "pxr/usd/usdLux/sphereLight.h"
@@ -538,7 +539,7 @@ UClass* UsdUtils::GetActorTypeForPrim(const pxr::UsdPrim& Prim)
 			return APointLight::StaticClass();
 		}
 	}
-	else if (Prim.IsA<pxr::UsdLuxDomeLight>())
+	else if (Prim.IsA<pxr::UsdLuxDomeLight>() || Prim.IsA<pxr::UsdLuxDomeLight_1>())
 	{
 		return ASkyLight::StaticClass();
 	}
@@ -589,7 +590,7 @@ UClass* UsdUtils::GetComponentTypeForPrim(const pxr::UsdPrim& Prim)
 			return UPointLightComponent::StaticClass();
 		}
 	}
-	else if (Prim.IsA<pxr::UsdLuxDomeLight>())
+	else if (Prim.IsA<pxr::UsdLuxDomeLight>() || Prim.IsA<pxr::UsdLuxDomeLight_1>())
 	{
 		return USkyLightComponent::StaticClass();
 	}
@@ -655,7 +656,7 @@ FString UsdUtils::GetSchemaNameForComponent(const USceneComponent& Component)
 	}
 	else if (Component.IsA<USkyLightComponent>())
 	{
-		return TEXT("DomeLight");
+		return TEXT("DomeLight_1");
 	}
 	else if (Component.IsA<UAudioComponent>())
 	{
