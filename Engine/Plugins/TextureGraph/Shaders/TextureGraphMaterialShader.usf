@@ -8,6 +8,7 @@
 #include "/Engine/Public/Platform.ush"
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Generated/Material.ush"
+#include "/Engine/Private/BasePassCommonFunctions.ush"
 
 #define SHADER_MATERIAL_USES_SUBSTRATE	(SUBSTRATE_ENABLED && MATERIAL_IS_SUBSTRATE)
 #if SHADER_MATERIAL_USES_SUBSTRATE
