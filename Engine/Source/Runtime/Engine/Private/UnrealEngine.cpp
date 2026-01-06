@@ -3616,10 +3616,8 @@ void UEngine::ConditionallyLoadPreIntegratedSkinBRDFTexture()
 
 void UEngine::LoadLTCTextures()
 {
-	const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
-
 	const bool bGGX = true;
-	const bool bSheen = bSubstrateEnabled;
+	const bool bSheen = true;
 	if (bGGX && GGXLTCAmpTexture == nullptr && GGXLTCAmpTextureName.IsValid())
 	{
 		LoadEngineTexture(GGXLTCAmpTexture, *GGXLTCAmpTextureName.ToString());

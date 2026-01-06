@@ -2,10 +2,7 @@
 
 #pragma once
 
-#ifndef SUBSTRATE_ENABLED
-#error "This header should only be included when Substrate is enabled."
-#endif
-
+#include "PathTracingEnergyConservation.ush"
 #include "PathTracingSubstrateCommon.ush"
 #include "PathTracingMaterialCommon.ush"
 #include "PathTracingGlossy.ush"

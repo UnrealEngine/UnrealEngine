@@ -342,7 +342,7 @@ RAY_TRACING_ENTRY_ANY_HIT(GPULightmassMaterialAHS,
 		// not a shadow ray -- don't need to run the AHS logic
 		return;
 	}
-	if (PackedPayload.HitT == RayTCurrent())
+	if (PackedPayload.CheckDuplicateAHS(RayTCurrent()))
 	{
 		// We just processed this exact hit, don't double-count it
 		IgnoreHit();

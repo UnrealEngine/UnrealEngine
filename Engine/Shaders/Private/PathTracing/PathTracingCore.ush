@@ -368,7 +368,6 @@ void ApplyDecal(FDecalShaderPayload DecalPayload, inout FPackedPathTracingPayloa
 		return;
 	}
 
-#if PATHTRACING_SUBSTRATE_PAYLOAD
 	float4 RoughnessData = PackedPayload.UnpackRoughnessAniso();
 	float Roughness = RoughnessData.x;
 	float3 DiffuseColor = PackedPayload.UnpackDiffuseColor();
@@ -376,12 +375,6 @@ void ApplyDecal(FDecalShaderPayload DecalPayload, inout FPackedPathTracingPayloa
 	float Metallic = F0RGBToMetallic(SpecularColor);
 	float Specular = F0RGBToDielectricSpecular(SpecularColor);
 	float3 BaseColor = lerp(DiffuseColor, SpecularColor, Metallic);
-#else
-	float3 BaseColor = PackedPayload.UnpackBaseColor();
-	float Metallic = PackedPayload.UnpackMetallic();
-	float Specular = PackedPayload.UnpackSpecular();
-	float Roughness = PackedPayload.UnpackRoughness();
-#endif // PATHTRACING_SUBSTRATE_PAYLOAD
 
 	if (bHasColorResponse)
 	{
@@ -408,7 +401,6 @@ void ApplyDecal(FDecalShaderPayload DecalPayload, inout FPackedPathTracingPayloa
 		}
 	}
 
-#if PATHTRACING_SUBSTRATE_PAYLOAD
 	if (bHasColorResponse || bHasRoughnessResponse)
 	{
 		// the encode-decode is potentially lossy, so only do it if we actually need to
@@ -416,17 +408,6 @@ void ApplyDecal(FDecalShaderPayload DecalPayload, inout FPackedPathTracingPayloa
 		PackedPayload.PackSpecularColor(lerp(DielectricSpecularToF0(Specular), BaseColor, Metallic));
 		PackedPayload.PackRoughnessAniso(float4(Roughness, RoughnessData.yzw));
 	}
-#else
-	if (bHasColorResponse)
-	{
-		PackedPayload.PackBaseColor(BaseColor);
-	}
-	if (bHasRoughnessResponse)
-	{
-		PackedPayload.PackMetallicSpecular(Metallic, Specular);
-		PackedPayload.PackRoughnessAniso(Roughness, PackedPayload.UnpackAnisotropy());
-	}
-#endif
 }
 
 void EvaluateDecals(FPathState PathState, float HitT, inout FDecalShaderPayload DecalPayload)
@@ -1966,7 +1947,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 		Print(Ctx, TEXT("Pixel Coord : "), FontWhite); Print(Ctx, PathState.PixelCoord, FontYellow); Newline(Ctx);
 
 		// Example of debugging :
-		#if SUBSTRATE_ENABLED
+		#if SUBSTRATE_PATH_TRACING_GLINTS
 		PrintLineN(Ctx, Payload.GlintValue);
 		PrintLineN(Ctx, Payload.GlintUV);
 		PrintLineN(Ctx, Payload.GlintUVdx);

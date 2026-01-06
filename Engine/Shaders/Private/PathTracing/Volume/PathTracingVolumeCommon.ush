@@ -246,9 +246,9 @@ FPathTracingPayload CreateMediumHitPayload(float HitT, float3 TranslatedWorldPos
 	Result.SetHG(HGWeight, ShadedResult.PhaseG);
 	Result.SetDualHG(DualHGWeight, ShadedResult.DualPhaseData);
 	Result.SetCloudFactor(1.0);
-#if SUBSTRATE_ENABLED
+	#if SUBSTRATE_PATH_TRACING_GLINTS
 	Result.GlintValue = 1; // avoid encode/decode cycle zero'ing out some parameters
-#endif
+	#endif
 	return Result;
 }
 

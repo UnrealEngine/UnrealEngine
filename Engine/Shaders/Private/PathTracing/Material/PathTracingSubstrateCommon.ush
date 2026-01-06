@@ -2,16 +2,10 @@
 
 #pragma once
 
-#ifndef SUBSTRATE_ENABLED
-#error "This header should only be included when Substrate is enabled."
-#endif
-
 #include "../PathTracingCommon.ush"
 #include "../../BRDF.ush"
 
 #define SUBSTRATE_FRESNEL_F82  0
-
-#define SUBSTRATE_PATH_TRACING_GLINTS (SUBSTRATE_COMPLEXSPECIALPATH && PLATFORM_ENABLES_SUBSTRATE_GLINTS)
 
 #if SUBSTRATE_PATH_TRACING_GLINTS
 #include "/Engine/Private/Substrate/Glint/GlintThirdParty.ush"
@@ -28,11 +22,13 @@ float3 SubstrateLobeWeight(FPathTracingPayload Payload, float SatNoL)
 float3 SubstrateSpecularTint(FPathTracingPayload Payload, float NoV, float NoL, float VoH, float NoH)
 {
 	float3 Out = 1.f;
+#if SUBSTRATE_PATH_TRACING_SPECULAR_PROFILE
 	BRANCH
 	if (Payload.SpecularProfileId != 0)
 	{
 		Out = EvaluateSpecularProfile(Payload.SpecularProfileId, NoV, NoL, VoH, NoH);
 	}
+#endif
 	return Out;
 }
 

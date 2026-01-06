@@ -2,10 +2,7 @@
 
 #pragma once
 
-#ifndef SUBSTRATE_ENABLED
-#error "This header should only be included when Substrate is enabled."
-#endif
-
+#include "PathTracingEnergyConservation.ush"
 #include "PathTracingSubstrateCommon.ush"
 #include "PathTracingMaterialCommon.ush"
 #include "PathTracingGlossy.ush"
@@ -271,18 +268,15 @@ struct FSubstrateClearCoatData
 
 	void PrepareBSDF(float3 V_World, FPathTracingPayload Payload, bool bUseSSSColor = false)
 	{
-		float3 BaseWorldNormal = Payload.WorldNormal;
 		float3 CoatWorldNormal = Payload.WorldNormal;
-#if CLEAR_COAT_BOTTOM_NORMAL
-		if ((Payload.BottomNormalOct16bits & 0xFFFF) != 0)
-		{
-			const float2 BottomNormalOct = UnpackBottomNormalOct(Payload.BottomNormalOct16bits);
-			BaseWorldNormal = SubstrateGetSimpleCoatBottomNormal(BottomNormalOct, Payload.WorldNormal);
-		}
-#endif
-
-		BaseWorldNormal = AdjustShadingNormal(BaseWorldNormal, Payload.WorldGeoNormal, V_World);
 		CoatWorldNormal = AdjustShadingNormal(CoatWorldNormal, Payload.WorldGeoNormal, V_World);
+#if CLEAR_COAT_BOTTOM_NORMAL
+		float3 BaseWorldNormal = Payload.GetBottomCoatNormal();
+		BaseWorldNormal = AdjustShadingNormal(BaseWorldNormal, Payload.WorldGeoNormal, V_World);
+#else
+		float3 BaseWorldNormal = CoatWorldNormal;
+#endif
+		
 
 		BaseBasis = GetGGXBasis(Payload.RoughnessData.x, Payload.Anisotropy, BaseWorldNormal, Payload.WorldTangent, BaseAlpha);
 		BaseAlpha = GetGGXAlpha(Payload.RoughnessData.x, Payload.Anisotropy);

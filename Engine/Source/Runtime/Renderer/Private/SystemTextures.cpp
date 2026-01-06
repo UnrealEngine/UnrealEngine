@@ -991,8 +991,8 @@ void FSystemTextures::InitializeEngineDependentTextures(FRHICommandListImmediate
 		}
 	}
 
-	// Initialize textures only once (SheenLTC is only used with Substrate)
-	bEngineDependentTexturesInitialized = GGXLTCMat && GGXLTCAmp && (!Substrate::IsSubstrateEnabled() || SheenLTC);
+	// Initialize textures only once
+	bEngineDependentTexturesInitialized = GGXLTCMat && GGXLTCAmp && SheenLTC;
 }
 
 void FSystemTextures::ReleaseRHI()

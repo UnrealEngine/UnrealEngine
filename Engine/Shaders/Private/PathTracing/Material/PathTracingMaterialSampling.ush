@@ -11,20 +11,10 @@ PathTracingMaterialSampling.usf: Material sampling functions
 #include "PathTracingLambert.ush"
 #if !SIMPLIFIED_MATERIAL_SHADER
 #include "PathTracingGlossy.ush"
-#if SUBSTRATE_ENABLED
 #include "PathTracingSubstrate.ush"
 #include "PathTracingSubstrateFoliage.ush"
 #include "PathTracingSubstrateSolidGlass.ush"
 #include "PathTracingSubstrateThinGlass.ush"
-#else
-#include "PathTracingSolidGlass.ush"
-#include "PathTracingThinGlass.ush"
-#include "PathTracingDefaultLit.ush"
-#include "PathTracingClearCoat.ush"
-#include "PathTracingTwoSidedFoliage.ush"
-#include "PathTracingCloth.ush"
-#include "PathTracingSubsurfaceProfile.ush"
-#endif // SUBSTRATE_ENABLED
 #include "PathTracingEye.ush"
 #include "PathTracingHair.ush"
 #include "PathTracingMedium.ush"
@@ -40,7 +30,7 @@ float3 EstimateMaterialAlbedo(FPathTracingPayload Payload)
 		case SHADINGMODELID_TWOSIDED_FOLIAGE:
 			Albedo = Payload.BaseColor + Payload.SubsurfaceColor;
 			break;
-#elif PATHTRACING_SUBSTRATE_PAYLOAD
+#else
 		case SHADINGMODELID_SUBSTRATE:
 		{
 			Albedo = Payload.DiffuseColor + Payload.SubsurfaceColor + Payload.SpecularColor + Payload.FuzzAmount * Payload.FuzzColor;
@@ -78,37 +68,6 @@ float3 EstimateMaterialAlbedo(FPathTracingPayload Payload)
 			break;
 		case SHADINGMODELID_HAIR:
 		// SUBSTRATE_TODO: Add more cases here?
-#else
-		case SHADINGMODELID_TWOSIDED_FOLIAGE:
-		case SHADINGMODELID_SUBSURFACE:
-		case SHADINGMODELID_PREINTEGRATED_SKIN:
-		case SHADINGMODELID_SUBSURFACE_PROFILE:
-		case SHADINGMODELID_EYE:
-			Albedo = Payload.DiffuseColor + Payload.SpecularColor + Payload.SubsurfaceColor;
-			break;
-		case SHADINGMODELID_DEFAULT_LIT:
-			Albedo = Payload.DiffuseColor + Payload.SpecularColor;
-			break;
-		case SHADINGMODELID_CLEAR_COAT:
-			Albedo = Payload.DiffuseColor + Payload.SpecularColor + Payload.GetClearCoat() * CLEAR_COAT_F0;
-			break;
-		case SHADINGMODELID_THIN_TRANSLUCENT:
-		{
-			// glass portion is a mixture of pure specular and tinted transmission (when refracting)
-			// or glass portion is just the specular highlight with transmission accounted for by transparency
-			const float F0 = F0RGBToF0(Payload.SpecularColor);
-			Albedo = Payload.HasRefraction() ? lerp(Payload.GetTransmittanceColor(), 1.0, F0) : F0;
-			break;
-		}
-		case SHADINGMODELID_SOLID_GLASS:
-		{
-			Albedo = 1.0; // all energy is either reflected or transmitted
-			break;
-		}
-		case SHADINGMODELID_CLOTH:
-			Albedo = (Payload.DiffuseColor + lerp(Payload.SpecularColor, Payload.GetClothColor(), Payload.GetClothAmount()));
-			break;
-		case SHADINGMODELID_HAIR:
 #endif
 		default:
 			Albedo = Payload.GetBaseColor();
@@ -132,13 +91,10 @@ void AccumulateAlbedoNormal(inout FPathTracingPayload Payload, float3 PathThroug
 		return;
 	}
 	PathThroughput *= AOVWeight;
-#if PATHTRACING_SUBSTRATE_PAYLOAD
 	PathThroughput *= Payload.WeightV * Payload.BSDFOpacity * lerp(1.0, Payload.TransmittanceN, Payload.CoverageAboveAlongN);
-#endif
 	float NormThroughput = Luminance(PathThroughput);
 	// figure out how much the specular lobes should contribute to the total (relative to the current PathRoughness)
 	// if we are above the MinRoughness, use the PathRoughness as are lower bound instead so that multiple bounces don't accumulate too much albedo
-#if PATHTRACING_SUBSTRATE_PAYLOAD
 	switch (Payload.ShadingModelID)
 	{
 		case SHADINGMODELID_SUBSTRATE:
@@ -209,51 +165,6 @@ void AccumulateAlbedoNormal(inout FPathTracingPayload Payload, float3 PathThroug
 			break;
 		}
 	}
-#else
-
-	const float RoughnessWeight = ROUGHNESS_WEIGHT(Payload.Roughness);
-	const float BrdfWeight = Payload.BSDFOpacity;
-
-	switch (Payload.ShadingModelID)
-	{
-	case SHADINGMODELID_TWOSIDED_FOLIAGE:
-	case SHADINGMODELID_SUBSURFACE:
-	case SHADINGMODELID_PREINTEGRATED_SKIN:
-	case SHADINGMODELID_SUBSURFACE_PROFILE:
-	case SHADINGMODELID_EYE:
-		Albedo += BrdfWeight * PathThroughput * (Payload.DiffuseColor + RoughnessWeight * Payload.SpecularColor + Payload.SubsurfaceColor);
-		Normal += BrdfWeight * NormThroughput * Payload.WorldNormal;
-		break;
-	case SHADINGMODELID_DEFAULT_LIT:
-	case SHADINGMODELID_CLEAR_COAT: // TODO: can we be more precise with clearcoat?
-		Albedo += BrdfWeight * PathThroughput * (Payload.DiffuseColor + RoughnessWeight * Payload.SpecularColor);
-		Normal += BrdfWeight * NormThroughput * Payload.WorldNormal;
-		break;
-	case SHADINGMODELID_CLOTH:
-		Albedo += BrdfWeight * PathThroughput * (Payload.DiffuseColor + lerp(RoughnessWeight * Payload.SpecularColor, Payload.GetClothColor(), Payload.GetClothAmount()));
-		Normal += BrdfWeight * NormThroughput * Payload.WorldNormal;
-		break;
-	case SHADINGMODELID_THIN_TRANSLUCENT:
-	{
-		const float F0 = F0RGBToF0(Payload.SpecularColor);
-		const float3 GlassAlbedo = Payload.HasRefraction() ? lerp(Payload.GetTransmittanceColor(), 1.0, F0) : F0;
-		Albedo += BrdfWeight * RoughnessWeight * PathThroughput * GlassAlbedo;
-		Normal += BrdfWeight * RoughnessWeight * NormThroughput * Payload.WorldNormal;
-		break;
-	}
-	case SHADINGMODELID_SOLID_GLASS:
-	{
-		const float GlassAlbedo = 1.0; // solid glass has unit albedo
-		Albedo += BrdfWeight * RoughnessWeight * PathThroughput * GlassAlbedo;
-		Normal += BrdfWeight * RoughnessWeight * NormThroughput * Payload.WorldNormal;
-		break;
-	}
-	default:
-		Albedo += BrdfWeight * PathThroughput * Payload.BaseColor;
-		Normal += BrdfWeight * NormThroughput * Payload.WorldNormal;
-		break;
-	}
-#endif // PATHTRACING_SUBSTRATE_PAYLOAD
 }
 #undef ROUGHNESS_WEIGHT
 
@@ -271,7 +182,7 @@ float GetAverageRoughness(FPathTracingPayload Payload)
 {
 #if SIMPLIFIED_MATERIAL_SHADER
 	return 1.0;
-#elif PATHTRACING_SUBSTRATE_PAYLOAD
+#else
 	float AvgRoughness = Payload.RoughnessData.x;
 	switch (Payload.ShadingModelID)
 	{
@@ -314,27 +225,6 @@ float GetAverageRoughness(FPathTracingPayload Payload)
 		// SUBSTRATE_TODO: do we need special cases for the other slab types?
 	}
 	return AvgRoughness;
-#else
-	float Roughness = Payload.Roughness;
-	switch (Payload.ShadingModelID)
-	{
-		case SHADINGMODELID_CLEAR_COAT:
-			Roughness = max(Roughness, Payload.GetClearCoatRoughness());
-			break;
-		case SHADINGMODELID_SUBSURFACE_PROFILE:
-		{
-			float3 DualRoughnessData = Payload.GetDualRoughnessSpecular();
-			Roughness = max(DualRoughnessData.x, DualRoughnessData.y);
-			break;
-		}
-		case SHADINGMODELID_THIN_TRANSLUCENT:
-		case SHADINGMODELID_SOLID_GLASS:
-			return Roughness; // both cases are purely specular, no diffuse
-		case SHADINGMODELID_MEDIUM:
-			return 1;
-	}
-	float AvgRoughness = lerp(1.0 /* diffuse lobe */, Roughness, Payload.Metallic);
-	return AvgRoughness;
 #endif
 }
 
@@ -358,7 +248,6 @@ void AdjustPayloadAfterUnpack(inout FPathTracingPayload HitPayload, bool bApplyO
 		HitPayload.SpecularColor = HitPayload.SpecularColor * View.SpecularOverrideParameter.w + View.SpecularOverrideParameter.xyz;
 	}
 
-#if PATHTRACING_SUBSTRATE_PAYLOAD
 	switch (HitPayload.ShadingModelID)
 	{
 		case SHADINGMODELID_SUBSTRATE:
@@ -398,83 +287,6 @@ void AdjustPayloadAfterUnpack(inout FPathTracingPayload HitPayload, bool bApplyO
 			break;
 		}
 	}
-#else
-	switch (HitPayload.ShadingModelID)
-	{
-		case SHADINGMODELID_UNLIT:
-		{
-			if (bApplyOverrides)
-			{
-				HitPayload.BaseColor  = HitPayload.BaseColor * View.DiffuseOverrideParameter.w + View.DiffuseOverrideParameter.xyz;
-			}
-			break;
-		}
-		case SHADINGMODELID_SUBSURFACE:
-		case SHADINGMODELID_PREINTEGRATED_SKIN:
-		{
-			HitPayload.SubsurfaceRadius = HitPayload.GetSubsurfaceRadius();
-			// fallthrough to case below to avoid over-bright SSS
-		}
-		case SHADINGMODELID_TWOSIDED_FOLIAGE:
-		{
-			HitPayload.SubsurfaceColor = HitPayload.GetSubsurfaceColor();
-			if (bApplyOverrides)
-			{
-				HitPayload.SubsurfaceColor = HitPayload.SubsurfaceColor * View.DiffuseOverrideParameter.w + View.DiffuseOverrideParameter.xyz;
-			}
-			AdjustPathTracingTwoSidedColorBalance(HitPayload.DiffuseColor, HitPayload.SubsurfaceColor);
-			if (HitPayload.ShadingModelID != SHADINGMODELID_TWOSIDED_FOLIAGE)
-			{
-				AdjustDiffuseSSSContribution(HitPayload.DiffuseColor, HitPayload.SubsurfaceColor, HitPayload.SubsurfaceRadius);
-			}
-			break;
-		}
-		case SHADINGMODELID_SUBSURFACE_PROFILE:
-		{
-			HitPayload.SubsurfaceRadius = HitPayload.GetSubsurfaceRadius();
-			// NOTE: if radius is 0 the sss color will get flipped back into diffuse
-			HitPayload.SubsurfaceColor = HitPayload.DiffuseColor;
-			HitPayload.DiffuseColor = 0;
-			AdjustDiffuseSSSContribution(HitPayload.DiffuseColor, HitPayload.SubsurfaceColor, HitPayload.SubsurfaceRadius);
-			break;
-		}
-		case SHADINGMODELID_EYE:
-		{
-			HitPayload.SubsurfaceRadius = HitPayload.GetSubsurfaceRadius();
-			// eye still needs a diffuse component for the iris center
-			float IrisMask = HitPayload.GetEyeIrisMask();
-			HitPayload.SubsurfaceColor = HitPayload.DiffuseColor - IrisMask * HitPayload.DiffuseColor;
-			HitPayload.DiffuseColor *= IrisMask;
-			AdjustDiffuseSSSContribution(HitPayload.DiffuseColor, HitPayload.SubsurfaceColor, HitPayload.SubsurfaceRadius);
-			break;
-		}
-		case SHADINGMODELID_HAIR:
-		{
-			if (bApplyOverrides)
-			{
-				HitPayload.BaseColor = HitPayload.BaseColor  * View.SpecularOverrideParameter.w  + View.SpecularOverrideParameter.xyz;
-				HitPayload.Specular = HitPayload.Specular * View.SpecularOverrideParameter.w + View.SpecularOverrideParameter.x;
-			}
-			break;
-		}
-		case SHADINGMODELID_CLEAR_COAT:
-		{
-			if (bApplyOverrides)
-			{
-				HitPayload.SetClearCoat(HitPayload.GetClearCoat() * View.SpecularOverrideParameter.w + View.SpecularOverrideParameter.x);
-			}
-			break;
-		}
-		case SHADINGMODELID_CLOTH:
-		{
-			if (bApplyOverrides)
-			{
-				HitPayload.SetClothColor(HitPayload.GetClothColor() * View.SpecularOverrideParameter.w + View.SpecularOverrideParameter.xyz);
-			}
-			break;
-		}
-	}
-#endif // PATHTRACING_SUBSTRATE_PAYLOAD
 }
 
 struct FSSSRandomWalkInfo
@@ -490,7 +302,6 @@ struct FSSSRandomWalkInfo
 FSSSRandomWalkInfo GetMaterialSSSInfo(FPathTracingPayload Payload, float3 V_World)
 {
 	FSSSRandomWalkInfo Result = (FSSSRandomWalkInfo)0;
-#if PATHTRACING_SUBSTRATE_PAYLOAD
 	if (any(Payload.MeanFreePath > 0.0))
 	{
 		Result.Color = Payload.SubsurfaceColor;
@@ -499,13 +310,6 @@ FSSSRandomWalkInfo GetMaterialSSSInfo(FPathTracingPayload Payload, float3 V_Worl
 		if (Payload.ShadingModelID == SHADINGMODELID_SUBSTRATE)
 		{
 			FSubstrateSingleSlabData Data = (FSubstrateSingleSlabData)0;
-			Data.PrepareBSDF(V_World, Payload, true);
-			Result.Weight = Payload.WeightV * Payload.BSDFOpacity * Data.DiffuseWeight;
-			Result.Prob = Data.LobePdf.x;
-		}
-		else if (Payload.ShadingModelID == SHADINGMODELID_CLEAR_COAT)
-		{
-			FSubstrateClearCoatData Data = (FSubstrateClearCoatData)0;
 			Data.PrepareBSDF(V_World, Payload, true);
 			Result.Weight = Payload.WeightV * Payload.BSDFOpacity * Data.DiffuseWeight;
 			Result.Prob = Data.LobePdf.x;
@@ -522,37 +326,6 @@ FSSSRandomWalkInfo GetMaterialSSSInfo(FPathTracingPayload Payload, float3 V_Worl
 			Result.Weight = Payload.BSDFOpacity * DiffWeight;
 		}
 	}
-#else
-	Result.Color = Payload.SubsurfaceColor;
-	Result.Radius = Payload.SubsurfaceRadius;
-	Result.Weight = 0;
-	Result.Prob = 0;
-	Result.G = Payload.GetSubsurfacePhaseFunction();
-	if (Payload.IsSubsurfaceMaterial())
-	{
-		const float NoV = saturate(dot(Payload.WorldNormal, V_World));
-		float3 SpecE = 0;
-		if (Payload.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE)
-		{
-			// dual spec
-			const float3 DualRoughnessData = Payload.GetDualRoughnessSpecular();
-			const float3 SpecE0 = ComputeGGXSpecEnergyTermsRGB(DualRoughnessData.x, NoV, Payload.SpecularColor).E;
-			const float3 SpecE1 = ComputeGGXSpecEnergyTermsRGB(DualRoughnessData.y, NoV, Payload.SpecularColor).E;
-			SpecE = lerp(SpecE0, SpecE1, DualRoughnessData.z);
-		}
-		else
-		{
-			// single spec
-			SpecE = ComputeGGXSpecEnergyTermsRGB(Payload.Roughness, NoV, Payload.SpecularColor).E;
-		}
-
-		const float3 SSSLobeAlbedo = (1 - SpecE) * Payload.SubsurfaceColor;
-		const float3 DiffLobeAlbedo = (1 - SpecE) * Payload.DiffuseColor;
-		const float3 SpecLobeAlbedo = SpecE;
-		Result.Prob = LobeSelectionProb(SSSLobeAlbedo, DiffLobeAlbedo + SpecLobeAlbedo);
-		Result.Weight = Payload.BSDFOpacity * (1 - SpecE);
-	}
-#endif // PATHTRACING_SUBSTRATE_PAYLOAD
 	return Result;
 }
 
@@ -576,13 +349,11 @@ FMaterialSample SampleMaterial(
 {
 #if SIMPLIFIED_MATERIAL_SHADER
 	return Simplified_SampleMaterial(Payload, RandSample);
-	//return Lambert_SampleMaterial(Payload, RandSample);
 #else
 	switch (Payload.ShadingModelID)
 	{
 		case SHADINGMODELID_UNLIT:
 			return Volumetric_SampleMaterial(V_World, Payload, RandSample);
-#if PATHTRACING_SUBSTRATE_PAYLOAD
 		case SHADINGMODELID_SUBSTRATE:
 			return Substrate_SampleMaterial(V_World, Payload, RandSample);
 		case SHADINGMODELID_SOLID_GLASS:
@@ -593,24 +364,6 @@ FMaterialSample SampleMaterial(
 			return SubstrateThinGlass_SampleMaterial(V_World, Payload, RandSample);
 		case SHADINGMODELID_CLEAR_COAT:
 			return SubstrateClearCoat_SampleMaterial(V_World, Payload, RandSample);
-#else
-		case SHADINGMODELID_DEFAULT_LIT:
-		case SHADINGMODELID_SUBSURFACE:
-		case SHADINGMODELID_PREINTEGRATED_SKIN:
-			return DefaultLit_SampleMaterial(V_World, Payload, RandSample);
-		case SHADINGMODELID_THIN_TRANSLUCENT:
-			return RoughThinGlass_SampleMaterial(V_World, Payload, RandSample);
-		case SHADINGMODELID_SOLID_GLASS:
-			return RoughGlass_SampleMaterial(V_World, Payload, RandSample);
-		case SHADINGMODELID_SUBSURFACE_PROFILE:
-			return SubsurfaceProfile_SampleMaterial(V_World, Payload, RandSample);
-		case SHADINGMODELID_CLOTH:
-			return Cloth_SampleMaterial(V_World, Payload, RandSample);
-		case SHADINGMODELID_CLEAR_COAT:
-			return ClearCoat_SampleMaterial(V_World, Payload, RandSample);
-		case SHADINGMODELID_TWOSIDED_FOLIAGE:
-			return TwoSidedFoliage_SampleMaterial(V_World, Payload, RandSample);
-#endif // PATHTRACING_SUBSTRATE_PAYLOAD
 		case SHADINGMODELID_EYE:
 			return Eye_SampleMaterial(V_World, Payload, RandSample);
 		case SHADINGMODELID_HAIR:
@@ -633,13 +386,11 @@ FMaterialEval EvalMaterial(
 {
 #if SIMPLIFIED_MATERIAL_SHADER
 	return Simplified_EvalMaterial(L_World, Payload);
-	//return Lambert_EvalMaterial(L_World, Payload);
 #else
 	switch (Payload.ShadingModelID)
 	{
 		case SHADINGMODELID_UNLIT:
 			return Volumetric_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
-#if PATHTRACING_SUBSTRATE_PAYLOAD
 		case SHADINGMODELID_SUBSTRATE:
 			return Substrate_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
 		case SHADINGMODELID_SOLID_GLASS:
@@ -650,24 +401,6 @@ FMaterialEval EvalMaterial(
 			return SubstrateThinGlass_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
 		case SHADINGMODELID_CLEAR_COAT:
 			return SubstrateClearCoat_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
-#else
-		case SHADINGMODELID_DEFAULT_LIT:
-		case SHADINGMODELID_SUBSURFACE:
-		case SHADINGMODELID_PREINTEGRATED_SKIN:
-			return DefaultLit_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
-		case SHADINGMODELID_THIN_TRANSLUCENT:
-			return RoughThinGlass_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
-		case SHADINGMODELID_SOLID_GLASS:
-			return RoughGlass_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
-		case SHADINGMODELID_SUBSURFACE_PROFILE:
-			return SubsurfaceProfile_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
-		case SHADINGMODELID_CLOTH:
-			return Cloth_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
-		case SHADINGMODELID_CLEAR_COAT:
-			return ClearCoat_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
-		case SHADINGMODELID_TWOSIDED_FOLIAGE:
-			return TwoSidedFoliage_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
-#endif // PATHTRACING_SUBSTRATE_PAYLOAD
 		case SHADINGMODELID_EYE:
 			return Eye_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
 		case SHADINGMODELID_HAIR:
