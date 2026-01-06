@@ -2540,6 +2540,13 @@ TArray<FWeightmapLayerAllocationInfo>& ULandscapeComponent::GetWeightmapLayerAll
 	return WeightmapLayerAllocations;
 }
 
+const TArray<UTexture2D*>& ULandscapeComponent::GetCurrentRuntimeWeightmapTextures() const
+{
+	UWorld* World = GetWorld();
+	bool bIsMobile = (World != nullptr) && (World->GetFeatureLevel() == ERHIFeatureLevel::ES3_1);
+	return bIsMobile ? MobileWeightmapTextures : WeightmapTextures;
+}
+
 const TArray<FWeightmapLayerAllocationInfo>& ULandscapeComponent::GetCurrentRuntimeWeightmapLayerAllocations() const
 {
 	UWorld* World = GetWorld();
@@ -3800,8 +3807,8 @@ bool ALandscape::RenderMergedTextureInternal(const FTransform& InRenderAreaWorld
 			}
 			else
 			{
-				const TArray<UTexture2D*>& WeightmapTextures = Component->GetWeightmapTextures();
-				const TArray<FWeightmapLayerAllocationInfo>& AllocInfos = Component->GetWeightmapLayerAllocations();
+				const TArray<UTexture2D*>& WeightmapTextures = Component->GetCurrentRuntimeWeightmapTextures();
+				const TArray<FWeightmapLayerAllocationInfo>& AllocInfos = Component->GetCurrentRuntimeWeightmapLayerAllocations();
 				const FWeightmapLayerAllocationInfo* AllocInfo = AllocInfos.FindByPredicate([TargetLayerName](const FWeightmapLayerAllocationInfo& InAllocInfo) { return InAllocInfo.IsAllocated() && (InAllocInfo.GetLayerName() == TargetLayerName); });
 				if (AllocInfo != nullptr)
 				{
