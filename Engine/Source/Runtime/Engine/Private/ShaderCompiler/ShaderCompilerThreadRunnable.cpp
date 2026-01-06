@@ -58,6 +58,8 @@ static constexpr int32 GSingleThreadedRunsMaxCount = (1 << 24);
 static const TCHAR* GWorkerInputFilename = TEXT("WorkerInputOnly.in");
 static const TCHAR* GWorkerOutputFilename = TEXT("WorkerOutputOnly.out");
 
+TRACE_DECLARE_MEMORY_COUNTER(AsyncCompilationSCWIndividualMemoryMax, TEXT("AsyncCompilation/SCWIndividualMemory_Max"));
+TRACE_DECLARE_MEMORY_COUNTER(AsyncCompilationSCWIndividualMemoryMedian, TEXT("AsyncCompilation/SCWIndividualMemory_Median"));
 TRACE_DECLARE_MEMORY_COUNTER(AsyncCompilationSCWMemoryViolationSize, TEXT("AsyncCompilation/SCWMemoryViolationSize"));
 TRACE_DECLARE_MEMORY_COUNTER(AsyncCompilationSCWMemory, TEXT("AsyncCompilation/SCWMemory"));
 TRACE_DECLARE_INT_COUNTER(AsyncCompilationSCWsActive, TEXT("AsyncCompilation/SCWsActive"));
@@ -120,6 +122,14 @@ struct FShaderCompileWorkerInfo
 	/** Current batch ID to uniquely identify each batch for diagnostics output. */
 	uint64 QueuedBatchId;
 
+#if COUNTERSTRACE_ENABLED
+	/** Last memory value to avoid duplicate counter logs */
+	uint64 StatsLastMemoryUsedValue;
+
+	/** Insights memory counter ID */
+	uint16 InsightsCounterId;
+#endif
+
 	FShaderCompileWorkerInfo() :
 		WorkerProcessId(0),
 		bIssuedTasksToWorker(false),
@@ -130,6 +140,14 @@ struct FShaderCompileWorkerInfo
 		FinishTime(0.0),
 		QueuedBatchId(0)
 	{
+#if COUNTERSTRACE_ENABLED
+		// Initialize  memory counter
+		static uint64 InsightsUniqueSCWIndex = 0ull;
+		StatsLastMemoryUsedValue = MAX_uint64;
+		InsightsCounterId = FCountersTrace::OutputInitCounter(
+			*FString::Printf(TEXT("AsyncCompilation/SCWIndividualMemory_%llu"), InsightsUniqueSCWIndex++),
+			TraceCounterType_Int, TraceCounterDisplayHint_Memory);
+#endif
 	}
 
 	// warning: not virtual
@@ -137,6 +155,17 @@ struct FShaderCompileWorkerInfo
 	{
 		TerminateWorkerProcess();
 	}
+
+#if COUNTERSTRACE_ENABLED
+	void SetMemoryUsedCounter(const uint64 InMemoryUsed)
+	{
+		if ((!UE_TRACE_CHANNELEXPR_IS_ENABLED(CountersChannel)) || StatsLastMemoryUsedValue == InMemoryUsed)
+			return;
+
+		FCountersTrace::OutputSetValue(InsightsCounterId, static_cast<int64>(InMemoryUsed));
+		StatsLastMemoryUsedValue = InMemoryUsed;
+	}
+#endif
 
 	void TerminateWorkerProcess(bool bAsynchronous = false)
 	{
@@ -1079,6 +1108,19 @@ FString FShaderCompileThreadRunnable::GetWorkingDirectoryForWorker(int32 WorkerI
 	return FPaths::Combine(bRelativePath ? Manager->ShaderBaseWorkingDirectory : Manager->AbsoluteShaderBaseWorkingDirectory, FString::FromInt(WorkerIndex));
 }
 
+FShaderCompileMemoryUsage FShaderCompileThreadRunnable::CalcPerWorkerMemoryUsageTotal(const TArray<FWorkerMemoryUsage>& InPerWorkerMemoryUsage) const
+{
+	FShaderCompileMemoryUsage MemoryUsage{ 0ull, 0ull };
+
+	for (const FWorkerMemoryUsage& WorkerMemUsage : InPerWorkerMemoryUsage)
+	{
+		MemoryUsage.VirtualMemory += WorkerMemUsage.VirtualMemory;
+		MemoryUsage.PhysicalMemory += WorkerMemUsage.PhysicalMemory;
+	}
+
+	return MemoryUsage;
+}
+
 void FShaderCompileThreadRunnable::CheckMemoryLimitViolation()
 {
 	constexpr double kMemoryLimitPollInterval = 0.1; // Check every 0.1s if the memory limit has been exceeded
@@ -1086,14 +1128,32 @@ void FShaderCompileThreadRunnable::CheckMemoryLimitViolation()
 
 	const double CurrentTime = FPlatformTime::Seconds();
 
+	const bool bTickSuspendWorkers = CurrentTime - MemoryMonitoringState.LastTimeOfMemoryLimitPoll > kMemoryLimitPollInterval;
+	const bool bTickResumeWorkers = MemoryMonitoringState.bHasSuspendedWorkers &&
+		CurrentTime - MemoryMonitoringState.LastTimeOfSuspeningOrResumingWorkers > kResumingWorkersPollInterval;
+
+	FShaderCompileMemoryUsage TotalSCMemoryUsage = { 0ull, 0ull };
+	if (bTickSuspendWorkers || bTickResumeWorkers)
+	{
+		FScopeLock PerWorkerMemScopeLock(&PerWorkerMemUsageLock);
+		RetrievePerWorkerMemoryUsage(PerWorkerMemoryUsage);
+		TotalSCMemoryUsage = CalcPerWorkerMemoryUsageTotal(PerWorkerMemoryUsage);
+	}
+
 	// Check memory limit violations periodically
-	if (CurrentTime - MemoryMonitoringState.LastTimeOfMemoryLimitPoll > kMemoryLimitPollInterval)
+	if (bTickSuspendWorkers)
 	{
 		MemoryMonitoringState.LastTimeOfMemoryLimitPoll = CurrentTime;
 
 		// Check if memory limit has been exceeded
 		FShaderCompilerJobMemoryLimitInfo LimitInfo;
-		if (QueryMemoryLimitViolationStatus(LimitInfo))
+		const bool bHasMemoryViolation = QueryMemoryLimitViolationStatus(TotalSCMemoryUsage, LimitInfo);
+
+		FScopeLock PerWorkerMemScopeLock(&PerWorkerMemUsageLock);
+		TracePerWorkerSummary(PerWorkerMemoryUsage, bHasMemoryViolation);
+		PerWorkerMemScopeLock.Unlock();
+
+		if (bHasMemoryViolation)
 		{
 			MemoryMonitoringState.LastTimeOfSuspeningOrResumingWorkers = CurrentTime;
 
@@ -1142,12 +1202,12 @@ void FShaderCompileThreadRunnable::CheckMemoryLimitViolation()
 	}
 
 	// Check if we can resume previously suspended workers periodically
-	if (MemoryMonitoringState.bHasSuspendedWorkers && CurrentTime - MemoryMonitoringState.LastTimeOfSuspeningOrResumingWorkers > kResumingWorkersPollInterval)
+	if (bTickResumeWorkers)
 	{
 		MemoryMonitoringState.LastTimeOfSuspeningOrResumingWorkers = CurrentTime;
 
 		FShaderCompilerJobMemoryLimitInfo LimitInfo;
-		if (QueryMemoryStatus(LimitInfo))
+		if (QueryMemoryStatus(TotalSCMemoryUsage, LimitInfo))
 		{
 			// If we are below half of our memory limit, resume 50% of available workers.
 			// This approach suspends workers from 100% to 50% and then resumes them back up to 75%.
@@ -1180,25 +1240,22 @@ void FShaderCompileThreadRunnable::CheckMemoryLimitViolation()
 	}
 }
 
-bool FShaderCompileThreadRunnable::QueryMemoryStatus(FShaderCompilerJobMemoryLimitInfo& OutInfo)
+bool FShaderCompileThreadRunnable::QueryMemoryStatus(const FShaderCompileMemoryUsage& InSCMemoryUsage, FShaderCompilerJobMemoryLimitInfo& OutInfo)
 {
-	const FShaderCompileMemoryUsage MemoryUsage = GetExternalWorkerMemoryUsage();
-	
 	OutInfo.MemoryLimit = static_cast<int64>(GShaderCompilerCurrentMemoryLimitInMiB) * 1024 * 1024;
-	OutInfo.MemoryUsed = MemoryUsage.VirtualMemory;
+	OutInfo.MemoryUsed = InSCMemoryUsage.VirtualMemory;
 
-	return MemoryUsage.VirtualMemory > 0;
+	return InSCMemoryUsage.VirtualMemory > 0;
 }
 
-bool FShaderCompileThreadRunnable::QueryMemoryLimitViolationStatus(FShaderCompilerJobMemoryLimitInfo& OutInfo)
+bool FShaderCompileThreadRunnable::QueryMemoryLimitViolationStatus(const FShaderCompileMemoryUsage& InSCMemoryUsage, FShaderCompilerJobMemoryLimitInfo& OutInfo)
 {
-	const FShaderCompileMemoryUsage MemoryUsage = GetExternalWorkerMemoryUsage();
 	const int64 MemoryLimitInBytes = static_cast<int64>(GShaderCompilerCurrentMemoryLimitInMiB) * 1024 * 1024;
 
 	OutInfo.MemoryLimit = MemoryLimitInBytes;
-	OutInfo.MemoryUsed = MemoryUsage.VirtualMemory;
+	OutInfo.MemoryUsed = InSCMemoryUsage.VirtualMemory;
 
-	return MemoryUsage.VirtualMemory >= static_cast<uint64>(MemoryLimitInBytes);
+	return InSCMemoryUsage.VirtualMemory >= static_cast<uint64>(MemoryLimitInBytes);
 }
 
 bool FShaderCompileThreadRunnable::PrintWorkerMemoryUsage(bool bAllowToWaitForLock)
@@ -1218,6 +1275,137 @@ bool FShaderCompileThreadRunnable::PrintWorkerMemoryUsage(bool bAllowToWaitForLo
 			return true;
 		}
 		return false;
+	}
+}
+
+void FShaderCompileThreadRunnable::RetrievePerWorkerMemoryUsage(TArray<FWorkerMemoryUsage> &OutWorkerMemoryUsage) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderCompileThreadRunnable::RetrievePerWorkerMemoryUsage);
+
+	FScopeLock WorkerScopeLock(&WorkerInfosLock);
+	if (WorkerInfos.Num() <= 0)
+	{
+		OutWorkerMemoryUsage.Reset();
+		return;
+	}
+
+	OutWorkerMemoryUsage.Empty(WorkerInfos.Num());
+
+	FResourceProcessTreeMemory ProcessTreeMemory;
+	ProcessTreeMemory.CacheSystemProcessIds();
+
+	int32 WorkerIndex = 0;
+	for (const TUniquePtr<FShaderCompileWorkerInfo>& WorkerInfo : WorkerInfos)
+	{
+		if (WorkerInfo->WorkerProcess.IsValid() && WorkerInfo->WorkerProcessId != 0)
+		{
+			ProcessTreeMemory.Reset();
+			ProcessTreeMemory.AddRootProcessId(WorkerInfo->WorkerProcessId);
+
+			FPlatformProcessMemoryStats MemoryStats;
+			if (ProcessTreeMemory.TryGetMemoryUsage(MemoryStats))
+			{
+				// Virtual memory is committed memory on Windows.
+				OutWorkerMemoryUsage.Add(
+					{
+						.WorkerIndex = WorkerIndex,
+						.VirtualMemory = MemoryStats.UsedVirtual,
+						.PhysicalMemory = MemoryStats.UsedPhysical
+					});
+
+				++WorkerIndex;
+				continue;
+			}
+		}
+
+		// Pack the array with 0 so we match the worker array count
+		OutWorkerMemoryUsage.Add(
+			{
+				.WorkerIndex = WorkerIndex,
+				.VirtualMemory = 0,
+				.PhysicalMemory = 0
+			});
+
+		++WorkerIndex;
+	}
+
+	check(OutWorkerMemoryUsage.Num() == WorkerInfos.Num());
+}
+
+uint64 FShaderCompileThreadRunnable::GetPerWorkerVirtualMemoryMedian(const TArray<FWorkerMemoryUsage>& InWorkerMemoryUsage) const
+{
+	TArray<uint64> MemoryValues;
+	MemoryValues.Reserve(InWorkerMemoryUsage.Num());
+
+	// zero is valid but ignored (inactive/non-violating worker)
+	for (const FWorkerMemoryUsage& MemoryUsage : InWorkerMemoryUsage)
+	{
+		if (MemoryUsage.VirtualMemory > 0)
+			MemoryValues.Add(MemoryUsage.VirtualMemory);
+	}
+
+	const int32 Count = MemoryValues.Num();
+	if (Count <= 0)
+		return 0ull;
+
+	MemoryValues.Sort([](const uint64& InLeft, const uint64& InRight)
+		{ return InLeft < InRight; }
+	);
+
+	const int32 Index = Count / 2;
+	const bool bIsOdd = Count % 2 == 0;
+	return bIsOdd ? (MemoryValues[Index - 1] + MemoryValues[Index]) / 2ull : MemoryValues[Index];
+}
+
+void FShaderCompileThreadRunnable::TracePerWorkerSummary(const TArray<FWorkerMemoryUsage>& InPerWorkerMemoryUsage, const bool bInHasMemoryViolation) const
+{
+	if (InPerWorkerMemoryUsage.Num() > 0)
+	{
+		uint64 WorkersMaxVirtualMemory = 0ull;
+
+#if COUNTERSTRACE_ENABLED
+		FScopeLock WorkerScopeLock(&WorkerInfosLock);
+#endif
+
+		for (auto WorkerMemIt = InPerWorkerMemoryUsage.CreateConstIterator(); WorkerMemIt; ++WorkerMemIt)
+		{
+			const FWorkerMemoryUsage& WorkerMemoryUsageRef = *WorkerMemIt;
+
+			if (WorkerMemoryUsageRef.VirtualMemory > WorkersMaxVirtualMemory)
+				WorkersMaxVirtualMemory = WorkerMemoryUsageRef.VirtualMemory;
+
+#if COUNTERSTRACE_ENABLED
+			check(WorkerMemoryUsageRef.WorkerIndex >= 0 && WorkerMemoryUsageRef.WorkerIndex < WorkerInfos.Num());
+			WorkerInfos[WorkerMemoryUsageRef.WorkerIndex]->SetMemoryUsedCounter(WorkerMemoryUsageRef.VirtualMemory);
+#endif
+		}
+
+#if COUNTERSTRACE_ENABLED
+		WorkerScopeLock.Unlock();
+#endif
+
+		const uint64 MedianVirtualMemory = WorkersMaxVirtualMemory > 0ull ? GetPerWorkerVirtualMemoryMedian(InPerWorkerMemoryUsage) : 0ull;
+
+		TRACE_COUNTER_SET(AsyncCompilationSCWIndividualMemoryMax, WorkersMaxVirtualMemory);
+		TRACE_COUNTER_SET(AsyncCompilationSCWIndividualMemoryMedian, MedianVirtualMemory);
+
+		if (bInHasMemoryViolation)
+		{
+			UE_LOGFMT_NSLOC(
+				LogShaderCompilers, Display, "ShaderCompilers", "PerWorkerMemoryViolation",
+				"Shader Compiler Worker memory violation. " \
+				"Per-worker Summary: Median {MedianVirtualMemoryBytes} bytes. Max {MaxVirtualMemoryBytes} bytes",
+				("MedianVirtualMemoryBytes", static_cast<int32>(MedianVirtualMemory)),
+				("MaxVirtualMemoryBytes", static_cast<int32>(WorkersMaxVirtualMemory))
+			);
+		}
+	}
+	else if (bInHasMemoryViolation)
+	{
+		UE_LOGFMT_NSLOC(
+			LogShaderCompilers, Display, "ShaderCompilers", "PerWorkerMemoryViolation",
+			"Shader Compiler Worker memory violation: Failed to retrieve per-worker summary breakdown."
+		);
 	}
 }
 

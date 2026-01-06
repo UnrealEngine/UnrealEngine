@@ -227,6 +227,18 @@ public:
 	virtual void ForEachPendingJob(const FShaderCompileJobCallback& PendingJobCallback) const {}
 };
 
+struct FWorkerMemoryUsage
+{
+	// The index of the worker in the pool
+	int32 WorkerIndex;
+
+	// The amount of virtual memory used (committed on Windows)
+	uint64 VirtualMemory;
+
+	// The amount of physical memory used
+	uint64 PhysicalMemory;
+};
+
 /** 
  * Shader compiling thread
  * This runs in the background while UE is running, launches shader compile worker processes when necessary, and feeds them inputs and reads back the outputs.
@@ -239,6 +251,7 @@ private:
 	/** Information about the active workers that this thread is tracking. */
 	TArray<TUniquePtr<struct FShaderCompileWorkerInfo>> WorkerInfos;
 	mutable FCriticalSection WorkerInfosLock;
+	mutable FCriticalSection PerWorkerMemUsageLock;
 
 	/** Tracks the last time that this thread checked if the workers were still active. */
 	double LastCheckForWorkersTime = 0.0;
@@ -258,6 +271,9 @@ private:
 	}
 	MemoryMonitoringState;
 
+	/** Most recent capture of per-worker memory usage. Note: Not updated every tick. */
+	TArray<FWorkerMemoryUsage> PerWorkerMemoryUsage;
+
 public:
 	/** Initialization constructor. */
 	FShaderCompileThreadRunnable(class FShaderCompilingManager* InManager);
@@ -267,6 +283,13 @@ public:
 	{
 		return EShaderCompilerWorkerType::LocalThread;
 	}
+
+	/** Returns most recent capture of per-worker memory usage */
+	TArray<FWorkerMemoryUsage> GetRecentPerWorkerMemoryUsage() const
+	{
+		FScopeLock PerWorkerMemScopeLock(&PerWorkerMemUsageLock);
+		return PerWorkerMemoryUsage;
+	};
 
 protected:
 	virtual bool PrintWorkerMemoryUsage(bool bAllowToWaitForLock = true) override;
@@ -315,6 +338,15 @@ private:
 	/** Returns the number of suspended workers. Only call inside the critical section WorkerInfosLock. */
 	int32 GetNumberOfSuspendedWorkersUnsafe() const;
 
+	/** Retrieves memory usage of each individual worker */
+	void RetrievePerWorkerMemoryUsage(TArray<FWorkerMemoryUsage>& OutWorkerMemoryUsage) const;
+
+	/** Calculates median virtual memory usage from worker memory list */
+	uint64 GetPerWorkerVirtualMemoryMedian(const TArray<FWorkerMemoryUsage>& InWorkerMemoryUsage) const;
+
+	/** Writes per-worker summary to insights and log */
+	void TracePerWorkerSummary(const TArray<FWorkerMemoryUsage>& InPerWorkerMemoryUsage, const bool bInHasMemoryViolation) const;
+
 	/**
 	 * Suspends the specified number of workers and moves all their compile jobs to the backlog queue.
 	 * Returns the number of workers that have been suspended. The last worker cannot be suspended.
@@ -333,14 +365,17 @@ private:
 	/** Returns the working directory for the specified shader compile worker. */
 	FString GetWorkingDirectoryForWorker(int32 WorkerIndex, bool bRelativePath = false) const;
 
+	/** Calculates memory totals from per-worker memory usage array */
+	FShaderCompileMemoryUsage CalcPerWorkerMemoryUsageTotal(const TArray<FWorkerMemoryUsage>& InPerWorkerMemoryUsage) const;
+
 	/** Checks it the memory limit for shader compile workers has been exceeded and suspend workers as needed. */
 	void CheckMemoryLimitViolation();
 
-	/** Queries the memory status of all worker processes. Uses FResourceProcessTreeMemory. */
-	bool QueryMemoryStatus(FShaderCompilerJobMemoryLimitInfo& OutInfo);
+	/** Queries the memory status of all worker processes. */
+	bool QueryMemoryStatus(const FShaderCompileMemoryUsage& InSCMemoryUsage, FShaderCompilerJobMemoryLimitInfo& OutInfo);
 
-	/** Queries the status if the worker processes have violated the memory limitation. Either uses FResourceProcessTreeMemory. */
-	bool QueryMemoryLimitViolationStatus(FShaderCompilerJobMemoryLimitInfo& OutInfo);
+	/** Queries the status if the worker processes have violated the memory limitation. */
+	bool QueryMemoryLimitViolationStatus(const FShaderCompileMemoryUsage& InSCMemoryUsage, FShaderCompilerJobMemoryLimitInfo& OutInfo);
 };
 
 class FShaderCompileUtilities
