@@ -193,6 +193,7 @@ UDynamicMesh* UGeometryScriptLibrary_RemeshingFunctions::ApplyAdaptiveRemesh(
 		if (SourceMesh->HasAttributes())
 		{
 			const int32 WeightMapAttributeLayerIndex = WeightMapHandle.WeightMapAttributeLayerIndex;
+			RemeshOp.bNeedsWeightMaps = true;
 
 			RemeshOp.CustomEdgeLengthScaleF = [WeightMapAttributeLayerIndex, RelativeDensity = AdaptiveOptions.RelativeDensity](const FDynamicMesh3& Mesh, int VertexA, int VertexB) -> double
 			{

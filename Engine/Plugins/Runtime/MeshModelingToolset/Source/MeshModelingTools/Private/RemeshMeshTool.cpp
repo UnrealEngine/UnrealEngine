@@ -270,6 +270,7 @@ TUniquePtr<FDynamicMeshOperator> URemeshMeshTool::MakeNewOperator()
 
 		if (WeightMapAttributeLayerIndex >= 0)
 		{
+			Op->bNeedsWeightMaps = true;
 			Op->CustomEdgeLengthScaleF = [WeightMapAttributeLayerIndex, RelativeDensity = WeightMapProperties->RelativeDensity](const FDynamicMesh3& Mesh, int VertexA, int VertexB) -> double
 			{
 				if (Mesh.HasAttributes() && Mesh.Attributes()->GetWeightLayer(WeightMapAttributeLayerIndex))

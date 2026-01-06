@@ -69,6 +69,8 @@ public:
 	double TargetEdgeLength = 1.0f;
 	ERemeshSmoothingType SmoothingType;
 	bool bDiscardAttributes = false;
+	// Note: if bDiscardAttributes and bNeedsWeightMaps are both true, the weight map attributes will be kept through remeshing (but other attributes will be discarded)
+	bool bNeedsWeightMaps = false;
 	bool bPreserveSharpEdges = true;
 	bool bFlips = true;
 	bool bSplits = true;

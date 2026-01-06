@@ -868,6 +868,7 @@ namespace UE::Chaos::ClothAsset::Private
 				{
 					DensityMapLayerIndex = WeightLayerIndex;
 					bFoundDensityMapLayer = true;
+					RemeshOp.bNeedsWeightMaps = true;
 					break;
 				}
 			}
