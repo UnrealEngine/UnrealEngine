@@ -2,17 +2,28 @@
 
 #pragma once
 
+#if WITH_EDITOR
+
 #include "PCGCommon.h"
 #include "PCGData.h"
 #include "PCGNode.h"
 #include "Graph/PCGStackContext.h"
 #include "Utils/PCGExtraCapture.h"
 
+#include "UObject/GCObject.h"
 #include "UObject/ObjectKey.h"
 
-#define UE_API PCG_API
+/* Helper struct to keep references on data collection UPCGData visible to GC even if inspection data source gets cleared */
+struct FPCGInspectionData : public FGCObject
+{
+	//~ GCObject Interface
+	PCG_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	PCG_API virtual FString GetReferencerName() const override;
+	//~ GCObject Interface
 
-#if WITH_EDITOR
+	TSharedPtr<FPCGDataCollection> Data;
+};
+
 class FPCGGraphExecutionInspection
 {
 public:
@@ -30,42 +41,50 @@ public:
 		PCGUtils::FCallTime Timer;
 	};
 
-	UE_API bool IsInspecting() const;
-	UE_API void EnableInspection();
-	UE_API void DisableInspection();
-	UE_API void StoreInspectionData(const FPCGStack* InStack, const UPCGNode* InNode, const PCGUtils::FCallTime* InTimer, const FPCGDataCollection& InInputData, const FPCGDataCollection& InOutputData, bool bUsedCache);
-	UE_API const FPCGDataCollection* GetInspectionData(const FPCGStack& InStack) const;
-	UE_API void ClearInspectionData(bool bClearPerNodeExecutionData = true);
+	PCG_API bool IsInspecting() const;
+	PCG_API void EnableInspection();
+	PCG_API void DisableInspection();
+	PCG_API void StoreInspectionData(const FPCGStack* InStack, const UPCGNode* InNode, const PCGUtils::FCallTime* InTimer, const FPCGDataCollection& InInputData, const FPCGDataCollection& InOutputData, bool bUsedCache);
+
+	/** Data is only valid inside the function call. If you want the data to outlive the call, use GetInspectionDataPtr instead. */
+	PCG_API bool InspectData(const FPCGStack& InStack, TFunctionRef<void(const FPCGDataCollection&)> InspectFunc) const;
+	
+	/** If found, the inspection data is returned as a garbage collection visible object (FGCObject). Prefer using InspectData if you can manage UObject references yourself. */
+	PCG_API TSharedPtr<FPCGInspectionData> GetInspectionDataPtr(const FPCGStack& InStack) const;
+	
+	PCG_API void ClearInspectionData(bool bClearPerNodeExecutionData = true);
 
 	/** Whether a task for the given node and stack was executed during the last execution. */
-	UE_API bool WasNodeExecuted(const UPCGNode* InNode, const FPCGStack& Stack) const;
+	PCG_API bool WasNodeExecuted(const UPCGNode* InNode, const FPCGStack& Stack) const;
 
 	/** Called at execution time each time a node has been executed. */
-	UE_API void NotifyNodeExecuted(const UPCGNode* InNode, const FPCGStack* InStack, const PCGUtils::FCallTime* InTimer, bool bNodeUsedCache);
+	PCG_API void NotifyNodeExecuted(const UPCGNode* InNode, const FPCGStack* InStack, const PCGUtils::FCallTime* InTimer, bool bNodeUsedCache);
 		
-	UE_API TMap<TObjectKey<const UPCGNode>, TSet<FNodeExecutedNotificationData>> GetExecutedNodeStacks() const;
+	PCG_API TMap<TObjectKey<const UPCGNode>, TSet<FNodeExecutedNotificationData>> GetExecutedNodeStacks() const;
 
 	/** Retrieve the inactive pin bitmask for the given node and stack in the last execution. */
-	UE_API uint64 GetNodeInactivePinMask(const UPCGNode* InNode, const FPCGStack& Stack) const;
+	PCG_API uint64 GetNodeInactivePinMask(const UPCGNode* InNode, const FPCGStack& Stack) const;
 
 	/** Whether the given node was culled by a dynamic branch in the given stack. */
-	UE_API void NotifyNodeDynamicInactivePins(const UPCGNode* InNode, const FPCGStack* InStack, uint64 InactivePinBitmask) const;
+	PCG_API void NotifyNodeDynamicInactivePins(const UPCGNode* InNode, const FPCGStack* InStack, uint64 InactivePinBitmask) const;
 
 	/** Did the given node produce one or more data items in the given stack during the last execution. */
-	UE_API bool HasNodeProducedData(const UPCGNode* InNode, const FPCGStack& Stack) const;
+	PCG_API bool HasNodeProducedData(const UPCGNode* InNode, const FPCGStack& Stack) const;
 
-	UE_API void NotifyGPUToCPUReadback(const UPCGNode* InNode, const FPCGStack* InStack) const;
-	UE_API void NotifyCPUToGPUUpload(const UPCGNode* InNode, const FPCGStack* InStack) const;
+	PCG_API void NotifyGPUToCPUReadback(const UPCGNode* InNode, const FPCGStack* InStack) const;
+	PCG_API void NotifyCPUToGPUUpload(const UPCGNode* InNode, const FPCGStack* InStack) const;
 
-	UE_API bool DidNodeTriggerGPUToCPUReadback(const UPCGNode* InNode, const FPCGStack& Stack) const;
-	UE_API bool DidNodeTriggerCPUToGPUUpload(const UPCGNode* InNode, const FPCGStack& Stack) const;
+	PCG_API bool DidNodeTriggerGPUToCPUReadback(const UPCGNode* InNode, const FPCGStack& Stack) const;
+	PCG_API bool DidNodeTriggerCPUToGPUUpload(const UPCGNode* InNode, const FPCGStack& Stack) const;
 
-	UE_API void AddReferencedObjects(FReferenceCollector& Collector);
+	PCG_API void AddReferencedObjects(FReferenceCollector& Collector);
 
+	UE_DEPRECATED(5.8, "Use GetInspectionDataPtr/InspectData instead")
+	PCG_API const FPCGDataCollection* GetInspectionData(const FPCGStack& InStack) const { return nullptr;}
 private:
 	int32 InspectionCounter = 0;
 
-	TMap<FPCGStack, FPCGDataCollection> InspectionCache;
+	TMap<FPCGStack, TSharedPtr<FPCGDataCollection>> InspectionCache;
 
 	mutable PCG::FSharedLock InspectionCacheLock;
 
@@ -87,5 +106,3 @@ private:
 	mutable PCG::FSharedLock NodeToStacksTriggeringGPUTransfersLock;
 };
 #endif
-
-#undef UE_API

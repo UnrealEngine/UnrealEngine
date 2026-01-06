@@ -7,6 +7,7 @@
 #include "Graph/PCGStackContext.h"
 
 class UPCGEditorGraphNodeBase;
+struct FPCGInspectionData;
 
 struct FPCGEditorInspectionDataEntry
 {
@@ -68,7 +69,11 @@ public:
 
 	PCGEDITOR_API void OnSourceGenerated(IPCGGraphExecutionSource* InSource) const;
 
-	PCGEDITOR_API const FPCGDataCollection* GetInspectionData(const FPCGEditorInspectionDataEntrySetupParams& InParams) const;
+	UE_DEPRECATED(5.8, "Use GetInspectionDataPtr/InspectData instead")
+	PCGEDITOR_API const FPCGDataCollection* GetInspectionData(const FPCGEditorInspectionDataEntrySetupParams& InParams) const { return nullptr; }
+
+	PCGEDITOR_API const TSharedPtr<FPCGInspectionData> GetInspectionDataPtr(const FPCGEditorInspectionDataEntrySetupParams& InParams) const;
+	PCGEDITOR_API bool InspectData(const FPCGEditorInspectionDataEntrySetupParams& InParams, TFunctionRef<void(const FPCGDataCollection&)> InspectFunc) const;
 	
 	PCGEDITOR_API void SetupInspectionEntry(const FPCGEditorInspectionDataEntrySetupParams& InParams);
 
@@ -83,9 +88,9 @@ public:
 	FOnInspectionEntryChanged OnInspectionEntryChangedDelegate;
 
 private:
-	FPCGEditorInspectionDataEntry ConstructEntry(const FPCGEditorInspectionDataEntrySetupParams& InParams) const;
+	void ConstructEntry(const FPCGEditorInspectionDataEntrySetupParams& InParams, FPCGEditorInspectionDataEntry& OutEntry) const;
 
-	bool GetInspectionData_Internal(const FPCGEditorInspectionDataEntrySetupParams& InParams, FPCGDataCollection const*& OutData, FPCGStack& OutStack, UPCGPin const*& OutPin) const;
+	bool GetInspectionDataParams(const FPCGEditorInspectionDataEntrySetupParams& InParams, FPCGStack& OutStack, UPCGPin const*& OutPin) const;
 	
 	FPCGSoftGraphExecutionSource PCGSourceBeingInspected;
 	// Implementation note: we'll keep the last valid source inspected so we don't un-inspect on spurious selection changes

@@ -78,18 +78,47 @@ void FPCGEditorInspectionDataManager::OnSourceGenerated(IPCGGraphExecutionSource
 	}
 }
 
-const FPCGDataCollection* FPCGEditorInspectionDataManager::GetInspectionData(const FPCGEditorInspectionDataEntrySetupParams& InParams) const
+const TSharedPtr<FPCGInspectionData> FPCGEditorInspectionDataManager::GetInspectionDataPtr(const FPCGEditorInspectionDataEntrySetupParams& InParams) const
 {
-	const FPCGDataCollection* DataCollection = nullptr;
 	FPCGStack Stack{};
 	const UPCGPin* Pin = nullptr;
 
-	return GetInspectionData_Internal(InParams, DataCollection, Stack, Pin) ? DataCollection : nullptr;
+	const IPCGGraphExecutionSource* ExecutionSource = PCGSourceBeingInspected.Get();
+	if (!ExecutionSource)
+	{
+		return nullptr;
+	}
+
+	if (!GetInspectionDataParams(InParams, Stack, Pin))
+	{
+		return nullptr;
+	}
+
+	return ExecutionSource->GetExecutionState().GetInspection().GetInspectionDataPtr(Stack);
+}
+
+bool FPCGEditorInspectionDataManager::InspectData(const FPCGEditorInspectionDataEntrySetupParams& InParams, TFunctionRef<void(const FPCGDataCollection&)> InspectFunc) const
+{
+	FPCGStack Stack{};
+	const UPCGPin* Pin = nullptr;
+
+	const IPCGGraphExecutionSource* ExecutionSource = PCGSourceBeingInspected.Get();
+	if (!ExecutionSource)
+	{
+		return false;
+	}
+
+	if (!GetInspectionDataParams(InParams, Stack, Pin))
+	{
+		return false;
+	}
+
+	return ExecutionSource->GetExecutionState().GetInspection().InspectData(Stack, InspectFunc);
 }
 
 void FPCGEditorInspectionDataManager::SetupInspectionEntry(const FPCGEditorInspectionDataEntrySetupParams& InParams)
 {
-	InspectionEntries[InParams.EntryIndex] = ConstructEntry(InParams);
+	ConstructEntry(InParams, InspectionEntries[InParams.EntryIndex]);
 	OnInspectionEntryChangedDelegate.Broadcast(InspectionEntries[InParams.EntryIndex], InParams.EntryIndex);
 }
 
@@ -107,40 +136,49 @@ void FPCGEditorInspectionDataManager::AddReferencedObjects(FReferenceCollector& 
 	}
 }
 
-FPCGEditorInspectionDataEntry FPCGEditorInspectionDataManager::ConstructEntry(const FPCGEditorInspectionDataEntrySetupParams& InParams) const
+void FPCGEditorInspectionDataManager::ConstructEntry(const FPCGEditorInspectionDataEntrySetupParams& InParams, FPCGEditorInspectionDataEntry& OutEntry) const
 {
-	FPCGEditorInspectionDataEntry Result{};
+	OutEntry = {};
+
+	const IPCGGraphExecutionSource* ExecutionSource = PCGSourceBeingInspected.Get();
+	if(!ExecutionSource)
+	{
+		return;
+	}
 
 	if (InParams.EntryIndex < 0
 		|| InParams.EntryIndex >= InspectionEntries.Num()
 		|| !InParams.Node
-		|| !PCGSourceBeingInspected.IsValid()
 		|| StackBeingInspected.GetStackFrames().IsEmpty())
 	{
-		return Result;
+		return;
 	}
 
-	const FPCGDataCollection* DataCollection = nullptr;
 	FPCGStack Stack{};
 	const UPCGPin* Pin = nullptr;
 	
-	if (!GetInspectionData_Internal(InParams, DataCollection, Stack, Pin))
+	if (!GetInspectionDataParams(InParams, Stack, Pin))
 	{
-		return Result;
+		return;
 	}
 
-	check(DataCollection && Pin);
+	check(Pin);
 
-	Result.InspectionData = *DataCollection;
-	Result.Node = InParams.Node;
-	Result.PinName = Pin->Properties.Label;
-	Result.bIsOutputPin = InParams.bIsOutputPin;
-	Result.Stack = MoveTemp(Stack);
+	const bool bFoundData = ExecutionSource->GetExecutionState().GetInspection().InspectData(Stack, [&OutEntry](const FPCGDataCollection& InspectionData)
+	{
+		OutEntry.InspectionData = InspectionData;
+	});
 
-	return Result;
+	if (bFoundData)
+	{
+		OutEntry.Node = InParams.Node;
+		OutEntry.PinName = Pin->Properties.Label;
+		OutEntry.bIsOutputPin = InParams.bIsOutputPin;
+		OutEntry.Stack = MoveTemp(Stack);
+	}
 }
 
-bool FPCGEditorInspectionDataManager::GetInspectionData_Internal(const FPCGEditorInspectionDataEntrySetupParams& InParams, FPCGDataCollection const*& OutData, FPCGStack& OutStack, UPCGPin const*& OutPin) const
+bool FPCGEditorInspectionDataManager::GetInspectionDataParams(const FPCGEditorInspectionDataEntrySetupParams& InParams, FPCGStack& OutStack, UPCGPin const*& OutPin) const
 {
 	const UPCGNode* PCGNode = InParams.Node ? InParams.Node->GetPCGNode() : nullptr;
 	if (!PCGNode)
@@ -176,10 +214,5 @@ bool FPCGEditorInspectionDataManager::GetInspectionData_Internal(const FPCGEdito
 	StackFrames.Emplace(PCGNode);
 	StackFrames.Emplace(OutPin);
 
-	if (IPCGGraphExecutionSource* Source = PCGSourceBeingInspected.Get())
-	{
-		OutData = Source->GetExecutionState().GetInspection().GetInspectionData(OutStack);
-	}
-	
-	return OutData != nullptr;
+	return true;
 }

@@ -90,9 +90,11 @@ private:
 protected:
 	virtual TSharedRef<SPCGEditorViewport> CreateViewportWidget() override;
 	
-	const UPVData* GetPVDataFromNode(const UPCGNode* InNode, FName& OutPinName) const;
+	FPCGStack GetPVDataStack(const UPCGNode* InNode, UPCGPin const*& OutPin) const;
+	const UPVData* GetPVDataFromCollection(const FPCGDataCollection& InDataCollection, const UPCGPin* InPin) const;
+	bool GetPVDataFromNode(const UPCGNode* InNode, TFunctionRef<void(const UPVData&)> PVDataFunc) const;
 	virtual bool CanToggleInspected() const override;
-	bool GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName, FManagedArrayCollection& OutCollection) const;
+	bool GetCollectionFromNode(const UPCGNode* InNode, FManagedArrayCollection& OutCollection) const;
 
 	UPCGEditorGraphNodeBase* GetSelectedNode();
 };

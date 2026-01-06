@@ -390,8 +390,7 @@ void FPVEditor::UpdateInspectedCollection()
 	if (const UPCGNode* InspectedNode = NodeBeingInspected ? NodeBeingInspected->GetPCGNode() : nullptr)
 	{
 		CollectionBeingInspected = MakeShared<FManagedArrayCollection>();
-		FName OutputName;
-		GetCollectionFromNode(InspectedNode, OutputName, *CollectionBeingInspected);
+		GetCollectionFromNode(InspectedNode, *CollectionBeingInspected);
 	}
 }
 
@@ -574,8 +573,7 @@ FReply FPVEditor::ExportInternal()
 		for (UPCGNode* Node : NodesToExport)
 		{
 			FManagedArrayCollection& OutCollection = OutCollections.AddDefaulted_GetRef();
-			FName PinName = NAME_None;
-			if (!GetCollectionFromNode(Node, PinName, OutCollection))
+			if (!GetCollectionFromNode(Node, OutCollection))
 			{
 				TSharedRef<FTokenizedMessage> Error = OutMessages.Error(
 					FText::Format(
@@ -596,12 +594,13 @@ FReply FPVEditor::ExportInternal()
 		TArray<const UPCGNode*> NodesWithoutFoliage;
 		for (UPCGNode* Node : NodesToExport)
 		{
-			FName PinName = NAME_None;
-			const UPVData* PVData = GetPVDataFromNode(Node, PinName);
-			if (PVData && !Cast<UPVFoliageMeshData>(PVData))
+			GetPVDataFromNode(Node, [Node, &NodesWithoutFoliage](const UPVData& InPVData)
 			{
-				NodesWithoutFoliage.Add(Node);
-			}
+				if(!InPVData.IsA<UPVFoliageMeshData>())
+				{
+					NodesWithoutFoliage.Add(Node);
+				}
+			});
 		}
 
 		if (NodesWithoutFoliage.Num() > 0)
@@ -847,48 +846,65 @@ TSharedRef<SPCGEditorViewport> FPVEditor::CreateViewportWidget()
 	
 }
 
-const UPVData* FPVEditor::GetPVDataFromNode(const UPCGNode* InNode, FName& OutPinName) const
+FPCGStack FPVEditor::GetPVDataStack(const UPCGNode* InNode, const UPCGPin*& OutPin) const
 {
-	const UPCGPin* Pin = nullptr;
-		
+	OutPin = nullptr;
 	const TArray<TObjectPtr<UPCGPin>>& Pins = InNode->GetOutputPins();
 
 	if (Pins.IsValidIndex(0))
 	{
-		Pin = Pins[0];
+		OutPin = Pins[0];
 	}
-	
+
 	const FPCGStack* PCGStack = GetStackBeingInspected();
 	check(PCGStack)
-		
+
 	// Create a temporary stack with Node + valid Pin to query the exact DataCollection
 	FPCGStack Stack = *PCGStack;
 	TArray<FPCGStackFrame>& StackFrames = Stack.GetStackFramesMutable();
 	StackFrames.Reserve(StackFrames.Num() + 2);
 	StackFrames.Emplace(InNode);
-	if (Pin)
+	if (OutPin)
 	{
-		StackFrames.Emplace(Pin);
-	}
-		
-	const FPCGDataCollection* Data = ExecutionSource->GetExecutionState().GetInspection().GetInspectionData(Stack);
-		
-	if(Data != nullptr)
-	{
-		const FPCGTaggedData* TaggedData = Data->TaggedData.GetData();
-		
-		if(TaggedData != nullptr)
-		{
-			const UPVData* ProceduralVegetationData = Cast<UPVData>(TaggedData->Data);
-			if(ProceduralVegetationData != nullptr && Pin)
-			{
-				OutPinName = Pin->Properties.Label;
-				return ProceduralVegetationData;
-			}
-		}
+		StackFrames.Emplace(OutPin);
 	}
 
+	return Stack;
+}
+
+const UPVData* FPVEditor::GetPVDataFromCollection(const FPCGDataCollection& InDataCollection, const UPCGPin* InPin) const
+{
+	const FPCGTaggedData* TaggedData = InDataCollection.TaggedData.GetData();
+
+	if (TaggedData != nullptr)
+	{
+		const UPVData* ProceduralVegetationData = Cast<UPVData>(TaggedData->Data);
+		if (ProceduralVegetationData != nullptr && InPin)
+		{
+			return ProceduralVegetationData;
+		}
+	}
+	
 	return nullptr;
+}
+
+bool FPVEditor::GetPVDataFromNode(const UPCGNode* InNode, TFunctionRef<void(const UPVData&)> PVDataFunc) const
+{
+	const UPCGPin* OutPin = nullptr;
+	FPCGStack Stack = GetPVDataStack(InNode, OutPin);
+
+	bool bFoundPVData = false;
+
+	ExecutionSource->GetExecutionState().GetInspection().InspectData(Stack, [this, Pin = OutPin, &bFoundPVData, &PVDataFunc](const FPCGDataCollection& InDataCollection)
+	{
+		if(const UPVData* PVData = GetPVDataFromCollection(InDataCollection, Pin))
+		{
+			bFoundPVData = true;
+			PVDataFunc(*PVData);
+		}
+	});
+		
+	return bFoundPVData;
 }
 
 bool FPVEditor::CanToggleInspected() const
@@ -906,16 +922,12 @@ UPCGEditorGraphNodeBase* FPVEditor::GetSelectedNode()
 	return nullptr;
 }
 
-bool FPVEditor::GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName, FManagedArrayCollection& OutCollection) const
+bool FPVEditor::GetCollectionFromNode(const UPCGNode* InNode, FManagedArrayCollection& OutCollection) const
 {
-	const UPVData* PVData = GetPVDataFromNode(InNode, OutPinName);
-	if(PVData != nullptr)
+	return GetPVDataFromNode(InNode, [&OutCollection](const UPVData& InPVData)
 	{
-		OutCollection = PVData->GetCollection();
-		return true;
-	}
-
-	return false;
+		OutCollection = InPVData.GetCollection();
+	});
 }
 
 TSharedRef<SCollectionSpreadSheetWidget> FPVEditor::CreateCollectionSpreadSheetWidget()

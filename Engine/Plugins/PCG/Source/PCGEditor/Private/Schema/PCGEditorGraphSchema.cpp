@@ -1126,14 +1126,15 @@ bool FPCGEditorConnectionDrawingPolicy::UpdateParamsIfDebugging(UEdGraphPin* Out
 	StackFrames.Emplace(NodeToInspect);
 	StackFrames.Emplace(PinToInspect);
 
-	if (const FPCGDataCollection* DataCollection = PCGSource->GetExecutionState().GetInspection().GetInspectionData(Stack))
+	const bool bFoundData = PCGSource->GetExecutionState().GetInspection().InspectData(Stack, [&Params](const FPCGDataCollection& InspectionData)
 	{
-		if (DataCollection->TaggedData.Num() > 1)
+		if(InspectionData.TaggedData.Num() > 1)
 		{
 			Params.WireThickness *= GetDefault<UPCGEditorSettings>()->MultiDataEdgeDebugEmphasis;
 		}
-	}
-	else
+	});
+
+	if(!bFoundData)
 	{
 		Params.WireColor = Params.WireColor.Desaturate(GetDefault<UPCGEditorSettings>()->EmptyEdgeDebugDesaturateFactor);
 	}

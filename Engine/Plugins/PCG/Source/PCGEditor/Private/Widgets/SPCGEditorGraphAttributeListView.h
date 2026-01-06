@@ -18,6 +18,7 @@
 enum class EPCGMetadataTypes : uint8;
 enum class EPCGEditorPanel;
 struct FPCGDataCollection;
+struct FPCGInspectionData;
 class FPCGEditor;
 struct FPCGEditorInspectionDataEntry;
 class FPCGEditorInspectionDataManager;
@@ -207,7 +208,8 @@ private:
 		bool bIsOutputPin = true;
 	};
 
-	const FPCGDataCollection* GetInspectionData(const TSharedPtr<FPinComboBoxItem>& EditorPin) const;
+	TSharedPtr<FPCGInspectionData> GetInspectionDataPtr(const TSharedPtr<FPinComboBoxItem>& EditorPin) const;
+	bool InspectData(const TSharedPtr<FPinComboBoxItem>& EditorPin, TFunctionRef<void(const FPCGDataCollection&)> InspectFunc) const;
 	const FPCGDataCollection* GetInspectionData() const;
 
 	FText OnGenerateSelectedPinText() const;
@@ -229,7 +231,7 @@ private:
 	ECheckBoxState GetAnyAttributeEnabledState() const;
 	bool IsAttributeEnabled(FName InAttributeName) const;
 
-	FPCGDataCollection BuildDataCollectionForSave(bool bUsePinComboIndex, bool bUseDataComboIndex) const;
+	bool BuildDataCollectionForSave(bool bUsePinComboIndex, bool bUseDataComboIndex, FPCGDataCollection* OutData) const;
 	void SaveData(bool bUsePinIndex, bool bUseDataIndex);
 	bool CanSaveData(bool bUsePinIndex, bool bUseDataIndex) const;
 

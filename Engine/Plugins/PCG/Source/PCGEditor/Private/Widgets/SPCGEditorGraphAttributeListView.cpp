@@ -846,16 +846,40 @@ void SPCGEditorGraphAttributeListView::AddReferencedObjects(FReferenceCollector&
 	}
 }
 
-const FPCGDataCollection* SPCGEditorGraphAttributeListView::GetInspectionData(const TSharedPtr<FPinComboBoxItem>& EditorPin) const
+TSharedPtr<FPCGInspectionData> SPCGEditorGraphAttributeListView::GetInspectionDataPtr(const TSharedPtr<FPinComboBoxItem>& EditorPin) const
 {
 	if (!EditorPin)
 	{
 		return nullptr;
 	}
 
-	const FPCGEditorInspectionDataEntrySetupParams Params{WidgetEntryNumber, PCGEditorGraphNode.Get(), EditorPin->PinIndex, EditorPin->bIsOutputPin};
+	if (TSharedPtr<FPCGEditor> PCGEditor = PCGEditorPtr.Pin())
+	{
+		const FPCGEditorInspectionDataEntrySetupParams Params{WidgetEntryNumber, PCGEditorGraphNode.Get(), EditorPin->PinIndex, EditorPin->bIsOutputPin};
+		return PCGEditor->GetInspectionDataManager().GetInspectionDataPtr(Params);
+	}
+	else
+	{
+		return nullptr;
+	}
+}
 
-	return PCGEditorPtr.IsValid() ? PCGEditorPtr.Pin()->GetInspectionDataManager().GetInspectionData(Params) : nullptr;
+bool SPCGEditorGraphAttributeListView::InspectData(const TSharedPtr<FPinComboBoxItem>& EditorPin, TFunctionRef<void(const FPCGDataCollection&)> InspectFunc) const
+{
+	if (!EditorPin)
+	{
+		return false;
+	}
+
+	if (TSharedPtr<FPCGEditor> PCGEditor = PCGEditorPtr.Pin())
+	{
+		const FPCGEditorInspectionDataEntrySetupParams Params{ WidgetEntryNumber, PCGEditorGraphNode.Get(), EditorPin->PinIndex, EditorPin->bIsOutputPin };
+		return PCGEditor->GetInspectionDataManager().InspectData(Params, InspectFunc);
+	}
+	else
+	{
+		return false;
+	}
 }
 
 const FPCGDataCollection* SPCGEditorGraphAttributeListView::GetInspectionData() const
@@ -1437,23 +1461,30 @@ TSharedRef<SWidget> SPCGEditorGraphAttributeListView::OnGenerateAdditionalOperat
 	return MenuBuilder.MakeWidget();
 }
 
-FPCGDataCollection SPCGEditorGraphAttributeListView::BuildDataCollectionForSave(bool bUsePinComboIndex, bool bUseDataComboIndex) const
+bool SPCGEditorGraphAttributeListView::BuildDataCollectionForSave(bool bUsePinComboIndex, bool bUseDataComboIndex, FPCGDataCollection* OutSaveData) const
 {
+	// Return if we found any data to save, when OutSaveData is nullptr this method can be used to test without copying any data
+	bool bDataToSave = false;
+
 	// Can't save N'th data on all pins, as it makes no sense
 	check(!bUseDataComboIndex || bUsePinComboIndex);
-
-	// Build a data collection from the indices we're given.
-	FPCGDataCollection Collection;
 
 	if (!bUsePinComboIndex)
 	{
 		for (const auto& PinComboBoxItem : PinComboBoxItems)
 		{
-			const FPCGDataCollection* PinInspectionData = GetInspectionData(PinComboBoxItem);
-			if (PinInspectionData)
+			InspectData(PinComboBoxItem, [&bDataToSave, OutSaveData](const FPCGDataCollection& InspectionData)
 			{
-				Collection.TaggedData.Append(PinInspectionData->TaggedData);
-			}
+				if(InspectionData.TaggedData.Num() > 0)
+				{
+					bDataToSave = true;
+				}
+
+				if (OutSaveData)
+				{
+					OutSaveData->TaggedData.Append(InspectionData.TaggedData);
+				}
+			});
 		}
 	}
 	else
@@ -1462,29 +1493,43 @@ FPCGDataCollection SPCGEditorGraphAttributeListView::BuildDataCollectionForSave(
 		{
 			if (!bUseDataComboIndex)
 			{
-				Collection = *PinInspectionData;
+				if (PinInspectionData->TaggedData.Num() > 0)
+				{
+					bDataToSave = true;
+				}
+
+				if (OutSaveData)
+				{
+					*OutSaveData = *PinInspectionData;
+				}
 			}
 			else if(int SelectedIndex = GetSelectedDataIndex(); PinInspectionData->TaggedData.IsValidIndex(SelectedIndex))
 			{
-				Collection.TaggedData.Add(PinInspectionData->TaggedData[SelectedIndex]);
+				bDataToSave = true;
+				
+				if (OutSaveData)
+				{
+					OutSaveData->TaggedData.Add(PinInspectionData->TaggedData[SelectedIndex]);
+				}
 			}
 		}
 	}
 
-	return Collection;
+	return bDataToSave;
 }
 
 void SPCGEditorGraphAttributeListView::SaveData(bool bUsePinComboIndex, bool bUseDataComboIndex)
 {
-	FPCGDataCollection Collection = BuildDataCollectionForSave(bUsePinComboIndex, bUseDataComboIndex);
-
-	if (Collection.TaggedData.IsEmpty())
+	// FPCGInspectionData will make sure data is visible to GC while we save
+	FPCGInspectionData SaveData;
+	SaveData.Data = MakeShared<FPCGDataCollection>();
+	if (!BuildDataCollectionForSave(bUsePinComboIndex, bUseDataComboIndex, SaveData.Data.Get()))
 	{
 		return;
 	}
 
 	UPCGDataCollectionExporter* Exporter = NewObject<UPCGDataCollectionExporter>();
-	Exporter->Data = Collection;
+	Exporter->Data = *SaveData.Data;
 
 	FPCGAssetExporterParameters Parameters;
 	UPCGAssetExporterUtils::CreateAsset(Exporter, Parameters);
@@ -1492,8 +1537,8 @@ void SPCGEditorGraphAttributeListView::SaveData(bool bUsePinComboIndex, bool bUs
 
 bool SPCGEditorGraphAttributeListView::CanSaveData(bool bUsePinComboIndex, bool bUseDataComboIndex) const
 {
-	FPCGDataCollection Collection = BuildDataCollectionForSave(bUsePinComboIndex, bUseDataComboIndex);
-	return !Collection.TaggedData.IsEmpty();
+	// Query only
+	return BuildDataCollectionForSave(bUsePinComboIndex, bUseDataComboIndex, nullptr);
 }
 
 FText SPCGEditorGraphAttributeListView::OnGenerateSelectedPinText() const

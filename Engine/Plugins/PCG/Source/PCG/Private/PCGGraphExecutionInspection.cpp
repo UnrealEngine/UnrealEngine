@@ -9,6 +9,19 @@
 #include "PCGSettings.h"
 #include "PCGSubgraph.h"
 
+void FPCGInspectionData::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	if (Data)
+	{
+		Data->AddReferences(Collector);
+	}
+}
+
+FString FPCGInspectionData::GetReferencerName() const
+{
+	return TEXT("FPCGInspectionData");
+}
+
 bool FPCGGraphExecutionInspection::IsInspecting() const
 {
 	return InspectionCounter > 0;
@@ -129,7 +142,7 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 		InInputData.MarkUsage(EPCGDataUsage::ComponentInspectionData);
 		InOutputData.MarkUsage(EPCGDataUsage::ComponentInspectionData);
 
-		auto StorePinInspectionDataFromNode = [](const FPCGStack* InStack, const TArray<TObjectPtr<UPCGPin>>& InPins, const FPCGDataCollection& InData, TMap<FPCGStack, FPCGDataCollection>& InOutInspectionCache)
+		auto StorePinInspectionDataFromNode = [](const FPCGStack* InStack, const TArray<TObjectPtr<UPCGPin>>& InPins, const FPCGDataCollection& InData, TMap<FPCGStack, TSharedPtr<FPCGDataCollection>>& InOutInspectionCache)
 		{
 			for (const UPCGPin* Pin : InPins)
 			{
@@ -145,19 +158,19 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 				// Implementation note: since static subgraphs actually are visited twice and the second time the input doesn't match the input pins, we don't clear the data.
 				if (!PinDataCollection.TaggedData.IsEmpty())
 				{
-					if (FPCGDataCollection* CollectionInCache = InOutInspectionCache.Find(Stack))
+					if (TSharedPtr<FPCGDataCollection>* CollectionInCache = InOutInspectionCache.Find(Stack))
 					{
-						(*CollectionInCache) += PinDataCollection;
+						*(*CollectionInCache) += PinDataCollection;
 					}
 					else
 					{
-						InOutInspectionCache.Add(Stack, PinDataCollection);
+						InOutInspectionCache.Add(Stack, MakeShared<FPCGDataCollection>(MoveTemp(PinDataCollection)));
 					}
 				}
 			}
 		};
 
-		auto StorePinInspectionData = [InStack, InNode, &StorePinInspectionDataFromNode](const TArray<TObjectPtr<UPCGPin>>& InPins, const FPCGDataCollection& InData, TMap<FPCGStack, FPCGDataCollection>& InOutInspectionCache)
+		auto StorePinInspectionData = [InStack, InNode, &StorePinInspectionDataFromNode](const TArray<TObjectPtr<UPCGPin>>& InPins, const FPCGDataCollection& InData, TMap<FPCGStack, TSharedPtr<FPCGDataCollection>>& InOutInspectionCache)
 		{
 			FPCGStack Stack = *InStack;
 
@@ -193,10 +206,34 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 	}
 }
 
-const FPCGDataCollection* FPCGGraphExecutionInspection::GetInspectionData(const FPCGStack& InStack) const
+bool FPCGGraphExecutionInspection::InspectData(const FPCGStack& InStack, TFunctionRef<void(const FPCGDataCollection&)> InspectFunc) const
 {
 	PCG::TSharedScopeLock ReadLock(InspectionCacheLock);
-	return InspectionCache.Find(InStack);
+	if (const TSharedPtr<FPCGDataCollection>* DataPtr = InspectionCache.Find(InStack))
+	{
+		if(const FPCGDataCollection* Data = DataPtr->Get())
+		{
+			InspectFunc(*Data);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+TSharedPtr<FPCGInspectionData> FPCGGraphExecutionInspection::GetInspectionDataPtr(const FPCGStack& InStack) const
+{
+	TSharedPtr<FPCGInspectionData> InspectionDataPtr;
+
+	PCG::TSharedScopeLock ReadLock(InspectionCacheLock);
+	if (const TSharedPtr<FPCGDataCollection>* DataPtr = InspectionCache.Find(InStack); DataPtr && DataPtr->IsValid())
+	{
+		// Only allocate FPCGInspectionData if we found some data to return to avoid creating FGCObjects for nothing
+		InspectionDataPtr = MakeShared<FPCGInspectionData>();
+		InspectionDataPtr->Data = *DataPtr;
+	}
+
+	return InspectionDataPtr;
 }
 
 void FPCGGraphExecutionInspection::ClearInspectionData(bool bClearPerNodeExecutionData)
@@ -204,9 +241,9 @@ void FPCGGraphExecutionInspection::ClearInspectionData(bool bClearPerNodeExecuti
 	{
 		PCG::TUniqueScopeLock WriteLock(InspectionCacheLock);
 
-		for (TPair<FPCGStack, FPCGDataCollection>& Entry : InspectionCache)
+		for (TPair<FPCGStack, TSharedPtr<FPCGDataCollection>>& Entry : InspectionCache)
 		{
-			Entry.Value.ClearUsage(EPCGDataUsage::ComponentInspectionData);
+			Entry.Value->ClearUsage(EPCGDataUsage::ComponentInspectionData);
 		}
 
 		InspectionCache.Reset();
@@ -287,7 +324,7 @@ void FPCGGraphExecutionInspection::AddReferencedObjects(FReferenceCollector& Col
 	PCG::TSharedScopeLock ReadLock(InspectionCacheLock);
 	for (auto& Pair : InspectionCache)
 	{
-		Pair.Value.AddReferences(Collector);
+		Pair.Value->AddReferences(Collector);
 	}
 }
 

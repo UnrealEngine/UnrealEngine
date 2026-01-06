@@ -2634,7 +2634,9 @@ void UPCGComponent::StoreInspectionData(const FPCGStack* InStack, const UPCGNode
 // UE_DEPRECATED(5.6)
 const FPCGDataCollection* UPCGComponent::GetInspectionData(const FPCGStack& InStack) const
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return ExecutionInspection.GetInspectionData(InStack);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 // UE_DEPRECATED(5.6)
