@@ -169,6 +169,9 @@ protected:
 	/** Callback for generating the menu of the "Add Sequence" combo button. */
 	UE_API TSharedRef<SWidget> HandleAddSubSequenceComboButtonGetMenuContent(UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::FViewModel> ViewModel);
 
+	/** Add the input UMovieSceneSequence to the input UMovieSceneTrack */
+	UE_API void AddSequenceToTrack(UMovieSceneSequence* InMovieSceneSequence, UMovieSceneTrack* InTrack);
+
 private:
 
 	/** Callback for executing a menu entry in the "Add Sequence" combo button. */
