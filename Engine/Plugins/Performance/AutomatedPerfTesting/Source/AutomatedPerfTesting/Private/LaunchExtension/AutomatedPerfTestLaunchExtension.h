@@ -4,7 +4,7 @@
 
 #if WITH_EDITOR
 
-#include "Extension/LaunchExtension.h"
+#include "Extension/AutomatedTestLaunchExtension.h"
 #include "Templates/UnrealTemplate.h"
 
 enum class EAutomatedPerfTestType : uint8

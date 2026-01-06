@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Extension/LaunchExtension.h"
+#include "Extension/AutomatedTestLaunchExtension.h"
 
 
 
