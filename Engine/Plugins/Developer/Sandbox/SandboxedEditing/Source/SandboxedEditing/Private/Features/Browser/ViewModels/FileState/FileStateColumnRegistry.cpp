@@ -3,9 +3,9 @@
 #include "FileStateColumnRegistry.h"
 
 #include "FileStateColumns.h"
-#include "Features/Browser/Widgets/Sandboxed/FileState/Columns/ActionFileStateColumn.h"
-#include "Features/Browser/Widgets/Sandboxed/FileState/Columns/PathFileStateColumn.h"
-#include "Features/Browser/Widgets/Sandboxed/FileState/Columns/PersistFileStateColumn.h"
+#include "Features/Browser/Widgets/Shared/FileState/Columns/ActionFileStateColumn.h"
+#include "Features/Browser/Widgets/Shared/FileState/Columns/PathFileStateColumn.h"
+#include "Features/Browser/Widgets/Shared/FileState/Columns/PersistFileStateColumn.h"
 
 namespace UE::SandboxedEditing
 {

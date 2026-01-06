@@ -5,7 +5,7 @@
 #include "Components/VerticalBox.h"
 #include "Features/Browser/ViewModels/FileState/FileStateColumnRegistry.h"
 #include "Features/Browser/ViewModels/FileState/Models/UnloadedSandboxFileStateViewModel.h"
-#include "Features/Browser/Widgets/Sandboxed/FileState/SFileStateListView.h"
+#include "Features/Browser/Widgets/Shared/FileState/SFileStateListView.h"
 #include "Features/Browser/Widgets/Shared/SSandboxDescription.h"
 #include "Internationalization/Text.h"
 #include "Widgets/Layout/SBox.h"

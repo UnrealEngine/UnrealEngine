@@ -6,7 +6,7 @@
 #include "Features/Browser/ViewModels/FileState/FileStateItemUtils.h"
 #include "Features/Browser/ViewModels/FileState/Models/StaticFileStateViewModel.h"
 #include "Features/Browser/ViewModels/Persist/PersistOperationViewModel.h"
-#include "FileState/SFileStateListView.h"
+#include "Features/Browser/Widgets/Shared/FileState/SFileStateListView.h"
 #include "SPositiveActionButton.h"
 #include "Styling/AppStyle.h"
 #include "Types/GatheredFileChanges.h"
