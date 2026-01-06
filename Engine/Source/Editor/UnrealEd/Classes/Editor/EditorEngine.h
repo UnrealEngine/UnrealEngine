@@ -318,7 +318,8 @@ private:
 enum class EAssetReferenceFilterProperties : uint8
 {
 	None = 0,
-	EditorOnly = 1
+	EditorOnly = 1,
+	Soft = 2
 };
 ENUM_CLASS_FLAGS(EAssetReferenceFilterProperties);
 

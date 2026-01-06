@@ -527,6 +527,12 @@ void FAssetReferenceFilterContext::AddReferencingAssetsFromPropertyHandle(const 
 
 	EAssetReferenceFilterProperties ReferencerProperties = EAssetReferenceFilterProperties::None;
 
+	// Determine if this is a soft object reference property
+	if (const FSoftObjectProperty* SoftProperty = CastField<FSoftObjectProperty>(PropertyHandle->GetProperty()))
+	{
+		ReferencerProperties |= EAssetReferenceFilterProperties::Soft;
+	}
+
 	// Determine if this is an editor only property by following the parent property chain and checking if any are editor only
 	{
 		TSharedPtr<IPropertyHandle> CurrentPropertyHandle = PropertyHandle;
