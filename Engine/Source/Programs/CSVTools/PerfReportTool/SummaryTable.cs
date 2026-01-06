@@ -2011,6 +2011,29 @@ namespace PerfSummaries
 			csvFile.Close();
 		}
 
+		/// <summary>
+		/// An enumerable representation of the SummaryTable, by rows.
+		/// </summary>
+		/// <returns>The row of data.</returns>
+		public IEnumerable<IEnumerable<KeyValuePair<SummaryTableColumn, dynamic>>> EnumerateTableDataByRow()
+		{
+			for (int i = 0; i < rowCount; i++)
+			{
+				IList<KeyValuePair<SummaryTableColumn,dynamic>> row = new List<KeyValuePair<SummaryTableColumn, dynamic>>(columns.Count);
+
+				foreach (var col in columns)
+				{
+					dynamic value = col.isNumeric
+						? col.GetValue(i)
+						: col.GetStringValue(i);
+
+					row.Add(new KeyValuePair<SummaryTableColumn, dynamic>(col, value));
+				}
+
+				yield return row;
+			}
+		}
+
 		// Sorts columns by their diff score. 
 		// Requires max rows. Also works with collated tables with min/max
 		private void SortColumnsByDiffRows()

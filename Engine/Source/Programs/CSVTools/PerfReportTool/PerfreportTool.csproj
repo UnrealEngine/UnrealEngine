@@ -17,6 +17,7 @@
     <None Remove="Properties\AssemblyInfo.cs~RF273305d.TMP" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\Shared\EpicGames.Analytics.PerformanceTrends\EpicGames.Analytics.PerformanceTrends.csproj" />
     <ProjectReference Include="..\..\Shared\EpicGames.Horde\EpicGames.Horde.csproj" />
     <ProjectReference Include="..\CsvStats\CsvStats.csproj" />
     <ProjectReference Include="..\CsvToSvgLib\CsvToSvgLib.csproj" />

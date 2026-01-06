@@ -1,7 +1,6 @@
-
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 16
-VisualStudioVersion = 16.0.29519.87
+# Visual Studio Version 17
+VisualStudioVersion = 17.14.36705.20 d17.14
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CSVCollate", "CSVCollate\CSVCollate.csproj", "{F45423CA-3509-4FE7-9E7D-6C3241DC2852}"
 EndProject
@@ -20,6 +19,12 @@ EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CsvConvert", "CsvConvert\CsvConvert.csproj", "{5110C345-5449-40E2-9728-6197B23B3B3B}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CsvToSvgLib", "CsvToSvgLib\CsvToSvgLib.csproj", "{75C595CC-83BA-4FFD-ABCD-17B2343D1061}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.Horde", "..\Shared\EpicGames.Horde\EpicGames.Horde.csproj", "{42EAA191-17A6-8340-34CE-E6A19E948C9A}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.Analytics.PerformanceTrends", "..\Shared\EpicGames.Analytics.PerformanceTrends\EpicGames.Analytics.PerformanceTrends.csproj", "{FCCB257F-638B-8161-0207-77E088B00902}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.Analytics.Telemetry", "..\Shared\EpicGames.Analytics.Telemetry\EpicGames.Analytics.Telemetry.csproj", "{277117C4-0725-0D37-C883-94566840D04F}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -63,6 +68,18 @@ Global
 		{75C595CC-83BA-4FFD-ABCD-17B2343D1061}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{75C595CC-83BA-4FFD-ABCD-17B2343D1061}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{75C595CC-83BA-4FFD-ABCD-17B2343D1061}.Release|Any CPU.Build.0 = Release|Any CPU
+		{42EAA191-17A6-8340-34CE-E6A19E948C9A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{42EAA191-17A6-8340-34CE-E6A19E948C9A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{42EAA191-17A6-8340-34CE-E6A19E948C9A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{42EAA191-17A6-8340-34CE-E6A19E948C9A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FCCB257F-638B-8161-0207-77E088B00902}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FCCB257F-638B-8161-0207-77E088B00902}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FCCB257F-638B-8161-0207-77E088B00902}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FCCB257F-638B-8161-0207-77E088B00902}.Release|Any CPU.Build.0 = Release|Any CPU
+		{277117C4-0725-0D37-C883-94566840D04F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{277117C4-0725-0D37-C883-94566840D04F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{277117C4-0725-0D37-C883-94566840D04F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{277117C4-0725-0D37-C883-94566840D04F}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
+using EpicGames.Analytics.PerformanceTrends;
 using EpicGames.Horde;
 using Microsoft.Extensions.DependencyInjection;
 using PerfSummaries;
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 
@@ -21,7 +22,8 @@ namespace PerfReportTool
 		private const string DefaultAppId = "Horde";
 		private const int DefaultAppVersion = 1;
 		private const string DefaultAppEnvironment = "Dev";
-		private const string EventName = "State.Performance.Debug";
+		private const string EventName = "State.Performance";
+		private const string DefaultSummaryTableName = "default";
 		private static ServiceProvider _serviceProvider = null;
 		private static IHordeClient _hordeClient = null;
 		private static HordeHttpClient _hordeHttpClient = null;
@@ -42,6 +44,7 @@ namespace PerfReportTool
 
 						if (defaultServer == null)
 						{
+							Console.WriteLine("Unable to construct HttpClient due to invalid default server.");
 							return null;
 						}
 
@@ -96,11 +99,43 @@ namespace PerfReportTool
 				_queuedRequests.Clear();
 			}
 
-			Task.WhenAll(tasks).GetAwaiter().GetResult();
+			try
+			{
+				Task.WhenAll(tasks).GetAwaiter().GetResult();
+			}
+			catch
+			{
+				Console.WriteLine("A task falted while awaiting all queued telemetry tasks.");
+			}
+
+			int succeeded = 0;
+			int failed = 0;
+
+			foreach (Task task in tasks)
+			{
+				if (task.IsCompletedSuccessfully)
+				{
+					succeeded++;
+				}
+				else if (task.IsFaulted || task.IsCanceled)
+				{
+					failed++;
+
+					if(task.Exception != null)
+					{
+						foreach(Exception ex in task.Exception.Flatten().InnerExceptions)
+						{
+							Console.WriteLine("Nested task exception: {0}", ex);
+						}
+					}
+				}
+			}
+
+			Console.WriteLine("Telemetry flush complete. Succeeded: {0}, Failed: {1}", succeeded, failed);
 		}
 
 		/// <summary>
-		/// Releases underyling singletons for the Telemetry helper.
+		/// Releases underlying singletons for the Telemetry helper.
 		/// </summary>
 		internal static void Dispose()
 		{
@@ -120,15 +155,18 @@ namespace PerfReportTool
 			}
 		}
 
+		#region -- SumamryTableRowData --
+
 		/// <summary>
-		/// Posts a row data's SummaryTableMetric to the Horde event stream, asynchronously.
+		/// Posts a rowData data's SummaryTableMetric to the Horde event stream, asynchronously.
 		/// </summary>
-		/// <param name="rowData">The row data to post.</param>
+		/// <param name="rowData">The rowData data to post.</param>
 		/// <returns>True if telemetry was emitted successfully, false otherwise.</returns>
 		internal async static Task<bool> PostSummaryTableMetricEventAsync(SummaryTableRowData rowData)
 		{
 			if (HordeClient == null)
 			{
+				Console.WriteLine("Skipping emission of rowData due to invalid HttpClient.");
 				return false;
 			}
 
@@ -144,14 +182,188 @@ namespace PerfReportTool
 				return false;
 			}
 
-			if (telemetryPayload == null)
+			return await EmitPayloadsAsync([telemetryPayload]);
+		}
+
+		/// <summary>
+		/// Enqueues a task to posts a rowData data's SummaryTableMetric to the Horde event stream.
+		/// </summary>
+		/// <param name="rowData">The rowData data to post.</param>
+		/// <returns>A readonly list containing the queued tasks.</returns>
+		internal static IReadOnlyList<Task<bool>> EnqueuePostSummaryTableMetricEvent(SummaryTableRowData rowData)
+		{
+			if (HordeClient == null)
+			{
+				Console.WriteLine("Skipping emission of rowData due to invalid HttpClient.");
+				return _queuedRequests;
+			}
+
+			lock (_lock)
+			{
+				_queuedRequests.Add(PostSummaryTableMetricEventAsync(rowData));
+			}
+
+			return _queuedRequests;
+		}
+
+		/// <summary>
+		/// Posts a rowData data's SummaryTableMetric to the Horde event stream.
+		/// </summary>
+		/// <param name="rowData">The rowData data to post.</param>
+		/// <returns>True if telemetry was emitted successfully, false otherwise.</returns>
+		internal static bool PostSummaryTableMetricEvent(SummaryTableRowData rowData)
+		{
+			if (HordeClient == null)
+			{
+				Console.WriteLine("Skipping emission of rowData due to invalid HttpClient.");
+				return false;
+			}
+
+			Hashtable telemetryPayload = null;
+
+			try
+			{
+				telemetryPayload = CreatePayload(rowData);
+			}
+			catch (InvalidOperationException ex)
+			{
+				Console.WriteLine("Skipping emission of rowData due to invalid payload construction. Exception: {0}", ex.Message);
+				return false;
+			}
+
+			return EmitPayloadsAsync([telemetryPayload]).GetAwaiter().GetResult();
+		}
+
+		private static Hashtable CreatePayload(SummaryTableRowData rowData)
+		{
+			Dictionary<string, dynamic> jsonDict = rowData.ToJsonDict(false, false);
+			string metadataMetricKey = SummaryTableElement.Type.CsvMetadata.ToString();
+			dynamic metadataMetric;
+
+			string summaryTableMetricKey = SummaryTableElement.Type.SummaryTableMetric.ToString();
+			dynamic summaryTableMetric;
+
+			if (!jsonDict.TryGetValue(summaryTableMetricKey, out summaryTableMetric))
+			{
+				return null;
+			}
+
+			if (summaryTableMetric == null)
+			{
+				return null;
+			}
+
+			if (!jsonDict.TryGetValue(metadataMetricKey, out metadataMetric))
+			{
+				return null;
+			}
+
+			if (metadataMetric == null)
+			{
+				return null;
+			}
+
+			// Create resulting payload
+			// - Coalesce the metric data into the telemetry payload
+			// - Filter the telemetry payload of everything except the minimal metadata schema
+			// - Coalesce the summary items into the telemetry payload
+			// - Annotate the event as a global payload
+			Hashtable telemetryPayload = [];
+
+			CoalesceDictionary(metadataMetric, telemetryPayload);
+
+			telemetryPayload = StandardTelemetryMetadata.CreateFilteredHashtable(telemetryPayload);
+
+			CoalesceDictionary(summaryTableMetric, telemetryPayload);
+
+			telemetryPayload["EventName"] = $"{EventName}.Global";
+			telemetryPayload = StandardTelemetryMetadata.SanitizeHashtable(telemetryPayload);
+			return telemetryPayload;
+		}
+
+		private static void CoalesceDictionary(dynamic summaryTableEntry, Hashtable telemetryPayload)
+		{
+			// Coalesce summary table metric values into telemetry payload via IDictionary || IDictionary<string,TValue> interfaces.
+			if (summaryTableEntry is IDictionary)
+			{
+				foreach (dynamic kvp in summaryTableEntry)
+				{
+					telemetryPayload[kvp.Key] = kvp.Value;
+				}
+			}
+			else if (summaryTableEntry is IDictionary<string, object> stringKeyGenericDict)
+			{
+				foreach (KeyValuePair<string, object> kvp in stringKeyGenericDict)
+				{
+					telemetryPayload[kvp.Key] = kvp.Value;
+				}
+			}
+			else
+			{
+				throw new InvalidOperationException("SummaryTable entry must be a dictionary or Dictionary<string, object>.");
+			}
+		}
+
+		#endregion -- SummaryTableRowData --
+
+		#region -- SummaryTable --
+
+		/// <summary>
+		/// Enqueues a task to posts an entire summary table to the Horde event stream.
+		/// </summary>
+		/// <param name="summaryTableName">The name of the table.</param>
+		/// <param name="tableData">The table to post as an event.</param>
+		/// <param name="isCollated">If the table represents collated data or not.</param>
+		/// <returns>A readonly list containing the queued tasks.</returns>
+		internal static IReadOnlyList<Task<bool>> EnqueuePostSummaryTableMetricEvent(string summaryTableName, SummaryTable tableData, bool isCollated)
+		{
+			if (String.IsNullOrEmpty(summaryTableName))
+			{
+				summaryTableName = DefaultSummaryTableName;
+			}
+
+			IList<Hashtable> emissionPayloads = new List<Hashtable>(16);
+
+			foreach (IEnumerable<KeyValuePair<SummaryTableColumn, dynamic>> rowData in tableData.EnumerateTableDataByRow())
+			{
+				Hashtable telemetryPayload = [];
+
+				foreach (KeyValuePair<SummaryTableColumn, dynamic> cell in rowData)
+				{
+					SummaryTableColumn col = cell.Key;
+					dynamic val = cell.Value;
+
+					telemetryPayload[col.name] = val;
+				}
+
+				telemetryPayload["EventName"] = $"{EventName}.{summaryTableName}";
+				telemetryPayload["Collated"] = isCollated;
+
+				emissionPayloads.Add(telemetryPayload);
+			}
+
+			lock (_lock)
+			{
+				_queuedRequests.Add(EmitPayloadsAsync(emissionPayloads.ToArray()));
+			}
+
+			return _queuedRequests;
+		}
+
+		#endregion -- SummaryTable
+
+		#region -- Payload Emission --
+
+		private static async Task<bool> EmitPayloadsAsync(Hashtable[] telemetryPayloads)
+		{
+			if (telemetryPayloads == null || telemetryPayloads.Length == 0)
 			{
 				return false;
 			}
 
 			try
 			{
-				using HttpResponseMessage response = await HordeHttpClient.PostTelemetryAsync(DefaultAppId, DefaultAppVersion, DefaultAppEnvironment, [telemetryPayload]);
+				using HttpResponseMessage response = await HordeHttpClient.PostTelemetryAsync(DefaultAppId, DefaultAppVersion, DefaultAppEnvironment, telemetryPayloads);
 
 				if (response == null)
 				{
@@ -168,104 +380,6 @@ namespace PerfReportTool
 			}
 		}
 
-		/// <summary>
-		/// Enqueues a task to posts a row data's SummaryTableMetric to the Horde event stream.
-		/// </summary>
-		/// <param name="rowData">The row data to post.</param>
-		/// <returns>A readonly list containing the queued tasks.</returns>
-		internal static IReadOnlyList<Task<bool>> EnqueuePostSummaryTableMetricEvent(SummaryTableRowData rowData)
-		{
-			lock (_lock)
-			{
-				_queuedRequests.Add(PostSummaryTableMetricEventAsync(rowData));
-			}
-
-			return _queuedRequests;
-		}
-
-		/// <summary>
-		/// Posts a row data's SummaryTableMetric to the Horde event stream.
-		/// </summary>
-		/// <param name="rowData">The row data to post.</param>
-		/// <returns>True if telemetry was emitted successfully, false otherwise.</returns>
-		internal static bool PostSummaryTableMetricEvent(SummaryTableRowData rowData)
-		{
-			if (HordeClient == null)
-			{
-				return false;
-			}
-
-			Hashtable telemetryPayload = null;
-
-			try
-			{
-				telemetryPayload = CreatePayload(rowData);
-			}
-			catch (InvalidOperationException ex)
-			{
-				Console.WriteLine("Skipping emission of rowData due to invalid payload construction. Exception: {0}", ex.Message);
-				return false;
-			}
-
-			if (telemetryPayload == null)
-			{
-				return false;
-			}
-
-			try
-			{
-				using HttpResponseMessage response = HordeHttpClient.PostTelemetryAsync(DefaultAppId, DefaultAppVersion, DefaultAppEnvironment, [telemetryPayload]).GetAwaiter().GetResult();
-				bool isSuccessStatusCode = response.IsSuccessStatusCode;
-				return isSuccessStatusCode;
-			}
-			catch (Exception ex)
-			{
-				Console.WriteLine("Encountered an exception while posting event. Exception: {0}", ex.Message);
-				return false;
-			}
-		}
-
-		private static Hashtable CreatePayload(SummaryTableRowData rowData)
-		{
-			Dictionary<string, dynamic> jsonDict = rowData.ToJsonDict(false, false);
-			string summaryTableMetricKey = SummaryTableElement.Type.SummaryTableMetric.ToString();
-			dynamic summaryTableMetric;
-
-			if (!jsonDict.TryGetValue(summaryTableMetricKey, out summaryTableMetric))
-			{
-				return null;
-			}
-
-			if (summaryTableMetric == null)
-			{
-				return null;
-			}
-
-			Hashtable telemetryPayload = [];
-			telemetryPayload["EventName"] = EventName;
-
-			// Coalesce summary table metric values into telemetry payload via IDictionary || IDictionary<string,TValue> interfaces.
-			if (summaryTableMetric is IDictionary)
-			{
-				foreach (dynamic kvp in summaryTableMetric)
-				{
-					telemetryPayload[kvp.Key] = kvp.Value;
-				}
-			}
-
-			else if (summaryTableMetric is IDictionary<string, object> stringKeyGenericDict)
-			{
-				foreach (KeyValuePair<string, object> kvp in stringKeyGenericDict)
-				{
-					telemetryPayload[kvp.Key] = kvp.Value;
-				}
-			}
-			else
-			{
-				throw new InvalidOperationException("SummaryTableMetric must be a dictionary or Dictionary<string, object>.");
-			}
-
-			return telemetryPayload;
-		}
+		#endregion -- Payload Emission --
 	}
 }

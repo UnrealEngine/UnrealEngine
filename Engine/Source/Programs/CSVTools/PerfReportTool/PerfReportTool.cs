@@ -17,20 +17,21 @@ using PerfSummaries;
 using CSVTools;
 
 using System.Text.Json;
+using EpicGames.Analytics.PerformanceTrends;
 
 namespace PerfReportTool
 {
-    class Version
-    {
+	class Version
+	{
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.264.0";
+		private static string VersionString = "4.265.0";
 
-        public static string Get() { return VersionString; }
-    };
+		public static string Get() { return VersionString; }
+	};
 
 	class HashHelper
 	{
-		public static string StringToHashStr(string strIn, int maxCharsOut=-1)
+		public static string StringToHashStr(string strIn, int maxCharsOut = -1)
 		{
 			HashAlgorithm algorithm = SHA256.Create();
 			StringBuilder sb = new StringBuilder();
@@ -69,7 +70,7 @@ namespace PerfReportTool
 			}
 			if (HitCount > 0 || MissCount > 0)
 			{
-				Console.WriteLine("  Hit percentage  : " + ((float)HitCount * 100.0f / ((float)MissCount+(float)HitCount)).ToString("0.0") + "%");
+				Console.WriteLine("  Hit percentage  : " + ((float)HitCount * 100.0f / ((float)MissCount + (float)HitCount)).ToString("0.0") + "%");
 			}
 		}
 	};
@@ -114,7 +115,7 @@ namespace PerfReportTool
 			"  -embeddedGraphUrlRoot : The url to fetch the graph from if -useEmbeddedGraphUrl is specified. CsvToSvg graph args are provided as get params\n" +
 			"Deprecated performance args:\n" +
 			"  -csvToSvgProcesses : Use separate processes for csvToSVG instead of threads (slower)\n" +
-            "  -embedGraphCommandline : if -csvToSvgProcesses is specified, embeds the commandline for debugging purposes\n" +
+			"  -embedGraphCommandline : if -csvToSvgProcesses is specified, embeds the commandline for debugging purposes\n" +
 			"  -noBatchedGraphs : disable batched/multithreaded graph generation (use with -csvToSvgProcesses. Default is enabled)\n" +
 			"\n" +
 			"Options to truncate or filter source data:\n" +
@@ -151,7 +152,7 @@ namespace PerfReportTool
 			"  -spreadsheetfriendly: outputs a single quote before non-numeric entries in summary tables\n" +
 			"  -noSummaryMinMax: don't make min/max columns for each stat in a condensed summary\n" +
 			"  -reverseTable [0|1]: Reverses the order of summary tables (set 0 to force off)\n" +
-			"  -sortTrailingDigitsAsNumeric : detects trailing digits and pads them when sorting summary table\n"+
+			"  -sortTrailingDigitsAsNumeric : detects trailing digits and pads them when sorting summary table\n" +
 			"  -scrollableTable [0|1]: makes the summary table scrollable, with frozen first rows and columns (set 0 to force off)\n" +
 			"  -colorizeTable <off|budget|auto>: selects the table colorization mode. If omitted, uses the default in the summary\n" +
 			"     xml table if set.\n" +
@@ -181,14 +182,14 @@ namespace PerfReportTool
 			"  -collatedDateVisibility <hide|newest|oldest> : sets visibility of dates in collated summary tables (default=newest)\n" +
 			"  -columnSortMode <default|sortByMax|sortByAvg|wildCardSortByMax|wildCardSortByAvg> : sorting mode for columns\n" +
 			"  -summaryTableJsData : embeds javascript row and column data in the <script> section to help with interop\n" +
-            "  -derivedStatVerboseErrors : output verbose errors for derived stat expressions\n" +
+			"  -derivedStatVerboseErrors : output verbose errors for derived stat expressions\n" +
 
 			"Diff rows\n" +
 			"  -addDiffRows : adds diff rows after the first two rows\n" +
 			"  -sortColumnsByDiff : sorts columns by the max of its diff scores (use with -addDiffRows).\n" +
 			"      Notes: Diff score corresponds to the value of a column's diff row; the sign is reversed if LowIsBad\n" +
 			"             Stats are sorted by prefixes first, e.g GPU/\n" +
-			"  -columnDiffDisplayThreshold <value> : if specified, hides columns with max diff value below this threshold\n"+
+			"  -columnDiffDisplayThreshold <value> : if specified, hides columns with max diff value below this threshold\n" +
 			"  -diffRowsAlternating 0|1. If enabled, every other column has a diff. Otherwise diffs are only generated for pairs\n" +
 			"  -showOnlyDiffRows: If enabled, non-diff rows are hidden. Common text fields are combined.\n" +
 			"\n" +
@@ -198,9 +199,9 @@ namespace PerfReportTool
 			"Regression Column Filtering\n" +
 			"  -onlyShowRegressedColumns : enables regression filtering. Only shows columns where the most recent row group\n" +
 			"    (see -regressionJoinRowsByName) is outside the given stddiv threshold from the mean of the previous rows.\n" +
-			"  -regressionJoinRowsByName <statName> : a stat name to join rows by for aggregation. (default: no aggregation)\n"+
-			"  -regressionStdDevThreshold <n> (default = 2) : the stddiv threshold for filtering \n"+
-			"  -regressionOutlierStdDevThreshold <n> (default = 4) : stddiv threshold for outliers (these are ignored)\n"+
+			"  -regressionJoinRowsByName <statName> : a stat name to join rows by for aggregation. (default: no aggregation)\n" +
+			"  -regressionStdDevThreshold <n> (default = 2) : the stddiv threshold for filtering \n" +
+			"  -regressionOutlierStdDevThreshold <n> (default = 4) : stddiv threshold for outliers (these are ignored)\n" +
 			"\n" +
 			"Json serialization:\n" +
 			"  -summaryTableToJson <path> : path (usually a json filename) to write summary table row data to\n" +
@@ -211,7 +212,10 @@ namespace PerfReportTool
 			"  -summaryTableToJsonFileStream : use a file stream to write Json. Experimental but can avoid OOMs\n" +
 			"  -summaryTableToJsonNoIndent : don't indent json output files\n" +
 			"  -jsonToPrcs <json filename> : write PRCs. PRC files will be written to -summaryTableCache folder\n" +
-			"  -summaryTableToJsonTelemetry : publish the json summary as a telemetry event. Requries -summaryTableToJson.\n" +
+			"Telemetry Emission:\n" +
+			"  -summaryTableDataToTelemetry : publish the summary table as a telemetry event.\n" +
+			"  -summaryTableDataToTelemetryVerbose : publish the verbose form of every row data (without summary table filter).\n" +
+			"     Will also emit summary table data.\n" +
 			"\n" +
 			"Performance args for bulk mode:\n" +
 			"  -precacheCount <n> : number of CSV files to precache in the lookahead cache (0 for no precache)\n" +
@@ -352,7 +356,7 @@ namespace PerfReportTool
 					bBulkMode = true;
 					bSummaryTableCacheOnlyMode = true;
 				}
-				else if (metadataProxyName.Length > 0 || explicitMetadata.Length> 0)
+				else if (metadataProxyName.Length > 0 || explicitMetadata.Length > 0)
 				{
 					string proxyMetadata = "";
 
@@ -374,11 +378,11 @@ namespace PerfReportTool
 					proxyMetadata += explicitMetadata;
 
 					// Process each key=value pair, later entries will override previous ones
-					Dictionary<string,string> metaDict = new Dictionary<string,string>();
+					Dictionary<string, string> metaDict = new Dictionary<string, string>();
 					if (proxyMetadata.Length > 0)
 					{
 						// This allows flexibility on the commandline, can use commas or semicolons (and spaces since they are mapped to semicolons in GetArg)
-						string[] entries = proxyMetadata.Split(',',';');
+						string[] entries = proxyMetadata.Split(',', ';');
 						foreach (string entry in entries)
 						{
 							string[] data = entry.Split("=");
@@ -448,23 +452,18 @@ namespace PerfReportTool
 			// If we're outputting row data to json, create the dict
 			SummaryTableDataJsonWriteHelper summaryTableJsonHelper = null;
 			string summaryJsonOutPath = GetArg("summaryTableToJson", null);
-			bool summaryTableJsonTelemetry = GetBoolArg("summaryTableToJsonTelemetry");
 
-			if(summaryTableJsonTelemetry && summaryJsonOutPath == null)
-			{
-				Console.WriteLine("-summaryTableToJsonTelemetry was specified, but not -summaryTableToJson. No telemetry will be emitted as json generation is a requirement.");
-				summaryTableJsonTelemetry = false;
-			}
+			bool summaryTableDataToTelemetryVerbose = GetBoolArg("summaryTableDataToTelemetryVerbose");
+			bool summaryTableDataToTelemetry = GetBoolArg("summaryTableDataToTelemetry") || summaryTableDataToTelemetryVerbose;
 
 			if (summaryJsonOutPath != null)
 			{
-				summaryTableJsonHelper = new SummaryTableDataJsonWriteHelper(summaryJsonOutPath, 
-					GetBoolArg("summaryTableToJsonSeparateFiles"), 
-					GetBoolArg("summaryTableToJsonMetadataOnly"), 
+				summaryTableJsonHelper = new SummaryTableDataJsonWriteHelper(summaryJsonOutPath,
+					GetBoolArg("summaryTableToJsonSeparateFiles"),
+					GetBoolArg("summaryTableToJsonMetadataOnly"),
 					GetBoolArg("summaryTableToJsonWriteAllElementData"),
 					!GetBoolArg("summaryTableToJsonNoIndent"));
 			}
-
 
 			SummaryTableCacheStats summaryTableCacheStats = new SummaryTableCacheStats();
 
@@ -730,14 +729,15 @@ namespace PerfReportTool
 								{
 
 									summaryTableJsonHelper.AddRowData(rowData);
-
-									// Emit telemetry if enabled
-									if(summaryTableJsonTelemetry)
-									{
-										Telemetry.EnqueuePostSummaryTableMetricEvent(rowData);
-									}
 								}
 							}
+
+							// Emit telemetry if enabled
+							if (summaryTableDataToTelemetryVerbose)
+							{
+								Telemetry.EnqueuePostSummaryTableMetricEvent(rowData);
+							}
+
 							perfLog.LogTiming("  AddRowData");
 						}
 					}
@@ -766,14 +766,14 @@ namespace PerfReportTool
 				summaryTableJsonHelper.WriteToJson(GetBoolArg("summaryTableToJsonFileStream"));
 				perfLog.LogTiming("WriteSummaryDataJson");
 
-				if (summaryTableJsonTelemetry)
-				{
-					Telemetry.Flush();
-					Telemetry.Dispose();
-				}
-
 				if (GetBoolArg("summaryTableToJsonFastMode"))
 				{
+					if (summaryTableDataToTelemetry)
+					{
+						Telemetry.Flush();
+						Telemetry.Dispose();
+					}
+
 					perfLog.LogTotalTiming();
 					return;
 				}
@@ -798,13 +798,13 @@ namespace PerfReportTool
 				bool bCollateTableOnly = GetBoolArg("collateTableOnly");
 
 				bCollateTable |= bCollateTableOnly;
-				string collatedTableFilename = summaryTableFilename + ( bCollateTableOnly ? "" : "_Collated" );
+				string collatedTableFilename = summaryTableFilename + (bCollateTableOnly ? "" : "_Collated");
 
 				bool bSpreadsheetFriendlyStrings = GetBoolArg("spreadsheetFriendly");
 				string weightByColumnName = GetArg("weightByColumn", null);
 
 				string customSummaryTableRowSort = GetArg("customTableSort", null);
-				string summaryTableName = GetArg("summaryTable",null);
+				string summaryTableName = GetArg("summaryTable", null);
 				SummaryTableInfo tableInfo = GetTableInfo(summaryTableName, customSummaryTableFilter, customSummaryTableRowSort);
 				if (!bCollateTableOnly)
 				{
@@ -819,7 +819,7 @@ namespace PerfReportTool
 				string condensedSummaryTableName = GetArg("condensedSummaryTable", null);
 				if (GetBoolArg("emailSummary") || GetBoolArg("emailTable") || condensedSummaryTableName != null)
 				{
-					if (condensedSummaryTableName == null )
+					if (condensedSummaryTableName == null)
 					{
 						condensedSummaryTableName = "condensed";
 					}
@@ -827,6 +827,12 @@ namespace PerfReportTool
 					WriteSummaryTableReport(outputDir, summaryTableFilename + "_Email", summaryTable, tableInfo, true, false, bSpreadsheetFriendlyStrings, weightByColumnName);
 				}
 				perfLog.LogTiming("WriteSummaryTable");
+			}
+
+			if (summaryTableDataToTelemetry)
+			{
+				Telemetry.Flush();
+				Telemetry.Dispose();
 			}
 
 			if (summaryTableCacheDir != null)
@@ -842,7 +848,7 @@ namespace PerfReportTool
 			SummaryTableInfo tableInfo;
 
 			// Use the default summary table name if one isn't provided, unless we're making a custom table			
-			if (summaryTableName == null && customSummaryTableFilterString == null )
+			if (summaryTableName == null && customSummaryTableFilterString == null)
 			{
 				summaryTableName = "default";
 			}
@@ -858,7 +864,7 @@ namespace PerfReportTool
 			if (customSummaryTableFilterString != null)
 			{
 				tableInfo.columnFilterList = customSummaryTableFilterString.Split(',').ToList();
-				
+
 				// If we're doing a custom sort but don't have a provided row sort (or preset summary table), set a default
 				if (summaryTableName == null && customSummaryTableRowSortString == null)
 				{
@@ -911,7 +917,7 @@ namespace PerfReportTool
 			// If -colorizeTable isn't specified then we use the default from the xml.
 			// If -colorizeTable isn't specified and it's not set in the summary table xml it uses the default set in the class initializer.
 			TableColorizeMode colorizeMode = tableInfo.tableColorizeMode;
-			if ( GetBoolArg("autoColorizeTable")) // Legacy support for the -autoColorizeTable arg
+			if (GetBoolArg("autoColorizeTable")) // Legacy support for the -autoColorizeTable arg
 			{
 				colorizeMode = TableColorizeMode.Auto;
 			}
@@ -958,21 +964,40 @@ namespace PerfReportTool
 				filteredTable.SetColumnFormatInfo(reportXML.columnFormatInfoList);
 
 				filteredTable.WriteToHTML(
-					filenameWithoutExtension + ".html", 
-					VersionString, 
-					bSpreadsheetFriendlyStrings, 
-					tableInfo.sectionBoundaries, 
+					filenameWithoutExtension + ".html",
+					VersionString,
+					bSpreadsheetFriendlyStrings,
+					tableInfo.sectionBoundaries,
 					bScrollableTable,
-					colorizeMode, 
-					addMinMaxColumns, 
+					colorizeMode,
+					addMinMaxColumns,
 					tableInfo.hideStatPrefix,
-					GetIntArg("maxSummaryTableStringLength", Int32.MaxValue), 
-					weightByColumnName, 
+					GetIntArg("maxSummaryTableStringLength", Int32.MaxValue),
+					weightByColumnName,
 					summaryTitle,
 					bCollated ? bTransposeCollatedSummaryTable : bTransposeFullSummaryTable,
 					tableInfo.summaryTableStyle,
 					GetBoolArg("summaryTableJsData")
 				);
+			}
+
+			bool summaryTableDataToTelemetry = GetBoolArg("summaryTableDataToTelemetry") || GetBoolArg("summaryTableDataToTelemetryVerbose");
+
+			// Emit telemetry if enabled
+			if (summaryTableDataToTelemetry)
+			{
+				// Reconstitute the table to include our standard metadata columns for each bundle of data.
+				SummaryTable reconstitutedTable = table.SortAndFilter(tableInfo.columnFilterList.Union(StandardTelemetryMetadata.StandardMetadataKeys).ToList(), tableInfo.rowSortList, bReverseTable, weightByColumnName, additionalColumnFilters, bSortTrailingDigitsAsNumeric, tableColumnSortMode);
+
+				if (bCollated)
+				{
+					StringCollationVisibility stringCollationVisibility = GetEnumArg("collatedStringVisibility", tableInfo.stringCollationVisibility);
+					DateCollationVisibility dateCollationVisibility = GetEnumArg("collatedDateVisibility", tableInfo.dateCollationVisibility);
+					reconstitutedTable = reconstitutedTable.CollateSortedTable(tableInfo.rowSortList, addMinMaxColumns, stringCollationVisibility, dateCollationVisibility);
+				}
+
+				string summaryTableName = GetArg("summaryTable", null);
+				Telemetry.EnqueuePostSummaryTableMetricEvent(summaryTableName, reconstitutedTable, bCollated);
 			}
 		}
 
@@ -1699,12 +1724,12 @@ namespace PerfReportTool
 					{
 						htmlFile.WriteLine("<h4>" + currentCategory + " Graphs</h4>");
 					}
-					
+
 					foreach (CsvSvgInfo csvSvgInfo in csvSvgInfoList)
 					{
 						string svgTitle = csvSvgInfo.Graph.title;
 						// TODO: Check if this graph belongs in this section.
-						htmlFile.WriteLine("<li><a href='#" + StripSpaces(svgTitle) + "' onclick='setSectionExpandedById(\""+ StripSpaces(svgTitle) + "\", true)'>" + svgTitle + "</a></li>");
+						htmlFile.WriteLine("<li><a href='#" + StripSpaces(svgTitle) + "' onclick='setSectionExpandedById(\"" + StripSpaces(svgTitle) + "\", true)'>" + svgTitle + "</a></li>");
 					}
 
 					htmlFile.WriteLine("</ul>");
@@ -1776,7 +1801,7 @@ namespace PerfReportTool
 					{
 						throw new Exception("Unsupported graph output format.");
 					}
-					
+
 					htmlSection.WriteToFile(htmlFile);
 				}
 
@@ -1878,7 +1903,7 @@ namespace PerfReportTool
 		}
 
 		enum CsvToSvgArgFormat
-		{ 
+		{
 			CommandLine,
 			Url
 		}
@@ -2016,7 +2041,7 @@ namespace PerfReportTool
 			AddConditionalArg("endEvent", graphSettings.endEvent.isSet, graphSettings.endEvent.value);
 			AddConditionalArg("endEventOffset", graphSettings.endEventOffset.isSet, graphSettings.endEventOffset.value);
 
-			List<string> statList = CsvStats.SplitStringListWithBracketGroups(graphSettings.statString.value,',');
+			List<string> statList = CsvStats.SplitStringListWithBracketGroups(graphSettings.statString.value, ',');
 
 			string argString = string.Empty;
 			if (argFormat == CsvToSvgArgFormat.Url)
@@ -2032,7 +2057,7 @@ namespace PerfReportTool
 				// Exclude csvs from the args as that is a separate argument that the caller must setup.
 				// Any multi-value args need to be delimited with a semi-colon.
 				// Derived csv stat definitions can include equals, so encode it
-				args["stats"] = String.Join(";", statList).Replace("=", "%3D"); 
+				args["stats"] = String.Join(";", statList).Replace("=", "%3D");
 				AddConditionalArg("showevents", showEvents.Length > 0, FormatStringList(showEvents, " "));
 				AddConditionalArg("highlightEventRegions", highlightEventRegions.Length > 0, FormatStringList(highlightEventRegions, ","));
 
@@ -2070,7 +2095,7 @@ namespace PerfReportTool
 			graphParams.title = graph.title;
 
 			GraphSettings graphSettings = graph.settings;
-			graphParams.statNames.AddRange(CsvStats.SplitStringListWithBracketGroups(graphSettings.statString.value,','));
+			graphParams.statNames.AddRange(CsvStats.SplitStringListWithBracketGroups(graphSettings.statString.value, ','));
 			graphParams.lineThickness = (float)(graphSettings.thickness.value * thicknessMultiplier);
 			graphParams.smooth = graphSettings.smooth.value && !GetBoolArg("nosmooth");
 			if (graphParams.smooth)
@@ -2153,7 +2178,7 @@ namespace PerfReportTool
 				if (graphSettings.startEventOffset.isSet)
 				{
 					graphParams.startEventOffset = graphSettings.startEventOffset.value;
-				}					
+				}
 			}
 
 			if (graphSettings.endEvent.isSet)
@@ -2244,7 +2269,7 @@ namespace PerfReportTool
 					binary = binary.Replace("\\perfreporttool\\", "\\CsvToSVG\\", StringComparison.InvariantCultureIgnoreCase);
 				}
 			}
-			else 
+			else
 			{
 				throw new NotImplementedException("-CsvToSvgProcesses is deprecated and only supported on Windows");
 			}
@@ -2358,7 +2383,7 @@ namespace PerfReportTool
 			{
 				Directory.CreateDirectory(prcOutputDir);
 			}
-			Console.WriteLine("Reading "+jsonFilename);
+			Console.WriteLine("Reading " + jsonFilename);
 			string jsonText = File.ReadAllText(jsonFilename);
 
 			Console.WriteLine("Parsing json");
@@ -2406,7 +2431,7 @@ namespace PerfReportTool
 
 				case JsonValueKind.Array:
 					List<dynamic> ArrayValue = new List<dynamic>();
-					foreach( JsonElement element in jsonElement.EnumerateArray())
+					foreach (JsonElement element in jsonElement.EnumerateArray())
 					{
 						ArrayValue.Add(GetJsonValue(element));
 					}
@@ -2414,7 +2439,7 @@ namespace PerfReportTool
 
 				case JsonValueKind.Object:
 					Dictionary<string, dynamic> DictValue = new Dictionary<string, dynamic>();
-					foreach ( JsonProperty property in jsonElement.EnumerateObject() )
+					foreach (JsonProperty property in jsonElement.EnumerateObject())
 					{
 						DictValue[property.Name] = GetJsonValue(property.Value);
 					}

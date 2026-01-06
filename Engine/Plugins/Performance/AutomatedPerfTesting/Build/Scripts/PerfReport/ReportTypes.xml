@@ -125,6 +125,10 @@
 			<filter>Platform,DeviceProfile,scalabilitylevel,Report,mapsequencecomboname,cameracut,Horde Job,TargetFPS,MVP*,Hitches/Min,HitchTimePercent,FrameTime*,GamethreadTime*,Renderthreadtime*,RHIThreadTime*,GPUTime*,MemoryFreeMB Min,PhysicalUsedMB Max,DynamicResolution*,RHI/Drawcalls*,Basic/TicksQueued*,Total Time*,Csv File,buildversion,config,playlistid,framecount*,syncloads</filter>
 		</summaryTable>
 
+		<summaryTable name="keystats" rowSort="buildversion,Platform">
+			<filter>Platform,MVP*,Hitches/Min,HitchTimePercent,GamethreadTime*,DynamicResolution*,Renderthreadtime*,GPUTime*,PhysicalUsedMB Max</filter>
+		</summaryTable>
+
 		<summaryTable name="staticcamera" rowSort="buildversion,Platform,mapname,cameraname,deviceprofile,scalabilitylevel,TargetFPS">
 			<filter>Platform,DeviceProfile,mapname,cameraname,scalabilitylevel,Report,Horde Job,TargetFPS,MVP*,Hitches/Min,HitchTimePercent,FrameTime*,GamethreadTime*,Renderthreadtime*,RHIThreadTime*,GPUTime*,MemoryFreeMB Min,PhysicalUsedMB Max,DynamicResolution*,RHI/Drawcalls*,Basic/TicksQueued*,Total Time*,Csv File,buildversion,config,playlistid,framecount*,syncloads</filter>
 		</summaryTable>
