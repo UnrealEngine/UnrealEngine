@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+
 #include "VerseVM/VVMRational.h"
+
 #include "Templates/TypeHash.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMIntInline.h"
@@ -15,6 +17,41 @@ namespace Verse
 
 DEFINE_DERIVED_VCPPCLASSINFO(VRational);
 TGlobalTrivialEmergentTypePtr<&VRational::StaticCppClassInfo> VRational::GlobalTrivialEmergentType;
+
+VRational::VRational(FAllocationContext Context, VInt InNumerator, VInt InDenominator)
+	: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
+{
+	checkSlow(!InDenominator.IsZero());
+
+	VInt NewNumerator = InNumerator;
+	VInt NewDenominator = InDenominator;
+
+	// Reduce
+	{
+		VInt A = InNumerator;
+		VInt B = InDenominator;
+
+		while (!B.IsZero())
+		{
+			VInt Remainder = VInt::Mod(Context, A, B);
+			A = B;
+			B = Remainder;
+		}
+
+		NewNumerator = VInt::Div(Context, InNumerator, A);
+		NewDenominator = VInt::Div(Context, InDenominator, A);
+	}
+
+	// Normalize
+	if (NewDenominator.IsNegative())
+	{
+		NewNumerator = VInt::Neg(Context, NewNumerator);
+		NewDenominator = VInt::Neg(Context, NewDenominator);
+	}
+
+	Numerator.Set(Context, NewNumerator);
+	Denominator.Set(Context, NewDenominator);
+}
 
 VRational& VRational::Add(FAllocationContext Context, VRational& Lhs, VRational& Rhs)
 {
@@ -71,20 +108,12 @@ VRational& VRational::Neg(FAllocationContext Context, VRational& N)
 
 bool VRational::Eq(FAllocationContext Context, VRational& Lhs, VRational& Rhs)
 {
-	Lhs.Reduce(Context);
-	Lhs.NormalizeSigns(Context);
-	Rhs.Reduce(Context);
-	Rhs.NormalizeSigns(Context);
-
 	return VInt::Eq(Context, Lhs.Numerator.Get(), Rhs.Numerator.Get())
 		&& VInt::Eq(Context, Lhs.Denominator.Get(), Rhs.Denominator.Get());
 }
 
 bool VRational::Eq(FAllocationContext Context, VRational& Lhs, VInt Rhs)
 {
-	Lhs.Reduce(Context);
-	Lhs.NormalizeSigns(Context);
-
 	return Lhs.Denominator.Get() == VInt(1)
 		&& VInt::Eq(Context, Lhs.Numerator.Get(), Rhs);
 }
@@ -163,44 +192,6 @@ VInt VRational::Ceil(FAllocationContext Context) const
 	return IntQuotient;
 }
 
-void VRational::Reduce(FAllocationContext Context)
-{
-	if (bIsReduced)
-	{
-		return;
-	}
-
-	VInt A = Numerator.Get();
-	VInt B = Denominator.Get();
-	while (!B.IsZero())
-	{
-		VInt Remainder = VInt::Mod(Context, A, B);
-		A = B;
-		B = Remainder;
-	}
-
-	VInt NewNumerator = VInt::Div(Context, Numerator.Get(), A);
-	VInt NewDenominator = VInt::Div(Context, Denominator.Get(), A);
-
-	Numerator.Set(Context, NewNumerator);
-	Denominator.Set(Context, NewDenominator);
-	bIsReduced = true;
-}
-
-void VRational::NormalizeSigns(FAllocationContext Context)
-{
-	VInt Denom = Denominator.Get();
-	if (Denom.IsNegative())
-	{
-		// The denominator is < 0, so we need to normalize the signs
-		VInt NewNumerator = VInt::Neg(Context, Numerator.Get());
-		VInt NewDenominator = VInt::Neg(Context, Denom);
-
-		Numerator.Set(Context, NewNumerator);
-		Denominator.Set(Context, NewDenominator);
-	}
-}
-
 template <typename TVisitor>
 void VRational::VisitReferencesImpl(TVisitor& Visitor)
 {
@@ -233,15 +224,6 @@ ECompares VRational::EqualImpl(FAllocationContext Context, VCell* Other, const T
 
 uint32 VRational::GetTypeHashImpl()
 {
-	if (!bIsReduced)
-	{
-		// TLS lookup to reduce rationals before hashing
-		// FRunningContextPromise PromiseContext;
-		FRunningContext Context((FRunningContextPromise()));
-		Reduce(Context);
-		NormalizeSigns(Context);
-	}
-
 	const uint32 NumeratorHash = GetTypeHash(Numerator.Get());
 	return Denominator.Get() == VInt(1)
 			 ? NumeratorHash
@@ -250,9 +232,6 @@ uint32 VRational::GetTypeHashImpl()
 
 void VRational::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
-	Reduce(Context);
-	NormalizeSigns(Context);
-
 	Numerator.Get().AppendDecimalToString(Builder, Context);
 	if (!Numerator.Get().IsZero() && Denominator.Get() != VInt(1))
 	{

@@ -36,9 +36,6 @@ bool VIntType::SubsumesImpl(FAllocationContext Context, VValue Value)
 	}
 	else if (VRational* Rational = Value.DynamicCast<VRational>())
 	{
-		Rational->Reduce(Context);
-		Rational->NormalizeSigns(Context);
-
 		if (Rational->Denominator.Get() == VInt(1))
 		{
 			return SubsumesInt(Rational->Numerator.Get());

@@ -39,10 +39,7 @@ struct VRational : VHeapValue
 	COREUOBJECT_API VInt Floor(FAllocationContext Context) const;
 	COREUOBJECT_API VInt Ceil(FAllocationContext Context) const;
 
-	COREUOBJECT_API void Reduce(FAllocationContext Context);
-	COREUOBJECT_API void NormalizeSigns(FAllocationContext Context);
 	bool IsZero() const { return Numerator.Get().IsZero(); }
-	bool IsReduced() const { return bIsReduced; }
 
 	static VRational& New(FAllocationContext Context, VInt InNumerator, VInt InDenominator)
 	{
@@ -59,16 +56,7 @@ struct VRational : VHeapValue
 	COREUOBJECT_API void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
-	VRational(FAllocationContext Context, VInt InNumerator, VInt InDenominator)
-		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
-		, bIsReduced(false)
-	{
-		checkSlow(!InDenominator.IsZero());
-		Numerator.Set(Context, InNumerator);
-		Denominator.Set(Context, InDenominator);
-	}
-
-	bool bIsReduced;
+	COREUOBJECT_API VRational(FAllocationContext Context, VInt InNumerator, VInt InDenominator);
 };
 
 } // namespace Verse
