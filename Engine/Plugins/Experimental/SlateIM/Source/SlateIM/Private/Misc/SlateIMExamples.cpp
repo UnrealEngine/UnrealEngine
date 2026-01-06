@@ -400,6 +400,14 @@ void FSlateIMTestWidget::DrawBasics()
 			SlateIM::AddMenuButton(TEXT("SubMenu Item 3"), TEXT("Menu Item Tool Tip 3"));
 			SlateIM::AddMenuButton(TEXT("SubMenu Item 4"), TEXT("Menu Item Tool Tip 4"));
 			SlateIM::EndSubMenu();
+			SlateIM::AddMenuButton(TEXT("Menu Item 5"), TEXT("A Menu Item between 2 SubMenus"));
+			SlateIM::AddMenuButton(TEXT("Menu Item 6"), TEXT("A Menu Item between 2 SubMenus"));
+			SlateIM::BeginSubMenu(TEXT("Sub Menu 2"));
+			SlateIM::AddMenuButton(TEXT("SubMenu2 Item 1"), TEXT("Menu Item Tool Tip 1"));
+			SlateIM::AddMenuButton(TEXT("SubMenu2 Item 2"), TEXT("Menu Item Tool Tip 2"));
+			SlateIM::AddMenuButton(TEXT("SubMenu2 Item 3"), TEXT("Menu Item Tool Tip 3"));
+			SlateIM::AddMenuButton(TEXT("SubMenu2 Item 4"), TEXT("Menu Item Tool Tip 4"));
+			SlateIM::EndSubMenu();
 			SlateIM::EndContextMenuAnchor();
 		}
 

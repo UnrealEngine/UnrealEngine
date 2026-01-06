@@ -85,13 +85,16 @@ namespace SlateIM
 	void BeginSubMenu(const FStringView& SubMenuText)
 	{
 		TSharedPtr<SImContextMenuAnchor> Anchor = FSlateIMManager::Get().GetCurrentMenuRoot();
-		checkf(Anchor, TEXT("Cannot add menu items without a current active menu anchor"));
+		checkf(Anchor, TEXT("Cannot begin a submenu without a current active menu anchor"));
 
 		Anchor->BeginSubMenu(SubMenuText);
 	}
 
 	void EndSubMenu()
 	{
+		TSharedPtr<SImContextMenuAnchor> Anchor = FSlateIMManager::Get().GetCurrentMenuRoot();
+		checkf(Anchor, TEXT("Cannot end a submenu without a current active menu anchor"));
 
+		Anchor->EndSubMenu();
 	}
 }
