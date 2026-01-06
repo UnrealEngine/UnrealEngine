@@ -41,7 +41,7 @@ namespace UE::UniversalMaterialSchemaHandler::Private
 	)
 	{
 		const FString PrimPath = UsdUtils::GetPrototypePrimPath(Prim).GetString();
-		const FString NodeName{FPaths::GetCleanFilename(Value.TextureFilePath)};
+		const FString NodeName{FPaths::GetBaseFilename(Value.TextureFilePath)};
 
 		UInterchangeTexture2DNode* Node = GetExistingNode<UInterchangeTexture2DNode>(NodeContainer, NodeUid);
 		if (!Node)

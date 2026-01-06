@@ -46,7 +46,7 @@ namespace UE::LuxLightSchemaHandler::Private
 		UInterchangeTexture2DNode* Node = GetExistingNode<UInterchangeTexture2DNode>(NodeContainer, NodeUid);
 		if (!Node)
 		{
-			const FString NodeName{FPaths::GetCleanFilename(TextureFilePath)};
+			const FString NodeName{FPaths::GetBaseFilename(TextureFilePath)};
 			Node = NewObject<UInterchangeTexture2DNode>(&NodeContainer);
 			NodeContainer.SetupNode(Node, NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 		}
