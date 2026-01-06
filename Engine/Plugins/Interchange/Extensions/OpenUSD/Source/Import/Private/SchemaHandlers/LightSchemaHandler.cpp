@@ -231,28 +231,19 @@ namespace UE::LuxLightSchemaHandler::Private
 					CastLightNode->SetCustomInnerConeAngle(InnerConeAngle);
 					CastLightNode->SetCustomOuterConeAngle(OuterConeAngle);
 				}
-
-				if (bIntensityAuthored)
-				{
-					Intensity = UsdToUnreal::ConvertLuxShapingAPIIntensityAttr(Intensity, Exposure, Radius, ConeAngle, ConeSoftness, StageInfo);
-					CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Lumens);
-					CastLightNode->SetCustomIntensity(Intensity);
-				}
 			}
-			else
-			{
-				UInterchangePointLightNode* CastLightNode = Cast<UInterchangePointLightNode>(LightNode);
-				if (!ensure(CastLightNode))
-				{
-					return;
-				}
 
-				if (bIntensityAuthored)
-				{
-					Intensity = UsdToUnreal::ConvertSphereLightIntensityAttr(Intensity, Exposure, Radius, StageInfo);
-					CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Lumens);
-					CastLightNode->SetCustomIntensity(Intensity);
-				}
+			UInterchangePointLightNode* CastLightNode = Cast<UInterchangePointLightNode>(LightNode);
+			if (!ensure(CastLightNode))
+			{
+				return;
+			}
+
+			if (bIntensityAuthored)
+			{
+				Intensity = UsdToUnreal::ConvertLightIntensityAttr(Intensity, Exposure);
+				CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Nits);
+				CastLightNode->SetCustomIntensity(Intensity);
 			}
 		}
 		else if (Prim.IsA(TEXT("RectLight")) || Prim.IsA(TEXT("DiskLight")))
@@ -286,8 +277,8 @@ namespace UE::LuxLightSchemaHandler::Private
 
 				if (bIntensityAuthored)
 				{
-					Intensity = UsdToUnreal::ConvertRectLightIntensityAttr(Intensity, Exposure, Width, Height, StageInfo);
-					CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Lumens);
+					Intensity = UsdToUnreal::ConvertLightIntensityAttr(Intensity, Exposure);
+					CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Nits);
 					CastLightNode->SetCustomIntensity(Intensity);
 				}
 			}
@@ -304,8 +295,8 @@ namespace UE::LuxLightSchemaHandler::Private
 
 				if (bIntensityAuthored)
 				{
-					Intensity = UsdToUnreal::ConvertDiskLightIntensityAttr(Intensity, Exposure, Radius, StageInfo);
-					CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Lumens);
+					Intensity = UsdToUnreal::ConvertLightIntensityAttr(Intensity, Exposure);
+					CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Nits);
 					CastLightNode->SetCustomIntensity(Intensity);
 				}
 			}

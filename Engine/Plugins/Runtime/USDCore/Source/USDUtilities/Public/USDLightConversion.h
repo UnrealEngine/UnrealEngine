@@ -100,7 +100,6 @@ namespace UsdToUnreal
 
 	// These are separately exposed so that they can be reused when reading data into MovieScene tracks.
 	// The other attribute conversions are mostly trivial like a single call to UsdToUnreal::ConvertDistance.
-	// Intensity return values are always in Lumen
 	USDUTILITIES_API float ConvertLightIntensityAttr(float UsdIntensity, float UsdExposure);
 	USDUTILITIES_API float ConvertDistantLightIntensityAttr(float UsdIntensity, float UsdExposure);
 	USDUTILITIES_API float ConvertRectLightIntensityAttr(
@@ -190,9 +189,7 @@ namespace UnrealToUsd
 
 namespace UsdUtils
 {
-	// As far as we can tell in Aug 2021, the best approximation for a standard in USD light units is to
-	// use Nits all the time. This doesn't make a lot of sense in some cases but here we try our best to convert to Nits
-	float ConvertIntensityToNits(float Intensity, float Steradians, float AreaInSqMeters, ELightUnits SourceUnits);
+	USDUTILITIES_API float ConvertIntensityToNits(float Intensity, float Steradians, float AreaInSqMeters, ELightUnits SourceUnits);
 }
 
 #endif	  // #if USE_USD_SDK

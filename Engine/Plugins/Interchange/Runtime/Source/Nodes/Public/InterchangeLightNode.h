@@ -17,6 +17,7 @@ enum class EInterchangeLightUnits : uint8
 	Candelas,
 	Lumens,
 	EV,
+	Nits,
 };
 
 // Mirrors ESkyLightSourceType

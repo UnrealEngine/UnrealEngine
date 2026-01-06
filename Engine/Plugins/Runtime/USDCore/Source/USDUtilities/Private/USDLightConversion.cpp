@@ -143,8 +143,8 @@ bool UsdToUnreal::ConvertRectLight(const pxr::UsdPrim& Prim, URectLightComponent
 
 	LightComponent.SourceWidth = UsdToUnreal::ConvertDistance(StageInfo, UsdWidth);
 	LightComponent.SourceHeight = UsdToUnreal::ConvertDistance(StageInfo, UsdHeight);
-	LightComponent.Intensity = UsdToUnreal::ConvertRectLightIntensityAttr(UsdIntensity, UsdExposure, UsdWidth, UsdHeight, StageInfo);
-	LightComponent.IntensityUnits = ELightUnits::Lumens;
+	LightComponent.Intensity = UsdToUnreal::ConvertLightIntensityAttr(UsdIntensity, UsdExposure);
+	LightComponent.IntensityUnits = ELightUnits::Nits;
 
 	return true;
 }
@@ -167,8 +167,8 @@ bool UsdToUnreal::ConvertDiskLight(const pxr::UsdPrim& Prim, URectLightComponent
 
 	LightComponent.SourceWidth = UsdToUnreal::ConvertDistance(StageInfo, UsdRadius) * 2.f;
 	LightComponent.SourceHeight = LightComponent.SourceWidth;
-	LightComponent.Intensity = UsdToUnreal::ConvertDiskLightIntensityAttr(UsdIntensity, UsdExposure, UsdRadius, StageInfo);
-	LightComponent.IntensityUnits = ELightUnits::Lumens;
+	LightComponent.Intensity = UsdToUnreal::ConvertLightIntensityAttr(UsdIntensity, UsdExposure);
+	LightComponent.IntensityUnits = ELightUnits::Nits;
 
 	return true;
 }
@@ -189,29 +189,8 @@ bool UsdToUnreal::ConvertSphereLight(const pxr::UsdPrim& Prim, UPointLightCompon
 	const float UsdExposure = UsdUtils::GetUsdValue<float>(SphereLight.GetExposureAttr(), UsdTimeCode);
 	const float UsdRadius = UsdUtils::GetUsdValue<float>(SphereLight.GetRadiusAttr(), UsdTimeCode);
 
-	if (pxr::UsdLuxShapingAPI ShapingAPI{Prim})
-	{
-		const float UsdConeAngle = UsdUtils::GetUsdValue<float>(ShapingAPI.GetShapingConeAngleAttr(), UsdTimeCode);
-		const float UsdConeSoftness = UsdUtils::GetUsdValue<float>(ShapingAPI.GetShapingConeSoftnessAttr(), UsdTimeCode);
-
-		float InnerConeAngle = 0.0f;
-		const float OuterConeAngle = UsdToUnreal::ConvertConeAngleSoftnessAttr(UsdConeAngle, UsdConeSoftness, InnerConeAngle);
-
-		LightComponent.Intensity = UsdToUnreal::ConvertLuxShapingAPIIntensityAttr(
-			UsdIntensity,
-			UsdExposure,
-			UsdRadius,
-			UsdConeAngle,
-			UsdConeSoftness,
-			StageInfo
-		);
-	}
-	else
-	{
-		LightComponent.Intensity = UsdToUnreal::ConvertSphereLightIntensityAttr(UsdIntensity, UsdExposure, UsdRadius, StageInfo);
-	}
-
-	LightComponent.IntensityUnits = ELightUnits::Lumens;
+	LightComponent.Intensity = UsdToUnreal::ConvertLightIntensityAttr(UsdIntensity, UsdExposure);
+	LightComponent.IntensityUnits = ELightUnits::Nits;
 	LightComponent.SourceRadius = UsdToUnreal::ConvertDistance(StageInfo, UsdRadius);
 
 	return true;
@@ -839,6 +818,8 @@ float UsdUtils::ConvertIntensityToNits(float Intensity, float Steradians, float 
 		case ELightUnits::EV:
 			// Nit = luminance (cd/m2)
 			return EV100ToLuminance(Intensity);
+		case ELightUnits::Nits:
+			return Intensity;
 		case ELightUnits::Unitless:
 			// Nit = ( unitless / 625 ) / area = candela / area
 			// https://docs.unrealengine.com/en-US/Engine/Rendering/LightingAndShadows/PhysicalLightUnits/index.html#point,spot,andrectlights
