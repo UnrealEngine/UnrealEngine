@@ -363,7 +363,7 @@ void FAnimNextOffsetRootBoneTask::Execute(UE::UAF::FEvaluationVM& VM) const
 
 	Keyframe->Get()->Pose.LocalTransforms[UE::UAF::FReferencePose::RootBoneIndex] = TargetBoneTransform;
 
-#if ENABLE_VISUAL_LOG
+#if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 	if (CVarAnimNodeOffsetRootBoneDebug.GetValueOnAnyThread() && FVisualLogger::IsRecording())
 	{
 		static const TCHAR* LogName = TEXT("OffsetRootBone");
