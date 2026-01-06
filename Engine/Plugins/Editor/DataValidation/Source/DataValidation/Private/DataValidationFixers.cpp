@@ -74,9 +74,9 @@ auto CollectDirtyPackagesDuring(TSet<UPackage*>& OutPackagesMarkedDirty, F&& Lam
 {
 	FDelegateHandle PackageModificationListenerHandle = UPackage::PackageMarkedDirtyEvent.AddLambda(
 		// Lambda capture safety: This lambda is removed from the delegate before PackagesMarkedDirty goes out of scope.
-		[&OutPackagesMarkedDirty](UPackage* Package, bool bIsDirty)
+		[&OutPackagesMarkedDirty](UPackage* Package, bool bWasDirty)
 		{
-			if (bIsDirty)
+			if (Package)
 			{
 				OutPackagesMarkedDirty.Add(Package);
 			}
