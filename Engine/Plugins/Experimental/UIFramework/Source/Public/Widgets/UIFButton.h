@@ -12,6 +12,7 @@
 
 struct FUIFrameworkWidgetId;
 enum class ECommonInputType : uint8;
+class UInputAction;
 
 /**
  *
@@ -32,6 +33,8 @@ public:
 	{
 		return Slot;
 	}
+
+	UE_API void SetTriggeringInputAction(TSoftObjectPtr<UInputAction> InputAction);
 
 	UE_API virtual void AuthorityForEachChildren(const TFunctionRef<void(UUIFrameworkWidget*)>& Func) override;
 	UE_API virtual void AuthorityRemoveChild(UUIFrameworkWidget* Widget) override;
@@ -68,6 +71,12 @@ private:
 	UFUNCTION()
 	UE_API void OnRep_Slot();
 
+	UFUNCTION()
+	UE_API void OnRep_TriggeringInputAction();
+
+	void LoadInputAction();
+	void HandleInputActionLoaded();
+
 public:
 	FUIFrameworkClickEvent OnClick;
 
@@ -80,6 +89,11 @@ private:
 	FUIFrameworkSimpleSlot Slot;
 
 	bool bIsHighlighted = false;
+
+	TSharedPtr<FStreamableHandle> AsyncLoadInputActionHandle;
+
+	UPROPERTY(ReplicatedUsing = OnRep_TriggeringInputAction)
+	TSoftObjectPtr<UInputAction> TriggeringInputAction;
 };
 
 #undef UE_API

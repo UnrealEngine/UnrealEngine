@@ -4,9 +4,18 @@
 
 #include "SUIFrameworkButtonWidget.h"
 
+#include "CommonActivatableWidget.h"
+#include "CommonUITypes.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
+#include "EnhancedActionKeyMapping.h"
+#include "EnhancedInputSubsystems.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GameFramework/PlayerController.h"
+#include "Input/CommonUIActionRouterBase.h"
+#include "Input/CommonUIInputTypes.h"
+#include "TimerManager.h"
+#include "UIFWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UIFrameworkButtonWidget)
@@ -46,6 +55,8 @@ TSharedRef<SWidget> UUIFrameworkButtonWidget::RebuildWidget()
 		.IsFocusable(GetIsFocusable())
 		.AllowDragDrop(bAllowDragDrop);
 
+	OnClicked.AddUniqueDynamic(this, &UUIFrameworkButtonWidget::HandleButtonClicked);
+
 	if (GetChildrenCount() > 0)
 	{
 		Cast<UButtonSlot>(GetContentSlot())->BuildSlot(MyButton.ToSharedRef());
@@ -60,9 +71,21 @@ TSharedRef<SWidget> UUIFrameworkButtonWidget::RebuildWidget()
 	return UIFButton.ToSharedRef();
 }
 
+void UUIFrameworkButtonWidget::OnWidgetRebuilt()
+{
+	Super::OnWidgetRebuilt();
+	if (UWorld* World = GetWorld())
+	{
+		FTimerManager& TimerManager = World->GetTimerManager();
+		TimerManager.SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &UUIFrameworkButtonWidget::BindTriggeringInputActionToClick));
+	}
+}
+
 void UUIFrameworkButtonWidget::ReleaseSlateResources(bool bReleaseChildren)
 {
 	Super::ReleaseSlateResources(bReleaseChildren);
+
+	UnbindTriggeringInputActionToClick();
 	UIFButton.Reset();
 
 	if (InputPreProcessor)
@@ -72,6 +95,108 @@ void UUIFrameworkButtonWidget::ReleaseSlateResources(bool bReleaseChildren)
 	}
 
 	InputPreProcessor.Reset();
+}
+
+void UUIFrameworkButtonWidget::HandleButtonClicked()
+{
+	OnTriggered.Broadcast();
+	ExecuteTriggeredInput();
+}
+
+void UUIFrameworkButtonWidget::ExecuteTriggeredInput()
+{
+	// Fire all the bound input action events
+	if (TriggeringInputAction)
+	{
+		if (APlayerController* PlayerController = GetOwningPlayer())
+		{
+			if (ULocalPlayer* LocalPlayer = PlayerController->GetLocalPlayer())
+			{
+				if (UEnhancedInputLocalPlayerSubsystem* EnhancedInputLocalPlayerSubsystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+				{
+					if (const UEnhancedPlayerInput* const PlayerInput = EnhancedInputLocalPlayerSubsystem->GetPlayerInput())
+					{
+						// Confirm that this input action is active before injecting it
+						if (PlayerInput->FindActionInstanceData(TriggeringInputAction.Get()))
+						{
+							FInputActionValue RawValue = FInputActionValue(true);
+							CommonUI::InjectEnhancedInputForAction(LocalPlayer, TriggeringInputAction.Get(), RawValue);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+void UUIFrameworkButtonWidget::BindTriggeringInputActionToClick()
+{
+	if (!TriggeringInputAction)
+	{
+		return;
+	}
+
+	if (!TriggeringBindingHandle.IsValid())
+	{
+		if (APlayerController* PlayerController = GetOwningPlayer())
+		{
+			TSharedPtr<SWidget> CurWidget = GetCachedWidget();
+			ULocalPlayer* LocalPlayer = PlayerController->GetLocalPlayer();
+
+			if (!LocalPlayer || !CurWidget)
+			{
+				return;
+			}
+
+			// Register a UI Action Binding for the input action so that it can be triggered in Menu mode
+			if (const UCommonActivatableWidget* ActivatableWidget = UCommonUIActionRouterBase::FindOwningActivatable(CurWidget, LocalPlayer))
+			{
+				if (UCommonUIActionRouterBase* ActionRouter = UCommonUIActionRouterBase::Get(*ActivatableWidget))
+				{
+					FBindUIActionArgs BindArgs(TriggeringInputAction.Get(), false, FSimpleDelegate::CreateUObject(this, &UUIFrameworkButtonWidget::HandleButtonClicked));
+					BindArgs.bConsumeInput = false;
+					TriggeringBindingHandle = ActionRouter->RegisterUIActionBinding(*this, BindArgs);
+				}
+			}
+		}
+	}
+}
+
+APlayerController* UUIFrameworkButtonWidget::GetOwningPlayer() const
+{
+	if (APlayerController* PlayerController = Super::GetOwningPlayer())
+	{
+		return PlayerController;
+	}
+	else if (UUIFrameworkWidget* FrameworkWidget = Cast<UUIFrameworkWidget>(GetOuter()))
+	{
+		return FrameworkWidget->GetPlayerController();
+	}
+
+	return nullptr;
+}
+
+void UUIFrameworkButtonWidget::UnbindTriggeringInputActionToClick()
+{
+	if (TriggeringBindingHandle.IsValid())
+	{
+		TriggeringBindingHandle.Unregister();
+	}
+}
+
+void UUIFrameworkButtonWidget::SetTriggeringEnhancedInputAction(UInputAction* InInputAction)
+{
+	if (TriggeringInputAction != InInputAction)
+	{
+		UnbindTriggeringInputActionToClick();
+
+		TriggeringInputAction = InInputAction;
+
+		if (!IsDesignTime())
+		{
+			BindTriggeringInputActionToClick();
+		}
+	}
 }
 
 FReply UUIFrameworkButtonWidget::SlateHandleTouchLongPress(const FPointerEvent& PointerEvent)

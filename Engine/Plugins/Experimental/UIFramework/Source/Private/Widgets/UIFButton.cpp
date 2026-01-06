@@ -9,6 +9,7 @@
 #include "CommonInputSubsystem.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
+#include "Engine/AssetManager.h"
 #include "Misc/RedirectCollector.h"
 #include "Net/UnrealNetwork.h"
 
@@ -35,6 +36,7 @@ void UUIFrameworkButton::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	FDoRepLifetimeParams Params;
 	Params.bIsPushBased = true;
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, Slot, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, TriggeringInputAction, Params);
 }
 
 void UUIFrameworkButton::SetContent(FUIFrameworkSimpleSlot InEntry)
@@ -85,11 +87,12 @@ void UUIFrameworkButton::LocalOnUMGWidgetCreated()
 {
 	Super::LocalOnUMGWidgetCreated();
 	UUIFrameworkButtonWidget* Button = CastChecked<UUIFrameworkButtonWidget>(LocalGetUMGWidget());
-	Button->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleClick);
+	Button->OnTriggered.AddUniqueDynamic(this, &ThisClass::HandleClick);
 	Button->OnHovered.AddUniqueDynamic(this, &ThisClass::HandleHover);
 	Button->OnUnhovered.AddUniqueDynamic(this, &ThisClass::HandleUnhover);
 	Button->OnTouchLongPress.BindUObject(this, &ThisClass::HandleHighlight);
 	Button->OnTouchEnded.BindUObject(this, &ThisClass::HandleUnhighlight);
+	LoadInputAction();
 }
 
 void UUIFrameworkButton::LocalAddChild(FUIFrameworkWidgetId ChildId)
@@ -118,6 +121,59 @@ void UUIFrameworkButton::LocalAddChild(FUIFrameworkWidgetId ChildId)
 		UE_LOG(LogUIFramework, Verbose, TEXT("The widget '%" INT64_FMT "' was not found in the Button Slots."), ChildId.GetKey());
 		Super::LocalAddChild(ChildId);
 	}
+}
+
+void UUIFrameworkButton::SetTriggeringInputAction(TSoftObjectPtr<UInputAction> InputAction)
+{
+	if (InputAction != TriggeringInputAction)
+	{
+		TriggeringInputAction = InputAction;
+		MARK_PROPERTY_DIRTY_FROM_NAME(ThisClass, TriggeringInputAction, this);
+	}
+}
+
+void UUIFrameworkButton::OnRep_TriggeringInputAction()
+{
+	LoadInputAction();
+}
+
+void UUIFrameworkButton::HandleInputActionLoaded()
+{
+#if !UE_SERVER
+	if (UUIFrameworkButtonWidget* Button = Cast<UUIFrameworkButtonWidget>(LocalGetUMGWidget()))
+	{
+		Button->SetTriggeringEnhancedInputAction(TriggeringInputAction.Get());
+	}
+	AsyncLoadInputActionHandle.Reset();
+#endif
+}
+
+void UUIFrameworkButton::LoadInputAction()
+{
+#if !UE_SERVER
+	if (AsyncLoadInputActionHandle.IsValid())
+	{
+		AsyncLoadInputActionHandle->CancelHandle();
+	}
+	AsyncLoadInputActionHandle.Reset();
+
+	if (!TriggeringInputAction.IsNull())
+	{
+		if (TriggeringInputAction.IsValid())
+		{
+			HandleInputActionLoaded();
+		}
+		else
+		{
+			FStreamableDelegate Delegate = FStreamableDelegate::CreateUObject(this, &UUIFrameworkButton::HandleInputActionLoaded);
+			AsyncLoadInputActionHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(TriggeringInputAction.ToSoftObjectPath(), Delegate);
+		}
+	}
+	else
+	{
+		HandleInputActionLoaded();
+	}
+#endif
 }
 
 void UUIFrameworkButton::HandleClick()

@@ -9,10 +9,12 @@ public class UIFramework : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"CommonUI",
 				"Core",
 				"CoreUObject",
 				"DeveloperSettings",
 				"Engine",
+				"EnhancedInput",
 				"FieldNotification",
 				"LocalizableMessage",
 				"ModelViewViewModel",
@@ -32,7 +34,7 @@ public class UIFramework : ModuleRules
 			{
 				"NetCore",
 				"CommonInput",
-				"CommonUI",
+				"GameplayTags",
 			}
 		);
 
