@@ -2165,7 +2165,8 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 								{
 									if (WeakConstraint.IsValid())
 									{
-										FString ParentStr; WeakConstraint->GetLabel().Split(TEXT("."), &ParentStr, nullptr);
+										constexpr TCHAR ParentChildDelimiter[] = TEXT("|");
+										FString ParentStr; WeakConstraint->GetLabel().Split(ParentChildDelimiter, &ParentStr, nullptr);
 										if (!ParentStr.IsEmpty())
 										{
 											return ParentStr;
