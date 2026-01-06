@@ -58,6 +58,7 @@ class UUsdAssetUserData;
 enum class EUsdDrawMode : int32;
 enum class EUsdDuplicateType : uint8;
 enum class EUsdUpAxis : uint8;
+struct FAnalyticsEventAttribute;
 struct FUsdUnrealAssetInfo;
 template<typename UsdObjectType>
 class TUsdStore;
@@ -707,9 +708,8 @@ namespace UsdUtils
 	USDUTILITIES_API bool ClearNonEssentialPrimMetadata(const pxr::UsdPrim& Prim);
 #endif	  // USE_USD_SDK
 
-	/** Collects how many times each schema shows up on the provided stage and send it as an analytics event */
-	UE_DEPRECATED(5.5, "This function has been moved to the USDSchemasModule")
-	USDUTILITIES_API void CollectSchemaAnalytics(const UE::FUsdStage& Stage, const FString& EventName);
+	/** Collects how many times each schema shows up on the provided stage and appends those attributes to the provided OutAttributes */
+	USDUTILITIES_API void CollectSchemaAnalytics(const UE::FUsdStage& Stage, TArray<FAnalyticsEventAttribute>& OutAttributes);
 
 	/** Parses and stores primary Stage metadata key-info pairs in the MetadataMap */
 	USDUTILITIES_API void ReadStageMetaData(UE::FUsdStage Stage, TMap<FString, FString>& OutMetaDataMap);
@@ -719,7 +719,7 @@ namespace UsdUtils
 
 	// Retrieves the equivalent of this prim in the prototype it's referenced from, where applicable
 	USDUTILITIES_API UE::FUsdPrim GetPrototypePrim(const UE::FUsdPrim& Prim);
-	
+
 	// Retrieves the prototype path for the prim
 	USDUTILITIES_API UE::FSdfPath GetPrototypePrimPath(const UE::FUsdPrim& Prim);
 

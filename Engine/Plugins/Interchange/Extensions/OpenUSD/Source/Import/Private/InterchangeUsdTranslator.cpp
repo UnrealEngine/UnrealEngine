@@ -2,6 +2,7 @@
 
 #include "InterchangeUsdTranslator.h"
 
+#include "InterchangeOpenUSDImportModule.h"
 #include "SchemaHandlers/HandlerAccumulatedInfo.h"
 #include "SchemaHandlers/SchemaHandler.h"
 #include "SchemaHandlers/SchemaHandlerRegistry.h"
@@ -29,6 +30,7 @@
 #include "UsdWrappers/UsdTyped.h"
 #include "UsdWrappers/UsdVariantSets.h"
 
+#include "InterchangeAnalyticsHelper.h"
 #include "InterchangeManager.h"
 #include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMeshNode.h"
@@ -44,6 +46,7 @@
 
 #include "MaterialX/MaterialXUtils/MaterialXManager.h"
 
+#include "AnalyticsEventAttribute.h"
 #include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
 #include "MovieSceneSection.h"
@@ -120,6 +123,65 @@ namespace UE::InterchangeUsdTranslator::Private
 		for (TPair<FString, FString>& MetaDataEntry : MetadataMap)
 		{
 			SourceNode->SetExtraInformation(MetaDataEntry.Key, MetaDataEntry.Value);
+		}
+#endif	  // USE_USD_SDK
+	}
+
+	void AddAnalytics(UE::Interchange::FAnalyticsHelper* AnalyticsHelper, UInterchangeUsdContext* Context)
+	{
+#if USE_USD_SDK
+		if (!AnalyticsHelper || !Context)
+		{
+			return;
+		}
+
+		FInterchangeOpenUSDImportModule& OpenUSDModule = FModuleManager::LoadModuleChecked<FInterchangeOpenUSDImportModule>("InterchangeOpenUSDImport"
+		);
+
+		TArray<FAnalyticsEventAttribute> Attributes;
+		Attributes.Emplace(TEXT("NumTotalHandlers"), UE::Interchange::USD::FSchemaHandlerRegistry::RegisteredHandlerEntries.Num());
+		Attributes.Emplace(
+			TEXT("NumCustomHandlers"),
+			UE::Interchange::USD::FSchemaHandlerRegistry::RegisteredHandlerEntries.Num() - OpenUSDModule.GetNumDefaultHandlers()
+		);
+
+		// TODO: Uncomment when the render context changes are submitted
+		// if (UInterchangeUsdTranslatorSettings* UsdSettings = Cast<UInterchangeUsdTranslatorSettings>(TranslatorSettings))
+		// {
+		// 	Attributes.Emplace(TEXT("NumReorderedHandlers"), UsdSettings->CustomHandlerEntries.Num());
+
+		// 	int32 NumCustomRenderContextHandlers = 0;
+		// 	int32 NumDisabledHandlers = 0;
+		// 	for (const FSchemaHandlerEntry& Entry : UsdSettings->CustomHandlerEntries)
+		// 	{
+		// 		if (!Entry.bEnabled)
+		// 		{
+		// 			NumDisabledHandlers += 1;
+		// 		}
+
+		// 		if (Entry.DefaultRenderContexts != Entry.CustomRenderContexts)
+		// 		{
+		// 			NumCustomRenderContextHandlers += 1;
+		// 		}
+		// 	}
+		// 	Attributes.Emplace(TEXT("NumDisabledHandlers"), NumDisabledHandlers);
+		// 	Attributes.Emplace(TEXT("NumCustomRenderContextHandlers"), NumCustomRenderContextHandlers);
+		// }
+
+		// Clear before adding the events because we may be doing multiple translations on the same import while tweaking the
+		// translator settings or etc., and we don't want to pool duplicate attributes onto the same event
+		const static FString BaseEventIdentifier = TEXT("Interchange.Usage.Import.USD");
+		AnalyticsHelper->ClearAnalyticsEventData(BaseEventIdentifier);
+		AnalyticsHelper->AppendThreadSafe(BaseEventIdentifier, Attributes);
+
+		if (UE::FUsdStage Stage = Context->GetUsdStage())
+		{
+			TArray<FAnalyticsEventAttribute> CustomSchemaAttributes;
+			UsdUtils::CollectSchemaAnalytics(Stage, CustomSchemaAttributes);
+
+			const static FString CustomSchemaEventIdentifier = TEXT("Interchange.Usage.USD.CustomSchemaCount");
+			AnalyticsHelper->ClearAnalyticsEventData(CustomSchemaEventIdentifier);
+			AnalyticsHelper->AppendThreadSafe(CustomSchemaEventIdentifier, CustomSchemaAttributes);
 		}
 #endif	  // USE_USD_SDK
 	}
@@ -430,6 +492,8 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 		FTraversalInfo Info;
 		TranslatePrimSubtree(StageToImport.GetPseudoRoot(), Info);
 	}
+
+	AddAnalytics(AnalyticsHelper.Get(), Context);
 
 	return true;
 #else

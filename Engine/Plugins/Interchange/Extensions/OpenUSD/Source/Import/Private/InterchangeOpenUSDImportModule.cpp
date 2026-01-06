@@ -217,4 +217,13 @@ void FInterchangeOpenUSDImportModule::ShutdownModule()
 #endif	  // USE_USD_SDK
 }
 
+int32 FInterchangeOpenUSDImportModule::GetNumDefaultHandlers() const
+{
+#if USE_USD_SDK
+	return RegisteredHandlers.Num();
+#else
+	return 0;
+#endif	  // USE_USD_SDK
+}
+
 IMPLEMENT_MODULE(FInterchangeOpenUSDImportModule, InterchangeOpenUSDImport)

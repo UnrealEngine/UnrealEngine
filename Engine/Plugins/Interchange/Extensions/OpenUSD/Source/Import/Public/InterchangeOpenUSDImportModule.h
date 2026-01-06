@@ -16,6 +16,8 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 
+	int32 GetNumDefaultHandlers() const;
+
 #if USE_USD_SDK
 private:
 	FDelegateHandle PostEngineInitHandle;

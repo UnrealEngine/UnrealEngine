@@ -25,6 +25,7 @@
 #include "UsdWrappers/UsdStage.h"
 #include "UsdWrappers/VtValue.h"
 
+#include "AnalyticsEventAttribute.h"
 #include "Animation/AnimBlueprint.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
@@ -4311,9 +4312,290 @@ bool UsdUtils::ClearNonEssentialPrimMetadata(const pxr::UsdPrim& Prim)
 }
 #endif	  // USE_USD_SDK
 
-// Deprecated
-void UsdUtils::CollectSchemaAnalytics(const UE::FUsdStage& Stage, const FString& EventName)
+void UsdUtils::CollectSchemaAnalytics(const UE::FUsdStage& Stage, TArray<FAnalyticsEventAttribute>& OutAttributes)
 {
+#if USE_USD_SDK
+	if (!Stage)
+	{
+		return;
+	}
+
+	// Last collected at cl 48758811
+	const static TSet<FString> NativeSchemaNames{
+		"AccessibilityAPI",
+		"AssetPreviewsAPI",
+		"Backdrop",
+		"BasisCurves",
+		"BendingWingAPI",
+		"BlendShape",
+		"Camera",
+		"Capsule",
+		"Capsule_1",
+		"ChaosFabricAPI",
+		"ChaosSolverPropertiesAPI",
+		"ClipsAPI",
+		"CloFabricAPI",
+		"CloSolverPropertiesAPI",
+		"ClothRootAPI",
+		"ClothSolverAPI",
+		"CollapsingAPI",
+		"CollectionAPI",
+		"ColorSpaceAPI",
+		"ColorSpaceDefinitionAPI",
+		"Cone",
+		"ConnectableAPI",
+		"ControlRigAPI",
+		"CoordSysAPI",
+		"Cube",
+		"Cylinder",
+		"CylinderLight",
+		"Cylinder_1",
+		"DiskLight",
+		"DistantLight",
+		"DomeLight",
+		"DomeLight_1",
+		"Field3DAsset",
+		"GenerativeProcedural",
+		"GeomModelAPI",
+		"GeomSubset",
+		"GeometryLight",
+		"GroomAPI",
+		"GroomBindingAPI",
+		"HermiteCurves",
+		"HydraGenerativeProceduralAPI",
+		"LightAPI",
+		"LightFilter",
+		"LightListAPI",
+		"ListAPI",
+		"LiveLinkAPI",
+		"LodSubtreeAPI",
+		"Material",
+		"MaterialBindingAPI",
+		"MaterialXConfigAPI",
+		"Mesh",
+		"MeshLightAPI",
+		"ModelAPI",
+		"MotionAPI",
+		"NaniteAssemblyExternalRefAPI",
+		"NaniteAssemblyRootAPI",
+		"NaniteAssemblySkelBindingAPI",
+		"NodeDefAPI",
+		"NodeGraph",
+		"NodeGraphNodeAPI",
+		"NurbsCurves",
+		"NurbsPatch",
+		"OpenVDBAsset",
+		"PhysicsArticulationRootAPI",
+		"PhysicsCollisionAPI",
+		"PhysicsCollisionGroup",
+		"PhysicsDistanceJoint",
+		"PhysicsDriveAPI",
+		"PhysicsFilteredPairsAPI",
+		"PhysicsFixedJoint",
+		"PhysicsJoint",
+		"PhysicsLimitAPI",
+		"PhysicsMassAPI",
+		"PhysicsMaterialAPI",
+		"PhysicsMeshCollisionAPI",
+		"PhysicsPrismaticJoint",
+		"PhysicsRevoluteJoint",
+		"PhysicsRigidBodyAPI",
+		"PhysicsScene",
+		"PhysicsSphericalJoint",
+		"PinAPI",
+		"Plane",
+		"PluginLight",
+		"PluginLightFilter",
+		"PointInstancer",
+		"Points",
+		"PortalLight",
+		"PrimvarsAPI",
+		"RectLight",
+		"RenderPass",
+		"RenderPatternAPI",
+		"RenderProduct",
+		"RenderSettings",
+		"RenderVar",
+		"RiMaterialAPI",
+		"RiSplineAPI",
+		"SceneGraphPrimAPI",
+		"Scope",
+		"SemanticsLabelsAPI",
+		"SewingAPI",
+		"Shader",
+		"ShadowAPI",
+		"ShapingAPI",
+		"SimMeshDataAPI",
+		"SimPatternAPI",
+		"SkelAnimation",
+		"SkelBindingAPI",
+		"SkelRoot",
+		"Skeleton",
+		"SparseVolumeTextureAPI",
+		"SpatialAudio",
+		"Sphere",
+		"SphereLight",
+		"SpringAPI",
+		"StatementsAPI",
+		"SubdivisionAPI",
+		"TackSpringAPI",
+		"TetMesh",
+		"VisibilityAPI",
+		"Volume",
+		"VolumeLightAPI",
+		"Xform",
+		"XformCommonAPI"
+	};
+
+	// clang-format off
+	// "Interesting" here means either something we don't support, or something that would be interesting
+	// to check the usage of, like for our Groom/ControlRig/LiveLink support, or whether the new support
+	// for OpenVDB is used, etc.
+	TMap<FString, int32> InterestingNativeSchemaCounts{
+		{"AssetPreviewsAPI", 0},
+		{"Backdrop", 0},
+		{"BasisCurves", 0},
+		{"Capsule_1", 0},
+		{"ClipsAPI", 0},
+		{"CollapsingAPI", 0},
+		{"CollectionAPI", 0},
+		{"ControlRigAPI", 0},
+		{"CoordSysAPI", 0},
+		{"Cylinder_1", 0},
+		{"CylinderLight", 0},
+		{"Field3DAsset", 0},
+		{"GenerativeProcedural", 0},
+		{"GeometryLight", 0},
+		{"GroomAPI", 0},
+		{"GroomBindingAPI", 0},
+		{"HermiteCurves", 0},
+		{"HydraGenerativeProceduralAPI", 0},
+		{"LightFilter", 0},
+		{"LightListAPI", 0},
+		{"ListAPI", 0},
+		{"LiveLinkAPI", 0},
+		{"LodSubtreeAPI", 0},
+		{"MeshLightAPI", 0},
+		{"MotionAPI", 0},
+		{"NaniteAssemblyExternalRefAPI", 0},
+		{"NaniteAssemblyRootAPI", 0},
+		{"NaniteAssemblySkelBindingAPI", 0},
+		{"NurbsCurves", 0},
+		{"NurbsPatch", 0},
+		{"OpenVDBAsset", 0},
+		{"PhysicsArticulationRootAPI", 0},
+		{"PhysicsCollisionAPI", 0},
+		{"PhysicsCollisionGroup", 0},
+		{"PhysicsDistanceJoint", 0},
+		{"PhysicsDriveAPI", 0},
+		{"PhysicsFilteredPairsAPI", 0},
+		{"PhysicsFixedJoint", 0},
+		{"PhysicsJoint", 0},
+		{"PhysicsLimitAPI", 0},
+		{"PhysicsMassAPI", 0},
+		{"PhysicsMaterialAPI", 0},
+		{"PhysicsMeshCollisionAPI", 0},
+		{"PhysicsPrismaticJoint", 0},
+		{"PhysicsRevoluteJoint", 0},
+		{"PhysicsRigidBodyAPI", 0},
+		{"PhysicsScene", 0},
+		{"PhysicsSphericalJoint", 0},
+		{"PluginLight", 0},
+		{"PluginLightFilter", 0},
+		{"Points", 0},
+		{"PortalLight", 0},
+		{"RenderDenoisePass", 0},
+		{"RenderPass", 0},
+		{"RenderProduct", 0},
+		{"RenderSettings", 0},
+		{"RenderVar", 0},
+		{"RiMaterialAPI", 0},
+		{"RiRenderPassAPI", 0},
+		{"RiSplineAPI", 0},
+		{"SceneGraphPrimAPI", 0},
+		{"ShadowAPI", 0},
+		{"SparseVolumeTextureAPI", 0},
+		{"SpatialAudio", 0},
+		{"StatementsAPI", 0},
+		{"SubdivisionAPI", 0},
+		{"TetMesh", 0},
+		{"VisibilityAPI", 0},
+		{"Volume", 0},
+		{"VolumeLightAPI", 0}
+	};
+	// clang-format on
+
+	TSet<FString> SeenSchemas;
+
+	int32 CustomSchemaCount = 0;
+	{
+		FScopedUsdAllocs Allocs;
+
+		pxr::UsdPrimRange PrimRange{Stage.GetPseudoRoot(), pxr::UsdTraverseInstanceProxies()};
+		for (pxr::UsdPrimRange::iterator PrimRangeIt = ++PrimRange.begin(); PrimRangeIt != PrimRange.end(); ++PrimRangeIt)
+		{
+			// It's perfectly fine to have a typeless prim (e.g. "def 'Cube'")
+			if (PrimRangeIt->HasAuthoredTypeName())
+			{
+				const pxr::TfToken& TypeName = PrimRangeIt->GetTypeName();
+				const FString TypeNameStr = UsdToUnreal::ConvertToken(TypeName);
+
+				if (!TypeNameStr.IsEmpty())
+				{
+					SeenSchemas.Add(TypeNameStr);
+
+					if (int32* InterestingSchemaCount = InterestingNativeSchemaCounts.Find(TypeNameStr))
+					{
+						*InterestingSchemaCount = *InterestingSchemaCount + 1;
+					}
+				}
+			}
+
+			const pxr::UsdPrimTypeInfo& PrimTypeInfo = PrimRangeIt->GetPrimTypeInfo();
+			for (const pxr::TfToken& AppliedSchema : PrimTypeInfo.GetAppliedAPISchemas())
+			{
+				std::pair<pxr::TfToken, pxr::TfToken> Pair = pxr::UsdSchemaRegistry::GetTypeNameAndInstance(AppliedSchema);
+				FString TypeName = UsdToUnreal::ConvertToken(Pair.first);
+
+				// These applied schema names shouldn't ever end up as the empty string... but we don't really want to pop
+				// an ensure or show a warning when analytics fails
+				if (!TypeName.IsEmpty())
+				{
+					SeenSchemas.Add(TypeName);
+
+					if (int32* InterestingSchemaCount = InterestingNativeSchemaCounts.Find(TypeName))
+					{
+						*InterestingSchemaCount = *InterestingSchemaCount + 1;
+					}
+				}
+			}
+		}
+	}
+
+	for (const FString& SchemaName : SeenSchemas)
+	{
+		// We only care about non-native schemas
+		if (!NativeSchemaNames.Contains(SchemaName))
+		{
+			++CustomSchemaCount;
+		}
+	}
+
+	if (CustomSchemaCount > 0)
+	{
+		OutAttributes.Emplace(TEXT("CustomSchemas"), CustomSchemaCount);
+	}
+
+	for (const TPair<FString, int32>& Pair : InterestingNativeSchemaCounts)
+	{
+		const FString& InterestingNativeSchemaName = Pair.Key;
+		int32 Count = Pair.Value;
+		if (Count > 0)
+		{
+			OutAttributes.Emplace(InterestingNativeSchemaName, Count);
+		}
+	}
+#endif	  // USE_USD_SDK
 }
 
 void UsdUtils::ReadStageMetaData(UE::FUsdStage Stage, TMap<FString, FString>& OutMetaDataMap)
