@@ -60,6 +60,7 @@
 namespace UE::ChooserEditor
 {
 
+const FName IChooserTableViewModel::ChooserToolbarName = "ChooserTableToolbar";
 
 FChooserTableViewModel::~FChooserTableViewModel()
 {
@@ -1399,6 +1400,87 @@ bool FChooserTableViewModel::IsColumnSelected(int32 ColumnIndex)
 	return (CurrentSelectionType == ESelectionType::Column && SelectedColumn && SelectedColumn->Column == ColumnIndex);
 }
 
+void FChooserTableViewModel::MakeDebugTargetMenu(UToolMenu* InToolMenu)
+{
+	static FName SectionName = "Select Debug Target";
+	InToolMenu->bSearchable = true;
+
+	InToolMenu->AddMenuEntry(
+		SectionName,
+		FToolMenuEntry::InitMenuEntry(
+			"None",
+			LOCTEXT("None", "None"),
+			LOCTEXT("None Tooltip", "Clear selected debug target"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([this]()
+					{
+						UChooserTable* Chooser = GetRootChooser();
+						Chooser->ResetDebugTarget();
+						if (Chooser->GetEnableDebugTesting())
+						{
+							Chooser->SetEnableDebugTesting(false);
+							Chooser->SetDebugTestValuesValid(false);
+							RefreshAll();
+						}
+					}),
+				FCanExecuteAction()
+			)
+		));
+
+	InToolMenu->AddMenuEntry(
+		SectionName,
+		FToolMenuEntry::InitMenuEntry(
+			"Manual",
+			LOCTEXT("Manual Testing", "Manual Testing"),
+			LOCTEXT("Manual Tooltip", "Test the chooser by manually entering values for each column"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([this]()
+					{
+						UChooserTable* Chooser = GetRootChooser();
+						Chooser->ResetDebugTarget();
+						if (!Chooser->GetEnableDebugTesting())
+						{
+							Chooser->SetEnableDebugTesting(true);
+							Chooser->SetDebugTestValuesValid(true);
+							RefreshAll();
+						}
+					}),
+				FCanExecuteAction()
+			)
+		));
+
+	const UChooserTable* Chooser = GetRootChooser();
+
+	Chooser->IterateRecentContextObjects([this, InToolMenu](const FString& ObjectName)
+		{
+			InToolMenu->AddMenuEntry(
+				SectionName,
+				FToolMenuEntry::InitMenuEntry(
+					FName(ObjectName),
+					FText::FromString(ObjectName),
+					LOCTEXT("Select Object ToolTip", "Select this object as the debug target"),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([this, ObjectName]()
+							{
+								UChooserTable* Chooser = GetRootChooser();
+								Chooser->SetDebugTarget(ObjectName);
+								Chooser->SetDebugTestValuesValid(false);
+								if (!Chooser->GetEnableDebugTesting())
+								{
+									Chooser->SetEnableDebugTesting(true);
+									RefreshAll();
+								}
+							}),
+						FCanExecuteAction()
+					)
+				));
+		}
+	);
+
+}
 
 	
 }

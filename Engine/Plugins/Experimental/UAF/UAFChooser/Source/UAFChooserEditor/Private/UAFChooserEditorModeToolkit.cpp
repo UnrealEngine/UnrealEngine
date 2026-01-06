@@ -38,28 +38,6 @@ FText FUAFChooserEditorModeToolkit::GetBaseToolkitName() const
 	return LOCTEXT("ToolkitName", "UAF Chooser Mode");
 }
 
-void FUAFChooserEditorModeToolkit::ExtendSecondaryModeToolbar(UToolMenu* ToolBar)
-{
-	const FChooserTableEditorCommands& Commands = FChooserTableEditorCommands::Get();
-	
-	FToolMenuInsert InsertAfterAssetSection("Asset", EToolMenuInsertType::After);
-	FToolMenuSection& Section = ToolBar->AddSection("Chooser", TAttribute<FText>(), InsertAfterAssetSection);
-
-	FToolMenuEntry EditChooserSettings = FToolMenuEntry::InitToolBarButton(
-    		Commands.EditChooserSettings,
-    		TAttribute<FText>(),
-    		TAttribute<FText>(),
-    		FSlateIcon("EditorStyle", "FullBlueprintEditor.EditGlobalOptions"));
-	EditChooserSettings.Owner = this;
-	
-	Section.AddEntry(EditChooserSettings);
-	
-	FToolMenuEntry AutoPopulateAll = FToolMenuEntry::InitToolBarButton(Commands.AutoPopulateAll);
-	AutoPopulateAll.Owner = this;
-	
-	Section.AddEntry(AutoPopulateAll);
-}
-
 
 void FUAFChooserEditorModeToolkit::ShutdownUI()
 {

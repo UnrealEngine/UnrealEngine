@@ -53,8 +53,6 @@
 #include "SPositiveActionButton.h"
 #include "SChooserTableWidget.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(ChooserTableEditor)
-
 #define LOCTEXT_NAMESPACE "ChooserEditor"
 
 namespace UE::ChooserEditor
@@ -125,149 +123,11 @@ FName FChooserTableEditor::GetEditorName() const
 	return EditorName;
 }
 
-void FChooserTableEditor::MakeDebugTargetMenu(UToolMenu* InToolMenu) 
-{
-	static FName SectionName = "Select Debug Target";
-	InToolMenu->bSearchable = true;
-		
-	InToolMenu->AddMenuEntry(
-			SectionName,
-			FToolMenuEntry::InitMenuEntry(
-				"None",
-				LOCTEXT("None", "None"),
-				LOCTEXT("None Tooltip", "Clear selected debug target"),
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateLambda([this]()
-					{
-						UChooserTable* Chooser = ViewModel->GetRootChooser();
-						Chooser->ResetDebugTarget();
-						if (Chooser->GetEnableDebugTesting())
-						{
-							Chooser->SetEnableDebugTesting(false);
-							Chooser->SetDebugTestValuesValid(false);
-							ViewModel->RefreshAll();
-						}
-					}),
-					FCanExecuteAction()
-				)
-			));
-	
-	InToolMenu->AddMenuEntry(
-			SectionName,
-			FToolMenuEntry::InitMenuEntry(
-				"Manual",
-				LOCTEXT("Manual Testing", "Manual Testing"),
-				LOCTEXT("Manual Tooltip", "Test the chooser by manually entering values for each column"),
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateLambda([this]()
-					{
-						UChooserTable* Chooser = ViewModel->GetRootChooser();
-						Chooser->ResetDebugTarget();
-						if (!Chooser->GetEnableDebugTesting())
-						{
-							Chooser->SetEnableDebugTesting(true);
-							Chooser->SetDebugTestValuesValid(true);
-							ViewModel->RefreshAll ();
-						}
-					}),
-					FCanExecuteAction()
-				)
-			));
 
-	const UChooserTable* Chooser = ViewModel->GetChooser();
-
-	Chooser->IterateRecentContextObjects([this, InToolMenu](const FString& ObjectName)
-		{
-			InToolMenu->AddMenuEntry(
-						SectionName,
-						FToolMenuEntry::InitMenuEntry(
-							FName(ObjectName),
-							FText::FromString(ObjectName),
-							LOCTEXT("Select Object ToolTip", "Select this object as the debug target"),
-							FSlateIcon(),
-							FUIAction(
-								FExecuteAction::CreateLambda([this, ObjectName]()
-								{
-									UChooserTable* Chooser = ViewModel->GetRootChooser();
-									Chooser->SetDebugTarget(ObjectName);
-									Chooser->SetDebugTestValuesValid(false);
-									if (!Chooser->GetEnableDebugTesting())
-									{
-										Chooser->SetEnableDebugTesting(true);
-										ViewModel->RefreshAll();
-									}
-								}),
-								FCanExecuteAction()
-							)
-						));
-		}
-	);
-
-}
 
 UChooserTable* FChooserTableEditor::GetRootChooser()
 {
 	return ViewModel->GetRootChooser();
-}
-
-void FChooserTableEditor::RegisterToolbar()
-{
-	UToolMenus* ToolMenus = UToolMenus::Get();
-	UToolMenu* ToolBar;
-	FName ParentName;
-	const FName MenuName = GetToolMenuToolbarName(ParentName);
-	if (ToolMenus->IsMenuRegistered(MenuName))
-	{
-		ToolBar = ToolMenus->ExtendMenu(MenuName);
-	}
-	else
-	{
-		ToolBar = UToolMenus::Get()->RegisterMenu(MenuName, ParentName, EMultiBoxType::ToolBar);
-	}
-
-	const FChooserTableEditorCommands& Commands = FChooserTableEditorCommands::Get();
-	FToolMenuInsert InsertAfterAssetSection("Asset", EToolMenuInsertType::After);
-	{
-		FToolMenuSection& Section = ToolBar->AddSection("Chooser", TAttribute<FText>(), InsertAfterAssetSection);
-		Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-			Commands.EditChooserSettings,
-			TAttribute<FText>(),
-			TAttribute<FText>(),
-			FSlateIcon("EditorStyle", "FullBlueprintEditor.EditGlobalOptions")));
-
-		Section.AddEntry(FToolMenuEntry::InitToolBarButton(Commands.AutoPopulateAll));
-
-
-		Section.AddDynamicEntry("DebuggingCommands", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
-		{
-			UChooserEditorToolMenuContext* Context = InSection.FindContext<UChooserEditorToolMenuContext>();
-
-			if (Context)
-			{
-				if (TSharedPtr<FChooserTableEditor> ChooserEditor = Context->ChooserEditor.Pin())
-				{
-					InSection.AddEntry(FToolMenuEntry::InitComboButton( "SelectDebugTarget",
-						FToolUIActionChoice(),
-					  FNewToolMenuDelegate::CreateSP(ChooserEditor.Get(), &FChooserTableEditor::MakeDebugTargetMenu),
-						TAttribute<FText>::CreateLambda([Chooser = ChooserEditor->ViewModel->GetRootChooser() ]
-						{
-							if (Chooser->HasDebugTarget())
-							{
-								return  FText::FromString(Chooser->GetDebugTargetName());
-							}
-							else
-							{
-								return Chooser->GetEnableDebugTesting() ? LOCTEXT("Manual Testing", "Manual Testing") : LOCTEXT("Debug Target", "Debug Target");
-							}
-						}),
-						LOCTEXT("Debug Target Tooltip", "Select an object that has recently been the context object for this chooser to visualize the selection results")));
-				}
-			}
-		}));
-	}
-
 }
 
 void FChooserTableEditor::RegisterMenus()
@@ -308,7 +168,7 @@ void FChooserTableEditor::InitToolMenuContext(FToolMenuContext& MenuContext)
 {
 	FAssetEditorToolkit::InitToolMenuContext(MenuContext);
 	UChooserEditorToolMenuContext* Context = NewObject<UChooserEditorToolMenuContext>();
-	Context->ChooserEditor = SharedThis(this);
+	Context->ViewModel = ViewModel;
 	MenuContext.AddObject(Context);
 	
 	MenuContext.AppendCommandList(ToolkitCommands);
@@ -411,8 +271,6 @@ void FChooserTableEditor::InitEditor( const EToolkitMode::Type Mode, const TShar
 	const bool bCreateDefaultToolbar = true;
 	FAssetEditorToolkit::InitAssetEditor( Mode, InitToolkitHost, FChooserTableEditor::ChooserEditorAppIdentifier, StandaloneDefaultLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, ObjectsToEdit );
 
-	// todo: should these be triggered once per session by the module?
-	RegisterToolbar();
 	ViewModel->RegisterMenus(GetToolkitCommands());
 	
 	RegenerateMenusAndToolbars();

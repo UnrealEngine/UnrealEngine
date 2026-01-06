@@ -32,6 +32,7 @@
 #include "EnumColumn.h"
 #include "UObject/UObjectIterator.h"
 #include "SChooserTableWidget.h"
+#include "ChooserTableViewModel.h"
 
 #define LOCTEXT_NAMESPACE "ChooserEditorModule"
 
@@ -66,6 +67,65 @@ TSharedPtr<SWidget> FChooserEditorModule::CreateChooserTableView(TSharedPtr<ICho
 	return SNew(SChooserTableWidget).ViewModel(ViewModel).Commands(CommandList);
 }
 
+	
+void RegisterChooserToolbar()
+{
+	UToolMenus* ToolMenus = UToolMenus::Get();
+	UToolMenu* ToolBar;
+	FName ParentName = NAME_None;
+	if (ToolMenus->IsMenuRegistered(IChooserTableViewModel::ChooserToolbarName))
+	{
+		ToolBar = ToolMenus->ExtendMenu(IChooserTableViewModel::ChooserToolbarName);
+	}
+	else
+	{
+		ToolBar = UToolMenus::Get()->RegisterMenu(IChooserTableViewModel::ChooserToolbarName, ParentName, EMultiBoxType::SlimHorizontalToolBar);
+	}
+
+	const FChooserTableEditorCommands& Commands = FChooserTableEditorCommands::Get();
+	FToolMenuSection& Section = ToolBar->AddSection("Chooser", TAttribute<FText>());
+	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
+		Commands.EditChooserSettings,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon("EditorStyle", "FullBlueprintEditor.EditGlobalOptions")));
+
+	Section.AddEntry(FToolMenuEntry::InitToolBarButton(Commands.AutoPopulateAll));
+
+
+	Section.AddDynamicEntry("DebuggingCommands", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+	{
+		UChooserEditorToolMenuContext* Context = InSection.FindContext<UChooserEditorToolMenuContext>();
+
+		if (Context)
+		{
+			if (TSharedPtr<UE::ChooserEditor::IChooserTableViewModel> ViewModel = Context->ViewModel.Pin())
+			{
+				InSection.AddEntry(FToolMenuEntry::InitComboButton( "SelectDebugTarget",
+					FToolUIActionChoice(),
+					FNewToolMenuDelegate::CreateLambda([ViewModel](UToolMenu* InToolMenu)
+					{
+						static_cast<FChooserTableViewModel*>(ViewModel.Get() )->MakeDebugTargetMenu(InToolMenu);
+					}),
+					TAttribute<FText>::CreateLambda([ViewModel]()
+					{
+						UChooserTable* Chooser = ViewModel->GetRootChooser();
+						if (Chooser->HasDebugTarget())
+						{
+							return  FText::FromString(Chooser->GetDebugTargetName());
+						}
+						else
+						{
+							return Chooser->GetEnableDebugTesting() ? LOCTEXT("Manual Testing", "Manual Testing") : LOCTEXT("Debug Target", "Debug Target");
+						}
+					}),
+					LOCTEXT("Debug Target Tooltip", "Select an object that has recently been the context object for this chooser to visualize the selection results")));
+			}
+		}
+	}));
+
+}
+	
 void FChooserEditorModule::StartupModule()
 {
 	FChooserEditorStyle::Initialize();
@@ -103,6 +163,8 @@ void FChooserEditorModule::StartupModule()
 	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &ChooserTraceModule);
 
 	FEnumEditorUtils::FEnumEditorManager::Get().AddListener(&EnumChanged);
+	
+	RegisterChooserToolbar();
 }
 
 void FChooserEditorModule::ShutdownModule()

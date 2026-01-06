@@ -79,6 +79,8 @@ namespace UE::ChooserEditor
 
 		virtual void SelectRootProperties() override;
 		
+		void MakeDebugTargetMenu(UToolMenu* InToolMenu);
+		
 		/** Begin FNotifyHook Interface */
 		virtual void NotifyPreChange( FProperty* PropertyAboutToChange ) override;
 		virtual void NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;

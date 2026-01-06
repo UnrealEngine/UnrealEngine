@@ -14,7 +14,6 @@
 #include "Widgets/Navigation/SBreadcrumbTrail.h"
 #include "Widgets/Views/SListView.h"
 #include "ChooserTableViewModel.h"
-#include "ChooserTableEditor.generated.h"
 
 class SComboButton;
 class SPositiveActionButton;
@@ -69,6 +68,11 @@ namespace UE::ChooserEditor
 		virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
 		virtual void SaveAsset_Execute() override;
 
+		virtual FName GetToolMenuToolbarName(FName& OutParentName) const override
+		{
+			return IChooserTableViewModel::ChooserToolbarName;
+		}
+
 
 		/** Used to show or hide certain properties */
 		void SetPropertyVisibilityDelegate(FIsPropertyVisible InVisibilityDelegate);
@@ -86,11 +90,8 @@ namespace UE::ChooserEditor
 		void NavigateForward();
 		void PopChooserTableToEdit();
 		
-		void RegisterToolbar();
 		void RegisterMenus();
-
-		void MakeDebugTargetMenu(UToolMenu* InToolMenu);
-	
+			
 		/** Create the properties tab and its content */
 		TSharedRef<SDockTab> SpawnPropertiesTab( const FSpawnTabArgs& Args );
 		/** Create the table tab and its content */
@@ -148,13 +149,3 @@ namespace UE::ChooserEditor
 	};
 
 }
-
-// todo: for menus to actually be extensible this needs to be somewhere public
-UCLASS()
-class UChooserEditorToolMenuContext : public UObject
-{
-	GENERATED_BODY()
-
-public:
-	TWeakPtr<UE::ChooserEditor::FChooserTableEditor> ChooserEditor;
-};

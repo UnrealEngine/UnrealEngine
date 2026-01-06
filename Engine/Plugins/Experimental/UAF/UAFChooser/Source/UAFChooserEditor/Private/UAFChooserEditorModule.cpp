@@ -19,9 +19,8 @@
 #include "IChooserEditorModule.h"
 #include "UAFChooserEditorMode.h"
 
-#include "Toolkits/AssetEditorToolkitMenuContext.h"
-
 #include "ChooserOutlinerItemDetails.h"
+#include "ToolMenus.h"
 
 #define LOCTEXT_NAMESPACE "UAFChooserEditorModule"
 
@@ -65,7 +64,6 @@ void FModule::StartupModule()
 {
 	RegisterChooserWidgets();
 	RegisterVariableMenus();
-	
 
 	Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::Get().LoadModuleChecked<Editor::IAnimNextEditorModule>("UAFEditor");	
 	AnimNextEditorModule.AddWorkspaceSupportedAssetClass(UUAFAnimChooserTable::StaticClass()->GetClassPathName());
@@ -126,8 +124,24 @@ void FModule::StartupModule()
 					}));
     				
     				Model->RefreshAll();
-    				
-    				return ChooserTableView.ToSharedRef();
+
+    				FToolMenuContext MenuContext;
+    				// FAssetEditorToolkit::InitToolMenuContext(MenuContext);
+                    UChooserEditorToolMenuContext* Context = NewObject<UChooserEditorToolMenuContext>();
+                    Context->ViewModel = Model;
+                    MenuContext.AddObject(Context);
+                    
+					MenuContext.AppendCommandList(InContext.WorkspaceEditor->GetToolkitCommands());
+
+    				return SNew(SVerticalBox)
+    				+ SVerticalBox::Slot().AutoHeight()
+    				[
+						UToolMenus::Get()->GenerateWidget(UE::ChooserEditor::IChooserTableViewModel::ChooserToolbarName, MenuContext)
+    				]
+    				+ SVerticalBox::Slot()
+    				[
+    					ChooserTableView.ToSharedRef()
+    				];
     			}	
     				
     			return SNullWidget::NullWidget;

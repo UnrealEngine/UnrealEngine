@@ -16,7 +16,6 @@ public:
 	virtual FText GetBaseToolkitName() const override;
 
 	virtual void Init(const TSharedPtr<IToolkitHost>& InitToolkitHost, TWeakObjectPtr<UEdMode> InOwningMode) override;
-	virtual void ExtendSecondaryModeToolbar(UToolMenu* InModeToolbarMenu) override;
 	virtual void ShutdownUI() override;
 
 protected:
