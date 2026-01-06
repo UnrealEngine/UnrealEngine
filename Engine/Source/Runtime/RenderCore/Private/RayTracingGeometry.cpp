@@ -38,7 +38,7 @@ bool FRayTracingGeometry::HasValidInitializer() const
 		if (!Segment.VertexBuffer)
 		{
 			bAllSegmentsAreValid = false;
-			checkf(Initializer.OfflineData == nullptr, TEXT("RayTracingGeometry (%s) should not have OfflineData"), *Initializer.DebugName.ToString());
+			checkf(Initializer.bTemplate || Initializer.OfflineData == nullptr, TEXT("RayTracingGeometry (%s) should not have OfflineData"), *Initializer.DebugName.ToString());
 			break;
 		}
 	}
