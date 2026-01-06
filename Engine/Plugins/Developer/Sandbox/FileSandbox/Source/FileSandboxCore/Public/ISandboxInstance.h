@@ -87,6 +87,9 @@ public:
 
 	/** @return The root directory of the sandbox. */
 	virtual const TCHAR* GetRootDirectory() const = 0;
+	
+	/** @return Delegate invoked when the result of GatherChangedFiles has changed. */
+	virtual FSimpleMulticastDelegate& OnSandboxedFilesChanged() = 0;
 
 	virtual ~ISandboxInstance() = default;
 };

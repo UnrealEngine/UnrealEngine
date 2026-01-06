@@ -27,6 +27,9 @@ struct FPersistResult;
 struct FSandboxMountPoint;
 	
 DECLARE_MULTICAST_DELEGATE_TwoParams(FDeletionStateChanged, const FSandboxedPlatformFilePath&, bool /* bIsDeleted */);
+DECLARE_MULTICAST_DELEGATE_OneParam(FSandboxedFilePathDelegate, const FSandboxedPlatformFilePath&);
+
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FFileStateChangeDelegate, const FSandboxedPlatformFilePath&, ESandboxFileChange /*OldState*/, ESandboxFileChange /*NewState*/);
 	
 class FSandboxPlatformFile : public IPlatformFile
 {
@@ -101,11 +104,8 @@ public:
 	/** @return Whether the given package file was deleted and exists on non sandbox path. */
 	bool DeletedPackageExistsInNonSandbox(FString InFilename) const;
 
-	/**
-	 * Invoked when a file from a non-sandbox path is deleted, i.e. a file that existed before the sandbox is deleted.
-	 * Specifically: NOT invoked for files that were added during sandbox, and then deleted again.
-	 */
-	FDeletionStateChanged& OnNonSandboxFileDeleted() { return OnNonSandboxFileDeletedDelegate; }
+	/** Invoked when the file action of a file changes. */
+	FFileStateChangeDelegate& OnFileStateChanged() { return OnFileStateChangedDelegate; }
 	
 private:
 	
@@ -139,7 +139,7 @@ private:
 	/** Set that the non-sandbox file or directory is explicitly deleted by the sandbox. */
 	void MarkPathDeleted(const FSandboxedPlatformFilePath& InPath);
 	/** Clears the deletion state. The file or directory is no longer explicitly deleted by the sandbox. */
-	void ClearPathDeleted(const FSandboxedPlatformFilePath& InPath);
+	void ClearPathDeleted(const FSandboxedPlatformFilePath& InPath, bool bBroadcast = true);
 
 	/** Notify that a file has been explicitly deleted from the sandbox */
 	void NotifyFileDeleted(const FSandboxedPlatformFilePath& InPath);
@@ -154,6 +154,9 @@ private:
 	/** Called when a file in a sandbox directory changes on disk */
 	void OnSandboxDirectoryChanged(const TArray<FFileChangeData>& FileChanges, FSandboxedPlatformFilePath MountPath);
 #endif
+	
+	/** Broadcasts OnFileStateChangedDelegate and checks invariants. */
+	void BroadcastFileChange(const FSandboxedPlatformFilePath& InPath, ESandboxFileChange InOldState, ESandboxFileChange InNewState);
 
 	/** Attempts to persist the file. */
 	ESandboxFileChange PersistItem(
@@ -188,10 +191,15 @@ private:
 	mutable FCriticalSection DeletedSandboxPathsCS;
 	
 	/**
-	 * Invoked when a file from a non-sandbox path is deleted, i.e. a file that existed before the sandbox is deleted.
-	 * Specifically: NOT invoked for files that were added during sandbox, and then deleted again.
+	 * Invoked when a file action changes.
+	 * 
+	 * Examples:
+	 * - Adding Foo.uasset: (Foo.uasset, None, Added)
+	 * - Reverting the addition of Foo.uasset: (Foo.uasset, Added, None)
+	 * 
+	 * There should never be any permutation of old = None, new = None.
 	 */
-	FDeletionStateChanged OnNonSandboxFileDeletedDelegate;
+	FFileStateChangeDelegate OnFileStateChangedDelegate;
 };
 }
 

@@ -3,6 +3,7 @@
 #include "SandboxInstance.h"
 
 #include "Interface/Feedback/AggregatePersistFeedback.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
 #include "Persist/DiffUtils.h"
 #include "Persist/LogPersistFeedback.h"
@@ -30,6 +31,18 @@ static void TrackRevertedFileChangeInManifest(FFileSandboxCore_ManifestData& Out
 	default: break;
 	}
 }
+
+static void TrackFileChangeInManifest(FFileSandboxCore_ManifestData& OutManifestData, const FString& InFile, ESandboxFileChange InAction)
+{
+	switch (InAction)
+	{
+	case ESandboxFileChange::Added: OutManifestData.AddedFiles.Add(InFile); break;
+	case ESandboxFileChange::Edited: OutManifestData.ModifiedFiles.Add(InFile); break;
+	case ESandboxFileChange::Removed: OutManifestData.DeletedFiles.Add(InFile); break;
+	default: break;
+	}
+}
+
 
 /** 
  * Adds packages with in-memory changes. 
@@ -78,20 +91,22 @@ FSandboxInstance::FSandboxInstance(
 {
 	PlatformFile->Initialize(&InitArgs.GetPlatformFile(), TEXT(""));
 	ReplayChanges(ManifestContent.DeletedFiles.GetFiles(), ManifestContent.ModifiedFiles.GetFiles(), ManifestContent.AddedFiles.GetFiles());
-	PlatformFile->OnNonSandboxFileDeleted().AddRaw(this, &FSandboxInstance::OnFileDeletionStateChanged);
+	
+	PlatformFile->OnFileStateChanged().AddRaw(this, &FSandboxInstance::OnFileDeletionStateChanged);
+	
+	FCoreDelegates::OnEndFrame.AddRaw(this, &FSandboxInstance::OnEndOfFrame);
 }
 	
 FSandboxInstance::~FSandboxInstance()
 {
-	// TODO DP UE-353328: In the future, we should save these changes out as the happen. Otherwise, we cannot recover from crashes that happen during sandbox.
+	FCoreDelegates::OnEndFrame.RemoveAll(this);
+	
 	ManifestContent.Empty();
-	const auto ProcessRevertedChange = [this](const FFileChange& Change)
+	TArray<FName> PackagesPendingHotReload, PackagesPendingPurge;
+	PlatformFile->DiscardSandbox(PackagesPendingHotReload, PackagesPendingPurge, [this](const FFileChange& Change)
 	{
 		Private::TrackRevertedFileChangeInManifest(ManifestContent, Change); 
-	};
-	
-	TArray<FName> PackagesPendingHotReload, PackagesPendingPurge;
-	PlatformFile->DiscardSandbox(PackagesPendingHotReload, PackagesPendingPurge, ProcessRevertedChange);
+	});
 	PlatformFile.Reset();
 
 	// Save the data before hot reloading or purging: in case that causes a crash we'll have an update to manifest file. 
@@ -142,6 +157,9 @@ FPersistResult FSandboxInstance::PersistSandbox(const FPersistArgs& InArgs)
 	if (bManifestNeedsSave)
 	{
 		SaveManifest();
+		
+		// Persisting has removed some file states, so inform anyone that cares about it.
+		OnSandboxedFilesChangedDelegate.Broadcast();
 	}
 
 	return FPersistResult
@@ -157,6 +175,9 @@ FDiscardResult FSandboxInstance::DiscardSandbox(const FDiscardArgs& InArgs)
 	
 	ManifestContent.Empty();
 	SaveManifest();
+	
+	// Discarding has removed all file states, so inform anyone that cares about it.
+	OnSandboxedFilesChangedDelegate.Broadcast();
 
 	if (!IsEngineExitRequested())
 	{
@@ -175,23 +196,70 @@ bool FSandboxInstance::DeletedPackageExistsInNonSandbox(const FString& InFilenam
 	return PlatformFile->DeletedPackageExistsInNonSandbox(InFilename);
 }
 
-void FSandboxInstance::OnFileDeletionStateChanged(const FSandboxedPlatformFilePath& InFile, bool bIsDeleted)
+void FSandboxInstance::OnFileDeletionStateChanged(const FSandboxedPlatformFilePath& InFile, ESandboxFileChange InOldState, ESandboxFileChange InNewState)
 {
 	const FNonSandboxPath NonSandboxPath = InFile.GetNonSandboxPath();
 	
-	bool bNeedsSave = false;
-	bNeedsSave |= bIsDeleted && ManifestContent.ModifiedFiles.Remove(NonSandboxPath);
-	bNeedsSave |= bIsDeleted && ManifestContent.DeletedFiles.Add(NonSandboxPath);
-	bNeedsSave |= !bIsDeleted && ManifestContent.DeletedFiles.Remove(NonSandboxPath);
-	
-	if (bNeedsSave)
+	const bool bWasDeleted = InNewState == ESandboxFileChange::Removed;
+	if (bWasDeleted)
 	{
+		ManifestContent.ModifiedFiles.Remove(NonSandboxPath);
+		ManifestContent.DeletedFiles.Add(NonSandboxPath);
+		ManifestContent.AddedFiles.Remove(NonSandboxPath);
 		SaveManifest();
+		
+		// The manifest was updated already. Only need to broadcast at end of tick.
+		const ESandboxRefreshFlags CurrentFlags = RefreshFlags.load();
+		RefreshFlags = CurrentFlags | ESandboxRefreshFlags::BroadcastChanges;
+	}
+	
+	const bool bClearedDeleted = InOldState == ESandboxFileChange::Removed;
+	if (bClearedDeleted)
+	{
+		ManifestContent.DeletedFiles.Remove(NonSandboxPath);
+		// At the end of tick, check whether the file was marked for add or edit
+		RefreshFlags = ESandboxRefreshFlags::BroadcastChanges | ESandboxRefreshFlags::UpdateManifest;
+	}
+	else
+	{
+		// At end of tick, rebuild the manifest based on the files in the sandbox directory.
+		RefreshFlags = ESandboxRefreshFlags::BroadcastChanges | ESandboxRefreshFlags::UpdateManifest;
 	}
 }
 
 bool FSandboxInstance::SaveManifest() const
 {
 	return FileSandboxCore::SaveManifest(ManifestContent, GetRootDirectory());
+}
+
+void FSandboxInstance::OnEndOfFrame()
+{
+	const ESandboxRefreshFlags CurrentFlags = RefreshFlags.exchange(ESandboxRefreshFlags::None);
+	if (CurrentFlags == ESandboxRefreshFlags::None)
+	{
+		return;
+	}
+	
+	// We update the manifest every time an update happens.
+	// This is important as during the sandbox a crash could happen.
+	// This way, when the sandbox is loaded again after a crash it's up to date. 
+	if (EnumHasAnyFlags(CurrentFlags, ESandboxRefreshFlags::UpdateManifest))
+	{
+		FFileSandboxCore_ManifestData NewManifest;
+		NewManifest.VersionInfo.Initialize();
+		EnumerateFileChanges([&NewManifest](const FString& InPath, ESandboxFileChange InChange)
+		{
+			Private::TrackFileChangeInManifest(NewManifest, InPath, InChange);
+			return EBreakBehavior::Continue;
+		});
+		
+		ManifestContent = MoveTemp(NewManifest);
+		SaveManifest();
+	}
+	
+	if (EnumHasAnyFlags(CurrentFlags, ESandboxRefreshFlags::BroadcastChanges))
+	{
+		OnSandboxedFilesChangedDelegate.Broadcast();
+	}
 }
 }

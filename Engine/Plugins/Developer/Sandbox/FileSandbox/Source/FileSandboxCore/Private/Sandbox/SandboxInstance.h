@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ISandboxInstance.h"
+#include "SandboxRefreshFlags.h"
 #include "Data/ManifestData.h"
 #include "Data/SandboxMetaData.h"
 #include "Platform/SandboxPlatformFile.h"
@@ -11,6 +12,7 @@
 
 namespace UE::FileSandboxCore
 {
+enum class ESandboxRefreshFlags : uint8;
 struct FSandboxInitArgs;
 	
 class FSandboxInstance : public ISandboxInstance, public FNoncopyable
@@ -41,6 +43,7 @@ public:
 	virtual bool DeletedPackageExistsInNonSandbox(const FString& InFilename) const override;
 	virtual const FFileSandboxCore_SandboxMetaData& GetInitialMetaData() const override { return MetaData; }
 	virtual const TCHAR* GetRootDirectory() const override { return *RootDirectory; }
+	virtual FSimpleMulticastDelegate& OnSandboxedFilesChanged() override { return OnSandboxedFilesChangedDelegate; }
 	//~ End ISandboxInstance Interface
 
 private:
@@ -63,12 +66,21 @@ private:
 	
 	/** Sandboxes source control operations and reroutes them to use instead. */
 	FSandboxedSourceControl SourceControlSandbox;
+	
+	/** Delegate invoked when the result of GatherChangedFiles has changed. */
+	FSimpleMulticastDelegate OnSandboxedFilesChangedDelegate;
+	
+	/** Whether any sandboxed file changes have occured this frame. */
+	std::atomic<ESandboxRefreshFlags> RefreshFlags = ESandboxRefreshFlags::None;
 
 	/** Marks the file as deleted in the manifest. */
-	void OnFileDeletionStateChanged(const FSandboxedPlatformFilePath& InFile, bool bIsDeleted);
+	void OnFileDeletionStateChanged(const FSandboxedPlatformFilePath& InFile, ESandboxFileChange InOldState, ESandboxFileChange InNewState);
 
 	/** Saves the manifest file. */
 	bool SaveManifest() const;
+	
+	/** Processes pending work. */
+	void OnEndOfFrame();
 };
 }
 

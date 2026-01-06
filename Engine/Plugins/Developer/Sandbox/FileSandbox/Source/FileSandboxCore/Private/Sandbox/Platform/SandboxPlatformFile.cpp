@@ -195,7 +195,7 @@ bool FSandboxPlatformFile::DeleteFile(const TCHAR* Filename)
 		}
 
 		// Is file present outside of sandbox? E.g. existed before we entered sandbox. If so, mark as deleted.
-		const bool bIsDeletingNonSandboxFile = !LowerLevel->FileExists(*ResolvedPath.GetSandboxPath());
+		const bool bIsDeletingNonSandboxFile = LowerLevel->FileExists(*ResolvedPath.GetNonSandboxPath());
 		if (bIsDeletingNonSandboxFile)
 		{
 			MarkPathDeleted(ResolvedPath);
@@ -310,7 +310,17 @@ bool FSandboxPlatformFile::MoveFile(const TCHAR* To, const TCHAR* From)
 			// Non-sandbox -> Sandbox
 			if (LowerLevel->MoveFile(*ResolvedToPath.GetSandboxPath(), *ResolvedFromPath.GetNonSandboxPath()))
 			{
-				ClearPathDeleted(ResolvedToPath);
+				const bool bIsEdit = LowerLevel->FileExists(*ResolvedToPath.GetNonSandboxPath());
+				if (IsPathDeleted(ResolvedToPath))
+				{
+					constexpr bool bBroadcast = false;
+					ClearPathDeleted(ResolvedToPath, bBroadcast);
+					BroadcastFileChange(ResolvedToPath, ESandboxFileChange::Removed, bIsEdit ? ESandboxFileChange::Edited : ESandboxFileChange::None);
+				}
+				else
+				{
+					BroadcastFileChange(ResolvedToPath, ESandboxFileChange::None, bIsEdit ? ESandboxFileChange::Edited : ESandboxFileChange::Added);
+				}
 				return true;
 			}
 			return false;
@@ -345,7 +355,7 @@ bool FSandboxPlatformFile::MoveFile(const TCHAR* To, const TCHAR* From)
 			MarkPathDeleted(ResolvedFromPath);
 			NotifyFileDeleted(ResolvedFromPath);
 		}
-
+		
 		return bSuccess;
 	}
 
@@ -935,24 +945,34 @@ void FSandboxPlatformFile::MarkPathDeleted(const FSandboxedPlatformFilePath& InP
 		return;
 	}
 	
-	bool bAlreadyInSet = false;
-	DeletedSandboxPaths.Add(InPath.GetNonSandboxPath(), &bAlreadyInSet);
-	const bool bMadeChanges = !bAlreadyInSet;
+	const bool bMadeChanges = [this, &InPath]
+	{
+		const FScopeLock DeletedSandboxPathsLock(&DeletedSandboxPathsCS);
+		bool bAlreadyInSet = false;
+		DeletedSandboxPaths.Add(InPath.GetNonSandboxPath(), &bAlreadyInSet);
+			
+		const bool bMadeChanges = !bAlreadyInSet;
+		return bMadeChanges;
+	}();
 	
 	if (bMadeChanges)
 	{
-		OnNonSandboxFileDeletedDelegate.Broadcast(InPath, true);
+		BroadcastFileChange(InPath, ESandboxFileChange::None, ESandboxFileChange::Removed);
 	}
 }
 
-void FSandboxPlatformFile::ClearPathDeleted(const FSandboxedPlatformFilePath& InPath)
+void FSandboxPlatformFile::ClearPathDeleted(const FSandboxedPlatformFilePath& InPath, bool bBroadcast)
 {
-	const int32 NumRemoved = DeletedSandboxPaths.Remove(InPath.GetNonSandboxPath());
-	const bool bMadeChanges = NumRemoved > 0;
-	
-	if (bMadeChanges)
+	const bool bMadeChanges = [this, &InPath]
 	{
-		OnNonSandboxFileDeletedDelegate.Broadcast(InPath, false);
+		const FScopeLock DeletedSandboxPathsLock(&DeletedSandboxPathsCS);
+		const int32 NumRemoved = DeletedSandboxPaths.Remove(InPath.GetNonSandboxPath());
+		return NumRemoved > 0;
+	}();
+	
+	if (bMadeChanges && bBroadcast)
+	{
+		BroadcastFileChange(InPath, ESandboxFileChange::Removed, ESandboxFileChange::None);
 	}
 }
 
@@ -1104,4 +1124,12 @@ void FSandboxPlatformFile::OnSandboxDirectoryChanged(const TArray<FFileChangeDat
 	}
 }
 #endif
+
+
+void FSandboxPlatformFile::BroadcastFileChange(const FSandboxedPlatformFilePath& InPath, ESandboxFileChange InOldState, ESandboxFileChange InNewState)
+{
+	// This would be pointless. Investigate.
+	ensure(InOldState != InNewState);
+	OnFileStateChangedDelegate.Broadcast(InPath, InOldState, InNewState);
+}
 }
