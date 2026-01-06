@@ -233,6 +233,8 @@ void VValueObject::SerializeImpl(FAllocationContext Context, FStructuredArchiveV
 	Visitor.Visit(Fields.GetData(), Fields.Num(), TEXT("Fields"));
 	if (Visitor.IsLoading())
 	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 		TArray<VArchetype::VEntry> Entries;
 		Entries.Reserve(Fields.Num());
 		for (TPair<TWriteBarrier<VUniqueString>, TWriteBarrier<VValue>>& Field : Fields)

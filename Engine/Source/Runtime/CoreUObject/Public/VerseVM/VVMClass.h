@@ -3,6 +3,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/StringFwd.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
@@ -188,7 +189,7 @@ struct VClass : VNamedType
 	VFunction& GetBlocks() const { return *Blocks; }
 
 	/// Allocates a new `VValueObject` that has enough space to accommodate the entries in the archetype.
-	COREUOBJECT_API VValueObject& NewVObject(FAllocationContext Context, VArchetype& InArchetype);
+	AUTORTFM_DISABLE COREUOBJECT_API VValueObject& NewVObject(FAllocationContext Context, VArchetype& InArchetype);
 	/// Allocates a new `VValueObject` of a known emergent type.
 	COREUOBJECT_API VValueObject& NewVObjectOfEmergentType(FAllocationContext Context, VEmergentType& EmergentType);
 
@@ -199,9 +200,9 @@ struct VClass : VNamedType
 	VNativeStruct& NewNativeStruct(FAllocationContext Context, CppStructType&& Struct);
 
 	/// Allocate a new `UObject`, wrapped in a data structure that tracks which fields have been initialized.
-	COREUOBJECT_API FOpResult NewUObject(FAllocationContext Context, VArchetype& InArchetype);
+	AUTORTFM_DISABLE COREUOBJECT_API FOpResult NewUObject(FAllocationContext Context, VArchetype& InArchetype);
 
-	VEmergentType& GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype);
+	AUTORTFM_DISABLE VEmergentType& GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype);
 	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context);
 	VEmergentType& GetOrCreateEmergentTypeForNativeConstructorWrapper(FAllocationContext Context);
 	COREUOBJECT_API UStruct* GetOrCreateNativeType(FAllocationContext Context);
@@ -244,7 +245,7 @@ struct VClass : VNamedType
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
-	COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
 
 private:
 	COREUOBJECT_API VClass(
@@ -290,7 +291,7 @@ private:
 	VShape* CreateShapeForExistingUStruct(FAllocationContext Context);
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
 
-	FOpResult ConstructNativeDefaultObject(FRunningContext Context, bool bRequireConcreteEffectToken);
+	AUTORTFM_DISABLE FOpResult ConstructNativeDefaultObject(FRunningContext Context, bool bRequireConcreteEffectToken);
 	static FOpResult InitSuperDefaultObject(FRunningContext Context, VValue Self, TArrayView<VValue> Arguments);
 
 	EKind Kind;

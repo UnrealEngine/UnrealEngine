@@ -77,7 +77,7 @@ struct VTask : VValueObject
 	TWriteBarrier<VTask> PrevTask;
 	TWriteBarrier<VTask> NextTask;
 
-	COREUOBJECT_API static void BindStruct(FAllocationContext Context, VClass& TaskClass);
+	AUTORTFM_DISABLE COREUOBJECT_API static void BindStruct(FAllocationContext Context, VClass& TaskClass);
 	COREUOBJECT_API static void BindStructTrivial(FAllocationContext Context);
 
 	static VTask& New(FAllocationContext Context, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent)

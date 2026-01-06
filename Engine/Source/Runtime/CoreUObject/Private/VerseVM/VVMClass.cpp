@@ -319,7 +319,6 @@ VNativeConstructorWrapper& VClass::NewNativeStruct(FAllocationContext Context)
 
 FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	V_DIE_IF(IsStruct());
 
 	UClass* Class = GetUETypeChecked<UClass>();
@@ -333,7 +332,7 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 
 	VNativeConstructorWrapper* Result = nullptr;
 	UObject* Object = nullptr;
-	auto NewUObject = [&] {
+	auto NewUObject = [&] AUTORTFM_ENABLE {
 		Object = StaticAllocateObject(Class, Outer, NAME_None, FInstantiationScope::Context.Flags);
 
 		if (EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject))
@@ -523,8 +522,6 @@ void VClass::WalkArchetypeFields(
 
 VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	V_DIE_IF_MSG(IsNativeRepresentation(), "This code path for archetype instantiation should only be executed for non-native Verse objects!");
 
 	VArchetype* NextArchetype = InArchetype.NextArchetype.IsUninitialized() ? Archetype.Get() : InArchetype.NextArchetype.Get(Context).DynamicCast<VArchetype>();
@@ -1172,7 +1169,6 @@ TGlobalHeapPtr<VNativeFunction> MarkSuperFieldsCreatedFunction;
 
 FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRequireConcreteEffectToken)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	V_DIE_IF(IsStruct());
 
 	UVerseClass* VerseClass = GetUETypeChecked<UVerseClass>();
@@ -1577,8 +1573,6 @@ AUTORTFM_DISABLE static bool SetFieldsAndConstruct(
 
 VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	if (VValue Result = Callback(Context, JsonValue, *this))
 	{
 		return Result;
