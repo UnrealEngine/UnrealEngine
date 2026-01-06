@@ -65,6 +65,7 @@ namespace EpicGames.UHT.Tables
 		/// <summary>
 		/// Accepts a string list but the value is ignored by the specifier and is automatically deferred.  This is for legacy UHT support.
 		/// </summary>
+		[Obsolete("Legacy specifier mode is obsolete, please use None")]
 		Legacy,
 	}
 
@@ -620,7 +621,9 @@ namespace EpicGames.UHT.Tables
 				case UhtSpecifierValueType.NonEmptyStringList:
 					table.Add(new UhtSpecifierNonEmptyStringList(name, specifierAttribute.When, (UhtSpecifierNonEmptyStringListDelegate)Delegate.CreateDelegate(typeof(UhtSpecifierNonEmptyStringListDelegate), methodInfo)));
 					break;
+#pragma warning disable CS0618 // Type or member is obsolete
 				case UhtSpecifierValueType.Legacy:
+#pragma warning restore CS0618 // Type or member is obsolete
 					table.Add(new UhtSpecifierLegacy(name, (UhtSpecifierLegacyDelegate)Delegate.CreateDelegate(typeof(UhtSpecifierLegacyDelegate), methodInfo)));
 					break;
 			}

@@ -16,14 +16,14 @@ namespace EpicGames.UHT.Parsers
 	[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 	public static class UhtEnumSpecifiers
 	{
-		[UhtSpecifier(Extends = UhtTableNames.Enum, ValueType = UhtSpecifierValueType.Legacy)]
+		[UhtSpecifier(Extends = UhtTableNames.Enum, ValueType = UhtSpecifierValueType.None)]
 		private static void FlagsSpecifier(UhtSpecifierContext specifierContext)
 		{
 			UhtEnum enumObj = (UhtEnum)specifierContext.Type;
 			enumObj.EnumFlags |= EEnumFlags.Flags;
 		}
 
-		[UhtSpecifier(Extends = UhtTableNames.Enum, ValueType = UhtSpecifierValueType.Legacy)]
+		[UhtSpecifier(Extends = UhtTableNames.Enum, ValueType = UhtSpecifierValueType.None)]
 		private static void MinimalAPISpecifier(UhtSpecifierContext specifierContext)
 		{
 			UhtEnum enumObj = (UhtEnum)specifierContext.Type;

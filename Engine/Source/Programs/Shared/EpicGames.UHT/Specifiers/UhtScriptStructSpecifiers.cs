@@ -15,7 +15,7 @@ namespace EpicGames.UHT.Parsers
 	[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 	public static class UhtScriptStructSpecifiers
 	{
-		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.Legacy)]
+		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.None)]
 		private static void NoExportSpecifier(UhtSpecifierContext specifierContext)
 		{
 			UhtScriptStruct scriptStruct = (UhtScriptStruct)specifierContext.Type;
@@ -23,14 +23,14 @@ namespace EpicGames.UHT.Parsers
 			scriptStruct.ScriptStructFlags &= ~EStructFlags.Native;
 		}
 
-		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.Legacy)]
+		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.None)]
 		private static void AtomicSpecifier(UhtSpecifierContext specifierContext)
 		{
 			UhtScriptStruct scriptStruct = (UhtScriptStruct)specifierContext.Type;
 			scriptStruct.ScriptStructFlags |= EStructFlags.Atomic;
 		}
 
-		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.Legacy)]
+		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.None)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		private static void ImmutableSpecifier(UhtSpecifierContext specifierContext)
 		{
@@ -38,7 +38,7 @@ namespace EpicGames.UHT.Parsers
 			scriptStruct.ScriptStructFlags |= EStructFlags.Atomic | EStructFlags.Immutable;
 		}
 
-		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.Legacy)]
+		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.None)]
 		private static void HasDefaultsSpecifier(UhtSpecifierContext specifierContext)
 		{
 			if (!specifierContext.Type.HeaderFile.IsNoExportTypes)
@@ -49,7 +49,7 @@ namespace EpicGames.UHT.Parsers
 			scriptStruct.ScriptStructExportFlags |= UhtScriptStructExportFlags.HasDefaults;
 		}
 
-		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.Legacy)]
+		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.None)]
 		private static void HasNoOpConstructorSpecifier(UhtSpecifierContext specifierContext)
 		{
 			if (!specifierContext.Type.HeaderFile.IsNoExportTypes)
@@ -60,7 +60,7 @@ namespace EpicGames.UHT.Parsers
 			scriptStruct.ScriptStructExportFlags |= UhtScriptStructExportFlags.HasNoOpConstructor;
 		}
 
-		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.Legacy)]
+		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.None)]
 		private static void IsAlwaysAccessibleSpecifier(UhtSpecifierContext specifierContext)
 		{
 			if (!specifierContext.Type.HeaderFile.IsNoExportTypes)
@@ -71,7 +71,7 @@ namespace EpicGames.UHT.Parsers
 			scriptStruct.ScriptStructExportFlags |= UhtScriptStructExportFlags.IsAlwaysAccessible;
 		}
 
-		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.Legacy)]
+		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.None)]
 		private static void IsCoreTypeSpecifier(UhtSpecifierContext specifierContext)
 		{
 			if (!specifierContext.Type.HeaderFile.IsNoExportTypes)
@@ -82,7 +82,7 @@ namespace EpicGames.UHT.Parsers
 			scriptStruct.ScriptStructExportFlags |= UhtScriptStructExportFlags.IsCoreType;
 		}
 
-		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.Legacy)]
+		[UhtSpecifier(Extends = UhtTableNames.ScriptStruct, ValueType = UhtSpecifierValueType.None)]
 		private static void MinimalAPISpecifier(UhtSpecifierContext specifierContext)
 		{
 			UhtScriptStruct scriptStruct = (UhtScriptStruct)specifierContext.Type;
