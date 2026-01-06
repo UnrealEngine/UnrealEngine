@@ -272,7 +272,7 @@ void FSimpleStreamableAssetManager::UpdateTask_Async()
 		for (const FRegister& Record : Pending_RegisterRecords)
 		{
 			// Lets Skip reserving indices if no streamable assets
-			if (Record.Assets.Num() > 0)
+			if (Record.RegisteredAssets.Num() > 0)
 			{
 				// Cheap index assignment for proxy
 				const int32 ObjectIndex = ObjectUsedIndices.FindAndSetFirstZeroBit(FreeObjectIndexHint);
@@ -374,69 +374,47 @@ void FSimpleStreamableAssetManager::RegisterRecord(FRegister& Record)
 		return;
 	}
 
-	TArray<FStreamingRenderAssetPrimitiveInfo>& Assets = Record.Assets;
-	
-	//* Remove not needed */
-	for (int32 Index = 0; Index < Assets.Num(); Index++)
-	{
-		const FStreamingRenderAssetPrimitiveInfo& Info = Assets[Index];
-		if (!Info.RenderAsset || !Info.RenderAsset->IsStreamable())
-		{
-			Assets.RemoveAtSwap(Index--, EAllowShrinking::No);
-		}
-		else
-		{
-#if DO_CHECK
-			ensure(Info.TexelFactor >= 0.f
-				|| Info.RenderAsset->IsA<UStaticMesh>()
-				|| Info.RenderAsset->IsA<USkeletalMesh>()
-				|| (Info.RenderAsset->IsA<UTexture>() && Info.RenderAsset->GetLODGroupForStreaming() == TEXTUREGROUP_Terrain_Heightmap));
-#endif
-
-			// Other wise check that everything is setup right. If the component is not yet registered, then the bound data is irrelevant.
-			const bool bCanBeStreamedByDistance = Info.CanBeStreamedByDistance(true);
-
-			if (!Record.bForceMipStreaming && !bCanBeStreamedByDistance && Info.TexelFactor >= 0.f)
-			{
-				Assets.RemoveAtSwap(Index--, EAllowShrinking::No);
-			}
-		}
-	}
-
-	int32 AssetCount = Assets.Num();
+	TArray<FRegisteredAsset>& RegisteredAssets = Record.RegisteredAssets;
+	int32 AssetCount = RegisteredAssets.Num();
 
 	if (GSimpleStreamableAssetManagerEnsureAssetUniqueOnRegistration && AssetCount > 0)
 	{
 		// Sort by Texture to merge duplicate texture entries.
 		// Then sort by TexelFactor
-		Assets.Sort([](const FStreamingRenderAssetPrimitiveInfo& Lhs, const FStreamingRenderAssetPrimitiveInfo& Rhs)
+		RegisteredAssets.Sort([](const FRegisteredAsset& Lhs, const FRegisteredAsset& Rhs)
 		{
-				if (Lhs.RenderAsset == Rhs.RenderAsset)
-				{
-					return Lhs.TexelFactor > Rhs.TexelFactor;
-				}
-				return Lhs.RenderAsset < Rhs.RenderAsset;
+			const FStreamingRenderAssetPrimitiveInfo& LhsInfo = Lhs.AssetPrimitiveInfo;
+			const FStreamingRenderAssetPrimitiveInfo& RhsInfo = Rhs.AssetPrimitiveInfo;
+
+			if (LhsInfo.RenderAsset == RhsInfo.RenderAsset)
+			{
+				return LhsInfo.TexelFactor > RhsInfo.TexelFactor;
+			}
+			return LhsInfo.RenderAsset < RhsInfo.RenderAsset;
 		});
 
 		int32 ProcessedIndex = 0;
 		int32 EmplaceIndex = 1;
-		for (int32 Index = 1; Index < Assets.Num(); Index++)
+
+		for (int32 Index = 1; Index < RegisteredAssets.Num(); Index++)
 		{
+			const FStreamingRenderAssetPrimitiveInfo& CurInfo = RegisteredAssets[Index].AssetPrimitiveInfo;
+			FStreamingRenderAssetPrimitiveInfo& ProcessedInfo = RegisteredAssets[ProcessedIndex].AssetPrimitiveInfo;
+
 			// We found new asset 
-			if (Assets[ProcessedIndex].RenderAsset != Assets[Index].RenderAsset)
+			if (ProcessedInfo.RenderAsset != CurInfo.RenderAsset)
 			{
-				
 				if (EmplaceIndex != Index) // We need to fill the gap in array
 				{
-					Assets[EmplaceIndex] = MoveTemp(Assets[Index]);
+					RegisteredAssets[EmplaceIndex] = MoveTemp(RegisteredAssets[Index]);
 				}
 				++ProcessedIndex;
 				++EmplaceIndex;
 			}
 			// For landscape entries negative TexelFactor values are used we need to ensure we get min while sorted max 
-			else if (Assets[ProcessedIndex].TexelFactor < 0 && Assets[ProcessedIndex].RenderAsset == Assets[Index].RenderAsset)
+			else if (ProcessedInfo.TexelFactor < 0 && ProcessedInfo.RenderAsset == CurInfo.RenderAsset)
 			{
-				Assets[ProcessedIndex].TexelFactor = FMath::Min(Assets[ProcessedIndex].TexelFactor, Assets[Index].TexelFactor);
+				ProcessedInfo.TexelFactor = FMath::Min(ProcessedInfo.TexelFactor, CurInfo.TexelFactor);
 			}
 		}
 
@@ -448,9 +426,9 @@ void FSimpleStreamableAssetManager::RegisterRecord(FRegister& Record)
 		float MinDistanceSq = 0, MinRangeSq = 0, MaxRangeSq = FLT_MAX;
         GetDistanceAndRange(Record, MinDistanceSq, MinRangeSq, MaxRangeSq);
         SetBounds(ObjectIndex, Record.ObjectBounds, PackedRelativeBox_Identity, Record.StreamingScaleFactor, Record.LastRenderedTime, Record.ObjectBounds.Origin, MinDistanceSq, MinRangeSq, MaxRangeSq);
-       	
+
 		const bool bForceLOD = Record.bForceMipStreaming;
-		AddRenderAssetElements(TArrayView<FStreamingRenderAssetPrimitiveInfo>(Assets.GetData(), AssetCount), ObjectIndex, bForceLOD);
+		AddRenderAssetElements(TArrayView<FRegisteredAsset>(RegisteredAssets.GetData(), AssetCount), ObjectIndex, bForceLOD);
 	}
 }
 
@@ -529,13 +507,13 @@ FBoxSphereBounds FSimpleStreamableAssetManager::GetBounds(int32 BoundsIndex) con
 	return Bounds;
 }
 
-void FSimpleStreamableAssetManager::AddRenderAssetElements(const TArrayView<FStreamingRenderAssetPrimitiveInfo>& RenderAssetInstanceInfos, int32 ObjectRegistrationIndex, bool bForceMipStreaming)
+void FSimpleStreamableAssetManager::AddRenderAssetElements(const TArrayView<FRegisteredAsset>& RegisteredAssets, int32 ObjectRegistrationIndex, bool bForceMipStreaming)
 {
 	TSet<FAssetRecord> ObjectAssets;
-	ObjectAssets.Reserve(RenderAssetInstanceInfos.Num());
-	for (const FStreamingRenderAssetPrimitiveInfo& AssetInfo : RenderAssetInstanceInfos)
+	ObjectAssets.Reserve(RegisteredAssets.Num());
+	for (const FRegisteredAsset& RegisteredAsset : RegisteredAssets)
 	{
-		UStreamableRenderAsset* RenderAsset = AssetInfo.RenderAsset;
+		UStreamableRenderAsset* RenderAsset = RegisteredAsset.AssetPrimitiveInfo.RenderAsset;
 		if (RenderAsset == nullptr)
 		{
 			continue;
@@ -543,7 +521,7 @@ void FSimpleStreamableAssetManager::AddRenderAssetElements(const TArrayView<FStr
 		
 		const int32 AssetIndex = [&]
 		{
-			int32& SimpleStreamableAssetManagerIndex = *RenderAsset->SimpleStreamableAssetManagerIndex;
+			int32& SimpleStreamableAssetManagerIndex = *RegisteredAsset.SimpleStreamableAssetManagerIndex;
 			if (SimpleStreamableAssetManagerIndex != INDEX_NONE)
 			{
 				return SimpleStreamableAssetManagerIndex;
@@ -573,7 +551,10 @@ void FSimpleStreamableAssetManager::AddRenderAssetElements(const TArrayView<FStr
 			AssetIndexToBounds4Index.Add({});
 		}
 		
-		const int32 AssetElementIndex = AssetIndexToBounds4Index[AssetIndex].Add(FAssetBoundElement{ .ObjectRegistrationIndex = ObjectRegistrationIndex, .TexelFactor =  AssetInfo.TexelFactor, .bForceLOD = bForceMipStreaming});
+		const int32 AssetElementIndex = AssetIndexToBounds4Index[AssetIndex].Add(FAssetBoundElement{
+						.ObjectRegistrationIndex = ObjectRegistrationIndex,
+						.TexelFactor = RegisteredAsset.AssetPrimitiveInfo.TexelFactor,
+						.bForceLOD = bForceMipStreaming });
 
 		ObjectAssets.Add(FAssetRecord{ .AssetRegistrationIndex = AssetIndex, .AssetElementIndex = AssetElementIndex
 #if SIMPLE_STREAMABLE_ASSET_MANAGER_ALLOW_DEBUG_POINTER

@@ -5,6 +5,9 @@
 #include "Components/PrimitiveComponent.h"
 #include "Misc/SpinLock.h"
 #include "Engine/StreamableRenderAsset.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/TextureDefines.h"
 #include "Containers/ConsumeAllMpmcQueue.h"
 
 class FPrimitiveSceneProxy;
@@ -164,10 +167,16 @@ public:
 				, bForceMipStreaming(InForceMipStreaming)
 		{}
 	};
-	
+
+	struct FRegisteredAsset
+	{
+		TSharedPtr<int32, ESPMode::ThreadSafe> SimpleStreamableAssetManagerIndex = nullptr;
+		FStreamingRenderAssetPrimitiveInfo AssetPrimitiveInfo;
+	};
+
 	struct FRegister : public FUpdate
 	{
-		TArray<FStreamingRenderAssetPrimitiveInfo> Assets{};
+		TArray<FRegisteredAsset> RegisteredAssets{};
 
 		FRegister() = default;
 		FRegister(const FRegister&) = default;
@@ -319,7 +328,7 @@ private:
 	int32 UsedAssetIndices = 0;
 	TBitArray<> AssetUsedIndices;
 	TArray<TSimpleSparseArray<FAssetBoundElement>> AssetIndexToBounds4Index;
-	void AddRenderAssetElements(const TArrayView<FStreamingRenderAssetPrimitiveInfo>& RenderAssetInstanceInfos, int32 ObjectRegistrationIndex, bool bForceMipStreaming);
+	void AddRenderAssetElements(const TArrayView<FRegisteredAsset>& RegisteredAssets, int32 ObjectRegistrationIndex, bool bForceMipStreaming);
 	void RemoveRenderAssetElements(int32 ObjectRegistrationIndex);
 
 	// Used to update last render time
@@ -410,6 +419,7 @@ FSimpleStreamableAssetManager::FRegister::FRegister(const TObject* InObject, con
 		InObject->GetPrimitiveSceneInfo()->LastRenderTime,
 		InObject->IsForceMipStreaming())
 {
+	TArray<FStreamingRenderAssetPrimitiveInfo> Assets;
 	if (InObject->IsSupportingStreamableRenderAssetsGathering())
 	{
 		InObject->GetStreamableRenderAssetInfo(InPrimitive->Bounds, Assets);
@@ -422,6 +432,28 @@ FSimpleStreamableAssetManager::FRegister::FRegister(const TObject* InObject, con
 	{
 		// Primitive has to support at least one of the two ways of providing assets
 		checkNoEntry(); 
+	}
+
+	// Ignore not needed assets
+	RegisteredAssets.Reserve(Assets.Num());
+	for (FStreamingRenderAssetPrimitiveInfo& Info : Assets)
+	{
+		if (Info.RenderAsset && Info.RenderAsset->IsStreamable())
+		{
+#if DO_CHECK
+			ensure(Info.TexelFactor >= 0.f
+				|| Info.RenderAsset->IsA<UStaticMesh>()
+				|| Info.RenderAsset->IsA<USkeletalMesh>()
+				|| (Info.RenderAsset->IsA<UTexture>() && Info.RenderAsset->GetLODGroupForStreaming() == TEXTUREGROUP_Terrain_Heightmap));
+#endif
+			// Otherwise check that everything is setup right. If the component is not yet registered, then the bound data is irrelevant.
+			if (bForceMipStreaming || Info.CanBeStreamedByDistance(true) || Info.TexelFactor < 0.f)
+			{
+				RegisteredAssets.Add(FRegisteredAsset{
+					.SimpleStreamableAssetManagerIndex = Info.RenderAsset->SimpleStreamableAssetManagerIndex,
+					.AssetPrimitiveInfo = MoveTemp(Info)});
+			}
+		}
 	}
 }
 
