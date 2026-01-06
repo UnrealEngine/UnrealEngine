@@ -146,26 +146,32 @@ namespace EpicGames.Analytics.Generators
 				}
 			}
 
-			foreach (IPropertySymbol prop in telemetrySymbol.GetMembers().OfType<IPropertySymbol>())
+			ITypeSymbol? current = telemetrySymbol;
+			while (current != null)
 			{
-				string propertyName = prop.Name;
-				string? columnName = null;
-
-				foreach (AttributeData attr in prop.GetAttributes())
+				foreach (IPropertySymbol prop in current.GetMembers().OfType<IPropertySymbol>())
 				{
-					if (attr.AttributeClass?.ToDisplayString() == "System.ComponentModel.DataAnnotations.Schema.ColumnAttribute")
+					string propertyName = prop.Name;
+					string? columnName = null;
+
+					foreach (AttributeData attr in prop.GetAttributes())
 					{
-						if (attr.ConstructorArguments.Length > 0)
+						if (attr.AttributeClass?.ToDisplayString() == "System.ComponentModel.DataAnnotations.Schema.ColumnAttribute")
 						{
-							columnName = attr.ConstructorArguments[0].Value as string;
+							if (attr.ConstructorArguments.Length > 0)
+							{
+								columnName = attr.ConstructorArguments[0].Value as string;
+							}
 						}
+					}
+
+					if (columnName != null)
+					{
+						columns.Add(new Tuple<string, string>(propertyName, columnName));
 					}
 				}
 
-				if (columnName != null)
-				{
-					columns.Add(new Tuple<string, string>(propertyName, columnName));
-				}
+				current = current.BaseType;
 			}
 
 			return String.IsNullOrEmpty(tableName) ? null : new AnalyticsTableToGenerate(telemetryName, tableName!, columns);

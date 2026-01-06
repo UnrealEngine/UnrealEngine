@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.ComponentModel.DataAnnotations.Schema;
+using EpicGames.Analytics;
 using EpicGames.Analytics.Telemetry;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Pools;
@@ -18,20 +19,8 @@ namespace HordeServer.Jobs
 	/// </summary>
 	[AnalyticsTableGen]
 	[Table("ingest.horde.state_job_summary")]
-	public record JobSummaryTelemetry
+	public record JobSummaryTelemetry : AbstractTelemetryRecord
 	{
-		/// <summary>
-		/// The telemetry event name.
-		/// </summary>
-		[Column("event_name")]
-		public string EventName { get; init; }
-
-		/// <summary>
-		/// The schema version of the telemetry.
-		/// </summary>
-		[Column("schema_version")]
-		public int SchemaVersion { get; init; }
-
 		/// <summary>
 		/// The job Id.
 		/// </summary>
@@ -155,10 +144,8 @@ namespace HordeServer.Jobs
 		/// </summary>
 		/// <param name="job">The job to base this telemetry event on.</param>
 		/// <param name="finishTimeUtc">The completion time of this job.</param>
-		public JobSummaryTelemetry(IJob job, DateTime finishTimeUtc)
+		public JobSummaryTelemetry(IJob job, DateTime finishTimeUtc) : base(DefaultEventName, CurrentSchemaVersion)
 		{
-			EventName = DefaultEventName;
-			SchemaVersion = CurrentSchemaVersion;
 			JobId = job.Id;
 			TemplateId = job.TemplateId;
 			StreamId = job.StreamId;
@@ -186,10 +173,8 @@ namespace HordeServer.Jobs
 		/// Default constructor for an empty telemetry object,
 		/// </summary>
 		/// <remarks>This constructor is effectively reserved for ORM mapping.</remarks>
-		public JobSummaryTelemetry()
+		public JobSummaryTelemetry() : base(DefaultEventName, CurrentSchemaVersion)
 		{
-			EventName = DefaultEventName;
-			SchemaVersion = CurrentSchemaVersion;
 			CodeCommitId = String.Empty;
 			JobId = JobId.Empty;
 			TemplateId = new TemplateId(String.Empty);
