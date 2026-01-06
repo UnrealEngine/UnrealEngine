@@ -257,7 +257,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 			}
 		}
 	}
-	else if (InOutputPinLabel == FirstOutputPinLabel && CustomHLSLSettings->KernelType == EPCGKernelType::PointGenerator)
+	else if (InOutputPinLabel == FirstOutputPinLabel && CustomHLSLSettings->IsGeneratorKernel() && CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::One)
 	{
 		const FPCGKernelParams* KernelParams = InBinding->GetCachedKernelParams(this);
 
@@ -268,8 +268,8 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 
 		OutDataDesc = FPCGDataCollectionDesc::MakeShared();
 
-		// Generators always produce a single point data with known point count.
-		OutDataDesc->GetDataDescriptionsMutable().Emplace(EPCGDataType::Point, KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements)));
+		// Generators always produce a single data with known element count.
+		OutDataDesc->GetDataDescriptionsMutable().Emplace(CustomHLSLSettings->GetElementType(), KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements)));
 	}
 	else if (InOutputPinLabel == FirstOutputPinLabel && CustomHLSLSettings->KernelType == EPCGKernelType::TextureGenerator)
 	{
@@ -492,112 +492,108 @@ FString UPCGCustomHLSLKernel::GetCookedSource(FPCGGPUCompilationContext& InOutCo
 			{ InPin->Label.ToString() });
 	};
 
-	if (CustomHLSLSettings->KernelType == EPCGKernelType::PointProcessor)
+	// Expand code below and update this ensure when functionality comes online.
+	ensure(CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::One || CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Two);
+
+	if (CustomHLSLSettings->IsProcessorKernel())
 	{
 		const FPCGPinProperties* InputPin = GetFirstInputPin();
 		const FPCGPinPropertiesGPU* OutputPin = GetFirstOutputPin();
 
 		if (InputPin && OutputPin)
 		{
-			KernelSpecificPreamble += TEXT("    uint ElementIndex; // Assumption - element index identical in input and output data.\n");
+			if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::One)
+			{
+				KernelSpecificPreamble += TEXT("    uint ElementIndex; // Assumption - element index identical in input and output data for processor.\n");
+			}
+			else if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Two)
+			{
+				KernelSpecificPreamble += TEXT("    uint2 ElementIndex; // Assumption - element index identical in input and output data.\n");
+			}
 
 			AddThreadInfoForPin(InputPin);
 			AddThreadInfoForPin(OutputPin);
 
-			// If input point is invalid, mark output point as invalid and abort.
-			KernelSpecificPreamble += FString::Format(TEXT(
-				"    if ({0}_IsPointRemoved({0}_DataIndex, ElementIndex))\n"
-				"    {\n"
-				"        {1}_RemovePoint({1}_DataIndex, ElementIndex);\n"
-				"        return;\n"
-				"    }\n"),
-				{ InputPin->Label.ToString(), OutputPin->Label.ToString() });
+			if (CustomHLSLSettings->IsPointKernel())
+			{
+				// If input point is invalid, mark output point as invalid and abort.
+				KernelSpecificPreamble += FString::Format(TEXT(
+					"    if ({0}_IsPointRemoved({0}_DataIndex, ElementIndex))\n"
+					"    {\n"
+					"        {1}_RemovePoint({1}_DataIndex, ElementIndex);\n"
+					"        return;\n"
+					"    }\n"),
+					{ InputPin->Label.ToString(), OutputPin->Label.ToString() });
+			}
 
-			// Automatically copy value of all attributes for this element.
-			// TODO pass in IDs of attributes that are actually present.
-			KernelSpecificPreamble += FString::Format(TEXT(
-				"\n"
-				"    // Point processor always initializes outputs by copying input data elements.\n"
-				"    PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT({1}, {0}, {1}_DataIndex, ElementIndex, {0}_DataIndex, ElementIndex);\n"),
-				{ InputPin->Label.ToString(), OutputPin->Label.ToString() });
+			if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::One)
+			{
+				// Automatically copy value of all attributes for this element.
+				// TODO pass in IDs of attributes that are actually present.
+				KernelSpecificPreamble += FString::Format(TEXT(
+					"\n"
+					"    // Processor always initializes outputs by copying input data elements.\n"
+					"    PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT({1}, {0}, {1}_DataIndex, ElementIndex, {0}_DataIndex, ElementIndex);\n"),
+					{ InputPin->Label.ToString(), OutputPin->Label.ToString() });
+			}
+			else if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Two)
+			{
+				// Automatically copy the data across.
+				KernelSpecificPreamble += FString::Format(TEXT(
+					"\n"
+					"    // Processor always initializes outputs by copying the inputs.\n"
+					"    {1}_Store({1}_DataIndex, ElementIndex, {0}_Load({0}_DataIndex, ElementIndex));\n"),
+					{ InputPin->Label.ToString(), OutputPin->Label.ToString() });
+			}
 		}
 	}
-	else if (CustomHLSLSettings->KernelType == EPCGKernelType::PointGenerator)
+	else if (CustomHLSLSettings->IsGeneratorKernel())
 	{
-		KernelSpecificPreamble += TEXT(
-			"    const uint NumElements = NumElements_GetOverridableValue();\n"
-			"    // NumPoints is deprecated.\n"
-			"    const uint NumPoints = NumElements;\n");
+		if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::One)
+		{
+			KernelSpecificPreamble += TEXT("    const uint NumElements = NumElements_GetOverridableValue();\n");
+		}
+		else if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Two)
+		{
+			KernelSpecificPreamble += TEXT("    const uint2 NumElements = uint2(NumElementsX_GetOverridableValue(), NumElementsY_GetOverridableValue());\n");
+		}
+
+		if (CustomHLSLSettings->IsPointKernel())
+		{
+			KernelSpecificPreamble += TEXT(
+				"    // NumPoints is deprecated.\n"
+				"    const uint NumPoints = NumElements;\n");
+		}
 
 		if (const FPCGPinPropertiesGPU* OutputPin = GetFirstOutputPin())
 		{
-			KernelSpecificPreamble += TEXT("uint ElementIndex; // Assumption - element index identical in input and output data.\n");
+			if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::One)
+			{
+				KernelSpecificPreamble += TEXT("    uint ElementIndex; // Assumption - element index identical in input and output data.\n");
+			}
+			else if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Two)
+			{
+				KernelSpecificPreamble += TEXT("    uint2 ElementIndex; // Assumption - element index identical in input and output data.\n");
+			}
 
 			AddThreadInfoForPin(OutputPin);
 
-			KernelSpecificPreamble += FString::Format(TEXT(
-				"\n"
-				"    // Initialize all values to defaults for output pin {0}\n"
-				"    {0}_InitializePoint({0}_DataIndex, ElementIndex);\n"),
-				{ OutputPin->Label.ToString() });
-		}
-	}
-	else if (CustomHLSLSettings->KernelType == EPCGKernelType::TextureProcessor)
-	{
-		const FPCGPinProperties* InputPin = GetFirstInputPin();
-		const FPCGPinPropertiesGPU* OutputPin = GetFirstOutputPin();
-
-		if (InputPin && OutputPin)
-		{
-			KernelSpecificPreamble += TEXT("    uint2 ElementIndex; // Assumption - texel index identical in input and output data.\n");
-
-			AddThreadInfoForPin(InputPin);
-			AddThreadInfoForPin(OutputPin);
-
-			// Automatically copy the input texture across.
-			KernelSpecificPreamble += FString::Format(TEXT(
-				"\n"
-				"    // Texture processor always initializes outputs by copying the input texture.\n"
-				"    {1}_Store({1}_DataIndex, ElementIndex, {0}_Load({0}_DataIndex, ElementIndex));\n"),
-				{ InputPin->Label.ToString(), OutputPin->Label.ToString() });
-		}
-	}
-	else if (CustomHLSLSettings->KernelType == EPCGKernelType::TextureGenerator)
-	{
-		KernelSpecificPreamble += TEXT("    const uint2 NumElements = uint2(NumElementsX_GetOverridableValue(), NumElementsY_GetOverridableValue());\n");
-
-		if (const FPCGPinPropertiesGPU* OutputPin = GetFirstOutputPin())
-		{
-			KernelSpecificPreamble += TEXT("    uint2 ElementIndex; // Assumption - texel index identical in input and output data.\n");
-
-			AddThreadInfoForPin(OutputPin);
-
-			KernelSpecificPreamble += FString::Format(TEXT(
-				"\n"
-				"    // Zero-initialize for output pin {0}\n"
-				"    {0}_Store({0}_DataIndex, ElementIndex, (float4)0.0f);\n"),
-				{ OutputPin->Label.ToString() });
-		}
-	}
-	else if (CustomHLSLSettings->KernelType == EPCGKernelType::AttributeSetProcessor)
-	{
-		const FPCGPinProperties* InputPin = GetFirstInputPin();
-		const FPCGPinPropertiesGPU* OutputPin = GetFirstOutputPin();
-
-		if (InputPin && OutputPin)
-		{
-			KernelSpecificPreamble += TEXT("    uint ElementIndex; // Assumption - element index identical in input and output data for processor.\n");
-
-			AddThreadInfoForPin(InputPin);
-			AddThreadInfoForPin(OutputPin);
-
-			// Automatically copy value of all attributes for this element.
-			// TODO pass in IDs of attributes that are actually present.
-			KernelSpecificPreamble += FString::Format(TEXT(
-				"\n"
-				"    // Attribute Set processor always initializes outputs by copying input data elements.\n"
-				"    PCG_COPY_ALL_ATTRIBUTES_TO_OUTPUT({1}, {0}, {1}_DataIndex, ElementIndex, {0}_DataIndex, ElementIndex);\n"),
-				{ InputPin->Label.ToString(), OutputPin->Label.ToString() });
+			if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::One)
+			{
+				KernelSpecificPreamble += FString::Format(TEXT(
+					"\n"
+					"    // Initialize all values to defaults for output pin {0}\n"
+					"    {0}_InitializePoint({0}_DataIndex, ElementIndex);\n"),
+					{ OutputPin->Label.ToString() });
+			}
+			else if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Two)
+			{
+				KernelSpecificPreamble += FString::Format(TEXT(
+					"\n"
+					"    // Zero-initialize for output pin {0}\n"
+					"    {0}_Store({0}_DataIndex, ElementIndex, (float4)0.0f);\n"),
+					{ OutputPin->Label.ToString() });
+			}
 		}
 	}
 
@@ -661,18 +657,26 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 		return ThreadCount;
 	}
 
-	if (CustomHLSLSettings->KernelType == EPCGKernelType::PointGenerator)
+	if (CustomHLSLSettings->IsGeneratorKernel())
 	{
-		// Point generator has fixed thread count.
-		ThreadCount = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements));
-	}
-	else if (CustomHLSLSettings->KernelType == EPCGKernelType::TextureGenerator)
-	{
-		const int NumElementsX = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsX));
-		const int NumElementsY = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsY));
+		// Generators have fixed thread count.
+		if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::One)
+		{
+			ThreadCount = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements));
+		}
+		else if (CustomHLSLSettings->GetElementDimension() == EPCGElementDimension::Two)
+		{
+			const int NumElementsX = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsX));
+			const int NumElementsY = KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsY));
 
-		// Texture generator has fixed thread count.
-		ThreadCount = NumElementsX * NumElementsY;
+			// Texture generator has fixed thread count.
+			ThreadCount = NumElementsX * NumElementsY;
+		}
+		else
+		{
+			// Needs implementation.
+			checkNoEntry();
+		}
 	}
 	else if (CustomHLSLSettings->IsProcessorKernel())
 	{
@@ -1376,7 +1380,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 			return false;
 		}
 
-		const bool bPinIsDefinedByKernel = bIsFirstOutputPin && (CustomHLSLSettings->IsPointKernel() || CustomHLSLSettings->IsTextureKernel());
+		const bool bPinIsDefinedByKernel = bIsFirstOutputPin && CustomHLSLSettings->KernelType != EPCGKernelType::Custom;
 
 		if (bIsFirstOutputPin && CustomHLSLSettings->IsPointKernel())
 		{
@@ -1404,13 +1408,13 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 				return false;
 			}
 		}
-		else if (bIsFirstOutputPin && CustomHLSLSettings->KernelType == EPCGKernelType::AttributeSetProcessor)
+		else if (bIsFirstOutputPin && CustomHLSLSettings->IsAttributeSetKernel())
 		{
 			if (!(Properties.AllowedTypes & EPCGDataType::Param))
 			{
 #if PCG_KERNEL_LOGGING_ENABLED
 				AddStaticLogEntry(FText::Format(
-					LOCTEXT("InvalidNonAttributeSetPrimaryOutput", "'Attribute Set Processor' nodes require primary output pin to be of type 'Attribute Set', but found '{0}'."),
+					LOCTEXT("InvalidNonAttributeSetPrimaryOutput", "'Attribute Set Processor' and 'Attribute Set Generator' nodes require primary output pin to be of type 'Attribute Set', but found '{0}'."),
 					FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes))),
 					EPCGKernelLogVerbosity::Error);
 #endif

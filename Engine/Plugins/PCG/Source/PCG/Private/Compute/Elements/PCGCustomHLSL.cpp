@@ -6,7 +6,7 @@
 #include "PCGComponent.h"
 #include "PCGEdge.h"
 #include "PCGModule.h"
-#include "PCGPoint.h"
+#include "PCGParamData.h"
 #include "PCGSubsystem.h"
 #include "Compute/PCGComputeSource.h"
 #include "Compute/PCGKernelHelpers.h"
@@ -256,6 +256,44 @@ const FPCGPinPropertiesGPU* UPCGCustomHLSLSettings::GetFirstOutputPinProperties(
 	return !OutputPins.IsEmpty() ? &OutputPins[0] : nullptr;
 }
 
+EPCGElementDimension UPCGCustomHLSLSettings::GetElementDimension() const
+{
+	switch (KernelType)
+	{
+	case EPCGKernelType::PointGenerator:
+	case EPCGKernelType::PointProcessor:
+	case EPCGKernelType::AttributeSetProcessor:
+	case EPCGKernelType::AttributeSetGenerator:
+	case EPCGKernelType::Custom:
+		return EPCGElementDimension::One;
+	case EPCGKernelType::TextureGenerator:
+	case EPCGKernelType::TextureProcessor:
+		return EPCGElementDimension::Two;
+	default:
+		checkNoEntry();
+		return EPCGElementDimension::One;
+	}
+}
+
+FPCGDataTypeIdentifier UPCGCustomHLSLSettings::GetElementType() const
+{
+	switch (KernelType)
+	{
+	case EPCGKernelType::PointGenerator:
+	case EPCGKernelType::PointProcessor:
+		return FPCGDataTypeInfoPoint::AsId();
+	case EPCGKernelType::TextureGenerator:
+	case EPCGKernelType::TextureProcessor:
+		return FPCGDataTypeInfoTexture2DSingleBase::AsId();
+	case EPCGKernelType::AttributeSetProcessor:
+	case EPCGKernelType::AttributeSetGenerator:
+		return FPCGDataTypeInfoParam::AsId();
+	default:
+		// Custom kernel has no primary type and returns None.
+		return EPCGDataType::None;
+	}
+}
+
 #if WITH_EDITOR
 FString UPCGCustomHLSLSettings::GetDeclarationsText() const
 {
@@ -375,15 +413,24 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 		if (IsGeneratorKernel())
 		{
 			InputDeclarations += TEXT("/*** INPUT CONSTANTS ***/\n\n");
-		}
 
-		if (KernelType == EPCGKernelType::PointGenerator)
-		{
-			InputDeclarations += TEXT("const uint NumElements;\n\n");
-		}
-		else if (KernelType == EPCGKernelType::TextureGenerator)
-		{
-			InputDeclarations += TEXT("const uint2 NumElements;\n\n");
+			switch (GetElementDimension())
+			{
+			case EPCGElementDimension::One:
+				InputDeclarations += TEXT("const uint NumElements;\n\n");
+				break;
+			case EPCGElementDimension::Two:
+				InputDeclarations += TEXT("const uint2 NumElements;\n\n");
+				break;
+			case EPCGElementDimension::Three:
+				InputDeclarations += TEXT("const uint3 NumElements;\n\n");
+				break;
+			case EPCGElementDimension::Four:
+				InputDeclarations += TEXT("const uint4 NumElements;\n\n");
+				break;
+			default:
+				checkNoEntry();
+			}
 		}
 
 		InputDeclarations += TEXT("/*** INPUT PER-THREAD CONSTANTS ***/\n\n");
@@ -412,13 +459,26 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 			}
 		}
 
-		if (IsPointKernel())
+		if (!IsCustomKernel())
 		{
-			InputDeclarations += TEXT("const uint ElementIndex;\n");
-		}
-		else if (IsTextureKernel())
-		{
-			InputDeclarations += TEXT("const uint2 ElementIndex;\n");
+			switch (GetElementDimension())
+			{
+			case EPCGElementDimension::One:
+				InputDeclarations += TEXT("const uint ElementIndex;\n");
+				break;
+			case EPCGElementDimension::Two:
+				InputDeclarations += TEXT("const uint2 ElementIndex;\n");
+				break;
+			case EPCGElementDimension::Three:
+				InputDeclarations += TEXT("const uint3 ElementIndex;\n");
+				break;
+			case EPCGElementDimension::Four:
+				InputDeclarations += TEXT("const uint4 ElementIndex;\n");
+				break;
+			default:
+				ensure(false);
+				break;
+			}
 		}
 
 		InputDeclarations += TEXT("\n");
@@ -998,21 +1058,9 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 {
 	if (IsProcessorKernel() && InputPins.IsEmpty())
 	{
-		if (IsPointKernel())
+		if (FPCGDataTypeIdentifier ElementType = GetElementType(); ensure(ElementType != EPCGDataType::None))
 		{
-			InputPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point);
-		}
-		else if (IsTextureKernel())
-		{
-			InputPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::BaseTexture);
-		}
-		else if (KernelType == EPCGKernelType::AttributeSetProcessor)
-		{
-			InputPins.Emplace(PCGPinConstants::DefaultInputLabel, EPCGDataType::Param);
-		}
-		else
-		{
-			ensure(false);
+			InputPins.Emplace(PCGPinConstants::DefaultInputLabel, ElementType);
 		}
 	}
 
@@ -1028,23 +1076,15 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 		}
 
 		// Allow kernel type to drive the first pin type.
-		if (PinIndex == 0)
+		if (PinIndex == 0 && IsProcessorKernel())
 		{
-			if (KernelType == EPCGKernelType::PointProcessor)
-			{
-				Properties.AllowedTypes = EPCGDataType::Point;
-			}
-			else if (KernelType == EPCGKernelType::TextureProcessor)
-			{
-				Properties.AllowedTypes = EPCGDataType::BaseTexture;
+			Properties.AllowedTypes = GetElementType();
 
-				// Texture kernels are single-data for now.
+			if (IsTextureKernel())
+			{
+				// Texture kernels are single-data for now due to pressure from resource binding limits and sampler counts.
 				Properties.bAllowMultipleData = false;
 				Properties.bAllowEditMultipleData = false;
-			}
-			else if (KernelType == EPCGKernelType::AttributeSetProcessor)
-			{
-				Properties.AllowedTypes = EPCGDataType::Param;
 			}
 		}
 
@@ -1081,20 +1121,14 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 		bool bInitModeDrivenByKernel = false;
 		if (PinIndex == 0)
 		{
-			if (KernelType == EPCGKernelType::PointProcessor || KernelType == EPCGKernelType::PointGenerator)
+			if (!IsCustomKernel())
 			{
 				bInitModeDrivenByKernel = true;
-				Properties.AllowedTypes = EPCGDataType::Point;
-			}
-			else if (KernelType == EPCGKernelType::TextureProcessor || KernelType == EPCGKernelType::TextureGenerator)
-			{
-				bInitModeDrivenByKernel = true;
-				Properties.AllowedTypes = EPCGDataType::BaseTexture;
-			}
-			else if (KernelType == EPCGKernelType::AttributeSetProcessor)
-			{
-				bInitModeDrivenByKernel = true;
-				Properties.AllowedTypes = EPCGDataType::Param;
+
+				if (FPCGDataTypeIdentifier ElementType = GetElementType(); ElementType != EPCGDataType::None)
+				{
+					Properties.AllowedTypes = ElementType;
+				}
 			}
 
 			Properties.bShowPropertiesGPU = !IsTextureKernel();
