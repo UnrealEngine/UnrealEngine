@@ -18,10 +18,8 @@ public:
 	explicit FUnloadedSandboxFileStateViewModel(
 		const TSharedRef<FSandboxSystemModel>& InModel,
 		const TMap<FName, TSharedRef<IFileStateColumnBehavior>>& InColumns
-		)
-		: FStaticFileStateViewModel(InColumns, {})
-		, Model(InModel)
-	{}
+		);
+	~FUnloadedSandboxFileStateViewModel();
 	
 	/** Sets the content to be that of the specified sandbox. */
 	void SetContent(const FString& InSandboxRoot);
@@ -33,6 +31,12 @@ private:
 	
 	/** The model through which we interact with the sandbox system. */
 	const TSharedRef<FSandboxSystemModel> Model;
+	
+	/** The sandbox being viewed. */
+	TOptional<FString> SelectedSandbox;
+	
+	/** Refreshes the content, in case the active sandbox changed files. */
+	void OnSandboxLeft();
 };
 }
 

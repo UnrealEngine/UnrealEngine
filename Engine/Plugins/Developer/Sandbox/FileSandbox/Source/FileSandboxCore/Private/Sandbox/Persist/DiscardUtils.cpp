@@ -73,7 +73,7 @@ void DiscardAddedAndModifiedPaths(
 			OutPackagesPendingHotReload.Remove(PackageName);
 		}
 				
-		InProcessFileChangeCallback(FFileChange{ InPath.GetNonSandboxPath(), EFileChangeAction::Added });
+		InProcessFileChangeCallback(FFileChange{ InPath.GetNonSandboxPath(), EFileChangeAction::Removed });
 		return EBreakBehavior::Continue;
 	};
 	

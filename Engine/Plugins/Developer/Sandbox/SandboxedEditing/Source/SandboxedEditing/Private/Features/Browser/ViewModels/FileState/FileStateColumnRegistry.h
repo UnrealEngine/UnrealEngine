@@ -22,6 +22,10 @@ struct FFileStateColumnRegistry
 	
 /** @return Columns to show in the browser view. */
 FFileStateColumnRegistry GetColumnsForBrowser();
+
+/** @return Columns to show in the active sandbox view. */
+FFileStateColumnRegistry GetColumnsForActiveSandbox();
+
 /** @return Columns to show in the persist view. */
 FFileStateColumnRegistry GetColumnsForPersist(const TSharedRef<FPersistOperationViewModel>& InViewModel);
 }

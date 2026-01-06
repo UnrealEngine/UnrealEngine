@@ -36,9 +36,10 @@ TSharedRef<SWidget> FNameSandboxColumn::MakeColumnWidget(const FMakeSandboxColum
 		.Padding(FSandboxedEditingStyle::Get().GetMargin("SandboxedEditing.Browser.NameColumn.Padding"))
 		[
 			SNew(SInlineEditableTextBlock)
-			.Text_Lambda([Name = InArgs.RowData->SandboxInfo.Name] { return FText::AsCultureInvariant(Name); })
-			.ToolTipText_Lambda([Description = InArgs.RowData->SandboxInfo.Description]
+			.Text_Lambda([RowData = InArgs.RowData] { return FText::AsCultureInvariant(RowData->SandboxInfo.Name); })
+			.ToolTipText_Lambda([RowData = InArgs.RowData]
 			{
+				const FString& Description = RowData->SandboxInfo.Description;
 				return !Description.IsEmpty()
 					? FText::AsCultureInvariant(Description) 
 					: LOCTEXT("NoDescription", "This sandbox has no user-provided description");

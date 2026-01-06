@@ -13,11 +13,11 @@ namespace UE::FileSandboxUI { class IExternalSandboxActiveViewModel; }
 
 namespace UE::SandboxedEditing
 {
-class FSandboxMetaDataViewModel;
 class FActiveSandboxTrackerViewModel;
 class FBrowserCommandBindings;
 class FSandboxControlsViewModel;
 class FSandboxListViewModel;
+class FSandboxMetaDataViewModel;
 class SSandboxedEditingBrowser;
 struct FBrowserViewModels;
 
@@ -29,10 +29,14 @@ public:
 	SLATE_BEGIN_ARGS(SSandboxedEditingRoot){}
 		/** The command list to bind selection-based commands to. */
 		SLATE_ARGUMENT(TSharedPtr<FUICommandList>, CommandList)
+		
 		/** Used to build the columns. */
 		SLATE_ARGUMENT(FSandboxColumnFactoryMap, SandboxColumnFactories)
-		/** Used to build the columns for the file actions list. */
-		SLATE_ARGUMENT(FFileStateColumnFactoryMap, FileActionsColumnFactories)
+		/** Used to build the columns for the file actions list displayed in the browser. */
+		SLATE_ARGUMENT(FFileStateColumnFactoryMap, BrowserFileActionsColumnFactories)
+		
+		/** Used to build the columns for the file actions list for the active sandbox. */
+		SLATE_ARGUMENT(FFileStateColumnFactoryMap, ActiveFileStateColumnsFactories)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const FBrowserViewModels& InViewModels);
@@ -50,8 +54,11 @@ private:
 	TSharedPtr<FActiveSandboxTrackerViewModel> ActiveSandboxTrackerViewModel;
 	/** Knows when an external sandbox is active. */
 	TSharedPtr<FileSandboxUI::IExternalSandboxActiveViewModel> ExternalSandboxViewModel;
+	
 	/** The view models required to construct the active sandbox widget. Set once Construct has been called. */
 	TOptional<SActiveSandbox::FViewModels> ActiveSandboxViewModels;
+	/** Used to build the columns for the file actions list for the active sandbox. */
+	TAttribute<FFileStateColumnFactoryMap> ActiveFileStateColumnsAttr;
 	
 	/** Command bindings for the browser UI. */
 	TSharedPtr<FUICommandList> CommandBindings;

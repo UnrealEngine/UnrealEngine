@@ -33,12 +33,12 @@ FSandboxSystemModel::FSandboxSystemModel()
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
 	
 	ISandboxManager& Manager = Module.GetSandboxManager();
-	Manager.OnPostSandboxStartup().AddRaw(this, &FSandboxSystemModel::BroadcastOnLoadSandbox);
-	Manager.OnPostSandboxShutdown().AddRaw(this, &FSandboxSystemModel::BroadcastOnLeaveSandbox);
+	Manager.OnPostSandboxStartup().AddRaw(this, &FSandboxSystemModel::HandleLoadSandbox);
+	Manager.OnPostSandboxShutdown().AddRaw(this, &FSandboxSystemModel::HandleLeaveSandbox);
 	
 	ISandboxRepository& Repository = Module.GetDefaultSandboxRepository();
-	Repository.OnSandboxesChanged().AddRaw(this, &FSandboxSystemModel::OnSandboxesChanged);
-	Repository.OnSandboxMetaDataChanged().AddRaw(this, &FSandboxSystemModel::OnMetaDataChanged);
+	Repository.OnSandboxesChanged().AddRaw(this, &FSandboxSystemModel::HandleSandboxesChanged);
+	Repository.OnSandboxMetaDataChanged().AddRaw(this, &FSandboxSystemModel::HandleMetaDataChanged);
 }
 
 FSandboxSystemModel::~FSandboxSystemModel()
@@ -52,6 +52,10 @@ FSandboxSystemModel::~FSandboxSystemModel()
 		ISandboxManager& Manager = Module.GetSandboxManager();
 		Manager.OnPostSandboxStartup().RemoveAll(this);
 		Manager.OnPostSandboxShutdown().RemoveAll(this);
+		if (ISandboxInstance* Instance = Manager.GetActiveSandboxInstance())
+		{
+			Instance->OnSandboxedFilesChanged().RemoveAll(this);
+		}
 		
 		ISandboxRepository& Repository = Module.GetDefaultSandboxRepository();
 		Repository.OnSandboxesChanged().RemoveAll(this);
@@ -275,6 +279,17 @@ FileSandboxCore::FGatheredFileChanges FSandboxSystemModel::GatherFileChanges(con
 	return Result;
 }
 
+void FSandboxSystemModel::EnumerateFileChanges(
+	const FString& InSandbox,
+	TFunctionRef<FileSandboxCore::EBreakBehavior(const FString& InPath, FileSandboxCore::ESandboxFileChange InChange)> InCallback
+	)
+{
+	using namespace FileSandboxCore;
+	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
+	ISandboxManager& SandboxManager = Module.GetSandboxManager();
+	SandboxManager.EnumerateFileChanges(InSandbox, InCallback);
+}
+
 void FSandboxSystemModel::DiscardAllChanges() const
 {
 	using namespace FileSandboxCore;
@@ -370,6 +385,22 @@ void FSandboxSystemModel::SetDescription(const FString& InSandboxRoot, const FSt
 			SaveMetaData(MetaData, InSandboxRoot);
 		}
 	});
+}
+
+void FSandboxSystemModel::HandleLoadSandbox(FileSandboxCore::ISandboxInstance& InInstance)
+{
+	OnLoadSandboxDelegate.Broadcast();
+	InInstance.OnSandboxedFilesChanged().AddRaw(this, &FSandboxSystemModel::HandleActiveSandboxFilesChanged);
+}
+
+void FSandboxSystemModel::HandleLeaveSandbox()
+{
+	OnLeaveSandboxDelegate.Broadcast();
+}
+
+void FSandboxSystemModel::HandleActiveSandboxFilesChanged()
+{
+	OnSandboxFilesChangedDelegate.Broadcast();
 }
 }
 

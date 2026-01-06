@@ -55,8 +55,9 @@ FBrowserFeature::FBrowserFeature(
 	)
 	: SandboxModel(InSandboxModel)
 	, SandboxColumns(BrowserDetail::MakeSandboxColumnRegistry())
-	, BrowserColumns(GetColumnsForBrowser())
-	, ViewModels(SandboxColumns, BrowserColumns, SandboxModel, InExternalSandboxViewModel)
+	, BrowserFileActionColumns(GetColumnsForBrowser())
+	, ActiveFileActionColumns(GetColumnsForActiveSandbox())
+	, ViewModels(SandboxColumns, BrowserFileActionColumns, ActiveFileActionColumns, SandboxModel, InExternalSandboxViewModel)
 	, Views(ViewModels.PersistViewModel, ViewModels.LeaveViewModel)
 	, CommandBindings(MakeShared<FBrowserCommandBindings>(ViewModels))
 {
@@ -101,7 +102,8 @@ TSharedRef<SDockTab> FBrowserFeature::SpawnBrowserTab(const FSpawnTabArgs& InArg
 			SNew(SSandboxedEditingRoot, ViewModels)
 			.CommandList(CommandBindings->GetCommandList())
 			.SandboxColumnFactories(SandboxColumns.ColumnFactories)
-			.FileActionsColumnFactories(BrowserColumns.ColumnFactories)
+			.BrowserFileActionsColumnFactories(BrowserFileActionColumns.ColumnFactories)
+			.ActiveFileStateColumnsFactories(ActiveFileActionColumns.ColumnFactories)
 		];
 }
 }

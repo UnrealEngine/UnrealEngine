@@ -3,7 +3,9 @@
 #include "SActiveSandbox.h"
 
 #include "Features/Browser/ViewModels/Active/ActiveSandboxDetailsViewModel.h"
+#include "Features/Browser/ViewModels/FileState/Models/ActiveSandboxFileStateViewModel.h"
 #include "Features/Browser/Widgets/Shared/SSandboxDescription.h"
+#include "FileState/SFileStateListView.h"
 #include "SActiveSandboxToolbar.h"
 #include "Styling/ToolBarStyle.h"
 #include "Widgets/Layout/SBorder.h"
@@ -33,7 +35,7 @@ void SActiveSandbox::Construct(const FArguments& InArgs, const FViewModels& InVi
 			.Padding(1)
 			[
 				SNew(SActiveSandboxToolbar, InViewModels.ActiveSandboxViewModel)
-					.CommandList(InArgs._CommandList)
+				.CommandList(InArgs._CommandList)
 			]
 
 			+SVerticalBox::Slot()
@@ -49,6 +51,13 @@ void SActiveSandbox::Construct(const FArguments& InArgs, const FViewModels& InVi
 			.Padding(1)
 			[
 				MakeDescription(InViewModels)
+			]
+
+			+SVerticalBox::Slot()
+			.FillHeight(1.f)
+			.Padding(1)
+			[
+				MakeFileChangesContent(InArgs, InViewModels)
 			]
 		]
 	];
@@ -70,6 +79,26 @@ TSharedRef<SWidget> SActiveSandbox::MakeDescription(const FViewModels& InViewMod
 			[
 				SNew(SSandboxDescription, InViewModels.MetaDataViewModel)
 				.SandboxPath(ActiveSandboxViewModel->GetSandboxPath())
+			]
+		];
+}
+
+TSharedRef<SWidget> SActiveSandbox::MakeFileChangesContent(const FArguments& InArgs, const FViewModels& InViewModels)
+{
+	return SNew(SExpandableArea)
+		.BodyBorderImage(FAppStyle::Get().GetBrush("ToolPanel.GroupBorder"))
+		.HeaderContent()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("FileChanges.Label", "Changes"))
+			.ToolTipText(LOCTEXT("FileChanges.Tooltip", "The file changes made in this sandbox"))
+		]
+		.BodyContent()
+		[
+			SNew(SBorder)
+			[
+				SNew(SFileStateListView, InViewModels.ActiveSandboxFileStateModel)
+				.ColumnFactories(InArgs._ColumnFactories)
 			]
 		];
 }

@@ -9,8 +9,10 @@
 namespace UE::FileSandboxCore
 {
 class IPersistFeedback;
-struct FGatheredFileChanges;
 class ISandboxInstance;
+enum class EBreakBehavior : uint8;
+enum class ESandboxFileChange : uint8;
+struct FGatheredFileChanges;
 }
 
 template<typename OptionalType> struct TOptional;
@@ -77,6 +79,12 @@ public:
 	FileSandboxCore::FGatheredFileChanges GatherActiveFileChanges() const;
 	/** @return The file changes of the specified sandbox. */
 	FileSandboxCore::FGatheredFileChanges GatherFileChanges(const FString& InSandbox) const;
+	
+	/** Invokes InCallback for each file change. */
+	void EnumerateFileChanges(
+		const FString& InSandbox, 
+		TFunctionRef<FileSandboxCore::EBreakBehavior(const FString& InPath, FileSandboxCore::ESandboxFileChange InChange)> InCallback
+		);
 
 	/** Discards all changes */
 	void DiscardAllChanges() const;
@@ -107,6 +115,9 @@ public:
 	FSimpleMulticastDelegate& OnLoadSandbox() { return OnLoadSandboxDelegate; }
 	/** Invoked when the current sandbox is left. */
 	FSimpleMulticastDelegate& OnLeaveSandbox() { return OnLeaveSandboxDelegate; }
+	
+	/** Invoked when the files in the active sandbox have changed. */
+	FSimpleMulticastDelegate& OnSandboxFilesChanged() { return OnSandboxFilesChangedDelegate; }
 		
 private:
 	
@@ -118,11 +129,16 @@ private:
 	/** Invoked when the current sandbox is left. */
 	FSimpleMulticastDelegate OnLeaveSandboxDelegate;
 	
-	void OnSandboxesChanged(const FileSandboxCore::FRepositoryChangedEvent&) const { OnKnownSandboxesChangedDelegate.Broadcast(); }
-	void OnMetaDataChanged(const FString&) const { OnKnownSandboxesChangedDelegate.Broadcast(); }
+	/** Invoked when the files in the active sandbox have changed. */
+	FSimpleMulticastDelegate OnSandboxFilesChangedDelegate;
 	
-	void BroadcastOnLoadSandbox(FileSandboxCore::ISandboxInstance&) { OnLoadSandboxDelegate.Broadcast(); }
-	void BroadcastOnLeaveSandbox() { OnLeaveSandboxDelegate.Broadcast(); }
+	void HandleSandboxesChanged(const FileSandboxCore::FRepositoryChangedEvent&) const { OnKnownSandboxesChangedDelegate.Broadcast(); }
+	void HandleMetaDataChanged(const FString&) const { OnKnownSandboxesChangedDelegate.Broadcast(); }
+
+	void HandleLoadSandbox(FileSandboxCore::ISandboxInstance& InInstance);
+	void HandleLeaveSandbox();
+	/** Invoked when the set of files touched by the active sandbox changes. */
+	void HandleActiveSandboxFilesChanged();
 };
 }
 

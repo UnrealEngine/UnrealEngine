@@ -2,15 +2,12 @@
 
 #include "SPersistOperationWidget.h"
 
+#include "Features/Browser/ViewModels/FileState/FileStateColumnRegistry.h"
 #include "Features/Browser/ViewModels/FileState/FileStateItemUtils.h"
-#include "Features/Browser/ViewModels/FileState/StaticFileStateViewModel.h"
+#include "Features/Browser/ViewModels/FileState/Models/StaticFileStateViewModel.h"
 #include "Features/Browser/ViewModels/Persist/PersistOperationViewModel.h"
-#include "FileState/Columns/ActionFileStateColumn.h"
-#include "FileState/Columns/PathFileStateColumn.h"
-#include "FileState/Columns/PersistFileStateColumn.h"
 #include "FileState/SFileStateListView.h"
 #include "SPositiveActionButton.h"
-#include "Features/Browser/ViewModels/FileState/FileStateColumnRegistry.h"
 #include "Styling/AppStyle.h"
 #include "Types/GatheredFileChanges.h"
 #include "Widgets/Input/SButton.h"

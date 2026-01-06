@@ -30,6 +30,25 @@ FFileStateColumnRegistry GetColumnsForBrowser()
 	return Registry;
 }
 
+FFileStateColumnRegistry GetColumnsForActiveSandbox()
+{
+	const TSharedRef<FActionFileStateColumn> ActionColum = MakeShared<FActionFileStateColumn>();
+	const TSharedRef<FPathFileStateColumn> PathColumn = MakeShared<FPathFileStateColumn>();
+	
+	FFileStateColumnRegistry Registry;
+	Registry.ColumnBehaviors = TMap<FName, TSharedRef<IFileStateColumnBehavior>>
+	{
+		{ FileActionColumn, ActionColum },
+		{ FilePathColumn, PathColumn }
+	};
+	Registry.ColumnFactories = TMap<FName, TSharedRef<IFileStateColumnWidgetFactory>>
+	{
+		{ FileActionColumn, ActionColum },
+		{ FilePathColumn, PathColumn }
+	};
+	return Registry;
+}
+
 FFileStateColumnRegistry GetColumnsForPersist(const TSharedRef<FPersistOperationViewModel>& InViewModel)
 {
 	const TSharedRef<FPersistFileStateColumn> CheckboxColumn = MakeShared<FPersistFileStateColumn>(InViewModel);

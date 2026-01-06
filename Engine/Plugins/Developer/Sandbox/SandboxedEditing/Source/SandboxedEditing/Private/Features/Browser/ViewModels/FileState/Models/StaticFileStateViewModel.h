@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "IFileStateViewModel.h"
+#include "Features/Browser/ViewModels/FileState/IFileStateViewModel.h"
 
 namespace UE::SandboxedEditing
 {
@@ -10,8 +10,10 @@ class IFileStateColumnBehavior;
 class FSandboxListItem;
 
 /**
- * Is initialized with items at construction. 
- * The item array is not mutated. (TODO except for sorting columns)
+ * Initialized with items at construction. 
+ * 
+ * The item array is not directly mutated by this class (TODO except for sorting columns). 
+ * Subclasses may mutate the item array.
  * This can serve as a base implementation for more dynamic models.
  */
 class FStaticFileStateViewModel : public IFileStateViewModel
@@ -20,7 +22,7 @@ public:
 	
 	explicit FStaticFileStateViewModel(
 		TMap<FName, TSharedRef<IFileStateColumnBehavior>> InColumns,
-		TArray<TSharedPtr<FFileStateItem>> InItems
+		TArray<TSharedPtr<FFileStateItem>> InItems = {}
 		);
 	
 	//~ Begin IFileStateViewModel Interface

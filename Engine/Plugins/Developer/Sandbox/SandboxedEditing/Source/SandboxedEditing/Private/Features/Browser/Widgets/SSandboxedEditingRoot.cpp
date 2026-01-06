@@ -19,7 +19,10 @@ void SSandboxedEditingRoot::Construct(const FArguments& InArgs, const FBrowserVi
 	CommandBindings = InArgs._CommandList;
 	ActiveSandboxTrackerViewModel = InViewModels.ActiveSandboxTrackerViewModel;
 	ExternalSandboxViewModel = InViewModels.ExternalSandboxViewModel;
-	ActiveSandboxViewModels.Emplace(InViewModels.ActiveSandboxDetailsViewModel, InViewModels.MetaDataViewModel);
+	ActiveSandboxViewModels.Emplace(
+		InViewModels.ActiveSandboxDetailsViewModel, InViewModels.MetaDataViewModel, InViewModels.ActiveSandboxFileStateViewModel
+		);
+	ActiveFileStateColumnsAttr = InArgs._ActiveFileStateColumnsFactories;
 	
 	ActiveSandboxTrackerViewModel->OnLoadSandbox().AddSP(this, &SSandboxedEditingRoot::UpdateWidgetContent);
 	ActiveSandboxTrackerViewModel->OnLeaveSandbox().AddSP(this, &SSandboxedEditingRoot::ShowBrowser);
@@ -33,7 +36,7 @@ void SSandboxedEditingRoot::Construct(const FArguments& InArgs, const FBrowserVi
 	Browser = SNew(SSandboxedEditingBrowser, ViewModels)
 		.CommandList(CommandBindings)
 		.SandboxColumnFactories(InArgs._SandboxColumnFactories)
-		.FileActionsColumnFactories(InArgs._FileActionsColumnFactories);
+		.FileActionsColumnFactories(InArgs._BrowserFileActionsColumnFactories);
 	
 	UpdateWidgetContent();
 }
@@ -66,6 +69,7 @@ void SSandboxedEditingRoot::ShowActiveSandbox()
 	[
 		SNew(SActiveSandbox, *ActiveSandboxViewModels)
 		.CommandList(CommandBindings)
+		.ColumnFactories(ActiveFileStateColumnsAttr.Get())
 	];
 }
 

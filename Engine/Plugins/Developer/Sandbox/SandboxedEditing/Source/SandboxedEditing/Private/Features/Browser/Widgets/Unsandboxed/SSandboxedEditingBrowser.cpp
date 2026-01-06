@@ -3,6 +3,8 @@
 #include "SSandboxedEditingBrowser.h"
 
 #include "Features/Browser/Commands/BrowserCommandBindings.h"
+#include "Features/Browser/ViewModels/FileState/Models/UnloadedSandboxFileStateViewModel.h"
+#include "Features/Browser/ViewModels/List/FilterSandboxViewModel.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "GenericBrowser/SSessionBrowserFrame.h"
 #include "List/SSandboxListView.h"
@@ -10,8 +12,6 @@
 #include "SBrowserControls.h"
 #include "SBrowserFilters.h"
 #include "SBrowserSandboxDetails.h"
-#include "Features/Browser/ViewModels/FileState/UnloadedSandboxFileStateViewModel.h"
-#include "Features/Browser/ViewModels/List/FilterSandboxViewModel.h"
 #include "Utils/BreakBehavior.h"
 #include "Widgets/Text/STextBlock.h"
 
