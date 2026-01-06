@@ -238,6 +238,8 @@ struct FLumenMinimalRayResult
 	float HitT;
 	float3 HitNormal;
 
+	uint NumIterations;
+
 	FLumenRayHitBookmark Bookmark;
 };
 
@@ -581,7 +583,9 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 		{
 			Payload.SetMiss();
 		}
+
 		MinimalRayResult.bCompleted = TraceResult.bIsCompleted;
+		MinimalRayResult.NumIterations = TraceResult.TraversalStatistics.TriangleIntersectionCount + TraceResult.TraversalStatistics.NodeIntersectionCount + TraceResult.TraversalStatistics.ClusterIntersectionCount;
 	}
 	#else
 	{

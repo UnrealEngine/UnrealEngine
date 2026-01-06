@@ -84,6 +84,7 @@ namespace MegaLights
 		const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
 		FScreenPassTexture InputSceneColor,
 		FScreenPassRenderTarget OverrideOutput);
+	bool IsVisualizeRaysEnabled();
 
 	uint32 GetSampleMargin();
 	float GetMinSampleWeightEstimate();

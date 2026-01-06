@@ -13,6 +13,9 @@
 #if HAIR_VOXEL_TRACES
 	#include "../HairStrands/HairStrandsRaytracing.ush"
 #endif
+#if DEBUG_MODE
+	#include "../ColorMap.ush"
+#endif
 
 float RayTracingBias;
 float RayTracingNormalBias;
@@ -33,6 +36,12 @@ float HairNonShadowedLightMaxTraceDistance;
 float DistantScreenTraceSlopeCompareTolerance;
 float DistantScreenTraceStartDistance;
 float DistantScreenTraceLength;
+
+// Visualize Rays
+uint VisualizeRays;
+uint VisualizeRaysMinIterations;
+uint VisualizeRaysHeatmapMin;
+uint VisualizeRaysHeatmapMax;
 
 #if LUMEN_HARDWARE_INLINE_RAYTRACING
 	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
@@ -225,6 +234,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		}
 		#endif
 
+#if DEBUG_MODE
 		if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_VISUALIZE_TRACING)
 		{
 			const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
@@ -246,6 +256,21 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			AddLineTWS(DebugContext, RayStart, RayEnd, RayColor);
 			AddCrossTWS(DebugContext, RayEnd, 2.0f, RayColor);
 		}
+
+		if (!DebugContext.IsDrawLocked() && VisualizeRays != 0)
+		{
+			float3 RayStart = Ray.Origin + Ray.Direction * Ray.TMin;
+			float3 RayEnd = Ray.Origin + Ray.Direction * (TraceResult.bHit ? TraceResult.HitT : Ray.TMax);
+
+			const float RayColorV = saturate((TraceResult.NumIterations - (float)VisualizeRaysHeatmapMin) / (VisualizeRaysHeatmapMax - VisualizeRaysHeatmapMin));
+			const float4 RayColor = float4(ColorMapTurbo(RayColorV), 1.0);
+
+			if (TraceResult.NumIterations >= VisualizeRaysMinIterations)
+			{
+				AddLineTWS(RayStart, RayEnd, RayColor);
+			}
+		}
+#endif
 
 #if DISTANT_SCREEN_TRACES
 		if (!TraceResult.bHit)

@@ -1551,14 +1551,21 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsParameters.VisibleLightHashViewMinInTiles = VisibleLightHashViewMinInTiles;
 		MegaLightsParameters.VisibleLightHashViewSizeInTiles = VisibleLightHashViewSizeInTiles;
 
-		if (bDebug || bVolumeDebug || bTranslucencyVolumeDebug || DebugTileClassificationMode != 0 || VisualizeLightLoopIterationsMode != 0 || VisualizeLightComplexityTarget != EMegaLightsDebugTarget::None)
+		if (bDebug 
+			|| bVolumeDebug 
+			|| bTranslucencyVolumeDebug 
+			|| DebugTileClassificationMode != 0 
+			|| VisualizeLightLoopIterationsMode != 0 
+			|| VisualizeLightComplexityTarget != EMegaLightsDebugTarget::None
+			|| MegaLights::IsVisualizeRaysEnabled())
 		{
 			const FIntPoint TileCountXY = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), MegaLights::TileSize);
 			const uint32 TileCount = TileCountXY.X * TileCountXY.Y;
+			const uint32 SampleCount = SampleViewSize.X * SampleViewSize.Y;
 
 			ShaderPrint::SetEnabled(true);
-			ShaderPrint::RequestSpaceForLines(4096u + TileCount * 4u);
-			ShaderPrint::RequestSpaceForTriangles(TileCount * 2u);
+			ShaderPrint::RequestSpaceForLines(1024u + FMath::Max(TileCount * 4u, SampleCount));
+			ShaderPrint::RequestSpaceForTriangles(1024u + TileCount * 2u);
 			ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, MegaLightsParameters.ShaderPrintUniformBuffer);
 
 			MegaLightsParameters.DebugLightId = CVarMegaLightsDebugLightId.GetValueOnRenderThread();
@@ -1864,7 +1871,7 @@ void FMegaLightsViewContext::RayTrace(
 	const TArrayView<FRDGTextureRef> NaniteShadingMasks,
 	uint32 ShadingPassIndex)
 {
-	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, View.GetShaderPlatform());
+	const bool bDebugPass = (bDebug || MegaLights::IsVisualizeRaysEnabled()) && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, View.GetShaderPlatform());
 	const bool bTraceVolumeRays = !bVolumeRaysTraced || ShadingPassIndex > 0;
 
 	MegaLights::FVolumeLightSampleParameters VolumeLightSampleParameters;

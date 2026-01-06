@@ -359,7 +359,7 @@ private:
 	bool bGuideAreaLightsByHistory = true;
 	bool bVolumeGuideByHistory;
 	bool bTranslucencyVolumeGuideByHistory;
-	bool bDebug;
+	bool bDebug = false;
 	bool bVisualizeLightComplexityFrozen = false;
 	bool bVisualizeLightComplexityDump = false;
 	bool bVolumeDebug;

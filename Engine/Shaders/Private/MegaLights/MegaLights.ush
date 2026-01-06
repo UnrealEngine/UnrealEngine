@@ -134,6 +134,12 @@ FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float
 #else
 	DebugContext = InitShaderPrintContext(false, StartPos);
 #endif
+
+	if (DebugContext.IsDrawLocked())
+	{
+		DebugContext.bIsActive = false;
+	}
+
 	return DebugContext;
 }
 
@@ -145,6 +151,12 @@ FShaderPrintContext InitDebugContext(bool bActive, float2 StartPos)
 #else
 	DebugContext = InitShaderPrintContext(false, StartPos);
 #endif
+
+	if (DebugContext.IsDrawLocked())
+	{
+		DebugContext.bIsActive = false;
+	}
+
 	return DebugContext;
 }
 
