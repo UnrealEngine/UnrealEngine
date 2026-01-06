@@ -102,13 +102,6 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 			UidToComponentNode.Add(UniqueId, ISMComponentNode);
 			AccumulatedInfo.PrimSceneNodes.Add(ISMComponentNode);
 
-			// Store our purpose here to be filtered on the pipeline
-			const EUsdPurpose PrimPurpose = IUsdPrim::GetPurpose(Prim);
-			if (ISMComponentNode && PrimPurpose != EUsdPurpose::Default)
-			{
-				ISMComponentNode->AddInt32Attribute(UE::Interchange::USD::GeometryPurposeIdentifier, (int32)PrimPurpose);
-			}
-
 			return ISMComponentNode;
 		}
 

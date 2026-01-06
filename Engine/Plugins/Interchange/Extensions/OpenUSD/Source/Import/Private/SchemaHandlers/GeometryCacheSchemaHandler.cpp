@@ -5,6 +5,7 @@
 #include "SchemaHandlers/GeometryCacheSchemaHandler.h"
 
 #include "InterchangeUsdContext.h"
+#include "InterchangeUsdTranslator.h"
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "Usd/InterchangeUsdDefinitions.h"
@@ -163,6 +164,15 @@ namespace UE::Interchange::USD
 
 		using namespace UE::GeometryCacheSchemaHandler::Private;
 
+		// Don't process mesh prims with disabled purposes
+		if (UInterchangeUsdTranslatorSettings* Settings = UsdContext.GetTranslatorSettings())
+		{
+			if (!EnumHasAllFlags(static_cast<EUsdPurpose>(Settings->GeometryPurpose), IUsdPrim::GetPurpose(Prim)))
+			{
+				return false;
+			}
+		}
+
 		// Go through the prototype (if any) so that we try reusing the same mesh asset node for different USD instances
 		UE::FUsdPrim PrototypePrim = UsdUtils::GetPrototypePrim(Prim);
 		const FString PrototypePrimPath = PrototypePrim.GetPrimPath().GetString();
@@ -207,7 +217,6 @@ namespace UE::Interchange::USD
 
 		PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{USD::SubdivisionLevelAttributeKey}, OptionsCopy.SubdivisionLevel);
 		PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{USD::Primvar::Import}, reinterpret_cast<int32&>(OptionsCopy.ImportPrimvars));
-		PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{USD::GeometryPurposeIdentifier}, reinterpret_cast<int32&>(OptionsCopy.PurposesToLoad));
 
 		if (EInterchangeUsdPrimvar(OptionsCopy.ImportPrimvars) != EInterchangeUsdPrimvar::Standard)
 		{

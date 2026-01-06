@@ -27,7 +27,8 @@ public:
 	FString PipelineDisplayName;
 
 	/** Only import translated nodes from imageable prims (Xforms, Meshes, etc.) with these specific purposes from the USD file */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD", meta = (Bitmask, BitmaskEnum = "/Script/UnrealUSDWrapper.EUsdPurpose"))
+	UE_DEPRECATED(5.8, "This option has moved back to the USD translator settings")
+	UPROPERTY(meta = (Bitmask, BitmaskEnum = "/Script/UnrealUSDWrapper.EUsdPurpose"))
 	int32 GeometryPurpose;
 
 	/** Setting to tell what primvars have to be attached to the MeshDescription */

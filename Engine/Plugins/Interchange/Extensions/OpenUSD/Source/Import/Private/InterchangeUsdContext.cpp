@@ -268,9 +268,6 @@ FInterchangeUsdInfoCache* UInterchangeUsdContext::GetInterchangeInfoCache() cons
 void UInterchangeUsdContext::SetupMeshConversionOptions()
 {
 #if USE_USD_SDK
-	// We filter for this on the pipeline now
-	CachedMeshConversionOptions.PurposesToLoad = EUsdPurpose::Default | EUsdPurpose::Proxy | EUsdPurpose::Render | EUsdPurpose::Guide;
-
 	if (UInterchangeUsdTranslatorSettings* Settings = GetTranslatorSettings())
 	{
 		// TODO: Change FUsdMeshConversionOptions to not hold USD types directly, so we don't have to the conversion below everywhere.
@@ -278,6 +275,7 @@ void UInterchangeUsdContext::SetupMeshConversionOptions()
 		// really do anything anyway as the module doesn't use IMPLEMENT_MODULE_USD!
 		// Luckily we can get around this here because pxr::TfToken doesn't allocate on its own: At most USD makes a copy of the string, which it
 		// should allocate/deallocate on its own allocator.
+		CachedMeshConversionOptions.PurposesToLoad = static_cast<EUsdPurpose>(Settings->GeometryPurpose);
 		CachedMeshConversionOptions.MaterialPurpose = Settings->MaterialPurpose.IsNone()
 														  ? pxr::UsdShadeTokens->allPurpose
 														  : pxr::TfToken{TCHAR_TO_UTF8(*Settings->MaterialPurpose.ToString())};

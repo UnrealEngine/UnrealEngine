@@ -484,13 +484,6 @@ namespace UE::Interchange::USD
 		};
 		AddNodesForAnimatedAttributes(Prim, AttributeMapping, AccumulatedInfo, UsdContext);
 
-		// Store our purpose here to be filtered on the pipeline
-		const EUsdPurpose PrimPurpose = IUsdPrim::GetPurpose(Prim);
-		if (SceneNodeBase && PrimPurpose != EUsdPurpose::Default)
-		{
-			SceneNodeBase->AddInt32Attribute(UE::Interchange::USD::GeometryPurposeIdentifier, (int32)PrimPurpose);
-		}
-
 		// LOD handling
 		if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(SceneNodeBase))
 		{

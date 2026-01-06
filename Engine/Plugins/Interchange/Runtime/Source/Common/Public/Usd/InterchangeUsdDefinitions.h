@@ -24,7 +24,10 @@ namespace UE::Interchange::USD
 	inline const FString USDContextTag = TEXT("USD");
 
 	// Name of a custom attribute added to translated nodes to contain their geometry purpose (proxy, render, guide, etc.)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "No longer used, as geometry purpose is now handled on the translator and no longer needs to be delayed to the pipeline")
 	inline const FString GeometryPurposeIdentifier = TEXT("USD_Geometry_Purpose");
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Prefixes we use to stash some primvar mapping information as custom attributes on mesh / material nodes, so that
 	// the USD Pipeline can produce primvar-compatible materials

@@ -66,167 +66,6 @@ namespace UE::InterchangeUsdPipeline::Private
 		return Result;
 	}
 
-	// Disables the factory nodes on NodeContainer if they target translated nodes that had disallowed purposes.
-	//
-	// Our payload retrieval functions are also filtering and not producing mesh data for disabled purpose meshes,
-	// so theoretically this shouldn't be necessary. However, if a factory node exists and is enabled, Interchange
-	// will always create a StaticMesh for it and fill it with the provided MeshDescription. If the entire mesh description
-	// is empty, the StaticMesh will be invalid and emit a bunch of errors.
-	//
-	// So essentially here we disable factory nodes whose meshes have been *fully* disabled due to purpose, and when retrieving
-	// payloads we also double-check the purpose so that we can ignore individual meshes in the context of collapsing and combining
-	// larger meshes
-	void DisableNodesBasedOnGeometryPurpose(UInterchangeBaseNodeContainer& NodeContainer, const EUsdPurpose AllowedPurposes)
-	{
-		// Collect all the disabled mesh, meshbundle and scene nodes
-		TSet<FString> DisabledTranslatedNodes;
-		NodeContainer.IterateNodes(
-			[&DisabledTranslatedNodes, AllowedPurposes, &NodeContainer](const FString& NodeUid, UInterchangeBaseNode* BaseNode)
-			{
-				FString AssetNodeUid;
-				if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNode))
-				{
-					SceneNode->GetCustomAssetInstanceUid(AssetNodeUid);
-				}
-				else if (UInterchangeInstancedStaticMeshComponentNode* SceneComponentNode = Cast<UInterchangeInstancedStaticMeshComponentNode>(BaseNode))
-				{
-					SceneComponentNode->GetCustomInstancedAssetUid(AssetNodeUid);
-				}
-				else
-				{
-					return;
-				}
-
-				const UInterchangeBaseNode* AssetNode = NodeContainer.GetNode(AssetNodeUid);
-				if (!AssetNode)
-				{
-					return;
-				}
-
-				// Single mesh scene node: Mark both the scene node and the asset node as disabled
-				if (AssetNode->IsA<UInterchangeMeshNode>())
-				{
-					EUsdPurpose AuthoredPurpose = EUsdPurpose::Default;
-					bool bHasPurpose = BaseNode->GetInt32Attribute(UE::Interchange::USD::GeometryPurposeIdentifier, (int32&)AuthoredPurpose);
-					if (bHasPurpose && !EnumHasAllFlags(AllowedPurposes, AuthoredPurpose))
-					{
-						DisabledTranslatedNodes.Add(NodeUid);
-						DisabledTranslatedNodes.Add(AssetNodeUid);
-					}
-				}
-				else if (const UInterchangeMeshBundleNode* MeshBundle = Cast<UInterchangeMeshBundleNode>(AssetNode))
-				{
-					// Mesh bundle: Check if *all* of our meshes are disabled: In that case we need to disable the bundle / scene node
-					// too. If only some of the nodes are disabled then the Gprim handler payload retrieval functions will already take
-					// care of producing empty MeshDescriptions for those individual sections, but we also need this here because we
-					// can't provide completely empty MeshDescription data to the static mesh factory
-					TArray<FString> MeshNodeUids;
-					MeshBundle->GetMeshNodeUids(MeshNodeUids);
-
-					bool bAllMeshesDisabled = true;
-					for (const FString& MeshNodeUid : MeshNodeUids)
-					{
-						if (const UInterchangeMeshNode* BundleMeshNode = Cast<UInterchangeMeshNode>(NodeContainer.GetNode(MeshNodeUid)))
-						{
-							EUsdPurpose AuthoredPurpose = EUsdPurpose::Default;
-							bool bHasPurpose = BundleMeshNode->GetInt32Attribute(UE::Interchange::USD::GeometryPurposeIdentifier, (int32&)AuthoredPurpose);
-							if (!bHasPurpose || EnumHasAllFlags(AllowedPurposes, AuthoredPurpose))
-							{
-								bAllMeshesDisabled = false;
-								break;
-							}
-						}
-					}
-
-					if (bAllMeshesDisabled)
-					{
-						DisabledTranslatedNodes.Add(NodeUid);
-						DisabledTranslatedNodes.Add(AssetNodeUid);
-					}
-				}
-			}
-		);
-
-		// Disable any factory node that targets/references one of our disabled scene nodes.
-		//
-		// We do this in a separate pass because we can say absolutely nothing about our factory nodes, as any number
-		// of pipelines may have done arbirary transformations before we got to run. We have to hope they kept the
-		// target node attribute updated at least, and use that.
-		NodeContainer.IterateNodesOfType<UInterchangeFactoryBaseNode>(
-			[&DisabledTranslatedNodes](const FString& NodeUid, UInterchangeFactoryBaseNode* FactoryNode)
-			{
-				// Handle standard factory nodes
-				{
-					TArray<FString> TargetTranslatedNodeUids;
-					FactoryNode->GetTargetNodeUids(TargetTranslatedNodeUids);
-
-					bool bRemovedNode = false;
-					for (const FString& TargetNode : TargetTranslatedNodeUids)
-					{
-						if (DisabledTranslatedNodes.Contains(TargetNode))
-						{
-							bRemovedNode = true;
-							FactoryNode->RemoveTargetNodeUid(TargetNode);
-						}
-					}
-
-					// We don't want to leave a factory node enabled without a target, as that may lead
-					// to some errors on the factories
-					if (bRemovedNode && FactoryNode->GetTargetNodeCount() == 0)
-					{
-						const bool bEnabled = false;
-						FactoryNode->SetEnabled(bEnabled);
-					}
-				}
-
-				// These nodes don't use the common "target" mechanism and store their mesh nodes separately...
-				// TODO: Will have to expand these to also handle geometry caches?
-				if (UInterchangeStaticMeshLodDataNode* LodDataNode = Cast<UInterchangeStaticMeshLodDataNode>(FactoryNode))
-				{
-					TArray<FString> TranslatedMeshNodeUids;
-					LodDataNode->GetMeshUids(TranslatedMeshNodeUids);
-
-					bool bRemovedNode = false;
-					for (const FString& MeshNodeUid : TranslatedMeshNodeUids)
-					{
-						if (DisabledTranslatedNodes.Contains(MeshNodeUid))
-						{
-							bRemovedNode = true;
-							LodDataNode->RemoveMeshUid(MeshNodeUid);
-						}
-					}
-
-					if (bRemovedNode && LodDataNode->GetMeshUidsCount() == 0)
-					{
-						const bool bEnabled = false;
-						LodDataNode->SetEnabled(bEnabled);
-					}
-				}
-				else if (UInterchangeSkeletalMeshLodDataNode* SkeletalNode = Cast<UInterchangeSkeletalMeshLodDataNode>(FactoryNode))
-				{
-					TArray<FString> TranslatedMeshNodeUids;
-					SkeletalNode->GetMeshUids(TranslatedMeshNodeUids);
-
-					bool bRemovedNode = false;
-					for (const FString& MeshNodeUid : TranslatedMeshNodeUids)
-					{
-						if (DisabledTranslatedNodes.Contains(MeshNodeUid))
-						{
-							bRemovedNode = true;
-							SkeletalNode->RemoveMeshUid(MeshNodeUid);
-						}
-					}
-
-					if (bRemovedNode && SkeletalNode->GetMeshUidsCount() == 0)
-					{
-						const bool bEnabled = false;
-						SkeletalNode->SetEnabled(bEnabled);
-					}
-				}
-			}
-		);
-	}
-
 	// Moves our primvar-compatible custom attributes from our flagged material instance translated nodes to the
 	// corresponding factory nodes.
 	//
@@ -1010,8 +849,7 @@ namespace UE::InterchangeUsdPipeline::Private
 		UInterchangeBaseNodeContainer* NodeContainer,
 		bool bGenerateCompatibleMaterials,
 		EInterchangeUsdPrimvar ImportPrimvar,
-		int32 SubdivisionLevel,
-		int32 GeometryPurpose
+		int32 SubdivisionLevel
 	)
 	{
 		using namespace UE::Interchange;
@@ -1026,7 +864,6 @@ namespace UE::InterchangeUsdPipeline::Private
 			 &MeshNodeToMeshFactoryNode,
 			 ImportPrimvar,
 			 SubdivisionLevel,
-			 GeometryPurpose,
 			 bGenerateCompatibleMaterials,
 			 &MeshNodeToMeshActorFactoryNode](const FString& NodeUid, UInterchangeBaseNode* BaseNode)
 			{
@@ -1096,11 +933,6 @@ namespace UE::InterchangeUsdPipeline::Private
 							}
 						}
 					}
-				}
-				// Check the mesh factory node directly as we don't care whether it came from a Mesh node or a MeshBundle node
-				else if (UInterchangeMeshFactoryNode* MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(BaseNode))
-				{
-					MeshFactoryNode->AddPayloadKeyInt32Attribute(UE::Interchange::USD::GeometryPurposeIdentifier, GeometryPurpose);
 				}
 			}
 		);
@@ -1446,8 +1278,7 @@ namespace UE::InterchangeUsdPipeline::Private
 }	 // namespace UE::InterchangeUsdPipeline::Private
 
 UInterchangeUsdPipeline::UInterchangeUsdPipeline()
-	: GeometryPurpose((int32)(EUsdPurpose::Default | EUsdPurpose::Proxy | EUsdPurpose::Render | EUsdPurpose::Guide))
-	, SubdivisionLevel(0)
+	: SubdivisionLevel(0)
 	, bImportPseudoRoot(true)
 	, bGeneratePrimvarCompatibleMaterials(true)
 {
@@ -1581,8 +1412,6 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 		return;
 	}
 
-	DisableNodesBasedOnGeometryPurpose(*NodeContainer, (EUsdPurpose)GeometryPurpose);
-
 	MoveCustomAttributesToMaterialFactoryNodes(*NodeContainer);
 
 	ProcessVolumeNodes(*NodeContainer);
@@ -1592,7 +1421,7 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 		RemovePseudoRootFactoryNode(*NodeContainer);
 	}
 
-	ProcessMeshNodes(NodeContainer, bGeneratePrimvarCompatibleMaterials, ImportPrimvars, SubdivisionLevel, GeometryPurpose);
+	ProcessMeshNodes(NodeContainer, bGeneratePrimvarCompatibleMaterials, ImportPrimvars, SubdivisionLevel);
 #endif	  // USE_USD_SDK
 }
 

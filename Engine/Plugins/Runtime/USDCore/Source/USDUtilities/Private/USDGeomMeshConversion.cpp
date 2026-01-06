@@ -3447,12 +3447,6 @@ bool UsdToUnreal::ConvertGeomMesh(
 	FScopedUsdAllocs Allocs;
 
 	pxr::UsdPrim UsdPrim = UsdMesh.GetPrim();
-	const bool bPurposeIsVisible = EnumHasAllFlags(Options.PurposesToLoad, IUsdPrim::GetPurpose(UsdPrim));
-	if (!bPurposeIsVisible)
-	{
-		// This mesh shouldn't be visible, we've done what we should
-		return true;
-	}
 
 	UsdGeomMeshImpl::FUsdMeshData MeshData;
 
@@ -3777,13 +3771,6 @@ bool UsdToUnreal::ConvertGeomPrimitive(
 	if (!InPrim)
 	{
 		return false;
-	}
-
-	const bool bPurposeIsVisible = EnumHasAllFlags(InOptions.PurposesToLoad, IUsdPrim::GetPurpose(InPrim));
-	if (!bPurposeIsVisible)
-	{
-		// This mesh shouldn't be visible, we've done what we should
-		return true;
 	}
 
 	FScopedUsdAllocs UsdAllocs;
