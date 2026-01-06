@@ -14,6 +14,7 @@ class FLandscapeGrassWeightExporter;
 class ULandscapeComponent;
 class ULandscapeGrassType;
 class UPCGTextureData;
+class UPCGTexture2DArrayData;
 class UTexture;
 struct IPooledRenderTarget;
 
@@ -72,6 +73,10 @@ public:
 	/** Generate a landscape height texture. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bGenerateHeightMap = false;
+
+	/** Output a single texture 2D array data rather than a texture 2D data for each slice. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	bool bOutputTextureArray = false;
 };
 
 struct FPCGGenerateLandscapeTexturesContext : public FPCGContext
@@ -81,9 +86,13 @@ public:
 
 	FLandscapeGrassWeightExporter* LandscapeGrassWeightExporter = nullptr;
 
-	/** Output texture data objects. */
+	/** Output height texture data. */
 	TObjectPtr<UPCGTextureData> HeightTextureData;
+
+	/** Output grass map texture data, either a texture array data or multiple texture datas, depending on settings. */
 	TArray<TObjectPtr<UPCGTextureData>> GrassMapTextureDatas;
+	TObjectPtr<UPCGTexture2DArrayData> GrassMapTextureArrayData;
+	bool bCreatedOutputGrassTextures = false;
 
 	/** Exported result textures. */
 	TRefCountPtr<IPooledRenderTarget> HeightHandle = nullptr;
