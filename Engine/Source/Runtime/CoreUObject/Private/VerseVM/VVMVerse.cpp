@@ -25,6 +25,8 @@ IEngineEnvironment* GEngineEnvironment = nullptr;
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 void VerseVM::Startup()
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	FHeap::Initialize();
 	FRunningContext Context = FRunningContextPromise{};
 

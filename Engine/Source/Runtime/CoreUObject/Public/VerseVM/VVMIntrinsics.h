@@ -15,7 +15,7 @@ struct VProgram;
 struct VTask;
 
 // A special heap value to store all intrinsic VNativeFunction objects
-struct VIntrinsics : VCell
+struct AUTORTFM_DISABLE VIntrinsics : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
