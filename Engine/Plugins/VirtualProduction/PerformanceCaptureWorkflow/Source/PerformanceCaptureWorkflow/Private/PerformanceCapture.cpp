@@ -15,6 +15,8 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "ToolMenus.h"
+#include "WorkspaceMenuStructure.h"
+#include "WorkspaceMenuStructureModule.h"
 
 static const FName PerformanceCapturePanelTabName("PerformanceCaptureTab");
 
@@ -42,13 +44,12 @@ void FPerformanceCaptureModule::StartupModule()
 		FPerformanceCaptureCommands::Get().OpenPluginWindow,
 		FExecuteAction::CreateRaw(this, &FPerformanceCaptureModule::PluginButtonClicked),
 		FCanExecuteAction());
-
-	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FPerformanceCaptureModule::RegisterMenus));
-	
+		
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(PerformanceCapturePanelTabName, FOnSpawnTab::CreateRaw(this, &FPerformanceCaptureModule::OnSpawnMocapManager))
 		.SetDisplayName(NSLOCTEXT("PerformanceCapture", "MocapManagerTabTitle", "Mocap Manager"))
 		.SetTooltipText(NSLOCTEXT("PerformanceCapture", "PerformanceCaptureTooltipText", "Open the Mocap Manager tab"))
-		.SetMenuType(ETabSpawnerMenuType::Hidden)
+		.SetGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorVirtualProductionCategory())
+		.SetMenuType(ETabSpawnerMenuType::Enabled)
 		.SetIcon(FSlateIcon(FPerformanceCaptureStyle::GetStyleSetName(), "PerformanceCapture.MocapManagerTabIcon", "PerformanceCapture.MocapManagerTabIcon.Small")
 		);
 
@@ -85,7 +86,7 @@ TSharedRef<SDockTab> FPerformanceCaptureModule::OnSpawnMocapManager(const FSpawn
 	
 	if(Settings->MocapManagerUI.IsValid())
 	{
-		UEditorUtilityWidgetBlueprint* MocapManagerEW = LoadObject<UEditorUtilityWidgetBlueprint>(NULL, *Settings->MocapManagerUI.ToString(), NULL, LOAD_None, NULL);
+		UEditorUtilityWidgetBlueprint* MocapManagerEW = LoadObject<UEditorUtilityWidgetBlueprint>(nullptr, *Settings->MocapManagerUI.ToString(), nullptr, LOAD_None, nullptr);
 	
 		TSharedRef<SDockTab> TabWidget = MocapManagerEW->SpawnEditorUITab(SpawnTabArgs);
 		
@@ -120,31 +121,6 @@ void FPerformanceCaptureModule::PluginButtonClicked()
 {
 	FGlobalTabmanager::Get()->TryInvokeTab(PerformanceCapturePanelTabName);
 }
-
-void FPerformanceCaptureModule::RegisterMenus()
-{
-	FToolMenuOwnerScoped OwnerScoped(this);
-
-	{
-		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.MainMenu.Window.VirtualProduction");
-		{
-			FToolMenuSection& Section = Menu->FindOrAddSection("VirtualProduction");
-			Section.AddMenuEntryWithCommandList(FPerformanceCaptureCommands::Get().OpenPluginWindow, PluginCommands);
-		}
-	}
-
-	{
-		UToolMenu* ToolbarMenu = UToolMenus::Get()->ExtendMenu("LevelEditor.LevelEditorToolBar");
-		{
-			FToolMenuSection& Section = ToolbarMenu->FindOrAddSection("Settings");
-			{
-				FToolMenuEntry& Entry = Section.AddEntry(FToolMenuEntry::InitToolBarButton(FPerformanceCaptureCommands::Get().OpenPluginWindow));
-				Entry.SetCommandList(PluginCommands);
-			}
-		}
-	}
-}
-
 
 #undef LOCTEXT_NAMESPACE
 	

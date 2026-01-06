@@ -26,9 +26,6 @@ public:
 	UE_API static const FLazyName MessageLogName; // "PerformanceCapture"
 
 private:
-
-	void RegisterMenus();
-
 	TSharedRef<class SDockTab> OnSpawnMocapManager(const class FSpawnTabArgs& SpawnTabArgs);
 	
 	TSharedPtr<class FUICommandList> PluginCommands;
