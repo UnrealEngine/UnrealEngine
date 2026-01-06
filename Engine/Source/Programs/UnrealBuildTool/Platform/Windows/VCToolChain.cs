@@ -522,13 +522,15 @@ namespace UnrealBuildTool
 						Arguments.Add("-Xclang -analyzer-config -Xclang mode=shallow");
 					}
 
+					HashSet<string> ValidAnalyzerCheckers = ClangWarnings.ValidAnalyzerCheckers(EnvVars.CompilerPath);
+
 					if (CompileEnvironment.StaticAnalyzerCheckers.Count > 0)
 					{
 						// Disable all default checks
 						Arguments.Add("--analyzer-no-default-checks");
 
 						// Only enable specific checks.
-						foreach (string Checker in CompileEnvironment.StaticAnalyzerCheckers.Where(x => ClangWarnings.IsAvailableAnalyzerChecker(x, EnvVars.CompilerVersion)))
+						foreach (string Checker in CompileEnvironment.StaticAnalyzerCheckers.Where(ValidAnalyzerCheckers.Contains))
 						{
 							Arguments.Add($"-Xclang -analyzer-checker -Xclang {Checker}");
 						}
@@ -536,12 +538,12 @@ namespace UnrealBuildTool
 					else
 					{
 						// Disable default checks.
-						foreach (string Checker in CompileEnvironment.StaticAnalyzerDisabledCheckers.Where(x => ClangWarnings.IsAvailableAnalyzerChecker(x, EnvVars.CompilerVersion)))
+						foreach (string Checker in CompileEnvironment.StaticAnalyzerDisabledCheckers.Where(ValidAnalyzerCheckers.Contains))
 						{
 							Arguments.Add($"-Xclang -analyzer-disable-checker -Xclang {Checker}");
 						}
 						// Enable additional non-default checks.
-						foreach (string Checker in CompileEnvironment.StaticAnalyzerAdditionalCheckers.Where(x => ClangWarnings.IsAvailableAnalyzerChecker(x, EnvVars.CompilerVersion)))
+						foreach (string Checker in CompileEnvironment.StaticAnalyzerAdditionalCheckers.Where(ValidAnalyzerCheckers.Contains))
 						{
 							Arguments.Add($"-Xclang -analyzer-checker -Xclang {Checker}");
 						}

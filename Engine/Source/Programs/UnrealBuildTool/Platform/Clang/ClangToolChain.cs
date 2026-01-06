@@ -154,10 +154,12 @@ namespace UnrealBuildTool
 			public Version ClangVersion => LazyClangVersion.Value;
 			public string ClangVersionString => LazyClangVersionString.Value;
 			public string ArchiverVersionString => LazyArchiverVersionString.Value;
+			public HashSet<string> ValidAnalyzerCheckers => LazyValidAnalyzerCheckers.Value;
 
 			readonly Lazy<Version> LazyClangVersion;
 			readonly Lazy<string> LazyClangVersionString;
 			readonly Lazy<string> LazyArchiverVersionString;
+			readonly Lazy<HashSet<string>> LazyValidAnalyzerCheckers;
 
 			/// <summary>
 			/// Constructor for ClangToolChainInfo
@@ -176,6 +178,7 @@ namespace UnrealBuildTool
 				LazyClangVersion = new Lazy<Version>(() => QueryClangVersion());
 				LazyClangVersionString = new Lazy<string>(() => QueryClangVersionString());
 				LazyArchiverVersionString = new Lazy<string>(() => QueryArchiverVersionString());
+				LazyValidAnalyzerCheckers = new Lazy<HashSet<string>>(() => ClangWarnings.ValidAnalyzerCheckers(Clang));
 			}
 
 			/// <summary>
@@ -1002,13 +1005,6 @@ namespace UnrealBuildTool
 			// Enable the static analyzer with default checks.
 			Arguments.Add("--analyze");
 
-			// Deprecated in LLVM 15
-			if (CompilerVersionLessThan(15, 0, 0))
-			{
-				// Make sure we check inside nested blocks (e.g. 'if ((foo = getchar()) == 0) {}')
-				Arguments.Add("-Xclang -analyzer-opt-analyze-nested-blocks");
-			}
-
 			// Write out a pretty web page with navigation to understand how the analysis was derived if HTML is enabled.
 #pragma warning disable CA1308 // Normalize strings to uppercase - Clang arg may be case-sensitive
 			Arguments.Add($"-Xclang -analyzer-output={StaticAnalyzerOutputType.ToString().ToLowerInvariant()}");
@@ -1036,7 +1032,7 @@ namespace UnrealBuildTool
 				Arguments.Add("--analyzer-no-default-checks");
 
 				// Only enable specific checkers.
-				foreach (string Checker in CompileEnvironment.StaticAnalyzerCheckers.Where(x => ClangWarnings.IsAvailableAnalyzerChecker(x, ClangVersion)))
+				foreach (string Checker in CompileEnvironment.StaticAnalyzerCheckers.Where(Info.ValidAnalyzerCheckers.Contains))
 				{
 					Arguments.Add($"-Xclang -analyzer-checker -Xclang {Checker}");
 				}
@@ -1044,12 +1040,12 @@ namespace UnrealBuildTool
 			else
 			{
 				// Disable default checks.
-				foreach (string Checker in CompileEnvironment.StaticAnalyzerDisabledCheckers.Where(x => ClangWarnings.IsAvailableAnalyzerChecker(x, ClangVersion)))
+				foreach (string Checker in CompileEnvironment.StaticAnalyzerDisabledCheckers.Where(Info.ValidAnalyzerCheckers.Contains))
 				{
 					Arguments.Add($"-Xclang -analyzer-disable-checker -Xclang {Checker}");
 				}
 				// Enable additional non-default checks.
-				foreach (string Checker in CompileEnvironment.StaticAnalyzerAdditionalCheckers.Where(x => ClangWarnings.IsAvailableAnalyzerChecker(x, ClangVersion)))
+				foreach (string Checker in CompileEnvironment.StaticAnalyzerAdditionalCheckers.Where(Info.ValidAnalyzerCheckers.Contains))
 				{
 					Arguments.Add($"-Xclang -analyzer-checker -Xclang {Checker}");
 				}

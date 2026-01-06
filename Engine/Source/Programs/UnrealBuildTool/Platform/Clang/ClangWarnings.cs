@@ -1,8 +1,12 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
 using EpicGames.Core;
+using UnrealBuildBase;
 
 namespace UnrealBuildTool
 {
@@ -21,22 +25,28 @@ namespace UnrealBuildTool
 			Arguments.Add("-Wno-#pragma-messages");
 		}
 
-		// TODO: Get valid checkers by calling clang -cc1 -analyzer-checker-help
-		static readonly Lazy<Dictionary<string, int>> CheckerAddedVersion = new Lazy<Dictionary<string, int>>(() => new()
-			{
-				{ "core.BitwiseShift", 18 },
-				{ "optin.core.EnumCastOutOfRange", 18 },
-				{ "security.cert.env.InvalidPtr", 18 },
-				{ "unix.Errno", 18 },
-				{ "unix.StdCLibraryFunctions", 18 },
-				{ "cplusplus.ArrayDelete", 19 },
-				{ "optin.taint.TaintedAlloc", 19 },
-				{ "security.PutenvStackArray", 19 },
-				{ "security.SetgidSetuidOrder", 19 },
-				{ "unix.BlockInCriticalSection", 19 },
-				{ "unix.Stream", 19 },
-			});
+		static readonly ConcurrentDictionary<FileReference, HashSet<string>> s_validClangCheckers = [];
 
-		internal static bool IsAvailableAnalyzerChecker(string Checker, VersionNumber ClangVersion) => !CheckerAddedVersion.Value.ContainsKey(Checker) || ClangVersion.Components[0] >= CheckerAddedVersion.Value[Checker];
+		internal static HashSet<string> ValidAnalyzerCheckers(FileReference clang)
+		{
+			lock (FileItem.GetItemByFileReference(clang))
+			{
+				return s_validClangCheckers.GetOrAdd(clang, QueryValidAnalyzerCheckers);
+			}
+		}
+
+		static HashSet<string> QueryValidAnalyzerCheckers(FileReference clang)
+		{
+			string[] args = ["-analyzer-checker-help", "-analyzer-checker-help-alpha", "-analyzer-checker-help-developer"];
+			HashSet<string> checkers = [];
+			foreach (string arg in args)
+			{
+				string output = Utils.RunLocalProcessAndReturnStdOut(clang.FullName, $"-cc1 {arg}", null);
+				checkers.AddRange(Regex.Matches(output, "^\\s\\s(\\S*?)\\s", RegexOptions.Multiline)
+					.Select(x => x.Groups[1].Value)
+					.Where(x => !String.IsNullOrWhiteSpace(x)));
+			}
+			return checkers;
+		}
 	}
 }
