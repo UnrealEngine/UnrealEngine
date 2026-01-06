@@ -1444,7 +1444,7 @@ void FSkeletalMeshSceneProxy::DebugDrawSkeleton(int32 ViewIndex, FMeshElementCol
 	const FMatrix& ProxyLocalToWorld = GetLocalToWorld();
 
 	// Can't draw this, don't have ComponentSpaceTransforms. This happens with sk meshes rendered with FSkeletalMeshObjectStatic.
-	if (!MeshObject->GetComponentSpaceTransforms())
+	if (!MeshObject || !MeshObject->GetComponentSpaceTransforms())
 	{
 		return;
 	}
@@ -1460,10 +1460,12 @@ void FSkeletalMeshSceneProxy::DebugDrawSkeleton(int32 ViewIndex, FMeshElementCol
 
 	FPrimitiveDrawInterface* PDI = Collector.GetPDI(ViewIndex);
 	TArray<FTransform>& ComponentSpaceTransforms = *MeshObject->GetComponentSpaceTransforms();
-
-	for (int32 Index = 0; Index < ComponentSpaceTransforms.Num(); ++Index)
+	const FReferenceSkeleton& RefSkeleton = SkinnedAsset->GetRefSkeleton();
+	const int32 NumBones = FMath::Min(ComponentSpaceTransforms.Num(), RefSkeleton.GetNum());
+	
+	for (int32 Index = 0; Index < NumBones; ++Index)
 	{
-		const int32 ParentIndex = SkinnedAsset->GetRefSkeleton().GetParentIndex(Index);
+		const int32 ParentIndex = RefSkeleton.GetParentIndex(Index);
 		FVector Start, End;
 		
 		FLinearColor LineColor = DebugDrawColor.Get(MakeRandomColorForSkeleton(GetPrimitiveComponentId().PrimIDValue));

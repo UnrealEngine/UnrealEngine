@@ -178,6 +178,10 @@ private:
 
 	int32 GetParentIndexInternal(const int32 BoneIndex, const TArray<FMeshBoneInfo>& BoneInfo) const
 	{
+		if (!BoneInfo.IsValidIndex(BoneIndex))
+		{
+			return INDEX_NONE;
+		}
 		const int32 ParentIndex = BoneInfo[BoneIndex].ParentIndex;
 
 		// Parent must be valid. Either INDEX_NONE for Root, or before children for non root bones.
