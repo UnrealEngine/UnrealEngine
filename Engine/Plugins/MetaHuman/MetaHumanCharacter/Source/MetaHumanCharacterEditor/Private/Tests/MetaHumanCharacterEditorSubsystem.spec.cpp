@@ -13,6 +13,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ImageCore.h"
+#include "UObject/GCObjectScopeGuard.h"
 
 
 #if WITH_AUTOMATION_TESTS
@@ -197,7 +198,9 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 			TestNotNull(TEXT("Character is not null"), Character.Get());
 			TestTrue(TEXT("Character is valid"), Character->IsCharacterValid());
 
-			//MetaHumanCharacterSubsystem->InitializeMetaHumanCharacter(Character);
+			// Prevent the Character from being GC'ed as creating SKMs from DNAs triggers GC (see CVarMHCRebuildMeshDescriptionAfterInterchange)
+			FGCObjectScopeGuard Guard(Character);
+
 			UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 			TestNotNull(TEXT("MetaHumanCharacterSubsystem"), MetaHumanCharacterSubsystem);
 			TestTrue(TEXT("Add Character to Editor Subsystem"), MetaHumanCharacterSubsystem->TryAddObjectToEdit(Character));
@@ -240,6 +243,9 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 			TestNotNull(TEXT("Character is not null"), Character.Get());
 			TestTrue(TEXT("Character is valid"), Character->IsCharacterValid());
 			TestNotNull(TEXT("Generated Outer Package"), GeneratedOuter.Get());
+
+			// Prevent the edited assets from being GC'ed as creating SKMs from DNAs triggers GC (see CVarMHCRebuildMeshDescriptionAfterInterchange)
+			TGCObjectsScopeGuard<UObject> Guard({ Character, GeneratedOuter });
 
 			UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 			TestNotNull(TEXT("MetaHumanCharacterSubsystem"), MetaHumanCharacterSubsystem);
