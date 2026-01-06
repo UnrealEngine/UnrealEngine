@@ -15,12 +15,13 @@ public:
 	FAdvancedCookLaunchExtensionInstance( FArgs& InArgs );
 	virtual ~FAdvancedCookLaunchExtensionInstance() = default;
 
-	virtual bool HasCustomExtensionMenu() const { return true; }
-	virtual void MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder ) override;
-
 	virtual void CustomizeTree( ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData ) override;
+	virtual bool CanBeRemoved() const override;
 
 protected:
+	TSharedRef<class FAdvancedCookLaunchExtension> Owner;
+
+
 	TArray<FString> CachedMapsToCook;
 	enum class EMapOption : uint8
 	{
@@ -62,9 +63,6 @@ protected:
 
 
 	virtual void OnProjectChanged() override;
-	bool HasAdvancedCookOptions() const;
-
-	bool IsAvailable() const;
 };
 
 
@@ -74,4 +72,7 @@ public:
 	virtual TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> CreateInstanceForProfile( ProjectLauncher::FLaunchExtensionInstance::FArgs& InArgs ) override;
 	virtual const TCHAR* GetInternalName() const override;
 	virtual FText GetDisplayName() const override;
+	virtual bool IsCreatedByDefault( ILauncherProfileRef InProfile, TSharedRef<ProjectLauncher::FModel> InModel ) const override;
+
+	bool HasAdvancedCookOptions(ILauncherProfileRef InProfile) const;
 };

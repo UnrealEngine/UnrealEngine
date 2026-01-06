@@ -568,6 +568,64 @@ void SCustomLaunchCustomProfileEditor::SetProfile( const ILauncherProfilePtr& Pr
 	TreeView->RequestTreeRefresh();
 }
 
+void SCustomLaunchCustomProfileEditor::RebuildTree()
+{
+	if (!CurrentProfile.IsValid() || !TreeView.IsValid())
+	{
+		return;
+	}
+
+	// cache which headings were collapsed before we rebuild the tree so we can restore the state in the new tree
+	TSet<FString> CurrentlyCollapsed;
+	for ( TTuple<FString,ProjectLauncher::FLaunchProfileTreeNodePtr> Pair : TreeBuilder->GetProfileTree()->HeadingNodes)
+	{
+		CacheCollapsedRecursive(CurrentlyCollapsed, Pair.Key, Pair.Value);
+	}
+
+	TreeView->ClearRootItemsSource();
+	TreeBuilder.Reset();
+
+	TreeBuilder = ProjectLauncher::CreateTreeBuilder( CurrentProfile, Model.ToSharedRef() );
+	TreeView->SetTreeItemsSource( &TreeBuilder->GetProfileTree()->Nodes );
+
+	// restore the collapsed state
+	for ( TTuple<FString,ProjectLauncher::FLaunchProfileTreeNodePtr> Pair : TreeBuilder->GetProfileTree()->HeadingNodes)
+	{
+		ApplyCollapsedRecusive(CurrentlyCollapsed, Pair.Key, Pair.Value);
+	}
+
+	TreeView->RequestTreeRefresh();
+}
+
+void SCustomLaunchCustomProfileEditor::CacheCollapsedRecursive( TSet<FString>& Collapsed, const FString& NodeName, ProjectLauncher::FLaunchProfileTreeNodePtr Node) const
+{
+	if (TreeView->IsItemExpanded(Node))
+	{
+		for ( TTuple<FString, ProjectLauncher::FLaunchProfileTreeNodePtr> Pair : Node->SubHeadingNodes)
+		{
+			CacheCollapsedRecursive(Collapsed, NodeName + TEXT(":") + Pair.Key, Pair.Value);
+		}
+	}
+	else
+	{
+		Collapsed.Add(NodeName);
+	}
+}
+
+void SCustomLaunchCustomProfileEditor::ApplyCollapsedRecusive( TSet<FString>& Collapsed, const FString& NodeName, ProjectLauncher::FLaunchProfileTreeNodePtr Node) const
+{
+	if (!Collapsed.Contains(NodeName))
+	{
+		TreeView->SetItemExpansion(Node, true);
+
+		for ( TTuple<FString, ProjectLauncher::FLaunchProfileTreeNodePtr> Pair : Node->SubHeadingNodes)
+		{
+			ApplyCollapsedRecusive(Collapsed,  NodeName + TEXT(":") + Pair.Key, Pair.Value);
+		}
+	}
+}
+
+
 TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 {
 	ProjectLauncher::FLaunchProfileTreeDataRef TreeData = TreeBuilder->GetProfileTree();
@@ -578,23 +636,24 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 	{
 		FText MenuEntryName;
 		FText DisplayName;
-		TArray<TSharedPtr<ProjectLauncher::FLaunchExtensionInstance>> ExtensionInstances;
+		TArray<TSharedRef<ProjectLauncher::FLaunchExtension>> Extensions;
 	};
 
 	struct FExtensionMenuSection
 	{
 		FText DisplayName;
 		TMap<FString,TSharedPtr<FExtensionMenuSubMenu>> SubMenus;
-		TArray<TSharedPtr<ProjectLauncher::FLaunchExtensionInstance>> ExtensionInstances;
+		TArray<TSharedRef<ProjectLauncher::FLaunchExtension>> Extensions;
 	};
 
 	TMap<FString,FExtensionMenuSection> Sections;
 
-	for (TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance : TreeData->ExtensionInstances)
+	TArray<TSharedRef<ProjectLauncher::FLaunchExtension>> Extensions = ProjectLauncher::FLaunchExtension::GetExtensions();
+	for (const TSharedRef<ProjectLauncher::FLaunchExtension>& Extension : Extensions)
 	{
-		ProjectLauncher::FLaunchExtensionInstance::FExtensionsMenuEntry ExtensionMenuEntry;
-		ExtensionInstance->GetExtensionsMenuEntry(ExtensionMenuEntry);
-		if (ExtensionMenuEntry.Type == ProjectLauncher::FLaunchExtensionInstance::FExtensionsMenuEntry::Type_None)
+		ProjectLauncher::FLaunchExtension::FExtensionsMenuEntry ExtensionMenuEntry;
+		Extension->GetExtensionsMenuEntry(ExtensionMenuEntry);
+		if (ExtensionMenuEntry.Type == ProjectLauncher::FLaunchExtension::FExtensionsMenuEntry::Type_None)
 		{
 			continue;
 		}
@@ -604,8 +663,8 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 		FText SectionDisplayName = ExtensionMenuEntry.SectionDisplayName;
 		if (SectionName.IsEmpty())
 		{
-			SectionName = ExtensionInstance->GetExtension()->GetInternalName();
-			SectionDisplayName = ExtensionInstance->GetExtension()->GetDisplayName();
+			SectionName = Extension->GetInternalName();
+			SectionDisplayName = Extension->GetDisplayName();
 		}
 		FExtensionMenuSection* Section = Sections.Find(SectionName);
 		if (Section == nullptr)
@@ -614,7 +673,7 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 			Section->DisplayName = SectionDisplayName;
 		}
 
-		if (ExtensionMenuEntry.Type == ProjectLauncher::FLaunchExtensionInstance::FExtensionsMenuEntry::Type_SubMenu)
+		if (ExtensionMenuEntry.Type == ProjectLauncher::FLaunchExtension::FExtensionsMenuEntry::Type_SubMenu)
 		{
 			// get submenu
 			TSharedPtr<FExtensionMenuSubMenu>* SubMenu = Section->SubMenus.Find(ExtensionMenuEntry.SubmenuName);
@@ -624,11 +683,11 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 				(*SubMenu)->DisplayName = ExtensionMenuEntry.SubmenuDisplayName;
 			}
 
-			(*SubMenu)->ExtensionInstances.Add(ExtensionInstance);
+			(*SubMenu)->Extensions.Add(Extension);
 		}
 		else
 		{
-			Section->ExtensionInstances.Add(ExtensionInstance);
+			Section->Extensions.Add(Extension);
 		}
 	}
 
@@ -642,31 +701,106 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 
 	// ...construct the extensions menu...
 
-	const bool bShouldCloseWindowAfterMenuSelection = false;
+	const bool bShouldCloseWindowAfterMenuSelection = true;
 	const bool bCloseSelfOnly = false;
 	const bool bSearchable = false;
 	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr, nullptr, bCloseSelfOnly, &FCoreStyle::Get(), bSearchable );
 	
+
+	auto MakeExtensionMenu = [this](FMenuBuilder& MenuBuilder, TSharedRef<ProjectLauncher::FLaunchExtension> Extension)
+	{
+		TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance = ProjectLauncher::FLaunchExtension::GetExtensionInstance(Extension, CurrentProfile.ToSharedRef());
+
+		if (!Extension->IsAlwaysCreated(CurrentProfile.ToSharedRef(), Model.ToSharedRef()))
+		{
+			auto OnToggleExtension = [this, Extension, ExtensionInstance]()
+			{
+				if (ExtensionInstance.IsValid())
+				{
+					// defer the delete until the next tick
+					PendingExtensionDeletes.AddUnique(Extension);
+				}
+				else
+				{
+					TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> Instance = ProjectLauncher::FLaunchExtension::CreateExtensionInstance(Extension, CurrentProfile.ToSharedRef(), Model.ToSharedRef(), TreeBuilder->GetProfileTree().Get());
+					if (Instance.IsValid())
+					{
+						Instance->CustomizeTree(TreeBuilder->GetProfileTree().Get());
+						TreeBuilder->OnPropertyChanged();
+						CurrentProfile->RefreshCustomWarningsAndErrors();
+					}
+				}
+				
+			};
+
+			auto CanToggleExtension = [this, Extension, ExtensionInstance]
+			{
+				if (ExtensionInstance.IsValid())
+				{
+					return ExtensionInstance->CanBeRemoved();
+				}
+				else
+				{
+					return Extension->CanBeCreated(CurrentProfile.ToSharedRef(), Model.ToSharedRef());
+				}
+			};
+
+			auto GetToolTipText = [this, Extension, ExtensionInstance]
+			{
+				if (ExtensionInstance.IsValid() && !ExtensionInstance->CanBeRemoved())
+				{
+					return LOCTEXT("CannotRemoveExtensionTooltip", "The extension cannot be removed at this time");
+				}
+				else if (!ExtensionInstance.IsValid() && !Extension->CanBeCreated(CurrentProfile.ToSharedRef(), Model.ToSharedRef()))
+				{
+					return LOCTEXT("CannotAddExtensionTooltip", "The extension cannot be added at this time");
+				}
+
+				return FText::GetEmpty();
+			};
+
+			MenuBuilder.AddMenuEntry(
+				Extension->GetDisplayName(),
+				GetToolTipText(),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda(OnToggleExtension),
+					FCanExecuteAction::CreateLambda(CanToggleExtension),
+					FIsActionChecked::CreateLambda( [ExtensionInstance]() { return ExtensionInstance.IsValid(); } )
+				),
+				NAME_None,
+				EUserInterfaceActionType::Check);
+		}
+
+		if (ExtensionInstance)
+		{
+			ExtensionInstance->MakeCustomExtensionSubmenu(MenuBuilder);
+		}
+
+		Extension->MakeCustomExtensionSubmenu(MenuBuilder, CurrentProfile.ToSharedRef(), Model.ToSharedRef());
+	};
+
+
 	for (const auto& SectionItr : Sections)
 	{
 		// start the section
 		MenuBuilder.BeginSection(NAME_None, SectionItr.Value.DisplayName);
 
 		// add all extensions
-		for (TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance : SectionItr.Value.ExtensionInstances)
+		for (TSharedRef<ProjectLauncher::FLaunchExtension> Extension : SectionItr.Value.Extensions)
 		{
-			ExtensionInstance->MakeCustomExtensionSubmenu(MenuBuilder);
+			MakeExtensionMenu(MenuBuilder, Extension);
 		}
 
 		// add all submenus
 		for (const auto& SubMenuItr : SectionItr.Value.SubMenus)
 		{
-			auto MakeExtensionSubMenu = [](FMenuBuilder& MenuBuilder, TSharedPtr<FExtensionMenuSubMenu> SubMenu)
+			auto MakeExtensionSubMenu = [MakeExtensionMenu](FMenuBuilder& MenuBuilder, TSharedPtr<FExtensionMenuSubMenu> SubMenu)
 			{
 				MenuBuilder.SetSearchable(bSearchable);
-				for (TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance : SubMenu->ExtensionInstances)
+				for (TSharedRef<ProjectLauncher::FLaunchExtension> Extension : SubMenu->Extensions)
 				{
-					ExtensionInstance->MakeCustomExtensionSubmenu(MenuBuilder);
+					MakeExtensionMenu(MenuBuilder, Extension);
 				}
 			};
 
@@ -693,10 +827,47 @@ void SCustomLaunchCustomProfileEditor::Tick(const FGeometry& AllottedGeometry, c
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
-	if (TreeBuilder.IsValid() && TreeBuilder->GetProfileTree()->bRequestTreeRefresh)
+	if (TreeBuilder.IsValid())
 	{
-		TreeView->RequestTreeRefresh();
-		TreeBuilder->GetProfileTree()->bRequestTreeRefresh = false;
+		// expand anything that has just been added
+		if (!TreeBuilder->GetProfileTree()->RequestExpandHeadings.IsEmpty())
+		{
+			for (const ProjectLauncher::FLaunchProfileTreeNodePtr& Node : TreeBuilder->GetProfileTree()->RequestExpandHeadings)
+			{
+				TreeView->SetItemExpansion(Node, true);
+			}
+			TreeBuilder->GetProfileTree()->RequestExpandHeadings.Reset();
+		}
+
+		// check if there's any refreshing / rebuilding to be done
+		if (TreeBuilder->GetProfileTree()->bRequestTreeFullRebuild || PendingExtensionDeletes.Num() > 0)
+		{
+			TreeBuilder->GetProfileTree()->bRequestTreeFullRebuild = false;
+
+			// wait until after the slate tick before applying deletes & refreshing
+			ExecuteOnGameThread(UE_SOURCE_LOCATION,[this, PendingDeletes = MoveTemp(PendingExtensionDeletes)]()
+			{
+				bool bProfileDirty = false;
+				for (const TSharedRef<ProjectLauncher::FLaunchExtension>& Extension : PendingDeletes)
+				{
+					ProjectLauncher::FLaunchExtension::DestroyExtensionInstance(Extension, CurrentProfile.ToSharedRef(), Model.ToSharedRef());
+					bProfileDirty = true;
+				}
+
+				RebuildTree();
+
+				if (bProfileDirty)
+				{
+					TreeBuilder->OnPropertyChanged();
+					CurrentProfile->RefreshCustomWarningsAndErrors();
+				}
+			});
+		}
+		else if (TreeBuilder->GetProfileTree()->bRequestTreeRefresh)
+		{
+			TreeView->RequestTreeRefresh();
+			TreeBuilder->GetProfileTree()->bRequestTreeRefresh = false;
+		}
 	}
 }
 

@@ -16,6 +16,11 @@ class ITableRow;
 class STableViewBase;
 template<typename T> class STreeView;
 
+namespace ProjectLauncher
+{
+	class FLaunchExtension;
+	class FLaunchExtensionInstance;
+};
 typedef STreeView<ProjectLauncher::FLaunchProfileTreeNodePtr> SLaunchProfileTreeView;
 typedef STableRow<ProjectLauncher::FLaunchProfileTreeNodePtr> SLaunchProfileTreeRow;
 
@@ -34,6 +39,8 @@ public:
 
 	TSharedRef<SWidget> MakeExtensionsMenu();
 
+	void RebuildTree();
+
 	// IScrollableWidget interface
 	virtual FVector2D GetScrollDistance() override;
 	virtual FVector2D GetScrollDistanceRemaining() override;
@@ -45,10 +52,14 @@ private:
 	TSharedRef<ITableRow> OnGenerateWidgetForTreeNode( ProjectLauncher::FLaunchProfileTreeNodePtr TreeNode, const TSharedRef<STableViewBase>& OwnerTable );
 	void OnGetChildren(ProjectLauncher::FLaunchProfileTreeNodePtr TreeNode, TArray<ProjectLauncher::FLaunchProfileTreeNodePtr>& OutChildren);
 
+	void CacheCollapsedRecursive( TSet<FString>& Collapsed, const FString& NodeName, ProjectLauncher::FLaunchProfileTreeNodePtr Node) const;
+	void ApplyCollapsedRecusive( TSet<FString>& Collapsed, const FString& NodeName, ProjectLauncher::FLaunchProfileTreeNodePtr Node) const;
+
 	ILauncherProfilePtr CurrentProfile;
 	TSharedPtr<ProjectLauncher::FModel> Model;
 	TSharedPtr<ProjectLauncher::ILaunchProfileTreeBuilder> TreeBuilder;
 	TSharedPtr<SLaunchProfileTreeView> TreeView;
+	TArray<TSharedRef<ProjectLauncher::FLaunchExtension>> PendingExtensionDeletes;
 
 	float SplitterPos = 0.6f;
 	

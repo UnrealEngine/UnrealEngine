@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DeprecatedProperties/DeprecatedPropertiesLaunchExtension.h"
+#include "Model/ProjectLauncherModel.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/CoreMisc.h"
 #include "Widgets/Shared/SCustomLaunchCombo.h"
@@ -14,39 +15,20 @@
 
 FDeprecatedPropertiesLaunchExtensionInstance::FDeprecatedPropertiesLaunchExtensionInstance( FArgs& InArgs ) 
 	: ProjectLauncher::FLaunchExtensionInstance(InArgs)
+	, Owner(StaticCastSharedRef<FDeprecatedPropertiesLaunchExtension>(InArgs.Extension))
 {
-	bEnabled = HasDeprecatedProperties();
 }
 
-
-bool FDeprecatedPropertiesLaunchExtensionInstance::HasDeprecatedProperties() const
-{
-	return	GetProfile()->GetSkipCookingEditorContent()				!=	GetDefaultProfile()->GetSkipCookingEditorContent() ||
-			GetProfile()->GetCookConfiguration()					!=	GetDefaultProfile()->GetCookConfiguration() ||
-			GetProfile()->GetPackageDirectory()						!=	GetDefaultProfile()->GetPackageDirectory() ||
-			GetProfile()->IsUsingIoStore()							!=	GetDefaultProfile()->IsUsingIoStore() ||
-			GetProfile()->GetReferenceContainerGlobalFileName()		!=	GetDefaultProfile()->GetReferenceContainerGlobalFileName() ||
-			GetProfile()->GetReferenceContainerCryptoKeysFileName()	!=	GetDefaultProfile()->GetReferenceContainerCryptoKeysFileName()
-		;
-}
 
 void FDeprecatedPropertiesLaunchExtensionInstance::CustomizeTree( ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData )
 {
-	auto IsVisible = [this]()
-	{
-		return bEnabled;
-	};
-
 	AddDefaultHeading(ProfileTreeData)
 		.AddWidget( FText::GetEmpty(),
-			{
-				.IsVisible = IsVisible,
-			},
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("ToolPanel.LightGroupBorder"))
 			.BorderBackgroundColor_Lambda( [this]()
 			{
-				return HasDeprecatedProperties()
+				return Owner->HasDeprecatedProperties(GetProfile(), GetDefaultProfile())
 					? FAppStyle::Get().GetSlateColor("Colors.Warning")
 					: FAppStyle::Get().GetSlateColor("Colors.AccentGreen");
 			})
@@ -55,20 +37,19 @@ void FDeprecatedPropertiesLaunchExtensionInstance::CustomizeTree( ProjectLaunche
 				.ColorAndOpacity(FLinearColor::White)
 				.Text_Lambda( [this]() 
 				{ 
-					return HasDeprecatedProperties() 
+					return Owner->HasDeprecatedProperties(GetProfile(), GetDefaultProfile()) 
 						? LOCTEXT("DeprecatedItemsBanner", "These properties may be removed in future engine releases.") 
 						: LOCTEXT("NoDeprecatedItemsBanner", "These properties may be removed in future engine releases. You are not using any at the moment.");
 				})
 			]
 		)
-
+		
 		// ... http chunks ...
 		.AddBoolean( LOCTEXT("CreateHttpChunksLabel", "Create Http Chunk Install Data"),
 			{
 				.GetValue = [this]()				{ return GetProfile()->IsGenerateHttpChunkData(); },
 				.SetValue = [this](bool bValue)		{ GetProfile()->SetGenerateHttpChunkData(bValue); },
 				.GetDefaultValue = [this]()			{ return GetDefaultProfile()->IsGenerateHttpChunkData(); },
-				.IsVisible = IsVisible,
 			}
 		)
 		.AddDirectoryString( LOCTEXT("HttpChunkDirLabel", "Http Chunk Install Data Path"),
@@ -76,7 +57,6 @@ void FDeprecatedPropertiesLaunchExtensionInstance::CustomizeTree( ProjectLaunche
 				.GetValue = [this]()				{ return GetProfile()->GetHttpChunkDataDirectory(); },
 				.SetValue = [this](FString Value)	{ GetProfile()->SetHttpChunkDataDirectory(Value); },
 				.GetDefaultValue = [this]()			{ return GetDefaultProfile()->GetHttpChunkDataDirectory(); },
-				.IsVisible = IsVisible,
 				.IsEnabled = [this]()				{ return GetProfile()->IsGenerateHttpChunkData(); },
 			}
 		)
@@ -85,7 +65,6 @@ void FDeprecatedPropertiesLaunchExtensionInstance::CustomizeTree( ProjectLaunche
 				.GetValue = [this]()				{ return GetProfile()->GetHttpChunkDataReleaseName(); },
 				.SetValue = [this](FString Value)	{ GetProfile()->SetHttpChunkDataReleaseName(Value); },
 				.GetDefaultValue = [this]()			{ return GetDefaultProfile()->GetHttpChunkDataReleaseName(); },
-				.IsVisible = IsVisible,
 				.IsEnabled = [this]()				{ return GetProfile()->IsGenerateHttpChunkData(); },
 			}
 		)
@@ -96,14 +75,12 @@ void FDeprecatedPropertiesLaunchExtensionInstance::CustomizeTree( ProjectLaunche
 				.GetValue = [this]()				{ return GetProfile()->GetSkipCookingEditorContent(); },
 				.SetValue = [this](bool bValue)		{ GetProfile()->SetSkipCookingEditorContent(bValue); },
 				.GetDefaultValue = [this]()			{ return GetDefaultProfile()->GetSkipCookingEditorContent(); },
-				.IsVisible = IsVisible,
 			}
 		)
 		.AddWidget( LOCTEXT("CookerConfigLabel", "Cooker build configuration"), 
 			{
 				.IsDefault = [this]()				{ return GetProfile()->GetCookConfiguration() == GetDefaultProfile()->GetCookConfiguration(); },
 				.SetToDefault = [this]()			{ return GetProfile()->SetCookConfiguration( GetDefaultProfile()->GetCookConfiguration() ); },
-				.IsVisible = IsVisible,
 			},
 			SNew(SCustomLaunchLexToStringCombo<EBuildConfiguration>)
 			.OnSelectionChanged_Lambda( [this](EBuildConfiguration Value) { GetProfile()->SetCookConfiguration(Value); } )
@@ -115,8 +92,6 @@ void FDeprecatedPropertiesLaunchExtensionInstance::CustomizeTree( ProjectLaunche
 				.GetValue = [this]()				{ return GetProfile()->GetPackageDirectory(); },
 				.SetValue = [this](FString Value)	{ GetProfile()->SetPackageDirectory(Value); },
 				.GetDefaultValue = [this]()			{ return GetDefaultProfile()->GetPackageDirectory(); },
-				.IsVisible = IsVisible,
-				.IsEnabled = IsVisible,
 			}
 		)
 		.AddBoolean( LOCTEXT("IoStoreLabel", "Use container files for optimized loading (I/O Store)"),
@@ -124,7 +99,6 @@ void FDeprecatedPropertiesLaunchExtensionInstance::CustomizeTree( ProjectLaunche
 				.GetValue = [this]()				{ return GetProfile()->IsUsingIoStore(); },
 				.SetValue = [this](bool bValue)		{ GetProfile()->SetUseIoStore(bValue); },
 				.GetDefaultValue = [this]()			{ return GetDefaultProfile()->IsUsingIoStore(); },
-				.IsVisible = IsVisible,
 			}
 		)
 		.AddFileString( LOCTEXT("IoStoreRefContainerLabel", "Optional I/O Store Reference Chunk Database"),
@@ -132,7 +106,6 @@ void FDeprecatedPropertiesLaunchExtensionInstance::CustomizeTree( ProjectLaunche
 				.GetValue = [this]()				{ return GetProfile()->GetReferenceContainerGlobalFileName(); },
 				.SetValue = [this](FString Value)	{ GetProfile()->SetReferenceContainerGlobalFileName(Value); },
 				.GetDefaultValue = [this]()			{ return GetDefaultProfile()->GetReferenceContainerGlobalFileName(); },
-				.IsVisible = IsVisible,
 				.IsEnabled = [this]()				{ return GetProfile()->IsUsingIoStore(); },
 			},
 			TEXT("global.utoc files|global.utoc")
@@ -142,7 +115,6 @@ void FDeprecatedPropertiesLaunchExtensionInstance::CustomizeTree( ProjectLaunche
 				.GetValue = [this]()				{ return GetProfile()->GetReferenceContainerCryptoKeysFileName(); },
 				.SetValue = [this](FString Value)	{ GetProfile()->SetReferenceContainerCryptoKeysFileName(Value); },
 				.GetDefaultValue = [this]()			{ return GetDefaultProfile()->GetReferenceContainerCryptoKeysFileName(); },
-				.IsVisible = IsVisible,
 				.IsEnabled = [this]()				{ return GetProfile()->IsUsingIoStore(); },
 			},
 			TEXT("crypto.json files|crypto.json")
@@ -150,38 +122,30 @@ void FDeprecatedPropertiesLaunchExtensionInstance::CustomizeTree( ProjectLaunche
 	;
 }
 
-void FDeprecatedPropertiesLaunchExtensionInstance::MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder )
+bool FDeprecatedPropertiesLaunchExtensionInstance::CanBeRemoved() const
 {
-	MenuBuilder.AddMenuEntry(
-		GetExtension()->GetDisplayName(),
-		FText::GetEmpty(),
-		FSlateIcon(),
-		FUIAction( 
-			FExecuteAction::CreateLambda( [this]() { bEnabled = !bEnabled; } ),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda( [this]() { return bEnabled; } )
-			),
-		NAME_None,
-		EUserInterfaceActionType::Check
-	);
+	// cannot remove the extension while there are deprecated properties set
+	return !Owner->HasDeprecatedProperties(GetProfile(), GetDefaultProfile());
+}
 
+void FDeprecatedPropertiesLaunchExtension::MakeCustomExtensionSubmenu(FMenuBuilder& MenuBuilder, ILauncherProfileRef InProfile, TSharedRef<ProjectLauncher::FModel> InModel)
+{
 	// putting this here for now because it isn't serialized with the profile. @todo: should have a better home!
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("BuildUATLabel", "Build UAT"),
 		LOCTEXT("BuildUATToolTip", "Build UAT before launching"),
 		FSlateIcon(),
 		FUIAction(
-			FExecuteAction::CreateLambda( [this]() { GetProfile()->SetBuildUAT(!GetProfile()->IsBuildingUAT()); } ),
+			FExecuteAction::CreateLambda( [this,InProfile]() { InProfile->SetBuildUAT(!InProfile->IsBuildingUAT()); } ),
 			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda( [this]() { return GetProfile()->IsBuildingUAT(); } )
+			FIsActionChecked::CreateLambda( [this,InProfile]() { return InProfile->IsBuildingUAT(); } )
 		),
 		NAME_None,
 		EUserInterfaceActionType::Check
 	);
 }
 
-
-void FDeprecatedPropertiesLaunchExtensionInstance::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
+void FDeprecatedPropertiesLaunchExtension::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
 {
 	MenuEntry = FExtensionsMenuEntry::Deprecated;	
 }
@@ -202,6 +166,26 @@ FText FDeprecatedPropertiesLaunchExtension::GetDisplayName() const
 {
 	return LOCTEXT("ExtensionName", "Deprecated Properties");
 }
+
+
+bool FDeprecatedPropertiesLaunchExtension::IsCreatedByDefault( ILauncherProfileRef InProfile, TSharedRef<ProjectLauncher::FModel> InModel ) const
+{
+	ILauncherProfileRef DefaultProfile = InModel->GetDefaultCustomLaunchProfile();
+	return HasDeprecatedProperties(InProfile, DefaultProfile);
+}
+
+bool FDeprecatedPropertiesLaunchExtension::HasDeprecatedProperties(ILauncherProfileRef InProfile, ILauncherProfileRef InDefaultProfile) const
+{
+	return	InProfile->GetSkipCookingEditorContent()				!=	InDefaultProfile->GetSkipCookingEditorContent() ||
+			InProfile->GetCookConfiguration()						!=	InDefaultProfile->GetCookConfiguration() ||
+			InProfile->GetPackageDirectory()						!=	InDefaultProfile->GetPackageDirectory() ||
+			InProfile->IsUsingIoStore()								!=	InDefaultProfile->IsUsingIoStore() ||
+			InProfile->GetReferenceContainerGlobalFileName()		!=	InDefaultProfile->GetReferenceContainerGlobalFileName() ||
+			InProfile->GetReferenceContainerCryptoKeysFileName()	!=	InDefaultProfile->GetReferenceContainerCryptoKeysFileName()
+		;
+
+}
+
 
 
 #undef LOCTEXT_NAMESPACE

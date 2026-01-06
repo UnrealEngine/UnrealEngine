@@ -25,7 +25,7 @@ private:
 };
 
 
-class FBootTestLaunchExtension : public ProjectLauncher::FLaunchExtension
+class FBootTestLaunchExtension : public ProjectLauncher::FAutomatedTestLaunchExtension
 {
 public:
 	virtual TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> CreateInstanceForProfile( ProjectLauncher::FLaunchExtensionInstance::FArgs& InArgs ) override;

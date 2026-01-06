@@ -20,6 +20,7 @@ namespace ProjectLauncher
 {
 	static TArray<TSharedPtr<FLaunchExtension>> GExtensions;
 	static TMap<ILauncherProfilePtr, TArray<TSharedPtr<FLaunchExtensionInstance>>> GExtensionInstances;
+	static TMap<TSharedPtr<FLaunchExtension>,TArray<TSharedPtr<FLaunchExtensionInstance>>> GInstancesPerExtension;
 	static FCriticalSection GExtensionsCS;
 	static std::atomic<bool> GExtensionsDestroyed = false;
 
@@ -30,6 +31,7 @@ namespace ProjectLauncher
 		{
 			GExtensions.Reset();
 			GExtensionInstances.Reset();
+			GInstancesPerExtension.Reset();
 
 			GExtensionsDestroyed = true;
 		}
@@ -42,6 +44,7 @@ namespace ProjectLauncher
 
 		FScopeLock Lock(&GExtensionsCS);
 		GExtensions.Add(Extension);
+		GInstancesPerExtension.Add(Extension);
 	}
 
 	void UnregisterExtension( TSharedRef<FLaunchExtension> Extension )
@@ -50,6 +53,16 @@ namespace ProjectLauncher
 		{
 			FScopeLock Lock(&GExtensionsCS);
 			GExtensions.Remove(Extension);
+			GInstancesPerExtension.Remove(Extension);
+
+			for (TTuple<ILauncherProfilePtr, TArray<TSharedPtr<FLaunchExtensionInstance>>>& Pair : GExtensionInstances)
+			{
+				TArray<TSharedPtr<FLaunchExtensionInstance>>& ExtensionInstances = Pair.Value;
+				ExtensionInstances.RemoveAll( [Extension](TSharedPtr<FLaunchExtensionInstance> ExtensionInstance)
+				{
+					return ExtensionInstance->GetExtension() == Extension;
+				});
+			}
 		}
 	}
 
@@ -160,11 +173,34 @@ namespace ProjectLauncher
 	{
 		FScopeLock Lock(&GExtensionsCS);
 		GExtensionInstances.Remove(Profile.ToSharedPtr());
+
+		for (TTuple<TSharedPtr<FLaunchExtension>,TArray<TSharedPtr<FLaunchExtensionInstance>>>& Pair : GInstancesPerExtension)
+		{
+			TArray<TSharedPtr<FLaunchExtensionInstance>>& ExtensionInstances = Pair.Value;
+			ExtensionInstances.RemoveAll( [Profile](TSharedPtr<FLaunchExtensionInstance> ExtensionInstance)
+			{
+				return ExtensionInstance->GetProfile() == Profile;
+			});
+		}
 	}
 
 
 
-	TArray<TSharedPtr<FLaunchExtensionInstance>> FLaunchExtension::CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, FLaunchProfileTreeData& OwnerTreeData )
+	TArray<TSharedRef<FLaunchExtension>> FLaunchExtension::GetExtensions()
+	{
+		FScopeLock Lock(&GExtensionsCS);
+
+		TArray<TSharedRef<FLaunchExtension>> Result;
+		for ( const TSharedPtr<FLaunchExtension>& Extension : GExtensions)
+		{
+			Result.Add(Extension.ToSharedRef());
+		}
+
+		return Result;
+	}
+
+
+	TArray<TSharedPtr<FLaunchExtensionInstance>> FLaunchExtension::CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, FLaunchProfileTreeData& InOwnerTreeData )
 	{
 		check(!GExtensionsDestroyed);
 
@@ -185,36 +221,135 @@ namespace ProjectLauncher
 			Extensions = GExtensions;
 		}
 
-		// look up the default profile
-		ILauncherProfileRef DefaultProfile = InModel->IsBasicLaunchProfile(InProfile) ? InModel->GetDefaultBasicLaunchProfile() : InModel->GetDefaultCustomLaunchProfile();
-
 		// attempt to instantiate all extensions
-		TArray<TSharedPtr<FLaunchExtensionInstance>> Result;
 		for (TSharedPtr<FLaunchExtension> Extension : Extensions)
 		{
-			FLaunchExtensionInstance::FArgs Args
-			{
-				.Profile = InProfile,
-				.DefaultProfile = DefaultProfile,
-				.Model = InModel,
-				.Extension = Extension.ToSharedRef(),
-				.OwnerTreeData = OwnerTreeData,
-			};
+			const bool* ValuePtr = InProfile->GetCustomBoolProperties().Find( FString::Printf(TEXT("%s.Instantiated"), Extension->GetInternalName() ) );
+			bool bEnabled = ValuePtr && (*ValuePtr);
 
-			TSharedPtr<FLaunchExtensionInstance> ExtensionInstance = Extension->CreateInstanceForProfile(Args);
-			if (ExtensionInstance.IsValid())
+			if (Extension->IsAlwaysCreated(InProfile, InModel) || Extension->IsCreatedByDefault(InProfile, InModel) || bEnabled)
 			{
-				ExtensionInstance->InternalInitialize();
-				Result.Add(ExtensionInstance);
+				CreateExtensionInstance(Extension.ToSharedRef(), InProfile, InModel, InOwnerTreeData);
 			}
 		}
 
-		// record the extension instances for the this profile
+		// return all extensions
 		{
 			FScopeLock Lock(&GExtensionsCS);
-			GExtensionInstances.Add(InProfile.ToSharedPtr(), Result);
+			const TArray<TSharedPtr<FLaunchExtensionInstance>>* ExistingInstances = GExtensionInstances.Find(InProfile.ToSharedPtr());
+			if (ExistingInstances != nullptr)
+			{
+				return (*ExistingInstances);
+			}
 		}
-		return Result;
+
+		return TArray<TSharedPtr<FLaunchExtensionInstance>>();
+	}
+
+	TSharedPtr<FLaunchExtensionInstance> FLaunchExtension::CreateExtensionInstance( TSharedRef<FLaunchExtension> InExtension, ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, FLaunchProfileTreeData& InOwnerTreeData )
+	{
+		check(!GExtensionsDestroyed);
+
+		TSharedPtr<FLaunchExtensionInstance> ExistingInstance = GetExtensionInstance(InExtension, InProfile);
+		if (ExistingInstance.IsValid())
+		{
+			return ExistingInstance;
+		}
+
+		if (!InExtension->CanBeCreated(InProfile, InModel))
+		{
+			return nullptr;
+		}
+
+		// look up the default profile
+		ILauncherProfileRef DefaultProfile = InModel->IsBasicLaunchProfile(InProfile) ? InModel->GetDefaultBasicLaunchProfile() : InModel->GetDefaultCustomLaunchProfile();
+
+		
+
+		FLaunchExtensionInstance::FArgs Args
+		{
+			.Profile = InProfile,
+			.DefaultProfile = DefaultProfile,
+			.Model = InModel,
+			.Extension = InExtension,
+			.OwnerTreeData = InOwnerTreeData,
+		};
+		TSharedPtr<FLaunchExtensionInstance> ExtensionInstance = InExtension->CreateInstanceForProfile(Args);
+
+		if (ExtensionInstance.IsValid())
+		{
+			ExtensionInstance->InternalInitialize();
+
+			// if this extension needs to be created dynamically, remember we have created it for next time and intialize it
+			if (!InExtension->IsAlwaysCreated(InProfile, InModel))
+			{
+				InProfile->GetCustomBoolProperties().Add( FString::Printf(TEXT("%s.Instantiated"), InExtension->GetInternalName() ), true );
+				ExtensionInstance->OnAdded();
+			}
+
+			// add it to the global caches
+			{
+				FScopeLock Lock(&GExtensionsCS);
+				if (!GExtensionInstances.Contains(InProfile.ToSharedPtr()))
+				{
+					GExtensionInstances.Add(InProfile.ToSharedPtr());
+				}
+				GExtensionInstances.FindChecked(InProfile.ToSharedPtr()).Add(ExtensionInstance);
+				GInstancesPerExtension.FindChecked(InExtension.ToSharedPtr()).Add(ExtensionInstance);
+			}
+		}
+
+		return ExtensionInstance;
+	}
+
+	void FLaunchExtension::DestroyExtensionInstance( TSharedRef<FLaunchExtension> InExtension, ILauncherProfileRef InProfile, TSharedRef<FModel> InModel)
+	{
+		check(!GExtensionsDestroyed);
+
+		// can't destroy auto-instantiated extensions
+		check(!InExtension->IsAlwaysCreated(InProfile, InModel));
+
+		// remember it is no longer created
+		InProfile->GetCustomBoolProperties().Add( FString::Printf(TEXT("%s.Instantiated"), InExtension->GetInternalName() ), false );
+
+		// remove it from the global caches
+		TSharedPtr<FLaunchExtensionInstance> ExistingInstance = GetExtensionInstance(InExtension, InProfile);
+		if (ExistingInstance.IsValid())
+		{
+			ExistingInstance->OnRemoved();
+
+			FScopeLock Lock(&GExtensionsCS);
+			GExtensionInstances.FindChecked(InProfile.ToSharedPtr()).Remove(ExistingInstance);
+			GInstancesPerExtension.FindChecked(InExtension.ToSharedPtr()).Remove(ExistingInstance);
+		}
+	}
+
+	TSharedPtr<FLaunchExtensionInstance> FLaunchExtension::GetExtensionInstance(TSharedRef<FLaunchExtension> InExtension, ILauncherProfileRef InProfile)
+	{
+		check(!GExtensionsDestroyed);
+
+		FScopeLock Lock(&GExtensionsCS);
+		
+		const TArray<TSharedPtr<FLaunchExtensionInstance>>* InstancesForProfile = GExtensionInstances.Find(InProfile.ToSharedPtr());
+		const TArray<TSharedPtr<FLaunchExtensionInstance>>* InstancesForExtension = GInstancesPerExtension.Find(InExtension.ToSharedPtr());
+		if (InstancesForProfile != nullptr && InstancesForExtension != nullptr)
+		{
+			for (const TSharedPtr<FLaunchExtensionInstance>& ExtensionInstance : *InstancesForProfile)
+			{
+				if (InstancesForExtension->Contains(ExtensionInstance))
+				{
+					return ExtensionInstance;
+				}
+			}
+		}
+
+		return nullptr;
+	}
+
+
+	void FLaunchExtension::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
+	{
+		MenuEntry = FExtensionsMenuEntry::Default;
 	}
 
 
@@ -227,52 +362,62 @@ namespace ProjectLauncher
 		static const FText DefaultSectionDisplayName = LOCTEXT("CommonSectionName","General Extensions");
 	}
 
-	const FLaunchExtensionInstance::FExtensionsMenuEntry FLaunchExtensionInstance::FExtensionsMenuEntry::None =
+	const FLaunchExtension::FExtensionsMenuEntry FLaunchExtension::FExtensionsMenuEntry::None =
 	{
-		.Type = FLaunchExtensionInstance::FExtensionsMenuEntry::Type_None,
+		.Type = FLaunchExtension::FExtensionsMenuEntry::Type_None,
 	};
 
-	const FLaunchExtensionInstance::FExtensionsMenuEntry FLaunchExtensionInstance::FExtensionsMenuEntry::Default =
+	const FLaunchExtension::FExtensionsMenuEntry FLaunchExtension::FExtensionsMenuEntry::Default =
 	{
 		.SectionName = DefaultSectionName,
 		.SectionDisplayName = DefaultSectionDisplayName,
-		.Type = FLaunchExtensionInstance::FExtensionsMenuEntry::Type_Section,
+		.Type = FLaunchExtension::FExtensionsMenuEntry::Type_Section,
 	};
 
-	const FLaunchExtensionInstance::FExtensionsMenuEntry FLaunchExtensionInstance::FExtensionsMenuEntry::OwnSection =
+	const FLaunchExtension::FExtensionsMenuEntry FLaunchExtension::FExtensionsMenuEntry::OwnSection =
 	{
-		.Type = FLaunchExtensionInstance::FExtensionsMenuEntry::Type_Section,
+		.Type = FLaunchExtension::FExtensionsMenuEntry::Type_Section,
 	};
 
-	const FLaunchExtensionInstance::FExtensionsMenuEntry FLaunchExtensionInstance::FExtensionsMenuEntry::Deprecated =
+	const FLaunchExtension::FExtensionsMenuEntry FLaunchExtension::FExtensionsMenuEntry::Deprecated =
 	{
 		.SectionName = DefaultSectionName,
 		.SubmenuName = TEXT("Deprecated"),
 		.SectionDisplayName = DefaultSectionDisplayName,
 		.SubmenuDisplayName = LOCTEXT("DeprecatedSubmenu", "Deprecated"),
-		.Type = FLaunchExtensionInstance::FExtensionsMenuEntry::Type_SubMenu,
+		.Type = FLaunchExtension::FExtensionsMenuEntry::Type_SubMenu,
 	};
 
-	const FLaunchExtensionInstance::FExtensionsMenuEntry FLaunchExtensionInstance::FExtensionsMenuEntry::AutomatedTests =
+	const FLaunchExtension::FExtensionsMenuEntry FLaunchExtension::FExtensionsMenuEntry::AutomatedTests =
 	{
 		.SectionName = DefaultSectionName,
 		.SubmenuName = TEXT("AutomatedTests"),
 		.SectionDisplayName = DefaultSectionDisplayName,
 		.SubmenuDisplayName = LOCTEXT("AutotestMenuSubMenu", "Automated Tests"),
-		.Type = FLaunchExtensionInstance::FExtensionsMenuEntry::Type_SubMenu,
+		.Type = FLaunchExtension::FExtensionsMenuEntry::Type_SubMenu,
 	};
 
 
-	const FLaunchExtensionInstance::FExtensionsMenuEntry FLaunchExtensionInstance::FExtensionsMenuEntry::UATCommands =
+	const FLaunchExtension::FExtensionsMenuEntry FLaunchExtension::FExtensionsMenuEntry::UATCommands =
 	{
 		.SectionName = DefaultSectionName,
 		.SubmenuName = TEXT("UATCommands"),
 		.SectionDisplayName = DefaultSectionDisplayName,
-		.SubmenuDisplayName = LOCTEXT("UATCommandsSubMenu", "More Buid Steps"),
-		.Type = FLaunchExtensionInstance::FExtensionsMenuEntry::Type_SubMenu,
+		.SubmenuDisplayName = LOCTEXT("UATCommandsSubMenu", "More Build Steps"),
+		.Type = FLaunchExtension::FExtensionsMenuEntry::Type_SubMenu,
 	};
 
 
+
+	void FAutomatedTestLaunchExtension::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
+	{
+		MenuEntry = FExtensionsMenuEntry::AutomatedTests;
+	}
+
+	void FUATCommandLaunchExtension::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
+	{
+		MenuEntry = FExtensionsMenuEntry::UATCommands;
+	}
 
 
 
@@ -627,11 +772,6 @@ namespace ProjectLauncher
 		return ProfileTreeData.AddHeading(Extension->GetInternalName(), OverrideDisplayName, GetHeadingSortOrder() );
 	}
 
-	void FLaunchExtensionInstance::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
-	{
-		MenuEntry = FExtensionsMenuEntry::Default;
-	}
-
 
 
 
@@ -650,37 +790,22 @@ namespace ProjectLauncher
 		}
 	}
 
-	void FUATCommandLaunchExtensionInstance::MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder )
+	void FUATCommandLaunchExtensionInstance::OnAdded()
 	{
-		auto ToggleUATCommandEnabled = [this]()
+		ILauncherProfileUATCommandRef UATCommand = GetProfile()->FindOrAddUATCommand(*GetUATCommandInternalName());
+		OnUATCommandAdded(UATCommand);
+		UATCommand->SetOrder(GetUATCommandOrder());
+		BroadcastPropertyChanged();
+	}
+	void FUATCommandLaunchExtensionInstance::OnRemoved()
+	{
+		ILauncherProfileUATCommandPtr ExistingUATCommand = GetUATCommand();
+		if (ExistingUATCommand.IsValid())
 		{
-			ILauncherProfileUATCommandPtr ExistingUATCommand = GetUATCommand();
-			if (ExistingUATCommand.IsValid())
-			{
-				OnUATCommandRemoved(ExistingUATCommand.ToSharedRef());
-				GetProfile()->RemoveUATCommand(*GetUATCommandInternalName());
-			}
-			else
-			{
-				ILauncherProfileUATCommandRef UATCommand = GetProfile()->FindOrAddUATCommand(*GetUATCommandInternalName());
-				OnUATCommandAdded(UATCommand);
-				UATCommand->SetOrder(GetUATCommandOrder());
-			}
-
-			BroadcastPropertyChanged();
-		};
-
-		MenuBuilder.AddMenuEntry(
-			GetExtension()->GetDisplayName(),
-			FText::GetEmpty(),
-			FSlateIcon(),
-			FUIAction(
-				FExecuteAction::CreateLambda(ToggleUATCommandEnabled),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateRaw(this, &FUATCommandLaunchExtensionInstance::IsUATCommandActive )
-			),
-			NAME_None,
-			EUserInterfaceActionType::Check);
+			OnUATCommandRemoved(ExistingUATCommand.ToSharedRef());
+			GetProfile()->RemoveUATCommand(*GetUATCommandInternalName());
+		}
+		BroadcastPropertyChanged();
 	}
 
 	bool FUATCommandLaunchExtensionInstance::IsUATCommandActive() const
@@ -691,11 +816,6 @@ namespace ProjectLauncher
 	ILauncherProfileUATCommandPtr FUATCommandLaunchExtensionInstance::GetUATCommand() const
 	{
 		return GetProfile()->GetUATCommand(*GetUATCommandInternalName());
-	}
-
-	void FUATCommandLaunchExtensionInstance::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
-	{
-		MenuEntry = FExtensionsMenuEntry::UATCommands;
 	}
 
 
@@ -736,40 +856,29 @@ namespace ProjectLauncher
 		}
 	}
 
-	void FAutomatedTestLaunchExtensionInstance::MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder )
+
+	void FAutomatedTestLaunchExtensionInstance::OnAdded()
 	{
-		auto ToggleTestEnabled = [this]()
+		ILauncherProfileAutomatedTestRef AutomatedTest = GetProfile()->FindOrAddAutomatedTest(*GetTestInternalName());
+		OnTestAdded(AutomatedTest);
+
+		int32 Order = GetTestOrder();
+		check(Order > 0);
+		AutomatedTest->SetOrder(Order);
+
+		BroadcastPropertyChanged();
+
+	}
+
+	void FAutomatedTestLaunchExtensionInstance::OnRemoved()
+	{
+		ILauncherProfileAutomatedTestPtr ExistingAutomatedTest = GetTest();
+		if (ExistingAutomatedTest.IsValid())
 		{
-			ILauncherProfileAutomatedTestPtr ExistingAutomatedTest = GetTest();
-			if (ExistingAutomatedTest.IsValid())
-			{
-				OnTestRemoved(ExistingAutomatedTest.ToSharedRef());
-				GetProfile()->RemoveAutomatedTest(*GetTestInternalName());
-			}
-			else
-			{
-				ILauncherProfileAutomatedTestRef AutomatedTest = GetProfile()->FindOrAddAutomatedTest(*GetTestInternalName());
-				OnTestAdded(AutomatedTest);
-
-				int32 Order = GetTestOrder();
-				check(Order > 0);
-				AutomatedTest->SetOrder(Order);
-			}
-
-			BroadcastPropertyChanged();
-		};
-
-		MenuBuilder.AddMenuEntry(
-			GetExtension()->GetDisplayName(),
-			FText::GetEmpty(),
-			FSlateIcon(),
-			FUIAction(
-				FExecuteAction::CreateLambda(ToggleTestEnabled),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateRaw(this, &FAutomatedTestLaunchExtensionInstance::IsTestActive )
-			),
-			NAME_None,
-			EUserInterfaceActionType::Check);
+			OnTestRemoved(ExistingAutomatedTest.ToSharedRef());
+			GetProfile()->RemoveAutomatedTest(*GetTestInternalName());
+		}
+		BroadcastPropertyChanged();
 	}
 
 	bool FAutomatedTestLaunchExtensionInstance::IsTestActive() const
@@ -780,11 +889,6 @@ namespace ProjectLauncher
 	ILauncherProfileAutomatedTestPtr FAutomatedTestLaunchExtensionInstance::GetTest() const
 	{
 		return GetProfile()->GetAutomatedTest(*GetTestInternalName());
-	}
-
-	void FAutomatedTestLaunchExtensionInstance::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
-	{
-		MenuEntry = FExtensionsMenuEntry::AutomatedTests;
 	}
 
 

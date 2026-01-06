@@ -189,6 +189,7 @@ namespace ProjectLauncher
 		/* Notify of property changes and refresh requests. */
 		UE_API void OnPropertyChanged();
 		UE_API void RequestTreeRefresh();
+		UE_API void RequestFullTreeRebuild();
 
 		/* Member variables */
 		ILauncherProfilePtr Profile;                                     // associated profile
@@ -197,7 +198,9 @@ namespace ProjectLauncher
 		TMap<FString,FLaunchProfileTreeNodePtr> HeadingNodes;            // named top-level headings
 		ILaunchProfileTreeBuilder* TreeBuilder;                          // UI builder interface
 		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances; // extension instances attached
+		TSet<FLaunchProfileTreeNodePtr> RequestExpandHeadings;           // headings to expand
 		bool bRequestTreeRefresh = false;                                // request to refresh tree UI
+		bool bRequestTreeFullRebuild = false;                            // request to fully recreate the profile tree
 	};
 
 

@@ -151,6 +151,7 @@ namespace ProjectLauncher
 		TreeNode->SortOrder = InSortOrder;
 		TreeNode->Depth = 0;
 		Nodes.Add(TreeNode);
+		RequestExpandHeadings.Add(TreeNode);
 
 		HeadingNodes.Add(InName, TreeNode);
 
@@ -180,6 +181,11 @@ namespace ProjectLauncher
 	{
 		bRequestTreeRefresh = true;
 		Profile->RefreshCustomWarningsAndErrors();
+	}
+
+	void FLaunchProfileTreeData::RequestFullTreeRebuild()
+	{
+		bRequestTreeFullRebuild = true;
 	}
 
 	void FLaunchProfileTreeData::OnPropertyChanged()
@@ -219,6 +225,7 @@ namespace ProjectLauncher
 		TreeNode->SortOrder = InSortOrder;
 		TreeNode->Depth = Depth+1;
 		Children.Add(TreeNode);
+		TreeData->RequestExpandHeadings.Add(TreeNode);
 
 		SubHeadingNodes.Add(InName, TreeNode);
 

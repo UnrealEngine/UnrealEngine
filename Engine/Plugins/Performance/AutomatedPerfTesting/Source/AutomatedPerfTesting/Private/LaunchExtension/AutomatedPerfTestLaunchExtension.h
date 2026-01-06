@@ -24,9 +24,6 @@ public:
 	FAutomatedPerfTestLaunchExtensionInstance(FArgs& InArgs) : FAutomatedTestLaunchExtensionInstance(InArgs) {};
 	virtual ~FAutomatedPerfTestLaunchExtensionInstance() = default;
 
-	virtual bool HasCustomExtensionMenu() const { return true; }
-	virtual void MakeCustomExtensionSubmenu(FMenuBuilder& MenuBuilder) override;
-
 	virtual void OnPropertyChanged() override;
 	virtual void OnTestAdded(ILauncherProfileAutomatedTestRef AutomatedTest) override;
 	virtual const FString GetTestInternalName() const override;
@@ -72,7 +69,7 @@ private:
 };
 
 
-class FAutomatedPerfTestLaunchExtension : public ProjectLauncher::FLaunchExtension
+class FAutomatedPerfTestLaunchExtension : public ProjectLauncher::FAutomatedTestLaunchExtension
 {
 public:
 	virtual TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> CreateInstanceForProfile(ProjectLauncher::FLaunchExtensionInstance::FArgs& InArgs) override;

@@ -16,6 +16,7 @@
 
 FAdvancedCookLaunchExtensionInstance::FAdvancedCookLaunchExtensionInstance( FArgs& InArgs ) 
 	: ProjectLauncher::FLaunchExtensionInstance(InArgs)
+	, Owner(StaticCastSharedRef<FAdvancedCookLaunchExtension>(InArgs.Extension))
 {
 	MapOption = GetProfile()->GetCookedMaps().Num() > 0 ? EMapOption::Selected : EMapOption::Startup;
 
@@ -24,75 +25,11 @@ FAdvancedCookLaunchExtensionInstance::FAdvancedCookLaunchExtensionInstance( FArg
 }
 
 
-bool FAdvancedCookLaunchExtensionInstance::IsAvailable() const
-{
-	return (GetConfigBool(EConfig::PerProfile, TEXT("Enabled") ) || HasAdvancedCookOptions());
-}
-
-
-void FAdvancedCookLaunchExtensionInstance::MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder )
-{
-	auto IsEnabled = [this]()
-	{
-		return GetConfigBool(EConfig::PerProfile, TEXT("Enabled") );
-	};
-
-	auto ToggleEnabled = [this,IsEnabled]()
-	{
-		SetConfigBool(EConfig::PerProfile, TEXT("Enabled"), !IsEnabled() );
-	};
-
-	auto CanToggle = [this,IsEnabled]()
-	{
-		return !HasAdvancedCookOptions();
-	};
-
-	auto GetToolTip = [this]()
-	{
-		if (HasAdvancedCookOptions() && IsAvailable())
-		{
-			return LOCTEXT("CannotDisable","This extension cannot be disabled while there are advanced cook options configured");
-		}
-
-		return FText::GetEmpty();
-	};
-
-
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("EnableAdvancedCookLabel", "Enable Advanced Cook"),
-		TAttribute<FText>::CreateLambda(GetToolTip),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda(ToggleEnabled),
-			FCanExecuteAction::CreateLambda(CanToggle),
-			FIsActionChecked::CreateSP(this, &FAdvancedCookLaunchExtensionInstance::IsAvailable)
-		),
-		NAME_None,
-		EUserInterfaceActionType::Check);
-}
-
-bool FAdvancedCookLaunchExtensionInstance::HasAdvancedCookOptions() const
-{
-	if (!GetProfile()->IsCookingUnversioned() || !GetProfile()->GetCookOptions().IsEmpty() || GetProfile()->GetCookedMaps().Num() > 0)
-	{
-		return true;
-	}
-
-	bool bHasDefaultCultures = (GetProfile()->GetCookedCultures().Num() == 1 && GetProfile()->GetCookedCultures()[0] == TEXT("en"));
-	if (!bHasDefaultCultures)
-	{
-		return true;
-	}
-
-	// we're not using any advanced cook options
-	return false;
-}
-
 void FAdvancedCookLaunchExtensionInstance::CustomizeTree( ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData )
 {
 	auto IsVisible = [this]()
 	{
-		return IsAvailable() && (GetProfile()->GetCookMode() == ELauncherProfileCookModes::ByTheBook);
+		return (GetProfile()->GetCookMode() == ELauncherProfileCookModes::ByTheBook);
 	};
 
 	//ProfileTreeData.AddHeading( TEXT("Cooking"), LOCTEXT("CookingHeading", "Cook") )
@@ -428,6 +365,10 @@ void FAdvancedCookLaunchExtensionInstance::OnProjectChanged()
 	}
 }
 
+bool FAdvancedCookLaunchExtensionInstance::CanBeRemoved() const
+{
+	return !Owner->HasAdvancedCookOptions(GetProfile());
+}
 
 
 
@@ -445,6 +386,30 @@ FText FAdvancedCookLaunchExtension::GetDisplayName() const
 {
 	return LOCTEXT("ExtensionName", "Advanced Cook Options");
 }
+
+bool FAdvancedCookLaunchExtension::IsCreatedByDefault( ILauncherProfileRef InProfile, TSharedRef<ProjectLauncher::FModel> InModel ) const
+{
+	return HasAdvancedCookOptions(InProfile);
+}
+
+bool FAdvancedCookLaunchExtension::HasAdvancedCookOptions(ILauncherProfileRef InProfile) const
+{
+	if (!InProfile->IsCookingUnversioned() || !InProfile->GetCookOptions().IsEmpty() || InProfile->GetCookedMaps().Num() > 0)
+	{
+		return true;
+	}
+
+	bool bHasDefaultCultures = (InProfile->GetCookedCultures().Num() == 1 && InProfile->GetCookedCultures()[0] == TEXT("en"));
+	if (!bHasDefaultCultures)
+	{
+		return true;
+	}
+
+	// we're not using any advanced cook options
+	return false;
+}
+
+
 
 
 #undef LOCTEXT_NAMESPACE

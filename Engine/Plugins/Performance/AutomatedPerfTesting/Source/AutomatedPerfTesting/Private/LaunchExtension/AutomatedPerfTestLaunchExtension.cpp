@@ -76,38 +76,6 @@ namespace AutomatedPerfTestConfig
 
 using namespace AutomatedPerfTestConfig;
 
-void FAutomatedPerfTestLaunchExtensionInstance::MakeCustomExtensionSubmenu(FMenuBuilder& MenuBuilder)
-{
-	const auto ToggleTestEnabled = [this]()
-	{
-		ILauncherProfileAutomatedTestPtr ExistingAutomatedTest = GetTest();
-		if (ExistingAutomatedTest.IsValid())
-		{
-			OnTestRemoved(ExistingAutomatedTest.ToSharedRef());
-			GetProfile()->RemoveAutomatedTest(*GetTestInternalName());
-		}
-		else
-		{
-			ILauncherProfileAutomatedTestRef AutomatedTest = GetProfile()->FindOrAddAutomatedTest(*GetTestInternalName());
-			OnTestAdded(AutomatedTest);
-		}
-
-		BroadcastPropertyChanged();
-	};
-
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("EnableAutomatedPerfTestLabel", "Automated Perf Test"),
-		FText::GetEmpty(),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda(ToggleTestEnabled),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateRaw(this, &FAutomatedTestLaunchExtensionInstance::IsTestActive)
-		),
-		NAME_None,
-		EUserInterfaceActionType::Check);
-}
-
 void FAutomatedPerfTestLaunchExtensionInstance::OnPropertyChanged()
 {
 	ILauncherProfileAutomatedTestPtr Test = GetTest();

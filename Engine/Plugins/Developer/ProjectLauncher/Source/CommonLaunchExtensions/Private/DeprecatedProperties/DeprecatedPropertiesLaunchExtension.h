@@ -12,15 +12,10 @@ public:
 	virtual ~FDeprecatedPropertiesLaunchExtensionInstance() = default;
 
 	virtual void CustomizeTree( ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData ) override;
-
-	virtual bool HasCustomExtensionMenu() const { return true; }
-	virtual void MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder ) override;
-	virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const override;
+	virtual bool CanBeRemoved() const override;
 
 protected:
-	bool bEnabled = false;
-	bool bHasBeenShown = false;
-	bool HasDeprecatedProperties() const;
+	TSharedRef<class FDeprecatedPropertiesLaunchExtension> Owner;
 };
 
 
@@ -30,4 +25,9 @@ public:
 	virtual TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> CreateInstanceForProfile( ProjectLauncher::FLaunchExtensionInstance::FArgs& InArgs ) override;
 	virtual const TCHAR* GetInternalName() const override;
 	virtual FText GetDisplayName() const override;
+	virtual bool IsCreatedByDefault( ILauncherProfileRef InProfile, TSharedRef<ProjectLauncher::FModel> InModel ) const override;
+	virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const override;
+	virtual void MakeCustomExtensionSubmenu(FMenuBuilder& MenuBuilder, ILauncherProfileRef InProfile, TSharedRef<ProjectLauncher::FModel> InModel) override;
+	
+	bool HasDeprecatedProperties(ILauncherProfileRef InProfile, ILauncherProfileRef InDefaultProfile) const;
 };

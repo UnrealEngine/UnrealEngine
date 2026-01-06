@@ -109,38 +109,6 @@ namespace ProjectLauncher
 		virtual void OnValidateProfile() {};
 
 		/**
-		 * Describes how this extension is represented in the extensions menu
-		 */
-		struct FExtensionsMenuEntry
-		{
-			// common menu locations
-			static UE_API const FExtensionsMenuEntry None;
-			static UE_API const FExtensionsMenuEntry Default;
-			static UE_API const FExtensionsMenuEntry OwnSection;
-			static UE_API const FExtensionsMenuEntry Deprecated;
-			static UE_API const FExtensionsMenuEntry AutomatedTests;
-			static UE_API const FExtensionsMenuEntry UATCommands;
-
-			// internal names
-			FString SectionName; // if this is empty, the extension will be placed in its own section
-			FString SubmenuName;
-
-			// friendly names
-			FText SectionDisplayName;
-			FText SubmenuDisplayName;
-
-			// type of menu entry
-			enum EType
-			{
-				Type_None,			// does not appear in the extensions menu
-				Type_Section,		// appears in the extensions menu in the common section.
-				Type_SubMenu,		// appears in the extensions menu in a submenu of the SectionName section
-			};
-			EType Type = Type_None;
-		};
-		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const;
-
-		/**
 		 * Create the default heading for this extension
 		 */
 		UE_API FLaunchProfileTreeNode& AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData) const;
@@ -156,10 +124,30 @@ namespace ProjectLauncher
 		 */
 		virtual void MakeCustomExtensionSubmenu(FMenuBuilder& MenuBuilder) {}
 
+		/*
+		 * Whether the given extension can be removed or not
+		 */
+		virtual bool CanBeRemoved() const { return true; }
+
 		/** 
 		 * Get the extension that instantiated us
 		 */
 		inline TSharedRef<FLaunchExtension> GetExtension() const { return Extension; }
+
+		/** 
+		 * Get the profile we were instantiated for
+		 */
+		inline ILauncherProfileRef GetProfile() const { return Profile; }
+
+		/** 
+		 * Get the reference default profile
+		 */
+		inline ILauncherProfileRef GetDefaultProfile() const { return DefaultProfile; }
+
+		/** 
+		 * Get the model, for general purpose helper functions
+		 */
+		inline TSharedRef<FModel> GetModel() const { return Model; }
 
 		/**
 		 * Get the property changed delegate that will be called when an extension changes the profile
@@ -170,6 +158,9 @@ namespace ProjectLauncher
 		 * Internal intitialization function, called immediately after construction - don't call directly
 		 */
 		UE_API virtual void InternalInitialize() {};
+
+		UE_API virtual void OnAdded() {};
+		UE_API virtual void OnRemoved() {};
 
 	protected:
 
@@ -209,21 +200,6 @@ namespace ProjectLauncher
 		 * @param CommandLine the new command line
 		 */
 		UE_API void SetCommandLine( const FString& CommandLine );
-
-		/** 
-		 * Get the profile we were instantiated for
-		 */
-		inline ILauncherProfileRef GetProfile() const { return Profile; }
-
-		/** 
-		 * Get the reference default profile
-		 */
-		inline ILauncherProfileRef GetDefaultProfile() const { return DefaultProfile; }
-
-		/** 
-		 * Get the model, for general purpose helper functions
-		 */
-		inline TSharedRef<FModel> GetModel() const { return Model; }
 
 		/**
 		 * Get the name of the platform to launch on. this is the highest priority platform/target in the list of platforms
@@ -366,25 +342,18 @@ namespace ProjectLauncher
 	public:
 		UE_API FUATCommandLaunchExtensionInstance( FArgs& InArgs );
 
-		/*
-		 * Populate the custom extension menu for this UAT command launch extension. This will add a menu item to toggle the UAT command on and off
-		 */
-		UE_API virtual void MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder ) override;
-
-		/**
-		 * Describes how this extension is represented in the extensions menu - a common section for all UAT commands
-		 */
-		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const override;
-		
 		/**
 		 * Determine if this UAT Command is currently active
 		 */
 		UE_API bool IsUATCommandActive() const;
 
 	protected:
-		UE_API bool CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine ) override;
-		virtual bool HasCustomExtensionMenu() const { return true; }
+		UE_API virtual void OnAdded() override;
+		UE_API virtual void OnRemoved() override;
 
+
+		UE_API bool CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine ) override;
+		
 		/**
 		 * Advanced hook to allow any advanced modification of the command line when this extension's UAT Command is launched
 		 */
@@ -437,22 +406,15 @@ namespace ProjectLauncher
 	public:
 		UE_API FAutomatedTestLaunchExtensionInstance( FArgs& InArgs );
 
-		/*
-		 * Populate the custom extension menu for this automated test extension. This will add a menu item to toggle the test on and off
-		 */
-		UE_API virtual void MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder ) override;
-
-		/**
-		 * Describes how this extension is represented in the extensions menu - a common section for all automated tests
-		 */
-		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const override;
-		
 		/**
 		 * Determine if this automated test is currently active
 		 */
 		UE_API bool IsTestActive() const;
 
 	protected:
+		UE_API virtual void OnAdded() override;
+		UE_API virtual void OnRemoved() override;
+
 		UE_API bool CustomizeAutomatedTestCommandLine( const ILauncherProfileAutomatedTestRef& InAutomatedTest, FString& InOutCommandLine ) override;
 		virtual bool HasCustomExtensionMenu() const { return true; }
 
@@ -523,6 +485,20 @@ namespace ProjectLauncher
 		 */
 		virtual FText GetDisplayName() const = 0;
 
+		/**
+		 * Whether this extension is always created. the user cannot remove it
+		 */
+		virtual bool IsAlwaysCreated( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel ) const { return false; }
+
+		/**
+		 * Whether this extension will be created by default. the user can still remove it
+		 */
+		virtual bool IsCreatedByDefault( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel ) const { return false; }
+
+		/**
+		 * Whether this extension can be created at this time
+		 */
+		virtual bool CanBeCreated( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel ) const { return true; }
 
 		/**
 		 * Instantiate all compatible extensions
@@ -534,6 +510,47 @@ namespace ProjectLauncher
 		 */
 		UE_API static TArray<TSharedPtr<FLaunchExtensionInstance>> CreateExtensionInstancesForProfile( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, FLaunchProfileTreeData& InOwnerTreeData );
 
+		UE_API static TSharedPtr<FLaunchExtensionInstance> CreateExtensionInstance( TSharedRef<FLaunchExtension> InExtension, ILauncherProfileRef InProfile, TSharedRef<FModel> InModel, FLaunchProfileTreeData& InOwnerTreeData );
+		UE_API static void DestroyExtensionInstance(TSharedRef<FLaunchExtension> InExtension, ILauncherProfileRef InProfile, TSharedRef<FModel> InModel);
+		UE_API static TSharedPtr<FLaunchExtensionInstance> GetExtensionInstance(TSharedRef<FLaunchExtension> InExtension, ILauncherProfileRef InProfile);
+
+		UE_API static TArray<TSharedRef<FLaunchExtension>> GetExtensions();
+
+
+		/**
+		 * Describes how this extension is represented in the extensions menu
+		 */
+		struct FExtensionsMenuEntry
+		{
+			// common menu locations
+			static UE_API const FExtensionsMenuEntry None;
+			static UE_API const FExtensionsMenuEntry Default;
+			static UE_API const FExtensionsMenuEntry OwnSection;
+			static UE_API const FExtensionsMenuEntry Deprecated;
+			static UE_API const FExtensionsMenuEntry AutomatedTests;
+			static UE_API const FExtensionsMenuEntry UATCommands;
+
+			// internal names
+			FString SectionName; // if this is empty, the extension will be placed in its own section
+			FString SubmenuName;
+
+			// friendly names
+			FText SectionDisplayName;
+			FText SubmenuDisplayName;
+
+			// type of menu entry
+			enum EType
+			{
+				Type_None,			// does not appear in the extensions menu
+				Type_Section,		// appears in the extensions menu in the common section.
+				Type_SubMenu,		// appears in the extensions menu in a submenu of the SectionName section
+			};
+			EType Type = Type_None;
+		};
+		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const;
+
+		virtual void MakeCustomExtensionSubmenu(FMenuBuilder& MenuBuilder, ILauncherProfileRef InProfile, TSharedRef<FModel> InModel) {}
+
 
 	private:
 		/**
@@ -544,6 +561,21 @@ namespace ProjectLauncher
 		virtual TSharedPtr<FLaunchExtensionInstance> CreateInstanceForProfile( FLaunchExtensionInstance::FArgs& InArgs ) = 0;
 	};
 
+
+
+	class FAutomatedTestLaunchExtension : public FLaunchExtension
+	{
+	public:
+		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const override;
+
+	};
+
+	class FUATCommandLaunchExtension : public FLaunchExtension
+	{
+	public:
+		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const override;
+
+	};
 
 };
 

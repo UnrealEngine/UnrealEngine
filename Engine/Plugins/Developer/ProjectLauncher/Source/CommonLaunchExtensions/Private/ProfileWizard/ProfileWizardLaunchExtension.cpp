@@ -6,21 +6,15 @@
 #define LOCTEXT_NAMESPACE "FProfileWizardLaunchExtensionInstance"
 
 
-FProfileWizardLaunchExtensionInstance::FProfileWizardLaunchExtensionInstance( FArgs& InArgs ) 
-	: ProjectLauncher::FLaunchExtensionInstance(InArgs)
+void FProfileWizardLaunchExtension::MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder, ILauncherProfileRef InProfile, TSharedRef<ProjectLauncher::FModel> InModel )
 {
-}
-
-
-void FProfileWizardLaunchExtensionInstance::MakeCustomExtensionSubmenu( FMenuBuilder& MenuBuilder )
-{
-	auto CreateSubMenu = [this]( FMenuBuilder& MenuBuilder )
+	auto CreateSubMenu = [this, InModel]( FMenuBuilder& MenuBuilder )
 	{
-		for (const ILauncherProfileWizardPtr& ProfileWizard : GetModel()->GetProfileManager()->GetProfileWizards())
+		for (const ILauncherProfileWizardPtr& ProfileWizard : InModel->GetProfileManager()->GetProfileWizards())
 		{
-			auto RunWizard = [this, ProfileWizard]()
+			auto RunWizard = [this, InModel, ProfileWizard]()
 			{
-				ProfileWizard->HandleCreateLauncherProfile( GetModel()->GetProfileManager() );
+				ProfileWizard->HandleCreateLauncherProfile( InModel->GetProfileManager() );
 			};
 
 			MenuBuilder.AddMenuEntry(
@@ -32,25 +26,17 @@ void FProfileWizardLaunchExtensionInstance::MakeCustomExtensionSubmenu( FMenuBui
 		}
 	};
 
-	MenuBuilder.AddSubMenu( GetExtension()->GetDisplayName(), FText::GetEmpty(), FNewMenuDelegate::CreateLambda(CreateSubMenu));
-}
-
-
-void FProfileWizardLaunchExtensionInstance::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
-{
-	MenuEntry = FExtensionsMenuEntry::Deprecated;	
+	if (InModel->GetProfileManager()->GetProfileWizards().Num() > 0)
+	{
+		MenuBuilder.AddSubMenu( GetDisplayName(), FText::GetEmpty(), FNewMenuDelegate::CreateLambda(CreateSubMenu));
+	}
 }
 
 
 
 TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> FProfileWizardLaunchExtension::CreateInstanceForProfile( ProjectLauncher::FLaunchExtensionInstance::FArgs& InArgs )
 {
-	if (InArgs.Model->GetProfileManager()->GetProfileWizards().Num() > 0)
-	{
-		return MakeShared<FProfileWizardLaunchExtensionInstance>(InArgs);
-	}
-
-	// there's no profile wizards - don't need to create the extension
+	// this extension doesn't need instantation
 	return nullptr;
 }
 
@@ -66,5 +52,10 @@ FText FProfileWizardLaunchExtension::GetDisplayName() const
 	return LOCTEXT("ExtensionName", "New Profile Wizard");
 }
 
+
+void FProfileWizardLaunchExtension::GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const
+{
+	MenuEntry = FExtensionsMenuEntry::Deprecated;	
+}
 
 #undef LOCTEXT_NAMESPACE
