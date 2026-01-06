@@ -472,10 +472,7 @@ void FDataflowEditorVertexAttributePaintToolData::Setup(FDynamicMesh3& InMesh, F
 
 void FDataflowEditorVertexAttributePaintToolData::Shutdown()
 {
-	if (NodeToUpdate)
-	{
-		NodeToUpdate->Invalidate();
-	}
+	// nothing to do - invalidation is now done in the commit results
 }
 
 void FDataflowEditorVertexAttributePaintToolData::BeginChange(UDynamicMeshComponent* Component)
@@ -577,6 +574,7 @@ void FDataflowEditorVertexAttributePaintToolData::UpdateNode(TObjectPtr<UDataflo
 				}
 				// WeightsToApply represents the weights of the selected sub-mesh, DynamicMeshToWeight allow to remap properly to the full collection mesh
 				NodeToUpdate->SetVertexAttributeValues(*DataflowContext, WeightsToApply, DynamicMeshToWeight);
+				NodeToUpdate->Invalidate();
 			}
 		}
 	}
