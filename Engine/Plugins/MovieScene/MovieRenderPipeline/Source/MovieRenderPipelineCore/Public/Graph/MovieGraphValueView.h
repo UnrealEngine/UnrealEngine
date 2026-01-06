@@ -48,7 +48,7 @@ struct FMovieGraphValueViewProperty
 
 	/** The type of value the property holds. */
 	UPROPERTY(BlueprintReadWrite, Category = "Property")
-	EMovieGraphValueType ValueType;
+	EMovieGraphValueType ValueType = EMovieGraphValueType::None;
 
 	/** The value type object for object, struct, and enum-typed properties (nullptr for other types). */
 	UPROPERTY(BlueprintReadWrite, Category = "Property")
