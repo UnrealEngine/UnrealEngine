@@ -228,6 +228,15 @@ bool FSerializedShaderArchive::FindOrAddShaderMapEditor(const FSHAHash& Hash, in
 			// and we report the newest.
 			AssetData->MergeSource(CookSource);
 		}
+		else if (Asset.IsNone() && UE::ShaderLibrary::Private::bIncrementalCookPruningEnabled
+			&& CookSource >= ECookShaderLibrarySource::PreviousIncremental)
+		{
+			// ShaderMaps that are associated with asset name NAME_None have a contract that they are never loaded from
+			// incremental and instead are always added in every cook. Add support to enforce this contract in the case
+			// that some shaders previously existed for NAME_None but in the current cook they were not added. We need
+			// to not add the stale references in that case.
+			continue;
+		}
 		else
 		{
 			// Add the new Asset to ShaderMapAssetAssociations with the current ShaderMap.

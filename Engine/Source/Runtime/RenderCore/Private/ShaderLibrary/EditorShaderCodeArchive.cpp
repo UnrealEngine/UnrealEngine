@@ -831,11 +831,22 @@ void FEditorShaderCodeArchive::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOp
 	for (TPair<FName, FShaderMapAssetAssociations::FAssociatedAssetData>& Pair : AssetMap.ViewAssets())
 	{
 		FName PackageName = Pair.Key;
-		const FOplogPackageData* OplogData = OplogPackages.Find(PackageName);
-		if (OplogData)
+		if (PackageName.IsNone())
 		{
+			// NAME_None is used for shader maps that are re-added on every incremental cook. It will not be found in
+			// the list of PackageNames passed in by the cooker, so mark it as referenced by staging and oplog as a
+			// special case so that we keep these globally added shaders for staging.
 			Pair.Value.bReferencedByOplog = true;
-			Pair.Value.bReferencedByStaging |= OplogData->IsReferenced();
+			Pair.Value.bReferencedByStaging = true;
+		}
+		else
+		{
+			const FOplogPackageData* OplogData = OplogPackages.Find(PackageName);
+			if (OplogData)
+			{
+				Pair.Value.bReferencedByOplog = true;
+				Pair.Value.bReferencedByStaging |= OplogData->IsReferenced();
+			}
 		}
 	}
 }
