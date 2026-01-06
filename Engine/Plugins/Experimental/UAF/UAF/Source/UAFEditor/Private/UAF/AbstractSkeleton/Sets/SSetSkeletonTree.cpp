@@ -53,6 +53,7 @@ namespace UE::UAF::Sets
 							.OnGenerateRow(this, &SSetsSkeletonTree::TreeView_OnGenerateRow)
 							.OnGetChildren(this, &SSetsSkeletonTree::TreeView_OnGetChildren)
 							.OnContextMenuOpening(this, &SSetsSkeletonTree::TreeView_OnContextMenuOpening)
+							.HighlightParentNodesForSelection(true)
 							.HeaderRow(
 								SNew(SHeaderRow)
 								+ SHeaderRow::Column("Set")
