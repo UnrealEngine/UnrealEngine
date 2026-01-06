@@ -304,7 +304,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 				Value = Ref->Get(Context);
 			}
 
-			Verse::FOpResult Result = Verse::VNativeRef::Set<false>(Context, nullptr, DeserializedData, LegacyProperty, Value);
+			Verse::FOpResult Result = Verse::VNativeRef::Set<Verse::EWriteMode::NonTransactional>(Context, nullptr, DeserializedData, LegacyProperty, Value);
 			V_DIE_UNLESS(Result.IsReturn());
 		}
 
@@ -331,7 +331,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 						Value = Ref->Get(Context);
 					}
 
-					Verse::FOpResult Result = Verse::VNativeRef::Set<false>(Context, nullptr, DefaultsData, LegacyProperty, Value);
+					Verse::FOpResult Result = Verse::VNativeRef::Set<Verse::EWriteMode::NonTransactional>(Context, nullptr, DefaultsData, LegacyProperty, Value);
 					V_DIE_UNLESS(Result.IsReturn());
 				}
 

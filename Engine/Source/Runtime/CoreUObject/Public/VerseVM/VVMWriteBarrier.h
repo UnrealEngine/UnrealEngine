@@ -19,6 +19,18 @@ namespace Verse
 
 struct FTrail;
 
+// Enumerator used to control whether a TWriteBarrier write is transactional
+// (reverts to its original value on transaction abort) or not.
+enum class EWriteMode
+{
+	// Transactional write if called from the closed, otherwise non-transactional.
+	Default,
+	// Non-transactional write regardless of AutoRTFM mode.
+	NonTransactional,
+	// Transactional write regardless of AutoRTFM mode.
+	Transactional,
+};
+
 // This class is a smart pointer that runs a GC write barrier whenever the stored pointer is changed
 // Fundamental law of concurrent GC: when thoust mutated the heap thou shalt run the barrier template
 // When a VValue of heap pointer type (VCell*) is written, a barrier is run (int32s and floats don't run a barrier)
@@ -86,11 +98,11 @@ struct TWriteBarrier
 	AUTORTFM_OPEN void ResetTransactionally()
 		requires bCanSetTransactionally;
 
-	template <bool bTransactional = false>
+	template <EWriteMode WriteMode = EWriteMode::Default>
 	void Reset()
 	{
-		static_assert(!bTransactional || bCanSetTransactionally);
-		if (bTransactional || AutoRTFM::IsClosed())
+		static_assert(bCanSetTransactionally || WriteMode != EWriteMode::Transactional);
+		if (WriteMode == EWriteMode::Transactional || (WriteMode == EWriteMode::Default && AutoRTFM::IsClosed()))
 		{
 			V_DIE_UNLESS(bCanSetTransactionally);
 			if constexpr (bCanSetTransactionally)
@@ -100,18 +112,21 @@ struct TWriteBarrier
 		}
 		else
 		{
-			Value = {};
+			UE_AUTORTFM_OPEN
+			{
+				Value = {};
+			};
 		}
 	}
 
 	AUTORTFM_OPEN void SetTransactionally(FAccessContext Context, TValue NewValue)
 		requires bCanSetTransactionally;
 
-	template <bool bTransactional = false>
+	template <EWriteMode WriteMode = EWriteMode::Default>
 	void Set(FAccessContext Context, TValue NewValue)
 	{
-		static_assert(!bTransactional || bCanSetTransactionally);
-		if (bTransactional || AutoRTFM::IsClosed())
+		static_assert(bCanSetTransactionally || WriteMode != EWriteMode::Transactional);
+		if (WriteMode == EWriteMode::Transactional || (WriteMode == EWriteMode::Default && AutoRTFM::IsClosed()))
 		{
 			V_DIE_UNLESS(bCanSetTransactionally);
 			if constexpr (bCanSetTransactionally)
@@ -121,8 +136,11 @@ struct TWriteBarrier
 		}
 		else
 		{
-			RunBarrier(Context, NewValue);
-			Value = NewValue;
+			UE_AUTORTFM_OPEN
+			{
+				RunBarrier(Context, NewValue);
+				Value = NewValue;
+			};
 		}
 	}
 

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+
 #include "VerseVM/VVMClass.h"
+
 #include "Misc/EnumClassFlags.h"
 #include "UObject/Class.h"
 #include "UObject/CoreRedirects.h"
@@ -17,6 +19,7 @@
 #include "VerseVM/Inline/VVMNativeConstructorWrapperInline.h"
 #include "VerseVM/Inline/VVMNativeStructInline.h"
 #include "VerseVM/Inline/VVMObjectInline.h"
+#include "VerseVM/Inline/VVMRefInline.h"
 #include "VerseVM/Inline/VVMScopeInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/Inline/VVMUniqueStringInline.h"
@@ -40,6 +43,7 @@
 #include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseFunction.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {
@@ -519,6 +523,8 @@ void VClass::WalkArchetypeFields(
 
 VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	V_DIE_IF_MSG(IsNativeRepresentation(), "This code path for archetype instantiation should only be executed for non-native Verse objects!");
 
 	VArchetype* NextArchetype = InArchetype.NextArchetype.IsUninitialized() ? Archetype.Get() : InArchetype.NextArchetype.Get(Context).DynamicCast<VArchetype>();
@@ -1484,11 +1490,13 @@ AUTORTFM_DISABLE static bool SetFieldsAndConstruct(
 			// TODO: share this ref creation code with the interpreter using UVerseClass
 			VRef& Var = VRef::New(Context, FieldValueDomain.Get());
 			Var.SetNonTransactionally(Context, FieldValue.Get());
-			Result = Object.SetField(Context, *FieldName, Var);
+			Result = Object.SetField<EWriteMode::NonTransactional>(Context, *FieldName, Var);
 		}
 		else
 		{
-			Result = Object.SetField(Context, *FieldName, FieldValue.Get());
+			Result = CVarUObjectLeniency.GetValueOnAnyThread()
+					   ? Object.SetField<EWriteMode::NonTransactional>(Context, *FieldName, FieldValue.Get())
+					   : Object.SetField<EWriteMode::Transactional>(Context, *FieldName, FieldValue.Get());
 		}
 		if (!Result.IsReturn())
 		{
@@ -1524,7 +1532,9 @@ AUTORTFM_DISABLE static bool SetFieldsAndConstruct(
 			case EFieldType::FProperty:
 			case EFieldType::FPropertyVar:
 			{
-				FOpResult Result = VNativeRef::Set<false>(Context, nullptr, Object, Field->UProperty, FieldValue.Get());
+				FOpResult Result = CVarUObjectLeniency.GetValueOnAnyThread()
+									 ? VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, Object, Field->UProperty, FieldValue.Get())
+									 : VNativeRef::Set<EWriteMode::Transactional>(Context, nullptr, Object, Field->UProperty, FieldValue.Get());
 				if (!Result.IsReturn())
 				{
 					return false;
@@ -1540,7 +1550,15 @@ AUTORTFM_DISABLE static bool SetFieldsAndConstruct(
 				}
 				else
 				{
-					Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object)->Set(Context, FieldValue.Get());
+					Verse::VRestValue* DstValue = Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object);
+					if (CVarUObjectLeniency.GetValueOnAnyThread())
+					{
+						DstValue->Set(Context, FieldValue.Get());
+					}
+					else
+					{
+						DstValue->SetTransactionally(Context, FieldValue.Get());
+					}
 				}
 				break;
 			case EFieldType::Offset:

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+
 #include "VerseVM/VVMValueObject.h"
+
 #include "Templates/TypeHash.h"
 #include "VerseVM/Inline/VVMArrayBaseInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
@@ -10,6 +12,7 @@
 #include "VerseVM/Inline/VVMValueObjectInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMValue.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {
@@ -142,7 +145,7 @@ VValue VValueObject::MeltImpl(FAllocationContext Context)
 			{
 				return MeltResult;
 			}
-			FOpResult Result = NewObject.SetField(Context, *It->Key.Get(), MeltResult);
+			FOpResult Result = NewObject.SetField<EWriteMode::NonTransactional>(Context, *It->Key.Get(), MeltResult);
 			V_DIE_UNLESS(Result.IsReturn());
 		}
 	}
@@ -248,7 +251,7 @@ void VValueObject::SerializeImpl(FAllocationContext Context, FStructuredArchiveV
 		{
 			bool bCreated = CreateField(Context, *Field.Key);
 			V_DIE_UNLESS(bCreated);
-			Verse::FOpResult Result = SetField(Context, *Field.Key, Field.Value.Get());
+			Verse::FOpResult Result = SetField<EWriteMode::NonTransactional>(Context, *Field.Key, Field.Value.Get());
 			V_DIE_UNLESS(Result.IsReturn());
 		}
 

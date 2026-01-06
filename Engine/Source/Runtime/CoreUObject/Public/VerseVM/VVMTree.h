@@ -11,61 +11,58 @@ namespace Verse
 template <typename DerivedType>
 struct TIntrusiveTree
 {
-	enum class FAttachMode
-	{
-		NonTransactionally,
-		Transactionally,
-	};
-
 	TWriteBarrier<DerivedType> Parent;
 	TWriteBarrier<DerivedType> LastChild;
 	TWriteBarrier<DerivedType> Prev;
 	TWriteBarrier<DerivedType> Next;
 
-	TIntrusiveTree(FAccessContext Context, DerivedType* Parent, FAttachMode Mode = FAttachMode::NonTransactionally)
+	TIntrusiveTree(FAccessContext Context, DerivedType* Parent, EWriteMode WriteMode = EWriteMode::Default)
 		: Parent(Context, Parent)
 	{
-		switch (Mode)
+		switch (WriteMode)
 		{
-			case FAttachMode::NonTransactionally:
-				AttachToParent<FAttachMode::NonTransactionally>(Context);
+			case EWriteMode::Default:
+				AttachToParent<EWriteMode::Default>(Context);
 				break;
-			case FAttachMode::Transactionally:
-				AttachToParent<FAttachMode::Transactionally>(Context);
+			case EWriteMode::NonTransactional:
+				AttachToParent<EWriteMode::NonTransactional>(Context);
+				break;
+			case EWriteMode::Transactional:
+				AttachToParent<EWriteMode::Transactional>(Context);
 				break;
 		}
 	}
 
-	template <bool bTransactional>
+	template <EWriteMode WriteMode>
 	void Detach(FAllocationContext Context)
 	{
 		if (Parent && Parent->LastChild.Get() == This())
 		{
 			V_DIE_IF(Next);
-			Parent->LastChild.template Set<bTransactional>(Context, Prev.Get());
+			Parent->LastChild.template Set<WriteMode>(Context, Prev.Get());
 		}
 		if (Prev)
 		{
 			V_DIE_UNLESS(Prev->Next.Get() == This());
-			Prev->Next.template Set<bTransactional>(Context, Next.Get());
+			Prev->Next.template Set<WriteMode>(Context, Next.Get());
 		}
 		if (Next)
 		{
 			V_DIE_UNLESS(Next->Prev.Get() == This());
-			Next->Prev.template Set<bTransactional>(Context, Prev.Get());
+			Next->Prev.template Set<WriteMode>(Context, Prev.Get());
 		}
-		Prev.template Reset<bTransactional>();
-		Next.template Reset<bTransactional>();
+		Prev.template Reset<WriteMode>();
+		Next.template Reset<WriteMode>();
 	}
 
 	void Detach(FAllocationContext Context)
 	{
-		Detach<false>(::MoveTemp(Context));
+		Detach<EWriteMode::NonTransactional>(::MoveTemp(Context));
 	}
 
 	void DetachTransactionally(FAllocationContext Context)
 	{
-		Detach<true>(::MoveTemp(Context));
+		Detach<EWriteMode::Transactional>(::MoveTemp(Context));
 	}
 
 	// Visit each element of the subtree rooted at `this`.
@@ -107,18 +104,17 @@ struct TIntrusiveTree
 	}
 
 private:
-	template <FAttachMode Mode>
+	template <EWriteMode WriteMode>
 	void AttachToParent(FAccessContext Context)
 	{
-		constexpr bool bTransactional = Mode == FAttachMode::Transactionally;
 		if (Parent)
 		{
 			if (Parent->LastChild)
 			{
-				Prev.template Set<bTransactional>(Context, Parent->LastChild.Get());
-				Parent->LastChild->Next.template Set<bTransactional>(Context, This());
+				Prev.template Set<WriteMode>(Context, Parent->LastChild.Get());
+				Parent->LastChild->Next.template Set<WriteMode>(Context, This());
 			}
-			Parent->LastChild.template Set<bTransactional>(Context, This());
+			Parent->LastChild.template Set<WriteMode>(Context, This());
 		}
 	}
 };

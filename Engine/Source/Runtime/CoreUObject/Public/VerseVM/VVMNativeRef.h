@@ -7,6 +7,7 @@
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMNativeStruct.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {
@@ -71,7 +72,7 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 
 	COREUOBJECT_API FOpResult SetNonTransactionally(FAllocationContext Context, VValue Value);
 
-	template <bool bTransactional, typename BaseType>
+	template <EWriteMode WriteMode, typename BaseType>
 	COREUOBJECT_API static FOpResult Set(FAllocationContext Context, BaseType Base, void* Container, FProperty* Property, VValue Value);
 
 	static VNativeRef& New(FAllocationContext Context, UObject* Base, FProperty* Property)
@@ -118,9 +119,9 @@ private:
 	}
 };
 
-extern template FOpResult VNativeRef::Set<true>(FAllocationContext Context, UObject* Base, void* Container, FProperty* Property, VValue Value);
-extern template FOpResult VNativeRef::Set<true>(FAllocationContext Context, VNativeStruct* Base, void* Container, FProperty* Property, VValue Value);
-extern template FOpResult VNativeRef::Set<false>(FAllocationContext Context, std::nullptr_t Base, void* Container, FProperty* Property, VValue Value);
+extern template FOpResult VNativeRef::Set<EWriteMode::Transactional>(FAllocationContext Context, UObject* Base, void* Container, FProperty* Property, VValue Value);
+extern template FOpResult VNativeRef::Set<EWriteMode::Transactional>(FAllocationContext Context, VNativeStruct* Base, void* Container, FProperty* Property, VValue Value);
+extern template FOpResult VNativeRef::Set<EWriteMode::NonTransactional>(FAllocationContext Context, std::nullptr_t Base, void* Container, FProperty* Property, VValue Value);
 
 } // namespace Verse
 #endif

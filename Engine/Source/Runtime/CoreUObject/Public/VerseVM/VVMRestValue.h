@@ -54,10 +54,10 @@ struct VRestValue
 		SetNonCellNorPlaceholderTrailed(Context, Trail, VValue::Root(SplitDepth));
 	}
 
-	template <bool bTransactional>
+	template <EWriteMode WriteMode>
 	AUTORTFM_DISABLE void Set(FAccessContext Context, VValue NewValue)
 	{
-		if constexpr (bTransactional)
+		if constexpr (WriteMode == EWriteMode::Transactional)
 		{
 			SetTransactionally(Context, NewValue);
 		}

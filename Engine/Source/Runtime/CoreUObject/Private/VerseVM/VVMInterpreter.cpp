@@ -3846,8 +3846,8 @@ class AUTORTFM_DISABLE FInterpreter
 					checkSlow(Wrapper && Object->IsA<VNativeStruct>());
 					void* ObjectData = Object->GetData(*EmergentType->CppClassInfo);
 					FOpResult Result = CVarUObjectLeniency.GetValueOnAnyThread()
-										 ? VNativeRef::Set<false>(Context, nullptr, ObjectData, Field.UProperty, ValueOperand)
-										 : VNativeRef::Set<true>(Context, nullptr, ObjectData, Field.UProperty, ValueOperand);
+										 ? VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, ObjectData, Field.UProperty, ValueOperand)
+										 : VNativeRef::Set<EWriteMode::Transactional>(Context, nullptr, ObjectData, Field.UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
@@ -3883,8 +3883,8 @@ class AUTORTFM_DISABLE FInterpreter
 				case EFieldType::FProperty:
 				{
 					FOpResult Result = CVarUObjectLeniency.GetValueOnAnyThread()
-										 ? VNativeRef::Set<false>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand)
-										 : VNativeRef::Set<true>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand);
+										 ? VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand)
+										 : VNativeRef::Set<EWriteMode::Transactional>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
@@ -4066,8 +4066,8 @@ class AUTORTFM_DISABLE FInterpreter
 				case EFieldType::FPropertyVar:
 				{
 					FOpResult Result = CVarUObjectLeniency.GetValueOnAnyThread()
-										 ? VNativeRef::Set<false>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand)
-										 : VNativeRef::Set<true>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand);
+										 ? VNativeRef::Set<EWriteMode::NonTransactional>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand)
+										 : VNativeRef::Set<EWriteMode::Transactional>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
@@ -4193,7 +4193,7 @@ class AUTORTFM_DISABLE FInterpreter
 			VNativeStruct& NativeStruct = ObjectOperand.StaticCast<VNativeStruct>();
 			if (Field->Type == EFieldType::FProperty)
 			{
-				FOpResult Result = VNativeRef::Set<true>(Context, &NativeStruct, NativeStruct.GetData(*EmergentType->CppClassInfo), Field->UProperty, Value);
+				FOpResult Result = VNativeRef::Set<EWriteMode::Transactional>(Context, &NativeStruct, NativeStruct.GetData(*EmergentType->CppClassInfo), Field->UProperty, Value);
 				OP_RESULT_HELPER(Result);
 			}
 			else if (Field->Type == EFieldType::FVerseProperty)

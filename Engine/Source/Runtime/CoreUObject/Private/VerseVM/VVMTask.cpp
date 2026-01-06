@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+
 #include "VerseVM/VVMTask.h"
 
 #include "AutoRTFM.h"
@@ -23,7 +24,7 @@ TGlobalHeapPtr<VEmergentType> VTask::EmergentType;
 
 VTask::VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent)
 	: VValueObject(Context, TaskEmergentType)
-	, TIntrusiveTree(Context, Parent, TIntrusiveTree::FAttachMode::Transactionally)
+	, TIntrusiveTree(Context, Parent, EWriteMode::Transactional)
 	, ResumeSlot(Context, nullptr)
 	, YieldPC(YieldPC)
 	, YieldFrame(Context, YieldFrame)

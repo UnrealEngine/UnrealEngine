@@ -7,6 +7,7 @@
 #include "VerseVM/VVMHeap.h"
 #include "VerseVM/VVMLoadFieldInlineCache.h"
 #include "VerseVM/VVMShape.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {
@@ -21,6 +22,8 @@ struct VObject : VHeapValue
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 
 	FOpResult LoadField(FAllocationContext Context, const VUniqueString& Name, VValue Self = VValue(), FLoadFieldCacheCase* OutCacheCase = nullptr);
+
+	template <EWriteMode WriteMode = EWriteMode::Default>
 	FOpResult SetField(FAllocationContext Context, const VUniqueString& Name, VValue Value);
 
 	bool IsStruct() { return IsDeeplyMutable(); }
@@ -45,7 +48,11 @@ protected:
 	static constexpr const size_t DataAlignment = VERSE_HEAP_MIN_ALIGN;
 
 	COREUOBJECT_API FOpResult LoadField(FAllocationContext Context, VEmergentType& EmergentType, const VShape::VEntry* Field, VValue Self = VValue(), FLoadFieldCacheCase* OutCacheCase = nullptr);
+
+	template <EWriteMode WriteMode>
 	static FOpResult SetField(FAllocationContext Context, const VShape& Shape, const VUniqueString& Name, void* Data, VValue Value);
+
+	template <EWriteMode WriteMode>
 	static FOpResult SetField(FAllocationContext Context, const VShape::VEntry& Field, void* Data, VValue Value);
 
 	static size_t DataOffset(const VCppClassInfo& CppClassInfo);

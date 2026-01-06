@@ -64,8 +64,8 @@ inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& I
 	SetIsStruct();
 	void* Data = GetData(*InEmergentType.CppClassInfo);
 
-	bool const bCopyInClosed = AutoRTFM::IsTransactional() && !CVarUObjectLeniency.GetValueOnAnyThread();
-	FOpResult Result = Context.CloseIf(bCopyInClosed, [&] {
+	bool const bConstructInClosed = AutoRTFM::IsTransactional() && !CVarUObjectLeniency.GetValueOnAnyThread();
+	FOpResult Result = Context.CloseIf(bConstructInClosed, [&] {
 		new (Data) StructType(Forward<CppStructType>(InStruct));
 	});
 	V_DIE_UNLESS(Result.IsReturn());
@@ -74,14 +74,17 @@ inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& I
 inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType)
 	: VObject(Context, InEmergentType)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	SetIsStruct();
 
 	UScriptStruct* ScriptStruct = GetUScriptStruct(InEmergentType);
 
-	AutoRTFM::EContextStatus Status = AutoRTFM::CloseIfTransactional([&] {
+	bool const bInitializeInClosed = AutoRTFM::IsTransactional() && !CVarUObjectLeniency.GetValueOnAnyThread();
+	FOpResult Result = Context.CloseIf(bInitializeInClosed, [&] {
 		ScriptStruct->InitializeStruct(GetData(*InEmergentType.CppClassInfo));
 	});
-	V_DIE_IF(Status != AutoRTFM::EContextStatus::OnTrack);
+	V_DIE_UNLESS(Result.IsReturn());
 }
 
 inline VNativeStruct::VNativeStruct(FAllocationContext Context)
