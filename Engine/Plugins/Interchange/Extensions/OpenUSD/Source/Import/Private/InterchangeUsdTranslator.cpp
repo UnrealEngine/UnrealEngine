@@ -197,7 +197,7 @@ UInterchangeUsdTranslatorSettings::UInterchangeUsdTranslatorSettings()
 		  0.01,				   // MetersPerUnit
 		  EUsdUpAxis::ZAxis	   // UpAxis
 	  }
-	, PointInstancerCollapsing(EUsdPointInstancerCollapsing::DontCollapse)
+	, PointInstancerCollapsing(EUsdPointInstancerCollapsing::NoCollapsing)
 	, bUseSchemaForCollapsing(false)
 	, bUsePrimKindsForCollapsing(false)
 	, KindsToCollapse(static_cast<int32>(EUsdDefaultKind::Component | EUsdDefaultKind::Subcomponent))

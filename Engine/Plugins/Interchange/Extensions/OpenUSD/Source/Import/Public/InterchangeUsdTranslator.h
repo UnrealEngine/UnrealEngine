@@ -50,7 +50,7 @@ UENUM(BlueprintType)
 enum class EUsdPointInstancerCollapsing : uint8
 {
 	/** Prevent collapsing the subtree the PointInstancer occupies */
-	DontCollapse,
+	NoCollapsing,
 
 	/** Collapse the point instancer along with the rest of the subtree, baking its instances into the produced StaticMesh */
 	CollapseAsStaticMesh
