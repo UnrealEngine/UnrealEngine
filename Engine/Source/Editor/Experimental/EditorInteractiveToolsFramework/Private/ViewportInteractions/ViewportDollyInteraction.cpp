@@ -9,11 +9,12 @@
 
 UViewportDollyInteraction::UViewportDollyInteraction()
 {
-	InteractionName = UE::Editor::ViewportInteractions::PerspectiveDolly;
+	using namespace UE::Editor::ViewportInteractions;
+	InteractionName = PerspectiveDolly;
 	
 	ViewportClickDragBehavior->SetBindings({
 		EKeys::RightMouseButton,
-		EKeys::LeftAlt
+		FButtonBinding(EKeys::LeftAlt).RequiredToContinue(false)
 	});
 }
 

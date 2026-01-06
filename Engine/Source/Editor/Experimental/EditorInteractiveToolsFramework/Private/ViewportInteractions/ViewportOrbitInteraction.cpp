@@ -16,7 +16,7 @@ UViewportOrbitInteraction::UViewportOrbitInteraction()
 	using namespace UE::Editor::ViewportInteractions;
 	ViewportClickDragBehavior->SetBindings({
 		FButtonBinding(EKeys::LeftMouseButton).TriggersStart(),
-		FButtonBinding(EKeys::LeftAlt)		
+		FButtonBinding(EKeys::LeftAlt).RequiredToContinue(false)
 	});
 }
 
