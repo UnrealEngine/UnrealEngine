@@ -646,6 +646,9 @@ void ConeTraceMeshSDFsAndInterpolateFromCards(
 	OutResult.OpaqueHitDistance = TraceMeshSDFResult.HitDistance;
 }
 
+StructuredBuffer<uint4> GlobalDistanceFieldPageObjectGridBuffer;
+uint GlobalDistanceFieldPageObjectGridBufferSize;
+
 void EvaluateGlobalDistanceFieldHit(FConeTraceInput TraceInput, FGlobalSDFTraceResult SDFTraceResult, inout FConeTraceResult ConeTraceResult)
 {
 	const float3 SampleWorldPosition = TraceInput.ConeOrigin + TraceInput.ConeDirection * SDFTraceResult.HitTime;
@@ -676,91 +679,96 @@ void EvaluateGlobalDistanceFieldHit(FConeTraceInput TraceInput, FGlobalSDFTraceR
 	FGlobalDistanceFieldPage Page = GetGlobalDistanceFieldPage(ClipmapVolumeUV, SDFTraceResult.HitClipmapIndex);
 	if (RadianceFactor > 0.0f && Page.bValid)
 	{
-		FCardSampleAccumulator CardSampleAccumulator;
-		InitCardSampleAccumulator(CardSampleAccumulator);
-
 		float3 PageTableCoord = saturate(ClipmapVolumeUV) * GlobalDistanceFieldClipmapSizeInPages;
 		uint3 CellCoordInPage = frac(frac(PageTableCoord)) * DISTANCE_FIELD_OBJECT_GRID_PAGE_RESOLUTION;
 		uint CellOffsetInPage = ZOrder3DEncode(CellCoordInPage, log2(DISTANCE_FIELD_OBJECT_GRID_PAGE_RESOLUTION));
-		uint4 DistanceFieldObjectGridCell = GlobalDistanceFieldPageObjectGridBuffer[DISTANCE_FIELD_OBJECT_GRID_PAGE_STRIDE * Page.PageIndex + CellOffsetInPage];
+		uint PageObjectGridBufferIndex = DISTANCE_FIELD_OBJECT_GRID_PAGE_STRIDE * Page.PageIndex + CellOffsetInPage;
 
-		for (uint ObjectIndexInList = 0; ObjectIndexInList < DISTANCE_FIELD_OBJECT_GRID_CELL_SIZE; ++ObjectIndexInList)
+		if (PageObjectGridBufferIndex < GlobalDistanceFieldPageObjectGridBufferSize)
 		{
-			FObjectGridCellIndex GridCellIndex = UnpackObjectGridCellIndex(DistanceFieldObjectGridCell[ObjectIndexInList]);
-			if (GridCellIndex.bValid)
-			{
-				uint MeshCardsIndex = GetMeshCardsIndexFromSceneInstanceIndex(GridCellIndex.GPUSceneInstanceIndex);
-				if (MeshCardsIndex < LumenCardScene.NumMeshCards)
-				{
-					float SurfaceCacheBias = DISTANCE_FIELD_OBJECT_GRID_CARD_INTERPOLATION_RANGE_IN_VOXELS * ClipmapVoxelExtent;
-					float SampleRadius = TraceInput.ConeStartRadius + TraceInput.TanConeAngle * SDFTraceResult.HitTime;
+			uint4 DistanceFieldObjectGridCell = GlobalDistanceFieldPageObjectGridBuffer[PageObjectGridBufferIndex];
 
-					SampleLumenMeshCards(
-						MeshCardsIndex,
-						SampleWorldPosition,
-						SampleWorldNormal,
-						SampleRadius,
-						SurfaceCacheBias,
-						TraceInput.bHiResSurface,
-						CardSampleAccumulator
-					);
+			FCardSampleAccumulator CardSampleAccumulator;
+			InitCardSampleAccumulator(CardSampleAccumulator);
 
-					if (CardSampleAccumulator.SampleWeightSum >= 0.9f)
-					{
-						break;	
-					}
-				}
-			}
-			else
-			{
-				break;
-			}
-		}
-
-		#define DEBUG_CELL_COUNTER 0
-		#if DEBUG_CELL_COUNTER
-		{
-			uint NumCells = 0;
 			for (uint ObjectIndexInList = 0; ObjectIndexInList < DISTANCE_FIELD_OBJECT_GRID_CELL_SIZE; ++ObjectIndexInList)
 			{
 				FObjectGridCellIndex GridCellIndex = UnpackObjectGridCellIndex(DistanceFieldObjectGridCell[ObjectIndexInList]);
 				if (GridCellIndex.bValid)
 				{
 					uint MeshCardsIndex = GetMeshCardsIndexFromSceneInstanceIndex(GridCellIndex.GPUSceneInstanceIndex);
-					if (MeshCardsIndex < LUMEN_INVALID_MESH_CARDS_INDEX)
+					if (MeshCardsIndex < LumenCardScene.NumMeshCards)
 					{
-						++NumCells;
+						float SurfaceCacheBias = DISTANCE_FIELD_OBJECT_GRID_CARD_INTERPOLATION_RANGE_IN_VOXELS * ClipmapVoxelExtent;
+						float SampleRadius = TraceInput.ConeStartRadius + TraceInput.TanConeAngle * SDFTraceResult.HitTime;
+
+						SampleLumenMeshCards(
+							MeshCardsIndex,
+							SampleWorldPosition,
+							SampleWorldNormal,
+							SampleRadius,
+							SurfaceCacheBias,
+							TraceInput.bHiResSurface,
+							CardSampleAccumulator
+						);
+
+						if (CardSampleAccumulator.SampleWeightSum >= 0.9f)
+						{
+							break;	
+						}
 					}
 				}
+				else
+				{
+					break;
+				}
 			}
-			LightingSum = 0.0f;
-			if (NumCells == 1)
-			{
-				LightingSum = float3(1, 0, 0);
-			}
-			else if (NumCells == 2)
-			{
-				LightingSum = float3(0, 1, 0);
-			}
-			else if (NumCells == 3)
-			{
-				LightingSum = float3(0, 0, 1);
-			}
-			else
-			{
-				LightingSum = float3(1, 1, 1);
-			}
-			SampleWeightSum = 1.0f;
-		}
-		#endif
 
-		FSurfaceCacheSample SurfaceCacheSample = EvaluateRayHitFromCardSampleAccumulator(
-				TraceInput.DitherScreenCoord,
-				SampleWorldPosition,
-				SampleWorldNormal,
-				CardSampleAccumulator
-			);
-		Radiance = RadianceFactor * SurfaceCacheSample.Radiance;
+			#define DEBUG_CELL_COUNTER 0
+			#if DEBUG_CELL_COUNTER
+			{
+				uint NumCells = 0;
+				for (uint ObjectIndexInList = 0; ObjectIndexInList < DISTANCE_FIELD_OBJECT_GRID_CELL_SIZE; ++ObjectIndexInList)
+				{
+					FObjectGridCellIndex GridCellIndex = UnpackObjectGridCellIndex(DistanceFieldObjectGridCell[ObjectIndexInList]);
+					if (GridCellIndex.bValid)
+					{
+						uint MeshCardsIndex = GetMeshCardsIndexFromSceneInstanceIndex(GridCellIndex.GPUSceneInstanceIndex);
+						if (MeshCardsIndex < LUMEN_INVALID_MESH_CARDS_INDEX)
+						{
+							++NumCells;
+						}
+					}
+				}
+				LightingSum = 0.0f;
+				if (NumCells == 1)
+				{
+					LightingSum = float3(1, 0, 0);
+				}
+				else if (NumCells == 2)
+				{
+					LightingSum = float3(0, 1, 0);
+				}
+				else if (NumCells == 3)
+				{
+					LightingSum = float3(0, 0, 1);
+				}
+				else
+				{
+					LightingSum = float3(1, 1, 1);
+				}
+				SampleWeightSum = 1.0f;
+			}
+			#endif
+
+			FSurfaceCacheSample SurfaceCacheSample = EvaluateRayHitFromCardSampleAccumulator(
+					TraceInput.DitherScreenCoord,
+					SampleWorldPosition,
+					SampleWorldNormal,
+					CardSampleAccumulator
+				);
+			Radiance = RadianceFactor * SurfaceCacheSample.Radiance;
+		}
 	}
 
 	ConeTraceResult.Lighting = Radiance;

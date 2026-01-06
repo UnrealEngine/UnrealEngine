@@ -110,10 +110,12 @@ void GetLumenCardTracingParameters(
 	if (View.GlobalDistanceFieldInfo.PageObjectGridBuffer)
 	{
 		TracingParameters.GlobalDistanceFieldPageObjectGridBuffer = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(View.GlobalDistanceFieldInfo.PageObjectGridBuffer));
+		TracingParameters.GlobalDistanceFieldPageObjectGridBufferSize = View.GlobalDistanceFieldInfo.PageObjectGridBuffer->Desc.NumElements;
 	}
 	else
 	{
 		TracingParameters.GlobalDistanceFieldPageObjectGridBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f)));
+		TracingParameters.GlobalDistanceFieldPageObjectGridBufferSize = 0;
 	}
 
 	TracingParameters.NumGlobalSDFClipmaps = View.GlobalDistanceFieldInfo.Clipmaps.Num();
