@@ -1280,7 +1280,26 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder AppendDelegate(StringBuilder builder, UhtFunction function)
 		{
-			return AppendFunction(builder, function, false, false);
+			AppendFunction(builder, function, false, false);
+
+			int tabs = 0;
+			string strippedFunctionName = function.StrippedFunctionName;
+			string exportFunctionName = GetDelegateFunctionExportName(function);
+			string extraParameter = GetDelegateFunctionExtraParameter(function);
+
+			AppendNativeFunctionHeader(builder, function, UhtPropertyTextType.EventFunctionArgOrRetVal, false, exportFunctionName, extraParameter, UhtFunctionExportFlags.None, 0, "\r\n");
+			AppendEventFunctionPrologue(builder, function, strippedFunctionName, tabs, "\r\n", true);
+			builder
+				.Append('\t')
+				.Append(strippedFunctionName)
+				.Append('.')
+				.Append(function.FunctionFlags.HasAnyFlags(EFunctionFlags.MulticastDelegate) ? "ProcessMulticastDelegate" : "ProcessDelegate")
+				.Append("<UObject>(")
+				.Append(function.Children.Count > 0 ? "&Parms" : "NULL")
+				.Append(");\r\n");
+			AppendEventFunctionEpilogue(builder, function, tabs, "\r\n");
+
+			return builder;
 		}
 
 		private StringBuilder AppendFunction(StringBuilder builder, UhtFunction function, bool isNoExport, bool isVerseNativeCallable)

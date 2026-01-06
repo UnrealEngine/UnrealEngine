@@ -10,7 +10,6 @@
 // HEADER_UNIT_SKIP - Not included directly
 
 #include "CoreTypes.h"
-#include "Concepts/Void.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ScriptDelegates.h"
@@ -1208,25 +1207,9 @@ public:
 		__Internal_BindDynamic(ToRawPtr(InUserObject), InMethodPtr, InFunctionName);
 	}
 
-	/** Execute the delegate.  If the function pointer is not valid, an error will occur. */
-	inline RetValType Execute(UE::Core::Private::TDelegateCallTraits_T<ParamTypes>... Params) const
-	{
-		/* Verify that the user object is still valid.  We only have a weak reference to it. */
-		checkSlow(this->IsBound());
-		return UE::Core::Private::TDelegateFunctionWrapper<RetValType, UE::Core::Private::TDelegateCallTraits_T<ParamTypes>...>::CallWrapper(*this, Params...);
-	}
+	// NOTE:  Execute() method must be defined in derived classes
 
-	/** Execute the delegate, but only if the function pointer is still valid */
-	inline bool ExecuteIfBound(UE::Core::Private::TDelegateCallTraits_T<ParamTypes>... Params) const
-		requires (UE::CVoid<RetValType>)
-	{
-		if (this->IsBound())
-		{
-			UE::Core::Private::TDelegateFunctionWrapper<RetValType, UE::Core::Private::TDelegateCallTraits_T<ParamTypes>...>::CallWrapper(*this, Params...);
-			return true;
-		}
-		return false;
-	}
+	// NOTE:  ExecuteIfBound() method must be defined in derived classes
 };
 
 
@@ -1364,11 +1347,7 @@ public:
 		__Internal_RemoveDynamic(ToRawPtr(InUserObject), InMethodPtr, InFunctionName);
 	}
 
-	/** Broadcasts this delegate to all bound objects, except to those that may have expired */
-	inline void Broadcast(UE::Core::Private::TDelegateCallTraits_T<ParamTypes>... Params) const
-	{
-		UE::Core::Private::TDelegateFunctionWrapper<RetValType, UE::Core::Private::TDelegateCallTraits_T<ParamTypes>...>::CallWrapper(*this, Params...);
-	}
+	// NOTE:  Broadcast() method must be defined in derived classes
 };
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7

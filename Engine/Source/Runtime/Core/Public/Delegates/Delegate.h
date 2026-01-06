@@ -196,6 +196,9 @@
 /** This suffix is appended to all header exported delegates */
 #define HEADER_GENERATED_DELEGATE_SIGNATURE_SUFFIX TEXT("__DelegateSignature")
 
+/** Helper macro that enables passing comma-separated arguments as a single macro parameter */
+#define FUNC_CONCAT( ... ) __VA_ARGS__
+
 /**
  * Declares a delegate that can only bind to one native function at a time
  *
@@ -229,19 +232,87 @@
 	class EventName : public BaseTypeEvent { friend class OwningType; };
 
 /** Declare user's dynamic delegate, with wrapper proxy method for executing the delegate */
-#define FUNC_DECLARE_DYNAMIC_DELEGATE( DynamicDelegateClassName, ... ) \
+#define FUNC_DECLARE_DYNAMIC_DELEGATE( DynamicDelegateClassName, ExecFunction, FuncParamList, FuncParamPassThru, ... ) \
 	class DynamicDelegateClassName : public TBaseDynamicDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__> \
 	{ \
 	public: \
-		using TBaseDynamicDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__>::TBaseDynamicDelegate; \
+		/** Default constructor */ \
+		DynamicDelegateClassName() \
+		{ \
+		} \
+		\
+		/** Construction from an FScriptDelegate must be explicit.  This is really only used by UObject system internals. */ \
+		explicit DynamicDelegateClassName( const TScriptDelegate<>& InScriptDelegate ) \
+			: TBaseDynamicDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__>( InScriptDelegate ) \
+		{ \
+		} \
+		\
+		/** Execute the delegate.  If the function pointer is not valid, an error will occur. */ \
+		inline void Execute( FuncParamList ) const \
+		{ \
+			/* Verify that the user object is still valid.  We only have a weak reference to it. */ \
+			checkSlow( IsBound() ); \
+			ExecFunction( FuncParamPassThru ); \
+		} \
+		/** Execute the delegate, but only if the function pointer is still valid */ \
+		inline bool ExecuteIfBound( FuncParamList ) const \
+		{ \
+			if( IsBound() ) \
+			{ \
+				ExecFunction( FuncParamPassThru ); \
+				return true; \
+			} \
+			return false; \
+		} \
 	};
 
+/** Declare user's dynamic delegate with return value, with wrapper proxy method for executing the delegate */
+#define FUNC_DECLARE_DYNAMIC_DELEGATE_RETVAL(DynamicDelegateRetValClassName, ExecFunction, RetValType, FuncParamList, FuncParamPassThru, ...) \
+	class DynamicDelegateRetValClassName : public TBaseDynamicDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__> \
+	{ \
+	public: \
+		/** Default constructor */ \
+		DynamicDelegateRetValClassName() \
+		{ \
+		} \
+		\
+		/** Construction from an FScriptDelegate must be explicit.  This is really only used by UObject system internals. */ \
+		explicit DynamicDelegateRetValClassName( const TScriptDelegate<>& InScriptDelegate ) \
+			: TBaseDynamicDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__>( InScriptDelegate ) \
+		{ \
+		} \
+		\
+		/** Execute the delegate.  If the function pointer is not valid, an error will occur. */ \
+		inline RetValType Execute( FuncParamList ) const \
+		{ \
+			/* Verify that the user object is still valid.  We only have a weak reference to it. */ \
+			checkSlow( IsBound() ); \
+			return ExecFunction( FuncParamPassThru ); \
+		} \
+	};
+
+
 /** Declare user's dynamic multi-cast delegate, with wrapper proxy method for executing the delegate */
-#define FUNC_DECLARE_DYNAMIC_MULTICAST_DELEGATE(DynamicMulticastDelegateClassName, ...) \
+#define FUNC_DECLARE_DYNAMIC_MULTICAST_DELEGATE(DynamicMulticastDelegateClassName, ExecFunction, FuncParamList, FuncParamPassThru, ...) \
 class DynamicMulticastDelegateClassName : public TBaseDynamicMulticastDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__> \
 	{ \
 	public: \
-		using TBaseDynamicMulticastDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__>::TBaseDynamicMulticastDelegate; \
+		/** Default constructor */ \
+		DynamicMulticastDelegateClassName() \
+		{ \
+		} \
+		\
+		/** Construction from an FMulticastScriptDelegate must be explicit.  This is really only used by UObject system internals. */ \
+		explicit DynamicMulticastDelegateClassName( const TMulticastScriptDelegate<>& InMulticastScriptDelegate ) \
+			: TBaseDynamicMulticastDelegate<FNotThreadSafeDelegateMode, __VA_ARGS__>( InMulticastScriptDelegate ) \
+		{ \
+		} \
+		\
+		/** Broadcasts this delegate to all bound objects, except to those that may have expired */ \
+		void Broadcast( FuncParamList ) const \
+		{ \
+			ExecFunction( FuncParamPassThru ); \
+		} \
 	};
 
 namespace UE::Core::Private
