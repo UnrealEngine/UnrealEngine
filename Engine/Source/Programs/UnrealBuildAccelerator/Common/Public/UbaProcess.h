@@ -77,7 +77,7 @@ namespace uba
 		bool IsCancelled();
 		bool HasFailedMessage();
 
-		bool WaitForRead(PipeReader& outReader, PipeReader& errReader);
+		bool WaitForRead();
 		void SetWritten();
 
 		void ThreadRun(void* environment);
