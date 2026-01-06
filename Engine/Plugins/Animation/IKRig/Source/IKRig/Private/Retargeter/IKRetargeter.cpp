@@ -132,6 +132,9 @@ void UIKRetargeter::PostLoad()
 		TargetIKRigAsset->ConditionalPostLoad();
 	}
 
+	// clean must run before patching to avoid potential null ops making it into the patch logic
+	CleanOpStack();
+
 #if WITH_EDITOR
 	// post-load patches in order of oldest to newest asset upgrades
 	PostLoadOldSettingsToNew();
@@ -151,8 +154,6 @@ void UIKRetargeter::PostLoad()
 #endif
 
 	CleanRetargetPoses();
-	
-	CleanOpStack();
 }
 
 #if WITH_EDITOR
