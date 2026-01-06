@@ -31,13 +31,38 @@ namespace UE::Editor::GizmoMath
 		const UGizmoViewContext* InView,
 		const UE::Geometry::FFrame3d& InPlane,
 		Geometry::FMatrix3d& OutPlaneToScreen);
+	
+	/** 
+	 * Compute a point on the given plane (from screen).
+	* Note that the OutPoint will be in a correct location but is not a ray/plane intersection.
+	 */
+	UE_API bool ComputeProjectedPointOnPlaneFromScreen(
+		const UGizmoViewContext* InView,
+		const FVector2d& InScreenPoint,
+		const UE::Geometry::FFrame3d& InPlane,
+		FVector& OutPoint);
 
+	/** 
+	 * Compute a signed angle in the given plane (from screen). 
+	 * Note that the OutPoint will be in a correct location but is not a ray/plane intersection.
+	 */
 	UE_API bool ComputeAngleInPlaneFromScreen(
 		const UGizmoViewContext* InView,
 		const FVector2d& InScreenPoint,
 		const UE::Geometry::FFrame3d& InPlane,
 		FVector& OutPoint,
 		double& OutAngle);
+
+	/** 
+	 * Compute a point on the given plane from screen.
+	 * This will compute a correct ray/plane intersection when applicable.
+	 */
+	UE_API bool ComputePointOnPlaneFromScreen(
+		const UGizmoViewContext* InView,
+		const FRay& InRay,
+		const FVector2d& InScreenPoint,
+		const UE::Geometry::FFrame3d& InPlane,
+		FVector& OutPoint);
 
 	UE_API bool ComputePointOnCircleFromScreen(
 		const UGizmoViewContext* InView,

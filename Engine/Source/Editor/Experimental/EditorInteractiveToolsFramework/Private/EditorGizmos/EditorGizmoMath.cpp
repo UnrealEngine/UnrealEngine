@@ -164,12 +164,22 @@ namespace UE::Editor::GizmoMath
 		return true;
 	}
 
-	bool ComputeAngleInPlaneFromScreen(
+	/** Contains results shared between multiple internal calls. */
+	struct FScreenToPlaneLocalResult
+	{
+		FVector PlaneOrigin = FVector::ZeroVector;
+		FVector PlaneUp = FVector::UpVector;
+		FVector PlaneSide = FVector::RightVector;
+
+		/** This is relative to the plane origin. Note that it is not normalized, and includes the distance from the plane origin. */
+		FVector DirectionToProjectedPoint = FVector::OneVector;
+	};
+
+	static bool ComputeScreenPointToPlane(
 		const UGizmoViewContext* InView,
-		const FVector2d& InScreenPoint,
+		const FVector2D& InScreenPoint,
 		const UE::Geometry::FFrame3d& InPlane,
-		FVector& OutPoint,
-		double& OutAngle)
+		FScreenToPlaneLocalResult& OutResult)
 	{
 		using namespace UE::Geometry;
 
@@ -185,29 +195,102 @@ namespace UE::Editor::GizmoMath
 			return false;
 		}
 
-		const FVector PlaneOrigin = InPlane.Origin;
+		OutResult.PlaneOrigin = InPlane.Origin;
+
 		FVector UnusedPlaneNormal;
-		FVector PlaneUp;
-		FVector PlaneSide;
-		UE::InteractiveToolsFramework::BreakPlaneFrame(InPlane, UnusedPlaneNormal, PlaneUp, PlaneSide);
+		UE::InteractiveToolsFramework::BreakPlaneFrame(InPlane, UnusedPlaneNormal, OutResult.PlaneUp, OutResult.PlaneSide);
 
-		const FVector PlaneOriginToCirclePoint = PointOnPlane;
-
-		// Keep point relative to plane origin for angle computation
-		OutPoint = (PlaneOriginToCirclePoint.X * PlaneSide) + (PlaneOriginToCirclePoint.Y * PlaneUp);
-		if (OutPoint.IsNearlyZero())
+		OutResult.DirectionToProjectedPoint = (PointOnPlane.X * OutResult.PlaneSide) + (PointOnPlane.Y * OutResult.PlaneUp);
+		if (OutResult.DirectionToProjectedPoint.IsNearlyZero())
 		{
 			return false;
 		}
 
-		const FVector::FReal PointUp = FVector::DotProduct(OutPoint, PlaneUp);
-		const FVector::FReal PointSide = FVector::DotProduct(OutPoint, PlaneSide);
+		return true;
+	}
+
+	bool ComputeProjectedPointOnPlaneFromScreen(
+		const UGizmoViewContext* InView,
+		const FVector2d& InScreenPoint,
+		const UE::Geometry::FFrame3d& InPlane,
+		FVector& OutPoint)
+	{
+		FScreenToPlaneLocalResult ScreenToPlaneResult;
+		if (!ComputeScreenPointToPlane(InView, InScreenPoint, InPlane, ScreenToPlaneResult))
+		{
+			return false;
+		}
+
+		// Now add the plane origin to the point to get the world space position
+		OutPoint = ScreenToPlaneResult.DirectionToProjectedPoint + ScreenToPlaneResult.PlaneOrigin;
+
+		return true;
+	}
+
+	bool ComputeAngleInPlaneFromScreen(
+		const UGizmoViewContext* InView,
+		const FVector2d& InScreenPoint,
+		const UE::Geometry::FFrame3d& InPlane,
+		FVector& OutPoint,
+		double& OutAngle)
+	{
+		FScreenToPlaneLocalResult ScreenToPlaneResult;
+		if (!ComputeScreenPointToPlane(InView, InScreenPoint, InPlane, ScreenToPlaneResult))
+		{
+			return false;
+		}
+
+		OutPoint = ScreenToPlaneResult.DirectionToProjectedPoint;
+
+		const FVector::FReal PointUp = FVector::DotProduct(OutPoint, ScreenToPlaneResult.PlaneUp);
+		const FVector::FReal PointSide = FVector::DotProduct(OutPoint, ScreenToPlaneResult.PlaneSide);
 
 		// Angle is relative to Up, and we flip the "Side" from the cartesian LHS convention, to UE RHS (when viewed towards the plane)
 		OutAngle = FMath::Atan2(-PointSide, PointUp);
 
 		// Now add the plane origin to the point to get the world space position
-		OutPoint += PlaneOrigin;
+		OutPoint += ScreenToPlaneResult.PlaneOrigin;
+
+		return true;
+	}
+
+	bool ComputePointOnPlaneFromScreen(
+		const UGizmoViewContext* InView, 
+		const FRay& InRay,
+		const FVector2d& InScreenPoint, 
+		const UE::Geometry::FFrame3d& InPlane, 
+		FVector& OutPoint)
+	{
+		FScreenToPlaneLocalResult ScreenToPlaneResult;
+		if (!ComputeScreenPointToPlane(InView, InScreenPoint, InPlane, ScreenToPlaneResult))
+		{
+			return false;
+		}
+		
+		OutPoint = ScreenToPlaneResult.DirectionToProjectedPoint;
+
+		FVector HitPoint = OutPoint;
+		if (InPlane.RayPlaneIntersection(InRay.Origin, InRay.Direction, 0, HitPoint))
+		{
+			OutPoint = HitPoint;
+		}
+		else
+		{
+			// Ray is parallel or going beyond the horizon
+			
+			// Whether to place the point on the horizon, or use the projected point
+			constexpr bool bUseHorizon = true;
+			if constexpr (bUseHorizon)
+			{
+				constexpr double HorizonDistance = UE_OLD_HALF_WORLD_MAX1;
+				OutPoint = ScreenToPlaneResult.PlaneOrigin + (ScreenToPlaneResult.DirectionToProjectedPoint.GetSafeNormal() * HorizonDistance);
+			}
+			else
+			{
+				// Make projected point relative to the plane origin
+				OutPoint += ScreenToPlaneResult.PlaneOrigin;
+			}
+		}
 
 		return true;
 	}

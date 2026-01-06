@@ -88,7 +88,7 @@ namespace UE::Editor::InteractiveToolsFramework
 
 			constexpr bool bLogStateChanges = false;
 			constexpr bool bLogTranslation = false;
-			constexpr bool bLogRotation = true;
+			constexpr bool bLogRotation = false;
 			constexpr bool bLogScale = false;
 
 			constexpr bool bEnableProfiling = true;
@@ -1527,19 +1527,6 @@ float UEditorTRSGizmo::GetCursorRotation() const
 
 void UEditorTRSGizmo::UpdateCursorRotation(const FInputDeviceRay& InPressPos)
 {
-	auto GetHitPointOnPlane = [&](FVector& OutHitPoint) -> bool
-	{
-		FVector::FReal HitDepth;
-		if (!GetRayParamIntersectionWithInteractionPlane(InPressPos, HitDepth))
-		{
-			return false;
-		}
-
-		OutHitPoint = InPressPos.WorldRay.Origin + InPressPos.WorldRay.Direction * HitDepth;
-
-		return true;
-	};
-
 	auto GetCursorRotation3D = [&](const FVector& InPointOnPlane, const double InAngleOffsetRad = 0.0) // ie. add 90deg to the result
 	{
 		const FVector OriginToCursor = (InPointOnPlane - InteractionPlanarOrigin).GetSafeNormal();
@@ -1573,6 +1560,8 @@ void UEditorTRSGizmo::UpdateCursorRotation(const FInputDeviceRay& InPressPos)
 		return SignedAngle;
 	};
 
+	using namespace UE::Editor::GizmoMath;
+
 	switch (CurrentMode)
 	{
 	case EGizmoTransformMode::Translate:
@@ -1581,7 +1570,7 @@ void UEditorTRSGizmo::UpdateCursorRotation(const FInputDeviceRay& InPressPos)
 	case EGizmoTransformMode::Rotate:
 		{
 			FVector HitPoint;
-			if (!GetHitPointOnPlane(HitPoint))
+			if (!ComputeProjectedPointOnPlaneFromScreen(GizmoViewContext, InPressPos.ScreenPosition, InteractionPlane, HitPoint))
 			{
 				return;
 			}
@@ -1600,7 +1589,7 @@ void UEditorTRSGizmo::UpdateCursorRotation(const FInputDeviceRay& InPressPos)
 			else
 			{
 				FVector HitPoint;
-				if (!GetHitPointOnPlane(HitPoint))
+				if (!ComputeProjectedPointOnPlaneFromScreen(GizmoViewContext, InPressPos.ScreenPosition, InteractionPlane, HitPoint))
 				{
 					return;
 				}
@@ -3683,13 +3672,14 @@ void UEditorTRSGizmo::OnClickDragRotateAxisInternal(
 	MakePullQuatFunc&& InMakePullQuat,
 	MakeArcQuatFunc&& InMakeArcQuat)
 {
+	using namespace UE::Geometry;
+	using namespace UE::Editor::GizmoMath;
+
 	// Always perform ray/plane intersection
 	bool bHitPlane = false;
-	FVector::FReal HitDepth;
 	FVector HitPoint = FVector::ZeroVector;
-	if (GetRayParamIntersectionWithInteractionPlane(InDragPos, HitDepth))
+	if (ComputePointOnPlaneFromScreen(GizmoViewContext, InDragPos.WorldRay, InDragPos.ScreenPosition, InteractionPlane, HitPoint))
 	{
-		HitPoint = InDragPos.WorldRay.Origin + InDragPos.WorldRay.Direction * HitDepth;
 		InteractionPlanarCurrPoint = HitPoint;
 		bHitPlane = true;
 	}
@@ -3880,14 +3870,16 @@ void UEditorTRSGizmo::UpdateRotateAxisDelta(UGizmoElementRotateAxis* InElement) 
 		return;
 	}
 
+	using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
+	const FVector WorldCursorPos = DeprojectScreenToWorld(InteractionScreenCurrPos, GizmoViewContext);
+
 	UGizmoElementRotateAxis::FDeltaParameters DeltaParameters;
 	DeltaParameters.bIsIndirectManipulation = bIndirectManipulation;
 	DeltaParameters.Transform = GetActiveTransform();
 	DeltaParameters.Angle = (InteractionStartAngle + InteractionDelta.X) - AlignedInteractionAngleOffset;
-	DeltaParameters.CursorLocation = InteractionPlanarCurrPoint;
+	DeltaParameters.CursorLocation = WorldCursorPos;
 	DeltaParameters.CursorLocation2D = InteractionPlanarCurrPoint2D;
 
-	constexpr bool bLogRotation = UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::bLogRotation;
 	UE_CLOG(bLogRotation, LogTransformGizmo, Verbose, TEXT("InteractionDelta: %.1f"), FMath::RadiansToDegrees(InteractionDelta.X));
 
 	InElement->UpdateDelta(DeltaParameters);
