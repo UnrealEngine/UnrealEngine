@@ -1174,10 +1174,11 @@ public:
             return;
         }
 
+        const CAstPackage* DependeePackage = _Context._Scope->GetPackage();
+
         if (DependeeAccessibility.IsVisibleInDigest(SDigestScope{}))
         {
-            // If the dependee is exported to the digest in a PublicAPI package, don't allow a dependency in an InternalAPI package.
-            const CAstPackage* DependeePackage = _Context._Scope->GetPackage();
+            // If the dependee is exported to the digest in a PublicAPI package, don't allow a dependency on an InternalAPI package.
             const CAstPackage* DependencyPackage = Dependency._EnclosingScope.GetPackage();
             if (DependeePackage->_VerseScope == EVerseScope::PublicAPI && DependencyPackage->_VerseScope == EVerseScope::InternalAPI)
             {
@@ -1196,21 +1197,24 @@ public:
             }
         }
 
-        TOptional<uint64_t> DependeeAvailableAtVersion = CalculateCombinedAvailableAttributeVersion(Dependee, *_Program);
-        TOptional<uint64_t> DependencyAvailableAtVersion = CalculateCombinedAvailableAttributeVersion(Dependency, *_Program);
-        if (DependencyAvailableAtVersion.IsSet()
-            && (!DependeeAvailableAtVersion.IsSet() || DependeeAvailableAtVersion.GetValue() < DependencyAvailableAtVersion.GetValue()))
+        if (DependeePackage->_VerseScope == Cases<EVerseScope::PublicAPI, EVerseScope::InternalAPI>)
         {
-            AppendGlitch(
-                GlitchNode,
-                EDiagnostic::ErrSemantic_Inaccessible,
-                CUTF8String(
-                    "Definition %s is available for UploadedAtFNVersion>=%" PRIu64 ", but depends on %s, which is only available for UploadedAtFNVersion>=%" PRIu64 ". "
-                    "The definition should not be available for any Fortnite version that its dependencies are not.",
-                    GetQualifiedNameString(Dependee).AsCString(),
-                    DependeeAvailableAtVersion.Get(0),
-                    GetQualifiedNameString(Dependency).AsCString(),
-                    DependencyAvailableAtVersion.GetValue()));
+            TOptional<uint64_t> DependeeAvailableAtVersion = CalculateCombinedAvailableAttributeVersion(Dependee, *_Program);
+            TOptional<uint64_t> DependencyAvailableAtVersion = CalculateCombinedAvailableAttributeVersion(Dependency, *_Program);
+            if (DependencyAvailableAtVersion.IsSet()
+                && (!DependeeAvailableAtVersion.IsSet() || DependeeAvailableAtVersion.GetValue() < DependencyAvailableAtVersion.GetValue()))
+            {
+                AppendGlitch(
+                    GlitchNode,
+                    EDiagnostic::ErrSemantic_Inaccessible,
+                    CUTF8String(
+                        "Definition %s is available for UploadedAtFNVersion>=%" PRIu64 ", but depends on %s, which is only available for UploadedAtFNVersion>=%" PRIu64 ". "
+                        "The definition should not be available for any Fortnite version that its dependencies are not.",
+                        GetQualifiedNameString(Dependee).AsCString(),
+                        DependeeAvailableAtVersion.Get(0),
+                        GetQualifiedNameString(Dependency).AsCString(),
+                        DependencyAvailableAtVersion.GetValue()));
+            }
         }
     }
 
