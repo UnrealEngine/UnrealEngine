@@ -700,15 +700,15 @@ void UAbilitySystemComponent::UpdateTagMapSingle_Internal(const FGameplayTag& Ta
 		ENetMode NetMode = World ? World->GetNetMode() : NM_Standalone;
 		if (NetMode == NM_DedicatedServer || NetMode == NM_ListenServer)
 		{
-			if (TagRepState == EGameplayTagReplicationState::TagOnly)
-			{
-				int32& TagCount = GetMinimalReplicationTags_Mutable().TagMap.FindOrAdd(Tag);
-				GetMinimalReplicationTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
-			}
-			else if (TagRepState > EGameplayTagReplicationState::TagOnly)
+			if (TagRepState > EGameplayTagReplicationState::TagOnly)
 			{
 				int32& TagCount = GetReplicatedLooseTags_Mutable().TagMap.FindOrAdd(Tag);
 				GetReplicatedLooseTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
+			}
+			else if (TagRepState > EGameplayTagReplicationState::None)
+			{
+				int32& TagCount = GetMinimalReplicationTags_Mutable().TagMap.FindOrAdd(Tag);
+				GetMinimalReplicationTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
 			}
 		}
 	}
@@ -771,22 +771,22 @@ void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer&
 		ENetMode NetMode = World ? World->GetNetMode() : NM_Standalone;
 		if (NetMode == NM_DedicatedServer || NetMode == NM_ListenServer)
 		{
-			if (TagRepState == EGameplayTagReplicationState::TagOnly)
-			{
-				for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
-				{
-					const FGameplayTag& Tag = *TagIt;
-					int32& TagCount = GetMinimalReplicationTags_Mutable().TagMap.FindOrAdd(Tag);
-					GetMinimalReplicationTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
-				}
-			}
-			else if (TagRepState > EGameplayTagReplicationState::TagOnly)
+			if (TagRepState > EGameplayTagReplicationState::TagOnly)
 			{
 				for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
 				{
 					const FGameplayTag& Tag = *TagIt;
 					int32& TagCount = GetReplicatedLooseTags_Mutable().TagMap.FindOrAdd(Tag);
 					GetReplicatedLooseTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
+				}
+			}
+			else if (TagRepState > EGameplayTagReplicationState::None)
+			{
+				for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
+				{
+					const FGameplayTag& Tag = *TagIt;
+					int32& TagCount = GetMinimalReplicationTags_Mutable().TagMap.FindOrAdd(Tag);
+					GetMinimalReplicationTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
 				}
 			}
 		}

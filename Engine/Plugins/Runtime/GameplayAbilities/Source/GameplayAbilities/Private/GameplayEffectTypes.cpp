@@ -47,9 +47,14 @@ static FAutoConsoleVariableRef CVarWarnIfTryingToReplicateNotSupportedActorRefer
 TAutoConsoleVariable<bool> CVarReplicateTagCountContainerWithIris(
 		TEXT("AbilitySystem.Fix.ReplicateTagCountContainerWithIris"),
 		false,
-		TEXT("Default: False.  When true, will use Iris serialization for Gameplay Tag Count Container enabling tag rep state promotion with iris."),
+		TEXT("Default: False.  When true will use Iris serialization for Gameplay Tag Count Container enabling tag rep state promotion with iris."),
 		ECVF_Default);
 
+TAutoConsoleVariable<bool> CVarGESimOnlyTags(
+		TEXT("AbilitySystem.Fix.GESimOnlyTags"),
+		true,
+		TEXT("Default: True.  When active GE's will use the SimOnly tag replication state so that owning client lets the GEs manage their own tags"),
+		ECVF_Default);
 
 FGameplayModEvaluationChannelSettings::FGameplayModEvaluationChannelSettings()
 {
@@ -575,6 +580,12 @@ bool FGameplayTagCountContainer::NetDeltaSerialize(FNetDeltaSerializeInfo & Delt
 				// We don't replicate this tag, so don't save its state
 				continue;
 			}
+			
+			// if the state is SimulatedOnly we want to skip sending this tag to the owner
+			if (CVarGESimOnlyTags.GetValueOnAnyThread() && CountItem.ReplicationState == EGameplayTagReplicationState::SimulatedTagOnly && bIsOwner)
+			{
+				continue;
+			}
 
 			// Record the NewState for the CountItem
 			FNetGameplayTagCountContainerState::FGameplayTagCountStateItem& NewItem = NewState->TagStates.AddDefaulted_GetRef();
@@ -599,7 +610,16 @@ bool FGameplayTagCountContainer::NetDeltaSerialize(FNetDeltaSerializeInfo & Delt
 
 			Removals.RemoveSingleSwap(*OldItem);
 		}
-
+		
+		for (int idx = 0; idx < Removals.Num(); idx++)
+		{
+			// if the state is SimulatedOnly we want to skip sending this tag removal to the owner
+			if (CVarGESimOnlyTags.GetValueOnAnyThread() && Removals[idx].ReplicationState == EGameplayTagReplicationState::SimulatedTagOnly && bIsOwner)
+			{
+				Removals.RemoveAtSwap(idx, false);
+				--idx;
+			}
+		}
 		uint32 NumRemovals = Removals.Num();
 
 		// If there's no changes between the states we can just leave
@@ -1743,4 +1763,3 @@ void FMinimalReplicationTagCountMap::UpdateOwnerTagMap()
 }
 
 #undef LOCTEXT_NAMESPACE
-

@@ -1050,6 +1050,7 @@ UENUM()
 enum class EGameplayTagReplicationState : uint8
 {
 	None,				// Tag will not replicate
+	SimulatedTagOnly,		// tag will be replicated to simulated proxies, but not the owner. Used for GameplayEffect tags
 	TagOnly,			// Tag will replicate to all without count
 	CountToOwner,		// Tag will replicate to all and Count will replicate to owner, Functions same as TagAndCountToAll with Iris
 	TagAndCountToAll	// Tag and Count will replicate to all
