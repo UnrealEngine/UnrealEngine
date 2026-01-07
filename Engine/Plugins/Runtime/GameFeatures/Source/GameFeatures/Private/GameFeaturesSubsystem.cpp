@@ -4855,5 +4855,8 @@ UGameFeaturesSubsystem::FAmmortizedLoadContext::~FAmmortizedLoadContext()
 	}
 
 	CompleteDelegate.ExecuteIfBound(Results);
-	UGameFeaturesSubsystem::Get().ActiveAmmoritzedLoads.Remove(GUID);
+	if (GEngine)
+	{
+		UGameFeaturesSubsystem::Get().ActiveAmmoritzedLoads.Remove(GUID);
+	}
 }
