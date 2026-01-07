@@ -90,6 +90,7 @@ namespace EpicGames.MsBuild
 				{ "EnginePath", hook.EngineDirectory.FullName },
 				{ "EpicGamesMsBuild", "true" },
 				{ "CustomAfterMicrosoftCommonProps", csharpTargetsFile.FullName },
+				{ "UnrealEngineCSharpTargetsImported", "true" },
 				{ "NoWarn", "$(NoWarn);MSB3026;NETSDK1206".Replace(";", "%3B", StringComparison.Ordinal) },
 #if DEBUG
 				{ "Configuration", "Debug" },
