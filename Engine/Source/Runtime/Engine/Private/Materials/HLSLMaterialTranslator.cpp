@@ -8506,6 +8506,8 @@ int32 FHLSLMaterialTranslator::TextureFromCollection(int32 TextureCollectionCode
 		{
 			return Errorf(TEXT("Texture collection virtual sampling only supports 2d textures"));
 		}
+
+		AccessUniformExpression(TextureCollectionCodeIndex);
 		
 		FString Uniforms = GetParameterCode(AddInternalCodeChunk(
 			MCT_Unexposed, TEXT("FIndirectVirtualTextureUniform"),
