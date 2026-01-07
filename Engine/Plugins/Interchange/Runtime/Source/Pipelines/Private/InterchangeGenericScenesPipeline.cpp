@@ -28,7 +28,7 @@
 #include "InterchangeSceneComponentNodes.h"
 #include "InterchangeSceneImportAsset.h"
 #include "InterchangeSceneImportAssetFactoryNode.h"
-#include "InterchangeSceneNode.h"
+#include "InterchangeJointNode.h"
 #include "InterchangeSceneVariantSetsFactoryNode.h"
 #include "InterchangeSkeletalMeshFactoryNode.h"
 #include "InterchangeSkeletalMeshLodDataNode.h"
@@ -366,10 +366,10 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 			TArray<FString> SpecializeTypes;
 			SceneNode->GetSpecializedTypes(SpecializeTypes);
 
-			if (SpecializeTypes.Num() > 0)
+			if (SpecializeTypes.Num() > 0 || SceneNode->IsA(UInterchangeJointNode::StaticClass()))
 			{
 				bool bSkipNode = true;
-				if (SpecializeTypes.Contains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
+				if (SceneNode->IsA(UInterchangeJointNode::StaticClass()))
 				{
 					if (!Cached_ActiveJointUids.Contains(SceneNode->GetUniqueID()))
 					{
@@ -382,7 +382,7 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 						const UInterchangeBaseNode* ParentNode = BaseNodeContainer->GetNode(CurrentNodesParentUid);
 						if (const UInterchangeSceneNode* ParentSceneNode = Cast<UInterchangeSceneNode>(ParentNode))
 						{
-							if (!ParentSceneNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
+							if (!ParentSceneNode->IsA(UInterchangeJointNode::StaticClass()))
 							{
 								bSkipNode = false;
 							}
@@ -1767,12 +1767,9 @@ void UInterchangeGenericLevelPipeline::CacheActiveJointUids()
 				Cached_ActiveJointUids.Add(RootNodeUid);
 				BaseNodeContainer->IterateNodeChildren(RootNodeUid, [this](const UInterchangeBaseNode* Node)
 					{
-						if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(Node))
+						if (const UInterchangeJointNode* SceneNode = Cast<UInterchangeJointNode>(Node))
 						{
-							if (SceneNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
-							{
-								Cached_ActiveJointUids.Add(Node->GetUniqueID());
-							}
+							Cached_ActiveJointUids.Add(Node->GetUniqueID());
 						}
 					});
 			}

@@ -16,7 +16,7 @@
 #include "InterchangeManager.h"
 #include "InterchangeMeshDefinitions.h"
 #include "InterchangeMeshNode.h"
-#include "InterchangeSceneNode.h"
+#include "InterchangeJointNode.h"
 #include "Logging/StructuredLog.h"
 
 DEFINE_LOG_CATEGORY(InterchangeDNATranslator);
@@ -421,7 +421,7 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 		int32 ParentIndex = DNAReader->GetJointParentIndex(JointIndex);
 		const bool bIsRootNode = JointIndex == ParentIndex;
 		
-		UInterchangeSceneNode* JointNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);
+		UInterchangeJointNode* JointNode = NewObject<UInterchangeJointNode>(&NodeContainer, NAME_None);
 		if (!ensure(JointNode))
 		{
 			UE_LOGFMT(InterchangeDNATranslator, Error, "Scene (joint) node allocation failed when importing DNA.");
@@ -448,21 +448,19 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 				FTransform LocalTransform = DNATransform;
 				JointNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
 
-				JointNode->SetCustomTimeZeroLocalTransform(&NodeContainer, LocalTransform);
-				JointNode->SetCustomBindPoseLocalTransform(&NodeContainer, LocalTransform);
+				JointNode->SetTimeZeroLocalTransform(&NodeContainer, LocalTransform);
+				JointNode->SetBindPoseLocalTransform(&NodeContainer, LocalTransform);
 			}
 			else
 			{
 				FTransform LocalTransform = GetFirstDNAJointTransform(DNAReader, CombinedMissingJointTransform);
 
 				JointNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
-				JointNode->SetCustomTimeZeroLocalTransform(&NodeContainer, LocalTransform);
-				JointNode->SetCustomBindPoseLocalTransform(&NodeContainer, LocalTransform);
+				JointNode->SetTimeZeroLocalTransform(&NodeContainer, LocalTransform);
+				JointNode->SetBindPoseLocalTransform(&NodeContainer, LocalTransform);
 			}
 		}
 
-		//Add the joint specialized type
-		JointNode->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString());
 		JointNode->SetDisplayLabel(NodeName);
 	}
 
@@ -541,14 +539,11 @@ FString UMetaHumanInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBase
 	for (const FString& MissingJoint : UE::MetaHuman::DNAMissingJoints)
 	{
 		Hierarchy = Hierarchy.IsEmpty() ? MissingJoint : Hierarchy + "." + MissingJoint;
-		UInterchangeSceneNode* JointNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);
+		UInterchangeJointNode* JointNode = NewObject<UInterchangeJointNode>(&NodeContainer, NAME_None);
 		NodeContainer.SetupNode(JointNode, Hierarchy, MissingJoint, EInterchangeNodeContainerType::TranslatedScene, LastNodeId);
 
 		JointNode->SetDisplayLabel(MissingJoint);
 		JointNode->SetCustomLocalTransform(&NodeContainer, FTransform::Identity);
-
-		//Add the joint specialized type
-		JointNode->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString());
 
 		LastNodeId = Hierarchy;
 		FTransform DNATransform = FTransform::Identity;
@@ -559,8 +554,8 @@ FString UMetaHumanInterchangeDnaTranslator::AddDNAMissingJoints(UInterchangeBase
 		}
 
 		JointNode->SetCustomLocalTransform(&NodeContainer, DNATransform);
-		JointNode->SetCustomTimeZeroLocalTransform(&NodeContainer, DNATransform);
-		JointNode->SetCustomBindPoseLocalTransform(&NodeContainer, DNATransform);
+		JointNode->SetTimeZeroLocalTransform(&NodeContainer, DNATransform);
+		JointNode->SetBindPoseLocalTransform(&NodeContainer, DNATransform);
 	}
 
 	return LastNodeId;

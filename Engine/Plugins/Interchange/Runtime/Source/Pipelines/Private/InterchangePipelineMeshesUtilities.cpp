@@ -7,7 +7,7 @@
 #include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneComponentNodes.h"
-#include "InterchangeSceneNode.h"
+#include "InterchangeJointNode.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeSourceNode.h"
@@ -163,7 +163,7 @@ namespace UE::Private::InterchangeMeshPipeline
 			return bResult;
 		};
 
-		if (SceneNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
+		if (SceneNode->IsA(UInterchangeJointNode::StaticClass()))
 		{
 			if(IsJointHookToDeformer(SceneNode->GetUniqueID()))
 			{
@@ -174,7 +174,7 @@ namespace UE::Private::InterchangeMeshPipeline
 		const UInterchangeSceneNode* ParentNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ParentUid));
 		while (ParentNode)
 		{
-			if (ParentNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
+			if (ParentNode->IsA(UInterchangeJointNode::StaticClass()))
 			{
 				if (IsJointHookToDeformer(ParentNode->GetUniqueID()))
 				{
@@ -592,10 +592,10 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 			{
 				if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(Node))
 				{
-					if (SceneNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
+					if (SceneNode->IsA(UInterchangeJointNode::StaticClass()))
 					{
 						const UInterchangeSceneNode* ParentJointNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(SceneNode->GetParentUid()));
-						if (!ParentJointNode || !ParentJointNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
+						if (!ParentJointNode || !ParentJointNode->IsA(UInterchangeJointNode::StaticClass()))
 						{
 							SkeletonRootNodeUids.Add(SceneNode->GetUniqueID());
 						}
@@ -1023,7 +1023,7 @@ void UInterchangePipelineMeshesUtilities::GetCombinedSkinnedMeshInstances(TMap<F
 								break;
 							}
 
-							if (ParentNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
+							if (ParentNode->IsA(UInterchangeJointNode::StaticClass()))
 							{
 								SkeletonRootUid = ParentUid;
 							}
@@ -1039,8 +1039,8 @@ void UInterchangePipelineMeshesUtilities::GetCombinedSkinnedMeshInstances(TMap<F
 							SkeletonRootUid = LastSceneNodeUid;
 						}
 
-						//If we want to use a single bone skeleton for the static mesh, we need create or reuse a dedicated scene node for that
-						//Make sure to ignore nested static meshes so we don't affect "Import Meshes In Bone Hierarchy" option behaviour
+						//If we want to use a single bone skeleton for the static mesh, we need to create or reuse a dedicated scene node for that
+						//Make sure to ignore nested static meshes so we don't affect "Import Meshes In Bone Hierarchy" option behavior
 						if (!bIsNestedIntoSkeleton && bUseSingleBoneForConvertedMeshes)
 						{
 							//Make sure to use the SkeletonRootUid found above so all meshes under the same root joint will use the same single bone skeleton too.
@@ -1049,7 +1049,7 @@ void UInterchangePipelineMeshesUtilities::GetCombinedSkinnedMeshInstances(TMap<F
 							const UInterchangeBaseNode* SingleBoneRootNode = BaseNodeContainer->GetNode(NodeUid);
 							if (!SingleBoneRootNode)
 							{
-								UInterchangeSceneNode* SkeletonRootNode = NewObject<UInterchangeSceneNode>(BaseNodeContainer);
+								UInterchangeJointNode* SkeletonRootNode = NewObject<UInterchangeJointNode>(BaseNodeContainer);
 								BaseNodeContainer->SetupNode(SkeletonRootNode, NodeUid, "Root", EInterchangeNodeContainerType::TranslatedScene);
 								SkeletonRootNode->SetCustomLocalTransform(BaseNodeContainer, FTransform::Identity);
 							}

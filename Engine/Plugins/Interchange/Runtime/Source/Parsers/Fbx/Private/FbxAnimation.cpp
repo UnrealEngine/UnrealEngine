@@ -869,7 +869,6 @@ namespace UE::Interchange::Private
 		, FbxNode* Node
 		, FbxProperty& Property
 		, FbxAnimCurveNode* AnimCurveNode
-		, UInterchangeSceneNode* SceneNode
 		, TMap<FString, TSharedPtr<FPayloadContextBase>>& PayloadContexts
 		, EFbxType PropertyType
 		, TOptional<FString>& OutPayloadKey

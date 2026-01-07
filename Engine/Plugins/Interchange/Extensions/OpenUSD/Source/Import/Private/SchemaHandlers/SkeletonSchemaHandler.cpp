@@ -30,7 +30,7 @@
 #include "InterchangeCommonAnimationPayload.h"
 
 #include "Async/ParallelFor.h"
-#include "InterchangeSceneNode.h"
+#include "InterchangeJointNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
 #define LOCTEXT_NAMESPACE "SkeletonSchemaHandler"
@@ -42,7 +42,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 	const UInterchangeSkeletalAnimationTrackNode* AddSkeletalAnimationNode(
 		const UE::FUsdSkelSkeletonQuery& SkeletonQuery,
 		const TMap<FString, TPair<FString, int32>>& UsdBoneToUidAndBoneIndex,
-		UInterchangeSceneNode& RootJointSceneNode,
+		UInterchangeJointNode& RootJointSceneNode,
 		FTraversalInfo& Info,
 		FHandlerAccumulatedInfo& AccumulatedInfo,
 		UInterchangeUsdContext& UsdContext
@@ -280,9 +280,6 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		// By the time we get here we've already emitted a scene node for the skeleton prim itself, so we just
 		// need to emit a node hierarchy that mirrors the joints.
 
-		SkeletonPrimNode.SetCustomBindPoseLocalTransform(NodeContainer, FTransform::Identity);
-		SkeletonPrimNode.SetCustomTimeZeroLocalTransform(NodeContainer, FTransform::Identity);
-
 		const FString SkeletonPrimPath = Prim.GetPrimPath().GetString();
 
 #if WITH_EDITOR
@@ -343,7 +340,7 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 		// the corresponding scene node, and the bone's index on the skeleton's joint order.
 		// We'll need this to parse skeletal animations, if any
 		TMap<FString, TPair<FString, int32>> UsdBoneToUidAndUsdBoneIndex;
-		UInterchangeSceneNode* RootBoneSceneNode = nullptr;
+		UInterchangeJointNode* RootBoneSceneNode = nullptr;
 
 		// Recursively traverse ConvertedData spawning the joint translated nodes
 		TFunction<void(int32, UInterchangeSceneNode&, const FString&)> RecursiveTraverseBones = nullptr;
@@ -385,14 +382,12 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 				? MakeRootBoneNodeUid(SkeletonPrimPath)
 				: MakeBoneNodeUid(SkeletonPrimPath, FullConcatUsdBonePath);
 
-			UInterchangeSceneNode* BoneNode = GetExistingNode<UInterchangeSceneNode>(*NodeContainer, BoneNodeUid);
+			UInterchangeJointNode* BoneNode = GetExistingNode<UInterchangeJointNode>(*NodeContainer, BoneNodeUid);
 			if (!BoneNode)
 			{
-				BoneNode = NewObject<UInterchangeSceneNode>(NodeContainer);
+				BoneNode = NewObject<UInterchangeJointNode>(NodeContainer);
 				NodeContainer->SetupNode(BoneNode, BoneNodeUid, Bone.Name, EInterchangeNodeContainerType::TranslatedScene, ParentNode.GetUniqueID());
 			}
-
-			BoneNode->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString());
 
 			AccumulatedInfo.PrimSceneNodes.Add(BoneNode);
 
@@ -400,8 +395,8 @@ namespace UE::SkelSkeletonSchemaHandler::Private
 			// will put this on the RefSkeleton and so it will make its way to the Skeleton asset. We already kind
 			// of bake in our skeleton bind pose directly into our skinned mesh, so we really just want to put the
 			// rest pose on the skeleton asset/ReferenceSkeleton
-			BoneNode->SetCustomBindPoseLocalTransform(NodeContainer, Bone.LocalBindTransform);
-			BoneNode->SetCustomTimeZeroLocalTransform(NodeContainer, Bone.LocalBindTransform);
+			BoneNode->SetBindPoseLocalTransform(NodeContainer, Bone.LocalBindTransform);
+			BoneNode->SetTimeZeroLocalTransform(NodeContainer, Bone.LocalBindTransform);
 			BoneNode->SetCustomLocalTransform(NodeContainer, Bone.LocalBindTransform);
 
 			// These will be used to index into the baked transforms from USD, so we have to pretend our "true root" bone doesn't exist,

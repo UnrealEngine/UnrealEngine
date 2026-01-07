@@ -26,7 +26,7 @@
 #include "InterchangeMeshNode.h"
 #include "InterchangeMeshUtilities.h"
 #include "InterchangeSceneComponentNodes.h"
-#include "InterchangeSceneNode.h"
+#include "InterchangeJointNode.h"
 #include "InterchangeSkeletalMeshLodDataNode.h"
 #include "InterchangeSkeletalMeshFactoryNode.h"
 #include "InterchangeSkeletonFactoryNode.h"
@@ -211,20 +211,20 @@ namespace UE
 				}
 			}
 
-			const UInterchangeSceneNode* RecursiveFindJointByName(const UInterchangeBaseNodeContainer* NodeContainer, const FString& ParentJointNodeId, const FString& JointName)
+			const UInterchangeJointNode* RecursiveFindJointByName(const UInterchangeBaseNodeContainer* NodeContainer, const FString& JointNodeId, const FString& JointName)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(RecursiveFindJointByName)
-				if (const UInterchangeSceneNode* JointNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(ParentJointNodeId)))
+				if (const UInterchangeJointNode* JointNode = Cast<UInterchangeJointNode>(NodeContainer->GetNode(JointNodeId)))
 				{
 					if (JointNode->GetDisplayLabel().Equals(JointName))
 					{
 						return JointNode;
 					}
 				}
-				TArray<FString> NodeChildrenUids = NodeContainer->GetNodeChildrenUids(ParentJointNodeId);
+				TArray<FString> NodeChildrenUids = NodeContainer->GetNodeChildrenUids(JointNodeId);
 				for (int32 ChildIndex = 0; ChildIndex < NodeChildrenUids.Num(); ++ChildIndex)
 				{
-					if (const UInterchangeSceneNode* JointNode = RecursiveFindJointByName(NodeContainer, NodeChildrenUids[ChildIndex], JointName))
+					if (const UInterchangeJointNode* JointNode = RecursiveFindJointByName(NodeContainer, NodeChildrenUids[ChildIndex], JointName))
 					{
 						return JointNode;
 					}
@@ -295,15 +295,15 @@ namespace UE
 				{
 					const FString& JointName = JointNames[JointIndex];
 
-					const UInterchangeSceneNode* JointNode = RecursiveFindJointByName(NodeContainer, RootJointNodeId, JointName);
+					const UInterchangeJointNode* JointNode = RecursiveFindJointByName(NodeContainer, RootJointNodeId, JointName);
 					if (!JointNode)
 					{
 						continue;
 					}
 
-					FMatrix JointBindPoseMatrix = FMatrix::Identity;;
-					FMatrix JointT0Matrix = FMatrix::Identity;;
-					FMatrix JointReferenceMatrix = FMatrix::Identity;;
+					FMatrix JointBindPoseMatrix = FMatrix::Identity;
+					FMatrix JointT0Matrix = FMatrix::Identity;
+					FMatrix JointReferenceMatrix = FMatrix::Identity;
 
 					//Scope any transform variable to be sure they are not use to create the vertex transformation matrix
 					{
@@ -311,7 +311,7 @@ namespace UE
 						if (!JointNode->GetAttribute<FMatrix>(AttributeKey, JointBindPoseMatrix))
 						{
 							FTransform JointBindPose;
-							if (!ensure(JointNode->GetCustomBindPoseGlobalTransform(NodeContainer, FTransform::Identity, JointBindPose)))
+							if (!ensure(JointNode->GetBindPoseGlobalTransform(NodeContainer, FTransform::Identity, JointBindPose)))
 							{
 								//BindPose will fall back on LocalTransform in case its not present.
 								//If neither is present: No Value to convert from, skip this joint.
@@ -320,10 +320,10 @@ namespace UE
 							JointBindPoseMatrix = JointBindPose.ToMatrixWithScale();
 						}
 					
-						if (!JointNode->GetCustomGlobalMatrixForT0Rebinding(JointT0Matrix))
+						if (!JointNode->GetGlobalMatrixForT0Rebinding(JointT0Matrix))
 						{
 							FTransform JointT0;
-							if (!JointNode->GetCustomTimeZeroGlobalTransform(NodeContainer, FTransform::Identity, JointT0))
+							if (!JointNode->GetTimeZeroGlobalTransform(NodeContainer, FTransform::Identity, JointT0))
 							{
 								//If there is no time zero global transform we cannot set the bind pose to time zero.
 								//We must skip this joint.
@@ -332,7 +332,7 @@ namespace UE
 							JointT0Matrix = JointT0.ToMatrixWithScale();
 						}
 
-						if (!JointNode->GetGlobalBindPoseReferenceForMeshUID(MeshNode->GetUniqueID(), JointReferenceMatrix))
+						if (!JointNode->GetGlobalBindPoseReferenceFromMeshUID(MeshNode->GetUniqueID(), JointReferenceMatrix))
 						{
 							//Skip this joint
 							continue;
@@ -341,6 +341,7 @@ namespace UE
 						//We must add the geometric node transform
 						JointReferenceMatrix = GeometricMatrix * JointReferenceMatrix;
 					}
+
 					FMatrix ReferenceMatrixRelativeToBindPose = JointReferenceMatrix * JointBindPoseMatrix.Inverse();
 					FMatrix jointTimeZeroRelativeToMeshNodeMatrix = JointT0Matrix * SceneNodeMatrixInverse;
 					//Compute the transform to apply to vertex to change the bind pose from the existing one to use time zero pose instead
@@ -871,9 +872,19 @@ namespace UE
 							bool bRootAncestorOfSceneNode = Arguments.NodeContainer->GetIsAncestor(MeshReference.SceneNode->GetUniqueID(), BaseNode->GetParentUid());
 							//Cache the scene node global matrix, we will use this matrix to bake the vertices, add the node geometric mesh offset to this matrix to bake it properly
 							FTransform SceneNodeTransform;
-							if (!ImportAssetObjectLODDataRef.bUseTimeZeroAsBindPose || !MeshReference.SceneNode->GetCustomTimeZeroGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, SceneNodeTransform))
+							const UInterchangeJointNode* JointNode = Cast<UInterchangeJointNode>(MeshReference.SceneNode);
+							if (!ImportAssetObjectLODDataRef.bUseTimeZeroAsBindPose || !JointNode || !JointNode->GetTimeZeroGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, SceneNodeTransform))
 							{
-								ensure(MeshReference.SceneNode->GetCustomBindPoseGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, SceneNodeTransform));
+								if (JointNode)
+								{
+									ensure(JointNode->GetBindPoseGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, SceneNodeTransform));
+								}
+								else
+								{
+									//Fallback to global transform
+									ensure(MeshReference.SceneNode->GetCustomGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, SceneNodeTransform));
+								}
+								
 								if (bRootAncestorOfSceneNode)
 								{
 									if (!bBakeMeshes)

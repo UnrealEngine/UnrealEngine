@@ -12,7 +12,7 @@
 #include "InterchangeImportCommon.h"
 #include "InterchangeImportLog.h"
 #include "InterchangeMeshNode.h"
-#include "InterchangeSceneNode.h"
+#include "InterchangeJointNode.h"
 #include "InterchangeSkeletonFactoryNode.h"
 #include "InterchangeSkeletalMeshFactoryNode.h"
 #include "InterchangeSourceData.h"
@@ -676,30 +676,34 @@ namespace UE::Interchange::Private
 					//check if BindPose exists and if it does, does it equal to LocalTransform/ReferenceTransform
 					FTransform LocalBindPoseTransform;
 					FTransform LocalTransform;
-					if (SkeletonNode->GetCustomBindPoseLocalTransform(LocalBindPoseTransform)
-						&& SkeletonNode->GetCustomLocalTransform(LocalTransform)
-						&& (!LocalBindPoseTransform.Equals(LocalTransform) 
-							|| (ReferenceTransform.IsSet() && (!ReferenceTransform.GetValue().Equals(LocalBindPoseTransform))))
-						)
-					{
-						//If we bake the mesh and the current non animated node is the root joint, get the global transform instead of the local
-						if (bBakeMeshes && SkeletonNode->GetUniqueID().Equals(SkeletonRootUid))
-						{
-							if (const UInterchangeSceneNode* RootJointNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(SkeletonRootUid)))
-							{
-								RootJointNode->GetCustomGlobalTransform(NodeContainer, GlobalOffsetTransform, LocalTransform);
-							}
-						}
 
-						FTransform3f AnimKeyTransform = static_cast<FTransform3f>(LocalTransform);
-						const FName BoneName = FName(*(SkeletonNode->GetDisplayLabel()));
-						//Add only one transform key at time 0 since this node is not animated
-						FRawAnimSequenceTrack RawTrack;
-						RawTrack.ScaleKeys.Add(AnimKeyTransform.GetScale3D());
-						RawTrack.PosKeys.Add(AnimKeyTransform.GetLocation());
-						RawTrack.RotKeys.Add(AnimKeyTransform.GetRotation());
-						Controller.AddBoneCurve(BoneName, bShouldTransact);
-						Controller.SetBoneTrackKeys(BoneName, RawTrack.PosKeys, RawTrack.RotKeys, RawTrack.ScaleKeys, bShouldTransact);
+					if (const UInterchangeJointNode* JointNode = Cast<UInterchangeJointNode>(SkeletonNode))
+					{
+						if (JointNode->GetBindPoseLocalTransform(LocalBindPoseTransform)
+							&& JointNode->GetCustomLocalTransform(LocalTransform)
+							&& (!LocalBindPoseTransform.Equals(LocalTransform)
+								|| (ReferenceTransform.IsSet() && (!ReferenceTransform.GetValue().Equals(LocalBindPoseTransform))))
+							)
+						{
+							//If we bake the mesh and the current non animated node is the root joint, get the global transform instead of the local
+							if (bBakeMeshes && JointNode->GetUniqueID().Equals(SkeletonRootUid))
+							{
+								if (const UInterchangeSceneNode* RootJointNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(SkeletonRootUid)))
+								{
+									RootJointNode->GetCustomGlobalTransform(NodeContainer, GlobalOffsetTransform, LocalTransform);
+								}
+							}
+
+							FTransform3f AnimKeyTransform = static_cast<FTransform3f>(LocalTransform);
+							const FName BoneName = FName(*(JointNode->GetDisplayLabel()));
+							//Add only one transform key at time 0 since this node is not animated
+							FRawAnimSequenceTrack RawTrack;
+							RawTrack.ScaleKeys.Add(AnimKeyTransform.GetScale3D());
+							RawTrack.PosKeys.Add(AnimKeyTransform.GetLocation());
+							RawTrack.RotKeys.Add(AnimKeyTransform.GetRotation());
+							Controller.AddBoneCurve(BoneName, bShouldTransact);
+							Controller.SetBoneTrackKeys(BoneName, RawTrack.PosKeys, RawTrack.RotKeys, RawTrack.ScaleKeys, bShouldTransact);
+						}
 					}
 				}
 			}

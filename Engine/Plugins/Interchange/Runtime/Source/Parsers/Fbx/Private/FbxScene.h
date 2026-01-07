@@ -34,8 +34,7 @@ namespace UE
 				void AddHierarchy(FbxScene* SDKScene, UInterchangeBaseNodeContainer& NodeContainer, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts);
 				void AddAnimation(FbxScene* SDKScene, UInterchangeBaseNodeContainer& NodeContainer, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts);
 				void AddMorphTargetAnimations(FbxScene* SDKScene, UInterchangeBaseNodeContainer& NodeContainer, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts, const TArray<FMorphTargetAnimationBuildingData>& MorphTargetAnimationsBuildingData);
-				UInterchangeSceneNode* CreateTransformNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeName, const FString& NodeUID, const FString& ParentNodeUID);
-
+				
 				struct FRootJointInfo
 				{
 					FRootJointInfo(bool InValue) : bValidBindPose(InValue) {}
@@ -43,9 +42,11 @@ namespace UE
 				};
 
 			protected:
+
 				void CreateMeshNodeReference(UInterchangeSceneNode* UnrealSceneNode, FbxNodeAttribute* NodeAttribute, UInterchangeBaseNodeContainer& NodeContainer, const FTransform& GeometricTransform, const FTransform& PivotNodeTransform);
 				void CreateCameraNodeReference(UInterchangeSceneNode* UnrealSceneNode, FbxNodeAttribute* NodeAttribute, UInterchangeBaseNodeContainer& NodeContainer);
 				void CreateLightNodeReference(UInterchangeSceneNode* UnrealSceneNode, FbxNodeAttribute* NodeAttribute, UInterchangeBaseNodeContainer& NodeContainer);
+
 				void AddHierarchyRecursively(UInterchangeSceneNode* UnrealParentNode
 					, FbxNode* Node
 					, FbxScene* SDKScene
@@ -64,7 +65,20 @@ namespace UE
 					, const int32& AnimationIndex
 					, const TArray<FbxNode*>& ForceJointNodes);
 
+
+				UInterchangeSceneNode* CreateUnrealSceneNode(UInterchangeSceneNode* UnrealParentNode
+					, FbxNode* Node
+					, FbxScene* SDKScene
+					, UInterchangeBaseNodeContainer& NodeContainer
+					, const TArray<FbxNode*>& ForceJointNodes
+					, bool& bBadBindPoseMessageDisplay
+					, FFbxJointMeshBindPoseGenerator& FbxJointMeshBindPoseGenerator);
+
 			private:
+
+				template<typename T>
+				T* CreateUnrealSceneNodeInternal(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeName, const FString& NodeUID, const FString& ParentNodeUID);
+
 				void AddRigidAnimation(FbxNode* Node
 					, FbxAnimStack* AnimationStack
 					, const UInterchangeSceneNode* UnrealNode

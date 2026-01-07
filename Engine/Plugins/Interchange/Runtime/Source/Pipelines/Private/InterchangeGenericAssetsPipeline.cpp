@@ -30,7 +30,7 @@
 #include "InterchangePipelineLog.h"
 #include "InterchangePipelineMeshesUtilities.h"
 #include "InterchangePythonPipelineBase.h"
-#include "InterchangeSceneNode.h"
+#include "InterchangeJointNode.h"
 #include "InterchangeSkeletalMeshFactoryNode.h"
 #include "InterchangeSkeletalMeshLodDataNode.h"
 #include "InterchangeSkeletonFactoryNode.h"
@@ -674,16 +674,25 @@ void UInterchangeGenericAssetsPipeline::InternalRecursiveFillJointsFromReference
 void UInterchangeGenericAssetsPipeline::InternalRecursiveFillJointsFromNodeContainer(TSharedPtr<FSkeletonJoint> ParentJoint, TMap<FString, TSharedPtr<FSkeletonJoint>>& Joints, const FString& JoinUid, const UInterchangeBaseNodeContainer* BaseNodeContainer, const bool bConvertStaticToSkeletalActive)
 {
 	const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(JoinUid));
-	if (!bConvertStaticToSkeletalActive && (!SceneNode || !SceneNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString())))
+	if (!ensure(SceneNode))
 	{
 		return;
 	}
+
+	//If we are not converting static to skeleton then we should only accept UInterchangeJointNodes
+	if (!bConvertStaticToSkeletalActive && !SceneNode->IsA(UInterchangeJointNode::StaticClass()))
+	{
+		return;
+	}
+
 	const FString ImportBoneName = SceneNode->GetDisplayLabel();
 	//We should not have any name collision
-	if (!ensure(!Joints.Contains(ImportBoneName)))
+	if (Joints.Contains(ImportBoneName))
 	{
+		ensure(false);
 		return;
 	}
+
 	TSharedPtr<FSkeletonJoint> SkeletonJoint = MakeShared<FSkeletonJoint>();
 	SkeletonJoint->JointName = ImportBoneName;
 	SkeletonJoint->Parent = ParentJoint;
@@ -694,7 +703,7 @@ void UInterchangeGenericAssetsPipeline::InternalRecursiveFillJointsFromNodeConta
 
 	Joints.Add(ImportBoneName, SkeletonJoint);
 
-	//Iterate childrens
+	//Iterate children
 	const TArray<FString> ChildrenIds = BaseNodeContainer->GetNodeChildrenUids(JoinUid);
 	for (int32 ChildIndex = 0; ChildIndex < ChildrenIds.Num(); ++ChildIndex)
 	{

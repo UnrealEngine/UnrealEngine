@@ -23,12 +23,27 @@ namespace UE::Interchange::Private
 		void InitHierarchy(UInterchangeBaseNodeContainer& NodeContainer);
 		void ProcessNodes(UInterchangeBaseNodeContainer& NodeContainer);
 
-		FString GetSkeletonRoot(ufbx_node* Node);;
+		FString GetSkeletonRoot(ufbx_node* Node);
 
 	private:
 		void ProcessNode(UInterchangeBaseNodeContainer& NodeContainer, const ufbx_node& Node);
 		bool IsInSkeleton(const ufbx_node& Node);
 		FMatrix GetBindPoseMatrix(const ufbx_node& InNode);
+
+		struct UnrealNodeInfo
+		{
+			const ufbx_node* Node;
+			const FString Label;
+			const FString UniqueId;
+			const FString ParentUid;
+
+			UnrealNodeInfo(const ufbx_node* InNode, const FString& InLabel, const FString& InUniqueId, const FString& InParentUid)
+				: Node(InNode), Label(InLabel), UniqueId(InUniqueId), ParentUid(InParentUid)
+			{
+			}
+		};
+
+		void InitHierarchyRecursively(TArray<UnrealNodeInfo>& OutNodeInfos, const ufbx_node& Node, const FString& ParentUid);
 
 		FUfbxParser& Parser;
 

@@ -21,7 +21,6 @@ namespace UE
 		{
 			static UE_API const FAttributeKey& GetNodeSpecializeTypeBaseKey();
 			static UE_API const FAttributeKey& GetMaterialDependencyUidsBaseKey();
-			static UE_API const FString& GetJointSpecializeTypeString();
 			static UE_API const FString& GetLodGroupSpecializeTypeString();
 			static UE_API const FString& GetMeshToGlobalBindPoseReferencesString();
 			static UE_API const FString& GetSlotMaterialDependenciesString();
@@ -30,6 +29,9 @@ namespace UE
 			static UE_API const FString& GetTagsKey();
 			static UE_API const FString& GetCurveAnimationTypesKey();
 			static UE_API const FString& GetComponentUidsKey();
+
+			UE_DEPRECATED(5.8, "Use typed class UInterchangeJointNode instead")
+			static UE_API const FString& GetJointSpecializeTypeString();
 		};
 
 	}//ns Interchange
@@ -160,61 +162,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
 	UE_API bool SetCustomActorVisibility(bool bInIsVisible);
 
-	/***********************************************************************************************
-	* Skeleton bind bone API Begin
-	*
-	* Bind pose transform is the transform of the joint when the binding with the mesh was done.
-	* This attribute should be set only if this scene node represent a joint.
-	*
-	* Time-zero transform is the transform of the node at time zero.
-	* Pipelines often have the option to evaluate the joint at time zero to create the bind pose.
-	* Time-zero bind pose is also used if the translator did not find any bind pose, or if we import
-	* an unskinned mesh as a skeletal mesh (rigid mesh).
-	*/
-
-	/** Get the local transform of the bind pose scene node. */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	UE_API bool GetCustomBindPoseLocalTransform(FTransform& AttributeValue) const;
-
-	/** Set the local transform of the bind pose scene node. */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	UE_API bool SetCustomBindPoseLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue);
-
-	UE_DEPRECATED(5.7, "Use the overload without the bResetCache parameter; it is no longer needed.")
-	UE_API bool SetCustomBindPoseLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache);
-
-	/** Get the global transform of the bind pose scene node. This value is computed from the local transforms of all parent bind poses. */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	UE_API bool GetCustomBindPoseGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue) const;
-
-	UE_DEPRECATED(5.7, "Use the overload without the bForceRecache parameter; it is no longer needed.")
-	UE_API bool GetCustomBindPoseGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache) const;
-
-	//Time zero transform is the transform of the node at time zero.
-	//This is useful when there is no bind pose or when we import rigid mesh.
-
-	/** Get the local transform of the time-zero scene node. */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	UE_API bool GetCustomTimeZeroLocalTransform(FTransform& AttributeValue) const;
-
-	/** Set the local transform of the time-zero scene node. */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	UE_API bool SetCustomTimeZeroLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue);
-
-	UE_DEPRECATED(5.7, "Use the overload without the bResetCache parameter; it is no longer needed.")
-	UE_API bool SetCustomTimeZeroLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache);
-
-	/** Get the global transform of the time-zero scene node. This value is computed from the local transforms of all parent time-zero scene nodes. */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	UE_API bool GetCustomTimeZeroGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue) const;
-
-	UE_DEPRECATED(5.7, "Use the overload without the bForceRecache parameter; it is no longer needed.")
-	UE_API bool GetCustomTimeZeroGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache) const;
-
-	/*
-	* Skeleton bone API End
-	***********************************************************************************************/
-
 	/** This static function ensures all the global transform caches are reset for all the UInterchangeSceneNode nodes in the UInterchangeBaseNodeContainer. */
 	static UE_API void ResetAllGlobalTransformCaches(const UInterchangeBaseNodeContainer* BaseNodeContainer);
 
@@ -261,23 +208,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | SkeletalMesh")
 	UE_API bool GetCustomAnimationAssetUidToPlay(FString& AttributeValue) const;
 
-	/** Set the Global Bind Pose Referenced for MeshUIDs. */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	UE_API void SetGlobalBindPoseReferenceForMeshUIDs(const TMap<FString, FMatrix>& GlobalBindPoseReferenceForMeshUIDs);
-
-	/** Get the Global Bind Pose Reference for given MeshUID. */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	UE_API bool GetGlobalBindPoseReferenceForMeshUID(const FString& MeshUID, FMatrix& GlobalBindPoseReference) const;
-
-
-	/** Sets if Joint has Bind Pose. Automatic T0 usage will be configured in case if the Skeleton contains at least 1 Joint without BindPose. */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	UE_API bool SetCustomHasBindPose(const bool& bHasBindPose);
-
-	/** Gets if the joint has BindPose (if the setter was used, otherwise returns with false and T0 evaluation presumes bHasBindPose==true). */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	UE_API bool GetCustomHasBindPose(bool &bHasBindPose) const;
-
 	/** Gets the LayerNames that this SceneNode (Actor) is supposed to be part of. */
 	UE_API void GetLayerNames(TArray<FString>& OutLayerNames) const;
 
@@ -295,7 +225,6 @@ public:
 
 	/** Remove Tag that this SceneNode (Actor) is supposed to have. */
 	UE_API bool RemoveTag(const FString& Tag);
-
 	
 	/** Sets the Animation Curve Type for the given CurveName (StepCurve or Curve). (Mostly used for tracking Custom Attributes' Animation Types) */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
@@ -305,21 +234,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
 	UE_API bool GetAnimationCurveTypeForCurveName(const FString& CurveName, EInterchangeAnimationPayLoadType& OutCurveAnimationType) const;
 
-	/** Sets the Global Transformation Matrix used for T0 rebinding.*/
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	UE_API bool SetCustomGlobalMatrixForT0Rebinding(const FMatrix& AttributeValue);
-
-	/** Gets the Global Transformation Matrix used for T0 rebinding.*/
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint")
-	UE_API bool GetCustomGlobalMatrixForT0Rebinding(FMatrix& AttributeValue) const;
-
-
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component")
 	UE_API bool AddComponentUid(const FString& ComponentUid);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component")
 	UE_API void GetComponentUids(TArray<FString>& OutComponentUids) const;
-
 
 	/** Sets IsSceneRootNode, which indicates if the SceneNode is a Scene Root Node. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component")
@@ -329,42 +248,90 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component")
 	UE_API bool GetCustomIsSceneRoot(bool& IsSceneRoot) const;
 
-private:
+	/***********************************************************************************************
+	* UInterchangeJointNode Deprecation Begin
+	*/
 
-	UE_API bool GetGlobalTransformInternal(const UE::Interchange::FAttributeKey LocalTransformKey
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
+	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::GetBindPoseLocalTransform")
+	UE_API bool GetCustomBindPoseLocalTransform(FTransform& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
+	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::SetBindPoseLocalTransform")
+	UE_API bool SetCustomBindPoseLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
+	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::GetBindPoseGlobalTransform")
+	UE_API bool GetCustomBindPoseGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache = false) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
+	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::GetTimeZeroLocalTransform")
+	UE_API bool GetCustomTimeZeroLocalTransform(FTransform& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
+	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::SetTimeZeroLocalTransform")
+	UE_API bool SetCustomTimeZeroLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache = true);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
+	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::GetTimeZeroGlobalTransform")
+	UE_API bool GetCustomTimeZeroGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache = false) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
+	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::SetMeshUIDToGlobalBindPoseReferenceMap")
+	UE_API void SetGlobalBindPoseReferenceForMeshUIDs(const TMap<FString, FMatrix>& GlobalBindPoseReferenceForMeshUIDs);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
+	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::GetGlobalBindPoseReferenceFromMeshUID")
+	UE_API bool GetGlobalBindPoseReferenceForMeshUID(const FString& MeshUID, FMatrix& GlobalBindPoseReference) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
+	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::SetHasInvalidBindPose")
+	UE_API bool SetCustomHasBindPose(const bool& bHasBindPose);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
+	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::SetHasInvalidBindPose")
+	UE_API bool GetCustomHasBindPose(bool& bHasBindPose) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
+	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::SetGlobalMatrixForT0Rebinding")
+	UE_API bool SetCustomGlobalMatrixForT0Rebinding(const FMatrix& AttributeValue);
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
+	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::GetGlobalMatrixForT0Rebinding")
+	UE_API bool GetCustomGlobalMatrixForT0Rebinding(FMatrix& AttributeValue) const;
+
+	/*
+	* UInterchangeJointNode Deprecation End
+	***********************************************************************************************/
+
+protected:
+	UE_API bool GetGlobalTransformWithOffsetInternal(const UE::Interchange::FAttributeKey LocalTransformKey
 		, const UInterchangeBaseNodeContainer* BaseNodeContainer
 		, const FTransform& GlobalOffsetTransform
 		, FTransform& OutAttributeValue) const;
 
-	/* #interchange_joint_rework Temporary functionality until Joint specialization refactor */
-	UE_API TOptional<FTransform>& GetTransformCacheInternal(const UE::Interchange::FAttributeKey LocalTransformKey) const;
-
 	UE_API void ResetGlobalTransformCacheInternal(const UInterchangeBaseNodeContainer* BaseNodeContainer, const UE::Interchange::FAttributeKey LocalTransformKey) const;
 
+private:
+	UE_API bool GetGlobalTransformInternal(const UE::Interchange::FAttributeKey LocalTransformKey
+		, const UInterchangeBaseNodeContainer* BaseNodeContainer
+		, FTransform& OutAttributeValue) const;
+
 	//Scene node default local transforms.
-	const UE::Interchange::FAttributeKey Macro_CustomLocalTransformKey = UE::Interchange::FAttributeKey(TEXT("LocalTransform"));
-
-	//Scene node Local bind pose transforms (the specialize type should be set to joint)
-	const UE::Interchange::FAttributeKey Macro_CustomBindPoseLocalTransformKey = UE::Interchange::FAttributeKey(TEXT("BindPoseLocalTransform"));
-
-	//Scene node local transforms at time zero. This attribute is important for rigid mesh import or if the translator did not fill the bind pose.
-	const UE::Interchange::FAttributeKey Macro_CustomTimeZeroLocalTransformKey = UE::Interchange::FAttributeKey(TEXT("TimeZeroLocalTransform"));
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(LocalTransform);
 
 	//A scene node can have a transform apply to the mesh it reference.
-	const UE::Interchange::FAttributeKey Macro_CustomGeometricTransformKey = UE::Interchange::FAttributeKey(TEXT("GeometricTransform"));
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(GeometricTransform);
 
 	//A scene node can have a pivot transform apply to the mesh it reference (use this pivot only if you are not baking the vertices of the mesh).
-	const UE::Interchange::FAttributeKey Macro_CustomPivotNodeTransformKey = UE::Interchange::FAttributeKey(TEXT("PivotNodeTransform"));
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(PivotNodeTransform);
 
 	//A scene node can be invisible, but still be imported. We have two of these to match how you can separately animate actor and component visibility
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ComponentVisibility);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ActorVisibility);
 
 	//A scene node can reference an asset. Asset can be Mesh, Light, camera...
-	const UE::Interchange::FAttributeKey Macro_CustomAssetInstanceUidKey = UE::Interchange::FAttributeKey(TEXT("AssetInstanceUid"));
-
-	//Tracks if Scene Node Has Bind Pose.
-	const UE::Interchange::FAttributeKey Macro_CustomHasBindPoseKey = UE::Interchange::FAttributeKey(TEXT("HasBindPose"));
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(AssetInstanceUid);
 
 	//A scene node can represent many special types
 	UE::Interchange::TArrayAttributeHelper<FString> NodeSpecializeTypes;
@@ -374,9 +341,6 @@ private:
 
 	//A scene node can have different MorphTarget curve settings:
 	UE::Interchange::TMapAttributeHelper<FString, float> MorphTargetCurveWeights;
-
-	//BindPose References per Mesh for a JointNode.
-	UE::Interchange::TMapAttributeHelper<FString, FMatrix> MeshToGlobalBindPoseReferences;
 
 	//A scene node can be part of multiple Layers.
 	UE::Interchange::TArrayAttributeHelper<FString> LayerNames;
@@ -391,18 +355,16 @@ private:
 	UE::Interchange::TArrayAttributeHelper<FString> ComponentUids;
 
 	//A scene node can reference an animation asset on top of base asset:
-	const UE::Interchange::FAttributeKey Macro_CustomAnimationAssetUidToPlayKey = UE::Interchange::FAttributeKey(TEXT("AnimationAssetUidToPlay"));
-
-	//Global Transform Matrix specifically used for T0 re-binding.
-	const UE::Interchange::FAttributeKey Macro_CustomGlobalMatrixForT0RebindingKey = UE::Interchange::FAttributeKey(TEXT("GlobalMatrixForT0Rebinding"));
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(AnimationAssetUidToPlay);
 
 	//For storing flag in case SceneNode is a Scene Root Node.
-	const UE::Interchange::FAttributeKey Macro_CustomIsSceneRootKey = UE::Interchange::FAttributeKey(TEXT("IsSceneRoot"));
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(IsSceneRoot);
 
-	//mutable caches for global transforms
-	mutable TOptional<FTransform> CacheGlobalTransform;
-	mutable TOptional<FTransform> CacheBindPoseGlobalTransform;
-	mutable TOptional<FTransform> CacheTimeZeroGlobalTransform;
+protected:
+
+	//Depending on its usage, A SceneNode can be part of multiple spaces (transform, time zero, and bind pose)
+	//We want to be able to cache any global transform calculated for any space
+	mutable TMap<UE::Interchange::FAttributeKey, FTransform> GlobalTransformCache;
 };
 
 #undef UE_API

@@ -19,7 +19,7 @@
 #include "InterchangeManager.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeMeshNode.h"
-#include "InterchangeSceneNode.h"
+#include "InterchangeJointNode.h"
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTranslatorHelper.h"
@@ -232,7 +232,16 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 
 	const UInterchangeSceneNode* ParentSceneNode = Cast< UInterchangeSceneNode >( NodeContainer.GetNode( ParentNodeUid ) );
 
-	UInterchangeSceneNode* InterchangeSceneNode = NewObject< UInterchangeSceneNode >( &NodeContainer );
+	UInterchangeSceneNode* InterchangeSceneNode;
+	if (GltfNode.Type == GLTF::FNode::EType::Joint)
+	{
+		InterchangeSceneNode = NewObject< UInterchangeJointNode >(&NodeContainer);
+	}
+	else
+	{
+		InterchangeSceneNode = NewObject< UInterchangeSceneNode >(&NodeContainer);
+	}
+
 	const FString ParentNodeUIDToUse = (GltfNode.Type == GLTF::FNode::EType::MeshSkinned) ? SceneNodeUid : ParentNodeUid;
 	NodeContainer.SetupNode(InterchangeSceneNode, NodeUid, GltfNode.Name, EInterchangeNodeContainerType::TranslatedScene, ParentNodeUIDToUse);
 	InterchangeSceneNode->SetAssetName(GltfNode.UniqueId);
@@ -287,21 +296,21 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 
 		case GLTF::FNode::EType::Joint:
 		{
-			InterchangeSceneNode->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString());
+			UInterchangeJointNode* JointNode = CastChecked<UInterchangeJointNode>(InterchangeSceneNode);
 
 			if (GltfNode.bHasLocalBindPose)
 			{
-				InterchangeSceneNode->SetCustomBindPoseLocalTransform(&NodeContainer, GltfNode.LocalBindPose);
+				JointNode->SetBindPoseLocalTransform(&NodeContainer, GltfNode.LocalBindPose);
 			}
-			
+
 			if (GltfAsset.Animations.Num() == 0 || !T0Transforms.Contains(GltfNode.Index))
 			{
 				//If no animations present, use Local Transform for T0
-				InterchangeSceneNode->SetCustomTimeZeroLocalTransform(&NodeContainer, GltfNode.Transform);
+				JointNode->SetTimeZeroLocalTransform(&NodeContainer, GltfNode.Transform);
 			}
 			else
 			{
-				InterchangeSceneNode->SetCustomTimeZeroLocalTransform(&NodeContainer, T0Transforms[GltfNode.Index]);
+				JointNode->SetTimeZeroLocalTransform(&NodeContainer, T0Transforms[GltfNode.Index]);
 			}
 			break;
 		}
