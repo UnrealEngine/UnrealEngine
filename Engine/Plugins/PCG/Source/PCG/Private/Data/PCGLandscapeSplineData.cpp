@@ -117,6 +117,9 @@ FTransform UPCGLandscapeSplineData::GetTransformAtDistance(int SegmentIndex, FVe
 	if (ClampedSegmentIndex == SegmentIndex)
 	{
 		GetInterpPointAtDistance(ClampedSegmentIndex, Distance, PointIndex, /*bComputeAlpha=*/true, Alpha);
+
+		// If our RightPoint ends up being on the next segment, clamp it back to the current segment.
+		PointIndex = FMath::Min(PointIndex, InterpPoints.Num() - 2);
 	}
 	else if(ClampedSegmentIndex < SegmentIndex)
 	{
@@ -126,7 +129,7 @@ FTransform UPCGLandscapeSplineData::GetTransformAtDistance(int SegmentIndex, FVe
 
 	check(InterpPoints.IsValidIndex(PointIndex));
 	const FLandscapeSplineInterpPoint& PreviousPoint = InterpPoints[PointIndex];
-	const FLandscapeSplineInterpPoint& CurrentPoint = InterpPoints[FMath::Min(PointIndex + 1, InterpPoints.Num() - 1)]; // If our RightPoint ends up being on the next segment, clamp it back to the current segment.
+	const FLandscapeSplineInterpPoint& CurrentPoint = InterpPoints[PointIndex + 1];
 
 	const FVector XAxis = CurrentPoint.Center - PreviousPoint.Center;
 	const FVector PreviousYAxis = PreviousPoint.Right - PreviousPoint.Center;
