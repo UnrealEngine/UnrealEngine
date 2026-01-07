@@ -437,21 +437,21 @@ bool UE::ShaderCompilerCommon::ValidatePackedResourceCounts(FShaderCompilerOutpu
 		if (EnumHasAnyFlags(PackedResourceCounts.UsageFlags, EShaderResourceUsageFlags::BindlessResources) && PackedResourceCounts.NumSRVs > 0)
 		{
 			const FString Names = GetAllResourcesOfType(EShaderParameterType::SRV);
-			Output.Errors.Add(FString::Printf(TEXT("Shader is mixing bindless resources with non-bindless resources. %d SRV slots were detected: %s"), PackedResourceCounts.NumSRVs, *Names));
+			Output.AddErrorf(TEXT("Shader is mixing bindless resources with non-bindless resources. %d SRV slots were detected: %s"), PackedResourceCounts.NumSRVs, *Names);
 			Output.bSucceeded = false;
 		}
 
 		if (EnumHasAnyFlags(PackedResourceCounts.UsageFlags, EShaderResourceUsageFlags::BindlessResources) && PackedResourceCounts.NumUAVs > 0)
 		{
 			const FString Names = GetAllResourcesOfType(EShaderParameterType::UAV);
-			Output.Errors.Add(FString::Printf(TEXT("Shader is mixing bindless resources with non-bindless resources. %d UAV slots were detected: %s"), PackedResourceCounts.NumUAVs, *Names));
+			Output.AddErrorf(TEXT("Shader is mixing bindless resources with non-bindless resources. %d UAV slots were detected: %s"), PackedResourceCounts.NumUAVs, *Names);
 			Output.bSucceeded = false;
 		}
 
 		if (EnumHasAnyFlags(PackedResourceCounts.UsageFlags, EShaderResourceUsageFlags::BindlessSamplers) && PackedResourceCounts.NumSamplers > 0)
 		{
 			const FString Names = GetAllResourcesOfType(EShaderParameterType::Sampler);
-			Output.Errors.Add(FString::Printf(TEXT("Shader is mixing bindless samplers with non-bindless samplers. %d sampler slots were detected: %s"), PackedResourceCounts.NumSamplers, *Names));
+			Output.AddErrorf(TEXT("Shader is mixing bindless samplers with non-bindless samplers. %d sampler slots were detected: %s"), PackedResourceCounts.NumSamplers, *Names);
 			Output.bSucceeded = false;
 		}
 	}
@@ -621,15 +621,12 @@ void HandleReflectedUniformBufferConstantBufferMember(
 	if (EnumHasAnyFlags(Reason, EUniformBufferMemberReflectionReason::MaterialUBBindError))
 	{
 #define SVARG(N) N.Len(), N.GetData()
-		FString ErrorMessage = FString::Printf(TEXT("%s: Unauthorized to use %.*s from %.*s at frequency %s"), 
-			*Input.GenerateShaderName(), 
+		Output.AddErrorf(TEXT("%s: Unauthorized to use %.*s from %.*s at frequency %s"),
+			*Input.GenerateShaderName(),
 			SVARG(InMemberName),
 			SVARG(UniformBufferName),
 			GetShaderFrequencyString(Output.Target.GetFrequency()));
 #undef SVARG
-
-		FShaderCompilerError Error(MoveTemp(ErrorMessage));
-		Output.Errors.Add(Error);
 		Output.bSucceeded = false;
 	}
 

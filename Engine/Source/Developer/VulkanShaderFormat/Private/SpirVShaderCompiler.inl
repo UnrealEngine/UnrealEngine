@@ -424,7 +424,7 @@ static void BuildShaderOutput(
 		FShaderCompilerResourceTable CompilerSRT;
 		if (!BuildResourceTableMapping(ShaderInput.Environment.ResourceTableMap, ShaderInput.Environment.UniformBufferMap, UsedUniformBufferSlots, ShaderOutput.ParameterMap, CompilerSRT))
 		{
-			ShaderOutput.Errors.Add(TEXT("Internal error on BuildResourceTableMapping."));
+			ShaderOutput.AddErrorf(TEXT("Internal error on BuildResourceTableMapping."));
 			return;
 		}
 		UE::ShaderCompilerCommon::BuildShaderResourceTable(CompilerSRT, SerializedOutput.ShaderResourceTable);
@@ -942,7 +942,7 @@ static bool BuildShaderOutputFromSpirv(
 		const char* OptArgs[] = { "--strip-reflect", "-O"};
 		if (!CompilerContext.OptimizeSpirv(SerializedOutput.Spirv.Data, OptArgs, UE_ARRAY_COUNT(OptArgs)))
 		{
-			Output.Errors.Add(TEXT("Failed to strip debug instructions from SPIR-V module"));
+			Output.AddErrorf(TEXT("Failed to strip debug instructions from SPIR-V module"));
 			return false;
 		}
 	}
@@ -958,7 +958,7 @@ static bool BuildShaderOutputFromSpirv(
 		};
 		if (!CompilerContext.OptimizeSpirv(SerializedOutput.Spirv.Data, OptArgs, UE_ARRAY_COUNT(OptArgs)))
 		{
-			Output.Errors.Add(TEXT("Failed to apply driver patches for Android"));
+			Output.AddErrorf(TEXT("Failed to apply driver patches for Android"));
 			return false;
 		}
 	}

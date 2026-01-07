@@ -1941,7 +1941,7 @@ public:
 		// then we could potentially merge these here instead, but that _seems_ unlikely to be the case in practice.
 		if (Job.Output.UsedAttributes != Job.SecondaryOutput->UsedAttributes)
 		{
-			Job.Output.Errors.Add(FShaderCompilerError(TEXT("Mismatch in UsedAttributes between primary and secondary compilation; these must match since later stages may not have a secondary compile and so require both versions of the earlier stage to output the same set of attributes.")));
+			Job.Output.AddErrorf(TEXT("Mismatch in UsedAttributes between primary and secondary compilation; these must match since later stages may not have a secondary compile and so require both versions of the earlier stage to output the same set of attributes."));
 			return false;
 		}
 		return true;
@@ -2066,10 +2066,10 @@ bool PreprocessShader(FShaderCommonCompileJob* Job)
 			else
 			{
 				// skip subsequent stage preprocessing if a prior stage failed to avoid unnecessary work, but log an error to indicate this
-				FString Error = FString::Printf(
+				StageJob->Output.AddErrorf(
 					TEXT("Preprocessing %s stage skipped due to earlier stage preprocessing failure."),
-					GetShaderFrequencyString(StageJob->Input.Target.GetFrequency()));
-				StageJob->Output.Errors.Add(FShaderCompilerError(MoveTemp(Error)));
+					GetShaderFrequencyString(StageJob->Input.Target.GetFrequency())
+				);
 			}
 		}
 		return !bAnyFailed;
@@ -2107,12 +2107,11 @@ void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCom
 	FInternalShaderCompilerFunctions::CompileShaderInternal(Compiler, Job, WorkingDirectory, ExceptionMsg, ExceptionCallstack, CompileCount);
 	if (!Job.Output.bSucceeded && (!ExceptionMsg.IsEmpty() || !ExceptionCallstack.IsEmpty()))
 	{
-		FShaderCompilerError Error;
-		Error.StrippedErrorMessage = FString::Printf(
-			TEXT("Exception encountered in platform compiler: %s\nException Callstack:\n%s"), 
-			*ExceptionMsg, 
-			*ExceptionCallstack);
-		Job.Output.Errors.Add(Error);
+		Job.Output.AddErrorf(
+			TEXT("Exception encountered in platform compiler: %s\nException Callstack:\n%s"),
+			*ExceptionMsg,
+			*ExceptionCallstack
+		);
 	}
 
 	Job.bSucceeded = Job.Output.bSucceeded;

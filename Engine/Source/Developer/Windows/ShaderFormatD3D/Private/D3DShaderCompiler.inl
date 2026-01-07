@@ -214,12 +214,12 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 				}
 				else
 				{
-					FString ErrorMessage = FString::Printf(
+					Output.AddErrorf(
 						TEXT("Error: %s is expected to always be in the API slot %d, but is actually in slot %d."),
 						FShaderParametersMetadata::kRootUniformBufferBindingName,
 						FShaderParametersMetadata::kRootCBufferBindingIndex,
-						CBIndex);
-					Output.Errors.Add(FShaderCompilerError(*ErrorMessage));
+						CBIndex
+					);
 					Output.bSucceeded = false;
 				}
 			}
@@ -708,10 +708,9 @@ bool RemoveUnusedInterpolators(
 						if (Output.UsedAttributes.Num() > CompileData.ShaderInputs.Num())
 						{
 							UE_LOG(LogD3DShaderCompiler, Warning, TEXT("Second pass had more used attributes (%d) than first pass (%d)"), Output.UsedAttributes.Num(), CompileData.ShaderInputs.Num());
-							FShaderCompilerError NewError;
-							NewError.StrippedErrorMessage = FString::Printf(TEXT("Second pass had more used attributes (%d) than first pass (%d)"), Output.UsedAttributes.Num(), CompileData.ShaderInputs.Num());
+							FShaderCompilerError NewError(FString::Printf(TEXT("Second pass had more used attributes (%d) than first pass (%d)"), Output.UsedAttributes.Num(), CompileData.ShaderInputs.Num()));
 							Output = OriginalOutput;
-							Output.Errors.Add(NewError);
+							Output.Errors.Emplace(MoveTemp(NewError));
 							break;
 						}
 
@@ -722,13 +721,12 @@ bool RemoveUnusedInterpolators(
 								Attempt + 1,
 								Output.UsedAttributes.Num(),
 								CompileData.ShaderInputs.Num());
-							FShaderCompilerError NewError;
-							NewError.StrippedErrorMessage = FString::Printf(TEXT("Unable to determine unused inputs after %d attempts (last number of used attributes: %d, previous step:%d)!"),
+							FShaderCompilerError NewError(FString::Printf(TEXT("Unable to determine unused inputs after %d attempts (last number of used attributes: %d, previous step:%d)!"),
 								Attempt + 1,
 								Output.UsedAttributes.Num(),
-								CompileData.ShaderInputs.Num());
+								CompileData.ShaderInputs.Num()));
 							Output = OriginalOutput;
-							Output.Errors.Add(NewError);
+							Output.Errors.Emplace(MoveTemp(NewError));
 							break;
 						}
 

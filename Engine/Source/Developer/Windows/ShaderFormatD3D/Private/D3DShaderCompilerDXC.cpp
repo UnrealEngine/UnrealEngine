@@ -1110,7 +1110,7 @@ bool CompileAndProcessD3DShaderDXC(
 						}
 					}
 
-					Output.Errors.Add(MoveTemp(ErrorString));
+					Output.Errors.Emplace(MoveTemp(ErrorString));
 					Output.bSucceeded = false;
 				}
 			}
@@ -1302,7 +1302,7 @@ bool CompileAndProcessD3DShaderDXC(
 			const bool bKnownError = ErrorMsg[0] != TEXT('\0');
 
 			FString ErrorString = FString::Printf(TEXT("D3DCompileToDxil failed. Error code: %s (0x%08X)."), bKnownError ? ErrorMsg : TEXT("Unknown error"), (int)D3DCompileToDxilResult);
-			Output.Errors.Add(MoveTemp(ErrorString));
+			Output.Errors.Emplace(MoveTemp(ErrorString));
 		}
 	}
 

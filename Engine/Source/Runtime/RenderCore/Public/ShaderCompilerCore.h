@@ -418,11 +418,7 @@ struct FShaderCompilerInput
 struct FShaderCompilerError
 {
 	FShaderCompilerError(const TCHAR* InStrippedErrorMessage = TEXT(""))
-		: ErrorVirtualFilePath(TEXT(""))
-		, ErrorLineString(TEXT(""))
-		, StrippedErrorMessage(InStrippedErrorMessage)
-		, HighlightedLine(TEXT(""))
-		, HighlightedLineMarker(TEXT(""))
+		: StrippedErrorMessage(InStrippedErrorMessage)
 	{}
 
 	FShaderCompilerError(const TCHAR* InVirtualFilePath, const TCHAR* InLineString, const TCHAR* InStrippedErrorMessage)
@@ -434,17 +430,11 @@ struct FShaderCompilerError
 	{}
 
 	FShaderCompilerError(FString&& InStrippedErrorMessage)
-		: ErrorVirtualFilePath(TEXT(""))
-		, ErrorLineString(TEXT(""))
-		, StrippedErrorMessage(MoveTemp(InStrippedErrorMessage))
-		, HighlightedLine(TEXT(""))
-		, HighlightedLineMarker(TEXT(""))
+		: StrippedErrorMessage(MoveTemp(InStrippedErrorMessage))
 	{}
 
 	FShaderCompilerError(FString&& InStrippedErrorMessage, FString&& InHighlightedLine, FString&& InHighlightedLineMarker)
-		: ErrorVirtualFilePath(TEXT(""))
-		, ErrorLineString(TEXT(""))
-		, StrippedErrorMessage(MoveTemp(InStrippedErrorMessage))
+		: StrippedErrorMessage(MoveTemp(InStrippedErrorMessage))
 		, HighlightedLine(MoveTemp(InHighlightedLine))
 		, HighlightedLineMarker(MoveTemp(InHighlightedLineMarker))
 	{}
@@ -557,6 +547,12 @@ struct FShaderCompilerOutput
 
 	/** Add optional diagnostic data in ShaderCode to perform assert translation at runtime*/
 	RENDERCORE_API void SerializeShaderDiagnosticData();
+
+	template<typename... Types>
+	void AddErrorf(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args)
+	{
+		Errors.Emplace(FString::Printf(Fmt, Args...));
+	}
 
 	template<typename TValue>
 	void AddStatistic(const TCHAR* Name, TValue Value, FGenericShaderStat::EFlags Flags = FGenericShaderStat::EFlags::None, FName TagName = NAME_None)

@@ -735,8 +735,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		IRRootSignature* RootSignature = IRRootSignatureCreateFromDescriptor(&RootSignatureDesc, &RootSignatureCreationError);
 		if (RootSignature == nullptr || RootSignatureCreationError != nullptr)
 		{
-			FShaderCompilerError Error(FString::Printf(TEXT("Error: MetalShaderConverter failed to create a root signature for '%s' (%s)!"), *Input.EntryPointName, ANSI_TO_TCHAR((const char *)IRErrorGetPayload(RootSignatureCreationError))));
-			Output.Errors.Add(Error);
+			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to create a root signature for '%s' (%s)!"), *Input.EntryPointName, ANSI_TO_TCHAR((const char*)IRErrorGetPayload(RootSignatureCreationError)));
 			Output.bSucceeded = false;
 			
 			return;
@@ -771,8 +770,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		IRObject* AirBytecode = IRCompilerAllocCompileAndLink(CompilerInstance, nullptr, DXILBytecode, &CompileError);
 		if (!AirBytecode || CompileError != nullptr)
 		{
-			FShaderCompilerError Error(FString::Printf(TEXT("Error: MetalShaderConverter failed to produce air bytecode for '%s' (%s)!"), *Input.EntryPointName, ANSI_TO_TCHAR((const char *)IRErrorGetPayload(CompileError))));
-			Output.Errors.Add(Error);
+			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to produce air bytecode for '%s' (%s)!"), *Input.EntryPointName, ANSI_TO_TCHAR((const char*)IRErrorGetPayload(CompileError)));
 			Output.bSucceeded = false;
 			
 			return;
@@ -868,8 +866,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		IRMetalLibBinary* GeneratedMetalLib = IRMetalLibBinaryCreate();
 		if (!IRObjectGetMetalLibBinary(AirBytecode, ShaderStage, GeneratedMetalLib))
 		{
-			FShaderCompilerError Error(FString::Printf(TEXT("Error: MetalShaderConverter failed to produce a metallib for '%s'!"), *Input.EntryPointName));
-			Output.Errors.Add(Error);
+			Output.AddErrorf(TEXT("Error: MetalShaderConverter failed to produce a metallib for '%s'!"), *Input.EntryPointName);
 			Output.bSucceeded = false;
 			
 			return;
