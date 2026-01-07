@@ -924,10 +924,11 @@ private:
 	// package. To understand these functions simply read CreateUniversalPlaceholders
 	void CreateUniversalPlaceholders();
 	void TryCreateImportedPackage(FObjectImport& Import);
+	void CreatePlaceholderImport(FObjectImport& Import);
 	void TryCreatePlaceholderClassExport(const FObjectExport& Export);
 	void TryCreateImportedClassForExport(const FObjectExport& Export);
 	void TryCreateImportedClassesForImports();
-	UClass* ForceCreatePlaceholderClassImport(int32 ImportIndex, UClass* SuperClassOverride = nullptr);
+	UClass* ForceCreatePlaceholderClassImport(FObjectImport& Import, UClass* SuperClassOverride = nullptr);
 	
 	// FArchive bounds implementation - needed for high placeholder environments but
 	// likely useful everywhere that can afford them:
