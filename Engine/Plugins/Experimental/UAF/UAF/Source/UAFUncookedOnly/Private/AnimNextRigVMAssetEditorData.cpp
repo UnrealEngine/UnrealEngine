@@ -344,8 +344,7 @@ void UAnimNextRigVMAssetEditorData::PostDuplicate(bool bDuplicateForPIE)
 {
 	Super::PostDuplicate(bDuplicateForPIE);
 
-	ReconstructAllNodes();
-	RecompileVM();
+	HandlePackageDone();
 }
 
 void UAnimNextRigVMAssetEditorData::HandlePackageDone(const FEndLoadPackageContext& Context)
