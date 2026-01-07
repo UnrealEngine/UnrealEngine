@@ -926,11 +926,11 @@ bool FOpenXRHMDModule::TryCreateInstance(XrInstanceCreateInfo& Info)
 		// Read the ini.  This code can run so early that we cannot use a default object to load this more easily.
 		// Note the settings are true by default, so if we don't find a setting we use true.
 		bool bFoundValue = false;
-		if (GConfig->GetBool(TEXT("/Script/OpenXRHMD.OpenXRHMDSettings"), TEXT("bIsOpenXR1_1Enabled"), bFoundValue, GGameIni))
+		if (GConfig->GetBool(TEXT("/Script/OpenXRHMD.OpenXRHMDSettings"), TEXT("bIsOpenXR1_1Enabled"), bFoundValue, GEngineIni))
 		{
 			bIsOpenXR1_1Enabled = bFoundValue;
 		}
-		if (GConfig->GetBool(TEXT("/Script/OpenXRHMD.OpenXRHMDSettings"), TEXT("bIsOpenXR1_0Enabled"), bFoundValue, GGameIni))
+		if (GConfig->GetBool(TEXT("/Script/OpenXRHMD.OpenXRHMDSettings"), TEXT("bIsOpenXR1_0Enabled"), bFoundValue, GEngineIni))
 		{
 			bIsOpenXR1_0Enabled = bFoundValue;
 		}
