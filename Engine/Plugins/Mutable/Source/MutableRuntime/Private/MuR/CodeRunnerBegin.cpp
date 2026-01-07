@@ -995,7 +995,7 @@ namespace UE::Mutable::Private
 						{
 							PushOp(FScheduledOpInline(Item, 1));
 							PushOp(FScheduledOpInline(Args.Instance, Item));
-							PushOp(FScheduledOpInline(Args.Material, Item));
+							PushOp(FScheduledOpInline(Args.Material, Item, false));
 
 							break;
 						}
@@ -1361,7 +1361,7 @@ namespace UE::Mutable::Private
 						{
 							PushOp(FScheduledOpInline(Item, 1));
 							PushOp(FScheduledOpInline(Args.Instance, Item));
-							PushOp(FScheduledOpInline(Args.ExtensionData, Item, false));
+							PushOp(FScheduledOpInline(Args.ExtensionData, Item));
 
 							break;
 						}
@@ -1750,7 +1750,7 @@ namespace UE::Mutable::Private
 				
 			case EOpType::ED_CONSTANT:
 				{
-					check(!Item.bEvaluate);
+					check(Item.bEvaluate);
 
 					OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
 

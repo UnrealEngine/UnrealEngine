@@ -65,7 +65,10 @@ namespace UE::Mutable::Private
 	{
 		if (!linkedAddress)
 		{
-			linkedAddress = A->linkedAddress;
+			if (A)
+			{
+				linkedAddress = A->linkedAddress;
+			}
 		}
 	}
 }
