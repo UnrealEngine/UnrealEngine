@@ -36,7 +36,8 @@ namespace UE::Dataflow::Editor
 		void AddColorModeRow(IDetailCategoryBuilder& EditModeCategory) const;
 		void AddColorRampRow(IDetailCategoryBuilder& EditModeCategory) const;
 		TSharedRef<SWidget> BuildColorRampMenu() const;
-		
+		void AddValuesDisplayRows(IDetailCategoryBuilder& EditModeCategory) const;
+
 		void AddBrushUI(IDetailLayoutBuilder& DetailBuilder) const;
 		void AddBrushModeRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushFalloffModeRow(IDetailCategoryBuilder& BrushCategory) const;

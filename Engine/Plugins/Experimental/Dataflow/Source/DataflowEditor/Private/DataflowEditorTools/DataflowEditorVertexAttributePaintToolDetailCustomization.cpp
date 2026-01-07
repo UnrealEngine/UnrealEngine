@@ -444,6 +444,92 @@ namespace UE::Dataflow::Editor
 		}
 	}
 
+	void FVertexAttributePaintToolDetailCustomization::AddValuesDisplayRows(IDetailCategoryBuilder& MeshDisplayCategory) const
+	{
+		MeshDisplayCategory.AddCustomRow(LOCTEXT("ValuesDisplay_ShowValues_Row", "Values Display - Show Values"), false)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("ValuesDisplay_ShowValues_Label", "Show Values"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("ValuesDisplay_ShowValues_Tooltip", "When enable, display the values on each vertex using Min/Max remapping "))
+			]
+			.ValueContent()
+			[
+				SNew(SCheckBox)
+					.IsChecked_Lambda([ToolProperties = ToolProperties]()
+						{
+							const bool bIsChecked = (ToolProperties.IsValid() && ToolProperties->DisplayProperties.bShowValues);
+							return bIsChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						})
+					.OnCheckStateChanged_Lambda([ToolProperties = ToolProperties](ECheckBoxState InCheckBoxState)
+						{
+							if (ToolProperties.IsValid())
+							{
+								ToolProperties->DisplayProperties.bShowValues = (InCheckBoxState == ECheckBoxState::Checked);
+							}
+						})
+			];
+
+		MeshDisplayCategory.AddCustomRow(LOCTEXT("ValuesDisplay_MinValue_Row", "Values Display - Min Value"), false)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("ValuesDisplay_MinValue_Label", "Min Value"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("ValuesDisplay_MinValue_Tooltip", "Minimum value mapping to the zero value of the painted map"))
+			]
+			.ValueContent()
+			[
+				SNew(SNumericEntryBox<float>)
+					.IsEnabled_Lambda([ToolProperties = ToolProperties]()
+						{
+							return (ToolProperties.IsValid() && ToolProperties->DisplayProperties.bShowValues);
+						})
+					.Value_Lambda([ToolProperties = ToolProperties]()
+						{
+							const float MinValue = ToolProperties.IsValid() ? ToolProperties->DisplayProperties.MinValue : 0;
+							return MinValue;
+						})
+					.OnValueChanged_Lambda([ToolProperties = ToolProperties](float Value)
+						{
+							if (ToolProperties.IsValid())
+							{
+								ToolProperties->DisplayProperties.MinValue = Value;
+							}
+						})
+			];
+
+		MeshDisplayCategory.AddCustomRow(LOCTEXT("ValuesDisplay_MaxValue_Row", "Values Display - Max Value"), false)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("ValuesDisplay_MaxValue_Label", "Max Value"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("ValuesDisplay_MaxValue_Tooltip", "Maximum value mapping to the one value of the painted map"))
+			]
+			.ValueContent()
+			[
+				SNew(SNumericEntryBox<float>)
+					.IsEnabled_Lambda([ToolProperties = ToolProperties]()
+						{
+							return (ToolProperties.IsValid() && ToolProperties->DisplayProperties.bShowValues);
+						})
+					.Value_Lambda([ToolProperties = ToolProperties]()
+						{
+							const float MaxValue = ToolProperties.IsValid() ? ToolProperties->DisplayProperties.MaxValue : 0;
+							return MaxValue;
+						})
+					.OnValueChanged_Lambda([ToolProperties = ToolProperties](float Value)
+						{
+							if (ToolProperties.IsValid())
+							{
+								ToolProperties->DisplayProperties.MaxValue = Value;
+							}
+						})
+			];
+	}
+
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void FVertexAttributePaintToolDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
@@ -476,7 +562,7 @@ namespace UE::Dataflow::Editor
 			}
 		}
 
-		// MeQuery category
+		// Value Query category
 		IDetailCategoryBuilder& QueryCategory = DetailBuilder.EditCategory("Query", FText::GetEmpty(), ECategoryPriority::Important);
 		QueryCategory.InitiallyCollapsed(false);
 		{
@@ -500,6 +586,8 @@ namespace UE::Dataflow::Editor
 			AddColorModeRow(MeshDisplayCategory);
 
 			AddColorRampRow(MeshDisplayCategory);
+
+			AddValuesDisplayRows(MeshDisplayCategory);
 		}
 
 		// Hide all customized properties 

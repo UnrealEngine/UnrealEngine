@@ -2120,6 +2120,76 @@ void UDataflowEditorVertexAttributePaintTool::DrawHUD(FCanvas* Canvas, IToolsCon
 			Canvas->DrawItem(TextItem);
 		}
 	}
+
+	if (ToolProperties && ToolProperties->DisplayProperties.bShowValues)
+	{
+		if (Canvas && RenderAPI)
+		{
+			if (const FDynamicMesh3* Mesh = GetSculptMesh())
+			{
+				FViewCameraState StateOut;
+				GetToolManager()->GetContextQueriesAPI()->GetCurrentViewState(StateOut);
+				const FTransform3d LocalToWorld = UE::ToolTarget::GetLocalToWorldTransform(Target);
+				const FVector3d LocalEyePosition(LocalToWorld.InverseTransformPosition(StateOut.Position));
+
+				auto IsVertexVisible =
+					[&LocalEyePosition, &Octree = Octree](const FDynamicMesh3& Mesh, const int32 VtxIndex)
+					{
+						UE::Geometry::FVertexInfo VertexInfo;
+						Mesh.GetVertex(VtxIndex, VertexInfo, true, false, false);
+						const FVector3d Centroid = VertexInfo.Position;
+						const FVector3d FaceNormal = FVector3d(VertexInfo.Normal);
+						const FVector3d CameraToVertexNormal = UE::Geometry::Normalized(Centroid - LocalEyePosition);
+						if (!FaceNormal.IsZero() && FaceNormal.Dot(CameraToVertexNormal) > 0)
+						{
+							return false;
+						}
+						const FVector RayDirection = CameraToVertexNormal;
+						const FVector RayOrigin = LocalEyePosition;
+						const double MaxDistance = (LocalEyePosition - Centroid).Size() - UE_SMALL_NUMBER;
+						const int32 HitTID = Octree.FindNearestHitObject(FRay3d(RayOrigin, RayDirection), MaxDistance);
+						if (HitTID != IndexConstants::InvalidID && Mesh.IsTriangle(HitTID))
+						{
+							return false;
+						}
+						return true;
+					};
+
+				FNumberFormattingOptions NumberFormattingOptions;
+				NumberFormattingOptions.AlwaysSign = false;
+				NumberFormattingOptions.UseGrouping = false;
+				NumberFormattingOptions.RoundingMode = ERoundingMode::HalfFromZero;
+				NumberFormattingOptions.MinimumIntegralDigits = 1;
+				NumberFormattingOptions.MaximumIntegralDigits = 6;
+				NumberFormattingOptions.MinimumFractionalDigits = 2;
+				NumberFormattingOptions.MaximumFractionalDigits = 2;
+
+				const float MinValue = ToolProperties->DisplayProperties.MinValue;
+				const float MaxValue = ToolProperties->DisplayProperties.MaxValue;
+				const float ValueRange = MaxValue - MinValue;
+
+				for (int32 VertexID : Mesh->VertexIndicesItr())
+				{
+					if (IsVertexVisible(*Mesh, VertexID))
+					{
+						const float NormalizedValue = VertexData.GetValue(VertexID);
+						const float RemappedValue = MinValue + NormalizedValue * ValueRange;
+						const FText ValueText = FText::AsNumber(RemappedValue, &NumberFormattingOptions);
+
+						const FVector3d VtxPosition = Mesh->GetVertex(VertexID);
+						const FVector4 ScreenBrushPos = RenderAPI->GetSceneView()->WorldToScreen(VtxPosition);
+						FVector2D ScreenBrushPos2D = FVector2D(ScreenBrushPos.X, ScreenBrushPos.Y);
+						RenderAPI->GetSceneView()->ScreenToPixel(ScreenBrushPos, ScreenBrushPos2D);
+
+						FCanvasTextItem TextItem(ScreenBrushPos2D, ValueText, GEngine->GetLargeFont(), FLinearColor::White);
+						TextItem.EnableShadow(FLinearColor::Black);
+						TextItem.bCentreX = true;
+						Canvas->DrawItem(TextItem);
+					}
+				}
+			}
+		}
+	}
 }
 
 void UDataflowEditorVertexAttributePaintTool::Render(IToolsContextRenderAPI* RenderAPI)

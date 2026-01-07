@@ -199,6 +199,15 @@ struct FDataflowEditorVertexAttributePaintToolDisplayProperties
 	// Used by UI customization 
 	FLinearColorRamp GreyScaleColorRamp;
 	FLinearColorRamp WhiteColorRamp;
+
+	UPROPERTY()
+	bool bShowValues = false;
+
+	UPROPERTY()
+	float MinValue = 0;
+
+	UPROPERTY()
+	float MaxValue = 100;
 };
 
 USTRUCT()
