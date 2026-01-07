@@ -7,6 +7,10 @@
 #include "RHI.h"
 #include "Templates/Function.h"
 
+#ifndef XRTHREADUTILS_SUPPRESS_DEPRECATION
+UE_DEPRECATED_HEADER(5.8, "XRThreadUtils.h has been deprecated and will be removed in a future engine version.")
+#endif
+
 class FRHICommandListImmediate;
 
 /**

@@ -3,7 +3,6 @@
 #include "OXRVisionOS_Swapchain.h"
 #include "OpenXRCore.h"
 #include "OpenXRPlatformRHI.h"
-#include "XRThreadUtils.h"
 #include "OpenXRHMD_Swapchain.h"
 #include "OXRVisionOS_openxr_platform.h"
 #include "OXRVisionOSPlatformRHI.h"

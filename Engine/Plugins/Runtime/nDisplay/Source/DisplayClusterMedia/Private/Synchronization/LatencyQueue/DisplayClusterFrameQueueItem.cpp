@@ -23,7 +23,7 @@ FDisplayClusterFrameQueueItem::FDisplayClusterFrameQueueItem(const FDisplayClust
 		FDisplayClusterFrameQueueItemView& NewItem = this->Views.Emplace(View.Key, View.Value);
 		if (View.Value.Texture.IsValid())
 		{
-			FRHICommandListImmediate& RHICmdList = GetImmediateCommandList_ForRenderCommand();
+			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 			NewItem.Texture = CreateTexture(RHICmdList, View.Value.Texture);
 			TransitionAndCopyTexture(RHICmdList, View.Value.Texture.GetReference(), NewItem.Texture, FRHICopyTextureInfo());
 		}

@@ -2,7 +2,6 @@
 
 #include "XRSwapChain.h"
 #include "RenderingThread.h"
-#include "XRThreadUtils.h"
 #include "CoreGlobals.h"
 
 #ifdef _DEBUG
@@ -10,18 +9,6 @@
 #include "HAL/RunnableThread.h"
 #include "RHI.h"
 #endif // _DEBUG
-
-//-------------------------------------------------------------------------------------------------
-// FTextureSetProxy
-//-------------------------------------------------------------------------------------------------
-
-
-FORCEINLINE void CheckInRenderThread()
-{
-#if DO_CHECK
-	check(IsInRenderingThread());
-#endif
-}
 
 bool InRHIOrValidThread()
 {
@@ -36,7 +23,7 @@ bool InRHIOrValidThread()
 
 			if (IsInActualRenderingThread())
 			{
-				return GetImmediateCommandList_ForRenderCommand().Bypass();
+				return FRHICommandListImmediate::Get().Bypass();
 			}
 
 			return false;

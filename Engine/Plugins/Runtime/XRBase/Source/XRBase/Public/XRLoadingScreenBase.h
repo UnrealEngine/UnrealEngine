@@ -4,7 +4,6 @@
 
 #include "IXRLoadingScreen.h"
 #include "TickableObjectRenderThread.h"
-#include "XRThreadUtils.h"
 #include "IXRTrackingSystem.h"
 #include "Tickable.h"
 

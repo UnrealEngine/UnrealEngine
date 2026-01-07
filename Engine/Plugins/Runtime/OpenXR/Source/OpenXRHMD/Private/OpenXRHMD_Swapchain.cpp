@@ -2,7 +2,6 @@
 
 #include "OpenXRHMD_Swapchain.h"
 #include "OpenXRCore.h"
-#include "XRThreadUtils.h"
 #include "Epic_openxr.h"
 
 static TAutoConsoleVariable<int32> CVarOpenXRSwapchainRetryCount(

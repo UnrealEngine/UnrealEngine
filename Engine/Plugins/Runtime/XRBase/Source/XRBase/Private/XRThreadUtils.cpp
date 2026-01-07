@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#define XRTHREADUTILS_SUPPRESS_DEPRECATION 1
 #include "XRThreadUtils.h"
+#undef XRTHREADUTILS_SUPPRESS_DEPRECATION
+
 #include "RenderingThread.h"
 #include "RHICommandList.h"
 
-void ExecuteOnRenderThread_DoNotWait(const TFunction<void()>& Function)
+XRBASE_API void ExecuteOnRenderThread_DoNotWait(const TFunction<void()>& Function)
 {
 	check(IsInGameThread());
 
@@ -14,7 +17,7 @@ void ExecuteOnRenderThread_DoNotWait(const TFunction<void()>& Function)
 	});
 }
 
-void ExecuteOnRenderThread_DoNotWait(const TFunction<void(FRHICommandListImmediate&)>& Function)
+XRBASE_API void ExecuteOnRenderThread_DoNotWait(const TFunction<void(FRHICommandListImmediate&)>& Function)
 {
 	check(IsInGameThread());
 
@@ -24,7 +27,7 @@ void ExecuteOnRenderThread_DoNotWait(const TFunction<void(FRHICommandListImmedia
 	});
 }
 
-void ExecuteOnRenderThread(const TFunctionRef<void()>& Function)
+XRBASE_API void ExecuteOnRenderThread(const TFunctionRef<void()>& Function)
 {
 	check(IsInGameThread());
 
@@ -35,7 +38,7 @@ void ExecuteOnRenderThread(const TFunctionRef<void()>& Function)
 	FlushRenderingCommands();
 }
 
-void ExecuteOnRenderThread(const TFunctionRef<void(FRHICommandListImmediate&)>& Function)
+XRBASE_API void ExecuteOnRenderThread(const TFunctionRef<void(FRHICommandListImmediate&)>& Function)
 {
 	check(IsInGameThread());
 
@@ -107,24 +110,23 @@ namespace
 	}
 }
 
-bool ExecuteOnRHIThread_DoNotWait(const TFunction<void()>& Function)
+XRBASE_API bool ExecuteOnRHIThread_DoNotWait(const TFunction<void()>& Function)
 {
 	return ExecuteOnRHIThread_Impl(Function, false);
 }
 
-bool ExecuteOnRHIThread_DoNotWait(const TFunction<void(FRHICommandListImmediate&)>& Function)
+XRBASE_API bool ExecuteOnRHIThread_DoNotWait(const TFunction<void(FRHICommandListImmediate&)>& Function)
 {
 	return ExecuteOnRHIThread_Impl(Function, false);
 }
 
-void ExecuteOnRHIThread(const TFunctionRef<void()>& Function)
+XRBASE_API void ExecuteOnRHIThread(const TFunctionRef<void()>& Function)
 {
 	ExecuteOnRHIThread_Impl(Function, true);
 }
 
-void ExecuteOnRHIThread(const TFunctionRef<void(FRHICommandListImmediate&)>& Function)
+XRBASE_API void ExecuteOnRHIThread(const TFunctionRef<void(FRHICommandListImmediate&)>& Function)
 {
 	ExecuteOnRHIThread_Impl(Function, true);
 }
-
 

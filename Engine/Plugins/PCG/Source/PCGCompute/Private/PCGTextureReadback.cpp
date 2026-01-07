@@ -175,7 +175,7 @@ void FPCGTextureReadbackInterface::Dispatch(const FPCGTextureReadbackDispatchPar
 {
 	if (IsInRenderingThread())
 	{
-		Dispatch_RenderThread(GetImmediateCommandList_ForRenderCommand(), Params, AsyncCallback);
+		Dispatch_RenderThread(FRHICommandListImmediate::Get(), Params, AsyncCallback);
 	}
 	else
 	{

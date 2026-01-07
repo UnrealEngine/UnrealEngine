@@ -102,7 +102,7 @@ void FViewportSurfaceReader::ResolveRenderTarget(FViewportSurfaceReader* RenderT
 	bQueuedForCapture = true;
 
 	{
-		FRHICommandListImmediate& RHICmdList = GetImmediateCommandList_ForRenderCommand();
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
 		const FIntPoint TargetSize(ReadbackTexture->GetSizeX(), ReadbackTexture->GetSizeY());
 
