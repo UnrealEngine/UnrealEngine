@@ -104,6 +104,8 @@ private:
 	void OnCreationWorkflowEnded();
 	
 	void OnSelectionChanged(TSharedPtr<FSandboxListItem> InItem, ESelectInfo::Type) const;
+	
+	EVisibility GetOverlayTextVisibility() const;
 };
 }
 
