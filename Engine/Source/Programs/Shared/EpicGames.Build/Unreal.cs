@@ -119,7 +119,7 @@ namespace UnrealBuildBase
 			return unrealBuildToolDllPath;
 		}
 
-		private static string DotnetVersionDirectory = "8.0.412";
+		private const string DotnetVersionDirectory = "10.0";
 
 		private static string FindRelativeDotnetDirectory(RuntimePlatform.Type hostPlatform)
 		{
