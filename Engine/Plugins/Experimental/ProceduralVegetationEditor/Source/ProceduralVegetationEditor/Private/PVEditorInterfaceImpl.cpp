@@ -24,13 +24,18 @@ bool PV::FPVEditorInterfaceImpl::ImportGrowthDataFromStaticMesh(const FPVImportS
 
 bool PV::FPVEditorInterfaceImpl::ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, FManagedArrayCollection& OutCollection)
 {
-	PV::Texture2DImport::FImportOptions ImportMeshOptions;
-	ImportMeshOptions.SampleWidth = InParams.SampleWidth;
-	ImportMeshOptions.SampleHeight = InParams.SampleHeight;
+	PV::Texture2DImport::FImportOptions ImportOptions;
+	ImportOptions.SampleWidth = InParams.SampleWidth;
+	ImportOptions.SampleHeight = InParams.SampleHeight;
+	ImportOptions.MinBoundsArea = InParams.MinBoundsArea;
+	ImportOptions.SmoothingIterations = InParams.SmoothingIterations;
+	ImportOptions.SimplificationEpsilon = InParams.SimplificationEpsilon;
+	ImportOptions.bInvertImage = InParams.bInvertImage;
+	ImportOptions.WhiteLevel = InParams.WhiteLevel;
 	
 	static_assert(static_cast<int32>(EPVImportTexture2DDebugState::MAX) == static_cast<int32>(PV::Texture2DImport::FImportOptions::EDebugState::MAX));
-	ImportMeshOptions.DebugState = static_cast<PV::Texture2DImport::FImportOptions::EDebugState>(static_cast<int32>(InParams.DebugState));
+	ImportOptions.DebugState = static_cast<PV::Texture2DImport::FImportOptions::EDebugState>(static_cast<int32>(InParams.DebugState));
 
-	const PV::Texture2DImport::EImportResult ImportResult = PV::Texture2DImport::ImportGrowthDataFromTexture2D(InParams.Texture2DAsset, OutCollection, ImportMeshOptions);
+	const PV::Texture2DImport::EImportResult ImportResult = PV::Texture2DImport::ImportGrowthDataFromTexture2D(InParams.Texture2DAsset, OutCollection, ImportOptions);
 	return ImportResult == PV::Texture2DImport::EImportResult::Success;
 }

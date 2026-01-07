@@ -21,13 +21,21 @@ namespace PV::Texture2DImport
 	{
 		int32 SampleWidth = 128;
 		int32 SampleHeight = 128;
+		float MinBoundsArea = 0;
+		int32 SmoothingIterations = 1;
+		float SimplificationEpsilon = 0.001;
+		bool bInvertImage = false;
+		float WhiteLevel = 0.01;
 		
 		enum class EDebugState : uint8
 		{
 			None,
 			Texture,
 			SampleImage,
-			ExtractContourLines,
+			TraceImage,
+			RemoveSmallCurves,
+			SmoothCurves,
+			SimplifyCurves,
 			MAX
 		};
 		EDebugState DebugState = EDebugState::None;
