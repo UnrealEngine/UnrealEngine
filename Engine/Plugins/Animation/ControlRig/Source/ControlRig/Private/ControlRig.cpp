@@ -2155,15 +2155,20 @@ const FString& UControlRig::GetRigModulePrefix() const
 {
 	if(IsRigModule())
 	{
-		if(IsRigModuleInstance() || GetRigModuleSettings().Identifier.Name.IsEmpty())
+		auto& [CachedPrefixName, CachedPrefixString] = RigModulePrefix;
+		if (IsRigModuleInstance() || GetRigModuleSettings().Identifier.Name.IsEmpty())
 		{
-			RigModulePrefix = GetFName().ToString() + FRigHierarchyModulePath::ModuleNameSuffix;
+			if (!CachedPrefixName.IsEqual(GetFName(), ENameCase::CaseSensitive) || CachedPrefixString.IsEmpty())
+			{
+				CachedPrefixString = GetFName().ToString() + FRigHierarchyModulePath::ModuleNameSuffix;
+				CachedPrefixName = GetFName();
+			}
 		}
 		else
 		{
-			RigModulePrefix = GetRigModuleSettings().Identifier.Name + FRigHierarchyModulePath::ModuleNameSuffix;
+			CachedPrefixString = GetRigModuleSettings().Identifier.Name + FRigHierarchyModulePath::ModuleNameSuffix;
 		}
-		return RigModulePrefix;
+		return CachedPrefixString;
 	}
 
 	static const FString EmptyPrefix;

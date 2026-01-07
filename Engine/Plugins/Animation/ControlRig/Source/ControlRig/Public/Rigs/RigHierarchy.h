@@ -351,7 +351,7 @@ public:
 			}
 		}
 	}
-
+	
 	/**
 	 * Filtered template Iterator function to invoke a lambda / TFunctionRef for each element of a given type.
 	 * @param PerElementFunction The function to invoke for each element of a given type
@@ -359,9 +359,10 @@ public:
 	template<typename T>
 	void ForEach(TFunctionRef<bool(T*)> PerElementFunction) const
 	{
-		for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ElementIndex++)
+		constexpr int32 FlatIndex = ElementToFlatIndex<T>();
+		for (FRigBaseElement* Element: ElementsPerType.IsValidIndex(FlatIndex) ? ElementsPerType[FlatIndex] : Elements)
 		{
-			if(T* CastElement = Cast<T>(Elements[ElementIndex]))
+			if(T* CastElement = Cast<T>(Element))
 			{
 				if(!PerElementFunction(CastElement))
 				{
@@ -5146,6 +5147,45 @@ protected:
 		}
 
 		return ERigElementType::None;
+	}
+	
+	template<typename ElementType>
+	static constexpr int32 ElementToFlatIndex()
+	{
+		static_assert(std::is_convertible_v<ElementType, FRigBaseElement>, "ElementType can only be a FRigBaseElement type.");
+		
+		if constexpr (std::is_same_v<ElementType, FRigBoneElement>)
+		{
+			return 0;
+		}
+		else if constexpr (std::is_same_v<ElementType, FRigNullElement>)
+		{
+			return 1;
+		}
+		else if constexpr (std::is_same_v<ElementType, FRigControlElement>)
+		{
+			return 2;
+		}
+		else if constexpr (std::is_same_v<ElementType, FRigCurveElement>)
+		{
+			return 3;
+		}
+		else if constexpr (std::is_same_v<ElementType, FRigReferenceElement>)
+		{
+			return 4;
+		}
+		else if constexpr (std::is_same_v<ElementType, FRigConnectorElement>)
+		{
+			return 5;
+		}
+		else if constexpr (std::is_same_v<ElementType, FRigSocketElement>)
+		{
+			return 6;
+		}
+		else
+		{
+			return INDEX_NONE;
+		}
 	}
 
 public:

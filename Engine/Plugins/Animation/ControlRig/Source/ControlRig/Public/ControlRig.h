@@ -854,9 +854,7 @@ private:
 	UPROPERTY()
 	FRigModuleSettings RigModuleSettings;
 
-	UPROPERTY(transient)
-	mutable FString RigModulePrefix;
-
+	mutable TPair<FName, FString> RigModulePrefix = {NAME_None, FString()};
 
 public:
 

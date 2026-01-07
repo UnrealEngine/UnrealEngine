@@ -1541,9 +1541,10 @@ void URigHierarchy::UpdateReferences(const FRigVMExecuteContext* InContext)
 	check(InContext);
 	LLM_SCOPE_BYNAME(TEXT("Animation/ControlRig"));
 	
-	for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ElementIndex++)
+	constexpr int32 RefIndex = ElementToFlatIndex<FRigReferenceElement>(); 
+	for (FRigBaseElement* Element : ElementsPerType.IsValidIndex(RefIndex) ? ElementsPerType[RefIndex] : Elements)
 	{
-		if(FRigReferenceElement* Reference = Cast<FRigReferenceElement>(Elements[ElementIndex]))
+		if(FRigReferenceElement* Reference = Cast<FRigReferenceElement>(Element))
 		{
 			const FTransform InitialWorldTransform = Reference->GetReferenceWorldTransform(InContext, true);
 			const FTransform CurrentWorldTransform = Reference->GetReferenceWorldTransform(InContext, false);
