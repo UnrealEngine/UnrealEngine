@@ -52,7 +52,7 @@ struct FControlRigTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY()
 	FAnimNextTraitHandle Input;
 
-	UPROPERTY(EditAnywhere, Category = ControlRig, meta = (Hidden))
+	UPROPERTY(EditAnywhere, Category = ControlRig, meta = (Hidden, DisallowCreateNew))
 	TSubclassOf<UControlRig> ControlRigClass;
 
 	// Skeleton to use as source to extract the Rig Controls. If null, the system will use the preview skeleton that was used to create the rig.

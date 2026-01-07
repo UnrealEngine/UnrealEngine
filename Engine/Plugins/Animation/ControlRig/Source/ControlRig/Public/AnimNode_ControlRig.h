@@ -53,7 +53,7 @@ private:
 private:
 
 	// The class to use for the rig. 
-	UPROPERTY(EditAnywhere, Category = ControlRig)
+	UPROPERTY(EditAnywhere, Category = ControlRig, meta = (DisallowCreateNew))
 	TSubclassOf<UControlRig> ControlRigClass;
 
 	// The default class to use for the rig. This is needed

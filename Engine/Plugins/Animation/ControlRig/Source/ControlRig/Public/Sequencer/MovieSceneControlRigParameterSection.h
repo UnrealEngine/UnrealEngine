@@ -296,7 +296,7 @@ private:
 public:
 
 	/** The class of control rig to instantiate */
-	UPROPERTY(EditAnywhere, Category = "Animation")
+	UPROPERTY(EditAnywhere, Category = "Animation", meta = (DisallowCreateNew))
 	TSubclassOf<UControlRig> ControlRigClass;
 
 	/** Deprecrated, use ControlNameMask*/

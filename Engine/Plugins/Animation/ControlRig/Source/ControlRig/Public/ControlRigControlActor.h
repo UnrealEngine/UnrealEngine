@@ -40,7 +40,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Control Actor")
 	TObjectPtr<class AActor> ActorToTrack;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Control Actor")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Control Actor", meta = (DisallowCreateNew))
 	TSubclassOf<UControlRig> ControlRigClass;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Control Actor")
