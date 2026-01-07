@@ -248,6 +248,12 @@ public:
 	/** Set parent SWindow for this browser. */
 	WEBBROWSER_API void SetParentWindow(TSharedPtr<SWindow> Window);
 
+	/** Show the throbber and hide the web browser content. */
+	WEBBROWSER_API void ShowThrobber();
+
+	/** Hide the throbber and show the web browser content. */
+	WEBBROWSER_API void HideThrobber();
+
 private:
 
 	/** Navigate backwards. */
@@ -320,6 +326,9 @@ private:
 
 	/** The initial throbber setting */
 	bool bShowInitialThrobber;
+
+	/** Whether to force the throbber to appear */
+	bool bForceThrobber = false;
 
 	/** The WebBrowserWindow itself. */
 	TSharedPtr<IWebBrowserWindow> WebBrowserWindow;

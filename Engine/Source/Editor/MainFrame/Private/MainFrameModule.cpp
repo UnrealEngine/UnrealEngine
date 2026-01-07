@@ -1243,9 +1243,28 @@ TSharedRef<SWidget> FMainFrameModule::CreateHomeScreenWidget(const TSharedPtr<SD
 		});
 	}
 
+	auto ShowThrobber = [this]()
+		{
+			if (WebBrowser.IsValid())
+			{
+				WebBrowser->ShowThrobber();
+			}
+		};
+
+	auto HideThrobber = [this]()
+		{
+			if (WebBrowser.IsValid())
+			{
+				WebBrowser->HideThrobber();
+			}
+		};
+
 	if (!WebBrowser.IsValid())
 	{
 		SAssignNew(WebBrowser, SWebBrowser, WebBrowserWindow)
+		.OnLoadStarted_Lambda(ShowThrobber)
+		.OnLoadError_Lambda(HideThrobber)
+		.OnLoadCompleted_Lambda(HideThrobber)
 		.ShowControls(false)
 		.SupportsTransparency(true)
 		.ShowAddressBar(false);

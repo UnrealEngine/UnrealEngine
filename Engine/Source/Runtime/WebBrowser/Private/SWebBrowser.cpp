@@ -481,7 +481,7 @@ void SWebBrowser::OnUrlTextCommitted( const FText& NewText, ETextCommit::Type Co
 
 EVisibility SWebBrowser::GetViewportVisibility() const
 {
-	if (!bShowInitialThrobber || BrowserView->IsInitialized())
+	if (!bForceThrobber && (!bShowInitialThrobber || BrowserView->IsInitialized()))
 	{
 		return EVisibility::Visible;
 	}
@@ -490,7 +490,7 @@ EVisibility SWebBrowser::GetViewportVisibility() const
 
 EVisibility SWebBrowser::GetLoadingThrobberVisibility() const
 {
-	if (bShowInitialThrobber && !BrowserView->IsInitialized())
+	if (bForceThrobber || (bShowInitialThrobber && !BrowserView->IsInitialized()))
 	{
 		return EVisibility::Visible;
 	}
@@ -596,6 +596,16 @@ void SWebBrowser::SetParentWindow(TSharedPtr<SWindow> Window)
 	{
 		BrowserView->SetParentWindow(Window);
 	}
+}
+
+void SWebBrowser::ShowThrobber()
+{
+	bForceThrobber = true;
+}
+
+void SWebBrowser::HideThrobber()
+{
+	bForceThrobber = false;
 }
 
 FReply SWebBrowser::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
