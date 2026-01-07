@@ -470,7 +470,6 @@ IMPLEMENT_GLOBAL_SHADER(FGTAOMobile_SpatialFilterPS, "/Engine/Private/PostProces
 static void RenderGTAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, FRDGTextureRef AmbientOcclusionTexture, const TArray<FViewInfo>& Views)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MobileGTAO, "MobileGTAO");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, MobileGTAO);
 		
 	static const auto GTAOThicknessBlendCVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.GTAO.ThicknessBlend"));
 	static const auto GTAOFalloffStartRatioCVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.GTAO.FalloffStartRatio"));
@@ -1190,7 +1189,6 @@ static void AddMobileAmbientOcclusionUpsamplePass(
 static void RenderSSAO(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, FRDGTextureRef AmbientOcclusionTexture, const TArray<FViewInfo>& Views)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MobileSSAO, "MobileSSAO");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, MobileSSAO);
 
 	const int32 HalfResolutionSetting = CVarMobileSSAOHalfResolution.GetValueOnRenderThread();
 	const bool bHalfResolution = HalfResolutionSetting > 0;

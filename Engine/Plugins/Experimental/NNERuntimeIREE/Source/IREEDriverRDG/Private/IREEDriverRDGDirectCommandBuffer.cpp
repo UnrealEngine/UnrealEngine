@@ -380,7 +380,6 @@ private:
 		if (Shader.IsValid())
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FDirectCommandBufferDispatch, "DirectCommandBuffer.Dispatch %s", KernelName);
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FDirectCommandBufferDispatch);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,

@@ -132,7 +132,6 @@ namespace UE
 				Inputs[0].Texture.ViewRect.Width(),
 				Inputs[0].Texture.ViewRect.Height()
 			);
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCoreMerge);
 
 			UE_LOG(LogCompositeCore, VeryVerbose, TEXT("CompositeCore.Merge: %s"), ParentName);
 

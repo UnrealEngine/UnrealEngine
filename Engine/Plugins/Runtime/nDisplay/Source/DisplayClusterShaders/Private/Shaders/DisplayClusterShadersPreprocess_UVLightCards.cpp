@@ -241,7 +241,6 @@ bool FDisplayClusterShadersPreprocess_UVLightCards::RenderPreprocess_UVLightCard
 	}
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, nDisplay_UVLightCards_Render, "nDisplay_UVLightCards_Render");
-	SCOPED_GPU_STAT(RHICmdList, nDisplay_UVLightCards_Render);
 
 	FRDGBuilder GraphBuilder(RHICmdList);
 

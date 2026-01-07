@@ -40,7 +40,6 @@ namespace UE
 			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCenteredScale, "Composite.CenteredScale");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCenteredScale);
 
 				check(ValidateInputs(Inputs));
 

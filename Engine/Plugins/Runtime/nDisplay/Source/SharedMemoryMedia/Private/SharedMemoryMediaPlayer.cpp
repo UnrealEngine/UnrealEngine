@@ -755,7 +755,6 @@ void FSharedMemoryMediaPlayer::JustInTimeSampleRender(FRHICommandListImmediate& 
 	// To avoid any hangs, it will give up after some time.
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, SharedMemoryMedia_WaitForPixels, "SharedMemoryMedia_WaitForPixels");
-		SCOPED_GPU_STAT(RHICmdList, SharedMemoryMedia_WaitForPixels);
 
 		// Since we are going to enqueue a lambda that can potentially sleep in the RHI thread if the pixels haven't arrived,
 		// we dispatch the existing commands (including the draw event start timing in the SCOPED_DRAW_EVENT above) before any potential sleep.
@@ -835,7 +834,6 @@ void FSharedMemoryMediaPlayer::JustInTimeSampleRender(FRHICommandListImmediate& 
 		FRHICopyTextureInfo CopyInfo;
 
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, SharedMemoryMedia_CopyToSampleCommon, "SharedMemoryMedia_CopyToSampleCommon");
-		SCOPED_GPU_STAT(RHICmdList, SharedMemoryMedia_CopyToSampleCommon);
 
 		TransitionAndCopyTexture(RHICmdList, SharedCrossGpuTextures[SharedMemoryIdx], SampleCommonTexture->GetResource()->GetTextureRHI(), CopyInfo);
 	}

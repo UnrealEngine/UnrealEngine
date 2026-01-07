@@ -533,7 +533,6 @@ bool FElectraTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTextu
 	LLM_SCOPE(ELLMTag::MediaStreaming);
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MediaWinDecoder_Convert, "MediaWinDecoder_Convert");
-	SCOPED_GPU_STAT(RHICmdList, MediaWinDecoder_Convert);
 
 	// Is this YCoCg data?
 	if (SampleFormat == EMediaTextureSampleFormat::YCoCg_DXT5_Alpha_BC4)

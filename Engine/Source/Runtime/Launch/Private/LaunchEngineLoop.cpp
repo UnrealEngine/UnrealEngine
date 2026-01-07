@@ -5486,8 +5486,6 @@ static inline void BeginFrameRenderThread(FRHICommandListImmediate& RHICmdList, 
 	}
 #endif // WITH_RHI_BREADCRUMBS
 
-	GPU_STATS_BEGINFRAME(RHICmdList);
-
 	{
 		SCOPED_NAMED_EVENT_TEXT("FCoreDelegates::OnBeginFrameRT", CoreDelegatesColor);
 		FCoreDelegates::OnBeginFrameRT.Broadcast();
@@ -5532,8 +5530,6 @@ static inline void EndFrameRenderThread(FRHICommandListImmediate& RHICmdList, ui
 	}
 
 	GVisualizeTexture.EndFrameRenderThread();
-
-	GPU_STATS_ENDFRAME(RHICmdList);
 
 #if WITH_RHI_BREADCRUMBS
 	GRHIFrameBreadcrumb->End(RHICmdList);

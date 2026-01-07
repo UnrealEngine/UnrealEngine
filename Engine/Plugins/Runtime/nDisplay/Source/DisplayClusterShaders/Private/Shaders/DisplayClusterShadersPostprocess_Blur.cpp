@@ -209,7 +209,6 @@ bool FDisplayClusterShadersPostprocess_Blur::RenderPostprocess_Blur(FRHICommandL
 	}
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, nDisplay_Picp_PostProcess_Blur, "nDisplay_Picp_PostProcess_Blur");
-	SCOPED_GPU_STAT(RHICmdList, nDisplay_Picp_PostProcess_Blur);
 
 	switch (InSettings.Mode)
 	{

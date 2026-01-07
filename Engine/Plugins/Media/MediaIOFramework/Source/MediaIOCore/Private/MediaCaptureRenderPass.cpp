@@ -228,7 +228,6 @@ namespace UE::MediaCapture
 		}
 
 		RDG_EVENT_SCOPE_STAT(Args.GraphBuilder, MediaCapture_ColorConversion, "MediaCapture_ColorConversion");
-		RDG_GPU_STAT_SCOPE(Args.GraphBuilder, MediaCapture_ColorConversion);
 
 		FOpenColorIORendering::AddPass_RenderThread(
 			Args.GraphBuilder,
@@ -360,7 +359,6 @@ namespace UE::MediaCapture
 				const bool bRequiresFormatConversion = Args.MediaCapture->DesiredPixelFormat != Args.GetFormat();
 
 				RDG_EVENT_SCOPE_STAT(Args.GraphBuilder, MediaCapture_Conversion, "MediaCapture_Conversion");
-				RDG_GPU_STAT_SCOPE(Args.GraphBuilder, MediaCapture_Conversion);
 				TRACE_CPUPROFILER_EVENT_SCOPE(UMediaCapture::FormatConversion);
 				
 				FConversionPassArgs ConversionPassArgs;
@@ -494,7 +492,6 @@ namespace UE::MediaCapture
 		const FIntRect ViewRect(ConversionPassArgs.CopyInfo.GetSourceRect());
 
 		RDG_EVENT_SCOPE_STAT(Args.GraphBuilder, MediaCapture_Resample, "MediaCapture_Resample");
-		RDG_GPU_STAT_SCOPE(Args.GraphBuilder, MediaCapture_Resample);
 
 		MediaCapture::Resample::AddResamplePass(Args.GraphBuilder, FScreenPassTexture(ConversionPassArgs.SourceRGBTexture), (FRDGTextureRef)OutputTexture);
 	}

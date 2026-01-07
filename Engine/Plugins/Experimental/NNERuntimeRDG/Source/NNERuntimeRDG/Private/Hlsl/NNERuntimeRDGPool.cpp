@@ -229,7 +229,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			if constexpr (PoolOperatorType == EPoolOperatorType::MAX_POOL)
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorMaxPool, "NNE.Operator.Hlsl.MaxPool");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorMaxPool);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
@@ -242,7 +241,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			else
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorAveragePool, "NNE.Operator.Hlsl.AveragePool");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorAveragePool);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,

@@ -190,7 +190,6 @@ void RenderRayTracingPrimaryRaysView(
 	ClearUnusedGraphResources(RayGenShader, PassParameters);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingPrimaryRays, "RayTracingPrimaryRays");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, RayTracingPrimaryRays);
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("RayTracingPrimaryRays %dx%d", RayTracingResolution.X, RayTracingResolution.Y),

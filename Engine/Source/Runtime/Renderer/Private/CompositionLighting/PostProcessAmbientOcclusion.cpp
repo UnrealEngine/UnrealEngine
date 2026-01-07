@@ -544,7 +544,6 @@ FScreenPassTexture AddAmbientOcclusionSetupPass(
 	FScreenPassTexture Input)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SSAOSetup, "ScreenSpace AO Setup");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, SSAOSetup);
 
 	const FScreenPassTextureViewport InputViewport(Input);
 	const FScreenPassTextureViewport OutputViewport(GetDownscaledViewport(InputViewport, 2));
@@ -635,7 +634,6 @@ void AddAmbientOcclusionSmoothPass(
 	FScreenPassRenderTarget Output)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SSAOSmooth, "SSAO smooth");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, SSAOSmooth);
 
 	const FScreenPassTextureViewport InputViewport(Input);
 	const FScreenPassTextureViewport OutputViewport(Output);
@@ -802,7 +800,6 @@ void AddAmbientOcclusionPass(
 	bool bAOSetupAsInput)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SSAO, "ScreenSpace AO");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, SSAO);
 
 	// No setup texture falls back to a depth scene texture fetch.
 	const FScreenPassTextureViewport InputViewport = SetupTexture.IsValid()
@@ -1126,7 +1123,6 @@ FGTAOHorizonSearchOutputs AddGTAOHorizonSearchIntegratePass(
 	FScreenPassTexture SceneDepth)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, GTAO_HorizonSearchIntegrate, "GTAO HorizonSearch And Integrate");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, GTAO_HorizonSearchIntegrate);
 
 	const FScreenPassTextureViewport SceneViewport(SceneDepth);
 	const FScreenPassTextureViewport OutputViewport(GetDownscaledViewport(SceneViewport, CommonParameters.DownscaleFactor));
@@ -1221,7 +1217,6 @@ FScreenPassTexture AddGTAOInnerIntegratePass(
 	FScreenPassTexture HorizonsTexture)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, GTAO_InnerIntegrate, "GTAO InnerIntegrate");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, GTAO_InnerIntegrate);
 
 	const FScreenPassTextureViewport InputViewport(SceneDepth);
 	const FScreenPassTextureViewport OutputViewport(GetDownscaledViewport(InputViewport, CommonParameters.DownscaleFactor));
@@ -1318,7 +1313,6 @@ FGTAOHorizonSearchOutputs AddGTAOHorizonSearchPass(
 	FScreenPassRenderTarget HorizonOutput)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, GTAO_HorizonSearch, "GTAO HorizonSearch");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, GTAO_HorizonSearch);
 
 	const FScreenPassTextureViewport SceneViewport(SceneDepth);
 	const FScreenPassTextureViewport OutputViewport(HorizonOutput);
@@ -1413,7 +1407,6 @@ FGTAOTemporalOutputs AddGTAOTemporalPass(
 	FScreenPassTextureViewport HistoryViewport)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, GTAO_TemporalFilter, "GTAO Temportal Filter");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, GTAO_TemporalFilter);
 
 	const FScreenPassTextureViewport InputViewport(Input);
 	const FScreenPassTextureViewport OutputViewport(InputViewport);
@@ -1539,7 +1532,6 @@ FScreenPassTexture AddGTAOSpatialFilter(
 	FScreenPassRenderTarget SuggestedOutput)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, GTAO_SpatialFilter, "GTAO Spatial Filter");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, GTAO_SpatialFilter);
 
 	const FScreenPassTextureViewport InputViewport(Input);
 	const FScreenPassTextureViewport OutputViewport(InputViewport);
@@ -1643,7 +1635,6 @@ FScreenPassTexture AddGTAOUpsamplePass(
 	FScreenPassRenderTarget Output)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, GTAO_Upsample, "GTAO Upsample");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, GTAO_Upsample);
 
 	const FScreenPassTextureViewport InputViewport(Input);
 	const FScreenPassTextureViewport OutputViewport(Output);

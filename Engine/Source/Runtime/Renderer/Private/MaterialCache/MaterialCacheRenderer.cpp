@@ -1714,7 +1714,6 @@ static void MaterialCacheRenderLayers(FSceneRendererBase* Renderer, FRDGBuilder&
 	// Scope for timings, composite all pages
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, MaterialCacheCompositePages, "MaterialCacheCompositePages");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, MaterialCacheCompositePages);
 
 		FMaterialCacheHardwareContext HardwareContext;
 		MaterialCacheSetupHardwareContext(Renderer, GraphBuilder, SceneExtension, RenderData, HardwareContext);
@@ -1741,7 +1740,6 @@ static void MaterialCacheRenderLayers(FSceneRendererBase* Renderer, FRDGBuilder&
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MaterialCacheFinalize, "MaterialCacheFinalize");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, MaterialCacheFinalize);
 
 	MaterialCacheFinalizePages(Renderer, GraphBuilder, SceneExtension, RenderData);
 }

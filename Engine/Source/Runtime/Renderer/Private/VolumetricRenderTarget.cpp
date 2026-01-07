@@ -768,7 +768,6 @@ void ReconstructVolumetricRenderTarget(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VolCloudReconstruction, "VolCloudReconstruction");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, VolCloudReconstruction);
 	SCOPED_NAMED_EVENT(VolCloudReconstruction, FColor::Emerald);
 
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
@@ -995,7 +994,6 @@ void ComposeVolumetricRenderTargetOverScene(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VolCloudComposeOverScene, "VolCloudComposeOverScene");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, VolCloudComposeOverScene);
 	SCOPED_NAMED_EVENT(VolCloudComposeOverScene, FColor::Emerald);
 
 	FRHIBlendState* PreMultipliedColorTransmittanceBlend;
@@ -1135,7 +1133,6 @@ void ComposeVolumetricRenderTargetOverSceneUnderWater(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VolCloudComposeUnderSLW, "VolCloudComposeUnderSLW");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, VolCloudComposeUnderSLW);
 	SCOPED_NAMED_EVENT(VolCloudComposeUnderSLW, FColor::Emerald);
 
 	FRHIBlendState* PreMultipliedColorTransmittanceBlend = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_SourceAlpha, BO_Add, BF_Zero, BF_One>::GetRHI();
@@ -1232,7 +1229,6 @@ void ComposeVolumetricRenderTargetOverSceneForVisualization(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VolCloudComposeForVis, "VolCloudComposeForVis");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, VolCloudComposeForVis);
 	SCOPED_NAMED_EVENT(VolCloudComposeForVis, FColor::Emerald);
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)

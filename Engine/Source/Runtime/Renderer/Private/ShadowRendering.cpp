@@ -2227,7 +2227,6 @@ void FSceneRenderer::RenderShadowProjections(
 	if (ScreenShadowMaskTexture && DistanceFieldShadows.Num() > 0)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, DistanceFieldShadows, "DistanceFieldShadows");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, DistanceFieldShadows);
 
 		// Distance field shadows need to be renderer last as they blend over far shadow cascades.
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
@@ -2273,7 +2272,6 @@ void FSceneRenderer::BeginAsyncDistanceFieldShadowProjections(FRDGBuilder& Graph
 	if (!!GDFShadowAsyncCompute && ViewFamily.EngineShowFlags.DynamicShadows && GetShadowQuality() > 0 && ProjectedDistanceFieldShadows.Num() > 0)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, DistanceFieldShadows, "DistanceFieldShadows");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, DistanceFieldShadows);
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
@@ -2377,7 +2375,6 @@ void FDeferredShadingSceneRenderer::RenderDeferredShadowProjections(
 	SCOPED_NAMED_EVENT(FDeferredShadingSceneRenderer_RenderShadowProjections, FColor::Emerald);
 	SCOPE_CYCLE_COUNTER(STAT_ProjectedShadowDrawTime);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowProjection, "ShadowProjectionOnOpaque");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowProjection);
 
 	const bool bProjectingForForwardShading = false;
 	const bool bIsGBufferInput = ScreenShadowMaskTexture != nullptr;
@@ -2425,7 +2422,6 @@ void FMobileSceneRenderer::RenderModulatedShadowProjections(FRHICommandList& RHI
 	SCOPE_CYCLE_COUNTER(STAT_ProjectedShadowDrawTime);
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, ShadowProjection, "ShadowProjectionOnOpaque");
-	SCOPED_GPU_STAT(RHICmdList, ShadowProjection);
 
 	// render shadowmaps for relevant lights.
 	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)

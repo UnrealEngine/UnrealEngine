@@ -293,7 +293,6 @@ bool FMediaIOCoreTextureSampleBase::ApplyColorConversion(FRHICommandListImmediat
 		
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, MediaIO_ColorConversion, "MediaIO_ColorConversion");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, MediaIO_ColorConversion);
 
 			const FRDGTextureRef ColorConversionInput = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InSrcTexture, TEXT("MediaTextureResourceColorConverisonInputRT")));
 			const FRDGTextureRef ColorConversionOutput = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InDstTexture, TEXT("MediaTextureResourceColorConverisonOutputRT")));

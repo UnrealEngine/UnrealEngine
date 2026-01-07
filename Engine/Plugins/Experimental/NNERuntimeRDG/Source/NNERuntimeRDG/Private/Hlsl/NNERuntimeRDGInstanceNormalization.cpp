@@ -123,7 +123,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			check(InputShape.Rank() >= ReductionAxis);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorInstanceNormalization, "NNE.Operator.Hlsl.InstanceNormalization");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorInstanceNormalization);
 
 			// First apply Reduction() to temp buffers getting Mean and InvStdDev
 			TReduceCS::FParameters* ReduceParameters = GraphBuilder.AllocParameters<TReduceCS::FParameters>();

@@ -93,7 +93,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			const FTensorRDG& Output = *OutputTensors[0];
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorSqueeze, "NNE.Operator.Hlsl.Squeeze");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorSqueeze);
 
 			AddCopyBufferPass(GraphBuilder, Output.GetBuffer(), Data.GetBuffer());
 		}

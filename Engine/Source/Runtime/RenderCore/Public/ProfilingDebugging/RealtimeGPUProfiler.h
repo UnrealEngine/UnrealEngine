@@ -144,10 +144,9 @@
 
 #endif
 
-// Empty when using the new RHI GPU profiler. GPU stats are handled via RHI_BREADCRUMB_EVENT_STAT etc.
-// @todo deprecate
-#define SCOPED_GPU_STAT_VERBOSE(...)
-#define SCOPED_GPU_STAT(...)
-#define GPU_STATS_BEGINFRAME(...) 
-#define GPU_STATS_ENDFRAME(...) 
-#define GPU_STATS_SUSPENDFRAME(...)
+#define SCOPED_GPU_STAT_VERBOSE(...) UE_DEPRECATED_MACRO(5.8, "The legacy GPU profiler has been removed from the engine. SCOPED_GPU_STAT_VERBOSE has been deprecated, and now does nothing. GPU stats are handled via the _STAT versions of RHI_BREADCRUMB_EVENT macros, e.g. RHI_BREADCRUMB_EVENT_STAT.")
+#define SCOPED_GPU_STAT(...)         UE_DEPRECATED_MACRO(5.8, "The legacy GPU profiler has been removed from the engine. SCOPED_GPU_STAT"      " has been deprecated, and now does nothing. GPU stats are handled via the _STAT versions of RHI_BREADCRUMB_EVENT macros, e.g. RHI_BREADCRUMB_EVENT_STAT.")
+
+#define GPU_STATS_BEGINFRAME(...)    UE_DEPRECATED_MACRO(5.8, "The legacy GPU profiler has been removed from the engine. GPU_STATS_BEGINFRAME"" does nothing. Remove uses of this macro. There is no replacement.")
+#define GPU_STATS_ENDFRAME(...)      UE_DEPRECATED_MACRO(5.8, "The legacy GPU profiler has been removed from the engine. GPU_STATS_ENDFRAME"  " does nothing. Remove uses of this macro. There is no replacement.")
+#define GPU_STATS_SUSPENDFRAME(...)  UE_DEPRECATED_MACRO(5.8, "The legacy GPU profiler has been removed from the engine. GPU_STATS_SUSPENDFRAME does nothing. Remove uses of this macro. There is no replacement.")

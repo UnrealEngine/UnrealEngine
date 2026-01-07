@@ -179,7 +179,6 @@ static void PerformSceneRender(FCanvas* InCanvas, FSceneViewFamily* InViewFamily
 		{
 			GFrameCounterRenderThread = CurrentFrameCounter;
 			GFrameNumberRenderThread++;
-			GPU_STATS_BEGINFRAME(RHICmdList);
 			FCoreDelegates::OnBeginFrameRT.Broadcast();
 		});
 
@@ -190,7 +189,6 @@ static void PerformSceneRender(FCanvas* InCanvas, FSceneViewFamily* InViewFamily
 		{
 			FCoreDelegates::OnEndFrameRT.Broadcast();
 			RHICmdList.EndFrame();
-			GPU_STATS_ENDFRAME(RHICmdList);
 		});
 }
 

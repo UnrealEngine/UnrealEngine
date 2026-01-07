@@ -785,7 +785,6 @@ static FHairStrandsTransmittanceMaskData InternalRenderHairStrandsTransmittanceM
 
 	DECLARE_GPU_STAT(HairStrandsTransmittanceMask);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsTransmittanceMask, "HairStrands::TransmittanceMask");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, HairStrandsTransmittanceMask);
 
 	// Note: GbufferB.a store the shading model on the 4 lower bits (MATERIAL_SHADINGMODEL_HAIR)
 	FSceneTextureParameters SceneTextures = GetSceneTextureParameters(GraphBuilder, View);
@@ -877,7 +876,6 @@ FHairStrandsTransmittanceMaskData RenderHairStrandsOnePassTransmittanceMask(
 	{
 		DECLARE_GPU_STAT(HairStrandsOnePassTransmittanceMask);
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsOnePassTransmittanceMask, "HairStrands::TransmittanceMask(OnePass)");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, HairStrandsOnePassTransmittanceMask);
 
 		if (HairStrands::HasViewHairStrandsVoxelData(View))
 		{
@@ -947,7 +945,7 @@ static void InternalRenderHairStrandsShadowMask(
 
 	DECLARE_GPU_STAT(HairStrandsOpaqueMask);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsOpaqueMask, "HairStrands::OpaqueShadowMask");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, HairStrandsOpaqueMask);
+
 	const FMinimalSceneTextures& SceneTextures = View.GetSceneTextures();
 
 	const TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& ShadowInfos = VisibleLightInfos[LightSceneInfo->Id].AllProjectedShadows;

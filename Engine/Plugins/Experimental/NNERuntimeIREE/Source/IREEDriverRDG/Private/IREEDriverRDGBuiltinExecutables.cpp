@@ -104,7 +104,6 @@ iree_status_t AddFillBufferPass(FRDGBuilder& GraphBuilder, FRDGBufferRef RDGBuff
 		TShaderMapRef<FFillBufferCS> Shader(GlobalShaderMap);
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FDirectCommandBufferFillBuffer, "DirectCommandBuffer.AddFillBufferPass %d with %d Threads", i, ThreadGroupCountX * FFillBufferConstants::THREAD_GROUP_SIZE);
-		RDG_GPU_STAT_SCOPE(GraphBuilder, FDirectCommandBufferFillBuffer);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,

@@ -2695,7 +2695,6 @@ void FVirtualTextureSystem::FinalizeRequests(FRDGBuilder& GraphBuilder, ISceneRe
 	{
 		SCOPE_CYCLE_COUNTER(STAT_ProcessRequests_Finalize);
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTexture, "VirtualTextureFinalizeRequests");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTexture);
 		TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualTextureSystem::Finalize);
 
 		for (IVirtualTextureFinalizer* VTFinalizer : Finalizers)
@@ -2724,7 +2723,6 @@ void FVirtualTextureSystem::FinalizeRequests(FRDGBuilder& GraphBuilder, ISceneRe
 	{
 		SCOPE_CYCLE_COUNTER(STAT_PageTableUpdates);
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTexture, "VirtualTexturePageTableUpdates");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTexture);
 		TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualTextureSystem::ApplyUpdates);
 
 		for (int32 ID = 0; ID < Spaces.Num(); ID++)
@@ -2752,7 +2750,6 @@ void FVirtualTextureSystem::AllocateResources(FRDGBuilder& GraphBuilder)
 {
 	LLM_SCOPE(ELLMTag::VirtualTextureSystem);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTextureAllocate, "VirtualTextureAllocate");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTextureAllocate);
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, VirtualTextureSystem_Update);
 
 	for (int32 ID = 0; ID < Spaces.Num(); ID++)
@@ -3009,7 +3006,6 @@ TUniquePtr<FVirtualTextureUpdater> FVirtualTextureSystem::BeginUpdate(FRDGBuilde
 	SCOPE_CYCLE_COUNTER(STAT_VirtualTextureSystem_Update);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTexture, "VirtualTextureBeginUpdate");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTexture);
 
 	// Update Adaptive VTs. This can trigger allocation/destruction of VTs and must happen before the flush below.
 	{
@@ -3119,7 +3115,6 @@ void FVirtualTextureSystem::EndUpdate(FRDGBuilder& GraphBuilder, TUniquePtr<FVir
 	SCOPE_CYCLE_COUNTER(STAT_VirtualTextureSystem_Update);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTexture, "VirtualTextureEndUpdate");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTexture);
 
 	if (Updater->bAsyncTaskAllowed)
 	{

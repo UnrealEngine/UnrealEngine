@@ -518,7 +518,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, DynamicWind, "DynamicWind");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, DynamicWind);
 
 		FDynamicWindEvalCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDynamicWindEvalCS::FParameters>();
 		PassParameters->SkeletonBuffer = GraphBuilder.CreateSRV(SkeletonBuffer);

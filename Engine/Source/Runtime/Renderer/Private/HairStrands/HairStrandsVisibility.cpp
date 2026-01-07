@@ -2868,7 +2868,7 @@ static void AddHairAuxilaryPass(
 }
 
 #if RHI_RAYTRACING
-static FRDGTextureRef CreateLigthtChannelMaskTexture(FRDGBuilder& GraphBuilder, const FIntPoint& Resolution)
+static FRDGTextureRef CreateLightChannelMaskTexture(FRDGBuilder& GraphBuilder, const FIntPoint& Resolution)
 {
 	return GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(Resolution, PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource), TEXT("Hair.LightChannelMask"));
 }
@@ -2883,7 +2883,7 @@ static FRDGTextureRef AddHairLightChannelMaskPass(
 	const FRDGTextureRef& SceneDepthTexture)
 {
 	check(IsRayTracingEnabled());
-	FRDGTextureRef OutLightChannelMask = CreateLigthtChannelMaskTexture(GraphBuilder, View.ViewRect.Size());
+	FRDGTextureRef OutLightChannelMask = CreateLightChannelMaskTexture(GraphBuilder, View.ViewRect.Size());
 
 	AddHairAuxilaryPass(
 		GraphBuilder,
@@ -2927,7 +2927,7 @@ static void AddHairMaterialDataPatchPass(
 	const bool bLightingChannel = IsRayTracingEnabled() && View.IsRayTracingAllowedForView() && OutLightChannelMask == nullptr;
 	if (bLightingChannel)
 	{
-		OutLightChannelMask = CreateLigthtChannelMaskTexture(GraphBuilder, View.ViewRect.Size());
+		OutLightChannelMask = CreateLightChannelMaskTexture(GraphBuilder, View.ViewRect.Size());
 	}
 #else
 	const bool bLightingChannel = false;
@@ -4668,7 +4668,6 @@ void RenderHairStrandsVisibilityBuffer(
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_CLM_RenderHairStrandsVisibility);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsVisibility, "HairStrandsVisibility");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, HairStrandsVisibility);
 
 	FHairStrandsMacroGroupDatas& MacroGroupDatas = View.HairStrandsViewData.MacroGroupDatas;
 	check(View.Family);

@@ -151,7 +151,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			bool bWriteInvStdDev = OutputTensors.Num() >= 3;
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorLayerNormalization, "NNE.Operator.Hlsl.LayerNormalization");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorLayerNormalization);
 
 			const FTensorRDG& Input = *InputTensors[0];
 			const NNE::FTensorShape& InputShape = Input.GetShape();

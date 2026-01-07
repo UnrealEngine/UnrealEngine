@@ -122,7 +122,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			uint64 OutputOffset = 0;
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorConcat, "NNE.Operator.Hlsl.Concat");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorConcat);
 
 			for (uint64 IndexShapeLeftOfAxis = 0; IndexShapeLeftOfAxis < NumElemLeftOfAxis; ++IndexShapeLeftOfAxis)
 			{

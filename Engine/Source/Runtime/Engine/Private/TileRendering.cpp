@@ -173,7 +173,6 @@ void FCanvasTileRendererItem::FRenderData::RenderTiles(
 	}
 
 	RDG_EVENT_SCOPE_STAT(RenderContext.GraphBuilder, CanvasDrawTiles, "%s", *MaterialRenderProxy->GetIncompleteMaterialWithFallback(GMaxRHIFeatureLevel).GetFriendlyName());
-	RDG_GPU_STAT_SCOPE(RenderContext.GraphBuilder, CanvasDrawTiles);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(CanvasDrawTiles);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_CanvasDrawTiles)

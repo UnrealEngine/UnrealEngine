@@ -619,7 +619,7 @@ namespace UE::RivermaxMedia
 		{
 			FRDGBufferRef InputBuffer;
 
-			RDG_GPU_STAT_SCOPE(GraphBuilder, RivermaxSource_SampleConversion);
+			RDG_EVENT_SCOPE_STAT(GraphBuilder, RivermaxSource_SampleConversion, "RivermaxSource_SampleConversion");
 			SCOPED_DRAW_EVENT(GraphBuilder.RHICmdList, Rivermax_SampleConverter);
 
 			FRDGTextureRef OutputResource = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(InDestinationTexture, TEXT("RivermaxMediaTextureOutputResource")));
@@ -854,7 +854,7 @@ namespace UE::RivermaxMedia
 			[SamplePtr = Sample, this](FRHICommandList& RHICmdList)
 			{
 				RHI_BREADCRUMB_EVENT_STAT(RHICmdList, RivermaxMedia_SampleUsageFence, "RivermaxMedia_SampleUsageFence");
-				SCOPED_GPU_STAT(RHICmdList, RivermaxMedia_SampleUsageFence);
+
 				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Rmax::ReleasingSample %u"), (SamplePtr->GetFrameNumber())));
 
 				// Write a fence in the post sample usage pass to be able to know when we can reuse it
@@ -1145,7 +1145,7 @@ namespace UE::RivermaxMedia
 
 
 				RHI_BREADCRUMB_EVENT_STAT(GraphBuilder.RHICmdList, Rmax_WaitForPixels, "Rmax::WaitForPixels");
-				SCOPED_GPU_STAT(GraphBuilder.RHICmdList, Rmax_WaitForPixels);
+
 				// Since we are going to enqueue a lambda that can potentially sleep in the RHI thread if the pixels haven't arrived,
 				// we dispatch the existing commands (including the draw event start timing in the SCOPED_DRAW_EVENT above) before any potential sleep.
 				GraphBuilder.RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);

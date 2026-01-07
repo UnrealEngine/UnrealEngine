@@ -678,7 +678,6 @@ namespace Nanite
 		}
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteRayTracingUpdateStreaming, "NaniteRayTracing::UpdateStreaming");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteRayTracingUpdateStreaming);
 
 		// TODO: MaxPixelsPerEdgeMultipler should match rasterization + LOD bias (ie: FDeferredShadingSceneRenderer::RenderNanite(...))
 
@@ -1259,7 +1258,6 @@ namespace Nanite
 		if (BuildParams.Num() > 0)
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, RebuildNaniteBLAS, "RebuildNaniteBLAS");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, RebuildNaniteBLAS);
 
 			FRDGBufferDesc ScratchBufferDesc;
 			ScratchBufferDesc.Usage = EBufferUsageFlags::RayTracingScratch | EBufferUsageFlags::StructuredBuffer;

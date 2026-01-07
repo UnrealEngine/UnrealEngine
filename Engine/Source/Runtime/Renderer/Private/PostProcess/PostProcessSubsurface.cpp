@@ -1116,7 +1116,6 @@ void AddSubsurfaceViewPass(
 	FRDGTextureRef NewQualityHistoryTexture = nullptr;
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SubsurfaceScattering, "SubsurfaceScattering");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, SubsurfaceScattering);
 
 	FSubsurfaceTiles Tiles;
 

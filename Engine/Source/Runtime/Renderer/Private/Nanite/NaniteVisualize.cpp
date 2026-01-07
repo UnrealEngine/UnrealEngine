@@ -682,7 +682,6 @@ void AddVisualizationPasses(
 
 					LLM_SCOPE_BYTAG(Nanite);
 					RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteDebug, "Nanite::Visualization");
-					RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteDebug);
 
 					const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 					const FIntPoint TileGridDim = FMath::DivideAndRoundUp(ViewSize, { 8, 8 });
@@ -952,7 +951,6 @@ void RenderDebugViewMode(
 {
 	LLM_SCOPE_BYTAG(Nanite);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteDebug, "Nanite::DebugView");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteDebug);
 
 	if (!FExportDebugViewPS::IsPlatformSupported(View.GetShaderPlatform()))
 	{

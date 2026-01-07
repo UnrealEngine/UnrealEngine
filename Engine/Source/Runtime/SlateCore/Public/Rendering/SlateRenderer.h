@@ -423,12 +423,6 @@ public:
 	virtual void Sync() const {};
 	
 	/**
-	 * Indicates the start of a new frame to the Renderer. This is usually handled by the engine loop
-	 * but certain situations (ie, when the main loop is paused) may require manual calls.
-	 */
-	virtual void BeginFrame() const {};
-	
-	/**
 	 * Indicates the end of the current frame to the Renderer. This is usually handled by the engine loop
 	 * but certain situations (ie, when the main loop is paused) may require manual calls.
 	 */

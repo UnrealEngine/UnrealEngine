@@ -980,7 +980,7 @@ void PrepareDistanceFieldScene(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PrepareDistanceFieldScene);
 	LLM_SCOPE_BYTAG(DistanceFields);
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
-	RDG_RHI_GPU_STAT_SCOPE(GraphBuilder, DistanceFields);
+	RDG_RHI_EVENT_SCOPE_STAT(GraphBuilder, DistanceFields, "DistanceFields");
 
 	extern bool ShouldPrepareDistanceFieldScene(const FSceneRenderUpdateInputs & SceneUpdateInputs);
 	extern bool ShouldPrepareGlobalDistanceField(const FSceneRenderer*);

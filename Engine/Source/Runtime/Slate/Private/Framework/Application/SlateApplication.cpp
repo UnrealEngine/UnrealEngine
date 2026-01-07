@@ -2232,9 +2232,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					break;
 				}
-				
-				// Slate's Tick does not issue Begin/EndFrame so we'll do it ourselves.
-				Renderer->BeginFrame();
 
 				// Advance time for the application
 				TickTime();
@@ -2248,10 +2245,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// Synchronize the game thread and the render thread so that the render thread doesn't get too far behind.
 			Renderer->Sync();
 		}
-		
-		// When we let the engine Tick as normal we need to restore the state as before.
-		// So we'll start a frame.
-		Renderer->BeginFrame();
 	}
 }
 
@@ -3897,8 +3890,6 @@ void FSlateApplication::EnterDebuggingMode()
 	// Tick slate from here in the event that we should not return until the modal window is closed.
 	while (!bRequestLeaveDebugMode)
 	{
-		Renderer->BeginFrame();
-		
 		// Tick and render Slate
 		Tick();
 
@@ -3918,7 +3909,6 @@ void FSlateApplication::EnterDebuggingMode()
 #endif	//WITH_EDITORONLY_DATA
 	}
 	
-	Renderer->BeginFrame();
 	bRequestLeaveDebugMode = false;
 	
 	CurrentDebuggingWindow.Reset();

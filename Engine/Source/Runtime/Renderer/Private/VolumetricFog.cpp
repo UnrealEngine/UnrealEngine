@@ -1405,7 +1405,6 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, VolumetricFog);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VolumetricFog, "ComputeVolumetricFog");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, VolumetricFog);
 
 	// Gather lights that need to be rendered with shadow from opaque or light functions.
 

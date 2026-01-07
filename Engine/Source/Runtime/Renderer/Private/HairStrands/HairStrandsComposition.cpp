@@ -68,24 +68,24 @@ void InternalCommonDrawPass(
 	const bool bHasHoldout,
 	const FHairStrandsTiles& TileData,
 	TPixelShader& PixelShader,
-	TPassParameter* PassParamters)
+	TPassParameter* PassParameters)
 {
-	//ClearUnusedGraphResources(PixelShader, PassParamters);
+	//ClearUnusedGraphResources(PixelShader, PassParameters);
 
 	const FIntRect Viewport = View.ViewRect;
 	TShaderMapRef<FHairStrandsTilePassVS> TileVertexShader(View.ShaderMap);
 
 	const FHairStrandsTiles::ETileType TileType = FHairStrandsTiles::ETileType::HairAll;
 	check(TileData.IsValid());
-	PassParamters->TileData = GetHairStrandsTileParameters(View, TileData, TileType);
+	PassParameters->TileData = GetHairStrandsTileParameters(View, TileData, TileType);
 
 	GraphBuilder.AddPass(
 		Forward<FRDGEventName>(EventName),
-		PassParamters,
+		PassParameters,
 		ERDGPassFlags::Raster,
-		[PassParamters, TileVertexShader, PixelShader, Viewport, Resolution, Type, bWriteDepth, bHasHoldout, TileType](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[PassParameters, TileVertexShader, PixelShader, Viewport, Resolution, Type, bWriteDepth, bHasHoldout, TileType](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
-		FHairStrandsTilePassVS::FParameters ParametersVS = PassParamters->TileData;
+		FHairStrandsTilePassVS::FParameters ParametersVS = PassParameters->TileData;
 
 		FGraphicsPipelineStateInitializer GraphicsPSOInit;
 		RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -169,18 +169,18 @@ void InternalCommonDrawPass(
 		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
 		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = TileVertexShader.GetVertexShader();
 		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-		GraphicsPSOInit.PrimitiveType = PassParamters->TileData.bRectPrimitive > 0 ? PT_RectList : PT_TriangleList;
+		GraphicsPSOInit.PrimitiveType = PassParameters->TileData.bRectPrimitive > 0 ? PT_RectList : PT_TriangleList;
 		
 		const uint32 StencilRef = (Type == EHairStrandsCommonPassType::TAAFastResolve) ? STENCIL_TEMPORAL_RESPONSIVE_AA_MASK : 0;
 
 		SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
 
-		SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParamters);
+		SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
 		RHICmdList.SetViewport(Viewport.Min.X, Viewport.Min.Y, 0.0f, Viewport.Max.X, Viewport.Max.Y, 1.0f);
 
 		SetShaderParameters(RHICmdList, TileVertexShader, TileVertexShader.GetVertexShader(), ParametersVS);
 		RHICmdList.SetStreamSource(0, nullptr, 0);
-		RHICmdList.DrawPrimitiveIndirect(PassParamters->TileData.TileIndirectBuffer->GetRHI(), FHairStrandsTiles::GetIndirectDrawArgOffset(TileType));
+		RHICmdList.DrawPrimitiveIndirect(PassParameters->TileData.TileIndirectBuffer->GetRHI(), FHairStrandsTiles::GetIndirectDrawArgOffset(TileType));
 	});
 }
 
@@ -683,7 +683,6 @@ static void InternalRenderHairComposition(
 	FRDGTextureRef SLWDepthTexture)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsComposition, "HairStrandsComposition");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, HairStrandsComposition);
 	SCOPED_NAMED_EVENT(HairStrandsComposition, FColor::Emerald);
 
 	if (View.HairStrandsViewData.VisibilityData.RasterizedInstanceCount > 0)

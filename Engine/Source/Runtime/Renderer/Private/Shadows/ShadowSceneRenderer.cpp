@@ -879,10 +879,7 @@ void FShadowSceneRenderer::BeginMarkVirtualShadowMapPages(
 		return;
 	}
 
-	RDG_EVENT_SCOPE(GraphBuilder, "VirtualShadowMapMarkPages");
-
-	RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowDepths, "ShadowDepths");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowDepths);
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowDepths, "VirtualShadowMapMarkPages");
 
 	VirtualShadowMapArray.BeginMarkPages(
 		GraphBuilder,

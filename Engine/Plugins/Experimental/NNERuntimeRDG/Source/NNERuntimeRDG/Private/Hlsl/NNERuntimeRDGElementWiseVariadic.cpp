@@ -151,7 +151,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			check(InOutputTensors[0] != nullptr);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorElementWiseVariadic, "NNE.Operator.Hlsl.ElementWise.Variadic");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorElementWiseVariadic);
 
 			FTensorRDGRef PassInputTensors[FElementWiseVariadicConstants::MAX_NUM_INPUT];
 			for (int32 InputOffset = 0; InputOffset < InInputTensors.Num(); InputOffset += FElementWiseVariadicConstants::MAX_NUM_INPUT)

@@ -756,7 +756,6 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 	const bool bAllowWPODisable = InstanceCullingManager != nullptr;
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, BuildRenderingCommands, "BuildRenderingCommands(Culling=%s)", bCullInstances ? TEXT("On") : TEXT("Off"));
-	RDG_GPU_STAT_SCOPE(GraphBuilder, BuildRenderingCommands);
 
 	const bool bOrderPreservationEnabled = IsInstanceOrderPreservationEnabled();
 	const uint32 NumCompactionBlocks = uint32(CompactionBlockDataIndices.Num());
@@ -1090,7 +1089,6 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	const bool bAllowWPODisable = true;
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, BuildRenderingCommandsDeferred, "BuildRenderingCommandsDeferred(Culling=%s)", bCullInstances ? TEXT("On") : TEXT("Off"));
-	RDG_GPU_STAT_SCOPE(GraphBuilder, BuildRenderingCommandsDeferred);
 
 	TArray<FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FParameters*> PassParameters;
 	PassParameters.SetNum(NumBins);

@@ -2388,7 +2388,6 @@ public:
 		TStaticArray<FShadowVisibilityOutputs, IScreenSpaceDenoiser::kMaxBatchSize>& Outputs) const
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowsDenoiser, "DenoiseShadowVisibilityMasks");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowsDenoiser);
 
 		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
@@ -2499,7 +2498,6 @@ public:
 		const FPolychromaticPenumbraHarmonics& Inputs) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowsDenoiser, "DenoisePolychromaticPenumbraHarmonics");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowsDenoiser);
 
 		FRDGTextureRef BlackDummy = GraphBuilder.RegisterExternalTexture(GSystemTextures.BlackDummy);
 		FRDGTextureRef WhiteDummy = GraphBuilder.RegisterExternalTexture(GSystemTextures.WhiteDummy);
@@ -2690,7 +2688,6 @@ public:
 		const FReflectionsRayTracingConfig RayTracingConfig) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ReflectionsDenoiser, "DenoiseReflections");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, ReflectionsDenoiser);
 
 		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
@@ -2737,7 +2734,6 @@ public:
 		const FReflectionsRayTracingConfig RayTracingConfig) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ReflectionsDenoiser, "DenoiseWaterReflections");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, ReflectionsDenoiser);
 		
 		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
@@ -2785,7 +2781,6 @@ public:
 		const FAmbientOcclusionRayTracingConfig RayTracingConfig) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, AmbientOcclusionDenoiser, "DenoiseAmbientOcclusion");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, AmbientOcclusionDenoiser);
 
 		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
@@ -2835,7 +2830,6 @@ public:
 		const FAmbientOcclusionRayTracingConfig Config) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, DiffuseIndirectDenoiser, "DenoiseDiffuseIndirect");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, DiffuseIndirectDenoiser);
 
 		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
@@ -2899,7 +2893,6 @@ public:
 		const HybridIndirectLighting::FCommonParameters& CommonDiffuseParameters) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, DiffuseIndirectDenoiser, "DenoiseDiffuseIndirectHarmonic");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, DiffuseIndirectDenoiser);
 
 		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
@@ -2949,7 +2942,6 @@ public:
 		const FAmbientOcclusionRayTracingConfig Config) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, DiffuseIndirectDenoiser, "DenoiseScreenSpaceDiffuseIndirect");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, DiffuseIndirectDenoiser);
 
 		FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 		SetupSceneViewInfoPooledRenderTargets(View, &ViewInfoPooledRenderTargets);
@@ -3060,7 +3052,6 @@ IScreenSpaceDenoiser::FDiffuseIndirectOutputs IScreenSpaceDenoiser::DenoiseSkyLi
 	const FAmbientOcclusionRayTracingConfig Config)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, DiffuseIndirectDenoiser, "DenoiseSkyLight");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, DiffuseIndirectDenoiser);
 
 	FViewInfoPooledRenderTargets ViewInfoPooledRenderTargets;
 	SetupSceneViewInfoPooledRenderTargets(Views[0], &ViewInfoPooledRenderTargets);

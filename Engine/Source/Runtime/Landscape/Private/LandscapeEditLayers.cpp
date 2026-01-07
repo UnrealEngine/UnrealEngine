@@ -1156,7 +1156,6 @@ private:
 			, Params.SourceArrayIndex
 			, Params.DestArrayIndex
 		);
-		SCOPED_GPU_STAT(InRHICmdList, LandscapeLayers_CopyTexture);
 
 		FIntPoint SourceSize(Params.SourceResource->GetSizeX() >> Params.SourceMip, Params.SourceResource->GetSizeY() >> Params.SourceMip);
 		FIntPoint DestSize(Params.DestResource->GetSizeX() >> Params.DestMip, Params.DestResource->GetSizeY() >> Params.DestMip);
@@ -1207,7 +1206,6 @@ private:
 			, Params.DestArrayIndex
 			, GetChannelSwizzleMaskDescription(Params.ChannelSwizzleMask, NumChannelsDest)
 		);
-		SCOPED_GPU_STAT(InRHICmdList, LandscapeLayers_CopyTexturePS);
 
 		FIntPoint SourceSize(Params.SourceResource->GetSizeX() >> Params.SourceMip, Params.SourceResource->GetSizeY() >> Params.SourceMip);
 		FIntPoint DestSize(Params.DestResource->GetSizeX() >> Params.DestMip, Params.DestResource->GetSizeY() >> Params.DestMip);
@@ -1272,7 +1270,7 @@ public:
 	void Clear(FRHICommandListImmediate& InRHICmdList)
 	{
 		RHI_BREADCRUMB_EVENT_STAT_F(InRHICmdList, LandscapeLayers_Clear, "LandscapeLayers_Clear", "LandscapeLayers_Clear %s", DebugName);
-		SCOPED_GPU_STAT(InRHICmdList, LandscapeLayers_Clear);
+
 		TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeLayersWeightmapClear_RenderThread::Clear);
 
 		check(IsInRenderingThread());

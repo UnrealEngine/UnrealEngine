@@ -1498,7 +1498,6 @@ void ExecuteSimulationCommands(
 
 	SCOPE_CYCLE_COUNTER(STAT_GPUParticlesSimulationCommands);
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, ParticleSimulation, "ParticleSimulation");
-	SCOPED_GPU_STAT(RHICmdList, ParticleSimulation);
 
 	FUniformBufferStaticBindings StaticUniformBuffers;
 	if (SceneTexturesUniformBuffer)
@@ -1673,7 +1672,6 @@ void ClearTiles(FRHICommandList& RHICmdList, FGraphicsPipelineStateInitializer& 
 	}
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, ParticleSimulation, "ClearTiles");
-	SCOPED_GPU_STAT(RHICmdList, ParticleSimulation);
 
 	FParticleShaderParamRef ShaderParam = GParticleScratchVertexBuffer.GetShaderParam();
 	check(ShaderParam);
@@ -5069,7 +5067,6 @@ void FFXSystem::SimulateGPUParticles(
 	{
 		SCOPE_CYCLE_COUNTER(STAT_GPUParticlesInjectionTime);
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, ParticleSimulation, "ParticleInjection");
-		SCOPED_GPU_STAT(RHICmdList, ParticleSimulation);
 
 		// Set render targets.
 		FRHITexture* InjectRenderTargets[4] =
@@ -5200,7 +5197,6 @@ void FFXSystem::UpdateMultiGPUResources(FRHICommandListImmediate& RHICmdList)
 	{		
 		//Inject particles spawned in the last frame, but only update the attribute textures
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, ParticleSimulation, "ParticleInjection");
-		SCOPED_GPU_STAT(RHICmdList, ParticleSimulation);
 
 		// Set render targets.
 		FRHITexture* InjectRenderTargets[2] =

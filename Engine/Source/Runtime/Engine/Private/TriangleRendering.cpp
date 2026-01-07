@@ -148,7 +148,6 @@ void FCanvasTriangleRendererItem::FRenderData::RenderTriangles(
 	}
 
 	RDG_EVENT_SCOPE_STAT(RenderContext.GraphBuilder, CanvasDrawTriangles, "%s", *MaterialRenderProxy->GetIncompleteMaterialWithFallback(GMaxRHIFeatureLevel).GetFriendlyName());
-	RDG_GPU_STAT_SCOPE(RenderContext.GraphBuilder, CanvasDrawTriangles);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(CanvasDrawTriangles);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_CanvasDrawTriangles)

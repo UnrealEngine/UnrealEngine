@@ -135,7 +135,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			TShaderMapRef<FUpsampleCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorUpsample, "NNE.Operator.Hlsl.Upsample");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorUpsample);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,

@@ -1664,7 +1664,6 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 		FIntRect ViewRect = View.ViewRect;
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingDebug, "RayTracingDebug");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, RayTracingDebug);
 
 		const FIntPoint GroupSize(FRayTracingDebugTraversalCS::ThreadGroupSizeX, FRayTracingDebugTraversalCS::ThreadGroupSizeY);
 		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(ViewRect.Size(), GroupSize);
@@ -1825,7 +1824,6 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	FIntRect ViewRect = View.ViewRect;
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingDebug, "RayTracingDebug");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, RayTracingDebug);
 
 	if (bRayTracingPipeline)
 	{

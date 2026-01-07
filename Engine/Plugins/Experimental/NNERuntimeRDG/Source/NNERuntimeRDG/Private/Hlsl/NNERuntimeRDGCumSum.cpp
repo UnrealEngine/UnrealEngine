@@ -163,7 +163,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			check(ThreadGroupCount != FIntVector{});
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorCumSum, "NNE.Operator.Hlsl.CumSum");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorCumSum);
 
 			const FTensorRDG& Input = *InputTensors[0];
 			const FTensorRDG& Output = *OutputTensors[0];

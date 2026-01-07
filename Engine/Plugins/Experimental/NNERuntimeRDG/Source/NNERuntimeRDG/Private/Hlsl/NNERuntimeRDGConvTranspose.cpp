@@ -167,7 +167,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			TShaderMapRef<FConvTransposeCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorConvTranspose, "NNE.Operator.Hlsl.ConvTranspose");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorConvTranspose);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,

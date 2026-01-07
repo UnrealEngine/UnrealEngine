@@ -781,7 +781,6 @@ void FGPUSortManager::OnPreRender(FRDGBuilder& GraphBuilder)
 				SortBatches.Sort([](const FSortBatch& A, const FSortBatch& B) { return (uint32)A.ProcessingOrder > (uint32)B.ProcessingOrder; });
 
 				RHI_BREADCRUMB_EVENT_STAT(RHICmdList, GPUKeyGenAndSort, "GPU KeyGen & Sort");
-				SCOPED_GPU_STAT(RHICmdList, GPUKeyGenAndSort);
 
 				while (SortBatches.Num() && SortBatches.Last().ProcessingOrder == ESortBatchProcessingOrder::KeyGenAndSortAfterPreRender)
 				{
@@ -834,7 +833,6 @@ void FGPUSortManager::OnPostRenderOpaque(FRDGBuilder& GraphBuilder)
 			if (SortBatches.Num())
 			{
 				RHI_BREADCRUMB_EVENT_STAT(RHICmdList, GPUKeyGenAndSort, "GPU KeyGen & Sort");
-				SCOPED_GPU_STAT(RHICmdList, GPUKeyGenAndSort);
 
 				while (SortBatches.Num())
 				{

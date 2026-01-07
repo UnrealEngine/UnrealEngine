@@ -927,7 +927,6 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_ComputeLightGrid);
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, ComputeLightGrid);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, LightGrid, "ComputeLightGrid");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, LightGrid);
 
 	const bool bAllowStaticLighting = IsStaticLightingAllowed();
 	const bool bLightGridUses16BitBuffers = LightGridUses16BitBuffers(ShaderPlatform);
@@ -1865,7 +1864,6 @@ void FDeferredShadingSceneRenderer::RenderForwardShadowProjections(
 		}
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowProjection, "ShadowProjectionOnOpaque");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowProjection);
 
 		// All shadows render with min blending
 		AddClearRenderTargetPass(GraphBuilder, ForwardScreenSpaceShadowMask.Target);

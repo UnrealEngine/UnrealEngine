@@ -541,7 +541,6 @@ void FSceneRenderer::RenderVelocities(
 	uint32 bNeedsClearMask = HasBeenProduced(SceneTextures.Velocity) ? 0 : ((1u << GNumExplicitGPUsForRendering) - 1);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, RenderVelocities, "RenderVelocities(%s)",GetVelocityPassName(VelocityPass));
-	RDG_GPU_STAT_SCOPE(GraphBuilder, RenderVelocities);
 
 	const EMeshPass::Type MeshPass = GetMeshPassFromVelocityPass(VelocityPass);
 	const bool bIsOpaquePass = VelocityPass == EVelocityPass::Opaque;
@@ -745,7 +744,6 @@ void FMobileSceneRenderer::RenderVelocityPass(FRHICommandList& RHICmdList, const
 	{
 		SCOPED_NAMED_EVENT(FMobileSceneRenderer_RenderVelocityPass, FColor::Emerald);
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, RenderVelocities, "MobileRenderVelocityPass");
-		SCOPED_GPU_STAT(RHICmdList, RenderVelocities);
 
 		SCOPE_CYCLE_COUNTER(STAT_RenderVelocities);
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RenderVelocityPass);

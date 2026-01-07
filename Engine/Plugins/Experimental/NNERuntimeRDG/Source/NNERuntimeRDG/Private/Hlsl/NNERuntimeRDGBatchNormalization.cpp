@@ -112,7 +112,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			TShaderMapRef<TBatchNormalizationCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorBatchNormalization, "NNE.Operator.Hlsl.BatchNormalization");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorBatchNormalization);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,

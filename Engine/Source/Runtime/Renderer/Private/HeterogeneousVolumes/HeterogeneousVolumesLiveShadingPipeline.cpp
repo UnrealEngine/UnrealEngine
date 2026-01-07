@@ -3576,7 +3576,6 @@ void RenderVolumetricShadowMaskForLight(
 	FRDGTextureRef& ScreenShadowMaskTexture)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VolumetricShadowMask, "VolumetricShadowMask");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, VolumetricShadowMask);
 
 	// Render Volumetric Shadow Mask
 	FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(

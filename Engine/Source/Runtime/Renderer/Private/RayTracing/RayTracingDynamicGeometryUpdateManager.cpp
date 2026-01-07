@@ -868,7 +868,6 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 {
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingDynamicGeometry, "RayTracingDynamicGeometry");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, RayTracingDynamicGeometry);
 
 	ScheduleUpdates(bUseTracingFeedback);
 

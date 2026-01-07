@@ -1197,7 +1197,6 @@ void FVirtualHeightfieldMeshRendererExtension::SubmitWork(FRDGBuilder& GraphBuil
 {
 	SCOPE_CYCLE_COUNTER(STAT_VirtualHeightfieldMesh_SubmitWork);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualHeightfieldMesh, "VirtualHeightfieldMesh");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualHeightfieldMesh);
 
 	// Sort work so that we can batch by proxy/view
 	WorkDescs.Sort(FWorkDescSort());

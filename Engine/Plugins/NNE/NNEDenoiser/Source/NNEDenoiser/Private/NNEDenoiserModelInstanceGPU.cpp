@@ -112,7 +112,6 @@ namespace UE::NNEDenoiser::Private
 		}
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FModelInstanceGPU, "NNEDenoiser.ModelInstanceGPU");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, FModelInstanceGPU);
 		
 		GraphBuilder.AddPass(RDG_EVENT_NAME("NNEDenoiser.DenoiseGPU"), DenoiserParameters, ERDGPassFlags::Readback,
 		[this, DenoiserParameters](FRHICommandListImmediate& RHICmdList)

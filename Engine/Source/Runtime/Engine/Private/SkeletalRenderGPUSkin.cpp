@@ -1675,7 +1675,6 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBuffer
 		, LodData.GetNumVertices()
 		, MorphTargetVertexInfoBuffers.GetNumBatches()
 	);
-	SCOPED_GPU_STAT(RHICmdList, MorphTargets);
 
 	RHICmdList.Transition(FRHITransitionInfo(InMorphVertexBuffer.GetUAV(), ERHIAccess::Unknown, ERHIAccess::UAVCompute));
 	if (bClearMorphVertexBuffer)

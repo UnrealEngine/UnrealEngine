@@ -121,7 +121,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				{
 					if (!PadsTensor->HasPreparedData())
 					{
-						UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Pad: 'pads' attribute lenght (%d) should be twice the rank of input X (%d)."), 0, X.GetShape().Rank());
+						UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Pad: 'pads' attribute length (%d) should be twice the rank of input X (%d)."), 0, X.GetShape().Rank());
 						return -1;
 					}
 					OperatorHelper::GetInt32ArrayFromConstTensor(Pads, PadsTensor);
@@ -130,7 +130,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if ((2*X.GetShape().Rank()) != Pads.Num())
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Pad: 'pads' attribute lenght (%d) should be twice the rank of input X (%d)."), Pads.Num(), X.GetShape().Rank());
+				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Pad: 'pads' attribute length (%d) should be twice the rank of input X (%d)."), Pads.Num(), X.GetShape().Rank());
 				return false;
 			}
 
@@ -209,7 +209,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			TShaderMapRef<FPadCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorPad, "NNE.Operator.Hlsl.Pad");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorPad);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,

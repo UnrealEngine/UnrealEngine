@@ -87,7 +87,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			const FTensorRDG& Output = *OutputTensors[0];
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorGlobalPool, "NNE.Operator.Hlsl.GlobalPool");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorGlobalPool);
 
 			TReduceCS::FParameters* Parameters = GraphBuilder.AllocParameters<TReduceCS::FParameters>();
 			TReduceCS::FillInParameters(Input.GetShape().GetData(), FirstReducedDimension, Parameters);

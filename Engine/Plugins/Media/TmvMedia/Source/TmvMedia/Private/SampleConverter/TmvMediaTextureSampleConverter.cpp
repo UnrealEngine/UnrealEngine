@@ -159,7 +159,6 @@ namespace UE::TmvMediaConverter::Private
 		, const TArray<FIntRect>& MipViewports)
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, TmvMediaConverter_MipRender, "TmvMediaConverter.MipRender");
-		SCOPED_GPU_STAT(RHICmdList, TmvMediaConverter_MipRender);
 
 		FRHIRenderPassInfo RPInfo(RenderTargetTextureRHI, ERenderTargetActions::DontLoad_Store, nullptr, TextureMipLevel);
 		RHICmdList.BeginRenderPass(RPInfo, TEXT("TmvTextureSwizzle"));
@@ -259,7 +258,6 @@ namespace UE::TmvMediaConverter::Private
 		, const TArray<FIntRect>& MipViewports)
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, TmvMediaConverter_MipRender, "TmvMediaConverter.MipRender");
-		SCOPED_GPU_STAT(RHICmdList, TmvMediaConverter_MipRender);
 
 		FRHIRenderPassInfo RPInfo(RenderTargetTextureRHI, ERenderTargetActions::DontLoad_Store, nullptr, TextureMipLevel);
 		RHICmdList.BeginRenderPass(RPInfo, TEXT("TmvTextureSwizzle"));
@@ -463,7 +461,6 @@ namespace UE::TmvMediaConverter::Private
 	bool RenderThreadSwizzler(FRHICommandListImmediate& RHICmdList, FTextureRHIRef RenderTargetTextureRHI, TMap<int32, FTmvMediaFrameMipBufferHandle>& MipBuffers, const FTmvMediaTextureSampleConverterParameters ConverterParams)
 	{
 		RHI_BREADCRUMB_EVENT_STAT_F(RHICmdList, TmvMediaConverter, "TmvMediaConverter.Convert", "TmvMediaConverter.Convert %d", ConverterParams.FrameId);
-		SCOPED_GPU_STAT(RHICmdList, TmvMediaConverter);
 
 		int32 MipToUpscale = ConverterParams.UpscaleMip;
 
@@ -476,7 +473,7 @@ namespace UE::TmvMediaConverter::Private
 				if (BufferDataToUpscale.IsValid())
 				{
 					RHI_BREADCRUMB_EVENT_STAT(RHICmdList, TmvMediaConverter_MipUpscale, "TmvMediaConverter.MipRender.MipUpscale");
-					SCOPED_GPU_STAT(RHICmdList, TmvMediaConverter_MipUpscale);
+
 					TArray<FIntRect> FakeViewport;
 					const int MipLevelDiv = 1 << MipLevel;
 					const FIntPoint Dim = ConverterParams.FullResolution / MipLevelDiv;

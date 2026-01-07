@@ -118,7 +118,6 @@ FScreenPassTexture ProcessAndRenderIlluminanceMeter(FRDGBuilder& GraphBuilder, c
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, IlluminanceMeter, "IlluminanceMeter");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, IlluminanceMeter);
 
 	// 0- Get source cubemap and allocate cube map transient resources
 

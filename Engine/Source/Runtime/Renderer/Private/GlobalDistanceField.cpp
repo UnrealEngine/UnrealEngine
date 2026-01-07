@@ -3150,7 +3150,7 @@ void UpdateGlobalDistanceFieldVolume(
 	bool bLumenEnabled,
 	FGlobalDistanceFieldInfo& GlobalDistanceFieldInfo)
 {
-	RDG_RHI_GPU_STAT_SCOPE(GraphBuilder, GlobalDistanceFieldUpdate);
+	RDG_RHI_EVENT_SCOPE_STAT(GraphBuilder, GlobalDistanceFieldUpdate, "GlobalDistanceFieldUpdate");
 
 	const FDistanceFieldSceneData& DistanceFieldSceneData = Scene->DistanceFieldSceneData;
 	bool bNeedsFinalizeAccess = true;

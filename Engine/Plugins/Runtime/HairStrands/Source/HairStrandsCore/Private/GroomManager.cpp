@@ -802,7 +802,7 @@ static void RunHairBindingSurfaceUpdate(
 				MeshLODIndex = TransientResources.RenMeshDatas[Instance->RegisteredIndex].LODIndex;
 			}
 			// Cards 
-			// This is only needed for card geometry. Mesh geometry only uses RBF deformation, which are initalized by the guide pass.
+			// This is only needed for card geometry. Mesh geometry only uses RBF deformation, which are initialized by the guide pass.
 			else if (Instance->GeometryType == EHairGeometryType::Cards && bCardSupported && Instance->Cards.IsValid(HairLODIndex))
 			{
 				FHairStrandsRestRootResource* RootResource = nullptr;
@@ -914,7 +914,6 @@ static void RunHairStrandsInterpolation_Guide(
 	check(IsInRenderingThread());
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairGuideInterpolation, "HairGuideInterpolation");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, HairGuideInterpolation);
 
 	// Gather all instances which require guides or RBF deformations
 	bool bHasAnySimCacheInstances = false;
@@ -1049,7 +1048,6 @@ static void RunHairStrandsDeformation_Guide(
 	check(IsInRenderingThread());
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairGuideInterpolation, "HairGuideInterpolation");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, HairGuideInterpolation);
 
 	// Gather all instances which require guides or RBF deformations
 	bool bHasAnySimCacheInstances = false;
@@ -1214,7 +1212,6 @@ static void RunHairStrandsInterpolation_Strands(
 	check(View);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsInterpolation, "HairInterpolation(Strands)");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, HairStrandsInterpolation);
 
 	struct FInstanceRDGResources
 	{
@@ -1388,7 +1385,6 @@ static void RunHairStrandsInterpolation_Strands(
 		if (Views.Num() > 0 && ClusterDatas.HairGroups.Num() > 0)
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsClusterCulling, "HairStrandsClusterCulling");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, HairStrandsClusterCulling);
 
 			TRACE_CPUPROFILER_EVENT_SCOPE(ComputeHairStrandsClustersCulling);
 
@@ -1528,7 +1524,6 @@ static void RunHairStrandsInterpolation_Strands(
 
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, HairStrandsInterpolationCurve, "HairStrandsInterpolationCurve");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, HairStrandsInterpolationCurve);
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(HairStrandsInterpolationCurve);
 
@@ -1926,7 +1921,6 @@ static void RunHairStrandsInterpolation_Cards(
 	check(View);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairCardsInterpolation, "HairCardsInterpolation");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, HairCardsInterpolation);
 
 	struct FInstanceData
 	{

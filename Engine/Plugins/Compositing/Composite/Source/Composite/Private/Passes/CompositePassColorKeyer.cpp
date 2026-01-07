@@ -88,7 +88,6 @@ namespace UE
 			FScreenPassTexture AddDenoisePass(FRDGBuilder& GraphBuilder, const FScreenPassTexture& Input, ERHIFeatureLevel::Type FeatureLevel) const
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeDenoise, "Composite.Denoise");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeDenoise);
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
 				const FIntPoint TextureSize = Input.Texture->Desc.Extent;
@@ -117,7 +116,6 @@ namespace UE
 			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeColorKeyer, "Composite.ColorKeyer");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeColorKeyer);
 
 				check(ValidateInputs(Inputs));
 

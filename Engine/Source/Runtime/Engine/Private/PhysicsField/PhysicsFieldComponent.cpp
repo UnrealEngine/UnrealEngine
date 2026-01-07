@@ -539,7 +539,6 @@ void FPhysicsFieldResource::UpdateResource(FRHICommandList& RHICmdList,
 
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, PhysicsFields_UpdateBuffers, "PhysicsFields_UpdateBuffers");
-		SCOPED_GPU_STAT(RHICmdList, PhysicsFields_UpdateBuffers);
 
 		UpdateInternalBuffer<float, 1, EPixelFormat::PF_R32_FLOAT>(RHICmdList, TEXT("PhysicsField_NodeParams"), NodesParamsDatas.Num(), NodesParamsDatas.GetData(), NodesParams, true);
 		UpdateInternalBuffer<int32, 1, EPixelFormat::PF_R32_SINT>(RHICmdList, TEXT("PhysicsField_NodeOffset"), NodesOffsetsDatas.Num(), NodesOffsetsDatas.GetData(), NodesOffsets, true);
@@ -561,7 +560,6 @@ void FPhysicsFieldResource::UpdateResource(FRHICommandList& RHICmdList,
 		const int32 CellsCount = FieldInfos.ClipmapCount * EFieldPhysicsType::Field_PhysicsType_Max;
 		{
 			RHI_BREADCRUMB_EVENT_STAT(RHICmdList, PhysicsFields_ClearClipmap, "PhysicsFields_ClearClipmap");
-			SCOPED_GPU_STAT(RHICmdList, PhysicsFields_ClearClipmap);
 
 			RHICmdList.Transition(FRHITransitionInfo(this->ClipmapBuffer.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
 
@@ -579,7 +577,6 @@ void FPhysicsFieldResource::UpdateResource(FRHICommandList& RHICmdList,
 		}
 		{
 			RHI_BREADCRUMB_EVENT_STAT(RHICmdList, PhysicsFields_UpdateBuffers, "PhysicsFields_UpdateBuffers");
-			SCOPED_GPU_STAT(RHICmdList, PhysicsFields_UpdateBuffers);
 
 			FieldInfos.ClipmapCenter = FieldInfos.ViewOrigin;
 			UpdateBounds(TargetsMinDatas, TargetsMaxDatas, TargetsOffsetsDatas, BoundsOffsetsDatas);
@@ -590,7 +587,6 @@ void FPhysicsFieldResource::UpdateResource(FRHICommandList& RHICmdList,
 		}
 		{
 			RHI_BREADCRUMB_EVENT_STAT(RHICmdList, PhysicsFields_BuildClipmap, "PhysicsFields_BuildClipmap");
-			SCOPED_GPU_STAT(RHICmdList, PhysicsFields_BuildClipmap);
 
 			RHICmdList.Transition(FRHITransitionInfo(this->ClipmapBuffer.UAV, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
 

@@ -842,20 +842,20 @@ static void SystemMemoryForEachTexture(FRHICommandListImmediate& RHICmdList, FSc
 void FSceneViewState::SystemMemoryMirrorBackup(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror)
 {
 	ENQUEUE_RENDER_COMMAND(ViewStateSystemMemoryBackup)([&](FRHICommandListImmediate& RHICmdList)
+	{
 		{
-			{
-				SCOPED_GPU_STAT(RHICmdList, SystemMemoryBackup);
-				SystemMemoryForEachTexture(RHICmdList, *SystemMemoryMirror, *this, SystemMemoryBackupTextureBegin);
-			}
+			RHI_BREADCRUMB_EVENT_STAT(RHICmdList, SystemMemoryBackup, "SystemMemoryBackup");
+			SystemMemoryForEachTexture(RHICmdList, *SystemMemoryMirror, *this, SystemMemoryBackupTextureBegin);
+		}
 
-			RHICmdList.BlockUntilGPUIdle();
-			RHICmdList.FlushResources();
+		RHICmdList.BlockUntilGPUIdle();
+		RHICmdList.FlushResources();
 
-			// Clear out any temporary textures used to copy depth
-			SystemMemoryMirror->TemporaryTextures.Reset();
+		// Clear out any temporary textures used to copy depth
+		SystemMemoryMirror->TemporaryTextures.Reset();
 
-			SystemMemoryForEachTexture(RHICmdList, *SystemMemoryMirror, *this, SystemMemoryBackupTextureEnd);
-		});
+		SystemMemoryForEachTexture(RHICmdList, *SystemMemoryMirror, *this, SystemMemoryBackupTextureEnd);
+	});
 
 	FlushRenderingCommands();
 }
@@ -863,10 +863,10 @@ void FSceneViewState::SystemMemoryMirrorBackup(FSceneViewStateSystemMemoryMirror
 void FSceneViewState::SystemMemoryMirrorRestore(FSceneViewStateSystemMemoryMirror* SystemMemoryMirror)
 {
 	ENQUEUE_RENDER_COMMAND(ViewStateSystemMemoryRestore)([&](FRHICommandListImmediate& RHICmdList)
-		{
-			SCOPED_GPU_STAT(RHICmdList, SystemMemoryRestore);
-			SystemMemoryForEachTexture(RHICmdList, *SystemMemoryMirror, *this, SystemMemoryRestoreTexture);
-		});
+	{
+		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, SystemMemoryRestore, "SystemMemoryRestore");
+		SystemMemoryForEachTexture(RHICmdList, *SystemMemoryMirror, *this, SystemMemoryRestoreTexture);
+	});
 
 	FlushRenderingCommands();
 }

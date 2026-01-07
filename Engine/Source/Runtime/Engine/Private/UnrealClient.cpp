@@ -1560,7 +1560,6 @@ static void HighResScreenshotBeginFrame(FDummyViewport* DummyViewport)
 	{
 		GFrameCounterRenderThread = CurrentFrameCounter;
 		GFrameNumberRenderThread++;
-		GPU_STATS_BEGINFRAME(RHICmdList);
 		FCoreDelegates::OnBeginFrameRT.Broadcast();
 		if (DummyViewport)
 		{
@@ -1580,7 +1579,6 @@ static void HighResScreenshotEndFrame(FDummyViewport* DummyViewport)
 		}
 		FCoreDelegates::OnEndFrameRT.Broadcast();
 		RHICmdList.EndFrame();
-		GPU_STATS_ENDFRAME(RHICmdList);
 	});
 }
 

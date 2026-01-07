@@ -382,7 +382,6 @@ void FGeometryMaskPostProcess_DistanceField::Execute_RenderThread(
 
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, GeometryMaskJFInit, "GeometryMaskJFInit");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, GeometryMaskJFInit);
 
 				TRACE_CPUPROFILER_EVENT_SCOPE(GeometryMaskJFInit);
 				DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FGeometryMaskPostProcess_DistanceField::GeometryMaskJFInit"), STAT_GeometryMask_GeometryMaskJFInit, STATGROUP_GeometryMask);
@@ -469,7 +468,6 @@ void FGeometryMaskPostProcess_DistanceField::Execute_RenderThread(
 				for (int32 StepIdx = 0; StepIdx < MaxStepCount; ++StepIdx)
 				{
 					RDG_EVENT_SCOPE_STAT(GraphBuilder, GeometryMaskJFStep, "GeometryMaskJFStep");
-					RDG_GPU_STAT_SCOPE(GraphBuilder, GeometryMaskJFStep);
 
 					TRACE_CPUPROFILER_EVENT_SCOPE(GeometryMaskJFStep);
 					DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FGeometryMaskPostProcess_DistanceField::GeometryMaskJFStep"), STAT_GeometryMask_GeometryMaskJFStep, STATGROUP_GeometryMask);
@@ -513,7 +511,6 @@ void FGeometryMaskPostProcess_DistanceField::Execute_RenderThread(
 		{
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, GeometryMaskJFtoDF, "GeometryMaskJFtoDF");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, GeometryMaskJFtoDF);
 
 				TRACE_CPUPROFILER_EVENT_SCOPE(GeometryMaskJFtoDF);
 				DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FGeometryMaskPostProcess_DistanceField::GeometryMaskJFtoDF"), STAT_GeometryMask_GeometryMaskJFtoDF, STATGROUP_GeometryMask);

@@ -24,7 +24,6 @@ public:
 	UE::CompositeCore::FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeMaterial, "Composite.Material");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeMaterial);
 
 		check(ValidateInputs(Inputs));
 

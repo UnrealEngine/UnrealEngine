@@ -406,7 +406,6 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 {
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MediaTextureResource, "MediaTextureResource");
-	SCOPED_GPU_STAT(RHICmdList, MediaTextureResource);
 
 	LLM_SCOPE(ELLMTag::MediaStreaming);
 	SCOPE_CYCLE_COUNTER(STAT_MediaAssets_MediaTextureResourceRender);
@@ -858,7 +857,6 @@ void FMediaTextureResource::ClearTexture(FRHICommandListImmediate& RHICmdList, c
 	// draw the clear color
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MediaTextureResource, "FMediaTextureResource_ClearTexture");
-		SCOPED_GPU_STAT(RHICmdList, MediaTextureResource);
 
 		RHICmdList.Transition(FRHITransitionInfo(RenderTargetTextureRHI, ERHIAccess::SRVMask, ERHIAccess::RTV));
 
@@ -1087,7 +1085,6 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 		check(Sample->GetNumMips() == 1);
 
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MediaTextureResource, "FMediaTextureResource_Convert");
-		SCOPED_GPU_STAT(RHICmdList, MediaTextureResource);
 
 		// draw full size quad into render target
 		// This needs to happen before we begin to setup the draw call, because on DX11, this might flush the command list more or less randomly
@@ -1540,7 +1537,6 @@ void FMediaTextureResource::CopyFromExternalTexture(FRHICommandListImmediate& RH
 		FExternalTextureRegistry::Get().GetExternalTextureCoordinateScaleRotation(TextureGUID, ScaleRotation);
 
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MediaTextureResource, "FMediaTextureResource_ConvertExternalTexture");
-		SCOPED_GPU_STAT(RHICmdList, MediaTextureResource);
 
 		FGraphicsPipelineStateInitializer GraphicsPSOInit;
 		FRHITexture* RenderTarget = RenderTargetTextureRHI.GetReference();

@@ -1342,7 +1342,6 @@ FMotionBlurOutputs AddMotionBlurPass(FRDGBuilder& GraphBuilder, const FViewInfo&
 	const FMotionBlurViewports Viewports(FScreenPassTextureViewport(Inputs.SceneColor), FScreenPassTextureViewport(Inputs.SceneDepth));
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MotionBlur, "MotionBlur");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, MotionBlur);
 
 	FRDGTextureRef VelocityFlatTexture = nullptr;
 	FVecocityTileTextureSRVs VelocityTileTextures;

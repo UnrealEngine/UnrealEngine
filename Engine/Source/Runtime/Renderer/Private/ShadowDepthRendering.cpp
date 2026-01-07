@@ -1764,7 +1764,6 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 	SCOPED_NAMED_EVENT(FSceneRenderer_RenderShadowDepthMaps, FColor::Emerald);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowDepths, "ShadowDepths");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, ShadowDepths);
 
 	if (DynamicShadowsTaskData)
 	{

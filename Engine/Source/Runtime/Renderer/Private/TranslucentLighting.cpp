@@ -1248,7 +1248,6 @@ void FTranslucencyLightingVolumeTextures::Init(FRDGBuilder& GraphBuilder, TArray
 	check(PassFlags == ERDGPassFlags::Compute || PassFlags == ERDGPassFlags::AsyncCompute);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, TranslucentLighting, "InitTranslucencyLightingVolumeTextures");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, TranslucentLighting);
 
 	VolumeDim = GetTranslucencyLightingVolumeDim();
 	const FIntVector TranslucencyLightingVolumeDim(VolumeDim);
@@ -1397,7 +1396,6 @@ void InjectTranslucencyLightingVolumeAmbientCubemap(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, TranslucentLighting, "InjectAmbientCubemapTranslucentVolumeLighting");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, TranslucentLighting);
 
 	const int32 TranslucencyLightingVolumeDim = Textures.VolumeDim;
 	const FVolumeBounds VolumeBounds(TranslucencyLightingVolumeDim);
@@ -2341,7 +2339,6 @@ void FilterTranslucencyLightingVolume(
 
 	const int32 TranslucencyLightingVolumeDim = GetTranslucencyLightingVolumeDim();
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, TranslucentLighting, "FilterTranslucentVolume %dx%dx%d Cascades:%d", TranslucencyLightingVolumeDim, TranslucencyLightingVolumeDim, TranslucencyLightingVolumeDim, TVC_MAX);
-	RDG_GPU_STAT_SCOPE(GraphBuilder, TranslucentLighting);
 
 	if (bTemporalFilter || bMegaLightsTranslucencyVolume)
 	{
@@ -2665,7 +2662,6 @@ void FDeferredShadingSceneRenderer::GatherTranslucencyVolumeMarkedVoxels(FRDGBui
 	}
 
 	RDG_EVENT_SCOPE(GraphBuilder, "TranslucencyLightingVolumeGatherMarkedVoxels");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, TranslucencyLightingVolumeGatherMarkedVoxels);
 
 	const FIntVector VolumeSize = FIntVector(GetTranslucencyLightingVolumeDim());
 

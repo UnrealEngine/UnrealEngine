@@ -2310,7 +2310,6 @@ void FStreamingManager::BeginAsyncUpdate(FRDGBuilder& GraphBuilder)
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStreamingManager::BeginAsyncUpdate);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteStreaming, "Nanite::Streaming");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteStreaming);
 
 	SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_BeginAsyncUpdate);
 	
@@ -2332,7 +2331,6 @@ void FStreamingManager::BeginAsyncUpdate(FRDGBuilder& GraphBuilder)
 	{
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteReadback, "Nanite::Readback");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteReadback);
 
 			ReadbackManager->QueueReadback(GraphBuilder);
 		}
@@ -3073,7 +3071,6 @@ void FStreamingManager::EndAsyncUpdate(FRDGBuilder& GraphBuilder)
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStreamingManager::EndAsyncUpdate);
 	
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteStreaming, "Nanite::EndAsyncUpdate");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteStreaming);
 
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 	SCOPE_CYCLE_COUNTER(STAT_NaniteStreaming_EndAsyncUpdate);

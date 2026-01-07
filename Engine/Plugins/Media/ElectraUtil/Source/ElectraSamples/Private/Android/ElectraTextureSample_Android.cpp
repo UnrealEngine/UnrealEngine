@@ -1110,7 +1110,6 @@ bool FElectraTextureSample::ConvertCpuOutputPath(FRHICommandListImmediate& RHICm
 	}
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, MediaAndroidDecoder_Convert, "AndroidMediaOutputConvertTexture");
-	SCOPED_GPU_STAT(RHICmdList, MediaAndroidDecoder_Convert);
 
 	const FIntPoint Dim = GetDim();
 	const FIntPoint OutputDim = GetOutputDim();

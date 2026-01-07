@@ -85,7 +85,6 @@ void ApplyTransferFunction(
 	TShaderMapRef<FTransferFunctionOidnCS> Shader(GlobalShaderMap, PermutationVector);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEDenoiserTransferFunctionOidn, "NNEDenoiser.TransferFunctionOidn");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEDenoiserTransferFunctionOidn);
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,

@@ -27,7 +27,6 @@ namespace UE
 			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreSMAA, "CompositeCore.SMAA");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeCoreSMAA);
 
 				check(ValidateInputs(Inputs));
 

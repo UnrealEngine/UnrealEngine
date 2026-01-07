@@ -1180,7 +1180,6 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 
 	LLM_SCOPE_BYTAG(Lumen);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, LumenReflections, "LumenReflections");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, LumenReflections);
 
 	FLumenReflectionTracingParameters ReflectionTracingParameters;
 	{
@@ -2277,7 +2276,6 @@ bool FDeferredShadingSceneRenderer::RenderRayTracedTranslucency(
 	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData)
 {
 	LLM_SCOPE_BYTAG(Lumen);
-	RDG_GPU_STAT_SCOPE(GraphBuilder, RayTracedTranslucency);
 
 	const bool bUseRayTracedRefraction = RayTracedTranslucency::UseRayTracedRefraction(Views);
 	const bool bRenderDistortion = !bUseRayTracedRefraction && ShouldRenderDistortion();

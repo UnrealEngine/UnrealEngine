@@ -286,7 +286,6 @@ void FDMXPixelMappingRenderer::RenderPreview(const FTextureResource* TextureReso
 	(FRHICommandListImmediate& RHICmdList)
 	{
 		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, DMXPixelMappingPreviewStat, "PixelMappingPreview");
-		SCOPED_GPU_STAT(RHICmdList, DMXPixelMappingPreviewStat);
 
 		const FTextureRHIRef DownsampleTextureRef = DownsampleResource->TextureRHI;
 		const FTextureRHIRef RenderTargetRef = TextureResource->TextureRHI;

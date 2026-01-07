@@ -35,7 +35,6 @@ namespace
 		, EPPMChainGraphExecutionLocation PointOfExecution)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, PPMChain, "PPMChainGraph.Render");
-		RDG_RHI_GPU_STAT_SCOPE(GraphBuilder, PPMChain);
 
 		FRHIDepthStencilState* DepthStencilState = FScreenPassPipelineState::FDefaultDepthStencilState::GetRHI();
 		

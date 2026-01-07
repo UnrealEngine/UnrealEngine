@@ -354,7 +354,6 @@ DECLARE_GPU_STAT(RenderDeferredLighting);
 DECLARE_GPU_STAT(AllocateRendertargets);
 DECLARE_GPU_STAT(FrameRenderFinish);
 DECLARE_GPU_STAT(PostRenderOpsFX);
-DECLARE_GPU_STAT_NAMED(Unaccounted, TEXT("[unaccounted]"));
 DECLARE_GPU_STAT(WaterRendering);
 DECLARE_GPU_STAT(HairRendering);
 DECLARE_GPU_STAT(UploadDynamicBuffers);
@@ -474,7 +473,6 @@ bool FDeferredShadingSceneRenderer::ShouldRenderNanite() const
 bool FDeferredShadingSceneRenderer::RenderHzb(FRDGBuilder& GraphBuilder, FRDGTextureRef SceneDepthTexture, const FBuildHZBAsyncComputeParams* AsyncComputeParams, Froxel::FRenderer& FroxelRenderer)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HZB, "HZB");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, HZB);
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
@@ -567,7 +565,6 @@ static void RenderOpaqueFX(
 	if (FXSystem && Views.Num() > 0)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, PostRenderOpsFX, "PostRenderOpsFX");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, PostRenderOpsFX);
 		RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderOpaqueFX);
 
 		const ERDGPassFlags UBPassFlags = ERDGPassFlags::Compute | ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass | ERDGPassFlags::NeverCull;
@@ -1023,7 +1020,7 @@ bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& 
 
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingScene, "RayTracingScene");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, RayTracingScene);
+
 		RayTracingScene.Update(GraphBuilder, GetSceneUniforms(), &Scene->GPUScene, ComputePassFlags);
 		RayTracingScene.Build(GraphBuilder, ComputePassFlags | ERDGPassFlags::NeverCull, OutDynamicGeometryScratchBuffer);
 	}
@@ -1406,7 +1403,6 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 			}
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteVisBuffer, "Nanite::VisBuffer");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteVisBuffer);
 
 			RasterContext = Nanite::InitRasterContext(
 				GraphBuilder,
@@ -1543,7 +1539,6 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 			if (bRenderNanitePrimeHZBPass)
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, NanitePrimeHZB, "Nanite::PrimeHZB");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, NanitePrimeHZB);
 
 				// 1. Figure out the correct down-sampled view rect.
 				uint32 RenderSizeBias = 1u + FMath::Max(0, CVarNanitePrimeHZBRenderSizeBias.GetValueOnRenderThread());
@@ -1631,7 +1626,6 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 				DynamicRenderScaling::FRDGScope DynamicScalingScope(GraphBuilder, GDynamicNaniteScalingPrimary);
 
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteVisBuffer, "Nanite::VisBuffer");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteVisBuffer);
 
 				NaniteRenderer = Nanite::IRenderer::Create(
 					GraphBuilder,
@@ -1659,7 +1653,6 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 			// Nanite::BasePass (Depth Pre-Pass and HZB Build)
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteBasePass, "NaniteBasePass");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteBasePass);
 
 				// Emit velocity with depth if not writing it in base pass.
 				FRDGTexture* VelocityBuffer = !IsUsingBasePassVelocity(ShaderPlatform) ? SceneTextures.Velocity : nullptr;
@@ -1723,7 +1716,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	if (SceneUpdateInputs)
 	{
 		RHI_BREADCRUMB_EVENT_STAT(GraphBuilder.RHICmdList, RayTracingGeometry, "RayTracingGeometry");
-		SCOPED_GPU_STAT(GraphBuilder.RHICmdList, RayTracingGeometry);
 
 		// TODO: should only process build requests once per frame
 		GRayTracingGeometryManager->ProcessBuildRequests(GraphBuilder.RHICmdList);
@@ -1953,12 +1945,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	// By default, limit our GPU usage to only GPUs specified in the view masks.
 	RDG_GPU_MASK_SCOPE(GraphBuilder, ViewFamily.EngineShowFlags.PathTracing ? FRHIGPUMask::All() : AllViewsGPUMask);
 	RDG_EVENT_SCOPE(GraphBuilder, "Scene");
-	RDG_GPU_STAT_SCOPE_VERBOSE(GraphBuilder, Unaccounted, *ViewFamily.ProfileDescription);
 	
 	if (RendererOutput == ERendererOutput::FinalSceneColor)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_Render_Init);
-		RDG_RHI_GPU_STAT_SCOPE(GraphBuilder, AllocateRendertargets);
+		RDG_RHI_EVENT_SCOPE_STAT(GraphBuilder, AllocateRendertargets, "AllocateRendertargets");
 
 		// Force the subsurface profiles and specular profiles textures to be updated.
 		SubsurfaceProfile::UpdateSubsurfaceProfileTexture(GraphBuilder, ShaderPlatform);
@@ -2000,7 +1991,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, VisibilityCommands, "VisibilityCommands");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, VisibilityCommands);
 		BeginInitViews(GraphBuilder, SceneTexturesConfig, InstanceCullingManager, ExternalAccessQueue, InitViewTaskDatas);
 	}
 
@@ -2114,7 +2104,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	{
 		RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, UpdateGPUScene);
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, GPUSceneUpdate, "GPUSceneUpdate");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, GPUSceneUpdate);
 
 		for (int32 ViewIndex = 0; ViewIndex < AllViews.Num(); ViewIndex++)
 		{
@@ -2262,7 +2251,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	}
 
 	{
-		RDG_RHI_GPU_STAT_SCOPE(GraphBuilder, VisibilityCommands);
+		RDG_RHI_EVENT_SCOPE_STAT(GraphBuilder, VisibilityCommands, "VisibilityCommands");
 		EndInitViews(GraphBuilder, LumenFrameTemporaries, InstanceCullingManager, InitViewTaskDatas);
 	}
 
@@ -2382,7 +2371,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_CustomRenderPasses);
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, CustomRenderPasses, "CustomRenderPasses");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, CustomRenderPasses);
 
 		for (int32 i = 0; i < CustomRenderPassInfos.Num(); ++i)
 		{
@@ -3007,7 +2995,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		if (Substrate::IsSubstrateEnabled() && !bHasRayTracedOverlay)
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, Substrate, "Substrate");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, Substrate);
 
 			// Substrate DBufferPass (optional)
 			if (Substrate::IsDBufferPassEnabled(ShaderPlatform))
@@ -3039,7 +3026,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			AsyncLumenIndirectLightingOutputs.bHasDrawnBeforeLightingDecals = true;
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, RenderDeferredLighting, "StochasticLighting");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, RenderDeferredLighting);
 
 			StochasticLightingTileClassificationMark(GraphBuilder, LumenFrameTemporaries, SceneTextures, bAsyncMegaLightsGenerateSamples);
 		}
@@ -3256,7 +3242,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		if (bRenderDeferredLighting)
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, RenderDeferredLighting, "RenderDeferredLighting");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, RenderDeferredLighting);
 			RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderLighting);
 
 			SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_Lighting);
@@ -3566,7 +3551,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		if (GetHairStrandsComposition() == EHairStrandsCompositionType::BeforeTranslucent)
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, HairRendering, "HairRendering");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, HairRendering);
+
 			RenderHairComposition(GraphBuilder, Views, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.Velocity, TranslucencyResourceMap, SingleLayerWaterPrePassResult);
 		}
 
@@ -3650,7 +3635,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			if (GetHairStrandsComposition() == EHairStrandsCompositionType::AfterTranslucent)
 			{
 				RDG_EVENT_SCOPE_STAT(GraphBuilder, HairRendering, "HairRendering");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, HairRendering);
 
 				RenderHairComposition(GraphBuilder, Views, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.Velocity, TranslucencyResourceMap, SingleLayerWaterPrePassResult);
 			}
@@ -3678,7 +3662,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		else if (GetHairStrandsComposition() == EHairStrandsCompositionType::AfterTranslucent)
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, HairRendering, "HairRendering");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, HairRendering);
 
 			RenderHairComposition(GraphBuilder, Views, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.Velocity, TranslucencyResourceMap, SingleLayerWaterPrePassResult);
 		}
@@ -3849,7 +3832,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		if (ViewFamily.bResolveScene && ViewFamilyTexture)
 		{
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, Postprocessing, "PostProcessing");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, Postprocessing);
 			SCOPED_NAMED_EVENT(PostProcessing, FColor::Emerald);
 
 			FinishUpdateExposureCompensationCurveLUT(GraphBuilder.RHICmdList, &UpdateExposureCompensationCurveLUTTaskData);
@@ -3986,7 +3968,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_RenderFinish);
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FrameRenderFinish, "FrameRenderFinish");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, FrameRenderFinish);
 
 		OnRenderFinish(GraphBuilder, ViewFamilyTexture);
 		GraphBuilder.AddDispatchHint();

@@ -102,7 +102,6 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeFramework::ExecuteBatches);
 	RDG_EVENT_SCOPE_STAT(Context.GraphBuilder, ComputeFramework_ExecuteBatches, "ComputeFramework::ExecuteBatches");
-	RDG_GPU_STAT_SCOPE(Context.GraphBuilder, ComputeFramework_ExecuteBatches);
 
 	FRDGBuilder& GraphBuilder = Context.GraphBuilder;
 

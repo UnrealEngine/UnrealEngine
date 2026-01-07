@@ -3803,7 +3803,6 @@ void FSceneRenderer::DoCrossGPUTransfers(FRDGBuilder& GraphBuilder, FRDGTextureR
 	// Must be all GPUs because context redirector only supports single or all GPUs
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, CrossGPUTransfers, "CrossGPUTransfers");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, CrossGPUTransfers);
 
 	// Need to use this structure as an intermediate, because the RHI texture reference isn't available yet,
 	// and must be fetched inside the pass.
@@ -3921,7 +3920,6 @@ void FSceneRenderer::FlushCrossGPUFences(FRDGBuilder& GraphBuilder)
 	if (CrossGPUTransferFencesWait.Num() > 0)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, CrossGPUSync, "CrossGPUSync");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, CrossGPUSync);
 
 		AddPass(GraphBuilder, RDG_EVENT_NAME("CrossGPUTransferSync"),
 			[LocalFenceDatas = MoveTemp(CrossGPUTransferFencesWait)](FRDGAsyncTask, FRHICommandList& RHICmdList)

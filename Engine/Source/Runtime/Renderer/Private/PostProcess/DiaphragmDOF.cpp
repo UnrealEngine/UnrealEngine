@@ -1693,7 +1693,6 @@ bool DiaphragmDOF::AddPasses(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, DepthOfField, "DOF(Alpha=%s)", bProcessSceneAlpha ? TEXT("Yes") : TEXT("No"));
-	RDG_GPU_STAT_SCOPE(GraphBuilder, DepthOfField);
 
 	bool bGatherBackground = MaxBackgroundCocRadius > kMinimalAbsGatherPassCocRadius;
 	bool bGatherForeground = AbsMaxForegroundCocRadius > kMinimalAbsGatherPassCocRadius;

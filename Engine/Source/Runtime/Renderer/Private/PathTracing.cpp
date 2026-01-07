@@ -3496,7 +3496,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 	FPathTracingResources& PathTracingResources)
 {
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, PathTracing, "PathTracing");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, PathTracing);
 
 	// To make the GPU profiler work for path tracing with multi-GPU, we need the root GPU profiling scope (marked as "Unaccounted") to be on all GPUs,
 	// as the profiler discards events where any event in the hierarchy wasn't on a given GPU.  So in the parent scene render code, we set the GPU mask
@@ -4411,7 +4410,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 			// and the first GPU stalls waiting on that, so it's useful to show this interval on both GPUs.
 			RDG_GPU_MASK_SCOPE(GraphBuilder, GPUMask);
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, PathTracingCopy, "PathTracingCopy");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, PathTracingCopy);
 
 			FMGPUTransferParameters* Parameters = GraphBuilder.AllocParameters<FMGPUTransferParameters>();
 			Parameters->InputTexture = RadianceTexture;
@@ -4491,7 +4489,6 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 
 	RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, PathTracingPost, "PathTracingPost");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, PathTracingPost);
 
 	// Figure out if the denoiser is enabled and needs to run
 	FRDGTexture* DenoisedRadianceTexture = nullptr;

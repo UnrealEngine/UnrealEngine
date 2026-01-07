@@ -253,7 +253,6 @@ static FEditorPrimitivesDrawingContext InitializeEditorPrimitivesTextures(
 						 EditorPrimitivesViewport.Rect.Width(),
 						 EditorPrimitivesViewport.Rect.Height(),
 						 NumMSAASamples);
-	RDG_GPU_STAT_SCOPE(GraphBuilder, EditorPrimitives);
 
 	// The editor primitive composition pass is also used when rendering VMI_WIREFRAME in order to use MSAA.
 	// So we need to check whether the editor primitives are enabled inside this function.
@@ -332,7 +331,6 @@ FScreenPassTexture AddEditorPrimitivePass(
 		EditorPrimitivesViewport.Rect.Width(),
 		EditorPrimitivesViewport.Rect.Height(),
 		NumMSAASamples);
-	RDG_GPU_STAT_SCOPE(GraphBuilder, EditorPrimitives);
 
 	//Inputs is const so create a over-ridable texture reference
 	FScreenPassTexture SceneDepth = Inputs.SceneDepth;

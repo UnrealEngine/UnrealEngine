@@ -98,7 +98,6 @@ void DrawHitProxies(
 	LLM_SCOPE_BYTAG(Nanite);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteEditor, "NaniteHitProxyPass");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteEditor);
 
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 
@@ -258,7 +257,6 @@ static void AddEditorSelectionDepthPass(
 {
 	LLM_SCOPE_BYTAG(Nanite);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteEditor, "NaniteEditor");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteEditor);
 
 	auto& MaterialsExtension = Scene.GetExtension<Nanite::FMaterialsSceneExtension>();
 	auto PassParameters = GraphBuilder.AllocParameters<FNaniteSelectionOutlineParameters>();

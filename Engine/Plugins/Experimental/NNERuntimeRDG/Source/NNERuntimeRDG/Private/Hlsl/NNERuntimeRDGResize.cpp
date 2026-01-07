@@ -247,7 +247,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			const FTensorRDG& Output = *OutputTensors[0];
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorResize, "NNE.Operator.Hlsl.Resize");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorResize);
 
 			const FRDGBufferSRVRef InputSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(Input.GetBuffer(), BufferPixelFormat));
 			const FRDGBufferUAVRef OutputUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(Output.GetBuffer(), BufferPixelFormat));
@@ -296,7 +295,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			TShaderMapRef<FResizeCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorResize, "NNE.Operator.Hlsl.Resize");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorResize);
 			
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,

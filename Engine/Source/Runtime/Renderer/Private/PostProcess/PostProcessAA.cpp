@@ -64,7 +64,6 @@ FScreenPassTexture AddFXAAPass(FRDGBuilder& GraphBuilder, const FSceneView& InSc
 	const FViewInfo& View = static_cast<const FViewInfo&>(InSceneView);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, FXAA, "FXAA");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, FXAA);
 
 	FScreenPassRenderTarget Output = Inputs.OverrideOutput;
 	

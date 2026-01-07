@@ -66,7 +66,6 @@ public:
 	UE::CompositeCore::FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeColorGrading, "Composite.ColorGrading");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, FCompositeColorGrading);
 
 		check(ValidateInputs(Inputs));
 

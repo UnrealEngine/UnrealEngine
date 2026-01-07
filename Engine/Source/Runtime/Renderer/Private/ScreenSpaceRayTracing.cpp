@@ -1085,7 +1085,6 @@ void RenderScreenSpaceReflections(
 		ClearUnusedGraphResources(PixelShader, PassParameters);
 
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ScreenSpaceReflections, "ScreenSpaceReflections");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, ScreenSpaceReflections);
 
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("SSR StencilSetup %dx%d", View.ViewRect.Width(), View.ViewRect.Height()),
@@ -1190,7 +1189,6 @@ void RenderScreenSpaceReflections(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, ScreenSpaceReflections, "ScreenSpaceReflections");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, ScreenSpaceReflections);
 
 	static const auto CVarSSRTiledCompositeVisualize = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.SSR.TiledComposite.Visualize"));
 	const bool bVisualizeTiledScreenSpaceReflection = CVarSSRTiledCompositeVisualize ? CVarSSRTiledCompositeVisualize->GetValueOnRenderThread() : false;

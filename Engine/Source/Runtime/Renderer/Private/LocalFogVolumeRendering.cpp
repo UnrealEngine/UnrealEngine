@@ -695,7 +695,6 @@ void InitLocalFogVolumesForViews(
 	if (LocalFogVolumeInstanceCount > 0 && bShouldRenderLocalFogVolume)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, LocalFogVolumeVolumes, "LocalFogVolumeVolumes");
-		RDG_GPU_STAT_SCOPE(GraphBuilder, LocalFogVolumeVolumes);
 
 		for (FViewInfo& View : Views)
 		{
@@ -852,8 +851,6 @@ void RenderLocalFogVolumeForView(
 	}
 
 	RDG_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, bRenderLocalFogVolumes, LocalFogVolumeVolumes, "%s", bVisualizationPass ? TEXT("LocalFogVolume.Visualization") : TEXT("LocalFogVolume.Render"));
-	RDG_GPU_STAT_SCOPE(GraphBuilder, LocalFogVolumeVolumes);
-
 
 	// This distance is the start distance account for global and all local fog volume start distance from the camera.
 	const float FinalStartDistance = GetLocalFogVolumeViewStartDistance(View);
@@ -967,7 +964,6 @@ void RenderLocalFogVolume(
 	if (LocalFogVolumeInstanceCount > 0 && ShouldRenderLocalFogVolume(Scene, SceneViewFamily))
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, LocalFogVolumeVolumes, "%s", bVisualizationPass ? TEXT("LocalFogVolume.Visualization") : TEXT("LocalFogVolume.Render"));
-		RDG_GPU_STAT_SCOPE(GraphBuilder, LocalFogVolumeVolumes);
 
 		FRDGTextureRef SceneColorTexture = SceneTextures.Color.Resolve;
 		FRDGTextureRef SceneDepthTexture = SceneTextures.Depth.Target;

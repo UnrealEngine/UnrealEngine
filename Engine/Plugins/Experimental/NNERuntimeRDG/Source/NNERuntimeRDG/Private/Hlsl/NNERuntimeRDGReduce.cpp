@@ -154,7 +154,6 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			const int32 InputRank = Input.GetShape().Rank();
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEOperatorReduce, "NNE.Operator.Hlsl.Reduce");
-			RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEOperatorReduce);
 
 			if(Axes.IsEmpty())
 			{

@@ -324,7 +324,6 @@ namespace
 		, FRHIBlendState* DefaultBlendState)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, ColorCorrectRegion, "ColorCorrectRegion");
-		RDG_RHI_GPU_STAT_SCOPE(GraphBuilder, ColorCorrectRegion);
 
 		FRHIDepthStencilState* DepthStencilState = FScreenPassPipelineState::FDefaultDepthStencilState::GetRHI();
 

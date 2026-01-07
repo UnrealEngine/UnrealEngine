@@ -678,7 +678,6 @@ FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuild
 #else
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, SlateUI, "SlateUI");
 #endif
-		RDG_GPU_STAT_SCOPE(GraphBuilder, SlateUI);
 		RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, Slate);
 		TRACE_CPUPROFILER_EVENT_SCOPE(Slate::DrawWindow_RenderThread);
 
@@ -1445,15 +1444,6 @@ void FSlateRHIRenderer::FlushCommands() const
 void FSlateRHIRenderer::Sync() const
 {
 	FFrameEndSync::Sync(FFrameEndSync::EFlushMode::EndFrame);
-}
-
-void FSlateRHIRenderer::BeginFrame() const
-{
-	ENQUEUE_RENDER_COMMAND(SlateRHIBeginFrame)([](FRHICommandListImmediate& RHICmdList)
-	{
-		// Suspend stat gathering when running modal dialog 'fake' frame loops
-		GPU_STATS_SUSPENDFRAME();
-	});
 }
 
 void FSlateRHIRenderer::EndFrame() const

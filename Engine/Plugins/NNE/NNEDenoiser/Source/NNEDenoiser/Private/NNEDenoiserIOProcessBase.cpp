@@ -69,7 +69,6 @@ void AddPreOrPostProcess(
 	TShaderMapRef<FDefaultIOProcessCS> Shader(GlobalShaderMap, PermutationVector);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEDenoiserDefaultIOProcess, "NNEDenoiser.DefaultIOProcess");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEDenoiserDefaultIOProcess);
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
@@ -129,7 +128,6 @@ void AddReadInputPass(
 	TShaderMapRef<FTextureBufferMappedCopyCS> ReadInputShader(GlobalShaderMap, PermutationVector);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEDenoiserReadInput, "NNEDenoiser.ReadInput");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEDenoiserReadInput);
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
@@ -179,7 +177,6 @@ void AddWriteOutputPass(
 	TShaderMapRef<FBufferTextureMappedCopyCS> WriteOutputShader(GlobalShaderMap, PermutationVector);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNEDenoiserWriteOutput, "NNEDenoiser.WriteOutput");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, FNNEDenoiserWriteOutput);
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,

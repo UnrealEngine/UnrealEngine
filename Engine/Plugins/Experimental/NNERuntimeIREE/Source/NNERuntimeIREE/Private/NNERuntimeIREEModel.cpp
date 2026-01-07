@@ -1353,7 +1353,6 @@ namespace UE::NNERuntimeIREE
 					SCOPED_NAMED_EVENT_TEXT("NNERuntimeIREE::RDG::EnqueueRDG", FColor::Magenta);
 
 					RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNERuntimeIREERDGEnqueue, "NNERuntimeIREERdg.EnqueueRDG");
-					RDG_GPU_STAT_SCOPE(GraphBuilder, FNNERuntimeIREERDGEnqueue);
 
 					// Verify the model inputs were prepared
 					if (InputTensorShapes.IsEmpty())
@@ -1465,7 +1464,6 @@ namespace UE::NNERuntimeIREE
 					if (iree_status_is_ok(Status))
 					{
 						RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNERuntimeIREERDGCall, "NNERuntimeIREERdg.EnqueueRDG.Call");
-						RDG_GPU_STAT_SCOPE(GraphBuilder, FNNERuntimeIREERDGCall);
 
 						UE_LOG(LogNNERuntimeIREE, Verbose, TEXT("NNERuntimeIREERDG::FSession::EnqueueRDG: synchronous invocation of IREE call."));
 

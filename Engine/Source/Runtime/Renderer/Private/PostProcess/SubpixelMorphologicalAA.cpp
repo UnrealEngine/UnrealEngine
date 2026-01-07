@@ -373,7 +373,6 @@ FScreenPassTexture AddSMAAPasses(FRDGBuilder& GraphBuilder, const FSceneView& Vi
 	const FViewInfo& ViewInfo = static_cast<const FViewInfo&>(View);
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, SMAA, "SMAA");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, SMAA);
 
 	FScreenPassRenderTarget Output = Inputs.OverrideOutput;
 	

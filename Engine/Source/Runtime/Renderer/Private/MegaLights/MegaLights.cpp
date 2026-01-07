@@ -2048,7 +2048,6 @@ TSharedPtr<FMegaLightsFrameTemporaries> FDeferredShadingSceneRenderer::CreateMeg
 
 	check(AreLightsInLightGrid());
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLights, "MegaLights");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, MegaLights);
 
 	TSharedPtr<FMegaLightsFrameTemporaries> MegaLightsFrameTemporaries(new FMegaLightsFrameTemporaries);
 
@@ -2096,7 +2095,6 @@ void FDeferredShadingSceneRenderer::DispatchAsyncMegaLightsVolumePasses(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLights, "MegaLights");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, MegaLights);
 
 	const ERDGPassFlags ComputePassFlags = ERDGPassFlags::AsyncCompute;
 
@@ -2126,7 +2124,6 @@ void FDeferredShadingSceneRenderer::GenerateMegaLightsSamples(
 
 	check(AreLightsInLightGrid());
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLights, "MegaLights");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, MegaLights);
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
@@ -2230,7 +2227,6 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLights, "MegaLights");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, MegaLights);
 
 	for (int32 ViewIndex = 0; ViewIndex < MegaLightsFrameTemporaries->ViewContexts.Num(); ++ViewIndex)
 	{

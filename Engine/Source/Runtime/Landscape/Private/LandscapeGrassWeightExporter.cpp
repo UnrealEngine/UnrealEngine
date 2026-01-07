@@ -422,7 +422,6 @@ void FLandscapeGrassWeightExporter_RenderThread::RenderLandscapeComponentToTextu
 	FRDGBuilder GraphBuilder(RHICmdList);
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, LandscapeGrassMaps, "LandscapeGrassMaps");
-	SCOPED_GPU_STAT(RHICmdList, LandscapeGrassMaps);
 
 	FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2D(
 		TargetSize,

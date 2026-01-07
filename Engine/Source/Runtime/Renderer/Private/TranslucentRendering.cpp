@@ -697,7 +697,6 @@ FScreenPassTexture FTranslucencyComposition::AddPass(
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, Translucency, "%s", OpName);
-	RDG_GPU_STAT_SCOPE(GraphBuilder, Translucency);
 	DynamicRenderScaling::FRDGScope DynamicTranslucencyResolutionScope(GraphBuilder, GDynamicTranslucencyResolution);
 
 	const FVector2f SeparateTranslucencyExtentInv = FVector2f(1.0f, 1.0f) / FVector2f(TranslucencyViewport.Extent);
@@ -1857,7 +1856,6 @@ void FDeferredShadingSceneRenderer::RenderTranslucency(
 	const FSceneViewFamily& ViewFamily = *InViews[0].Family;
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, Translucency, "RenderTranslucency");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, Translucency);
 	DynamicRenderScaling::FRDGScope DynamicTranslucencyResolutionScope(GraphBuilder, GDynamicTranslucencyResolution);
 
 	FRDGTextureRef SceneColorCopyTexture = nullptr;
