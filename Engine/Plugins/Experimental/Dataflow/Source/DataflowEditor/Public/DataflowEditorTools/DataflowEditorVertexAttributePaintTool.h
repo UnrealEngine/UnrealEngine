@@ -215,6 +215,10 @@ struct FDataflowEditorVertexAttributePaintToolMirrorProperties
 {
 	GENERATED_BODY()
 
+	/* if true, the mirror planes will be centered on the bounds of the object */
+	UPROPERTY()
+	bool bObjectSpace = true;
+
 	UPROPERTY()
 	TEnumAsByte<EAxis::Type> MirrorAxis = EAxis::X;
 
@@ -566,7 +570,7 @@ private:
 	{
 	public:
 		// lazily updates the mirror data tables for the current skeleton/mesh/mirror plane
-		void EnsureMirrorDataIsUpdated(const FDynamicMesh3& Mesh, EAxis::Type InMirrorAxis, EDataflowEditorToolMirrorDirection InMirrorDirection);
+		void EnsureMirrorDataIsUpdated(const FDynamicMesh3& Mesh, EAxis::Type InMirrorAxis, EDataflowEditorToolMirrorDirection InMirrorDirection, bool bInObjectSpace);
 
 		void FindMirroredIndices(const FDynamicMesh3& Mesh, const TArray<int32>& SelectedVertices, TArray<int32>& OutVerticesToUpdate);
 
@@ -576,6 +580,8 @@ private:
 
 		EAxis::Type Axis = EAxis::X;
 		EDataflowEditorToolMirrorDirection Direction = EDataflowEditorToolMirrorDirection::PositiveToNegative;
+		bool bObjectSpace = true;
+		FVector PlaneOffsets = FVector{ 0, 0, 0 };
 		TMap<int32, int32> VertexMap; // <Target, Source>
 	};
 	FMirrorData MirrorData;

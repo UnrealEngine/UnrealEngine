@@ -2654,7 +2654,7 @@ void UDataflowEditorVertexAttributePaintTool::MirrorValues()
 
 		if (FDynamicMesh3* Mesh = GetSculptMesh())
 		{
-			MirrorData.EnsureMirrorDataIsUpdated(*Mesh, ToolProperties->MirrorProperties.MirrorAxis, ToolProperties->MirrorProperties.MirrorDirection);
+			MirrorData.EnsureMirrorDataIsUpdated(*Mesh, ToolProperties->MirrorProperties.MirrorAxis, ToolProperties->MirrorProperties.MirrorDirection, ToolProperties->MirrorProperties.bObjectSpace);
 
 			TArray<int32> VerticesToUpdate;
 			MirrorData.FindMirroredIndices(*Mesh, VertexROI, VerticesToUpdate);
@@ -2700,20 +2700,21 @@ bool UDataflowEditorVertexAttributePaintTool::FMirrorData::IsPointOnTargetMirror
 	{
 		return false;
 	}
-	if (Direction == EDataflowEditorToolMirrorDirection::PositiveToNegative && InPoint[Axis - 1] >= 0.f)
+	const int32 AxisIndex = (Axis - 1);
+	if (Direction == EDataflowEditorToolMirrorDirection::PositiveToNegative && InPoint[AxisIndex] >= PlaneOffsets[AxisIndex])
 	{
 		return false; // target is negative side, but point is on positive side
 	}
-	if (Direction == EDataflowEditorToolMirrorDirection::NegativeToPositive && InPoint[Axis - 1] <= 0.f)
+	if (Direction == EDataflowEditorToolMirrorDirection::NegativeToPositive && InPoint[AxisIndex] <= PlaneOffsets[AxisIndex])
 	{
 		return false; // target is positive side, but vertex is on negative side
 	}
 	return true;
 }
 
-void UDataflowEditorVertexAttributePaintTool::FMirrorData::EnsureMirrorDataIsUpdated(const FDynamicMesh3& Mesh, EAxis::Type InMirrorAxis, EDataflowEditorToolMirrorDirection InMirrorDirection)
+void UDataflowEditorVertexAttributePaintTool::FMirrorData::EnsureMirrorDataIsUpdated(const FDynamicMesh3& Mesh, EAxis::Type InMirrorAxis, EDataflowEditorToolMirrorDirection InMirrorDirection, bool bInObjectSpace)
 {
-	if (VertexMap.Num() > 0 && InMirrorAxis == Axis && InMirrorDirection == Direction)
+	if (VertexMap.Num() > 0 && InMirrorAxis == Axis && InMirrorDirection == Direction && bObjectSpace == bInObjectSpace)
 	{
 		// already initialized, just re-use cached data
 		return;
@@ -2722,6 +2723,7 @@ void UDataflowEditorVertexAttributePaintTool::FMirrorData::EnsureMirrorDataIsUpd
 	// need to re-initialize
 	Axis = InMirrorAxis;
 	Direction = InMirrorDirection;
+	bObjectSpace = bInObjectSpace;
 	VertexMap.Reset();
 
 	const int32 NumVertices = Mesh.VertexCount();
@@ -2730,6 +2732,13 @@ void UDataflowEditorVertexAttributePaintTool::FMirrorData::EnsureMirrorDataIsUpd
 	constexpr float HashGridCellSize = 2.0f; // the length of the cell size in the point hash grid
 	UE::Geometry::TPointHashGrid3f<int32> VertHash(HashGridCellSize, INDEX_NONE);
 	VertHash.Reserve(NumVertices);
+
+	PlaneOffsets = FVector{ 0, 0, 0 };
+	if (bObjectSpace)
+	{
+		const UE::Geometry::FAxisAlignedBox3d MeshBounds = Mesh.GetBounds(true);
+		PlaneOffsets = MeshBounds.Center();
+	}
 
 	for (int32 VertexID : Mesh.VertexIndicesItr())
 	{
@@ -2744,7 +2753,8 @@ void UDataflowEditorVertexAttributePaintTool::FMirrorData::EnsureMirrorDataIsUpd
 
 		// flip position across the mirror axis
 		FVector3f MirroredPosition = FVector3f(SourcePosition);
-		MirroredPosition[Axis - 1] *= -1.f;
+		const int32 AxisIndex = (Axis - 1);
+		MirroredPosition[AxisIndex] = ((MirroredPosition[AxisIndex] - PlaneOffsets[AxisIndex]) *  (-1.0f)) + PlaneOffsets[AxisIndex];
 
 		// Query spatial hash near mirrored position, gradually increasing search radius until at least 1 point is found
 		TPair<int32, double> ClosestMirroredPoint = { INDEX_NONE, TNumericLimits<double>::Max() };

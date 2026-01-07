@@ -1681,6 +1681,24 @@ namespace UE::Dataflow::Editor
 					return FReply::Handled();
 				});
 
+		TSharedRef<SCheckBox> ObjectSpaceCheckBox =
+			SNew(SCheckBox)
+			.IsChecked_Lambda([ToolProperties = ToolProperties]()
+				{
+					const bool bIsChecked = (ToolProperties.IsValid() && ToolProperties->MirrorProperties.bObjectSpace);
+					return bIsChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+			.OnCheckStateChanged_Lambda([ToolProperties = ToolProperties](ECheckBoxState InCheckBoxState)
+				{
+					if (ToolProperties.IsValid())
+					{
+						ToolProperties->MirrorProperties.bObjectSpace = (InCheckBoxState == ECheckBoxState::Checked);
+					}
+				});
+
+		constexpr float HorizontalPadding = 2.0f;
+		constexpr float VerticalPadding = 4.0f;
+
 		// MIRROR WEIGHTS category
 		EditValuesCategory.AddCustomRow(LOCTEXT("MirrorWeightsRow", "Mirror"), false)
 			.WholeRowContent()
@@ -1691,7 +1709,7 @@ namespace UE::Dataflow::Editor
 							return Tool.IsValid() ? Tool->HasSelection() : false; 
 						})
 					+ SVerticalBox::Slot()
-					.Padding(WeightEditHorizontalPadding, WeightEditVerticalPadding)
+					.Padding(HorizontalPadding, VerticalPadding)
 					[
 						SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot()
@@ -1717,6 +1735,25 @@ namespace UE::Dataflow::Editor
 								MirrortSideButtonsWidget
 							]
 						]
+					]
+					+ SVerticalBox::Slot()
+					.Padding(HorizontalPadding, VerticalPadding)
+					[
+						SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.VAlign(VAlign_Center)
+							.FillWidth(WeightEditingLabelsPercent)
+							[
+								SNew(STextBlock)
+									.Text(LOCTEXT("MirrorObjectSpaceLabel", "Object Space"))
+									.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+									.ToolTipText(LOCTEXT("MirrorObjectSpaceTooltip", "When checked, the planes will be cenetred on the object bounds."))
+							]
+							+ SHorizontalBox::Slot()
+							.FillWidth(1.f)
+							[
+								ObjectSpaceCheckBox
+							]
 					]
 					+ SVerticalBox::Slot()
 					.Padding(0.f, WeightEditVerticalPadding)
