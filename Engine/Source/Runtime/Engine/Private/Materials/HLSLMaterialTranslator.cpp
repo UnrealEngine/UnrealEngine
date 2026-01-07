@@ -2807,30 +2807,10 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 
 	MaterialCompilationOutput.UniformExpressionSet.SetParameterCollections(ParameterCollections);
 
+	check(VTStacks.Num() == MaterialCompilationOutput.UniformExpressionSet.VTStacks.Num());
 	for (int VTStackIndex = 0; VTStackIndex < MaterialCompilationOutput.UniformExpressionSet.VTStacks.Num(); ++VTStackIndex)
 	{
-		FMaterialVirtualTextureStack& CurrentVTStack = MaterialCompilationOutput.UniformExpressionSet.VTStacks[VTStackIndex];
-		const uint32 NumLayers = CurrentVTStack.GetNumLayers();
-		uint32 NumLayersWithVSFrequency = 0;
-		uint32 NumLayersWithUniformExpression = 0;
-
-		for (uint32 LayerIndex = 0u; LayerIndex < NumLayers; ++LayerIndex)
-		{
-			const int32 ParameterIndex = CurrentVTStack.LayerUniformExpressionIndices[LayerIndex];
-			if (ParameterIndex != INDEX_NONE)
-			{
-				const FMaterialTextureParameterInfo& Parameter = MaterialCompilationOutput.UniformExpressionSet.GetTextureParameter(EMaterialTextureParameterType::Virtual, ParameterIndex);
-				++NumLayersWithUniformExpression;
-				if (HasShaderFrequency(Parameter.ShaderFrequencyMask, SF_Vertex))
-				{
-					++NumLayersWithVSFrequency;
-				}
-			}
-		}
-
-		// ensure that all layers share the same frequency
-		check(NumLayersWithVSFrequency == 0 || (NumLayersWithVSFrequency == NumLayersWithUniformExpression));
-		CurrentVTStack.ShaderFrequencyMask = (NumLayersWithVSFrequency > 0) ? (1<<SF_Vertex) : 0;
+		MaterialCompilationOutput.UniformExpressionSet.VTStacks[VTStackIndex].ShaderFrequencyMask = (1 << VTStacks[VTStackIndex].ShaderFrequency);
 	}
 
 	// Store the number of unique VT samples
@@ -7445,6 +7425,7 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 		
 		if (!bStackIsFull &&
 			Entry.ScopeID == CurrentScopeID &&
+			Entry.ShaderFrequency == ShaderFrequency &&
 			Entry.CoordinateHash == CoordinateHash &&
 			Entry.MipValue0Hash == MipValue0Hash &&
 			Entry.MipValue1Hash == MipValue1Hash &&
@@ -7475,6 +7456,7 @@ uint32 FHLSLMaterialTranslator::AcquireVTStackIndex(
 	Entry.MipValue1Hash = MipValue1Hash;
 	Entry.PageTableHash = PageTableHash;
 	Entry.PageTableUniformHash = PageTableUniformHash;
+	Entry.ShaderFrequency = ShaderFrequency;
 
 	MaterialCompilationOutput.UniformExpressionSet.VTStacks.Add(FMaterialVirtualTextureStack(SampleInfo.PreallocatedStackTextureIndex));
 

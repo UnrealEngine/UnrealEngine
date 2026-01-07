@@ -275,6 +275,7 @@ protected:
 		uint64 PageTableHash;
 		uint64 PageTableUniformHash;
 		int32 CodeIndex;
+		EShaderFrequency ShaderFrequency;
 	};
 
 	/** Discovered tags during translation */
