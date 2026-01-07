@@ -20,6 +20,7 @@ class UStruct;
 namespace UE { class FPropertyPathNameTree; }
 namespace UE { class FUnknownEnumNames; }
 namespace UE::Serialization::Private { class FImportTypeHierarchy; }
+namespace UE::Serialization::Private { struct FTypeResource; }
 
 namespace UE
 {
@@ -53,6 +54,9 @@ UE_API bool IsSerializingUnknownData(const FArchive& Archive, const FProperty* I
 bool CanCreatePropertyBagPlaceholderTypeForImportClass(const UClass* ClassKind, const UE::Serialization::Private::FImportTypeHierarchy* ImportTypeHierarchy);
 /** Query if placeholder support is enabled for a specific type. */
 bool CanCreatePropertyBagPlaceholderForType(const UClass* ClassKind, const UStruct* Type);
+
+/** Query if a given type can serve as a super-type for a placeholder type. */
+bool CanCreatePropertyBagPlaceholderSuperType(const UE::Serialization::Private::FTypeResource& SuperType);
 
 /** Helper to check if a class is an IDO class. */
 UE_API bool IsClassOfInstanceDataObjectClass(const UStruct* Class);

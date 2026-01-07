@@ -4549,6 +4549,42 @@ UClass* FLinkerLoad::GetExportLoadClass(int32 Index)
 }
 
 #if WITH_EDITOR
+static UStruct* FindKnownSuperStruct(const UE::Serialization::Private::FImportTypeHierarchy* ImportTypeHierarchy)
+{
+	UStruct* SuperStruct = nullptr;
+
+	if (ImportTypeHierarchy)
+	{
+		const TArray<UE::Serialization::Private::FTypeResource>& SuperTypes = ImportTypeHierarchy->GetSuperTypes();
+
+		// Types are ordered bottom-up (child classes to parent classes).
+		for (int32 TypeIndex = 0; TypeIndex < SuperTypes.Num(); ++TypeIndex)
+		{
+			const UE::Serialization::Private::FTypeResource& SuperTypeResource = SuperTypes[TypeIndex];
+
+			if (UE::CanCreatePropertyBagPlaceholderSuperType(SuperTypeResource))
+			{
+				if (UPackage* SuperTypePackage = FindObjectFast<UPackage>(nullptr, SuperTypeResource.PackageName, EFindObjectFlags::ExactClass))
+				{
+					SuperStruct = FindObjectFast<UStruct>(SuperTypePackage, SuperTypeResource.TypeName, EFindObjectFlags::None);
+				}
+			}
+
+			if (SuperStruct)
+			{
+				break;
+			}
+		}
+	}
+
+	if (!SuperStruct)
+	{
+		SuperStruct = UObject::StaticClass();
+	}
+
+	return SuperStruct;
+}
+
 UClass* FLinkerLoad::TryCreatePlaceholderClassImport(int32 ImportIndex)
 {
 	const bool bAllowPlaceholderImportTypes = UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectFeatureEnabled(UE::FPropertyBagRepository::EPlaceholderObjectFeature::ReplaceMissingTypeImportsOnLoad);
@@ -4594,8 +4630,11 @@ UClass* FLinkerLoad::TryCreatePlaceholderClassImport(int32 ImportIndex)
 
 				if (ClassObjectPackage)
 				{
+					UStruct* SuperStruct = FindKnownSuperStruct(ImportTypeHierarchy);
+
 					// Create an opaque, non-native public type object that has no reflected properties.
-					ClassObject = UE::FPropertyBagRepository::CreatePropertyBagPlaceholderClass(ClassObjectPackage, ImportClass, Import.ObjectName, RF_Public);
+					UStruct* StructObject = UE::FPropertyBagRepository::CreatePropertyBagPlaceholderType(ClassObjectPackage, ImportClass, Import.ObjectName, RF_Public, SuperStruct);
+					ClassObject = CastChecked<UClass>(StructObject);
 
 					// Patch it into the import table so that we resolve to this class for any future exports of this type.
 					Import.XObject = ClassObject;

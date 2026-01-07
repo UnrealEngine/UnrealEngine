@@ -270,10 +270,12 @@ namespace UE
 	static const FName NAME_PresentAsTypeMetadata(ANSITEXTVIEW("PresentAsType"));
 	static const FName NAME_IsInstanceDataObjectStruct(ANSITEXTVIEW("IsInstanceDataObjectClass"));
 	static const FName NAME_ContainsLoosePropertiesMetadata(ANSITEXTVIEW("ContainsLooseProperties"));
+	static const FName NAME_Class(ANSITEXTVIEW("Class"));
 	static const FName NAME_VerseClass(ANSITEXTVIEW("VerseClass"));
 	static const FName NAME_BlueprintGeneratedClass(ANSITEXTVIEW("BlueprintGeneratedClass"));
 	static const FName NAME_VerseDevice(ANSITEXTVIEW("VerseDevice_C"));
 	static const FName NAME_Entity(ANSITEXTVIEW("entity"));
+	static const FName NAME_Component(ANSITEXTVIEW("component"));
 	static const FName NAME_IDOMapKey(ANSITEXTVIEW("Key"));
 	static const FName NAME_IDOMapValue(ANSITEXTVIEW("Value"));
 
@@ -828,6 +830,22 @@ namespace UE
 					}
 				}
 			}
+		}
+
+		return bResult;
+	}
+
+	bool CanCreatePropertyBagPlaceholderSuperType(const UE::Serialization::Private::FTypeResource& SuperType)
+	{
+		bool bResult = false;
+
+		if ((SuperType.TypeName == NAME_Component) && (SuperType.ClassName == NAME_VerseClass))
+		{
+			bResult = true;
+		}
+		else if ((SuperType.TypeName == NAME_Entity) && (SuperType.ClassName == NAME_Class))
+		{
+			bResult = true;
 		}
 
 		return bResult;
