@@ -73,6 +73,18 @@ struct FDescriptionColumn final : public FEditorDataStorageColumn
 };
 
 /**
+ * A highlight text for this row.  Can be used by widget rows to set the corresponding HighlightText on a widget (e.g. STextBlock)
+ */
+USTRUCT(meta = (DisplayName = "Highlight Text"))
+struct FHighlightTextColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FText HighlightText;
+};
+
+/**
  * A color for this row. Can be used by widget rows to determine widget color or non-widget rows to attach a logical color to their data
  * (e.g asset colors)
  */
