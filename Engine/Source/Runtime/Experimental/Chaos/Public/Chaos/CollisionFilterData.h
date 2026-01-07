@@ -158,6 +158,9 @@ namespace Chaos::Filter
 
 		UE_INTERNAL uint32 GetLegacyWord3() const;
 
+		UE_INTERNAL void Store(FCollisionFilterData& QueryData, FCollisionFilterData& SimData) const;
+		UE_INTERNAL void Load(const FCollisionFilterData& QueryData, const FCollisionFilterData& SimData);
+
 	private:
 		friend class FShapeFilterBuilder;
 		friend FQueryFilterData;

@@ -305,6 +305,22 @@ namespace Chaos::Filter
 		return NewToLegacyWord3(Word3);
 	}
 
+	void FShapeFilterData::Store(FCollisionFilterData& QueryData, FCollisionFilterData& SimData) const
+	{
+		QueryData.Word2 = uint32(BlockChannels >> 32);
+		QueryData.Word3 = uint32(BlockChannels) & 0xFFFFFFFF;
+		SimData.Word0 = uint32(OverlapChannels >> 32);
+		SimData.Word1 = uint32(OverlapChannels) & 0xFFFFFFFF;
+		SimData.Word2 = Word3;
+	}
+
+	void FShapeFilterData::Load(const FCollisionFilterData& QueryData, const FCollisionFilterData& SimData)
+	{
+		BlockChannels = (uint64(QueryData.Word2) << 32) | uint64(QueryData.Word3);
+		OverlapChannels = (uint64(SimData.Word0) << 32) | uint64(SimData.Word1);
+		Word3 = SimData.Word2;
+	}
+
 	void FShapeUnionFilterData::Combine(const FShapeFilterData& ShapeFilter, bool bQueryEnabled, bool bSimEnabled)
 	{
 		if (bQueryEnabled)

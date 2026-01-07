@@ -40,8 +40,7 @@ namespace Chaos
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Filter::FShapeFilterData ShapeFilter;
-		memcpy(&ShapeFilter, &QueryData.Word2, ShapeFilterPart1Size);
-		memcpy(((unsigned char*)&ShapeFilter) + ShapeFilterPart1Size, &SimData, ShapeFilterPart2Size);
+		ShapeFilter.Load(QueryData, SimData);
 		return ShapeFilter;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
@@ -49,8 +48,7 @@ namespace Chaos
 	void FCollisionData::SetShapeFilterData(const Chaos::Filter::FShapeFilterData& ShapeFilter)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		memcpy(&QueryData.Word2, &ShapeFilter, ShapeFilterPart1Size);
-		memcpy(&SimData, ((unsigned char*)&ShapeFilter) + ShapeFilterPart1Size, ShapeFilterPart2Size);
+		ShapeFilter.Store(QueryData, SimData);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
