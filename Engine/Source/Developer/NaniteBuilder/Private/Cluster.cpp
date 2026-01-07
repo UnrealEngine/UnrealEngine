@@ -237,7 +237,7 @@ FCluster::FCluster(
 			uint32 BrickIndex = SortedIndexes[i];
 
 			FBrick Brick = SrcCluster.Bricks[ BrickIndex ];
-			uint32 NumVoxels = FMath::CountBits( Brick.VoxelMask );
+			uint32 NumVoxels = FMath::CountBits64( Brick.VoxelMask );
 
 			uint32 OldIndex = Brick.VertOffset;
 			uint32 NewIndex = Brick.VertOffset = Verts.Add( &SrcCluster.Verts.GetPosition( OldIndex ), NumVoxels );
@@ -320,7 +320,7 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 		{
 			const FBrick& Brick = Child.Bricks[ BrickIndex ];
 
-			const uint32 NumVoxels = FMath::CountBits( Brick.VoxelMask );
+			const uint32 NumVoxels = FMath::CountBits64( Brick.VoxelMask );
 
 			FVector3f AvgPosition( 0.0f );
 			for( uint32 VertIndex = Brick.VertOffset; VertIndex < Brick.VertOffset + NumVoxels; VertIndex++ )
@@ -1288,7 +1288,7 @@ void FCluster::Voxelize( FClusterDAG& DAG, TArrayView< const FClusterRef > Child
 			{
 				int32 MaterialIndex = Child.MaterialIndexes[ BrickIndex ];
 
-				uint32 NumVoxels = FMath::CountBits( Child.Bricks[ BrickIndex ].VoxelMask );
+				uint32 NumVoxels = FMath::CountBits64( Child.Bricks[ BrickIndex ].VoxelMask );
 				for( uint32 i = 0; i < NumVoxels; i++ )
 				{
 					uint32 VertIndex = Child.Bricks[ BrickIndex ].VertOffset + i;
@@ -1931,7 +1931,7 @@ void FCluster::BuildMaterialRanges()
 			FBrick& OldBrick = Bricks[ OldIndex ];
 			FBrick& NewBrick = NewBricks[ NewIndex ];
 
-			uint32 NumVoxels = FMath::CountBits( OldBrick.VoxelMask );
+			uint32 NumVoxels = FMath::CountBits64( OldBrick.VoxelMask );
 			
 			NewBrick = OldBrick;
 			NewBrick.VertOffset = NewVerts.Add( &Verts.GetPosition( OldBrick.VertOffset ), NumVoxels );

@@ -1080,7 +1080,7 @@ public:
 					{
 						// mask with 1 for each item to be kept
 						uint64 RetainedMask = (~DeletionMask) & ((~0ull) >> (64u - NumItems));
-						BUILDER_LOG_LIST("Retained(%d):", FMath::CountBits(RetainedMask));
+						BUILDER_LOG_LIST("Retained(%d):", FMath::CountBits64(RetainedMask));
 						
 						// 3.3., otherwise, we must copy the surviving IDs
 						while (RetainedMask != 0ull)

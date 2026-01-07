@@ -1275,7 +1275,7 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 						{
 							uint64* Bits = (uint64*)(ShadowBitmapAddr + Addr);
 
-							ShadowPageCount += FMath::CountBits(*Bits);
+							ShadowPageCount += FMath::CountBits64(*Bits);
 						}
 					}
 

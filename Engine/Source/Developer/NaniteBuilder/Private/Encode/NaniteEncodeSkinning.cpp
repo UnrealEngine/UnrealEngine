@@ -240,7 +240,7 @@ void CalculateInfluences(FBoneInfluenceInfo& InfluenceInfo, const FCluster& Clus
 		for (uint32 BrickIndex = 0; BrickIndex < NumBricks; BrickIndex++)
 		{
 			const FCluster::FBrick& Brick = Cluster.Bricks[BrickIndex];
-			const uint32 NumVerts = FMath::CountBits(Brick.VoxelMask);
+			const uint32 NumVerts = FMath::CountBits64(Brick.VoxelMask);
 			
 			BoneWeightMap.Reset();
 		

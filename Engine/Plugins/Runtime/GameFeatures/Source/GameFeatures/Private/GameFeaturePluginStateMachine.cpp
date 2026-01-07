@@ -4816,7 +4816,7 @@ FString FInstallBundlePluginProtocolMetaData::ToString() const
 	ReturnedString.Append(BundlesList);
 
 	// Only the generic version of CountBits is constexpr...
-	static_assert(FGenericPlatformMath::CountBits(static_cast<uint64>(EGameFeatureURLOptions::All)) == 1, "Update this function to handle the newly added EGameFeatureInstallBundleProtocolOptions value!");
+	static_assert(FGenericPlatformMath::CountBits64(static_cast<uint64>(EGameFeatureURLOptions::All)) == 1, "Update this function to handle the newly added EGameFeatureInstallBundleProtocolOptions value!");
 
 	return ReturnedString;
 }

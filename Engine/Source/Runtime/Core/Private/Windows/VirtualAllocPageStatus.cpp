@@ -271,7 +271,7 @@ int64 FVirtualAllocPageStatus::MarkChangedAndReturnDeltaSize(void* InStartAddres
 		{
 			// Count all the unset bits from [StartIndexInGroup,PagesPerGroupOrEndIndex) and set them to 1
 			uint64& PageBits = GroupToPageBitsMap.FindOrAdd(Group, 0);
-			NumChangedPages += NumModifiedBits - FMath::CountBits(PageBits & ModifiedBitsMask);
+			NumChangedPages += NumModifiedBits - FMath::CountBits64(PageBits & ModifiedBitsMask);
 			PageBits |= ModifiedBitsMask;
 		}
 		else
@@ -280,7 +280,7 @@ int64 FVirtualAllocPageStatus::MarkChangedAndReturnDeltaSize(void* InStartAddres
 			uint64* PageBits = GroupToPageBitsMap.Find(Group);
 			if (PageBits)
 			{
-				NumChangedPages += FMath::CountBits((*PageBits) & ModifiedBitsMask);
+				NumChangedPages += FMath::CountBits64((*PageBits) & ModifiedBitsMask);
 				*PageBits &= ~ModifiedBitsMask;
 				if (*PageBits == 0)
 				{
@@ -298,14 +298,14 @@ int64 FVirtualAllocPageStatus::MarkChangedAndReturnDeltaSize(void* InStartAddres
 		{
 			// Count all the unset bits in the bucket and set them to 1
 			uint64& PageBits = GroupToPageBitsMap.FindOrAdd(Group, 0);
-			NumChangedPages += PagesPerGroup - FMath::CountBits(PageBits);
+			NumChangedPages += PagesPerGroup - FMath::CountBits64(PageBits);
 			PageBits = ~(0ULL);
 		}
 		else
 		{
 			// Count all the set bits in the bucket and set them to 0
 			uint64 PageBits = GroupToPageBitsMap.RemoveAndGetValue(Group, 0);
-			NumChangedPages += FMath::CountBits(PageBits);
+			NumChangedPages += FMath::CountBits64(PageBits);
 		}
 
 		++Group;
@@ -320,7 +320,7 @@ int64 FVirtualAllocPageStatus::MarkChangedAndReturnDeltaSize(void* InStartAddres
 		{
 			// Count all the unset bits from [0,EndIndexInGroup) and set them to 1
 			uint64& PageBits = GroupToPageBitsMap.FindOrAdd(Group, 0);
-			NumChangedPages += NumModifiedBits - FMath::CountBits(PageBits & ModifiedBitsMask);
+			NumChangedPages += NumModifiedBits - FMath::CountBits64(PageBits & ModifiedBitsMask);
 			PageBits |= ModifiedBitsMask;
 		}
 		else
@@ -329,7 +329,7 @@ int64 FVirtualAllocPageStatus::MarkChangedAndReturnDeltaSize(void* InStartAddres
 			uint64* PageBits = GroupToPageBitsMap.Find(Group);
 			if (PageBits)
 			{
-				NumChangedPages += FMath::CountBits((*PageBits) & ModifiedBitsMask);
+				NumChangedPages += FMath::CountBits64((*PageBits) & ModifiedBitsMask);
 				*PageBits &= ~ModifiedBitsMask;
 				if (*PageBits == 0)
 				{

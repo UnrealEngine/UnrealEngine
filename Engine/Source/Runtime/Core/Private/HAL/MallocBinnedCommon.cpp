@@ -448,13 +448,13 @@ uint32 FBitTree::CountOnes(uint32 UpTo) const
 	const uint64* At = Bits + OffsetOfLastRow;
 	while (UpTo >= 64)
 	{
-		Result += FMath::CountBits(*At);
+		Result += FMath::CountBits64(*At);
 		At++;
 		UpTo -= 64;
 	}
 	if (UpTo)
 	{
-		Result += FMath::CountBits((*At) << (64 - UpTo));
+		Result += FMath::CountBits64((*At) << (64 - UpTo));
 	}
 	return Result;
 }

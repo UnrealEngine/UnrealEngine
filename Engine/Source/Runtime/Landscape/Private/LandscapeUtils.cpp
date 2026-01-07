@@ -77,7 +77,7 @@ ELandscapeToolTargetTypeFlags GetLandscapeToolTargetTypeAsFlags(ELandscapeToolTa
 
 ELandscapeToolTargetType GetLandscapeToolTargetTypeSingleFlagAsType(ELandscapeToolTargetTypeFlags InSingleFlag)
 {
-	check(FMath::CountBits(static_cast<uint64>(InSingleFlag)) == 1);
+	check(FMath::CountBits64(static_cast<uint64>(InSingleFlag)) == 1);
 	uint32 Index = FMath::FloorLog2(static_cast<uint8>(InSingleFlag));
 	check(Index < static_cast<uint32>(ELandscapeToolTargetType::Count));
 	return static_cast<ELandscapeToolTargetType>(Index);

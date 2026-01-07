@@ -2681,7 +2681,7 @@ void FPCGGraphExecutor::ClearResults()
 
 void FPCGGraphExecutor::GetPinIdsToDeactivate(FPCGTaskId TaskId, uint64 InactiveOutputPinBitmask, TArray<FPCGPinId>& InOutPinIds)
 {
-	InOutPinIds.Reserve(InOutPinIds.Num() + FMath::CountBits(InactiveOutputPinBitmask));
+	InOutPinIds.Reserve(InOutPinIds.Num() + FMath::CountBits64(InactiveOutputPinBitmask));
 
 	int OutputPinIndex = 0;
 

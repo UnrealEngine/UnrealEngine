@@ -797,7 +797,7 @@ void FLandscapeGroup::TickEdgeFixup(ULandscapeSubsystem* LandscapeSubsystem, boo
 			if (bSuccess)
 			{
 				SnapshotsCaptured++;
-				SnapshotEdgesChanged += FGenericPlatformMath::CountBits((uint64)ChangedEdges);
+				SnapshotEdgesChanged += FPlatformMath::CountBits64((uint64)ChangedEdges);
 
 				GROUP_DEBUG_LOG_DETAIL(TEXT("-- Snap Component %p (%d,%d) -------- UPDATED, Changed edges: %s"), EdgeFixup->ActiveComponent.Get(), EdgeFixup->GroupCoord.X, EdgeFixup->GroupCoord.Y, *DirectionFlagsToString(ChangedEdges));
 				if (ChangedEdges != EEdgeFlags::None)

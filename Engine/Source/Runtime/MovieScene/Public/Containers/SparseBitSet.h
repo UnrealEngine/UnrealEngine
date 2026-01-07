@@ -48,6 +48,19 @@ namespace Private
 		return static_cast<uint32>(FMath::CountTrailingZeros64(In));
 	}
 
+	template <UE::CIntegral T>
+	static int32 CountBits(T In)
+	{
+		if constexpr (sizeof(T) > 4)
+		{
+			return FMath::CountBits64(In);
+		}
+		else
+		{
+			return FMath::CountBits(In);
+		}
+	}
+
 	/** Return a bitmask of all the bits less-than BitOffset */
 	template<typename T, typename U>
 	static T BitOffsetToLowBitMask(U BitOffset)
@@ -105,7 +118,7 @@ struct TFixedSparseBitSet
 		static_assert(TFixedSparseBitSet<OtherHashType, OtherStorageType>::BucketSize == BucketSize, "Cannot copy sparse bitsets of different bucket sizes");
 
 		// Copy the buckets
-		const uint32 NumBuckets = FMath::CountBits(Other.BucketHash);
+		const uint32 NumBuckets = Private::CountBits(Other.BucketHash);
 		Other.Buckets.SetNum(NumBuckets);
 		CopyToUnsafe(Other, NumBuckets);
 	}
@@ -140,7 +153,7 @@ struct TFixedSparseBitSet
 		while (OtherBucketBitIndex < HashSize)
 		{
 			const HashType HashBit = HashType(1) << OtherBucketBitIndex;
-			const uint32 ThisBucketIndex = FMath::CountBits(BucketHash & (HashBit-1));
+			const uint32 ThisBucketIndex = Private::CountBits(BucketHash & (HashBit-1));
 
 			if ((BucketHash & HashBit) == 0)
 			{
@@ -168,7 +181,7 @@ struct TFixedSparseBitSet
 	 */
 	uint32 NumBuckets() const
 	{
-		return FMath::CountBits(this->BucketHash);
+		return Private::CountBits(this->BucketHash);
 	}
 
 	uint32 CountSetBits() const
@@ -177,7 +190,7 @@ struct TFixedSparseBitSet
 		const uint32 TotalNumBuckets = NumBuckets();
 		for (uint32 Index = 0; Index < TotalNumBuckets; ++Index)
 		{
-			Total += FMath::CountBits(Buckets.Get(Index));
+			Total += Private::CountBits(Buckets.Get(Index));
 		}
 		return Total;
 	}
@@ -231,7 +244,7 @@ struct TFixedSparseBitSet
 		const HashType HashBit = (HashType(1) << Hash);
 		if (BucketHash & HashBit)
 		{
-			const uint32     BucketIndex  = FMath::CountBits(BucketHash & (HashBit-1));
+			const uint32     BucketIndex  = Private::CountBits(BucketHash & (HashBit-1));
 			const uint32     ThisBitIndex = (BitIndex-BucketSize*Hash);
 			const BucketType ThisBitMask  = BucketType(1u) << ThisBitIndex;
 
@@ -251,7 +264,7 @@ struct TFixedSparseBitSet
 		const HashType HashBit = (HashType(1) << Hash);
 		if (BucketHash & HashBit)
 		{
-			uint32 BucketIndex = FMath::CountBits(BucketHash & (HashBit-1));
+			uint32 BucketIndex = Private::CountBits(BucketHash & (HashBit-1));
 
 			const uint32 ThisBitIndex = (BitIndex-BucketSize*Hash);
 			const BucketType ThisBitMask = static_cast<BucketType>(BucketType(1u) << ThisBitIndex);
@@ -260,13 +273,13 @@ struct TFixedSparseBitSet
 			if (ThisBucket & ThisBitMask)
 			{
 				// Compute the offset
-				int32 SparseIndex = FMath::CountBits(ThisBucket & (ThisBitMask-1));
+				int32 SparseIndex = Private::CountBits(ThisBucket & (ThisBitMask-1));
 
 				// Count all the preceding buckets to find the final sparse index
 				while (BucketIndex > 0)
 				{
 					--BucketIndex;
-					SparseIndex += FMath::CountBits(Buckets.Get(BucketIndex));
+					SparseIndex += Private::CountBits(Buckets.Get(BucketIndex));
 				}
 				return SparseIndex;
 			}
@@ -344,7 +357,7 @@ struct TFixedSparseBitSet
 				}
 				else
 				{
-					const uint8 NextBucketIndex = FMath::CountBits(BitSet->BucketHash & BitOffsetToLowBitMask<HashType>(BucketBitIndex));
+					const uint8 NextBucketIndex = Private::CountBits(BitSet->BucketHash & BitOffsetToLowBitMask<HashType>(BucketBitIndex));
 					CurrentBucket = BitSet->Buckets.Get(NextBucketIndex);
 					IndexWithinBucket = CountTrailingZeros(CurrentBucket);
 				}
@@ -401,7 +414,7 @@ private:
 			const HashType Hash(BitIndex / BucketSize);
 			HashBit = HashType(1) << Hash;
 
-			BucketIndex = FMath::CountBits(InBucketHash & (HashBit-1u));
+			BucketIndex = Private::CountBits(InBucketHash & (HashBit-1u));
 
 			const uint32 ThisBitIndex = (BitIndex-BucketSize*Hash);
 			BitMaskWithinBucket = BucketType(1u) << ThisBitIndex;

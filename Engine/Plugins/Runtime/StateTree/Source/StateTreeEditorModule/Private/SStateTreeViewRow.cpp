@@ -1994,7 +1994,7 @@ const FSlateBrush* SStateTreeViewRow::GetTransitionsIcon(const EStateTreeTransit
 		}
 	}
 
-	if (FMath::CountBits(static_cast<uint64>(IconType)) > 1)
+	if (FMath::CountBits64(static_cast<uint64>(IconType)) > 1)
 	{
 		// Prune down to just one icon.
 		IconType = IconGoto;

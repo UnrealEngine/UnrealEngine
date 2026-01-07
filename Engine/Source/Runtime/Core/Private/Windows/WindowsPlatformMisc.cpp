@@ -2454,7 +2454,7 @@ static void QueryCpuInformation(FProcessorGroupDesc& OutGroupDesc, uint32& OutNu
 									{
 										OutCoreCount++;
 
-										OutLogicalProcessorCount += FMath::CountBits(Intersection);
+										OutLogicalProcessorCount += FMath::CountBits64(Intersection);
 									}
 								}
 							}
@@ -2465,7 +2465,7 @@ static void QueryCpuInformation(FProcessorGroupDesc& OutGroupDesc, uint32& OutNu
 
 							for (int GroupIdx = 0; GroupIdx < ProcessorInfo->Processor.GroupCount; ++GroupIdx)
 							{
-								OutLogicalProcessorCount += FMath::CountBits(ProcessorInfo->Processor.GroupMask[GroupIdx].Mask);
+								OutLogicalProcessorCount += FMath::CountBits64(ProcessorInfo->Processor.GroupMask[GroupIdx].Mask);
 							}
 						}
 					}

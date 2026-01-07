@@ -1483,7 +1483,7 @@ protected:
 			uint32 Out = 0;
 			for (uint64 Word : Words)
 			{
-				Out += FPlatformMath::CountBits(Word);
+				Out += FPlatformMath::CountBits64(Word);
 			}
 			return Out;
 		}

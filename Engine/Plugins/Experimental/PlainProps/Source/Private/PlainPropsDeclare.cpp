@@ -23,8 +23,8 @@ static TConstArrayView<FEnumerator> StripAliases(TArray<FEnumerator, TInlineAllo
 		for (FEnumerator E : In)
 		{
 			bool bAlias = E.Constant ? (Seen & E.Constant) == E.Constant : bSeen0;
-			checkf(bAlias || FMath::CountBits(E.Constant) <= 1, TEXT("Flag enums must use one bit per enumerator, %s is %llx"), *Debug.Print(E.Name), E.Constant);
-			
+			checkf(bAlias || FMath::CountBits64(E.Constant) <= 1, TEXT("Flag enums must use one bit per enumerator, %s is %llx"), *Debug.Print(E.Name), E.Constant);
+
 			Aliases.Add(bAlias);
 			Seen |= E.Constant;
 			bSeen0 |= E.Constant == 0;
@@ -72,7 +72,7 @@ static void ValidateDeclaration(const FEnumDeclaration& Enum)
 	{
 		for (FEnumerator E : Enum.GetEnumerators())
 		{
-			checkf(FMath::CountBits(E.Constant) <= 1, TEXT("Flag enums must use one bit per enumerator"));
+			checkf(FMath::CountBits64(E.Constant) <= 1, TEXT("Flag enums must use one bit per enumerator"));
 		}
 	}
 

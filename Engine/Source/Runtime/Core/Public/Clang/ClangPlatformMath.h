@@ -137,6 +137,24 @@ struct FClangPlatformMath : public FGenericPlatformMath
 		return uint64(1) << CeilLogTwo64(Arg);
 	}
 
+	[[nodiscard]] static UE_FORCEINLINE_HINT constexpr int32 CountBits(uint32 Bits)
+	{
+		return __builtin_popcount(Bits);
+	}
+
+	[[nodiscard]] static UE_FORCEINLINE_HINT constexpr int32 CountBits64(uint64 Bits)
+	{
+		return __builtin_popcountll(Bits);
+	}
+
+	template <UE::CIntegral T>
+		requires (sizeof(T) > 4)
+	[[nodiscard]] UE_REWRITE static constexpr int32 CountBits(T Bits)
+	{
+		UE_STATIC_DEPRECATE(5.8, sizeof(T) > 4, "CountBits for 64-bit values has been deprecated, please use CountBits64 instead.");
+		return CountBits64(Bits);
+	}
+
 	/**
 	 * Adds two integers of any integer type, checking for overflow.
 	 * If there was overflow, it returns false, and OutResult may or may not be written.

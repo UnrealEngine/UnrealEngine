@@ -1346,7 +1346,7 @@ bool ULandscapeSubsystem::GetActionableMessage(FActionableMessage& OutActionable
 		};
 
 	// If more than 1 action is required, go with a BuildAll action
-	if (FMath::CountBits(static_cast<uint64>(OutdatedFlagsUnion)) > 1)
+	if (FMath::CountBits64(static_cast<uint64>(OutdatedFlagsUnion)) > 1)
 	{
 		OutActionableMessage.Message = FText::Format(LOCTEXT("SeveralLandscapeDataOutdated.Message", "{0} Landscape {0}|plural(one=actor,other=actors) {0}|plural(one=is,other=are) out of date and {0}|plural(one=needs,other=need) to be rebuilt"), NumTotalOutdatedProxy);;
 		OutActionableMessage.Tooltip = DefaultTooltip;

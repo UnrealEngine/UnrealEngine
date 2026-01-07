@@ -177,7 +177,7 @@ public:
 
 	int GetNum() 
 	{ 
-		return FMath::CountBits(Data); 
+		return FMath::CountBits64(Data); 
 	}
 
 	void AppendTo(FMeshPassMask& Mask) const 

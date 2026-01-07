@@ -360,7 +360,7 @@ static FBindId FlagsToCommonBindId(uint64 MaskedCastFlags)
 
 	check(MaskedCastFlags); // @pre violated
 	check((MaskedCastFlags & CommonStructMask) == MaskedCastFlags); // @pre violated
-	checkf(FMath::CountBits(MaskedCastFlags) == 1, TEXT("Masked CASTCLASS flags %llx match more than one common property type"), MaskedCastFlags);
+	checkf(FMath::CountBits64(MaskedCastFlags) == 1, TEXT("Masked CASTCLASS flags %llx match more than one common property type"), MaskedCastFlags);
 	check(false); // Mismatch between this function and CommonStructMask
 	return {};
 }
@@ -3019,7 +3019,7 @@ struct FStringBindings
 			case CASTCLASS_FVerseStringProperty:	return Verse;
 			default:								break;
 		}
-		check(FMath::CountBits(CastFlags & StringMask) == 1);
+		check(FMath::CountBits64(CastFlags & StringMask) == 1);
 		check(false);
 		return TChar;
 	}

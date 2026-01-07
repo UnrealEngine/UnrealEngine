@@ -200,7 +200,7 @@ namespace LowLevelTasks
 		{
 			CpuGroup = GroupIndex;
 
-			uint32 CpusInGroup = FMath::CountBits(ProcessorGroups.ThreadAffinities[GroupIndex]);
+			uint32 CpusInGroup = FMath::CountBits64(ProcessorGroups.ThreadAffinities[GroupIndex]);
 			if (GroupWorkerId < CpusInGroup)
 			{
 				if (CpuGroup != 0) // don't pin larger groups workers to a core and leave first group as is for legacy reasons

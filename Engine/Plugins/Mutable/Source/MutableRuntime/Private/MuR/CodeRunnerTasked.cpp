@@ -2012,7 +2012,7 @@ namespace UE::Mutable::Private
 		}
 		RomContentIndex += EnumHasAnyFlags(RomContentFlags, EMeshContentFlags::MetaData);
 
-		check(RomContentIndex == FMath::CountBits((uint64)RomContentFlags));
+		check(RomContentIndex == FMath::CountBits64((uint64)RomContentFlags));
 
 		for (const int32 MeshContentRomIndex : RomsToLoad)
 		{

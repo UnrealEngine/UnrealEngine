@@ -1170,13 +1170,30 @@ struct FGenericPlatformMath
 		}
 	}
 
-	[[nodiscard]] static constexpr inline int32 CountBits(uint64 Bits)
+	[[nodiscard]] static constexpr inline int32 CountBits(uint32 Bits)
+	{
+		// https://en.wikipedia.org/wiki/Hamming_weight
+		Bits -= (Bits >> 1) & 0x55555555u;
+		Bits = (Bits & 0x33333333u) + ((Bits >> 2) & 0x33333333u);
+		Bits = (Bits + (Bits >> 4)) & 0x0f0f0f0fu;
+		return (Bits * 0x01010101u) >> 24;
+	}
+
+	[[nodiscard]] static constexpr inline int32 CountBits64(uint64 Bits)
 	{
 		// https://en.wikipedia.org/wiki/Hamming_weight
 		Bits -= (Bits >> 1) & 0x5555555555555555ull;
 		Bits = (Bits & 0x3333333333333333ull) + ((Bits >> 2) & 0x3333333333333333ull);
 		Bits = (Bits + (Bits >> 4)) & 0x0f0f0f0f0f0f0f0full;
 		return (Bits * 0x0101010101010101) >> 56;
+	}
+
+	template <UE::CIntegral T>
+		requires (sizeof(T) > 4)
+	[[nodiscard]] UE_REWRITE static constexpr int32 CountBits(T Bits)
+	{
+		UE_STATIC_DEPRECATE(5.8, sizeof(T) > 4, "CountBits for 64-bit values has been deprecated, please use CountBits64 instead.");
+		return CountBits64(Bits);
 	}
 
 #if WITH_DEV_AUTOMATION_TESTS
