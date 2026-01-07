@@ -46,7 +46,6 @@ FSubstrateGBuffer SubstratePublic_GetSubstrateGBufferFromFirstBSDF(uint2 PixelCo
 {
 	FSubstrateGBuffer Out = (FSubstrateGBuffer)0; 
 	Out.bIsValid = false;
-	Out.WorldNormal = float3(0.0, 0.0, 1.0);
 
 #if SUBSTRATE_ALLOWS_GBUFFER_SAMPLING
 	#if SUBSTRATE_GBUFFER_FORMAT == 1 && SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
