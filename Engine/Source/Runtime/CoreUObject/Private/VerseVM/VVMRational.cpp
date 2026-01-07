@@ -58,7 +58,7 @@ VRational& VRational::Add(FAllocationContext Context, VRational& Lhs, VRational&
 	if (VInt::Eq(Context, Lhs.Denominator.Get(), Rhs.Denominator.Get()))
 	{
 		return VRational::New(Context,
-			VInt::Add(Context, Lhs.Numerator.Get(), Rhs.Denominator.Get()),
+			VInt::Add(Context, Lhs.Numerator.Get(), Rhs.Numerator.Get()),
 			Lhs.Denominator.Get());
 	}
 
@@ -75,7 +75,7 @@ VRational& VRational::Sub(FAllocationContext Context, VRational& Lhs, VRational&
 	if (VInt::Eq(Context, Lhs.Denominator.Get(), Rhs.Denominator.Get()))
 	{
 		return VRational::New(Context,
-			VInt::Sub(Context, Lhs.Numerator.Get(), Rhs.Denominator.Get()),
+			VInt::Sub(Context, Lhs.Numerator.Get(), Rhs.Numerator.Get()),
 			Lhs.Denominator.Get());
 	}
 
