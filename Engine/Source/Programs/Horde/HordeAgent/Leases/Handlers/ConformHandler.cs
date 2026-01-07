@@ -34,11 +34,11 @@ namespace HordeAgent.Leases.Handlers
 			arguments.Add($"-SessionId={session.SessionId}");
 			arguments.Add($"-LeaseId={leaseId}");
 			arguments.Add($"-WorkingDir={session.WorkingDir}");
-			arguments.Add($"-Task={Convert.ToBase64String(conformTask.ToByteArray())}");
 
 			FileReference driverAssembly = FileReference.Combine(new DirectoryReference(AppContext.BaseDirectory), "JobDriver", "JobDriver.dll");
 
 			Dictionary<string, string> environment = ManagedProcess.GetCurrentEnvVars();
+			environment["UE_HORDE_JOB_DRIVER_TASK_ARG"] = $"-Task={Convert.ToBase64String(conformTask.ToByteArray())}";
 			environment[HordeHttpClient.HordeUrlEnvVarName] = session.HordeClient.ServerUrl.ToString();
 			environment[HordeHttpClient.HordeTokenEnvVarName] = await session.HordeClient.GetAccessTokenAsync(false, cancellationToken) ?? String.Empty;
 			environment["UE_LOG_JSON_TO_STDOUT"] = "1";

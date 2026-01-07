@@ -22,6 +22,14 @@ namespace JobDriver
 		/// </summary>
 		public static async Task<int> Main(string[] args)
 		{
+			string? taskArg = Environment.GetEnvironmentVariable("UE_HORDE_JOB_DRIVER_TASK_ARG");
+			if (!String.IsNullOrEmpty(taskArg))
+			{
+				Array.Resize(ref args, args.Length + 1);
+				args[^1] = taskArg;
+				Environment.SetEnvironmentVariable("UE_HORDE_JOB_DRIVER_TASK_ARG", null);
+			}
+
 			CommandLineArguments arguments = new CommandLineArguments(args);
 
 			// Create the services

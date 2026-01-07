@@ -113,13 +113,13 @@ namespace HordeAgent.Leases.Handlers
 			arguments.Add($"-SessionId={session.SessionId}");
 			arguments.Add($"-LeaseId={leaseId}");
 			arguments.Add($"-WorkingDir={session.WorkingDir}");
-			arguments.Add($"-Task={Convert.ToBase64String(executeTask.ToByteArray())}");
 
 			string driverName = String.IsNullOrEmpty(executeTask.JobOptions.Driver) ? "JobDriver" : executeTask.JobOptions.Driver;			
 			FileReference driverAssembly = FileReference.Combine(new DirectoryReference(AppContext.BaseDirectory), driverName, $"{driverName}.dll");			
 			span.SetAttribute("horde.job.driver_name", driverName);
 
 			Dictionary<string, string> environment = ManagedProcess.GetCurrentEnvVars();
+			environment["UE_HORDE_JOB_DRIVER_TASK_ARG"] = $"-Task={Convert.ToBase64String(executeTask.ToByteArray())}";
 
 			try
 			{
