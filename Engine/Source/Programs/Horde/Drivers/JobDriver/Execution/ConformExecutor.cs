@@ -4,6 +4,7 @@ using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Leases;
+using EpicGames.Horde.Agents.Metrics;
 using JobDriver.Utility;
 using Horde.Common.Rpc;
 using HordeCommon.Rpc.Messages;
@@ -22,11 +23,20 @@ namespace JobDriver.Execution
 		readonly IEnumerable<IWorkspaceMaterializerFactory> _materializerFactories;
 		readonly ConformTask _conformTask;
 		readonly DriverSettings _driverSettings;
+		readonly ISystemMetrics _systemMetrics;
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
 
+		/// <summary>
+		/// Whether it was decided to skip the conform during execution.
+		/// </summary>
+		/// <remarks>
+		/// Exposed to ease testing.
+		/// </remarks>
+		internal bool ConformWasSkipped { get; private set; }
+
 		public ConformExecutor(IHordeClient hordeClient, IEnumerable<IWorkspaceMaterializerFactory> materializerFactories,
-			DirectoryReference workingDir, AgentId agentId, LeaseId leaseId, ConformTask conformTask, DriverSettings driverSettings, Tracer tracer, ILogger logger)
+			DirectoryReference workingDir, AgentId agentId, LeaseId leaseId, ConformTask conformTask, DriverSettings driverSettings, ISystemMetrics systemMetrics, Tracer tracer, ILogger logger)
 		{
 			_hordeClient = hordeClient;
 			_workingDir = workingDir;
@@ -35,6 +45,7 @@ namespace JobDriver.Execution
 			_materializerFactories = materializerFactories;
 			_conformTask = conformTask;
 			_driverSettings = driverSettings;
+			_systemMetrics = systemMetrics;
 			_tracer = tracer;
 			_logger = logger;
 		}
@@ -103,7 +114,12 @@ namespace JobDriver.Execution
 					.Select(x => DirectoryReference.Combine(_workingDir, x.Identifier)).ToList();
 
 				// Run the conform task
-				if (isExecutorConformCompatible && _driverSettings.PerforceExecutor.RunConform)
+				if (_conformTask.SkipWhenDiskFreeSpaceIsAvailable && HasAvailableDiskFreeSpace(pendingWorkspaces))
+				{
+					ConformWasSkipped = true;
+					_logger.LogInformation("Skipping conform. Executor={Executor} RunConform={RunConform}", _driverSettings.Executor, _driverSettings.PerforceExecutor.RunConform);
+				}
+				else if (isExecutorConformCompatible && _driverSettings.PerforceExecutor.RunConform)
 				{
 					if (managedWorkspaces.Count > 0)
 					{
@@ -140,6 +156,34 @@ namespace JobDriver.Execution
 				pendingWorkspaces = response.PendingWorkspaces;
 				removeUntrackedFiles = response.RemoveUntrackedFiles;
 			}
+		}
+
+		bool HasAvailableDiskFreeSpace(IList<RpcAgentWorkspace> pendingWorkspaces)
+		{
+			long? freeDiskSpace = _systemMetrics.GetDisk()?.FreeSpace;
+			if (freeDiskSpace == null)
+			{
+				return false;
+			}
+
+			long conformDiskSpaceNeeded = 0;
+			foreach (RpcAgentWorkspace workspace in pendingWorkspaces)
+			{
+				if (workspace.ConformDiskFreeSpace > 0)
+				{
+					conformDiskSpaceNeeded = Math.Max(conformDiskSpaceNeeded, workspace.ConformDiskFreeSpace);
+				}
+			}
+
+			bool hasAvailableFreeDiskSpace = conformDiskSpaceNeeded > 0 && freeDiskSpace >= conformDiskSpaceNeeded;
+			if (hasAvailableFreeDiskSpace)
+			{
+				double BytesToMegabytes(long v) => v / 1024.0 / 1024.0;
+				_logger.LogInformation("Skipping conform as free disk space available ({FreeDiskSpace:F1} MB) is greater than the required free disk space when the conform was requested ({RequiredFreeDiskSpace:F1} MB)",
+					BytesToMegabytes(freeDiskSpace.Value), BytesToMegabytes(conformDiskSpaceNeeded));
+			}
+
+			return hasAvailableFreeDiskSpace;
 		}
 	}
 }

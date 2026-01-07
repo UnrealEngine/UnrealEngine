@@ -8,6 +8,7 @@ using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using HordeCommon.Rpc.Messages;
+using HordeCommon.Rpc.Tasks;
 using HordeServer.Agents;
 using HordeServer.Agents.Pools;
 using HordeServer.Jobs;
@@ -208,12 +209,52 @@ namespace HordeServer.Tests.Jobs
 			if (expectingConform)
 			{
 				Assert.IsTrue(agent.RequestFullConform);
+				Assert.IsTrue(agent.RequestConformSkipWhenDiskFreeSpaceIsAvailable);
 				Assert.IsNull(leaseResult);
 			}
 			else
 			{
 				Assert.IsFalse(agent.RequestFullConform);
+				Assert.IsFalse(agent.RequestConformSkipWhenDiskFreeSpaceIsAvailable);
 				Assert.IsNotNull(leaseResult);
+			}
+		}
+
+		[TestMethod]
+		[DataRow(true, DisplayName = "A Full Conform lease is assigned")]
+		[DataRow(false, DisplayName = "A Non-Full Conform lease assigned")]
+		public async Task AgentAssignConformLeaseAsync(bool fullConform)
+		{
+			Fixture fixture = await CreateFixtureAsync();
+			IAgent agent = fixture.Agent1;
+
+			UpdateAgentOptions options = new() { RequestConformSkipWhenDiskFreeSpaceIsAvailable = true };
+			if (fullConform)
+			{
+				options = options with { RequestFullConform = true };
+			}
+			else
+			{
+				options = options with { RequestConform = true };
+			}
+
+			agent = Deref(await agent.TryUpdateAsync(options));
+
+			Task<CreateLeaseOptions?> lease = Deref(await ConformTaskSource.AssignLeaseAsync(agent, CancellationToken.None));
+			CreateLeaseOptions leaseResult = Deref(await lease.WaitAsync(CancellationToken.None));
+
+			ConformTask? conformTask = leaseResult.Payload as ConformTask;
+			Assert.IsNotNull(conformTask);
+
+			if (fullConform)
+			{
+				Assert.IsTrue(conformTask.SkipWhenDiskFreeSpaceIsAvailable);
+				Assert.IsTrue(conformTask.RemoveUntrackedFiles);
+			}
+			else
+			{
+				Assert.IsFalse(conformTask.SkipWhenDiskFreeSpaceIsAvailable);
+				Assert.IsFalse(conformTask.RemoveUntrackedFiles);
 			}
 		}
 	}

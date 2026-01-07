@@ -174,6 +174,7 @@ namespace HordeServer.Tasks
 							ILog log = await _logCollection.AddAsync(JobId.Empty, leaseId, agent.SessionId, LogType.Json, cancellationToken: cancellationToken);
 							task.LogId = log.Id.ToString();
 							task.RemoveUntrackedFiles = agent.RequestFullConform;
+							task.SkipWhenDiskFreeSpaceIsAvailable = agent.RequestConformSkipWhenDiskFreeSpaceIsAvailable;
 
 							return LeaseAsync(new CreateLeaseOptions(leaseId, null, "Updating workspaces", null, null, log.Id, null, true, task));
 						}

@@ -235,6 +235,7 @@ namespace HordeServer.Agents
 				agent.Deleted,
 				agent.RequestConform,
 				agent.RequestFullConform,
+				agent.RequestConformSkipWhenDiskFreeSpaceIsAvailable,
 				agent.RequestRestart,
 				agent.RequestShutdown,
 				agent.LastShutdownReason ?? "Unknown",
@@ -287,7 +288,7 @@ namespace HordeServer.Agents
 					return NotFound(agentId);
 				}
 
-				IAgent? newAgent = await agent.TryUpdateAsync(new UpdateAgentOptions(update.Enabled, update.RequestConform, update.RequestFullConform, update.RequestRestart, update.RequestShutdown, update.RequestForceRestart, $"Manual ({userName})", update.Pools?.ConvertAll(x => new PoolId(x)), update.Comment));
+				IAgent? newAgent = await agent.TryUpdateAsync(new UpdateAgentOptions(update.Enabled, update.RequestConform, update.RequestFullConform, update.RequestConformSkipWhenAvailableFreeDiskSpace, update.RequestRestart, update.RequestShutdown, update.RequestForceRestart, $"Manual ({userName})", update.Pools?.ConvertAll(x => new PoolId(x)), update.Comment));
 				if (newAgent == null)
 				{
 					continue;
@@ -305,6 +306,10 @@ namespace HordeServer.Agents
 				if (agent.RequestFullConform != newAgent.RequestFullConform)
 				{
 					logger.LogInformation("Setting changed: RequestFullConform = {State} ({UserName} via IP {Ip})", newAgent.RequestFullConform, userName, clientIp);
+				}
+				if (agent.RequestConformSkipWhenDiskFreeSpaceIsAvailable != newAgent.RequestConformSkipWhenDiskFreeSpaceIsAvailable)
+				{
+					logger.LogInformation("Setting changed: RequestConformSkipWhenDiskFreeSpaceIsAvailable = {Value} ({UserName} via IP {Ip})", newAgent.RequestConformSkipWhenDiskFreeSpaceIsAvailable, userName, clientIp);
 				}
 				if (agent.RequestRestart != newAgent.RequestRestart)
 				{

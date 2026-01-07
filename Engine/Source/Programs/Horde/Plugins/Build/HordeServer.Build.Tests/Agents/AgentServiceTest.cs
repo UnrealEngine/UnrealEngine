@@ -245,4 +245,22 @@ public class AgentServiceTest : BuildTestSetup
 		return new ClaimsPrincipal(new ClaimsIdentity(
 			new List<Claim> { new(HordeClaimTypes.AgentSessionId, agent.SessionId.ToString()!) }, "TestAuthType"));
 	}
+
+	[TestMethod]
+	public async Task ConformRemovedAfterUpdateWorkspacesAsync()
+	{
+		Fixture fixture = await CreateFixtureAsync();
+		AgentId agentId = new(fixture.Agent1Name);
+
+		IAgent agent = Deref(await AgentService.GetAgentAsync(agentId));
+		agent = Deref(await agent.TryUpdateAsync(new UpdateAgentOptions(RequestFullConform: true, RequestConformSkipWhenDiskFreeSpaceIsAvailable: true)));
+		Assert.IsTrue(agent.RequestFullConform);
+		Assert.IsTrue(agent.RequestConformSkipWhenDiskFreeSpaceIsAvailable);
+
+		await AgentService.TryUpdateWorkspacesAsync(agent, agent.Workspaces.ToList(), false, CancellationToken.None);
+
+		agent = Deref(await AgentService.GetAgentAsync(agentId));
+		Assert.IsFalse(agent.RequestFullConform);
+		Assert.IsFalse(agent.RequestConformSkipWhenDiskFreeSpaceIsAvailable);
+	}
 }

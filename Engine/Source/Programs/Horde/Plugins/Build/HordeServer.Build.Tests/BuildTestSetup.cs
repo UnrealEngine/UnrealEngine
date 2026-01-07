@@ -93,6 +93,7 @@ namespace HordeServer.Tests
 		public INotificationService NotificationService => ServiceProvider.GetRequiredService<INotificationService>();
 		public IssueService IssueService => ServiceProvider.GetRequiredService<IssueService>();
 		public JobTaskSource JobTaskSource => ServiceProvider.GetRequiredService<JobTaskSource>();
+		public ConformTaskSource ConformTaskSource => ServiceProvider.GetRequiredService<ConformTaskSource>();
 		public JobService JobService => ServiceProvider.GetRequiredService<JobService>();
 		public RpcService RpcService => ServiceProvider.GetRequiredService<RpcService>();
 		public PoolService PoolService => ServiceProvider.GetRequiredService<PoolService>();

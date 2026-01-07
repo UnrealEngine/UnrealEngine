@@ -4,6 +4,7 @@ using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Leases;
+using EpicGames.Horde.Agents.Metrics;
 using EpicGames.Horde.Agents.Sessions;
 using JobDriver.Execution;
 using HordeCommon.Rpc.Tasks;
@@ -34,13 +35,15 @@ namespace JobDriver.Commands.Execution
 		readonly HordeClientFactory _hordeClientFactory;
 		readonly IEnumerable<IWorkspaceMaterializerFactory> _materializerFactories;
 		readonly IOptions<DriverSettings> _driverSettings;
+		readonly ISystemMetrics _systemMetrics;
 		readonly Tracer _tracer;
 
-		public ExecuteConformCommand(HordeClientFactory hordeClientFactory, IEnumerable<IWorkspaceMaterializerFactory> materializerFactories, IOptions<DriverSettings> driverSettings, Tracer tracer)
+		public ExecuteConformCommand(HordeClientFactory hordeClientFactory, IEnumerable<IWorkspaceMaterializerFactory> materializerFactories, IOptions<DriverSettings> driverSettings, ISystemMetrics systemMetrics, Tracer tracer)
 		{
 			_hordeClientFactory = hordeClientFactory;
 			_materializerFactories = materializerFactories;
 			_driverSettings = driverSettings;
+			_systemMetrics = systemMetrics;
 			_tracer = tracer;
 		}
 
@@ -52,7 +55,7 @@ namespace JobDriver.Commands.Execution
 
 			await using HordeClient hordeClient = _hordeClientFactory.Create();
 
-			ConformExecutor conformExecutor = new ConformExecutor(hordeClient, _materializerFactories, WorkingDir, AgentId, LeaseId, conformTask, _driverSettings.Value, _tracer, logger);
+			ConformExecutor conformExecutor = new ConformExecutor(hordeClient, _materializerFactories, WorkingDir, AgentId, LeaseId, conformTask, _driverSettings.Value, _systemMetrics, _tracer, logger);
 			await conformExecutor.ExecuteAsync(CancellationToken.None);
 
 			return 0;

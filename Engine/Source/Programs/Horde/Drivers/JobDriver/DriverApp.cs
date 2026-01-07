@@ -3,11 +3,13 @@
 using System.Reflection;
 using EpicGames.Core;
 using EpicGames.Horde;
+using EpicGames.Horde.Agents.Metrics;
 using EpicGames.Horde.Utilities;
 using JobDriver.Execution;
 using JobDriver.Utility;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
 
 namespace JobDriver
@@ -34,7 +36,7 @@ namespace JobDriver
 
 			// Create the services
 			IServiceCollection services = new ServiceCollection();
-			RegisterServices(services);
+			RegisterServices(services, arguments);
 
 			// Run the host
 			await using ServiceProvider serviceProvider = services.BuildServiceProvider();
@@ -52,6 +54,16 @@ namespace JobDriver
 		/// </summary>
 		/// <param name="services"></param>
 		public static void RegisterServices(IServiceCollection services)
+		{
+			RegisterServices(services, new CommandLineArguments([]));
+		}
+
+		/// <summary>
+		/// Helper method to register services for this app
+		/// </summary>
+		/// <param name="services"></param>
+		/// <param name="arguments"></param>
+		public static void RegisterServices(IServiceCollection services, CommandLineArguments arguments)
 		{
 			// Read the driver config
 			IConfiguration configuration = new ConfigurationBuilder()
@@ -91,7 +103,20 @@ namespace JobDriver
 			services.AddSingleton<IWorkspaceMaterializerFactory, ManagedWorkspaceMaterializerFactory>();
 			services.AddSingleton<IWorkspaceMaterializerFactory, PerforceMaterializerFactory>();
 
+			arguments.TryGetValue("-WorkingDir=", out string? workingDir);
+			services.AddSingleton<ISystemMetrics>(sp => CreateSystemMetrics(workingDir, sp.GetRequiredService<ILogger<ISystemMetrics>>()));
+
 			services.AddCommandsFromAssembly(Assembly.GetExecutingAssembly());
+		}
+
+		static ISystemMetrics CreateSystemMetrics(string? workingDir, ILogger logger)
+		{
+			DirectoryReference? wd = null;
+			if (workingDir != null)
+			{
+				wd = new DirectoryReference(workingDir);
+			}
+			return new DefaultSystemMetrics(wd, logger);
 		}
 	}
 }

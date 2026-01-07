@@ -138,9 +138,12 @@ namespace HordeServer.Agents.Pools
 			List<IAgent> agents = (await _agentService.GetCachedAgentsAsync(cancellationToken))
 				.Where(x => x is { Status: AgentStatus.Stopped, Deleted: false, Enabled: true, Ephemeral: false }).ToList();
 
+			// To keep the existing behavior for the scheduled conforms, agent updates will not skip the conform
+			bool skipWhenDiskFreeSpaceIsAvailable = false;
+
 			foreach (IAgent agent in agents)
 			{
-				await ConformUtilities.AutoConformAgentAsync(agent, _poolService, _buildConfig.CurrentValue, _logger, cancellationToken);
+				await ConformUtilities.AutoConformAgentAsync(agent, _poolService, _buildConfig.CurrentValue, skipWhenDiskFreeSpaceIsAvailable, _logger, cancellationToken);
 			}
 		}
 

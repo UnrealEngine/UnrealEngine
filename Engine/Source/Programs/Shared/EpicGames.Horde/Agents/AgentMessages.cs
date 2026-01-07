@@ -51,12 +51,13 @@ namespace EpicGames.Horde.Agents
 	/// <param name="Ephemeral"> Whether the agent is ephemeral </param>
 	/// <param name="RequestConform"> Request a conform be performed using the current agent set </param>
 	/// <param name="RequestFullConform"> Request that a full conform be performed, removing all intermediate files </param>
+	/// <param name="RequestConformSkipWhenAvailableFreeDiskSpace"> Request that a conform can be skipped when the machine already has the available free disk space needed </param>
 	/// <param name="RequestRestart"> Request the machine be restarted </param>
 	/// <param name="RequestShutdown"> Request the machine be shut down </param>
 	/// <param name="RequestForceRestart"> Request the machine be restarted without waiting for leases to complete </param>
 	/// <param name="Pools"> Pools for this agent </param>
 	/// <param name="Comment"> New comment </param>
-	public record UpdateAgentRequest(bool? Enabled = null, bool? Ephemeral = null, bool? RequestConform = null, bool? RequestFullConform = null, bool? RequestRestart = null, bool? RequestShutdown = null, bool? RequestForceRestart = null, List<string>? Pools = null, string? Comment = null);
+	public record UpdateAgentRequest(bool? Enabled = null, bool? Ephemeral = null, bool? RequestConform = null, bool? RequestFullConform = null, bool? RequestConformSkipWhenAvailableFreeDiskSpace = null, bool? RequestRestart = null, bool? RequestShutdown = null, bool? RequestForceRestart = null, List<string>? Pools = null, string? Comment = null);
 
 	/// <summary>
 	/// Response for queries to find a particular lease within an agent
@@ -105,6 +106,7 @@ namespace EpicGames.Horde.Agents
 	/// <param name="Deleted">Whether this agent has expired</param>
 	/// <param name="PendingConform">Whether a conform job is pending</param>
 	/// <param name="PendingFullConform">Whether a full conform job is pending</param>
+	/// <param name="PendingConformSkipWhenDiskFreeSpaceIsAvailable">Whether a conform can be skipped when the agent already has the available disk free space needed</param>
 	/// <param name="PendingRestart">Whether a restart is pending</param>
 	/// <param name="PendingShutdown">Whether a shutdown is pending</param>
 	/// <param name="LastShutdownReason">The reason for the last shutdown</param>
@@ -121,7 +123,7 @@ namespace EpicGames.Horde.Agents
 	/// <param name="Leases">Array of active leases.</param>
 	/// <param name="Workspaces">Current workspaces synced on the agent</param>
 	/// <param name="Comment">Comment for this agent</param>
-	public record GetAgentResponse(AgentId Id, string Name, bool Enabled, AgentStatus Status, double? Rate, SessionId? SessionId, bool Ephemeral, bool Online, bool Deleted, bool PendingConform, bool PendingFullConform, bool PendingRestart, bool PendingShutdown, string LastShutdownReason, DateTime LastConformTime, int? ConformAttemptCount, DateTime? NextConformTime, string? Version, List<string> Properties, Dictionary<string, int> Resources, DateTime? UpdateTime, DateTime? LastOnlineTime, List<string>? Pools, object? Capabilities, List<GetAgentLeaseResponse> Leases, List<GetAgentWorkspaceResponse> Workspaces, string? Comment);
+	public record GetAgentResponse(AgentId Id, string Name, bool Enabled, AgentStatus Status, double? Rate, SessionId? SessionId, bool Ephemeral, bool Online, bool Deleted, bool PendingConform, bool PendingFullConform, bool PendingConformSkipWhenDiskFreeSpaceIsAvailable, bool PendingRestart, bool PendingShutdown, string LastShutdownReason, DateTime LastConformTime, int? ConformAttemptCount, DateTime? NextConformTime, string? Version, List<string> Properties, Dictionary<string, int> Resources, DateTime? UpdateTime, DateTime? LastOnlineTime, List<string>? Pools, object? Capabilities, List<GetAgentLeaseResponse> Leases, List<GetAgentWorkspaceResponse> Workspaces, string? Comment);
 
 	/// <summary>
 	/// Telemetry data for an agent

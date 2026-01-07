@@ -2,8 +2,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using EpicGames.Core;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Leases;
 using EpicGames.Perforce.Fixture;
@@ -12,6 +14,7 @@ using HordeCommon.Rpc.Tasks;
 using JobDriver.Execution;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpenTelemetry.Trace;
 using SyncOptions = JobDriver.Execution.SyncOptions;
@@ -99,7 +102,46 @@ public class ConformTest : BasePerforceFixtureTest
 		FakeHordeClient hordeClient = new (jobRpcClientStub);
 		return new ConformExecutor(hordeClient, _materializerFactories, TempDir, new AgentId("agent1"), leaseId, conformTask,
 			new DriverSettings(),
+			new FakeSystemMetrics(),
 			NoOpTracer, _logger);
 	}
 }
 
+[TestClass]
+public class ConformNoPerforceTest
+{
+	private static Tracer NoOpTracer { get; } = TracerProvider.Default.GetTracer("NoOp");
+
+	[TestMethod]
+	[DataRow(500, true, DisplayName = "Conform skipped because there is enough disk free space available")]
+	[DataRow(5000, false, DisplayName = "Conform not skipped because there is not enough disk free space available")]
+	[DataRow(0, false, DisplayName = "Conform not skipped because ConformDiskFreeSpace workspace property is not set")]
+	public async Task SkipConformWhenAvailableFreeDiskSpaceAsync(long conformDiskFreeSpace, bool skippedResult)
+	{
+		ConformTask conformTask = new()
+		{
+			SkipWhenDiskFreeSpaceIsAvailable = true,
+			Workspaces = { new List<RpcAgentWorkspace> { new() { ConformDiskFreeSpace = conformDiskFreeSpace } } }
+		};
+
+		// Required because not using BasePerforceFixtureTest and must not run p4 commands;
+		// to avoid it using the local machine's p4 connection settings
+		DriverSettings driverSettings = new() { Executor = String.Empty, PerforceExecutor = { RunConform = false } };
+
+		ConformExecutor executor = new(
+			new FakeHordeClient(new JobRpcClientStub(NullLogger.Instance)),
+			[],
+			new DirectoryReference(Path.GetTempPath()),
+			new AgentId("agent1"),
+			LeaseId.Parse("111111111111111111111111"),
+			conformTask,
+			driverSettings,
+			new FakeSystemMetrics { FreeSpace = 1000 },
+			NoOpTracer,
+			NullLogger.Instance);
+
+		await executor.ExecuteAsync(CancellationToken.None);
+
+		Assert.AreEqual(skippedResult, executor.ConformWasSkipped);
+	}
+}

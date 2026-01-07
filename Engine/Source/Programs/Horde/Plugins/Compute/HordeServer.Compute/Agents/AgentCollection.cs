@@ -69,6 +69,7 @@ namespace HordeServer.Agents
 			IReadOnlyList<PoolId> IAgent.ExplicitPools => _document.ExplicitPools;
 			bool IAgent.RequestConform => _document.RequestConform;
 			bool IAgent.RequestFullConform => _document.RequestFullConform;
+			bool IAgent.RequestConformSkipWhenDiskFreeSpaceIsAvailable => _document.RequestConformSkipWhenDiskFreeSpaceIsAvailable;
 			bool IAgent.RequestRestart => _document.RequestRestart;
 			bool IAgent.RequestShutdown => _document.RequestShutdown;
 			bool IAgent.RequestForceRestart => _document.RequestForceRestart;
@@ -188,6 +189,9 @@ namespace HordeServer.Agents
 
 			[BsonIgnoreIfDefault, BsonDefaultValue(false)]
 			public bool RequestFullConform { get; set; }
+
+			[BsonIgnoreIfDefault, BsonDefaultValue(false)]
+			public bool RequestConformSkipWhenDiskFreeSpaceIsAvailable { get; set; }
 
 			[BsonIgnoreIfDefault, BsonDefaultValue(false)]
 			public bool RequestRestart { get; set; }
@@ -762,11 +766,23 @@ namespace HordeServer.Agents
 			{
 				updates.Add(updateBuilder.Set(x => x.RequestConform, options.RequestConform.Value));
 				updates.Add(updateBuilder.Unset(x => x.ConformAttemptCount));
+				if (options.RequestFullConform == null)
+				{
+					updates.Add(updateBuilder.Unset(x => x.RequestConformSkipWhenDiskFreeSpaceIsAvailable));
+				}
 			}
 			if (options.RequestFullConform != null)
 			{
 				updates.Add(updateBuilder.Set(x => x.RequestFullConform, options.RequestFullConform.Value));
 				updates.Add(updateBuilder.Unset(x => x.ConformAttemptCount));
+				if (options.RequestConformSkipWhenDiskFreeSpaceIsAvailable is true)
+				{
+					updates.Add(updateBuilder.Set(x => x.RequestConformSkipWhenDiskFreeSpaceIsAvailable, true));
+				}
+				else
+				{
+					updates.Add(updateBuilder.Unset(x => x.RequestConformSkipWhenDiskFreeSpaceIsAvailable));
+				}
 			}
 			if (options.RequestRestart != null)
 			{
@@ -1071,6 +1087,7 @@ namespace HordeServer.Agents
 			UpdateDefinition<AgentDocument> update = Builders<AgentDocument>.Update.Set(x => x.Workspaces, workspaces);
 			update = update.Set(x => x.LastConformTime, lastConformTime);
 			update = update.Unset(x => x.ConformAttemptCount);
+			update = update.Unset(x => x.RequestConformSkipWhenDiskFreeSpaceIsAvailable);
 			if (!requestConform)
 			{
 				update = update.Unset(x => x.RequestConform);

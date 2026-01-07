@@ -783,7 +783,12 @@ namespace HordeServer.Jobs
 				return true;
 			}
 
-			return await ConformUtilities.AutoConformAgentAsync(agent, _poolService, _buildConfig.CurrentValue, _logger, cancellationToken);
+			// When a conform is scheduled over a job recheck the available disk free space on lease execution.
+			// Agent capabilities are updated asynchronously to lease assignment this means when the conform is executed
+			// the available disk free space on the agent may now be above the conform threshold, which allows the conform to be skipped.
+			bool skipWhenDiskFreeSpaceIsAvailable = true;
+
+			return await ConformUtilities.AutoConformAgentAsync(agent, _poolService, _buildConfig.CurrentValue, skipWhenDiskFreeSpaceIsAvailable, _logger, cancellationToken);
 		}
 
 		/// <summary>

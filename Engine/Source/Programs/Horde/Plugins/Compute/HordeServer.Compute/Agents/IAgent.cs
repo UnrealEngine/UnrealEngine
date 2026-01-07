@@ -168,6 +168,11 @@ namespace HordeServer.Agents
 		public bool RequestFullConform { get; }
 
 		/// <summary>
+		/// Whether a conform can be skipped when the machine already has the required available disk free space needed
+		/// </summary>
+		public bool RequestConformSkipWhenDiskFreeSpaceIsAvailable { get; }
+
+		/// <summary>
 		/// Whether a machine restart is requested
 		/// </summary>
 		public bool RequestRestart { get; }
@@ -340,13 +345,14 @@ namespace HordeServer.Agents
 	/// <param name="Enabled">Whether the agent is enabled or not</param>
 	/// <param name="RequestConform">Whether to request a conform job be run</param>
 	/// <param name="RequestFullConform">Whether to request a full conform job be run</param>
+	/// <param name="RequestConformSkipWhenDiskFreeSpaceIsAvailable">Whether a conform can be skipped when the agent already has the available disk free space needed</param>
 	/// <param name="RequestRestart">Whether to request the machine be restarted</param>
 	/// <param name="RequestShutdown">Whether to request the machine be shut down</param>
 	/// <param name="RequestForceRestart">Request an immediate restart without waiting for leases to complete</param>
 	/// <param name="ShutdownReason">The reason for shutting down agent, ex. Autoscaler/Manual/Unexpected</param>
 	/// <param name="ExplicitPools">List of pools for the agent</param>
 	/// <param name="Comment">New comment</param>
-	public record UpdateAgentOptions(bool? Enabled = null, bool? RequestConform = null, bool? RequestFullConform = null, bool? RequestRestart = null, bool? RequestShutdown = null, bool? RequestForceRestart = null, string? ShutdownReason = null, List<PoolId>? ExplicitPools = null, string? Comment = null);
+	public record UpdateAgentOptions(bool? Enabled = null, bool? RequestConform = null, bool? RequestFullConform = null, bool? RequestConformSkipWhenDiskFreeSpaceIsAvailable = null, bool? RequestRestart = null, bool? RequestShutdown = null, bool? RequestForceRestart = null, string? ShutdownReason = null, List<PoolId>? ExplicitPools = null, string? Comment = null);
 
 	/// <summary>
 	/// Options for starting a new agent session

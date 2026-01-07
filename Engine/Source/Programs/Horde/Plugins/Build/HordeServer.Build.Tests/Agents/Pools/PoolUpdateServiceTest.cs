@@ -129,6 +129,7 @@ public class PoolUpdateServiceTest : BuildTestSetup
 
 		// Assert
 		Assert.AreEqual(conformRequested, agent.RequestFullConform);
+		Assert.IsFalse(agent.RequestConformSkipWhenDiskFreeSpaceIsAvailable);
 	}
 
 	private async Task<IAgent> CreateAutoConformAgentAsync(int freeDiskSpaceMb, params int?[] autoConformThresholdsMb)
