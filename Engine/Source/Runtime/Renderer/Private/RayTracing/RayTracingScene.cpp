@@ -259,7 +259,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 
 			uint32 NumNativeInstances = LayerView.InstanceBufferBuilder.GetMaxNumInstances();
 
-			if (bCompactInstanceBuffer)
+			if (bCompactInstanceBuffer && !GRHIGlobals.RayTracing.SupportsBuildTopLevelAccelerationStructureIndirect)
 			{
 				NumNativeInstances = FMath::Max<uint32>(CVarRayTracingSceneCompactInstancesMin.GetValueOnRenderThread(), LayerView.NumActiveInstances + CVarRayTracingSceneCompactInstancesMargin.GetValueOnRenderThread());
 				NumNativeInstances = FMath::Min<uint32>(NumNativeInstances, LayerView.InstanceBufferBuilder.GetMaxNumInstances());
@@ -518,6 +518,7 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 		[PassParams, this](FRHICommandList& RHICmdList)
 		{
 			const bool bUseBatchedBuild = CVarRayTracingSceneBatchedBuild.GetValueOnRenderThread();
+			const uint32 MaxNumViews = ActiveViews.GetMaxIndex();
 
 			TArray<FRayTracingSceneBuildParams> BatchedBuildParams;
 			BatchedBuildParams.Reserve(NumLayers); // TODO: should also take num views into account
@@ -542,6 +543,12 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 						check(LayerView.HitGroupContributionsBuffer);
 						BuildParams.HitGroupContributionsBuffer = LayerView.HitGroupContributionsBuffer->GetRHI();
 						BuildParams.HitGroupContributionsBufferOffset = 0;
+					}
+
+					if (GRHIGlobals.RayTracing.SupportsBuildTopLevelAccelerationStructureIndirect)
+					{
+						BuildParams.InstanceCountBuffer = InstanceStatsBuffer ? InstanceStatsBuffer->GetRHI() : nullptr;
+						BuildParams.InstanceCountBufferOffset = (LayerIndex * MaxNumViews + ViewIndex) * sizeof(FInstanceBufferStats);
 					}
 					
 					BuildParams.NumInstances = LayerView.MaxNumInstances;

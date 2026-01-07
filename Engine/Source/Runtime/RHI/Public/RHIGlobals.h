@@ -433,6 +433,9 @@ struct FRHIGlobals
 
 		/** Whether or not the RHI supports async building ray tracing acceleration structures. */
 		bool SupportsAsyncBuildAccelerationStructure = false;
+
+		/** Whether or not the RHI supports indirect building of ray tracing top level acceleration structures. */
+		bool SupportsBuildTopLevelAccelerationStructureIndirect = false;
 		
 		/** Whether or not the RHI supports async ray trace dispatch calls. */
 		bool SupportsAsyncRayTraceDispatch = false;

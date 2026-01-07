@@ -617,6 +617,10 @@ struct FRayTracingSceneBuildParams
 	FRHIBuffer* HitGroupContributionsBuffer = nullptr;
 	uint32 HitGroupContributionsBufferOffset = 0;
 
+	// Buffer of actual number of instances used for indirect acceleration structure build (if supported)
+	FRHIBuffer* InstanceCountBuffer = nullptr;
+	uint32 InstanceCountBufferOffset = 0;
+
 	uint32 NumInstances = 0;
 
 	// Unique list of geometries referenced by all instances in this scene.
