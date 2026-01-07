@@ -3,7 +3,7 @@
 #include "MuR/ExtensionData.h"
 
 #include "MuR/MutableTrace.h"
-#include "MuR/SerialisationPrivate.h"
+#include "MuR/Serialisation.h"
 #include "Templates/TypeHash.h"
 
 namespace UE::Mutable::Private

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuR/SystemPrivate.h"
+#include "MuR/System.h"
 
 
 namespace UE::Mutable::Private
@@ -161,7 +161,7 @@ namespace UE::Mutable::Private
 		TSharedPtr<const FModel> Model;
 		TSharedPtr<const FParameters> Params;
 
-		FProgram& Program;
+		const FProgram& Program;
 		
 		uint32 LodMask;
 

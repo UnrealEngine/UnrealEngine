@@ -6,7 +6,6 @@
 #include "MuR/Image.h"
 #include "MuR/MeshBufferSet.h"
 #include "MuR/Parameters.h"
-#include "MuR/ParametersPrivate.h"
 
 #define UE_API MUTABLETOOLS_API
 

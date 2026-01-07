@@ -26,7 +26,7 @@
 #include "SkinnedAssetCompiler.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -3366,10 +3366,7 @@ namespace impl
 		// Note : We are accessing the internal parameters (no the ones on the COI) as those do change in a later stage and may not yet have the SKM parameters in them
 		// at this point.
 		{
-			UE::Mutable::Private::FParameters::Private* ParametersPrivate = Operation->Parameters->GetPrivate();
-			check(ParametersPrivate);
-		
-			const int32 ParameterCount = ParametersPrivate->Values.Num();
+			const int32 ParameterCount = Operation->Parameters->Values.Num();
 			for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
 			{
 				auto AddToPrerequisites = [&Prerequisites](USkeletalMesh* SkeletalMesh) -> void
@@ -3388,10 +3385,10 @@ namespace impl
 					}
 				};
 
-				if (!ParametersPrivate->HasMultipleValues(ParameterIndex))
+				if (!Operation->Parameters->HasMultipleValues(ParameterIndex))
 				{
 					// Add the non ranged value
-					UE::Mutable::Private::FParameterValue& ParameterValue = ParametersPrivate->Values[ParameterIndex];
+					UE::Mutable::Private::FParameterValue& ParameterValue = Operation->Parameters->Values[ParameterIndex];
 					if (TStrongObjectPtr<USkeletalMesh>* SkeletalMeshParameterValue = ParameterValue.TryGet<UE::Mutable::Private::FParamSkeletalMeshType>())
 					{
 						AddToPrerequisites(SkeletalMeshParameterValue->Get());
@@ -3399,7 +3396,7 @@ namespace impl
 				}
 				else
 				{
-					const TMap<TArray<int32>, UE::Mutable::Private::FParameterValue>& MultiValueParameterData = ParametersPrivate->MultiValues[ParameterIndex];
+					const TMap<TArray<int32>, UE::Mutable::Private::FParameterValue>& MultiValueParameterData = Operation->Parameters->MultiValues[ParameterIndex];
 
 					TArray<UE::Mutable::Private::FParameterValue> MultiDimensionalParameterValues;
 					MultiValueParameterData.GenerateValueArray(MultiDimensionalParameterValues);

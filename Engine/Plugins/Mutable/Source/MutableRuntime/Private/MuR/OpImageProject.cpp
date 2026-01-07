@@ -11,7 +11,6 @@
 #include "MuR/MutableTrace.h"
 #include "MuR/OpMeshClipWithMesh.h"
 #include "MuR/Parameters.h"
-#include "MuR/ParametersPrivate.h"
 #include "MuR/Ptr.h"
 #include "MuR/Raster.h"
 

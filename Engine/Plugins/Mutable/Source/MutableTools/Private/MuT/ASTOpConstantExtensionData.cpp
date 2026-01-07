@@ -3,7 +3,7 @@
 #include "MuT/ASTOpConstantExtensionData.h"
 
 #include "HAL/UnrealMemory.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 
 
 namespace UE::Mutable::Private

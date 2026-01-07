@@ -9,7 +9,7 @@
 #include "MuT/ASTOpSwitch.h"
 #include "MuT/ASTOpMeshAddMetadata.h"
 #include "MuT/ASTOpMeshProject.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "Containers/Map.h"

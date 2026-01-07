@@ -6,7 +6,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/Serialisation.h"
-#include "MuR/SerialisationPrivate.h"
+#include "MuR/Serialisation.h"
 #include "MuR/Image.h"
 
 

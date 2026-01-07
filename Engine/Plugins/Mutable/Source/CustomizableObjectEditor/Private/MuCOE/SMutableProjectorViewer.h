@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "Widgets/SCompoundWidget.h"
 
 namespace UE::Mutable::Private { enum class EProjectorType : uint32; }

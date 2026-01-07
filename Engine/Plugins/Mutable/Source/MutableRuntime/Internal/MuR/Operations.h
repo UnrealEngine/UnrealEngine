@@ -5,7 +5,7 @@
 #include "PassthroughObject.h"
 #include "MuR/ImageTypes.h"
 #include "MuR/Types.h"
-#include "MuR/SerialisationPrivate.h"
+#include "MuR/Serialisation.h"
 #include "HAL/PlatformMath.h"
 #include "HAL/UnrealMemory.h"
 #include "Misc/AssertionMacros.h"

@@ -4,7 +4,7 @@
 
 #include "MuT/ASTOpBoolEqualIntConst.h"
 #include "Misc/AssertionMacros.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/Parameters.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"

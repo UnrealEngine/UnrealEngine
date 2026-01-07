@@ -3,7 +3,7 @@
 #include "MuT/ASTOpImageBinarize.h"
 
 #include "Containers/Map.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "MuR/ImagePrivate.h"

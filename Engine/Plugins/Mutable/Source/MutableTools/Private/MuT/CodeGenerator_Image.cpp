@@ -11,7 +11,7 @@
 #include "MuR/OpImageProject.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
 #include "MuR/Serialisation.h"
 #include "MuT/AST.h"

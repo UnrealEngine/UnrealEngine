@@ -6,12 +6,11 @@
 #include "HAL/UnrealMemory.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/Model.h"
-#include "MuR/ModelPrivate.h"
 #include "MuR/Operations.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
 #include "MuR/System.h"
-#include "MuR/SystemPrivate.h"
+#include "MuR/System.h"
 
 namespace UE::Mutable::Private
 {
@@ -94,7 +93,7 @@ namespace UE::Mutable::Private
         }
 
 
-        void Traverse( OP::ADDRESS Root, FProgram& Program )
+        void Traverse( OP::ADDRESS Root, const FProgram& Program )
         {
             Pending.Reserve( Program.OpAddress.Num() );
 
@@ -103,7 +102,7 @@ namespace UE::Mutable::Private
             Recurse( Program );
          }
 
-        void FullTraverse( FProgram& Program )
+        void FullTraverse( const FProgram& Program )
         {
             // Visit all the state roots
             for ( int32 StateIndex=0; StateIndex<Program.States.Num(); ++StateIndex)
@@ -119,7 +118,7 @@ namespace UE::Mutable::Private
         /** Do the actual work by overriding this in the derived classes.
          * Return true if the traverse has to continue with the children of the given address.
 		 */
-        virtual bool Visit( OP::ADDRESS, FProgram& ) = 0;
+        virtual bool Visit(OP::ADDRESS, const FProgram&) = 0;
 
         //! Operations to be processed
         struct FPending
@@ -156,7 +155,7 @@ namespace UE::Mutable::Private
 		TArray<TArray<int32>> Visited;
 
         //! Process all the pending operations and visit all children if necessary
-        void Recurse( FProgram& Program )
+        void Recurse(const FProgram& Program)
         {
 			Visited.Empty();
 			Visited.SetNum(Program.OpAddress.Num());
@@ -219,7 +218,7 @@ namespace UE::Mutable::Private
 
         DiscreteCoveredCodeVisitorBase
             (
-                FSystem::Private* InSystem,
+                FSystem* InSystem,
                 const TSharedPtr<const FModel>& InModel,
                 const TSharedPtr<const FParameters>& InParams,
                 unsigned InLodMask,
@@ -240,12 +239,12 @@ namespace UE::Mutable::Private
         {
             PARENT::SetDefaultState( STATE() );
 
-            PARENT::Traverse( at, Model->GetPrivate()->Program );
+            PARENT::Traverse( at, Model->Program );
         }
 
     protected:
 
-        virtual bool Visit( OP::ADDRESS Address, FProgram& Program )
+        virtual bool Visit(OP::ADDRESS Address, const FProgram& Program)
         {
             bool bRecurse = true;
 
@@ -447,7 +446,7 @@ namespace UE::Mutable::Private
 
 
     protected:
-        FSystem::Private* System = nullptr;
+        FSystem* System = nullptr;
 		TSharedPtr<const FModel> Model;
         const FParameters* Params = nullptr;
         uint32 LODMask = 0;
@@ -477,7 +476,7 @@ namespace UE::Mutable::Private
 
         UniqueDiscreteCoveredCodeVisitor
             (
-                FSystem::Private* InSystem,
+                FSystem* InSystem,
 				const TSharedPtr<const FModel>& InModel,
                 const TSharedPtr<const FParameters>& InParams,
                 uint32 InLodMask

@@ -8,7 +8,7 @@
 #include "Math/UnrealMathSSE.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/MutableTrace.h"
-#include "MuR/SerialisationPrivate.h"
+#include "MuR/Serialisation.h"
 
 
 namespace UE::Mutable::Private::MemoryCounters

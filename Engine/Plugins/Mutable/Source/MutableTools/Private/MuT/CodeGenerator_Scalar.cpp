@@ -6,7 +6,7 @@
 #include "MuR/MutableMath.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Platform.h"
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"

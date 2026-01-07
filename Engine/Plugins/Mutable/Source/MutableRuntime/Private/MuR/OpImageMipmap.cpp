@@ -2,7 +2,7 @@
 
 #include "MuR/ImagePrivate.h"
 #include "MuR/ImageFormatUtils.h"
-#include "MuR/SystemPrivate.h"
+#include "MuR/System.h"
 #include "MuR/ParallelExecutionUtils.h"
 #include "HAL/UnrealMemory.h"
 

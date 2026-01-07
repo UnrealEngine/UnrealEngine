@@ -10,12 +10,11 @@
 #include "Misc/AssertionMacros.h"
 #include "MuR/Image.h"
 #include "MuR/Mesh.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/Operations.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Serialisation.h"
-#include "MuR/SerialisationPrivate.h"
-#include "MuR/System.h"
+#include "MuR/Serialisation.h"
 #include "MuR/Types.h"
 #include "Templates/Tuple.h"
 
@@ -31,19 +30,8 @@ namespace UE::Mutable::Private
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FImageLODRange);
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FMeshContentRange);
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FConstantResourceIndex);
-	//MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FConstantResourceIndex);
 
 	
-    //---------------------------------------------------------------------------------------------
-    void FProgram::Check()
-    {
-    #ifdef MUTABLE_DEBUG
-		// Insert debug checks here.
-    #endif
-    }
-
-
-    //---------------------------------------------------------------------------------------------
     void FProgram::LogHistogram() const
     {
 #if 0
@@ -78,47 +66,23 @@ namespace UE::Mutable::Private
     }
 
 	
-	//---------------------------------------------------------------------------------------------
-    void FModel::Private::UnloadRoms()
+    void FModel::UnloadRoms()
     {
 	    for (int32 RomIndex = 0; RomIndex < Program.Roms.Num(); ++RomIndex)
 	    {
 		    Program.UnloadRom(RomIndex);
 	    }
     }
-	
-
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
-    FModel::FModel()
-    {
-        m_pD = new Private();
-    }
 
 
-    //---------------------------------------------------------------------------------------------
-    FModel::~FModel()
-    {
-		MUTABLE_CPUPROFILER_SCOPE(ModelDestructor);
-
-        check( m_pD );
-        delete m_pD;
-        m_pD = 0;
-    }
-
-
-    //---------------------------------------------------------------------------------------------
     void FModel::Serialise( const FModel* p, FOutputArchive& arch )
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-        arch << *p->m_pD;
+        arch << *p;
     }
 
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
-    //---------------------------------------------------------------------------------------------
+   
     class FOutputModelStream : public FOutputStream
     {
     public:
@@ -141,12 +105,11 @@ namespace UE::Mutable::Private
     };
 
 
-    //---------------------------------------------------------------------------------------------
     void FModel::Serialise( FModel* p, FModelWriter& streamer, bool bDropData )
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-		UE::Mutable::Private::FProgram& Program = p->m_pD->Program;
+		UE::Mutable::Private::FProgram& Program = p->Program;
 
 		FOutputMemoryStream MemStream(16 * 1024 * 1024);
 
@@ -214,7 +177,7 @@ namespace UE::Mutable::Private
 			FOutputModelStream stream(&streamer);
 			FOutputArchive arch(&stream);
 
-			arch << *p->m_pD;
+			arch << *p;
 
 			streamer.CloseWriteFile();
 		}
@@ -223,19 +186,20 @@ namespace UE::Mutable::Private
 
 	bool FModel::HasExternalData() const
     {
-		return m_pD->Program.Roms.Num() > 0;
+		return Program.Roms.Num() > 0;
     }
 
+	
 #if WITH_EDITOR
 	bool FModel::IsValid() const
 	{
-		return m_pD->Program.bIsValid;
+		return Program.bIsValid;
 	}
 
 
 	void FModel::Invalidate()
     {
-		m_pD->Program.bIsValid = false;
+		Program.bIsValid = false;
     }
 #endif
 
@@ -244,8 +208,8 @@ namespace UE::Mutable::Private
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-		m_pD->Program.ConstantImageLODsStreamed.Empty(0);
-		m_pD->Program.ConstantMeshesStreamed.Empty(0);
+		Program.ConstantImageLODsStreamed.Empty(0);
+		Program.ConstantMeshesStreamed.Empty(0);
 	}
 
 
@@ -254,78 +218,72 @@ namespace UE::Mutable::Private
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
 		TSharedPtr<FModel> pResult = MakeShared<FModel>();
-        arch >> *pResult->m_pD;
+        arch >> *pResult;
         return pResult;
     }
-
-
-	FModel::Private* FModel::GetPrivate() const
-    {
-        return m_pD;
-    }
-
-
+	
+	
     bool FModel::GetBoolDefaultValue(int32 Index) const
     {
-    	check(m_pD->Program.Parameters.IsValidIndex(Index));
-		check(m_pD->Program.Parameters[Index].Type == EParameterType::Bool);
+    	check(Program.Parameters.IsValidIndex(Index));
+		check(Program.Parameters[Index].Type == EParameterType::Bool);
 
         // Early out in case of invalid parameters
-        if (!m_pD->Program.Parameters.IsValidIndex(Index) ||
-            m_pD->Program.Parameters[Index].Type != EParameterType::Bool)
+        if (!Program.Parameters.IsValidIndex(Index) ||
+            Program.Parameters[Index].Type != EParameterType::Bool)
         {
             return false;
         }
 		
-        return m_pD->Program.Parameters[Index].DefaultValue.Get<FParamBoolType>();
+        return Program.Parameters[Index].DefaultValue.Get<FParamBoolType>();
     }
 
 
 	int32 FModel::GetIntDefaultValue(int32 Index) const
 	{
-		check(m_pD->Program.Parameters.IsValidIndex(Index));
-		check(m_pD->Program.Parameters[Index].Type == EParameterType::Int);
+		check(Program.Parameters.IsValidIndex(Index));
+		check(Program.Parameters[Index].Type == EParameterType::Int);
 
         // Early out in case of invalid parameters
-        if (!m_pD->Program.Parameters.IsValidIndex(Index) ||
-            m_pD->Program.Parameters[Index].Type != EParameterType::Int)
+        if (!Program.Parameters.IsValidIndex(Index) ||
+            Program.Parameters[Index].Type != EParameterType::Int)
         {
             return 0;
         }
 		
-        return m_pD->Program.Parameters[Index].DefaultValue.Get<FParamIntType>();
+        return Program.Parameters[Index].DefaultValue.Get<FParamIntType>();
 	}
 
 
 	float FModel::GetFloatDefaultValue(int32 Index) const
 	{
-    	check(m_pD->Program.Parameters.IsValidIndex(Index));
-		check(m_pD->Program.Parameters[Index].Type == EParameterType::Float);
+    	check(Program.Parameters.IsValidIndex(Index));
+		check(Program.Parameters[Index].Type == EParameterType::Float);
 
         // Early out in case of invalid parameters
-        if (!m_pD->Program.Parameters.IsValidIndex(Index) ||
-            m_pD->Program.Parameters[Index].Type != EParameterType::Float)
+        if (!Program.Parameters.IsValidIndex(Index) ||
+            Program.Parameters[Index].Type != EParameterType::Float)
         {
             return 0.0f;
         }
 		
-        return m_pD->Program.Parameters[Index].DefaultValue.Get<FParamFloatType>();
+        return Program.Parameters[Index].DefaultValue.Get<FParamFloatType>();
 	}
 
 
 	void FModel::GetColourDefaultValue(int32 Index, FVector4f& OutValue) const
     {
-    	check(m_pD->Program.Parameters.IsValidIndex(Index));
-		check(m_pD->Program.Parameters[Index].Type == EParameterType::Color);
+    	check(Program.Parameters.IsValidIndex(Index));
+		check(Program.Parameters[Index].Type == EParameterType::Color);
 
         // Early out in case of invalid parameters
-        if (!m_pD->Program.Parameters.IsValidIndex(Index) ||
-            m_pD->Program.Parameters[Index].Type != EParameterType::Color)
+        if (!Program.Parameters.IsValidIndex(Index) ||
+            Program.Parameters[Index].Type != EParameterType::Color)
         {
             return;
         }
 
-        FParamColorType& Color = m_pD->Program.Parameters[Index].DefaultValue.Get<FParamColorType>();
+        const FParamColorType& Color = Program.Parameters[Index].DefaultValue.Get<FParamColorType>();
 		
 		OutValue = Color;
     }
@@ -333,34 +291,34 @@ namespace UE::Mutable::Private
 
 	FMatrix44f FModel::GetMatrixDefaultValue(int32 Index) const
 	{
-    	check(m_pD->Program.Parameters.IsValidIndex(Index));
-    	check(m_pD->Program.Parameters[Index].Type == EParameterType::Matrix);
+    	check(Program.Parameters.IsValidIndex(Index));
+    	check(Program.Parameters[Index].Type == EParameterType::Matrix);
 
     	// Early out in case of invalid parameters
-    	if (!m_pD->Program.Parameters.IsValidIndex(Index) ||
-			m_pD->Program.Parameters[Index].Type != EParameterType::Matrix)
+    	if (!Program.Parameters.IsValidIndex(Index) ||
+			Program.Parameters[Index].Type != EParameterType::Matrix)
     	{
     		return FMatrix44f::Identity;
     	}
 
-    	return m_pD->Program.Parameters[Index].DefaultValue.Get<FParamMatrixType>();
+    	return Program.Parameters[Index].DefaultValue.Get<FParamMatrixType>();
 	}
 
 
 	void FModel::GetProjectorDefaultValue(int32 Index, EProjectorType* OutProjectionType, FVector3f* OutPos,
 	                                     FVector3f* OutDir, FVector3f* OutUp, FVector3f* OutScale, float* OutProjectionAngle) const
 	{
-    	check(m_pD->Program.Parameters.IsValidIndex(Index));
-		check(m_pD->Program.Parameters[Index].Type == EParameterType::Projector);
+    	check(Program.Parameters.IsValidIndex(Index));
+		check(Program.Parameters[Index].Type == EParameterType::Projector);
 
         // Early out in case of invalid parameters
-        if (!m_pD->Program.Parameters.IsValidIndex(Index) ||
-            m_pD->Program.Parameters[Index].Type != EParameterType::Projector)
+        if (!Program.Parameters.IsValidIndex(Index) ||
+            Program.Parameters[Index].Type != EParameterType::Projector)
         {
             return;
         }
 
-        const FProjector& Projector = m_pD->Program.Parameters[Index].DefaultValue.Get<FParamProjectorType>();
+        const FProjector& Projector = Program.Parameters[Index].DefaultValue.Get<FParamProjectorType>();
         if (OutProjectionType) *OutProjectionType = Projector.type;
     	if (OutPos) *OutPos = Projector.position;
 		if (OutDir) *OutDir = Projector.direction;
@@ -372,34 +330,38 @@ namespace UE::Mutable::Private
 	
     int32 FModel::GetRomCount() const
     {
-    	return m_pD->Program.Roms.Num();
+    	return Program.Roms.Num();
     }
 
+	
 #if WITH_EDITOR
 	uint32 FModel::GetRomSourceId(int32 Index) const
 	{
-		return m_pD->Program.RomsCompileData[Index].SourceId;
+		return Program.RomsCompileData[Index].SourceId;
 	}
 #endif
 
+	
     uint32 FModel::GetRomSize(int32 Index) const
     {
-    	return m_pD->Program.Roms[Index].Size;
+    	return Program.Roms[Index].Size;
     }
 
+	
 	bool FModel::IsMeshData(int32 Index) const
 	{
-		return m_pD->Program.Roms[Index].ResourceType==uint32(ERomDataType::Mesh);
+		return Program.Roms[Index].ResourceType==uint32(ERomDataType::Mesh);
 	}
 
+	
 	bool FModel::IsRomHighRes(int32 Index) const
 	{
-		return m_pD->Program.Roms[Index].IsHighRes==1;
+		return Program.Roms[Index].IsHighRes==1;
 	}
 
+	
     int32 FModel::GetConstantImageRomId(int32 ConstantImageIndex, int32 LODIndex) const
     {
-        const FProgram& Program = m_pD->Program;
         check(Program.ConstantImages.IsValidIndex(ConstantImageIndex));
         
         FImageLODRange LODRange = Program.ConstantImages[ConstantImageIndex];
@@ -425,13 +387,13 @@ namespace UE::Mutable::Private
 
         TSharedPtr<FParameters> pRes = MakeShared<FParameters>();
 
-        pRes->GetPrivate()->Model = Model;
+        pRes->Model = Model;
 
-		const FProgram& Program = Model->GetPrivate()->Program;
-        pRes->GetPrivate()->Values.SetNum(Program.Parameters.Num());
+		const FProgram& Program = Model->Program;
+        pRes->Values.SetNum(Program.Parameters.Num());
         for ( int32 p=0; p< Program.Parameters.Num(); ++p )
         {
-            pRes->GetPrivate()->Values[p] = Program.Parameters[p].DefaultValue;
+            pRes->Values[p] = Program.Parameters[p].DefaultValue;
         }
 
         // Copy old values
@@ -439,7 +401,7 @@ namespace UE::Mutable::Private
         {
             for ( int32 p=0; p<OldParameters->GetCount(); ++p )
             {
-                int32 thisP = pRes->GetPrivate()->Find( OldParameters->GetName(p) );
+                int32 thisP = pRes->Find( OldParameters->GetName(p) );
 
                 if ( thisP>=0 )
                 {
@@ -471,7 +433,7 @@ namespace UE::Mutable::Private
                         {
 //							float m[16];
 //							OldParameters->GetProjectorValue( p, m );
-                            pRes->GetPrivate()->Values[thisP].Set<FParamProjectorType>(OldParameters->GetPrivate()->Values[p].Get<FParamProjectorType>());
+                            pRes->Values[thisP].Set<FParamProjectorType>(OldParameters->Values[p].Get<FParamProjectorType>());
                             break;
                         }
 
@@ -504,33 +466,30 @@ namespace UE::Mutable::Private
     }
 
 
-    //---------------------------------------------------------------------------------------------
     bool FModel::IsParameterMultidimensional(const int32 ParamIndex) const
     {
-		if (m_pD->Program.Parameters.IsValidIndex(ParamIndex))
+		if (Program.Parameters.IsValidIndex(ParamIndex))
 		{
-			return m_pD->Program.Parameters[ParamIndex].Ranges.Num() > 0;
+			return Program.Parameters[ParamIndex].Ranges.Num() > 0;
 		}
 
 		return false;
     }
 	
 
-    //---------------------------------------------------------------------------------------------
     int32 FModel::GetStateCount() const
     {
-        return (int32)m_pD->Program.States.Num();
+        return (int32)Program.States.Num();
     }
 
 
-    //---------------------------------------------------------------------------------------------
     const FString& FModel::GetStateName( int32 index ) const
     {
         const char* strRes = 0;
 
-        if ( index>=0 && index<(int32)m_pD->Program.States.Num() )
+        if ( index>=0 && index<(int32)Program.States.Num() )
         {
-            return m_pD->Program.States[index].Name;
+            return Program.States[index].Name;
         }
 
 		static FString None;
@@ -538,14 +497,13 @@ namespace UE::Mutable::Private
     }
 
 
-    //---------------------------------------------------------------------------------------------
     int32 FModel::FindState( const FString& Name ) const
     {
         int32 res = -1;
 
-        for ( int32 i=0; res<0 && i<(int32)m_pD->Program.States.Num(); ++i )
+        for ( int32 i=0; res<0 && i<(int32)Program.States.Num(); ++i )
         {
-            if ( m_pD->Program.States[i].Name == Name )
+            if ( Program.States[i].Name == Name )
             {
                 res = i;
             }
@@ -555,28 +513,26 @@ namespace UE::Mutable::Private
     }
 
 
-    //---------------------------------------------------------------------------------------------
     int32 FModel::GetStateParameterCount( int32 stateIndex ) const
     {
         int32 res = -1;
 
-        if ( stateIndex>=0 && stateIndex<(int32)m_pD->Program.States.Num() )
+        if ( stateIndex>=0 && stateIndex<(int32)Program.States.Num() )
         {
-            res = (int32)m_pD->Program.States[stateIndex].m_runtimeParameters.Num();
+            res = (int32)Program.States[stateIndex].m_runtimeParameters.Num();
         }
 
         return res;
     }
 
 
-    //---------------------------------------------------------------------------------------------
     int32 FModel::GetStateParameterIndex( int32 stateIndex, int32 paramIndex ) const
     {
         int32 res = -1;
 
-        if ( stateIndex>=0 && stateIndex<(int32)m_pD->Program.States.Num() )
+        if ( stateIndex>=0 && stateIndex<(int32)Program.States.Num() )
         {
-            const FProgram::FState& state = m_pD->Program.States[stateIndex];
+            const FProgram::FState& state = Program.States[stateIndex];
             if ( paramIndex>=0 && paramIndex<(int32)state.m_runtimeParameters.Num() )
             {
                 res = (int32)state.m_runtimeParameters[paramIndex];
@@ -585,6 +541,5 @@ namespace UE::Mutable::Private
 
         return res;
     }
-
 }
 

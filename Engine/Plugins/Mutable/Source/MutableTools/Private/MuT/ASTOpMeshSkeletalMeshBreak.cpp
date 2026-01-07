@@ -3,7 +3,7 @@
 #include "MuT/ASTOpMeshSkeletalMeshBreak.h"
 
 #include "MuT/ASTOpBoolEqualIntConst.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 
 
 namespace UE::Mutable::Private

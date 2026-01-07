@@ -27,7 +27,6 @@
 #include "MuCO/MutableProjectorTypeUtils.h"
 #include "MuCO/UnrealMutableModelDiskStreamer.h"
 #include "MuR/Model.h"
-#include "MuR/ModelPrivate.h"
 #include "MuR/Operations.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Serialization/MemoryReader.h"
@@ -910,7 +909,7 @@ void UCustomizableObjectPrivate::SaveEmbeddedData(FArchive& Ar)
 	{	
 		if (Ar.IsCooking())
 		{
-			Model->GetPrivate()->Program.RomsCompileData.Empty();
+			Model->Program.RomsCompileData.Empty();
 		}
 		UnrealMutableOutputStream Stream(Ar);
 		UE::Mutable::Private::FOutputArchive Arch(&Stream);
@@ -2231,7 +2230,7 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 #endif
 		check(LocalModelResources);
 		
-		UE::Mutable::Private::FProgram& Program = MutableModel->GetPrivate()->Program;
+		UE::Mutable::Private::FProgram& Program = MutableModel->Program;
 		Program.ExternalOperationProvider = MakeShared<UE::Mutable::Private::FExternalOperationProvider>(*LocalModelResources);
 
 		for (UE::Mutable::Private::FParameterDesc& Parameter : Program.Parameters)
@@ -3355,7 +3354,7 @@ void UCustomizableObjectPrivate::LogMemory()
 	const UE::Mutable::Private::FModel* MuModel = GetModel().Get();
 	if (MuModel)
 	{
-		const UE::Mutable::Private::FProgram& Program = MuModel->GetPrivate()->Program;
+		const UE::Mutable::Private::FProgram& Program = MuModel->Program;
 		int32 ByteCode = Program.ByteCode.GetAllocatedSize();
 		int32 OpAddress = Program.OpAddress.GetAllocatedSize();
 		int32 Roms = Program.Roms.GetAllocatedSize();

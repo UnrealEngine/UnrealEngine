@@ -11,7 +11,7 @@
 #include "MuT/ASTOpImagePlainColor.h"
 #include "MuT/ASTOpImageDisplace.h"
 #include "MuT/ASTOpSwitch.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 
 #include "Containers/Map.h"
 #include "HAL/PlatformMath.h"

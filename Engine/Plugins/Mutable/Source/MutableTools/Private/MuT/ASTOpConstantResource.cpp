@@ -5,7 +5,7 @@
 #include "MuT/CompilerPrivate.h"
 #include "MuR/Layout.h"
 #include "MuR/Mesh.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/ImagePrivate.h"
 #include "MuR/PhysicsBody.h"
 #include "MuR/Serialisation.h"

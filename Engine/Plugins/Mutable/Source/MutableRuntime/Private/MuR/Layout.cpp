@@ -7,7 +7,7 @@
 #include "Math/IntPoint.h"
 #include "MuR/MutableMath.h"
 #include "MuR/Image.h"
-#include "MuR/SerialisationPrivate.h"
+#include "MuR/Serialisation.h"
 
 
 namespace UE::Mutable::Private {

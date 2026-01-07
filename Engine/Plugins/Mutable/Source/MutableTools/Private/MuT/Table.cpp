@@ -9,7 +9,7 @@
 #include "MuR/Mesh.h"
 #include "MuR/MutableMath.h"
 #include "MuR/Serialisation.h"
-#include "MuR/SerialisationPrivate.h"
+#include "MuR/Serialisation.h"
 #include "MuT/TablePrivate.h"
 
 

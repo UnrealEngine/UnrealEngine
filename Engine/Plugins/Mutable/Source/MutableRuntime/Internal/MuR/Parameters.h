@@ -2,24 +2,27 @@
 
 #pragma once
 
-#include "HAL/Platform.h"
+#include "MuR/Serialisation.h"
 #include "MuR/ManagedPointer.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
+#include "MuR/TVariant.h"
+#include "HAL/Platform.h"
 #include "Templates/SharedPointer.h"
 #include "VectorTypes.h"
+#include "Misc/TVariant.h"
+#include "Engine/Texture.h"
+#include "Engine/SkeletalMesh.h"
+#include "Materials/MaterialInterface.h"
 
 struct FInstancedStruct;
-class UTexture;
-class USkeletalMesh;
-class UMaterialInterface;
+
 
 #define UE_API MUTABLERUNTIME_API
 
 
 namespace UE::Mutable::Private
 {
-
 	class FInputArchive;
 	class FOutputArchive;
 	class FParameters;
@@ -124,8 +127,6 @@ namespace UE::Mutable::Private
         //! \param index Index of the parameter from 0 to GetRangeCount()-1
         UE_API int32 GetPosition( int32 Index) const;
 
-    public:
-
         friend class FParameters;
 
 		//! Run-time data
@@ -136,10 +137,378 @@ namespace UE::Mutable::Private
 
 		//! Position in the several dimension of the range, as defined in Parameters
 		TArray<int32> Values;
-
     };
 
 
+	template<class T>
+    class TIndirectObject
+    {
+        TUniquePtr<T> StoragePtr;
+
+    public:
+        template<typename... TArgs>
+        TIndirectObject(TArgs&&... Args) : StoragePtr(MakeUnique<T>(Forward<TArgs>(Args)...)) 
+        {
+        }
+        
+        TIndirectObject(const TIndirectObject<T>& Other) : StoragePtr(MakeUnique<T>()) 
+        { 
+            Get() = Other; 
+        }
+
+		TIndirectObject(TIndirectObject<T>&& Other) : StoragePtr(MoveTemp(Other.StoragePtr)) 
+        {
+        }
+
+        TIndirectObject(const T& Object) : StoragePtr(MakeUnique<T>()) 
+        { 
+            Get() = Object; 
+        }
+        
+        TIndirectObject(T&& Object) : StoragePtr(MakeUnique<T>()) 
+        { 
+            Get() = MoveTemp(Object); 
+        }
+
+        TIndirectObject& operator=(TIndirectObject<T>&&) = default;
+
+        TIndirectObject& operator=(const TIndirectObject<T>& Other) 
+        { 
+            Get() = Other; 
+			return *this;
+        }
+
+        TIndirectObject& operator=(const T& Object) 
+        { 
+            Get() = Object; 
+            return *this;
+        }
+
+        TIndirectObject& operator=(const T&& Object) 
+        { 
+            Get() = MoveTemp(Object); 
+            return *this;
+        }
+
+        const T& Get() const 
+        { 
+            check(StoragePtr); 
+            return *StoragePtr; 
+        }
+
+        T& Get() 
+        { 
+            check(StoragePtr); 
+            return *StoragePtr; 
+        }
+
+        operator T&() 
+        { 
+            return Get(); 
+        }
+
+        operator const T&() const 
+        { 
+            return Get(); 
+        }
+
+        T* operator &() 
+        { 
+            return StoragePtr.Get(); 
+        }
+
+        const T* operator &() const 
+        { 
+            return StoragePtr.Get(); 
+        }
+
+        T& operator *() 
+        { 
+            return Get(); 
+        }
+
+        const T& operator *() const 
+        { 
+            return Get(); 
+        }
+
+        bool operator==(const TIndirectObject<T>& Other) const 
+        { 
+            return *StoragePtr == Other; 
+        }
+
+        bool operator==(const T& Object) const 
+        { 
+            return *StoragePtr == Object; 
+        }
+
+		//!
+		void Serialise(FOutputArchive& Arch) const
+		{
+			Arch << Get();
+		}
+
+		//!
+		void Unserialise(FInputArchive& Arch)
+		{
+			Arch >> Get();
+		} 
+    };
+
+
+    MUTABLE_DEFINE_ENUM_SERIALISABLE(EParameterType)
+    MUTABLE_DEFINE_ENUM_SERIALISABLE(EProjectorType)
+
+
+    /** Description of a projector to project an image on a mesh. */
+    struct FProjector
+    {
+        EProjectorType type = EProjectorType::Planar;
+        FVector3f position = {0,0,0};
+		FVector3f direction = {0,0,0};
+		FVector3f up = {0,0,0};
+		FVector3f scale = {0,0,0};
+        float projectionAngle = 0.0f;
+
+        //!
+        inline void GetDirectionSideUp(FVector3f& OutDirection, FVector3f& OutSide, FVector3f& OutUp) const
+        {
+			OutDirection = direction;
+            OutUp = up;
+            OutSide = FVector3f::CrossProduct( up, direction );
+			OutSide.Normalize();
+        }
+
+
+        //!
+        void Serialise( FOutputArchive& arch ) const
+        {
+            arch << type;
+            arch << position;
+            arch << direction;
+            arch << up;
+            arch << scale;
+            arch << projectionAngle;
+        }
+
+        //!
+        void Unserialise( FInputArchive& arch )
+        {
+            arch >> type;
+            arch >> position;
+            arch >> direction;
+            arch >> up;
+            arch >> scale;
+            arch >> projectionAngle;
+        }
+
+        bool operator==( const FProjector& o ) const
+        {
+            return     type==o.type
+                    && position==o.position
+                    && up==o.up
+                    && direction==o.direction
+                    && scale==o.scale
+                    && projectionAngle==o.projectionAngle;
+        }
+
+    };
+
+	//---------------------------------------------------------------------------------------------
+	//! Information about a generic shape in space.
+	//---------------------------------------------------------------------------------------------
+	struct FShape
+	{
+		// Transform
+		FVector3f position = FVector3f(0,0,0);
+		FVector3f up = FVector3f(0, 0, 0);
+		FVector3f side = FVector3f(0, 0, 0);
+		
+		FVector3f size = FVector3f(0, 0, 0);
+
+		// 
+		enum class Type : uint8
+		{
+			None = 0,
+			Ellipse,
+			AABox
+		};
+        uint8 type = 0;
+
+		//!
+		void Serialise(FOutputArchive& arch) const
+		{
+			arch << position;
+			arch << up;
+			arch << side;
+			arch << size;
+			arch << type;
+		}
+
+		//!
+		void Unserialise(FInputArchive& arch)
+		{
+			arch >> position;
+			arch >> up;
+			arch >> side;
+			arch >> size;
+			arch >> type;
+		}
+
+        bool operator==( const FShape& o ) const
+        {
+            return type==o.type
+                    && position==o.position
+                    && up==o.up
+                    && side==o.side
+                    && size==o.size;
+        }
+	};
+
+
+	using FParamBoolType = bool;
+	using FParamIntType = int32;
+	using FParamFloatType = float;
+	using FParamColorType = FVector4f;
+	using FParamProjectorType = TIndirectObject<FProjector>;
+	using FParamTextureType = TStrongObjectPtr<UTexture>;
+	using FParamSkeletalMeshType = TStrongObjectPtr<USkeletalMesh>;
+	using FParamStringType = TIndirectObject<FString>;
+	using FParamMatrixType = TIndirectObject<FMatrix44f>;
+	using FParamMaterialType = TStrongObjectPtr<UMaterialInterface>;
+	using FParamInstancedStructType = TManagedPtr<const FInstancedStruct>; // TSharedPtr always valid and FInstancedStruct always initialized to its type.
+	
+	using FParameterValue = TVariant<
+		FParamBoolType,
+		FParamIntType,
+		FParamFloatType,
+		FParamColorType,
+		FParamProjectorType,
+		FParamTextureType,
+		FParamSkeletalMeshType,
+		FParamStringType,
+		FParamMatrixType,
+		FParamMaterialType,
+		FParamInstancedStructType>;
+
+    // static_assert to track ParameterValue size changes. It is ok to change if needed.
+    static_assert(sizeof(FParameterValue) == 8*4, "ParameterValue size has changed.");
+
+    struct FParameterDesc
+    {
+        FString Name;
+
+        //! Unique id (provided externally, so no actual guarantee that it is unique.)
+		FGuid UID;
+
+        EParameterType Type = EParameterType::None;
+
+        FParameterValue DefaultValue;
+
+        //! Ranges, if the parameter is multi-dimensional. The indices refer to the Model's program
+        //! vector of range descriptors.
+		TArray<uint32> Ranges;
+
+        //! Possible values of the parameter in case of being an integer, and its names
+        struct FIntValueDesc
+        {
+            int16 Value;
+			FString Name;
+
+            //!
+            bool operator==( const FIntValueDesc& Other ) const
+            {
+                return Value== Other.Value &&
+						Name== Other.Name;
+            }
+
+            //!
+            void Serialise( FOutputArchive& Arch ) const
+            {
+				Arch << Value;
+				Arch << Name;
+            }
+
+            //!
+            void Unserialise( FInputArchive& Arch)
+            {
+				Arch >> Value;
+				Arch >> Name;
+            }
+        };
+
+        //! For integer parameters, this contains the description of the possible values.
+        //! If empty, the integer may have any value.
+		TArray<FIntValueDesc> PossibleValues;
+
+        //!
+        bool operator==( const FParameterDesc& other ) const
+        {
+            return Name == other.Name && UID == other.UID && Type == other.Type &&
+                   DefaultValue == other.DefaultValue &&
+                   Ranges == other.Ranges &&
+                   PossibleValues == other.PossibleValues;
+        }
+
+        //!
+        void Serialise( FOutputArchive& arch ) const
+        {
+			arch << Name;
+			arch << UID;
+            arch << Type;
+            arch << DefaultValue;
+            arch << Ranges;
+            arch << PossibleValues;
+        }
+
+        //!
+        void Unserialise( FInputArchive& arch )
+        {
+			arch >> Name;
+			arch >> UID;
+            arch >> Type;
+			arch >> DefaultValue;
+            arch >> Ranges;
+			arch >> PossibleValues;
+        }
+    };
+
+
+    struct FRangeDesc
+    {
+		FString Name;
+		FString UID;
+
+		/** Parameter that controls the size of this range, if any. */
+		int32 DimensionParameter = -1;
+
+        //!
+        bool operator==( const FRangeDesc& other ) const
+        {
+            return Name==other.Name
+				&&
+				UID == other.UID 
+				&&
+				DimensionParameter == other.DimensionParameter;
+        }
+
+        //!
+        void Serialise( FOutputArchive& Arch ) const
+        {
+			Arch << Name;
+			Arch << UID;
+			Arch << DimensionParameter;
+        }
+
+        //!
+        void Unserialise( FInputArchive& Arch)
+        {
+			Arch >> Name;
+			Arch >> UID;
+			Arch >> DimensionParameter;
+        }
+    };
+	
     /** This class represents the parameters of a model including description, type and
     * value, and additional resources associated to the parameter.
     *
@@ -154,20 +523,17 @@ namespace UE::Mutable::Private
 		//-----------------------------------------------------------------------------------------
 		// Life cycle
 		//-----------------------------------------------------------------------------------------
-
-		/** Instances of this class must be obtained from a Model instance. */
-		UE_API FParameters();
-
+		
         //! Serialisation
         static UE_API void Serialise( const FParameters*, FOutputArchive& );
         static UE_API TSharedPtr<FParameters> StaticUnserialise( FInputArchive& );
 
+		void Serialise(FOutputArchive& Arch) const;
+		void Unserialise(FInputArchive& Arch);
+		
 		//! Deep clone this object.
 		UE_API TSharedPtr<FParameters> Clone() const;
-
-		/** */
-		UE_API ~FParameters();
-
+		
 		//-----------------------------------------------------------------------------------------
 		// Own interface
 		//-----------------------------------------------------------------------------------------
@@ -388,17 +754,22 @@ namespace UE::Mutable::Private
         //! Utility method to compare the values of a specific parameter with the values of another
         //! FParameters object. It returns false if type or values are different.
         UE_API bool HasSameValue( int32 ThisParamIndex, const TSharedPtr<const FParameters>& Other, int32 OtherParamIndex ) const;
+		
+		UE_API FProjector GetProjectorValue( int32 index, const FRangeIndex* ) const;
 
-		//-----------------------------------------------------------------------------------------
-		// Interface pattern
-		//-----------------------------------------------------------------------------------------
-		class Private;
-
-		UE_API Private* GetPrivate() const;
-
-	private:
-
-		Private* m_pD;
+		/** Return true if the parameter has any multi-dimensional values set. This is independent to if the model
+		* accepts multi-dimensional parameters for this particular parameter. */
+		UE_API bool HasMultipleValues(int32 ParamIndex) const;
+		
+		//! Run-time data
+		TSharedPtr<const FModel> Model;
+ 
+		//! Values for the parameters if they are not multidimensional.
+		TArray<FParameterValue> Values;
+		
+		//! If the parameter is multidemensional, the values are stored here.
+		//! The key of the map is the vector of values stored in a FRangeIndex
+		TArray< TMap< TArray<int32>, FParameterValue > > MultiValues;
 
 	};
 

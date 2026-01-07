@@ -11,7 +11,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Views/SListView.h"
-#include "MuR/SystemPrivate.h"
+#include "MuR/System.h"
 
 class ITableRow;
 class STableViewBase;
@@ -285,7 +285,7 @@ FString ToString(const UE::Mutable::Private::TPassthroughObjectPtr<UObject>& Pas
 
 
 
-void SMutableInstanceViewer::SetInstance(const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance>& InInstance, const TSharedPtr<const UE::Mutable::Private::FModel>& Model, const TSharedPtr<const UE::Mutable::Private::FParameters>& Parameters, const UE::Mutable::Private::FSystem& System)
+void SMutableInstanceViewer::SetInstance(const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance>& InInstance, const TSharedPtr<const UE::Mutable::Private::FModel>& Model, const TSharedPtr<const UE::Mutable::Private::FParameters>& Parameters, UE::Mutable::Private::FSystem& System)
 {
 	if (InInstance != MutableInstance)
 	{
@@ -321,7 +321,7 @@ void SMutableInstanceViewer::SetInstance(const UE::Mutable::Private::TManagedPtr
 					if (MeshId)
 					{
 						UE::Mutable::Private::OP::ADDRESS MeshRootAddress = MeshId.GetKey()->Address;
-						UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = System.GetPrivate()->BuildMesh(
+						UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = System.BuildMesh(
 								ExternalResourceProvider,
 								Model, 
 								Parameters.Get(), 

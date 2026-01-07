@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MuR/Operations.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
 #include "MuT/AST.h"
 #include "Curves/RichCurve.h"

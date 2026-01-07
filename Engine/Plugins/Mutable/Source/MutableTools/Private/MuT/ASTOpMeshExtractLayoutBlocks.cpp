@@ -14,7 +14,7 @@
 #include "MuT/ASTOpMeshSetSkeleton.h"
 #include "MuT/ASTOpMeshPrepareLayout.h"
 #include "MuT/ASTOpConstantResource.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "Misc/AssertionMacros.h"

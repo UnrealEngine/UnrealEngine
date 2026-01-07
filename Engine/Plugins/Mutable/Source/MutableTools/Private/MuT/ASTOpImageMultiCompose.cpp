@@ -6,7 +6,7 @@
 #include "Containers/Map.h"
 #include "HAL/PlatformMath.h"
 #include "MuR/Layout.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/MutableMath.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/ImagePrivate.h"

@@ -4,7 +4,7 @@
 #include "MuR/Operations.h"
 
 #include "MuR/Image.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuR/External/Operation.h"
 
 

@@ -20,8 +20,8 @@
 #include "MuT/ASTOpImageRasterMesh.h"
 #include "MuT/ASTOpReferenceResource.h"
 
-#include "MuR/ModelPrivate.h"
-#include "MuR/SystemPrivate.h"
+#include "MuR/Model.h"
+#include "MuR/System.h"
 #include "MuR/Operations.h"
 #include "MuR/OpMeshMerge.h"
 #include "MuR/MutableRuntimeModule.h"
@@ -172,7 +172,7 @@ namespace UE::Mutable::Private
 			Settings.SetImageCompressionQuality( ImageCompressionQuality );
 			TSharedPtr<FSystem> System = MakeShared<FSystem>(Settings);
 
-			System->GetPrivate()->ImagePixelFormatOverride = ImOp.FormatImageOverride;
+			System->ImagePixelFormatOverride = ImOp.FormatImageOverride;
 
 			FSourceDataDescriptor SourceDataDescriptor;
 			if (DataType == EDataType::Image || DataType == EDataType::Mesh)
@@ -186,15 +186,15 @@ namespace UE::Mutable::Private
 			LinkerOptions.MinTextureResidentMipCount = 255;
 			LinkerOptions.bSeparateImageMips = false;
 
-			TSharedPtr<const FModel> Model = MakeShared<FModel>();
-			OP::ADDRESS at = ASTOp::FullLink(SourceCloned, Model->GetPrivate()->Program, &LinkerOptions);
+			TSharedPtr<FModel> Model = MakeShared<FModel>();
+			OP::ADDRESS at = ASTOp::FullLink(SourceCloned, Model->Program, &LinkerOptions);
 
 			FProgram::FState state;
 			state.Root = at;
-			Model->GetPrivate()->Program.States.Add(state);
+			Model->Program.States.Add(state);
 
 			TSharedPtr<FParameters> LocalParams = FModel::NewParameters(Model);
-			System->GetPrivate()->BeginBuild(Model, nullptr, nullptr, nullptr, nullptr);
+			System->BeginBuild(Model, nullptr, nullptr, nullptr, nullptr);
 
 			// Calculate the value and replace this op by a constant
 			switch( DataType )
@@ -203,7 +203,7 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantMesh);
 
-				TManagedPtr<const FMesh> MeshBuild = System->GetPrivate()->BuildMesh(nullptr, Model, LocalParams.Get(), at, EMeshContentFlags::AllFlags);
+				TManagedPtr<const FMesh> MeshBuild = System->BuildMesh(nullptr, Model, LocalParams.Get(), at, EMeshContentFlags::AllFlags);
 
 				if (MeshBuild)
 				{
@@ -220,7 +220,7 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantImage);
 
-				TManagedPtr<const FImage> ImageResult = System->GetPrivate()->BuildImage(nullptr, Model, LocalParams.Get(), at, 0);
+				TManagedPtr<const FImage> ImageResult = System->BuildImage(nullptr, Model, LocalParams.Get(), at, 0);
 
 				if (ImageResult)
 				{
@@ -237,7 +237,7 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantLayout);
 
-				TManagedPtr<const FLayout> LayoutResult = System->GetPrivate()->BuildLayout(nullptr, Model, LocalParams.Get(), at);
+				TManagedPtr<const FLayout> LayoutResult = System->BuildLayout(nullptr, Model, LocalParams.Get(), at);
 
 				if (LayoutResult)
 				{
@@ -253,7 +253,7 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantBool);
 
-				bool value = System->GetPrivate()->BuildBool(nullptr, Model, LocalParams.Get(), at);
+				bool value = System->BuildBool(nullptr, Model, LocalParams.Get(), at);
 				Result = new ASTOpConstantBool(value);
 				break;
 			}
@@ -263,7 +263,7 @@ namespace UE::Mutable::Private
 				MUTABLE_CPUPROFILER_SCOPE(ConstantBool);
 
 				FVector4f ResultColor(0, 0, 0, 0);
-				ResultColor = System->GetPrivate()->BuildColour(nullptr, Model, LocalParams.Get(), at);
+				ResultColor = System->BuildColour(nullptr, Model, LocalParams.Get(), at);
 
 				{
 					UE::Mutable::Private::Ptr<ASTOpConstantColor> ConstantOp = new ASTOpConstantColor();
@@ -284,7 +284,7 @@ namespace UE::Mutable::Private
 				break;
 			}
 
-			System->GetPrivate()->EndBuild();
+			System->EndBuild();
 		}
 
 	};

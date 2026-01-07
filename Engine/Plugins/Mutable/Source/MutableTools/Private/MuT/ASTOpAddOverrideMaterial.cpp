@@ -2,7 +2,7 @@
 
 #include "MuT/ASTOpAddOverrideMaterial.h"
 
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuT/CodeOptimiser.h"
 
 

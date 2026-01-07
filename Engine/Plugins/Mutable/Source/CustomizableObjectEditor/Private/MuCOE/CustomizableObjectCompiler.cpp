@@ -30,7 +30,6 @@
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCOE/CompileRequest.h"
 #include "MuR/Model.h"
-#include "MuR/ModelPrivate.h"
 #include "MuCOE/CustomizableObjectVersionBridge.h"
 
 #include "DerivedDataCache.h"
@@ -1133,7 +1132,7 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 
 		if (PlatformData->Model)
 		{
-			PlatformData->Model->GetPrivate()->UnloadRoms();
+			PlatformData->Model->UnloadRoms();
 		}
 
 		if (!CurrentOptions.bIsCooking)

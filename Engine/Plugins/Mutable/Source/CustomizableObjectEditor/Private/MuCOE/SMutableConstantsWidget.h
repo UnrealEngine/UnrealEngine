@@ -5,7 +5,7 @@
 #include "MuR/Image.h"
 #include "MuR/Mesh.h"
 #include "MuR/Operations.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/Views/STileView.h"
 

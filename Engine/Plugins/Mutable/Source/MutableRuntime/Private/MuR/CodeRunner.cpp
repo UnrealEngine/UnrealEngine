@@ -17,7 +17,6 @@
 #include "MuR/Mesh.h"
 #include "MuR/MeshBufferSet.h"
 #include "MuR/Model.h"
-#include "MuR/ModelPrivate.h"
 #include "MuR/MutableMath.h"
 #include "MuR/MutableString.h"
 #include "MuR/MutableTrace.h"
@@ -56,10 +55,10 @@
 #include "MuR/OpMeshOptimizeSkinning.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/PhysicsBody.h"
 #include "MuR/Skeleton.h"
-#include "MuR/SystemPrivate.h"
+#include "MuR/System.h"
 #include "MuR/External/FloatAdapter.h"
 #include "MuR/External/MaterialAdapter.h"
 #include "MuR/External/TextureAdapter.h"
@@ -153,7 +152,7 @@ namespace UE::Mutable::Private
 
 	TSharedRef<CodeRunner> CodeRunner::Create(
 		const FSettings& InSettings,
-		FSystem::Private* InSystem,
+		FSystem* InSystem,
 		EExecutionStrategy InExecutionStrategy,
 		const TSharedPtr<const FModel>& InModel,
 		const FParameters* InParams,
@@ -171,7 +170,7 @@ namespace UE::Mutable::Private
 
     CodeRunner::CodeRunner(FPrivateToken PrivateToken, 
 		const FSettings& InSettings,
-		FSystem::Private* InSystem,
+		FSystem* InSystem,
 		EExecutionStrategy InExecutionStrategy,
 		const TSharedPtr<const FModel>& InModel,
 		const FParameters* InParams,
@@ -190,7 +189,7 @@ namespace UE::Mutable::Private
 		, ExternalResourceProvider(ExternalResourceProvider)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunner_Create)
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 		ScheduledStagePerOp.resize(Program.OpAddress.Num());
 
 		
@@ -301,7 +300,7 @@ namespace UE::Mutable::Private
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Conditional);
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
 		OP::ConditionalArgs Args = Program.GetOpArgs<OP::ConditionalArgs>(Item.At);
@@ -374,7 +373,7 @@ namespace UE::Mutable::Private
 	//---------------------------------------------------------------------------------------------
 	void CodeRunner::RunCode_Switch(const FScheduledOp& Item, const FModel* InModel )
 	{
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType Type = Program.GetOpType(Item.At);
 
@@ -522,7 +521,7 @@ namespace UE::Mutable::Private
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Instance);
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
@@ -834,7 +833,7 @@ namespace UE::Mutable::Private
 			return;
 		}
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
@@ -1073,7 +1072,7 @@ namespace UE::Mutable::Private
     {
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Constant);
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
@@ -1169,7 +1168,7 @@ namespace UE::Mutable::Private
 
 		check((EMeshContentFlags)Item.ExecutionOptions != EMeshContentFlags::None); 
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
 
@@ -2071,7 +2070,7 @@ namespace UE::Mutable::Private
 				{
 					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
 					
-					check(Args.MorphShape < (uint32)InModel->GetPrivate()->Program.ConstantShapes.Num());
+					check(Args.MorphShape < (uint32)InModel->Program.ConstantShapes.Num());
 
 					// Should be an ellipse
 					const FShape& MorphShape = Program.ConstantShapes[Args.MorphShape];
@@ -2083,7 +2082,7 @@ namespace UE::Mutable::Private
 
 					if (Args.VertexSelectionType == EClipVertexSelectionType::Shape)
 					{
-						check(Args.VertexSelectionShapeOrBone < (uint32)InModel->GetPrivate()->Program.ConstantShapes.Num());
+						check(Args.VertexSelectionShapeOrBone < (uint32)InModel->Program.ConstantShapes.Num());
 
 						// Should be None or an axis aligned box
 						const FShape& SelectionShape = Program.ConstantShapes[Args.VertexSelectionShapeOrBone];
@@ -3326,7 +3325,7 @@ namespace UE::Mutable::Private
 
 		FImageOperator ImOp = MakeImageOperator(this);
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
 		switch (type)
@@ -3432,7 +3431,7 @@ namespace UE::Mutable::Private
 
                     // We support both integers and scalars here, which is not common.
                     // \todo: review if this is necessary or we can enforce it at compile time.
-                    EDataType RangeSizeType = GetOpDataType( InModel->GetPrivate()->Program.GetOpType(Args.rangeSize) );
+                    EDataType RangeSizeType = GetOpDataType( InModel->Program.GetOpType(Args.rangeSize) );
                     if (RangeSizeType == EDataType::Int)
                     {
 						Iterations = LoadInt(RangeAddress);
@@ -5738,7 +5737,7 @@ namespace UE::Mutable::Private
             return nullptr;
         }
 
-		const FProgram& Program = InModel.GetPrivate()->Program;
+		const FProgram& Program = InModel.Program;
 		const FParameterDesc& paramDesc = Program.Parameters[ ParameterIndex ];
         for( int32 rangeIndexInParam = 0;
              rangeIndexInParam<paramDesc.Ranges.Num();
@@ -5763,7 +5762,7 @@ namespace UE::Mutable::Private
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Bool);
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
         {
@@ -5976,7 +5975,7 @@ namespace UE::Mutable::Private
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Int);
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
@@ -6031,7 +6030,7 @@ namespace UE::Mutable::Private
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Scalar);
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
@@ -6209,7 +6208,7 @@ namespace UE::Mutable::Private
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_String );
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType( Item.At );
         switch ( type )
@@ -6218,7 +6217,7 @@ namespace UE::Mutable::Private
         case EOpType::ST_CONSTANT:
         {
 			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>( Item.At );
-            check( Args.value < (uint32)InModel->GetPrivate()->Program.ConstantStrings.Num() );
+            check( Args.value < (uint32)InModel->Program.ConstantStrings.Num() );
 
             const FString& Result = Program.ConstantStrings[Args.value];
             StoreString( Item, MakeManaged<String>(Result) );
@@ -6248,7 +6247,7 @@ namespace UE::Mutable::Private
     {
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Colour);
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
 
@@ -6559,7 +6558,7 @@ namespace UE::Mutable::Private
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Projector);
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
@@ -6577,7 +6576,7 @@ namespace UE::Mutable::Private
         {
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
-            FProjector Result = pParams->GetPrivate()->GetProjectorValue(Args.variable,Index.Get());
+            FProjector Result = pParams->GetProjectorValue(Args.variable,Index.Get());
 
             // The type cannot be changed, take it from the default value
             const FProjector& def = Program.Parameters[Args.variable].DefaultValue.Get<FParamProjectorType>();
@@ -6598,7 +6597,7 @@ namespace UE::Mutable::Private
     {
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Transform);
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
 
@@ -6628,7 +6627,7 @@ namespace UE::Mutable::Private
 	{
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Material);
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
 
@@ -6937,7 +6936,7 @@ namespace UE::Mutable::Private
     {
         //MUTABLE_CPUPROFILER_SCOPE(RunCode_Layout);
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
@@ -6946,7 +6945,7 @@ namespace UE::Mutable::Private
         case EOpType::LA_CONSTANT:
         {
 			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
-            check( Args.value < (uint32)InModel->GetPrivate()->Program.ConstantLayouts.Num() );
+            check( Args.value < (uint32)InModel->Program.ConstantLayouts.Num() );
 
             TManagedPtr<const FLayout> Result = Program.ConstantLayouts[ Args.value ];
             StoreLayout(Item, Result);
@@ -7110,7 +7109,7 @@ namespace UE::Mutable::Private
 		//UE_LOG( LogMutableCore, Log, TEXT("Running :%5d , %d "), Item.At, Item.Stage );
 		check( Item.Type == FScheduledOp::EType::Full );
 		
-		const FProgram& Program = InModel->GetPrivate()->Program;
+		const FProgram& Program = InModel->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
 		//UE_LOG(LogMutableCore, Log, TEXT("Running :%5d , %d, of type %d "), Item.At, Item.Stage, type);
@@ -7459,7 +7458,7 @@ namespace UE::Mutable::Private
 		MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc);
 		check(Item.Type == FScheduledOp::EType::ImageDesc);
 
-		const FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType Type = Program.GetOpType(Item.At);
 		switch (Type)

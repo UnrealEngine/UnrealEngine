@@ -14,7 +14,7 @@
 #include "MuR/Serialisation.h"
 #include "MuR/Settings.h"
 #include "MuR/System.h"
-#include "MuR/SystemPrivate.h"
+#include "MuR/System.h"
 #include "MuR/Types.h"
 #include "Tasks/Task.h"
 #include "Templates/RefCounting.h"
@@ -46,7 +46,7 @@ namespace  UE::Mutable::Private
 	public:
 		static TSharedRef<CodeRunner> Create(
 				const FSettings&, 
-				FSystem::Private*, 
+				FSystem*, 
 				EExecutionStrategy,
 				const TSharedPtr<const FModel>&, 
 				const FParameters* Params,
@@ -61,7 +61,7 @@ namespace  UE::Mutable::Private
 		// bounded.
 		explicit CodeRunner(FPrivateToken, 
 			const FSettings&, 
-			FSystem::Private*, 
+			FSystem*, 
 			EExecutionStrategy,
 			const TSharedPtr<const FModel>&, 
 			const FParameters* Params,
@@ -589,7 +589,7 @@ namespace  UE::Mutable::Private
 		*/
 		bool bUnrecoverableError = false;
 
-		FSystem::Private* System = nullptr;
+		FSystem* System = nullptr;
 		TSharedPtr<const FModel> Model = nullptr;
 		const FParameters* Params = nullptr;
 		uint32 LODMask = 0;

@@ -2,7 +2,7 @@
 
 #include "MuT/TypeInfo.h"
 
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Types.h"
 
 namespace UE::Mutable::Private

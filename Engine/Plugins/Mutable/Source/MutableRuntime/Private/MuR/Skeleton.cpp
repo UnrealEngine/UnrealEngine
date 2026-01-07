@@ -3,7 +3,7 @@
 
 #include "MuR/Skeleton.h"
 
-#include "MuR/SerialisationPrivate.h"
+#include "MuR/Serialisation.h"
 
 
 namespace UE::Mutable::Private

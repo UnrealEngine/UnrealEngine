@@ -14,10 +14,9 @@
 #include "MuR/Image.h"
 #include "MuR/Mesh.h"
 #include "MuR/Model.h"
-#include "MuR/ModelPrivate.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/Operations.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Serialisation.h"
 #include "MuR/MutableRuntimeModule.h"
 
@@ -546,7 +545,7 @@ namespace UE::Mutable::Private
 
         // Link the Program and generate state data.
 		TSharedPtr<FModel> Result = MakeShared<FModel>();
-        FProgram& Program = Result->GetPrivate()->Program;
+        FProgram& Program = Result->Program;
 
 		check(Program.Parameters.IsEmpty());
 		Program.Parameters = Parameters;
@@ -718,7 +717,7 @@ namespace UE::Mutable::Private
 
 		uint64 EmbeddedDataBytesLimit = Options->GetPrivate()->EmbeddedDataBytesLimit;
 
-		UE::Mutable::Private::FProgram& Program = Model->GetPrivate()->Program;
+		UE::Mutable::Private::FProgram& Program = Model->Program;
 
 		// These are used for logging only.
 		int32 NumRoms = 0;

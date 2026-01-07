@@ -4,8 +4,9 @@
 
 #include "CodeRunner.h"
 #include "MuR/MutableTrace.h"
+#include "MuR/Model.h"
 #include "MuR/Operations.h"
-#include "MuR/SystemPrivate.h"
+#include "MuR/System.h"
 #include "MuR/External/Operation.h"
 
 
@@ -24,9 +25,9 @@ namespace UE::Mutable::Private
 			uint32 InLodMask) :
 		Model(InModel),
 		Params(InParams),
-		Program(InModel->GetPrivate()->Program),
+		Program(InModel->Program),
 		LodMask(InLodMask),
-		Executed(InModel->GetPrivate()->Program.OpAddress.Num()),
+		Executed(InModel->Program.OpAddress.Num()),
 		ProgramCache(InProgramCache),
 		MeshIdRegistry(InMeshIdRegistry),
 		ImageIdRegistry(InImageIdRegistry),
@@ -1769,7 +1770,7 @@ namespace UE::Mutable::Private
 					{
 						OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
 				
-						check(Args.value < static_cast<uint32>(Model->GetPrivate()->Program.ConstantStrings.Num()));
+						check(Args.value < static_cast<uint32>(Model->Program.ConstantStrings.Num()));
 
 						const FString& Result = Program.ConstantStrings[Args.value];
 
@@ -2378,7 +2379,7 @@ namespace UE::Mutable::Private
 							int32 NumIterations = 0;
 							if (Args.rangeSize)
 							{
-								const EDataType RangeSizeType = GetOpDataType(Model->GetPrivate()->Program.GetOpType(Args.rangeSize) );
+								const EDataType RangeSizeType = GetOpDataType(Model->Program.GetOpType(Args.rangeSize) );
 								if (RangeSizeType == EDataType::Int)
 								{
 									NumIterations = LoadInt(Args.rangeSize);

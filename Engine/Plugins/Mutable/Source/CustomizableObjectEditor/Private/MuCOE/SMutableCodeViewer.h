@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuT/TypeInfo.h"
 #include "UObject/GCObject.h"
 #include "Widgets/SCompoundWidget.h"

@@ -4,7 +4,7 @@
 
 #include "MuR/MeshPrivate.h"
 #include "MuR/ConvertData.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Parameters.h"
 #include "MuR/Platform.h"
 #include "MuR/OpMeshRemove.h"
 

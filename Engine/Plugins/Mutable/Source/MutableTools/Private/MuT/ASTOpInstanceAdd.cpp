@@ -4,8 +4,8 @@
 
 #include "MuT/ASTOpConditional.h"
 #include "MuT/CodeOptimiser.h"
-#include "MuR/ModelPrivate.h"
-#include "MuR/ParametersPrivate.h"
+#include "MuR/Model.h"
+#include "MuR/Parameters.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
 #include "Misc/AssertionMacros.h"

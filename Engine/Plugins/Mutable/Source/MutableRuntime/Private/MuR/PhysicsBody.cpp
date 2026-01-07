@@ -2,7 +2,7 @@
 
 #include "MuR/PhysicsBody.h"
 
-#include "MuR/SerialisationPrivate.h"
+#include "MuR/Serialisation.h"
 
 namespace UE::Mutable::Private
 {

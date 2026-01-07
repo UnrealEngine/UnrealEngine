@@ -18,7 +18,6 @@
 #include "MuR/Layout.h"
 #include "MuR/Mesh.h"
 #include "MuR/Model.h"
-#include "MuR/ModelPrivate.h"
 #include "MuR/MutableMath.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/OpImageBlend.h"
@@ -30,9 +29,9 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Serialisation.h"
-#include "MuR/SerialisationPrivate.h"
+#include "MuR/Serialisation.h"
 #include "MuR/Settings.h"
-#include "MuR/SystemPrivate.h"
+#include "MuR/System.h"
 #include "MuR/MutableRuntimeModule.h"
 #include "Stats/Stats.h"
 #include "Templates/RefCounting.h"
@@ -322,7 +321,7 @@ namespace UE::Mutable::Private
 				if (ProfileContext)
 				{
 					++ProfileContext->NumRunOps;
-					++ProfileContext->RunOpsPerType[int32(Model->GetPrivate()->Program.GetOpType(Item.At))];
+					++ProfileContext->RunOpsPerType[int32(Model->Program.GetOpType(Item.At))];
 				}
 			}
 
@@ -1970,7 +1969,7 @@ namespace UE::Mutable::Private
 
 		bOutFailed = false;
 
-		const FProgram& Program = Runner->Model->GetPrivate()->Program;
+		const FProgram& Program = Runner->Model->Program;
 		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->System->WorkingMemoryManager.FindModelCache(Runner->Model.Get());
 		
 		TArray<UE::Tasks::FTask, TInlineAllocator<4>> ReadCompleteEvents;
@@ -2098,7 +2097,7 @@ namespace UE::Mutable::Private
 	}	
 
 	//---------------------------------------------------------------------------------------------
-		bool CodeRunner::FLoadMeshRomTask::Complete(CodeRunner* Runner)
+	bool CodeRunner::FLoadMeshRomTask::Complete(CodeRunner* Runner)
 	{
 		// This runs in the Runner thread
 		MUTABLE_CPUPROFILER_SCOPE(FLoadMeshRomTask_Complete);
@@ -2108,7 +2107,7 @@ namespace UE::Mutable::Private
 			return false;
 		}
 
-		FProgram& Program = Runner->Model->GetPrivate()->Program;
+		const FProgram& Program = Runner->Model->Program;
 		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->System->WorkingMemoryManager.FindModelCache(Runner->Model.Get());
 		
 		bool bSomeMissingData = false;
@@ -2181,7 +2180,7 @@ namespace UE::Mutable::Private
 		MUTABLE_CPUPROFILER_SCOPE(FLoadImageRomsTask_Prepare);
 		bOutFailed = false;
 
-		FProgram& Program = Runner->Model->GetPrivate()->Program;
+		const FProgram& Program = Runner->Model->Program;
 
 		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->System->WorkingMemoryManager.FindModelCache(Runner->Model.Get());
 
@@ -2277,7 +2276,7 @@ namespace UE::Mutable::Private
 			return false;
 		}
 
-		FProgram& Program = Runner->Model->GetPrivate()->Program;
+		const FProgram& Program = Runner->Model->Program;
 		
 		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->System->WorkingMemoryManager.FindModelCache(Runner->Model.Get());
 
@@ -2497,7 +2496,7 @@ namespace UE::Mutable::Private
 	{
 		TSharedPtr<FIssuedTask> Issued;
 
-		FProgram& Program = Model->GetPrivate()->Program;
+		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
 
@@ -2614,7 +2613,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_REFERENCE:
 		{
-			OP::ResourceReferenceArgs Args = Model->GetPrivate()->Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
+			OP::ResourceReferenceArgs Args = Model->Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
 
 			// We only convert references to images if indicated in the operation.
 			if (Args.ForceLoad)

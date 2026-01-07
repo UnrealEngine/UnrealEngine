@@ -3,7 +3,7 @@
 #include "MuT/ASTOpAddSkeletalMesh.h"
 
 #include "HAL/PlatformMath.h"
-#include "MuR/ModelPrivate.h"
+#include "MuR/Model.h"
 #include "MuT/CodeOptimiser.h"
 
 
