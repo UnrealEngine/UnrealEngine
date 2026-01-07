@@ -628,7 +628,7 @@ void FPVGrower::SetAxialElongation(TArray<UPVGrowerPoint*> Sprouts, UPVGrowerDat
 
 		for (uint32 i=0; i < NumTriggered; i++)
 		{
-			float RandomSeedLocal = RandomSeed + 2997 + i;
+			int32 RandomSeedLocal = RandomSeed + 2997 + Sprout->Bud.BudNumber + i;
 			FRandomStream RandomStream(RandomSeedLocal);
 			float Random = RandomStream.FRand();
 			float RandomAxialMultiplier = FMath::Lerp((1 - AxialElongationLocal.Random) , (1 + AxialElongationLocal.Random),Random);
