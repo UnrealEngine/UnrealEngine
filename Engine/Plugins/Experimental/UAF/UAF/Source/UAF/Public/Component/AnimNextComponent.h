@@ -18,7 +18,7 @@ namespace UE::Workspace
 }
 
 struct FAnimNextComponentInstanceData;
-class UAnimNextModule;
+class UUAFSystem;
 struct AnimNextVariableReference;
 // TODO: if a public API is implemented, the forward declaration of this struct would no longer be needed.
 struct FAnimMixerUtils;
@@ -224,7 +224,7 @@ private:
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
-	TObjectPtr<UAnimNextModule> Module_DEPRECATED = nullptr;
+	TObjectPtr<UUAFSystem> Module_DEPRECATED = nullptr;
 #endif
 
 	// Owning reference to the registered system

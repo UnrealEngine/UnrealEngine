@@ -7,10 +7,10 @@
 namespace UE::UAF
 {
 
-const UAnimNextModule* FSystemBuilderContext::Build()
+const UUAFSystem* FSystemBuilderContext::Build()
 {
 	// Create our system
-	UAnimNextModule* System = NewObject<UAnimNextModule>(GetTransientPackage(), NAME_None, RF_Transient);
+	UUAFSystem* System = NewObject<UUAFSystem>(GetTransientPackage(), NAME_None, RF_Transient);
 
 	// Copy in variables & default components
 	System->ReferencedVariableStructs = VariableStructs.Array();

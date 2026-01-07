@@ -49,7 +49,7 @@ bool SUAFGraphAssetPreview::OnSameTypeAssetSelected(const FAssetData& InAssetDat
 		&& UAFSceneDescription 
 		&& UAFSceneDescription->SkeletalMesh )
 	{
-		check(UAFComponent->SetVariable<TObjectPtr<UObject>>(FAnimNextVariableReference::FromName("Graph", Cast<UAnimNextModule>(UAFComponent->GetAsset())), Graph));
+		check(UAFComponent->SetVariable<TObjectPtr<UObject>>(FAnimNextVariableReference::FromName("Graph", Cast<UUAFSystem>(UAFComponent->GetAsset())), Graph));
 		bAssetValidForPreview = true;
 	}
 
@@ -62,7 +62,7 @@ void SUAFGraphAssetPreview::OnCustomizePreviewScene(FAdvancedPreviewScene& InPre
 	// @TODO: Note for review. Most impl is from AnimGraphViewportController.cpp
 
 	// TODO: Consider building this module programatically
-	TObjectPtr<UAnimNextModule> Module = LoadObject<UAnimNextModule>(GetTransientPackage(), TEXT("/UAFAnimGraph/Internal/S_SingleGraph.S_SingleGraph"));
+	TObjectPtr<UUAFSystem> Module = LoadObject<UUAFSystem>(GetTransientPackage(), TEXT("/UAFAnimGraph/Internal/S_SingleGraph.S_SingleGraph"));
 
 	auto AddActor = [&](USkeletalMesh* InSkeletalMesh)
 	{

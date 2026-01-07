@@ -8,7 +8,7 @@
 #include "StructView.h"
 
 struct FAnimNextVariableBindingData;
-class UAnimNextModule;
+class UUAFSystem;
 class UAnimNextRigVMAssetEditorData;
 struct FAnimNextParamType;
 class URigVMController;

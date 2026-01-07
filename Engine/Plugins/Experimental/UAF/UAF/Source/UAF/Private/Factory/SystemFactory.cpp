@@ -14,7 +14,7 @@ namespace UE::UAF::Private
 static FDelegateHandle GSystemFactoryPreExitHandle;
 
 // References to all generated factory systems, keyed by method
-static TStripedMap<32, uint64, TWeakObjectPtr<const UAnimNextModule>> GSystemMap;
+static TStripedMap<32, uint64, TWeakObjectPtr<const UUAFSystem>> GSystemMap;
 
 // All registered object -> param mappings
 static TMap<FTopLevelAssetPath, TPair<FUAFSystemFactoryParams, FSystemFactory::FParamsInitializer>> GDefaultParamsForObject;
@@ -43,7 +43,7 @@ uint64 ISystemBuilder::GetKey() const
 	return 0;
 }
 
-const UAnimNextModule* FSystemFactory::BuildSystem(const ISystemBuilder& InBuilder)
+const UUAFSystem* FSystemFactory::BuildSystem(const ISystemBuilder& InBuilder)
 {
 	const uint64 Key = InBuilder.GetKey();
 	if (Key == ISystemBuilder::InvalidKey)
@@ -51,7 +51,7 @@ const UAnimNextModule* FSystemFactory::BuildSystem(const ISystemBuilder& InBuild
 		return nullptr;
 	}
 
-	auto ProduceSystem = [&InBuilder]() -> TWeakObjectPtr<const UAnimNextModule>
+	auto ProduceSystem = [&InBuilder]() -> TWeakObjectPtr<const UUAFSystem>
 	{
 		FSystemBuilderContext Context;
 		if (InBuilder.Build(Context))
@@ -61,8 +61,8 @@ const UAnimNextModule* FSystemFactory::BuildSystem(const ISystemBuilder& InBuild
 		return nullptr;
 	};
 
-	TWeakObjectPtr<const UAnimNextModule> System;
-	auto ApplyWeakSystem = [&ProduceSystem, &System](TWeakObjectPtr<const UAnimNextModule>& InFoundSystem)
+	TWeakObjectPtr<const UUAFSystem> System;
+	auto ApplyWeakSystem = [&ProduceSystem, &System](TWeakObjectPtr<const UUAFSystem>& InFoundSystem)
 	{
 		if (InFoundSystem.IsStale() || InFoundSystem.Get() == nullptr)
 		{

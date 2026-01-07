@@ -227,7 +227,7 @@ public:
 				if (UAnimNextComponent* UAFComponent = Cast<UAnimNextComponent>(ActorComponent))
 				{
 					// Recompile UAF module.
-					if (TObjectPtr<UAnimNextModule> Module = Cast<UAnimNextModule>(UAFComponent->GetAsset()))
+					if (TObjectPtr<UUAFSystem> Module = Cast<UUAFSystem>(UAFComponent->GetAsset()))
 					{
 						if (UAnimNextRigVMAsset* AnimNextRigVMAsset = CastChecked<UAnimNextRigVMAsset>(Module.Get()))
 						{

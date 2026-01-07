@@ -9,7 +9,7 @@
 
 #define UE_API UAF_API
 
-class UAnimNextModule;
+class UUAFSystem;
 struct FAnimNextModuleInstance;
 
 namespace UE::UAF

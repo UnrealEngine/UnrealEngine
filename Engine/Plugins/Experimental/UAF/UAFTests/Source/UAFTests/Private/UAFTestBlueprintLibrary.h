@@ -183,7 +183,7 @@ public:
 	}
 	
 	UFUNCTION(BlueprintCallable, Category="UAFTest", meta=(ScriptMethod))
-	static void ExecuteVM(UAnimNextModule* InModule, const FName& InEventName, bool& bExecutionResult, TArray<FString>& OutMessages)
+	static void ExecuteVM(UUAFSystem* InModule, const FName& InEventName, bool& bExecutionResult, TArray<FString>& OutMessages)
 	{
 		bExecutionResult = false;
 		

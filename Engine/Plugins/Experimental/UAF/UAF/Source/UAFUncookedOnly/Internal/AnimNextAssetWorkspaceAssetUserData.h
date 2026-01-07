@@ -39,9 +39,9 @@ struct FAnimNextModuleOutlinerData : public FAnimNextRigVMAssetOutlinerData
 
 	FAnimNextModuleOutlinerData() = default;
 
-	UAnimNextModule* GetModule() const
+	UUAFSystem* GetModule() const
 	{
-		return Cast<UAnimNextModule>(GetAsset());
+		return Cast<UUAFSystem>(GetAsset());
 	}
 };
 

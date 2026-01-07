@@ -497,6 +497,7 @@ void FAnimNextEditorModule::StartupModule()
 		WorkspaceEditorToolbar->AddDynamicSection("RigVMOperations", Handler, FToolMenuInsert("WorkspaceOperations", EToolMenuInsertType::After));
 	}
 
+	SystemTopLevelAssetPath = UUAFSystem::StaticClass()->GetClassPathName();
 	RegisterWorkspaceDocumentTypes(WorkspaceEditorModule);
 
 	WorkspaceEditorModule.OnRegisterWorkspaceDetailsCustomization().AddLambda([](const TWeakPtr<Workspace::IWorkspaceEditor>& InWorkspaceEditor, TSharedPtr<IDetailsView>& InDetailsView)
@@ -564,7 +565,7 @@ void FAnimNextEditorModule::StartupModule()
 
 	SupportedAssetClasses.Append(
 		{
-			UAnimNextModule::StaticClass()->GetClassPathName(),
+			UUAFSystem::StaticClass()->GetClassPathName(),
 			UAnimNextSharedVariables::StaticClass()->GetClassPathName()
 		});
 
@@ -579,7 +580,7 @@ void FAnimNextEditorModule::StartupModule()
 		return MakeShared<FAssetCompilationHandler>(InAsset);
 	}));
 
-	WorkspaceEditorModule.RegisterViewportControllerFactory(UAnimNextModule::StaticClass(), []()
+	WorkspaceEditorModule.RegisterViewportControllerFactory(UUAFSystem::StaticClass(), []()
 	{
 		return MakeUnique<FSystemViewportController>();
 	});
@@ -641,7 +642,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		FPersonaModule& PersonaModule = FModuleManager::GetModuleChecked<FPersonaModule>("Persona");
 		PersonaModule.UnregisterNotifyHostAsset(FTopLevelAssetPath(TEXT("/Script/UAF.AnimNextRigVMAsset")));
 	}
-	UnregisterAssetCompilationHandler(FTopLevelAssetPath(TEXT("/Script/UAF.AnimNextModule")));
+	UnregisterAssetCompilationHandler(SystemTopLevelAssetPath);
 
 #if UAF_TRACE_ENABLED
 	IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, &GRewindDebuggerUAF);
@@ -910,7 +911,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 			Workspace::FOnRedirectWorkspaceContext::CreateLambda([](const Workspace::FWorkspaceDocument& Document) -> UObject*
 			{
 				UObject* InObject = Document.GetObject();
-				if(UAnimNextModule* Module = Cast<UAnimNextModule>(InObject))
+				if(UUAFSystem* Module = Cast<UUAFSystem>(InObject))
 				{
 				    UAnimNextModule_EditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextModule_EditorData>(Module);
 
@@ -939,7 +940,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 
 	AnimNextModuleDocumentArgs.DocumentEditorMode = UAnimNextWorkspaceEditorMode::EM_AnimNextWorkspace;
 
-	WorkspaceEditorModule.RegisterObjectDocumentType(FTopLevelAssetPath(TEXT("/Script/UAF.AnimNextModule")), AnimNextModuleDocumentArgs);
+	WorkspaceEditorModule.RegisterObjectDocumentType(SystemTopLevelAssetPath, AnimNextModuleDocumentArgs);
 
 	// --- AnimNextEdGraph ---
 	Workspace::FGraphDocumentWidgetArgs GraphArgs;
@@ -1770,7 +1771,7 @@ void FAnimNextEditorModule::UnregisterWorkspaceDocumentTypes()
 	if(FModuleManager::Get().IsModuleLoaded("WorkspaceEditor"))
 	{
 		Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
-		WorkspaceEditorModule.UnregisterObjectDocumentType(FTopLevelAssetPath(TEXT("/Script/UAF.AnimNextModule")));
+		WorkspaceEditorModule.UnregisterObjectDocumentType(SystemTopLevelAssetPath);
 		WorkspaceEditorModule.UnregisterObjectDocumentType(FTopLevelAssetPath(TEXT("/Script/UAFUncookedOnly.AnimNextEdGraph")));
 		WorkspaceEditorModule.UnregisterObjectDocumentType(SharedVariablesTopLevelAssetPath);
 		WorkspaceEditorModule.UnregisterDocumentSubObjectType(FTopLevelAssetPath(TEXT("/Script/UAFUncookedOnly.AnimNextEdGraphNode")));

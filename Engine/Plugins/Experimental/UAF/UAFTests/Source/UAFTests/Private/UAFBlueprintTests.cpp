@@ -67,8 +67,8 @@ TEST_CLASS(FAssetBlueprintTests, "Animation.UAF.Functional")
 			{
 				const FString UAFModuleName = "NewAnimNextModule";
 				const TSubclassOf<UAnimNextModuleFactory> ModuleFactoryClass = UAnimNextModuleFactory::StaticClass();
-				UObject* factoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextModuleFactory>(), UAnimNextModule::StaticClass(), UAFModuleName);				
-				UAFAsset = CastChecked<UAnimNextModule>(factoryObject);			
+				UObject* factoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextModuleFactory>(), UUAFSystem::StaticClass(), UAFModuleName);				
+				UAFAsset = CastChecked<UUAFSystem>(factoryObject);			
 				ASSERT_THAT(IsNotNull(UAFAsset));
 				ASSERT_THAT(AreEqual(UAFModuleName, UAFAsset->GetFName()));
 			})			
@@ -93,7 +93,7 @@ TEST_CLASS(FAssetBlueprintTests, "Animation.UAF.Functional")
 			.Then(TEXT("Set the UAF Module and add the AnimNext Component to the Character Blueprint and Open in Editor"), [&]()
 			{
 				TArray<UActorComponent*> Components;
-				AnimNextComponent->SetAsset(Cast<UAnimNextModule>(UAFAsset));
+				AnimNextComponent->SetAsset(Cast<UUAFSystem>(UAFAsset));
 				Components.Add(AnimNextComponent);
 				FKismetEditorUtilities::AddComponentsToBlueprint(Blueprint, Components);
 				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(Blueprint)));

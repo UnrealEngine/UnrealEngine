@@ -131,7 +131,7 @@ FSystemReference::FSystemReference(const UObject* InAsset, UObject* InObject, EA
 	{
 		LLM_SCOPE_BYNAME(TEXT("UAF"));
 		
-		const UAnimNextModule* Module = Cast<UAnimNextModule>(InAsset);
+		const UUAFSystem* Module = Cast<UUAFSystem>(InAsset);
 		FUAFSystemFactoryParams FactoryParams;
 		if (Module == nullptr)
 		{
@@ -203,7 +203,7 @@ bool FSystemReference::IsValid() const
 	return Ptr.IsValid();
 }
 
-const UAnimNextModule* FSystemReference::GetSystem() const
+const UUAFSystem* FSystemReference::GetSystem() const
 {
 	if (IsValid())
 	{

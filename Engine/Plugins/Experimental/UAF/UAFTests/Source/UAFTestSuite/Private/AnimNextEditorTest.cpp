@@ -39,7 +39,7 @@ bool FEditor_Variables::RunTest(const FString& InParameters)
 	
 	FFactoryAndClass FactoryClassPairs[] =
 	{
-		{ UAnimNextModuleFactory::StaticClass(), UAnimNextModule::StaticClass() },
+		{ UAnimNextModuleFactory::StaticClass(), UUAFSystem::StaticClass() },
 	};
 
 	for(const FFactoryAndClass& FactoryAndClass : FactoryClassPairs)
@@ -141,7 +141,7 @@ bool FEditor_Graphs::RunTest(const FString& InParameters)
 	
 	FTestSettings TestSettings[] =
 	{
-		{ UAnimNextModuleFactory::StaticClass(), UAnimNextModule::StaticClass(), true, true, false, false },
+		{ UAnimNextModuleFactory::StaticClass(), UUAFSystem::StaticClass(), true, true, false, false },
 	};
 
 	for(const FTestSettings& TestSetting : TestSettings)

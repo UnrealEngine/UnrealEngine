@@ -18,7 +18,7 @@ class FReferenceCollector;
 
 struct FRigUnit_AnimNextGraphEvaluator;
 class UAnimNextAnimationGraph;
-class UAnimNextModule;
+class UUAFSystem;
 struct FAnimNextModuleInstance;
 class FRigVMTraitScope;
 struct FRigVMExtendedExecuteContext;

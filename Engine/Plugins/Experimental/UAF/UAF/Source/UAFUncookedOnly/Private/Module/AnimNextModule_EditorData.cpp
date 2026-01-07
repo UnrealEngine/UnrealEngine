@@ -33,7 +33,7 @@ void UAnimNextModule_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSett
 {
 	using namespace UE::UAF::UncookedOnly;
 
-	UAnimNextModule* Module = FUtils::GetAsset<UAnimNextModule>(this);
+	UUAFSystem* Module = FUtils::GetAsset<UUAFSystem>(this);
 
 	Module->Dependencies.Empty();
 }
@@ -42,14 +42,14 @@ void UAnimNextModule_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMC
 {
 	using namespace UE::UAF::UncookedOnly;
 
-	FUtils::CompileVariableBindings(InSettings, FUtils::GetAsset<UAnimNextModule>(this), OutCompileContext.GetMutableProgrammaticGraphs());
+	FUtils::CompileVariableBindings(InSettings, FUtils::GetAsset<UUAFSystem>(this), OutCompileContext.GetMutableProgrammaticGraphs());
 }
 
 void UAnimNextModule_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext)
 {
 	using namespace UE::UAF::UncookedOnly;
 
-	UAnimNextModule* Module = FUtils::GetAsset<UAnimNextModule>(this);
+	UUAFSystem* Module = FUtils::GetAsset<UUAFSystem>(this);
 
 	// Copy dependencies
 	Module->Dependencies = Dependencies;

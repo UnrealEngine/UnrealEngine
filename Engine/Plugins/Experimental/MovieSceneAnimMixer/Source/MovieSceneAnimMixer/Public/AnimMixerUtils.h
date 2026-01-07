@@ -23,7 +23,7 @@ struct FAnimMixerUtils
 		}
 	}
 
-	static void SetUAFComponentModule(UAnimNextComponent* InComponent, TObjectPtr<UAnimNextModule> InModule)
+	static void SetUAFComponentModule(UAnimNextComponent* InComponent, TObjectPtr<UUAFSystem> InModule)
 	{
 		if (InComponent)
 		{
@@ -36,9 +36,9 @@ struct FAnimMixerUtils
 		return InComponent ? InComponent->IsModuleValid() : false;
 	}
 
-	static TObjectPtr<UAnimNextModule> GetUAFModule(UAnimNextComponent* InComponent)
+	static TObjectPtr<UUAFSystem> GetUAFModule(UAnimNextComponent* InComponent)
 	{
-		return InComponent ? Cast<UAnimNextModule>(InComponent->Asset) : nullptr;
+		return InComponent ? Cast<UUAFSystem>(InComponent->Asset) : nullptr;
 	}
 	
 };

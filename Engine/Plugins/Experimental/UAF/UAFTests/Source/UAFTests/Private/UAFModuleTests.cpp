@@ -25,7 +25,7 @@
 
 TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 {
-	UAnimNextModule* AnimNextModule = nullptr;
+	UUAFSystem* AnimNextModule = nullptr;
 	UPackage* AnimNextModulePackage = nullptr;
 	FName AnimNextModulePackageName;
 	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
@@ -281,9 +281,9 @@ protected:
 		UFactory* Factory = NewObject<UAnimNextModuleFactory>();
 		AnimNextModulePackage = CreateUniquePackage("NewAnimNextModule");
 		AnimNextModulePackageName = *FPaths::GetBaseFilename(AnimNextModulePackage->GetName());		
-		UObject* FactoryObject = Factory->FactoryCreateNew(UAnimNextModule::StaticClass(), AnimNextModulePackage, AnimNextModulePackageName, RF_Public | RF_Standalone, NULL, GWarn);
+		UObject* FactoryObject = Factory->FactoryCreateNew(UUAFSystem::StaticClass(), AnimNextModulePackage, AnimNextModulePackageName, RF_Public | RF_Standalone, NULL, GWarn);
 		FAssetRegistryModule::AssetCreated(FactoryObject);
-		AnimNextModule = CastChecked<UAnimNextModule>(FactoryObject);
+		AnimNextModule = CastChecked<UUAFSystem>(FactoryObject);
 	}
 	
 	UPackage* CreateUniquePackage(FString InAssetName)
@@ -310,7 +310,7 @@ bool FSystemReference_Creation::RunTest(const FString& InParameters)
 	ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
 
 	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UAnimNextModuleFactory::StaticClass());
-	UAnimNextModule* Asset = CastChecked<UAnimNextModule>(Factory->FactoryCreateNew(UAnimNextModule::StaticClass(), GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
+	UUAFSystem* Asset = CastChecked<UUAFSystem>(Factory->FactoryCreateNew(UUAFSystem::StaticClass(), GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
 	UE_RETURN_ON_ERROR(Asset != nullptr, "FSystemReference_Creation -> Failed to create asset");
 
 	TArray<FString> Messages;

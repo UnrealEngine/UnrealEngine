@@ -33,14 +33,14 @@ DEFINE_STAT(STAT_AnimNext_InitializeInstance);
 FAnimNextModuleInstance::FAnimNextModuleInstance() = default;
 
 FAnimNextModuleInstance::FAnimNextModuleInstance(
-		const UAnimNextModule* InModule,
+		const UUAFSystem* InModule,
 		EAnimNextModuleInitMethod InInitMethod)
 	: FAnimNextModuleInstance(InModule, nullptr, InInitMethod)
 {
 }
 
 FAnimNextModuleInstance::FAnimNextModuleInstance(
-		const UAnimNextModule* InModule,
+		const UUAFSystem* InModule,
 		UObject* InObject,
 		EAnimNextModuleInitMethod InInitMethod)
 	: FUAFAssetInstance(StaticStruct())
@@ -83,7 +83,7 @@ void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactor
 
 	check(IsInGameThread());
 
-	const UAnimNextModule* System = GetSystem();
+	const UUAFSystem* System = GetSystem();
 	if (System)
 	{
 #if WITH_EDITOR
@@ -426,9 +426,9 @@ void FAnimNextModuleInstance::Trace()
 }
 #endif
 
-const UAnimNextModule* FAnimNextModuleInstance::GetSystem() const
+const UUAFSystem* FAnimNextModuleInstance::GetSystem() const
 {
-	return CastChecked<UAnimNextModule>(Asset, ECastCheckedType::NullAllowed);
+	return CastChecked<UUAFSystem>(Asset, ECastCheckedType::NullAllowed);
 }
 
 #if WITH_EDITOR

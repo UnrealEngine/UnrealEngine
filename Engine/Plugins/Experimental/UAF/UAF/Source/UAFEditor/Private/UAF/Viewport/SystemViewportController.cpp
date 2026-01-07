@@ -14,7 +14,7 @@ namespace UE::UAF::Editor
 {
 	void FSystemViewportController::OnEnter(const FViewportContext& InViewportContext)
 	{
-		UAnimNextModule* System = Cast<UAnimNextModule>(InViewportContext.OutlinerObject);
+		UUAFSystem* System = Cast<UUAFSystem>(InViewportContext.OutlinerObject);
 		UUAFViewportSceneDescription* UAFViewportSceneDescription = CastChecked<UUAFViewportSceneDescription>(InViewportContext.SceneDescription);
 		
 		const TObjectPtr<UWorld> PreviewWorld = InViewportContext.PreviewScene->GetWorld();

@@ -7,7 +7,7 @@
 
 #define UE_API UAF_API
 
-class UAnimNextModule;
+class UUAFSystem;
 
 namespace UE::UAF
 {
@@ -23,7 +23,7 @@ private:
 	friend FSystemFactory;
 
 	// Builds a system using the populated ComponentStructs & VariableStructs
-	UE_API const UAnimNextModule* Build();
+	UE_API const UUAFSystem* Build();
 
 public:
 	// Component structs used to run the system

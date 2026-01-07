@@ -12,18 +12,18 @@
 
 #if WITH_EDITOR	
 #include "Engine/ExternalAssetDependencyGatherer.h"
-REGISTER_ASSETDEPENDENCY_GATHERER(FExternalAssetDependencyGatherer, UAnimNextModule);
+REGISTER_ASSETDEPENDENCY_GATHERER(FExternalAssetDependencyGatherer, UUAFSystem);
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModule)
 
-UAnimNextModule::UAnimNextModule(const FObjectInitializer& ObjectInitializer)
+UUAFSystem::UUAFSystem(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	ExtendedExecuteContext.SetContextPublicDataStruct(FAnimNextExecuteContext::StaticStruct());
 }
 
-void UAnimNextModule::Serialize(FArchive& Ar)
+void UUAFSystem::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
@@ -44,7 +44,7 @@ void UAnimNextModule::Serialize(FArchive& Ar)
 #endif
 }
 
-void UAnimNextModule::PostLoad()
+void UUAFSystem::PostLoad()
 {
 	Super::PostLoad();
 

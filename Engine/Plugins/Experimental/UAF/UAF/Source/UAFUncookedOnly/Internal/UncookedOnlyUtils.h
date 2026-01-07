@@ -30,7 +30,7 @@ struct FRigVMCompileSettings;
 struct FRigVMGraphFunctionHeaderArray;
 struct FGraphContextMenuBuilder;
 struct FRigVMFunction;
-class UAnimNextModule;
+class UUAFSystem;
 class UAnimNextModule_EditorData;
 class UAnimNextEdGraph;
 class URigVMController;

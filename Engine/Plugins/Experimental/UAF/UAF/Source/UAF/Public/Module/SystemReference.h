@@ -11,7 +11,7 @@
 
 #define UE_API UAF_API
 
-class UAnimNextModule;
+class UUAFSystem;
 struct FAnimNextParamType;
 struct FAnimNextVariableReference;
 struct FAnimNextModuleInstance;
@@ -96,7 +96,7 @@ private:
 
 	// Get the system that this handle references
 	// Can be called on any thread.
-	UE_API const UAnimNextModule* GetSystem() const;
+	UE_API const UUAFSystem* GetSystem() const;
 
 	// Enables or disables the system
 	// This operation is deferred until just before the next world tick (FWorldDelegates::OnWorldPreActorTick)

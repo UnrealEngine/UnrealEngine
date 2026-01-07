@@ -14,7 +14,7 @@
 #define UE_API UAF_API
 
 class UEdGraph;
-class UAnimNextModule;
+class UUAFSystem;
 class UAnimGraphNode_AnimNextGraph;
 struct FAnimNode_AnimNextGraph;
 struct FRigUnit_AnimNextGraphEvaluator;
@@ -46,12 +46,12 @@ namespace UE::UAF::Editor
 
 // Root asset represented by a component when instantiated
 UCLASS(MinimalAPI, BlueprintType, DisplayName="UAF System")
-class UAnimNextModule : public UAnimNextSharedVariables
+class UUAFSystem : public UAnimNextSharedVariables
 {
 	GENERATED_BODY()
 
 public:
-	UE_API UAnimNextModule(const FObjectInitializer& ObjectInitializer);
+	UE_API UUAFSystem(const FObjectInitializer& ObjectInitializer);
 
 	// UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;

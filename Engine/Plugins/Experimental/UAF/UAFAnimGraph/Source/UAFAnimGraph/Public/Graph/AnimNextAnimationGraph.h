@@ -17,7 +17,7 @@
 #define UE_API UAFANIMGRAPH_API
 
 class UEdGraph;
-class UAnimNextModule;
+class UUAFSystem;
 class UAnimGraphNode_AnimNextGraph;
 struct FAnimNode_AnimNextGraph;
 struct FRigUnit_AnimNextGraphEvaluator;

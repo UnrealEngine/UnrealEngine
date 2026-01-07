@@ -100,10 +100,10 @@ void SModuleEventPicker::RefreshEntries()
 			continue;
 		}
 
-		UAnimNextModule* Module = Cast<UAnimNextModule>(Object);
+		UUAFSystem* Module = Cast<UUAFSystem>(Object);
 		if(Module == nullptr)
 		{
-			Module = Object->GetTypedOuter<UAnimNextModule>();
+			Module = Object->GetTypedOuter<UUAFSystem>();
 		}
 
 		if (Module == nullptr)

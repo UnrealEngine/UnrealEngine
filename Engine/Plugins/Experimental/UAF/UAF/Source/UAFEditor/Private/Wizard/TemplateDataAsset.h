@@ -8,7 +8,7 @@
 
 #include "TemplateDataAsset.generated.h"
 
-class UAnimNextModule;
+class UUAFSystem;
 
 UCLASS()
 class UUAFTemplateDataAsset : public UPrimaryDataAsset
@@ -44,7 +44,7 @@ public:
 
 	// This is the UAF system that we will assign to the UAF component if the user is configuring a blueprint.
 	UPROPERTY(EditAnywhere, Category = Default)
-	TObjectPtr<UAnimNextModule> SystemToAssignToComponent;
+	TObjectPtr<UUAFSystem> SystemToAssignToComponent;
 
 	UPROPERTY(EditAnywhere, Category = Default)
 	FString DefaultBlueprintAssetName;

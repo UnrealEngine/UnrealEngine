@@ -20,7 +20,7 @@ void UAnimNextConfig::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 TArray<UClass*> UAnimNextConfig::GetAllowedAssetClasses()
 {
 	TArray<UClass*> Array;
-	Array.Add(UAnimNextModule::StaticClass());
+	Array.Add(UUAFSystem::StaticClass());
 	Array.Append(UE::UAF::FSystemFactory::GetRegisteredClasses());
 	return Array;
 }

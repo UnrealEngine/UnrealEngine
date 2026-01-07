@@ -67,12 +67,12 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 
 	// Standalone constructor
 	UE_API FAnimNextModuleInstance(
-		const UAnimNextModule* InModule,
+		const UUAFSystem* InModule,
 		EAnimNextModuleInitMethod InInitMethod);
 
 	// Standalone constructor, UObject host
 	UE_API FAnimNextModuleInstance(
-		const UAnimNextModule* InModule,
+		const UUAFSystem* InModule,
 		UObject* InObject,
 		EAnimNextModuleInitMethod InInitMethod);
 
@@ -96,7 +96,7 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 	UObject* GetObject() const { return Object; }
 
 	// Get the system that this instance represents
-	UAF_API const UAnimNextModule* GetSystem() const;
+	UAF_API const UUAFSystem* GetSystem() const;
 
 #if UE_ENABLE_DEBUG_DRAWING
 	// Get the debug draw interface

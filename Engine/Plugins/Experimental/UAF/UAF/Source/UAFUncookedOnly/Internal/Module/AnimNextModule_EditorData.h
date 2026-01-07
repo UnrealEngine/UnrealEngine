@@ -10,7 +10,7 @@
 #include "Module/RigVMTrait_ModuleEventDependency.h"
 #include "AnimNextModule_EditorData.generated.h"
 
-class UAnimNextModule;
+class UUAFSystem;
 class UAnimNextModule_FunctionGraph;
 enum class ERigVMGraphNotifType : uint8;
 class FAnimationAnimNextRuntimeTest_GraphAddTrait;

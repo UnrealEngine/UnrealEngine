@@ -7,7 +7,7 @@
 
 #define UE_API UAF_API
 
-class UAnimNextModule;
+class UUAFSystem;
 class UObject;
 struct FUAFAssetInstanceComponent;
 
@@ -73,7 +73,7 @@ private:
 struct FSystemFactory
 {
 	// Make a system from the specified recipe
-	UE_API static const UAnimNextModule* BuildSystem(const ISystemBuilder& InBuilder);
+	UE_API static const UUAFSystem* BuildSystem(const ISystemBuilder& InBuilder);
 
 	// Get default params used to build & initialize a system according to registered object class
 	UE_API static const FUAFSystemFactoryParams& GetDefaultParamsForClass(const UClass* InClass);

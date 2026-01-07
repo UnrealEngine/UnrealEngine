@@ -18,7 +18,7 @@ TEST_CLASS(FUAFWorkspaceTests, "Animation.UAF.Functional")
 {
 	UAnimNextAnimationGraph* AnimationGraphAsset = nullptr;
 	UAnimNextAnimationGraph* AnimationGraphAsset2 = nullptr;
-	UAnimNextModule* ModuleAsset = nullptr;
+	UUAFSystem* ModuleAsset = nullptr;
 	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
 
 	BEFORE_EACH()

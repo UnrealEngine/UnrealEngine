@@ -71,8 +71,8 @@ TEST_CLASS(FAssetFunctionNodeTests, "Animation.UAF.Functional")
 			.Do(TEXT("Create AnimNext Module Asset"), [&]()
 			{
 				const TSubclassOf<UAnimNextModuleFactory> AnimNextModuleFactoryClass = UAnimNextModuleFactory::StaticClass();
-				UObject* factoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextModuleFactory>(GetTransientPackage(), AnimNextModuleFactoryClass.Get()), UAnimNextModule::StaticClass(), "NewAnimNextModule");
-				AnimNextAsset = CastChecked<UAnimNextModule>(factoryObject);				
+				UObject* factoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextModuleFactory>(GetTransientPackage(), AnimNextModuleFactoryClass.Get()), UUAFSystem::StaticClass(), "NewAnimNextModule");
+				AnimNextAsset = CastChecked<UUAFSystem>(factoryObject);				
 				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(AnimNextAsset)));
 			})
 			.Then(TEXT("Create Function Node"), [&]()

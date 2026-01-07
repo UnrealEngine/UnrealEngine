@@ -15,7 +15,7 @@ UAnimNextModuleFactory::UAnimNextModuleFactory()
 {
 	bCreateNew = true;
 	bEditAfterNew = true;
-	SupportedClass = UAnimNextModule::StaticClass();
+	SupportedClass = UUAFSystem::StaticClass();
 }
 
 bool UAnimNextModuleFactory::ConfigureProperties()
@@ -31,7 +31,7 @@ UObject* UAnimNextModuleFactory::FactoryCreateNew(UClass* Class, UObject* InPare
 		FlagsToUse &= ~RF_Standalone;
 	}
 
-	UAnimNextModule* NewModule = NewObject<UAnimNextModule>(InParent, Class, Name, FlagsToUse);
+	UUAFSystem* NewModule = NewObject<UUAFSystem>(InParent, Class, Name, FlagsToUse);
 
 	// Create internal editor data
 	UAnimNextModule_EditorData* EditorData = NewObject<UAnimNextModule_EditorData>(NewModule, TEXT("EditorData"), RF_Transactional);
