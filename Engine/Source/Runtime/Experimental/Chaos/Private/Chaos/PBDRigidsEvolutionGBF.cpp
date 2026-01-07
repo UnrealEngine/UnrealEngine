@@ -1295,8 +1295,10 @@ void FPBDRigidsEvolutionGBF::DispatchKinematicTargetsTasks(int32 DispatchBatchIn
 
 void FPBDRigidsEvolutionGBF::ApplyMidPhaseModifier(FReal Dt)
 {
-	if (MidPhaseModifiers != nullptr)
+	if (MidPhaseModifiers != nullptr && !MidPhaseModifiers->IsEmpty())
 	{
+		UE::Tasks::Wait(CollisionDetector.GetBroadPhase().GetBroadToNarrowTasks());
+
 		// Consolidate midphases from parallel threads into the main lists held by the allocator.
 		// This makes them accessible to MidPhaseModifiers.
 		CollisionConstraints.GetConstraintAllocator().ProcessNewMidPhases();
