@@ -147,14 +147,19 @@ bool FPCGTextureSamplerElement::PrepareDataInternal(FPCGContext* InContext) cons
 bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGTextureSamplerElement::Execute);
+	check(InContext);
 
-	FPCGTextureSamplerContext* Context = static_cast<FPCGTextureSamplerContext*>(InContext);
-	check(Context);
-
-	if (Context->bIsPaused)
+	if (InContext->bIsPaused)
 	{
 		return false;
 	}
+
+	if (!InContext->ExecutionSource.IsValid())
+	{
+		return true;
+	}
+
+	FPCGTextureSamplerContext* Context = static_cast<FPCGTextureSamplerContext*>(InContext);
 
 	const UPCGTextureSamplerSettings* Settings = Context->GetInputSettings<UPCGTextureSamplerSettings>();
 	check(Settings);
