@@ -996,7 +996,7 @@ void WriteHair(
 
 // Hidden conversion from root node for opaque material guarantee that there is a BSDF output with Coverage=1 and Transmittance=0 that is always visible.
 // SUBSTRATE_TODO a simple more general way to make this work would be to make sure there is no CoverageWeight node in the graph instead of MATERIAL_IS_SUBSTRATEHIDDENCONVERSION? In this case that optimisation would be valid too.
-#define SUBTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT (SUBSTRATE_OPAQUE_DEFERRED && MATERIAL_IS_SUBSTRATEHIDDENCONVERSION)
+#define SUBSTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT (SUBSTRATE_OPAQUE_DEFERRED && MATERIAL_IS_SUBSTRATEHIDDENCONVERSION)
 
 struct FExportResult
 {
@@ -1040,11 +1040,11 @@ FExportResult SubstrateMaterialExportOut(
 	const int BSDFIdx = 0;
 	#define CurrentBSDF SubstratePixelHeader.SubstrateTree.BSDFs[BSDFIdx]
 
-	#if !SUBTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT
+	#if !SUBSTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT
 	if (SubstratePixelHeader.SubstrateTree.BSDFCount > 0)
 	#endif
 	{
-		#if SUBTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT
+		#if SUBSTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT
 		// In this case, there is always a BSDF and it is always 100% visible.
 		// Sanitize BSDF before it is exported.
 		CurrentBSDF.SubstrateSanitizeBSDF();
@@ -1057,7 +1057,7 @@ FExportResult SubstrateMaterialExportOut(
 		SubstratePixelHeader.SubstrateUpdateTree(SubstrateData, V, Settings, Out.Coverage, Out.TransmittancePreCoverage);
 		#endif
 
-		#if !SUBTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT
+		#if !SUBSTRATE_OPTIMISED_LEGACY_OPAQUE_EXPORT
 		if (SubstrateIsBSDFVisible(CurrentBSDF))
 		#endif
 		{
