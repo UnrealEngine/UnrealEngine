@@ -62,7 +62,8 @@ public:
 
 		/**
 		 * Gets the widget that should be shown in the summary row. By default, "DataType" and "DataTypePlural" will be used to auto-generate the summary
-		 * row widget. If this attribute is bound, those will be ignored, and this will be used instead.
+		 * row widget. If this attribute is bound, those will be ignored, and this will be used instead. To hide the summary row, use SNullWidget::NullWidget
+		 * as the widget.
 		 */
 		SLATE_ATTRIBUTE(TSharedPtr<SWidget>, CustomSummaryWidget);
 
@@ -160,6 +161,13 @@ public:
 			.AutoHeight()
 			[
 				SNew(SBorder)
+				.Visibility_Lambda([this]()
+				{
+					// Hide the summary widget if it's a null widget
+					return CustomSummaryWidget.IsSet() && (CustomSummaryWidget.Get() == SNullWidget::NullWidget.ToSharedPtr())
+						? EVisibility::Collapsed
+						: EVisibility::Visible;
+				})
 				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
 				.VAlign(VAlign_Center)
 				.HAlign(HAlign_Fill)
@@ -279,12 +287,6 @@ private:
 				.Padding(7.f, 5.f, 7.f, 5.f)
 				[
 					SNew(SCheckBox)
-					.ToolTipText_Lambda([this, InListData]()
-					{
-						return IsRowEnabled(InListData)
-							? LOCTEXT("CollectionEnabled", "This collection is enabled and will be modified by this Modifier node.")
-							: LOCTEXT("CollectionDisabled", "This collection is disabled and will not be modified by this Modifier node.");
-					})
 					.Visibility_Lambda([this]()
 					{
 						return bShowEnableDisable ? EVisibility::Visible : EVisibility::Collapsed;

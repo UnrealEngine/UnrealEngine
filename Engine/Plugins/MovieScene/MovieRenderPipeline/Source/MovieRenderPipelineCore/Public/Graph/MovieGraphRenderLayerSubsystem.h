@@ -388,6 +388,52 @@ private:
 	TSharedPtr<class SClassViewer> ClassViewerWidget;
 };
 
+/** Query type which filters actors by light type. */
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConditionGroupQuery_LightActorType final : public UMovieGraphConditionGroupQueryBase
+{
+	GENERATED_BODY()
+
+public:
+	MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_LightActorType();
+
+	MOVIERENDERPIPELINECORE_API virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	MOVIERENDERPIPELINECORE_API virtual const FSlateIcon& GetIcon() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FText& GetDisplayName() const override;
+
+#if WITH_EDITOR
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
+#endif
+
+	/**
+	 * Sets the enable state for the given light actor type. All enabled light types will be matched by the query. If the given actor type isn't
+	 * one of the supported light types, this does nothing.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Lights")
+	void SetEnableStateForLightType(UClass* InLightActorType, const bool bNewEnableState);
+
+	/** Gets the enable state for the given light actor type. If the provided type isn't a supported light type, returns false. */
+	UFUNCTION(BlueprintCallable, Category = "Lights")
+	bool GetEnableStateForLightType(UClass* InLightActorType);
+
+private:
+	/** The light types that are enabled (and will be matched by the query). */
+	UPROPERTY()
+	TArray<TObjectPtr<UClass>> EnabledLightActorTypes;
+
+private:
+	/** Gets the supported light actor types. */
+	static TArray<UClass*>* GetSupportedLightActorTypes();
+
+#if WITH_EDITOR
+	static MOVIERENDERPIPELINECORE_API const FSlateBrush* GetRowIcon(UClass* InLightActorType);
+	static MOVIERENDERPIPELINECORE_API FText GetRowText(UClass* InLightActorType);
+
+	/** The list widget which displays the light actor types and their enable/disable state. */
+	TSharedPtr<SMovieGraphSimpleList<UClass*>> LightActorTypesList;
+#endif
+};
+
 /** Query type which filters actors by tags on their components. */
 UCLASS(MinimalAPI, BlueprintType)
 class UMovieGraphConditionGroupQuery_ComponentTagName final : public UMovieGraphConditionGroupQueryBase

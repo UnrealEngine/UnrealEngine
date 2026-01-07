@@ -6,6 +6,11 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/PointLight.h"
+#include "Engine/RectLight.h"
+#include "Engine/SkyLight.h"
+#include "Engine/SpotLight.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Materials/MaterialInterface.h"
@@ -1780,6 +1785,119 @@ void UMovieGraphConditionGroupQuery_ActorType::AddActorTypes(const TArray<UClass
 	ActorTypesList->Refresh();
 }
 #endif
+
+UMovieGraphConditionGroupQuery_LightActorType::UMovieGraphConditionGroupQuery_LightActorType()
+{
+	// All light actor types are enabled by default.
+	EnabledLightActorTypes = *GetSupportedLightActorTypes();
+}
+
+void UMovieGraphConditionGroupQuery_LightActorType::Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMovieGraphConditionGroupQuery_LightActorType::Evaluate);
+
+	for (AActor* Actor : InActorsToQuery)
+	{
+		if (EnabledLightActorTypes.Contains(Actor->GetClass()))
+		{
+			OutMatchingActors.Add(Actor);
+		}
+	}
+}
+
+const FSlateIcon& UMovieGraphConditionGroupQuery_LightActorType::GetIcon() const
+{
+	static const FSlateIcon LightActorTypeIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.PointLightComponent");
+	return LightActorTypeIcon;
+}
+
+const FText& UMovieGraphConditionGroupQuery_LightActorType::GetDisplayName() const
+{
+	static const FText DisplayName = LOCTEXT("ConditionGroupQueryDisplayName_LightActorType", "Light Actor Type");
+	return DisplayName;
+}
+
+#if WITH_EDITOR
+TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_LightActorType::GetWidgets()
+{
+	TArray<TSharedRef<SWidget>> Widgets;
+
+	Widgets.Add(
+		SAssignNew(LightActorTypesList, SMovieGraphSimpleList<UClass*>)
+		.DataSource(GetSupportedLightActorTypes())
+		.CustomSummaryWidget(SNullWidget::NullWidget.ToSharedPtr())
+		.OnGetRowText_Static(&GetRowText)
+		.OnGetRowIcon_Static(&GetRowIcon)
+		.ShowEnableDisable(true)
+		.OnGetRowEnableState_Lambda([this](UClass* InLightActorType)
+		{
+			return GetEnableStateForLightType(InLightActorType);
+		})
+		.OnSetRowEnableState_Lambda([this](UClass* InLightActorType, bool bNewEnableState)
+		{
+			SetEnableStateForLightType(InLightActorType, bNewEnableState);
+		})
+	);
+
+	return Widgets;
+}
+#endif	// WITH_EDITOR
+
+void UMovieGraphConditionGroupQuery_LightActorType::SetEnableStateForLightType(UClass* InLightActorType, const bool bNewEnableState)
+{
+	if (GetSupportedLightActorTypes()->Contains(InLightActorType))
+	{
+#if WITH_EDITOR
+		const FScopedTransaction Transaction(LOCTEXT("UpdateLightActorTypesInCollection", "Update Light Actor Types in Collection"));
+		Modify();
+#endif
+
+		if (bNewEnableState)
+		{
+			EnabledLightActorTypes.AddUnique(InLightActorType);
+		}
+		else
+		{
+			EnabledLightActorTypes.Remove(InLightActorType);
+		}
+	}
+}
+
+bool UMovieGraphConditionGroupQuery_LightActorType::GetEnableStateForLightType(UClass* InLightActorType)
+{
+	return EnabledLightActorTypes.Contains(InLightActorType);
+}
+
+TArray<UClass*>* UMovieGraphConditionGroupQuery_LightActorType::GetSupportedLightActorTypes()
+{
+	// Unfortunately this cannot be const because the list widget doesn't expect a const array
+	static TArray<UClass*> SupportedLightActorTypes = {
+		ADirectionalLight::StaticClass(),
+		APointLight::StaticClass(),
+		ARectLight::StaticClass(),
+		ASkyLight::StaticClass(),
+		ASpotLight::StaticClass()
+	};
+
+	return &SupportedLightActorTypes;
+}
+
+#if WITH_EDITOR
+const FSlateBrush* UMovieGraphConditionGroupQuery_LightActorType::GetRowIcon(UClass* InLightActorType)
+{
+	return FSlateIconFinder::FindIconForClass(InLightActorType).GetIcon();
+}
+
+FText UMovieGraphConditionGroupQuery_LightActorType::GetRowText(UClass* InLightActorType)
+{
+	if (InLightActorType)
+	{
+		return InLightActorType->GetDisplayNameText();
+	}
+
+	return LOCTEXT("MovieGraphLightActorTypeConditionGroupQuery_Invalid", "(invalid light type)");
+}
+#endif	// WITH_EDITOR
 
 UMovieGraphConditionGroupQuery_ComponentTagName::UMovieGraphConditionGroupQuery_ComponentTagName()
 	: bOnlyMatchComponents(true)
