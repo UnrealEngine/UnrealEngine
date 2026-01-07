@@ -1876,17 +1876,17 @@ FSubstrateData GetSubstrateUnlitBSDF(float3 Emissive, float3 TransmittanceColor,
 	return SubstrateData;
 }
 
-FSubstrateData GetSubstrateHairBSDF(float3 BaseColor, float Scatter, float Specular, float Roughness, float Backlit, float3 Emissive, uint SharedLocalBasisIndex)
+FSubstrateData GetSubstrateHairBSDF(float3 BaseColor, float Scatter, float Specular, float Roughness, float Backlit, float3 Emissive, bool bComplexTransmittance, uint SharedLocalBasisIndex)
 {
 	FSubstrateData SubstrateData = GetInitialisedSubstrateData();
 
 	// Enable complex transmittance only for hair using cards/strands vertex factories
-	#ifndef USE_HAIR_COMPLEX_TRANSMITTANCE
-	  #if defined(HAIR_CARD_MESH_FACTORY) || defined(HAIR_STRAND_MESH_FACTORY)
-		#define USE_HAIR_COMPLEX_TRANSMITTANCE 1
-	  #else
-		#define USE_HAIR_COMPLEX_TRANSMITTANCE 0
+	#ifdef USE_HAIR_COMPLEX_TRANSMITTANCE
+	  #if USE_HAIR_COMPLEX_TRANSMITTANCE == 0
+		bComplexTransmittance = false;
 	  #endif
+	#elif defined(HAIR_CARD_MESH_FACTORY) || defined(HAIR_STRAND_MESH_FACTORY)
+		bComplexTransmittance = true;
 	#endif
 
 	BSDF_SETTYPE					(SubstrateData.InlinedBSDF, SUBSTRATE_BSDF_TYPE_HAIR);
@@ -1897,7 +1897,7 @@ FSubstrateData GetSubstrateHairBSDF(float3 BaseColor, float Scatter, float Specu
 	HAIR_ROUGHNESS					(SubstrateData.InlinedBSDF) = Roughness;
 	HAIR_SPECULAR					(SubstrateData.InlinedBSDF) = Specular;
 	HAIR_BACKLIT					(SubstrateData.InlinedBSDF) = Backlit;
-	HAIR_COMPLEXTRANSMITTANCE		(SubstrateData.InlinedBSDF) = USE_HAIR_COMPLEX_TRANSMITTANCE;
+	HAIR_COMPLEXTRANSMITTANCE		(SubstrateData.InlinedBSDF) = bComplexTransmittance;
 
 #if SUBSTRATE_INLINE_SHADING
 	SubstrateData.InlinedBSDF.Coverage = 1.0f;

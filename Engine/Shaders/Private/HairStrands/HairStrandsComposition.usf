@@ -448,7 +448,7 @@ void MainPS(
 
 	#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
 		const bool bWriteHairData = bWriteDummyData == 0;
-		FSubstrateBSDF HairBSDF = GetSubstrateHairBSDF(Samples_BaseColor, 0.f /*Scatter*/, Samples_Specular, Samples_Roughness, Samples_Backlit, 0 /*Emissive*/, 0/*SharedLocalBasisIndex*/).InlinedBSDF;
+		FSubstrateBSDF HairBSDF = GetSubstrateHairBSDF(Samples_BaseColor, 0.f /*Scatter*/, Samples_Specular, Samples_Roughness, Samples_Backlit, 0 /*Emissive*/, true /*bComplexTransmittance*/, 0/*SharedLocalBasisIndex*/).InlinedBSDF;
 
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelCoord.xy, uint2(ResolvedView.BufferSizeAndInvSize.xy), MaxBytesPerPixel);
 		FSubstratePixelHeader SubstratePixelHeader = InitialiseSubstratePixelHeader();

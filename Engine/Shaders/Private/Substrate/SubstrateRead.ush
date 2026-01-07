@@ -90,7 +90,8 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 		{
 			const float Scatter = GBuffer.Metallic;
 			const float BackLit = GBuffer.CustomData.b;
-			BSDF = GetSubstrateHairBSDF(GBuffer.BaseColor, Scatter, GBuffer.Specular, GBuffer.Roughness, BackLit, Emissive, SharedLocalBasisIndex).InlinedBSDF;
+			const bool bComplexTransmittance = ShouldUseHairComplexTransmittance(GBuffer);
+			BSDF = GetSubstrateHairBSDF(GBuffer.BaseColor, Scatter, GBuffer.Specular, GBuffer.Roughness, BackLit, Emissive, bComplexTransmittance, SharedLocalBasisIndex).InlinedBSDF;
 
 		}
 		else if (GBuffer.ShadingModelID == SHADINGMODELID_EYE)

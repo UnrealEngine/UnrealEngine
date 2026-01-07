@@ -1130,6 +1130,11 @@ float ConvertSubsurfaceProfileToFloat(uint InProfileIdUint)
 	return (0xFF & InProfileIdUint) * (1.f / 255.f);
 }
 
+bool ShouldUseHairComplexTransmittance(FGBufferData GBuffer)
+{
+	return GBuffer.CustomData.a > 0;
+}
+
 #if SHADING_PATH_DEFERRED
 
 #if FEATURE_LEVEL >= FEATURE_LEVEL_SM5
