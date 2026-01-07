@@ -435,7 +435,7 @@ namespace EpicGames.MsBuild
 			startInfo.EnvironmentVariables["DOTNET_MULTILEVEL_LOOKUP"] = "0"; // use only the bundled dotnet installation - ignore any other/system dotnet install
 
 			using LogEventParser parser = new LogEventParser(logger);
-			parser.Matchers.AddRange(Log.EventParser.Matchers);
+			parser.AddMatchers(Log.EventParser.EnabledMatchers);
 
 			logger.LogDebug("Running: {Application} {Arguments}", startInfo.FileName, startInfo.Arguments);
 			using Process dotnetProcess = new Process();

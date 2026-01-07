@@ -103,22 +103,52 @@ namespace EpicGames.Core
 		/// <param name="cursor">The input buffer</param>
 		/// <returns>Information about the error that was matched, or null if an error was not matched</returns>
 		LogEventMatch? Match(ILogCursor cursor);
+
+		/// <summary>
+		/// Get a name for this matcher, used to support dynamic matcher toggling. Names must not contain whitespace characters.
+		/// </summary>
+		/// <remarks>
+		/// This is an interface method with a default interface to allow for edge-cases like multiple matchers of the same type
+		/// but differing behaviour, matchers that want to be enabled or disabled together, inheritance etc.
+		/// </remarks>
+		string GetMatcherName() => GetType().Name;
 	}
 
 	/// <summary>
 	/// Turns raw text output into structured logging events
 	/// </summary>
-	public class LogEventParser : IDisposable
+	/// <remarks>
+	/// Log events matching the expected format will be processed by the parser, taking the specified action if possible,
+	/// and may not be output to users. The format is specified in <see cref="MatcherToggleRegex"/>, in addition to the commands
+	/// <c>&lt;-- Suspend Log Parsing --&gt;</c> and <c>&lt;-- Resume Log Parsing --&gt;</c>.
+	/// </remarks>
+	public partial class LogEventParser : IDisposable
 	{
 		/// <summary>
-		/// List of event matchers for this parser
+		/// A list of enabled event matchers for this parser.
 		/// </summary>
-		public List<ILogEventMatcher> Matchers { get; } = [];
+		public IEnumerable<ILogEventMatcher> EnabledMatchers => [.. _enabledMatchers];
 
 		/// <summary>
 		/// List of patterns to ignore
 		/// </summary>
 		public List<Regex> IgnorePatterns { get; } = [];
+
+		/// <summary>
+		/// A list of matchers all matchers, including disabled matchers.
+		/// </summary>
+		private readonly List<ILogEventMatcher> _matchers = [];
+
+		/// <summary>
+		/// A list of enabled matchers, to allow quicker iteration when parsing log lines.
+		/// It's expected that we'll parse significantly more log lines than we will toggle matcher states.
+		/// </summary>
+		private readonly List<ILogEventMatcher> _enabledMatchers = [];
+
+		/// <summary>
+		/// A mapping of matcher names to whether they're enabled. Items not present are enabled by default.
+		/// </summary>
+		private readonly Dictionary<string, bool> _matcherNameToEnabled = new(StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
 		/// Buffer of input lines
@@ -170,6 +200,12 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// The pattern matcher toggle commands must conform to.
+		/// </summary>
+		[GeneratedRegex("^<-- logeventparser (?<Action>suspend|resume) (?<MatcherName>\\S+) -->$", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
+		public static partial Regex MatcherToggleRegex();
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="logger">The logger to receive parsed output messages</param>
@@ -210,7 +246,10 @@ namespace EpicGames.Core
 		/// <param name="matchers">The matchers to add</param>
 		public void AddMatchers(IEnumerable<ILogEventMatcher> matchers)
 		{
-			Matchers.AddRange(matchers.Where(m => m is not null));
+			foreach (ILogEventMatcher matcher in matchers)
+			{
+				AddMatcher(matcher);
+			}
 		}
 
 		/// <summary>
@@ -224,7 +263,7 @@ namespace EpicGames.Core
 				if (type.IsClass && typeof(ILogEventMatcher).IsAssignableFrom(type))
 				{
 					ILogEventMatcher matcher = (ILogEventMatcher)Activator.CreateInstance(type)!;
-					Matchers.Add(matcher);
+					AddMatcher(matcher);
 				}
 			}
 		}
@@ -404,6 +443,53 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Add the new matcher, making sure its enabled state is correct.
+		/// </summary>
+		private void AddMatcher(ILogEventMatcher matcher)
+		{
+			if (matcher is null)
+			{
+				return;
+			}
+
+			bool enabled;
+			if (!_matcherNameToEnabled.TryGetValue(matcher.GetMatcherName(), out enabled))
+			{
+				enabled = true;
+			}
+
+			_matchers.Add(matcher);
+			if (enabled)
+			{
+				_enabledMatchers.Add(matcher);
+			}
+		}
+
+		/// <summary>
+		/// Set the given matcher to the given enabled state.
+		/// </summary>
+		private void ToggleMatcher(string matcherName, bool enabled)
+		{
+			_matcherNameToEnabled[matcherName] = enabled;
+			RecalculateEnabledMatchers();
+		}
+
+		/// <summary>
+		/// Clear and repopulate the list of enabled matchers.
+		/// </summary>
+		private void RecalculateEnabledMatchers()
+		{
+			_enabledMatchers.Clear();
+			foreach (ILogEventMatcher matcher in _matchers)
+			{
+				if (!_matcherNameToEnabled.TryGetValue(matcher.GetMatcherName(), out bool enabled) || enabled)
+				{
+					_enabledMatchers.Add(matcher);
+				}
+			}
+		}
+
+		/// <summary>
 		/// Adds a raw utf-8 string to the buffer
 		/// </summary>
 		/// <param name="data">The string data</param>
@@ -453,6 +539,16 @@ namespace EpicGames.Core
 				{
 					line = "";
 				}
+
+				Match match = MatcherToggleRegex().Match(line);
+				if (match.Success)
+				{
+					bool enabled = match.Groups["Action"].Value.Equals("resume", StringComparison.OrdinalIgnoreCase);
+					ToggleMatcher(match.Groups["MatcherName"].Value, enabled);
+					_buffer.MoveNext();
+					continue;
+				}
+
 				if (Regex.IsMatch(line, "<-- Suspend Log Parsing -->", RegexOptions.IgnoreCase))
 				{
 					_matchingEnabled--;
@@ -527,7 +623,7 @@ namespace EpicGames.Core
 		private List<LogEvent>? MatchEvent()
 		{
 			LogEventMatch? currentMatch = null;
-			foreach (ILogEventMatcher matcher in Matchers)
+			foreach (ILogEventMatcher matcher in _enabledMatchers)
 			{
 				LogEventMatch? match = null;
 				try
