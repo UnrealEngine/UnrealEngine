@@ -3,7 +3,7 @@
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 
-#include "LowLevelMemTrackerPrivate.h"
+#include "HAL/LLM/LLMPrivate.h"
 
 #include "Containers/Set.h"
 #include "Misc/AutomationTest.h"

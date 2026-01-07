@@ -9,7 +9,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/SortedMap.h"
-#include "LowLevelMemoryUtils.h"
+#include "HAL/LLM/MemoryUtils.h"
 
 // Private defines configuring LLM; see also public defines in LowLevelMemTracker.h
 // LLM_ALLOW_NAMES_TAGS: Set to 1 to allow arbitrary FNames to be used as tags, at the cost of more LLM memory usage per allocation. Set to 0 to store only the top-level ELLMTag for each allocation.

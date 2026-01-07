@@ -10,9 +10,9 @@
 #include "HAL/LowLevelMemStats.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/LLM/LLMPrivate.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "HAL/PlatformMemory.h" // for page allocation association.
-#include "LowLevelMemTrackerPrivate.h"
 #include "MemPro/MemProProfiler.h"
 #include "Math/NumericLimits.h"
 #include "Misc/CString.h"
