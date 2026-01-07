@@ -910,18 +910,38 @@ bool ULandscapeComponent::UpdateGrassTypes(bool bForceUpdate)
 bool ULandscapeComponent::CanRenderGrassMap() const
 {
 	// Check we can render
-	UWorld* ComponentWorld = GetWorld();
-	if (!GIsEditor || GUsingNullRHI || !ComponentWorld || ComponentWorld->IsGameWorld() || ComponentWorld->GetFeatureLevel() < ERHIFeatureLevel::SM5 || !SceneProxy)
+	const UWorld* World = GetWorld();
+	if (GUsingNullRHI || !World || !SceneProxy)
 	{
+		GRASS_DEBUG_LOG(TEXT("GrassMap No SceneProxy for %s"), *GetName());
 		return false;
 	}
 
-	UMaterialInstance* MaterialInstance = GetMaterialInstanceCount(false) > 0 ? GetMaterialInstance(0) : nullptr;
-	FMaterialResource* MaterialResource = MaterialInstance != nullptr ? MaterialInstance->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(ComponentWorld->GetFeatureLevel())) : nullptr;
-
 	// Check we can render the material
+	const int32 MatInstCount = GetCurrentRuntimeMaterialInstanceCount();
+	if (MatInstCount <= 0)
+	{
+		GRASS_DEBUG_LOG(TEXT("GrassMap MaterialInstanceCount %d <= 0 for %s (%d dyn:%d inst:%d mob:%d)"),
+			MatInstCount,
+			*GetName(),
+			GetLandscapeProxy()->bUseDynamicMaterialInstance ? 1 : 0,
+			MaterialInstancesDynamic.Num(),
+			MaterialInstances.Num(),
+			MobileMaterialInterfaces.Num());
+		return false;
+	}
+
+	UMaterialInterface* MaterialInterface = GetCurrentRuntimeMaterialInterface(0);
+	if (MaterialInterface == nullptr)
+	{
+		GRASS_DEBUG_LOG(TEXT("GrassMap MaterialInterface NULL for %s"), *GetName());
+		return false;
+	}
+
+	const FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(World->GetFeatureLevel()));
 	if (MaterialResource == nullptr)
 	{
+		GRASS_DEBUG_LOG(TEXT("GrassMap MaterialResource NULL for %s (%s feature level %d)"), *GetName(), *MaterialInterface->GetName(), World->GetFeatureLevel());
 		return false;
 	}
 
@@ -929,12 +949,12 @@ bool ULandscapeComponent::CanRenderGrassMap() const
 	FMaterialShaderTypes ShaderTypes;
 	UE::Landscape::Grass::AddGrassWeightShaderTypes(ShaderTypes);
 
-	FVertexFactoryType* LandscapeGrassVF = FindVertexFactoryType(FName(TEXT("FLandscapeFixedGridVertexFactory"), FNAME_Find));
+	const FVertexFactoryType* LandscapeGrassVF = FindVertexFactoryType(FName(TEXT("FLandscapeFixedGridVertexFactory"), FNAME_Find));
 	if (!MaterialResource->HasShaders(ShaderTypes, LandscapeGrassVF))
 	{
+		GRASS_DEBUG_LOG(TEXT("GrassMap MaterialResource does not have FixedGridVF for %s"), *GetName());
 		return false;
 	}
-
 	return true;
 }
 

@@ -488,7 +488,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 				return true;
 			}
 
-			bAllReady &= UE::Landscape::CanRenderGrassMap(LandscapeComponent);
+			bAllReady &= LandscapeComponent->CanRenderGrassMap();
 		}
 
 		if (bAllReady)

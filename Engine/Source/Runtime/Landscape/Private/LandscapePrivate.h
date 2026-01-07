@@ -10,6 +10,8 @@ LANDSCAPE_API DECLARE_LOG_CATEGORY_EXTERN(LogLandscape, Log, All);
 LANDSCAPE_API DECLARE_LOG_CATEGORY_EXTERN(LogLandscapeBP, Display, All);
 LANDSCAPE_API DECLARE_LOG_CATEGORY_EXTERN(LogGrass, Log, All);
 
+#define GRASS_DEBUG_LOG(...) UE_LOG(LogGrass, Verbose, __VA_ARGS__)
+
 /**
  * Landscape stats
  */

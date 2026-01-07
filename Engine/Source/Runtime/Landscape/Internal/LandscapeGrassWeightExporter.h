@@ -15,6 +15,7 @@ using FRDGTextureRef = FRDGTexture*;
 
 namespace UE::Landscape
 {
+	UE_DEPRECATED(5.8, "Use ULandscapeComponent::CanRenderGrassMap instead")
 	LANDSCAPE_API bool CanRenderGrassMap(ULandscapeComponent* Component);
 	LANDSCAPE_API bool IsRuntimeGrassMapGenerationSupported();
 }
