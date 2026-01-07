@@ -775,7 +775,7 @@ private:
 
 	friend class FReplicationWriter;
 	friend class FReplicationReader;
-	friend class UNetObjectFactory;
+	friend UNetObjectFactory;
 
 	static bool WriteNetRefHandleCreationInfo(UObjectReplicationBridge* Bridge, FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle)
 	{
