@@ -17,4 +17,8 @@ class IContextualAnimActorInterface : public IInterface
 
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Contextual Animation System")
 	class USkeletalMeshComponent* GetMesh() const;
+
+	/** Called from CAS Editor on the preview actor after spawn. Useful to give that actor a chance to run game-specific logic needed to be usable as preview actor in the CAS Editor */
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Contextual Animation System")
+	CONTEXTUALANIMATION_API void RefreshEditorPreview();
 };

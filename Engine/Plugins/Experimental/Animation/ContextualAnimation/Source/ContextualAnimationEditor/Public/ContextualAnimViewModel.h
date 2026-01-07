@@ -122,10 +122,6 @@ public:
 	bool StartTracking();
 	bool EndTracking();
 
-	bool IsChangeToActorTransformInSceneWaitingForConfirmation() const;
-	void ApplyChangeToActorTransformInScene();
-	void DiscardChangeToActorTransformInScene();
-
 	float GetPlaybackTime() const;
 	
 	bool CanMakeEdits() const;
@@ -207,9 +203,6 @@ private:
 	/** Enum to track the current state when modifying the transform of an actor in the scene */
 	enum class EModifyActorTransformInSceneState : uint8 {  Inactive, Modifying, WaitingForConfirmation };
 	EModifyActorTransformInSceneState ModifyingActorTransformInSceneState = EModifyActorTransformInSceneState::Inactive;
-
-	/** New MeshToScene value for the selected actor. Updated while dragging the actor around. Only committed when the user confirms the operation */
-	FTransform NewMeshToSceneTransform = FTransform::Identity;
 
 	/** Selected actor when the user starts modifying its transform in the scene */
 	TWeakObjectPtr<AActor> ModifyingTransformInSceneCachedActor;

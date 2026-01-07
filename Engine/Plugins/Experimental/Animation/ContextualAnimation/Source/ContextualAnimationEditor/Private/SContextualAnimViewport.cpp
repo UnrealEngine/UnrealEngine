@@ -35,18 +35,16 @@ void SContextualAnimViewport::Construct(const FArguments& InArgs, const FContext
 
 	auto GetNotificationVisibility = [this]()
 	{
-		return AssetEditorToolkitPtr.Pin()->GetViewModel()->IsChangeToActorTransformInSceneWaitingForConfirmation() ? EVisibility::Visible : EVisibility::Hidden;
+		return EVisibility::Hidden;
 	};
 
 	auto ApplyChanges = [this]()
 	{
-		AssetEditorToolkitPtr.Pin()->GetViewModel()->ApplyChangeToActorTransformInScene();
 		return FReply::Handled();
 	};
 
 	auto CancelChanges = [this]()
  	{
-		AssetEditorToolkitPtr.Pin()->GetViewModel()->DiscardChangeToActorTransformInScene();
 		return FReply::Handled();
 	};
 
