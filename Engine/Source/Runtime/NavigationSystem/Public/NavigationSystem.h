@@ -47,6 +47,7 @@ struct FDebugText;
 struct FNavigationRelevantData;
 struct FNavigationOctreeElement;
 struct FNavigationElement;
+struct FAssetCompileData;
 
 #if !UE_BUILD_SHIPPING
 #define ALLOW_TIME_SLICE_DEBUG 1
@@ -112,6 +113,7 @@ namespace ENavigationBuildLock
 		NoUpdateInPIE = 1 << 2,			// PIE doesn't allow automatic updates
 		InitialLock = 1 << 3,			// initial lock, release manually after levels are ready for rebuild (e.g. streaming)
 		Custom = 1 << 4,
+		AsyncLoadLock = 1 << 5			// used in editor worlds to prevent automatic update when loading a map using async loading 
 	};
 }
 
@@ -351,6 +353,12 @@ protected:
 	UPROPERTY()
 	uint32 bDirtyNavDataPackageOnNavigationGenerationFinished : 1;
 
+#if WITH_EDITORONLY_DATA	
+	/** In editor worlds, wait for async loading to finish before allowing to build navigation automatically (true by default). */
+	UPROPERTY(config, EditAnywhere, Category=NavigationSystem)
+	uint32 bWaitForAsyncLoadingBeforeBuildingNavigationAutomatically : 1 = true;
+#endif	
+
 public:
 	/** if set to true will result navigation system not rebuild navigation until 
 	 *	a call to ReleaseInitialBuildingLock() is called. Does not influence 
@@ -481,6 +489,14 @@ private:
 
 	/** Unregisters from the navigation objects repository subsystem delegates */
 	void UnregisterFromRepositoryDelegates() const;
+
+#if WITH_EDITOR	
+	void UpdateDelayedUnlockeRegistration(const TArray<FAssetCompileData>& AssetCompileData);
+	void RegisterDelayedUnlock(float DelayInSeconds);
+	void UnregisterDelayedUnlock();
+
+	FTSTicker::FDelegateHandle DelayedUnlockHandle;
+#endif // WITH_EDITOR
 
 public:
 	//----------------------------------------------------------------------//

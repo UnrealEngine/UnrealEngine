@@ -49,6 +49,7 @@
 #endif // WITH_RECAST
 
 #if WITH_EDITOR
+#include "AssetCompilingManager.h"
 #include "EditorModeManager.h"
 #include "EditorModes.h"
 #include "LevelEditor.h"
@@ -1049,6 +1050,18 @@ void UNavigationSystemV1::DoInitialSetup()
 	CreateCrowdManager();
 
 	RegisterToRepositoryDelegates();
+
+#if WITH_EDITOR		
+	if (bWaitForAsyncLoadingBeforeBuildingNavigationAutomatically && GetIsAutoUpdateEnabled() && OperationMode == FNavigationSystemRunMode::EditorMode)
+	{
+		AddNavigationBuildLock(ENavigationBuildLock::AsyncLoadLock);
+
+		FAssetCompilingManager::Get().OnAssetPostCompileEvent().AddUObject(this, &UNavigationSystemV1::UpdateDelayedUnlockeRegistration);
+
+		// Run it at least once to make sure we don't stay locked.
+		UpdateDelayedUnlockeRegistration({});
+	}
+#endif // WITH_EDITOR	
 
 	bInitialSetupHasBeenPerformed = true;
 }
@@ -5032,6 +5045,9 @@ void UNavigationSystemV1::CleanUp(FNavigationSystem::ECleanupMode Mode)
 	{
 		GEngine->OnActorMoved().RemoveAll(this);
 	}
+
+	FAssetCompilingManager::Get().OnAssetPostCompileEvent().RemoveAll(this);
+	UnregisterDelayedUnlock();
 #endif // WITH_EDITOR
 
 	FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
@@ -5716,6 +5732,63 @@ void UNavigationSystemV1::UnregisterFromRepositoryDelegates() const
 	Repository->OnNavigationElementAddedDelegate = nullptr;
 	Repository->OnNavigationElementRemovedDelegate = nullptr;
 }
+
+#if WITH_EDITOR
+void UNavigationSystemV1::UpdateDelayedUnlockeRegistration(const TArray<FAssetCompileData>& AssetCompileData)
+{
+	// Register a delayed unlock navigation when all assets are finished compiling.
+	if (FAssetCompilingManager::Get().GetNumRemainingAssets() == 0)
+	{
+		// Wait until we get some idle time to avoid unlocking too soon
+		constexpr float TimeDelay = 2.f;
+		RegisterDelayedUnlock(TimeDelay);
+	}
+	else
+	{
+		// We're not idle anymore, unregister unlocink until we get to 0 assets again
+		UnregisterDelayedUnlock();
+	}
+}
+
+void UNavigationSystemV1::RegisterDelayedUnlock(float DelayInSeconds)
+{
+	// Unregister the previous one and register a new one.
+	UnregisterDelayedUnlock();
+
+	// The editor might be unresponsive during heavy asset compilation so we 
+	// not only need a delay, but also a minimum amount of frames
+	// to pass until we call the actual refresh.
+	DelayedUnlockHandle = FTSTicker::GetCoreTicker().AddTicker(
+		TEXT("UNavigationSystemV1 async loading wait for unlock"),
+		0.f,
+		[this, FireInTickCount = 16, DelayInSeconds](float DeltaTime) mutable
+		{
+			DelayInSeconds -= DeltaTime;
+			if (--FireInTickCount <= 0 && DelayInSeconds <= 0.f && FAssetCompilingManager::Get().GetNumRemainingAssets() == 0)
+			{
+				FAssetCompilingManager::Get().OnAssetPostCompileEvent().RemoveAll(this);
+				
+				// Cleared initial async load dirty areas and remove AsyncLoadLock
+				DefaultDirtyAreasController.Reset();
+				RemoveNavigationBuildLock(ENavigationBuildLock::AsyncLoadLock, ELockRemovalRebuildAction::NoRebuild);
+				
+				return false; // stop ticker
+			}
+
+			return true;
+		}
+	);
+}
+
+void UNavigationSystemV1::UnregisterDelayedUnlock()
+{
+	if (DelayedUnlockHandle.IsValid())
+	{
+		FTSTicker::RemoveTicker(DelayedUnlockHandle);
+		DelayedUnlockHandle.Reset();
+	}
+}
+#endif // WITH_EDITOR
 
 void UNavigationSystemV1::UpdateInvokers()
 {
