@@ -97,11 +97,12 @@ public:
 	UE_API virtual void LocalOnUMGWidgetCreated() override;
 	UE_API virtual bool LocalIsReplicationReady() const override;
 
+protected:
+	UE_API virtual UObject* ProcessResourceObject();
+
 private:
 	UFUNCTION()
 	UE_API void OnRep_Data();
-
-	UE_API UObject* ProcessResourceObject();
 
 private:
 	/** Tinting applied to the image. */
