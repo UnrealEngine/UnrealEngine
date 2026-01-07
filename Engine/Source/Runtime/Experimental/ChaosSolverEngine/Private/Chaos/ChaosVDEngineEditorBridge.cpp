@@ -168,7 +168,7 @@ void FChaosVDEngineEditorBridge::SerializeCollisionChannelsNames()
 			Info.DisplayName = CollisionProfileData->ReturnChannelNameFromContainerIndex(ChannelIndex).ToString();
 			Info.CollisionChannel = ChannelIndex;
 			Info.bIsTraceType = CollisionProfileData->ConvertToTraceType(static_cast<ECollisionChannel>(ChannelIndex)) != TraceTypeQuery_MAX;
-			CollisionChannelInfoContainer.CustomChannelsNames[ChannelIndex] = Info;
+			CollisionChannelInfoContainer.CollisionChannelInfos.Add(Info);
 		}
 	}
 

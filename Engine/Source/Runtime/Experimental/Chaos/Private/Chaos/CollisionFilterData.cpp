@@ -70,6 +70,15 @@ namespace Chaos::Filter
 		return (uint64)1 << (uint64)GetCollisionChannelIndex(Word3);
 	}
 
+	uint8 GetFirstCollisionChannelIndex(uint64 Mask)
+	{
+		if (Mask == 0)
+		{
+			return 0;
+		}
+		return (uint8)FMath::CountTrailingZeros64(Mask);
+	}
+
 	void SetCollisionChannel(uint32& Word3, uint32 Value)
 	{
 		const uint32 Word3Cleared = Word3 & ~CollisionChannelMask;
@@ -158,6 +167,12 @@ namespace Chaos::Filter
 	void FInstanceData::SetComponentId(const uint32 InComponentId)
 	{
 		ComponentId = InComponentId;
+	}
+
+	void FInstanceData::Serialize(FChaosArchive& Ar)
+	{
+		Ar << OwnerId;
+		Ar << ComponentId;
 	}
 
 	FString FInstanceData::ToString() const
@@ -254,6 +269,30 @@ namespace Chaos::Filter
 
 		const bool bBlocking = (ChannelMask0 & BlockMask1) && (ChannelMask1 & BlockMask0);
 		return bBlocking ? ENarrowFilterResult::Block : ENarrowFilterResult::None;
+	}
+
+	void FShapeFilterData::Serialize(FChaosArchive& Ar)
+	{
+		Ar << BlockChannels;
+		Ar << OverlapChannels;
+
+		// Pre-emptively serialize the channel as a separate mask. This will allow easy extending to multiple channels later
+		if (Ar.IsLoading())
+		{
+			uint64 ChannelMask;
+			Ar << ChannelMask;
+			Ar << Word3;
+			uint8 ChannelIndex = GetFirstCollisionChannelIndex(ChannelMask);
+			SetCollisionChannel(Word3, ChannelIndex);
+		}
+		else
+		{
+			uint32 TempWord3 = Word3;
+			TempWord3 &= ~CollisionChannelMask;
+			uint64 ChannelMask = GetCollisionChannelMask64(Word3);
+			Ar << ChannelMask;
+			Ar << TempWord3;
+		}
 	}
 
 	FString FShapeFilterData::ToString() const
@@ -657,6 +696,41 @@ namespace Chaos::Filter
 			return MaskFilter | ChannelIndex | Flags;
 		}
 		return SimWord3;
+	}
+
+	FCombinedShapeFilterData FShapeFilterBuilder::LoadFromLegacySerialization(const FCollisionFilterData& QueryFilterData, const FCollisionFilterData& SimFilterData)
+	{
+		uint32 Word3 = QueryFilterData.Word3;
+		if (QueryFilterData.Word3 != SimFilterData.Word3)
+		{
+			const uint32 QueryMaskFilter = QueryFilterData.Word3 & MaskFilterMask;
+			const uint32 QueryChannelIndex = QueryFilterData.Word3 & LegacyCollisionChannelMask;
+			const uint32 QueryFlags = QueryFilterData.Word3 & LegacyQueryFlagsMask;
+			const uint32 SimMaskFilter = SimFilterData.Word3 & MaskFilterMask;
+			const uint32 SimChannelIndex = SimFilterData.Word3 & LegacyCollisionChannelMask;
+			const uint32 SimFlags = SimFilterData.Word3 & LegacySimFlagsMask;
+			UE_CLOG(QueryMaskFilter != SimMaskFilter, LogChaos, Warning, TEXT("Deserializing collision filters with different mask filters: Query(0x%X), Sim(0x%X). Query mask filter will be used."), QueryMaskFilter >> MaskFilterBitsOffset, SimMaskFilter >> MaskFilterBitsOffset);
+			UE_CLOG(QueryChannelIndex != SimChannelIndex, LogChaos, Warning, TEXT("Deserializing collision filters with different collision channels: Query(%d), Sim(%d). Query collision channel will be used."), QueryChannelIndex >> LegacyCollisionChannelBitsOffset, SimChannelIndex >> LegacyCollisionChannelBitsOffset);
+
+			const uint32 MaskFilter = QueryMaskFilter != 0 ? QueryMaskFilter : SimMaskFilter;
+			const uint32 ChannelIndex = QueryChannelIndex != 0 ? QueryChannelIndex : SimChannelIndex;
+			const uint32 Flags = QueryFlags | SimFlags;
+			Word3 = MaskFilter | ChannelIndex | Flags;
+		}
+		const uint32 QueryBlockMask = QueryFilterData.Word1;
+		const uint32 SimBlockMask = SimFilterData.Word1;
+		uint32 BlockMask = QueryBlockMask;
+		UE_CLOG(QueryBlockMask != SimBlockMask, LogChaos, Warning, TEXT("Deserializing collision filters with different block masks: Query(0x%X), Sim(0x%X). Query block mask will be used."), QueryBlockMask, SimBlockMask);
+
+		FCombinedShapeFilterData CombinedShapeFilterData;
+		CombinedShapeFilterData.InstanceData.OwnerId = QueryFilterData.Word0;
+		CombinedShapeFilterData.InstanceData.ComponentId = SimFilterData.Word2;
+
+		CombinedShapeFilterData.ShapeFilterData.BlockChannels = BlockMask;
+		CombinedShapeFilterData.ShapeFilterData.OverlapChannels = QueryFilterData.Word2;
+		CombinedShapeFilterData.ShapeFilterData.Word3 = LegacyToNewWord3(Word3);
+
+		return CombinedShapeFilterData;
 	}
 
 	void FShapeFilterBuilder::BuildFromLegacyShapeFilter(const FCollisionFilterData& QueryFilterData, const FCollisionFilterData& SimFilterData, const uint32 BlockChannels, const uint32 Word3, FCombinedShapeFilterData& OutCombinedShapeFilterData)

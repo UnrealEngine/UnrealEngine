@@ -66,18 +66,31 @@ struct FChaosVDCollisionObjectQueryParams : public FChaosVDWrapperDataBase
 {
 	GENERATED_BODY()
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FChaosVDCollisionObjectQueryParams() = default;
+	FChaosVDCollisionObjectQueryParams(const FChaosVDCollisionObjectQueryParams&) = default;
+	FChaosVDCollisionObjectQueryParams(FChaosVDCollisionObjectQueryParams&&) = default;
+	FChaosVDCollisionObjectQueryParams& operator=(const FChaosVDCollisionObjectQueryParams&) = default;
+	FChaosVDCollisionObjectQueryParams& operator=(FChaosVDCollisionObjectQueryParams&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
 
 	template <typename TOther>
 	void CopyFrom(const TOther& Other)
 	{
-		ObjectTypesToQuery = Other.GetObjectTypesToQuery();
+		ObjectTypesToQuery64 = Other.GetObjectTypesToQuery();
 		IgnoreMask = Other.IgnoreMask;
 		bHasValidData = true;
 	}
 	
-	UPROPERTY(VisibleAnywhere, Category=QueryData)
-	uint8 ObjectTypesToQuery = 0;
+	#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "ObjectTypesToQuery has been deprecated")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "ObjectTypesToQuery has been deprecated"))
+	uint8 ObjectTypesToQuery_DEPRECATED = 0;
+	#endif // WITH_EDITORONLY_DATA
+
+	UE_INTERNAL uint64 ObjectTypesToQuery64 = 0;
 
 	UPROPERTY(VisibleAnywhere, Category=QueryData)
 	uint8 IgnoreMask = 0;

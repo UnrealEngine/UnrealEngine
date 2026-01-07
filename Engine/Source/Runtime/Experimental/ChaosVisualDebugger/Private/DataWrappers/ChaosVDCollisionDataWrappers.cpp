@@ -201,6 +201,62 @@ bool FChaosVDCollisionFilterData::Serialize(FArchive& Ar)
 	return !Ar.IsError();
 }
 
+bool FChaosVDCollisionFilterDataV2::Serialize(FArchive& Ar)
+{
+	Ar << OwnerId;
+	Ar << ComponentId;
+	Ar << OverlapMask;
+	Ar << BlockMask;
+	Ar << CollisionChannelMask;
+	Ar << MaskFilterAndFlags;
+
+	return !Ar.IsError();
+}
+
+uint8 FChaosVDCollisionFilterDataV2::GetMaskFilter() const
+{
+	const uint64 Result = (MaskFilterAndFlags & MaskFilterMask) >> MaskFilterOffset;
+	return static_cast<uint8>(Result);
+}
+
+uint32 FChaosVDCollisionFilterDataV2::GetFlags() const
+{
+	return MaskFilterAndFlags & FlagsMask;
+}
+
+void FChaosVDCollisionFilterDataV2::SetMaskFilterAndFlags(uint32 InMaskFilter, uint32 InFlags)
+{
+	const uint64 MaskFilterPart = (InMaskFilter << MaskFilterOffset) & MaskFilterMask;
+	const uint64 FlagsPart = InFlags & FlagsMask;
+	MaskFilterAndFlags = MaskFilterPart | FlagsPart;
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void FChaosVDCollisionFilterDataV2::LoadLegacy(const FChaosVDCollisionFilterData& QueryData, const FChaosVDCollisionFilterData& SimData)
+{
+	bLoadedFromLegacy = true;
+	OwnerId = QueryData.Word0;
+	BlockMask = QueryData.Word1;
+	OverlapMask = QueryData.Word2;
+	ComponentId = SimData.Word2;
+
+	// Pull the collision channel index out and clear the old bits
+	const uint32 CollisionChannelIndex = (QueryData.Word3 & CollisionChannelIndexMask) >> CollisionChannelIndexOffset;
+	MaskFilterAndFlags = QueryData.Word3 & ~CollisionChannelIndexMask;
+	CollisionChannelMask = 1LLU << CollisionChannelIndex;
+
+	LegacySimBlockMask = SimData.Word1;
+	LegacySimWord3 = SimData.Word3;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void FChaosVDCollisionFilterDataV2::ExtractWord3(const uint32 Word3, uint8& OutMaskFilter, uint8& OutChannelIndex, uint32& OutFlags)
+{
+	OutFlags = (Word3 & FlagsMask);
+	OutChannelIndex = (Word3 & CollisionChannelIndexMask) >> CollisionChannelIndexOffset;
+	OutMaskFilter = (Word3 & MaskFilterMask) >> MaskFilterOffset;
+}
+
 bool FChaosVDShapeCollisionData::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
@@ -229,8 +285,25 @@ bool FChaosVDShapeCollisionData::Serialize(FArchive& Ar)
 
 	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::SimAndQueryDataSupportInChaosVisualDebugger)
 	{
-		Ar << SimData;
-		Ar << QueryData;
+		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::CollisionFilter64Bit)
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#if !WITH_EDITORONLY_DATA
+			FChaosVDCollisionFilterData SimData_DEPRECATED, QueryData_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
+
+			Ar << SimData_DEPRECATED;
+			Ar << QueryData_DEPRECATED;
+			if (Ar.IsLoading())
+			{
+				FilterData.LoadLegacy(QueryData_DEPRECATED, SimData_DEPRECATED);
+			}
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+		else
+		{
+			Ar << FilterData;
+		}
 	}
 
 	return !Ar.IsError();
@@ -242,8 +315,7 @@ bool FChaosVDShapeCollisionData::operator==(const FChaosVDShapeCollisionData& Ot
 			&& bSimCollision == Other.bSimCollision
 			&& bQueryCollision == Other.bQueryCollision
 			&& bIsProbe == Other.bIsProbe
-			&& QueryData == Other.QueryData
-			&& SimData == Other.SimData;
+			&& FilterData == Other.FilterData;
 }
 
 bool FChaosVDCollisionChannelInfo::Serialize(FArchive& Ar)
@@ -259,7 +331,20 @@ bool FChaosVDCollisionChannelInfo::Serialize(FArchive& Ar)
 
 bool FChaosVDCollisionChannelsInfoContainer::Serialize(FArchive& Ar)
 {
-	CVD_SERIALIZE_STATIC_ARRAY(Ar, CustomChannelsNames);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::CollisionFilter64Bit)
+	{
+		constexpr uint32 Size = 32;
+		CollisionChannelInfos.SetNum(Size);
+		for (uint32 I = 0; I < Size; ++I)
+		{
+			Ar << CollisionChannelInfos[I];
+		}
+	}
+	else
+	{
+		Ar << CollisionChannelInfos;
+	}
 
 	return !Ar.IsError();
 }

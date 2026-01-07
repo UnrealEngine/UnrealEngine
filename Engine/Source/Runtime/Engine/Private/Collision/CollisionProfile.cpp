@@ -10,7 +10,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogCollisionProfile, Warning, All)
 
-constexpr uint32 MaxNumCollisionChannels = 32;
+constexpr uint32 MaxNumCollisionChannels = 64;
 #define IS_VALID_COLLISIONCHANNEL(x) ((x)> ECC_Destructible && (x) < ECC_OverlapAll_Deprecated)
 
 // do not chnage this name. This value is serialize to other object, if you change, it will mess up serialization, you'll need to fix up name by versioning

@@ -4,6 +4,7 @@
 
 #include "ChaosVDModule.h"
 #include "ChaosVDScene.h"
+#include "CollisionQueryParams.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "DataWrappers/ChaosVDParticleDataWrapper.h"
@@ -111,6 +112,7 @@ TSharedPtr<FChaosVDCollisionChannelsInfoContainer> FChaosVDDetailsCustomizationU
 
 	const int32 NumEnum = Enum->NumEnums();
 	constexpr int32 ExpectedChannels = FChaosVDDetailsCustomizationUtils::GetMaxCollisionChannelIndex();
+	NewCollisionChannelsInfoContainer->CollisionChannelInfos.SetNum(ExpectedChannels);
 
 	if (NumEnum < ExpectedChannels)
 	{
@@ -128,7 +130,7 @@ TSharedPtr<FChaosVDCollisionChannelsInfoContainer> FChaosVDDetailsCustomizationU
 		Info.CollisionChannel = static_cast<ECollisionChannel>(ChannelIndex);
 		Info.bIsTraceType = Enum->GetMetaData(*TraceType, ChannelIndex) == TEXT("1");
 
-		NewCollisionChannelsInfoContainer->CustomChannelsNames[ChannelIndex] = Info;
+		NewCollisionChannelsInfoContainer->CollisionChannelInfos[ChannelIndex] = Info;
 	}
 
 	return NewCollisionChannelsInfoContainer;
@@ -221,9 +223,7 @@ void FChaosVDDetailsCustomizationUtils::BuildCollisionChannelMatrix(const FChaos
 	IDetailGroup& TraceResponsesGroup = ParentCategoryGroup.AddGroup(TEXT("CollisionTraceResponses"), LOCTEXT("CollisionTraceResponsesLabel", "Trace Responses"), bStartExpanded);
 	TraceResponsesGroup.EnableReset(false);
 
-	constexpr int32 ExpectedChannels = FChaosVDDetailsCustomizationUtils::GetMaxCollisionChannelIndex();
-
-	for (int32 ChannelIndex = 0; ChannelIndex < ExpectedChannels; ++ChannelIndex)
+	for (int32 ChannelIndex = 0; ChannelIndex < CollisionChannelsInfo.Num(); ++ChannelIndex)
 	{
 		const FChaosVDCollisionChannelInfo& ChannelInfo = CollisionChannelsInfo[ChannelIndex];
 		if (ChannelInfo.bIsTraceType)
@@ -235,7 +235,7 @@ void FChaosVDDetailsCustomizationUtils::BuildCollisionChannelMatrix(const FChaos
 	IDetailGroup& CollisionResponsesGroup = ParentCategoryGroup.AddGroup(TEXT("CollisionObjectResponses"), LOCTEXT("CollisionObjectResponses", "Object Responses"), bStartExpanded);
 	TraceResponsesGroup.EnableReset(false);
 
-	for (int32 ChannelIndex = 0; ChannelIndex < ExpectedChannels; ++ChannelIndex)
+	for (int32 ChannelIndex = 0; ChannelIndex < CollisionChannelsInfo.Num(); ++ChannelIndex)
 	{
 		const FChaosVDCollisionChannelInfo& ChannelInfo = CollisionChannelsInfo[ChannelIndex];
 		if (!ChannelInfo.bIsTraceType)
@@ -261,6 +261,27 @@ TSharedRef<SWidget> FChaosVDDetailsCustomizationUtils::CreateCollisionResponseMa
 				return ECheckBoxState::Undetermined;
 			})
 		];
+}
+
+void FChaosVDDetailsCustomizationUtils::ExtractResponseContainer(const uint64 BlockMask, const uint64 OverlapMask, FCollisionResponseContainer& OutResponses)
+{
+	constexpr uint32 ChannelCount = UE_ARRAY_COUNT(FCollisionResponseContainer::EnumArray);
+	static_assert(ChannelCount == 64);
+
+	for (uint32 ChannelIndex = 0; ChannelIndex < ChannelCount; ++ChannelIndex)
+	{
+		const uint64 ChannelBit = ECC_TO_BITFIELD(ChannelIndex);
+		uint8 Response = ECR_Ignore;
+		if (BlockMask & ChannelBit)
+		{
+			Response = ECR_Block;
+		}
+		else if (OverlapMask & ChannelBit)
+		{
+			Response = ECR_Overlap;
+		}
+		OutResponses.EnumArray[ChannelIndex] = Response;
+	}
 }
 
 void FChaosVDDetailsCustomizationUtils::AddWidgetRowForCheckboxValue(TAttribute<ECheckBoxState>&& State, const FText& InValueName, IDetailGroup& DetailGroup)

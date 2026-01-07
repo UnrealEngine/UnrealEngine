@@ -92,7 +92,7 @@ void FChaosVDShapeDataCustomization::CustomizeChildren(TSharedRef<IPropertyHandl
 		return;
 	}
 
-	CacheCurrentCollisionChannelData();
+	CacheCollisionFilterData();
 	
 	TSharedPtr<IPropertyHandle> CollisionTraceTypeHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FChaosVDShapeCollisionData, CollisionTraceType));
 	CollisionCategoryBuilder.AddProperty(CollisionTraceTypeHandle.ToSharedRef());
@@ -139,9 +139,15 @@ void FChaosVDShapeDataCustomization::CustomizeChildren(TSharedRef<IPropertyHandl
 		]
 	];
 
-	BuildCollisionFilerDataLayout(ECollisionFilterDataType::Query, LOCTEXT("QueryFilterDataRowLabel", "Query Filter Data"), ParentLayoutBuilder, ECollisionFilterLayoutFlags::StartExpanded);
-
-	BuildCollisionFilerDataLayout(ECollisionFilterDataType::Sim, LOCTEXT("SimFilterDataRowLabel", "Sim Filter Data"), ParentLayoutBuilder, ECollisionFilterLayoutFlags::StartExpanded);
+	if (!bFiltersRequireSplitView)
+	{
+		BuildCollisionFilerDataLayout(ECollisionFilterDataType::Query, LOCTEXT("QueryFilterDataRowLabel", "Filter Data"), ParentLayoutBuilder, ECollisionFilterLayoutFlags::StartExpanded);
+	}
+	else
+	{
+		BuildCollisionFilerDataLayout(ECollisionFilterDataType::Query, LOCTEXT("QueryFilterDataRowLabel", "Query Filter Data"), ParentLayoutBuilder, ECollisionFilterLayoutFlags::StartExpanded);
+		BuildCollisionFilerDataLayout(ECollisionFilterDataType::Sim, LOCTEXT("SimFilterDataRowLabel", "Sim Filter Data"), ParentLayoutBuilder, ECollisionFilterLayoutFlags::StartExpanded);
+	}
 }
 
 void FChaosVDShapeDataCustomization::BuildCollisionFilerDataLayout(ECollisionFilterDataType FilterDataType, const FText& InDetailsGroupLabel, IDetailLayoutBuilder& ParentLayoutBuilder, ECollisionFilterLayoutFlags LayoutFlags)
@@ -205,7 +211,7 @@ void FChaosVDShapeDataCustomization::BuildCollisionFilerDataLayout(ECollisionFil
 	});
 
 	FChaosVDDetailsCustomizationUtils::BuildCollisionChannelMatrix(CollisionSimChannelStateGetter,
-	                                                               { CachedCollisionChannelInfos->CustomChannelsNames, UE_ARRAY_COUNT(CachedCollisionChannelInfos->CustomChannelsNames)},
+	                                                               CachedCollisionChannelInfos->CollisionChannelInfos,
 	                                                               CollisionResponseGroup);
 }
 
@@ -249,11 +255,8 @@ FText FChaosVDShapeDataCustomization::GetCurrentCollisionChannelAsText(ECollisio
 {
 	if (FChaosVDShapeCollisionData* Data = CurrentShapeDataHandle ? CurrentShapeDataHandle->GetDataInstance() : nullptr)
 	{
-		FChaosVDCollisionFilterData& FilterDataRef = FilterDataType == ECollisionFilterDataType::Query ? Data->QueryData : Data->SimData;
-		uint8 QueryExtraFilter = 0;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return UEnum::GetDisplayValueAsText(GetCollisionChannelAndExtraFilter(FilterDataRef.Word3, QueryExtraFilter));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		const FCachedFilterData& FilterData = CachedFilterData[FilterDataType];
+		return UEnum::GetDisplayValueAsText((ECollisionChannel)FilterData.ChannelIndex);
 	}
 
 	return FText::GetEmpty();
@@ -263,13 +266,8 @@ uint8 FChaosVDShapeDataCustomization::GetCurrentExtraFilter(ECollisionFilterData
 {
 	if (FChaosVDShapeCollisionData* Data = CurrentShapeDataHandle ? CurrentShapeDataHandle->GetDataInstance() : nullptr)
 	{
-		FChaosVDCollisionFilterData& FilterDataRef = FilterDataType== ECollisionFilterDataType::Query ? Data->QueryData : Data->SimData;
-		uint8 QueryExtraFilter = 0;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		GetCollisionChannelAndExtraFilter(FilterDataRef.Word3, QueryExtraFilter);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
-		return QueryExtraFilter;
+		const FCachedFilterData& FilterData = CachedFilterData[FilterDataType];
+		return FilterData.MaskFilter;
 	}
 
 	return 0;
@@ -277,37 +275,25 @@ uint8 FChaosVDShapeDataCustomization::GetCurrentExtraFilter(ECollisionFilterData
 
 ECollisionResponse FChaosVDShapeDataCustomization::GetCurrentCollisionResponseForChannel(int32 ChannelIndex, ECollisionFilterDataType Type) const
 {
-	constexpr int32 MaxChannels = FChaosVDDetailsCustomizationUtils::GetMaxCollisionChannelIndex();
-
-	if (ChannelIndex >= MaxChannels)
+	if (CurrentShapeDataHandle == nullptr || CurrentShapeDataHandle->GetDataInstance() == nullptr)
 	{
 		return ECollisionResponse::ECR_MAX;
 	}
 
-	if (!CurrentShapeDataHandle->GetDataInstance())
+	const FCachedFilterData& FilterData = CachedFilterData[Type];
+	if (ChannelIndex < 0 || ChannelIndex >= UE_ARRAY_COUNT(FilterData.Responses.EnumArray))
 	{
 		return ECollisionResponse::ECR_MAX;
 	}
-
-	switch (Type)
-	{
-		case Query:
-			return static_cast<ECollisionResponse>(CachedQueryCollisionResponsesFlagsPerChannel.EnumArray[ChannelIndex]);
-		case Sim:
-			return static_cast<ECollisionResponse>(CachedSimCollisionResponsesFlagsPerChannel.EnumArray[ChannelIndex]);
-		default:
-			break;
-	}
-
-	return ECollisionResponse::ECR_MAX;
+	return static_cast<ECollisionResponse>(FilterData.Responses.EnumArray[ChannelIndex]);
 }
 
 ECheckBoxState FChaosVDShapeDataCustomization::GetCurrentStateForFilteringFlag(ECollisionFilterDataType Type, Chaos::EFilterFlags FilteringFlag) const
 {
 	if (FChaosVDShapeCollisionData* Data = CurrentShapeDataHandle ? CurrentShapeDataHandle->GetDataInstance() : nullptr)
 	{
-		FChaosVDCollisionFilterData& FilterDataRef = Type == Query ? Data->QueryData : Data->SimData;
-		return FilterDataRef.Word3 & static_cast<uint8>(FilteringFlag) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		const FCachedFilterData& FilterData = CachedFilterData[Type];
+		return EnumHasAnyFlags(FilterData.Flags, FilteringFlag) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 	}
 	
 	return ECheckBoxState::Undetermined;
@@ -337,17 +323,48 @@ void FChaosVDShapeDataCustomization::AddCollisionFilterFlagRow(ECollisionFilterD
 	FChaosVDDetailsCustomizationUtils::AddWidgetRowForCheckboxValue(MoveTemp(CheckBoxStateAttribute), FText::FromString(Chaos::LexToString(Flag)), DetailGroup);
 }
 
-void FChaosVDShapeDataCustomization::CacheCurrentCollisionChannelData()
+void FChaosVDShapeDataCustomization::CacheCollisionFilterData()
 {
-	if (FChaosVDShapeCollisionData* Data = CurrentShapeDataHandle ? CurrentShapeDataHandle->GetDataInstance() : nullptr)
+	const FChaosVDShapeCollisionData* Data = CurrentShapeDataHandle ? CurrentShapeDataHandle->GetDataInstance() : nullptr;
+	if (Data == nullptr)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		FCollisionFilterData QueryFilterData = FChaosVDDetailsCustomizationUtils::ConvertToEngineFilteringData(Data->QueryData);
-		CachedQueryCollisionResponsesFlagsPerChannel = ExtractQueryCollisionResponseContainer(QueryFilterData);
+		return;
+	}
 
-		FCollisionFilterData SimFilterData = FChaosVDDetailsCustomizationUtils::ConvertToEngineFilteringData(Data->SimData);
-		CachedSimCollisionResponsesFlagsPerChannel = ExtractSimCollisionResponseContainer(SimFilterData);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	const FChaosVDCollisionFilterDataV2& FilterData = Data->FilterData;
+	constexpr uint32 ChannelCount = ECollisionChannel::ECC_OverlapAll_Deprecated;
+	static_assert(ChannelCount == 64);
+	static_assert(UE_ARRAY_COUNT(FCollisionResponseContainer::EnumArray) == ChannelCount);
+
+	FCachedFilterData& QueryFilterData = CachedFilterData[ECollisionFilterDataType::Query];
+	FCachedFilterData& SimFilterData = CachedFilterData[ECollisionFilterDataType::Sim];
+	QueryFilterData = FCachedFilterData();
+	SimFilterData = FCachedFilterData();
+	bFiltersRequireSplitView = false;
+
+	// Convert back to channel index for now
+	if (FilterData.CollisionChannelMask != 0)
+	{
+		QueryFilterData.ChannelIndex = (uint8)FMath::CountTrailingZeros64(FilterData.CollisionChannelMask);
+	}
+	QueryFilterData.Flags = (Chaos::EFilterFlags)FilterData.GetFlags();
+	QueryFilterData.MaskFilter = FilterData.GetMaskFilter();
+	FChaosVDDetailsCustomizationUtils::ExtractResponseContainer(FilterData.BlockMask, FilterData.OverlapMask, QueryFilterData.Responses);
+
+	if (FilterData.bLoadedFromLegacy)
+	{
+		uint32 SimFlags = 0;
+		FilterData.ExtractWord3(FilterData.LegacySimWord3, SimFilterData.MaskFilter, SimFilterData.ChannelIndex, SimFlags);
+		SimFilterData.Flags = (Chaos::EFilterFlags)SimFlags;
+		FChaosVDDetailsCustomizationUtils::ExtractResponseContainer(FilterData.LegacySimBlockMask, 0, SimFilterData.Responses);
+		bFiltersRequireSplitView = SimFilterData.Flags != QueryFilterData.Flags
+			|| SimFilterData.ChannelIndex != QueryFilterData.ChannelIndex
+			|| SimFilterData.MaskFilter != QueryFilterData.MaskFilter
+			|| FilterData.BlockMask != FilterData.LegacySimBlockMask;
+	}
+	else
+	{
+		SimFilterData = QueryFilterData;
 	}
 }
 
@@ -374,7 +391,7 @@ void FChaosVDShapeDataCustomization::HandleSceneUpdated()
 {
 	// To avoid reconstructing the data channel flags every time a row in the collision channel response matrix is updated, we process it once and cache it
 	// but we need to update it each time the CVD scene is updated as the source data of the currents elected particle might have changed.
-	CacheCurrentCollisionChannelData();
+	CacheCollisionFilterData();
 
 	// Note: Intentionally not calling UpdateCollisionChannelsInfoCache, that is only updated once when a recording is loaded, therefore we don't nee to do it again
 }

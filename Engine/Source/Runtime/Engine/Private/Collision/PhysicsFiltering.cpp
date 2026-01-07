@@ -3,8 +3,11 @@
 #include "Physics/PhysicsFiltering.h"
 #include "CollisionQueryParams.h"
 
+#include "Chaos/Vector32Int8.h"
+
 void ExtractResponses(const FCollisionResponseContainer& InResponses, uint64& BlockingBits, uint64& TouchingBits)
 {
+#if !PLATFORM_ENABLE_VECTORINTRINSICS
 	BlockingBits = 0;
 	TouchingBits = 0;
 	constexpr uint64 Count = UE_ARRAY_COUNT(InResponses.EnumArray);
@@ -20,6 +23,27 @@ void ExtractResponses(const FCollisionResponseContainer& InResponses, uint64& Bl
 			TouchingBits |= ChannelBit;
 		}
 	}
+#else
+	using namespace Chaos;
+	BlockingBits = 0;
+	TouchingBits = 0;
+	static_assert(UE_ARRAY_COUNT(InResponses.EnumArray) == 64);
+
+	const VectorRegister32Int8 OverlapRegister = Vector32Int8Set1(ECR_Overlap);
+	const VectorRegister32Int8 BlockRegister = Vector32Int8Set1(ECR_Block);
+	const int8* Data = (const int8*)(InResponses.EnumArray);
+
+	const VectorRegister32Int8 LowChunk = VectorLoad32Int8(Data);
+	const uint64 OverlapLow = VectorMaskBits(VectorCompareEQ(LowChunk, OverlapRegister));
+	const uint64 BlockLow = VectorMaskBits(VectorCompareEQ(LowChunk, BlockRegister));
+
+	const VectorRegister32Int8 HighChunk = VectorLoad32Int8(Data + 32);
+	const uint64 OverlapHigh = VectorMaskBits(VectorCompareEQ(HighChunk, OverlapRegister));
+	const uint64 BlockHigh = VectorMaskBits(VectorCompareEQ(HighChunk, BlockRegister));
+
+	TouchingBits = (OverlapHigh << 32) | OverlapLow;
+	BlockingBits = (BlockHigh << 32) | BlockLow;
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////////

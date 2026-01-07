@@ -36,7 +36,8 @@ private:
 	enum ECollisionFilterDataType
 	{
 		Query,
-		Sim
+		Sim,
+		Count,
 	};
 
 	enum class ECollisionFilterLayoutFlags : uint8
@@ -47,6 +48,14 @@ private:
 		IsAdvanced = 1 << 2
 	};
 	FRIEND_ENUM_CLASS_FLAGS(ECollisionFilterLayoutFlags)
+
+	struct FCachedFilterData
+	{
+		uint8 ChannelIndex = 0;
+		uint8 MaskFilter = 0;
+		Chaos::EFilterFlags Flags = Chaos::EFilterFlags::None;
+		FCollisionResponseContainer Responses;
+	};
 
 	void BuildCollisionFilerDataLayout(ECollisionFilterDataType FilterDataType, const FText& InDetailsGroupLabel, IDetailLayoutBuilder& ParentLayoutBuilder, ECollisionFilterLayoutFlags LayoutFlags);
 
@@ -60,7 +69,7 @@ private:
 
 	void AddExtraCollisionFilterFlags(ECollisionFilterDataType Type, const FText& IntSectionLabel, IDetailCategoryBuilder& CategoryBuilder);
 
-	void CacheCurrentCollisionChannelData();
+	void CacheCollisionFilterData();
 
 	void RegisterCVDScene(const TSharedPtr<FChaosVDScene>& InScene);
 
@@ -69,8 +78,8 @@ private:
 	TSharedPtr<FChaosVDCollisionChannelsInfoContainer> CachedCollisionChannelInfos;
 	bool bChannelInfoBuiltFromDefaults = true;
 	
-	FCollisionResponseContainer CachedSimCollisionResponsesFlagsPerChannel;
-	FCollisionResponseContainer CachedQueryCollisionResponsesFlagsPerChannel;
+	TStaticArray<FCachedFilterData, ECollisionFilterDataType::Count> CachedFilterData;
+	bool bFiltersRequireSplitView = false;
 
 	TSharedPtr<FChaosVDDetailsPropertyDataHandle<FChaosVDShapeCollisionData>> CurrentShapeDataHandle = nullptr;
 

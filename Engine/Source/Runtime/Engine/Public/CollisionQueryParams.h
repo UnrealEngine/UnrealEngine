@@ -10,9 +10,9 @@
 #include "UObject/RemoteObjectTransfer.h"
 
 /** Macro to convert ECollisionChannels to bit flag **/
-#define ECC_TO_BITFIELD(x)	(1<<(x))
+#define ECC_TO_BITFIELD(x)	(1LLU<<(x))
 /** Macro to convert from CollisionResponseContainer to bit flag **/
-#define CRC_TO_BITFIELD(x)	(1<<(x))
+#define CRC_TO_BITFIELD(x)	(1LLU<<(x))
 
 class AActor;
 class UPrimitiveComponent;
@@ -353,8 +353,7 @@ private:
 
 	static int64 ToBitMask(ECollisionChannel QueryChannel)
 	{
-		const int32 Result = ECC_TO_BITFIELD(QueryChannel);
-		return Result;
+		return ECC_TO_BITFIELD(QueryChannel);
 	}
 
 	FCollisionQueryFlag()
@@ -465,8 +464,7 @@ private:
 
 	static int64 ToBitMask(ECollisionChannel QueryChannel)
 	{
-		const int32 Result = ECC_TO_BITFIELD(QueryChannel);
-		return Result;
+		return ECC_TO_BITFIELD(QueryChannel);
 	}
 public:
 

@@ -671,20 +671,15 @@ void FChaosVDDataWrapperUtils::CopyShapeDataToWrapper(const Chaos::FShapeInstanc
 	OutCopyTo.bSimCollision = CollisionData.bSimCollision;
 	OutCopyTo.CollisionTraceType = static_cast<EChaosVDCollisionTraceFlag>(CollisionData.CollisionTraceType);
 
-	// TODO @ JoshD: Update
-	const Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter = CollisionData.GetCombinedShapeFilterData();
-	FCollisionFilterData QueryData, SimData;
-	Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(CombinedShapeFilter, QueryData, SimData);
+	const Chaos::Filter::FInstanceData InstanceData = CollisionData.GetFilterInstanceData();
+	const Chaos::Filter::FShapeFilterData ShapeFilter = CollisionData.GetShapeFilterData();
 
-	OutCopyTo.SimData.Word0 = SimData.Word0;
-	OutCopyTo.SimData.Word1 = SimData.Word1;
-	OutCopyTo.SimData.Word2 = SimData.Word2;
-	OutCopyTo.SimData.Word3 = SimData.Word3;
-
-	OutCopyTo.QueryData.Word0 = QueryData.Word0;
-	OutCopyTo.QueryData.Word1 = QueryData.Word1;
-	OutCopyTo.QueryData.Word2 = QueryData.Word2;
-	OutCopyTo.QueryData.Word3 = QueryData.Word3;
+	OutCopyTo.FilterData.OwnerId = InstanceData.GetOwnerId();
+	OutCopyTo.FilterData.ComponentId = InstanceData.GetComponentId();
+	OutCopyTo.FilterData.OverlapMask = ShapeFilter.GetOverlapChannels();
+	OutCopyTo.FilterData.BlockMask = ShapeFilter.GetBlockChannels();
+	OutCopyTo.FilterData.CollisionChannelMask = ShapeFilter.GetCollisionChannelMask();
+	OutCopyTo.FilterData.SetMaskFilterAndFlags(ShapeFilter.GetMaskFilter(), (uint32)ShapeFilter.GetFlags());
 }
 
 void FChaosVDDataWrapperUtils::BuildDataWrapperFromAABBStructure(const Chaos::ISpatialAccelerationCollection<Chaos::FAccelerationStructureHandle, Chaos::FReal, 3>* SceneAccelerationStructures, int32 OwnerSolverID, TArray<FChaosVDAABBTreeDataWrapper>& OutAABBTrees)

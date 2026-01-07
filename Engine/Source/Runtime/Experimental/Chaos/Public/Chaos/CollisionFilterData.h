@@ -109,6 +109,7 @@ namespace Chaos::Filter
 		UE_INTERNAL CHAOS_API uint32 GetComponentId() const;
 		UE_INTERNAL CHAOS_API void SetComponentId(const uint32 InComponentId);
 
+		CHAOS_API void Serialize(FChaosArchive& Ar);
 		CHAOS_API FString ToString() const;
 
 	private:
@@ -152,6 +153,7 @@ namespace Chaos::Filter
 		// Filter API
 		CHAOS_API ENarrowFilterResult NarrowFilter(const FShapeFilterData& OtherShape) const;
 
+		CHAOS_API void Serialize(FChaosArchive& Ar);
 		CHAOS_API FString ToString() const;
 
 		UE_INTERNAL uint32 GetLegacyWord3() const;
@@ -295,6 +297,8 @@ namespace Chaos::Filter
 		UE_INTERNAL static uint32 GetWord3FromNewSimFilter(const uint32 SimWord3, const uint32 QueryWord3);
 		UE_INTERNAL static uint32 GetWord3FromNewQueryFilter(const uint32 QueryWord3, const uint32 SimWord3);
 
+		UE_INTERNAL CHAOS_API static FCombinedShapeFilterData LoadFromLegacySerialization(const FCollisionFilterData& QueryFilterData, const FCollisionFilterData& SimFilterData);
+
 	private:
 		static void BuildFromLegacyShapeFilter(const FCollisionFilterData& QueryFilterData, const FCollisionFilterData& SimFilterData, const uint32 BlockChannels, const uint32 Word3, FCombinedShapeFilterData& OutCombinedShapeFilterData);
 
@@ -349,3 +353,15 @@ namespace Chaos::Filter
 		FQueryFilterData QueryFilterData;
 	};
 } // namespace Chaos::Filter
+
+inline Chaos::FChaosArchive& operator<<(Chaos::FChaosArchive& Ar, Chaos::Filter::FInstanceData& Data)
+{
+	Data.Serialize(Ar);
+	return Ar;
+}
+
+inline Chaos::FChaosArchive& operator<<(Chaos::FChaosArchive& Ar, Chaos::Filter::FShapeFilterData& Data)
+{
+	Data.Serialize(Ar);
+	return Ar;
+}

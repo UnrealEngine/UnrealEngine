@@ -15,6 +15,7 @@
 #include "Chaos/RigidParticleControlFlags.h"
 #include "UObject/ExternalPhysicsCustomObjectVersion.h"
 #include "UObject/ExternalPhysicsMaterialCustomObjectVersion.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/FortniteSeasonBranchObjectVersion.h"
 #include "UObject/PhysicsObjectVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -770,10 +771,46 @@ struct FCollisionData
 		Ar.UsingCustomVersion(FExternalPhysicsCustomObjectVersion::GUID);
 		Ar.UsingCustomVersion(FExternalPhysicsMaterialCustomObjectVersion::GUID);
 		Ar.UsingCustomVersion(FFortniteSeasonBranchObjectVersion::GUID);
+		Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Ar << QueryData;
-		Ar << SimData;
+		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::CollisionFilter64Bit)
+		{
+			FCollisionFilterData OldQueryData, OldSimData;
+			if(Ar.IsLoading())
+			{
+				Ar << OldQueryData;
+				Ar << OldSimData;
+				const Chaos::Filter::FCombinedShapeFilterData CombinedFilter = Chaos::Filter::FShapeFilterBuilder::LoadFromLegacySerialization(OldQueryData, OldSimData);
+				SetCombinedShapeFilterData(CombinedFilter);
+			}
+			else
+			{
+				Chaos::Filter::FCombinedShapeFilterData CombinedFilter = GetCombinedShapeFilterData();
+				Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(CombinedFilter, OldQueryData, OldSimData);
+				Ar << OldQueryData;
+				Ar << OldSimData;
+			}
+		}
+		else
+		{
+			Chaos::Filter::FInstanceData InstanceData;
+			Chaos::Filter::FShapeFilterData FilterData;
+			if (Ar.IsLoading())
+			{
+				Ar << InstanceData;
+				Ar << FilterData;
+				SetFilterInstanceData(InstanceData);
+				SetShapeFilterData(FilterData);
+			}
+			else
+			{
+				InstanceData = GetFilterInstanceData();
+				FilterData = GetShapeFilterData();
+				Ar << InstanceData;
+				Ar << FilterData;
+			}
+		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (Ar.CustomVer(FExternalPhysicsCustomObjectVersion::GUID) >= FExternalPhysicsCustomObjectVersion::AddShapeSimAndQueryCollisionEnabled)

@@ -730,5 +730,8 @@ FORTNITE_MAIN_VERSION(LandscapeTexturePatchAlphaOverride, 238)
 // For SpawnActor/AddComponent, allow template to be used for the spawned actor.
 FORTNITE_MAIN_VERSION(PCGAllowTemplateWhenSpawningFromAttribute, 239)
 
+// Chaos collision filters extension from 32 to 64 bit
+FORTNITE_MAIN_VERSION(CollisionFilter64Bit, 240)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

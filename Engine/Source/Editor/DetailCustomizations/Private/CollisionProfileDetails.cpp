@@ -60,10 +60,10 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FOnValidateChannel, const FCustomChannelS
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnValidateProfile, const FCollisionResponseTemplate*, int32)
 
 constexpr ECollisionChannel MinCustomCollisionChannel = ECC_GameTraceChannel1;
-constexpr ECollisionChannel MaxCustomCollisionChannel = ECC_GameTraceChannel18;
+constexpr ECollisionChannel MaxCustomCollisionChannel = ECC_GameTraceChannel50;
 constexpr uint32 MaxNumCustomCollisionChannels = MaxCustomCollisionChannel - MinCustomCollisionChannel + 1;
 constexpr uint32 MaxNumCollisionChannels = ECC_OverlapAll_Deprecated;
-static_assert(MaxNumCollisionChannels == 32);
+static_assert(MaxNumCollisionChannels == 64);
 
 #define COLLIISION_COLUMN_WIDTH		50.f
 
@@ -1404,7 +1404,7 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 				.AutoWrapText(true)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
 				.ToolTip(ObjectChannelTooltip)
-				.Text(LOCTEXT("ObjectChannel_Menu_Description", "You can have up to 18 custom channels including object and trace channels. This is the list of object types for your project. If you delete an object type that is being used by the game, any uses of that type will revert to WorldStatic."))
+				.Text(LOCTEXT("ObjectChannel_Menu_Description", "You can have up to 50 custom channels including object and trace channels. This is the list of object types for your project. If you delete an object type that is being used by the game, any uses of that type will revert to WorldStatic."))
 			]
 
 			+SHorizontalBox::Slot()
@@ -1501,7 +1501,7 @@ void FCollisionProfileDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 				.Font(IDetailLayoutBuilder::GetDetailFont())
 				.AutoWrapText(true)
 				.ToolTip(TraceChannelTooltip)
-				.Text(LOCTEXT("TraceChannel_Menu_Description", "You can have up to 18 custom channels including object and trace channels. This is the list of trace channels for your project. If you delete a trace channel that is being used by the game, the behavior of the trace is undefined."))
+				.Text(LOCTEXT("TraceChannel_Menu_Description", "You can have up to 50 custom channels including object and trace channels. This is the list of trace channels for your project. If you delete a trace channel that is being used by the game, the behavior of the trace is undefined."))
 			]
 
 			+SHorizontalBox::Slot()
