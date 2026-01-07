@@ -92,6 +92,12 @@ struct FEntityBuilder
 		, TArray<FSharedStruct>&& SharedFragments);
 
 	/**
+	 * Configured given EntityBuilder instance's commit behavior. Using `true` will result in all Commit calls
+	 * resulting in issuing Mass commands, regardless of EntityManager.IsProcessing() value.
+	 */
+	FEntityBuilder& SetForceDeferredCommit(bool bNewValue);
+
+	/**
 	 * Finalizes the creation of the entity with the specified fragments and configurations.
 	 * Note that this function needs to be called manually, no automated entity creation will take place upon builder's destruction. 
 	 */
@@ -242,6 +248,9 @@ struct FEntityBuilder
 	/** @return the EntityManager instance this entity builder is working for */
 	TSharedRef<FMassEntityManager> GetEntityManager();
 
+	/** Retrieves the default value used to initialize EntityBuilder.bForceDeferred */
+	UE_API static bool GetDefaultValueOfForceDeferredCommit();
+
 protected:
 	friend Private::FEntityBuilderHelper;
 
@@ -321,6 +330,9 @@ private:
 		Invalid,
 	};
 	EState State = EState::Empty;
+
+	/** if set will make entity creation always performed with Mass commands */
+	uint8 bForceDeferred : 1 = false;
 };
 
 struct FScopedEntityBuilder : FEntityBuilder
@@ -452,6 +464,12 @@ inline TSharedRef<FMassEntityManager> FEntityBuilder::GetEntityManager()
 inline void FEntityBuilder::ConfigureArchetypeCreation(const FMassArchetypeCreationParams& InCreationParams)
 {
 	ArchetypeCreationParams = InCreationParams;
+}
+
+inline FEntityBuilder& FEntityBuilder::SetForceDeferredCommit(const bool bNewValue)
+{
+	bForceDeferred = bNewValue;
+	return *this;
 }
 
 } // namespace UE::Mass

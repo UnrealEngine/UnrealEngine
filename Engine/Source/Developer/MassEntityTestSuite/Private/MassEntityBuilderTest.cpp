@@ -33,7 +33,8 @@ namespace UE::Mass::Test::EntityBuilder
 
 			{
 				FEntityBuilder EntityBuilder(*EntityManager.Get());
-				EntityBuilder.Add_GetRef<FTestFragment_Int>(SomeCounter++);
+				EntityBuilder.SetForceDeferredCommit(false)
+					.Add_GetRef<FTestFragment_Int>(SomeCounter++);
 				EntityBuilder.Commit();
 				EntitiesCreatedThisStep = 1;
 			}
@@ -43,6 +44,8 @@ namespace UE::Mass::Test::EntityBuilder
 #endif // WITH_MASSENTITY_DEBUG
 			{
 				FEntityBuilder EntityBuilder(*EntityManager.Get());
+				EntityBuilder.SetForceDeferredCommit(false);
+
 				ON_SCOPE_EXIT
 				{
 					EntityBuilder.Commit();
@@ -57,7 +60,8 @@ namespace UE::Mass::Test::EntityBuilder
 #endif // WITH_MASSENTITY_DEBUG
 			{
 				FScopedEntityBuilder EntityBuilder(*EntityManager.Get());
-				EntityBuilder.Add_GetRef<FTestFragment_Int>(SomeCounter++);
+				EntityBuilder.SetForceDeferredCommit(false)
+					.Add_GetRef<FTestFragment_Int>(SomeCounter++);
 			}
 			EntitiesCreatedThisStep = 1;
 #if WITH_MASSENTITY_DEBUG
@@ -66,7 +70,8 @@ namespace UE::Mass::Test::EntityBuilder
 #endif // WITH_MASSENTITY_DEBUG
 			{
 				FScopedEntityBuilder EntityBuilder(*EntityManager.Get());
-				EntityBuilder.Add_GetRef<FTestFragment_Int>(SomeCounter++);
+				EntityBuilder.SetForceDeferredCommit(false)
+					.Add_GetRef<FTestFragment_Int>(SomeCounter++);
 
 				FEntityBuilder EntityBuilder2 = EntityBuilder;
 				EntityBuilder2.Commit();
@@ -78,7 +83,8 @@ namespace UE::Mass::Test::EntityBuilder
 #endif // WITH_MASSENTITY_DEBUG
 			{
 				FEntityBuilder EntityBuilder(*EntityManager.Get());
-				EntityBuilder.Add_GetRef<FTestFragment_Int>(SomeCounter++);
+				EntityBuilder.SetForceDeferredCommit(false)
+					.Add_GetRef<FTestFragment_Int>(SomeCounter++);
 				EntityBuilder.Commit();
 
 				FEntityBuilder EntityBuilder2 = EntityBuilder;
@@ -90,7 +96,8 @@ namespace UE::Mass::Test::EntityBuilder
 #endif // WITH_MASSENTITY_DEBUG
 			{
 				FEntityBuilder EntityBuilder(*EntityManager.Get());
-				EntityBuilder.Add_GetRef<FTestFragment_Int>(SomeCounter++);
+				EntityBuilder.SetForceDeferredCommit(false)
+					.Add_GetRef<FTestFragment_Int>(SomeCounter++);
 
 				FEntityBuilder EntityBuilder2 = EntityBuilder;
 				EntityBuilder2.Commit();
@@ -149,7 +156,9 @@ namespace UE::Mass::Test::EntityBuilder
 		{
 			int32 TotalCountCreated = 0;
 			{
-				FMassEntityHandle CreatedEntity = EntityManager->MakeEntityBuilder().Add<FTestFragment_Int>().Commit();
+				FMassEntityHandle CreatedEntity = EntityManager->MakeEntityBuilder()
+					.SetForceDeferredCommit(false)
+					.Add<FTestFragment_Int>().Commit();
 				++TotalCountCreated;
 
 				const bool bIsBuilt = EntityManager->IsEntityActive(CreatedEntity);
@@ -188,10 +197,12 @@ namespace UE::Mass::Test::EntityBuilder
 		{
 			const int32 ValueA = 1;
 			FEntityBuilder BuilderA(*EntityManager.Get());
+			BuilderA.SetForceDeferredCommit(false);
 			BuilderA.Add<FTestFragment_Int>(ValueA);
 
 			const int32 ValueB = ValueA + 1;
 			FEntityBuilder BuilderB = EntityManager->MakeEntityBuilder();
+			BuilderB.SetForceDeferredCommit(false);
 			BuilderB.Add<FTestFragment_Int>(ValueB);
 
 			// a different way of setting the value
@@ -280,6 +291,7 @@ namespace UE::Mass::Test::EntityBuilder
 
 			{
 				FEntityBuilder BuilderA(*EntityManager.Get());
+				BuilderA.SetForceDeferredCommit(false);
 				BuilderA.Add<FTestFragment_Int>();
 				// forces handle reservation
 				FMassEntityHandle EntityA = BuilderA.Commit();
@@ -292,7 +304,7 @@ namespace UE::Mass::Test::EntityBuilder
 					BuilderA = MoveTemp(BuilderB);
 				}
 
-				// at this point EntityB should be valid while the original EntityA not
+				// at this point both EntityA and EntityB should be valid
 				AITEST_TRUE("The original entity is valid, since it was committed", EntityManager->IsEntityValid(EntityA));
 				AITEST_TRUE("The original entity is active", EntityManager->IsEntityActive(EntityA));
 				AITEST_TRUE("The passed-over entity entity is valid", EntityManager->IsEntityValid(EntityB));
@@ -307,12 +319,13 @@ namespace UE::Mass::Test::EntityBuilder
 				FMassEntityHandle EntityB;
 				{
 					FEntityBuilder BuilderB(*EntityManager.Get());
+					BuilderB.SetForceDeferredCommit(false);
 					BuilderB.Add<FTestFragment_Float>();
 					EntityB = BuilderB.Commit();
 					BuilderA = MoveTemp(BuilderB);
 				}
 
-				// at this point EntityB should be valid while the original EntityA not
+				// at this point both EntityA and EntityB should be valid, but only EntityB should be active (commited).
 				AITEST_TRUE("The original entity is valid", EntityManager->IsEntityValid(EntityA));
 				AITEST_TRUE("The original entity is NOT active", EntityManager->IsEntityActive(EntityA) == false);
 				AITEST_TRUE("The secondary entity entity is valid", EntityManager->IsEntityValid(EntityB));
@@ -321,19 +334,21 @@ namespace UE::Mass::Test::EntityBuilder
 
 			{
 				FEntityBuilder BuilderA(*EntityManager.Get());
-				BuilderA.Add<FTestFragment_Int>();
+				BuilderA.SetForceDeferredCommit(false)
+					.Add<FTestFragment_Int>();
 				// forces handle reservation
 				FMassEntityHandle EntityA = BuilderA.Commit();
 
 				FMassEntityHandle EntityB;
 				{
 					FEntityBuilder BuilderB(*EntityManager.Get());
-					BuilderB.Add<FTestFragment_Float>();
+					BuilderB.SetForceDeferredCommit(false)
+						.Add<FTestFragment_Float>();
 					EntityB = BuilderB.Commit();
 					BuilderA = MoveTemp(BuilderB);
 				}
 
-				// at this point EntityB should be valid while the original EntityA not
+				// at this point both EntityA and EntityB should be valid and active (commited). 
 				AITEST_TRUE("The original entity is valid", EntityManager->IsEntityValid(EntityA));
 				AITEST_TRUE("The original entity is active", EntityManager->IsEntityActive(EntityA));
 				AITEST_TRUE("The secondary entity entity is valid", EntityManager->IsEntityValid(EntityB));
@@ -357,7 +372,8 @@ namespace UE::Mass::Test::EntityBuilder
 		virtual bool InstantTest() override
 		{
 			FEntityBuilder Builder = EntityManager->MakeEntityBuilder();
-			Builder.Add<FTestFragment_Int>();
+			Builder.SetForceDeferredCommit(false)
+				.Add<FTestFragment_Int>();
 
 			auto TestBuilder = [this, &Builder](const FMassArchetypeHandle& ExpectedArchetype)-> bool
 			{
@@ -446,7 +462,8 @@ namespace UE::Mass::Test::EntityBuilder
 			EntityManager->CreateEntity(IntsArchetype);
 
 			FEntityBuilder SyncBuilder = EntityManager->MakeEntityBuilder();
-			SyncBuilder.Add<FTestFragment_Int>();
+			SyncBuilder.SetForceDeferredCommit(false)
+				.Add<FTestFragment_Int>();
 
 			const FMassEntityHandle ReservedHandle = SyncBuilder.GetEntityHandle();
 
@@ -504,6 +521,7 @@ namespace UE::Mass::Test::EntityBuilder
 			{
 				// quick builder just to create an entity with known properties
 				FEntityBuilder Builder(EntityManager.ToSharedRef());
+				Builder.SetForceDeferredCommit(false);
 				Builder.Add<FTestFragment_Int>(TestIntValue);
 				Builder.Add<FTestFragment_Float>(TestFloatValue);
 				Builder.Add<FTestTag_B>();
@@ -566,6 +584,7 @@ namespace UE::Mass::Test::EntityBuilder
 		virtual bool InstantTest() override
 		{
 			FEntityBuilder Builder(EntityManager.ToSharedRef());
+			Builder.SetForceDeferredCommit(false);
 			Builder.CopyDataFromEntity(OriginalEntity);
 
 			const FMassEntityHandle NewEntityHandle = Builder.Commit();
@@ -587,7 +606,7 @@ namespace UE::Mass::Test::EntityBuilder
 			Builder.Add<FTestTag_A>();
 			Builder.AppendDataFromEntity(OriginalEntity);
 
-			const FMassEntityHandle NewEntityHandle = Builder.Commit();
+			const FMassEntityHandle NewEntityHandle = Builder.SetForceDeferredCommit(false).Commit();
 
 			EntityManager->RemoveTagFromEntity(NewEntityHandle, FTestTag_A::StaticStruct());
 
@@ -608,6 +627,7 @@ namespace UE::Mass::Test::EntityBuilder
 			{
 				// quick builder just to create an entity with known properties
 				FEntityBuilder Builder(EntityManager.ToSharedRef());
+				Builder.SetForceDeferredCommit(false);
 
 				FInstancedStruct ElementInstance;
 

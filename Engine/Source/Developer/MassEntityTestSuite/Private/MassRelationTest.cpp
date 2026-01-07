@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
+#include "MassEntityBuilder.h"
 #include "MassRelationManager.h"
 #include "MassEntityTestTypes.h"
 
@@ -237,6 +238,13 @@ namespace UE::Mass::Test::Relations
 	{
 		virtual bool InstantTest() override
 		{
+			if (FEntityBuilder::GetDefaultValueOfForceDeferredCommit())
+			{
+				// this test assumes synchronous EntityBuilder commits. Bailing out
+				// to avoid generating false positives
+				return true;
+			}
+
 			constexpr int32 NumEntities = 3;
 			const FMassArchetypeHandle OriginalArchetype = IntsArchetype;
 
@@ -574,6 +582,13 @@ namespace UE::Mass::Test::Relations
 	{
 		virtual bool InstantTest() override
 		{
+			if (FEntityBuilder::GetDefaultValueOfForceDeferredCommit())
+			{
+				// this test assumes synchronous EntityBuilder commits. Bailing out
+				// to avoid generating false positives
+				return true;
+			}
+
 			constexpr int32 NumEntities = 3;
 			constexpr int32 OriginalParentIndex = 0;
 			constexpr int32 ChildIndex = 1;
@@ -608,6 +623,13 @@ namespace UE::Mass::Test::Relations
 	{
 		virtual bool InstantTest() override
 		{
+			if (FEntityBuilder::GetDefaultValueOfForceDeferredCommit())
+			{
+				// this test assumes synchronous EntityBuilder commits. Bailing out
+				// to avoid generating false positives
+				return true;
+			}
+
 			constexpr int32 NumEntities = 3;
 			const FMassArchetypeHandle OriginalArchetype = IntsArchetype;
 

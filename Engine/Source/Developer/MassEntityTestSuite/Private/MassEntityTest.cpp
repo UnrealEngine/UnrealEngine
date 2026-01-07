@@ -443,7 +443,7 @@ struct FEntityTest_CreationPatterns : FEntityTestBase
 		// done automatically, but subsequent explicit Build calls will fail
 
 		// entity builder, new in 5.6. There's more, see MassEntityBuilderTest.cpp
-		Entities.Add(EntityManager->MakeEntityBuilder()
+		Entities.Add(EntityManager->MakeEntityBuilder().SetForceDeferredCommit(false)
 			.Add<FTestFragment_Int>(1024)
 			.Add<FTestFragment_Float>(3.14f)
 			.Commit());

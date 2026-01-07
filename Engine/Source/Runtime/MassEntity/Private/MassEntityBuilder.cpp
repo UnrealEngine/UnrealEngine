@@ -26,6 +26,18 @@ namespace UE::Mass
 	}
 #endif // WITH_MASSENTITY_DEBUG
 
+	namespace Tweakable
+	{
+		bool bForceDeferredEntityBuilderCommit = false;
+		namespace
+		{
+			FAutoConsoleVariableRef AnonymousCVars[] = {
+				{TEXT("mass.EntityBuilder.ForceDeferredCommit"), bForceDeferredEntityBuilderCommit
+					, TEXT("When set will result in each EntityBuilder commit its work using commands, regardless of EntityManager.IsProcessing value.")}
+			};
+		}
+	}
+
 	namespace Private
 	{
 		struct FEntityBuilderHelper
@@ -120,11 +132,13 @@ namespace UE::Mass
 //-----------------------------------------------------------------------------
 FEntityBuilder::FEntityBuilder(FMassEntityManager& InEntityManager)
 	: EntityManager(InEntityManager.AsShared())
+	, bForceDeferred(UE::Mass::Tweakable::bForceDeferredEntityBuilderCommit)
 {	
 }
 
 FEntityBuilder::FEntityBuilder(const TSharedRef<FMassEntityManager>& InEntityManager)
 	: EntityManager(InEntityManager)
+	, bForceDeferred(UE::Mass::Tweakable::bForceDeferredEntityBuilderCommit)
 {
 	
 }
@@ -160,6 +174,7 @@ FEntityBuilder& FEntityBuilder::operator=(const FEntityBuilder& Other)
 		ConstSharedFragments = Other.ConstSharedFragments;
 
 		State = Composition.IsEmpty() ? EState::Empty : EState::ReadyToCommit;
+		bForceDeferred = Other.bForceDeferred;
 	}
 
 	return *this;
@@ -199,6 +214,7 @@ FEntityBuilder& FEntityBuilder::operator=(FEntityBuilder&& Other)
 			EntityHandle = Other.EntityHandle;
 			State = Other.State;
 		}
+		bForceDeferred = Other.bForceDeferred;
 
 		Other.EntityHandle.Reset();
 		Other.State = EState::Invalid;
@@ -276,7 +292,7 @@ FMassEntityHandle FEntityBuilder::Commit()
 	CacheSharedFragmentValue();
 	CacheArchetypeHandle();
 
-	if (EntityManager->IsProcessing())
+	if (bForceDeferred || EntityManager->IsProcessing())
 	{
 		// we need to issue commands in this case
 		EntityManager->Defer().PushCommand<FMassDeferredCreateCommand>(
@@ -595,6 +611,11 @@ void FEntityBuilder::ForEachRelation(const TFunctionRef<bool(FPendingRelationPar
 			RelationsParams.RemoveAt(ElementIndex, EAllowShrinking::No);
 		}
 	}
+}
+
+bool FEntityBuilder::GetDefaultValueOfForceDeferredCommit()
+{
+	return Tweakable::bForceDeferredEntityBuilderCommit;
 }
 
 } // namespace UE::Mass
