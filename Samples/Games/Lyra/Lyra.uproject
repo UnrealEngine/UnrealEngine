@@ -362,6 +362,10 @@
 				"Win64",
 				"WinGDK"
 			]
+		},
+		{
+			"Name": "AIAssistant",
+			"Enabled": true
 		}
 	]
 }
