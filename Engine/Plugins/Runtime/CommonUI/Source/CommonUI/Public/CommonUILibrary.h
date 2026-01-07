@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "UITag.h"
 #include "CommonUILibrary.generated.h"
 
 #define UE_API COMMONUI_API
@@ -28,6 +29,18 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category="Common UI")
 	static UE_API UWidget* FindParentWidgetImplementingInterface(UWidget* StartingWidget, TSubclassOf<UInterface> Interface);
+
+	/**
+	 * Interpret a UITag as GameplayTag. Enables connecting UITags to wildcard comparison nodes that map to explicit GameplayTag functions.
+	 */
+	UFUNCTION(BlueprintPure, BlueprintInternalUseOnly, meta = (BlueprintAutocast))
+	static UE_API FGameplayTag Conv_UITagToGameplayTag(FUITag InValue);
+
+	/**
+	 * Interpret a UIActionTag as GameplayTag. Enables connecting FUIActionTags to wildcard comparison nodes that map to explicit GameplayTag functions.
+	 */
+	UFUNCTION(BlueprintPure, BlueprintInternalUseOnly, meta = (BlueprintAutocast))
+	static UE_API FGameplayTag Conv_UIActionTagToGameplayTag(FUIActionTag InValue);
 };
 
 #undef UE_API

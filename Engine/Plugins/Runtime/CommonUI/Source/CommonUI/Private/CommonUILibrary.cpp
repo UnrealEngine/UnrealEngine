@@ -89,5 +89,15 @@ UWidget* UCommonUILibrary::FindParentWidgetImplementingInterface(UWidget* Starti
 	return nullptr;
 }
 
+FGameplayTag UCommonUILibrary::Conv_UITagToGameplayTag(FUITag InValue)
+{
+	return InValue;
+}
+
+FGameplayTag UCommonUILibrary::Conv_UIActionTagToGameplayTag(FUIActionTag InValue)
+{
+	return InValue;
+}
+
 #undef LOCTEXT_NAMESPACE
 
