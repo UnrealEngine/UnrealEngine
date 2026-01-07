@@ -20,13 +20,23 @@ class SFileStateListView : public SCompoundWidget
 {
 public:
 	
-	SLATE_BEGIN_ARGS(SFileStateListView) {}
+	SLATE_BEGIN_ARGS(SFileStateListView)
+		{}
 		/** Used to build the columns. */
 		SLATE_ARGUMENT(FFileStateColumnFactoryMap, ColumnFactories)
+		
 		/** The text to highlight in the columns. */
 		SLATE_ATTRIBUTE(FText, HighlightText)
+		
+		/** Text to display in the content, e.g. when all items are filtered out. Overrides the text when the attribute returns non-empty. */
+		SLATE_ATTRIBUTE(FText, OverrideOverlayText)
+		/**
+		 * The text to display when there are no changes to display.
+		 * Defaults to: "No file changes have been made in the sandbox."
+		 */
+		SLATE_ARGUMENT(FText, NoChangesText)
 	SLATE_END_ARGS()
-	
+
 	void Construct(const FArguments& InArgs, const TSharedRef<IFileStateViewModel>& InViewModel);
 	
 private:
@@ -42,12 +52,20 @@ private:
 	
 	/** The text to highlight in the columns. */
 	TAttribute<FText> HighlightText;
+	/** Text to display in the content, e.g. when all items are filtered out. Overrides the text when the attribute returns non-empty. */
+	TAttribute<FText> OverrideOverlayText;
+	/** The text to display when there are no changes to display. */
+	FText NoChangesText;
 	
 	/** @return The header row to display at the top of the table */
 	TSharedRef<SHeaderRow> MakeHeaderRow();
 	
 	/** @return Widget for the items */
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FFileStateItem> InItem, const TSharedRef<STableViewBase>& InOwnerTable) const;
+	
+	/** @return Text to display in the content, e.g. when there's no items. */
+	FText GetOverlayText() const;
+	/** @return The visibility of the overlay text */
+	EVisibility GetOverlayTextVisibility() const;
 };
 }
-

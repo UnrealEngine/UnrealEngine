@@ -97,6 +97,7 @@ TSharedRef<SWidget> SActiveSandbox::MakeFileChangesContent(const FArguments& InA
 		[
 			SNew(SFilterableFileStateListView, InViewModels.ActiveSandboxFileStateModel, InViewModels.FilterActiveSandboxFileStateModel)
 			.ColumnFactories(InArgs._ColumnFactories)
+			.NoChangesText(LOCTEXT("NoItems", "File changes appear here once you edit, add, or remove a file."))
 		];
 }
 }

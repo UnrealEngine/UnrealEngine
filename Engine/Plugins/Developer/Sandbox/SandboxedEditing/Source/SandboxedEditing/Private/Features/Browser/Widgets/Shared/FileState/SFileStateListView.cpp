@@ -2,11 +2,15 @@
 
 #include "SFileStateListView.h"
 
-#include "SandboxedEditingStyle.h"
-#include "SFileStateListRow.h"
 #include "Features/Browser/ViewModels/FileState/IFileStateColumnWidgetFactory.h"
 #include "Features/Browser/ViewModels/FileState/IFileStateViewModel.h"
+#include "SFileStateListRow.h"
+#include "SandboxedEditingStyle.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
 #include "Widgets/Views/SHeaderRow.h"
+
+#define LOCTEXT_NAMESPACE "SFileStateListView"
 
 namespace UE::SandboxedEditing
 {
@@ -15,14 +19,35 @@ void SFileStateListView::Construct(const FArguments& InArgs, const TSharedRef<IF
 	ViewModel = InViewModel;
 	ColumnFactories = InArgs._ColumnFactories;
 	HighlightText = InArgs._HighlightText;
+	OverrideOverlayText = InArgs._OverrideOverlayText;
+	NoChangesText = InArgs._NoChangesText.IsEmpty() 
+		? LOCTEXT("NoItemsDefault", "No file changes have been made in the sandbox.") : InArgs._NoChangesText;
 	
 	ChildSlot
 	[
-		SAssignNew(ListView, SListView<TSharedPtr<FFileStateItem>>)
-		.ListItemsSource(&ViewModel->GetItems())
-		.OnGenerateRow(this, &SFileStateListView::OnGenerateRow)
-		.SelectionMode(ESelectionMode::None)
-		.HeaderRow(MakeHeaderRow())
+		SNew(SOverlay)
+
+		+SOverlay::Slot()
+		[
+			SAssignNew(ListView, SListView<TSharedPtr<FFileStateItem>>)
+			.ListItemsSource(&ViewModel->GetItems())
+			.OnGenerateRow(this, &SFileStateListView::OnGenerateRow)
+			.SelectionMode(ESelectionMode::None)
+			.HeaderRow(MakeHeaderRow())
+		]
+
+		+SOverlay::Slot()
+		.Padding(0, 20, 0, 0) // To ensure the panel is below the row header.
+		[
+			SNew(SBox)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(this, &SFileStateListView::GetOverlayText)
+				.Visibility(this, &SFileStateListView::GetOverlayTextVisibility)
+			]
+		]
 	];
 	
 	ViewModel->OnItemsChanged().AddSP(ListView.ToSharedRef(), &SListView<TSharedPtr<FFileStateItem>>::RequestListRefresh);
@@ -53,4 +78,24 @@ TSharedRef<ITableRow> SFileStateListView::OnGenerateRow(TSharedPtr<FFileStateIte
 		.Padding(Padding)
 		.HighlightText(HighlightText);
 }
+
+FText SFileStateListView::GetOverlayText() const
+{
+	const FText Override = OverrideOverlayText.IsBound() || OverrideOverlayText.IsSet() ? OverrideOverlayText.Get() : FText::GetEmpty();
+	if (!Override.IsEmpty())
+	{
+		return Override;
+	}
+	
+	return ViewModel->GetItems().IsEmpty()
+		? NoChangesText
+		: FText::GetEmpty();
 }
+
+EVisibility SFileStateListView::GetOverlayTextVisibility() const
+{
+	return GetOverlayText().IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
+}
+}
+
+#undef LOCTEXT_NAMESPACE

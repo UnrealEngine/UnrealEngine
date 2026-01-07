@@ -31,6 +31,11 @@ bool FFilterFileStateViewModel::PassesFilter(const TSharedRef<FFileStateItem>& I
 	return TextFilter.PassesFilter(InItem);
 }
 
+bool FFilterFileStateViewModel::AreAnyFiltersActive() const
+{
+	return !GetSearchText().IsEmpty();
+}
+
 void FFilterFileStateViewModel::ItemToString(const TSharedRef<FFileStateItem>& InItem, TArray<FString>& OutSearchTerms)
 {
 	for (const TSharedRef<IFileStateColumnBehavior>& Column : VisibleColumns.Get())

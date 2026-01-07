@@ -28,6 +28,9 @@ public:
 	/** @return Whether the item can be displayed. */
 	bool PassesFilter(const TSharedRef<FFileStateItem>& InItem) const;
 	
+	/** @return Whether any filters are active. */
+	bool AreAnyFiltersActive() const;
+	
 	/** @return Delegate invoked when any of the filters changes */
 	FSimpleMulticastDelegate& OnFilterChanged() { return OnFilterChangedDelegate; }
 	
