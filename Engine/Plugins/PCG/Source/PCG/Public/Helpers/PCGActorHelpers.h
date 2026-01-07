@@ -231,6 +231,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		AActor* Parent = nullptr;
 		bool bForceStaticMobility = true;
 		bool bIsPreviewActor = false;
+		bool bIsRuntime = false;
 #if WITH_EDITOR
 		UHLODLayer* HLODLayer = nullptr;
 		TArray<const UDataLayerInstance*> DataLayerInstances;

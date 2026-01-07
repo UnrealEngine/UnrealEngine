@@ -392,7 +392,7 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 	}
 
 	UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(TargetActor->GetWorld(), Settings->TemplateActorClass, Transform, SpawnParams);
-	
+	SpawnDefaultActorParams.bIsRuntime = (SourceComponent && SourceComponent->IsManagedByRuntimeGenSystem());
 #if WITH_EDITOR
 	SpawnDefaultActorParams.bIsPreviewActor = (SourceComponent && SourceComponent->IsInPreviewMode());
 
