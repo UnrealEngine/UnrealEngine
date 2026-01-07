@@ -4,7 +4,7 @@
 
 #include "CoreTypes.h"
 #include "AutoRTFM.h"
-#include "Traits/MemberFunctionPtrOuter.h"
+#include "Traits/MemberPtrOuter.h"
 #include <type_traits>
 
 
@@ -58,7 +58,7 @@ template <
 	typename    PtrMemFunType,
 	typename    TargetType,
 	typename... ArgTypes,
-	typename    ObjType = TMemberFunctionPtrOuter_T<PtrMemFunType>
+	typename    ObjType = TMemberPtrOuter_T<PtrMemFunType>
 >
 AUTORTFM_INFER constexpr auto Invoke(PtrMemFunType PtrMemFun, TargetType&& Target, ArgTypes&&... Args)
 	-> decltype((UE::Core::Private::DereferenceIfNecessary<ObjType>((TargetType&&)Target, &Target).*PtrMemFun)((ArgTypes&&)Args...))
@@ -136,4 +136,8 @@ using TInvokeResult_T = typename TInvokeResult<FuncType, ArgTypes...>::Type;
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "Templates/UnrealTemplate.h"
+#endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "Traits/MemberFunctionPtrOuter.h"
 #endif

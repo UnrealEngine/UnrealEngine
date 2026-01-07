@@ -5,8 +5,8 @@
 /**
  * Type trait which yields the type being pointed to of a member pointer type, e.g.:
  *
- * TRemoveMemberFunctionPtr_T<decltype(&FVector::X)>   == double
- * TRemoveMemberFunctionPtr_T<decltype(&FVector::Dot)> == double(const FVector&)
+ * TRemoveMemberPtr_T<decltype(&FVector::X)>   == double
+ * TRemoveMemberPtr_T<decltype(&FVector::Dot)> == double(const FVector&)
  */
 template <typename T>
 struct TRemoveMemberPtr
