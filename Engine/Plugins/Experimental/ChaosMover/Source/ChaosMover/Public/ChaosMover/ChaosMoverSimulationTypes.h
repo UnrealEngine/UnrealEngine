@@ -366,41 +366,6 @@ struct FStanceModifiedEventData : public FMoverSimulationEventData
 	EStanceMode NewStance = EStanceMode::Invalid;
 };
 
-USTRUCT()
-struct FStanceModifierModeChangedEventData : public FMoverSimulationEventData
-{
-	GENERATED_BODY()
-	
-	FStanceModifierModeChangedEventData(const FMoverTimeStep& InEventTime, FName InOldMode, FName InNewMode, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
-	: FMoverSimulationEventData(InEventTime, InEventProcessedCallback)
-	, OldMode(InOldMode)
-	, NewMode(InNewMode)
-	{
-	}
-	FStanceModifierModeChangedEventData() {}
-
-	virtual UScriptStruct* GetScriptStruct() const override
-	{
-		return FStanceModifierModeChangedEventData::StaticStruct();
-	}
-
-	virtual bool IsEqual(const FMoverSimulationEventData& Other, int32 ServerFrameDiffTolerance = 0) const override
-	{
-		if (Super::IsEqual(Other, ServerFrameDiffTolerance))
-		{
-			const FStanceModifierModeChangedEventData& TypedOther = static_cast<const FStanceModifierModeChangedEventData&>(Other);
-			return (OldMode == TypedOther.OldMode) && (NewMode == TypedOther.NewMode);
-		}
-		else
-		{
-			return false;
-		}
-	}
-
-	FName OldMode = NAME_None;
-	FName NewMode = NAME_None;
-};
-
 // Version of a FScheduledInstantMovementEffect with Issuance Server Frame
 USTRUCT()
 struct FChaosScheduledInstantMovementEffect

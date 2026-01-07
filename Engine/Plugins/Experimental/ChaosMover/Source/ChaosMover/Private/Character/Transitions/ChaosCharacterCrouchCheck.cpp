@@ -89,7 +89,7 @@ void UChaosCharacterCrouchCheck::Crouch(const FSimulationTickParams& TickParams)
 	StanceModifier->MaxSpeedOverride = MaxSpeed;
 	StanceModifier->bCancelOnModeChange = bCancelOnModeChange;
 
-	CrouchModifierHandle = Simulation->QueueMovementModifier(MoveTemp(StanceModifier));
+	Simulation->QueueMovementModifier(MoveTemp(StanceModifier));
 }
 
 void UChaosCharacterCrouchCheck::Uncrouch(const FSimulationTickParams& TickParams)
@@ -98,15 +98,9 @@ void UChaosCharacterCrouchCheck::Uncrouch(const FSimulationTickParams& TickParam
 
 	check(Simulation);
 
-	if (CrouchModifierHandle.IsValid())
-	{
-		Simulation->CancelModifierFromHandle(CrouchModifierHandle);
-		CrouchModifierHandle.Invalidate();
-	}
-	else if (const FChaosStanceModifier* Modifier = Simulation->FindMovementModifierByType<FChaosStanceModifier>())
+	if (const FChaosStanceModifier* Modifier = Simulation->FindMovementModifierByType<FChaosStanceModifier>())
 	{
 		Simulation->CancelModifierFromHandle(Modifier->GetHandle());
-		CrouchModifierHandle.Invalidate();
 	}
 }
 
@@ -132,14 +126,6 @@ FTransitionEvalResult UChaosCharacterCrouchCheck::Evaluate_Implementation(const 
 		if (Simulation->HasMovementMode(TickParams.StartState.SyncState.MovementMode))
 		{
 			bool bIsCrouching = Simulation->HasGameplayTag(Mover_IsCrouching, true);
-			if (bIsCrouching && !CrouchModifierHandle.IsValid())
-			{
-				if (const FChaosStanceModifier* Modifier = Simulation->FindMovementModifierByType<FChaosStanceModifier>())
-				{
-					Simulation->CancelModifierFromHandle(Modifier->GetHandle());
-					bIsCrouching = false;
-				}
-			}
 
 			if (bIsCrouching && !CrouchInputs->bWantsToCrouch && CanUncrouch(TickParams))
 			{

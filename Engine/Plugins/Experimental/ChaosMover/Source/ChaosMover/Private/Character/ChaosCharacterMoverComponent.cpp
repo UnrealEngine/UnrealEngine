@@ -121,11 +121,16 @@ void UChaosCharacterMoverComponent::ProduceInput(const int32 DeltaTimeMS, FMover
 		ClearQueuedMode();
 	}
 
-	// TODO @Harsha Making bWantsToCrouch sticky because the server is missing the one time crouch input.
-	// Investigate the input drops and after the fix, revert this change back to making it non-sticky.
-	bWantsToCrouch &= CanCrouch();
-	FChaosMoverCrouchInputs& CrouchInputs = Cmd->InputCollection.FindOrAddMutableDataByType<FChaosMoverCrouchInputs>();
-	CrouchInputs.bWantsToCrouch = bWantsToCrouch;
+	if (bCrouchInputPending)
+	{
+		if ((bWantsToCrouch && CanCrouch()) || !bWantsToCrouch)
+		{
+			FChaosMoverCrouchInputs& CrouchInputs = Cmd->InputCollection.FindOrAddMutableDataByType<FChaosMoverCrouchInputs>();
+			CrouchInputs.bWantsToCrouch = bWantsToCrouch;
+		}
+
+		bCrouchInputPending = false;
+	}
 
 	if (bCancelMovementOverrides)
 	{
@@ -166,6 +171,16 @@ void UChaosCharacterMoverComponent::UnCrouch()
 
 void UChaosCharacterMoverComponent::OnStanceModified(const FStanceModifiedEventData& EventData)
 {
+	// Update bWantsToCrouch without triggering networked crouch input
+	if (EventData.NewStance == EStanceMode::Invalid)
+	{
+		bWantsToCrouch = false;
+	}
+	else if (EventData.NewStance == EStanceMode::Crouch)
+	{
+		bWantsToCrouch = true;
+	}
+	
 	OnStanceChanged.Broadcast(EventData.OldStance, EventData.NewStance);
 }
 

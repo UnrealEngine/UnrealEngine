@@ -64,8 +64,13 @@ void FChaosStanceModifier::UpdateStance(const FMovementModifierParams_Async& Asy
 {
 	if (NewStance == ActiveStance)
 	{
-		UE_LOG(LogChaosMover, Verbose, TEXT("Skipping stance change - not required"));
-		return;
+		// When resimulating, NewStance == ActiveStance is inherently always true because the server auth sync state will have the correct active state
+		// We will need to continue with Updating the capsule irrespective of this check
+		if (!AsyncParams.TimeStep->bIsResimulating)
+		{
+			UE_LOG(LogChaosMover, Verbose, TEXT("Skipping stance change - not required"));
+			return;
+		}
 	}
 
 	if (!AsyncParams.IsValid())
@@ -183,19 +188,6 @@ void FChaosStanceModifier::OnStart_Async(const FMovementModifierParams_Async& As
 {
 	UpdateStance(AsyncParams, EStanceMode::Crouch);
 	
-	// Propagate crouch state to GT if it's triggered on the PT (rollback or resim)
-	// TODO @Harsha this is not necessary if bWantsToCrouch is non-sticky, stale bWantsToCrouch will not matter then
-	if (UChaosMoverSimulation* Sim = Cast<UChaosMoverSimulation>(AsyncParams.Simulation))
-	{
-		auto EnableWantsToCrouch = [] (const FMoverSimulationEventData& Data, const FMoverSimEventGameThreadContext& GTContext) {
-			if (UCharacterMoverComponent* CharMoverComp = Cast<UCharacterMoverComponent>(GTContext.MoverComp))
-			{
-				CharMoverComp->Crouch();
-			}
-		};
-		Sim->AddEvent(MakeShared<FStanceModifierModeChangedEventData>(*AsyncParams.TimeStep, CurrentModeName, AsyncParams.SyncState->MovementMode, EnableWantsToCrouch));
-	}
-
 	// Set the current mode - this is used to check if the mode changes
 	CurrentModeName = AsyncParams.SyncState->MovementMode;
 }
@@ -204,19 +196,6 @@ void FChaosStanceModifier::OnEnd_Async(const FMovementModifierParams_Async& Asyn
 {
 	UpdateStance(AsyncParams, EStanceMode::Invalid);
 	
-	// Propagate uncrouch state to GT if it's triggered on the PT (rollback, resim or uncrouching on mode change)
-	// TODO @Harsha this is not necessary if bWantsToCrouch is non-sticky, stale bWantsToCrouch will not matter then
-	if (UChaosMoverSimulation* Sim = Cast<UChaosMoverSimulation>(AsyncParams.Simulation))
-	{
-		auto DisableWantsToCrouch = [](const FMoverSimulationEventData& Data, const FMoverSimEventGameThreadContext& GTContext) {
-			if (UCharacterMoverComponent* CharMoverComp = Cast<UCharacterMoverComponent>(GTContext.MoverComp))
-			{
-				CharMoverComp->UnCrouch();
-			}
-		};
-		Sim->AddEvent(MakeShared<FStanceModifierModeChangedEventData>(*AsyncParams.TimeStep, CurrentModeName, AsyncParams.SyncState->MovementMode, DisableWantsToCrouch));
-	}
-
 	CurrentModeName = NAME_None;
 }
 

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "ChaosMover/ChaosMovementModeTransition.h"
-#include "MovementModifier.h"
 
 #include "ChaosCharacterCrouchCheck.generated.h"
 
@@ -60,8 +59,6 @@ protected:
 
 	CHAOSMOVER_API virtual void Crouch(const FSimulationTickParams& Params);
 	CHAOSMOVER_API virtual void Uncrouch(const FSimulationTickParams& Params);
-
-	FMovementModifierHandle CrouchModifierHandle;
 
 	float OriginalCapsuleHalfHeight = 0.0f;
 	float OriginalCapsuleRadius = 0.0f;
