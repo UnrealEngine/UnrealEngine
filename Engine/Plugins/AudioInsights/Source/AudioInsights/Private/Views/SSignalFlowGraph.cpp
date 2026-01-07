@@ -340,6 +340,13 @@ namespace UE::Audio::Insights
 		CleanUpOldWidgets(RemainingNodeKeys);
 	}
 
+	void SSignalFlowGraph::ToggleOrientation()
+	{
+		Orientation = (Orientation == EOrientation::Orient_Vertical) ? EOrientation::Orient_Horizontal : EOrientation::Orient_Vertical;
+
+		RefreshGraph();
+	}
+
 	int32 SSignalFlowGraph::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 	{
 		LayerId = OnPaintConnections(AllottedGeometry, OutDrawElements, LayerId);
@@ -405,18 +412,6 @@ namespace UE::Audio::Insights
 		}
 
 		return LayerId;
-	}
-
-	FReply SSignalFlowGraph::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
-	{
-		if (InKeyEvent.GetKey() == EKeys::F)
-		{
-			Orientation = (Orientation == EOrientation::Orient_Vertical) ? EOrientation::Orient_Horizontal : EOrientation::Orient_Vertical;
-			RefreshGraph();
-			return FReply::Handled();
-		}
-
-		return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
 	}
 
 	FVector2D SSignalFlowGraph::ComputeDesiredSize(float InLayoutScaleMultiplier) const

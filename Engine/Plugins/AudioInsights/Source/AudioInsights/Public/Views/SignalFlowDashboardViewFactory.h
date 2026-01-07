@@ -19,6 +19,18 @@ namespace UE::Audio::Insights
 	struct FSignalFlowDashboardEntry;
 	struct TreeDepthPair;
 
+	class SSignalFlowDashboard : public SVerticalBox
+	{
+	public:
+		UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+		virtual bool SupportsKeyboardFocus() const override { return true; }
+
+		UE_API void SetOnKeyDownHandler(FOnKeyDown Handler) { OnKeyDownHandler = Handler; }
+
+	private:
+		FOnKeyDown OnKeyDownHandler;
+	};
+
 	class FSignalFlowDashboardViewFactory : public FTraceDashboardViewFactoryBase, public TSharedFromThis<FSignalFlowDashboardViewFactory>
 	{
 	public:
@@ -30,6 +42,8 @@ namespace UE::Audio::Insights
 		UE_API virtual FSlateIcon GetIcon() const override;
 		UE_API virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
 		UE_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
+
+		UE_API FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 
 	private:
 		struct SRowWidget : public STableRow<TSharedPtr<FSignalFlowDashboardEntry>>
@@ -47,6 +61,9 @@ namespace UE::Audio::Insights
 		};
 
 		const FTableRowStyle* GetRowStyle() const;
+
+		TSharedRef<SWidget> CreateToolbar();
+		TSharedRef<SWidget> CreateToolbarToggleControls();
 
 		TSharedRef<SWidget> CreateSelectionPanel();
 		TSharedRef<SWidget> CreateGraphSection();
@@ -87,7 +104,7 @@ namespace UE::Audio::Insights
 		void MakeSpaceForNodeInRow(const TSharedPtr<ISignalFlowNode>& Node, const TArray<TSharedPtr<ISignalFlowNode>>& PrevPositionedNodes, const int32 NumNodesInRow);
 
 		TSharedPtr<FSignalFlowTraceProvider> SignalFlowProvider;
-		TSharedPtr<SWidget> DashboardWidget;
+		TSharedPtr<SSignalFlowDashboard> DashboardWidget;
 
 		TSharedPtr<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> ActiveSourcesListView;
 		TArray<TSharedPtr<FSignalFlowDashboardEntry>> ActiveSources;

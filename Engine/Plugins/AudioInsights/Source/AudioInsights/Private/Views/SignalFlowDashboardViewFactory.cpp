@@ -25,10 +25,27 @@ namespace UE::Audio::Insights
 {
 	namespace FSignalFlowDashboardViewFactoryPrivate
 	{
+		const FName ButtonStyleName = "SimpleButton";
+		const FName ButtonTextStyleName = "SmallButtonText";
+
 		constexpr float GraphWidthProp = 0.8f;
 		constexpr float SourcesListHeightProp = 0.5f;
 		constexpr float BusListHeightProp = 0.2f;
 		constexpr float SubmixesListHeightProp = 0.3f;
+
+		constexpr float ToolbarButtonHeight = 20.0f;
+		constexpr float ToolbarButtonPaddingX = 8.0f;
+		constexpr float ToolbarButtonPaddingY = 8.0f;
+	}
+
+	FReply SSignalFlowDashboard::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+	{
+		if (OnKeyDownHandler.IsBound())
+		{
+			return OnKeyDownHandler.Execute(MyGeometry, InKeyEvent);
+		}
+
+		return FReply::Unhandled();
 	}
 
 	FSignalFlowDashboardViewFactory::FSignalFlowDashboardViewFactory()
@@ -82,22 +99,51 @@ namespace UE::Audio::Insights
 
 		if (!DashboardWidget.IsValid())
 		{
-			SAssignNew(DashboardWidget, SHorizontalBox)
+			SAssignNew(DashboardWidget, SSignalFlowDashboard)
 
-			+ SHorizontalBox::Slot()
-			.FillWidth(1.0f - GraphWidthProp)
+			+ SSignalFlowDashboard::Slot()
+			.AutoHeight()
 			[
-				CreateSelectionPanel()
+				CreateToolbar()
 			]
-			
-			+ SHorizontalBox::Slot()
-			.FillWidth(GraphWidthProp)
+
+			+ SSignalFlowDashboard::Slot()
+			.FillHeight(1.0f)
 			[
-				CreateGraphSection()
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f - GraphWidthProp)
+				[
+					CreateSelectionPanel()
+				]
+				
+				+ SHorizontalBox::Slot()
+				.FillWidth(GraphWidthProp)
+				[
+					CreateGraphSection()
+				]
 			];
+
+			DashboardWidget->SetOnKeyDownHandler(FOnKeyDown::CreateSP(this, &FSignalFlowDashboardViewFactory::OnKeyDown));
 		}
 
 		return DashboardWidget->AsShared();
+	}
+
+	FReply FSignalFlowDashboardViewFactory::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+	{
+		if (GraphWidgetContents.IsValid())
+		{
+			if (InKeyEvent.GetKey() == EKeys::H && InKeyEvent.IsControlDown())
+			{
+				GraphWidgetContents->ToggleOrientation();
+
+				return FReply::Handled();
+			}
+		}
+
+		return FReply::Unhandled();
 	}
 
 	void FSignalFlowDashboardViewFactory::SRowWidget::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable, TSharedPtr<FSignalFlowDashboardEntry> Entry)
@@ -125,6 +171,58 @@ namespace UE::Audio::Insights
 	const FTableRowStyle* FSignalFlowDashboardViewFactory::GetRowStyle() const
 	{
 		return &FSlateStyle::Get().GetWidgetStyle<FTableRowStyle>("TreeDashboard.TableViewRow");
+	}
+
+	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateToolbar()
+	{
+		using namespace FSignalFlowDashboardViewFactoryPrivate;
+
+		return SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		[
+			CreateToolbarToggleControls()
+		];
+	}
+
+	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateToolbarToggleControls()
+	{
+		using namespace FSignalFlowDashboardViewFactoryPrivate;
+
+		const FSlateStyle& Style = FSlateStyle::Get();
+
+		TFunction<FSlateColor()> HorizontalFlowColorFunc = [this]()
+		{ 
+			return GraphWidgetContents.IsValid() && GraphWidgetContents->GetGraphOrientation() == Orient_Horizontal ? FSlateColor(FColor::Green) : FSlateColor::UseForeground();
+		};
+
+		return SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(ToolbarButtonPaddingX, ToolbarButtonPaddingY)
+		[
+			SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>(ButtonStyleName))
+			.ToolTipText(LOCTEXT("AudioDashboard_SignalFlow_HorizontalFlowTooltip", "Toggles between horizontally/vertically orienting the Signal Flow graph. (Ctrl + h)"))
+			.OnClicked_Lambda([this]()
+			{
+				if (GraphWidgetContents.IsValid())
+				{
+					GraphWidgetContents->ToggleOrientation();
+				}
+
+				return FReply::Handled();
+			})
+			[
+				Style.CreateToggleButtonContent("AudioInsights.Icon.SignalFlow.HorizontalFlow",
+												ButtonTextStyleName,
+												HorizontalFlowColorFunc,
+												[]() { return LOCTEXT("AudioDashboard_SignalFlow_HorizontalFlow", "Horizontal Flow"); },
+												ToolbarButtonHeight)
+			]
+		];
 	}
 
 	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateSelectionPanel()
