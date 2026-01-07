@@ -102,7 +102,7 @@ FText UMovieSceneAnimationMixerLayer::GetDisplayName() const
 
 void UMovieSceneAnimationMixerLayer::SetDisplayName(const FText& InDisplayName)
 {
-	if (!DisplayName.EqualTo(InDisplayName))
+	if (!GetDisplayName().EqualTo(InDisplayName))
 	{
 		DisplayName = InDisplayName;
 		MarkAsChanged();

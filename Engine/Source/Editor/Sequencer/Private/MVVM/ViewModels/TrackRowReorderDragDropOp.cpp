@@ -203,4 +203,18 @@ bool FTrackRowReorderDragDropOp::ExecuteReorder(int32 TargetRowIndex)
 	return bAnyChanged;
 }
 
+void FTrackRowReorderDragDropOp::GetTargetAndDropModel(const FViewModelPtr& CurrentViewModel, EItemDropZone InItemDropZone, FViewModelPtr& DropModel, FViewModelPtr& TargetModel) const
+{
+	// Use the base implementation first to find the current level's target model and drop model
+	FOutlinerViewModelDragDropOp::GetTargetAndDropModel(CurrentViewModel, InItemDropZone, DropModel, TargetModel);
+
+	// If the TargetModel is not a track row and we're trying to drop after it, change the target model to the parent and go again
+	
+	TViewModelPtr<ITrackRowExtension> TrackRow = TargetModel.ImplicitCast();
+	if (!TrackRow && TargetModel && !TargetModel->GetNextSibling() && InItemDropZone == EItemDropZone::BelowItem)
+	{
+		GetTargetAndDropModel(TargetModel->GetParent(), InItemDropZone, DropModel, TargetModel);
+	}
+}
+
 } // namespace UE::Sequencer

@@ -163,25 +163,25 @@ TOptional<EItemDropZone> SOutlinerViewRow::OnCanAcceptDrop(const FDragDropEvent&
 		return TOptional<EItemDropZone>();
 	}
 
-	// The model we are indirectly dropping into (either this model, or its parent)
+	// The model we are indirectly dropping into
 	FViewModelPtr DropModel = ThisModel;
-	// The model we are directly interacting with - only set when attaching before/after
+	// The model we are directly interacting with
 	FViewModelPtr TargetModel;
 
-	if (!DropModel)
+	TSharedPtr<FOutlinerViewModelDragDropOp> OutlinerDragDropOp = DragDropEvent.GetOperationAs<FOutlinerViewModelDragDropOp>();
+	if (OutlinerDragDropOp)
 	{
-		return TOptional<EItemDropZone>();
+		// Allow outliner drag operations to override drop model and target model
+		OutlinerDragDropOp->GetTargetAndDropModel(ThisModel, InItemDropZone, DropModel, TargetModel);
 	}
-
-	// When dropping above or below an item, we always forward to its parent
-	if (InItemDropZone == EItemDropZone::AboveItem || InItemDropZone == EItemDropZone::BelowItem)
+	else if (InItemDropZone == EItemDropZone::AboveItem || InItemDropZone == EItemDropZone::BelowItem)
 	{
 		TargetModel = DropModel;
 		DropModel = DropModel->CastParent<IOutlinerDropTargetOutlinerExtension>();
 	}
 
 	// Check the pinned states of the dragged items vs the dropped items. Pinned items cannot be dragged onto unpinned items, and vice versa.
-	if(TSharedPtr<FOutlinerViewModelDragDropOp> OutlinerDragDropOp = DragDropEvent.GetOperationAs<FOutlinerViewModelDragDropOp>())
+	if(OutlinerDragDropOp)
 	{
 		bool bSharedPinnedState = false;
 		
@@ -245,13 +245,17 @@ FReply SOutlinerViewRow::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItem
 		return FReply::Unhandled();
 	}
 
-	// The model we are indirectly dropping into (either this model, or its parent)
+	// The model we are indirectly dropping into
 	FViewModelPtr DropModel = ThisModel;
-	// The model we are directly interacting with - only set when attaching before/after
+	// The model we are directly interacting with
 	FViewModelPtr TargetModel;
 
-	// When dropping above or below an item, we always forward to its parent
-	if (InItemDropZone == EItemDropZone::AboveItem || InItemDropZone == EItemDropZone::BelowItem)
+	if (TSharedPtr<FOutlinerViewModelDragDropOp> OutlinerDragDropOp = DragDropEvent.GetOperationAs<FOutlinerViewModelDragDropOp>())
+	{
+		// Allow outliner drag operations to override drop model and target model
+		OutlinerDragDropOp->GetTargetAndDropModel(ThisModel, InItemDropZone, DropModel, TargetModel);
+	}
+	else if (InItemDropZone == EItemDropZone::AboveItem || InItemDropZone == EItemDropZone::BelowItem)
 	{
 		TargetModel = DropModel;
 		DropModel = DropModel->CastParent<IOutlinerDropTargetOutlinerExtension>();

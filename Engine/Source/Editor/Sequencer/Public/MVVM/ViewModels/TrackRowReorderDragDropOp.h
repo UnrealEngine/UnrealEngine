@@ -45,6 +45,12 @@ public:
 	 */
 	SEQUENCER_API bool ExecuteReorder(int32 TargetRowIndex);
 
+	/*
+	* We override this to ensure the drop model is always the track and the target is always a track row even if we're dragging below
+	* a nested channel.
+	*/
+	SEQUENCER_API virtual void GetTargetAndDropModel(const FViewModelPtr& CurrentViewModel, EItemDropZone InItemDropZone, FViewModelPtr& DropModel, FViewModelPtr& TargetModel) const override;
+
 protected:
 	/** Protected construction - use New() factory function */
 	FTrackRowReorderDragDropOp()
