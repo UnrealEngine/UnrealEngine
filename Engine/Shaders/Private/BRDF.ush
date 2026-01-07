@@ -232,7 +232,7 @@ float3 Diffuse_EON( float3 DiffuseColor, float Roughness, float NoV, float NoL, 
 	return Rho * (f_ss + Rho * f_ms) * (1.0 / PI);
 }
 
-#define ROUGH_DIFFUSE_BRDF_VERSION 2
+#define ROUGH_DIFFUSE_BRDF_VERSION 3
 // This models a rough surface that has a GGX NDF where each microfacet has a lambertian response. Various models have been proposed
 // to try and approximate this behavior.
 float3 Diffuse_GGX_Rough( float3 DiffuseColor, float Roughness, float NoV, float NoL, float VoH, float NoH, float RetroReflectivityWeight )
