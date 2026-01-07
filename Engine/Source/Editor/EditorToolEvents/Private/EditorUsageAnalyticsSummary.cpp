@@ -45,7 +45,7 @@ namespace EditorUsageAnalyticsSummaryHelpers
 
 				if (WindowWidget != nullptr)
 				{
-					OutWindowId = WindowWidget->GetTitle();
+					OutWindowId = WindowWidget->GetTitle().ToString();
 				}
 				else
 				{
