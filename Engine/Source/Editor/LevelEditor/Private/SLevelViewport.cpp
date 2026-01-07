@@ -555,7 +555,7 @@ bool SLevelViewport::IsActorEditorContextVisible() const
 		GetWorld()->GetCurrentLevel() &&
 		(&GetLevelViewportClient() == GCurrentLevelEditingViewportClient) &&
 		ActiveViewport.IsValid() &&
-		(ActiveViewport->GetPlayInEditorIsSimulate() || !ActiveViewport->GetClient()->GetWorld()->IsGameWorld()) &&
+		(ActiveViewport->GetPlayInEditorIsSimulate() || (ActiveViewport->GetClient()->GetWorld() && !ActiveViewport->GetClient()->GetWorld()->IsGameWorld())) &&
 		SActorEditorContext::IsVisible(GetWorld());
 }
 
