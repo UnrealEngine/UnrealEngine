@@ -1791,8 +1791,11 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				}
 			}
 
+			string? LocalizationsPlatform = null;
+			
 			if (Platform == UnrealTargetPlatform.Mac)
 			{
+				LocalizationsPlatform = "Mac";
 				ResourcesBuildPhase.AddFolderResource(DirectoryReference.Combine(Unreal.EngineDirectory, "Build/Mac/Resources/UEMetadata"), "Resources");
 				if (UnrealData.Metadata?.ProjectPrivacyInfoFiles.ContainsKey(MetadataPlatform.Mac) == true)
 				{
@@ -1805,6 +1808,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			}
 			else if (Platform == UnrealTargetPlatform.IOS || Platform == UnrealTargetPlatform.TVOS || Platform == UnrealTargetPlatform.VisionOS)
 			{
+				LocalizationsPlatform = "IOS";
 				ResourcesBuildPhase.AddFolderResource(DirectoryReference.Combine(Unreal.EngineDirectory, "Build/IOS/Resources/UEMetadata"), "Resources");
 				if (UnrealData.Metadata?.ProjectPrivacyInfoFiles.ContainsKey(MetadataPlatform.IOS) == true)
 				{
@@ -1813,6 +1817,19 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					{
 						ResourcesBuildPhase.AddResource(FileReference.Combine(UnrealData.XcodeProjectFileLocation.ParentDirectory!, PrivacyInfo.XcodeProjectRelative));
 					}
+				}
+			}
+
+			if (LocalizationsPlatform != null)
+			{
+				DirectoryReference LocalizationsDir = DirectoryReference.Combine(UnrealData.ProductDirectory, "Build", LocalizationsPlatform, "Resources", "Localizations");
+				if (DirectoryReference.Exists(LocalizationsDir))
+				{
+					IEnumerable<DirectoryReference> Localizations = DirectoryReference.EnumerateDirectories(LocalizationsDir, "*.lproj");
+					foreach (DirectoryReference Localization in Localizations)
+					{
+						ResourcesBuildPhase.AddFolderResource(Localization, "Resources");
+					}					
 				}
 			}
 
