@@ -6,7 +6,7 @@
 
 #include "CoreGlobals.h"
 #include "Containers/Map.h"
-#include "HAL/LowLevelMemoryUtils.h"
+#include "HAL/LLM/MemoryUtils.h"
 #include "HAL/PlatformStackWalk.h"
 #include "HAL/PlatformTLS.h"
 #include "Misc/AssertionMacros.h"
