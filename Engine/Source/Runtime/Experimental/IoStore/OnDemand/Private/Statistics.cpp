@@ -1747,26 +1747,36 @@ void FOnDemandInstallCacheStats::OnDefrag(
 	SendImmediateAnalytic(MoveTemp(Event));
 }
 
-void FOnDemandInstallCacheStats::OnBlockDeleted(int64 LastAccessTicks, bool bFromDefrag)
+void FOnDemandInstallCacheStats::OnBlockDeleted(int64 LastAccessTicks, int64 LastModificationTicks, bool bFromDefrag)
 {
 	const FDateTime Now = FDateTime::UtcNow();
 	const FDateTime BlockAccess(LastAccessTicks);
+	const FDateTime BlockModification(LastModificationTicks);
 
 	// Theoretically all of the following checks shouldn't be necessary, as they should be 
 	// impossible. Emperical data is not fun :(
-	FTimespan BlockAge = FTimespan::MaxValue();
+	FTimespan BlockAccessAge = FTimespan::MaxValue();
 	if (ensure(BlockAccess.GetTicks() >= 0) &&
 		ensure(Now.GetTicks() >= 0) &&
 		ensure(Now >= BlockAccess))
 	{
-		BlockAge = Now - BlockAccess;
+		BlockAccessAge = Now - BlockAccess;
+	}
+
+	FTimespan BlockModAge = FTimespan::MaxValue();
+	if (ensure(BlockModification.GetTicks() >= 0) &&
+		ensure(Now.GetTicks() >= 0) &&
+		ensure(Now >= BlockModification))
+	{
+		BlockModAge = Now - BlockModification;
 	}
 
 	SendImmediateAnalytic(FOnDemandImmediateAnalytic
 	{
 		TEXT("IadCacheBlockDeleted"),
 		MakeAnalyticsEventAttributeArray(
-			TEXT("BlockAgeMinutes"), BlockAge.GetTotalMinutes(),
+			TEXT("BlockAgeMinutes"), BlockAccessAge.GetTotalMinutes(),
+			TEXT("BlockModAgeMinutes"), BlockModAge.GetTotalMinutes(),
 			TEXT("FromDefrag"), bFromDefrag
 		)
 	});
