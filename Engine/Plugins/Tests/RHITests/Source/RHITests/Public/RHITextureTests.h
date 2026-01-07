@@ -1424,9 +1424,9 @@ public:
 				};
 
 				const FRHITextureCreateDesc SourceDesc =
-					FRHITextureCreateDesc::Create2D(TestName)
-					.SetExtent(Extent.X, Extent.Y)
-					.SetFormat(PF_A2B10G10R10);
+					FRHITextureCreateDesc::Create2D(TestName, Extent, PF_A2B10G10R10)
+					// Force as non-static
+					.AddFlags(ETextureCreateFlags::RenderTargetable);
 
 				FTextureRHIRef SourceTexture = RHICmdList.CreateTexture(SourceDesc);
 
