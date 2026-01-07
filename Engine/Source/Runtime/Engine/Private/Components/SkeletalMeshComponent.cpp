@@ -671,6 +671,16 @@ void USkeletalMeshComponent::PostInitProperties()
 	}
 }
 
+#if WITH_EDITOR
+void USkeletalMeshComponent::PostEditImport()
+{
+	Super::PostEditImport();
+
+	// Update property alias after a duplicate (PostDuplicate not called on actor components)
+	RefreshSkeletalMeshAsset();
+}
+#endif
+
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 void USkeletalMeshComponent::PostMigrate(const struct FUObjectMigrationContext& MigrationContext)
 {
