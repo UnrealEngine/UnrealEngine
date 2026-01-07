@@ -222,6 +222,9 @@ CVD_DECLARE_OPTIONAL_DATA_CHANNEL(ClusterParticlesChildData);
 
 CVD_DECLARE_OPTIONAL_DATA_CHANNEL(CameraPaths);
 
+// Channel for logging more detailed steps related to resim
+CVD_DECLARE_OPTIONAL_DATA_CHANNEL(ResimDetails)
+
 #else  //WITH_CHAOS_VISUAL_DEBUGGER
 
 /** Declares an Optional CVD Data channel to be available globally. The data channel can be accessed by using CVDDC_TheNameOfTheChannelUsedWithThisMacro */
