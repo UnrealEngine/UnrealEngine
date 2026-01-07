@@ -232,6 +232,8 @@ void FSceneOutlinerModule::CreateActorBrowserColumns(FSceneOutlinerInitializatio
 
 	CreateWorldPartitionColumns(InInitOptions, InWorld);
 	CreateActorInfoColumns(InInitOptions, InWorld);
+
+	CreateActorBrowserColumnsDelegate.Broadcast(InInitOptions, InWorld);
 }
 
 void FSceneOutlinerModule::CreateWorldPartitionColumns(FSceneOutlinerInitializationOptions& InInitOptions, UWorld* WorldPtr) const

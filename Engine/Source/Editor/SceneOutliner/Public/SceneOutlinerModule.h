@@ -84,6 +84,10 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnColumnPermissionListChanged);
 	FOnColumnPermissionListChanged& OnColumnPermissionListChanged() { return ColumnPermissionListChanged; }
 
+	/** Delegate that broadcasts when creating actor browser columns. */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnCreateActorBrowserColumns, FSceneOutlinerInitializationOptions&, UWorld*);
+	FOnCreateActorBrowserColumns& OnCreateActorBrowserColumns() { return CreateActorBrowserColumnsDelegate; }
+
 public:
 	/** Register a new type of column available to all scene outliners */
 	template< typename T >
@@ -151,6 +155,9 @@ private:
 
 	/** Delegate that broadcasts when column permission list changes. */
 	FOnColumnPermissionListChanged ColumnPermissionListChanged;
+
+	/** Delegate that broadcasts when creating actor browser columns. */
+	FOnCreateActorBrowserColumns CreateActorBrowserColumnsDelegate;
 	
 	TMap< FName, FSceneOutlinerFactory> CustomOutlinerFactories;
 

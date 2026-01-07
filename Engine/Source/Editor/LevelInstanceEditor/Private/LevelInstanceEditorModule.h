@@ -15,6 +15,7 @@ enum class EMapChangeType : uint8;
 class ILevelEditor;
 class ISceneOutliner;
 class ISceneOutlinerColumn;
+struct FSceneOutlinerInitializationOptions;
 
 /**
  * The module holding all of the UI related pieces for LevelInstance management
@@ -63,11 +64,10 @@ private:
 	void ExtendContextMenu();
 		
 	void OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEditor);
+	void OnCreateActorBrowserColumns(FSceneOutlinerInitializationOptions& InitOptions, UWorld* World);
 	void RegisterToFirstLevelEditor();
 	FTopLevelAssetPath GetBrowseToLevelInstanceAsset(const UObject* Object) const;
 
-	void RegisterLevelInstanceColumn();
-	void UnregisterLevelInstanceColumn();
 	TSharedRef<ISceneOutlinerColumn> CreateLevelInstanceColumn(ISceneOutliner& SceneOutliner) const;
 
 	class FPropertyEditorPolicy : public PropertyEditorPolicy::IEditConstPolicy, 
