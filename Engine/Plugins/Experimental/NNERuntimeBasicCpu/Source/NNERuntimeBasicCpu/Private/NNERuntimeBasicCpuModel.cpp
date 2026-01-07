@@ -932,6 +932,50 @@ namespace UE::NNE::RuntimeBasic
 #endif
 		}
 
+		static inline void OperatorSoftmax(
+			float* RESTRICT Output,
+			const float* RESTRICT Input,
+			const uint32 BatchSize,
+			const uint32 InputOutputSize,
+			const uint32 OutputStride,
+			const uint32 InputStride)
+		{
+			NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::OperatorSoftmax);
+
+			NNE_RUNTIME_BASIC_CHECK_ALIASING_SIZE(Output, Input, InputOutputSize);
+
+#if NNE_RUNTIME_BASIC_ENABLE_ISPC
+			ispc::NNERuntimeBasicCPUOperatorSoftmax(
+				Output,
+				Input,
+				BatchSize,
+				InputOutputSize,
+				OutputStride,
+				InputStride);
+#else
+			for (uint32 BatchIdx = 0; BatchIdx < BatchSize; BatchIdx++)
+			{
+				float Max = 0.0f;
+				for (uint32 Idx = 0; Idx < InputOutputSize; Idx++)
+				{
+					Max = FMath::Max(Max, Input[BatchIdx * InputStride + Idx]);
+				}
+
+				float Denom = 0.0f;
+				for (uint32 Idx = 0; Idx < InputOutputSize; Idx++)
+				{
+					Denom += FMath::Exp(Input[BatchIdx * InputStride + Idx] - Max);
+				}
+				Denom = FMath::Max(Denom, 1e-8f);
+
+				for (uint32 Idx = 0; Idx < InputOutputSize; Idx++)
+				{
+					Output[BatchIdx * OutputStride + Idx] = FMath::Exp(Input[BatchIdx * InputStride + Idx] - Max) / Denom;
+				}
+			}
+#endif
+		}
+
 		static inline void OperatorMemoryCellUpdateMemory(
 			float* RESTRICT Output,
 			const float* RESTRICT RememberGate,
@@ -1849,6 +1893,7 @@ namespace UE::NNE::RuntimeBasic
 			GRUCell = 28,
 			Conv1d = 29,
 			Conv2d = 30,
+			Softmax = 31,
 		};
 
 		//--------------------------------------------------------------------------
@@ -5454,6 +5499,60 @@ namespace UE::NNE::RuntimeBasic
 		}
 
 		//--------------------------------------------------------------------------
+
+		struct FSoftmaxLayer : public ILayer
+		{
+			virtual ELayerType GetLayerType() const override final { return ELayerType::Softmax; }
+			virtual uint32 GetInputSize() const override final { return InputOutputSize; }
+			virtual uint32 GetOutputSize() const override final { return InputOutputSize; }
+
+			virtual void SerializationSize(uint64& InOutOffset) const override final
+			{
+				Serialization::Size(InOutOffset, InputOutputSize);
+			}
+
+			virtual void SerializationLoad(uint64& InOutOffset, TConstArrayView<uint8> Data) override final
+			{
+				Serialization::Load(InOutOffset, InputOutputSize, Data);
+			}
+
+			virtual void SerializationSave(uint64& InOutOffset, TArrayView<uint8> Data) const override final
+			{
+				Serialization::Save(InOutOffset, InputOutputSize, Data);
+			}
+
+			virtual void Evaluate(
+				ILayerInstance* Instance,
+				float* OutputBuffer,
+				const float* InputBuffer,
+				const uint32 BatchSize,
+				const uint32 OutputBufferSize,
+				const uint32 InputBufferSize,
+				const uint32 OutputBufferStride,
+				const uint32 InputBufferStride) override final
+			{
+				NNE_RUNTIME_BASIC_TRACE_SCOPE(NNE::RuntimeBasic::Private::FSoftmaxLayer::Evaluate);
+				check(OutputBufferSize == GetOutputSize() && InputBufferSize == GetInputSize());
+				check(OutputBufferStride >= GetOutputSize() && InputBufferStride >= GetInputSize());
+				check(Instance == nullptr);
+				OperatorNanCheck(InputBuffer, BatchSize, InputBufferSize, InputBufferStride);
+
+				OperatorSoftmax(
+					OutputBuffer,
+					InputBuffer,
+					BatchSize,
+					InputOutputSize,
+					OutputBufferStride,
+					InputBufferStride);
+
+				OperatorNanCheck(OutputBuffer, BatchSize, OutputBufferSize, OutputBufferStride);
+			}
+
+			uint32 InputOutputSize = 0;
+		};
+
+
+		//--------------------------------------------------------------------------
 		// Layer Serialization
 		//--------------------------------------------------------------------------
 
@@ -5511,6 +5610,7 @@ namespace UE::NNE::RuntimeBasic
 					case ELayerType::GRUCell: OutLayer = MakeShared<FGRUCellLayer>(); break;
 					case ELayerType::Conv1d: OutLayer = MakeShared<FConv1dLayer>(); break;
 					case ELayerType::Conv2d: OutLayer = MakeShared<FConv2dLayer>(); break;
+					case ELayerType::Softmax: OutLayer = MakeShared<FSoftmaxLayer>(); break;
 					default: checkf(false, TEXT("Unknown Layer Id %i"), LayerTypeId);
 					}
 				}
@@ -5943,6 +6043,13 @@ namespace UE::NNE::RuntimeBasic
 	FModelBuilderElement FModelBuilder::MakeTanH(const uint32 InputOutputSize)
 	{
 		const TSharedPtr<Private::FTanHLayer> Layer = MakeShared<Private::FTanHLayer>();
+		Layer->InputOutputSize = InputOutputSize;
+		return StaticCastSharedPtr<Private::ILayer>(Layer);
+	}
+
+	FModelBuilderElement FModelBuilder::MakeSoftmax(const uint32 InputOutputSize)
+	{
+		const TSharedPtr<Private::FSoftmaxLayer> Layer = MakeShared<Private::FSoftmaxLayer>();
 		Layer->InputOutputSize = InputOutputSize;
 		return StaticCastSharedPtr<Private::ILayer>(Layer);
 	}

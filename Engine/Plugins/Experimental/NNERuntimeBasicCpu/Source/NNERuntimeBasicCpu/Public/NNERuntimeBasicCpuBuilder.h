@@ -232,6 +232,9 @@ namespace UE::NNE::RuntimeBasic
 		/** Makes a TanH Activation Layer */
 		UE_API FModelBuilderElement MakeTanH(const uint32 InputOutputSize);
 
+		/** Makes a Softmax Layer */
+		UE_API FModelBuilderElement MakeSoftmax(const uint32 InputOutputSize);
+
 		/** Makes a Copy Layer */
 		UE_API FModelBuilderElement MakeCopy(const uint32 InputOutputSize);
 

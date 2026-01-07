@@ -294,6 +294,37 @@ export void NNERuntimeBasicCPUOperatorPReLU(
 	}
 }
 
+export void NNERuntimeBasicCPUOperatorSoftmax(
+	uniform float Output[],
+	uniform const float Input[],
+	uniform const int BatchNum,
+	uniform const int Num,
+	uniform const int OutputStride,
+	uniform const int InputStride)
+{
+	for (uniform int32 BatchIdx = 0; BatchIdx < BatchNum; BatchIdx++)
+	{
+		float Maxs = 0.0f;
+		foreach (Idx = 0 ... Num)
+		{
+			Maxs = max(Maxs, Input[BatchIdx * InputStride + Idx]);
+		}
+		uniform float Max = reduce_max(Maxs);
+
+		float Denoms = 0.0f;
+		foreach (Idx = 0 ... Num)
+		{
+			Denoms += exp(Input[BatchIdx * InputStride + Idx] - Max);
+		}
+		uniform float Denom = max(reduce_add(Denoms), 1e-8f);
+
+		foreach (Idx = 0 ... Num)
+		{
+			Output[BatchIdx * OutputStride + Idx] = exp(Input[BatchIdx * InputStride + Idx] - Max) / Denom;
+		}
+	}
+}
+
 export void NNERuntimeBasicCPUOperatorMemoryCellUpdateMemory(
 	uniform float Output[],
 	uniform const float RememberGate[],
