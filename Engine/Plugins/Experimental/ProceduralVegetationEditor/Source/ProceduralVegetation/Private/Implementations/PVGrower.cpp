@@ -657,8 +657,8 @@ void FPVGrower::ApicalGrowthCycle(TArray<UPVGrowerPoint*> Sprouts, uint32 Cycle,
 			GetBranching(BranchingLocal, Generation);
 			
 			//Set Axillary Direction
-			float AxillaryRotationDegree = Phyllotaxy.Type == EPVGrowthPhyllotaxyType::Spiral ? FMath::DegreesToRadians((float)PhyllotaxyLocal.Formation + PhyllotaxyLocal.AdditionalAngle)  : FMath::DegreesToRadians((float)PhyllotaxyTypeAngles[(int)PhyllotaxyLocal.Type] + PhyllotaxyLocal.AdditionalAngle);
-			FQuat Quaternion = FQuat(Sprout->Bud.Direction.Apical.GetSafeNormal(), AxillaryRotationDegree);
+			float AxillaryRotation = GetPhyllotaxyAngle(PhyllotaxyLocal);
+			FQuat Quaternion = FQuat(Sprout->Bud.Direction.Apical.GetSafeNormal(), AxillaryRotation);
 			FVector NextAxillaryDirection = Quaternion.RotateVector(Sprout->Bud.Direction.Axillary);
 			
 			Sprout->NextAxillaryDirection = NextAxillaryDirection;
@@ -828,7 +828,7 @@ void FPVGrower::AxillaryGrowthCycle(TArray<UPVGrowerPoint*> Sprouts, uint32 Cycl
 
 			TArray<FVector> NextApicalDirectionArray, NextAxillaryDirectionArray, NextUpVectorArray;
 			FVector RotationAxis, RotatedDirection, NoAxilApicalDirection;
-			float RotationDegree;
+			float RotationAngle = 0.0f;
 			FQuat RotationDihedral;
 
 			// ------------------- Start Vector Modification -------------- //
@@ -851,8 +851,8 @@ void FPVGrower::AxillaryGrowthCycle(TArray<UPVGrowerPoint*> Sprouts, uint32 Cycl
 				if (!bReset)
 				{
 					RotationAxis = BaseApicalDirection;
-					RotationDegree = FMath::DegreesToRadians(static_cast<float>(PhyllotaxyLocal.Formation)  + PhyllotaxyLocal.AdditionalAngle);
-					FQuat Rotation = FQuat(RotationAxis,RotationDegree);
+					RotationAngle = GetPhyllotaxyAngle(PhyllotaxyLocal);
+					FQuat Rotation = FQuat(RotationAxis,RotationAngle);
 					RotatedDirection = Rotation.RotateVector(Bud.Direction.Axillary);
 					RotationDihedral = FQuat::FindBetweenVectors(BaseApicalDirection,Bud.Direction.Axillary);
 					BaseAxillaryDirection = RotationDihedral.RotateVector(RotatedDirection);
@@ -868,24 +868,24 @@ void FPVGrower::AxillaryGrowthCycle(TArray<UPVGrowerPoint*> Sprouts, uint32 Cycl
 				else
 				{
 					RotationAxis = Bud.Direction.Axillary;//BaseApicalDirection;
-					RotationDegree = FMath::DegreesToRadians((Offset/*PhyllotaxyLocal.Offset*/));
-					FQuat Rotation = FQuat(RotationAxis,RotationDegree);
+					RotationAngle = FMath::DegreesToRadians((Offset/*PhyllotaxyLocal.Offset*/));
+					FQuat Rotation = FQuat(RotationAxis,RotationAngle);
 					BaseAxillaryDirection = Rotation.RotateVector(BaseAxillaryDirection);
 					BaseUpVector = Rotation.RotateVector(BaseUpVector);
 				}
 
 				// Set Axil Angle
 				RotationAxis = FVector::CrossProduct(Bud.Direction.Apical,Bud.Direction.Axillary);
-				RotationDegree = FMath::DegreesToRadians(static_cast<float>(-PhyllotaxyLocal.AxilAngle));
-				FQuat Rotation = FQuat(RotationAxis,RotationDegree);
+				RotationAngle = FMath::DegreesToRadians(static_cast<float>(-PhyllotaxyLocal.AxilAngle));
+				FQuat Rotation = FQuat(RotationAxis,RotationAngle);
 				BaseApicalDirection = Rotation.RotateVector(Bud.Direction.Axillary);
 				BaseAxillaryDirection = Rotation.RotateVector(BaseAxillaryDirection);
 				BaseUpVector = Rotation.RotateVector(BaseUpVector);
 				
 				// Rotate Multi Branch
 				RotationAxis = Bud.Direction.Apical;
-				RotationDegree = FMath::DegreesToRadians((MultiBranchDegree * i));
-				Rotation = FQuat(RotationAxis,RotationDegree);
+				RotationAngle = FMath::DegreesToRadians((MultiBranchDegree * i));
+				Rotation = FQuat(RotationAxis,RotationAngle);
 				BaseApicalDirection = Rotation.RotateVector(BaseApicalDirection);
 				BaseAxillaryDirection = Rotation.RotateVector(BaseAxillaryDirection);
 				BaseUpVector = Rotation.RotateVector(BaseUpVector);
@@ -914,8 +914,8 @@ void FPVGrower::AxillaryGrowthCycle(TArray<UPVGrowerPoint*> Sprouts, uint32 Cycl
 						FlattenDot *= -1;
 					}
 					RotationAxis = Bud.Direction.Apical;
-					RotationDegree = FMath::DegreesToRadians((PhyllotaxyLocal.Flatten * 90) * FlattenDot);
-					Rotation = FQuat(RotationAxis,RotationDegree);
+					RotationAngle = FMath::DegreesToRadians((PhyllotaxyLocal.Flatten * 90) * FlattenDot);
+					Rotation = FQuat(RotationAxis,RotationAngle);
 					BaseApicalDirection = Rotation.RotateVector(BaseApicalDirection);
 					BaseAxillaryDirection = Rotation.RotateVector(BaseAxillaryDirection);
 					BaseUpVector = Rotation.RotateVector(BaseUpVector);
@@ -924,8 +924,8 @@ void FPVGrower::AxillaryGrowthCycle(TArray<UPVGrowerPoint*> Sprouts, uint32 Cycl
 				//Adjust Directions for phototropism
 				FRandomStream RandomStream(i + 298);
 				float Random = RandomStream.FRand();
-				RotationDegree = FMath::DegreesToRadians(RandomAngleLocal.Axillary);
-				FVector AdjustedDirection = SampleDirectionCone(BaseApicalDirection,RotationDegree,Random, Random);
+				RotationAngle = FMath::DegreesToRadians(RandomAngleLocal.Axillary);
+				FVector AdjustedDirection = SampleDirectionCone(BaseApicalDirection,RotationAngle,Random, Random);
 				AdjustedDirection = FMath::Lerp(AdjustedDirection,PhototropicDirection,PhototropismLocal.Axillary);
 				AdjustedDirection.Normalize();
 
@@ -2477,6 +2477,11 @@ void FPVGrower::GetPhyllotaxy(FPVPhyllotaxyParams& OutPhyllotaxy, int Generation
 	}
 
 	OutPhyllotaxy = Phyllotaxy;
+}
+
+float FPVGrower::GetPhyllotaxyAngle(const FPVPhyllotaxyParams& InPhyllotaxy) const
+{
+	return InPhyllotaxy.Type == EPVGrowthPhyllotaxyType::Spiral ? FMath::DegreesToRadians((float)InPhyllotaxy.Formation + InPhyllotaxy.AdditionalAngle)  : FMath::DegreesToRadians((float)PhyllotaxyTypeAngles[(int)InPhyllotaxy.Type] + InPhyllotaxy.AdditionalAngle);
 }
 
 void FPVGrower::GetBranching(FPVBranchingParams& OutBranching, int Generation) const

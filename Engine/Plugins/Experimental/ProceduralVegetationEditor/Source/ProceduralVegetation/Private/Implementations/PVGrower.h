@@ -200,6 +200,8 @@ public:
 private:
 
 	void GetPhyllotaxy(FPVPhyllotaxyParams& OutPhyllotaxy, int Generation) const;
+	
+	float GetPhyllotaxyAngle(const FPVPhyllotaxyParams& InPhyllotaxy) const;
 
 	void GetBranching(FPVBranchingParams& OutBranching, int Generation) const;
 	
