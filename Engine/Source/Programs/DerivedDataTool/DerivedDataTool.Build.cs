@@ -15,5 +15,7 @@ public class DerivedDataTool : ModuleRules
 		PrivateDependencyModuleNames.Add("DerivedDataCache");
 		PrivateDependencyModuleNames.Add("DesktopPlatform");
 		PrivateDependencyModuleNames.Add("Projects");
+
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }
