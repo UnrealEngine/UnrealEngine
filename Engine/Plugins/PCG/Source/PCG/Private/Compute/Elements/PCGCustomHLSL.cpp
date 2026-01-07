@@ -284,7 +284,7 @@ FPCGDataTypeIdentifier UPCGCustomHLSLSettings::GetElementType() const
 		return FPCGDataTypeInfoPoint::AsId();
 	case EPCGKernelType::TextureGenerator:
 	case EPCGKernelType::TextureProcessor:
-		return FPCGDataTypeInfoBaseTexture2D::AsId();
+		return FPCGDataTypeInfoTexture2DSingleBase::AsId();
 	case EPCGKernelType::AttributeSetProcessor:
 	case EPCGKernelType::AttributeSetGenerator:
 		return FPCGDataTypeInfoParam::AsId();
@@ -1135,7 +1135,7 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 		}
 
 		// Enforce single data on pin types that don't support a dynamic number of data.
-		if (Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoBaseTexture2D::AsId()))
+		if (Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DSingleBase::AsId()))
 		{
 			Properties.bAllowMultipleData = false;
 			Properties.bAllowEditMultipleData = false;

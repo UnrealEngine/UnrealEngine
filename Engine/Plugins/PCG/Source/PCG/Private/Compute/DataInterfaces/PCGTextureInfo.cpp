@@ -8,7 +8,7 @@
 
 #include "RHIDefinitions.h"
 
-FPCGTextureBindingInfo::FPCGTextureBindingInfo(const UPCGBaseTextureData* InTextureData)
+FPCGTextureBindingInfo::FPCGTextureBindingInfo(const UPCGTexture2DSingleBaseData* InTextureData)
 {
 	check(InTextureData);
 

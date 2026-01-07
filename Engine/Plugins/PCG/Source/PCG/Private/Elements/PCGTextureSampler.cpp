@@ -219,7 +219,7 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 	}
 
 	// The new texture data to add. Will be assigned the correct texture data based on the referenced texture.
-	UPCGBaseTextureData* BaseTextureData = nullptr;
+	UPCGTexture2DSingleBaseData* BaseTextureData = nullptr;
 
 	if (UTextureRenderTarget2D* RenderTarget = Cast<UTextureRenderTarget2D>(Texture))
 	{

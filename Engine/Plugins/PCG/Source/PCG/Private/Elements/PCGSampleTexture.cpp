@@ -54,7 +54,7 @@ bool FPCGSampleTextureElement::ExecuteInternal(FPCGContext* Context) const
 		PCGE_LOG(Warning, GraphAndLog, LOCTEXT("InvalidNumberOfTextureData", "Only 1 texture input is allowed."));
 	}
 
-	const UPCGBaseTextureData* BaseTextureData = !BaseTextureInput.IsEmpty() ? Cast<UPCGBaseTextureData>(BaseTextureInput[0].Data) : nullptr;
+	const UPCGTexture2DSingleBaseData* BaseTextureData = !BaseTextureInput.IsEmpty() ? Cast<UPCGTexture2DSingleBaseData>(BaseTextureInput[0].Data) : nullptr;
 	if (!BaseTextureData)
 	{
 		return true;
@@ -105,7 +105,7 @@ bool FPCGSampleTextureElement::ExecuteInternal(FPCGContext* Context) const
 
 			EPCGPointNativeProperties PropertiesToAllocate = PointData->GetAllocatedProperties();
 
-			// This is based of the UPCGBaseTextureData::SamplePoint code, we should probably add a virtual to UPCGSpatialData to return the sampled properties to better futurproof this code
+			// This is based of the UPCGTexture2DSingleBaseData::SamplePoint code, we should probably add a virtual to UPCGSpatialData to return the sampled properties to better futurproof this code
 			PropertiesToAllocate |= (EPCGPointNativeProperties::Color | EPCGPointNativeProperties::Density);
 			if (Settings->TextureMappingMethod != EPCGTextureMappingMethod::UVCoordinates)
 			{

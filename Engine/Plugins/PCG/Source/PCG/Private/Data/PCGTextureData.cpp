@@ -18,7 +18,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGTextureData)
 
-PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoBaseTexture2D, UPCGBaseTextureData)
+PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoTexture2DSingleBase, UPCGTexture2DSingleBaseData)
 PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoTexture2D, UPCGTextureData)
 
 namespace PCGTextureSamplingHelpers
@@ -122,7 +122,7 @@ namespace PCGTextureSamplingHelpers
 	template<typename ValueType>
 	bool Sample(const FVector2D& InPosition,
 		const FBox2D& InSurface,
-		const UPCGBaseTextureData* InTextureData,
+		const UPCGTexture2DSingleBaseData* InTextureData,
 		int32 Width,
 		int32 Height,
 		ValueType& SampledValue,
@@ -193,7 +193,7 @@ namespace PCGTextureSamplingHelpers
 	}
 }
 
-void UPCGBaseTextureData::PostLoad()
+void UPCGTexture2DSingleBaseData::PostLoad()
 {
 	Super::PostLoad();
 
@@ -208,28 +208,18 @@ void UPCGBaseTextureData::PostLoad()
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-EPCGTextureDensityFunction UPCGBaseTextureData::GetDensityFunctionEquivalent() const
+EPCGTextureDensityFunction UPCGTexture2DSingleBaseData::GetDensityFunctionEquivalent() const
 {
 	return bUseDensitySourceChannel ? EPCGTextureDensityFunction::Multiply : EPCGTextureDensityFunction::Ignore;
 }
 
-void UPCGBaseTextureData::SetDensityFunctionEquivalent(EPCGTextureDensityFunction InDensityFunction)
+void UPCGTexture2DSingleBaseData::SetDensityFunctionEquivalent(EPCGTextureDensityFunction InDensityFunction)
 {
 	bUseDensitySourceChannel = (InDensityFunction != EPCGTextureDensityFunction::Ignore);
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-FBox UPCGBaseTextureData::GetBounds() const
-{
-	return Bounds;
-}
-
-FBox UPCGBaseTextureData::GetStrictBounds() const
-{
-	return Bounds;
-}
-
-bool UPCGBaseTextureData::SamplePoint(const FTransform& InTransform, const FBox& InBounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
+bool UPCGTexture2DSingleBaseData::SamplePoint(const FTransform& InTransform, const FBox& InBounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
 {
 	// TODO: add metadata support
 	// TODO: add sampling along the bounds
@@ -280,19 +270,19 @@ bool UPCGBaseTextureData::SamplePoint(const FTransform& InTransform, const FBox&
 	}
 }
 
-const UPCGPointData* UPCGBaseTextureData::CreatePointData(FPCGContext* Context) const
+const UPCGPointData* UPCGTexture2DSingleBaseData::CreatePointData(FPCGContext* Context) const
 {
 	return CastChecked<UPCGPointData>(CreateBasePointData(Context, UPCGPointData::StaticClass()));
 }
 
-const UPCGPointArrayData* UPCGBaseTextureData::CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const
+const UPCGPointArrayData* UPCGTexture2DSingleBaseData::CreatePointArrayData(FPCGContext* Context, const FBox& InBounds) const
 {
 	return CastChecked<UPCGPointArrayData>(CreateBasePointData(Context, UPCGPointArrayData::StaticClass()));
 }
 
-const UPCGBasePointData* UPCGBaseTextureData::CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const
+const UPCGBasePointData* UPCGTexture2DSingleBaseData::CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGBaseTextureData::CreatePointData);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGTexture2DSingleBaseData::CreatePointData);
 	FBox2D LocalSurfaceBounds(FVector2D(-1.0f, -1.0f), FVector2D(1.0f, 1.0f));
 
 	UPCGBasePointData* Data = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
@@ -397,12 +387,12 @@ const UPCGBasePointData* UPCGBaseTextureData::CreateBasePointData(FPCGContext* C
 	return Data;
 }
 
-bool UPCGBaseTextureData::IsValid() const
+bool UPCGTexture2DSingleBaseData::IsValid() const
 {
 	return Height > 0 && Width > 0 && (!ColorData.IsEmpty() || bSkipReadbackToCPU);
 }
 
-bool UPCGBaseTextureData::SamplePointLocal(const FVector2D& LocalPosition, FVector4& OutColor, float& OutDensity) const
+bool UPCGTexture2DSingleBaseData::SamplePointLocal(const FVector2D& LocalPosition, FVector4& OutColor, float& OutDensity) const
 {
 	if (!IsValid())
 	{
@@ -432,9 +422,9 @@ bool UPCGBaseTextureData::SamplePointLocal(const FVector2D& LocalPosition, FVect
 	return OutDensity > 0.0 || bKeepZeroDensityPoints;
 }
 
-void UPCGBaseTextureData::CopyBaseTextureData(UPCGBaseTextureData* NewTextureData) const
+void UPCGTexture2DSingleBaseData::CopyBaseTextureData(UPCGTexture2DSingleBaseData* NewTextureData) const
 {
-	CopyBaseSurfaceData(NewTextureData);
+	CopyTexture2DBaseData(NewTextureData);
 
 	NewTextureData->bUseDensitySourceChannel = bUseDensitySourceChannel;
 	NewTextureData->ColorChannel = ColorChannel;
@@ -446,7 +436,6 @@ void UPCGBaseTextureData::CopyBaseTextureData(UPCGBaseTextureData* NewTextureDat
 	NewTextureData->bUseTileBounds = bUseTileBounds;
 	NewTextureData->TileBounds = TileBounds;
 	NewTextureData->ColorData = ColorData;
-	NewTextureData->Bounds = Bounds;
 	NewTextureData->Height = Height;
 	NewTextureData->Width = Width;
 	NewTextureData->bSkipReadbackToCPU = bSkipReadbackToCPU;
@@ -708,7 +697,6 @@ UPCGSpatialData* UPCGTextureData::CopyInternal(FPCGContext* Context) const
 
 	NewTextureData->ResourceType = ResourceType;
 	NewTextureData->Texture = Texture;
-	NewTextureData->TextureHandle = TextureHandle;
 
 	return NewTextureData;
 }

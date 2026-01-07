@@ -277,7 +277,7 @@ void UPCGTextureDataProvider::BuildInfosFromDataCollection(UPCGDataBinding* InBi
 	for (int I = 0; I < InputTaggedData.Num(); ++I)
 	{
 		const FPCGTaggedData& TaggedData = InputTaggedData[I];
-		const UPCGBaseTextureData* TextureData = Cast<UPCGBaseTextureData>(TaggedData.Data);
+		const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(TaggedData.Data);
 
 		if (!ensure(TextureData))
 		{

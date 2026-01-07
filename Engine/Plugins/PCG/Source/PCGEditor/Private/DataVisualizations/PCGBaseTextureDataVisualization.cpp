@@ -24,7 +24,7 @@ TArray<TSharedPtr<FStreamableHandle>> FPCGBaseTextureDataVisualization::LoadRequ
 
 FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data) const
 {
-	return [this, WeakData=TWeakObjectPtr<const UPCGBaseTextureData>(Cast<UPCGBaseTextureData>(Data))](FPCGSceneSetupParams& InOutParams)
+	return [this, WeakData=TWeakObjectPtr<const UPCGTexture2DSingleBaseData>(Cast<UPCGTexture2DSingleBaseData>(Data))](FPCGSceneSetupParams& InOutParams)
 	{
 		check(InOutParams.Scene);
 		check(InOutParams.EditorViewportClient);
@@ -53,7 +53,7 @@ FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const 
 		{
 			FPCGVisualizationTexture2DParams VisParams;
 			VisParams.TextureRHI = WeakData->GetTextureRHI();
-			VisParams.Resolution = WeakData->GetTextureSize();
+			VisParams.Resolution = WeakData->GetResolution();
 			VisParams.SliceIndex = WeakData->GetTextureSlice();
 
 			Texture = UPCGVisualizationTexture2D::Create(VisParams);

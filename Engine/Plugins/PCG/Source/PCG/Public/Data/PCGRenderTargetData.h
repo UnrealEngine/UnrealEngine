@@ -11,8 +11,8 @@
 class UTexture;
 class UTextureRenderTarget2D;
 
-USTRUCT()
-struct FPCGDataTypeInfoRenderTarget2D : public FPCGDataTypeInfoBaseTexture2D
+USTRUCT(meta = (PCG_DataTypeDisplayName = "Render Target 2D"))
+struct FPCGDataTypeInfoRenderTarget2D : public FPCGDataTypeInfoTexture2DSingleBase
 {
 	GENERATED_BODY()
 
@@ -22,7 +22,7 @@ struct FPCGDataTypeInfoRenderTarget2D : public FPCGDataTypeInfoBaseTexture2D
 //TODO: It's possible that caching the result in this class is not as efficient as it could be
 // if we expect to sample in different ways (e.g. channel) in the same render target
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
-class UPCGRenderTargetData : public UPCGBaseTextureData
+class UPCGRenderTargetData : public UPCGTexture2DSingleBaseData
 {
 	GENERATED_BODY()
 
@@ -34,11 +34,11 @@ public:
 	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) override;
 	// ~End UPCGData interface
 
-	//~Begin UPCGBaseTextureData interface
+	//~Begin UPCGTexture2DSingleBaseData interface
 	virtual UTexture* GetTexture() const override;
 	virtual FTextureRHIRef GetTextureRHI() const override;
 	virtual EPCGTextureResourceType GetTextureResourceType() const override { return EPCGTextureResourceType::TextureObject; }
-	//~End UPCGBaseTextureData interface
+	//~End UPCGTexture2DSingleBaseData interface
 
 	//~Begin UPCGSpatialData interface
 protected:

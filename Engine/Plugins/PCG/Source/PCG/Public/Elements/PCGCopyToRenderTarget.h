@@ -8,7 +8,7 @@
 
 #include "PCGCopyToRenderTarget.generated.h"
 
-class UPCGBaseTextureData;
+class UPCGTexture2DSingleBaseData;
 class UTextureRenderTarget2D;
 
 /** Copy texture data into render target assets. Input textures should be 1:1 with the render target assets and must match in extents and format. */
@@ -62,7 +62,7 @@ protected:
 public:
 	bool bEnqueuedCopyCommand = false;
 	TArray<FSoftObjectPath> RenderTargetsToLoad;
-	TArray<TPair<const UPCGBaseTextureData*, TObjectPtr<UTextureRenderTarget2D>>> TexturesToCopy;
+	TArray<TPair<const UPCGTexture2DSingleBaseData*, TObjectPtr<UTextureRenderTarget2D>>> TexturesToCopy;
 };
 
 class FPCGCopyToRenderTargetElement : public IPCGElementWithCustomContext<FPCGCopyToRenderTargetContext>
