@@ -329,40 +329,20 @@ public:
 	static UNREALED_API void PreCreateSubObjectsForReinstantiation(const TMap<UClass*, UClass*>& OldToNewClassMap, UObject* OldObject, UObject* NewUObject, TMap<UObject*, UObject*>& CreatedInstanceMap, const TMap<UObject*, UObject*>* OldToNewInstanceMap = nullptr, TArray< TTuple<UObject*, UObject*>>* OrderedListOfObjectToCopy = nullptr);
 
 private:
-	struct FReinstancingState
-	{
-		TArray<UObject*>& ObjectsToReplaceScratch;
-		TSet<UObject*>& CachedArchetypeObjects;
-		TMap<UObject*, UObject*>& OldToNewInstanceMap;
-		const TMap<UClass*, UClass*>& InOldToNewClassMap;
-		TMap<UObject*, FName>& OldToNewNameMap;
-		TMap<UClass*, TMap<UObject*, UObject*>>* OldToNewTemplates = nullptr;
-		TArray<UObject*>& PotentialEditorsForRefreshing;
-		TSet<AActor*>& OwnersToRerunConstructionScript;
-		TArray<struct FActorReplacementHelper>& ReplacementActors;
-		TMap<FSoftObjectPath, UObject*>& ReinstancedObjectsWeakReferenceMap;
-		TMap<UObject*, FObjectInstancingGraph>& GraphCache;
-		TMap<TObjectPtr<const UClass>, FBlake3Hash>& ConstructionVersioningData;
-		TArray<UObject*>& ObjectsReplaced;
-		TSet<UPackage*>& CleanPackageList;
-		bool& bSelectionChanged;
-		bool& bFixupSCS;
-	};
 
 	/** Helper to replace an instance of an object*/
-	static UNREALED_API void ReplaceObjectHelper(const FReinstancingState& State, UObject*& OldObject, UClass* OldClass, UObject*& NewUObject, UClass* NewClass, int32 OldObjIndex, TArray<UObject*>& ObjectsToReplace, TFunctionRef<TArray<TObjectPtr<USceneComponent>>&(USceneComponent*)> GetAttachChildrenArray, bool bIsComponent, bool bArchetypesAreUpToDate);
+	static UNREALED_API void ReplaceObjectHelper(UObject*& OldObject, UClass* OldClass, UObject*& NewUObject, UClass* NewClass, TMap<UObject*, UObject*>& OldToNewInstanceMap, const TMap<UClass*, UClass*>& OldToNewClassMap, TMap<UObject*, FName>& OldToNewNameMap, int32 OldObjIndex, TArray<UObject*>& ObjectsToReplace, TArray<UObject*>& PotentialEditorsForRefreshing, TSet<AActor*>& OwnersToRerunConstructionScript, TFunctionRef<TArray<TObjectPtr<USceneComponent>>&(USceneComponent*)> GetAttachChildrenArray, bool bIsComponent, bool bArchetypesAreUpToDate);
 
 	/**
 	 * Pre-populate instancing graph for a specified instance if needed
 	 *
-	 * @param GraphCache Cache of precomputed instance graphs for each top level object
 	 * @param InstancingGraph The instancing graph to populate
 	 * @param OldInstance Object that is about to be reallocated
 	 * @param InArchetype Archetype of ObjectInstance
 	 * @param OldToNewInstanceMap Possible instance mapping of instances
 	 * @return false if the instancing graph is not needed
 	 */
-	static UNREALED_API bool PrePopulateInstancingGraphForArchetype(TMap<UObject*,FObjectInstancingGraph>& GraphCache, FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> OldInstance, UObject* InArchetype, TMap<UObject*, UObject*>* OldToNewInstanceMap = nullptr);
+	static UNREALED_API bool PrePopulateInstancingGraphForArchetype(FObjectInstancingGraph& InstancingGraph, TNotNull<UObject*> OldInstance, UObject* InArchetype, TMap<UObject*, UObject*>* OldToNewInstanceMap = nullptr);
 
 
 	/** Handles the sub object pre-creation recursively */
@@ -383,6 +363,25 @@ private:
 	static UNREALED_API FBlake3Hash CalculateConstructionHash(const UClass* ForClass);
 	/** Returns the above, but only if there are instances of the class that would require reinstancing */
 	static UNREALED_API FBlake3Hash CalculateConstructionHashIfNecessary(const UClass* ForClass);
+
+	struct FReinstancingState
+	{
+		TArray<UObject*>& ObjectsToReplaceScratch;
+		TSet<UObject*>& CachedArchetypeObjects;
+		TMap<UObject*, UObject*>& OldToNewInstanceMap;
+		const TMap<UClass*, UClass*>& InOldToNewClassMap;
+		TMap<UObject*, FName>& OldToNewNameMap;
+		TMap<UClass*, TMap<UObject*, UObject*>>* OldToNewTemplates = nullptr;
+		TArray<UObject*>& PotentialEditorsForRefreshing;
+		TSet<AActor*>& OwnersToRerunConstructionScript;
+		TArray<struct FActorReplacementHelper>& ReplacementActors;
+		TMap<FSoftObjectPath, UObject*>& ReinstancedObjectsWeakReferenceMap;
+		TMap<TObjectPtr<const UClass>, FBlake3Hash>& ConstructionVersioningData;
+		TArray<UObject*>& ObjectsReplaced;
+		TSet<UPackage*>& CleanPackageList;
+		bool& bSelectionChanged;
+		bool& bFixupSCS;
+	};
 
 	static void ReinstanceWithVersioningData(const FReinstancingState& ReinstancingState);
 	static void CategorizeClassesAndInstances(
