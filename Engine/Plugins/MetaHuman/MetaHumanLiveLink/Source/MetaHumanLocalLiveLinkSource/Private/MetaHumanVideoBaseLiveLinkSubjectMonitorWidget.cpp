@@ -177,7 +177,7 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::Construct(const FArguments
 	[
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
-		.Padding(0, 10, 0, 10)
+		.Padding(0, 0, 0, 0)
 		.FillHeight(1.0f)
 		[
 			Box.ToSharedRef()

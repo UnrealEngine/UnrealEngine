@@ -35,7 +35,7 @@ struct FMetaHumanLiveLinkVideoTrack
 	UPROPERTY()
 	int32 Index = -1;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Live Link")
 	FMetaHumanLiveLinkVideoDevice VideoDevice;
 };
 
@@ -59,7 +59,7 @@ struct FMetaHumanLiveLinkVideoFormat
 	UPROPERTY()
 	int32 Index = -1;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Live Link")
 	FMetaHumanLiveLinkVideoTrack VideoTrack;
 };
 
@@ -96,7 +96,7 @@ struct FMetaHumanLiveLinkAudioTrack
 	UPROPERTY()
 	int32 Index = -1;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Live Link")
 	FMetaHumanLiveLinkAudioDevice AudioDevice;
 };
 
@@ -120,7 +120,7 @@ struct FMetaHumanLiveLinkAudioFormat
 	UPROPERTY()
 	int32 Index = -1;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Live Link")
 	FMetaHumanLiveLinkAudioTrack AudioTrack;
 };
 
