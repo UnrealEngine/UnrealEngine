@@ -61,6 +61,19 @@ namespace UE::Editor::ContentBrowser::ExtensionUtils
 
 	bool IsFolderFavorite(const FString& FolderPath)
 	{
-		return ContentBrowserUtils::IsFavoriteFolder(FContentBrowserItemPath(FolderPath, EContentBrowserPathType::Virtual));
+		return ContentBrowserUtils::IsFavoriteFolder(FContentBrowserItemPath(FolderPath, EContentBrowserPathType::Internal));
+	}
+
+	void SetFolderFavorite(const FString& FolderPath, bool bIsFavorite)
+	{
+		if (bIsFavorite)
+		{
+			ContentBrowserUtils::AddFavoriteFolder(FContentBrowserItemPath(FolderPath, EContentBrowserPathType::Internal));
+		}
+		else
+		{
+			ContentBrowserUtils::RemoveFavoriteFolder(FContentBrowserItemPath(FolderPath, EContentBrowserPathType::Internal));
+		}
+		
 	}
 }

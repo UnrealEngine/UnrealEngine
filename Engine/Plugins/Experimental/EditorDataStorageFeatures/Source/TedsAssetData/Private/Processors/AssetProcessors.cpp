@@ -27,68 +27,15 @@
 namespace UE::TedsAssetDataFactory::Private
 {
 	TAutoConsoleVariable<bool> CVarTedsAssetDataFactory(TEXT("TEDS.TedsAssetDataFactory"),
-		false,
+		true,
 		TEXT("When true this will enable some experimental features that are not optimized to work at scale yet. Note: The value need to be set a boot time to see the effect of this cvar."));
 
-	// @return true if any of the texture dimensions are not a power of 2
-	bool IsTextureNonSquare(FStringView Dimensions)
-	{
-		// Texture dimensions are of the form XxY (2D) or XxYxZ (3D)
+	static FName UnresolvedFavoritesTable(TEXT("UnresolvedFavorites"));
+}
 
-		// Extract the X Dimension first (everything to the left of the first x)
-		int32 FirstXPos;
-		if (!Dimensions.FindChar('x', FirstXPos))
-		{
-			return false; // Failsafe, in case the dimension isn't in the correct format somehow.
-		}
-		
-		FStringView XDimension(Dimensions.Left(FirstXPos));
-		int32 X;
-
-		// Convert the X Dimension to an int
-		LexFromString(X, XDimension);
-
-		// If it isn't a power of 2, early out since we already know this is a non square without needing to check the rest
-		if (!FMath::IsPowerOfTwo(X))
-		{
-			return true;
-		}
-
-		// Extract out the YDimension, or YxZ in case of a 3D texture
-		FStringView YDimension(Dimensions.RightChop(FirstXPos + 1));
-		int32 SecondXPos;
-
-		// If we find another x, this is a 3D texture
-		if (YDimension.FindChar('x', SecondXPos))
-		{
-			// Extract out the Z Dimension first, which is everything to the right of the second X. And then convert it to an int
-			FStringView ZDimension = YDimension.RightChop(SecondXPos + 1);
-			int32 Z;
-			LexFromString(Z, ZDimension);
-
-			// Early out if the Z Dimension is not a power of 2 so we don't need to check Y Dimension
-			if (!FMath::IsPowerOfTwo(Z))
-			{
-				return true;
-			}
-
-			// The Y Dimension is everything between the two x's for a 3D texture
-			YDimension = YDimension.Left(SecondXPos);
-		}
-
-		// Regardless of 2D/3D, once we are here YDimension should be the correct value so check it finally
-		int32 Y;
-		LexFromString(Y, YDimension);
-
-		if (!FMath::IsPowerOfTwo(Y))
-		{
-			return true;
-		}
-
-		// If we are here, all dimensions are a power of 2 and the texture is square.
-		return false;
-
-	}
+void UTedsAssetDataFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	DataStorage.RegisterTable<FUnresolvedFavoriteColumn>(UE::TedsAssetDataFactory::Private::UnresolvedFavoritesTable);
 }
 
 void UTedsAssetDataFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)
@@ -121,7 +68,7 @@ void UTedsAssetDataFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 			}
 		)
 		.Where()
-			.All<FFolderTag, FUpdatedPathTag, FVirtualPathColumn_Experimental>()
+			.All<FFolderTag, FTypedElementSyncFromWorldTag, FVirtualPathColumn_Experimental>()
 		.Compile()
 		);
 	
@@ -167,37 +114,72 @@ void UTedsAssetDataFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 		.Compile()
 		);
 
+	struct FSetFolderFavoriteCommand
+	{
+		void operator()()
+		{
+			UE::Editor::ContentBrowser::ExtensionUtils::SetFolderFavorite(FolderPath, bFavorite);
+		}
+		FString FolderPath;
+		bool bFavorite;
+	};
+
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("TedsAssetDataFactory: Add/Remove non-square texture warning"),
-			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)),
-			[](IQueryContext& Context, const RowHandle* Rows)
+			TEXT("TedsAssetDataFactory: Sync favorite folder back to world"),
+			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
+			.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FAssetPathColumn_Experimental& AssetPathColumn)
 			{
-				const int32 NumRows = Context.GetRowCount();
-				static const FName AlertName = "NonSquareTextureAlert";
-
-				TConstArrayView<FItemStringAttributeColumn_Experimental> ColumnView = MakeConstArrayView(
-								Context.GetColumn<FItemStringAttributeColumn_Experimental>("Dimensions"),
-								NumRows);
-				
-				for (int32 Index = 0; Index < NumRows; ++Index)
+				// Only do work if the state in the world doesn't match TEDS already
+				if (!UE::Editor::ContentBrowser::ExtensionUtils::IsFolderFavorite(AssetPathColumn.Path.ToString()))
 				{
-					if (UE::TedsAssetDataFactory::Private::IsTextureNonSquare(ColumnView[Index].Value))
-					{
-						Alerts::AddAlert(Context, Rows[Index], AlertName,
-							LOCTEXT("NonSquareTextureAlert", "Texture has a non-square aspect ratio."),
-							FAlertColumnType::Error);
-					}
-					else
-					{
-						Alerts::RemoveAlert(Context, Rows[Index], AlertName);
-					}
+					Context.PushCommand(FSetFolderFavoriteCommand{.FolderPath = AssetPathColumn.Path.ToString(), .bFavorite = true});
 				}
 			}
 		)
-		.ReadOnly<FItemStringAttributeColumn_Experimental>("Dimensions")
 		.Where()
-			.All<FAssetTag, FUpdatedAssetDataTag>()
+			.All<FFolderTag, FTypedElementSyncBackToWorldTag, FFavoriteTag>()
+		.Compile()
+		);
+
+		DataStorage.RegisterQuery(
+			Select(
+				TEXT("TedsAssetDataFactory: Sync non-favorite folder back to world"),
+				FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
+				.SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row, const FAssetPathColumn_Experimental& AssetPathColumn)
+				{
+					// Only do work if the state in the world doesn't match TEDS already
+					if (UE::Editor::ContentBrowser::ExtensionUtils::IsFolderFavorite(AssetPathColumn.Path.ToString()))
+					{
+						Context.PushCommand(FSetFolderFavoriteCommand{.FolderPath = AssetPathColumn.Path.ToString(), .bFavorite = false});
+					}
+				}
+			)
+			.Where()
+				.All<FFolderTag, FTypedElementSyncBackToWorldTag>()
+				.None<FFavoriteTag>()
+			.Compile()
+			);
+
+	// Query to resolve any favorites that come in before TEDS asset data has a chance to process them
+	// TODO: Make Activable after the processing is complete
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Resolve Favorites"),
+			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)),
+			[](IQueryContext& Context, const RowHandle Row, const FUnresolvedFavoriteColumn& UnresolvedFavoriteColumn)
+			{
+				RowHandle AssetRow = Context.LookupMappedRow(UE::Editor::AssetData::MappingDomain, UnresolvedFavoriteColumn.MappingIndex);
+				if (Context.IsRowAvailable(AssetRow))
+				{
+					Context.AddColumns<FTypedElementSyncFromWorldTag>(AssetRow);
+					Context.AddColumns<FFavoriteTag>(AssetRow);
+					Context.RemoveRow(Row);
+				}
+			}
+		)
 		.Compile()
 		);
 }
@@ -244,7 +226,7 @@ void UTedsAssetDataFactory::OnSetFolderColor(const FString& Path, UE::Editor::Da
 
 	if (DataStorage->IsRowAvailable(Row))
 	{
-		DataStorage->AddColumn<FUpdatedPathTag>(Row);
+		DataStorage->AddColumn<FTypedElementSyncFromWorldTag>(Row);
 	}
 }
 
@@ -257,7 +239,34 @@ void UTedsAssetDataFactory::OnFavoritesChanged(const FContentBrowserItemPath& It
 
 		if (DataStorage->IsRowAvailable(Row))
 		{
-			bAdded ? DataStorage->AddColumn<FFavoriteTag>(Row) : DataStorage->RemoveColumn<FFavoriteTag>(Row);
+			// Since we are adding the sync tag which could end up doing other expensive processing, only add it when the data actually changed
+			// from what TEDS has
+			if (bAdded)
+			{
+				if (!DataStorage->HasColumns<FFavoriteTag>(Row))
+				{
+					DataStorage->AddColumn<FTypedElementSyncFromWorldTag>(Row);
+					DataStorage->AddColumn<FFavoriteTag>(Row);
+				}
+			}
+			else
+			{
+				if (DataStorage->HasColumns<FFavoriteTag>(Row))
+				{
+					DataStorage->AddColumn<FTypedElementSyncFromWorldTag>(Row);
+					DataStorage->RemoveColumn<FFavoriteTag>(Row);
+				}
+			}
+		}
+		else if (bAdded) // if it's being removed and doesn't exist we don't have anything to do
+		{
+			UE::Editor::DataStorage::RowHandle TempRow = DataStorage->AddRow(
+				DataStorage->FindTable(UE::TedsAssetDataFactory::Private::UnresolvedFavoritesTable));
+
+			if (FUnresolvedFavoriteColumn* Column = DataStorage->GetColumn<FUnresolvedFavoriteColumn>(TempRow))
+			{
+				Column->MappingIndex = PathKey;
+			}
 		}
 	}
 	
