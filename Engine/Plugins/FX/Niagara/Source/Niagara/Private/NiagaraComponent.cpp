@@ -1837,16 +1837,19 @@ void UNiagaraComponent::OnSystemComplete(bool bExternalCompletion)
 		}
 		else
 		{
-			if (bAutoManageAttachment)
-			{
-				CancelAutoAttachment(/*bDetachFromParent=*/ true);
-			}
-
 			// For components who do not auto destroy or auto release back into the pool ensure we remove the render state
 			// Without doing this we will 'leak' proxies until the user manually destroys or releases.
 			if (IsRenderStateCreated())
 			{
 				DestroyRenderState_Concurrent();
+			}
+		}
+		
+		if (!bAutoDestroy)
+		{
+			if (bAutoManageAttachment)
+			{
+				CancelAutoAttachment(/*bDetachFromParent=*/ true);
 			}
 		}
 
