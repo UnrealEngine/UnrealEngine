@@ -5,9 +5,10 @@
 #include "Components/VerticalBox.h"
 #include "Features/Browser/ViewModels/FileState/FileStateColumnRegistry.h"
 #include "Features/Browser/ViewModels/FileState/Models/UnloadedSandboxFileStateViewModel.h"
-#include "Features/Browser/Widgets/Shared/FileState/SFileStateListView.h"
+#include "Features/Browser/Widgets/Shared/FileState/SFilterableFileStateListView.h"
 #include "Features/Browser/Widgets/Shared/SSandboxDescription.h"
 #include "Internationalization/Text.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
@@ -35,20 +36,22 @@ static TSharedRef<SWidget> MakeMessageWidget(TAttribute<FText> InMessageAttr)
 void SBrowserSandboxDetails::Construct(
 	const FArguments& InArgs, 
 	const TSharedRef<FSandboxMetaDataViewModel>& InMetaDataViewModel,
-	const TSharedRef<FUnloadedSandboxFileStateViewModel>& InFileActionsViewModel
+	const TSharedRef<FUnloadedSandboxFileStateViewModel>& InFileActionsViewModel,
+	const TSharedRef<FFilterFileStateViewModel>& InFilterViewModel
 	)
 {
 	NumSelectedAttr = InArgs._NumSelected;
 	ChildSlot
 	[
-		MakeWidgetSwitcherContent(InArgs, InMetaDataViewModel, InFileActionsViewModel)
+		MakeWidgetSwitcherContent(InArgs, InMetaDataViewModel, InFileActionsViewModel, InFilterViewModel)
 	];
 }
 
 TSharedRef<SWidget> SBrowserSandboxDetails::MakeWidgetSwitcherContent(
 	const FArguments& InArgs, 
 	const TSharedRef<FSandboxMetaDataViewModel>& InMetaDataViewModel, 
-	const TSharedRef<FUnloadedSandboxFileStateViewModel>& InFileActionsViewModel
+	const TSharedRef<FUnloadedSandboxFileStateViewModel>& InFileActionsViewModel,
+	const TSharedRef<FFilterFileStateViewModel>& InFilterViewModel
 	)
 {
 	return SNew(SBox)
@@ -59,7 +62,7 @@ TSharedRef<SWidget> SBrowserSandboxDetails::MakeWidgetSwitcherContent(
 
 			+SWidgetSwitcher::Slot()
 			[
-				MakeDetailContent(InArgs, InMetaDataViewModel, InFileActionsViewModel)
+				MakeDetailContent(InArgs, InMetaDataViewModel, InFileActionsViewModel, InFilterViewModel)
 			]
 			
 			+SWidgetSwitcher::Slot()
@@ -77,7 +80,8 @@ TSharedRef<SWidget> SBrowserSandboxDetails::MakeWidgetSwitcherContent(
 TSharedRef<SWidget> SBrowserSandboxDetails::MakeDetailContent(
 	const FArguments& InArgs,
 	const TSharedRef<FSandboxMetaDataViewModel>& InMetaDataViewModel, 
-	const TSharedRef<FUnloadedSandboxFileStateViewModel>& InFileActionsViewModel
+	const TSharedRef<FUnloadedSandboxFileStateViewModel>& InFileActionsViewModel,
+	const TSharedRef<FFilterFileStateViewModel>& InFilterViewModel
 	)
 {
 	return SNew(SVerticalBox)
@@ -115,11 +119,8 @@ TSharedRef<SWidget> SBrowserSandboxDetails::MakeDetailContent(
 			]
 			.BodyContent()
 			[
-				SNew(SBorder)
-				[
-					SNew(SFileStateListView, InFileActionsViewModel)
-					.ColumnFactories(InArgs._ColumnFactories)
-				]
+				SNew(SFilterableFileStateListView, InFileActionsViewModel, InFilterViewModel)
+                .ColumnFactories(InArgs._ColumnFactories)
 			]
 		];
 }

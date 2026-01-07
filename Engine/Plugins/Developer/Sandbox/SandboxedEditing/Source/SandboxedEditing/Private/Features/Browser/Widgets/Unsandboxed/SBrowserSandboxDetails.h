@@ -8,8 +8,9 @@
 
 namespace UE::SandboxedEditing
 {
-class FUnloadedSandboxFileStateViewModel;
+class FFilterFileStateViewModel;
 class FSandboxMetaDataViewModel;
+class FUnloadedSandboxFileStateViewModel;
 
 /** Shows details for a sandbox in the browser widget. Handles showing text such as "select sandbox to view details", etc. */
 class SBrowserSandboxDetails : public SCompoundWidget
@@ -28,7 +29,8 @@ public:
 
 	void Construct(const FArguments& InArgs, 
 		const TSharedRef<FSandboxMetaDataViewModel>& InMetaDataViewModel,
-		const TSharedRef<FUnloadedSandboxFileStateViewModel>& InFileActionsViewModel
+		const TSharedRef<FUnloadedSandboxFileStateViewModel>& InFileActionsViewModel,
+		const TSharedRef<FFilterFileStateViewModel>& InFilterViewModel
 		);
 	
 private:
@@ -40,13 +42,15 @@ private:
 	TSharedRef<SWidget> MakeWidgetSwitcherContent(
 		const FArguments& InArgs, 
 		const TSharedRef<FSandboxMetaDataViewModel>& InMetaDataViewModel,
-		const TSharedRef<FUnloadedSandboxFileStateViewModel>& InFileActionsViewModel
+		const TSharedRef<FUnloadedSandboxFileStateViewModel>& InFileActionsViewModel,
+		const TSharedRef<FFilterFileStateViewModel>& InFilterViewModel
 	);
 	/** @return Content to display in the widget switcher */
 	TSharedRef<SWidget> MakeDetailContent(
 		const FArguments& InArgs, 
 		const TSharedRef<FSandboxMetaDataViewModel>& InMetaDataViewModel, 
-		const TSharedRef<FUnloadedSandboxFileStateViewModel>& InFileActionsViewModel
+		const TSharedRef<FUnloadedSandboxFileStateViewModel>& InFileActionsViewModel,
+		const TSharedRef<FFilterFileStateViewModel>& InFilterViewModel
 		);
 	
 	/** @return Index for widget switcher to display. Determined by how many items are selected. */

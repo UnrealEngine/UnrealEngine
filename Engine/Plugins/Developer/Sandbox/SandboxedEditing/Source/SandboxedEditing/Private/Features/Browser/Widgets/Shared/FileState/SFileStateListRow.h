@@ -21,6 +21,9 @@ public:
 		SLATE_ARGUMENT(FFileStateColumnFactoryMap, ColumnFactories)
 		/** Padding for the row */
 		SLATE_ARGUMENT(FMargin, Padding)
+		
+		/** The text to highlight in the columns. */
+		SLATE_ATTRIBUTE(FText, HighlightText)
 	SLATE_END_ARGS()
 	
 	void Construct(const FArguments& InArgs, const TSharedRef<FFileStateItem>& InItem, const TSharedRef<STableViewBase>& InOwnerTable);
@@ -36,6 +39,9 @@ private:
 	
 	/** Used to build the columns. */
 	FFileStateColumnFactoryMap ColumnFactoryMap;
+	
+	/** The text to highlight in the columns. */
+	TAttribute<FText> HighlightText;
 };
 }
 

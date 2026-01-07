@@ -41,7 +41,9 @@ void SSandboxedEditingBrowser::Construct(const FArguments& InArgs, const FViewMo
 		.SessionContent() [ ListViewRef ]
 		.DetailsContent()
 		[
-			SNew(SBrowserSandboxDetails, InViewModels.MetaDataViewModel, InViewModels.UnloadedSandboxFileStateViewModel)
+			SNew(SBrowserSandboxDetails, 
+				InViewModels.MetaDataViewModel, InViewModels.UnloadedSandboxFileStateViewModel, InViewModels.FilterUnloadedSandboxFileStateViewModel
+				)
 			.SandboxPath(ListViewRef, &SSandboxListView::GetSelectedItem)
 			.NumSelected(ListViewRef, &SSandboxListView::NumSelected)
 			.ColumnFactories(InArgs._FileActionsColumnFactories)

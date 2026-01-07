@@ -4,9 +4,10 @@
 
 #include "Features/Browser/ViewModels/FileState/FileStateColumnRegistry.h"
 #include "Features/Browser/ViewModels/FileState/FileStateItemUtils.h"
+#include "Features/Browser/ViewModels/FileState/FilterFileStateViewModel.h"
 #include "Features/Browser/ViewModels/FileState/Models/StaticFileStateViewModel.h"
 #include "Features/Browser/ViewModels/Persist/PersistOperationViewModel.h"
-#include "Features/Browser/Widgets/Shared/FileState/SFileStateListView.h"
+#include "Features/Browser/Widgets/Shared/FileState/SFilterableFileStateListView.h"
 #include "SPositiveActionButton.h"
 #include "Styling/AppStyle.h"
 #include "Types/GatheredFileChanges.h"
@@ -24,9 +25,11 @@ void SPersistOperationWidget::Construct(const FArguments& InArgs, const TSharedR
 	ViewModel = InViewModel;
 	
 	const FFileStateColumnRegistry Columns = GetColumnsForPersist(ViewModel.ToSharedRef());
+	const TSharedRef<FFilterFileStateViewModel> FilterViewModel = MakeShared<FFilterFileStateViewModel>(Columns.ToBehaviorArray());
 	const TSharedRef<FStaticFileStateViewModel> FileStateViewModel = MakeShared<FStaticFileStateViewModel>(
 		Columns.ColumnBehaviors, 
-		MakeItemsFromFileChanges(ViewModel->GetPersistableFiles())
+		MakeItemsFromFileChanges(ViewModel->GetPersistableFiles()),
+		FilterViewModel
 		);
 	
 	ChildSlot
@@ -39,11 +42,8 @@ void SPersistOperationWidget::Construct(const FArguments& InArgs, const TSharedR
 			+SVerticalBox::Slot()
 			.Padding(5.f)
 			[
-				SNew(SBorder)
-				[
-					SNew(SFileStateListView, FileStateViewModel)
-					.ColumnFactories(Columns.ColumnFactories)
-				]
+				SNew(SFilterableFileStateListView, FileStateViewModel, FilterViewModel)
+				.ColumnFactories(Columns.ColumnFactories)
 			]
 
 			+SVerticalBox::Slot()

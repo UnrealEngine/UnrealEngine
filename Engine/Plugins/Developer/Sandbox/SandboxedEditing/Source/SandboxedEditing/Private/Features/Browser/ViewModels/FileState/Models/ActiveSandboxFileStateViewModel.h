@@ -15,6 +15,7 @@ public:
 	
 	explicit FActiveSandboxFileStateViewModel(
 		const TSharedRef<FSandboxSystemModel>& InModel,
+		const TSharedRef<FFilterFileStateViewModel>& InFilterViewModel,
 		TMap<FName, TSharedRef<IFileStateColumnBehavior>> InColumns
 		);
 	~FActiveSandboxFileStateViewModel();

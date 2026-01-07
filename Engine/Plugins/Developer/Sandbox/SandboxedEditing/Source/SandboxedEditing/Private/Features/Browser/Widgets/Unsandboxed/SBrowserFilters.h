@@ -16,14 +16,14 @@ public:
 	SLATE_BEGIN_ARGS(SBrowserFilters) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedPtr<FFilterSandboxViewModel>& InFilterSandboxViewModel);
+	void Construct(const FArguments& InArgs, const TSharedRef<FFilterSandboxViewModel>& InFilterSandboxViewModel);
 	
 private:
 	
 	/** Knows how to filter sandbox items. */
 	TSharedPtr<FFilterSandboxViewModel> FilterSandboxViewModel;
 	
-	void OnSearchTextChanged(const FText& Text);
+	void OnSearchTextChanged(const FText& Text) const;
 	void OnSearchTextCommitted(const FText& InFilterText, ETextCommit::Type Arg);
 };
 }

@@ -11,6 +11,7 @@ class FUICommandList;
 
 namespace UE::SandboxedEditing
 {
+class FFilterFileStateViewModel;
 class FBrowserCommandBindings;
 class FFilterSandboxViewModel;
 class FSandboxControlsViewModel;
@@ -31,6 +32,7 @@ public:
 		TSharedRef<FSandboxControlsViewModel> ControlsViewModel;
 		TSharedRef<FSandboxMetaDataViewModel> MetaDataViewModel;
 		TSharedRef<FUnloadedSandboxFileStateViewModel> UnloadedSandboxFileStateViewModel;
+		TSharedRef<FFilterFileStateViewModel> FilterUnloadedSandboxFileStateViewModel;
 	};
 
 	SLATE_BEGIN_ARGS(SSandboxedEditingBrowser){}

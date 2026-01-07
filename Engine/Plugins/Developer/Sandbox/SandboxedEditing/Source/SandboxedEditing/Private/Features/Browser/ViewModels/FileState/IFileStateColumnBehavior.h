@@ -2,12 +2,17 @@
 
 #pragma once
 
+#include "Features/Browser/ViewModels/Columns/ISearchableColumnBehavior.h"
+#include "Templates/SharedPointerFwd.h"
+
 namespace UE::SandboxedEditing
 {
+struct FFileStateItem;
+
 /**
- * Marker interface. For now there is no behaviour. 
+ * View-model logic that is implemented by columns.
  * TODO UE-358389: Add interface for sorting
  */
-class IFileStateColumnBehavior
+class IFileStateColumnBehavior : public ISearchableColumnBehavior<TSharedPtr<FFileStateItem>>
 {};
 }

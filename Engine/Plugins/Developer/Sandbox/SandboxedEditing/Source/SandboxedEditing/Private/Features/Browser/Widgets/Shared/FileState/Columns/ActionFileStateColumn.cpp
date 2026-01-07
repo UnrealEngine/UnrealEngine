@@ -41,6 +41,25 @@ static FText GetActionToolTipText(FileSandboxCore::ESandboxFileChange InChange)
 }
 }
 
+void FActionFileStateColumn::PopulateSearchTerms(const TSharedPtr<FFileStateItem>& InRowData, TArray<FString>& OutSearchTerms) const
+{
+	switch (InRowData->Action)
+	{
+	case FileSandboxCore::ESandboxFileChange::Added:
+		OutSearchTerms.Add(TEXT("add"));
+		break;
+	case FileSandboxCore::ESandboxFileChange::Removed:
+		OutSearchTerms.Add(TEXT("remove"));
+		OutSearchTerms.Add(TEXT("delete"));
+		break;
+	case FileSandboxCore::ESandboxFileChange::Edited:
+		OutSearchTerms.Add(TEXT("edit"));
+		OutSearchTerms.Add(TEXT("modify"));
+		break;
+	default: break;
+	}
+}
+
 SHeaderRow::FColumn::FArguments FActionFileStateColumn::MakeColumnArguments()
 {
 	return SHeaderRow::FColumn::FArguments()

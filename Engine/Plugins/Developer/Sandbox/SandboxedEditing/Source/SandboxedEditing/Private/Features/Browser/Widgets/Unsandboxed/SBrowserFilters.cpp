@@ -10,21 +10,21 @@
 
 namespace UE::SandboxedEditing
 {
-void SBrowserFilters::Construct(const FArguments& InArgs, const TSharedPtr<FFilterSandboxViewModel>& InFilterSandboxViewModel)
+void SBrowserFilters::Construct(const FArguments& InArgs, const TSharedRef<FFilterSandboxViewModel>& InFilterSandboxViewModel)
 {
 	FilterSandboxViewModel = InFilterSandboxViewModel;
 	
 	ChildSlot
 	[
 		SNew(SSearchBox)
-		.HintText(LOCTEXT("SearchHint", "Search Sandbox"))
+		.HintText(LOCTEXT("SearchHint", "Search sandboxes"))
 		.OnTextChanged(this, &SBrowserFilters::OnSearchTextChanged)
 		.OnTextCommitted(this, &SBrowserFilters::OnSearchTextCommitted)
 		.DelayChangeNotificationsWhileTyping(true)
 	];
 }
 
-void SBrowserFilters::OnSearchTextChanged(const FText& Text)
+void SBrowserFilters::OnSearchTextChanged(const FText& Text) const
 {
 	FilterSandboxViewModel->SetSearchText(Text);
 }

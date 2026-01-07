@@ -10,6 +10,7 @@ class FUICommandList;
 
 namespace UE::SandboxedEditing
 {
+class FFilterFileStateViewModel;
 class FActiveSandboxFileStateViewModel;
 class FActiveSandboxDetailsViewModel;
 class FSandboxMetaDataViewModel;
@@ -24,15 +25,18 @@ public:
 		TSharedRef<FActiveSandboxDetailsViewModel> ActiveSandboxViewModel;
 		TSharedRef<FSandboxMetaDataViewModel> MetaDataViewModel;
 		TSharedRef<FActiveSandboxFileStateViewModel> ActiveSandboxFileStateModel;
+		TSharedRef<FFilterFileStateViewModel> FilterActiveSandboxFileStateModel;
 
 		explicit FViewModels(
 			const TSharedRef<FActiveSandboxDetailsViewModel>& InActiveSandboxViewModel,
 			const TSharedRef<FSandboxMetaDataViewModel>& InMetaDataViewModel,
-			const TSharedRef<FActiveSandboxFileStateViewModel>& InActiveSandboxFileStateModel
+			const TSharedRef<FActiveSandboxFileStateViewModel>& InActiveSandboxFileStateModel,
+			const TSharedRef<FFilterFileStateViewModel>& InFilterActiveSandboxFileStateModel
 			)
 			: ActiveSandboxViewModel(InActiveSandboxViewModel)
 			, MetaDataViewModel(InMetaDataViewModel)
 			, ActiveSandboxFileStateModel(InActiveSandboxFileStateModel)
+			, FilterActiveSandboxFileStateModel(InFilterActiveSandboxFileStateModel)
 		{}
 	};
 	

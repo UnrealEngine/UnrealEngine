@@ -23,6 +23,8 @@ public:
 	SLATE_BEGIN_ARGS(SFileStateListView) {}
 		/** Used to build the columns. */
 		SLATE_ARGUMENT(FFileStateColumnFactoryMap, ColumnFactories)
+		/** The text to highlight in the columns. */
+		SLATE_ATTRIBUTE(FText, HighlightText)
 	SLATE_END_ARGS()
 	
 	void Construct(const FArguments& InArgs, const TSharedRef<IFileStateViewModel>& InViewModel);
@@ -37,6 +39,9 @@ private:
 	
 	/** Used to build the columns. */
 	TMap<FName, TSharedRef<IFileStateColumnWidgetFactory>> ColumnFactories;
+	
+	/** The text to highlight in the columns. */
+	TAttribute<FText> HighlightText;
 	
 	/** @return The header row to display at the top of the table */
 	TSharedRef<SHeaderRow> MakeHeaderRow();

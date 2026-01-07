@@ -20,7 +20,8 @@ void SSandboxedEditingRoot::Construct(const FArguments& InArgs, const FBrowserVi
 	ActiveSandboxTrackerViewModel = InViewModels.ActiveSandboxTrackerViewModel;
 	ExternalSandboxViewModel = InViewModels.ExternalSandboxViewModel;
 	ActiveSandboxViewModels.Emplace(
-		InViewModels.ActiveSandboxDetailsViewModel, InViewModels.MetaDataViewModel, InViewModels.ActiveSandboxFileStateViewModel
+		InViewModels.ActiveSandboxDetailsViewModel, InViewModels.MetaDataViewModel, 
+		InViewModels.ActiveSandboxFileStateViewModel, InViewModels.FilterActiveSandboxFileStateViewModel
 		);
 	ActiveFileStateColumnsAttr = InArgs._ActiveFileStateColumnsFactories;
 	
@@ -31,7 +32,7 @@ void SSandboxedEditingRoot::Construct(const FArguments& InArgs, const FBrowserVi
 	const SSandboxedEditingBrowser::FViewModels ViewModels 
 	{ 
 		InViewModels.FilterSandboxViewModel, InViewModels.ListViewModel, InViewModels.ControlsViewModel, InViewModels.MetaDataViewModel,
-		InViewModels.UnloadedSandboxFileStateViewModel
+		InViewModels.UnloadedSandboxFileStateViewModel, InViewModels.FilterUnloadedSandboxFileStateViewModel
 	};
 	Browser = SNew(SSandboxedEditingBrowser, ViewModels)
 		.CommandList(CommandBindings)

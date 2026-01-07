@@ -10,6 +10,7 @@ void SFileStateListRow::Construct(const FArguments& InArgs, const TSharedRef<FFi
 {
 	Item = InItem;
 	ColumnFactoryMap = InArgs._ColumnFactories;
+	HighlightText = InArgs._HighlightText;
 	
 	SMultiColumnTableRow::Construct(
 		SMultiColumnTableRow::FArguments().Padding(InArgs._Padding),
@@ -22,7 +23,7 @@ TSharedRef<SWidget> SFileStateListRow::GenerateWidgetForColumn(const FName& InCo
 	if (TSharedRef<IFileStateColumnWidgetFactory>* Factory = ColumnFactoryMap.Find(InColumnName))
 	{
 		return Factory->Get().MakeColumnWidget(
-			FMakeFileStateColumnWidgetArgs(Item)
+			FMakeFileStateColumnWidgetArgs(Item, HighlightText)
 		);
 	}
 	

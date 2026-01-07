@@ -4,7 +4,7 @@
 
 #include "Features/Browser/ViewModels/Active/ActiveSandboxDetailsViewModel.h"
 #include "Features/Browser/ViewModels/FileState/Models/ActiveSandboxFileStateViewModel.h"
-#include "Features/Browser/Widgets/Shared/FileState/SFileStateListView.h"
+#include "Features/Browser/Widgets/Shared/FileState/SFilterableFileStateListView.h"
 #include "Features/Browser/Widgets/Shared/SSandboxDescription.h"
 #include "SActiveSandboxToolbar.h"
 #include "Styling/ToolBarStyle.h"
@@ -95,11 +95,8 @@ TSharedRef<SWidget> SActiveSandbox::MakeFileChangesContent(const FArguments& InA
 		]
 		.BodyContent()
 		[
-			SNew(SBorder)
-			[
-				SNew(SFileStateListView, InViewModels.ActiveSandboxFileStateModel)
-				.ColumnFactories(InArgs._ColumnFactories)
-			]
+			SNew(SFilterableFileStateListView, InViewModels.ActiveSandboxFileStateModel, InViewModels.FilterActiveSandboxFileStateModel)
+			.ColumnFactories(InArgs._ColumnFactories)
 		];
 }
 }

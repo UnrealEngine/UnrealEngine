@@ -6,6 +6,7 @@
 
 namespace UE::SandboxedEditing
 {
+class FFilterFileStateViewModel;
 class IFileStateColumnBehavior;
 class FSandboxListItem;
 
@@ -22,11 +23,13 @@ public:
 	
 	explicit FStaticFileStateViewModel(
 		TMap<FName, TSharedRef<IFileStateColumnBehavior>> InColumns,
-		TArray<TSharedPtr<FFileStateItem>> InItems = {}
+		TArray<TSharedPtr<FFileStateItem>> InItems = {},
+		TSharedPtr<FFilterFileStateViewModel> InFilterViewModel = nullptr
 		);
+	virtual ~FStaticFileStateViewModel() override;
 	
 	//~ Begin IFileStateViewModel Interface
-	virtual const TArray<TSharedPtr<FFileStateItem>>& GetItems() const override { return Items; }
+	virtual const TArray<TSharedPtr<FFileStateItem>>& GetItems() const override { return FilteredItems; }
 	virtual TArray<FName> GetDisplayedColumns() const override;
 	virtual FSimpleMulticastDelegate& OnItemsChanged() override { return OnItemsChangedDelegate; }
 	//~ End IFileStateViewModel Interface
@@ -36,14 +39,28 @@ protected:
 	/** All columns that can ever be displayed. */
 	const TMap<FName, TSharedRef<IFileStateColumnBehavior>> Columns;
 	
+	/** Optional filter model. */
+	const TSharedPtr<FFilterFileStateViewModel> FilterViewModel;
+	
 	/** The items to display. */
-	TArray<TSharedPtr<FFileStateItem>> Items;
+	TArray<TSharedPtr<FFileStateItem>> AllUnfilteredItems;
+	
+	/** Called by subclasses when they have changed AllUnfilteredItems. */
+	void NotifyItemsChanged();
+	
+private:
 	
 	/**
 	 * Dummy to fulfill the interface requirements. Can be used by subclasses. 
 	 * TODO when sorting column is implemented, this can be invoked.
 	 */
 	FSimpleMulticastDelegate OnItemsChangedDelegate;
+	
+	/** A filtered version of AllUnfilteredItems. */
+	TArray<TSharedPtr<FFileStateItem>> FilteredItems;
+	
+	/** Refilters the items. */
+	void FilterItems();
 };
 }
 

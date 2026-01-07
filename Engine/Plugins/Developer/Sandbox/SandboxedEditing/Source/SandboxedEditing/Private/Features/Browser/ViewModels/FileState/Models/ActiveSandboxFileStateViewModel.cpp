@@ -11,9 +11,10 @@ namespace UE::SandboxedEditing
 {
 FActiveSandboxFileStateViewModel::FActiveSandboxFileStateViewModel(
 	const TSharedRef<FSandboxSystemModel>& InModel,
+	const TSharedRef<FFilterFileStateViewModel>& InFilterViewModel,
 	TMap<FName, TSharedRef<IFileStateColumnBehavior>> InColumns
 	)
-	: FStaticFileStateViewModel(MoveTemp(InColumns), {})
+	: FStaticFileStateViewModel(MoveTemp(InColumns), {}, InFilterViewModel)
 	, Model(InModel)
 {
 	Model->OnLoadSandbox().AddRaw(this, &FActiveSandboxFileStateViewModel::OnSandboxLoaded);
@@ -35,20 +36,20 @@ FActiveSandboxFileStateViewModel::~FActiveSandboxFileStateViewModel()
 
 void FActiveSandboxFileStateViewModel::RefreshItems()
 {
-	if (!Model->HasActiveSandbox() && Items.IsEmpty())
+	if (!Model->HasActiveSandbox() && AllUnfilteredItems.IsEmpty())
 	{
 		return;
 	}
 	
-	if (!Model->HasActiveSandbox() && !Items.IsEmpty())
+	if (!Model->HasActiveSandbox() && !AllUnfilteredItems.IsEmpty())
 	{
-		OnItemsChangedDelegate.Broadcast();
-		Items.Empty();
+		AllUnfilteredItems.Empty();
+		NotifyItemsChanged();
 		return;
 	}
 	
 	bool bMadeChanges = false;
-	TArray<TSharedPtr<FFileStateItem>> OldItems = MoveTemp(Items);
+	TArray<TSharedPtr<FFileStateItem>> OldItems = MoveTemp(AllUnfilteredItems);
 	const FString ActiveSandbox = Model->GetActiveSandboxPath();
 	Model->EnumerateFileChanges(ActiveSandbox, 
 		[this, &bMadeChanges, &OldItems](const FString& InNonSandboxPath, FileSandboxCore::ESandboxFileChange InAction)
@@ -60,21 +61,21 @@ void FActiveSandboxFileStateViewModel::RefreshItems()
 			if (ReusedItem)
 			{
 				ReusedItem->Get()->Action = InAction; // Do this to make sure the item is up to date
-				Items.Emplace(*ReusedItem);
+				AllUnfilteredItems.Emplace(*ReusedItem);
 			}
 			else
 			{
 				bMadeChanges = true;
-				Items.Emplace(MakeShared<FFileStateItem>(InNonSandboxPath, InAction));
+				AllUnfilteredItems.Emplace(MakeShared<FFileStateItem>(InNonSandboxPath, InAction));
 			}
 				
 			return FileSandboxCore::EBreakBehavior::Continue;
 		});
 	
-	bMadeChanges |= OldItems.Num() != Items.Num();
+	bMadeChanges |= OldItems.Num() != AllUnfilteredItems.Num();
 	if (bMadeChanges)
 	{
-		OnItemsChangedDelegate.Broadcast();
+		NotifyItemsChanged();
 	}
 }
 

@@ -9,9 +9,10 @@ namespace UE::SandboxedEditing
 {
 FUnloadedSandboxFileStateViewModel::FUnloadedSandboxFileStateViewModel(
 	const TSharedRef<FSandboxSystemModel>& InModel,
+	const TSharedRef<FFilterFileStateViewModel>& InFilterViewModel,
 	const TMap<FName, TSharedRef<IFileStateColumnBehavior>>& InColumns
 	)
-	: FStaticFileStateViewModel(InColumns, {})
+	: FStaticFileStateViewModel(InColumns, {}, InFilterViewModel)
 	, Model(InModel)
 {
 	Model->OnLeaveSandbox().AddRaw(this, &FUnloadedSandboxFileStateViewModel::OnSandboxLeft);
@@ -26,17 +27,17 @@ void FUnloadedSandboxFileStateViewModel::SetContent(const FString& InSandboxRoot
 {
 	SelectedSandbox = InSandboxRoot;
 	
-	Items = MakeItemsFromFileChanges(
+	AllUnfilteredItems = MakeItemsFromFileChanges(
 		Model->GatherFileChanges(InSandboxRoot)
 		);
-	OnItemsChangedDelegate.Broadcast();
+	NotifyItemsChanged();
 }
 
 void FUnloadedSandboxFileStateViewModel::ClearContent()
 {
 	SelectedSandbox.Reset();
-	Items.Empty();
-	OnItemsChangedDelegate.Broadcast();
+	AllUnfilteredItems.Empty();
+	NotifyItemsChanged();
 }
 
 void FUnloadedSandboxFileStateViewModel::OnSandboxLeft()

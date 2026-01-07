@@ -15,6 +15,10 @@ public:
 	
 	explicit FPersistFileStateColumn(const TSharedRef<FPersistOperationViewModel>& InPersistViewModel);
 
+	//~ Begin IFileStateColumnBehavior Interface
+	virtual void PopulateSearchTerms(const TSharedPtr<FFileStateItem>& InRowData, TArray<FString>& OutSearchTerms) const override {}
+	//~ End IFileStateColumnBehavior Interface
+
 	//~ Begin IFileStateWidgetFactory Interface
 	virtual SHeaderRow::FColumn::FArguments MakeColumnArguments() override;
 	virtual TSharedRef<SWidget> MakeColumnWidget(const FMakeFileStateColumnWidgetArgs& InArgs) override;

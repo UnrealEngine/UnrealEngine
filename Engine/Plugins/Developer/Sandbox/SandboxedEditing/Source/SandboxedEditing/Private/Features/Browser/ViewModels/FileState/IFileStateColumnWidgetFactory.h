@@ -13,9 +13,13 @@ struct FMakeFileStateColumnWidgetArgs
 {
 	/** The row data for this column widget */
 	TSharedPtr<FFileStateItem> RowData;
+	
+	/** The (search) text to highlight in widgets. */
+	TAttribute<FText> HighlightText;
 
-	explicit FMakeFileStateColumnWidgetArgs(TSharedPtr<FFileStateItem> InRowData)
+	explicit FMakeFileStateColumnWidgetArgs(TSharedPtr<FFileStateItem> InRowData, TAttribute<FText> InHighlightText)
 		: RowData(MoveTemp(InRowData))
+		, HighlightText(MoveTemp(InHighlightText))
 	{}
 };
 

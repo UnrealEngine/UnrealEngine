@@ -18,6 +18,13 @@ struct FFileStateColumnRegistry
 	
 	/** Creates the widgets for the columns. */
 	TMap<FName, TSharedRef<IFileStateColumnWidgetFactory>> ColumnFactories;
+	
+	TArray<TSharedRef<IFileStateColumnBehavior>> ToBehaviorArray() const
+	{
+		TArray<TSharedRef<IFileStateColumnBehavior>> Behaviors;
+		ColumnBehaviors.GenerateValueArray(Behaviors);
+		return Behaviors;
+	}
 };
 	
 /** @return Columns to show in the browser view. */

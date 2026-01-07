@@ -14,6 +14,7 @@ void SFileStateListView::Construct(const FArguments& InArgs, const TSharedRef<IF
 {
 	ViewModel = InViewModel;
 	ColumnFactories = InArgs._ColumnFactories;
+	HighlightText = InArgs._HighlightText;
 	
 	ChildSlot
 	[
@@ -49,6 +50,7 @@ TSharedRef<ITableRow> SFileStateListView::OnGenerateRow(TSharedPtr<FFileStateIte
 	
 	return SNew(SFileStateListRow, InItem.ToSharedRef(), InOwnerTable)
 		.ColumnFactories(ColumnFactories)
-		.Padding(Padding);
+		.Padding(Padding)
+		.HighlightText(HighlightText);
 }
 }

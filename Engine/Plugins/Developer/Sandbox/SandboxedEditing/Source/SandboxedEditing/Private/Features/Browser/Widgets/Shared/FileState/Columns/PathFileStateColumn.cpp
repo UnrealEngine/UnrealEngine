@@ -12,6 +12,39 @@
 
 namespace UE::SandboxedEditing
 {
+namespace PathFileColumnDetail
+{
+/** @return A file path to display in the column, kept as short as possible. */
+static FString MakeProjectRelative(const FString& InPath)
+{
+	const FString AbsPath = FPaths::ConvertRelativePathToFull(InPath);
+	
+	// Most content will be in content folder, so avoid the Content/ prefix...
+	FString Result = AbsPath;
+	if (FPaths::MakePathRelativeTo(Result, *FPaths::ProjectContentDir()))
+	{
+		return Result;
+	}
+	
+	// ... if it's plugin content, we'll prefix with /Plugins/x
+	Result = AbsPath;
+	if (FPaths::MakePathRelativeTo(Result, *FPaths::ProjectDir()))
+	{
+		return Result;
+	}
+	
+	// And otherwise absolute path, e.g. if editing engine content
+	return AbsPath;
+}
+}
+
+void FPathFileStateColumn::PopulateSearchTerms(const TSharedPtr<FFileStateItem>& InRowData, TArray<FString>& OutSearchTerms) const
+{
+	OutSearchTerms.Add(
+		PathFileColumnDetail::MakeProjectRelative(InRowData->NonSandboxFile)
+		);
+}
+
 SHeaderRow::FColumn::FArguments FPathFileStateColumn::MakeColumnArguments()
 {
 	return SHeaderRow::FColumn::FArguments()
@@ -24,14 +57,21 @@ SHeaderRow::FColumn::FArguments FPathFileStateColumn::MakeColumnArguments()
 
 TSharedRef<SWidget> FPathFileStateColumn::MakeColumnWidget(const FMakeFileStateColumnWidgetArgs& InArgs)
 {
-	const FText AbsPathAsText = FText::AsCultureInvariant(FPaths::ConvertRelativePathToFull(InArgs.RowData->NonSandboxFile));
+	const FText DisplayText = FText::AsCultureInvariant(
+		PathFileColumnDetail::MakeProjectRelative(InArgs.RowData->NonSandboxFile)
+		);
+	const FText AbsPath =  FText::AsCultureInvariant(
+		FPaths::ConvertRelativePathToFull(InArgs.RowData->NonSandboxFile)
+		);
 	return SNew(SBox)
 		.VAlign(VAlign_Center)
 		.Padding(FSandboxedEditingStyle::Get().GetMargin("SandboxedEditing.FileActions.PathColumn.Padding"))
 		[
 			SNew(STextBlock)
-			.Text(AbsPathAsText)
+			.Text(DisplayText)
+			.ToolTipText(AbsPath)
 			.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
+			.HighlightText(InArgs.HighlightText)
 		];
 }
 }
