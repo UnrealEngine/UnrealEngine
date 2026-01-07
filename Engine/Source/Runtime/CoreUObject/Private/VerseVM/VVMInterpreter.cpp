@@ -6646,13 +6646,11 @@ public:
 
 FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, Args* NamedArgVals, bool bRequireConcreteEffectToken)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	return FInterpreter::InvokeWithSelf(Context, *this, InSelf, MoveTemp(Arguments), NamedArgs, NamedArgVals, bRequireConcreteEffectToken);
 }
 
 FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, VValue Argument, TWriteBarrier<VUniqueString>* NamedArg)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	if (NamedArg)
 	{
 		TArray<TWriteBarrier<VUniqueString>> NamedArgs{*NamedArg};
@@ -6664,19 +6662,16 @@ FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, VVal
 
 FOpResult VFunction::Spawn(FRunningContext Context, VValue Callee, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs /*= nullptr*/, Args* NamedArgVals /*= nullptr*/)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	return FInterpreter::Spawn(Context, Callee, MoveTemp(Arguments), NamedArgs, NamedArgVals);
 }
 
 FOpResult::EKind VTask::Resume(FRunningContext Context, VValue ResumeArgument)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	return FInterpreter::Resume(Context, ResumeArgument, *this);
 }
 
 FOpResult::EKind VTask::Unwind(FRunningContext Context)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 	return FInterpreter::Unwind(Context, *this);
 }
 

@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM.h"
 #include "VerseVM/Inline/VVMEqualInline.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMGlobalProgram.h"
@@ -39,6 +40,8 @@ inline VMapBase::VMapBase(FAllocationContext Context, uint32 InitialCapacity, VE
 	, NumElements(0)
 	, Capacity(0)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	SetIsDeeplyMutable();
 	Reserve(Context, InitialCapacity);
 }

@@ -3,11 +3,11 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VerseVM/VVMBitMap.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMEmergentTypeCreator.h"
 #include "VerseVM/VVMGlobalHeapPtr.h"
-#include <new>
 
 namespace Verse
 {
@@ -75,7 +75,7 @@ struct VEmergentType final : VCell
 	}
 
 	COREUOBJECT_API bool IsFieldCreated(uint32 FieldIndex);
-	COREUOBJECT_API VEmergentType* MarkFieldAsCreated(FAllocationContext Context, uint32 FieldIndex);
+	AUTORTFM_DISABLE COREUOBJECT_API VEmergentType* MarkFieldAsCreated(FAllocationContext Context, uint32 FieldIndex);
 
 	// Emergent types are not serialized; this also prevents them from being recorded.
 	static constexpr bool SerializeIdentity = false;

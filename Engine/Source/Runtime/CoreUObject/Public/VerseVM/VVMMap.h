@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/Map.h"
 #include "CoreTypes.h"
 #include "VerseVM/Inline/VVMValueInline.h"
@@ -71,7 +72,7 @@ protected:
 
 	// This should only be called if you already have the required mutexes or know you don't need them.
 	// Returns the slot in the data table where the value was inserted and a boolean indicating if an existing entry was replaced.
-	COREUOBJECT_API TPair<uint32, bool> AddWithoutLocking(FAllocationContext Context, uint32 KeyHash, VValue Key, VValue Value, bool bTransactional = false);
+	AUTORTFM_DISABLE COREUOBJECT_API TPair<uint32, bool> AddWithoutLocking(FAllocationContext Context, uint32 KeyHash, VValue Key, VValue Value, bool bTransactional = false);
 
 public:
 	uint32 Num() const
@@ -79,18 +80,18 @@ public:
 		return NumElements;
 	}
 
-	COREUOBJECT_API VValue FindByHashWithSlot(FAllocationContext Context, uint32 Hash, VValue Key, uint32* OutSlot);
-	VValue FindWithSlot(FAllocationContext Context, VValue Key, SequenceType* OutSlot)
+	AUTORTFM_DISABLE COREUOBJECT_API VValue FindByHashWithSlot(FAllocationContext Context, uint32 Hash, VValue Key, uint32* OutSlot);
+	AUTORTFM_DISABLE VValue FindWithSlot(FAllocationContext Context, VValue Key, SequenceType* OutSlot)
 	{
 		uint32 Hash = GetTypeHash(Key);
 		return FindByHashWithSlot(Context, Hash, Key, OutSlot);
 	}
-	VValue FindByHash(FAllocationContext Context, uint32 Hash, VValue Key)
+	AUTORTFM_DISABLE VValue FindByHash(FAllocationContext Context, uint32 Hash, VValue Key)
 	{
 		SequenceType Slot;
 		return FindByHashWithSlot(Context, Hash, Key, &Slot);
 	}
-	VValue Find(FAllocationContext Context, VValue Key)
+	AUTORTFM_DISABLE VValue Find(FAllocationContext Context, VValue Key)
 	{
 		uint32 Hash = GetTypeHash(Key);
 		return FindByHash(Context, Hash, Key);
@@ -114,11 +115,11 @@ public:
 		return PairTable[SequenceTable[Index]].Value.Follow();
 	}
 
-	void Add(FAllocationContext Context, VValue Key, VValue Value);
+	AUTORTFM_DISABLE void Add(FAllocationContext Context, VValue Key, VValue Value);
 
 	void AddTransactionally(FAllocationContext Context, VValue Key, VValue Value);
 
-	COREUOBJECT_API void Reserve(FAllocationContext Context, uint32 InCapacity);
+	AUTORTFM_DISABLE COREUOBJECT_API void Reserve(FAllocationContext Context, uint32 InCapacity);
 
 	size_t GetPairTableSizeForCapacity(uint32 InCapacity) const
 	{
@@ -176,14 +177,14 @@ public:
 	void ForEach(FunctionType);
 
 	template <typename MapType, typename FunctionType>
-	MapType& TraverseImpl(FAllocationContext, FunctionType);
+	AUTORTFM_DISABLE MapType& TraverseImpl(FAllocationContext, FunctionType);
 
 	template <typename MapType, typename FunctionType>
-	MapType& Traverse(FAllocationContext, FunctionType);
+	AUTORTFM_DISABLE MapType& Traverse(FAllocationContext, FunctionType);
 
-	COREUOBJECT_API VValue MeltImpl(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue MeltImpl(FAllocationContext Context);
 
-	COREUOBJECT_API ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
+	AUTORTFM_DISABLE COREUOBJECT_API ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 
 	COREUOBJECT_API uint32 GetTypeHashImpl();
 
@@ -234,7 +235,7 @@ struct VMutableMap : VMapBase
 
 	using VMapBase::VMapBase;
 
-	FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
+	AUTORTFM_DISABLE FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
 
 	static void SerializeLayout(FAllocationContext Context, VMutableMap*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMutableMap>(Context, This, Visitor); }
 };

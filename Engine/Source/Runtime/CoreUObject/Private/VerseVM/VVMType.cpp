@@ -414,6 +414,8 @@ TSharedPtr<FJsonValue> VMapType::ToJSONImpl(FRunningContext Context, EValueJSONF
 
 VValue VMapType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	if (VValue Result = Callback(Context, JsonValue, *this))
 	{
 		return Result;

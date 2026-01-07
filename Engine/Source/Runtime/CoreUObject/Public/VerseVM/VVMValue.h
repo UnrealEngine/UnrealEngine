@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "AutoRTFM/ReturnFromOpenMode.h"
 #include "Containers/StringFwd.h"
 #include "CoreTypes.h"
@@ -118,7 +119,7 @@ struct VValue
 	// Note: This is what you want if you want a deep equality check.
 	// This will return true if left and/or right are placeholders.
 	template <typename HandlePlaceholderFunction>
-	AUTORTFM_INFER static ECompares Equal(FAllocationContext Context, VValue Left, VValue Right, HandlePlaceholderFunction HandlePlaceholder);
+	AUTORTFM_DISABLE static ECompares Equal(FAllocationContext Context, VValue Left, VValue Right, HandlePlaceholderFunction HandlePlaceholder);
 
 	// This may return a placeholder which is suspended upon as a FOpResult::Block result would be.
 	static VValue Melt(FAllocationContext Context, VValue Value);

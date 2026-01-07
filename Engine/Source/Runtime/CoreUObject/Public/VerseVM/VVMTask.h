@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VerseVM/Inline/VVMValueObjectInline.h"
 #include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMCell.h"
@@ -100,13 +101,13 @@ struct VTask : VValueObject
 	 * This is only safe if we are in the process of unwinding the stack, or the stack is already empty.
 	 * Only a top-level task should be terminated. This is not done transactionally and cannot be rolled back.
 	 */
-	COREUOBJECT_API void Terminate(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API void Terminate(FAllocationContext Context);
 
 	/** Returns the total number of child tasks beneath this task (including children-of-children). */
 	COREUOBJECT_API int64 GetNumChildrenRecursively() const;
 
-	COREUOBJECT_API FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument);
-	COREUOBJECT_API FOpResult::EKind Unwind(FRunningContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument);
+	AUTORTFM_DISABLE COREUOBJECT_API FOpResult::EKind Unwind(FRunningContext Context);
 
 	bool Active() const { return Phase < EPhase::CancelStarted && !Result; }
 	bool Completed() const { return !!Result; }
@@ -120,41 +121,36 @@ struct VTask : VValueObject
 	COREUOBJECT_API static FOpResult UninterruptedImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
 	COREUOBJECT_API static FOpResult InterruptedImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
 
-	COREUOBJECT_API static FOpResult AwaitImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FOpResult CancelImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
+	AUTORTFM_DISABLE COREUOBJECT_API static FOpResult AwaitImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
+	AUTORTFM_DISABLE COREUOBJECT_API static FOpResult CancelImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
 
-	FOpResult Cancel(FRunningContext Context);
+	AUTORTFM_DISABLE FOpResult Cancel(FRunningContext Context);
 
-	void SetPhaseTransactionally(EPhase NewPhase)
+	AUTORTFM_DISABLE void SetPhaseTransactionally(EPhase NewPhase)
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		AutoRTFM::Assign(Phase, NewPhase);
 	}
 
-	void SetResumePCTransactionally(FOp* NewResumePC)
+	AUTORTFM_DISABLE void SetResumePCTransactionally(FOp* NewResumePC)
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		AutoRTFM::Assign(ResumePC, NewResumePC);
 	}
 
-	void SetYieldPCTransactionally(FOp* NewYieldPC)
+	AUTORTFM_DISABLE void SetYieldPCTransactionally(FOp* NewYieldPC)
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		AutoRTFM::Assign(YieldPC, NewYieldPC);
 	}
 
-	bool RequestCancel(FRunningContext Context);
-	bool CancelChildren(FRunningContext Context);
+	AUTORTFM_DISABLE bool RequestCancel(FRunningContext Context);
+	AUTORTFM_DISABLE bool CancelChildren(FRunningContext Context);
 
-	void Suspend(FAccessContext Context)
+	AUTORTFM_DISABLE void Suspend(FAccessContext Context)
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		AutoRTFM::Assign(bRunning, false);
 	}
 
-	void Resume(FAccessContext Context)
+	AUTORTFM_DISABLE void Resume(FAccessContext Context)
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		AutoRTFM::Assign(bRunning, true);
 	}
 
@@ -194,10 +190,8 @@ struct VTask : VValueObject
 		typename FunctorType
 			UE_REQUIRES(
 				!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)>
-	void Defer(FAllocationContext Context, FunctorType&& Func)
+	AUTORTFM_DISABLE void Defer(FAllocationContext Context, FunctorType&& Func)
 	{
-		// This function expects to be run in the open
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		V_DIE_IF(NativeDefer);
 
 		NativeDefer.SetTransactionally(Context, VTaskNativeHook::New(Context, Func));
@@ -207,10 +201,8 @@ struct VTask : VValueObject
 		typename FunctorType
 			UE_REQUIRES(
 				!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)>
-	void DeferOpen(FAllocationContext Context, FunctorType&& Func)
+	AUTORTFM_DISABLE void DeferOpen(FAllocationContext Context, FunctorType&& Func)
 	{
-		// This function expects to be run in the open
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		V_DIE_IF(NativeDefer);
 
 		NativeDefer.SetTransactionally(Context, VTaskNativeHook::NewOpen(Context, Func));
@@ -230,8 +222,8 @@ struct VTask : VValueObject
 		Await(Context, VTaskNativeHook::New(Context, Func));
 	}
 
-	COREUOBJECT_API void ExecNativeDefer(FAllocationContext);
-	COREUOBJECT_API void ExecNativeAwaits(FAllocationContext);
+	AUTORTFM_DISABLE COREUOBJECT_API void ExecNativeDefer(FAllocationContext);
+	AUTORTFM_DISABLE COREUOBJECT_API void ExecNativeAwaits(FAllocationContext);
 
 	struct FCallerSpec
 	{
@@ -256,9 +248,9 @@ private:
 
 	COREUOBJECT_API VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent);
 
-	COREUOBJECT_API void Await(FAllocationContext Context, VTaskNativeHook& Hook);
+	AUTORTFM_DISABLE COREUOBJECT_API void Await(FAllocationContext Context, VTaskNativeHook& Hook);
 
-	COREUOBJECT_API void TerminateRecursively(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API void TerminateRecursively(FAllocationContext Context);
 };
 
 // A counting semaphore with room for a single waiting task. Used for structured concurrency.
@@ -274,16 +266,14 @@ struct VSemaphore : VCell
 		return *new (Context.AllocateFastCell(sizeof(VSemaphore))) VSemaphore(Context);
 	}
 
-	int32 IncrementCount(int32 Arg)
+	AUTORTFM_DISABLE int32 IncrementCount(int32 Arg)
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		AutoRTFM::Assign(Count, Count + Arg);
 		return Count;
 	}
 
-	int32 DecrementCount(int32 Arg)
+	AUTORTFM_DISABLE int32 DecrementCount(int32 Arg)
 	{
-		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		AutoRTFM::Assign(Count, Count - Arg);
 		return Count;
 	}

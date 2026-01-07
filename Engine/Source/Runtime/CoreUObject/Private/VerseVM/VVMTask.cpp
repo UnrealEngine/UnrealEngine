@@ -250,8 +250,6 @@ bool VTask::RequestCancel(FRunningContext Context)
 // Returns true if all children were canceled.
 bool VTask::CancelChildren(FRunningContext Context)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	// Let unwinding children know not to resume this task.
 	AutoRTFM::TScopedAssign GuardRunning(bRunning, true);
 
@@ -271,8 +269,6 @@ bool VTask::CancelChildren(FRunningContext Context)
 
 void VTask::Terminate(FAllocationContext Context)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	// The logic for unhooking this task from the parent task's list of child tasks is unimplemented.
 	// If we need to support terminating a sub-task in the future, we would need to update the parent
 	// to remove this child task from its list of children.
@@ -289,8 +285,6 @@ void VTask::Terminate(FAllocationContext Context)
 
 void VTask::TerminateRecursively(FAllocationContext Context)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	V_DIE_IF(TaskGroup); // Only top-level tasks should be associated with a task group.
 
 	Phase = EPhase::Canceled;
@@ -332,9 +326,6 @@ int64 VTask::GetNumChildrenRecursively() const
 
 void VTask::Await(FAllocationContext Context, VTaskNativeHook& Hook)
 {
-	// This function expects to be run in the open
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	if (NativeAwaitsTail)
 	{
 		NativeAwaitsTail->Next.SetTransactionally(Context, &Hook);
@@ -348,9 +339,6 @@ void VTask::Await(FAllocationContext Context, VTaskNativeHook& Hook)
 
 void VTask::ExecNativeDefer(FAllocationContext Context)
 {
-	// This function expects to be run in the open
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	if (NativeDefer)
 	{
 		VTaskNativeHook& Hook = *NativeDefer;
@@ -361,9 +349,6 @@ void VTask::ExecNativeDefer(FAllocationContext Context)
 
 void VTask::ExecNativeAwaits(FAllocationContext Context)
 {
-	// This function expects to be run in the open
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	while (NativeAwaitsHead)
 	{
 		VTaskNativeHook& Hook = *NativeAwaitsHead;

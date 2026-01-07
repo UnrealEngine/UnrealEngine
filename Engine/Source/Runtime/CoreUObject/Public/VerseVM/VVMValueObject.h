@@ -3,6 +3,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM/Defines.h"
 #include "VerseVM/VVMCreateFieldInlineCache.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMObject.h"
@@ -21,7 +22,7 @@ struct VValueObject : VObject
 	static VValueObject& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType);
 
 	bool CreateFieldCached(FAllocationContext Context, FCreateFieldCacheCase Cache);
-	bool CreateField(FAllocationContext Context, VUniqueString& Name, FCreateFieldCacheCase* OutCacheCase = nullptr);
+	AUTORTFM_DISABLE bool CreateField(FAllocationContext Context, VUniqueString& Name, FCreateFieldCacheCase* OutCacheCase = nullptr);
 
 protected:
 	friend class FInterpreter;
@@ -30,7 +31,7 @@ protected:
 
 	VValueObject(FAllocationContext Context, VEmergentType& InEmergentType);
 
-	ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
+	AUTORTFM_DISABLE ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	uint32 GetTypeHashImpl();
 	VValue MeltImpl(FAllocationContext Context);
 	FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
