@@ -245,7 +245,8 @@ inline FCollisionResponseContainer ExtractSimCollisionResponseContainer(const FC
 	
 	for (int32 ChannelIndex = 0; ChannelIndex < UE_ARRAY_COUNT(CollisionResponseContainer.EnumArray); ++ChannelIndex)
 	{
-		if ((InSimFilterData.Word1) & (1 << ChannelIndex))
+		const uint64 ChannelBit = 1LLU << ChannelIndex;
+		if (uint64(InSimFilterData.Word1) & ChannelBit)
 		{
 			CollisionResponseContainer.EnumArray[ChannelIndex] = ECR_Block;
 		}
@@ -265,11 +266,12 @@ inline FCollisionResponseContainer ExtractQueryCollisionResponseContainer(const 
 	
 	for (int32 ChannelIndex = 0; ChannelIndex < UE_ARRAY_COUNT(CollisionResponseContainer.EnumArray); ++ChannelIndex)
 	{
-		if ((InQueryFilterData.Word1) & (1 << ChannelIndex))
+		const uint64 ChannelBit = 1LLU << ChannelIndex;
+		if (uint64(InQueryFilterData.Word1) & ChannelBit)
 		{
 			CollisionResponseContainer.EnumArray[ChannelIndex] = ECR_Block;
 		}
-		else if ((InQueryFilterData.Word2) & (1 << ChannelIndex))
+		else if (uint64(InQueryFilterData.Word2) & ChannelBit)
 		{
 			CollisionResponseContainer.EnumArray[ChannelIndex] = ECR_Overlap;
 		}

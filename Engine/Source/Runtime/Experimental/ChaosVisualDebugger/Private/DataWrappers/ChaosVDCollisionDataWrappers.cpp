@@ -226,7 +226,7 @@ uint32 FChaosVDCollisionFilterDataV2::GetFlags() const
 
 void FChaosVDCollisionFilterDataV2::SetMaskFilterAndFlags(uint32 InMaskFilter, uint32 InFlags)
 {
-	const uint64 MaskFilterPart = (InMaskFilter << MaskFilterOffset) & MaskFilterMask;
+	const uint64 MaskFilterPart = ((uint64)InMaskFilter << MaskFilterOffset) & MaskFilterMask;
 	const uint64 FlagsPart = InFlags & FlagsMask;
 	MaskFilterAndFlags = MaskFilterPart | FlagsPart;
 }

@@ -5,15 +5,11 @@
 namespace Chaos
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	constexpr uint32 QueryDataStart = offsetof(FCollisionData, QueryData);
-	constexpr uint32 SimDataStart = offsetof(FCollisionData, SimData);
-	constexpr uint32 SimDataEnd = SimDataStart + sizeof(FCollisionFilterData);
-	constexpr uint32 ShapeFilterDataStart = QueryDataStart + offsetof(FCollisionFilterData, Word2);
-	// Validate the total size is sufficient to store the two new structs
-	static_assert(sizeof(Filter::FInstanceData) + sizeof(Filter::FShapeFilterData) <= 2 * sizeof(FCollisionFilterData));
-	// Validate the instance data and shape filters fit in the correct spots
-	static_assert(sizeof(Filter::FInstanceData) <= ShapeFilterDataStart - QueryDataStart);
-	static_assert(sizeof(Filter::FShapeFilterData) <= SimDataEnd - ShapeFilterDataStart);
+	// The new instance data and shape filter data are stored in the old Query/Sim Data until deprecation allows removing the old fields.
+	static_assert(sizeof(FCollisionFilterData::Word0) + sizeof(FCollisionFilterData::Word1) == sizeof(Filter::FInstanceData));
+	constexpr size_t ShapeFilterPart1Size = sizeof(FCollisionFilterData::Word2) + sizeof(FCollisionFilterData::Word3);
+	constexpr size_t ShapeFilterPart2Size = sizeof(Filter::FShapeFilterData) - ShapeFilterPart1Size;
+	static_assert(ShapeFilterPart2Size <= sizeof(FCollisionFilterData));
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FCollisionFilterData FCollisionData::GetQueryData() const
@@ -44,7 +40,8 @@ namespace Chaos
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Filter::FShapeFilterData ShapeFilter;
-		memcpy(&ShapeFilter, &QueryData.Word2, sizeof(Filter::FShapeFilterData));
+		memcpy(&ShapeFilter, &QueryData.Word2, ShapeFilterPart1Size);
+		memcpy(((unsigned char*)&ShapeFilter) + ShapeFilterPart1Size, &SimData, ShapeFilterPart2Size);
 		return ShapeFilter;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
@@ -52,7 +49,8 @@ namespace Chaos
 	void FCollisionData::SetShapeFilterData(const Chaos::Filter::FShapeFilterData& ShapeFilter)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		memcpy(&QueryData.Word2, &ShapeFilter, sizeof(Filter::FShapeFilterData));
+		memcpy(&QueryData.Word2, &ShapeFilter, ShapeFilterPart1Size);
+		memcpy(&SimData, ((unsigned char*)&ShapeFilter) + ShapeFilterPart1Size, ShapeFilterPart2Size);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
@@ -74,20 +72,14 @@ namespace Chaos
 
 	Chaos::Filter::FCombinedShapeFilterData FCollisionData::GetCombinedShapeFilterData() const
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Filter::FInstanceData InstanceData;
-		Filter::FShapeFilterData ShapeFilter;
-		memcpy(&InstanceData, &QueryData, sizeof(Filter::FInstanceData));
-		memcpy(&ShapeFilter, &QueryData.Word2, sizeof(Filter::FShapeFilterData));
+		const Filter::FInstanceData& InstanceData = GetFilterInstanceData();
+		const Filter::FShapeFilterData& ShapeFilter = GetShapeFilterData();
 		return Filter::FCombinedShapeFilterData(ShapeFilter, InstanceData);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void FCollisionData::SetCombinedShapeFilterData(const Chaos::Filter::FCombinedShapeFilterData& CombinedShapeFilter)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		memcpy(&QueryData, &CombinedShapeFilter.GetInstanceData(), sizeof(Filter::FInstanceData));
-		memcpy(&QueryData.Word2, &CombinedShapeFilter.GetShapeFilterData(), sizeof(Filter::FShapeFilterData));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		SetFilterInstanceData(CombinedShapeFilter.GetInstanceData());
+		SetShapeFilterData(CombinedShapeFilter.GetShapeFilterData());
 	}
 } // namespace Chaos
