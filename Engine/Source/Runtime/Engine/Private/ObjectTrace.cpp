@@ -475,7 +475,7 @@ void FObjectTrace::OutputInstance(const UObject* InOuterObject, uint64 InInstanc
 	OutputInstanceInternal(InOuterObject, InInstanceId, InOuterId, InType, InName, InPathName, Flags);
 }
 
-bool FObjectTrace::OutputObject(const UObject* InObject)
+bool FObjectTrace::OutputObject(const UObject* InObject, UObject* InUserDefinedOuter)
 {
 	if (UE::ObjectTrace::IsTracingDisabledForObject(InObject))
 	{
@@ -494,8 +494,9 @@ bool FObjectTrace::OutputObject(const UObject* InObject)
 		Flags |= UE::ObjectTrace::ObjectInfoFlag_Transient;
 	}
 
-	OutputObject(InObject->GetOuter());
-	OutputInstanceInternal(InObject, InstanceId, GetObjectId(InObject->GetOuter()), InObject->GetClass(), InObject->GetFName().ToString(), InObject->GetPathName(), Flags);
+	UObject* Outer = InUserDefinedOuter ? InUserDefinedOuter : InObject->GetOuter();	
+	OutputObject(Outer);
+	OutputInstanceInternal(InObject, InstanceId, GetObjectId(Outer), InObject->GetClass(), InObject->GetFName().ToString(), InObject->GetPathName(), Flags);
 	return true;
 }
 
@@ -531,9 +532,9 @@ void FObjectTrace::OutputObjectEvent(const UObject* InObject, const TCHAR* InEve
 		<< ObjectEvent.Event(InEvent);
 }
 
-void FObjectTrace::OutputObjectLifetimeBegin(const UObject* InObject)
+void FObjectTrace::OutputObjectLifetimeBegin(const UObject* InObject, UObject* InUserDefinedOuter)
 {
-	TRACE_OBJECT(InObject);
+	TRACE_OBJECT_WITH_OUTER(InObject, InUserDefinedOuter);
 }
 
 void FObjectTrace::OutputInstanceLifetimeEnd(const UObject* InOuterObject, uint64 InInstanceId)

@@ -67,7 +67,7 @@ struct FObjectTrace
 	};
 
 	/** Helper function to output an object */
-	ENGINE_API static bool OutputObject(const UObject* InObject);
+	ENGINE_API static bool OutputObject(const UObject* InObject, UObject* InUserDefinedOuter = nullptr);
 	
 	/** Helper function to output an "object instance" which is not an actual UObject */
 	ENGINE_API static void OutputInstance(const UObject* InOuterObject, uint64 InInstanceId, uint64 InOuterId, UStruct* InType, const FString& InName, const FString& InPathName = FString());
@@ -76,7 +76,7 @@ struct FObjectTrace
 	ENGINE_API static void OutputObjectTransform(const UObject* InObject, const FTransform& InTransform, ETeleportType InTeleportType);
 
 	/** Helper function to output object creation event */
-	ENGINE_API static void OutputObjectLifetimeBegin(const UObject* InObject);
+	ENGINE_API static void OutputObjectLifetimeBegin(const UObject* InObject, UObject* InUserDefinedOuter = nullptr);
 	
 	/** Helper function to output object destruction event */
 	ENGINE_API static void OutputInstanceLifetimeEnd(const UObject* InOuterObject, uint64 InInstanceId);
@@ -136,6 +136,9 @@ struct FObjectTrace
 #define TRACE_OBJECT(Object) \
 	FObjectTrace::OutputObject(Object);
 
+#define TRACE_OBJECT_WITH_OUTER(Object, UserDefinedOuter) \
+	FObjectTrace::OutputObject(Object, UserDefinedOuter);
+
 #define TRACE_INSTANCE(OuterObject, InstanceId, OuterId, Type, Name) \
 	FObjectTrace::OutputInstance(OuterObject, InstanceId, OuterId, Type, Name);
 
@@ -152,6 +155,9 @@ struct FObjectTrace
 
 #define TRACE_OBJECT_LIFETIME_BEGIN(Object) \
 	if (CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputObjectLifetimeBegin(Object); }
+
+#define TRACE_OBJECT_LIFETIME_BEGIN_WITH_OUTER(Object, UserDefinedOuter) \
+	if (CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputObjectLifetimeBegin(Object, UserDefinedOuter); }
 
 #define TRACE_OBJECT_LIFETIME_END(Object) \
 	if (CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputObjectLifetimeEnd(Object); }
