@@ -675,6 +675,11 @@ void UGameInstance::StartGameInstance()
 		PackageName = DefaultMap + GameMapsSettings->LocalMapOptions;
 	}
 
+	// Cache a stable identifier to the WorldContext to enable WorldContext to be restored if the initial call to Browse fails.
+	// This may be browsing to a user provided map which may not exist. On failure, this enable the user to decide to load to 
+	// the default map.
+	FName InitialWorldContextHandle = WorldContext->ContextHandle;
+
 	FURL URL(&DefaultURL, *PackageName, TRAVEL_Partial);
 	if (URL.Valid)
 	{
@@ -689,6 +694,9 @@ void UGameInstance::StartGameInstance()
 		// the map specified on the command-line couldn't be loaded.  ask the user if we should load the default map instead
 		if (FCString::Stricmp(*PackageName, *DefaultMap) != 0)
 		{
+			// Restore the WorldContext used in the initial call to Browse or create a new WorldContext if the WorldContext was destroyed. 
+			WorldContext = &Engine->GetWorldContextFromHandleChecked(InitialWorldContextHandle);
+			
 			const FText Message = FText::Format(NSLOCTEXT("Engine", "MapNotFound", "The map specified on the commandline '{0}' could not be found. Would you like to load the default map instead?"), FText::FromString(URL.Map));
 			if (   FCString::Stricmp(*URL.Map, *DefaultMap) != 0  
 				&& FMessageDialog::Open(EAppMsgType::OkCancel, Message) != EAppReturnType::Ok)
