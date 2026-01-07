@@ -126,6 +126,15 @@ void UUIFrameworkPlayerComponent::UninitializeComponent()
 		FTSTicker::RemoveTicker(PendingWidgetConstructedTickerHandle);
 	}
 
+	for (const auto& ClassesToLoadPair : ClassesToLoad)
+	{
+		if (ClassesToLoadPair.Value.StreamableHandle.IsValid())
+		{
+			ClassesToLoadPair.Value.StreamableHandle->CancelHandle();
+		}
+	}
+	ClassesToLoad.Empty();
+
 	Super::UninitializeComponent();
 }
 
