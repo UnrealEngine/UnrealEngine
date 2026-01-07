@@ -90,6 +90,8 @@ void FSlateIMViewportRoot::UpdateViewport(const SlateIM::FViewportRootLayout& La
 				SAssignNew(ScaleBox, SScaleBox)
 				.Stretch(EStretch::UserSpecified)
 				.UserSpecifiedScale(Layout.Scale)
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Fill)
 				[
 					SAssignNew(Wrapper, SImWrapper)	
 				]
