@@ -1,45 +1,96 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "TimedDataMonitorEditorModule.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "ISettingsModule.h"
+#include "LevelEditor.h"
 #include "STimedDataMonitorPanel.h"
+#include "STimedDataMonitorBufferVisualizer.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "WorkspaceMenuStructure.h"
 
-
 #define LOCTEXT_NAMESPACE "TimedDataMonitorEditorModule"
 
-
-class FTimedDataMonitorEditorModule : public IModuleInterface
+namespace UE::TDM
 {
-public:
-	virtual void StartupModule() override
-	{
-		STimedDataMonitorPanel::RegisterNomadTabSpawner(WorkspaceMenu::GetMenuStructure().GetLevelEditorVirtualProductionCategory());
+	static const FName NAME_LevelEditorModuleName("LevelEditor");
+}
 
-		if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
-		{
-			SettingsModule->RegisterSettings("Editor", "Plugins", "Timed Data Monitor",
-				LOCTEXT("SettingsName", "Timed Data Monitor"),
-				LOCTEXT("Description", "Configure the Timed Data Monitor panel."),
-				GetMutableDefault<UTimedDataMonitorEditorSettings>()
-			);
-		}
+
+void FTimedDataMonitorEditorModule::StartupModule()
+{
+	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
+	{
+		SettingsModule->RegisterSettings("Editor", "Plugins", "Timed Data Monitor",
+			LOCTEXT("SettingsName", "Timed Data Monitor"),
+			LOCTEXT("Description", "Configure the Timed Data Monitor panel."),
+			GetMutableDefault<UTimedDataMonitorEditorSettings>()
+		);
 	}
 
-	virtual void ShutdownModule() override
-	{
-		if (!IsRunningCommandlet() && UObjectInitialized() && !IsEngineExitRequested())
+	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>(UE::TDM::NAME_LevelEditorModuleName);
+	TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
+
+	auto RegisterLambda = [this]()
 		{
-			ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
-			if (SettingsModule != nullptr)
+			FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>(UE::TDM::NAME_LevelEditorModuleName);
+			TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
+			if (LevelEditorTabManager)
 			{
-				SettingsModule->UnregisterSettings("Editor", "Plugins", "Timed Data Monitor");
+				RegisterNomadTabSpawner(LevelEditorTabManager);
 			}
-			STimedDataMonitorPanel::UnregisterNomadTabSpawner();
+		};
+
+	if (LevelEditorTabManager)
+	{
+		RegisterLambda();
+	}
+	else
+	{
+		LevelEditorTabManagerChangedHandle = LevelEditorModule.OnTabManagerChanged().AddLambda(RegisterLambda);
+	}
+}
+
+void FTimedDataMonitorEditorModule::ShutdownModule()
+{
+	if (!IsRunningCommandlet() && UObjectInitialized() && !IsEngineExitRequested())
+	{
+		ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+		if (SettingsModule != nullptr)
+		{
+			SettingsModule->UnregisterSettings("Editor", "Plugins", "Timed Data Monitor");
+		}
+
+		if (FSlateApplication::IsInitialized())
+		{
+			if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(UE::TDM::NAME_LevelEditorModuleName))
+			{
+				LevelEditorModule->OnTabManagerChanged().Remove(LevelEditorTabManagerChangedHandle);
+
+				if (TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule->GetLevelEditorTabManager())
+				{
+					UnregisterNomadTabSpawner(LevelEditorTabManager);
+				}
+			}
 		}
 	}
-};
+}
+
+void FTimedDataMonitorEditorModule::RegisterNomadTabSpawner(TSharedPtr<FTabManager> TabManager)
+{
+	STimedDataMonitorPanel::RegisterNomadTabSpawner(TabManager, WorkspaceMenu::GetMenuStructure().GetLevelEditorVirtualProductionCategory());
+}
+
+void FTimedDataMonitorEditorModule::UnregisterNomadTabSpawner(TSharedPtr<FTabManager> TabManager)
+{
+	STimedDataMonitorPanel::UnregisterNomadTabSpawner(TabManager);
+}
+
+void FTimedDataMonitorEditorModule::DisplayTimedDataMonitorPanel(TSharedPtr<FTabManager> TabManager)
+{
+	TabManager->TryInvokeTab(STimedDataMonitorPanel::TabName);
+}
 
 IMPLEMENT_MODULE(FTimedDataMonitorEditorModule, TimedDataMonitorEditor);
 
