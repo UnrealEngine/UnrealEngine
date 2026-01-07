@@ -131,8 +131,7 @@ namespace Impl
 #endif
 
 		// For now, we are forcing the recreation of mutable-side instances with every update.
-		UE::Mutable::Private::FInstance::FID InstanceID = System->NewInstance(Model, OperationData->UpdateContext->ExternalResourceProvider, nullptr);
-		UE_LOG(LogMutable, Verbose, TEXT("Creating Mutable instance with id [%d] for a single UpdateImage"), InstanceID)
+		TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance = System->NewInstance(Model, OperationData->UpdateContext->ExternalResourceProvider, nullptr);
 
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance;
 
@@ -141,7 +140,7 @@ namespace Impl
 			// LOD mask, set to all ones to build all LODs
 			uint32 LODMask = 0xFFFFFFFF;
 
-			Instance = System->BeginUpdate_MutableThread(InstanceID,
+			Instance = System->BeginUpdate_MutableThread(LiveInstance,
 				OperationData->UpdateContext->Parameters,
 				OperationData->UpdateContext->MeshIdRegistry,
 				OperationData->UpdateContext->ImageIdRegistry,
@@ -155,10 +154,10 @@ namespace Impl
 
 		const FMutableImageReference& ImageRef = OperationData->RequestedImage;
 		
-		UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>> GetImageTask = System->GetImage({}, InstanceID, ImageRef.ImageID, ImageRef.BaseMip + OperationData->MipsToSkip);
+		UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>> GetImageTask = System->GetImage({}, LiveInstance, ImageRef.ImageID, ImageRef.BaseMip + OperationData->MipsToSkip);
 
 		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("MipDataProvider_EndUpdateImagesTask"),
-				[System, OperationData, InstanceID, StartTime, GetImageTask, EndUpdateImage]() mutable
+				[System, OperationData, LiveInstance, StartTime, GetImageTask, EndUpdateImage]() mutable
 				{
 					check(GetImageTask.IsCompleted());
 
@@ -202,13 +201,8 @@ namespace Impl
 					// End update
 					{
 						MUTABLE_CPUPROFILER_SCOPE(EndUpdate);
-						System->EndUpdate(InstanceID);
-						System->ReleaseInstance(InstanceID);
-
-						if (UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd())
-						{
-							System->ClearWorkingMemory();
-						}
+						const bool bClearRoms = UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd();
+						System->EndUpdate(LiveInstance, bClearRoms);
 					}
 
 					if (FLogBenchmarkUtil::IsBenchmarkingReportingEnabled())

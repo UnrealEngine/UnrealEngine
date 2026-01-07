@@ -260,8 +260,6 @@ class FMutablePendingInstanceWork
 
 	TSet<FMutablePendingInstanceDiscard, FPendingInstanceDiscardKeyFuncs> PendingInstanceDiscards;
 
-	TSet<UE::Mutable::Private::FInstance::FID> PendingIDsToRelease;
-
 public:
 	// Returns the number of pending instance updates, LOD Updates and discards.
 	int32 Num() const;
@@ -288,15 +286,7 @@ public:
 		return PendingInstanceDiscards.CreateIterator();
 	}
 
-	TSet<UE::Mutable::Private::FInstance::FID>::TIterator GetIDsToReleaseIterator()
-	{
-		return PendingIDsToRelease.CreateIterator();
-	}
-
 	void AddDiscard(const FMutablePendingInstanceDiscard& TaskToEnqueue);
-	void AddIDRelease(UE::Mutable::Private::FInstance::FID IDToRelease);
-
-	void RemoveAllUpdatesAndDiscardsAndReleases();
 };
 
 
@@ -612,6 +602,8 @@ public:
 	TSharedPtr<UE::Mutable::Private::FImageIdRegistry> ImageIdRegistry;
 	TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry> MaterialIdRegistry;
 	TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry;
+	
+	TSharedPtr<UE::Mutable::Private::FLiveInstance> LiveInstance;
 
 	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
 
@@ -650,8 +642,6 @@ public:
 	int64 UpdateEndPeakBytes = 0;
 	
 	int64 UpdateEndRealPeakBytes = 0;
-	
-	UE::Mutable::Private::FInstance::FID InstanceID = 0; // Redundant
 	
 	/** This option comes from the operation request. It is used to reduce the number of mipmaps that mutable must generate for images.  */
 	int32 MipsToSkip = 0;
@@ -860,8 +850,6 @@ public:
 	// Init an async and safe release of the UE and Mutable resources used by the instance without actually destroying the instance, for example if it's very far away
 	void InitDiscardResourcesSkeletalMesh(UCustomizableObjectInstance* InCustomizableObjectInstance);
 
-	// Init the async release of a Mutable Core Instance ID and all the temp resources associated with it
-	void InitInstanceIDRelease(UE::Mutable::Private::FInstance::FID IDToRelease);
 	
 	bool IsReplaceDiscardedWithReferenceMeshEnabled() const;
 	void SetReplaceDiscardedWithReferenceMeshEnabled(bool bIsEnabled);

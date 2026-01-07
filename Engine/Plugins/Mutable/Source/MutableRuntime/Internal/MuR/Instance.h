@@ -94,9 +94,6 @@ namespace UE::Mutable::Private
 		//-----------------------------------------------------------------------------------------
 		// Own interface
 		//-----------------------------------------------------------------------------------------
-
-        //! Type for the instance unique identifiers.
-        typedef uint32 FID;
 		
 		//! Get the number of components of this instance.
 		UE_API int32 GetComponentCount() const;

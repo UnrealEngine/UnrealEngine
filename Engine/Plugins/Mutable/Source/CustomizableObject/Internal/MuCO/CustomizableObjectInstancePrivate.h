@@ -246,7 +246,7 @@ public:
 	TArray<uint32> RelevantParameters;
 
 	// Only used in LiveUpdateMode to reuse core instances between updates and their temp data to speed up updates, but spend way more memory
-	UE::Mutable::Private::FInstance::FID LiveUpdateModeInstanceID = 0;
+	TSharedPtr<UE::Mutable::Private::FLiveInstance> LiveInstance;
 
 #if WITH_EDITOR
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;

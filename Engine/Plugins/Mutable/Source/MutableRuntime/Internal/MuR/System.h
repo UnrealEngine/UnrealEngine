@@ -70,7 +70,7 @@ namespace UE::Mutable::Private
 	class FParameters;
     class FMesh;
 	class FExtensionDataStreamer;
-	
+	struct FLiveInstance;
 
 	/** */
 	enum class EExecutionStrategy : uint8
@@ -1487,7 +1487,6 @@ namespace UE::Mutable::Private
 	*/
 	struct FLiveInstance
 	{
-		FInstance::FID InstanceID;
 		int32 State = 0;
 		uint32 LODMask = 0;
 		TManagedPtr<const FInstance> Instance;
@@ -1503,31 +1502,12 @@ namespace UE::Mutable::Private
 		/** Cached data for the generation of this instance. */
 		TSharedPtr<FProgramCache> Cache;
 
+		TSharedPtr<FMeshIdRegistry> MeshIdRegistry;
+		TSharedPtr<FImageIdRegistry> ImageIdRegistry;
+		TSharedPtr<FMaterialIdRegistry> MaterialIdRegistry;
+		TSharedPtr<FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry;
 		TSharedPtr<FExternalResourceProvider> ExternalResourceProvider;
 		TSharedPtr<FPassthroughObjectLoader> PassthroughObjectLoader;
-		
-		~FLiveInstance()
-		{
-			// Manually done to trace mem deallocations
-			MUTABLE_CPUPROFILER_SCOPE(LiveInstanceDestructor);
-			{
-				MUTABLE_CPUPROFILER_SCOPE(LiveInstanceDestructor_DeleteCache);
-				Cache = nullptr;
-			}
-
-			{	
-				MUTABLE_CPUPROFILER_SCOPE(LiveInstanceDestructor_DeleteOldParameters);
-				OldParameters = nullptr;
-			}
-			{
-				MUTABLE_CPUPROFILER_SCOPE(LiveInstanceDestructor_DeleteInstance);
-				Instance = nullptr;
-			}
-			{
-				MUTABLE_CPUPROFILER_SCOPE(LiveInstanceDestructor_DeleteModel);
-				Model = nullptr;
-			}
-		}
 	};
 
 
@@ -1570,7 +1550,7 @@ namespace UE::Mutable::Private
         TMemoryTrackedArray<FModelCacheEntry> CachePerModel;
 
 		/** Data for each mutable instance that is being updated. */
-		TMemoryTrackedArray<FLiveInstance> LiveInstances;
+		TMemoryTrackedArray<TWeakPtr<FLiveInstance>> LiveInstances;
 
 		/** Temporary reference to the memory of the current instance being updated. Only valid during a mutable "atomic" operation, like a BeginUpdate or a GetImage. */
 		TSharedPtr<FProgramCache> CurrentInstanceCache;
@@ -1735,66 +1715,72 @@ namespace UE::Mutable::Private
 
 		int32 GetRomBytes() const;
 
-		/** Calculate the amount of bytes in data cached in the level 0 and 1 cache in all live instances. */
-		int32 GetCacheBytes() const
-		{
-			int32 Result = 0;
-			TSet<TManagedPtr<const FResource>> Cache0Unique;
-			TSet<TManagedPtr<const FResource>> Cache1Unique;
+    	/** Calculate the amount of bytes in data cached in the level 0 and 1 cache in all live instances. */
+    	int32 GetCacheBytes() const
+    	{
+    		int32 Result = 0;
+    		TSet<TManagedPtr<const FResource>> Cache0Unique;
+    		TSet<TManagedPtr<const FResource>> Cache1Unique;
 
-			for (const FLiveInstance& Instance : LiveInstances)
-			{
-			CodeContainer<FProgramCache::FOpExecutionData>::iterator it = Instance.Cache->OpExecutionData.begin();
-			for (; it.IsValid(); ++it)
-			{
-				if (!(*it).DataTypeIndex)
-				{
-					continue;
-				}
+    		for (const TWeakPtr<FLiveInstance>& WeakInstance : LiveInstances)
+    		{
+    			TSharedPtr<FLiveInstance> Instance = WeakInstance.Pin();
+    			if (!Instance)
+    			{
+    				continue;
+    			}
 
-				TSet<TManagedPtr<const FResource>>* TargetSet = &Cache0Unique;
-				if ((*it).IsCacheLocked)
-				{
-					TargetSet = &Cache1Unique;
-				}
+    			CodeContainer<FProgramCache::FOpExecutionData>::iterator it = Instance->Cache->OpExecutionData.begin();
+    			for (; it.IsValid(); ++it)
+    			{
+    				if (!(*it).DataTypeIndex)
+    				{
+    					continue;
+    				}
 
-				switch ((*it).DataType)
-				{
-				case EDataType::Image:
-				{
-					TManagedPtr<const FImage> Value = Instance.Cache->ImageResults[(*it).DataTypeIndex].Pin();
-					if (Value)
-					{
-						TargetSet->Add(MoveTemp(Value));
-					}
-					break;
-				}
-				case EDataType::Mesh:
-				{
-					TManagedPtr<const FMesh> Value = Instance.Cache->MeshResults[(*it).DataTypeIndex].Pin();
-					if (Value)
-					{
-						TargetSet->Add(MoveTemp(Value));
-					}
-					break;
-				}
-				default:
-					break;
-				}
-			}
-		}
+    				TSet<TManagedPtr<const FResource>>* TargetSet = &Cache0Unique;
+    				if ((*it).IsCacheLocked)
+    				{
+    					TargetSet = &Cache1Unique;
+    				}
 
-			// Merge
-			Cache0Unique.Append(Cache1Unique);
+    				switch ((*it).DataType)
+    				{
+    				case EDataType::Image:
+    					{
+    						TManagedPtr<const FImage> Value = Instance->Cache->ImageResults[(*it).DataTypeIndex].Pin();
+    						if (Value)
+    						{
+    							TargetSet->Add(MoveTemp(Value));
+    						}
+    						break;
+    					}
+    				case EDataType::Mesh:
+    					{
+    						TManagedPtr<const FMesh> Value = Instance->Cache->MeshResults[(*it).DataTypeIndex].Pin();
+    						if (Value)
+    						{
+    							TargetSet->Add(MoveTemp(Value));
+    						}
+    						break;
+    					}
+    				default:
+    					break;
+    				}
+    			}
+    		}
 
-			// Count
-			for (const TManagedPtr<const FResource>& Value : Cache0Unique)
-			{
-				Result += Value->GetDataSize();
-			}
+    		// Merge
+    		Cache0Unique.Append(Cache1Unique);
 
-			return Result;
-		}
+    		// Count
+    		for (const TManagedPtr<const FResource>& Value : Cache0Unique)
+    		{
+    			Result += Value->GetDataSize();
+    		}
+
+    		return Result;
+    	}
 
 		/** 
 		 * Remove all intermediate data (big and small) from the memory except for the one that has been explicitely
@@ -2017,11 +2003,6 @@ namespace UE::Mutable::Private
          * Refer to Settings::SetWorkingMemoryBudget for more information.
 		 */
         UE_API void SetWorkingMemoryBytes( uint64 Bytes );
-
-        /** Removes all the possible working memory regardless of the budget set. This may make following 
-		* operations take longer.
-		*/
-		UE_API void ClearWorkingMemory();
 		
 		/** Set a function that will be used to convert image pixel formats instead of the internal conversion. 
 		* \warning The provided function can be called from any thread, and also concurrently.
@@ -2034,14 +2015,9 @@ namespace UE::Mutable::Private
         //! calls to BeginUpdate/EndUpdate.
         //! A call to NewInstance must be paired to a call to ReleasesInstance when the instance is
         //! no longer needed.
-        //! \return An identifier that is always bigger than 0.
-        UE_API FInstance::FID NewInstance(const TSharedPtr<const FModel>& Model,
+        UE_API TSharedRef<FLiveInstance> NewInstance(const TSharedPtr<const FModel>& Model,
         	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
         	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader);
-
-		UE_API void ReuseInstance(FInstance::FID InstanceId,
-			const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
-			const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader);
 		
         //! \brief Update an instance with a new parameter set and/or state.
         //!
@@ -2057,7 +2033,7 @@ namespace UE::Mutable::Private
         //! the same instanceID parameter.
 		//!
 		//! Very fast. Can be called in the Game Thread.
-		UE_API TManagedPtr<const FInstance> BeginUpdate_GameThread(FInstance::FID InstanceID,
+		UE_API TManagedPtr<const FInstance> BeginUpdate_GameThread(const TSharedRef<FLiveInstance>& LiveInstance,
 			const TSharedPtr<const FParameters>& Params,
 			const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
 			const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
@@ -2067,7 +2043,7 @@ namespace UE::Mutable::Private
 			uint32 LodMask);
 
 		/** Potentially expensive. Must be called in the Mutable Thread. */
-		UE_API TManagedPtr<const FInstance> BeginUpdate_MutableThread(FInstance::FID InInstanceID,
+		UE_API TManagedPtr<const FInstance> BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance,
 			const TSharedPtr<const FParameters>& InParams,
 			const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
 			const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
@@ -2078,49 +2054,44 @@ namespace UE::Mutable::Private
 		
 		//! Only valid between BeginUpdate and EndUpdate
 		//! Calculate the description of an image, without generating it.
-		UE_API UE::Tasks::TTask<FExtendedImageDesc> GetImageDesc(UE::Tasks::FTask Prerequisite, FInstance::FID InstanceID, const FImageId& ImageId);
+		UE_API UE::Tasks::TTask<FExtendedImageDesc> GetImageDesc(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId);
 
 		//! Only valid between BeginUpdate and EndUpdate
 		//! \param MipsToSkip Number of mips to skip compared from the full image.
 		//! If 0, all mip levels will be generated. If more levels than possible to discard are specified, 
 		//! the image will still contain a minimum number of mips specified at model compile time.
-		UE_API UE::Tasks::TTask<TManagedPtr<const FImage>> GetImage(UE::Tasks::FTask Prerequisite, FInstance::FID InstanceID, const FImageId& ImageId, int32 MipsToSkip = 0);
+		UE_API UE::Tasks::TTask<TManagedPtr<const FImage>> GetImage(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip = 0);
 
 		//! Only valid between BeginUpdate and EndUpdate
-		UE_API UE::Tasks::TTask<TManagedPtr<const FMesh>> GetMesh(UE::Tasks::FTask Prerequisite, FInstance::FID InstanceID, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags);
+		UE_API UE::Tasks::TTask<TManagedPtr<const FMesh>> GetMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags);
 		
-		UE_API UE::Tasks::TTask<TManagedPtr<const FSkeletalMesh>> GetSkeletalMesh(UE::Tasks::FTask Prerequisite, FInstance::FID InstanceID, const FSkeletalMeshId& SkeletalMeshId, EMeshContentFlags MeshContentFilter);
+		UE_API UE::Tasks::TTask<TManagedPtr<const FSkeletalMesh>> GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, EMeshContentFlags MeshContentFilter);
 
 		//! Only valid between BeginUpdate and EndUpdate
 		//! Calculate the description of an image, without generating it.
-		UE_API FExtendedImageDesc GetImageDescInline(FInstance::FID InstanceID, const FImageId& ImageId);
+		UE_API FExtendedImageDesc GetImageDescInline(const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId);
 
 		//! Only valid between BeginUpdate and EndUpdate
 		//! \param MipsToSkip Number of mips to skip compared from the full image.
 		//! If 0, all mip levels will be generated. If more levels than possible to discard are specified, 
 		//! the image will still contain a minimum number of mips specified at model compile time.
-		UE_API TManagedPtr<const FImage> GetImageInline(FInstance::FID InstanceID, const FImageId& ImageId, int32 MipsToSkip = 0);
+		UE_API TManagedPtr<const FImage> GetImageInline(const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip = 0);
 
         //! Only valid between BeginUpdate and EndUpdate
-		UE_API TManagedPtr<const FMesh> GetMeshInline(FInstance::FID InstanceID, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags);
+		UE_API TManagedPtr<const FMesh> GetMeshInline(const TSharedRef<FLiveInstance>& LiveInstance, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter = EMeshContentFlags::AllFlags);
 		
-		UE_API UE::Tasks::TTask<TManagedPtr<const FMaterial>> GetMaterial(UE::Tasks::FTask Prerequisite, FInstance::FID InstanceID, const FMaterialId& MaterialId);
+		UE_API UE::Tasks::TTask<TManagedPtr<const FMaterial>> GetMaterial(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FMaterialId& MaterialId);
 		
         //! Invalidate and free the last Instance data returned by a call to BeginUpdate with
         //! the same instance index. After a call to this method, that Instance cannot be used any
         //! more and its content is undefined.
         //! \param instance The index of the instance whose last data will be invalidated.
-        UE_API void EndUpdate(FInstance::FID InstanceID);
-
-        //! Completely destroy an instance. After a call to this method the given instance cannot be
-        //! updated any more, and its resources may have been freed.
-        //! \param instance The id of the instance to destroy.
-        UE_API void ReleaseInstance(FInstance::FID InstanceID);
-
+        UE_API void EndUpdate(const TSharedRef<FLiveInstance>& LiveInstance, bool bClearRoms);
+		
 		//! Calculate the relevancy of every parameter. Some parameters may be unused depending on
 		//! the values of other parameters. This is useful to hide irrelevant parameters in
 		//! dynamic user interfaces.
-        UE_API void GetParameterRelevancy(FInstance::FID InstanceID,
+        UE_API void GetParameterRelevancy(const TSharedRef<FLiveInstance>& LiveInstance,
         	const TSharedPtr<const FParameters>& FParameters,
 			TArray<uint32>& OutRelevantParameters);
 
@@ -2163,9 +2134,6 @@ namespace UE::Mutable::Private
         //! Data streaming interface, if any.
 		TSharedPtr<FModelReader> StreamInterface;
     	
-		/** Counter used to generate unique IDs for every new instance created in the system. */
-        FInstance::FID LastInstanceID = 0;
-
 		/** This flag is turned on when a streaming error or similar happens. Results are not usable.
 		* This should only happen in-editor.
 		*/
@@ -2176,10 +2144,7 @@ namespace UE::Mutable::Private
 
 		FWorkingMemoryManager WorkingMemoryManager;
 
-		/** The pointer returned by this function is only valid for the duration of the current mutable operation. */
-		inline FLiveInstance* FindLiveInstance(FInstance::FID);
-
-        bool CheckUpdatedParameters( const FLiveInstance*, const TSharedPtr<const FParameters>&, uint64& OutUpdatedParameters );
+		bool CheckUpdatedParameters(const TSharedRef<FLiveInstance>& LiveInstance, const TSharedPtr<const FParameters>&, uint64& OutUpdatedParameters );
 		
 		void RunCode(
 			const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,

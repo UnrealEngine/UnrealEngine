@@ -116,28 +116,6 @@ namespace UE::Mutable::Private
 	}
 
 	
-	void FSystem::ClearWorkingMemory()
-    {
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-
-		// rom caches
-		for (FWorkingMemoryManager::FModelCacheEntry& ModelCache : WorkingMemoryManager.CachePerModel)
-		{
-			if (const TSharedPtr<const FModel> CacheModel = ModelCache.Model.Pin())
-			{
-				const FProgram& Program = CacheModel->Program;
-
-				for (int32 RomIndex = 0; RomIndex < Program.Roms.Num(); ++RomIndex)
-				{
-					Program.UnloadRom(RomIndex);
-				}
-			}
-		}
-    	
-		UpdateStats();
-	}
-
-
 	void FSystem::SetImagePixelConversionOverride(const FImageOperator::FImagePixelFormatFunc& FormatFunc)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
@@ -146,42 +124,35 @@ namespace UE::Mutable::Private
 	}
 
    
-    FInstance::FID FSystem::NewInstance( const TSharedPtr<const FModel>& InModel,
+    TSharedRef<FLiveInstance> FSystem::NewInstance( const TSharedPtr<const FModel>& InModel,
     	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
     	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(NewInstance);
 
-		FLiveInstance InstanceData;
-		InstanceData.InstanceID = ++LastInstanceID;
-		InstanceData.Instance = nullptr;
-		InstanceData.Model = InModel;
-		InstanceData.State = -1;
-		InstanceData.Cache = MakeShared<FProgramCache>();
-    	InstanceData.ExternalResourceProvider = ExternalResourceProvider;
-    	InstanceData.PassthroughObjectLoader = PassthroughObjectLoader;
-		WorkingMemoryManager.LiveInstances.Add(InstanceData);
-
-		TRACE_COUNTER_SET(MutableRuntime_LiveInstances, WorkingMemoryManager.LiveInstances.Num());
-
-		return InstanceData.InstanceID;
+    	UE_LOG(LogMutableCore, Verbose, TEXT("Creating Mutable instance"));
+    	
+		TSharedRef<FLiveInstance> InstanceData = MakeShared<FLiveInstance>();
+		InstanceData->Instance = nullptr;
+		InstanceData->Model = InModel;
+		InstanceData->State = -1;
+		InstanceData->Cache = MakeShared<FProgramCache>();
+    	InstanceData->ExternalResourceProvider = ExternalResourceProvider;
+    	InstanceData->PassthroughObjectLoader = PassthroughObjectLoader;
+    	
+    	WorkingMemoryManager.LiveInstances.Add(InstanceData.ToWeakPtr());
+    	WorkingMemoryManager.LiveInstances.RemoveAllSwap([](const TWeakPtr<FLiveInstance>& Instance)
+		{
+    		return !Instance.IsValid();
+		});
+    	
+		return InstanceData;
 	}
+	
 
-
-    void FSystem::ReuseInstance(FInstance::FID InstanceId,
-    	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
-    	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader)
-    {
-    	FLiveInstance* LiveInstance = FindLiveInstance(InstanceId);
-    	check(LiveInstance);
-
-    	LiveInstance->ExternalResourceProvider = ExternalResourceProvider;
-    	LiveInstance->PassthroughObjectLoader = PassthroughObjectLoader;
-    }
-
-   
-    TManagedPtr<const FInstance> FSystem::BeginUpdate_GameThread(FInstance::FID InInstanceID,
+    //---------------------------------------------------------------------------------------------
+    TManagedPtr<const FInstance> FSystem::BeginUpdate_GameThread(const TSharedRef<FLiveInstance>& LiveInstance,
                                      const TSharedPtr<const FParameters>& InParams,
                                      const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
 									 const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
@@ -193,8 +164,6 @@ namespace UE::Mutable::Private
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(BeginUpdate_GameThread);
 
-    	FLiveInstance* LiveInstance = FindLiveInstance(InInstanceID);
-    	check(LiveInstance);
 		check(InParams);
 
     	FScheduledOpInline Root(LiveInstance->Model->Program.States[InStateIndex].Root, 0, 0, true);
@@ -221,7 +190,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-    TManagedPtr<const FInstance> FSystem::BeginUpdate_MutableThread(FInstance::FID InInstanceID,
+    TManagedPtr<const FInstance> FSystem::BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance,
 		const TSharedPtr<const FParameters>& InParams,
 		const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
 		const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
@@ -239,14 +208,7 @@ namespace UE::Mutable::Private
 			UE_LOG(LogMutableCore, Error, TEXT("Invalid parameters in mutable update."));
 			return nullptr;
 		}
-
-		FLiveInstance* LiveInstance = FindLiveInstance(InInstanceID);
-		if (!LiveInstance)
-		{
-			UE_LOG(LogMutableCore, Error, TEXT("Invalid instance id in mutable update."));
-			return nullptr;
-		}
-
+    	
 		WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
     	WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
@@ -330,7 +292,7 @@ namespace UE::Mutable::Private
     }
 	
 
-	TManagedPtr<const FImage> FSystem::GetImageInline(FInstance::FID instanceID, const FImageId& ImageId, int32 MipsToSkip)
+	TManagedPtr<const FImage> FSystem::GetImageInline(const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImage);
@@ -341,8 +303,6 @@ namespace UE::Mutable::Private
     	}
     	
 		// Find the live instance
-		FLiveInstance* LiveInstance = FindLiveInstance(instanceID);
-		check(LiveInstance);
 		WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
 		WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
@@ -360,7 +320,7 @@ namespace UE::Mutable::Private
 		return Result;
 	}
 
-	UE::Tasks::TTask<TManagedPtr<const FImage>> FSystem::GetImage(UE::Tasks::FTask Prerequisite, FInstance::FID instanceID, const FImageId& ImageId, int32 MipsToSkip)
+	UE::Tasks::TTask<TManagedPtr<const FImage>> FSystem::GetImage(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImage);
@@ -378,11 +338,7 @@ namespace UE::Mutable::Private
     	}
 
     	OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
-
-		// Find the live instance
-		FLiveInstance* LiveInstance = FindLiveInstance(instanceID);
-		check(LiveInstance);
-
+    	
     	EOpType OpType = LiveInstance->Model->Program.GetOpType(RootAddress);
     	if (GetOpDataType(OpType) != EDataType::Image)
     	{
@@ -463,7 +419,8 @@ namespace UE::Mutable::Private
 		TEXT("If different than 0, clear the image desc cache at every image."),
 		ECVF_Scalability);
 
-	FExtendedImageDesc FSystem::GetImageDescInline(FInstance::FID instanceID, const FImageId& ImageId)
+	
+	FExtendedImageDesc FSystem::GetImageDescInline(const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImageDesc);
@@ -476,8 +433,6 @@ namespace UE::Mutable::Private
 		FExtendedImageDesc Result;
 
 		// Find the live instance
-		FLiveInstance* LiveInstance = FindLiveInstance(instanceID);
-		check(LiveInstance);
 		WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
 		WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
@@ -528,7 +483,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	UE::Tasks::TTask<FExtendedImageDesc> FSystem::GetImageDesc(UE::Tasks::FTask Prerequisite, FInstance::FID InstanceID, const FImageId& ImageId)
+	UE::Tasks::TTask<FExtendedImageDesc> FSystem::GetImageDesc(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetImageDesc);
@@ -547,9 +502,6 @@ namespace UE::Mutable::Private
 		
 		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
 		
-		FLiveInstance* LiveInstance = FindLiveInstance(InstanceID);
-		check(LiveInstance);
-
 		EOpType OpType = LiveInstance->Model->Program.GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Image)
 		{
@@ -623,7 +575,7 @@ namespace UE::Mutable::Private
 	}	
 
 	
-    TManagedPtr<const FMesh> FSystem::GetMeshInline(FInstance::FID instanceID, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter)
+    TManagedPtr<const FMesh> FSystem::GetMeshInline(const TSharedRef<FLiveInstance>& LiveInstance, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetMesh);
@@ -633,9 +585,6 @@ namespace UE::Mutable::Private
 			return MakeManaged<FMesh>();
 		}
 
-		// Find the live instance
-		FLiveInstance* LiveInstance = FindLiveInstance(instanceID);
-		check(LiveInstance);
 		WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
 		WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
@@ -660,7 +609,7 @@ namespace UE::Mutable::Private
 	}
 	
 
-    UE::Tasks::TTask<TManagedPtr<const FMesh>> FSystem::GetMesh(UE::Tasks::FTask Prerequisite, FInstance::FID instanceID, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter)
+    UE::Tasks::TTask<TManagedPtr<const FMesh>> FSystem::GetMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FMeshId& MeshId, EMeshContentFlags MeshContentFilter)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetMesh);
@@ -679,10 +628,6 @@ namespace UE::Mutable::Private
 
 		OP::ADDRESS RootAddress = MeshId.GetKey()->Address;
 
-		// Find the live instance
-		FLiveInstance* LiveInstance = FindLiveInstance(instanceID);
-		check(LiveInstance);
-		
 		EOpType OpType = LiveInstance->Model->Program.GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Mesh)
 		{
@@ -752,7 +697,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	UE::Tasks::TTask<TManagedPtr<const FSkeletalMesh>> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, FInstance::FID InstanceID, const FSkeletalMeshId& SkeletalMeshId, EMeshContentFlags SkeletalMeshContentFilter)
+	UE::Tasks::TTask<TManagedPtr<const FSkeletalMesh>> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, EMeshContentFlags SkeletalMeshContentFilter)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetSkeletalMesh);
@@ -770,10 +715,6 @@ namespace UE::Mutable::Private
 		}
 
 		OP::ADDRESS RootAddress = SkeletalMeshId.GetKey()->Address;
-		
-		// Find the live instance
-		FLiveInstance* LiveInstance = FindLiveInstance(InstanceID);
-		check(LiveInstance);
 		
 		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->Program.GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::SkeletalMesh)
@@ -843,7 +784,7 @@ namespace UE::Mutable::Private
 	}
 
 	
-	UE::Tasks::TTask<TManagedPtr<const FMaterial>> FSystem::GetMaterial(UE::Tasks::FTask Prerequisite, FInstance::FID InstanceID, const FMaterialId& MaterialId)
+	UE::Tasks::TTask<TManagedPtr<const FMaterial>> FSystem::GetMaterial(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FMaterialId& MaterialId)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetMaterial);
@@ -862,10 +803,6 @@ namespace UE::Mutable::Private
 		
 		OP::ADDRESS RootAddress = MaterialId.GetKey()->Address;
 	
-		// Find the live instance
-		FLiveInstance* LiveInstance = FindLiveInstance(InstanceID);
-		check(LiveInstance);
-		
 		EOpType OpType = LiveInstance->Model->Program.GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::Material)
 		{
@@ -934,66 +871,54 @@ namespace UE::Mutable::Private
 	}
 	
 
-	void FSystem::EndUpdate(FInstance::FID instanceID)
+	void FSystem::EndUpdate(const TSharedRef<FLiveInstance>& LiveInstance, bool bClearRoms)
 	{
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(EndUpdate);
 
-		FLiveInstance* LiveInstance = FindLiveInstance(instanceID);
-		if (LiveInstance)
-		{
-			LiveInstance->Instance = nullptr;
+		LiveInstance->Instance = nullptr;
 
-			// Debug check to see if we managed the op-hit-counts correctly
-			LiveInstance->Cache->CheckHitCountsCleared();
+		// Debug check to see if we managed the op-hit-counts correctly
+		LiveInstance->Cache->CheckHitCountsCleared();
 
-			WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
-			WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
+		WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+		WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
-			// We don't want to clear the cache layer 1 because it contains data that can be useful for a 
-			// future update (same states, just runtime parameters changed).
-			//WorkingMemoryManager.ClearCacheLayer1();
+		// We don't want to clear the cache layer 1 because it contains data that can be useful for a 
+		// future update (same states, just runtime parameters changed).
+		//WorkingMemoryManager.ClearCacheLayer1();
 
-			// We need to clear the layer 0 cache, because it contains data that is only valid for the current 
-			// parameter values (unless it is data marked as state cache)
-			WorkingMemoryManager.ClearCacheLayer0();
+		// We need to clear the layer 0 cache, because it contains data that is only valid for the current 
+		// parameter values (unless it is data marked as state cache)
+		WorkingMemoryManager.ClearCacheLayer0();
 
-			WorkingMemoryManager.CurrentInstanceCache = nullptr;
-			WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
-		}
-
+		WorkingMemoryManager.CurrentInstanceCache = nullptr;
+		WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
+		
 		// Reduce the cache until it fits the limit.
 		WorkingMemoryManager.EnsureBudgetBelow(0);
 
+		if (bClearRoms)
+		{
+			for (FWorkingMemoryManager::FModelCacheEntry& ModelCache : WorkingMemoryManager.CachePerModel)
+			{
+				if (const TSharedPtr<const FModel> CacheModel = ModelCache.Model.Pin())
+				{
+					const FProgram& Program = CacheModel->Program;
+
+					for (int32 RomIndex = 0; RomIndex < Program.Roms.Num(); ++RomIndex)
+					{
+						Program.UnloadRom(RomIndex);
+					}
+				}
+			}	
+		}
+		
 		UpdateStats();
 	}
-
 	
-    void FSystem::ReleaseInstance( FInstance::FID instanceID )
-    {
-		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-		MUTABLE_CPUPROFILER_SCOPE(ReleaseInstance);
 
-		for (int32 Index = 0; Index < WorkingMemoryManager.LiveInstances.Num(); ++Index)
-		{
-			FLiveInstance& Instance = WorkingMemoryManager.LiveInstances[Index];
-			if (Instance.InstanceID == instanceID)
-			{
-				WorkingMemoryManager.LiveInstances.RemoveAtSwap(Index);
-				break;
-			}
-		}
-
- 		int32 Removed = WorkingMemoryManager.LiveInstances.RemoveAllSwap(
-			[instanceID](const FLiveInstance& Instance)
-			{
-				return (Instance.InstanceID == instanceID);
-			});
-
-		TRACE_COUNTER_SET(MutableRuntime_LiveInstances, WorkingMemoryManager.LiveInstances.Num());
-	}
-
-	
+    //---------------------------------------------------------------------------------------------
     class RelevantParameterVisitor : public UniqueDiscreteCoveredCodeVisitor<>
     {
     public:
@@ -1043,15 +968,13 @@ namespace UE::Mutable::Private
     };
 
 	
-    void FSystem::GetParameterRelevancy(FInstance::FID InstanceID,
+    void FSystem::GetParameterRelevancy(const TSharedRef<FLiveInstance>& LiveInstance,
     	const TSharedPtr<const FParameters>& FParameters,
         TArray<uint32>& OutRelevantParameters)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
 		// Find the live instance
-		FLiveInstance* LiveInstance = FindLiveInstance(InstanceID);
-		check(LiveInstance);
 		WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
 		WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 		
@@ -1062,20 +985,7 @@ namespace UE::Mutable::Private
     }
 
 	
-	inline FLiveInstance* FSystem::FindLiveInstance(FInstance::FID id)
-	{
-		for (int32 i = 0; i < WorkingMemoryManager.LiveInstances.Num(); ++i)
-		{
-			if (WorkingMemoryManager.LiveInstances[i].InstanceID == id)
-			{
-				return &WorkingMemoryManager.LiveInstances[i];
-			}
-		}
-		return nullptr;
-	}
-
-
-	bool FSystem::CheckUpdatedParameters( const FLiveInstance* LiveInstance,
+	bool FSystem::CheckUpdatedParameters(const TSharedRef<FLiveInstance>& LiveInstance,
                                  const TSharedPtr<const FParameters>& Params,
                                  uint64& UpdatedParameters)
     {
@@ -1439,38 +1349,44 @@ namespace UE::Mutable::Private
 
 
 	int32 FWorkingMemoryManager::GetRomBytes() const
-	{
-		int32 Result = 0;
+    {
+    	int32 Result = 0;
 
-		TArray<const FModel*> Models;
-		for (const FLiveInstance& Instance : LiveInstances)
-		{
-			Models.AddUnique(Instance.Model.Get());
-		}
+    	TArray<const FModel*> Models;
+    	for (const TWeakPtr<FLiveInstance>& WeakInstance : LiveInstances)
+    	{
+    		TSharedPtr<FLiveInstance> Instance = WeakInstance.Pin();
+    		if (!Instance)
+    		{
+    			continue;
+    		}
 
-		// Data stored per-model, but related to instance construction
-		for (const FModel* Model : Models)
-		{
-			// Count streamable and currently-loaded resources
-			const FProgram& Program = Model->Program;
-			for (const TPair<uint32,TManagedPtr<const FImage>>& ImageLOD : Program.ConstantImageLODsStreamed)
-			{
-				if (ImageLOD.Value)
-				{
-					Result += ImageLOD.Value->GetDataSize();
-				}
-			}
-			for (const TPair<uint32, TManagedPtr<const FMesh>>& Rom : Program.ConstantMeshesStreamed)
-			{
-				if (Rom.Value)
-				{
-					Result += Rom.Value->GetDataSize();
-				}
-			}
-		}
+    		Models.AddUnique(Instance->Model.Get());
+    	}
 
-		return Result;
-	}
+    	// Data stored per-model, but related to instance construction
+    	for (const FModel* Model : Models)
+    	{
+    		// Count streamable and currently-loaded resources
+    		const FProgram& Program = Model->Program;
+    		for (const TPair<uint32,TManagedPtr<const FImage>>& ImageLOD : Program.ConstantImageLODsStreamed)
+    		{
+    			if (ImageLOD.Value)
+    			{
+    				Result += ImageLOD.Value->GetDataSize();
+    			}
+    		}
+    		for (const TPair<uint32, TManagedPtr<const FMesh>>& Rom : Program.ConstantMeshesStreamed)
+    		{
+    			if (Rom.Value)
+    			{
+    				Result += Rom.Value->GetDataSize();
+    			}
+    		}
+    	}
+
+    	return Result;
+    }
 	
 
 	void FWorkingMemoryManager::LogWorkingMemory(const CodeRunner* CurrentRunner) const
@@ -1759,9 +1675,15 @@ namespace UE::Mutable::Private
 		{
 			MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow_FreeCached);	
 			// From other live instances first
-			for (const FLiveInstance& Instance : LiveInstances)
+			for (const TWeakPtr<FLiveInstance>& WeakInstance : LiveInstances)
 			{
-				if (Instance.Cache == CurrentInstanceCache)
+				TSharedPtr<FLiveInstance> Instance = WeakInstance.Pin();
+				if (!Instance)
+				{
+					continue;
+				}
+				
+				if (Instance->Cache == CurrentInstanceCache)
 				{
 					// Ignore the current live instance.
 					continue;
@@ -1770,7 +1692,7 @@ namespace UE::Mutable::Private
 				MUTABLE_CPUPROFILER_SCOPE(EnsureBudgetBelow_FreeCached_GatherAndRemove_Other);
 				// Gather all data in the cache for this instance
 
-				TryRemoveFromCache(*Instance.Cache);
+				TryRemoveFromCache(*Instance->Cache);
 
 				if (bFinished)
 				{

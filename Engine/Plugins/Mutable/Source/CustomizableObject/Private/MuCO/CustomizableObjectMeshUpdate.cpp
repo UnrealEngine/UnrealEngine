@@ -178,18 +178,13 @@ void FCustomizableObjectMeshStreamIn::DoCancelMeshUpdate(const FContext& Context
 
 namespace impl
 {
-	void Task_Mutable_UpdateMesh_End(const TSharedPtr<FMutableUpdateMeshContext> OperationData, TRefCountPtr<FCustomizableObjectMeshStreamIn>& Task, UE::Mutable::Private::FInstance::FID InstanceID)
+	void Task_Mutable_UpdateMesh_End(const TSharedPtr<FMutableUpdateMeshContext> OperationData, TRefCountPtr<FCustomizableObjectMeshStreamIn>& Task, const TSharedRef<UE::Mutable::Private::FLiveInstance>& LiveInstance)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_UpdateMesh_End);
 
 		// End update
-		OperationData->System->EndUpdate(InstanceID);
-		OperationData->System->ReleaseInstance(InstanceID);
-
-		if (UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd())
-		{
-			OperationData->System->ClearWorkingMemory();
-		}
+		const bool bClearRoms = UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd();
+		OperationData->System->EndUpdate(LiveInstance, bClearRoms);
 
 		OperationData->Event.Trigger();
 		
@@ -199,27 +194,27 @@ namespace impl
 	void Task_Mutable_UpdateMesh_Loop(
 		const TSharedPtr<FMutableUpdateMeshContext> OperationData,
 		TRefCountPtr<FCustomizableObjectMeshStreamIn>& Task,
-		UE::Mutable::Private::FInstance::FID InstanceID,
+		const TSharedRef<UE::Mutable::Private::FLiveInstance>& LiveInstance,
 		int32 LODIndex)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_UpdateMesh_Loop);
 
 		if (Task->IsCancelled() || LODIndex == OperationData->CurrentFirstLODIdx + OperationData->AssetLODBias)
 		{
-			Task_Mutable_UpdateMesh_End(OperationData, Task, InstanceID);
+			Task_Mutable_UpdateMesh_End(OperationData, Task, LiveInstance);
 			return;
 		}
 
 		const UE::Mutable::Private::FMeshId& MeshID = OperationData->MeshIDs[LODIndex];
 
 		constexpr UE::Mutable::Private::EMeshContentFlags MeshContentFilter = UE::Mutable::Private::EMeshContentFlags::AllFlags;
-		UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>> GetMeshTask = OperationData->System->GetMesh({}, InstanceID, MeshID, MeshContentFilter);
+		UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>> GetMeshTask = OperationData->System->GetMesh({}, LiveInstance, MeshID, MeshContentFilter);
 
 		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("Task_MutableGetMeshes_GetMesh_Post"), [=]() mutable
 			{
 				OperationData->Meshes[LODIndex] = GetMeshTask.GetResult();
 
-				Task_Mutable_UpdateMesh_Loop(OperationData, Task, InstanceID, LODIndex + 1);
+				Task_Mutable_UpdateMesh_Loop(OperationData, Task, LiveInstance, LODIndex + 1);
 			},
 			GetMeshTask,
 			LowLevelTasks::ETaskPriority::Inherit));
@@ -250,14 +245,13 @@ namespace impl
 #endif
 
 		// For now, we are forcing the recreation of mutable-side instances with every update.
-		UE::Mutable::Private::FInstance::FID InstanceID = System->NewInstance(Model, OperationData->ExternalResourceProvider, nullptr);
-		UE_LOG(LogMutable, Verbose, TEXT("Creating Mutable instance with id [%d] for a mesh update"), InstanceID);
+		TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance = System->NewInstance(Model, OperationData->ExternalResourceProvider, nullptr);
 
 		// LOD mask, set to all ones to build all LODs
 		const uint32 LODMask = 0xFFFFFFFF;
 
 		// Main instance generation step
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = System->BeginUpdate_MutableThread(InstanceID,
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = System->BeginUpdate_MutableThread(LiveInstance,
 			OperationData->Parameters,
 			OperationData->MeshIdRegistry,
 			OperationData->ImageIdRegistry,
@@ -268,7 +262,7 @@ namespace impl
 		
 		check(Instance);
 
-		Task_Mutable_UpdateMesh_Loop(OperationData, Task, InstanceID, OperationData->PendingFirstLODIdx + OperationData->AssetLODBias);
+		Task_Mutable_UpdateMesh_Loop(OperationData, Task, LiveInstance, OperationData->PendingFirstLODIdx + OperationData->AssetLODBias);
 	}
 	
 } // namespace

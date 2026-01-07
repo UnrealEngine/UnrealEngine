@@ -243,7 +243,6 @@ private:
 	UE_API int32 TickInternal(bool bBlocking);
 	
 	UE_API void DiscardInstances();
-	UE_API void ReleaseInstanceIDs();
 
 public:
 	/** Return true if the instance is being updated. */

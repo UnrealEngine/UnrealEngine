@@ -377,9 +377,6 @@ void UCustomizableObjectInstance::PostInitProperties()
 
 void UCustomizableObjectInstance::BeginDestroy()
 {
-	// Release the Live Instance ID if there it hadn't been released before
-	DestroyLiveUpdateInstance();
-
 	if (PrivateData)
 	{
 #if WITH_EDITOR
@@ -394,17 +391,7 @@ void UCustomizableObjectInstance::BeginDestroy()
 
 void UCustomizableObjectInstance::DestroyLiveUpdateInstance()
 {
-	if (PrivateData && PrivateData->LiveUpdateModeInstanceID)
-	{
-		// If UCustomizableObjectSystemPrivate::SSystem is nullptr it means it has already been destroyed, no point in registering an instanceID release
-		// since the Mutable system has already been destroyed. Just checking UCustomizableObjectSystem::GetInstance() will try to recreate the system when
-		// everything is shutting down, so it's better to check UCustomizableObjectSystemPrivate::SSystem first here
-		if (UCustomizableObjectSystemPrivate::SSystem && UCustomizableObjectSystem::GetInstance() && UCustomizableObjectSystem::GetInstance()->GetPrivate())
-		{
-			UCustomizableObjectSystem::GetInstance()->GetPrivate()->InitInstanceIDRelease(PrivateData->LiveUpdateModeInstanceID);
-			PrivateData->LiveUpdateModeInstanceID = 0;
-		}
-	}
+	GetPrivate()->LiveInstance.Reset();
 }
 
 

@@ -27,6 +27,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuR/Parameters.h"
+#include "MuR/System.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -140,13 +141,11 @@ static FAutoConsoleVariableRef CVarMutableEnableLODManagmentInEditor(
 	TEXT("true/false - If true, enables custom LODManagment in the editor. "),
 	ECVF_Default);
 
-
 TAutoConsoleVariable<bool> CVarMutableLogObjectMemoryOnUpdate(
 	TEXT("mutable.LogObjectMemoryOnUpdate"),
 	false,
 	TEXT("Log the memory used for a CO on every update."),
 	ECVF_Scalability);
-
 #endif
 
 TAutoConsoleVariable<bool> CVarEnableReleaseMeshResources(
@@ -668,7 +667,7 @@ uint32 FPendingInstanceUpdateKeyFuncs::GetKeyHash(const TWeakObjectPtr<const UCu
 
 int32 FMutablePendingInstanceWork::Num() const
 {
-	return PendingInstanceUpdates.Num() + PendingInstanceDiscards.Num() + PendingIDsToRelease.Num();
+	return PendingInstanceUpdates.Num() + PendingInstanceDiscards.Num();
 }
 
 
@@ -742,12 +741,6 @@ void FMutablePendingInstanceWork::AddDiscard(const FMutablePendingInstanceDiscar
 	}
 
 	PendingInstanceDiscards.Add(TaskToEnqueue);
-}
-
-
-void FMutablePendingInstanceWork::AddIDRelease(UE::Mutable::Private::FInstance::FID IDToRelease)
-{
-	PendingIDsToRelease.Add(IDToRelease);
 }
 
 
@@ -1667,14 +1660,6 @@ void UCustomizableObjectSystemPrivate::InitDiscardResourcesSkeletalMesh(UCustomi
 }
 
 
-void UCustomizableObjectSystemPrivate::InitInstanceIDRelease(UE::Mutable::Private::FInstance::FID IDToRelease)
-{
-	check(IsInGameThread());
-
-	MutablePendingInstanceWork.AddIDRelease(IDToRelease);
-}
-
-
 bool UCustomizableObjectSystem::IsReplaceDiscardedWithReferenceMeshEnabled() const
 {
 	if (Private)
@@ -1881,7 +1866,6 @@ namespace impl
 		MUTABLE_CPUPROFILER_SCOPE(Subtask_Mutable_UpdateParameterRelevancy)
 
 		check(OperationData->Parameters);
-		check(OperationData->InstanceID != 0);
 		
 		// This must run in the mutable thread.
 		check(UCustomizableObjectSystem::GetInstance() != nullptr);
@@ -1890,7 +1874,7 @@ namespace impl
 		// Update the parameter relevancy.
 		{
 			MUTABLE_CPUPROFILER_SCOPE(ParameterRelevancy)
-			OperationData->MutableSystem->GetParameterRelevancy(OperationData->InstanceID, OperationData->Parameters, OperationData->RelevantParameters);
+			OperationData->MutableSystem->GetParameterRelevancy(OperationData->LiveInstance.ToSharedRef(), OperationData->Parameters, OperationData->RelevantParameters);
 		}
 
 		OperationData->TaskGetMeshesTime = FPlatformTime::Seconds() - OperationData->TaskGetMeshesTimeStart;
@@ -2246,7 +2230,7 @@ namespace impl
 		{
 			TSharedRef<FInstanceUpdateData::FMaterial> Material = Context->InstanceUpdateData.Materials[MaterialIndex];
 			
-			UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>> GetMaterialTask = Context->MutableSystem->GetMaterial(LastTask, Context->InstanceID, Material->MaterialId);
+			UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>> GetMaterialTask = Context->MutableSystem->GetMaterial(LastTask, Context->LiveInstance.ToSharedRef(), Material->MaterialId);
 			UE::Tasks::AddNested(GetMaterialTask);
 			LastTask = GetMaterialTask;
 			
@@ -2325,7 +2309,7 @@ namespace impl
 			OperationData->MutableSystem->SetImagePixelConversionOverride( OperationData->PixelFormatOverride );
 		}
 		
-		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = OperationData->MutableSystem->BeginUpdate_MutableThread(OperationData->InstanceID,
+		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = OperationData->MutableSystem->BeginUpdate_MutableThread(OperationData->LiveInstance.ToSharedRef(),
 			OperationData->Parameters,
 			OperationData->MeshIdRegistry,
 			OperationData->ImageIdRegistry,
@@ -2360,7 +2344,7 @@ namespace impl
 
 			Component->SkeletalMeshId = Instance->GetSkeletalMeshId(InstanceComponentIndex);
 
-			UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh>> GetSkeletalMeshTask = OperationData->MutableSystem->GetSkeletalMesh(LastTask, OperationData->InstanceID, Component->SkeletalMeshId, UE::Mutable::Private::EMeshContentFlags::AllFlags);
+			UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FSkeletalMesh>> GetSkeletalMeshTask = OperationData->MutableSystem->GetSkeletalMesh(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->SkeletalMeshId, UE::Mutable::Private::EMeshContentFlags::AllFlags);
 			UE::Tasks::AddNested(GetSkeletalMeshTask);
 			LastTask = GetSkeletalMeshTask;
 			
@@ -2432,7 +2416,7 @@ namespace impl
 					}
 				}
 				
-				UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>> GetMeshTask = OperationData->MutableSystem->GetMesh(LastTask, OperationData->InstanceID, LOD->MeshId, MeshContentFilter);
+				UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>> GetMeshTask = OperationData->MutableSystem->GetMesh(LastTask, OperationData->LiveInstance.ToSharedRef(), LOD->MeshId, MeshContentFilter);
 				UE::Tasks::AddNested(GetMeshTask);
 				LastTask = GetMeshTask;
 				
@@ -2466,7 +2450,7 @@ namespace impl
 				continue;
 			}
 
-			UE::Tasks::TTask<UE::Mutable::Private::FExtendedImageDesc> GetImageDescTask = OperationData->MutableSystem->GetImageDesc(LastTask, OperationData->InstanceID, Image->ImageID);
+			UE::Tasks::TTask<UE::Mutable::Private::FExtendedImageDesc> GetImageDescTask = OperationData->MutableSystem->GetImageDesc(LastTask, OperationData->LiveInstance.ToSharedRef(), Image->ImageID);
 			UE::Tasks::AddNested(GetImageDescTask);
 			LastTask = GetImageDescTask;
 			
@@ -2518,7 +2502,7 @@ namespace impl
 
 			if (Image->bIsPassThrough)
 			{
-				UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>> GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->InstanceID, Image->ImageID, 0);
+				UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>> GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->LiveInstance.ToSharedRef(), Image->ImageID, 0);
 				UE::Tasks::AddNested(GetImageTask);
 				LastTask = GetImageTask;
 					
@@ -2558,7 +2542,7 @@ namespace impl
 				const int32 MipSizeX = FMath::Max(Image->FullImageSizeX >> MipsToSkip, 1);
 				const int32 MipSizeY = FMath::Max(Image->FullImageSizeY >> MipsToSkip, 1);
 
-				UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>> GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->InstanceID, Image->ImageID, Image->BaseMip + MipsToSkip);
+				UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>> GetImageTask = OperationData->MutableSystem->GetImage(LastTask, OperationData->LiveInstance.ToSharedRef(), Image->ImageID, Image->BaseMip + MipsToSkip);
 				UE::Tasks::AddNested(GetImageTask);
 				LastTask = GetImageTask;
 
@@ -2648,47 +2632,18 @@ namespace impl
 	
 
 	// This runs in a worker thread.
-	void Task_Mutable_ReleaseInstance(UE::Mutable::Private::FInstance::FID InstanceID, TSharedPtr<UE::Mutable::Private::FSystem> MutableSystem, bool bLiveUpdateMode)
+	void Task_Mutable_EndUpdate(TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance, TSharedPtr<UE::Mutable::Private::FSystem> MutableSystem, bool bLiveUpdateMode)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_ReleaseInstance)
 
 		check(MutableSystem);
 
-		if (InstanceID > 0)
-		{
-			MutableSystem->EndUpdate(InstanceID);
-
-			if (!bLiveUpdateMode)
-			{
-				MutableSystem->ReleaseInstance(InstanceID);
-			}
-		}
-
+		const bool bClearRoms = UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd();
+		MutableSystem->EndUpdate(LiveInstance, bClearRoms);
+		
 		MutableSystem->SetImagePixelConversionOverride(nullptr);
 
-		if (UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd())
-		{
-			MutableSystem->ClearWorkingMemory();
-		}
-
 		UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(true, true);
-	}
-
-
-	// This runs in a worker thread.
-	void Task_Mutable_ReleaseInstanceID(const UE::Mutable::Private::FInstance::FID InstanceID, const TSharedPtr<UE::Mutable::Private::FSystem>& MutableSystem)
-	{
-		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_ReleaseInstanceID)
-
-		if (InstanceID > 0)
-		{
-			MutableSystem->ReleaseInstance(InstanceID);
-		}
-
-		if (UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd())
-		{
-			MutableSystem->ClearWorkingMemory();
-		}
 	}
 
 	
@@ -2815,14 +2770,16 @@ namespace impl
 		
 		// Next Task: Release Mutable. We need this regardless if we cancel or not
 		//-------------------------------------------------------------		
-		const  TSharedPtr<UE::Mutable::Private::FSystem> MutableSystem = CustomizableObjectSystemPrivate->MutableSystem;
+		const TSharedPtr<UE::Mutable::Private::FSystem> MutableSystem = CustomizableObjectSystemPrivate->MutableSystem;
 		CustomizableObjectSystemPrivate->LastUpdateMutableTask = CustomizableObjectSystemPrivate->MutableTaskGraph.AddMutableThreadTask(
-			TEXT("Task_Mutable_ReleaseInstance"),
-			[InstanceID = OperationData->InstanceID, MutableSystem, bLiveUpdateMode = static_cast<bool>(OperationData->bLiveUpdateMode)]()
+			TEXT("Task_Mutable_EndUpdate"),
+			[LiveInstance = OperationData->LiveInstance, MutableSystem, bLiveUpdateMode = static_cast<bool>(OperationData->bLiveUpdateMode)]()
 			{
-				Task_Mutable_ReleaseInstance(InstanceID, MutableSystem, bLiveUpdateMode);
+				Task_Mutable_EndUpdate(LiveInstance.ToSharedRef(), MutableSystem, bLiveUpdateMode);
 			});
-
+		
+		// We no longer need it.
+		OperationData->LiveInstance.Reset();
 
 		// If they are still in this container it means they have not been used. No longer required. Free some memory now.
 		OperationData->ImageToPlatformDataMap.Empty();
@@ -2881,17 +2838,6 @@ namespace impl
 		}
 
 		UCustomizableInstancePrivate* ObjectInstancePrivateData = ObjectInstance->GetPrivate();
-
-		if (OperationData->bLiveUpdateMode)
-		{
-			check(OperationData->InstanceID != 0);
-
-			if (ObjectInstancePrivateData->LiveUpdateModeInstanceID == 0)
-			{
-				// From now this instance will reuse this InstanceID until it gets out of LiveUpdateMode
-				ObjectInstancePrivateData->LiveUpdateModeInstanceID = OperationData->InstanceID;
-			}
-		}
 		
 		// TODO: If this is the first code that runs after the CO program has finished AND if it's
 		// guaranteed that the next CO program hasn't started yet, we need to call ClearActiveObject
@@ -2966,30 +2912,6 @@ namespace impl
 			},
 			false,
 			{ Game_LoadUnrealAssets, Mutable_PrepareTextures });
-	}
-
-
-	/** Enqueue the release ID operation in the Mutable queue */
-	void Task_Game_ReleaseInstanceID(const UE::Mutable::Private::FInstance::FID IDToRelease)
-	{
-		MUTABLE_CPUPROFILER_SCOPE(Task_Game_ReleaseInstanceID)
-
-		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
-		UCustomizableObjectSystemPrivate* SystemPrivate = System->GetPrivate();
-
-		const TSharedPtr<UE::Mutable::Private::FSystem> MutableSystem = SystemPrivate->MutableSystem;
-
-		// Task: Release Instance ID
-		//-------------------------------------------------------------
-		{
-			// Task inputs
-			SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
-				TEXT("Task_Mutable_ReleaseInstanceID"),
-				[IDToRelease, MutableSystem]()
-				{
-					impl::Task_Mutable_ReleaseInstanceID(IDToRelease, MutableSystem);
-				});
-		}
 	}
 	
 	
@@ -3126,30 +3048,9 @@ namespace impl
 	
 		Operation->MipsToSkip = !Operation->bNeverStream ? 255 : 0; // // 0 means generate all mips. 255 means skip all possible mips until only UTexture::GetStaticMinTextureResidentMipCount() are left
 		
-		Operation->bLiveUpdateMode = false;
-
-		if (SystemPrivate->EnableMutableLiveUpdate)
-		{
-			Operation->bLiveUpdateMode = StateData ? StateData->bLiveUpdateMode : false;
-		}
-		
-		if (Operation->bLiveUpdateMode && (!Operation->bNeverStream || Operation->MipsToSkip > 0))
-		{
-			UE_LOG(LogMutable, Warning, TEXT("Instance LiveUpdateMode does not yet support progressive streaming of Mutable textures. Disabling LiveUpdateMode for this update."));
-			Operation->bLiveUpdateMode = false;
-		}
-		
 		Operation->bUseCaches = Operation->bKeepOwnershipOfGeneratedResources && !Operation->bBake && !FLogBenchmarkUtil::IsBenchmarkingReportingEnabled();
 		Operation->bUseMeshCache = Operation->bUseCaches && Object->bEnableMeshCache && !Operation->bLiveUpdateMode && CVarEnableMeshCache.GetValueOnAnyThread(true);
 		Operation->bUseResueTextureCache = Operation->bUseCaches && Operation->bNeverStream && CVarEnableMutableReuseInstanceTextures.GetValueOnGameThread();
-		
-		if (!Operation->bLiveUpdateMode && InstancePrivate->LiveUpdateModeInstanceID != 0)
-		{
-			// The instance was in live update mode last update, but now it's not. So the Id and resources have to be released.
-			// Enqueue a new mutable task to release them
-			Task_Game_ReleaseInstanceID(InstancePrivate->LiveUpdateModeInstanceID);
-			InstancePrivate->LiveUpdateModeInstanceID = 0;
-		}
 		
 		Operation->Model = ObjectPrivate->GetModel().ToSharedRef();
 		Operation->MeshIdRegistry = ObjectPrivate->MeshIdRegistry;
@@ -3199,8 +3100,6 @@ namespace impl
 		
 		// Task: Mutable Update and GetMesh
 		//-------------------------------------------------------------
-		Operation->InstanceID = Operation->bLiveUpdateMode ? InstancePrivate->LiveUpdateModeInstanceID : 0;
-		
 		Operation->bStreamMeshLODs = IsStreamingEnabled(*Object, State);
 
 #if WITH_EDITOR
@@ -3281,30 +3180,27 @@ namespace impl
 			Operation->ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>(BoneNames);
 			Operation->PassthroughObjectLoader = MakeShared<UE::Mutable::Private::FPassthroughObjectLoader>();
 
-			if (Operation->bLiveUpdateMode)
+			Operation->bLiveUpdateMode = SystemPrivate->EnableMutableLiveUpdate && (StateData ? StateData->bLiveUpdateMode : false);
+		
+			if (Operation->bLiveUpdateMode && (!Operation->bNeverStream || Operation->MipsToSkip > 0))
 			{
-				if (Operation->InstanceID == 0)
-				{
-					// It's the first update since the instance was put in LiveUpdate Mode, this ID will be reused from now on
-					Operation->InstanceID = MutableSystem->NewInstance(Operation->Model, Operation->ExternalResourceProvider, Operation->PassthroughObjectLoader);
-					UE_LOG(LogMutable, Verbose, TEXT("Creating Mutable instance with id [%d] for reuse "), Operation->InstanceID);
-				}
-				else
-				{
-					// The instance was already in LiveUpdate Mode, the ID is reused
-					MutableSystem->ReuseInstance(Operation->InstanceID, Operation->ExternalResourceProvider, Operation->PassthroughObjectLoader);
-					UE_LOG(LogMutable, Verbose, TEXT("Reusing Mutable instance with id [%d] "), Operation->InstanceID);
-				}
-			}
-			else
-			{
-				// In non-LiveUpdate mode, we are forcing the recreation of mutable-side instances with every update.
-				check(Operation->InstanceID == 0);
-				Operation->InstanceID = MutableSystem->NewInstance(Operation->Model, Operation->ExternalResourceProvider, Operation->PassthroughObjectLoader);
-				UE_LOG(LogMutable, Verbose, TEXT("Creating Mutable instance with id [%d] "), Operation->InstanceID);
+				UE_LOG(LogMutable, Warning, TEXT("Instance LiveUpdateMode does not yet support progressive streaming of Mutable textures. Disabling LiveUpdateMode for this update."));
+				Operation->bLiveUpdateMode = false;
 			}
 			
-			Operation->MutableInstance = MutableSystem->BeginUpdate_GameThread(Operation->InstanceID,
+			Operation->LiveInstance = Operation->bLiveUpdateMode ? Instance->GetPrivate()->LiveInstance : nullptr;
+			
+			if (!Operation->LiveInstance)
+			{
+				Operation->LiveInstance = MutableSystem->NewInstance(Operation->Model, Operation->ExternalResourceProvider, Operation->PassthroughObjectLoader);
+			}
+
+			Instance->GetPrivate()->LiveInstance = Operation->bLiveUpdateMode ? Operation->LiveInstance : nullptr;
+			
+			Operation->LiveInstance->ExternalResourceProvider = Operation->ExternalResourceProvider;
+			Operation->LiveInstance->PassthroughObjectLoader = Operation->PassthroughObjectLoader;
+			
+			Operation->MutableInstance = MutableSystem->BeginUpdate_GameThread(Operation->LiveInstance.ToSharedRef(),
 				Operation->Parameters,
 				Operation->MeshIdRegistry,
 				Operation->ImageIdRegistry,
@@ -3788,7 +3684,6 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 
 		// Free memory before starting the new update
 		DiscardInstances();
-		ReleaseInstanceIDs();
 	}
 	
 	const int32 RemainingTasks = Private->MutableTaskGraph.Tick();
@@ -3906,30 +3801,6 @@ void UCustomizableObjectSystem::DiscardInstances()
 				NumInstancesDiscarded++;
 			}
 		}
-	}
-}
-
-
-TAutoConsoleVariable<int32> CVarMaxNumInstanceIDsToReleasePerTick(
-	TEXT("mutable.MaxNumInstanceIDsToReleasePerTick"),
-	30,
-	TEXT("The maximum number of stale instances IDs that will be released per tick by Mutable."),
-	ECVF_Scalability);
-
-
-void UCustomizableObjectSystem::ReleaseInstanceIDs()
-{
-	// Handle ID discards
-	int32 NumIDsReleased = 0;
-	const int32 IDReleaseLimitPerTick = CVarMaxNumInstanceIDsToReleasePerTick.GetValueOnGameThread();
-
-	for (auto Iterator = Private->MutablePendingInstanceWork.GetIDsToReleaseIterator();
-		Iterator && NumIDsReleased < IDReleaseLimitPerTick; ++Iterator)
-	{
-		impl::Task_Game_ReleaseInstanceID(*Iterator);
-
-		Iterator.RemoveCurrent();
-		NumIDsReleased++;
 	}
 }
 

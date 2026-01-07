@@ -431,7 +431,7 @@ public:
 	/** Copy parameters from the given Instance. */
 	CUSTOMIZABLEOBJECT_API void CopyParametersFromInstance(UCustomizableObjectInstance* Instance);
 
-	/** Immediately destroy the Mutable Core Live Update Instance attached to this (if exists). */
+	/** Destroy the Mutable Core Live Update Instance attached to this (if exists). */
 	CUSTOMIZABLEOBJECT_API void DestroyLiveUpdateInstance();
 	
 	/** Return true if the given parameter has any effect in the current object state, and considering the current values of the other parameters. */
