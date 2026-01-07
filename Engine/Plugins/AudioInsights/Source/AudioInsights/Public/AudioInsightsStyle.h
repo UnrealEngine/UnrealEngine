@@ -9,6 +9,7 @@
 #include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
 #include "Textures/SlateIcon.h"
+#include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
@@ -164,6 +165,9 @@ namespace UE::Audio::Insights
 
 			return *DefaultBrush;
 		}
+
+		TSharedRef<SBox> CreateButtonContentWidget(const FName& IconName = FName(), const FText& Label = FText::GetEmpty(), const FName& TextStyle = TEXT("ButtonText"), const float HeightOverride = 16.0f) const;
+		TSharedRef<SBox> CreateToggleButtonContent(const FName& IconName, const FName& TextStyle, TFunction<FSlateColor()> ColorFunction, TFunction<FText()> TextFunction, const float HeightOverride = 16.0f) const;
 
 		FSlateStyle()
 			: FSlateStyleSet(GetStyleName())

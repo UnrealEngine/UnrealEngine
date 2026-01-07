@@ -136,87 +136,6 @@ namespace UE::Audio::Insights
 			}
 		};
 
-		TSharedRef<SBox> CreateButtonContentWidget(const FName& InIconName = FName(), const FText& InLabel = FText::GetEmpty(), const FName& InTextStyle = TEXT("ButtonText"))
-		{
-			TSharedRef<SHorizontalBox> ButtonContainerWidget = SNew(SHorizontalBox);
-
-			// Button icon (optional)
-			if (!InIconName.IsNone())
-			{
-				ButtonContainerWidget->AddSlot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-						SNew(SImage)
-							.ColorAndOpacity(FSlateColor::UseForeground())
-							.Image(FSlateStyle::Get().GetBrush(InIconName))
-					];
-			}
-
-			// Button text (optional)
-			if (!InLabel.IsEmpty())
-			{
-				const float LeftPadding = InIconName.IsNone() ? 0.0f : 4.0f;
-
-				ButtonContainerWidget->AddSlot()
-					.VAlign(VAlign_Center)
-					.Padding(LeftPadding, 0.0f, 0.0f, 0.0f)
-					.AutoWidth()
-					[
-						SNew(STextBlock)
-							.TextStyle(&FSlateStyle::Get().GetWidgetStyle<FTextBlockStyle>(InTextStyle))
-							.Justification(ETextJustify::Center)
-							.Text(InLabel)
-					];
-			}
-
-			return SNew(SBox)
-				.HeightOverride(16.0f)
-				[
-					ButtonContainerWidget
-				];
-		};
-
-		TSharedRef<SBox> CreateMuteSoloSelectedButtonContent(const FName& InIconName,
-			const FName& InTextStyle,
-			TFunction<FSlateColor()> InColorFunction,
-			TFunction<FText()> InTextFunction)
-		{
-			TSharedRef<SHorizontalBox> ButtonContainerWidget = SNew(SHorizontalBox);
-
-			if (!InIconName.IsNone())
-			{
-				ButtonContainerWidget->AddSlot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-						SNew(SImage)
-							.ColorAndOpacity_Lambda([InColorFunction]() { return InColorFunction(); })
-							.Image(FSlateStyle::Get().GetBrush(InIconName))
-					];
-			}
-
-			const float LeftPadding = InIconName.IsNone() ? 0.0f : 4.0f;
-
-			ButtonContainerWidget->AddSlot()
-				.VAlign(VAlign_Center)
-				.Padding(LeftPadding, 0.0f, 0.0f, 0.0f)
-				.AutoWidth()
-				[
-					SNew(STextBlock)
-						.TextStyle(&FSlateStyle::Get().GetWidgetStyle<FTextBlockStyle>(InTextStyle))
-						.Justification(ETextJustify::Center)
-						.Text_Lambda([InTextFunction]() { return InTextFunction(); })
-						.ColorAndOpacity_Lambda([InColorFunction]() { return InColorFunction(); })
-				];
-
-			return SNew(SBox)
-				.HeightOverride(16.0f)
-				[
-					ButtonContainerWidget
-				];
-		};
-
 		void RefreshInitExpandStateRecursive(FSoundDashboardEntry& SoundEntry)
 		{
 			SoundEntry.bHasSetInitExpansion = false;
@@ -907,7 +826,7 @@ namespace UE::Audio::Insights
 					return FReply::Handled();
 				})
 				[
-					CreateMuteSoloSelectedButtonContent("AudioInsights.Icon.SoundDashboard.Mute", "SmallButtonText", MuteColorFunc, MuteTextFunc)
+					FSlateStyle::Get().CreateToggleButtonContent("AudioInsights.Icon.SoundDashboard.Mute", "SmallButtonText", MuteColorFunc, MuteTextFunc)
 				]
 			]
 			// Solo button
@@ -936,7 +855,7 @@ namespace UE::Audio::Insights
 					return FReply::Handled();
 				})
 				[
-					CreateMuteSoloSelectedButtonContent("AudioInsights.Icon.SoundDashboard.Solo", "SmallButtonText", SoloColorFunc, SoloTextFunc)
+					FSlateStyle::Get().CreateToggleButtonContent("AudioInsights.Icon.SoundDashboard.Solo", "SmallButtonText", SoloColorFunc, SoloTextFunc)
 				]
 			]
 			// Clear Mutes/Solos button
@@ -956,7 +875,7 @@ namespace UE::Audio::Insights
 					return FReply::Handled();
 				})
 				[
-					CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearMutesAndSolosButtonText", "Clear All Mutes/Solos"), "SmallButtonText")
+					FSlateStyle::Get().FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearMutesAndSolosButtonText", "Clear All Mutes/Solos"), "SmallButtonText")
 				]
 			];
 	}
@@ -3016,7 +2935,7 @@ namespace UE::Audio::Insights
 					return FReply::Handled();
 				})
 				[
-					CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Plots", LOCTEXT("SoundDashboard_PlotsButtonText", "Plot Selected"), "SmallButtonText")
+					FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Plots", LOCTEXT("SoundDashboard_PlotsButtonText", "Plot Selected"), "SmallButtonText")
 				]
 			]
 			// Clear All Plots button
@@ -3037,7 +2956,7 @@ namespace UE::Audio::Insights
 					return FReply::Handled();
 				})
 				[
-					CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearAllPlotsButtonText", "Clear All Plots"), "SmallButtonText")
+					FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Reset", LOCTEXT("SoundsDashboard_ClearAllPlotsButtonText", "Clear All Plots"), "SmallButtonText")
 				]
 			];
 	}
