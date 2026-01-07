@@ -647,6 +647,8 @@ public:
 
 	static LOCALFILENETWORKREPLAYSTREAMING_API FOnLocalFileReplayFinishedWriting OnReplayFinishedWriting;
 
+	TFunction<void(TFunction<void()> Complete)> PostHeaderDownloaded = [](TFunction<void()> Complete) { Complete(); };
+
 protected:
 
 	LOCALFILENETWORKREPLAYSTREAMING_API void DeleteFinishedStream_Internal(const FString& StreamName, const int32 UserIndex, const FDeleteFinishedStreamCallback& Delegate);

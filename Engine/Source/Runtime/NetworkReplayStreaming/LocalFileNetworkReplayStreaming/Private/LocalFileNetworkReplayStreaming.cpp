@@ -11,6 +11,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "Online/CoreOnline.h"
+#include "ReplayHelper.h"
 #include "Serialization/ArchiveCountMem.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Misc/ConfigCacheIni.h"
@@ -853,16 +854,28 @@ void FLocalFileNetworkReplayStreamer::StartStreaming(const FStartStreamingParame
 					else
 					{
 						DownloadHeader(FDownloadHeaderCallback());
-
-						AddDelegateFileRequestToQueue<FStartStreamingCallback, FStartStreamingResult>(EQueuedLocalFileRequestType::StartPlayback, Delegate,
-							[this](TLocalFileRequestCommonData<FStartStreamingResult>& PlaybackRequestData)
+						AddDelegateFileRequestToQueue<FStartStreamingCallback, FStartStreamingResult>(EQueuedLocalFileRequestType::StartPlayback, FStartStreamingCallback(),
+							[this, Delegate](TLocalFileRequestCommonData<FStartStreamingResult>& PlaybackRequestData)
 							{
-								PlaybackRequestData.DelegateResult.bRecording = false;	
+								PostHeaderDownloaded([this, Delegate]()
+									{
+										if (StreamerState == EReplayStreamerState::Idle || bStopStreamingCalled)
+										{
+											// we were cancelled during operation.
+											return;
+										}
+										AddDelegateFileRequestToQueue<FStartStreamingCallback, FStartStreamingResult>(EQueuedLocalFileRequestType::StartPlayback, Delegate,
+											[this](TLocalFileRequestCommonData<FStartStreamingResult>& PlaybackRequestData)
+											{
+												PlaybackRequestData.DelegateResult.bRecording = false;
 
-								if (CurrentReplayInfo.bIsValid)
-								{
-									PlaybackRequestData.DelegateResult.Result = EStreamingOperationResult::Success;
-								}
+												if (CurrentReplayInfo.bIsValid)
+												{
+													PlaybackRequestData.DelegateResult.Result = EStreamingOperationResult::Success;
+												}
+											});
+									}
+								);
 							});
 					}
 				}

@@ -562,7 +562,7 @@ private:
 	void NotifyReplayError(UE::Net::TNetResult<EReplayResult>&& Result);
 
 	bool bRecording;
-
+public:
 	static constexpr int32 MAX_DEMO_READ_WRITE_BUFFER = 1024 * 2;
 	static constexpr int32 MAX_DEMO_STRING_SERIALIZATION_SIZE = 16 * 1024 * 1024;
 };
