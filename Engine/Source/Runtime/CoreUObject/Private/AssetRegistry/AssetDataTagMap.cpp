@@ -1400,13 +1400,14 @@ namespace FixedTagPrivate
 
 	TRefCountPtr<const FStore> InitializeFromBuilder(FStoreBuilder& InBuilder)
 	{
-		TArray<uint8> Data;
-		FMemoryWriter MemoryWriter(Data, true);
+		TArray64<uint8> Data;
+		FMemoryWriter64 MemoryWriter(Data, true);
 		FStoreData StoreData = InBuilder.Finalize();
 
 		SaveStore(StoreData, MemoryWriter);
 
-		FMemoryReader MemoryReader(Data, true);
+		FMemoryView DataView(Data);
+		FMemoryReaderView MemoryReader(DataView, true);
 		return LoadStore(MemoryReader);
 	}
 
