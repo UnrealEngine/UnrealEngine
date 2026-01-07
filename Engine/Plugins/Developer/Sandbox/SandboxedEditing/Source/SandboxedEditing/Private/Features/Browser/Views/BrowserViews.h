@@ -5,6 +5,7 @@
 #include "AskUserAboutDirtyPackagesView.h"
 #include "AskUserToPersistView.h"
 #include "PersistSandboxView.h"
+#include "RenameWorkflowView.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE::SandboxedEditing
@@ -26,12 +27,18 @@ struct FBrowserViews
 	/** Visualizes FPersistSandboxWorkflow. */
 	const TSharedRef<FPersistSandboxView> PersistSandboxView;
 	
+	/** Displays a notification when a sandbox is renamed. */
+	const TSharedRef<FRenameWorkflowView> RenameWorkflowView;
+	
 	explicit FBrowserViews(
-		const TSharedRef<FPersistSandboxViewModel>& InPersistViewModel, const TSharedRef<FLeaveSandboxViewModel>& InLeaveViewModel
+		const TSharedRef<FSandboxControlsViewModel>& InControlsViewModel, 
+		const TSharedRef<FPersistSandboxViewModel>& InPersistViewModel, 
+		const TSharedRef<FLeaveSandboxViewModel>& InLeaveViewModel
 		)
 		: AskUserAboutDirtyPackagesView(MakeShared<FAskUserAboutDirtyPackagesView>(InLeaveViewModel))
 		, AskUserToPersistView(MakeShared<FAskUserToPersistView>(InLeaveViewModel))
 		, PersistSandboxView(MakeShared<FPersistSandboxView>(InPersistViewModel))
+		, RenameWorkflowView(MakeShared<FRenameWorkflowView>(InControlsViewModel))
 	{}
 };
 }

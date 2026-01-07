@@ -8,8 +8,9 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
-class SHeaderRow;
+class FUICommandList;
 class ITableRow;
+class SHeaderRow;
 class STableViewBase;
 template <typename ItemType> class SListView;
 
@@ -36,8 +37,13 @@ public:
 	SLATE_BEGIN_ARGS(SSandboxListView){}
 		/** The text to highlight in the columns. */
 		SLATE_ATTRIBUTE(FText, HighlightText)
+		
 		/** Used to build the columns. */
 		SLATE_ARGUMENT(FSandboxColumnFactoryMap, ColumnFactories)
+
+		/** The command list to use in the context menu */
+		SLATE_ARGUMENT(TSharedPtr<FUICommandList>, ContextMenuCommandList)
+		
 		/** Invoked when the selected sandbox changes. */
 		SLATE_EVENT(FSandboxDelegate, OnSelectedSandboxChanged)
 	SLATE_END_ARGS()
@@ -64,6 +70,8 @@ private:
 	FSandboxColumnFactoryMap ColumnFactoryMap;
 	/** The text to highlight in the columns. */
 	TAttribute<FText> HighlightTextAttr;
+	/** The command list to use in the context menu */
+	TSharedPtr<FUICommandList> ContextMenuCommandList;
 	
 	/** Displays the items. */
 	TSharedPtr<SListView<TSharedPtr<FSandboxListItem>>> ListView;
@@ -86,11 +94,13 @@ private:
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FSandboxListItem> InItem, const TSharedRef<STableViewBase>& InOwnerTable);
 	/** Loads the clicked sandbox */
 	void OnItemDoubleClicked(TSharedPtr<FSandboxListItem> InItem);
+	/** @return Context menu to show */
+	TSharedPtr<SWidget> OnContextMenuOpening();
 
 	/** Invoked when the list needs to be regenerated. */
 	void OnItemsChanged();
 	
-	void OnCreationWorkflowStarted(const FSandboxCreationWorkflow& InWorkflow);
+	void OnCreationWorkflowStarted(FSandboxCreationWorkflow& InWorkflow);
 	void OnCreationWorkflowEnded();
 	
 	void OnSelectionChanged(TSharedPtr<FSandboxListItem> InItem, ESelectInfo::Type) const;

@@ -58,13 +58,14 @@ struct FBrowserViewModels
 		const FFileStateColumnRegistry& InBrowserFileActionColumns,
 		const FFileStateColumnRegistry& InActiveFileActionColumns,
 		const TSharedRef<FSandboxSystemModel>& InModel,
-		const TSharedRef<FileSandboxUI::IExternalSandboxActiveViewModel>& InExternalSandboxViewModel
+		const TSharedRef<FileSandboxUI::IExternalSandboxActiveViewModel>& InExternalSandboxViewModel,
+		const TSharedRef<FSandboxControlsViewModel>& InControlsViewModel
 		)
 		: FilterSandboxViewModel(MakeShared<FFilterSandboxViewModel>(InSandboxColumns.GetBehaviorArray()))
 		, ListViewModel(MakeShared<FSandboxListViewModel>(InModel, FilterSandboxViewModel, InSandboxColumns.ColumnBehaviors))
 		, UnloadedSandboxFileStateViewModel(MakeShared<FUnloadedSandboxFileStateViewModel>(InModel, InBrowserFileActionColumns.ColumnBehaviors))
 		, ActiveSandboxFileStateViewModel(MakeShared<FActiveSandboxFileStateViewModel>(InModel, InActiveFileActionColumns.ColumnBehaviors))
-		, ControlsViewModel(MakeShared<FSandboxControlsViewModel>(InModel))
+		, ControlsViewModel(InControlsViewModel)
 		, MetaDataViewModel(MakeShared<FSandboxMetaDataViewModel>(InModel))
 		, PersistViewModel(MakeShared<FPersistSandboxViewModel>(InModel))
 		, LeaveViewModel(MakeShared<FLeaveSandboxViewModel>(InModel, PersistViewModel))

@@ -22,9 +22,12 @@ namespace BrowserDetail
 {
 const FLazyName SandboxedEditingTabName(TEXT("SandboxedEditingTab"));
 
-static void MakeSandboxColumns(TMap<FName, TSharedRef<ISandboxColumnBehavior>>& OutBehaviors, TMap<FName, TSharedRef<ISandboxColumnWidgetFactory>>& OutFactories)
+static void MakeSandboxColumns(
+	const TSharedRef<FSandboxControlsViewModel>& InControlsViewModel,
+	TMap<FName, TSharedRef<ISandboxColumnBehavior>>& OutBehaviors, TMap<FName, TSharedRef<ISandboxColumnWidgetFactory>>& OutFactories
+	)
 {
-	const TSharedRef<FNameSandboxColumn> Name = MakeShared<FNameSandboxColumn>();
+	const TSharedRef<FNameSandboxColumn> Name = MakeShared<FNameSandboxColumn>(InControlsViewModel);
 	const TSharedRef<FVersionSandboxColumn> Version = MakeShared<FVersionSandboxColumn>();
 	const TSharedRef<FLastModifiedSandboxColumn> LastModified = MakeShared<FLastModifiedSandboxColumn>();
 	OutBehaviors = TMap<FName, TSharedRef<ISandboxColumnBehavior>>
@@ -41,10 +44,10 @@ static void MakeSandboxColumns(TMap<FName, TSharedRef<ISandboxColumnBehavior>>& 
 	};
 }
 
-static FSandboxColumnRegistry MakeSandboxColumnRegistry()
+static FSandboxColumnRegistry MakeSandboxColumnRegistry(const TSharedRef<FSandboxControlsViewModel>& InControlsViewModel)
 {
 	FSandboxColumnRegistry Registry;
-	MakeSandboxColumns(Registry.ColumnBehaviors, Registry.ColumnFactories);
+	MakeSandboxColumns(InControlsViewModel, Registry.ColumnBehaviors, Registry.ColumnFactories);
 	return Registry;
 }
 }
@@ -53,12 +56,20 @@ FBrowserFeature::FBrowserFeature(
 	const TSharedRef<FSandboxSystemModel>& InSandboxModel, 
 	const TSharedRef<FileSandboxUI::IExternalSandboxActiveViewModel>& InExternalSandboxViewModel
 	)
+	: FBrowserFeature(InSandboxModel, InExternalSandboxViewModel, MakeShared<FSandboxControlsViewModel>(InSandboxModel))
+{}
+
+FBrowserFeature::FBrowserFeature(
+	const TSharedRef<FSandboxSystemModel>& InSandboxModel,
+	const TSharedRef<FileSandboxUI::IExternalSandboxActiveViewModel>& InExternalSandboxViewModel,
+	const TSharedRef<FSandboxControlsViewModel>& InControlsViewModel
+	)
 	: SandboxModel(InSandboxModel)
-	, SandboxColumns(BrowserDetail::MakeSandboxColumnRegistry())
+	, SandboxColumns(BrowserDetail::MakeSandboxColumnRegistry(InControlsViewModel))
 	, BrowserFileActionColumns(GetColumnsForBrowser())
 	, ActiveFileActionColumns(GetColumnsForActiveSandbox())
-	, ViewModels(SandboxColumns, BrowserFileActionColumns, ActiveFileActionColumns, SandboxModel, InExternalSandboxViewModel)
-	, Views(ViewModels.PersistViewModel, ViewModels.LeaveViewModel)
+	, ViewModels(SandboxColumns, BrowserFileActionColumns, ActiveFileActionColumns, SandboxModel, InExternalSandboxViewModel, InControlsViewModel)
+	, Views(ViewModels.ControlsViewModel, ViewModels.PersistViewModel, ViewModels.LeaveViewModel)
 	, CommandBindings(MakeShared<FBrowserCommandBindings>(ViewModels))
 {
 	RegisterTabSpawner();
@@ -73,6 +84,8 @@ void FBrowserFeature::SummonUI() const
 {
 	FGlobalTabmanager::Get()->TryInvokeTab(BrowserDetail::SandboxedEditingTabName.Resolve());
 }
+
+
 
 void FBrowserFeature::RegisterTabSpawner()
 {

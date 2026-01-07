@@ -108,6 +108,13 @@ public:
 	/** Sets the sandbox description. */
 	void SetDescription(const FString& InSandboxRoot, const FString& InDescription) const;
 	
+	/** Tries to rename InSandboxRoot to InNewName. */
+	bool RenameSandbox(const FString& InSandboxRoot, const FString& InNewName) const;
+	/** @returnWhether the sandbox at InSandboxRoot can be renamed to InNewName. */
+	bool CanRenameSandbox(const FString& InSandboxRoot, const FString& InNewName, FText* OutError = nullptr) const;
+	/** @return Whether it is allowd to rename the InSandboxRoot, i.e. it is not active. */
+	bool IsAllowedToRenameSandbox(const FString& InSandboxRoot, FText* OutError = nullptr) const;
+	
 	/** Invoked when the result of GetKnownSandboxes may have changed. */
 	FSimpleMulticastDelegate& OnKnownSandboxesChanged() { return OnKnownSandboxesChangedDelegate; }
 	

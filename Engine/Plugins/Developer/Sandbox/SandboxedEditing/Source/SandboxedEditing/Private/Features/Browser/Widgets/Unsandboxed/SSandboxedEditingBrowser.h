@@ -66,6 +66,9 @@ private:
 	/** @return Whether the current selection can be deleted. */
 	bool CanDeleteSelection() const;
 	
+	/** Renames the currently selected. Only does anything if exactly one item is selected. No-op, otherwise. */
+	void HandleRenameSelection() const;
+	
 	/** Notify the UnloadedSandboxFileStateViewModel when the selected sandbox changes. */
 	void OnSelectedSandboxChanged(TOptional<FString> InSandbox) const;
 };

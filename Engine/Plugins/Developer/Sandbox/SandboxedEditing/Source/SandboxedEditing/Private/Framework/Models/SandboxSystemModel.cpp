@@ -387,6 +387,60 @@ void FSandboxSystemModel::SetDescription(const FString& InSandboxRoot, const FSt
 	});
 }
 
+bool FSandboxSystemModel::RenameSandbox(const FString& InSandboxRoot, const FString& InNewName) const
+{
+	const FString OldSandboxName = FPaths::GetBaseFilename(InSandboxRoot);
+	const FString BaseDirectory = FPaths::GetPath(InSandboxRoot);
+	return FileSandboxCore::RenameSandboxWithDirectory(InNewName, OldSandboxName, BaseDirectory);
+}
+
+#define SET_ERROR(Text) if (OutError){ *OutError = Text; }
+bool FSandboxSystemModel::CanRenameSandbox(const FString& InSandboxRoot, const FString& InNewName, FText* OutError) const
+{
+	using namespace FileSandboxCore;
+	const FString OldSandboxName = FPaths::GetBaseFilename(InSandboxRoot);
+	const FString BaseDirectory = FPaths::GetPath(InSandboxRoot);
+	
+	switch (CanRenameSandboxWithDirectory(InNewName, OldSandboxName, BaseDirectory))
+	{
+	case ESandboxRenameSuitability::Allowed: return true;
+		
+	case ESandboxRenameSuitability::SandboxDoesNotExist:
+		ensure(false); // UI must have gotten out of sync. Investigate.
+		SET_ERROR(LOCTEXT("SandboxDoesNotExist", "Sandbox does not exist anymore.")); 
+		break;
+	case ESandboxRenameSuitability::ActiveSandbox:
+		SET_ERROR(LOCTEXT("ActiveSandbox.SpecifiedName", "You cannot rename the active sandbox.")); 
+		break;
+	case ESandboxRenameSuitability::NameIsSame:
+		SET_ERROR(LOCTEXT("ActiveSandbox.NameIsSame", "The new name must be different from the current name.")); 
+		break;
+	case ESandboxRenameSuitability::InvalidDirectory:
+		SET_ERROR(LOCTEXT("InvalidDirectory", "The name contains characters that aren’t allowed in directory names.")); 
+		break;
+	case ESandboxRenameSuitability::EmptyName:
+		SET_ERROR(LOCTEXT("EmptyName", "Name cannot be empty.")); 
+		break;
+	default:
+		checkNoEntry();
+	}
+		
+	return false;
+}
+#undef SET_ERROR
+
+#define SET_ERROR(Text) if (OutError){ *OutError = Text; }
+bool FSandboxSystemModel::IsAllowedToRenameSandbox(const FString& InSandboxRoot, FText* OutError) const
+{
+	const bool bCanRename = FileSandboxCore::IsAllowedToRenameSandbox(InSandboxRoot);
+	if (!bCanRename)
+	{
+		SET_ERROR(LOCTEXT("ActiveSandbox.UnspecifiedName", "Active sandbox cannot be renamed."))
+	}
+	return bCanRename;
+}
+#undef SET_ERROR
+
 void FSandboxSystemModel::HandleLoadSandbox(FileSandboxCore::ISandboxInstance& InInstance)
 {
 	OnLoadSandboxDelegate.Broadcast();

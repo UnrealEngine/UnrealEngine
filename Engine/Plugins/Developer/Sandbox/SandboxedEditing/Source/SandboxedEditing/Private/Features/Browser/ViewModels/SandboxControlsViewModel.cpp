@@ -8,13 +8,26 @@ FSandboxControlsViewModel::FSandboxControlsViewModel(const TSharedRef<FSandboxSy
 	: Model(InModel)
 {}
 
+void FSandboxControlsViewModel::CancelWorkflows()
+{
+	if (CurrentCreationWorkflow)
+	{
+		CurrentCreationWorkflow->Cancel();
+	}
+	
+	if (CurrentRenameWorkflow)
+	{
+		CurrentRenameWorkflow->Cancel();
+	}
+}
+
 void FSandboxControlsViewModel::StartCreationWorkflow()
 {
 	if (CanStartCreationWorkflow())
 	{
 		CurrentCreationWorkflow = MakeUnique<FSandboxCreationWorkflow>(
 			Model,
-			FSimpleDelegate::CreateRaw(this, &FSandboxControlsViewModel::OnWorkflowEnded)
+			FSimpleDelegate::CreateRaw(this, &FSandboxControlsViewModel::HandleCreationWorkflowEnded)
 			);
 		OnCreationWorkflowStartedDelegate.Broadcast(*CurrentCreationWorkflow);
 	}
@@ -22,7 +35,7 @@ void FSandboxControlsViewModel::StartCreationWorkflow()
 
 bool FSandboxControlsViewModel::CanStartCreationWorkflow() const
 {
-	return CurrentCreationWorkflow == nullptr;
+	return !HasActiveWorkflow();
 }
 
 bool FSandboxControlsViewModel::CanLoadSandbox(const FString& InSandboxRoot, FText* OutReason) const
@@ -50,14 +63,38 @@ bool FSandboxControlsViewModel::CanDeleteSandbox(const FString& InSandboxRoot, F
 	return Model->CanDeleteSandbox(InSandboxRoot, OutReason);
 }
 
-void FSandboxControlsViewModel::DeleteSandbox(const FString& InSandboxRoot) const
+void FSandboxControlsViewModel::DeleteSandbox(const FString& InSandboxRoot)
 {
+	CancelWorkflows();
 	Model->DeleteSandbox(InSandboxRoot);
 }
 
-void FSandboxControlsViewModel::OnWorkflowEnded()
+bool FSandboxControlsViewModel::CanRenameSandbox(const FString& InSandboxRoot, FText* OutError) const
+{
+	return !HasActiveWorkflow() && Model->IsAllowedToRenameSandbox(InSandboxRoot, OutError);
+}
+
+void FSandboxControlsViewModel::StartRenameWorkflow(const FString& InSandboxRoot)
+{
+	if (CanRenameSandbox(InSandboxRoot))
+	{
+		CurrentRenameWorkflow = MakeUnique<FRenameSandboxWorkflow>(
+			InSandboxRoot, Model, 
+			FSimpleDelegate::CreateRaw(this, &FSandboxControlsViewModel::HandleRenameWorkflowEnded)
+			);
+		OnRenameWorkflowStartedDelegate.Broadcast(*CurrentRenameWorkflow);
+	}
+}
+
+void FSandboxControlsViewModel::HandleCreationWorkflowEnded()
 {
 	CurrentCreationWorkflow.Reset();
-	OnCreationWorkflowEnded().Broadcast();
+	OnCreationWorkflowEndedDelegate.Broadcast();
+}
+
+void FSandboxControlsViewModel::HandleRenameWorkflowEnded()
+{
+	CurrentRenameWorkflow.Reset();
+	OnRenameWorkflowEndedDelegate.Broadcast();
 }
 }

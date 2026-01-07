@@ -3,6 +3,9 @@
 #include "Utils/SandboxDirectoryUtils.h"
 
 #include "CommandLineUtils.h"
+#include "IFileSandboxCoreModule.h"
+#include "ISandboxInstance.h"
+#include "ISandboxManager.h"
 #include "Data/ManifestData.h"
 #include "Data/SandboxMetaData.h"
 #include "Data/VersionInfo.h"
@@ -81,6 +84,75 @@ TOptional<FFileSandboxCore_SandboxMetaData> LoadMetaData(const FString& InSandbo
 		return bParsed ? ManifestPlatformFileState : TOptional<FFileSandboxCore_SandboxMetaData>{};
 	}
 	return {};
+}
+
+bool RenameSandboxWithDirectory(
+	const FString& InNewName, const FString& InOldName, const FString& InBaseDirectory, const FFileSandboxCore_SandboxMetaData* InNewMetaData
+	)
+{
+	if (CanRenameSandboxWithDirectory(InNewName, InOldName, InBaseDirectory) != ESandboxRenameSuitability::Allowed)
+	{
+		return false;
+	}
+	
+	const FString OldSandboxDir = InBaseDirectory / InOldName;
+	TOptional<FFileSandboxCore_SandboxMetaData> NewMetaData = InNewMetaData 
+		? TOptional(*InNewMetaData) : LoadMetaData(*OldSandboxDir);
+	if (!NewMetaData)
+	{
+		return false;
+	}
+	
+	NewMetaData->Name = InNewName;
+	if (!SaveMetaData(*NewMetaData, OldSandboxDir))
+	{
+		return false;
+	}
+	
+	const FString NewDir = InBaseDirectory / InNewName;
+	return IFileManager::Get().Move(*NewDir, *OldSandboxDir);
+}
+
+ESandboxRenameSuitability CanRenameSandboxWithDirectory(const FString& InNewName, const FString& InOldName, const FString& InBaseDirectory)
+{
+	if (InNewName.IsEmpty())
+	{
+		return ESandboxRenameSuitability::EmptyName;
+	}
+	
+	if (InNewName == InOldName)
+	{
+		return ESandboxRenameSuitability::NameIsSame;
+	}
+	
+	const FString OldDir = InBaseDirectory / InOldName;
+	const bool bSandboxExists = IsRootSandboxDirectory(*OldDir);
+	if (!bSandboxExists)
+	{
+		return ESandboxRenameSuitability::SandboxDoesNotExist;
+	}
+	
+	if (!IsAllowedToRenameSandbox(OldDir))
+	{
+		return ESandboxRenameSuitability::ActiveSandbox;
+	}
+	
+	const FString NewDirectory = InBaseDirectory / InNewName;
+	const bool bNewDirectoryIsAvailable = FPaths::ValidatePath(NewDirectory) && !FPaths::DirectoryExists(NewDirectory);
+	if (!bNewDirectoryIsAvailable)
+	{
+		return ESandboxRenameSuitability::InvalidDirectory;
+	}
+	
+	return ESandboxRenameSuitability::Allowed;
+}
+
+bool IsAllowedToRenameSandbox(const FString& InSandboxDirectory)
+{
+	// Renaming would leave the internal sandbox root directory "stale". Let's not implement advanced renaming logic for that for now.
+	ISandboxInstance* ActiveSandbox = IFileSandboxCoreModule::Get().GetSandboxManager().GetActiveSandboxInstance();
+	const bool bIsNotActiveSandbox = !ActiveSandbox || !FPaths::IsSamePath(InSandboxDirectory, ActiveSandbox->GetRootDirectory());
+	return bIsNotActiveSandbox;
 }
 
 FDateTime GetLastModified(const FString& InSandboxDirectory)

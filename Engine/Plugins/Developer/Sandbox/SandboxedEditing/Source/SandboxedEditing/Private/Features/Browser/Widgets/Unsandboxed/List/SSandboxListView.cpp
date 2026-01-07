@@ -9,6 +9,9 @@
 #include "Features/Browser/Widgets/Unsandboxed/List/SCreateSandboxListRow.h"
 #include "SSandboxListRow.h"
 #include "SandboxedEditingStyle.h"
+#include "Features/Browser/Commands/BrowserCommands.h"
+#include "Framework/Commands/GenericCommands.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Utils/BreakBehavior.h"
 #include "Widgets/Views/SListView.h"
 
@@ -22,21 +25,24 @@ void SSandboxListView::Construct(const FArguments& InArgs, const FViewModels& In
 	ControlsViewModel = InViewModels.ControlsViewModel;
 	HighlightTextAttr = InArgs._HighlightText;
 	ColumnFactoryMap = InArgs._ColumnFactories;
+	ContextMenuCommandList = InArgs._ContextMenuCommandList;
 	OnSelectedSandboxChangedDelegate = InArgs._OnSelectedSandboxChanged;
 	
 	ChildSlot
 	[
 		SAssignNew(ListView, SListView<TSharedPtr<FSandboxListItem>>)
 		.ListItemsSource(&Items)
+		.SelectionMode(ESelectionMode::Multi)
 		.OnGenerateRow(this, &SSandboxListView::OnGenerateRow)
 		.OnMouseButtonDoubleClick(this, &SSandboxListView::OnItemDoubleClicked)
 		.HeaderRow(MakeHeaderRow())
 		.OnSelectionChanged(this, &SSandboxListView::OnSelectionChanged)
+		.OnContextMenuOpening(this, &SSandboxListView::OnContextMenuOpening)
 	];
 	
 	ControlsViewModel->OnCreationWorkflowStarted().AddSP(this, &SSandboxListView::OnCreationWorkflowStarted);
 	ControlsViewModel->OnCreationWorkflowEnded().AddSP(this, &SSandboxListView::OnCreationWorkflowEnded);
-	if (const FSandboxCreationWorkflow* CurrentWorkflow = ControlsViewModel->GetCurrentCreationWorkflow())
+	if (FSandboxCreationWorkflow* CurrentWorkflow = ControlsViewModel->GetCurrentCreationWorkflow())
 	{
 		OnCreationWorkflowStarted(*CurrentWorkflow);
 	}
@@ -109,6 +115,7 @@ TSharedRef<ITableRow> SSandboxListView::OnGenerateRow(TSharedPtr<FSandboxListIte
 	return SNew(SSandboxListRow, InItem.ToSharedRef(), InOwnerTable)
 		.ColumnFactories(ColumnFactoryMap)
 		.Padding(Padding)
+		.IsSelected_Lambda([this, InItem]{ return ListView->IsItemSelected(InItem); })
 		.HighlightText(HighlightTextAttr);
 }
 
@@ -120,6 +127,21 @@ void SSandboxListView::OnItemDoubleClicked(TSharedPtr<FSandboxListItem> InItem)
 	}
 	
 	ControlsViewModel->LoadSandbox(InItem->SandboxInfo.SandboxRoot);
+}
+
+TSharedPtr<SWidget> SSandboxListView::OnContextMenuOpening()
+{
+	FMenuBuilder MenuBuilder(true, ContextMenuCommandList);
+	
+	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
+	
+	TArray<TSharedPtr<FSandboxListItem>> Selection = ListView->GetSelectedItems();
+	if (Selection.Num() == 1)
+	{
+		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
+	}
+	
+	return MenuBuilder.MakeWidget();
 }
 
 void SSandboxListView::OnItemsChanged()
@@ -137,7 +159,7 @@ void SSandboxListView::OnItemsChanged()
 	ListView->RequestListRefresh();
 }
 
-void SSandboxListView::OnCreationWorkflowStarted(const FSandboxCreationWorkflow& InWorkflow)
+void SSandboxListView::OnCreationWorkflowStarted(FSandboxCreationWorkflow& InWorkflow)
 {
 	if (ensure(!DummyItem))
 	{

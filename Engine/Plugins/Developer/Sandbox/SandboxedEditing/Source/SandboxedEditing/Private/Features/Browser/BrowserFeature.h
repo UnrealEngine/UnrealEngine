@@ -59,6 +59,12 @@ private:
 	/** Binds user commands to models.*/
 	const TSharedRef<FBrowserCommandBindings> CommandBindings;
 	
+	explicit FBrowserFeature(
+		const TSharedRef<FSandboxSystemModel>& InSandboxModel, 
+		const TSharedRef<FileSandboxUI::IExternalSandboxActiveViewModel>& InExternalSandboxViewModel,
+		const TSharedRef<FSandboxControlsViewModel>& InControlsViewModel
+		);
+	
 	void RegisterTabSpawner();
 	void UnregisterTabSpawner();
 	TSharedRef<SDockTab> SpawnBrowserTab(const FSpawnTabArgs& InArgs);

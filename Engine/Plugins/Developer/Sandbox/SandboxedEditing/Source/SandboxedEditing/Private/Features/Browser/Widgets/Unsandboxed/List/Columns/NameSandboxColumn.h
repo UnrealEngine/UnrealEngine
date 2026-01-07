@@ -7,10 +7,14 @@
 
 namespace UE::SandboxedEditing
 {
+class FSandboxControlsViewModel;
+
 /** Displays the sandbox name. */
 class FNameSandboxColumn : public ISandboxColumnBehavior, public ISandboxColumnWidgetFactory
 {
 public:
+	
+	explicit FNameSandboxColumn(const TSharedRef<FSandboxControlsViewModel>& InRenameViewModel);
 	
 	//~ Begin ISandboxColumnBehavior Interface
 	virtual void PopulateSearchTerms(const TSharedPtr<FSandboxListItem>& InRowData, TArray<FString>& OutSearchTerms) const override;
@@ -20,6 +24,11 @@ public:
 	virtual SHeaderRow::FColumn::FArguments MakeColumnArguments() override;
 	virtual TSharedRef<SWidget> MakeColumnWidget(const FMakeSandboxColumnWidgetArgs& InArgs) override;
 	//~ End ISandboxWidgetFactory Interface
+	
+private:
+	
+	/** View model used to rename sandboxes. */
+	const TSharedRef<FSandboxControlsViewModel> RenameViewModel;
 };
 }
 

@@ -40,8 +40,8 @@ UE_API bool IsRootSandboxDirectory(const FString& InRootDirectory);
 /**
  * Writes new metadata for a sandbox.
  * 
- * You're allowed to change the sandbox name. The name of the base directory will remain be changed as well (for consistency).
- * As such, this function will fail if you're trying to rename the sandbox while it is active (for safety & easier implementation reasons).
+ * You are allowed to change only the sandbox name. However, it will not rename the sandbox directory.
+ * To rename the directory, @see RenameSandboxWithDirectory.
  * 
  * @param NewMetaData The new metadata to set for the sandbox.
  * @param InSandboxDirectory Path to the base directory of the sandbox, e.g. what's returned by ForEachSandbox. Either absolute or relative to the process BaseDir().
@@ -55,6 +55,49 @@ UE_API bool SaveMetaData(
  * @param InSandboxDirectory Path to the base directory of the sandbox, e.g. what's returned by ForEachSandbox. Either absolute or relative to the process BaseDir().
  */
 UE_API TOptional<FFileSandboxCore_SandboxMetaData> LoadMetaData(const FString& InSandboxDirectory);
+
+/**
+ * Renames the sandbox located in InBaseDirectory / InOldName. 
+ * 
+ * By default, sandboxes are placed in BaseDir / SandboxName. This function renames the containing directory to the new name.
+ * This also updates the manifest file with the new name.
+ * 
+ * @param InNewName The new name the sandbox should have
+ * @param InOldName The sandbox you want to rename. The sandbox root is located in InBaseDirectory / InOldName directory.
+ * @param InBaseDirectory Base directory search for. Either absolute or relative to the process BaseDir().
+ * @param InNewMetaData Optional additional metadata you want to set. Specifying this will avoid loading the metadata from disk first.
+ * @return Whether the sandbox was successfully renamed
+ */
+UE_API bool RenameSandboxWithDirectory(
+	const FString& InNewName, const FString& InOldName, 
+	const FString& InBaseDirectory = GetBaseSandboxDirectory(),
+	const FFileSandboxCore_SandboxMetaData* InNewMetaData = nullptr
+	);
+
+/** Explains why a sandbox can or cannot be renamed. */
+enum class ESandboxRenameSuitability : uint8
+{
+	Allowed,
+	
+	/** The sandbox does not exist */
+	SandboxDoesNotExist,
+	/** You cannot rename an active sandbox */
+	ActiveSandbox,
+	
+	/** The name is not different from the current name. */
+	NameIsSame,
+	/** Sandbox cannot have this name */
+	InvalidDirectory,
+	/** Name cannot be empty */
+	EmptyName,
+};
+
+/** @return Whether InNewName is a valid new name for the sandbox located in InBaseDirectory / InOldName. */
+UE_API ESandboxRenameSuitability CanRenameSandboxWithDirectory(
+	const FString& InNewName, const FString& InOldName, const FString& InBaseDirectory = GetBaseSandboxDirectory()
+	);
+/** @return Whether the given sandbox can be renamed, i.e. it is not active. */
+UE_API bool IsAllowedToRenameSandbox(const FString& InSandboxDirectory);
 
 
 /** @return When the given sandbox was last modified. Returns FDateTime::MinValue() on failure. */

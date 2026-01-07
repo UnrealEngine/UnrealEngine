@@ -29,6 +29,7 @@ void SSandboxedEditingBrowser::Construct(const FArguments& InArgs, const FViewMo
 	const TSharedRef<SSandboxListView> ListViewRef = SNew(SSandboxListView, ListViewModels)
 		.ColumnFactories(InArgs._SandboxColumnFactories)
 		.HighlightText(InViewModels.FilterSandboxViewModel, &FFilterSandboxViewModel::GetSearchText)
+		.ContextMenuCommandList(CommandList)
 		.OnSelectedSandboxChanged(this, &SSandboxedEditingBrowser::OnSelectedSandboxChanged);
 	ListView = ListViewRef;
 	
@@ -62,6 +63,11 @@ void SSandboxedEditingBrowser::BindCommands()
 		GenericCommands.Delete, 
 		FExecuteAction::CreateSP(this, &SSandboxedEditingBrowser::HandleDeleteSelection), 
 		FCanExecuteAction::CreateSP(this, &SSandboxedEditingBrowser::CanDeleteSelection)
+		);
+	
+	CommandList->MapAction(
+		GenericCommands.Rename,
+		FExecuteAction::CreateSP(this, &SSandboxedEditingBrowser::HandleRenameSelection)
 		);
 }
 
@@ -102,6 +108,15 @@ bool SSandboxedEditingBrowser::CanDeleteSelection() const
 	});
 	
 	return bCanDelete;
+}
+
+void SSandboxedEditingBrowser::HandleRenameSelection() const
+{
+	if (const TOptional<FString> SandboxRoot = ListView->GetSelectedItem()
+		; SandboxRoot && ControlsViewModel->CanRenameSandbox(*SandboxRoot))
+	{
+		ControlsViewModel->StartRenameWorkflow(*SandboxRoot);
+	}
 }
 
 void SSandboxedEditingBrowser::OnSelectedSandboxChanged(TOptional<FString> InSandbox) const

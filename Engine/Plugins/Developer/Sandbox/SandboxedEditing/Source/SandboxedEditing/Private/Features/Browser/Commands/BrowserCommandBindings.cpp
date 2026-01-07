@@ -41,10 +41,7 @@ FBrowserCommandBindings::~FBrowserCommandBindings()
 
 void FBrowserCommandBindings::HandleCancel() const
 {
-	if (FSandboxCreationWorkflow* CreationWorkflow = ControlsViewModel->GetCurrentCreationWorkflow())
-	{
-		CreationWorkflow->Cancel();
-	}
+	ControlsViewModel->CancelWorkflows();
 }
 
 void FBrowserCommandBindings::HandleLeaveSandbox()
