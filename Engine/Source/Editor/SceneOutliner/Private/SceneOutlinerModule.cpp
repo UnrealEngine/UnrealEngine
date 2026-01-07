@@ -230,18 +230,40 @@ void FSceneOutlinerModule::CreateActorBrowserColumns(FSceneOutlinerInitializatio
 	InInitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Gutter(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 0, FCreateSceneOutlinerColumn(), true, TOptional<float>(), FSceneOutlinerBuiltInColumnTypes::Gutter_Localized()));
 	InInitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::ActorInfo(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 20, FCreateSceneOutlinerColumn(), true, TOptional<float>(), FSceneOutlinerBuiltInColumnTypes::ActorInfo_Localized()));
 
-	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
-	// The source control column should be visible by default in source-controlled levels using external actors
-	ESceneOutlinerColumnVisibility SourceControlColumnVisibility = (SourceControlModule.IsEnabled() && InWorld && InWorld->PersistentLevel->IsUsingExternalActors()) ? ESceneOutlinerColumnVisibility::Visible : ESceneOutlinerColumnVisibility::Invisible;
-	InInitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::SourceControl(), FSceneOutlinerColumnInfo(SourceControlColumnVisibility, 30, FCreateSceneOutlinerColumn(), true, TOptional<float>(), FSceneOutlinerBuiltInColumnTypes::SourceControl_Localized()));
-
-	// We want the unsaved column to be visible by default in partitioned levels
-	ESceneOutlinerColumnVisibility UnsavedColumnVisibility = (InWorld && InWorld->IsPartitionedWorld()) ? ESceneOutlinerColumnVisibility::Visible : ESceneOutlinerColumnVisibility::Invisible;
-	InInitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Unsaved(), FSceneOutlinerColumnInfo(UnsavedColumnVisibility, 1, FCreateSceneOutlinerColumn(), true, TOptional<float>(), FSceneOutlinerBuiltInColumnTypes::Unsaved_Localized()));
-
+	CreateWorldPartitionColumns(InInitOptions, InWorld);
 	CreateActorInfoColumns(InInitOptions, InWorld);
 
 	CreateActorBrowserColumnsDelegate.Broadcast(InInitOptions, InWorld);
+}
+
+void FSceneOutlinerModule::CreateWorldPartitionColumns(FSceneOutlinerInitializationOptions& InInitOptions, UWorld* WorldPtr) const
+{
+	ESceneOutlinerColumnVisibility SourceControlColumnVisibility = ESceneOutlinerColumnVisibility::Invisible;
+
+	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
+	if (SourceControlModule.IsEnabled())
+	{
+		if (WorldPtr && WorldPtr->PersistentLevel->IsUsingExternalActors())
+		{
+			// The source control column should be visible by default in source-controlled levels using external actors
+			SourceControlColumnVisibility = ESceneOutlinerColumnVisibility::Visible;
+		}
+	}
+	InInitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::SourceControl(), FSceneOutlinerColumnInfo(SourceControlColumnVisibility, 30, FCreateSceneOutlinerColumn(), true, TOptional<float>(), FSceneOutlinerBuiltInColumnTypes::SourceControl_Localized()));
+
+	ESceneOutlinerColumnVisibility UnsavedColumnVisibility = ESceneOutlinerColumnVisibility::Invisible;
+		
+	if (WorldPtr && WorldPtr->IsPartitionedWorld())
+	{
+		// We don't want the pinned column in non wp levels
+		InInitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Pinned(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 5, FCreateSceneOutlinerColumn(), true, TOptional<float>(), FSceneOutlinerBuiltInColumnTypes::Pinned_Localized()));
+
+		// We want the unsaved column to be visible by default in partitioned levels
+		UnsavedColumnVisibility = ESceneOutlinerColumnVisibility::Visible;
+	}
+	
+	InInitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Unsaved(), FSceneOutlinerColumnInfo(UnsavedColumnVisibility, 1, FCreateSceneOutlinerColumn(), true, TOptional<float>(), FSceneOutlinerBuiltInColumnTypes::Unsaved_Localized()));
+
 }
 
 void FSceneOutlinerModule::CreateActorInfoColumns(FSceneOutlinerInitializationOptions& InInitOptions, UWorld *WorldPtr) const
