@@ -4,6 +4,7 @@
 
 #include "ASTOpAddOverrideMaterial.h"
 #include "ASTOpAddSkeletalMesh.h"
+#include "ASTOpEntry.h"
 #include "Containers/Array.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
@@ -152,7 +153,11 @@ namespace UE::Mutable::Private
 				GenerateGeneric(Options, Result, InNode.get());
 
 				Ptr<ASTOp> StateRoot = Result.Op;
-				States.Emplace(State, StateRoot);
+
+				Ptr<ASTOpEntry> EntryOp = new ASTOpEntry(); // Dummy op. Required to be able to replace real roots (ASTOp::Replace requires the operation to have a parent).
+				EntryOp->A = StateRoot;
+				
+				States.Emplace(State, EntryOp);
 
 				++CurrentStateIndex;
 			}

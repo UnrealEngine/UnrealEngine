@@ -1361,7 +1361,7 @@ namespace UE::Mutable::Private
 						{
 							PushOp(FScheduledOpInline(Item, 1));
 							PushOp(FScheduledOpInline(Args.Instance, Item));
-							PushOp(FScheduledOpInline(Args.ExtensionData, Item));
+							PushOp(FScheduledOpInline(Args.ExtensionData, Item, false));
 
 							break;
 						}
