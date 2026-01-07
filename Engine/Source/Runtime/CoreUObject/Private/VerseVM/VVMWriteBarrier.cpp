@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMWriteBarrier.h"
+#include "VerseVM/Inline/VVMWriteBarrierInline.h"
 
 #include "AutoRTFM.h"
 #include "HAL/Platform.h"

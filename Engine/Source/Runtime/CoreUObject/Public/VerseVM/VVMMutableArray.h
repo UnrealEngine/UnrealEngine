@@ -7,6 +7,7 @@
 #include "VVMArrayBase.h"
 #include "VVMEmergentTypeCreator.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
+#include "VVMWriteBarrier.h"
 
 namespace Verse
 {
@@ -27,15 +28,15 @@ public:
 	/** Adds `Value` at the end of the array. */
 	void AddValue(FAllocationContext Context, VValue Value)
 	{
-		AddValue<false>(Context, Value);
+		AddValue<EWriteMode::Default>(Context, Value);
 	}
 
 	void AddValueTransactionally(FAllocationContext Context, VValue Value)
 	{
-		AddValue<true>(Context, Value);
+		AddValue<EWriteMode::Transactional>(Context, Value);
 	}
 
-	template <bool bTransactional>
+	template <EWriteMode WriteMode = EWriteMode::Default>
 	void AddValue(FAllocationContext, VValue);
 
 	/** Removes `Count` array elements, starting from `StartIndex`, keeping all other array elements in order. */

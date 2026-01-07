@@ -31,6 +31,14 @@ enum class EWriteMode
 	Transactional,
 };
 
+// Returns true if WriteMode is EWriteMode::Transactional, or WriteMode is EWriteMode::Default
+// and is called from the closed.
+template <EWriteMode WriteMode>
+inline bool IsTransactional()
+{
+	return WriteMode == EWriteMode::Transactional || (WriteMode == EWriteMode::Default && AutoRTFM::IsClosed());
+}
+
 // This class is a smart pointer that runs a GC write barrier whenever the stored pointer is changed
 // Fundamental law of concurrent GC: when thoust mutated the heap thou shalt run the barrier template
 // When a VValue of heap pointer type (VCell*) is written, a barrier is run (int32s and floats don't run a barrier)
@@ -102,7 +110,7 @@ struct TWriteBarrier
 	void Reset()
 	{
 		static_assert(bCanSetTransactionally || WriteMode != EWriteMode::Transactional);
-		if (WriteMode == EWriteMode::Transactional || (WriteMode == EWriteMode::Default && AutoRTFM::IsClosed()))
+		if (IsTransactional<WriteMode>())
 		{
 			V_DIE_UNLESS(bCanSetTransactionally);
 			if constexpr (bCanSetTransactionally)
@@ -126,7 +134,7 @@ struct TWriteBarrier
 	void Set(FAccessContext Context, TValue NewValue)
 	{
 		static_assert(bCanSetTransactionally || WriteMode != EWriteMode::Transactional);
-		if (WriteMode == EWriteMode::Transactional || (WriteMode == EWriteMode::Default && AutoRTFM::IsClosed()))
+		if (IsTransactional<WriteMode>())
 		{
 			V_DIE_UNLESS(bCanSetTransactionally);
 			if constexpr (bCanSetTransactionally)

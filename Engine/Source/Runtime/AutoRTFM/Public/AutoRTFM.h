@@ -843,11 +843,10 @@ UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWrite(Type* Ptr, EWriteFlags Flags = 
 }
 
 // Performs a transactional assignment in the open, recording the existing value
-// of Ref before changing it to NewValue.
-// Can only be called in the open.
+// of Ref before changing it to NewValue. Can be called from the open or closed.
 #if UE_AUTORTFM_ENABLED
 template <typename RefType, typename ValueType>
-AUTORTFM_DISABLE_NO_SANITIZE void Assign(RefType& Ref, ValueType&& NewValue, EWriteFlags Flags = EWriteFlags::Default)
+AUTORTFM_OPEN_NO_SANITIZE void Assign(RefType& Ref, ValueType&& NewValue, EWriteFlags Flags = EWriteFlags::Default)
 {
 	autortfm_record_open_write_with_flags(&Ref, sizeof(Ref), static_cast<autortfm_write_flags>(Flags));
 	{

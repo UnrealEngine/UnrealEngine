@@ -9,10 +9,12 @@
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMMutableArray.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {
-template <bool bTransactional>
+
+template <EWriteMode WriteMode /* = EWriteMode::Default */>
 inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 {
 	if (!GetData())
@@ -20,7 +22,7 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 		uint32 Num = 0;
 		uint32 Capacity = 4;
 		VBuffer NewBuffer = VBuffer(Context, Num, Capacity, DetermineArrayType(Value));
-		SetBufferWithStoreBarrier<bTransactional>(Context, NewBuffer);
+		SetBufferWithStoreBarrier<WriteMode>(Context, NewBuffer);
 	}
 	else if (GetArrayType() != EArrayType::VValue && GetArrayType() != DetermineArrayType(Value))
 	{
@@ -29,7 +31,7 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 		{
 			Capacity = Capacity * 2;
 		}
-		ConvertDataToVValues<bTransactional>(Context, Capacity);
+		ConvertDataToVValues<WriteMode>(Context, Capacity);
 	}
 	else if (Num() == Capacity())
 	{
@@ -40,16 +42,16 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 			FMemory::Memcpy(NewBuffer.GetData(), GetData(), ByteLength());
 		}
 		// We might be copying around a VValue buffer, so we gotta barrier before we expose this buffer to the GC.
-		SetBufferWithStoreBarrier<bTransactional>(Context, NewBuffer);
+		SetBufferWithStoreBarrier<WriteMode>(Context, NewBuffer);
 	}
 
 	uint32 Index = Num();
 	V_DIE_UNLESS(Index < Capacity());
-	SetValue<bTransactional>(Context, Index, Value);
+	SetValue<WriteMode>(Context, Index, Value);
 	// The above store needs to happen before the GC sees an updated NumValues.
 	StoreStoreFence();
 	uint32& NumValues = Buffer.Get().GetHeader()->NumValues;
-	if constexpr (bTransactional)
+	if (IsTransactional<WriteMode>())
 	{
 		AutoRTFM::Assign(NumValues, NumValues + 1);
 	}
@@ -59,7 +61,7 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 	}
 	if (::Verse::IsNullTerminatedString(GetArrayType()))
 	{
-		SetNullTerminator<bTransactional>();
+		SetNullTerminator<WriteMode>();
 	}
 }
 
@@ -88,7 +90,7 @@ inline void VMutableArray::Append(FAllocationContext Context, VArrayBase& Array)
 		Buffer.Get().GetHeader()->NumValues = NewNumValues;
 		if (::Verse::IsNullTerminatedString(GetArrayType()))
 		{
-			SetNullTerminator<false>();
+			SetNullTerminator();
 		}
 	}
 }

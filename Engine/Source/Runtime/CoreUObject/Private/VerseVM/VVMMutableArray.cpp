@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "VerseVM/VVMMutableArray.h"
+
 #include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMArrayBaseInline.h"
 #include "VerseVM/Inline/VVMCellInline.h"
@@ -12,6 +13,7 @@
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMRef.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
 {
@@ -21,12 +23,12 @@ TGlobalTrivialEmergentTypePtr<&VMutableArray::StaticCppClassInfo> VMutableArray:
 
 void VMutableArray::Reset(FAllocationContext Context)
 {
-	SetBufferWithStoreBarrier<false>(Context, VBuffer());
+	SetBufferWithStoreBarrier(Context, VBuffer());
 }
 
 void VMutableArray::ResetTransactionally(FAllocationContext Context)
 {
-	SetBufferWithStoreBarrier<true>(Context, VBuffer());
+	SetBufferWithStoreBarrier<EWriteMode::Transactional>(Context, VBuffer());
 }
 
 void VMutableArray::CopyRange(uint32 SrcIndex, uint32 DstIndex, uint32 NumElements)
