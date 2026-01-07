@@ -105,7 +105,7 @@ namespace UE::Audio::Insights
 
 	struct FSignalFlowOutputData
 	{
-		float SendLevel = TNumericLimits<float>::Lowest();
+		TOptional<float> SendLevel;
 	};
 
 	struct FSignalFlowDashboardEntry : public IObjectDashboardEntry

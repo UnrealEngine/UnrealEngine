@@ -53,6 +53,9 @@ namespace UE::Audio::Insights
 		UE_API FVector2D UpdatePositionInGraph();
 		UE_API FVector2D GetCachedPositionInGraph() const;
 
+		const FSignalFlowEntryKey& GetNodeEntryKey() const { return NodeEntryKey; }
+		const TSharedPtr<FSignalFlowDashboardEntry> GetEntry() const { return Entry; }
+
 		float GetXPos() const { return XPos.Get(); }
 		float GetYPos() const { return YPos.Get(); }
 
@@ -68,6 +71,45 @@ namespace UE::Audio::Insights
 		TAttribute<EOrientation> GraphOrientation;
 
 		FOnSignalFlowNodeSelected OnNodeSelected;
+		FVector2d CachedPositionInGraph = FVector2d::Zero();
+		FSignalFlowEntryKey NodeEntryKey;
+	};
+
+	class SSignalFlowGraphSendLabel : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SSignalFlowGraphSendLabel)
+			: _SendReceiverEntryKey(),
+			_SenderPositionInGraph(FVector2d::ZeroVector),
+			_ReceiverPositionInGraph(FVector2d::ZeroVector),
+			_SendLevel(),
+			_GraphOrientation(EOrientation::Orient_Vertical)
+		{
+		}
+
+		SLATE_ARGUMENT(FSignalFlowEntryKey, SendReceiverEntryKey)
+		SLATE_ATTRIBUTE(FVector2d, SenderPositionInGraph)
+		SLATE_ATTRIBUTE(FVector2d, ReceiverPositionInGraph)
+		SLATE_ATTRIBUTE(TOptional<float>, SendLevel)
+		SLATE_ATTRIBUTE(EOrientation, GraphOrientation)
+
+		SLATE_END_ARGS()
+
+		UE_API void Construct(const FArguments& InArgs);
+		UE_API virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
+		
+		UE_API FVector2D UpdatePositionInGraph();
+		UE_API FVector2D GetCachedPositionInGraph() const;
+
+		const FSignalFlowEntryKey& GetSendReceiverEntryKey() const { return SendReceiverEntryKey; }
+
+	private:
+		FSignalFlowEntryKey SendReceiverEntryKey;
+		TAttribute<FVector2d> SenderPositionInGraph;
+		TAttribute<FVector2d> ReceiverPositionInGraph;
+		TAttribute<TOptional<float>> SendLevel;
+		TAttribute<EOrientation> GraphOrientation;
+
 		FVector2d CachedPositionInGraph = FVector2d::Zero();
 	};
 
@@ -98,12 +140,38 @@ namespace UE::Audio::Insights
 
 	private:
 		int32 OnPaintConnections(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
+
+		void CreateGraphNodes(TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys);
+		void CreateSendLabels();
+		void CleanUpOldWidgets(const TArray<FSignalFlowEntryKey>& NodeKeysToRemove);
+
 		void CreateGraphNode(const TSharedPtr<ISignalFlowNode>& Node, const float MinXPos, const float MaxXPos, const int32 DepthTracker, TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys);
+		void CreateSendLabelWidget(const FSignalFlowEntryKey& SenderEntryKey, const FSignalFlowEntryKey& ReceiverEntryKey);
+
+		enum class ENodeConnectionType : uint8
+		{
+			Input,
+			Output
+		};
+
+		TSharedPtr<SSignalFlowGraphNode> FindRealNode(const FSignalFlowEntryKey& EntryKey, const ENodeConnectionType ConnectionType) const;
+		TOptional<FSignalFlowEntryKey> FindRealNodeKey(const FSignalFlowEntryKey& EntryKey, const ENodeConnectionType ConnectionType) const;
+
+		TSharedPtr<SSignalFlowGraphSendLabel> FindSendLabel(const FSignalFlowEntryKey& SenderKey, const FSignalFlowEntryKey& ReceiverKey) const;
+		const TSharedPtr<SSignalFlowGraphSendLabel>* FindSendLabelInList(const TArray<TSharedPtr<SSignalFlowGraphSendLabel>>& SendLabelWidgets, const FSignalFlowEntryKey& ReceiverKey) const;
 
 		TSharedPtr<SCanvas> Canvas;
 
 		TMap<FSignalFlowEntryKey, TSharedPtr<SSignalFlowGraphNode>> NodeWidgets;
-		TMap<FSignalFlowEntryKey, FSignalFlowEntryKey> DummyEntryToOutNode;
+
+		struct ConnectedNodeKeys
+		{
+			FSignalFlowEntryKey RealInputKey;
+			FSignalFlowEntryKey RealOutputKey;
+		};
+
+		TMap<FSignalFlowEntryKey, ConnectedNodeKeys> DummyToRealConnectionKeys;
+		TMultiMap<FSignalFlowEntryKey, TSharedPtr<SSignalFlowGraphSendLabel>> SendLevelWidgets;
 
 		TArray<TSharedPtr<ISignalFlowNode>>* ListSource;
 		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> SelectedItem;
