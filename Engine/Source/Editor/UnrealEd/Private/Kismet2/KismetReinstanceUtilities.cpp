@@ -2693,7 +2693,7 @@ void FBlueprintCompileReinstancer::ReplaceInstancesOfClass_Inner(const TMap<UCla
 			.ReplacementActors = ReplacementActors,
 			.ReinstancedObjectsWeakReferenceMap = ReinstancedObjectsWeakReferenceMap,
 			.GraphCache = GraphCache,
-			.ConstructionVersioningData = Params.ConstructionVersioningData,
+			.ConstructionVersioningData = *Params.ConstructionVersioningData,
 			.ObjectsReplaced = ObjectsReplaced,
 			.CleanPackageList = CleanPackageList,
 			.bSelectionChanged = bSelectionChanged,
@@ -3642,7 +3642,7 @@ void FBlueprintCompileReinstancer::CategorizeClassesAndInstances(
 		bool bUseActorReinstancing = false;
 		// if we have a script constructor we would have to check it for equivalence here
 		// but there are many obstacles to script constructors:
-		const FBlake3Hash* ConstructionVersion = ReinstancingState.ConstructionVersioningData ? ReinstancingState.ConstructionVersioningData->Find(NewClass) : nullptr;
+		const FBlake3Hash* ConstructionVersion = ReinstancingState.ConstructionVersioningData.Find(NewClass);
 		// anim blueprints have uncontrolled backpointers to CDO data and therefore instances must
 		// be reconstructed after compilation:
 		if( ConstructionVersion && 
