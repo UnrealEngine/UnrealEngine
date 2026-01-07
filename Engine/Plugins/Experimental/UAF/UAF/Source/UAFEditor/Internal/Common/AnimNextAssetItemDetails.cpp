@@ -278,25 +278,6 @@ void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
 					FSlateIconFinder::FindIconForClass(SubEntryClass, "ClassIcon.Object"));
 			}
 		}
-
-		AssetSection.AddMenuEntry(
-			"AddFunction",
-			LOCTEXT("AddFunctionLabel", "Add Function"),
-			LOCTEXT("AddFunctionTooltip", "Add a function to this asset"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.Function_16x"),
-			FUIAction(
-				FExecuteAction::CreateWeakLambda(WorkspaceItemContext, [WeakWorkspaceEditor = TWeakPtr<UE::Workspace::IWorkspaceEditor>(WorkspaceEditor), EditorData]()
-				{
-					URigVMLibraryNode* NewFunction = EditorData->AddFunction(TEXT("NewFunction"), true);
-
-					// Open the new function's graph
-					if(TSharedPtr<UE::Workspace::IWorkspaceEditor> PinnedWorkspaceEditor = WeakWorkspaceEditor.Pin())
-					{
-						UObject* EditorObject = EditorData->GetEditorObjectForRigVMGraph(NewFunction->GetContainedGraph());
-						PinnedWorkspaceEditor->OpenObjects({EditorObject});
-					}
-				})
-			));
 	}));
 }
 
