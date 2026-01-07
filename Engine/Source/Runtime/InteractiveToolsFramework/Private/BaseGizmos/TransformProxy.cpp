@@ -271,6 +271,23 @@ TUniquePtr<FToolCommandChange> FTransformProxyChangeSource::EndChange()
 	return TUniquePtr<FToolCommandChange>();
 }
 
+void FTransformProxyChangeSource::CancelChange()
+{
+	if (Proxy.IsValid() && ensureMsgf(ActiveChange, TEXT("FTransformProxyChangeSource: CancelChange called without a pending change.")))
+	{
+		if (ActiveChange->bSetPivotMode)
+		{
+			Proxy->EndPivotEditSequence();
+		}
+		else
+		{
+			Proxy->EndTransformEditSequence();
+		}
+		
+		ActiveChange.Reset();
+	}
+}
+
 UObject* FTransformProxyChangeSource::GetChangeTarget()
 {
 	return Proxy.Get();

@@ -80,6 +80,10 @@ public:
 		}
 		return TUniquePtr<FToolCommandChange>();
 	}
+	virtual void CancelChange() override
+	{
+		
+	}
 	virtual UObject* GetChangeTarget() override
 	{
 		return Proxy.Get();
@@ -118,6 +122,13 @@ public:
 			IntervalGizmo->EndEditSequence();
 		}
 		return TUniquePtr<FToolCommandChange>();
+	}
+	virtual void CancelChange() override
+	{
+		if (IntervalGizmo.IsValid())
+		{
+			IntervalGizmo->EndEditSequence();
+		}
 	}
 	virtual UObject* GetChangeTarget() override
 	{

@@ -230,6 +230,7 @@ public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual TUniquePtr<FToolCommandChange> EndChange() override;
 	INTERACTIVETOOLSFRAMEWORK_API virtual UObject* GetChangeTarget() override;
 	INTERACTIVETOOLSFRAMEWORK_API virtual FText GetChangeDescription() override;
+	INTERACTIVETOOLSFRAMEWORK_API virtual void CancelChange() override;
 
 	/**
 	 * If true, the emitted changes will always have bSetPivotMode set to true, regardless of

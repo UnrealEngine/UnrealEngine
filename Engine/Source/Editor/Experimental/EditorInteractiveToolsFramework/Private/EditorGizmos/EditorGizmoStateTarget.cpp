@@ -46,6 +46,22 @@ void UEditorGizmoStateTarget::EndUpdate()
 	}
 }
 
+void UEditorGizmoStateTarget::CancelUpdate()
+{
+	const TSharedPtr<FEditorModeTools> ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr;
+	if (ensure(ModeTools))
+	{
+		// empty state for now
+		constexpr FGizmoState State;
+		(void)ModeTools->EndTransform(State);
+
+		if (TransactionManager)
+		{
+			TransactionManager->CancelUndoTransaction();
+		}
+	}
+}
+
 UEditorGizmoStateTarget* UEditorGizmoStateTarget::Construct(
 	FEditorModeTools* InModeManager,
 	const FText& InDescription,

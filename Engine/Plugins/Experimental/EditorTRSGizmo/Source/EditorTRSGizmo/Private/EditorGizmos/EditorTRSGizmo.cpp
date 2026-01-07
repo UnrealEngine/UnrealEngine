@@ -46,6 +46,7 @@
 #include "Selection.h"
 #include "SGizmoCursor.h"
 #include "ToolDataVisualizer.h"
+#include "BaseBehaviors/KeyInputBehavior.h"
 #include "Tools/AssetEditorContextInterface.h"
 #include "TransformGizmoEditorSettings.h"
 #include "ViewportInteractions/ViewportInteraction.h"
@@ -1210,6 +1211,16 @@ void UEditorTRSGizmo::SetupBehaviors()
 			}
 		}
 	}
+	
+	UKeyInputBehavior* KeyInputBehavior = NewObject<UKeyInputBehavior>();
+	KeyInputBehavior->Initialize(this, EKeys::Escape);
+	
+	KeyInputBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputDeviceState)
+	{
+		return bInInteraction;
+	};
+	
+	AddInputBehavior(KeyInputBehavior);
 }
 
 void UEditorTRSGizmo::SetupIndirectBehaviors()
@@ -4437,6 +4448,23 @@ void UEditorTRSGizmo::OnTerminateSingleClickAndDragSequence()
 		EndDeltas();
 		UpdateCursor(EGizmoElementInteractionState::Interacting, LastHitPart, true);
 	}
+}
+
+void UEditorTRSGizmo::OnKeyPressed(const FKey& KeyID)
+{
+	if (KeyID == EKeys::Escape)
+	{
+		if (ensure(StateTarget))
+		{
+			StateTarget->CancelUpdate();
+			OnTerminateSingleClickAndDragSequence();
+		}
+	}
+}
+
+void UEditorTRSGizmo::OnForceEndCapture()
+{
+	OnTerminateSingleClickAndDragSequence();
 }
 
 void UEditorTRSGizmo::OnClickRelease(const FInputDeviceRay& ReleasePos)

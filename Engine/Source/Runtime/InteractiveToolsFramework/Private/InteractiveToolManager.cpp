@@ -460,7 +460,10 @@ void UInteractiveToolManager::EndUndoTransaction()
 	TransactionsAPI->EndUndoTransaction();
 }
 
-
+void UInteractiveToolManager::CancelUndoTransaction()
+{
+	TransactionsAPI->CancelUndoTransaction();
+}
 
 void UInteractiveToolManager::EmitObjectChange(UObject* TargetObject, TUniquePtr<FToolCommandChange> Change, const FText& Description)
 {

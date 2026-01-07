@@ -43,6 +43,9 @@ public:
 	{
 	}
 
+	virtual void CancelUpdate() final
+	{
+	}
 };
 
 
@@ -71,9 +74,18 @@ public:
 			EndUpdateFunction();
 		}
 	}
+	
+	virtual void CancelUpdate()
+	{
+		if (CancelUpdateFunction)
+		{
+			CancelUpdateFunction();
+		}
+	}
 
 	TUniqueFunction<void(void)> BeginUpdateFunction = TUniqueFunction<void(void)>();
 	TUniqueFunction<void(void)> EndUpdateFunction = TUniqueFunction<void(void)>();
+	TUniqueFunction<void(void)> CancelUpdateFunction = TUniqueFunction<void(void)>();
 };
 
 
@@ -104,6 +116,14 @@ public:
 		if (TransactionManager)
 		{
 			TransactionManager->EndUndoTransaction();
+		}
+	}
+	
+	virtual void CancelUpdate() override
+	{
+		if (TransactionManager)
+		{
+			TransactionManager->CancelUndoTransaction();
 		}
 	}
 
@@ -225,6 +245,26 @@ public:
 
 				TransactionManager->EndUndoTransaction();
 			}
+		}
+	}
+	
+	virtual void CancelUpdate() override
+	{
+		if (TargetComponent.IsValid() && TransactionManager)
+		{
+			FinalTransform = InitialTransform;
+
+			for (TUniquePtr<IToolCommandChangeSource>& Source : DependentChangeSources)
+			{
+				Source->CancelChange();
+			}
+
+			for (IToolCommandChangeSource* Source : ExternalDependentChangeSources)
+			{
+				Source->CancelChange();
+			}
+
+			TransactionManager->CancelUndoTransaction();
 		}
 	}
 

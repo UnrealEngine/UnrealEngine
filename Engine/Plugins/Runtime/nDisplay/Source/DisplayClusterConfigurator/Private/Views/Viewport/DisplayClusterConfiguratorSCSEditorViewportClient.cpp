@@ -740,6 +740,12 @@ bool FDisplayClusterConfiguratorSCSEditorViewportClient::EndTransform(const FGiz
 	return true;
 }
 
+bool FDisplayClusterConfiguratorSCSEditorViewportClient::CancelTransform(const FGizmoState& InState)
+{
+	CancelTransaction();
+	return EndTransform(InState);
+}
+
 UE::Widget::EWidgetMode FDisplayClusterConfiguratorSCSEditorViewportClient::GetWidgetMode() const
 {
 	// Default to not drawing the widget
@@ -1302,6 +1308,14 @@ void FDisplayClusterConfiguratorSCSEditorViewportClient::EndTransaction()
 	{
 		delete ScopedTransaction;
 		ScopedTransaction = nullptr;
+	}
+}
+
+void FDisplayClusterConfiguratorSCSEditorViewportClient::CancelTransaction()
+{
+	if (ScopedTransaction)
+	{
+		ScopedTransaction->Cancel();
 	}
 }
 

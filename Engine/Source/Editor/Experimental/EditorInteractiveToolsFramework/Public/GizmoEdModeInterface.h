@@ -30,6 +30,15 @@ class IGizmoEdModeInterface
 
 public:
 	
+	/** Called when a transform operation begins. */
 	virtual bool BeginTransform(const FGizmoState& InState) = 0;
+	
+	/** Called when a transform operation ends. */
 	virtual bool EndTransform(const FGizmoState& InState) = 0;
+
+	/**
+	 * Called when a transform operation is canceled.
+	 * If Begin & End do not interact with transactions, `EndTransform()` is usually the correct behavior.
+	 */
+	virtual bool CancelTransform(const FGizmoState& InState) { return EndTransform(InState); }
 };

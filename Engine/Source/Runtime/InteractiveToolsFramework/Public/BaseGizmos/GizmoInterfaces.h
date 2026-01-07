@@ -300,6 +300,12 @@ public:
 	 */
 	UFUNCTION()
 	virtual void EndUpdate() = 0;
+
+	/**
+	 * CancelUpdate is called when a gizmo cancels and reverts the changes to a parameter (via a ParameterSource)
+	 */
+	UFUNCTION()
+	virtual void CancelUpdate() = 0;
 };
 
 

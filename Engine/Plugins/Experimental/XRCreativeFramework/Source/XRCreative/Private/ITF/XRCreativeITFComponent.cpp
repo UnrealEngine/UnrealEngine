@@ -260,6 +260,22 @@ public:
 
 		bInTransaction = false;
 	}
+	
+	virtual void CancelUndoTransaction() override
+	{
+#if WITH_EDITOR
+		if (bEditor)
+		{
+			GEditor->CancelTransaction(0);
+		}
+		else
+#endif
+		{
+			// TODO
+		}
+
+		bInTransaction = false;
+	}
 
 	virtual void AppendChange(UObject* TargetObject, TUniquePtr<FToolCommandChange> Change, const FText& Description) override
 	{

@@ -268,17 +268,31 @@ public:
 
 	virtual void BeginUndoTransaction(const FText& Description) override
 	{
-		GEditor->BeginTransaction(Description);
+		Transaction = MakeUnique<FScopedTransaction>(Description);
 	}
 
 	virtual void EndUndoTransaction() override
 	{
-		GEditor->EndTransaction();
+		Transaction.Reset();
+	}
+	
+	virtual void CancelUndoTransaction() override
+	{
+		if (Transaction)
+		{
+			if (GUndo)
+			{
+				GUndo->Apply();
+			}
+			
+			Transaction->Cancel();
+			Transaction.Reset();
+		}
 	}
 
 	virtual void AppendChange(UObject* TargetObject, TUniquePtr<FToolCommandChange> Change, const FText& Description) override
 	{
-		FScopedTransaction Transaction(Description);
+		FScopedTransaction ScopedTransaction(Description);
 		//if (ensure(GUndo != nullptr))		// ideally we would ensure here, but currently this can be hit on world teardown, resolution TBD
 		if (GUndo != nullptr)
 		{
@@ -322,6 +336,8 @@ public:
 protected:
 	UEditorInteractiveToolsContext* ToolsContext;
 	FEditorModeTools* EditorModeManager;
+	
+	TUniquePtr<FScopedTransaction> Transaction;
 };
 
 

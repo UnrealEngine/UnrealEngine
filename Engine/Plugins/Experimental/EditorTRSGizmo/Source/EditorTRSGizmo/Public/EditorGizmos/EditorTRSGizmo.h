@@ -274,6 +274,7 @@ UCLASS(MinimalAPI)
 class UEditorTRSGizmo
 	: public UEditorTransformGizmo
 	, public ISingleClickAndDragBehaviorTarget
+	, public IKeyInputBehaviorTarget
 {
 	GENERATED_BODY()
 
@@ -304,6 +305,11 @@ public:
 	UE_API virtual void OnClickRelease(const FInputDeviceRay& InReleasePos, bool bInIsDragOperation) override;
 	UE_API virtual void OnTerminateSingleClickAndDragSequence() override;
 	//~ End ISingleClickAndDragBehaviorTarget
+
+	//~ Begin IKeyInputBehaviorTarget interface
+	UE_API virtual void OnKeyPressed(const FKey& KeyID) override;
+	UE_API virtual void OnForceEndCapture() override;
+	//~ End IKeyInputBehaviorTarget interface
 
 private:
 	// The IClickDragBehaviorTarget functions are not used 

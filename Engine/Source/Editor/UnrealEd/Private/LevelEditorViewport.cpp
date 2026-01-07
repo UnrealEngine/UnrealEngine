@@ -5631,6 +5631,21 @@ bool FLevelEditorViewportClient::EndTransform(const FGizmoState& InState)
 	return true;
 }
 
+bool FLevelEditorViewportClient::CancelTransform(const FGizmoState& InState)
+{
+	if (TrackingTransaction.IsActive())
+	{
+		if (GUndo)
+		{
+			GUndo->Apply();
+		}
+		TrackingTransaction.Cancel();
+		EndTransform(InState);
+	}
+
+	return true;
+}
+
 /**
  * Static: Adds a hover effect to the specified object
  *

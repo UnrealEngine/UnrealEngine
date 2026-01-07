@@ -399,6 +399,11 @@ public:
 	virtual void EndUndoTransaction() = 0;
 
 	/**
+	 * Cancel and revert a started Transaction.
+	 */
+	virtual void CancelUndoTransaction() = 0;
+
+	/**
 	 * Insert an FChange into the transaction history in the current Context. 
 	 * It is safe but not necessary to call this between Begin/EndUndoTransaction;
 	 * the FChange will be automatically inserted into a Transaction.

@@ -645,6 +645,7 @@ public:
 
 	virtual bool BeginTransform(const FGizmoState& InState) { return false; }
 	virtual bool EndTransform(const FGizmoState& InState) { return false; }
+	virtual bool CancelTransform(const FGizmoState& InState) { return EndTransform(InState); }
 	
 protected:
 

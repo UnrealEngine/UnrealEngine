@@ -41,6 +41,7 @@ public:
 	virtual void TrackingStopped() override;
 	virtual bool BeginTransform(const FGizmoState& InState) override;
 	virtual bool EndTransform(const FGizmoState& InState) override;
+	virtual bool CancelTransform(const FGizmoState& InState) override;
 	virtual UE::Widget::EWidgetMode GetWidgetMode() const override;
 	virtual void SetWidgetMode(UE::Widget::EWidgetMode NewMode) override;
 	virtual void SetWidgetCoordSystemSpace(ECoordSystem NewCoordSystem) override;
@@ -208,6 +209,11 @@ protected:
 	 * Ends the current transaction, if one exists.
 	 */
 	void EndTransaction();
+
+	/**
+	 * Cancels the current transaction, if one exists.
+	 */
+	void CancelTransaction();
 
 	/**
 	 * Updates preview bounds and floor positioning

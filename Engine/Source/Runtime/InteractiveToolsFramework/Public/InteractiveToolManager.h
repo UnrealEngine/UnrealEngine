@@ -258,6 +258,9 @@ public:
 	/** Request that the Context close and commit the open Transaction */
 	INTERACTIVETOOLSFRAMEWORK_API virtual void EndUndoTransaction();
 
+	/** Request that the Context cancel and revert the open Transaction */
+	INTERACTIVETOOLSFRAMEWORK_API virtual void CancelUndoTransaction() override;
+
 	/**
 	 * Forward an FChange object to the Context
 	 * @param TargetObject the object that the FChange applies to

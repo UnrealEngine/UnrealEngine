@@ -37,6 +37,11 @@ public:
 	 * EndUpdate is called after the gizmo finished modifying the transform.
 	 */
 	virtual void EndUpdate() override;
+	
+	/*
+	 * CancelUpdate is called if a gizmo cancels a modification.
+	 */
+	virtual void CancelUpdate() override;
 
 	/**
 	 * TWeakPtr to mode manager to interface with

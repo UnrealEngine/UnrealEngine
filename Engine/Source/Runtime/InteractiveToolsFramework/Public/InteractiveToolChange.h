@@ -48,6 +48,9 @@ public:
 	/** Request that the Context close and commit the open Transaction */
 	virtual void EndUndoTransaction() = 0;
 
+	/** Request that the Context cancel and revert the open Transaction */
+	virtual void CancelUndoTransaction() = 0;
+
 	/**
 	 * Forward an FChange object to the Context
 	 * @param TargetObject the object that the FChange applies to
@@ -76,6 +79,8 @@ public:
 	virtual TUniquePtr<FToolCommandChange> EndChange() = 0;
 	virtual UObject* GetChangeTarget() = 0;
 	virtual FText GetChangeDescription() = 0;
+	
+	virtual void CancelChange() = 0;
 };
 
 
