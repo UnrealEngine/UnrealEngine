@@ -5320,18 +5320,13 @@ namespace UnrealGameSync
 
 		private void UpdateSelectedArchivesLabel()
 		{
-			if (ProjectInfo.IsUEFNProject)
-			{
-				PCBLabel.Enabled = false;
-				PCBLabel.Text = "PCB: Unavailable (uefn)";
-				return;
-			}
-
 			string text = "PCB: None";
 
-			foreach (ArchiveSettings archiveSettings in _settings.Archives.Where(archiveSettings => archiveSettings.Enabled))
+			IReadOnlyList<IArchiveChannel> channels = GetArchiveChannels();
+
+			foreach (IArchiveChannel selectedArchive in GetSelectedArchiveChannels(channels))
 			{
-				text = $"PCB: {archiveSettings.Order.FirstOrDefault(archiveSettings.Type)}";
+				text = $"PCB: {selectedArchive.Name}";
 				break;
 			}
 
@@ -5341,9 +5336,9 @@ namespace UnrealGameSync
 			}
 			else
 			{
-				foreach (ArchiveSettings archiveSettings in _projectSettings.Archives.Where(archiveSettings => archiveSettings.Enabled))
+				foreach (IArchiveChannel selectedArchive in GetSelectedProjectOverrideArchiveChannels(channels))
 				{
-					text = $"PCB: {archiveSettings.Order.FirstOrDefault(archiveSettings.Type)} (project)";
+					text = $"PCB: {selectedArchive.Name} (project)";
 					break;
 				}
 			}
