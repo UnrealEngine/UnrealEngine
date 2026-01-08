@@ -282,10 +282,10 @@ enum class EMotionWarpRotationType : uint8
 	Facing,
 
 	/** Character rotates to match the rotation of the sync point, rotated by half of full angle around up axis (180 degrees yaw) */
-	OppositeDefault,
+	OppositeDefault UE_DEPRECATED(5.8, "Use AdditionalRotationOffset instead") UMETA(Hidden),
 
 	/** Character rotates to face the sync point with their back. Essentially facing + 180 degrees yaw. */
-	OppositeFacing,
+	OppositeFacing UE_DEPRECATED(5.8, "Use AdditionalRotationOffset instead") UMETA(Hidden),
 };
 
 UENUM(BlueprintType)
@@ -377,6 +377,10 @@ public:
 	This means actor will arrive at warp target transform when the animation finishes, not when the notify ends */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
 	bool bSubtractRemainingRootMotion = false;
+
+	/** Applied as a final rotational offset on the warp target */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
+	FRotator AdditionalRotationOffset = FRotator::ZeroRotator;
 
 	/**
 	 * Allow to modify how fast the rotation is warped.

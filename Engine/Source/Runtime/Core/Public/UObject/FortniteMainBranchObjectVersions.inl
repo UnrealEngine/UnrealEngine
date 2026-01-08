@@ -736,5 +736,8 @@ FORTNITE_MAIN_VERSION(CollisionFilter64Bit, 240)
 // Add the concept of UAFAssetData
 FORTNITE_MAIN_VERSION(UAFAssetData, 241)
 
+// Add an additional rotation offset to root motion modifier and deprecate the 'Opposite' rotation methods
+FORTNITE_MAIN_VERSION(RootMotionModifierRotationOffset, 242)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

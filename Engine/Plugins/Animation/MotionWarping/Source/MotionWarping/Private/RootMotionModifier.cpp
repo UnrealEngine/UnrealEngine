@@ -74,9 +74,9 @@ void URootMotionModifier_Warp::Serialize(FArchive& Ar)
 {
 	// Handle change of default blend type
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
 	if (Ar.IsLoading())
 	{
-		const int32 CustomVersion = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
 		if (CustomVersion < FFortniteMainBranchObjectVersion::ChangeDefaultAlphaBlendType)
 		{
 			// Switch the default back to Linear so old data remains the same
@@ -84,8 +84,30 @@ void URootMotionModifier_Warp::Serialize(FArchive& Ar)
 			AddTranslationEasingFunc = EAlphaBlendOption::Linear;
 		}
 	}
-	
+
+	// Now load so any other deprecation fixup can work properly
 	Super::Serialize(Ar);
+
+	if (Ar.IsLoading())
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (CustomVersion < FFortniteMainBranchObjectVersion::RootMotionModifierRotationOffset)
+		{
+			if (RotationType == EMotionWarpRotationType::OppositeDefault)
+			{
+				RotationType = EMotionWarpRotationType::Default;
+				AdditionalRotationOffset.Yaw += 180.0f;
+				AdditionalRotationOffset.Normalize();
+			}
+			else if ( RotationType == EMotionWarpRotationType::OppositeFacing )
+			{
+				RotationType = EMotionWarpRotationType::Facing;
+				AdditionalRotationOffset.Yaw += 180.0f;
+				AdditionalRotationOffset.Normalize();
+			}
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 }
 
 FTransform FMotionWarpingTarget::GetTargetTrasform() const
@@ -424,26 +446,14 @@ FQuat URootMotionModifier_Warp::GetTargetRotation() const
 	switch (RotationType)
 	{
 		case EMotionWarpRotationType::Default:
-			return CachedTargetTransform.GetRotation();
+			return FQuat::MakeFromRotator(AdditionalRotationOffset) * CachedTargetTransform.GetRotation();
 		
 		case EMotionWarpRotationType::Facing:
 			if (const AActor* ActorOwner = GetActorOwner())
 			{
 				const FTransform& ActorTransform = ActorOwner->GetActorTransform();
 				const FVector ToSyncPoint = (CachedTargetTransform.GetLocation() - ActorTransform.GetLocation()).GetSafeNormal2D();
-				return RotationOffset * FRotationMatrix::MakeFromXZ(ToSyncPoint, FVector::UpVector).ToQuat();
-			}
-			break;
-		
-		case EMotionWarpRotationType::OppositeDefault:
-			return FRotationMatrix::MakeFromXZ(CachedTargetTransform.GetRotation().GetForwardVector() * -1, CachedTargetTransform.GetRotation().GetUpVector()).ToQuat();
-
-		case EMotionWarpRotationType::OppositeFacing:
-			if (const AActor* ActorOwner = GetActorOwner())
-			{
-				const FTransform& ActorTransform = ActorOwner->GetActorTransform();
-				const FVector ToSyncPoint = (ActorTransform.GetLocation() - CachedTargetTransform.GetLocation()).GetSafeNormal2D();
-				return RotationOffset * FRotationMatrix::MakeFromXZ(ToSyncPoint, FVector::UpVector).ToQuat();
+				return FQuat::MakeFromRotator(AdditionalRotationOffset) * FRotationMatrix::MakeFromXZ(ToSyncPoint, FVector::UpVector).ToQuat();
 			}
 			break;
 		
