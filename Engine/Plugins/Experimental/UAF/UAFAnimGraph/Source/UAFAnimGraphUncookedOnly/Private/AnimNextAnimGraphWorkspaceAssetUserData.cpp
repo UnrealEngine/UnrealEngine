@@ -39,7 +39,7 @@ void UAnimNextAnimGraphWorkspaceAssetUserData::GetWorkspaceAssetExports(FAssetRe
 	Super::GetAssetRegistryTags(Context);
 
 	UUAFAnimGraph* Asset = CastChecked<UUAFAnimGraph>(GetOuter());
-	const UAnimNextAnimationGraph_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextAnimationGraph_EditorData>(Asset);
+	const UUAFAnimGraph_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFAnimGraph_EditorData>(Asset);
 
 	UE::UAF::UncookedOnly::FUtils::GetAssetWorkspaceExports(EditorData, CachedExports, Context);
 }

@@ -40,7 +40,7 @@ TSubclassOf<UAssetUserData> UAnimNextStateTree_EditorData::GetAssetUserDataClass
 
 void UAnimNextStateTree_EditorData::RecompileVM()
 {
-	UAnimNextAnimationGraph_EditorData::RecompileVM();
+	UUAFAnimGraph_EditorData::RecompileVM();
 
 	// Skip further state tree compilation if we had errors in regular asset compilation. It can create spurious errors
 	if (bErrorsDuringCompilation)

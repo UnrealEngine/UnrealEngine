@@ -7,11 +7,11 @@
 #include "AnimNextAnimationGraphFactory.generated.h"
 
 UCLASS(MinimalAPI)
-class UAnimNextAnimationGraphFactory : public UFactory
+class UUAFAnimGraphFactory : public UFactory
 {
 	GENERATED_BODY()
 
-	UAnimNextAnimationGraphFactory();
+	UUAFAnimGraphFactory();
 
 	virtual bool ConfigureProperties() override;
 	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext) override;

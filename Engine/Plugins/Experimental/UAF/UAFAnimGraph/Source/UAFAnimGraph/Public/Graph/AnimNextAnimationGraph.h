@@ -123,8 +123,8 @@ private:
 	UE_API void ThawGraphInstances();
 #endif
 	
-	friend class UAnimNextAnimationGraphFactory;
-	friend class UAnimNextAnimationGraph_EditorData;
+	friend class UUAFAnimGraphFactory;
+	friend class UUAFAnimGraph_EditorData;
 	friend class UAnimNextVariableEntry;
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend class UE::UAF::Editor::FModuleEditor;

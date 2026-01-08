@@ -628,7 +628,7 @@ namespace UE::UAF::UncookedOnly::Private
 	}
 }
 
-void UAnimNextAnimationGraph_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSettings)
+void UUAFAnimGraph_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSettings)
 {
 	using namespace UE::UAF::UncookedOnly;
 
@@ -646,7 +646,7 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileAsset(FRigVMCompileSettings
 	AnimationGraph->DefaultEntryPoint = NAME_None;
 }
 
-void UAnimNextAnimationGraph_EditorData::BuildFunctionHeadersContext(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) const
+void UUAFAnimGraph_EditorData::BuildFunctionHeadersContext(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) const
 {
 	using namespace UE::UAF::UncookedOnly;
 	using namespace UE::UAF::UncookedOnly::Private;
@@ -703,7 +703,7 @@ void UAnimNextAnimationGraph_EditorData::BuildFunctionHeadersContext(const FRigV
 	}
 }
 
-void UAnimNextAnimationGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext)
+void UUAFAnimGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSettings& InSettings, FAnimNextProcessGraphCompileContext& OutCompileContext)
 {
 	using namespace UE::UAF::UncookedOnly;
 	using namespace UE::UAF::UncookedOnly::Private;
@@ -839,7 +839,7 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMC
 	InOutGraphs.Append(NonAnimGraphs);
 }
 
-void UAnimNextAnimationGraph_EditorData::OnCompileJobStarted()
+void UUAFAnimGraph_EditorData::OnCompileJobStarted()
 {
 	using namespace UE::UAF::UncookedOnly;
 
@@ -850,7 +850,7 @@ void UAnimNextAnimationGraph_EditorData::OnCompileJobStarted()
 	AnimationGraph->FreezeGraphInstances();
 }
 
-void UAnimNextAnimationGraph_EditorData::OnCompileJobFinished()
+void UUAFAnimGraph_EditorData::OnCompileJobFinished()
 {
 	using namespace UE::UAF::UncookedOnly;
 
@@ -860,7 +860,7 @@ void UAnimNextAnimationGraph_EditorData::OnCompileJobFinished()
 	AnimationGraph->ThawGraphInstances();
 }
 
-TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextAnimationGraph_EditorData::GetEntryClasses() const
+TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UUAFAnimGraph_EditorData::GetEntryClasses() const
 {
 	static const TSubclassOf<UAnimNextRigVMAssetEntry> Classes[] =
 	{
@@ -872,7 +872,7 @@ TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextAnimationGraph_E
 	return Classes;
 }
 
-bool UAnimNextAnimationGraph_EditorData::CanAddNewEntry(TSubclassOf<UAnimNextRigVMAssetEntry> InClass) const
+bool UUAFAnimGraph_EditorData::CanAddNewEntry(TSubclassOf<UAnimNextRigVMAssetEntry> InClass) const
 {
 	// Prevent users adding more than one animation graph
 	if(InClass == UAnimNextAnimationGraphEntry::StaticClass())
@@ -899,20 +899,20 @@ bool UAnimNextAnimationGraph_EditorData::CanAddNewEntry(TSubclassOf<UAnimNextRig
 
 UAnimNextAnimationGraphEntry* UAnimNextAnimationGraphLibrary::AddAnimationGraph(UUAFAnimGraph* InAsset, FName InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
-	return UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextAnimationGraph_EditorData>(InAsset)->AddAnimationGraph(InName, bSetupUndoRedo, bPrintPythonCommand);
+	return UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFAnimGraph_EditorData>(InAsset)->AddAnimationGraph(InName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-UAnimNextAnimationGraphEntry* UAnimNextAnimationGraph_EditorData::AddAnimationGraph(FName InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UAnimNextAnimationGraphEntry* UUAFAnimGraph_EditorData::AddAnimationGraph(FName InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	if(InName == NAME_None)
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddAnimationGraph: Invalid graph name supplied."));
+		ReportError(TEXT("UUAFAnimGraph_EditorData::AddAnimationGraph: Invalid graph name supplied."));
 		return nullptr;
 	}
 
 	if(!GetEntryClasses().Contains(UAnimNextAnimationGraphEntry::StaticClass()) || !CanAddNewEntry(UAnimNextAnimationGraphEntry::StaticClass()))
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddAnimationGraph: Cannot add an animation graph to this asset - entry is not allowed."));
+		ReportError(TEXT("UUAFAnimGraph_EditorData::AddAnimationGraph: Cannot add an animation graph to this asset - entry is not allowed."));
 		return nullptr;
 	}
 
@@ -980,12 +980,12 @@ UAnimNextAnimationGraphEntry* UAnimNextAnimationGraph_EditorData::AddAnimationGr
 	return NewEntry;
 }
 
-TSubclassOf<UAssetUserData> UAnimNextAnimationGraph_EditorData::GetAssetUserDataClass() const
+TSubclassOf<UAssetUserData> UUAFAnimGraph_EditorData::GetAssetUserDataClass() const
 {
 	return UAnimNextAnimGraphWorkspaceAssetUserData::StaticClass();
 }
 
-void UAnimNextAnimationGraph_EditorData::InitializeAssetUserData()
+void UUAFAnimGraph_EditorData::InitializeAssetUserData()
 {
 	// Here we switch user data classes to patch up old assets
 	if (IInterface_AssetUserData* OuterUserData = Cast<IInterface_AssetUserData>(GetOuter()))
@@ -1003,12 +1003,12 @@ void UAnimNextAnimationGraph_EditorData::InitializeAssetUserData()
 	Super::InitializeAssetUserData();
 }
 
-UClass* UAnimNextAnimationGraph_EditorData::GetRigVMEdGraphSchemaClass() const
+UClass* UUAFAnimGraph_EditorData::GetRigVMEdGraphSchemaClass() const
 {
 	return UUAFAnimGraphEdGraphSchema::StaticClass();
 }
 
-void UAnimNextAnimationGraph_EditorData::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject)
+void UUAFAnimGraph_EditorData::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject)
 {
 	Super::HandleModifiedEvent(InNotifType, InGraph, InSubject);
 

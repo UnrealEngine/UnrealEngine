@@ -78,11 +78,11 @@ bool FAnimationUAFRuntimeTest_InstanceDataGCMissing::RunTest(const FString& InPa
 		AUTO_REGISTER_ANIM_TRAIT(FTestTrait_InstanceDataGCMissing)
 		FScopedClearNodeTemplateRegistry ScopedClearNodeTemplateRegistry;
 
-		UFactory* GraphFactory = NewObject<UAnimNextAnimationGraphFactory>();
+		UFactory* GraphFactory = NewObject<UUAFAnimGraphFactory>();
 		UUAFAnimGraph* AnimationGraph = CastChecked<UUAFAnimGraph>(GraphFactory->FactoryCreateNew(UUAFAnimGraph::StaticClass(), GetTransientPackage(), TEXT("TestAnimNextGraph"), RF_Transient, nullptr, nullptr, NAME_None));
 		UE_RETURN_ON_ERROR(AnimationGraph != nullptr, "FAnimationUAFRuntimeTest_InstanceDataGCMissing -> Failed to create animation graph");
 
-		UAnimNextAnimationGraph_EditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextAnimationGraph_EditorData>(AnimationGraph);
+		UUAFAnimGraph_EditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFAnimGraph_EditorData>(AnimationGraph);
 		UE_RETURN_ON_ERROR(EditorData != nullptr, "FAnimationUAFRuntimeTest_InstanceDataGCMissing -> Failed to find module editor data");
 
 		UAnimNextController* Controller = Cast<UAnimNextController>(EditorData->GetRigVMClient()->GetController(EditorData->GetRigVMClient()->GetDefaultModel()));

@@ -49,8 +49,8 @@ TEST_CLASS(FAssetCreationTests, "Animation.UAF.Functional")
 		TestCommandBuilder
 			.Do(TEXT("Create AnimNext Animation Graph Asset"), [&]()
 			{
-				const TSubclassOf<UAnimNextAnimationGraphFactory> AnimGraphFactoryClass = UAnimNextAnimationGraphFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
+				const TSubclassOf<UUAFAnimGraphFactory> AnimGraphFactoryClass = UUAFAnimGraphFactory::StaticClass();
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFAnimGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
 				AnimNextAsset = CastChecked<UUAFAnimGraph>(FactoryObject);
 			})
 			.Then(TEXT("Assert AnimNext Animation Graph Asset Created and Open in Editor"), [&]()

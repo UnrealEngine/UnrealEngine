@@ -526,7 +526,7 @@ bool FAnimationAnimNextRuntimeTest_NodeLifetime::RunTest(const FString& InParame
 		AUTO_REGISTER_ANIM_TRAIT(FTraitAB_Add)
 		AUTO_REGISTER_ANIM_TRAIT(FTraitAC_Add)
 
-		UFactory* AnimationGraphFactory = NewObject<UAnimNextAnimationGraphFactory>();
+		UFactory* AnimationGraphFactory = NewObject<UUAFAnimGraphFactory>();
 		UUAFAnimGraph* AnimationGraph = CastChecked<UUAFAnimGraph>(AnimationGraphFactory->FactoryCreateNew(UUAFAnimGraph::StaticClass(), GetTransientPackage(), TEXT("TestAnimNextModule"), RF_Transient, nullptr, nullptr, NAME_None));
 		UE_RETURN_ON_ERROR(AnimationGraph != nullptr, "FAnimationAnimNextRuntimeTest_NodeLifetime -> Failed to create animation graph");
 
@@ -731,7 +731,7 @@ bool FAnimationAnimNextRuntimeTest_TraitStackBinding::RunTest(const FString& InP
 		AUTO_REGISTER_ANIM_TRAIT(FTraitAB_Add)
 		AUTO_REGISTER_ANIM_TRAIT(FTraitAC_Add)
 
-		UFactory* GraphFactory = NewObject<UAnimNextAnimationGraphFactory>();
+		UFactory* GraphFactory = NewObject<UUAFAnimGraphFactory>();
 		UUAFAnimGraph* AnimationGraph = CastChecked<UUAFAnimGraph>(GraphFactory->FactoryCreateNew(UUAFAnimGraph::StaticClass(), GetTransientPackage(), TEXT("TestAnimNextGraph"), RF_Transient, nullptr, nullptr, NAME_None));
 		UE_RETURN_ON_ERROR(AnimationGraph != nullptr, "FAnimationAnimNextRuntimeTest_TraitStackBinding -> Failed to create animation graph");
 
@@ -1151,7 +1151,7 @@ bool FAnimationAnimNextRuntimeTest_TraitSerialization::RunTest(const FString& In
 		AUTO_REGISTER_ANIM_TRAIT(FTraitSerialization_Add)
 		AUTO_REGISTER_ANIM_TRAIT(FTraitNativeSerialization_Add)
 
-		UFactory* GraphFactory = NewObject<UAnimNextAnimationGraphFactory>();
+		UFactory* GraphFactory = NewObject<UUAFAnimGraphFactory>();
 		UUAFAnimGraph* AnimationGraph = CastChecked<UUAFAnimGraph>(GraphFactory->FactoryCreateNew(UUAFAnimGraph::StaticClass(), GetTransientPackage(), TEXT("TestAnimNextGraph"), RF_Transient, nullptr, nullptr, NAME_None));
 		UE_RETURN_ON_ERROR(AnimationGraph != nullptr, "FAnimationAnimNextRuntimeTest_TraitSerialization -> Failed to create animation graph");
 

@@ -41,7 +41,7 @@ bool FEditor_AnimGraph_Variables::RunTest(const FString& InParameters)
 	
 	FFactoryAndClass FactoryClassPairs[] =
 	{
-		{ UAnimNextAnimationGraphFactory::StaticClass(), UUAFAnimGraph::StaticClass() },
+		{ UUAFAnimGraphFactory::StaticClass(), UUAFAnimGraph::StaticClass() },
 	};
 
 	for(const FFactoryAndClass& FactoryAndClass : FactoryClassPairs)
@@ -143,7 +143,7 @@ bool FEditor_AnimGraph_Graphs::RunTest(const FString& InParameters)
 	
 	FTestSettings TestSettings[] =
 	{
-		{ UAnimNextAnimationGraphFactory::StaticClass(), UUAFAnimGraph::StaticClass(), false, false, true, true },
+		{ UUAFAnimGraphFactory::StaticClass(), UUAFAnimGraph::StaticClass(), false, false, true, true },
 	};
 
 	for(const FTestSettings& TestSetting : TestSettings)
@@ -194,7 +194,7 @@ bool FEditor_AnimGraph_Graphs::RunTest(const FString& InParameters)
 		// AddAnimationGraph
 		if(TestSetting.bAnimGraphsAllowed)
 		{
-			UAnimNextAnimationGraph_EditorData* AnimationGraphEditorData = CastChecked<UAnimNextAnimationGraph_EditorData>(EditorData);
+			UUAFAnimGraph_EditorData* AnimationGraphEditorData = CastChecked<UUAFAnimGraph_EditorData>(EditorData);
 			
 			UAnimNextAnimationGraphEntry* AnimationGraphEntry = nullptr;
 			if(TestSetting.bExpectExistingAnimGraph)

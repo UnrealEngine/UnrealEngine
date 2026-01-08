@@ -97,11 +97,11 @@ bool FAnimationUAFRuntimeTest_SharedDataGC::RunTest(const FString& InParameters)
 		AUTO_REGISTER_ANIM_TRAIT(FTestTrait_SharedDataGC)
 		FScopedClearNodeTemplateRegistry ScopedClearNodeTemplateRegistry;
 
-		UFactory* GraphFactory = NewObject<UAnimNextAnimationGraphFactory>();
+		UFactory* GraphFactory = NewObject<UUAFAnimGraphFactory>();
 		TObjectPtr<UUAFAnimGraph> AnimationGraph = CastChecked<UUAFAnimGraph>(GraphFactory->FactoryCreateNew(UUAFAnimGraph::StaticClass(), GetTransientPackage(), TEXT("TestAnimNextGraph"), RF_Transient, nullptr, nullptr, NAME_None));
 		UE_RETURN_ON_ERROR(AnimationGraph != nullptr, "FAnimationUAFRuntimeTest_TraitGC -> Failed to create animation graph");
 
-		TObjectPtr<UAnimNextAnimationGraph_EditorData> EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextAnimationGraph_EditorData>(AnimationGraph.Get());
+		TObjectPtr<UUAFAnimGraph_EditorData> EditorData = UncookedOnly::FUtils::GetEditorData<UUAFAnimGraph_EditorData>(AnimationGraph.Get());
 		UE_RETURN_ON_ERROR(EditorData != nullptr, "FAnimationUAFRuntimeTest_TraitGC -> Failed to find module editor data");
 
 		TObjectPtr<UAnimNextController> Controller = Cast<UAnimNextController>(EditorData->GetRigVMClient()->GetController(EditorData->GetRigVMClient()->GetDefaultModel()));

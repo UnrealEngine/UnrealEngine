@@ -7,7 +7,7 @@
 #include "AnimNextStateTree_EditorData.generated.h"
 
 UCLASS()
-class UAFSTATETREEUNCOOKEDONLY_API UAnimNextStateTree_EditorData : public UAnimNextAnimationGraph_EditorData
+class UAFSTATETREEUNCOOKEDONLY_API UAnimNextStateTree_EditorData : public UUAFAnimGraph_EditorData
 {
 	GENERATED_BODY()
 	

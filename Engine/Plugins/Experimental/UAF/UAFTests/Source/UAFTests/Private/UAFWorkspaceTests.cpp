@@ -33,8 +33,8 @@ TEST_CLASS(FUAFWorkspaceTests, "Animation.UAF.Functional")
 		TestCommandBuilder
 			.Do(TEXT("Create Animation Graph Asset"), [&]()
 			{
-				const TSubclassOf<UAnimNextAnimationGraphFactory> AnimGraphFactoryClass = UAnimNextAnimationGraphFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
+				const TSubclassOf<UUAFAnimGraphFactory> AnimGraphFactoryClass = UUAFAnimGraphFactory::StaticClass();
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFAnimGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
 				AnimationGraphAsset = CastChecked<UUAFAnimGraph>(FactoryObject);
 				ASSERT_THAT(IsNotNull(AnimationGraphAsset));
 			})
@@ -50,8 +50,8 @@ TEST_CLASS(FUAFWorkspaceTests, "Animation.UAF.Functional")
 		TestCommandBuilder
 			.Do(TEXT("Create Animation Graph Asset"), [&]()
 			{
-				const TSubclassOf<UAnimNextAnimationGraphFactory> AnimGraphFactoryClass = UAnimNextAnimationGraphFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
+				const TSubclassOf<UUAFAnimGraphFactory> AnimGraphFactoryClass = UUAFAnimGraphFactory::StaticClass();
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFAnimGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
 				AnimationGraphAsset = CastChecked<UUAFAnimGraph>(FactoryObject);
 				ASSERT_THAT(IsNotNull(AnimationGraphAsset));
 			})
@@ -76,12 +76,12 @@ TEST_CLASS(FUAFWorkspaceTests, "Animation.UAF.Functional")
 		TestCommandBuilder
 			.Do(TEXT("Create Animation Graph Assets"), [&]()
 			{
-				const TSubclassOf<UAnimNextAnimationGraphFactory> AnimGraphFactoryClass = UAnimNextAnimationGraphFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
+				const TSubclassOf<UUAFAnimGraphFactory> AnimGraphFactoryClass = UUAFAnimGraphFactory::StaticClass();
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFAnimGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
 				AnimationGraphAsset = CastChecked<UUAFAnimGraph>(FactoryObject);
 				ASSERT_THAT(IsNotNull(AnimationGraphAsset));
 
-				UObject* FactoryObject2 = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
+				UObject* FactoryObject2 = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFAnimGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
 				AnimationGraphAsset2 = CastChecked<UUAFAnimGraph>(FactoryObject2);
 				ASSERT_THAT(IsNotNull(AnimationGraphAsset2));
 			})

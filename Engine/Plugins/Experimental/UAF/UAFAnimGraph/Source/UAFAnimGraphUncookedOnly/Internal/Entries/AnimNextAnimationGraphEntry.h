@@ -32,7 +32,7 @@ class UAnimNextAnimationGraphEntry : public UAnimNextRigVMAssetEntry, public IAn
 {
 	GENERATED_BODY()
 
-	friend class UAnimNextAnimationGraph_EditorData;
+	friend class UUAFAnimGraph_EditorData;
 	friend struct UE::UAF::Editor::FUtils;
 	friend class UE::UAF::Editor::FAnimNextAnimGraphEditorModule;
 	friend class UE::UAF::Tests::FEditor_Graphs;

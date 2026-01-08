@@ -40,13 +40,13 @@ public:
 	static UAFANIMGRAPHUNCOOKEDONLY_API UAnimNextAnimationGraphEntry* AddAnimationGraph(UUAFAnimGraph* InAsset, FName InName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 };
 
-/** Editor data for AnimNext animation graphs */
+/** Editor data for UAF animation graphs */
 UCLASS(MinimalAPI)
-class UAnimNextAnimationGraph_EditorData : public UAnimNextSharedVariables_EditorData
+class UUAFAnimGraph_EditorData : public UAnimNextSharedVariables_EditorData
 {
 	GENERATED_BODY()
 
-	friend class UAnimNextAnimationGraphFactory;
+	friend class UUAFAnimGraphFactory;
 	friend class UAnimNextEdGraph;
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend struct UE::UAF::Editor::FUtils;
