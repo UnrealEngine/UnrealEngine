@@ -15,6 +15,7 @@ namespace Electra
 			{ return MakeShareable<FMP4BoxBase>(new FMP4BoxBase(InParent, InBoxInfo)); }
 			virtual ~FMP4BoxBase() = default;
 
+			ELECTRABASE_API virtual TArray<uint8> GetBoxDataRAW() const;
 			virtual const FMP4BoxInfo& GetBoxInfo() const
 			{ return BoxInfo; }
 			virtual uint32 GetType() const

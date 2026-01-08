@@ -66,6 +66,7 @@ namespace Electra
 					Frg->MoofBox = Frg->TrafBox->FindParentBox<FMP4BoxMOOF>(MakeBoxAtom('m','o','o','f'));
 					Frg->TfhdBox = Frg->TrafBox->FindBoxRecursive<FMP4BoxTFHD>(MakeBoxAtom('t','f','h','d'), 0);
 					Frg->TrafBox->GetAllBoxInstances<FMP4BoxTRUN>(Frg->TrunBoxes, MakeBoxAtom('t','r','u','n'));
+					Frg->TrafBox->GetAllBoxInstances<FMP4BoxSUBS>(Frg->SubsBoxes, MakeBoxAtom('s','u','b','s'));
 					Frg->AbsoluteFirstSampleNumber = NumBaseTrackSamples + NumTotalFragmentSamples;
 
 					Frg->NumSamples = 0;
@@ -249,6 +250,7 @@ namespace Electra
 			// Optional sample information boxes:
 			CttsBox = StblBox->FindBoxRecursive<FMP4BoxCTTS>(MakeBoxAtom('c','t','t','s'), 0);
 			StssBox = StblBox->FindBoxRecursive<FMP4BoxSTSS>(MakeBoxAtom('s','t','s','s'), 0);
+			StblBox->GetAllBoxInstances(SubsBoxes, MakeBoxAtom('s','u','b','s'));
 			StblBox->GetAllBoxInstances(SgpdBoxes, MakeBoxAtom('s','g','p','d'));
 			StblBox->GetAllBoxInstances(SbgpBoxes, MakeBoxAtom('s','b','g','p'));
 
@@ -539,6 +541,8 @@ namespace Electra
 				It->stcoIt.SetBox(StcoBox);
 				It->stscIt.SetBox(StscBox, Convs.NumMoovSamples);
 				It->stssIt.SetBox(StssBox, Convs.NumMoovSamples);
+				// Are there subsample boxes? If yes, we use the first one only in the iterator for now.
+				It->subsIt.SetBox(SubsBoxes.Num() ? SubsBoxes[0] : nullptr, Convs.NumMoovSamples);
 				// Do we have a `rap ` group?
 				TSharedPtr<FMP4BoxSGPD, ESPMode::ThreadSafe>* rapSGPD = SgpdBoxes.FindByPredicate([](const TSharedPtr<FMP4BoxSGPD, ESPMode::ThreadSafe>& e){ return e->GetGroupingType() == MakeBoxAtom('r','a','p',' ');});
 				TSharedPtr<FMP4BoxSBGP, ESPMode::ThreadSafe>* rapSBGP = SbgpBoxes.FindByPredicate([](const TSharedPtr<FMP4BoxSBGP, ESPMode::ThreadSafe>& e){ return e->GetGroupingType() == MakeBoxAtom('r','a','p',' ');});
@@ -694,6 +698,7 @@ namespace Electra
 				stscIt.SetToSampleNumber(InFrameNumber);
 				stssIt.SetToSampleNumber(InFrameNumber);
 				rapIt.SetToSampleNumber(InFrameNumber);
+				subsIt.SetToSampleNumber(InFrameNumber);
 				FragmentVars.bInFragments = false;
 			}
 			else
@@ -731,6 +736,9 @@ namespace Electra
 				CurrentDurationTS = FTimeFraction(DTS + Duration, Timescale).GetAsTimespan() - CurrentDTS.GetAsTimespan();
 				CurrentSampleSize = stszIt.GetCurrentSampleSize();
 				bCurrentIsSyncOrRAP = stssIt.IsSyncSample() || rapIt.GetCurrentGroupDescriptionIndex() != 0;
+				// Subsample list
+				CurrentSubsampleList = subsIt.GetCurrentSubsamples();
+				CurrentSubsampleBoxFlags = subsIt.GetSubsampleBoxFlags();
 
 				// Which chunk is this sample in?
 				uint32 chunkIndex = stscIt.GetCurrentChunkIndex();
@@ -769,6 +777,9 @@ namespace Electra
 				bCurrentIsSyncOrRAP = FragmentVars.TrunIterator.IsSyncSample();
 				CurrentSampleFileOffset = FragmentVars.TrunIterator.GetAbsoluteOffset();
 				SampleNumber = FragmentVars.TrunIterator.GetAbsoluteSampleNumber();
+				// Subsample list
+				CurrentSubsampleList = FragmentVars.TrunIterator.GetSubsampleList();
+				CurrentSubsampleBoxFlags = FragmentVars.TrunIterator.GetSubsampleBoxFlags();
 			}
 		}
 
@@ -789,6 +800,7 @@ namespace Electra
 				verify(stscIt.Next());
 				verify(stssIt.Next());
 				verify(rapIt.Next());
+				verify(subsIt.Next());
 			}
 			else
 			{
@@ -826,6 +838,7 @@ namespace Electra
 				verify(stscIt.Prev());
 				verify(stssIt.Prev());
 				verify(rapIt.Prev());
+				verify(subsIt.Prev());
 			}
 			else
 			{
@@ -918,6 +931,16 @@ namespace Electra
 						FirstAbsoluteSampleNumber += Trun->GetNumberOfSamples();
 						FrameNumInTraf -= Trun->GetNumberOfSamples();
 					}
+
+					// While there can be multiple `trun` boxes there can only be one `subs` box since the
+					// standard mandates that the `flags` field shall differ between multiple `subs` boxes,
+					// but because the flags is codec specific and hence has a certain meaning it would
+					// have to be the same in the `subs` boxes if there were several, which is forbidden.
+					// See ISO/IEC 14496-12:2022 Section 8.7.7 Sub-sample information box
+
+					// Are there subsample boxes? If yes, we use the first one only in the iterator for now.
+					subsIt.SetBox(Traf->SubsBoxes.Num() ? Traf->SubsBoxes[0] : nullptr, Traf->NumSamples);
+					subsIt.SetToSampleNumber(SampleNumber);
 				}
 			}
 			check(Trun.IsValid());
@@ -953,7 +976,7 @@ namespace Electra
 				BaseOffset = InTraf->MoofBox->GetBoxFileOffset();
 			}
 		}
-		
+
 		void FMP4Track::FIterator::FTrunIterator::Update(const TSharedPtr<FMP4BoxTRUN, ESPMode::ThreadSafe>& InTrun)
 		{
 			// Determine the offset to the sample by either adding the preceding sample sizes
@@ -1005,6 +1028,8 @@ namespace Electra
 			{
 				PTS = DTS;
 			}
+			// Subsample list
+			SubsampleList = subsIt.GetCurrentSubsamples();
 		}
 
 		bool FMP4Track::FIterator::FTrunIterator::Prev()
@@ -1015,6 +1040,9 @@ namespace Electra
 			{
 				return false;
 			}
+
+			// Step the subsample iterator. There is only one for all truns so we do not need to handle moving across multiple.
+			subsIt.Prev();
 
 			TSharedPtr<FFragmentInfo::FTrackTrafs, ESPMode::ThreadSafe> Traf = FragmentInfo->TrackFragments[TrafNumber];
 			TSharedPtr<FMP4BoxTRUN, ESPMode::ThreadSafe> Trun = Traf->TrunBoxes[TrunNumber];
@@ -1029,6 +1057,8 @@ namespace Electra
 				Duration = Trun->HasSampleDurations() ? Trun->GetSampleDurations()[SampleNumber] : DefaultSampleDuration;
 				DTS = DTS - Duration;
 				PTS = DTS + (Trun->HasSampleCompositionTimeOffsets() ? Trun->GetSampleCompositionTimeOffsets()[SampleNumber] : 0);
+				// Update subsample list
+				SubsampleList = subsIt.GetCurrentSubsamples();
 				return true;
 			}
 			// Is there a trun before we can move into?
@@ -1074,6 +1104,11 @@ namespace Electra
 				// There should be samples in here.
 				check(Trun->GetNumberOfSamples());
 				SampleNumber = Trun->GetNumberOfSamples() - 1;
+
+				// Are there subsample boxes? If yes, we use the first one only in the iterator for now.
+				subsIt.SetBox(Traf->SubsBoxes.Num() ? Traf->SubsBoxes[0] : nullptr, Traf->NumSamples);
+				subsIt.SetToSampleNumber(SampleNumber);
+
 				Update(Trun);
 				return true;
 			}
@@ -1086,7 +1121,10 @@ namespace Electra
 			check(TrafNumber >= 0 && TrunNumber >= 0 && SampleNumber >= 0);
 			TSharedPtr<FFragmentInfo::FTrackTrafs, ESPMode::ThreadSafe> Traf = FragmentInfo->TrackFragments[TrafNumber];
 			TSharedPtr<FMP4BoxTRUN, ESPMode::ThreadSafe> Trun = Traf->TrunBoxes[TrunNumber];
-			
+
+			// Advance the subsample iterator. There is only one for all truns so we do not need to handle moving across multiple.
+			subsIt.Next();
+
 			// Still samples in this trun?
 			if (SampleNumber + 1 < (int32)Trun->GetNumberOfSamples())
 			{
@@ -1098,6 +1136,8 @@ namespace Electra
 				SampleSize = Trun->HasSampleSizes() ? Trun->GetSampleSizes()[SampleNumber] : DefaultSampleSize;
 				SampleFlags = Trun->HasSampleFlags() ? Trun->GetSampleFlags()[SampleNumber] : (SampleNumber == 0 && Trun->HasFirstSampleFlags()) ? Trun->GetFirstSampleFlags() : DefaultSampleFlags;
 				Duration = Trun->HasSampleDurations() ? Trun->GetSampleDurations()[SampleNumber] : DefaultSampleDuration;
+				// Update subsample list
+				SubsampleList = subsIt.GetCurrentSubsamples();
 				return true;
 			}
 			// Is there another trun following we can move into?
@@ -1124,6 +1164,11 @@ namespace Electra
 				TrunNumber = 0;
 				Trun = Traf->TrunBoxes[0];
 				SampleNumber = 0;
+
+				// Are there subsample boxes? If yes, we use the first one only in the iterator for now.
+				subsIt.SetBox(Traf->SubsBoxes.Num() ? Traf->SubsBoxes[0] : nullptr, Traf->NumSamples);
+				subsIt.SetToSampleNumber(SampleNumber);
+
 				Update(Trun);
 				return true;
 			}

@@ -449,6 +449,27 @@ namespace Electra
 
 
 		/**
+		 * `srat` box
+		 * ISO/IEC 14496-12:2022 - 12.2.3 AudioSampleEntry (12.2.3.2 Syntax)
+		 */
+		class FMP4BoxSRAT : public FMP4BoxBase
+		{
+		public:
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
+			{ return MakeShareable<FMP4BoxSRAT>(new FMP4BoxSRAT(InParent, InBoxInfo)); }
+			virtual ~FMP4BoxSRAT() = default;
+			ELECTRABASE_API uint32 GetSampleRate();
+		protected:
+			FMP4BoxSRAT(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
+				: FMP4BoxBase(InParent, InBoxInfo)
+			{ }
+			void ParseIfRequired();
+			struct FParsed;
+			TPimplPtr<FParsed> Parsed;
+		};
+
+
+		/**
 		 * Visual sample entry
 		 * ISO/IEC 14496-12:2022 - 12.1.3 Sample entry
 		 */
@@ -894,6 +915,49 @@ namespace Electra
 			ELECTRABASE_API uint64 GetChunkOffset(uint32 InIndex);
 		protected:
 			FMP4BoxSTCO(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
+				: FMP4BoxBase(InParent, InBoxInfo)
+			{ }
+			void ParseIfRequired();
+			struct FParsed;
+			TPimplPtr<FParsed> Parsed;
+		};
+
+
+		/**
+		 * `subs` box
+		 * ISO/IEC 14496-12:2022 - 8.7.7 Sub-sample information box
+		 */
+		class FMP4BoxSUBS : public FMP4BoxBase
+		{
+		public:
+			static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
+			{ return MakeShareable<FMP4BoxSUBS>(new FMP4BoxSUBS(InParent, InBoxInfo)); }
+			virtual ~FMP4BoxSUBS() = default;
+
+			ELECTRABASE_API uint32 GetFlags();
+
+			struct FSubsample
+			{
+				uint32 codec_specific_parameters = 0;
+				uint32 subsample_size = 0;
+				uint32 subsample_offset = 0;	// calculated for convenience.
+				uint8 subsample_priority = 0;
+				uint8 discardable = 0;
+			};
+			using FSubsampleList = TChunkedArray<FSubsample, 16>;
+			struct FEntry
+			{
+				uint32 FirstSampleNumber = 0;	// Sample number starts at 1, so 0 is not valid.
+				FSubsampleList SubSamples;
+				uint32 GetSampleNumber() const
+				{ return FirstSampleNumber; }
+				const FSubsampleList& GetEntries() const
+				{ return SubSamples; }
+			};
+			ELECTRABASE_API const TArray<FEntry>& GetEntries();
+
+		protected:
+			FMP4BoxSUBS(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const FMP4BoxInfo& InBoxInfo)
 				: FMP4BoxBase(InParent, InBoxInfo)
 			{ }
 			void ParseIfRequired();

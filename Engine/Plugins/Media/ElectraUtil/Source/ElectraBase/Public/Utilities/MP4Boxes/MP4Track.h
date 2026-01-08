@@ -58,6 +58,7 @@ namespace Electra
 					TSharedPtr<FMP4BoxTRAF, ESPMode::ThreadSafe> TrafBox;
 					TSharedPtr<FMP4BoxTFHD, ESPMode::ThreadSafe> TfhdBox;
 					TArray<TSharedPtr<FMP4BoxTRUN, ESPMode::ThreadSafe>> TrunBoxes;
+					TArray<TSharedPtr<FMP4BoxSUBS, ESPMode::ThreadSafe>> SubsBoxes;
 					uint32 AbsoluteFirstSampleNumber = 0;
 					int64 FirstTrackTotalDTS = 0;
 					int64 LastTrackTotalDTSAndDur = 0;
@@ -137,7 +138,12 @@ namespace Electra
 				// Returns the effective track's duration, as specified by an edit list. Timescale has been converted into `mdhd` timescale!
 				FTimeFraction GetEffectiveTrackDuration() const
 				{ return Convs.MappedDurationFromElstBox; }
-
+				// Returns the flags from the `subs` full box. Unset if there is no subsample box.
+				TOptional<uint32> GetSubsampleBoxFlags() const
+				{ return CurrentSubsampleBoxFlags; }
+				// Returns the list of subsamples for this sample, if there are any.
+				const FMP4BoxSUBS::FSubsampleList& GetSubsampleList() const
+				{ return CurrentSubsampleList; }
 				// Returns information about the first sample that is mapped to the 0-based timeline via `elst` box.
 				const FFirstSample& GetFirstSampleInfo() const
 				{ return Convs.FirstSample; }
@@ -203,6 +209,11 @@ namespace Electra
 					{ return Duration; }
 					bool IsSyncSample() const
 					{ return (SampleFlags & 0x00010000U) == 0; }
+
+					TOptional<uint32> GetSubsampleBoxFlags() const
+					{ return subsIt.GetSubsampleBoxFlags(); }
+					const FMP4BoxSUBS::FSubsampleList& GetSubsampleList() const
+					{ return SubsampleList; }
 				private:
 					void Update(const TSharedPtr<FMP4BoxTRUN, ESPMode::ThreadSafe>& InTrun);
 					void Update(const TSharedPtr<FFragmentInfo::FTrackTrafs, ESPMode::ThreadSafe>& InTraf);
@@ -230,6 +241,9 @@ namespace Electra
 					int64 DTS = 0;
 					int64 PTS = 0;
 					int64 Duration = 0;
+
+					FSUBSBoxIterator subsIt;
+					FMP4BoxSUBS::FSubsampleList SubsampleList;
 				};
 
 				FIterator() = default;
@@ -249,6 +263,7 @@ namespace Electra
 				FSTSSBoxIterator stssIt;
 				FSTCOBoxIterator stcoIt;
 				FSBGPBoxIterator rapIt;
+				FSUBSBoxIterator subsIt;
 				uint32 SampleNumber = 0;
 
 				struct FFragmentVars
@@ -267,6 +282,8 @@ namespace Electra
 				int64 CurrentSampleFileOffset = 0;
 				int64 CurrentSampleSize = 0;
 				bool bCurrentIsSyncOrRAP = false;
+				FMP4BoxSUBS::FSubsampleList CurrentSubsampleList;
+				TOptional<uint32> CurrentSubsampleBoxFlags;
 			};
 
 			// Create an interator starting at the first sample.
@@ -313,6 +330,7 @@ namespace Electra
 			TSharedPtr<FMP4BoxSTSS, ESPMode::ThreadSafe> StssBox;
 			TSharedPtr<FMP4BoxUDTA, ESPMode::ThreadSafe> UdtaBox;
 
+			TArray<TSharedPtr<FMP4BoxSUBS, ESPMode::ThreadSafe>> SubsBoxes;
 			TArray<TSharedPtr<FMP4BoxSGPD, ESPMode::ThreadSafe>> SgpdBoxes;
 			TArray<TSharedPtr<FMP4BoxSBGP, ESPMode::ThreadSafe>> SbgpBoxes;
 

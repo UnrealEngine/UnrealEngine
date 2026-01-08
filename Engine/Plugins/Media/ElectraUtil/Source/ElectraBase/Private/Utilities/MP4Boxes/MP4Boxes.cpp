@@ -11,6 +11,17 @@ namespace Electra
 	namespace UtilitiesMP4
 	{
 
+		TArray<uint8> FMP4BoxBase::GetBoxDataRAW() const
+		{
+			TArray<uint8> Raw;
+			Raw.AddUninitialized(8 + BoxInfo.Data.Num());
+			uint32* bd = reinterpret_cast<uint32*>(Raw.GetData());
+			*bd++ = EndianSwap(static_cast<uint32>(Raw.Num()));
+			*bd++ = EndianSwap(BoxInfo.Type);
+			FMemory::Memcpy(bd, BoxInfo.Data.GetData(), BoxInfo.Data.Num());
+			return Raw;
+		}
+
 		void FMP4BoxBase::ProcessBoxChildrenRecursively(FMP4AtomReader& InOutReader, const FMP4BoxInfo& InCurrentBoxInfo)
 		{
 			FMP4BoxInfo bi;
@@ -744,6 +755,13 @@ namespace Electra
 
 			// There can now be additional boxes following, like `esds`, `chnl`, `dmix`, `btrt`, etc.
 			ProcessBoxChildrenRecursively(ar, BoxInfo);
+
+			// Check if there is an `srat` box to get the 32 bit sample rate from.
+			auto SRATBox = FindBoxRecursive<FMP4BoxSRAT>(Electra::UtilitiesMP4::MakeBoxAtom('s','r','a','t'), 0);
+			if (SRATBox.IsValid())
+			{
+				Parsed->SampleRate = SRATBox->GetSampleRate();
+			}
 		}
 
 		uint16 FMP4BoxAudioSampleEntry::GetDataReferenceIndex()
@@ -1226,6 +1244,32 @@ namespace Electra
 
 /****************************************************************************************************************************************************/
 
+		struct FMP4BoxSRAT::FParsed
+		{
+			uint32 SampleRate = 0;
+			uint32 Flags = 0;
+			uint8 Version = 0;
+		};
+		void FMP4BoxSRAT::ParseIfRequired()
+		{
+			if (Parsed.IsValid())
+			{
+				return;
+			}
+			Parsed = MakePimpl<FParsed>();
+			FMP4AtomReader ar(BoxInfo.Data);
+			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
+			ar.Read(Parsed->SampleRate);
+		}
+
+		uint32 FMP4BoxSRAT::GetSampleRate()
+		{
+			ParseIfRequired();
+			return Parsed->SampleRate;
+		}
+
+/****************************************************************************************************************************************************/
+
 		struct FMP4BoxSTTS::FParsed
 		{
 			TArray<FEntry> Entries;
@@ -1506,6 +1550,77 @@ namespace Electra
 		{
 			ParseIfRequired();
 			return InIndex < Parsed->NumberOfEntries ? Parsed->SizeArray32 ? GetFromBigEndian(Parsed->SizeArray32[InIndex]) : GetFromBigEndian(Parsed->SizeArray64[InIndex]) : 0;
+		}
+
+/****************************************************************************************************************************************************/
+
+		struct FMP4BoxSUBS::FParsed
+		{
+			TArray<FMP4BoxSUBS::FEntry> Entries;
+			uint32 Flags = 0;
+			uint8 Version = 0;
+		};
+		void FMP4BoxSUBS::ParseIfRequired()
+		{
+			if (Parsed.IsValid())
+			{
+				return;
+			}
+			Parsed = MakePimpl<FParsed>();
+			FMP4AtomReader ar(BoxInfo.Data);
+			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
+			uint32 entry_count;
+			ar.Read(entry_count);
+			Parsed->Entries.SetNum(entry_count);
+			uint32 SampleIndex = 0;
+			for(uint32 i=0; i<entry_count; ++i)
+			{
+				uint32 sample_delta;
+				uint16 subsample_count;
+				ar.Read(sample_delta);
+				ar.Read(subsample_count);
+				SampleIndex += sample_delta;
+				check(i || sample_delta);	// the first delta must not be zero
+				Parsed->Entries[i].FirstSampleNumber = SampleIndex;
+				if (subsample_count)
+				{
+					uint32 subsample_offset = 0;
+					Parsed->Entries[i].SubSamples.Reserve(subsample_count);
+					for(int32 j=0; j<subsample_count; ++j)
+					{
+						FMP4BoxSUBS::FSubsample ss;
+						if (Parsed->Version == 1)
+						{
+							ar.Read(ss.subsample_size);
+						}
+						else
+						{
+							uint16 sssize;
+							ar.Read(sssize);
+							ss.subsample_size = sssize;
+						}
+						ar.Read(ss.subsample_priority);
+						ar.Read(ss.discardable);
+						ar.Read(ss.codec_specific_parameters);
+						// Calculate the offset into the sample for convenience.
+						ss.subsample_offset = subsample_offset;
+						subsample_offset += ss.subsample_size;
+						Parsed->Entries[i].SubSamples.Emplace(MoveTemp(ss));
+					}
+				}
+			}
+		}
+
+		uint32 FMP4BoxSUBS::GetFlags()
+		{
+			ParseIfRequired();
+			return Parsed->Flags;
+		}
+
+		const TArray<FMP4BoxSUBS::FEntry>& FMP4BoxSUBS::GetEntries()
+		{
+			ParseIfRequired();
+			return Parsed->Entries;
 		}
 
 /****************************************************************************************************************************************************/
@@ -2586,6 +2701,7 @@ namespace Electra
 			FactoryMap.Add(MakeBoxAtom('s','t','z','2'), &FMP4BoxSTSZ::Create);
 			FactoryMap.Add(MakeBoxAtom('s','t','c','o'), &FMP4BoxSTCO::Create);
 			FactoryMap.Add(MakeBoxAtom('c','o','6','4'), &FMP4BoxSTCO::Create);
+			FactoryMap.Add(MakeBoxAtom('s','u','b','s'), &FMP4BoxSUBS::Create);
 			FactoryMap.Add(MakeBoxAtom('s','a','i','z'), &FMP4BoxSAIZ::Create);
 			FactoryMap.Add(MakeBoxAtom('s','a','i','o'), &FMP4BoxSAIO::Create);
 			FactoryMap.Add(MakeBoxAtom('s','g','p','d'), &FMP4BoxSGPD::Create);
@@ -2624,6 +2740,7 @@ namespace Electra
 			FactoryMap.Add(MakeBoxAtom('m','d','c','v'), &FMP4BoxMDCV::Create);
 			FactoryMap.Add(MakeBoxAtom('b','t','r','t'), &FMP4BoxBTRT::Create);
 			FactoryMap.Add(MakeBoxAtom('p','a','s','p'), &FMP4BoxPASP::Create);
+			FactoryMap.Add(MakeBoxAtom('s','r','a','t'), &FMP4BoxSRAT::Create);
 
 			FactoryMap.Add(MakeBoxAtom('s','i','n','f'), &FMP4BoxSINF::Create);
 			FactoryMap.Add(MakeBoxAtom('f','r','m','a'), &FMP4BoxFRMA::Create);
