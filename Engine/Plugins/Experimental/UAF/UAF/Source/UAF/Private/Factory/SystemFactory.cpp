@@ -7,6 +7,7 @@
 #include "Factory/UAFSystemBuilder.h"
 #include "Module/AnimNextModule.h"
 #include "Misc/CoreDelegates.h"
+#include "UAF/UAFAssetData.h"
 
 namespace UE::UAF::Private
 {
@@ -18,21 +19,12 @@ static TStripedMap<32, uint64, TWeakObjectPtr<const UUAFSystem>> GSystemMap;
 
 // All registered object -> param mappings
 static TMap<FTopLevelAssetPath, TPair<FUAFSystemFactoryParams, FSystemFactory::FParamsInitializer>> GDefaultParamsForObject;
-static TArray<UClass*> GAllFactoryClasses;
+static TArray<TSubScriptStructOf<FUAFSystemFactoryAsset>> GAllFactoryStructs;
 
-const TPair<FUAFSystemFactoryParams, FSystemFactory::FParamsInitializer>* FindSystemParamsForClass(const UClass* InClass)
+const TPair<FUAFSystemFactoryParams, FSystemFactory::FParamsInitializer>* FindSystemParamsForAssetData(TConstStructView<FUAFSystemFactoryAsset> AssetData)
 {
-	const UClass* CurrentClass = InClass;
-	const TPair<FUAFSystemFactoryParams, FSystemFactory::FParamsInitializer>* FoundParams = nullptr;
-	while (FoundParams == nullptr && CurrentClass != nullptr)
-	{
-		FoundParams = GDefaultParamsForObject.Find(CurrentClass->GetClassPathName());
-		CurrentClass = CurrentClass->GetSuperClass();
-	}
-
-	return FoundParams;
+	return GDefaultParamsForObject.Find(AssetData.GetScriptStruct()->GetStructPathName());
 }
-
 }
 
 namespace UE::UAF
@@ -76,25 +68,17 @@ const UUAFSystem* FSystemFactory::BuildSystem(const ISystemBuilder& InBuilder)
 	return System.Get();
 }
 
-const FUAFSystemFactoryParams& FSystemFactory::GetDefaultParamsForClass(const UClass* InClass)
+FUAFSystemFactoryParams FSystemFactory::GetDefaultParamsForAsset(TConstStructView<FUAFSystemFactoryAsset> Asset)
 {
-	check(InClass);
-	const TPair<FUAFSystemFactoryParams, FParamsInitializer>* ParamsTask = Private::FindSystemParamsForClass(InClass);
-	check(ParamsTask != nullptr);	// Unregistered object type
-	return ParamsTask->Key;
-}
-
-FUAFSystemFactoryParams FSystemFactory::GetDefaultParamsForObject(const UObject* InObject)
-{
-	check(InObject);
-	const TPair<FUAFSystemFactoryParams, FParamsInitializer>* ParamsTask = Private::FindSystemParamsForClass(InObject->GetClass());
-	check(ParamsTask != nullptr);	// Unregistered object type
+	check(Asset.IsValid());
+	const TPair<FUAFSystemFactoryParams, FParamsInitializer>* ParamsTask = Private::FindSystemParamsForAssetData(Asset);
+	checkf(ParamsTask != nullptr, 	TEXT("Couldn't find UAF system factory params for asset data type %s"), *Asset.GetScriptStruct()->GetStructPathName().ToString());
 
 	FUAFSystemFactoryParams ParamsCopy = ParamsTask->Key;
 	if (ParamsCopy.Builder.ComponentStructs.Num() > 0 || ParamsCopy.Builder.VariablesStructs.Num() > 0)
 	{
 		FSystemFactoryParamsInitializerContext Context;
-		Context.Object = InObject;
+		Context.AssetData = Asset;
 		Context.ComponentStructs = ParamsCopy.Builder.ComponentStructs;
 		Context.VariablesStructs = ParamsCopy.Builder.VariablesStructs;
 		ParamsTask->Value(Context);
@@ -102,15 +86,18 @@ FUAFSystemFactoryParams FSystemFactory::GetDefaultParamsForObject(const UObject*
 	return ParamsCopy;
 }
 
-void FSystemFactory::RegisterDefaultParamsForClass(const UClass* InClass, FUAFSystemFactoryParams&& InParams, FParamsInitializer&& InInitializer)
+void FSystemFactory::RegisterAsset(const TSubScriptStructOf<FUAFSystemFactoryAsset>& ScriptStruct, FUAFSystemFactoryParams&& InParams,
+	FParamsInitializer&& InInitializer)
 {
-	Private::GDefaultParamsForObject.Add(InClass->GetClassPathName(), {MoveTemp(InParams), MoveTemp(InInitializer)});
-	Private::GAllFactoryClasses.Add(const_cast<UClass*>(InClass));
+	checkf(Private::GAllFactoryStructs.Contains(ScriptStruct) == false, TEXT("Attempting to register ScriptStruct %s twice"), *ScriptStruct->GetStructPathName().ToString());
+	
+	Private::GDefaultParamsForObject.Add(ScriptStruct->GetStructPathName(), {MoveTemp(InParams), MoveTemp(InInitializer)});
+	Private::GAllFactoryStructs.Add(ScriptStruct);
 }
 
-TConstArrayView<UClass*> FSystemFactory::GetRegisteredClasses()
+TConstArrayView<TSubScriptStructOf<FUAFSystemFactoryAsset>> FSystemFactory::GetRegisteredAssetDataTypes()
 {
-	return Private::GAllFactoryClasses;
+	return Private::GAllFactoryStructs;
 }
 
 void FSystemFactory::Init()
@@ -128,7 +115,7 @@ void FSystemFactory::OnPreExit()
 {
 	Private::GSystemMap.Empty();
 	Private::GDefaultParamsForObject.Empty();
-	Private::GAllFactoryClasses.Empty();
+	Private::GAllFactoryStructs.Empty();
 }
 
 }

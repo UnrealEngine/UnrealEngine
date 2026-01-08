@@ -10,6 +10,7 @@
 #include "TraitInterfaces/IHierarchy.h"
 #include "Traits/BlendSpacePlayerTraitData.h"
 #include "Traits/SequencePlayerTraitData.h"
+#include "UAF/UAFAssetFactory.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FChooserPlayerTrait
@@ -111,13 +112,20 @@ namespace UE::UAF
 			 	InstanceData->CurrentCurveOverridesHash != Settings.CurveOverrides.Hash)
 			{
 				IBlendStack::FGraphRequest GraphRequest;
+				
+				const UUAFAnimGraph* AnimationGraph = nullptr;
 
-				if (Settings.FactoryParams)
+				if (Settings.AssetData.IsValid())
 				{
-					GraphRequest.FactoryParams = *Settings.FactoryParams;
+					AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, Settings.AssetData, GraphRequest.FactoryParams);
 				}
-
-				if (const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, Result, GraphRequest.FactoryParams))
+				else if (Result != nullptr)
+				{
+					// We have no asset data handle but have a UObject result... try to make a graph from the UObject
+					AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, Result, GraphRequest.FactoryParams);
+				}
+				
+				if (AnimationGraph != nullptr)
 				{
 					GraphRequest.FactoryObject = Result;
 					GraphRequest.AnimationGraph = AnimationGraph;

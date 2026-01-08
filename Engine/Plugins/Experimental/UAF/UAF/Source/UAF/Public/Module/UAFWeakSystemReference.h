@@ -85,6 +85,8 @@ struct FUAFWeakSystemReference
 	// @return see EPropertyBagResult
 	UE_API EPropertyBagResult ReadVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction) const;
 
+	UE_API const UUAFSystem* GetSystem() const;
+
 private:
 	friend UE::UAF::FSystemReference;
 	friend FAnimNextModuleInstance;

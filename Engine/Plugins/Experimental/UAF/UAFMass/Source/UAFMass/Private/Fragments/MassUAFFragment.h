@@ -4,6 +4,7 @@
 
 #include "MassCommonFragments.h"
 #include "Module/SystemReference.h"
+#include "UAF/UAFAssetData.h"
 #include "MassUAFFragment.generated.h"
 
 
@@ -16,7 +17,7 @@ struct FMassUAFFragment : public FObjectWrapperFragment
 	GENERATED_BODY()
 	// @TODO: We don't need this data after UAF system creation. Remove this when we figure out the correct init flow i.e. shared/chunk fragment or Subsystem ownership.
 	UPROPERTY(transient)
-	TObjectPtr<const UObject> Asset = nullptr;
+	TInstancedStruct<FUAFSystemFactoryAsset> Asset;
 
 	UE::UAF::FSystemReference SystemReference;
 };

@@ -3,7 +3,6 @@
 #include "Traits/BlendStackTrait.h"
 
 #include "Animation/AnimSequence.h"
-#include "AnimNextAnimGraphSettings.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
 #include <limits>

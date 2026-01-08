@@ -14,6 +14,7 @@
 #include "EvaluationVM/EvaluationVM.h"
 #include "Factory/AnimGraphFactory.h"
 #include "Traits/SynchronizeUsingGroupsTraitData.h"
+#include "UAF/UAFAssetFactory.h"
 
 namespace UE::UAF
 {
@@ -112,7 +113,8 @@ namespace UE::UAF
 
 			if (bDoBlend && AnimationAsset)
 			{
-				FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForClass(AnimationAsset->GetClass());
+				TInstancedStruct<FUAFGraphFactoryAsset> AssetHandle = FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFGraphFactoryAsset>(AnimationAsset);
+				FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForAsset(AssetHandle);
 				if (bIsBlendSpace)
 				{
 					FBlendSpacePlayerData BlendSpacePlayer;
@@ -142,7 +144,7 @@ namespace UE::UAF
 					FactoryParams.PushPublicTrait(AnimSequencePlayer);
 				}
 
-				const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, AnimationAsset, FactoryParams);
+				const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, AssetHandle, FactoryParams);
 				if (AnimationGraph != nullptr)
 				{
 					IBlendStack::FGraphRequest NewGraphRequest;

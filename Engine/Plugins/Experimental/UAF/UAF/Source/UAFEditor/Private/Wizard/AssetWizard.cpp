@@ -24,10 +24,8 @@
 #include "Workspace/AnimNextWorkspaceFactory.h"
 #include "ObjectTools.h"
 #include "TemplateConfig.h"
-#include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
 #include "UObject/SavePackage.h"
-#include "PackageTools.h"
 
 #define LOCTEXT_NAMESPACE "UE::UAF::Editor::Wizard"
 
@@ -192,7 +190,7 @@ namespace UE::UAF::Editor
 							UObject** UserAssetToAssignPtr = TemplateToUserAssetMap.Find(Template->SystemToAssignToComponent);
 							if (ensureAlwaysMsgf(UserAssetToAssignPtr, TEXT("Asset Wizard: Could not find user system asset counterpart for '%s' to assign to the UAF component. Is the template itself misconfigured?"), *Template->AssetToOpen->GetFullName()))
 							{
-								UAFComp->SetAsset(*UserAssetToAssignPtr);
+								UAFComp->SetAssetFromObject(*UserAssetToAssignPtr);
 							}
 						}
 					}

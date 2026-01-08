@@ -10,8 +10,10 @@
 #include "Factory/AnimNextFactoryParams.h"
 #include "UAFAnimChooser.h"
 #include "ChooserPlayerTraitData.h"
+#include "UAFGraphFactoryAsset_Chooser.h"
 #include "Traits/BlendSmoother.h"
 #include "Traits/BlendStackTrait.h"
+#include "UAF/UAFAssetFactory.h"
 
 namespace UE::UAF::Chooser
 {
@@ -34,22 +36,31 @@ public:
 			Params.PushPublicTraitStruct<FAnimNextBlendStackCoreTraitSharedData>();
 			Params.PushPublicTraitStruct<FAnimNextBlendSmootherCoreTraitSharedData>();
 			Params.PushPublicTraitStruct<FChooserPlayerData>();
-		
-			FAnimGraphFactory::RegisterDefaultParamsForClass(
-				UUAFAnimChooserTable::StaticClass(),
+
+			FAnimGraphFactory::RegisterAsset<FUAFGraphFactoryAsset_Chooser>(
 				MoveTemp(Params),
-				[](const FFactoryParamsInitializerContext& InContext)
+				[](const FUAFGraphFactoryAsset_Chooser& AssetData, const FFactoryParamsInitializerContext& InContext)
 				{
-					ensure(InContext.AccessStruct<FChooserPlayerData>([&InContext](FChooserPlayerData& InStruct)
+					ensure(InContext.AccessStruct<FChooserPlayerData>([&AssetData, &InContext](FChooserPlayerData& InStruct)
 					{
-						InStruct.SetChooser(CastChecked<UUAFAnimChooserTable>(InContext.GetObject()));
+						InStruct.SetChooser(AssetData.ChooserTable);
 					}));
 				});
+		}
+
+		{
+			// Register with asset factory
+			FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_Chooser, UUAFAnimChooserTable>(
+				[](const UUAFAnimChooserTable* ChooserTable)
+			{
+				return FUAFGraphFactoryAsset_Chooser(ChooserTable);
+			});
 		}
 	}
 
 	virtual void ShutdownModule() override
 	{
+		FAssetDataFactory::UnregisterAsset<FUAFGraphFactoryAsset_Chooser, UUAFAnimChooserTable>();
 	}
 
 };

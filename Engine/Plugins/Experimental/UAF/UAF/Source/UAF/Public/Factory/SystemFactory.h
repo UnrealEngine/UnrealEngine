@@ -4,12 +4,15 @@
 
 #include "CoreTypes.h"
 #include "Factory/UAFSystemFactoryParams.h"
+#include "Templates/SubScriptStructOf.h"
 
 #define UE_API UAF_API
 
+struct FUAFSystemFactoryAsset;
 class UUAFSystem;
 class UObject;
 struct FUAFAssetInstanceComponent;
+class IUAFAssetData;
 
 namespace UE::UAF
 {
@@ -24,9 +27,9 @@ namespace UE::UAF
 struct FSystemFactoryParamsInitializerContext
 {
 	// Get the object used to initialize the params (e.g. AnimSequence for a player)
-	const UObject* GetObject() const
+	TConstStructView<FUAFSystemFactoryAsset> GetAssetData() const
 	{
-		return Object;
+		return AssetData;
 	}
 
 	// Access a component struct during initialization
@@ -64,7 +67,7 @@ private:
 
 	TArrayView<TInstancedStruct<FUAFAssetInstanceComponent>> ComponentStructs;
 	TArrayView<FInstancedStruct> VariablesStructs;
-	const UObject* Object = nullptr;
+	TConstStructView<FUAFSystemFactoryAsset> AssetData;
 };
 
 // Creates or recycles programmatically-generated systems
@@ -75,21 +78,29 @@ struct FSystemFactory
 	// Make a system from the specified recipe
 	UE_API static const UUAFSystem* BuildSystem(const ISystemBuilder& InBuilder);
 
-	// Get default params used to build & initialize a system according to registered object class
-	UE_API static const FUAFSystemFactoryParams& GetDefaultParamsForClass(const UClass* InClass);
-
 	// Get default params used to build & initialize a system according to registered object class, copying InObject via the registered initializer
 	// Effective equivalent of GetDefaultParamsForClass and InitializeDefaultParamsForObject.
-	UE_API static FUAFSystemFactoryParams GetDefaultParamsForObject(const UObject* InObject);
+	UE_API static FUAFSystemFactoryParams GetDefaultParamsForAsset(TConstStructView<FUAFSystemFactoryAsset> Asset);
 
 	// Function used to initialize the object for the factory-generated system
 	using FParamsInitializer = TFunction<void(const FSystemFactoryParamsInitializerContext&)>;
 
-	// Register default params used to build & initialize a system according to the supplied object class
-	UE_API static void RegisterDefaultParamsForClass(const UClass* InClass, FUAFSystemFactoryParams&& InParams, FParamsInitializer&& InInitializer);
+	template<typename TAssetData>
+	using TParamsInitializer = TFunction<void(const TAssetData&, const FSystemFactoryParamsInitializerContext&)>;
+
+	UE_API static void RegisterAsset(const TSubScriptStructOf<FUAFSystemFactoryAsset>& AssetStructType, FUAFSystemFactoryParams&& InParams, FParamsInitializer&& InInitializer);
+
+	template<typename TAssetData>
+	static void RegisterAsset(FUAFSystemFactoryParams&& InParams, TParamsInitializer<TAssetData>&& InInitializer)
+	{
+		RegisterAsset(TAssetData::StaticStruct(), MoveTemp(InParams), [InInitializer](const FSystemFactoryParamsInitializerContext& InContext)
+			{
+				InInitializer(*InContext.GetAssetData().GetPtr<TAssetData>(), InContext);
+			});
+	}
 
 	// Get all registered classes used to generate factory systems
-	UE_API static TConstArrayView<UClass*> GetRegisteredClasses();
+	UE_API static TConstArrayView<TSubScriptStructOf<FUAFSystemFactoryAsset>> GetRegisteredAssetDataTypes();
 
 private:
 	friend FAnimNextModuleImpl;

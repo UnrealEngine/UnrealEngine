@@ -4,7 +4,6 @@
 
 #include "Module/AnimNextModuleInstance.h"
 #include "Graph/AnimNextGraphInstance.h"
-#include "AnimNextAnimGraphSettings.h"
 #include "Animation/AnimSequence.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "TraitInterfaces/IEvaluate.h"
@@ -15,10 +14,8 @@
 #include "AnimNextControlRigModule.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
-#include "Animation/AnimNodeBase.h"
 #include "AnimationDataSource.h"
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
-#include "ControlRigTask.h"
 #if WITH_EDITOR
 #include "RigVMDeveloperTypeUtils.h"
 #include "RigVMModel/RigVMController.h"

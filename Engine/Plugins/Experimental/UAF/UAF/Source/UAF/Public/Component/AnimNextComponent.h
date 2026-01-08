@@ -12,6 +12,8 @@
 
 #include "AnimNextComponent.generated.h"
 
+struct FUAFSystemFactoryAsset;
+
 namespace UE::Workspace
 {
 	class IWorkspaceViewportController;
@@ -189,10 +191,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UAF")
 	UAF_API void RemoveModuleEventSubsequent(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName);
 
-	UAF_API TObjectPtr<UObject> GetAsset() const;
+	TConstStructView<FUAFSystemFactoryAsset> GetAssetData() const { return AssetData; }
 
 private:
-	UAF_API void SetAsset(TObjectPtr<UObject> InAsset);
+	UAF_API void SetAssetFromObject(const UObject* InAsset);
+	UAF_API void SetAsset(TInstancedStruct<FUAFSystemFactoryAsset>&& AssetData);
+	UAF_API void SetAsset(TConstStructView<FUAFSystemFactoryAsset> AssetData);
 
 	UAF_API void RegisterSystem();
 	UAF_API void UnregisterSystem();
@@ -219,8 +223,14 @@ private:
 	friend class UE::UAF::Editor::SUAFGraphAssetPreview;
 
 	// The asset that this component will run
-	UPROPERTY(EditAnywhere, Category="Asset", DisplayName="Asset", meta=(GetAllowedClasses="/Script/UAF.AnimNextConfig:GetAllowedAssetClasses"))
-	TObjectPtr<UObject> Asset = nullptr;
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "UAnimNextComponent::Asset is replaced by AssetData")
+	UPROPERTY()
+	TObjectPtr<UObject> Asset_DEPRECATED = nullptr;
+#endif // WITH_EDITORONLY_DATA
+
+	UPROPERTY(EditAnywhere, Category="Asset", meta=(ExcludeBaseStruct))
+	TInstancedStruct<FUAFSystemFactoryAsset> AssetData;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()

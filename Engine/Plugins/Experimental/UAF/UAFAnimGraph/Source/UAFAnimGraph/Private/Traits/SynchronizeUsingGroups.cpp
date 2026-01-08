@@ -163,9 +163,9 @@ namespace UE::UAF
 		ITimelinePlayer::AdvanceBy(Context, Binding, DeltaTime, bDispatchEvents);
 	}
 
-	void FSynchronizeUsingGroupsTrait::GetFactoryParams(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, const UObject* InObject, FAnimNextFactoryParams& InOutParams) const
+	void FSynchronizeUsingGroupsTrait::GetFactoryParams(FExecutionContext& Context, const TTraitBinding<IGraphFactory>& Binding, FGraphAssetHandleConstView InAssetData, FAnimNextFactoryParams& InOutParams) const
 	{
-		IGraphFactory::GetFactoryParams(Context, Binding, InObject, InOutParams);
+		IGraphFactory::GetFactoryParams(Context, Binding, InAssetData, InOutParams);
 
 		TTraitBinding<IGroupSynchronization> GroupSyncTrait;
 		Binding.GetStackInterface(GroupSyncTrait);

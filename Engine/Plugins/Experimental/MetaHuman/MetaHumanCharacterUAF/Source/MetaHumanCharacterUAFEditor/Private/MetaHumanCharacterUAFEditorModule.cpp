@@ -15,6 +15,8 @@
 #include "MetaHumanCharacterUAFProjectSettings.h"
 #include "Component/AnimNextComponent.h"
 #include "Graph/PostProcessAnimationAssetUserData.h"
+#include "Module/UAFSystemAssetData.h"
+#include "UAF/UAFAssetData.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanCharacterUAF, Log, All);
 
@@ -227,15 +229,19 @@ public:
 				if (UAnimNextComponent* UAFComponent = Cast<UAnimNextComponent>(ActorComponent))
 				{
 					// Recompile UAF module.
-					if (TObjectPtr<UUAFSystem> Module = Cast<UUAFSystem>(UAFComponent->GetAsset()))
+					UE::UAF::FSystemAssetHandleConstView UAFAsset = UAFComponent->GetAssetData();
+					if (const FUAFSystemFactoryAsset_System* SystemAsset = UAFAsset.GetPtr<FUAFSystemFactoryAsset_System>())
 					{
-						if (UAnimNextRigVMAsset* AnimNextRigVMAsset = CastChecked<UAnimNextRigVMAsset>(Module.Get()))
+						if (UUAFSystem* MutableSystem = const_cast<UUAFSystem*>(SystemAsset->System.Get()))
 						{
-							if (UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset))
+							if (UAnimNextRigVMAsset* AnimNextRigVMAsset = CastChecked<UAnimNextRigVMAsset>(MutableSystem))
 							{
-								if (IRigVMClientHost* VMClientHost = Cast<IRigVMClientHost>(EditorData))
+								if (UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset))
 								{
-									VMClientHost->RecompileVM();
+									if (IRigVMClientHost* VMClientHost = Cast<IRigVMClientHost>(EditorData))
+									{
+										VMClientHost->RecompileVM();
+									}
 								}
 							}
 						}

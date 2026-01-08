@@ -8,6 +8,7 @@
 #include "AlphaBlend.h"
 #include "Factory/AnimNextFactoryParams.h"
 #include "StructUtils/PropertyBag.h"
+#include "UAF/UAFAssetData.h"
 
 #include "AnimNextStateTreeGraphInstanceTask.generated.h"
 
@@ -18,6 +19,16 @@ struct UAFSTATETREE_API FAnimNextGraphInstanceTaskInstanceData
 {
 	GENERATED_BODY()
 
+	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAnimNextGraphInstanceTaskInstanceData() = default;
+	~FAnimNextGraphInstanceTaskInstanceData() = default;
+	FAnimNextGraphInstanceTaskInstanceData(const FAnimNextGraphInstanceTaskInstanceData&) = default;
+	FAnimNextGraphInstanceTaskInstanceData(FAnimNextGraphInstanceTaskInstanceData&&) = default;
+	FAnimNextGraphInstanceTaskInstanceData& operator=(const FAnimNextGraphInstanceTaskInstanceData&) = default;
+	FAnimNextGraphInstanceTaskInstanceData& operator=(FAnimNextGraphInstanceTaskInstanceData&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	// This needs to be a set of 'active' instanced structs/property bags.
 	// Available structs/property bags are populated based around asset key (query factory in editor)
 	// Checkbox per 'available' struct in the UI only
@@ -25,18 +36,27 @@ struct UAFSTATETREE_API FAnimNextGraphInstanceTaskInstanceData
 	// Checkbox-struct still visible if factory gets available struct removed (no data loss!)
 	// Upgrade on load all structs/property bags (bags need source asset to reference)
 
+#if WITH_EDITORONLY_DATA
 	// The asset to instantiate
-	UPROPERTY(EditAnywhere, Category = Animation, meta=(GetAllowedClasses="/Script/UAFAnimGraph.AnimNextAnimGraphSettings:GetAllowedAssetClasses"))
-	TObjectPtr<UObject> Asset = nullptr;
+	UE_DEPRECATED(5.8, "Use AssetData instead")
+	UPROPERTY()
+	TObjectPtr<UObject> Asset_DEPRECATED = nullptr;
+#endif // WITH_EDITORONLY_DATA
+
+	UPROPERTY(EditAnywhere, Category = Animation)
+	TInstancedStruct<FUAFGraphFactoryAsset> AssetData; 
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	FInstancedPropertyBag Payload_DEPRECATED;
-#endif
+#endif // WITH_EDITORONLY_DATA
 
+#if WITH_EDITORONLY_DATA
 	// Factory params for procedural graphs
-	UPROPERTY(EditAnywhere, Category = Animation, meta=(FactorySourceProperty = "Asset"))
-	FAnimNextFactoryParams Parameters;
+	UE_DEPRECATED(5.8, "Use AssetData instead")
+	UPROPERTY()
+	FAnimNextFactoryParams Parameters_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
 
 	// Blend options for when the state is pushed
 	UPROPERTY(EditAnywhere, Category = Animation)

@@ -2,7 +2,6 @@
 
 #include "PlayAnim/PlayAnimSlotTrait.h"
 
-#include "AnimNextAnimGraphSettings.h"
 #include "Animation/AnimSequence.h"
 #include "Factory/AnimGraphFactory.h"
 #include "TraitCore/ExecutionContext.h"
@@ -10,7 +9,6 @@
 #include "TraitInterfaces/ITimeline.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "Logging/StructuredLog.h"
-#include "Module/ModuleEvents.h"
 #include "TraitInterfaces/IGraphFactory.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayAnimSlotTrait)

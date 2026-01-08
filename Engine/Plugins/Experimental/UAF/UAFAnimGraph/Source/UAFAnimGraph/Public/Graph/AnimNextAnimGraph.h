@@ -79,13 +79,13 @@ struct FAnimNextAnimGraph
 	// Creates an empty graph instance that doesn't reference anything
 	FAnimNextAnimGraph() = default;
 
-private:
-	// Check if this graph is 'equal' when applied to an injection site (i.e. whether a change should trigger a re-injection)
-	UE_API bool IsEqualForInjectionSiteChange(const FAnimNextAnimGraph& InOther) const;
-
 	// The asset to run as an animation graph
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Graph, meta=(GetAllowedClasses="/Script/UAFAnimGraph.AnimNextAnimGraphSettings:GetAllowedAssetClasses", AllowPrivateAccess))
 	TObjectPtr<const UObject> Asset;
+
+private:
+	// Check if this graph is 'equal' when applied to an injection site (i.e. whether a change should trigger a re-injection)
+	UE_API bool IsEqualForInjectionSiteChange(const FAnimNextAnimGraph& InOther) const;
 
 	// Injection data used to override the supplied graph
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=Graph, meta=(AllowPrivateAccess))

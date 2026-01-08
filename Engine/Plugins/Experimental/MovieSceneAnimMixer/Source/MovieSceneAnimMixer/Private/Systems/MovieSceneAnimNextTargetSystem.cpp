@@ -57,7 +57,7 @@ namespace UE::MovieScene
 		TObjectPtr<UMovieSceneAnimNextTargetSystem> System;
 	
 		// Pointer to the UAF Component's module. Since the system sets the value on the component, this is a strong ptr to prevent GC. 	
-		TStrongObjectPtr<UUAFSystem> PreAnimatedModule;
+		TStrongObjectPtr<const UUAFSystem> PreAnimatedModule;
 
 		// Whether the anim next module started enabled or not.
 		bool bAnimNextModuleEnabled = false;
@@ -261,8 +261,7 @@ namespace UE::MovieScene
 
 			if (AnimNextComponent)
 			{
-				TObjectPtr<UUAFSystem> PreAnimatedModulePtr = FAnimMixerUtils::GetUAFModule(AnimNextComponent);
-				TStrongObjectPtr<UUAFSystem> PreAnimatedModule = TStrongObjectPtr<UUAFSystem>(FAnimMixerUtils::GetUAFModule(AnimNextComponent));
+				TStrongObjectPtr<const UUAFSystem> PreAnimatedModule = TStrongObjectPtr<const UUAFSystem>(FAnimMixerUtils::GetUAFModule(AnimNextComponent));
 				if (!FAnimMixerUtils::IsUAFModuleValid(AnimNextComponent))
 				{
 					const UMovieSceneAnimMixerSettings* AnimMixerSettings = GetDefault<UMovieSceneAnimMixerSettings>();

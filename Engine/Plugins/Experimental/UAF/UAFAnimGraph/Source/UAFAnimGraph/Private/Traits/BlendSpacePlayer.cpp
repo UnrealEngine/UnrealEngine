@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Traits/BlendSpacePlayer.h"
-#include "AnimationRuntime.h"
 #include "TraitCore/ExecutionContext.h"
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
 #include "EvaluationVM/Tasks/NormalizeRotations.h"
 #include "Graph/AnimNextAnimationGraph.h"
-#include "AnimNextAnimGraphSettings.h"
+#include "Asset/UAFAnimGraphAssetData.h"
 #include "Factory/AnimGraphFactory.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
 #include "Graph/AnimNextGraphInstance.h"
@@ -105,7 +104,9 @@ namespace UE::UAF
 					const UAnimSequence* CurSequence = BlendSamples[CurSampleIndex].Animation;
 					const EAnimAssetLoopMode LoopMode = SharedData->GetLoopMode(Binding);
 
-					FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForClass(CurSequence->GetClass());
+					FUAFGraphFactoryAsset_Animation Asset(CurSequence);
+
+					FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForAsset(Asset);
 					FactoryParams.PushPublicTrait(
 						FSequencePlayerData(
 						{
@@ -127,7 +128,7 @@ namespace UE::UAF
 							}()
 						}));
 
-					const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, CurSequence, FactoryParams);
+					const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, Asset, FactoryParams);
 					if (AnimationGraph != nullptr)
 					{
 						FSampleGraphState& TargetGraphState = InstanceData->SampleGraphs[CurSampleIndex];

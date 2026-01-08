@@ -3,6 +3,8 @@
 
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
+#include "Templates/SubclassOf.h"
+#include "UAF/UAFAssetData.h"
 #include "UObject/UObjectGlobals.h"
 
 namespace UE::UAF::ControlRig
@@ -13,6 +15,15 @@ class UAFCONTROLRIG_API FAnimNextControlRigModule : public IModuleInterface
 public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
+
+	// Register asset class -> graph factory mappings
+	void RegisterGraphFactories() const;
+
+	// Register asset class -> system factory mappings
+	void RegisterSystemFactories() const;
+
+	void RegisterAssetData() const;
+	void UnregisterAssetData() const;
 
 #if WITH_EDITOR
 	using FReplacementObjectMap = FCoreUObjectDelegates::FReplacementObjectMap;

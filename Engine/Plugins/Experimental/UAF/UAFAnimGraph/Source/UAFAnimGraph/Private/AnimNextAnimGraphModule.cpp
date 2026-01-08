@@ -9,6 +9,7 @@
 #include "RigVMCore/RigVMRegistry.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
+#include "Asset/UAFAnimGraphAssetData.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Factory/AnimGraphFactory.h"
@@ -33,6 +34,7 @@
 #include "Traits/BlendStackTrait.h"
 #include "Traits/CallFunction.h"
 #include "Graph/AnimNextAnimGraph.h"
+#include "UAF/UAFAssetFactory.h"
 
 
 #if WITH_ANIMNEXT_CONSOLE_COMMANDS
@@ -90,6 +92,7 @@ void FAnimNextAnimGraphModule::StartupModule()
 
 	RegisterGraphFactories();
 	RegisterSystemFactories();
+	RegisterAssetData();
 
 #if WITH_ANIMNEXT_CONSOLE_COMMANDS
 	if (!IsRunningCommandlet())
@@ -112,6 +115,8 @@ void FAnimNextAnimGraphModule::StartupModule()
 
 void FAnimNextAnimGraphModule::ShutdownModule()
 {
+	UnregisterAssetData();
+	
 #if WITH_ANIMNEXT_CONSOLE_COMMANDS
 	for (IConsoleObject* Cmd : ConsoleCommands)
 	{
@@ -147,14 +152,13 @@ void FAnimNextAnimGraphModule::RegisterGraphFactories()
 		Params.PushPublicTraitStruct<FBlendSmootherCoreData>();
 		Params.PushPublicTraitStruct<FInjectionSiteTraitData>();
 
-		FAnimGraphFactory::RegisterDefaultParamsForClass(
-			UUAFAnimGraph::StaticClass(),
+		FAnimGraphFactory::RegisterAsset<FUAFGraphFactoryAsset_Graph>(
 			MoveTemp(Params),
-			[](const FFactoryParamsInitializerContext& InContext)
+			[](const FUAFGraphFactoryAsset_Graph& AssetData, const FFactoryParamsInitializerContext& InContext)
 			{
-				ensure(InContext.AccessStruct<FInjectionSiteTraitData>([&InContext](FInjectionSiteTraitData& InStruct)
+				ensure(InContext.AccessStruct<FInjectionSiteTraitData>([&AssetData, &InContext](FInjectionSiteTraitData& InStruct)
 				{
-					InStruct.Graph.Asset = CastChecked<UUAFAnimGraph>(InContext.GetObject());
+					InStruct.Graph.Asset = AssetData.AnimationGraph;
 				}));
 			});
 	}
@@ -165,14 +169,15 @@ void FAnimNextAnimGraphModule::RegisterGraphFactories()
 		Params.PushPublicTraitStruct<FSequencePlayerData>();
 		Params.PushPublicTraitStruct<FNotifyDispatcherData>();
 		
-		FAnimGraphFactory::RegisterDefaultParamsForClass(
-			UAnimSequence::StaticClass(),
+		FAnimGraphFactory::RegisterAsset<FUAFGraphFactoryAsset_Animation>(
 			MoveTemp(Params),
-			[](const FFactoryParamsInitializerContext& InContext)
+			[](const FUAFGraphFactoryAsset_Animation& AssetData, const FFactoryParamsInitializerContext& InContext)
 			{
-				ensure(InContext.AccessStruct<FSequencePlayerData>([&InContext](FSequencePlayerData& InStruct)
+				ensure(InContext.AccessStruct<FSequencePlayerData>([&AssetData, &InContext](FSequencePlayerData& InStruct)
 				{
-					InStruct.AnimSequence = CastChecked<UAnimSequence>(InContext.GetObject());
+					InStruct.AnimSequence = AssetData.AnimationSequence;
+					InStruct.PlayRate = AssetData.PlayRate;
+					InStruct.LoopMode = AssetData.LoopMode;
 				}));
 			});
 	}
@@ -182,14 +187,16 @@ void FAnimNextAnimGraphModule::RegisterGraphFactories()
 		FAnimNextFactoryParams Params;
 		Params.PushPublicTraitStruct<FBlendSpacePlayerData>();
 		
-		FAnimGraphFactory::RegisterDefaultParamsForClass(
-			UBlendSpace::StaticClass(),
+		FAnimGraphFactory::RegisterAsset<FUAFGraphFactoryAsset_BlendSpace>(
 			MoveTemp(Params),
-			[](const FFactoryParamsInitializerContext& InContext)
+			[](const FUAFGraphFactoryAsset_BlendSpace& AssetData, const FFactoryParamsInitializerContext& InContext)
 			{
-				ensure(InContext.AccessStruct<FBlendSpacePlayerData>([&InContext](FBlendSpacePlayerData& InStruct)
+				ensure(InContext.AccessStruct<FBlendSpacePlayerData>([&AssetData, &InContext](FBlendSpacePlayerData& InStruct)
 				{
-					InStruct.BlendSpace = CastChecked<UBlendSpace>(InContext.GetObject());
+					InStruct.BlendSpace = AssetData.BlendSpace;
+					InStruct.XAxisSamplePoint = AssetData.XAxisSamplePoint;
+					InStruct.YAxisSamplePoint = AssetData.YAxisSamplePoint;
+					InStruct.PlayRate = AssetData.PlayRate;
 				}));
 			});
 	}
@@ -203,14 +210,13 @@ void FAnimNextAnimGraphModule::RegisterSystemFactories()
 		Params.AddComponent<FUAFSimplePrePhysicsGraphComponent>();
 		Params.AddPublicVariablesStruct<FInjectionSiteTraitData>();
 
-		FSystemFactory::RegisterDefaultParamsForClass(
-			UUAFAnimGraph::StaticClass(),
+		FSystemFactory::RegisterAsset<FUAFGraphFactoryAsset_Graph>(
 			MoveTemp(Params),
-			[](const FSystemFactoryParamsInitializerContext& InContext)
+			[](const FUAFGraphFactoryAsset_Graph& AssetData, const FSystemFactoryParamsInitializerContext& InContext)
 			{
-				ensure(InContext.AccessVariablesStruct<FInjectionSiteTraitData>([&InContext](FInjectionSiteTraitData& InStruct)
+				ensure(InContext.AccessVariablesStruct<FInjectionSiteTraitData>([&AssetData, &InContext](FInjectionSiteTraitData& InStruct)
 				{
-					InStruct.Graph.Asset = CastChecked<UUAFAnimGraph>(InContext.GetObject());
+					InStruct.Graph.Asset = AssetData.AnimationGraph;
 				}));
 			});
 	}
@@ -222,19 +228,18 @@ void FAnimNextAnimGraphModule::RegisterSystemFactories()
 		Params.AddPublicVariablesStruct<FInjectionSiteTraitData>();
 		Params.AddPublicVariablesStruct<FSequencePlayerData>();
 
-		FSystemFactory::RegisterDefaultParamsForClass(
-			UAnimSequence::StaticClass(),
+		FSystemFactory::RegisterAsset<FUAFGraphFactoryAsset_Animation>(
 			MoveTemp(Params),
-			[](const FSystemFactoryParamsInitializerContext& InContext)
+			[](const FUAFGraphFactoryAsset_Animation& AssetData, const FSystemFactoryParamsInitializerContext& InContext)
 			{
-				ensure(InContext.AccessVariablesStruct<FInjectionSiteTraitData>([&InContext](FInjectionSiteTraitData& InStruct)
+				ensure(InContext.AccessVariablesStruct<FInjectionSiteTraitData>([&AssetData, &InContext](FInjectionSiteTraitData& InStruct)
 				{
-					InStruct.Graph.Asset = CastChecked<UAnimSequence>(InContext.GetObject());
+					InStruct.Graph.Asset = AssetData.AnimationSequence;
 				}));
 
-				ensure(InContext.AccessVariablesStruct<FSequencePlayerData>([&InContext](FSequencePlayerData& InStruct)
+				ensure(InContext.AccessVariablesStruct<FSequencePlayerData>([&AssetData, &InContext](FSequencePlayerData& InStruct)
 				{
-					InStruct.AnimSequence = CastChecked<UAnimSequence>(InContext.GetObject());
+					InStruct.AnimSequence = AssetData.AnimationSequence;
 				}));
 			});
 	}
@@ -246,22 +251,49 @@ void FAnimNextAnimGraphModule::RegisterSystemFactories()
 		Params.AddPublicVariablesStruct<FInjectionSiteTraitData>();
 		Params.AddPublicVariablesStruct<FBlendSpacePlayerData>();
 
-		FSystemFactory::RegisterDefaultParamsForClass(
-			UBlendSpace::StaticClass(),
+		FSystemFactory::RegisterAsset<FUAFGraphFactoryAsset_BlendSpace>(
 			MoveTemp(Params),
-			[](const FSystemFactoryParamsInitializerContext& InContext)
+			[](const FUAFGraphFactoryAsset_BlendSpace& AssetData, const FSystemFactoryParamsInitializerContext& InContext)
 			{
-				ensure(InContext.AccessVariablesStruct<FInjectionSiteTraitData>([&InContext](FInjectionSiteTraitData& InStruct)
+				ensure(InContext.AccessVariablesStruct<FInjectionSiteTraitData>([&AssetData, &InContext](FInjectionSiteTraitData& InStruct)
 				{
-					InStruct.Graph.Asset = CastChecked<UBlendSpace>(InContext.GetObject());
+					InStruct.Graph.Asset = AssetData.BlendSpace;
 				}));
 
-				ensure(InContext.AccessVariablesStruct<FBlendSpacePlayerData>([&InContext](FBlendSpacePlayerData& InStruct)
+				ensure(InContext.AccessVariablesStruct<FBlendSpacePlayerData>([&AssetData, &InContext](FBlendSpacePlayerData& InStruct)
 				{
-					InStruct.BlendSpace = CastChecked<UBlendSpace>(InContext.GetObject());
+					InStruct.BlendSpace = AssetData.BlendSpace;
 				}));
 			});
 	}
+}
+
+void FAnimNextAnimGraphModule::RegisterAssetData()
+{
+	FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_Graph, UUAFAnimGraph>(
+		[](const UUAFAnimGraph* AnimGraph)
+			{
+				return FUAFGraphFactoryAsset_Graph(AnimGraph);
+			});
+
+	FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_Animation, UAnimSequence>(
+		[](const UAnimSequence* AnimSequence)
+			{
+				return FUAFGraphFactoryAsset_Animation(AnimSequence);
+			});
+
+	FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_BlendSpace, UBlendSpace>(
+		[](const UBlendSpace* BlendSpace)
+			{
+				return FUAFGraphFactoryAsset_BlendSpace(BlendSpace);
+			});
+}
+
+void FAnimNextAnimGraphModule::UnregisterAssetData()
+{
+	FAssetDataFactory::UnregisterAsset<FUAFGraphFactoryAsset_Graph, UUAFAnimGraph>();
+	FAssetDataFactory::UnregisterAsset<FUAFGraphFactoryAsset_Animation, UAnimSequence>();
+	FAssetDataFactory::UnregisterAsset<FUAFGraphFactoryAsset_BlendSpace, UBlendSpace>();
 }
 
 #if WITH_ANIMNEXT_CONSOLE_COMMANDS

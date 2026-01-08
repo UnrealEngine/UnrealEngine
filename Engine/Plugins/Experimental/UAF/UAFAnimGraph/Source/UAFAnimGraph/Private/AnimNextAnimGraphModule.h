@@ -31,6 +31,9 @@ class FAnimNextAnimGraphModule : public IModuleInterface, public FGCObject
 	// Register asset class -> system factory mappings
 	void RegisterSystemFactories();
 
+	void RegisterAssetData();
+	void UnregisterAssetData();
+
 	friend UAnimNextAnimGraphSettings;
 	
 	// References to loaded default graphs to prevent GC.

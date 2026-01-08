@@ -91,6 +91,7 @@
 #include "WorkspaceSchema.h"
 #include "Styling/SlateIconFinder.h"
 #include "UAF/AbstractSkeleton/Sets/Commands.h"
+#include "Variables/UAFAssetDataPropertyCustomization.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
 
@@ -190,7 +191,13 @@ void FAnimNextEditorModule::StartupModule()
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		"AnimNextVariableReference",
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FVariableReferencePropertyCustomization>(); }));
-	
+
+	UAFAssetDataPropertyIdentifier = MakeShared<FUAFAssetDataPropertyIdentifier>();
+	PropertyModule.RegisterCustomPropertyTypeLayout(
+		"InstancedStruct",
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FUAFAssetDataPropertyCustomization>(); }),
+		UAFAssetDataPropertyIdentifier);
+
 	ModuleEventPropertyTypeIdentifier = MakeShared<FModuleEventPropertyTypeIdentifier>();
 	PropertyModule.RegisterCustomPropertyTypeLayout(
 		"NameProperty",
@@ -599,6 +606,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextVariableReference");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("NameProperty", ModuleEventPropertyTypeIdentifier);
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFSystemReference");
+		PropertyModule.UnregisterCustomPropertyTypeLayout("InstancedStruct", UAFAssetDataPropertyIdentifier);
 		PropertyModule.UnregisterCustomClassLayout("AnimNextVariableEntry");
 		PropertyModule.UnregisterCustomClassLayout("AnimNextRigVMAssetEditorData");
 	}

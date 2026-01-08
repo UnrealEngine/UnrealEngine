@@ -17,6 +17,8 @@
 #include "Module/UAFWeakSystemReference.h"
 #include "Containers/MpscQueue.h"
 #include "Containers/TransactionallySafeSpscQueue.h"
+#include "Module/UAFSystemAssetData.h"
+#include "UAF/UAFAssetData.h"
 
 namespace UE::UAF::Private
 {
@@ -125,25 +127,38 @@ FSystemReference::FSystemReference(FAnimNextModuleInstance& InInstance)
 {
 }
 
-FSystemReference::FSystemReference(const UObject* InAsset, UObject* InObject, EAnimNextModuleInitMethod InitMethod)
+FSystemReference::FSystemReference(TConstStructView<FUAFSystemFactoryAsset> AssetData, UObject* InObject, EAnimNextModuleInitMethod InitMethod)
 {
 	check(IsInGameThread() || IsInParallelGameThread());
 	{
 		LLM_SCOPE_BYNAME(TEXT("UAF"));
-		
-		const UUAFSystem* Module = Cast<UUAFSystem>(InAsset);
+
+		check(AssetData.Get().Validate());
+
 		FUAFSystemFactoryParams FactoryParams;
-		if (Module == nullptr)
+		const UUAFSystem* System = nullptr;
+		
+		// Special case for system assets, no need to create a new system
+		if (AssetData.GetScriptStruct()->IsChildOf<FUAFSystemFactoryAsset_System>())
 		{
-			FactoryParams = FSystemFactory::GetDefaultParamsForObject(InAsset);
-			Module = FSystemFactory::BuildSystem(FactoryParams.GetBuilder());
+			System = AssetData.Get<FUAFSystemFactoryAsset_System>().System.Get();
+		}
+		else
+		{
+			FactoryParams = FSystemFactory::GetDefaultParamsForAsset(AssetData);
+			System = FSystemFactory::BuildSystem(FactoryParams.GetBuilder());
+		}
+
+		if (System == nullptr)
+		{
+			return;
 		}
 
 		FAnimNextModuleInstance* Instance = nullptr;
 		TPoolHandle<FAnimNextModuleInstance> Handle;
 		{
 			UE::TWriteScopeLock InstancesLockScope(Private::GetPool().SystemInstancesLock);
-			Handle = Private::GetPool().SystemInstances.Emplace(Module, InObject, InitMethod);
+			Handle = Private::GetPool().SystemInstances.Emplace(System, InObject, InitMethod);
 			Instance = &Private::GetPool().SystemInstances.Get(Handle);
 		}
 		Ptr = TSharedPtr<FAnimNextModuleInstance>(Instance, FCustomSystemDeleter(Handle));

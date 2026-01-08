@@ -4,6 +4,7 @@
 
 #include "AnimStateTreeTrait.h"
 #include "StructUtils/InstancedStruct.h"
+#include "UAF/UAFAssetData.h"
 
 #include "AnimNextStateTreeContext.generated.h"
 
@@ -33,7 +34,7 @@ struct FAnimNextStateTreeTraitContext
 		, Binding(&InBinding)
 	{}
 
-	bool PushAssetOntoBlendStack(TNonNullPtr<UObject> InAsset, const FAlphaBlendArgs& InBlendArguments, const FAnimNextFactoryParams& InFactoryParams) const;
+	bool PushAssetOntoBlendStack(UE::UAF::FGraphAssetHandleConstView InAsset, const FAlphaBlendArgs& InBlendArguments) const;
 	float QueryPlaybackRatio() const;
 	float QueryTimeLeft() const;
 	float QueryDuration() const;

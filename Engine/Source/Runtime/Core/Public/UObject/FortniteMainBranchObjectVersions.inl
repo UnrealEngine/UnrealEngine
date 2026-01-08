@@ -733,5 +733,8 @@ FORTNITE_MAIN_VERSION(PCGAllowTemplateWhenSpawningFromAttribute, 239)
 // Chaos collision filters extension from 32 to 64 bit
 FORTNITE_MAIN_VERSION(CollisionFilter64Bit, 240)
 
+// Add the concept of UAFAssetData
+FORTNITE_MAIN_VERSION(UAFAssetData, 241)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

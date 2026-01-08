@@ -9,7 +9,9 @@
 #include "Variables/AnimNextVariableReference.h"
 #include "Module/AnimNextModule.h"
 #include "Module/SystemDependency.h"
+#include "Module/UAFSystemAssetData.h"
 #include "Module/UAFWeakSystemReference.h"
+#include "UAF/UAFAssetFactory.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextComponent)
 
@@ -19,11 +21,11 @@ void UAnimNextComponent::OnRegister()
 
 	Super::OnRegister();
 
-	if (Asset)
+	if (AssetData.IsValid() && AssetData.Get().Validate())
 	{
 		check(!SystemReference.IsValid());
 
-		SystemReference = FSystemReference(Asset, this, InitMethod);
+		SystemReference = FSystemReference(AssetData, this, InitMethod);
 
 #if WITH_EDITOR
 		SystemReference.RunInitialTickInEditor();
@@ -70,9 +72,23 @@ void UAnimNextComponent::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 
 #if WITH_EDITORONLY_DATA
-	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFProceduralSystems)
+	if (Ar.IsLoading())
 	{
-		Asset = Module_DEPRECATED;
+		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFProceduralSystems)
+		{
+			AssetData.InitializeAs(FUAFSystemFactoryAsset_System(Module_DEPRECATED));
+		}
+		else if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFAssetData)
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			if (AssetData.IsValid() == false && Asset_DEPRECATED != nullptr)
+			{
+				AssetData = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFSystemFactoryAsset>(Asset_DEPRECATED);
+			}
+
+			Asset_DEPRECATED = nullptr;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
 	}
 #endif
 }
@@ -451,19 +467,33 @@ FUAFWeakSystemReference UAnimNextComponent::GetSystemReference() const
 	return FUAFWeakSystemReference(SystemReference);
 }
 
-void UAnimNextComponent::SetAsset(TObjectPtr<UObject> InAsset)
+void UAnimNextComponent::SetAssetFromObject(const UObject* InObject)
 {
-	Asset = InAsset;
+	TInstancedStruct<FUAFSystemFactoryAsset> AssetDataFromFactory = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFSystemFactoryAsset>(InObject);
+	if (AssetDataFromFactory.IsValid())
+	{
+		SetAsset(MoveTemp(AssetDataFromFactory));
+	}
+}
+
+void UAnimNextComponent::SetAsset(UE::UAF::FSystemAssetHandle&& InAssetData)
+{
+	AssetData = MoveTemp(InAssetData);
+}
+
+void UAnimNextComponent::SetAsset(TConstStructView<FUAFSystemFactoryAsset> InAssetData)
+{
+	AssetData = InAssetData;
 }
 
 void UAnimNextComponent::RegisterSystem()
 {
 	using namespace UE::UAF;
 
-	if (Asset)
+	if (AssetData.IsValid())
 	{
 		check(!SystemReference.IsValid());
-		SystemReference = FSystemReference(Asset, this, InitMethod);
+		SystemReference = FSystemReference(AssetData, this, InitMethod);
 	}
 }
 
@@ -477,7 +507,3 @@ bool UAnimNextComponent::IsModuleValid()
 	return SystemReference.IsValid();
 }
 
-TObjectPtr<UObject> UAnimNextComponent::GetAsset() const
-{
-	return Asset;
-}

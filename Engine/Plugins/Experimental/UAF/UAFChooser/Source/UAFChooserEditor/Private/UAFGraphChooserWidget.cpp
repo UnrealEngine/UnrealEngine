@@ -12,6 +12,8 @@
 #include "Editor/EditorEngine.h"
 #include "Editor.h"
 #include "Factory/AnimGraphFactory.h"
+#include "UAF/UAFAssetData.h"
+#include "UAF/UAFAssetFactory.h"
 
 #define LOCTEXT_NAMESPACE "UAFGraphChooserWidget"
 
@@ -21,8 +23,6 @@ namespace UE::UAF::ChooserEditor
 	{
 		FUAFGraphChooser* GraphChooser = static_cast<FUAFGraphChooser*>(Value);
 	 
-		UObject* Asset = GraphChooser->Asset;
-		
 		FAssetReferenceFilterContext AssetReferenceFilterContext;
     	AssetReferenceFilterContext.AddReferencingAssets({&TransactionObject, 1});
     	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;	
@@ -40,15 +40,20 @@ namespace UE::UAF::ChooserEditor
 							return true;
 						 }
 					}
-					
+
 					if (UClass* Class = AssetData.GetClass())
 					{
-						return !UE::UAF::FAnimGraphFactory::GetRegisteredClasses().Contains(Class);
+						return !UE::UAF::FAssetDataFactory::GetRegisteredObjectClasses().Contains(Class);
 					}
+
 					return true;
 				}
 				)
-			.ObjectPath_Lambda([GraphChooser](){ return GraphChooser->Asset ? GraphChooser->Asset.GetPath() : "";})
+			.ObjectPath_Lambda([GraphChooser]()
+				{
+					const UObject* Object = GraphChooser->GetReferencedObject(); 
+					return Object != nullptr ? Object->GetPathName() : "";
+				})
 			.bOnlyRecognizeOnDragEnter(true)
 			.OnObjectChanged_Lambda([TransactionObject, GraphChooser, ValueChanged](const FAssetData& AssetData)
 			{
@@ -58,18 +63,17 @@ namespace UE::UAF::ChooserEditor
 
 				if (Asset)
 				{
-					// if the Asset type has changed, reset parameters to default for that type	
-					if (GraphChooser->Asset == nullptr || Asset->GetClass() != GraphChooser->Asset->GetClass())
+					// Create a UAF asset from the uobject
+					FGraphAssetHandle UAFAsset = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFGraphFactoryAsset>(Asset);
+					if (UAFAsset.IsValid() && UAFAsset.Get().Validate())
 					{
-						GraphChooser->Parameters = UE::UAF::FAnimGraphFactory::GetDefaultParamsForObject(Asset);
+						GraphChooser->AssetData = MoveTemp(UAFAsset);
 					}
 				}
 				else
 				{
-					GraphChooser->Parameters.Reset();
+					GraphChooser->AssetData.Reset();
 				}
-
-				GraphChooser->Asset = Asset;
 					
 				ValueChanged.ExecuteIfBound();
 			});

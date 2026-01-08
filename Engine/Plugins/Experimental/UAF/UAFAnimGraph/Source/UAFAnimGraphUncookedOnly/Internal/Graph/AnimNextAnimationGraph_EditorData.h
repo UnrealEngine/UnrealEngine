@@ -28,7 +28,7 @@ namespace UE::UAF::Editor
 	struct FUtils;
 }
 
-// Script-callable editor API hoisted onto UAnimNextAnimationGraph
+// Script-callable editor API hoisted onto UUAFAnimGraph
 UCLASS()
 class UAnimNextAnimationGraphLibrary : public UBlueprintFunctionLibrary
 {

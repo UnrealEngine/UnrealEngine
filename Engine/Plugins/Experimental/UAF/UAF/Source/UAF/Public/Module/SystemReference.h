@@ -11,6 +11,7 @@
 
 #define UE_API UAF_API
 
+struct FUAFSystemFactoryAsset;
 class UUAFSystem;
 struct FAnimNextParamType;
 struct FAnimNextVariableReference;
@@ -78,7 +79,7 @@ private:
 	// Construct an owning handle to a system instance.
 	// Constructs a FAnimNextModuleInstance for use by worker threads.
 	// Should be called only from the game thread
-	UE_API FSystemReference(const UObject* InAsset, UObject* InObject, EAnimNextModuleInitMethod InitMethod);
+	UE_API FSystemReference(TConstStructView<FUAFSystemFactoryAsset> InAsset, UObject* InObject, EAnimNextModuleInitMethod InitMethod);
 
 	// Starts up system pool
 	static void Init();

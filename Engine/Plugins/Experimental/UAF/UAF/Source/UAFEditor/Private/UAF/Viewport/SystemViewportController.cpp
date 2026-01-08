@@ -33,7 +33,7 @@ namespace UE::UAF::Editor
 
 				UAnimNextComponent* UAFComponent = NewObject<UAnimNextComponent>(PreviewActor);
 				PreviewActor->AddInstanceComponent(UAFComponent);
-				UAFComponent->SetAsset(System);
+				UAFComponent->SetAssetFromObject(System);
 				UAFComponent->RegisterComponent();
 				UAFComponent->InitializeComponent();
 			

@@ -5,7 +5,6 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
 #include "AnimNext/EvaluationNotifiesTrait.h"
-#include "AnimNextAnimGraphSettings.h"
 #include "Component/AnimNextComponent.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "Factory/AnimGraphFactory.h"
@@ -18,7 +17,6 @@
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
 #include "PoseSearch/PoseSearchInteractionUtils.h"
-#include "PoseSearch/PoseSearchSchema.h"
 #include "TraitCore/NodeInstance.h"
 #include "TraitInterfaces/IBlendStack.h"
 #include "TraitInterfaces/IGraphFactory.h"
@@ -26,6 +24,7 @@
 #include "Traits/BlendSpacePlayerTraitData.h"
 #include "Traits/SequencePlayerTraitData.h"
 #include "Traits/SynchronizeUsingGroupsTraitData.h"
+#include "UAF/UAFAssetFactory.h"
 #include "VisualLogger/VisualLogger.h"
 
 #if ENABLE_ANIM_DEBUG
@@ -319,13 +318,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				if (!bSkipBlend)
 				{
-					FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForClass(AnimationAsset->GetClass());
+					FGraphAssetHandle AssetHandle = FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFGraphFactoryAsset>(AnimationAsset);
+					FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForAsset(AssetHandle);
 
 					// currently the default params for sequences and blend spaces lack the FEvaluationNotifiesTrait, necessary trait to be able to evaluate 
 					// FEvaluationNotify_BaseInstance(s) during trait post evaluation task (FAnimNextEvaluationNotifiesTask::Execute).
 					// Since it's required for MM interaction warp aligment, and there's no data driven way to do so, we have to hard code it here for now.
 					FactoryParams.PushPublicTraitStruct<FEvaluationNotifiesTraitSharedData>();
 
+					// This code manually creates the trait data required for blend space and anim sequence
+					// We could utilize UAFAssetData if we add all the options we need to it
+					
 					if (bIsBlendSpace)
 					{
 						FSynchronizeUsingGroupsData SynchronizeUsingGroups;
@@ -357,7 +360,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						FactoryParams.PushPublicTrait(AnimSequencePlayer);
 					}
 
-					const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, AnimationAsset, FactoryParams);
+					const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, AssetHandle, FactoryParams);
 					if (AnimationGraph != nullptr)
 					{
 						IBlendStack::FGraphRequest NewGraphRequest;

@@ -14,6 +14,10 @@ public:
 	// IModuleInterface interface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
+
+private:
+	void RegisterAssets();
+	void UnregisterAssets();
 };
 
 }

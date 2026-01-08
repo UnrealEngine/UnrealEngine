@@ -8,6 +8,7 @@
 #include "Variables/AnimNextSharedVariables.h"
 #include "UAFAnimChooser.h"
 #include "ChooserTypes.h"
+#include "UAF/UAFAssetData.h"
 #include "ChooserPlayerTraitData.generated.h"
 
 /** A trait that can evaluate a chooser and play a subggraph based on whatever entry from the chooser was selected . */
@@ -55,7 +56,7 @@ struct FUAFChooserPlayerSettings : public FChooserPlayerSettings
 {
 	GENERATED_BODY()
 
-	const struct FAnimNextFactoryParams* FactoryParams = nullptr;
+	UE::UAF::FGraphAssetHandleConstView AssetData;
 };
 
 

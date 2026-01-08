@@ -52,76 +52,6 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 
 	// Find property for the factory source & common default params set
 	TOptional<FAnimNextFactoryParams> CommonDefaults;
-	FString FactorySourcePropertyName = InPropertyHandle->GetMetaData("FactorySourceProperty");
-	TSharedPtr<IPropertyHandle> FactorySourceHandle = InPropertyHandle->GetParentHandle()->GetChildHandle(FName(*FactorySourcePropertyName));
-
-	if (FactorySourceHandle.IsValid())
-	{
-		FactorySourceHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([WeakPropertyHandle = TWeakPtr<IPropertyHandle>(InPropertyHandle)]()
-		{
-			if (TSharedPtr<IPropertyHandle> PinnedPropertyHandle = WeakPropertyHandle.Pin())
-			{
-				FString FactorySourcePropertyName = PinnedPropertyHandle->GetMetaData("FactorySourceProperty");
-				TSharedPtr<IPropertyHandle> FactorySourceHandle = PinnedPropertyHandle->GetParentHandle()->GetChildHandle(FName(*FactorySourcePropertyName));
-
-				if (FactorySourceHandle)
-				{
-					UObject* FactorySourceObject = nullptr;
-					FAnimNextFactoryParams DefaultParams;
-					if (FactorySourceHandle->GetValue(FactorySourceObject) == FPropertyAccess::Result::Success && FactorySourceObject)
-					{
-						DefaultParams = UE::UAF::FAnimGraphFactory::GetDefaultParamsForObject(FactorySourceObject);
-					}
-				
-					PinnedPropertyHandle->EnumerateRawData([&DefaultParams](void* RawData, const int32 DataIndex, const int32 NumDatas)
-						{
-							// todo: ideally we should retain settings on parameter structs that are of the same type
-							*static_cast<FAnimNextFactoryParams*>(RawData) = DefaultParams;
-							return true;
-						}
-					);
-				}
-			
-				PinnedPropertyHandle->RequestRebuildChildren();
-			}
-		}));
-
-		if (FactorySourceHandle->GetProperty()->IsA<FObjectProperty>())
-		{
-			FactorySourceHandle->EnumerateRawData([&CommonDefaults, &bIsInvalidOrAnimGraph](void* RawData, const int32 DataIndex, const int32 NumDatas)
-			{
-				UObject* Object = *(static_cast<UObject**>(RawData));
-			
-				if (!CommonDefaults.IsSet())
-				{
-					if (Object == nullptr || Object->IsA<UUAFAnimGraph>())
-					{
-						// TODO: At the moment we dont have 'details panel pin overrides' for assets, so we reset the params to not be confusing
-						// In the end we will want the params to also provide overrides like we supply to RunGraph nodes
-						CommonDefaults = FAnimNextFactoryParams();
-						bIsInvalidOrAnimGraph = true;
-					}
-					else
-					{
-						CommonDefaults = FAnimGraphFactory::GetDefaultParamsForObject(Object);
-					}
-				}
-				else
-				{
-					if (Object)
-					{
-						const FAnimNextFactoryParams& DefaultParams = FAnimGraphFactory::GetDefaultParamsForObject(Object);
-						if (!Algo::Compare(DefaultParams.Builder.Stacks[0].TraitStructs, CommonDefaults->Builder.Stacks[0].TraitStructs))
-						{
-							CommonDefaults.Reset();
-							return false;
-						}
-					}
-				}
-				return true;
-			});
-		}
-	}
 
 	TSet<const UScriptStruct*> AddedStructs;
 
@@ -233,23 +163,6 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 									}
 								})
 							];
-						}
-						else if (FactorySourceHandle.IsValid())
-						{
-							// If its a base trait, hide any child property that has the appropriate metadata (if we have a factory source)
-							uint32 NumStructProperties = 0;
-							TSharedPtr<IPropertyHandle> StructHandle = InstancedStructHandle->GetChildHandle(0);
-							if (StructHandle->GetNumChildren(NumStructProperties) == FPropertyAccess::Success)
-							{
-								for (uint32 StructPropertyIndex = 0; StructPropertyIndex < NumStructProperties; ++StructPropertyIndex)
-								{
-									TSharedPtr<IPropertyHandle> StructPropertyHandle = StructHandle->GetChildHandle(StructPropertyIndex);
-									if (StructPropertyHandle->HasMetaData("FactorySource"))
-									{
-										StructPropertyHandle->MarkHiddenByCustomization();
-									}
-								}
-							}
 						}
 					}
 				}

@@ -33,6 +33,7 @@ private:
 	friend FAnimNextGraphInstanceTaskInstanceData;	// For old data upgrade
 	friend UE::UAF::Editor::FAnimNextFactoryParamsDetails;
 	friend FAnimNextFactoryParams;
+	friend struct FUAFAssetDataTests;
 
 	// Traits for this stack
 	UPROPERTY(EditAnywhere, Category = Parameters)
@@ -74,6 +75,7 @@ private:
 	friend FAnimNextGraphInstanceTaskInstanceData;	// For old data upgrade
 	friend UE::UAF::Editor::FAnimNextFactoryParamsDetails;
 	friend FAnimNextFactoryParams;
+	friend struct FUAFAssetDataTests;
 
 	// Internal helper
 	void ValidateTraitStruct(int32 InStackIndex, TConstStructView<FAnimNextTraitSharedData> InStruct);

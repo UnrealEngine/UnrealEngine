@@ -2,7 +2,6 @@
 
 #include "SteeringTrait.h"
 
-#include "AnimNextAnimGraphSettings.h"
 #include "AnimNextWarpingLog.h"
 #include "Animation/AnimRootMotionProvider.h"
 #include "Animation/AnimSequenceBase.h"

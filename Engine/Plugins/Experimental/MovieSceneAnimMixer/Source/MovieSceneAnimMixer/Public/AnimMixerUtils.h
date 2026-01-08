@@ -3,10 +3,10 @@
 #pragma once
 #include "Component/AnimNextComponent.h"
 #include "Module/AnimNextModule.h"
+#include "Module/UAFWeakSystemReference.h"
 
 struct FAnimMixerUtils
 {
-
 	static void RegisterUAFSystem(UAnimNextComponent* InComponent)
 	{
 		if (InComponent)
@@ -23,11 +23,11 @@ struct FAnimMixerUtils
 		}
 	}
 
-	static void SetUAFComponentModule(UAnimNextComponent* InComponent, TObjectPtr<UUAFSystem> InModule)
+	static void SetUAFComponentModule(UAnimNextComponent* InComponent, TObjectPtr<const UUAFSystem> InModule)
 	{
 		if (InComponent)
 		{
-			InComponent->SetAsset(InModule);
+			InComponent->SetAssetFromObject(InModule);
 		}
 	}
 
@@ -36,9 +36,9 @@ struct FAnimMixerUtils
 		return InComponent ? InComponent->IsModuleValid() : false;
 	}
 
-	static TObjectPtr<UUAFSystem> GetUAFModule(UAnimNextComponent* InComponent)
+	static TObjectPtr<const UUAFSystem> GetUAFModule(UAnimNextComponent* InComponent)
 	{
-		return InComponent ? Cast<UUAFSystem>(InComponent->Asset) : nullptr;
+		return InComponent ? InComponent->GetSystemReference().GetSystem() : nullptr;
 	}
 	
 };

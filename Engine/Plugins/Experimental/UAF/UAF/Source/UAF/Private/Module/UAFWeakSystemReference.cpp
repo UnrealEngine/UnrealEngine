@@ -56,3 +56,13 @@ EPropertyBagResult FUAFWeakSystemReference::ReadVariable(const FAnimNextVariable
 	}
 	return EPropertyBagResult::PropertyNotFound;
 }
+
+const UUAFSystem* FUAFWeakSystemReference::GetSystem() const
+{
+	TSharedPtr<FAnimNextModuleInstance> Instance = WeakPtr.Pin();
+	if (ensure(Instance.IsValid()))
+	{
+		return Instance->GetSystem();
+	}
+	return nullptr;
+}

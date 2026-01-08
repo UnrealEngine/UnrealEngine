@@ -9,6 +9,7 @@
 #include "Graph/AnimNextAnimationGraph.h"
 #include "IWorkspaceEditor.h"
 #include "Module/AnimNextModule.h"
+#include "Module/UAFWeakSystemReference.h"
 #include "UAF/Viewport/ViewportSceneDescription.h"
 
 #define LOCTEXT_NAMESPACE "UAFGraphAssetPreview"
@@ -49,7 +50,8 @@ bool SUAFGraphAssetPreview::OnSameTypeAssetSelected(const FAssetData& InAssetDat
 		&& UAFSceneDescription 
 		&& UAFSceneDescription->SkeletalMesh )
 	{
-		check(UAFComponent->SetVariable<TObjectPtr<UObject>>(FAnimNextVariableReference::FromName("Graph", Cast<UUAFSystem>(UAFComponent->GetAsset())), Graph));
+		const UUAFSystem* Module = UAFComponent->GetSystemReference().GetSystem();
+		check(UAFComponent->SetVariable<TObjectPtr<UObject>>(FAnimNextVariableReference::FromName("Graph", Module), Graph));
 		bAssetValidForPreview = true;
 	}
 
@@ -78,7 +80,7 @@ void SUAFGraphAssetPreview::OnCustomizePreviewScene(FAdvancedPreviewScene& InPre
 
 		UAFComponent = NewObject<UAnimNextComponent>(PreviewActor);
 		PreviewActor->AddInstanceComponent(UAFComponent);
-		UAFComponent->SetAsset(Module);
+		UAFComponent->SetAssetFromObject(Module);
 		UAFComponent->RegisterComponent();
 		UAFComponent->InitializeComponent();
 	};

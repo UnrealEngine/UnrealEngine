@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MassEntityTraitBase.h"
+#include "UAF/UAFAssetData.h"
 #include "MassUAFTrait.generated.h"
 
 struct FMassEntityTemplateBuildContext;
@@ -11,10 +12,20 @@ UCLASS(MinimalAPI, BlueprintType, EditInlineNew, CollapseCategories, meta = (Dis
 class UMassUAFTrait : public UMassEntityTraitBase
 {
 	GENERATED_BODY()
+	
+	// UObject interface
+	virtual void Serialize(FArchive& Ar) override;
 
+#if WITH_EDITORONLY_DATA
 	/** The asset that this Mass Entity will run in UAF */
-	UPROPERTY(EditAnywhere, Category = "Asset", DisplayName = "Asset", meta = (GetAllowedClasses = "/Script/UAF.AnimNextConfig:GetAllowedAssetClasses"))
-	TObjectPtr<const UObject> Asset = nullptr;
+	UE_DEPRECATED(5.8, "Use AssetData instead")
+	UPROPERTY()
+	TObjectPtr<const UObject> Asset_DEPRECATED = nullptr;
+#endif // WITH_EDITORONLY_DATA
+	
+	/** The asset that this Mass Entity will run in UAF */
+	UPROPERTY(EditAnywhere, Category = "Asset", DisplayName = "Asset")
+	TInstancedStruct<FUAFSystemFactoryAsset> AssetData;
 
 protected:
 	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;

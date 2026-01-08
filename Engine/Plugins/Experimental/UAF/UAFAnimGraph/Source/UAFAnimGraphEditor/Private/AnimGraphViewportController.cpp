@@ -8,6 +8,7 @@
 #include "UAF/Viewport/ViewportSceneDescription.h"
 #include "Engine/PreviewMeshCollection.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Module/UAFSystemAssetData.h"
 
 namespace UE::UAF::Editor
 {
@@ -34,7 +35,7 @@ namespace UE::UAF::Editor
 
 				UAnimNextComponent* UAFComponent = NewObject<UAnimNextComponent>(PreviewActor);
 				PreviewActor->AddInstanceComponent(UAFComponent);
-				UAFComponent->SetAsset(Module);
+				UAFComponent->SetAsset(FUAFSystemFactoryAsset_System(Module));
 				UAFComponent->RegisterComponent();
 				UAFComponent->InitializeComponent();
 

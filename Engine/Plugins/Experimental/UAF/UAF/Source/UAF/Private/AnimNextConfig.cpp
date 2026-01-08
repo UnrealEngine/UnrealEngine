@@ -5,6 +5,7 @@
 #include "Factory/SystemFactory.h"
 #include "Module/AnimNextModule.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
+#include "UAF/UAFAssetFactory.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextConfig)
 
@@ -21,6 +22,6 @@ TArray<UClass*> UAnimNextConfig::GetAllowedAssetClasses()
 {
 	TArray<UClass*> Array;
 	Array.Add(UUAFSystem::StaticClass());
-	Array.Append(UE::UAF::FSystemFactory::GetRegisteredClasses());
+	Array.Append(UE::UAF::FAssetDataFactory::GetRegisteredObjectClasses());
 	return Array;
 }

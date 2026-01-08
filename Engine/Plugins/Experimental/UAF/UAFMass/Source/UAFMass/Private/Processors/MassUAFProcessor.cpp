@@ -54,7 +54,7 @@ void UMassUAFInitializer::Execute(FMassEntityManager& EntityManager, FMassExecut
 		{
 			FMassUAFFragment& UAFFragment = UAFFragmentList[EntityIt];
 
-			if (UAFFragment.Asset)
+			if (UAFFragment.Asset.IsValid())
 			{
 				// @TODO: Passing a dummy UAFSubsystem since it works well with rewind debugger + we need a UObject owner, but should go away once we agree on system ownership.
 				UAFFragment.SystemReference = FSystemReference(UAFFragment.Asset, &UAFSubsystem, EAnimNextModuleInitMethod::None);

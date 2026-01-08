@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UAFSimplePrePhysicsGraphComponent.h"
+#include "Native/UAFSimplePrePhysicsGraphComponent.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Graph/RigUnit_AnimNextRunAnimationGraph_v2.h"

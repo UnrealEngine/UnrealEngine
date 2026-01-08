@@ -9,7 +9,7 @@
 #include "TraitInterfaces/IBlendStack.h"
 #include "TraitInterfaces/ITimeline.h"
 
-bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(TNonNullPtr<UObject> InAsset, const FAlphaBlendArgs& InBlendArguments, const FAnimNextFactoryParams& InFactoryParams) const
+bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(UE::UAF::FGraphAssetHandleConstView InAsset, const FAlphaBlendArgs& InBlendArguments) const
 {
 	using namespace UE::UAF;
 
@@ -20,7 +20,8 @@ bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(TNonNullPtr<UObject
 	}
 
 	// Instantiate/get a graph from the params
-	const UUAFAnimGraph* AnimationGraph = FAnimGraphFactory::GetOrBuildGraph(InAsset, InFactoryParams.GetBuilder());
+	FAnimNextFactoryParams Params = FAnimGraphFactory::GetDefaultParamsForAsset(InAsset);
+	const UUAFAnimGraph* AnimationGraph = FAnimGraphFactory::GetOrBuildGraph(InAsset);
 	if(AnimationGraph == nullptr)
 	{
 		return false;
@@ -28,9 +29,12 @@ bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(TNonNullPtr<UObject
 
 	IBlendStack::FGraphRequest NewGraphRequest;
 	NewGraphRequest.BlendArgs = InBlendArguments;
-	NewGraphRequest.FactoryObject = InAsset;
+	// Todo: change to asset handle?
+	TArray<const UObject*> Objects;
+	InAsset.GetPtr()->GetObjectReferences(Objects);
+	NewGraphRequest.FactoryObject = Objects.Num() > 0 ? Objects[0] : nullptr;
 	NewGraphRequest.AnimationGraph = AnimationGraph;
-	NewGraphRequest.FactoryParams = InFactoryParams;
+	NewGraphRequest.FactoryParams = Params;
 
 	BlendStackBinding.PushGraph(*Context, MoveTemp(NewGraphRequest));
 

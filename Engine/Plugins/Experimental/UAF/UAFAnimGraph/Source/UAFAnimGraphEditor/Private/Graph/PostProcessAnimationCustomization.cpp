@@ -1,19 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcessAnimationCustomization.h"
-#include "AnimNextAnimGraphSettings.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/PostProcessAnimationAssetUserData.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "PropertyCustomizationHelpers.h"
+#include "UAF/UAFAssetFactory.h"
 #include "Widgets/Text/STextBlock.h"
 
 namespace UE::UAF::Editor
 {
 	bool FPostProcessAnimationCustomization::OnShouldFilterPostProcessAnimation(const FAssetData& AssetData)
 	{
-		static TArray<UClass*> AllowedClasses = UAnimNextAnimGraphSettings::GetAllowedAssetClasses();
+		static TArray<UClass*> AllowedClasses(FAssetDataFactory::GetRegisteredObjectClasses());
 		return (AllowedClasses.Contains(AssetData.GetClass()) == false);
 	}
 

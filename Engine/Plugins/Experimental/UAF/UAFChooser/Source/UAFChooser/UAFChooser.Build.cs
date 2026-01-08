@@ -6,6 +6,7 @@ namespace UnrealBuildTool.Rules
 	{
 		public UAFChooser(ReadOnlyTargetRules Target) : base(Target)
 		{
+			PublicDependencyModuleNames.AddRange(new string[] { "UAF" });
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
@@ -14,7 +15,6 @@ namespace UnrealBuildTool.Rules
 					"RigVM",
 					"ControlRig",
 					"Engine",
-					"UAF",
 					"Chooser",
 					"UAFAnimGraph",
 				}
