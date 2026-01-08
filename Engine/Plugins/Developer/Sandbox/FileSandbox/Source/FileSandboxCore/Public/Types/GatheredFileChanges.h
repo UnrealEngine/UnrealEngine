@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "HAL/Platform.h"
+#include "Misc/DateTime.h"
 
 class FString;
 
