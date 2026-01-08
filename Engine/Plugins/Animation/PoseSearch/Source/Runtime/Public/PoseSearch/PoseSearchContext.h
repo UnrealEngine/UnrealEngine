@@ -19,8 +19,15 @@ class UPoseSearchFeatureChannel_Position;
 
 namespace UE::PoseSearch
 {
-	
+
+// usually used as set of asset to consider during a search of a database 
 typedef TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<8, TMemStackSetAllocator<>>> FStackAssetSet;
+// Experimental, this feature might be removed without warning, not for production use
+// usually used as set of asset indexes to consider (per database)
+// Experimental, this feature might be removed without warning, not for production use
+typedef TSet<int32, DefaultKeyFuncs<int32>, TInlineSetAllocator<8, TMemStackSetAllocator<>>> FStackAssetIndexes;
+// usually used as container to map database to what asset indexes to consider
+typedef TMap<const UPoseSearchDatabase*, FStackAssetIndexes, TInlineSetAllocator<8, TMemStackSetAllocator<>>> FStackDatabaseToAssetIndexes;
 
 // Utils functions
 const UObject* GetAnimContext(const FChooserEvaluationContext* Context);
@@ -307,6 +314,16 @@ struct FSearchContext
 		return AssetsToConsider;
 	}
 
+	void SetAssetIndexesToConsiderPerDatabase(const FStackDatabaseToAssetIndexes* InAssetIndexesToConsiderPerDatabase)
+	{
+		AssetIndexesToConsiderPerDatabase = InAssetIndexesToConsiderPerDatabase;
+	}
+
+	const FStackDatabaseToAssetIndexes* GetAssetIndexesToConsiderPerDatabase() const
+	{
+		return AssetIndexesToConsiderPerDatabase;
+	}
+	
 	// Experimental, this feature might be removed without warning, not for production use
 	const FPoseSearchEvent& GetEventToSearch() const { return EventToSearch; }
 	
@@ -351,6 +368,8 @@ private:
 	// if AssetsToConsider is not empty, we'll search only for poses from UObject(s) that are in the AssetsToConsider
 	const FStackAssetSet* AssetsToConsider = nullptr;
 	
+	const FStackDatabaseToAssetIndexes* AssetIndexesToConsiderPerDatabase = nullptr;
+
 	UE_DEPRECATED(5.7, "Unnecessary once deprecated GetAssetsToConsiderSet / SetAssetsToConsiderSet have been removed")
 	TArray<const UObject*> AssetsToConsider_DEPRECATED;
 	

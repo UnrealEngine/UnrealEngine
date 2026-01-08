@@ -922,7 +922,7 @@ const UE::PoseSearch::FSearchIndex& UPoseSearchDatabase::GetSearchIndex() const
 	return SearchIndexPrivate;
 }
 
-int32 UPoseSearchDatabase::GetPoseIndex(const UObject* AnimationAsset, float AnimationAssetTime, bool bMirrored, const FVector& BlendParameters) const
+int32 UPoseSearchDatabase::GetPoseIndex(const UObject* AnimationAsset, float AnimationAssetTime, bool bMirrored, const FVector& BlendParameters, const UE::PoseSearch::FStackAssetIndexes* AssetIndexesToConsider) const
 {
 	using namespace UE::PoseSearch;
 
@@ -938,23 +938,28 @@ int32 UPoseSearchDatabase::GetPoseIndex(const UObject* AnimationAsset, float Ani
 		for (int32 AssetIndex : AssetIndexesForSourceAsset)
 		{
 			const FSearchIndexAsset& SearchIndexAsset = SearchIndex.Assets[AssetIndex];
-			if (SearchIndexAsset.IsMirrored() == bMirrored)
+			const bool bIsAssetIndexValid = !AssetIndexesToConsider || AssetIndexesToConsider->Contains(SearchIndexAsset.GetSourceAssetIdx());
+			if (bIsAssetIndexValid)
 			{
-				const float BlendParametersSquaredLength = (BlendParameters - SearchIndexAsset.GetBlendParameters()).SquaredLength();
-
-				if (BlendParametersSquaredLength <= MinSquaredLength)
+				if (SearchIndexAsset.IsMirrored() == bMirrored)
 				{
-					const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset(SearchIndexAsset);
+					// @todo: optimize this code, since there's no need to calculate BlendParametersSquaredLength if AssetIndexesForSourceAsset.Num() is 1
+					const float BlendParametersSquaredLength = (BlendParameters - SearchIndexAsset.GetBlendParameters()).SquaredLength();
 
-					check(DatabaseAnimationAssetBase);
-					check(DatabaseAnimationAssetBase->GetAnimationAsset() == AnimationAsset);
-
-					const float RealAssetTime = AnimationAssetTime * SearchIndexAsset.GetToRealTimeFactor();
-					const int32 CurrentIdx = SearchIndexAsset.GetPoseIndexFromTime(RealAssetTime, SampleRate);
-					if (CurrentIdx != INDEX_NONE)
+					if (BlendParametersSquaredLength <= MinSquaredLength)
 					{
-						MinSquaredLength = BlendParametersSquaredLength;
-						PoseIdx = CurrentIdx;
+						const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = GetDatabaseAnimationAsset(SearchIndexAsset);
+
+						check(DatabaseAnimationAssetBase);
+						check(DatabaseAnimationAssetBase->GetAnimationAsset() == AnimationAsset);
+
+						const float RealAssetTime = AnimationAssetTime * SearchIndexAsset.GetToRealTimeFactor();
+						const int32 CurrentIdx = SearchIndexAsset.GetPoseIndexFromTime(RealAssetTime, SampleRate);
+						if (CurrentIdx != INDEX_NONE)
+						{
+							MinSquaredLength = BlendParametersSquaredLength;
+							PoseIdx = CurrentIdx;
+						}
 					}
 				}
 			}
@@ -1541,8 +1546,10 @@ void UPoseSearchDatabase::PopulateSelectableAssetIdx(FSelectableAssetIdx& Select
 
 void UPoseSearchDatabase::PopulateSelectableAssetIdx(FSelectableAssetIdx& SelectableAssetIdx, const UE::PoseSearch::FStackAssetSet* AssetsToConsider) const
 {
+	check(AssetsToConsider);
+
 	SelectableAssetIdx.Reset();
-	if (AssetsToConsider && !AssetsToConsider->IsEmpty())
+	if (!AssetsToConsider->IsEmpty())
 	{
 		for (const UObject* AssetToConsider : *AssetsToConsider)
 		{
@@ -1561,6 +1568,41 @@ void UPoseSearchDatabase::PopulateSelectableAssetIdx(FSelectableAssetIdx& Select
 				// We reset SelectableAssetIdx since it has the same meaning, and it'll perform better
 				SelectableAssetIdx.Reset();
 			}
+		}
+	}
+}
+
+void UPoseSearchDatabase::PopulateSelectableAssetIdx(FSelectableAssetIdx& SelectableAssetIdx, const UE::PoseSearch::FStackDatabaseToAssetIndexes* AssetIndexesToConsiderPerDatabase) const
+{
+	using namespace UE::PoseSearch;
+	
+	check(AssetIndexesToConsiderPerDatabase);
+
+	const int32 NumAnimationAssets = GetNumAnimationAssets();
+
+	SelectableAssetIdx.Reset();
+	if (const FStackAssetIndexes* AssetIndexesToConsider = AssetIndexesToConsiderPerDatabase->Find(this))
+	{
+		check(AssetIndexesToConsider->Num() <= NumAnimationAssets);
+
+		// if AssetIndexesToConsider->Num() == NumAnimationAssets we want to search the full database and and empty SelectableAssetIdx does that
+		if (AssetIndexesToConsider->Num() != NumAnimationAssets)
+		{
+			for (int32 AssetIndexToConsider : *AssetIndexesToConsider)
+			{
+				if (const TArray<int32>* IndexesForSourceAsset = CachedAssetMap.Find(DatabaseAnimationAssets[AssetIndexToConsider].AnimAsset))
+				{
+					// @todo: add a mapping like CachedAssetMap for asset indexes to SearchIndexPrivate.Assets indexes to avoid this cumbersome filtering
+					for (int32 IndexForSourceAsset : *IndexesForSourceAsset)
+					{
+						if (SearchIndexPrivate.Assets[IndexForSourceAsset].GetSourceAssetIdx() == AssetIndexToConsider)
+						{
+							SelectableAssetIdx.Add(IndexForSourceAsset);
+						}
+					}
+				}
+			}
+			SelectableAssetIdx.Sort();
 		}
 	}
 }
@@ -1817,10 +1859,14 @@ void UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearch::FSearchContext& Search
 		{
 			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetInternalDeprecatedAssetsToConsider());
 		}
-		else
+		else if (SearchContext.GetAssetsToConsiderSet())
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetsToConsiderSet());
+		}
+		else if (SearchContext.GetAssetIndexesToConsiderPerDatabase())
+		{
+			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetIndexesToConsiderPerDatabase());
 		}
 
 		FNonSelectableIdx NonSelectableIdx;
@@ -2171,10 +2217,14 @@ void UPoseSearchDatabase::SearchVPTree(UE::PoseSearch::FSearchContext& SearchCon
 		{
 			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetInternalDeprecatedAssetsToConsider());
 		}
-		else
+		else if (SearchContext.GetAssetsToConsiderSet())
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetsToConsiderSet());
+		}
+		else if (SearchContext.GetAssetIndexesToConsiderPerDatabase())
+		{
+			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetIndexesToConsiderPerDatabase());
 		}
 
 		// @todo: implement filtering within the VPTree as KDTree does
@@ -2287,10 +2337,14 @@ void UPoseSearchDatabase::SearchBruteForce(UE::PoseSearch::FSearchContext& Searc
 		{
 			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetInternalDeprecatedAssetsToConsider());
 		}
-		else
+		else if (SearchContext.GetAssetsToConsiderSet())
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetsToConsiderSet());
+		}
+		else if (SearchContext.GetAssetIndexesToConsiderPerDatabase())
+		{
+			PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetIndexesToConsiderPerDatabase());
 		}
 
 		FNonSelectableIdx NonSelectableIdx;
@@ -2483,10 +2537,14 @@ void UPoseSearchDatabase::SearchEvent(UE::PoseSearch::FSearchContext& SearchCont
 			{
 				PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetInternalDeprecatedAssetsToConsider());
 			}
-			else
+			else if (SearchContext.GetAssetsToConsiderSet())
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetsToConsiderSet());
+			}
+			else if (SearchContext.GetAssetIndexesToConsiderPerDatabase())
+			{
+				PopulateSelectableAssetIdx(SelectableAssetIdx, SearchContext.GetAssetIndexesToConsiderPerDatabase());
 			}
 
 			FNonSelectableIdx NonSelectableIdx;

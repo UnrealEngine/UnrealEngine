@@ -24,11 +24,7 @@ TSharedRef<SWidget> CreatePoseSearchColumnWidget(UChooserTable* Chooser, FChoose
 {
 	FPoseSearchColumn* PoseSearchColumn = static_cast<FPoseSearchColumn*>(Column);
 	
-	if (RowIndex == UE::ChooserEditor::ColumnWidget_SpecialIndex_Fallback)
-	{
-		return SNullWidget::NullWidget;
-	}
-	else if (RowIndex == UE::ChooserEditor::ColumnWidget_SpecialIndex_Header)
+	if (RowIndex == UE::ChooserEditor::ColumnWidget_SpecialIndex_Header)
 	{
 		// @todo: avoid reopening the asset picker after tyhe first user choice, or prevent the FPoseSearchColumn creation if no schemas has been selected!
 		if (!PoseSearchColumn->GetDatabaseSchema())
@@ -71,7 +67,7 @@ TSharedRef<SWidget> CreatePoseSearchColumnWidget(UChooserTable* Chooser, FChoose
 
 		// create column header widget
 		const FSlateBrush* ColumnIcon = FAppStyle::Get().GetBrush("Icons.Search");
-		const FText ColumnTooltip = LOCTEXT("Pose Match Tooltip", "Pose Match: Selects a single result based on the animation with the best matching pose, and outputs the StartTime for the frame with that pose. Animation Assets must contain \"Pose Match Branch In\" Notify State. AutoPopulate will fill in Column data with result Animation Assets.");
+		const FText ColumnTooltip = LOCTEXT("Pose Match Tooltip", "Pose Match: Selects results based on the animations with the best matching poses scored via this column \"Internal Database\", and outputs the StartTime of the best matching animation. AutoPopulate will fill in Column data in case it mismatch the Chooser Table \"Result\" column.");
 		const FText ColumnName = LOCTEXT("Pose Match","Pose Match");
         		
 		TSharedPtr<SWidget> DebugWidget = nullptr;

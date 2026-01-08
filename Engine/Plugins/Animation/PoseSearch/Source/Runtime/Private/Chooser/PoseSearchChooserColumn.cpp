@@ -465,25 +465,23 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 	{
 		PoseSearchColumnScratchArea->PoseHistory = PoseHistory;
 
-		FStackAssetSet AssetsToConsider;
+		FStackDatabaseToAssetIndexes AssetIndexesToConsiderPerDatabase;
+		FStackAssetIndexes& AssetIndexesToConsider = AssetIndexesToConsiderPerDatabase.Add(InternalDatabase.Get());
+
 		for (const FChooserIndexArray::FIndexData& IndexData : IndexListIn)
 		{
 			const int32 RowIndex = IndexData.Index;
 			const int32 DatabaseAssetIndex = GetDatabaseAssetIndex(RowIndex);
-			const FPoseSearchDatabaseAnimationAsset* Asset = InternalDatabase->GetDatabaseAnimationAsset(DatabaseAssetIndex);
-			if (ensure(Asset))
+
+			// pruning out eventual nested chooser or invalid assets not supported by the database
+			if (InternalDatabase->GetAnimationAsset(DatabaseAssetIndex))
 			{
-				const UObject* AnimationAsset = Asset->GetAnimationAsset();
-#if DO_CHECK && WITH_EDITOR
-				// making sure InternalDatabase and the OuterChooser are still in synch
-				const UObject* ReferencedObject = GetReferencedObject(RowIndex);
-				check(ReferencedObject == AnimationAsset);
-#endif // DO_CHECK && WITH_EDITOR
-				AssetsToConsider.Add(AnimationAsset);
+				check(DatabaseAssetIndex >= 0 && DatabaseAssetIndex < InternalDatabase->GetNumAnimationAssets());
+				AssetIndexesToConsider.Add(DatabaseAssetIndex);
 			}
 		}
 
-		if (!AssetsToConsider.IsEmpty())
+		if (!AssetIndexesToConsider.IsEmpty())
 		{
 			const FFloatInterval PoseJumpThresholdTime(0.f, 0.f);
 			const UObject* DatabasesToSearch[] = { InternalDatabase.Get() };
@@ -491,7 +489,7 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 
 			const FRole Role = InternalDatabase->Schema ? InternalDatabase->Schema->GetDefaultRole() : DefaultRole;
 			SearchContext.AddRole(Role, &Context, PoseHistory);
-			SearchContext.SetAssetsToConsiderSet(&AssetsToConsider);
+			SearchContext.SetAssetIndexesToConsiderPerDatabase(&AssetIndexesToConsiderPerDatabase);
 
 			FPoseSearchContinuingProperties ContinuingProperties;
 			if (PoseSearchColumnScratchArea->ChooserPlayerSettings)
@@ -513,6 +511,17 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 			{
 				FSearchResults_Single SearchResults;
 				UPoseSearchLibrary::MotionMatch(SearchContext, DatabasesToSearch, ContinuingProperties, SearchResults);
+#if DO_CHECK
+				SearchResults.IterateOverSearchResults([&AssetIndexesToConsider](FSearchResult& SearchResult)
+					{
+						if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
+						{
+							ensure(AssetIndexesToConsider.Contains(SearchIndexAsset->GetSourceAssetIdx()));
+						}
+						return false;
+					});
+#endif // DO_CHECK
+
 				BestSearchResult = SearchResults.GetBestResult();
 
 				if (const FSearchIndexAsset* SearchIndexAsset = BestSearchResult.GetSearchIndexAsset())
@@ -530,12 +539,23 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 #if WITH_EDITOR
 					TracedActiveColumnCosts.Add({ RowIndex, BestSearchResult.PoseCost });
 #endif // WITH_EDITOR
-				}
+				}				
 			}
 			else
 			{
 				FSearchResults_AssetBests SearchResults;
 				UPoseSearchLibrary::MotionMatch(SearchContext, DatabasesToSearch, ContinuingProperties, SearchResults);
+#if DO_CHECK
+				SearchResults.IterateOverSearchResults([&AssetIndexesToConsider](FSearchResult& SearchResult)
+					{
+						if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
+						{
+							ensure(AssetIndexesToConsider.Contains(SearchIndexAsset->GetSourceAssetIdx()));
+						}
+						return false;
+					});
+#endif // DO_CHECK
+
 				BestSearchResult = SearchResults.GetBestResult();
 				if (MaxNumberOfResults > 0)
 				{
@@ -585,79 +605,74 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 	check(PoseSearchColumnScratchArea->DebugOwner == this);
 #endif // DO_CHECK
 
+	FSearchResult BestSearchResult;
+
 	if (RowIndex == ChooserColumn_SpecialIndex_Fallback && PoseSearchColumnScratchArea->PoseHistory)
 	{
 		// making sure that if we search again with the fallback column we didn't find ANY previous result!
 		check(PoseSearchColumnScratchArea->SearchResults.IsEmpty());
 
 		// do the search again only with the fallback row..
-		FStackAssetSet AssetsToConsider;
+		FStackDatabaseToAssetIndexes AssetIndexesToConsiderPerDatabase;
+		FStackAssetIndexes& AssetIndexesToConsider = AssetIndexesToConsiderPerDatabase.Add(InternalDatabase.Get());
+
 		const int32 DatabaseAssetIndex = GetDatabaseAssetIndex(RowIndex);
-		const FPoseSearchDatabaseAnimationAsset* Asset = InternalDatabase->GetDatabaseAnimationAsset(DatabaseAssetIndex);
-		if (ensure(Asset))
+		
+		// pruning out eventual nested chooser or invalid assets not supported by the database
+		if (InternalDatabase->GetAnimationAsset(DatabaseAssetIndex))
 		{
-			if (const UObject* AnimationAsset = Asset->GetAnimationAsset())
+			check(DatabaseAssetIndex >= 0 && DatabaseAssetIndex < InternalDatabase->GetNumAnimationAssets());
+			AssetIndexesToConsider.Add(DatabaseAssetIndex);
+
+			const FFloatInterval PoseJumpThresholdTime(0.f, 0.f);
+			const UObject* DatabasesToSearch[] = { InternalDatabase.Get() };
+			FSearchContext SearchContext(0.f, PoseJumpThresholdTime, FPoseSearchEvent());
+
+			const FRole Role = InternalDatabase->Schema ? InternalDatabase->Schema->GetDefaultRole() : DefaultRole;
+			SearchContext.AddRole(Role, &Context, PoseSearchColumnScratchArea->PoseHistory);
+			SearchContext.SetAssetIndexesToConsiderPerDatabase(&AssetIndexesToConsiderPerDatabase);
+
+			FPoseSearchContinuingProperties ContinuingProperties;
+			if (PoseSearchColumnScratchArea->ChooserPlayerSettings)
 			{
-#if DO_CHECK && WITH_EDITOR
-				// making sure InternalDatabase and the OuterChooser are still in synch
-				const UObject* ReferencedObject = GetReferencedObject(RowIndex);
-				check(ReferencedObject == AnimationAsset);
-#endif // DO_CHECK && WITH_EDITOR
-				AssetsToConsider.Add(AnimationAsset);
+				ContinuingProperties.PlayingAsset = PoseSearchColumnScratchArea->ChooserPlayerSettings->PlayingAsset;
+				ContinuingProperties.PlayingAssetAccumulatedTime = PoseSearchColumnScratchArea->ChooserPlayerSettings->PlayingAssetAccumulatedTime;
+				ContinuingProperties.bIsPlayingAssetMirrored = PoseSearchColumnScratchArea->ChooserPlayerSettings->bIsPlayingAssetMirrored;
+				ContinuingProperties.PlayingAssetBlendParameters = PoseSearchColumnScratchArea->ChooserPlayerSettings->PlayingAssetBlendParameters;
 
-				const FFloatInterval PoseJumpThresholdTime(0.f, 0.f);
-				const UObject* DatabasesToSearch[] = { InternalDatabase.Get() };
-				FSearchContext SearchContext(0.f, PoseJumpThresholdTime, FPoseSearchEvent());
-
-				const FRole Role = InternalDatabase->Schema ? InternalDatabase->Schema->GetDefaultRole() : DefaultRole;
-				SearchContext.AddRole(Role, &Context, PoseSearchColumnScratchArea->PoseHistory);
-				SearchContext.SetAssetsToConsiderSet(&AssetsToConsider);
-
-				FPoseSearchContinuingProperties ContinuingProperties;
-				if (PoseSearchColumnScratchArea->ChooserPlayerSettings)
+				uint8 InterruptModeValue = 0;
+				if (InterruptMode.IsValid() && InterruptMode.Get<FChooserParameterEnumBase>().GetValue(Context, InterruptModeValue))
 				{
-					ContinuingProperties.PlayingAsset = PoseSearchColumnScratchArea->ChooserPlayerSettings->PlayingAsset;
-					ContinuingProperties.PlayingAssetAccumulatedTime = PoseSearchColumnScratchArea->ChooserPlayerSettings->PlayingAssetAccumulatedTime;
-					ContinuingProperties.bIsPlayingAssetMirrored = PoseSearchColumnScratchArea->ChooserPlayerSettings->bIsPlayingAssetMirrored;
-					ContinuingProperties.PlayingAssetBlendParameters = PoseSearchColumnScratchArea->ChooserPlayerSettings->PlayingAssetBlendParameters;
-
-					uint8 InterruptModeValue = 0;
-					if (InterruptMode.IsValid() && InterruptMode.Get<FChooserParameterEnumBase>().GetValue(Context, InterruptModeValue))
-					{
-						ContinuingProperties.InterruptMode = (EPoseSearchInterruptMode)InterruptModeValue;
-					}
+					ContinuingProperties.InterruptMode = (EPoseSearchInterruptMode)InterruptModeValue;
 				}
+			}
 
-				FSearchResults_Single SearchResults;
-				UPoseSearchLibrary::MotionMatch(SearchContext, DatabasesToSearch, ContinuingProperties, SearchResults);
-				const FSearchResult BestSearchResult = SearchResults.GetBestResult();
+			FSearchResults_Single SearchResults;
+			UPoseSearchLibrary::MotionMatch(SearchContext, DatabasesToSearch, ContinuingProperties, SearchResults);
 
-				if (const FSearchIndexAsset* SearchIndexAsset = BestSearchResult.GetSearchIndexAsset())
+#if DO_CHECK
+			SearchResults.IterateOverSearchResults([&AssetIndexesToConsider](FSearchResult& SearchResult)
 				{
-					check(BestSearchResult.Database == InternalDatabase);
-
-					// @todo: handle duplicate entries, by providing to the UPoseSearchLibrary::MotionMatch a SourceAssetIdxsToConsider rather than AssetsToConsider
-					const int32 SearchResultSourceAssetIdx = SearchIndexAsset->GetSourceAssetIdx();
-					check(SearchResultSourceAssetIdx == 0 && RowIndex == GetRowIndex(SearchResultSourceAssetIdx));
-
-					StartTimeValue = BestSearchResult.GetAssetTime();
-					CostValue = BestSearchResult.PoseCost;
-					bMirrorValue = SearchIndexAsset->IsMirrored();
-					bForceBlendToValue = BestSearchResult.bIsContinuingPoseSearch;
-
-					if (const FPoseIndicesHistory* PoseIndicesHistory = PoseSearchColumnScratchArea->PoseHistory->GetPoseIndicesHistory())
+					if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
 					{
-						// @todo: integrate DeltaTime into SearchContext, and implement it for UAF as well
-						float DeltaTime = FiniteDelta;
-						if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(GetAnimContext(&Context)))
-						{
-							DeltaTime = AnimInstance->GetDeltaSeconds();
-						}
-
-						// const casting here is safe since we're in the thread owning the pose history, and it's the correct place to update the previously selected poses
-						const_cast<FPoseIndicesHistory*>(PoseIndicesHistory)->Update(BestSearchResult, DeltaTime, PoseReselectHistory);
+						ensure(AssetIndexesToConsider.Contains(SearchIndexAsset->GetSourceAssetIdx()));
 					}
-				}
+					return false;
+				});
+#endif // DO_CHECK
+
+			BestSearchResult = SearchResults.GetBestResult();
+			if (const FSearchIndexAsset* SearchIndexAsset = BestSearchResult.GetSearchIndexAsset())
+			{
+				check(BestSearchResult.Database == InternalDatabase);
+
+				const int32 SearchResultSourceAssetIdx = SearchIndexAsset->GetSourceAssetIdx();
+				ensure(SearchResultSourceAssetIdx == 0 && RowIndex == GetRowIndex(SearchResultSourceAssetIdx));
+
+				StartTimeValue = BestSearchResult.GetAssetTime();
+				CostValue = BestSearchResult.PoseCost;
+				bMirrorValue = SearchIndexAsset->IsMirrored();
+				bForceBlendToValue = BestSearchResult.bIsContinuingPoseSearch;
 			}
 		}
 	}
@@ -676,24 +691,26 @@ void FPoseSearchColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 					bMirrorValue = SearchIndexAsset->IsMirrored();
 					bForceBlendToValue = SearchResult.bIsContinuingPoseSearch;
 
-					if (PoseSearchColumnScratchArea->PoseHistory)
-					{
-						if (const FPoseIndicesHistory* PoseIndicesHistory = PoseSearchColumnScratchArea->PoseHistory->GetPoseIndicesHistory())
-						{
-							// @todo: integrate DeltaTime into SearchContext, and implement it for UAF as well
-							float DeltaTime = FiniteDelta;
-							if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(GetAnimContext(&Context)))
-							{
-								DeltaTime = AnimInstance->GetDeltaSeconds();
-							}
-
-							// const casting here is safe since we're in the thread owning the pose history, and it's the correct place to update the previously selected poses
-							const_cast<FPoseIndicesHistory*>(PoseIndicesHistory)->Update(SearchResult, DeltaTime, PoseReselectHistory);
-						}
-					}
+					BestSearchResult = SearchResult;
 					break;
 				}
 			}
+		}
+	}
+
+	if (PoseSearchColumnScratchArea->PoseHistory)
+	{
+		if (const FPoseIndicesHistory* PoseIndicesHistory = PoseSearchColumnScratchArea->PoseHistory->GetPoseIndicesHistory())
+		{
+			// @todo: integrate DeltaTime into SearchContext, and implement it for UAF as well
+			float DeltaTime = FiniteDelta;
+			if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(GetAnimContext(&Context)))
+			{
+				DeltaTime = AnimInstance->GetDeltaSeconds();
+			}
+
+			// const casting here is safe since we're in the thread owning the pose history, and it's the correct place to update the previously selected poses
+			const_cast<FPoseIndicesHistory*>(PoseIndicesHistory)->Update(BestSearchResult, DeltaTime, PoseReselectHistory);
 		}
 	}
 
