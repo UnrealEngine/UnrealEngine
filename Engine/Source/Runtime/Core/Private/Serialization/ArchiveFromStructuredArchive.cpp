@@ -183,6 +183,25 @@ FArchive& FArchiveFromStructuredArchiveImpl::operator<<(class UObject*& Value)
 	return *this;
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+FArchive& FArchiveFromStructuredArchiveImpl::operator<<(Verse::VCell*& Value)
+{
+	OpenArchive();
+
+	if (InnerArchive.IsTextFormat())
+	{
+		// VCell references are not generally supported in structured text archives, but
+		// ignoring them while saving makes things easier for use cases like debug printing.
+		check(!IsLoading());
+	}
+	else
+	{
+		InnerArchive << Value;
+	}
+	return *this;
+}
+#endif
+
 FArchive& FArchiveFromStructuredArchiveImpl::operator<<(class FText& Value)
 {
 	OpenArchive();

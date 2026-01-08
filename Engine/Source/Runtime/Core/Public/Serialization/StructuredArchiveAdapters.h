@@ -54,6 +54,9 @@ public:
 	//~ Begin FArchive Interface
 	CORE_API virtual FArchive& operator<<(class FName& Value) override;
 	CORE_API virtual FArchive& operator<<(class UObject*& Value) override;
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	CORE_API virtual FArchive& operator<<(Verse::VCell*& Value) override;
+#endif
 	CORE_API virtual FArchive& operator<<(class FText& Value) override;
 	//~ End FArchive Interface
 

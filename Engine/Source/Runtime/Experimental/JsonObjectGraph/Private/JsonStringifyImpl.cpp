@@ -19,6 +19,7 @@
 #include "UObject/PropertyOptional.h"
 #include "UObject/Package.h"
 #include "UObject/TextProperty.h"
+#include "UObject/VerseValueProperty.h"
 
 #if WITH_EDITORONLY_DATA
 #include "UObject/InstanceDataObjectUtils.h"
@@ -550,6 +551,15 @@ void FJsonStringifyImpl::WriteIdentifierAndValueToJson(const void* Container, co
 	{
 		return;
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// FVCellProperty (as opposed to FVRestValueProperty) is only used by UVerseClass/UVerseStruct,
+	// where it just points back to the VClass the UStruct was derived from. It can be safely ignored.
+	if (const FVCellProperty* VerseProperty = CastField<FVCellProperty>(Property))
+	{
+		return;
+	}
+#endif
 
 	// this is inefficient for structs... but it papers over some
 	// problematic identical implementations. We will improve it
