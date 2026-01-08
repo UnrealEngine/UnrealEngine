@@ -31,7 +31,18 @@ protected:
 	*/
 	UE_DEPRECATED(5.9, "Use ReadCurrentRawInputStateInfo instead.")
 	GAMEINPUTBASE_API const GameInputRawDeviceReportInfo* ReadCurrentRawInputState(const FGameInputEventParams& Params, IGameInputReading* ReadingToUse);
+
+private:
 	
+	/**
+	 * Reads the raw report info for GameInput API version 0. If the Api version is different then 0, this will return nullptr.	 
+	 */
+	const GameInputRawDeviceReportInfo* Internal_AttemptToReadCurrentRawInputState(const FGameInputEventParams& Params, IGameInputReading* ReadingToUse);
+
+protected:
+	/**
+	 * Returns the raw report info about the given reading which can be used to access the raw serialized data such as the size, report id, and more.	 
+	 */
 	GAMEINPUTBASE_API GameInputRawDeviceReportInfo ReadCurrentRawInputStateInfo(const FGameInputEventParams& Params, IGameInputReading* ReadingToUse);
 
 	/**
