@@ -18,6 +18,9 @@
 #include "Widgets/Input/SComboBox.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Drawing/MeshElementsVisualizer.h"
+#include "Framework/Commands/InputChord.h"
+#include "IDocumentation.h"
+#include "Widgets/SToolTip.h"
 
 #define LOCTEXT_NAMESPACE "VertexAttributePaintToolDetailCustomization"
 
@@ -56,6 +59,18 @@ namespace UE::Dataflow::Editor
 		default:
 			return VisibilityFilterNone;
 		}
+	}
+
+	static TSharedRef<SToolTip> MakeTooltipWithShortcut(const FText& TooltipText, const FInputChord& InputChord)
+	{
+		//return FText::Format(LOCTEXT("TooltipWithShorcut", "{0} {1}"), { TooltipText, InputChord.GetInputText() });
+
+		//FFormatNamedArguments Args;
+		//Args.Add(TEXT("ToolTipDescription"), TooltipText);
+		//Args.Add(TEXT("Keybinding"), InputChord.GetInputText());
+		//return FText::Format(NSLOCTEXT("ToolBar", "ToolTip + Keybinding", "{ToolTipDescription} ({Keybinding})"), Args);
+
+		return IDocumentation::Get()->CreateToolTip(TooltipText, nullptr, FString(), FString(), InputChord.GetInputText());
 	}
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -175,10 +190,13 @@ namespace UE::Dataflow::Editor
 					})
 				+ SSegmentedControl<EDataflowEditorToolColorMode>::Slot(EDataflowEditorToolColorMode::Greyscale)
 				.Text(LOCTEXT("GreyscaleMode", "Greyscale"))
+				.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("GreyscaleModeTooltip", "Greyscale Mode"), UDataflowEditorVertexAttributePaintTool::GreyscaleDisplayInputChord))
 				+ SSegmentedControl<EDataflowEditorToolColorMode>::Slot(EDataflowEditorToolColorMode::Ramp)
 				.Text(LOCTEXT("RampMode", "Ramp"))
+				.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("RampModeModeTooltip", "Color Ramp Mode"), UDataflowEditorVertexAttributePaintTool::ColorMapDisplayInputChord))
 				+ SSegmentedControl<EDataflowEditorToolColorMode>::Slot(EDataflowEditorToolColorMode::FullMaterial)
 				.Text(LOCTEXT("MaterialMode", "Full Material"))
+				.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("MaterialModeTooltip", "Material Mode"), UDataflowEditorVertexAttributePaintTool::MaterialColorDisplayInputChord))
 			]
 		];
 	}
@@ -814,7 +832,7 @@ namespace UE::Dataflow::Editor
 						}
 					})
 				.Padding(2.0f)
-				.ToolTipText(LOCTEXT("ValuePickerTooltip", "Toggle for value picker"))
+				.ToolTip(MakeTooltipWithShortcut(LOCTEXT("ValuePickerTooltip", "Toggle for value picker"), UDataflowEditorVertexAttributePaintTool::ToggleValuePickerInputChord))
 				.HAlign(HAlign_Center)
 				[
 					SNew(SImage)
@@ -1170,15 +1188,17 @@ namespace UE::Dataflow::Editor
 				.Padding(2.f, WeightEditVerticalPadding)
 				[
 					SNew(SButton)
-					.IsEnabled_Lambda([this]
-						{
-							return Tool.IsValid() ? Tool->HasSelection() : false;
-						})
-					.HAlign(HAlign_Center)
-					.VAlign(VAlign_Center)
-					.Text(LOCTEXT("GrowSelectionButtonLabel", "Grow"))
-					.ToolTipText(LOCTEXT("GrowSelectionTooltip",
-						"Grow the current selection by adding connected neighbors to current selection.\n"))
+						.IsEnabled_Lambda([this]
+							{
+								return Tool.IsValid() ? Tool->HasSelection() : false;
+							})
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						.Text(LOCTEXT("GrowSelectionButtonLabel", "Grow"))
+						.ToolTip(MakeTooltipWithShortcut(
+							LOCTEXT("GrowSelectionTooltip", "Grow the current selection by adding connected neighbors to current selection."), 
+							UDataflowEditorVertexAttributePaintTool::GrowSelectionInputChord
+							))
 					.OnClicked_Lambda([this]()
 						{
 							if (Tool.IsValid())
@@ -1199,8 +1219,10 @@ namespace UE::Dataflow::Editor
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
 					.Text(LOCTEXT("ShrinkSelectionButtonLabel", "Shrink"))
-					.ToolTipText(LOCTEXT("ShrinkSelectionTooltip",
-						"Shrink the current selection by removing components on the border of the current selection.\n"))
+					.ToolTip(MakeTooltipWithShortcut(
+						LOCTEXT("ShrinkSelectionTooltip", "Shrink the current selection by removing components on the border of the current selection."),
+						UDataflowEditorVertexAttributePaintTool::ShrinkSelectionInputChord
+						))
 					.OnClicked_Lambda([this]()
 						{
 							if (Tool.IsValid())
@@ -1226,8 +1248,10 @@ namespace UE::Dataflow::Editor
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
 					.Text(LOCTEXT("FloodSelectionButtonLabel", "Flood"))
-					.ToolTipText(LOCTEXT("FloodSelectionTooltip",
-						"Flood the current selection by adding all connected components to the current selection.\n"))
+						.ToolTip(MakeTooltipWithShortcut(
+							LOCTEXT("FloodSelectionTooltip", "Flood the current selection by adding all connected components to the current selection."),
+							UDataflowEditorVertexAttributePaintTool::FloodSelectionInputChord
+						))
 					.OnClicked_Lambda([this]()
 						{
 							if (Tool.IsValid())
@@ -1618,9 +1642,7 @@ namespace UE::Dataflow::Editor
 					SNew(SButton)
 					.HAlign(HAlign_Center)
 					.Text(LOCTEXT("CopyValuesButtonLabel", "Copy"))
-					.ToolTipText(LOCTEXT("CopyButtonTooltip",
-						"Copy the average of the selected values to the clipboard. \n"
-						"This is designed to work with the Paste command."))
+					.ToolTip(MakeTooltipWithShortcut(LOCTEXT("CopyButtonTooltip", "Copy the average of the selected values to the clipboard.\nThis is designed to work with the Paste command."), UDataflowEditorVertexAttributePaintTool::CopyAverageValueInputChord))
 					.OnClicked_Lambda([this]()
 						{
 							if (Tool.IsValid())
@@ -1638,9 +1660,7 @@ namespace UE::Dataflow::Editor
 				SNew(SButton)
 				.HAlign(HAlign_Center)
 				.Text(LOCTEXT("PasteValuesButtonLabel", "Paste"))
-				.ToolTipText(LOCTEXT("PasteButtonTooltip",
-					"Paste the value on the selected vertices.\n"
-					"This command requires the clipboard contain the selection average value from the Copy command."))
+				.ToolTip(MakeTooltipWithShortcut(LOCTEXT("PasteButtonTooltip", "Paste the value on the selected vertices.\nThis command requires the clipboard contain the selection average value from the Copy command."), UDataflowEditorVertexAttributePaintTool::PasteAverageValueInputChord))
 				.OnClicked_Lambda([this]()
 					{
 						if (ToolProperties.IsValid())
@@ -1679,32 +1699,33 @@ namespace UE::Dataflow::Editor
 			+ SSegmentedControl<EAxis::Type>::Slot(EAxis::Z)
 			.Text(LOCTEXT("MirrorZLabel", "Z"));
 
-			TSharedRef<SSegmentedControl<EDataflowEditorToolMirrorDirection>> MirrortSideButtonsWidget =
-				SNew(SSegmentedControl<EDataflowEditorToolMirrorDirection>)
-				.ToolTipText(LOCTEXT("MirrorDirectionTooltip", "The direction that determines what side of the plane to copy weights from."))
-				.Value_Lambda([this]()
+		TSharedRef<SSegmentedControl<EDataflowEditorToolMirrorDirection>> MirrortSideButtonsWidget =
+			SNew(SSegmentedControl<EDataflowEditorToolMirrorDirection>)
+			.ToolTipText(LOCTEXT("MirrorDirectionTooltip", "The direction that determines what side of the plane to copy weights from."))
+			.Value_Lambda([this]()
+				{
+					return ToolProperties.IsValid() ? ToolProperties->MirrorProperties.MirrorDirection : EDataflowEditorToolMirrorDirection::PositiveToNegative;
+				})
+			.OnValueChanged_Lambda([this](EDataflowEditorToolMirrorDirection Mode)
+				{
+					if (ToolProperties.IsValid())
 					{
-						return ToolProperties.IsValid() ? ToolProperties->MirrorProperties.MirrorDirection : EDataflowEditorToolMirrorDirection::PositiveToNegative;
-					})
-				.OnValueChanged_Lambda([this](EDataflowEditorToolMirrorDirection Mode)
-					{
-						if (ToolProperties.IsValid())
-						{
-							ToolProperties->MirrorProperties.MirrorDirection = Mode;
-						}
-					})
-				+ SSegmentedControl<EDataflowEditorToolMirrorDirection>::Slot(EDataflowEditorToolMirrorDirection::PositiveToNegative)
-				.Text(LOCTEXT("MirrorPosToNegLabel", "+ to -"))
-				+ SSegmentedControl<EDataflowEditorToolMirrorDirection>::Slot(EDataflowEditorToolMirrorDirection::NegativeToPositive)
-				.Text(LOCTEXT("MirrorNegToPosLabel", "- to +"));
+						ToolProperties->MirrorProperties.MirrorDirection = Mode;
+					}
+				})
+			+ SSegmentedControl<EDataflowEditorToolMirrorDirection>::Slot(EDataflowEditorToolMirrorDirection::PositiveToNegative)
+			.Text(LOCTEXT("MirrorPosToNegLabel", "+ to -"))
+			.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("MirrorDirectionPosToNegTooltip", "Mirror the values from the positive side of the axis to the negative side."), UDataflowEditorVertexAttributePaintTool::InvertMirrorDirectionInputChord))
+			+ SSegmentedControl<EDataflowEditorToolMirrorDirection>::Slot(EDataflowEditorToolMirrorDirection::NegativeToPositive)
+			.Text(LOCTEXT("MirrorNegToPosLabel", "- to +"))
+			.ToolTipWidget(MakeTooltipWithShortcut(LOCTEXT("MirrorDirectionNegToPosTooltip", "Mirror the values from the negative side of the axis to the positive side."), UDataflowEditorVertexAttributePaintTool::InvertMirrorDirectionInputChord))
+			;
 
 		TSharedRef<SButton> MirrorButtonWidget = 
 			SNew(SButton)
 			.HAlign(HAlign_Center)
 			.Text(LOCTEXT("MirrorWeightsButtonLabel", "Mirror"))
-			.ToolTipText(LOCTEXT("MirrorButtonTooltip",
-				"Values are copied across the given plane in the given direction.\n"
-				"This command operates on the selected vertices."))
+			.ToolTip(MakeTooltipWithShortcut(LOCTEXT("MirrorButtonTooltip", "Values are copied across the given plane in the given direction.\nThis command operates on the selected vertices."), UDataflowEditorVertexAttributePaintTool::MirrorValuesInputChord))
 			.OnClicked_Lambda([this]()
 				{
 					if (Tool.IsValid())

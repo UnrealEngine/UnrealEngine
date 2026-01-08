@@ -18,6 +18,11 @@ FInputChord::FInputChord()
 {
 }
 
+EModifierKey::Type FInputChord::GetModifierKey() const
+{
+	return EModifierKey::FromBools(bCtrl, bAlt, bShift, bCmd);
+}
+
 /**
  * Returns the friendly, localized string name of this key binding
  */

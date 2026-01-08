@@ -871,6 +871,26 @@ bool UDataflowEditorVertexAttributePaintTool::IsValuePickerEnabled()
 	return bPendingPickWeight;
 }
 
+FInputChord UDataflowEditorVertexAttributePaintTool::GreyscaleDisplayInputChord = FInputChord(EModifierKey::Control, EKeys::NumPadSeven);
+FInputChord UDataflowEditorVertexAttributePaintTool::ColorMapDisplayInputChord = FInputChord(EModifierKey::Control, EKeys::NumPadEight);
+FInputChord UDataflowEditorVertexAttributePaintTool::MaterialColorDisplayInputChord = FInputChord(EModifierKey::Control, EKeys::NumPadSix);
+
+FInputChord UDataflowEditorVertexAttributePaintTool::VerticesSelectionModeInputChord = FInputChord(EModifierKey::None, EKeys::One);
+FInputChord UDataflowEditorVertexAttributePaintTool::EdgesSelectionModeInputChord = FInputChord(EModifierKey::None, EKeys::Two);
+FInputChord UDataflowEditorVertexAttributePaintTool::FacesSelectionModeInputChord = FInputChord(EModifierKey::None, EKeys::Three);
+
+FInputChord UDataflowEditorVertexAttributePaintTool::GrowSelectionInputChord = FInputChord(EModifierKey::None, EKeys::Period);
+FInputChord UDataflowEditorVertexAttributePaintTool::ShrinkSelectionInputChord = FInputChord(EModifierKey::None, EKeys::Comma);
+FInputChord UDataflowEditorVertexAttributePaintTool::FloodSelectionInputChord = FInputChord(EModifierKey::Control, EKeys::A);
+
+FInputChord UDataflowEditorVertexAttributePaintTool::InvertMirrorDirectionInputChord = FInputChord(EModifierKey::Control, EKeys::M);
+FInputChord UDataflowEditorVertexAttributePaintTool::MirrorValuesInputChord = FInputChord(EModifierKey::None, EKeys::M);
+
+FInputChord UDataflowEditorVertexAttributePaintTool::CopyAverageValueInputChord = FInputChord(EModifierKey::Control, EKeys::C);
+FInputChord UDataflowEditorVertexAttributePaintTool::PasteAverageValueInputChord = FInputChord(EModifierKey::Control, EKeys::V);
+
+FInputChord UDataflowEditorVertexAttributePaintTool::ToggleValuePickerInputChord = FInputChord(EModifierKey::None, EKeys::T);
+
 void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
 {
 	// IMPORTANT : we do not register the base class actions as they do not map enough to the wanted actions for this tool
@@ -884,7 +904,7 @@ void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolAc
 		TEXT("MeshDisplayGreyscale"),
 		LOCTEXT("MeshDisplayGreyscale", "Greyscale Display"),
 		LOCTEXT("MeshDisplayGreyscaleTooltip", "Use greyscale color ramp to display values"),
-		EModifierKey::Control, EKeys::NumPadSeven,
+		GreyscaleDisplayInputChord.GetModifierKey(), GreyscaleDisplayInputChord.Key,
 		[this]() { SetColorMode(EDataflowEditorToolColorMode::Greyscale); });
 	++ActionID;
 
@@ -892,7 +912,7 @@ void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolAc
 		TEXT("MeshDisplayColorRamp"),
 		LOCTEXT("MeshDisplayColorRamp", "Color Ramp Display"),
 		LOCTEXT("MeshDisplayColorRampTooltip", "Use custom color ramp to display values"),
-		EModifierKey::Control, EKeys::NumPadEight,
+		ColorMapDisplayInputChord.GetModifierKey(), ColorMapDisplayInputChord.Key,
 		[this]() { SetColorMode(EDataflowEditorToolColorMode::Ramp); });
 	++ActionID;
 
@@ -900,7 +920,7 @@ void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolAc
 		TEXT("MeshDisplayFullMaterial"),
 		LOCTEXT("MeshDisplayFullMaterial", "Full Material Display"),
 		LOCTEXT("MeshDisplayFullMaterialTooltip", "Use normal material color to display values"),
-		EModifierKey::Control, EKeys::NumPadSix,
+		MaterialColorDisplayInputChord.GetModifierKey(), MaterialColorDisplayInputChord.Key,
 		[this]() { SetColorMode(EDataflowEditorToolColorMode::FullMaterial); });
 	++ActionID;
 
@@ -911,7 +931,7 @@ void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolAc
 		TEXT("ComponentSelectionModeVertices"),
 		LOCTEXT("ComponentSelectionModeVertices", "Vertex Selection Mode"),
 		LOCTEXT("ComponentSelectionModeVerticesTooltip", "Enable vertex selection mode"),
-		EModifierKey::None, EKeys::One,
+		VerticesSelectionModeInputChord.GetModifierKey(), VerticesSelectionModeInputChord.Key,
 		[this]() { SetComponentSelectionMode(EComponentSelectionMode::Vertices); });
 	++ActionID;
 
@@ -919,7 +939,7 @@ void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolAc
 		TEXT("ComponentSelectionModeEdges"),
 		LOCTEXT("ComponentSelectionModeEdges", "Edge Selection Mode"),
 		LOCTEXT("ComponentSelectionModeEdgesTooltip", "Enable edge selection mode"),
-		EModifierKey::None, EKeys::Two,
+		EdgesSelectionModeInputChord.GetModifierKey(), EdgesSelectionModeInputChord.Key,
 		[this]() { SetComponentSelectionMode(EComponentSelectionMode::Edges); });
 	++ActionID;
 
@@ -927,7 +947,7 @@ void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolAc
 		TEXT("ComponentSelectionModeFaces"),
 		LOCTEXT("ComponentSelectionModeFaces", "Face Selection Mode"),
 		LOCTEXT("ComponentSelectionModeFacesTooltip", "Enable face selection mode"),
-		EModifierKey::None, EKeys::Three,
+		FacesSelectionModeInputChord.GetModifierKey(), FacesSelectionModeInputChord.Key,
 		[this]() { SetComponentSelectionMode(EComponentSelectionMode::Faces); });
 	++ActionID;
 
@@ -938,7 +958,7 @@ void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolAc
 		TEXT("SelectionGrow"),
 		LOCTEXT("SelectionGrow", "Grow Selection"),
 		LOCTEXT("SelectionGrowTooltip", "Grow the current selection"),
-		EModifierKey::None, EKeys::Period,
+		GrowSelectionInputChord.GetModifierKey(), GrowSelectionInputChord.Key,
 		[this]() { GrowSelection(); });
 	++ActionID;
 
@@ -946,7 +966,7 @@ void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolAc
 		TEXT("SelectionShrink"),
 		LOCTEXT("SelectionShrink", "Shrink Selection"),
 		LOCTEXT("SelectionShrinkTooltip", "Shrink the current selection"),
-		EModifierKey::None, EKeys::Comma,
+		ShrinkSelectionInputChord.GetModifierKey(), ShrinkSelectionInputChord.Key,
 		[this]() { ShrinkSelection(); });
 	++ActionID;
 
@@ -954,7 +974,7 @@ void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolAc
 		TEXT("SelectionFlood"),
 		LOCTEXT("SelectionFlood", "Flood Selection"),
 		LOCTEXT("SelectionFloodTooltip", "Flood the current selection"),
-		EModifierKey::Control, EKeys::A,
+		FloodSelectionInputChord.GetModifierKey(), FloodSelectionInputChord.Key,
 		[this]() { FloodSelection(); });
 	++ActionID;
 
@@ -965,7 +985,7 @@ void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolAc
 		TEXT("MirrorDirection"),
 		LOCTEXT("MirrorDirection", "Invert Mirror Direction"),
 		LOCTEXT("MirrorDirectionTooltip", "Invert the current mirror direction"),
-		EModifierKey::Control, EKeys::M,
+		InvertMirrorDirectionInputChord.GetModifierKey(), InvertMirrorDirectionInputChord.Key,
 		[this]() 
 		{ 
 			if (ToolProperties)
@@ -982,7 +1002,7 @@ void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolAc
 		TEXT("MirrorValues"),
 		LOCTEXT("MirrorValues", "Mirror Values"),
 		LOCTEXT("MirrorValuesTooltip", "Mirror the current selection values"),
-		EModifierKey::None, EKeys::M,
+		MirrorValuesInputChord.GetModifierKey(), MirrorValuesInputChord.Key,
 		[this]() { MirrorValues(); });
 	++ActionID;
 
@@ -993,7 +1013,7 @@ void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolAc
 		TEXT("CopyValue"),
 		LOCTEXT("CopyValue", "Copy Average Value"),
 		LOCTEXT("CopyValueTooltip", "Copy the current selection average value"),
-		EModifierKey::Control, EKeys::C,
+		CopyAverageValueInputChord.GetModifierKey(), CopyAverageValueInputChord.Key,
 		[this]() { CopyAverageFromSelectionToClipboard(); });
 	++ActionID;
 
@@ -1001,7 +1021,7 @@ void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolAc
 		TEXT("PasteValue"),
 		LOCTEXT("PasteValue", "Paste Value"),
 		LOCTEXT("PasteValueTooltip", "Paste value onto the current selection"),
-		EModifierKey::Control, EKeys::V,
+		PasteAverageValueInputChord.GetModifierKey(), PasteAverageValueInputChord.Key,
 		[this]() { PasteValueToSelectionFromClipboard(); });
 	++ActionID;
 
@@ -1012,7 +1032,7 @@ void UDataflowEditorVertexAttributePaintTool::RegisterActions(FInteractiveToolAc
 		TEXT("PickValueUnderCursor"),
 		LOCTEXT("PickValueUnderCursor", "Pick Value"),
 		LOCTEXT("PickValueUnderCursorTooltip", "Set the active value to that currently under the cursor"),
-		EModifierKey::None, EKeys::T,
+		ToggleValuePickerInputChord.GetModifierKey(), ToggleValuePickerInputChord.Key,
 		[this]() { EnableValuePicker(!IsValuePickerEnabled()); });
 	++ActionID;
 

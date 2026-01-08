@@ -173,6 +173,14 @@ struct FInputChord
 	bool NeedsAlt() const { return bAlt; }
 	bool NeedsShift() const { return bShift; }
 
+
+	/**
+	 * Gets the corresponding EModifierKey::Type
+	 *
+	 * @return A localized string.
+	 */
+	SLATE_API EModifierKey::Type GetModifierKey() const;
+
 	/** 
 	 * Gets a localized string that represents the chord.
 	 *

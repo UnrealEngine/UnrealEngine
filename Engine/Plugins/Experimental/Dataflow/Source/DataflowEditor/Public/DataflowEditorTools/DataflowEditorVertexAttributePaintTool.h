@@ -28,6 +28,8 @@
 #include "DataflowEditorTools/DataflowEditorToolEnums.h"
 #include "ToolMeshSelector.h"
 
+#include "Framework/Commands/InputChord.h"
+
 #include "DataflowEditorVertexAttributePaintTool.generated.h"
 
 
@@ -434,6 +436,27 @@ public:
 	UE_API void MirrorValues();
 
 	UE_API TArray<int32> GetSelectedVertices() const;
+
+public:
+	static FInputChord GreyscaleDisplayInputChord;
+	static FInputChord ColorMapDisplayInputChord;
+	static FInputChord MaterialColorDisplayInputChord;
+
+	static FInputChord VerticesSelectionModeInputChord;
+	static FInputChord EdgesSelectionModeInputChord;
+	static FInputChord FacesSelectionModeInputChord;
+
+	static FInputChord GrowSelectionInputChord;
+	static FInputChord ShrinkSelectionInputChord;
+	static FInputChord FloodSelectionInputChord;
+
+	static FInputChord InvertMirrorDirectionInputChord;
+	static FInputChord MirrorValuesInputChord;
+
+	static FInputChord CopyAverageValueInputChord;
+	static FInputChord PasteAverageValueInputChord;
+
+	static FInputChord ToggleValuePickerInputChord;
 
 protected:
 	// UMeshSculptToolBase API
