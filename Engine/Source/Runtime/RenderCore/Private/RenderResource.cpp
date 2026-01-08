@@ -509,7 +509,7 @@ double FTextureReference::GetLastRenderTime() const
 		return TextureReferenceRHI->GetLastRenderTime();
 	}
 
-	return FLastRenderTimeContainer().GetLastRenderTime();
+	return FRHITexture::EmptyLastRenderTime;
 }
 
 void FTextureReference::InvalidateLastRenderTime()

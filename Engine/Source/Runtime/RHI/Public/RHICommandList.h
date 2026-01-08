@@ -60,7 +60,6 @@ extern RHI_API ERHIAccess RHIGetDefaultResourceState(EBufferUsageFlags InUsage, 
 class FApp;
 class FBlendStateInitializerRHI;
 class FGraphicsPipelineStateInitializer;
-class FLastRenderTimeContainer;
 class FRHICommandListBase;
 class FRHIComputeShader;
 class IRHICommandContext;

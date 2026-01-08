@@ -7,6 +7,7 @@
 #include "Misc/App.h"
 #include "RHIDefinitions.h"
 #include "RHIResources.h"
+#include "RHIResourceCollection.h"
 
 namespace UE::RHI::Private
 {
@@ -56,7 +57,7 @@ inline void EnumerateUniformBufferResources(const FRHIUniformBuffer* RESTRICT Bu
 template<typename TBinder>
 void SetAllUniformBufferResourcesForBindless(TBinder&& Binder, const FRHIUniformBuffer* Buffer)
 {
-	double CurrentTimeForTextureTimes = FApp::GetCurrentTime();
+	double CurrentTimeForTextureTimes = FAppTime::GetApproximateCurrentTime();
 
 	for (const TRefCountPtr<FRHIResource>& Resource : Buffer->GetResourceTable())
 	{
@@ -94,7 +95,7 @@ void SetUniformBufferResourcesFromTables(TBinder && Binder, FRHIShader const& Sh
                                          #endif
                                          )
 {
-	double CurrentTimeForTextureTimes = FApp::GetCurrentTime();
+	double CurrentTimeForTextureTimes = FAppTime::GetApproximateCurrentTime();
 	FShaderResourceTable const& SRT = Shader.GetShaderResourceTable();
 
 	// Mask the dirty bits by those buffers from which the shader has bound resources.

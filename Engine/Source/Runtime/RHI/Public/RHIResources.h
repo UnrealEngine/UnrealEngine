@@ -1640,24 +1640,6 @@ private:
 // Textures
 //
 
-class FLastRenderTimeContainer
-{
-public:
-	FLastRenderTimeContainer() : LastRenderTime(-FLT_MAX) {}
-
-	double GetLastRenderTime() const { return LastRenderTime; }
-
-	void SetLastRenderTime(double InLastRenderTime) 
-	{ 
-		LastRenderTime = InLastRenderTime;
-	}
-
-private:
-	/** The last time the resource was rendered. */
-	double LastRenderTime;
-};
-
-
 /** Descriptor used to create a texture resource */
 struct FRHITextureDesc
 {
@@ -2261,14 +2243,14 @@ public:
 	/// 
 
 	/** sets the last time this texture was cached in a resource table. */
-	inline void SetLastRenderTime(float InLastRenderTime)
+	void SetLastRenderTime(double InLastRenderTime)
 	{
-		LastRenderTime.SetLastRenderTime(InLastRenderTime);
+		LastRenderTime.store(InLastRenderTime, std::memory_order_relaxed);
 	}
 
 	double GetLastRenderTime() const
 	{
-		return LastRenderTime.GetLastRenderTime();
+		return LastRenderTime.load(std::memory_order_relaxed);
 	}
 
 	RHI_API void SetName(FName InName);
@@ -2325,12 +2307,15 @@ public:
 	}
 #endif
 
+	static constexpr double EmptyLastRenderTime = -FLT_MAX;
+
 private:
 	friend class FRHITextureReference;
 
 	FRHITextureDesc TextureDesc;
 
-	FLastRenderTimeContainer LastRenderTime;
+	/** The last time the resource was rendered. */
+	std::atomic<double> LastRenderTime = EmptyLastRenderTime;
 };
 
 //

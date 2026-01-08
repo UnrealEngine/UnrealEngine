@@ -20,7 +20,6 @@ DynamicRHI.h: Dynamically bound Render Hardware Interface definitions.
 
 class FBlendStateInitializerRHI;
 class FGraphicsPipelineStateInitializer;
-class FLastRenderTimeContainer;
 class FReadSurfaceDataFlags;
 class FRHICommandList;
 class FRHICommandListBase;
