@@ -117,12 +117,30 @@ struct FPVPlantDescription
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, Category = "Plant Data")
-	FPVBranchHierarchyDescription BranchHierarchy;
+	TArray<FPVBranchHierarchyDescription> BranchHierarchies;
 
 	UPROPERTY(VisibleAnywhere, Category = "Plant Data")
 	FPVFoliageDescription Foliage;
 
-	int32 GetNumBranchPoints() const { return BranchHierarchy.GetNumBranchPoints(); }
+	int32 GetNumBranchPoints() const 
+	{ 
+		int32 NumPoints = 0;
+		for (const FPVBranchHierarchyDescription& BranchHierarchy : BranchHierarchies)
+		{
+			NumPoints += BranchHierarchy.Points.Num();
+		}
+		return NumPoints; 
+	}
+
+	int32 GetNumBranches() const
+	{
+		int32 NumBranches = 0;
+		for (const FPVBranchHierarchyDescription& BranchHierarchy : BranchHierarchies)
+		{
+			NumBranches += BranchHierarchy.Branches.Num();
+		}
+		return NumBranches;
+	}
 
 	int32 GetNumFoliagePoints() const { return Foliage.GetNumFoliagePoints(); }
 };

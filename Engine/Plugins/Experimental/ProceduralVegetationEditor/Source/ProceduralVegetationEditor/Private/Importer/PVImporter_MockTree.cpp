@@ -69,7 +69,7 @@ bool PV::Import::MockTree::ImportMockTreeAsProceduralVegetation(const FString& O
 	PlantDescriptionDataAsset = NewObject<UPVPlantDescriptionDataAsset>(PlantDescriptionDataAssetPackage, FPackageName::GetShortFName(PlantDescriptionDataAssetPath), RF_Standalone | RF_Public);
 
 	PlantDescriptionDataAsset->Modify();
-	PlantDescriptionDataAsset->PlantDescription.BranchHierarchy = MoveTemp(*BranchHierarchy);
+	PlantDescriptionDataAsset->PlantDescription.BranchHierarchies.Add(MoveTemp(*BranchHierarchy));
 	PlantDescriptionDataAsset->PlantDescription.Foliage = {};
 	PlantDescriptionDataAsset->PostEditChange();
 

@@ -19,10 +19,7 @@ enum class EPVImportStaticMeshDebugState : uint8
 	FindEndPoints,
 	ConnectBranchesToParent,
 	FindRootPoints,
-	ComputeLengthFromRoot,
-	DrawBranchCurves,
-	RemoveBranchCurveOverlaps,
-	ExtractBranches,
+	ComputeBranchHierarchies,
 	MAX UMETA(Hidden)
 };
 

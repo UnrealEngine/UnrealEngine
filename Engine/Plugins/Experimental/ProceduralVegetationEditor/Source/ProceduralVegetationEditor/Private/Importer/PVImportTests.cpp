@@ -87,7 +87,7 @@ PV_IMPORTER_TEST(FillGrowthDataFromBranchHierarchyDescription)
 	UTEST_EQUAL("CorrectNrOfPointsInGroup", ActualCollection.NumElements(PV::GroupNames::PointGroup), NumBranchPoints);
 	UTEST_EQUAL("CorrectNrOfBranchesInGroup", ActualCollection.NumElements(PV::GroupNames::BranchGroup), NumBranches);
 
-	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(ActualCollection, *BranchHierarchy);
+	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(ActualCollection, { *BranchHierarchy });
 
 	const PV::Facades::FPointFacade ActualPointFacade(ActualCollection);
 	const PV::Facades::FBranchFacade ActualBranchFacade(ActualCollection);
@@ -136,7 +136,7 @@ PV_IMPORTER_TEST(ComputeLengthFromRoot)
 
 	FManagedArrayCollection Collection;
 	PV::Import::Helper::CreateEmptyGrowthData(Collection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
-	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, *BranchHierarchy);
+	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, { *BranchHierarchy });
 
 	PV::Facades::FPointFacade PointFacade(Collection);
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
@@ -278,7 +278,7 @@ PV_IMPORTER_TEST(ComputeBudDevelopment)
 
 	FManagedArrayCollection Collection;
 	PV::Import::Helper::CreateEmptyGrowthData(Collection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
-	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, *BranchHierarchy);
+	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, { *BranchHierarchy });
 
 	PV::Facades::FPointFacade PointFacade(Collection);
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
@@ -376,7 +376,7 @@ PV_IMPORTER_TEST(ComputeBudDirections)
 
 	FManagedArrayCollection Collection;
 	PV::Import::Helper::CreateEmptyGrowthData(Collection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
-	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, *BranchHierarchy);
+	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, { *BranchHierarchy });
 
 	PV::Facades::FPointFacade PointFacade(Collection);
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
@@ -424,7 +424,7 @@ PV_IMPORTER_TEST(SplitFusedPoints)
 
 	FManagedArrayCollection Collection;
 	PV::Import::Helper::CreateEmptyGrowthData(Collection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
-	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, *BranchHierarchy);
+	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, { *BranchHierarchy });
 
 	PV::Facades::FPointFacade PointFacade(Collection);
 	const PV::Facades::FBranchFacade BranchFacade(Collection);

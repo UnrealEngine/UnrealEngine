@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 
+#include "PVImportStaticMeshParams.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 
 class UStaticMesh;
@@ -20,29 +21,5 @@ namespace PV::StaticMeshImport
 		FailedToGenerateGrowthData
 	};
 
-	struct FImportOptions
-	{
-		TArray<FName> MaterialsToKeep;
-
-		enum class EDebugState : uint8
-		{
-			None,
-			InitialMesh,
-			KeepMaterial,
-			ComputeNormals,
-			ComputeVerticesCenterAndRadius,
-			CollapseBranchesToLine,
-			FindEndPoints,
-			ConnectBranchesToParent,
-			FindRootPoints,
-			ComputeLengthFromRoot,
-			DrawBranchCurves,
-			RemoveBranchCurveOverlaps,
-			ExtractBranches,
-			MAX
-		};
-		EDebugState DebugState = EDebugState::None;
-	};
-
-	EImportResult ImportGrowthDataFromStaticMesh(const TObjectPtr<UStaticMesh>& InSourceStaticMesh, FManagedArrayCollection& OutCollection, const FImportOptions& InOptions);
+	EImportResult ImportGrowthDataFromStaticMesh(const FPVImportStaticMeshParams& InParams, FManagedArrayCollection& OutCollection);
 };

@@ -198,12 +198,15 @@ FPrimitiveSceneProxy* UPVPlantDescriptionVisualizationComponent::CreateSceneProx
 				}
 			};
 			
-			if (PlantDescription.BranchHierarchy.ValidateHierarchy() != FPVBranchHierarchyDescription::EValidateHierarchyResult::Success)
+			for (const FPVBranchHierarchyDescription& BranchHierarchy : PlantDescription.BranchHierarchies)
 			{
-				return;
-			}
+				if (BranchHierarchy.ValidateHierarchy() != FPVBranchHierarchyDescription::EValidateHierarchyResult::Success)
+				{
+					return;
+				}
 
-			DrawBranchesRecursive(PDI, PlantDescription.BranchHierarchy, PlantDescription.BranchHierarchy.RootBranchIndex, 0);
+				DrawBranchesRecursive(PDI, BranchHierarchy, BranchHierarchy.RootBranchIndex, 0);
+			}
 		}
 		
 		void DrawFoliage(FPrimitiveDrawInterface* PDI) const
@@ -298,9 +301,12 @@ FBoxSphereBounds UPVPlantDescriptionVisualizationComponent::CalcBounds(const FTr
 
 	if (IsValid(PlantDescriptionDataAsset))
 	{
-		for (const FVector3f& Point : PlantDescriptionDataAsset->PlantDescription.BranchHierarchy.Points)
+		for (const FPVBranchHierarchyDescription& BranchHierarchy : PlantDescriptionDataAsset->PlantDescription.BranchHierarchies)
 		{
-			BBox += FVector(Point);
+			for (const FVector3f& Point : BranchHierarchy.Points)
+			{
+				BBox += FVector(Point);
+			}
 		}
 	}
 
