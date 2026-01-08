@@ -36,12 +36,27 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Version number making it possible to quickly invalidate written records.
 		/// </summary>
-		public static readonly int CurrentVersion = 6;
+		public static readonly int CurrentVersion = 7;
+
+		/// <summary>
+		/// Build configuration for valid written records
+		/// </summary>
+		public static readonly string CurrentConfiguration
+#if DEBUG
+		= "Debug";
+#else
+		= "Development";
+#endif
 
 		/// <summary>
 		/// Version number for this record
 		/// </summary>
 		public int Version { get; set; } = -1;
+
+		/// <summary>
+		/// .NET runtime version when the target assembly was built
+		/// </summary>
+		public Version RuntimeVersion { get; set; } = Environment.Version;
 
 		/// <summary>
 		/// Path to the .csproj project file, relative to the location of the build record .json file
@@ -52,6 +67,11 @@ namespace EpicGames.Core
 		/// The time that the target assembly was built (read from the file after the build)
 		/// </summary>
 		public DateTime TargetBuildTime { get; set; }
+
+		/// <summary>
+		/// The build configuration for the target assembly when built
+		/// </summary>
+		public string TargetConfiguration { get; set; } = CurrentConfiguration;
 
 		// all following paths are relative to the project directory, the directory containing ProjectPath 
 

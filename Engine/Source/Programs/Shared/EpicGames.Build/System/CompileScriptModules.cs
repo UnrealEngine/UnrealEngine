@@ -526,6 +526,20 @@ namespace UnrealBuildBase
 				return false;
 			}
 
+			if (BuildRecord.RuntimeVersion != Environment.Version)
+			{
+				ValidationFailureMessage =
+					$"runtime version does not match: build record has version {BuildRecord.RuntimeVersion}; current version is {Environment.Version}";
+				return false;
+			}
+
+			if (BuildRecord.TargetConfiguration != CsProjBuildRecord.CurrentConfiguration)
+			{
+				ValidationFailureMessage =
+					$"recorded target configuration ({BuildRecord.TargetConfiguration}) does not match ({CsProjBuildRecord.CurrentConfiguration})";
+				return false;
+			}
+
 			string TargetRelativePath = Path.GetRelativePath(Unreal.EngineDirectory.FullName, BuildRecord.TargetPath!);
 			string NormalizedPath = Path.GetFullPath(BuildRecord.TargetPath!, ProjectDirectory.FullName);
 			if (!File.Exists(NormalizedPath))
