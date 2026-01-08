@@ -275,7 +275,7 @@ void FRewindData::RewindStates(const int32 RewindFrame, const bool bResetSolver)
 void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_ApplyTargets);
-	CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_Default, TEXT("Rewind Apply Targets"));
+	CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("Rewind Apply Targets"));
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RewindStates(Frame, bResetSimulation);
@@ -362,7 +362,12 @@ void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 			}
 		});
 
-		CVD_TRACE_PARTICLE(PTParticle);
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		if (FChaosVisualDebuggerTrace::IsTracing() && CVDDC_ResimDetails->IsChannelEnabled())
+		{
+			CVD_TRACE_PARTICLE(PTParticle);
+		}
+#endif
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (!History.TargetPositions.IsClean(RewindFrameAndPhase) && Chaos::FPhysicsSolverBase::CanDebugNetworkPhysicsPrediction())
@@ -671,11 +676,7 @@ void FRewindData::FreezeParticlesOutsideResimBubbles()
 		FPBDRigidParticleHandle* RigidParticleHandle = ParticlesToFreezeInResim[ParticleToFreezeIndex];
 		if (IPhysicsProxyBase* PhysicsProxy = RigidParticleHandle->PhysicsProxy())
 		{
-			TPair<FParticleSafeRef, EObjectStateType> FrozenParticleState;
-			FrozenParticleState.Key.Proxy = static_cast<FSingleParticlePhysicsProxy*>(PhysicsProxy);
-			FrozenParticleState.Key.Timestamp = PhysicsProxy->GetSyncTimestamp();
-			FrozenParticleState.Value = RigidParticleHandle->ObjectState();
-			FrozenParticles.Add(MoveTemp(FrozenParticleState));
+			FrozenParticles.Add({PhysicsProxy, RigidParticleHandle->ObjectState()});
 		}
 		EObjectStateType FrozenObjectState = (ResimConsoleVars::BubbleResimFreezeMode == 0) ? EObjectStateType::Static : EObjectStateType::Kinematic;
 		if (Chaos::ResimConsoleVars::BubbleResimEnableCheapFreeze)
@@ -707,13 +708,11 @@ void FRewindData::UnfreezeParticlesOutsideResimBubbles()
 	// Revert to pre-resim object state
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_RevertObjectState);
-		for (TPair<FParticleSafeRef, EObjectStateType>& FrozenParticle : FrozenParticles)
+		for (TPair<Chaos::FPhysicsProxyHandle, EObjectStateType>& FrozenParticle : FrozenParticles)
 		{
-			IPhysicsProxyBase* Proxy = FrozenParticle.Key.Proxy;
-			TSharedPtr<FProxyTimestampBase, ESPMode::ThreadSafe> Timestamp = FrozenParticle.Key.Timestamp;
-			EObjectStateType PreResimObjectState = FrozenParticle.Value;
-			if (Timestamp.IsValid() && !Timestamp->bDeleted && Proxy && Proxy->GetSyncTimestamp() == Timestamp && Proxy->GetType() == EPhysicsProxyType::SingleParticleProxy)
+			if (IPhysicsProxyBase* Proxy = FrozenParticle.Key.Get())
 			{
+				EObjectStateType PreResimObjectState = FrozenParticle.Value;
 				FSingleParticlePhysicsProxy* SingleParticlePhysicsProxy = static_cast<FSingleParticlePhysicsProxy*>(Proxy);
 				if (FPBDRigidParticleHandle* RigidParticleHandle = SingleParticlePhysicsProxy->GetHandle_LowLevel()->CastToRigidParticle())
 				{
@@ -731,8 +730,13 @@ void FRewindData::UnfreezeParticlesOutsideResimBubbles()
 							Evolution->SetParticleObjectState(RigidParticleHandle, PreResimObjectState);
 						}
 					}
-					// Trace modified particles. Unfortunately there is no way currently to only trace their object state so we trace the whole particle.
-					CVD_TRACE_PARTICLE(RigidParticleHandle);
+#if WITH_CHAOS_VISUAL_DEBUGGER
+					if (FChaosVisualDebuggerTrace::IsTracing() && CVDDC_ResimDetails->IsChannelEnabled())
+					{
+						// Trace modified particles. Unfortunately there is no way currently to only trace their object state so we trace the whole particle.
+						CVD_TRACE_PARTICLE(RigidParticleHandle);
+					}
+#endif
 				}
 			}
 		}
@@ -807,8 +811,6 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 	}
 
 	QUICK_SCOPE_CYCLE_COUNTER(RewindToFrame);
-
-	CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_Default, TEXT("Rewind To Frame"));
 
 	EnsureIsInPhysicsThreadContext();
 
@@ -986,23 +988,17 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 
 			// If we modified the particle, trace it to CVD
 			// Bubble Resim: CVD tracing for bubble resim is done at the end for this function, after we freeze particles
+#if WITH_CHAOS_VISUAL_DEBUGGER
 			if (bAnyChange && !ResimConsoleVars::bIsBubbleResimEnabled)
 			{
-				CVD_TRACE_PARTICLE(GeometryParticle);
+				ParticlesModifiedDuringRewind.Add(GeometryParticle);
 			}
+#endif
 		}
 	}
 
 	// Bubble resim only: "Freeze" particles outside resim bubbles
 	FreezeParticlesOutsideResimBubbles();
-
-	// With bubble resim, anything that's not static ends up either being frozen (outside the resim bubbles) or marked as FullResim (inside the bubble)
-	// So we are better off tracing everything. We're only tracing the ActiveDynamicMovingKinematicParticlesView to try and keep the size down
-	// TODO: Implement particle tracing to trace only object state and resim type but on all particles to make sure we've not forgotten some updates
-	if (ResimConsoleVars::bIsBubbleResimEnabled)
-	{
-		CVD_TRACE_PARTICLES_VIEW(Evolution->GetParticles().GetActiveDynamicMovingKinematicParticlesView());
-	}
 
 #if !UE_BUILD_SHIPPING
 	// For now, just ensure that the joints are InSync
@@ -1015,9 +1011,35 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 #endif
 }
 
+#if WITH_CHAOS_VISUAL_DEBUGGER
+void FRewindData::TraceParticlesModifiedDuringRewind()
+{
+	if (FChaosVisualDebuggerTrace::IsTracing() && CVDDC_ResimDetails->IsChannelEnabled())
+	{
+		// With bubble resim, anything that's not static ends up either being frozen (outside the resim bubbles) or marked as FullResim (inside the bubble)
+		// So we are better off tracing everything. We're only tracing the ActiveDynamicMovingKinematicParticlesView to try and keep the size down
+		// TODO: Implement particle tracing to trace only object state and resim type but on all particles to make sure we've not forgotten some updates
+		if (ResimConsoleVars::bIsBubbleResimEnabled)
+		{
+			if (FPBDRigidsEvolution* Evolution = Solver ? Solver->GetEvolution() : nullptr)
+			{
+				CVD_TRACE_PARTICLES_VIEW(Evolution->GetParticles().GetActiveDynamicMovingKinematicParticlesView());
+			}
+		}
+		else
+		{
+			for (const FGeometryParticleHandle* GeometryParticle : ParticlesModifiedDuringRewind)
+			{
+				CVD_TRACE_PARTICLE(GeometryParticle);
+			}
+		}
+	}
+}
+#endif
+
 void FRewindData::EndResim()
 {
-	CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_Default, TEXT("End Resim"));
+	CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("End Resim"));
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_EndResim);
 
 	// Bubble resim only: "Unfreeze" particles that were frozen because they were outside resim bubbles
@@ -1025,12 +1047,16 @@ void FRewindData::EndResim()
 
 	// Clear the array of resim bubbles
 	ResimBubbles.Empty();
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	ParticlesModifiedDuringRewind.Empty();
+#endif
 }
 
 void FRewindData::StepNonResimParticles(const int32 Frame)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_StepNonResimParticles);
-	CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_Default, TEXT("Step Resim As Followers"));
+	CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("Step Non Resim Particles"));
 
 	const FFrameAndPhase FrameAndPhase{ Frame, FFrameAndPhase::PrePushData };
 	auto RewindHelper = [FrameAndPhase, this](auto Obj, auto& Property, const auto& RewindFunc) -> bool
@@ -1171,10 +1197,12 @@ void FRewindData::StepNonResimParticles(const int32 Frame)
 				});
 		}
 
-		if (bHasChanged && RigidParticle)
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		if (bHasChanged && RigidParticle && FChaosVisualDebuggerTrace::IsTracing() && CVDDC_ResimDetails->IsChannelEnabled())
 		{
 			CVD_TRACE_PARTICLE(RigidParticle);
 		}
+#endif
 	}
 }
 

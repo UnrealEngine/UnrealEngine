@@ -9,6 +9,7 @@
 #include "Chaos/ResimCacheBase.h"
 #include "Chaos/PBDJointConstraints.h"
 #include "Chaos/AABB.h"
+#include "Chaos/PhysicsProxyHandle.h"
 
 #ifndef VALIDATE_REWIND_DATA
 #define VALIDATE_REWIND_DATA 0
@@ -2248,6 +2249,11 @@ private:
 public:
 	// This can be used to determine if an update that affects physics and restricts its effects to within an AABB can be skipped during a resim
 	bool CHAOS_API OverlapsAnyResimBubble(const Chaos::FAABB3& InAABB) const;
+	
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	// Traces the particles that were modified during rewind. in the bubble resim case this also traces particles that were frozen.
+	void TraceParticlesModifiedDuringRewind();
+#endif
 private:
 	// Freeze particles outside resim bubbles before rewind/resim
 	void FreezeParticlesOutsideResimBubbles();
@@ -2258,15 +2264,13 @@ private:
 	// Adds all particles needing resim and particle likely to interact with them during resim to OutParticlesOverlappingResimBubbles
 	// This is accomplished by creating resim "bubbles" around particles needing resim and growing them as they overlap other particles
 	void FindParticlesOverlappingResimBubbles(const FFrameAndPhase& RewindFrameAndPhase, float TotalResimDuration, TSet<FGeometryParticleHandle*>& OutParticlesOverlappingResimBubbles);
-	// This structure references a particle in a way that is safe to use several frames after having been established
-	struct FParticleSafeRef
-	{
-		IPhysicsProxyBase* Proxy;
-		TSharedPtr<FProxyTimestampBase, ESPMode::ThreadSafe> Timestamp;
-	};
 	// Used to keep track of objects we "freeze" during resim (by making them kinematic and marking them FrozenDuringResim)
 	// and their object state prior to the freezing so it can be set back to its original value
-	TArray<TPair<FParticleSafeRef, EObjectStateType>> FrozenParticles;
+	TArray<TPair<Chaos::FPhysicsProxyHandle, EObjectStateType>> FrozenParticles;
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	// Used to keep track of which particles were rewound during the last rewind. Emptied at the end of resim.
+	TArray<FGeometryParticleHandle*> ParticlesModifiedDuringRewind;
+#endif
 
 	// Resim bubbles start as the swept AABBs of particles needing resim, and grow to encompass nearby kinematic and dynamic particles involved in the resim
 	// Their formation happens in FindParticlesOverlappingResimBubbles()

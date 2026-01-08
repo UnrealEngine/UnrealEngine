@@ -29,6 +29,7 @@
 #include "Chaos/PhysicsSolverBaseImpl.h"
 #include "Chaos/ConvexOptimizer.h"
 #include "Chaos/AsyncInitBodyHelper.h"
+#include "ChaosVisualDebugger/ChaosVDTraceMacros.h"
 
 #include "Chaos/DebugDraw/DebugDrawParticle.h"
 #include "ChaosDebugDraw/ChaosDDContext.h"
@@ -2166,15 +2167,30 @@ namespace Chaos
 					FDurationTimer ResimTimer(DebugInfo.ResimTime);
 					{
 						QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_Resim);
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+						bool bIsTracingResimDetails = (FChaosVisualDebuggerTrace::IsTracing() && CVDDC_ResimDetails->IsChannelEnabled());
+						if (bIsTracingResimDetails)
+						{
+							// This frame is redundant with the one in AdvanceSolver, but if we don't do this, subsequent particle traces and steps will appear as the last steps of the current frame we rewind from
+							// and CVD will not correctly advance the server timeline to the frame we are landing on, making it harder to compare the target set locally with server state at the same frame
+							CVD_TRACE_SOLVER_START_FRAME(FPhysicsSolverBase, *this);
+							CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("Rewind To Frame"));
+							MRewindData->TraceParticlesModifiedDuringRewind();
+						}
+#endif
+
 						// Do rollback as necessary
 						for (int32 Step = ResimStep; Step <= LastStep; ++Step)
 						{
-							if (!bFirst)
+#if WITH_CHAOS_VISUAL_DEBUGGER
+							if (!bFirst && bIsTracingResimDetails)
 							{
-								FPhysicsSolverBase& Solver = *this;
-								CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_Default, TEXT("Resim Step Start"));
+								CVD_TRACE_SOLVER_START_FRAME(FPhysicsSolverBase, *this);
+								CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("Resim Step Start"));
 								CVD_TRACE_PARTICLES_SOA(GetEvolution()->GetParticles(), &GetEvolution()->GetRigidClustering());
 							}
+#endif
 
 							if ((LastStep - Step) < RecordedPushData.Num())
 							{
@@ -2199,6 +2215,7 @@ namespace Chaos
 								}
 
 								GetEvolution()->SetReset(bFirst);
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 								if (bEnableNetworkPredictionDebug)
 								{
@@ -2225,18 +2242,27 @@ namespace Chaos
 									}
 								}
 #endif
-								if (bFirst)
+#if WITH_CHAOS_VISUAL_DEBUGGER
+								if (bFirst && bIsTracingResimDetails)
 								{
-									FPhysicsSolverBase& Solver = *this;
-									CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_Default, TEXT("Resim Step Start"));
+									CVD_TRACE_SOLVER_END_FRAME(FPhysicsSolverBase, *this);
+									CVD_TRACE_SOLVER_START_FRAME(FPhysicsSolverBase, *this);
+									CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("Resim Step Start"));
 									CVD_TRACE_PARTICLES_SOA(GetEvolution()->GetParticles(), &GetEvolution()->GetRigidClustering());
 								}
+#endif
 
 								{
 									QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_RewindCallback_PreResimStep_Internal);
 									MRewindCallback->PreResimStep_Internal(Step, bFirst);
 								}
 
+#if WITH_CHAOS_VISUAL_DEBUGGER
+								if (bIsTracingResimDetails)
+								{
+									CVD_TRACE_SOLVER_END_FRAME(FPhysicsSolverBase, *this);
+								}
+#endif
 								// Run the advance but omit the game thread callbacks as we're executing during the physics tick
 								FSolverTasksPTOnly ImmediateTask(*this, PushData);
 								//ensure(bSolverHasFrozenGameThreadCallbacks == false);	//We don't support this for resim as it's very expensive and difficult to schedule
