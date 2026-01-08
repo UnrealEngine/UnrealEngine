@@ -45,8 +45,6 @@
 
 #define LOCTEXT_NAMESPACE "SMediaViewer"
 
-extern ENGINE_API UEngine* GEngine;
-
 namespace UE::MediaViewer::Private
 {
 
@@ -584,6 +582,7 @@ void SMediaViewer::CreateDelegates()
 	Delegates->MultiplyScaleAroundCursorToAll.BindSP(this, &SMediaViewer::MultiplyScaleAroundCursorToAll);
 	Delegates->SetTransformToAll.BindSP(this, &SMediaViewer::SetTransformToAll);
 	Delegates->ResetTransformToAll.BindSP(this, &SMediaViewer::ResetTransformToAll);
+	Delegates->MirrorAll.BindSP(this, &SMediaViewer::MirrorAll);
 	Delegates->GetSecondImageViewerOpacity.BindSPLambda(this, [this] { return MediaViewerSettings.SecondImageOpacity; });
 	Delegates->SetSecondImageViewerOpacity.BindSPLambda(this, [this](float InValue) { MediaViewerSettings.SecondImageOpacity = InValue; });
 	Delegates->GetABSplitterLocation.BindSPLambda(this, [this] { return MediaViewerSettings.ABSplitterLocation; });
@@ -1012,6 +1011,14 @@ void SMediaViewer::CopyTransformToAll(EMediaImageViewerPosition InPosition) cons
 			PaintSettings.Rotation = SourcePaintSettings.Rotation;
 			PaintSettings.Scale = SourcePaintSettings.Scale;
 		}
+	}
+}
+
+void SMediaViewer::MirrorAll(EMediaImageMirrorPlane InPlane, bool bInSet)
+{
+	for (int32 Index = 0; Index < static_cast<int32>(EMediaImageViewerPosition::COUNT); ++Index)
+	{
+		ImageViewers[Index]->SetMirrored(InPlane, bInSet);
 	}
 }
 

@@ -19,6 +19,7 @@ class SViewportToolBar;
 class UCanvas;
 class UPackage;
 class UWorld;
+enum class EMediaImageMirrorPlane : uint8;
 struct FMediaViewerState;
 
 namespace UE::MediaViewer
@@ -223,6 +224,9 @@ protected:
 
 	/** Copies the transform of the given image viewer to all other image viewers. */
 	void CopyTransformToAll(EMediaImageViewerPosition InPosition) const;
+
+	/** Sets the mirror plane flag on all image viewers. */
+	void MirrorAll(EMediaImageMirrorPlane InPlane, bool bInSet);
 
 	/**
 	 * Returns the coordinates of the given image that the mousee is currently hovering.

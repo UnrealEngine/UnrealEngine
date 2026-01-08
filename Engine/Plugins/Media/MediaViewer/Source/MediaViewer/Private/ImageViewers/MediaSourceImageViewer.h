@@ -127,6 +127,7 @@ public:
 	virtual bool OnOwnerCleanup(UObject* InObject) override;
 	virtual TOptional<TVariant<FColor, FLinearColor>> GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const override;
 	virtual TSharedPtr<FStructOnScope> GetCustomSettingsOnScope() const override;
+	virtual void OnMirrored() override;
 	virtual TSharedPtr<SWidget> GetOverlayWidget(EMediaImageViewerPosition InPosition, const TSharedPtr<FMediaViewerDelegates>& InDelegates) override;
 	virtual void ExtendStatusBar(UE::MediaViewer::FMediaImageStatusBarExtender& InOutStatusBarExtender) override;
 	//~ End FMediaImageViewer
@@ -135,6 +136,10 @@ public:
 	virtual FString GetReferencerName() const override;
 	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
 	//~ End FGCObject
+
+	//~ Begin FNotifyHook
+	virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged) override;
+	//~ End FNotifyHook
 
 protected:
 	FMediaSourceImageViewerSettings MediaSourceSettings;

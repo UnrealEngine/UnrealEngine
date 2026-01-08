@@ -69,6 +69,20 @@ struct FMediaImageViewerPanelSettings
 	TSoftObjectPtr<UTexture> BackgroundTexture;
 };
 
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class EMediaImageMirrorPlane : uint8
+{
+	None       = 0      UMETA(Hidden),
+	Horizontal = 1 << 0,
+	Vertical   = 1 << 1,
+	Depth      = 1 << 2 UMETA(ToolTip = "3D Only"), // Front to back flipping
+
+	MAX        = Depth UMETA(Hidden),
+	TwoDim     = Horizontal | Vertical UMETA(Hidden),
+	ThreeDim   = TwoDim | Depth UMETA(Hidden)
+};
+ENUM_CLASS_FLAGS(EMediaImageMirrorPlane)
+
 USTRUCT()
 struct FMediaImagePaintSettings
 {
@@ -93,6 +107,12 @@ struct FMediaImagePaintSettings
 	 */
 	UPROPERTY(EditAnywhere, Config, Category = "Media")
 	float Scale = 1.f;
+
+	/**
+	 * Image mirroring along the center axes
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Media", meta = (Bitmask, BitmaskEnum = "/Script/MediaViewer.EMediaImageMirrorPlane"))
+	uint8 MirrorPlanes = 0;
 
 	/** Whether to enable the MipOverride */
 	UPROPERTY(EditAnywhere, Config, Category = "Media", meta = (InlineEditConditionToggle))
@@ -324,6 +344,15 @@ public:
 	 * Returns a custom struct on scope to display media-specific settings to the user.
 	 */
 	virtual TSharedPtr<FStructOnScope> GetCustomSettingsOnScope() const { return nullptr; }
+
+	/** Returns true if the image is mirrored on the given axis. */
+	bool IsMirrored(EMediaImageMirrorPlane InPlane) const;
+
+	/** Use to set mirror flag, don't set directly! */
+	void SetMirrored(EMediaImageMirrorPlane InPlane, bool bInSet);
+
+	/** Triggered when a shape is mirrored. */
+	virtual void OnMirrored() {};
 
 	/** Returns the center of the viewer, not necessarily the center of the splitter it's contained within. */
 	MEDIAVIEWER_API FVector2D GetViewerCenter(const FVector2D& InViewerSize) const;

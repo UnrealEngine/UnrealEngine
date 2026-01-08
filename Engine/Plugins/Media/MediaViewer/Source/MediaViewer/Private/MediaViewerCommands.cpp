@@ -267,6 +267,30 @@ void FMediaViewerCommands::RegisterCommands()
 	);
 
 	UI_COMMAND(
+		MirrorHorizonal,
+		"Mirror Horizontally",
+		"Mirror the image on the horizontal axis.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::H)
+	);
+
+	UI_COMMAND(
+		MirrorVertical,
+		"Mirror Vertically",
+		"Mirror the image on the vertical axis.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::V)
+	);
+
+	UI_COMMAND(
+		MirrorDepth,
+		"Mirror Depth",
+		"Mirror the image on the depth axis.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::B)
+	);
+
+	UI_COMMAND(
 		SecondImageOpacityMinus,
 		"Lower B Image Opacity",
 		"Make the B Image more translucent.",

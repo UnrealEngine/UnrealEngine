@@ -253,10 +253,22 @@ TOptional<TVariant<FColor, FLinearColor>> FMediaTextureImageViewer::GetPixelColo
 		return {};
 	}
 
-	if (const FLinearColor* PixelColor = SampleCache->GetPixelColor(InPixelCoords))
+	FIntPoint MirroredPixelCoords = InPixelCoords;
+
+	if (EnumHasAllFlags(static_cast<EMediaImageMirrorPlane>(PaintSettings.MirrorPlanes), EMediaImageMirrorPlane::Horizontal))
+	{
+		MirroredPixelCoords.X = ImageInfo.Size.X - InPixelCoords.X - 1;
+	}
+
+	if (EnumHasAllFlags(static_cast<EMediaImageMirrorPlane>(PaintSettings.MirrorPlanes), EMediaImageMirrorPlane::Vertical))
+	{
+		MirroredPixelCoords.Y = ImageInfo.Size.Y - InPixelCoords.Y - 1;
+	}
+
+	if (const FLinearColor* PixelColor = SampleCache->GetPixelColor(MirroredPixelCoords))
 	{
 		TVariant<FColor, FLinearColor> PixelColorVariant;
-		PixelColorVariant.Set<FLinearColor>(*PixelColor);
+		PixelColorVariant.Set<FLinearColor>(FMediaViewerUtils::CorrectGamma(*PixelColor));
 
 		return PixelColorVariant;
 	}
@@ -280,6 +292,24 @@ void FMediaTextureImageViewer::AddReferencedObjects(FReferenceCollector& InColle
 		FMediaTextureImageViewerSettings::StaticStruct(),
 		&MediaTextureSettings
 	);
+}
+
+void FMediaTextureImageViewer::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged)
+{
+	FMediaImageViewer::NotifyPostChange(InPropertyChangedEvent, InPropertyThatChanged);
+
+	if (InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaImagePaintSettings, MirrorPlanes))
+	{
+		OnMirrored();
+	}
+}
+
+void FMediaTextureImageViewer::OnMirrored()
+{
+	if (SampleCache.IsValid())
+	{
+		SampleCache->Invalidate();
+	}
 }
 
 bool FMediaTextureImageViewer::OnOwnerCleanup(UObject* InObject)

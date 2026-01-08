@@ -3,11 +3,10 @@
 #include "MediaViewerUtils.h"
 
 #include "CanvasTypes.h"
+#include "ColorManagement/TransferFunctions.h"
 #include "DetailsViewArgs.h"
 #include "EditorClassUtils.h"
 #include "Engine/Canvas.h"
-#include "Engine/Engine.h"
-#include "Engine/TextureRenderTarget2D.h"
 #include "IStructureDetailsView.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
@@ -156,11 +155,11 @@ TOptional<TVariant<FColor, FLinearColor>> FMediaViewerUtils::GetPixelColor(TArra
 	return ColorVariant;
 }
 
-UTextureRenderTarget2D* FMediaViewerUtils::CreateRenderTarget(const FIntPoint& InSize, bool bInTransparent)
+UTextureRenderTarget2D* FMediaViewerUtils::CreateRenderTarget(const FIntPoint& InSize, bool bInTransparent, ETextureRenderTargetFormat InFormat)
 {
 	UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage());
 	check(RenderTarget);
-	RenderTarget->RenderTargetFormat = RTF_RGBA8;
+	RenderTarget->RenderTargetFormat = InFormat;
 	RenderTarget->bAutoGenerateMips = false;
 	RenderTarget->bCanCreateUAV = false;
 	RenderTarget->ClearColor = bInTransparent ? FLinearColor::Transparent : FLinearColor::Black;
@@ -230,6 +229,22 @@ TSharedRef<IStructureDetailsView> FMediaViewerUtils::CreateStructDetailsView(TSh
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
 	return PropertyEditorModule.CreateStructureDetailView(DetailsArgs, StructArgs, InStructOnScope, InCustomName);
+}
+
+FColor FMediaViewerUtils::CorrectGamma(const FColor& InColor)
+{
+	return CorrectGamma(InColor.ReinterpretAsLinear()).ToFColor(/* SRGB */ false);
+}
+
+FLinearColor FMediaViewerUtils::CorrectGamma(const FLinearColor& InColor)
+{
+	FLinearColor Color;
+	Color.R = UE::Color::EncodeSRGB(InColor.R);
+	Color.G = UE::Color::EncodeSRGB(InColor.G);
+	Color.B = UE::Color::EncodeSRGB(InColor.B);
+	Color.A = InColor.A;
+
+	return Color;
 }
 
 } // UE::MediaViewer::Private

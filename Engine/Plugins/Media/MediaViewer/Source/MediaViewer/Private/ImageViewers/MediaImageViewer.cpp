@@ -85,6 +85,30 @@ void FMediaImageViewer::AddReferencedObjects(FReferenceCollector& InCollector)
 	}
 }
 
+bool FMediaImageViewer::IsMirrored(EMediaImageMirrorPlane InPlane) const
+{
+	return EnumHasAllFlags(static_cast<EMediaImageMirrorPlane>(PaintSettings.MirrorPlanes), InPlane);
+}
+
+void FMediaImageViewer::SetMirrored(EMediaImageMirrorPlane InPlane, bool bInSet)
+{
+	if (IsMirrored(InPlane) == bInSet)
+	{
+		return;
+	}
+
+	if (bInSet)
+	{
+		PaintSettings.MirrorPlanes = PaintSettings.MirrorPlanes | static_cast<uint8>(InPlane);
+	}
+	else
+	{
+		PaintSettings.MirrorPlanes = PaintSettings.MirrorPlanes & !static_cast<uint8>(InPlane);
+	}
+
+	OnMirrored();
+}
+
 FVector2D FMediaImageViewer::GetViewerCenter(const FVector2D& InViewerSize) const
 {
 	return InViewerSize * 0.5;
@@ -296,6 +320,25 @@ void FMediaImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, c
 	if (!BrushToUse.IsValid() || !BrushToUse->GetResourceObject())
 	{
 		return;
+	}
+
+	switch (PaintSettings.MirrorPlanes & static_cast<uint8>(EMediaImageMirrorPlane::TwoDim))
+	{
+		case static_cast<uint8>(EMediaImageMirrorPlane::None):
+			BrushToUse->Mirroring = ESlateBrushMirrorType::NoMirror;
+			break;
+
+		case static_cast<uint8>(EMediaImageMirrorPlane::Horizontal):
+			BrushToUse->Mirroring = ESlateBrushMirrorType::Horizontal;
+			break;
+
+		case static_cast<uint8>(EMediaImageMirrorPlane::Vertical):
+			BrushToUse->Mirroring = ESlateBrushMirrorType::Vertical;
+			break;
+
+		case static_cast<uint8>(EMediaImageMirrorPlane::Horizontal | EMediaImageMirrorPlane::Vertical):
+			BrushToUse->Mirroring = ESlateBrushMirrorType::Both;
+			break;
 	}
 
 	FSlateDrawElement::MakeRotatedBox(

@@ -505,6 +505,21 @@ void SMediaImageViewerOverlay::BindCommands()
 		FIsActionButtonVisible::CreateSP(this, &SMediaImageViewerOverlay::CanCopyTransform)
 	);
 
+	CommandList->MapAction(
+		Commands.MirrorHorizonal,
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_Mirror, EMediaImageMirrorPlane::Horizontal)
+	);
+
+	CommandList->MapAction(
+		Commands.MirrorVertical,
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_Mirror, EMediaImageMirrorPlane::Vertical)
+	);
+
+	CommandList->MapAction(
+		Commands.MirrorDepth,
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::Try_Mirror, EMediaImageMirrorPlane::Depth)
+	);
+
 	CommandList->MapAction(Commands.CopyColor, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::CopyColor));
 
 	CommandList->MapAction(
@@ -982,6 +997,29 @@ bool SMediaImageViewerOverlay::CanCopyTransform()
 void SMediaImageViewerOverlay::CopyTransform()
 {
 	Delegates->SetTransformToAll.Execute(GetOffset(), GetRotation(), GetScale());
+}
+
+void SMediaImageViewerOverlay::Try_Mirror(EMediaImageMirrorPlane InPlane)
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		if (Delegates->AreTransformsLocked.Execute())
+		{
+			Delegates->MirrorAll.Execute(InPlane, !ImageViewer->IsMirrored(InPlane));
+		}
+		else
+		{
+			Mirror(InPlane);
+		}
+	}
+}
+
+void SMediaImageViewerOverlay::Mirror(EMediaImageMirrorPlane InPlane)
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		ImageViewer->SetMirrored(InPlane, !ImageViewer->IsMirrored(InPlane));
+	}
 }
 
 uint8 SMediaImageViewerOverlay::GetMipLevel() const

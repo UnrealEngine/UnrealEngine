@@ -8,6 +8,7 @@ class FUICommandList;
 class SOverlay;
 class SVerticalBox;
 enum class ECheckBoxState : uint8;
+enum class EMediaImageMirrorPlane : uint8;
 struct FMediaViewerLibraryItem;
 
 namespace UE::MediaViewer
@@ -161,6 +162,10 @@ protected:
 	void Try_SetTransform(FVector InOffset, FRotator InRotation, float InScale); // Either local or 'send to all' if transform is locked
 	bool CanCopyTransform();
 	void CopyTransform();
+
+	/** Interact with the image viewer's mirror settings. */
+	void Try_Mirror(EMediaImageMirrorPlane InPlane);
+	void Mirror(EMediaImageMirrorPlane InPlane);
 
 	/** Interact with the image viewer's mip level. */
 	uint8 GetMipLevel() const;

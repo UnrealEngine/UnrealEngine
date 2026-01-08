@@ -8,6 +8,7 @@
 #include "Internationalization/Text.h"
 #include "MediaViewerStyle.h"
 #include "Styling/StyleColors.h"
+#include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/MediaImageStatusBarExtender.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
@@ -107,6 +108,18 @@ TSharedRef<SWidget> SMediaImageViewerStatusBar::BuildStatusBar()
 				.Text(this, &SMediaImageViewerStatusBar::GetColorPickerLabel)
 				.DecoratorStyleSet(&FMediaViewerStyle::Get())
 			];
+
+		HorizontalBox->AddSlot()
+			.Padding(SlotPadding)
+			.AutoWidth()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SColorBlock)
+				.Size(FVector2D(12))
+				.Color(this, &SMediaImageViewerStatusBar::GetColorBlockColor)
+				.UseSRGB(false)
+			];
 	}
 	ApplyHook(StatusBarSections::StatusBarRight, EExtensionHook::After);
 
@@ -195,6 +208,51 @@ FText SMediaImageViewerStatusBar::GetColorPickerLabel() const
 
 	// Should never happen!
 	return FText::GetEmpty();
+}
+
+FLinearColor SMediaImageViewerStatusBar::GetColorBlockColor() const
+{
+	TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position);
+
+	if (!ImageViewer.IsValid() || !ImageViewer->IsValid())
+	{
+		return FLinearColor::Black;
+	}
+
+	const FIntPoint PixelCoordinates = Delegates->GetPixelCoordinates.Execute(Position);
+
+	if (PixelCoordinates.X < 0 || PixelCoordinates.Y < 0)
+	{
+		return FLinearColor::Black;
+	}
+
+	const FIntPoint& ImageSize = ImageViewer->GetInfo().Size;
+
+	if (PixelCoordinates.X >= ImageSize.X || PixelCoordinates.Y >= ImageSize.Y)
+	{
+		return FLinearColor::Black;
+	}
+
+	const TOptional<TVariant<FColor, FLinearColor>> PixelColor = ImageViewer->GetPixelColor(PixelCoordinates, ImageViewer->GetPaintSettings().GetMipLevel());
+
+	if (!PixelColor.IsSet())
+	{
+		return FLinearColor::Black;
+	}
+
+	const TVariant<FColor, FLinearColor>& PixelColorValue = PixelColor.GetValue();
+
+	if (const FLinearColor* ColorLinear = PixelColorValue.TryGet<FLinearColor>())
+	{
+		return *ColorLinear;
+	}
+
+	if (const FColor* Color = PixelColorValue.TryGet<FColor>())
+	{
+		return Color->ReinterpretAsLinear();
+	}
+
+	return FLinearColor::Black;
 }
 
 } // UE::MediaViewer::Private

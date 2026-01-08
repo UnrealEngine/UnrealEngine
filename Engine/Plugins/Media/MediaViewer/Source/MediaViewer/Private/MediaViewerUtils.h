@@ -6,6 +6,7 @@
 
 #include "Containers/ArrayView.h"
 #include "DetailsViewArgs.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "HAL/Platform.h"
 #include "IStructureDetailsView.h"
 #include "Math/Color.h"
@@ -55,7 +56,7 @@ public:
 	 * Creates a render target texture parented to the transient package. 
 	 * The target will have the @see UMediaViewerUserData asset data to differentiate it from other render targets.
 	 */
-	static UTextureRenderTarget2D* CreateRenderTarget(const FIntPoint& InSize, bool bInTransparent);
+	static UTextureRenderTarget2D* CreateRenderTarget(const FIntPoint& InSize, bool bInTransparent, ETextureRenderTargetFormat InFormat = ETextureRenderTargetFormat::RTF_RGBA8);
 
 	/** 
 	 * Creates a render target (@see CreateRenderTarget) and renders the material to it.
@@ -69,6 +70,20 @@ public:
 	/** Creates a struct details view based on the given struct. The view will have most settings disabled for a clean view. */
 	static TSharedRef<IStructureDetailsView> CreateStructDetailsView(TSharedRef<FStructOnScope> InStructOnScope, const FText& InCustomName,
 		FNotifyHook* InNotifyHook = nullptr);
+
+	/**
+	 * Corrects the gamma levels in the given color.
+	 * 
+	 * @return The corrected color.
+	 */
+	static FColor CorrectGamma(const FColor& InColor);
+
+	/**
+	 * Corrects the gamma levels in the given color.
+	 *
+	 * @return The corrected color.
+	 */
+	static FLinearColor CorrectGamma(const FLinearColor& InColor);
 };
 
 } // UE::MediaViewer::Private

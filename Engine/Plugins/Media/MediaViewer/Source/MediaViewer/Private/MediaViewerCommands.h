@@ -53,6 +53,10 @@ public:
 	TSharedPtr<FUICommandInfo> ResetAllTransforms;
 	TSharedPtr<FUICommandInfo> ToggleLockedTransform;
 
+	TSharedPtr<FUICommandInfo> MirrorHorizonal;
+	TSharedPtr<FUICommandInfo> MirrorVertical;
+	TSharedPtr<FUICommandInfo> MirrorDepth;
+
 	TSharedPtr<FUICommandInfo> SecondImageOpacityMinus;
 	TSharedPtr<FUICommandInfo> SecondImageOpacityPlus;
 

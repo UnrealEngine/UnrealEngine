@@ -12,6 +12,7 @@
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
 #include "TextureResource.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -194,12 +195,37 @@ void FTextureSampleCache::SetPixelColor_RenderTarget(const FIntPoint& InPixelCoo
 
 	if (!RenderTarget)
 	{
+		// We need to know if the texture is float or int.
+		bool bIsFloat = false;
+	
+		// todo: find a way to get the texture's pixel format. Now using rhi directly.
+		if (const FTextureResource* Resource = Texture->GetResource())
+		{
+			if (Resource->TextureRHI)
+			{
+				bIsFloat = IsFloatFormat(Resource->TextureRHI->GetDesc().Format);
+			}
+		}
+
+		ETextureRenderTargetFormat RenderTargetFormat;
+
+		if (bIsFloat)
+		{
+			RenderTargetFormat = RTF_RGBA16f;
+		}
+		else
+		{
+			const EGammaSpace Encoding = Texture->GetGammaSpace();
+			RenderTargetFormat = (Encoding == EGammaSpace::Linear) ? RTF_RGBA8 : RTF_RGBA8_SRGB;
+		}
+
 		RenderTarget = FMediaViewerUtils::CreateRenderTarget(
 			FIntPoint(
 				FMath::RoundToInt(Texture->GetSurfaceWidth()),
 				FMath::RoundToInt(Texture->GetSurfaceHeight())
 			),
-			/* Transparent */ true
+			/* Transparent */ true,
+			RenderTargetFormat
 		);
 
 		if (!RenderTarget)

@@ -398,6 +398,18 @@ TOptional<TVariant<FColor, FLinearColor>> FMediaSourceImageViewer::GetPixelColor
 		return {};
 	}
 
+	FIntPoint MirroredPixelCoords = InPixelCoords;
+
+	if (EnumHasAllFlags(static_cast<EMediaImageMirrorPlane>(PaintSettings.MirrorPlanes), EMediaImageMirrorPlane::Horizontal))
+	{
+		MirroredPixelCoords.X = ImageInfo.Size.X - InPixelCoords.X - 1;
+	}
+
+	if (EnumHasAllFlags(static_cast<EMediaImageMirrorPlane>(PaintSettings.MirrorPlanes), EMediaImageMirrorPlane::Vertical))
+	{
+		MirroredPixelCoords.Y = ImageInfo.Size.Y - InPixelCoords.Y - 1;
+	}
+
 	if (!MediaStream)
 	{
 		SampleCache->Invalidate();
@@ -416,7 +428,7 @@ TOptional<TVariant<FColor, FLinearColor>> FMediaSourceImageViewer::GetPixelColor
 	{
 		const FTimespan PlayerTime = Player->GetTime();
 
-		if (const FLinearColor* PixelColor = SampleCache->GetPixelColor(InPixelCoords, PlayerTime))
+		if (const FLinearColor* PixelColor = SampleCache->GetPixelColor(MirroredPixelCoords, PlayerTime))
 		{
 			TVariant<FColor, FLinearColor> PixelColorVariant;
 			PixelColorVariant.Set<FLinearColor>(*PixelColor);
@@ -448,6 +460,24 @@ void FMediaSourceImageViewer::AddReferencedObjects(FReferenceCollector& InCollec
 	if (MediaStream)
 	{
 		InCollector.AddReferencedObject(MediaStream);
+	}
+}
+
+void FMediaSourceImageViewer::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged)
+{
+	FMediaImageViewer::NotifyPostChange(InPropertyChangedEvent, InPropertyThatChanged);
+
+	if (InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaImagePaintSettings, MirrorPlanes))
+	{
+		OnMirrored();
+	}
+}
+
+void FMediaSourceImageViewer::OnMirrored()
+{
+	if (SampleCache.IsValid())
+	{
+		SampleCache->Invalidate();
 	}
 }
 
