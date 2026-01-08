@@ -17,7 +17,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogGameFeatureStateHandle, Log, All);
 
 // A quick way for now to disable and fallback to how things are now
 // something to remove as this system is proved out
-static bool GGameFeatureStateHandleEnabled = UE_CLIENT || UE_SERVER;
+static bool GGameFeatureStateHandleEnabled = true;
 static FAutoConsoleVariableRef CVarGameFeatureStateHandleEnabled(
 	TEXT("GameFeatureStateHandle.Enabled"),
 	GGameFeatureStateHandleEnabled,
