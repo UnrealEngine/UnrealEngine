@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Serilog;
 using Serilog.Core;
@@ -72,16 +73,20 @@ namespace Jupiter.FunctionalTests.GC
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			TestServer server = new TestServer(new WebHostBuilder()
-				.UseConfiguration(configuration)
-				.UseEnvironment("Testing")
-				.ConfigureServices(collection => collection.AddSerilog(logger))
-				.UseStartup<JupiterStartup>()
-			);
+			IHost host = new HostBuilder()
+				.ConfigureWebHost(webHostBuilder =>
+				{
+					webHostBuilder.UseTestServer()
+						.UseConfiguration(configuration)
+						.UseEnvironment("Testing")
+						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.UseStartup<JupiterStartup>();
+				}).Build();
+			
+			await host.StartAsync();
+			_server = host.GetTestServer();
 
-			_server = server;
-
-			_blobService = server.Services.GetService<IBlobService>()!;
+			_blobService = _server.Services.GetService<IBlobService>()!;
 
 			MemoryBlobStore memoryBlobStore = (MemoryBlobStore)((BlobService)_blobService).BlobStore.First();
 			byte[] emptyContents = Array.Empty<byte>();
@@ -103,7 +108,7 @@ namespace Jupiter.FunctionalTests.GC
 			memoryBlobStore.SetLastModifiedTime(TestNamespace, object6id, DateTime.Now.AddDays(-2));
 
 			BucketId testBucket = new BucketId("test");
-			IRefService? refService = server.Services.GetService<IRefService>()!;
+			IRefService? refService = _server.Services.GetService<IRefService>()!;
 			Assert.IsNotNull(refService);
 			(BlobId ob0_hash, CbObject ob0_cb) = GetCBWithAttachment(object0id);
 			await refService.PutAsync(TestNamespace, testBucket, RefId.FromName("object0"), ob0_hash, ob0_cb);
@@ -117,13 +122,13 @@ namespace Jupiter.FunctionalTests.GC
 			(BlobId ob6_hash, CbObject ob6_cb) = GetCBWithAttachment(object6id);
 			await refService.PutAsync(TestNamespace, testBucket, RefId.FromName("object6"), ob6_hash, ob6_cb);
 
-			IReferencesStore referenceStore = server.Services.GetService<IReferencesStore>()!;
+			IReferencesStore referenceStore = _server.Services.GetService<IReferencesStore>()!;
 			await referenceStore.UpdateLastAccessTimeAsync(TestNamespace, testBucket, RefId.FromName("object0"), DateTime.Now.AddDays(-2));
 			await referenceStore.UpdateLastAccessTimeAsync(TestNamespace, testBucket, RefId.FromName("object2"), DateTime.Now.AddDays(-2));
 			await referenceStore.UpdateLastAccessTimeAsync(TestNamespace, testBucket, RefId.FromName("object3"), DateTime.Now.AddDays(-2));
 			await referenceStore.UpdateLastAccessTimeAsync(TestNamespace, testBucket, RefId.FromName("object6"), DateTime.Now.AddDays(-2));
 
-			IBlobIndex? blobIndex = server.Services.GetService<IBlobIndex>()!;
+			IBlobIndex? blobIndex = _server.Services.GetService<IBlobIndex>()!;
 			Assert.IsNotNull(blobIndex);
 			await blobIndex.AddBlobToIndexAsync(TestNamespace, object0id);
 			await blobIndex.AddRefToBlobsAsync(TestNamespace, testBucket, RefId.FromName("object0"), new[] { object0id });

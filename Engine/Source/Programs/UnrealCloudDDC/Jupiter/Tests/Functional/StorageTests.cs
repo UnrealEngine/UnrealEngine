@@ -30,6 +30,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Serilog;
@@ -605,14 +606,19 @@ namespace Jupiter.FunctionalTests.Storage
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			TestServer server = new TestServer(new WebHostBuilder()
-				.UseConfiguration(configuration)
-				.UseEnvironment("Testing")
-				.ConfigureServices(collection => collection.AddSerilog(logger))
-				.UseStartup<JupiterStartup>()
-			);
-			_httpClient = server.CreateClient();
-			Server = server;
+			IHost host = new HostBuilder()
+				.ConfigureWebHost(webHostBuilder =>
+				{
+					webHostBuilder.UseTestServer()
+						.UseConfiguration(configuration)
+						.UseEnvironment("Testing")
+						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.UseStartup<JupiterStartup>();
+				}).Build();
+			
+			await host.StartAsync();
+			Server = host.GetTestServer();
+			_httpClient = Server.CreateClient();
 
 			//foreach (NamespaceId ns in new [] { TestNamespaceName, TestListNamespaceName})
 			{

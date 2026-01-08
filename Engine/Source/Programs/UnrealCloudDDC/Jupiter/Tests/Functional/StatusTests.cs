@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Serilog;
 using Serilog.Core;
@@ -36,31 +37,37 @@ namespace Jupiter.FunctionalTests.Status
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			_server = new TestServer(new WebHostBuilder()
-				.UseConfiguration(configuration)
-				.UseEnvironment("Testing")
-				.ConfigureServices(collection => collection.AddSerilog(logger))
-				.ConfigureTestServices(collection =>
+			IHost host = new HostBuilder()
+				.ConfigureWebHost(webHostBuilder =>
 				{
-					collection.Configure<ClusterSettings>(settings =>
-					{
-						settings.Peers = new PeerSettings[]
+					webHostBuilder.UseTestServer()
+						.UseConfiguration(configuration)
+						.UseEnvironment("Testing")
+						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureTestServices(collection =>
 						{
-							new PeerSettings
+							collection.Configure<ClusterSettings>(settings =>
 							{
-								Name = "use",
-								FullName = "us-east-1",
-								Endpoints = new PeerEndpoints[]
+								settings.Peers = new PeerSettings[]
 								{
-									new PeerEndpoints { Url = new Uri("http://use-internal.jupiter.com"), IsInternal = true },
-									new PeerEndpoints { Url = new Uri("http://use.jupiter.com"), IsInternal = false },
-								}.ToList()
-							}
-						}.ToList();
-					});
-				})
-				.UseStartup<JupiterStartup>()
-			);
+									new PeerSettings
+									{
+										Name = "use",
+										FullName = "us-east-1",
+										Endpoints = new PeerEndpoints[]
+										{
+											new PeerEndpoints { Url = new Uri("http://use-internal.jupiter.com"), IsInternal = true },
+											new PeerEndpoints { Url = new Uri("http://use.jupiter.com"), IsInternal = false },
+										}.ToList()
+									}
+								}.ToList();
+							});
+						})
+						.UseStartup<JupiterStartup>();
+				}).Build();
+			
+			await host.StartAsync();
+			_server = host.GetTestServer();
 			_httpClient = _server.CreateClient();
 
 			await Task.CompletedTask;

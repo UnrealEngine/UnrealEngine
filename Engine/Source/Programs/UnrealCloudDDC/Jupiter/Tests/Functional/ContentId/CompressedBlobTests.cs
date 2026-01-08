@@ -26,6 +26,7 @@ using Serilog.Core;
 using EpicGames.Serialization;
 using Jupiter.Controllers;
 using Jupiter.Tests.Functional;
+using Microsoft.Extensions.Hosting;
 
 namespace Jupiter.FunctionalTests.CompressedBlobs
 {
@@ -116,14 +117,19 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			TestServer server = new TestServer(new WebHostBuilder()
-				.UseConfiguration(configuration)
-				.UseEnvironment("Testing")
-				.ConfigureServices(collection => collection.AddSerilog(logger))
-				.UseStartup<JupiterStartup>()
-			);
-			Client = server.CreateClient();
-			Server = server;
+			IHost host = new HostBuilder()
+				.ConfigureWebHost(webHostBuilder =>
+				{
+					webHostBuilder.UseTestServer()
+						.UseConfiguration(configuration)
+						.UseEnvironment("Testing")
+						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.UseStartup<JupiterStartup>();
+				}).Build();
+			
+			await host.StartAsync();
+			Server = host.GetTestServer();
+			Client = Server.CreateClient();
 
 			// Seed storage
 			await SeedAsync(Server.Services);

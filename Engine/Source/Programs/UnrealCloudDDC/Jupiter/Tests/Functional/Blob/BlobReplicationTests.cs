@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Moq.Contrib.HttpClient;
@@ -67,84 +68,70 @@ namespace Jupiter.FunctionalTests.Storage
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			using TestServer server = new TestServer(new WebHostBuilder()
-				.UseConfiguration(configuration)
-				.UseEnvironment("Testing")
-				.ConfigureServices(collection => collection.AddSerilog(logger))
-				.ConfigureTestServices(collection =>
+			IHost host = new HostBuilder()
+				.ConfigureWebHost(webHostBuilder =>
 				{
-					collection.Configure<ClusterSettings>(settings =>
-					{
-						settings.Peers = new PeerSettings[]
+					webHostBuilder.UseTestServer()
+						.UseConfiguration(configuration)
+						.UseEnvironment("Testing")
+						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureTestServices(collection =>
 						{
-							new PeerSettings()
+							collection.Configure<ClusterSettings>(settings =>
 							{
-								Name = "siteA",
-								FullName = "siteA",
-								Endpoints = new PeerEndpoints[]
+								settings.Peers = new PeerSettings[]
 								{
-									new PeerEndpoints()
+									new PeerSettings()
 									{
-										Url = new Uri("http://siteA.com/internal"),
-										IsInternal = true
-									},
-									new PeerEndpoints()
-									{
-										Url = new Uri("http://siteA.com/public")
-									},
-								}.ToList()
-							},
-							new PeerSettings()
-							{
-								Name = "siteB",
-								FullName = "siteB",
-								Endpoints = new PeerEndpoints[]
-								{
-									new PeerEndpoints()
-									{
-										Url = new Uri("http://siteB.com/internal"),
-										IsInternal = true
-									},
-									new PeerEndpoints()
-									{
-										Url = new Uri("http://siteB.com/public")
-									},
-								}.ToList()
-							},
-
-						}.ToList();
-					});
-					collection.Configure<NamespaceSettings>(settings =>
-					{
-						settings.Policies = new Dictionary<string, NamespacePolicy>()
-						{
-							{
-								TestNamespaceName.ToString(), new NamespacePolicy()
-								{
-									OnDemandReplication = true,
-									Acls = new List<AclEntry>()
-									{
-										new AclEntry()
+										Name = "siteA",
+										FullName = "siteA",
+										Endpoints = new PeerEndpoints[]
 										{
-											Actions = new List<JupiterAclAction>()
+											new PeerEndpoints() { Url = new Uri("http://siteA.com/internal"), IsInternal = true },
+											new PeerEndpoints() { Url = new Uri("http://siteA.com/public") },
+										}.ToList()
+									},
+									new PeerSettings()
+									{
+										Name = "siteB",
+										FullName = "siteB",
+										Endpoints = new PeerEndpoints[]
+										{
+											new PeerEndpoints() { Url = new Uri("http://siteB.com/internal"), IsInternal = true },
+											new PeerEndpoints() { Url = new Uri("http://siteB.com/public") },
+										}.ToList()
+									},
+								}.ToList();
+							});
+							collection.Configure<NamespaceSettings>(settings =>
+							{
+								settings.Policies = new Dictionary<string, NamespacePolicy>()
+								{
+									{
+										TestNamespaceName.ToString(),
+										new NamespacePolicy()
+										{
+											OnDemandReplication = true,
+											Acls = new List<AclEntry>()
 											{
-												JupiterAclAction.ReadObject,
-											},
-											Claims = new List<string>()
-											{
-												"*"
+												new AclEntry()
+												{
+													Actions = new List<JupiterAclAction>() { JupiterAclAction.ReadObject, },
+													Claims = new List<string>() { "*" }
+												}
 											}
 										}
 									}
-								}
-							}
-						};
-					});
+								};
+							});
 
-					collection.AddSingleton<IHttpClientFactory>(handler.CreateClientFactory());
-				})
-				.UseStartup<JupiterStartup>()
-			);
+							collection.AddSingleton<IHttpClientFactory>(handler.CreateClientFactory());
+						})
+						.UseStartup<JupiterStartup>();
+				}).Build();
+			
+			await host.StartAsync();
+			TestServer server = host.GetTestServer();
 
 			IBlobIndex? blobIndex = server.Services.GetService<IBlobIndex>();
 			Assert.IsNotNull(blobIndex);
@@ -190,57 +177,48 @@ namespace Jupiter.FunctionalTests.Storage
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
 
-			using TestServer server = new TestServer(new WebHostBuilder()
-				.UseConfiguration(configuration)
-				.UseEnvironment("Testing")
-				.ConfigureServices(collection => collection.AddSerilog(logger))
-				.ConfigureTestServices(collection =>
+			IHost host = new HostBuilder()
+				.ConfigureWebHost(webHostBuilder =>
 				{
-					collection.Configure<ClusterSettings>(settings =>
-					{
-						settings.Peers = new PeerSettings[]
+					webHostBuilder.UseTestServer()
+						.UseConfiguration(configuration)
+						.UseEnvironment("Testing")
+						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.ConfigureTestServices(collection =>
 						{
-							new PeerSettings()
+							collection.Configure<ClusterSettings>(settings =>
 							{
-								Name = "siteA",
-								FullName = "siteA",
-								Endpoints = new PeerEndpoints[]
+								settings.Peers = new PeerSettings[]
 								{
-									new PeerEndpoints()
+									new PeerSettings()
 									{
-										Url = new Uri("http://siteA.com/internal"),
-										IsInternal = true
+										Name = "siteA",
+										FullName = "siteA",
+										Endpoints = new PeerEndpoints[]
+										{
+											new PeerEndpoints() { Url = new Uri("http://siteA.com/internal"), IsInternal = true },
+											new PeerEndpoints() { Url = new Uri("http://siteA.com/public") },
+										}.ToList()
 									},
-									new PeerEndpoints()
+									new PeerSettings()
 									{
-										Url = new Uri("http://siteA.com/public")
+										Name = "siteB",
+										FullName = "siteB",
+										Endpoints = new PeerEndpoints[]
+										{
+											new PeerEndpoints() { Url = new Uri("http://siteB.com/internal"), IsInternal = true },
+											new PeerEndpoints() { Url = new Uri("http://siteB.com/public") },
+										}.ToList()
 									},
-								}.ToList()
-							},
-							new PeerSettings()
-							{
-								Name = "siteB",
-								FullName = "siteB",
-								Endpoints = new PeerEndpoints[]
-								{
-									new PeerEndpoints()
-									{
-										Url = new Uri("http://siteB.com/internal"),
-										IsInternal = true
-									},
-									new PeerEndpoints()
-									{
-										Url = new Uri("http://siteB.com/public")
-									},
-								}.ToList()
-							},
-
-						}.ToList();
-					});
-					collection.AddSingleton<IHttpClientFactory>(handler.CreateClientFactory());
-				})
-				.UseStartup<JupiterStartup>()
-			);
+								}.ToList();
+							});
+							collection.AddSingleton<IHttpClientFactory>(handler.CreateClientFactory());
+						})
+						.UseStartup<JupiterStartup>();
+				}).Build();
+			
+			await host.StartAsync();
+			TestServer server = host.GetTestServer();
 
 			HttpClient httpClient = server.CreateClient();
 			HttpResponseMessage response = await httpClient!.GetAsync(new Uri($"api/v1/blobs/{TestNamespaceName}/{blobIdentifier}", UriKind.Relative));

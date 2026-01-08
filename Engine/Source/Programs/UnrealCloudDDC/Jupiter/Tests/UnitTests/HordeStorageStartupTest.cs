@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Jupiter.UnitTests
@@ -56,11 +57,18 @@ namespace Jupiter.UnitTests
 				.AddInMemoryCollection(new Dictionary<string, string?> { { "Filesystem:RootDir", localTestDir } })
 				.AddInMemoryCollection(configDict)
 				.Build();
-			using TestServer server = new TestServer(new WebHostBuilder()
-				.UseConfiguration(configuration)
-				.UseEnvironment("Testing")
-				.UseStartup<JupiterStartup>()
-			);
+			IHost host = new HostBuilder()
+				.ConfigureWebHost(webHostBuilder =>
+				{
+					webHostBuilder.UseTestServer()
+						.UseConfiguration(configuration)
+						.UseEnvironment("Testing")
+						.UseStartup<JupiterStartup>();
+				}).Build();
+
+			host.Start();
+			
+			using TestServer server = host.GetTestServer();
 
 			return (BlobService)server.Services.GetService<IBlobService>()!;
 		}

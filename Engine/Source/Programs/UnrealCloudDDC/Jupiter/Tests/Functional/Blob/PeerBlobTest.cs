@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Moq.Contrib.HttpClient;
@@ -55,34 +56,44 @@ namespace Jupiter.FunctionalTests.Storage
 
 			_otherPeerMock = new Mock<HttpMessageHandler>();
 
-			TestServer server = new TestServer(new WebHostBuilder()
-				.UseConfiguration(configuration)
-				.UseEnvironment("Testing")
-				.ConfigureServices(collection => collection.AddSerilog(logger))
-				.UseStartup<JupiterStartup>()
-				.ConfigureTestServices(collection =>
+			IHost host = new HostBuilder()
+				.ConfigureWebHost(webHostBuilder =>
 				{
-					string storageLayerName = nameof(FileSystemStore);
-					// configure a faked remote peer instance that can serve this blob
-					_otherPeerMock.SetupRequest($"http://other-peer-instance.com/api/v1/blobs/{TestNamespaceName}/{S3FileContentHash}?storageLayers={storageLayerName}").ReturnsResponse(HttpStatusCode.OK, S3FileContent).Verifiable();
-					_otherPeerMock.SetupRequest($"http://other-peer-instance.com/api/v1/blobs/{TestNamespaceName}/{OtherPeerContentHash}?storageLayers={storageLayerName}").ReturnsResponse(HttpStatusCode.OK, OtherPeerContent).Verifiable();
+					webHostBuilder.UseTestServer()
+						.UseConfiguration(configuration)
+						.UseEnvironment("Testing")
+						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.UseStartup<JupiterStartup>()
+						.ConfigureTestServices(collection =>
+						{
+							string storageLayerName = nameof(FileSystemStore);
+							// configure a faked remote peer instance that can serve this blob
+							_otherPeerMock
+								.SetupRequest(
+									$"http://other-peer-instance.com/api/v1/blobs/{TestNamespaceName}/{S3FileContentHash}?storageLayers={storageLayerName}")
+								.ReturnsResponse(HttpStatusCode.OK, S3FileContent).Verifiable();
+							_otherPeerMock
+								.SetupRequest(
+									$"http://other-peer-instance.com/api/v1/blobs/{TestNamespaceName}/{OtherPeerContentHash}?storageLayers={storageLayerName}")
+								.ReturnsResponse(HttpStatusCode.OK, OtherPeerContent).Verifiable();
 
-					IHttpClientFactory mockFactory = _otherPeerMock.CreateClientFactory();
+							IHttpClientFactory mockFactory = _otherPeerMock.CreateClientFactory();
 
-					Mock.Get(mockFactory).Setup(x => x.CreateClient("other-peer-instance.com"))
-					.Returns(() =>
-					{
-						HttpClient? client = _otherPeerMock.CreateClient();
-						client.BaseAddress = new Uri("http://other-peer-instance.com");
-						return client;
-					});
+							Mock.Get(mockFactory).Setup(x => x.CreateClient("other-peer-instance.com"))
+								.Returns(() =>
+								{
+									HttpClient? client = _otherPeerMock.CreateClient();
+									client.BaseAddress = new Uri("http://other-peer-instance.com");
+									return client;
+								});
 
-					collection.AddSingleton<IHttpClientFactory>(mockFactory);
-				})
-
-			);
-			_httpClient = server.CreateClient();
-			Server = server;
+							collection.AddSingleton<IHttpClientFactory>(mockFactory);
+						});
+				}).Build();
+			
+			await host.StartAsync();
+			Server = host.GetTestServer();
+			_httpClient = Server.CreateClient();
 
 			await Task.CompletedTask;
 		}

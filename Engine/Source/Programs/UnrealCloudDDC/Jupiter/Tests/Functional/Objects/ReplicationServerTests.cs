@@ -12,6 +12,7 @@ using Jupiter.Implementation;
 using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Serilog;
 using Logger = Serilog.Core.Logger;
@@ -22,7 +23,7 @@ namespace Jupiter.FunctionalTests.References
 	[TestClass]
 	public class ReplicationServerTests
 	{
-		private IWebHost? _server;
+		private IHost? _server;
 
 		private readonly NamespaceId TestNamespace = new NamespaceId("test-namespace");
 		private readonly BucketId TestBucket = new BucketId("default");
@@ -40,19 +41,20 @@ namespace Jupiter.FunctionalTests.References
 			Logger logger = new LoggerConfiguration()
 				.ReadFrom.Configuration(configuration)
 				.CreateLogger();
-
-			IWebHostBuilder webHostBuilder = new WebHostBuilder()
-				.UseConfiguration(configuration)
-				.UseEnvironment("Testing")
-				.ConfigureServices(collection => collection.AddSerilog(logger))
-				.UseStartup<JupiterStartup>()
-				.UseKestrel(options =>
+			
+			_server = new HostBuilder()
+				.ConfigureWebHost(webHostBuilder =>
 				{
-					options.Listen(IPAddress.Any, 80);
-					options.Listen(IPAddress.Any, 8080);
-				})
-			;
-			_server = webHostBuilder.Build();
+					webHostBuilder.UseConfiguration(configuration)
+						.UseEnvironment("Testing")
+						.ConfigureServices(collection => collection.AddSerilog(logger))
+						.UseStartup<JupiterStartup>()
+						.UseKestrel(options =>
+						{
+							options.Listen(IPAddress.Any, 80);
+							options.Listen(IPAddress.Any, 8080);
+						});
+				}).Build();
 			await _server.StartAsync();
 		}
 
