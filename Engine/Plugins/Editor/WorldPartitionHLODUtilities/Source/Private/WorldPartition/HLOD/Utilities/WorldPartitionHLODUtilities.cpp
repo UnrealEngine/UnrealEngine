@@ -895,6 +895,12 @@ bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildPara
 	GatherInputStats(HLODActor, HLODRelevantComponents);
 	
 	const UHLODLayer* HLODLayer = HLODActor->GetSourceActors()->GetHLODLayer();
+	if (!HLODLayer)
+	{
+		UE_LOG(LogHLODBuilder, Error, TEXT("FWorldPartitionHLODUtilities::BuildHLOD() - Failed to find HLOD Layer"));
+		return false;
+	}
+
 	TSubclassOf<UHLODBuilder> HLODBuilderClass = GetHLODBuilderClass(HLODLayer);
 
 	if (HLODBuilderClass)
