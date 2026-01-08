@@ -223,6 +223,23 @@ FTedsOutlinerImpl::FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, IScene
 	StorageUi = GetMutableDataStorageFeature<DataStorage::IUiProvider>(UiFeatureName);
 	StorageCompatibility = GetMutableDataStorageFeature<DataStorage::ICompatibilityProvider>(CompatibilityFeatureName);
 
+	// Only do this on init to match parity since the legacy outliner only checks for this when opened
+	if (GEditor) // No need to check if ->GetEditorWorldContext is valid as it should always return a valid UWorld reference
+	{
+		if(const UWorld* World = GEditor->GetEditorWorldContext().World())
+		{
+			if (World->PersistentLevel && World->PersistentLevel->IsUsingExternalActors())
+			{
+				// TODO: When the Package Short Name data is available, have it reassign to that column instead of removing it
+				Helpers::RemoveTedsColumnMappingToOutlinerColumn(Storage, FLevelColumn::StaticStruct());
+			}
+			else
+			{
+				Helpers::AddTedsColumnMappingToOutlinerColumn(Storage, FLevelColumn::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::Level());
+			}
+		}
+	}
+	
 	bUsingQueryConditionsSyntax = InitialQueryDescription.Conditions && !InitialQueryDescription.Conditions->IsEmpty();
 }
 

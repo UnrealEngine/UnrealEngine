@@ -84,6 +84,22 @@ namespace UE::Editor::Outliner::Helpers
 
 		return NAME_None;
 	}
+
+	void RemoveTedsColumnMappingToOutlinerColumn(DataStorage::ICoreProvider* Storage, TWeakObjectPtr<const UScriptStruct> TEDSColumnToRemove)
+	{
+		if(USceneOutlinerTedsBridgeFactory* Factory = Storage->FindFactory<USceneOutlinerTedsBridgeFactory>())
+		{
+			Factory->RemoveTedsColumnMappingToOutlinerColumn(TEDSColumnToRemove);
+		}
+	}
+
+	void AddTedsColumnMappingToOutlinerColumn(DataStorage::ICoreProvider* Storage, TWeakObjectPtr<const UScriptStruct> TEDSColumnToAdd, const FName& OutlinerColumnId)
+	{
+		if(USceneOutlinerTedsBridgeFactory* Factory = Storage->FindFactory<USceneOutlinerTedsBridgeFactory>())
+		{
+			Factory->AddTedsColumnMappingToOutlinerColumn(TEDSColumnToAdd, OutlinerColumnId);
+		}
+	}
 	
     bool CheckValidFilterQueryHandle(const DataStorage::QueryHandle& InQueryHandle)
     {

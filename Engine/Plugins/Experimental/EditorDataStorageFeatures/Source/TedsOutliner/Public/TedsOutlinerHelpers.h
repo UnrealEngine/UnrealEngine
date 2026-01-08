@@ -25,6 +25,11 @@ namespace UE::Editor::Outliner::Helpers
 	
 	// Get the name of the Outliner column corresponding to the given TEDS column (if any)
 	FName FindOutlinerColumnFromTedsColumns(const DataStorage::ICoreProvider* Storage, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> TEDSColumns);
+
+	// Remove a Teds Column from the TEDSToOutlinerDefaultColumnMapping
+	void RemoveTedsColumnMappingToOutlinerColumn(DataStorage::ICoreProvider* Storage, TWeakObjectPtr<const UScriptStruct> TEDSColumnToRemove);
+	// Add a Teds Column to the TEDSToOutlinerDefaultColumnMapping
+	void AddTedsColumnMappingToOutlinerColumn(DataStorage::ICoreProvider* Storage, TWeakObjectPtr<const UScriptStruct> TEDSColumnToAdd, const FName& OutlinerColumnId);
 	
 	// Helper function to check if the given QueryHandle is valid to be used in a filter (is not an observer).
     bool CheckValidFilterQueryHandle(const DataStorage::QueryHandle& InQueryHandle);

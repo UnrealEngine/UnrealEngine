@@ -84,4 +84,14 @@ FName USceneOutlinerTedsBridgeFactory::FindOutlinerColumnFromTedsColumns(TConstA
 	return NAME_None;
 }
 
+void USceneOutlinerTedsBridgeFactory::RemoveTedsColumnMappingToOutlinerColumn(TWeakObjectPtr<const UScriptStruct> TEDSColumnToRemove)
+{
+	TEDSToOutlinerDefaultColumnMapping.Remove(TEDSColumnToRemove);
+}
+
+void USceneOutlinerTedsBridgeFactory::AddTedsColumnMappingToOutlinerColumn(TWeakObjectPtr<const UScriptStruct> TEDSColumnToAdd, const FName& OutlinerColumnId)
+{
+	TEDSToOutlinerDefaultColumnMapping.Add(TEDSColumnToAdd, OutlinerColumnId);
+}
+
 #undef LOCTEXT_NAMESPACE
