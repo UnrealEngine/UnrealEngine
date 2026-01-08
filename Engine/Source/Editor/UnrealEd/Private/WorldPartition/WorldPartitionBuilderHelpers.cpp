@@ -14,6 +14,7 @@
 #include "ISourceControlProvider.h"
 #include "SourceControlOperations.h"
 
+DEFINE_LOG_CATEGORY(LogWorldPartitionBuilderSourceControlHelper);
 
 void FBuilderModifiedFiles::Add(EFileOperation FileOp, const FString& File)
 {

@@ -9,8 +9,6 @@
 #include "RHI.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogRDG, Log, All);
-
 #define RDG_DUMP_GRAPH_PRODUCERS 1
 #define RDG_DUMP_GRAPH_RESOURCES 2
 #define RDG_DUMP_GRAPH_TRACKS 3

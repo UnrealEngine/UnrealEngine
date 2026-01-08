@@ -3,8 +3,8 @@
 
 #include "PhysicsProxy/AnalyticImplicitGroup.h"
 
-DEFINE_LOG_CATEGORY_STATIC(USkeletalMeshSimulationComponentLogging, NoLogging, All);
-//DEFINE_LOG_CATEGORY_STATIC(USkeletalMeshSimulationComponentLogging, Log, All);
+CHAOS_API DECLARE_LOG_CATEGORY_EXTERN(USkeletalMeshSimulationComponentLogging, NoLogging, All);
+//CHAOS_API DECLARE_LOG_CATEGORY_EXTERN(USkeletalMeshSimulationComponentLogging, Log, All);
 
 /**
  * A hierarchy of transforms (bones) that tracks the state of transforms within 

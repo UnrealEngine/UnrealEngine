@@ -6,7 +6,7 @@
 #include "PackageSourceControlHelper.h" 
 #include "WorldPartition/WorldPartition.h" // for ISourceControlHelper
 
-DEFINE_LOG_CATEGORY_STATIC(LogWorldPartitionBuilderSourceControlHelper, All, All);
+UNREALED_API DECLARE_LOG_CATEGORY_EXTERN(LogWorldPartitionBuilderSourceControlHelper, All, All);
 
 struct FBuilderModifiedFiles
 {

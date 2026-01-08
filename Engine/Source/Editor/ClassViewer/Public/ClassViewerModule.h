@@ -18,7 +18,7 @@ class IPropertyHandle;
 class SWidget;
 class UClass;
 
-DEFINE_LOG_CATEGORY_STATIC(LogEditorClassViewer, Log, All);
+CLASSVIEWER_API DECLARE_LOG_CATEGORY_EXTERN(LogEditorClassViewer, Log, All);
 
 /** Delegate used with the Class Viewer in 'class picking' mode.  You'll bind a delegate when the
     class viewer widget is created, which will be fired off when a class is selected in the list */

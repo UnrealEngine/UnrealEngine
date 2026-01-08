@@ -3,6 +3,8 @@
 #include "Chaos/Math/Krylov.h"
 #include "ChaosLog.h"
 
+DEFINE_LOG_CATEGORY(LogDeformableGaussSeidelMainConstraint);
+
 namespace Chaos::Softs
 {
 	int32 MaxItCG = 50;

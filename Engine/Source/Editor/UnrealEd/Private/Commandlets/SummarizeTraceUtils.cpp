@@ -28,6 +28,8 @@
 #include "Math/NumericLimits.h"
 #include "Math/UnrealMathSSE.h"
 
+DEFINE_LOG_CATEGORY(LogSummarizeTrace);
+
 uint64 FIncrementalVariance::GetCount() const
 {
 	return Count;
