@@ -143,51 +143,58 @@ namespace UnrealGameSyncCmd.Commands
 
 			if (syncOptions.Binaries)
 			{
-				HashSet<string> archiveSources = BaseArchive.DefaultArchiveSources;
-				if (syncOptions.ArchiveSources.Any())
+				if (context.UserProjectSettings != null && context.UserProjectSettings.ArchivesDeactivated)
 				{
-					archiveSources = syncOptions.ArchiveSources.ToHashSet(StringComparer.OrdinalIgnoreCase);
+					logger.LogWarning("Binaries sync is deactivated in the project settings.");
 				}
-
-				List<BaseArchiveChannel> archives = await BaseArchive.EnumerateChannelsAsync(perforceClient, context.HordeClient, context.CloudStorage, projectConfig, state.Current.ProjectIdentifier, archiveSources, CancellationToken.None);
-
-				BaseArchiveChannel? editorArchiveInfo = archives.FirstOrDefault(x => x.Type == IArchiveChannel.EditorArchiveType);
-				if (editorArchiveInfo == null)
+				else
 				{
-					throw new UserErrorException("No editor archives found for project");
-				}
-
-				KeyValuePair<int, IArchive> revision = editorArchiveInfo.ChangeNumberToArchive.LastOrDefault(x => x.Key <= change);
-				if (revision.Key == 0)
-				{
-					throw new UserErrorException($"No editor archives found for CL {change}");
-				}
-
-				if (revision.Key < change)
-				{
-					int lastChange = revision.Key;
-
-					List<ChangesRecord> changeRecords = await perforceClient.GetChangesAsync(ChangesOptions.None, 1, ChangeStatus.Submitted, $"//{settings.ClientName}/...@{revision.Key + 1},{change}");
-					foreach (ChangesRecord changeRecord in changeRecords.OrderBy(x => x.Number))
+					HashSet<string> archiveSources = BaseArchive.DefaultArchiveSources;
+					if (syncOptions.ArchiveSources.Any())
 					{
-						if (await IsCodeChangeAsync(perforceClient, changeRecord.Number))
-						{
-							if (syncLatest)
-							{
-								updateContext.ChangeNumber = lastChange;
-							}
-							else
-							{
-								throw new UserErrorException($"No editor binaries found for CL {change} (last archive at CL {revision.Key}, but CL {changeRecord.Number} is a code change)");
-							}
-							break;
-						}
-						change = changeRecord.Number;
+						archiveSources = syncOptions.ArchiveSources.ToHashSet(StringComparer.OrdinalIgnoreCase);
 					}
-				}
 
-				updateContext.Options |= WorkspaceUpdateOptions.SyncArchives;
-				updateContext.ArchiveTypeToArchive[IArchiveChannel.EditorArchiveType] = revision.Value;
+					List<BaseArchiveChannel> archives = await BaseArchive.EnumerateChannelsAsync(perforceClient, context.HordeClient, context.CloudStorage, projectConfig, state.Current.ProjectIdentifier, archiveSources, CancellationToken.None);
+
+					BaseArchiveChannel? editorArchiveInfo = archives.FirstOrDefault(x => x.Type == IArchiveChannel.EditorArchiveType);
+					if (editorArchiveInfo == null)
+					{
+						throw new UserErrorException("No editor archives found for project");
+					}
+
+					KeyValuePair<int, IArchive> revision = editorArchiveInfo.ChangeNumberToArchive.LastOrDefault(x => x.Key <= change);
+					if (revision.Key == 0)
+					{
+						throw new UserErrorException($"No editor archives found for CL {change}");
+					}
+
+					if (revision.Key < change)
+					{
+						int lastChange = revision.Key;
+
+						List<ChangesRecord> changeRecords = await perforceClient.GetChangesAsync(ChangesOptions.None, 1, ChangeStatus.Submitted, $"//{settings.ClientName}/...@{revision.Key + 1},{change}");
+						foreach (ChangesRecord changeRecord in changeRecords.OrderBy(x => x.Number))
+						{
+							if (await IsCodeChangeAsync(perforceClient, changeRecord.Number))
+							{
+								if (syncLatest)
+								{
+									updateContext.ChangeNumber = lastChange;
+								}
+								else
+								{
+									throw new UserErrorException($"No editor binaries found for CL {change} (last archive at CL {revision.Key}, but CL {changeRecord.Number} is a code change)");
+								}
+								break;
+							}
+							change = changeRecord.Number;
+						}
+					}
+
+					updateContext.Options |= WorkspaceUpdateOptions.SyncArchives;
+					updateContext.ArchiveTypeToArchive[IArchiveChannel.EditorArchiveType] = revision.Value;
+				}
 			}
 
 			WorkspaceUpdate update = new WorkspaceUpdate(updateContext);

@@ -24,6 +24,7 @@ namespace UnrealGameSync
 			toolStripSeparator2 = new ToolStripSeparator();
 			OptionsContextMenu_ScheduledSync = new ToolStripMenuItem();
 			OptionsContextMenu_SyncPrecompiledBinaries = new ToolStripMenuItem();
+			OptionsContextMenu_SyncPrecompiledBinariesProjectOverride = new ToolStripMenuItem();
 			disabledToolStripMenuItem = new ToolStripMenuItem();
 			toolStripSeparator11 = new ToolStripSeparator();
 			editorToolStripMenuItem = new ToolStripMenuItem();
@@ -55,8 +56,8 @@ namespace UnrealGameSync
 			OptionsContextMenu_TimeZone_PerforceServer = new ToolStripMenuItem();
 			toolStripSeparator6 = new ToolStripSeparator();
 			OptionsContextMenu_Diagnostics = new ToolStripMenuItem();
-			RunAfterSyncCheckBox = new Controls.ReadOnlyCheckbox();
-			BuildAfterSyncCheckBox = new Controls.ReadOnlyCheckbox();
+			RunAfterSyncCheckBox = new UnrealGameSync.Controls.ReadOnlyCheckbox();
+			BuildAfterSyncCheckBox = new UnrealGameSync.Controls.ReadOnlyCheckbox();
 			AfterSyncingLabel = new Label();
 			BuildListContextMenu = new ContextMenuStrip(components);
 			BuildListContextMenu_LaunchEditor = new ToolStripMenuItem();
@@ -97,11 +98,13 @@ namespace UnrealGameSync
 			toolStripSeparator7 = new ToolStripSeparator();
 			BuildListToolTip = new ToolTip(components);
 			flowLayoutPanel1 = new FlowLayoutPanel();
-			GenerateAfterSyncCheckBox = new Controls.ReadOnlyCheckbox();
-			OpenSolutionAfterSyncCheckBox = new Controls.ReadOnlyCheckbox();
+			GenerateAfterSyncCheckBox = new UnrealGameSync.Controls.ReadOnlyCheckbox();
+			OpenSolutionAfterSyncCheckBox = new UnrealGameSync.Controls.ReadOnlyCheckbox();
 			tableLayoutPanel3 = new TableLayoutPanel();
-			OptionsButton = new Button();
 			FilterButton = new Button();
+			OptionsButton = new Button();
+			PCBLabel = new Label();
+			BuildListFooterLayoutPanel = new FlowLayoutPanel();
 			tableLayoutPanel2 = new TableLayoutPanel();
 			Splitter = new LogSplitContainer();
 			StatusLayoutPanel = new TableLayoutPanel();
@@ -168,6 +171,7 @@ namespace UnrealGameSync
 			BuildListContextMenu.SuspendLayout();
 			flowLayoutPanel1.SuspendLayout();
 			tableLayoutPanel3.SuspendLayout();
+			BuildListFooterLayoutPanel.SuspendLayout();
 			tableLayoutPanel2.SuspendLayout();
 			((System.ComponentModel.ISupportInitialize)Splitter).BeginInit();
 			Splitter.Panel1.SuspendLayout();
@@ -186,36 +190,43 @@ namespace UnrealGameSync
 			// 
 			// OptionsContextMenu
 			// 
-			OptionsContextMenu.Items.AddRange(new ToolStripItem[] { OptionsContextMenu_ApplicationSettings, toolStripSeparator2, OptionsContextMenu_ScheduledSync, OptionsContextMenu_SyncPrecompiledBinaries, OptionsContextMenu_ImportSnapshots, OptionsContextMenu_AutoResolveConflicts, OptionsContextMenu_AlwaysClobberFiles, OptionsContextMenu_AlwaysDeleteFiles, OptionsContextMenu_SyncFilter, OptionsContextMenu_Presets, toolStripSeparator3, OptionsContextMenu_EditorBuildConfiguration, OptionsContextMenu_CustomizeBuildSteps, OptionsContextMenu_EditorArguments, toolStripSeparator5, tabLabelsToolStripMenuItem, showChangesToolStripMenuItem, OptionsContextMenu_TimeZone, toolStripSeparator6, OptionsContextMenu_Diagnostics });
+			OptionsContextMenu.Items.AddRange(new ToolStripItem[] { OptionsContextMenu_ApplicationSettings, toolStripSeparator2, OptionsContextMenu_ScheduledSync, OptionsContextMenu_SyncPrecompiledBinaries, OptionsContextMenu_SyncPrecompiledBinariesProjectOverride, OptionsContextMenu_ImportSnapshots, OptionsContextMenu_AutoResolveConflicts, OptionsContextMenu_AlwaysClobberFiles, OptionsContextMenu_AlwaysDeleteFiles, OptionsContextMenu_SyncFilter, OptionsContextMenu_Presets, toolStripSeparator3, OptionsContextMenu_EditorBuildConfiguration, OptionsContextMenu_CustomizeBuildSteps, OptionsContextMenu_EditorArguments, toolStripSeparator5, tabLabelsToolStripMenuItem, showChangesToolStripMenuItem, OptionsContextMenu_TimeZone, toolStripSeparator6, OptionsContextMenu_Diagnostics });
 			OptionsContextMenu.Name = "ToolsMenuStrip";
-			OptionsContextMenu.Size = new Size(262, 380);
+			OptionsContextMenu.Size = new Size(302, 402);
 			// 
 			// OptionsContextMenu_ApplicationSettings
 			// 
 			OptionsContextMenu_ApplicationSettings.Name = "OptionsContextMenu_ApplicationSettings";
-			OptionsContextMenu_ApplicationSettings.Size = new Size(261, 22);
+			OptionsContextMenu_ApplicationSettings.Size = new Size(301, 22);
 			OptionsContextMenu_ApplicationSettings.Text = "Application Settings...";
 			OptionsContextMenu_ApplicationSettings.Click += OptionsContextMenu_ApplicationSettings_Click;
 			// 
 			// toolStripSeparator2
 			// 
 			toolStripSeparator2.Name = "toolStripSeparator2";
-			toolStripSeparator2.Size = new Size(258, 6);
+			toolStripSeparator2.Size = new Size(298, 6);
 			// 
 			// OptionsContextMenu_ScheduledSync
 			// 
 			OptionsContextMenu_ScheduledSync.Name = "OptionsContextMenu_ScheduledSync";
-			OptionsContextMenu_ScheduledSync.Size = new Size(261, 22);
+			OptionsContextMenu_ScheduledSync.Size = new Size(301, 22);
 			OptionsContextMenu_ScheduledSync.Text = "Scheduled Sync...";
 			OptionsContextMenu_ScheduledSync.Click += OptionsContextMenu_ScheduleSync_Click;
 			// 
 			// OptionsContextMenu_SyncPrecompiledBinaries
 			// 
-			OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.AddRange(new ToolStripItem[] { disabledToolStripMenuItem, toolStripSeparator11, editorToolStripMenuItem, editorPhysXToolStripMenuItem });
 			OptionsContextMenu_SyncPrecompiledBinaries.Name = "OptionsContextMenu_SyncPrecompiledBinaries";
-			OptionsContextMenu_SyncPrecompiledBinaries.Size = new Size(261, 22);
+			OptionsContextMenu_SyncPrecompiledBinaries.Size = new Size(301, 22);
 			OptionsContextMenu_SyncPrecompiledBinaries.Text = "Sync Precompiled Binaries";
 			OptionsContextMenu_SyncPrecompiledBinaries.Click += OptionsContextMenu_SyncPrecompiledBinaries_Click;
+			// 
+			// OptionsContextMenu_SyncPrecompiledBinariesProjectOverride
+			// 
+			OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.AddRange(new ToolStripItem[] { disabledToolStripMenuItem, toolStripSeparator11, editorToolStripMenuItem, editorPhysXToolStripMenuItem });
+			OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Name = "OptionsContextMenu_SyncPrecompiledBinariesProjectOverride";
+			OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Size = new Size(301, 22);
+			OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Text = "Sync Precompiled Binaries Project Override";
+			OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Click += OptionsContextMenu_SyncPrecompiledBinariesProjectOverride_Click;
 			// 
 			// disabledToolStripMenuItem
 			// 
@@ -243,54 +254,54 @@ namespace UnrealGameSync
 			// OptionsContextMenu_ImportSnapshots
 			// 
 			OptionsContextMenu_ImportSnapshots.Name = "OptionsContextMenu_ImportSnapshots";
-			OptionsContextMenu_ImportSnapshots.Size = new Size(261, 22);
+			OptionsContextMenu_ImportSnapshots.Size = new Size(301, 22);
 			OptionsContextMenu_ImportSnapshots.Text = "Import Snapshots";
 			// 
 			// OptionsContextMenu_AutoResolveConflicts
 			// 
 			OptionsContextMenu_AutoResolveConflicts.Name = "OptionsContextMenu_AutoResolveConflicts";
-			OptionsContextMenu_AutoResolveConflicts.Size = new Size(261, 22);
+			OptionsContextMenu_AutoResolveConflicts.Size = new Size(301, 22);
 			OptionsContextMenu_AutoResolveConflicts.Text = "Auto-Resolve Conflicts";
 			OptionsContextMenu_AutoResolveConflicts.Click += OptionsContextMenu_AutoResolveConflicts_Click;
 			// 
 			// OptionsContextMenu_AlwaysClobberFiles
 			// 
 			OptionsContextMenu_AlwaysClobberFiles.Name = "OptionsContextMenu_AlwaysClobberFiles";
-			OptionsContextMenu_AlwaysClobberFiles.Size = new Size(261, 22);
+			OptionsContextMenu_AlwaysClobberFiles.Size = new Size(301, 22);
 			OptionsContextMenu_AlwaysClobberFiles.Text = "Always Clobber Files";
 			OptionsContextMenu_AlwaysClobberFiles.Click += OptionsContextMenu_AlwaysClobberFiles_Click;
 			// 
 			// OptionsContextMenu_AlwaysDeleteFiles
 			// 
 			OptionsContextMenu_AlwaysDeleteFiles.Name = "OptionsContextMenu_AlwaysDeleteFiles";
-			OptionsContextMenu_AlwaysDeleteFiles.Size = new Size(261, 22);
+			OptionsContextMenu_AlwaysDeleteFiles.Size = new Size(301, 22);
 			OptionsContextMenu_AlwaysDeleteFiles.Text = "Always Delete Files";
 			OptionsContextMenu_AlwaysDeleteFiles.Click += OptionsContextMenu_AlwaysDeleteFiles_Click;
 			// 
 			// OptionsContextMenu_SyncFilter
 			// 
 			OptionsContextMenu_SyncFilter.Name = "OptionsContextMenu_SyncFilter";
-			OptionsContextMenu_SyncFilter.Size = new Size(261, 22);
+			OptionsContextMenu_SyncFilter.Size = new Size(301, 22);
 			OptionsContextMenu_SyncFilter.Text = "Sync Filter...";
 			OptionsContextMenu_SyncFilter.Click += OptionsContextMenu_SyncFilter_Click;
 			// 
 			// OptionsContextMenu_Presets
 			// 
 			OptionsContextMenu_Presets.Name = "OptionsContextMenu_Presets";
-			OptionsContextMenu_Presets.Size = new Size(261, 22);
+			OptionsContextMenu_Presets.Size = new Size(301, 22);
 			OptionsContextMenu_Presets.Text = "Presets...";
 			OptionsContextMenu_Presets.Click += OptionsContextMenu_Presets_Click;
 			// 
 			// toolStripSeparator3
 			// 
 			toolStripSeparator3.Name = "toolStripSeparator3";
-			toolStripSeparator3.Size = new Size(258, 6);
+			toolStripSeparator3.Size = new Size(298, 6);
 			// 
 			// OptionsContextMenu_EditorBuildConfiguration
 			// 
 			OptionsContextMenu_EditorBuildConfiguration.DropDownItems.AddRange(new ToolStripItem[] { OptionsContextMenu_BuildConfig_Debug, OptionsContextMenu_BuildConfig_DebugGame, OptionsContextMenu_BuildConfig_Development });
 			OptionsContextMenu_EditorBuildConfiguration.Name = "OptionsContextMenu_EditorBuildConfiguration";
-			OptionsContextMenu_EditorBuildConfiguration.Size = new Size(261, 22);
+			OptionsContextMenu_EditorBuildConfiguration.Size = new Size(301, 22);
 			OptionsContextMenu_EditorBuildConfiguration.Text = "Editor Build Configuration";
 			// 
 			// OptionsContextMenu_BuildConfig_Debug
@@ -319,27 +330,27 @@ namespace UnrealGameSync
 			// OptionsContextMenu_CustomizeBuildSteps
 			// 
 			OptionsContextMenu_CustomizeBuildSteps.Name = "OptionsContextMenu_CustomizeBuildSteps";
-			OptionsContextMenu_CustomizeBuildSteps.Size = new Size(261, 22);
+			OptionsContextMenu_CustomizeBuildSteps.Size = new Size(301, 22);
 			OptionsContextMenu_CustomizeBuildSteps.Text = "Customize Commands...";
 			OptionsContextMenu_CustomizeBuildSteps.Click += OptionsContextMenu_EditBuildSteps_Click;
 			// 
 			// OptionsContextMenu_EditorArguments
 			// 
 			OptionsContextMenu_EditorArguments.Name = "OptionsContextMenu_EditorArguments";
-			OptionsContextMenu_EditorArguments.Size = new Size(261, 22);
+			OptionsContextMenu_EditorArguments.Size = new Size(301, 22);
 			OptionsContextMenu_EditorArguments.Text = "Editor Command Line Arguments...";
 			OptionsContextMenu_EditorArguments.Click += OptionsContextMenu_EditorArguments_Click;
 			// 
 			// toolStripSeparator5
 			// 
 			toolStripSeparator5.Name = "toolStripSeparator5";
-			toolStripSeparator5.Size = new Size(258, 6);
+			toolStripSeparator5.Size = new Size(298, 6);
 			// 
 			// tabLabelsToolStripMenuItem
 			// 
 			tabLabelsToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { OptionsContextMenu_TabNames_Stream, OptionsContextMenu_TabNames_WorkspaceName, OptionsContextMenu_TabNames_WorkspaceRoot, OptionsContextMenu_TabNames_ProjectFile });
 			tabLabelsToolStripMenuItem.Name = "tabLabelsToolStripMenuItem";
-			tabLabelsToolStripMenuItem.Size = new Size(261, 22);
+			tabLabelsToolStripMenuItem.Size = new Size(301, 22);
 			tabLabelsToolStripMenuItem.Text = "Tab Names";
 			// 
 			// OptionsContextMenu_TabNames_Stream
@@ -374,7 +385,7 @@ namespace UnrealGameSync
 			// 
 			showChangesToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { OptionsContextMenu_ShowChanges_ShowUnreviewed, OptionsContextMenu_ShowChanges_ShowAutomated });
 			showChangesToolStripMenuItem.Name = "showChangesToolStripMenuItem";
-			showChangesToolStripMenuItem.Size = new Size(261, 22);
+			showChangesToolStripMenuItem.Size = new Size(301, 22);
 			showChangesToolStripMenuItem.Text = "Show Changes";
 			// 
 			// OptionsContextMenu_ShowChanges_ShowUnreviewed
@@ -395,7 +406,7 @@ namespace UnrealGameSync
 			// 
 			OptionsContextMenu_TimeZone.DropDownItems.AddRange(new ToolStripItem[] { OptionsContextMenu_TimeZone_Local, OptionsContextMenu_TimeZone_PerforceServer });
 			OptionsContextMenu_TimeZone.Name = "OptionsContextMenu_TimeZone";
-			OptionsContextMenu_TimeZone.Size = new Size(261, 22);
+			OptionsContextMenu_TimeZone.Size = new Size(301, 22);
 			OptionsContextMenu_TimeZone.Text = "Time Zone";
 			// 
 			// OptionsContextMenu_TimeZone_Local
@@ -415,12 +426,12 @@ namespace UnrealGameSync
 			// toolStripSeparator6
 			// 
 			toolStripSeparator6.Name = "toolStripSeparator6";
-			toolStripSeparator6.Size = new Size(258, 6);
+			toolStripSeparator6.Size = new Size(298, 6);
 			// 
 			// OptionsContextMenu_Diagnostics
 			// 
 			OptionsContextMenu_Diagnostics.Name = "OptionsContextMenu_Diagnostics";
-			OptionsContextMenu_Diagnostics.Size = new Size(261, 22);
+			OptionsContextMenu_Diagnostics.Size = new Size(301, 22);
 			OptionsContextMenu_Diagnostics.Text = "Diagnostics...";
 			OptionsContextMenu_Diagnostics.Click += OptionsContextMenu_Diagnostics_Click;
 			// 
@@ -462,231 +473,231 @@ namespace UnrealGameSync
 			// 
 			BuildListContextMenu.Items.AddRange(new ToolStripItem[] { BuildListContextMenu_LaunchEditor, BuildListContextMenu_Sync, BuildListContextMenu_SyncContentOnly, BuildListContextMenu_SyncOnlyThisChange, BuildListContextMenu_Build, BuildListContextMenu_Rebuild, BuildListContextMenu_GenerateProjectFiles, BuildListContextMenu_Cancel, BuildListContextMenu_OpenVisualStudio, BuildListContextMenu_Bisect_Separator, BuildListContextMenu_Bisect_Pass, BuildListContextMenu_Bisect_Fail, BuildListContextMenu_Bisect_Include, BuildListContextMenu_Bisect_Exclude, toolStripSeparator4, BuildListContextMenu_MarkGood, BuildListContextMenu_MarkBad, BuildListContextMenu_WithdrawReview, BuildListContextMenu_LeaveComment, BuildListContextMenu_EditComment, BuildListContextMenu_StartInvestigating, BuildListContextMenu_FinishInvestigating, toolStripSeparator1, BuildListContextMenu_AddStar, BuildListContextMenu_RemoveStar, BuildListContextMenu_TimeZoneSeparator, BuildListContextMenu_ShowServerTimes, BuildListContextMenu_ShowLocalTimes, BuildListContextMenu_CustomTool_Start, BuildListContextMenu_CustomTool_End, BuildListContextMenu_ViewInSwarm, BuildListContextMenu_CopyChangelistNumber, BuildListContextMenu_OpenPreflight, BuildListContextMenu_MoreInfo });
 			BuildListContextMenu.Name = "BuildListContextMenu";
-			BuildListContextMenu.Size = new Size(199, 656);
+			BuildListContextMenu.Size = new Size(200, 656);
 			// 
 			// BuildListContextMenu_LaunchEditor
 			// 
 			BuildListContextMenu_LaunchEditor.Name = "BuildListContextMenu_LaunchEditor";
-			BuildListContextMenu_LaunchEditor.Size = new Size(198, 22);
+			BuildListContextMenu_LaunchEditor.Size = new Size(199, 22);
 			BuildListContextMenu_LaunchEditor.Text = "Launch editor";
 			BuildListContextMenu_LaunchEditor.Click += BuildListContextMenu_LaunchEditor_Click;
 			// 
 			// BuildListContextMenu_Sync
 			// 
 			BuildListContextMenu_Sync.Name = "BuildListContextMenu_Sync";
-			BuildListContextMenu_Sync.Size = new Size(198, 22);
+			BuildListContextMenu_Sync.Size = new Size(199, 22);
 			BuildListContextMenu_Sync.Text = "Sync";
 			BuildListContextMenu_Sync.Click += BuildListContextMenu_Sync_Click;
 			// 
 			// BuildListContextMenu_SyncContentOnly
 			// 
 			BuildListContextMenu_SyncContentOnly.Name = "BuildListContextMenu_SyncContentOnly";
-			BuildListContextMenu_SyncContentOnly.Size = new Size(198, 22);
+			BuildListContextMenu_SyncContentOnly.Size = new Size(199, 22);
 			BuildListContextMenu_SyncContentOnly.Text = "Sync (Just Content)";
 			BuildListContextMenu_SyncContentOnly.Click += BuildListContextMenu_SyncContentOnly_Click;
 			// 
 			// BuildListContextMenu_SyncOnlyThisChange
 			// 
 			BuildListContextMenu_SyncOnlyThisChange.Name = "BuildListContextMenu_SyncOnlyThisChange";
-			BuildListContextMenu_SyncOnlyThisChange.Size = new Size(198, 22);
+			BuildListContextMenu_SyncOnlyThisChange.Size = new Size(199, 22);
 			BuildListContextMenu_SyncOnlyThisChange.Text = "Sync (Just This Change)";
 			BuildListContextMenu_SyncOnlyThisChange.Click += BuildListContextMenu_SyncOnlyThisChange_Click;
 			// 
 			// BuildListContextMenu_Build
 			// 
 			BuildListContextMenu_Build.Name = "BuildListContextMenu_Build";
-			BuildListContextMenu_Build.Size = new Size(198, 22);
+			BuildListContextMenu_Build.Size = new Size(199, 22);
 			BuildListContextMenu_Build.Text = "Build";
 			BuildListContextMenu_Build.Click += BuildListContextMenu_Build_Click;
 			// 
 			// BuildListContextMenu_Rebuild
 			// 
 			BuildListContextMenu_Rebuild.Name = "BuildListContextMenu_Rebuild";
-			BuildListContextMenu_Rebuild.Size = new Size(198, 22);
+			BuildListContextMenu_Rebuild.Size = new Size(199, 22);
 			BuildListContextMenu_Rebuild.Text = "Rebuild";
 			BuildListContextMenu_Rebuild.Click += BuildListContextMenu_Rebuild_Click;
 			// 
 			// BuildListContextMenu_GenerateProjectFiles
 			// 
 			BuildListContextMenu_GenerateProjectFiles.Name = "BuildListContextMenu_GenerateProjectFiles";
-			BuildListContextMenu_GenerateProjectFiles.Size = new Size(198, 22);
+			BuildListContextMenu_GenerateProjectFiles.Size = new Size(199, 22);
 			BuildListContextMenu_GenerateProjectFiles.Text = "Generate project files";
 			BuildListContextMenu_GenerateProjectFiles.Click += BuildListContextMenu_GenerateProjectFiles_Click;
 			// 
 			// BuildListContextMenu_Cancel
 			// 
 			BuildListContextMenu_Cancel.Name = "BuildListContextMenu_Cancel";
-			BuildListContextMenu_Cancel.Size = new Size(198, 22);
+			BuildListContextMenu_Cancel.Size = new Size(199, 22);
 			BuildListContextMenu_Cancel.Text = "Cancel";
 			BuildListContextMenu_Cancel.Click += BuildListContextMenu_CancelSync_Click;
 			// 
 			// BuildListContextMenu_OpenVisualStudio
 			// 
 			BuildListContextMenu_OpenVisualStudio.Name = "BuildListContextMenu_OpenVisualStudio";
-			BuildListContextMenu_OpenVisualStudio.Size = new Size(198, 22);
+			BuildListContextMenu_OpenVisualStudio.Size = new Size(199, 22);
 			BuildListContextMenu_OpenVisualStudio.Text = "Open in Visual Studio...";
 			BuildListContextMenu_OpenVisualStudio.Click += BuildListContextMenu_OpenVisualStudio_Click;
 			// 
 			// BuildListContextMenu_Bisect_Separator
 			// 
 			BuildListContextMenu_Bisect_Separator.Name = "BuildListContextMenu_Bisect_Separator";
-			BuildListContextMenu_Bisect_Separator.Size = new Size(195, 6);
+			BuildListContextMenu_Bisect_Separator.Size = new Size(196, 6);
 			// 
 			// BuildListContextMenu_Bisect_Pass
 			// 
 			BuildListContextMenu_Bisect_Pass.Name = "BuildListContextMenu_Bisect_Pass";
-			BuildListContextMenu_Bisect_Pass.Size = new Size(198, 22);
+			BuildListContextMenu_Bisect_Pass.Size = new Size(199, 22);
 			BuildListContextMenu_Bisect_Pass.Text = "Bisect: Pass";
 			BuildListContextMenu_Bisect_Pass.Click += BuildListContextMenu_Bisect_Pass_Click;
 			// 
 			// BuildListContextMenu_Bisect_Fail
 			// 
 			BuildListContextMenu_Bisect_Fail.Name = "BuildListContextMenu_Bisect_Fail";
-			BuildListContextMenu_Bisect_Fail.Size = new Size(198, 22);
+			BuildListContextMenu_Bisect_Fail.Size = new Size(199, 22);
 			BuildListContextMenu_Bisect_Fail.Text = "Bisect: Fail";
 			BuildListContextMenu_Bisect_Fail.Click += BuildListContextMenu_Bisect_Fail_Click;
 			// 
 			// BuildListContextMenu_Bisect_Include
 			// 
 			BuildListContextMenu_Bisect_Include.Name = "BuildListContextMenu_Bisect_Include";
-			BuildListContextMenu_Bisect_Include.Size = new Size(198, 22);
+			BuildListContextMenu_Bisect_Include.Size = new Size(199, 22);
 			BuildListContextMenu_Bisect_Include.Text = "Bisect: Include";
 			BuildListContextMenu_Bisect_Include.Click += BuildListContextMenu_Bisect_Include_Click;
 			// 
 			// BuildListContextMenu_Bisect_Exclude
 			// 
 			BuildListContextMenu_Bisect_Exclude.Name = "BuildListContextMenu_Bisect_Exclude";
-			BuildListContextMenu_Bisect_Exclude.Size = new Size(198, 22);
+			BuildListContextMenu_Bisect_Exclude.Size = new Size(199, 22);
 			BuildListContextMenu_Bisect_Exclude.Text = "Bisect: Exclude";
 			BuildListContextMenu_Bisect_Exclude.Click += BuildListContextMenu_Bisect_Exclude_Click;
 			// 
 			// toolStripSeparator4
 			// 
 			toolStripSeparator4.Name = "toolStripSeparator4";
-			toolStripSeparator4.Size = new Size(195, 6);
+			toolStripSeparator4.Size = new Size(196, 6);
 			// 
 			// BuildListContextMenu_MarkGood
 			// 
 			BuildListContextMenu_MarkGood.Name = "BuildListContextMenu_MarkGood";
-			BuildListContextMenu_MarkGood.Size = new Size(198, 22);
+			BuildListContextMenu_MarkGood.Size = new Size(199, 22);
 			BuildListContextMenu_MarkGood.Text = "Mark as good";
 			BuildListContextMenu_MarkGood.Click += BuildListContextMenu_MarkGood_Click;
 			// 
 			// BuildListContextMenu_MarkBad
 			// 
 			BuildListContextMenu_MarkBad.Name = "BuildListContextMenu_MarkBad";
-			BuildListContextMenu_MarkBad.Size = new Size(198, 22);
+			BuildListContextMenu_MarkBad.Size = new Size(199, 22);
 			BuildListContextMenu_MarkBad.Text = "Mark as bad";
 			BuildListContextMenu_MarkBad.Click += BuildListContextMenu_MarkBad_Click;
 			// 
 			// BuildListContextMenu_WithdrawReview
 			// 
 			BuildListContextMenu_WithdrawReview.Name = "BuildListContextMenu_WithdrawReview";
-			BuildListContextMenu_WithdrawReview.Size = new Size(198, 22);
+			BuildListContextMenu_WithdrawReview.Size = new Size(199, 22);
 			BuildListContextMenu_WithdrawReview.Text = "Withdraw review";
 			BuildListContextMenu_WithdrawReview.Click += BuildListContextMenu_WithdrawReview_Click;
 			// 
 			// BuildListContextMenu_LeaveComment
 			// 
 			BuildListContextMenu_LeaveComment.Name = "BuildListContextMenu_LeaveComment";
-			BuildListContextMenu_LeaveComment.Size = new Size(198, 22);
+			BuildListContextMenu_LeaveComment.Size = new Size(199, 22);
 			BuildListContextMenu_LeaveComment.Text = "Leave comment...";
 			BuildListContextMenu_LeaveComment.Click += BuildListContextMenu_LeaveOrEditComment_Click;
 			// 
 			// BuildListContextMenu_EditComment
 			// 
 			BuildListContextMenu_EditComment.Name = "BuildListContextMenu_EditComment";
-			BuildListContextMenu_EditComment.Size = new Size(198, 22);
+			BuildListContextMenu_EditComment.Size = new Size(199, 22);
 			BuildListContextMenu_EditComment.Text = "Edit comment...";
 			BuildListContextMenu_EditComment.Click += BuildListContextMenu_LeaveOrEditComment_Click;
 			// 
 			// BuildListContextMenu_StartInvestigating
 			// 
 			BuildListContextMenu_StartInvestigating.Name = "BuildListContextMenu_StartInvestigating";
-			BuildListContextMenu_StartInvestigating.Size = new Size(198, 22);
+			BuildListContextMenu_StartInvestigating.Size = new Size(199, 22);
 			BuildListContextMenu_StartInvestigating.Text = "Start investigating";
 			BuildListContextMenu_StartInvestigating.Click += BuildListContextMenu_StartInvestigating_Click;
 			// 
 			// BuildListContextMenu_FinishInvestigating
 			// 
 			BuildListContextMenu_FinishInvestigating.Name = "BuildListContextMenu_FinishInvestigating";
-			BuildListContextMenu_FinishInvestigating.Size = new Size(198, 22);
+			BuildListContextMenu_FinishInvestigating.Size = new Size(199, 22);
 			BuildListContextMenu_FinishInvestigating.Text = "Finish investigating";
 			BuildListContextMenu_FinishInvestigating.Click += BuildListContextMenu_FinishInvestigating_Click;
 			// 
 			// toolStripSeparator1
 			// 
 			toolStripSeparator1.Name = "toolStripSeparator1";
-			toolStripSeparator1.Size = new Size(195, 6);
+			toolStripSeparator1.Size = new Size(196, 6);
 			// 
 			// BuildListContextMenu_AddStar
 			// 
 			BuildListContextMenu_AddStar.Name = "BuildListContextMenu_AddStar";
-			BuildListContextMenu_AddStar.Size = new Size(198, 22);
+			BuildListContextMenu_AddStar.Size = new Size(199, 22);
 			BuildListContextMenu_AddStar.Text = "Add Star";
 			BuildListContextMenu_AddStar.Click += BuildListContextMenu_AddStar_Click;
 			// 
 			// BuildListContextMenu_RemoveStar
 			// 
 			BuildListContextMenu_RemoveStar.Name = "BuildListContextMenu_RemoveStar";
-			BuildListContextMenu_RemoveStar.Size = new Size(198, 22);
+			BuildListContextMenu_RemoveStar.Size = new Size(199, 22);
 			BuildListContextMenu_RemoveStar.Text = "Remove Star";
 			BuildListContextMenu_RemoveStar.Click += BuildListContextMenu_RemoveStar_Click;
 			// 
 			// BuildListContextMenu_TimeZoneSeparator
 			// 
 			BuildListContextMenu_TimeZoneSeparator.Name = "BuildListContextMenu_TimeZoneSeparator";
-			BuildListContextMenu_TimeZoneSeparator.Size = new Size(195, 6);
+			BuildListContextMenu_TimeZoneSeparator.Size = new Size(196, 6);
 			// 
 			// BuildListContextMenu_ShowServerTimes
 			// 
 			BuildListContextMenu_ShowServerTimes.Name = "BuildListContextMenu_ShowServerTimes";
-			BuildListContextMenu_ShowServerTimes.Size = new Size(198, 22);
+			BuildListContextMenu_ShowServerTimes.Size = new Size(199, 22);
 			BuildListContextMenu_ShowServerTimes.Text = "Show server times";
 			BuildListContextMenu_ShowServerTimes.Click += BuildListContextMenu_ShowServerTimes_Click;
 			// 
 			// BuildListContextMenu_ShowLocalTimes
 			// 
 			BuildListContextMenu_ShowLocalTimes.Name = "BuildListContextMenu_ShowLocalTimes";
-			BuildListContextMenu_ShowLocalTimes.Size = new Size(198, 22);
+			BuildListContextMenu_ShowLocalTimes.Size = new Size(199, 22);
 			BuildListContextMenu_ShowLocalTimes.Text = "Show local times";
 			BuildListContextMenu_ShowLocalTimes.Click += BuildListContextMenu_ShowLocalTimes_Click;
 			// 
 			// BuildListContextMenu_CustomTool_Start
 			// 
 			BuildListContextMenu_CustomTool_Start.Name = "BuildListContextMenu_CustomTool_Start";
-			BuildListContextMenu_CustomTool_Start.Size = new Size(195, 6);
+			BuildListContextMenu_CustomTool_Start.Size = new Size(196, 6);
 			// 
 			// BuildListContextMenu_CustomTool_End
 			// 
 			BuildListContextMenu_CustomTool_End.Name = "BuildListContextMenu_CustomTool_End";
-			BuildListContextMenu_CustomTool_End.Size = new Size(195, 6);
+			BuildListContextMenu_CustomTool_End.Size = new Size(196, 6);
 			// 
 			// BuildListContextMenu_ViewInSwarm
 			// 
 			BuildListContextMenu_ViewInSwarm.Name = "BuildListContextMenu_ViewInSwarm";
-			BuildListContextMenu_ViewInSwarm.Size = new Size(198, 22);
+			BuildListContextMenu_ViewInSwarm.Size = new Size(199, 22);
 			BuildListContextMenu_ViewInSwarm.Text = "View in Swarm...";
 			BuildListContextMenu_ViewInSwarm.Click += BuildListContextMenu_ViewInSwarm_Click;
 			// 
 			// BuildListContextMenu_CopyChangelistNumber
 			// 
 			BuildListContextMenu_CopyChangelistNumber.Name = "BuildListContextMenu_CopyChangelistNumber";
-			BuildListContextMenu_CopyChangelistNumber.Size = new Size(198, 22);
+			BuildListContextMenu_CopyChangelistNumber.Size = new Size(199, 22);
 			BuildListContextMenu_CopyChangelistNumber.Text = "Copy Changelist";
 			BuildListContextMenu_CopyChangelistNumber.Click += BuildListContextMenu_CopyChangelistNumber_Click;
 			// 
 			// BuildListContextMenu_OpenPreflight
 			// 
 			BuildListContextMenu_OpenPreflight.Name = "BuildListContextMenu_OpenPreflight";
-			BuildListContextMenu_OpenPreflight.Size = new Size(198, 22);
+			BuildListContextMenu_OpenPreflight.Size = new Size(199, 22);
 			BuildListContextMenu_OpenPreflight.Text = "Open Preflight";
 			BuildListContextMenu_OpenPreflight.Click += BuildListContextMenu_OpenPreflight_Click;
 			// 
 			// BuildListContextMenu_MoreInfo
 			// 
 			BuildListContextMenu_MoreInfo.Name = "BuildListContextMenu_MoreInfo";
-			BuildListContextMenu_MoreInfo.Size = new Size(198, 22);
+			BuildListContextMenu_MoreInfo.Size = new Size(199, 22);
 			BuildListContextMenu_MoreInfo.Text = "More Info...";
 			BuildListContextMenu_MoreInfo.Click += BuildListContextMenu_MoreInfo_Click;
 			// 
@@ -710,7 +721,7 @@ namespace UnrealGameSync
 			flowLayoutPanel1.Controls.Add(BuildAfterSyncCheckBox);
 			flowLayoutPanel1.Controls.Add(RunAfterSyncCheckBox);
 			flowLayoutPanel1.Controls.Add(OpenSolutionAfterSyncCheckBox);
-			flowLayoutPanel1.Location = new Point(464, 17);
+			flowLayoutPanel1.Location = new Point(454, 17);
 			flowLayoutPanel1.Margin = new Padding(0, 4, 0, 3);
 			flowLayoutPanel1.Name = "flowLayoutPanel1";
 			flowLayoutPanel1.Size = new Size(435, 19);
@@ -746,13 +757,14 @@ namespace UnrealGameSync
 			tableLayoutPanel3.AutoSize = true;
 			tableLayoutPanel3.AutoSizeMode = AutoSizeMode.GrowAndShrink;
 			tableLayoutPanel3.BackColor = SystemColors.Control;
-			tableLayoutPanel3.ColumnCount = 3;
+			tableLayoutPanel3.ColumnCount = 4;
 			tableLayoutPanel3.ColumnStyles.Add(new ColumnStyle());
 			tableLayoutPanel3.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 			tableLayoutPanel3.ColumnStyles.Add(new ColumnStyle());
+			tableLayoutPanel3.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 20F));
+			tableLayoutPanel3.Controls.Add(FilterButton, 0, 0);
 			tableLayoutPanel3.Controls.Add(flowLayoutPanel1, 1, 0);
 			tableLayoutPanel3.Controls.Add(OptionsButton, 2, 0);
-			tableLayoutPanel3.Controls.Add(FilterButton, 0, 0);
 			tableLayoutPanel3.Dock = DockStyle.Fill;
 			tableLayoutPanel3.Location = new Point(0, 713);
 			tableLayoutPanel3.Margin = new Padding(0);
@@ -762,21 +774,6 @@ namespace UnrealGameSync
 			tableLayoutPanel3.RowStyles.Add(new RowStyle());
 			tableLayoutPanel3.Size = new Size(1363, 39);
 			tableLayoutPanel3.TabIndex = 11;
-			// 
-			// OptionsButton
-			// 
-			OptionsButton.Anchor = AnchorStyles.Right;
-			OptionsButton.Image = Properties.Resources.DropList;
-			OptionsButton.ImageAlign = ContentAlignment.MiddleRight;
-			OptionsButton.Location = new Point(1243, 13);
-			OptionsButton.Margin = new Padding(0);
-			OptionsButton.Name = "OptionsButton";
-			OptionsButton.Size = new Size(120, 26);
-			OptionsButton.TabIndex = 7;
-			OptionsButton.Tag = "dropdown";
-			OptionsButton.Text = "Options  ";
-			OptionsButton.UseVisualStyleBackColor = true;
-			OptionsButton.Click += OptionsButton_Click;
 			// 
 			// FilterButton
 			// 
@@ -792,6 +789,45 @@ namespace UnrealGameSync
 			FilterButton.Text = "Filter  ";
 			FilterButton.UseVisualStyleBackColor = true;
 			FilterButton.Click += FilterButton_Click;
+			// 
+			// OptionsButton
+			// 
+			OptionsButton.Anchor = AnchorStyles.Right;
+			OptionsButton.Image = Properties.Resources.DropList;
+			OptionsButton.ImageAlign = ContentAlignment.MiddleRight;
+			OptionsButton.Location = new Point(1223, 13);
+			OptionsButton.Margin = new Padding(0);
+			OptionsButton.Name = "OptionsButton";
+			OptionsButton.Size = new Size(120, 26);
+			OptionsButton.TabIndex = 7;
+			OptionsButton.Tag = "dropdown";
+			OptionsButton.Text = "Options  ";
+			OptionsButton.UseVisualStyleBackColor = true;
+			OptionsButton.Click += OptionsButton_Click;
+			// 
+			// PCBLabel
+			// 
+			PCBLabel.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+			PCBLabel.AutoSize = true;
+			PCBLabel.ImageAlign = ContentAlignment.MiddleRight;
+			PCBLabel.Location = new Point(1325, 0);
+			PCBLabel.Name = "PCBLabel";
+			PCBLabel.Size = new Size(29, 15);
+			PCBLabel.TabIndex = 10;
+			PCBLabel.Text = "PCB";
+			PCBLabel.TextAlign = ContentAlignment.MiddleRight;
+			// 
+			// BuildListFooterLayoutPanel
+			// 
+			BuildListFooterLayoutPanel.AutoSize = true;
+			BuildListFooterLayoutPanel.Controls.Add(PCBLabel);
+			BuildListFooterLayoutPanel.Dock = DockStyle.Fill;
+			BuildListFooterLayoutPanel.FlowDirection = FlowDirection.RightToLeft;
+			BuildListFooterLayoutPanel.Location = new Point(3, 423);
+			BuildListFooterLayoutPanel.Name = "BuildListFooterLayoutPanel";
+			BuildListFooterLayoutPanel.Size = new Size(1357, 18);
+			BuildListFooterLayoutPanel.TabIndex = 2;
+			BuildListFooterLayoutPanel.WrapContents = false;
 			// 
 			// tableLayoutPanel2
 			// 
@@ -839,12 +875,14 @@ namespace UnrealGameSync
 			StatusLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 			StatusLayoutPanel.Controls.Add(StatusPanel, 0, 0);
 			StatusLayoutPanel.Controls.Add(BuildList, 0, 1);
+			StatusLayoutPanel.Controls.Add(BuildListFooterLayoutPanel, 0, 2);
 			StatusLayoutPanel.Dock = DockStyle.Fill;
 			StatusLayoutPanel.Location = new Point(0, 0);
 			StatusLayoutPanel.Name = "StatusLayoutPanel";
 			StatusLayoutPanel.RowCount = 2;
 			StatusLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 148F));
 			StatusLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+			StatusLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 24F));
 			StatusLayoutPanel.Size = new Size(1363, 444);
 			StatusLayoutPanel.TabIndex = 1;
 			// 
@@ -869,7 +907,7 @@ namespace UnrealGameSync
 			BuildList.Margin = new Padding(0);
 			BuildList.Name = "BuildList";
 			BuildList.OwnerDraw = true;
-			BuildList.Size = new Size(1363, 296);
+			BuildList.Size = new Size(1363, 272);
 			BuildList.TabIndex = 0;
 			BuildList.UseCompatibleStateImageBehavior = false;
 			BuildList.View = View.Details;
@@ -967,24 +1005,24 @@ namespace UnrealGameSync
 				MoreToolsContextMenu_CleanWorkspace
 			});
 			MoreToolsContextMenu.Name = "MoreActionsContextMenu";
-			MoreToolsContextMenu.Size = new Size(202, 54);
+			MoreToolsContextMenu.Size = new Size(203, 54);
 			// 
 			// MoreActionsContextMenu_CustomToolSeparator
 			// 
 			MoreActionsContextMenu_CustomToolSeparator.Name = "MoreActionsContextMenu_CustomToolSeparator";
-			MoreActionsContextMenu_CustomToolSeparator.Size = new Size(198, 6);
+			MoreActionsContextMenu_CustomToolSeparator.Size = new Size(199, 6);
 			// 
 			// MoreToolsContextMenu_UpdateTools
 			// 
 			MoreToolsContextMenu_UpdateTools.Name = "MoreToolsContextMenu_UpdateTools";
-			MoreToolsContextMenu_UpdateTools.Size = new Size(201, 22);
+			MoreToolsContextMenu_UpdateTools.Size = new Size(202, 22);
 			MoreToolsContextMenu_UpdateTools.Text = "Check for Tools Updates";
 			MoreToolsContextMenu_UpdateTools.Click += MoreToolsContextMenu_UpdateTools_Click;
 			// 
 			// MoreToolsContextMenu_CleanWorkspace
 			// 
 			MoreToolsContextMenu_CleanWorkspace.Name = "MoreToolsContextMenu_CleanWorkspace";
-			MoreToolsContextMenu_CleanWorkspace.Size = new Size(201, 22);
+			MoreToolsContextMenu_CleanWorkspace.Size = new Size(202, 22);
 			MoreToolsContextMenu_CleanWorkspace.Text = "Clean Workspace...";
 			MoreToolsContextMenu_CleanWorkspace.Click += MoreToolsContextMenu_CleanWorkspace_Click;
 			// 
@@ -1077,7 +1115,7 @@ namespace UnrealGameSync
 			// 
 			FilterContextMenu.Items.AddRange(new ToolStripItem[] { FilterContextMenu_Default, FilterContextMenu_BeforeBadgeSeparator, FilterContextMenu_Type, FilterContextMenu_Badges, FilterContextMenu_Robomerge, FilterContextMenu_Author, FilterContextMenu_AfterBadgeSeparator, FilterContextMenu_ShowBuildMachineChanges });
 			FilterContextMenu.Name = "FilterContextMenu";
-			FilterContextMenu.Size = new Size(232, 170);
+			FilterContextMenu.Size = new Size(232, 148);
 			// 
 			// FilterContextMenu_Default
 			// 
@@ -1267,6 +1305,8 @@ namespace UnrealGameSync
 			flowLayoutPanel1.PerformLayout();
 			tableLayoutPanel3.ResumeLayout(false);
 			tableLayoutPanel3.PerformLayout();
+			BuildListFooterLayoutPanel.ResumeLayout(false);
+			BuildListFooterLayoutPanel.PerformLayout();
 			tableLayoutPanel2.ResumeLayout(false);
 			tableLayoutPanel2.PerformLayout();
 			Splitter.Panel1.ResumeLayout(false);
@@ -1274,6 +1314,7 @@ namespace UnrealGameSync
 			((System.ComponentModel.ISupportInitialize)Splitter).EndInit();
 			Splitter.ResumeLayout(false);
 			StatusLayoutPanel.ResumeLayout(false);
+			StatusLayoutPanel.PerformLayout();
 			panel1.ResumeLayout(false);
 			MoreToolsContextMenu.ResumeLayout(false);
 			SyncContextMenu.ResumeLayout(false);
@@ -1420,6 +1461,7 @@ namespace UnrealGameSync
 		private System.Windows.Forms.ToolStripMenuItem BuildHealthContextMenu_Browse;
 		private System.Windows.Forms.ToolStripSeparator BuildHealthContextMenu_MinSeparator;
 		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_SyncPrecompiledBinaries;
+		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_SyncPrecompiledBinariesProjectOverride;
 		private System.Windows.Forms.ToolStripMenuItem disabledToolStripMenuItem;
 		private System.Windows.Forms.ToolStripSeparator toolStripSeparator11;
 		private System.Windows.Forms.ToolStripMenuItem editorToolStripMenuItem;
@@ -1432,5 +1474,7 @@ namespace UnrealGameSync
 		private System.Windows.Forms.ToolStripMenuItem BuildListContextMenu_OpenPreflight;
 		private UnrealGameSync.Controls.ReadOnlyCheckbox GenerateAfterSyncCheckBox;
 		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_ImportSnapshots;
+		private Label PCBLabel;
+		private System.Windows.Forms.FlowLayoutPanel BuildListFooterLayoutPanel;
 	}
 }

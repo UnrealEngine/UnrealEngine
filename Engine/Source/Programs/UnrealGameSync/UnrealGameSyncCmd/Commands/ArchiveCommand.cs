@@ -5,9 +5,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.Core;
 
 using Microsoft.Extensions.Logging;
+
+using EpicGames.Core;
+
 using UnrealGameSync;
 
 namespace UnrealGameSyncCmd.Commands

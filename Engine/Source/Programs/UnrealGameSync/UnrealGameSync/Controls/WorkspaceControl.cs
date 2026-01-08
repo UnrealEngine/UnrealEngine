@@ -437,9 +437,9 @@ namespace UnrealGameSync
 			components!.Add(_updateTimer);
 
 			UpdateCheckedBuildConfig();
-
+			
 			UpdateSyncActionCheckboxes();
-
+			
 			// Set the project logo on the status panel and notification window
 			_notificationWindow = new NotificationWindow(Properties.Resources.DefaultNotificationLogo);
 			if (ProjectInfo.LocalFileName.HasExtension(".uproject") || ProjectInfo.LocalFileName.HasExtension(".uefnproject"))
@@ -553,6 +553,8 @@ namespace UnrealGameSync
 			FilterContextMenu_Author_Name.TextBox.GotFocus += new System.EventHandler(FilterContextMenu_Author_Name_GotFocus);
 			FilterContextMenu_Author_Name.TextBox.LostFocus += new System.EventHandler(FilterContextMenu_Author_Name_LostFocus);
 			FilterContextMenu_Author_Name.TextBox.TextChanged += new System.EventHandler(FilterContextMenu_Author_Name_Changed);
+
+			UpdateSelectedArchivesLabel();
 		}
 
 		public void IssueMonitor_OnIssuesChangedAsync()
@@ -1139,7 +1141,7 @@ namespace UnrealGameSync
 				context.BaseContentPaths = GetBaseContentPaths();
 			}
 
-			if (options.HasFlag(WorkspaceUpdateOptions.SyncArchives) && !ProjectInfo.IsUEFNProject)
+			if (options.HasFlag(WorkspaceUpdateOptions.SyncArchives) && !ProjectInfo.IsUEFNProject && !_projectSettings.ArchivesDeactivated)
 			{
 				IReadOnlyList<IArchiveChannel> archives = GetArchiveChannels();
 				foreach (IArchiveChannel archive in archives)
@@ -1148,6 +1150,14 @@ namespace UnrealGameSync
 				}
 
 				List<IArchiveChannel> selectedArchiveChannels = GetSelectedArchiveChannels(archives);
+
+				// check if there is any project override and take precedence on the global archive
+				List<IArchiveChannel> selectedProjectOverrideArchiveChannels = GetSelectedProjectOverrideArchiveChannels(archives);
+				if (selectedProjectOverrideArchiveChannels.Any())
+				{
+					selectedArchiveChannels = selectedProjectOverrideArchiveChannels;
+				}
+
 				foreach (IArchiveChannel archiveChannel in selectedArchiveChannels)
 				{
 					IArchive? archivePath = GetArchiveForChangeNumber(archiveChannel, changeNumber, skipKnownChangeLists);
@@ -2441,12 +2451,24 @@ namespace UnrealGameSync
 			}
 
 			// We do not support pcb's when a UEFN project is selected, so we can sync any changelist
-			if (ProjectInfo.IsUEFNProject)
+			// if the PCBS are deactivated for this project we can sync any changelist
+			if (ProjectInfo.IsUEFNProject || _projectSettings.ArchivesDeactivated)
 			{
 				return true;
 			}
 
-			List<IArchiveChannel> selectedArchives = GetSelectedArchiveChannels(GetArchiveChannels());
+			// get the list of available archive channels
+			IReadOnlyList<IArchiveChannel> archiveChannels = GetArchiveChannels();
+
+			List<IArchiveChannel> selectedArchives = GetSelectedArchiveChannels(archiveChannels);
+
+			// check if there is a project override, it takes precedence on the global selected archive
+			List<IArchiveChannel> selectedProjectOverrideArchives = GetSelectedProjectOverrideArchiveChannels(archiveChannels);
+			if (selectedProjectOverrideArchives.Any())
+			{
+				selectedArchives = selectedProjectOverrideArchives;
+			}
+
 			bool returnValue = selectedArchives.Count == 0 || selectedArchives.All(x => GetArchiveForChangeNumber(x, changeNumber, skipKnownChangeLists) != null);
 
 			// If we can sync this change and we're using archives, let's double check for any required badges
@@ -5168,12 +5190,12 @@ namespace UnrealGameSync
 			return null;
 		}
 
-		private List<IArchiveChannel> GetSelectedArchiveChannels(IReadOnlyList<IArchiveChannel> archives)
+		private static List<IArchiveChannel> GetSelectedArchiveChannels(IReadOnlyList<IArchiveChannel> archives, IReadOnlyList<ArchiveSettings> archiveSettingsList)
 		{
 			Dictionary<string, KeyValuePair<IArchiveChannel, int>> archiveTypeToSelection = new Dictionary<string, KeyValuePair<IArchiveChannel, int>>();
 			foreach (IArchiveChannel archive in archives)
 			{
-				ArchiveSettings? archiveSettings = _settings.Archives.FirstOrDefault(x => x.Type == archive.Type);
+				ArchiveSettings? archiveSettings = archiveSettingsList.FirstOrDefault(x => x.Type == archive.Type);
 				if (archiveSettings != null && archiveSettings.Enabled)
 				{
 					int preference = archiveSettings.Order.IndexOf(archive.Name);
@@ -5192,6 +5214,16 @@ namespace UnrealGameSync
 			return archiveTypeToSelection.Select(x => x.Value.Key).ToList();
 		}
 
+		private List<IArchiveChannel> GetSelectedArchiveChannels(IReadOnlyList<IArchiveChannel> archives)
+		{
+			return GetSelectedArchiveChannels(archives, _settings.Archives);
+		}
+
+		private List<IArchiveChannel> GetSelectedProjectOverrideArchiveChannels(IReadOnlyList<IArchiveChannel> archives)
+		{
+			return GetSelectedArchiveChannels(archives, _projectSettings.Archives);
+		}
+
 		private void ClearSelectedArchives()
 		{
 			foreach (ArchiveSettings archiveSettings in _settings.Archives)
@@ -5203,6 +5235,31 @@ namespace UnrealGameSync
 			UpdateSelectedArchives();
 		}
 
+		private void ClearSelectedProjectOverrideArchives()
+		{
+			foreach (ArchiveSettings archiveSettings in _projectSettings.Archives)
+			{
+				archiveSettings.Enabled = false;
+			}
+
+			_projectSettings.ArchivesDeactivated = false;
+			_projectSettings.Save(_logger);
+
+			UpdateSelectedArchives();
+		}
+
+		private void DeactivateSelectedProjectOverrideArchives()
+		{
+			foreach (ArchiveSettings archiveSettings in _projectSettings.Archives)
+			{
+				archiveSettings.Enabled = false;
+			}
+
+			_projectSettings.ArchivesDeactivated = !_projectSettings.ArchivesDeactivated;
+			_projectSettings.Save(_logger);
+
+			UpdateSelectedArchives();
+		}
 		private void SetSelectedArchive(IArchiveChannel archive, bool selected)
 		{
 			ArchiveSettings? archiveSettings = _settings.Archives.FirstOrDefault(x => x.Type == archive.Type);
@@ -5226,12 +5283,71 @@ namespace UnrealGameSync
 			UpdateSelectedArchives();
 		}
 
+		private void SetSelectedArchiveProjectOverride(IArchiveChannel archive, bool selected)
+		{
+			ArchiveSettings? archiveSettings = _projectSettings.Archives.FirstOrDefault(x => x.Type == archive.Type);
+			if (archiveSettings == null)
+			{
+				archiveSettings = new ArchiveSettings(selected, archive.Type, new string[] { archive.Name });
+				_projectSettings.Archives.Add(archiveSettings);
+			}
+			else if (selected)
+			{
+				archiveSettings.Enabled = true;
+				archiveSettings.Order.Remove(archive.Name);
+				archiveSettings.Order.Insert(0, archive.Name);
+			}
+			else
+			{
+				archiveSettings.Enabled = false;
+			}
+
+			_projectSettings.ArchivesDeactivated = false;
+			_projectSettings.Save(_logger);
+
+			UpdateSelectedArchives();
+		}
+
 		private void UpdateSelectedArchives()
 		{
 			UpdateBuildSteps();
 			UpdateSyncActionCheckboxes();
-
+			UpdateSelectedArchivesLabel();
 			BuildList.Invalidate();
+		}
+
+		private void UpdateSelectedArchivesLabel()
+		{
+			if (ProjectInfo.IsUEFNProject)
+			{
+				PCBLabel.Enabled = false;
+				PCBLabel.Text = "PCB: Unavailable (uefn)";
+				return;
+			}
+
+			string text = "PCB: None";
+
+			foreach (ArchiveSettings archiveSettings in _settings.Archives.Where(archiveSettings => archiveSettings.Enabled))
+			{
+				text = $"PCB: {archiveSettings.Order.FirstOrDefault(archiveSettings.Type)}";
+				break;
+			}
+
+			if (_projectSettings.ArchivesDeactivated)
+			{
+				text = "PCB: Deactivated (project)";
+			}
+			else
+			{
+				foreach (ArchiveSettings archiveSettings in _projectSettings.Archives.Where(archiveSettings => archiveSettings.Enabled))
+				{
+					text = $"PCB: {archiveSettings.Order.FirstOrDefault(archiveSettings.Type)} (project)";
+					break;
+				}
+			}
+
+			PCBLabel.Enabled = true;
+			PCBLabel.Text = text;
 		}
 
 		private void OptionsButton_Click(object sender, EventArgs e)
@@ -5241,12 +5357,17 @@ namespace UnrealGameSync
 			OptionsContextMenu_AlwaysDeleteFiles.Checked = _settings.Global.AlwaysDeleteFiles;
 
 			OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Clear();
+			OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Clear();
 
 			if (ProjectInfo.IsUEFNProject)
 			{
 				OptionsContextMenu_SyncPrecompiledBinaries.Enabled = false;
 				OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = "Precompiled binaries are not available for UEFN projects";
 				OptionsContextMenu_SyncPrecompiledBinaries.Checked = false;
+
+				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Enabled = false;
+				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = "Precompiled binaries are not available for UEFN projects";
+				OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Checked = false;
 			}
 			else
 			{
@@ -5256,33 +5377,75 @@ namespace UnrealGameSync
 					OptionsContextMenu_SyncPrecompiledBinaries.Enabled = false;
 					OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = String.Format("Precompiled binaries are not available for {0}", SelectedProjectIdentifier);
 					OptionsContextMenu_SyncPrecompiledBinaries.Checked = false;
+
+					OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Enabled = false;
+					OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = String.Format("Precompiled binaries are not available for {0}", SelectedProjectIdentifier);
+					OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Checked = false;
 				}
 				else
 				{
-					List<IArchiveChannel> selectedArchives = GetSelectedArchiveChannels(channels);
-
-					OptionsContextMenu_SyncPrecompiledBinaries.Enabled = true;
-					OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = null;
-					OptionsContextMenu_SyncPrecompiledBinaries.Checked = selectedArchives.Count > 0;
-
-					if (channels.Count > 1 || channels[0].Type != IArchiveChannel.EditorArchiveType)
+					// setup global archives channels
 					{
-						ToolStripMenuItem disableItem = new ToolStripMenuItem("Disable (compile locally)");
-						disableItem.Checked = (selectedArchives.Count == 0);
-						disableItem.Click += (sender, args) => ClearSelectedArchives();
-						OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(disableItem);
+						List<IArchiveChannel> selectedArchives = GetSelectedArchiveChannels(channels);
 
-						ToolStripSeparator separator = new ToolStripSeparator();
-						OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(separator);
+						OptionsContextMenu_SyncPrecompiledBinaries.Enabled = true;
+						OptionsContextMenu_SyncPrecompiledBinaries.ToolTipText = null;
+						OptionsContextMenu_SyncPrecompiledBinaries.Checked = selectedArchives.Count > 0;
 
-						foreach (IArchiveChannel channel in channels)
+						if (channels.Count > 1 || channels[0].Type != IArchiveChannel.EditorArchiveType)
 						{
-							ToolStripMenuItem item = new ToolStripMenuItem(channel.Name);
-							item.Enabled = channel.HasAny();
-							item.ToolTipText = channel.ToolTip;
-							item.Checked = selectedArchives.Contains(channel);
-							item.Click += (sender, args) => SetSelectedArchive(channel, !item.Checked);
-							OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(item);
+							ToolStripMenuItem disableItem = new ToolStripMenuItem("Disable (compile locally)");
+							disableItem.Checked = (selectedArchives.Count == 0);
+							disableItem.Click += (sender, args) => ClearSelectedArchives();
+							OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(disableItem);
+
+							ToolStripSeparator separator = new ToolStripSeparator();
+							OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(separator);
+
+							foreach (IArchiveChannel channel in channels)
+							{
+								ToolStripMenuItem item = new ToolStripMenuItem(channel.Name);
+								item.Enabled = channel.HasAny();
+								item.ToolTipText = channel.ToolTip;
+								item.Checked = selectedArchives.Contains(channel);
+								item.Click += (sender, args) => SetSelectedArchive(channel, !item.Checked);
+								OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Add(item);
+							}
+						}
+					}
+
+					// setup project archives channels
+					{
+						List<IArchiveChannel> selectedArchives = GetSelectedProjectOverrideArchiveChannels(channels);
+
+						OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Enabled = true;
+						OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.ToolTipText = null;
+						OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Checked = selectedArchives.Count > 0;
+
+						if (channels.Count > 1 || channels[0].Type != IArchiveChannel.EditorArchiveType)
+						{
+							ToolStripMenuItem disableItem = new ToolStripMenuItem("Unset (no override)");
+							disableItem.Checked = (selectedArchives.Count == 0) && (_projectSettings.ArchivesDeactivated == false);
+							disableItem.Click += (sender, args) => ClearSelectedProjectOverrideArchives();
+							OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Add(disableItem);
+
+							ToolStripMenuItem deactivateItem = new ToolStripMenuItem("Disable (compile locally)");
+							deactivateItem.Checked = _projectSettings.ArchivesDeactivated;
+							deactivateItem.Click += (sender, args) => DeactivateSelectedProjectOverrideArchives();
+							OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Add(deactivateItem);
+
+							ToolStripSeparator separator = new ToolStripSeparator();
+							OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Add(separator);
+
+							foreach (IArchiveChannel channel in channels)
+							{
+								ToolStripMenuItem item = new ToolStripMenuItem(channel.Name);
+								item.Enabled = channel.HasAny();
+								item.ToolTipText = channel.ToolTip;
+								item.Checked = selectedArchives.Contains(channel);
+								item.Click += (sender, args) => SetSelectedArchiveProjectOverride(channel, !item.Checked);
+								OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Add(item);
+							}
 						}
 					}
 				}
@@ -6717,6 +6880,18 @@ namespace UnrealGameSync
 			}
 		}
 
+		private void OptionsContextMenu_SyncPrecompiledBinariesProjectOverride_Click(object sender, EventArgs e)
+		{
+			if (OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Count == 0)
+			{
+				IArchiveChannel? editorArchive = GetArchiveChannels().FirstOrDefault(x => x.Type == IArchiveChannel.EditorArchiveType);
+				if (editorArchive != null)
+				{
+					SetSelectedArchiveProjectOverride(editorArchive, !OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.Checked);
+				}
+			}
+		}
+
 		private void BuildList_SelectedIndexChanged(object sender, EventArgs e)
 		{
 			_pendingSelectedChangeNumber = -1;
@@ -6749,7 +6924,7 @@ namespace UnrealGameSync
 				_workspaceSettings,
 				_projectSettings,
 				GetSyncCategories(), 
-				_projectSettings.Preset, 
+				_workspaceSettings.Preset, 
 				GetDefaultPreset(),
 				GetForceDefaultPreset(),
 				GetPresets(), 

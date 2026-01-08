@@ -108,7 +108,11 @@ namespace UnrealGameSyncCmd
 				new CommandInfo("archive", typeof(ArchiveCommand), typeof(ArchiveCommandOptions),
 				"ugs archive",
 				"Execute a command related to archives."
-			),
+				),
+				new CommandInfo("archive-override", typeof(ArchiveOverrideCommand), typeof(ArchiveOverrideCommandOptions),
+					"ugs archive-override",
+					"Execute a command related to archives overrides per project."
+				),
 			};
 		}
 	}

@@ -200,9 +200,19 @@ namespace UnrealGameSync
 
 	public class ArchiveSettings
 	{
-		public bool Enabled { get; set; }
-		public string Type { get; set; }
-		public List<string> Order { get; init; }
+		[JsonPropertyName("Enabled")]
+		public bool Enabled { get; set; } = false;
+
+		[JsonPropertyName("Type")]
+		public string Type { get; set; } = String.Empty;
+
+		[JsonPropertyName("Order")]
+		public List<string> Order { get; } = new ();
+
+		public ArchiveSettings()
+		{
+
+		}
 
 		public ArchiveSettings(bool enabled, string type, IEnumerable<string> order)
 		{
@@ -493,6 +503,12 @@ namespace UnrealGameSync
 
 		[JsonPropertyName("PresetSetByUser")]
 		public bool PresetSetByUser { get; set; } = false;
+
+		[JsonPropertyName("Archives")]
+		public List<ArchiveSettings> Archives { get; } = new List<ArchiveSettings>();
+
+		[JsonPropertyName("ArchivesDeactivated")]
+		public bool ArchivesDeactivated { get; set; } = false;
 
 		[JsonPropertyName("Version")]
 		public string Version { get; set; } = String.Empty;
