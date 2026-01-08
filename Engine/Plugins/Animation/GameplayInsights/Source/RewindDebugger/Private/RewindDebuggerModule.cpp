@@ -30,6 +30,7 @@ const FName FRewindDebuggerModule::DetailsTabName("RewindDebuggerDetails2");
 const FName FRewindDebuggerModule::MainMenuName("RewindDebugger.MainMenu");
 const FName FRewindDebuggerModule::TrackContextMenuName("RewindDebugger.TrackContextMenu");
 const FName FRewindDebuggerModule::MainToolBarName = FName("RewindDebugger.ToolBar");
+const FName FRewindDebuggerModule::RightToolBarName = FName("RewindDebugger.RightToolBar");
 const FName FRewindDebuggerModule::MainStatusBarName = FName("RewindDebugger.StatusBar");
 
 #include "TraceServices/ModuleService.h"
@@ -185,6 +186,12 @@ TSharedRef<SDockTab> FRewindDebuggerModule::SpawnRewindDebuggerTab(const FSpawnT
 							FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::ClearTraceAndActiveSession),
 							FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanClearTrace),
 							FIsActionChecked(),
+							FIsActionButtonVisible());
+
+	CommandList->MapAction(Commands.AutoScroll,
+							FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::ToggleAutoScroll),
+							FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanEnableAutoScroll),
+							FIsActionChecked::CreateRaw(DebuggerInstance, &FRewindDebugger::IsAutoScrollEnabled),
 							FIsActionButtonVisible());
 
 	// Register PIE Rewind Debugger Commands

@@ -7,6 +7,7 @@
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
+#include "Styling/ToolBarStyle.h"
 
 TSharedPtr< FRewindDebuggerStyle > FRewindDebuggerStyle::StyleInstance = nullptr;
 
@@ -32,7 +33,8 @@ FRewindDebuggerStyle::FRewindDebuggerStyle() :
 	Set("RewindDebugger.Play.small", new CORE_IMAGE_BRUSH("Editor/Slate/Sequencer/Transport_Bar/Play_24x", Icon24x24));
 	Set("RewindDebugger.NextFrame.small", new CORE_IMAGE_BRUSH("Editor/Slate/Sequencer/Transport_Bar/Step_Forward_24x", Icon24x24));
 	Set("RewindDebugger.LastFrame.small", new CORE_IMAGE_BRUSH("Editor/Slate/Sequencer/Transport_Bar/Go_To_End_24x", Icon24x24));
-	
+	Set("RewindDebugger.AutoScroll", new CORE_IMAGE_BRUSH_SVG("Slate/Starship/Insights/AutoScrollRight_20", Icon24x24));
+
 	Set("RewindDebugger.AutoEject", new IMAGE_BRUSH("autoeject", {30.f, 24.f}));
 	Set("RewindDebugger.AutoRecord", new IMAGE_BRUSH("autorecord", {30.f, 24.f}));
 
@@ -49,6 +51,24 @@ FRewindDebuggerStyle::FRewindDebuggerStyle() :
 
 	FTableRowStyle TableRowStyle = FTableRowStyle(FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SceneOutliner.TableViewRow"));
 	Set("RewindDebugger.TableRow", TableRowStyle);
+
+	// Toolbar style
+	{
+		FToolBarStyle CompactToolbarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>("SlimToolBar");
+
+		// Reduce button padding
+		FButtonStyle CompactButton = CompactToolbarStyle.ButtonStyle;
+		CompactButton.SetNormalPadding(FMargin(2.f, 4.f, 2.f, 4.f)); // Changed from (8.f, 4.f, 8.f, 4.f)
+		CompactButton.SetPressedPadding(FMargin(2.f, 5.f, 2.f, 3.f)); // Changed from (8.f, 5.f, 8.f, 3.f)
+		CompactToolbarStyle.SetButtonStyle(CompactButton);
+
+		// Reduce toggle button padding
+		FCheckBoxStyle CompactToggle = CompactToolbarStyle.ToggleButton;
+		CompactToggle.SetPadding(FMargin(2.f, 4.f, 2.f, 4.f)); // Changed from (8.f, 4.f, 8.f, 4.f)
+		CompactToolbarStyle.SetToggleButtonStyle(CompactToggle);
+
+		Set("RewindDebugger.Toolbar", CompactToolbarStyle);
+	}
 }
 
 void FRewindDebuggerStyle::Initialize()

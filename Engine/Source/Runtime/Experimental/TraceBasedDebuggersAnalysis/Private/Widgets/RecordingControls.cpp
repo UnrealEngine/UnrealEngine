@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_EDITOR
 
@@ -283,6 +283,9 @@ void FRecordingControls::HandleRecordingStop(const TSharedPtr<FSessionInfo>& InS
 		const FText LiveSessionEnded = LOCTEXT("RecordingSessionEndedMessage", "Recording session has ended");
 		LiveSessionEndedMessageHandle = StatusBarSubsystem->PushStatusBarMessage(StatusBarID, LiveSessionEnded);
 	}
+
+	// Allow derived classes to perform extra operations
+	OnRecordingStopped();
 }
 
 void FRecordingControls::HandleRecordingStart(const TSharedPtr<FSessionInfo>& InSessionInfo)
@@ -312,6 +315,9 @@ void FRecordingControls::HandleRecordingStart(const TSharedPtr<FSessionInfo>& In
 	}
 
 	RecordingMessageHandle = StatusBarSubsystem->PushStatusBarMessage(StatusBarID, LOCTEXT("RecordingMessage", "Recording..."));
+
+	// Allow derived classes to perform extra operations
+	OnRecordingStarted();
 }
 
 void FRecordingControls::ExecuteAsyncConnectionAttemptTaskWithRetry(

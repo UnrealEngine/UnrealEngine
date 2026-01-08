@@ -31,6 +31,7 @@ public:
 
 	static const FName MainMenuName;
 	static const FName MainToolBarName;
+	static const FName RightToolBarName;
 	static const FName MainStatusBarName;
 	static const FName MainTabName;
 	static const FName DetailsTabName;

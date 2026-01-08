@@ -33,6 +33,9 @@ protected:
 	virtual void OnToggleRecordingStateInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo) override;
 	virtual void CloseSessionByRemoteSessionIDInternal(const FGuid& InSessionId) override;
 	virtual const TraceBasedDebuggers::FTraceSessionDescriptor& GetCurrentSessionDescriptorInternal() override;
+
+	virtual void OnRecordingStopped() override;
+	virtual void OnRecordingStarted() override;
 };
 
 }

@@ -35,6 +35,7 @@ public:
 		UI_COMMAND(OpenTrace, "Open Recording", "Open a Trace file containing a rewind debugger recording", EUserInterfaceActionType::Button, FInputChord());
 		UI_COMMAND(AttachToSession, "Attach to Session", "Attach to a live session", EUserInterfaceActionType::Button, FInputChord());
 		UI_COMMAND(ClearTrace, "Clear Recording", "Clear current recording data", EUserInterfaceActionType::Button, FInputChord());
+		UI_COMMAND(AutoScroll, "AutoScroll", "Maintains the cursor on the last recorded event", EUserInterfaceActionType::ToggleButton, FInputChord());
 	}
 
 
@@ -53,6 +54,7 @@ public:
 	TSharedPtr<FUICommandInfo> OpenTrace;
 	TSharedPtr<FUICommandInfo> AttachToSession;
 	TSharedPtr<FUICommandInfo> ClearTrace;
+	TSharedPtr<FUICommandInfo> AutoScroll;
 };
 
 

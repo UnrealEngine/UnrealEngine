@@ -384,6 +384,7 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 #endif // WITH_TRACE_BASED_DEBUGGERS
 
 	const TSharedRef<SWidget> ToolBar = UToolMenus::Get()->GenerateWidget(FRewindDebuggerModule::MainToolBarName, ToolMenuContext);
+	const TSharedRef<SWidget> RightToolBar = UToolMenus::Get()->GenerateWidget(FRewindDebuggerModule::RightToolBarName, ToolMenuContext);
 
 	ChildSlot
 		[
@@ -394,7 +395,8 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 						+ SVerticalBox::Slot().MaxHeight(48)
 						[
 							SNew(SHorizontalBox)
-								+ SHorizontalBox::Slot().AutoWidth()
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
 								[
 									SNew(SComboButton)
 										.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
@@ -405,9 +407,17 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 												.Image(FAppStyle::Get().GetBrush("ClassIcon.CameraComponent"))
 										]
 								]
-								+ SHorizontalBox::Slot().FillWidth(1.0)
+								+ SHorizontalBox::Slot()
+								.HAlign(HAlign_Left)
+								.AutoWidth()
 								[
 									ToolBar
+								]
+								+ SHorizontalBox::Slot()
+								.HAlign(HAlign_Right)
+								.FillContentWidth(1.f)
+								[
+									RightToolBar
 								]
 						]
 				]
@@ -546,7 +556,7 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 		];
 }
 
-bool FilterTrack(TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track, const FString& FilterString, bool bRemoveNoData, const TArray<FName>& FilteredTrackTypes, bool bParentFilterPassed = false)
+bool FilterTrack(const TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track, const FString& FilterString, bool bRemoveNoData, const TArray<FName>& FilteredTrackTypes, bool bParentFilterPassed = false)
 {
 	using namespace RewindDebugger;
 	if (FilteredTrackTypes.Contains(Track->GetName()))
@@ -567,7 +577,7 @@ bool FilterTrack(TSharedPtr<RewindDebugger::FRewindDebuggerTrack>& Track, const 
 	const bool bThisFilterPassed = (!bStringFilterEmpty && bStringFilterPassed);
 
 	bool bAnyChildVisible = false;
-	Track->IterateSubTracks([&bAnyChildVisible, bThisFilterPassed, FilterString, bRemoveNoData, FilteredTrackTypes](TSharedPtr<FRewindDebuggerTrack> ChildTrack)
+	Track->IterateSubTracks([&bAnyChildVisible, bThisFilterPassed, FilterString, bRemoveNoData, FilteredTrackTypes](const TSharedPtr<FRewindDebuggerTrack>& ChildTrack)
 		{
 			const bool bChildIsVisible = FilterTrack(ChildTrack, FilterString, bRemoveNoData, FilteredTrackTypes, bThisFilterPassed);
 			bAnyChildVisible |= bChildIsVisible;

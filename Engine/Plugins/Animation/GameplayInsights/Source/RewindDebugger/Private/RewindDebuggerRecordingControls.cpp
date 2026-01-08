@@ -72,7 +72,8 @@ bool FDebuggerRecordingControls::ConnectToLiveSession_DirectInternal(const FGuid
 
 bool FDebuggerRecordingControls::IsRecordingToggleButtonEnabledInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo) const
 {
-	return (InSessionInfo->BuildTargetType == EBuildTargetType::Editor && FRewindDebugger::Instance()->IsPIESimulating())
+	return (InSessionInfo->BuildTargetType == EBuildTargetType::Editor
+			&& (FRewindDebugger::Instance()->IsPIESimulating() || FRewindDebugger::Instance()->IsRecording()))
 		|| InSessionInfo->BuildTargetType != EBuildTargetType::Editor;
 }
 
@@ -117,4 +118,13 @@ const TraceBasedDebuggers::FTraceSessionDescriptor& FDebuggerRecordingControls::
 #endif
 }
 
+void FDebuggerRecordingControls::OnRecordingStopped()
+{
+	FRewindDebugger::Instance()->OnRecordingStopped();
+}
+
+void FDebuggerRecordingControls::OnRecordingStarted()
+{
+	FRewindDebugger::Instance()->OnRecordingStarted();
+}
 } // UE::RewindDebugger

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
@@ -115,6 +115,9 @@ public:
 
 	/** Start a new Recording:  Start tracing Objects, increment the current recording index, and reset the recording elapsed time to 0 */
 	virtual void StartRecording() const override;
+
+	void OnRecordingStarted();
+	void OnRecordingStopped();
 	void OnClearRecording();
 
 	bool CanOpenTrace() const;
@@ -126,6 +129,10 @@ public:
 	bool CanClearTrace() const;
 	void ClearTrace();
 	void ClearTraceAndActiveSession();
+
+	void ToggleAutoScroll();
+	bool CanEnableAutoScroll() const;
+	bool IsAutoScrollEnabled() const;
 
 	bool ShouldAutoRecordOnPIE() const;
 	void SetShouldAutoRecordOnPIE(bool InValue);
@@ -267,7 +274,13 @@ private:
 
 	FDelegateHandle ClearRecordingHandle;
 
-	void SetCurrentScrubTime(double Time);
+	enum class EAutoScrollChange : int8
+	{
+		PreserveCurrentState,
+		Disable
+	};
+
+	void SetCurrentScrubTime(double Time, EAutoScrollChange AutoScrollChange);
 
 	TBindableProperty<double> TraceTime;
 	TBindableProperty<double> RecordingDuration;
@@ -287,8 +300,10 @@ private:
 
 	bool bPIEStarted = false;
 	bool bPIESimulating = false;
+	bool bRecordingPIESession = false;
 
-	bool bRecording = false;
+	/** Instructs the debugger to always scrub to the last received event */
+	bool bAutoScrollToLastItem = false;
 
 	double PreviousTraceTime = -1;
 	double CurrentScrubTime = 0;

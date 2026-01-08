@@ -92,6 +92,14 @@ protected:
 
 	virtual const FTraceSessionDescriptor& GetCurrentSessionDescriptorInternal() = 0;
 
+	virtual void OnRecordingStopped()
+	{
+	}
+
+	virtual void OnRecordingStarted()
+	{
+	}
+
 	UE_API void SelectTargetSession(FGuid SessionId);
 	UE_API TSharedPtr<FSessionInfo> GetCurrentSessionInfo() const;
 

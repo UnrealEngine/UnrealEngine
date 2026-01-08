@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RewindDebugger.h"
 
@@ -22,6 +22,7 @@
 #include "RewindDebuggerRecordingControls.h"
 #include "RewindDebuggerRuntime/RewindDebuggerRuntime.h"
 #include "RewindDebuggerSettings.h"
+#include "RewindDebuggerStyle.h"
 #include "RewindDebuggerTrackCreators.h"
 #include "SessionInfo.h"
 #include "SModalSessionBrowser.h"
@@ -194,6 +195,11 @@ void FRewindDebugger::OnPIEStarted(bool bSimulating)
 	if (ShouldAutoRecordOnPIE())
 	{
 		StartRecording();
+		bRecordingPIESession = true;
+
+		// Reactivate auto-scroll assuming user wants to visualize the newest data until
+		// he manually scrubs or uses the playback controls.
+		bAutoScrollToLastItem = true;
 	}
 }
 
@@ -201,14 +207,6 @@ void FRewindDebugger::OnPIEPaused(bool bSimulating)
 {
 	bPIESimulating = false;
 	ControlState = EControlState::Pause;
-
-#if OBJECT_TRACE_ENABLED
-	if (IsRecording())
-	{
-		const UWorld* World = GetWorldToVisualize();
-		SetCurrentScrubTime(FObjectTrace::GetWorldElapsedTime(World));
-	}
-#endif // OBJECT_TRACE_ENABLED
 
 	if (ShouldAutoEject() && FPlayWorldCommandCallbacks::IsInPIE())
 	{
@@ -229,6 +227,13 @@ void FRewindDebugger::OnPIEResumed(bool bSimulating)
 {
 	bPIESimulating = true;
 
+	if (IsRecording()
+		&& bRecordingPIESession)
+	{
+		// Reactivate auto-scroll assuming user is done inspecting recorded data
+		bAutoScrollToLastItem = true;
+	}
+
 	if (ShouldAutoEject() && FPlayWorldCommandCallbacks::IsInSIE())
 	{
 		GEditor->RequestToggleBetweenPIEandSIE();
@@ -237,29 +242,20 @@ void FRewindDebugger::OnPIEResumed(bool bSimulating)
 
 void FRewindDebugger::OnPIESingleStepped(bool bSimulating)
 {
-#if OBJECT_TRACE_ENABLED
-	if (IsRecording())
+	if (IsRecording()
+		&& bRecordingPIESession)
 	{
-		const UWorld* World = GetWorldToVisualize();
-		SetCurrentScrubTime(FObjectTrace::GetWorldElapsedTime(World));
+		// Reactivate auto-scroll assuming user wants to visualize data for the next frame
+		bAutoScrollToLastItem = true;
 	}
-#endif // OBJECT_TRACE_ENABLED
 }
 
 void FRewindDebugger::OnPIEStopped(bool bSimulating)
 {
-	if (IsRecording() && bPIESimulating)
+	if (IsRecording()
+		&& bRecordingPIESession)
 	{
-#if OBJECT_TRACE_ENABLED
-		const UWorld* World = GetWorldToVisualize();
-		SetCurrentScrubTime(FObjectTrace::GetWorldElapsedTime(World));
-#endif // OBJECT_TRACE_ENABLED
-
-		// @todo we should make sure to only stop recording for the local session
-		// or prevent users from selecting a remote session while PIE is active and recording
 		StopRecording();
-
-		StopActiveTraceSession();
 	}
 
 	bPIEStarted = false;
@@ -419,6 +415,19 @@ void FRewindDebugger::StartRecording() const
 	}
 }
 
+void FRewindDebugger::OnRecordingStarted()
+{
+}
+
+void FRewindDebugger::OnRecordingStopped()
+{
+	if (bRecordingPIESession)
+	{
+		bRecordingPIESession = false;
+		StopActiveTraceSession();
+	}
+}
+
 void FRewindDebugger::StopRecording() const
 {
 	if (RecordingControls)
@@ -454,7 +463,7 @@ void FRewindDebugger::OnClearRecording()
 
 bool FRewindDebugger::CanOpenTrace() const
 {
-	return !bPIEStarted && !IsRecording();
+	return !IsRecording();
 }
 
 void FRewindDebugger::OpenTrace(const FString& FilePath)
@@ -551,7 +560,7 @@ void FRewindDebugger::ClearTrace()
 	CurrentTraceRange.SetLowerBoundValue(0);
 	CurrentTraceRange.SetUpperBoundValue(0);
 	RecordingDuration.Set(0.0);
-	SetCurrentScrubTime(0.0);
+	SetCurrentScrubTime(0.0, EAutoScrollChange::PreserveCurrentState);
 
 	TrackSelectionChanged(nullptr);
 
@@ -569,6 +578,26 @@ void FRewindDebugger::ClearTraceAndActiveSession()
 {
 	CloseActiveTraceSession();
 	ClearTrace();
+}
+
+void FRewindDebugger::ToggleAutoScroll()
+{
+	bAutoScrollToLastItem = !bAutoScrollToLastItem;
+	if (bAutoScrollToLastItem)
+	{
+		SetCurrentScrubTime(RecordingDuration.Get(), EAutoScrollChange::PreserveCurrentState);
+		TrackCursorDelegate.ExecuteIfBound(/*bReverse*/false);
+	}
+}
+
+bool FRewindDebugger::CanEnableAutoScroll() const
+{
+	return GetAnalysisSession() != nullptr;
+}
+
+bool FRewindDebugger::IsAutoScrollEnabled() const
+{
+	return bAutoScrollToLastItem;
 }
 
 bool FRewindDebugger::ShouldAutoRecordOnPIE() const
@@ -599,7 +628,8 @@ void FRewindDebugger::SetShouldAutoEject(bool value)
 
 bool FRewindDebugger::CanUsePlaybackControls() const
 {
-	return !bPIESimulating;// && !IsRecording();
+	// We now allow playback controls at any time and using them will disable auto-scroll
+	return true;
 }
 
 bool FRewindDebugger::CanPause() const
@@ -634,10 +664,11 @@ void FRewindDebugger::Play()
 {
 	if (CanPlay())
 	{
-		if (CurrentScrubTime >= RecordingDuration.Get())
-		{
-			SetCurrentScrubTime(0);
-		}
+		// Loop from the beginning if already at the end,
+		// otherwise keep the current time but make sure to disable the auto-scroll
+		const double AdjustedTime = (CurrentScrubTime >= RecordingDuration.Get()) ? 0 : CurrentScrubTime;
+		SetCurrentScrubTime(AdjustedTime, EAutoScrollChange::Disable);
+		TrackCursorDelegate.ExecuteIfBound(/*bReverse*/false);
 
 		ControlState = EControlState::Play;
 	}
@@ -652,10 +683,11 @@ void FRewindDebugger::PlayReverse()
 {
 	if (CanPlayReverse())
 	{
-		if (CurrentScrubTime <= 0)
-		{
-			SetCurrentScrubTime(RecordingDuration.Get());
-		}
+		// Loop from the end if already at the beginning,
+		// otherwise keep the current time but make sure to disable the auto-scroll
+		const double AdjustedTime = (CurrentScrubTime <= 0) ? RecordingDuration.Get() : CurrentScrubTime;
+		SetCurrentScrubTime(AdjustedTime, EAutoScrollChange::Disable);
+		TrackCursorDelegate.ExecuteIfBound(/*bReverse*/true);
 
 		ControlState = EControlState::PlayReverse;
 	}
@@ -671,8 +703,8 @@ void FRewindDebugger::ScrubToStart()
 	if (CanScrub())
 	{
 		Pause();
-		SetCurrentScrubTime(0);
-		TrackCursorDelegate.ExecuteIfBound(false);
+		SetCurrentScrubTime(0, EAutoScrollChange::Disable);
+		TrackCursorDelegate.ExecuteIfBound(/*bReverse*/false);
 	}
 }
 
@@ -681,8 +713,8 @@ void FRewindDebugger::ScrubToEnd()
 	if (CanScrub())
 	{
 		Pause();
-		SetCurrentScrubTime(RecordingDuration.Get());
-		TrackCursorDelegate.ExecuteIfBound(false);
+		SetCurrentScrubTime(RecordingDuration.Get(), EAutoScrollChange::Disable);
+		TrackCursorDelegate.ExecuteIfBound(/*bReverse*/false);
 	}
 }
 
@@ -703,8 +735,8 @@ void FRewindDebugger::Step(const int32 InNumberOfFrames)
 
 			if (NewScrubTime.IsSet())
 			{
-				SetCurrentScrubTime(NewScrubTime.GetValue());
-				TrackCursorDelegate.ExecuteIfBound(false);
+				SetCurrentScrubTime(NewScrubTime.GetValue(), EAutoScrollChange::Disable);
+				TrackCursorDelegate.ExecuteIfBound(/*bReverse*/false);
 				return;
 			}
 		}
@@ -723,9 +755,8 @@ void FRewindDebugger::Step(const int32 InNumberOfFrames)
 						ScrubTimeInformation.FrameIndex = FMath::Clamp<int64>(ScrubTimeInformation.FrameIndex + InNumberOfFrames, 0, (int64)EventCount - 1);
 						const FRecordingInfoMessage& Event = Recording->GetEvent(ScrubTimeInformation.FrameIndex);
 
-						SetCurrentScrubTime(Event.ElapsedTime);
-
-						TrackCursorDelegate.ExecuteIfBound(false);
+						SetCurrentScrubTime(Event.ElapsedTime, EAutoScrollChange::Disable);
+						TrackCursorDelegate.ExecuteIfBound(/*bReverse*/false);
 					}
 				}
 			}
@@ -743,12 +774,15 @@ void FRewindDebugger::StepBackward()
 	Step(-1);
 }
 
-void FRewindDebugger::ScrubToTime(double ScrubTime, bool bIsScrubbing)
+void FRewindDebugger::ScrubToTime(const double ScrubTime, bool bIsScrubbing)
 {
 	if (CanScrub())
 	{
 		Pause();
-		SetCurrentScrubTime(ScrubTime);
+		SetCurrentScrubTime(ScrubTime, EAutoScrollChange::Disable);
+
+		// No need to broadcast TrackCursorDelegate here since this is the callback
+		// handling the timeline cursor updates
 	}
 }
 
@@ -791,7 +825,7 @@ void FRewindDebugger::SetCurrentViewRange(const TRange<double>& Range)
 	}
 }
 
-void FRewindDebugger::SetCurrentScrubTime(double Time)
+void FRewindDebugger::SetCurrentScrubTime(const double Time, const EAutoScrollChange AutoScrollChange)
 {
 	CurrentScrubTime = Time;
 
@@ -800,6 +834,12 @@ void FRewindDebugger::SetCurrentScrubTime(double Time)
 		GetScrubTimeInformation(CurrentScrubTime, ScrubTimeInformation, RecordingIndex, Session);
 
 		TraceTime.Set(ScrubTimeInformation.ProfileTime);
+	}
+
+	if (bAutoScrollToLastItem
+		&& AutoScrollChange == EAutoScrollChange::Disable)
+	{
+		bAutoScrollToLastItem = false;
 	}
 }
 
@@ -1172,16 +1212,16 @@ void FRewindDebugger::Tick(float DeltaTime)
 
 			RefreshDebugTracks();
 
-			const bool bRequiresScrubTimeUpdate = bPIESimulating || bNewDataAvailable;
-
-			if (bRequiresScrubTimeUpdate)
+			if (bAutoScrollToLastItem)
 			{
+				// Only need to update scrub time and notify
+				// when recording a PIE session or analysing data from a remote session or trace file.
 				if (IsRecording()
 					|| bNewDataAvailable)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebugger::Tick_UpdateSimulating);
-					SetCurrentScrubTime(RecordingDurationValue);
-					TrackCursorDelegate.ExecuteIfBound(false);
+					SetCurrentScrubTime(RecordingDuration.Get(), EAutoScrollChange::PreserveCurrentState);
+					TrackCursorDelegate.ExecuteIfBound(/*bReverse*/false);
 				}
 
 				// The debug position is only expected to be set outside of PIE
@@ -1196,8 +1236,8 @@ void FRewindDebugger::Tick(float DeltaTime)
 						const float PlaybackRate = URewindDebuggerSettings::Get().PlaybackRate;
 						TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebugger::Tick_UpdatePlayback);
 						const float Rate = PlaybackRate * (ControlState == EControlState::Play ? 1 : -1);
-						SetCurrentScrubTime(FMath::Clamp(CurrentScrubTime + Rate * DeltaTime, 0.0f, RecordingDuration.Get()));
-						TrackCursorDelegate.ExecuteIfBound(Rate < 0);
+						SetCurrentScrubTime(FMath::Clamp(CurrentScrubTime + Rate * DeltaTime, 0.0f, RecordingDuration.Get()), EAutoScrollChange::Disable);
+						TrackCursorDelegate.ExecuteIfBound(/*bReverse*/Rate < 0);
 
 						if (CurrentScrubTime == 0 || CurrentScrubTime == RecordingDuration.Get())
 						{
@@ -1205,9 +1245,6 @@ void FRewindDebugger::Tick(float DeltaTime)
 							ControlState = EControlState::Pause;
 						}
 					}
-
-					// update trace time
-					SetCurrentScrubTime(CurrentScrubTime);
 				}
 			}
 		}
@@ -1405,6 +1442,11 @@ void FRewindDebugger::MakeWorldsMenu(UToolMenu* Menu)
 		GameplayProvider->EnumerateWorlds([GameplayProvider, &GameWorldsSection, &OtherWorldsSection, &ServerWorldsSection](const FWorldInfo& WorldInfo)
 			{
 				const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(WorldInfo.Id);
+				if (ObjectInfo == nullptr)
+				{
+					UE_LOG(LogRewindDebugger, Error, TEXT("Unable to find Object information associated to the provided World Id. Might be caused by missing data in the recording."));
+					return;
+				}
 				FString Name = ObjectInfo->Name;
 
 				FToolMenuSection* Section = &OtherWorldsSection;
@@ -1454,7 +1496,7 @@ void FRewindDebugger::RegisterToolBar()
 {
 	UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(FRewindDebuggerModule::MainToolBarName, NAME_None, EMultiBoxType::ToolBar);
 
-	FToolMenuSection& Section = Menu->FindOrAddSection("VCRControls");
+	FToolMenuSection& Section = Menu->FindOrAddSection("PlaybackControls");
 	const FRewindDebuggerCommands& Commands = FRewindDebuggerCommands::Get();
 	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
 		Commands.FirstFrame,
@@ -1657,13 +1699,13 @@ void FRewindDebugger::RegisterToolBar()
 		TAttribute<FText>(),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete")));
 
+	Section.AddSeparator(NAME_None);
+
 	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
 		Commands.AutoEject,
 		FText(),
 		TAttribute<FText>(),
 		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.AutoEject")));
-
-	Section.AddSeparator(NAME_None);
 
 	Section.AddEntry(FToolMenuEntry::InitToolBarButton(
 		Commands.AutoRecord,
@@ -1684,10 +1726,21 @@ void FRewindDebugger::RegisterToolBar()
 		LOCTEXT("Display World Tooltip", "When loading trace files, only the objects (Such as Skeletal Meshes) from the world selected here will be spawned for preview")
 	));
 
-	Menu->SetStyleSet(&FAppStyle::Get());
-	Menu->StyleName = "PaletteToolBar";
-}
+	Menu->SetStyleSet(&FRewindDebuggerStyle::Get());
+	Menu->StyleName = "RewindDebugger.Toolbar";
 
+	// Right toolbar
+	UToolMenu* RightMenu = UToolMenus::Get()->RegisterMenu(FRewindDebuggerModule::RightToolBarName, NAME_None, EMultiBoxType::ToolBar);
+	FToolMenuSection& RightSection = RightMenu->FindOrAddSection("PlaybackControls");
+	RightSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+		Commands.AutoScroll,
+		FText(),
+		TAttribute<FText>(),
+		FSlateIcon("RewindDebuggerStyle", "RewindDebugger.AutoScroll")));
+
+	RightMenu->SetStyleSet(&FRewindDebuggerStyle::Get());
+	RightMenu->StyleName = "RewindDebugger.Toolbar";
+}
 
 void FRewindDebugger::TrackDoubleClicked(TSharedPtr<RewindDebugger::FRewindDebuggerTrack> InSelectedTrack)
 {
@@ -1727,7 +1780,6 @@ TSharedPtr<SWidget> FRewindDebugger::BuildTrackContextMenu() const
 
 	return UToolMenus::Get()->GenerateWidget(FRewindDebuggerModule::TrackContextMenuName, FToolMenuContext(MenuContext));
 }
-
 
 TSharedPtr<FDebugObjectInfo> FRewindDebugger::GetSelectedObject() const
 {
