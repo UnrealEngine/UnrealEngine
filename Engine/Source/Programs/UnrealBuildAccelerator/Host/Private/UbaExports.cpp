@@ -1132,7 +1132,9 @@ extern "C"
 
 	void Uba_SetCustomAssertHandler(Uba_CustomAssertHandler* handler)
 	{
-		uba::SetCustomAssertHandler(handler);
+		using namespace uba;
+		static auto f = [](const tchar* text, u32 textLen, void* userData) { ((Uba_CustomAssertHandler*)userData)(text); };
+		SetCustomAssertHandler(f, (void*)handler);
 	}
 
 	void Uba_FindImports(const uba::tchar* binary, ImportFunc* func, void* userData)

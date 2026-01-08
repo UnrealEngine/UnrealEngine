@@ -20,6 +20,7 @@
 namespace uba
 {
 	CustomAssertHandler* g_assertHandler;
+	void* g_assertHandlerUserData;
 
 	void ParseCallstack(StringBufferBase& out, BinaryReader& reader)
 	{
@@ -58,7 +59,7 @@ namespace uba
 
 		if (g_assertHandler)
 		{
-			g_assertHandler(sb.data);
+			g_assertHandler(sb.data, sb.count, g_assertHandlerUserData);
 			return;
 		}
 
@@ -93,9 +94,10 @@ namespace uba
 #endif
 	}
 
-	void SetCustomAssertHandler(CustomAssertHandler* handler)
+	void SetCustomAssertHandler(CustomAssertHandler* handler, void* userData)
 	{
 		g_assertHandler = handler;
+		g_assertHandlerUserData = userData;
 	}
 
 	ANALYSIS_NORETURN void FatalError(u32 code, const tchar* format, ...)

@@ -91,8 +91,8 @@ namespace uba
 	void WriteAssertInfo(StringBufferBase& out, const tchar* text, const char* file, u32 line, const char* expr, void* context = nullptr);
 	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context, u32 skipCallstackCount);
 	ANALYSIS_NORETURN void FatalError(u32 code, const tchar* format, ...);
-	using CustomAssertHandler = void(const tchar* text);
-	void SetCustomAssertHandler(CustomAssertHandler* handler);
+	using CustomAssertHandler = void(const tchar* text, u32 textLen, void* userData);
+	void SetCustomAssertHandler(CustomAssertHandler* handler, void* userData);
 	bool CreateGuid(Guid& out);
 	const char* GetWineVersion();
 	bool IsRunningWine();
