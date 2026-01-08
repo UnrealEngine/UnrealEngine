@@ -171,7 +171,7 @@ void FCustomizableObjectCompiler::PreloadReferencerAssets()
 		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
 		const TSharedRef<FMutableStreamableManager>& Streamable = System->GetPrivate()->StreamableManager;
 
-		if (bAsync)
+		if (bAsync && !CurrentOptions.bIsCooking)
 		{
 			AddCompileNotification(LOCTEXT("LoadingReferencerAssets", "Loading assets"));
 
