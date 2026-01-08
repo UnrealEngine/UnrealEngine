@@ -67,11 +67,15 @@ protected:
 	/** Method to assign cached parameters to the given rows. */
 	UE_API virtual void SetRowsFromParameters(DataStorage::ICoreProvider& Storage, DataStorage::FRowHandleArrayView Rows) const;
 	
-	UE_API virtual FDropResult Start(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, const FGeometry& Geometry,
+	/** Starts a drag-operation internally. Returns an unset value if the operation is ignored, a result with True if the drop operation would be valid or False if invalid. */
+	UE_API virtual TOptional<FDropResult> Start(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, const FGeometry& Geometry,
 		const FDragDropEvent& InputEvent, FDragDropOperation& Operation);
+	/** Updates the current drag-operation internally. Returns an updated result or unset optional if nothing has changed. */
 	UE_API virtual TOptional<FDropResult> Update(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, const FGeometry& Geometry,
 		const FDragDropEvent& InputEvent);
+	/** Stops the current drag-operation. */
 	UE_API virtual void Stop(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem);
+	/** Stops and executes the drop for the current drag-operation. */
 	UE_API virtual void Drop(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem, const FGeometry& Geometry,
 		const FDragDropEvent& InputEvent);
 

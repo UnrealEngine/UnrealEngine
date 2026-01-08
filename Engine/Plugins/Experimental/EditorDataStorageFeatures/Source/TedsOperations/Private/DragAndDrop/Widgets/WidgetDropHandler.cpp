@@ -74,9 +74,11 @@ bool FWidgetDropHandler::OnDragEnter(const FGeometry& Geometry, const FDragDropE
 		{
 			if (UDropOperationSystem* DropSystem = Storage->FindFactory<UDropOperationSystem>())
 			{
-				FDropResult Result = Start(*Storage, *DropSystem, Geometry, InputEvent, *Operation);
-				UpdateOperationDecorator(*Operation, Result);
-				return true;
+				if (TOptional<FDropResult> Result = Start(*Storage, *DropSystem, Geometry, InputEvent, *Operation))
+				{
+					UpdateOperationDecorator(*Operation, Result);
+					return true;
+				}
 			}
 		}
 	}
@@ -157,8 +159,10 @@ bool FWidgetDropHandler::PrepareInput(DataStorage::ICoreProvider& Storage, UDrop
 	using namespace UE::Editor::DataStorage;
 	
 	FRowHandleArray SourceRows;
-	DragAndDrop::GetRowsFromData(SourceRows, Operation);
-	SourceRows.Remove(InvalidRowHandle);
+	if (!DragAndDrop::GetRowsFromData(SourceRows, Operation))
+	{
+		return false; // If we lose data by converting to rows, we don't want to continue.
+	}
 	
 	return PrepareInput(Storage, DropSystem, SourceRows.GetRows());
 }
@@ -214,7 +218,7 @@ void FWidgetDropHandler::SetRowsFromParameters(DataStorage::ICoreProvider& Stora
 {
 }
 
-FWidgetDropHandler::FDropResult FWidgetDropHandler::Start(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem,
+TOptional<FWidgetDropHandler::FDropResult> FWidgetDropHandler::Start(DataStorage::ICoreProvider& Storage, UDropOperationSystem& DropSystem,
                                                           const FGeometry& Geometry, const FDragDropEvent& InputEvent, FDragDropOperation& Operation)
 {
 	using namespace UE::Editor::DataStorage;
@@ -229,7 +233,7 @@ FWidgetDropHandler::FDropResult FWidgetDropHandler::Start(DataStorage::ICoreProv
 	if (!PrepareInput(Storage, DropSystem, Operation))
 	{
 		Stop(Storage, DropSystem);
-		return { false, LOCTEXT("Drop_Unsupported", "Drop operation is unsupported.") };
+		return { };
 	}
 	(void)UpdateParameters(Storage, Geometry, InputEvent);
 	SetRowsFromParameters(Storage, InputRows.GetRows());

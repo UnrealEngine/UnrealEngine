@@ -15,7 +15,8 @@ class FRowHandleArray;
 namespace UE::Editor::DataStorage::DragAndDrop
 {
 
-UE_API void GetRowsFromData(FRowHandleArray& OutRows, const FDragDropOperation& InData);
+/** Tries to convert the dropped data into rows. Returns true if all data was successfully converted. */
+UE_API bool GetRowsFromData(FRowHandleArray& OutRows, const FDragDropOperation& InData);
 
 }
 
