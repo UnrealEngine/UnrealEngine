@@ -11,6 +11,7 @@
 
 class IPCGBaseSubsystem;
 struct FPCGStackContext;
+class APCGWorldActor;
 class UPCGComponent;
 
 enum class EPCGEditorPermissionMode : uint8
@@ -38,6 +39,8 @@ public:
 
 	DECLARE_EVENT_OneParam(IPCGEditorModule, FPermissionModeChanged, EPCGEditorPermissionMode);
 	virtual FPermissionModeChanged& OnPermissionModeChanged() = 0;
+
+	static bool ShouldTreatViewportAsGenerationSource(const APCGWorldActor* InPCGWorldActor);
 #endif
 
 protected:
@@ -63,6 +66,10 @@ protected:
 	virtual TArray<FPCGStackSharedPtr> GetExecutedStacksPtrs(const IPCGGraphExecutionSource* InSource, const UPCGGraph* InSubgraph, bool bOnlyWithSubgraphAsCurrentFrame = true) = 0;
 
 	virtual void NotifyGraphChanged(UPCGGraph* InGraph, EPCGChangeType ChangeType) = 0;
+
+#if WITH_EDITOR
+	virtual bool ShouldTreatViewportAsGenerationSourceInternal(const APCGWorldActor* InPCGWorldActor) const = 0;
+#endif
 
 	PCG_API static void SetEditorModule(IPCGEditorModule* InModule);
 };

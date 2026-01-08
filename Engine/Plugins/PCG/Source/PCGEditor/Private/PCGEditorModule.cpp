@@ -35,6 +35,7 @@
 #include "PCGEditorSettings.h"
 #include "PCGEditorStyle.h"
 #include "PCGEditorUtils.h"
+#include "PCGWorldActor.h"
 #include "ChangeTracking/PCGActorTracker.h"
 #include "ChangeTracking/PCGComponentChangeHandler.h"
 #include "ChangeTracking/PCGLandscapeTracker.h"
@@ -76,7 +77,10 @@
 #include "LevelEditorMenuContext.h"
 #include "PropertyEditorModule.h"
 #include "ScopedTransaction.h"
+#include "SEnumCombo.h"
+#include "SLevelViewport.h"
 #include "ToolMenus.h"
+#include "ToolMenuEntry.h"
 #include "Data/DataView/PCGDataViewData.h"
 #include "DataVisualizations/PCGDataViewVisualization.h"
 #include "Details/PCGRaycastFilterRuleCollectionDetails.h"
@@ -194,6 +198,80 @@ void FPCGEditorModule::ShutdownModule()
 	FEditorBuildUtils::UnregisterCustomBuildType(PCGEditorModule::PCGBuildType);
 }
 
+void FPCGEditorModule::ExtendShowFlagsMenu()
+{
+	check(GEditor);
+
+	UToolMenu* const Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.ViewportToolbar.Show");
+	if (!Menu)
+	{
+		return;
+	}
+	
+	FToolMenuSection& AllShowFlagsSection = Menu->FindOrAddSection("AllShowFlags");
+
+	AllShowFlagsSection.AddEntry(FToolMenuEntry::InitSubMenu(
+		"ShowFlagsPCG",
+		LOCTEXT("ShowFlagsPCGMenu", "PCG"),
+		LOCTEXT("ShowFlagsPCGMenu_ToolTip", "PCG Specific show flags"),
+		FNewToolMenuDelegate::CreateLambda(
+			[](UToolMenu* Submenu)
+			{
+				TSharedPtr<::SLevelViewport> Viewport = ULevelViewportContext::GetLevelViewport(Submenu);
+				if (!Viewport)
+				{
+					return;
+				}
+
+				if (!Viewport->GetWorld())
+				{
+					return;
+				}
+
+				{
+					FToolMenuSection& Section = Submenu->AddSection("ShowFlagsRuntimePCG", LOCTEXT("ShowFlagsRuntimePCGLabel", "Runtime"));
+
+					auto CreateTreatViewportAsGenerationSourceWidget = []()
+					{
+						return SNew(SEnumComboBox, StaticEnum<EPCGTreatViewportAsGenerationSource>())
+								.CurrentValue_Static(&FPCGEditorModule::GetTreatEditorViewportAsGenerationSourceValue)
+								.OnEnumSelectionChanged_Static(&FPCGEditorModule::OnTreatEditorViewportAsGenerationSourceValueChanged);
+					};
+
+					FToolMenuEntry TreatEditorViewportAsGenerationSourceMenuEntry = FToolMenuEntry::InitWidget(
+						"TreatEditorViewportAsGenerationSource",
+						CreateTreatViewportAsGenerationSourceWidget(),
+						LOCTEXT("TreatEditorViewportAsGenerationSourceLabel", "Treat Editor Viewport as Generation Source")
+					);
+					Section.AddEntry(TreatEditorViewportAsGenerationSourceMenuEntry);
+				}
+			}
+		),
+		false,
+		FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), "PCG.EditorIcon")
+	));
+}
+
+int32 FPCGEditorModule::GetTreatEditorViewportAsGenerationSourceValue()
+{
+	EPCGTreatViewportAsGenerationSource Value = EPCGTreatViewportAsGenerationSource::PCGWorldActor;
+	if (const UPCGEditorSettings* EditorSettings = GetDefault<UPCGEditorSettings>())
+	{
+		Value = EditorSettings->TreatViewportAsGenerationSource;
+	}
+	return (int32)Value;
+}
+
+void FPCGEditorModule::OnTreatEditorViewportAsGenerationSourceValueChanged(int32 Value, ESelectInfo::Type SelectInfo)
+{
+	EPCGTreatViewportAsGenerationSource NewValue = static_cast<EPCGTreatViewportAsGenerationSource>(Value);
+	if (UPCGEditorSettings* EditorSettings = GetMutableDefault<UPCGEditorSettings>())
+	{
+		EditorSettings->TreatViewportAsGenerationSource = NewValue;
+		EditorSettings->SaveConfig();
+	}
+}
+
 void FPCGEditorModule::OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEditor)
 {
 	if (GEditor)
@@ -208,6 +286,8 @@ void FPCGEditorModule::OnLevelEditorCreated(TSharedPtr<ILevelEditor> InLevelEdit
 		}
 
 		GEditor->OnSceneMaterialsModifiedEvent().AddRaw(this, &FPCGEditorModule::OnSceneMaterialsModified);
+
+		ExtendShowFlagsMenu();
 	}
 }
 
@@ -219,6 +299,30 @@ bool FPCGEditorModule::ShouldDisableCPUThrottling()
 		{
 			return PCGSubsystem->IsAnyGraphCurrentlyExecuting();
 		}
+	}
+
+	return false;
+}
+
+bool FPCGEditorModule::ShouldTreatViewportAsGenerationSourceInternal(const APCGWorldActor* InPCGWorldActor) const
+{
+	EPCGTreatViewportAsGenerationSource Value = EPCGTreatViewportAsGenerationSource::PCGWorldActor;
+
+	if (const UPCGEditorSettings* EditorSettings = GetDefault<UPCGEditorSettings>())
+	{
+		Value = EditorSettings->TreatViewportAsGenerationSource;
+	}
+
+	switch (Value)
+	{
+		case EPCGTreatViewportAsGenerationSource::PCGWorldActor:
+			return InPCGWorldActor && InPCGWorldActor->bTreatEditorViewportAsGenerationSource;
+		case EPCGTreatViewportAsGenerationSource::Always:
+			return true;
+		case EPCGTreatViewportAsGenerationSource::Never:
+			return false;
+		default:
+			check(false);
 	}
 
 	return false;

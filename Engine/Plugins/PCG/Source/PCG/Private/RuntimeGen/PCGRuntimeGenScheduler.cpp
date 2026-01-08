@@ -32,6 +32,8 @@
 #include "WorldPartition/WorldPartitionSubsystem.h"
 
 #if WITH_EDITOR
+#include "Editor/IPCGEditorModule.h"
+
 #include "EditorViewportClient.h"
 #endif
 
@@ -1397,7 +1399,7 @@ void FPCGRuntimeGenScheduler::TickCVars(const APCGWorldActor* InPCGWorldActor)
 	}
 
 #if WITH_EDITOR
-	const bool bTreatEditorViewportAsGenSource = InPCGWorldActor->bTreatEditorViewportAsGenerationSource;
+	const bool bTreatEditorViewportAsGenSource = IPCGEditorModule::ShouldTreatViewportAsGenerationSource(InPCGWorldActor);
 	
 	if (bTreatEditorViewportAsGenSource != bTreatEditorViewportAsGenSourcePreviousFrame && Context.World && Context.World->IsEditorWorld())
 	{

@@ -19,6 +19,8 @@
 #include "WorldPartition/WorldPartition.h"
 
 #if WITH_EDITOR
+#include "Editor/IPCGEditorModule.h"
+
 #include "EditorViewportClient.h"
 #endif
 
@@ -250,7 +252,7 @@ void FPCGGenSourceManager::UpdatePerTickGenSources(const APCGWorldActor* InPCGWo
 	EditorCameraGenSource->EditorViewportClient = nullptr;
 
 	// Update the active editor viewport client for the EditorCameraGenSource, only if requested by the world actor, in-editor, and the viewport is visible.
-	if (InPCGWorldActor->bTreatEditorViewportAsGenerationSource && !Context.World->IsGameWorld() && GEditor)
+	if (IPCGEditorModule::ShouldTreatViewportAsGenerationSource(InPCGWorldActor) && !Context.World->IsGameWorld() && GEditor)
 	{
 		if (FViewport* Viewport = GEditor->GetActiveViewport())
 		{

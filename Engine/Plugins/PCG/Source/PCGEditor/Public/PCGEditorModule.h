@@ -74,12 +74,18 @@ protected:
 
 	void OnPreExit();
 
+	void ExtendShowFlagsMenu();
+	static int32 GetTreatEditorViewportAsGenerationSourceValue();
+	static void OnTreatEditorViewportAsGenerationSourceValueChanged(int32 Value, ESelectInfo::Type SelectInfo);
+
 	/** [EXPERIMENTAL] Used to refresh procedural instances when materials are modified which can otherwise be lost.
 	* Note: This function subject to change/removal without deprecation.
 	*/
 	void OnSceneMaterialsModified();
 
 	bool ShouldDisableCPUThrottling();
+
+	virtual bool ShouldTreatViewportAsGenerationSourceInternal(const APCGWorldActor* InPCGWorldActor) const override;
 
 	TArray<TSharedRef<IAssetTypeActions>> RegisteredAssetTypeActions;
 	static EAssetTypeCategories::Type PCGAssetCategory;

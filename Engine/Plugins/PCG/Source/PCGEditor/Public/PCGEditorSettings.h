@@ -22,6 +22,14 @@ enum class EPCGEditorDoubleClickAction : uint8
 	JumpToSourceFile UMETA(DisplayName = "View Source File (C++)")
 };
 
+UENUM()
+enum class EPCGTreatViewportAsGenerationSource : uint8
+{
+	PCGWorldActor UMETA(DisplayName = "Use PCG World Actor flag"),
+	Always,
+	Never,
+};
+
 UCLASS(MinimalAPI, config=Editor, meta=(DisplayName="PCG"))
 class UPCGEditorProjectSettings : public UDeveloperSettings
 {
@@ -268,6 +276,10 @@ public:
 	/** Allow selecting PCG partition actors in the viewport/outliner. */
 	UPROPERTY(EditAnywhere, config, Category = "Workflow")
 	bool bCanSelectPartitionActors = true;
+
+	/** Controls if we want to treat the viewport as a runtime generation source */
+	UPROPERTY(EditAnywhere, config, Category = "Editor Performance")
+	EPCGTreatViewportAsGenerationSource TreatViewportAsGenerationSource = EPCGTreatViewportAsGenerationSource::PCGWorldActor;
 
 	/** Specify if we want to disable CPU Throttling when a PCG Graph is executing, this will improve execution time when app is out of focus/minimized */
 	UPROPERTY(EditAnywhere, config, Category = "Editor Performance", meta = (DisplayName = "Disable CPU throttling during graph execution"))
