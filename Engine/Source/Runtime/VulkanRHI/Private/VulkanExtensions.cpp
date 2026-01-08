@@ -348,6 +348,7 @@ public:
 private:
 	VkPhysicalDeviceMaintenance6FeaturesKHR Maintenance6Features;
 };
+
 // ***** VK_KHR_maintenance7
 class FVulkanKHRMaintenance7Extension : public FVulkanDeviceExtension
 {
@@ -395,6 +396,42 @@ private:
 	VkPhysicalDeviceMaintenance7FeaturesKHR Maintenance7Features;
 };
 
+// ***** VK_KHR_maintenance9
+class FVulkanKHRMaintenance9Extension : public FVulkanDeviceExtension
+{
+public:
+
+	FVulkanKHRMaintenance9Extension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_KHR_MAINTENANCE_9_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED)
+	{
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(Maintenance9Features, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_9_FEATURES_KHR);
+		AddToPNext(PhysicalDeviceFeatures2, Maintenance9Features);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = (Maintenance9Features.maintenance9 == VK_TRUE);
+		if (bRequirementsPassed)
+		{
+			ExtensionFlags.HasKHRMaintenance9 = true;
+		}
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, Maintenance9Features);
+		}
+	}
+
+private:
+	VkPhysicalDeviceMaintenance9FeaturesKHR Maintenance9Features;
+};
 
 // ***** VK_KHR_driver_properties
 class FVulkanKHRDriverPropertiesExtension : public FVulkanDeviceExtension
@@ -2505,6 +2542,7 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanKHRMaintenance5Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRMaintenance6Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanKHRMaintenance7Extension);
+	ADD_CUSTOM_EXTENSION(FVulkanKHRMaintenance9Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanShaderAtomicInt64Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanShaderImageAtomicInt64Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTScalarBlockLayoutExtension);

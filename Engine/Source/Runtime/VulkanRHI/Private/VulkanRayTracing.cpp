@@ -1734,7 +1734,10 @@ FVulkanRayTracingCompactedSizeQueryPool::FVulkanRayTracingCompactedSizeQueryPool
 	: FVulkanQueryPool(InDevice, InMaxQueries, EVulkanQueryPoolType::ASCompactedSize)
 {
 	QueryOutput.SetNumZeroed(InMaxQueries);
-	VulkanRHI::vkResetQueryPoolEXT(InDevice.GetHandle(), QueryPool, 0, MaxQueries);
+	if (bIsDirty)
+	{
+		VulkanRHI::vkResetQueryPoolEXT(InDevice.GetHandle(), QueryPool, 0, MaxQueries);
+	}
 }
 
 void FVulkanRayTracingCompactedSizeQueryPool::EndBatch(FVulkanCommandListContext& CommandContext)
@@ -1742,9 +1745,9 @@ void FVulkanRayTracingCompactedSizeQueryPool::EndBatch(FVulkanCommandListContext
 	SyncPoint = CommandContext.GetContextSyncPoint();
 }
 
-void FVulkanRayTracingCompactedSizeQueryPool::Reset(FVulkanCommandBuffer& InCmdBuffer)
+void FVulkanRayTracingCompactedSizeQueryPool::Reset()
 {
-	VulkanRHI::vkCmdResetQueryPool(InCmdBuffer.GetHandle(), QueryPool, 0, MaxQueries);
+	VulkanRHI::vkResetQueryPoolEXT(Device.GetHandle(), QueryPool, 0, MaxQueries);
 	SyncPoint = nullptr;
 	check(QueryOutput.Num() == MaxQueries);
 	FMemory::Memzero(QueryOutput.GetData(), MaxQueries * sizeof(uint64));
@@ -1825,10 +1828,10 @@ void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext
 	// If we have an active batch, wait on those queries and launch compaction when the complete
 	if (ActiveBLASes.Num() > 0)
 	{		
-		FVulkanCommandBuffer& CmdBuffer = InCommandContext.GetCommandBuffer();
-
 		if (QueryPool->TryGetResults(ActiveBLASes.Num()))
 		{
+			FVulkanCommandBuffer& CmdBuffer = InCommandContext.GetCommandBuffer();
+
 			// Compact
 			for (int32 BLASIndex = 0; BLASIndex < ActiveBLASes.Num(); ++BLASIndex)
 			{
@@ -1838,7 +1841,7 @@ void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext
 				}
 			}
 
-			QueryPool->Reset(CmdBuffer);
+			QueryPool->Reset();
 
 			ActiveBLASes.Empty(GVulkanRayTracingMaxBatchedCompaction);
 

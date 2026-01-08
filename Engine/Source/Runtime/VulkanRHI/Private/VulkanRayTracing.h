@@ -327,7 +327,7 @@ public:
 
 	void EndBatch(FVulkanCommandListContext& CommandContext);
 	bool TryGetResults(uint32 NumResults);
-	void Reset(FVulkanCommandBuffer& InCmdBuffer);
+	void Reset();
 
 	TArray<uint64> QueryOutput;
 	FVulkanSyncPointRef SyncPoint;

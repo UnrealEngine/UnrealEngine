@@ -65,6 +65,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTImageCompressionControl : 1;
 			uint64 HasEXTMutableDescriptorType : 1;
 			uint64 HasKHRMaintenance7 : 1;
+			uint64 HasKHRMaintenance9 : 1;
 			uint64 HasEXTShaderObject : 1;
 			uint64 HasEXTGraphicsPipelineLibrary : 1;
 			uint64 HasEXTDeviceGeneratedCommands : 1;
