@@ -288,6 +288,12 @@ public:
 
 private:
 
+#if WITH_EDITOR
+	FDelegateHandle OnControlRigEditorSettingChangedHandle;
+	void BindEditorDelegates();
+	void UnbindEditorDelegates();
+#endif
+
 	FSpaceChannelAddedEvent OnSpaceChannelAdded;
 	/** Control Rig that controls us*/
 	UPROPERTY()
@@ -650,6 +656,7 @@ protected:
 	UE_API void MaskOutIfThereAreMaskedControls(const FName& InControlName);
 
 	//~ UMovieSceneSection interface
+	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void PostEditImport() override;
 	UE_API virtual void PostLoad() override;

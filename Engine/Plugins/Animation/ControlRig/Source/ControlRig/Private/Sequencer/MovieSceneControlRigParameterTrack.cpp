@@ -82,9 +82,11 @@ UMovieSceneControlRigParameterTrack::UMovieSceneControlRigParameterTrack(const F
 	UE::MovieScene::ShouldUseLegacyControlRigTemplate = &UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate;
 
 #if WITH_EDITOR
-	OnPreBeginPIEHandle = FEditorDelegates::PreBeginPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnPreBeginPIE);
-	EndPIEHandle = FEditorDelegates::EndPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnEndPIE);
-	ShutdownPIEHandle = FEditorDelegates::ShutdownPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnShutdownPIE);
+	// If we are in the process of loading, we can't be certain that we aren't already inside one of these delegate's broadcasts
+	if (!IsAsyncLoading())
+	{
+		BindPIEDelegates();
+	}
 #endif
 }
 
@@ -94,9 +96,7 @@ void UMovieSceneControlRigParameterTrack::BeginDestroy()
 	UnbindControlRigDelegates();
 	
 #if WITH_EDITOR
-	FEditorDelegates::PreBeginPIE.Remove(OnPreBeginPIEHandle);
-	FEditorDelegates::EndPIE.Remove(EndPIEHandle);
-	FEditorDelegates::ShutdownPIE.Remove(ShutdownPIEHandle);
+	UnbindPIEDelegates();
 #endif
 }
 
@@ -695,6 +695,8 @@ void UMovieSceneControlRigParameterTrack::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
+	BindPIEDelegates();
+
 	FCoreUObjectDelegates::OnEndLoadPackage.AddUObject(this, &UMovieSceneControlRigParameterTrack::HandlePackageDone);
 	// If we have a control Rig and it's not a native one, register OnEndLoadPackage callback on instance directly
 	if (ControlRig && !ControlRig->GetClass()->IsNative())
@@ -709,7 +711,6 @@ void UMovieSceneControlRigParameterTrack::PostLoad()
 	}
 
 	BindControlRigDelegates();
-
 }
 
 //mz todo this is coming from BuildPatchServices in Runtime/Online/BuildPatchServices/Online/Core/AsyncHelper.h
@@ -880,6 +881,20 @@ void UMovieSceneControlRigParameterTrack::DeclareConstructClasses(TArray<FTopLev
 #endif
 
 #if WITH_EDITOR
+void UMovieSceneControlRigParameterTrack::BindPIEDelegates()
+{
+	OnPreBeginPIEHandle = FEditorDelegates::PreBeginPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnPreBeginPIE);
+	EndPIEHandle = FEditorDelegates::EndPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnEndPIE);
+	ShutdownPIEHandle = FEditorDelegates::ShutdownPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnShutdownPIE);
+}
+
+void UMovieSceneControlRigParameterTrack::UnbindPIEDelegates()
+{
+	FEditorDelegates::PreBeginPIE.Remove(OnPreBeginPIEHandle);
+	FEditorDelegates::EndPIE.Remove(EndPIEHandle);
+	FEditorDelegates::ShutdownPIE.Remove(ShutdownPIEHandle);
+}
+
 void UMovieSceneControlRigParameterTrack::HandlePackageDone(const FEndLoadPackageContext& Context)
 {
 	if (!ControlRig || ControlRig->GetClass()->IsNative())

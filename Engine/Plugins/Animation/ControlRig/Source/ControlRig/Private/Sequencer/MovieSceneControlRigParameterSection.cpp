@@ -945,12 +945,14 @@ UMovieSceneControlRigParameterSection::UMovieSceneControlRigParameterSection() :
 	Weight.SetDefault(1.0f);
 
 #if WITH_EDITOR
-
 	static const FMovieSceneChannelMetaData MetaData("Weight", LOCTEXT("WeightChannelText", "Weight"));
 	ChannelProxy = MakeShared<FMovieSceneChannelProxy>(Weight, MetaData, TMovieSceneExternalValue<float>());
 
-	UControlRigEditorSettings::Get()->OnSettingChanged().AddUObject(this, &UMovieSceneControlRigParameterSection::OnControlRigEditorSettingChanged);
-
+	// If we are in the process of loading, we can't be certain that we aren't already inside one of these delegate's broadcasts
+	if (!IsAsyncLoading())
+	{
+		BindEditorDelegates();
+	}
 #else
 
 	ChannelProxy = MakeShared<FMovieSceneChannelProxy>(Weight);
@@ -1148,6 +1150,13 @@ void UMovieSceneControlRigParameterSection::SetBlendType(EMovieSceneBlendType In
 	}
 }
 
+void UMovieSceneControlRigParameterSection::BeginDestroy()
+{
+	Super::BeginDestroy();
+#if WITH_EDITOR
+	UnbindEditorDelegates();
+#endif
+}
 
 void UMovieSceneControlRigParameterSection::Serialize(FArchive& Ar)
 {
@@ -1253,6 +1262,9 @@ void UMovieSceneControlRigParameterSection::PostEditImport()
 void UMovieSceneControlRigParameterSection::PostLoad()
 {
 	Super::PostLoad();
+#if WITH_EDITOR
+	BindEditorDelegates();
+#endif
 	PostLoadConstraintChannels();
 }
 
@@ -3193,6 +3205,15 @@ void UMovieSceneControlRigParameterSection::OnControlRigEditorSettingChanged(UOb
 	}
 }
 
+void UMovieSceneControlRigParameterSection::BindEditorDelegates()
+{
+	OnControlRigEditorSettingChangedHandle = UControlRigEditorSettings::Get()->OnSettingChanged().AddUObject(this, &UMovieSceneControlRigParameterSection::OnControlRigEditorSettingChanged);
+}
+
+void UMovieSceneControlRigParameterSection::UnbindEditorDelegates()
+{
+	UControlRigEditorSettings::Get()->OnSettingChanged().Remove(OnControlRigEditorSettingChangedHandle);
+}
 #endif
 
 void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlRig* InControlRig, bool bSetDefault)

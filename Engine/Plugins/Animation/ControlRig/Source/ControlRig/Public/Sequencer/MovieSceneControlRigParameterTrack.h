@@ -98,6 +98,8 @@ private:
 
 
 #if WITH_EDITOR
+	void BindPIEDelegates();
+	void UnbindPIEDelegates();
 	void HandlePackageDone(const FEndLoadPackageContext& Context);
 	// control Rigs are ready only after its package is fully end-loaded
 	void HandleControlRigPackageDone(URigVMHost* InControlRig);
