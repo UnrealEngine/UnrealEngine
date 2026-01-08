@@ -127,6 +127,8 @@ void SSpinBox<NumericType>::Construct(const FArguments& InArgs)
 	Delta = InArgs._Delta;
 	ShiftMultiplier = InArgs._ShiftMultiplier;
 	CtrlMultiplier = InArgs._CtrlMultiplier;
+	ShiftAltMultiplier = InArgs._ShiftAltMultiplier;
+	CtrlAltMultiplier = InArgs._CtrlAltMultiplier;
 	LinearDeltaSensitivity = InArgs._LinearDeltaSensitivity;
 
 	BackgroundHoveredBrush = &InArgs._Style->HoveredBackgroundBrush;
@@ -578,16 +580,8 @@ FReply SSpinBox<NumericType>::OnMouseWheel(const FGeometry& MyGeometry, const FP
 		const bool bIsSmallStep = !bIsIntegral && (GetMaxSliderValue() - GetMinSliderValue()) <= SmallStepSizeMax;
 		double Step = WheelStep.IsSet() && WheelStep.Get().IsSet() ? WheelStep.Get().GetValue() : (bIsSmallStep ? SmallStepSize : StepSize);
 
-		if (MouseEvent.IsControlDown())
-		{
-			// If no value is set for WheelSmallStep, we use the DefaultStep multiplied by the CtrlMultiplier
-			Step *= CtrlMultiplier.Get();
-		}
-		else if (MouseEvent.IsShiftDown())
-		{
-			// If no value is set for WheelBigStep, we use the DefaultStep multiplied by the ShiftMultiplier
-			Step *= ShiftMultiplier.Get();
-		}
+		// Apply multiplier based on mouse event
+		Step *= GetInputEventMultiplier(MouseEvent);
 
 		const double Sign = (MouseEvent.GetWheelDelta() > 0) ? 1.0 : -1.0;
 		const double NewValue = InternalValue + (Sign * Step);
@@ -1083,6 +1077,37 @@ float SSpinBox<NumericType>::Fraction(double InValue, double InMinValue, double 
 }
 
 template <typename NumericType>
+float SSpinBox<NumericType>::GetInputEventMultiplier(const FInputEvent& InEvent) const
+{
+	float Multiplier = 1.f;
+
+	if (InEvent.IsShiftDown())
+	{
+		if (InEvent.IsAltDown())
+		{
+			Multiplier = ShiftAltMultiplier.Get();
+		}
+		else
+		{
+			Multiplier = ShiftMultiplier.Get();
+		}
+	}
+	else if (InEvent.IsControlDown())
+	{
+		if (InEvent.IsAltDown())
+		{
+			Multiplier = CtrlAltMultiplier.Get();
+		}
+		else
+		{
+			Multiplier = CtrlMultiplier.Get();
+		}
+	}
+
+	return Multiplier;
+}
+
+template <typename NumericType>
 void SSpinBox<NumericType>::UpdateIsSpinRangeUnlimited()
 {
 	bUnlimitedSpinRange = !((MinValue.Get().IsSet() && MaxValue.Get().IsSet()) || (MinSliderValue.Get().IsSet() && MaxSliderValue.Get().IsSet()));
@@ -1135,15 +1160,9 @@ double SSpinBox<NumericType>::GetDefaultStepSize(const FInputEvent& InputEvent)
 	const bool bIsSmallStep = (GetMaxSliderValue() - GetMinSliderValue()) <= SmallStepSizeMax;
 	double Step = bIsSmallStep ? SmallStepSize : StepSize;
 
-	if (InputEvent.IsControlDown())
-	{
-		Step *= CtrlMultiplier.Get();
-	}
-	else if (InputEvent.IsShiftDown())
-	{
-		Step *= ShiftMultiplier.Get();
-	}
-	
+	// Apply multiplier based on mouse event
+	Step *= GetInputEventMultiplier(InputEvent);
+
 	return Step;
 }
 

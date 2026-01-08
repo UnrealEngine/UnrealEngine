@@ -86,6 +86,8 @@ public:
 		, _Delta(0)
 		, _ShiftMultiplier(10.f)
 		, _CtrlMultiplier(0.1f)
+		, _ShiftAltMultiplier(100.f)
+		, _CtrlAltMultiplier(0.01f)
 		, _SupportDynamicSliderMaxValue(false)
 		, _SupportDynamicSliderMinValue(false)
 		, _SliderExponent(1.f)
@@ -133,6 +135,10 @@ public:
 		SLATE_ATTRIBUTE(float, ShiftMultiplier)
 		/** Multiplier to use when ctrl is held down */
 		SLATE_ATTRIBUTE(float, CtrlMultiplier)
+		/** Multiplier to use when shift+alt is held down */
+		SLATE_ATTRIBUTE(float, ShiftAltMultiplier)
+		/** Multiplier to use when ctrl+alt is held down */
+		SLATE_ATTRIBUTE(float, CtrlAltMultiplier)
 		/** If we're an unbounded spinbox, what value do we divide mouse movement by before multiplying by Delta. Requires Delta to be set. */
 		SLATE_ATTRIBUTE(int32, LinearDeltaSensitivity)
 		/** Tell us if we want to support dynamically changing of the max value using alt */
@@ -393,7 +399,9 @@ protected:
 	SLATE_API static float Fraction(double InValue, double InMinValue, double InMaxValue);
 
 private:
-	
+	/** Returns the specific step multiplier based on the modifier keys pressed */
+	float GetInputEventMultiplier(const FInputEvent& InEvent) const;
+
 	// New value to be Committed on Tick for MouseMove events
 	// This exists to insulate high-frequency mouse move events which can fire many times during input processing
 	// from the side-effects of committing the spinbox value
@@ -435,8 +443,13 @@ private:
 
 	float DistanceDragged;
 	TAttribute<NumericType> Delta;
+
+	// Step multipliers
 	TAttribute<float> ShiftMultiplier;
 	TAttribute<float> CtrlMultiplier;
+	TAttribute<float> ShiftAltMultiplier;
+	TAttribute<float> CtrlAltMultiplier;
+
 	TAttribute<int32> LinearDeltaSensitivity;
 	TAttribute<float> SliderExponent;
 	TAttribute<NumericType> SliderExponentNeutralValue;
