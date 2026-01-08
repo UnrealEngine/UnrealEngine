@@ -65,6 +65,16 @@ namespace IElectraDecoderFeature
 	const TCHAR* const StartcodeToLength = TEXT("startcode_to_length");
 
 	/**
+	 * FVariant(bool)
+	 *    true - input data gets modified in place
+	 *    false - input data remains unchanged
+	 *
+	 * If the input access unit is modified in place this should be set to true
+	 * to have the higher up decoder layer create a copy of the data if necessary.
+	 */
+	const TCHAR* const ModifiesInputAUInPlace = TEXT("modifies_input_au_in_place");
+
+	/**
 	 * FVariant(FTimespan)
 	 *    Time offset with which to feed decoder input earlier
 	 *    than indicated by the decode timestamp.
