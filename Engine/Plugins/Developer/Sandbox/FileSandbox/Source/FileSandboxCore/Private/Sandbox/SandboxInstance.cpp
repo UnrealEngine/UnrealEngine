@@ -191,6 +191,11 @@ void FSandboxInstance::EnumerateFileChanges(TFunctionRef<FProcessFileChangeSigna
 	FileSandboxCore::EnumerateFileChanges(*PlatformFile->GetLowerLevel(), GetRootDirectory(), ManifestContent, InProcess);
 }
 
+TOptional<FDateTime> FSandboxInstance::GetSandboxedFileTimestamp(const FString& InFilePath) const
+{
+	return GetSandboxTimestamp(InFilePath, GetRootDirectory(), ManifestContent);
+}
+
 bool FSandboxInstance::DeletedPackageExistsInNonSandbox(const FString& InFilename) const
 {
 	return PlatformFile->DeletedPackageExistsInNonSandbox(InFilename);

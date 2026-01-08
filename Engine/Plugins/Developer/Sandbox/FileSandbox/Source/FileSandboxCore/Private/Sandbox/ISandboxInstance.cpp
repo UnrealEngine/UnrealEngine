@@ -2,6 +2,7 @@
 
 #include "ISandboxInstance.h"
 
+#include "Misc/DateTime.h"
 #include "Types/EBreakBehavior.h"
 #include "Types/Sandbox/DiscardArgs.h"
 #include "Types/Sandbox/DiscardResult.h"
@@ -27,12 +28,17 @@ void ISandboxInstance::DiscardAll()
 FGatheredFileChanges ISandboxInstance::GatherChangedFiles(EFileChangeGatherFlags InFlags) const
 {
 	FGatheredFileChanges Result;
-	EnumerateFileChanges([InFlags, &Result](const FString& InFile, ESandboxFileChange InChange)
+	EnumerateFileChanges([this, InFlags, &Result](const FString& InFile, ESandboxFileChange InChange)
 	{
 		Result.NonSandboxPaths.Add(InFile);
 		if (EnumHasAnyFlags(InFlags, EFileChangeGatherFlags::IncludeChangeTypes))
 		{
 			Result.FileActions.Add(InChange);
+		}
+		if (EnumHasAnyFlags(InFlags, EFileChangeGatherFlags::IncludeTimestamps))
+		{
+			const TOptional<FDateTime> Timestamp = GetSandboxedFileTimestamp(InFile);
+			Result.Timestamps.Add(Timestamp.Get(FDateTime::MinValue()));
 		}
 		return EBreakBehavior::Continue;
 	});

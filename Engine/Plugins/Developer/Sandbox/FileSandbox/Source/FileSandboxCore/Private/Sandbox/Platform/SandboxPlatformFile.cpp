@@ -18,6 +18,7 @@
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
 #include "RenderingThread.h"
+#include "SanboxedFilePathUtils.h"
 #include "Sandbox/Persist/DiffUtils.h"
 #include "Sandbox/Persist/DiscardUtils.h"
 #include "Sandbox/Persist/PersistUtils.h"
@@ -891,13 +892,9 @@ FSandboxedPlatformFilePath FSandboxPlatformFile::ToSandboxPath_Absolute(FString 
 		FScopeLock SandboxMountPointsLock(&SandboxMountPointsCS);
 		for (const FSandboxMountPoint& SandboxMountPoint : SandboxMountPoints)
 		{
-			// Mount point are stored with a trailing slash to prevent matching mount point with similar names -> (/Bla/Content, /Bla/ContentSupreme)
-			// So we test without the slash to make sure with can match mount point directly -> (/Bla/Content match /Bla/Content/)
-			const FString& PathStr = SandboxMountPoint.Path.GetNonSandboxPath();
-			int32 PathStrNoSlashLength = PathStr.Len() - 1;
-			if (FCString::Strnicmp(*InFilename, *PathStr, PathStrNoSlashLength) == 0 && (InFilename.Len() == PathStrNoSlashLength || InFilename[PathStrNoSlashLength] == TEXT('/')))
+			if (const TOptional<FSandboxedPlatformFilePath> Path = MakeSandboxedFilePathIfInMountPoint(InFilename, SandboxMountPoint.Path))
 			{
-				return FSandboxedPlatformFilePath::CreateSandboxPath(MoveTemp(InFilename), SandboxMountPoint.Path);
+				return *Path;
 			}
 		}
 	}

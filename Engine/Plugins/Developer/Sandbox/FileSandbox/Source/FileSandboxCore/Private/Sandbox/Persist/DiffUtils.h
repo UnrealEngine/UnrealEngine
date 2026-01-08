@@ -4,6 +4,7 @@
 
 #include "ISandboxManager.h"
 #include "Containers/ContainersFwd.h"
+#include "Data/ManifestData.h"
 #include "Sandbox/Platform/SandboxedPlatformFilePath.h"
 #include "Templates/FunctionFwd.h"
 #include "Types/EBreakBehavior.h"
@@ -63,9 +64,6 @@ void ScanForEditedOrAddedFiles(
 	TFunctionRef<FHandleFilePathSignature> InHandleEditedFile,
 	TFunctionRef<FHandleFilePathSignature> InHandleAddedFile
 	);
-
-/** Enumerates all mount points in the engine. */
-void EnumerateMountPoints(TFunctionRef<EBreakBehavior(const FString& InAssetPath, const FString& InFilesystemPath)> InProcess);
 
 /** 
  * Shared logic for determining the effective file changes.

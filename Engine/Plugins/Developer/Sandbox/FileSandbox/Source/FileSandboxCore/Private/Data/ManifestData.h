@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AbsoluteFilePathArray.h"
+#include "TimedAbsoluteFilePathArray.h"
 #include "Data/VersionInfo.h"
 #include "ManifestData.generated.h"
 
@@ -15,9 +16,12 @@ struct FFileSandboxCore_ManifestData
 {
 	GENERATED_BODY()
 	
-	/** Absolute non-sandbox paths to files deleted in sandbox. */
+	/**
+	 * Absolute non-sandbox paths to files deleted in sandbox. 
+	 * Also saved the timestamp of the remove operation.
+	 */
 	UPROPERTY()
-	FFileSandboxCore_AbsoluteFilePathArray DeletedFiles;
+	FFileSandboxCore_TimedAbsoluteFilePathArray DeletedFiles;
 
 	/** Absolute non-sandbox paths to files modified in sandbox. */
 	UPROPERTY()

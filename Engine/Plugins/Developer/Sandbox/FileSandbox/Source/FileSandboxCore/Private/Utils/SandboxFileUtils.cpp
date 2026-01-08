@@ -7,7 +7,11 @@
 #include "Data/ManifestData.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Optional.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Sandbox/Platform/SanboxedFilePathUtils.h"
+#include "Sandbox/Platform/SandboxedPlatformFilePath.h"
+#include "Types/EBreakBehavior.h"
 
 namespace UE::FileSandboxCore
 {
@@ -51,5 +55,54 @@ FString GetMetadataFileName()
 FString GetSandboxMountPointRoot(const FString& InSandboxRootPath)
 {
 	return InSandboxRootPath / TEXT("Sandbox");
+}
+
+void EnumerateMountPoints(TFunctionRef<EBreakBehavior(const FString& InAssetPath, const FString& InFilesystemPath)> InProcess)
+{
+	TArray<FString> RootPaths;
+	FPackageName::QueryRootContentPaths(RootPaths);
+	for (const FString& AssetPath : RootPaths)
+	{
+		const FString FilesystemPath = FPackageName::LongPackageNameToFilename(AssetPath);
+		if (InProcess(AssetPath, FilesystemPath) == EBreakBehavior::Break)
+		{
+			break;
+		}
+	}	
+}
+
+TOptional<FDateTime> GetSandboxTimestamp(
+	const FString& InRootSandboxPath, 
+	const FString& InNonSandboxPath, const FFileSandboxCore_ManifestData& InManifest
+	)
+{
+	const TArray<FString>& RemovedFiles = InManifest.DeletedFiles.GetFiles();
+	const int32 RemovedIndex = InManifest.DeletedFiles.GetFiles().IndexOfByPredicate([&InNonSandboxPath](const FString& RemovedFilePath)
+	{
+		return FPaths::IsSamePath(InNonSandboxPath, RemovedFilePath);
+	});
+	if (RemovedFiles.IsValidIndex(RemovedIndex))
+	{
+		// The file may have been removed but the user could have tempered with the manifest such that the timestamps are not the same length.
+		const TArray<FDateTime>& Timestamps = InManifest.DeletedFiles.GetTimestamps();
+		return Timestamps.IsValidIndex(RemovedIndex) ? Timestamps[RemovedIndex] : FDateTime::MinValue();
+	}
+	
+	FDateTime EditOrAddTime = FDateTime::MinValue();
+	const auto ProcessMountPoint = [&InRootSandboxPath, &InNonSandboxPath, &EditOrAddTime](const FString& InAssetPath, const FString& InFilesystemPath)
+		{
+			const FSandboxedPlatformFilePath MountPoint = FSandboxedPlatformFilePath::CreateMountPoint(
+				GetSandboxMountPointRoot(InRootSandboxPath), InAssetPath, InFilesystemPath
+			);
+			const TOptional<FSandboxedPlatformFilePath> FilePath = MakeSandboxedFilePathIfInMountPoint(InNonSandboxPath, MountPoint);
+			if (FilePath && ensure(FilePath->HasSandboxPath()))
+			{
+				EditOrAddTime = IFileManager::Get().GetTimeStamp(*FilePath->GetSandboxPath());
+				return EBreakBehavior::Break;
+			}
+			return EBreakBehavior::Continue;
+		};
+	EnumerateMountPoints(ProcessMountPoint);
+	return EditOrAddTime;
 }
 }

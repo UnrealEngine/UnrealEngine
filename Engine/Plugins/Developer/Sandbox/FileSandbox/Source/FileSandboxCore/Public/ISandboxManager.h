@@ -4,6 +4,7 @@
 
 #include "Delegates/Delegate.h"
 #include "Types/ArgsFwds.h"
+#include "Types/GatheredFileChanges.h"
 #include "Types/Manager/LeaveSandboxArgs.h"
 #include "Types/Manager/LeaveSandboxResult.h"
 #include "Types/Manager/SandboxCreationResult.h"
@@ -143,6 +144,9 @@ public:
 	
 	/** Alternative version that uses the sandbox root directory instead.*/
 	virtual void EnumerateFileChanges(const FString& InSandboxRootPath, TFunctionRef<FProcessFileChangeSignature> InProcess) const = 0;
+	
+	/** @return The timestamp at which the file was last modified by the sandbox, or FDateTime::MinValue(). */
+	virtual TOptional<FDateTime> GetSandboxedFileTimestamp(const FString& InSandboxRootPath, const FString& InFilePath) const = 0;
 	
 	/** @return Event invoked after a sandbox has been successfully created. */
 	virtual FSandboxInstanceEvent& OnPostSandboxStartup() = 0;

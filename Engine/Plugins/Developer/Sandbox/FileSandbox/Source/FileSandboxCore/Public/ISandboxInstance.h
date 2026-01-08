@@ -72,6 +72,9 @@ public:
 	 * @see GetDirtyPackages
 	 */
 	UE_API bool HasFileChanges() const;
+	
+	/** @return The timestamp at which the file was last modified by the sandbox, or FDateTime::MinValue(). */
+	virtual TOptional<FDateTime> GetSandboxedFileTimestamp(const FString& InFilePath) const = 0;
 
 	
 	/** @return Whether the given package file exists on non sandbox path, i.e. whether the file was deleted in sandbox mode. */

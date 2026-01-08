@@ -2,12 +2,15 @@
 
 #include "SandboxManager.h"
 
+#include "IFileSandboxCoreModule.h"
+#include "ISandboxRepository.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "LogFileSandbox.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
 #include "Persist/DiffUtils.h"
+#include "Platform/SanboxedFilePathUtils.h"
 #include "Types/EBreakBehavior.h"
 #include "Types/SandboxFileChange.h"
 #include "Types/Manager/DeleteSandboxByDirectoryArgs.h"
@@ -135,18 +138,34 @@ FLeaveSandboxResult FSandboxManager::LeaveSandbox(const FLeaveSandboxArgs& InLea
 
 void FSandboxManager::EnumerateFileChanges(const FString& InSandboxRootPath, TFunctionRef<FProcessFileChangeSignature> InProcess) const
 {
-	ISandboxInstance* Instance = GetActiveSandboxInstance();
+	FSandboxInstance* Instance = GetSandboxInstanceInternal();
 	if (Instance && FPaths::IsSamePath(Instance->GetRootDirectory(), InSandboxRootPath))
 	{
-		Instance->EnumerateFileChanges(InProcess);
+		FileSandboxCore::EnumerateFileChanges(
+			Instance->GetLowerLevelPlatformFile(), Instance->GetRootDirectory(), Instance->GetManifestContent(), InProcess
+			);
+		return;
 	}
-	else if (const TOptional<FFileSandboxCore_ManifestData> Manifest = LoadManifest(InSandboxRootPath))
+	
+	if (const TOptional<FFileSandboxCore_ManifestData> Manifest = LoadManifest(InSandboxRootPath))
 	{
 		IPlatformFile& PlatformFile = Instance 
 			? *FPlatformFileManager::Get().GetPlatformFile().GetLowerLevel() 
 			: FPlatformFileManager::Get().GetPlatformFile();
 		FileSandboxCore::EnumerateFileChanges(PlatformFile, InSandboxRootPath, *Manifest, InProcess);
 	}
+}
+
+TOptional<FDateTime> FSandboxManager::GetSandboxedFileTimestamp(const FString& InSandboxRootPath, const FString& InFilePath) const
+{
+	FSandboxInstance* Instance = GetSandboxInstanceInternal();
+	if (Instance && FPaths::IsSamePath(Instance->GetRootDirectory(), InSandboxRootPath))
+	{
+		return GetSandboxTimestamp(InFilePath, InSandboxRootPath, Instance->GetManifestContent());
+	}
+	
+	const TOptional<FFileSandboxCore_ManifestData> Manifest = LoadManifest(InSandboxRootPath);
+	return Manifest ? GetSandboxTimestamp(InFilePath, InSandboxRootPath, *Manifest) : TOptional<FDateTime>();
 }
 
 void FSandboxManager::OnEngineExit()

@@ -2,7 +2,12 @@
 
 #pragma once
 
+#include "Templates/FunctionFwd.h"
+#include "HAL/Platform.h"
+
 class FString;
+enum class EBreakBehavior : uint8;
+struct FDateTime;
 struct FFileSandboxCore_ManifestData;
 template<typename OptionalType> struct TOptional;
 
@@ -20,4 +25,10 @@ FString GetMetadataFileName();
 
 /** @return Path to directory in the sandbox file structure where mount points are stored, i.e. "MySandbox/Sandbox" */
 FString GetSandboxMountPointRoot(const FString& InSandboxRootPath);
+
+/** Enumerates all mount points in the engine. */
+void EnumerateMountPoints(TFunctionRef<EBreakBehavior(const FString& InAssetPath, const FString& InFilesystemPath)> InProcess);
+
+/** @return Timestamp in local time when InNonSandboxPath was edited, added, or removed by the sandbox. */
+TOptional<FDateTime> GetSandboxTimestamp(const FString& InNonSandboxPath, const FString& InRootSandboxPath, const FFileSandboxCore_ManifestData& InManifest);
 }

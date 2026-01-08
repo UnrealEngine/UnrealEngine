@@ -3,6 +3,8 @@
 #include "ISandboxManager.h"
 
 #include "Interface/ISandboxLock.h"
+#include "Misc/DateTime.h"
+#include "Types/EBreakBehavior.h"
 #include "Types/Manager/DeleteSandboxByDirectoryArgs.h"
 #include "Types/Manager/DeleteSandboxByNameArgs.h"
 #include "Types/Manager/DeleteSandboxResult.h"

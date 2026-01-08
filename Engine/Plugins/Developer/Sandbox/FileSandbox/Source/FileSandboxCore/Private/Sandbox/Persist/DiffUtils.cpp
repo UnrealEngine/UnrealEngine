@@ -6,8 +6,10 @@
 #include "Containers/Set.h"
 #include "Data/ManifestData.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+#include "HAL/FileManager.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Sandbox/Platform/SanboxedFilePathUtils.h"
 #include "Sandbox/Platform/SandboxMountPoint.h"
 #include "Templates/Function.h"
 #include "Types/EBreakBehavior.h"
@@ -98,20 +100,6 @@ void ScanForEditedOrAddedFiles(
 	{
 		ScanForEditedOrAddedFiles(InPlatformFile, MountPoint.Path, InHandleEditedFile, InHandleAddedFile);
 	}
-}
-
-void EnumerateMountPoints(TFunctionRef<EBreakBehavior(const FString& InAssetPath, const FString& InFilesystemPath)> InProcess)
-{
-	TArray<FString> RootPaths;
-	FPackageName::QueryRootContentPaths(RootPaths);
-	for (const FString& AssetPath : RootPaths)
-	{
-		const FString FilesystemPath = FPackageName::LongPackageNameToFilename(AssetPath);
-		if (InProcess(AssetPath, FilesystemPath) == EBreakBehavior::Break)
-		{
-			break;
-		}
-	}	
 }
 
 void EnumerateFileChanges(
