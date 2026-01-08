@@ -4,6 +4,7 @@
 
 #include "UObject/WeakObjectPtr.h"
 #include "Misc/NotNull.h"
+#include "Iris/ReplicationSystem/NetRefHandle.h"
 
 class UWorld;
 class ULevel;
@@ -36,6 +37,11 @@ struct FRootObjectSettings
  * 2) Configure the replication settings via Configure() prior to starting replication
  * 3) Provide the ULevel the UObject is a part of
  * 4) Make the object replicated via StartReplication or RelevantWith
+ * 
+ * This class is meant to provide an easy to use solution for quickly transforming any non-actor into an autonomous replicated object.
+ * But be aware it is not made to be the optimal solution if you intend to create alot of instances of the class using it.
+ * The memory overheaded of the variables in this class could be optimized away entirely if your class directly interacted with the Iris API in a similar way to what the adapter does.
+ * So for a more optimal solution, it is recommended to look at this class for inspiration and instead add the minimum necessary features you need to your own base class.
  */
 class FNetRootObjectAdapter
 {
@@ -74,17 +80,17 @@ public:
 	ENGINE_API void StopReplication();
 
 	/**
-	 * Start replicating the object but make it relevant only via another root object.
+	 * Start replicating the object but make it relevant only via another replicated object.
 	 * You can have relevancy links to multiple different objects. As long as of those is relevant to a client then this object will be too.
-	 * @OtherRootObject:  A replicated root object we want to be tie our relevancy status to.
+	 * @OtherReplicatedObject:  A replicated object we want to be tie our relevancy status to. If it's a subobject, we will use it's root object instead.
 	 */
-	ENGINE_API void RelevantWith(const UObject* OtherRootObject);
+	ENGINE_API void RelevantWith(const UObject* OtherReplicatedObject);
 
 	/**
-	 * Remove the relevancy dependency between our object and another root object
-	 * @OtherRootObject: A replicated root object that was previously in a RelevantWith call.
+	 * Remove the relevancy dependency between our object and another replicated object.
+	 * @OtherReplicatedObject: The replicated object this object was set to be relevant with
 	 */
-	ENGINE_API void RemoveRelevantWith(const UObject* OtherRootObject);
+	ENGINE_API void RemoveRelevantWith(const UObject* OtherReplicatedObject);
 
 	/** The netobject factory to use with this rootobject. By default it will use the UNetRootObjectFactory. */
 	ENGINE_API FName GetNetFactoryName() const;
@@ -123,13 +129,13 @@ public:
 
 private:
 
+	/** Map of root objects and how many times we are dependent to each. */
+	TMap<FNetRefHandle /* RootObject */, uint32 /* DependentCount */> DependentRootObjects;
+
 	FName ExplicitNetFactoryName;	
 
 	FWeakObjectPtr WeakReplicatedObject;
 	TWeakObjectPtr<ULevel> WeakLevel;
-
-	/** Number of objects we are dependent with. */
-	uint32 DependentRefCount = 0;
 
 	// Status flags
 

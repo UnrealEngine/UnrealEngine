@@ -245,13 +245,13 @@ void FNetRootObjectAdapter::StopReplication()
 
 	UE_LOG(LogIris, Verbose, TEXT("%hs for: %s (level: %s)"), __FUNCTION__, *GetNameSafe(ReplicatedObject), *GetNameSafe(Level));
 
-	// If we were still attached to dependents
-	if (DependentRefCount > 0)
+	// Warn if we were still attached to dependents
+	if (!DependentRootObjects.IsEmpty())
 	{
-		UE_LOG(LogIris, Verbose, TEXT("%hs for: %s while still dependent to %d root objects. Dependencies will be cleared."), __FUNCTION__, *GetNameSafe(ReplicatedObject), DependentRefCount);
+		UE_LOG(LogIris, Warning, TEXT("%hs for: %s while still dependent to %d root objects. Dependencies will be cleared."), __FUNCTION__, *GetNameSafe(ReplicatedObject), DependentRootObjects.Num());
 
-		// Iris Dependencies will be destroyed by StopReplicatingNetRefHandle so let's clear the refcount here
-		DependentRefCount = 0;
+		// Iris dependencies will be destroyed by StopReplicatingNetRefHandle so let's clear the refcounts here
+		DependentRootObjects.Empty();
 	}
 
 	FReplicationSystemUtil::ForEachServerBridge(World, [&](UEngineReplicationBridge* Bridge)
@@ -263,23 +263,19 @@ void FNetRootObjectAdapter::StopReplication()
 			return;
 		}
 
-		//TODO: Figure out what EndReplication flags to use in our different cases.
-		// 		Might be time to refactor this enum it's both too implicit and too explicit.
-		//		Ex: Do Dynamic objects need to pass Destroy or not ? 
-		//			Does Destroy do anything on stables ?
-		//			Why should the caller need to think about all these million use cases; the UEngineReplicationBridge::StopReplicatingActor does abstract most of it. Should we just add a Bridge one for RootObjects too ?
-		//			Should flush be an object trait instead ?
+		//TODO: These default flags should probably be automatic or given by the bridge.
+		const EEndReplicationFlags DefaultFlags = EEndReplicationFlags::Destroy | EEndReplicationFlags::DestroyNetHandle | EEndReplicationFlags::ClearNetPushId;
 
-		// Stop replicating the entity
-		Bridge->StopReplicatingNetRefHandle(RefHandle, EEndReplicationFlags::None);
+		// Stop replicating the object
+		Bridge->StopReplicatingNetRefHandle(RefHandle, DefaultFlags);
 	});
 
 	bIsReplicating = false;
 }
 
-void FNetRootObjectAdapter::RelevantWith(const UObject* OtherRootObject)
+void FNetRootObjectAdapter::RelevantWith(const UObject* OtherReplicatedObject)
 {
-	check(OtherRootObject);
+	check(OtherReplicatedObject);
 
 	if (!bIsInitialized)
 	{
@@ -294,82 +290,86 @@ void FNetRootObjectAdapter::RelevantWith(const UObject* OtherRootObject)
 		return;
 	}
 
-	UObject* ReplicatedObject = WeakReplicatedObject.Get();
-	if (!ReplicatedObject)
+	UObject* MyReplicatedObject = WeakReplicatedObject.Get();
+	if (!MyReplicatedObject)
 	{
-		ensureMsgf(ReplicatedObject, TEXT("RootObjectAdapter assigned to a destroyed object. Something went wrong"));
+		ensureMsgf(MyReplicatedObject, TEXT("RootObjectAdapter assigned to a destroyed object. Something went wrong"));
 		return;
 	}
 
-	if (ReplicatedObject == OtherRootObject)
+	if (MyReplicatedObject == OtherReplicatedObject)
 	{
-		ensureMsgf(ReplicatedObject != OtherRootObject, TEXT("Cannot call RelevantWith to yourself: %s"), *GetNameSafe(OtherRootObject));
+		ensureMsgf(MyReplicatedObject != OtherReplicatedObject, TEXT("Cannot call RelevantWith on yourself: %s"), *GetNameSafe(MyReplicatedObject));
 		return;
 	}
 
-	UE_LOG(LogIris, Verbose, TEXT("%hs for: %s | Attached to %s | (level: %s)"), __FUNCTION__, *GetNameSafe(ReplicatedObject), *GetNameSafe(OtherRootObject), *GetNameSafe(Level));
-
-	DependentRefCount++;
-
-	// Make sure our object is replicating when it first gets associated with another root object.
-	if (!bIsReplicating && DependentRefCount == 1)
-	{
-		StartReplication(Level);
-	}
-
-	if (!bIsReplicating)
-	{
-		// Something went wrong
-		return;
-	}
+	UE_LOG(LogIris, Verbose, TEXT("%hs for: %s | Attached to %s | (level: %s)"), __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject), *GetNameSafe(Level));
 
 	UWorld* World = Level->GetWorld();
 	check(World);
 
-	FReplicationSystemUtil::ForEachServerBridge(World, [&](UObjectReplicationBridge* Bridge)
+	FReplicationSystemUtil::ForEachServerBridge(World, [&](UEngineReplicationBridge* Bridge)
 	{
-		// Find our handle
-		const FNetRefHandle MyRefHandle = Bridge->GetReplicatedRefHandle(ReplicatedObject);
-		if (!MyRefHandle.IsValid())
-		{
-			ensureMsgf(false, TEXT("No netrefhandle assigned to %s"), *GetNameSafe(ReplicatedObject));
-			return;
-		}
-
 		// Find the handle of the object we will be dependent to
-		const FNetRefHandle OtherRefHandle = Bridge->GetReplicatedRefHandle(OtherRootObject);
+		const FNetRefHandle OtherRefHandle = Bridge->GetReplicatedRefHandle(OtherReplicatedObject);
 		if (!OtherRefHandle.IsValid())
 		{
-			UE_LOG(LogIris, Error, TEXT("%hs Cannot replicate: %s with: %s because the other root object is not replicating"), __FUNCTION__, *GetNameSafe(ReplicatedObject), *GetNameSafe(OtherRootObject));
+			UE_LOG(LogIris, Error, TEXT("%hs Cannot replicate: %s with: %s because the other object is not replicating"), __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject));
 			ensure(false);
 			return;
 		}
 
-		// Make sure it's a root object
-		const bool bIsRootObject = Bridge->IsRootObject(OtherRefHandle);
-		if (!bIsRootObject)
+		// Find the handle of it's root object
+		const FNetRefHandle ParentHandle = Bridge->GetRootObjectOfAnyObject(OtherRefHandle);
+		if (!ParentHandle.IsValid())
 		{
-			UE_LOG(LogIris, Error, TEXT("%hs Cannot replicate %s with %s because it's a subobject"), __FUNCTION__, *GetNameSafe(ReplicatedObject), *GetNameSafe(OtherRootObject));
+			UE_LOG(LogIris, Error, TEXT("%hs Could not find the root object handle to replicate %s with %s"), __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject));
 			ensure(false);
 			return;
 		}
 
-		Bridge->AddDependentObject(OtherRefHandle, MyRefHandle);
+		// Make sure our object is replicating when it first gets associated with another root object.
+		if (!bIsReplicating)
+		{
+			StartReplication(Level);
+		}
+
+		if (!bIsReplicating)
+		{
+			// Something went wrong
+			return;
+		}
+
+		// Find our handle
+		const FNetRefHandle MyRefHandle = Bridge->GetReplicatedRefHandle(MyReplicatedObject);
+		if (!MyRefHandle.IsValid())
+		{
+			return;
+		}
+
+		uint32& RootObjectRefCount = DependentRootObjects.FindOrAdd(ParentHandle);
+		++RootObjectRefCount;
+
+		// Add the Iris dependency the first time we are linked with that root object
+		if (RootObjectRefCount == 1)
+		{
+			Bridge->AddDependentObject(ParentHandle, MyRefHandle);
+		}
 	});
 }
 
-void FNetRootObjectAdapter::RemoveRelevantWith(const UObject* OtherRootObject)
+void FNetRootObjectAdapter::RemoveRelevantWith(const UObject* OtherReplicatedObject)
 {
-	UObject* ReplicatedObject = WeakReplicatedObject.Get();
-	if (!ReplicatedObject)
+	UObject* MyReplicatedObject = WeakReplicatedObject.Get();
+	if (!MyReplicatedObject)
 	{
-		ensureMsgf(ReplicatedObject, TEXT("RootObjectAdapter assigned to a destroyed object. Something went wrong"));
+		ensureMsgf(MyReplicatedObject, TEXT("RootObjectAdapter assigned to a destroyed object. Something went wrong"));
 		return;
 	}
 
-	if (ReplicatedObject == OtherRootObject)
+	if (MyReplicatedObject == OtherReplicatedObject)
 	{
-		ensureMsgf(ReplicatedObject != OtherRootObject, TEXT("Cannot StopReplicatingWith yourself: %s"), *GetNameSafe(OtherRootObject));
+		ensureMsgf(MyReplicatedObject != OtherReplicatedObject, TEXT("Cannot StopReplicatingWith yourself: %s"), *GetNameSafe(OtherReplicatedObject));
 		return;
 	}
 
@@ -380,22 +380,10 @@ void FNetRootObjectAdapter::RemoveRelevantWith(const UObject* OtherRootObject)
 		return;
 	}
 
-	UE_LOG(LogIris, Verbose, TEXT("%hs for: %s | Dettaching from: %s | (level: %s)"), __FUNCTION__, *GetNameSafe(ReplicatedObject), *GetNameSafe(OtherRootObject), *GetNameSafe(Level));
+	UE_LOG(LogIris, Verbose, TEXT("%hs for: %s | Dettaching from: %s | (level: %s)"), __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject), *GetNameSafe(Level));
 
 	UWorld* World = Level->GetWorld();
 	check(World);
-
-	if (DependentRefCount > 0)
-	{
-		DependentRefCount--;
-	}
-	else
-	{
-		ensureMsgf(false, TEXT("Error with mismatched RelevantWith/RemoveRelevantWith calls. DependentRefCount is already at 0 when removing relevancy between %s and %s."), *GetNameSafe(ReplicatedObject), *GetNameSafe(OtherRootObject));
-		// Let's try to remove this dependency anyway in case the error was in a previous call.
-	}
-
-	
 
 	if (!bIsReplicating)
 	{
@@ -403,29 +391,50 @@ void FNetRootObjectAdapter::RemoveRelevantWith(const UObject* OtherRootObject)
 		return;
 	}
 
-	FReplicationSystemUtil::ForEachServerBridge(World, [&](UObjectReplicationBridge* Bridge)
+	FReplicationSystemUtil::ForEachServerBridge(World, [&](UEngineReplicationBridge* Bridge)
 	{
-		// Find our handle
-		const FNetRefHandle MyRefHandle = Bridge->GetReplicatedRefHandle(ReplicatedObject);
-		if (!MyRefHandle.IsValid())
-		{
-			ensureMsgf(false, TEXT("No netrefhandle assigned to %s"), *GetNameSafe(ReplicatedObject));
-			return;
-		}
-
 		// Find the handle of the object we will be dependent to
-		const FNetRefHandle OtherRefHandle = Bridge->GetReplicatedRefHandle(OtherRootObject);
+		const FNetRefHandle OtherRefHandle = Bridge->GetReplicatedRefHandle(OtherReplicatedObject);
 		if (!OtherRefHandle.IsValid())
 		{
-			UE_LOG(LogIris, Warning, TEXT("%hs ignored for: %s with: %s because the other root object is not replicating"), __FUNCTION__, *GetNameSafe(ReplicatedObject), *GetNameSafe(OtherRootObject));
+			UE_LOG(LogIris, Error, TEXT("%hs ignored for: %s with: %s because the other replicated object is not replicating"), __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject));
+			ensure(false);
 			return;
 		}
 
-		Bridge->RemoveDependentObject(OtherRefHandle, MyRefHandle);
+		// Find the handle of it's root object
+		const FNetRefHandle ParentHandle = Bridge->GetRootObjectOfAnyObject(OtherRefHandle);
+		if (!ParentHandle.IsValid())
+		{
+			UE_LOG(LogIris, Error, TEXT("%hs Could not find root object handle to replicate %s with %s"), __FUNCTION__, *GetNameSafe(MyReplicatedObject), *GetNameSafe(OtherReplicatedObject));
+			ensure(false);
+			return;
+		}
+
+		{
+			uint32* RootObjectRefCount = DependentRootObjects.Find(ParentHandle);
+	
+			// Remove the Iris dependency if it's the last reference
+			if (!RootObjectRefCount || (*RootObjectRefCount) <= 1)
+			{
+				// Find our handle
+				const FNetRefHandle MyRefHandle = Bridge->GetReplicatedRefHandle(MyReplicatedObject);
+				if (ensureMsgf(MyRefHandle.IsValid(), TEXT("No netrefhandle assigned to %s"), *GetNameSafe(MyReplicatedObject)))
+				{
+					Bridge->RemoveDependentObject(ParentHandle, MyRefHandle);
+				}
+				
+				DependentRootObjects.Remove(ParentHandle);
+			}
+			else
+			{
+				--RootObjectRefCount;
+			}
+		}
 	});
 
-	// If we are no longer replicated via another object, remove ourself from the replication system.
-	if (DependentRefCount == 0 && bOnlyReplicateWhenLinked)
+	// If we are no longer replicated via anybody else, remove ourself from the replication system.
+	if (DependentRootObjects.IsEmpty() && bOnlyReplicateWhenLinked)
 	{
 		StopReplication();
 	}
