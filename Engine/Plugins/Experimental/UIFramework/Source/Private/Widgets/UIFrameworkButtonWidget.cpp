@@ -24,6 +24,7 @@ UUIFrameworkButtonWidget::UUIFrameworkButtonWidget()
 {
 	FButtonStyle TempStyle = GetStyle();
 	TempStyle.NormalPadding = FMargin(0.0f);
+	TempStyle.PressedPadding = FMargin(0.0f);
 	TempStyle.Normal.DrawAs = ESlateBrushDrawType::NoDrawType;
 	TempStyle.Hovered.DrawAs = ESlateBrushDrawType::NoDrawType;
 	TempStyle.Pressed.DrawAs = ESlateBrushDrawType::NoDrawType;
