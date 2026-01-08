@@ -71,11 +71,7 @@ public:
 	  * @param bReleaseVersionDiff true if the Release Version has changed since the last compilation.
 	  * @return true if the compilation is out of date. */
 	virtual bool IsCompilationOutOfDate(const UCustomizableObject& Object, bool bSkipIndirectReferences, TArray<FName>& OutOfDatePackages, TArray<FName>& AddedPackages, TArray<FName>& RemovedPackages, bool& bReleaseVersionDiff) const = 0;
-
-	/** Method called once all parent COs of this CO have already been loaded and it is safe to get data from the root CO.
-	* @note The compiled data will not be yet available. */
-	virtual void OnUpstreamCOsLoaded(UCustomizableObject* Object) const = 0;
-
+	
 	/** Fixup operations executed once the upstream COs (parent COs) have been loaded.
 	 * @param CustomizableObjectCustomVersion Version index used to determine what change in the data should be performed.
 	 */
@@ -100,9 +96,8 @@ public:
 	/** See GraphTraversal::GetRootObject(...) */
 	virtual const UCustomizableObject* GetRootObject(const UCustomizableObject* ChildObject) const = 0;
 
-	/** Return all the CustomizableObjects related to the given one. */
-	virtual void GetRelatedObjects(UCustomizableObject*, TSet<UCustomizableObject*>& OutRelated ) const = 0;
-
+	virtual void GetAllObjectsInGraph(UCustomizableObject*, TSet<UCustomizableObject*>& OutRelated ) const = 0;
+	
 	/**
 	 * Execute this method in order to bake the provided instance. It will schedule a special type of instance update before proceeding with the bake itself.
 	 * @param InTargetInstance The instance we want to bake
@@ -136,5 +131,9 @@ public:
 	virtual void BeginCacheForCookedPlatformData(UCustomizableObject& Object, const ITargetPlatform* TargetPlatform) = 0;
 	
 	virtual bool IsCachedCookedPlatformDataLoaded(UCustomizableObject& Object, const ITargetPlatform* TargetPlatform) = 0;
+	
+	/** Add a CO to the pending - load list.COs need to wait until all related objects are fully loaded before being able
+	 * to do things like check-if-up-to-date or compile. */
+	virtual void AddPendingLoad(UCustomizableObject* Object) = 0;
 };
  

@@ -124,7 +124,7 @@ void UCustomizableObjectNodeModifierBase::GetPossiblyModifiedNodes(TArray<UCusto
 	UCustomizableObject* RootObject = GraphTraversal::GetRootObject(ThisNodeObject);
 
 	TSet<UCustomizableObject*> AllCustomizableObject;
-	GetAllObjectsInGraph(RootObject, AllCustomizableObject);
+	GraphTraversal::GetAllObjectsInGraph(RootObject, AllCustomizableObject);
 
 	for (const UCustomizableObject* CustObject : AllCustomizableObject)
 	{

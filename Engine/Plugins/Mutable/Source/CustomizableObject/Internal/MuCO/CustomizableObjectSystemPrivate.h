@@ -795,8 +795,12 @@ public:
 	virtual void SetDisregardWorldResourcesForFrames(int32 NumFrames) override {}
 	virtual void NotifyLevelOffset(ULevel* Level, const FVector& Offset) override {}
 
-	UCustomizableObjectSystem* GetPublic() const;
+	UE_API int32 MainTick(bool bBlocking);
 	
+	int32 UpdateTick(bool bBlocking);
+	
+	UCustomizableObjectSystem* GetPublic() const;
+
 	EUpdateRequired IsUpdateRequired(const UCustomizableObjectInstance& Instance, bool bOnlyUpdateIfNotGenerated, bool bOnlyUpdateIfLOD, bool bIgnoreCloseDist) const;
 
 	EQueuePriorityType GetUpdatePriority(const UCustomizableObjectInstance& Instance, bool bForceHighPriority) const;
@@ -806,7 +810,6 @@ public:
 	// Init an async and safe release of the UE and Mutable resources used by the instance without actually destroying the instance, for example if it's very far away
 	void InitDiscardResourcesSkeletalMesh(UCustomizableObjectInstance* InCustomizableObjectInstance);
 
-	
 	bool IsReplaceDiscardedWithReferenceMeshEnabled() const;
 	void SetReplaceDiscardedWithReferenceMeshEnabled(bool bIsEnabled);
 
@@ -840,29 +843,12 @@ public:
 	/** See UCustomizableObjectInstance::IsUpdating. */
 	bool IsUpdating(const UCustomizableObjectInstance& Instance) const;
 
-	/** Update stats at each tick.
-	 * Used for stats that are costly to update. */
-	void UpdateStats();
-
-#if WITH_EDITOR
-	/** Add a CO to the pending - load list.COs need to wait until all related objects are fully loaded before being able
-	 * to do things like check-if-up-to-date or compile.
-	 */
-	void AddPendingLoad(UCustomizableObject*);
-#endif
-	
 	/** Mutable TaskGraph system (Mutable Thread). */
 	FMutableTaskGraph MutableTaskGraph;
 
 	/** Last Mutable task from the previous update. The next update can not start until this task has been completed. */
 	UE::Tasks::FTask LastUpdateMutableTask = UE::Tasks::MakeCompletedTask<void>();
 	
-#if WITH_EDITORONLY_DATA
-	/** List of CustomizableObjects pending to complete loading. */
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UCustomizableObject>> ObjectsPendingLoad;
-#endif
-
 	FLogBenchmarkUtil LogBenchmarkUtil;
 
 	int32 NumSkeletalMeshes = 0;
@@ -898,6 +884,8 @@ public:
 
 	int32 NumLODUpdatesLastTick = 0;
 
+	int32 RemainingWork = 0;
+	
 	/** Time when the "Started Update Skeletal Mesh Async" log will be unmuted (in seconds). */
 	float LogStartedUpdateUnmute = 0.0;
 
@@ -918,7 +906,6 @@ public:
 	CUSTOMIZABLEOBJECT_API static void SetUsageOfBenchmarkingSettings(bool bUseBenchmarkingOptimizedSettings);
 
 private:
-
 	/** Flag that controls some of the settings used for the generation of instances. */
 	inline static bool bUseBenchmarkingSettings = false;
 };
