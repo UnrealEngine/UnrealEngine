@@ -324,4 +324,7 @@ private:
 
 	/** The notification in place while we choose packages to check in */
 	static TWeakPtr<SNotificationItem> ChoosePackagesToCheckInNotification;
+	
+	/** New project window weak ptr, used to give the window focus if trying to open a new window when there is already an existing one */
+	static TWeakPtr<SWindow> NewProjectWindowWeak;
 };

@@ -66,6 +66,7 @@ DEFINE_LOG_CATEGORY_STATIC(MainFrameActions, Log, All);
 TSharedRef< FUICommandList > FMainFrameCommands::ActionList( new FUICommandList() );
 
 TWeakPtr<SNotificationItem> FMainFrameActionCallbacks::ChoosePackagesToCheckInNotification;
+TWeakPtr<SWindow> FMainFrameActionCallbacks::NewProjectWindowWeak;
 
 namespace
 {
@@ -424,9 +425,19 @@ void FMainFrameActionCallbacks::NewProject( bool bAllowProjectOpening, bool bAll
 		return;
 	}
 
+	if (const TSharedPtr<SWindow> ExistingWindow = NewProjectWindowWeak.Pin())
+	{
+		ExistingWindow->ShowWindow();
+		ExistingWindow->BringToFront(/* bForce */ false);
+		ExistingWindow->FlashWindow();
+		return;
+	}
+
 	TSharedRef<SWindow> NewProjectWindow = CreateProjectBrowserWindow(bAllowProjectOpening, bAllowProjectCreate);
 
 	NewProjectWindow->SetContent( FGameProjectGenerationModule::Get().CreateGameProjectDialog(bAllowProjectOpening, bAllowProjectCreate) );
+
+	NewProjectWindowWeak = NewProjectWindow;
 
 	IMainFrameModule& MainFrameModule = FModuleManager::GetModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
 	if (MainFrameModule.GetParentWindow().IsValid())
