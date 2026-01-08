@@ -66,6 +66,7 @@ namespace UE::Editor::DataStorage::QueryStack::Searching
 	TEDSQUERYSTACK_API bool Search(const FName& String, const FSearchContext& Context, FString& TempString);
 	TEDSQUERYSTACK_API bool Search(const FText& String, const FSearchContext& Context, FString& TempString);
 
+	TEDSQUERYSTACK_API void ListSearchableColumns(TFunctionRef<void(const UScriptStruct*)> Callback);
 	TEDSQUERYSTACK_API void ListSearchableProperties(const UScriptStruct* ColumnType, TFunctionRef<void(const FProperty*)> Callback);
 } // namespace UE::Editor::DataStorage::QueryStack::Searching
 

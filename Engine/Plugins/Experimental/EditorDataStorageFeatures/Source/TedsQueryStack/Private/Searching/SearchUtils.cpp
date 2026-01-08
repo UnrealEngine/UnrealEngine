@@ -80,6 +80,30 @@ namespace UE::Editor::DataStorage::QueryStack::Searching
 	{
 		return Search(String.ToString(), Context, TempString);
 	}
+	
+	void ListSearchableColumns(TFunctionRef<void(const UScriptStruct*)> Callback)
+	{
+		static const FName SearchableMetaDataTag = FName("Searchable");
+		
+		UScriptStruct* DataColumnType = FEditorDataStorageColumn::StaticStruct();
+		ForEachObjectOfClass(UScriptStruct::StaticClass(),
+			[Callback, DataColumnType](UObject* Object)
+			{
+				UScriptStruct* Struct = static_cast<UScriptStruct*>(Object);
+				if (DataColumnType != Struct && Struct->IsChildOf(DataColumnType))
+				{
+					// Don't use ListSearchableProperties since we can't early out and only need to find one
+					for (TFieldIterator<FProperty> PropIt(Struct); PropIt; ++PropIt)
+					{
+						if ((*PropIt)->HasMetaData(SearchableMetaDataTag))
+						{
+							Callback(Struct);
+							break;
+						}
+					}
+				}
+			});
+	}
 
 	void ListSearchableProperties(const UScriptStruct* ColumnType, TFunctionRef<void(const FProperty*)> Callback)
 	{

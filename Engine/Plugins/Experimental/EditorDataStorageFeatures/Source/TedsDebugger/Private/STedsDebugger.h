@@ -40,6 +40,7 @@ namespace UE::Editor::DataStorage
 			static FName GetQueryTabName(const EQueryEditorTabs QueryTabIdentifier);
 			TSharedRef<SDockTab> SpawnToolbar(const FSpawnTabArgs& Args);
 			TSharedRef<SDockTab> SpawnQueryEditorTab(const FSpawnTabArgs& Args, const EQueryEditorTabs QueryTabIdentifier);
+			TSharedRef<SDockTab> SpawnDiscoverTab(const FSpawnTabArgs& Args);
 			void FillWindowMenu( FMenuBuilder& MenuBuilder);
 
 			void RegisterTabSpawners();
