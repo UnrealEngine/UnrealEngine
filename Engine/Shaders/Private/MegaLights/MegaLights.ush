@@ -124,6 +124,7 @@ uint2 GetDownsampleFactor()
 FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float2 StartPos)
 {
 	FShaderPrintContext DebugContext;
+
 #if DEBUG_MODE
 	int2 DebugScreenCoord = GetDebugScreenCoord();
 	if (bDownsampled)
@@ -131,14 +132,14 @@ FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float
 		DebugScreenCoord /= GetDownsampleFactor();
 	}
 	DebugContext = InitShaderPrintContext(all(ScreenCoord == DebugScreenCoord), StartPos);
-#else
-	DebugContext = InitShaderPrintContext(false, StartPos);
-#endif
 
 	if (DebugContext.IsDrawLocked())
 	{
 		DebugContext.bIsActive = false;
 	}
+#else
+	DebugContext = InitShaderPrintContext(false, StartPos);
+#endif
 
 	return DebugContext;
 }
@@ -146,16 +147,17 @@ FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float
 FShaderPrintContext InitDebugContext(bool bActive, float2 StartPos)
 {
 	FShaderPrintContext DebugContext;
+
 #if DEBUG_MODE
 	DebugContext = InitShaderPrintContext(bActive, StartPos);
-#else
-	DebugContext = InitShaderPrintContext(false, StartPos);
-#endif
 
 	if (DebugContext.IsDrawLocked())
 	{
 		DebugContext.bIsActive = false;
 	}
+#else
+	DebugContext = InitShaderPrintContext(false, StartPos);
+#endif
 
 	return DebugContext;
 }
