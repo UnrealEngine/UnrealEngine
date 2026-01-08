@@ -152,12 +152,10 @@ TSharedPtr<SWidget> SUserAssetTagsEditor::CreateSelectedAssetList()
 			}
 			
 			FToolMenuSection& OwnedTagsSection = DynamicMenu->FindOrAddSection(FName(TEXT("SelectedAssets")), LOCTEXT("SelectedAssetsLabel", "Selected Assets"));
-
-			const TArray<FAssetData> SelectedAssets = TransformAssetData(ContextObject->UserAssetTagsEditor.Pin()->GetSelectedAssets());
+				
+			FMultipleAssetsTagInfo TagInfo = GatherInfoAboutTags(ContextObject->UserAssetTagsEditor.Pin()->GetSelectedAssets());
 			
-			FMultipleAssetsTagInfo TagInfo = GatherInfoAboutTags(SelectedAssets);
-			
-			for(const FAssetData& SelectedAsset : SelectedAssets)
+			for(const FAssetData& SelectedAsset : ContextObject->UserAssetTagsEditor.Pin()->GetSelectedAssets())
 			{				
 				FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(SelectedAsset.AssetName, FToolUIActionChoice(), ContextObject->UserAssetTagsEditor.Pin()->GenerateRowContent_SelectedAsset(SelectedAsset, ContextObject));
 				Entry.UserInterfaceActionType = EUserInterfaceActionType::None;
@@ -208,8 +206,6 @@ TSharedPtr<SWidget> SUserAssetTagsEditor::CreateSuggestedTagList()
 					TagInfo.Sources.Add(UserAssetTagProvider);
 				}
 			}
-
-			const TArray<FAssetData> ApplicableAssets = TransformAssetData(ContextObject->UserAssetTagsEditor.Pin()->GetSelectedAssets());
 
 			for(const auto& ProviderTagsPair : ProviderTagMap)
 			{
@@ -293,15 +289,13 @@ TSharedPtr<SWidget> SUserAssetTagsEditor::CreateOwnedTagsList()
 			}
 			
 			FToolMenuSection& OwnedTagsSection = DynamicMenu->FindOrAddSection(FName(TEXT("OwnedTags")), LOCTEXT("OwnedTagsLabel", "Owned Tags"));
-
-			const TArray<FAssetData> ApplicableAssets = TransformAssetData(ContextObject->UserAssetTagsEditor.Pin()->GetSelectedAssets());
 			
-			FMultipleAssetsTagInfo TagInfo = GatherInfoAboutTags(ApplicableAssets);
+			FMultipleAssetsTagInfo TagInfo = GatherInfoAboutTags(ContextObject->UserAssetTagsEditor.Pin()->GetSelectedAssets());
 			
 			for(const auto& TagPairInfo : TagInfo.TagInfos)
 			{
 				FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(TagPairInfo.Key, CreateToggleTagCheckboxAction_OwnedTag(TagPairInfo.Key), ContextObject->UserAssetTagsEditor.Pin()->GenerateRowContent_OwnedTag(TagPairInfo.Key, ContextObject));
-				ECheckBoxState CheckBoxState = DetermineTagUIStatus(TagPairInfo.Key, TransformAssetData(ContextObject->UserAssetTagsEditor.Pin()->GetSelectedAssets()));
+				ECheckBoxState CheckBoxState = DetermineTagUIStatus(TagPairInfo.Key, ContextObject->UserAssetTagsEditor.Pin()->GetSelectedAssets());
 				// We only want the checkbox to show up when there the tag status is undetermined (aka some selected assets have the tag, some don't).
 				// The main interface to delete tags is the delete button, but to offer consistent UI with the suggested tags we also make use of a checkbox
 				// This way you can either 'fix' the tag status by clicking on the checkbox (tagging all assets), or click on the delete button to delete the tags specifically
@@ -410,11 +404,7 @@ TArray<FAssetData> SUserAssetTagsEditor::GetCurrentContentBrowserAssetSelection(
 void SUserAssetTagsEditor::RefreshDataAndMenus()
 {
 	SelectedAssets.Empty();
-	Algo::Transform(GetCurrentContentBrowserAssetSelection(), SelectedAssets, [](FAssetData InAssetData)
-	{
-		return MakeShared<FAssetData>(InAssetData);
-	});
-
+	SelectedAssets = GetCurrentContentBrowserAssetSelection();
 	RefreshMenus();
 }
 
@@ -449,10 +439,8 @@ void SUserAssetTagsEditor::RefreshProviderExtensionToolbarMenu()
 void SUserAssetTagsEditor::OnCommitNewTag(const FText& Text, ETextCommit::Type CommitType)
 {
 	if(CommitType == ETextCommit::Type::OnEnter && Text.IsEmptyOrWhitespace() == false)
-	{
-		TArray<FAssetData> ApplicableAssets = TransformAssetData(SelectedAssets);
-		
-		UE::UserAssetTags::Menus::AddTagsToAssets(FName(Text.ToString()), ApplicableAssets);
+	{		
+		UE::UserAssetTags::Menus::AddTagsToAssets(FName(Text.ToString()), SelectedAssets);
 
 		RefreshDataAndMenus();
 	}
@@ -464,9 +452,8 @@ FReply SUserAssetTagsEditor::OnAddTagButtonClicked()
 	{
 		return FReply::Handled();
 	}
-
-	TArray<FAssetData> ApplicableAssets = TransformAssetData(SelectedAssets);
-	UE::UserAssetTags::Menus::AddTagsToAssets(FName(AddTagTextBox->GetText().ToString()), ApplicableAssets);
+	
+	UE::UserAssetTags::Menus::AddTagsToAssets(FName(AddTagTextBox->GetText().ToString()), SelectedAssets);
 	RefreshDataAndMenus();
 	return FReply::Handled();
 }
@@ -821,12 +808,12 @@ FToolUIAction SUserAssetTagsEditor::CreateToggleTagCheckboxAction_SuggestedTag(c
 	Action.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda([InUserAssetTag](const FToolMenuContext& Context)
 	{
 		UUserAssetTagEditorContext* ContextObject = Context.FindContext<UUserAssetTagEditorContext>();
-		return DetermineTagUIStatus(InUserAssetTag, TransformAssetData(ContextObject->UserAssetTagsEditor.Pin()->GetSelectedAssets()));
+		return DetermineTagUIStatus(InUserAssetTag, ContextObject->UserAssetTagsEditor.Pin()->GetSelectedAssets());
 	});
 	Action.ExecuteAction = FToolMenuExecuteAction::CreateLambda([InUserAssetTag](const FToolMenuContext& Context)
 	{
 		UUserAssetTagEditorContext* ContextObject = Context.FindContext<UUserAssetTagEditorContext>();
-		TArray<FAssetData> Assets = TransformAssetData(ContextObject->UserAssetTagsEditor.Pin()->GetSelectedAssets());
+		const TArray<FAssetData>& Assets = ContextObject->UserAssetTagsEditor.Pin()->GetSelectedAssets();
 					
 		ECheckBoxState CurrentState = DetermineTagUIStatus(InUserAssetTag, Assets);
 		if(CurrentState == ECheckBoxState::Checked)
@@ -856,12 +843,12 @@ FToolUIAction SUserAssetTagsEditor::CreateToggleTagCheckboxAction_OwnedTag(const
 	Action.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda([InUserAssetTag](const FToolMenuContext& Context)
 	{
 		UUserAssetTagEditorContext* ContextObject = Context.FindContext<UUserAssetTagEditorContext>();
-		return DetermineTagUIStatus(InUserAssetTag, TransformAssetData(ContextObject->UserAssetTagsEditor.Pin()->GetSelectedAssets()));
+		return DetermineTagUIStatus(InUserAssetTag, ContextObject->UserAssetTagsEditor.Pin()->GetSelectedAssets());
 	});
 	Action.ExecuteAction = FToolMenuExecuteAction::CreateLambda([InUserAssetTag](const FToolMenuContext& Context)
 	{
 		UUserAssetTagEditorContext* ContextObject = Context.FindContext<UUserAssetTagEditorContext>();
-		TArray<FAssetData> Assets = TransformAssetData(ContextObject->UserAssetTagsEditor.Pin()->GetSelectedAssets());
+		const TArray<FAssetData>& Assets = ContextObject->UserAssetTagsEditor.Pin()->GetSelectedAssets();
 					
 		ECheckBoxState CurrentState = DetermineTagUIStatus(InUserAssetTag, Assets);
 		if(CurrentState == ECheckBoxState::Checked)
@@ -911,7 +898,7 @@ FText SUserAssetTagsEditor::GetDocumentationButtonTooltipText()
 FReply SUserAssetTagsEditor::OnDeleteTagClicked(FName InUserAssetTag, const UUserAssetTagEditorContext* Context)
 {
 	using namespace UE::UserAssetTags::Menus;
-	TArray<FAssetData> Assets = TransformAssetData(Context->UserAssetTagsEditor.Pin()->GetSelectedAssets());
+	const TArray<FAssetData>& Assets = Context->UserAssetTagsEditor.Pin()->GetSelectedAssets();
 	RemoveTagsFromAssets(InUserAssetTag, Assets);
 	RefreshMenus();
 	return FReply::Handled();
@@ -920,17 +907,6 @@ FReply SUserAssetTagsEditor::OnDeleteTagClicked(FName InUserAssetTag, const UUse
 void SUserAssetTagsEditor::HandleAssetSelectionChanged(const TArray<FAssetData>& AssetData, bool bIsPrimaryBrowser)
 {
 	RefreshDataAndMenus();
-}
-
-TArray<FAssetData> SUserAssetTagsEditor::TransformAssetData(const TArray<TSharedPtr<FAssetData>>& InAssetData)
-{
-	TArray<FAssetData> Result;
-	Algo::Transform(InAssetData, Result, [](TSharedPtr<FAssetData> InAssetData)
-	{
-		return *InAssetData.Get();
-	});
-
-	return Result;
 }
 
 #undef LOCTEXT_NAMESPACE

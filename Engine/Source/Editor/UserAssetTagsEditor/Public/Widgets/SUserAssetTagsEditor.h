@@ -35,7 +35,7 @@ public:
 	UE_API void Construct(const FArguments& InArgs);
 	UE_API virtual ~SUserAssetTagsEditor() override;
 	
-	const TArray<TSharedPtr<FAssetData>>& GetSelectedAssets() const { return SelectedAssets; }
+	const TArray<FAssetData>& GetSelectedAssets() const { return SelectedAssets; }
 
 	UE_API void RefreshDataAndMenus();
 	static UE_API void RefreshMenus();
@@ -88,14 +88,13 @@ private:
 	static UE_API FReply OnDeleteTagClicked(FName InUserAssetTag, const UUserAssetTagEditorContext* Context);
 
 	UE_API void HandleAssetSelectionChanged(const TArray<FAssetData>& AssetData, bool bIsPrimaryBrowser);
-	
-	static UE_API TArray<FAssetData> TransformAssetData(const TArray<TSharedPtr<FAssetData>>& InAssetData);
+
 private:
 	TSharedPtr<SWidget> SelectedAssetList;
 	TSharedPtr<SWidget> TagSuggestionList;
 	TSharedPtr<SWidget> OwnedTagsList;
 
-	TArray<TSharedPtr<FAssetData>> SelectedAssets;
+	TArray<FAssetData> SelectedAssets;
 	
 	TSharedPtr<class SEditableTextBox> AddTagTextBox;
 	TSharedPtr<SWidget> ToolbarWidget;

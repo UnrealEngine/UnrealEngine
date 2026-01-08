@@ -27,10 +27,10 @@ TSet<FName> UUserAssetTagProvider_LocalAssetTypeFavorites::GetSuggestedUserAsset
 	if(UserAssetTagsEditor->GetSelectedAssets().Num() > 0)
 	{
 		// Due to the IsValid check we know there is only one class, so we fetch it from the first selected asset
-		TSharedPtr<FAssetData> SelectedAsset = UserAssetTagsEditor->GetSelectedAssets()[0];
-		if(ULocalFavoriteUserAssetTagsConfig::Get()->GetFavoriteUserAssetTags().Contains(FSoftClassPath(SelectedAsset->GetClass())))
+		const FAssetData& SelectedAsset = UserAssetTagsEditor->GetSelectedAssets()[0];
+		if(ULocalFavoriteUserAssetTagsConfig::Get()->GetFavoriteUserAssetTags().Contains(FSoftClassPath(SelectedAsset.GetClass())))
 		{
-			return ULocalFavoriteUserAssetTagsConfig::Get()->GetFavoriteUserAssetTags()[FSoftClassPath(SelectedAsset->GetClass())].FavoriteUserAssetTags;
+			return ULocalFavoriteUserAssetTagsConfig::Get()->GetFavoriteUserAssetTags()[FSoftClassPath(SelectedAsset.GetClass())].FavoriteUserAssetTags;
 		}
 	}
 
@@ -41,9 +41,9 @@ UUserAssetTagProvider::FResultWithUserFeedback UUserAssetTagProvider_LocalAssetT
 {
 	TSet<UClass*> Classes;
 
-	Algo::Transform(Context->UserAssetTagsEditor.Pin()->GetSelectedAssets(), Classes, [](const TSharedPtr<FAssetData>& AssetData)
+	Algo::Transform(Context->UserAssetTagsEditor.Pin()->GetSelectedAssets(), Classes, [](const FAssetData& AssetData)
 	{
-		return AssetData->GetClass();
+		return AssetData.GetClass();
 	});
 
 	FResultWithUserFeedback Result(Classes.Num() == 1);
@@ -62,7 +62,7 @@ TSharedPtr<SWidget> UUserAssetTagProvider_LocalAssetTypeFavorites::AddAdditional
 		{
 			if(Context->UserAssetTagsEditor.Pin()->GetSelectedAssets().Num() > 0)
 			{
-				UClass* Class = Context->UserAssetTagsEditor.Pin()->GetSelectedAssets()[0]->GetClass();
+				UClass* Class = Context->UserAssetTagsEditor.Pin()->GetSelectedAssets()[0].GetClass();
 				TSet<FName> FavoriteUserAssetTags = ULocalFavoriteUserAssetTagsConfig::Get()->GetFavoriteUserAssetTagsForClass(Class);
 				if(FavoriteUserAssetTags.Contains(UserAssetTag))
 				{
@@ -81,7 +81,7 @@ TSharedPtr<SWidget> UUserAssetTagProvider_LocalAssetTypeFavorites::AddAdditional
 		{
 			if(Context->UserAssetTagsEditor.Pin()->GetSelectedAssets().Num() > 0)
 			{
-				UClass* Class = Context->UserAssetTagsEditor.Pin()->GetSelectedAssets()[0]->GetClass();
+				UClass* Class = Context->UserAssetTagsEditor.Pin()->GetSelectedAssets()[0].GetClass();
 				ULocalFavoriteUserAssetTagsConfig::Get()->ToggleFavoriteUserAssetTag(Class, UserAssetTag);
 				Context->UserAssetTagsEditor.Pin()->RefreshDataAndMenus();
 			}
@@ -98,7 +98,7 @@ TSharedPtr<SWidget> UUserAssetTagProvider_LocalAssetTypeFavorites::AddAdditional
 				{
 					if(Context->UserAssetTagsEditor.Pin()->GetSelectedAssets().Num() > 0)
 					{
-						UClass* Class = Context->UserAssetTagsEditor.Pin()->GetSelectedAssets()[0]->GetClass();
+						UClass* Class = Context->UserAssetTagsEditor.Pin()->GetSelectedAssets()[0].GetClass();
 						TSet<FName> FavoriteUserAssetTags = ULocalFavoriteUserAssetTagsConfig::Get()->GetFavoriteUserAssetTagsForClass(Class);
 						if(FavoriteUserAssetTags.Contains(UserAssetTag))
 						{
