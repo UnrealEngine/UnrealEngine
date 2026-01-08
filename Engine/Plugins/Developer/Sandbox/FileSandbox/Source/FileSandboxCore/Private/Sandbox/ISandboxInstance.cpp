@@ -28,27 +28,28 @@ void ISandboxInstance::DiscardAll()
 FGatheredFileChanges ISandboxInstance::GatherChangedFiles(EFileChangeGatherFlags InFlags) const
 {
 	FGatheredFileChanges Result;
-	EnumerateFileChanges([this, InFlags, &Result](const FString& InFile, ESandboxFileChange InChange)
+	const EFileEnumerationFlags EnumerationFlags = EnumHasAnyFlags(InFlags, EFileChangeGatherFlags::IncludeTimestamps) 
+		? EFileEnumerationFlags::IncludeTimestamps : EFileEnumerationFlags::None;
+	EnumerateFileChanges([this, InFlags, &Result](const FSandboxedFileChangeInfo& InChange)
 	{
-		Result.NonSandboxPaths.Add(InFile);
+		Result.NonSandboxPaths.Add(InChange.Path);
 		if (EnumHasAnyFlags(InFlags, EFileChangeGatherFlags::IncludeChangeTypes))
 		{
-			Result.FileActions.Add(InChange);
+			Result.FileActions.Add(InChange.Action);
 		}
 		if (EnumHasAnyFlags(InFlags, EFileChangeGatherFlags::IncludeTimestamps))
 		{
-			const TOptional<FDateTime> Timestamp = GetSandboxedFileTimestamp(InFile);
-			Result.Timestamps.Add(Timestamp.Get(FDateTime::MinValue()));
+			Result.Timestamps.Add(InChange.Timestamp);
 		}
 		return EBreakBehavior::Continue;
-	});
+	}, EnumerationFlags);
 	return Result;
 }
 
 bool ISandboxInstance::HasFileChanges() const
 {
 	bool bHasChanges = false;
-	EnumerateFileChanges([&bHasChanges](const FString& InFile, ESandboxFileChange InChange)
+	EnumerateFileChanges([&bHasChanges](const FSandboxedFileChangeInfo& InChange)
 	{
 		bHasChanges = true;
 		return EBreakBehavior::Break;

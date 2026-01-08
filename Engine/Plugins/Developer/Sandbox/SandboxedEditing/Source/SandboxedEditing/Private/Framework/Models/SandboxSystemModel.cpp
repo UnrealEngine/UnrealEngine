@@ -270,38 +270,25 @@ FileSandboxCore::FGatheredFileChanges FSandboxSystemModel::GatherFileChanges(con
 	ISandboxManager& SandboxManager = Module.GetSandboxManager();
 	
 	FGatheredFileChanges Result;
-	SandboxManager.EnumerateFileChanges(InSandbox, [&InSandbox, &SandboxManager, &Result](const FString& InPath, ESandboxFileChange InChange)
+	SandboxManager.EnumerateFileChanges(InSandbox, [&Result](const FSandboxedFileChangeInfo& InChange)
 	{
-		Result.NonSandboxPaths.Add(InPath);
-		Result.FileActions.Add(InChange);
-		Result.Timestamps.Add(SandboxManager.GetSandboxedFileTimestamp(InSandbox, InPath).Get(FDateTime::MinValue()));
+		Result.NonSandboxPaths.Add(InChange.Path);
+		Result.FileActions.Add(InChange.Action);
+		Result.Timestamps.Add(InChange.Timestamp);
 		return FileSandboxCore::EBreakBehavior::Continue;
-	});
+	}, EFileEnumerationFlags::IncludeTimestamps);
 	return Result;
 }
 
 void FSandboxSystemModel::EnumerateFileChanges(
 	const FString& InSandbox,
-	TFunctionRef<FileSandboxCore::EBreakBehavior(const FString& InPath, FileSandboxCore::ESandboxFileChange InChange)> InCallback
+	TFunctionRef<FileSandboxCore::EBreakBehavior(const FileSandboxCore::FSandboxedFileChangeInfo& InChange)> InCallback
 	)
 {
 	using namespace FileSandboxCore;
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
 	ISandboxManager& SandboxManager = Module.GetSandboxManager();
 	SandboxManager.EnumerateFileChanges(InSandbox, InCallback);
-}
-
-FDateTime FSandboxSystemModel::GetSandboxedFileTimestamp(const FString& InPath) const
-{
-	using namespace FileSandboxCore;
-	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
-	ISandboxManager& SandboxManager = Module.GetSandboxManager();
-	ISandboxInstance* Instance = SandboxManager.GetActiveSandboxInstance();
-	
-	const FDateTime MinValue = FDateTime::MinValue();
-	return Instance 
-		? Instance->GetSandboxedFileTimestamp(InPath).Get(MinValue) 
-		: MinValue;
 }
 
 void FSandboxSystemModel::DiscardAllChanges() const

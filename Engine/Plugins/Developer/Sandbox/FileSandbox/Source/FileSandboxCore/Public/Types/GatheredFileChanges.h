@@ -17,7 +17,7 @@ enum class EFileChangeGatherFlags : uint8
 {
 	None,
 	IncludeChangeTypes = 1 << 0,
-	IncludeTimestamps = 1 << 0,
+	IncludeTimestamps = 1 << 1,
 	All = IncludeChangeTypes | IncludeTimestamps
 };
 ENUM_CLASS_FLAGS(EFileChangeGatherFlags);

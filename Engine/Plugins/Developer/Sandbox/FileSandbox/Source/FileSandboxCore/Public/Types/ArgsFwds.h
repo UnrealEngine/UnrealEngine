@@ -19,6 +19,7 @@ struct FNewSandboxArgs;
 struct FLoadSandboxError;
 struct FNewSandboxError;
 struct FSandboxCreationResult;
+struct FSandboxedFileChangeInfo;
 	
 template<typename TErrorType>
 struct TSandboxCreationResult;
@@ -28,5 +29,5 @@ using FLoadSandboxResult = TSandboxCreationResult<FLoadSandboxError>;
 enum class EBreakBehavior : uint8;
 enum class ESandboxFileChange : uint8;
 
-using FProcessFileChangeSignature = EBreakBehavior(const FString& InPath, ESandboxFileChange InChange);
+using FProcessFileChangeSignature = EBreakBehavior(const FSandboxedFileChangeInfo& InFileInfo);
 }

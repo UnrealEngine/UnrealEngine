@@ -186,9 +186,9 @@ FDiscardResult FSandboxInstance::DiscardSandbox(const FDiscardArgs& InArgs)
 	return Result;
 }
 
-void FSandboxInstance::EnumerateFileChanges(TFunctionRef<FProcessFileChangeSignature> InProcess) const
+void FSandboxInstance::EnumerateFileChanges(TFunctionRef<FProcessFileChangeSignature> InProcess, EFileEnumerationFlags InFlags) const
 {
-	FileSandboxCore::EnumerateFileChanges(*PlatformFile->GetLowerLevel(), GetRootDirectory(), ManifestContent, InProcess);
+	FileSandboxCore::EnumerateFileChanges(*PlatformFile->GetLowerLevel(), GetRootDirectory(), ManifestContent, InProcess, InFlags);
 }
 
 TOptional<FDateTime> FSandboxInstance::GetSandboxedFileTimestamp(const FString& InFilePath) const
@@ -252,11 +252,11 @@ void FSandboxInstance::OnEndOfFrame()
 	{
 		FFileSandboxCore_ManifestData NewManifest;
 		NewManifest.VersionInfo.Initialize();
-		EnumerateFileChanges([&NewManifest](const FString& InPath, ESandboxFileChange InChange)
+		EnumerateFileChanges([&NewManifest](const FSandboxedFileChangeInfo& Change)
 		{
-			Private::TrackFileChangeInManifest(NewManifest, InPath, InChange);
+			Private::TrackFileChangeInManifest(NewManifest, Change.Path, Change.Action);
 			return EBreakBehavior::Continue;
-		});
+		}, EFileEnumerationFlags::None);
 		
 		ManifestContent = MoveTemp(NewManifest);
 		SaveManifest();

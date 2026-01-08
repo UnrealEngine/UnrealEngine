@@ -6,6 +6,7 @@
 #include "Types/Sandbox/DiscardArgs.h"
 #include "Types/Sandbox/PersistResult.h"
 #include "Types/ArgsFwds.h"
+#include "Types/SandboxedFileChangeInfo.h"
 
 #define UE_API FILESANDBOXCORE_API
 
@@ -64,7 +65,9 @@ public:
 	 * Invokes InProcess for every effective file change that would be performed if the sandbox was persisted.
 	 * @see ISandboxManager::EnumerateFileChanges.
 	 */
-	virtual void EnumerateFileChanges(TFunctionRef<FProcessFileChangeSignature> InProcess) const = 0;
+	virtual void EnumerateFileChanges(
+		TFunctionRef<FProcessFileChangeSignature> InProcess, EFileEnumerationFlags InFlags = EFileEnumerationFlags::All
+		) const = 0;
 	
 	/** 
 	 * @return Whether any changes have to any files.

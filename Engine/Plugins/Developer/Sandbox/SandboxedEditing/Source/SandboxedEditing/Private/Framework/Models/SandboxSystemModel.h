@@ -13,6 +13,7 @@ class ISandboxInstance;
 enum class EBreakBehavior : uint8;
 enum class ESandboxFileChange : uint8;
 struct FGatheredFileChanges;
+struct FSandboxedFileChangeInfo;
 }
 
 template<typename OptionalType> struct TOptional;
@@ -83,11 +84,8 @@ public:
 	/** Invokes InCallback for each file change. */
 	void EnumerateFileChanges(
 		const FString& InSandbox, 
-		TFunctionRef<FileSandboxCore::EBreakBehavior(const FString& InPath, FileSandboxCore::ESandboxFileChange InChange)> InCallback
+		TFunctionRef<FileSandboxCore::EBreakBehavior(const FileSandboxCore::FSandboxedFileChangeInfo& InChange)> InCallback
 		);
-	
-	/** @return Timestamp of the sandboxed file action, or FDateTime::MinValue. */
-	FDateTime GetSandboxedFileTimestamp(const FString& InPath) const;
 
 	/** Discards all changes */
 	void DiscardAllChanges() const;

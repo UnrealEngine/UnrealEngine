@@ -6,6 +6,7 @@
 #include "Framework/Models/SandboxSystemModel.h"
 #include "Misc/Paths.h"
 #include "Types/EBreakBehavior.h"
+#include "Types/SandboxedFileChangeInfo.h"
 
 namespace UE::SandboxedEditing
 {
@@ -52,17 +53,20 @@ void FActiveSandboxFileStateViewModel::RefreshItems()
 	TArray<TSharedPtr<FFileStateItem>> OldItems = MoveTemp(AllUnfilteredItems);
 	const FString ActiveSandbox = Model->GetActiveSandboxPath();
 	Model->EnumerateFileChanges(ActiveSandbox, 
-		[this, &bMadeChanges, &OldItems](const FString& InNonSandboxPath, FileSandboxCore::ESandboxFileChange InAction)
+		[this, &bMadeChanges, &OldItems](const FileSandboxCore::FSandboxedFileChangeInfo& InChange)
 		{
-			const TSharedPtr<FFileStateItem>* ReusedItem = OldItems.FindByPredicate([InNonSandboxPath, InAction](const TSharedPtr<FFileStateItem>& Item)
+			const FString& NonSandboxPath = InChange.Path;
+			const FileSandboxCore::ESandboxFileChange Action = InChange.Action;
+			const FDateTime Timestamp = InChange.Timestamp;
+				
+			const TSharedPtr<FFileStateItem>* ReusedItem = OldItems.FindByPredicate([&NonSandboxPath](const TSharedPtr<FFileStateItem>& Item)
 			{
-				return FPaths::IsSamePath(Item->NonSandboxFile, InNonSandboxPath);
+				return FPaths::IsSamePath(Item->NonSandboxFile, NonSandboxPath);
 			});
-			const FDateTime Timestamp = Model->GetSandboxedFileTimestamp(InNonSandboxPath);
 			if (ReusedItem)
 			{
 				// Do this to make sure the item is up to date
-				ReusedItem->Get()->Action = InAction; 
+				ReusedItem->Get()->Action = Action; 
 				ReusedItem->Get()->Timestamp = Timestamp;
 				
 				AllUnfilteredItems.Emplace(*ReusedItem);
@@ -70,7 +74,7 @@ void FActiveSandboxFileStateViewModel::RefreshItems()
 			else
 			{
 				bMadeChanges = true;
-				AllUnfilteredItems.Emplace(MakeShared<FFileStateItem>(InNonSandboxPath, InAction, Timestamp));
+				AllUnfilteredItems.Emplace(MakeShared<FFileStateItem>(NonSandboxPath, Action, Timestamp));
 			}
 				
 			return FileSandboxCore::EBreakBehavior::Continue;

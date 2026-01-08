@@ -72,6 +72,7 @@ void ScanForEditedOrAddedFiles(
  */
 void EnumerateFileChanges(
 	IPlatformFile& InPlatformFile, const FString& InSandboxRootPath, const FFileSandboxCore_ManifestData& InManifest, 
-	TFunctionRef<FProcessFileChangeSignature> InProcess
+	TFunctionRef<EBreakBehavior(const FSandboxedFileChangeInfo& InFileInfo)> InProcess,
+	EFileEnumerationFlags InFlags = EFileEnumerationFlags::All
 	);
 }

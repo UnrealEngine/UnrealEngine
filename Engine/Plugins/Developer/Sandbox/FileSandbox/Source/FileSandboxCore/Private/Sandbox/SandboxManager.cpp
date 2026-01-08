@@ -136,13 +136,13 @@ FLeaveSandboxResult FSandboxManager::LeaveSandbox(const FLeaveSandboxArgs& InLea
 	return ELeaveSandboxErrorCode::Success;
 }
 
-void FSandboxManager::EnumerateFileChanges(const FString& InSandboxRootPath, TFunctionRef<FProcessFileChangeSignature> InProcess) const
+void FSandboxManager::EnumerateFileChanges(const FString& InSandboxRootPath, TFunctionRef<FProcessFileChangeSignature> InProcess, EFileEnumerationFlags InFlags) const
 {
 	FSandboxInstance* Instance = GetSandboxInstanceInternal();
 	if (Instance && FPaths::IsSamePath(Instance->GetRootDirectory(), InSandboxRootPath))
 	{
 		FileSandboxCore::EnumerateFileChanges(
-			Instance->GetLowerLevelPlatformFile(), Instance->GetRootDirectory(), Instance->GetManifestContent(), InProcess
+			Instance->GetLowerLevelPlatformFile(), Instance->GetRootDirectory(), Instance->GetManifestContent(), InProcess, InFlags
 			);
 		return;
 	}
@@ -152,7 +152,7 @@ void FSandboxManager::EnumerateFileChanges(const FString& InSandboxRootPath, TFu
 		IPlatformFile& PlatformFile = Instance 
 			? *FPlatformFileManager::Get().GetPlatformFile().GetLowerLevel() 
 			: FPlatformFileManager::Get().GetPlatformFile();
-		FileSandboxCore::EnumerateFileChanges(PlatformFile, InSandboxRootPath, *Manifest, InProcess);
+		FileSandboxCore::EnumerateFileChanges(PlatformFile, InSandboxRootPath, *Manifest, InProcess, InFlags);
 	}
 }
 

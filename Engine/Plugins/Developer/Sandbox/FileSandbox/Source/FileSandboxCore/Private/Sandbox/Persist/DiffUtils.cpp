@@ -106,13 +106,24 @@ void EnumerateFileChanges(
 	IPlatformFile& InPlatformFile,
 	const FString& InSandboxRootPath, 
 	const FFileSandboxCore_ManifestData& InManifest,
-	TFunctionRef<FProcessFileChangeSignature> InProcess
+	TFunctionRef<FProcessFileChangeSignature> InProcess,
+	EFileEnumerationFlags InFlags
 	)
 {
-	EBreakBehavior BreakBehavior = EBreakBehavior::Continue;
-	AnalyzeFilesMarkedRemoved(InPlatformFile, InManifest.DeletedFiles.GetFiles(), [&InProcess, &BreakBehavior](const FString& InFile)
+	const auto ProcessChange = [&InSandboxRootPath, &InManifest, &InProcess, InFlags](const FString& InNonSandboxPath, ESandboxFileChange InAction)
 	{
-		BreakBehavior = InProcess(InFile, ESandboxFileChange::Removed);
+		FSandboxedFileChangeInfo Info{ InNonSandboxPath, InAction };
+		if (EnumHasAnyFlags(InFlags, EFileEnumerationFlags::IncludeTimestamps))
+		{
+			Info.Timestamp = GetSandboxTimestamp(InNonSandboxPath, InSandboxRootPath, InManifest).Get(FDateTime::MinValue());
+		}
+		return InProcess(Info);
+	};
+	
+	EBreakBehavior BreakBehavior = EBreakBehavior::Continue;
+	AnalyzeFilesMarkedRemoved(InPlatformFile, InManifest.DeletedFiles.GetFiles(), [&ProcessChange, &BreakBehavior](const FString& InFile)
+	{
+		BreakBehavior = ProcessChange(InFile, ESandboxFileChange::Removed);
 		return BreakBehavior;
 	});
 	if (BreakBehavior == EBreakBehavior::Break)
@@ -120,21 +131,21 @@ void EnumerateFileChanges(
 		return;
 	}
 	
-	const auto ProcessMountPoint = [&InSandboxRootPath, &InProcess, &InPlatformFile, &BreakBehavior]
+	const auto ProcessMountPoint = [&InSandboxRootPath, &ProcessChange, &InPlatformFile, &BreakBehavior]
 		(const FString& InAssetPath, const FString& InFilesystemPath)
 	{
 		const FSandboxedPlatformFilePath MountPoint = FSandboxedPlatformFilePath::CreateMountPoint(
 			GetSandboxMountPointRoot(InSandboxRootPath), InAssetPath, InFilesystemPath
 		);
 			
-		const auto HandleEdited = [&InProcess, &BreakBehavior](const FSandboxedPlatformFilePath& InPath)
+		const auto HandleEdited = [&ProcessChange, &BreakBehavior](const FSandboxedPlatformFilePath& InPath)
 		{
-			BreakBehavior = InProcess(InPath.GetNonSandboxPath(), ESandboxFileChange::Edited);
+			BreakBehavior = ProcessChange(InPath.GetNonSandboxPath(), ESandboxFileChange::Edited);
 			return BreakBehavior;
 		};
-		const auto HandleAdded = [&InProcess, &BreakBehavior](const FSandboxedPlatformFilePath& InPath)
+		const auto HandleAdded = [&ProcessChange, &BreakBehavior](const FSandboxedPlatformFilePath& InPath)
 		{
-			BreakBehavior = InProcess(InPath.GetNonSandboxPath(), ESandboxFileChange::Added);
+			BreakBehavior = ProcessChange(InPath.GetNonSandboxPath(), ESandboxFileChange::Added);
 			return BreakBehavior;
 		};
 			

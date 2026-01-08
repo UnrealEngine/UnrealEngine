@@ -8,6 +8,7 @@
 #include "Types/Manager/LeaveSandboxArgs.h"
 #include "Types/Manager/LeaveSandboxResult.h"
 #include "Types/Manager/SandboxCreationResult.h"
+#include "Types/SandboxedFileChangeInfo.h"
 #include "Utils/SandboxDirectoryUtils.h"
 
 #define UE_API FILESANDBOXCORE_API
@@ -143,9 +144,12 @@ public:
 		) const;
 	
 	/** Alternative version that uses the sandbox root directory instead.*/
-	virtual void EnumerateFileChanges(const FString& InSandboxRootPath, TFunctionRef<FProcessFileChangeSignature> InProcess) const = 0;
+	virtual void EnumerateFileChanges(
+		const FString& InSandboxRootPath, TFunctionRef<FProcessFileChangeSignature> InProcess,
+		EFileEnumerationFlags InFlags = EFileEnumerationFlags::All
+		) const = 0;
 	
-	/** @return The timestamp at which the file was last modified by the sandbox, or FDateTime::MinValue(). */
+	/** @return The timestamp at which the file was last modified by the sandbox. */
 	virtual TOptional<FDateTime> GetSandboxedFileTimestamp(const FString& InSandboxRootPath, const FString& InFilePath) const = 0;
 	
 	/** @return Event invoked after a sandbox has been successfully created. */
