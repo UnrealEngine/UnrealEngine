@@ -13,7 +13,9 @@
 #include "IElectraDecoder.h"
 #include "IElectraDecoderOutputVideo.h"
 #include "ElectraDecodersUtils.h"
-#include "Utils/ElectraBitstreamProcessorDefault.h"
+#include "Utils/OpenAPV/ElectraBitstreamProcessor_APV.h"
+#include "Utils/OpenAPV/ElectraUtilsAPVVideo.h"
+#include "Utilities/UtilitiesMP4.h"
 
 #include "ElectraDecodersPlatformResources.h"
 
@@ -252,7 +254,12 @@ public:
 	TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> GetOutput() override;
 
 	TSharedPtr<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe> CreateBitstreamProcessor() override
-	{ return FElectraDecoderBitstreamProcessorDefault::Create(); }
+	{
+		TMap<FString, FVariant> DecoderFeatures;
+		GetFeatures(DecoderFeatures);
+		DecoderFeatures.Emplace(IElectraDecoderFeature::ModifiesInputAUInPlace, FVariant(true));
+		return FElectraDecoderBitstreamProcessorAPV::Create(DecoderFeatures, InitialCreationOptions);
+	}
 
 	void Suspend() override
 	{ }
@@ -264,6 +271,8 @@ private:
 
 	int32 CreateDecoder();
 	void DestroyDecoder();
+
+	TMap<FString, FVariant> InitialCreationOptions;
 
 	int32 AspectW = 0;
 	int32 AspectH = 0;
@@ -380,6 +389,7 @@ void FElectraMediaAPVDecoder::Shutdown()
 /*********************************************************************************************************************/
 
 FVideoDecoderAPVElectra::FVideoDecoderAPVElectra(const TMap<FString, FVariant>& InOptions)
+	: InitialCreationOptions(InOptions)
 {
 	AspectW = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("aspect_w"), 0);
 	AspectH = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("aspect_h"), 0);
@@ -467,38 +477,26 @@ IElectraDecoder::EDecoderError FVideoDecoderAPVElectra::DecodeAccessUnit(const F
 	// Decode data. This immediately produces a new output frame.
 	if (InInputAccessUnit.Data && InInputAccessUnit.DataSize > 4)
 	{
-		oapv_au_info_t AccessUnitInfo;
-		FMemory::Memset(&AccessUnitInfo, 0, sizeof(oapv_au_info_t));
-
-		// FIXME: Skip over the length value for now since we only handle a single AU here
-		void* pAU = (void*)((const uint8*)InInputAccessUnit.Data + 4);
-		int nAU = static_cast<int>(InInputAccessUnit.DataSize - 4);
-
-		int Result = oapvd_info(/*const_cast<void*>*/pAU, nAU, &AccessUnitInfo);
-		if (OAPV_FAILED(Result))
+		TArray<ElectraDecodersUtil::APVVideo::FFramePBUInfo> FramePBUs;
+		ElectraDecodersUtil::APVVideo::ParseAUIntoFramePBUSubsamples(FramePBUs, MakeConstArrayView<uint8>(reinterpret_cast<const uint8*>(InInputAccessUnit.Data), InInputAccessUnit.DataSize));
+		// We only decode the first frame PBU, whatever it is.
+		if (FramePBUs.IsEmpty())
 		{
-			PostError(0, TEXT("APV decoding failed"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+			PostError(0, TEXT("Failed to parse APV access unit for frame PBUs"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
 			return IElectraDecoder::EDecoderError::Error;
 		}
-		// Find a frame we can decode
-		const oapv_frm_info_t* FrameToDecode = nullptr;
-		for(int32 frmN=0; frmN<AccessUnitInfo.num_frms; ++frmN)
+		// Parse the frame information.
+		ElectraDecodersUtil::APVVideo::FFrameInfo FrameInfo;
+		if (!ElectraDecodersUtil::APVVideo::ParseFrameHeader(FrameInfo, MakeConstArrayView<uint8>(reinterpret_cast<const uint8*>(InInputAccessUnit.Data) + 4 + FramePBUs[0].PBUOffset, FramePBUs[0].PBUSize - 4)))
 		{
-			if (AccessUnitInfo.frm_info[frmN].pbu_type == OAPV_PBU_TYPE_PRIMARY_FRAME &&
-				AccessUnitInfo.frm_info[frmN].chroma_format_idc == 2 &&
-				AccessUnitInfo.frm_info[frmN].bit_depth == 10)
-			{
-				FrameToDecode = &AccessUnitInfo.frm_info[frmN];
-				break;
-			}
-		}
-		if (!FrameToDecode)
-		{
-			PostError(0, TEXT("Could not locate a decodable APV frame in access unit"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+			PostError(0, TEXT("Failed to parse first APV frame PBU in access unit"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
 			return IElectraDecoder::EDecoderError::Error;
 		}
-		check(2 == OAPV_CS_GET_BYTE_DEPTH(FrameToDecode->cs));
-		check(0 == OAPV_CS_GET_ENDIAN(FrameToDecode->cs));
+		if (FrameInfo.BitDepthMinus8 != 2 || FrameInfo.ChromaFormatIDC != 2)
+		{
+			PostError(0, TEXT("Unsupported APV frame format (bitdepth or chroma format)"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+			return IElectraDecoder::EDecoderError::Error;
+		}
 
 		oapv_frms_t OutFrames;
 		FMemory::Memzero(OutFrames);
@@ -509,14 +507,14 @@ IElectraDecoder::EDecoderError FVideoDecoderAPVElectra::DecodeAccessUnit(const F
 		int ColorSpace = OAPV_CS_SET(OAPV_CF_PLANAR2, 10, 0);
 
 		TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> DecodedP010Buffer = MakeShared<TArray64<uint8>, ESPMode::ThreadSafe>();
-		int32 OutputW = Align(FrameToDecode->w, OAPV_MB_W);
-		int32 OutputH = Align(FrameToDecode->h, OAPV_MB_H);
+		int32 OutputW = Align(FrameInfo.FrameWidth, OAPV_MB_W);
+		int32 OutputH = Align(FrameInfo.FrameHeight, OAPV_MB_H);
 		DecodedP010Buffer->AddUninitialized(OutputW * OutputH * sizeof(uint16) * 2);
 
 		oapv_imgb_t ib;
 		FMemory::Memzero(ib);
-		ib.w[0] = FrameToDecode->w;
-		ib.h[0] = FrameToDecode->h;
+		ib.w[0] = FrameInfo.FrameWidth;
+		ib.h[0] = FrameInfo.FrameHeight;
 		int bd = OAPV_CS_GET_BYTE_DEPTH(ColorSpace);
 		// Setup for 2 planes
 		ib.w[1] = ib.w[0];
@@ -543,13 +541,22 @@ IElectraDecoder::EDecoderError FVideoDecoderAPVElectra::DecodeAccessUnit(const F
 
 		oapv_bitb_t InputBS;
 		FMemory::Memzero(InputBS);
-		InputBS.addr = pAU;
-		InputBS.ssize = nAU;
+		// The decoder checks for the `aPv1` magic which may not be present if we decode one sub frame from
+		// the access unit. We insert this magic, thereby modifying the bitstream which is why we are signalling
+		// this when creating the bitstream processor.
+		if (FramePBUs[0].PBUOffset < 4)
+		{
+			PostError(0, TEXT("APV decoding failed, bad frame PBU offset"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+			return IElectraDecoder::EDecoderError::Error;
+		}
+		InputBS.addr = (void*)(reinterpret_cast<const uint8*>(InInputAccessUnit.Data) + FramePBUs[0].PBUOffset - 4);
+		InputBS.ssize = FramePBUs[0].PBUSize + 4;
+		*reinterpret_cast<uint32*>(InputBS.addr) = Electra::EndianSwap((uint32)0x61507631U);
 
 		oapvd_stat_t Stats;
 		FMemory::Memzero(Stats);
 
-        Result = oapvd_decode(DecoderInstance, &InputBS, &OutFrames, DecoderMetaInstance, &Stats);
+        int Result = oapvd_decode(DecoderInstance, &InputBS, &OutFrames, DecoderMetaInstance, &Stats);
 
 		if (OAPV_FAILED(Result))
 		{
@@ -585,8 +592,8 @@ IElectraDecoder::EDecoderError FVideoDecoderAPVElectra::DecodeAccessUnit(const F
 			}
 		}
 
-		int32 DisplayWidth = (int32)FrameToDecode->w;
-		int32 DisplayHeight = (int32)FrameToDecode->h;
+		int32 DisplayWidth = (int32)FrameInfo.FrameWidth;
+		int32 DisplayHeight = (int32)FrameInfo.FrameHeight;
 
 		TSharedPtr<FVideoDecoderOutputAPVElectra, ESPMode::ThreadSafe> NewOutput = MakeShared<FVideoDecoderOutputAPVElectra>();
 		NewOutput->PTS = InInputAccessUnit.PTS;
