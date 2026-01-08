@@ -718,12 +718,6 @@ protected:
 	TArray<FMassLODSignificanceRange> LODSignificanceRanges;
 
 	friend class UMassVisualizationComponent;
-
-	//-----------------------------------------------------------------------------
-	// DEPRECATED
-	//-----------------------------------------------------------------------------
-	UE_DEPRECATED(5.5, "Deprecated in flavor of the function taking the ISMComponent parameter. This version is not defunct")
-	void ClearVisualInstance(FMassISMCSharedDataMap& ISMCSharedData) {}
 };
 
 #if ENABLE_MT_DETECTOR

@@ -116,20 +116,6 @@ struct FMassEntityView
 		return (T*)GetSharedFragmentPtr(*T::StaticStruct());
 	}
 
-	/*template<UE::Mass::CConstSharedFragment T>
-	UE_DEPRECATED(5.5, "Using GetSharedFragmentDataPtr with const shared fragments is deprecated. Use GetConstSharedFragmentDataPtr instead")
-	T* GetSharedFragmentDataPtr() const
-	{
-		return const_cast<T*>(GetConstSharedFragmentDataPtr<T>());
-	}
-
-	template<UE::Mass::CConstSharedFragment T>
-	UE_DEPRECATED(5.5, "Using GetSharedFragmentDataPtr with const shared fragments is deprecated. Use GetConstSharedFragmentData instead")
-	T& GetSharedFragmentData() const
-	{
-		return const_cast<T&>(GetConstSharedFragmentData<T>());
-	}*/
-
 	FStructView GetSharedFragmentDataStruct(const UScriptStruct* FragmentType) const
 	{
 		check(UE::Mass::IsA<FMassSharedFragment>(FragmentType));

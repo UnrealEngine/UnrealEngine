@@ -425,10 +425,6 @@ protected:
 	// DEPRECATED
 	//-----------------------------------------------------------------------------
 public:
-
-	/*UE_DEPRECATED(5.6, "This flavor of Initialize is deprecated. Please use the one requiring a FMassEntityManager parameter")
-	virtual void Initialize(UObject& Owner) final;*/
-
 	UE_DEPRECATED(5.6, "This flavor of SetChildProcessors is deprecated. Please use one of the others.")
 	UE_API void SetChildProcessors(TArray<UMassProcessor*>&& InProcessors);
 };
