@@ -13,7 +13,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	class UhtHeaderCodeGenerator : UhtPackageCodeGenerator
 	{
 		#region Define block macro names
-		public const string EventParamsMacroSuffix = "EVENT_PARMS";
 		public const string CallbackWrappersMacroSuffix = "CALLBACK_WRAPPERS";
 		public const string SparseDataMacroSuffix = "SPARSE_DATA";
 		public const string SparseDataPropertyAccessorsMacroSuffix = "SPARSE_DATA_PROPERTY_ACCESSORS";
@@ -33,7 +32,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public const string InClassIInterfaceMacroSuffix = "INCLASS_IINTERFACE";
 		public const string InClassIInterfaceNoPureDeclsMacroSuffix = "INCLASS_IINTERFACE_NO_PURE_DECLS";
 		public const string PrologMacroSuffix = "PROLOG";
-		public const string DelegateMacroSuffix = "DELEGATE";
 		public const string AutoGettersSettersMacroSuffix = "AUTOGETTERSETTER_DECLS";
 		public const string VInterfacesMacroSuffix = "VINTERFACES";
 		#endregion
@@ -601,27 +599,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 				}
 			}
-		}
-
-		protected static string GetDelegateFunctionExportName(UhtFunction function)
-		{
-			const string DelegatePrefix = "delegate";
-
-			if (!function.FunctionFlags.HasAnyFlags(EFunctionFlags.Delegate))
-			{
-				throw new UhtIceException("Attempt to export a function that isn't a delegate as a delegate");
-			}
-			if (!function.MarshalAndCallName.StartsWith(DelegatePrefix, StringComparison.Ordinal))
-			{
-				throw new UhtIceException("Marshal and call name must begin with 'delegate'");
-			}
-			return $"F{function.MarshalAndCallName[DelegatePrefix.Length..]}_DelegateWrapper";
-		}
-
-		protected static string GetDelegateFunctionExtraParameter(UhtFunction function)
-		{
-			string returnType = function.FunctionFlags.HasAnyFlags(EFunctionFlags.MulticastDelegate) ? "FMulticastScriptDelegate" : "FScriptDelegate";
-			return $"const {returnType}& {function.SourceName[1..]}";
 		}
 		#endregion
 

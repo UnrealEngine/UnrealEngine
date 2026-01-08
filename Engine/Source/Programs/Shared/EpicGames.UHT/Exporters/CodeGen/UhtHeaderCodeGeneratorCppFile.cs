@@ -352,7 +352,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						using UhtCodeBlockComment blockComment = new(builder, field);
 						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, function.DefineScope);
-						AppendDelegate(builder, function);
+						AppendFunction(builder, function, false, false);
 					}
 					else if (field is UhtClass classObj)
 					{
@@ -1276,11 +1276,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 			}
 			return builder;
-		}
-
-		private StringBuilder AppendDelegate(StringBuilder builder, UhtFunction function)
-		{
-			return AppendFunction(builder, function, false, false);
 		}
 
 		private StringBuilder AppendFunction(StringBuilder builder, UhtFunction function, bool isNoExport, bool isVerseNativeCallable)
