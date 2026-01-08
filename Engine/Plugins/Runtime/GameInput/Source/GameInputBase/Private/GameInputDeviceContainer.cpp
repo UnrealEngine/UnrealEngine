@@ -332,7 +332,7 @@ const GameInputKind FGameInputDeviceContainer::ProcessInput(IGameInput* GameInpu
 		LastReadingTimestamp = LastReading->GetTimestamp();
 	}
 
-	UE_LOG(LogGameInput, VeryVerbose, TEXT("Processed '%d' GameInput readings off the input stack for device: %s"), NumReadingsProcessed, *UE::GameInput::LexToString(Device));
+	UE_CLOG(NumReadingsProcessed > 0, LogGameInput, VeryVerbose, TEXT("Processed '%d' GameInput readings off the input stack for device: %s"), NumReadingsProcessed, *UE::GameInput::LexToString(Device));
 
 	return OutProcessedInputKinds;
 }
