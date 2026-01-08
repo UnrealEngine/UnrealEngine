@@ -15,6 +15,11 @@ namespace UE::Audio::Insights
 
 	DECLARE_DELEGATE_OneParam(FOnSignalFlowNodeSelected, TSharedPtr<FSignalFlowDashboardEntry>);
 
+	namespace SSignalFlowGraphStyle
+	{
+		UE_API FSlateColor GetNodeAccentColor(const ESignalFlowEntryType NodeType);
+	}
+
 	class SSignalFlowGraphNode : public SCompoundWidget
 	{
 	public:
