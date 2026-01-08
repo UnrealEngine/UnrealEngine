@@ -228,12 +228,25 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 	}
 
 	DevirtualizePath(pathName);
+	
+	StringBuffer<> lowerName(pathName);
+	lowerName.MakeLower();
+
+	StringKey pathNameKey = ToStringKey(lowerName);
+
+	bool checkIfDir = true;
+	u32 dirTableOffset = ~u32(0);
+	DirectoryTable::Exists exists = g_directoryTable.EntryExists(pathNameKey, lowerName, checkIfDir, &dirTableOffset);
+	if (exists == DirectoryTable::Exists_Yes)
+	{
+		SetLastError(ERROR_ALREADY_EXISTS);
+		DEBUG_LOG_DETOURED(L"CreateDirectoryW", L"(DIRTABLE) %ls -> %ls (%u)", pathName.data, ToString(false), ERROR_ALREADY_EXISTS);
+		return false;
+	}
 
 	u32 directoryTableSize;
 	BOOL res;
 	u32 errorCode = 0;
-	StringKey pathNameKey = ToStringKeyLower(pathName);
-
 	{
 		RPC_MESSAGE(CreateDirectory, createFile)
 		writer.WriteStringKey(pathNameKey);

@@ -276,6 +276,9 @@ namespace uba
 		if (!CreateDirectoryW(TC("TestDir")))
 			return logger.Error(TC("Failed to create dir"));
 
+		if (CreateDirectoryW(TC("TestDir")))
+			return logger.Error(TC("Did not fail to create existing dir"));
+
 		FileHandle fileHandle4;
 		if (OpenFileSequentialRead(logger, TC("TestDir"), fileHandle4))
 			return logger.Error(TC("This should return fail"));

@@ -166,6 +166,8 @@ int wmain(int argc, wchar_t* argv[])
 		{
 			if (!CreateDirectoryW(L"DirA", NULL))
 				return LogError(L"Failed to create directory");
+			if (CreateDirectoryW(L"DirA", NULL))
+				return LogError(L"Should not succeed creating directory that exists");
 
 			if (GetFileAttributesW(L"DirA") == 0)
 				return LogError(L"Failed to get attributes of directory");
@@ -177,7 +179,7 @@ int wmain(int argc, wchar_t* argv[])
 				return LogError(L"Found attributes of deleted directory");
 
 			if (CreateDirectoryW(L"Dir2\\Dir3", NULL))
-				return LogError(L"Should not succeed creation directory that exists");
+				return LogError(L"Should not succeed creating directory inside directory that does not exist");
 			if (GetLastError() != ERROR_ALREADY_EXISTS)
 				return LogError(L"Did not get correct error when failing to create existing directory");
 			if (GetFileAttributesW(L"Dir2\\Dir3\\Dir4\\Dir5") == INVALID_FILE_ATTRIBUTES)
