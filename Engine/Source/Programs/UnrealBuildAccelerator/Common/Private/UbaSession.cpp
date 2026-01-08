@@ -2185,22 +2185,8 @@ namespace uba
 		
 		u32 processId = CreateProcessId();
 
-		StringBuffer<> logFile;
-		if (si.logFile && *si.logFile)
-		{
-			if (TStrchr(si.logFile, PathSeparator) == nullptr)
-			{
-				logFile.Append(m_sessionLogDir).Append(si.logFile);
-				si.logFile = logFile.data;
-			}
-		}
-		else if (m_logToFile)
-		{
-			logFile.Append(m_sessionLogDir);
-			GenerateNameForProcess(logFile, startInfo.arguments, processId);
-			logFile.Append(TCV(".log"));
-			si.logFile = logFile.data;
-		}
+		StringBuffer<> temp;
+		si.logFile = FixLogFile(si.logFile, temp, startInfo.arguments, processId);
 
 		if (!si.rules)
 			si.rules = GetRules(si);
@@ -2744,6 +2730,22 @@ namespace uba
 		Vector<ProcessHandle> deadProcesses;
 		deadProcesses.swap(m_deadProcesses);
 		lock.Leave();
+	}
+
+	const tchar* Session::FixLogFile(const tchar* logFile, StringBufferBase& temp, const tchar* processArguments, u32 processId)
+	{
+		if (logFile && *logFile)
+		{
+			if (TStrchr(logFile, PathSeparator) == nullptr)
+				return temp.Append(m_sessionLogDir).Append(logFile).data;
+		}
+		else if (m_logToFile)
+		{
+			temp.Append(m_sessionLogDir);
+			GenerateNameForProcess(temp, processArguments, processId);
+			return temp.Append(TCV(".log")).data;
+		}
+		return logFile;
 	}
 
 	bool Session::ProcessThreadStart(ProcessImpl& process)

@@ -121,6 +121,8 @@ namespace uba
 
 		void FlushDeadProcesses();
 
+		const tchar* FixLogFile(const tchar* logFile, StringBufferBase& temp, const tchar* processArguments, u32 processId);
+
 	protected:
 		Session(const SessionCreateInfo& info, const tchar* logPrefix, bool runningRemote, WorkManager& workManager);
 		bool Create(const SessionCreateInfo& info);

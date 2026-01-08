@@ -1206,10 +1206,14 @@ namespace uba
 			ei->processIndex = indexToRun;
 
 			auto& si = *newInfo;
+
+			StringBuffer<> temp;
+			const tchar* logFile = m_session.FixLogFile(si.logFile, temp, si.arguments, process.GetId());
+
 			outNextProcess.arguments = si.arguments;
 			outNextProcess.workingDir = si.workingDir;
 			outNextProcess.description = si.description;
-			outNextProcess.logFile = si.logFile;
+			outNextProcess.logFile = logFile;
 			outNextProcess.breadcrumbs = si.breadcrumbs;
 
 			if (*si.overlayFiles)
