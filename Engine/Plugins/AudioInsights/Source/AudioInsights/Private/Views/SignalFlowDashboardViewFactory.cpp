@@ -10,7 +10,7 @@
 #include "Styling/StyleColors.h"
 #include "Views/SignalFlowNodes.h"
 #include "Widgets/Colors/SColorBlock.h"
-#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SSeparator.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -141,6 +141,10 @@ namespace UE::Audio::Insights
 
 				return FReply::Handled();
 			}
+			else if (InKeyEvent.GetKey() == EKeys::F && InKeyEvent.IsControlDown())
+			{
+				return ScrollGraphViewToSelectedNode();
+			}
 		}
 
 		return FReply::Unhandled();
@@ -183,6 +187,20 @@ namespace UE::Audio::Insights
 		.AutoWidth()
 		[
 			CreateToolbarToggleControls()
+		]
+			
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(ToolbarButtonPaddingX, 0.0f)
+		[
+			SNew(SSeparator)
+			.Orientation(EOrientation::Orient_Vertical)
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		[
+			CreateToolbarButtonActions()
 		];
 	}
 
@@ -223,6 +241,85 @@ namespace UE::Audio::Insights
 												ToolbarButtonHeight)
 			]
 		];
+	}
+	
+	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateToolbarButtonActions()
+	{
+		using namespace FSignalFlowDashboardViewFactoryPrivate;
+
+		const FSlateStyle& Style = FSlateStyle::Get();
+
+		// Button actions
+		return SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(ToolbarButtonPaddingX, ToolbarButtonPaddingY)
+		[
+			SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>(ButtonStyleName))
+			.ToolTipText(LOCTEXT("AudioDashboard_SignalFlow_CenterViewTooltip", "Focus the graph view on the selected node. (Ctrl + f)"))
+			.OnClicked_Lambda([this]()
+			{
+				return ScrollGraphViewToSelectedNode();
+			})
+			[
+				Style.CreateButtonContentWidget("AudioInsights.Icon.SignalFlow.CenterView", FText::GetEmpty(), ButtonTextStyleName)
+			]
+		];
+	}
+
+	FReply FSignalFlowDashboardViewFactory::ScrollGraphViewToSelectedNode()
+	{
+		if (GraphWidgetContents.IsValid())
+		{
+			const TSharedPtr<FSignalFlowDashboardEntry> FocusedEntry = SelectedItem.IsValid() ? SelectedItem : GetFilteredAudioDeviceEntry();
+			if (FocusedEntry.IsValid())
+			{
+				const TSharedPtr<SSignalFlowGraphNode> FocusedNodeWidget = GraphWidgetContents->FindNodeWidget(FocusedEntry->GetSignalFlowEntryKey());
+				if (FocusedNodeWidget.IsValid())
+				{
+					if (GraphHorizontalScrollBox.IsValid())
+					{
+						GraphHorizontalScrollBox->ScrollDescendantIntoView(FocusedNodeWidget, true, EDescendantScrollDestination::Center);
+					}
+
+					if (GraphVerticalScrollBox.IsValid())
+					{
+						GraphVerticalScrollBox->ScrollDescendantIntoView(FocusedNodeWidget, true, EDescendantScrollDestination::Center);
+					}
+
+					return FReply::Handled();
+				}
+			}
+		}
+
+		return FReply::Unhandled();
+	}
+
+	TSharedPtr<FSignalFlowDashboardEntry> FSignalFlowDashboardViewFactory::GetFilteredAudioDeviceEntry() const
+	{
+		const TSharedPtr<const FSignalFlowTraceProvider> Provider = FindProvider<const FSignalFlowTraceProvider>();
+		if (!Provider.IsValid())
+		{
+			return nullptr;
+		}
+
+		const FSignalFlowTraceProvider::FDeviceData* DeviceData = Provider->FindFilteredDeviceData();
+		if (DeviceData == nullptr || DeviceData->IsEmpty())
+		{
+			return nullptr;
+		}
+
+		const ::Audio::FDeviceId DeviceID = Provider->GetFilteredAudioDeviceID();
+		const TSharedPtr<FSignalFlowDashboardEntry>* DeviceEntry = DeviceData->Find({ DeviceID, ESignalFlowEntryType::AudioDevice, DeviceID });
+
+		if (DeviceEntry == nullptr || !DeviceEntry->IsValid())
+		{
+			return nullptr;
+		}
+
+		return *DeviceEntry;
 	}
 
 	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateSelectionPanel()
@@ -268,7 +365,7 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateGraphSection()
 	{
-		return SNew(SScrollBox)
+		return SAssignNew(GraphVerticalScrollBox, SScrollBox)
 		.Orientation(EOrientation::Orient_Vertical)
 
 		+ SScrollBox::Slot()
@@ -276,7 +373,7 @@ namespace UE::Audio::Insights
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Fill)
 		[
-			SNew(SScrollBox)
+			SAssignNew(GraphHorizontalScrollBox, SScrollBox)
 			.Orientation(EOrientation::Orient_Horizontal)
 
 			+ SScrollBox::Slot()
@@ -447,6 +544,11 @@ namespace UE::Audio::Insights
 		}
 
 		OnRequestGraphRefresh();
+
+		if (SelectedItem.IsValid())
+		{
+			bAutoFocusAfterGraphRefresh = true;
+		}
 	}
 
 	void FSignalFlowDashboardViewFactory::ProcessEntries(EProcessReason Reason)
@@ -522,6 +624,12 @@ namespace UE::Audio::Insights
 		{
 			GraphWidgetContents->RefreshGraph();
 			bGraphRequiresRefresh = false;
+
+			if (bAutoFocusAfterGraphRefresh)
+			{
+				ScrollGraphViewToSelectedNode();
+				bAutoFocusAfterGraphRefresh = false;
+			}
 		}
 	}
 
@@ -615,18 +723,10 @@ namespace UE::Audio::Insights
 			return;
 		}
 
-		if (const FSignalFlowTraceProvider::FDeviceData* DeviceData = Provider->FindFilteredDeviceData())
+		const TSharedPtr<FSignalFlowDashboardEntry> DeviceEntry = GetFilteredAudioDeviceEntry();
+		if (DeviceEntry.IsValid())
 		{
-			if (!DeviceData->IsEmpty())
-			{
-				const ::Audio::FDeviceId DeviceID = Provider->GetFilteredAudioDeviceID();
-				const TSharedPtr<FSignalFlowDashboardEntry>* DeviceEntry = DeviceData->Find({ DeviceID, ESignalFlowEntryType::AudioDevice, DeviceID });
-
-				if (DeviceEntry && DeviceEntry->IsValid())
-				{
-					CreateFilteredNodeGraph(*Provider, *DeviceEntry);
-				}
-			}
+			CreateFilteredNodeGraph(*Provider, DeviceEntry);
 		}
 	}
 

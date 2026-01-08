@@ -5,6 +5,7 @@
 #include "Templates/SharedPointer.h"
 #include "Views/SSignalFlowGraph.h"
 #include "Views/TableDashboardViewFactory.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Views/SListView.h"
 
 #define UE_API AUDIOINSIGHTS_API
@@ -64,6 +65,10 @@ namespace UE::Audio::Insights
 
 		TSharedRef<SWidget> CreateToolbar();
 		TSharedRef<SWidget> CreateToolbarToggleControls();
+		TSharedRef<SWidget> CreateToolbarButtonActions();
+
+		FReply ScrollGraphViewToSelectedNode();
+		TSharedPtr<FSignalFlowDashboardEntry> GetFilteredAudioDeviceEntry() const;
 
 		TSharedRef<SWidget> CreateSelectionPanel();
 		TSharedRef<SWidget> CreateGraphSection();
@@ -119,10 +124,14 @@ namespace UE::Audio::Insights
 		TArray<TSharedPtr<ISignalFlowNode>> FilteredGraphNodes;
 		TSharedPtr<SSignalFlowGraph> GraphWidgetContents;
 
+		TSharedPtr<SScrollBox> GraphHorizontalScrollBox;
+		TSharedPtr<SScrollBox> GraphVerticalScrollBox;
+
 		TSharedPtr<FSignalFlowDashboardEntry> SelectedItem;
 		FText SearchBoxFilterText;
 
 		bool bGraphRequiresRefresh = false;
+		bool bAutoFocusAfterGraphRefresh = false;
 	};
 } // namespace UE::Audio::Insights
 
