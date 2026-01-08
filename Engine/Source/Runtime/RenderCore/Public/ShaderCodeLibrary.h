@@ -111,6 +111,7 @@ struct FCompactFullName
 #if WITH_EDITOR
 	/** Used to set up some compact FName paths for the FCompactFullName */
 	RENDERCORE_API void SetCompactFullNameFromObject(UObject* InDepObject);
+	RENDERCORE_API FString GetPackageNameOnly() const;
 #endif
 };
 

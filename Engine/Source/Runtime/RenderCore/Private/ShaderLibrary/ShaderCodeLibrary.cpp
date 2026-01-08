@@ -393,6 +393,11 @@ void FCompactFullName::SetCompactFullNameFromObject(UObject* InDepObject)
 		ObjectClassAndPath.Add(FName("null"));
 	}
 }
+
+FString FCompactFullName::GetPackageNameOnly() const
+{
+	return ObjectClassAndPath.Num() >= 2 ? ObjectClassAndPath[1].ToString() : ToStringPathOnly();
+}
 #endif
 
 uint32 GetTypeHash(const FCompactFullName& A)

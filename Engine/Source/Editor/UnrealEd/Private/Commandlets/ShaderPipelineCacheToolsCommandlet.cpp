@@ -2296,7 +2296,9 @@ int32 SaveBinaryPipelineCacheFile(const FString& OutputFilename, const EShaderPl
 			{
 				for (const TUniquePtr<FStableShaderKeyAndValue>& ShaderKeyPtr : StableMap)	// could be parallelized (skip first N*ThreadIdx iterations on each thread?)
 				{
-					FName PackageName(*ShaderKeyPtr->ClassNameAndObjectPath.ToStringPathOnly());
+					//Ensure we extract only the package name from ClassNameAndObjectPath, Compute PSOs may include subobject paths (e.g. “.../Core_0.GPUComputeScript”), which previously
+					//caused TSet<FName> Packages lookups to fail because they were using normal package paths (see ShadersInChunk)
+					FName PackageName(*ShaderKeyPtr->ClassNameAndObjectPath.GetPackageNameOnly());
 					StableNameMap.Add(PackageName, ShaderKeyPtr->OutputHash);
 				}
 			}, TStatId());
