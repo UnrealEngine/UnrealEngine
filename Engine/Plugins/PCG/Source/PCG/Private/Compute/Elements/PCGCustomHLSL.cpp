@@ -625,6 +625,7 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 			"// Computes sample coordinates of the WorldPos relative to the texture data's transform.\n"
 			"float4 {0}_SampleWorldPos(uint DataIndex, float3 WorldPos);\n"
 			"float4 {0}_Load(uint DataIndex, uint2 ElementIndex);\n"
+			"float4 {0}_Load(uint DataIndex, uint2 ElementIndex, uint MipIndex);\n"
 			"float2 {0}_GetTexelSize(uint DataIndex);\n"
 			"float2 {0}_GetTexelSizeWorld(uint DataIndex);\n"
 			"float4x4 {0}_GetTransform(uint DataIndex);\n"

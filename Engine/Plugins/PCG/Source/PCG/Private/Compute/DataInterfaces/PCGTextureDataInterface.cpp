@@ -103,6 +103,13 @@ void UPCGTextureDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefiniti
 		.AddParam(EShaderFundamentalType::Uint, 2); // InElementIndex
 
 	OutFunctions.AddDefaulted_GetRef()
+		.SetName(TEXT("Load"))
+		.AddReturnType(EShaderFundamentalType::Float, 4)
+		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
+		.AddParam(EShaderFundamentalType::Uint, 2) // InElementIndex
+		.AddParam(EShaderFundamentalType::Uint); // InMipIndex
+
+	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("GetTransform"))
 		.AddReturnType(EShaderFundamentalType::Float, 4, 4)
 		.AddParam(EShaderFundamentalType::Uint); // InDataIndex
