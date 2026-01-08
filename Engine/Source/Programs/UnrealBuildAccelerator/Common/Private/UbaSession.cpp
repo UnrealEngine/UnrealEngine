@@ -3843,7 +3843,7 @@ namespace uba
 		SharedMemoryHandle mapping = m_sharedMemory.CreateHandle(m_logger, filePath.data);
 		if (!mapping.IsValid())
 			return false;
-		m_sharedMemory.ExtendMemory(mapping, memorySize);
+		m_sharedMemory.ExtendMemory(mapping, memorySize, filePath.data, false);
 		u8* mem2 = m_sharedMemory.MapView(mapping, filePath.data, SharedMemoryMapType_ReadWrite);
 		if (!mem2)
 			return false;
