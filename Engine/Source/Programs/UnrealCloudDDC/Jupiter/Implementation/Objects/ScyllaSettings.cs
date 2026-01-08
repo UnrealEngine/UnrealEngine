@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using Cassandra;
 
 namespace Jupiter.Implementation;
 
@@ -124,6 +125,11 @@ public class ScyllaSettings : IValidatableObject
 	/// Can be used to disable the cleanup of unused namespaces and buckets
 	/// </summary>
 	public bool CleanupOldTrackedState { get; set; } = true;
+
+	/// <summary>
+	/// Used to override the consistency level for requests
+	/// </summary>
+	public ConsistencyLevel DefaultConsistencyLevel { get; set; } = ConsistencyLevel.LocalOne;
 
 	/// <summary>
 	/// When enabled uses a more consistent read level for content ids which solves intermittent issues as the cost of worse performance

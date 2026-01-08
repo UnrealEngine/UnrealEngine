@@ -364,7 +364,26 @@ namespace Jupiter
 				.WithLoadBalancingPolicy(Policies.NewDefaultLoadBalancingPolicy(settings.LocalDatacenterName))
 				.WithPoolingOptions(PoolingOptions.Create().SetMaxConnectionsPerHost(HostDistance.Local, settings.MaxConnectionForLocalHost).SetMaxRequestsPerConnection(settings.MaxRequestsPerConnection))
 				.WithExecutionProfiles(options =>
-					options.WithProfile("default", builder => builder.WithConsistencyLevel(ConsistencyLevel.LocalOne)).WithProfile("local_consistent", builder => builder.WithConsistencyLevel(ConsistencyLevel.LocalQuorum)));
+					options.WithProfile("default", builder => builder.WithConsistencyLevel(settings.DefaultConsistencyLevel))
+						.WithProfile("local_consistent", builder =>
+						{
+							ConsistencyLevel level;
+
+							// Use the DefaultConsistencyLevel if it provides higher consistency than LocalQuorum
+							switch (settings.DefaultConsistencyLevel)
+							{
+								case ConsistencyLevel.Quorum:
+								case ConsistencyLevel.EachQuorum:
+								case ConsistencyLevel.All:
+									level = settings.DefaultConsistencyLevel;
+									break;
+								default:
+									level = ConsistencyLevel.LocalQuorum;
+									break;
+							}
+							
+							builder.WithConsistencyLevel(level);
+						}));
 
 			if (settings.ReadTimeout != -1)
 			{
