@@ -1,0 +1,334 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "Templates/SharedPointer.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Containers/UnrealString.h"
+#include "Misc/Timespan.h"
+#include "Misc/FrameRate.h"
+#include "Misc/TVariant.h"
+
+
+#define UE_API MP4MUXER_API
+
+/**
+ * This module implements a basic mp4 file multiplexer/writer.
+ *
+ * The data to be written is handled as RAW data and is not checked for validity.
+ * Data is also expected to be framed already, that is, one data packet corresponds
+ * to one media sample.
+ *
+ * If the packet data requires internal sample sizes, eg. NAL unit start codes to
+ * be replaced with the NAL size for AVC/HEVC video, this needs to have been done
+ * already as well.
+ *
+ * Codec specific data, like configuration boxes, also need to be set up already
+ * in an mp4 box structure and provided per box, which will also just be
+ * written as raw data.
+ */
+class IMP4RawMuxer
+{
+public:
+	virtual ~IMP4RawMuxer() = default;
+
+	UE_API static TSharedRef<IMP4RawMuxer, ESPMode::ThreadSafe> Create();
+
+	// Wraps binary data in a box. Useful for creating the additional FTrackSpec::SampleEntryBoxes
+	UE_API static TArray<uint8> WrapDataInBox(uint32 InBoxAtom, const TConstArrayView<uint8> InBoxData);
+
+	// Wraps binary data in a full box. Useful for creating the additional FTrackSpec::SampleEntryBoxes
+	UE_API static TArray<uint8> WrapDataInBox(uint32 InBoxAtom, uint8 InBoxVersion, uint32 InBoxFlags, const TConstArrayView<uint8> InBoxData);
+
+	struct FTrackSpec
+	{
+		struct FVideo
+		{
+			uint32 DisplayWidth = 0;
+			uint32 DisplayHeight = 0;
+			FString CompressorName;
+		};
+		struct FAudio
+		{
+			uint32 SamplingRate = 0;
+			uint16 NumberOfChannels = 0;
+		};
+
+		/**
+		 * ISO/IEC 14496-12 Section 8.5.2.1 "format"
+		 */
+		uint32 SampleEntryFormat = 0;
+
+		/**
+		 * Set to `true` if every sample in this track is independently
+		 * decodable and is a sync sample (keyframe).
+		 * Set to `false` if samples depend on other samples.
+		 */
+		bool bIsAllKeyframes = true;
+
+		/**
+		 * The number of ticks per second in which this tracks sample
+		 * decode and presentation time as well as the sample duration
+		 * is measured in.
+		 * Must not be zero.
+		 */
+		uint32 Timescale = 0;
+
+		/**
+		 * If every sample has the same duration you can set this fixed
+		 * value here for convenience and then specify 0 for duration in
+		 * the FTrackSample structure.
+		 */
+		uint32 ConstantSampleDuration = 0;
+
+		/**
+		 * Track type specific values that need to be set.
+		 * The type this variant contains determines if the track contains
+		 * video or audio.
+		 * The values in these structures are written as-is and should
+		 * therefore be set correctly.
+		 */
+		TVariant<FVideo,FAudio> Properties;
+
+		/**
+		 * Additional pre-built boxes to be added to the sample type
+		 * (see `SampleEntryFormat` above) that is written to the `stsd` box.
+		 * This should contain codec specific data like the configuration
+		 * record and other (optional) boxes.
+		 */
+		TArray<TArray<uint8>> SampleEntryBoxes;
+
+		/**
+		 * If set, a subsample box `subs` will be added to the `stsd` or
+		 * `traf` box with subsample information provided for each sample
+		 * when adding it to the track.
+		 * This value contains the 24 bit flags value for the `subs` box.
+		 * When written the `subs` box will always be of version 1 to use
+		 * 32 bit subsample sizes.
+		 */
+		TOptional<uint32> SubSampleFlags;
+
+		/**
+		 * Various flags to set in the `tkhd` box.
+		 * See ISO/IEC 14496-12:2022 - 8.3.2 Track header box
+		 */
+		uint16 Layer = 0;
+		uint16 AlternateGroup = 0;
+		bool bEnabled = true;
+		bool bInMovie = true;
+
+		/**
+		 * Language tag to set in the `mvhd` box.
+		 * Must be a 3 letter ISO-639-2/T code.
+		 */
+		uint8 Language[3] { 'u','n','d' };
+	};
+
+
+	struct FConfiguration
+	{
+		enum class EMuxMode
+		{
+			Standard,
+			Fragmented,
+		};
+
+		/**
+		 * Filename of the file to write.
+		 */
+		FString OutputFilename;
+
+		/**
+		 * Whether to write a standard mp4 (`moov` box will be placed at the end) or
+		 * a fragmented mp4.
+		 */
+		EMuxMode MuxMode = EMuxMode::Standard;
+
+		/**
+		 * Duration for each chunk of sample data.
+		 * Samples of each track will be collected until this duration is reached
+		 * (or the track has no more samples to write) and then written to disk as
+		 * a group of samples per track.
+		 *
+		 * This value must not less or equal to zero.
+		 * A typical value is 500ms. The larger the value the more data the muxer
+		 * needs to collect and keep, requiring more memory.
+		 */
+		FTimespan InterleaveDuration;
+	};
+
+	/**
+	 * Configures the muxer.
+	 */
+	virtual bool Configure(const FConfiguration& InConfiguration) = 0;
+
+	/**
+	 * Adds a track to be written.
+	 * Returns a track index used during muxing or -1 if the track
+	 * cannot be added.
+	 */
+	virtual int32 AddTrack(const FTrackSpec& InTrackSpec) = 0;
+
+	/**
+	 * State value reported to the registered `FStatusDelegate`.
+	 */
+	enum class EStatus
+	{
+		Failed,
+		Finished
+	};
+	DECLARE_DELEGATE_OneParam(FStatusDelegate, EStatus /*Status*/);
+
+	/**
+	 * Defines an entry in the sample request array the registered
+	 * `FRequestTrackDataDelegate` provides indicating for which
+	 * track(s) another sample is needed before a new chunk
+	 * (a group of samples) can be written.
+	 */
+	struct FSampleRequest
+	{
+		int32 TrackIndex = -1;
+		uint32 SampleNumber = 0;
+	};
+	DECLARE_DELEGATE_OneParam(FRequestTrackDataDelegate, const TArray<FSampleRequest>& /*TracksWantingSamples*/);
+
+	/**
+	 * This method starts the muxing process.
+	 *
+	 * While there are samples to be muxed:
+	 *   The muxer invokes the `FRequestTrackDataDelegate`, providing an array of track indices
+	 *   (the value returned by `AddTrack`) and the sample number needed.
+	 *   The delegate is invoked from a muxer internal worker thread and is called at any time
+	 *   the muxer needs (or still needs) another sample for the particular track.
+	 *
+	 *   NOTE:
+	 *     Due to the asynchronous nature it will happen that the `FRequestTrackDataDelegate`
+	 *     asks for the same sample of a track more than once.
+	 *     For example, if you want to mux three tracks with the track indices 0, 1 and 2 the
+	 *     first invocation of the delegate will ask for sample number 0 of tracks 0, 1 and 2.
+	 *     As soon as you provide sample 0 of track 0 by calling `AddTrackSample()` the delegate
+	 *     will be invoked again, this time asking for track 0 sample 1 and *still* for track
+	 *     1 sample 0 and track 2 sample 0 because these samples have not been received yet.
+	 *
+	 *     As a result this means that even if you are currently in the process of gathering
+	 *     sample 0 of track 1 in another parallel worker thread of your own you must not
+	 *     take this new sample request as a new workload. You have to keep track which
+	 *     track samples are currently being worked on and ignore any sample request that
+	 *     pops up twice (or more).
+	 *
+	 *   You provide the requested sample by calling `AddTrackSample()`. If this is the last
+	 *   sample for this track you need to set the `bIsFinalSample` flag.
+	 *   If you do not know that this will be the last sample at that point you can provide
+	 *   an empty sample on the next call with that flag set.
+	 *
+	 *   If during muxing an error occurs the `FStatusDelegate` will be invoked with an
+	 *   `EStatus::Failed`. Muxing will stop and you can get a human readable error
+	 *   message by calling `GetLastError()`.
+	 *   When muxing is complete and the file has been successully written the `FStatusDelegate`
+	 *   will be invoked with an `EStatus::Finished`.
+	 */
+	virtual bool Start(FRequestTrackDataDelegate InSampleRequestDelegate, FStatusDelegate InStatusDelegate) = 0;
+
+
+	/**
+	 * This structure defines the sample to be added to a track
+	 * during the muxing process.
+	 * All members should be set correctly as no plausibility checks
+	 * are performed except for
+	 *  - `Duration` not being zero or less
+	 *  - `Data.Num()` being less than 2^32. A single sample cannot
+	 *     be larger than 4 GiB in an ISO/IEC 14496-12:2022 file.
+	 */
+	struct FTrackSample
+	{
+		struct FSubSampleInfo
+		{
+			uint32 codec_specific_parameters = 0;
+			uint32 subsample_size = 0;
+			uint8 subsample_priority = 0;
+			uint8 discardable = 0;
+		};
+		TArray<FSubSampleInfo> SubSamples;
+
+		/**
+		 * The sample data to be written.
+		 * Must already be in the final format as it is written verbatim.
+		 */
+		TConstArrayView64<uint8> Data;
+
+		/**
+		 * Presentation duration of this sample, given in the tracks timescale units.
+		 * Must not be zero unless a constant duration has been set for the track
+		 * which must not be zero.
+		 * This value is the most important value as it is written to the `stts`
+		 * box directly and their relative sum determines the decode time (DTS).
+		 */
+		uint32 Duration = 0;
+
+		/**
+		 * Decode time, given in the tracks timescale units.
+		 * This value is NOT written into the file directly.
+		 * An ISO/IEC 14496-12:2022 file only stores DTS differences between
+		 * samples, implicitly starting at zero.
+		 * The first DTS may be used to generate an `elst` box if not zero.
+		 * For keyframe-only tracks that do not need a time offset in an
+		 * edit list you can leave both DTS and PTS set to zero for every
+		 * sample and only specify the sample duration.
+		 */
+		int64 DTS = 0;
+
+		/**
+		 * Presentation (composition) time, given in the tracks timescale units.
+		 * This value is ignored for keyframe-only tracks.
+		 */
+		int64 PTS = 0;
+
+		/**
+		 * The sequential number of the sample.
+		 * This value is not written to the file. It is used only as a verification
+		 * that this is the sample the `FRequestTrackDataDelegate` has requested
+		 * and should be set to that value when adding the sample.
+		 */
+		uint32 SampleNumber = 0;
+
+		/**
+		 * Indicates whether or not this sample is a sync sample that is independently
+		 * decodable. If this is a keyframe-only track this value is implicitly handled
+		 * as `true` and does not need to be set.
+		 */
+		bool bIsKeyframe = false;
+
+		/**
+		 * Set to `true` when this is the final sample to be added to the track.
+		 * Set to `false` if more samples follow or if you cannot make that determination
+		 * at this point in time. You may provide an empty sample later that has this
+		 * flag set and provides no sample data in `Data`.
+		 */
+		bool bIsFinalSample = false;
+	};
+
+	/**
+	 * Adds a sample to be written into the specified track as a response to a sample
+	 * request made by the `FRequestTrackDataDelegate`.
+	 * Data provided by the ArrayView will be copied into the muxer and can be released
+	 * on the user side.
+	 */
+	virtual bool AddTrackSample(int32 InTrack, const FTrackSample& InTrackSample) = 0;
+
+	/**
+	 * Stops muxing and closes the output file.
+	 * This can be called at any time to abort the process and must be called
+	 * when muxing is complete (either with or without error).
+	 */
+	virtual bool StopAndClose() = 0;
+
+	/**
+	 * Returns a human readable error message if muxing failed.
+	 */
+	virtual FString GetLastError() = 0;
+
+};
+
+#undef UE_API
