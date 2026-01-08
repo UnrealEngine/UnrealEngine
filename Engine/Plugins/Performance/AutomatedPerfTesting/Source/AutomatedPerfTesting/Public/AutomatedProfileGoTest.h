@@ -54,7 +54,6 @@ protected:
 	bool	bRequestedProfileGo;
 	bool	bStartedProfileGo;
 	bool	bShouldTick;
-	float	TimeInCorrectState;
 	FString ProfileGoStatus;
 	FString ProfileGoConfigFile;
 

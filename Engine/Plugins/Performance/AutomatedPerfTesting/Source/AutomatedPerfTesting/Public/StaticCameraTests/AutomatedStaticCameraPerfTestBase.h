@@ -13,8 +13,6 @@ UCLASS(MinimalAPI, BlueprintType, Config=Engine, DefaultConfig, DisplayName="Aut
 class UAutomatedStaticCameraPerfTestProjectSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
-
-	TMap<FString, FSoftObjectPath> MapNameMap; 
 	
 public:
 	UE_API UAutomatedStaticCameraPerfTestProjectSettings(const FObjectInitializer&);

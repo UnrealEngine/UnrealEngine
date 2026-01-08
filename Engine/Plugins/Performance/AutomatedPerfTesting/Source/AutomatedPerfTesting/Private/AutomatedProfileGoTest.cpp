@@ -57,7 +57,6 @@ UAutomatedProfileGoTest::UAutomatedProfileGoTest(const FObjectInitializer& Objec
 	bRequestedProfileGo = false;
 	bStartedProfileGo = false;
 	bShouldTick = true;
-	TimeInCorrectState = 0.0f;
 	NumRequiredLoops = 0;
 	NumCompletedLoops = 0;
 }

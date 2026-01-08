@@ -147,7 +147,6 @@ protected:
 private:
 	ACameraActor* Camera;
 	AStaticMeshActor* MaterialPlate;
-	FString CurrentRegionName;
 	UMaterialInterface* CurrentMaterial;
 	int CurrentMaterialIndex;
 	const UAutomatedMaterialPerfTestProjectSettings* Settings;

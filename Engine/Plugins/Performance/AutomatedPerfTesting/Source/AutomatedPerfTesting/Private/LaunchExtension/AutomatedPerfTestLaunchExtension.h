@@ -65,7 +65,6 @@ private:
 	}
 
 	EAutomatedPerfTestType CurrentTestType = EAutomatedPerfTestType::Sequence;
-	bool bEnableCSVProfiler = false;
 };
 
 
