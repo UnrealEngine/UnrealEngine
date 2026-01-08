@@ -117,7 +117,6 @@ namespace UnrealBuildTool.Rules
 
 			if (IsStateTreeDebuggerSupported(Target))
 			{
-				PublicDefinitions.Add("WITH_STATETREE_TRACE_DEBUGGER=1");
 				PublicDependencyModuleNames.AddRange(
 					new[]
 					{
