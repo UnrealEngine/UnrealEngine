@@ -113,6 +113,8 @@ namespace uba
 
 	bool SharedMemoryView::InternalInit(SharedMemoryAllocatorHandle handle, u64 capacity, void* baseAddress, const tchar* hint)
 	{
+		UBA_ASSERT(!m_memory);
+
 		m_capacity = AlignUp(capacity, PageSize);
 
 		TimerScope ts(KernelStats::GetCurrent().virtualAlloc2);

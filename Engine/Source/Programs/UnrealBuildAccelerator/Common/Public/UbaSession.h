@@ -276,8 +276,9 @@ namespace uba
 		FileMappingHandle m_fileMappingTableHandle;
 		FileMappingBuffer m_fileMappingBuffer;
 
-		Atomic<u64> m_independentMappingCreated;
-		Atomic<u64> m_independentMappingActive;
+		Atomic<u64> m_independentMappingCreated = 0;
+		Atomic<u64> m_independentMappingActive = 0;
+		Atomic<u64> m_reuseCount = 0;
 
 		ReaderWriterLock m_fileMappingTableMemLock;
 		u8* m_fileMappingTableMem;

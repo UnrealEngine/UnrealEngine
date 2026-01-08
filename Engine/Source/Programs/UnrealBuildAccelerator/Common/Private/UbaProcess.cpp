@@ -1561,6 +1561,7 @@ namespace uba
 		m_kernelStats = {};
 
 		m_startTime = GetTime();
+		++m_session.m_reuseCount;
 
 		// Rewrite overlay.. and let reused process recreate dir table
 		if (!nextProcess.overlayFiles.empty())

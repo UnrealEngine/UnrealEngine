@@ -3790,6 +3790,7 @@ namespace uba
 		logger.Info(TC("  DirectoryTable      %7u %9s"), u32(m_directoryTable.m_lookup.size()), BytesToText(GetDirectoryTableSize()).str);
 		logger.Info(TC("  MappingTable        %7u %9s"), u32(m_fileMappingTableLookup.size()), BytesToText(GetFileMappingSize()).str);
 		logger.Info(TC("  MappingBuffer       %7u %9s"), 1, BytesToText(m_fileMappingBuffer.GetUsed()).str);
+		logger.Info(TC("  ProcessReuseCount   %7u"), m_reuseCount.load());
 		m_stats.Print(logger);
 		logger.Info(TC(""));
 	}
