@@ -625,32 +625,64 @@ TSharedRef<SWidget> SStateTreeView::HandleGenerateSettingsMenu()
 				{
 					DetailLayout.HideCategory("OtherStuff");
 					{
-						IDetailCategoryBuilder& CategoryBuilder = DetailLayout.EditCategory("State View");
-						TArray<TSharedRef<IPropertyHandle>> AllProperties;
-						CategoryBuilder.GetDefaultProperties(AllProperties);
-
-						const FName PropertyToFind = "StatesViewDisplayNodeType";
-						TSharedRef<IPropertyHandle>* FoundProperty = AllProperties.FindByPredicate([PropertyToFind](TSharedRef<IPropertyHandle>& Other)
+						auto FindProperty = [](TArrayView<TSharedRef<IPropertyHandle>> AllProperties, FName PropertyToFind)
 							{
-								return Other->GetProperty()->GetFName() == PropertyToFind;
-							});
-						if (ensure(FoundProperty))
+								return AllProperties.FindByPredicate(
+									[PropertyToFind](TSharedRef<IPropertyHandle>& Other)
+									{
+										return Other->GetProperty()->GetFName() == PropertyToFind;
+									});
+							};
+
 						{
-							CategoryBuilder.AddProperty(*FoundProperty).CustomWidget()
-							.NameContent()
-							[
-								(*FoundProperty)->CreatePropertyNameWidget()
-							]
-							.ValueContent()
-							[
-								SNew(SEnumComboBox, StaticEnum<EStateTreeEditorUserSettingsNodeType>())
-									.OnEnumSelectionChanged(SEnumComboBox::FOnEnumSelectionChanged::CreateLambda([](int32 NewValue, ESelectInfo::Type)
-										{
-											GetMutableDefault<UStateTreeEditorUserSettings>()->SetStatesViewDisplayNodeType((EStateTreeEditorUserSettingsNodeType)NewValue);
-										}))
-									.CurrentValue(MakeAttributeLambda([]() { return (int32)GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewDisplayNodeType(); }))
+							IDetailCategoryBuilder& CategoryBuilder = DetailLayout.EditCategory("State View");
+							TArray<TSharedRef<IPropertyHandle>> AllProperties;
+							CategoryBuilder.GetDefaultProperties(AllProperties);
+
+							TSharedRef<IPropertyHandle>* FoundProperty = FindProperty(AllProperties, "StatesViewDisplayNodeType");
+							if (ensure(FoundProperty))
+							{
+								CategoryBuilder.AddProperty(*FoundProperty).CustomWidget()
+									.NameContent()
+									[
+										(*FoundProperty)->CreatePropertyNameWidget()
+									]
+									.ValueContent()
+									[
+										SNew(SEnumComboBox, StaticEnum<EStateTreeEditorUserSettingsNodeType>())
+											.OnEnumSelectionChanged(SEnumComboBox::FOnEnumSelectionChanged::CreateLambda([](int32 NewValue, ESelectInfo::Type)
+												{
+													GetMutableDefault<UStateTreeEditorUserSettings>()->SetStatesViewDisplayNodeType((EStateTreeEditorUserSettingsNodeType)NewValue);
+												}))
+											.CurrentValue(MakeAttributeLambda([]() { return (int32)GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewDisplayNodeType(); }))
 											.Font(IDetailLayoutBuilder::GetDetailFont())
-							];
+									];
+							}
+						}
+						{
+							IDetailCategoryBuilder& CategoryBuilder = DetailLayout.EditCategory("Details View");
+							TArray<TSharedRef<IPropertyHandle>> AllProperties;
+							CategoryBuilder.GetDefaultProperties(AllProperties);
+
+							TSharedRef<IPropertyHandle>* FoundProperty = FindProperty(AllProperties, "DetailsViewDisplayCount");
+							if (ensure(FoundProperty))
+							{
+								CategoryBuilder.AddProperty(*FoundProperty).CustomWidget()
+									.NameContent()
+									[
+										(*FoundProperty)->CreatePropertyNameWidget()
+									]
+									.ValueContent()
+									[
+										SNew(SEnumComboBox, StaticEnum<EStateTreeEditorUserSettingsNodeType>())
+											.OnEnumSelectionChanged(SEnumComboBox::FOnEnumSelectionChanged::CreateLambda([](int32 NewValue, ESelectInfo::Type)
+												{
+													GetMutableDefault<UStateTreeEditorUserSettings>()->SetDetailsViewDisplayCount((EStateTreeEditorUserSettingsNodeType)NewValue);
+												}))
+											.CurrentValue(MakeAttributeLambda([]() { return (int32)GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(); }))
+											.Font(IDetailLayoutBuilder::GetDetailFont())
+									];
+							}
 						}
 					}
 				}

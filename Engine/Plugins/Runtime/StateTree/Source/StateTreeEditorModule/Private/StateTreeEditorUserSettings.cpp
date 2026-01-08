@@ -40,6 +40,7 @@ void UStateTreeEditorUserSettings::PostEditChangeChainProperty(struct FPropertyC
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UStateTreeEditorUserSettings, DetailsViewDisplayCount))
 	{
 		OnSettingsChanged.Broadcast();
+		SaveConfig();
 	}
 
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);

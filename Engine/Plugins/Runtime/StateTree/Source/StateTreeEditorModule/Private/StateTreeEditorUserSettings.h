@@ -8,7 +8,7 @@
 UENUM(meta=(Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
 enum class EStateTreeEditorUserSettingsNodeType : uint8
 {
-	None = 0 << 0,
+	None = 0 << 0 UMETA(Hidden),
 	Condition = 1 << 0,
 	Task = 1 << 1,
 	Transition = 1 << 2,
@@ -82,6 +82,6 @@ private:
 	EStateTreeEditorUserSettingsNodeType DetailsViewDisplayCount = EStateTreeEditorUserSettingsNodeType::All;
 
 	/** Display the debugger migration warning. */
-	UPROPERTY(config, EditAnywhere, Category = "Debugger")
+	UPROPERTY(config)
 	bool bDisplayMigrationToRewindDebuggerWarning = true;
 };
