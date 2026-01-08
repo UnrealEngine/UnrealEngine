@@ -19,7 +19,7 @@ uint GetNumData_{DataInterfaceName}()
 
 uint2 GetResolution_{DataInterfaceName}(uint InDataIndex)
 {
-	return {DataInterfaceName}__Resolution;
+	return {DataInterfaceName}_Resolution;
 }
 
 uint GetArraySize_{DataInterfaceName}(uint InDataIndex)

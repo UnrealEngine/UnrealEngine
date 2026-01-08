@@ -650,7 +650,7 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 			"uint {0}_GetNumData();\n"
 			"// NumElements: Size in XY, ArraySize in Z.\n"
 			"uint3 {0}_GetNumElements(uint DataIndex);\n"
-			"uint2 {0}_GetSize(uint DataIndex);\n"
+			"uint2 {0}_GetResolution(uint DataIndex);\n"
 			"uint {0}_GetArraySize(uint DataIndex);\n"
 			"// Computes an unclamped texture coordinate.\n"
 			"float2 {0}_GetTexCoords(uint DataIndex, float3 WorldPos);\n"
