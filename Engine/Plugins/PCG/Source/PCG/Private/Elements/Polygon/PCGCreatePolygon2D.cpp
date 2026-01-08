@@ -148,9 +148,15 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 		}
 
 		const double LargestDimension = PolygonBounds.GetSize().GetMax();
+		const bool bDegeneratePolygonCase = PolygonArea <= UE_SMALL_NUMBER * FMath::Square(LargestDimension);
 
-		// If the polygon is a point/line or otherwise has a very small area, use the provided default up axis.
-		if (PolygonArea <= UE_SMALL_NUMBER * FMath::Square(LargestDimension))
+		const bool bCreateOpenPolygon = (Settings->InputType == EPCGCreatePolygonInputType::ForceOpen || (bInputIsOpen && Settings->InputType == EPCGCreatePolygonInputType::Automatic));
+
+		// If the polygon is a point/line or otherwise has a very small area, always use the provided default up axis.
+		// Alternatively, use the default polygon normal based on the normal behavior and the polygon type.
+		if (bDegeneratePolygonCase || 
+			(Settings->DefaultPolygonNormalBehavior == EPCGCreatePolygonDefaultNormalBehavior::OnlyForOpenPolygons && bCreateOpenPolygon) ||
+			Settings->DefaultPolygonNormalBehavior == EPCGCreatePolygonDefaultNormalBehavior::Always)
 		{
 			PlaneNormal = Settings->DefaultPolygonNormal.GetSafeNormal(UE_SMALL_NUMBER, FVector::ZAxisVector);
 		}
@@ -172,8 +178,6 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 			FVector LocalPosition = PlaneTransform.InverseTransformPosition(Position);
 			Positions2D.Emplace(LocalPosition.X, LocalPosition.Y);
 		}
-
-		const bool bCreateOpenPolygon = (Settings->InputType == EPCGCreatePolygonInputType::ForceOpen || (bInputIsOpen && Settings->InputType == EPCGCreatePolygonInputType::Automatic));
 
 		// Create starting polygon, which will be used as-is if this isn't an open polygon.
 		// 1. Split positions into outer/holes...
