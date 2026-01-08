@@ -216,6 +216,7 @@ namespace UE::PoseSearch
 			{
 				const FSearchIndex& SearchIndex = Database->GetSearchIndex();
 				FStackAssetIndexes& AssetIndexesToSearch = AssetIndexesToSearchPerDatabase.FindOrAdd(Database);
+				AssetIndexesToSearch.Reserve(AssetIndexesToSearch.Num() + AssetIndexesForSourceAssetToSearch.Num());
 				for (int32 AssetIndexToSearch : AssetIndexesForSourceAssetToSearch)
 				{
 					const FSearchIndexAsset& SearchIndexAsset = SearchIndex.Assets[AssetIndexToSearch];
@@ -263,6 +264,7 @@ namespace UE::PoseSearch
 			{
 				FStackAssetIndexes& AssetIndexesToSearch = AssetIndexesToSearchPerDatabase.FindOrAdd(Database);
 				const int32 NumAnimationAssets = Database->GetNumAnimationAssets();
+				AssetIndexesToSearch.Reserve(NumAnimationAssets);
 				for (int32 AnimationAssetIndex = 0; AnimationAssetIndex < NumAnimationAssets; ++AnimationAssetIndex)
 				{
 					AssetIndexesToSearch.Add(AnimationAssetIndex);
