@@ -949,7 +949,7 @@ UMovieSceneControlRigParameterSection::UMovieSceneControlRigParameterSection() :
 	ChannelProxy = MakeShared<FMovieSceneChannelProxy>(Weight, MetaData, TMovieSceneExternalValue<float>());
 
 	// If we are in the process of loading, we can't be certain that we aren't already inside one of these delegate's broadcasts
-	if (!IsAsyncLoading())
+	if (!IsInAsyncLoadingThread())
 	{
 		BindEditorDelegates();
 	}
