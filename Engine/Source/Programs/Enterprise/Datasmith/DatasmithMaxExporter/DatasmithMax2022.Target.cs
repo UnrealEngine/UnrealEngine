@@ -41,7 +41,7 @@ public abstract class DatasmithMaxBaseTarget : TargetRules
 		}
 		else
 		{
-			WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
+			WindowsPlatform.PreferredCompilers = [nameof(WindowsCompiler.VisualStudio2022), nameof(WindowsCompiler.VisualStudio2026)];
 		}
 
 		WindowsPlatform.bStrictPreprocessorConformance = true;
