@@ -15,7 +15,7 @@ namespace UE::UAF::Private
 static FDelegateHandle GAnimGraphFactoryPreExitHandle;
 
 // References to all generated factory graphs, keyed by method
-static TStripedMap<32, uint64, TWeakObjectPtr<const UAnimNextAnimationGraph>> GAnimationGraphMap;
+static TStripedMap<32, uint64, TWeakObjectPtr<const UUAFAnimGraph>> GAnimationGraphMap;
 
 // All registered object -> param mappings
 static TMap<const UClass*, TPair<FAnimNextFactoryParams, FAnimGraphFactory::FParamsInitializer>> GDefaultParamsForObject;
@@ -44,15 +44,15 @@ uint64 IAnimGraphBuilder::GetKey() const
 	return 0;
 }
 
-const UAnimNextAnimationGraph* FAnimGraphFactory::GetDefaultGraphHost()
+const UUAFAnimGraph* FAnimGraphFactory::GetDefaultGraphHost()
 {
-	const TPair<FAnimNextFactoryParams, FParamsInitializer>* ParamsTask = Private::FindGraphParamsForClass(UAnimNextAnimationGraph::StaticClass());
+	const TPair<FAnimNextFactoryParams, FParamsInitializer>* ParamsTask = Private::FindGraphParamsForClass(UUAFAnimGraph::StaticClass());
 	return BuildGraph(ParamsTask->Key.GetBuilder());
 }
 
-const UAnimNextAnimationGraph* FAnimGraphFactory::GetOrBuildGraph(const UObject* InObject, const IAnimGraphBuilder& InBuilder)
+const UUAFAnimGraph* FAnimGraphFactory::GetOrBuildGraph(const UObject* InObject, const IAnimGraphBuilder& InBuilder)
 {
-	if (const UAnimNextAnimationGraph* AnimationGraph = Cast<UAnimNextAnimationGraph>(InObject))
+	if (const UUAFAnimGraph* AnimationGraph = Cast<UUAFAnimGraph>(InObject))
 	{
 		return AnimationGraph;
 	}
@@ -60,7 +60,7 @@ const UAnimNextAnimationGraph* FAnimGraphFactory::GetOrBuildGraph(const UObject*
 	return BuildGraph(InBuilder);
 }
 
-const UAnimNextAnimationGraph* FAnimGraphFactory::BuildGraph(const IAnimGraphBuilder& InBuilder)
+const UUAFAnimGraph* FAnimGraphFactory::BuildGraph(const IAnimGraphBuilder& InBuilder)
 {
 	uint64 Key = InBuilder.GetKey();
 	if (Key == 0)
@@ -68,7 +68,7 @@ const UAnimNextAnimationGraph* FAnimGraphFactory::BuildGraph(const IAnimGraphBui
 		return nullptr;
 	}
 
-	auto ProduceGraph = [&InBuilder]() -> TWeakObjectPtr<const UAnimNextAnimationGraph>
+	auto ProduceGraph = [&InBuilder]() -> TWeakObjectPtr<const UUAFAnimGraph>
 	{
 		FAnimGraphBuilderContext Context;
 		if (InBuilder.Build(Context))
@@ -78,8 +78,8 @@ const UAnimNextAnimationGraph* FAnimGraphFactory::BuildGraph(const IAnimGraphBui
 		return nullptr;
 	};
 
-	TWeakObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
-	auto ApplyWeakGraph = [&ProduceGraph, &AnimationGraph](TWeakObjectPtr<const UAnimNextAnimationGraph>& InFoundAnimationGraph)
+	TWeakObjectPtr<const UUAFAnimGraph> AnimationGraph;
+	auto ApplyWeakGraph = [&ProduceGraph, &AnimationGraph](TWeakObjectPtr<const UUAFAnimGraph>& InFoundAnimationGraph)
 	{
 		if (InFoundAnimationGraph.IsStale())
 		{

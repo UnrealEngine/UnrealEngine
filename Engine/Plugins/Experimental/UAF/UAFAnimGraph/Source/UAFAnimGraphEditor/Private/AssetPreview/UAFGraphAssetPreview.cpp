@@ -27,7 +27,7 @@ TSharedRef<IUAFAssetPreview> FUAFGraphAssetPreviewFactory::CreateAssetPreviewWid
 
 const UStruct* FUAFGraphAssetPreviewFactory::GetPreviewType() const
 {
-	return UAnimNextAnimationGraph::StaticClass();
+	return UUAFAnimGraph::StaticClass();
 }
 
 
@@ -36,14 +36,14 @@ const UStruct* FUAFGraphAssetPreviewFactory::GetPreviewType() const
 
 const UStruct* SUAFGraphAssetPreview::GetAssetPreviewType() const
 {
-	return UAnimNextAnimationGraph::StaticClass();
+	return UUAFAnimGraph::StaticClass();
 }
 
 bool SUAFGraphAssetPreview::OnSameTypeAssetSelected(const FAssetData& InAssetData)
 {
 	bool bAssetValidForPreview = false;
 
-	UAnimNextAnimationGraph* Graph = Cast<UAnimNextAnimationGraph>(CachedCurrentAssetData.GetAsset());
+	UUAFAnimGraph* Graph = Cast<UUAFAnimGraph>(CachedCurrentAssetData.GetAsset());
 	if (Graph
 		&& UAFComponent
 		&& UAFSceneDescription 
@@ -61,7 +61,7 @@ void SUAFGraphAssetPreview::OnCustomizePreviewScene(FAdvancedPreviewScene& InPre
 {
 	// @TODO: Note for review. Most impl is from AnimGraphViewportController.cpp
 
-	// TODO: Consider building this module programatically
+	// TODO: Consider building this module programmatically
 	TObjectPtr<UUAFSystem> Module = LoadObject<UUAFSystem>(GetTransientPackage(), TEXT("/UAFAnimGraph/Internal/S_SingleGraph.S_SingleGraph"));
 
 	auto AddActor = [&](USkeletalMesh* InSkeletalMesh)

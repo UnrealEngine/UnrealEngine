@@ -8,7 +8,7 @@
 struct FUAFAssetInstance;
 struct FAnimNextGraphInstance;
 struct FAnimNextModuleInstance;
-class UAnimNextAnimationGraph;
+class UUAFAnimGraph;
 
 #define UE_API UAF_API
 
@@ -68,7 +68,7 @@ protected:
 	friend FUAFAssetInstance;
 	friend FAnimNextGraphInstance;
 	friend FAnimNextModuleInstance;
-	friend UAnimNextAnimationGraph;
+	friend UUAFAnimGraph;
 };
 
 template<>

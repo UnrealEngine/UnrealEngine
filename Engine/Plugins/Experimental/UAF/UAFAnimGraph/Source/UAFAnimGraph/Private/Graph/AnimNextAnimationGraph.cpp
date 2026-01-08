@@ -23,14 +23,14 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Engine/ExternalAssetDependencyGatherer.h"
-REGISTER_ASSETDEPENDENCY_GATHERER(FExternalAssetDependencyGatherer, UAnimNextAnimationGraph);
+REGISTER_ASSETDEPENDENCY_GATHERER(FExternalAssetDependencyGatherer, UUAFAnimGraph);
 #endif // WITH_EDITOR
 
 DEFINE_STAT(STAT_AnimNext_Graph_AllocateInstance);
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimationGraph)
 
-UAnimNextAnimationGraph::UAnimNextAnimationGraph(const FObjectInitializer& ObjectInitializer)
+UUAFAnimGraph::UUAFAnimGraph(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	ExtendedExecuteContext.SetContextPublicDataStruct(FAnimNextExecuteContext::StaticStruct());
@@ -38,12 +38,12 @@ UAnimNextAnimationGraph::UAnimNextAnimationGraph(const FObjectInitializer& Objec
 #if WITH_EDITOR
 	if (!IsTemplate() && !HasAnyFlags(RF_Transient))
 	{
-		FEditorDelegates::OnPreForceDeleteObjects.AddUObject(this, &UAnimNextAnimationGraph::OnPreForceDeleteObjects);
+		FEditorDelegates::OnPreForceDeleteObjects.AddUObject(this, &UUAFAnimGraph::OnPreForceDeleteObjects);
 	}
 #endif
 }
 
-TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(const UE::UAF::FGraphAllocationParams& InParams) const
+TSharedPtr<FAnimNextGraphInstance> UUAFAnimGraph::AllocateInstance(const UE::UAF::FGraphAllocationParams& InParams) const
 {
 	LLM_SCOPE_BYNAME(TEXT("UAF/AnimGraph"))
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Graph_AllocateInstance);
@@ -123,7 +123,7 @@ TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(con
 }
 
 #if WITH_EDITOR
-void UAnimNextAnimationGraph::BeginDestroy()
+void UUAFAnimGraph::BeginDestroy()
 {
 	Super::BeginDestroy();
 
@@ -134,7 +134,7 @@ void UAnimNextAnimationGraph::BeginDestroy()
 }
 #endif
 
-void UAnimNextAnimationGraph::Serialize(FArchive& Ar)
+void UUAFAnimGraph::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
@@ -195,7 +195,7 @@ void UAnimNextAnimationGraph::Serialize(FArchive& Ar)
 }
 
 #if WITH_EDITORONLY_DATA
-void UAnimNextAnimationGraph::GetPreloadDependencies(TArray<UObject*>& OutDeps)
+void UUAFAnimGraph::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
 	Super::GetPreloadDependencies(OutDeps);
 
@@ -211,7 +211,7 @@ void UAnimNextAnimationGraph::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 }
 #endif
 
-bool UAnimNextAnimationGraph::LoadFromArchiveBuffer(const TArray<uint8>& InSharedDataArchiveBuffer)
+bool UUAFAnimGraph::LoadFromArchiveBuffer(const TArray<uint8>& InSharedDataArchiveBuffer)
 {
 	using namespace UE::UAF;
 
@@ -242,7 +242,7 @@ bool UAnimNextAnimationGraph::LoadFromArchiveBuffer(const TArray<uint8>& InShare
 }
 
 #if WITH_EDITOR
-void UAnimNextAnimationGraph::OnPreForceDeleteObjects(const TArray<UObject*>& ObjectsToDelete)
+void UUAFAnimGraph::OnPreForceDeleteObjects(const TArray<UObject*>& ObjectsToDelete)
 {
 	if (!ObjectsToDelete.Contains(this))
 	{
@@ -261,7 +261,7 @@ void UAnimNextAnimationGraph::OnPreForceDeleteObjects(const TArray<UObject*>& Ob
 #endif
 
 #if WITH_EDITORONLY_DATA
-void UAnimNextAnimationGraph::FreezeGraphInstances()
+void UUAFAnimGraph::FreezeGraphInstances()
 {
 	FScopeLock Lock(&GraphInstancesLock);
 
@@ -272,7 +272,7 @@ void UAnimNextAnimationGraph::FreezeGraphInstances()
 	}
 }
 
-void UAnimNextAnimationGraph::ThawGraphInstances()
+void UUAFAnimGraph::ThawGraphInstances()
 {
 	FScopeLock Lock(&GraphInstancesLock);
 

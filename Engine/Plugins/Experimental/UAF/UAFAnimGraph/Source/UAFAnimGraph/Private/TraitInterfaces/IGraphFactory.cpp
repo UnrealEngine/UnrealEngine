@@ -33,10 +33,10 @@ namespace UE::UAF
 		}
 	}
 
-	const UAnimNextAnimationGraph* IGraphFactory::GetOrBuildGraph(FExecutionContext& Context, const FTraitBinding& Binding, const UObject* InObject, FAnimNextFactoryParams& InOutParams)
+	const UUAFAnimGraph* IGraphFactory::GetOrBuildGraph(FExecutionContext& Context, const FTraitBinding& Binding, const UObject* InObject, FAnimNextFactoryParams& InOutParams)
 	{
 		// If a graph was provided directly, just use it
-		if (const UAnimNextAnimationGraph* AnimationGraph = Cast<UAnimNextAnimationGraph>(InObject))
+		if (const UUAFAnimGraph* AnimationGraph = Cast<UUAFAnimGraph>(InObject))
 		{
 			return AnimationGraph;
 		}

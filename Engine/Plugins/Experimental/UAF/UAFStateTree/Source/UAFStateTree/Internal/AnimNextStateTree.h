@@ -35,7 +35,7 @@ private:
 };
 
 UCLASS(BlueprintType)
-class UAFSTATETREE_API UAnimNextStateTree : public UAnimNextAnimationGraph
+class UAFSTATETREE_API UAnimNextStateTree : public UUAFAnimGraph
 {
 	GENERATED_BODY()
 

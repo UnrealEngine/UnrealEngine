@@ -577,7 +577,7 @@ namespace UE::UAF
 	const FNodeDescription& FExecutionContext::GetNodeDescription(const FAnimNextGraphInstance& GraphInstance, FNodeHandle NodeHandle) const
 	{
 		// Grab the node description from the specified graph
-		const UAnimNextAnimationGraph* AnimationGraph = GraphInstance.GetAnimationGraph();
+		const UUAFAnimGraph* AnimationGraph = GraphInstance.GetAnimationGraph();
 		return *reinterpret_cast<const FNodeDescription*>(&AnimationGraph->SharedDataBuffer[NodeHandle.GetSharedOffset()]);
 	}
 

@@ -92,7 +92,7 @@ namespace UE::UAF
 			FInjectionBlendSettings BlendSettings;
 
 			// The module used by the graph instance, as selected by the chooser
-			TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
+			TObjectPtr<const UUAFAnimGraph> AnimationGraph;
 
 			// The graph instance
 			TSharedPtr<FAnimNextGraphInstance> GraphInstance;
@@ -108,7 +108,7 @@ namespace UE::UAF
 			bool bWasRelevant = false;
 
 			// Initializes a request to begin playing
-			void Initialize(FInjectionRequestPtr InRequest, const FInjectionBlendSettings& InBlendSettings, const UAnimNextAnimationGraph* InAnimationGraph);
+			void Initialize(FInjectionRequestPtr InRequest, const FInjectionBlendSettings& InBlendSettings, const UUAFAnimGraph* InAnimationGraph);
 
 			FWeakTraitPtr GetChildPtr() const
 			{

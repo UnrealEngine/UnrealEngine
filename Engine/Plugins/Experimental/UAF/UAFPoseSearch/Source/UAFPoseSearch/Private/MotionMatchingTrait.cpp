@@ -357,7 +357,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						FactoryParams.PushPublicTrait(AnimSequencePlayer);
 					}
 
-					const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, AnimationAsset, FactoryParams);
+					const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, AnimationAsset, FactoryParams);
 					if (AnimationGraph != nullptr)
 					{
 						IBlendStack::FGraphRequest NewGraphRequest;

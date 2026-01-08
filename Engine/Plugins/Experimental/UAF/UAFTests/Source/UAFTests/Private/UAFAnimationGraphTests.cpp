@@ -17,7 +17,7 @@
 
 TEST_CLASS(FAnimNextAnimationGraphTests, "Animation.UAF.Functional")
 {
-	UAnimNextAnimationGraph* AnimNextAnimationGraph = nullptr;
+	UUAFAnimGraph* AnimNextAnimationGraph = nullptr;
 	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
 	UAnimNextRigVMAssetEditorData* EditorData = nullptr;
 	URigVMGraph* ControllerGraph = nullptr;
@@ -168,8 +168,8 @@ protected:
 	void CreateAnimNextAnimationGraph()
 	{
 		const TSubclassOf<UAnimNextAnimationGraphFactory> AnimGraphFactoryClass = UAnimNextAnimationGraphFactory::StaticClass();
-		UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(GetTransientPackage(), AnimGraphFactoryClass.Get()), UAnimNextAnimationGraph::StaticClass(), "NewAnimNextAnimationGraph");
-		AnimNextAnimationGraph = CastChecked<UAnimNextAnimationGraph>(FactoryObject);
+		UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(GetTransientPackage(), AnimGraphFactoryClass.Get()), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
+		AnimNextAnimationGraph = CastChecked<UUAFAnimGraph>(FactoryObject);
 		ASSERT_THAT(IsNotNull(AnimNextAnimationGraph));
 		ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(AnimNextAnimationGraph)));
 	}

@@ -7,7 +7,7 @@
 namespace UE::UAF
 {
 
-const UAnimNextAnimationGraph* FAnimGraphBuilderContext::Build()
+const UUAFAnimGraph* FAnimGraphBuilderContext::Build()
 {
 	if(!ensure(TraitWriter.GetGraphSharedData().Num() > 0))
 	{
@@ -20,7 +20,7 @@ const UAnimNextAnimationGraph* FAnimGraphBuilderContext::Build()
 	}
 
 	// Create our anim graph
-	UAnimNextAnimationGraph* AnimationGraph = NewObject<UAnimNextAnimationGraph>(GetTransientPackage(), NAME_None, RF_Transient);
+	UUAFAnimGraph* AnimationGraph = NewObject<UUAFAnimGraph>(GetTransientPackage(), NAME_None, RF_Transient);
 
 	FAnimNextGraphEntryPoint& EntryPoint = AnimationGraph->EntryPoints.AddDefaulted_GetRef();
 	EntryPoint.EntryPointName = AnimationGraph->DefaultEntryPoint;

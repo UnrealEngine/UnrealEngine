@@ -30,8 +30,8 @@ TEST_CLASS(FAssetVariableTests, "Animation.UAF.Functional")
 			.Do(TEXT("Create AnimNext Animation Graph Asset"), [&]()
 			{
 				const TSubclassOf<UAnimNextAnimationGraphFactory> AnimNextAnimGraphFactoryClass = UAnimNextAnimationGraphFactory::StaticClass();
-				UObject* factoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(GetTransientPackage(), AnimNextAnimGraphFactoryClass.Get()), UAnimNextAnimationGraph::StaticClass(), "NewAnimNextAnimationGraph");
-				AnimNextAsset = CastChecked<UAnimNextAnimationGraph>(factoryObject);				
+				UObject* factoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(GetTransientPackage(), AnimNextAnimGraphFactoryClass.Get()), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
+				AnimNextAsset = CastChecked<UUAFAnimGraph>(factoryObject);				
 				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(AnimNextAsset)));
 			})
 			.Then(TEXT("Create Bool Variable"), [&]()

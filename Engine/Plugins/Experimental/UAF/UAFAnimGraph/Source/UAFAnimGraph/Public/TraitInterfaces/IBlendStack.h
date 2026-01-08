@@ -57,7 +57,7 @@ namespace UE::UAF
 			TSharedPtr<const IBlendProfileInterface> BlendProfile;
 
 			// The template graph to use for the new graph instance
-			TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
+			TObjectPtr<const UUAFAnimGraph> AnimationGraph;
 
 			// The object that was used for factory generation of the graph.
 			TObjectPtr<const UObject> FactoryObject;

@@ -60,7 +60,7 @@ namespace UE::UAF
 
 		const bool bHasActiveSubGraph = InstanceData->CurrentlyActiveSubGraphIndex != INDEX_NONE;
 
-		TObjectPtr<const UAnimNextAnimationGraph> CurrentActiveAnimationGraph;
+		TObjectPtr<const UUAFAnimGraph> CurrentActiveAnimationGraph;
 		FName CurrentActiveEntryPoint = NAME_None;
 		if (bHasActiveSubGraph)
 		{
@@ -71,7 +71,7 @@ namespace UE::UAF
 			SubGraphSlot.bWasRelevant = true;
 		}
 
-		const TObjectPtr<const UAnimNextAnimationGraph> DesiredAnimationGraph = SharedData->GetAnimationGraph(Binding);
+		const TObjectPtr<const UUAFAnimGraph> DesiredAnimationGraph = SharedData->GetAnimationGraph(Binding);
 		const FName EntryPoint = SharedData->GetEntryPoint(Binding);
 
 		// Check for re-entrancy and early-out if we are linking back to the current instance or one of its parents

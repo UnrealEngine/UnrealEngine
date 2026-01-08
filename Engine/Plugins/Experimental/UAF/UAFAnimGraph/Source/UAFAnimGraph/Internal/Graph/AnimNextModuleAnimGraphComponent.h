@@ -8,7 +8,7 @@
 #include "AnimNextModuleAnimGraphComponent.generated.h"
 
 struct FAnimNextGraphInstance;
-class UAnimNextAnimationGraph;
+class UUAFAnimGraph;
 
 namespace UE::UAF
 {
@@ -23,7 +23,7 @@ struct FAnimNextModuleAnimGraphComponent : public FUAFModuleInstanceComponent
 	GENERATED_BODY()
 	DECLARE_UAF_ASSET_INSTANCE_COMPONENT()
 
-	TWeakPtr<FAnimNextGraphInstance> AllocateInstance(const UAnimNextAnimationGraph* InAnimationGraph, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
+	TWeakPtr<FAnimNextGraphInstance> AllocateInstance(const UUAFAnimGraph* InAnimationGraph, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
 
 	void ReleaseInstance(TWeakPtr<FAnimNextGraphInstance> InInstance);
 

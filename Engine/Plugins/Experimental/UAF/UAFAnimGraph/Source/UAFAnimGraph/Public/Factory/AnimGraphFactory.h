@@ -5,7 +5,7 @@
 #include "CoreTypes.h"
 #include "Factory/AnimNextFactoryParams.h"
 
-class UAnimNextAnimationGraph;
+class UUAFAnimGraph;
 class UObject;
 
 namespace UE::UAF
@@ -60,13 +60,13 @@ struct FAnimGraphFactory
 {
 	// Make a graph from the specified recipe
 	// If the object is an UAnimNextAnimationGraph, it will be returned rather than build a new one
-	UAFANIMGRAPH_API static const UAnimNextAnimationGraph* GetOrBuildGraph(const UObject* InObject, const IAnimGraphBuilder& InBuilder);
+	UAFANIMGRAPH_API static const UUAFAnimGraph* GetOrBuildGraph(const UObject* InObject, const IAnimGraphBuilder& InBuilder);
 
 	// Make a graph from the specified recipe
-	UAFANIMGRAPH_API static const UAnimNextAnimationGraph* BuildGraph(const IAnimGraphBuilder& InBuilder);
+	UAFANIMGRAPH_API static const UUAFAnimGraph* BuildGraph(const IAnimGraphBuilder& InBuilder);
 
 	// Make the default graph for running a UAnimNextAnimationGraph asset (allowing graphs to blend between each other)
-	UAFANIMGRAPH_API static const UAnimNextAnimationGraph* GetDefaultGraphHost();
+	UAFANIMGRAPH_API static const UUAFAnimGraph* GetDefaultGraphHost();
 
 	// Get default params used to build & initialize a graph according to registered object class
 	UAFANIMGRAPH_API static const FAnimNextFactoryParams& GetDefaultParamsForClass(const UClass* InClass);

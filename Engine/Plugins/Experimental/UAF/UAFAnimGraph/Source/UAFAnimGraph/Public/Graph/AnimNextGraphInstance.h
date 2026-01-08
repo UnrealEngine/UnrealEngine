@@ -17,7 +17,7 @@
 class FReferenceCollector;
 
 struct FRigUnit_AnimNextGraphEvaluator;
-class UAnimNextAnimationGraph;
+class UUAFAnimGraph;
 class UUAFSystem;
 struct FAnimNextModuleInstance;
 class FRigVMTraitScope;
@@ -71,7 +71,7 @@ struct FAnimNextGraphInstance : public FUAFAssetInstance
 	UE_API bool IsValid() const;
 
 	// Returns the animation graph used by this instance or nullptr if the instance is invalid
-	UE_API const UAnimNextAnimationGraph* GetAnimationGraph() const;
+	UE_API const UUAFAnimGraph* GetAnimationGraph() const;
 
 	// Returns the entry point in Graph that this instance corresponds to 
 	UE_API FName GetEntryPoint() const;
@@ -89,7 +89,7 @@ struct FAnimNextGraphInstance : public FUAFAssetInstance
 	UE_API FAnimNextGraphInstance* GetRootGraphInstance() const;
 
 	// Check to see if this instance data matches the provided animation graph
-	UE_API bool UsesAnimationGraph(const UAnimNextAnimationGraph* InAnimationGraph) const;
+	UE_API bool UsesAnimationGraph(const UUAFAnimGraph* InAnimationGraph) const;
 
 	// Check to see if this instance data matches the provided graph entry point
 	UE_API bool UsesEntryPoint(FName InEntryPoint) const;
@@ -136,7 +136,7 @@ private:
 	// Whether or not this graph has updated once
 	bool bHasUpdatedOnce : 1 = false;
 
-	friend UAnimNextAnimationGraph;			// The graph is the one that allocates instances
+	friend UUAFAnimGraph;			// The graph is the one that allocates instances
 	friend FRigUnit_AnimNextGraphEvaluator;	// We evaluate the instance
 	friend UE::UAF::FExecutionContext;
 	friend UE::UAF::FTraitStackBinding;

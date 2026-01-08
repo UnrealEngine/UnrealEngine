@@ -13,10 +13,10 @@ namespace UE::UAF::Editor
 {
 	void FAnimGraphViewportController::OnEnter(const FViewportContext& InViewportContext)
 	{
-		UAnimNextAnimationGraph* Graph = CastChecked<UAnimNextAnimationGraph>(InViewportContext.OutlinerObject);
+		UUAFAnimGraph* Graph = CastChecked<UUAFAnimGraph>(InViewportContext.OutlinerObject);
 		UUAFViewportSceneDescription* UAFViewportSceneDescription = CastChecked<UUAFViewportSceneDescription>(InViewportContext.SceneDescription);
 
-		// TODO: Consider building this module programatically
+		// TODO: Consider building this module programmatically
 		TObjectPtr<UUAFSystem> Module = LoadObject<UUAFSystem>(GetTransientPackage(), TEXT("/UAFAnimGraph/Internal/S_SingleGraph.S_SingleGraph"));
 		
 		const TObjectPtr<UWorld> PreviewWorld = InViewportContext.PreviewScene->GetWorld();

@@ -98,7 +98,7 @@ bool FAnimationUAFRuntimeTest_SharedDataGC::RunTest(const FString& InParameters)
 		FScopedClearNodeTemplateRegistry ScopedClearNodeTemplateRegistry;
 
 		UFactory* GraphFactory = NewObject<UAnimNextAnimationGraphFactory>();
-		TObjectPtr<UAnimNextAnimationGraph> AnimationGraph = CastChecked<UAnimNextAnimationGraph>(GraphFactory->FactoryCreateNew(UAnimNextAnimationGraph::StaticClass(), GetTransientPackage(), TEXT("TestAnimNextGraph"), RF_Transient, nullptr, nullptr, NAME_None));
+		TObjectPtr<UUAFAnimGraph> AnimationGraph = CastChecked<UUAFAnimGraph>(GraphFactory->FactoryCreateNew(UUAFAnimGraph::StaticClass(), GetTransientPackage(), TEXT("TestAnimNextGraph"), RF_Transient, nullptr, nullptr, NAME_None));
 		UE_RETURN_ON_ERROR(AnimationGraph != nullptr, "FAnimationUAFRuntimeTest_TraitGC -> Failed to create animation graph");
 
 		TObjectPtr<UAnimNextAnimationGraph_EditorData> EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextAnimationGraph_EditorData>(AnimationGraph.Get());

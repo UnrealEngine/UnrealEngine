@@ -34,7 +34,7 @@ FAnimNextGraphInstance::~FAnimNextGraphInstance()
 void FAnimNextGraphInstance::Release()
 {
 #if WITH_EDITORONLY_DATA
-	if(const UAnimNextAnimationGraph* Graph = GetAnimationGraph())
+	if(const UUAFAnimGraph* Graph = GetAnimationGraph())
 	{
 		FScopeLock Lock(&Graph->GraphInstancesLock);
 		Graph->GraphInstances.Remove(this);
@@ -58,9 +58,9 @@ bool FAnimNextGraphInstance::IsValid() const
 	return GraphInstancePtr.IsValid();
 }
 
-const UAnimNextAnimationGraph* FAnimNextGraphInstance::GetAnimationGraph() const
+const UUAFAnimGraph* FAnimNextGraphInstance::GetAnimationGraph() const
 {
-	return CastChecked<UAnimNextAnimationGraph>(Asset, ECastCheckedType::NullAllowed);
+	return CastChecked<UUAFAnimGraph>(Asset, ECastCheckedType::NullAllowed);
 }
 
 FName FAnimNextGraphInstance::GetEntryPoint() const
@@ -95,14 +95,14 @@ FAnimNextGraphInstance* FAnimNextGraphInstance::GetRootGraphInstance() const
 	return RootGraphInstance;
 }
 
-bool FAnimNextGraphInstance::UsesAnimationGraph(const UAnimNextAnimationGraph* InAnimationGraph) const
+bool FAnimNextGraphInstance::UsesAnimationGraph(const UUAFAnimGraph* InAnimationGraph) const
 {
 	return GetAnimationGraph() == InAnimationGraph;
 }
 
 bool FAnimNextGraphInstance::UsesEntryPoint(FName InEntryPoint) const
 {
-	if(const UAnimNextAnimationGraph* AnimationGraph = GetAnimationGraph())
+	if(const UUAFAnimGraph* AnimationGraph = GetAnimationGraph())
 	{
 		if(InEntryPoint == NAME_None)
 		{
@@ -200,7 +200,7 @@ void FAnimNextGraphInstance::Freeze()
 
 void FAnimNextGraphInstance::Thaw()
 {
-	if (const UAnimNextAnimationGraph* AnimationGraph = GetAnimationGraph())
+	if (const UUAFAnimGraph* AnimationGraph = GetAnimationGraph())
 	{
 		if (Variables.bHasBeenInitialized)
 		{

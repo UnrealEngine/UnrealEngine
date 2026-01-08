@@ -16,8 +16,8 @@
 
 TEST_CLASS(FUAFWorkspaceTests, "Animation.UAF.Functional")
 {
-	UAnimNextAnimationGraph* AnimationGraphAsset = nullptr;
-	UAnimNextAnimationGraph* AnimationGraphAsset2 = nullptr;
+	UUAFAnimGraph* AnimationGraphAsset = nullptr;
+	UUAFAnimGraph* AnimationGraphAsset2 = nullptr;
 	UUAFSystem* ModuleAsset = nullptr;
 	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
 
@@ -34,8 +34,8 @@ TEST_CLASS(FUAFWorkspaceTests, "Animation.UAF.Functional")
 			.Do(TEXT("Create Animation Graph Asset"), [&]()
 			{
 				const TSubclassOf<UAnimNextAnimationGraphFactory> AnimGraphFactoryClass = UAnimNextAnimationGraphFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(), UAnimNextAnimationGraph::StaticClass(), "NewAnimNextAnimationGraph");
-				AnimationGraphAsset = CastChecked<UAnimNextAnimationGraph>(FactoryObject);
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
+				AnimationGraphAsset = CastChecked<UUAFAnimGraph>(FactoryObject);
 				ASSERT_THAT(IsNotNull(AnimationGraphAsset));
 			})
 			.Then(TEXT("Open Animation Graph in UAF Workspace"), [&]()
@@ -51,8 +51,8 @@ TEST_CLASS(FUAFWorkspaceTests, "Animation.UAF.Functional")
 			.Do(TEXT("Create Animation Graph Asset"), [&]()
 			{
 				const TSubclassOf<UAnimNextAnimationGraphFactory> AnimGraphFactoryClass = UAnimNextAnimationGraphFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(), UAnimNextAnimationGraph::StaticClass(), "NewAnimNextAnimationGraph");
-				AnimationGraphAsset = CastChecked<UAnimNextAnimationGraph>(FactoryObject);
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
+				AnimationGraphAsset = CastChecked<UUAFAnimGraph>(FactoryObject);
 				ASSERT_THAT(IsNotNull(AnimationGraphAsset));
 			})
 			.Then(TEXT("Open Animation Graph in UAF Workspace"), [&]()
@@ -77,12 +77,12 @@ TEST_CLASS(FUAFWorkspaceTests, "Animation.UAF.Functional")
 			.Do(TEXT("Create Animation Graph Assets"), [&]()
 			{
 				const TSubclassOf<UAnimNextAnimationGraphFactory> AnimGraphFactoryClass = UAnimNextAnimationGraphFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(), UAnimNextAnimationGraph::StaticClass(), "NewAnimNextAnimationGraph");
-				AnimationGraphAsset = CastChecked<UAnimNextAnimationGraph>(FactoryObject);
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
+				AnimationGraphAsset = CastChecked<UUAFAnimGraph>(FactoryObject);
 				ASSERT_THAT(IsNotNull(AnimationGraphAsset));
 
-				UObject* FactoryObject2 = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(), UAnimNextAnimationGraph::StaticClass(), "NewAnimNextAnimationGraph");
-				AnimationGraphAsset2 = CastChecked<UAnimNextAnimationGraph>(FactoryObject2);
+				UObject* FactoryObject2 = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextAnimationGraphFactory>(), UUAFAnimGraph::StaticClass(), "NewAnimNextAnimationGraph");
+				AnimationGraphAsset2 = CastChecked<UUAFAnimGraph>(FactoryObject2);
 				ASSERT_THAT(IsNotNull(AnimationGraphAsset2));
 			})
 			.Then(TEXT("Open Animation Graph in UAF Workspace"), [&]()

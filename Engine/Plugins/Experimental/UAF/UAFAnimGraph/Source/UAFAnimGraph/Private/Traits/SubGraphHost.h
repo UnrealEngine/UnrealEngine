@@ -34,7 +34,7 @@ namespace UE::UAF
 		struct FSubGraphSlot
 		{
 			// The animation graph to use
-			TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
+			TObjectPtr<const UUAFAnimGraph> AnimationGraph;
 
 			// The graph instance
 			TSharedPtr<FAnimNextGraphInstance> GraphInstance;

@@ -6,7 +6,7 @@
 #include "TraitCore/EntryPointHandle.h"
 #include "TraitCore/TraitWriter.h"
 
-class UAnimNextAnimationGraph;
+class UUAFAnimGraph;
 class FAnimationAnimNextRuntimeTest_SimpleGraphBuilder;
 
 namespace UE::UAF
@@ -24,7 +24,7 @@ private:
 	friend ::FAnimationAnimNextRuntimeTest_SimpleGraphBuilder;
 
 	// Builds a graph using the populated TraitWriter and VariableStructs
-	UAFANIMGRAPH_API const UAnimNextAnimationGraph* Build();
+	UAFANIMGRAPH_API const UUAFAnimGraph* Build();
 
 public:
 	// Root trait handle

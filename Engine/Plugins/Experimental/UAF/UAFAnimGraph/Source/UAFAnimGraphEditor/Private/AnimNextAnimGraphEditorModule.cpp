@@ -56,6 +56,7 @@
 #include "Graph/GraphNodeTemplateDetails.h"
 #include "UObject/UObjectIterator.h"
 #include "Templates/GraphNodeTemplateRegistry.h"
+#include "UObject/TopLevelAssetPath.h"
 
 #define LOCTEXT_NAMESPACE "FAnimNextAnimGraphEditorModule"
 
@@ -73,6 +74,8 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 {
 	virtual void StartupModule() override
 	{
+		AnimGraphTopLevelAssetPath = UUAFAnimGraph::StaticClass()->GetClassPathName();
+
 		// Register settings
 		ISettingsModule& SettingsModule = FModuleManager::LoadModuleChecked<ISettingsModule>("Settings");
 		SettingsModule.RegisterSettings("Project", "Plugins", "UAFAnimGraph",
@@ -124,7 +127,7 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 			{
 				URigVMEdGraph* EdGraph = nullptr;
 				
-				UAnimNextAnimationGraph* AnimationGraph = CastChecked<UAnimNextAnimationGraph>(Document.GetObject());
+				UUAFAnimGraph* AnimationGraph = CastChecked<UUAFAnimGraph>(Document.GetObject());
 				UAnimNextAnimationGraph_EditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextAnimationGraph_EditorData>(AnimationGraph);
 
 				UAnimNextAnimationGraphEntry* AnimationGraphEntry = Cast<UAnimNextAnimationGraphEntry>(EditorData->FindEntry(FRigUnit_AnimNextGraphRoot::DefaultEntryPoint));
@@ -136,9 +139,9 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 				return EdGraph;
 			}));
 
-		WorkspaceEditorModule.RegisterObjectDocumentType(FTopLevelAssetPath(TEXT("/Script/UAFAnimGraph.AnimNextAnimationGraph")), AnimNextAnimationGraphDocumentArgs);
+		WorkspaceEditorModule.RegisterObjectDocumentType(AnimGraphTopLevelAssetPath, AnimNextAnimationGraphDocumentArgs);
 
-		WorkspaceEditorModule.RegisterViewportControllerFactory(UAnimNextAnimationGraph::StaticClass(), []()
+		WorkspaceEditorModule.RegisterViewportControllerFactory(UUAFAnimGraph::StaticClass(), []()
 			{
 				return MakeUnique<FAnimGraphViewportController>();
 			});
@@ -160,7 +163,7 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		WorkspaceEditorModule.RegisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FAnimNextAnimationGraphOutlinerData::StaticStruct()->GetFName()), AssetItemDetails);
 
 		IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<IAnimNextEditorModule>("UAFEditor");
-		AnimNextEditorModule.AddWorkspaceSupportedAssetClass(UAnimNextAnimationGraph::StaticClass()->GetClassPathName());
+		AnimNextEditorModule.AddWorkspaceSupportedAssetClass(UUAFAnimGraph::StaticClass()->GetClassPathName());
 		CollectMenuActionsDelegateHandle = AnimNextEditorModule.RegisterGraphMenuActionsProvider(IAnimNextEditorModule::FOnCollectGraphMenuActionsDelegate::CreateStatic(CollectContextMenuActions));
 
 		TraitStackEditor = MakeShared<FTraitStackEditor>();
@@ -192,11 +195,11 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		if(FModuleManager::Get().IsModuleLoaded("WorkspaceEditor"))
 		{
 			Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
-			WorkspaceEditorModule.UnregisterObjectDocumentType(FTopLevelAssetPath(TEXT("/Script/UAFAnimGraph.AnimNextAnimationGraph")));
+			WorkspaceEditorModule.UnregisterObjectDocumentType(AnimGraphTopLevelAssetPath);
 			if(UObjectInitialized())
 			{
 				WorkspaceEditorModule.UnregisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FAnimNextAnimationGraphOutlinerData::StaticStruct()->GetFName()));
-				WorkspaceEditorModule.UnregisterViewportControllerFactory(UAnimNextAnimationGraph::StaticClass());
+				WorkspaceEditorModule.UnregisterViewportControllerFactory(UUAFAnimGraph::StaticClass());
 			}
 		}
 
@@ -265,6 +268,8 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 
 	/** Pin factory for the AnimNext graph */
 	TSharedPtr<FAnimNextGraphPanelPinFactory> AnimNextGraphPanelPinFactory;
+
+	FTopLevelAssetPath AnimGraphTopLevelAssetPath;
 };
 
 } // end namespace

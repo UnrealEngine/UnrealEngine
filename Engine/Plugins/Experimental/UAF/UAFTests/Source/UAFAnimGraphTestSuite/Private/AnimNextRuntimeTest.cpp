@@ -41,7 +41,7 @@ namespace UE::UAF
 		checkf(PrevRegistry == &TmpRegistry, TEXT("Unexpected node template registry instance found"));
 	}
 
-	bool FTestUtils::LoadFromArchiveBuffer(UAnimNextAnimationGraph& AnimationGraph, TArray<FNodeHandle>& NodeHandles, const TArray<uint8>& SharedDataArchiveBuffer)
+	bool FTestUtils::LoadFromArchiveBuffer(UUAFAnimGraph& AnimationGraph, TArray<FNodeHandle>& NodeHandles, const TArray<uint8>& SharedDataArchiveBuffer)
 	{
 		FAnimNextGraphEvaluatorExecuteDefinition ExecuteDefinition;
 		ExecuteDefinition.Hash = 0;

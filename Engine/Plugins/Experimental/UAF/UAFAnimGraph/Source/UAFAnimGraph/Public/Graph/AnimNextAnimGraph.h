@@ -16,7 +16,7 @@ struct FAnimNextGraphInstance;
 struct FRigUnit_AnimNextGraphEvaluator;
 struct FRigUnit_AnimNextRunAnimationGraph_v1;
 struct FRigUnit_AnimNextRunAnimationGraph_v2;
-class UAnimNextAnimationGraph;
+class UUAFAnimGraph;
 class FRigVMTraitScope;
 struct FRigVMExtendedExecuteContext;
 struct FAnimNextExecuteContext;
@@ -95,7 +95,7 @@ private:
 	// We use a host graph to be able to blend between graph sources at the top level of a module when a RunGraph's input graph changes.
 	// If this is unset, then the project's default host graph will be used.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Graph, AdvancedDisplay,  meta=(AllowPrivateAccess))
-	TObjectPtr<UAnimNextAnimationGraph> HostGraph;
+	TObjectPtr<UUAFAnimGraph> HostGraph;
 
 	friend FRigUnit_AnimNextRunAnimationGraph_v1;	// We evaluate the instance
 	friend FRigUnit_AnimNextRunAnimationGraph_v2;	// We evaluate the instance

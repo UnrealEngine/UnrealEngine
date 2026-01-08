@@ -19,7 +19,7 @@ void FAnimNextStateTreeModule::StartupModule()
 	static TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation> const AllowedObjectTypes[] =
 	{
 		{ UStateTree::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
-		{ UAnimNextAnimationGraph::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class }
+		{ UUAFAnimGraph::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class }
 	};
 
 	FRigVMRegistry::Get().RegisterObjectTypes(AllowedObjectTypes);

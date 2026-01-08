@@ -9,7 +9,7 @@
 // Enable console commands only in development builds when logging is enabled
 #define WITH_ANIMNEXT_CONSOLE_COMMANDS (!UE_BUILD_SHIPPING && !NO_LOGGING)
 
-class UAnimNextAnimationGraph;
+class UUAFAnimGraph;
 class UAnimNextAnimGraphSettings;
 
 namespace UE::UAF::AnimGraph
@@ -35,7 +35,7 @@ class FAnimNextAnimGraphModule : public IModuleInterface, public FGCObject
 	
 	// References to loaded default graphs to prevent GC.
 	// They must exist here rather than on the UAnimNextAnimGraphSettings CDO to avoid breaking DisregardForGC assumptions
-	TArray<TObjectPtr<const UAnimNextAnimationGraph>> LoadedGraphs;
+	TArray<TObjectPtr<const UUAFAnimGraph>> LoadedGraphs;
 
 #if WITH_ANIMNEXT_CONSOLE_COMMANDS
 	void ListNodeTemplates(const TArray<FString>& Args);

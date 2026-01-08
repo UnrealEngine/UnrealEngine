@@ -15,7 +15,7 @@ UAnimNextAnimationGraphFactory::UAnimNextAnimationGraphFactory()
 {
 	bCreateNew = true;
 	bEditAfterNew = true;
-	SupportedClass = UAnimNextAnimationGraph::StaticClass();
+	SupportedClass = UUAFAnimGraph::StaticClass();
 }
 
 bool UAnimNextAnimationGraphFactory::ConfigureProperties()
@@ -31,7 +31,7 @@ UObject* UAnimNextAnimationGraphFactory::FactoryCreateNew(UClass* Class, UObject
 		FlagsToUse &= ~RF_Standalone;
 	}
 
-	UAnimNextAnimationGraph* NewAnimationGraph = NewObject<UAnimNextAnimationGraph>(InParent, Class, Name, FlagsToUse);
+	UUAFAnimGraph* NewAnimationGraph = NewObject<UUAFAnimGraph>(InParent, Class, Name, FlagsToUse);
 
 	// Create internal editor data
 	UAnimNextAnimationGraph_EditorData* EditorData = NewObject<UAnimNextAnimationGraph_EditorData>(NewAnimationGraph, TEXT("EditorData"), RF_Transactional);

@@ -85,12 +85,12 @@ namespace UE::UAF
 
 // A user-created collection of animation logic & data
 UCLASS(MinimalAPI, BlueprintType)
-class UAnimNextAnimationGraph : public UAnimNextSharedVariables
+class UUAFAnimGraph : public UAnimNextSharedVariables
 {
 	GENERATED_BODY()
 
 public:
-	UE_API UAnimNextAnimationGraph(const FObjectInitializer& ObjectInitializer);
+	UE_API UUAFAnimGraph(const FObjectInitializer& ObjectInitializer);
 
 	// UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;

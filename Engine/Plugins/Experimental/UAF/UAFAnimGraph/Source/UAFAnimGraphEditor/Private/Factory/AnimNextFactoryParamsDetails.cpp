@@ -94,7 +94,7 @@ void FAnimNextFactoryParamsDetails::CustomizeChildren(TSharedRef<IPropertyHandle
 			
 				if (!CommonDefaults.IsSet())
 				{
-					if (Object == nullptr || Object->IsA<UAnimNextAnimationGraph>())
+					if (Object == nullptr || Object->IsA<UUAFAnimGraph>())
 					{
 						// TODO: At the moment we dont have 'details panel pin overrides' for assets, so we reset the params to not be confusing
 						// In the end we will want the params to also provide overrides like we supply to RunGraph nodes

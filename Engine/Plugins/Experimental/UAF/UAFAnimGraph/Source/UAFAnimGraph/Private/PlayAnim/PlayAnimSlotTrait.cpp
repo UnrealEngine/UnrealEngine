@@ -37,7 +37,7 @@ namespace UE::UAF
 	#undef TRAIT_INTERFACE_ENUMERATOR
 	#undef TRAIT_EVENT_ENUMERATOR
 
-	void FPlayAnimSlotTrait::FPlayAnimSlotRequest::Initialize(FInjectionRequestPtr InRequest, const FInjectionBlendSettings& InBlendSettings, const UAnimNextAnimationGraph* InAnimationGraph)
+	void FPlayAnimSlotTrait::FPlayAnimSlotRequest::Initialize(FInjectionRequestPtr InRequest, const FInjectionBlendSettings& InBlendSettings, const UUAFAnimGraph* InAnimationGraph)
 	{
 		Request = InRequest;
 		BlendSettings = InBlendSettings;
@@ -151,7 +151,7 @@ namespace UE::UAF
 			InstanceData->PendingRequest.Reset();
 
 			FInjectionBlendSettings BlendSettings;
-			const UAnimNextAnimationGraph* AnimationGraph = nullptr;
+			const UUAFAnimGraph* AnimationGraph = nullptr;
 
 			if (Request)
 			{

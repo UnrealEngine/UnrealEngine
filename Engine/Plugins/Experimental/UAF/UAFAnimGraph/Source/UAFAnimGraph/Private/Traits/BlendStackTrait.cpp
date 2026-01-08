@@ -531,7 +531,7 @@ namespace UE::UAF
 		if (DesiredObject != nullptr)
 		{
 			FAnimNextFactoryParams FactoryParams;
-			const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, DesiredObject, FactoryParams);
+			const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, DesiredObject, FactoryParams);
 			if (AnimationGraph != nullptr)
 			{
 				const int32 CurrentlyActiveGraphIndex = InstanceData->CurrentlyActiveGraphIndex;
@@ -564,7 +564,7 @@ namespace UE::UAF
 		if (DesiredObject != nullptr)
 		{
 			FAnimNextFactoryParams FactoryParams;
-			const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, DesiredObject, FactoryParams);
+			const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, DesiredObject, FactoryParams);
 			if (AnimationGraph != nullptr)
 			{
 				TTraitBinding<IBlendStack> BlendStackTrait;

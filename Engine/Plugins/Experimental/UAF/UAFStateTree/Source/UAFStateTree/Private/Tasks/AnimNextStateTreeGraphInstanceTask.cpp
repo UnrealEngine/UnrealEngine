@@ -22,7 +22,7 @@ void FAnimNextGraphInstanceTaskInstanceData::PostSerialize(const FArchive& Ar)
 	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimNextVariableReferences)
 	{
 		// Prior to this we only supported 'imprecise' payloads so try to do our best be existing content, but some data loss is possible
-		if (Asset != nullptr && !Asset->IsA<UAnimNextAnimationGraph>())
+		if (Asset != nullptr && !Asset->IsA<UUAFAnimGraph>())
 		{
 			Parameters = UE::UAF::FAnimGraphFactory::GetDefaultParamsForObject(Asset);
 

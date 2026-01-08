@@ -64,7 +64,7 @@ void FAnimNextAnimGraphModule::StartupModule()
 	FRigVMRegistry& RigVMRegistry = FRigVMRegistry::Get();
 	static TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation> const AllowedObjectTypes[] =
 	{
-		{ UAnimNextAnimationGraph::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
+		{ UUAFAnimGraph::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 		{ USkeletalMeshComponent::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::ClassAndParents },
 		{ UInstancedSkinnedMeshComponent::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::ClassAndParents },
 	};
@@ -148,13 +148,13 @@ void FAnimNextAnimGraphModule::RegisterGraphFactories()
 		Params.PushPublicTraitStruct<FInjectionSiteTraitData>();
 
 		FAnimGraphFactory::RegisterDefaultParamsForClass(
-			UAnimNextAnimationGraph::StaticClass(),
+			UUAFAnimGraph::StaticClass(),
 			MoveTemp(Params),
 			[](const FFactoryParamsInitializerContext& InContext)
 			{
 				ensure(InContext.AccessStruct<FInjectionSiteTraitData>([&InContext](FInjectionSiteTraitData& InStruct)
 				{
-					InStruct.Graph.Asset = CastChecked<UAnimNextAnimationGraph>(InContext.GetObject());
+					InStruct.Graph.Asset = CastChecked<UUAFAnimGraph>(InContext.GetObject());
 				}));
 			});
 	}
@@ -204,13 +204,13 @@ void FAnimNextAnimGraphModule::RegisterSystemFactories()
 		Params.AddPublicVariablesStruct<FInjectionSiteTraitData>();
 
 		FSystemFactory::RegisterDefaultParamsForClass(
-			UAnimNextAnimationGraph::StaticClass(),
+			UUAFAnimGraph::StaticClass(),
 			MoveTemp(Params),
 			[](const FSystemFactoryParamsInitializerContext& InContext)
 			{
 				ensure(InContext.AccessVariablesStruct<FInjectionSiteTraitData>([&InContext](FInjectionSiteTraitData& InStruct)
 				{
-					InStruct.Graph.Asset = CastChecked<UAnimNextAnimationGraph>(InContext.GetObject());
+					InStruct.Graph.Asset = CastChecked<UUAFAnimGraph>(InContext.GetObject());
 				}));
 			});
 	}
@@ -329,16 +329,16 @@ void FAnimNextAnimGraphModule::ListAnimationGraphs(const TArray<FString>& Args)
 	const ELogVerbosity::Type OldVerbosity = LogAnimation.GetVerbosity();
 	LogAnimation.SetVerbosity(ELogVerbosity::All);
 
-	TArray<const UAnimNextAnimationGraph*> AnimationGraphs;
+	TArray<const UUAFAnimGraph*> AnimationGraphs;
 
-	for (TObjectIterator<UAnimNextAnimationGraph> It; It; ++It)
+	for (TObjectIterator<UUAFAnimGraph> It; It; ++It)
 	{
 		AnimationGraphs.Add(*It);
 	}
 
 	struct FCompareObjectNames
 	{
-		FORCEINLINE bool operator()(const UAnimNextAnimationGraph& Lhs, const UAnimNextAnimationGraph& Rhs) const
+		FORCEINLINE bool operator()(const UUAFAnimGraph& Lhs, const UUAFAnimGraph& Rhs) const
 		{
 			return Lhs.GetPathName().Compare(Rhs.GetPathName()) < 0;
 		}
@@ -352,7 +352,7 @@ void FAnimNextAnimGraphModule::ListAnimationGraphs(const TArray<FString>& Args)
 	UE_LOG(LogAnimation, Log, TEXT("===== UAF Modules ====="));
 	UE_LOG(LogAnimation, Log, TEXT("Num Graphs: %u"), AnimationGraphs.Num());
 
-	for (const UAnimNextAnimationGraph* AnimationGraph : AnimationGraphs)
+	for (const UUAFAnimGraph* AnimationGraph : AnimationGraphs)
 	{
 		uint32 TotalInstanceSize = 0;
 		uint32 NumNodes = 0;

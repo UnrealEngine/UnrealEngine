@@ -9,7 +9,7 @@
 
 #define UE_API UAFANIMGRAPH_API
 
-class UAnimNextAnimationGraph;
+class UUAFAnimGraph;
 struct FAnimNextDataInterfacePayload;
 struct FAnimNextFactoryParams;
 
@@ -32,7 +32,7 @@ namespace UE::UAF
 		// If the supplied object is a UAnimNextAnimationGraph, returns it
 		// If not then uses the parameters (od the default parameters if they are not valid) combined with the current trait stack's collective calls
 		// to GetFactoryParams to build the graph procedurally
-		UE_API static const UAnimNextAnimationGraph* GetOrBuildGraph(FExecutionContext& Context, const FTraitBinding& Binding, const UObject* InObject, FAnimNextFactoryParams& InOutParams);
+		UE_API static const UUAFAnimGraph* GetOrBuildGraph(FExecutionContext& Context, const FTraitBinding& Binding, const UObject* InObject, FAnimNextFactoryParams& InOutParams);
 
 #if WITH_EDITOR
 		UE_API virtual const FText& GetDisplayName() const override;

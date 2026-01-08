@@ -8,7 +8,7 @@
 
 #include "SubGraphHostTraitData.generated.h"
 
-class UAnimNextAnimationGraph;
+class UUAFAnimGraph;
 
 /** A trait that hosts and manages a sub-graph instance. */
 USTRUCT(meta = (DisplayName = "SubGraph", ShowTooltip=true))
@@ -18,7 +18,7 @@ struct FAnimNextSubGraphHostTraitSharedData : public FAnimNextTraitSharedData
 
 	/** Asset to use as a sub-graph */
 	UPROPERTY(EditAnywhere, Category = "Default", meta=(ExportAsReference="true"))
-	TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
+	TObjectPtr<const UUAFAnimGraph> AnimationGraph;
 
 	/** A dummy child that we can use to output the bind pose. This property is hidden and automatically populated during compilation. */
 	UPROPERTY(meta = (Hidden))

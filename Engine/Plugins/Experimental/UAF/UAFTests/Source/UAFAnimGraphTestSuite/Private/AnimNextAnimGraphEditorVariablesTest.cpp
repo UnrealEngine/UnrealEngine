@@ -41,7 +41,7 @@ bool FEditor_AnimGraph_Variables::RunTest(const FString& InParameters)
 	
 	FFactoryAndClass FactoryClassPairs[] =
 	{
-		{ UAnimNextAnimationGraphFactory::StaticClass(), UAnimNextAnimationGraph::StaticClass() },
+		{ UAnimNextAnimationGraphFactory::StaticClass(), UUAFAnimGraph::StaticClass() },
 	};
 
 	for(const FFactoryAndClass& FactoryAndClass : FactoryClassPairs)
@@ -143,7 +143,7 @@ bool FEditor_AnimGraph_Graphs::RunTest(const FString& InParameters)
 	
 	FTestSettings TestSettings[] =
 	{
-		{ UAnimNextAnimationGraphFactory::StaticClass(), UAnimNextAnimationGraph::StaticClass(), false, false, true, true },
+		{ UAnimNextAnimationGraphFactory::StaticClass(), UUAFAnimGraph::StaticClass(), false, false, true, true },
 	};
 
 	for(const FTestSettings& TestSetting : TestSettings)

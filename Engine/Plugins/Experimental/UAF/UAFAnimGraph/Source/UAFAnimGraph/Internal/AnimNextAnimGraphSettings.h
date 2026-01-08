@@ -9,7 +9,7 @@
 #define UE_API UAFANIMGRAPH_API
 
 struct FInstancedPropertyBag;
-class UAnimNextAnimationGraph;
+class UUAFAnimGraph;
 class UAnimNextAnimGraphSettings;
 struct FAnimNextFactoryParams;
 

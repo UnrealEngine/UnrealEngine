@@ -14,7 +14,7 @@ struct FExecutionContext;
 struct FStateTreeTrait;
 }
 
-class UAnimNextAnimationGraph;
+class UUAFAnimGraph;
 struct FAlphaBlendArgs;
 struct FAnimNextFactoryParams;
 

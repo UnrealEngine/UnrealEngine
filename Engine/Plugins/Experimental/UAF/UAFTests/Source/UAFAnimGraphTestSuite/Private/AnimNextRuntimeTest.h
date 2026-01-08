@@ -13,7 +13,7 @@
 #include "TraitCore/NodeTemplate.h"
 #include "TraitCore/NodeTemplateRegistry.h"
 
-class UAnimNextAnimationGraph;
+class UUAFAnimGraph;
 
 namespace UE::UAF
 {
@@ -105,7 +105,7 @@ namespace UE::UAF
 	{
 		// Loads the module data from the provided archive buffer and returns true on success, false otherwise
 		// On success, we resolve every node handle provided as argument
-		static UAFANIMGRAPHTESTSUITE_API bool LoadFromArchiveBuffer(UAnimNextAnimationGraph& AnimationGraph, TArray<FNodeHandle>& NodeHandles, const TArray<uint8>& SharedDataArchiveBuffer);
+		static UAFANIMGRAPHTESTSUITE_API bool LoadFromArchiveBuffer(UUAFAnimGraph& AnimationGraph, TArray<FNodeHandle>& NodeHandles, const TArray<uint8>& SharedDataArchiveBuffer);
 	};
 }
 

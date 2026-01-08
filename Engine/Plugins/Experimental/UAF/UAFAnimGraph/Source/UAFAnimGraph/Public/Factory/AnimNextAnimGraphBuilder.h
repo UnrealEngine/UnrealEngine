@@ -5,7 +5,7 @@
 #include "CoreTypes.h"
 #include "AnimNextAnimGraphBuilder.generated.h"
 
-class UAnimNextAnimationGraph;
+class UUAFAnimGraph;
 
 namespace UE::UAF
 {

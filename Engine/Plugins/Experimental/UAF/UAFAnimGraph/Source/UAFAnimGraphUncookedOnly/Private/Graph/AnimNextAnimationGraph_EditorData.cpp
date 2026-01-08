@@ -86,7 +86,7 @@ namespace UE::UAF::UncookedOnly::Private
 		URigVMNode* RootNode;
 		TArray<FTraitStackMapping> TraitStackNodes;
 
-		explicit FTraitGraph(const UAnimNextAnimationGraph* InAnimationGraph, URigVMNode* InRootNode)
+		explicit FTraitGraph(const UUAFAnimGraph* InAnimationGraph, URigVMNode* InRootNode)
 			: RootNode(InRootNode)
 		{
 			EntryPoint = FName(InRootNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextGraphRoot, EntryPoint))->GetDefaultValue());
@@ -455,7 +455,7 @@ namespace UE::UAF::UncookedOnly::Private
 		return bResult;
 	}
 
-	FTraitGraph CollectGraphInfo(const FRigVMCompileSettings& InSettings, const UAnimNextAnimationGraph* InAnimationGraph, const URigVMGraph* VMGraph, URigVMController* VMController)
+	FTraitGraph CollectGraphInfo(const FRigVMCompileSettings& InSettings, const UUAFAnimGraph* InAnimationGraph, const URigVMGraph* VMGraph, URigVMController* VMController)
 	{
 		const TArray<URigVMNode*>& VMNodes = VMGraph->GetNodes();
 		URigVMUnitNode* VMRootNode = FindRootNode(VMNodes);
@@ -634,7 +634,7 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileAsset(FRigVMCompileSettings
 
 	InSettings.ASTSettings.bSetupTraits = false; // disable the default implementation of decorators for now
 
-	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
+	UUAFAnimGraph* AnimationGraph = FUtils::GetAsset<UUAFAnimGraph>(this);
 
 	AnimationGraph->EntryPoints.Empty();
 	AnimationGraph->ResolvedRootTraitHandles.Empty();
@@ -709,7 +709,7 @@ void UAnimNextAnimationGraph_EditorData::OnPreCompileProcessGraphs(const FRigVMC
 	using namespace UE::UAF::UncookedOnly::Private;
 
 	FRigVMClient* VMClient = GetRigVMClient();
-	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
+	UUAFAnimGraph* AnimationGraph = FUtils::GetAsset<UUAFAnimGraph>(this);
 	TArray<URigVMGraph*>& InOutGraphs = OutCompileContext.GetMutableAllGraphs();
 
 	TArray<URigVMGraph*> AnimGraphs;
@@ -843,7 +843,7 @@ void UAnimNextAnimationGraph_EditorData::OnCompileJobStarted()
 {
 	using namespace UE::UAF::UncookedOnly;
 
-	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
+	UUAFAnimGraph* AnimationGraph = FUtils::GetAsset<UUAFAnimGraph>(this);
 
 	// Before we re-compile a graph, we need to release and live instances since we need the metadata we are about to replace
 	// to call trait destructors etc
@@ -854,7 +854,7 @@ void UAnimNextAnimationGraph_EditorData::OnCompileJobFinished()
 {
 	using namespace UE::UAF::UncookedOnly;
 
-	UAnimNextAnimationGraph* AnimationGraph = FUtils::GetAsset<UAnimNextAnimationGraph>(this);
+	UUAFAnimGraph* AnimationGraph = FUtils::GetAsset<UUAFAnimGraph>(this);
 
 	// Now that the graph has been re-compiled, re-allocate the previous live instances
 	AnimationGraph->ThawGraphInstances();
@@ -897,7 +897,7 @@ bool UAnimNextAnimationGraph_EditorData::CanAddNewEntry(TSubclassOf<UAnimNextRig
 }
 
 
-UAnimNextAnimationGraphEntry* UAnimNextAnimationGraphLibrary::AddAnimationGraph(UAnimNextAnimationGraph* InAsset, FName InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UAnimNextAnimationGraphEntry* UAnimNextAnimationGraphLibrary::AddAnimationGraph(UUAFAnimGraph* InAsset, FName InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextAnimationGraph_EditorData>(InAsset)->AddAnimationGraph(InName, bSetupUndoRedo, bPrintPythonCommand);
 }

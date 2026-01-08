@@ -117,7 +117,7 @@ namespace UE::UAF
 					GraphRequest.FactoryParams = *Settings.FactoryParams;
 				}
 
-				if (const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, Result, GraphRequest.FactoryParams))
+				if (const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, Result, GraphRequest.FactoryParams))
 				{
 					GraphRequest.FactoryObject = Result;
 					GraphRequest.AnimationGraph = AnimationGraph;

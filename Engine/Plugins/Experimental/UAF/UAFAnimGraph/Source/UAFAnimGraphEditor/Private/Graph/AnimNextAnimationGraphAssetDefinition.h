@@ -17,7 +17,7 @@ public:
 	// UAssetDefinition interface
 	virtual FText GetAssetDisplayName() const override { return LOCTEXT("UAFAnimationGraph", "UAF Animation Graph"); }
 	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(128,96,48)); }
-	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UAnimNextAnimationGraph::StaticClass(); }
+	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UUAFAnimGraph::StaticClass(); }
 	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
