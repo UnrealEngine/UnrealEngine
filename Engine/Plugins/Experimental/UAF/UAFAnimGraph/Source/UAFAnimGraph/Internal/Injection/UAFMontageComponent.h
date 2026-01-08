@@ -99,6 +99,10 @@ private:
 	UPROPERTY(EditAnywhere, Category = Montages, meta = (CustomWidget = AnimNextModuleEvent))
 	FName TickMontagesBeforeEventName = NAME_None;
 
+	// The Instance Class that Montages will run on
+	UPROPERTY(EditAnywhere, Category= Montages, DisplayName="Legacy Montage AnimInstance")
+	TSubclassOf<UAnimInstance> LegacyMontageAnimInstanceClass = nullptr;
+
 	// The event name of the module tick function used at runtime to enqueue the montage tick function as a prerequisite to. 
 	// If the the exposed TickMontagesBeforeEventName does not provide an override, it will fall back to DefaultTickDependencyEventName
 	UPROPERTY(Transient)

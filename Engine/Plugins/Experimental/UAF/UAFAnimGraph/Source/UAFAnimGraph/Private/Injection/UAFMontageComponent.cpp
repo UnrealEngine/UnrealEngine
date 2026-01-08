@@ -187,10 +187,17 @@ void FUAFMontageComponent::OnBindToInstance()
 			UAnimInstance* UsedAnimInstance = SkelMeshComponent->GetAnimInstance();
 			if (UsedAnimInstance == nullptr)
 			{
+
+				UClass* MontageInstanceClass = MontageComponent->LegacyMontageAnimInstanceClass;
+				if (MontageInstanceClass == nullptr)
+				{
+					MontageInstanceClass= UAnimInstance::StaticClass();
+				}
+
 				// Create a new AnimInstance that we can use to update our montages. 
-				SkelMeshComponent->AnimClass = UAnimInstance::StaticClass();
+				SkelMeshComponent->AnimClass = MontageInstanceClass;
 				SkelMeshComponent->ClearAnimScriptInstance();
-				SkelMeshComponent->AnimScriptInstance = NewObject<UAnimInstance>(SkelMeshComponent, UAnimInstance::StaticClass());
+				SkelMeshComponent->AnimScriptInstance = NewObject<UAnimInstance>(SkelMeshComponent, MontageInstanceClass);
 
 				UsedAnimInstance = SkelMeshComponent->GetAnimInstance();
 			}
