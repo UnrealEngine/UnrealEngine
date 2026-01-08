@@ -457,15 +457,14 @@ namespace Audio
 		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
 		if (bChannelEnabled)
 		{
-			Submixes.Iterate([this](const FSubmixMap::FPair& SubmixPair)
+			auto TraceSubmixToSubmixSendMessage = [this](const FMixerSubmixPtr& InSubmix)
 			{
-				const FMixerSubmixPtr& Submix = SubmixPair.Value;
-				if (!Submix.IsValid())
+				if (!InSubmix.IsValid())
 				{
 					return;
 				}
 
-				const Audio::FMixerSubmixPtr OutputSubmix = Submix->GetParentSubmix().Pin();
+				const Audio::FMixerSubmixPtr OutputSubmix = InSubmix->GetParentSubmix().Pin();
 				
 				// If this submix has no parent, send the Audio Device as the receiver ID and mark as a final stage of the chain
 				const bool bIsFinalStage = !OutputSubmix.IsValid();
@@ -474,11 +473,21 @@ namespace Audio
 				UE_TRACE_LOG(Audio, SubmixToSubmixSend, AudioMixerChannel)
 					<< SubmixToSubmixSend.DeviceId(DeviceID)
 					<< SubmixToSubmixSend.Timestamp(FPlatformTime::Cycles64())
-					<< SubmixToSubmixSend.SenderID(GetTypeHash(Submix->GetPathName()))
+					<< SubmixToSubmixSend.SenderID(GetTypeHash(InSubmix->GetPathName()))
 					<< SubmixToSubmixSend.ReceiverID(ReceiverID)
-					<< SubmixToSubmixSend.SendLevel(Submix->CurrentOutputVolume)
+					<< SubmixToSubmixSend.SendLevel(InSubmix->CurrentOutputVolume)
 					<< SubmixToSubmixSend.IsFinalStage(bIsFinalStage);
+			};
+
+			Submixes.Iterate([&TraceSubmixToSubmixSendMessage](const FSubmixMap::FPair& SubmixPair)
+			{
+				TraceSubmixToSubmixSendMessage(SubmixPair.Value);
 			});
+
+			for (const FMixerSubmixPtr& RequiredSubmixInstance : RequiredSubmixInstances)
+			{
+				TraceSubmixToSubmixSendMessage(RequiredSubmixInstance);
+			}
 		}
 	}
 

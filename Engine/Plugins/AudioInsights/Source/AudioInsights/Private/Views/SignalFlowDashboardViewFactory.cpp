@@ -979,7 +979,7 @@ namespace UE::Audio::Insights
 
 		// Create a dummy node in between the input and output nodes
 		// We can use these dummy connection nodes to help order and position real nodes in the graph and reduce connections crossing
-		const FSignalFlowEntryKey DummyConnectionEntryKey = FSignalFlowEntryKey(InputKey.DeviceID, TreeDepthPair.LayerID, HashCombine(GetTypeHash(InputKey), TreeDepthPair.TreeDepth));
+		const FSignalFlowEntryKey DummyConnectionEntryKey = FSignalFlowEntryKey(InputKey.DeviceID, TreeDepthPair.LayerID, HashCombine(GetTypeHash(InputKey), GetTypeHash(OutputKey), TreeDepthPair.TreeDepth));
 		TSharedPtr<FDummyConnectionNode> DummyConnectionNode = MakeShared<FDummyConnectionNode>(DummyConnectionEntryKey, TreeDepthPair.TreeDepth, TreeDepthPair.LayerID, InputNode->Entry->Timestamp);
 		
 		DummyConnectionNode->ConnectionOutputKey = ConnectionOutputNodeKey;
