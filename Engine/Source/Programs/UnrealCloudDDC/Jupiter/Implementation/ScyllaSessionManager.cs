@@ -20,6 +20,11 @@ namespace Jupiter.Implementation
 		/// True when using a base cassandra protocol
 		/// </summary>
 		bool IsCassandra { get; }
+
+		/// <summary>
+		/// True when AWS Keyspace is being used
+		/// </summary>
+		bool IsAWSKeyspace { get; }
 	}
 
 	public class ScyllaSessionManager : IScyllaSessionManager
@@ -27,10 +32,11 @@ namespace Jupiter.Implementation
 		private readonly ISession _replicatedSession;
 		private readonly ISession _localSession;
 
-		public ScyllaSessionManager(ISession replicatedSession, ISession localSession, bool isScylla, bool isCassandra)
+		public ScyllaSessionManager(ISession replicatedSession, ISession localSession, bool isScylla, bool isCassandra, bool isKeyspace)
 		{
 			_replicatedSession = replicatedSession;
 			_localSession = localSession;
+			IsAWSKeyspace = isKeyspace;
 			IsScylla = isScylla;
 			IsCassandra = isCassandra;
 		}
@@ -48,6 +54,7 @@ namespace Jupiter.Implementation
 
 		public bool IsScylla { get; }
 		public bool IsCassandra { get; }
+		public bool IsAWSKeyspace { get; }
 	}
 
 	public static class ScyllaUtils

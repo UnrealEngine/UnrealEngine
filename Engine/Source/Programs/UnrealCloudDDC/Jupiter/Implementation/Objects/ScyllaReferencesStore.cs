@@ -90,8 +90,8 @@ namespace Jupiter.Implementation
 			string cqlOptions = scyllaSessionManager.IsScylla ? "BYPASS CACHE" : "";
 			_getObjectsStatement = _session.Prepare($"SELECT namespace, bucket, name, last_access_time FROM objects {cqlOptions}");
 			_getObjectsLastAccessStatement = _session.Prepare($"SELECT namespace, bucket, name, last_access_time FROM object_last_access_v2 {cqlOptions}");
-			_getNamespacesStatement = _session.Prepare("SELECT DISTINCT namespace FROM buckets_v2");
-			_getNamespacesOldStatement = _session.Prepare("SELECT DISTINCT namespace FROM buckets");
+			_getNamespacesStatement = scyllaSessionManager.IsAWSKeyspace ? _session.Prepare("SELECT namespace FROM buckets_v2") :  _session.Prepare("SELECT DISTINCT namespace FROM buckets_v2");
+			_getNamespacesOldStatement = scyllaSessionManager.IsAWSKeyspace ? _session.Prepare("SELECT namespace FROM buckets") : _session.Prepare("SELECT DISTINCT namespace FROM buckets");
 
 			_getObjectsBucketsStatement = _session.Prepare("select namespace, bucket FROM objects");
 			_getObjectsForPartitionRangeStatement = _session.Prepare($"SELECT namespace, bucket, name, last_access_time FROM objects WHERE token(namespace, bucket, name) >= ? AND token(namespace, bucket, name) <= ? {cqlOptions}");
@@ -548,14 +548,41 @@ namespace Jupiter.Implementation
 					throw new RemoteServiceException("Error communicating with Scylla", e);
 				}
 
-				foreach (Row row in rowSet)
+				if (_scyllaSessionManager.IsAWSKeyspace)
 				{
-					if (rowSet.GetAvailableWithoutFetching() == 0)
+					// keyspaces do not support the distinct keyword so we filter here on the client instead
+
+					List<NamespaceId> namespaces = new List<NamespaceId>();
+					foreach (Row row in rowSet)
 					{
-						await rowSet.FetchMoreResultsAsync();
+						if (rowSet.GetAvailableWithoutFetching() == 0)
+						{
+							await rowSet.FetchMoreResultsAsync();
+						}
+
+						NamespaceId ns = new NamespaceId(row.GetValue<string>(0));
+						if (!namespaces.Contains(ns))
+						{
+							namespaces.Add(ns);
+						}
 					}
 
-					yield return new NamespaceId(row.GetValue<string>(0));
+					foreach (NamespaceId namespaceId in namespaces)
+					{
+						yield return namespaceId;
+					}
+				}
+				else
+				{
+					foreach (Row row in rowSet)
+					{
+						if (rowSet.GetAvailableWithoutFetching() == 0)
+						{
+							await rowSet.FetchMoreResultsAsync();
+						}
+
+						yield return new NamespaceId(row.GetValue<string>(0));
+					}
 				}
 			}
 

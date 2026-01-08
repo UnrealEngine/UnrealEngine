@@ -58,6 +58,11 @@ public class ScyllaSettings : IValidatableObject
 	public bool UseAzureCosmosDB { get; set; } = false;
 
 	/// <summary>
+	/// Whether a AWS Keyspace is used, adjusts requests to be compatible with this flavor of Cassandra.
+	/// </summary>
+	public bool UseAWSKeyspace { get; set; } = false;
+
+	/// <summary>
 	/// Set to false to disable use of SSL, this is only used when connecting to a CosmosDB instance
 	/// </summary>
 	public bool UseSSL { get; set; } = true;

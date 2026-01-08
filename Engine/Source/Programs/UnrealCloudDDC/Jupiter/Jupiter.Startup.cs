@@ -477,8 +477,8 @@ namespace Jupiter
 			}
 			localSession.UserDefinedTypes.Define(UdtMap.For<ScyllaBlobIdentifier>("blob_identifier", localKeyspaceName));
 
-			bool isScylla = !settings.UseAzureCosmosDB;
-			return new ScyllaSessionManager(replicatedSession, localSession, isScylla, !isScylla);
+			bool isScylla = !settings.UseAzureCosmosDB && !settings.UseAWSKeyspace;
+			return new ScyllaSessionManager(replicatedSession, localSession, isScylla, !isScylla, settings.UseAWSKeyspace);
 		}
 
 		private IReferencesStore ObjectStoreFactory(IServiceProvider provider)
