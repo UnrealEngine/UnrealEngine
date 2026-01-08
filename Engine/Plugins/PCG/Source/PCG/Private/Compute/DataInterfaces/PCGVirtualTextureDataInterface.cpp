@@ -42,29 +42,20 @@ void UPCGVirtualTextureDataInterface::GetSupportedInputs(TArray<FShaderFunctionD
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FPCGVirtualTextureDataInterfaceParameters, )
-	// Layer 0
-	SHADER_PARAMETER_SRV_ARRAY(Texture2D, VirtualTexture0, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
-	SHADER_PARAMETER_TEXTURE_ARRAY(Texture2D<uint4>, PageTable0, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
-	SHADER_PARAMETER_TEXTURE_ARRAY(Texture2D<uint>, PageTableIndirection0, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
-
-	// Layer 1
-	SHADER_PARAMETER_SRV_ARRAY(Texture2D, VirtualTexture1, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
-	SHADER_PARAMETER_TEXTURE_ARRAY(Texture2D<uint4>, PageTable1, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
-	SHADER_PARAMETER_TEXTURE_ARRAY(Texture2D<uint>, PageTableIndirection1, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
-
-	// Layer 2
-	SHADER_PARAMETER_SRV_ARRAY(Texture2D, VirtualTexture2, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
-	SHADER_PARAMETER_TEXTURE_ARRAY(Texture2D<uint4>, PageTable2, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
-	SHADER_PARAMETER_TEXTURE_ARRAY(Texture2D<uint>, PageTableIndirection2, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
-
-	// Layer info
-	SHADER_PARAMETER_ARRAY(FUintVector4, MaterialTypes, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
-	SHADER_PARAMETER_ARRAY(FUintVector4, ValidLayerMasks, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
+	// Per binding info
+	SHADER_PARAMETER_TEXTURE_ARRAY(Texture2D<uint4>, PageTable, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
+	SHADER_PARAMETER_TEXTURE_ARRAY(Texture2D<uint>, PageTableIndirection, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
+	SHADER_PARAMETER_ARRAY(FUintVector4, PageTableUniforms, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS * 2])
+	SHADER_PARAMETER_ARRAY(FUintVector4, PageTableInfo, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
 	SHADER_PARAMETER_ARRAY(FVector4f, LWCTiles, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
 	SHADER_PARAMETER_ARRAY(FMatrix44f, WorldToUVTransforms, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
-	SHADER_PARAMETER_ARRAY(FUintVector4, Adaptive, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS * PCGVirtualTextureDIConstants::MAX_NUM_LAYERS])
+
+	// Per layer info
+	SHADER_PARAMETER_SRV_ARRAY(Texture2D, VirtualTexture0, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
+	SHADER_PARAMETER_SRV_ARRAY(Texture2D, VirtualTexture1, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
+	SHADER_PARAMETER_SRV_ARRAY(Texture2D, VirtualTexture2, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
 	SHADER_PARAMETER_ARRAY(FUintVector4, Uniforms, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS * PCGVirtualTextureDIConstants::MAX_NUM_LAYERS])
-	SHADER_PARAMETER_ARRAY(FUintVector4, PageTableUniforms, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS * 2])
+	SHADER_PARAMETER_ARRAY(FUintVector4, ValidLayerMasks, [PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS])
 
 	// Shared
 	SHADER_PARAMETER(uint32, NumVirtualTextures)
@@ -184,30 +175,31 @@ void UPCGVirtualTextureDataProvider::Reset()
 
 FPCGVirtualTextureDataProviderProxy::FPCGVirtualTextureDataProviderProxy(const TArray<TObjectPtr<const URuntimeVirtualTexture>>& InVirtualTextures)
 {
+	for (int32 BindingIndex = 0; BindingIndex < PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS; ++BindingIndex)
+	{
+		MaterialTypes[BindingIndex] = ERuntimeVirtualTextureMaterialType::Count;
+	}
+
 	NumVirtualTextures = InVirtualTextures.Num();
 	for (int32 VirtualTextureIndex = 0; VirtualTextureIndex < NumVirtualTextures; ++VirtualTextureIndex)
 	{
-		ERuntimeVirtualTextureMaterialType MaterialType = ERuntimeVirtualTextureMaterialType::Count;
-
 		if (const URuntimeVirtualTexture* VirtualTexture = InVirtualTextures[VirtualTextureIndex])
 		{
-			MaterialType = VirtualTexture->GetMaterialType();
+			const ERuntimeVirtualTextureMaterialType MaterialType = VirtualTexture->GetMaterialType();
+			MaterialTypes[VirtualTextureIndex] = MaterialType;
+			
+			PageTables[VirtualTextureIndex].Initialize(VirtualTexture);
+
 			const int32 NumVirtualTextureLayers = FMath::Min(URuntimeVirtualTexture::GetLayerCount(MaterialType), PCGVirtualTextureDIConstants::MAX_NUM_LAYERS);
 			const int32 PackedLayerBaseIndex = VirtualTextureIndex * PCGVirtualTextureDIConstants::MAX_NUM_LAYERS;
 
 			for (int32 LayerIndex = 0; LayerIndex < NumVirtualTextureLayers; ++LayerIndex)
 			{
 				const int32 PackedLayerIndex = PackedLayerBaseIndex + LayerIndex;
-
-				// Note, we always use the first layer to get the world to uv transform because every material type uses at least the first layer.
-				const bool bIncludeWorldToUVTransform = LayerIndex == 0;
-
 				Layers[PackedLayerIndex].Initialize(VirtualTexture, LayerIndex, VirtualTexture->IsLayerSRGB(LayerIndex));
-				PageTables[PackedLayerIndex].Initialize(VirtualTexture, LayerIndex, bIncludeWorldToUVTransform, bIncludeWorldToUVTransform);
 			}
 		}
 
-		MaterialTypes[VirtualTextureIndex] = MaterialType;
 	}
 }
 
@@ -248,87 +240,76 @@ void FPCGVirtualTextureDataProviderProxy::GatherDispatchData(FDispatchData const
 
 		for (int32 BindingIndex = 0; BindingIndex < PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS; ++BindingIndex)
 		{
+			const uint32 MaterialType = (uint32)MaterialTypes[BindingIndex];
+			const PCGVirtualTextureCommon::FVirtualTexturePageTable& PageTable = PageTables[BindingIndex];
+
+			if (PageTable.IsValid())
+			{
+				Parameters.PageTable[BindingIndex] = PageTable.PageTableRef;
+				Parameters.PageTableIndirection[BindingIndex] = PageTable.PageTableIndirectionRef;
+				Parameters.PageTableInfo[BindingIndex] = FUintVector4(MaterialType, PageTable.bIsAdaptive ? 1 : 0, PageTable.bSinglePhysicalSpace ? 1 : 0, 0);
+				Parameters.PageTableUniforms[BindingIndex * 2 + 0] = PageTable.PageTableUniforms[0];
+				Parameters.PageTableUniforms[BindingIndex * 2 + 1] = PageTable.PageTableUniforms[1];
+
+				const FLargeWorldRenderPosition TextureOrigin(PageTable.WorldToUVParameters[0]);
+				Parameters.LWCTiles[BindingIndex] = TextureOrigin.GetTile();
+				Parameters.WorldToUVTransforms[BindingIndex] = FMatrix44f(
+					TextureOrigin.GetOffset(),
+					FVector3f((FVector4f)PageTable.WorldToUVParameters[1]),
+					FVector3f((FVector4f)PageTable.WorldToUVParameters[2]),
+					FVector3f((FVector4f)PageTable.WorldToUVParameters[3]));
+			}
+			else
+			{
+				Parameters.PageTable[BindingIndex] = GBlackUintTexture->TextureRHI;
+				Parameters.PageTableIndirection[BindingIndex] = GBlackUintTexture->TextureRHI;
+				Parameters.PageTableInfo[BindingIndex] = FUintVector4(MaterialType, 0, 0, 0);
+				Parameters.PageTableUniforms[BindingIndex * 2 + 0] = FUintVector4::ZeroValue;
+				Parameters.PageTableUniforms[BindingIndex * 2 + 1] = FUintVector4::ZeroValue;
+				Parameters.LWCTiles[BindingIndex] = FVector3f::ZeroVector;
+				Parameters.WorldToUVTransforms[BindingIndex] = FMatrix44f::Identity;
+			}
+
 			const int32 PackedLayerBaseIndex = BindingIndex * PCGVirtualTextureDIConstants::MAX_NUM_LAYERS;
 			const PCGVirtualTextureCommon::FVirtualTextureLayer& Layer0 = Layers[PackedLayerBaseIndex + 0];
 			const PCGVirtualTextureCommon::FVirtualTextureLayer& Layer1 = Layers[PackedLayerBaseIndex + 1];
 			const PCGVirtualTextureCommon::FVirtualTextureLayer& Layer2 = Layers[PackedLayerBaseIndex + 2];
-			const PCGVirtualTextureCommon::FVirtualTexturePageTable& PageTable0 = PageTables[PackedLayerBaseIndex + 0];
-			const PCGVirtualTextureCommon::FVirtualTexturePageTable& PageTable1 = PageTables[PackedLayerBaseIndex + 1];
-			const PCGVirtualTextureCommon::FVirtualTexturePageTable& PageTable2 = PageTables[PackedLayerBaseIndex + 2];
 
-			Parameters.MaterialTypes[BindingIndex] = FUintVector4(static_cast<uint32>(MaterialTypes[BindingIndex]), 0, 0, 0);
 			Parameters.ValidLayerMasks[BindingIndex] = FUintVector4::ZeroValue;
 
-			if (Layer0.IsValid() && PageTable0.IsValid())
+			if (Layer0.IsValid())
 			{
 				Parameters.ValidLayerMasks[BindingIndex].X |= 1;
 				Parameters.VirtualTexture0[BindingIndex] = Layer0.TextureSRV;
-				Parameters.PageTable0[BindingIndex] = PageTable0.PageTableRef;
-				Parameters.PageTableIndirection0[BindingIndex] = PageTable0.PageTableIndirectionRef;
-				Parameters.Adaptive[PackedLayerBaseIndex + 0] = static_cast<FUintVector4>(PageTable0.bIsAdaptive);
 				Parameters.Uniforms[PackedLayerBaseIndex + 0] = Layer0.TextureUniforms;
-
-				// Layer 0 should always be valid, so we can use it to set the shared parameters.
-				FLargeWorldRenderPosition TextureOrigin(PageTable0.WorldToUVParameters[0]);
-				Parameters.LWCTiles[BindingIndex] = TextureOrigin.GetTile();
-
-				Parameters.WorldToUVTransforms[BindingIndex] = FMatrix44f(
-					TextureOrigin.GetOffset(),
-					FVector3f((FVector4f)PageTable0.WorldToUVParameters[1]),
-					FVector3f((FVector4f)PageTable0.WorldToUVParameters[2]),
-					FVector3f((FVector4f)PageTable0.WorldToUVParameters[3]));
-
-				Parameters.PageTableUniforms[BindingIndex * 2 + 0] = PageTable0.PageTableUniforms[0];
-				Parameters.PageTableUniforms[BindingIndex * 2 + 1] = PageTable0.PageTableUniforms[1];
 			}
 			else
 			{
 				Parameters.VirtualTexture0[BindingIndex] = GBlackTextureWithSRV->ShaderResourceViewRHI;
-				Parameters.PageTable0[BindingIndex] = GBlackUintTexture->TextureRHI;
-				Parameters.PageTableIndirection0[BindingIndex] = GBlackUintTexture->TextureRHI;
-				Parameters.Adaptive[PackedLayerBaseIndex + 0] = FUintVector4::ZeroValue;
 				Parameters.Uniforms[PackedLayerBaseIndex + 0] = FUintVector4::ZeroValue;
-
-				// If Layer 0 was invalid, default initialize the shared parameters as well.
-				Parameters.LWCTiles[BindingIndex] = FVector3f::ZeroVector;
-				Parameters.WorldToUVTransforms[BindingIndex] = FMatrix44f::Identity;
-				Parameters.PageTableUniforms[BindingIndex * 2 + 0] = FUintVector4::ZeroValue;
-				Parameters.PageTableUniforms[BindingIndex * 2 + 1] = FUintVector4::ZeroValue;
 			}
 
-			if (Layer1.IsValid() && PageTable1.IsValid())
+			if (Layer1.IsValid())
 			{
 				Parameters.ValidLayerMasks[BindingIndex].X |= 2;
 				Parameters.VirtualTexture1[BindingIndex] = Layer1.TextureSRV;
-				Parameters.PageTable1[BindingIndex] = PageTable1.PageTableRef;
-				Parameters.PageTableIndirection1[BindingIndex] = PageTable1.PageTableIndirectionRef;
-				Parameters.Adaptive[PackedLayerBaseIndex + 1] = static_cast<FUintVector4>(PageTable1.bIsAdaptive);
 				Parameters.Uniforms[PackedLayerBaseIndex + 1] = Layer1.TextureUniforms;
 			}
 			else
 			{
 				Parameters.VirtualTexture1[BindingIndex] = GBlackTextureWithSRV->ShaderResourceViewRHI;
-				Parameters.PageTable1[BindingIndex] = GBlackUintTexture->TextureRHI;
-				Parameters.PageTableIndirection1[BindingIndex] = GBlackUintTexture->TextureRHI;
-				Parameters.Adaptive[PackedLayerBaseIndex + 1] = FUintVector4::ZeroValue;
 				Parameters.Uniforms[PackedLayerBaseIndex + 1] = FUintVector4::ZeroValue;
 			}
 
-			if (Layer2.IsValid() && PageTable2.IsValid())
+			if (Layer2.IsValid())
 			{
 				Parameters.ValidLayerMasks[BindingIndex].X |= 4;
 				Parameters.VirtualTexture2[BindingIndex] = Layer2.TextureSRV;
-				Parameters.PageTable2[BindingIndex] = PageTable2.PageTableRef;
-				Parameters.PageTableIndirection2[BindingIndex] = PageTable2.PageTableIndirectionRef;
-				Parameters.Adaptive[PackedLayerBaseIndex + 2] = static_cast<FUintVector4>(PageTable2.bIsAdaptive);
 				Parameters.Uniforms[PackedLayerBaseIndex + 2] = Layer2.TextureUniforms;
 			}
 			else
 			{
 				Parameters.VirtualTexture2[BindingIndex] = GBlackTextureWithSRV->ShaderResourceViewRHI;
-				Parameters.PageTable2[BindingIndex] = GBlackUintTexture->TextureRHI;
-				Parameters.PageTableIndirection2[BindingIndex] = GBlackUintTexture->TextureRHI;
-				Parameters.Adaptive[PackedLayerBaseIndex + 2] = FUintVector4::ZeroValue;
 				Parameters.Uniforms[PackedLayerBaseIndex + 2] = FUintVector4::ZeroValue;
 			}
 		}

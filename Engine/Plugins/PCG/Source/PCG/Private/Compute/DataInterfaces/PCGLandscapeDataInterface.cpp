@@ -201,6 +201,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPCGLandscapeDataInterfaceParameters,)
 	SHADER_PARAMETER_TEXTURE(Texture2D<uint4>,	NormalVirtualTexturePageTable)
 	SHADER_PARAMETER_TEXTURE(Texture2D<uint>,	NormalVirtualTexturePageTableIndirection)
 	SHADER_PARAMETER(uint32,					NormalVirtualTextureAdaptive)
+	SHADER_PARAMETER(FUintVector2,				NormalVirtualTexturePageTableLayers)
 	SHADER_PARAMETER_SAMPLER(SamplerState,		NormalVirtualTexture0Sampler)
 	SHADER_PARAMETER_SAMPLER(SamplerState,		NormalVirtualTexture1Sampler)
 	SHADER_PARAMETER(FVector3f,					NormalVirtualTextureLWCTile)
@@ -622,20 +623,20 @@ void FPCGLandscapeDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder
 	if (TStrongObjectPtr<const URuntimeVirtualTexture> BaseColorVT = BaseColorVirtualTexture.Pin())
 	{
 		BaseColorVirtualLayer.Initialize(BaseColorVT.Get(), /*PageTableIndex=*/0, bBaseColorSRGB);
-		BaseColorVirtualPage.Initialize(BaseColorVT.Get(), /*PageTableIndex=*/0, /*bIncludeWorldToUV=*/true, /*bIncludeHeightUnpack=*/false);
+		BaseColorVirtualPage.Initialize(BaseColorVT.Get());
 	}
 
 	if (TStrongObjectPtr<const URuntimeVirtualTexture> HeightVT = HeightVirtualTexture.Pin())
 	{
 		HeightVirtualLayer.Initialize(HeightVT.Get(), /*PageTableIndex=*/0, /*bSRGB=*/false);
-		HeightVirtualPage.Initialize(HeightVT.Get(), /*PageTableIndex=*/0, /*bIncludeWorldToUV=*/true, /*bIncludeHeightUnpack=*/true);
+		HeightVirtualPage.Initialize(HeightVT.Get());
 	}
 
 	if (TStrongObjectPtr<const URuntimeVirtualTexture> NormalVT = NormalVirtualTexture.Pin())
 	{
 		const URuntimeVirtualTexture* NormalVTPtr = NormalVT.Get();
 
-		NormalVirtualPage.Initialize(NormalVTPtr, /*PageTableIndex=*/0, /*bIncludeWorldToUV=*/true, /*bIncludeHeightUnpack=*/false);
+		NormalVirtualPage.Initialize(NormalVTPtr);
 
 		switch (NormalVirtualTextureMode)
 		{
@@ -643,23 +644,27 @@ void FPCGLandscapeDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder
 			NormalVirtualLayer0.Initialize(NormalVTPtr, /*PageTableIndex=*/0, /*bSRGB=*/false);
 			NormalVirtualLayer1.Initialize(NormalVTPtr, /*PageTableIndex=*/1, /*bSRGB=*/false);
 			NormalUnpackMode = PCGVirtualTextureCommon::ENormalUnpackType::B5G6R5;
+			NormalPageTableLayers = NormalVirtualPage.bSinglePhysicalSpace ? FUintVector2(0, 0) : FUintVector2(0, 1);
 			break;
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular:
 			NormalVirtualLayer0.Initialize(NormalVTPtr, /*PageTableIndex=*/0, /*bSRGB=*/false);
 			NormalVirtualLayer1.Initialize(NormalVTPtr, /*PageTableIndex=*/1, /*bSRGB=*/false);
 			NormalUnpackMode = PCGVirtualTextureCommon::ENormalUnpackType::BC3BC3;
+			NormalPageTableLayers = NormalVirtualPage.bSinglePhysicalSpace ? FUintVector2(0, 0) : FUintVector2(0, 1);
 			break;
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_YCoCg:
 		case ERuntimeVirtualTextureMaterialType::BaseColor_Normal_Specular_Mask_YCoCg:
 			NormalVirtualLayer0.Initialize(NormalVTPtr, /*PageTableIndex=*/1, /*bSRGB=*/false);
 			NormalVirtualLayer1.Initialize(NormalVTPtr, /*PageTableIndex=*/2, /*bSRGB=*/false);
 			NormalUnpackMode = PCGVirtualTextureCommon::ENormalUnpackType::BC5BC1;
+			NormalPageTableLayers = NormalVirtualPage.bSinglePhysicalSpace ? FUintVector2(0, 0) : FUintVector2(1, 2);
 			break;
 		default:
 			NormalVirtualPage.Reset();
 			NormalVirtualLayer0.Reset();
 			NormalVirtualLayer1.Reset();
 			NormalUnpackMode = PCGVirtualTextureCommon::ENormalUnpackType::None;
+			NormalPageTableLayers = FUintVector2(0, 0);
 			break;
 		}
 	}
@@ -801,7 +806,7 @@ bool FPCGLandscapeDataProviderProxy::SetNormalVirtualTextureParameters(FParamete
 	OutShaderParameters.NormalVirtualTexturePackedUniform1 = NormalVirtualPage.PageTableUniforms[1];
 	OutShaderParameters.NormalVirtualTextureUniforms0 = NormalVirtualLayer0.TextureUniforms;
 	OutShaderParameters.NormalVirtualTextureUniforms1 = NormalVirtualLayer1.TextureUniforms;
-
+	OutShaderParameters.NormalVirtualTexturePageTableLayers = NormalPageTableLayers;
 	return true;
 }
 
@@ -870,6 +875,7 @@ void FPCGLandscapeDataProviderProxy::SetNormalVirtualTextureParameters_Default(F
 	OutShaderParameters.NormalVirtualTexturePageTable = GBlackUintTexture->TextureRHI;
 	OutShaderParameters.NormalVirtualTexturePageTableIndirection = GBlackUintTexture->TextureRHI;
 	OutShaderParameters.NormalVirtualTextureAdaptive = 0;
+	OutShaderParameters.NormalVirtualTexturePageTableLayers = FUintVector2(0, 0);
 	OutShaderParameters.NormalVirtualTextureLWCTile = FVector3f::ZeroVector;
 	OutShaderParameters.NormalVirtualTextureWorldToUVTransform = FMatrix44f::Identity;
 	OutShaderParameters.NormalVirtualTextureEnabled = 0;
