@@ -61,9 +61,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshAddMetadata::Hash() const
+	uint32 ASTOpMeshAddMetadata::Hash() const
 	{
-		uint64 Result = std::hash<ASTOp*>()(Source.child().get());
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+
 		return Result;
 	}
 

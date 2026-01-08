@@ -61,13 +61,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMaterialBreak::Hash() const
+	uint32 ASTOpMaterialBreak::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(uint64(Type));
-		hash_combine(res, GetTypeHash(ParameterKey));
-		hash_combine(res, Material.child().get());
+		uint32 Result = GetTypeHash(GetOpType());
+	
+		Result = HashCombineFast(Result, GetTypeHash(ParameterKey));
+		Result = HashCombineFast(Result, GetTypeHash(Material));
 		
-		return res;
+		return Result;
 	}
 
 

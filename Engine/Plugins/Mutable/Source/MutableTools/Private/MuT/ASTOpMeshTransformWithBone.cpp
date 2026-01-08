@@ -17,15 +17,16 @@ UE::Mutable::Private::ASTOpMeshTransformWithBone::~ASTOpMeshTransformWithBone()
 	ASTOp::RemoveChildren();
 }
 
-uint64 UE::Mutable::Private::ASTOpMeshTransformWithBone::Hash() const
+uint32 UE::Mutable::Private::ASTOpMeshTransformWithBone::Hash() const
 {
-	uint64 res = std::hash<EOpType>()(GetOpType());
-	hash_combine(res, SourceMesh.child());
-	hash_combine(res, Matrix.child());
-	hash_combine(res, BoneName.Id);
-	hash_combine(res, ThresholdFactor);
+	uint32 Result = GetTypeHash(GetOpType());
+	
+	Result = HashCombineFast(Result, GetTypeHash(SourceMesh));
+	Result = HashCombineFast(Result, GetTypeHash(Matrix));
+	Result = HashCombineFast(Result, GetTypeHash(BoneName));
+	Result = HashCombineFast(Result, GetTypeHash(ThresholdFactor));
 
-	return res;
+	return Result;
 }
 
 bool UE::Mutable::Private::ASTOpMeshTransformWithBone::IsEqual(const ASTOp& OtherUntyped) const

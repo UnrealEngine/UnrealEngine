@@ -47,11 +47,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpLayoutRemoveBlocks::Hash() const
+	uint32 ASTOpLayoutRemoveBlocks::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Source.child().get());
-		hash_combine(res, ReferenceLayout.child().get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		Result = HashCombineFast(Result, GetTypeHash(ReferenceLayout));
+
+		return Result;
 	}
 
 

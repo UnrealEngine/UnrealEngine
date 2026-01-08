@@ -54,13 +54,16 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint64 ASTOpMeshMaskClipUVMask::Hash() const
+	uint32 ASTOpMeshMaskClipUVMask::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Source.child().get());
-		hash_combine(res, UVSource.child());
-		hash_combine(res, MaskImage.child());
-		hash_combine(res, MaskLayout.child());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		Result = HashCombineFast(Result, GetTypeHash(UVSource));
+		Result = HashCombineFast(Result, GetTypeHash(MaskImage));
+		Result = HashCombineFast(Result, GetTypeHash(MaskLayout));
+
+		return Result;
 	}
 
 

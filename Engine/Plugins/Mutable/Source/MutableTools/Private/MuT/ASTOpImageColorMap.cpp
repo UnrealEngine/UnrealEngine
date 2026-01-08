@@ -52,13 +52,15 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageColorMap::Hash() const
+	uint32 ASTOpImageColorMap::Hash() const
 	{
-		uint64 Res = std::hash<EOpType>()(GetOpType());
-		hash_combine(Res, Base.child().get());
-		hash_combine(Res, Mask.child().get());
-		hash_combine(Res, Map.child().get());
-		return Res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Base));
+		Result = HashCombineFast(Result, GetTypeHash(Mask));
+		Result = HashCombineFast(Result, GetTypeHash(Map));
+
+		return Result;
 	}
 
 

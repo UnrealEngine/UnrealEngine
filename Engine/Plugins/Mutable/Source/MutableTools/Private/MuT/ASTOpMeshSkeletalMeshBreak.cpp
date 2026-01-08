@@ -61,16 +61,16 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshSkeletalMeshBreak::Hash() const
+	uint32 ASTOpMeshSkeletalMeshBreak::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(uint64(Type));
+		uint32 Result = GetTypeHash(GetOpType());
 
-		hash_combine(res, SkeletalMeshParameter.child().get());
-		hash_combine(res, LODIndex);
-		hash_combine(res, SectionIndex);
-		hash_combine(res, MeshID);
+		Result = HashCombineFast(Result, GetTypeHash(SkeletalMeshParameter));
+		Result = HashCombineFast(Result, GetTypeHash(LODIndex));
+		Result = HashCombineFast(Result, GetTypeHash(SectionIndex));
+		Result = HashCombineFast(Result, GetTypeHash(MeshID));
 
-		return res;
+		return Result;
 	}
 
 

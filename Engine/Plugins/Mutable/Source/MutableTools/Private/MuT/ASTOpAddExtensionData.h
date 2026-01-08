@@ -32,7 +32,7 @@ public:
 	~ASTOpAddExtensionData();
 
 	EOpType GetOpType() const override { return EOpType::IN_ADDEXTENSIONDATA; }
-	uint64 Hash() const override;
+	uint32 Hash() const override;
 	void ForEachChild(const TFunctionRef<void(ASTChild&)> F) override;
 	bool IsEqual(const ASTOp& OtherUntyped) const override;
 	Ptr<ASTOp> Clone(MapChildFuncRef MapChild) const override;

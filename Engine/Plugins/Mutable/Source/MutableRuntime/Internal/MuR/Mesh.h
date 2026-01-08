@@ -166,6 +166,11 @@ namespace UE::Mutable::Private
 		ReshapeMaskWeight = 1,
 		ReshapeClusterId = 2
 	};
+	
+	inline uint32 GetTypeHash(const EVertexColorUsage& Usage)
+	{
+		return GetTypeHash(static_cast<uint32>(Usage));
+	}
 
 	enum class EMeshCopyFlags : uint32
 	{

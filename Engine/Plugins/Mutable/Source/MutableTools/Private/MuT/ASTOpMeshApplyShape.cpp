@@ -50,15 +50,17 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshApplyShape::Hash() const
+	uint32 ASTOpMeshApplyShape::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(Mesh.child().get());
-		hash_combine(Result, Shape.child().get());
-		hash_combine(Result, bool(bRecomputeNormals));
-		hash_combine(Result, bool(bReshapeSkeleton));
-		hash_combine(Result, bool(bReshapePhysicsVolumes));
-		hash_combine(Result, bool(bReshapeVertices));
-		hash_combine(Result, bool(bApplyLaplacian));
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Mesh));
+		Result = HashCombineFast(Result, GetTypeHash(Shape));
+		Result = HashCombineFast(Result, GetTypeHash(bRecomputeNormals));
+		Result = HashCombineFast(Result, GetTypeHash(bReshapeSkeleton));
+		Result = HashCombineFast(Result, GetTypeHash(bReshapePhysicsVolumes));
+		Result = HashCombineFast(Result, GetTypeHash(bReshapeVertices));
+		Result = HashCombineFast(Result, GetTypeHash(bApplyLaplacian));
 
 		return Result;
 	}

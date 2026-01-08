@@ -11,14 +11,15 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpExternal::Hash() const
+	uint32 ASTOpExternal::Hash() const
 	{
-		uint64 Result = GetTypeHash(OperationInstancedStruct);
+		uint32 Result = GetTypeHash(OperationInstancedStruct);
 		
 		for (const ASTChild& Input : Inputs)
 		{
-			hash_combine(Result, Input.child().get());
+			Result = HashCombineFast(Result, GetTypeHash(Input));
 		}
+		
 		return Result;
 	}
 

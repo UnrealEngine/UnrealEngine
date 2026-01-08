@@ -70,8 +70,13 @@ namespace UE::Mutable::Private
 
         /** Utility enumeration value, not really a parameter type. */
         Count
-
     };
+	
+	
+	inline uint32 GetTypeHash(const EParameterType& Type)
+	{
+		return static_cast<uint32>(Type);
+	}
 
 
     /** Types of 3D projectors. */

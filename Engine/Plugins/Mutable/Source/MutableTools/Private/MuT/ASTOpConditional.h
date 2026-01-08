@@ -39,7 +39,7 @@ struct FProgram;
 		virtual EOpType GetOpType() const override { return type; }
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
-		virtual uint64 Hash() const override;
+		virtual uint32 Hash() const override;
 		virtual void Assert() override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)> f) override;
 		virtual void Link(FProgram& program, FLinkerOptions* Options) override;

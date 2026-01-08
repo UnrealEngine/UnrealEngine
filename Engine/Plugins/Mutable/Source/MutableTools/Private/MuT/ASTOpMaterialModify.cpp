@@ -77,24 +77,25 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMaterialModify::Hash() const
+	uint32 ASTOpMaterialModify::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(uint64(GetOpType()));
-		hash_combine(res, Material.child().get());
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Material));
 
 		for (const TPair<FParameterKey, ASTChild>& Parameter : ParametersToModify)
 		{
-			hash_combine(res, GetTypeHash(Parameter.Key));
-			hash_combine(res, Parameter.Value.child().get());
+			Result = HashCombineFast(Result, GetTypeHash(Parameter.Key));
+			Result = HashCombineFast(Result, GetTypeHash(Parameter.Value));
 		}
 
 		for (const TPair<FParameterKey, int32>& Parameter : ImagePropertyIndexMap)
 		{
-			hash_combine(res, GetTypeHash(Parameter.Key));
-			hash_combine(res, GetTypeHash(Parameter.Value));
+			Result = HashCombineFast(Result, GetTypeHash(Parameter.Key));
+			Result = HashCombineFast(Result, GetTypeHash(Parameter.Value));
 		}
 
-		return res;
+		return Result;
 	}
 
 

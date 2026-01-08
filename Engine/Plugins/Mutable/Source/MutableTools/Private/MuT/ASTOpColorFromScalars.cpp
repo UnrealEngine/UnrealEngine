@@ -57,13 +57,16 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpColorFromScalars::Hash() const
+	uint32 ASTOpColorFromScalars::Hash() const
 	{
-		uint64 res = std::hash<void*>()(V[0].child().get());
-		hash_combine(res, std::hash<void*>()(V[1].child().get()));
-		hash_combine(res, std::hash<void*>()(V[2].child().get()));
-		hash_combine(res, std::hash<void*>()(V[3].child().get()));
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(V[0]));
+		Result = HashCombineFast(Result, GetTypeHash(V[1]));
+		Result = HashCombineFast(Result, GetTypeHash(V[2]));
+		Result = HashCombineFast(Result, GetTypeHash(V[3]));
+
+		return Result;
 	}
 
 

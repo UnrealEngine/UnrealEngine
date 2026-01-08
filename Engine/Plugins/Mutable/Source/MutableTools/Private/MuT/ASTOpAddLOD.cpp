@@ -37,14 +37,16 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpAddLOD::Hash() const
+	uint32 ASTOpAddLOD::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(uint64(EOpType::IN_ADDLOD));
-		for (auto& c : lods)
+		uint32 Result = GetTypeHash(GetOpType());
+
+		for (auto& Child : lods)
 		{
-			hash_combine(res, c.child().get());
+			Result = HashCombineFast(Result, GetTypeHash(Child));
 		}
-		return res;
+		
+		return Result;
 	}
 
 

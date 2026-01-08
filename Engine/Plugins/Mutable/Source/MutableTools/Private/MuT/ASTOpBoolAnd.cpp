@@ -37,10 +37,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpBoolAnd::Hash() const
+	uint32 ASTOpBoolAnd::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(A.child().get());
-		hash_combine(Result, B.child().get());
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(A));
+		Result = HashCombineFast(Result, GetTypeHash(B));
+		
 		return Result;
 	}
 

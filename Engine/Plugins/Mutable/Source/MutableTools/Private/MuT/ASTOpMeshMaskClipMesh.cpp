@@ -48,11 +48,14 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint64 ASTOpMeshMaskClipMesh::Hash() const
+	uint32 ASTOpMeshMaskClipMesh::Hash() const
 	{
-		uint64 res = std::hash<void*>()(source.child().get());
-		hash_combine(res, clip.child());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(source));
+		Result = HashCombineFast(Result, GetTypeHash(clip));
+		
+		return Result;
 	}
 
 

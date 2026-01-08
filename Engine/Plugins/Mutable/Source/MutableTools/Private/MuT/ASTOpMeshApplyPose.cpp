@@ -37,10 +37,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshApplyPose::Hash() const
+	uint32 ASTOpMeshApplyPose::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(Base.child().get());
-		hash_combine(Result, Pose.child().get());
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Base));
+		Result = HashCombineFast(Result, GetTypeHash(Pose));
+		
 		return Result;
 	}
 

@@ -39,11 +39,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshApplyLayout::Hash() const
+	uint32 ASTOpMeshApplyLayout::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(Mesh.child().get());
-		hash_combine(Result, Layout.child().get());
-		hash_combine(Result, Channel);
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Mesh));
+		Result = HashCombineFast(Result, GetTypeHash(Layout));
+		Result = HashCombineFast(Result, GetTypeHash(Channel));
+		
 		return Result;
 	}
 

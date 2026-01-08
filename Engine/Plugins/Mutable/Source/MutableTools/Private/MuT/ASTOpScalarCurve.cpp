@@ -31,11 +31,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpScalarCurve::Hash() const
+	uint32 ASTOpScalarCurve::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(size_t(EOpType::SC_CURVE));
-		hash_combine(res, Curve.Keys.Num());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Curve));
+		
+		return Result;
 	}
 
 

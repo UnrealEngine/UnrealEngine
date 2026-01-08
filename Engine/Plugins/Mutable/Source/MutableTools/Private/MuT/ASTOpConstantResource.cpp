@@ -65,11 +65,13 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint64 ASTOpConstantResource::Hash() const
+	uint32 ASTOpConstantResource::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(uint64(Type));
-		hash_combine(res, ValueHash);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(ValueHash));
+
+		return Result;
 	}
 
 
@@ -679,7 +681,7 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint64 ASTOpConstantResource::GetValueHash() const
+	uint32 ASTOpConstantResource::GetValueHash() const
 	{
 		return ValueHash;
 	}

@@ -39,12 +39,15 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpColorSampleImage::Hash() const
+	uint32 ASTOpColorSampleImage::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(Image.child().get());
-		hash_combine(Result, X.child().get());
-		hash_combine(Result, Y.child().get());
-		hash_combine(Result, Filter);
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Image));
+		Result = HashCombineFast(Result, GetTypeHash(X));
+		Result = HashCombineFast(Result, GetTypeHash(Y));
+		Result = HashCombineFast(Result, GetTypeHash(Filter));
+
 		return Result;
 	}
 

@@ -33,11 +33,12 @@ namespace UE::Mutable::Private
 	}
 
 		
-	uint64 ASTOpAddSkeletalMesh::Hash() const
+	uint32 ASTOpAddSkeletalMesh::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(Instance.child().get());
+		uint32 Result = GetTypeHash(GetOpType());
 		
-		hash_combine(Result, SkeletalMesh.child().get());
+		Result = HashCombineFast(Result, GetTypeHash(Instance));
+		Result = HashCombineFast(Result, GetTypeHash(SkeletalMesh));
 		
 		return Result;
 	}

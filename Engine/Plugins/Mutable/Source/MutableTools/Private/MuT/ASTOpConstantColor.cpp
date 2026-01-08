@@ -35,13 +35,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpConstantColor::Hash() const
+	uint32 ASTOpConstantColor::Hash() const
 	{
-		uint64 Result = std::hash<uint64>()(uint64(GetOpType()));
-		hash_combine(Result, Value[0]);
-		hash_combine(Result, Value[1]);
-		hash_combine(Result, Value[2]);
-		hash_combine(Result, Value[3]);
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Value));
+		
 		return Result;
 	}
 

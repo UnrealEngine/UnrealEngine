@@ -38,7 +38,7 @@ struct FProgram;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
-		virtual uint64 Hash() const override;
+		virtual uint32 Hash() const override;
 		virtual void Assert() override;
 		virtual void Link(FProgram& Program, FLinkerOptions* Options) override;
 		virtual Ptr<ASTOp> OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const override;

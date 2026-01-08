@@ -28,7 +28,7 @@ namespace UE::Mutable::Private
 
 		// ASTOp interface
 		virtual EOpType GetOpType() const override { return EOpType::ME_OPTIMIZESKINNING; }
-		virtual uint64 Hash() const override;
+		virtual uint32 Hash() const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		virtual bool IsEqual(const ASTOp&) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef) const override;

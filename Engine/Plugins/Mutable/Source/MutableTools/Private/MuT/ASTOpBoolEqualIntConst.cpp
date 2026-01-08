@@ -51,11 +51,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpBoolEqualIntConst::Hash() const
+	uint32 ASTOpBoolEqualIntConst::Hash() const
 	{
-		uint64 Res = std::hash<ASTOp*>()(Value.child().get());
-		hash_combine(Res, Constant);
-		return Res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Value));
+		Result = HashCombineFast(Result, GetTypeHash(Constant));
+
+		return Result;
 	}
 
 

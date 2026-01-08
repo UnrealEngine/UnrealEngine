@@ -58,17 +58,20 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpColorSwizzle::Hash() const
+	uint32 ASTOpColorSwizzle::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Sources[0].child().get());
-		hash_combine(res, std::hash<void*>()(Sources[1].child().get()));
-		hash_combine(res, std::hash<void*>()(Sources[2].child().get()));
-		hash_combine(res, std::hash<void*>()(Sources[3].child().get()));
-		hash_combine(res, std::hash<uint8>()(SourceChannels[0]));
-		hash_combine(res, std::hash<uint8>()(SourceChannels[1]));
-		hash_combine(res, std::hash<uint8>()(SourceChannels[2]));
-		hash_combine(res, std::hash<uint8>()(SourceChannels[3]));
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Sources[0]));
+		Result = HashCombineFast(Result, GetTypeHash(Sources[1]));
+		Result = HashCombineFast(Result, GetTypeHash(Sources[2]));
+		Result = HashCombineFast(Result, GetTypeHash(Sources[3]));
+		Result = HashCombineFast(Result, GetTypeHash(SourceChannels[0]));
+		Result = HashCombineFast(Result, GetTypeHash(SourceChannels[1]));
+		Result = HashCombineFast(Result, GetTypeHash(SourceChannels[2]));
+		Result = HashCombineFast(Result, GetTypeHash(SourceChannels[3]));
+
+		return Result;
 	}
 
 

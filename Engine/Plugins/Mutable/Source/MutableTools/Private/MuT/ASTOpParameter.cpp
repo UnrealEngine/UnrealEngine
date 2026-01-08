@@ -73,13 +73,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpParameter::Hash() const
+	uint32 ASTOpParameter::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(uint64(Type));
-		hash_combine(res, Parameter.Type);
-		hash_combine(res, Parameter.Name.Len());
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Parameter.Type));
+		Result = HashCombineFast(Result, GetTypeHash(Parameter.Name.Len()));
 
-		return res;
+		return Result;
 	}
 
 

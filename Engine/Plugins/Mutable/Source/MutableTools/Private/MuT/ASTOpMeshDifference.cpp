@@ -66,11 +66,14 @@ namespace UE::Mutable::Private
 
 
 	//---------------------------------------------------------------------------------------------
-	uint64 ASTOpMeshDifference::Hash() const
+	uint32 ASTOpMeshDifference::Hash() const
 	{
-		uint64 res = std::hash<ASTOp*>()(Base.child().get());
-		hash_combine(res, Target.child().get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Base));
+		Result = HashCombineFast(Result, GetTypeHash(Target));
+		
+		return Result;
 	}
 
 

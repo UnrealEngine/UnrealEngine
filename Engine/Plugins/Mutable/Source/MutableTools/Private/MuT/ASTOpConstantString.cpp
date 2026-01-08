@@ -20,10 +20,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpConstantString::Hash() const
+	uint32 ASTOpConstantString::Hash() const
 	{
-		uint64 res = std::hash<int32>()(value.Len());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(value));
+
+		return Result;
 	}
 
 

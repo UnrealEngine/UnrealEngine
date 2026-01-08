@@ -403,8 +403,14 @@ namespace UE::Mutable::Private
 
         //!
         COUNT
-
     };
+	
+	
+	inline uint32 GetTypeHash(const EOpType& OpType)
+	{
+		return static_cast<uint32>(OpType);
+	}
+
 
 	enum class EMeshBindShapeFlags : uint32
 	{

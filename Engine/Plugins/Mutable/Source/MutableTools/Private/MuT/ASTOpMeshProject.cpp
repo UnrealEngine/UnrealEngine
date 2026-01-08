@@ -39,10 +39,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshProject::Hash() const
+	uint32 ASTOpMeshProject::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(Mesh.child().get());
-		hash_combine(Result, Projector.child().get());
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Mesh));
+		Result = HashCombineFast(Result, GetTypeHash(Projector));
+		
 		return Result;
 	}
 

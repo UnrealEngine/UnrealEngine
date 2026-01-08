@@ -51,13 +51,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageFromMaterialParameter::Hash() const
+	uint32 ASTOpImageFromMaterialParameter::Hash() const
 	{
-		uint64 res = std::hash<EOpType>()(GetOpType());
-		hash_combine(res, GetTypeHash(ParameterName));
-		hash_combine(res, GetTypeHash(MaterialParameter.Name));
+		uint32 Result = GetTypeHash(GetOpType());
 		
-		return res;
+		Result = HashCombineFast(Result, GetTypeHash(ParameterName));
+		Result = HashCombineFast(Result, GetTypeHash(MaterialParameter.Name));
+		
+		return Result;
 	}
 
 

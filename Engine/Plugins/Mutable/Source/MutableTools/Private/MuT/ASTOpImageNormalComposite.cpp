@@ -45,12 +45,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageNormalComposite::Hash() const
+	uint32 ASTOpImageNormalComposite::Hash() const
 	{
-		uint64 Res = std::hash<void*>()(Base.child().get());
-		hash_combine(Res, Normal.child().get());
+		uint32 Result = GetTypeHash(GetOpType());
 
-		return Res;
+		Result = HashCombineFast(Result, GetTypeHash(Base));
+		Result = HashCombineFast(Result, GetTypeHash(Normal));
+
+		return Result;
 	}
 
 

@@ -58,15 +58,17 @@ bool ASTOpImageCompose::IsEqual(const ASTOp& otherUntyped) const
 
 
 //-------------------------------------------------------------------------------------------------
-uint64 ASTOpImageCompose::Hash() const
+uint32 ASTOpImageCompose::Hash() const
 {
-	uint64 res = std::hash<EOpType>()(EOpType::IM_COMPOSE);
-    hash_combine( res, Layout.child().get() );
-	hash_combine(res, Base.child().get());
-	hash_combine(res, BlockImage.child().get());
-	hash_combine(res, Mask.child().get());
-	hash_combine(res, BlockId);
-	return res;
+	uint32 Result = GetTypeHash(GetOpType());
+	
+    Result = HashCombineFast(Result, GetTypeHash(Layout));
+	Result = HashCombineFast(Result, GetTypeHash(Base));
+	Result = HashCombineFast(Result, GetTypeHash(BlockImage));
+	Result = HashCombineFast(Result, GetTypeHash(Mask));
+	Result = HashCombineFast(Result, BlockId);
+	
+	return Result;
 }
 
 

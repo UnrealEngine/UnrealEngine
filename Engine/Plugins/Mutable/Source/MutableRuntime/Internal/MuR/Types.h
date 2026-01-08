@@ -7,6 +7,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Curves/RichCurve.h"
 
 #include "Types.generated.h"
 
@@ -36,38 +37,15 @@ namespace UE::Mutable::Private
 {
 	class FOutputArchive;
 	class FInputArchive;
+
 	
 	enum class EMemoryInitPolicy
 	{
 		Uninitialized,
 		Zeroed,
 	};
-}
-
-
-//
-template<typename T>
-inline uint32 GetTypeHash(const TArray<T>& Key)
-{
-	uint32 Hash = 0;
-	for (const T& e : Key)
-	{
-		Hash = HashCombine(Hash, GetTypeHash(e));
-	}
-	return Hash;
-}
-
-
-//
-template<typename K, typename V>
-inline bool operator==(const TMap<K,V>& A, const TMap<K,V>& B )
-{	
-	return A.OrderIndependentCompareEqual(B);
-}
-
-
-namespace UE::Mutable::Private
-{
+	
+	
 	inline uint32 GetTypeHash(const FInstancedStruct& InstancedStruct)
 	{
 		if (!InstancedStruct.IsValid())
@@ -79,5 +57,56 @@ namespace UE::Mutable::Private
 		const uint32 ValueHash = ScriptedStruct->GetStructTypeHash(InstancedStruct.GetMemory());
 
 		return HashCombine(ValueHash, PointerHash(ScriptedStruct));
+	}
+	
+	
+	inline uint32 GetTypeHash(const float& Key)
+	{
+		return static_cast<uint32>(Key);
+	}
+	
+	
+	inline uint32 GetTypeHash(const FRichCurveKey& Key)
+	{
+		uint32 Result = 0;
+		
+		Result = HashCombineFast(Result, GetTypeHash(Key.InterpMode));
+		Result = HashCombineFast(Result, GetTypeHash(Key.TangentMode));
+		Result = HashCombineFast(Result, GetTypeHash(Key.TangentWeightMode));
+		Result = HashCombineFast(Result, GetTypeHash(Key.Time));
+		Result = HashCombineFast(Result, GetTypeHash(Key.Value));
+		Result = HashCombineFast(Result, GetTypeHash(Key.ArriveTangent));
+		Result = HashCombineFast(Result, GetTypeHash(Key.ArriveTangentWeight));
+		Result = HashCombineFast(Result, GetTypeHash(Key.LeaveTangent));
+		Result = HashCombineFast(Result, GetTypeHash(Key.LeaveTangentWeight));
+		 	
+		return Result;
+	}
+	
+	
+	template<typename T>
+	uint32 GetTypeHash(const TArray<T>& Key)
+	{
+		uint32 Hash = 0;
+		
+		for (const T& Element : Key)
+		{
+			Hash = HashCombine(Hash, GetTypeHash(Element));
+		}
+		
+		return Hash;
+	}
+
+
+	template<typename K, typename V>
+	bool operator==(const TMap<K,V>& A, const TMap<K,V>& B )
+	{	
+		return A.OrderIndependentCompareEqual(B);
+	}
+	
+	
+	inline uint32 GetTypeHash(const FRichCurve& Curve)
+	{
+		return GetTypeHash(Curve.Keys);
 	}
 }

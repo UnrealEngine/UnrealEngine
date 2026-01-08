@@ -32,7 +32,7 @@ namespace UE::Mutable::Private
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		virtual bool IsEqual(const ASTOp& OtherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef MapChild) const override;
-		virtual uint64 Hash() const override;
+		virtual uint32 Hash() const override;
 		virtual void Link(FProgram& Program, FLinkerOptions* Options) override;
 	};
 }

@@ -57,22 +57,24 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint64 ASTOpImageTransform::Hash() const
+	uint32 ASTOpImageTransform::Hash() const
 	{
-		uint64 Res = std::hash<EOpType>()(EOpType::IM_TRANSFORM);
-		hash_combine(Res, Base.child().get());
-		hash_combine(Res, OffsetX.child().get());
-		hash_combine(Res, OffsetY.child().get());
-		hash_combine(Res, ScaleX.child().get());
-		hash_combine(Res, ScaleY.child().get());
-		hash_combine(Res, Rotation.child().get());
-		hash_combine(Res, std::hash<uint32>()(static_cast<uint32>(AddressMode)));
-		hash_combine(Res, SizeX);
-		hash_combine(Res, SizeY);
-		hash_combine(Res, SourceSizeX);
-		hash_combine(Res, SourceSizeY);
-		hash_combine(Res, bKeepAspectRatio);
-		return Res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Base));
+		Result = HashCombineFast(Result, GetTypeHash(OffsetX));
+		Result = HashCombineFast(Result, GetTypeHash(OffsetY));
+		Result = HashCombineFast(Result, GetTypeHash(ScaleX));
+		Result = HashCombineFast(Result, GetTypeHash(ScaleY));
+		Result = HashCombineFast(Result, GetTypeHash(Rotation));
+		Result = HashCombineFast(Result, GetTypeHash(AddressMode));
+		Result = HashCombineFast(Result, GetTypeHash(SizeX));
+		Result = HashCombineFast(Result, GetTypeHash(SizeY));
+		Result = HashCombineFast(Result, GetTypeHash(SourceSizeX));
+		Result = HashCombineFast(Result, GetTypeHash(SourceSizeY));
+		Result = HashCombineFast(Result, GetTypeHash(bKeepAspectRatio));
+			
+		return Result;
 	}
 
 

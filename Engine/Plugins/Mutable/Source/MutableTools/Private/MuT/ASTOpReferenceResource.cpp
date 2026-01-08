@@ -42,11 +42,13 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint64 ASTOpReferenceResource::Hash() const
+	uint32 ASTOpReferenceResource::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(uint64(Type));
-		hash_combine(res, ID);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(ID));
+		
+		return Result;
 	}
 
 

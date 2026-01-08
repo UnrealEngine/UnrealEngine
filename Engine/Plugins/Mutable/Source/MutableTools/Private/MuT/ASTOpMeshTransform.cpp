@@ -36,11 +36,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshTransform::Hash() const
+	uint32 ASTOpMeshTransform::Hash() const
 	{
-		uint64 res = std::hash<EOpType>()(EOpType::ME_TRANSFORM);
-		hash_combine(res, source.child().get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(source));
+		Result = HashCombineFast(Result, matrix.ComputeHash());
+
+		return Result;
 	}
 
 

@@ -47,15 +47,15 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageCrop::Hash() const
+	uint32 ASTOpImageCrop::Hash() const
 	{
-		uint64 res = std::hash<EOpType>()(GetOpType());
-		hash_combine(res, Source.child().get());
-		hash_combine(res, Min[0]);
-		hash_combine(res, Min[1]);
-		hash_combine(res, Size[0]);
-		hash_combine(res, Size[1]);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		Result = HashCombineFast(Result, GetTypeHash(Min));
+		Result = HashCombineFast(Result, GetTypeHash(Size));
+
+		return Result;
 	}
 
 

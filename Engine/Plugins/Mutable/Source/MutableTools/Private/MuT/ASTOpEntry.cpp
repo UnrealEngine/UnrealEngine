@@ -38,9 +38,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpEntry::Hash() const
+	uint32 ASTOpEntry::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(A.child().get());
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(A));
+		
 		return Result;
 	}
 

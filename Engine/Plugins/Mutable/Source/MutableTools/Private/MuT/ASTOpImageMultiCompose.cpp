@@ -57,14 +57,16 @@ bool ASTOpImageMultiCompose::IsEqual(const ASTOp& OtherUntyped) const
 }
 
 
-uint64 ASTOpImageMultiCompose::Hash() const
+uint32 ASTOpImageMultiCompose::Hash() const
 {
-	uint64 Res = std::hash<EOpType>()(EOpType::IM_MULTICOMPOSE);
-    hash_combine(Res, Layout.child().get());
-	hash_combine(Res, Base.child().get());
-	hash_combine(Res, SourceLayout.child().get());
-	hash_combine(Res, SourceImage.child().get());
-	return Res;
+	uint32 Result = GetTypeHash(GetOpType());
+	
+	Result = HashCombineFast(Result, GetTypeHash(Layout));
+	Result = HashCombineFast(Result, GetTypeHash(Base));
+	Result = HashCombineFast(Result, GetTypeHash(SourceLayout));
+	Result = HashCombineFast(Result, GetTypeHash(SourceImage));
+
+	return Result;
 }
 
 

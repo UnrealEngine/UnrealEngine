@@ -47,7 +47,7 @@ namespace UE::Mutable::Private
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
-		virtual uint64 Hash() const override;
+		virtual uint32 Hash() const override;
 		virtual void Link(FProgram& program, FLinkerOptions*) override;
 		virtual FImageDesc GetImageDesc(bool, class FGetImageDescContext*) const override;
 		virtual void GetBlockLayoutSize(uint64 BlockId, int32* pBlockX, int32* pBlockY, FBlockLayoutSizeCache* cache) override;

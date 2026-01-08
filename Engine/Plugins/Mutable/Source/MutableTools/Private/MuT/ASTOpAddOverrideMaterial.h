@@ -26,7 +26,7 @@ namespace UE::Mutable::Private
 		virtual ~ASTOpAddOverrideMaterial() override;
 
 		virtual EOpType GetOpType() const override;
-		virtual uint64 Hash() const override;
+		virtual uint32 Hash() const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)> Func) override;
 		virtual bool IsEqual(const ASTOp& OtherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef MapChild) const override;

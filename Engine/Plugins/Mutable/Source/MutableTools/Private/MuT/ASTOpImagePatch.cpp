@@ -41,12 +41,14 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint64 ASTOpImagePatch::Hash() const
+	uint32 ASTOpImagePatch::Hash() const
 	{
-		uint64 res = std::hash<EOpType>()(EOpType::IM_PATCH);
-		hash_combine(res, base.child().get());
-		hash_combine(res, patch.child().get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(base));
+		Result = HashCombineFast(Result, GetTypeHash(patch));
+
+		return Result;
 	}
 
 

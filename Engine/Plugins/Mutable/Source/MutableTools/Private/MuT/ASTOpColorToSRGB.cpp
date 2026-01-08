@@ -34,10 +34,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpColorToSRGB::Hash() const
+	uint32 ASTOpColorToSRGB::Hash() const
 	{
-		uint64 Res = std::hash<void*>()(Color.child().get());
-		return Res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Color));
+		
+		return Result;
 	}
 
 

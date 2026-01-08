@@ -80,16 +80,18 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint64 ASTOpImageRasterMesh::Hash() const
+	uint32 ASTOpImageRasterMesh::Hash() const
 	{
-		uint64 res = std::hash<EOpType>()(GetOpType());
-		hash_combine(res, mesh.child().get());
-		hash_combine(res, image.child().get());
-		hash_combine(res, angleFadeProperties.child().get());
-		hash_combine(res, mask.child().get());
-		hash_combine(res, projector.child().get());
-		hash_combine(res, BlockId);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(mesh));
+		Result = HashCombineFast(Result, GetTypeHash(image));
+		Result = HashCombineFast(Result, GetTypeHash(angleFadeProperties));
+		Result = HashCombineFast(Result, GetTypeHash(mask));
+		Result = HashCombineFast(Result, GetTypeHash(projector));
+		Result = HashCombineFast(Result, GetTypeHash(BlockId));
+		
+		return Result;
 	}
 
 

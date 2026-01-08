@@ -61,13 +61,16 @@ namespace UE::Mutable::Private
 
 
 	//---------------------------------------------------------------------------------------------
-	uint64 ASTOpMeshMorph::Hash() const
+	uint32 ASTOpMeshMorph::Hash() const
 	{
-		uint64 res = GetTypeHash(Name);
-		hash_combine(res, Factor.child().get());
-		hash_combine(res, Base.child().get());
-		hash_combine(res, Target.child().get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Name));
+		Result = HashCombineFast(Result, GetTypeHash(Factor));
+		Result = HashCombineFast(Result, GetTypeHash(Base));
+		Result = HashCombineFast(Result, GetTypeHash(Target));
+		
+		return Result;
 	}
 
 

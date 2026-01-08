@@ -19,11 +19,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpConstantProjector::Hash() const
+	uint32 ASTOpConstantProjector::Hash() const
 	{
-		uint64 res = std::hash<float>()(value.position[0]);
-		hash_combine(res, value.direction[0]);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(value.position));
+		Result = HashCombineFast(Result, GetTypeHash(value.direction));
+		
+		return Result;
 	}
 
 

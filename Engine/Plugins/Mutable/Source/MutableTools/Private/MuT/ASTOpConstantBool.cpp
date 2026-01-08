@@ -33,10 +33,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpConstantBool::Hash() const
+	uint32 ASTOpConstantBool::Hash() const
 	{
-		uint64 Result = std::hash<uint64>()(uint64(EOpType::BO_CONSTANT));
-		hash_combine(Result, bValue);
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(bValue));
+
 		return Result;
 	}
 

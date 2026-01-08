@@ -39,12 +39,12 @@ bool ASTOpAddMaterial::IsEqual(const ASTOp& OtherUntyped) const
 	return false;
 }
 
-uint64 ASTOpAddMaterial::Hash() const
+uint32 ASTOpAddMaterial::Hash() const
 {
-	uint64 Result = std::hash<uint64>()(uint64(Type));
+	uint32 Result = GetTypeHash(GetOpType());
 	
-	hash_combine(Result, Instance.child().get());
-	hash_combine(Result, Material.child().get());
+	Result = HashCombineFast(Result, GetTypeHash(Instance));
+	Result = HashCombineFast(Result, GetTypeHash(Material));
 	
 	return Result;
 }

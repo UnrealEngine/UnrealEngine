@@ -40,10 +40,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshOptimizeSkinning::Hash() const
+	uint32 ASTOpMeshOptimizeSkinning::Hash() const
 	{
-		uint64 Res = std::hash<void*>()(Source.child().get());
-		return Res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		
+		return Result;
 	}
 
 

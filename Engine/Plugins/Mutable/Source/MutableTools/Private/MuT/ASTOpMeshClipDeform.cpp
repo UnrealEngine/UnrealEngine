@@ -38,11 +38,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshClipDeform::Hash() const
+	uint32 ASTOpMeshClipDeform::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Mesh.child().get());
-		hash_combine(res, ClipShape.child().get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Mesh));
+		Result = HashCombineFast(Result, GetTypeHash(ClipShape));
+		
+		return Result;
 	}
 
 

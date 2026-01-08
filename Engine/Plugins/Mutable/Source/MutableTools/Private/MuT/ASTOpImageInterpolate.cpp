@@ -57,16 +57,19 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageInterpolate::Hash() const
+	uint32 ASTOpImageInterpolate::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Targets[0].child().get());
-		hash_combine(res, std::hash<void*>()(Targets[1].child().get()));
-		hash_combine(res, std::hash<void*>()(Targets[2].child().get()));
-		hash_combine(res, std::hash<void*>()(Targets[3].child().get()));
-		hash_combine(res, std::hash<void*>()(Targets[4].child().get()));
-		hash_combine(res, std::hash<void*>()(Targets[5].child().get()));
-		hash_combine(res, std::hash<void*>()(Factor.child().get()));
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Targets[0]));
+		Result = HashCombineFast(Result, GetTypeHash(Targets[1]));
+		Result = HashCombineFast(Result, GetTypeHash(Targets[2]));
+		Result = HashCombineFast(Result, GetTypeHash(Targets[3]));
+		Result = HashCombineFast(Result, GetTypeHash(Targets[4]));
+		Result = HashCombineFast(Result, GetTypeHash(Targets[5]));
+		Result = HashCombineFast(Result, GetTypeHash(Factor));
+
+		return Result;
 	}
 
 

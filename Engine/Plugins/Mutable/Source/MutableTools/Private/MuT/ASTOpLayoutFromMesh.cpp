@@ -54,11 +54,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpLayoutFromMesh::Hash() const
+	uint32 ASTOpLayoutFromMesh::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Mesh.child().get());
-		hash_combine(res, LayoutIndex);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Mesh));
+		Result = HashCombineFast(Result, GetTypeHash(LayoutIndex));
+		
+		return Result;
 	}
 
 

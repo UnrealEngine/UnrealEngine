@@ -28,7 +28,7 @@ namespace UE::Mutable::Private
 		~ASTOpColorSwizzle();
 
 		virtual EOpType GetOpType() const override { return EOpType::CO_SWIZZLE; }
-		virtual uint64 Hash() const override;
+		virtual uint32 Hash() const override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;

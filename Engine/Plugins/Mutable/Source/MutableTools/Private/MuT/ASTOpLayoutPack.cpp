@@ -46,10 +46,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpLayoutPack::Hash() const
+	uint32 ASTOpLayoutPack::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Source.child().get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		
+		return Result;
 	}
 
 

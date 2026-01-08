@@ -18,14 +18,15 @@ UE::Mutable::Private::ASTOpMeshTransformWithBoundingMesh::~ASTOpMeshTransformWit
 	ASTOp::RemoveChildren();
 }
 
-uint64 UE::Mutable::Private::ASTOpMeshTransformWithBoundingMesh::Hash() const
+uint32 UE::Mutable::Private::ASTOpMeshTransformWithBoundingMesh::Hash() const
 {
-	uint64 res = std::hash<EOpType>()(GetOpType());
-	hash_combine(res, source.child());
-	hash_combine(res, boundingMesh.child());
-	hash_combine(res, matrix.child());
+	uint32 Result = GetTypeHash(GetOpType());
+	
+	Result = HashCombineFast(Result, GetTypeHash(source));
+	Result = HashCombineFast(Result, GetTypeHash(boundingMesh));
+	Result = HashCombineFast(Result, GetTypeHash(matrix));
 
-	return res;
+	return Result;
 }
 
 bool UE::Mutable::Private::ASTOpMeshTransformWithBoundingMesh::IsEqual(const ASTOp& otherUntyped) const

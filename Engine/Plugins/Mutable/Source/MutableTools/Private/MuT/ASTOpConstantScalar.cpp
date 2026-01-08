@@ -33,10 +33,12 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpConstantScalar::Hash() const
+	uint32 ASTOpConstantScalar::Hash() const
 	{
-		uint64 Result = std::hash<uint64>()(uint64(GetOpType()));
-		hash_combine(Result, Value);
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Value));
+		
 		return Result;
 	}
 

@@ -259,7 +259,6 @@ namespace UE::Mutable::Private
 	class FOutputHashStream : public FOutputStream
 	{
 	public:
-
 		// FOutputStream interface
 		UE_API void Write(const void* Data, uint64 Size) override;
 
@@ -269,9 +268,7 @@ namespace UE::Mutable::Private
 		UE_API uint64 GetHash() const;
 
 	private:
-
 		uint64 Hash = 0;
-
 	};
 
 

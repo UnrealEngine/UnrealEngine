@@ -54,11 +54,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageMipmap::Hash() const
+	uint32 ASTOpImageMipmap::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Source.child().get());
-		hash_combine(res, Levels);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		Result = HashCombineFast(Result, Levels);
+
+		return Result;
 	}
 
 

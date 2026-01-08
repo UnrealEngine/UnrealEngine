@@ -57,13 +57,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageParameterConvert::Hash() const
+	uint32 ASTOpImageParameterConvert::Hash() const
 	{
-		uint64 res = std::hash<uint64>()(uint64(Type));
+		uint32 Result = GetTypeHash(GetOpType());
 
-		hash_combine(res, ImageParameter.child().get());
+		Result = HashCombineFast(Result, GetTypeHash(ImageParameter));
 
-		return res;
+		return Result;
 	}
 
 

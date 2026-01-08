@@ -57,12 +57,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpInstanceAdd::Hash() const
+	uint32 ASTOpInstanceAdd::Hash() const
 	{
-		uint64 res = std::hash<size_t>()(size_t(type));
-		hash_combine(res, instance.child().get());
-		hash_combine(res, value.child().get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(instance));
+		Result = HashCombineFast(Result, GetTypeHash(value));
+		return Result;
 	}
 
 

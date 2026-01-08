@@ -55,7 +55,7 @@ template <class SCALAR> class vec4;
 
 		// ASTOp interface
 		virtual EOpType GetOpType() const override { return Type; }
-		virtual uint64 Hash() const override;
+		virtual uint32 Hash() const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)> f) override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;

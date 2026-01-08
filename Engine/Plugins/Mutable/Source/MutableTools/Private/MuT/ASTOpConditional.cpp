@@ -61,12 +61,15 @@ namespace UE::Mutable::Private
 
 
 	//-------------------------------------------------------------------------------------------------
-	uint64 ASTOpConditional::Hash() const
+	uint32 ASTOpConditional::Hash() const
 	{
-		uint64 res = std::hash<void*>()(condition.Child.get());
-		hash_combine(res, yes.Child.get());
-		hash_combine(res, no.Child.get());
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(condition));
+		Result = HashCombineFast(Result, GetTypeHash(yes));
+		Result = HashCombineFast(Result, GetTypeHash(no));
+		
+		return Result;
 	}
 
 

@@ -45,7 +45,7 @@ namespace UE::Mutable::Private
 		~ASTOpImageMultiLayer();
 
 		EOpType GetOpType() const override { return EOpType::IM_MULTILAYER; }
-		uint64 Hash() const override;
+		uint32 Hash() const override;
 		bool IsEqual(const ASTOp& otherUntyped) const override;
 		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
 		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;

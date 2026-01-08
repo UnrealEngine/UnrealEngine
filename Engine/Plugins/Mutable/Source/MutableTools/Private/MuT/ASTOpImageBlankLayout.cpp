@@ -33,7 +33,7 @@ namespace UE::Mutable::Private
 
 	bool ASTOpImageBlankLayout::IsEqual(const ASTOp& InOther) const
 	{
-		if (InOther.GetOpType()==GetOpType())
+		if (InOther.GetOpType() == GetOpType())
 		{
 			const ASTOpImageBlankLayout* Other = static_cast<const ASTOpImageBlankLayout*>(&InOther);
 			return Layout == Other->Layout &&
@@ -42,19 +42,21 @@ namespace UE::Mutable::Private
 				GenerateMipmaps == Other->GenerateMipmaps &&
 				MipmapCount == Other->MipmapCount;
 		}
+		
 		return false;
 	}
 
 
-	uint64 ASTOpImageBlankLayout::Hash() const
+	uint32 ASTOpImageBlankLayout::Hash() const
 	{
-		uint64 Result = std::hash<EOpType>()(GetOpType());
-		hash_combine(Result, Layout.child().get());
-		hash_combine(Result, BlockSize[0]);
-		hash_combine(Result, BlockSize[1]);
-		hash_combine(Result, Format);
-		hash_combine(Result, GenerateMipmaps);
-		hash_combine(Result, MipmapCount);
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Layout));
+		Result = HashCombineFast(Result, GetTypeHash(BlockSize));
+		Result = HashCombineFast(Result, GetTypeHash(Format));
+		Result = HashCombineFast(Result, GetTypeHash(GenerateMipmaps));
+		Result = HashCombineFast(Result, GetTypeHash(MipmapCount));
+
 		return Result;
 	}
 

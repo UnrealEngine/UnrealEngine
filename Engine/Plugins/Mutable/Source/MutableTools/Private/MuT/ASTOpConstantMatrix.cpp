@@ -6,11 +6,13 @@ UE::Mutable::Private::ASTOpConstantMatrix::ASTOpConstantMatrix(FMatrix44f InitVa
 {
 }
 
-uint64 UE::Mutable::Private::ASTOpConstantMatrix::Hash() const
+uint32 UE::Mutable::Private::ASTOpConstantMatrix::Hash() const
 {
-	uint64 res = std::hash<uint64>()(uint64(EOpType::MA_CONSTANT));
-	hash_combine(res, value.ComputeHash());
-	return res;
+	uint32 Result = GetTypeHash(GetOpType());
+
+	Result = HashCombineFast(Result, value.ComputeHash());
+	
+	return Result;
 }
 
 bool UE::Mutable::Private::ASTOpConstantMatrix::IsEqual(const ASTOp& otherUntyped) const

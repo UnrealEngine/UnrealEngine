@@ -72,10 +72,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshExtractLayoutBlocks::Hash() const
+	uint32 ASTOpMeshExtractLayoutBlocks::Hash() const
 	{
-		uint64 res = std::hash<size_t>()(size_t(Source.child().get()));
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+
+		return Result;
 	}
 
 

@@ -46,11 +46,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageMakeGrowMap::Hash() const
+	uint32 ASTOpImageMakeGrowMap::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Mask.child().get());
-		hash_combine(res, Border);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());		
+
+		Result = HashCombineFast(Result, GetTypeHash(Mask));
+		Result = HashCombineFast(Result, GetTypeHash(Border));
+		
+		return Result;
 	}
 
 

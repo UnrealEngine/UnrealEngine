@@ -49,12 +49,15 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshClipMorphPlane::Hash() const
+	uint32 ASTOpMeshClipMorphPlane::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Source.child().get());
-		hash_combine(res, Factor);
-		hash_combine(res, Dist);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		Result = HashCombineFast(Result, GetTypeHash(Factor));
+		Result = HashCombineFast(Result, GetTypeHash(Dist));
+		
+		return Result;
 	}
 
 

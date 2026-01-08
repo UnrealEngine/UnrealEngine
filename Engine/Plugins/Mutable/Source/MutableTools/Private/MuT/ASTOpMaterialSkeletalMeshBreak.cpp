@@ -22,12 +22,14 @@ namespace UE::Mutable::Private
 		return EOpType::MI_SKELETALMESH_BREAK;
 	}
 
-	uint64 ASTOpMaterialSkeletalMeshBreak::Hash() const
+	uint32 ASTOpMaterialSkeletalMeshBreak::Hash() const
 	{
-		uint64 Hash = std::hash<uint64>()(uint64(GetOpType()));
-		hash_combine(Hash, GetTypeHash(SlotName));
-		hash_combine(Hash, SkeletalMesh.child().get());
-		return Hash;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(SlotName));
+		Result = HashCombineFast(Result, GetTypeHash(SkeletalMesh));
+		
+		return Result;
 	}
 
 	void ASTOpMaterialSkeletalMeshBreak::ForEachChild(const TFunctionRef<void(ASTChild&)> F)

@@ -58,13 +58,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageResizeRel::Hash() const
+	uint32 ASTOpImageResizeRel::Hash() const
 	{
-		uint64 Res = std::hash<EOpType>()(GetOpType());
-		hash_combine(Res, Source.child().get());
-		hash_combine(Res, Factor[0]);
-		hash_combine(Res, Factor[1]);
-		return Res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		Result = HashCombineFast(Result, GetTypeHash(Factor));
+		
+		return Result;
 	}
 
 

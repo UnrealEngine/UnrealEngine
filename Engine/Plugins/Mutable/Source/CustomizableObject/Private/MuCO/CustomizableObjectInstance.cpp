@@ -6344,7 +6344,7 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 		}
 	}
 	
-	if (bMinLODChanged || FirstRequestedLOD != MutableUpdateCandidate.FirstRequestedLOD)
+	if (bMinLODChanged || !FirstRequestedLOD.OrderIndependentCompareEqual(MutableUpdateCandidate.FirstRequestedLOD))
 	{
 		// TODO: Remove this flag as it will become redundant with the new InOutRequestedUpdates system
 		PrivateData->SetCOInstanceFlags(PendingLODsUpdate);

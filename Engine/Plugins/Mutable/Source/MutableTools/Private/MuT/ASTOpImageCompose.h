@@ -30,7 +30,7 @@ namespace UE::Mutable::Private
 		~ASTOpImageCompose();
 
 		virtual EOpType GetOpType() const override { return EOpType::IM_COMPOSE; }
-		virtual uint64 Hash() const override;
+		virtual uint32 Hash() const override;
 		virtual bool IsEqual(const ASTOp& otherUntyped) const override;
 		virtual Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
 		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;

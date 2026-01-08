@@ -48,11 +48,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImageInvert::Hash() const
+	uint32 ASTOpImageInvert::Hash() const
 	{
-		uint64 Res = std::hash<EOpType>()(GetOpType());
-		hash_combine(Res, Base.child().get());
-		return Res;
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(Base));
+		
+		return Result;
 	}
 
 

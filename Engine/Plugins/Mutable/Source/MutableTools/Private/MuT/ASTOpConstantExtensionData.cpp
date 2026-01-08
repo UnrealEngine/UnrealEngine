@@ -35,9 +35,9 @@ UE::Mutable::Private::Ptr<ASTOp> ASTOpConstantExtensionData::Clone(MapChildFuncR
 
 
 //-------------------------------------------------------------------------------------------------
-uint64 ASTOpConstantExtensionData::Hash() const
+uint32 ASTOpConstantExtensionData::Hash() const
 {
-	return std::hash<uint64>()(Value != nullptr ? Value->Hash() : 0ll);
+	return Value != nullptr ? Value->Hash() : 0;
 }
 
 

@@ -38,12 +38,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshMorphReshape::Hash() const
+	uint32 ASTOpMeshMorphReshape::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Morph.child().get());
-		hash_combine(res, Reshape.child().get());
+		uint32 Result = GetTypeHash(GetOpType());
 
-		return res;
+		Result = HashCombineFast(Result, GetTypeHash(Morph));
+		Result = HashCombineFast(Result, GetTypeHash(Reshape));
+
+		return Result;
 	}
 
 

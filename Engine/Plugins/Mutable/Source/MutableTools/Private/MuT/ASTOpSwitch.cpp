@@ -85,13 +85,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpSwitch::Hash() const
+	uint32 ASTOpSwitch::Hash() const
 	{
-		uint64 Result = std::hash<uint64>()(uint64(Type));
+		uint32 Result = GetTypeHash(GetOpType());
+
 		for (const FCase& Case : Cases)
 		{
-			hash_combine(Result, Case.Condition);
-			hash_combine(Result, Case.Branch.child().get());
+			Result = HashCombineFast(Result, GetTypeHash(Case.Condition));
+			Result = HashCombineFast(Result, GetTypeHash(Case.Branch));
 		}
 
 		return Result;

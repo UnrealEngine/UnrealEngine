@@ -57,11 +57,14 @@ bool ASTOpMeshFormat::IsEqual(const ASTOp& otherUntyped) const
 }
 
 
-uint64 ASTOpMeshFormat::Hash() const
+uint32 ASTOpMeshFormat::Hash() const
 {
-	uint64 res = std::hash<void*>()(Source.child().get() );
-    hash_combine( res, Format.child().get() );
-    return res;
+	uint32 Result = GetTypeHash(GetOpType());
+
+	Result = HashCombineFast(Result, GetTypeHash(Source));
+    Result = HashCombineFast(Result, GetTypeHash(Format));
+    
+	return Result;
 }
 
 

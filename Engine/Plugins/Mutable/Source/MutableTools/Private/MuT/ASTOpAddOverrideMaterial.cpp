@@ -42,13 +42,13 @@ namespace UE::Mutable::Private
 	}
 
 	
-	uint64 ASTOpAddOverrideMaterial::Hash() const
+	uint32 ASTOpAddOverrideMaterial::Hash() const
 	{
-		uint32 Result = GetTypeHash(static_cast<uint32>(GetOpType()));
+		uint32 Result = GetTypeHash(GetOpType());
 		
-		Result = HashCombine(Result, PointerHash(Instance.child().get()));
-		Result = HashCombine(Result, PointerHash(Material.child().get()));
-		Result = HashCombine(Result, GetTypeHash(SlotName));
+		Result = HashCombineFast(Result, GetTypeHash(Instance));
+		Result = HashCombineFast(Result, GetTypeHash(Material));
+		Result = HashCombineFast(Result, GetTypeHash(SlotName));
 		
 		return Result;
 	}

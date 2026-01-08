@@ -37,11 +37,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpScalarArithmetic::Hash() const
+	uint32 ASTOpScalarArithmetic::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(A.child().get());
-		hash_combine(Result, B.child().get());
-		hash_combine(Result, Operation);
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(A));
+		Result = HashCombineFast(Result, GetTypeHash(B));
+		Result = HashCombineFast(Result, GetTypeHash(Operation));
+		
 		return Result;
 	}
 

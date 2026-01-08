@@ -37,11 +37,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshMerge::Hash() const
+	uint32 ASTOpMeshMerge::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(Base.child().get());
-		hash_combine(Result, Added.child().get());
-		hash_combine(Result, NewSurfaceID);
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Base));
+		Result = HashCombineFast(Result, GetTypeHash(Added));
+		Result = HashCombineFast(Result, GetTypeHash(NewSurfaceID));
+
 		return Result;
 	}
 

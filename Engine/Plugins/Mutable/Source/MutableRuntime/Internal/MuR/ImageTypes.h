@@ -71,6 +71,10 @@ namespace UE::Mutable::Private
 	};
 	MUTABLE_DEFINE_ENUM_SERIALISABLE(EImageFormat);
 
+	inline uint32 GetTypeHash(const EImageFormat& Format)
+	{
+		return static_cast<uint32>(Format);
+	}
 
 	struct FImageDesc
 	{
@@ -143,6 +147,11 @@ namespace UE::Mutable::Private
 		ClampToBlack,
 	};
 	MUTABLE_DEFINE_ENUM_SERIALISABLE(EAddressMode);
+	
+	inline uint32 GetTypeHash(const EAddressMode& Mode)
+	{
+		return static_cast<uint32>(Mode);
+	}
 	
 	enum class EMipmapFilterType
 	{

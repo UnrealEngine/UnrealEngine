@@ -56,14 +56,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpComponentAdd::Hash() const
+	uint32 ASTOpComponentAdd::Hash() const
 	{
-		uint64 res = std::hash<size_t>()(size_t(GetOpType()));
-
-		hash_combine(res, Instance.child().get());
-		hash_combine(res, Value.child().get());
+		uint32 Result = GetTypeHash(GetOpType());
 		
-		return res;
+		Result = HashCombineFast(Result, GetTypeHash(Instance));
+		Result = HashCombineFast(Result, GetTypeHash(Value));
+		
+		return Result;
 	}
 	
 

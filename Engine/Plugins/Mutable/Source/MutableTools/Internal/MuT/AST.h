@@ -41,15 +41,6 @@ namespace std
 
 }
 
-namespace 
-{
-	// TODO: Replace with UE hashing
-	template <class T> inline void hash_combine(uint64& seed, const T& v) {
-		std::hash<T> hasher;
-		seed ^= hasher(v) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-	}
-}
-
 
 namespace UE::Mutable::Private
 {
@@ -524,6 +515,12 @@ namespace UE::Mutable::Private
         inline void ClearParent();
     };
 
+	
+	inline uint32 GetTypeHash(const ASTChild& Child)
+	{
+		return PointerHash(Child.child().get());
+	}
+
 
     //---------------------------------------------------------------------------------------------
     //! Abstract Syntax Tree of operations in the mutable virtual machine.
@@ -566,7 +563,7 @@ namespace UE::Mutable::Private
         virtual bool operator==( const ASTOp& other ) const;
 
         //! Hint hash method for op sorting and containers. It's a hash of the actual operation.
-        virtual uint64 Hash() const = 0;
+        virtual uint32 Hash() const = 0;
 
         //! Shallow clone. New node will have no parents but reference to the same children.
 		using MapChildFunc = TFunction<Ptr<ASTOp>(const Ptr<ASTOp>&)>;
@@ -937,6 +934,7 @@ namespace UE::Mutable::Private
         Ptr<DERIVED> t = static_cast<DERIVED*>(c.get());
 		return t;
     }
+	
 
     //---------------------------------------------------------------------------------------------
     //!

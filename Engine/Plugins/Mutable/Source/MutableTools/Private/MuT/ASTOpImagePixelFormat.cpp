@@ -58,11 +58,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpImagePixelFormat::Hash() const
+	uint32 ASTOpImagePixelFormat::Hash() const
 	{
-		uint64 res = std::hash<void*>()(Source.child().get());
-		hash_combine(res, Format);
-		return res;
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Source));
+		Result = HashCombineFast(Result, GetTypeHash(Format));
+		
+		return Result;
 	}
 
 

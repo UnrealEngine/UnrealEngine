@@ -66,30 +66,31 @@ namespace UE::Mutable::Private
 	}
 
 
-	uint64 ASTOpMeshBindShape::Hash() const
+	uint32 ASTOpMeshBindShape::Hash() const
 	{
-		uint64 Result = std::hash<void*>()(Mesh.child().get());
-		hash_combine(Result, Shape.child().get());
-		hash_combine(Result, bool(bRecomputeNormals));
-		hash_combine(Result, bool(bReshapeSkeleton));
-		hash_combine(Result, bool(bReshapePhysicsVolumes));
-		hash_combine(Result, bool(bReshapeVertices));
-		hash_combine(Result, bool(bApplyLaplacian));
-		hash_combine(Result, bool(BindingMethod));
-
-		hash_combine(Result, static_cast<uint32>(RChannelUsage));
-		hash_combine(Result, static_cast<uint32>(GChannelUsage));
-		hash_combine(Result, static_cast<uint32>(BChannelUsage));
-		hash_combine(Result, static_cast<uint32>(AChannelUsage));
+		uint32 Result = GetTypeHash(GetOpType());
+		
+		Result = HashCombineFast(Result, GetTypeHash(Mesh));
+		Result = HashCombineFast(Result, GetTypeHash(Shape));
+		Result = HashCombineFast(Result, GetTypeHash(bRecomputeNormals));
+		Result = HashCombineFast(Result, GetTypeHash(bReshapeSkeleton));
+		Result = HashCombineFast(Result, GetTypeHash(bReshapePhysicsVolumes));
+		Result = HashCombineFast(Result, GetTypeHash(bReshapeVertices));
+		Result = HashCombineFast(Result, GetTypeHash(bApplyLaplacian));
+		Result = HashCombineFast(Result, GetTypeHash(BindingMethod));
+		Result = HashCombineFast(Result, GetTypeHash(RChannelUsage));
+		Result = HashCombineFast(Result, GetTypeHash(GChannelUsage));
+		Result = HashCombineFast(Result, GetTypeHash(BChannelUsage));
+		Result = HashCombineFast(Result, GetTypeHash(AChannelUsage));
 
 		for (const FBoneName& S : BonesToDeform)
 		{
-			hash_combine(Result, S.Id);
+			Result = HashCombineFast(Result, GetTypeHash(S.Id));
 		}
 
 		for (const FBoneName& S : PhysicsToDeform)
 		{
-			hash_combine(Result, S.Id);
+			Result = HashCombineFast(Result, GetTypeHash(S.Id));
 		}
 
 		return Result;

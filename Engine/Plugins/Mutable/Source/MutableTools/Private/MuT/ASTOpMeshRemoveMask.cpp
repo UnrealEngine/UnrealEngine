@@ -75,15 +75,19 @@ namespace UE::Mutable::Private
 
 
 	//---------------------------------------------------------------------------------------------
-	uint64 ASTOpMeshRemoveMask::Hash() const
+	uint32 ASTOpMeshRemoveMask::Hash() const
 	{
-		uint64 res = std::hash<ASTOp*>()(source.child().get());
-		for (const TPair<ASTChild, ASTChild>& r : removes)
+		uint32 Result = GetTypeHash(GetOpType());
+
+		Result = HashCombineFast(Result, GetTypeHash(source));
+		
+		for (const TPair<ASTChild, ASTChild>& Remove : removes)
 		{
-			hash_combine(res, r.Key.child().get());
-			hash_combine(res, r.Value.child().get());
+			Result = HashCombineFast(Result, GetTypeHash(Remove.Key));
+			Result = HashCombineFast(Result, GetTypeHash(Remove.Value));
 		}
-		return res;
+		
+		return Result;
 	}
 
 

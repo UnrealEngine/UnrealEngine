@@ -40,12 +40,12 @@ bool ASTOpAddExtensionData::IsEqual(const ASTOp& OtherUntyped) const
 	return false;
 }
 
-uint64 ASTOpAddExtensionData::Hash() const
+uint32 ASTOpAddExtensionData::Hash() const
 {
-	uint64 Result = std::hash<uint64>()(uint64(EOpType::IN_ADDEXTENSIONDATA));
+	uint32 Result = GetTypeHash(GetOpType());
 	
-	hash_combine(Result, Instance.child().get());
-	hash_combine(Result, ExtensionData.child().get());
+	Result = HashCombineFast(Result, GetTypeHash(Instance));
+	Result = HashCombineFast(Result, GetTypeHash(ExtensionData));
 	
 	return Result;
 }
