@@ -1649,11 +1649,7 @@ public:
 
 	void SetLastRenderTime(double InLastRenderTime) 
 	{ 
-		// avoid dirty caches from redundant writes
-		if (LastRenderTime != InLastRenderTime)
-		{
-			LastRenderTime = InLastRenderTime;
-		}
+		LastRenderTime = InLastRenderTime;
 	}
 
 private:

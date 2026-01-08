@@ -56,7 +56,7 @@ inline void EnumerateUniformBufferResources(const FRHIUniformBuffer* RESTRICT Bu
 template<typename TBinder>
 void SetAllUniformBufferResourcesForBindless(TBinder&& Binder, const FRHIUniformBuffer* Buffer)
 {
-	float CurrentTimeForTextureTimes = FApp::GetCurrentTime();
+	double CurrentTimeForTextureTimes = FApp::GetCurrentTime();
 
 	for (const TRefCountPtr<FRHIResource>& Resource : Buffer->GetResourceTable())
 	{
@@ -94,7 +94,7 @@ void SetUniformBufferResourcesFromTables(TBinder && Binder, FRHIShader const& Sh
                                          #endif
                                          )
 {
-	float CurrentTimeForTextureTimes = FApp::GetCurrentTime();
+	double CurrentTimeForTextureTimes = FApp::GetCurrentTime();
 	FShaderResourceTable const& SRT = Shader.GetShaderResourceTable();
 
 	// Mask the dirty bits by those buffers from which the shader has bound resources.
