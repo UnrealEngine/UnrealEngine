@@ -176,8 +176,6 @@ struct FInputChord
 
 	/**
 	 * Gets the corresponding EModifierKey::Type
-	 *
-	 * @return A localized string.
 	 */
 	SLATE_API EModifierKey::Type GetModifierKey() const;
 
