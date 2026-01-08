@@ -72,8 +72,8 @@ void EnumerateMountPoints(TFunctionRef<EBreakBehavior(const FString& InAssetPath
 }
 
 TOptional<FDateTime> GetSandboxTimestamp(
-	const FString& InRootSandboxPath, 
-	const FString& InNonSandboxPath, const FFileSandboxCore_ManifestData& InManifest
+	const FString& InNonSandboxPath, 
+	const FString& InRootSandboxPath, const FFileSandboxCore_ManifestData& InManifest
 	)
 {
 	const TArray<FString>& RemovedFiles = InManifest.DeletedFiles.GetFiles();
