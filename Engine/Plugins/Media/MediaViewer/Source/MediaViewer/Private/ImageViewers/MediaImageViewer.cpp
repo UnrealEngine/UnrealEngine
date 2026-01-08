@@ -103,7 +103,7 @@ void FMediaImageViewer::SetMirrored(EMediaImageMirrorPlane InPlane, bool bInSet)
 	}
 	else
 	{
-		PaintSettings.MirrorPlanes = PaintSettings.MirrorPlanes & !static_cast<uint8>(InPlane);
+		PaintSettings.MirrorPlanes = PaintSettings.MirrorPlanes & ~static_cast<uint8>(InPlane);
 	}
 
 	OnMirrored();
