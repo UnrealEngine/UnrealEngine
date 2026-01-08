@@ -62,7 +62,7 @@ UViewportCameraTranslateInteraction::UViewportCameraTranslateInteraction()
 				{
 					if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 					{
-						BehaviorSource->SetIsMouseLooking(true);
+						BehaviorSource->SetIsMouseLooking(!BehaviorSource->IsGizmoDragging());
 					}
 				}
 			}
