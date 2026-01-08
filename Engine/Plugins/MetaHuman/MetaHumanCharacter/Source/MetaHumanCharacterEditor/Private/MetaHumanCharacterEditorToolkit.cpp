@@ -1151,7 +1151,7 @@ void FMetaHumanCharacterEditorToolkit::AutoRigFace(EMetaHumanRigType InRigType)
 																									   "If you proceed the editor might crash. Would you like to continue?"),
 															   FText::AsMemory(MemoryStats.AvailableVirtual));
 
-			FSuppressableWarningDialog::FSetupInfo SetupInfo(NotEnoughMemoryMessage, NotEnoughMemoryTitle, TEXT("MetaHumanCharacterSupressNotEnoughMemory"));
+			FSuppressableWarningDialog::FSetupInfo SetupInfo(NotEnoughMemoryMessage, NotEnoughMemoryTitle, TEXT("MetaHumanCharacterSuppressNotEnoughMemory"));
 			SetupInfo.ConfirmText = LOCTEXT("ToolkitNotEnoughMemoryDialogConfirmText", "Yes");
 			SetupInfo.CancelText = LOCTEXT("ToolkitNotEnoughMemoryDialogCancelText", "Cancel");
 
