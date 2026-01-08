@@ -63,6 +63,8 @@
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
 #include "SourceControlOperations.h"
+#include "SceneOutlinerPublicTypes.h"
+#include "SceneOutlinerModule.h"
 
 #include "Styling/AppStyle.h"
 #include "WorldPartition/ContentBundle/SContentBundleBrowser.h"
@@ -306,7 +308,10 @@ void FWorldPartitionEditorModule::StartupModule()
 			UEditorStateSubsystem::UnregisterEditorStateType<UWorldPartitionEditorState>();
 			GEditor->OnEditorClose().Remove(EditorCloseHandle);
 		});
-	});		
+	});	
+
+	FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
+	SceneOutlinerModule.OnCreateActorBrowserColumns().AddRaw(this, &FWorldPartitionEditorModule::OnCreateActorBrowserColumns);
 
 	IAssetReferenceFilter::OnIsCrossPluginReferenceAllowed().BindRaw(this, &FWorldPartitionEditorModule::OnIsCrossPluginReferenceAllowed);
 
@@ -317,6 +322,11 @@ void FWorldPartitionEditorModule::ShutdownModule()
 {
 	FWorldPartitionClassDescRegistry().Get().Uninitialize();
 	FWorldPartitionClassDescRegistry().Get().TearDown();
+
+	if (FSceneOutlinerModule* SceneOutlinerModule = FModuleManager::GetModulePtr<FSceneOutlinerModule>("SceneOutliner"))
+	{
+		SceneOutlinerModule->OnCreateActorBrowserColumns().RemoveAll(this);
+	}
 
 	IAssetReferenceFilter::OnIsCrossPluginReferenceAllowed().Unbind();
 
@@ -347,6 +357,15 @@ void FWorldPartitionEditorModule::ShutdownModule()
 	}
 
 	FEditorDelegates::OnEditorInitialized.Remove(EditorInitializedHandle);
+}
+
+void FWorldPartitionEditorModule::OnCreateActorBrowserColumns(FSceneOutlinerInitializationOptions& InitOptions, UWorld* World)
+{
+	// We don't want the pinned column in non wp levels
+	if (World && World->IsPartitionedWorld())
+	{
+		InitOptions.ColumnMap.Add(FSceneOutlinerBuiltInColumnTypes::Pinned(), FSceneOutlinerColumnInfo(ESceneOutlinerColumnVisibility::Visible, 5, FCreateSceneOutlinerColumn(), true, TOptional<float>(), FSceneOutlinerBuiltInColumnTypes::Pinned_Localized()));
+	}
 }
 
 bool FWorldPartitionEditorModule::OnIsCrossPluginReferenceAllowed(const FAssetData& ReferencingAssetData, const FAssetData& ReferencedAssetData)

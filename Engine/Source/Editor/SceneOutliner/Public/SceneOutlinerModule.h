@@ -140,7 +140,6 @@ public:
 	}
 
 	void CreateActorInfoColumns(FSceneOutlinerInitializationOptions& InInitOptions, UWorld* WorldPtr = nullptr) const;
-	void CreateWorldPartitionColumns(FSceneOutlinerInitializationOptions& InInitOptions, UWorld* WorldPtr = nullptr) const;
 	
 	/** Map of column type name -> default column info */
 	TMap< FName, FSceneOutlinerColumnInfo> DefaultColumnMap;
