@@ -747,59 +747,48 @@ void UReflectionCaptureComponent::SafeReleaseEncodedHDRCubemapTexture()
 	}
 }
 
-void UReflectionCaptureComponent::OnRegister()
+void UReflectionCaptureComponent::AllocateEncodedHDRCubemapTexture(FStaticShaderPlatform ShaderPlatform)
 {
-	const FSceneInterface* Scene = GetWorld()->Scene;
-	const EShaderPlatform  ShaderPlatform = Scene ? Scene->GetShaderPlatform() : GMaxRHIShaderPlatform;
-	const bool bEncodedHDRCubemapTextureRequired = IsEncodedHDRCubemapTextureRequired(ShaderPlatform);
-
-	if (bEncodedHDRCubemapTextureRequired)
+	check(IsEncodedHDRCubemapTextureRequired(ShaderPlatform));
+	
+	FReflectionCaptureMapBuildData* MapBuildData = GetMapBuildData();
+	// If the MapBuildData is valid, update it. If it is not we will use the cached values, if there are any
+	if (MapBuildData && MapBuildData->CubemapSize > 0)
 	{
-		FReflectionCaptureMapBuildData* MapBuildData = GetMapBuildData();
-
-		// If the MapBuildData is valid, update it. If it is not we will use the cached values, if there are any
-		if (MapBuildData && MapBuildData->CubemapSize > 0)
+		if (!EncodedHDRCubemapTexture)
 		{
-			if (!EncodedHDRCubemapTexture)
+			// Make sure data is not discarded yet
+			check(!MapBuildData->HasBeenUploadedFinal());
+			
+			EncodedHDRCubemapTexture = new FReflectionTextureCubeResource();
+			TArray<uint8> EncodedHDRCapturedData;
+			EPixelFormat EncodedHDRCubemapTextureFormat = PF_Unknown;
+			if (IsMobileDeferredShadingEnabled(ShaderPlatform))
 			{
-				EncodedHDRCubemapTexture = new FReflectionTextureCubeResource();
-				TArray<uint8> EncodedHDRCapturedData;
-				EPixelFormat EncodedHDRCubemapTextureFormat = PF_Unknown;
-				if (IsMobileDeferredShadingEnabled(ShaderPlatform))
+				// make a copy, FullHDR data will still be needed later
+				EncodedHDRCapturedData = MapBuildData->FullHDRCapturedData;
+				EncodedHDRCubemapTextureFormat = PF_FloatRGBA;
+			}
+			else
+			{
+				if (GIsEditor)
 				{
-					// make a copy, FullHDR data will still be needed later
-					EncodedHDRCapturedData = MapBuildData->FullHDRCapturedData;
-					EncodedHDRCubemapTextureFormat = PF_FloatRGBA;
+					EncodedHDRCapturedData = MapBuildData->EncodedHDRCapturedData;
 				}
 				else
 				{
-					if (GIsEditor)
-					{ 
-						EncodedHDRCapturedData = MapBuildData->EncodedHDRCapturedData;
-					}
-					else
-					{
-						// EncodedHDR data is no longer needed
-						Swap(EncodedHDRCapturedData, MapBuildData->EncodedHDRCapturedData);
-					}
-					EncodedHDRCubemapTextureFormat = PF_FloatR11G11B10;
+					// EncodedHDR data is no longer needed
+					Swap(EncodedHDRCapturedData, MapBuildData->EncodedHDRCapturedData);
 				}
-
-				EncodedHDRCubemapTexture->SetupParameters(MapBuildData->CubemapSize, FMath::CeilLogTwo(MapBuildData->CubemapSize) + 1, EncodedHDRCubemapTextureFormat, MoveTemp(EncodedHDRCapturedData));
-				BeginInitResource(EncodedHDRCubemapTexture);
+				EncodedHDRCubemapTextureFormat = PF_FloatR11G11B10;
 			}
 
-			CachedAverageBrightness = MapBuildData->AverageBrightness;
+			EncodedHDRCubemapTexture->SetupParameters(MapBuildData->CubemapSize, FMath::CeilLogTwo(MapBuildData->CubemapSize) + 1, EncodedHDRCubemapTextureFormat, MoveTemp(EncodedHDRCapturedData));
+			BeginInitResource(EncodedHDRCubemapTexture);
 		}
-	}
-	else
-	{
-		// SM5 doesn't require cached values
-		SafeReleaseEncodedHDRCubemapTexture();
-		CachedAverageBrightness = 0;
-	}
 
-	Super::OnRegister();
+		CachedAverageBrightness = MapBuildData->AverageBrightness;
+	}
 }
 
 void UReflectionCaptureComponent::DestroyRenderState_Concurrent()

@@ -95,7 +95,9 @@ class UReflectionCaptureComponent : public USceneComponent
 
 	ENGINE_API class FReflectionCaptureMapBuildData* GetMapBuildData() const;
 
-	ENGINE_API bool IsEncodedHDRCubemapTextureRequired(EShaderPlatform ShaderPlatform);
+	ENGINE_API static bool IsEncodedHDRCubemapTextureRequired(EShaderPlatform ShaderPlatform);
+	
+	ENGINE_API void AllocateEncodedHDRCubemapTexture(FStaticShaderPlatform ShaderPlatform);
 	
 	virtual void PropagateLightingScenarioChange() override;
 
@@ -105,7 +107,6 @@ class UReflectionCaptureComponent : public USceneComponent
 	virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
 	virtual void DestroyRenderState_Concurrent() override;
 	virtual void SendRenderTransform_Concurrent() override;
-	virtual void OnRegister() override;
 	virtual void InvalidateLightingCacheDetailed(bool bInvalidateBuildEnqueuedLighting, bool bTranslationOnly) override;
 	//~ End UActorComponent Interface
 
