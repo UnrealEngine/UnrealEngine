@@ -422,7 +422,6 @@ namespace uba
 			for (auto& slice : h.slices)
 				totalSize += slice.size;
 		}
-		view.Init(*this, totalSize);
 
 		bool initialized = false;
 
