@@ -24,7 +24,7 @@ ALocationVolume* CreateLandscapeRegionVolume(UWorld* InWorld, ALandscapeProxy* I
 
 	FVector ParentLocation = InParentLandscapeActor->GetActorLocation();
 	FVector Location = ParentLocation + FVector(InRegionCoordinate.X * InRegionSize, InRegionCoordinate.Y * InRegionSize, 0.0) + FVector(InRegionSize / 2.0, InRegionSize / 2.0, 0.0);
-	FRotator Rotation;
+	FRotator Rotation = FRotator::ZeroRotator;
 	FActorSpawnParameters SpawnParameters;
 
 	const FString Label = FString::Printf(TEXT("LandscapeRegion_%i_%i"), InRegionCoordinate.X, InRegionCoordinate.Y);

@@ -1090,8 +1090,8 @@ void FLandscapeEditorDetailCustomization_NewLandscape::AddComponents(ULandscapeI
 
 		TArray<FColor> HeightData;
 		const int32 ComponentVerts = (LandscapeComponent->SubsectionSizeQuads + 1) * LandscapeComponent->NumSubsections;
-		const FColor PackedMidpoint = LandscapeDataAccess::PackHeight(LandscapeDataAccess::GetTexHeight(0.0f));
-		HeightData.Init(PackedMidpoint, FMath::Square(ComponentVerts));
+		const FColor DefaultHeightColor = LandscapeDataAccess::GetDefaultPackedHeightColor();
+		HeightData.Init(DefaultHeightColor, FMath::Square(ComponentVerts));
 
 		LandscapeComponent->InitHeightmapData(HeightData, true);
 		LandscapeComponent->UpdateMaterialInstances();

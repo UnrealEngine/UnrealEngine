@@ -2825,6 +2825,7 @@ void ULandscapeComponent::AddDefaultLayerData(const FGuid& InLayerGuid, const TA
 
 		// Setup Heightmap data
 		UTexture2D** LayerHeightmap = InOutCreatedHeightmapTextures.Find(ComponentHeightmap);
+		const FColor DefaultHeightColor = LandscapeDataAccess::GetDefaultPackedHeightColor();
 
 		if (LayerHeightmap == nullptr)
 		{
@@ -2858,15 +2859,8 @@ void ULandscapeComponent::AddDefaultLayerData(const FGuid& InLayerGuid, const TA
 
 								const int32 HeightTexDataIdx = (HeightmapComponentOffsetX + TexX) + (HeightmapComponentOffsetY + TexY) * NewLayerHeightmap->Source.GetSizeX();
 
-								// copy height and normal data
-								const uint16 HeightValue = LandscapeDataAccess::GetTexHeight(0.f);
-
-								Mip0Data[HeightTexDataIdx].R = HeightValue >> 8;
-								Mip0Data[HeightTexDataIdx].G = HeightValue & 255;
-
-								// Normal with get calculated later
-								Mip0Data[HeightTexDataIdx].B = 0;
-								Mip0Data[HeightTexDataIdx].A = 0;
+								// Copy default height and normal data. Normals will be calculated later
+								Mip0Data[HeightTexDataIdx] = DefaultHeightColor;
 							}
 						}
 					}

@@ -351,11 +351,10 @@ void FLandscapeConfigHelper::CopyRegionToComponent(ULandscapeInfo* InLandscapeIn
 
 	TArray<FColor> HeightInitData;
 	HeightInitData.SetNum(FMath::Square(HeightmapSize));
-	const uint16 DefaultHeight = LandscapeDataAccess::GetTexHeight(0.f);
-	FColor DefaultPackedHeight = LandscapeDataAccess::PackHeight(DefaultHeight);
+	const FColor DefaultHeightColor = LandscapeDataAccess::GetDefaultPackedHeightColor();
 	for (int32 Index = 0; Index < HeightInitData.Num(); ++Index)
 	{
-		HeightInitData[Index] = DefaultPackedHeight;
+		HeightInitData[Index] = DefaultHeightColor;
 	}
 	InComponent->InitHeightmapData(HeightInitData, false);
 
