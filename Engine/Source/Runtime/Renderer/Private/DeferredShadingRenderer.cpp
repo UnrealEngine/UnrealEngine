@@ -747,16 +747,18 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 			bMaterialRayTracingSBTRequired = true;
 
+			auto* SBT = bIsPathTracing ? &(Scene->RayTracingPersistentSBTState.PathTracingSBT) : &(Scene->RayTracingPersistentSBTState.MaterialSBT);
+
 			// Allocate persistent SBT RHI if necessary
 			// (only when shader binding layout is enabled which is required to be able to share SBT between views)
 			if (RHIGetStaticShaderBindingLayoutSupport(ShaderPlatform) != ERHIStaticShaderBindingLayoutSupport::Unsupported
-				&& Scene->RayTracingPersistentSBTState.MaterialSBT.ID == INDEX_NONE)
+				&& SBT->ID == INDEX_NONE)
 			{
-				Scene->RayTracingPersistentSBTState.MaterialSBT.ID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO);
+				SBT->ID = Scene->RayTracingSBT.AllocatePersistentSBTID(GraphBuilder.RHICmdList, ERayTracingShaderBindingMode::RTPSO);
 			}
 
 			// Material SBT release handled by ReleaseUnusedRayTracingSBTs
-			Scene->RayTracingPersistentSBTState.MaterialSBT.bUsedThisFrame = true;
+			SBT->bUsedThisFrame = true;
 		}
 	}
 
@@ -840,25 +842,24 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 			bool bFirstViewWithRayTracingPass = true;
 
-			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+			for (FViewInfo& View : Views)
 			{
-				FViewInfo& View = Views[ViewIndex];
-
 				if (View.bHasAnyRayTracingPass)
 				{
-					if (Scene->RayTracingPersistentSBTState.MaterialSBT.ID != INDEX_NONE)
+					auto* SBT = bIsPathTracing ? &(Scene->RayTracingPersistentSBTState.PathTracingSBT) : &(Scene->RayTracingPersistentSBTState.MaterialSBT);
+					if (SBT->ID != INDEX_NONE)
 					{
-						View.MaterialRayTracingData.ShaderBindingTable = Scene->RayTracingSBT.GetPersistentSBT(Scene->RayTracingPersistentSBTState.MaterialSBT.ID);
+						View.MaterialRayTracingData.ShaderBindingTable = Scene->RayTracingSBT.GetPersistentSBT(SBT->ID);
 
 						// Cache the PipelineState in Scene if View has one, so other ViewFamilies can reuse it
 						if (View.MaterialRayTracingData.PipelineState)
 						{
-							Scene->RayTracingPersistentSBTState.MaterialSBT.LastValidPipelineState = View.MaterialRayTracingData.PipelineState;
+							SBT->LastValidPipelineState = View.MaterialRayTracingData.PipelineState;
 						}
 						// Use cached PipelineState as fallback if View doesn't have one
-						else if (Scene->RayTracingPersistentSBTState.MaterialSBT.LastValidPipelineState)
+						else if (SBT->LastValidPipelineState)
 						{
-							View.MaterialRayTracingData.PipelineState = Scene->RayTracingPersistentSBTState.MaterialSBT.LastValidPipelineState;
+							View.MaterialRayTracingData.PipelineState = SBT->LastValidPipelineState;
 						}
 					}
 					else
