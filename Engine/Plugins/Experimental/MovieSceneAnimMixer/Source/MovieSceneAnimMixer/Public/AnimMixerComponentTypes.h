@@ -42,6 +42,7 @@ namespace UE::MovieScene
 		TComponentTypeID<FObjectComponent> MeshComponent;
 		TComponentTypeID<TSharedPtr<FMovieSceneMixerRootMotionComponentData>> MixerRootMotion;
 		TComponentTypeID<TObjectPtr<UMovieSceneAnimationMixerLayer>> MixerLayer;
+		TComponentTypeID<TObjectPtr<UMirrorDataTable>> MirrorTable;
 
 		struct
 		{

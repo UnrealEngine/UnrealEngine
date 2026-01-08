@@ -12,6 +12,7 @@
 #include "AnimationRuntime.h"
 #include "Mirroring.h"
 #include "BoneContainer.h"
+#include "MirroringTask.h"
 
 namespace UE::UAF
 {
@@ -119,6 +120,11 @@ namespace UE::UAF
 		{
 			InstanceData->Input = Context.AllocateNodeInstance(Binding, SharedData->Input);
 		}
+
+		if (!InstanceData->Task.IsValid())
+		{
+			InstanceData->Task = MakeShared<FAnimNextEvaluationMirroringTask>();
+		}
 	}
 
 	void FMirroringTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
@@ -131,16 +137,16 @@ namespace UE::UAF
 		// Copy since the settings properties are 'latent' and can change..
 		const FMirroringTraitSetupParams LatentSetupValue = SharedData->GetSetup(Binding);;
 
-		InstanceData->bHasMirrorStateChanged = LatentSetupValue.bShouldMirror != InstanceData->Setup.bShouldMirror;
-		InstanceData->Setup = LatentSetupValue;
-		InstanceData->ApplyTo = SharedData->GetApplyTo(Binding);
+		InstanceData->bHasMirrorStateChanged = LatentSetupValue.bShouldMirror != InstanceData->Task->Setup.bShouldMirror;
+		InstanceData->Task->Setup = LatentSetupValue;
+		InstanceData->Task->ApplyTo = SharedData->GetApplyTo(Binding);
 
-		if (!InstanceData->Setup.bShouldMirror || !InstanceData->Input.IsValid() || !InstanceData->Setup.MirrorDataTable)
+		if (!InstanceData->Task->Setup.bShouldMirror || !InstanceData->Input.IsValid() || !InstanceData->Task->Setup.MirrorDataTable)
 		{
 			return;
 		}
 		
-		Context.AppendTask(FAnimNextEvaluationMirroringTask::Make(InstanceData->Setup, InstanceData->ApplyTo, &InstanceData->Cache));
+		Context.AppendTaskPtr(InstanceData->Task);
 	}
 
 	uint32 FMirroringTrait::GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const
@@ -162,7 +168,7 @@ namespace UE::UAF
 
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
-		Collector.AddReferencedObject(InstanceData->Setup.MirrorDataTable);
+		Collector.AddReferencedObject(InstanceData->Task->Setup.MirrorDataTable);
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -178,6 +184,18 @@ namespace UE::UAF
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FMirroringAdditiveTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
 
+	void FMirroringAdditiveTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
+	{
+		FTrait::FInstanceData::Construct(Context, Binding);
+
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+
+		if (!InstanceData->Task.IsValid())
+		{
+			InstanceData->Task = MakeShared<FAnimNextEvaluationMirroringTask>();
+		}
+	}
+
 	void FMirroringAdditiveTrait::PostEvaluate(FEvaluateTraversalContext& Context, const TTraitBinding<IEvaluate>& Binding) const
 	{
 		IEvaluate::PostEvaluate(Context, Binding);
@@ -188,16 +206,16 @@ namespace UE::UAF
 		// Copy since the settings properties are 'latent' and can change.
 		const FMirroringTraitSetupParams LatentSetupValue = SharedData->GetSetup(Binding);;
 
-		InstanceData->bHasMirrorStateChanged = LatentSetupValue.bShouldMirror != InstanceData->Setup.bShouldMirror;
-		InstanceData->Setup = LatentSetupValue;
-		InstanceData->ApplyTo = SharedData->GetApplyTo(Binding);
+		InstanceData->bHasMirrorStateChanged = LatentSetupValue.bShouldMirror != InstanceData->Task->Setup.bShouldMirror;
+		InstanceData->Task->Setup = LatentSetupValue;
+		InstanceData->Task->ApplyTo = SharedData->GetApplyTo(Binding);
 		
-		if (!InstanceData->Setup.bShouldMirror || !InstanceData->Setup.MirrorDataTable)
+		if (!InstanceData->Task->Setup.bShouldMirror || !InstanceData->Task->Setup.MirrorDataTable)
 		{
 			return;
 		}
 		
-		Context.AppendTask(FAnimNextEvaluationMirroringTask::Make(InstanceData->Setup, InstanceData->ApplyTo, &InstanceData->Cache));
+		Context.AppendTaskPtr(InstanceData->Task);
 	}
 
 	void FMirroringAdditiveTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const
@@ -206,162 +224,7 @@ namespace UE::UAF
 
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
-		Collector.AddReferencedObject(InstanceData->Setup.MirrorDataTable);
+		Collector.AddReferencedObject(InstanceData->Task->Setup.MirrorDataTable);
 	}
 	
 } // namespace UE::UAF
-
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-// FAnimNextEvaluationMirroringTask
-
-FAnimNextEvaluationMirroringTask FAnimNextEvaluationMirroringTask::Make(const UE::UAF::FMirroringTraitSetupParams& Setup, const UE::UAF::FMirroringTraitApplyToParams& ApplyTo, UE::UAF::FMirroringTraitCache* Cache)
-{
-	FAnimNextEvaluationMirroringTask Task;
-	Task.Setup = Setup;
-	Task.ApplyTo = ApplyTo;
-	Task.Cache = Cache;
-	return Task;
-}
-
-void FAnimNextEvaluationMirroringTask::Execute(UE::UAF::FEvaluationVM& VM) const
-{
-	QUICK_SCOPE_CYCLE_COUNTER(FAnimNextEvaluationMirroringTask_Execute);
-
-	if (VM.GetActiveNamedSet())
-	{
-		// TODO: Implement with new attribute runtime
-		return;
-	}
-
-	// Pop our top pose and start processing it.
-	TUniquePtr<UE::UAF::FKeyframeState> Keyframe;
-	if (!VM.PopValue(UE::UAF::KEYFRAME_STACK_NAME, Keyframe))
-	{
-		// We have no inputs, nothing to do.
-		return;
-	}
-
-	// We don't support mirroring additive pose at the moment.
-	if (Keyframe->Pose.IsAdditive())
-	{
-		UE_LOG(LogAnimation, Warning, TEXT("FAnimNextEvaluationMirroringTask::Execute - Mirroring an additive pose is not supported."))
-		
-		// Force a bind pose to make it obvious.
-		Keyframe->Pose.SetIdentity(true);
-		VM.PushValue(UE::UAF::KEYFRAME_STACK_NAME, MoveTemp(Keyframe));
-		return;
-	}
-
-	// Rebuild mirror cache (if needed)
-	UE::UAF::FReferencePose ReferencePose = Keyframe->Pose.GetRefPose();
-	EnsureCache(VM, ReferencePose);
-
-	// Determine what channel to skip during this pass.
-	bool bShouldMirrorBones = ApplyTo.bShouldMirrorBones && EnumHasAnyFlags(VM.GetFlags(), UE::UAF::EEvaluationFlags::Bones);
-	bool bShouldMirrorCurves= ApplyTo.bShouldMirrorCurves && EnumHasAnyFlags(VM.GetFlags(), UE::UAF::EEvaluationFlags::Curves);
-	bool bShouldMirrorAttributes = ApplyTo.bShouldMirrorAttributes && EnumHasAnyFlags(VM.GetFlags(), UE::UAF::EEvaluationFlags::Attributes);
-	
-	// After attempting to rebuild cache if its still invalid something went wrong.
-	if (!Cache->IsValid(ReferencePose, Setup.MirrorDataTable, bShouldMirrorBones, bShouldMirrorAttributes))
-	{
-		// Force a bind pose to make it obvious.
-		Keyframe->Pose.SetIdentity(Keyframe->Pose.IsAdditive());
-		VM.PushValue(UE::UAF::KEYFRAME_STACK_NAME, MoveTemp(Keyframe));
-		return;
-	}
-
-	// Mirror keyframe data.
-	
-	if (bShouldMirrorBones)
-	{
-		UE::UAF::MirrorPose(
-			Keyframe->Pose,
-			Setup.MirrorDataTable->MirrorAxis,
-			Cache->MeshBoneIndexToMirroredMeshBoneIndexMap,
-			Cache->MeshSpaceReferencePoseRotations,
-			Cache->MeshSpaceReferenceRotationCorrections);
-	}
-
-	if (bShouldMirrorCurves)
-	{
-		FAnimationRuntime::MirrorCurves(Keyframe->Curves, *Setup.MirrorDataTable);
-	}
-
-
-	VM.PushValue(UE::UAF::KEYFRAME_STACK_NAME, MoveTemp(Keyframe));
-}
-
-void FAnimNextEvaluationMirroringTask::EnsureCache(const UE::UAF::FEvaluationVM& VM, const UE::UAF::FReferencePose& InReferencePose) const
-{
-	checkf(Cache != nullptr, TEXT("FAnimNextEvaluationMirroringTask::EnsureCache - Invalid cache ptr."))
-	
-	if (InReferencePose.SkeletalMesh.IsValid())
-	{
-		const int32 NumBonesForLOD0 = UE::UAF::GetNumOfBonesForMirrorData(InReferencePose);
-		const bool bShouldMirrorBones = ApplyTo.bShouldMirrorBones && EnumHasAnyFlags(VM.GetFlags(), UE::UAF::EEvaluationFlags::Bones);
-		const bool bShouldMirrorAttributes = ApplyTo.bShouldMirrorAttributes && EnumHasAnyFlags(VM.GetFlags(), UE::UAF::EEvaluationFlags::Attributes);
-		const bool bAreMirrorMapsValid = Cache->AreMirrorMapsValid(InReferencePose, Setup.MirrorDataTable, bShouldMirrorBones, bShouldMirrorAttributes);
-		const bool bIsReferencePoseDataValid = Cache->IsReferencePoseDataValid(InReferencePose, bShouldMirrorBones);
-		
-		if (bShouldMirrorBones)
-		{
-			if (!bAreMirrorMapsValid)
-			{
-				Cache->MeshBoneIndexToMirroredMeshBoneIndexMap.SetNumUninitialized(NumBonesForLOD0);
-				UE::UAF::BuildMeshBoneIndexMirrorMap(InReferencePose, *Setup.MirrorDataTable, Cache->MeshBoneIndexToMirroredMeshBoneIndexMap);
-			}
-			
-			if (!bIsReferencePoseDataValid)
-			{
-				Cache->MeshSpaceReferencePoseRotations.SetNumUninitialized(NumBonesForLOD0);
-				Cache->MeshSpaceReferenceRotationCorrections.SetNumUninitialized(NumBonesForLOD0);
-				
-				UE::UAF::BuildReferencePoseMirrorData(
-					InReferencePose,
-					Setup.MirrorDataTable->MirrorAxis,
-					Cache->MeshBoneIndexToMirroredMeshBoneIndexMap,
-					Cache->MeshSpaceReferencePoseRotations,
-					Cache->MeshSpaceReferenceRotationCorrections
-				);
-			}
-
-			if (bShouldMirrorAttributes)
-			{
-				if (!bAreMirrorMapsValid)
-				{
-					// We only care about the mesh bones (LOD0).
-					TArray<FBoneIndexType> RequiredBoneIndexArray;
-					RequiredBoneIndexArray.AddUninitialized(NumBonesForLOD0);
-
-					for (int32 BoneIndex = 0; BoneIndex < RequiredBoneIndexArray.Num(); ++BoneIndex)
-					{
-						RequiredBoneIndexArray[BoneIndex] = InReferencePose.GetSkeletonBoneIndexFromLODBoneIndex(BoneIndex);
-					}
-
-					// Compute mirror map for compact pose.
-
-					FBoneContainer BoneContainer;
-					const USkeleton* Skeleton = InReferencePose.SkeletalMesh->GetSkeleton();
-					BoneContainer.InitializeTo(RequiredBoneIndexArray, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *Skeleton);
-
-					TCustomBoneIndexArray<FSkeletonPoseBoneIndex, FSkeletonPoseBoneIndex> MirrorBoneIndexes;
-					Setup.MirrorDataTable->FillMirrorBoneIndexes(BoneContainer.GetSkeletonAsset(), MirrorBoneIndexes);
-					Setup.MirrorDataTable->FillCompactPoseMirrorBones(BoneContainer, MirrorBoneIndexes, Cache->CompactPoseBoneIndexToMirroredCompactPoseBoneIndexMap);
-				}
-			}
-		}
-		
-	
-	}
-	else
-	{
-		// Clear data to terminate task early.
-		Cache->Clear();
-		
-		UE_LOG(LogAnimation, Warning, TEXT("FAnimNextEvaluationMirroringTask::EnsureCache - Failed to get skeletal mesh asset from reference pose."))
-	}
-
-	// Keep track of latest assets used to build the cache
-	Cache->SkeletalMesh = InReferencePose.SkeletalMesh;
-	Cache->MirrorTable = Setup.MirrorDataTable;
-}

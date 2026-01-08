@@ -4,56 +4,9 @@
 
 #include "TraitCore/TraitBinding.h"
 #include "TraitCore/TraitSharedData.h"
+#include "MirroringTask.h"
 
 #include "MirroringTraitData.generated.h"
-
-class UMirrorDataTable;
-
-/**
- * Mirroring Setup Parameters
- *
- * This struct holds the minimal configuration needed to enable a mirror pass.
- *
- * @see UMirrorDataTable, FMirroringTrait, FMirroringAdditiveTrait
- */
-USTRUCT(BlueprintType, meta = (DisplayName = "Mirroring Trait Setup Parameters"))
-struct FUAFMirroringTraitSetupParams
-{
-	GENERATED_BODY()
-
-	// Whether to perform mirror pass
-	UPROPERTY(EditAnywhere, Category = Settings, meta=(DisplayName = "Mirror"))
-	bool bShouldMirror = true;
-
-	// Data table to map bones to their mirrored counterpart
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ExportAsReference="true"))
-	TObjectPtr<const UMirrorDataTable> MirrorDataTable = nullptr;
-};
-
-/**
- * Mirroring Apply/Filter Parameters
- *
- * This struct holds flags for the channels that can be affected during the mirror pass (i.e. Bones, Curves, Attributes).
- *
- * @see FMirroringTrait, FMirroringAdditiveTrait, FAnimNextEvaluationMirroringTask
- */
-USTRUCT(BlueprintType, meta = (DisplayName = "Mirroring Trait Apply To Parameters"))
-struct FUAFMirroringTraitApplyToParams
-{
-	GENERATED_BODY()
-
-	// Whether to mirror bone transforms
-	UPROPERTY(EditAnywhere, Category = Channels, meta=(DisplayName = "Bones"))
-	bool bShouldMirrorBones = true;
-
-	// Whether to mirror animation curves
-	UPROPERTY(EditAnywhere, Category = Channels, meta=(DisplayName = "Curves"))
-	bool bShouldMirrorCurves = true;
-
-	// Whether to mirror attributes
-	UPROPERTY(EditAnywhere, Category = Channels, meta=(DisplayName = "Attributes"))
-	bool bShouldMirrorAttributes = true;
-};
 
 /** A trait that can mirror an input's keyframe data. */
 USTRUCT(meta = (DisplayName = "Mirroring", ShowTooltip = true))
@@ -109,8 +62,6 @@ struct FMirroringAdditiveTraitSharedData : public FAnimNextTraitSharedData
 namespace UE::UAF
 {
 	// Namespaced alias
-	using FMirroringTraitSetupParams = FUAFMirroringTraitSetupParams;
-	using FMirroringTraitApplyToParams = FUAFMirroringTraitApplyToParams;
 	using FMirroringTraitData = FMirroringTraitSharedData;
 	using FMirroringAdditiveTraitData = FMirroringAdditiveTraitSharedData;
 	

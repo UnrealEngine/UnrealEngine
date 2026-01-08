@@ -24,6 +24,10 @@
 		{
 			"Name": "UAFAnimGraph",
 			"Enabled": true
+		},
+		{
+			"Name": "UAFMirroring",
+			"Enabled": true
 		}
 	],
 	"Modules" :

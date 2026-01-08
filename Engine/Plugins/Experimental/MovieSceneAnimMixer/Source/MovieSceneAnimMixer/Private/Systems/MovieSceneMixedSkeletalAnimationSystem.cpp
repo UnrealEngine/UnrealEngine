@@ -89,6 +89,7 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 			AnimMixerComponents->Task,
 			AnimMixerComponents->MixerEntry,
 			AnimMixerComponents->RootMotionSettings,
+			AnimMixerComponents->MirrorTable,
 			AnimMixerComponents->Tags.RequiresBlending
 		});
 	}
@@ -122,10 +123,12 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 		TComponentWriter<FMovieSceneRootMotionSettings> OutRootMotionSettings = Allocation->WriteComponents(AnimMixerComponents->RootMotionSettings, WriteContext);
 		TOptionalComponentReader<TObjectPtr<UMovieSceneAnimationMixerLayer>> OptMixerLayers = Allocation->TryReadComponents(AnimMixerComponents->MixerLayer);
 		
+		TComponentWriter<TObjectPtr<UMirrorDataTable>> OutMirrorTables = Allocation->WriteComponents(AnimMixerComponents->MirrorTable, WriteContext);
 		for (int32 Index = 0; Index < Num; ++Index)
 		{
 			// Initialize a null (empty) task, will be written during evaluation
 			OutTasks[Index] = nullptr;
+			OutMirrorTables[Index] = nullptr;
 
 			const FMovieSceneSkeletalAnimationComponentData& SkeletalAnim = SkeletalAnimationData[Index];
 			if (SkeletalAnim.Section)
@@ -146,6 +149,7 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 					LegacySwapRootBone = SkelAnimTrack->SwapRootBone;
 				}
 				OutRootMotionSettings[Index].LegacySwapRootBone = LegacySwapRootBone;
+				OutMirrorTables[Index] = SkeletalAnim.Section->Params.MirrorDataTable;
 
 				if (bCapturePreAnimatedState)
 				{

@@ -19,7 +19,8 @@ namespace UnrealBuildTool.Rules
 					"AnimGraphRuntime",
 					"UAF",
 					"UAFAnimGraph",
-					"SlateCore"
+					"SlateCore",
+					"UAFMirroring"
 				}
 			);
 

@@ -45,6 +45,7 @@
 #include "Systems/MovieSceneRootMotionSystem.h"
 #include "AnimSubsystem_SequencerMixer.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
+#include "MirroringTask.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerSystem)
 
@@ -227,6 +228,15 @@ namespace UE::MovieScene
 
 					// Evaluate the pose itself
 					Mixer->EvaluationProgram->AppendTaskPtr(MixerEntry->EvalTask);
+
+					// Mirror if specified
+					if (MixerEntry->MirrorTable)
+					{
+						// Add a mirroring task
+						TSharedPtr<FAnimNextEvaluationMirroringTask> MirrorTask = MakeShared<FAnimNextEvaluationMirroringTask>();
+						MirrorTask->Setup.MirrorDataTable = MixerEntry->MirrorTable;
+						Mixer->EvaluationProgram->AppendTaskPtr(MirrorTask);
+					}
 
 					// Handle root space conversions and manipulations
 					{
@@ -557,6 +567,7 @@ UMovieSceneAnimMixerSystem::UMovieSceneAnimMixerSystem(const FObjectInitializer&
 		DefineComponentConsumer(GetClass(), AnimMixerComponents->Task);
 		DefineComponentConsumer(GetClass(), AnimMixerComponents->Target);
 		DefineComponentConsumer(GetClass(), AnimMixerComponents->Priority);
+		DefineComponentConsumer(GetClass(), AnimMixerComponents->MirrorTable);
 		DefineComponentProducer(GetClass(), AnimMixerComponents->MixerTask);
 	}
 }
@@ -689,6 +700,7 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 		.Read(AnimMixerComponents->Priority)
 		.ReadOptional(TrackComponents->SkeletalAnimation)
 		.ReadOptional(AnimMixerComponents->RootMotionSettings)
+		.ReadOptional(AnimMixerComponents->MirrorTable)
 		.FilterAll({ BuiltInComponents->Tags.NeedsLink})
 		.Iterate_PerEntity( &Linker->EntityManager,
 		[this, &NewMixers, BuiltInComponents, AnimMixerComponents]
@@ -701,7 +713,8 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 			TSharedPtr<FAnimNextEvaluationTask> Task,
 			int32 Priority,
 			const FMovieSceneSkeletalAnimationComponentData* SkelAnimData,
-			const FMovieSceneRootMotionSettings* RootMotionSettings)
+			const FMovieSceneRootMotionSettings* RootMotionSettings,
+			const TObjectPtr<UMirrorDataTable>* OptMirrorDataTable)
 			{
 				// For new entities, we 'resolve' the animation target so if 'Automatic' is picked we choose the right one automatically.
 				Target = ResolveAnimationTarget(BoundObjectKey, Target, SkelAnimData);
@@ -767,10 +780,10 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 				{
 					Entry->RootMotionLifetimeReference = nullptr;
 				}
-
 				const FComponentMask& Type = Linker->EntityManager.GetEntityType(EntityID);
 				Entry->bAdditive = Type.Contains(BuiltInComponents->Tags.AdditiveAnimation);
 				Entry->bRequiresBlend = Type.Contains(AnimMixerComponents->Tags.RequiresBlending);
+				Entry->MirrorTable = OptMirrorDataTable ? *OptMirrorDataTable : nullptr;
 
 				TSharedPtr<FMovieSceneAnimMixer> ExistingMixer = Entry->WeakMixer.Pin();
 				if (ExistingMixer)
