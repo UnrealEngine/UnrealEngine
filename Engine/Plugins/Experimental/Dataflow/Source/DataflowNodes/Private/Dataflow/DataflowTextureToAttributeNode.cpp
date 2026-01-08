@@ -9,6 +9,10 @@
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
 #include "ImageCore.h"
 
+#if WITH_EDITOR
+#include "UObject/UObjectGlobals.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowTextureToAttributeNode)
 
 #define LOCTEXT_NAMESPACE "DataflowTextureToAttributeNode"
@@ -55,6 +59,18 @@ FDataflowTextureToAttributeNode::FDataflowTextureToAttributeNode(const UE::Dataf
 	RegisterInputConnection(&UVChannel);
 	RegisterInputConnection(&AttributeName);
 	RegisterOutputConnection(&Collection, &Collection);
+}
+
+FDataflowTextureToAttributeNode::~FDataflowTextureToAttributeNode()
+{
+	StopListeningToTextureChanges();
+}
+
+void FDataflowTextureToAttributeNode::PostSerialize(const FArchive& Ar)
+{
+	FDataflowNode::PostSerialize(Ar);
+	StopListeningToTextureChanges();
+	StartListeningToTextureChanges();
 }
 
 void FDataflowTextureToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -178,6 +194,51 @@ FDataflowNode::FAttributeKey FDataflowTextureToAttributeNode::GetVertexAttribute
 		.AttributeName = FName(GetValue(Context, &AttributeName, AttributeName)),
 		.GroupName = VertexGroup.Name,
 	};
+}
+
+void FDataflowTextureToAttributeNode::OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FDataflowTextureToAttributeNode, Texture))
+	{
+		StopListeningToTextureChanges();
+		StartListeningToTextureChanges();
+	}
+}
+
+void FDataflowTextureToAttributeNode::StartListeningToTextureChanges()
+{
+#if WITH_EDITOR
+	check(!TextureChangeDelegateHandle.IsValid());
+	TextureChangeDelegateHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FDataflowTextureToAttributeNode::OnTextureChanged);
+#endif
+}
+
+void FDataflowTextureToAttributeNode::StopListeningToTextureChanges()
+{
+#if WITH_EDITOR
+	if (TextureChangeDelegateHandle.IsValid())
+	{
+		FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+		TextureChangeDelegateHandle.Reset();
+	}
+#endif
+}
+
+void FDataflowTextureToAttributeNode::OnTextureChanged(UObject* Object, FPropertyChangedEvent& Event)
+{
+	if (IsValid(Texture) && IsValid(Object) && Texture == Object)
+	{
+		TWeakPtr<FDataflowNode> LocalWeakThis = this->AsWeak();
+		ExecuteOnGameThread(TEXT("FDataflowTextureToAttributeNode::OnTextureChanged"),
+			[LocalWeakThis]()
+			{
+				if (TSharedPtr<FDataflowNode> SharedThis = LocalWeakThis.Pin())
+				{
+					SharedThis->Invalidate();
+				}
+			}
+		);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE 

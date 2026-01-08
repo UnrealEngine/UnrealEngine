@@ -5,6 +5,7 @@
 #include "Dataflow/DataflowNode.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
+#include "Delegates/IDelegateInstance.h"
 
 #include "DataflowTextureToAttributeNode.generated.h"
 
@@ -23,6 +24,7 @@ struct FDataflowTextureToAttributeNode : public FDataflowNode
 
 public:
 	FDataflowTextureToAttributeNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	virtual ~FDataflowTextureToAttributeNode();
 
 private:
 	/** Collection to transfer the attribute data to */
@@ -47,6 +49,13 @@ private:
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	virtual FAttributeKey GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const override;
+
+	virtual void PostSerialize(const FArchive& Ar) override;
+	virtual void OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& InPropertyChangedEvent) override;
+	void StartListeningToTextureChanges();
+	void StopListeningToTextureChanges();
+	void OnTextureChanged(UObject* Object, FPropertyChangedEvent& Event);
+	FDelegateHandle TextureChangeDelegateHandle;
 };
 
 namespace UE::Dataflow
