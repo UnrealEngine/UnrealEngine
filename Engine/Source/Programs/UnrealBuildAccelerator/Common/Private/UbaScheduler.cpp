@@ -212,6 +212,12 @@ namespace uba
 			DirectoryCache().CreateDirectory(m_session.GetLogger(), StringBuffer<>(m_session.GetSessionDir()).Append(TCV("inputs")).data);
 
 		m_session.SetOuterScheduler(this);
+
+		if (m_maxRacingWeight != 0 && !m_session.AllowKeepFilesInMemory())
+		{
+			m_maxRacingWeight = 0;
+			m_session.GetLogger().Warning(TC("Session has keepFilesInMemoryDisabled. Racing will not work and has been disabled"));
+		}
 	}
 
 	Scheduler::~Scheduler()

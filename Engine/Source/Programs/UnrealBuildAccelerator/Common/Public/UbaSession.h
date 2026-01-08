@@ -99,6 +99,7 @@ namespace uba
 		bool ShouldStoreIntermediateFilesCompressed() const { return m_storeIntermediateFilesCompressed; }
 		bool WritePlaceholders() const { return m_writePlaceholders; }
 		bool HasDetailedtrace() const { return m_detailedTrace; }
+		bool AllowKeepFilesInMemory() const { return m_allowKeepFilesInMemory; }
 
 		// Will write current state of trace directly to disk
 		bool SaveSnapshotOfTrace();
