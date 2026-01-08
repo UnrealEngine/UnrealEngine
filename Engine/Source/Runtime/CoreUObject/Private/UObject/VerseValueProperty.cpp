@@ -353,7 +353,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 
 		if (Result.IsError())
 		{
-			UE_LOG(LogProperty, Error, TEXT("Invalid value for %s"), *GetFullName());
+			UE_LOG(LogProperty, Warning, TEXT("Invalid value for %s"), *GetFullName());
 			return EConvertFromTypeResult::CannotConvert;
 		}
 		V_DIE_UNLESS(Result.IsReturn());
