@@ -2677,6 +2677,30 @@ namespace uba
 	{
 	}
 
+	void Visualizer::GetFontMetrics(int& outFh, int& outOffset, int height)
+	{
+		outFh = height;
+		outOffset = 0;
+		if (height <= 13)
+		{
+			++outFh;
+			--outOffset;
+		}
+		if (height <= 11)
+			++outFh;
+		if (height <= 9)
+			++outFh;
+		if (height <= 8)
+			++outFh;
+		if (height <= 6)
+		{
+			++outFh;
+			--outOffset;
+		}
+		if (height <= 4)
+			--outOffset;
+	}
+
 	bool Visualizer::NewTrace(u32 replay, bool paused)
 	{
 		m_replay = replay;
@@ -2830,27 +2854,8 @@ namespace uba
 	void Visualizer::UpdateFont(Font& font, int height, bool createUnderline)
 	{
 		font.height = height;
-
-		int fh = height;
-		font.offset = 0;
-		if (height <= 13)
-		{
-			++fh;
-			--font.offset;
-		}
-		if (height <= 11)
-			++fh;
-		if (height <= 9)
-			++fh;
-		if (height <= 8)
-			++fh;
-		if (height <= 6)
-		{
-			++fh;
-			--font.offset;
-		}
-		if (height <= 4)
-			--font.offset;
+		int fh;
+		GetFontMetrics(fh, font.offset, height);
 
 		if (font.handle)
 			m_backend.DeleteFont(font.handle);

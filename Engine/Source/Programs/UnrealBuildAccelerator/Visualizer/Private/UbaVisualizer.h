@@ -46,6 +46,7 @@ namespace uba
 		virtual void PostNewTitle(const StringView& title);
 		virtual bool UpdateSelection();
 		virtual void StopUpdate();
+		virtual void GetFontMetrics(int& outFh, int& outOffset, int height);
 
 		bool NewTrace(u32 replay, bool paused);
 		bool UpdateTrace();
