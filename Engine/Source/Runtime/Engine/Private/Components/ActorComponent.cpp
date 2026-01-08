@@ -98,6 +98,12 @@ FAutoConsoleVariableRef GTickComponentLatentActionsWithTheComponentCVar(
 /** Enable to log out all render state create, destroy and updatetransform events */
 #define LOG_RENDER_STATE 0
 
+/** Static delegate broadcasted when the first active FGlobalComponentReregisterContext is created. */
+FGlobalComponentReregisterContext::FOnGlobalComponentReregisterContextCreated FGlobalComponentReregisterContext::GlobalComponentReregisterContextCreatedEvent;
+
+/** Static delegate broadcasted when the last active FGlobalComponentReregisterContext is destroyed. */
+FGlobalComponentReregisterContext::FOnGlobalComponentReregisterContextDestroyed FGlobalComponentReregisterContext::GlobalComponentReregisterContextDestroyedEvent;
+
 /** Static var indicating activity of reregister context */
 int32 FGlobalComponentReregisterContext::ActiveGlobalReregisterContextCount = 0;
 
@@ -365,6 +371,12 @@ FGlobalComponentReregisterContext::FGlobalComponentReregisterContext()
 		ComponentContexts.Add(new FComponentReregisterContext(Component, &ScenesToUpdateAllPrimitiveSceneInfos));
 	}
 
+	// Only broadcast if this is the first active context
+	if (ActiveGlobalReregisterContextCount == 1)
+	{
+		GlobalComponentReregisterContextCreatedEvent.Broadcast();
+	}
+
 	UpdateAllPrimitiveSceneInfos();
 }
 
@@ -394,6 +406,8 @@ FGlobalComponentReregisterContext::FGlobalComponentReregisterContext(const TArra
 				ComponentContexts.Add(new FComponentReregisterContext(Component, &ScenesToUpdateAllPrimitiveSceneInfos));
 			}
 		}
+
+		GlobalComponentReregisterContextCreatedEvent.Broadcast();
 		
 		UpdateAllPrimitiveSceneInfos();
 	}
@@ -407,6 +421,8 @@ FGlobalComponentReregisterContext::~FGlobalComponentReregisterContext()
 	if (--ActiveGlobalReregisterContextCount == 0)
 	{
 		ComponentContexts.Empty();
+
+		GlobalComponentReregisterContextDestroyedEvent.Broadcast();
 		
 		UpdateAllPrimitiveSceneInfos();
 	}

@@ -6,6 +6,7 @@
 #include "FastGeoStreamingModule.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Streaming/LevelStreamingDelegates.h"
+#include "ComponentReregisterContext.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
@@ -173,6 +174,11 @@ void UFastGeoWorldSubsystem::PostInitialize()
 	UWorld* World = GetWorld();
 
 	FWorldDelegates::OnWorldCleanup.AddUObject(this, &UFastGeoWorldSubsystem::OnWorldCleanup);
+	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextCreated().AddUObject(this, &UFastGeoWorldSubsystem::OnGlobalComponentReregisterContextCreated);
+	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().AddUObject(this, &UFastGeoWorldSubsystem::OnGlobalComponentReregisterContextDestroyed);
+#if WITH_EDITOR
+	FWorldDelegates::OnPreRecreateScene.AddUObject(this, &UFastGeoWorldSubsystem::OnPreRecreateScene);
+#endif
 
 	if (World->IsPartitionedWorld() && World->IsGameWorld())
 	{
@@ -198,6 +204,11 @@ void UFastGeoWorldSubsystem::Deinitialize()
 	UWorld* World = GetWorld();
 
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
+	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextCreated().RemoveAll(this);
+	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().RemoveAll(this);
+#if WITH_EDITOR
+	FWorldDelegates::OnPreRecreateScene.RemoveAll(this);
+#endif
 
 	if (World->IsGameWorld())
 	{
@@ -289,6 +300,59 @@ void UFastGeoWorldSubsystem::OnWorldCleanup(UWorld* World, bool bSessionEnded, b
 	PendingDestroyContainers.Reset();
 }
 
+void UFastGeoWorldSubsystem::OnGlobalComponentReregisterContextCreated()
+{
+	check(ReregisteringFastGeoContainers.IsEmpty());
+
+	WaitForAllAsyncJobsCompletion();
+	
+	TGuardValue<bool> GuardValue(bWaitingForCompletion, true);
+	UWorld* World = GetWorld();
+	for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+	{
+		UFastGeoContainer* FastGeo = *It;
+		if ((FastGeo->GetWorld() == World) && FastGeo->IsRegistered())
+		{
+			FastGeo->Unregister();
+			ReregisteringFastGeoContainers.Add(FastGeo);
+		}
+	}
+
+	WaitForAllAsyncJobsCompletion();
+}
+
+void UFastGeoWorldSubsystem::OnGlobalComponentReregisterContextDestroyed()
+{
+	WaitForAllAsyncJobsCompletion();
+
+	TGuardValue<bool> GuardValue(bWaitingForCompletion, true);
+	for (const TWeakObjectPtr<UFastGeoContainer>& WeakFastGeo : ReregisteringFastGeoContainers)
+	{
+		UFastGeoContainer* FastGeo = WeakFastGeo.Get();
+		if (FastGeo && !FastGeo->IsRegistered())
+		{
+			FastGeo->Register();
+		}
+	}
+
+	WaitForAllAsyncJobsCompletion();
+
+	ReregisteringFastGeoContainers.Empty();
+}
+
+#if WITH_EDITOR
+void UFastGeoWorldSubsystem::OnPreRecreateScene(UWorld* World)
+{
+	if (World == GetWorld())
+	{
+		// Make sure to flush AsyncRenderStateJobQueue, as it holds a raw pointer to the scene until it completes
+		const bool bWaitForCompletion = true;
+		ProcessAsyncRenderStateJobs(bWaitForCompletion);
+		check(!AsyncRenderStateJobQueue.IsValid());
+	}
+}
+#endif // WITH_EDITOR
+
 void UFastGeoWorldSubsystem::OnLevelComponentsUpdated(UWorld* World, ULevel* Level)
 {
 	if (World != GetWorld())
@@ -375,17 +439,20 @@ void UFastGeoWorldSubsystem::OnRemoveLevelFromWorldExtension(ULevel* InLevel, co
 
 void UFastGeoWorldSubsystem::OnUpdateLevelStreaming()
 {
-	UWorld* World = GetWorld();
-	if (World->GetShouldForceUnloadStreamingLevels())
+	if (GetWorld()->GetShouldForceUnloadStreamingLevels())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnUpdateLevelStreaming);
+		WaitForAllAsyncJobsCompletion();
+	}
+}
 
-		const bool bWaitForCompletion = true;
-		ProcessAsyncRenderStateJobs(bWaitForCompletion);
-		if (FPhysScene* PhysScene = World->GetPhysicsScene())
-		{
-			PhysScene->ProcessAsyncPhysicsStateJobs(bWaitForCompletion);
-		}
+void UFastGeoWorldSubsystem::WaitForAllAsyncJobsCompletion()
+{
+	const bool bWaitForCompletion = true;
+	ProcessAsyncRenderStateJobs(bWaitForCompletion);
+	if (FPhysScene* PhysScene = GetWorld()->GetPhysicsScene())
+	{
+		PhysScene->ProcessAsyncPhysicsStateJobs(bWaitForCompletion);
 	}
 }
 

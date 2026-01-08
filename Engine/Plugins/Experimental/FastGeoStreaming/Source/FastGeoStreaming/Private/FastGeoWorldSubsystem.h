@@ -95,20 +95,22 @@ private:
 	void OnLevelComponentsCleared(UWorld* World, ULevel* Level);
 	void OnAddLevelToWorldExtension(ULevel* Level, const bool bWaitForCompletion, bool& bOutHasCompleted);
 	void OnRemoveLevelFromWorldExtension(ULevel* Level, const bool bWaitForCompletion, bool& bOutHasCompleted);
+	void OnGlobalComponentReregisterContextCreated();
+	void OnGlobalComponentReregisterContextDestroyed();
 #if DO_CHECK
 	void OnLevelAddedToWorld(ULevel* Level, UWorld* World);
 	void OnLevelRemovedFromWorld(ULevel* Level, UWorld* World);
 	void CheckNoPendingTasks(ULevel* Level, UWorld* World);
 #endif
-
+#if WITH_EDITOR
+	void OnPreRecreateScene(UWorld* World);
+#endif
 	void ForEachHLODObjectInCell(const UWorldPartitionRuntimeCell*, TFunction<void(IWorldPartitionHLODObject*)>);
-
 	void RequestAsyncRenderStateTasksBudget_Concurrent(float& OutAvailableTimeBudgetMS, int32& OutAvaiableComponentsBudget, int32& OutTimeEpoch);
 	void CommitAsyncRenderStateTasksBudget_Concurrent(float InUsedTimeBudgetMS, int32& InUsedComponentsBudget, int32 TimeEpoch);
-
 	void PushAsyncDestroyContainer(UFastGeoContainer* FastGeo);
-
 	FFastGeoAsyncRenderStateJobQueue* GetOrCreateJobQueue();
+	void WaitForAllAsyncJobsCompletion();
 
 	UPROPERTY()
 	TSet<TObjectPtr<UFastGeoContainer>> PendingDestroyContainers;
@@ -129,6 +131,7 @@ private:
 	bool bWaitingForCompletion = false;
 
 	TUniquePtr<FFastGeoAsyncRenderStateJobQueue> AsyncRenderStateJobQueue;
+	TArray<TWeakObjectPtr<UFastGeoContainer>> ReregisteringFastGeoContainers;
 
 	friend class UFastGeoContainer;
 };
