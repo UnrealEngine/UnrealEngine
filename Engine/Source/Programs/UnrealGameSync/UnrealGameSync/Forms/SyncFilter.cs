@@ -50,7 +50,7 @@ namespace UnrealGameSync
 				{
 					if (IsReadOnly)
 					{
-						return $"{CategoryName} (Read Only)";
+						return $"{CategoryName} (Disabled)";
 					}
 
 					return CategoryName;
