@@ -206,12 +206,6 @@ void UAutomatedSequencePerfTest::TeardownTest(bool bExitAfterTeardown)
 	NextMap();
 }
 
-void UAutomatedSequencePerfTest::Exit()
-{
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedSequencePerfTest::Exit"));
-	Super::Exit();
-}
-
 bool UAutomatedSequencePerfTest::TryStartCSVProfiler(FString CSVFileName, const FString& DestinationFolder, int32 Frames)
 {
 #if CSV_PROFILER

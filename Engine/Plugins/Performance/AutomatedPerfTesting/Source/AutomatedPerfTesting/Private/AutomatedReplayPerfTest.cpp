@@ -123,11 +123,6 @@ void UAutomatedReplayPerfTest::TeardownTest(bool bExitAfterTeardown)
 	Super::TeardownTest(bExitAfterTeardown);
 }
 
-void UAutomatedReplayPerfTest::Exit()
-{
-	Super::Exit();
-}
-
 void UAutomatedReplayPerfTest::OnInit()
 {
 	Super::OnInit();

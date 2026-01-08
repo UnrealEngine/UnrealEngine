@@ -35,11 +35,6 @@ public:
 	UE_API virtual void SetupTest() override;
 	UE_API virtual void OnTick(float TimeDelta) override;
 
-	UFUNCTION()
-	UE_API virtual void RunTest() override;
-	UE_API virtual void TeardownTest(bool bExitAfterTeardown = true) override;
-	UE_API virtual void Exit() override;
-
 protected:
 	UE_API virtual void OnRequestFailed();
 	UE_API virtual void OnScenarioStarted(const FString& InName);

@@ -145,8 +145,6 @@ protected:
 	// ~Begin UGauntletTestController Interface
 	UE_API virtual void OnInit() override;
 	UE_API virtual void OnTick(float TimeDelta) override;
-	UE_API virtual void OnStateChange(FName OldState, FName NewState) override;
-	UE_API virtual void OnPreMapChange() override;
 	UE_API virtual void BeginDestroy() override;
 	// ~End UGauntletTestController Interface
 

@@ -607,16 +607,6 @@ void UAutomatedPerfTestControllerBase::OnTick(float TimeDelta)
 	MarkHeartbeatActive();
 }
 
-void UAutomatedPerfTestControllerBase::OnStateChange(FName OldState, FName NewState)
-{
-	Super::OnStateChange(OldState, NewState);
-}
-
-void UAutomatedPerfTestControllerBase::OnPreMapChange()
-{
-	Super::OnPreMapChange();
-}
-
 void UAutomatedPerfTestControllerBase::BeginDestroy()
 {
 	UnbindAllDelegates();

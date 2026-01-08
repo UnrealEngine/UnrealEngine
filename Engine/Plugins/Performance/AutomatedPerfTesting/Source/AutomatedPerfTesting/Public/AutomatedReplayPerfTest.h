@@ -57,7 +57,6 @@ public:
 	UFUNCTION()
 	UE_API virtual void RunTest() override;
 	UE_API virtual void TeardownTest(bool bExitAfterTeardown = true) override;
-	UE_API virtual void Exit() override;
 
 protected:
 	UE_API virtual void OnInit() override;
