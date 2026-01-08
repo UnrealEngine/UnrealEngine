@@ -3,6 +3,7 @@
 
 #include "ShaderFormatOpenGL.h"
 
+#include "DXCWrapper.h"
 #include "ShaderCompilerCommon.h"
 #include "ShaderPreprocessor.h"
 #include "ShaderPreprocessTypes.h"
@@ -35,7 +36,14 @@ class FShaderFormatGLSL : public UE::ShaderCompilerCommon::FBaseShaderFormat
 		check(Format == NAME_GLSL_150_ES3_1 || Format == NAME_GLSL_ES3_1_ANDROID);
 	}
 
+	const uint32 ShaderConductorVersionHash;
+
 public:
+	FShaderFormatGLSL(uint32 InShaderConductorVersionHash)
+		: ShaderConductorVersionHash(InShaderConductorVersionHash)
+	{
+	}
+
 	virtual uint32 GetVersion(FName Format) const override
 	{
 		CheckFormat(Format);
@@ -49,6 +57,7 @@ public:
 
 		uint32 Version = GetTypeHash(HLSLCC_VersionMinor);
 		Version = HashCombine(Version, BaseHash);
+		Version = HashCombine(Version, GetTypeHash(ShaderConductorVersionHash));
 
 		return Version;
 	}
@@ -125,7 +134,7 @@ public:
 
 static IShaderFormat* Singleton = nullptr;
 
-class FShaderFormatOpenGLModule : public IShaderFormatModule
+class FShaderFormatOpenGLModule : public IShaderFormatModule, public FShaderConductorModuleWrapper
 {
 public:
 	virtual ~FShaderFormatOpenGLModule() override
@@ -137,7 +146,7 @@ public:
 	{
 		if (!Singleton)
 		{
-			Singleton = new FShaderFormatGLSL();
+			Singleton = new FShaderFormatGLSL(FShaderConductorModuleWrapper::GetModuleVersionHash());
 		}
 		return Singleton;
 	}

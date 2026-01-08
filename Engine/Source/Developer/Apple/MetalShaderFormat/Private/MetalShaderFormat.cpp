@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetalShaderFormat.h"
+#include "DXCWrapper.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Interfaces/IShaderFormat.h"
@@ -58,8 +59,11 @@ static const FGuid UE_SHADER_METAL_VER = FGuid("B0DC25EF-C34D-437A-94E5-5E5146AF
 
 class FMetalShaderFormat : public UE::ShaderCompilerCommon::FBaseShaderFormat 
 {
+	const uint32 ShaderConductorVersionHash;
+
 public:
-	FMetalShaderFormat()
+	FMetalShaderFormat(uint32 InShaderConductorVersionHash)
+		: ShaderConductorVersionHash(InShaderConductorVersionHash)
 	{
 		FMetalCompilerToolchain::CreateAndInit();
 	}
@@ -106,6 +110,7 @@ public:
 
 		Result = HashCombine(Result, GetTypeHash(HLSLCC_VersionMinor));
 		Result = HashCombine(Result, GetTypeHash(UE_SHADER_METAL_VER));
+		Result = HashCombine(Result, GetTypeHash(ShaderConductorVersionHash));
 
 		return Result;
 	}
@@ -452,7 +457,7 @@ public:
 
 static IShaderFormat* Singleton = nullptr;
 
-class FMetalShaderFormatModule : public IShaderFormatModule
+class FMetalShaderFormatModule : public IShaderFormatModule, public FShaderConductorModuleWrapper
 {
 public:
 	virtual ~FMetalShaderFormatModule()
@@ -467,7 +472,7 @@ public:
 
 	virtual void StartupModule() override
 	{
-		Singleton = new FMetalShaderFormat();
+		Singleton = new FMetalShaderFormat(FShaderConductorModuleWrapper::GetModuleVersionHash());
 	}
 
 	virtual void ShutdownModule() override
