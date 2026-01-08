@@ -13,7 +13,7 @@
 #include "AnimNextVariableEntry.generated.h"
 
 class UAnimNextRigVMAssetEditorData;
-class UAnimNextModule_EditorData;
+class UUAFSystem_EditorData;
 class UAnimNextSharedVariables_EditorData;
 class UAnimNextVariableBinding;
 class UAnimNextSharedVariablesEntry;
@@ -60,7 +60,7 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	GENERATED_BODY()
 
 	friend class UAnimNextRigVMAssetEditorData;
-	friend class UAnimNextModule_EditorData;
+	friend class UUAFSystem_EditorData;
 	friend class UAnimNextSharedVariables_EditorData;
 	friend class UAnimNextSharedVariablesEntry;
 	friend class UAnimNextStateTreeTreeEditorData;

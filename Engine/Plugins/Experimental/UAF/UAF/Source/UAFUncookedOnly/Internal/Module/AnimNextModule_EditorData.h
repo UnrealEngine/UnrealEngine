@@ -31,11 +31,11 @@ namespace UE::UAF::Editor
 
 /** Editor data for AnimNext modules */
 UCLASS(MinimalAPI)
-class UAnimNextModule_EditorData : public UAnimNextSharedVariables_EditorData
+class UUAFSystem_EditorData : public UAnimNextSharedVariables_EditorData
 {
 	GENERATED_BODY()
 
-	friend class UAnimNextModuleFactory;
+	friend class UUAFSystemFactory;
 	friend class UAnimNextEdGraph;
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend struct UE::UAF::Editor::FUtils;

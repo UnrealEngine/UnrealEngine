@@ -65,8 +65,8 @@ TEST_CLASS(FAssetCreationTests, "Animation.UAF.Functional")
 		TestCommandBuilder
 			.Do(TEXT("Create AnimNext Module Asset"), [&]()
 			{
-				const TSubclassOf<UAnimNextModuleFactory> ModuleFactoryClass = UAnimNextModuleFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextModuleFactory>(), UUAFSystem::StaticClass(), "NewAnimNextModule");				
+				const TSubclassOf<UUAFSystemFactory> ModuleFactoryClass = UUAFSystemFactory::StaticClass();
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSystemFactory>(), UUAFSystem::StaticClass(), "NewAnimNextModule");				
 				AnimNextAsset = CastChecked<UUAFSystem>(FactoryObject);
 			})
 			.Then(TEXT("Assert AnimNext Module Asset Created and Open in Editor"), [&]()

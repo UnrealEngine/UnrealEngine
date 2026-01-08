@@ -186,7 +186,7 @@ void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
 								));
 						};
 
-						if(EditorData->IsA<UAnimNextModule_EditorData>())
+						if(EditorData->IsA<UUAFSystem_EditorData>())
 						{
 							for(TObjectIterator<UScriptStruct> It; It; ++It)
 							{

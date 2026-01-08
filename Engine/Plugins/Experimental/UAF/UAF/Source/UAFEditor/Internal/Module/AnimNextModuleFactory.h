@@ -7,11 +7,11 @@
 #include "AnimNextModuleFactory.generated.h"
 
 UCLASS(MinimalAPI)
-class UAnimNextModuleFactory : public UFactory
+class UUAFSystemFactory : public UFactory
 {
 	GENERATED_BODY()
 
-	UAnimNextModuleFactory();
+	UUAFSystemFactory();
 	
 	virtual bool ConfigureProperties() override;
 	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext) override;

@@ -66,8 +66,8 @@ TEST_CLASS(FAssetBlueprintTests, "Animation.UAF.Functional")
 			.Do(TEXT("Create UAF Module Asset"), [&]()
 			{
 				const FString UAFModuleName = "NewAnimNextModule";
-				const TSubclassOf<UAnimNextModuleFactory> ModuleFactoryClass = UAnimNextModuleFactory::StaticClass();
-				UObject* factoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextModuleFactory>(), UUAFSystem::StaticClass(), UAFModuleName);				
+				const TSubclassOf<UUAFSystemFactory> ModuleFactoryClass = UUAFSystemFactory::StaticClass();
+				UObject* factoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSystemFactory>(), UUAFSystem::StaticClass(), UAFModuleName);				
 				UAFAsset = CastChecked<UUAFSystem>(factoryObject);			
 				ASSERT_THAT(IsNotNull(UAFAsset));
 				ASSERT_THAT(AreEqual(UAFModuleName, UAFAsset->GetFName()));

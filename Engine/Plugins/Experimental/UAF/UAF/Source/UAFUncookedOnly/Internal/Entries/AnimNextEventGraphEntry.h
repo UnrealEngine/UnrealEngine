@@ -10,7 +10,7 @@
 #include "AnimNextEventGraphEntry.generated.h"
 
 class UAnimNextRigVMAssetEditorData;
-class UAnimNextModule_EditorData;
+class UUAFSystem_EditorData;
 class UAnimNextEdGraph;
 
 namespace UE::UAF::Tests
@@ -34,8 +34,8 @@ class UAnimNextEventGraphEntry : public UAnimNextRigVMAssetEntry, public IAnimNe
 	GENERATED_BODY()
 
 	friend class UAnimNextRigVMAssetEditorData;
-	friend class UAnimNextModule_EditorData;
-	friend class UAnimNextModuleFactory;
+	friend class UUAFSystem_EditorData;
+	friend class UUAFSystemFactory;
 	friend class UE::UAF::Tests::FEditor_Variables;
 	friend class UE::UAF::Tests::FVariables_UOLBindings;
 	friend class UE::UAF::Tests::FEditor_AnimGraph_Variables;

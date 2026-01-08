@@ -395,7 +395,7 @@ void FUtils::CompileVariableBindingsInternal(const FRigVMCompileSettings& InSett
 	}
 
 	const bool bHasBindings = BindingGroups.Num() > 0;
-	const bool bHasPublicVariablesToCopy = EditorData->IsA<UAnimNextModule_EditorData>() && EditorData->HasPublicVariables() && bInThreadSafe;
+	const bool bHasPublicVariablesToCopy = EditorData->IsA<UUAFSystem_EditorData>() && EditorData->HasPublicVariables() && bInThreadSafe;
 	if(!bHasBindings && !bHasPublicVariablesToCopy)
 	{
 		// Nothing to do here

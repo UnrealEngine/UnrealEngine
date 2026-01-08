@@ -39,7 +39,7 @@ bool FEditor_Variables::RunTest(const FString& InParameters)
 	
 	FFactoryAndClass FactoryClassPairs[] =
 	{
-		{ UAnimNextModuleFactory::StaticClass(), UUAFSystem::StaticClass() },
+		{ UUAFSystemFactory::StaticClass(), UUAFSystem::StaticClass() },
 	};
 
 	for(const FFactoryAndClass& FactoryAndClass : FactoryClassPairs)
@@ -141,7 +141,7 @@ bool FEditor_Graphs::RunTest(const FString& InParameters)
 	
 	FTestSettings TestSettings[] =
 	{
-		{ UAnimNextModuleFactory::StaticClass(), UUAFSystem::StaticClass(), true, true, false, false },
+		{ UUAFSystemFactory::StaticClass(), UUAFSystem::StaticClass(), true, true, false, false },
 	};
 
 	for(const FTestSettings& TestSetting : TestSettings)
@@ -161,12 +161,12 @@ bool FEditor_Graphs::RunTest(const FString& InParameters)
 			UAnimNextEventGraphEntry* EventGraphEntry = nullptr;
 			if(TestSetting.bExpectExistingEventGraph)
 			{
-				EventGraphEntry = Cast<UAnimNextEventGraphEntry>(EditorData->FindEntry(UAnimNextModule_EditorData::DefaultEventGraphName));
+				EventGraphEntry = Cast<UAnimNextEventGraphEntry>(EditorData->FindEntry(UUAFSystem_EditorData::DefaultEventGraphName));
 				UE_RETURN_ON_ERROR(EventGraphEntry != nullptr, TEXT("Could not find existing event graph."));
 			}
 			else
 			{
-				EventGraphEntry = EditorData->AddEventGraph(UAnimNextModule_EditorData::DefaultEventGraphName, FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());
+				EventGraphEntry = EditorData->AddEventGraph(UUAFSystem_EditorData::DefaultEventGraphName, FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());
 				UE_RETURN_ON_ERROR(EventGraphEntry != nullptr, TEXT("Could not add event graph."));
 			}
 
@@ -181,13 +181,13 @@ bool FEditor_Graphs::RunTest(const FString& InParameters)
 
 			GEditor->UndoTransaction();
 
-			UAnimNextEventGraphEntry* FoundEventGraphEntry = Cast<UAnimNextEventGraphEntry>(EditorData->FindEntry(UAnimNextModule_EditorData::DefaultEventGraphName));
+			UAnimNextEventGraphEntry* FoundEventGraphEntry = Cast<UAnimNextEventGraphEntry>(EditorData->FindEntry(UUAFSystem_EditorData::DefaultEventGraphName));
 			UE_RETURN_ON_ERROR(FoundEventGraphEntry != nullptr, "FEditor_Graphs -> Could not find event graph post-undo.");
 		}
 		else
 		{
 			AddExpectedError(TEXT("Cannot add an event graph to this asset - entry is not allowed"));
-			UAnimNextEventGraphEntry* EventGraphEntry = EditorData->AddEventGraph(UAnimNextModule_EditorData::DefaultEventGraphName, FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());
+			UAnimNextEventGraphEntry* EventGraphEntry = EditorData->AddEventGraph(UUAFSystem_EditorData::DefaultEventGraphName, FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());
 		}
 	}
 

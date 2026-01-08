@@ -913,7 +913,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 				UObject* InObject = Document.GetObject();
 				if(UUAFSystem* Module = Cast<UUAFSystem>(InObject))
 				{
-				    UAnimNextModule_EditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextModule_EditorData>(Module);
+				    UUAFSystem_EditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFSystem_EditorData>(Module);
 
 					const TInstancedStruct<FWorkspaceOutlinerItemData>& ExportData = Document.Export.GetData();
 					if (ExportData.GetScriptStruct() == FAnimNextGraphOutlinerData::StaticStruct())

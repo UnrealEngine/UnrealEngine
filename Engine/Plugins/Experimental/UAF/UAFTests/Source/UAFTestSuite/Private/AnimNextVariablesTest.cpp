@@ -228,7 +228,7 @@ bool FVariables::RunTest(const FString& InParameters)
 {
 	ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
 
-	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UAnimNextModuleFactory::StaticClass());
+	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UUAFSystemFactory::StaticClass());
 	UAnimNextRigVMAsset* Asset = CastChecked<UAnimNextRigVMAsset>(Factory->FactoryCreateNew(UUAFSystem::StaticClass(), GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
 	UE_RETURN_ON_ERROR(Asset != nullptr, "FVariables -> Failed to create asset");
 
@@ -244,13 +244,13 @@ bool FVariables::RunTest(const FString& InParameters)
 	UE_RETURN_ON_ERROR(ResultEntry != nullptr, TEXT("Could not create new variable in graph."));
 
 	// Get event graph
-	UAnimNextEventGraphEntry* EventGraph = Cast<UAnimNextEventGraphEntry>(EditorData->FindEntry(UAnimNextModule_EditorData::DefaultEventGraphName));
+	UAnimNextEventGraphEntry* EventGraph = Cast<UAnimNextEventGraphEntry>(EditorData->FindEntry(UUAFSystem_EditorData::DefaultEventGraphName));
 	URigVMGraph* RigVMGraph = nullptr;
 	URigVMNode* PrePhysicsEventNode = nullptr;
 	
 	if(EventGraph == nullptr)
 	{
-		EventGraph = EditorData->AddEventGraph(UAnimNextModule_EditorData::DefaultEventGraphName, FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());
+		EventGraph = EditorData->AddEventGraph(UUAFSystem_EditorData::DefaultEventGraphName, FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());
 		UE_RETURN_ON_ERROR(EventGraph != nullptr, TEXT("Could not create new event graph in asset."));
 
 		RigVMGraph = EventGraph->GetRigVMGraph();
@@ -327,7 +327,7 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 {
 	ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
 
-	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UAnimNextModuleFactory::StaticClass());
+	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UUAFSystemFactory::StaticClass());
 	UUAFSystem* Asset = CastChecked<UUAFSystem>(Factory->FactoryCreateNew(UUAFSystem::StaticClass(), GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
 	UE_RETURN_ON_ERROR(Asset != nullptr, "FVariables_UOLBindings -> Failed to create asset");
 
@@ -372,13 +372,13 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 	HoistedAccessorEntry->SetBinding(MoveTemp(BindingC));
 
 	// Get event graph
-	UAnimNextEventGraphEntry* EventGraph = Cast<UAnimNextEventGraphEntry>(EditorData->FindEntry(UAnimNextModule_EditorData::DefaultEventGraphName));
+	UAnimNextEventGraphEntry* EventGraph = Cast<UAnimNextEventGraphEntry>(EditorData->FindEntry(UUAFSystem_EditorData::DefaultEventGraphName));
 	URigVMGraph* RigVMGraph = nullptr;
 	URigVMNode* PrePhysicsEventNode = nullptr;
 	
 	if(EventGraph == nullptr)
 	{
-		EventGraph = EditorData->AddEventGraph(UAnimNextModule_EditorData::DefaultEventGraphName, FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());
+		EventGraph = EditorData->AddEventGraph(UUAFSystem_EditorData::DefaultEventGraphName, FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());
 		UE_RETURN_ON_ERROR(EventGraph != nullptr, TEXT("Could not create new event graph in asset."));
 
 		RigVMGraph = EventGraph->GetRigVMGraph();
@@ -495,7 +495,7 @@ bool FVariables_Shared::RunTest(const FString& InParameters)
 {
 	ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
 
-	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UAnimNextModuleFactory::StaticClass());
+	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UUAFSystemFactory::StaticClass());
 	UUAFSystem* Asset = CastChecked<UUAFSystem>(Factory->FactoryCreateNew(UUAFSystem::StaticClass(), GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
 	UE_RETURN_ON_ERROR(Asset != nullptr, "FVariables_Shared -> Failed to create asset");
 

@@ -58,8 +58,8 @@ public:
 	UE_API virtual void PostLoad() override;
 
 protected:
-	friend class UAnimNextModuleFactory;
-	friend class UAnimNextModule_EditorData;
+	friend class UUAFSystemFactory;
+	friend class UUAFSystem_EditorData;
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend class UE::UAF::Editor::FModuleEditor;
 	friend struct UE::UAF::FTestUtils;

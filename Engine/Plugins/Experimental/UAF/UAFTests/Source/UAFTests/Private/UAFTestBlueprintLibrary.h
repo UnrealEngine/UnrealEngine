@@ -205,7 +205,7 @@ public:
 			return;
 		}
 	
-		if (UAnimNextModule_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextModule_EditorData>(InModule))
+		if (UUAFSystem_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFSystem_EditorData>(InModule))
 		{
 			if (EditorData->bVMRecompilationRequired)
 			{
