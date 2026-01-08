@@ -808,6 +808,7 @@ void FContextImpl::DetachedDebugger()
 
 void FNativeFrame::Start(FRunningContext Context) const
 {
+	V_DIE_UNLESS(EffectToken.Follow() == VValue::EffectDoneMarker());
 	FailureContext->Transaction.Start(Context);
 }
 
@@ -820,6 +821,11 @@ void FNativeFrame::CommitIfNoAbort(FRunningContext Context) const
 {
 	if (!FailureContext->Transaction.bHasAborted)
 	{
+		// TODO: We are checking for this here as we don't yet have any handling for exiting the VM
+		// without a concrete effect token... in which case we should not be commiting our transaction yet
+		V_DIE_UNLESS(EffectToken.Follow() == VValue::EffectDoneMarker());
+
+		FailureContext->FinishedExecuting(Context);
 		FailureContext->Transaction.Commit(Context);
 		FailureContext->Trail.Exit(Context);
 	}
