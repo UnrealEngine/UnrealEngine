@@ -388,7 +388,7 @@ namespace UnrealBuildTool
 			// Create the log file, and flush the startup listener to it
 			if (!Arguments.HasOption("-NoLog") && !Log.HasFileWriter())
 			{
-				Log.AddFileWriter("DefaultLogTraceListener", FileReference.FromString(IWYUBaseLogFileName));
+				Log.AddFileWriter("DefaultLogTraceListener", new(IWYUBaseLogFileName));
 			}
 			else
 			{
@@ -1375,7 +1375,7 @@ namespace UnrealBuildTool
 
 			if (!Nested)
 			{
-				FileReference FileReference = FileReference.Combine(FileReference.FromString(From).Directory, Include);
+				FileReference FileReference = FileReference.Combine(new FileReference(From).Directory, Include);
 				FileItem FileItem = FileItem.GetItemByFileReference(FileReference);
 				if (FileItem.Exists)
 				{

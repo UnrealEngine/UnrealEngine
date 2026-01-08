@@ -469,9 +469,9 @@ namespace AutomationTool
 			{
 				// Import schema if one is passed in
 				BgScriptSchema? schema;
-				if (importSchemaFileName != null)
+				if (!String.IsNullOrWhiteSpace(importSchemaFileName))
 				{
-					schema = BgScriptSchema.Import(FileReference.FromString(importSchemaFileName));
+					schema = BgScriptSchema.Import(new(importSchemaFileName));
 				}
 				else
 				{

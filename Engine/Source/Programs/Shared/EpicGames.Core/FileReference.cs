@@ -68,12 +68,11 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Create a FileReference from a string. If the string is null, returns a null FileReference.
+		/// Create a FileReference from a string. If the string is null or whitespace, returns a null FileReference.
 		/// </summary>
 		/// <param name="fileName">FileName for the string</param>
 		/// <returns>Returns a FileReference representing the given string, or null.</returns>
-		[return: NotNullIfNotNull(nameof(fileName))]
-		public static FileReference? FromString(string? fileName) => String.IsNullOrEmpty(fileName) ? null : new(fileName);
+		public static FileReference? FromString(string? fileName) => String.IsNullOrWhiteSpace(fileName) ? null : new(fileName);
 
 		/// <summary>
 		/// Gets the file name without path information

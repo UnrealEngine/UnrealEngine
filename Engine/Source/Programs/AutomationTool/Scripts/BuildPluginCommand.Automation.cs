@@ -38,7 +38,7 @@ public sealed class BuildPlugin : BuildCommand
 	{
 		// See if an engine dir was specified, fall back on default if not.
 		DirectoryReference EngineDirParam = ParseOptionalDirectoryReferenceParam("EngineDir");
-		UnrealBuildToolDll = EngineDirParam == null ? UnrealBuild.UnrealBuildToolDll : FileReference.FromString(CommandUtils.CombinePaths(EngineDirParam.ToString(), UnrealBuildToolDllRelativePath));
+		UnrealBuildToolDll = EngineDirParam == null ? UnrealBuild.UnrealBuildToolDll : new(CommandUtils.CombinePaths(EngineDirParam.ToString(), UnrealBuildToolDllRelativePath));
 
 		// Get the plugin filename
 		string PluginParam = ParseParamValue("Plugin");

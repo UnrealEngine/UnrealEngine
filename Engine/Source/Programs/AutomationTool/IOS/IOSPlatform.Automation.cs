@@ -1024,11 +1024,12 @@ public class IOSPlatform : ApplePlatform
 
 		if (Params.DeviceNames[0].Contains(AppleToolChainSettings.LocalMacUUID) || Params.bMakeMacNative)
 		{
+			FileReference AppToDeployFileReference = new(AppToDeploy);
 			// Deploy on local mac, not on iOS device
 			String MakeMacNativeSHPath = FileReference.Combine(Unreal.EngineDirectory, "Build/BatchFiles/Mac/MakeMacNative.sh").FullName;
-			String Arg1 = FileReference.FromString(AppToDeploy).Directory.FullName;														// Path to staged ios folder
-			String Arg2 = FileReference.Combine(FileReference.FromString(AppToDeploy).Directory.ParentDirectory, "iOSonMac").FullName;	// Path to destination folder
-			String Arg3 = FileReference.FromString(AppToDeploy).GetFileName();															// App name
+			String Arg1 = AppToDeployFileReference.Directory.FullName;														// Path to staged ios folder
+			String Arg2 = FileReference.Combine(AppToDeployFileReference.Directory.ParentDirectory, "iOSonMac").FullName;	// Path to destination folder
+			String Arg3 = AppToDeployFileReference.GetFileName();															// App name
 			Logger.LogInformation("Generating {1}/{2} to be run natively on an Apple Silicon Mac", Arg2, Arg3);
 			String Result = Utils.RunLocalProcessAndReturnStdOut("/bin/sh", $"\"{MakeMacNativeSHPath}\" \"{Arg1}\" \"{Arg2}\" \"{Arg3}\"");
 			if (Result.Length > 0)

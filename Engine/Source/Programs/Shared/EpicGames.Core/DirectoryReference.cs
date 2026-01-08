@@ -288,11 +288,11 @@ namespace EpicGames.Core
 		public static DirectoryReference? FromFile(FileReference? file) => file?.Directory;
 
 		/// <summary>
-		/// Create a DirectoryReference from a string. If the string is null, returns a null DirectoryReference.
+		/// Create a DirectoryReference from a string. If the string is null or whitespace, returns a null DirectoryReference.
 		/// </summary>
 		/// <param name="directoryName">Path for the new object</param>
 		/// <returns>Returns a FileReference representing the given string, or null.</returns>
-		public static DirectoryReference? FromString(string? directoryName) => String.IsNullOrEmpty(directoryName) ? null : new(directoryName);
+		public static DirectoryReference? FromString(string? directoryName) => String.IsNullOrWhiteSpace(directoryName) ? null : new(directoryName);
 
 		/// <summary>
 		/// Finds the correct case to match the location of this file on disk. Uses the given case for parts of the path that do not exist.

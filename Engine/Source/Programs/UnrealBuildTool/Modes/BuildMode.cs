@@ -138,7 +138,7 @@ namespace UnrealBuildTool
 			// Create the log file, and flush the startup listener to it
 			if (!Arguments.HasOption("-NoLog") && !Log.HasFileWriter())
 			{
-				Log.AddFileWriter("DefaultLogTraceListener", FileReference.FromString(BaseLogFileName));
+				Log.AddFileWriter("DefaultLogTraceListener", new(BaseLogFileName));
 			}
 			else
 			{

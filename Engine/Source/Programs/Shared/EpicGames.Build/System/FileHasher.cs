@@ -76,7 +76,7 @@ namespace UnrealBuildBase
 		public void PurgeStale()
 		{
 			int count = CachedDigests.Count;
-			IEnumerable<KeyValuePair<string, CachedDigest>> valid = CachedDigests.Where((x) => x.Value.UpToDate(FileItem.GetItemByFileReference(FileReference.FromString(x.Key))));
+			IEnumerable<KeyValuePair<string, CachedDigest>> valid = CachedDigests.Where((x) => x.Value.UpToDate(FileItem.GetItemByFileReference(new(x.Key))));
 			CachedDigests = new(valid);
 			logger?.LogDebug("Purged {Entries} stale cached digest entries", count - CachedDigests.Count);
 		}

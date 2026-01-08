@@ -910,7 +910,7 @@ namespace UnrealBuildTool
 			}
 			else if (fieldType == typeof(FileReference))
 			{
-				return FileReference.FromString(text);
+				return new FileReference(text);
 			}
 			else
 			{

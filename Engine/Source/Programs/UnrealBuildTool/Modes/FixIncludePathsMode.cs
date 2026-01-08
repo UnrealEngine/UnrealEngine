@@ -206,7 +206,7 @@ namespace UnrealBuildTool
 												string Path = System.IO.Path.GetFullPath(System.IO.Path.Combine(IncludePath.FullName, Include));
 												if (System.IO.File.Exists(Path))
 												{
-													FoundIncludeFile = FileReference.FromString(Path);
+													FoundIncludeFile = new(Path);
 													FoundIncludePath = IncludePath;
 													break;
 												}
@@ -264,7 +264,7 @@ namespace UnrealBuildTool
 															PreferredInclude = null;
 
 															string ModulePath = FullPath;
-															FileReference IncludeFileReference = FileReference.FromString(FullPath);
+															FileReference IncludeFileReference = new(FullPath);
 															DirectoryReference? TempDirectory = IncludeFileReference.Directory;
 															DirectoryReference? FoundDirectory = null;
 															// find the module this include is part of

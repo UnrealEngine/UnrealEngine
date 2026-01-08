@@ -382,7 +382,7 @@ namespace UnrealBuildTool
 				{
 					if (AdditionalLibrary.Contains(".framework/", StringComparison.Ordinal))
 					{
-						LinkArguments.Add($"-l\"{NormalizeCommandLinePath(FileReference.FromString(AdditionalLibrary), LinkEnvironment.RootPaths)}\"");
+						LinkArguments.Add($"-l\"{NormalizeCommandLinePath(new FileReference(AdditionalLibrary), LinkEnvironment.RootPaths)}\"");
 					}
 					else if (String.IsNullOrEmpty(Path.GetDirectoryName(AdditionalLibrary)) && String.IsNullOrEmpty(Path.GetExtension(AdditionalLibrary)))
 					{
@@ -390,9 +390,9 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-                        FileReference LibraryPath = FileReference.FromString(AdditionalLibrary);
+						FileReference LibraryPath = new(AdditionalLibrary);
 						LinkArguments.Add($"-l\"{NormalizeCommandLinePath(LibraryPath, LinkEnvironment.RootPaths)}\"");
-                    }					
+					}
 				}
 
 				foreach (FileReference LibraryPath in LinkEnvironment.Libraries)
@@ -460,7 +460,7 @@ namespace UnrealBuildTool
 			FileReference ResponseFileName;
 			if (bBuildImportLibraryOnly)
 			{
-				ResponseFileName = FileReference.FromString(OutputFile.FullName + ResponseExt);
+				ResponseFileName = new(OutputFile.FullName + ResponseExt);
 			}
 			else
 			{

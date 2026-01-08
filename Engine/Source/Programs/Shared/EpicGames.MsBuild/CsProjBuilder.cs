@@ -173,7 +173,7 @@ namespace EpicGames.MsBuild
 					projects.TryAdd(foundProject, project);
 					foreach (ProjectItem reference in project.GetItems("ProjectReference"))
 					{
-						referencedProjects.Add(FileReference.FromString(Path.GetFullPath(reference.EvaluatedInclude, foundProject.Directory.FullName)));
+						referencedProjects.Add(new(Path.GetFullPath(reference.EvaluatedInclude, foundProject.Directory.FullName)));
 					}
 				});
 
@@ -327,7 +327,7 @@ namespace EpicGames.MsBuild
 			{
 				foreach (CsProjBuildRecordRef referencedProject in entry.BuildRecord.ProjectReferencesAndTimes)
 				{
-					FileReference refProjectPath = FileReference.FromString(Path.GetFullPath(referencedProject.ProjectPath, entry.ProjectFile.Directory.FullName));
+					FileReference refProjectPath = new(Path.GetFullPath(referencedProject.ProjectPath, entry.ProjectFile.Directory.FullName));
 					if (buildRecords.TryGetValue(refProjectPath, out CsProjBuildRecordEntry refEntry))
 					{
 						referencedProject.TargetBuildTime = refEntry.BuildRecord.TargetBuildTime;

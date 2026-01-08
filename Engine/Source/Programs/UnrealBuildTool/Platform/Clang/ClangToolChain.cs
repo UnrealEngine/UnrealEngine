@@ -1235,12 +1235,12 @@ namespace UnrealBuildTool
 			// FPassPlugin
 			foreach (string FPassPlugin in CompileEnvironment.FPassPlugins)
 			{
-				FileReference? FPassPluginFile = FileReference.FromString(FPassPlugin);
-    			if (FPassPluginFile != null && FileReference.Exists(FPassPluginFile))
-    			{
-    				Arguments.Add($"-fpass-plugin=\"{NormalizeCommandLinePath(FPassPluginFile, CompileEnvironment.RootPaths)}\"");
-    				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(FPassPluginFile));
-    			}
+			FileReference? FPassPluginFile = FileReference.FromString(FPassPlugin);
+			if (FPassPluginFile != null && FileReference.Exists(FPassPluginFile))
+			{
+				Arguments.Add($"-fpass-plugin=\"{NormalizeCommandLinePath(FPassPluginFile, CompileEnvironment.RootPaths)}\"");
+				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(FPassPluginFile));
+			}
 			}
 
 			// Add the output file to the produced item list.

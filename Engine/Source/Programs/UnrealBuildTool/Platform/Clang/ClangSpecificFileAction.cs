@@ -122,7 +122,7 @@ namespace UnrealBuildTool
 				Action.ProducedItems.Add(PreprocessedItem);
 			}
 
-			FileReference ResponseFile = RootPaths.GetLocalPath(FileReference.FromString(Action.CommandArguments.Substring(1).Trim('"')));
+			FileReference ResponseFile = RootPaths.GetLocalPath(new(Action.CommandArguments.Substring(1).Trim('"')));
 			File.WriteAllLines(ResponseFile.FullName, NewRspLines);
 
 			return Action;

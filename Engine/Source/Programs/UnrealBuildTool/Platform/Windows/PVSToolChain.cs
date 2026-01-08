@@ -521,7 +521,7 @@ namespace UnrealBuildTool
 
 		public FileReference? UpdateFilePath(CppRootPaths rootPaths)
 		{
-			FileReference? fileReference = !String.IsNullOrWhiteSpace(File) ? FileReference.FromString(File) : null;
+			FileReference? fileReference = FileReference.FromString(File);
 			if (fileReference != null && rootPaths.bUseVfs)
 			{
 				fileReference = rootPaths.GetLocalPath(fileReference);

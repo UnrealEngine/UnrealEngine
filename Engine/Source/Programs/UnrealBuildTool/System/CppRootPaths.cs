@@ -316,7 +316,7 @@ namespace UnrealBuildTool
 			{
 				if (reference.IsUnderDirectory(vfs))
 				{
-					return FileReference.FromString(local.FullName + reference.FullName.Substring(vfs.FullName.Length));
+					return new(local.FullName + reference.FullName.Substring(vfs.FullName.Length));
 				}
 			}
 
@@ -324,7 +324,7 @@ namespace UnrealBuildTool
 			{
 				if (reference.IsUnderDirectory(vfs))
 				{
-					return FileReference.FromString(local.FullName + reference.FullName.Substring(vfs.FullName.Length));
+					return new(local.FullName + reference.FullName.Substring(vfs.FullName.Length));
 				}
 			}
 

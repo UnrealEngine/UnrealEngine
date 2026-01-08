@@ -599,8 +599,8 @@ namespace UnrealBuildTool.Modes
 			string[] PythonPlugins = FileReference.ReadAllLines(PluginsListingFile);
 			foreach (string PluginPath in PythonPlugins)
 			{
-				FileReference PluginFile = FileReference.FromString(PluginPath);
-				if (!FileReference.Exists(PluginFile))
+				FileReference? PluginFile = FileReference.FromString(PluginPath);
+				if (PluginFile is null || !FileReference.Exists(PluginFile))
 				{
 					continue;
 				}

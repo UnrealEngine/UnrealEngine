@@ -766,7 +766,7 @@ namespace UnrealBuildTool
 			FileReference ResponseFileName;
 			if (bBuildImportLibraryOnly)
 			{
-				ResponseFileName = FileReference.FromString(OutputFile.FullName + ResponseExt);
+				ResponseFileName = new(OutputFile.FullName + ResponseExt);
 			}
 			else
 			{

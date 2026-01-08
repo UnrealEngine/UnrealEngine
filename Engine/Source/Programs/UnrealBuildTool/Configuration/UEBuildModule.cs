@@ -474,7 +474,7 @@ namespace UnrealBuildTool
 		{
 			_ = InEnumerableStrings.TryGetNonEnumeratedCount(out int estimatedCount);
 			HashSet<string> hashSet = new(estimatedCount);
-			foreach (string s in InEnumerableStrings)
+			foreach (string s in InEnumerableStrings.Where(str => !string.IsNullOrWhiteSpace(str)))
 			{
 				hashSet.Add(ExpandPathVariables(s, null, null));
 			}

@@ -38,11 +38,11 @@ public abstract class TextureBuildWorkerTarget : DerivedDataBuildWorkerTarget
 		string OodleTextureFormatModule = "TextureFormatOodle";
 		if (bProjectOodle)
 		{
-			if (Target.ProjectFile != null && !String.IsNullOrEmpty(ProjectOodlePlugin))
+			if (Target.ProjectFile != null && !String.IsNullOrWhiteSpace(ProjectOodlePlugin))
 			{
 				ProjectOodlePlugin = Path.Combine(Target.ProjectFile.Directory.ToString(), ProjectOodlePlugin);
 
-				OodleUPluginFile = FileReference.FromString(ProjectOodlePlugin);
+				OodleUPluginFile = new(ProjectOodlePlugin);
 				OodlePluginType = PluginType.Project;
 			}
 			else

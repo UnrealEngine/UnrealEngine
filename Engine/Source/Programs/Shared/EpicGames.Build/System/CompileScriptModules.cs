@@ -442,7 +442,7 @@ namespace UnrealBuildBase
 					if (BuildRecord != null && BuildRecord.ProjectPath != null)
 					{
 						CsProjBuildRecordEntry Entry = new CsProjBuildRecordEntry(
-							FileReference.FromString(Path.GetFullPath(BuildRecord.ProjectPath, JsonFile.Directory.FullName)),
+							new(Path.GetFullPath(BuildRecord.ProjectPath, JsonFile.Directory.FullName)),
 							JsonFile,
 							BuildRecord);
 						LoadedBuildRecords.Add(Entry.ProjectFile, Entry);
@@ -605,7 +605,7 @@ namespace UnrealBuildBase
 			// Are all referenced build records valid?
 			foreach (CsProjBuildRecordRef ReferencedProject in Entry.BuildRecord.ProjectReferencesAndTimes)
 			{
-				FileReference FullProjectPath = FileReference.FromString(Path.GetFullPath(ReferencedProject.ProjectPath, ProjectPath.Directory.FullName));
+				FileReference FullProjectPath = new(Path.GetFullPath(ReferencedProject.ProjectPath, ProjectPath.Directory.FullName));
 				ValidateBuildRecordRecursively(BuildRecords, FullProjectPath, Hook, Logger);
 
 				if (!BuildRecords.TryGetValue(FullProjectPath, out CsProjBuildRecordEntry? RefEntry))
