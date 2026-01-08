@@ -58,15 +58,19 @@ void FActiveSandboxFileStateViewModel::RefreshItems()
 			{
 				return FPaths::IsSamePath(Item->NonSandboxFile, InNonSandboxPath);
 			});
+			const FDateTime Timestamp = Model->GetSandboxedFileTimestamp(InNonSandboxPath);
 			if (ReusedItem)
 			{
-				ReusedItem->Get()->Action = InAction; // Do this to make sure the item is up to date
+				// Do this to make sure the item is up to date
+				ReusedItem->Get()->Action = InAction; 
+				ReusedItem->Get()->Timestamp = Timestamp;
+				
 				AllUnfilteredItems.Emplace(*ReusedItem);
 			}
 			else
 			{
 				bMadeChanges = true;
-				AllUnfilteredItems.Emplace(MakeShared<FFileStateItem>(InNonSandboxPath, InAction));
+				AllUnfilteredItems.Emplace(MakeShared<FFileStateItem>(InNonSandboxPath, InAction, Timestamp));
 			}
 				
 			return FileSandboxCore::EBreakBehavior::Continue;

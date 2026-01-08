@@ -85,6 +85,9 @@ public:
 		const FString& InSandbox, 
 		TFunctionRef<FileSandboxCore::EBreakBehavior(const FString& InPath, FileSandboxCore::ESandboxFileChange InChange)> InCallback
 		);
+	
+	/** @return Timestamp of the sandboxed file action, or FDateTime::MinValue. */
+	FDateTime GetSandboxedFileTimestamp(const FString& InPath) const;
 
 	/** Discards all changes */
 	void DiscardAllChanges() const;

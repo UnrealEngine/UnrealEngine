@@ -52,12 +52,14 @@ void FSandboxedEditingStyle::RegisterBrowserStyle()
 	Set("SandboxedEditing.Browser.LastModifiedColumn.FillWidth", 1.f);
 	
 	Set("SandboxedEditing.FileActions.RowPadding", FMargin(0.f, 4.f));
-	Set("SandboxedEditing.FileActions.PathColumn.Padding", FMargin(16.f, 0.f, 0.f, 0.f));
+	Set("SandboxedEditing.FileActions.PathColumn.Padding", FMargin(8.f, 0.f, 0.f, 0.f));
 	Set("SandboxedEditing.FileActions.PathColumn.FillWidth", 2.f);
 	Set("SandboxedEditing.FileActions.PersistCheckbox.Padding", FMargin(2.f, 0.f, 0.f, 0.f));
 	Set("SandboxedEditing.FileActions.PersistCheckbox.FixedWidth", 23.f);
 	Set("SandboxedEditing.FileActions.FileActionColumn.Padding", FMargin(0.f, 0.f, 0.f, 0.f));
 	Set("SandboxedEditing.FileActions.FileActionColumn.FixedWidth", 23.f);
+	Set("SandboxedEditing.FileActions.TimestampColumn.Padding", FMargin(8.f, 0.f, 0.f, 0.f));
+	Set("SandboxedEditing.FileActions.TimestampColumn.FillWidth", 200.f);
 }
 
 void FSandboxedEditingStyle::RegisterSharedStyle()

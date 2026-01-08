@@ -17,4 +17,5 @@ using FFileStateColumnFactoryMap = TMap<FName, TSharedRef<IFileStateColumnWidget
 constexpr FLazyName PersistCheckboxColumn(TEXT("PersistCheckboxColumn"));
 constexpr FLazyName FileActionColumn(TEXT("FileActionColumn"));
 constexpr FLazyName FilePathColumn(TEXT("FilePathColumn"));
+constexpr FLazyName FileTimestampColumn(TEXT("FileTimestampColumn"));
 }

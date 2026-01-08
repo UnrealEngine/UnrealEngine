@@ -13,12 +13,13 @@ TArray<TSharedPtr<FFileStateItem>> MakeItemsFromFileChanges(const FileSandboxCor
 {
 	const TArray<FString>& NonSandboxPaths = InChanges.NonSandboxPaths;
 	const TArray<FileSandboxCore::ESandboxFileChange>& FileActions = InChanges.FileActions;
-	check(NonSandboxPaths.Num() == FileActions.Num());
+	const TArray<FDateTime>& Timestamps = InChanges.Timestamps;
+	check(NonSandboxPaths.Num() == FileActions.Num() && NonSandboxPaths.Num() == Timestamps.Num());
 	
 	TArray<TSharedPtr<FFileStateItem>> Items;
 	for (int32 Index = 0; Index < NonSandboxPaths.Num(); ++Index)
 	{
-		Items.Emplace(MakeShared<FFileStateItem>(NonSandboxPaths[Index], FileActions[Index]));
+		Items.Emplace(MakeShared<FFileStateItem>(NonSandboxPaths[Index], FileActions[Index], Timestamps[Index]));
 	}
 	return Items;
 }
