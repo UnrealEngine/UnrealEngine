@@ -1142,8 +1142,8 @@ TSharedRef<SDockTab> FMainFrameModule::SpawnHomeScreenWindow(const FSpawnTabArgs
 {
 	TSharedRef<SDockTab> HomeScreenTab = SNew(SDockTab)
 		.TabRole(ETabRole::MajorTab)
-		// Assign a display name that will be used when switching tabs with the ctrl + tab feature
-		.Label(LOCTEXT("HomePanelDisplayName", "Home Panel"))
+		// Assign a display name that will be used when switching tabs with the ctrl + tab feature to remove this tab from the list
+		.Label(IMainFrameModule::GetHomeScreenTabLabel())
 		.IconColor(FStyleColors::White.GetSpecifiedColor())
 		.ContentPadding(FMargin(0));
 

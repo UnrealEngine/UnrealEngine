@@ -280,6 +280,15 @@ public:
 	 */
 	virtual void UnregisterCreateProjectBrowserOverride(FDelegateHandle InHandle) = 0;
 
+	/**
+	 * Return the HomeScreen tab label
+	 */
+	static FText& GetHomeScreenTabLabel()
+	{
+		static FText HomeScreenTabLabel = NSLOCTEXT("MainFrameModule", "HomePanelDisplayName", "Home Panel");
+		return HomeScreenTabLabel;
+	}
+
 public:
 
 	/**
