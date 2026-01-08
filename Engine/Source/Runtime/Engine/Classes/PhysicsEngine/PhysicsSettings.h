@@ -416,8 +416,10 @@ class UPhysicsSettings : public UPhysicsSettingsCore
 
 
 public:
-
-	static UPhysicsSettings* Get() { return CastChecked<UPhysicsSettings>(UPhysicsSettings::StaticClass()->GetDefaultObject()); }
+	static UPhysicsSettings* Get()
+	{
+		return GetMutableDefault<UPhysicsSettings>();
+	}
 
 	UFUNCTION(BlueprintCallable, Category = "Physics")
 	int32 GetPhysicsHistoryCount() const
