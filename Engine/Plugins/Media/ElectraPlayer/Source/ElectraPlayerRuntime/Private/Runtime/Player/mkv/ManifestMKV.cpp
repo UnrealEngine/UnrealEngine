@@ -633,7 +633,7 @@ FErrorDetail FManifestMKVInternal::FTimelineAssetMKV::Build(IPlayerSessionServic
 	PlayerSessionServices = InPlayerSessionServices;
 	MediaURL = URL;
 
-	MovieDuration.SetFromTimeFraction(InMKVParser->GetDuration());
+	MovieDuration = InMKVParser->GetDuration();
 	// Go over the supported tracks and create an internal manifest-like structure for the player to work with.
 	for(int32 nTrack=0,nMaxTrack=InMKVParser->GetNumberOfTracks(); nTrack < nMaxTrack; ++nTrack)
 	{

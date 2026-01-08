@@ -320,7 +320,6 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 			return;
 		}
 	}
-	Duration = MovieDuration.GetAsTimebase(ETimespan::TicksPerSecond);
 
 	IElectraCodecFactoryModule* FactoryModule = static_cast<IElectraCodecFactoryModule*>(FModuleManager::Get().GetModule(TEXT("ElectraCodecFactory")));
 	check(FactoryModule);
@@ -493,6 +492,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 		}
 	}
 
+	Duration = MovieDuration.GetAsTimebase(ETimespan::TicksPerSecond);
 	// Check that the duration given in the `mvhd` box is not larger than the longest track is.
 	int64 MvhdDur = MovieDuration.GetNumerator();
 
