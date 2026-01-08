@@ -12,6 +12,7 @@
 #include "Cooker/CookEvents.h"
 #include "Cooker/CookGenerationHelper.h"
 #include "Cooker/CookGlobalDependencies.h"
+#include "Cooker/ObjectRedirectCookDependency.h"
 #include "Cooker/PackageBuildDependencyTracker.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookPackageSplitter.h"
@@ -30,6 +31,7 @@
 #include "TargetDomain/TargetDomainUtils.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/ICookInfo.h"
+#include "UObject/LinkerLoad.h"
 
 namespace UE::Cook
 {
@@ -513,6 +515,68 @@ static void JoinMessagesIntoErrorReason(FStringBuilderBase& OutText,
 	}
 }
 
+/**
+ * Go through all the imports of a package using the LinkerLoad and create an object redirector dependency for each import.
+ * 
+ * Here is an example of why we need this : Plugin 1 from DLC1 has package A, plugin 2 from DLC2 has package B. Package A contains an object 
+ * redirector A.A -> B.B. Package C from DLC2 has an import (a pointer) to B.B.
+ * When doing a multiproduct cook of package C, plugin 1 is not loaded because it is not needed for DLC2. The dependencies of package C will
+ * contain a redirector dependency for package B. This dependency will track any redirector where B is a source or target of a redirection. In this
+ * case there is no redirector so the hash will be equivalent to 0.
+ * Now if I run a regular cook, I have all the plugins loaded. So when I cook package C, the redirector dependency for package B will find the object
+ * redirect package A and use it to compute the hash. The dependencies are now different from the multiproduct cook.
+ * 
+ */
+static void CollectObjectRedirectDependencies(const UPackage* Package, TArray<FCookDependency>& Dependencies)
+{
+	const FLinkerLoad* LinkerLoad = Package->GetLinker();
+	if (!LinkerLoad)
+	{
+		return;
+	}
+	
+	TSet<FName> UniqueImportNames;
+	for(int ArrayIndex = 0; ArrayIndex < LinkerLoad->ImportMap.Num(); ++ArrayIndex)
+	{
+		FPackageIndex Index = FPackageIndex::FromImport(ArrayIndex);
+
+		FString PathName;
+		LinkerLoad->BuildPathName(PathName, Index);
+
+		FSoftObjectPath ObjectPath(PathName);
+		FName ImportPackageName = ObjectPath.GetLongPackageFName();
+		
+		if (ImportPackageName.IsNone())
+		{
+			continue;
+		}
+
+		bool bAlreadyInSet = false;
+		UniqueImportNames.Add(ImportPackageName, &bAlreadyInSet);
+
+		if (bAlreadyInSet)
+		{
+			continue;
+		}
+
+		EPackageMountPoint MountPoint = GetPackageMountPoint(ImportPackageName);
+		switch (MountPoint)
+		{
+
+		case EPackageMountPoint::Content:
+			Dependencies.Add(UE::Cook::CreateObjectRedirectDependency(ImportPackageName));
+			break;
+
+
+		case EPackageMountPoint::Transient:
+		case EPackageMountPoint::Script:
+		case EPackageMountPoint::GeneratedContent:
+		default:
+			break;
+		}
+	}
+}
+
 bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutResultDependencies,
 	TArray<FName>& InOutRuntimeDependencies, TArray<TPair<ELogVerbosity::Type, FString>>* OutMessages,
 	FName DefaultBuildResult, const UPackage* Package, const ITargetPlatform* TargetPlatform,
@@ -667,6 +731,8 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 			SaveDependencies.Add(FCookDependency::RedirectionTarget(SoftPackageReference));
 		}
 	}
+
+	CollectObjectRedirectDependencies(Package, DefaultResultDependencies);
 
 	// Put the Dependencies we have collected onto the requested DefaultBuildResult
 	InOutResultDependencies.FindOrAdd(DefaultBuildResult).Append(MoveTemp(DefaultResultDependencies));
@@ -857,6 +923,7 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 		for (FName RedirectionTarget : RedirectionTargets)
 		{
 			ResultDependencies.Add(FCookDependency::RedirectionTarget(RedirectionTarget));
+			ResultDependencies.Add(UE::Cook::CreateObjectRedirectDependency(RedirectionTarget));
 		}
 	}
 	return true;

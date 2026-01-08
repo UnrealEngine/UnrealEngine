@@ -27,9 +27,13 @@ public:
 	void Add(const FCoreRedirect& CoreRedirect);
 	void Remove(const FCoreRedirect& CoreRedirect);
 
+	void AddObjectRedirector(const FCoreRedirect& ObjectRedirect);
+	void RemoveObjectRedirector(const FCoreRedirect& ObjectRedirect);
+
 	UE_DEPRECATED(5.6, "Use GetHashAffectingPackages instead.")
 	void AppendHashAffectingPackages(FBlake3& Hasher, TConstArrayView<FName> PackageNames);
 	
+	void GetObjectRedirectHashAffectingPackage(const FName& PackageName, FBlake3& Hasher);
 	void GetHashAffectingPackages(const TConstArrayView<FName>& PackageNames, TArray<FBlake3Hash>& HashArray);
 	void AppendHashGlobal(FBlake3& Hasher);
 
@@ -65,9 +69,17 @@ private:
 	static TArray<FName, TInlineAllocator<2>> GetAffectedPackages(const FCoreRedirect& Redirect);
 
 private:
+	/** Core Redirects specific to a package.*/
 	TMap<FName, FRedirectContainer> RedirectsForPackage;
+
+	/** Global core redirects. Those can affect any package.*/
 	FRedirectContainer GlobalRedirects;
+
+	/** Prefixed core redirects that can affect multiple packages.*/
 	TSortedMap<FCoreRedirect, bool, FDefaultAllocator, FCompareRedirect> PrefixedRedirects;
+	
+	/** Object redirectors. The key is the source package name. Redirectors in this map are not in RedirectsForPackage. */
+	TMap<FName, FRedirectContainer> ObjectRedirectsForPackage;
 
 	/**
 	 * CoreRedirects are written when the engine is single threaded, but we do not write the hashes for the

@@ -753,7 +753,7 @@ public:
 	 * @param OutPathName		[out] Will contain the full path for the resource
 	 * @param ResourceIndex		Index of a resource in the export table
 	 */
-	void BuildPathName( FString& OutPathName, FPackageIndex ExportIndex ) const;
+	void COREUOBJECT_API BuildPathName( FString& OutPathName, FPackageIndex ExportIndex ) const;
 
 	/**
 	 * Checks if the specified export should be loaded or not.

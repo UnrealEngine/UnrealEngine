@@ -2080,6 +2080,16 @@ void FCoreRedirects::AppendHashOfGlobalRedirects(FBlake3& Hasher)
 	}
 }
 
+void FCoreRedirects::GetObjectRedirectHashAffectingPackage(const FName& PackageName, FBlake3& Hasher)
+{
+	FCoreRedirectsContext& Context = FCoreRedirectsContext::GetThreadContext();
+	if (!!(Context.GetFlags() & FCoreRedirectsContext::EFlags::UseRedirectionSummary))
+	{
+		FRedirectionSummary& RedirectionSummary = Context.GetRedirectionSummary();
+		RedirectionSummary.GetObjectRedirectHashAffectingPackage(PackageName, Hasher);
+	}
+}
+
 void FCoreRedirects::RecordAddedObjectRedirector(const FSoftObjectPath& Source, const FSoftObjectPath& Dest)
 {
 	FCoreRedirectsContext& Context = FCoreRedirectsContext::GetThreadContext();
@@ -2087,7 +2097,7 @@ void FCoreRedirects::RecordAddedObjectRedirector(const FSoftObjectPath& Source, 
 	{
 		FCoreRedirect ConvertedToCoreRedirect(ECoreRedirectFlags::Type_Object,
 			FCoreRedirectObjectName(Source), FCoreRedirectObjectName(Dest));
-		Context.GetRedirectionSummary().Add(ConvertedToCoreRedirect);
+		Context.GetRedirectionSummary().AddObjectRedirector(ConvertedToCoreRedirect);
 	}
 }
 
@@ -2098,7 +2108,7 @@ void FCoreRedirects::RecordRemovedObjectRedirector(const FSoftObjectPath& Source
 	{
 		FCoreRedirect ConvertedToCoreRedirect(ECoreRedirectFlags::Type_Object,
 			FCoreRedirectObjectName(Source), FCoreRedirectObjectName(Dest));
-		Context.GetRedirectionSummary().Remove(ConvertedToCoreRedirect);
+		Context.GetRedirectionSummary().RemoveObjectRedirector(ConvertedToCoreRedirect);
 	}
 }
 

@@ -96,6 +96,29 @@ void FRedirectionSummary::Remove(const FCoreRedirect& CoreRedirect)
 	}
 }
 
+void FRedirectionSummary::AddObjectRedirector(const FCoreRedirect& ObjectRedirect)
+{
+	FWriteScopeLock ScopeLock(Lock);
+	ObjectRedirectsForPackage.FindOrAdd(ObjectRedirect.OldName.PackageName).Add(FCoreRedirect(ObjectRedirect));
+}
+
+void FRedirectionSummary::RemoveObjectRedirector(const FCoreRedirect& ObjectRedirect)
+{
+	FWriteScopeLock ScopeLock(Lock);
+
+	FRedirectContainer* Container = ObjectRedirectsForPackage.Find(ObjectRedirect.OldName.PackageName);
+	if (!Container)
+	{
+		return;
+	}
+
+	Container->Remove(ObjectRedirect);
+	if (Container->IsEmpty())
+	{
+		ObjectRedirectsForPackage.Remove(ObjectRedirect.OldName.PackageName);
+	}
+}
+
 void FRedirectionSummary::AppendHashAffectingPackages(FBlake3& Hasher, TConstArrayView<FName> PackageNames)
 {
 	TArray<FBlake3Hash> Hashes;
@@ -110,6 +133,33 @@ void FRedirectionSummary::AppendHashAffectingPackages(FBlake3& Hasher, TConstArr
 	if (!PackageNames.IsEmpty())
 	{
 		AppendHashGlobal(Hasher);
+	}
+}
+
+void FRedirectionSummary::GetObjectRedirectHashAffectingPackage(const FName& PackageName, FBlake3& Hasher)
+{
+	{
+		FReadScopeLock ScopeLock(Lock);
+
+		const FRedirectContainer* Container = ObjectRedirectsForPackage.Find(PackageName);
+		if (!Container)
+		{
+			return;
+		}
+
+		bool bSuccess = Container->TryAppendHashInReadLock(Hasher);
+		if (bSuccess)
+		{
+			return;
+		}
+	}
+
+	{
+		FWriteScopeLock WriteLock(Lock);
+		if (FRedirectContainer* Container = ObjectRedirectsForPackage.Find(PackageName))
+		{
+			Container->AppendHashInWriteLock(Hasher);
+		}
 	}
 }
 

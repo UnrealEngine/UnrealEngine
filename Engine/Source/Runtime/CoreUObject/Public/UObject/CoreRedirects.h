@@ -409,7 +409,7 @@ struct FCoreRedirects
 
 	/**
 	 * For each package in PackageNames, compute the hash of all redirects that affect the package, either
-	 * redirecting from or to the package. It doesn't include the GlobalRedirects.
+	 * redirecting from or to the package. It doesn't include the GlobalRedirects and doesn't include the object redirects.
 	 * Used in Incremental cooking to invalidate the cooked version of packages when CoreRedirects change.
 	 */
 	static COREUOBJECT_API void GetHashOfRedirectsAffectingPackages(const TConstArrayView<FName>& PackageNames, TArray<FBlake3Hash>& Hashes);
@@ -420,9 +420,13 @@ struct FCoreRedirects
 	 */
 	static COREUOBJECT_API void AppendHashOfGlobalRedirects(FBlake3& Hasher);
 
-	/** Add the given Source->Path redirector to the summary used for AppendHashOfRedirectsAffectingPackages. */
+	/** Calculate the hash of the object redirectors affecting a package, if any. */
+	static COREUOBJECT_API void GetObjectRedirectHashAffectingPackage(const FName& PackageName, FBlake3& Hasher);
+
+	/** Add the given Source->Path redirector to the summary used for GetObjectRedirectHashAffectingPackage. */
 	static COREUOBJECT_API void RecordAddedObjectRedirector(const FSoftObjectPath& Source, const FSoftObjectPath& Dest);
-	/** Remove the given Source->Path redirector to the summary used for AppendHashOfRedirectsAffectingPackages. */
+
+	/** Remove the given Source->Path redirector to the summary used for GetObjectRedirectHashAffectingPackage. */
 	static COREUOBJECT_API void RecordRemovedObjectRedirector(const FSoftObjectPath& Source, const FSoftObjectPath& Dest);
 
 	/** Thread-safe delegate broadcasted when a global core redirect is added to FRedirectionSummary. It can be called from any thread. */
