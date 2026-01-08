@@ -64,6 +64,7 @@ enum class ECoreRedirectFlags : uint32
 	Option_MatchWildcardMask =	Option_MatchSubstring, // Bit mask of all possible wildcards
 
 	Option_MissingLoad =		0x04000000, // An automatically-created redirect that was created in response to a missing Thing during load. Redirect will be removed if and when the Thing is loaded.
+	Option_Iterate =			0x08000000, // Indicates that the result of applying this redirect should be iteratively redirected.
 	Option_AllMask =			0xFF000000, // Bit mask of all possible Options
 };
 ENUM_CLASS_FLAGS(ECoreRedirectFlags);
