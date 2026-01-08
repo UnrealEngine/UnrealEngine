@@ -14,6 +14,7 @@
 #include "NiagaraSceneComponentUtils.h"
 #include "NiagaraStats.h"
 #include "NiagaraParameterCollection.h"
+#include "NiagaraParameterCollectionResolver.h"
 #include "NiagaraSystemSimulation.h"
 #include "NiagaraWorldManager.h"
 #include "NiagaraComponent.h"
@@ -486,8 +487,7 @@ void FNiagaraSystemInstance::SetSolo(bool bInSolo)
 		if (bInSolo)
 		{
 			TSharedPtr<FNiagaraSystemSimulation, ESPMode::ThreadSafe> NewSoloSim = MakeShared<FNiagaraSystemSimulation, ESPMode::ThreadSafe>();
-			NewSoloSim->Init(System, World, true, TG_MAX);
-
+			NewSoloSim->Init(System, World, true, TG_MAX, FNiagaraParameterCollectionResolver(Cast<UNiagaraComponent>(GetAttachComponent()), System, World));
 			NewSoloSim->TransferInstance(this);
 		}
 		else
@@ -978,9 +978,9 @@ void FNiagaraSystemInstance::ResetInternal(bool bResetSimulations)
 #endif
 }
 
-UNiagaraParameterCollectionInstance* FNiagaraSystemInstance::GetParameterCollectionInstance(UNiagaraParameterCollection* Collection)
+const FNiagaraParameterCollectionResolver FNiagaraSystemInstance::CreateParameterCollectionResolver() const
 {
-	return SystemSimulation->GetParameterCollectionInstance(Collection);
+	return FNiagaraParameterCollectionResolver(Cast<UNiagaraComponent>(GetAttachComponent()), System, World);
 }
 
 void FNiagaraSystemInstance::AdvanceSimulation(int32 TickCountToSimulate, float TickDeltaSeconds)
@@ -1091,7 +1091,7 @@ void FNiagaraSystemInstance::ReInitInternal()
 		if (!SystemSimulation.IsValid())
 		{
 			SystemSimulation = MakeShared<FNiagaraSystemSimulation, ESPMode::ThreadSafe>();
-			SystemSimulation->Init(System, World, true, TG_MAX);
+			SystemSimulation->Init(System, World, true, TG_MAX, FNiagaraParameterCollectionResolver(Cast<UNiagaraComponent>(GetAttachComponent()), System, World));
 		}
 	}
 	else
@@ -1186,22 +1186,6 @@ void FNiagaraSystemInstance::Cleanup()
 	ClearEventDataSets();
 }
 
-//Unsure on usage of this atm. Possibly useful in future.
-// void FNiagaraSystemInstance::RebindParameterCollection(UNiagaraParameterCollectionInstance* OldInstance, UNiagaraParameterCollectionInstance* NewInstance)
-// {
-// 	OldInstance->GetParameterStore().Unbind(&InstanceParameters);
-// 	NewInstance->GetParameterStore().Bind(&InstanceParameters);
-//
-// 	for (FNiagaraEmitterInstanceRef& Simulation : Emitters)
-// 	{
-// 		Simulation->RebindParameterCollection(OldInstance, NewInstance);
-// 	}
-//
-// 	//Have to re init the instance data for data interfaces.
-// 	//This is actually lots more work than absolutely needed in some cases so we can improve it a fair bit.
-// 	InitDataInterfaces();
-// }
-
 void FNiagaraSystemInstance::BindParameters()
 {
 	if (OverrideParameters != nullptr)
@@ -1246,6 +1230,40 @@ void FNiagaraSystemInstance::UnbindParameters(bool bFromComplete)
 	for (const FNiagaraEmitterInstanceRef& Emitter : Emitters)
 	{
 		Emitter->UnbindParameters(bFromComplete);
+	}
+}
+
+void FNiagaraSystemInstance::RebindParameterCollection(UNiagaraParameterCollectionInstance* OldCollection, UNiagaraParameterCollectionInstance* NewCollection)
+{
+	check(OldCollection && NewCollection);
+	check(OldCollection->GetParent() == NewCollection->GetParent());
+
+	WaitForConcurrentTickDoNotFinalize(true);
+
+	// Rebind the system simulation parameter collection
+	if (ensure(IsSolo()))
+	{
+		UNiagaraParameterCollection* CollectionParent = OldCollection->GetParent();
+		for (FNiagaraScriptExecutionContextBase* ScriptExecutionContext : { SystemSimulation->GetSpawnExecutionContext() , SystemSimulation->GetUpdateExecutionContext() })
+		{
+			if (ScriptExecutionContext->Script->GetCachedParameterCollectionReferences().Contains(CollectionParent))
+			{
+				OldCollection->GetParameterStore().Unbind(&ScriptExecutionContext->Parameters);
+				NewCollection->GetParameterStore().Bind(&ScriptExecutionContext->Parameters);
+			}
+		}
+	}
+
+ 	for (FNiagaraEmitterInstanceRef& Simulation : Emitters)
+ 	{
+ 		Simulation->RebindParameterCollection(OldCollection, NewCollection);
+ 	}
+
+	// If we have data interfaces inside the collections we may need to initialize them again
+	//-OPT: We could look to see if any of them are actually bound, this plays is safe
+	if (NewCollection->GetParameterStore().GetDataInterfaces().Num() > 0)
+	{
+		InitDataInterfaces();
 	}
 }
 

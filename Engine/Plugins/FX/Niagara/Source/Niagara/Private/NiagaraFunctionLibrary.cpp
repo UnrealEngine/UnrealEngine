@@ -743,6 +743,29 @@ UNiagaraParameterCollectionInstance* UNiagaraFunctionLibrary::GetNiagaraParamete
 	return nullptr;
 }
 
+UNiagaraParameterCollectionInstance* UNiagaraFunctionLibrary::CreateNiagaraParameterCollectionInstance(UObject* WorldContextObject, UNiagaraParameterCollection* ParentCollection)
+{
+	UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull);
+	if (!ParentCollection || !World)
+	{
+		return nullptr;
+	}
+
+	UObject* CollectionOuter = GetTransientPackage();
+	static const FName CollectionBaseName("RuntimeNPC");
+	const FName CollectionName = MakeUniqueObjectName(CollectionOuter, UNiagaraParameterCollectionInstance::StaticClass(), CollectionBaseName);
+
+	UNiagaraParameterCollectionInstance* DefaultInstance = ParentCollection->GetDefaultInstance();
+	UNiagaraParameterCollectionInstance* NewInstance = CastChecked<UNiagaraParameterCollectionInstance>(StaticDuplicateObject(DefaultInstance, CollectionOuter, CollectionName));
+
+#if WITH_EDITOR
+	// Bind to the default instance so that changes to the collection propagate through.
+	DefaultInstance->GetParameterStore().Bind(&NewInstance->GetParameterStore());
+#endif
+
+	NewInstance->Bind(World);
+	return NewInstance;
+}
 
 const TArray<FNiagaraFunctionSignature>& UNiagaraFunctionLibrary::GetVectorVMFastPathOps(bool bIgnoreConsoleVariable)
 {

@@ -12,6 +12,7 @@
 #include "NiagaraDataInterface.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
+#include "NiagaraParameterCollectionResolver.h"
 #include "NiagaraRenderer.h"
 #include "NiagaraSceneComponentUtils.h"
 #include "NiagaraSceneProxy.h"
@@ -1925,6 +1926,8 @@ void UNiagaraComponent::OnPooledReuse(UWorld* NewWorld)
 {
 	check(IsValidChecked(this));
 
+	ParameterCollectionOverrides.Reset();
+
 	SetUserParametersToDefaultValues();
 
 	//Need to reset the component's visibility in case it's returned to the pool while marked invisible.
@@ -3035,6 +3038,94 @@ FMatrix UNiagaraComponent::GetVariableMatrix(FName InVariableName, bool& bIsVali
 	TOptional<FMatrix44f> Value = OverrideParameters.GetParameterOptionalValue<FMatrix44f>(Variable);
 	bIsValid = Value.IsSet();
 	return FMatrix(Value.Get(FMatrix44f::Identity));
+}
+
+void UNiagaraComponent::SetParameterCollectionOverride(UNiagaraParameterCollectionInstance* OverrideCollection)
+{
+	if (OverrideCollection == nullptr)
+	{
+		return;
+	}
+
+	UNiagaraParameterCollection* OverrideCollectionParent = OverrideCollection->GetParent();
+	UNiagaraParameterCollectionInstance* ExistingCollection = nullptr;
+	if (SystemInstanceController)
+	{
+		// Find existing collection, if the same we can early out
+		const FNiagaraParameterCollectionResolver ParameterCollectionResolver = SystemInstanceController->CreateParameterCollectionResolver();
+		ExistingCollection = ParameterCollectionResolver.ResolveInstance(OverrideCollectionParent);
+		if (ExistingCollection == OverrideCollection)
+		{
+			return;
+		}
+	}
+
+	// Add collection, replacing a one that shared the same parent if we have one
+	const int32 ExistingIndex = ParameterCollectionOverrides.IndexOfByPredicate([OverrideCollectionParent](UNiagaraParameterCollectionInstance* Existing) { return Existing && Existing->GetParent() == OverrideCollectionParent; });
+	if (ExistingIndex == INDEX_NONE)
+	{
+		ParameterCollectionOverrides.Add(OverrideCollection);
+	}
+	else
+	{
+		ParameterCollectionOverrides[ExistingIndex] = OverrideCollection;
+	}
+
+	// Ensure we are in solo mode
+	// Note: This must be done BEFORE we modify any bindings
+	UpdateInstanceSoloMode();
+
+	// Bind the override collection
+	if (SystemInstanceController)
+	{
+		SystemInstanceController->RebindParameterCollection(ExistingCollection, OverrideCollection);
+	}
+}
+
+void UNiagaraComponent::RemoveParameterCollectionOverride(UNiagaraParameterCollectionInstance* OverrideCollection)
+{
+	if (OverrideCollection == nullptr)
+	{
+		return;
+	}
+
+	if (ParameterCollectionOverrides.RemoveSwap(OverrideCollection) == 0)
+	{
+		return;
+	}
+
+	if (SystemInstanceController)
+	{
+		const FNiagaraParameterCollectionResolver ParameterCollectionResolver = SystemInstanceController->CreateParameterCollectionResolver();
+
+		UNiagaraParameterCollection* OverrideCollectionParent = OverrideCollection->GetParent();
+		UNiagaraParameterCollectionInstance* ReplacementCollection = ParameterCollectionResolver.ResolveInstance(OverrideCollectionParent);
+		SystemInstanceController->RebindParameterCollection(OverrideCollection, ReplacementCollection);
+	}
+
+	// Update solo mode
+	// Note: This must be done AFTER we have potentially modified the bindings
+	UpdateInstanceSoloMode();
+}
+
+void UNiagaraComponent::ClearParameterCollectionOverrides()
+{
+	while (ParameterCollectionOverrides.Num() > 0)
+	{
+		RemoveParameterCollectionOverride(ParameterCollectionOverrides.Last());
+	}
+}
+
+UNiagaraParameterCollectionInstance* UNiagaraComponent::GetParameterCollectionOverride(UNiagaraParameterCollection* ParameterCollection) const
+{
+	const int32 ExistingIndex = ParameterCollectionOverrides.IndexOfByPredicate(
+		[Parent = ParameterCollection](const UNiagaraParameterCollectionInstance* Instance)
+		{
+			return Instance && Instance->GetParent() == Parent;
+		}
+	);
+
+	return ExistingIndex == INDEX_NONE ? nullptr : ParameterCollectionOverrides[ExistingIndex];
 }
 
 void FixInvalidUserParameters(FNiagaraUserRedirectionParameterStore& ParameterStore)
@@ -4529,7 +4620,8 @@ void UNiagaraComponent::SetForceSolo(bool bInForceSolo)
 
 bool UNiagaraComponent::RequiresSoloMode() const
 {
-	return bForceSolo || SimCache != nullptr || !FMath::IsNearlyEqual(CustomTimeDilation, 1.0f) || (Asset && Asset->HasFixedTickDelta());
+	//-OPT: If parameter collection overrides are only bound into the particle scripts we can avoid forcing solo mode
+	return bForceSolo || SimCache != nullptr || !FMath::IsNearlyEqual(CustomTimeDilation, 1.0f) || (Asset && Asset->HasFixedTickDelta()) || (ParameterCollectionOverrides.Num() > 0);
 }
 
 void UNiagaraComponent::UpdateInstanceSoloMode()

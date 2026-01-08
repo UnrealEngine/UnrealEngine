@@ -6,6 +6,7 @@
 #include "NiagaraModule.h"
 #include "NiagaraTypes.h"
 #include "NiagaraParameterCollection.h"
+#include "NiagaraParameterCollectionResolver.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraSimulationTaskPriority.h"
 #include "NiagaraSystemEmitterState.h"
@@ -588,7 +589,7 @@ FNiagaraSystemSimulation::~FNiagaraSystemSimulation()
 	Destroy();
 }
 
-bool FNiagaraSystemSimulation::Init(UNiagaraSystem* InSystem, UWorld* InWorld, bool bInIsSolo, ETickingGroup InTickGroup)
+bool FNiagaraSystemSimulation::Init(UNiagaraSystem* InSystem, UWorld* InWorld, bool bInIsSolo, ETickingGroup InTickGroup, const FNiagaraParameterCollectionResolver& ParameterCollectionResolver)
 {
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraSystemSim_Init);
 	System = InSystem;
@@ -652,36 +653,8 @@ bool FNiagaraSystemSimulation::Init(UNiagaraSystem* InSystem, UWorld* InWorld, b
 		{
 			//SCOPE_CYCLE_COUNTER(STAT_NiagaraSystemSim_Init_BindParams);
 
-			//Bind parameter collections.
-			auto BindParameterColleciton = [&](UNiagaraParameterCollection* Collection, FNiagaraParameterStore& DestStore)
-			{
-				if (Collection)
-				{
-					if (UNiagaraParameterCollectionInstance* CollectionInst = GetParameterCollectionInstance(Collection))
-					{
-						CollectionInst->GetParameterStore().Bind(&DestStore);
-					}
-					else
-					{
-						UE_LOG(LogNiagara, Error, TEXT("Attempting to bind system simulation to a null parameter collection instance | Collection: %s | System: %s |"), *Collection->GetPathName(), *System->GetPathName());
-					}
-				}
-				else
-				{
-					UE_LOG(LogNiagara, Error, TEXT("Attempting to bind system simulation to a null parameter collection | System: %s |"), *System->GetPathName());
-				}
-			};
-
-			//Bind parameter collections.
-			for (UNiagaraParameterCollection* Collection : SpawnScript->GetCachedParameterCollectionReferences())
-			{
-				BindParameterColleciton(Collection, SpawnExecContext->Parameters);
-			}
-			for (UNiagaraParameterCollection* Collection : UpdateScript->GetCachedParameterCollectionReferences())
-			{
-				BindParameterColleciton(Collection, UpdateExecContext->Parameters);
-			}
-
+			ParameterCollectionResolver.BindCollections(SpawnScript, SpawnExecContext->Parameters);
+			ParameterCollectionResolver.BindCollections(UpdateScript, UpdateExecContext->Parameters);
 			SpawnScript->RapidIterationParameters.Bind(&SpawnExecContext->Parameters);
 			UpdateScript->RapidIterationParameters.Bind(&UpdateExecContext->Parameters);
 		}
@@ -735,27 +708,6 @@ void FNiagaraSystemSimulation::Destroy()
 	}
 
 	World = nullptr;
-}
-
-UNiagaraParameterCollectionInstance* FNiagaraSystemSimulation::GetParameterCollectionInstance(UNiagaraParameterCollection* Collection)
-{
-	UNiagaraParameterCollectionInstance* Ret = nullptr;
-
-	if (System)
-	{
-		Ret = System->GetParameterCollectionOverride(Collection);
-	}
-
-	//If no explicit override from the system, just get the current instance set on the world.
-	if (!Ret)
-	{
-		if (FNiagaraWorldManager* WorldMan = FNiagaraWorldManager::Get(World))
-		{
-			Ret = WorldMan->GetParameterCollection(Collection);
-		}
-	}
-
-	return Ret;
 }
 
 void FNiagaraSystemSimulation::TransferInstance(FNiagaraSystemInstance* Instance)
@@ -2173,7 +2125,7 @@ void FNiagaraSystemSimulation::UpdateSystemInstances(FNiagaraSystemSimulationTic
 		{
 			UE_LOG(LogNiagara, Log, TEXT("=== Updated %d Systems ==="), NumInstances);
 			DestinationData.Dump(0, NumInstances, TEXT("System Data - Post Update"));
-			UpdateInstanceParameterDataSet.GetCurrentDataChecked().Dump(0, NumInstances, TEXT("Update Instance Paramter Data"));
+			UpdateInstanceParameterDataSet.GetCurrentDataChecked().Dump(0, NumInstances, TEXT("Update Instance Parameter Data"));
 		}
 
 		//Also run the update script on the newly spawned systems too.
@@ -2201,7 +2153,7 @@ void FNiagaraSystemSimulation::UpdateSystemInstances(FNiagaraSystemSimulationTic
 			{
 				UE_LOG(LogNiagara, Log, TEXT("=== Spawn Updated %d Systems ==="), SpawnNum);
 				DestinationData.Dump(OrigNum, SpawnNum, TEXT("System Data - Post Update (new systems)"));
-				UpdateInstanceParameterDataSet.GetCurrentDataChecked().Dump(OrigNum, SpawnNum, TEXT("Update Instance Paramter Data (new systems)"));
+				UpdateInstanceParameterDataSet.GetCurrentDataChecked().Dump(OrigNum, SpawnNum, TEXT("Update Instance Parameter Data (new systems)"));
 			}
 		}
 

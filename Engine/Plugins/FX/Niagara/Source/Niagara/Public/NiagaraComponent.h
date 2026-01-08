@@ -603,6 +603,25 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Get Niagara Variable (Matrix)", Keywords = "user parameter variable matrix"))
 	[[nodiscard]] NIAGARA_API FMatrix GetVariableMatrix(FName InVariableName, bool& bIsValid) const;
 
+	/**
+	Override the parameter collection to use.
+	The order for resolving collections is Component -> System -> World.
+	Note that when using a collection override the simulation may be forced in solo mode which is less performant.
+	*/
+	UFUNCTION(Experimental, BlueprintCallable, Category = Niagara)
+	NIAGARA_API void SetParameterCollectionOverride(UNiagaraParameterCollectionInstance* ParameterCollection);
+
+	/** Remove the override collection, this will revert back to the default instance. */
+	UFUNCTION(Experimental, BlueprintCallable, Category = Niagara)
+	NIAGARA_API void RemoveParameterCollectionOverride(UNiagaraParameterCollectionInstance* OverrideCollection);
+
+	/** Clear all parameter collection overrides. */
+	UFUNCTION(Experimental, BlueprintCallable, Category = Niagara)
+	NIAGARA_API void ClearParameterCollectionOverrides();
+
+	/** Get the current parameter collection override if one exists. */
+	UNiagaraParameterCollectionInstance* GetParameterCollectionOverride(UNiagaraParameterCollection* ParameterCollection) const;
+
 	/** Resets the System to it's initial pre-simulated state. */
 	UFUNCTION(BlueprintCallable, Category = Niagara, meta = (DisplayName = "Reset System"))
 	NIAGARA_API void ResetSystem();
@@ -913,7 +932,6 @@ private:
 	/** Restore relative transform from auto attachment and optionally detach from parent (regardless of whether it was an auto attachment). */
 	NIAGARA_API void CancelAutoAttachment(bool bDetachFromParent);
 
-
 	/** Saved relative transform before auto attachment. Used during detachment to restore the transform if we had automatically attached. */
 	FVector SavedAutoAttachRelativeLocation;
 	FRotator SavedAutoAttachRelativeRotation;
@@ -951,6 +969,9 @@ private:
 
 	UPROPERTY(transient)
 	TObjectPtr<class UNiagaraCullProxyComponent> CullProxy;
+
+	UPROPERTY(transient)
+	TArray<TObjectPtr<UNiagaraParameterCollectionInstance>> ParameterCollectionOverrides;
 
 	NIAGARA_API void CreateCullProxy(bool bForce = false);
 	NIAGARA_API void DestroyCullProxy();

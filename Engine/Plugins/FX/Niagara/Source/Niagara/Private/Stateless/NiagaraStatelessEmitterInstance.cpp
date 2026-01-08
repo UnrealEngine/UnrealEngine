@@ -7,6 +7,7 @@
 #include "Stateless/NiagaraStatelessExpression.h"
 #include "Stateless/NiagaraStatelessParticleSimContext.h"
 #include "NiagaraGpuComputeDispatchInterface.h"
+#include "NiagaraParameterCollectionResolver.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstance.h"
 
@@ -294,13 +295,8 @@ void FNiagaraStatelessEmitterInstance::BindParameters(bool bExternalOnly)
 		{
 			ParentSystemInstance->BindToParameterStore(RendererBindings);
 
-			for (UNiagaraParameterCollection* ParameterCollection : EmitterData->BoundParameterCollections)
-			{
-				if (UNiagaraParameterCollectionInstance* ParameterCollectionInstance = ParentSystemInstance->GetParameterCollectionInstance(ParameterCollection))
-				{
-					ParameterCollectionInstance->GetParameterStore().Bind(&RendererBindings);
-				}
-			}
+			const FNiagaraParameterCollectionResolver ParameterCollectionResolver = ParentSystemInstance->CreateParameterCollectionResolver();
+			ParameterCollectionResolver.BindCollections(MakeArrayView(EmitterData->BoundParameterCollections), RendererBindings);
 		}
 	}
 }
@@ -313,15 +309,26 @@ void FNiagaraStatelessEmitterInstance::UnbindParameters(bool bExternalOnly)
 		{
 			ParentSystemInstance->UnbindFromParameterStore(RendererBindings);
 
-			for (UNiagaraParameterCollection* ParameterCollection : EmitterData->BoundParameterCollections)
-			{
-				if (UNiagaraParameterCollectionInstance* ParameterCollectionInstance = ParentSystemInstance->GetParameterCollectionInstance(ParameterCollection))
-				{
-					ParameterCollectionInstance->GetParameterStore().Unbind(&RendererBindings);
-				}
-			}
+			const FNiagaraParameterCollectionResolver ParameterCollectionResolver = ParentSystemInstance->CreateParameterCollectionResolver();
+			ParameterCollectionResolver.UnbindCollections(MakeArrayView(EmitterData->BoundParameterCollections), RendererBindings);
 		}
 	}
+}
+
+void FNiagaraStatelessEmitterInstance::RebindParameterCollection(UNiagaraParameterCollectionInstance* OldCollection, UNiagaraParameterCollectionInstance* NewCollection)
+{
+	if (RendererBindings.IsEmpty() || !ParentSystemInstance)
+	{
+		return;
+	}
+
+	if (!EmitterData->BoundParameterCollections.Contains(OldCollection->GetParent()))
+	{
+		return;
+	}
+
+	OldCollection->GetParameterStore().Unbind(&RendererBindings);
+	NewCollection->GetParameterStore().Bind(&RendererBindings);
 }
 
 bool FNiagaraStatelessEmitterInstance::ShouldTick() const

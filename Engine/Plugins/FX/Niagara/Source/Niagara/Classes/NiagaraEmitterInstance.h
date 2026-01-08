@@ -13,6 +13,7 @@ struct INiagaraComputeDataBufferInterface;
 struct FNiagaraComputeExecutionContext;
 struct FNiagaraScriptExecutionContext;
 class UNiagaraDataInterface;
+class UNiagaraParameterCollectionInstance;
 class FNiagaraSystemInstance;
 
 class FNiagaraEmitterInstanceImpl;
@@ -38,6 +39,7 @@ public:
 
 	virtual void BindParameters(bool bExternalOnly) = 0;
 	virtual void UnbindParameters(bool bExternalOnly) = 0;
+	virtual void RebindParameterCollection(UNiagaraParameterCollectionInstance* OldCollection, UNiagaraParameterCollectionInstance* NewCollection) = 0;
 
 	virtual bool ShouldTick() const = 0;
 	virtual void PreTick() {}

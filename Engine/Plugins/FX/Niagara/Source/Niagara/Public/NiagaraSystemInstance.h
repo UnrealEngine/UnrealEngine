@@ -18,6 +18,7 @@ class FNiagaraSystemInstance;
 class FNiagaraSystemSimulation;
 class FNiagaraGpuComputeDispatchInterface;
 class FNiagaraGPUSystemTick;
+struct FNiagaraParameterCollectionResolver;
 class UNiagaraSimCache;
 class FNiagaraSystemGpuComputeProxy;
 struct FNiagaraParameterStore;
@@ -149,9 +150,9 @@ public:
 
 	NIAGARA_API UActorComponent* GetPrereqComponent() const;
 
-	//void RebindParameterCollection(UNiagaraParameterCollectionInstance* OldInstance, UNiagaraParameterCollectionInstance* NewInstance);
 	NIAGARA_API void BindParameters();
 	NIAGARA_API void UnbindParameters(bool bFromComplete = false);
+	void RebindParameterCollection(UNiagaraParameterCollectionInstance* OldCollection, UNiagaraParameterCollectionInstance* NewCollection);
 
 	// Bindings Override Parameters / Instance Parameters / System Simulation Parameters to the provded parameter store
 	// I.e. binds all relevant parameters from us and parent, does not do children (i.e. emitters)
@@ -386,7 +387,7 @@ public:
 
 	NIAGARA_API bool IsReadyToRun() const;
 
-	NIAGARA_API UNiagaraParameterCollectionInstance* GetParameterCollectionInstance(UNiagaraParameterCollection* Collection);
+	const FNiagaraParameterCollectionResolver CreateParameterCollectionResolver() const;
 
 	/** 
 	Manually advances this system's simulation by the specified number of ticks and tick delta. 

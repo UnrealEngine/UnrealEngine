@@ -9,6 +9,7 @@
 #include "NiagaraSystemSimulation.h"
 #include "NiagaraTypes.h"
 #include "NiagaraParameterCollection.h"
+#include "NiagaraParameterCollectionResolver.h"
 #include "NiagaraSystemInstance.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/GameViewportClient.h"
@@ -731,7 +732,7 @@ FNiagaraSystemSimulationRef FNiagaraWorldManager::GetSystemSimulation(ETickingGr
 	
 	FNiagaraSystemSimulationRef Sim = MakeShared<FNiagaraSystemSimulation, ESPMode::ThreadSafe>();
 	SystemSimulations[ActualTickGroup][int(TickPass)].Add(System, Sim);
-	Sim->Init(System, World, false, TickGroup);
+	Sim->Init(System, World, false, TickGroup, FNiagaraParameterCollectionResolver(nullptr, System, this));
 
 	// Old path which will block simulation at tick boundaries
 	if (bUseTickPasses == false)

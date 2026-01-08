@@ -6,6 +6,7 @@
 #include "NiagaraStats.h"
 #include "NiagaraConstants.h"
 #include "NiagaraModule.h"
+#include "NiagaraParameterCollectionResolver.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraComputeExecutionContext.h"
 #include "NiagaraDataInterface.h"
@@ -637,22 +638,6 @@ void FNiagaraEmitterInstanceImpl::DirtyDataInterfaces()
 	}
 }
 
-//Unsure on usage of this atm. Possibly useful in future.
-// void FNiagaraEmitterInstanceImpl::RebindParameterCollection(UNiagaraParameterCollectionInstance* OldInstance, UNiagaraParameterCollectionInstance* NewInstance)
-// {
-// 	OldInstance->GetParameterStore().Unbind(&SpawnExecContext.Parameters);
-// 	NewInstance->GetParameterStore().Bind(&SpawnExecContext.Parameters);
-// 
-// 	OldInstance->GetParameterStore().Unbind(&UpdateExecContext.Parameters);
-// 	NewInstance->GetParameterStore().Bind(&UpdateExecContext.Parameters);
-// 
-// 	for (FNiagaraScriptExecutionContext& EventContext : EventExecContexts)
-// 	{
-// 		OldInstance->GetParameterStore().Unbind(&EventContext.Parameters);
-// 		NewInstance->GetParameterStore().Bind(&EventContext.Parameters);
-// 	}
-// }
-
 TConstArrayView<UNiagaraRendererProperties*> FNiagaraEmitterInstanceImpl::GetRenderers() const
 {
 	FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData();
@@ -663,29 +648,26 @@ void FNiagaraEmitterInstanceImpl::UnbindParameters(bool bExternalOnly)
 {
 	if (bExternalOnly && !IsDisabled())
 	{
-		for (UNiagaraParameterCollection* Collection : SpawnExecContext.Script->GetCachedParameterCollectionReferences())
-		{
-			if (UNiagaraParameterCollectionInstance* NPCInst = ParentSystemInstance->GetParameterCollectionInstance(Collection))
-			{
-				NPCInst->GetParameterStore().Unbind(&SpawnExecContext.Parameters);
-			}
-		}
-		for (UNiagaraParameterCollection* Collection : UpdateExecContext.Script->GetCachedParameterCollectionReferences())
-		{
-			if (UNiagaraParameterCollectionInstance* NPCInst = ParentSystemInstance->GetParameterCollectionInstance(Collection))
-			{
-				NPCInst->GetParameterStore().Unbind(&UpdateExecContext.Parameters);
-			}
-		}
+		const FNiagaraParameterCollectionResolver ParameterCollectionResolver = ParentSystemInstance->CreateParameterCollectionResolver();
+		ParameterCollectionResolver.UnbindCollections(SpawnExecContext.Script, SpawnExecContext.Parameters);
+		ParameterCollectionResolver.UnbindCollections(UpdateExecContext.Script, UpdateExecContext.Parameters);
 
 		for (FNiagaraScriptExecutionContext& EventContext : GetEventExecutionContexts())
 		{
-			for (UNiagaraParameterCollection* Collection : EventContext.Script->GetCachedParameterCollectionReferences())
+			ParameterCollectionResolver.UnbindCollections(EventContext.Script, EventContext.Parameters);
+		}
+
+		if (FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData())
+		{
+			FNiagaraScriptInstanceParameterStore& TargetParamStore = EmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim ? GPUExecContext->CombinedParamStore : UpdateExecContext.Parameters;
+			for (const UNiagaraSimulationStageBase* SimStage : EmitterData->GetSimulationStages())
 			{
-				if (UNiagaraParameterCollectionInstance* NPCInst = ParentSystemInstance->GetParameterCollectionInstance(Collection))
+				if (SimStage->bEnabled == false)
 				{
-					NPCInst->GetParameterStore().Unbind(&EventContext.Parameters);
+					continue;
 				}
+
+				ParameterCollectionResolver.UnbindCollections(SimStage->Script, TargetParamStore);
 			}
 		}
 
@@ -716,53 +698,20 @@ void FNiagaraEmitterInstanceImpl::BindParameters(bool bExternalOnly)
 		return;
 	}
 
-	auto BindToParameterCollection = [&](UNiagaraParameterCollection* Collection, FNiagaraParameterStore& DestStore)
-	{
-		if (Collection)
-		{
-			if (UNiagaraParameterCollectionInstance* Inst = ParentSystemInstance->GetParameterCollectionInstance(Collection))
-			{
-				Inst->GetParameterStore().Bind(&DestStore);
-			}
-			else
-			{
-				UE_LOG(LogNiagara, Error, TEXT("Emitter attempting to bind to a null Parameter Collection Instance.\nEmitter:%s\nCollection:%s"), VersionedEmitter.Emitter ? *VersionedEmitter.Emitter->GetPathName() : TEXT("null emitter!"), *Collection->GetPathName());
-			}
-		}
-		else
-		{
-			UE_LOG(LogNiagara, Error, TEXT("Emitter attempting to bind to a null Parameter Collection.\nEmitter:%s"), VersionedEmitter.Emitter ? *VersionedEmitter.Emitter->GetPathName() : TEXT("null emitter!" ));
-		}
-	};
-
-	for (UNiagaraParameterCollection* Collection : SpawnExecContext.Script->GetCachedParameterCollectionReferences())
-	{
-		BindToParameterCollection(Collection, SpawnExecContext.Parameters);
-	}
-	for (UNiagaraParameterCollection* Collection : UpdateExecContext.Script->GetCachedParameterCollectionReferences())
-	{
-		BindToParameterCollection(Collection, UpdateExecContext.Parameters);
-	}
+	const FNiagaraParameterCollectionResolver ParameterCollectionResolver = ParentSystemInstance->CreateParameterCollectionResolver();
+	ParameterCollectionResolver.BindCollections(SpawnExecContext.Script, SpawnExecContext.Parameters);
+	ParameterCollectionResolver.BindCollections(UpdateExecContext.Script, UpdateExecContext.Parameters);
 
 	FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData();
 	if (EmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim)
 	{
-		for (UNiagaraParameterCollection* Collection : SpawnExecContext.Script->GetCachedParameterCollectionReferences())
-		{
-			BindToParameterCollection(Collection, GPUExecContext->CombinedParamStore);
-		}
-		for (UNiagaraParameterCollection* Collection : UpdateExecContext.Script->GetCachedParameterCollectionReferences())
-		{
-			BindToParameterCollection(Collection, GPUExecContext->CombinedParamStore);
-		}
+		ParameterCollectionResolver.BindCollections(SpawnExecContext.Script, GPUExecContext->CombinedParamStore);
+		ParameterCollectionResolver.BindCollections(UpdateExecContext.Script, GPUExecContext->CombinedParamStore);
 	}
 
 	for (FNiagaraScriptExecutionContext& EventContext : GetEventExecutionContexts())
 	{
-		for (UNiagaraParameterCollection* Collection : EventContext.Script->GetCachedParameterCollectionReferences())
-		{
-			BindToParameterCollection(Collection, EventContext.Parameters);
-		}
+		ParameterCollectionResolver.BindCollections(EventContext.Script, EventContext.Parameters);
 	}
 
 	FNiagaraScriptInstanceParameterStore& TargetParamStore = EmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim ? GPUExecContext->CombinedParamStore : UpdateExecContext.Parameters;
@@ -773,10 +722,7 @@ void FNiagaraEmitterInstanceImpl::BindParameters(bool bExternalOnly)
 			continue;
 		}
 
-		for (UNiagaraParameterCollection* Collection : SimStage->Script->GetCachedParameterCollectionReferences())
-		{
-			BindToParameterCollection(Collection, TargetParamStore);
-		}
+		ParameterCollectionResolver.BindCollections(SimStage->Script, TargetParamStore);
 	}
 
 	if (!bExternalOnly)
@@ -832,6 +778,50 @@ void FNiagaraEmitterInstanceImpl::BindParameters(bool bExternalOnly)
 
 		//SystemScriptDefinedDataInterfaceParameters.Bind(&RendererBindings);
 		//ScriptDefinedDataInterfaceParameters.Bind(&RendererBindings);
+	}
+}
+
+void FNiagaraEmitterInstanceImpl::RebindParameterCollection(UNiagaraParameterCollectionInstance* OldCollection, UNiagaraParameterCollectionInstance* NewCollection)
+{
+	if (IsDisabled())
+	{
+		return;
+	}
+
+	const auto RebindToParameterStore =
+		[CollectionParent=OldCollection->GetParent(), OldCollection, NewCollection](UNiagaraScript* Script, FNiagaraParameterStore* ParameterStore)
+		{
+			if (Script && Script->GetCachedParameterCollectionReferences().Contains(CollectionParent))
+			{
+				OldCollection->GetParameterStore().Unbind(ParameterStore);
+				NewCollection->GetParameterStore().Bind(ParameterStore);
+			}
+		};
+
+	RebindToParameterStore(SpawnExecContext.Script, &SpawnExecContext.Parameters);
+	RebindToParameterStore(UpdateExecContext.Script, &UpdateExecContext.Parameters);
+
+	if (SimTarget == ENiagaraSimTarget::GPUComputeSim)
+	{
+		RebindToParameterStore(SpawnExecContext.Script, &GPUExecContext->CombinedParamStore);
+		RebindToParameterStore(UpdateExecContext.Script, &GPUExecContext->CombinedParamStore);
+	}
+
+	for (FNiagaraScriptExecutionContext& EventContext : GetEventExecutionContexts())
+	{
+		RebindToParameterStore(EventContext.Script, &EventContext.Parameters);
+	}
+
+	FVersionedNiagaraEmitterData* EmitterData = VersionedEmitter.GetEmitterData();
+	FNiagaraScriptInstanceParameterStore& TargetParamStore = SimTarget == ENiagaraSimTarget::GPUComputeSim ? GPUExecContext->CombinedParamStore : UpdateExecContext.Parameters;
+	for (const UNiagaraSimulationStageBase* SimStage : EmitterData->GetSimulationStages())
+	{
+		if (SimStage->bEnabled == false)
+		{
+			continue;
+		}
+
+		RebindToParameterStore(SimStage->Script, &TargetParamStore);
 	}
 }
 
