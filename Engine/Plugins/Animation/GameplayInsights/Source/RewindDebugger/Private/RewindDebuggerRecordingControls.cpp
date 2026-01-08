@@ -26,6 +26,18 @@ FDebuggerRecordingControls::FDebuggerRecordingControls(const FName& InStatusBarI
 #endif
 }
 
+bool FDebuggerRecordingControls::IsRecordingLocalSession() const
+{
+	using namespace UE::TraceBasedDebuggers;
+	if (const TSharedPtr<FSessionInfo> SessionInfo = GetCurrentSessionInfo())
+	{
+		return (SessionInfo->SessionName == FRemoteSessionsManager::LocalEditorSessionName
+			&& SessionInfo->IsRecording(DebuggerGuid));
+	}
+
+	return false;
+}
+
 bool FDebuggerRecordingControls::CanStartRecording() const
 {
 	return !IsRecording() && IsRecordingToggleButtonEnabled();

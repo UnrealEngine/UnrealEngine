@@ -15,6 +15,7 @@ struct FDebuggerRecordingControls : TraceBasedDebuggers::FRecordingControls
 		, const FLogCategoryBase& InLogCategory);
 
 	using FRecordingControls::IsRecording;
+	bool IsRecordingLocalSession() const;
 
 	bool CanStartRecording() const;
 	void StartRecording();

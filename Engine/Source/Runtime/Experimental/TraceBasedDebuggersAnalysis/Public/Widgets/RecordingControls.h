@@ -120,6 +120,9 @@ protected:
 	const FSlateBrush* StopRecordingBrush = nullptr;
 	FSlateIcon RecordingSessionIcon;
 
+	const FLogCategoryBase& LogCategory;
+	FGuid DebuggerGuid;
+
 private:
 
 	struct FAsyncConnectionAttemptTask : public TSharedFromThis<FAsyncConnectionAttemptTask>
@@ -208,9 +211,6 @@ private:
 
 	FDelegateHandle RecordingStartedHandle;
 	FDelegateHandle RecordingStoppedHandle;
-
-	const FLogCategoryBase& LogCategory;
-	FGuid DebuggerGuid;
 
 	FCurveSequence RecordingAnimation;
 

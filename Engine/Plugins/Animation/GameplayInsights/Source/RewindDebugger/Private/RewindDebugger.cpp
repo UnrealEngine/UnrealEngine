@@ -417,6 +417,12 @@ void FRewindDebugger::StartRecording() const
 
 void FRewindDebugger::OnRecordingStarted()
 {
+	if (RecordingControls
+		&& RecordingControls->IsRecordingLocalSession())
+	{
+		bRecordingPIESession = true;
+		bAutoScrollToLastItem = true;
+	}
 }
 
 void FRewindDebugger::OnRecordingStopped()
