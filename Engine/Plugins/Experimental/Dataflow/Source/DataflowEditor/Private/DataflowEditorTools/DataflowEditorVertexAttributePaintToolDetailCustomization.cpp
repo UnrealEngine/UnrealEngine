@@ -764,31 +764,64 @@ namespace UE::Dataflow::Editor
 		]
 		.ValueContent()
 		[
-			SNew(SSpinBox<float>)
-			.MinValue_Lambda(GetMinValue)
-			.MaxValue_Lambda(GetMaxValue)
-			.Value(1.0f)
-			.SupportDynamicSliderMaxValue(false)
-			.Value_Lambda([this]()
-				{
-					return ToolProperties.IsValid() ? ToolProperties->BrushProperties.AttributeValue : 1.f;
-				})
-			.OnValueChanged_Lambda([this, GetMinValue, GetMaxValue](float NewValue)
-				{
-					if (ToolProperties.IsValid())
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.Padding(2.f)
+			.FillWidth(1.0f)
+			[
+				SNew(SSpinBox<float>)
+				.MinValue_Lambda(GetMinValue)
+				.MaxValue_Lambda(GetMaxValue)
+				.Value(1.0f)
+				.SupportDynamicSliderMaxValue(false)
+				.Value_Lambda([this]()
 					{
-						ToolProperties->BrushProperties.AttributeValue = FMath::Clamp(NewValue, GetMinValue(), GetMaxValue());
-						FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, AttributeValue)));
-						ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
-					}
-				})
-			.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
-				{
-					if (ToolProperties.IsValid())
+						return ToolProperties.IsValid() ? ToolProperties->BrushProperties.AttributeValue : 1.f;
+					})
+				.OnValueChanged_Lambda([this, GetMinValue, GetMaxValue](float NewValue)
 					{
-						// TODO(ccaillaud) ==>> ToolProperties->SaveConfig();
-					}
-				})
+						if (ToolProperties.IsValid())
+						{
+							ToolProperties->BrushProperties.AttributeValue = FMath::Clamp(NewValue, GetMinValue(), GetMaxValue());
+							FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, AttributeValue)));
+							ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
+						}
+					})
+				.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
+					{
+						if (ToolProperties.IsValid())
+						{
+							// TODO(ccaillaud) ==>> ToolProperties->SaveConfig();
+						}
+					})
+			]
+			+ SHorizontalBox::Slot()
+			.Padding(2.f)
+			.AutoWidth()
+			[
+				SNew(SCheckBox)
+				.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+				.IsChecked_Lambda([Tool = Tool]()-> ECheckBoxState
+					{
+						const bool bPickerEnabled = (Tool.IsValid() && Tool->IsValuePickerEnabled());
+						return bPickerEnabled? ECheckBoxState::Checked: ECheckBoxState::Unchecked;
+					})
+				.OnCheckStateChanged_Lambda([Tool = Tool](const ECheckBoxState NewState)
+					{
+						if (Tool.IsValid())
+						{
+							Tool->EnableValuePicker(NewState == ECheckBoxState::Checked);
+						}
+					})
+				.Padding(2.0f)
+				.ToolTipText(LOCTEXT("ValuePickerTooltip", "Toggle for value picker"))
+				.HAlign(HAlign_Center)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("Icons.EyeDropper"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
 		];
 	}
 

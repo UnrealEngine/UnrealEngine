@@ -116,6 +116,23 @@ namespace UE::Dataflow::Private
 		}
 	};
 
+	class FDataflowEditorVertexAttributePaintToolActionCommands : public TInteractiveToolCommands<FDataflowEditorVertexAttributePaintToolActionCommands>
+	{
+	public:
+		FDataflowEditorVertexAttributePaintToolActionCommands() :
+			TInteractiveToolCommands<FDataflowEditorVertexAttributePaintToolActionCommands>(
+				TEXT("DataflowEditorVertexAttributePaintTooContext"),
+				LOCTEXT("DataflowEditorVertexAttributePaintTooContext", "Dataflow Vertex Attribute Paint Tool Context"),
+				NAME_None,
+				FAppStyle::GetAppStyleSetName())
+		{}
+
+		virtual void GetToolDefaultObjectList(TArray<UInteractiveTool*>& ToolCDOs) override
+		{
+			ToolCDOs.Add(GetMutableDefault<UDataflowEditorVertexAttributePaintTool>());
+		}
+	};
+
 	class FDataflowToolActionCommandBindings : public UE::Dataflow::FDataflowToolRegistry::IDataflowToolActionCommands
 	{
 	public:
@@ -124,6 +141,7 @@ namespace UE::Dataflow::Private
 			FDataflowEditorWeightMapPaintToolActionCommands::Register();
 			FDataflowEditorSkinWeightPaintToolActionCommands::Register();
 			FDataflowEditorEditSkeletonBonesToolActionCommands::Register();
+			FDataflowEditorVertexAttributePaintToolActionCommands::Register();
 		}
 
 		virtual void UnbindActiveCommands(const TSharedPtr<FUICommandList>& UICommandList) const override
@@ -136,6 +154,9 @@ namespace UE::Dataflow::Private
 
 			checkf(FDataflowEditorEditSkeletonBonesToolActionCommands::IsRegistered(), TEXT("Expected SkeletonEditTool actions to have been registered"));
 			FDataflowEditorEditSkeletonBonesToolActionCommands::Get().UnbindActiveCommands(UICommandList);
+
+			checkf(FDataflowEditorVertexAttributePaintToolActionCommands::IsRegistered(), TEXT("Expected VertexAttributePaintTool actions to have been registered"));
+			FDataflowEditorVertexAttributePaintToolActionCommands::Get().UnbindActiveCommands(UICommandList);
 		}
 
 		virtual void BindCommandsForCurrentTool(const TSharedPtr<FUICommandList>& UICommandList, UInteractiveTool* Tool) const override
@@ -154,6 +175,11 @@ namespace UE::Dataflow::Private
 			{
 				checkf(FDataflowEditorEditSkeletonBonesToolActionCommands::IsRegistered(), TEXT("Expected SkeletonEditTool actions to have been registered"));
 				FDataflowEditorEditSkeletonBonesToolActionCommands::Get().BindCommandsForCurrentTool(UICommandList, Tool);
+			}
+			if (ExactCast<UDataflowEditorVertexAttributePaintTool>(Tool))
+			{
+				checkf(FDataflowEditorVertexAttributePaintToolActionCommands::IsRegistered(), TEXT("Expected VertexAttributePaintTool actions to have been registered"));
+				FDataflowEditorVertexAttributePaintToolActionCommands::Get().BindCommandsForCurrentTool(UICommandList, Tool);
 			}
 		}
 	};

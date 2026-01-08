@@ -457,6 +457,9 @@ protected:
 	virtual bool SharesBrushPropertiesChanges() const override { return false; }
 	// end UMeshSculptToolBase API
 
+	void EnableValuePicker(bool bEnable);
+	bool IsValuePickerEnabled();
+
 protected:
 	//
 	// Marquee Support
