@@ -1005,11 +1005,12 @@ USkeletalMesh* UCustomizableObject::GetComponentMeshReferenceSkeletalMesh(const 
 	// currently the graph search will be always performed if the editor only data is accessible.
 	if (const UModelResources* ModelResources = Private->GetModelResources())
 	{
-		int32 ObjectComponentIndex = ModelResources->ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
-		if (ModelResources->ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
+		// TODO Due to the adding support of multiple components with the same name this is no longer correct. A single name may point to multiple FComponentId.
+		UE::Mutable::Private::FComponentId ComponentId = ModelResources->ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
+		if (ModelResources->ReferenceSkeletalMeshesData.IsValidIndex(ComponentId))
 		{
 			// Can be nullptr if RefSkeletalMeshes are not loaded yet.
-			return ModelResources->ReferenceSkeletalMeshesData[ObjectComponentIndex].SkeletalMesh;
+			return ModelResources->ReferenceSkeletalMeshesData[ComponentId].SkeletalMesh;
 		}
 	}
 	
@@ -1146,14 +1147,14 @@ int32 UCustomizableObject::GetComponentCount() const
 }
 
 
-FName UCustomizableObjectPrivate::GetComponentName(FCustomizableObjectComponentIndex ObjectComponentIndex) const
+FName UCustomizableObjectPrivate::GetComponentName(UE::Mutable::Private::FComponentId ComponentId) const
 {
 	if (const UModelResources* LocalModelResources = GetModelResources())
 	{
 		const TArray<FName>& ComponentNames = LocalModelResources->ComponentNamesPerObjectComponent;
-		if (ComponentNames.IsValidIndex(ObjectComponentIndex.GetValue()))
+		if (ComponentNames.IsValidIndex(ComponentId))
 		{
-			return ComponentNames[ObjectComponentIndex.GetValue()];
+			return ComponentNames[ComponentId];
 		}
 	}
 
@@ -1330,7 +1331,7 @@ int32 UCustomizableObjectPrivate::GetStateParameterIndex(int32 StateIndex, int32
 
 FName UCustomizableObject::GetComponentName(int32 ComponentIndex) const
 {
-	return GetPrivate()->GetComponentName(FCustomizableObjectComponentIndex(ComponentIndex));
+	return GetPrivate()->GetComponentName(ComponentIndex);
 }
 
 
@@ -1962,7 +1963,7 @@ void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(FCustomizabl
 }
 
 
-uint8 UCustomizableObjectPrivate::GetMinLODIndex(const FName& ComponentName) const
+uint8 UCustomizableObjectPrivate::GetMinLODIndex(const UE::Mutable::Private::FComponentId ComponentId) const
 {
 	uint8 MinLODIdx = 0;
 
@@ -1978,7 +1979,7 @@ uint8 UCustomizableObjectPrivate::GetMinLODIndex(const FName& ComponentName) con
 				// Value extracted from the Scalability.ini of the current platform (if found).
 				const int32 QualityLevel = UCustomizableObjectSystem::GetInstance()->GetSkeletalMeshMinLODQualityLevel();
 
-				const FPerQualityLevelInt* QualityLevelInt = LocalModelResources->MinQualityLevelLODPerComponent.Find(ComponentName);
+				const FPerQualityLevelInt* QualityLevelInt = LocalModelResources->MinQualityLevelLODPerComponent.Find(ComponentId);
 				if (ensure(QualityLevelInt))
 				{
 					MinLODIdx = QualityLevelInt->GetValue(QualityLevel);
@@ -1987,7 +1988,7 @@ uint8 UCustomizableObjectPrivate::GetMinLODIndex(const FName& ComponentName) con
 		}
 		else
 		{
-			const FPerPlatformInt* PlatformInt = LocalModelResources->MinLODPerComponent.Find(ComponentName);
+			const FPerPlatformInt* PlatformInt = LocalModelResources->MinLODPerComponent.Find(ComponentId);
 			if (ensure(PlatformInt))
 			{
 				MinLODIdx = PlatformInt->GetValue();
@@ -2000,7 +2001,7 @@ uint8 UCustomizableObjectPrivate::GetMinLODIndex(const FName& ComponentName) con
 
 	if (LocalModelResources)
 	{
-		if (const uint8* Result = LocalModelResources->FirstLODAvailable.Find(ComponentName))
+		if (const uint8* Result = LocalModelResources->FirstLODAvailable.Find(ComponentId))
 		{
 			FirstLODAvailable = *Result;
 		}

@@ -992,20 +992,19 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 										ImageProp.AddressX, ImageProp.AddressY });
 		}
 
-		const TArray<FMutableComponentInfo>& ComponentInfos = GenerationContext.CompilationContext->ComponentInfos;
-		for (const FMutableComponentInfo& ComponentInfo : ComponentInfos)
+		const TArray<FSkeletalMeshComponentInfo>& ComponentInfos = GenerationContext.CompilationContext->ComponentInfos;
+		for (const FSkeletalMeshComponentInfo& ComponentInfo : ComponentInfos)
 		{
 			if (!Cast<UCustomizableObjectNodeComponentMesh>(ComponentInfo.Node))
 			{
 				continue;
 			}
 
-			const FName ComponentName = ComponentInfo.ComponentName;
 			const FMutableLODSettings& ComponentLODSettings = ComponentInfo.LODSettings;
 
 			// Copy the LODSettings data found in the Component into the ModelResources
-			ModelResources->MinLODPerComponent.Add(ComponentName, ComponentLODSettings.MinLOD);
-			ModelResources->MinQualityLevelLODPerComponent.Add(ComponentName, ComponentLODSettings.MinQualityLevelLOD);
+			ModelResources->MinLODPerComponent.Add(ComponentInfo.ComponentId, ComponentLODSettings.MinLOD);
+			ModelResources->MinQualityLevelLODPerComponent.Add(ComponentInfo.ComponentId, ComponentLODSettings.MinQualityLevelLOD);
 		}
 		
 		ModelResources->ParameterUIDataMap = MoveTemp(GenerationContext.ParameterUIDataMap);
@@ -1047,7 +1046,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		}
 		else
 		{
-			for (TTuple<FName, uint8>& Pair : ModelResources->NumLODsToStream)
+			for (TTuple<UE::Mutable::Private::FComponentId, uint8>& Pair : ModelResources->NumLODsToStream)
 			{
 				Pair.Value = 0;
 			}
@@ -1666,6 +1665,10 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 			ModelStreamables.Add(FileIndex, FMutableStreamableBlock{ .FileId = 0, .Flags = uint16(Flags), .Offset = Offset });
 			Offset += ResourceSize;
 		}
+	}
+	else
+	{
+		CompilerLog(LOCTEXT("NoModel", "Unable to generate Model"), nullptr, EMessageSeverity::Error);
 	}
 
 	// Second part of model resources can be filled now.

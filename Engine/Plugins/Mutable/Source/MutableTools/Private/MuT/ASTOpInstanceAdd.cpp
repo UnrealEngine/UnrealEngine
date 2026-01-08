@@ -73,7 +73,6 @@ namespace UE::Mutable::Private
 		case EOpType::IN_ADDMESH:
 		case EOpType::IN_ADDSTRING:
 		case EOpType::IN_ADDSURFACE:
-		case EOpType::IN_ADDCOMPONENT:
 		case EOpType::IN_ADDLOD:
 			break;
 		default:

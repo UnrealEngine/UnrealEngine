@@ -118,37 +118,6 @@ void LoadClothing(FMutableStreamRequest& MutableDataStreamer, const UE::Mutable:
 void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context);
 
 
-/** Strongly typed index for the index of a component in a UCustomizableObjectInstance. */
-class FCustomizableObjectInstanceComponentIndex
-{
-private:
-
-	int32 Index = 0;
-
-public:
-
-	explicit FCustomizableObjectInstanceComponentIndex(int32 InIndex = 0)
-		: Index(InIndex)
-	{
-	}
-
-	inline void Invalidate()
-	{
-		Index = INDEX_NONE;
-	}
-
-	inline bool IsValid() const
-	{
-		return Index != INDEX_NONE;
-	}
-
-	inline int32 GetValue() const
-	{
-		return Index;
-	}
-};
-
-
 class FMutableUpdateCandidate
 {
 public:
@@ -402,7 +371,7 @@ struct FInstanceUpdateData
 	
 	struct FComponent
 	{
-		FCustomizableObjectComponentIndex Id = FCustomizableObjectComponentIndex(0);
+		UE::Mutable::Private::FComponentId Id = INDEX_NONE;
 		
 		/** Range in the LODs array */
 		uint16 FirstLOD = 0;
@@ -441,7 +410,7 @@ struct FInstanceUpdateData
 	TMap<uint32, FMorphTargetMeshData> RealTimeMorphTargetMeshData;
 	
 	/** Key is the Component Name. Value is the final Morph Target data to copy into the Skeletal Mesh. */
-	TMap<FName, FSkeletalMeshMorphTargets> RealTimeMorphTargets;
+	TMap<UE::Mutable::Private::FComponentId, FSkeletalMeshMorphTargets> RealTimeMorphTargets;
 
 	/** Key is the Block Id. Value is the LoadAdditionalAssetsAndData read destination. */
 	TMap<uint32, FClothingMeshData> ClothingMeshData;
@@ -518,17 +487,12 @@ public:
 	const FDescriptorHash& GetCapturedDescriptorHash() const;
 
 	const FCustomizableObjectInstanceDescriptor&& MoveCommittedDescriptor();
-
-	/** Return the object component index associated with a component in this instance. */
-	FCustomizableObjectComponentIndex GetObjectComponentIndex(FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
 	
-	const FInstanceUpdateData::FComponent* GetComponentUpdateData(FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
-
 	void InitComponentDescriptors(int32 Size);
 
 	const TArray<FComponentDescriptor>& GetComponentDescriptors() const;
 	
-	FComponentDescriptor* GetComponentDescriptor(FCustomizableObjectComponentIndex Index);
+	FComponentDescriptor* GetComponentDescriptor(UE::Mutable::Private::FComponentId ComponentId);
 	
 	UE::Mutable::Private::FImageOperator::FImagePixelFormatFunc PixelFormatOverride;
 
@@ -558,7 +522,7 @@ public:
 	  * @return true if the mesh is new or new to this instance (e.g. mesh cached by another instance). */
 	TArray<bool> MeshChangedPerInstanceComponent;
 
-	/** List of component names. Index is the ObjectComponentIndex. */
+	/** List of component names. Key is the FComponentId. */
 	TArray<FName> ComponentNames;
 
 	/** Index of the resource in the StreamedResourceData array of the Model Resources. */
@@ -645,14 +609,6 @@ public:
 	
 	/** This option comes from the operation request. It is used to reduce the number of mipmaps that mutable must generate for images.  */
 	int32 MipsToSkip = 0;
-	
-	// Number of possible components in the entire CO
-	// TODO: Redundant because it is in the CO
-	uint8 NumObjectComponents = 0;
-
-	// Number of components in the instance being generated
-	// TODO: Redundant to store it here because it is implicit in the size of some arrays or in the MutableInstance while it is valid.
-	uint8 NumInstanceComponents = 0;
 	
 	EQueuePriorityType PriorityType = EQueuePriorityType::Low;
 

@@ -1043,14 +1043,14 @@ namespace UE::Mutable::Private
 				{
 					check(Item.bEvaluate);
 
-					OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
+					OP::InstanceAddComponentArgs Args = Program.GetOpArgs<OP::InstanceAddComponentArgs>(Item.At);
 					switch (Item.Stage)
 					{
 					case 0:
 						{
 							PushOp(FScheduledOpInline(Item, 1));
-							PushOp(FScheduledOpInline(Args.instance, Item));
-							PushOp(FScheduledOpInline(Args.value, Item));
+							PushOp(FScheduledOpInline(Args.Instance, Item));
+							PushOp(FScheduledOpInline(Args.Value, Item));
 							
 							break;
 						}
@@ -1058,9 +1058,9 @@ namespace UE::Mutable::Private
 					case 1:
 						{
 							TManagedPtr<const FInstance> InInstance;
-							if (Args.instance)
+							if (Args.Instance)
 							{
-								InInstance = LoadInstance(Args.instance);
+								InInstance = LoadInstance(Args.Instance);
 							}
 
 							TManagedPtr<FInstance> Instance;
@@ -1073,9 +1073,9 @@ namespace UE::Mutable::Private
 								Instance = MakeManaged<FInstance>();
 							}
 
-							if (Args.value)
+							if (Args.Value)
 							{
-								TManagedPtr<const FInstance> pComp = LoadInstance(Args.value);
+								TManagedPtr<const FInstance> pComp = LoadInstance(Args.Value);
 
 								int32 NewComponentIndex = Instance->AddComponent();
 

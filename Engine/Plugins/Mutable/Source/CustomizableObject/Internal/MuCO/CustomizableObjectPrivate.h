@@ -1221,14 +1221,11 @@ class UModelResources : public UObject
 	GENERATED_BODY()
 
 public:
-	/** 
+	/** Key is FComponentId.
 	 * All the SkeletalMeshes generated for this CustomizableObject instances will use the Reference Skeletal Mesh
 	 * properties for everything that Mutable doesn't create or modify. This struct stores the information used from
 	 * the Reference Skeletal Meshes to avoid having them loaded at all times. This includes data like LOD distances,
-	 * LOD render data settings, Mesh sockets, Bounding volumes, etc.
-	 * 
-	 * Index with CustomizableObject Component index
-	 */
+	 * LOD render data settings, Mesh sockets, Bounding volumes, etc. */
 	UPROPERTY()
 	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;	
 
@@ -1361,29 +1358,29 @@ public:
 	UPROPERTY()
 	TMap<TObjectPtr<const UScriptStruct>, uint32> ExternalOperationVersions;
 	
-	/** Max number of LODs in the compiled Model. */
+	/** Key is FComponentId. Max number of LODs in the compiled Model. */
 	UPROPERTY()
-	TMap<FName, uint8> NumLODsAvailable;
+	TMap<int32, uint8> NumLODsAvailable;
 
-	/** Max number of LODs to stream. Mutable will always generate at least one LOD. */
+	/** Key is FComponentId. Max number of LODs to stream. Mutable will always generate at least one LOD. */
 	UPROPERTY()
-	TMap<FName, uint8> NumLODsToStream;
+	TMap<int32, uint8> NumLODsToStream;
 
-	/** First LOD available, some platforms may remove lower LODs when cooking, this MinLOD represents the first LOD we can generate */
+	/** Key is FComponentId. First LOD available, some platforms may remove lower LODs when cooking, this MinLOD represents the first LOD we can generate */
 	UPROPERTY()
-	TMap<FName, uint8> FirstLODAvailable;
+	TMap<int32, uint8> FirstLODAvailable;
 
-	/** Name of all possible components. Index is the ObjectComponentIndex. */
+	/** Key is FComponentId. Name of all possible components. */
 	UPROPERTY()
 	TArray<FName> ComponentNamesPerObjectComponent;
 
-	/** Minimum LOD to render per Platform. */
+	/** Key is FComponentId. Minimum LOD to render per Platform. */
 	UPROPERTY()
-	TMap<FName, FPerPlatformInt> MinLODPerComponent;
+	TMap<int32, FPerPlatformInt> MinLODPerComponent;
 
-	/** Minimum LOD to render per Quality level. */
+	/** Key is FComponentId. Minimum LOD to render per Quality level. */
 	UPROPERTY()
-	TMap<FName, FPerQualityLevelInt> MinQualityLevelLODPerComponent;
+	TMap<int32, FPerQualityLevelInt> MinQualityLevelLODPerComponent;
 
 	UPROPERTY()
 	TMap<FString, TObjectPtr<UTexture>> TextureParameterDefaultValues;
@@ -1468,43 +1465,6 @@ struct FMutableMeshComponentData
 	* "SetReplaceDiscardedWithReferenceMeshEnabled" (See the c++ section). */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	TObjectPtr<USkeletalMesh> ReferenceSkeletalMesh;
-};
-
-
-
-/** Strongly typed index for the index of a component in a UCustomizableObject. */
-USTRUCT()
-struct FCustomizableObjectComponentIndex
-{
-	GENERATED_BODY()
-
-private:
-
-	int32 Index = 0;
-
-public:
-
-	explicit inline FCustomizableObjectComponentIndex(int32 InIndex=0)
-		: Index(InIndex)
-	{
-	}
-
-	inline void Invalidate()
-	{
-		Index = INDEX_NONE;
-	}
-
-	inline bool IsValid() const
-	{
-		return Index != INDEX_NONE;
-	}
-
-	inline int32 GetValue() const
-	{
-		return Index;
-	}
-
-	inline bool operator==(const FCustomizableObjectComponentIndex&) const = default;
 };
 
 
@@ -1767,6 +1727,8 @@ enum class ECustomizableObjectVersions : int32
 	DeduplicateFMaterialsSharingPassthroughObject,
 
 	RemovedReuseTextures,
+	
+	ComponentId,
 
 	PassthroughTexturesForBreakNodes,
 
@@ -1911,7 +1873,7 @@ public:
 	CUSTOMIZABLEOBJECT_API void SetIsChildObject(bool bIsChildObject);
 	
 	/** Return the MinLOD index to generate based on the active LODSettings (PerPlatformMinLOD or PerQualityLevelMinLOD) */
-	CUSTOMIZABLEOBJECT_API uint8 GetMinLODIndex(const FName& ComponentName) const;
+	CUSTOMIZABLEOBJECT_API uint8 GetMinLODIndex(const UE::Mutable::Private::FComponentId ComponentId) const;
 
 #if WITH_EDITOR
 	/** See ICustomizableObjectEditorModule::IsCompilationOutOfDate. */
@@ -1936,7 +1898,7 @@ public:
 
 	CUSTOMIZABLEOBJECT_API void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion);
 
-	CUSTOMIZABLEOBJECT_API FName GetComponentName(FCustomizableObjectComponentIndex ObjectComponentIndex) const;
+	CUSTOMIZABLEOBJECT_API FName GetComponentName(UE::Mutable::Private::FComponentId ComponentId) const;
 
 #if WITH_EDITORONLY_DATA
 	CUSTOMIZABLEOBJECT_API EMutableCompileMeshType GetMeshCompileType() const;
