@@ -121,7 +121,7 @@ TSharedRef<SWidget> SCustomizableObjectEditorTagExplorer::OnGetTagsMenuContent()
 		TArray<FString> Tags;
 		TSet<UCustomizableObject*> CustomizableObjectTree;
 
-		GraphTraversal::GetAllObjectsInGraph(CustomizableObject, CustomizableObjectTree);
+		GetAllObjectsInGraph(CustomizableObject, CustomizableObjectTree);
 
 		for (const UCustomizableObject* CustObject : CustomizableObjectTree)
 		{

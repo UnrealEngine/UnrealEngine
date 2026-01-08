@@ -478,6 +478,32 @@ void FCustomizableObjectCompiler::EnqueueCompileRequest(const TSharedRef<FCompil
 }
 
 
+bool FCustomizableObjectCompiler::IsTickable() const
+{
+	return NumCompilationRequests > 0 || CurrentRequest;
+}
+
+
+void FCustomizableObjectCompiler::Tick(float InDeltaTime)
+{
+	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectCompiler::Tick);
+	Tick();
+}
+
+
+TStatId FCustomizableObjectCompiler::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(FCustomizableObjectCompiler, STATGROUP_Tickables);
+}
+
+
+void FCustomizableObjectCompiler::TickCook(float DeltaTime, bool bCookCompete)
+{
+	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectCompiler::TickCook);
+	Tick();
+}
+
+
 bool FCustomizableObjectCompiler::IsRequestQueued(const TSharedRef<FCompilationRequest>& InCompileRequest) const
 {
 	return CurrentRequest == InCompileRequest || 

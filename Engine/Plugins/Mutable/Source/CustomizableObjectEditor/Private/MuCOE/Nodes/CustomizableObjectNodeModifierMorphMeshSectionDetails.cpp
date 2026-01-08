@@ -141,7 +141,7 @@ void FCustomizableObjectNodeModifierMorphMeshSectionDetails::RefreshMorphOptions
 		UCustomizableObject* RootObject = GraphTraversal::GetRootObject(ThisNodeObject);
 
 		TSet<UCustomizableObject*> AllCustomizableObject;
-		GraphTraversal::GetAllObjectsInGraph(RootObject, AllCustomizableObject);
+		GetAllObjectsInGraph(RootObject, AllCustomizableObject);
 
 		for (const UCustomizableObject* CustObject : AllCustomizableObject)
 		{

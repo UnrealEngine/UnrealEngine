@@ -371,12 +371,8 @@ void UCustomizableObject::PostLoad()
 			});
 	}
 	
-	GetPrivate()->Status.NextState(FCustomizableObjectStatusTypes::EState::Loading);
-
-	if (ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
-	{
-		Module->AddPendingLoad(this);
-	}
+		GetPrivate()->Status.NextState(FCustomizableObjectStatusTypes::EState::Loading);
+		UCustomizableObjectSystem::GetInstance()->GetPrivate()->AddPendingLoad(this);
 #endif
 }
 

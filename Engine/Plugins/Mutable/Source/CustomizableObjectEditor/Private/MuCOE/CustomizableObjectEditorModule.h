@@ -3,10 +3,9 @@
 #pragma once
 
 #include "ICustomizableObjectEditorModulePrivate.h"
-#include "TickableEditorObject.h"
-
 #include "MuCO/ICustomizableObjectEditorModule.h"
 #include "MuCO/CustomizableObjectCompilerTypes.h"
+
 #include "MuCOE/CustomizableObjectCompiler.h"
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 #include "Toolkits/AssetEditorToolkit.h"
@@ -41,7 +40,7 @@ UE::DerivedData::ECachePolicy GetDerivedDataCachePolicyForEditor();
 /**
  * StaticMesh editor module
  */
-class FCustomizableObjectEditorModule : public ICustomizableObjectEditorModulePrivate, public FTickableCookObject
+class FCustomizableObjectEditorModule : public ICustomizableObjectEditorModulePrivate
 {
 public:
 	// IModuleInterface interface
@@ -56,7 +55,8 @@ public:
 	virtual FString GetCurrentReleaseVersionForObject(const UCustomizableObject& Object) const override;
 	virtual UCustomizableObject* GetRootObject(UCustomizableObject* ChildObject) const override;
 	virtual const UCustomizableObject* GetRootObject(const UCustomizableObject* ChildObject) const override;
-	virtual void GetAllObjectsInGraph(UCustomizableObject*, TSet<UCustomizableObject*>& OutRelated) const override;
+	virtual void GetRelatedObjects(UCustomizableObject*, TSet<UCustomizableObject*>& OutRelated) const override;
+	virtual void OnUpstreamCOsLoaded(UCustomizableObject* Object) const override;
 	virtual void OnUpstreamCOsLoadedFixup(UCustomizableObject* Object, int32 CustomizableObjectCustomVersion) const override;
 	virtual void BakeCustomizableObjectInstance(UCustomizableObjectInstance* InTargetInstance, const FBakingConfiguration& InBakingConfig) override;
 	virtual USkeletalMesh* GetReferenceSkeletalMesh(const UCustomizableObject& Object, const FName& ComponentName) const override;
@@ -72,20 +72,10 @@ public:
 	virtual bool IsCachedCookedPlatformDataLoaded(UCustomizableObject& Object, const ITargetPlatform* TargetPlatform) override;
 	virtual TSharedPtr<FExtensibilityManager> GetCustomizableObjectEditorToolBarExtensibilityManager() override { return CustomizableObjectEditor_ToolBarExtensibilityManager; }
 	virtual TSharedPtr<FExtensibilityManager> GetCustomizableObjectEditorMenuExtensibilityManager() override { return CustomizableObjectEditor_MenuExtensibilityManager; }
-	virtual void AddPendingLoad(UCustomizableObject* Object) override;
 
 	// ICustomizableObjectEditorModulePrivate interface
 	virtual void EnqueueCompileRequest(const TSharedRef<FCompilationRequest>& InCompilationRequest, bool bForceRequest = false) override;
 
-	// FTickableGameObject interface
-	virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Conditional; };
-	virtual bool IsTickable() const override;
-	virtual void Tick( float InDeltaTime ) override;
-	virtual TStatId GetStatId() const override;
-
-	// FTickableCookObject interface
-	virtual void TickCook(float DeltaTime, bool bCookCompete) override;
-	
 private:	
 	TSharedPtr<FExtensibilityManager> CustomizableObjectEditor_ToolBarExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> CustomizableObjectEditor_MenuExtensibilityManager;
@@ -93,8 +83,6 @@ private:
 	/** List of registered custom details to remove later. */
 	TArray<FName> RegisteredCustomDetails;
 
-	virtual void OnUpstreamCOsLoaded(UCustomizableObject* Object) const;
-	
 	/** Register Custom details. Also adds them to RegisteredCustomDetails list. */
 	void RegisterCustomDetails(FPropertyEditorModule& PropertyModule, const UClass* Class, FOnGetDetailCustomizationInstance DetailLayoutDelegate);
 
@@ -121,7 +109,4 @@ private:
 
 	/** Cook requests. */
 	TMap<TWeakObjectPtr<UCustomizableObject>, TArray<TSharedRef<FCompilationRequest>>> CookCompileRequests;
-	
-	/** List of CustomizableObjects pending to complete loading. */
-	TSet<TStrongObjectPtr<UCustomizableObject>> ObjectsPendingLoad;
 };

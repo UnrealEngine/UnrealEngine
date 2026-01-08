@@ -806,9 +806,10 @@ const UCustomizableObject* FCustomizableObjectEditorModule::GetRootObject(const 
 }
 
 
-void FCustomizableObjectEditorModule::GetAllObjectsInGraph(UCustomizableObject* Object, TSet<UCustomizableObject*>& OutRelated) const
+void FCustomizableObjectEditorModule::GetRelatedObjects(UCustomizableObject* CO, TSet<UCustomizableObject*>& OutRelated) const
 {
-	GraphTraversal::GetAllObjectsInGraph(Object, OutRelated);
+	UCustomizableObject* RootObject = GraphTraversal::GetRootObject(CO);
+	GetAllObjectsInGraph(RootObject, OutRelated);
 }
 
 
@@ -1148,13 +1149,6 @@ void FCustomizableObjectEditorModule::PostBackwardsCompatibleFixup(UEdGraph& Gra
 }
 
 
-void FCustomizableObjectEditorModule::AddPendingLoad(UCustomizableObject* Object)
-{
-	check(IsInGameThread());
-	ObjectsPendingLoad.Add(TStrongObjectPtr(Object));
-}
-
-
 void FCustomizableObjectEditorModule::EnqueueCompileRequest(const TSharedRef<FCompilationRequest>& InCompilationRequest, bool bForceRequest)
 {
 	Compiler->EnqueueCompileRequest(InCompilationRequest, bForceRequest);
@@ -1217,43 +1211,8 @@ void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObj
 
 int32 FCustomizableObjectEditorModule::Tick(bool bBlocking)
 {
-	if (TSet<TStrongObjectPtr<UCustomizableObject>>::TIterator It = ObjectsPendingLoad.CreateIterator())
-	{
-		UCustomizableObject* Object = It->Get();
-		check(IsValid(Object));
-		
-		TSet<UCustomizableObject*> RelatedObjects;
-		const bool bPendingLoad = GraphTraversal::GetAllObjectsInGraphIncremental(Object, RelatedObjects);
-
-		if (!bPendingLoad)
-		{
-			bool bHierarchyLoaded = true;
-			for (const UCustomizableObject* RelatedObject : RelatedObjects)
-			{
-				if (RelatedObject && !RelatedObject->HasAnyFlags(EObjectFlags::RF_LoadCompleted))
-				{
-					bHierarchyLoaded = false;
-					break;
-				}
-			}
-			
-			if (bHierarchyLoaded)
-			{
-				for (UCustomizableObject* RelatedObject : RelatedObjects)
-				{
-					if (ObjectsPendingLoad.Remove(TStrongObjectPtr(RelatedObject)))
-					{
-						OnUpstreamCOsLoaded(RelatedObject);
-						RelatedObject->GetPrivate()->LoadCompiledDataFromDisk();
-					}
-				}
-			}
-		}
-	}
-	
 	Compiler->Tick(bBlocking);
-
-	return Compiler->GetNumRemainingWork() + static_cast<int32>(!ObjectsPendingLoad.IsEmpty());
+	return Compiler->GetNumRemainingWork();
 }
 
 
@@ -1407,32 +1366,5 @@ void FCustomizableObjectEditorModule::OnPreBeginPIE(const bool bIsSimulatingInEd
 		}
 	}
 }
-
-
-bool FCustomizableObjectEditorModule::IsTickable() const
-{
-	return UCustomizableObjectSystem::GetInstance()->GetPrivate()->RemainingWork > 0;
-}
-
-
-void FCustomizableObjectEditorModule::Tick(float InDeltaTime)
-{
-	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::Tick);
-	UCustomizableObjectSystem::GetInstance()->GetPrivate()->MainTick(false);
-}
-
-
-TStatId FCustomizableObjectEditorModule::GetStatId() const
-{
-	RETURN_QUICK_DECLARE_CYCLE_STAT(FCustomizableObjectEditorModule, STATGROUP_Tickables);
-}
-
-
-void FCustomizableObjectEditorModule::TickCook(float DeltaTime, bool bCookCompete)
-{
-	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectEditorModule::TickCook);
-	UCustomizableObjectSystem::GetInstance()->GetPrivate()->MainTick(false);
-}
-
 
 #undef LOCTEXT_NAMESPACE
