@@ -490,6 +490,7 @@ void FAllocatedVirtualTexture::GetPackedPageTableUniform(FUintVector4* OutUnifor
 	const uint32 vPageTableMipBias = FMath::FloorLog2(vPageSize);
 	const uint32 MipBiasGroup = GetResidencyMipMapBiasGroup();
 	const uint32 AdaptiveLevelBias = Description.AdaptiveLevelBias;
+	const uint32 PageTable32Bit = (GetPageTableFormat() == EVTPageTableFormat::UInt32) ? 1 : 0;
 
 	// Here MaxAnisotropy only controls the VT mip level selection
 	// We don't need to limit this value based on border size, and we can add this factor in even if HW anisotropic filtering is disabled
@@ -512,7 +513,7 @@ void FAllocatedVirtualTexture::GetPackedPageTableUniform(FUintVector4* OutUnifor
 
 	OutUniform[1].X = BitcastFloatToUInt32((float)MaxAnisotropyLog2);
 	OutUniform[1].Y = vPageX | (vPageY << 12) | (vPageTableMipBias << 24) | (MipBiasGroup << 28);
-	OutUniform[1].Z = MaxLevel | (AdaptiveLevelBias << 4);
+	OutUniform[1].Z = MaxLevel | (AdaptiveLevelBias << 4) | (PageTable32Bit << 8);
 	OutUniform[1].W = (SpaceID << 28);
 }
 
@@ -529,10 +530,7 @@ void FAllocatedVirtualTexture::GetPackedUniform(FUintVector4* OutUniform, uint32
 		OutUniform->X = FallbackColorPerTextureLayer[LayerIndex];
 		OutUniform->Y = BitcastFloatToUInt32((float)vPageSize * RcpPhysicalTextureSize);
 		OutUniform->Z = BitcastFloatToUInt32((float)PageBorderSize * RcpPhysicalTextureSize);
-		// Pack page table format bool as sign bit on page size.
-		const bool bPageTableExtraBits = GetPageTableFormat() == EVTPageTableFormat::UInt32;
-		const float PackedSignBit = bPageTableExtraBits ? 1.f : -1.f;
-		OutUniform->W = BitcastFloatToUInt32((float)pPageSize * RcpPhysicalTextureSize * PackedSignBit);
+		OutUniform->W = BitcastFloatToUInt32((float)pPageSize * RcpPhysicalTextureSize);
 	}
 	else
 	{

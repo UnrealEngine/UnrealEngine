@@ -151,9 +151,7 @@ namespace MeshPaintVirtualTexture
 		OutParams.PackedUniform.Y = FMath::AsUInt((float)vPageSize * RcpPhysicalTextureSize);
 		OutParams.PackedUniform.Z = FMath::AsUInt((float)PageBorderSize * RcpPhysicalTextureSize);
 		
-		const bool bPageTableExtraBits = InAllocatedVT->GetPageTableFormat() == EVTPageTableFormat::UInt32;
-		const float PackedSignBit = bPageTableExtraBits ? 1.f : -1.f;
-		OutParams.PackedUniform.W = FMath::AsUInt((float)pPageSize * RcpPhysicalTextureSize * PackedSignBit);
+		OutParams.PackedUniform.W = FMath::AsUInt((float)pPageSize * RcpPhysicalTextureSize);
 	}
 
 	/** A global set to track allocated mesh paint virtual textures. */
@@ -270,11 +268,12 @@ namespace MeshPaintVirtualTexture
 		const uint32 vPageTableMipBias = FMath::FloorLog2(AllocatedVT->GetVirtualTileSize());
 		const uint32 SpaceID = AllocatedVT->GetSpaceID();
 		const uint32 MaxLevel = AllocatedVT->GetMaxLevel();
+		const uint32 PageTable32Bit = AllocatedVT->GetPageTableFormat() == EVTPageTableFormat::UInt32 ? 1 : 0;
 
 		// Descriptor layout should match shader unpacking in VTPageTableUniform_Unpack().
 		// We optionally pack a coordinate index which is used for debug views.
 		Descriptor.X = vPageX | (vPageY << 12) | (vPageTableMipBias << 24) | (SpaceID << 28);
-		Descriptor.Y = WidthInPages | (HeightInPages << 12) | (MaxLevel << 24) | (InOptionalCoordinateIndex << 30);
+		Descriptor.Y = WidthInPages | (HeightInPages << 12) | (MaxLevel << 24) | PageTable32Bit << 28 | (InOptionalCoordinateIndex << 30);
 		
 		return Descriptor;
 	}

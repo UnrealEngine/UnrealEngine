@@ -189,6 +189,7 @@ struct VTPageTableUniform
 	uint MipBiasGroup; // 2
 	uint ShiftedPageTableID; // 4
 	uint AdaptiveLevelBias; // 4
+	bool bPageTable32Bit;
 
 	float2 SizeInPages;
 	float2 UVScale;
@@ -208,6 +209,7 @@ VTPageTableUniform VTPageTableUniform_Unpack(uint4 PackedPageTableUniform0, uint
 	result.MipBiasGroup = (PackedPageTableUniform1.y >> 28) & 0x3;
 	result.MaxLevel = PackedPageTableUniform1.z & 0xf;
 	result.AdaptiveLevelBias = (PackedPageTableUniform1.z >> 4) & 0xf;
+	result.bPageTable32Bit = (PackedPageTableUniform1.z & 0x100) != 0;
 	result.ShiftedPageTableID = PackedPageTableUniform1.w;
 	return result;
 }
@@ -223,8 +225,9 @@ VTPageTableUniform VTPageTableUniform_Unpack(uint2 PackedPageTableUniform)
 	Result.YOffsetInPages = (PackedPageTableUniform.x >> 12) & 0xfff;
 	Result.vPageTableMipBias = (PackedPageTableUniform.x >> 24) & 0xf;
 	Result.MipBiasGroup = 0;
-	Result.MaxLevel = (PackedPageTableUniform.y >> 24) & 0x3f;
+	Result.MaxLevel = (PackedPageTableUniform.y >> 24) & 0xf;
 	Result.AdaptiveLevelBias = 0;
+	Result.bPageTable32Bit = (PackedPageTableUniform.y >> 28) & 0x1;
 	Result.ShiftedPageTableID = PackedPageTableUniform.x & 0xf0000000;
 	return Result;
 }
@@ -245,6 +248,7 @@ struct VTPageTableResult
 	uint4 PageTableValue[4];
 	uint PackedRequest;
 	float MipLevelFrac;
+	bool bPageTable32Bit;
 	uint PendingMips;
 };
 
@@ -356,6 +360,7 @@ void TextureLoadVirtualPageTableInternal(
 	float2 UV, int vLevel)
 {
 	OutResult.UV = UV * PageTableUniform.SizeInPages;
+	OutResult.bPageTable32Bit = PageTableUniform.bPageTable32Bit;
 
 	const uint vLevelClamped = clamp(vLevel, 0, int(PageTableUniform.MaxLevel));
 	uint vPageX = (uint(OutResult.UV.x) + PageTableUniform.XOffsetInPages) >> vLevelClamped;
@@ -405,6 +410,7 @@ void TextureLoadVirtualPageTableInternal(
 	float2 UV, int vLevel)
 {
 	OutResult.UV = UV * PageTableUniform.SizeInPages;
+	OutResult.bPageTable32Bit = PageTableUniform.bPageTable32Bit;
 
 	const uint vLevelClamped = clamp(vLevel, 0, int(PageTableUniform.MaxLevel));
 	uint vPageX = (uint(OutResult.UV.x) + PageTableUniform.XOffsetInPages) >> vLevelClamped;
@@ -778,7 +784,6 @@ struct VTUniform
 	float pPageSize;
 	float vPageSize;
 	float vPageBorderSize;
-	bool bPageTableExtraBits;
 	float4 FallbackValue;
 };
 
@@ -786,10 +791,9 @@ struct VTUniform
 VTUniform VTUniform_Unpack(uint4 PackedUniform)
 {
 	VTUniform result;
-	result.pPageSize = abs(asfloat(PackedUniform.w));
+	result.pPageSize = asfloat(PackedUniform.w);
 	result.vPageSize = asfloat(PackedUniform.y);
 	result.vPageBorderSize = asfloat(PackedUniform.z);
-	result.bPageTableExtraBits = asfloat(PackedUniform.w) > 0;
 	result.FallbackValue.b = float((PackedUniform.x >> 0) & 0xFF) * (1.0f / 255.0f);
 	result.FallbackValue.g = float((PackedUniform.x >> 8) & 0xFF) * (1.0f / 255.0f);
 	result.FallbackValue.r = float((PackedUniform.x >> 16) & 0xFF) * (1.0f / 255.0f);
@@ -814,8 +818,8 @@ float2 VTComputePhysicalUVs(in out VTPageTableResult PageTableResult, uint Layer
 	const float UVScale = float(4096u >> vLevel) * (1.0f / 4096.0f);
 
 	// This will compile to runtime branch, but should in theory be conditional moves selecting 1 of 2 different bitfield extracting instructions
-	const uint pPageX = Uniform.bPageTableExtraBits ? (PackedPageTableValue >> 4) & 0xff : (PackedPageTableValue >> 4) & 0x3f;
-	const uint pPageY = Uniform.bPageTableExtraBits ? (PackedPageTableValue >> 12) & 0xff : (PackedPageTableValue >> 10) & 0x3f;
+	const uint pPageX = PageTableResult.bPageTable32Bit ? (PackedPageTableValue >> 4) & 0xff : (PackedPageTableValue >> 4) & 0x3f;
+	const uint pPageY = PageTableResult.bPageTable32Bit ? (PackedPageTableValue >> 12) & 0xff : (PackedPageTableValue >> 10) & 0x3f;
 
 	const float2 vPageFrac = frac(PageTableResult.UV * UVScale);
 	const float2 pUV = float2(pPageX, pPageY) * Uniform.pPageSize + (vPageFrac * Uniform.vPageSize + Uniform.vPageBorderSize);
