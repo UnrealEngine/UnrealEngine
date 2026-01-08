@@ -9,7 +9,11 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/SortedMap.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/LLM/MemoryUtils.h"
+#include "HAL/PlatformMutex.h"
+#include "Misc/Optional.h"
+#include "Misc/ScopeRWLock.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
 // Private defines configuring LLM; see also public defines in LowLevelMemTracker.h
@@ -57,8 +61,20 @@ static_assert(static_cast<uint32>(ELLMTagSet::Max) == 4, "You added a new TagSet
 #define LLM_TAGSET_MAX 2
 #endif
 
+void GlobalRegisterTagDeclaration(FLLMTagDeclaration& TagDeclaration);
+
 namespace UE::LLMPrivate
 {
+
+enum class ETagReferenceSource : uint8
+{
+	Scope,
+	Declare,
+	EnumTag,
+	CustomEnumTag,
+	FunctionAPI,
+	ImplicitParent
+};
 
 struct FTagDataNameKey
 {
@@ -256,6 +272,26 @@ FName LLMGetTagUniqueName(ELLMTag Tag);
 namespace UE::LLMPrivate
 {
 
+#if !PLATFORM_HAS_MULTITHREADED_PREMAIN
+
+struct FEnableStateScopeLock
+{
+};
+
+#else // !PLATFORM_HAS_MULTITHREADED_PREMAIN
+
+struct FEnableStateScopeLock
+{
+	// Undefine copy/move constructor since FReadScopeLock does not support it.
+	FEnableStateScopeLock() = default;
+	FEnableStateScopeLock(const FEnableStateScopeLock&) = delete;
+	FEnableStateScopeLock(FEnableStateScopeLock&&) = delete;
+
+	TOptional<FReadScopeLock> Inner;
+};
+
+#endif // else !PLATFORM_HAS_MULTITHREADED_PREMAIN
+
 /** FLLMCsvWriter: class for writing out the LLM tag sizes to a csv file every few seconds. */
 class FLLMCsvWriter
 {
@@ -266,7 +302,7 @@ public:
 	void SetTracker(ELLMTracker InTracker);
 	void Clear();
 
-	void Publish(FLowLevelMemTracker& LLMRef, const FTrackerTagSizeMap& TagSizes,
+	void Publish(FLLMGlobals& LLMRef, const FTrackerTagSizeMap& TagSizes,
 		const FTagData* OverrideTrackedTotalTagData, const FTagData* OverrideUntaggedTagData, int64 TrackedTotal,
 		UE::LLM::ESizeParams SizeParams);
 
@@ -281,7 +317,7 @@ private:
 	bool CreateArchive();
 	bool UpdateColumns(const FTrackerTagSizeMap& TagSizes);
 	void WriteHeader(const FTagData* OverrideTrackedTotalTagData, const FTagData* OverrideUntaggedTagData);
-	void AddRow(FLowLevelMemTracker& LLMRef, const FTrackerTagSizeMap& TagSizes,
+	void AddRow(FLLMGlobals& LLMRef, const FTrackerTagSizeMap& TagSizes,
 		const FTagData* OverrideTrackedTotalName, const FTagData* OverrideUntaggedName, int64 TrackedTotal,
 		UE::LLM::ESizeParams SizeParams);
 
@@ -301,7 +337,7 @@ public:
 	FLLMTraceWriter();
 	void SetTracker(ELLMTracker InTracker);
 	void Clear();
-	void Publish(FLowLevelMemTracker& LLMRef, const FTrackerTagSizeMap& TagSizes,
+	void Publish(FLLMGlobals& LLMRef, const FTrackerTagSizeMap& TagSizes,
 		const FTagData* OverrideTrackedTotalName, const FTagData* OverrideUntaggedName, int64 TrackedTotal,
 		UE::LLM::ESizeParams SizeParams);
 
@@ -322,7 +358,7 @@ public:
 	FLLMCsvProfilerWriter();
 	void Clear();
 	void SetTracker(ELLMTracker InTracker);
-	void Publish(FLowLevelMemTracker& LLMRef, const FTrackerTagSizeMap& TagSizes,
+	void Publish(FLLMGlobals& LLMRef, const FTrackerTagSizeMap& TagSizes,
 		const FTagData* OverrideTrackedTotalName, const FTagData* OverrideUntaggedName, int64 TrackedTotal,
 		UE::LLM::ESizeParams SizeParams);
 protected:
@@ -378,10 +414,10 @@ class FLLMTracker
 {
 public:
 
-	FLLMTracker(FLowLevelMemTracker& InLLM);
+	FLLMTracker(FLLMGlobals& InLLM);
 	~FLLMTracker();
 
-	void Initialise(ELLMTracker InTracker, FLLMAllocator* InAllocator);
+	void Initialize(ELLMTracker InTracker, FLLMAllocator* InAllocator);
 
 	void PushTag(ELLMTag EnumTag, ELLMTagSet TagSet);
 	void PushTag(FName Tag, bool bInIsStatTag, ELLMTagSet TagSet);
@@ -432,13 +468,13 @@ public:
 
 		static int32 GetIndexFromTagSet(ELLMTagSet InTagSet);
 
-		void SetTag(const FTagData* InTag, FLowLevelMemTracker& InLLMRef
+		void SetTag(const FTagData* InTag, FLLMGlobals& InLLMRef
 #if LLM_ALLOW_ASSETS_TAGS || LLM_ALLOW_UOBJECTCLASSES_TAGS
 			, ELLMTagSet InTagSet = ELLMTagSet::None
 #endif
 		);
 
-		const FTagData* GetTag(FLowLevelMemTracker& InLLMRef
+		const FTagData* GetTag(FLLMGlobals& InLLMRef
 #if LLM_ALLOW_ASSETS_TAGS || LLM_ALLOW_UOBJECTCLASSES_TAGS
 			, ELLMTagSet InTagSet = ELLMTagSet::None
 #endif
@@ -510,7 +546,7 @@ protected:
 	void TrackAllocation(const void* Ptr, int64 Size, const FTagData* ActiveTagData, ELLMAllocType AllocType, FLLMThreadState* State, bool bTrackInMemPro);
 	void TrackMemoryOfActiveTag(int64 Amount, const FTagData* TagData, ELLMAllocType AllocType, FLLMThreadState* State);
 
-	FLowLevelMemTracker& LLMRef;
+	FLLMGlobals& LLMRef;
 
 	ELLMTracker Tracker;
 
@@ -551,6 +587,198 @@ protected:
 
 	int64 AllocTypeAmounts[(int32)ELLMAllocType::Count];
 };
+
+/**
+ * The singleton implementation LLM class. It contains multiple FLLMTrackers, and contains storage for data shared
+ * between trackers, such as FTagDatas.
+ */
+class FLLMGlobals : public FLowLevelMemTracker
+{
+public:
+	// Functions Forwarded to from FLowLevelMemTracker
+	void ProcessCommandLineInner(const TCHAR* CmdLine);
+	uint64 GetTotalTrackedMemoryInner(ELLMTracker Tracker);
+	void OnLowLevelAllocInner(ELLMTracker Tracker, const void* Ptr, uint64 Size, ELLMTag DefaultTag = ELLMTag::Untagged,
+		ELLMAllocType AllocType = ELLMAllocType::None, bool bTrackInMemPro = true);
+	void OnLowLevelAllocInner(ELLMTracker Tracker, const void* Ptr, uint64 Size, FName DefaultTag,
+		ELLMAllocType AllocType = ELLMAllocType::None, bool bTrackInMemPro = true);
+	void OnLowLevelFreeInner(ELLMTracker Tracker, const void* Ptr,
+		ELLMAllocType AllocType = ELLMAllocType::None, bool bTrackInMemPro = true);
+	void OnLowLevelChangeInMemoryUseInner(ELLMTracker Tracker, int64 DeltaMemory, ELLMTag DefaultTag = ELLMTag::Untagged, ELLMAllocType AllocType = ELLMAllocType::None);
+	void OnLowLevelChangeInMemoryUseInner(ELLMTracker Tracker, int64 DeltaMemory, FName DefaultTag, ELLMAllocType AllocType = ELLMAllocType::None);
+	void OnLowLevelAllocMovedInner(ELLMTracker Tracker, const void* Dest, const void* Source,
+		ELLMAllocType AllocType = ELLMAllocType::None);
+	void UpdateStatsPerFrameInner(const TCHAR* LogName = nullptr);
+	void TickInner();
+	void SetProgramSizeInner(uint64 InProgramSize);
+	bool ExecInner(const TCHAR* Cmd, FOutputDevice& Ar);
+	bool IsTagSetActiveInner(ELLMTagSet Set);
+	bool ShouldReduceThreadsInner();
+	const FTagData* GetActiveTagDataInner(ELLMTracker Tracker, ELLMTagSet TagSet = ELLMTagSet::None);
+	void RegisterPlatformTagInner(int32 Tag, const TCHAR* Name, FName StatName, FName SummaryStatName, int32 ParentTag = -1);
+	void RegisterProjectTagInner(int32 Tag, const TCHAR* Name, FName StatName, FName SummaryStatName, int32 ParentTag = -1);
+	TArray<const FTagData*> GetTrackedTagsInner(ELLMTagSet TagSet = ELLMTagSet::None);
+	TArray<const FTagData*> GetTrackedTagsInner(ELLMTracker Tracker, ELLMTagSet TagSet = ELLMTagSet::None);
+	void GetTrackedTagsNamesWithAmountInner(TMap<FName, uint64>& TagsNamesWithAmount, ELLMTracker Tracker, ELLMTagSet TagSet);
+	void GetTrackedTagsNamesWithAmountFilteredInner(TMap<FName, uint64>& TagsNamesWithAmount, ELLMTracker Tracker, ELLMTagSet TagSet, TArray<FLLMTagSetAllocationFilter>& Filters);
+	bool FindTagByNameInner(const TCHAR* Name, uint64& OutTag, ELLMTagSet InTagSet = ELLMTagSet::None) const;
+	FName FindTagDisplayNameInner(uint64 Tag) const;
+	FName FindPtrDisplayNameInner(void* Ptr) const;
+	FName GetTagDisplayNameInner(const FTagData* TagData) const;
+	FString GetTagDisplayPathNameInner(const FTagData* TagData) const;
+	void GetTagDisplayPathNameInner(const FTagData* TagData,
+		FStringBuilderBase& OutPathName, int32 MaxLen = -1) const;
+	FName GetTagUniqueNameInner(const FTagData* TagData) const;
+	const FTagData* GetTagParentInner(const FTagData* TagData) const;
+	bool GetTagIsEnumTagInner(const FTagData* TagData) const;
+	ELLMTag GetTagClosestEnumTagInner(const FTagData* TagData) const;
+	int64 GetTagAmountForTrackerInner(ELLMTracker Tracker, ELLMTag Tag, UE::LLM::ESizeParams SizeParams = UE::LLM::ESizeParams::Default);
+	int64 GetTagAmountForTrackerInner(ELLMTracker Tracker, const FTagData* TagData, UE::LLM::ESizeParams SizeParams = UE::LLM::ESizeParams::Default);
+	int64 GetTagAmountForTrackerInner(ELLMTracker Tracker, FName Tag, ELLMTagSet TagSet, UE::LLM::ESizeParams SizeParams = UE::LLM::ESizeParams::Default);
+	void SetTagAmountForTrackerInner(ELLMTracker Tracker, ELLMTag Tag, int64 Amount, bool bAddToTotal);
+	void SetTagAmountForTrackerInner(ELLMTracker Tracker, FName Tag, ELLMTagSet TagSet, int64 Amount, bool bAddToTotal);
+	uint64 DumpTagInner(ELLMTracker Tracker, const char* FileName, int LineNumber);
+	void PublishDataSingleFrameInner();
+	void DumpToLogInner(EDumpFormat DumpFormat = EDumpFormat::PlainText, FOutputDevice* OutputDevice = nullptr, UE::LLM::ESizeParams SizeParams = UE::LLM::ESizeParams::Default, ELLMTagSet TagSet = ELLMTagSet::None);
+	void OnPreForkInner();
+	bool IsInitializedInner() const;
+	bool IsConfiguredInner() const;
+	void BootstrapInitializeInner();
+	void FinishInitializeInner();
+
+	// Functions for use by types within LLMPrivate
+	static FLLMGlobals& GetInner();
+
+private:
+	FLLMGlobals();
+	~FLLMGlobals();
+
+	bool IsBootstrapping() const;
+
+	/** Free all memory. This will put the tracker into a permanently disabled state. */
+	void Clear();
+	void InitializeProgramSize();
+
+	class FLLMTracker* GetTracker(ELLMTracker Tracker);
+	const class FLLMTracker* GetTracker(ELLMTracker Tracker) const;
+
+	void TickInnerNoLock();
+	void UpdateTags();
+	void SortTags(FTagDataArray*& OutOldTagDatas);
+	void PublishDataPerFrame(const TCHAR* LogName);
+
+	void RegisterCustomTag(int32 Tag, ELLMTagSet TagSet, const TCHAR* Name, FName StatName, FName SummaryStatName, int32 ParentTag = -1);
+	/**
+	* Called during C++ global static initialization when GMalloc is available (and hence FNames are unavailable)
+	* Creates the subset of tags necessary to record allocations during GMalloc and FName construction
+	*/
+	void BootstrapTagDatas();
+	void InitializeTagDatas_SetLLMTagNames();
+	void InitializeTagDatas_FinishRegister();
+	void InitializeTagDatas();
+	void ClearTagDatas();
+	void RegisterTagDeclaration(FLLMTagDeclaration& TagDeclaration);
+	FTagData& RegisterTagData(FName Name, FName DisplayName, FName ParentName, FName StatName, FName SummaryStatName, bool bHasEnumTag, ELLMTag EnumTag, bool bIsStatTag, ETagReferenceSource ReferenceSource, ELLMTagSet TagSet = ELLMTagSet::None);
+	/** Construct if not yet done the data on the given FTagData that relies on the presence of other TagDatas */
+	void FinishConstruct(FTagData* TagData, ETagReferenceSource ReferenceSource);
+	void ReportDuplicateTagName(FTagData* TagData, ETagReferenceSource ReferenceSource);
+
+	const FTagData* FindOrAddTagData(ELLMTag EnumTag, ETagReferenceSource ReferenceSource = ETagReferenceSource::FunctionAPI);
+	const FTagData* FindOrAddTagData(FName Name, ELLMTagSet TagSet, bool bIsStatData = false, ETagReferenceSource ReferenceSource = ETagReferenceSource::FunctionAPI);
+	const FTagData* FindOrAddTagData(FName Name, ELLMTagSet TagSet, FName StatName, ETagReferenceSource ReferenceSource = ETagReferenceSource::FunctionAPI);
+	const FTagData* FindTagData(ELLMTag EnumTag, ETagReferenceSource ReferenceSource = ETagReferenceSource::FunctionAPI);
+	const FTagData* FindTagData(FName Name, ELLMTagSet TagSet, ETagReferenceSource ReferenceSource = ETagReferenceSource::FunctionAPI);
+
+	friend class ::FLLMPauseScope;
+	friend class ::FLLMScope;
+	friend class ::FLLMScopeDynamic;
+	friend class ::FLLMScopeFromPtr;
+	friend class ::FLowLevelMemTracker;
+	friend class UE::LLMPrivate::FLLMCsvWriter;
+	friend class UE::LLMPrivate::FLLMTracker;
+	friend class UE::LLMPrivate::FLLMThreadState;
+	friend class UE::LLMPrivate::FLLMTraceWriter;
+	friend class UE::LLMPrivate::FLLMCsvProfilerWriter;
+	friend void ::GlobalRegisterTagDeclaration(FLLMTagDeclaration& TagDeclaration);
+
+private:
+	FLLMAllocator Allocator;
+	/** All TagDatas that have been constructed, in an array sorted by TagData->GetIndex() */
+	FTagDataArray* TagDatas;
+	/** Map from TagData->GetName() to TagData for all names, used to handle LLM_SCOPE with FName */
+	FTagDataNameMap* TagDataNameMap;
+	/** Array to Map from ELLMTag to the TagData for that tag, used to handle LLM_SCOPE with ELLMTag */
+	FTagData** TagDataEnumMap;
+
+	UE::LLMPrivate::FTagFilter* TraceTagFilter;
+
+	FLLMTracker* Trackers[static_cast<int32>(ELLMTracker::Max)];
+
+	mutable UE::FPlatformSharedMutex TagDataMutex;
+	UE::FPlatformRecursiveMutex UpdateMutex;
+	UE::FPlatformRecursiveMutex BootstrapMutex;
+
+	uint64 ProgramSize;
+	int64 MemoryUsageCurrentOverhead;
+	int64 MemoryUsagePlatformTotalUntracked;
+
+	bool ActiveSets[(int32)ELLMTagSet::Max];
+
+	bool bFirstTimeUpdating;
+	bool bCanEnable;
+	bool bCsvWriterEnabled;
+	bool bTraceWriterEnabled;
+	bool bInitializedTracking;
+	bool bIsBootstrapping;
+	bool bBeganInitializedTracking = false;
+	bool bFullyInitialized;
+	std::atomic<bool> bConfigurationComplete;
+	bool bTagAdded;
+	bool bAutoPublish;
+	bool bPublishSingleFrame;
+	bool bCapturedSizeSnapshot;
+};
+
+} // namespace UE::LLMPrivate
+
+
+///////////////////////////////////////////////////////
+// Inline implementations
+///////////////////////////////////////////////////////
+
+
+inline UE::LLMPrivate::FLLMGlobals* FLowLevelMemTracker::GetGlobals()
+{
+	return static_cast<UE::LLMPrivate::FLLMGlobals*>(this);
+}
+
+inline const UE::LLMPrivate::FLLMGlobals* FLowLevelMemTracker::GetGlobals() const
+{
+	return static_cast<const UE::LLMPrivate::FLLMGlobals*>(this);
+}
+
+namespace UE::LLMPrivate
+{
+
+inline bool FLLMGlobals::IsInitializedInner() const
+{
+	return bFullyInitialized;
+}
+
+inline bool FLLMGlobals::IsConfiguredInner() const
+{
+	return bConfigurationComplete;
+}
+
+inline bool FLLMGlobals::IsBootstrapping() const
+{
+	return bIsBootstrapping;
+}
+
+inline FLLMGlobals& FLLMGlobals::GetInner()
+{
+	return *FLowLevelMemTracker::Get().GetGlobals();
+}
 
 } // namespace UE::LLMPrivate
 

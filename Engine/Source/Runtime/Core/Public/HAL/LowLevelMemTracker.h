@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "HAL/PlatformMutex.h"
 #include "LowLevelMemTrackerDefines.h" // LLM_ENABLED_IN_CONFIG
 #include "ProfilingDebugging/TagTrace.h"
 #include "AutoRTFM.h"
@@ -53,15 +52,11 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/StringFwd.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformMisc.h"
-#include "Templates/AlignmentTemplates.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
-
-#include <atomic>
 
 class FTagTrace;
 
@@ -487,93 +482,15 @@ struct FLLMTagSetAllocationFilter;
 namespace UE::LLMPrivate
 {
 
-class FLLMCsvProfilerWriter;
-class FLLMCsvWriter;
-class FLLMThreadState;
-class FLLMTraceWriter;
-class FLLMTracker;
+class FLLMGlobals;
 class FTagData;
-class FTagDataArray;
-class FTagDataNameMap;
-class FTagFilter;
+struct FEnableStateScopeLock;
 
-namespace AllocatorPrivate
+enum class EEnabled : uint8
 {
-	struct FBin;
-	struct FPage;
-}
-/**
- * The allocator LLM uses to allocate internal memory. Uses platform defined
- * allocation functions to grab memory directly from the OS.
- */
-class FLLMAllocator
-{
-public:
-	FLLMAllocator();
-	~FLLMAllocator();
-
-	static FLLMAllocator*& Get();
-
-	void Initialise(LLMAllocFunction InAlloc, LLMFreeFunction InFree, int32 InPageSize);
-	void Clear();
-	void* Alloc(size_t Size);
-	void* Malloc(size_t Size);
-	void Free(void* Ptr, size_t Size);
-	void* Realloc(void* Ptr, size_t OldSize, size_t NewSize);
-	int64 GetTotal() const;
-
-	template <typename T, typename... ArgsType>
-	T* New(ArgsType&&... Args)
-	{
-		T* Ptr = reinterpret_cast<T*>(Alloc(sizeof(T)));
-		new (Ptr) T(Forward<ArgsType>(Args)...);
-		return Ptr;
-	}
-
-	template <typename T>
-	void Delete(T* Ptr)
-	{
-		if (Ptr)
-		{
-			Ptr->~T();
-			Free(Ptr, sizeof(T));
-		}
-	}
-
-	LLMAllocFunction GetPlatformAlloc()
-	{
-		return PlatformAlloc;
-	}
-	LLMFreeFunction GetPlatformFree()
-	{
-		return PlatformFree;
-	}
-
-private:
-	void* AllocPages(size_t Size);
-	void FreePages(void* Ptr, size_t Size);
-	int32 GetBinIndex(size_t Size) const;
-
-	UE::FPlatformRecursiveMutex Mutex;
-	LLMAllocFunction PlatformAlloc;
-	LLMFreeFunction PlatformFree;
-	AllocatorPrivate::FBin* Bins;
-	int64 Total;
-	int32 PageSize;
-	int32 NumBins;
-
-	friend struct UE::LLMPrivate::AllocatorPrivate::FPage;
-	friend struct UE::LLMPrivate::AllocatorPrivate::FBin;
-};
-
-enum class ETagReferenceSource : uint8
-{
-	Scope,
-	Declare,
-	EnumTag,
-	CustomEnumTag,
-	FunctionAPI,
-	ImplicitParent
+	NotYetKnown = 0,
+	Disabled,
+	Enabled,
 };
 
 typedef void (*FLLMInitialisedCallback)(UPTRINT UserData);
@@ -614,7 +531,7 @@ struct FLLMTagInfo
 	int32 ParentTag = -1;
 };
 
-/** The main LLM tracker class. */
+/** The public LLM interface. */
 class FLowLevelMemTracker
 {
 public:
@@ -784,15 +701,8 @@ public:
 
 	CORE_API void OnPreFork();
 
-	UE_FORCEINLINE_HINT bool IsInitialized() const
-	{
-		return bFullyInitialised;
-	}
-
-	UE_FORCEINLINE_HINT bool IsConfigured() const
-	{
-		return bConfigurationComplete;
-	}
+	CORE_API bool IsInitialized() const;
+	CORE_API bool IsConfigured() const;
 
 	/**
 	 * Initialize the data required for tracking allocations if it has not already been done.
@@ -812,55 +722,8 @@ public:
 	CORE_API void FinishInitialise();
 
 private:
-	enum class EEnabled : uint8
-	{
-		NotYetKnown = 0,
-		Disabled,
-		Enabled,
-	};
-	struct FEnableStateScopeLock;
-
-private:
-	FLowLevelMemTracker();
-
-	~FLowLevelMemTracker();
-
-	bool IsBootstrapping() const { return bIsBootstrapping; }
-
-	/** Free all memory. This will put the tracker into a permanently disabled state. */
-	void Clear();
-	void InitialiseProgramSize();
-
-	class UE::LLMPrivate::FLLMTracker* GetTracker(ELLMTracker Tracker);
-	const class UE::LLMPrivate::FLLMTracker* GetTracker(ELLMTracker Tracker) const;
-
-	void TickInternal();
-	void UpdateTags();
-	void SortTags(UE::LLMPrivate::FTagDataArray*& OutOldTagDatas);
-	void PublishDataPerFrame(const TCHAR* LogName);
-
-	void RegisterCustomTagInternal(int32 Tag, ELLMTagSet TagSet, const TCHAR* Name, FName StatName, FName SummaryStatName, int32 ParentTag = -1);
-	/**
-	* Called during C++ global static initialization when GMalloc is available (and hence FNames are unavailable)
-	* Creates the subset of tags necessary to record allocations during GMalloc and FName construction
-	*/
-	void BootstrapTagDatas();
-	void InitialiseTagDatas_SetLLMTagNames();
-	void InitialiseTagDatas_FinishRegister();
-	void InitialiseTagDatas();
-	void ClearTagDatas();
-	void RegisterTagDeclaration(FLLMTagDeclaration& TagDeclaration);
-	UE::LLMPrivate::FTagData& RegisterTagData(FName Name, FName DisplayName, FName ParentName, FName StatName, FName SummaryStatName, bool bHasEnumTag, ELLMTag EnumTag, bool bIsStatTag, UE::LLMPrivate::ETagReferenceSource ReferenceSource, ELLMTagSet TagSet = ELLMTagSet::None);
-	/** Construct if not yet done the data on the given FTagData that relies on the presence of other TagDatas */
-	void FinishConstruct(UE::LLMPrivate::FTagData* TagData, UE::LLMPrivate::ETagReferenceSource ReferenceSource);
-	void ReportDuplicateTagName(UE::LLMPrivate::FTagData* TagData, UE::LLMPrivate::ETagReferenceSource ReferenceSource);
-
-	const UE::LLMPrivate::FTagData* FindOrAddTagData(ELLMTag EnumTag, UE::LLMPrivate::ETagReferenceSource ReferenceSource = UE::LLMPrivate::ETagReferenceSource::FunctionAPI);
-	const UE::LLMPrivate::FTagData* FindOrAddTagData(FName Name, ELLMTagSet TagSet, bool bIsStatData=false, UE::LLMPrivate::ETagReferenceSource ReferenceSource = UE::LLMPrivate::ETagReferenceSource::FunctionAPI);
-	const UE::LLMPrivate::FTagData* FindOrAddTagData(FName Name, ELLMTagSet TagSet, FName StatName, UE::LLMPrivate::ETagReferenceSource ReferenceSource = UE::LLMPrivate::ETagReferenceSource::FunctionAPI);
-	const UE::LLMPrivate::FTagData* FindTagData(ELLMTag EnumTag, UE::LLMPrivate::ETagReferenceSource ReferenceSource = UE::LLMPrivate::ETagReferenceSource::FunctionAPI);
-	const UE::LLMPrivate::FTagData* FindTagData(FName Name, ELLMTagSet TagSet, UE::LLMPrivate::ETagReferenceSource ReferenceSource = UE::LLMPrivate::ETagReferenceSource::FunctionAPI);
-
+	UE::LLMPrivate::FLLMGlobals* GetGlobals();
+	const UE::LLMPrivate::FLLMGlobals* GetGlobals() const;
 	/**
 	 * A function that returns IsEnabled(), but also enters a lock if current state is NotYetKnown and therefore might
 	 * change if the main thread calls ProcessCommandLine and commandline specifies that LLM should disable itself.
@@ -869,58 +732,13 @@ private:
 	 * and delete (OnLowLevelAlloc, etc), since those are the only functions that can be called from other threads
 	 * before ProcessCommandLine.
 	 */
-	inline static bool TryEnterEnabled(FEnableStateScopeLock& ScopeLock);
-
-	friend class FLLMPauseScope;
-	friend class FLLMScope;
-	friend class FLLMScopeDynamic;
-	friend class FLLMScopeFromPtr;
-	friend class UE::LLMPrivate::FLLMCsvWriter;
-	friend class UE::LLMPrivate::FLLMTracker;
-	friend class UE::LLMPrivate::FLLMThreadState;
-	friend class UE::LLMPrivate::FLLMTraceWriter;
-	friend class UE::LLMPrivate::FLLMCsvProfilerWriter;
-	friend void GlobalRegisterTagDeclaration(FLLMTagDeclaration& TagDeclaration);
-
-private:
-	UE::LLMPrivate::FLLMAllocator Allocator;
-	/** All TagDatas that have been constructed, in an array sorted by TagData->GetIndex() */
-	UE::LLMPrivate::FTagDataArray* TagDatas;
-	/** Map from TagData->GetName() to TagData for all names, used to handle LLM_SCOPE with FName */
-	UE::LLMPrivate::FTagDataNameMap* TagDataNameMap;
-	/** Array to Map from ELLMTag to the TagData for that tag, used to handle LLM_SCOPE with ELLMTag */
-	UE::LLMPrivate::FTagData** TagDataEnumMap;
-
-	UE::LLMPrivate::FTagFilter* TraceTagFilter;
-
-	UE::LLMPrivate::FLLMTracker* Trackers[static_cast<int32>(ELLMTracker::Max)];
-
-	mutable UE::FPlatformSharedMutex TagDataMutex;
-	UE::FPlatformRecursiveMutex UpdateMutex;
-	UE::FPlatformRecursiveMutex BootstrapMutex;
-
-	uint64 ProgramSize;
-	int64 MemoryUsageCurrentOverhead;
-	int64 MemoryUsagePlatformTotalUntracked;
-
-	bool ActiveSets[(int32)ELLMTagSet::Max];
-
-	bool bFirstTimeUpdating;
-	bool bCanEnable;
-	bool bCsvWriterEnabled;
-	bool bTraceWriterEnabled;
-	bool bInitialisedTracking;
-	bool bIsBootstrapping;
-	bool bBeganInitialisedTracking = false;
-	bool bFullyInitialised;
-	std::atomic<bool> bConfigurationComplete;
-	bool bTagAdded;
-	bool bAutoPublish;
-	bool bPublishSingleFrame;
-	bool bCapturedSizeSnapshot;
+	inline static bool TryEnterEnabled(UE::LLMPrivate::FEnableStateScopeLock& ScopeLock);
 
 	static CORE_API FLowLevelMemTracker* TrackerInstance;
-	static CORE_API EEnabled EnabledState;
+	static CORE_API UE::LLMPrivate::EEnabled EnabledState;
+
+	friend UE::LLMPrivate::FLLMGlobals;
+
 public:
 	UE_DEPRECATED(5.5, "Use IsEnabled instead.")
 	static CORE_API bool bIsDisabled;
@@ -1079,7 +897,7 @@ protected:
 	ELLMTagSet TagSet;
 	FLLMTagDeclaration* Next = nullptr;
 
-	friend class FLowLevelMemTracker;
+	friend class UE::LLMPrivate::FLLMGlobals;
 };
 
 /** Used to filter Tag allocations specifying a Name that matches in a TagSet, or TagSet alone or just by Name. */
@@ -1093,7 +911,7 @@ struct FLLMTagSetAllocationFilter
 
 inline bool FLowLevelMemTracker::IsEnabled()
 {
-	return EnabledState != EEnabled::Disabled;
+	return EnabledState != UE::LLMPrivate::EEnabled::Disabled;
 }
 
 #else

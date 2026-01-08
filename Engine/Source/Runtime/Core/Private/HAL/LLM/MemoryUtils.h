@@ -11,9 +11,13 @@
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "HAL/LLM/LLMAllocator.h"
 #include "HAL/PlatformMutex.h"
 #include "Math/NumericLimits.h"
+#include "Templates/AlignmentTemplates.h"
 #include "Templates/Tuple.h"
+
+#include <atomic>
 #include <type_traits>
 
 #define LLM_PAGE_SIZE (16*1024)
