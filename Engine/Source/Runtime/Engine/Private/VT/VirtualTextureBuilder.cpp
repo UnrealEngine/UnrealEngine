@@ -3,10 +3,12 @@
 #include "VT/VirtualTextureBuilder.h"
 
 #include "RenderUtils.h"
-#include "VT/VirtualTexture.h"
+#include "Components/RuntimeVirtualTextureComponent.h"
 #include "SceneInterface.h"
 #include "SceneUtils.h"
 #include "TextureCompiler.h"
+#include "UObject/UObjectIterator.h"
+#include "VT/VirtualTexture.h"
 
 #if WITH_EDITOR
 #include "Interfaces/ITargetPlatform.h"
@@ -176,6 +178,15 @@ void UVirtualTextureBuilder::BuildTexture(EShadingPath ShadingPath, FVirtualText
 		BuildHash = BuildDesc.BuildHash;
 		Texture = NewObject<UVirtualTexture2D>(this, TEXT("Texture"));
 		BuildVirtualTexture2D(Texture, BuildDesc, bWaitForCompilation);
+	}
+
+	// Reinit associated runtime virtual textures.
+	for (TObjectIterator<URuntimeVirtualTextureComponent> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+	{
+		if (It->GetStreamingTexture() == this)
+		{
+			It->MarkRenderStateDirty();
+		}
 	}
 }
 
