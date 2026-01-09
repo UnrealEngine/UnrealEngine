@@ -132,7 +132,7 @@ return MovieSample;
 	ClipMaterial->GetExpressionCollection().AddExpression(ClipCustomNode);
 	ClipMaterialEditorOnly->EmissiveColor.Expression = ClipCustomNode;
 
-	ClipMaterial->MaterialDomain = EMaterialDomain::MD_UI;
+	ClipMaterial->MaterialDomain = EMaterialDomain::MD_Surface;
 
 	ClipMaterial->PreEditChange(nullptr);
 	ClipMaterial->PostEditChange();
