@@ -1992,7 +1992,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 					// Building all the related FPoseSearchBaseIndex first
 					if (!InitSearchIndexAssets(SearchIndexBase, DependentDatabase, DependentDatabaseSchema, DependentExcludeFromDatabaseParameters))
 					{
-						UE_LOG(LogPoseSearch, Error, TEXT("%s - %s BuildIndex Failed becasue of invalid assets"), *LexToString(FullIndexKey.Hash), *MainDatabaseName);
+						UE_LOG(LogPoseSearch, Error, TEXT("%s - %s BuildIndex Failed because of invalid assets"), *LexToString(FullIndexKey.Hash), *MainDatabaseName);
 						ResetSearchIndex();
 						return;
 					}

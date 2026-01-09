@@ -38,7 +38,7 @@ void FBlendStackAnimPlayer::Initialize(const FAnimationInitializeContext& Contex
 {
 	if (bMirrored && !MirrorDataTable)
 	{
-		UE_LOG(LogBlendStack, Error, TEXT("FBlendStackAnimPlayer::Initialize failed for '%s'. Mirroring will not work becasue MirrorDataTable is missing"), *GetNameSafe(AnimationAsset));
+		UE_LOG(LogBlendStack, Error, TEXT("FBlendStackAnimPlayer::Initialize failed for '%s'. Mirroring will not work because MirrorDataTable is missing"), *GetNameSafe(AnimationAsset));
 	}
 	
 	check(Context.AnimInstanceProxy);
@@ -838,7 +838,7 @@ void FAnimNode_BlendStack_Standalone::UpdateAssetPlayer(const FAnimationUpdateCo
 
 	// AnimPlayers[AnimPlayerIndex] is the first FBlendStackAnimPlayer with a weight contribution of zero,
 	// so we can discard it and all the successive AnimPlayers as well
-	// NoTe that it's safe to delete all those players, becasue we didn't call SamplePlayer.Update_AnyThread 
+	// NoTe that it's safe to delete all those players, because we didn't call SamplePlayer.Update_AnyThread 
 	// hence not register sequence / blendspace player InternalTimeAccumulator via FAnimTickRecord(s)
 	const int32 WantedAnimPlayersNum = FMath::Max(1, AnimPlayerIndex); // we save at least one FBlendStackAnimPlayer
 	while (AnimPlayers.Num() > WantedAnimPlayersNum)

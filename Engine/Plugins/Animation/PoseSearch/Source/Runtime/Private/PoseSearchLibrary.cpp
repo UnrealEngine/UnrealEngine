@@ -670,7 +670,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 	}
 
 	// finalizing SearchContext.GetBestPoseCandidatesMap() by calling SearchContext::Track for all the SearchResults flagging them as EPoseCandidateFlags::Valid_CurrentPose
-	// because, those candidate could have been discarded becasue of their cost was too high and didn't fit into SearchContext.GetBestPoseCandidatesMap() limits
+	// because, those candidate could have been discarded because of their cost was too high and didn't fit into SearchContext.GetBestPoseCandidatesMap() limits
 	SearchResults.IterateOverSearchResults([&SearchContext](FSearchResult& SearchResult)
 		{
 			if (SearchResult.IsValid())
