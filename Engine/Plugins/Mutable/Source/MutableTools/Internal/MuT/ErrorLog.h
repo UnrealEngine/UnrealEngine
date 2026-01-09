@@ -37,7 +37,7 @@ namespace UE::Mutable::Private
 	};
 
 	/** Storage for mutable error, warning and information messages from several processes performed by the tools library, like compilation. 
-	* It support concurrent addition of messages, but not retrieval.
+	* It supports concurrent addition of messages, but not retrieval.
 	*/	
 	class FErrorLog
 	{
@@ -54,8 +54,8 @@ namespace UE::Mutable::Private
 			ErrorLogMessageSpamBin Spam = ELMSB_ALL;
 			FString Text;
 			TSharedPtr<FErrorData> Data;
-			const void* Context = nullptr;
-			const void* Context2 = nullptr;
+			
+			TArray<const void*, TInlineAllocator<4>> Contexts;
 		};
 
 	private:
@@ -79,10 +79,9 @@ namespace UE::Mutable::Private
 		//! \param index index of the message from 0 to GetMessageCount()-1
 		UE_API const FString& GetMessageText( int32 index ) const;
 
-		//! Get the opaque context of a message.
-		//! \param index index of the message from 0 to GetMessageCount()-1
-		UE_API const void* GetMessageContext(int32 index) const;
-		UE_API const void* GetMessageContext2(int32 index) const;
+		//! Get the opaque contexts of a message.
+		//! \param Index index of the message from 0 to GetMessageCount()-1
+		UE_API const TArray<const void*, TInlineAllocator<4>>* GetMessageContexts(int32 Index) const;
 
 		//!
 		UE_API ErrorLogMessageType GetMessageType( int32 index ) const;
@@ -103,7 +102,8 @@ namespace UE::Mutable::Private
 		//!
 		UE_API void Add(const FString& Message, ErrorLogMessageType Type, const void* Context, ErrorLogMessageSpamBin SpamBin = ELMSB_ALL);
 		UE_API void Add(const FString& Message, ErrorLogMessageType Type, const void* Context, const void* Context2, ErrorLogMessageSpamBin SpamBin = ELMSB_ALL);
-
+		UE_API void Add(const FString& Message, ErrorLogMessageType Type, TArray<const void*, TInlineAllocator<4>>& Contexts, ErrorLogMessageSpamBin SpamBin = ELMSB_ALL);
+		
 		//!
 		UE_API void Add(const FString& Message, const ErrorLogMessageAttachedDataView& Data, ErrorLogMessageType Type, const void* Context, ErrorLogMessageSpamBin SpamBin = ELMSB_ALL);
 

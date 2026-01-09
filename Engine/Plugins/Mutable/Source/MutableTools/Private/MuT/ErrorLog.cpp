@@ -3,25 +3,16 @@
 #include "MuT/ErrorLog.h"
 
 #include "Containers/Array.h"
-#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
-#include "HAL/PlatformMath.h"
-#include "HAL/UnrealMemory.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/Layout.h"
 #include "MuR/Mesh.h"
 #include "MuR/Model.h"
-#include "MuR/MutableMath.h"
 #include "MuR/Operations.h"
-#include "MuR/Parameters.h"
-#include "MuR/Platform.h"
-#include "MuR/Skeleton.h"
 #include "MuR/System.h"
 #include "MuR/MutableRuntimeModule.h"
-#include "Templates/Tuple.h"
-#include "Trace/Detail/Channel.h"
 
 
 namespace UE::Mutable::Private
@@ -45,30 +36,15 @@ namespace UE::Mutable::Private
 	}
 
 
-	const void* FErrorLog::GetMessageContext(int32 Index) const
+	const TArray<const void*, TInlineAllocator<4>>* FErrorLog::GetMessageContexts(int32 Index) const
 	{
-		const void* Result = 0;
-
 		if (Messages.IsValidIndex(Index))
 		{
-			Result = Messages[Index].Context;
+    		return &Messages[Index].Contexts;
 		}
 
-		return Result;
-	}
-
-
-	const void* FErrorLog::GetMessageContext2(int32 Index) const
-	{
-		const void* Result = 0;
-
-		if (Messages.IsValidIndex(Index))
-		{
-			Result = Messages[Index].Context2;
+    	return nullptr;
 		}
-
-		return Result;
-	}
 
 
 	ErrorLogMessageType FErrorLog::GetMessageType( int32 Index ) const
@@ -127,7 +103,7 @@ namespace UE::Mutable::Private
 		Msg.Type = InType;
 		Msg.Spam = InSpamBin;
 		Msg.Text = InMessage;
-		Msg.Context = InContext;
+		Msg.Contexts.Add(InContext);
 	}
 
 
@@ -143,8 +119,23 @@ namespace UE::Mutable::Private
 		Msg.Type = InType;
 		Msg.Spam = InSpamBin;
 		Msg.Text = InMessage;
-		Msg.Context = InContext;
-		Msg.Context2 = InContext2;
+    	Msg.Contexts.Add(InContext);
+    	Msg.Contexts.Add(InContext2);
+	}
+	
+	
+	void FErrorLog::Add(const FString& InMessage,
+		ErrorLogMessageType InType,
+		TArray<const void*, TInlineAllocator<4>>& Contexts,
+		ErrorLogMessageSpamBin InSpamBin)
+    {
+    	UE::TUniqueLock Lock(MessageMutex);
+
+    	FMessage& Msg = Messages.Emplace_GetRef();
+    	Msg.Type = InType;
+    	Msg.Spam = InSpamBin;
+    	Msg.Text = InMessage;
+    	Msg.Contexts = MoveTemp(Contexts);
 	}
 
 
@@ -160,7 +151,7 @@ namespace UE::Mutable::Private
 		Msg.Type = InType;
 		Msg.Spam = InSpamBin;
 		Msg.Text = InMessage;
-		Msg.Context = InContext;
+		Msg.Contexts = {InContext};
 		Msg.Data = MakeShared<FErrorData>();
 
         if ( InDataView.UnassignedUVs && InDataView.UnassignedUVsSize > 0 )

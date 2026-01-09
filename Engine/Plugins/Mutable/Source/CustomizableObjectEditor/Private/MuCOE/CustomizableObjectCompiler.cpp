@@ -7,7 +7,6 @@
 #include "ClothConfig.h"
 #include "HAL/RunnableThread.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-#include "Materials/MaterialInterface.h"
 #include "MessageLogModule.h"
 #include "GenerateMutableSource/GenerateMutableSourceComponent.h"
 #include "MuCO/CustomizableObject.h"
@@ -1992,25 +1991,24 @@ void FCustomizableObjectCompiler::UpdateCompilerLogData()
 {
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.RegisterLogListing(FName("Mutable"), LOCTEXT("MutableLog", "Mutable"));
-	const TArray<FCustomizableObjectCompileRunnable::FError>& ArrayCompileErrors = CompileTask->GetArrayErrors();
 
 	const FText ObjectName = CurrentObject ? FText::FromString(CurrentObject->GetName()) : LOCTEXT("Unknown Object", "Unknown Object");
 
+	const TArray<FCustomizableObjectCompileRunnable::FError>& ArrayCompileErrors = CompileTask->GetArrayErrors();
 	for (const FCustomizableObjectCompileRunnable::FError& CompileError : ArrayCompileErrors)
 	{
 		TArray<const UObject*> ObjectArray;
-		if (CompileError.Context)
+		ObjectArray.Reserve(CompileError.Contexts.Num());
+		for (const void* Context : CompileError.Contexts)
 		{
-			ObjectArray.Add(CompileError.Context);
-		}
-		if (CompileError.Context2)
-		{
-			ObjectArray.Add(CompileError.Context2);
+			ObjectArray.Add(static_cast<const UObject*>(Context));
 		}
 
-		if (CompileError.Context && CompileError.AttachedData)
+		const UObject* CompileErrorContext = ObjectArray.IsValidIndex(0) ? ObjectArray[0] : nullptr; 
+		
+		if (CompileErrorContext && CompileError.AttachedData)
 		{
-			if (const UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(CompileError.Context))
+			if (const UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(CompileErrorContext))
 			{
 				UCustomizableObjectNode::FAttachedErrorDataView ErrorDataView;
 				ErrorDataView.UnassignedUVs = { CompileError.AttachedData->UnassignedUVs.GetData(),

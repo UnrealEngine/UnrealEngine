@@ -6,7 +6,6 @@
 #include "ASTOpAddSkeletalMesh.h"
 #include "ASTOpEntry.h"
 #include "Containers/Array.h"
-#include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Math/IntPoint.h"
 #include "Math/UnrealMathUtility.h"
@@ -16,7 +15,6 @@
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
 #include "MuR/Platform.h"
-#include "MuT/ASTOpAddLOD.h"
 #include "MuT/ASTOpAddExtensionData.h"
 #include "MuT/ASTOpAddMaterial.h"
 #include "MuT/ASTOpConditional.h"
@@ -24,17 +22,8 @@
 #include "MuT/ASTOpConstantResource.h"
 #include "MuT/ASTOpBoolAnd.h"
 #include "MuT/ASTOpImageCompose.h"
-#include "MuT/ASTOpImageMipmap.h"
-#include "MuT/ASTOpImagePixelFormat.h"
-#include "MuT/ASTOpImageSwizzle.h"
 #include "MuT/ASTOpImageLayer.h"
-#include "MuT/ASTOpImageLayerColor.h"
-#include "MuT/ASTOpImagePatch.h"
-#include "MuT/ASTOpImageCrop.h"
-#include "MuT/ASTOpImageBlankLayout.h"
-#include "MuT/ASTOpImagePlainColor.h"
 #include "MuT/ASTOpInstanceAdd.h"
-#include "MuT/ASTOpMaterialModify.h"
 #include "MuT/ASTOpMeshBindShape.h"
 #include "MuT/ASTOpMeshClipDeform.h"
 #include "MuT/ASTOpMeshClipMorphPlane.h"
@@ -50,14 +39,11 @@
 #include "MuT/ASTOpMeshMaskDiff.h"
 #include "MuT/ASTOpMeshTransformWithBoundingMesh.h"
 #include "MuT/ASTOpMeshTransformWithBone.h"
-#include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpLayoutRemoveBlocks.h"
 #include "MuT/ASTOpLayoutFromMesh.h"
 #include "MuT/ASTOpLayoutMerge.h"
 #include "MuT/ASTOpLayoutPack.h"
-#include "MuT/ASTOpReferenceResource.h"
 #include "MuT/CodeGenerator_SecondPass.h"
-#include "MuT/CodeOptimiser.h"
 #include "MuT/CompilerPrivate.h"
 #include "MuT/ErrorLog.h"
 #include "MuT/NodeColour.h"
@@ -67,17 +53,7 @@
 #include "MuT/NodeComponentVariation.h"
 #include "MuT/NodeImage.h"
 #include "MuT/NodeImageConstant.h"
-#include "MuT/NodeImageFormat.h"
-#include "MuT/NodeImageMipmap.h"
-#include "MuT/NodeImageSwizzle.h"
-#include "MuT/NodeMatrixConstant.h"
 #include "MuT/NodeMesh.h"
-#include "MuT/NodeMeshClipMorphPlane.h"
-#include "MuT/NodeMeshClipWithMesh.h"
-#include "MuT/NodeMeshFormat.h"
-#include "MuT/NodeMeshFragment.h"
-#include "MuT/NodeMeshMorph.h"
-#include "MuT/NodeMeshReshape.h"
 #include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeModifier.h"
 #include "MuT/NodeModifierMeshClipDeform.h"
@@ -94,12 +70,10 @@
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeScalarConstant.h"
 #include "MuT/NodeScalarEnumParameter.h"
-#include "MuT/NodeSurface.h"
 #include "MuT/NodeSurfaceNew.h"
 #include "MuT/NodeSurfaceVariation.h"
 #include "MuT/NodeSurfaceSwitch.h"
 #include "MuT/TablePrivate.h"
-#include "Trace/Detail/Channel.h"
 
 
 namespace UE::Mutable::Private
@@ -1788,7 +1762,7 @@ namespace UE::Mutable::Private
 								if (BaseMeshResult.GeneratedLayouts.Num() != AddResults.GeneratedLayouts.Num())
 								{
 									// When extending a mesh section the added mesh section will use the layout strategy of the base one
-									FString Msg = FString::Printf(TEXT("Extended mesh section layout count is differenta than the mesh being extended."));
+									const FString Msg = FString::Printf(TEXT("Extended mesh section layout count is different than the mesh being extended."));
 									ErrorLog->Add(Msg, ELMT_INFO, Edit->GetMessageContext(), ErrorContext);
 								}
 
@@ -1809,7 +1783,7 @@ namespace UE::Mutable::Private
 										&&
 										BaseMeshResult.GeneratedLayouts[LayoutIndex].Layout->Strategy != AddResults.GeneratedLayouts[LayoutIndex].Layout->Strategy)
 									{
-										// When extending a mesh section the added mesh sectio will use the layout strategy of the base one
+										// When extending a mesh section the added mesh section will use the layout strategy of the base one
 										FString Msg = FString::Printf(TEXT("Extended mesh section layout [%d] is using a different strategy than the section being extended. The base strategy will be used."), LayoutIndex);
 										ErrorLog->Add(Msg, ELMT_INFO, Edit->GetMessageContext(), ErrorContext);
 									}

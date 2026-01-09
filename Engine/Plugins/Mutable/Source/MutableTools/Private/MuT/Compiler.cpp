@@ -20,13 +20,11 @@
 #include "MuR/Serialisation.h"
 #include "MuR/MutableRuntimeModule.h"
 
-#include "Trace/Detail/Channel.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformTime.h"
-#include "Hash/CityHash.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Misc/EnumClassFlags.h"
@@ -516,7 +514,7 @@ namespace UE::Mutable::Private
 							{
 								// Report repeated parameter name alongside with the nodes that use it
 								const FString WarningText = FString::Printf(TEXT("Repeated parameter found : \"%s\". Please use a different name."), *CurrentParameterName);
-								GenErrorLog->Add(WarningText, ELMT_ERROR, MessageContexts[0], MessageContexts[1]);
+								GenErrorLog->Add(WarningText, ELMT_ERROR, MessageContexts);
 								RepeatedParameterNames.Add(CurrentParameterName);
 							}
 						}

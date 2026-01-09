@@ -16,14 +16,11 @@
 #include "MuT/ErrorLog.h"
 #include "MuT/UnrealPixelFormatOverride.h"
 #include "Serialization/MemoryWriter.h"
-#include "Async/Async.h"
-#include "Containers/Ticker.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Trace/Trace.inl"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/ICookInfo.h"
-#include "Engine/AssetUserData.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimInstance.h"
 
@@ -360,20 +357,22 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 			}
 			}();
 
-			if (MessageAttachedData.UnassignedUVs && MessageAttachedData.UnassignedUVsSize > 0) 
-			{			
-				TSharedPtr<FErrorAttachedData> ErrorAttachedData = MakeShared<FErrorAttachedData>();
-				ErrorAttachedData->UnassignedUVs.Reset();
-				ErrorAttachedData->UnassignedUVs.Append(MessageAttachedData.UnassignedUVs, MessageAttachedData.UnassignedUVsSize);
-				const UObject* Context = static_cast<const UObject*>(pLog->GetMessageContext(i));
-				ArrayErrors.Add(FError(Severity, FText::AsCultureInvariant(Message), ErrorAttachedData, Context, SpamBin));
-			}
-			else
+			const TArray<const void*, TInlineAllocator<4>>* MessageContexts = pLog->GetMessageContexts(i);
+			if (ensure(MessageContexts))
 			{
-				// TODO: Review, and probably propagate the UObject type into the runtime.
-				const UObject* Context = static_cast<const UObject*>(pLog->GetMessageContext(i));
-				const UObject* Context2 = static_cast<const UObject*>(pLog->GetMessageContext2(i));
-				ArrayErrors.Add(FError(Severity, FText::AsCultureInvariant(Message), Context, Context2, SpamBin));
+				if (MessageAttachedData.UnassignedUVs && MessageAttachedData.UnassignedUVsSize > 0) 
+				{			
+					TSharedPtr<FErrorAttachedData> ErrorAttachedData = MakeShared<FErrorAttachedData>();
+					ErrorAttachedData->UnassignedUVs.Reset();
+					ErrorAttachedData->UnassignedUVs.Append(MessageAttachedData.UnassignedUVs, MessageAttachedData.UnassignedUVsSize);
+				
+					const void* Context = MessageContexts->IsValidIndex(0) ? (*MessageContexts)[0] : nullptr;
+					ArrayErrors.Add(FError(Severity, FText::AsCultureInvariant(Message), Context, ErrorAttachedData, SpamBin));
+				}
+				else
+				{
+					ArrayErrors.Add(FError(Severity, FText::AsCultureInvariant(Message), *MessageContexts, SpamBin));
+				}
 			}
 		}
 	}
