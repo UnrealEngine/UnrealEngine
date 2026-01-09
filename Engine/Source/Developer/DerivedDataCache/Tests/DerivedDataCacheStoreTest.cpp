@@ -119,6 +119,30 @@ static void TestCacheChunks(ICache& Cache, const FCacheKey& Key, const FValueId 
 	}
 
 	{
+		INFO("Get Value Hash + Size Redundant Batch");
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		std::atomic<uint64> UserDataAccumulator = 0;
+		Cache.GetChunks(
+			{
+				{.Name = Name, .Key = Key, .Id = ValueId, .Policy = ECachePolicy::Default | ECachePolicy::SkipData, .UserData = UserData},
+				{.Name = Name, .Key = Key, .Id = ValueId, .Policy = ECachePolicy::Default | ECachePolicy::SkipData, .UserData = UserData + 1} 
+			}, BlockingOwner, [&](FCacheGetChunkResponse&& Response)
+		{
+			UserDataAccumulator.fetch_xor(Response.UserData, std::memory_order_relaxed);
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.Name == Name);
+			CHECK(Response.Key == Key);
+			CHECK(Response.Id == ValueId);
+			CHECK(Response.RawOffset == 0);
+			CHECK(Response.RawSize == Value.GetRawSize());
+			CHECK(Response.RawHash == Value.GetRawHash());
+			CHECK(Response.RawData.IsNull());
+		});
+		BlockingOwner.Wait();
+		CHECK(UserDataAccumulator == 1);
+	}
+
+	{
 		INFO("Get Value");
 		FRequestOwner BlockingOwner(EPriority::Blocking);
 		Cache.GetChunks({{.Name = Name, .Key = Key, .Id = ValueId, .UserData = UserData}}, BlockingOwner, [&](FCacheGetChunkResponse&& Response)
@@ -456,6 +480,28 @@ static void TestCacheValues(ICache& Cache, const uint32 ValueCount = 4 * 1024 * 
 	}
 
 	{
+		INFO("Get Value Hash + Size Redundant Batch");
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		std::atomic<uint64> UserDataAccumulator = 0;
+		Cache.GetValue(
+			{
+				{Name, Key, ECachePolicy::Default | ECachePolicy::SkipData, UserData},
+				{Name, Key, ECachePolicy::Default | ECachePolicy::SkipData, UserData + 1}
+			}, BlockingOwner, [&](FCacheGetValueResponse&& Response)
+		{
+			UserDataAccumulator.fetch_xor(Response.UserData, std::memory_order_relaxed);
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.Name == Name);
+			CHECK(Response.Key == Key);
+			CHECK(Response.Value.GetRawHash() == Value.GetRawHash());
+			CHECK(Response.Value.GetRawSize() == Value.GetRawSize());
+			CHECK(!Response.Value.HasData());
+		});
+		BlockingOwner.Wait();
+		CHECK(UserDataAccumulator == 1);
+	}
+
+	{
 		INFO("Get Value");
 		FRequestOwner BlockingOwner(EPriority::Blocking);
 		Cache.GetValue({{Name, Key, ECachePolicy::Default, UserData}}, BlockingOwner, [&](FCacheGetValueResponse&& Response)
@@ -547,6 +593,32 @@ static void TestCacheRecords(ICache& Cache)
 			CHECK(Response.Record.GetMeta().Equals(Meta));
 		});
 		BlockingOwner.Wait();
+	}
+
+	{
+		INFO("Get Record Hash + Size Redundant Batch");
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		std::atomic<uint64> UserDataAccumulator = 0;
+		Cache.Get(
+			{
+				{Name, Key, ECachePolicy::Default | ECachePolicy::SkipData, UserData},
+				{Name, Key, ECachePolicy::Default | ECachePolicy::SkipData, UserData + 1}
+			}, BlockingOwner, [&](FCacheGetResponse&& Response)
+		{
+			UserDataAccumulator.fetch_xor(Response.UserData, std::memory_order_relaxed);
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.Name == Name);
+			CHECK(Response.Record.GetKey() == Key);
+			CHECK(Response.Record.GetValues().Num() == 5);
+			CHECK(HasValueWithNoData(Response.Record, Value));
+			CHECK(HasValueWithNoData(Response.Record, Attachment1));
+			CHECK(HasValueWithNoData(Response.Record, Attachment2));
+			CHECK(HasValueWithNoData(Response.Record, Attachment3));
+			CHECK(HasValueWithNoData(Response.Record, Attachment4));
+			CHECK(Response.Record.GetMeta().Equals(Meta));
+		});
+		BlockingOwner.Wait();
+		CHECK(UserDataAccumulator == 1);
 	}
 
 	{
