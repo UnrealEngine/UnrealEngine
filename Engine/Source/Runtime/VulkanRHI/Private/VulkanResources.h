@@ -430,8 +430,6 @@ struct FVulkanTextureViewDesc
 	uint32 GetHash() const;
 };
 
-VkDescriptorType GetVkDescriptorTypeForViewDesc(const FRHIViewDesc& ViewDesc);
-
 class FVulkanView
 {
 public:
@@ -485,7 +483,7 @@ public:
 		AccelerationStructure = TStorage::IndexOfType<FAccelerationStructureView>(),
 	};
 
-	FVulkanView(FVulkanDevice& InDevice, VkDescriptorType InDescriptorType);
+	FVulkanView(FVulkanDevice& InDevice, ERHIDescriptorType InDescriptorType);
 
 	~FVulkanView();
 
@@ -527,25 +525,20 @@ public:
 		return BindlessHandle;
 	}
 
-	VkDescriptorType GetDescriptorType() const
-	{
-		return DescriptorType;
-	}
-
 protected:
 	void InitAsTextureView(const FVulkanContextArray& Contexts, VkImage InImage, const FVulkanTextureViewDesc& ViewDesc);
 
 private:
 	FVulkanDevice& Device;
 	FRHIDescriptorHandle BindlessHandle;
-	const VkDescriptorType DescriptorType;
+	const ERHIDescriptorType DescriptorType;
 	TStorage Storage;
 };
 
 class FVulkanLinkedView : public FVulkanView, public TIntrusiveLinkedList<FVulkanLinkedView>
 {
 protected:
-	FVulkanLinkedView(FVulkanDevice& Device, VkDescriptorType DescriptorType)
+	FVulkanLinkedView(FVulkanDevice& Device, ERHIDescriptorType DescriptorType)
 		: FVulkanView(Device, DescriptorType)
 	{}
 

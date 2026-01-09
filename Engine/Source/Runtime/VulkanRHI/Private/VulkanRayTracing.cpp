@@ -556,7 +556,7 @@ void FVulkanRayTracingGeometry::SetupHitGroupSystemParameters()
 	{
 		if (Buffer)
 		{
-			return BindlessDescriptorManager->AllocateDescriptor(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, Buffer, ExtraOffset);
+			return BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::BufferUAV, Buffer, ExtraOffset);
 		}
 		return FRHIDescriptorHandle();
 	};
@@ -734,7 +734,7 @@ void FVulkanRayTracingScene::BindBuffer(FRHIBuffer* InBuffer, uint32 InBufferOff
 
 		check(InBufferOffset % GRHIRayTracingAccelerationStructureAlignment == 0);
 
-		View = MakeUnique<FVulkanView>(Device, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR);
+		View = MakeUnique<FVulkanView>(Device, ERHIDescriptorType::AccelerationStructure);
 		View->InitAsAccelerationStructureView(
 			{},
 			AccelerationStructureBuffer

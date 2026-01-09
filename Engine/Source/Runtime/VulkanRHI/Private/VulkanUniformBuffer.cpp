@@ -230,7 +230,7 @@ void FVulkanUniformBuffer::UpdateBindlessHandle()
 				Device->GetDeferredDeletionQueue().EnqueueBindlessHandle(BindlessHandle);
 			}
 
-			BindlessHandle = Device->GetBindlessDescriptorManager()->AllocateDescriptor(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, CurrentAddress, GetSize());
+			BindlessHandle = Device->GetBindlessDescriptorManager()->AllocateDescriptor(ERHIDescriptorType::BufferSRV, CurrentAddress, GetSize());
 
 			CachedDeviceAddress = CurrentAddress;
 		}

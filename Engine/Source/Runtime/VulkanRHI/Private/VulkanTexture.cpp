@@ -2196,7 +2196,6 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 static FVulkanTextureViewDesc CreateTextureViewDesc(FVulkanTexture* Texture, VkImageUsageFlags ViewUsageFlags, VkSamplerYcbcrConversion SamplerYcbcrConversion)
 {
 	const FRHITextureDesc& Desc = Texture->GetDesc();
-	const VkDescriptorType DescriptorType = Texture->SupportsSampling() ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 	const bool bHasUAVFormat = (Desc.UAVFormat != PF_Unknown) && (Desc.UAVFormat != Desc.Format);
 
 	if (EnumHasAllFlags(Desc.Flags, ETextureCreateFlags::SRGB) || (bHasUAVFormat && !UE::PixelFormat::HasCapabilities(Desc.Format, EPixelFormatCapabilities::UAV)))
@@ -2205,7 +2204,7 @@ static FVulkanTextureViewDesc CreateTextureViewDesc(FVulkanTexture* Texture, VkI
 	}
 
 	const bool bUseIdentitySwizzle =
-		(DescriptorType != VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE) ||
+		!Texture->SupportsSampling() ||
 		(Texture->ViewFormat == VK_FORMAT_UNDEFINED); // External buffer textures also require identity swizzle
 
 	FVulkanTextureViewDesc ViewDesc;
@@ -2229,7 +2228,7 @@ void FVulkanTexture::InitViews(VkImageUsageFlags ViewUsageFlags, VkSamplerYcbcrC
 	if (Image != VK_NULL_HANDLE && GetViewType() != VK_IMAGE_VIEW_TYPE_MAX_ENUM)
 	{
 		const FVulkanTextureViewDesc ViewDesc = CreateTextureViewDesc(this, ViewUsageFlags, SamplerYcbcrConversion);
-		const VkDescriptorType DescriptorType = SupportsSampling() ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+		const ERHIDescriptorType DescriptorType = SupportsSampling() ? ERHIDescriptorType::TextureSRV : ERHIDescriptorType::TextureUAV;
 
 		if (DefaultView)
 		{
@@ -2273,7 +2272,7 @@ void FVulkanTexture::UpdateViews(const FVulkanContextArray& Contexts, VkImageUsa
 	if (Image != VK_NULL_HANDLE && GetViewType() != VK_IMAGE_VIEW_TYPE_MAX_ENUM)
 	{
 		const FVulkanTextureViewDesc ViewDesc = CreateTextureViewDesc(this, ViewUsageFlags, SamplerYcbcrConversion);
-		const VkDescriptorType DescriptorType = SupportsSampling() ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+		const ERHIDescriptorType DescriptorType = SupportsSampling() ? ERHIDescriptorType::TextureSRV : ERHIDescriptorType::TextureUAV;
 
 		if (DefaultView)
 		{
@@ -2332,7 +2331,7 @@ FVulkanView* FVulkanTexture::FindOrAddInternalView(const FVulkanTextureViewDesc&
 	FVulkanView*& VulkanView = InternalViews.FindOrAdd(ViewDesc.GetHash(), nullptr);
 	if (!VulkanView)
 	{
-		VulkanView = new FVulkanView(*Device, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
+		VulkanView = new FVulkanView(*Device, ERHIDescriptorType::TextureSRV);
 		VulkanView->CreateTextureView(Image, ViewDesc);
 	}
 	return VulkanView;

@@ -400,7 +400,7 @@ void FVulkanViewport::InitImages(FVulkanContextCommon& Context, TConstArrayView<
 		ViewDesc.ArraySliceIndex = 0;
 		ViewDesc.NumArraySlices = 1;
 
-		FVulkanView* NewView = new FVulkanView(Device, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE);
+		FVulkanView* NewView = new FVulkanView(Device, ERHIDescriptorType::TextureSRV);
 		NewView->CreateTextureView(Images[Index], ViewDesc);
 
 		TextureViews.Add(NewView);
