@@ -1206,8 +1206,9 @@ bool FConfigContext::LoadIniFileHierarchy()
 
 	Branch->FinalCombinedLayers = Branch->InMemoryFile;
 
-	// look for some standard dynamic layers that we know to look for now
-	if (!bIsForPlugin && !ProjectConfigDir.IsEmpty())
+	// look for some standard dynamic layers that we know to look for now (and not safe reloading, which will already handle this
+	// since it will reload all dynamic layers already)
+	if (!bIsForPlugin && !ProjectConfigDir.IsEmpty() && !bIsSafeReloading)
 	{
 		FString ProjectPluginsOverride = FPaths::Combine(ProjectConfigDir, FString::Printf(TEXT("PluginOverride%s.ini"), *BaseIniName));
 

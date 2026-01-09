@@ -7,6 +7,10 @@
 #pragma once
 
 #include "Algo/Reverse.h"
+#include "Async/TransactionallySafeSharedMutex.h"
+#include "Async/SharedMutex.h"
+#include "Async/TransactionallySafeSharedRecursiveMutex.h"
+#include "Async/SharedRecursiveMutex.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -53,6 +57,8 @@ CORE_API DECLARE_LOG_CATEGORY_EXTERN(LogConfig, Log, All);
 #define ALLOW_INI_OVERRIDE_FROM_COMMANDLINE			(UE_SERVER || !(UE_BUILD_SHIPPING))
 #define CONFIG_CAN_SAVE_COMMENTS (WITH_EDITOR)
 
+
+using FConfigSystemMutex = UE::FTransactionallySafeSharedRecursiveMutex;
 
 ///////////////////////////////////////////////////////////////////////////////
 // Info about the deprecation of functions returning non-const FConfigSections:
@@ -604,6 +610,9 @@ private:
 	
 	// if this is set, then we track changes made to sections for saving or replaying later (currently unused)
 	FConfigCommandStream* ChangeTracker = nullptr;
+	
+	// thread safety for reading while something is modifying this file
+	FConfigSystemMutex SharedMutex;
 	
 #if UE_WITH_CONFIG_TRACKING
 	mutable TRefCountPtr<UE::ConfigAccessTracking::FFile> FileAccess;
