@@ -18,7 +18,7 @@ public:
 	virtual void SetTests( const TCHAR* Tests ) = 0; //-Test=xxx,yyy
 	virtual const FString& GetTests() const = 0;
 
-	virtual void Load(const FJsonObject& Object) = 0;
+	virtual bool Load(const FJsonObject& Object) = 0;
 	virtual void Save(TJsonWriter<>& Writer) = 0;
 
 	UE_DEPRECATED(5.8, "please use the Json Save/Load API")

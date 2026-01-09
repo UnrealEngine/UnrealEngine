@@ -5,21 +5,18 @@
 #include "CoreMinimal.h"
 #include "ILauncherProfileUATCommand.h"
 #include "ILauncherProfileAutomatedTest.h"
+#include "ILauncherProfileBuildCookRun.h"
 #include "Dom/JsonObject.h"
+#include "Internationalization/Internationalization.h"
 
 class FLauncherProfileUATCommand final : public ILauncherProfileUATCommand, public TSharedFromThis<FLauncherProfileUATCommand>
 {
 public:
 	static const TCHAR* TypeName;
 
-	FLauncherProfileUATCommand( const TCHAR* InInternalName ) 
+	FLauncherProfileUATCommand(const TCHAR* InInternalName = TEXT("") ) 
 		: InternalName(InInternalName)
 	{
-	}
-
-	FLauncherProfileUATCommand(const FJsonObject& Object)
-	{
-		Load(Object);
 	}
 
 	virtual void SetUATCommand( const TCHAR* InUATCommand ) override
@@ -32,13 +29,13 @@ public:
 		return UATCommand;
 	}
 
-	virtual void SetAdditionalCommandLine( const TCHAR* InAdditionalCommandLine ) override
+	virtual void SetAdditionalUATCommandLine( const TCHAR* InAdditionalCommandLine ) override
 	{
-		AdditionalCommandLine = InAdditionalCommandLine;
+		UATCommandLine = InAdditionalCommandLine;
 	}
-	virtual const FString& GetAdditionalCommandLine() const override
+	virtual const FString& GetAdditionalUATCommandLine() const override
 	{
-		return AdditionalCommandLine;
+		return UATCommandLine;
 	}
 
 	virtual void SetEnabled( bool bInEnabled ) override
@@ -52,7 +49,6 @@ public:
 
 	virtual void SetOrder( int32 InOrder ) override
 	{
-		check(InOrder != 0);
 		Order = InOrder;
 	}
 	virtual int32 GetOrder() const override
@@ -65,41 +61,85 @@ public:
 		return *InternalName;
 	}
 
+	virtual void SetDescription(const FString& NewDescription) override
+	{
+		Description = NewDescription;
+	}
+
+	virtual FString GetDescription() const
+	{
+		return Description;
+	}
+
 	virtual ILauncherProfileAutomatedTestPtr AsAutomatedTest() override
 	{
 		return nullptr;
 	}
 
-
-	virtual void Load(const FJsonObject& Object) override
+	virtual ILauncherProfileBuildCookRunPtr AsBuildCookRun() override
 	{
+		return nullptr;
+	}
+
+	enum class EVersion : uint32
+	{
+		Original = 0,
+		FirstVersioned = 1,
+		// add new items here
+
+		Final,
+		Latest = Final-1,
+	};
+
+	virtual bool Load(const FJsonObject& Object) override
+	{
+		EVersion Version = EVersion::Original;
+		if (!Object.TryGetNumberField(TEXT("Version"), (uint32&)Version))
+		{
+			Version = EVersion::Original;
+		}
+		if (Version > EVersion::Latest)
+		{
+			return false;
+		}
+
 		InternalName          = Object.GetStringField(TEXT("InternalName"));
 		UATCommand            = Object.GetStringField(TEXT("UATCommand"));
-		AdditionalCommandLine = Object.GetStringField(TEXT("AdditionalCommandLine"));
+		UATCommandLine        = Object.GetStringField(TEXT("AdditionalCommandLine"));
 		bEnabled              = Object.GetBoolField(TEXT("Enabled"));
 		Order                 = Object.GetIntegerField(TEXT("Order"));
+		if (Version >= EVersion::FirstVersioned)
+		{
+			Description = Object.GetStringField(TEXT("Description"));
+		}
+		return true;
 	}
+
 	virtual void Save(TJsonWriter<>& Writer) override
 	{
 		Writer.WriteObjectStart();
 		Writer.WriteValue(TEXT("Type"),                  TypeName);
+		Writer.WriteValue(TEXT("Version"),               (uint32)EVersion::Latest);
 		Writer.WriteValue(TEXT("InternalName"),          InternalName);
 		Writer.WriteValue(TEXT("UATCommand"),            UATCommand);
-		Writer.WriteValue(TEXT("AdditionalCommandLine"), AdditionalCommandLine);
+		Writer.WriteValue(TEXT("AdditionalCommandLine"), UATCommandLine);
 		Writer.WriteValue(TEXT("Enabled"),               bEnabled);
 		Writer.WriteValue(TEXT("Order"),                 Order);
+		Writer.WriteValue(TEXT("Description"),           Description);
 		Writer.WriteObjectEnd();
 	}
 
 
 protected:
+
 	FString UATCommand = TEXT("RunUnreal");
-	FString AdditionalCommandLine;
+	FString UATCommandLine;
 
 	bool bEnabled = true;
 	int32 Order = -100000; // negative order items will run before the main BuildCookRun, positive order items will run afterwards
 
 	FString InternalName;
+	FString Description = NSLOCTEXT("FLauncherProfileUATCommand", "DefaultDescripton", "Additional Task").ToString();
 };
 
 

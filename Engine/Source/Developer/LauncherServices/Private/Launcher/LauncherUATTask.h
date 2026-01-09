@@ -17,7 +17,7 @@ class FLauncherUATTask
 {
 public:
 
-	FLauncherUATTask( const FString& InCommandLine, const FString& InName, const FString& InDesc, void* InReadPipe, void* InWritePipe, const FString& InEditorExe, FProcHandle& InProcessHandle, ILauncherWorker* InWorker, const FString& InCommandEnd, const FString& InBuildCookRunPreCommand, const FString& InBuildCookRunPostCommand)
+	FLauncherUATTask( const FString& InCommandLine, const FString& InName, const FString& InDesc, void* InReadPipe, void* InWritePipe, const FString& InEditorExe, FProcHandle& InProcessHandle, ILauncherWorker* InWorker, const FString& InCommandEnd)
 		: FLauncherTask(InName, InDesc)
 
 		, CommandLine(InCommandLine)
@@ -26,8 +26,6 @@ public:
 		, EditorExe(InEditorExe)
 		, ProcessHandle(InProcessHandle)
 		, CommandText(InCommandEnd)
-		, PreCommand(InBuildCookRunPreCommand)
-		, PostCommand(InBuildCookRunPostCommand)
 	{
 		InWorker->OnOutputReceived().AddRaw(this, &FLauncherUATTask::HandleOutputReceived);
 	}
@@ -55,16 +53,10 @@ protected:
 #endif
 
 		// base UAT command arguments
-		static const FString ConfigStrings[] = { TEXT("Unknown"), TEXT("Debug"), TEXT("DebugGame"), TEXT("Development"), TEXT("Shipping"), TEXT("Test") };
 		FString UATCommandLine;
 		FString ProjectPath = *ChainState.Profile->GetProjectPath();
 		ProjectPath = FPaths::ConvertRelativePathToFull(ProjectPath);
-		UATCommandLine = FString::Printf(TEXT("-ScriptsForProject=\"%s\" %s BuildCookRun -project=\"%s\" -noP4 -clientconfig=%s -serverconfig=%s"),
-			*ProjectPath,
-			*PreCommand,
-			*ProjectPath,
-			LexToString(ChainState.Profile->GetBuildConfiguration()),
-			LexToString(ChainState.Profile->GetBuildConfiguration()));
+		UATCommandLine = FString::Printf(TEXT("-ScriptsForProject=\"%s\" -noP4"), *ProjectPath);
 
 		// we expect to pass -nocompile to UAT here as we generally expect UAT to be fully compiled. Besides, installed builds don't even have the source to compile UAT scripts.
 		// Only allow UAT to compile scripts dynamically if we pass -development or we have the IsBuildingUAT property set, the latter of which should not allow itself to be set in installed situations.
@@ -73,6 +65,7 @@ protected:
 		// we never want to build the editor when launching from the editor or running with an installed engine (which can't rebuild itself)
 		UATCommandLine += GIsEditor || FApp::IsEngineInstalled() ? TEXT(" -nocompileeditor") : TEXT("");
 		UATCommandLine += FApp::IsEngineInstalled() ? TEXT(" -installed") : TEXT("");
+		UATCommandLine += TEXT(" -utf8output");
 
 		// specify the path to the editor exe if necessary
 		if(EditorExe.Len() > 0)
@@ -81,14 +74,8 @@ protected:
 		}
 
 		// specialized command arguments for this particular task
+		UATCommandLine += TEXT(" ");
 		UATCommandLine += CommandLine;
-
-		// add any post command line
-		if (!PostCommand.IsEmpty())
-		{
-			UATCommandLine += TEXT(" ");
-			UATCommandLine += PostCommand;
-		}
 
 
 		// launch UAT and monitor its progress
@@ -136,14 +123,8 @@ private:
 	// process handle
 	FProcHandle& ProcessHandle;
 
-	// The editor executable that UAT should use
+	// The end text marker for this UAT command
 	FString CommandText;
-
-	// a UAT command to run before BuildCookRun (in the same instance as the BuildCookRun)
-	FString PreCommand;
-
-	// a UAT command to run after BuildCookRun (in the same insance as the BuildCookRun)
-	FString PostCommand;
 
 	bool EndTextFound = false;
 };

@@ -4,21 +4,18 @@
 
 #include "CoreMinimal.h"
 #include "ILauncherProfileAutomatedTest.h"
+#include "ILauncherProfileBuildCookRun.h"
 #include "Dom/JsonObject.h"
+#include "Internationalization/Internationalization.h"
 
 class FLauncherProfileAutomatedTest final : public ILauncherProfileAutomatedTest, public TSharedFromThis<FLauncherProfileAutomatedTest>
 {
 public:
 	static const TCHAR* TypeName;
 
-	FLauncherProfileAutomatedTest( const TCHAR* InInternalName ) 
+	FLauncherProfileAutomatedTest( const TCHAR* InInternalName = TEXT("") ) 
 		: InternalName(InInternalName)
 	{
-	}
-
-	FLauncherProfileAutomatedTest(const FJsonObject& Object)
-	{
-		Load(Object);
 	}
 
 	//UE_DEPRECATED(5.8, "please use the Json Save/Load API") - confuses linux build which thinks the entire class is deprecated
@@ -48,13 +45,13 @@ public:
 		return Tests;
 	}
 
-	virtual void SetAdditionalCommandLine( const TCHAR* InAdditionalCommandLine ) override
+	virtual void SetAdditionalUATCommandLine( const TCHAR* InAdditionalCommandLine ) override
 	{
-		AdditionalCommandLine = InAdditionalCommandLine;
+		UATCommandLine = InAdditionalCommandLine;
 	}
-	virtual const FString& GetAdditionalCommandLine() const override
+	virtual const FString& GetAdditionalUATCommandLine() const override
 	{
-		return AdditionalCommandLine;
+		return UATCommandLine;
 	}
 
 	virtual void SetEnabled( bool bInEnabled ) override
@@ -80,32 +77,82 @@ public:
 		return *InternalName;
 	}
 
+	virtual void SetDescription(const FString& NewDescription) override
+	{
+		Description = NewDescription;
+	}
+
+	virtual FString GetDescription() const
+	{
+		return Description;
+	}
+
 	virtual ILauncherProfileAutomatedTestPtr AsAutomatedTest() override
 	{
 		return AsShared().ToSharedPtr();
 	}
 
-
-	virtual void Load(const FJsonObject& Object) override
+	virtual ILauncherProfileBuildCookRunPtr AsBuildCookRun() override
 	{
+		return nullptr;
+	}
+
+	enum class EVersion : uint32
+	{
+		Original = 0,
+		FirstVersioned = 1,
+		// add new items here
+
+		Final,
+		Latest = Final-1,
+	};
+
+
+	virtual bool Load(const FJsonObject& Object) override
+	{
+		EVersion Version = EVersion::Original;
+		if (!Object.TryGetNumberField(TEXT("Version"), (uint32&)Version))
+		{
+			Version = EVersion::Original;
+		}
+		if (Version > EVersion::Latest)
+		{
+			return false;
+		}
+
 		InternalName          = Object.GetStringField(TEXT("InternalName"));
 		UATCommand            = Object.GetStringField(TEXT("UATCommand"));
 		Tests                 = Object.GetStringField(TEXT("Tests"));
-		AdditionalCommandLine = Object.GetStringField(TEXT("AdditionalCommandLine"));
+		UATCommandLine        = Object.GetStringField(TEXT("AdditionalCommandLine"));
 		bEnabled              = Object.GetBoolField(TEXT("Enabled"));
-		Order                 = Object.GetIntegerField(TEXT("Order"));
+
+
+		if (Version >= EVersion::FirstVersioned)
+		{
+			Description = Object.GetStringField(TEXT("Description"));
+			Order       = Object.GetIntegerField(TEXT("Order"));
+
+		}
+		else
+		{
+			Object.TryGetNumberField(TEXT("Order"), Order);
+		}
 		Order = FMath::Max(1, Order);
+		return true;
 	}
+
 	virtual void Save(TJsonWriter<>& Writer) override
 	{
 		Writer.WriteObjectStart();
 		Writer.WriteValue(TEXT("Type"),                  TypeName);
+		Writer.WriteValue(TEXT("Version"),               (uint32)EVersion::Latest);
 		Writer.WriteValue(TEXT("InternalName"),          InternalName);
 		Writer.WriteValue(TEXT("UATCommand"),            UATCommand);
 		Writer.WriteValue(TEXT("Tests"),                 Tests);
-		Writer.WriteValue(TEXT("AdditionalCommandLine"), AdditionalCommandLine);
+		Writer.WriteValue(TEXT("AdditionalCommandLine"), UATCommandLine);
 		Writer.WriteValue(TEXT("Enabled"),               bEnabled);
 		Writer.WriteValue(TEXT("Order"),                 Order);
+		Writer.WriteValue(TEXT("Description"),           Description);
 		Writer.WriteObjectEnd();
 	}
 
@@ -115,7 +162,7 @@ public:
 		Archive << InternalName
 				<< UATCommand
 				<< Tests
-				<< AdditionalCommandLine
+				<< UATCommandLine
 				<< bEnabled
 				<< Order
 		;
@@ -123,14 +170,16 @@ public:
 
 
 protected:
+
 	FString UATCommand = TEXT("RunUnreal");
 	FString Tests; //-Test=xxx,yyy
-	FString AdditionalCommandLine;
+	FString UATCommandLine;
 
 	bool bEnabled = true;
 	int32 Order = 1; // longer tests should generally have a higher order
 
 	FString InternalName;
+	FString Description = NSLOCTEXT("FLauncherProfileAutomatedTest", "DefaultDescripton", "Automated Test").ToString();
 };
 
 

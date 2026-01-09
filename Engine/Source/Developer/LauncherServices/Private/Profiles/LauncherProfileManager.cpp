@@ -184,9 +184,12 @@ void FLauncherProfileManager::AddProfile( const ILauncherProfileRef& Profile )
 			RemoveProfile(ExistingProfile.ToSharedRef());
 		}
 
-		if (!Profile->GetDeployedDeviceGroup().IsValid())
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
 		{
-			Profile->SetDeployedDeviceGroup(AddNewDeviceGroup());
+			if (!BuildCookRun->GetDeployedDeviceGroup().IsValid())
+			{
+				BuildCookRun->SetDeployedDeviceGroup(AddNewDeviceGroup());
+			}
 		}
 
 		// add the new profile
@@ -266,12 +269,15 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Profile->Serialize(Archive))
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		ILauncherDeviceGroupPtr DeviceGroup = GetDeviceGroup(Profile->GetDeployedDeviceGroupId());
-		if (!DeviceGroup.IsValid())
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
 		{
-			DeviceGroup = AddNewDeviceGroup();	
+			ILauncherDeviceGroupPtr DeviceGroup = BuildCookRun->GetDeployedDeviceGroup();
+			if (!DeviceGroup.IsValid())
+			{
+				DeviceGroup = AddNewDeviceGroup();	
+			}
+			BuildCookRun->SetDeployedDeviceGroup(DeviceGroup);
 		}
-		Profile->SetDeployedDeviceGroup(DeviceGroup);
 
 		return MakeShareable(Profile);
 	}
@@ -298,13 +304,6 @@ ILauncherProfilePtr FLauncherProfileManager::LoadJSONProfile(FString ProfileFile
 
 	if (Profile->Load(*(Object.Get())))
 	{
-		ILauncherDeviceGroupPtr DeviceGroup = GetDeviceGroup(Profile->GetDeployedDeviceGroupId());
-		if (!DeviceGroup.IsValid())
-		{
-			DeviceGroup = AddNewDeviceGroup();
-		}
-		Profile->SetDeployedDeviceGroup(DeviceGroup);
-
 		return MakeShareable(Profile);
 	}
 
