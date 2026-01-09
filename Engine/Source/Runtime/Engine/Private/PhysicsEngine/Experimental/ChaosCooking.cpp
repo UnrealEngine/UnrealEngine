@@ -324,8 +324,9 @@ namespace Chaos
 				}
 
 				
-				// TODO: If InParams.bSupportFaceRemap is false, we should in theory not need the remap array, but in practice things still rely on it being there
-				TUniquePtr<TArray<int32>> OutFaceRemapPtr = MakeUnique<TArray<int32>>(OutFaceRemap);
+				// Keep the face remap if either related flag is true, to carry it through initial processing. (It will be stripped later from the cook helper's remap array if bSupportFaceRemap is false.)
+				bool bNeedFaceRemapOnBVH = InParams.bSupportFaceRemap || InParams.bSupportFaceRemapOnMeshBVH;
+				TUniquePtr<TArray<int32>> OutFaceRemapPtr = bNeedFaceRemapOnBVH ? MakeUnique<TArray<int32>>(OutFaceRemap) : nullptr;
 				TUniquePtr<TArray<int32>> OutVertexRemapPtr = (InParams.bSupportVertexRemap && Chaos::TriMeshPerPolySupport) ? MakeUnique<TArray<int32>>(OutVertexRemap) : nullptr;
 				if (!OutFaceRemapPtr)
 				{
@@ -343,7 +344,7 @@ namespace Chaos
 				OutTriangleMeshes.Emplace(TriangleMesh);
 
 				// Propagate remapped indices from the FTriangleMeshImplicitObject back to the remap array
-				// TODO: If we use the bSupportFaceRemap variable to disable the face remap, then we can use this if-statement: if (InParams.bSupportFaceRemap)
+				if (bNeedFaceRemapOnBVH)
 				{
 					CopyUpdatedFaceRemapFromTriangleMesh(*TriangleMesh, OutFaceRemap);
 				}

@@ -112,8 +112,11 @@ struct FCookBodySetupInfo
 	/** Whether to support UV from hit results */
 	bool bSupportUVFromHitResults;
 
-	/** Whether to support face remap, needed for physical material masks */
+	/** Whether to support face remap, needed for physical material masks. Note: Also set bSupportFaceRemapOnMeshBVH to false to fully remove the face remap data. */
 	bool bSupportFaceRemap;
+
+	/** Whether to support face remap on the mesh BVH specifically. To fully remove face remap data, both this and the above bSupportFaceRemap must be false. */
+	bool bSupportFaceRemapOnMeshBVH;
 
 	/** Whether to support vertex remap, needed for skeletal mesh per-poly collision and any other FBodyInstance::UpdateTriMeshVertices calls */
 	bool bSupportVertexRemap;
@@ -192,10 +195,18 @@ class UBodySetup : public UBodySetupCore
 
 	/** 
 	 * If true, the physics triangle mesh will store UVs and the face remap table. This is needed
-	 * to support physical material masks in scene queries. 
+	 * to support physical material masks in scene queries.
+	 * Note: Also set bSupportFaceRemapOnMeshBVH to false to fully remove the remap table.
 	 */
 	UPROPERTY()
 	uint8 bSupportUVsAndFaceRemap:1;
+
+	/**
+	 * If true, or the above bSupportUVsAndFaceRemap is true, the physics triangle mesh will store the face remap table.
+	 * If both are false, the physics triangle mesh will use less memory, and queries for the original face index will return INDEX_NONE
+	 */
+	UPROPERTY()
+	uint8 bSupportFaceRemapOnMeshBVH : 1;
 
 	/**
 	 * If true, the physics triangle mesh will store the vertex remap table. This is needed
