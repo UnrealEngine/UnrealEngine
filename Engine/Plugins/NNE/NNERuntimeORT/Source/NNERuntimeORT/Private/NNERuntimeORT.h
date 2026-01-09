@@ -116,19 +116,6 @@ public:
 };
 
 UCLASS()
-class UNNERuntimeORTDml_RDG_NPU : public UNNERuntimeORTDmlProxy, public INNERuntimeRDG, public INNERuntimeNPU
-{
-	GENERATED_BODY()
-
-public:
-	virtual ECanCreateModelRDGStatus CanCreateModelRDG(TObjectPtr<UNNEModelData> ModelData) const override { return Impl->CanCreateModelRDG(ModelData); }
-	virtual TSharedPtr<UE::NNE::IModelRDG> CreateModelRDG(TObjectPtr<UNNEModelData> ModelData) override { return Impl->CreateModelRDG(ModelData); }
-
-	virtual ECanCreateModelNPUStatus CanCreateModelNPU(const TObjectPtr<UNNEModelData> ModelData) const override { return Impl->CanCreateModelNPU(ModelData); }
-	virtual TSharedPtr<UE::NNE::IModelNPU> CreateModelNPU(const TObjectPtr<UNNEModelData> ModelData) override { return Impl->CreateModelNPU(ModelData); }
-};
-
-UCLASS()
 class UNNERuntimeORTDml_GPU : public UNNERuntimeORTDmlProxy, public INNERuntimeGPU
 {
 	GENERATED_BODY()
@@ -136,26 +123,6 @@ class UNNERuntimeORTDml_GPU : public UNNERuntimeORTDmlProxy, public INNERuntimeG
 public:
 	virtual ECanCreateModelGPUStatus CanCreateModelGPU(const TObjectPtr<UNNEModelData> ModelData) const override { return Impl->CanCreateModelGPU(ModelData); }
 	virtual TSharedPtr<UE::NNE::IModelGPU> CreateModelGPU(const TObjectPtr<UNNEModelData> ModelData) override { return Impl->CreateModelGPU(ModelData); }
-};
-
-UCLASS()
-class UNNERuntimeORTDml_RDG : public UNNERuntimeORTDmlProxy, public INNERuntimeRDG
-{
-	GENERATED_BODY()
-
-public:
-	virtual ECanCreateModelRDGStatus CanCreateModelRDG(TObjectPtr<UNNEModelData> ModelData) const override { return Impl->CanCreateModelRDG(ModelData); }
-	virtual TSharedPtr<UE::NNE::IModelRDG> CreateModelRDG(TObjectPtr<UNNEModelData> ModelData) override { return Impl->CreateModelRDG(ModelData); }
-};
-
-UCLASS()
-class UNNERuntimeORTDml_NPU : public UNNERuntimeORTDmlProxy, public INNERuntimeNPU
-{
-	GENERATED_BODY()
-
-public:
-	virtual ECanCreateModelNPUStatus CanCreateModelNPU(const TObjectPtr<UNNEModelData> ModelData) const override { return Impl->CanCreateModelNPU(ModelData); }
-	virtual TSharedPtr<UE::NNE::IModelNPU> CreateModelNPU(const TObjectPtr<UNNEModelData> ModelData) override { return Impl->CreateModelNPU(ModelData); }
 };
 
 namespace UE::NNERuntimeORT::Private
