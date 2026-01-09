@@ -17,6 +17,8 @@
 #include "Containers/SpscQueue.h"
 #include "Containers/StaticArray.h"
 
+struct FRHIEndFrameArgs;
+
 namespace UE::RHI::GPUProfiler
 {
 	struct FQueue
@@ -94,12 +96,15 @@ namespace UE::RHI::GPUProfiler
 
 			// The index of the frame that just ended.
 			// Very first frame of the engine is frame 0 (from boot to first call to RHIEndFrame).
-			uint32 FrameNumber;
+			uint32 const FrameNumber;
+
+			// When true, triggers the profiling of the next frame
+			bool const bProfileNextFrame;
 
 		#if STATS
 			// Should be TOptional<int64> but it is not trivially destructible
-			bool bStatsFrameSet;
-			int64 StatsFrame;
+			bool const bStatsFrameSet;
+			int64 const StatsFrame;
 		#endif
 
 		#if WITH_RHI_BREADCRUMBS
@@ -107,26 +112,7 @@ namespace UE::RHI::GPUProfiler
 			FRHIBreadcrumbNode* const Breadcrumb;
 		#endif
 
-			FFrameBoundary(
-				  uint64 CPUTimestamp
-				, uint32 FrameNumber
-			#if WITH_RHI_BREADCRUMBS
-				, FRHIBreadcrumbNode* Breadcrumb
-			#endif
-			#if STATS
-				, TOptional<int64> StatsFrame
-			#endif
-				)
-				: CPUTimestamp(CPUTimestamp)
-				, FrameNumber(FrameNumber)
-			#if STATS
-				, bStatsFrameSet(StatsFrame.IsSet())
-				, StatsFrame(StatsFrame.IsSet() ? *StatsFrame : 0)
-			#endif
-			#if WITH_RHI_BREADCRUMBS
-				, Breadcrumb(Breadcrumb)
-			#endif
-			{}
+			RHI_API FFrameBoundary(ERHIPipeline Pipeline, FRHIEndFrameArgs const& Args, uint64 CPUTimestamp);
 		};
 
 		// When present in the stream, overrides the total GPU time stat with the value it contains.
@@ -563,6 +549,8 @@ namespace UE::RHI::GPUProfiler
 	};
 
 	RHI_API bool IsProfiling();
+
+	RHI_API bool ShouldProfileNextFrame();
 }
 
 //

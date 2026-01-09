@@ -200,6 +200,21 @@ struct FRHILockTextureResult
 	uint32 Stride    = 0;
 };
 
+struct FRHIEndFrameArgs
+{
+	// Increments once per call to RHIEndFrame
+	uint32 FrameNumber;
+
+#if WITH_RHI_BREADCRUMBS
+	const TRHIPipelineArray<FRHIBreadcrumbNode*>& GPUBreadcrumbs;
+#endif
+#if STATS
+	TOptional<int64> StatsFrame;
+#endif
+
+	bool bProfileNextFrame = false;
+};
+
 /** The interface which is implemented by the dynamically bound RHI. */
 class FDynamicRHI
 {
@@ -232,19 +247,6 @@ public:
 	/////// RHI Methods
 
 	RHI_API virtual void RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmdList);
-
-	struct FRHIEndFrameArgs
-	{
-		// Increments once per call to RHIEndFrame
-		uint32 FrameNumber;
-
-	#if WITH_RHI_BREADCRUMBS
-		const TRHIPipelineArray<FRHIBreadcrumbNode*>& GPUBreadcrumbs;
-	#endif
-	#if STATS
-		TOptional<int64> StatsFrame;
-	#endif
-	};
 	virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) = 0;
 
 	// FlushType: Thread safe

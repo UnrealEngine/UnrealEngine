@@ -1158,7 +1158,7 @@ struct FOpenGLProfiler
 	void Setup();
 	void Shutdown();
 
-	void EndFrame(FDynamicRHI::FRHIEndFrameArgs const& Args);
+	void EndFrame(FRHIEndFrameArgs const& Args);
 
 	template <typename TEventType, typename... TArgs>
 	TEventType& EmplaceEvent(TArgs&&... Args)

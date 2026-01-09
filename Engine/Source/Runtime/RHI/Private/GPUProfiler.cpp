@@ -9,6 +9,7 @@
 #include "Misc/WildcardString.h"
 #include "Misc/CommandLine.h"
 #include "RHI.h"
+#include "DynamicRHI.h"
 #include "GpuProfilerTrace.h"
 #include "Containers/AnsiString.h"
 #include "Stats/StatsData.h"
@@ -123,6 +124,19 @@ CSV_DEFINE_CATEGORY(RHI, true);
 
 namespace UE::RHI::GPUProfiler
 {
+	FEvent::FFrameBoundary::FFrameBoundary(ERHIPipeline Pipeline, FRHIEndFrameArgs const& Args, uint64 CPUTimestamp)
+		: CPUTimestamp     (CPUTimestamp)
+		, FrameNumber	   (Args.FrameNumber)
+		, bProfileNextFrame(Args.bProfileNextFrame)
+	#if STATS
+		, bStatsFrameSet   (Args.StatsFrame.IsSet())
+		, StatsFrame       (Args.StatsFrame.IsSet() ? *Args.StatsFrame : 0)
+	#endif
+	#if WITH_RHI_BREADCRUMBS
+		, Breadcrumb	   ((Pipeline != ERHIPipeline::None) ? Args.GPUBreadcrumbs[Pipeline] : nullptr)
+	#endif
+	{}
+
 	TLockFreePointerListUnordered<void, PLATFORM_CACHE_LINE_SIZE> FEventStream::FChunk::MemoryPool;
 
 	FEvent const* FEventStream::Peek() const
@@ -1655,7 +1669,7 @@ namespace UE::RHI::GPUProfiler
 				QueueFrameState.TotalBusyCycles = TotalGPUTime;
 			}
 
-			void FrameBoundary(FEvent::FFrameBoundary const& Event, FFrameState& FrameState, uint32 InProfileFrameNumber)
+			void FrameBoundary(FEvent::FFrameBoundary const& Event, FFrameState& FrameState)
 			{
 				check(!bBusy);
 				QueueFrameState.CPUFrameBoundary = Event.CPUTimestamp;
@@ -1682,7 +1696,7 @@ namespace UE::RHI::GPUProfiler
 			#endif
 
 			#if WITH_PROFILEGPU
-				if (InProfileFrameNumber == Event.FrameNumber + 1)
+				if (Event.bProfileNextFrame)
 				{
 					Profile.bProfileFrame = true;
 
@@ -1709,11 +1723,8 @@ namespace UE::RHI::GPUProfiler
 			}
 		};
 
-		std::atomic<bool> bTriggerProfile{ false };
-		std::atomic<bool> bIsProfiling{ false };
-
-		uint32 ProfileFrameNumber = 0;
-		uint32 MaxFrameNumber = 0;
+		std::atomic<int32> TriggerProfileRefCount { 0 };
+		std::atomic<int32> IsProfilingRefCount    { 0 };
 
 		TMap<uint32, FFrameState> Frames;
 		TMap<FQueue, TUniquePtr<FQueueState>> QueueStates;
@@ -1873,15 +1884,13 @@ namespace UE::RHI::GPUProfiler
 					#endif
 
 					#if WITH_PROFILEGPU
-						// Latch the index of the next frame to profile
-						MaxFrameNumber = FMath::Max(FrameBoundary.FrameNumber, MaxFrameNumber);
-						if (bTriggerProfile.exchange(false))
+						if (QueueState.Profile.bProfileFrame)
 						{
-							ProfileFrameNumber = MaxFrameNumber + 1;
+							IsProfilingRefCount--;
 						}
-					#endif // WITH_PROFILEGPU
+					#endif
 
-						QueueState.FrameBoundary(FrameBoundary, FrameState, ProfileFrameNumber);
+						QueueState.FrameBoundary(FrameBoundary, FrameState);
 
 						if (FrameState.Num() == QueueStates.Num())
 						{
@@ -1904,13 +1913,6 @@ namespace UE::RHI::GPUProfiler
 							ProcessFrame(FrameState);
 
 							Frames.Remove(FrameBoundary.FrameNumber);
-
-						#if WITH_PROFILEGPU
-							if (ProfileFrameNumber == FrameBoundary.FrameNumber)
-							{
-								bIsProfiling = false;
-							}
-						#endif
 						}
 					}
 					break;
@@ -2105,18 +2107,31 @@ namespace UE::RHI::GPUProfiler
 		TEXT("Captures statistics about a frame of GPU work and prints the results to the log."),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
-			GGPUProfiler.bIsProfiling = true;
-			GGPUProfiler.bTriggerProfile = true;
+			GGPUProfiler.IsProfilingRefCount += GGPUProfiler.QueueStates.Num();
+			GGPUProfiler.TriggerProfileRefCount++;
 		}));
 #endif // WITH_PROFILEGPU
 
 	RHI_API bool IsProfiling()
 	{
 	#if WITH_PROFILEGPU
-		return GGPUProfiler.bIsProfiling;
+		return GGPUProfiler.IsProfilingRefCount > 0;
 	#else
 		return false;
 	#endif
+	}
+
+	RHI_API bool ShouldProfileNextFrame()
+	{
+	#if WITH_PROFILEGPU
+		if (GGPUProfiler.TriggerProfileRefCount > 0)
+		{
+			GGPUProfiler.TriggerProfileRefCount--;
+			return true;
+		}
+	#endif
+
+		return false;
 	}
 }
 

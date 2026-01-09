@@ -4366,15 +4366,18 @@ enum class ERHISubmitFlags
 	// and calls RHIEndFrame for platform RHIs to do various cleanup tasks.
 	EndFrame = 1 << 3,
 
+	// When combined with EndFrame, triggers a GPU profile on the following frame.
+	ProfileNextFrame = 1 << 4,
+
 #if CAN_TOGGLE_COMMAND_LIST_BYPASS
 	// Used when toggling RHI command bypass.
-	EnableBypass  = 1 << 4,
-	DisableBypass = 1 << 5,
+	EnableBypass  = 1 << 5,
+	DisableBypass = 1 << 6,
 #endif
 
 #if WITH_RHI_BREADCRUMBS
-	EnableDrawEvents = 1 << 6,
-	DisableDrawEvents = 1 << 7
+	EnableDrawEvents  = 1 << 7,
+	DisableDrawEvents = 1 << 8
 #endif
 };
 

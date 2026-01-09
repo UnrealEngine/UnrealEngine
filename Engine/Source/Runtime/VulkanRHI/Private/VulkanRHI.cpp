@@ -1235,14 +1235,7 @@ void FVulkanDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 		}
 
 		// CPU timestamp for the frame boundary event is filled in by the submission thread
-		Payload.EndFrameEvent = UE::RHI::GPUProfiler::FEvent::FFrameBoundary(0, Args.FrameNumber
-		#if WITH_RHI_BREADCRUMBS
-			, (Pipeline != ERHIPipeline::None) ? Args.GPUBreadcrumbs[Pipeline] : nullptr
-		#endif
-		#if STATS
-			, Args.StatsFrame
-		#endif
-		);
+		Payload.EndFrameEvent = UE::RHI::GPUProfiler::FEvent::FFrameBoundary(Pipeline, Args, 0);
 	});
 
 	// Pump the interrupt queue to gather completed events

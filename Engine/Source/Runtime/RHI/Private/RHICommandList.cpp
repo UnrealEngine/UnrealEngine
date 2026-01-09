@@ -1235,7 +1235,7 @@ void FRHICommandListExecutor::FSubmitState::Submit(const FSubmitArgs& Args)
 
 	if (EnumHasAnyFlags(SubmitFlags, ERHISubmitFlags::EndFrame))
 	{
-		FDynamicRHI::FRHIEndFrameArgs EndFrameArgs
+		FRHIEndFrameArgs EndFrameArgs
 		{
 			.FrameNumber = GRHICommandList.FrameNumber++,
 		#if WITH_RHI_BREADCRUMBS
@@ -1244,6 +1244,7 @@ void FRHICommandListExecutor::FSubmitState::Submit(const FSubmitArgs& Args)
 		#if STATS
 			.StatsFrame = Args.StatsFrame,
 		#endif
+			.bProfileNextFrame = EnumHasAnyFlags(SubmitFlags, ERHISubmitFlags::ProfileNextFrame)
 		};
 
 		GDynamicRHI->RHIEndFrame(EndFrameArgs);

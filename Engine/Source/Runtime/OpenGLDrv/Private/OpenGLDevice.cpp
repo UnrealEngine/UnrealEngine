@@ -1546,7 +1546,7 @@ void FOpenGLProfiler::Shutdown()
 	FOpenGLRenderQuery::PollQueryResults();
 }
 
-void FOpenGLProfiler::EndFrame(FDynamicRHI::FRHIEndFrameArgs const& Args)
+void FOpenGLProfiler::EndFrame(FRHIEndFrameArgs const& Args)
 {
 	if (bEnabled)
 	{
@@ -1566,13 +1566,10 @@ void FOpenGLProfiler::EndFrame(FDynamicRHI::FRHIEndFrameArgs const& Args)
 	TUniquePtr<FFrame> NewFrame = MakeUnique<FFrame>(*this);
 
 	// Insert frame boundary
-	Current->FrameBoundaryEvent = &EmplaceEvent<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(NewFrame->Calibration.CPUTimestamp, Args.FrameNumber
-#if WITH_RHI_BREADCRUMBS
-		, Args.GPUBreadcrumbs[ERHIPipeline::Graphics]
-#endif
-#if STATS
-		, Args.StatsFrame
-#endif
+	Current->FrameBoundaryEvent = &EmplaceEvent<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(
+		ERHIPipeline::Graphics,
+		Args,
+		NewFrame->Calibration.CPUTimestamp
 	);
 
 	Pending.Enqueue(MoveTemp(Current));

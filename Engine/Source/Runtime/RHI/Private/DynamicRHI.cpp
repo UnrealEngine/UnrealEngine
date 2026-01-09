@@ -461,7 +461,14 @@ FDynamicRHI::~FDynamicRHI() = default;
 
 void FDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmdList)
 {
-	RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread, ERHISubmitFlags::EndFrame);
+	ERHISubmitFlags Flags = ERHISubmitFlags::EndFrame;
+
+	if (UE::RHI::GPUProfiler::ShouldProfileNextFrame())
+	{
+		EnumAddFlags(Flags, ERHISubmitFlags::ProfileNextFrame);
+	}
+
+	RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread, Flags);
 }
 
 // Default fallback; will not work for non-8-bit surfaces and it's extremely slow.

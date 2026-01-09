@@ -106,14 +106,7 @@ void FNullDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 	// The RHI must publish the frame boundary events for engine stats to work correctly.
 	UE::RHI::GPUProfiler::FEventStream EventStream(NullRHIGPUProfilerQueue);
 
-	EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(FPlatformTime::Cycles64(), Args.FrameNumber
-	#if WITH_RHI_BREADCRUMBS
-		, Args.GPUBreadcrumbs[ERHIPipeline::Graphics]
-	#endif
-	#if STATS
-		, Args.StatsFrame
-	#endif
-	);
+	EventStream.Emplace<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(ERHIPipeline::Graphics, Args, FPlatformTime::Cycles64());
 
 	UE::RHI::GPUProfiler::ProcessEvents(MakeArrayView(&EventStream, 1));
 }

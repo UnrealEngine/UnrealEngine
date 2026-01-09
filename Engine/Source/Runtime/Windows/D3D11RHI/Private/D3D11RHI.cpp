@@ -35,14 +35,7 @@ void FD3D11DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 		uint64 Timestamp = FPlatformTime::Cycles64();
 
 		// Insert frame boundary
-		EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(Timestamp, Args.FrameNumber
-	#if WITH_RHI_BREADCRUMBS
-			, Args.GPUBreadcrumbs[ERHIPipeline::Graphics]
-	#endif
-	#if STATS
-			, Args.StatsFrame
-	#endif
-		);
+		EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FFrameBoundary>(ERHIPipeline::Graphics, Args, Timestamp);
 
 		Profiler.Pending.Enqueue(MakeUnique<FProfiler::FFrame>(MoveTemp(Profiler.Current)));
 
