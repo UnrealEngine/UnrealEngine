@@ -123,6 +123,23 @@ namespace UE::RemoteObject::Private
 	* Returns true if UE::RemoteObject::Handle::Resolve() functions are forced to return FObjectHandles instead of the actual UObject pointers
 	*/
 	bool IsForceReturnObjectHandles();
+
+	/**
+	* Returns true if the internal structures used by the remote object system are initialized
+	*/
+	bool IsRemoteObjectSystemInitialized();
+
+	/**
+	* Returns true if the remote object handle support is compiled in and internal structures used by the remote object system are initialized
+	*/
+	inline bool IsRemoteObjectSystemCompiledInAndInitialized()
+	{
+		if (FRemoteObjectId::RemoteObjectSupportCompiledIn)
+		{
+			return IsRemoteObjectSystemInitialized();
+		}
+		return false;
+	}
 }
 
 namespace UE::RemoteObject::Transfer::Private

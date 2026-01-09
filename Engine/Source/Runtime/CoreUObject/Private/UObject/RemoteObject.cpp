@@ -434,6 +434,11 @@ bool IsForceReturnObjectHandles()
 	return GForceReturnObjectHandles > 0;
 }
 
+bool IsRemoteObjectSystemInitialized()
+{
+	return !!ObjectMaps;
+}
+
 FScopedForceReturnObjectHandles::FScopedForceReturnObjectHandles()
 {
 	Private::GForceReturnObjectHandles++;
