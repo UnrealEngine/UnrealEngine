@@ -15,11 +15,13 @@
 
 #include "MetaHumanCharacterBuild.generated.h"
 
+#define UE_API METAHUMANCHARACTEREDITOR_API
+
 /**
  * Parameters to configure MetaHuman Character build.
  */
 USTRUCT(BlueprintType)
-struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
+struct UE_API FMetaHumanCharacterEditorBuildParameters
 {
 	GENERATED_BODY()
 
@@ -94,29 +96,29 @@ struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 	TObjectPtr<class UMetaHumanCollectionPipeline> PipelineOverride;
 };
 
-class METAHUMANCHARACTEREDITOR_API IMetaHumanCharacterBuildExtender : public IModularFeature
+class IMetaHumanCharacterBuildExtender : public IModularFeature
 {
 public:
-	virtual ~IMetaHumanCharacterBuildExtender() = default;
-	static inline const FName FeatureName = TEXT("MetaHumanCharacterBuildExtender");
+	UE_API virtual ~IMetaHumanCharacterBuildExtender();
+	UE_API static const FName FeatureName;
 
 	// Additional mount points so assets get considered by assembly.
-	virtual TSet<FString> GetMountPoints() const { return {}; }
+	UE_API virtual TSet<FString> GetMountPoints() const;
 
 	// Additional package root path like a plugin path to copy assets into Common. Assets within that package will be copied over to the project common folder.
-	virtual TSet<FName> GetPackageRootsToCopyFrom() const { return {}; }
+	UE_API virtual TSet<FName> GetPackageRootsToCopyFrom() const;
 
 	/** Get the additional animation system names the extender will add. */
-	virtual TArray<FName> GetAnimationSystemOptions() const { return {}; }
+	UE_API virtual TArray<FName> GetAnimationSystemOptions() const;
 
-	virtual bool IsUEFN() const { return false; }
-	virtual const TSoftClassPtr<UMetaHumanCollectionPipeline> GetOverwritePipeline(EMetaHumanDefaultPipelineType InPipelineType, EMetaHumanQualityLevel InQualityLevel) { return {}; }
+	UE_API virtual bool IsUEFN() const;
+	UE_API virtual const TSoftClassPtr<UMetaHumanCollectionPipeline> GetOverwritePipeline(EMetaHumanDefaultPipelineType InPipelineType, EMetaHumanQualityLevel InQualityLevel);
 
 	/** Inform the extender about the Common folder path. */
-	virtual void SetCommonPath(const FString& InCommonFolderPath) {}
+	UE_API virtual void SetCommonPath(const FString& InCommonFolderPath);
 
 	// Manually copied, additional assets for cases where dependencies are created after duplication in the assembly process or there is no dependency from the actor blueprint at all.
-	virtual TArray<UObject*> GetRootObjects(const FMetaHumanCharacterEditorBuildParameters& BuildParameters) const { return {}; }
+	UE_API virtual TArray<UObject*> GetRootObjects(const FMetaHumanCharacterEditorBuildParameters& BuildParameters) const;
 };
 
 namespace UE::MetaHuman
@@ -162,7 +164,7 @@ struct FMetaHumanCharacterEditorBuild
 	 * @param InMetaHumanCharacter Character that we want to build
 	 * @param InParams Parameters that control the build process
 	 */
-	METAHUMANCHARACTEREDITOR_API static void BuildMetaHumanCharacter(
+	UE_API static void BuildMetaHumanCharacter(
 		TNotNull<class UMetaHumanCharacter*> InMetaHumanCharacter,
 		const FMetaHumanCharacterEditorBuildParameters& InParams);
 
@@ -172,12 +174,12 @@ struct FMetaHumanCharacterEditorBuild
 	 * @param InLODsToKeep Which LODs to keep in the mesh. If InLODsToKeep is empty, any of the LOD indices in is invalid or if there are more values
 	 *					   than the number of LODs in the skeletal mesh, this function does nothing.
 	 */
-	METAHUMANCHARACTEREDITOR_API static void StripLODsFromMesh(TNotNull<class USkeletalMesh*> InSkeletalMesh, const TArray<int32>& InLODsToKeep);
+	UE_API static void StripLODsFromMesh(TNotNull<class USkeletalMesh*> InSkeletalMesh, const TArray<int32>& InLODsToKeep);
 
 	/**
 	 * Downsize a texture it is larger than the target resolution
 	 */
-	METAHUMANCHARACTEREDITOR_API static void DownsizeTexture(TNotNull<class UTexture*> InTexture, int32 InTargetResolution, TNotNull<const ITargetPlatform*> InTargetPlatform);
+	UE_API static void DownsizeTexture(TNotNull<class UTexture*> InTexture, int32 InTargetResolution, TNotNull<const ITargetPlatform*> InTargetPlatform);
 
 	/**
 	 * Merges body and face skeletal meshes. Resulting mesh will have only joints from the
@@ -185,7 +187,7 @@ struct FMetaHumanCharacterEditorBuild
 	 * 
 	 * Resulting mesh will be standalone asset.
 	 */
-	METAHUMANCHARACTEREDITOR_API static USkeletalMesh* MergeHeadAndBody_CreateAsset(
+	UE_API static USkeletalMesh* MergeHeadAndBody_CreateAsset(
 		TNotNull<class USkeletalMesh*> InFaceMesh,
 		TNotNull<class USkeletalMesh*> InBodyMesh,
 		const FString& InAssetPathAndName,
@@ -198,7 +200,7 @@ struct FMetaHumanCharacterEditorBuild
 	 * 
 	 * Resulting mesh will be transient object on the given outer.
 	 */
-	METAHUMANCHARACTEREDITOR_API static USkeletalMesh* MergeHeadAndBody_CreateTransient(
+	UE_API static USkeletalMesh* MergeHeadAndBody_CreateTransient(
 		TNotNull<USkeletalMesh*> InFaceMesh,
 		TNotNull<USkeletalMesh*> InBodyMesh,
 		UObject* InOuter,
@@ -234,7 +236,7 @@ struct FMetaHumanCharacterEditorBuild
 	 * @param OutDuplicatedDependencies map for every dependency to its new referenced object
 	 * @param InIsAssetSupported Callable to check if an asset should be duplicated
 	 */
-	METAHUMANCHARACTEREDITOR_API static void DuplicateDepedenciesToNewRoot(
+	UE_API static void DuplicateDepedenciesToNewRoot(
 		const TSet<UObject*>& InDependencies,
 		const FString& InDependencyRootPath,
 		TSet<UObject*>& InOutObjectsToReplaceWithin,
@@ -244,7 +246,7 @@ struct FMetaHumanCharacterEditorBuild
 	/**
 	 * Helper that deletes and MIDs & MICs that are children of the input MI
 	 */
-	METAHUMANCHARACTEREDITOR_API static void DeleteMaterialInstanceChildren(TNotNull<UMaterialInterface*> InParentMI);
+	UE_API static void DeleteMaterialInstanceChildren(TNotNull<UMaterialInterface*> InParentMI);
 
 	/**
 	 * Finds all the outer objects that are dependencies of the input root objects by walking recursively over all referenced objects
@@ -255,7 +257,7 @@ struct FMetaHumanCharacterEditorBuild
 	 * @param InAllowedMountPoints additional mount points that are allowed in tracking the references (on top for MHC and Game) 
 	 * @param OutDependencies set with all dependency objects
 	*/
-	METAHUMANCHARACTEREDITOR_API static void CollectDependencies(const TArray<UObject*>& InRootObjects, const TSet<FString>& InAllowedMountPoints, TSet<UObject*>& OutDependencies);
+	UE_API static void CollectDependencies(const TArray<UObject*>& InRootObjects, const TSet<FString>& InAllowedMountPoints, TSet<UObject*>& OutDependencies);
 
 	/**
 	 * Populates an array with all the objects referenced by the input instanced struct
@@ -264,34 +266,36 @@ struct FMetaHumanCharacterEditorBuild
 	 * @param StructPtr pointer to UStruct data 
 	 * @param OutObjects array of UObjects that are referenced by the struct
 	*/
-	METAHUMANCHARACTEREDITOR_API static void CollectUObjectReferencesFromStruct(const UStruct* StructType, const void* StructPtr, TArray<UObject*>& OutObjects);
+	UE_API static void CollectUObjectReferencesFromStruct(const UStruct* StructType, const void* StructPtr, TArray<UObject*>& OutObjects);
 
 	/**
 	 * Helper returning the version stored in the metadata. Version of 0.0 is returned if metadata is not found
 	 */
-	METAHUMANCHARACTEREDITOR_API static UE::MetaHuman::FMetaHumanAssetVersion GetMetaHumanAssetVersion(TNotNull<const UObject*> InAsset);
+	UE_API static UE::MetaHuman::FMetaHumanAssetVersion GetMetaHumanAssetVersion(TNotNull<const UObject*> InAsset);
 
 	UE_DEPRECATED(5.7, "Please use GetCurrentMetaHumanAssetVersion") 
-	METAHUMANCHARACTEREDITOR_API static UE::MetaHuman::FMetaHumanAssetVersion GetMetaHumanAssetVersion();
+	UE_API static UE::MetaHuman::FMetaHumanAssetVersion GetMetaHumanAssetVersion();
 
 	/**
 	 * Helper returning the Actor BP version used in the plugin as the current engine version
 	 */
-	METAHUMANCHARACTEREDITOR_API static UE::MetaHuman::FMetaHumanAssetVersion GetCurrentMetaHumanAssetVersion();
+	UE_API static UE::MetaHuman::FMetaHumanAssetVersion GetCurrentMetaHumanAssetVersion();
 
 	/**
 	 * Helper returning the earliest compatible version of the engine for MetaHuman Character
 	 */
-	METAHUMANCHARACTEREDITOR_API static UE::MetaHuman::FMetaHumanAssetVersion GetFirstMetaHumanCompatibleVersion();
+	UE_API static UE::MetaHuman::FMetaHumanAssetVersion GetFirstMetaHumanCompatibleVersion();
 
 	/**
 	 * Helper to check if provided asset has matching or higher version in metadata.
 	 */
-	METAHUMANCHARACTEREDITOR_API static bool MetaHumanAssetMetadataVersionIsCompatible(TNotNull<const UObject*> InAsset);
+	UE_API static bool MetaHumanAssetMetadataVersionIsCompatible(TNotNull<const UObject*> InAsset);
 
 	/**
 	 * Helper to set the latest MetaHuman Asset Version used in the plugin
 	 */
-	METAHUMANCHARACTEREDITOR_API static void SetMetaHumanVersionMetadata(TNotNull<UObject*> InObject);
+	UE_API static void SetMetaHumanVersionMetadata(TNotNull<UObject*> InObject);
 
 };
+
+#undef UE_API

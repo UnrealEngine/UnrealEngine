@@ -13,3 +13,5 @@ FMetaHumanCharacterAssemblySettings::FMetaHumanCharacterAssemblySettings()
 		}
 	}
 }
+
+FMetaHumanCharacterAssemblySettings::~FMetaHumanCharacterAssemblySettings() = default;

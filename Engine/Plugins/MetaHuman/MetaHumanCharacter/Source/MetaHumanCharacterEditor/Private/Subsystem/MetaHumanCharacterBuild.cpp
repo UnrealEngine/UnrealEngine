@@ -601,6 +601,16 @@ namespace UE::MetaHuman
 	}
 }
 
+IMetaHumanCharacterBuildExtender::~IMetaHumanCharacterBuildExtender() {}
+const FName IMetaHumanCharacterBuildExtender::FeatureName(TEXT("MetaHumanCharacterBuildExtender"));
+TSet<FString> IMetaHumanCharacterBuildExtender::GetMountPoints() const { return {}; }
+TSet<FName> IMetaHumanCharacterBuildExtender::GetPackageRootsToCopyFrom() const { return {}; }
+TArray<FName> IMetaHumanCharacterBuildExtender::GetAnimationSystemOptions() const { return {}; }
+bool IMetaHumanCharacterBuildExtender::IsUEFN() const { return false; }
+const TSoftClassPtr<UMetaHumanCollectionPipeline> IMetaHumanCharacterBuildExtender::GetOverwritePipeline(EMetaHumanDefaultPipelineType InPipelineType, EMetaHumanQualityLevel InQualityLevel) { return {}; }
+void IMetaHumanCharacterBuildExtender::SetCommonPath(const FString& InCommonFolderPath) {}
+TArray<UObject*>IMetaHumanCharacterBuildExtender:: GetRootObjects(const FMetaHumanCharacterEditorBuildParameters& BuildParameters) const { return {}; }
+
 void FMetaHumanCharacterEditorBuild::CollectUObjectReferencesFromStruct(const UStruct* StructType, const void* StructPtr, TArray<UObject*>& OutObjects)
 {
 	if (StructType == nullptr || StructPtr == nullptr)

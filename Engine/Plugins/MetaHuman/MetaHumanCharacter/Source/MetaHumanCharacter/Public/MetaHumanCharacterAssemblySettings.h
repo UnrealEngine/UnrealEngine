@@ -7,6 +7,8 @@
 
 #include "MetaHumanCharacterAssemblySettings.generated.h"
 
+#define UE_API METAHUMANCHARACTER_API
+
 // Default pipelines for selection in the tool, should be in sync with the pipelines in UMetaHumanCharacterPaletteProjectSettings
 UENUM()
 enum class EMetaHumanDefaultPipelineType : uint8
@@ -23,8 +25,8 @@ struct FMetaHumanCharacterAssemblySettings
 	GENERATED_BODY()
 	
 public:
-	METAHUMANCHARACTER_API FMetaHumanCharacterAssemblySettings();
-	METAHUMANCHARACTER_API ~FMetaHumanCharacterAssemblySettings() = default;
+	UE_API FMetaHumanCharacterAssemblySettings();
+	UE_API ~FMetaHumanCharacterAssemblySettings();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Assembly")
 	EMetaHumanDefaultPipelineType PipelineType = EMetaHumanDefaultPipelineType::Cinematic;
@@ -67,3 +69,5 @@ public:
 
 	virtual void PostConstructionEdit(FMetaHumanCharacterAssemblySettings* AssemblySettings) {}
 };
+
+#undef UE_API
