@@ -34,17 +34,25 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Static Mesh Import", Meta = (ButtonImage = "Persona.ReimportAsset", DisplayName = "Reimport Asset", EditCondition = "!bIsLocked"))
 	FDataflowFunctionProperty Reimport;
 
-	/* Which static mesh Lod to import. */
-	UPROPERTY(EditAnywhere, Category = "Static Mesh Import", Meta = (ClampMin = "0", DisplayName = "LOD Index"))
-	int32 LODIndex = 0;
-
 	/* Import static mesh data as a simulation mesh data. */
 	UPROPERTY(EditAnywhere, Category = "Static Mesh Import")
 	bool bImportSimMesh = true;
 
+	/* Import static mesh data as render mesh data. */
+	UPROPERTY(EditAnywhere, Category = "Static Mesh Import")
+	bool bImportRenderMesh = true;
+
+	/* Which static mesh Lod to import. */
+	UPROPERTY(EditAnywhere, Category = "Static Mesh Import", Meta = (ClampMin = "0", DisplayName = "LOD Index"))
+	int32 LODIndex = 0;
+
 	/* Material section to import as sim mesh data. Use -1 to import all sections. */
 	UPROPERTY(EditAnywhere, Category = "Static Mesh Import", Meta = (ClampMin = "-1", EditCondition = "bImportSimMesh"))
 	int32 SimMeshSection = INDEX_NONE;
+
+	/* Material section to import as render mesh data. Use -1 to import all sections. */
+	UPROPERTY(EditAnywhere, Category = "Static Mesh Import", Meta = (ClampMin = "-1", EditCondition = "bImportRenderMesh"))
+	int32 RenderMeshSection = INDEX_NONE;
 
 	/**
 	 * UV channel of the static mesh to import the 2D simulation mesh patterns from.
@@ -56,14 +64,6 @@ public:
 	/* Apply this scale to the UVs when populating Sim Mesh positions. */
 	UPROPERTY(EditAnywhere, Category = "Static Mesh Import", Meta = (AllowPreserveRatio, EditCondition = "bImportSimMesh && (UVChannel >= 0)"))
 	FVector2f UVScale = { 1.f, 1.f };
-
-	/* Import static mesh data as render mesh data. */
-	UPROPERTY(EditAnywhere, Category = "Static Mesh Import")
-	bool bImportRenderMesh = true;
-
-	/* Material section to import as render mesh data. Use -1 to import all sections. */
-	UPROPERTY(EditAnywhere, Category = "Static Mesh Import", Meta = (ClampMin = "-1", EditCondition = "bImportRenderMesh"))
-	int32 RenderMeshSection = INDEX_NONE;
 
 	FChaosClothAssetStaticMeshImportNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 

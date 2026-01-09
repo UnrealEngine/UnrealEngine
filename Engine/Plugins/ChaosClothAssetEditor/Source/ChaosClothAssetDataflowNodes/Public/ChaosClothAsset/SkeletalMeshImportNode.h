@@ -33,6 +33,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Import", Meta = (ButtonImage = "Persona.ReimportAsset", DisplayName = "Reimport Asset"))
 	FDataflowFunctionProperty Reimport;
 
+	/** Whether to import the simulation mesh from the specified skeletal mesh. */
+	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Import")
+	bool bImportSimMesh = true;
+
+	/** Whether to import the render mesh from the specified skeletal mesh. */
+	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Import")
+	bool bImportRenderMesh = true;
+
 	/** The skeletal mesh LOD to import. */
 	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Import", Meta = (ClampMin = "0", DisplayName = "LOD Index"))
 	int32 LODIndex = 0;
@@ -44,14 +52,6 @@ public:
 	/** The skeletal mesh LOD section to import. If not enabled, then all sections will be imported. */
 	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Import", Meta = (ClampMin = "0", EditCondition = "bImportSingleSection"))
 	int32 SectionIndex = 0;
-
-	/** Whether to import the simulation mesh from the specified skeletal mesh. */
-	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Import")
-	bool bImportSimMesh = true;
-
-	/** Whether to import the render mesh from the specified skeletal mesh. */
-	UPROPERTY(EditAnywhere, Category = "Skeletal Mesh Import")
-	bool bImportRenderMesh = true;
 
 	/**
 	 * UV channel of the skeletal mesh to import the 2D simulation mesh patterns from.
