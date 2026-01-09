@@ -13,6 +13,8 @@
 #include "Graph/PCGGraphTask.h"
 #include "Graph/PCGStackContext.h"
 
+#include "Containers/MpscQueue.h"
+#include "HAL/Runnable.h"
 #include "Tasks/Task.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/GCObject.h"
@@ -190,6 +192,8 @@ private:
 	float GetMaxPercentageOfThreadsToUse() const;
 	float GetMaxPercentageOfExecutingThreads() const;
 	int32 GetMaxExecutingThreads() const;
+	bool IsPostExecuteConsumerThreadEnabled() const;
+	double GetPostExecuteConsumerThreadBudgetInSeconds() const;
 
 	struct FCachedResult
 	{
@@ -217,6 +221,8 @@ private:
 	FPCGTaskId ScheduleSingleElement(TSharedRef<IPCGElement> Element, bool bHasAbortCallbacks, IPCGGraphExecutionSource* InExecutionSource,
 		const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies);
 
+	void ProcessAsyncExecuteResult(TSharedPtr<FPCGGraphActiveTask> Task, bool bIsDone, bool bIsPaused, double EndTime);
+	void StartPostExecuteConsumerThread();
 	void PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTask, bool bIsDone);
 	bool ProcessScheduledTasks(double EndTime);
 	void ExecuteTasksEnded();
@@ -369,6 +375,30 @@ private:
 
 	std::atomic<bool> bNeedToExecuteTasksEnded = false;
 	std::atomic<int32> NewReadyTaskCount = 0;
+
+	struct FPostTaskExecuteItem
+	{
+		TSharedPtr<FPCGGraphActiveTask> Task;
+		bool bIsDone = false;
+		bool bIsPaused = false;
+	};
+
+	struct FPostTaskExecuteConsumerThread : public FRunnable
+	{
+		FPCGGraphExecutor* Owner = nullptr;
+
+		FRunnableThread* Thread = nullptr;
+		TMpscQueue<FPostTaskExecuteItem> Queue;
+		FEventRef Event{ EEventMode::AutoReset };
+		bool bQuit = false;
+
+		FPostTaskExecuteConsumerThread(FPCGGraphExecutor* InOwner);
+		virtual ~FPostTaskExecuteConsumerThread();
+
+		virtual uint32 Run() override;
+	};
+
+	TUniquePtr<FPostTaskExecuteConsumerThread> PostTaskExecuteConsumerThread;
 
 #if WITH_EDITOR
 	TWeakPtr<IPCGEditorProgressNotification> GenerationProgressNotification;
