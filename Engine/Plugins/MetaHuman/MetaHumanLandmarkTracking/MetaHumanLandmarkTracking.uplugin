@@ -19,7 +19,7 @@
 	"Modules": [
 		{
 			"Name": "MetaHumanFaceContourTracker",
-			"Type": "Runtime",
+			"Type": "Editor",
 			"LoadingPhase": "Default"
 		},
 		{
