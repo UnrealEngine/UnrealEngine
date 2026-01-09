@@ -168,7 +168,9 @@ namespace UE::Mass::Test::EntityBuilder
 #endif // WITH_MASSENTITY_DEBUG
 			}
 			{
-				FEntityBuilder EntityBuilder = EntityManager->MakeEntityBuilder().Add<FTestFragment_Int>();
+				FEntityBuilder EntityBuilder = EntityManager->MakeEntityBuilder()
+					.SetForceDeferredCommit(false)
+					.Add<FTestFragment_Int>();
 				EntityBuilder.Commit();
 				++TotalCountCreated;
 			}
