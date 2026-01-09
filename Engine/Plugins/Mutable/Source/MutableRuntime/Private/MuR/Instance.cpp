@@ -43,7 +43,7 @@ namespace UE::Mutable::Private
 	}
 	
 	
-	FComponentId FInstance::GetComponentId( int32 ComponentIndex ) const
+	uint16 FInstance::GetComponentId( int32 ComponentIndex ) const
 	{
 		if (Components.IsValidIndex(ComponentIndex))
 		{
@@ -54,7 +54,7 @@ namespace UE::Mutable::Private
 			check(false);
 		}
 
-		return INDEX_NONE;
+		return 0;
 	}
 
 	

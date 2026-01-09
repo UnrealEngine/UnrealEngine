@@ -42,6 +42,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstanceUsage)
 	UE_API UCustomizableObjectInstance* GetCustomizableObjectInstance() const;
 	
+	// DEPRECATED: use SetComponentName
+	UE_API void SetComponentIndex(int32 ObjectComponentIndex);
+
 	// DEPRECATED: use GetComponentName
 	UE_API int32 GetComponentIndex() const;
 

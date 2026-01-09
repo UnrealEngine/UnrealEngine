@@ -22,7 +22,6 @@
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/CustomizableSkeletalComponent.h"
-#include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCOP/CustomizableObjectPopulation.h"
 #include "MuCOP/CustomizableObjectPopulationClass.h"
 #include "MuCOP/CustomizableObjectPopulationGenerator.h"
@@ -881,25 +880,14 @@ void FCustomizableObjectPopulationClassEditor::OpenInstance()
 void FCustomizableObjectPopulationClassEditor::OpenSkeletalMesh()
 {
 	int32 SelectedInstance = Viewport->GetSelectedInstance();
-
-	if (!ViewportInstances[SelectedInstance])
-	{
-		return;
-	}
 	
-	TMap<FName, TObjectPtr<USkeletalMesh>>::TConstIterator It = ViewportInstances[SelectedInstance]->GetPrivate()->SkeletalMeshes.CreateConstIterator();
-	if (!It)
+	if (ViewportInstances[SelectedInstance])
 	{
-		return;
+		if (USkeletalMesh* SkeletalMesh = ViewportInstances[SelectedInstance]->GetSkeletalMesh())
+		{
+			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(SkeletalMesh);
+		}
 	}
-	
-	USkeletalMesh* SkeletalMesh = It->Value;
-	if (!SkeletalMesh)
-	{
-		return;
-	}	
-
-	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(SkeletalMesh);
 }
 
 

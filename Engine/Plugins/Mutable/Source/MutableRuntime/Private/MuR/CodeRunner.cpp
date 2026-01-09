@@ -573,18 +573,18 @@ namespace UE::Mutable::Private
 
         case EOpType::IN_ADDCOMPONENT:
         {
-			OP::InstanceAddComponentArgs Args = Program.GetOpArgs<OP::InstanceAddComponentArgs>(Item.At);
+			OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
             switch (Item.Stage)
             {
             case 0:
                     AddOp( FScheduledOp( Item.At, Item, 1),
-                           FScheduledOp( Args.Instance, Item),
-                           FScheduledOp( Args.Value, Item) );
+                           FScheduledOp( Args.instance, Item),
+                           FScheduledOp( Args.value, Item) );
                 break;
 
             case 1:
             {
-				TManagedPtr<const FInstance> Base = LoadInstance( FCacheAddress(Args.Instance,Item) );
+				TManagedPtr<const FInstance> Base = LoadInstance( FCacheAddress(Args.instance,Item) );
 				TManagedPtr<FInstance> Result = nullptr;
 
 				if (!Base)
@@ -596,9 +596,9 @@ namespace UE::Mutable::Private
 					Result = UE::Mutable::Private::CloneOrTakeOver<FInstance>(MoveTemp(Base));
 				}
 
-                if ( Args.Value )
+                if ( Args.value )
                 {
-                    TManagedPtr<const FInstance> pComp = LoadInstance( FCacheAddress(Args.Value,Item) );
+                    TManagedPtr<const FInstance> pComp = LoadInstance( FCacheAddress(Args.value,Item) );
 
                     int32 NewComponentIndex = Result->AddComponent();
 

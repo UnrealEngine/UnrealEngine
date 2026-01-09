@@ -75,7 +75,7 @@ namespace UE::Mutable::Private
 
 			int32 FirstLOD = -1;
 
-			const int32 NumLODsInRoot = GenerationContext.NumLODs[GenerationContext.CurrentSkeletalMeshComponent];
+			const int32 NumLODsInRoot = GenerationContext.NumLODs[GenerationContext.CurrentMeshComponent];
 			for (int32 CurrentLOD = 0; CurrentLOD < NumLODsInRoot; ++CurrentLOD)
 			{
 				GenerationContext.CurrentLOD = CurrentLOD;
@@ -99,7 +99,7 @@ namespace UE::Mutable::Private
 					continue;
 				}
 
-				if (GenerationContext.CurrentLOD < GenerationContext.FirstLODAvailable[GenerationContext.CurrentSkeletalMeshComponent])
+				if (GenerationContext.CurrentLOD < GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent])
 				{
 					continue;
 				} 

@@ -900,6 +900,7 @@ namespace UE::Mutable::Private
         //-------------------------------------------------------------------------------------
         case EOpType::IN_ADDMESH:
         case EOpType::IN_ADDSTRING:
+        case EOpType::IN_ADDCOMPONENT:
         case EOpType::IN_ADDSURFACE:
         {
 			OP::InstanceAddArgs args = program.GetOpArgs<OP::InstanceAddArgs>(at);
@@ -908,14 +909,6 @@ namespace UE::Mutable::Private
             break;
         }
 
-        case EOpType::IN_ADDCOMPONENT:
-        {
-        	OP::InstanceAddComponentArgs args = program.GetOpArgs<OP::InstanceAddComponentArgs>(at);
-        	f(args.Instance );
-        	f(args.Value );
-        	break;
-        }
-        	
         case EOpType::IN_ADDLOD:
         {
 			const uint8* Data = program.GetOpArgsPointer(at);

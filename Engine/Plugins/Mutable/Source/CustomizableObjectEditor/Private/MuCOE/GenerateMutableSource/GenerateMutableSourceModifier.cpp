@@ -59,7 +59,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 	UCustomizableObjectNode* Node = CastChecked<UCustomizableObjectNode>(Pin->GetOwningNode());
 
 	FGeneratedKey Key(reinterpret_cast<void*>(&GenerateMutableSourceModifier), *Pin, *Node, GenerationContext, true);
-	Key.CurrentMeshComponent = GenerationContext.CurrentSkeletalMeshComponent;
+	Key.CurrentMeshComponent = GenerationContext.CurrentMeshComponent;
 	
 	if (const FGeneratedData* Generated = GenerationContext.Generated.Find(Key))
 	{
@@ -265,7 +265,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 		SurfNode->RequiredTags = TypedNodeExt->GetNodeRequiredTags(&GenerationContext.MacroNodesStack);
 
 		// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
-		int32 LODCount = GenerationContext.NumLODs[GenerationContext.CurrentSkeletalMeshComponent];
+		int32 LODCount = GenerationContext.NumLODs[GenerationContext.CurrentMeshComponent];
 		SurfNode->LODs.SetNum(LODCount);
 
 		for (int32 LODIndex= TypedNodeExt->FirstLOD; LODIndex<LODCount; ++LODIndex)
@@ -388,7 +388,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeRem->RemoveMeshPin()))
 		{
 			// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
-			int32 LODCount = GenerationContext.NumLODs[GenerationContext.CurrentSkeletalMeshComponent];
+			int32 LODCount = GenerationContext.NumLODs[GenerationContext.CurrentMeshComponent];
 			SurfNode->LODs.SetNum(LODCount);
 
 			SurfNode->FaceCullStrategy = TypedNodeRem->FaceCullStrategy;
@@ -441,7 +441,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 		SurfNode->RequiredTags = TypedNodeEdit->GetNodeRequiredTags(&GenerationContext.MacroNodesStack);
 
 		// Is this enough? Should we try to narrow down with potential mesh sections modified by this?
-		int32 LODCount = GenerationContext.NumLODs[GenerationContext.CurrentSkeletalMeshComponent];
+		int32 LODCount = GenerationContext.NumLODs[GenerationContext.CurrentMeshComponent];
 		SurfNode->LODs.SetNum(LODCount);
 
 		for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
@@ -686,8 +686,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 	{
 		Result->SetMessageContext(Node);
 
-		check(GenerationContext.CurrentSkeletalMeshComponent != INDEX_NONE);
-		Result->RequiredComponentId = GenerationContext.CurrentSkeletalMeshComponent;
+		int32 ComponentId = GenerationContext.ComponentNames.IndexOfByKey(GenerationContext.CurrentMeshComponent);
+		check(ComponentId>=0);
+		Result->RequiredComponentId = ComponentId;
 	}
 
 	if (bCacheNode)

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuR/ComponentId.h"
+#include "HAL/Platform.h"
 #include "MuR/Ptr.h"
 #include "MuT/NodeSkeletalMeshNew.h"
 #include "MuT/Node.h"
@@ -19,7 +19,7 @@ namespace UE::Mutable::Private
 	public:
 
 		/** Externally managed id assigned to this component. */
-		FComponentId Id = INDEX_NONE;
+		uint16 Id = 0;
 
 		Ptr<NodeMaterial> OverlayMaterial;
 

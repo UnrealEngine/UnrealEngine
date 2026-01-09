@@ -78,6 +78,19 @@ UCustomizableObjectInstance* UCustomizableObjectInstanceUsage::GetCustomizableOb
 }
 
 
+void UCustomizableObjectInstanceUsage::SetComponentIndex(int32 ComponentIndex)
+{
+	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())
+	{
+		CustomizableSkeletalComponent->ComponentIndex = ComponentIndex;
+	}
+	else
+	{
+		UsedComponentIndex = ComponentIndex;
+	}
+}
+
+
 int32 UCustomizableObjectInstanceUsage::GetComponentIndex() const
 {
 	if (UCustomizableSkeletalComponent* CustomizableSkeletalComponent = GetPrivate()->GetCustomizableSkeletalComponent())

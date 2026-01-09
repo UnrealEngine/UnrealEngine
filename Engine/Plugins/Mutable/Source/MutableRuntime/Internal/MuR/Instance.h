@@ -54,7 +54,7 @@ namespace UE::Mutable::Private
 
 	struct FInstanceComponent
 	{
-		FComponentId Id = INDEX_NONE;
+		uint16 Id;
 
 		FMaterialId OverlayMaterialId;
 
@@ -100,7 +100,7 @@ namespace UE::Mutable::Private
 
 		//! Get the Id of a component
 		//! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1
-		UE_API FComponentId GetComponentId(int32 ComponentIndex) const;
+		UE_API uint16 GetComponentId(int32 ComponentIndex) const;
 
         //! Get the number of LODs in a component
         //! \param ComponentIndex Index of the component, from 0 to GetComponentCount()-1

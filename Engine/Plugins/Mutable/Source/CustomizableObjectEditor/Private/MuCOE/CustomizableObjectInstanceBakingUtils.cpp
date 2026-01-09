@@ -579,11 +579,11 @@ bool BakeCustomizableObjectInstance(
 	TArray<UObject*> HandledSourceObjects;
 	
 	
-	for (UE::Mutable::Private::FComponentId ComponentId = 0; ComponentId < InstanceCO->GetComponentCount(); ++ComponentId)
+	for (int32 ObjectComponentIndex = 0; ObjectComponentIndex < InstanceCO->GetComponentCount(); ++ObjectComponentIndex)
 	{
 		check(DuplicatedObjects.Num() == HandledSourceObjects.Num())
 		
-		const FName ComponentName = InstanceCO->GetPrivate()->GetComponentName(ComponentId);
+		const FName ComponentName = InstanceCO->GetPrivate()->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
 		USkeletalMesh* Mesh = InInstance.GetComponentMeshSkeletalMesh(ComponentName);
 
 		if (!Mesh)
@@ -1068,15 +1068,16 @@ bool BakeCustomizableObjectInstance(
 
 			// Add Instance Info in a custom AssetUserData
 			{
-				const FCustomizableInstanceComponentData& ComponentData = InInstance.GetPrivate()->GetComponentData(ComponentId);
+				const FCustomizableInstanceComponentData* ComponentData = InInstance.GetPrivate()->GetComponentData(ComponentName);
+				check(ComponentData);
 				
 				if (InInstance.GetAnimationGameplayTags().Num() ||
-					ComponentData.AnimSlotToBP.Num())
+					ComponentData->AnimSlotToBP.Num())
 				{
 					UCustomizableObjectInstanceUserData* InstanceData = NewObject<UCustomizableObjectInstanceUserData>(SkeletalMesh, NAME_None, RF_Public | RF_Transactional);
 					InstanceData->AnimationGameplayTag = InInstance.GetAnimationGameplayTags();
 
-					for (const TTuple<FName, TSoftClassPtr<UAnimInstance>>& AnimSlot : ComponentData.AnimSlotToBP)
+					for (const TTuple<FName, TSoftClassPtr<UAnimInstance>>& AnimSlot : ComponentData->AnimSlotToBP)
 					{
 						FCustomizableObjectAnimationSlot AnimationSlot;
 						AnimationSlot.Name = AnimSlot.Key;
@@ -1091,9 +1092,9 @@ bool BakeCustomizableObjectInstance(
 
 			// Copy LODSettings from the Reference Skeletal Mesh
 			{
-				if (ModelResources->ReferenceSkeletalMeshesData.IsValidIndex(ComponentId))
+				if (ModelResources->ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
 				{
-					USkeletalMeshLODSettings* LODSettings = ModelResources->ReferenceSkeletalMeshesData[ComponentId].SkeletalMeshLODSettings;
+					USkeletalMeshLODSettings* LODSettings = ModelResources->ReferenceSkeletalMeshesData[ObjectComponentIndex].SkeletalMeshLODSettings;
 					SkeletalMesh->SetLODSettings(LODSettings);
 				}
 			}

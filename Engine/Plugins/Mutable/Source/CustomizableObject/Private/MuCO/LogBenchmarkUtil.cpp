@@ -307,9 +307,9 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 
 	// Cache the amount of triangles of this instance
 	uint32 TriangleCount = 0;	
-	for (UE::Mutable::Private::FComponentId ComponentId = 0; ComponentId < Object->GetComponentCount(); ++ComponentId)
+	for (int32 ComponentIndex = 0; ComponentIndex < Object->GetComponentCount(); ComponentIndex++)
 	{
-		const FName ComponentName = Object->GetPrivate()->GetComponentName(ComponentId);
+		const FName ComponentName = Object->GetPrivate()->GetComponentName(FCustomizableObjectComponentIndex(ComponentIndex));
 		
 		// Process the generated components (not null)
 		if (const USkeletalMesh* InstanceSkeletalMesh = Instance->GetComponentMeshSkeletalMesh(ComponentName))

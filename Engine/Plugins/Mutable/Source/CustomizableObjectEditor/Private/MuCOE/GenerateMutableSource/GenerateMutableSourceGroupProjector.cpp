@@ -299,7 +299,7 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 {
 	FGeneratedGroupProjectorsKey Key;
 	Key.Node = ProjParamNode;
-	Key.CurrentComponent = GenerationContext.CurrentSkeletalMeshComponent;
+	Key.CurrentComponent = GenerationContext.CurrentMeshComponent;
 	
 	if (FGroupProjectorTempData* Result = GenerationContext.GeneratedGroupProjectors.Find(Key))
 	{
@@ -429,7 +429,7 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 			return {};
 		}
 
-		FSkeletalMeshComponentInfo* CurrentComponentInfo = GenerationContext.GetCurrentComponentInfo();
+		FMutableComponentInfo* CurrentComponentInfo = GenerationContext.GetCurrentComponentInfo();
 		check(CurrentComponentInfo);
 		
 		PoseEnumParameterNode->Options[0].Value = 0.f;
