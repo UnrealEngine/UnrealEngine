@@ -132,4 +132,91 @@ bool FLoadingTests_Renames_ObjectMovedToAnotherPackage_OnDiskReload::RunTest(con
 	return true;
 }
 
+/**
+*/
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLoadingTests_Renames_ImportReplacedObject, TEXT("System.Engine.Loading.Renames.ImportReplacedObject"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLoadingTests_Renames_ImportReplacedObject::RunTest(const FString& Parameters)
+{
+	// Simulate Parent (Object1) <- Child (Object2) relationship 
+	auto MutateObjects =
+		[](FLoadingTestsScope& Scope)
+		{
+			Scope.Object2->HardReference = Scope.Object1;
+		};
+
+	FLoadingTestsScope LoadingTestScope(this, MutateObjects);
+
+	// Load Parent package
+	UPackage* ParentPackage = LoadPackage(nullptr, FLoadingTestsScope::PackagePath1, LOAD_None);
+
+	// Rename one of the objects so the package is now effectively missing a public export
+	UAsyncLoadingTests_Shared* Parent = FindObject<UAsyncLoadingTests_Shared>(nullptr, FLoadingTestsScope::ObjectPath1);
+	TestNotNull(TEXT("Expected to be able to load our Parent object"), Parent);
+
+	FName OriginalName = Parent->GetFName();
+	Parent->Rename(TEXT("TRASH_TestObject"), nullptr, REN_DontCreateRedirectors);
+	Parent->ClearFlags(RF_Standalone);
+	Parent->MarkAsGarbage();
+
+	// Create a new object on top of where the missing public export should be
+	UAsyncLoadingTests_Shared* ReplacementObject = NewObject<UAsyncLoadingTests_Shared>(ParentPackage, OriginalName);
+	UAsyncLoadingTests_Shared* NewParent = FindObject<UAsyncLoadingTests_Shared>(nullptr, FLoadingTestsScope::ObjectPath1);
+	TestEqual(TEXT("Expect new object named ontop of orignal object name to be the same instance"), ReplacementObject, NewParent);
+
+	// Load Child Package which imports the Parent package
+	LoadPackage(nullptr, FLoadingTestsScope::PackagePath2, LOAD_None);
+
+	UAsyncLoadingTests_Shared* Child = FindObject<UAsyncLoadingTests_Shared>(nullptr, FLoadingTestsScope::ObjectPath2);
+	TestNotNull(TEXT("Expected to be able to load our Child object"), Child);
+	TestEqual(TEXT("Expected Child package to import the new renamed Parent object, not the trashed object or a new object create from disk."), Cast<UAsyncLoadingTests_Shared>(Child->HardReference), NewParent);
+
+	ReplacementObject->ClearFlags(RF_Standalone);
+	ReplacementObject->MarkAsGarbage();
+
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLoadingTests_Renames_ImportRenamedObjectReloadsImport, TEXT("System.Engine.Loading.Renames.ImportRenamedObjectReloadsImport"), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLoadingTests_Renames_ImportRenamedObjectReloadsImport::RunTest(const FString& Parameters)
+{
+	// Simulate Parent (Object1) <- Child (Object2) relationship 
+	auto MutateObjects =
+		[](FLoadingTestsScope& Scope)
+		{
+			Scope.Object2->HardReference = Scope.Object1;
+		};
+
+	FLoadingTestsScope LoadingTestScope(this, MutateObjects);
+
+	// Load Parent package
+	UPackage* ParentPackage = LoadPackage(nullptr, FLoadingTestsScope::PackagePath1, LOAD_None);
+
+	// Rename one of the objects so the package is now effectively missing a public export
+	UAsyncLoadingTests_Shared* Parent = FindObject<UAsyncLoadingTests_Shared>(nullptr, FLoadingTestsScope::ObjectPath1);
+	TestNotNull(TEXT("Expected to be able to load our Parent object"), Parent);
+
+	FName OriginalName = Parent->GetFName();
+	Parent->Rename(TEXT("TRASH_TestObject"), nullptr, REN_DontCreateRedirectors);
+	Parent->ClearFlags(RF_Standalone);
+	Parent->MarkAsGarbage();
+
+	UAsyncLoadingTests_Shared* ReloadedParent = FindObject<UAsyncLoadingTests_Shared>(nullptr, FLoadingTestsScope::ObjectPath1);
+	TestNull(TEXT("Expected to be able Parent to no longer exist at the name FLoadingTestsScope::ObjectPath1"), ReloadedParent);
+
+	// Load Child Package which imports the Parent package
+	LoadPackage(nullptr, FLoadingTestsScope::PackagePath2, LOAD_None);
+
+	UAsyncLoadingTests_Shared* Child = FindObject<UAsyncLoadingTests_Shared>(nullptr, FLoadingTestsScope::ObjectPath2);
+	TestNotNull(TEXT("Expected to be able to load our Child object"), Child);
+
+	ReloadedParent = FindObject<UAsyncLoadingTests_Shared>(nullptr, FLoadingTestsScope::ObjectPath1);
+	TestNotNull(TEXT("Expected to be able to load our ReloadedParent object"), ReloadedParent);
+
+	TestEqual(TEXT("Expected Child package to import the renamed Parent object"), Cast<UAsyncLoadingTests_Shared>(Child->HardReference), ReloadedParent);
+	TestNotEqual(TEXT("Expected the reloaded parent to be a new instance and not the trashed parent object"), Parent, ReloadedParent);
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
