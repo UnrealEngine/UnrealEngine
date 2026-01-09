@@ -539,7 +539,7 @@ void FAssetReferenceFilterContext::AddReferencingAssetsFromPropertyHandle(const 
 		while (CurrentPropertyHandle.IsValid())
 		{
 			const FProperty* Property = CurrentPropertyHandle->GetProperty();
-			if (Property != nullptr && Property->HasAnyPropertyFlags(CPF_EditorOnly))
+			if (Property != nullptr && Property->IsEditorOnlyProperty())
 			{
 				ReferencerProperties |= EAssetReferenceFilterProperties::EditorOnly;
 				break;
@@ -6796,12 +6796,11 @@ namespace
 	class FProjectExternalContentDefault : public IProjectExternalContentInterface
 	{
 	private:
-		virtual bool IsEnabled() const override { return false; }
-		virtual bool HasExternalContent(const FString& VersePath) const override { return false; }
-		virtual bool IsExternalContentLoaded(const FString& VersePath) const override { return false; }
-		virtual TArray<FString> GetExternalContentVersePaths() const override { return {}; }
-		virtual void AddExternalContent(const FString& VersePath, FAddExternalContentComplete CompleteCallback) override { CompleteCallback.ExecuteIfBound(false, /*Plugins=*/{}); }
-		virtual void RemoveExternalContent(TConstArrayView<FString> VersePaths, FRemoveExternalContentComplete CompleteCallback) override { CompleteCallback.ExecuteIfBound(false); }
+		bool IsEnabled() const override { return false; }
+		void AddExternalContent(const UE::Core::FVersePath& VersePath, TSharedPtr<IPlugin> ReferencingPlugin = {}, FAddExternalContentComplete CompleteCallback = {}) override
+		{
+			CompleteCallback.ExecuteIfBound(false, /*Plugins=*/{});
+		}
 	};
 
 	FProjectExternalContentDefault ProjectExternalContentDefault;
