@@ -822,16 +822,22 @@ void ACompositeActor::DestroySceneCaptures(const UCompositeLayerBase* InLayer)
 
 bool ACompositeActor::IsRendering() const
 {
-	bool bIsRendering = IsEnabled() && IsActive();
+	// Hidden in game
+	const UWorld* World = GetWorld();
+	if (IsValid(World) && World->IsGameWorld() && IsHidden())
+	{
+		return false;
+	}
 
+	// Hidden in editor
 #if WITH_EDITOR
 	if (IsTemporarilyHiddenInEditor())
 	{
-		bIsRendering = false;
+		return false;
 	}
 #endif
 
-	return bIsRendering;
+	return IsEnabled() && IsActive();
 }
 
 void ACompositeActor::PostJoinConcertSession()
