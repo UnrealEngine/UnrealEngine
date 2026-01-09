@@ -163,7 +163,7 @@ namespace UE::Net::Connection::Private
 
 		FValidateLevelVisibilityResult Result;
 
-		auto FindStreamingLevel = [World, &LevelVisibility, &Result](FName InPackageName)
+		auto FindStreamingLevel = [World, &Result](FName InPackageName)
 		{
 			FString PackageNameStr = InPackageName.ToString();
 			Result.Package = FindPackage(nullptr, *PackageNameStr);
@@ -182,15 +182,15 @@ namespace UE::Net::Connection::Private
 			if (!Result.bLevelExists)
 			{
 				Result.bLevelExists = FLevelUtils::IsValidStreamingLevel(World, *PackageNameStr);
-
-				if (!Result.bLevelExists)
-				{
-					Result.bLevelExists = (!FPackageName::IsMemoryPackage(PackageNameStr) && FPackageName::DoesPackageExist(LevelVisibility.FileName.ToString()));
-				}
 			}
 		};
 
 		FindStreamingLevel(LevelVisibility.PackageName);
+
+		if (!Result.bLevelExists)
+		{
+			Result.bLevelExists = (!FPackageName::IsMemoryPackage(LevelVisibility.PackageName.ToString()) && FPackageName::DoesPackageExist(LevelVisibility.FileName.ToString()));
+		}
 
 		// If the level is not found, try resolving it using the optional LevelVisibility.CookPackageName.
 		// This is useful when the in-memory PackageName differs from the cooked package name.
@@ -199,7 +199,6 @@ namespace UE::Net::Connection::Private
 		{
 			FindStreamingLevel(LevelVisibility.CookPackageName);
 		}
-
 
 		return Result;
 	}

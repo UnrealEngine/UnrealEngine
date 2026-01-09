@@ -43,12 +43,14 @@ bool FUpdateLevelVisibilityLevelInfo::NetSerialize(FArchive& Ar, UPackageMap* Pa
 	bool bArePackageAndFileTheSame = !!((PlayerControllerCVars::LevelVisibilityDontSerializeFileName) || (FileName == PackageName) || (FileName == NAME_None));
 	bool bLocalIsVisible = !!bIsVisible;
 	bool bLocalTryMakeVisible = !!bTryMakeVisible;
-	bool bArePackageAndCookPackageTheSame = (CookPackageName == PackageName) || (CookPackageName.IsNone());
+	bool bArePackageAndCookPackageTheSame = (CookPackageName == PackageName);
+	bool bIsCookPackageNameNone = CookPackageName.IsNone();
 
 	Ar.SerializeBits(&bArePackageAndFileTheSame, 1);
 	Ar.SerializeBits(&bLocalIsVisible, 1);
 	Ar.SerializeBits(&bLocalTryMakeVisible, 1);
 	Ar.SerializeBits(&bArePackageAndCookPackageTheSame, 1);
+	Ar.SerializeBits(&bIsCookPackageNameNone, 1);
 	Ar << PackageName;
 
 	if (!bArePackageAndFileTheSame)
@@ -60,13 +62,20 @@ bool FUpdateLevelVisibilityLevelInfo::NetSerialize(FArchive& Ar, UPackageMap* Pa
 		FileName = PackageName;
 	}
 
-	if (!bArePackageAndCookPackageTheSame)
+	if (!bIsCookPackageNameNone)
 	{
-		Ar << CookPackageName;
+		if (!bArePackageAndCookPackageTheSame)
+		{
+			Ar << CookPackageName;
+		}
+		else if (Ar.IsLoading())
+		{
+			CookPackageName = PackageName;
+		}
 	}
 	else if (Ar.IsLoading())
 	{
-		CookPackageName = PackageName;
+		CookPackageName = NAME_None;
 	}
 
 	VisibilityRequestId.NetSerialize(Ar, PackageMap, bOutSuccess);
