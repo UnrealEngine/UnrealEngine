@@ -611,8 +611,8 @@ namespace BuildPatchServices
 
 			if (Configuration.OutputPatchDescriptorPath.Len())
 			{
-				TSet<FString> SharedTags = TagsA.Intersect(TagsB);
-				ExportPatchDescriptorFiles(SharedTags, ManifestA, ManifestB);
+				// We want to use all NEW tags so that we catch new bundles, not just changed bundles.
+				ExportPatchDescriptorFiles(TagsB, ManifestA, ManifestB);
 
 				if (Configuration.bOnlyPatchDescriptors)
 				{
