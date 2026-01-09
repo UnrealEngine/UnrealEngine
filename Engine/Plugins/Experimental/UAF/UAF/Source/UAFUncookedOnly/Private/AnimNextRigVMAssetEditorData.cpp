@@ -2727,10 +2727,6 @@ URigVMLibraryNode* UAnimNextRigVMAssetEditorData::AddFunction(FName InFunctionNa
 {
 	URigVMController* Controller = RigVMClient.GetOrCreateController(GetLocalFunctionLibrary());
 	URigVMLibraryNode* Node = Controller->AddFunctionToLibrary(InFunctionName, bInMutable, FVector2D::ZeroVector, bInSetupUndoRedo, false);
-	if (Node)
-	{
-		MarkFunctionPublic(Node->GetFName());
-	}
 	
 	if (bPrintPythonCommand)
 	{
