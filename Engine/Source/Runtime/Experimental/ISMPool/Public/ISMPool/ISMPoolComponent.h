@@ -113,6 +113,7 @@ struct FISMPoolComponentDescription
 		AffectDynamicIndirectLighting = 1 << 9,
 		AffectFarShadow = 1 << 10,
 		DistanceCullPrimitive = 1 << 11,
+		UsesCustomDepthStencil = 1 << 12,
 	};
 
 	uint32 Flags = WorldPositionOffsetWritesVelocity|EvaluateWorldPositionOffset|AffectShadow;
@@ -121,6 +122,7 @@ struct FISMPoolComponentDescription
 	int32 StartCullDistance = 0;
 	int32 EndCullDistance = 0;
 	int32 MinLod = 0;
+	int32 CustomDepthStencilValue = 0;
 	uint32 GroupHash = 0;	// Optional, allows identical SMs to be separated into different groups for finer grained culling
 	float LodScale = 1.f;
 	TArray<FName> Tags;
@@ -134,6 +136,7 @@ struct FISMPoolComponentDescription
 			StartCullDistance == Other.StartCullDistance &&
 			EndCullDistance == Other.EndCullDistance &&
 			MinLod == Other.MinLod &&
+			CustomDepthStencilValue == Other.CustomDepthStencilValue &&
 			LodScale == Other.LodScale &&
 			Tags == Other.Tags &&
 			GroupHash == Other.GroupHash &&
@@ -148,6 +151,7 @@ inline uint32 GetTypeHash(const FISMPoolComponentDescription& Desc)
 	Hash = HashCombineFast(Hash, GetTypeHash(Desc.StartCullDistance));
 	Hash = HashCombineFast(Hash, GetTypeHash(Desc.EndCullDistance));
 	Hash = HashCombineFast(Hash, GetTypeHash(Desc.MinLod));
+	Hash = HashCombineFast(Hash, GetTypeHash(Desc.CustomDepthStencilValue));
 	Hash = HashCombineFast(Hash, GetTypeHash(Desc.LodScale));
 	Hash = HashCombineFast(Hash, GetTypeHash(Desc.GroupHash));
 	Hash = HashCombineFast(Hash, GetArrayHash(Desc.Tags.GetData(), Desc.Tags.Num()));

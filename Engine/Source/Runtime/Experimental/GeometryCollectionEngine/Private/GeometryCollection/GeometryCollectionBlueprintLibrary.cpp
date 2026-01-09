@@ -11,36 +11,25 @@
 #endif
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GeometryCollectionBlueprintLibrary)
 
+static IGeometryCollectionCustomDataInterface* GetCustomRenderer(UGeometryCollectionComponent* GeometryCollectionComponent)
+{
+	return GeometryCollectionComponent ? Cast<IGeometryCollectionCustomDataInterface>(GeometryCollectionComponent->GetCustomRenderer()) : nullptr;
+}
+
 void UGeometryCollectionBlueprintLibrary::SetCustomInstanceDataByIndex(UGeometryCollectionComponent* GeometryCollectionComponent, int32 CustomDataIndex, float CustomDataValue)
 {
-	if (GeometryCollectionComponent == nullptr)
+	if (IGeometryCollectionCustomDataInterface* CustomRenderer = GetCustomRenderer(GeometryCollectionComponent))
 	{
-		return;
+		CustomRenderer->SetCustomInstanceData(CustomDataIndex, CustomDataValue);
 	}
-
-	IGeometryCollectionCustomDataInterface* CustomRenderer = Cast<IGeometryCollectionCustomDataInterface>(GeometryCollectionComponent->GetCustomRenderer());
-	if (CustomRenderer == nullptr)
-	{
-		return;
-	}
-
-	CustomRenderer->SetCustomInstanceData(CustomDataIndex, CustomDataValue);
 }
 
 void UGeometryCollectionBlueprintLibrary::SetCustomInstanceDataByName(UGeometryCollectionComponent* GeometryCollectionComponent, FName CustomDataName, float CustomDataValue)
 {
-	if (GeometryCollectionComponent == nullptr)
+	if (IGeometryCollectionCustomDataInterface* CustomRenderer = GetCustomRenderer(GeometryCollectionComponent))
 	{
-		return;
+		CustomRenderer->SetCustomInstanceData(CustomDataName, CustomDataValue);
 	}
-
-	IGeometryCollectionCustomDataInterface* CustomRenderer = Cast<IGeometryCollectionCustomDataInterface>(GeometryCollectionComponent->GetCustomRenderer());
-	if (CustomRenderer == nullptr)
-	{
-		return;
-	}
-
-	CustomRenderer->SetCustomInstanceData(CustomDataName, CustomDataValue);
 }
 
 void UGeometryCollectionBlueprintLibrary::SetISMPoolCustomInstanceData(UGeometryCollectionComponent* GeometryCollectionComponent, int32 CustomDataIndex, float CustomDataValue)
@@ -48,6 +37,13 @@ void UGeometryCollectionBlueprintLibrary::SetISMPoolCustomInstanceData(UGeometry
 	SetCustomInstanceDataByIndex(GeometryCollectionComponent, CustomDataIndex, CustomDataValue);
 }
 
+void UGeometryCollectionBlueprintLibrary::SetCustomDepthStencil(UGeometryCollectionComponent* GeometryCollectionComponent, bool bEnable, int32 CustomStencilValue)
+{
+	if (IGeometryCollectionCustomDataInterface* CustomRenderer = GetCustomRenderer(GeometryCollectionComponent))
+	{
+		CustomRenderer->SetRenderCustomDepthStencil(GeometryCollectionComponent, bEnable, CustomStencilValue);
+	}
+}
 
 bool UGeometryCollectionBlueprintLibrary::AddGeometryCollectionsToBlueprint(UBlueprint* Blueprint, const TArray<UObject*>& Collections)
 {

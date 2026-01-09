@@ -35,6 +35,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ChaosPhysics")
 	static UE_API void SetCustomInstanceDataByName(UGeometryCollectionComponent* GeometryCollectionComponent, FName CustomDataName, float CustomDataValue);
 
+	/** 
+	 * Specify custom depth and a value to write during the custom depth pass for all instances associated with a geometry collection. 
+	 * This assumes that the geometry collection is using a custom renderer that supports IGeometryCollectionCustomDataInterface.
+	 * @param GeometryCollectionComponent	The Geometry Collection Component that we want to set custom depth data on.
+	 * @param bEnable	Enable or disable custom depth writing.
+	 * @param CustomStencilValue	The value which will be written to the stencil buffer during the custom depth pass if bEnable is true.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "ChaosPhysics")
+	static UE_API void SetCustomDepthStencil(UGeometryCollectionComponent* GeometryCollectionComponent, bool bEnable, int32 CustomStencilValue);
+
 	UE_DEPRECATED(5.5, "Use SetCustomInstanceDataByIndex() instead")
 	UFUNCTION(BlueprintCallable, Category = "ChaosPhysics", meta = (DeprecatedFunction, DeprecationMessage = "Use SetCustomInstanceDataByIndex() instead"))
 	static UE_API void SetISMPoolCustomInstanceData(UGeometryCollectionComponent* GeometryCollectionComponent, int32 CustomDataIndex, float CustomDataValue);
