@@ -1,25 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AssetWizard.h"
+#include "UAF/Wizard/AssetWizard.h"
 
 #include "AssetToolsModule.h"
-#include "ContentBrowserModule.h"
+#include "Component/AnimNextComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "ContentBrowserModule.h"
 #include "EditorModeManager.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
 #include "Engine/SkeletalMesh.h"
+#include "Factories/BlueprintFactory.h"
 #include "Framework/Application/SlateApplication.h"
+#include "IContentBrowserSingleton.h"
 #include "IWorkspaceEditor.h"
 #include "IWorkspaceEditorModule.h"
-#include "TemplateDataAsset.h"
-#include "Component/AnimNextComponent.h"
-#include "Factories/BlueprintFactory.h"
-#include "Module/AnimNextModule.h"
-#include "Serialization/ArchiveReplaceObjectRef.h"
-#include "Wizard/STemplatePicker.h"
-#include "WorkspaceEditor/Private/Workspace.h"
-#include "Engine/SimpleConstructionScript.h"
-#include "Engine/SCS_Node.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Module/AnimNextModule.h"
+#include "ObjectTools.h"
+#include "PackageTools.h"
+#include "Serialization/ArchiveReplaceObjectRef.h"
+#include "TemplateConfig.h"
+#include "TemplateDataAsset.h"
+#include "UAF/Wizard/STemplatePicker.h"
+#include "UObject/SavePackage.h"
 #include "Workspace/AnimNextWorkspaceEditorMode.h"
 #include "Workspace/AnimNextWorkspaceFactory.h"
 #include "ObjectTools.h"
@@ -27,7 +31,7 @@
 #include "IContentBrowserSingleton.h"
 #include "UObject/SavePackage.h"
 
-#define LOCTEXT_NAMESPACE "UE::UAF::Editor::Wizard"
+#define LOCTEXT_NAMESPACE "UE::UAF::Editor::FAssetWizard"
 
 namespace UE::UAF::Editor
 {
@@ -110,7 +114,6 @@ namespace UE::UAF::Editor
 				if (TemplateConfig->BlueprintMode == ETemplateBlueprintMode::CreateNewBlueprint)
 				{
 					TObjectPtr<UBlueprintFactory> BlueprintFactory = NewObject<UBlueprintFactory>();
-					BlueprintFactory->AddToRoot();
 
 					BlueprintFactory->ParentClass = TemplateConfig->BlueprintClass.Get()
 						? TemplateConfig->BlueprintClass.Get()
@@ -202,7 +205,7 @@ namespace UE::UAF::Editor
 
 		// 4. Open up one of the newly created assets as determined by the template.
 		{
-			SlowTask.EnterProgressFrame(1.0f, LOCTEXT("Finalising", "Finalising"));
+			SlowTask.EnterProgressFrame(1.0f, LOCTEXT("Finalizing", "Finalizing"));
 
 			if (Template->AssetToOpen)
 			{

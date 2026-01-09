@@ -84,7 +84,6 @@
 #include "Variables/Outliner/VariablesOutlinerCommands.h"
 #include "WidgetDrawerConfig.h"
 #include "Widgets/Docking/SDockTab.h"
-#include "Wizard/AssetWizard.h"
 #include "Interfaces/IPluginManager.h"
 #include "AssetToolsModule.h"
 #include "UAF/Debug/VariableWatchTabSummoner.h"
@@ -92,6 +91,7 @@
 #include "Styling/SlateIconFinder.h"
 #include "UAF/AbstractSkeleton/Sets/Commands.h"
 #include "Variables/UAFAssetDataPropertyCustomization.h"
+#include "UAF/Wizard/AssetWizard.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
 
