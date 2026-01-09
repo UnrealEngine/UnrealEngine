@@ -126,10 +126,6 @@ const FString FAutomatedPerfTestLaunchExtensionInstance::GetTestInternalName() c
 void FAutomatedPerfTestLaunchExtensionInstance::CustomizeTree(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData)
 {
 	using namespace ProjectLauncher;
-	const auto IsVisible = [this]()
-	{
-		return IsTestActive() || GetConfigBool(EConfig::PerProfile, TEXT("Enabled") );
-	};
 
 	const auto GetDisplayName = [](EAutomatedPerfTestType Type)
 	{
@@ -170,25 +166,21 @@ void FAutomatedPerfTestLaunchExtensionInstance::CustomizeTree(ProjectLauncher::F
 		{
 			.GetValue = [this]() { return GetConfigBool(ConfigTypeCommon, EnableCSVProfilerConfig, true); },
 			.SetValue = [this](bool bEnable) { return SetConfigBool(ConfigTypeCommon, EnableCSVProfilerConfig, bEnable); },
-			.IsVisible = IsVisible,
 		})
 		.AddBoolean(LOCTEXT("WindowedLabel","Windowed"),
 		{
 			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, WindowedConfig);},
 			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, WindowedConfig, bVal ); },
-			.IsVisible = IsVisible,
 		})
 		.AddInteger(LOCTEXT("IterationsLabel", "Iterations"), 
 		{
 			.GetValue = [this]() { return GetConfigInteger(ConfigTypeCommon, IterationsConfig, DefaultIterationCount); },
 			.SetValue = [this](int32 Value) { SetConfigInteger(ConfigTypeCommon, IterationsConfig, Value); },
-			.IsVisible = IsVisible,
 		})
 		.AddWidget(LOCTEXT("TestTypeLabel", "Test Type"),
 		{
 			.IsDefault = [this]() { return GetTestType() == DefaultTestType; },
 			.SetToDefault = [this]() { SetTestType(DefaultTestType); },
-			.IsVisible = IsVisible
 		},
 		SNew(SCustomLaunchCombo<EAutomatedPerfTestType>)
 		.OnSelectionChanged(this, &FAutomatedPerfTestLaunchExtensionInstance::OnTestTypeSelectionChanged)

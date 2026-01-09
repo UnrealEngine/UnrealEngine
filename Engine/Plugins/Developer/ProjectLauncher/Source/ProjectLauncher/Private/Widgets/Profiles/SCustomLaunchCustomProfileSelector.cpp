@@ -331,7 +331,7 @@ const FSlateBrush* SCustomLaunchCustomProfileSelector::GetProfileImage(ILauncher
 	}
 	else
 	{
-		TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos = Model->GetPlatformInfos(Profile);
+		TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos = Model->GetPlatformInfosForAllCommands(Profile);
 		return FProjectLauncherStyle::GetProfileBrushForPlatforms(PlatformInfos, EPlatformIconSize::Large);
 	}
 }
@@ -535,6 +535,8 @@ void SCustomLaunchCustomProfileSelector::OnDeviceRemoved( const FString DeviceID
 
 void SCustomLaunchCustomProfileSelector::SetSelectedDevices( const TArray<FString> DeviceIDs, ILauncherProfilePtr Profile)
 {
+	check(Model->IsBasicLaunchProfile(Profile));
+
 	if (ensure(Profile->GetDeployedDeviceGroup() != nullptr))
 	{
 		Profile->GetDeployedDeviceGroup()->RemoveAllDevices();
@@ -542,7 +544,7 @@ void SCustomLaunchCustomProfileSelector::SetSelectedDevices( const TArray<FStrin
 		{
 			Profile->GetDeployedDeviceGroup()->AddDevice(DeviceID);
 		}
-		Model->UpdatedCookedPlatformsFromDeployDeviceProxy(Profile.ToSharedRef());
+		Model->UpdatedCookedPlatformsFromDeployDeviceProxy(Profile.ToSharedRef(), Profile->GetFirstBuildCookRun().ToSharedRef());
 
 		OnProfileModified.ExecuteIfBound(Profile);
 	}

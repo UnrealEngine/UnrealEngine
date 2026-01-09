@@ -14,21 +14,47 @@
 
 
 FDeprecatedPropertiesLaunchExtensionInstance::FDeprecatedPropertiesLaunchExtensionInstance( FArgs& InArgs ) 
-	: ProjectLauncher::FLaunchExtensionInstance(InArgs)
+	: ProjectLauncher::FBuildCookRunLaunchExtensionInstance(InArgs)
 	, Owner(StaticCastSharedRef<FDeprecatedPropertiesLaunchExtension>(InArgs.Extension))
 {
 }
 
 
-void FDeprecatedPropertiesLaunchExtensionInstance::CustomizeTree( ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData )
+TSharedRef<ProjectLauncher::FBuildCookRunExtension> FDeprecatedPropertiesLaunchExtensionInstance::CreateBuildCookRunExtension( const ProjectLauncher::FBuildCookRunExtension::FArgs& InArgs )
 {
-	AddDefaultHeading(ProfileTreeData)
+	return MakeShared<FBuildCookRunInstance>(InArgs);
+}
+
+bool FDeprecatedPropertiesLaunchExtensionInstance::IsBuildCookRunExtensionEnabledByDefault( const ILauncherProfileBuildCookRunRef& InBuildCookRun ) const
+{
+	return Owner->HasDeprecatedProperties(InBuildCookRun, GetModel());
+}
+
+bool FDeprecatedPropertiesLaunchExtensionInstance::CanToggleBuildCookRunExtension( const ILauncherProfileBuildCookRunRef& InBuildCookRun, bool bWantToEnable ) const
+{
+	if (!bWantToEnable && Owner->HasDeprecatedProperties(InBuildCookRun, GetModel()))
+	{
+		return false;
+	}
+	return true;
+}
+
+
+FDeprecatedPropertiesLaunchExtensionInstance::FBuildCookRunInstance::FBuildCookRunInstance( const FArgs& InArgs )
+	: ProjectLauncher::FBuildCookRunExtension( InArgs )
+	, Owner(StaticCastSharedRef<FDeprecatedPropertiesLaunchExtension>(InArgs.Extension))
+{
+}
+
+void FDeprecatedPropertiesLaunchExtensionInstance::FBuildCookRunInstance::CustomizeTree( ProjectLauncher::FLaunchProfileTreeNode& ProfileTreeNode )
+{
+	AddDefaultHeading(ProfileTreeNode)
 		.AddWidget( FText::GetEmpty(),
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("ToolPanel.LightGroupBorder"))
 			.BorderBackgroundColor_Lambda( [this]()
 			{
-				return Owner->HasDeprecatedProperties(GetProfile(), GetDefaultProfile())
+				return Owner->HasDeprecatedProperties(GetBuildCookRun(), GetModel())
 					? FAppStyle::Get().GetSlateColor("Colors.Warning")
 					: FAppStyle::Get().GetSlateColor("Colors.AccentGreen");
 			})
@@ -37,7 +63,7 @@ void FDeprecatedPropertiesLaunchExtensionInstance::CustomizeTree( ProjectLaunche
 				.ColorAndOpacity(FLinearColor::White)
 				.Text_Lambda( [this]() 
 				{ 
-					return Owner->HasDeprecatedProperties(GetProfile(), GetDefaultProfile()) 
+					return Owner->HasDeprecatedProperties(GetBuildCookRun(), GetModel())
 						? LOCTEXT("DeprecatedItemsBanner", "These properties may be removed in future engine releases.") 
 						: LOCTEXT("NoDeprecatedItemsBanner", "These properties may be removed in future engine releases. You are not using any at the moment.");
 				})
@@ -47,85 +73,79 @@ void FDeprecatedPropertiesLaunchExtensionInstance::CustomizeTree( ProjectLaunche
 		// ... http chunks ...
 		.AddBoolean( LOCTEXT("CreateHttpChunksLabel", "Create Http Chunk Install Data"),
 			{
-				.GetValue = [this]()				{ return GetProfile()->IsGenerateHttpChunkData(); },
-				.SetValue = [this](bool bValue)		{ GetProfile()->SetGenerateHttpChunkData(bValue); },
-				.GetDefaultValue = [this]()			{ return GetDefaultProfile()->IsGenerateHttpChunkData(); },
+				.GetValue = [this]()				{ return GetBuildCookRun()->IsGenerateHttpChunkData(); },
+				.SetValue = [this](bool bValue)		{ GetBuildCookRun()->SetGenerateHttpChunkData(bValue); },
+				.GetDefaultValue = [this]()			{ return GetDefaultBuildCookRun()->IsGenerateHttpChunkData(); },
 			}
 		)
 		.AddDirectoryString( LOCTEXT("HttpChunkDirLabel", "Http Chunk Install Data Path"),
 			{
-				.GetValue = [this]()				{ return GetProfile()->GetHttpChunkDataDirectory(); },
-				.SetValue = [this](FString Value)	{ GetProfile()->SetHttpChunkDataDirectory(Value); },
-				.GetDefaultValue = [this]()			{ return GetDefaultProfile()->GetHttpChunkDataDirectory(); },
-				.IsEnabled = [this]()				{ return GetProfile()->IsGenerateHttpChunkData(); },
+				.GetValue = [this]()				{ return GetBuildCookRun()->GetHttpChunkDataDirectory(); },
+				.SetValue = [this](FString Value)	{ GetBuildCookRun()->SetHttpChunkDataDirectory(Value); },
+				.GetDefaultValue = [this]()			{ return GetDefaultBuildCookRun()->GetHttpChunkDataDirectory(); },
+				.IsEnabled = [this]()				{ return GetBuildCookRun()->IsGenerateHttpChunkData(); },
 			}
 		)
 		.AddString( LOCTEXT("HttpChunkReleaseName", "Http Chunk Install Release Name"),
 			{
-				.GetValue = [this]()				{ return GetProfile()->GetHttpChunkDataReleaseName(); },
-				.SetValue = [this](FString Value)	{ GetProfile()->SetHttpChunkDataReleaseName(Value); },
-				.GetDefaultValue = [this]()			{ return GetDefaultProfile()->GetHttpChunkDataReleaseName(); },
-				.IsEnabled = [this]()				{ return GetProfile()->IsGenerateHttpChunkData(); },
+				.GetValue = [this]()				{ return GetBuildCookRun()->GetHttpChunkDataReleaseName(); },
+				.SetValue = [this](FString Value)	{ GetBuildCookRun()->SetHttpChunkDataReleaseName(Value); },
+				.GetDefaultValue = [this]()			{ return GetDefaultBuildCookRun()->GetHttpChunkDataReleaseName(); },
+				.IsEnabled = [this]()				{ return GetBuildCookRun()->IsGenerateHttpChunkData(); },
 			}
 		)
 
 		// ... misc items ...
 		.AddBoolean( LOCTEXT("SkipEditorContentLabel", "Don't include editor content in the build"),
 			{
-				.GetValue = [this]()				{ return GetProfile()->GetSkipCookingEditorContent(); },
-				.SetValue = [this](bool bValue)		{ GetProfile()->SetSkipCookingEditorContent(bValue); },
-				.GetDefaultValue = [this]()			{ return GetDefaultProfile()->GetSkipCookingEditorContent(); },
+				.GetValue = [this]()				{ return GetBuildCookRun()->GetSkipCookingEditorContent(); },
+				.SetValue = [this](bool bValue)		{ GetBuildCookRun()->SetSkipCookingEditorContent(bValue); },
+				.GetDefaultValue = [this]()			{ return GetDefaultBuildCookRun()->GetSkipCookingEditorContent(); },
 			}
 		)
 		.AddWidget( LOCTEXT("CookerConfigLabel", "Cooker build configuration"), 
 			{
-				.IsDefault = [this]()				{ return GetProfile()->GetCookConfiguration() == GetDefaultProfile()->GetCookConfiguration(); },
-				.SetToDefault = [this]()			{ return GetProfile()->SetCookConfiguration( GetDefaultProfile()->GetCookConfiguration() ); },
+				.IsDefault = [this]()				{ return GetBuildCookRun()->GetCookConfiguration() == GetDefaultBuildCookRun()->GetCookConfiguration(); },
+				.SetToDefault = [this]()			{ return GetBuildCookRun()->SetCookConfiguration( GetDefaultBuildCookRun()->GetCookConfiguration() ); },
 			},
 			SNew(SCustomLaunchLexToStringCombo<EBuildConfiguration>)
-			.OnSelectionChanged_Lambda( [this](EBuildConfiguration Value) { GetProfile()->SetCookConfiguration(Value); } )
-			.SelectedItem_Lambda( [this]() { return GetProfile()->GetCookConfiguration(); } )
+			.OnSelectionChanged_Lambda( [this](EBuildConfiguration Value) { GetBuildCookRun()->SetCookConfiguration(Value); } )
+			.SelectedItem_Lambda( [this]() { return GetBuildCookRun()->GetCookConfiguration(); } )
 			.Items(TArray<EBuildConfiguration>{ EBuildConfiguration::Debug, EBuildConfiguration::DebugGame, EBuildConfiguration::Development, EBuildConfiguration::Test, EBuildConfiguration::Shipping })
 		)
 		.AddDirectoryString( LOCTEXT("PackageDirLabel", "Staging Directory Override"),
 			{
-				.GetValue = [this]()				{ return GetProfile()->GetPackageDirectory(); },
-				.SetValue = [this](FString Value)	{ GetProfile()->SetPackageDirectory(Value); },
-				.GetDefaultValue = [this]()			{ return GetDefaultProfile()->GetPackageDirectory(); },
+				.GetValue = [this]()				{ return GetBuildCookRun()->GetPackageDirectory(); },
+				.SetValue = [this](FString Value)	{ GetBuildCookRun()->SetPackageDirectory(Value); },
+				.GetDefaultValue = [this]()			{ return GetDefaultBuildCookRun()->GetPackageDirectory(); },
 			}
 		)
 		.AddBoolean( LOCTEXT("IoStoreLabel", "Use container files for optimized loading (I/O Store)"),
 			{
-				.GetValue = [this]()				{ return GetProfile()->IsUsingIoStore(); },
-				.SetValue = [this](bool bValue)		{ GetProfile()->SetUseIoStore(bValue); },
-				.GetDefaultValue = [this]()			{ return GetDefaultProfile()->IsUsingIoStore(); },
+				.GetValue = [this]()				{ return GetBuildCookRun()->IsUsingIoStore(); },
+				.SetValue = [this](bool bValue)		{ GetBuildCookRun()->SetUseIoStore(bValue); },
+				.GetDefaultValue = [this]()			{ return GetDefaultBuildCookRun()->IsUsingIoStore(); },
 			}
 		)
 		.AddFileString( LOCTEXT("IoStoreRefContainerLabel", "Optional I/O Store Reference Chunk Database"),
 			{
-				.GetValue = [this]()				{ return GetProfile()->GetReferenceContainerGlobalFileName(); },
-				.SetValue = [this](FString Value)	{ GetProfile()->SetReferenceContainerGlobalFileName(Value); },
-				.GetDefaultValue = [this]()			{ return GetDefaultProfile()->GetReferenceContainerGlobalFileName(); },
-				.IsEnabled = [this]()				{ return GetProfile()->IsUsingIoStore(); },
+				.GetValue = [this]()				{ return GetBuildCookRun()->GetReferenceContainerGlobalFileName(); },
+				.SetValue = [this](FString Value)	{ GetBuildCookRun()->SetReferenceContainerGlobalFileName(Value); },
+				.GetDefaultValue = [this]()			{ return GetDefaultBuildCookRun()->GetReferenceContainerGlobalFileName(); },
+				.IsEnabled = [this]()				{ return GetBuildCookRun()->IsUsingIoStore(); },
 			},
 			TEXT("global.utoc files|global.utoc")
 		)
 		.AddFileString( LOCTEXT("IoStoreRefCryptoKeys", "Optional I/O Store Reference Chunk Crypto Key"),
 			{
-				.GetValue = [this]()				{ return GetProfile()->GetReferenceContainerCryptoKeysFileName(); },
-				.SetValue = [this](FString Value)	{ GetProfile()->SetReferenceContainerCryptoKeysFileName(Value); },
-				.GetDefaultValue = [this]()			{ return GetDefaultProfile()->GetReferenceContainerCryptoKeysFileName(); },
-				.IsEnabled = [this]()				{ return GetProfile()->IsUsingIoStore(); },
+				.GetValue = [this]()				{ return GetBuildCookRun()->GetReferenceContainerCryptoKeysFileName(); },
+				.SetValue = [this](FString Value)	{ GetBuildCookRun()->SetReferenceContainerCryptoKeysFileName(Value); },
+				.GetDefaultValue = [this]()			{ return GetDefaultBuildCookRun()->GetReferenceContainerCryptoKeysFileName(); },
+				.IsEnabled = [this]()				{ return GetBuildCookRun()->IsUsingIoStore(); },
 			},
 			TEXT("crypto.json files|crypto.json")
 		)
 	;
-}
-
-bool FDeprecatedPropertiesLaunchExtensionInstance::CanBeRemoved() const
-{
-	// cannot remove the extension while there are deprecated properties set
-	return !Owner->HasDeprecatedProperties(GetProfile(), GetDefaultProfile());
 }
 
 void FDeprecatedPropertiesLaunchExtension::MakeCustomExtensionSubmenu(FMenuBuilder& MenuBuilder, ILauncherProfileRef InProfile, TSharedRef<ProjectLauncher::FModel> InModel)
@@ -170,20 +190,33 @@ FText FDeprecatedPropertiesLaunchExtension::GetDisplayName() const
 
 bool FDeprecatedPropertiesLaunchExtension::IsCreatedByDefault( ILauncherProfileRef InProfile, TSharedRef<ProjectLauncher::FModel> InModel ) const
 {
-	ILauncherProfileRef DefaultProfile = InModel->GetDefaultCustomLaunchProfile();
-	return HasDeprecatedProperties(InProfile, DefaultProfile);
+	return HasDeprecatedProperties(InProfile, InModel);
 }
 
-bool FDeprecatedPropertiesLaunchExtension::HasDeprecatedProperties(ILauncherProfileRef InProfile, ILauncherProfileRef InDefaultProfile) const
+bool FDeprecatedPropertiesLaunchExtension::HasDeprecatedProperties(const ILauncherProfileBuildCookRunRef& InBuildCookRun, TSharedRef<ProjectLauncher::FModel> InModel) const
 {
-	return	InProfile->GetSkipCookingEditorContent()				!=	InDefaultProfile->GetSkipCookingEditorContent() ||
-			InProfile->GetCookConfiguration()						!=	InDefaultProfile->GetCookConfiguration() ||
-			InProfile->GetPackageDirectory()						!=	InDefaultProfile->GetPackageDirectory() ||
-			InProfile->IsUsingIoStore()								!=	InDefaultProfile->IsUsingIoStore() ||
-			InProfile->GetReferenceContainerGlobalFileName()		!=	InDefaultProfile->GetReferenceContainerGlobalFileName() ||
-			InProfile->GetReferenceContainerCryptoKeysFileName()	!=	InDefaultProfile->GetReferenceContainerCryptoKeysFileName()
-		;
+	const ILauncherProfileBuildCookRunRef& DefaultBuildCookRun = InModel->GetCustomDefaultBuildCookRun();
 
+	return	InBuildCookRun->GetSkipCookingEditorContent()				!=	DefaultBuildCookRun->GetSkipCookingEditorContent() ||
+			InBuildCookRun->GetCookConfiguration()						!=	DefaultBuildCookRun->GetCookConfiguration() ||
+			InBuildCookRun->GetPackageDirectory()						!=	DefaultBuildCookRun->GetPackageDirectory() ||
+			InBuildCookRun->IsUsingIoStore()							!=	DefaultBuildCookRun->IsUsingIoStore() ||
+			InBuildCookRun->GetReferenceContainerGlobalFileName()		!=	DefaultBuildCookRun->GetReferenceContainerGlobalFileName() ||
+			InBuildCookRun->GetReferenceContainerCryptoKeysFileName()	!=	DefaultBuildCookRun->GetReferenceContainerCryptoKeysFileName()
+		;
+}
+
+bool FDeprecatedPropertiesLaunchExtension::HasDeprecatedProperties(ILauncherProfileRef InProfile, TSharedRef<ProjectLauncher::FModel> InModel) const
+{
+	for (const ILauncherProfileBuildCookRunRef& BuildCookRun : InProfile->GetBuildCookRunCommands())
+	{
+		if (HasDeprecatedProperties(BuildCookRun, InModel))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 

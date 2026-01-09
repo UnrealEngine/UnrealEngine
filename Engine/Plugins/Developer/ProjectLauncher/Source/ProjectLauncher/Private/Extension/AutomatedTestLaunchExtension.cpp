@@ -14,26 +14,53 @@ namespace ProjectLauncher
 
 	void FAutomatedTestLaunchExtensionInstance::InternalInitialize()
 	{
+	}
+
+	void FAutomatedTestLaunchExtensionInstance::OnCustomValidation()
+	{
+		ILauncherProfileAutomatedTestPtr AutomatedTest = GetTest();
+		if (AutomatedTest.IsValid() && AutomatedTest->IsEnabled())
+		{
+			OnValidateProfile();
+		}
+	}
+
+	bool FAutomatedTestLaunchExtensionInstance::ManagesUATCommand( const ILauncherProfileUATCommandRef& UATCommand ) const
+	{
+		return UATCommand == GetTest();
+	}
+
+
+
+	FLaunchProfileTreeNode& FAutomatedTestLaunchExtensionInstance::AddDefaultHeadingInternal(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData, FText DisplayName, int32 SortOrder) const
+	{
 		ILauncherProfileAutomatedTestPtr AutomatedTest = GetTest();
 		if (AutomatedTest.IsValid())
 		{
-			OnTestAdded(AutomatedTest.ToSharedRef());
-
-			int32 Order = GetTestOrder();
-			check(Order > 0);
-			AutomatedTest->SetOrder(Order);
+			return ProfileTreeData.FindOrAddHeading(AutomatedTest.ToSharedRef(), true );
 		}
+
+		return FLaunchExtensionInstance::AddDefaultHeadingInternal(ProfileTreeData, DisplayName, SortOrder);
 	}
 
 
 	void FAutomatedTestLaunchExtensionInstance::OnAdded()
 	{
-		ILauncherProfileAutomatedTestRef AutomatedTest = GetProfile()->FindOrAddAutomatedTest(*GetTestInternalName());
-		OnTestAdded(AutomatedTest);
+		bool bIsNew = false;
+		ILauncherProfileAutomatedTestPtr AutomatedTest = GetTest();
+		if (!AutomatedTest.IsValid())
+		{
+			AutomatedTest = GetProfile()->FindOrAddAutomatedTest(*GetTestInternalName());
+			bIsNew = true;
+		}
+		OnTestAdded(AutomatedTest.ToSharedRef());
 
-		int32 Order = GetTestOrder();
-		check(Order > 0);
-		AutomatedTest->SetOrder(Order);
+		if (bIsNew)
+		{
+			int32 Order = GetTestOrder();
+			AutomatedTest->SetOrder(Order);
+			AutomatedTest->SetDescription( GetExtension()->GetDisplayName().ToString() );
+		}
 
 		BroadcastPropertyChanged();
 
@@ -48,6 +75,7 @@ namespace ProjectLauncher
 			GetProfile()->RemoveAutomatedTest(*GetTestInternalName());
 		}
 		BroadcastPropertyChanged();
+		RequestFullTreeRebuild(); // @fixme: still needed?
 	}
 
 	bool FAutomatedTestLaunchExtensionInstance::IsTestActive() const

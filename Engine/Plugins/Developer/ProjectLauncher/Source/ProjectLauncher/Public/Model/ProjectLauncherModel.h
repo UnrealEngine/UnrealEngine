@@ -27,6 +27,7 @@ struct FTargetInfo;
 namespace ProjectLauncher
 {
 	extern const FText ProjectLauncherText;
+	extern bool bUseClassicView;
 
 	/* Defines how content is stored and deployed for a profile */
 	enum class EContentScheme : uint8
@@ -201,11 +202,21 @@ namespace ProjectLauncher
 		/* Get the default custom launch profile - used for "reset to default" */
 		UE_API const ILauncherProfileRef GetDefaultCustomLaunchProfile() const;
 
+		/* Get the default build cook run for the basic profile - used for "reset to default" */
+		UE_API const ILauncherProfileBuildCookRunRef GetBasicDefaultBuildCookRun() const;
+
+		/* Get the default build cook run for the custom profile - used for "reset to default" */
+		UE_API const ILauncherProfileBuildCookRunRef GetCustomDefaultBuildCookRun() const;
+
+
 		/* Determine the content scheme for a profile */
-		UE_API EContentScheme DetermineProfileContentScheme(const ILauncherProfileRef& Profile) const;
+		UE_API EContentScheme DetermineProfileContentScheme(const ILauncherProfileBuildCookRunRef& BuildCookRun) const;
 
 		/* Apply a content scheme to a profile, setting cook/deploy/packaging options etc */
-		UE_API void SetProfileContentScheme(EContentScheme ContentScheme, const ILauncherProfileRef& Profile, bool bWantToCook = true, ELauncherProfileDeploymentModes::Type DefaultDeploymentMode = ELauncherProfileDeploymentModes::CopyToDevice);
+		UE_API void SetProfileContentScheme(EContentScheme ContentScheme, const ILauncherProfileBuildCookRunRef& BuildCookRun, bool bWantToCook = true, ELauncherProfileDeploymentModes::Type DefaultDeploymentMode = ELauncherProfileDeploymentModes::CopyToDevice);
+
+		/* Helper to add a BuildCookRun to the given profile with common initialized properties */
+		UE_API ILauncherProfileBuildCookRunRef CreateBuildCookRun( const ILauncherProfileRef& Profile );
 
 		/* Record a new log message from launching */
 		UE_API TSharedPtr<FLaunchLogMessage> AddLogMessage(const FString& InMessage, ELogVerbosity::Type InVerbosity = ELogVerbosity::Log);
@@ -223,31 +234,32 @@ namespace ProjectLauncher
 		UE_DEPRECATED(5.8, "Use GetPlatformInfos")
 		static UE_API const PlatformInfo::FTargetPlatformInfo* GetPlatformInfo(const ILauncherProfilePtr& Profile);
 		static UE_API const PlatformInfo::FTargetPlatformInfo* GetPlatformInfo(FName PlatformName, const FTargetInfo& BuildTargetInfo);
-		static UE_API TArray<const PlatformInfo::FTargetPlatformInfo*> GetPlatformInfos(const ILauncherProfilePtr& Profile);
+		static UE_API TArray<const PlatformInfo::FTargetPlatformInfo*> GetPlatformInfos(const ILauncherProfileBuildCookRunRef& BuildCookRun);
+		static UE_API TArray<const PlatformInfo::FTargetPlatformInfo*> GetPlatformInfosForAllCommands(const ILauncherProfilePtr& Profile);
 
 		/* Returns true if profile or platform name refers to host platform */
 		UE_DEPRECATED(5.8, "No longer in use. IsUsingRemotePlatform may be of use")
 		static UE_API bool IsHostPlatform(const ILauncherProfilePtr& Profile);
 		static UE_API bool IsHostPlatform(FName PlatformName);
-		static UE_API bool IsUsingRemotePlatform(const ILauncherProfilePtr& Profile);
+		static UE_API bool IsUsingRemotePlatform(const ILauncherProfileBuildCookRunRef& BuildCookRun);
 
 		/* Get build target info for a project path or profile */
 		UE_API FTargetInfo GetBuildTargetInfo(FString BuildTargetName, const FString& ProjectPath);
 		UE_DEPRECATED(5.8, "Use GetBuildTargetInfos")
 		UE_API FTargetInfo GetBuildTargetInfo(const ILauncherProfileRef& Profile);
-		UE_API TArray<FTargetInfo> GetBuildTargetInfos(const ILauncherProfileRef& Profile);
+		UE_API TArray<FTargetInfo> GetBuildTargetInfos(const ILauncherProfileRef& Profile, const ILauncherProfileBuildCookRunRef& BuildCookRun);
 
 		/* Get a device proxy for a profile */
-		static UE_API TSharedPtr<ITargetDeviceProxy> GetDeviceProxy(const ILauncherProfileRef& Profile);
+		static UE_API TSharedPtr<ITargetDeviceProxy> GetDeviceProxy(const ILauncherProfileBuildCookRunRef& BuildCookRun);
 
 		/* Update device proxies based on the current cook platforms */
 		UE_API void UpdateDeployDeviceProxyFromCookedPlatforms(const ILauncherProfileRef& Profile);
 
 		/* Update cooked platforms based on selected device proxy */
-		UE_API void UpdatedCookedPlatformsFromDeployDeviceProxy(const ILauncherProfileRef& Profile, TSharedPtr<ITargetDeviceProxy> DeviceProxy = nullptr);
+		UE_API void UpdatedCookedPlatformsFromDeployDeviceProxy(const ILauncherProfileRef& Profile, const ILauncherProfileBuildCookRunRef& BuildCookRun, TSharedPtr<ITargetDeviceProxy> DeviceProxy = nullptr);
 
 		/* Update cooked platforms based on build target */
-		UE_API void UpdateCookedPlatformsFromBuildTarget(const ILauncherProfileRef& Profile);
+		UE_API void UpdateCookedPlatformsFromBuildTarget(const ILauncherProfileRef& Profile, const ILauncherProfileBuildCookRunRef& BuildCookRun);
 
 		/* Utility functions for resolving platform names */
 		static UE_API FString GetVanillaPlatformName(const FString& PlatformName);
@@ -265,6 +277,9 @@ namespace ProjectLauncher
 
 		/* Returns true if extensions are enabled for project launcher */
 		UE_API bool AreExtensionsEnabled() const;
+
+		/* Returns true if we can use a simplified layout for this profile */
+		UE_API bool CanUseSimplifiedLayout(const ILauncherProfileRef& Profile);
 
 		/* Get available maps for a project or engine */
 		UE_API TArray<FString> GetAvailableProjectMapNames(const FString& InProjectPath, bool bIncludeNonContentDirMaps = false);
@@ -292,6 +307,9 @@ namespace ProjectLauncher
 
 		/* Get map paths for a project, caching results */
 		UE_API TArray<FString> GetAndCacheMapPaths(const FString& InOptionalProjectPath, bool bIncludeNonContentDirMaps = false);
+
+		/* Set the defaults for this BuildCookRun */
+		void SetDefaults(const ILauncherProfileRef& Profile, const ILauncherProfileBuildCookRunRef& BuildCookRun);
 
 	private:
 		FString ConfigFileName;

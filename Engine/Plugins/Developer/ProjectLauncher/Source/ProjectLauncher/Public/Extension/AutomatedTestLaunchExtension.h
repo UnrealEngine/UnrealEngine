@@ -8,10 +8,6 @@
 
 namespace ProjectLauncher
 {
-
-
-
-
 	/**
 	 * Helper base class for an automated test launch extension
 	 * Creates an item in the extension menu that will toggle the test on and off
@@ -26,6 +22,8 @@ namespace ProjectLauncher
 		 * Determine if this automated test is currently active
 		 */
 		UE_API bool IsTestActive() const;
+
+		UE_API virtual bool ManagesUATCommand( const ILauncherProfileUATCommandRef& UATCommand ) const override;
 
 	protected:
 		UE_API virtual void OnAdded() override;
@@ -70,18 +68,17 @@ namespace ProjectLauncher
 		UE_API virtual void InternalInitialize() override;
 
 	private:
+		UE_API virtual void OnCustomValidation() override;
 		virtual int32 GetHeadingSortOrder() const override { return GetTestOrder(); }
+		UE_API virtual FLaunchProfileTreeNode& AddDefaultHeadingInternal(FLaunchProfileTreeData& ProfileTreeData, FText DisplayName, int32 SortOrder) const override;
 	};
-
-
-
 
 
 	class FAutomatedTestLaunchExtension : public FLaunchExtension
 	{
 	public:
 		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const override;
-
+		virtual class FAutomatedTestLaunchExtension* AsAutomatedTestLaunchExtension() override { return this; }
 	};
 };
 

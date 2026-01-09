@@ -38,8 +38,10 @@ public:
 	ILauncherProfilePtr GetProfile() const { return CurrentProfile; }
 
 	TSharedRef<SWidget> MakeExtensionsMenu();
+	TSharedRef<SWidget> MakeCommandsMenu();
 
 	void RebuildTree();
+	TSharedRef<SLaunchProfileTreeView> GetTreeView() const { return TreeView.ToSharedRef(); }
 
 	// IScrollableWidget interface
 	virtual FVector2D GetScrollDistance() override;
@@ -54,6 +56,12 @@ private:
 
 	void CacheCollapsedRecursive( TSet<FString>& Collapsed, const FString& NodeName, ProjectLauncher::FLaunchProfileTreeNodePtr Node) const;
 	void ApplyCollapsedRecusive( TSet<FString>& Collapsed, const FString& NodeName, ProjectLauncher::FLaunchProfileTreeNodePtr Node) const;
+	void ReorderNodes(ProjectLauncher::FLaunchProfileTreeNodePtr SourceNode, ProjectLauncher::FLaunchProfileTreeNodePtr TargetNode, EItemDropZone DropZone);
+
+	void MakeUATCommandSubMenu( FMenuBuilder& MenuBuilder, ILauncherProfileUATCommandRef UATCommand );
+	void MakeBuildCookRunExtensionsSubMenu( FMenuBuilder& MenuBuilder, ILauncherProfileBuildCookRunRef BuildCookRun ) const;
+	void MakeExtensionMenu( FMenuBuilder& MenuBuilder, TSharedRef<ProjectLauncher::FLaunchExtension> Extension, bool bIncludeBuildCookRunExtensions );
+	TSharedRef<SWidget> MakeBuildCookRunExtensionsSubMenuWidget(ILauncherProfileBuildCookRunRef BuildCookRun) const;
 
 	ILauncherProfilePtr CurrentProfile;
 	TSharedPtr<ProjectLauncher::FModel> Model;
@@ -64,6 +72,10 @@ private:
 	float SplitterPos = 0.6f;
 	
 
-private:
+	void BeginRenameUATCommand( const ILauncherProfileUATCommandRef& UATCommand ) const;
 
+private:
+	TMap<ILauncherProfilePtr,TSet<FString>> CachedCollapsedNodes;
+	TMap<ILauncherProfileUATCommandPtr,TWeakPtr<class SInlineEditableTextBlock>> UATCommandNameFields;
+	friend class SLaunchProfileCategoryTreeRow;
 };

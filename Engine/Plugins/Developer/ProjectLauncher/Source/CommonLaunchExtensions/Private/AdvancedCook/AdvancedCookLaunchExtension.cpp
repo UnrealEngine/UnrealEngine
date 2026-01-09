@@ -15,8 +15,37 @@
 
 
 FAdvancedCookLaunchExtensionInstance::FAdvancedCookLaunchExtensionInstance( FArgs& InArgs ) 
-	: ProjectLauncher::FLaunchExtensionInstance(InArgs)
+	: ProjectLauncher::FBuildCookRunLaunchExtensionInstance(InArgs)
 	, Owner(StaticCastSharedRef<FAdvancedCookLaunchExtension>(InArgs.Extension))
+{
+}
+
+TSharedRef<ProjectLauncher::FBuildCookRunExtension> FAdvancedCookLaunchExtensionInstance::CreateBuildCookRunExtension( const ProjectLauncher::FBuildCookRunExtension::FArgs& InArgs )
+{
+	return MakeShared<FBuildCookRunInstance>(InArgs);
+}
+
+
+bool FAdvancedCookLaunchExtensionInstance::IsBuildCookRunExtensionEnabledByDefault( const ILauncherProfileBuildCookRunRef& InBuildCookRun ) const
+{
+	return Owner->HasAdvancedCookOptions(InBuildCookRun);
+}
+
+bool FAdvancedCookLaunchExtensionInstance::CanToggleBuildCookRunExtension( const ILauncherProfileBuildCookRunRef& InBuildCookRun, bool bWantToEnable ) const
+{
+	if (!bWantToEnable && Owner->HasAdvancedCookOptions(InBuildCookRun))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+
+
+
+FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::FBuildCookRunInstance( const FArgs& InArgs )
+	: ProjectLauncher::FBuildCookRunExtension( InArgs )
 {
 	MapOption = GetProfile()->GetCookedMaps().Num() > 0 ? EMapOption::Selected : EMapOption::Startup;
 
@@ -25,20 +54,19 @@ FAdvancedCookLaunchExtensionInstance::FAdvancedCookLaunchExtensionInstance( FArg
 }
 
 
-void FAdvancedCookLaunchExtensionInstance::CustomizeTree( ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData )
+void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::CustomizeTree( ProjectLauncher::FLaunchProfileTreeNode& ProfileTreeNode )
 {
 	auto IsVisible = [this]()
 	{
 		return (GetProfile()->GetCookMode() == ELauncherProfileCookModes::ByTheBook);
 	};
 
-	//ProfileTreeData.AddHeading( TEXT("Cooking"), LOCTEXT("CookingHeading", "Cook") )
-	AddDefaultHeading(ProfileTreeData)
+	AddDefaultHeading(ProfileTreeNode)
 		.AddBoolean( LOCTEXT("UnversionedCookLabel", "Unversioned Cook"),
 			{
-				.GetValue = [this]()			{ return GetProfile()->IsCookingUnversioned(); },
-				.SetValue = [this](bool bValue)	{ GetProfile()->SetUnversionedCooking(bValue); },
-				.GetDefaultValue = [this]()		{ return GetDefaultProfile()->IsCookingUnversioned(); },
+				.GetValue = [this]()			{ return GetBuildCookRun()->IsCookingUnversioned(); },
+				.SetValue = [this](bool bValue)	{ GetBuildCookRun()->SetUnversionedCooking(bValue); },
+				.GetDefaultValue = [this]()		{ return GetDefaultBuildCookRun()->IsCookingUnversioned(); },
 				.IsVisible = IsVisible,
 				.Validation = ProjectLauncher::FValidation({ELauncherProfileValidationErrors::UnversionedAndIncremental}),
 			}
@@ -57,8 +85,8 @@ void FAdvancedCookLaunchExtensionInstance::CustomizeTree( ProjectLauncher::FLaun
 		)
 		.AddString( LOCTEXT("AdditionalCookerOptionsLabel", "Additional Cooker Options"), 
 			{
-				.GetValue = [this]()				{ return GetProfile()->GetCookOptions(); },
-				.SetValue = [this](FString Value)	{ GetProfile()->SetCookOptions( Value ); },
+				.GetValue = [this]()				{ return GetBuildCookRun()->GetCookOptions(); },
+				.SetValue = [this](FString Value)	{ GetBuildCookRun()->SetCookOptions( Value ); },
 				.GetDefaultValue = []()				{ return FString(); },
 				.IsVisible = IsVisible,
 			}
@@ -70,12 +98,12 @@ void FAdvancedCookLaunchExtensionInstance::CustomizeTree( ProjectLauncher::FLaun
 
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-TSharedRef<SWidget> FAdvancedCookLaunchExtensionInstance::CreateMapListWidget()
+TSharedRef<SWidget> FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::CreateMapListWidget()
 {
 	MapListView = 
 		SNew(SCustomLaunchMapListView, GetModel())
-		.OnSelectionChanged(this, &FAdvancedCookLaunchExtensionInstance::SetMapsToCook)
-		.SelectedMaps(this, &FAdvancedCookLaunchExtensionInstance::GetMapsToCook)
+		.OnSelectionChanged(this, &FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetMapsToCook)
+		.SelectedMaps(this, &FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::GetMapsToCook)
 		.ProjectPath_Lambda( [this]() { return GetModel()->GetProjectPath(GetProfile()); })
 	;
 
@@ -95,8 +123,8 @@ TSharedRef<SWidget> FAdvancedCookLaunchExtensionInstance::CreateMapListWidget()
 			.VAlign(VAlign_Center)
 			[
 				SNew(SSegmentedControl<EMapOption>)
-				.Value( this, &FAdvancedCookLaunchExtensionInstance::GetMapOption)
-				.OnValueChanged(this, &FAdvancedCookLaunchExtensionInstance::SetMapOption)
+				.Value( this, &FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::GetMapOption)
+				.OnValueChanged(this, &FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetMapOption)
 
 				+SSegmentedControl<EMapOption>::Slot(EMapOption::Startup)
 				.HAlign(HAlign_Center)
@@ -138,8 +166,8 @@ TSharedRef<SWidget> FAdvancedCookLaunchExtensionInstance::CreateMapListWidget()
 			SNew(SVerticalResizeBox)
 			.Visibility_Lambda([this](){ return (GetMapOption() == EMapOption::Selected) ? EVisibility::Visible : EVisibility::Collapsed; } )
 			.HandleHeight(4)
-			.ContentHeight(this, &FAdvancedCookLaunchExtensionInstance::GetMapListHeight)
-			.ContentHeightChanged(this, &FAdvancedCookLaunchExtensionInstance::SetMapListHeight)
+			.ContentHeight(this, &FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::GetMapListHeight)
+			.ContentHeightChanged(this, &FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetMapListHeight)
 			.HandleColor( FAppStyle::Get().GetSlateColor("Colors.Secondary").GetSpecifiedColor() )
 			[
 				MapListView.ToSharedRef()
@@ -152,12 +180,12 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-TSharedRef<SWidget> FAdvancedCookLaunchExtensionInstance::CreateCultureListWidget()
+TSharedRef<SWidget> FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::CreateCultureListWidget()
 {
 	CultureListView = 
 		SNew(SCustomLaunchCultureListView, GetModel())
-		.OnSelectionChanged(this, &FAdvancedCookLaunchExtensionInstance::SetCulturesToCook)
-		.SelectedCultures(this, &FAdvancedCookLaunchExtensionInstance::GetCulturesToCook)
+		.OnSelectionChanged(this, &FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetCulturesToCook)
+		.SelectedCultures(this, &FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::GetCulturesToCook)
 		.ProjectPath_Lambda( [this]() { return GetModel()->GetProjectPath(GetProfile()); })
 	;
 
@@ -177,8 +205,8 @@ TSharedRef<SWidget> FAdvancedCookLaunchExtensionInstance::CreateCultureListWidge
 			.VAlign(VAlign_Center)
 			[
 				SNew(SSegmentedControl<ECultureOption>)
-				.Value( this, &FAdvancedCookLaunchExtensionInstance::GetCultureOption)
-				.OnValueChanged(this, &FAdvancedCookLaunchExtensionInstance::SetCultureOption)
+				.Value( this, &FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::GetCultureOption)
+				.OnValueChanged(this, &FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetCultureOption)
 
 				+SSegmentedControl<ECultureOption>::Slot(ECultureOption::Default)
 				.HAlign(HAlign_Center)
@@ -220,8 +248,8 @@ TSharedRef<SWidget> FAdvancedCookLaunchExtensionInstance::CreateCultureListWidge
 			SNew(SVerticalResizeBox)
 			.Visibility_Lambda([this](){ return GetCultureOption() == ECultureOption::Custom ? EVisibility::Visible : EVisibility::Collapsed; } )
 			.HandleHeight(4)
-			.ContentHeight(this, &FAdvancedCookLaunchExtensionInstance::GetCultureListHeight)
-			.ContentHeightChanged(this, &FAdvancedCookLaunchExtensionInstance::SetCultureListHeight)
+			.ContentHeight(this, &FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::GetCultureListHeight)
+			.ContentHeightChanged(this, &FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetCultureListHeight)
 			.HandleColor( FAppStyle::Get().GetSlateColor("Colors.Secondary").GetSpecifiedColor() )
 			[
 				CultureListView.ToSharedRef()
@@ -232,42 +260,42 @@ TSharedRef<SWidget> FAdvancedCookLaunchExtensionInstance::CreateCultureListWidge
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 
-void FAdvancedCookLaunchExtensionInstance::SetMapsToCook(TArray<FString> MapsToCook)
+void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetMapsToCook(TArray<FString> MapsToCook)
 {
-	GetProfile()->ClearCookedMaps(); 
+	GetBuildCookRun()->ClearCookedMaps(); 
 	for (const FString& Map : MapsToCook)
 	{
-		GetProfile()->AddCookedMap(Map);
+		GetBuildCookRun()->AddCookedMap(Map);
 	}
 
 	OnPropertyChanged();
 }
 
-TArray<FString> FAdvancedCookLaunchExtensionInstance::GetMapsToCook() const
+TArray<FString> FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::GetMapsToCook() const
 {
-	return GetProfile()->GetCookedMaps();
+	return GetBuildCookRun()->GetCookedMaps();
 }
 
-float FAdvancedCookLaunchExtensionInstance::GetMapListHeight() const
+float FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::GetMapListHeight() const
 {
 	return MapListHeight;
 }
 
-void FAdvancedCookLaunchExtensionInstance::SetMapListHeight( float NewHeight )
+void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetMapListHeight( float NewHeight )
 {
 	static const float MinMapListHeight = 100.0f;
 
 	MapListHeight = FMath::Max(NewHeight, MinMapListHeight);
 
-	RequestTreeRefresh();
+	GetExtensionInstance()->RequestTreeRefresh();
 }
 
-FAdvancedCookLaunchExtensionInstance::EMapOption FAdvancedCookLaunchExtensionInstance::GetMapOption() const
+FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::EMapOption FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::GetMapOption() const
 {
 	return MapOption;
 }
 
-void FAdvancedCookLaunchExtensionInstance::SetMapOption( EMapOption NewMapOption )
+void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetMapOption( EMapOption NewMapOption )
 {
 	bool bShow = (NewMapOption == EMapOption::Selected);
 
@@ -276,7 +304,7 @@ void FAdvancedCookLaunchExtensionInstance::SetMapOption( EMapOption NewMapOption
 	if (bShow)
 	{
 		// restore the cooked maps again, if any
-		if (CachedMapsToCook.Num() > 0 && GetProfile()->GetCookedMaps().Num() == 0)
+		if (CachedMapsToCook.Num() > 0 && GetBuildCookRun()->GetCookedMaps().Num() == 0)
 		{
 			SetMapsToCook(CachedMapsToCook);
 			CachedMapsToCook.Reset();
@@ -285,7 +313,7 @@ void FAdvancedCookLaunchExtensionInstance::SetMapOption( EMapOption NewMapOption
 	else
 	{
 		// to set the 'cook startup maps only', its necessary to remove all the cooked maps - take a copy of the values to allow it to be restored
-		CachedMapsToCook = GetProfile()->GetCookedMaps();
+		CachedMapsToCook = GetBuildCookRun()->GetCookedMaps();
 		SetMapsToCook(TArray<FString>());
 	}
 
@@ -297,42 +325,42 @@ void FAdvancedCookLaunchExtensionInstance::SetMapOption( EMapOption NewMapOption
 
 
 
-void FAdvancedCookLaunchExtensionInstance::SetCulturesToCook(TArray<FString> CulturesToCook)
+void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetCulturesToCook(TArray<FString> CulturesToCook)
 {
-	GetProfile()->ClearCookedCultures(); 
+	GetBuildCookRun()->ClearCookedCultures(); 
 	for (const FString& Culture : CulturesToCook)
 	{
-		GetProfile()->AddCookedCulture(Culture);
+		GetBuildCookRun()->AddCookedCulture(Culture);
 	}
 
 	OnPropertyChanged();
 }
 
-TArray<FString> FAdvancedCookLaunchExtensionInstance::GetCulturesToCook() const
+TArray<FString> FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::GetCulturesToCook() const
 {
-	return GetProfile()->GetCookedCultures();
+	return GetBuildCookRun()->GetCookedCultures();
 }
 
-float FAdvancedCookLaunchExtensionInstance::GetCultureListHeight() const
+float FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::GetCultureListHeight() const
 {
 	return CultureListHeight;
 }
 
-void FAdvancedCookLaunchExtensionInstance::SetCultureListHeight( float NewHeight )
+void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetCultureListHeight( float NewHeight )
 {
 	static const float MinCultureListHeight = 100.0f;
 
 	CultureListHeight = FMath::Max(NewHeight, MinCultureListHeight);
 
-	RequestTreeRefresh();
+	GetExtensionInstance()->RequestTreeRefresh();
 }
 
-FAdvancedCookLaunchExtensionInstance::ECultureOption FAdvancedCookLaunchExtensionInstance::GetCultureOption() const
+FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::ECultureOption FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::GetCultureOption() const
 {
 	return CultureOption;
 }
 
-void FAdvancedCookLaunchExtensionInstance::SetCultureOption( ECultureOption NewCultureOption )
+void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::SetCultureOption( ECultureOption NewCultureOption )
 {
 	bool bShow = (NewCultureOption == ECultureOption::Custom);
 
@@ -347,7 +375,7 @@ void FAdvancedCookLaunchExtensionInstance::SetCultureOption( ECultureOption NewC
 	else
 	{
 		// to set the 'english only', its necessary to remove all the currently selected cultures - take a copy of the values to allow it to be restored
-		CachedCulturesToCook = GetProfile()->GetCookedCultures();
+		CachedCulturesToCook = GetBuildCookRun()->GetCookedCultures();
 		SetCulturesToCook(TArray<FString>{TEXT("en")});
 	}
 
@@ -357,17 +385,12 @@ void FAdvancedCookLaunchExtensionInstance::SetCultureOption( ECultureOption NewC
 }
 
 
-void FAdvancedCookLaunchExtensionInstance::OnProjectChanged()
+void FAdvancedCookLaunchExtensionInstance::FBuildCookRunInstance::OnProjectChanged()
 {
 	if (MapListView.IsValid())
 	{
 		MapListView->RefreshMapList();
 	}
-}
-
-bool FAdvancedCookLaunchExtensionInstance::CanBeRemoved() const
-{
-	return !Owner->HasAdvancedCookOptions(GetProfile());
 }
 
 
@@ -392,20 +415,33 @@ bool FAdvancedCookLaunchExtension::IsCreatedByDefault( ILauncherProfileRef InPro
 	return HasAdvancedCookOptions(InProfile);
 }
 
-bool FAdvancedCookLaunchExtension::HasAdvancedCookOptions(ILauncherProfileRef InProfile) const
+bool FAdvancedCookLaunchExtension::HasAdvancedCookOptions(const ILauncherProfileBuildCookRunRef& InBuildCookRun) const
 {
-	if (!InProfile->IsCookingUnversioned() || !InProfile->GetCookOptions().IsEmpty() || InProfile->GetCookedMaps().Num() > 0)
+	if (!InBuildCookRun->IsCookingUnversioned() || !InBuildCookRun->GetCookOptions().IsEmpty() || InBuildCookRun->GetCookedMaps().Num() > 0)
 	{
 		return true;
 	}
 
-	bool bHasDefaultCultures = (InProfile->GetCookedCultures().Num() == 1 && InProfile->GetCookedCultures()[0] == TEXT("en"));
+	bool bHasDefaultCultures = (InBuildCookRun->GetCookedCultures().Num() == 1 && InBuildCookRun->GetCookedCultures()[0] == TEXT("en"));
 	if (!bHasDefaultCultures)
 	{
 		return true;
 	}
 
 	// we're not using any advanced cook options
+	return false;
+}
+
+bool FAdvancedCookLaunchExtension::HasAdvancedCookOptions(ILauncherProfileRef InProfile) const
+{
+	for (const ILauncherProfileBuildCookRunRef& BuildCookRun : InProfile->GetBuildCookRunCommands())
+	{
+		if (HasAdvancedCookOptions(BuildCookRun))
+		{
+			return true;
+		}
+	}
+
 	return false;
 }
 

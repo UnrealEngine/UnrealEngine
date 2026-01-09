@@ -1,0 +1,256 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Extension/BuildCookRunLaunchExtension.h"
+#include "Model/ProjectLauncherModel.h"
+
+#define LOCTEXT_NAMESPACE "FBuildCookRunLaunchExtensionInstance"
+
+
+namespace ProjectLauncher
+{
+	FBuildCookRunExtension::FBuildCookRunExtension( const FArgs& InArgs )
+		: Profile(InArgs.Profile)
+		, BuildCookRun(InArgs.BuildCookRun)
+		, DefaultBuildCookRun(InArgs.DefaultBuildCookRun)
+		, Model(InArgs.Model)
+		, Extension(InArgs.Extension)
+		, ExtensionInstance(InArgs.ExtensionInstance)
+		, OwnerTreeData(InArgs.OwnerTreeData)
+	{
+		Profile->OnCustomUATCommandValidation().AddRaw( this, &FBuildCookRunExtension::OnUATCommandValidation );
+		Profile->OnProjectChanged().AddRaw( this, &FBuildCookRunExtension::OnProjectChanged);
+	}
+
+	FBuildCookRunExtension::~FBuildCookRunExtension()
+	{
+		Profile->OnCustomUATCommandValidation().RemoveAll(this);
+		Profile->OnProjectChanged().RemoveAll(this);
+	}
+
+	void FBuildCookRunExtension::OnUATCommandValidation( ILauncherProfileUATCommandRef UATCommand )
+	{
+		if (UATCommand == BuildCookRun && UATCommand->IsEnabled())
+		{
+			OnValidate();
+		}
+	}
+
+	FLaunchProfileTreeNode& FBuildCookRunExtension::AddDefaultHeading(FLaunchProfileTreeNode& ProfileTreeData) const
+	{
+		return AddDefaultHeading(ProfileTreeData, Extension->GetDisplayName() );
+	}
+
+	FLaunchProfileTreeNode& FBuildCookRunExtension::AddDefaultHeading(FLaunchProfileTreeNode& ProfileTreeData, FText OverrideDisplayName) const
+	{
+		if (Model->CanUseSimplifiedLayout(Profile))
+		{
+			return ProfileTreeData.GetTreeData()->AddHeading(Extension->GetInternalName(), OverrideDisplayName, GetHeadingSortOrder() );
+		}
+
+		return ProfileTreeData.AddSubHeading(Extension->GetInternalName(), OverrideDisplayName, GetHeadingSortOrder() );
+	}
+
+
+
+
+	FBuildCookRunLaunchExtensionInstance::FBuildCookRunLaunchExtensionInstance( FArgs& InArgs )
+		: FLaunchExtensionInstance(InArgs)
+	{
+		GetProfile()->OnUATCommandAdded().AddRaw( this, &FBuildCookRunLaunchExtensionInstance::OnUATCommandAdded);
+		GetProfile()->OnUATCommandRemoved().AddRaw( this, &FBuildCookRunLaunchExtensionInstance::OnUATCommandRemoved);
+
+	}
+
+	FBuildCookRunLaunchExtensionInstance::~FBuildCookRunLaunchExtensionInstance()
+	{
+		BuildCookRunExtensions.Reset();
+		GetProfile()->OnUATCommandAdded().RemoveAll(this );
+		GetProfile()->OnUATCommandRemoved().RemoveAll(this );
+	}
+
+	void FBuildCookRunLaunchExtensionInstance::InternalInitialize()
+	{
+		FLaunchExtensionInstance::InternalInitialize();
+
+		// create all build cook run extensions if we support them		
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : GetProfile()->GetBuildCookRunCommands())
+		{
+			bool bEnabledByDefault = IsBuildCookRunExtensionEnabledByDefault(BuildCookRun);
+			if (GetConfigBool(EConfig::PerProfile, *GetConfigKeyName(TEXT("Enabled"), BuildCookRun), bEnabledByDefault))
+			{
+				CreateBuildCookRunExtensionInternal(BuildCookRun);
+			}
+		}
+	}
+
+	void FBuildCookRunLaunchExtensionInstance::CustomizeTree( FLaunchProfileTreeData& ProfileTreeData )
+	{
+		FLaunchExtensionInstance::CustomizeTree(ProfileTreeData);
+
+		for (const TTuple<ILauncherProfileUATCommandPtr,TSharedRef<FBuildCookRunExtension>>& Pair : BuildCookRunExtensions)
+		{
+			const bool bIsPrimaryHeading = true;
+			FLaunchProfileTreeNode& ProfileTreeNode = ProfileTreeData.FindOrAddHeading(Pair.Key.ToSharedRef(), bIsPrimaryHeading);
+
+			Pair.Value->CustomizeTree(ProfileTreeNode);
+		}
+	}
+
+	FString FBuildCookRunLaunchExtensionInstance::GetConfigKeyName( const TCHAR* Name, const ILauncherProfileBuildCookRunRef& BuildCookRun) const
+	{
+		return FString::Printf(TEXT("%s.%s"), BuildCookRun->GetInternalName(), Name);
+	}
+
+	bool FBuildCookRunLaunchExtensionInstance::HasActiveBuildCookRunExtension() const
+	{
+		return (BuildCookRunExtensions.Num() > 0);
+	}
+
+	TSharedRef<FBuildCookRunExtension> FBuildCookRunLaunchExtensionInstance::CreateBuildCookRunExtension( const FBuildCookRunExtension::FArgs& InArgs )
+	{
+		checkNoEntry();
+		TSharedPtr<FBuildCookRunExtension> Invalid;
+		return Invalid.ToSharedRef();
+
+	}
+	
+	TSharedRef<FBuildCookRunExtension> FBuildCookRunLaunchExtensionInstance::CreateBuildCookRunExtensionInternal( const ILauncherProfileBuildCookRunRef& InBuildCookRun )
+	{
+		TSharedRef<FBuildCookRunExtension>* ExistingInstancePtr = BuildCookRunExtensions.Find(InBuildCookRun.ToSharedPtr());
+		if (ExistingInstancePtr != nullptr)
+		{
+			return (*ExistingInstancePtr);
+		}
+
+		FBuildCookRunExtension::FArgs Args
+		{
+			.Profile = GetProfile(),
+			.BuildCookRun = InBuildCookRun,
+			.DefaultBuildCookRun = GetModel()->GetCustomDefaultBuildCookRun(),
+			.Model = GetModel(),
+			.Extension = GetExtension(),
+			.ExtensionInstance = AsShared(),
+			.OwnerTreeData = GetOwnerTreeData(),
+		};
+
+		TSharedRef<FBuildCookRunExtension> NewInstance = CreateBuildCookRunExtension(Args);
+
+		BuildCookRunExtensions.Add(InBuildCookRun.ToSharedPtr(), NewInstance);
+
+		return NewInstance;
+	}
+
+	void FBuildCookRunLaunchExtensionInstance::CustomizeBuildCookRunExtensionMenu( FMenuBuilder& InMenuBuilder, const ILauncherProfileBuildCookRunRef& InBuildCookRun )
+	{
+		auto IsEnabled = [this, InBuildCookRun]()
+		{
+			return BuildCookRunExtensions.Contains(InBuildCookRun.ToSharedPtr());
+		};
+
+		auto ToggleEnabled = [this, InBuildCookRun, IsEnabled]()
+		{
+			bool bEnabled = !IsEnabled();
+			SetConfigBool(EConfig::PerProfile, *GetConfigKeyName(TEXT("Enabled"), InBuildCookRun), bEnabled);
+			RequestFullTreeRebuild();
+		};
+
+		auto CanToggle = [this, InBuildCookRun, IsEnabled]
+		{
+			bool bWantToEnable = !IsEnabled();
+			return CanToggleBuildCookRunExtension(InBuildCookRun, bWantToEnable);
+		};
+
+		auto GetToolTipText = [InBuildCookRun, CanToggle, IsEnabled]
+		{
+			bool bIsEnabled = IsEnabled();
+			bool bCanToggle = CanToggle();
+
+			if (bIsEnabled && !bCanToggle)
+			{
+				return LOCTEXT("CannotRemoveExtensionTooltip", "The extension cannot be removed at this time");
+			}
+			else if (!bIsEnabled && !bCanToggle)
+			{
+				return LOCTEXT("CannotAddExtensionTooltip", "The extension cannot be added at this time");
+			}
+
+			return FText::GetEmpty();
+		};
+
+
+		InMenuBuilder.AddMenuEntry(
+			GetExtension()->GetDisplayName(),
+			GetToolTipText(),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(ToggleEnabled),
+				FCanExecuteAction::CreateLambda(CanToggle),
+				FIsActionChecked::CreateLambda(IsEnabled)
+			),
+			NAME_None,
+			EUserInterfaceActionType::Check);
+	}
+
+	bool FBuildCookRunLaunchExtensionInstance::IsBuildCookRunExtensionEnabledByDefault( const ILauncherProfileBuildCookRunRef& InBuildCookRun ) const
+	{
+		return false;
+	}
+
+	bool FBuildCookRunLaunchExtensionInstance::CanToggleBuildCookRunExtension( const ILauncherProfileBuildCookRunRef& InBuildCookRun, bool bWantToEnable ) const
+	{
+		return true;
+	}
+
+
+
+	void FBuildCookRunLaunchExtensionInstance::OnUATCommandAdded( const ILauncherProfileUATCommandRef& UATCommand )
+	{
+		ILauncherProfileBuildCookRunPtr BuildCookRun = UATCommand->AsBuildCookRun();
+		if (BuildCookRun.IsValid())
+		{
+			if (!BuildCookRunExtensions.Contains(UATCommand.ToSharedPtr()) && IsBuildCookRunExtensionEnabledByDefault(BuildCookRun.ToSharedRef()))
+			{
+				CreateBuildCookRunExtensionInternal(BuildCookRun.ToSharedRef());
+				RequestFullTreeRebuild();
+			}
+		}
+	}
+
+	void FBuildCookRunLaunchExtensionInstance::OnUATCommandRemoved(const ILauncherProfileUATCommandRef& UATCommand)
+	{
+		ILauncherProfileBuildCookRunPtr BuildCookRun = UATCommand->AsBuildCookRun();
+		if (BuildCookRun.IsValid())
+		{
+			if (BuildCookRunExtensions.Contains(UATCommand.ToSharedPtr()))
+			{
+				BuildCookRunExtensions.Remove(UATCommand.ToSharedPtr());
+				RequestFullTreeRebuild();
+			}
+		}
+	}
+
+	bool FBuildCookRunLaunchExtensionInstance::CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine )
+	{
+		bool bResult = FLaunchExtensionInstance::CustomizeUATCommandLine(InUATCommand, InOutCommandLine);
+
+		TSharedRef<FBuildCookRunExtension>* ExistingInstancePtr = BuildCookRunExtensions.Find(InUATCommand.ToSharedPtr());
+		if (ExistingInstancePtr != nullptr)
+		{
+			(*ExistingInstancePtr)->CustomizeUATCommandLine(InOutCommandLine);
+			return true;
+		}
+
+		return bResult;
+	}
+
+	void FBuildCookRunLaunchExtensionInstance::OnPropertyChanged() 
+	{
+		for (const TTuple<ILauncherProfileUATCommandPtr,TSharedRef<FBuildCookRunExtension>>& Pair : BuildCookRunExtensions)
+		{
+			Pair.Value->OnPropertyChanged();
+		}
+	}
+
+}
+
+#undef LOCTEXT_NAMESPACE

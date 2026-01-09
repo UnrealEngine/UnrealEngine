@@ -12,17 +12,11 @@ void FBootTestLaunchExtensionInstance::CustomizeTree( ProjectLauncher::FLaunchPr
 {
 	// note: Windowed option is here mostly as an example of adding UI items for a particular profile - your tests may not need it
 
-	auto IsVisible = [this]() // this always outlives the ProfileTreeData
-	{
-		return IsTestActive();
-	};
-
 	AddDefaultHeading(ProfileTreeData)
 		.AddBoolean(LOCTEXT("WindowedLabel","Windowed"),
 		{
 			.GetValue = [this]()          { return GetConfigBool(EConfig::PerProfile, TEXT("Windowed")); },
 			.SetValue = [this](bool bVal) { SetConfigBool(EConfig::PerProfile, TEXT("Windowed"), bVal ); },
-			.IsVisible = IsVisible,
 		}
 	);
 }

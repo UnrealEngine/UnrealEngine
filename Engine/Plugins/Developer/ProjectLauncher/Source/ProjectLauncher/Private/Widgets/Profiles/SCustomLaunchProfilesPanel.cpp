@@ -386,6 +386,39 @@ TSharedRef<SWidget> SCustomLaunchProfilesPanel::CreateProfileEditorWidget()
 			]
 
 			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Left)
+			.Padding(4,4)
+			[
+				SNew(SComboButton)
+				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
+				.ToolTipText(LOCTEXT("CommandsToolTip", "Configure the commands to run."))
+				.OnGetMenuContent(PropertyEditor.ToSharedRef(), &SCustomLaunchCustomProfileEditor::MakeCommandsMenu)
+				.MenuPlacement(MenuPlacement_ComboBoxRight)
+				.ButtonContent()
+				[
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(2, 0)
+					[
+						SNew(SImage)
+						.Image(FProjectLauncherStyle::Get().GetBrush("Icons.Extensions"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(2, 0)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("CommandsLabel", "Tasks"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				]
+			]
+
+			+SHorizontalBox::Slot()
 			.FillWidth(1)
 			[
 				SNew(SSpacer)
@@ -670,6 +703,11 @@ const FSlateBrush* SCustomLaunchProfilesPanel::GetLaunchButtonImage() const
 	{
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.TestAutomation");
 	}
+	else if (Profile->GetBuildCookRunCommands().Num() != 1)
+	{
+		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Launch");
+	}	
+	// @fixme: figure out what the icon is like for multiple BCR steps
 	else if (Profile->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch)
 	{
 		return FProjectLauncherStyle::Get().GetBrush("Icons.Task.Launch");
@@ -770,7 +808,7 @@ const FSlateBrush* SCustomLaunchProfilesPanel::GetSelectedProfileImage() const
 	}
 	else
 	{
-		TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos = Model->GetPlatformInfos(Model->GetSelectedProfile());
+		TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos = Model->GetPlatformInfosForAllCommands(Model->GetSelectedProfile());
 		return FProjectLauncherStyle::GetProfileBrushForPlatforms(PlatformInfos, EPlatformIconSize::Large);
 	}
 }
@@ -784,7 +822,7 @@ FText SCustomLaunchProfilesPanel::GetSelectedProfileName() const
 {
 	if (Model->IsBasicLaunchProfile(Model->GetSelectedProfile()))
 	{
-		const TSharedPtr<ITargetDeviceProxy> DeviceProxy = Model->GetDeviceProxy(Model->GetSelectedProfile().ToSharedRef());
+		const TSharedPtr<ITargetDeviceProxy> DeviceProxy = Model->GetDeviceProxy(Model->GetSelectedProfile()->GetFirstBuildCookRun().ToSharedRef());
 		if (DeviceProxy.IsValid())
 		{
 			return FText::FromString(DeviceProxy->GetName());
@@ -808,7 +846,7 @@ FText SCustomLaunchProfilesPanel::GetSelectedProfileDescription() const
 {
 	if (Model->IsBasicLaunchProfile(Model->GetSelectedProfile()))
 	{
-		const TSharedPtr<ITargetDeviceProxy> DeviceProxy = Model->GetDeviceProxy(Model->GetSelectedProfile().ToSharedRef());
+		const TSharedPtr<ITargetDeviceProxy> DeviceProxy = Model->GetDeviceProxy(Model->GetSelectedProfile()->GetFirstBuildCookRun().ToSharedRef());
 		if (DeviceProxy.IsValid())
 		{
 			return DeviceProxy->GetPlatformDisplayName(NAME_None);
@@ -865,7 +903,10 @@ void SCustomLaunchProfilesPanel::SetDefaultProjectPath(FString ProjectPath)
 
 	if (Model->GetSelectedProfile().IsValid())
 	{
-		Model->UpdateCookedPlatformsFromBuildTarget(Model->GetSelectedProfile().ToSharedRef());
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Model->GetSelectedProfile()->GetBuildCookRunCommands())
+		{
+			Model->UpdateCookedPlatformsFromBuildTarget(Model->GetSelectedProfile().ToSharedRef(), BuildCookRun);
+		}
 	}
 }
 
@@ -882,7 +923,10 @@ void SCustomLaunchProfilesPanel::SetDefaultBuildTarget(TArray<FString> BuildTarg
 
 	if (Model->GetSelectedProfile().IsValid())
 	{
-		Model->UpdateCookedPlatformsFromBuildTarget(Model->GetSelectedProfile().ToSharedRef());
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Model->GetSelectedProfile()->GetBuildCookRunCommands())
+		{
+			Model->UpdateCookedPlatformsFromBuildTarget(Model->GetSelectedProfile().ToSharedRef(), BuildCookRun);
+		}
 	}
 }
 

@@ -35,6 +35,30 @@ namespace ProjectLauncher
 		, Model(InModel)
 	{
 		ProfileType = Model->GetProfileType(Profile);
+		DefaultBuildCookRun = Model->GetCustomDefaultBuildCookRun();
+
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : InProfile->GetBuildCookRunCommands())
+		{
+			BuildCookRunData.Add(BuildCookRun, MakeShared<FBuildCookRun>(*this, BuildCookRun, Model));
+		}
+
+		Profile->OnUATCommandAdded().AddRaw( this, &FGenericProfileTreeBuilder::OnUATCommandAdded );
+		Profile->OnUATCommandRemoved().AddRaw( this, &FGenericProfileTreeBuilder::OnUATCommandRemoved );
+	}
+
+	FGenericProfileTreeBuilder::~FGenericProfileTreeBuilder()
+	{
+		Profile->OnUATCommandAdded().RemoveAll(this);
+		Profile->OnUATCommandRemoved().RemoveAll(this);
+	}
+
+
+
+	FGenericProfileTreeBuilder::FBuildCookRun::FBuildCookRun( FGenericProfileTreeBuilder& InOwner, ILauncherProfileBuildCookRunRef InBuildCookRun, const TSharedRef<FModel>& InModel )
+		: Owner(InOwner)
+		, BuildCookRun(InBuildCookRun)
+		, Model(InModel)
+	{
 
 		ForPak = [this]()
 		{
@@ -91,35 +115,48 @@ namespace ProjectLauncher
 			return FString();
 		};
 
-		Profile->OnCustomValidation().AddRaw( this, &FGenericProfileTreeBuilder::OnValidateProfile );
+		Owner.Profile->OnCustomUATCommandValidation().AddRaw( this, &FBuildCookRun::OnValidateProfile );
 	}
 	
-	FGenericProfileTreeBuilder::~FGenericProfileTreeBuilder()
+	FGenericProfileTreeBuilder::FBuildCookRun::~FBuildCookRun()
 	{
-		Profile->OnCustomValidation().RemoveAll( this );
+		Owner.Profile->OnCustomUATCommandValidation().RemoveAll( this );
 	}
+
 
 	void FGenericProfileTreeBuilder::Construct()
 	{
-		const TArray<FString>& DeviceIDs = Profile->GetDeployedDeviceGroup()->GetDeviceIDs();
-
-		bShouldCook = GetCook();
-		bHasAdvancedPlatformTargets = (Profile->GetCookedPlatforms().Num() > 1 || Profile->GetBuildTargets().Num() > 1);
-		ContentScheme = Model->DetermineProfileContentScheme(Profile);
-
-		// ensure the default deploy platform matches the cook platform because Legacy Project Launcher can create a mismatch
-		if (Profile->GetDefaultDeployPlatform() != NAME_None && !GetSelectedPlatforms().Contains(Profile->GetDefaultDeployPlatform().ToString()) )
+		for (const TPair<ILauncherProfileBuildCookRunRef,TSharedRef<FBuildCookRun>>& Pair : BuildCookRunData)
 		{
-			FString DeployPlatform = (GetSelectedPlatforms().Num() > 0) ? GetSelectedPlatforms()[0] : FPlatformProperties::IniPlatformName();
-			Profile->SetDefaultDeployPlatform(FName(*DeployPlatform));
+			Pair.Value->Construct();
 		}
-	
-		CacheArchitectures();
-		CacheBuildTargets();
 	}
 
+	void FGenericProfileTreeBuilder::FBuildCookRun::Construct()
+	{
+		const TArray<FString>& DeviceIDs = BuildCookRun->GetDeployedDeviceGroup()->GetDeviceIDs();
 
+		bShouldCook = GetCook();
+		bHasAdvancedPlatformTargets = (BuildCookRun->GetCookedPlatforms().Num() > 1 || BuildCookRun->GetBuildTargets().Num() > 1);
+		ContentScheme = Model->DetermineProfileContentScheme(BuildCookRun);
 
+		// ensure the default deploy platform matches the cook platform because Legacy Project Launcher can create a mismatch
+		if (BuildCookRun->GetDefaultDeployPlatform() != NAME_None && !GetSelectedPlatforms().Contains(BuildCookRun->GetDefaultDeployPlatform().ToString()) )
+		{
+			FString DeployPlatform = (GetSelectedPlatforms().Num() > 0) ? GetSelectedPlatforms()[0] : FPlatformProperties::IniPlatformName();
+			BuildCookRun->SetDefaultDeployPlatform(FName(*DeployPlatform));
+		}
+
+		if (InitalMapCombo.IsValid())
+		{
+			InitalMapCombo->SetSelectedItem( GetInitialMap(), ESelectInfo::Direct );
+			InitalMapCombo->RefreshOptions();
+		}
+
+		CacheArchitectures();
+		CacheBuildTargets();
+
+	}
 
 
 
@@ -162,23 +199,23 @@ namespace ProjectLauncher
 		}
 	}
 
-	void FGenericProfileTreeBuilder::AddTargetProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddTargetProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
-		if (ProfileType == EProfileType::Basic)
+		if (Owner.ProfileType == EProfileType::Basic)
 		{
 			// this is also adding a new widget to the property tree, as above.
 			// in this example the new struct parameter defines several callbacks that handle the 'reset to default' functionality. there are also options for disabling & hiding.
 			// the code is implemented with this syntax to avoid aid readability without using slate's TAttribute style functionality which seemed like an overkill for our simpler needs.
 			HeadingNode.AddWidget( LOCTEXT("TargetLabel", "Target"), 
 				{
-					.IsDefault = [this]()		{ return !Profile->HasBuildTargetSpecified() || (Profile->GetBuildTargets().Num() == 0); },
+					.IsDefault = [this]()		{ return !BuildCookRun->HasBuildTargetSpecified() || (BuildCookRun->GetBuildTargets().Num() == 0); },
 					.SetToDefault = [this]()	{ SetBuildTargets(TArray<FString>()); },
 					.Validation = FValidation( {ELauncherProfileValidationErrors::BuildTargetCookVariantMismatch, ELauncherProfileValidationErrors::BuildTargetIsRequired, ELauncherProfileValidationErrors::CookOnTheFlyDoesntSupportServer} ),
 				},
 				SAssignNew(BuildTargetCombo, SCustomLaunchBuildTargetCombo, Model)
-				.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetBuildTargets)
-				.SelectedBuildTargets(this, &FGenericProfileTreeBuilder::GetBuildTargets)
-				.SelectedProject(this, &FGenericProfileTreeBuilder::GetProjectPath)
+				.OnSelectionChanged(this, &FGenericProfileTreeBuilder::FBuildCookRun::SetBuildTargets)
+				.SelectedBuildTargets(this, &FGenericProfileTreeBuilder::FBuildCookRun::GetBuildTargets)
+				.SelectedProject(Owner.AsShared(), &FGenericProfileTreeBuilder::GetProjectPath)
 				.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
 			);
 		}
@@ -186,39 +223,39 @@ namespace ProjectLauncher
 		{
 			HeadingNode.AddWidget( LOCTEXT("TargetLabel", "Target"), 
 				{
-					.IsDefault = [this]()		{ return !Profile->HasBuildTargetSpecified() || (Profile->GetBuildTargets().Num() == 0); },
+					.IsDefault = [this]()		{ return !BuildCookRun->HasBuildTargetSpecified() || (BuildCookRun->GetBuildTargets().Num() == 0); },
 					.SetToDefault = [this]()	{ SetBuildTargets(TArray<FString>()); },
-					.IsEnabled = [this]()		{ return Profile->HasProjectSpecified(); },
+					.IsEnabled = [this]()		{ return Owner.Profile->HasProjectSpecified(); },
 					.Validation = FValidation( {ELauncherProfileValidationErrors::BuildTargetCookVariantMismatch, ELauncherProfileValidationErrors::BuildTargetIsRequired, ELauncherProfileValidationErrors::CookOnTheFlyDoesntSupportServer}, {TEXT("Validation_GameAndClientTargetsDisallowed")}),
 				},
 				SAssignNew(BuildTargetCombo, SCustomLaunchBuildTargetCombo, Model)
-				.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetBuildTargets)
-				.SelectedBuildTargets(this, &FGenericProfileTreeBuilder::GetBuildTargets)
-				.SelectedProject(this, &FGenericProfileTreeBuilder::GetProjectPath)
-				//.SetAdvancedPlatformsOption(this, &FGenericProfileTreeBuilder::SetHasAdvancedPlatformTargets) // @todo: prevent this from being toggled until the final design on client/server build configuration. only exising multi-target/multi-platform profiles will have multiselectable platforms/target controls
-				.GetAdvancedPlatformsOption(this, &FGenericProfileTreeBuilder::HasAdvancedPlatformTargets)
+				.OnSelectionChanged(this, &FGenericProfileTreeBuilder::FBuildCookRun::SetBuildTargets)
+				.SelectedBuildTargets(this, &FGenericProfileTreeBuilder::FBuildCookRun::GetBuildTargets)
+				.SelectedProject(Owner.AsShared(), &FGenericProfileTreeBuilder::GetProjectPath)
+				//.SetAdvancedPlatformsOption(this, &FGenericProfileTreeBuilder::FBuildCookRun::SetHasAdvancedPlatformTargets) // @todo: prevent this from being toggled until the final design on client/server build configuration. only exising multi-target/multi-platform profiles will have multiselectable platforms/target controls
+				.GetAdvancedPlatformsOption(this, &FGenericProfileTreeBuilder::FBuildCookRun::HasAdvancedPlatformTargets)
 				.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
 			);
 		}
 	}
 
-	void FGenericProfileTreeBuilder::AddPlatformProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddPlatformProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddWidget( LOCTEXT("PlatformLabel", "Platform"), 
 			{
 				.Validation = FValidation({ELauncherProfileValidationErrors::NoPlatformSelected, ELauncherProfileValidationErrors::NoPlatformSDKInstalled})
 			},
 			SAssignNew(PlatformCombo, SCustomLaunchPlatformCombo)
-			.SelectedPlatforms(this, &FGenericProfileTreeBuilder::GetSelectedPlatforms)
-			.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetSelectedPlatforms)
-			.GetAdvancedPlatformsOption(this, &FGenericProfileTreeBuilder::HasAdvancedPlatformTargets)
+			.SelectedPlatforms(this, &FGenericProfileTreeBuilder::FBuildCookRun::GetSelectedPlatforms)
+			.OnSelectionChanged(this, &FGenericProfileTreeBuilder::FBuildCookRun::SetSelectedPlatforms)
+			.GetAdvancedPlatformsOption(this, &FGenericProfileTreeBuilder::FBuildCookRun::HasAdvancedPlatformTargets)
 			.SupportedBuildTargets_Lambda( [this]() { return CachedBuildTargetTypes; } )
 			.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
 		);
 	}
 
 
-	void FGenericProfileTreeBuilder::AddConfigurationProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddConfigurationProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		TArray<EBuildConfiguration> ValidConfigurations;
 		
@@ -237,13 +274,13 @@ namespace ProjectLauncher
 				.Validation = FValidation({ELauncherProfileValidationErrors::NoBuildConfigurationSelected, ELauncherProfileValidationErrors::ShippingDoesntSupportCommandlineOptionsCantUseCookOnTheFly}),
 			},
 			SNew(SCustomLaunchLexToStringCombo<EBuildConfiguration>)
-			.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetBuildConfiguration)
-			.SelectedItem(this, &FGenericProfileTreeBuilder::GetBuildConfiguration)
+			.OnSelectionChanged(this, &FGenericProfileTreeBuilder::FBuildCookRun::SetBuildConfiguration)
+			.SelectedItem(this, &FGenericProfileTreeBuilder::FBuildCookRun::GetBuildConfiguration)
 			.Items(ValidConfigurations)
 		);
 	}
 
-	void FGenericProfileTreeBuilder::AddContentSchemeProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddContentSchemeProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddWidget( LOCTEXT("ContentSchemeLabel", "Content Scheme"), 
 			{
@@ -251,93 +288,93 @@ namespace ProjectLauncher
 											{TEXT("Validation_ZenNeedsIoStore"), TEXT("Validation_ZenNeedsRemotePermission")} ),
 			},
 			SNew(SCustomLaunchContentSchemeCombo)
-			.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetContentScheme)
+			.OnSelectionChanged(this, &FGenericProfileTreeBuilder::FBuildCookRun::SetContentScheme)
 			.SelectedContentScheme_Lambda( [this]() { return ContentScheme; } )
-			.IsContentSchemeAvailable(this, &FGenericProfileTreeBuilder::IsContentSchemeAvailable)
+			.IsContentSchemeAvailable(this, &FGenericProfileTreeBuilder::FBuildCookRun::IsContentSchemeAvailable)
 			.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
 		);
 	}
 
-	void FGenericProfileTreeBuilder::AddCompressPakFilesProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddCompressPakFilesProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		// in this example we are adding a single boolean instead of a custom widget. the struct parameter defines how the value is accessed
 		// the ForPak is the lambda functions created in the constructor and is again aimed at readability
 		HeadingNode.AddBoolean( LOCTEXT("CompressPakFilesLabel", "Compress Pak Files"),
 			{
-				.GetValue = [this]()			{ return Profile->IsCompressed(); },
-				.SetValue = [this](bool bValue)	{ Profile->SetCompressed(bValue); },
-				.GetDefaultValue = [this]()		{ return DefaultProfile->IsCompressed(); },
+				.GetValue = [this]()			{ return BuildCookRun->IsCompressed(); },
+				.SetValue = [this](bool bValue)	{ BuildCookRun->SetCompressed(bValue); },
+				.GetDefaultValue = [this]()		{ return Owner.DefaultBuildCookRun->IsCompressed(); },
 				.IsVisible = ForPak,
 			}
 		);
 	}
 
-	void FGenericProfileTreeBuilder::AddUseIoStoreProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddUseIoStoreProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		auto IoStorePropertyVisible = [this]()
 		{
-			return ForPak()  && !Model->GetProjectSettings(Profile).bUseIoStore;
+			return ForPak()  && !Model->GetProjectSettings(Owner.Profile).bUseIoStore;
 		};
 
 		HeadingNode.AddBoolean( LOCTEXT("UseIoStoreLabel", "Use Io Store"),
 			{
-				.GetValue = [this]()			{ return Profile->IsUsingIoStore(); },
-				.SetValue = [this](bool bValue)	{ Profile->SetUseIoStore(bValue); },
-				.GetDefaultValue = [this]()		{ return DefaultProfile->IsUsingIoStore(); },
+				.GetValue = [this]()			{ return BuildCookRun->IsUsingIoStore(); },
+				.SetValue = [this](bool bValue)	{ BuildCookRun->SetUseIoStore(bValue); },
+				.GetDefaultValue = [this]()		{ return Owner.DefaultBuildCookRun->IsUsingIoStore(); },
 				.IsVisible = IoStorePropertyVisible,
 			}
 		);
 	}
 
-	void FGenericProfileTreeBuilder::AddGenerateChunksProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddGenerateChunksProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddBoolean( LOCTEXT("GenerateChunksLabel", "Generate Chunks"),
 			{
-				.GetValue = [this]()			{ return Profile->IsGeneratingChunks(); },
-				.SetValue = [this](bool bValue)	{ Profile->SetGenerateChunks(bValue); },
-				.GetDefaultValue = [this]()		{ return DefaultProfile->IsGeneratingChunks(); },
+				.GetValue = [this]()			{ return BuildCookRun->IsGeneratingChunks(); },
+				.SetValue = [this](bool bValue)	{ BuildCookRun->SetGenerateChunks(bValue); },
+				.GetDefaultValue = [this]()		{ return Owner.DefaultBuildCookRun->IsGeneratingChunks(); },
 				.IsVisible = ForPak,
 				.Validation = FValidation({ELauncherProfileValidationErrors::GeneratingChunksRequiresCookByTheBook, ELauncherProfileValidationErrors::GeneratingChunksRequiresUnrealPak}),
 			}
 		);
 	}
 
-	void FGenericProfileTreeBuilder::AddZenSnapshotProperty(FLaunchProfileTreeNode& HeadingNode)
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddZenSnapshotProperty(FLaunchProfileTreeNode& HeadingNode) // @todo: could revisit how this is displayed as it's global? could be inline next to AddImportZenSnapshotProperty tickbox?
 	{
 		HeadingNode.AddWidget(LOCTEXT("ZenSnapshotLabel", "Closest Zen Snapshot"),
 			{
 				.IsVisible = [this]() { return ForContent(); }
 			},
 			SNew(STextBlock)
-			.Text(this, &FGenericProfileTreeBuilder::GetZenSnapshotText)
+			.Text(this, &FGenericProfileTreeBuilder::FBuildCookRun::GetZenSnapshotText)
 			.Font(FCoreStyle::Get().GetFontStyle("SmallFont")));
 	}
 
-	FText FGenericProfileTreeBuilder::GetZenSnapshotText() const
+	FText FGenericProfileTreeBuilder::FBuildCookRun::GetZenSnapshotText() const
 	{
-		int32 Build = Profile->GetZenSnapshot();
+		int32 Build = Owner.Profile->GetZenSnapshot();
 		return FText::FromString(FString::FromInt(Build));
 	}
 
-	void FGenericProfileTreeBuilder::AddImportZenSnapshotProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddImportZenSnapshotProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddBoolean( LOCTEXT("ImportZenSnapshotLabel", "Import Best Match Zen Snapshot"),
 			{
-				.GetValue = [this]()			{ return Profile->IsImportingZenSnapshot(); },
-				.SetValue = [this](bool bValue)	{ Profile->SetImportingZenSnapshot(bValue); },
-				.GetDefaultValue = [this]()		{ return DefaultProfile->IsImportingZenSnapshot(); },
+				.GetValue = [this]()			{ return BuildCookRun->IsImportingZenSnapshot(); },
+				.SetValue = [this](bool bValue)	{ BuildCookRun->SetImportingZenSnapshot(bValue); },
+				.GetDefaultValue = [this]()		{ return Owner.DefaultBuildCookRun->IsImportingZenSnapshot(); },
 				.IsVisible = ForContent,
 				.Validation = FValidation({ELauncherProfileValidationErrors::CopyToDeviceRequiresCookByTheBook}),
 			}
 		);
 	}
 
-	void FGenericProfileTreeBuilder::AddZenPakStreamingPathProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddZenPakStreamingPathProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddDirectoryString( LOCTEXT("ZenPakStreamingPathLabel", "Zen Pak Streaming Path"),
 			{
-				.GetValue = [this]()				{ return Profile->GetZenPakStreamingPath(); },
-				.SetValue = [this](FString Value)	{ Profile->SetZenPakStreamingPath(Value); },
+				.GetValue = [this]()				{ return BuildCookRun->GetZenPakStreamingPath(); },
+				.SetValue = [this](FString Value)	{ BuildCookRun->SetZenPakStreamingPath(Value); },
 				.GetDefaultValue = EmptyString,
 				.IsVisible = ForZenWS,
 				.Validation = FValidation({ELauncherProfileValidationErrors::ZenPakStreamingRequiresDeployAndLaunch}),
@@ -345,11 +382,11 @@ namespace ProjectLauncher
 		);
 	}
 
-	void FGenericProfileTreeBuilder::AddSubmissionPackageProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddSubmissionPackageProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		auto TryGetTargetPlatform = [this](const ITargetPlatform*& OutPlatform)
 		{
-			const TArray<FString>& CookedPlatforms = Profile->GetCookedPlatforms();
+			const TArray<FString>& CookedPlatforms = BuildCookRun->GetCookedPlatforms();
 			if (CookedPlatforms.Num() == 1)
 			{
 				const TArray<ITargetPlatform*>& TargetPlatforms = GetTargetPlatformManager()->GetTargetPlatforms();
@@ -375,13 +412,13 @@ namespace ProjectLauncher
 
 		auto IsBasedOnReleaseVersionVisible = [this]
 		{
-			return ForSubmissionPackage() && (Profile->IsCreatingDLC() || Profile->IsGeneratingPatch());
+			return ForSubmissionPackage() && (BuildCookRun->IsCreatingDLC() || BuildCookRun->IsGeneratingPatch());
 		};
 
 		auto IsOriginalReleaseVersionVisible = [this, TryGetTargetPlatform]
 		{
 			const ITargetPlatform* Platform;
-			return ForSubmissionPackage() && TryGetTargetPlatform(Platform) && Platform->RequiresOriginalReleaseVersionForPatch() && Profile->IsGeneratingPatch();
+			return ForSubmissionPackage() && TryGetTargetPlatform(Platform) && Platform->RequiresOriginalReleaseVersionForPatch() && BuildCookRun->IsGeneratingPatch();
 		};
 
 
@@ -405,52 +442,52 @@ namespace ProjectLauncher
 		// ... release version ...
 		.AddBoolean( LOCTEXT("CreateReleaseLabel", "Create Release Version"),
 			{
-				.GetValue = [this]()				{ return Profile->IsCreatingReleaseVersion(); },
-				.SetValue = [this](bool bValue)		{ Profile->SetCreateReleaseVersion(bValue); },
-				.GetDefaultValue = [this]()			{ return DefaultProfile->IsCreatingReleaseVersion(); },
+				.GetValue = [this]()				{ return BuildCookRun->IsCreatingReleaseVersion(); },
+				.SetValue = [this](bool bValue)		{ BuildCookRun->SetCreateReleaseVersion(bValue); },
+				.GetDefaultValue = [this]()			{ return Owner.DefaultBuildCookRun->IsCreatingReleaseVersion(); },
 				.IsVisible = ForSubmissionPackage,
 			}
 		)
 		.AddString( LOCTEXT("ReleaseVersionNameLabel", "Release Version Name"),
 			{
-				.GetValue = [this]()				{ return Profile->GetCreateReleaseVersionName(); },
-				.SetValue = [this](FString Value)	{ Profile->SetCreateReleaseVersionName(Value); },
-				.GetDefaultValue = [this]()			{ return DefaultProfile->GetCreateReleaseVersionName(); },
+				.GetValue = [this]()				{ return BuildCookRun->GetCreateReleaseVersionName(); },
+				.SetValue = [this](FString Value)	{ BuildCookRun->SetCreateReleaseVersionName(Value); },
+				.GetDefaultValue = [this]()			{ return Owner.DefaultBuildCookRun->GetCreateReleaseVersionName(); },
 				.IsVisible = ForSubmissionPackage,
-				.IsEnabled = [this]()				{ return Profile->IsCreatingReleaseVersion() || Profile->IsGeneratingPatch(); },
+				.IsEnabled = [this]()				{ return BuildCookRun->IsCreatingReleaseVersion() || BuildCookRun->IsGeneratingPatch(); },
 			}
 		)
 
 		// ... various release/distribution options ....
 		.AddBoolean( LOCTEXT("EncryptIniLabel", "Encrypt ini files"),
 			{
-				.GetValue = [this]()				{ return Profile->IsEncryptingIniFiles(); },
-				.SetValue = [this](bool bValue)		{ Profile->SetEncryptingIniFiles(bValue); },
-				.GetDefaultValue = [this]()			{ return DefaultProfile->IsEncryptingIniFiles(); },
+				.GetValue = [this]()				{ return BuildCookRun->IsEncryptingIniFiles(); },
+				.SetValue = [this](bool bValue)		{ BuildCookRun->SetEncryptingIniFiles(bValue); },
+				.GetDefaultValue = [this]()			{ return Owner.DefaultBuildCookRun->IsEncryptingIniFiles(); },
 				.IsVisible = ForSubmissionPackage,
 			}
 		)
 		.AddBoolean( LOCTEXT("ForDistributionLabel", "This build is for distribution to the public"),
 			{
-				.GetValue = [this]()				{ return Profile->IsForDistribution(); },
-				.SetValue = [this](bool bValue)		{ Profile->SetForDistribution(bValue); },
-				.GetDefaultValue = [this]()			{ return DefaultProfile->IsForDistribution(); },
+				.GetValue = [this]()				{ return BuildCookRun->IsForDistribution(); },
+				.SetValue = [this](bool bValue)		{ BuildCookRun->SetForDistribution(bValue); },
+				.GetDefaultValue = [this]()			{ return Owner.DefaultBuildCookRun->IsForDistribution(); },
 				.IsVisible = ForSubmissionPackage,
 			}
 		)
 		.AddBoolean( LOCTEXT("IncludePrereqLabel", "Include an installer for prerequisites"),
 			{
-				.GetValue = [this]()				{ return Profile->IsIncludingPrerequisites(); },
-				.SetValue = [this](bool bValue)		{ Profile->SetIncludePrerequisites(bValue); },
-				.GetDefaultValue = [this]()			{ return DefaultProfile->IsIncludingPrerequisites(); },
+				.GetValue = [this]()				{ return BuildCookRun->IsIncludingPrerequisites(); },
+				.SetValue = [this](bool bValue)		{ BuildCookRun->SetIncludePrerequisites(bValue); },
+				.GetDefaultValue = [this]()			{ return Owner.DefaultBuildCookRun->IsIncludingPrerequisites(); },
 				.IsVisible = ForSubmissionPackage,
 			}
 		)
 		.AddBoolean( LOCTEXT("BinaryConfigLabel", "Make a binary config file for faster runtime settings"),
 			{
-				.GetValue = [this]()				{ return Profile->MakeBinaryConfig(); },
-				.SetValue = [this](bool bValue)		{ Profile->SetMakeBinaryConfig(bValue); },
-				.GetDefaultValue = [this]()			{ return DefaultProfile->MakeBinaryConfig(); },
+				.GetValue = [this]()				{ return BuildCookRun->MakeBinaryConfig(); },
+				.SetValue = [this](bool bValue)		{ BuildCookRun->SetMakeBinaryConfig(bValue); },
+				.GetDefaultValue = [this]()			{ return Owner.DefaultBuildCookRun->MakeBinaryConfig(); },
 				.IsVisible = ForSubmissionPackage,
 			}
 		)
@@ -458,63 +495,63 @@ namespace ProjectLauncher
 		// ... patch/DLC options ...
 		.AddBoolean( LOCTEXT("CreatePatchLabel", "Create Patch"),
 			{
-				.GetValue = [this]()				{ return Profile->IsGeneratingPatch(); },
-				.SetValue = [this](bool bValue)		{ Profile->SetGeneratePatch(bValue); },
-				.GetDefaultValue = [this]()			{ return DefaultProfile->IsGeneratingPatch(); },
+				.GetValue = [this]()				{ return BuildCookRun->IsGeneratingPatch(); },
+				.SetValue = [this](bool bValue)		{ BuildCookRun->SetGeneratePatch(bValue); },
+				.GetDefaultValue = [this]()			{ return Owner.DefaultBuildCookRun->IsGeneratingPatch(); },
 				.IsVisible = [this]()				{ return ForSubmissionPackage(); },
-				.IsEnabled = [this]()				{ return !Profile->IsCreatingDLC(); },
+				.IsEnabled = [this]()				{ return !BuildCookRun->IsCreatingDLC(); },
 			}
 		)
 		.AddBoolean( LOCTEXT("CreateDLCLabel", "Create DLC"),
 			{
-				.GetValue = [this]()				{ return Profile->IsCreatingDLC(); },
-				.SetValue = [this](bool bValue)		{ Profile->SetCreateDLC(bValue); },
-				.GetDefaultValue = [this]()			{ return DefaultProfile->IsCreatingDLC(); },
+				.GetValue = [this]()				{ return BuildCookRun->IsCreatingDLC(); },
+				.SetValue = [this](bool bValue)		{ BuildCookRun->SetCreateDLC(bValue); },
+				.GetDefaultValue = [this]()			{ return Owner.DefaultBuildCookRun->IsCreatingDLC(); },
 				.IsVisible = [this]()				{ return ForSubmissionPackage(); },
-				.IsEnabled = [this]()				{ return !Profile->IsGeneratingPatch(); },
+				.IsEnabled = [this]()				{ return !BuildCookRun->IsGeneratingPatch(); },
 			}
 		)
 
 		.AddString( LOCTEXT("BasedOnReleaseVersionNameLabel", "Based On Release Version Name"),
 			{
-				.GetValue = [this]()				{ return Profile->GetBasedOnReleaseVersionName(); },
-				.SetValue = [this](FString Value)	{ Profile->SetBasedOnReleaseVersionName(Value); },
-				.GetDefaultValue = [this]()			{ return DefaultProfile->GetBasedOnReleaseVersionName(); },
+				.GetValue = [this]()				{ return BuildCookRun->GetBasedOnReleaseVersionName(); },
+				.SetValue = [this](FString Value)	{ BuildCookRun->SetBasedOnReleaseVersionName(Value); },
+				.GetDefaultValue = [this]()			{ return Owner.DefaultBuildCookRun->GetBasedOnReleaseVersionName(); },
 				.IsVisible = IsBasedOnReleaseVersionVisible,
 			}
 		)
 		.AddString( LOCTEXT("OriginalReleaseVersionNameLabel", "Original Release Version Name"),
 			{
-				.GetValue = [this]()				{ return Profile->GetOriginalReleaseVersionName(); },
-				.SetValue = [this](FString Value)	{ Profile->SetOriginalReleaseVersionName(Value); },
-				.GetDefaultValue = [this]()			{ return DefaultProfile->GetOriginalReleaseVersionName(); },
+				.GetValue = [this]()				{ return BuildCookRun->GetOriginalReleaseVersionName(); },
+				.SetValue = [this](FString Value)	{ BuildCookRun->SetOriginalReleaseVersionName(Value); },
+				.GetDefaultValue = [this]()			{ return Owner.DefaultBuildCookRun->GetOriginalReleaseVersionName(); },
 				.IsVisible = IsOriginalReleaseVersionVisible,
 			}
 		)
 
 		.AddBoolean( LOCTEXT("AddPatchLevelLabel", "Add Patch Level (not generally needed)"),
 			{
-				.GetValue = [this]()				{ return Profile->ShouldAddPatchLevel(); },
-				.SetValue = [this](bool bValue)		{ Profile->SetAddPatchLevel(bValue); },
-				.GetDefaultValue = [this]()			{ return DefaultProfile->ShouldAddPatchLevel(); },
-				.IsVisible = [this]()				{ return ForSubmissionPackage() && Profile->IsGeneratingPatch(); },
+				.GetValue = [this]()				{ return BuildCookRun->ShouldAddPatchLevel(); },
+				.SetValue = [this](bool bValue)		{ BuildCookRun->SetAddPatchLevel(bValue); },
+				.GetDefaultValue = [this]()			{ return Owner.DefaultBuildCookRun->ShouldAddPatchLevel(); },
+				.IsVisible = [this]()				{ return ForSubmissionPackage() && BuildCookRun->IsGeneratingPatch(); },
 			}
 		)
 
 		.AddString( LOCTEXT("DLCNameLabel", "DLC Name"),
 			{
-				.GetValue = [this]()				{ return Profile->GetDLCName(); },
-				.SetValue = [this](FString Value)	{ Profile->SetDLCName(Value); },
-				.GetDefaultValue = [this]()			{ return DefaultProfile->GetDLCName(); },
-				.IsVisible = [this]()				{ return ForSubmissionPackage() && Profile->IsCreatingDLC(); },
+				.GetValue = [this]()				{ return BuildCookRun->GetDLCName(); },
+				.SetValue = [this](FString Value)	{ BuildCookRun->SetDLCName(Value); },
+				.GetDefaultValue = [this]()			{ return Owner.DefaultBuildCookRun->GetDLCName(); },
+				.IsVisible = [this]()				{ return ForSubmissionPackage() && BuildCookRun->IsCreatingDLC(); },
 			}
 		)
 		.AddBoolean( LOCTEXT("DLCIncludeEngineLabel", "DLC Includes Engine Content"),
 			{
-				.GetValue = [this]()				{ return Profile->IsDLCIncludingEngineContent(); },
-				.SetValue = [this](bool bValue)		{ Profile->SetDLCIncludeEngineContent(bValue); },
-				.GetDefaultValue = [this]()			{ return DefaultProfile->IsDLCIncludingEngineContent(); },
-				.IsVisible = [this]()				{ return ForSubmissionPackage() && Profile->IsCreatingDLC(); },
+				.GetValue = [this]()				{ return BuildCookRun->IsDLCIncludingEngineContent(); },
+				.SetValue = [this](bool bValue)		{ BuildCookRun->SetDLCIncludeEngineContent(bValue); },
+				.GetDefaultValue = [this]()			{ return Owner.DefaultBuildCookRun->IsDLCIncludingEngineContent(); },
+				.IsVisible = [this]()				{ return ForSubmissionPackage() && BuildCookRun->IsCreatingDLC(); },
 			}
 		)
 
@@ -522,13 +559,13 @@ namespace ProjectLauncher
 	}
 
 
-	void FGenericProfileTreeBuilder::AddIncrementalCookProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddIncrementalCookProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddBoolean( LOCTEXT("IncrementalCookLabel", "Incremental Cook"),
 			{
-				.GetValue = [this]()			{ return Profile->IsCookingIncrementally(); },
-				.SetValue = [this](bool bValue)	{ Profile->SetIncrementalCooking(bValue); },
-				.GetDefaultValue = [this]()		{ return DefaultProfile->IsCookingIncrementally(); },
+				.GetValue = [this]()			{ return BuildCookRun->IsCookingIncrementally(); },
+				.SetValue = [this](bool bValue)	{ BuildCookRun->SetIncrementalCooking(bValue); },
+				.GetDefaultValue = [this]()		{ return Owner.DefaultBuildCookRun->IsCookingIncrementally(); },
 				.IsVisible = ForEnabledCooked,
 				.Validation = FValidation({ELauncherProfileValidationErrors::UnversionedAndIncremental}),
 			}
@@ -537,55 +574,43 @@ namespace ProjectLauncher
 
 
 
-	void FGenericProfileTreeBuilder::AddCookProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddCookProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddBoolean( LOCTEXT("CookLabel", "Cook Content"),
 			{
 				.GetValue = [this]()			{ return GetCook(); },
 				.SetValue = [this](bool bValue)	{ SetCook(bValue); },
-				.GetDefaultValue = [this]()		{ return GetCook(DefaultProfile); },
+				.GetDefaultValue = [this]()		{ return GetCook(Owner.DefaultBuildCookRun); },
 				.IsVisible = ForCooked,
 				.Validation = FValidation({ELauncherProfileValidationErrors::CopyToDeviceRequiresCookByTheBook, ELauncherProfileValidationErrors::GeneratingPatchesCanOnlyRunFromByTheBookCookMode, ELauncherProfileValidationErrors::GeneratingChunksRequiresCookByTheBook}),
 			}
 		);
 	}
 
-	void FGenericProfileTreeBuilder::AddBuildProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddBuildProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddBoolean( LOCTEXT("BuildLabel", "Build the game"),
 			{
 				.GetValue = [this]()			{ return GetBuild(); },
 				.SetValue = [this](bool bValue)	{ SetBuild(bValue); },
-				.GetDefaultValue = [this]()		{ return GetBuild(DefaultProfile); },
+				.GetDefaultValue = [this]()		{ return GetBuild(Owner.DefaultBuildCookRun); },
 			}
 		);
 	}
 
-	void FGenericProfileTreeBuilder::AddForceBuildProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddForceBuildProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddBoolean( LOCTEXT("ForceBuildLabel", "Build even if a pre-built target exists"),
 			{
 				.GetValue = [this]()			{ return GetForceBuild(); },
 				.SetValue = [this](bool bValue)	{ SetForceBuild(bValue); },
-				.GetDefaultValue = [this]()		{ return GetForceBuild(DefaultProfile); },
+				.GetDefaultValue = [this]()		{ return GetForceBuild(Owner.DefaultBuildCookRun); },
 				.IsEnabled = ForCode,
 			}
 		);
 	}
 
-	void FGenericProfileTreeBuilder::AddBuildUATProperty( FLaunchProfileTreeNode& HeadingNode )
-	{
-		HeadingNode.AddBoolean( LOCTEXT("BuildUATLabel", "Build UAT"),
-			{
-				.GetValue = [this]()			{ return Profile->IsBuildingUAT(); },
-				.SetValue = [this](bool bValue)	{ Profile->SetBuildUAT(bValue); },
-				.GetDefaultValue = [this]()		{ return DefaultProfile->IsBuildingUAT(); },
-				.IsEnabled = ForCode,
-			}
-		);
-	}
-
-	void FGenericProfileTreeBuilder::AddArchitectureProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddArchitectureProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		static const struct
 		{
@@ -611,9 +636,9 @@ namespace ProjectLauncher
 					.IsVisible = [this, TargetType]()       { return CachedBuildTargetTypes.Contains(TargetType) && CachedBuildTargetArchitectures[TargetType].Num() > 0; }
 				},
 				SNew(SCustomLaunchStringCombo)
-				.OnSelectionChanged( this, &FGenericProfileTreeBuilder::SetArchitecture, TargetType )
-				.SelectedItem( this, &FGenericProfileTreeBuilder::GetArchitecture, TargetType)
-				.GetDisplayName( this, &FGenericProfileTreeBuilder::GetArchitectureDisplayName )
+				.OnSelectionChanged( this, &FGenericProfileTreeBuilder::FBuildCookRun::SetArchitecture, TargetType )
+				.SelectedItem( this, &FGenericProfileTreeBuilder::FBuildCookRun::GetArchitecture, TargetType)
+				.GetDisplayName( this, &FGenericProfileTreeBuilder::FBuildCookRun::GetArchitectureDisplayName )
 				.Items_Lambda( [this, TargetType]() { return CachedBuildTargetArchitectures[TargetType];} )
 			);
 
@@ -623,12 +648,12 @@ namespace ProjectLauncher
 
 
 
-	void FGenericProfileTreeBuilder::AddStagingDirectoryProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddStagingDirectoryProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddDirectoryString( LOCTEXT("CustomStagingPathLabel", "Custom Stage Directory"),
 			{
-				.GetValue = [this]()				{ return Profile->GetPackageDirectory(); },
-				.SetValue = [this](FString Value)	{ Profile->SetPackageDirectory(Value); },
+				.GetValue = [this]()				{ return BuildCookRun->GetPackageDirectory(); },
+				.SetValue = [this](FString Value)	{ BuildCookRun->SetPackageDirectory(Value); },
 				.GetDefaultValue = EmptyString,
 				.IsVisible = ForCooked,
 				.Validation = FValidation({ELauncherProfileValidationErrors::NoPackageDirectorySpecified}),
@@ -636,28 +661,28 @@ namespace ProjectLauncher
 		);
 	}
 
-	void FGenericProfileTreeBuilder::AddArchiveBuildProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddArchiveBuildProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddBoolean( LOCTEXT("ArchiveBuildLabel", "Archive Build"),
 			{
-				.GetValue = [this]()			{ return Profile->IsArchiving(); },
-				.SetValue = [this](bool bValue)	{ Profile->SetArchive(bValue); },
-				.GetDefaultValue = [this]()		{ return DefaultProfile->IsArchiving(); },
+				.GetValue = [this]()			{ return BuildCookRun->IsArchiving(); },
+				.SetValue = [this](bool bValue)	{ BuildCookRun->SetArchive(bValue); },
+				.GetDefaultValue = [this]()		{ return Owner.DefaultBuildCookRun->IsArchiving(); },
 				.IsVisible = ForCooked,
 			}
 		);
 	}
 
 
-	void FGenericProfileTreeBuilder::AddArchiveBuildDirectoryProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddArchiveBuildDirectoryProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddDirectoryString( LOCTEXT("ArchivePathLabel", "Archive Directory"),
 			{
-				.GetValue = [this]()				{ return Profile->GetArchiveDirectory(); },
-				.SetValue = [this](FString Value)	{ Profile->SetArchiveDirectory(Value); },
+				.GetValue = [this]()				{ return BuildCookRun->GetArchiveDirectory(); },
+				.SetValue = [this](FString Value)	{ BuildCookRun->SetArchiveDirectory(Value); },
 				.GetDefaultValue = EmptyString,
 				.IsVisible = ForCooked,				
-				.IsEnabled = [this]()				{ return Profile->IsArchiving(); },
+				.IsEnabled = [this]()				{ return BuildCookRun->IsArchiving(); },
 				.Validation = FValidation({ELauncherProfileValidationErrors::NoArchiveDirectorySpecified}),
 			}
 		);
@@ -665,33 +690,33 @@ namespace ProjectLauncher
 
 
 
-	void FGenericProfileTreeBuilder::AddDeployProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddDeployProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddBoolean( LOCTEXT("DeployLabel", "Deploy To Device"),
 			{
 				.GetValue = [this]()			{ return GetDeployToDevice(); },
 				.SetValue = [this](bool bValue)	{ SetDeployToDevice(bValue); },
-				.GetDefaultValue = [this]()		{ return GetDeployToDevice(DefaultProfile); },
+				.GetDefaultValue = [this]()		{ return GetDeployToDevice(Owner.DefaultBuildCookRun); },
 				.IsVisible = [this]()			{ return (ContentScheme != EContentScheme::CookOnTheFly) && (ContentScheme != EContentScheme::SubmissionPackage); },
 				.Validation = FValidation({ELauncherProfileValidationErrors::CopyToDeviceRequiresCookByTheBook, ELauncherProfileValidationErrors::CopyToDeviceRequiresNoPackaging, ELauncherProfileValidationErrors::ZenPakStreamingRequiresDeployAndLaunch, ELauncherProfileValidationErrors::DeployedDeviceGroupRequired }),
 			}
 		);
 	}
 
-	void FGenericProfileTreeBuilder::AddIncrementalDeployProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddIncrementalDeployProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddBoolean( LOCTEXT("DeployModifiedLabel", "Only Deploy Modified Content"),
 			{
-				.GetValue = [this]()			{ return Profile->IsDeployingIncrementally(); },
-				.SetValue = [this](bool bValue)	{ Profile->SetIncrementalDeploying(bValue); },
-				.GetDefaultValue = [this]()		{ return DefaultProfile->IsDeployingIncrementally(); },
+				.GetValue = [this]()			{ return BuildCookRun->IsDeployingIncrementally(); },
+				.SetValue = [this](bool bValue)	{ BuildCookRun->SetIncrementalDeploying(bValue); },
+				.GetDefaultValue = [this]()		{ return Owner.DefaultBuildCookRun->IsDeployingIncrementally(); },
 				.IsVisible = [this]()			{ return (ContentScheme != EContentScheme::CookOnTheFly) && (ContentScheme != EContentScheme::SubmissionPackage); },
 				.IsEnabled = ForDeployment,
 			}
 		);
 	}
 
-	void FGenericProfileTreeBuilder::AddTargetDeviceProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddTargetDeviceProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddWidget( LOCTEXT("TargetDeviceLabel", "Target Device"), 
 			{
@@ -704,47 +729,47 @@ namespace ProjectLauncher
 	}
 
 
-	void FGenericProfileTreeBuilder::AddRunProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddRunProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddBoolean( LOCTEXT("RunLabel", "Run"),
 			{
 				.GetValue = [this]()			{ return GetIsRunning(); },
 				.SetValue = [this](bool bValue)	{ SetIsRunning(bValue); },
-				.GetDefaultValue = [this]()		{ return GetIsRunning(DefaultProfile); },
-				.IsVisible = [this]()           { return (ContentScheme != EContentScheme::SubmissionPackage) && Profile->GetAutomatedTests().Num() == 0; }, // run is implied when there are automated tests
+				.GetDefaultValue = [this]()		{ return GetIsRunning(Owner.DefaultBuildCookRun); },
+				.IsVisible = [this]()           { return (ContentScheme != EContentScheme::SubmissionPackage) && Owner.Profile->GetAutomatedTests().Num() == 0; }, // run is implied when there are automated tests
 				.Validation = FValidation({ELauncherProfileValidationErrors::ZenPakStreamingRequiresDeployAndLaunch, ELauncherProfileValidationErrors::NoLaunchRoleDeviceAssigned}),
 			}
 		);
 	}
 
 
-	void FGenericProfileTreeBuilder::AddInitialMapProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddInitialMapProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		// todo: custom map picker 
 		HeadingNode.AddWidget( LOCTEXT("InitialMapLabel", "Initial Map"), 
 			{
-				.IsDefault = [this]()		{ return Profile->GetDefaultLaunchRole()->GetInitialMap().IsEmpty(); },
-				.SetToDefault = [this]()	{ Profile->GetDefaultLaunchRole()->SetInitialMap(FString()); InitalMapCombo->SetSelectedItem(GetInitialMap()); },
+				.IsDefault = [this]()		{ return BuildCookRun->GetDefaultLaunchRole()->GetInitialMap().IsEmpty(); },
+				.SetToDefault = [this]()	{ BuildCookRun->GetDefaultLaunchRole()->SetInitialMap(FString()); InitalMapCombo->SetSelectedItem(GetInitialMap()); },
 				.IsVisible = [this]()		{ return (ContentScheme != EContentScheme::SubmissionPackage); },
 				.IsEnabled = ForRun,
 				.Validation = FValidation({ELauncherProfileValidationErrors::InitialMapNotAvailable}),
 			},
 			SAssignNew(InitalMapCombo, SSearchableComboBox)
-			.OptionsSource(&CachedStartupMaps)
-			.OnSelectionChanged( this, &FGenericProfileTreeBuilder::OnInitialMapChanged )
-			.OnGenerateWidget( this, &FGenericProfileTreeBuilder::OnGenerateComboWidget )
-			.OnComboBoxOpening( this, &FGenericProfileTreeBuilder::CacheStartupMapList )
+			.OptionsSource(&Owner.CachedStartupMaps)
+			.OnSelectionChanged( this, &FGenericProfileTreeBuilder::FBuildCookRun::OnInitialMapChanged )
+			.OnGenerateWidget( Owner.AsShared(), &FGenericProfileTreeBuilder::OnGenerateComboWidget )
+			.OnComboBoxOpening( Owner.AsShared(), &FGenericProfileTreeBuilder::CacheStartupMapList )
 			.Content()
 			[
 				SNew(STextBlock)
-				.Text_Lambda( [this]() { return FText::FromString( *Profile->GetDefaultLaunchRole()->GetInitialMap() ); } )
+				.Text_Lambda( [this]() { return FText::FromString( *BuildCookRun->GetDefaultLaunchRole()->GetInitialMap() ); } )
 				.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
 			]
 		);
 	}
 
 
-	void FGenericProfileTreeBuilder::AddCommandLineProperty( FLaunchProfileTreeNode& HeadingNode )
+	void FGenericProfileTreeBuilder::FBuildCookRun::AddCommandLineProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
 		HeadingNode.AddCommandLineString( LOCTEXT("CommandLineLabel", "Additional Command Line"), 
 			{
@@ -811,28 +836,50 @@ namespace ProjectLauncher
 
 
 
-	void FGenericProfileTreeBuilder::OnValidateProfile()
+	void FGenericProfileTreeBuilder::FBuildCookRun::OnValidateProfile(ILauncherProfileUATCommandRef UATCommand)
 	{
+		if (UATCommand != BuildCookRun)
+		{
+			return;
+		}
+
 		// verify that IoStore is available when a Zen Workflow is in use
 		if ((ContentScheme == EContentScheme::ZenStreaming || ContentScheme == EContentScheme::ZenPakStreaming))
 		{
-			if (!Model->GetProjectSettings(Profile).bUseIoStore)
+			if (!Model->GetProjectSettings(Owner.Profile).bUseIoStore)
 			{
-				Profile->AddCustomError(TEXT("Validation_ZenNeedsIoStore"), LOCTEXT("Error_ZenNeedsIoStore", "Zen Workflows require IoStore to be enabled in your project's Packaging Settings. It cannot be overridden in a profile"));
+				Owner.Profile->AddCustomError(TEXT("Validation_ZenNeedsIoStore"), LOCTEXT("Error_ZenNeedsIoStore", "Zen Workflows require IoStore to be enabled in your project's Packaging Settings. It cannot be overridden in a profile"), BuildCookRun.ToSharedPtr());
 			}
 			
-			if (!Model->GetProjectSettings(Profile).bAllowRemoteNetworkService && Model->IsUsingRemotePlatform(Profile))
+			if (!Model->GetProjectSettings(Owner.Profile).bAllowRemoteNetworkService && Model->IsUsingRemotePlatform(BuildCookRun))
 			{
-				Profile->AddCustomError(TEXT("Validation_ZenNeedsRemotePermission"), LOCTEXT("Error_ZenNeedsRemotePermission", "Zen Workflows for remote devices need [Zen.AutoLaunch]:AllowRemoteNetworkService=true. It cannot be overridden in a profile"));
+				Owner.Profile->AddCustomError(TEXT("Validation_ZenNeedsRemotePermission"), LOCTEXT("Error_ZenNeedsRemotePermission", "Zen Workflows for remote devices need [Zen.AutoLaunch]:AllowRemoteNetworkService=true. It cannot be overridden in a profile"), BuildCookRun.ToSharedPtr());
 			}
 		}
 
 		if (CachedBuildTargetTypes.Contains(EBuildTargetType::Game) && CachedBuildTargetTypes.Contains(EBuildTargetType::Client))
 		{
-			Profile->AddCustomError(TEXT("Validation_GameAndClientTargetsDisallowed"), LOCTEXT("Error_NoGameAndClient", "Cannot specify Game and Client targets to be built together"));
+			Owner.Profile->AddCustomError(TEXT("Validation_GameAndClientTargetsDisallowed"), LOCTEXT("Error_NoGameAndClient", "Cannot specify Game and Client targets to be built together"), BuildCookRun.ToSharedPtr());
 		}
 	}
 
+	void FGenericProfileTreeBuilder::OnUATCommandAdded(const ILauncherProfileUATCommandRef& UATCommand)
+	{
+		ILauncherProfileBuildCookRunPtr BuildCookRun = UATCommand->AsBuildCookRun();
+		if (BuildCookRun.IsValid())
+		{
+			BuildCookRunData.Add(BuildCookRun.ToSharedRef(), MakeShared<FBuildCookRun>(*this, BuildCookRun.ToSharedRef(), Model));
+		}
+	}
+
+	void FGenericProfileTreeBuilder::OnUATCommandRemoved(const ILauncherProfileUATCommandRef& UATCommand)
+	{
+		ILauncherProfileBuildCookRunPtr BuildCookRun = UATCommand->AsBuildCookRun();
+		if (BuildCookRun.IsValid())
+		{
+			BuildCookRunData.Remove(BuildCookRun.ToSharedRef());
+		}
+	}
 
 	void FGenericProfileTreeBuilder::OnPropertyChanged()
 	{
@@ -864,14 +911,9 @@ namespace ProjectLauncher
 			CachedStartupMaps.Add(MakeShared<FString>(Map));
 		}
 
-		if (InitalMapCombo.IsValid())
-		{
-			InitalMapCombo->SetSelectedItem( GetInitialMap(), ESelectInfo::Direct );
-			InitalMapCombo->RefreshOptions();
-		}
 	}
 
-	void FGenericProfileTreeBuilder::CacheArchitectures()
+	void FGenericProfileTreeBuilder::FBuildCookRun::CacheArchitectures()
 	{
 		CachedBuildTargetArchitectures.Reset();
 		CachedBuildTargetArchitectures.Add(EBuildTargetType::Game);
@@ -880,7 +922,7 @@ namespace ProjectLauncher
 		CachedBuildTargetArchitectures.Add(EBuildTargetType::Editor);
 
 		// gather all architecures for each target type
-		for (const PlatformInfo::FTargetPlatformInfo* PlatformInfo : Model->GetPlatformInfos(Profile))
+		for (const PlatformInfo::FTargetPlatformInfo* PlatformInfo : Model->GetPlatformInfos(BuildCookRun))
 		{
 			const ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->FindTargetPlatform(PlatformInfo->IniPlatformName);
 			if (TargetPlatform)
@@ -909,11 +951,11 @@ namespace ProjectLauncher
 		InsertProjectDefault( CachedBuildTargetArchitectures[EBuildTargetType::Editor] );
 	}
 
-	void FGenericProfileTreeBuilder::CacheBuildTargets()
+	void FGenericProfileTreeBuilder::FBuildCookRun::CacheBuildTargets()
 	{
 		CachedBuildTargetTypes.Reset();
 
-		TArray<FTargetInfo> TargetInfos = Model->GetBuildTargetInfos(Profile);
+		TArray<FTargetInfo> TargetInfos = Model->GetBuildTargetInfos(Owner.Profile, BuildCookRun);
 		for (const FTargetInfo& TargetInfo : TargetInfos)
 		{
 			CachedBuildTargetTypes.Add(TargetInfo.Type);
@@ -937,38 +979,38 @@ namespace ProjectLauncher
 
 
 
-	void FGenericProfileTreeBuilder::SetSelectedPlatforms( TArray<FString> SelectedPlatforms )
+	void FGenericProfileTreeBuilder::FBuildCookRun::SetSelectedPlatforms( TArray<FString> SelectedPlatforms )
 	{
 		if (bHasAdvancedPlatformTargets)
 		{
-			Profile->ClearCookedPlatforms();
+			BuildCookRun->ClearCookedPlatforms();
 			for (const FString& Platform : SelectedPlatforms)
 			{
-				Profile->AddCookedPlatform(Platform);
+				BuildCookRun->AddCookedPlatform(Platform);
 			}
 		}
 		else
 		{
-			Profile->ClearCookedPlatforms();
+			BuildCookRun->ClearCookedPlatforms();
 
 			FString BuildTarget = (GetBuildTargets().Num() > 0) ? GetBuildTargets()[0] : FString();
-			FTargetInfo BuildTargetInfo = Model->GetBuildTargetInfo(BuildTarget, GetProjectPath());
+			FTargetInfo BuildTargetInfo = Model->GetBuildTargetInfo(BuildTarget, Owner.GetProjectPath());
 
 			for (const FString& Platform : SelectedPlatforms)
 			{
-				Profile->AddCookedPlatform( FModel::GetBuildTargetPlatformName(Platform, BuildTargetInfo));
+				BuildCookRun->AddCookedPlatform( FModel::GetBuildTargetPlatformName(Platform, BuildTargetInfo));
 			}
 		}
 
-		if (Profile->GetDefaultDeployPlatform() != NAME_None)
+		if (BuildCookRun->GetDefaultDeployPlatform() != NAME_None)
 		{
 			FString DeployPlatform = (GetSelectedPlatforms().Num() > 0) ? GetSelectedPlatforms()[0] : FPlatformProperties::IniPlatformName();
-			Profile->SetDefaultDeployPlatform(FName(*DeployPlatform));
+			BuildCookRun->SetDefaultDeployPlatform(FName(*DeployPlatform));
 		}
 
 		ValidateArchitectures();
 
-		OnPropertyChanged();
+		Owner.OnPropertyChanged();
 
 		if (DeployDeviceListView)
 		{
@@ -978,17 +1020,17 @@ namespace ProjectLauncher
 		CacheArchitectures();
 	}
 
-	TArray<FString> FGenericProfileTreeBuilder::GetSelectedPlatforms() const
+	TArray<FString> FGenericProfileTreeBuilder::FBuildCookRun::GetSelectedPlatforms() const
 	{
 		TArray<FString> Platforms;
 
 		if (bHasAdvancedPlatformTargets)
 		{
-			Platforms = Profile->GetCookedPlatforms();
+			Platforms = BuildCookRun->GetCookedPlatforms();
 		}
 		else
 		{
-			for (const FString& Platform : Profile->GetCookedPlatforms())
+			for (const FString& Platform : BuildCookRun->GetCookedPlatforms())
 			{
 				Platforms.Add(FModel::GetPlatformNameWithFlavor(Platform));
 			}
@@ -1010,7 +1052,10 @@ namespace ProjectLauncher
 
 		if (ProfileType != EProfileType::Basic )
 		{
-			Model->UpdateCookedPlatformsFromBuildTarget(Profile);
+			for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
+			{
+				Model->UpdateCookedPlatformsFromBuildTarget(Profile, BuildCookRun);
+			}
 		}
 
 		OnPropertyChanged();
@@ -1024,14 +1069,14 @@ namespace ProjectLauncher
 	}
 
 
-	TArray<FString> FGenericProfileTreeBuilder::GetBuildTargets() const
+	TArray<FString> FGenericProfileTreeBuilder::FBuildCookRun::GetBuildTargets() const
 	{
-		if (ProfileType == EProfileType::Basic)
+		if (Owner.ProfileType == EProfileType::Basic)
 		{
 			check(!bHasAdvancedPlatformTargets);
-			if (Profile->HasBuildTargetSpecified())
+			if (BuildCookRun->HasBuildTargetSpecified())
 			{
-				return Profile->GetBuildTargets();
+				return BuildCookRun->GetBuildTargets();
 			}
 			else
 			{
@@ -1040,24 +1085,24 @@ namespace ProjectLauncher
 		}
 		else
 		{
-			return Profile->GetBuildTargets();
+			return BuildCookRun->GetBuildTargets();
 		}
 	}
 		
-	void FGenericProfileTreeBuilder::SetBuildTargets( TArray<FString> BuildTargets)
+	void FGenericProfileTreeBuilder::FBuildCookRun::SetBuildTargets( TArray<FString> BuildTargets)
 	{
-		Profile->ClearBuildTargets();
+		BuildCookRun->ClearBuildTargets();
 		if (BuildTargets.Num() == 0 || BuildTargets.Contains(FString()))
 		{
-			Profile->SetBuildTargetSpecified(false);
+			BuildCookRun->SetBuildTargetSpecified(false);
 		}
 		else
 		{
-			Profile->SetBuildTargetSpecified(true);
+			BuildCookRun->SetBuildTargetSpecified(true);
 
 			for (const FString& BuildTarget : BuildTargets)
 			{
-				Profile->AddBuildTarget(BuildTarget);
+				BuildCookRun->AddBuildTarget(BuildTarget);
 			}
 		}
 		CacheBuildTargets();
@@ -1065,65 +1110,65 @@ namespace ProjectLauncher
 
 		if (!bHasAdvancedPlatformTargets)
 		{
-			if (ProfileType == EProfileType::Basic )
+			if (Owner.ProfileType == EProfileType::Basic )
 			{
-				Model->UpdatedCookedPlatformsFromDeployDeviceProxy(Profile);
+				Model->UpdatedCookedPlatformsFromDeployDeviceProxy(Owner.Profile, BuildCookRun);
 			}
 			else
 			{
-				Model->UpdateCookedPlatformsFromBuildTarget(Profile);
+				Model->UpdateCookedPlatformsFromBuildTarget(Owner.Profile, BuildCookRun);
 			}
 		}
 
 		ValidateArchitectures();
 
-		OnPropertyChanged();
+		Owner.OnPropertyChanged();
 	}
 
 
-	void FGenericProfileTreeBuilder::SetBuildConfiguration(EBuildConfiguration BuildConfiguration)
+	void FGenericProfileTreeBuilder::FBuildCookRun::SetBuildConfiguration(EBuildConfiguration BuildConfiguration)
 	{
-		Profile->SetBuildConfiguration(BuildConfiguration);
-		OnPropertyChanged();
+		BuildCookRun->SetBuildConfiguration(BuildConfiguration);
+		Owner.OnPropertyChanged();
 	}
 
-	EBuildConfiguration FGenericProfileTreeBuilder::GetBuildConfiguration() const
+	EBuildConfiguration FGenericProfileTreeBuilder::FBuildCookRun::GetBuildConfiguration() const
 	{
-		return Profile->GetBuildConfiguration();
+		return BuildCookRun->GetBuildConfiguration();
 	}
 
 
 
-	void FGenericProfileTreeBuilder::RefreshContentScheme()
+	void FGenericProfileTreeBuilder::FBuildCookRun::RefreshContentScheme()
 	{
-		EContentScheme CurrentContentScheme = Model->DetermineProfileContentScheme(Profile);
+		EContentScheme CurrentContentScheme = Model->DetermineProfileContentScheme(BuildCookRun);
 		SetContentScheme(CurrentContentScheme);
 	}
 
-	void FGenericProfileTreeBuilder::SetContentScheme(EContentScheme InContentScheme)
+	void FGenericProfileTreeBuilder::FBuildCookRun::SetContentScheme(EContentScheme InContentScheme)
 	{
 		ELauncherProfileDeploymentModes::Type DeploymentMode = GetDeployToDevice() ? ELauncherProfileDeploymentModes::CopyToDevice : ELauncherProfileDeploymentModes::DoNotDeploy;
-		Model->SetProfileContentScheme(InContentScheme, Profile, bShouldCook, DeploymentMode );
+		Model->SetProfileContentScheme(InContentScheme, BuildCookRun, bShouldCook, DeploymentMode );
 
 		// refresh the cached content scheme in case the option that was selected is not available
-		ContentScheme = Model->DetermineProfileContentScheme(Profile);
+		ContentScheme = Model->DetermineProfileContentScheme(BuildCookRun);
 
-		OnPropertyChanged();
+		Owner.OnPropertyChanged();
 	}
 
-	bool FGenericProfileTreeBuilder::IsContentSchemeAvailable(EContentScheme InContentScheme, FText& OutReason) const
+	bool FGenericProfileTreeBuilder::FBuildCookRun::IsContentSchemeAvailable(EContentScheme InContentScheme, FText& OutReason) const
 	{
-		FProjectSettings ProjectSettings = Model->GetProjectSettings(Profile);
+		FProjectSettings ProjectSettings = Model->GetProjectSettings(Owner.Profile);
 
 		// basic launch is aimed at launching the current content, not an external build
-		if (ProfileType == EProfileType::Basic && InContentScheme == EContentScheme::ZenPakStreaming)
+		if (Owner.ProfileType == EProfileType::Basic && InContentScheme == EContentScheme::ZenPakStreaming)
 		{
 			// don't set a reason - just hide the item for Basic Launch
 			return false;
 		}
 
 		// cannot create a submission package from the Basic Launch
-		if (ProfileType == EProfileType::Basic && InContentScheme == EContentScheme::SubmissionPackage)
+		if (Owner.ProfileType == EProfileType::Basic && InContentScheme == EContentScheme::SubmissionPackage)
 		{
 			// don't set a reason - just hide the item for Basic Launch
 			return false;
@@ -1146,14 +1191,14 @@ namespace ProjectLauncher
 	
 		// cannot launch via Zen if we're targeting a remote device and Zen isn't accepting external connections
 		if ((InContentScheme == EContentScheme::ZenStreaming || InContentScheme == EContentScheme::ZenPakStreaming) 
-			&& !ProjectSettings.bAllowRemoteNetworkService && Model->IsUsingRemotePlatform(Profile))
+			&& !ProjectSettings.bAllowRemoteNetworkService && Model->IsUsingRemotePlatform(BuildCookRun))
 		{
 			OutReason = LOCTEXT("NoZenReason", "Zen Streaming to a remote device requires AllowRemoteNetworkService");
 			return false;
 		}
 
 		// cannot make a submission package outside of the shipping configuration
-		if (InContentScheme == EContentScheme::SubmissionPackage && Profile->GetBuildConfiguration() != EBuildConfiguration::Shipping)
+		if (InContentScheme == EContentScheme::SubmissionPackage && BuildCookRun->GetBuildConfiguration() != EBuildConfiguration::Shipping)
 		{
 			OutReason = LOCTEXT("SubPkgShippingOnly", "Submission packages require a Shipping build");
 			return false;
@@ -1164,35 +1209,35 @@ namespace ProjectLauncher
 
 
 
-	FString FGenericProfileTreeBuilder::GetCommandLine(EBuildTargetType BuildTarget) const
+	FString FGenericProfileTreeBuilder::FBuildCookRun::GetCommandLine(EBuildTargetType BuildTarget) const
 	{
 		if (BuildTarget == EBuildTargetType::Unknown)
 		{
 			// get unified command line from these two fields. the first is presented in "Build" for old Project Launcher, and the latter is presented in "Launch" for old Project Launcher)
 			// when we save back to the profile, this will be stored just in the "Build" one for clarity (because multiple roles are not supported in old or new project launcher)
-			FString CommandLine = Profile->GetAdditionalCommandLineParameters().TrimStartAndEnd() + TEXT(" ") + Profile->GetDefaultLaunchRole()->GetUATCommandLine().TrimStartAndEnd();
+			FString CommandLine = BuildCookRun->GetAdditionalCommandLineParameters().TrimStartAndEnd() + TEXT(" ") + BuildCookRun->GetDefaultLaunchRole()->GetUATCommandLine().TrimStartAndEnd();
 			CommandLine.TrimStartAndEndInline();
 
 			return CommandLine;
 		}
 		else
 		{
-			return Profile->GetAdditionalTargetCommandLineParameters(BuildTarget).TrimStartAndEnd();
+			return BuildCookRun->GetAdditionalTargetCommandLineParameters(BuildTarget).TrimStartAndEnd();
 		}
 	}
 
-	void FGenericProfileTreeBuilder::SetCommandLine( const FString& NewCommandLine, EBuildTargetType BuildTarget )
+	void FGenericProfileTreeBuilder::FBuildCookRun::SetCommandLine( const FString& NewCommandLine, EBuildTargetType BuildTarget )
 	{
 		if (BuildTarget == EBuildTargetType::Unknown)
 		{
-			Profile->SetAdditionalCommandLineParameters(NewCommandLine);
-			Profile->GetDefaultLaunchRole()->SetCommandLine(TEXT(""));
+			BuildCookRun->SetAdditionalCommandLineParameters(NewCommandLine);
+			BuildCookRun->GetDefaultLaunchRole()->SetCommandLine(TEXT(""));
 		}
 		else
 		{
-			Profile->SetAdditionalTargetCommandLineParameters(NewCommandLine, BuildTarget);
+			BuildCookRun->SetAdditionalTargetCommandLineParameters(NewCommandLine, BuildTarget);
 		}
-		OnPropertyChanged();
+		Owner.OnPropertyChanged();
 	}
 
 
@@ -1201,19 +1246,19 @@ namespace ProjectLauncher
 
 
 
-	void FGenericProfileTreeBuilder::SetCook( bool bCook )
+	void FGenericProfileTreeBuilder::FBuildCookRun::SetCook( bool bCook )
 	{
 		bShouldCook = bCook;
 		RefreshContentScheme();
 	}
 
-	bool FGenericProfileTreeBuilder::GetCook(ILauncherProfilePtr InProfile) const
+	bool FGenericProfileTreeBuilder::FBuildCookRun::GetCook(ILauncherProfileBuildCookRunPtr InBuildCookRun) const
 	{
-		if (InProfile == nullptr)
+		if (InBuildCookRun == nullptr)
 		{
-			InProfile = Profile;
+			InBuildCookRun = BuildCookRun;
 		}
-		return (InProfile->GetCookMode() != ELauncherProfileCookModes::DoNotCook);
+		return (InBuildCookRun->GetCookMode() != ELauncherProfileCookModes::DoNotCook);
 	}
 
 
@@ -1222,13 +1267,13 @@ namespace ProjectLauncher
 
 
 	BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-	TSharedRef<SWidget> FGenericProfileTreeBuilder::CreateDeployDeviceWidget()
+	TSharedRef<SWidget> FGenericProfileTreeBuilder::FBuildCookRun::CreateDeployDeviceWidget()
 	{
-		if (ProfileType == EProfileType::Basic)
+		if (Owner.ProfileType == EProfileType::Basic)
 		{
 			return SNew(SCustomLaunchDeviceListView)
-				.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetDeployDeviceIDs)
-				.SelectedDevices(this, &FGenericProfileTreeBuilder::GetDeployDeviceIDs)
+				.OnSelectionChanged(this, &FGenericProfileTreeBuilder::FBuildCookRun::SetDeployDeviceIDs)
+				.SelectedDevices(this, &FGenericProfileTreeBuilder::FBuildCookRun::GetDeployDeviceIDs)
 				.AllPlatforms(true)
 				.SingleSelect(true)
 			;
@@ -1250,8 +1295,8 @@ namespace ProjectLauncher
 					.VAlign(VAlign_Center)
 					[
 						SNew(SSegmentedControl<EDeployDeviceOption>)
-						.Value( this, &FGenericProfileTreeBuilder::GetDeployDeviceOption)
-						.OnValueChanged(this, &FGenericProfileTreeBuilder::SetDeployDeviceOption)
+						.Value( this, &FGenericProfileTreeBuilder::FBuildCookRun::GetDeployDeviceOption)
+						.OnValueChanged(this, &FGenericProfileTreeBuilder::FBuildCookRun::SetDeployDeviceOption)
 
 						+SSegmentedControl<EDeployDeviceOption>::Slot(EDeployDeviceOption::Default)
 						.HAlign(HAlign_Center)
@@ -1280,15 +1325,15 @@ namespace ProjectLauncher
 					SNew(SVerticalResizeBox)
 					.Visibility_Lambda([this](){ return (GetDeployDeviceOption() == EDeployDeviceOption::Selected) ? EVisibility::Visible : EVisibility::Collapsed; } )
 					.HandleHeight(4)
-					.ContentHeight(this, &FGenericProfileTreeBuilder::GetDeployDeviceListHeight)
-					.ContentHeightChanged(this, &FGenericProfileTreeBuilder::SetDeployDeviceListHeight)
+					.ContentHeight(this, &FGenericProfileTreeBuilder::FBuildCookRun::GetDeployDeviceListHeight)
+					.ContentHeightChanged(this, &FGenericProfileTreeBuilder::FBuildCookRun::SetDeployDeviceListHeight)
 					.HandleColor( FAppStyle::Get().GetSlateColor("Colors.Secondary").GetSpecifiedColor() )
 					[
 						SAssignNew(DeployDeviceListView, SCustomLaunchDeviceListView)
-						.OnDeviceRemoved( this, &FGenericProfileTreeBuilder::OnDeviceRemoved)
-						.OnSelectionChanged(this, &FGenericProfileTreeBuilder::SetDeployDeviceIDs)
-						.SelectedDevices(this, &FGenericProfileTreeBuilder::GetDeployDeviceIDs)
-						.Platforms(this, &FGenericProfileTreeBuilder::GetSelectedPlatforms)
+						.OnDeviceRemoved( this, &FGenericProfileTreeBuilder::FBuildCookRun::OnDeviceRemoved)
+						.OnSelectionChanged(this, &FGenericProfileTreeBuilder::FBuildCookRun::SetDeployDeviceIDs)
+						.SelectedDevices(this, &FGenericProfileTreeBuilder::FBuildCookRun::GetDeployDeviceIDs)
+						.Platforms(this, &FGenericProfileTreeBuilder::FBuildCookRun::GetSelectedPlatforms)
 					]
 				]
 			;
@@ -1297,82 +1342,82 @@ namespace ProjectLauncher
 	END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 
-	void FGenericProfileTreeBuilder::SetDeployDeviceIDs(TArray<FString> DeployDeviceIDs)
+	void FGenericProfileTreeBuilder::FBuildCookRun::SetDeployDeviceIDs(TArray<FString> DeployDeviceIDs)
 	{
-		if (Profile->GetDeployedDeviceGroup() == nullptr)
+		if (BuildCookRun->GetDeployedDeviceGroup() == nullptr)
 		{
-			Profile->SetDeployedDeviceGroup(Model->GetProfileManager()->AddNewDeviceGroup());
+			BuildCookRun->SetDeployedDeviceGroup(Model->GetProfileManager()->AddNewDeviceGroup());
 		}
 
-		Profile->GetDeployedDeviceGroup()->RemoveAllDevices(); 
+		BuildCookRun->GetDeployedDeviceGroup()->RemoveAllDevices(); 
 		for ( const FString& DeviceID : DeployDeviceIDs )
 		{
-			Profile->GetDeployedDeviceGroup()->AddDevice(DeviceID);
+			BuildCookRun->GetDeployedDeviceGroup()->AddDevice(DeviceID);
 		}
 
-		if (ProfileType == EProfileType::Basic)
+		if (Owner.ProfileType == EProfileType::Basic)
 		{
-			Model->UpdatedCookedPlatformsFromDeployDeviceProxy(Profile);
+			Model->UpdatedCookedPlatformsFromDeployDeviceProxy(Owner.Profile, BuildCookRun);
 		}
 
-		OnPropertyChanged();
+		Owner.OnPropertyChanged();
 	}
 
-	TArray<FString> FGenericProfileTreeBuilder::GetDeployDeviceIDs() const
+	TArray<FString> FGenericProfileTreeBuilder::FBuildCookRun::GetDeployDeviceIDs() const
 	{
-		return Profile->GetDeployedDeviceGroup()->GetDeviceIDs();
+		return BuildCookRun->GetDeployedDeviceGroup()->GetDeviceIDs();
 	}
 
-	float FGenericProfileTreeBuilder::GetDeployDeviceListHeight() const
+	float FGenericProfileTreeBuilder::FBuildCookRun::GetDeployDeviceListHeight() const
 	{
 		return DeployDeviceListHeight;
 	}
 
-	void FGenericProfileTreeBuilder::SetDeployDeviceListHeight( float NewHeight )
+	void FGenericProfileTreeBuilder::FBuildCookRun::SetDeployDeviceListHeight( float NewHeight )
 	{
 		static const float MinDeployDeviceListHeight = 100.0f;
 
 		DeployDeviceListHeight = FMath::Max(NewHeight, MinDeployDeviceListHeight);
 
-		TreeData->RequestTreeRefresh();
+		Owner.TreeData->RequestTreeRefresh();
 	}
 
-	void FGenericProfileTreeBuilder::OnDeviceRemoved(FString DeviceID)
+	void FGenericProfileTreeBuilder::FBuildCookRun::OnDeviceRemoved(FString DeviceID)
 	{
 		CachedDeployDeviceIDs.Remove(DeviceID);
 	}
 
-	FGenericProfileTreeBuilder::EDeployDeviceOption FGenericProfileTreeBuilder::GetDeployDeviceOption() const
+	FGenericProfileTreeBuilder::FBuildCookRun::EDeployDeviceOption FGenericProfileTreeBuilder::FBuildCookRun::GetDeployDeviceOption() const
 	{
-		return (Profile->GetDefaultDeployPlatform() == NAME_None) ? EDeployDeviceOption::Selected : EDeployDeviceOption::Default;;
+		return (BuildCookRun->GetDefaultDeployPlatform() == NAME_None) ? EDeployDeviceOption::Selected : EDeployDeviceOption::Default;;
 	}
 
-	void FGenericProfileTreeBuilder::SetDeployDeviceOption( EDeployDeviceOption NewDeployDeviceOption )
+	void FGenericProfileTreeBuilder::FBuildCookRun::SetDeployDeviceOption( EDeployDeviceOption NewDeployDeviceOption )
 	{
 		bool bShow = (NewDeployDeviceOption == EDeployDeviceOption::Selected);
 
 		if (bShow)
 		{
-			Profile->SetDefaultDeployPlatform(NAME_None);
+			BuildCookRun->SetDefaultDeployPlatform(NAME_None);
 
 			// restore the deployed device list again, if any
-			if (CachedDeployDeviceIDs.Num() > 0 && Profile->GetDeployedDeviceGroup()->GetDeviceIDs().Num() == 0)
+			if (CachedDeployDeviceIDs.Num() > 0 && BuildCookRun->GetDeployedDeviceGroup()->GetDeviceIDs().Num() == 0)
 			{
-				SetDeployDeviceIDs(Profile->GetDeployedDeviceGroup()->GetDeviceIDs());
+				SetDeployDeviceIDs(BuildCookRun->GetDeployedDeviceGroup()->GetDeviceIDs());
 				CachedDeployDeviceIDs.Reset();
 			}
 		}
 		else
 		{
 			// to set the 'default' deploy option, its necessary to remove all the devices - take a copy of the values to allow it to be restored
-			CachedDeployDeviceIDs = Profile->GetDeployedDeviceGroup()->GetDeviceIDs();
+			CachedDeployDeviceIDs = BuildCookRun->GetDeployedDeviceGroup()->GetDeviceIDs();
 			SetDeployDeviceIDs(TArray<FString>());
 
 			FString DeployPlatform = (GetSelectedPlatforms().Num() > 0) ? GetSelectedPlatforms()[0] : FPlatformProperties::IniPlatformName();
-			Profile->SetDefaultDeployPlatform(FName(*DeployPlatform));
+			BuildCookRun->SetDefaultDeployPlatform(FName(*DeployPlatform));
 		}
 
-		OnPropertyChanged();
+		Owner.OnPropertyChanged();
 
 		if (DeployDeviceListView)
 		{
@@ -1381,61 +1426,61 @@ namespace ProjectLauncher
 	}
 
 
-	void FGenericProfileTreeBuilder::SetBuild( bool bBuild )
+	void FGenericProfileTreeBuilder::FBuildCookRun::SetBuild( bool bBuild )
 	{
 		if (!bBuild)
 		{
-			Profile->SetBuildMode(ELauncherProfileBuildModes::DoNotBuild);
+			BuildCookRun->SetBuildMode(ELauncherProfileBuildModes::DoNotBuild);
 		}
-		else if (GetForceBuild(Profile))
+		else if (GetForceBuild(BuildCookRun))
 		{
-			Profile->SetBuildMode(ELauncherProfileBuildModes::Build);
+			BuildCookRun->SetBuildMode(ELauncherProfileBuildModes::Build);
 		}
 		else
 		{
-			Profile->SetBuildMode(ELauncherProfileBuildModes::Auto);
+			BuildCookRun->SetBuildMode(ELauncherProfileBuildModes::Auto);
 		}
 
-		OnPropertyChanged();
+		Owner.OnPropertyChanged();
 	}
 
-	bool FGenericProfileTreeBuilder::GetBuild(ILauncherProfilePtr InProfile) const
+	bool FGenericProfileTreeBuilder::FBuildCookRun::GetBuild(ILauncherProfileBuildCookRunPtr InBuildCookRun) const
 	{
-		if (InProfile == nullptr)
+		if (InBuildCookRun == nullptr)
 		{
-			InProfile = Profile;
+			InBuildCookRun = BuildCookRun;
 		}
-		return (InProfile->GetBuildMode() != ELauncherProfileBuildModes::DoNotBuild);
+		return (InBuildCookRun->GetBuildMode() != ELauncherProfileBuildModes::DoNotBuild);
 	}
 
-	void FGenericProfileTreeBuilder::SetForceBuild( bool bForceBuild )
+	void FGenericProfileTreeBuilder::FBuildCookRun::SetForceBuild( bool bForceBuild )
 	{
 		if (!GetBuild())
 		{
-			Profile->SetBuildMode(ELauncherProfileBuildModes::DoNotBuild);
+			BuildCookRun->SetBuildMode(ELauncherProfileBuildModes::DoNotBuild);
 		}
 		else if (bForceBuild)
 		{
-			Profile->SetBuildMode(ELauncherProfileBuildModes::Build);
+			BuildCookRun->SetBuildMode(ELauncherProfileBuildModes::Build);
 		}
 		else
 		{
-			Profile->SetBuildMode(ELauncherProfileBuildModes::Auto);
+			BuildCookRun->SetBuildMode(ELauncherProfileBuildModes::Auto);
 		}
 
-		OnPropertyChanged();
+		Owner.OnPropertyChanged();
 	}
 
-	bool FGenericProfileTreeBuilder::GetForceBuild(ILauncherProfilePtr InProfile) const
+	bool FGenericProfileTreeBuilder::FBuildCookRun::GetForceBuild(ILauncherProfileBuildCookRunPtr InBuildCookRun) const
 	{
-		if (InProfile == nullptr)
+		if (InBuildCookRun == nullptr)
 		{
-			InProfile = Profile;
+			InBuildCookRun = BuildCookRun;
 		}
-		return (InProfile->GetBuildMode() == ELauncherProfileBuildModes::Build);
+		return (InBuildCookRun->GetBuildMode() == ELauncherProfileBuildModes::Build);
 	}
 
-	void FGenericProfileTreeBuilder::SetArchitecture( FString Architecture, EBuildTargetType BuildTargetType )
+	void FGenericProfileTreeBuilder::FBuildCookRun::SetArchitecture( FString Architecture, EBuildTargetType BuildTargetType )
 	{
 		// Project Launcher only supports launching for one architecture at a time at the moment
 		TArray<FString> Architectures;
@@ -1447,36 +1492,36 @@ namespace ProjectLauncher
 		// update the architecture
 		if (BuildTargetType == EBuildTargetType::Game || BuildTargetType == EBuildTargetType::Client)
 		{
-			Profile->SetClientArchitectures(Architectures);
+			BuildCookRun->SetClientArchitectures(Architectures);
 		}
 		else if (BuildTargetType == EBuildTargetType::Server)
 		{
-			Profile->SetServerArchitectures(Architectures);
+			BuildCookRun->SetServerArchitectures(Architectures);
 		}
 		else if (BuildTargetType == EBuildTargetType::Editor)
 		{
-			Profile->SetEditorArchitectures(Architectures);
+			BuildCookRun->SetEditorArchitectures(Architectures);
 		}
 
-		OnPropertyChanged();
+		Owner.OnPropertyChanged();
 	}
 
-	FString FGenericProfileTreeBuilder::GetArchitecture(EBuildTargetType BuildTargetType) const
+	FString FGenericProfileTreeBuilder::FBuildCookRun::GetArchitecture(EBuildTargetType BuildTargetType) const
 	{
 		// read current architectures
 		TArray<FString> Architectures;
 		switch (BuildTargetType)
 		{
-			case EBuildTargetType::Server: Architectures = Profile->GetServerArchitectures(); break;
-			case EBuildTargetType::Editor: Architectures = Profile->GetEditorArchitectures(); break;
-			default:                       Architectures = Profile->GetClientArchitectures(); break;
+			case EBuildTargetType::Server: Architectures = BuildCookRun->GetServerArchitectures(); break;
+			case EBuildTargetType::Editor: Architectures = BuildCookRun->GetEditorArchitectures(); break;
+			default:                       Architectures = BuildCookRun->GetClientArchitectures(); break;
 		}
 
 		// Project Launcher only supports launching for one architecture at a time at the moment
 		return (Architectures.Num() > 0) ? Architectures[0] : FString();
 	}
 
-	FText FGenericProfileTreeBuilder::GetArchitectureDisplayName( FString Architecture )
+	FText FGenericProfileTreeBuilder::FBuildCookRun::GetArchitectureDisplayName( FString Architecture )
 	{
 		if (Architecture.IsEmpty())
 		{
@@ -1492,7 +1537,7 @@ namespace ProjectLauncher
 		}
 	}
 
-	void FGenericProfileTreeBuilder::ValidateArchitectures()
+	void FGenericProfileTreeBuilder::FBuildCookRun::ValidateArchitectures()
 	{
 		CacheArchitectures();
 
@@ -1500,73 +1545,73 @@ namespace ProjectLauncher
 
 		if (CachedBuildTargetArchitectures[EBuildTargetType::Game].Num() == 0 && CachedBuildTargetArchitectures[EBuildTargetType::Client].Num() == 0)
 		{
-			Profile->SetClientArchitectures(TArray<FString>());
+			BuildCookRun->SetClientArchitectures(TArray<FString>());
 		}
 		if (CachedBuildTargetArchitectures[EBuildTargetType::Server].Num() == 0)
 		{
-			Profile->SetServerArchitectures(TArray<FString>());
+			BuildCookRun->SetServerArchitectures(TArray<FString>());
 		}
 		if (CachedBuildTargetArchitectures[EBuildTargetType::Editor].Num() == 0)
 		{
-			Profile->SetEditorArchitectures(TArray<FString>());
+			BuildCookRun->SetEditorArchitectures(TArray<FString>());
 		}
 	}
 
 
-	void FGenericProfileTreeBuilder::SetDeployToDevice( bool bDeployToDevice )
+	void FGenericProfileTreeBuilder::FBuildCookRun::SetDeployToDevice( bool bDeployToDevice )
 	{
 		if (ContentScheme != EContentScheme::CookOnTheFly)
 		{
-			Profile->SetDeploymentMode(bDeployToDevice ? ELauncherProfileDeploymentModes::CopyToDevice : ELauncherProfileDeploymentModes::DoNotDeploy );
-			OnPropertyChanged();
+			BuildCookRun->SetDeploymentMode(bDeployToDevice ? ELauncherProfileDeploymentModes::CopyToDevice : ELauncherProfileDeploymentModes::DoNotDeploy );
+			Owner.OnPropertyChanged();
 		}
 	}
 
-	bool FGenericProfileTreeBuilder::GetDeployToDevice(ILauncherProfilePtr InProfile) const
+	bool FGenericProfileTreeBuilder::FBuildCookRun::GetDeployToDevice(ILauncherProfileBuildCookRunPtr InBuildCookRun) const
 	{
-		if (InProfile == nullptr)
+		if (InBuildCookRun == nullptr)
 		{
-			InProfile = Profile;
+			InBuildCookRun = BuildCookRun;
 		}
-		return InProfile->GetDeploymentMode() != ELauncherProfileDeploymentModes::DoNotDeploy;
+		return InBuildCookRun->GetDeploymentMode() != ELauncherProfileDeploymentModes::DoNotDeploy;
 	}
 
 
-	void FGenericProfileTreeBuilder::SetIsRunning( bool bRun )
+	void FGenericProfileTreeBuilder::FBuildCookRun::SetIsRunning( bool bRun )
 	{
-		Profile->SetLaunchMode(bRun ? ELauncherProfileLaunchModes::DefaultRole : ELauncherProfileLaunchModes::DoNotLaunch);
+		BuildCookRun->SetLaunchMode(bRun ? ELauncherProfileLaunchModes::DefaultRole : ELauncherProfileLaunchModes::DoNotLaunch);
 	}
 
-	bool FGenericProfileTreeBuilder::GetIsRunning( ILauncherProfilePtr InProfile) const
+	bool FGenericProfileTreeBuilder::FBuildCookRun::GetIsRunning( ILauncherProfileBuildCookRunPtr InBuildCookRun) const
 	{
-		if (InProfile == nullptr)
+		if (InBuildCookRun == nullptr)
 		{
-			InProfile = Profile;
+			InBuildCookRun = BuildCookRun;
 		}
 	
-		return InProfile->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch;
+		return InBuildCookRun->GetLaunchMode() != ELauncherProfileLaunchModes::DoNotLaunch;
 	}
 
-	void FGenericProfileTreeBuilder::OnInitialMapChanged( TSharedPtr<FString> InitialMap, ESelectInfo::Type )
+	void FGenericProfileTreeBuilder::FBuildCookRun::OnInitialMapChanged( TSharedPtr<FString> InitialMap, ESelectInfo::Type )
 	{
 		if (InitialMap.IsValid())
 		{
-			Profile->GetDefaultLaunchRole()->SetInitialMap(*InitialMap);
+			BuildCookRun->GetDefaultLaunchRole()->SetInitialMap(*InitialMap);
 		}
 		else
 		{
-			Profile->GetDefaultLaunchRole()->SetInitialMap(FString());
+			BuildCookRun->GetDefaultLaunchRole()->SetInitialMap(FString());
 		}
 
-		OnPropertyChanged();
+		Owner.OnPropertyChanged();
 	}
 
-	TSharedPtr<FString> FGenericProfileTreeBuilder::GetInitialMap() const
+	TSharedPtr<FString> FGenericProfileTreeBuilder::FBuildCookRun::GetInitialMap() const
 	{
-		CacheStartupMapList();
+		Owner.CacheStartupMapList();
 
-		FString InitialMap = Profile->GetDefaultLaunchRole()->GetInitialMap();
-		const TSharedPtr<FString>* FoundMapPtr = CachedStartupMaps.FindByPredicate( [InitialMap]( const TSharedPtr<FString>& Map )
+		FString InitialMap = BuildCookRun->GetDefaultLaunchRole()->GetInitialMap();
+		const TSharedPtr<FString>* FoundMapPtr = Owner.CachedStartupMaps.FindByPredicate( [InitialMap]( const TSharedPtr<FString>& Map )
 		{
 			return Map.IsValid() && (InitialMap == *Map);
 		});
@@ -1582,11 +1627,11 @@ namespace ProjectLauncher
 	}
 
 
-	void FGenericProfileTreeBuilder::SetHasAdvancedPlatformTargets( bool bEnable )
+	void FGenericProfileTreeBuilder::FBuildCookRun::SetHasAdvancedPlatformTargets( bool bEnable )
 	{
 		if (bHasAdvancedPlatformTargets && !bEnable)
 		{
-			if (Profile->GetCookedPlatforms().Num() > 1 || Profile->GetBuildTargets().Num() > 1)
+			if (BuildCookRun->GetCookedPlatforms().Num() > 1 || BuildCookRun->GetBuildTargets().Num() > 1)
 			{
 				FText MessageText = LOCTEXT("ClearAdvancedPlatformTargets", "You have multiple platform/targets selected - are you sure you want to go back to single platform/target??");
 				TSharedRef<SMessageDialog> Dialog = SNew(SMessageDialog)
@@ -1602,18 +1647,18 @@ namespace ProjectLauncher
 
 			bHasAdvancedPlatformTargets = bEnable;
 
-			if (Profile->GetBuildTargets().Num() > 1)
+			if (BuildCookRun->GetBuildTargets().Num() > 1)
 			{
-				FString BuildTarget = Profile->GetBuildTargets()[0];
-				Profile->ClearBuildTargets();
-				Profile->AddBuildTarget(BuildTarget);
+				FString BuildTarget = BuildCookRun->GetBuildTargets()[0];
+				BuildCookRun->ClearBuildTargets();
+				BuildCookRun->AddBuildTarget(BuildTarget);
 
 			}
-			Model->UpdateCookedPlatformsFromBuildTarget(Profile);
+			Model->UpdateCookedPlatformsFromBuildTarget(Owner.Profile, BuildCookRun);
 
-			if (Profile->GetCookedPlatforms().Num() > 0)
+			if (BuildCookRun->GetCookedPlatforms().Num() > 0)
 			{
-				TArray<FString> Platforms{Profile->GetCookedPlatforms()[0]};
+				TArray<FString> Platforms{BuildCookRun->GetCookedPlatforms()[0]};
 				SetSelectedPlatforms(Platforms);
 			}
 
@@ -1622,7 +1667,7 @@ namespace ProjectLauncher
 		else
 		{
 			bHasAdvancedPlatformTargets = bEnable;
-			OnPropertyChanged();
+			Owner.OnPropertyChanged();
 		}
 
 		if (PlatformCombo)
@@ -1631,11 +1676,16 @@ namespace ProjectLauncher
 		}
 	}
 
-	bool FGenericProfileTreeBuilder::HasAdvancedPlatformTargets() const
+	bool FGenericProfileTreeBuilder::FBuildCookRun::HasAdvancedPlatformTargets() const
 	{
 		return bHasAdvancedPlatformTargets;
 	}
 
+
+	FGenericProfileTreeBuilder::FBuildCookRun& FGenericProfileTreeBuilder::Get(const ILauncherProfileBuildCookRunRef& BuildCookRun)
+	{
+		return BuildCookRunData.FindChecked(BuildCookRun).Get();
+	}
 
 }
 

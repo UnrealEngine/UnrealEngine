@@ -28,12 +28,18 @@
 namespace ProjectLauncher
 {
 	const FText ProjectLauncherText = LOCTEXT("ProjectLauncherTitle", "Project Launcher");
+	bool bUseClassicView = true;
 
 	FModel::FModel(const TSharedRef<ITargetDeviceProxyManager>& InDeviceProxyManager, const TSharedRef<ILauncher>& InLauncher, const TSharedRef<ILauncherProfileManager>& InProfileManager)
 		: DeviceProxyManager(InDeviceProxyManager)
 		, Launcher(InLauncher)
 		, ProfileManager(InProfileManager)
 	{
+		// use a custom ini file so that it can be shared between UnrealFrontend and the editor
+		ConfigFileName = FPaths::EngineSavedDir() / TEXT("Config") / TEXT("ProjectLauncher") / TEXT("UserSettings.ini");
+		FConfigContext::ReadSingleIntoGConfig().Load(*ConfigFileName);
+		LoadConfig();
+
 		// register callbacks
 		ProfileManager->OnPostProcessLaunchCommandLine().AddRaw( this, &FModel::OnModifyLaunchCommandLine );
 		ProfileManager->OnPostProcessUATCommandLine().AddRaw( this, &FModel::OnModifyUATCommandLine );
@@ -44,7 +50,6 @@ namespace ProjectLauncher
 		DeviceProxyManager->OnProxyAdded().AddRaw(this, &FModel::HandleDeviceProxyAdded);
 		DeviceProxyManager->OnProxyRemoved().AddRaw(this, &FModel::HandleDeviceProxyRemoved);
 
-
 		// ensure there's a project when we're in the editor
 		// this means we don't need to display the global project selector in the editor
 		if (GIsEditor && FPaths::IsProjectFilePathSet())
@@ -52,10 +57,9 @@ namespace ProjectLauncher
 			ProfileManager->SetProjectPath(FPaths::GetProjectFilePath());
 		}
 
-
 		// prepare profiles
 		BasicLaunchProfile = CreateBasicLaunchProfile();
-		bHasSetBasicLaunchProfilePlatform = (BasicLaunchProfile->GetCookedPlatforms().Num() > 0);
+		bHasSetBasicLaunchProfilePlatform = (BasicLaunchProfile->GetDeployedDeviceGroup()->GetDeviceIDs().Num() > 0);
 
 		AllProfiles = ProfileManager->GetAllProfiles();
 		for (const ILauncherProfilePtr& Profile : AllProfiles)
@@ -70,11 +74,6 @@ namespace ProjectLauncher
 		DefaultCustomLaunchProfile = CreateCustomProfile(TEXT("DefaultCustomProfile"));
 
 
-		// use a custom ini file so that it can be shared between UnrealFrontend and the editor
-		ConfigFileName = FPaths::EngineSavedDir() / TEXT("Config") / TEXT("ProjectLauncher") / TEXT("UserSettings.ini");
-		FConfigContext::ReadSingleIntoGConfig().Load(*ConfigFileName);
-
-		LoadConfig();
 	}
 
 
@@ -133,11 +132,17 @@ namespace ProjectLauncher
 
 	bool FModel::IsAdvancedProfile(const ILauncherProfileRef& Profile) const
 	{
-		return 
-				Profile->GetPackagingMode() == ELauncherProfilePackagingModes::SharedRepository ||
-				Profile->GetDeploymentMode() == ELauncherProfileDeploymentModes::CopyRepository ||
-				Profile->GetLaunchMode() == ELauncherProfileLaunchModes::CustomRoles
-			;
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
+		{
+			if (BuildCookRun->GetPackagingMode() == ELauncherProfilePackagingModes::SharedRepository ||
+				BuildCookRun->GetDeploymentMode() == ELauncherProfileDeploymentModes::CopyRepository ||
+				BuildCookRun->GetLaunchMode() == ELauncherProfileLaunchModes::CustomRoles)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 
@@ -201,17 +206,32 @@ namespace ProjectLauncher
 		return nullptr;
 	}
 
-	TArray<const PlatformInfo::FTargetPlatformInfo*> FModel::GetPlatformInfos(const ILauncherProfilePtr& Profile)
+	TArray<const PlatformInfo::FTargetPlatformInfo*> FModel::GetPlatformInfos(const ILauncherProfileBuildCookRunRef& BuildCookRun)
 	{
 		TArray<const PlatformInfo::FTargetPlatformInfo*> Result;
+		for (const FString& Platform : BuildCookRun->GetCookedPlatforms())
+		{
+			const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(FName(Platform));
+			if (PlatformInfo != nullptr)
+			{
+				Result.Add(PlatformInfo);
+			}
+		}
+
+		return MoveTemp(Result);
+	}
+
+	TArray<const PlatformInfo::FTargetPlatformInfo*> FModel::GetPlatformInfosForAllCommands(const ILauncherProfilePtr& Profile)
+	{
+		TArray<const PlatformInfo::FTargetPlatformInfo*> Result;
+
 		if (Profile.IsValid())
 		{
-			for (const FString& Platform : Profile->GetCookedPlatforms())
+			for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
 			{
-				const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(FName(Platform));
-				if (PlatformInfo != nullptr)
+				for (const PlatformInfo::FTargetPlatformInfo* PlatformInfo : GetPlatformInfos(BuildCookRun))
 				{
-					Result.Add(PlatformInfo);
+					Result.AddUnique(PlatformInfo);
 				}
 			}
 		}
@@ -279,16 +299,13 @@ namespace ProjectLauncher
 		return false;
 	}
 
-	bool FModel::IsUsingRemotePlatform(const ILauncherProfilePtr& Profile)
+	bool FModel::IsUsingRemotePlatform(const ILauncherProfileBuildCookRunRef& BuildCookRun)
 	{
-		if (Profile.IsValid())
+		for (const FString& Platform : BuildCookRun->GetCookedPlatforms())
 		{
-			for (const FString& Platform : Profile->GetCookedPlatforms())
+			if (!IsHostPlatform(FName(Platform)))
 			{
-				if (!IsHostPlatform(FName(Platform)))
-				{
-					return true;
-				}
+				return true;
 			}
 		}
 
@@ -330,10 +347,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return GetBuildTargetInfo(BuildTargetName, ProjectPath);
 	}
 
-	TArray<FTargetInfo> FModel::GetBuildTargetInfos(const ILauncherProfileRef& Profile)
+	TArray<FTargetInfo> FModel::GetBuildTargetInfos(const ILauncherProfileRef& Profile, const ILauncherProfileBuildCookRunRef& BuildCookRun)
 	{
 		const FString& ProjectPath = Profile->GetProjectPath();
-		const TArray<FString> BuildTargets = Profile->GetBuildTargets();
+		const TArray<FString> BuildTargets = BuildCookRun->GetBuildTargets();
 
 		TArray<FTargetInfo> Result;
 		if (BuildTargets.Num() == 0 || BuildTargets.Contains(FString()))
@@ -442,10 +459,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FModel::HandleDeviceProxyAdded(const TSharedRef<ITargetDeviceProxy>& DeviceProxy )
 	{
-		if (!bHasSetBasicLaunchProfilePlatform)
+		if (!bHasSetBasicLaunchProfilePlatform && DeviceProxy->HasTargetPlatform(FPlatformProperties::IniPlatformName()) && ensure(BasicLaunchProfile->GetFirstBuildCookRun().IsValid()))
 		{
-			UpdatedCookedPlatformsFromDeployDeviceProxy(BasicLaunchProfile.ToSharedRef(), DeviceProxy);
-			bHasSetBasicLaunchProfilePlatform = true;
+			UpdatedCookedPlatformsFromDeployDeviceProxy(BasicLaunchProfile.ToSharedRef(), BasicLaunchProfile->GetFirstBuildCookRun().ToSharedRef(), DeviceProxy);
+			bHasSetBasicLaunchProfilePlatform = (BasicLaunchProfile->GetDeployedDeviceGroup()->GetDeviceIDs().Num() > 0);
 		}
 	}
 
@@ -456,9 +473,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 
-	TSharedPtr<ITargetDeviceProxy> FModel::GetDeviceProxy(const ILauncherProfileRef& Profile)
+	TSharedPtr<ITargetDeviceProxy> FModel::GetDeviceProxy(const ILauncherProfileBuildCookRunRef& BuildCookRun)
 	{
-		ILauncherDeviceGroupPtr DeployedDeviceGroup = Profile->GetDeployedDeviceGroup();
+		ILauncherDeviceGroupPtr DeployedDeviceGroup = BuildCookRun->GetDeployedDeviceGroup();
 		if (DeployedDeviceGroup != nullptr && DeployedDeviceGroup->GetDeviceIDs().Num() > 0)
 		{
 			const FString& DeviceID = DeployedDeviceGroup->GetDeviceIDs()[0];
@@ -477,36 +494,60 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		//create the profile
 		ILauncherProfileRef Profile = ProfileManager->CreateUnsavedProfile(Name);
 
+		//set defaults
+		Profile->SetBuildUAT(false);
+		if (!ProfileManager->GetProjectPath().IsEmpty())
+		{
+			Profile->SetProjectPath(ProfileManager->GetProjectPath());
+			Profile->SetProjectSpecified(true);
+		}
+
+		//new profiles should always have a default BuildCookRun set up
+		check(Profile->GetFirstBuildCookRun().IsValid());
+		ILauncherProfileBuildCookRunRef BuildCookRun = Profile->GetFirstBuildCookRun().ToSharedRef();
+		SetDefaults(Profile, BuildCookRun);
+
+		return Profile;
+	}
+
+	void FModel::SetDefaults(const ILauncherProfileRef& Profile, const ILauncherProfileBuildCookRunRef& BuildCookRun)
+	{
 		// set defaults
 		FProjectSettings ProjectSettings = GetProjectSettings(Profile->GetProjectPath());
 		if (ProjectSettings.bUseZenStore && ProjectSettings.bAllowRemoteNetworkService)
 		{
-			SetProfileContentScheme(EContentScheme::ZenStreaming, Profile );
+			SetProfileContentScheme(EContentScheme::ZenStreaming, BuildCookRun );
 		}
 		else
 		{
-			SetProfileContentScheme(EContentScheme::PakFiles, Profile );
+			SetProfileContentScheme(EContentScheme::PakFiles, BuildCookRun );
 		}
-		Profile->SetBuildConfiguration(EBuildConfiguration::Development);
-		Profile->SetLaunchMode(ELauncherProfileLaunchModes::DefaultRole);
-		Profile->SetBuildMode(ELauncherProfileBuildModes::Auto);
-		Profile->SetBuildUAT(false);
+		BuildCookRun->SetBuildConfiguration(EBuildConfiguration::Development);
+		BuildCookRun->SetLaunchMode(ELauncherProfileLaunchModes::DefaultRole);
+		BuildCookRun->SetBuildMode(ELauncherProfileBuildModes::Auto);
 		// @fixme: set all defaults here 
 		// ...
 
 
 		// make sure there is a device & deploy group
-		ILauncherDeviceGroupRef DeployDeviceGroup = ProfileManager->AddNewDeviceGroup();
-		Profile->SetDeployedDeviceGroup(DeployDeviceGroup);
+		if (BuildCookRun->GetDeployedDeviceGroup() == nullptr)
+		{
+			ILauncherDeviceGroupRef DeployDeviceGroup = ProfileManager->AddNewDeviceGroup();
+			BuildCookRun->SetDeployedDeviceGroup(DeployDeviceGroup);
+		}
 
 		TArray<TSharedPtr<ITargetDeviceProxy>> DeviceProxies;
 		DeviceProxyManager->GetProxies(NAME_None, true, DeviceProxies);
-		if (DeviceProxies.Num() > 0 && DeviceProxies[0].IsValid())
+
+		if (DeviceProxies.Num() > 0 && DeviceProxies[0].IsValid()) // item 0 should always be the host platform
 		{
-			UpdatedCookedPlatformsFromDeployDeviceProxy(Profile, DeviceProxies[0].ToSharedRef());
+			UpdatedCookedPlatformsFromDeployDeviceProxy(Profile, BuildCookRun, DeviceProxies[0].ToSharedRef());
+		}
+		else
+		{
+			BuildCookRun->AddCookedPlatform(FPlatformProperties::IniPlatformName());
 		}
 
-		return Profile;
 	}
 
 	ILauncherProfileRef FModel::CreateBasicLaunchProfile()
@@ -525,71 +566,74 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FModel::UpdateDeployDeviceProxyFromCookedPlatforms(const ILauncherProfileRef& Profile)
 	{
-		ILauncherDeviceGroupPtr DeviceGroup = Profile->GetDeployedDeviceGroup();
-		if (DeviceGroup.IsValid())
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
 		{
-			TSet<FString> DeviceIDs( DeviceGroup->GetDeviceIDs() );
-
-			TArray<FString> Platforms = Profile->GetCookedPlatforms();
-
-			TSet<FString> NewDeviceIDs;
-			for ( const FString& DeviceID : DeviceIDs)
+			ILauncherDeviceGroupPtr DeviceGroup = BuildCookRun->GetDeployedDeviceGroup();
+			if (DeviceGroup.IsValid())
 			{
-				TSharedPtr<ITargetDeviceProxy> DeviceProxy = DeviceProxyManager->FindProxyDeviceForTargetDevice(DeviceID);
-				if (DeviceProxy.IsValid())
-				{
-					TArray<FName> Variants;
-					DeviceProxy->GetVariants(Variants);
+				TSet<FString> DeviceIDs( DeviceGroup->GetDeviceIDs() );
 
-					for (const FString& Platform : Platforms)
+				TArray<FString> Platforms = BuildCookRun->GetCookedPlatforms();
+
+				TSet<FString> NewDeviceIDs;
+				for ( const FString& DeviceID : DeviceIDs)
+				{
+					TSharedPtr<ITargetDeviceProxy> DeviceProxy = DeviceProxyManager->FindProxyDeviceForTargetDevice(DeviceID);
+					if (DeviceProxy.IsValid())
 					{
-						for( const FName& Variant : Variants)
+						TArray<FName> Variants;
+						DeviceProxy->GetVariants(Variants);
+
+						for (const FString& Platform : Platforms)
 						{
-							FString TargetPlatformName = DeviceProxy->GetTargetPlatformName(Variant);
-							if (Platform == TargetPlatformName)
+							for( const FName& Variant : Variants)
 							{
-								const TSet<FString>& TargetDeviceIds = DeviceProxy->GetTargetDeviceIds(Variant);
-								NewDeviceIDs.Append(TargetDeviceIds);
+								FString TargetPlatformName = DeviceProxy->GetTargetPlatformName(Variant);
+								if (Platform == TargetPlatformName)
+								{
+									const TSet<FString>& TargetDeviceIds = DeviceProxy->GetTargetDeviceIds(Variant);
+									NewDeviceIDs.Append(TargetDeviceIds);
+								}
 							}
 						}
 					}
+					else
+					{
+						NewDeviceIDs.Add(DeviceID);
+					}
 				}
-				else
-				{
-					NewDeviceIDs.Add(DeviceID);
-				}
-			}
 
-			// update the device group if there's been changes
-			if (NewDeviceIDs.Difference(DeviceIDs).Num() > 0 || DeviceIDs.Difference(NewDeviceIDs).Num() > 0)
-			{
-				DeviceGroup->RemoveAllDevices();
-
-				for (const FString& NewDeviceID : NewDeviceIDs)
+				// update the device group if there's been changes
+				if (NewDeviceIDs.Difference(DeviceIDs).Num() > 0 || DeviceIDs.Difference(NewDeviceIDs).Num() > 0)
 				{
-					DeviceGroup->AddDevice(NewDeviceID);
+					DeviceGroup->RemoveAllDevices();
+
+					for (const FString& NewDeviceID : NewDeviceIDs)
+					{
+						DeviceGroup->AddDevice(NewDeviceID);
+					}
 				}
 			}
 		}
 	}
 
-	void FModel::UpdatedCookedPlatformsFromDeployDeviceProxy(const ILauncherProfileRef& Profile, TSharedPtr<ITargetDeviceProxy> DeviceProxy)
+	void FModel::UpdatedCookedPlatformsFromDeployDeviceProxy(const ILauncherProfileRef& Profile, const ILauncherProfileBuildCookRunRef& BuildCookRun, TSharedPtr<ITargetDeviceProxy> DeviceProxy)
 	{
 		if (DeviceProxy.IsValid())
 		{
-			Profile->GetDeployedDeviceGroup()->RemoveAllDevices();
-			Profile->GetDeployedDeviceGroup()->AddDevice(DeviceProxy->GetTargetDeviceId(NAME_None));
+			BuildCookRun->GetDeployedDeviceGroup()->RemoveAllDevices();
+			BuildCookRun->GetDeployedDeviceGroup()->AddDevice(DeviceProxy->GetTargetDeviceId(NAME_None));
 		}
-		else if (Profile->GetDeployedDeviceGroup()->GetNumDevices() > 0)
+		else if (BuildCookRun->GetDeployedDeviceGroup()->GetNumDevices() > 0)
 		{
-			DeviceProxy = GetDeviceProxy(Profile);
+			DeviceProxy = GetDeviceProxy(BuildCookRun);
 		}
 		
 		if (DeviceProxy.IsValid())
 		{
-			Profile->ClearCookedPlatforms();
+			BuildCookRun->ClearCookedPlatforms();
 
-			TArray<FTargetInfo> BuildTargetInfos = GetBuildTargetInfos(Profile);
+			TArray<FTargetInfo> BuildTargetInfos = GetBuildTargetInfos(Profile, BuildCookRun);
 			for (const FTargetInfo& BuildTargetInfo : BuildTargetInfos)
 			{
 				FString PlatformName = DeviceProxy->GetTargetPlatformName(NAME_None);
@@ -597,19 +641,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				if (PlatformInfo != nullptr)
 				{
-					Profile->AddCookedPlatform(PlatformInfo->Name.ToString());
+					BuildCookRun->AddCookedPlatform(PlatformInfo->Name.ToString());
 				}
 				else
 				{
-					Profile->AddCookedPlatform(DeviceProxy->GetTargetPlatformName(NAME_None));
+					BuildCookRun->AddCookedPlatform(DeviceProxy->GetTargetPlatformName(NAME_None));
 				}
 			}
 		}
 	}
 
-	void FModel::UpdateCookedPlatformsFromBuildTarget(const ILauncherProfileRef& Profile)
+	void FModel::UpdateCookedPlatformsFromBuildTarget(const ILauncherProfileRef& Profile, const ILauncherProfileBuildCookRunRef& BuildCookRun)
 	{
-		TArray<FTargetInfo> BuildTargetInfos = GetBuildTargetInfos(Profile);
+		TArray<FTargetInfo> BuildTargetInfos = GetBuildTargetInfos(Profile, BuildCookRun);
 
 		if (BuildTargetInfos.Num() != 1)
 		{
@@ -617,18 +661,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		const FTargetInfo& BuildTargetInfo = BuildTargetInfos[0];
 
-		TArray<FString> Platforms = Profile->GetCookedPlatforms();
-		Profile->ClearCookedPlatforms();
+		TArray<FString> Platforms = BuildCookRun->GetCookedPlatforms();
+		BuildCookRun->ClearCookedPlatforms();
 		for (const FString& Platform : Platforms)
 		{
 			const PlatformInfo::FTargetPlatformInfo* PlatformInfo = GetPlatformInfo(*Platform, BuildTargetInfo);
 			if (PlatformInfo != nullptr)
 			{
-				Profile->AddCookedPlatform(PlatformInfo->Name.ToString());
+				BuildCookRun->AddCookedPlatform(PlatformInfo->Name.ToString());
 			}
 			else
 			{
-				Profile->AddCookedPlatform(Platform);
+				BuildCookRun->AddCookedPlatform(Platform);
 			}
 		}
 	}
@@ -671,15 +715,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			
 
-	EContentScheme FModel::DetermineProfileContentScheme(const ILauncherProfileRef& Profile) const
+	EContentScheme FModel::DetermineProfileContentScheme(const ILauncherProfileBuildCookRunRef& BuildCookRun) const
 	{
-		if (Profile->GetCookMode() == ELauncherProfileCookModes::OnTheFly)
+		if (BuildCookRun->GetCookMode() == ELauncherProfileCookModes::OnTheFly)
 		{
 			return EContentScheme::CookOnTheFly;
 		}
-		else if (Profile->GetPackagingMode() != ELauncherProfilePackagingModes::DoNotPackage)
+		else if (BuildCookRun->GetPackagingMode() != ELauncherProfilePackagingModes::DoNotPackage)
 		{
-			if (Profile->IsCreatingReleaseVersion() || Profile->IsGeneratingPatch() || Profile->IsCreatingDLC())
+			if (BuildCookRun->IsCreatingReleaseVersion() || BuildCookRun->IsGeneratingPatch() || BuildCookRun->IsCreatingDLC())
 			{
 				return EContentScheme::SubmissionPackage;
 			}
@@ -688,15 +732,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return EContentScheme::DevelopmentPackage;
 			}
 		}
-		else if (Profile->IsPackingWithUnrealPak())
+		else if (BuildCookRun->IsPackingWithUnrealPak())
 		{
 			return EContentScheme::PakFiles;
 		}
-		else if (Profile->IsUsingZenPakStreaming())
+		else if (BuildCookRun->IsUsingZenPakStreaming())
 		{
 			return EContentScheme::ZenPakStreaming;
 		}
-		else if (Profile->IsUsingZenStore())
+		else if (BuildCookRun->IsUsingZenStore())
 		{
 			return EContentScheme::ZenStreaming;
 		}
@@ -708,7 +752,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 
-	void FModel::SetProfileContentScheme(EContentScheme ContentScheme, const ILauncherProfileRef& Profile, bool bWantToCook, ELauncherProfileDeploymentModes::Type DefaultDeploymentMode)
+	void FModel::SetProfileContentScheme(EContentScheme ContentScheme, const ILauncherProfileBuildCookRunRef& BuildCookRun, bool bWantToCook, ELauncherProfileDeploymentModes::Type DefaultDeploymentMode)
 	{
 		bool bPakFiles = (ContentScheme == EContentScheme::PakFiles || ContentScheme == EContentScheme::DevelopmentPackage || ContentScheme == EContentScheme::SubmissionPackage);
 		bool bUseZen = (ContentScheme != EContentScheme::LooseFiles && ContentScheme != EContentScheme::CookOnTheFly);
@@ -718,44 +762,55 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bool bSubmissionPackage = (ContentScheme == EContentScheme::SubmissionPackage);
 		// FIXME: may need to turn off Zen/Pak in UAT somehow if it's set in project defaults?
 
-		Profile->SetUseZenPakStreaming(bZenPakStreaming);
-		Profile->SetDeployWithUnrealPak(bPakFiles);
-		Profile->SetUseZenStore(bUseZen);
-		Profile->SetCreateReleaseVersion(bSubmissionPackage);
-		Profile->SetGeneratePatch(false);
-		Profile->SetCreateDLC(false);
+		BuildCookRun->SetUseZenPakStreaming(bZenPakStreaming);
+		BuildCookRun->SetDeployWithUnrealPak(bPakFiles);
+		BuildCookRun->SetUseZenStore(bUseZen);
+		BuildCookRun->SetCreateReleaseVersion(bSubmissionPackage);
+		BuildCookRun->SetGeneratePatch(false);
+		BuildCookRun->SetCreateDLC(false);
 		if (!bPakFiles)
 		{
-			Profile->SetGenerateChunks(false);
-			Profile->SetUseIoStore(false);
+			BuildCookRun->SetGenerateChunks(false);
+			BuildCookRun->SetUseIoStore(false);
 		}
 
 		ELauncherProfileDeploymentModes::Type DeploymentMode = DefaultDeploymentMode;
 		if (bCOTF)
 		{
-			Profile->SetCookMode(ELauncherProfileCookModes::OnTheFly);
+			BuildCookRun->SetCookMode(ELauncherProfileCookModes::OnTheFly);
 			DeploymentMode = ELauncherProfileDeploymentModes::FileServer;
 		}
 		else if (bZenPakStreaming || !bWantToCook)
 		{
-			Profile->SetCookMode(ELauncherProfileCookModes::DoNotCook);
+			BuildCookRun->SetCookMode(ELauncherProfileCookModes::DoNotCook);
 		}
 		else
 		{
-			Profile->SetCookMode(ELauncherProfileCookModes::ByTheBook);
+			BuildCookRun->SetCookMode(ELauncherProfileCookModes::ByTheBook);
 		}
 
 		if (bPackage)
 		{
-			Profile->SetDeploymentMode(ELauncherProfileDeploymentModes::DoNotDeploy); // @todo: some platforms support package deployment. should update verification to check new function in ITargetPlatformControls
-			Profile->SetPackagingMode(ELauncherProfilePackagingModes::Locally);
+			BuildCookRun->SetDeploymentMode(ELauncherProfileDeploymentModes::DoNotDeploy); // @todo: some platforms support package deployment. should update verification to check new function in ITargetPlatformControls
+			BuildCookRun->SetPackagingMode(ELauncherProfilePackagingModes::Locally);
 		}
 		else
 		{
-			Profile->SetDeploymentMode(DeploymentMode);
-			Profile->SetPackagingMode(ELauncherProfilePackagingModes::DoNotPackage);
+			BuildCookRun->SetDeploymentMode(DeploymentMode);
+			BuildCookRun->SetPackagingMode(ELauncherProfilePackagingModes::DoNotPackage);
 		}
 	}
+
+
+	ILauncherProfileBuildCookRunRef FModel::CreateBuildCookRun( const ILauncherProfileRef& Profile )
+	{
+		ILauncherProfileBuildCookRunRef BuildCookRun = Profile->FindOrAddBuildCookRunCommand(nullptr);
+
+		SetDefaults(Profile, BuildCookRun);
+
+		return BuildCookRun;
+	}
+
 
 
 	void FModel::ReadProjectSettingsFromConfig( FConfigCacheIni& InConfig, const FString& InProjectPath, FProjectSettings& OutResult )
@@ -902,6 +957,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 
+	const ILauncherProfileBuildCookRunRef FModel::GetBasicDefaultBuildCookRun() const
+	{
+		return DefaultBasicLaunchProfile->GetFirstBuildCookRun().ToSharedRef();
+	}
+
+	const ILauncherProfileBuildCookRunRef FModel::GetCustomDefaultBuildCookRun() const
+	{
+		return DefaultCustomLaunchProfile->GetFirstBuildCookRun().ToSharedRef();
+	}
+
 
 	TSharedPtr<FLaunchLogMessage> FModel::AddLogMessage( const FString& InMessage, ELogVerbosity::Type InVerbosity )
 	{
@@ -947,6 +1012,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 	}
 
+	bool FModel::CanUseSimplifiedLayout(const ILauncherProfileRef& Profile)
+	{
+		if (IsBasicLaunchProfile(Profile))
+		{
+			return true;
+		}
+
+		if (!ProjectLauncher::bUseClassicView)
+		{
+			return false;
+		}
+
+		return (Profile->GetBuildCookRunCommands().Num() == 1 && Profile->GetAutomatedTests().Num() == 0 && Profile->GetUATCommands().Num() == 1);
+	}
 
 	TArray<FString> FModel::GetAndCacheMapPaths(const FString& InOptionalProjectPath, bool bIncludeNonContentDirMaps) // @todo: map list parsing should ideally be asyncronous, showing a spinner in the map selector controls until its finished etc.
 	{
@@ -1172,6 +1251,52 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 
 
+
+	static void GetUATCommandErrorMessage(FTextBuilder& MsgTextBuilder, ILauncherProfilePtr Profile, const ILauncherProfileUATCommandPtr& UATCommand, bool bWithAnnotations, bool bWithUATCommand, bool& bOutHasErrors, bool& bOutHasWarnings)
+	{
+		TArray<FString> CustomErrors = Profile->GetAllCustomErrors(UATCommand);
+		TArray<FString> CustomWarnings = Profile->GetAllCustomWarnings(UATCommand);
+
+		bool bShowUATCommand = (bWithUATCommand && UATCommand.IsValid() && (CustomErrors.Num() > 0 || CustomWarnings.Num() > 0 || Profile->HasValidationError(UATCommand)));
+		if (bShowUATCommand)
+		{
+			MsgTextBuilder.AppendLine(FText::FromString(UATCommand->GetDescription()));
+			MsgTextBuilder.Indent();
+		}
+
+		if (CustomErrors.Num() > 0 || Profile->HasValidationError(UATCommand))
+		{
+			bOutHasErrors = true;
+			for (int i = 0; i < (int)ELauncherProfileValidationErrors::Count; i++)
+			{
+				ELauncherProfileValidationErrors::Type Error = (ELauncherProfileValidationErrors::Type)i;
+				if (Profile->HasValidationError(Error, UATCommand))
+				{
+					MsgTextBuilder.AppendLineFormat(LOCTEXT("ValidationErrFmt", "Error: {0}"), FText::FromString(LexToStringLocalized(Error)));
+				}
+			}
+			for (const FString& CustomError : CustomErrors)
+			{
+				MsgTextBuilder.AppendLineFormat(LOCTEXT("CustomErrFmt", "Error: {0}"), Profile->GetCustomErrorText(CustomError, UATCommand));
+			}
+		}
+
+		if (CustomWarnings.Num() > 0)
+		{
+			bOutHasWarnings = true;
+			for (const FString& CustomWarning : CustomWarnings)
+			{
+				MsgTextBuilder.AppendLineFormat(LOCTEXT("CustomWarnFmt", "Warning: {0}"), Profile->GetCustomWarningText(CustomWarning, UATCommand));
+			}
+		}
+
+		if (bShowUATCommand)
+		{
+			MsgTextBuilder.Unindent();
+			MsgTextBuilder.AppendLine();
+		}
+	}
+
 	FText GetProfileLaunchErrorMessage(ILauncherProfilePtr Profile, bool bWithAnnotations)
 	{
 		if (!Profile.IsValid())
@@ -1179,56 +1304,38 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return LOCTEXT("LaunchErrNoProfileTip", "There is no profile selected");
 		}
 
+		bool bHasErrors = false;
+		bool bHasWarnings = false;
 		FTextBuilder MsgTextBuilder;
 
-		TArray<FString> CustomErrors = Profile->GetAllCustomErrors();
-		if (CustomErrors.Num() > 0 || Profile->HasValidationError())
+		if (Profile->GetFirstBuildCookRun() == nullptr)
 		{
-			if (bWithAnnotations)
-			{
-				MsgTextBuilder.AppendLine(LOCTEXT("LaunchErrValidation", "There are validation errors with this profile. Please fix them before launching:"));
-				MsgTextBuilder.Indent();
-			}
-			for (int i = 0; i < (int)ELauncherProfileValidationErrors::Count; i++)
-			{
-				ELauncherProfileValidationErrors::Type Error = (ELauncherProfileValidationErrors::Type)i;
-				if (Profile->HasValidationError(Error))
-				{
-					MsgTextBuilder.AppendLine(LexToStringLocalized(Error));
-				}
-			}
-			for (const FString& CustomError : CustomErrors)
-			{
-				MsgTextBuilder.AppendLine(Profile->GetCustomErrorText(CustomError));
-			}
-			if (bWithAnnotations)
-			{
-				MsgTextBuilder.Unindent();
-			}
-		}
-		else if (bWithAnnotations)
-		{
-			MsgTextBuilder.AppendLine(LOCTEXT("LaunchProfileTip", "Launch this profile now"));
+			// global errors are merged into the first build cook run for legacy PL, so we only need to list them separately if we don't have a build cook run
+			GetUATCommandErrorMessage(MsgTextBuilder, Profile, nullptr, bWithAnnotations, false, bHasErrors, bHasWarnings);
 		}
 
-		TArray<FString> CustomWarnings = Profile->GetAllCustomWarnings();
-		if (CustomWarnings.Num() > 0)
+		bool bWithUATCommand = (Profile->GetUATCommands().Num() > 1);
+		for (const ILauncherProfileUATCommandRef& UATCommand : Profile->GetUATCommands())
 		{
-			if (bWithAnnotations)
+			GetUATCommandErrorMessage(MsgTextBuilder, Profile, UATCommand.ToSharedPtr(), bWithAnnotations, bWithUATCommand, bHasErrors, bHasWarnings);
+		}
+
+		if (bWithAnnotations)
+		{
+			if (bHasErrors)
 			{
-				MsgTextBuilder.AppendLine();
-				MsgTextBuilder.AppendLine(LOCTEXT("LaunchWarnValidation", "There are validation warnings with this profile but these will not prevent launching:"));
-				MsgTextBuilder.Indent();
+				MsgTextBuilder.AppendLine(LOCTEXT("LaunchErrValidation", "There are validation errors with this profile. Please fix them before launching."));
 			}
-			for (const FString& CustomWarning : CustomWarnings)
+			if (bHasWarnings)
 			{
-				MsgTextBuilder.AppendLine(Profile->GetCustomWarningText(CustomWarning));
+				MsgTextBuilder.AppendLine(LOCTEXT("LaunchWarnValidation", "There are validation warnings with this profile but these will not prevent launching."));
 			}
-			if (bWithAnnotations)
+			if (!bHasErrors)
 			{
-				MsgTextBuilder.Unindent();
+				MsgTextBuilder.AppendLine(LOCTEXT("LaunchProfileTip", "Launch this profile now"));
 			}
 		}
+
 
 		return MsgTextBuilder.ToText();
 	}

@@ -53,10 +53,10 @@ namespace ProjectLauncher
 		bool IsSet() const;
 
 		/* Returns true if the given profile has one of the associated errors. */
-		bool HasError( ILauncherProfileRef Profile ) const;
+		bool HasError( ILauncherProfileRef Profile, ILauncherProfileUATCommandPtr UATCommand ) const;
 
 		/* Collects error text from the profile for display. */
-		void GetErrorText( ILauncherProfileRef Profile, TArray<FString>& ErrorLines ) const;
+		void GetErrorText( ILauncherProfileRef Profile, ILauncherProfileUATCommandPtr UATCommand, TArray<FString>& ErrorLines ) const;
 
 	private:
 		bool bIsSet = false;                                             // whether this validation has been configured
@@ -148,18 +148,22 @@ namespace ProjectLauncher
 		UE_API FLaunchProfileTreeNode& AddSubHeading(const TCHAR* InName, FText InDisplayName, int32 SortOrder = 0);
 		UE_API FLaunchProfileTreeNode& GetSubHeading(const TCHAR* InName) const;
 
+		UE_API FLaunchProfileTreeNode& FindOrAddSubHeading(ILauncherProfileUATCommandRef UATCommand);
 
+		UE_API bool ContainsNodeRecursive( const FLaunchProfileTreeNodePtr& TargetNode ) const;
 
 		/* Node details */
 		FText Name;													// label for the node
 		int32 SortOrder;											// sort order for headings
 		int32 Depth = 0;											// tree depth
 		TSharedPtr<SWidget> Widget;									// UI widget
+		ILauncherProfileUATCommandPtr UATCommand;					// option UAT command associated with this node
 		FCallbacks Callbacks;										// generic callbacks
 		TArray<FLaunchProfileTreeNodePtr> Children;					// child nodes
 		TMap<FString,FLaunchProfileTreeNodePtr> SubHeadingNodes;    // named subheadings
 
 		const FLaunchProfileTreeData* GetTreeData() const { return TreeData; }
+		FLaunchProfileTreeData* GetTreeData() { return TreeData; }
 
 	protected:
 		/* Notify parent tree that a property has changed. */
@@ -183,6 +187,9 @@ namespace ProjectLauncher
 		UE_API FLaunchProfileTreeNode& AddHeading(const TCHAR* InName, FText InDisplayName, int32 SortOrder = 0);
 		UE_API FLaunchProfileTreeNode& GetHeading(const TCHAR* InName) const;
 
+		UE_API FLaunchProfileTreeNode& FindOrAddHeading(ILauncherProfileUATCommandRef UATCommand, bool bIsPrimaryHeading);
+		UE_API void SortNodes();
+
 		/* Invoke extension instances to build their UI. */
 		UE_API void CreateExtensionsUI();
 
@@ -199,6 +206,7 @@ namespace ProjectLauncher
 		ILaunchProfileTreeBuilder* TreeBuilder;                          // UI builder interface
 		TArray<TSharedPtr<FLaunchExtensionInstance>> ExtensionInstances; // extension instances attached
 		TSet<FLaunchProfileTreeNodePtr> RequestExpandHeadings;           // headings to expand
+		TSet<FLaunchProfileTreeNodePtr> UATCommandHeadings;              // headings that have additional controls for modifying the command
 		bool bRequestTreeRefresh = false;                                // request to refresh tree UI
 		bool bRequestTreeFullRebuild = false;                            // request to fully recreate the profile tree
 	};

@@ -435,7 +435,7 @@ const FSlateBrush* SCustomLaunchLaunchPanel::GetProfileImage() const
 	if (LauncherProfile != nullptr)
 	{
 		// @todo: should there be a dedicated icon for multi-platform?
-		TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos = Model->GetPlatformInfos(LauncherProfile);
+		TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos = Model->GetPlatformInfosForAllCommands(LauncherProfile);
 		return FProjectLauncherStyle::GetProfileBrushForPlatforms(PlatformInfos, EPlatformIconSize::Large);
 	}
 
@@ -462,7 +462,7 @@ FText SCustomLaunchLaunchPanel::GetProfileDescription() const
 	{
 		if (Model->IsBasicLaunchProfile(LauncherProfile))
 		{
-			const TSharedPtr<ITargetDeviceProxy> DeviceProxy = Model->GetDeviceProxy(LauncherProfile.ToSharedRef());
+			const TSharedPtr<ITargetDeviceProxy> DeviceProxy = Model->GetDeviceProxy(Model->GetBasicLaunchProfile()->GetFirstBuildCookRun().ToSharedRef());
 			if (DeviceProxy.IsValid())
 			{
 				return FText::FromString(DeviceProxy->GetName());
@@ -527,9 +527,19 @@ FText SCustomLaunchLaunchPanel::GetProfileContentSchemeName() const
 		{
 			return LOCTEXT("AdvancedProfileInfo", "Advanced/Legacy Profile");
 		}
-
-		ProjectLauncher::EContentScheme ContentScheme = Model->DetermineProfileContentScheme(LauncherProfile.ToSharedRef());
-		return ProjectLauncher::GetContentSchemeDisplayName(ContentScheme);
+		else if (LauncherProfile->GetBuildCookRunCommands().Num() > 1)
+		{
+			return LOCTEXT("MultipleContentSchemeLabel", "Multiple"); // @todo: worth trying something fancy here? collecting all content schemes we're using
+		}
+		else if (!LauncherProfile->GetFirstBuildCookRun().IsValid())
+		{
+			return LOCTEXT("NoBuildCookRunsLabel", "Custom Profile");
+		}
+		else
+		{
+			ProjectLauncher::EContentScheme ContentScheme = Model->DetermineProfileContentScheme(LauncherProfile->GetFirstBuildCookRun().ToSharedRef());
+			return ProjectLauncher::GetContentSchemeDisplayName(ContentScheme);
+		}
 	}
 
 	return FText::GetEmpty();

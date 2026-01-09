@@ -23,6 +23,9 @@ namespace ProjectLauncher
 		 */
 		UE_API bool IsUATCommandActive() const;
 
+
+		UE_API virtual bool ManagesUATCommand( const ILauncherProfileUATCommandRef& UATCommand ) const override;
+
 	protected:
 		UE_API virtual void OnAdded() override;
 		UE_API virtual void OnRemoved() override;
@@ -66,7 +69,9 @@ namespace ProjectLauncher
 		UE_API virtual void InternalInitialize() override;
 
 	private:
+		UE_API virtual void OnCustomValidation() override;
 		virtual int32 GetHeadingSortOrder() const override { return GetUATCommandOrder(); }
+		UE_API virtual FLaunchProfileTreeNode& AddDefaultHeadingInternal(FLaunchProfileTreeData& ProfileTreeData, FText DisplayName, int32 SortOrder) const override;
 	};
 
 
@@ -75,7 +80,7 @@ namespace ProjectLauncher
 	{
 	public:
 		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const override;
-
+		virtual class FUATCommandLaunchExtension* AsUATCommandLaunchExtension() override { return this; }
 	};
 
 };

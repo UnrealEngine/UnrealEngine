@@ -51,13 +51,13 @@ namespace ProjectLauncher
 		return bIsSet;
 	}
 
-	bool FValidation::HasError( ILauncherProfileRef Profile ) const
+	bool FValidation::HasError( ILauncherProfileRef Profile, ILauncherProfileUATCommandPtr UATCommand ) const
 	{
-		if (Profile->HasValidationError())
+		if (Profile->HasValidationError(UATCommand))
 		{
 			for (ELauncherProfileValidationErrors::Type Error : AssociatedErrors)
 			{
-				if (Profile->HasValidationError(Error))
+				if (Profile->HasValidationError(Error, UATCommand))
 				{
 					return true;
 				}
@@ -66,7 +66,7 @@ namespace ProjectLauncher
 
 		for (const FString& CustomError : AssociatedCustomErrors)
 		{
-			if (Profile->HasCustomError(CustomError))
+			if (Profile->HasCustomError(CustomError, UATCommand))
 			{
 				return true;
 			}
@@ -74,7 +74,7 @@ namespace ProjectLauncher
 
 		for (const FString& CustomError : AssociatedCustomErrors)
 		{
-			if (Profile->HasCustomWarning(CustomError))
+			if (Profile->HasCustomWarning(CustomError, UATCommand))
 			{
 				return true;
 			}
@@ -83,11 +83,11 @@ namespace ProjectLauncher
 		return false;
 	}
 
-	void FValidation::GetErrorText( ILauncherProfileRef Profile, TArray<FString>& ErrorLines ) const
+	void FValidation::GetErrorText( ILauncherProfileRef Profile, ILauncherProfileUATCommandPtr UATCommand, TArray<FString>& ErrorLines ) const
 	{
 		for (ELauncherProfileValidationErrors::Type Error : AssociatedErrors)
 		{
-			if (Profile->HasValidationError(Error))
+			if (Profile->HasValidationError(Error, UATCommand))
 			{
 				ErrorLines.AddUnique(LexToStringLocalized(Error));
 			}
@@ -95,17 +95,17 @@ namespace ProjectLauncher
 
 		for (const FString& CustomError : AssociatedCustomErrors)
 		{
-			if (Profile->HasCustomError(CustomError))
+			if (Profile->HasCustomError(CustomError, UATCommand))
 			{
-				ErrorLines.AddUnique(Profile->GetCustomErrorText(CustomError).ToString());
+				ErrorLines.AddUnique(Profile->GetCustomErrorText(CustomError, UATCommand).ToString());
 			}
 		}
 
 		for (const FString& CustomWarning : AssociatedCustomErrors)
 		{
-			if (Profile->HasCustomWarning(CustomWarning))
+			if (Profile->HasCustomWarning(CustomWarning, UATCommand))
 			{
-				ErrorLines.AddUnique(Profile->GetCustomWarningText(CustomWarning).ToString());
+				ErrorLines.AddUnique(Profile->GetCustomWarningText(CustomWarning, UATCommand).ToString());
 			}
 		}
 	}
@@ -123,7 +123,7 @@ namespace ProjectLauncher
 		{
 			ExtensionInstances = FLaunchExtension::CreateExtensionInstancesForProfile(Profile.ToSharedRef(), InModel, *this);
 
-			for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
+			for (const TSharedPtr<FLaunchExtensionInstance>& ExtensionInstance : ExtensionInstances)
 			{
 				ExtensionInstance->GetPropertyChangedDelegate().AddRaw(TreeBuilder, &ILaunchProfileTreeBuilder::OnPropertyChanged );
 			}
@@ -132,10 +132,8 @@ namespace ProjectLauncher
 
 	FLaunchProfileTreeData::~FLaunchProfileTreeData()
 	{
-		for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
-		{
-			ExtensionInstance->GetPropertyChangedDelegate().RemoveAll(TreeBuilder);
-		}
+		FLaunchExtension::DestroyExtensionInstancesForProfile(Profile);
+		ExtensionInstances.Reset();
 	}
 
 
@@ -153,12 +151,10 @@ namespace ProjectLauncher
 		Nodes.Add(TreeNode);
 		RequestExpandHeadings.Add(TreeNode);
 
+
 		HeadingNodes.Add(InName, TreeNode);
 
-		Nodes.StableSort( []( const FLaunchProfileTreeNodePtr& A, const FLaunchProfileTreeNodePtr& B)
-		{
-			return A->SortOrder < B->SortOrder;
-		});
+		SortNodes();
 
 		return *TreeNode.Get();
 	}
@@ -169,11 +165,37 @@ namespace ProjectLauncher
 		return *TreeNode.Get();
 	}
 
+	FLaunchProfileTreeNode& FLaunchProfileTreeData::FindOrAddHeading(ILauncherProfileUATCommandRef InUATCommand, bool bIsPrimaryHeading)
+	{
+		if (HeadingNodes.Contains(InUATCommand->GetInternalName()))
+		{
+			return GetHeading(InUATCommand->GetInternalName());
+		}
+
+		FLaunchProfileTreeNode& TreeNode = AddHeading(InUATCommand->GetInternalName(), FText::FromString(*InUATCommand->GetDescription()), InUATCommand->GetOrder()); // @todo: need description to auto-update
+		TreeNode.UATCommand = InUATCommand;
+
+		if (bIsPrimaryHeading)
+		{
+			UATCommandHeadings.Add(TreeNode.AsShared());
+		}
+
+		return TreeNode;
+	}
+
+	void FLaunchProfileTreeData::SortNodes()
+	{
+		Nodes.StableSort( []( const FLaunchProfileTreeNodePtr& A, const FLaunchProfileTreeNodePtr& B)
+		{
+			return A->SortOrder < B->SortOrder;
+		});
+	}
+
 	void FLaunchProfileTreeData::CreateExtensionsUI()
 	{
 		for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : ExtensionInstances)
 		{
-			ExtensionInstance->CustomizeTree(*this);
+			ExtensionInstance->CustomizeTree();
 		}
 	}
 	
@@ -210,7 +232,23 @@ namespace ProjectLauncher
 		TreeData->TreeBuilder->OnPropertyChanged();
 	}
 
+	bool FLaunchProfileTreeNode::ContainsNodeRecursive( const FLaunchProfileTreeNodePtr& TargetNode ) const
+	{
+		if (TargetNode.Get() == this)
+		{
+			return true;
+		}
 
+		for (const ProjectLauncher::FLaunchProfileTreeNodePtr& Child : Children)
+		{
+			if (Child->ContainsNodeRecursive(TargetNode))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
 
 
 	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddSubHeading( const TCHAR* InName, FText InDisplayName, int32 InSortOrder )
@@ -224,6 +262,7 @@ namespace ProjectLauncher
 		TreeNode->Name = InDisplayName;
 		TreeNode->SortOrder = InSortOrder;
 		TreeNode->Depth = Depth+1;
+		TreeNode->UATCommand = UATCommand;
 		Children.Add(TreeNode);
 		TreeData->RequestExpandHeadings.Add(TreeNode);
 
@@ -244,6 +283,18 @@ namespace ProjectLauncher
 		return *TreeNode.Get();
 	}
 
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::FindOrAddSubHeading(ILauncherProfileUATCommandRef InUATCommand)
+	{
+		if (SubHeadingNodes.Contains(InUATCommand->GetInternalName()))
+		{
+			return GetSubHeading(InUATCommand->GetInternalName());
+		}
+
+		FLaunchProfileTreeNode& TreeNode = AddSubHeading(InUATCommand->GetInternalName(), FText::FromString(*InUATCommand->GetDescription()), InUATCommand->GetOrder()); // @todo: need description and sort order to auto-update
+		TreeNode.UATCommand = InUATCommand;
+
+		return TreeNode;
+	}
 
 	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddWidget( FText InName, FCallbacks&& InWidgetCallbacks, TSharedRef<SWidget> InValueWidget )
 	{
@@ -253,6 +304,7 @@ namespace ProjectLauncher
 		TreeNode->Depth = Depth+1;
 		TreeNode->Widget = InValueWidget;
 		TreeNode->Callbacks = InWidgetCallbacks;
+		TreeNode->UATCommand = UATCommand;
 		Children.Add(TreeNode);
 
 		TreeData->RequestTreeRefresh();

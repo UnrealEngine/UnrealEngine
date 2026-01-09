@@ -13,6 +13,7 @@
 namespace ProjectLauncher
 {
 	class FLaunchExtension;
+	class FLaunchExtensionInstance;
 
 	typedef TMulticastDelegate<void()> FPropertyChangedDelegate;
 
@@ -71,7 +72,7 @@ namespace ProjectLauncher
 		 * Hook to allow the extension to add extra fields to the property editing tree, if the tree builder allows it
 		 * Property tree items should be hidden until the user has selected something to make it relevent, to avoid cluttering the UI.
 		 */
-		virtual void CustomizeTree( FLaunchProfileTreeData& ProfileTreeData ) {};
+		UE_API virtual void CustomizeTree( FLaunchProfileTreeData& ProfileTreeData );
 
 		/**
 		 * Advanced hook to allow any advanced modification of the command line when our profile is launched
@@ -91,12 +92,12 @@ namespace ProjectLauncher
 		/**
 		 * Advanced hook to allow any advanced modification of the command line when a UAT command test is launched
 		 */
-		virtual bool CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine ) { return false; }
+		UE_API virtual bool CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine );
 
 		/**
 		 * Notification callback when a property has been changed in our profile
 		 */
-		virtual void OnPropertyChanged() {};
+		UE_API virtual void OnPropertyChanged();
 
 		/**
 		 * Notification callback when the project has been changed in our profile
@@ -155,9 +156,25 @@ namespace ProjectLauncher
 		inline FPropertyChangedDelegate& GetPropertyChangedDelegate() { return PropertyChangedDelegate; }
 
 		/**
+		 * Attempt to cast this launch extension instance to a build cook run factory
+		 */
+		virtual class IBuildCookRunExtensionFactory* AsBuildCookRunFactory() { return nullptr; }
+
+		/**
+		 * Determine if this launch extension instance manages the given UAT command
+		 */
+		virtual bool ManagesUATCommand( const ILauncherProfileUATCommandRef& UATCommand ) const { return false; }
+
+		/**
 		 * Internal intitialization function, called immediately after construction - don't call directly
 		 */
-		UE_API virtual void InternalInitialize() {};
+		UE_API virtual void InternalInitialize();
+
+
+		/**
+		 * Internal property tree customization function - don't call directly
+		 */
+		UE_API void CustomizeTree();
 
 		UE_API virtual void OnAdded() {};
 		UE_API virtual void OnRemoved() {};
@@ -201,6 +218,13 @@ namespace ProjectLauncher
 		 */
 		UE_API void SetCommandLine( const FString& CommandLine );
 
+		/**
+		 * Get the owner tree data
+		 */
+		inline FLaunchProfileTreeData& GetOwnerTreeData() const { return OwnerTreeData; }
+
+
+	public:
 		/**
 		 * Get the name of the platform to launch on. this is the highest priority platform/target in the list of platforms
 		 */
@@ -315,7 +339,17 @@ namespace ProjectLauncher
 		*/
 		UE_API void RequestTreeRefresh();
 
+		/** 
+		 * Request that the enture property tree is rebuilt - such as when adding or removing top-level sections
+		*/
+		UE_API void RequestFullTreeRebuild();
+
+	protected:
+		UE_API virtual FLaunchProfileTreeNode& AddDefaultHeadingInternal(FLaunchProfileTreeData& ProfileTreeData, FText DisplayName, int32 SortOrder) const;
+
 	private:
+
+		UE_API virtual void OnCustomValidation();
 		virtual int32 GetHeadingSortOrder() const { return 0; }
 
 
@@ -374,6 +408,22 @@ namespace ProjectLauncher
 		 */
 		virtual bool CanBeCreated( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel ) const { return true; }
 
+
+		/**
+		 * Attempt to cast this launch extension to an automated test launch extension
+		 */
+		virtual class FAutomatedTestLaunchExtension* AsAutomatedTestLaunchExtension() { return nullptr; }
+
+		/**
+		 * Attempt to cast this launch extension to an UAT command launch extension
+		 */
+		virtual class FUATCommandLaunchExtension* AsUATCommandLaunchExtension() { return nullptr; }
+
+		/**
+		 * Attempt to cast this launch extension to an BuildCookRun launch extension
+		 */
+		virtual class FBuildCookRunLaunchExtension* AsBuildCookRunLaunchExtension() { return nullptr; }
+
 		/**
 		 * Instantiate all compatible extensions
 		 * 
@@ -425,6 +475,12 @@ namespace ProjectLauncher
 
 		virtual void MakeCustomExtensionSubmenu(FMenuBuilder& MenuBuilder, ILauncherProfileRef InProfile, TSharedRef<FModel> InModel) {}
 
+		/**
+		 * Destroy all extension instances for the given profile
+		 * 
+		 * @param InProfile the profile who's extension instances to return
+		 */
+		UE_API static void DestroyExtensionInstancesForProfile(ILauncherProfilePtr InProfile);
 
 	private:
 		/**
@@ -434,7 +490,6 @@ namespace ProjectLauncher
 		 */
 		virtual TSharedPtr<FLaunchExtensionInstance> CreateInstanceForProfile( FLaunchExtensionInstance::FArgs& InArgs ) = 0;
 	};
-
 };
 
 #undef UE_API

@@ -6,6 +6,7 @@
 #include "Styling/StyleColors.h"
 #include "Styling/ProjectLauncherStyle.h"
 #include "Extension/LaunchExtension.h"
+#include "Extension/BuildCookRunLaunchExtension.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "SlateOptMacros.h"
@@ -13,8 +14,10 @@
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Layout/SScrollBorder.h"
+#include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Images/SImage.h"
@@ -42,6 +45,40 @@ namespace ProjectLauncher
 	extern TSharedRef<ILaunchProfileTreeBuilder> CreateTreeBuilder( const ILauncherProfilePtr& InProfile, TSharedRef<ProjectLauncher::FModel> InModel );
 };
 
+class FProfileSectionDragDropOp : public FDragDropOperation
+{
+public:
+	DRAG_DROP_OPERATOR_TYPE(FProfileSectionDragDropOp, FDragDropOperation)
+
+	static TSharedRef<FProfileSectionDragDropOp> New(const ProjectLauncher::FLaunchProfileTreeNodePtr& InDraggedNode)
+	{
+		TSharedRef<FProfileSectionDragDropOp> Operation = MakeShared<FProfileSectionDragDropOp>();
+		Operation->DraggedNode = InDraggedNode;
+		Operation->Construct();
+		return Operation;
+	}
+
+	ProjectLauncher::FLaunchProfileTreeNodePtr GetDraggeedNode() const { return DraggedNode; }
+
+	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override
+	{
+		return SNew(SBorder)
+			.BorderImage(FAppStyle::GetBrush("Brushes.Header"))
+			.Padding(8, 8, 200, 8)
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(DraggedNode->UATCommand->GetDescription()))
+				.Font(FCoreStyle::Get().GetFontStyle("SmallFontBold"))
+			];
+	}
+
+private:
+	ProjectLauncher::FLaunchProfileTreeNodePtr DraggedNode;
+};
+
+
 
 
 class SLaunchProfileCategoryTreeRow : public SLaunchProfileTreeRow
@@ -50,9 +87,17 @@ public:
 	SLATE_BEGIN_ARGS(SLaunchProfileCategoryTreeRow){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, ProjectLauncher::FLaunchProfileTreeNodePtr TreeNode, const TSharedRef<STableViewBase>& OwnerTable )
+	ProjectLauncher::FLaunchProfileTreeNodePtr TreeNode;
+	bool bIsPrimaryHeading;
+	SCustomLaunchCustomProfileEditor* ProfileEditor;
+
+	void Construct(const FArguments& InArgs, ProjectLauncher::FLaunchProfileTreeNodePtr InTreeNode, SCustomLaunchCustomProfileEditor* InProfileEditor, bool bInIsPrimaryHeading )
 	{
-		auto HasVisibleChildren = [TreeNode]()
+		TreeNode = InTreeNode;
+		ProfileEditor = InProfileEditor;
+		bIsPrimaryHeading = bInIsPrimaryHeading;
+
+		auto HasVisibleChildren = [this]()
 		{
 			for (ProjectLauncher::FLaunchProfileTreeNodePtr ChildNode : TreeNode->Children)
 			{
@@ -65,13 +110,13 @@ public:
 			return false;
 		};
 
-		auto GetErrorVisibility = [this, TreeNode]()
+		auto GetErrorVisibility = [this]()
 		{
 			if (!IsItemExpanded())
 			{
 				for (ProjectLauncher::FLaunchProfileTreeNodePtr ChildNode : TreeNode->Children)
 				{
-					if (ChildNode->Callbacks.Validation.HasError( TreeNode->GetTreeData()->Profile.ToSharedRef() ))
+					if (ChildNode->Callbacks.Validation.HasError( TreeNode->GetTreeData()->Profile.ToSharedRef(), ChildNode->UATCommand ))
 					{
 						return EVisibility::Visible;
 					}
@@ -81,12 +126,12 @@ public:
 			return EVisibility::Collapsed;
 		};
 
-		auto GetErrorToolTipText = [TreeNode]()
+		auto GetErrorToolTipText = [this]()
 		{
 			TArray<FString> ErrorLines;
 			for (ProjectLauncher::FLaunchProfileTreeNodePtr ChildNode : TreeNode->Children)
 			{
-				ChildNode->Callbacks.Validation.GetErrorText( TreeNode->GetTreeData()->Profile.ToSharedRef(), ErrorLines );
+				ChildNode->Callbacks.Validation.GetErrorText( TreeNode->GetTreeData()->Profile.ToSharedRef(), ChildNode->UATCommand, ErrorLines );
 			}
 
 			FTextBuilder TextBuilder;
@@ -98,8 +143,42 @@ public:
 			return TextBuilder.ToText();
 		};
 
+		auto GetUATCommandEnabledCheckState = [this]()
+		{
+			if (TreeNode->UATCommand->IsEnabled())
+			{
+				return ECheckBoxState::Checked;
+			}
+			
+			return ECheckBoxState::Unchecked;
+		};
+
+		auto SetUATCommandEnabledCheckState = [this](ECheckBoxState State)
+		{
+			TreeNode->UATCommand->SetEnabled( State == ECheckBoxState::Checked);
+			ProfileEditor->TreeBuilder->OnPropertyChanged();
+		};
+
+		auto GetUATCommandDescription = [this]()
+		{
+			return FText::FromString(TreeNode->UATCommand->GetDescription());
+		};
+
+		auto SetUATCommandDescription = [this]( const FText& NewValue, ETextCommit::Type )
+		{ 
+			TreeNode->UATCommand->SetDescription(NewValue.ToString()); 
+			ProfileEditor->TreeBuilder->OnPropertyChanged();
+		};
+
+		auto OnRenameUATCommandClicked = [this]()
+		{
+			ProfileEditor->BeginRenameUATCommand(TreeNode->UATCommand.ToSharedRef());
+			return FReply::Handled();
+		};
 
 
+
+		TSharedPtr<SHorizontalBox> HeaderBar;
 		this->ChildSlot
 		[
 			SNew(SBorder)
@@ -114,8 +193,9 @@ public:
 					SNew(SBox)
 					.MinDesiredHeight(26.0f)
 					[
-						SNew(SHorizontalBox)
+						SAssignNew(HeaderBar, SHorizontalBox)
 
+						// tree expander arrow
 						+SHorizontalBox::Slot()
 						.HAlign(HAlign_Left)
 						.VAlign(VAlign_Center)
@@ -126,38 +206,165 @@ public:
 							.StyleSet( &FCoreStyle::Get() )
 						]
 
-						+SHorizontalBox::Slot()
-						.VAlign(VAlign_Center)
-						.Padding(4, 0, 0, 0)
-						.AutoWidth()
-						[
-							SNew(STextBlock)
-							.Text(TreeNode->Name)
-							.Font(FCoreStyle::Get().GetFontStyle("SmallFontBold"))
-						]
-
-						+SHorizontalBox::Slot()
-						.HAlign(HAlign_Left)
-						.VAlign(VAlign_Center)
-						.Padding(2, 0)
-						.AutoWidth()
-						[
-							SNew(SImage)
-							.Image(FProjectLauncherStyle::Get().GetBrush("Icons.WarningWithColor.Small"))
-							.Visibility_Lambda(GetErrorVisibility)
-							.ToolTipText_Lambda(GetErrorToolTipText)
-						]
 					]
 				]
 			]
 		];
 
+		if (bIsPrimaryHeading)
+		{
+			// checkbox to enable the UAT command
+			HeaderBar->AddSlot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.Padding(4,0,0,0)
+			.AutoWidth()
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda(GetUATCommandEnabledCheckState)
+				.OnCheckStateChanged_Lambda(SetUATCommandEnabledCheckState)
+			];
+		}
+
+		// error message indicator - only shown when the heading is collapsed to indicate a child node has an error
+		HeaderBar->AddSlot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		.Padding(2, 0)
+		.AutoWidth()
+		[
+			SNew(SImage)
+			.Image(FProjectLauncherStyle::Get().GetBrush("Icons.WarningWithColor.Small"))
+			.Visibility_Lambda(GetErrorVisibility)
+			.ToolTipText_Lambda(GetErrorToolTipText)
+		];
+
+
+		if (bIsPrimaryHeading)
+		{
+			// inline editable name field for UAT commands etc
+			TSharedPtr<SInlineEditableTextBlock> RenameBox;
+			HeaderBar->AddSlot()
+			.VAlign(VAlign_Center)
+			.Padding(4, 0, 0, 0)
+			.AutoWidth()
+			[
+				SAssignNew(RenameBox,SInlineEditableTextBlock)
+				.Text_Lambda(GetUATCommandDescription)
+				.OnTextCommitted_Lambda(SetUATCommandDescription)
+				.Font(FCoreStyle::Get().GetFontStyle("SmallFontBold"))
+			];
+			ProfileEditor->UATCommandNameFields.Add(TreeNode->UATCommand, RenameBox);
+		}
+		else
+		{
+			// basic display name
+			HeaderBar->AddSlot()
+			.VAlign(VAlign_Center)
+			.Padding(4, 0, 0, 0)
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Text(TreeNode->Name)
+				.Font(FCoreStyle::Get().GetFontStyle("SmallFontBold"))
+			];
+		}
+
+		if (bIsPrimaryHeading && TreeNode->UATCommand->AsBuildCookRun().IsValid())
+		{
+			ILauncherProfileBuildCookRunRef BuildCookRun = TreeNode->UATCommand->AsBuildCookRun().ToSharedRef();
+
+			// spacer to push everthing else to the right
+			HeaderBar->AddSlot()
+			.FillWidth(1)
+			[
+				SNew(SSpacer)
+			];
+
+			// drop-down menu
+			HeaderBar->AddSlot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.Padding(2, 0, 16, 0)
+			.AutoWidth()
+			[
+				SNew(SComboButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ToolTipText(LOCTEXT("BCRExtensionMenuTip", "Enable an extension for this Build, Cook & Run"))
+				.OnGetMenuContent( ProfileEditor, &SCustomLaunchCustomProfileEditor::MakeBuildCookRunExtensionsSubMenuWidget, BuildCookRun)
+				.ButtonContent()
+				[
+					SNew(SImage)
+					.Image(FProjectLauncherStyle::Get().GetBrush("Icons.Plugins"))
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				]
+			];
+		}
+
 		SLaunchProfileTreeRow::ConstructInternal(
 			STableRow::FArguments()
+			.OnDragDetected(this, &SLaunchProfileCategoryTreeRow::HandleDragDetected)		
+			.OnCanAcceptDrop(this, &SLaunchProfileCategoryTreeRow::HandleCanAcceptDrop)
+			.OnAcceptDrop(this, &SLaunchProfileCategoryTreeRow::HandleAcceptDrop)
 			.ShowSelection(false),
-			OwnerTable
+			ProfileEditor->GetTreeView()
 		);
 	}
+
+	virtual FReply OnMouseButtonUp(const FGeometry& Geometry, const FPointerEvent& MouseEvent) override
+	{
+		if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton && bIsPrimaryHeading)
+		{
+			FMenuBuilder MenuBuilder(true, nullptr);
+			ProfileEditor->MakeUATCommandSubMenu(MenuBuilder, TreeNode->UATCommand.ToSharedRef());
+
+			FSlateApplication::Get().PushMenu( SharedThis(this),
+				FWidgetPath(),
+				MenuBuilder.MakeWidget(),
+				MouseEvent.GetScreenSpacePosition(),
+				FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+
+			return FReply::Handled();
+		}
+
+		return SLaunchProfileTreeRow::OnMouseButtonUp(Geometry, MouseEvent);
+	}
+
+	FReply HandleDragDetected(const FGeometry& Geometry, const FPointerEvent& MouseEvent)
+	{
+		if (bIsPrimaryHeading && MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+		{
+			TSharedPtr<FDragDropOperation> DragDropOp = FProfileSectionDragDropOp::New(TreeNode);
+			return FReply::Handled().BeginDragDrop(DragDropOp.ToSharedRef());
+		}
+
+		return FReply::Unhandled();
+	}
+
+	TOptional<EItemDropZone> HandleCanAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InItemDropZone, ProjectLauncher::FLaunchProfileTreeNodePtr InTreeItem)
+	{
+		TSharedPtr<FProfileSectionDragDropOp> DragDropOp = InDragDropEvent.GetOperationAs<FProfileSectionDragDropOp>();
+		if (DragDropOp.IsValid() && bIsPrimaryHeading && InItemDropZone != EItemDropZone::OntoItem)
+		{
+			return TOptional<EItemDropZone>(InItemDropZone);
+		}
+
+		return TOptional<EItemDropZone>();
+	}
+
+
+	FReply HandleAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InItemDropZone, ProjectLauncher::FLaunchProfileTreeNodePtr InTreeItem)
+	{
+		TSharedPtr<FProfileSectionDragDropOp> DragDropOp = InDragDropEvent.GetOperationAs<FProfileSectionDragDropOp>();
+		if (DragDropOp.IsValid())
+		{
+			ProfileEditor->ReorderNodes(DragDropOp->GetDraggeedNode(), TreeNode, InItemDropZone);
+			return FReply::Handled();
+		}
+
+		return FReply::Unhandled();
+	}
+
 };
 
 class SLaunchProfileFullWidthTreeRow : public SLaunchProfileTreeRow
@@ -166,7 +373,7 @@ public:
 	SLATE_BEGIN_ARGS(SLaunchProfileFullWidthTreeRow){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, ProjectLauncher::FLaunchProfileTreeNodePtr TreeNode, const TSharedRef<STableViewBase>& OwnerTable )
+	void Construct(const FArguments& InArgs, ProjectLauncher::FLaunchProfileTreeNodePtr TreeNode, SCustomLaunchCustomProfileEditor* ProfileEditor )
 	{
 		this->ChildSlot
 		[
@@ -191,7 +398,7 @@ public:
 		SLaunchProfileTreeRow::ConstructInternal(
 			STableRow::FArguments()
 			.ShowSelection(false),
-			OwnerTable
+			ProfileEditor->GetTreeView()
 		);
 	}
 };
@@ -209,7 +416,7 @@ public:
 	SLATE_END_ARGS()
 
 	BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-	void Construct(const FArguments& InArgs, ProjectLauncher::FLaunchProfileTreeNodePtr TreeNode, const TSharedRef<STableViewBase>& OwnerTable )
+	void Construct(const FArguments& InArgs, ProjectLauncher::FLaunchProfileTreeNodePtr TreeNode, SCustomLaunchCustomProfileEditor* ProfileEditor )
 	{
 		SplitterValue = InArgs._SplitterValue;
 		OnSplitterResized = InArgs._OnSplitterResized;
@@ -257,7 +464,7 @@ public:
 
 		auto GetErrorVisibility = [TreeNode]()
 		{
-			if (TreeNode->Callbacks.Validation.HasError( TreeNode->GetTreeData()->Profile.ToSharedRef() ))
+			if (TreeNode->Callbacks.Validation.HasError( TreeNode->GetTreeData()->Profile.ToSharedRef(), TreeNode->UATCommand ))
 			{
 				return EVisibility::Visible;
 			}
@@ -268,7 +475,7 @@ public:
 		auto GetErrorToolTipText = [TreeNode]()
 		{
 			TArray<FString> ErrorLines;
-			TreeNode->Callbacks.Validation.GetErrorText( TreeNode->GetTreeData()->Profile.ToSharedRef(), ErrorLines );
+			TreeNode->Callbacks.Validation.GetErrorText( TreeNode->GetTreeData()->Profile.ToSharedRef(), TreeNode->UATCommand, ErrorLines );
 
 			FTextBuilder TextBuilder;
 			for (const FString& ErrorLine : ErrorLines)
@@ -391,7 +598,7 @@ public:
 		SLaunchProfileTreeRow::ConstructInternal(
 			STableRow::FArguments()
 			.ShowSelection(false),
-			OwnerTable
+			ProfileEditor->GetTreeView()
 		);
 	}
 	END_SLATE_FUNCTION_BUILD_OPTIMIZATION
@@ -477,7 +684,7 @@ void SCustomLaunchCustomProfileEditor::Construct(const FArguments& InArgs, const
 			[
 				SAssignNew(TreeView, SLaunchProfileTreeView)
 				.TreeItemsSource(&TreeBuilder->GetProfileTree()->Nodes)
-				.SelectionMode( ESelectionMode::None )
+				.SelectionMode( ESelectionMode::Single )
 				.OnGenerateRow( this, &SCustomLaunchCustomProfileEditor::OnGenerateWidgetForTreeNode )
 				.OnGetChildren( this, &SCustomLaunchCustomProfileEditor::OnGetChildren)
 				.HandleDirectionalNavigation(false)
@@ -502,14 +709,14 @@ TSharedRef<ITableRow> SCustomLaunchCustomProfileEditor::OnGenerateWidgetForTreeN
 
 	if (TreeNode->Name.IsEmpty() && TreeNode->Widget.IsValid())
 	{
-		return SNew(SLaunchProfileFullWidthTreeRow, TreeNode, OwnerTable)
+		return SNew(SLaunchProfileFullWidthTreeRow, TreeNode, this)
 		.Visibility_Lambda( [IsVisible]() { return IsVisible() ? EVisibility::Visible : EVisibility::Collapsed; } )
 		.IsEnabled_Lambda( [TreeNode]() { return TreeNode->Callbacks.IsEnabled ? TreeNode->Callbacks.IsEnabled() : true; } )
 		;
 	}
 	else if (TreeNode->Widget.IsValid())
 	{
-		return SNew(SLaunchProfilePropertyTreeRow, TreeNode, OwnerTable)
+		return SNew(SLaunchProfilePropertyTreeRow, TreeNode, this)
 		.SplitterValue_Lambda( [this]() { return SplitterPos; } )
 		.OnSplitterResized_Lambda( [this](float NewPos) { SplitterPos = FMath::Clamp(NewPos, 0.0f, 1.0f); } )
 		.Visibility_Lambda( [IsVisible]() { return IsVisible() ? EVisibility::Visible : EVisibility::Collapsed; } )
@@ -517,7 +724,68 @@ TSharedRef<ITableRow> SCustomLaunchCustomProfileEditor::OnGenerateWidgetForTreeN
 	}
 	else
 	{
-		return SNew(SLaunchProfileCategoryTreeRow, TreeNode, OwnerTable);
+		bool bIsPrimaryHeading = TreeNode->UATCommand.IsValid() && TreeBuilder->GetProfileTree()->UATCommandHeadings.Contains(TreeNode);
+
+		return SNew(SLaunchProfileCategoryTreeRow, TreeNode, this, bIsPrimaryHeading);
+	}
+}
+
+void SCustomLaunchCustomProfileEditor::ReorderNodes(ProjectLauncher::FLaunchProfileTreeNodePtr SourceNode, ProjectLauncher::FLaunchProfileTreeNodePtr TargetNode, EItemDropZone DropZone)
+{
+	// do nothing if we're dropped on ourselves
+	if (SourceNode == TargetNode)
+	{
+		return;
+	}
+
+	TArray<ProjectLauncher::FLaunchProfileTreeNodePtr>& Nodes = TreeBuilder->GetProfileTree()->Nodes;
+	if (!Nodes.Contains(SourceNode) || !Nodes.Contains(TargetNode))
+	{
+		return;
+	}
+
+	// move the item to where we want it
+	Nodes.Remove(SourceNode);
+	int32 TargetIndex = Nodes.IndexOfByKey(TargetNode);
+	if (DropZone != EItemDropZone::AboveItem)
+	{
+		TargetIndex++;
+	}
+	Nodes.Insert(SourceNode, TargetIndex);
+
+	// ensure the order of items is contiguous
+	// @todo: maybe do away with the magic numbers for initial ordering?
+	int32 PrevSortOrder = INT32_MIN;
+	for ( const ProjectLauncher::FLaunchProfileTreeNodePtr& Node : Nodes)
+	{
+		if (Node->SortOrder <= PrevSortOrder && Node->SortOrder != INT32_MIN)
+		{
+			Node->SortOrder = PrevSortOrder+1;
+			if (Node->UATCommand.IsValid())
+			{
+				Node->UATCommand->SetOrder(Node->SortOrder);
+			}
+		}
+
+		PrevSortOrder = Node->SortOrder;
+	}
+
+	TreeBuilder->OnPropertyChanged();
+	TreeView->RequestTreeRefresh();
+}
+
+void SCustomLaunchCustomProfileEditor::BeginRenameUATCommand( const ILauncherProfileUATCommandRef& UATCommand ) const
+{
+	const TWeakPtr<SInlineEditableTextBlock>* RenameBoxPtr = UATCommandNameFields.Find(UATCommand.ToSharedPtr());
+	if (RenameBoxPtr != nullptr)
+	{
+		ExecuteOnGameThread( UE_SOURCE_LOCATION, [RenameBox = (*RenameBoxPtr)]
+		{
+			if (RenameBox.IsValid())
+			{
+				RenameBox.Pin()->EnterEditingMode(); 
+			}
+		});
 	}
 }
 
@@ -554,18 +822,36 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::GetScrollWidget()
 
 void SCustomLaunchCustomProfileEditor::SetProfile( const ILauncherProfilePtr& Profile )
 {
-	CurrentProfile = Profile;
-
-
-	TreeBuilder = ProjectLauncher::CreateTreeBuilder( Profile, Model.ToSharedRef() );
-
-	TreeView->SetTreeItemsSource( &TreeBuilder->GetProfileTree()->Nodes );
-	for ( ProjectLauncher::FLaunchProfileTreeNodePtr Node : TreeView->GetRootItems())
+	// save the current node collapsed state (nb. not saved to the profile)
+	if (CurrentProfile.IsValid() && TreeBuilder.IsValid())
 	{
-		TreeView->SetItemExpansion(Node, true);
+		TSet<FString>& CollapsedState = CachedCollapsedNodes.Add(CurrentProfile);
+		for ( TTuple<FString,ProjectLauncher::FLaunchProfileTreeNodePtr> Pair : TreeBuilder->GetProfileTree()->HeadingNodes)
+		{
+			CacheCollapsedRecursive(CollapsedState, Pair.Key, Pair.Value);
+		}
 	}
 
+	// change the profile and rebuild
+	CurrentProfile = Profile;
+	TreeBuilder = ProjectLauncher::CreateTreeBuilder( Profile, Model.ToSharedRef() );
+	TreeView->SetTreeItemsSource( &TreeBuilder->GetProfileTree()->Nodes );
 	TreeView->RequestTreeRefresh();
+
+	// restore the collapsed state if we have one saved, otherwise expand everything (need to defer until after the tree is rebuilt)
+	ExecuteOnGameThread( UE_SOURCE_LOCATION, [this]
+	{
+		TSet<FString> CollapsedState;
+		if (CachedCollapsedNodes.Contains(CurrentProfile))
+		{
+			CollapsedState = CachedCollapsedNodes.FindAndRemoveChecked(CurrentProfile);
+		}
+		for ( TTuple<FString,ProjectLauncher::FLaunchProfileTreeNodePtr> Pair : TreeBuilder->GetProfileTree()->HeadingNodes)
+		{
+			ApplyCollapsedRecusive(CollapsedState, Pair.Key, Pair.Value);
+		}
+	});
+
 }
 
 void SCustomLaunchCustomProfileEditor::RebuildTree()
@@ -623,6 +909,10 @@ void SCustomLaunchCustomProfileEditor::ApplyCollapsedRecusive( TSet<FString>& Co
 			ApplyCollapsedRecusive(Collapsed,  NodeName + TEXT(":") + Pair.Key, Pair.Value);
 		}
 	}
+	else
+	{
+		TreeView->SetItemExpansion(Node, false);
+	}
 }
 
 
@@ -658,6 +948,13 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 			continue;
 		}
 
+		// don't show additional UAT commands or automated tests in the Extensions menu - save them for the Tasks menu
+		if (Extension->AsUATCommandLaunchExtension() || Extension->AsAutomatedTestLaunchExtension())
+		{
+			continue;
+		}
+
+
 		// get section
 		FString SectionName = ExtensionMenuEntry.SectionName;
 		FText SectionDisplayName = ExtensionMenuEntry.SectionDisplayName;
@@ -691,6 +988,7 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 		}
 	}
 
+
 	// sort sections alphabetically
 	Sections.ValueSort([](const FExtensionMenuSection& A, const FExtensionMenuSection& B)
 	{
@@ -707,80 +1005,7 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr, nullptr, bCloseSelfOnly, &FCoreStyle::Get(), bSearchable );
 	
 
-	auto MakeExtensionMenu = [this](FMenuBuilder& MenuBuilder, TSharedRef<ProjectLauncher::FLaunchExtension> Extension)
-	{
-		TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance = ProjectLauncher::FLaunchExtension::GetExtensionInstance(Extension, CurrentProfile.ToSharedRef());
-
-		if (!Extension->IsAlwaysCreated(CurrentProfile.ToSharedRef(), Model.ToSharedRef()))
-		{
-			auto OnToggleExtension = [this, Extension, ExtensionInstance]()
-			{
-				if (ExtensionInstance.IsValid())
-				{
-					// defer the delete until the next tick
-					PendingExtensionDeletes.AddUnique(Extension);
-				}
-				else
-				{
-					TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> Instance = ProjectLauncher::FLaunchExtension::CreateExtensionInstance(Extension, CurrentProfile.ToSharedRef(), Model.ToSharedRef(), TreeBuilder->GetProfileTree().Get());
-					if (Instance.IsValid())
-					{
-						Instance->CustomizeTree(TreeBuilder->GetProfileTree().Get());
-						TreeBuilder->OnPropertyChanged();
-						CurrentProfile->RefreshCustomWarningsAndErrors();
-					}
-				}
-				
-			};
-
-			auto CanToggleExtension = [this, Extension, ExtensionInstance]
-			{
-				if (ExtensionInstance.IsValid())
-				{
-					return ExtensionInstance->CanBeRemoved();
-				}
-				else
-				{
-					return Extension->CanBeCreated(CurrentProfile.ToSharedRef(), Model.ToSharedRef());
-				}
-			};
-
-			auto GetToolTipText = [this, Extension, ExtensionInstance]
-			{
-				if (ExtensionInstance.IsValid() && !ExtensionInstance->CanBeRemoved())
-				{
-					return LOCTEXT("CannotRemoveExtensionTooltip", "The extension cannot be removed at this time");
-				}
-				else if (!ExtensionInstance.IsValid() && !Extension->CanBeCreated(CurrentProfile.ToSharedRef(), Model.ToSharedRef()))
-				{
-					return LOCTEXT("CannotAddExtensionTooltip", "The extension cannot be added at this time");
-				}
-
-				return FText::GetEmpty();
-			};
-
-			MenuBuilder.AddMenuEntry(
-				Extension->GetDisplayName(),
-				GetToolTipText(),
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateLambda(OnToggleExtension),
-					FCanExecuteAction::CreateLambda(CanToggleExtension),
-					FIsActionChecked::CreateLambda( [ExtensionInstance]() { return ExtensionInstance.IsValid(); } )
-				),
-				NAME_None,
-				EUserInterfaceActionType::Check);
-		}
-
-		if (ExtensionInstance)
-		{
-			ExtensionInstance->MakeCustomExtensionSubmenu(MenuBuilder);
-		}
-
-		Extension->MakeCustomExtensionSubmenu(MenuBuilder, CurrentProfile.ToSharedRef(), Model.ToSharedRef());
-	};
-
-
+	bool bIncludeBuildCookRunExtensions = Model->CanUseSimplifiedLayout(CurrentProfile.ToSharedRef());
 	for (const auto& SectionItr : Sections)
 	{
 		// start the section
@@ -789,18 +1014,18 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 		// add all extensions
 		for (TSharedRef<ProjectLauncher::FLaunchExtension> Extension : SectionItr.Value.Extensions)
 		{
-			MakeExtensionMenu(MenuBuilder, Extension);
+			MakeExtensionMenu(MenuBuilder, Extension, bIncludeBuildCookRunExtensions);
 		}
 
 		// add all submenus
 		for (const auto& SubMenuItr : SectionItr.Value.SubMenus)
 		{
-			auto MakeExtensionSubMenu = [MakeExtensionMenu](FMenuBuilder& MenuBuilder, TSharedPtr<FExtensionMenuSubMenu> SubMenu)
+			auto MakeExtensionSubMenu = [this, bIncludeBuildCookRunExtensions](FMenuBuilder& MenuBuilder, TSharedPtr<FExtensionMenuSubMenu> SubMenu)
 			{
 				MenuBuilder.SetSearchable(bSearchable);
 				for (TSharedRef<ProjectLauncher::FLaunchExtension> Extension : SubMenu->Extensions)
 				{
-					MakeExtensionMenu(MenuBuilder, Extension);
+					MakeExtensionMenu(MenuBuilder, Extension, bIncludeBuildCookRunExtensions);
 				}
 			};
 
@@ -818,6 +1043,256 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeExtensionsMenu()
 		// end the section
 		MenuBuilder.EndSection();
 	}
+
+	return MenuBuilder.MakeWidget();
+}
+
+void SCustomLaunchCustomProfileEditor::MakeExtensionMenu( FMenuBuilder& MenuBuilder, TSharedRef<ProjectLauncher::FLaunchExtension> Extension, bool bIncludeBuildCookRunExtensions )
+{
+	TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance = ProjectLauncher::FLaunchExtension::GetExtensionInstance(Extension, CurrentProfile.ToSharedRef());
+
+	if (!Extension->IsAlwaysCreated(CurrentProfile.ToSharedRef(), Model.ToSharedRef()))
+	{
+		auto OnToggleExtension = [this, Extension, ExtensionInstance]()
+		{
+			if (ExtensionInstance.IsValid())
+			{
+				// defer the delete until the next tick
+				PendingExtensionDeletes.AddUnique(Extension);
+			}
+			else
+			{
+				TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> Instance = ProjectLauncher::FLaunchExtension::CreateExtensionInstance(Extension, CurrentProfile.ToSharedRef(), Model.ToSharedRef(), TreeBuilder->GetProfileTree().Get());
+				if (Instance.IsValid())
+				{
+					TreeBuilder->GetProfileTree()->RequestFullTreeRebuild();
+
+					TreeBuilder->OnPropertyChanged();
+					CurrentProfile->RefreshCustomWarningsAndErrors();
+				}
+			}
+				
+		};
+
+		auto CanToggleExtension = [this, Extension, ExtensionInstance]
+		{
+			if (ExtensionInstance.IsValid())
+			{
+				return ExtensionInstance->CanBeRemoved();
+			}
+			else
+			{
+				return Extension->CanBeCreated(CurrentProfile.ToSharedRef(), Model.ToSharedRef());
+			}
+		};
+
+		auto GetToolTipText = [this, Extension, ExtensionInstance]
+		{
+			if (ExtensionInstance.IsValid() && !ExtensionInstance->CanBeRemoved())
+			{
+				return LOCTEXT("CannotRemoveExtensionTooltip", "The extension cannot be removed at this time");
+			}
+			else if (!ExtensionInstance.IsValid() && !Extension->CanBeCreated(CurrentProfile.ToSharedRef(), Model.ToSharedRef()))
+			{
+				return LOCTEXT("CannotAddExtensionTooltip", "The extension cannot be added at this time");
+			}
+
+			return FText::GetEmpty();
+		};
+
+		MenuBuilder.AddMenuEntry(
+			Extension->GetDisplayName(),
+			GetToolTipText(),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(OnToggleExtension),
+				FCanExecuteAction::CreateLambda(CanToggleExtension),
+				FIsActionChecked::CreateLambda( [ExtensionInstance]() { return ExtensionInstance.IsValid(); } )
+			),
+			NAME_None,
+			EUserInterfaceActionType::Check);
+	}
+
+	if (ExtensionInstance)
+	{
+		if (bIncludeBuildCookRunExtensions && CurrentProfile->GetFirstBuildCookRun().IsValid())
+		{
+			if (ProjectLauncher::IBuildCookRunExtensionFactory* BuildCookRunFactory = ExtensionInstance->AsBuildCookRunFactory())
+			{
+				BuildCookRunFactory->CustomizeBuildCookRunExtensionMenu(MenuBuilder, CurrentProfile->GetFirstBuildCookRun().ToSharedRef());
+			}
+		}
+
+		ExtensionInstance->MakeCustomExtensionSubmenu(MenuBuilder);
+	}
+
+	Extension->MakeCustomExtensionSubmenu(MenuBuilder, CurrentProfile.ToSharedRef(), Model.ToSharedRef());
+};
+
+
+
+
+
+
+TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeCommandsMenu()
+{
+	ProjectLauncher::FLaunchProfileTreeDataRef TreeData = TreeBuilder->GetProfileTree();
+
+	const bool bShouldCloseWindowAfterMenuSelection = true;
+	const bool bCloseSelfOnly = true;
+	const bool bSearchable = false;
+	const bool bInOpenSubMenuOnClick = false;
+	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr, nullptr, bCloseSelfOnly, &FCoreStyle::Get(), bSearchable );
+
+	// cannot add new BuildCookRuns to the basic launch profile
+	if (!Model->IsBasicLaunchProfile(CurrentProfile))
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("NewBuildCookRunCmdLabel", "Add New Build, Cook & Run"),
+			FText::GetEmpty(),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda( [this, TreeData]()
+				{
+					ILauncherProfileBuildCookRunRef NewBuildCookRun = TreeData->Model->CreateBuildCookRun(CurrentProfile.ToSharedRef());
+					NewBuildCookRun->SetDescription(TEXT("New Task (Build, Cook & Run)"));
+					
+					TreeData->RequestFullTreeRebuild();
+				})
+			),
+			NAME_None);
+	}
+
+	// enumerate extensions & automated tests & add them here too. 
+	// @todo: honor FExtensionsMenuEntry structure here
+	// @todo: UAT commands and AutomatedTests should also be add/remove like BuildCookRun
+	MenuBuilder.BeginSection(NAME_None, LOCTEXT("UATCommandsGroup", "Add Build Tasks"));
+	for (const TSharedPtr<ProjectLauncher::FLaunchExtension> Extension : ProjectLauncher::FLaunchExtension::GetExtensions())
+	{
+		if (Extension->AsUATCommandLaunchExtension() != nullptr)
+		{
+			MakeExtensionMenu(MenuBuilder, Extension.ToSharedRef(), false);
+		}
+	}
+	MenuBuilder.EndSection();
+
+	MenuBuilder.BeginSection(NAME_None, LOCTEXT("AutomatedTestsGroup", "Add Automated Tests"));
+	for (const TSharedPtr<ProjectLauncher::FLaunchExtension> Extension : ProjectLauncher::FLaunchExtension::GetExtensions())
+	{
+		if (Extension->AsAutomatedTestLaunchExtension() != nullptr)
+		{
+			MakeExtensionMenu(MenuBuilder, Extension.ToSharedRef(), false);
+		}
+	}
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+void SCustomLaunchCustomProfileEditor::MakeUATCommandSubMenu( FMenuBuilder& MenuBuilder, ILauncherProfileUATCommandRef UATCommand )
+{
+	ProjectLauncher::FLaunchProfileTreeDataRef TreeData = TreeBuilder->GetProfileTree();
+
+	const bool bShouldCloseWindowAfterMenuSelection = true;
+	const bool bSearchable = false;
+	const bool bInOpenSubMenuOnClick = false;
+
+	MenuBuilder.SetSearchable(bSearchable);
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("EnableCommandLabel", "Enabled"),
+		FText::GetEmpty(),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda( [UATCommand]() { UATCommand->SetEnabled( !UATCommand->IsEnabled() ); } ),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda( [UATCommand]() { return UATCommand->IsEnabled(); } )
+		),
+		NAME_None,
+		EUserInterfaceActionType::Check);
+
+	if (UATCommandNameFields.Contains(UATCommand.ToSharedPtr()))
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("RenameCommandLabel", "Rename"),
+			FText::GetEmpty(),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda( [this, UATCommand]()
+				{
+					BeginRenameUATCommand(UATCommand);
+				})
+			),
+			NAME_None);
+	}
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("RemoveCommandLabel", "Delete"),
+		FText::GetEmpty(),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda( [this, TreeData, UATCommand]() 
+			{
+				// fixme: make this better
+				if (FPlatformMisc::MessageBoxExt(EAppMsgType::YesNo, TEXT("Confirm task deletion?"), TEXT("Delete task")) == EAppReturnType::Yes)
+				{
+					// see if there is an extension associated with this UAT command
+					TSharedPtr<ProjectLauncher::FLaunchExtensionInstance>* ExtensionInstancePtr = TreeData->ExtensionInstances.FindByPredicate( [UATCommand]( TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance )
+					{
+						return ExtensionInstance->ManagesUATCommand(UATCommand);
+					});
+					TSharedPtr<ProjectLauncher::FLaunchExtension> Extension = (ExtensionInstancePtr != nullptr) ? (*ExtensionInstancePtr)->GetExtension().ToSharedPtr() : nullptr;
+
+
+					TreeData->Profile->RemoveUATCommand(UATCommand->GetInternalName()); 
+
+					if (Extension.IsValid())
+					{
+						// defer the delete until the next tick
+						PendingExtensionDeletes.AddUnique(Extension.ToSharedRef());
+					}
+					else
+					{
+						// likely a BuildCookRun
+						TreeBuilder->OnPropertyChanged();
+						TreeData->RequestFullTreeRebuild();
+					}
+				}
+			})
+		),
+		NAME_None);
+
+	ILauncherProfileBuildCookRunPtr BuildCookRun = UATCommand->AsBuildCookRun();
+	if (BuildCookRun.IsValid())
+	{
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("ExtensionsGroupLabel", "Extensions"));
+		MakeBuildCookRunExtensionsSubMenu(MenuBuilder, BuildCookRun.ToSharedRef());
+		MenuBuilder.EndSection();
+	}
+}
+
+void SCustomLaunchCustomProfileEditor::MakeBuildCookRunExtensionsSubMenu( FMenuBuilder& MenuBuilder, ILauncherProfileBuildCookRunRef BuildCookRun ) const
+{
+	ProjectLauncher::FLaunchProfileTreeDataRef TreeData = TreeBuilder->GetProfileTree();
+
+	for (TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance : TreeData->ExtensionInstances)
+	{
+		if (ProjectLauncher::IBuildCookRunExtensionFactory* BuildCookRunFactory = ExtensionInstance->AsBuildCookRunFactory())
+		{
+			BuildCookRunFactory->CustomizeBuildCookRunExtensionMenu(MenuBuilder, BuildCookRun);
+		}
+	}
+}
+
+
+TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeBuildCookRunExtensionsSubMenuWidget(ILauncherProfileBuildCookRunRef BuildCookRun) const
+{
+	const bool bShouldCloseWindowAfterMenuSelection = true;
+	const bool bCloseSelfOnly = true;
+	const bool bSearchable = false;
+	const bool bInOpenSubMenuOnClick = false;
+	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr, nullptr, bCloseSelfOnly, &FCoreStyle::Get(), bSearchable );
+
+	MakeBuildCookRunExtensionsSubMenu(MenuBuilder, BuildCookRun);
 
 	return MenuBuilder.MakeWidget();
 }

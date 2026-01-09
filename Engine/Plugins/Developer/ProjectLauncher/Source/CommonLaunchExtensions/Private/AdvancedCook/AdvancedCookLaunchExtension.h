@@ -2,71 +2,81 @@
 
 #pragma once
 
-#include "Extension/LaunchExtension.h"
+#include "Extension/BuildCookRunLaunchExtension.h"
 
 
 class SCustomLaunchMapListView;
 class SCustomLaunchCultureListView;
 
 
-class FAdvancedCookLaunchExtensionInstance : public ProjectLauncher::FLaunchExtensionInstance
+class FAdvancedCookLaunchExtensionInstance : public ProjectLauncher::FBuildCookRunLaunchExtensionInstance
 {
 public:
 	FAdvancedCookLaunchExtensionInstance( FArgs& InArgs );
 	virtual ~FAdvancedCookLaunchExtensionInstance() = default;
 
-	virtual void CustomizeTree( ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData ) override;
-	virtual bool CanBeRemoved() const override;
+	virtual TSharedRef<ProjectLauncher::FBuildCookRunExtension> CreateBuildCookRunExtension( const ProjectLauncher::FBuildCookRunExtension::FArgs& InArgs ) override;
+
+	virtual bool IsBuildCookRunExtensionEnabledByDefault( const ILauncherProfileBuildCookRunRef& InBuildCookRun ) const override;
+	virtual bool CanToggleBuildCookRunExtension( const ILauncherProfileBuildCookRunRef& InBuildCookRun, bool bWantToEnable ) const override;
+
 
 protected:
 	TSharedRef<class FAdvancedCookLaunchExtension> Owner;
 
-
-	TArray<FString> CachedMapsToCook;
-	enum class EMapOption : uint8
+	class FBuildCookRunInstance : public ProjectLauncher::FBuildCookRunExtension
 	{
-		Startup,
-		Selected,
+	public:
+		FBuildCookRunInstance(const ProjectLauncher::FBuildCookRunExtension::FArgs& InArgs );
+		virtual void CustomizeTree( ProjectLauncher::FLaunchProfileTreeNode& ProfileTreeNode ) override;
+
+
+		TArray<FString> CachedMapsToCook;
+		enum class EMapOption : uint8
+		{
+			Startup,
+			Selected,
+		};
+		EMapOption MapOption = EMapOption::Startup;
+
+		void SetMapsToCook(TArray<FString> MapsToCook);
+		TArray<FString> GetMapsToCook() const;
+		EMapOption GetMapOption() const;
+		void SetMapOption( EMapOption MapOption );
+		float GetMapListHeight() const;
+		void SetMapListHeight( float NewHeight );
+		TSharedRef<SWidget> CreateMapListWidget();
+
+		float MapListHeight = 300.0f;
+		TSharedPtr<SCustomLaunchMapListView> MapListView;
+
+
+		TArray<FString> CachedCulturesToCook;
+		enum class ECultureOption : uint8
+		{
+			Default,
+			Custom,
+		};
+		ECultureOption CultureOption = ECultureOption::Default;
+
+		void SetCulturesToCook(TArray<FString> CulturesToCook);
+		TArray<FString> GetCulturesToCook() const;
+		ECultureOption GetCultureOption() const;
+		void SetCultureOption( ECultureOption CultureOption );
+		float GetCultureListHeight() const;
+		void SetCultureListHeight( float NewHeight );
+		TSharedRef<SWidget> CreateCultureListWidget();
+
+		float CultureListHeight = 150.0f;
+		TSharedPtr<SCustomLaunchCultureListView> CultureListView;
+
+
+		virtual void OnProjectChanged() override;
 	};
-	EMapOption MapOption = EMapOption::Startup;
-
-	void SetMapsToCook(TArray<FString> MapsToCook);
-	TArray<FString> GetMapsToCook() const;
-	EMapOption GetMapOption() const;
-	void SetMapOption( EMapOption MapOption );
-	float GetMapListHeight() const;
-	void SetMapListHeight( float NewHeight );
-	TSharedRef<SWidget> CreateMapListWidget();
-
-	float MapListHeight = 300.0f;
-	TSharedPtr<SCustomLaunchMapListView> MapListView;
-
-
-	TArray<FString> CachedCulturesToCook;
-	enum class ECultureOption : uint8
-	{
-		Default,
-		Custom,
-	};
-	ECultureOption CultureOption = ECultureOption::Default;
-
-	void SetCulturesToCook(TArray<FString> CulturesToCook);
-	TArray<FString> GetCulturesToCook() const;
-	ECultureOption GetCultureOption() const;
-	void SetCultureOption( ECultureOption CultureOption );
-	float GetCultureListHeight() const;
-	void SetCultureListHeight( float NewHeight );
-	TSharedRef<SWidget> CreateCultureListWidget();
-
-	float CultureListHeight = 150.0f;
-	TSharedPtr<SCustomLaunchCultureListView> CultureListView;
-
-
-	virtual void OnProjectChanged() override;
 };
 
 
-class FAdvancedCookLaunchExtension : public ProjectLauncher::FLaunchExtension
+class FAdvancedCookLaunchExtension : public ProjectLauncher::FBuildCookRunLaunchExtension
 {
 public:
 	virtual TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> CreateInstanceForProfile( ProjectLauncher::FLaunchExtensionInstance::FArgs& InArgs ) override;
@@ -74,5 +84,6 @@ public:
 	virtual FText GetDisplayName() const override;
 	virtual bool IsCreatedByDefault( ILauncherProfileRef InProfile, TSharedRef<ProjectLauncher::FModel> InModel ) const override;
 
+	bool HasAdvancedCookOptions(const ILauncherProfileBuildCookRunRef& InBuildCookRun) const;
 	bool HasAdvancedCookOptions(ILauncherProfileRef InProfile) const;
 };

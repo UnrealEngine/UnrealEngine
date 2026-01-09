@@ -324,6 +324,15 @@ namespace ProjectLauncher
 		}
 	}
 
+	void FLaunchExtension::DestroyExtensionInstancesForProfile(ILauncherProfilePtr InProfile)
+	{
+		if (!GExtensionsDestroyed && InProfile.IsValid())
+		{
+			RemoveExtensionInstancesForProfile(InProfile.ToSharedRef());
+		}
+	}
+
+
 	TSharedPtr<FLaunchExtensionInstance> FLaunchExtension::GetExtensionInstance(TSharedRef<FLaunchExtension> InExtension, ILauncherProfileRef InProfile)
 	{
 		check(!GExtensionsDestroyed);
@@ -413,9 +422,6 @@ namespace ProjectLauncher
 
 
 
-
-
-
 	FLaunchExtensionInstance::FLaunchExtensionInstance( FArgs& InArgs )
 		: Profile(InArgs.Profile)
 		, DefaultProfile(InArgs.DefaultProfile)
@@ -423,7 +429,7 @@ namespace ProjectLauncher
 		, Extension(InArgs.Extension)
 		, OwnerTreeData(InArgs.OwnerTreeData)
 	{
-		Profile->OnCustomValidation().AddRaw( this, &FLaunchExtensionInstance::OnValidateProfile);
+		Profile->OnCustomValidation().AddRaw( this, &FLaunchExtensionInstance::OnCustomValidation);
 		Profile->OnProjectChanged().AddRaw( this, &FLaunchExtensionInstance::OnProjectChanged);
 	}
 
@@ -431,6 +437,20 @@ namespace ProjectLauncher
 	{
 		Profile->OnCustomValidation().RemoveAll(this);
 		Profile->OnProjectChanged().RemoveAll(this);
+	}
+
+	void FLaunchExtensionInstance::InternalInitialize()
+	{
+	}
+
+	void FLaunchExtensionInstance::CustomizeTree()
+	{
+		CustomizeTree(GetOwnerTreeData());
+	}
+
+
+	void FLaunchExtensionInstance::CustomizeTree( FLaunchProfileTreeData& ProfileTreeData )
+	{
 	}
 
 	bool FLaunchExtensionInstance::GetExtensionVariables( TArray<FString>& OutVariables ) const
@@ -562,7 +582,16 @@ namespace ProjectLauncher
 
 	FName FLaunchExtensionInstance::GetLaunchPlatformName() const
 	{
-		TArray<const PlatformInfo::FTargetPlatformInfo*> Infos = GetModel()->GetPlatformInfos(GetProfile());
+		TArray<const PlatformInfo::FTargetPlatformInfo*> Infos;
+
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
+		{
+			for (const PlatformInfo::FTargetPlatformInfo* Info : GetModel()->GetPlatformInfos(BuildCookRun))
+			{
+				Infos.AddUnique(Info);
+			}
+		}
+
 		if (Infos.Num() == 0)
 		{
 			return NAME_None;
@@ -754,6 +783,11 @@ namespace ProjectLauncher
 		OwnerTreeData.RequestTreeRefresh();
 	}
 
+	void FLaunchExtensionInstance::RequestFullTreeRebuild()
+	{
+		OwnerTreeData.RequestFullTreeRebuild();
+	}
+
 	FLaunchProfileTreeNode& FLaunchExtensionInstance::AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData) const
 	{
 		return AddDefaultHeading(ProfileTreeData, Extension->GetDisplayName());
@@ -761,8 +795,58 @@ namespace ProjectLauncher
 
 	FLaunchProfileTreeNode& FLaunchExtensionInstance::AddDefaultHeading(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData, FText OverrideDisplayName) const
 	{
-		return ProfileTreeData.AddHeading(Extension->GetInternalName(), OverrideDisplayName, GetHeadingSortOrder() );
+		return AddDefaultHeadingInternal(ProfileTreeData, OverrideDisplayName, GetHeadingSortOrder() );
 	}
+
+	FLaunchProfileTreeNode& FLaunchExtensionInstance::AddDefaultHeadingInternal(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData, FText DisplayName, int32 SortOrder) const
+	{
+		return ProfileTreeData.AddHeading(Extension->GetInternalName(), DisplayName, SortOrder );
+	}
+
+	bool FLaunchExtensionInstance::CustomizeUATCommandLine( const ILauncherProfileUATCommandRef& InUATCommand, FString& InOutCommandLine )
+	{
+		return false;
+	}
+
+	void FLaunchExtensionInstance::OnPropertyChanged() 
+	{
+	}
+
+	void FLaunchExtensionInstance::OnCustomValidation()
+	{
+		OnValidateProfile();
+	}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 }
 
 #undef LOCTEXT_NAMESPACE

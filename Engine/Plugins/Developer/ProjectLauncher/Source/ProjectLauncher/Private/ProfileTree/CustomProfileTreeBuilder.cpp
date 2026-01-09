@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ProfileTree/CustomProfileTreeBuilder.h"
+#include "Model/ProjectLauncherModel.h"
+#include "Extension/LaunchExtension.h"
+#include "Extension/BuildCookRunLaunchExtension.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomProfileTreeBuilder"
@@ -16,46 +19,74 @@ namespace ProjectLauncher
 	{
 		FGenericProfileTreeBuilder::Construct();
 
-		FLaunchProfileTreeNode& GeneralSettingsHeader = TreeData->AddHeading( TEXT("GeneralSettings"), LOCTEXT("GeneralSettingsHeading", "General Settings") );
+		// when there's only one profile and no active BuildCookRun extensions, group the target, platform etc. under the general settings header
+		// @todo: explore whether this can be handled via SCustomLaunchCustomProfileEditor checking bClassicView instead
+		bool bClassicView = Model->CanUseSimplifiedLayout(Profile);
+		auto AddHeading = [this, bClassicView]( FLaunchProfileTreeNode& GeneralBuildCookRunHeader, const TCHAR* Name, const FText& Heading ) -> FLaunchProfileTreeNode&
+		{
+			if (bClassicView)
+			{
+				FLaunchProfileTreeNode& Header = TreeData->AddHeading( Name, Heading );
+				Header.UATCommand = Profile->GetFirstBuildCookRun();
+				return Header;
+			}
+			else
+			{
+				return GeneralBuildCookRunHeader.AddSubHeading( Name, Heading );
+			}
+		};
+
+		FLaunchProfileTreeNode& GeneralSettingsHeader = TreeData->AddHeading( TEXT("GeneralSettings"), LOCTEXT("GeneralSettingsHeading", "General Settings"), INT32_MIN );
+		if (bClassicView)
+		{
+			GeneralSettingsHeader.UATCommand = Profile->GetFirstBuildCookRun();
+		}
+
 		AddProjectProperty(GeneralSettingsHeader);
-		AddTargetProperty(GeneralSettingsHeader);
-		AddPlatformProperty(GeneralSettingsHeader);
-		AddConfigurationProperty(GeneralSettingsHeader);
-		AddContentSchemeProperty(GeneralSettingsHeader);
+		for (ILauncherProfileBuildCookRunRef UATCommand : Profile->GetBuildCookRunCommands())
+		{
+			FBuildCookRun& BuildCookRun = Get(UATCommand);
 
-		FLaunchProfileTreeNode& ContentSchemeHeader = TreeData->AddHeading( TEXT("ContentScheme"), LOCTEXT("ContentSchemeHeading", "Content Scheme") );
-		AddCompressPakFilesProperty(ContentSchemeHeader);
-		AddUseIoStoreProperty(ContentSchemeHeader);
-		AddGenerateChunksProperty(ContentSchemeHeader);
-		AddZenSnapshotProperty(ContentSchemeHeader);
-		AddImportZenSnapshotProperty(ContentSchemeHeader);
-		AddZenPakStreamingPathProperty(ContentSchemeHeader);
+			const bool bIsPrimaryHeading = true;
+			FLaunchProfileTreeNode& GeneralBuildCookRunHeader = bClassicView ? GeneralSettingsHeader : TreeData->FindOrAddHeading(UATCommand, bIsPrimaryHeading);
 
-		FLaunchProfileTreeNode& SubmissionHeader = TreeData->AddHeading( TEXT("Release"), LOCTEXT("ReleaseHeading", "Release / DLC / Patching") );
-		AddSubmissionPackageProperty(SubmissionHeader);
+			BuildCookRun.AddTargetProperty(GeneralBuildCookRunHeader);
+			BuildCookRun.AddPlatformProperty(GeneralBuildCookRunHeader);
+			BuildCookRun.AddConfigurationProperty(GeneralBuildCookRunHeader);
+			BuildCookRun.AddContentSchemeProperty(GeneralBuildCookRunHeader);
 
-		FLaunchProfileTreeNode& CookingHeader = TreeData->AddHeading( TEXT("Cooking"), LOCTEXT("CookingHeading", "Cook") );
-		AddCookProperty(CookingHeader);
-		AddIncrementalCookProperty(CookingHeader);
+			FLaunchProfileTreeNode& ContentSchemeHeader = AddHeading( GeneralBuildCookRunHeader, TEXT("ContentScheme"), LOCTEXT("ContentSchemeHeading", "Content Scheme") );
+			BuildCookRun.AddCompressPakFilesProperty(ContentSchemeHeader);
+			BuildCookRun.AddUseIoStoreProperty(ContentSchemeHeader);
+			BuildCookRun.AddGenerateChunksProperty(ContentSchemeHeader);
+			BuildCookRun.AddZenSnapshotProperty(ContentSchemeHeader);
+			BuildCookRun.AddImportZenSnapshotProperty(ContentSchemeHeader);
+			BuildCookRun.AddZenPakStreamingPathProperty(ContentSchemeHeader);
 
-		FLaunchProfileTreeNode& AdvCookingHeader = TreeData->AddHeading( TEXT("AdvancedCook"), LOCTEXT("AdvancedCookingHeading", "Advanced Cooking Options") ); // @fixme: hack - just so Advanced Cooking Extension panel appears directly below normal cook. @todo: Need 'InsertAfter' for headings
+			FLaunchProfileTreeNode& SubmissionHeader = AddHeading( GeneralBuildCookRunHeader,  TEXT("Release"), LOCTEXT("ReleaseHeading", "Release / DLC / Patching") );
+			BuildCookRun.AddSubmissionPackageProperty(SubmissionHeader);
 
+			FLaunchProfileTreeNode& CookingHeader = AddHeading( GeneralBuildCookRunHeader,  TEXT("Cooking"), LOCTEXT("CookingHeading", "Cook") );
+			BuildCookRun.AddCookProperty(CookingHeader);
+			BuildCookRun.AddIncrementalCookProperty(CookingHeader);
 
-		FLaunchProfileTreeNode& BuildHeader = TreeData->AddHeading( TEXT("Build"), LOCTEXT("BuildHeading", "Build") );
-		AddBuildProperty(BuildHeader);
-		AddForceBuildProperty(BuildHeader);
-		AddArchitectureProperty(BuildHeader);
+			FLaunchProfileTreeNode& AdvCookingHeader = AddHeading( GeneralBuildCookRunHeader,  TEXT("AdvancedCook"), LOCTEXT("AdvancedCookingHeading", "Advanced Cooking Options") ); // @fixme: hack - just so Advanced Cooking Extension panel appears directly below normal cook. @todo: Need 'InsertAfter' for headings
+			FLaunchProfileTreeNode& BuildHeader = AddHeading( GeneralBuildCookRunHeader,  TEXT("Build"), LOCTEXT("BuildHeading", "Build") );
+			BuildCookRun.AddBuildProperty(BuildHeader);
+			BuildCookRun.AddForceBuildProperty(BuildHeader);
+			BuildCookRun.AddArchitectureProperty(BuildHeader);
 
-		FLaunchProfileTreeNode& DirectoryHeader = TreeData->AddHeading( TEXT("Directory"), LOCTEXT("DirectoryHeading", "Directory") );
-		AddArchiveBuildProperty(DirectoryHeader);
-		AddArchiveBuildDirectoryProperty(DirectoryHeader);
+			FLaunchProfileTreeNode& DirectoryHeader = AddHeading( GeneralBuildCookRunHeader,  TEXT("Directory"), LOCTEXT("DirectoryHeading", "Directory") );
+			BuildCookRun.AddArchiveBuildProperty(DirectoryHeader);
+			BuildCookRun.AddArchiveBuildDirectoryProperty(DirectoryHeader);
 
-		FLaunchProfileTreeNode& DeployAndRunHeader = TreeData->AddHeading( TEXT("DeployAndRun"), LOCTEXT("DeployAndRunHeading", "Deploy And Run") );
-		AddDeployProperty(DeployAndRunHeader);
-		AddTargetDeviceProperty(DeployAndRunHeader);
-		AddRunProperty(DeployAndRunHeader);
-		AddInitialMapProperty(DeployAndRunHeader);
-		AddCommandLineProperty(DeployAndRunHeader);
+			FLaunchProfileTreeNode& DeployAndRunHeader = AddHeading( GeneralBuildCookRunHeader,  TEXT("DeployAndRun"), LOCTEXT("DeployAndRunHeading", "Deploy And Run") );
+			BuildCookRun.AddDeployProperty(DeployAndRunHeader);
+			BuildCookRun.AddTargetDeviceProperty(DeployAndRunHeader);
+			BuildCookRun.AddRunProperty(DeployAndRunHeader);
+			BuildCookRun.AddInitialMapProperty(DeployAndRunHeader);
+			BuildCookRun.AddCommandLineProperty(DeployAndRunHeader);
+		}
 	}
 
 

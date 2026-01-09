@@ -51,7 +51,7 @@ private:
 	{
 		const auto IsTestType = [this]()
 		{
-			const bool bEnabled = IsTestActive() || GetConfigBool(EConfig::PerProfile, TEXT("Enabled"));
+			const bool bEnabled = IsTestActive();
 			return GetTestType() == TestType && bEnabled;
 		};
 
