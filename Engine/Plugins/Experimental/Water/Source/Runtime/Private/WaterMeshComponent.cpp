@@ -129,6 +129,12 @@ FPrimitiveSceneProxy* UWaterMeshComponent::CreateSceneProxy()
 	{
 		return nullptr;
 	}
+	
+	if (CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority::Highest) && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+	{
+		UE_LOG(LogWater, Verbose, TEXT("Skipping CreateSceneProxy for UWaterMeshComponent %s (Its PSOs are still compiling)"), *GetFullName());
+		return nullptr;
+	}
 
 	return new FWaterMeshSceneProxy(this);
 }
