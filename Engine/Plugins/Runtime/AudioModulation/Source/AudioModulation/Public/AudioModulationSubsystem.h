@@ -6,6 +6,8 @@
 
 #include "AudioModulationSubsystem.generated.h"
 
+#define UE_API AUDIOMODULATION_API
+
 /**
 *  UAudioModulationSubsystem
 */
@@ -19,8 +21,8 @@ public:
 	virtual ~UAudioModulationSubsystem() override = default;
 
 	//~ Begin USubsystem interface
-	AUDIOMODULATION_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
-	AUDIOMODULATION_API virtual void Deinitialize() override;
+	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	UE_API virtual void Deinitialize() override;
 	//~ End USubsystem interface
 
 	// Modulation Parameter Overrides
@@ -31,3 +33,5 @@ public:
 private:
 	TMap<FString, bool> ModulationParameterClampOverrides;
 };
+
+# undef UE_API

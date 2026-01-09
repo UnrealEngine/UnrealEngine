@@ -116,6 +116,10 @@ namespace Audio
 	
 	UE_INTERNAL
 	AUDIOEXTENSIONS_API void ClearAllModulationParameterClampOverrides();
+
+	// Returns false if parameter is not registered
+	UE_INTERNAL
+	AUDIOEXTENSIONS_API bool GetModulationParameterClampValue(const FName& ParameterName, bool& bClampOut);
 	
 	UE_DEPRECATED(5.6, "Please use the version of GetModulationParameter which returns a pointer instead of a reference, and check that it is valid in your code.")
 	AUDIOEXTENSIONS_API const FModulationParameter& GetModulationParameter(FName InName);

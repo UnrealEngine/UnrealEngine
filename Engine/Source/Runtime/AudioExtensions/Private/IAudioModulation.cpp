@@ -120,6 +120,21 @@ namespace Audio
 
 				return nullptr;
 			}
+
+			bool GetParameterClamp(FName InName) const
+			{
+				FScopeLock Lock(&ThreadSafeValueAccessor);
+
+				if (const TUniquePtr<FParameterRegisterEntry>* ParamEntry = Values.Find(InName))
+				{
+					if (FParameterRegisterEntry* ParamEntryPtr = ParamEntry->Get())
+					{
+						return ParamEntryPtr->Parameter.bClampToNormalizedRange;
+					}
+				}
+
+				return true;
+			}
 		} ParameterRegistry;
 	}
 
@@ -211,6 +226,17 @@ namespace Audio
 	void ClearAllModulationParameterClampOverrides()
 	{
 		ModulationInterfacePrivate::ParameterRegistry.ClearAllClampOverrides();
+	}
+
+	bool GetModulationParameterClampValue(const FName& ParameterName, bool& bClampOut)
+	{
+		if (ModulationInterfacePrivate::ParameterRegistry.IsRegistered(ParameterName))
+		{
+			bClampOut = ModulationInterfacePrivate::ParameterRegistry.GetParameterClamp(ParameterName);
+			return true;
+		}
+
+		return false;
 	}
 
 	const FModulationParameter& GetModulationParameter(FName InName)
