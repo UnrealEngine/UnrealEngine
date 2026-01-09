@@ -64,7 +64,7 @@ namespace UE::Editor::DataStorage
 		FScopedExclusiveLock Lock(LockScope);
 
 		FDomain& DomainInfo = Domains.FindOrAdd(Domain);
-		DomainInfo.IndexLookupMap.Reserve(DomainInfo.IndexLookupMap.Num() + MapRowPairs.Num());
+		DomainInfo.IndexLookupMap.ReserveAdditional(MapRowPairs);
 
 		checkf(DomainInfo.Rows.Num() >= DomainInfo.FreeList.Num(),
 			TEXT("There can't be less rows than there are rows stored in the free list as free list is a subset of rows."));
@@ -84,17 +84,7 @@ namespace UE::Editor::DataStorage
 
 		if (FDomain* DomainInfo = Domains.Find(Domain))
 		{
-			uint64 Hash = OriginalKey.CalculateHash();
-			for (FDomain::IndexLookupMapType::TKeyIterator It = DomainInfo->IndexLookupMap.CreateKeyIterator(Hash); It; ++It)
-			{
-				if (DomainInfo->Keys[It->Value] == OriginalKey)
-				{
-					int32 Index = It->Value;
-					It.RemoveCurrent();
-					DomainInfo->IndexLookupMap.Add(NewKey.CalculateHash(), Index);
-					DomainInfo->Keys[Index] = MoveTemp(NewKey);
-				}
-			}
+			DomainInfo->RemapUnguarded(DataStorage, OriginalKey, MoveTemp(NewKey), IsDirty());
 		}
 	}
 
@@ -104,18 +94,7 @@ namespace UE::Editor::DataStorage
 		
 		if (FDomain* DomainInfo = Domains.Find(Domain))
 		{
-			uint64 Hash = Key.CalculateHash();
-			for (FDomain::IndexLookupMapType::TKeyIterator It = DomainInfo->IndexLookupMap.CreateKeyIterator(Hash); It; ++It)
-			{
-				if (DomainInfo->Keys[It->Value] == Key)
-				{
-					int32 Index = It->Value;
-					DomainInfo->Rows[Index] = InvalidRowHandle;
-					DomainInfo->Keys[Index].Clear();
-					DomainInfo->FreeList.PushFirst(Index);
-					It.RemoveCurrent();
-				}
-			}
+			DomainInfo->RemoveUnguarded(Key);
 		}
 	}
 
@@ -239,38 +218,270 @@ namespace UE::Editor::DataStorage
 		return RemainingUnverifiedDomains > 0 || DirtyDueToRemoval;
 	}
 
+
+	//
+	// FCollisionSafeHashMap
+	//
+
+	
+	template<typename KeyType>
+	int32* FMappingTable::FCollisionSafeHashMap::FindTemplate(uint64 Hash, const KeyType& Key, const TArray<FMapKey>& Keys)
+	{
+		if (int32* Index = Map.Find(Hash))
+		{
+			if (*Index != HashCollisionId)
+			{
+				return Index;
+			}
+			else
+			{
+				for (IndexLookupMultiMapType::TKeyIterator It = MapBackup.CreateKeyIterator(Hash); It; ++It)
+				{
+					if (Keys[It->Value] == Key)
+					{
+						return &(It->Value);
+					}
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	const int32* FMappingTable::FCollisionSafeHashMap::Find(uint64 Hash, const FMapKey& Key, const TArray<FMapKey>& Keys) const
+	{
+		return const_cast<FMappingTable::FCollisionSafeHashMap*>(this)->FindTemplate(Hash, Key, Keys);
+	}
+
+	const int32* FMappingTable::FCollisionSafeHashMap::Find(uint64 Hash, const FMapKeyView& Key, const TArray<FMapKey>& Keys) const
+	{
+		return const_cast<FMappingTable::FCollisionSafeHashMap*>(this)->FindTemplate(Hash, Key, Keys);
+	}
+
+	int32* FMappingTable::FCollisionSafeHashMap::Find(uint64 Hash, const FMapKey& Key, const TArray<FMapKey>& Keys)
+	{
+		return FindTemplate(Hash, Key, Keys);
+	}
+
+	int32* FMappingTable::FCollisionSafeHashMap::Find(uint64 Hash, const FMapKeyView& Key, const TArray<FMapKey>& Keys)
+	{
+		return FindTemplate(Hash, Key, Keys);
+	}
+
+	void FMappingTable::FCollisionSafeHashMap::ReserveAdditional(int32 Count)
+	{
+		// Collisions are rare so assume that all requested entries go into the main map.
+		Map.Reserve(Map.Num() + Count);
+	}
+
+	void FMappingTable::FCollisionSafeHashMap::Add(uint64 Hash, int32 Index)
+	{
+		int32* StoredIndex = Map.Find(Hash);
+		if (StoredIndex == nullptr)
+		{
+			Map.Add(Hash, Index);
+		}
+		else
+		{
+			MapBackup.Add(Hash, Index);
+			// If this is the first conflict, move the index from the main map into the backup map and
+			// leave a breadcrumb to indicate the backup map needs to be searched.
+			if (*StoredIndex != HashCollisionId)
+			{
+				MapBackup.Add(Hash, *StoredIndex);
+				*StoredIndex = HashCollisionId;
+			}
+		}
+	}
+
+	template<typename KeyType>
+	int32 FMappingTable::FCollisionSafeHashMap::RemoveTemplate(uint64 Hash, const KeyType& Key, const TArray<FMapKey>& Keys)
+	{
+		if (IndexLookupMapType::TKeyIterator It = Map.CreateKeyIterator(Hash))
+		{
+			if (It->Value != HashCollisionId)
+			{
+				int32 Index = It->Value;
+				It.RemoveCurrent();
+				return Index;
+			}
+			else
+			{
+				int32 Index = InvalidId;
+				int32 EntriesLeft = 0;
+				for (IndexLookupMultiMapType::TKeyIterator ItBackup = MapBackup.CreateKeyIterator(Hash);
+					ItBackup; ++ItBackup)
+				{
+					if (Keys[ItBackup->Value] == Key)
+					{
+						Index = ItBackup->Value;
+						ItBackup.RemoveCurrent();
+					}
+					else
+					{
+						++EntriesLeft;
+					}
+				}
+				// If there's exactly one key left there are no more collisions so switch back to the main map instead of the backup
+				// multi-map.
+				checkf(EntriesLeft > 0, TEXT("Only one entry can be removed and there should never be just one entry in the backup map."));
+				if (EntriesLeft == 1)
+				{
+					It->Value = MapBackup.FindChecked(Hash);
+					MapBackup.Remove(Hash);
+				}
+				return Index;
+			}
+		}
+		return InvalidId;
+	}
+
+	int32 FMappingTable::FCollisionSafeHashMap::Remove(uint64 Hash, const FMapKey& Key, const TArray<FMapKey>& Keys)
+	{
+		return RemoveTemplate(Hash, Key, Keys);
+	}
+
+	int32 FMappingTable::FCollisionSafeHashMap::Remove(uint64 Hash, const FMapKeyView& Key, const TArray<FMapKey>& Keys)
+	{
+		return RemoveTemplate(Hash, Key, Keys);
+	}
+
+	void FMappingTable::FCollisionSafeHashMap::Remove(uint64 Hash, int32 Index)
+	{
+		if (IndexLookupMapType::TKeyIterator It = Map.CreateKeyIterator(Hash))
+		{
+			if (It->Value != HashCollisionId)
+			{
+				It.RemoveCurrent();
+			}
+			else
+			{
+				int32 EntriesLeft = 0;
+				for (IndexLookupMultiMapType::TKeyIterator ItBackup = MapBackup.CreateKeyIterator(Hash);
+					ItBackup; ++ItBackup)
+				{
+					if (ItBackup->Value == Index)
+					{
+						ItBackup.RemoveCurrent();
+					}
+					else
+					{
+						++EntriesLeft;
+					}
+				}
+				// If there's exactly one key left there are no more collisions so switch back to the main map instead of the backup
+				// multi-map.
+				checkf(EntriesLeft > 0, TEXT("Only one entry can be removed and there should never be just one entry in the backup map."));
+				if (EntriesLeft == 1)
+				{
+					It->Value = MapBackup.FindChecked(Hash);
+					MapBackup.Remove(Hash);
+				}
+			}
+		}
+	}
+
+
+	// 
+	// FShardedMap
+	//
+
+	int32 FMappingTable::FShardedMap::GetShard(uint64 Hash) const
+	{
+		return Hash & ((1 << ShardBits) - 1);
+	}
+
+	uint64 FMappingTable::FShardedMap::ModifyHash(uint64 Hash) const
+	{
+		return Hash >> ShardBits;
+	}
+
+	const int32* FMappingTable::FShardedMap::Find(uint64 Hash, const FMapKey& Key, const TArray<FMapKey>& Keys) const
+	{
+		return Shards[GetShard(Hash)].Find(ModifyHash(Hash), Key, Keys);
+	}
+
+	const int32* FMappingTable::FShardedMap::Find(uint64 Hash, const FMapKeyView& Key, const TArray<FMapKey>& Keys) const
+	{
+		return Shards[GetShard(Hash)].Find(ModifyHash(Hash), Key, Keys);
+	}
+
+	int32* FMappingTable::FShardedMap::Find(uint64 Hash, const FMapKey& Key, const TArray<FMapKey>& Keys)
+	{
+		return Shards[GetShard(Hash)].Find(ModifyHash(Hash), Key, Keys);
+	}
+
+	int32* FMappingTable::FShardedMap::Find(uint64 Hash, const FMapKeyView& Key, const TArray<FMapKey>& Keys)
+	{
+		return Shards[GetShard(Hash)].Find(ModifyHash(Hash), Key, Keys);
+	}
+
+	void FMappingTable::FShardedMap::ReserveAdditional(TArrayView<TPair<FMapKey, RowHandle>> MapRowPairs)
+	{
+		int32 Sizes[1 << ShardBits] = {};
+
+		for (TPair<FMapKey, RowHandle>& It : MapRowPairs)
+		{
+			Sizes[GetShard(It.Key.CalculateHash())]++;
+		}
+
+		for (int32 ShardSizeIndex = 0; ShardSizeIndex < (1 << ShardBits); ++ShardSizeIndex)
+		{
+			int32 Count = Sizes[ShardSizeIndex];
+			if (Count > 0)
+			{
+				Shards[ShardSizeIndex].ReserveAdditional(Count);
+			}
+		}
+	}
+
+	void FMappingTable::FShardedMap::Add(uint64 Hash, int32 Index)
+	{
+		Shards[GetShard(Hash)].Add(ModifyHash(Hash), Index);
+	}
+
+	int32 FMappingTable::FShardedMap::Remove(uint64 Hash, const FMapKey& Key, const TArray<FMapKey>& Keys)
+	{
+		return Shards[GetShard(Hash)].Remove(ModifyHash(Hash), Key, Keys);
+	}
+
+	int32 FMappingTable::FShardedMap::Remove(uint64 Hash, const FMapKeyView& Key, const TArray<FMapKey>& Keys)
+	{
+		return Shards[GetShard(Hash)].Remove(ModifyHash(Hash), Key, Keys);
+	}
+
+	void FMappingTable::FShardedMap::Remove(uint64 Hash, int32 Index)
+	{
+		return Shards[GetShard(Hash)].Remove(ModifyHash(Hash), Index);
+	}
+
+
+	//
+	// FDomain
+	//
+
+
 	int32 FMappingTable::FDomain::FindIndexUnguarded(const FMapKey& Key) const
 	{
-		return FindIndexUnguarded(Key.CalculateHash(), Key);
+		const int32* Result = IndexLookupMap.Find(Key.CalculateHash(), Key, Keys);
+		return Result ? *Result : InvalidId;
 	}
 
 	int32 FMappingTable::FDomain::FindIndexUnguarded(uint64 Hash, const FMapKey& Key) const
 	{
-		for (IndexLookupMapType::TConstKeyIterator It = IndexLookupMap.CreateConstKeyIterator(Hash); It; ++It)
-		{
-			if (Keys[It->Value] == Key)
-			{
-				return It->Value;
-			}
-		}
-		return -1;
+		const int32* Result = IndexLookupMap.Find(Hash, Key, Keys);
+		return Result ? *Result : InvalidId;
 	}
 
 	int32 FMappingTable::FDomain::FindIndexUnguarded(const FMapKeyView& Key) const
 	{
-		return FindIndexUnguarded(Key.CalculateHash(), Key);
+		const int32* Result = IndexLookupMap.Find(Key.CalculateHash(), Key, Keys);
+		return Result ? *Result : InvalidId;
 	}
 
 	int32 FMappingTable::FDomain::FindIndexUnguarded(uint64 Hash, const FMapKeyView& Key) const
 	{
-		for (IndexLookupMapType::TConstKeyIterator It = IndexLookupMap.CreateConstKeyIterator(Hash); It; ++It)
-		{
-			if (Keys[It->Value] == Key)
-			{
-				return It->Value;
-			}
-		}
-		return -1;
+		const int32* Result = IndexLookupMap.Find(Hash, Key, Keys);
+		return Result ? *Result : InvalidId;
 	}
 
 	void FMappingTable::FDomain::IndexRowUnguarded(UEditorDataStorage& InDataStorage, FMapKey&& Key, RowHandle Row, bool bIsDirty)
@@ -300,7 +511,33 @@ namespace UE::Editor::DataStorage
 			Rows[RowIndex] = Row;
 			Keys[RowIndex] = MoveTemp(Key);
 		}
+		
 		IndexLookupMap.Add(Hash, RowIndex);
+	}
+
+	int32 FMappingTable::FDomain::RemoveUnguarded(const FMapKeyView& Key)
+	{
+		uint64 Hash = Key.CalculateHash();
+		if (int32 Index = IndexLookupMap.Remove(Hash, Key, Keys); Index != InvalidId)
+		{
+			Rows[Index] = InvalidRowHandle;
+			Keys[Index].Clear();
+			FreeList.PushFirst(Index);
+			return Index;
+		}
+		return InvalidId;
+	}
+
+	void FMappingTable::FDomain::RemapUnguarded(UEditorDataStorage& InDataStorage, const FMapKeyView& OriginalKey, FMapKey NewKey, bool bIsDirty)
+	{
+		if (int32 Index = RemoveUnguarded(OriginalKey); Index != InvalidId)
+		{
+			IndexRowUnguarded(InDataStorage, MoveTemp(NewKey), Index, bIsDirty);
+		}
+		else
+		{
+			checkf(false, TEXT("Unable to remove key '%s' from TEDS Mapping."), *OriginalKey.ToString());
+		}
 	}
 
 	void FMappingTable::FDomain::InspectRowBlockForCleanUp(UEditorDataStorage& InDataStorage, int32 Block)
@@ -371,7 +608,8 @@ namespace UE::Editor::DataStorage
 	{
 		FMapKey& Key = Keys[Index];
 		uint64 Hash = Key.CalculateHash();
-		IndexLookupMap.RemoveSingle(Hash, Index);
+		
+		IndexLookupMap.Remove(Hash, Index);
 		
 		Rows[Index] = InvalidRowHandle;
 		Keys[Index].Clear();

@@ -92,18 +92,66 @@ namespace UE::Editor::DataStorage
 			// The number of jobs that were not completed in the previous frame.
 			int32 RemainingJobs = 0;
 		};
-		
-		struct FDomain
+
+		static constexpr int32 InvalidId = -1;
+		static constexpr int32 HashCollisionId = -2;
+
+		struct FCollisionSafeHashMap
 		{
-			using IndexLookupMapType = TMultiMap<uint64, int32>;
-			
-			IndexLookupMapType IndexLookupMap;
+			using IndexLookupMultiMapType = TMultiMap<uint64, int32>;
+			using IndexLookupMapType = TMap<uint64, int32>;
+
+			IndexLookupMultiMapType MapBackup; // Backup map in case there's a valid hash collision.
+			IndexLookupMapType Map;
+
+			const int32* Find(uint64 Hash, const FMapKey& Key, const TArray<FMapKey>& Keys) const;
+			const int32* Find(uint64 Hash, const FMapKeyView& Key, const TArray<FMapKey>& Keys) const;
+			int32* Find(uint64 Hash, const FMapKey& Key, const TArray<FMapKey>& Keys);
+			int32* Find(uint64 Hash, const FMapKeyView& Key, const TArray<FMapKey>& Keys);
+
+			void ReserveAdditional(int32 Count);
+			void Add(uint64 Hash, int32 Index);
+			int32 Remove(uint64 Hash, const FMapKey& Key, const TArray<FMapKey>& Keys);
+			int32 Remove(uint64 Hash, const FMapKeyView& Key, const TArray<FMapKey>& Keys);
+			void Remove(uint64 Hash, int32 Index);
+
+		private:
+			template<typename KeyType>
+			int32* FindTemplate(uint64 Hash, const KeyType& Key, const TArray<FMapKey>& Keys);
+			template<typename KeyType>
+			int32 RemoveTemplate(uint64 Hash, const KeyType& Key, const TArray<FMapKey>& Keys);
+		};
+
+		struct FShardedMap final
+		{
+			static constexpr int32 ShardBits = 8;
+
+			FCollisionSafeHashMap Shards[1 << ShardBits];
+
+			const int32* Find(uint64 Hash, const FMapKey& Key, const TArray<FMapKey>& Keys) const;
+			const int32* Find(uint64 Hash, const FMapKeyView& Key, const TArray<FMapKey>& Keys) const;
+			int32* Find(uint64 Hash, const FMapKey& Key, const TArray<FMapKey>& Keys);
+			int32* Find(uint64 Hash, const FMapKeyView& Key, const TArray<FMapKey>& Keys);
+
+			void ReserveAdditional(TArrayView<TPair<FMapKey, RowHandle>> MapRowPairs);
+			void Add(uint64 Hash, int32 Index);
+			int32 Remove(uint64 Hash, const FMapKey& Key, const TArray<FMapKey>& Keys);
+			int32 Remove(uint64 Hash, const FMapKeyView& Key, const TArray<FMapKey>& Keys);
+			void Remove(uint64 Hash, int32 Index);
+
+		private:
+			int32 GetShard(uint64 Hash) const;
+			uint64 ModifyHash(uint64 Hash) const;
+		};
+		
+		struct FDomain final
+		{
+			FShardedMap IndexLookupMap;
 			TArray<RowHandle> Rows;
 			TArray<FMapKey> Keys;
 			TDeque<int32> FreeList;
 
 			TUniquePtr<FCleanUpInfo> CleanUpInfo = MakeUnique<FCleanUpInfo>();
-
 
 			int32 FindIndexUnguarded(const FMapKey& Key) const;
 			int32 FindIndexUnguarded(uint64 Hash, const FMapKey& Key) const;
@@ -111,6 +159,8 @@ namespace UE::Editor::DataStorage
 			int32 FindIndexUnguarded(uint64 Hash, const FMapKeyView& Key) const;
 
 			void IndexRowUnguarded(UEditorDataStorage& DataStorage, FMapKey&& Key, RowHandle Row, bool bIsDirty);
+			int32 RemoveUnguarded(const FMapKeyView& Key);
+			void RemapUnguarded(UEditorDataStorage& InDataStorage, const FMapKeyView& OriginalKey, FMapKey NewKey, bool bIsDirty);
 
 			enum class ERemoveInvalidRowsResult
 			{
