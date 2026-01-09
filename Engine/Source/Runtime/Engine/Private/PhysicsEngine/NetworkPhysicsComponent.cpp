@@ -1691,13 +1691,6 @@ void UNetworkPhysicsComponent::UpdateAsyncComponent(const bool bFullUpdate)
 		{
 			if (!HasServerWorld())
 			{
-				if (UWorld* World = GetWorld())
-				{
-					if (APlayerController* PC = World->GetFirstPlayerController())
-					{
-						AsyncInput->NetworkPhysicsTickOffset = PC->GetNetworkPhysicsTickOffset();
-					}
-				}
 				AsyncInput->InputsToNetwork_Owner = InputsToNetwork_Owner;
 			}
 
@@ -1819,7 +1812,6 @@ FAsyncNetworkPhysicsComponent::FAsyncNetworkPhysicsComponent() : TSimCallbackObj
 	, bIsLocallyControlled(true)
 	, NetMode(ENetMode::NM_Standalone)
 	, NetRole(ENetRole::ROLE_Authority)
-	, NetworkPhysicsTickOffset(0)
 	, PhysicsReplicationMode(EPhysicsReplicationMode::Default)
 	, bIsUsingLegacyData(false)
 	, SettingsComponent(nullptr)
@@ -1912,21 +1904,6 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 			{
 				NetRole = *AsyncInput->NetRole;
 			}
-			if (AsyncInput->NetworkPhysicsTickOffset.IsSet())
-			{
-				if (NetworkPhysicsTickOffset != *AsyncInput->NetworkPhysicsTickOffset)
-				{
-					NetworkPhysicsTickOffset = *AsyncInput->NetworkPhysicsTickOffset;
-
-					if (ComponentSettings.GetDynamicInputBufferScalingEnabled())
-					{
-						// Also reset dynamic input buffer if tick offset was altered
-						const float MinInputBufferMs = PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingMinBufferMs;
-						const float MaxInputBufferMs = PhysicsReplicationCVars::ResimulationCVars::DynamicInputBufferScalingMaxBufferMs;
-						InputBufferTargetSizeMs = FMath::Min(InputBufferTargetSizeMs, MaxInputBufferMs - ((MaxInputBufferMs - MinInputBufferMs) * 0.5f));
-					}
-				}
-			}
 			if (AsyncInput->InputsToNetwork_Owner.IsSet())
 			{
 				// Only marshaled from GT to PT on the client
@@ -2008,6 +1985,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 		/** Continuously marshaled data */
 		{
 			const bool bIsServer = IsServer();
+			const int32 NetworkPhysicsTickOffset = UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver());
 
 			/** Receive data helper */
 			auto ReceiveHelper = [&](Chaos::FBaseRewindHistory* History, Chaos::FBaseRewindHistory* ReceiveData, const bool bImportant, const bool bCompareData)
@@ -2473,7 +2451,7 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 	{
 		// Prepare to gather input data
 		FNetworkPhysicsPayload* PhysicsData = InputData.Get();
-		PhysicsData->PrepareFrame(PhysicsStep, bIsServer, GetNetworkPhysicsTickOffset());
+		PhysicsData->PrepareFrame(PhysicsStep, bIsServer, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver()));
 
 		if (bIsUsingLegacyData)
 		{
@@ -2514,7 +2492,7 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 		{
 			// Prepare to gather state data
 			FNetworkPhysicsPayload* PhysicsData = StateData.Get();
-			PhysicsData->PrepareFrame(PhysicsStep, bIsServer, GetNetworkPhysicsTickOffset());
+			PhysicsData->PrepareFrame(PhysicsStep, bIsServer, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver()));
 
 			if (bIsUsingLegacyData)
 			{
@@ -2658,7 +2636,7 @@ void FAsyncNetworkPhysicsComponent::OnPostSolve_Internal()
 		{
 			// Prepare to gather state data
 			FNetworkPhysicsPayload* PhysicsData = StateData.Get();
-			PhysicsData->PrepareFrame(NextPhysicsStep, bIsServer, GetNetworkPhysicsTickOffset());
+			PhysicsData->PrepareFrame(NextPhysicsStep, bIsServer, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver()));
 
 			if (bIsUsingLegacyData)
 			{
@@ -2736,7 +2714,7 @@ void FAsyncNetworkPhysicsComponent::SendInputData_Internal(FAsyncNetworkPhysicsC
 #if DEBUG_NETWORK_PHYSICS
 				{
 					const int32 LocalFrame = GetRigidSolver()->GetCurrentFrame();
-					const int32 ServerFrame = bIsServer ? LocalFrame : LocalFrame + GetNetworkPhysicsTickOffset();
+					const int32 ServerFrame = bIsServer ? LocalFrame : LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver());
 					FString NetRoleString = bIsServer ? FString("SERVER") : (IsLocallyControlled() ? FString("AUTONO") : FString("PROXY "));
 					AsyncOutput.InputData->DebugData(FString::Printf(TEXT("%s | PT | SendInputData_Internal | UNRELIABLE | CurrentLocalFrame = %d | CurrentServerFrame = %d | Name: %s"), *NetRoleString, LocalFrame, ServerFrame, *GetActorName()));
 				}
@@ -2766,7 +2744,7 @@ void FAsyncNetworkPhysicsComponent::SendInputData_Internal(FAsyncNetworkPhysicsC
 #if DEBUG_NETWORK_PHYSICS
 					{
 						const int32 LocalFrame = GetRigidSolver()->GetCurrentFrame();
-						const int32 ServerFrame = bIsServer ? LocalFrame : LocalFrame + GetNetworkPhysicsTickOffset();
+						const int32 ServerFrame = bIsServer ? LocalFrame : LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver());
 						FString NetRoleString = bIsServer ? FString("SERVER") : (IsLocallyControlled() ? FString("AUTONO") : FString("PROXY "));
 						AsyncOutput.InputDataImportant[Idx]->DebugData(FString::Printf(TEXT("%s | PT | SendInputData_Internal | RELIABLE | CurrentLocalFrame = %d | CurrentServerFrame = %d | Name: %s"), *NetRoleString, LocalFrame, ServerFrame, *GetActorName()));
 					}
@@ -2801,7 +2779,7 @@ void FAsyncNetworkPhysicsComponent::SendStateData_Internal(FAsyncNetworkPhysicsC
 #if DEBUG_NETWORK_PHYSICS
 				{
 					const int32 LocalFrame = GetRigidSolver()->GetCurrentFrame();
-					const int32 ServerFrame = IsServer() ? LocalFrame : LocalFrame + GetNetworkPhysicsTickOffset();
+					const int32 ServerFrame = IsServer() ? LocalFrame : LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver());
 					AsyncOutput.StateData->DebugData(FString::Printf(TEXT("SERVER | PT | SendStateData_Internal | UNRELIABLE | CurrentLocalFrame = %d | CurrentServerFrame = %d | Name: %s"), LocalFrame, ServerFrame, *GetActorName()));
 				}
 #endif
@@ -2830,7 +2808,7 @@ void FAsyncNetworkPhysicsComponent::SendStateData_Internal(FAsyncNetworkPhysicsC
 #if DEBUG_NETWORK_PHYSICS
 					{
 						const int32 LocalFrame = GetRigidSolver()->GetCurrentFrame();
-						const int32 ServerFrame = IsServer() ? LocalFrame : LocalFrame + GetNetworkPhysicsTickOffset();
+						const int32 ServerFrame = IsServer() ? LocalFrame : LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver());
 						AsyncOutput.StateDataImportant[Idx]->DebugData(FString::Printf(TEXT("SERVER | PT | SendStateData_Internal | RELIABLE | CurrentLocalFrame = %d | CurrentServerFrame = %d | Name: %s"), LocalFrame, ServerFrame, *GetActorName()));
 					}
 #endif
@@ -3289,5 +3267,36 @@ namespace UE::NetworkPhysicsUtils
 		}
 
 		return INDEX_NONE;
+	}
+
+	const int32 GetNetworkPhysicsTickOffset_External(const UWorld* World)
+	{
+		Chaos::EnsureIsInGameThreadContext();
+		if (World)
+		{
+			if (const FPhysScene* Scene = World->GetPhysicsScene())
+			{
+				if (const IPhysicsReplication* ReplicationSystem = Scene->GetPhysicsReplication())
+				{
+					return ReplicationSystem->GetNetworkPhysicsTickOffset();
+				}
+			}
+		}
+
+		return 0;
+	}
+
+	const int32 GetNetworkPhysicsTickOffset_Internal(const Chaos::FPhysicsSolverBase* Solver)
+	{
+		Chaos::EnsureIsInPhysicsThreadContext();
+		if (Solver)
+		{
+			if (const IPhysicsReplicationAsync* ReplicationSystem = Solver->GetPhysicsReplication_Internal())
+			{
+				return ReplicationSystem->GetNetworkPhysicsTickOffset_Internal();
+			}
+		}
+
+		return 0;
 	}
 }

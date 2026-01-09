@@ -530,6 +530,11 @@ namespace Chaos
 			return PhysicsReplicationAsync;
 		}
 
+		const IPhysicsReplicationAsync* GetPhysicsReplication_Internal() const
+		{
+			return PhysicsReplicationAsync;
+		}
+
 		void SetPhysicsReplicationLOD_Internal(IPhysicsReplicationLODAsync* InPhysicsReplicationLOD)
 		{
 			PhysicsReplicationLODAsync = InPhysicsReplicationLOD;

@@ -28,6 +28,18 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostProcessInputsInternal, const int32);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnInjectInputsExternal, const int32 /* PhysicsStep */, const int32 /* NumSteps */);
 DECLARE_MULTICAST_DELEGATE_OneParam(FAddResimulationRequestInternal, const int32 /* PhysicsStep */);
 
+namespace UE::NetworkPhysicsUtils
+{
+	// Returns the index of the frame about to be simulated, in the server timeline
+	ENGINE_API int32 GetUpcomingServerFrame_External(UWorld* World);
+
+	// Returns the network physics frame offset on the game thread
+	ENGINE_API const int32 GetNetworkPhysicsTickOffset_External(const UWorld* World);
+
+	// Returns the network physics frame offset on the physics thread
+	ENGINE_API const int32 GetNetworkPhysicsTickOffset_Internal(const Chaos::FPhysicsSolverBase* Solver);
+}
+
 /** Templated data history, holding a data buffer */
 template<typename DataType, bool bLegacyData = false>
 struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
@@ -1812,7 +1824,6 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 	TOptional<bool> bIsLocallyControlled;
 	TOptional<ENetMode> NetMode;
 	TOptional<ENetRole> NetRole;
-	TOptional<int32> NetworkPhysicsTickOffset;
 	TOptional<uint16> InputsToNetwork_Owner;
 	TOptional<EPhysicsReplicationMode> PhysicsReplicationMode;
 	TOptional<TWeakObjectPtr<UActorComponent>> ActorComponent;
@@ -1839,7 +1850,6 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 		bIsLocallyControlled.Reset();
 		NetMode.Reset();
 		NetRole.Reset();
-		NetworkPhysicsTickOffset.Reset();
 		InputsToNetwork_Owner.Reset();
 		PhysicsReplicationMode.Reset();
 		ActorComponent.Reset();
@@ -1930,7 +1940,10 @@ public:
 	const FString GetActorName() const { return ActorName; }
 
 	// Get the physics tick offset (add to clients physics tick to get the servers corresponding physics tick)
-	const int32 GetNetworkPhysicsTickOffset() const { return NetworkPhysicsTickOffset; }
+	const int32 GetNetworkPhysicsTickOffset() const
+	{
+		return UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver());
+	}
 
 	/** Get the physics replication mode used
 	* TODO: FPhysicsReplication can change replication mode temporarily on the physics thread, make this correspond to the actual replication mode being used*/
@@ -2024,7 +2037,6 @@ private:
 	bool bIsLocallyControlled;
 	ENetMode NetMode;
 	ENetRole NetRole;
-	int32 NetworkPhysicsTickOffset;
 	EPhysicsReplicationMode PhysicsReplicationMode;
 	FString ActorName;
 	bool bIsUsingLegacyData;
@@ -2106,9 +2118,3 @@ private:
 	FDelegateHandle DelegateOnPostProcessInputs_Internal;
 	FDelegateHandle DelegateOnAddResimulationRequest_Internal;
 };
-
-namespace UE::NetworkPhysicsUtils
-{
-	// Returns the index of the frame about to be simulated, in the server timeline
-	ENGINE_API int32 GetUpcomingServerFrame_External(UWorld* World);
-}

@@ -73,7 +73,6 @@ struct FPhysicsRepAsyncInputData
 	TOptional<FPhysicsRepErrorCorrectionData> ErrorCorrection;
 	EPhysicsReplicationMode RepMode;
 	int32 ServerFrame;
-	TOptional<int32> FrameOffset;
 	float LatencyOneWay;
 
 	FPhysicsRepAsyncInputData(Chaos::FConstPhysicsObjectHandle POHandle)
@@ -87,9 +86,14 @@ struct FPhysicsReplicationAsyncInput : public Chaos::FSimCallbackInput
 {
 	FPhysicsRepErrorCorrectionData ErrorCorrection;
 	TArray<FPhysicsRepAsyncInputData> InputData;
+	bool NetworkPhysicsTickOffsetAssigned;
+	int32 NetworkPhysicsTickOffset;
+
 	void Reset()
 	{
 		InputData.Reset();
+		NetworkPhysicsTickOffsetAssigned = false;
+		NetworkPhysicsTickOffset = 0;
 	}
 };
 
@@ -211,6 +215,8 @@ public:
 	//~ Begin IPhysicsReplicationAsync interface
 	virtual void RegisterSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject, TWeakPtr<const FNetworkPhysicsSettingsData> InSettings) override;
 	virtual void AddResimulationRequest_Internal(const float DeltaSeconds) override;
+
+	virtual int32 GetNetworkPhysicsTickOffset_Internal() const override { return NetworkPhysicsTickOffset; }
 	//~ End IPhysicsReplicationAsync interface
 
 private:
@@ -228,6 +234,9 @@ private:
 
 	int32 ResimOutOfBoundsCounter = 0;
 	float ResimErrorLogTimer = 0.0f;
+
+	bool NetworkPhysicsTickOffsetAssigned = false;
+	int32 NetworkPhysicsTickOffset = 0;
 
 private:
 	FReplicatedPhysicsTargetAsync* AddObjectToReplication(Chaos::FConstPhysicsObjectHandle PhysicsObject);
@@ -324,6 +333,8 @@ public:
 	/** Remove the replicated target*/
 	ENGINE_API virtual void RemoveReplicatedTarget(UPrimitiveComponent* Component) override;
 
+	virtual int32 GetNetworkPhysicsTickOffset() const override { return NetworkPhysicsTickOffset; }
+
 protected:
 
 	/** Update the physics body state given a set of replicated targets */
@@ -356,6 +367,9 @@ private:
 
 	FPhysicsReplicationAsync* PhysicsReplicationAsync;
 	FPhysicsReplicationAsyncInput* AsyncInput;	//async data being written into before we push into callback
+
+	bool NetworkPhysicsTickOffsetAssigned = false;
+	int32 NetworkPhysicsTickOffset = 0;
 
 	ENGINE_API void PrepareAsyncData_External(const FRigidBodyErrorCorrection& ErrorCorrection);	//prepare async data for writing. Call on external thread (i.e. game thread)
 };

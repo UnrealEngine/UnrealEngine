@@ -20,6 +20,9 @@ public:
 	virtual void SetReplicatedTarget(UPrimitiveComponent* Component, FName BoneName, const FRigidBodyState& ReplicatedTarget, int32 ServerFrame) = 0;
 
 	virtual void RemoveReplicatedTarget(UPrimitiveComponent* Component) = 0;
+
+	/** Get the network physics tick offset on the game thread */
+	virtual int32 GetNetworkPhysicsTickOffset() const { return 0; }
 };
 
 class IPhysicsReplicationAsync // Physics Thread API
@@ -32,6 +35,9 @@ public:
 
 	virtual void RegisterSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject, TWeakPtr<const FNetworkPhysicsSettingsData> InSettings) = 0;
 
-	/** Add potential resimulation reques from the physics replication */
+	/** Add potential resimulation request from the physics replication */
 	virtual void AddResimulationRequest_Internal( const float DeltaSeconds) = 0;
+
+	/** Get the network physics tick offset on the physics thread */
+	virtual int32 GetNetworkPhysicsTickOffset_Internal() const { return 0; }
 };

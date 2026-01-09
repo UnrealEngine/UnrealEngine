@@ -179,6 +179,8 @@ public:
 
 	ENGINE_API IPhysicsReplication* GetPhysicsReplication();
 
+	ENGINE_API const IPhysicsReplication* GetPhysicsReplication() const;
+
 	ENGINE_API IPhysicsReplication* CreatePhysicsReplication();
 
 	ENGINE_API IPhysicsReplicationLOD* GetPhysicsReplicationLOD();

@@ -893,6 +893,11 @@ IPhysicsReplication* FPhysScene_Chaos::GetPhysicsReplication()
 	return PhysicsReplication.Get();
 }
 
+const IPhysicsReplication* FPhysScene_Chaos::GetPhysicsReplication() const
+{
+	return PhysicsReplication.Get();
+}
+
 IPhysicsReplication* FPhysScene_Chaos::CreatePhysicsReplication()
 {
 	// Create replication manager

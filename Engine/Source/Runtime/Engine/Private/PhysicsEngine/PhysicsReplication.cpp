@@ -434,20 +434,17 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 		return;
 	}
 
-	int32 LocalFrameOffset = 0; // LocalFrame = ServerFrame + LocalFrameOffset;
-	bool LocalFrameOffsetAssigned = false;
+	NetworkPhysicsTickOffsetAssigned = false;
+	NetworkPhysicsTickOffset = 0; // LocalFrame = ServerFrame - NetworkPhysicsTickOffset;
 
 	if (UPhysicsSettings::Get()->PhysicsPrediction.bEnablePhysicsPrediction)
 	{
 		if (UWorld* World = GetOwningWorld())
 		{
-			if (World->GetNetMode() == NM_Client)
+			if (APlayerController* PlayerController = World->GetFirstPlayerController())
 			{
-				if (APlayerController* PlayerController = World->GetFirstPlayerController())
-				{
-					LocalFrameOffsetAssigned = PlayerController->GetNetworkPhysicsTickOffsetAssigned();
-					LocalFrameOffset = PlayerController->GetNetworkPhysicsTickOffset();
-				}
+				NetworkPhysicsTickOffsetAssigned = PlayerController->GetNetworkPhysicsTickOffsetAssigned();
+				NetworkPhysicsTickOffset = PlayerController->GetNetworkPhysicsTickOffset();
 			}
 		}
 	}
@@ -456,6 +453,11 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 	if (PhysicsReplicationAsync)
 	{
 		PrepareAsyncData_External(PhysicErrorCorrection);
+		if (ensure(AsyncInput))
+		{
+			AsyncInput->NetworkPhysicsTickOffsetAssigned = NetworkPhysicsTickOffsetAssigned;
+			AsyncInput->NetworkPhysicsTickOffset = NetworkPhysicsTickOffset;
+		}
 	}
 
 	// Get the ping between this PC & the server
@@ -495,7 +497,7 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 
 							if (UpdatedState.Flags & ERigidBodyFlags::NeedsUpdate)
 							{
-								const int32 LocalFrame = PhysicsTarget.ServerFrame - LocalFrameOffset;
+								const int32 LocalFrame = PhysicsTarget.ServerFrame - NetworkPhysicsTickOffset;
 								const bool bRestoredState = ApplyRigidBodyState(DeltaSeconds, BI, PhysicsTarget, PhysicErrorCorrection, PingSecondsOneWay, LocalFrame, 0);
 
 								// Need to update the component to match new position.
@@ -527,25 +529,23 @@ void FPhysicsReplication::OnTick(float DeltaSeconds, TMap<TWeakObjectPtr<UPrimit
 	}
 	PendingDeleteFromComponentsToTargets.Reset();
 
-	// PhysicsObject replication flow
-	for (FReplicatedPhysicsTarget& PhysicsTarget : ReplicatedTargetsQueue)
+	if (AsyncInput)
 	{
-		const float PingSecondsOneWay = LocalPing * 0.5f * 0.001f;
-
-		// Queue up the target state for async replication
-		FPhysicsRepAsyncInputData AsyncInputData(PhysicsTarget.PhysicsObject);
-		AsyncInputData.TargetState = PhysicsTarget.TargetState;
-		AsyncInputData.Proxy = nullptr;
-		AsyncInputData.RepMode = PhysicsTarget.ReplicationMode;
-		AsyncInputData.ServerFrame = PhysicsTarget.ServerFrame;
-		AsyncInputData.LatencyOneWay = PingSecondsOneWay;
-		
-		if (LocalFrameOffsetAssigned)
+		// PhysicsObject replication flow
+		for (FReplicatedPhysicsTarget& PhysicsTarget : ReplicatedTargetsQueue)
 		{
-			AsyncInputData.FrameOffset = LocalFrameOffset;
-		}
+			const float PingSecondsOneWay = LocalPing * 0.5f * 0.001f;
 
-		AsyncInput->InputData.Add(AsyncInputData);
+			// Queue up the target state for async replication
+			FPhysicsRepAsyncInputData AsyncInputData(PhysicsTarget.PhysicsObject);
+			AsyncInputData.TargetState = PhysicsTarget.TargetState;
+			AsyncInputData.Proxy = nullptr;
+			AsyncInputData.RepMode = PhysicsTarget.ReplicationMode;
+			AsyncInputData.ServerFrame = PhysicsTarget.ServerFrame;
+			AsyncInputData.LatencyOneWay = PingSecondsOneWay;
+		
+			AsyncInput->InputData.Add(AsyncInputData);
+		}
 	}
 	ReplicatedTargetsQueue.Reset();
 
@@ -955,6 +955,9 @@ void FPhysicsReplicationAsync::AddResimulationRequest_Internal(const float Delta
 
 	if (const FPhysicsReplicationAsyncInput* AsyncInput = GetConsumerInput_Internal())
 	{
+		NetworkPhysicsTickOffsetAssigned = AsyncInput->NetworkPhysicsTickOffsetAssigned;
+		NetworkPhysicsTickOffset = AsyncInput->NetworkPhysicsTickOffset;
+
 		Chaos::FPBDRigidsSolver* RigidsSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver());
 		check(RigidsSolver);
 
@@ -988,7 +991,7 @@ void FPhysicsReplicationAsync::AddResimulationRequest_Internal(const float Delta
 								// Update target data required to trigger resim from input
 								Target.ServerFrame = InputData.ServerFrame;
 								Target.TargetState = InputData.TargetState;
-								Target.FrameOffset = InputData.FrameOffset.IsSet() ? *InputData.FrameOffset : 0;
+								Target.FrameOffset = NetworkPhysicsTickOffset;
 
 								if (IsTargetValidForResim(Target))
 								{
@@ -1010,6 +1013,14 @@ void FPhysicsReplicationAsync::AddResimulationRequest_Internal(const float Delta
 
 void FPhysicsReplicationAsync::OnPreSimulate_Internal()
 {
+	const FPhysicsReplicationAsyncInput* AsyncInput = GetConsumerInput_Internal();
+
+	if (AsyncInput)
+	{
+		NetworkPhysicsTickOffsetAssigned = AsyncInput->NetworkPhysicsTickOffsetAssigned;
+		NetworkPhysicsTickOffset = AsyncInput->NetworkPhysicsTickOffset;
+	}
+
 	if (FPhysicsReplication::ShouldSkipPhysicsReplication())
 	{
 		return;
@@ -1042,7 +1053,7 @@ void FPhysicsReplicationAsync::OnPreSimulate_Internal()
 		return;
 	}
 
-	if (const FPhysicsReplicationAsyncInput* AsyncInput = GetConsumerInput_Internal())
+	if (AsyncInput)
 	{
 		// Update async targets with target input
 		for (const FPhysicsRepAsyncInputData& Input : AsyncInput->InputData)
@@ -1187,7 +1198,7 @@ void FPhysicsReplicationAsync::UpdateRewindDataTarget(const FPhysicsRepAsyncInpu
 	}
 
 	// If there is no FrameOffset set then we have not synced up physics ticks with the server yet so don't cache this data
-	if (Input.FrameOffset.IsSet() == false)
+	if (NetworkPhysicsTickOffsetAssigned == false)
 	{
 		return;
 	}
@@ -1208,7 +1219,7 @@ void FPhysicsReplicationAsync::UpdateRewindDataTarget(const FPhysicsRepAsyncInpu
 	if (Chaos::FGeometryParticleHandle* Handle = Interface.GetParticle(Input.PhysicsObject))
 	{
 		// Cache all target states inside RewindData
-		const int32 LocalFrame = Input.ServerFrame - *Input.FrameOffset;
+		const int32 LocalFrame = Input.ServerFrame - NetworkPhysicsTickOffset;
 		RewindData->SetTargetStateAtFrame(*Handle, LocalFrame, Chaos::FFrameAndPhase::EParticleHistoryPhase::PrePushData,
 			Input.TargetState.Position, Input.TargetState.Quaternion,
 			Input.TargetState.LinVel, FMath::DegreesToRadians(Input.TargetState.AngVel), (Input.TargetState.Flags & ERigidBodyFlags::Sleeping));
@@ -1279,7 +1290,7 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 		const bool bPrevAllowTargetAltering = Target->bAllowTargetAltering;
 
 		// Cache if the physics frame offset has changed since last target
-		const bool bFrameOffsetCorrected = Target->FrameOffset != Input.FrameOffset;
+		const bool bFrameOffsetCorrected = Target->FrameOffset != NetworkPhysicsTickOffset;
 
 		// Set if the target is allowed to be altered after this update
 		Target->bAllowTargetAltering = !(Target->TargetState.Flags & ERigidBodyFlags::Sleeping) && !(Input.TargetState.Flags & ERigidBodyFlags::Sleeping);
@@ -1303,7 +1314,7 @@ void FPhysicsReplicationAsync::UpdateAsyncTarget(const FPhysicsRepAsyncInputData
 		Target->ReceiveFrame = CurrentFrame;
 		Target->TargetState = Input.TargetState;
 		Target->RepMode = Input.RepMode;
-		Target->FrameOffset = Input.FrameOffset.IsSet() ? *Input.FrameOffset : 0;
+		Target->FrameOffset = NetworkPhysicsTickOffset;
 		Target->TickCount = 0;
 		Target->AccumulatedSleepSeconds = 0.0f;
 
@@ -1538,7 +1549,7 @@ void FPhysicsReplicationAsync::CheckTargetResimValidity(FReplicatedPhysicsTarget
 		return;
 	}
 
-	const int32 LocalFrame = Target.ServerFrame - Target.FrameOffset;
+	const int32 LocalFrame = Target.ServerFrame - NetworkPhysicsTickOffset;
 	if (!RewindData->IsFrameWithinRewindHistory(LocalFrame))
 	{
 		if (LocalFrame < RewindData->GetEarliestFrame_Internal())
@@ -1598,7 +1609,7 @@ void FPhysicsReplicationAsync::ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsOb
 		if (Target.RepMode == EPhysicsReplicationMode::PredictiveInterpolation)
 		{
 			const bool bShouldSleep = (Target.TargetState.Flags & ERigidBodyFlags::Sleeping) != 0;
-			int32 TargetClientFrame = (Target.ServerFrame - Target.FrameOffset);
+			int32 TargetClientFrame = (Target.ServerFrame - NetworkPhysicsTickOffset);
 
 			// If we use Predicitve Interpolation and we should not sleep and the aligned frame from LOD is ahead of the target, perform LOD aligment extrapolation
 			if (!bShouldSleep && LodData->AlignedFrame > TargetClientFrame)
@@ -1935,7 +1946,7 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 	if (PhysicsReplicationCVars::ResimulationCVars::bDisableReplicationOnInteraction && ParticlesInResimIslands.Contains(Handle->GetHandleIdx()))
 	{
 		// If particle is in an island with a resim object, don't run replication and wait for an up to date target (after leaving the island)
-		Target.SetWaiting(RigidsSolver->GetCurrentFrame() + Target.FrameOffset, EPhysicsReplicationMode::Resimulation);
+		Target.SetWaiting(RigidsSolver->GetCurrentFrame() + NetworkPhysicsTickOffset, EPhysicsReplicationMode::Resimulation);
 		return false;
 	}
 
@@ -2369,7 +2380,7 @@ bool FPhysicsReplicationAsync::IsTargetValidForResim(const FReplicatedPhysicsTar
 		return false;
 	}
 
-	const int32 LocalFrame = Target.ServerFrame - Target.FrameOffset;
+	const int32 LocalFrame = Target.ServerFrame - NetworkPhysicsTickOffset;
 
 	if (!RewindData->IsFrameWithinRewindHistory(LocalFrame))
 	{
@@ -2384,7 +2395,7 @@ bool FPhysicsReplicationAsync::ShouldResimulateParticle(const Chaos::FPBDRigidPa
 	if (IsTargetValidForResim(Target))
 	{
 		const Chaos::FRewindData* RewindData = static_cast<const Chaos::FPBDRigidsSolver*>(GetSolver())->GetRewindData();
-		const int32 LocalFrame = Target.ServerFrame - Target.FrameOffset;
+		const int32 LocalFrame = Target.ServerFrame - NetworkPhysicsTickOffset;
 		static constexpr Chaos::FFrameAndPhase::EParticleHistoryPhase RewindPhase = Chaos::FFrameAndPhase::EParticleHistoryPhase::PrePushData;
 
 		// Get state from locally cached history for frame corresponding to received data
@@ -2474,7 +2485,7 @@ bool FPhysicsReplicationAsync::ShouldResimulateParticle(const Chaos::FPBDRigidPa
 
 		if (Chaos::FPhysicsSolverBase::CanDebugNetworkPhysicsPrediction())
 		{
-			UE_LOG(LogPhysics, Log, TEXT("Apply Rigid body state at local frame %d with offset = %d"), LocalFrame, Target.FrameOffset);
+			UE_LOG(LogPhysics, Log, TEXT("Apply Rigid body state at local frame %d with offset = %d"), LocalFrame, NetworkPhysicsTickOffset);
 			UE_LOG(LogPhysics, Log, TEXT("Should Trigger Resim = %s | Server Frame = %d | Client Frame = %d"), (bShouldTriggerResim ? TEXT("True") : TEXT("False")), Target.ServerFrame, LocalFrame);
 			UE_LOG(LogPhysics, Log, TEXT("Particle Target Position = %s | Current Position = %s"), *Target.TargetState.Position.ToString(), *PastState.GetX().ToString());
 			UE_LOG(LogPhysics, Log, TEXT("Particle Target Velocity = %s | Current Velocity = %s"), *Target.TargetState.LinVel.ToString(), *PastState.GetV().ToString());
@@ -2548,7 +2559,7 @@ bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleH
 		{ 
 			if(RigidsSolver->GetEvolution())
 			{ 
-				const int32 LocalFrame = Target.ServerFrame - Target.FrameOffset;
+				const int32 LocalFrame = Target.ServerFrame - NetworkPhysicsTickOffset;
 				static constexpr Chaos::FFrameAndPhase::EParticleHistoryPhase RewindPhase = Chaos::FFrameAndPhase::EParticleHistoryPhase::PrePushData;
 
 				// Get state from locally cached history for frame corresponding to received data
