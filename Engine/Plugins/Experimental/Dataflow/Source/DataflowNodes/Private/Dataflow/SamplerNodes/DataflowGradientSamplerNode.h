@@ -61,6 +61,61 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 USTRUCT()
+struct FDataflowLinearGradientFromBoxValueSampler : public FDataflowValueSampler
+{
+	GENERATED_BODY();
+
+	virtual ~FDataflowLinearGradientFromBoxValueSampler() override = default;
+	virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const override;
+
+public:
+	// Box to use for the gradient - one axis is chosen to be the axis of the gradient
+	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput))
+	FBox Box;
+
+	// Transform to apply to the box
+	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput))
+	FTransform Transform = FTransform::Identity;
+
+	// Axis of the box to use for the gradient
+	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput))
+	TEnumAsByte<EAxis::Type> Axis = EAxis::Z;
+
+	// Value defined at min point along the axis
+	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput))
+	float StartValue = 0.0;
+
+	// Value defined at max point along the axis
+	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput))
+	float EndValue = 1.0;
+
+	// If true generated value will be clamped beyond end and start point, otherwise, they will be extrapolated
+	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput))
+	bool bClamp = true;
+};
+
+/**
+ * Output a linear gradient sampler
+ */
+USTRUCT()
+struct FDataflowLinearGradientFromBoxValueSamplerNode : public FDataflowNode
+{
+	GENERATED_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowLinearGradientFromBoxValueSamplerNode, "Linear Gradient From Box Sampler", "Samplers", "Bounds Bounding Box Axis")
+
+public:
+	FDataflowLinearGradientFromBoxValueSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	UPROPERTY(EditAnywhere, Category = Sampler, meta = (DataflowOutput, ShowOnlyInnerProperties))
+	FDataflowLinearGradientFromBoxValueSampler Gradient;
+
+	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+USTRUCT()
 struct FDataflowRadialGradientValueSampler : public FDataflowValueSampler
 {
 	GENERATED_BODY();
