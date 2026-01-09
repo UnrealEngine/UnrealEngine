@@ -9,7 +9,7 @@ public class MetaHumanFaceContourTracker : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",
 			"CoreUObject",
-			"NNE"
+			"NNE",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
@@ -17,7 +17,7 @@ public class MetaHumanFaceContourTracker : ModuleRules
 			"Slate",
 			"SlateCore",
 			"Projects",
-			"MetaHumanLandmarkTracking"
+			"MetaHumanCore",
 		});
 	}
 }

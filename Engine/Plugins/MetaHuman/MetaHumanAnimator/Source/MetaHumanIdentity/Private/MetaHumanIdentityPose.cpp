@@ -270,7 +270,11 @@ void UMetaHumanIdentityPose::LoadDefaultTracker()
 {
 	if (DefaultTracker == nullptr)
 	{
-		DefaultTracker = UMetaHumanFaceContourTrackerAsset::LoadDefaultTracker();
+		static constexpr const TCHAR* GenericTrackerPath = TEXT("/" UE_PLUGIN_NAME "/GenericTracker/GenericFaceContourTracker.GenericFaceContourTracker");
+		if (UMetaHumanFaceContourTrackerAsset* Tracker = LoadObject<UMetaHumanFaceContourTrackerAsset>(GetTransientPackage(), GenericTrackerPath))
+		{
+			DefaultTracker = Tracker;
+		}
 	}
 }
 

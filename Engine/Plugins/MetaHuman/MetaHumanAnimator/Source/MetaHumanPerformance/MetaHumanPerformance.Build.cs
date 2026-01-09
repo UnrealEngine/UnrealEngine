@@ -74,7 +74,6 @@ public class MetaHumanPerformance : ModuleRules
 			"MetaHumanIdentityEditor",
 			"MetaHumanSequencer",
 			"MetaHumanToolkit",
-			"MetaHumanLandmarkTracking",
 			"MetaHumanFaceContourTracker",
 			"MetaHumanFaceAnimationSolver",
 			"MetaHumanCaptureDataEditor",
