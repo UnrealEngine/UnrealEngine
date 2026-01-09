@@ -73,8 +73,8 @@ void UAnimNextWorkspaceEditorMode::Enter()
 	}
 
 	// Add UAF Browser Drawer
-	IConsoleVariable* CVarEnableUAFBrowser = IConsoleManager::Get().FindConsoleVariable(TEXT("a.UAF.EnableUAFBrowser"));
-	if (CVarEnableUAFBrowser && CVarEnableUAFBrowser->GetBool())
+	IConsoleVariable* EnableUAFBrowserCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("a.UAF.EnableUAFBrowser"));
+	if (EnableUAFBrowserCVar && EnableUAFBrowserCVar->GetBool())
 	{
 		using namespace UE::UAF::Editor;
 
