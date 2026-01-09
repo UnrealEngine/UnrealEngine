@@ -1768,8 +1768,12 @@ enum class ECustomizableObjectVersions : int32
 
 	RemovedReuseTextures,
 
-	PassthroughTexturesForBreakNodes,
+	ComponentId,
 
+	PassthroughTexturesForBreakNodes,
+	
+	VersionBumpBackout,
+	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
