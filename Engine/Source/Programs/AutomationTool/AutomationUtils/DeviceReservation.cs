@@ -40,7 +40,15 @@ namespace AutomationTool.DeviceReservation
 		private Reservation ActiveReservation;
 		private List<Device> ReservedDevices;
 
-		// Whether the reservation requires an installation
+		/// <summary>
+		/// When true, the ActiveReservation will be force deleted upon termination of the auto renewal thread
+		/// Force deleted reservations will clear any associated reservation blocks, regardless of the active step
+		/// </summary>
+		public bool ForceDelete { get; set; } = false;
+
+		/// <summary>
+		/// Whether the reservation requires an installation
+		/// <summary>
 		public bool? InstallRequired => ActiveReservation?.InstallRequired;
 
 		public IReadOnlyList<Device> Devices
@@ -131,7 +139,7 @@ namespace AutomationTool.DeviceReservation
 			// Delete reservation on server, if the web request fails backend has logic to cleanup reservations
 			try
 			{
-				ActiveReservation.Delete(ReservationBaseUri);
+				ActiveReservation.Delete(ReservationBaseUri, ForceDelete);
 			}
 			catch (Exception Ex)
 			{
@@ -171,6 +179,13 @@ namespace AutomationTool.DeviceReservation
 		{
 			var Builder = new UriBuilder(BaseUri);
 			Builder.Path += NewPath;
+			return Builder.Uri;
+		}
+
+		public static Uri AppendQuery(this Uri BaseUri, string NewQuery)
+		{
+			var Builder = new UriBuilder(BaseUri);
+			Builder.Query += NewQuery;
 			return Builder.Uri;
 		}
 
@@ -531,9 +546,15 @@ namespace AutomationTool.DeviceReservation
 			Utils.InvokeAPI(BaseUri.AppendPath("api/v1/reservations/" + Guid.ToString()), "PUT", NewDuration);
 		}
 
-		public void Delete(Uri BaseUri)
+		public void Delete(Uri BaseUri, bool Force = true)
 		{
-			Utils.InvokeAPI(BaseUri.AppendPath("api/v1/reservations/" + Guid.ToString()), "DELETE");
+			string Path = $"api/v1/reservations/{Guid}";
+			Uri DeleteUri = BaseUri.AppendPath(Path);
+			if (Force)
+			{
+				DeleteUri = DeleteUri.AppendQuery("force=true");
+			}
+			Utils.InvokeAPI(DeleteUri, "DELETE");
 			Utils.Logger.LogInformation("Successfully deleted device reservation \"{GUID}\".", Guid);
 		}
 

@@ -609,15 +609,19 @@ namespace HordeServer.Devices
 		/// </summary>
 		public async Task<bool> DeleteReservationAsync(ObjectId id, bool force = false)
 		{
+			IDeviceReservation? reservation = await _devices.TryGetReservationAsync(id);
+
 			if (!force)
 			{
-				IDeviceReservation? reservation = await _devices.TryGetReservationAsync(id);
-
 				if (reservation != null && reservation.JobId != null && reservation.ReservedStepIds != null && reservation.ReservedStepIds.Count > 0)
 				{
 					// will be deleted in tick
 					return false;
 				}
+			}
+			else if (reservation != null)
+			{
+				_logger.LogInformation("Force deleting reservation {ReservationGuid}", reservation.LegacyGuid);
 			}
 
 			return await _devices.DeleteReservationAsync(id);

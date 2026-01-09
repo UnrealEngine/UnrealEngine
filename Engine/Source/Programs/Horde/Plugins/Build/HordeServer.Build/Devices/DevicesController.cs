@@ -993,7 +993,7 @@ namespace HordeServer.Devices
 		/// </summary>
 		[HttpDelete]
 		[Route("/api/v1/reservations/{reservationGuid}")]
-		public async Task<ActionResult> DeleteReservationV1Async(string reservationGuid)
+		public async Task<ActionResult> DeleteReservationV1Async(string reservationGuid, [FromQuery] bool force = false)
 		{
 			IDeviceReservation? reservation = await _deviceService.TryGetReservationFromLegacyGuidAsync(reservationGuid);
 
@@ -1002,7 +1002,7 @@ namespace HordeServer.Devices
 				return BadRequest($"Unable to find reservation for guid {reservationGuid}");
 			}
 
-			await _deviceService.DeleteReservationAsync(reservation.Id);
+			await _deviceService.DeleteReservationAsync(reservation.Id, force);
 
 			return Ok();
 		}

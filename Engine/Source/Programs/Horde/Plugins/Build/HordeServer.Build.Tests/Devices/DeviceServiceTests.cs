@@ -304,6 +304,30 @@ namespace HordeServer.Tests.Devices
 		}
 
 		[TestMethod]
+		public async Task TestReservationForceDeletionAsync()
+		{
+			await SetupDevicesAsync();
+
+			IJob job = await SetupJobAsync();
+			LegacyCreateReservationRequest request = SetupReservationTestAsync(job, modelId: "Base");
+
+			// create a reservation
+			GetLegacyReservationResponse reservation = ResultToValue(await DeviceController!.CreateDeviceReservationV1Async(request));
+
+			// verify the reservation exists
+			IDeviceReservation? serviceReservation = await DeviceService.TryGetReservationFromLegacyGuidAsync(reservation.Guid);
+			Assert.IsNotNull(serviceReservation);
+
+			// delete the reservation
+			OkResult? deleted = (await DeviceController!.DeleteReservationV1Async(reservation.Guid, true)) as OkResult;
+			Assert.IsNotNull(deleted);
+
+			// Test again to ensure it's now deleted
+			serviceReservation = await DeviceService.TryGetReservationFromLegacyGuidAsync(reservation.Guid);
+			Assert.IsNull(serviceReservation);
+		}
+
+		[TestMethod]
 		public async Task TestReservationNodesAsync()
 		{
 			await SetupDevicesAsync();
@@ -381,6 +405,70 @@ namespace HordeServer.Tests.Devices
 			Assert.AreEqual(telemetry[0].Telemetry[0].StepId, GetStepId(job, "Install Build").ToString());
 			Assert.AreEqual(telemetry[0].Telemetry[0].StepName, "Install Build");
 			Assert.AreEqual(telemetry[0].Telemetry[0].JobName, "Test job");
+		}
+
+		[TestMethod]
+		public async Task TestReservationNodeDeletionAsync()
+		{
+			await SetupDevicesAsync();
+			IJob job = await SetupJobAsync("DeviceReserveNodes");
+
+			job = await StartBatchAsync(job, 1);
+			job = await RunStepAsync(job, 1, 0, JobStepOutcome.Success); // Update Version Files
+			job = await RunStepAsync(job, 1, 1, JobStepOutcome.Success); // Compile Editor
+
+			job = await StartBatchAsync(job, 2);
+			job = await RunStepAsync(job, 2, 0, JobStepOutcome.Success); // Compile Client
+
+			job = await StartBatchAsync(job, 3);
+			job = await RunStepAsync(job, 3, 0, JobStepOutcome.Success); // Cook Client
+
+			job = await StartBatchAsync(job, 4);
+
+			// Install  the build
+			JobStepId stepId = GetStepId(job, "Install Build");
+			job = await StartStepAsync(job, 4, 0); // Install Build
+			LegacyCreateReservationRequest request = SetupReservationTestAsync(job, stepId: stepId);
+			GetLegacyReservationResponse installReservation = ResultToValue(await DeviceController!.CreateDeviceReservationV1Async(request));
+			job = await FinishStepAsync(job, 4, 0, JobStepOutcome.Success); // Install Build
+
+			for (int i = 1; i < 3; i++)
+			{
+				// Run Test 1
+				stepId = GetStepId(job, $"Run Test {i}");
+				job = await StartStepAsync(job, 4, i);
+
+				request = SetupReservationTestAsync(job, stepId: stepId);
+
+				ActionResult<GetLegacyReservationResponse> result = await DeviceController!.CreateDeviceReservationV1Async(request);
+
+				GetLegacyReservationResponse? reservation = ResultToValue(result);
+				Assert.IsNotNull(reservation);
+				Assert.AreEqual(installReservation.Guid, reservation.Guid);
+
+				if (i == 1)
+				{
+					// For the first step, simply delete the reservation at the end of a test like normal
+					await DeviceController!.DeleteReservationV1Async(reservation.Guid);
+					job = await FinishStepAsync(job, 4, i, JobStepOutcome.Success);
+					await DeviceService.TickForTestingAsync();
+
+					// We should find that the reservation still exists because it's part of a reservation block
+					IDeviceReservation? serviceReservation = await DeviceService.TryGetReservationFromLegacyGuidAsync(reservation.Guid);
+					Assert.IsNotNull(serviceReservation);
+				}
+				else if (i == 2)
+				{
+					// For the second step, force delete the reservation at the end of a test to verify the block is cleared despite there being remaining steps
+					await DeviceController!.DeleteReservationV1Async(reservation.Guid, true);
+					job = await FinishStepAsync(job, 4, i, JobStepOutcome.Success);
+					await DeviceService.TickForTestingAsync();
+
+					// We should find that the reservation no longer exists because it was force deleted
+					IDeviceReservation? serviceReservation = await DeviceService.TryGetReservationFromLegacyGuidAsync(reservation.Guid);
+					Assert.IsNull(serviceReservation);
+				}
+			}
 		}
 
 		[TestMethod]
