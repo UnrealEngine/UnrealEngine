@@ -801,13 +801,6 @@ FSceneOutlinerDragValidationInfo FDataLayerMode::ValidateDataLayerAssetDrop(cons
 	check(!DataLayerAssetsToDrop.IsEmpty());
 	const FString CreateOrMoveString(bIsMovingDataLayerInstances ? "move" : "create");
 
-	if (DataLayerEditorSubsystem->HasDeprecatedDataLayers())
-	{
-		return FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::Incompatible, FText::Format(LOCTEXT("CantCreateOrMoveInstanceWorldHasDeprecatedDataLayers", "Cannot {0} Data Layers Instance from assets since \"{1}\" has deprecated data layers."),
-			FText::FromString(CreateOrMoveString), 
-			FText::FromString(GetOwningWorld()->GetName())));
-	}
-
 	const AWorldDataLayers* DropTargetWorldDataLayers = GetWorldDataLayersFromTreeItem(DropTarget);
 	const UDataLayerInstance* DropTargetDataLayerInstance = GetDataLayerInstanceFromTreeItem(DropTarget);
 	const UDataLayerInstanceWithAsset* DropTargetDataLayerWithAsset = DropTargetDataLayerInstance ? Cast<UDataLayerInstanceWithAsset>(DropTargetDataLayerInstance) : nullptr;
@@ -1476,15 +1469,7 @@ void FDataLayerMode::RegisterContextMenu()
 
 				auto CreateNewDataLayer = [SceneOutliner, Mode, CreateNewDataLayerInternal](UDataLayerInstance* InParentDataLayer = nullptr, const UDataLayerAsset* InDataLayerAsset = nullptr, bool bInIsPrivate = false) -> UDataLayerInstance*
 				{
-					if (UDataLayerEditorSubsystem::Get()->HasDeprecatedDataLayers())
-					{
-						check(InDataLayerAsset == nullptr);
-						return CreateNewDataLayerInternal(nullptr, false);
-					}
-					else
-					{
-						return CreateNewDataLayerInternal(InDataLayerAsset, bInIsPrivate);
-					}
+					return CreateNewDataLayerInternal(InDataLayerAsset, bInIsPrivate);
 				};
 
 				auto CreateNewEmptyDataLayer = [SceneOutliner, Mode, CreateNewDataLayerInternal](bool bInIsPrivate = false) -> UDataLayerInstance*
@@ -1493,7 +1478,7 @@ void FDataLayerMode::RegisterContextMenu()
 				};
 
 				const AWorldDataLayers* OwningWorldAWorldDataLayers = Mode->GetOwningWorldAWorldDataLayers();
-				if (OwningWorldAWorldDataLayers && !OwningWorldAWorldDataLayers->HasDeprecatedDataLayers())
+				if (OwningWorldAWorldDataLayers)
 				{
 					const AWorldDataLayers* TargetWorldDataLayers = GetBestCandidateWorldDataLayersFromSelection(SceneOutliner, Mode);
 					Section.AddSubMenu("CreateNewDataLayerWithAsset", LOCTEXT("CreateNewDataLayerWithAssetSubMenu", "Create New Data Layer With Asset"), LOCTEXT("CreateNewDataLayerWithAssetSubMenu_ToolTip", "Create New Data Layer With Asset"),
@@ -1553,11 +1538,7 @@ void FDataLayerMode::RegisterContextMenu()
 				}
 
 				Section.AddMenuEntry("CreateNewDataLayerPrivate", LOCTEXT("CreateNewDataLayerPrivate", "Create New Private Data Layer"), LOCTEXT("CreateNewDataLayerPrivateToolTip", "Creates an Editor Only Data Layer that cannot be used by other Worlds."), FSlateIcon(),
-					FUIAction(
-						FExecuteAction::CreateLambda([CreateNewEmptyDataLayer]() { CreateNewEmptyDataLayer(true); }),
-						FCanExecuteAction(),
-						FIsActionChecked(),
-						FIsActionButtonVisible::CreateLambda([]() { return !UDataLayerEditorSubsystem::Get()->HasDeprecatedDataLayers(); })));
+					FUIAction(FExecuteAction::CreateLambda([CreateNewEmptyDataLayer]() { CreateNewEmptyDataLayer(true); } )));
 
 				const bool bAllSelectedDataLayersCanBeRemoved = Algo::AllOf(SelectedDataLayers, [](const UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->CanBeRemoved(); });
 				Section.AddMenuEntry("DeleteSelectedDataLayers", LOCTEXT("DeleteSelectedDataLayers", "Delete Selected Data Layer(s)"), FText(), FSlateIcon(),
@@ -1694,24 +1675,6 @@ void FDataLayerMode::RegisterContextMenu()
 							return !SelectedDataLayers.IsEmpty() && GEditor->GetSelectedActorCount() > 0 && bAllSelectedDataLayersCanRemoveActors && bSelectedActorsAreAllUserManaged;
 						})
 					));
-
-				if (UDataLayerEditorSubsystem::Get()->HasDeprecatedDataLayers())
-				{
-					Section.AddMenuEntry("RenameSelectedDataLayer", LOCTEXT("RenameSelectedDataLayer", "Rename Selected Data Layer"), FText(), FSlateIcon(),
-						FUIAction(
-							FExecuteAction::CreateLambda([Mode, SceneOutliner, SelectedDataLayers]() {
-							if (SelectedDataLayers.Num() == 1)
-							{
-								FSceneOutlinerTreeItemPtr ItemToRename = SceneOutliner->GetTreeItem(SelectedDataLayers[0]);
-								if (ItemToRename.IsValid() && Mode->CanRenameItem(*ItemToRename) && ItemToRename->CanInteract())
-								{
-									SceneOutliner->SetPendingRenameItem(ItemToRename);
-									SceneOutliner->ScrollItemIntoView(ItemToRename);
-								}
-							}}),
-							FCanExecuteAction::CreateLambda([SelectedDataLayers] { return (SelectedDataLayers.Num() == 1) && !SelectedDataLayers[0]->IsReadOnly(); })
-						));
-				}
 
 				Section.AddSeparator("SectionsSeparator");
 			}
@@ -1887,33 +1850,30 @@ void FDataLayerMode::RegisterContextMenu()
 					));
 			}
 
-			if (!UDataLayerEditorSubsystem::Get()->HasDeprecatedDataLayers())
+			FToolMenuSection& Section = InMenu->AddSection("AssetOptionsSection", LOCTEXT("AssetOptionsText", "Asset Options"));
+			Section.AddMenuEntryWithCommandList(FGlobalEditorCommonCommands::Get().FindInContentBrowser, Mode->Commands);
+			const UExternalDataLayerInstance* ExternalDataLayerInstance = SelectedDataLayers.Num() == 1 ? Cast<UExternalDataLayerInstance>(SelectedDataLayers[0]) : nullptr;
+			if (const UExternalDataLayerAsset* ExternalDataLayerAsset = ExternalDataLayerInstance ? ExternalDataLayerInstance->GetExternalDataLayerAsset() : nullptr)
 			{
-				FToolMenuSection& Section = InMenu->AddSection("AssetOptionsSection", LOCTEXT("AssetOptionsText", "Asset Options"));
-				Section.AddMenuEntryWithCommandList(FGlobalEditorCommonCommands::Get().FindInContentBrowser, Mode->Commands);
-				const UExternalDataLayerInstance* ExternalDataLayerInstance = SelectedDataLayers.Num() == 1 ? Cast<UExternalDataLayerInstance>(SelectedDataLayers[0]) : nullptr;
-				if (const UExternalDataLayerAsset* ExternalDataLayerAsset = ExternalDataLayerInstance ? ExternalDataLayerInstance->GetExternalDataLayerAsset() : nullptr)
-				{
-					Section.AddMenuEntry("BrowseToPluginAsset", LOCTEXT("BrowseToPluginAsset", "Browse to Plugin Asset"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "SystemWideCommands.FindInContentBrowser"),
-						FUIAction(
-							FExecuteAction::CreateLambda([ExternalDataLayerAsset]()
+				Section.AddMenuEntry("BrowseToPluginAsset", LOCTEXT("BrowseToPluginAsset", "Browse to Plugin Asset"), FText(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "SystemWideCommands.FindInContentBrowser"),
+					FUIAction(
+						FExecuteAction::CreateLambda([ExternalDataLayerAsset]()
+						{
+							UExternalDataLayerEngineSubsystem& ExternalDataLayerEngineSubsystem = UExternalDataLayerEngineSubsystem::Get();
+							TArray<UObject*> Objects;;
+							for (UObject* Client : ExternalDataLayerEngineSubsystem.GetClientsForExternalDataLayerAsset(ExternalDataLayerAsset))
 							{
-								UExternalDataLayerEngineSubsystem& ExternalDataLayerEngineSubsystem = UExternalDataLayerEngineSubsystem::Get();
-								TArray<UObject*> Objects;;
-								for (UObject* Client : ExternalDataLayerEngineSubsystem.GetClientsForExternalDataLayerAsset(ExternalDataLayerAsset))
+								if (UDataAsset* DataAsset = Client->GetTypedOuter<UDataAsset>())
 								{
-									if (UDataAsset* DataAsset = Client->GetTypedOuter<UDataAsset>())
-									{
-										Objects.Add(DataAsset);
-									}
+									Objects.Add(DataAsset);
 								}
-								if (!Objects.IsEmpty())
-								{
-									GEditor->SyncBrowserToObjects(Objects);
-								}
-							})
-						));
-				}
+							}
+							if (!Objects.IsEmpty())
+							{
+								GEditor->SyncBrowserToObjects(Objects);
+							}
+						})
+					));
 			}
 		}));
 	}

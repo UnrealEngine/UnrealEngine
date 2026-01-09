@@ -3,7 +3,6 @@
 #include "WorldPartition/DataLayer/DeprecatedDataLayerInstance.h"
 #include "Misc/StringFormatArg.h"
 #include "WorldPartition/DataLayer/DataLayerUtils.h"
-#include "WorldPartition/DataLayer/DataLayer.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DeprecatedDataLayerInstance)
@@ -26,8 +25,6 @@ FName UDeprecatedDataLayerInstance::MakeName()
 
 void UDeprecatedDataLayerInstance::OnCreated()
 {
-	check(GetOuterAWorldDataLayers()->HasDeprecatedDataLayers());
-
 	Modify(/*bAlwaysMarkDirty*/false);
 
 	FDataLayerUtils::SetDataLayerShortName(this, TEXT("DataLayer"));
@@ -45,31 +42,6 @@ void UDeprecatedDataLayerInstance::PostLoad()
 	}
 
 	Super::PostLoad();
-}
-
-FName UDeprecatedDataLayerInstance::MakeName(const UDEPRECATED_DataLayer* DeprecatedDataLayer)
-{
-	return FName(FString::Format(TEXT("{0}_{1}"), { *DeprecatedDataLayer->GetDataLayerLabel().ToString(), FGuid::NewGuid().ToString() }));
-}
-
-void UDeprecatedDataLayerInstance::OnCreated(const UDEPRECATED_DataLayer* DeprecatedDataLayer)
-{
-	check(GetOuterAWorldDataLayers()->HasDeprecatedDataLayers());
-
-	Modify(/*bAlwaysMarkDirty*/false);
-
-	Label = DeprecatedDataLayer->GetDataLayerLabel();
-
-	DeprecatedDataLayerFName = DeprecatedDataLayer->GetFName();
-
-	DataLayerType = DeprecatedDataLayer->IsRuntime() ? EDataLayerType::Runtime : EDataLayerType::Editor;
-	DebugColor = DeprecatedDataLayer->GetDebugColor();
-
-	bIsVisible = DeprecatedDataLayer->bIsVisible;
-	bIsInitiallyVisible = DeprecatedDataLayer->bIsInitiallyVisible;
-	bIsInitiallyLoadedInEditor = DeprecatedDataLayer->bIsInitiallyLoadedInEditor;
-	bIsLocked = DeprecatedDataLayer->bIsLocked;
-	InitialRuntimeState = DeprecatedDataLayer->InitialRuntimeState;
 }
 
 FActorDataLayer UDeprecatedDataLayerInstance::GetActorDataLayer() const

@@ -1705,16 +1705,6 @@ bool UDataLayerEditorSubsystem::ResetUserSettings()
 	return true;
 }
 
-bool UDataLayerEditorSubsystem::HasDeprecatedDataLayers() const
-{
-	UWorld* World = GetWorld();
-	if (AWorldDataLayers* WorldDataLayers = World ? World->GetWorldDataLayers() : nullptr)
-	{
-		return WorldDataLayers->HasDeprecatedDataLayers();
-	}
-	return false;
-}
-
 bool UDataLayerEditorSubsystem::PassDataLayersFilter(UWorld* World, const FWorldPartitionHandle& ActorHandle)
 {
 	UWorld* OwningWorld = World->PersistentLevel->GetWorld();
@@ -1807,58 +1797,55 @@ UDataLayerInstance* UDataLayerEditorSubsystem::CreateDataLayerInstance(const FDa
 
 	if (AWorldDataLayers* WorldDataLayers = Parameters.WorldDataLayers != nullptr ? Parameters.WorldDataLayers.Get() : (GetWorld() ? GetWorld()->GetWorldDataLayers() : nullptr))
 	{
-		if (!WorldDataLayers->HasDeprecatedDataLayers())
+		if (Parameters.bIsPrivate)
 		{
-			if (Parameters.bIsPrivate)
+			NewDataLayerInstance = CreateDataLayerInstance<UDataLayerInstancePrivate>(WorldDataLayers);
+		}
+		// Don't create an instance if no valid asset is provided
+		else if (Parameters.DataLayerAsset)
+		{
+			if (UExternalDataLayerAsset* ExternalDataLayerAsset = Cast<UExternalDataLayerAsset>(Parameters.DataLayerAsset))
 			{
-				NewDataLayerInstance = CreateDataLayerInstance<UDataLayerInstancePrivate>(WorldDataLayers);
-			}
-			// Don't create an instance if no valid asset is provided
-			else if (Parameters.DataLayerAsset)
-			{
-				if (UExternalDataLayerAsset* ExternalDataLayerAsset = Cast<UExternalDataLayerAsset>(Parameters.DataLayerAsset))
+				UWorld* OuterWorld = WorldDataLayers->GetTypedOuter<UWorld>();
+				if (UExternalDataLayerManager* ExternalDataLayerManager = UExternalDataLayerManager::GetExternalDataLayerManager(OuterWorld))
 				{
-					UWorld* OuterWorld = WorldDataLayers->GetTypedOuter<UWorld>();
-					if (UExternalDataLayerManager* ExternalDataLayerManager = UExternalDataLayerManager::GetExternalDataLayerManager(OuterWorld))
+					FText FailureReason;
+					if (ExternalDataLayerManager->CanInjectExternalDataLayerAsset(ExternalDataLayerAsset, &FailureReason))
 					{
-						FText FailureReason;
-						if (ExternalDataLayerManager->CanInjectExternalDataLayerAsset(ExternalDataLayerAsset, &FailureReason))
+						const bool bAllowCreate = true;
+						if (AWorldDataLayers* EDLWorldDataLayers = ExternalDataLayerManager->GetWorldDataLayers(ExternalDataLayerAsset, bAllowCreate))
 						{
-							const bool bAllowCreate = true;
-							if (AWorldDataLayers* EDLWorldDataLayers = ExternalDataLayerManager->GetWorldDataLayers(ExternalDataLayerAsset, bAllowCreate))
+							UExternalDataLayerInstance* ExternalDataLayerInstance = EDLWorldDataLayers->GetExternalDataLayerInstance(ExternalDataLayerAsset);
+							if (ensure(!ExternalDataLayerInstance))
 							{
-								UExternalDataLayerInstance* ExternalDataLayerInstance = EDLWorldDataLayers->GetExternalDataLayerInstance(ExternalDataLayerAsset);
-								if (ensure(!ExternalDataLayerInstance))
+								// Create External Data Layer Instance
+								ExternalDataLayerInstance = EDLWorldDataLayers->CreateDataLayer<UExternalDataLayerInstance>(ExternalDataLayerAsset);
+								if (ensure(ExternalDataLayerInstance))
 								{
-									// Create External Data Layer Instance
-									ExternalDataLayerInstance = EDLWorldDataLayers->CreateDataLayer<UExternalDataLayerInstance>(ExternalDataLayerAsset);
-									if (ensure(ExternalDataLayerInstance))
+									if (ExternalDataLayerManager->InjectExternalDataLayer(ExternalDataLayerAsset))
 									{
-										if (ExternalDataLayerManager->InjectExternalDataLayer(ExternalDataLayerAsset))
-										{
-											NewDataLayerInstance = const_cast<UExternalDataLayerInstance*>(ExternalDataLayerManager->GetExternalDataLayerInstance(ExternalDataLayerAsset));
-											ensure(NewDataLayerInstance == ExternalDataLayerInstance);
-										}
-										else
-										{
-											UE_LOG(LogDataLayerEditorSubsystem, Warning, TEXT("[EDL %s] Failed to inject External Data Layer."), *ExternalDataLayerAsset->GetName());
-										}
+										NewDataLayerInstance = const_cast<UExternalDataLayerInstance*>(ExternalDataLayerManager->GetExternalDataLayerInstance(ExternalDataLayerAsset));
+										ensure(NewDataLayerInstance == ExternalDataLayerInstance);
+									}
+									else
+									{
+										UE_LOG(LogDataLayerEditorSubsystem, Warning, TEXT("[EDL %s] Failed to inject External Data Layer."), *ExternalDataLayerAsset->GetName());
 									}
 								}
 							}
 						}
-						else
-						{
-							UE_LOG(LogDataLayerEditorSubsystem, Warning, TEXT("%s"), *FailureReason.ToString());
-							LastWarningNotification = FailureReason;
-						}
 					}
-					UE_CLOG(!NewDataLayerInstance, LogDataLayerEditorSubsystem, Error, TEXT("[EDL %s] Failed to create External Data Layer Instance."), *ExternalDataLayerAsset->GetName());
+					else
+					{
+						UE_LOG(LogDataLayerEditorSubsystem, Warning, TEXT("%s"), *FailureReason.ToString());
+						LastWarningNotification = FailureReason;
+					}
 				}
-				else
-				{
-					NewDataLayerInstance = CreateDataLayerInstance<UDataLayerInstanceWithAsset>(WorldDataLayers, Parameters.DataLayerAsset);
-				}
+				UE_CLOG(!NewDataLayerInstance, LogDataLayerEditorSubsystem, Error, TEXT("[EDL %s] Failed to create External Data Layer Instance."), *ExternalDataLayerAsset->GetName());
+			}
+			else
+			{
+				NewDataLayerInstance = CreateDataLayerInstance<UDataLayerInstanceWithAsset>(WorldDataLayers, Parameters.DataLayerAsset);
 			}
 		}
 		else

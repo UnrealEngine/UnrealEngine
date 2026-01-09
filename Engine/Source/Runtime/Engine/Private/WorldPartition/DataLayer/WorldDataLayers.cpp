@@ -6,7 +6,6 @@
 
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
-#include "WorldPartition/DataLayer/DataLayer.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceWithAsset.h"
 #include "WorldPartition/DataLayer/DeprecatedDataLayerInstance.h"
 #include "WorldPartition/DataLayer/DataLayerUtils.h"
@@ -737,7 +736,6 @@ int32 AWorldDataLayers::RemoveDataLayers(const TArray<UDataLayerInstance*>& InDa
 
 	if (RemovedCount > 0)
 	{
-		UpdateContainsDeprecatedDataLayers();
 		if (bInResolveActorDescContainers)
 		{
 			ResolveActorDescContainers();
@@ -1189,8 +1187,6 @@ void AWorldDataLayers::OnDataLayerManagerInitialized()
 		RemoveDataLayers(ToDelete);
 	}
 
-	ConvertDataLayerToInstances();
-
 	// Remove all Editor Data Layers when cooking or when in a game world
 	if (IsRunningCookCommandlet() || GetWorld()->IsGameWorld())
 	{
@@ -1416,7 +1412,7 @@ bool AWorldDataLayers::IsReadOnly(FText* OutReason) const
 bool AWorldDataLayers::SupportsExternalPackageDataLayerInstances() const
 {
 	ULevel* Level = GetLevel();
-	return Level && Level->bIsPartitioned && Level->IsUsingExternalObjects() && !HasDeprecatedDataLayers();
+	return Level && Level->bIsPartitioned && Level->IsUsingExternalObjects();
 }
 
 bool AWorldDataLayers::SetUseExternalPackageDataLayerInstances(bool bInNewValue, bool bInInteractiveMode)
@@ -1428,12 +1424,6 @@ bool AWorldDataLayers::SetUseExternalPackageDataLayerInstances(bool bInNewValue,
 
 	if (bUseExternalPackageDataLayerInstances == bInNewValue)
 	{
-		return false;
-	}
-
-	if (HasDeprecatedDataLayers())
-	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("Changing external packaging of data layer instances is not supported with deprecated data layers. Convert your data to use Data Layer Assets."));
 		return false;
 	}
 
@@ -1484,58 +1474,6 @@ bool AWorldDataLayers::SetUseExternalPackageDataLayerInstances(bool bInNewValue,
 	GEditor->ResetTransaction(LOCTEXT("EActorFolderObjectsResetTrans", "WorldDataLayers Use External Package Data Layer Instances"));
 
 	return true;
-}
-
-void AWorldDataLayers::ConvertDataLayerToInstances()
-{
-	static_assert(DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED, "AWorldDataLayers::ConvertDataLayerToInstances function is deprecated and needs to be deleted.");
-	
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bHasDeprecatedDataLayers = !WorldDataLayers_DEPRECATED.IsEmpty();
-
-	for (UDEPRECATED_DataLayer* DeprecatedDataLayer : WorldDataLayers_DEPRECATED)
-	{
-		UDeprecatedDataLayerInstance* DataLayerInstance = CreateDataLayer<UDeprecatedDataLayerInstance>(DeprecatedDataLayer);
-		DeprecatedDataLayerNameToDataLayerInstance.Add(DeprecatedDataLayer->GetFName(), DataLayerInstance);
-	}
-
-	for (UDEPRECATED_DataLayer* DeprecatedDataLayer : WorldDataLayers_DEPRECATED)
-	{
-		if (DeprecatedDataLayer->GetParent() != nullptr)
-		{
-			UDataLayerInstance* ParentInstance = const_cast<UDataLayerInstance*>(GetDataLayerInstance(DeprecatedDataLayer->GetParent()->GetFName()));
-			UDataLayerInstance* ChildInstance = const_cast<UDataLayerInstance*>(GetDataLayerInstance(DeprecatedDataLayer->GetFName()));
-			if (!ChildInstance->SetParent(ParentInstance))
-			{
-				UE_LOG(LogWorldPartition, Error, TEXT("Failed to Convert DataLayer %s' hieararchy to DataLayerInstances. Run DataLayerToAsset Commandlet or fix the hierarchy manually."), *DeprecatedDataLayer->GetDataLayerLabel().ToString());
-			}
-		}
-	}
-
-	WorldDataLayers_DEPRECATED.Empty();
-
-	UpdateContainsDeprecatedDataLayers();
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void AWorldDataLayers::UpdateContainsDeprecatedDataLayers()
-{
-	static_assert(DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED, "AWorldDataLayers::UpdateContainsDeprecatedDataLayers function is deprecated and needs to be deleted.");
-
-	bHasDeprecatedDataLayers = !WorldDataLayers_DEPRECATED.IsEmpty();
-
-	if (!bHasDeprecatedDataLayers)
-	{
-		for (const UDataLayerInstance* DataLayerInstance : DataLayerInstances)
-		{
-			if (DataLayerInstance->IsA<UDeprecatedDataLayerInstance>())
-			{
-				bHasDeprecatedDataLayers = true;
-				break;
-			}
-		}
-	}
 }
 
 void AWorldDataLayers::ResolveActorDescContainers()
@@ -1593,29 +1531,6 @@ bool AWorldDataLayers::IsEditorOnly() const
 //~ Begin Deprecated
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-#if WITH_EDITOR
-
-bool AWorldDataLayers::RemoveDataLayer(const UDEPRECATED_DataLayer* InDataLayer)
-{
-	if (ContainsDataLayer(InDataLayer))
-	{
-		Modify();
-		WorldDataLayers_DEPRECATED.Remove(InDataLayer);
-
-		UpdateContainsDeprecatedDataLayers();
-
-		return true;
-	}
-	return false;
-}
-
-#endif
-
-bool AWorldDataLayers::ContainsDataLayer(const UDEPRECATED_DataLayer* InDataLayer) const
-{
-	return WorldDataLayers_DEPRECATED.Contains(InDataLayer);
-}
 
 const UDataLayerInstance* AWorldDataLayers::GetDataLayerFromLabel(const FName& InDataLayerLabel) const
 {

@@ -40,7 +40,6 @@ class FDataLayersBroadcast;
 class FLevelEditorViewportClient;
 class FSubsystemCollectionBase;
 class SWidget;
-class UDEPRECATED_DataLayer;
 class UDataLayerAsset;
 class UEditorEngine;
 class ULevel;
@@ -691,7 +690,8 @@ public:
 	/**
 	* Whether there are any deprecated DataLayerInstance found
 	*/
-	UE_API bool HasDeprecatedDataLayers() const;
+	UE_DEPRECATED(5.8, "Deprecated data layers should have been removed by now.")
+	bool HasDeprecatedDataLayers() const { return false; }
 
 	/**
 	 * Assign new unique short name to DataLayerInstance if it supports it. 
@@ -712,38 +712,32 @@ public:
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-	UE_DEPRECATED(5.0, "Per-view Data Layer visibility was removed.")
+	UE_DEPRECATED(all, "Per-view Data Layer visibility was removed.")
 	UFUNCTION(BlueprintCallable, Category = DataLayers, meta = (DeprecatedFunction, DeprecationMessage = "Per-view Data Layer visibility was removed."))
 	void UpdateAllViewVisibility(UDEPRECATED_DataLayer* DataLayerThatChanged) {}
 
-	UE_DEPRECATED(5.0, "Per-view Data Layer visibility was removed.")
-	void UpdatePerViewVisibility(FLevelEditorViewportClient* ViewportClient, UDEPRECATED_DataLayer* DataLayerThatChanged = nullptr) {}
-
-	UE_DEPRECATED(5.0, "Per-view Data Layer visibility was removed.")
-	void UpdateActorViewVisibility(FLevelEditorViewportClient* ViewportClient, AActor* Actor, const bool bReregisterIfDirty = true) {}
-
-	UE_DEPRECATED(5.0, "Per-view Data Layer visibility was removed.")
+	UE_DEPRECATED(all, "Per-view Data Layer visibility was removed.")
 	UFUNCTION(BlueprintCallable, Category = DataLayers, meta = (DeprecatedFunction, DeprecationMessage = "Per-view Data Layer visibility was removed."))
 	void UpdateActorAllViewsVisibility(AActor* Actor) {}
 		
-	UE_DEPRECATED(5.0, "Use SetDataLayerIsLoadedInEditor() instead.")
+	UE_DEPRECATED(all, "Use SetDataLayerIsLoadedInEditor() instead.")
 	UFUNCTION(BlueprintCallable, Category = DataLayers, meta = (DeprecatedFunction, DeprecationMessage = "Use SetDataLayerIsLoadedInEditor instead"))
 	bool SetDataLayerIsDynamicallyLoadedInEditor(UDEPRECATED_DataLayer* DataLayer, const bool bIsLoadedInEditor, const bool bIsFromUserChange) { return false; }
-
-	UE_DEPRECATED(5.0, "Use SetDataLayersIsLoadedInEditor() instead.")
+	
+	UE_DEPRECATED(all, "Use SetDataLayersIsLoadedInEditor() instead.")
 	UFUNCTION(BlueprintCallable, Category = DataLayers, meta = (DeprecatedFunction, DeprecationMessage = "Use SetDataLayersIsLoadedInEditor instead"))
 	bool SetDataLayersIsDynamicallyLoadedInEditor(const TArray<UDEPRECATED_DataLayer*>& DataLayers, const bool bIsLoadedInEditor, const bool bIsFromUserChange) { return false;  }
-
-	UE_DEPRECATED(5.0, "Use ToggleDataLayerIsLoadedInEditor() instead.")
+	
+	UE_DEPRECATED(all, "Use ToggleDataLayerIsLoadedInEditor() instead.")
 	UFUNCTION(BlueprintCallable, Category = DataLayers, meta = (DeprecatedFunction, DeprecationMessage = "Use ToggleDataLayerIsLoadedInEditor instead"))
 	bool ToggleDataLayerIsDynamicallyLoadedInEditor(UDEPRECATED_DataLayer* DataLayer, const bool bIsFromUserChange) { return false; }
-
-	UE_DEPRECATED(5.0, "Use ToggleDataLayersIsLoadedInEditor() instead.")
+	
+	UE_DEPRECATED(all, "Use ToggleDataLayersIsLoadedInEditor() instead.")
 	UFUNCTION(BlueprintCallable, Category = DataLayers, meta = (DeprecatedFunction, DeprecationMessage = "Use ToggleDataLayersIsLoadedInEditor instead"))
 	bool ToggleDataLayersIsDynamicallyLoadedInEditor(const TArray<UDEPRECATED_DataLayer*>& DataLayers, const bool bIsFromUserChange) { return false; }
-
+	
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			
+
 	UE_DEPRECATED(5.1, "Use GetDataLayerInstance instead")
 	UFUNCTION(BlueprintCallable, Category = DataLayers)
 	UE_API UDataLayerInstance* GetDataLayer(const FActorDataLayer& ActorDataLayer) const;

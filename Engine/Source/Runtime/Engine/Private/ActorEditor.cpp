@@ -11,7 +11,6 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/WorldPartition.h"
-#include "WorldPartition/DataLayer/DataLayer.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "EditorSupportDelegates.h"
 #include "Logging/MessageLog.h"
@@ -2191,24 +2190,6 @@ bool AActor::RemoveDataLayer(const FActorDataLayer& ActorDataLayer)
 		return true;
 	}
 
-	return false;
-}
-
-bool AActor::AddDataLayer(const UDEPRECATED_DataLayer* DataLayer)
-{
-	if (SupportsDataLayerType(UDataLayerInstance::StaticClass()) && DataLayer)
-	{
-		return AddDataLayer(FActorDataLayer(DataLayer->GetFName()));
-	}
-	return false;
-}
-
-bool AActor::RemoveDataLayer(const UDEPRECATED_DataLayer* DataLayer)
-{
-	if (DataLayer)
-	{
-		return RemoveDataLayer(FActorDataLayer(DataLayer->GetFName()));
-	}
 	return false;
 }
 

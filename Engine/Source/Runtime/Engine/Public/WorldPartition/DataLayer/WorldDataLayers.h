@@ -7,7 +7,6 @@
 #include "GameFramework/Info.h"
 #include "WorldPartition/DataLayer/ActorDataLayer.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
-#include "WorldPartition/DataLayer/DataLayer.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceProviderInterface.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
 #include "Net/Core/PushModel/PushModel.h"
@@ -16,7 +15,6 @@
 #include "ExternalPackageHelper.h"
 #include "WorldDataLayers.generated.h"
 
-class UDEPRECATED_DataLayer;
 class UDataLayerInstance;
 class UDataLayerInstanceWithAsset;
 class UDataLayerAsset;
@@ -110,7 +108,6 @@ public:
 	static ENGINE_API AWorldDataLayers* Create(const FActorSpawnParameters& SpawnParameters);
 
 	ENGINE_API bool IsEmpty() const;
-	bool HasDeprecatedDataLayers() const { return bHasDeprecatedDataLayers; }
 
 	template<class DataLayerInstanceType, typename ...CreationsArgs>
 	DataLayerInstanceType* CreateDataLayer(CreationsArgs... InCreationArgs);
@@ -186,30 +183,6 @@ public:
 
 	//~ Begin Deprecated
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS // Suppress compiler warning on override of deprecated function
-
-	UE_DEPRECATED(5.0, "Use SetDataLayerRuntimeState() instead.")
-	void SetDataLayerState(FActorDataLayer InDataLayer, EDataLayerState InState) { SetDataLayerRuntimeState(GetDataLayerInstance(InDataLayer.Name), (EDataLayerRuntimeState)InState); }
-
-	UE_DEPRECATED(5.0, "Use GetDataLayerRuntimeStateByName() instead.")
-	EDataLayerState GetDataLayerStateByName(FName InDataLayerName) const { return (EDataLayerState)GetDataLayerRuntimeStateByName(InDataLayerName); }
-
-	UE_DEPRECATED(5.0, "Use GetEffectiveActiveDataLayerNames() instead.")
-	const TSet<FName>& GetActiveDataLayerNames() const { return GetEffectiveActiveDataLayerNames(); }
-
-	UE_DEPRECATED(5.0, "Use GetEffectiveLoadedDataLayerNames() instead.")
-	const TSet<FName>& GetLoadedDataLayerNames() const { return GetEffectiveLoadedDataLayerNames(); }
-
-#if WITH_EDITOR
-	UE_DEPRECATED(5.1, "Convert DataLayer using UDataLayerToAssetCommandlet and use UDataLayerInstance* overload instead.")
-	ENGINE_API bool RemoveDataLayer(const UDEPRECATED_DataLayer* InDataLayer);
-#endif
-
-	UE_DEPRECATED(5.1, "Convert DataLayer using UDataLayerToAssetCommandlet and use UDataLayerInstance* overload instead.")
-	ENGINE_API bool ContainsDataLayer(const UDEPRECATED_DataLayer* InDataLayer) const;
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	UE_DEPRECATED(5.1, "Use GetDataLayerInstance with FName or UDataLayerAsset instead")
 	ENGINE_API const UDataLayerInstance* GetDataLayerInstance(const FActorDataLayer& InActorDataLayer) const;
 
@@ -284,8 +257,6 @@ private:
 	virtual bool ActorTypeIsMainWorldOnly() const override { return true; }
 
 	ENGINE_API void AddDataLayerInstance(UDataLayerInstance* InDataLayerInstance);
-	ENGINE_API void ConvertDataLayerToInstances();
-	ENGINE_API void UpdateContainsDeprecatedDataLayers();
 	ENGINE_API void ResolveActorDescContainers();
 	ENGINE_API void RemoveEditorDataLayers();
 	void UpdateCurrentColorizedDataLayerInstance();
@@ -338,8 +309,9 @@ private:
 	TMap<FName, TWeakObjectPtr<UDataLayerInstance>> DeprecatedDataLayerNameToDataLayerInstance;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(all, "Convert Data layers to DataLayerInstances and DataLayerAssets using DataLayerToAsset CommandLet and use DataLayerInstances instead.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Convert Data layers to DataLayerInstances and DataLayerAssets using DataLayerToAsset CommandLet and use DataLayerInstances instead."))
-	TSet<TObjectPtr<UDEPRECATED_DataLayer>> WorldDataLayers_DEPRECATED;
+	TSet<TObjectPtr<class UDEPRECATED_DataLayer>> WorldDataLayers_DEPRECATED;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY(Transient, Replicated, ReplicatedUsing=OnRep_ActiveDataLayerNames)
@@ -364,9 +336,6 @@ private:
 	FWorldDataLayersEffectiveStates EffectiveStates;
 
 	int32 DataLayersStateEpoch;
-
-	static_assert(DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED, "bHasDeprecatedDataLayers is deprecated and needs to be deleted.");
-	bool bHasDeprecatedDataLayers;
 
 	friend class UWorldPartition;
 	friend class UDataLayerManager;
@@ -438,7 +407,6 @@ DataLayerInstanceType* AWorldDataLayers::CreateDataLayer(CreationsArgs... InCrea
 	NewDataLayer->OnCreated(Forward<CreationsArgs>(InCreationArgs)...);
 	AddDataLayerInstance(NewDataLayer);
 
-	UpdateContainsDeprecatedDataLayers();
 	ResolveActorDescContainers();
 	return NewDataLayer;
 }

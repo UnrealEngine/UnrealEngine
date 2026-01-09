@@ -5,8 +5,6 @@
 #include "WorldPartition/DataLayer/ActorDataLayer.h"
 #include "DeprecatedDataLayerInstance.generated.h"
 
-class UDEPRECATED_DataLayer;
-
 // Class used for Runtime Conversion of the Deprecated UDataLayer Class to UDataLayerInstance + UDataLayerAsset.
 // This class is not to be inherited. It is solely used by AWorldDatalayers to convert UDataLayers to UDataLayerInstances on Level Boot.
 // You will need to run the DataLayerToAsset CommandLet to convert the deprecated datalayers to UDataLayerAssets and UDataLayerInstanceWithAsset.
@@ -30,8 +28,11 @@ public:
 	FActorDataLayer GetActorDataLayer() const;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	ENGINE_API static FName MakeName(const UDEPRECATED_DataLayer* DeprecatedDataLayer);
-	ENGINE_API void OnCreated(const UDEPRECATED_DataLayer* DeprecatedDataLayer);
+	UE_DEPRECATED(5.8, "UDEPRECATED_DataLayer are no longer supported")
+	static FName MakeName(const class UDEPRECATED_DataLayer* DeprecatedDataLayer) { return FName{}; }
+
+	UE_DEPRECATED(5.8, "UDEPRECATED_DataLayer are no longer supported")
+	void OnCreated(const class UDEPRECATED_DataLayer* DeprecatedDataLayer) {}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 	

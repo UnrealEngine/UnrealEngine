@@ -138,14 +138,6 @@ void SDataLayerBrowser::Construct(const FArguments& InArgs)
 			return FString();
 	});
 
-	SAssignNew(DeprecatedDataLayerWarningBox, SMultiLineEditableTextBox)
-		.IsReadOnly(true)
-		.Font(IDetailLayoutBuilder::GetDetailFontBold())
-		.BackgroundColor(FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor"))
-		.Text(LOCTEXT("Deprecated_DataLayers", "Some data within DataLayers is deprecated. Run DataLayerToAssetCommandlet to create DataLayerInstances and DataLayer Assets for this level."))
-		.AutoWrapText(true)
-		.Visibility_Lambda([]() { return UDataLayerEditorSubsystem::Get()->HasDeprecatedDataLayers() ? EVisibility::Visible : EVisibility::Collapsed; });
-
 	FSceneOutlinerInitializationOptions InitOptions;
 	InitOptions.OutlinerIdentifier = TEXT("DataLayerEditorOutliner");
 	InitOptions.bShowHeaderRow = true;
@@ -170,11 +162,6 @@ void SDataLayerBrowser::Construct(const FArguments& InArgs)
 	.Content()
 	[
 		SNew(SVerticalBox)
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			DeprecatedDataLayerWarningBox.ToSharedRef()
-		]
 		+ SVerticalBox::Slot()
 		[
 			// Data Layer Outliner

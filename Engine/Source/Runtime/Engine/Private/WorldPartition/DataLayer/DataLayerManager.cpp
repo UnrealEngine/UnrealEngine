@@ -103,6 +103,26 @@ FAutoConsoleCommand UDataLayerManager::ToggleDataLayerActivation(
 	})
 );
 
+inline bool GetDataLayerRuntimeStateFromName(const FString& InStateName, EDataLayerRuntimeState& OutState)
+{
+	if (InStateName.Equals(GetDataLayerRuntimeStateName(EDataLayerRuntimeState::Unloaded), ESearchCase::IgnoreCase))
+	{
+		OutState = EDataLayerRuntimeState::Unloaded;
+		return true;
+	}
+	else if (InStateName.Equals(GetDataLayerRuntimeStateName(EDataLayerRuntimeState::Loaded), ESearchCase::IgnoreCase))
+	{
+		OutState = EDataLayerRuntimeState::Loaded;
+		return true;
+	}
+	else if (InStateName.Equals(GetDataLayerRuntimeStateName(EDataLayerRuntimeState::Activated), ESearchCase::IgnoreCase))
+	{
+		OutState = EDataLayerRuntimeState::Activated;
+		return true;
+	}
+	return false;
+}
+
 static const FString GSetDataLayerRuntimeStateCommandCommandName("wp.Runtime.SetDataLayerRuntimeState");
 FAutoConsoleCommand UDataLayerManager::SetDataLayerRuntimeStateCommand(
 	*GSetDataLayerRuntimeStateCommandCommandName,

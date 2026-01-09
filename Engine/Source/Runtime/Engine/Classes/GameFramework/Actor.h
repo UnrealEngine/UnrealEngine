@@ -41,7 +41,6 @@ struct FNetworkObjectInfo;
 class FActorTransactionAnnotation;
 class FComponentInstanceDataCache;
 struct FWorldRenameFromRootContext;
-class UDEPRECATED_DataLayer;
 class UDataLayerAsset;
 class UExternalDataLayerAsset;
 class UDataLayerInstance;
@@ -1492,16 +1491,6 @@ public:
 	virtual bool ActorTypeSupportsExternalDataLayer() const { return true; }
 
 	//~ Begin Deprecated
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.1, "Convert DataLayer using UDataLayerToAssetCommandlet and use AddDataLayer(UDataLayerInstance*)")
-	ENGINE_API bool AddDataLayer(const UDEPRECATED_DataLayer* DataLayer);
-
-	UE_DEPRECATED(5.1, "Convert DataLayer using UDataLayerToAssetCommandlet and use RemoveDataLayer(UDataLayerInstance*)")
-	ENGINE_API bool RemoveDataLayer(const UDEPRECATED_DataLayer* DataLayer);
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_DEPRECATED(5.3, "Use AActor::SupportsDataLayerType(TSubclassOf<UDataLayerInstance>) instead.")
 	ENGINE_API bool SupportsDataLayer() const;
