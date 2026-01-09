@@ -7,19 +7,16 @@
 #include "CoreTypes.h"
 #include "HAL/UnrealMemory.h"
 #include "IO/IoHash.h"
-#include "Memory/CompositeBuffer.h"
 #include "Memory/MemoryFwd.h"
 #include "Memory/MemoryView.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/NotNull.h"
 #include "String/BytesToHex.h"
-#include "Templates/Function.h"
-#include "Templates/RemoveReference.h"
+#include "Templates/FunctionWithContext.h"
 #include "Templates/UnrealTemplate.h"
 #include <type_traits>
-
-template <typename CharType> class TStringBuilderBase;
 
 /**
  * This file declares a compact binary data format that is compatible with JSON and only slightly
@@ -80,14 +77,18 @@ class FCbFieldViewIterator;
 class FCbObjectId;
 class FCbObjectView;
 class FCbValue;
-class FIoHashBuilder;
 struct FDateTime;
 struct FGuid;
 struct FTimespan;
-template <typename FuncType> class TFunctionRef;
 
 /** A reference to a function that is used to allocate buffers for compact binary data. */
-using FCbBufferAllocator = TFunctionRef<FUniqueBuffer (uint64 Size)>;
+using FCbBufferAllocator = TNotNull<UE::TFunctionWithContext<FUniqueBuffer (uint64 Size)>>;
+
+/**
+ * A reference to a function that is used to allocate memory for compact binary data.
+ * The provider of the allocator must manage ownership of the memory for which a view is returned.
+ */
+using FCbMemoryAllocator = TNotNull<UE::TFunctionWithContext<FMutableMemoryView (uint64 Size)>>;
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -320,7 +321,7 @@ public:
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** A reference to a function that is used to visit fields. */
-using FCbFieldVisitor = TFunctionRef<void (FCbFieldView)>;
+using FCbFieldVisitor = TNotNull<UE::TFunctionWithContext<void (FCbFieldView)>>;
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1463,3 +1464,9 @@ inline FSharedBuffer FCbField::AsBinary(const FSharedBuffer& Default) &&
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "Memory/CompositeBuffer.h"
+#include "Templates/Function.h"
+#include "Templates/RemoveReference.h"
+#endif

@@ -11,6 +11,7 @@
 #include "CoreGlobals.h"
 #include "HAL/PlatformString.h"
 #include "Logging/LogMacros.h"
+#include "Logging/StructuredLog.h"
 #include "Memory/MemoryView.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/AssertionMacros.h"
@@ -144,9 +145,9 @@ template void AppendQuotedJsonString<WIDECHAR>(FWideStringBuilderBase& Builder, 
 namespace UE::Serialization::Private
 {
 
-void LogFieldTooLargeForArrayWarning(uint64 FieldLength)
+void LogFieldTooLargeForArrayWarning(uint64 ArraySize)
 {
-	UE_LOG(LogSerialization, Warning, TEXT("Attempting to load a FCbFieldView that has too many entries (%" UINT64_FMT ") to fit in a TArray."), FieldLength);
+	UE_LOGFMT(LogSerialization, Warning, "Attempting to load a FCbFieldView that has too many elements ({ArraySize}) to fit in TArray.", ArraySize);
 }
 
 } // namespace UE::Serialization::Private
@@ -304,6 +305,11 @@ bool TryMeasureCompactBinary(FMemoryView View, ECbFieldType& OutType, uint64& Ou
 
 FCbField LoadCompactBinary(FArchive& Ar, FCbBufferAllocator Allocator)
 {
+	return LoadAndValidateCompactBinary(Ar, Allocator, ECbValidateMode::Default);
+}
+
+FCbField LoadAndValidateCompactBinary(FArchive& Ar, FCbBufferAllocator Allocator, ECbValidateMode ValidateMode)
+{
 	TArray<uint8, TInlineAllocator<64>> HeaderBytes;
 	ECbFieldType FieldType;
 	uint64 FieldSize = 1;
@@ -323,14 +329,14 @@ FCbField LoadCompactBinary(FArchive& Ar, FCbBufferAllocator Allocator)
 				checkf(Buffer.GetSize() == FieldSize, TEXT("Allocator returned a buffer of size %" UINT64_FMT " bytes "
 					"when %" UINT64_FMT " bytes were requested."), Buffer.GetSize(), FieldSize);
 
-				FMutableMemoryView View = Buffer.GetView().CopyFrom(MakeMemoryView(HeaderBytes));
-				if (!View.IsEmpty())
+				FMutableMemoryView TailView = Buffer.GetView().CopyFrom(MakeMemoryView(HeaderBytes));
+				if (!TailView.IsEmpty())
 				{
 					// Read the remainder of the field.
-					Ar.Serialize(View.GetData(), static_cast<int64>(View.GetSize()));
+					Ar.Serialize(TailView.GetData(), static_cast<int64>(TailView.GetSize()));
 				}
 
-				if (!Ar.IsError() && ValidateCompactBinary(Buffer, ECbValidateMode::Default) == ECbValidateError::None)
+				if (!Ar.IsError() && (ValidateMode == ECbValidateMode::None || ValidateCompactBinary(Buffer, ValidateMode) == ECbValidateError::None))
 				{
 					return FCbField(Buffer.MoveToShared());
 				}
@@ -341,6 +347,52 @@ FCbField LoadCompactBinary(FArchive& Ar, FCbBufferAllocator Allocator)
 
 	Ar.SetError();
 	return FCbField();
+}
+
+FCbFieldView LoadCompactBinaryView(FArchive& Ar, FCbMemoryAllocator Allocator)
+{
+	return LoadAndValidateCompactBinaryView(Ar, Allocator, ECbValidateMode::Default);
+}
+
+FCbFieldView LoadAndValidateCompactBinaryView(FArchive& Ar, FCbMemoryAllocator Allocator, ECbValidateMode ValidateMode)
+{
+	TArray<uint8, TInlineAllocator<64>> HeaderBytes;
+	ECbFieldType FieldType;
+	uint64 FieldSize = 1;
+
+	for (const int64 StartPos = Ar.Tell(); !Ar.IsError() && FieldSize > 0;)
+	{
+		// Read in small increments until the total field size is known, to avoid reading too far.
+		const int32 ReadSize = int32(FieldSize - HeaderBytes.Num());
+		const int32 ReadOffset = HeaderBytes.AddUninitialized(ReadSize);
+		Ar.Serialize(HeaderBytes.GetData() + ReadOffset, ReadSize);
+
+		if (!Ar.IsError() && TryMeasureCompactBinary(MakeMemoryView(HeaderBytes), FieldType, FieldSize))
+		{
+			if (FieldSize <= uint64(Ar.TotalSize() - StartPos))
+			{
+				FMutableMemoryView View = Allocator(FieldSize);
+				checkf(View.GetSize() == FieldSize, TEXT("Allocator returned a buffer of size %" UINT64_FMT " bytes "
+					"when %" UINT64_FMT " bytes were requested."), View.GetSize(), FieldSize);
+
+				FMutableMemoryView TailView = View.CopyFrom(MakeMemoryView(HeaderBytes));
+				if (!TailView.IsEmpty())
+				{
+					// Read the remainder of the field.
+					Ar.Serialize(TailView.GetData(), static_cast<int64>(TailView.GetSize()));
+				}
+
+				if (!Ar.IsError() && (ValidateMode == ECbValidateMode::None || ValidateCompactBinary(View, ValidateMode) == ECbValidateError::None))
+				{
+					return FCbFieldView(View.GetData());
+				}
+			}
+			break;
+		}
+	}
+
+	Ar.SetError();
+	return FCbFieldView();
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

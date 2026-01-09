@@ -377,9 +377,21 @@ void FCbWriter::AddBinary(const void* const Value, const uint64 Size)
 	EndField(ECbFieldType::Binary);
 }
 
+void FCbWriter::AddBinary(FUtf8StringView Name, const FSharedBuffer& Value)
+{
+	SetName(Name);
+	AddBinary(Value);
+}
+
 void FCbWriter::AddBinary(const FSharedBuffer& Buffer)
 {
 	AddBinary(Buffer.GetData(), Buffer.GetSize());
+}
+
+void FCbWriter::AddBinary(FUtf8StringView Name, const FCompositeBuffer& Value)
+{
+	SetName(Name);
+	AddBinary(Value);
 }
 
 void FCbWriter::AddBinary(const FCompositeBuffer& Buffer)

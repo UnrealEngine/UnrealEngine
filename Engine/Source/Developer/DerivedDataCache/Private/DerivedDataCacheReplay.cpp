@@ -25,6 +25,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
+#include "Serialization/CompactBinaryValidation.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "String/Find.h"
@@ -452,23 +453,40 @@ void ICacheReplayWriter::Write(TConstArrayView<FCacheGetChunkRequest> Requests, 
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-template <typename CacheType, typename ArrayType>
-static bool LoadCacheTypeFromCompactBinary(const FCbFieldView Field, ArrayType& OutArray)
+template <typename RequestType>
+static bool LoadBatchArraysFromCompactBinary(
+	const FCbFieldView Field,
+	TArray<RequestType, TInlineAllocator<16>>& OutRequests,
+	TArray<TCacheResponseFor<RequestType>, TInlineAllocator<16>>& OutResponses)
 {
-	if constexpr (std::is_default_constructible_v<CacheType>)
+	using ResponseType = TCacheResponseFor<RequestType>;
+	if constexpr (!std::is_default_constructible_v<RequestType>)
 	{
-		CacheType& Value = OutArray.AddDefaulted_GetRef();
-		return LoadFromCompactBinary(Field, Value);
-	}
-	else
-	{
-		TOptional<CacheType> Value;
-		if (LoadFromCompactBinary(Field, Value))
+		TOptional<RequestType> Request;
+		ResponseType& Response = OutResponses.AddDefaulted_GetRef();
+		if (LoadFromCompactBinary(Field, Request, &Response))
 		{
-			OutArray.Emplace(MoveTemp(Value.GetValue()));
+			OutRequests.Emplace(MoveTemp(Request.GetValue()));
 			return true;
 		}
 		return false;
+	}
+	else if constexpr (!std::is_default_constructible_v<ResponseType>)
+	{
+		RequestType& Request = OutRequests.AddDefaulted_GetRef();
+		TOptional<ResponseType> Response;
+		if (LoadFromCompactBinary(Field, Request, &Response))
+		{
+			OutResponses.Emplace(MoveTemp(Response.GetValue()));
+			return true;
+		}
+		return false;
+	}
+	else
+	{
+		RequestType& Request = OutRequests.AddDefaulted_GetRef();
+		ResponseType& Response = OutResponses.AddDefaulted_GetRef();
+		return LoadFromCompactBinary(Field, Request, &Response);
 	}
 }
 
@@ -487,8 +505,7 @@ static bool LoadBatchFromCompactBinary(ICacheReplayReader& Reader, const FCbObje
 		Responses.Reserve(BatchSize);
 		for (FCbFieldView Field : Array)
 		{
-			if (!LoadCacheTypeFromCompactBinary<RequestType>(Field, Requests) ||
-				!LoadCacheTypeFromCompactBinary<TCacheResponseFor<RequestType>>(Field, Responses))
+			if (!LoadBatchArraysFromCompactBinary<RequestType>(Field, Requests, Responses))
 			{
 				return false;
 			}
@@ -618,15 +635,15 @@ TUniquePtr<ICacheReplayWriter> CreateReplayArchiveWriter(TNotNull<TUniquePtr<FAr
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUniqueBuffer& Scratch)
+static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUniqueBuffer& Scratch, ECbValidateMode ValidateMode)
 {
-	const auto Alloc = [&Scratch](const uint64 Size) -> FUniqueBuffer
+	const auto Alloc = [&Scratch](const uint64 Size) -> FMutableMemoryView
 	{
-		if (Size <= Scratch.GetSize())
+		if (UNLIKELY(Scratch.GetSize() < Size))
 		{
-			return FUniqueBuffer::MakeView(Scratch.GetView().Left(Size));
+			Scratch = FUniqueBuffer::Alloc(FMath::RoundUpToPowerOfTwo64(Size));
 		}
-		return FUniqueBuffer::Alloc(Size);
+		return Scratch.GetView().Left(Size);
 	};
 
 	// A scratch buffer for decompressed blocks of fields.
@@ -635,7 +652,7 @@ static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUni
 	bool bOk = true;
 	for (int64 Offset = Ar.Tell(); Offset < Ar.TotalSize(); Offset = Ar.Tell())
 	{
-		FCbField Field = LoadCompactBinary(Ar, Alloc);
+		FCbFieldView Field = LoadAndValidateCompactBinaryView(Ar, Alloc, ValidateMode);
 		if (!Field)
 		{
 			UE_LOG(LogDerivedDataCache, Error,
@@ -648,7 +665,7 @@ static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUni
 		// A binary field is used to store a compressed buffer containing a sequence of compact binary objects.
 		if (Field.IsBinary())
 		{
-			FCompressedBuffer CompressedBuffer = FCompressedBuffer::FromCompressed(Field.AsBinary());
+			FCompressedBuffer CompressedBuffer = FCompressedBuffer::FromCompressed(FSharedBuffer::MakeView(Field.AsBinaryView()));
 			if (!CompressedBuffer)
 			{
 				UE_LOG(LogDerivedDataCache, Warning,
@@ -681,9 +698,21 @@ static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUni
 				continue;
 			}
 
+			const FIoHash RawBlockHash = FIoHash::HashBuffer(RawBlockView);
+			if (RawBlockHash != CompressedBuffer.GetRawHash())
+			{
+				UE_LOGFMT(LogDerivedDataCache, Warning,
+					"Replay: Failed to decompress compressed buffer from binary field at offset {FieldOffset}. "
+					"Decompressed buffer has raw hash {ActualHash} when {ExpectedHash} was expected. "
+					"Archive is at offset {ArchiveOffset} and has total size {ArchiveSize}.",
+					Offset, RawBlockHash, CompressedBuffer.GetRawHash(), Ar.Tell(), Ar.TotalSize());
+				bOk = false;
+				continue;
+			}
+
 			// DO NOT ACCESS Field PAST THIS POINT. The recursive call overwrites it in Scratch.
 			FMemoryReaderView InnerAr(RawBlockView);
-			if (!ReadReplayFromArchive(Reader, InnerAr, Scratch))
+			if (!ReadReplayFromArchive(Reader, InnerAr, Scratch, ECbValidateMode::None))
 			{
 				bOk = false;
 				continue;
@@ -691,7 +720,7 @@ static bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar, FUni
 		}
 
 		// An object field is used to store one batch of cache requests.
-		if (Field.IsObject() && !Reader.SerializeBatch(Field.AsObject()))
+		if (Field.IsObject() && !Reader.SerializeBatch(Field.AsObjectView()))
 		{
 			UE_LOG(LogDerivedDataCache, Warning,
 				TEXT("Replay: Failed to load cache request from object field at offset %" INT64_FMT ". "
@@ -708,7 +737,7 @@ bool ReadReplayFromArchive(ICacheReplayReader& Reader, FArchive& Ar)
 {
 	// A scratch buffer for the compact binary fields.
 	FUniqueBuffer Scratch = FUniqueBuffer::Alloc(256 * 1024);
-	return ReadReplayFromArchive(Reader, Ar, Scratch);
+	return ReadReplayFromArchive(Reader, Ar, Scratch, ECbValidateMode::Default);
 }
 
 bool ReadReplayFromFile(ICacheReplayReader& Reader, const TCHAR* Path)

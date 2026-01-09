@@ -46,6 +46,7 @@ class FCacheRecordInternal final : public ICacheRecordInternal
 public:
 	FCacheRecordInternal() = default;
 	explicit FCacheRecordInternal(FCacheRecordBuilderInternal&& RecordBuilder);
+	explicit FCacheRecordInternal(const FCacheKey& Key, FCbObject&& Meta, TArray<FValueWithId>&& Values);
 
 	~FCacheRecordInternal() final = default;
 
@@ -80,6 +81,13 @@ FCacheRecordInternal::FCacheRecordInternal(FCacheRecordBuilderInternal&& RecordB
 	: Key(RecordBuilder.Key)
 	, Meta(MoveTemp(RecordBuilder.Meta))
 	, Values(MoveTemp(RecordBuilder.Values))
+{
+}
+
+FCacheRecordInternal::FCacheRecordInternal(const FCacheKey& InKey, FCbObject&& InMeta, TArray<FValueWithId>&& InValues)
+	: Key(InKey)
+	, Meta(MoveTemp(InMeta))
+	, Values(MoveTemp(InValues))
 {
 }
 
@@ -194,6 +202,11 @@ FOptionalCacheRecord FCacheRecord::Load(const FCbPackage& Attachments, const FCb
 FOptionalCacheRecord FCacheRecord::Load(const FCbPackage& Package)
 {
 	return Load(Package, Package.GetObject());
+}
+
+FCacheRecord FCacheRecord::CreateByMove(const FCacheKey& Key, FCbObject&& Meta, TArray<FValueWithId>&& Values)
+{
+	return FCacheRecord(new Private::FCacheRecordInternal(Key, MoveTemp(Meta), MoveTemp(Values)));
 }
 
 FCacheRecordBuilder::FCacheRecordBuilder(const FCacheKey& Key)

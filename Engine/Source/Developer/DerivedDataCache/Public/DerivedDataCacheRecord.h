@@ -93,6 +93,9 @@ public:
 	UE_API static FOptionalCacheRecord Load(const FCbPackage& Package);
 	UE_API static FOptionalCacheRecord Load(const FCbPackage& Attachments, const FCbObject& Object);
 
+	/** Internal. Create a record from a key, optional metadata, and sorted values. Moves metadata and values. */
+	UE_INTERNAL static FCacheRecord CreateByMove(const FCacheKey& Key, FCbObject&& Meta, TArray<FValueWithId>&& Values);
+
 private:
 	friend class FOptionalCacheRecord;
 	friend FCacheRecord Private::CreateCacheRecord(Private::ICacheRecordInternal* Record);

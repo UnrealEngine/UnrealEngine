@@ -146,9 +146,21 @@ TEST_CASE_NAMED(FCbSaveTest, "System::Core::Serialization::SaveCompactBinary", "
 			if (TestEqual(FString::Printf(TEXT("SaveCompactBinary(%s)->Size"), Test), uint64(WriteAr.Num()), ExpectedData.GetSize()) &&
 				TestTrue(FString::Printf(TEXT("SaveCompactBinary(%s)->EqualBytes"), Test), ExpectedData.EqualBytes(MakeMemoryView(WriteAr))))
 			{
-				FMemoryReader ReadAr(WriteAr);
-				FCbField Field = LoadCompactBinary(ReadAr);
-				CHECK_MESSAGE(FString::Printf(TEXT("LoadCompactBinary(%s)->EqualBytes"), Test), ExpectedData.EqualBytes(Field.GetOuterBuffer().GetView()));
+				{
+					FMemoryReader ReadAr(WriteAr);
+					FCbField Field = LoadCompactBinary(ReadAr);
+					CHECK_MESSAGE(FString::Printf(TEXT("LoadCompactBinary(%s)->EqualBytes"), Test), ExpectedData.EqualBytes(Field.GetOuterBuffer().GetView()));
+				}
+				{
+					TArray<uint8, TInlineAllocator<256>> FieldBuffer;
+					FMemoryReader ReadAr(WriteAr);
+					FCbFieldView FieldView = LoadCompactBinaryView(ReadAr, [&FieldBuffer](uint64 Size)
+					{
+						FieldBuffer.SetNumUninitialized(IntCastChecked<int32>(Size));
+						return MakeMemoryView(FieldBuffer);
+					});
+					CHECK_MESSAGE(FString::Printf(TEXT("LoadCompactBinaryView(%s)->EqualBytes"), Test), ExpectedData.EqualBytes(MakeMemoryView(FieldBuffer)));
+				}
 			}
 		}
 		{

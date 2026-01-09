@@ -22,6 +22,8 @@
 class FCbValue
 {
 public:
+	constexpr FCbValue() = default;
+	FCbValue(const FCbFieldView& View);
 	FCbValue(ECbFieldType Type, const void* Value);
 
 	FCbObjectView AsObjectView() const;
@@ -64,10 +66,17 @@ public:
 	FORCEINLINE ECbFieldType GetType() const { return Type; }
 	FORCEINLINE const void* GetData() const { return Data; }
 
+	FORCEINLINE explicit operator bool() const { return Type != ECbFieldType::None; }
+
 private:
-	const void* Data;
-	ECbFieldType Type;
+	const void* Data = nullptr;
+	ECbFieldType Type = ECbFieldType::None;
 };
+
+FORCEINLINE FCbValue::FCbValue(const FCbFieldView& View)
+	: FCbValue(View.GetValue())
+{
+}
 
 FORCEINLINE FCbFieldView::FCbFieldView(const FCbValue& InValue)
 	: TypeWithFlags(InValue.GetType())
