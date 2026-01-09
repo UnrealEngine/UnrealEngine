@@ -99,6 +99,11 @@ public:
 	virtual void Serialize(FArchive& Ar) override;
 	// End of UObject interface
 
+	/**
+	 * Check data for matching Guid and Version with only deserializing the header
+	 */
+	static bool IsSameGuidAndVersion(FArchive& Ar, FGuid Guid, int32 Version);
+
 	static FNNERuntimeIREEModelDataHeaderRDG ReadHeader(FArchive& Ar);
 
 	/**

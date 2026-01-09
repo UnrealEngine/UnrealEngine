@@ -267,35 +267,36 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREECpu::CreateModelData(const 
 	FNNERuntimeIREECompilerResultCPU CompilerResult{};
 
 	bool bNeedCompileMlir = true;
-	if (PlatformFile.FileExists(*IREEModelDataFilePath))
+	if (PlatformFile.FileExists(*IREEModelDataFilePath) && FFileHelper::LoadFileToArray(ResultData, *IREEModelDataFilePath))
 	{
 		SCOPED_NAMED_EVENT_TEXT("Validate", FColor::Magenta);
 
-		FFileHelper::LoadFileToArray(ResultData, *IREEModelDataFilePath);
-		
+		if (UNNERuntimeIREEModelDataCPU::IsSameGuidAndVersion(ResultData, GUID, Version))
 		{
-			FMemoryReaderView Reader(ResultData, /*bIsPersitent =*/ true);
-			IREEModelData->Serialize(Reader);
-		}
+			{
+				FMemoryReaderView Reader(ResultData, /*bIsPersitent =*/ true);
+				IREEModelData->Serialize(Reader);
+			}
 
-		check(FileIdString.Equals(IREEModelData->FileId.ToString(EGuidFormats::Digits).ToLower()));
+			check(FileIdString.Equals(IREEModelData->FileId.ToString(EGuidFormats::Digits).ToLower()));
 
-		{
-			FMemoryReaderView Reader(IREEModelData->CompilerResult, /*bIsPersitent =*/ true);
-			FNNERuntimeIREECompilerResultCPU::StaticStruct()->SerializeBin(Reader, &CompilerResult);
-		}
+			{
+				FMemoryReaderView Reader(IREEModelData->CompilerResult, /*bIsPersitent =*/ true);
+				FNNERuntimeIREECompilerResultCPU::StaticStruct()->SerializeBin(Reader, &CompilerResult);
+			}
 
-		bNeedCompileMlir = false;
-		for (int32 i = 0; i < CompilerResult.ArchitectureInfos.Num(); i++)
-		{
-			const FNNERuntimeIREEArchitectureInfoCPU& Info = CompilerResult.ArchitectureInfos[i];
-			const FString SharedLibrarySubDirFullPath = FPaths::Combine(SharedLibraryDirFullPath, Info.RelativeDirPath);
+			bNeedCompileMlir = false;
+			for (int32 i = 0; i < CompilerResult.ArchitectureInfos.Num(); i++)
+			{
+				const FNNERuntimeIREEArchitectureInfoCPU& Info = CompilerResult.ArchitectureInfos[i];
+				const FString SharedLibrarySubDirFullPath = FPaths::Combine(SharedLibraryDirFullPath, Info.RelativeDirPath);
 
-			const FString SharedLibraryFilePath = FPaths::Combine(SharedLibrarySubDirFullPath, Info.SharedLibraryFileName);
-			const FString VmfbFilePath = FPaths::Combine(SharedLibrarySubDirFullPath, Info.VmfbFileName);
+				const FString SharedLibraryFilePath = FPaths::Combine(SharedLibrarySubDirFullPath, Info.SharedLibraryFileName);
+				const FString VmfbFilePath = FPaths::Combine(SharedLibrarySubDirFullPath, Info.VmfbFileName);
 
-			bNeedCompileMlir |= !PlatformFile.FileExists(*SharedLibraryFilePath);
-			bNeedCompileMlir |= !PlatformFile.FileExists(*VmfbFilePath);
+				bNeedCompileMlir |= !PlatformFile.FileExists(*SharedLibraryFilePath);
+				bNeedCompileMlir |= !PlatformFile.FileExists(*VmfbFilePath);
+			}
 		}
 	}
 	
@@ -693,8 +694,9 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 		SCOPED_NAMED_EVENT_TEXT("Validate", FColor::Magenta);
 
 		TUniquePtr<FArchive> FileReader(IFileManager::Get().CreateFileReader(*IREEModelDataFilePath));
-		if (FileReader)
+		if (FileReader && UNNERuntimeIREEModelDataRDG::IsSameGuidAndVersion(*FileReader, GUID, Version))
 		{
+			FileReader->Seek(0);
 			bNeedCompileMlir = false;
 
 			FNNERuntimeIREEModelDataHeaderRDG Header = UNNERuntimeIREEModelDataRDG::ReadHeader(*FileReader);
@@ -820,16 +822,12 @@ UNNERuntimeIREERdg::ECanCreateModelRDGStatus UNNERuntimeIREERdg::CanCreateModelR
 	}
 
 	FMemoryReaderView Reader(SharedData->GetView(), /*bIsPersitent =*/ true);
+	if (!UNNERuntimeIREEModelDataRDG::IsSameGuidAndVersion(Reader, GUID, Version))
+	{
+		return ECanCreateModelRDGStatus::Fail;
+	}
+	Reader.Seek(0);
 	FNNERuntimeIREEModelDataHeaderRDG Header = UNNERuntimeIREEModelDataRDG::ReadHeader(Reader);
-
-	if (Header.GUID != GUID)
-	{
-		return ECanCreateModelRDGStatus::Fail;
-	}
-	if (Header.Version != Version)
-	{
-		return ECanCreateModelRDGStatus::Fail;
-	}
 
 	const FString ShaderPlatformName = LexToString(GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel]);
 	if (Header.ShaderPlatforms.Find(ShaderPlatformName) == INDEX_NONE)
