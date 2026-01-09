@@ -78,11 +78,6 @@ public:
 		}
 	}
 
-	virtual bool IsRunningPlatform() const override
-	{
-		return false;
-	}
-
 	virtual float GetVariantPriority() const override
 	{
 		// by returning -1, we will never use this variant when targeting host platform this class implements
@@ -194,11 +189,6 @@ public:
 	}
 
 	virtual bool AllowAudioVisualData() const override
-	{
-		return false;
-	}
-
-	virtual bool IsRunningPlatform() const override
 	{
 		return false;
 	}
