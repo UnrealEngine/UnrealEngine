@@ -10,6 +10,7 @@
 #include "SAnimBlueprintParentPlayerList.h"
 #include "SSkeletonSlotNames.h"
 #include "AdvancedPreviewSceneModule.h"
+#include "IAnimationBlueprintEditor.h"
 #include "ISkeletonTree.h"
 #include "ISkeletonEditorModule.h"
 #include "SPersonaDetails.h"
@@ -188,12 +189,15 @@ FAnimCurveViewerTabSummoner::FAnimCurveViewerTabSummoner(TSharedPtr<class FAsset
 
 	ViewMenuDescription = LOCTEXT("AnimCurveTabView", "Curve Debugger");
 	ViewMenuTooltip = LOCTEXT("AnimCurveTabView_ToolTip", "Shows the animation curve debugger. This shows the state of animation curves.");
+
+	bSetCurveViewerReadOnly = InHostingApp->GetToolkitFName() == IAnimationBlueprintEditor::GetAnimationBlueprintEditorToolkitName();
 }
 
 TSharedRef<SWidget> FAnimCurveViewerTabSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
 {
 	return SNew(SAnimCurveViewer, PreviewScene.Pin().ToSharedRef(), OnObjectsSelected)
-		.EditableSkeleton(EditableSkeleton.Pin());
+		.EditableSkeleton(EditableSkeleton.Pin())
+		.bIsReadOnly(bSetCurveViewerReadOnly);
 }
 
 /////////////////////////////////////////////////////

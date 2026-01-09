@@ -138,6 +138,9 @@ private:
 	/** Get current active weight. Returns false if not currently active */
 	bool GetActiveWeight(float& OutWeight) const;
 
+	/** If the values of the curve represented by this row can be edited */
+	bool CanBeEdited() const;
+
 	/* The SAnimCurveViewer that we push the morph target weights into */
 	TWeakPtr<SAnimCurveViewer> AnimCurveViewerPtr;
 
@@ -166,7 +169,7 @@ public:
 	SLATE_BEGIN_ARGS( SAnimCurveViewer ) {}
 
 	SLATE_ARGUMENT(TSharedPtr<IEditableSkeleton>, EditableSkeleton)
-
+	SLATE_ARGUMENT(bool, bIsReadOnly)
 	SLATE_END_ARGS()
 
 	/**
@@ -313,6 +316,9 @@ private:
 	FText FilterText;
 
 	EAnimCurveViewerFilterFlags CurrentCurveFlag;
+	
+	/** Whatever this viewer is read only or allows editing of its values */
+	bool bIsReadOnlyViewer = false;
 
 	TMap<FName, float> OverrideCurves;
 

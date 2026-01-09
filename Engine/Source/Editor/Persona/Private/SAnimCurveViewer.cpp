@@ -225,6 +225,7 @@ TSharedRef< SWidget > SAnimCurveListRow::GenerateWidgetForColumn( const FName& C
 				SNew( SSpinBox<float> )
 				.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 				.Value(this, &SAnimCurveListRow::GetWeight)
+				.IsEnabled(this, &SAnimCurveListRow::CanBeEdited)
 				.MinSliderValue(this, &SAnimCurveListRow::GetMinWeight)
 				.MaxSliderValue(this, &SAnimCurveListRow::GetMaxWeight)
 				.OnValueChanged( this, &SAnimCurveListRow::OnAnimCurveWeightChanged )
@@ -468,6 +469,15 @@ bool SAnimCurveListRow::GetActiveWeight(float& OutWeight) const
 	return false;
 }
 
+bool SAnimCurveListRow::CanBeEdited() const
+{
+	if (const TSharedPtr<SAnimCurveViewer> AnimCurveViewer = AnimCurveViewerPtr.Pin())
+	{
+		return !AnimCurveViewer->bIsReadOnlyViewer;
+	}
+
+	return false;
+}
 
 FSlateFontInfo SAnimCurveListRow::GetItemFont() const
 {
@@ -516,6 +526,7 @@ void SAnimCurveViewer::Construct(const FArguments& InArgs,  const TSharedRef<IPe
 
 	PreviewScenePtr = InPreviewScene;
 	EditableSkeletonPtr = InArgs._EditableSkeleton;
+	bIsReadOnlyViewer = InArgs._bIsReadOnly;
 
 	InPreviewScene->RegisterOnPreviewMeshChanged(FOnPreviewMeshChanged::CreateSP(this, &SAnimCurveViewer::OnPreviewMeshChanged));
 	InPreviewScene->RegisterOnAnimChanged(FOnAnimChanged::CreateSP(this, &SAnimCurveViewer::OnPreviewAssetChanged));
@@ -525,6 +536,11 @@ void SAnimCurveViewer::Construct(const FArguments& InArgs,  const TSharedRef<IPe
 	BindCommands();
 
 	CurrentCurveFlag = EAnimCurveViewerFilterFlags::Active;
+	TArray<FName> HiddenColumns;
+	if (bIsReadOnlyViewer)
+	{
+		HiddenColumns.Add(CurveViewerColumns::AnimCurveEditLabel);
+	}
 
 	TSharedPtr<FFilterCategory> FilterCategory = MakeShared<FFilterCategory>(LOCTEXT("CurveFiltersLabel", "Curve Filters"), LOCTEXT("CurveFiltersToolTip", "Filter what kind fo curves can be displayed."));
 
@@ -661,6 +677,7 @@ void SAnimCurveViewer::Construct(const FArguments& InArgs,  const TSharedRef<IPe
 			.HeaderRow
 			(
 				SNew( SHeaderRow )
+				.HiddenColumnsList(HiddenColumns)
 				+ SHeaderRow::Column(CurveViewerColumns::AnimCurveNameLabel)
 				.FillWidth(1.f)
 				.DefaultLabel( LOCTEXT( "AnimCurveNameLabel", "Curve Name" ) )

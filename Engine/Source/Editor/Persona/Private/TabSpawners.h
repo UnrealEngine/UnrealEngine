@@ -157,6 +157,7 @@ private:
 	TWeakPtr<class IEditableSkeleton> EditableSkeleton;
 	TWeakPtr<class IPersonaPreviewScene> PreviewScene;
 	FOnObjectsSelected OnObjectsSelected;
+	bool bSetCurveViewerReadOnly;
 };
 
 /////////////////////////////////////////////////////

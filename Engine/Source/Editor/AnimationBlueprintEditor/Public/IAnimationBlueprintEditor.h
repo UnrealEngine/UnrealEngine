@@ -23,4 +23,7 @@ public:
 
 	/** Get the preview anim instance we are using, which can be a linked instance depending on preview settings */
 	virtual UAnimInstance* GetPreviewInstance() const = 0;
+	
+	// Name of EditorToolkit, used for testing against FAssetEditorToolkit::GetToolkitFName 
+	static FName GetAnimationBlueprintEditorToolkitName() { static FName ToolkitName("AnimationBlueprintEditor"); return ToolkitName; }
 };
