@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Set.h"
 #include "ISlateIMContainer.h"
 #include "Misc/ISlateIMChild.h"
 #include "Widgets/Views/IItemsSource.h"
@@ -70,6 +71,9 @@ public:
 	virtual void UpdateChild(FSlateIMChild Child, int32 Index, const FSlateIMSlotData& AlignmentData) override;
 	virtual TSharedPtr<SWidget> GetAsWidget() override;
 
+	FName GetRowId() const { return RowId; }
+	void SetRowId(FName InRowId) { RowId = InRowId; }
+
 	void GetChildRows(TArray<TSharedRef<FSlateIMTableRow>>& OutRows) const;
 
 	int32 CountCellWidgetsUpToIndex(int32 Index) const;
@@ -90,6 +94,7 @@ public:
 
 private:
 	// A mix of cell widgets and child rows
+	FName RowId;
 	TArray<FSlateIMChild> Children;
 	int32 ColumnCount = 0;
 	TSharedPtr<SImTableView> OwningTable;
@@ -137,9 +142,14 @@ public:
 
 	const TArray<TSharedRef<FSlateIMTableRow>>& GetTableRows() const;
 
+	bool GetSavedExpansionState(FName InRowId);
+
+	void HandleOnExpansionChanged(TSharedRef<FSlateIMTableRow> InItem, bool bInExpanded);
+
 private:
 	TArray<TSharedRef<FSlateIMTableRow>> Children;
 	TSharedPtr<SImTableView> OwningTable;
+	TSet<FName> ExpandedItems;
 };
 
 // No direct widget representation
@@ -202,6 +212,8 @@ public:
 
 private:
 	void AddColumn_Internal(const FName& ColumnId, const FStringView& ColumnToolTip, const FSlateIMSlotData& SlotData);
+
+	void HandleOnExpansionChanged(TSharedRef<FSlateIMTableRow> InItem, bool bInExpanded);
 
 	// Because the row source is now in a different object which can change, use this intermediary object 
 	// to avoid issues updating the source.

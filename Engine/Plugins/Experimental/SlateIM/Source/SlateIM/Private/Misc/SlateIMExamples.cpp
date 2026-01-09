@@ -638,6 +638,8 @@ void FSlateIMTestWidget::DrawTables()
 		
 		// Tree Example
 		{
+			SlateIM::CheckBox(TEXT("Show Canada?"), bShouldAddCanada);
+
 			SCOPED_NAMED_EVENT_TEXT("Tree Example", FColorList::Goldenrod);
 			const FTableRowStyle* TableRowStyle = &FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow");
 			SlateIM::MinWidth(500.f);
@@ -672,69 +674,72 @@ void FSlateIMTestWidget::DrawTables()
 				}
 				if (SlateIM::BeginTableRowChildren())
 				{
-					if (SlateIM::NextTableCell())
-					{
-						SlateIM::VAlign(VAlign_Center);
-						SlateIM::Text(TEXT("Canada"));
-					}
-					if (SlateIM::NextTableCell())
-					{
-						SlateIM::VAlign(VAlign_Center);
-						SlateIM::Text(TEXT("Country"));
-					}
-					if (SlateIM::BeginTableRowChildren())
+					if (bShouldAddCanada)
 					{
 						if (SlateIM::NextTableCell())
 						{
 							SlateIM::VAlign(VAlign_Center);
-							SlateIM::Text(TEXT("British Columbia"));
+							SlateIM::Text(TEXT("Canada"));
 						}
 						if (SlateIM::NextTableCell())
 						{
 							SlateIM::VAlign(VAlign_Center);
-							SlateIM::Text(TEXT("Province"));
+							SlateIM::Text(TEXT("Country"));
 						}
-						if (SlateIM::BeginTableRowChildren())
+						if (SlateIM::BeginTableRowChildren("CanadaChildren"))
 						{
 							if (SlateIM::NextTableCell())
 							{
 								SlateIM::VAlign(VAlign_Center);
-								SlateIM::Text(TEXT("Vancouver"));
+								SlateIM::Text(TEXT("British Columbia"));
 							}
 							if (SlateIM::NextTableCell())
 							{
 								SlateIM::VAlign(VAlign_Center);
-								SlateIM::Text(TEXT("City"));
+								SlateIM::Text(TEXT("Province"));
 							}
+							if (SlateIM::BeginTableRowChildren())
+							{
+								if (SlateIM::NextTableCell())
+								{
+									SlateIM::VAlign(VAlign_Center);
+									SlateIM::Text(TEXT("Vancouver"));
+								}
+								if (SlateIM::NextTableCell())
+								{
+									SlateIM::VAlign(VAlign_Center);
+									SlateIM::Text(TEXT("City"));
+								}
+							}
+							SlateIM::EndTableRowChildren();
+
+							if (SlateIM::NextTableCell())
+							{
+								SlateIM::VAlign(VAlign_Center);
+								SlateIM::Text(TEXT("Quebec"));
+							}
+							if (SlateIM::NextTableCell())
+							{
+								SlateIM::VAlign(VAlign_Center);
+								SlateIM::Text(TEXT("Province"));
+							}
+							if (SlateIM::BeginTableRowChildren())
+							{
+								if (SlateIM::NextTableCell())
+								{
+									SlateIM::VAlign(VAlign_Center);
+									SlateIM::Text(TEXT("Montreal"));
+								}
+								if (SlateIM::NextTableCell())
+								{
+									SlateIM::VAlign(VAlign_Center);
+									SlateIM::Text(TEXT("City"));
+								}
+							}
+							SlateIM::EndTableRowChildren();
 						}
 						SlateIM::EndTableRowChildren();
-				
-						if (SlateIM::NextTableCell())
-						{
-							SlateIM::VAlign(VAlign_Center);
-							SlateIM::Text(TEXT("Quebec"));
-						}
-						if (SlateIM::NextTableCell())
-						{
-							SlateIM::VAlign(VAlign_Center);
-							SlateIM::Text(TEXT("Province"));
-						}
-						if (SlateIM::BeginTableRowChildren())
-						{
-							if (SlateIM::NextTableCell())
-							{
-								SlateIM::VAlign(VAlign_Center);
-								SlateIM::Text(TEXT("Montreal"));
-							}
-							if (SlateIM::NextTableCell())
-							{
-								SlateIM::VAlign(VAlign_Center);
-								SlateIM::Text(TEXT("City"));
-							}
-						}
-						SlateIM::EndTableRowChildren();
 					}
-					SlateIM::EndTableRowChildren();
 
 					if (SlateIM::NextTableCell())
 					{
@@ -746,7 +751,7 @@ void FSlateIMTestWidget::DrawTables()
 						SlateIM::VAlign(VAlign_Center);
 						SlateIM::Text(TEXT("Country"));
 					}
-					if (SlateIM::BeginTableRowChildren())
+					if (SlateIM::BeginTableRowChildren("UnitedStatesChildren"))
 					{
 						if (SlateIM::NextTableCell())
 						{

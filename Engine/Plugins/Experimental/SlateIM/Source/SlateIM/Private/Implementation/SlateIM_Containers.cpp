@@ -589,7 +589,7 @@ namespace SlateIM
 		return Row && Row->AreTableRowContentsRequired();
 	}
 
-	bool BeginTableRowChildren()
+	bool BeginTableRowChildren(FName ParentRowId)
 	{
 		// TODO - Let caller set default expansion state
 		// TODO - Save and restore expansion state
@@ -606,7 +606,20 @@ namespace SlateIM
 			return false;
 		}
 
+		ParentRow->SetRowId(ParentRowId);
+
 		SlateIM::BeginTableRow();
+
+		if (!ParentRowId.IsNone())
+		{
+			if (TSharedPtr<SImTableView> OwningTable = ParentRow->GetOwningTable())
+			{
+				if (TSharedPtr<FSlateIMTableBody> TableBody = OwningTable->GetBody())
+				{
+					OwningTable->SetItemExpansion(ParentRow.ToSharedRef(), TableBody->GetSavedExpansionState(ParentRowId));
+				}
+			}
+		}
 
 		return ParentRow->IsExpanded();
 	}

@@ -250,10 +250,14 @@ namespace SlateIM
 
 	/**
 	 * Begin adding content as a child to the current table row. NextTableCell() must still be called after this function.
+	 * In the case of a dynamic table, providing a parent row id ensures that its expansion state is maintained correctly.
+	 * A parent row id is not required if the table is not dynamic.
+	 * 
+	 * @param Id of the parent row.
 	 * 
 	 * @return Whether the parent row is expanded or not. When false, the child content can be skipped to save cycles.
 	 */
-	SLATEIM_API bool BeginTableRowChildren();
+	SLATEIM_API bool BeginTableRowChildren(FName ParentRowId = NAME_None);
 	/**
 	 * Stop adding child content to the parent row. This must be called no matter the result of BeginTableRowChildren()
 	 */

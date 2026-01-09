@@ -214,7 +214,12 @@ void FSlateIMTableRow::SetOwningTable(const TSharedPtr<SImTableView>& InOwningTa
 
 bool FSlateIMTableRow::IsExpanded()
 {
-	return OwningTable && OwningTable->IsItemExpanded(AsShared());
+	if (OwningTable)
+	{
+		return OwningTable->IsItemExpanded(AsShared());
+	}
+
+	return false;
 }
 
 bool FSlateIMTableRow::HasChildRows() const
@@ -395,6 +400,35 @@ const TArray<TSharedRef<FSlateIMTableRow>>& FSlateIMTableBody::GetTableRows() co
 	return Children;
 }
 
+bool FSlateIMTableBody::GetSavedExpansionState(FName InRowId)
+{
+	return ExpandedItems.Contains(InRowId);
+}
+
+void FSlateIMTableBody::HandleOnExpansionChanged(TSharedRef<FSlateIMTableRow> InItem, bool bInExpanded)
+{
+	if (!OwningTable.IsValid())
+	{
+		return;
+	}
+
+	const FName RowId = InItem->GetRowId();
+
+	if (RowId.IsNone())
+	{
+		return;
+	}
+
+	if (bInExpanded)
+	{
+		ExpandedItems.Add(RowId);
+	}
+	else
+	{
+		ExpandedItems.Remove(RowId);
+	}
+}
+
 void SImTableView::PrivateRegisterAttributes(FSlateAttributeInitializer&)
 {
 }
@@ -412,7 +446,9 @@ void SImTableView::Construct(const FArguments& InArgs)
 		.TreeItemsSource(&Body->GetTableRows())  // Cannot set IItemsSource here, but still needs data.
 		.HeaderRow(SNew(SImTableHeader, Header.ToSharedRef()))
 		.OnGenerateRow(this, &SImTableView::GenerateRow)
-		.OnGetChildren(this, &SImTableView::GatherChildren));
+		.OnGetChildren(this, &SImTableView::GatherChildren)
+		.OnExpansionChanged(this, &SImTableView::HandleOnExpansionChanged)
+	);
 
 	SetRootItemsSource(MakeUnique<FRowSource>(*this));
 	RequestListRefresh();
@@ -665,6 +701,11 @@ void SImTableView::AddColumn_Internal(const FName& ColumnId, const FStringView& 
 	
 	HeaderRow->AddColumn(Args);
 	RequestRefresh();
+}
+
+void SImTableView::HandleOnExpansionChanged(TSharedRef<FSlateIMTableRow> InItem, bool bInExpanded)
+{
+	Body->HandleOnExpansionChanged(InItem, bInExpanded);
 }
 
 void SImTableHeader::Construct(const SHeaderRow::FArguments& InArgs, const TSharedRef<FSlateIMTableHeader> InHeader)
