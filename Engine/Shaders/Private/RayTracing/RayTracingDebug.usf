@@ -39,7 +39,6 @@ RaytracingAccelerationStructure FarFieldTLAS;
 
 uint VisualizationMode;
 uint PickerDomain;
-uint ShouldUsePreExposure;
 uint OpaqueOnly;
 uint TraceFarField;
 uint TintFarField;
@@ -502,11 +501,8 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(RayTracingDebugMain)
 		Result *= float4(1.0f, 0.5f, 0.5f, 1.0f);
 	}
 
-	if (ShouldUsePreExposure)
-	{
-		// Only  when the output is tonemapped
-		Result.rgb *= View.PreExposure;
-	}
+	// When the visualization mode does not require exposure, we disable it via RaytracingDebugViewModeNeedsTonemapping which makes this factor 1.0
+	Result.rgb *= View.PreExposure;
 
 	if (!IsFinite(Result.r) || !IsFinite(Result.g) || !IsFinite(Result.b))
 	{

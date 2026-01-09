@@ -370,7 +370,11 @@ bool IsAutoExposureDebugMode(const FViewInfo& View)
 	return View.Family->UseDebugViewPS() ||
 		!EngineShowFlags.Lighting ||
 		(EngineShowFlags.VisualizeBuffer && View.CurrentBufferVisualizationMode != NAME_None && !GetBufferVisualizationData().GetMaterialApplyAutoExposure(View.CurrentBufferVisualizationMode)) ||
-		EngineShowFlags.RayTracingDebug ||
+		
+		// NOTE: Debug modes that are not tonemapped (such as normals, basecolor, etc ...) should not have exposure applied
+		(EngineShowFlags.RayTracingDebug && !RaytracingDebugViewModeNeedsTonemapping(View)) ||
+		(EngineShowFlags.PathTracing && !PathTracing::NeedsTonemapping()) ||
+
 		EngineShowFlags.VisualizeDistanceFieldAO ||
 		EngineShowFlags.VisualizeVolumetricCloudConservativeDensity ||
 		EngineShowFlags.VisualizeVolumetricCloudEmptySpaceSkipping ||

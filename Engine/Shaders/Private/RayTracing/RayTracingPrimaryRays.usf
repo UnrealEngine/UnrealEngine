@@ -41,7 +41,6 @@ int ShadowsTranslucencyType;
 int ShouldDoDirectLighting;
 int ShouldDoEmissiveAndIndirectLighting;
 int UpscaleFactor;
-int ShouldUsePreExposure;
 uint PrimaryRayFlags;
 
 float TranslucencyMinRayDistance;
