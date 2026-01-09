@@ -365,3 +365,10 @@ private:
 };
 
 #undef UE_API
+
+/** FSceneStateExecutionContext is not trivially relocatable */
+template<UE::CDerivedFrom<FSceneStateExecutionContext> T>
+struct TIsTriviallyRelocatable<T>
+{
+	static inline constexpr bool Value = false;
+};
