@@ -1,8 +1,14 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OutlinerDragDropOps.h"
+
+#include "AnimNextEdGraphSchema.h"
+#include "ScopedTransaction.h"
 #include "Common/GraphEditorSchemaActions.h"
+#include "EdGraph/RigVMEdGraph.h"
+#include "Entries/AnimNextVariableEntry.h"
 #include "Variables/Outliner/VariablesOutlinerCategoryItem.h"
+#include "Variables/Outliner/VariablesOutlinerEntryItem.h"
 
 #define LOCTEXT_NAMESPACE "OutlinerDragDropOps"
 
@@ -46,6 +52,89 @@ void FFunctionDragDropOp::GetDefaultStatusSymbol(const FSlateBrush*& PrimaryBrus
 	}
 	SecondaryBrushOut = nullptr;
 	SecondaryColorOut = FSlateColor::UseForeground();
+}
+	
+FReply FVariableDragDropOp::DroppedOnPin(const FVector2f& ScreenPosition, const FVector2f& GraphPosition)
+{
+    TSharedPtr<FAnimNextSchemaAction_Variable> SourceVariableAction = GetAction();
+    if (SourceVariableAction.IsValid())
+    {
+    	UEdGraphPin* Pin = GetHoveredPin();
+    	const URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(GetHoveredGraph());
+    	if (RigVMEdGraph && Pin)
+    	{
+    		// Create External Variable from the outliner item to be able to reuse the RigVM function to check if it can be linked to the hovered pin
+    		FRigVMExternalVariable CreatedExternalVariable;
+    		if (TSharedPtr<FVariablesOutlinerEntryItem> VariablesItem = WeakItem.Pin())
+    		{
+    			if(const IAnimNextRigVMVariableInterface* Variable = Cast<IAnimNextRigVMVariableInterface>(VariablesItem->WeakEntry.Get()))
+    			{
+    				if(const UPropertyBag* PropertyBag = Variable->GetPropertyBag().GetPropertyBagStruct())
+    				{
+    					const TConstArrayView<FPropertyBagPropertyDesc> VariableDescs = PropertyBag->GetPropertyDescs();
+    					if(VariableDescs.Num() != 0)
+    					{
+    						uint8* Container = const_cast<uint8*>(Variable->GetPropertyBag().GetValue().GetMemory());
+    						for(const FPropertyBagPropertyDesc& Desc : VariableDescs)
+    						{
+    							FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Desc.CachedProperty, Container);
+    							if(!ExternalVariable.IsValid())
+    							{
+    								continue;
+    							}
+    							
+    							CreatedExternalVariable = MoveTemp(ExternalVariable);
+    							break;
+    						}
+    					}
+    				}
+    			}
+    			else if (const FProperty* Property = VariablesItem->PropertyPath.Get())
+    			{
+    				CreatedExternalVariable = FRigVMExternalVariable::Make(Property, nullptr);
+    			}
+    		}
+    		
+    		if (CreatedExternalVariable.IsValid(true))
+    		{
+    			if (const URigVMEdGraph* Graph = Cast<URigVMEdGraph>(GetHoveredGraph()))
+    			{
+    				const URigVMGraph* ModelGraph = Graph->GetModel();
+    				const URigVMPin* ModelPin = ModelGraph ? ModelGraph->FindPin(Pin->GetName()) : nullptr;
+    				if (ModelPin && ModelPin->CanBeBoundToVariable(CreatedExternalVariable))
+    				{
+    					if (URigVMController* Controller = Graph->GetController())
+    					{
+    						FScopedTransaction Transaction(LOCTEXT("LinkVariableToPin", "Link Variable to Node Pin"));
+    						Controller->OpenUndoBracket(TEXT("Link Variable to Pin"));
+    					
+    						FAnimNextSchemaAction_Variable Action = *SourceVariableAction.Get();
+    						Action.SetVariableAccessorChoice(FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get);
+    			
+    						TArray<UEdGraphPin*> DummyPins;
+    						DummyPins.Add(Pin);
+    						if (const URigVMEdGraphNode* RigVMEdNode = Cast<URigVMEdGraphNode>(Action.PerformAction(GetHoveredGraph(), DummyPins, GraphPosition)))
+    						{
+    							const URigVMNode* ModelNode = RigVMEdNode->GetModelNode();
+    							const URigVMPin* VariableNodePin = ModelNode ? ModelNode->FindPin(TEXT("Value")) : nullptr;
+    							if (VariableNodePin)
+    							{
+    								Controller->AddLink(VariableNodePin->GetPinPath(), ModelPin->GetPinPath(), true);
+    				
+    								Controller->CloseUndoBracket();
+    								return FReply::Handled();
+    							}
+    						}
+    			
+    						Controller->CancelUndoBracket();
+    					}
+    				}
+    			}
+    		}
+    	}
+    }
+    
+    return FGraphSchemaActionDragDropAction::DroppedOnPin(ScreenPosition, GraphPosition);
 }
 
 TSharedPtr<FAnimNextSchemaAction_Function> FFunctionDragDropOp::GetAction() const

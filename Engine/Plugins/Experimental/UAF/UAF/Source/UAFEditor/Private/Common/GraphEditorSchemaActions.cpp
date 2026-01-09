@@ -154,8 +154,9 @@ UEdGraphNode* FAnimNextSchemaAction_DispatchFactory::PerformAction(UEdGraph* Par
 
 FAnimNextSchemaAction_Variable::FAnimNextSchemaAction_Variable(FName InName, const UObject* InSourceObject, const FAnimNextParamType& InType, const EVariableAccessorChoice InVariableAccessorChoice)
 	: Name(InName)
-	, VariableAccessorChoice(InVariableAccessorChoice)
 {
+	SetVariableAccessorChoice(InVariableAccessorChoice, true);
+	
 	check(InSourceObject->IsA<UAnimNextSharedVariables>() || InSourceObject->IsA<UScriptStruct>());
 	SourceObjectPath = InSourceObject->GetPathName();
 
@@ -165,31 +166,7 @@ FAnimNextSchemaAction_Variable::FAnimNextSchemaAction_Variable(FName InName, con
 	}
 
 	TypeName = InType.ToRigVMTemplateArgument().GetBaseCPPType();
-
-	static const FText VariablesCategory = LOCTEXT("Variables", "Variables");
-	static const FTextFormat GetVariableFormat = LOCTEXT("GetVariableFormat", "Get {0}");
-	static const FTextFormat SetVariableFormat = LOCTEXT("SetVariableFormat", "Set {0}");
-
-	FText MenuDesc;
-	FText ToolTip;
-
-	if(InVariableAccessorChoice == EVariableAccessorChoice::Get)
-	{
-		MenuDesc = FText::Format(GetVariableFormat, FText::FromName(Name));
-		ToolTip = FText::FromString(FString::Printf(TEXT("Get the value of variable %s"), *Name.ToString()));
-	}
-	else if (InVariableAccessorChoice == EVariableAccessorChoice::Set)
-	{
-		MenuDesc = FText::Format(SetVariableFormat, FText::FromName(Name));
-		ToolTip = FText::FromString(FString::Printf(TEXT("Set the value of variable %s"), *Name.ToString()));
-	}
-	else
-	{
-		MenuDesc = FText::FromName(Name);
-	}
-
-	UpdateSearchData(MenuDesc, ToolTip, VariablesCategory, FText::GetEmpty());
-
+	
 	FEdGraphPinType PinType = UE::UAF::UncookedOnly::FUtils::GetPinTypeFromParamType(InType);
 	VariableColor = GetDefault<UEdGraphSchema_K2>()->GetPinTypeColor(PinType);
 }
@@ -202,6 +179,38 @@ const FSlateBrush* FAnimNextSchemaAction_Variable::GetIconBrush() const
 const FLinearColor& FAnimNextSchemaAction_Variable::GetIconColor() const
 {
 	return VariableColor;
+}
+
+void FAnimNextSchemaAction_Variable::SetVariableAccessorChoice(EVariableAccessorChoice InVariableAccessorChoice, bool bUpdateSearchData)
+{
+	VariableAccessorChoice = InVariableAccessorChoice;
+	
+	if (bUpdateSearchData)
+	{
+		static const FText VariablesCategory = LOCTEXT("Variables", "Variables");
+		static const FTextFormat GetVariableFormat = LOCTEXT("GetVariableFormat", "Get {0}");
+		static const FTextFormat SetVariableFormat = LOCTEXT("SetVariableFormat", "Set {0}");
+	
+		FText MenuDesc;
+		FText ToolTip;
+	
+		if(VariableAccessorChoice == EVariableAccessorChoice::Get)
+		{
+			MenuDesc = FText::Format(GetVariableFormat, FText::FromName(Name));
+			ToolTip = FText::FromString(FString::Printf(TEXT("Get the value of variable %s"), *Name.ToString()));
+		}
+		else if (VariableAccessorChoice == EVariableAccessorChoice::Set)
+		{
+			MenuDesc = FText::Format(SetVariableFormat, FText::FromName(Name));
+			ToolTip = FText::FromString(FString::Printf(TEXT("Set the value of variable %s"), *Name.ToString()));
+		}
+		else
+		{
+			MenuDesc = FText::FromName(Name);
+		}
+	
+		UpdateSearchData(MenuDesc, ToolTip, VariablesCategory, FText::GetEmpty());
+	}
 }
 
 UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2f& Location, bool bSelectNewNode)
@@ -236,6 +245,7 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 
 			if (CPPTypeObject == nullptr)
 			{
+				Controller->CancelUndoBracket();
 				return nullptr;
 			}
 		}
@@ -248,6 +258,7 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 
 		if (SourceObject == nullptr)
 		{
+			Controller->CancelUndoBracket();
 			return nullptr;
 		}
 

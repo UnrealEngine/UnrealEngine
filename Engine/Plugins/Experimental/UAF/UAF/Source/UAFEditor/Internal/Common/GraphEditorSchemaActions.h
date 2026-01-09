@@ -103,6 +103,8 @@ struct FAnimNextSchemaAction_Variable : public FAnimNextSchemaAction
 	UE_API virtual const FSlateBrush* GetIconBrush() const override;
 
 	UE_API virtual const FLinearColor& GetIconColor() const override;
+	
+	UE_API void SetVariableAccessorChoice(EVariableAccessorChoice InVariableAccessorChoice, bool bUpdateSearchData = false);
 
 private:
 	FName Name;

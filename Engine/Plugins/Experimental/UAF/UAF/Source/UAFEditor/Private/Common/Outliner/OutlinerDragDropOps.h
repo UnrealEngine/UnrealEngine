@@ -25,7 +25,8 @@ public:
 
 	// FGraphSchemaActionDragDropAction interface
 	virtual void GetDefaultStatusSymbol(const FSlateBrush*& PrimaryBrushOut, FSlateColor& IconColorOut, FSlateBrush const*& SecondaryBrushOut, FSlateColor& SecondaryColorOut) const override;
-
+	virtual FReply DroppedOnPin(const FVector2f& ScreenPosition, const FVector2f& GraphPosition) override;
+	
 	TSharedPtr<FAnimNextSchemaAction_Variable> GetAction() const;
 
 	TWeakPtr<FVariablesOutlinerEntryItem> WeakItem;
