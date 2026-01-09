@@ -187,6 +187,17 @@ FTangentSpline::FTangentSpline(const FLegacyTangentSpline& Other)
 	FUpdateSplineParams UpdateParams;
 	UpdateParams.bClosedLoop = Other.PositionCurve.bIsLooped;
 
+	// If the source curves encode an override loop offset parameter, convert it to an absolute loop position
+	// The source curve is assumed to encode an override loop offset parameter if it
+	// 1) is closed,
+	// 2) has at least 1 point,
+	// 3) specifies a positive offset that is not exactly equal to 1.
+	if (Other.PositionCurve.bIsLooped && Other.PositionCurve.Points.Num() > 0 && Other.PositionCurve.LoopKeyOffset > 0.0f && Other.PositionCurve.LoopKeyOffset != 1.f)
+	{
+		UpdateParams.bLoopPositionOverride = true;
+		UpdateParams.LoopPosition = Other.PositionCurve.Points.Last().InVal + Other.PositionCurve.LoopKeyOffset;
+	}
+
 	UpdateSpline(UpdateParams);
 }
 
@@ -245,6 +256,17 @@ FTangentSpline::FTangentSpline(const FSplineCurves& Other)
 	FUpdateSplineParams UpdateParams;
 	UpdateParams.bClosedLoop = Other.Position.bIsLooped;
 
+	// If the source curves encode an override loop offset parameter, convert it to an absolute loop position
+	// The source curve is assumed to encode an override loop offset parameter if it
+	// 1) is closed,
+	// 2) has at least 1 point,
+	// 3) specifies a positive offset that is not exactly equal to 1.
+	if (Other.Position.bIsLooped && Other.Position.Points.Num() > 0 && Other.Position.LoopKeyOffset > 0.0f && Other.Position.LoopKeyOffset != 1.f)
+	{
+		UpdateParams.bLoopPositionOverride = true;
+		UpdateParams.LoopPosition = Other.Position.Points.Last().InVal + Other.Position.LoopKeyOffset;
+	}
+	
 	UpdateSpline(UpdateParams);
 }
 
@@ -500,13 +522,11 @@ void FTangentSpline::SetClosedLoop(bool bInClosedLoop, bool bUpdateSpline)
 	if (UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName))
 	{
 		ScaleChild->SetClosedLoop(bInClosedLoop);
-		ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
 	}
 
 	if (UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName))
 	{
 		RotChild->SetClosedLoop(bInClosedLoop);
-		RotChild->SetKnotVector(GetSpline().GetKnotVector());
 	}
 
 	if (bUpdateSpline)
@@ -1095,6 +1115,38 @@ void FTangentSpline::UpdateSpline(const FUpdateSplineParams& Params)
 
 	GetSpline().SetStationaryEndpoints(Params.bStationaryEndpoints);
 	ReparamStepsPerSegment = Params.ReparamStepsPerSegment;
+	
+	// Todo: enable this when hooking up spline input keys
+	constexpr bool bPropagateLoopPosition = false;
+	if constexpr (bPropagateLoopPosition)
+	{
+		if (Params.bClosedLoop)
+		{
+			const int32 NumPoints = GetNumberOfPoints();
+			if (NumPoints > 0)
+			{
+				const float LastParam = GetParameterAtIndex(NumPoints - 1); // FSpline-style parameter
+				const float LoopKey = Params.bLoopPositionOverride
+					? Params.LoopPosition         // user-specified absolute closing key
+					: LastParam + 1.0f;           // legacy default behaviour
+
+				if (LoopKey > LastParam)
+				{
+					GetSpline().SetParameter(GetNumberOfPoints(), LoopKey);
+
+					if (UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName))
+					{
+						ScaleChild->SetParameter(GetNumberOfPoints(), LoopKey);
+					}
+
+					if (UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName))
+					{
+						RotChild->SetParameter(GetNumberOfPoints(), LoopKey);
+					}
+				}
+			}
+		}
+	}
 
 	UpdateSpline();
 }

@@ -265,15 +265,6 @@ public:
 			TangentModes.SetNum(NumTangentModes);
 
 			InstallFindWindowOverride();
-			
-			// It was once valid for a spline to have a single bezier point, but we now expect 3 for this case.
-			// It is never valid to have 1 or 2 points.
-			switch (InternalSpline.NumKeys())
-			{
-			case 1: InternalSpline.AddValue(ValueType());	// fallthrough
-			case 2: InternalSpline.AddValue(ValueType());	// fallthrough
-			default: break;
-			}
 		}
         
 		for (int32 i = 0; i < NumTangentModes; ++i)
@@ -451,72 +442,6 @@ public:
     
 		return Clone;
 	}
-
-	virtual bool IsClosedLoop() const override
-	{
-		return InternalSpline.IsClosedLoop();
-	}
-
-	virtual void SetClosedLoop(bool bInClosedLoop) override
-	{
-        // Skip if state isn't changing
-	    if (bInClosedLoop == InternalSpline.IsClosedLoop())
-	        return;
-	        
-	    if (bInClosedLoop)
-	    {
-	        const int32 NumPoints = GetNumPoints();
-	        if (NumPoints >= 2)
-	        {
-	            // Get first and last points
-	            const ValueType FirstPos = GetValue(0);
-	            const ValueType LastPos = GetValue(NumPoints - 1);
-	            
-	            // Compute tangents for the closure segment
-	            ValueType LastOutTangent, FirstInTangent;
-	            
-	            if (IsAutoTangent(NumPoints - 1) && IsAutoTangent(0))
-	            {
-	                // Auto tangents for closure
-	                ValueType ClosingTangent = (FirstPos - LastPos) * (1.0f - Tension);
-	                LastOutTangent = ClosingTangent;
-	                FirstInTangent = -ClosingTangent;
-	            }
-	            else
-	            {
-	                // Use existing tangents
-	                LastOutTangent = GetTangentOut(NumPoints - 1);
-	                FirstInTangent = GetTangentIn(0);
-	            }
-	            
-	            // Calculate control points for the closing segment
-	            ValueType P0 = LastPos;
-	            ValueType P3 = FirstPos;
-	        	ValueType P1 = TangentOps::TangentOutToP1(P0, LastOutTangent);
-	        	ValueType P2 = TangentOps::TangentInToP2(P3, FirstInTangent);
-	        	
-	            // Add the closing segment to the internal spline
-	            InternalSpline.AppendBezierSegment(P1, P2, P3, EParameterizationPolicy::Uniform);
-	        	
-	        	InternalSpline.SetClosedLoopFlag(bInClosedLoop);
-	        }
-	    }
-	    else
-	    {
-	    	// For an open spline, remove the closing segment first
-	    	// then update the internal flag
-	    	const int32 NumSegments = GetNumberOfSegments();
-	    	if (NumSegments > 0)
-	    	{
-	    		// Remove the last segment
-	    		InternalSpline.RemoveSegment(NumSegments - 1);
-	    	}
-        
-	    }
-
-		// update flag on the internal spline
-		InternalSpline.SetClosedLoopFlag(bInClosedLoop);
-    }
     
 	/**
 	 * Replaces all points in the spline with the provided points.
@@ -813,93 +738,56 @@ public:
 	 */
 	void PrependPoint(const FTangentBezierControlPoint& ControlPoint)
 	{
-		bool bWasClosed = IsClosedLoop();
-		SetClosedLoop(false);
-		ON_SCOPE_EXIT
-		{
-			if (bWasClosed)
-			{
-				SetClosedLoop(true);
-			}
-		};
-		
-    	int32 OutNewIndex;
+    	int32 NewIndex;
 
-    	// Special case: handle first two points
-    	if (InitializeFirstSegment(ControlPoint, OutNewIndex))
+		// Special case: handle first two points
+    	if (InitializeFirstSegment(ControlPoint, NewIndex))
     	{
     		return;
     	}
 		        
 		// Calculate control points for the cubic Bezier segment
 		ValueType P0 = ControlPoint.Position;
-        
-		// Handle tangent computation based on mode
-		ValueType OutTangent;
-        
-		if (ControlPoint.TangentMode == ETangentMode::User || 
-			ControlPoint.TangentMode == ETangentMode::Broken)
-		{
-			// Use the provided tangent for user-specified mode
-			OutTangent = ControlPoint.TangentOut;
-		}
-		else
-		{
-			// For auto modes, use a reasonable default that will be updated later
-			OutTangent = GetValue(0) - ControlPoint.Position;
-		}
-        
-		ValueType P1, P2;
-		P2 = TangentOps::TangentInToP2(GetValue(0), GetTangentIn(0));
-		P1 = TangentOps::TangentOutToP1(P0, OutTangent);
-		
-		// Let InternalSpline handle the prepending efficiently
+		ValueType P1 = TangentOps::TangentOutToP1(P0, ControlPoint.TangentOut);
+		ValueType P2 = TangentOps::TangentInToP2(GetValue(0), GetTangentIn(0));
+
+		// Add the segment
 		InternalSpline.PrependBezierSegment(P0, P1, P2, EParameterizationPolicy::Uniform);
         
+		// Fixup the in tangent of the new anchor point
+		SetTangentIn(0, ControlPoint.TangentIn);
+		
+		// Set tangent mode
 		TangentModes.InsertDefaulted(0);
 		SetPointTangentMode(0, ControlPoint.TangentMode);
 	}
+
     /** 
 	 * Appends a control point to the end of the spline.
 	 * @param ControlPoint Structure containing position and tangent information
-     */
+	 */
     void AppendPoint(const FTangentBezierControlPoint& ControlPoint)
     {
-		bool bWasClosed = IsClosedLoop();
-		SetClosedLoop(false);
-		ON_SCOPE_EXIT
-		{
-			if (bWasClosed)
-			{
-				SetClosedLoop(true);
-			}
-		};
-		
-    	int32 NewIndex = GetNumPoints();
+		int32 NewIndex = GetNumPoints();
 
-    	// Special case: handle first two points
+		// Special case: handle first two points
     	if (InitializeFirstSegment(ControlPoint, NewIndex))
     	{
     		return;
     	}
     	
-	    // Normal case - add segment to existing spline
-        ValueType P0 = GetValue(NewIndex - 1);
+		// Calculate control points for the cubic Bezier segment
 		ValueType P3 = ControlPoint.Position;
-    
-		// Get its outgoing tangent (may have been updated above)
-		ValueType OutTangentPrev = GetTangentOut(NewIndex - 1);
-    
-		// Calculate control points for the new segment
-		// For the incoming tangent of the new point
-		ValueType P1, P2;
-		ValueType InTangent = ControlPoint.TangentIn;
-		P2 = TangentOps::TangentInToP2(P3, InTangent);
-		P1 = TangentOps::TangentOutToP1(P0, OutTangentPrev);
+		ValueType P2 = TangentOps::TangentInToP2(P3, ControlPoint.TangentIn);
+		ValueType P1 = TangentOps::TangentOutToP1(GetValue(NewIndex - 1), GetTangentOut(NewIndex - 1));
     
 		// Add the segment
 		InternalSpline.AppendBezierSegment(P1, P2, P3, EParameterizationPolicy::Uniform);
 		
+		// Fixup the out tangent of the new anchor point
+		SetTangentOut(NewIndex, ControlPoint.TangentOut);
+
+		// Set tangent mode
 		TangentModes.InsertDefaulted(NewIndex);
 		SetPointTangentMode(NewIndex, ControlPoint.TangentMode);
     }
@@ -953,27 +841,26 @@ public:
 			TangentModes.Reset();
 			return;
 		}
-		else if (NumPoints == 2 && !IsClosedLoop())
+		else if (NumPoints == 2 && !this->IsClosedLoop())
 		{
-			ValueType PadValue = Index == 0 ? InternalSpline.GetValue(2) : InternalSpline.GetValue(1);
-		
-			// Removing the last point and tangents
-			// For CP = 0, we remove P0, P1, P2
-			// For CP = 1, we remove P1, P2, P3
-			InternalSpline.RemoveValue(Index+2);
-			InternalSpline.RemoveValue(Index+1);
-			InternalSpline.RemoveValue(Index);
-			TangentModes.RemoveAt(Index);
-			
-			// If we remove point 0:
-			// Values = < p3, p2, p2 >
-			
-			// Ff we remove point 1:
-			// Values = < p0, p1, p1 >
-
-			InternalSpline.AddValue(PadValue);
-			InternalSpline.AddValue(PadValue);
-			
+			// Figure out which point remains (0 or 1)
+			const int32 RemainingIndex = (Index == 0) ? 1 : 0;
+	
+			// Build a control point for the remaining anchor
+			FTangentBezierControlPoint RemainingCP;
+			RemainingCP.Position    = GetValue(RemainingIndex);
+			RemainingCP.TangentIn   = GetTangentIn(RemainingIndex);
+			RemainingCP.TangentOut  = GetTangentOut(RemainingIndex);
+			RemainingCP.TangentMode = TangentModes.IsValidIndex(RemainingIndex)
+										? TangentModes[RemainingIndex]
+										: ETangentMode::Auto;
+	
+			InternalSpline.Clear();
+			TangentModes.Reset();
+	
+			int32 TmpIdx = INDEX_NONE;
+			InitializeFirstSegment(RemainingCP, TmpIdx);
+	
 			return;
 		}
     
@@ -999,44 +886,16 @@ public:
 	 */
 	void ModifyPoint(int32 Index, const FTangentBezierControlPoint& ControlPoint)
 	{
-       const int32 NumPoints = GetNumPoints();
+        const int32 NumPoints = GetNumPoints();
         if (Index < 0 || Index >= NumPoints)
         {
             return;
         }
 
-        const ValueType OldPosition = GetValue(Index);
-        bool bPositionChanged = (OldPosition != ControlPoint.Position);
-		const bool bTangentModeChanged = (TangentModes[Index] != ControlPoint.TangentMode);
-
         SetPointTangentMode(Index, ControlPoint.TangentMode);
 
         // Update position
-        if (Index == 0)
-        {
-            // First point
-            UpdateBezierControlPoint(Index * 4, ControlPoint.Position);
-
-        	if (IsClosedLoop())
-        	{
-        		UpdateBezierControlPoint((NumPoints - 1) * 4 + 3, ControlPoint.Position);
-        	}
-        }
-        else if (Index == NumPoints - 1)
-        {
-            // Last point
-            UpdateBezierControlPoint(Index * 4 - 1, ControlPoint.Position);
-        	if (IsClosedLoop())
-        	{
-        		UpdateBezierControlPoint(Index * 4, ControlPoint.Position);
-        	}
-        }
-        else
-        {
-            // Middle point - affects two segments
-            UpdateBezierControlPoint((Index - 1) * 4 + 3, ControlPoint.Position);
-            UpdateBezierControlPoint(Index * 4, ControlPoint.Position);
-        }
+		InternalSpline.SetAnchorPoint(Index, ControlPoint.Position);
         
         // If not auto tangents, apply the specified tangents
         if (ControlPoint.TangentMode != ETangentMode::Auto && 
@@ -1070,33 +929,12 @@ public:
     {
     	const int32 NumPoints = GetNumPoints();
 
-    	if (NumPoints == 0 || Index < 0 || Index > GetNumPoints())
-    		return ValueType();
-    
-    	if (NumPoints == 1)
-    	{
-    		// Special case when we only have one point
-    		if (Index == 0)
-    			return InternalSpline.GetValue(0);
-    		
-    		return ValueType();
-    	}
+		if (NumPoints == 0 || Index < 0 || Index > GetNumPoints())
+		{
+			return ValueType();
+		}
 
-    	// Regular case - convert from point index to bezier control point index
-    	if (Index == 0)
-    	{
-    		// First point is P0 of first segment
-    		return InternalSpline.GetValue(0);
-    	}
-    	else
-    	{
-    		// Other points are P3 of previous segments
-    		const int32 ControlPointIndex = (Index - 1) * 4 + 3;
-    		if (ControlPointIndex < InternalSpline.NumKeys())
-    			return InternalSpline.GetValue(ControlPointIndex);
-    	}
-
-    	return ValueType();
+		return InternalSpline.GetAnchorPoint(Index);
     }
 
     /** Gets tangent at parameter in spline space */
@@ -1110,30 +948,13 @@ public:
     {
 		const int32 NumPoints = GetNumPoints();
 
-		if (NumPoints <= 1)
+		if (Index < 0 || Index >= NumPoints)
 		{
 			return ValueType();
 		}
 		
-        if (Index == 0)
-        {
-            if (IsClosedLoop())
-            {
-            	// The point at NumPoints when the spline is closed is the point that is coincident with point 0.
-                return GetTangentIn(NumPoints);
-            }
-            else
-            {
-            	// If spline is unclosed, in tangent == out tangent at first point.
-				return GetTangentOut(Index);
-            }
-        }
-		const int32 p2Idx = P2IndexForIncomingOfPoint(Index);
-		if (p2Idx < 0)
-			return ValueType();
-
 		const ValueType P3 = GetValue(Index);
-		const ValueType P2 = InternalSpline.GetValue(p2Idx);
+		const ValueType P2 = InternalSpline.GetHandleInOfAnchor(Index);
 		return TangentOps::P2ToTangentIn(P3, P2);
     }
     
@@ -1141,17 +962,12 @@ public:
 	ValueType GetTangentOut(int32 Index) const
 	{
 		const int32 NumPoints = GetNumPoints();
-		if (Index == NumPoints - 1 && !IsClosedLoop())
+		if (Index < 0 || Index >= NumPoints)
 		{
-			// If spline is unclosed, out tangent == in tangent at final point.
-			return GetTangentIn(Index);
+			return ValueType();
 		}
-		
-		const int32 p1Idx = P1IndexForOutgoingOfPoint(Index);
-		if (p1Idx < 0) return ValueType();
-
 		const ValueType P0 = GetValue(Index);
-		const ValueType P1 = InternalSpline.GetValue(p1Idx);
+		const ValueType P1 = InternalSpline.GetHandleOutOfAnchor(Index);
 
 		return TangentOps::P1ToTangentOut(P0, P1);
 	}
@@ -1163,57 +979,31 @@ public:
 		{
 			return;
 		}
-		// No incoming segment? (first point on open spline)
-		const int32 P2Index = P2IndexForIncomingOfPoint(Index);
-		if (P2Index < 0) return;
 
-		ValueType P3 = GetValue(Index);
-		ValueType Tin = NewTangent;
-		
-        ValueType P2 = TangentOps::TangentInToP2(P3, Tin);
-        UpdateBezierControlPoint(P2Index, P2);
-        
+		ValueType P3 = GetValue(Index);		
+        ValueType P2 = TangentOps::TangentInToP2(P3, NewTangent);
+
+        InternalSpline.SetHandleInOfAnchor(Index, P2);   
     }
     
     /** Sets tangent out for the specified point */
     void SetTangentOut(int32 Index, const ValueType& NewTangent)
     {
-		const int32 NumPoints = GetNumPoints();
-		if (Index < 0 || (Index >= NumPoints && !IsClosedLoop()))
+		if (Index < 0 || Index >= GetNumPoints())
 		{
 		    return;
 		}
 
-		// No outgoing segment? (last point on open spline)
-		const int32 P1Index = P1IndexForOutgoingOfPoint(Index);
-		if (P1Index < 0) return;
-
-		ValueType P0 = GetValue(Index);
-		ValueType Tout = NewTangent;
-		
-		ValueType P1 = TangentOps::TangentOutToP1(P0, Tout);
-		UpdateBezierControlPoint(P1Index, P1);
+		ValueType P0 = GetValue(Index);		
+		ValueType P1 = TangentOps::TangentOutToP1(P0, NewTangent);
       
+     	InternalSpline.SetHandleOutOfAnchor(Index, P1);
     }
 
     /** Gets the number of points in the spline */
     int32 GetNumPoints() const
     {
-    	const int32 NumKeys = InternalSpline.NumKeys();
-    
-    	switch (NumKeys)
-    	{
-    	case 0:
-    		return 0;
-    	case 1:
-    		// intentional fallthrough!
-    	case 2:
-    		ensureAlwaysMsgf(false, TEXT("Invalid number of bezier points!"));
-    	case 3:
-			return 1;
-    	default:
-			return IsClosedLoop() ? GetNumberOfSegments() : GetNumberOfSegments() + 1;
-    	}
+		return InternalSpline.GetNumAnchorPoints();
     }
 	
 
@@ -1254,7 +1044,7 @@ public:
 		{
 			// If we get here, TangentModes was in a bad state. We will correct the number of TangentModes, defaulting new points to Auto, before proceeding with the operation.
 
-			UE_LOG(LogSpline, Warning, TEXT("Index %d is an invalid index into TangentModes for %s spline with %d points."), Index, IsClosedLoop() ? TEXT("a closed") : TEXT("an open"), NumPoints);
+			UE_LOG(LogSpline, Warning, TEXT("Index %d is an invalid index into TangentModes for %s spline with %d points."), Index, this->IsClosedLoop() ? TEXT("a closed") : TEXT("an open"), NumPoints);
 
 			const int32 OldTangentModesNum = TangentModes.Num();
 			TangentModes.SetNum(NumPoints);
@@ -1274,17 +1064,19 @@ public:
 		InternalSpline.Clear();
 		TangentModes.Empty();
 	}
-	
+
+	/** Gets the parameter value for the specified anchor point index */
 	float GetParameter(int32 Index) const
 	{
-		const int32 ControlPointIndex = (Index == 0) ? 0 : ((Index - 1) * 4 + 3);
-		return InternalSpline.GetParameter(ControlPointIndex);
+		const int32 BezierControlPointIdx = (Index == 0) ? 0 : ((Index - 1) * 4 + 3);
+		return InternalSpline.GetParameter(BezierControlPointIdx);
 	}
 
+	/** Sets the parameter value for the specified anchor point index */
 	int32 SetParameter(int32 Index, float NewParameter)
     {
-		const int32 ControlPointIndex = (Index == 0) ? 0 : ((Index - 1) * 4 + 3);
-		const int32 NewIndex = (InternalSpline.SetParameter(ControlPointIndex, NewParameter) + 1) / 4;
+		const int32 BezierControlPointIdx = (Index == 0) ? 0 : ((Index - 1) * 4 + 3);
+		const int32 NewIndex = (InternalSpline.SetParameter(BezierControlPointIdx, NewParameter) + 1) / 4;
 
 		return NewIndex;
     }
@@ -1315,7 +1107,8 @@ public:
 	    {
 	        return;
 	    }
-
+		check(TangentModes.Num() == NumPoints);
+		
 		// Update tangents for each point according to its mode
 		for (int32 i = 0; i < NumPoints; ++i)
 		{
@@ -1359,8 +1152,8 @@ public:
 		const ValueType& Current = GetValue(Index);
 
 		// Calculate indices handling closed loops
-		const int32 PrevIndex = (Index > 0) ? (Index - 1) : (IsClosedLoop() ? NumPoints - 1 : Index);
-		const int32 NextIndex = (Index < NumPoints - 1) ? (Index + 1) : (IsClosedLoop() ? 0 : Index);
+		const int32 PrevIndex = (Index > 0) ? (Index - 1) : (this->IsClosedLoop() ? NumPoints - 1 : Index);
+		const int32 NextIndex = (Index < NumPoints - 1) ? (Index + 1) : (this->IsClosedLoop() ? 0 : Index);
 		const ValueType& Prev = GetValue(PrevIndex);
 		const ValueType& Next = GetValue(NextIndex);
 
@@ -1372,7 +1165,7 @@ public:
 		// If we are closed and updating the first or last point, we need to do some special work 
 		// to get virtual PrevParam or NextParam. The 'virtual' parameter is not the actual parameter 
 		// of the previous or next point, but the current parameter +- the knot delta (closing segment length).
-		if (IsClosedLoop())
+		if (this->IsClosedLoop())
 		{
 			if (Index == 0 && PrevIndex == NumPoints - 1)
 			{
@@ -1401,7 +1194,7 @@ public:
 			{
 				const bool bIsStationaryEndpoint = bStationaryEndpoint && 
 										  (Index == 0 || Index == NumPoints - 1) && 
-										  !IsClosedLoop();
+										  !this->IsClosedLoop();
         
 				if (bIsStationaryEndpoint)
 				{
@@ -1445,7 +1238,7 @@ public:
 		case ETangentMode::LegacyAuto:
 		case ETangentMode::LegacyAutoClamped:
 			{
-				if (bStationaryEndpoint && (Index == 0 || Index == NumPoints - 1) && !IsClosedLoop())
+				if (bStationaryEndpoint && (Index == 0 || Index == NumPoints - 1) && !this->IsClosedLoop())
 				{
 					// Stationary endpoints get zero tangent
 					InTangent  = ValueType(0);
@@ -1533,7 +1326,7 @@ public:
 		InternalSpline.SetKnotVector(InKnots);
 	}
 	
-	const TArray<FKnot>& GetKnotVector() const
+	TArray<FKnot> GetKnotVector() const
 	{
 		return InternalSpline.GetKnotVector();
 	}
@@ -1586,16 +1379,8 @@ public:
 	float FindNearestOnSegment(const ValueType& Point, int32 SegmentIndex, float& OutSquaredDistance) const
 		{ return InternalSpline.FindNearestOnSegment(Point, SegmentIndex, OutSquaredDistance); }
 
-protected:
-	/** Updates a Bezier control point in the internal spline */
-	void UpdateBezierControlPoint(int32 Index, const ValueType& NewValue)
-	{
-		if (Index < InternalSpline.NumKeys())
-		{
-			InternalSpline.SetValue(Index, NewValue);
-		}
-	}
 private:
+
 	void InstallFindWindowOverride()
 	{
 		InternalSpline.SetFindWindowOverride(&RescaleNormalizedHandlesForSegment);
@@ -1634,31 +1419,6 @@ private:
 			   Mode == ETangentMode::User ||
 			   Mode == ETangentMode::Broken;
 	}
-
-	/** Returns base Bezier index for the given segment */
-	static int32 SegmentBaseIndex(int32 Segment) { return 4 * Segment; }
-
-	/** Returns Bezier index for the outgoing P1 control of point i; -1 if none */
-	int32 P1IndexForOutgoingOfPoint(int32 i) const
-	{
-		const int32 N = GetNumPoints();
-		const int32 S = i;
-		if (GetNumberOfSegments() == 0) return -1;
-		if (!IsClosedLoop() && i >= N - 1) return -1; // no outgoing at last point
-		const int32 base = SegmentBaseIndex(S);
-		return base + 1; // P1
-	}
-
-	/** Returns Bezier index for the incoming P2 control of point i; -1 if none */
-	int32 P2IndexForIncomingOfPoint(int32 i) const
-	{
-		const int32 N = GetNumPoints();
-		if (GetNumberOfSegments() == 0) return -1;
-		if (!IsClosedLoop() && i == 0) return -1; // no incoming at first point
-		const int32 S = (IsClosedLoop() && i == 0) ? (GetNumberOfSegments() - 1) : (i - 1);
-		const int32 base = SegmentBaseIndex(S);
-		return base + 2; // P2
-	}
 	
 	/**
 	 * Helper method to add the first segment to the spline
@@ -1671,59 +1431,42 @@ private:
 		const int32 NumPoints = GetNumPoints();
     
     	if (NumPoints == 0)
-    	{
-    		// First point - just store it directly with both tangents, these are not used until the first segment is completed
-    		InternalSpline.AddValue(ControlPoint.Position);
-    		InternalSpline.AddValue(TangentOps::TangentOutToP1(ControlPoint.Position, ControlPoint.TangentOut));
-    		InternalSpline.AddValue(TangentOps::TangentInToP2(ControlPoint.Position, ControlPoint.TangentIn));
-    		
-    		// update tangent mode
-            if (TangentModes.IsEmpty())
-            {
-	            TangentModes.Add(ControlPoint.TangentMode);
-            }
-    		else
-    		{
-    			TangentModes[0] = ControlPoint.TangentMode;
-    		}
-    		
-    		OutPointIndex = 0;
-    		return true;
-    	}
-    	else if (NumPoints == 1)
-    	{
-    		constexpr bool bAppend = true;
-    		if (bAppend)
-    		{
-				// We have exactly one point stored - this is our second point
-				// Get the first point, then clear to start building segments
-				
-				// Calculate control points
-    			ValueType OutTangent = ControlPoint.TangentOut;
-    			ValueType InTangent = ControlPoint.TangentIn;
-    			
-				ValueType P0 = InternalSpline.GetValue(0);
-    			ValueType P1 = InternalSpline.GetValue(1);  // Already stored placeholder P1
-    			ValueType P3 = ControlPoint.Position;
-    			ValueType P2 = TangentOps::TangentInToP2(P3, ControlPoint.TangentIn);  // Second point's IN tangent
-
-				// Add the first segment
-				InternalSpline.SetControlPoints( {P0, P1, P2, P3}, EParameterizationPolicy::Uniform);
-				
-				// update tangent mode
-				TangentModes.AddDefaulted();
-				SetPointTangentMode(1, ControlPoint.TangentMode);
-				
-				OutPointIndex = 1;
-				return true;
-    		}
-    		else
-    		{
-    			// todo: prepend
-    		}
-    	}
-    	
-    	return false;
+		{
+			const ValueType A0   = ControlPoint.Position;
+			const ValueType Out0 = TangentOps::TangentOutToP1(A0, ControlPoint.TangentOut);
+			const ValueType In0  = TangentOps::TangentInToP2(A0, ControlPoint.TangentIn);
+	
+			InternalSpline.Clear();
+	
+			// Single anchor (no segments yet), but In/Out cache the tangents
+			InternalSpline.AppendAnchor(In0, A0, Out0);
+	
+			TangentModes.SetNum(1);
+			TangentModes[0] = ControlPoint.TangentMode;
+	
+			OutPointIndex = 0;
+			return true;
+		}
+		else if (NumPoints == 1)
+		{
+			// We already have anchor 0; this is the second point -> anchor 1
+	
+			const ValueType A1   = ControlPoint.Position;
+			const ValueType Out1 = TangentOps::TangentOutToP1(A1, ControlPoint.TangentOut);
+			const ValueType In1  = TangentOps::TangentInToP2(A1, ControlPoint.TangentIn);
+	
+			InternalSpline.AppendAnchor(In1, A1, Out1);
+	
+			TangentModes.Add(ControlPoint.TangentMode);
+	
+			// Rebuild parameterization if needed (Uniform or whatever policy you use)
+			InternalSpline.Reparameterize(EParameterizationPolicy::Uniform);
+	
+			OutPointIndex = 1;
+			return true;
+		}
+	
+		return false;
     }
 	void AssignInternalSpline(const FPolyBezierSpline& NewSpline)
 	{

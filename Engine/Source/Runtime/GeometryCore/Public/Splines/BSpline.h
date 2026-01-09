@@ -425,18 +425,6 @@ public:
 		return Index;
 	}
 
-	// Knot vector management
-	const TArray<FKnot>& GetKnotVector() const
-	{
-		return PairKnots;
-	}
-
-	// Get the pair-based knot vector
-	const TArray<FKnot>& GetPairKnots() const
-	{
-		return PairKnots;
-	}
-
 	void ResetKnotVector()
 	{
 		PairKnots.Reset();
@@ -458,18 +446,19 @@ public:
 		return 0;
 	}
 
-	/**
-	 * Sets a custom knot vector using explicit knot/multiplicity pairs
-	 * @param NewKnots - Array of knot values. Must be non-decreasing and have correct length (see GetExpectedNumKnots)
-	 * @return True if the knot vector was valid and set successfully
-	 */
-	bool SetCustomKnots(const TArray<FKnot>& NewKnots)
+	// Knot vector management
+	virtual TArray<FKnot> GetKnotVector() const
+	{
+		return PairKnots;
+	}
+
+	bool ValidateKnotVector(const TArray<FKnot>& InKnots) const
 	{
 		const int32 RequiredKnots = GetExpectedNumKnots();
 
 		// Validate knot multiplicities and calculate total expanded knots  
 		int32 TotalExpandedKnots = 0;
-		for (const FKnot& Knot : NewKnots)
+		for (const FKnot& Knot : InKnots)
 		{
 			if (Knot.Multiplicity == 0)
 			{
@@ -482,18 +471,33 @@ public:
 		if (TotalExpandedKnots < RequiredKnots)
 		{
 			UE_LOG(LogSpline, Warning, TEXT("Invalid knot vector size. Need %d knots, got %d."),
-				RequiredKnots, TotalExpandedKnots);
+				   RequiredKnots, TotalExpandedKnots);
 			return false;
 		}
 
 		// Verify knot values are non-decreasing (strict comparison, no epsilon)
-		for (int32 i = 1; i < NewKnots.Num(); ++i)
+		for (int32 i = 1; i < InKnots.Num(); ++i)
 		{
-			if (NewKnots[i].Value < NewKnots[i - 1].Value)
+			if (InKnots[i].Value < InKnots[i - 1].Value)
 			{
 				UE_LOG(LogSpline, Warning, TEXT("Invalid knot vector: knot values must be non-decreasing."));
 				return false;
 			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Sets a custom knot vector using explicit knot/multiplicity pairs
+	 * @param NewKnots - Array of knot values. Must be non-decreasing and have correct length (see GetExpectedNumKnots)
+	 * @return True if the knot vector was valid and set successfully
+	 */
+	virtual bool SetKnotVector(const TArray<FKnot>& NewKnots)
+	{
+		if (!ValidateKnotVector(NewKnots))
+		{
+			return false;
 		}
 
 		// Directly assign the knots - no epsilon comparison needed
@@ -502,8 +506,9 @@ public:
 		// Mark the flat knots cache as dirty
 		MarkFlatKnotsCacheDirty();
 
-		UE_LOG(LogSpline, Verbose, TEXT("Set Custom knot vector - Points: %d, Degree: %d, Total Knots: %d, Unique Knots: %d"),
-			NumKeys(), Degree, TotalExpandedKnots, NewKnots.Num());
+		UE_LOG(LogSpline, Verbose, TEXT("Set knot vector (Direct) - Points: %d, Unique Knots: %d"),
+			NumKeys(), PairKnots.Num());
+
 		PrintKnotVector();
 
 		return true;
@@ -560,7 +565,8 @@ public:
 
 	bool IsClampedEnds() const
 	{
-		return bClampEnds;
+		// Clamping only meaningful for non-closed curves
+		return bClampEnds && !bIsClosedLoop;
 	}
 
 	// Get the valid parameter range in knot space
@@ -589,6 +595,8 @@ protected:
 		}
 
 		PairKnots[KnotIdx].Value = NewValue;
+		// Mark the flat knots cache as dirty
+		MarkFlatKnotsCacheDirty();
 	}
 
 	/**
@@ -625,6 +633,9 @@ protected:
 		FKnot OldA = PairKnots[KnotIdxA];
 		PairKnots[KnotIdxA] = PairKnots[KnotIdxB];
 		PairKnots[KnotIdxB] = OldA;
+		
+		// Mark the flat knots cache as dirty
+		MarkFlatKnotsCacheDirty();
 	}
 
 	/**
@@ -1098,17 +1109,29 @@ protected:
 
 	/**
 	 * Applies clamped multiplicity to the knot vector.
-	 * This ensures that the first and last knots have Degree + 1 multiplicity
+	 * This ensures that the first and last knots have Degree + 1 multiplicity if the ends are clamped.
+	 * For unclamped splines (including closed splines), first and last knots will have a multiplicity of Degree.
 	 */
 	void ApplyClampedKnotsMultiplicity()
 	{
-		if (IsClampedEnds() && PairKnots.Num() > 0)
+		if (PairKnots.Num() == 0)
+		{
+			return;
+		}
+
+		if (IsClampedEnds())
 		{
 			// enforce degree + 1 multiplicity at the endpoints
 			PairKnots[0].Multiplicity = Degree + 1;
 			PairKnots.Last().Multiplicity = Degree + 1;
-			MarkFlatKnotsCacheDirty();
 		}
+		else
+		{
+			PairKnots[0].Multiplicity = Degree;
+			PairKnots.Last().Multiplicity = Degree;
+		}
+
+		MarkFlatKnotsCacheDirty();
 	}
 
 	/**
@@ -1136,9 +1159,11 @@ protected:
 	 */
 	void PrintKnotVector() const
 	{
-		for (int32 Index = 0; Index < PairKnots.Num(); ++Index)
+		TArray<FKnot> KnotVector = GetKnotVector();
+
+		for (int32 Index = 0; Index < KnotVector.Num(); ++Index)
 		{
-			const FKnot& Knot = PairKnots[Index];
+			const FKnot& Knot = KnotVector[Index];
 			UE_LOG(LogSpline, Verbose, TEXT("  [%d] Value: %f, Multiplicity: %u"), Index, Knot.Value, Knot.Multiplicity);
 		}
 

@@ -739,5 +739,8 @@ FORTNITE_MAIN_VERSION(UAFAssetData, 241)
 // Add an additional rotation offset to root motion modifier and deprecate the 'Opposite' rotation methods
 FORTNITE_MAIN_VERSION(RootMotionModifierRotationOffset, 242)
 
+// Update PolyBezierSpline internal storage structure to use 3 control points per segment instead of 4
+FORTNITE_MAIN_VERSION(PolyBezierSplineAnchorTripleLayout, 243)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

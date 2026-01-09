@@ -632,6 +632,32 @@ FSplineCurves FSplineCurves::FromSplineInterface(const FSpline& InProxy)
 		NewCurve.Position = TangentSpline->GetSplinePointsPosition();
 		NewCurve.Rotation = TangentSpline->GetSplinePointsRotation();
 		NewCurve.Scale = TangentSpline->GetSplinePointsScale();
+
+		// Populate LoopKeyOffset from the new spline when closed.
+		if (TangentSpline->IsClosedLoop())
+		{
+			const int32 NumPoints = NewCurve.Position.Points.Num();
+			if (NumPoints > 0)
+			{
+				const float LastInKey = NewCurve.Position.Points.Last().InVal;
+
+				// FSpline already exposes this – SplineComponent uses it in GetInputKeyValueAtSplinePoint.
+				const float ClosingParam = TangentSpline->GetParameterAtIndex(NumPoints);   // “closing” point
+				const float LoopKeyOffset = ClosingParam - LastInKey;
+
+				if (LoopKeyOffset > 0.f)
+				{
+					NewCurve.Position.bIsLooped    = true;
+					NewCurve.Position.LoopKeyOffset = LoopKeyOffset;
+
+					// Keep Rotation / Scale in sync
+					NewCurve.Rotation.bIsLooped     = true;
+					NewCurve.Rotation.LoopKeyOffset = LoopKeyOffset;
+					NewCurve.Scale.bIsLooped        = true;
+					NewCurve.Scale.LoopKeyOffset    = LoopKeyOffset;
+				}
+			}
+		}
 	}
 
 	NewCurve.UpdateSpline(NewCurve.Position.bIsLooped, false);
