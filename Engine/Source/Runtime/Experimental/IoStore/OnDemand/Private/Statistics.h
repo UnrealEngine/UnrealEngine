@@ -158,6 +158,7 @@ public:
 		double CacheHitRatio,
 		uint64 DurationCycles) IAS_STATISTICS_IMPL()
 	static void ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) IAS_STATISTICS_IMPL()
+	static void LogAnalytics() IAS_STATISTICS_IMPL()
 };
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -13,6 +13,7 @@
 #include "IO/IoStatus.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IO/OnDemandError.h"
+#include "Misc/App.h"
 #include "Misc/Timespan.h"
 #include "OnDemandInstallCache.h"
 #include "OnDemandIoStore.h"
@@ -1858,6 +1859,11 @@ void FOnDemandContentInstaller::Shutdown()
 		NextRequest->TryCancel();
 		ExecuteRequest(*NextRequest);
 		check(RunningRequests.IsEmpty());
+	}
+
+	if (FApp::IsUnattended())
+	{
+		FOnDemandContentInstallerStats::LogAnalytics();
 	}
 }
 
