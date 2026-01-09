@@ -1149,7 +1149,14 @@ void RegisterSharedObject(UObject* Object)
 
 void RegisterRemoteObjectId(FRemoteObjectId Id, FRemoteServerId ResidentServerId)
 {
-	UE::RemoteObject::Private::RegisterRemoteObjectId(Id, ResidentServerId);
+	using namespace UE::RemoteObject::Private;
+
+	if (!FindRemoteObjectStub(Id))
+	{
+		// The reson why we don't simply always call FindOrAddRemoteObjectStub is that FindOrAddRemoteObjectStub always updates 
+		// the ResidentServerId (even if the stub already exists) and we only want to update the ResidentServerId when the stub is created
+		FindOrAddRemoteObjectStub(Id, ResidentServerId);
+	}
 }
 
 void GetAllBorrowedObjects(TArray<FRemoteObjectId>& OutBorrowedObjectIds)
@@ -1420,7 +1427,7 @@ void FRemoteObjectReference::NetDequantize(FRemoteObjectId InObjectId, FRemoteSe
 	ObjectId = InObjectId;
 	ServerId = InServerId;
 
-	UE::RemoteObject::Private::RegisterRemoteObjectId(ObjectId, ServerId);
+	UE::RemoteObject::Transfer::RegisterRemoteObjectId(ObjectId, ServerId);
 
 	if (InPath.Num())
 	{
@@ -1446,7 +1453,7 @@ bool FRemoteObjectReference::Serialize(FArchive& Ar)
 
 	if (Ar.IsLoading())
 	{
-		UE::RemoteObject::Private::RegisterRemoteObjectId(ObjectId, ServerId);
+		UE::RemoteObject::Transfer::RegisterRemoteObjectId(ObjectId, ServerId);
 	}
 
 	return true;

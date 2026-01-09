@@ -1367,7 +1367,8 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 			{
 				if (UObject* Object = OutObjects[ObjectIndex])
 				{
-					UE::RemoteObject::Private::RegisterRemoteObjectId(FRemoteObjectId(Object), LocalServerId);
+					// Call FindOrAddRemoteObjectStub instead of RegisterRemoteObjectId to always update the resident server id
+					UE::RemoteObject::Private::FindOrAddRemoteObjectStub(FRemoteObjectId(Object), LocalServerId);
 				}
 			}
 

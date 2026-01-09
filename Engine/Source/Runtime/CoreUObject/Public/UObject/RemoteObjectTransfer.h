@@ -240,9 +240,9 @@ namespace UE::RemoteObject::Transfer
 	/**
 	* Registers object ID as known to be owned by another server, without migrating it
 	* @param ObjectId Remote object id
-	* @param OwnerServerId Id of a remote server that currently owns the object
+	* @param ResidentServerId (optional) Id of a remote server where the object currently resides. Note that the resident server id will only be updated for objects that have not yet been registered on this server.
 	*/
-	COREUOBJECT_API void RegisterRemoteObjectId(FRemoteObjectId Id, FRemoteServerId ResidentServerId);
+	COREUOBJECT_API void RegisterRemoteObjectId(FRemoteObjectId Id, FRemoteServerId ResidentServerId = FRemoteServerId());
 
 	/**
 	* Returns the list of all object IDs currently borrowed from another server.

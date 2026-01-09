@@ -55,9 +55,12 @@ namespace UE::RemoteObject::Private
 	bool IsBorrowed(const UObject* Object);
 
 	/**
-	* Registers a stub for a remote object that is known to be resident on a specific server
+	* Finds or adds a stub for a remote object that is known to be resident on a specific server and updates its ResidentServerId
+	* @param ObjectId Remote object id to find or create a stub for
+	* @param ResidentServerId (optional) New resident server id to set for the new or existing stub (can be invalid in which case the resident server id will be set to local for a new stub or will not be updated for an existing stub)
+	* @return Stub for the specified remote object id
 	*/
-	void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId ResidentServerId);
+	UE::RemoteObject::Handle::FRemoteObjectStub* FindOrAddRemoteObjectStub(FRemoteObjectId ObjectId, FRemoteServerId ResidentServerId = FRemoteServerId());
 
 	/**
 	* Registers object for sharing, marking it as owned by the current server

@@ -312,9 +312,10 @@ void ShutdownRemoteObjects()
 	ObjectMaps = nullptr;
 }
 
-void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId ResidentServerId)
+UE::RemoteObject::Handle::FRemoteObjectStub* FindOrAddRemoteObjectStub(FRemoteObjectId ObjectId, FRemoteServerId ResidentServerId)
 {
-	ObjectMaps->FindOrAddStub(ObjectId, ResidentServerId);
+	checkf(ObjectMaps, TEXT("FindOrAddRemoteObjectStub(%s, %s): Remote object system is not initialized"), *ObjectId.ToString(), *ResidentServerId.ToString());
+	return ObjectMaps->FindOrAddStub(ObjectId, ResidentServerId);
 }
 
 void RegisterSharedObject(UObject* Object)
