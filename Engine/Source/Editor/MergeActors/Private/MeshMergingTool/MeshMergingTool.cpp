@@ -181,7 +181,7 @@ bool FMeshMergingTool::RunMerge(const FString& PackageName, const TArray<TShared
 					ObjectTools::ConsolidateObjects(AssetToSync, { OldDataAssetArray }, bShowDeleteConfirmation);
 				}
 
-				AssetToSync->Rename(*AssetName, AssetPackage, REN_DontCreateRedirectors);
+				AssetToSync->Rename(*AssetName, AssetPackage, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 				AssetToSync->SetFlags(RF_Public | RF_Standalone);
 			}
 

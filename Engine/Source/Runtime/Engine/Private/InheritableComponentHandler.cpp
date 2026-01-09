@@ -555,11 +555,11 @@ void UInheritableComponentHandler::FixComponentTemplateName(UActorComponent* Com
 	// PostLoad() validation and see that it still doesn't match its original template name.
 	if (UObject* ExistingObject = (UObject*)FindObjectWithOuter(ComponentTemplate->GetOuter(), nullptr, NewName))
 	{
-		ExistingObject->Rename(nullptr, nullptr, REN_DontCreateRedirectors);
+		ExistingObject->Rename(nullptr, nullptr, REN_AllowPackageLinkerMismatch | REN_DontCreateRedirectors);
 	}
 
 	// Now that we're sure there are no collisions with other records, we can safely rename this one to its new name.
-	ComponentTemplate->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors);
+	ComponentTemplate->Rename(*NewName.ToString(), nullptr, REN_AllowPackageLinkerMismatch | REN_DontCreateRedirectors);
 }
 
 // FComponentOverrideRecord

@@ -488,13 +488,13 @@ namespace UE::AssetCache::Private
 				if (NewOuter != SubObject->GetOuter())
 				{
 					const TCHAR* NewName = nullptr;
-					SubObject->Rename(NewName, NewOuter, REN_NonTransactional | REN_DontCreateRedirectors);
+					SubObject->Rename(NewName, NewOuter, REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 				}
 
 				UObject* NoNewOuter = nullptr;
 				if (SubObjectName != SubObject->GetName() && SubObject->Rename(*SubObjectName, NoNewOuter, REN_Test))
 				{
-					SubObject->Rename(*SubObjectName, NoNewOuter, REN_NonTransactional | REN_DontCreateRedirectors);
+					SubObject->Rename(*SubObjectName, NoNewOuter, REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 				}
 			}
 		}
@@ -752,7 +752,7 @@ void UUsdAssetCache2::CacheAsset(const FString& Hash, UObject* Asset, const UObj
 	{
 		UObject* NewOuter = this;
 		const FName NewName = MakeUniqueObjectName(NewOuter, Asset->GetClass(), Asset->GetFName());
-		Asset->Rename(*NewName.ToString(), NewOuter, REN_DontCreateRedirectors | REN_NonTransactional);
+		Asset->Rename(*NewName.ToString(), NewOuter, REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 	}
 
 	FCachedAssetInfo NewInfo;
@@ -1590,7 +1590,7 @@ bool UUsdAssetCache2::TryUnloadAsset(FCachedAssetInfo& InOutInfo)
 
 			const TCHAR* NewName = nullptr;
 			UObject* NewOuter = GetTransientPackage();
-			Asset->Rename(NewName, NewOuter, REN_DontCreateRedirectors | REN_NonTransactional);
+			Asset->Rename(NewName, NewOuter, REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 		}
 
 		return InOutInfo.BulkData.UnloadBulkData();

@@ -236,7 +236,7 @@ bool URCSetAssetByPathActionNew::SetInternalAsset(UObject* InSetterObject)
 			SpawnParams.Name = OldActorName;
 
 			const FName OldActorReplacedNamed = MakeUniqueObjectName(OldActor->GetOuter(), OldActor->GetClass(), *FString::Printf(TEXT("%s_REPLACED"), *OldActor->GetFName().ToString()));
-			OldActor->Rename(*OldActorReplacedNamed.ToString(), OldActor->GetOuter(), REN_DoNotDirty | REN_DontCreateRedirectors);
+			OldActor->Rename(*OldActorReplacedNamed.ToString(), OldActor->GetOuter(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 			if (AActor* NewActor = World->SpawnActor(Cast<UBlueprint>(InSetterObject)->GeneratedClass, &OldLocation, &OldRotation, SpawnParams))
 			{
@@ -247,7 +247,7 @@ bool URCSetAssetByPathActionNew::SetInternalAsset(UObject* InSetterObject)
 			}
 
 			UE_LOG(LogRemoteControl, Error, TEXT("Path Behavior unable to delete old Actor %s"), *OldActor->GetName());
-			OldActor->UObject::Rename(*OldActorName.ToString(), OldActor->GetOuter(), REN_DoNotDirty | REN_DontCreateRedirectors);
+			OldActor->UObject::Rename(*OldActorName.ToString(), OldActor->GetOuter(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 			OldActor->RegisterAllComponents();
 
 			return false;

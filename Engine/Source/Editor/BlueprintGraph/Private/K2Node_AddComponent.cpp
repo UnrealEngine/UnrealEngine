@@ -89,7 +89,7 @@ void UK2Node_AddComponent::Serialize(FArchive& Ar)
 					GetBlueprint()->OldToNewComponentTemplateNames.Add(Template->GetFName()) = NewTemplateName;
 
 					// Rename the component template to conform to the new name.
-					Template->Rename(*NewTemplateName.ToString(), Template->GetOuter(), REN_DontCreateRedirectors);
+					Template->Rename(*NewTemplateName.ToString(), Template->GetOuter(), REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 					// Update the template name pin's default value to match the template name.
 					GetTemplateNamePinChecked()->DefaultValue = Template->GetName();

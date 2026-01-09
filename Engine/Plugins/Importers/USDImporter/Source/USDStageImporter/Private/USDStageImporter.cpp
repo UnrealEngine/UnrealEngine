@@ -691,7 +691,7 @@ namespace UE::USDStageImporter::Private
 			// rename our asset to its target package too
 			else
 			{
-				ensure(Asset->Rename(*TargetAssetName, Package, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty));
+				ensure(Asset->Rename(*TargetAssetName, Package, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty | REN_AllowPackageLinkerMismatch));
 				MovedAsset = Asset;
 			}
 
@@ -709,7 +709,7 @@ namespace UE::USDStageImporter::Private
 		else
 		{
 			// We can't dirty the package here. Read the comment around MarkPackageDirty, below
-			ensure(Asset->Rename(*TargetAssetName, Package, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty));
+			ensure(Asset->Rename(*TargetAssetName, Package, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty | REN_AllowPackageLinkerMismatch));
 			MovedAsset = Asset;
 		}
 

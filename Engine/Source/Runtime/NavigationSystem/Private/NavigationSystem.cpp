@@ -4639,14 +4639,14 @@ ANavigationData* UNavigationSystemV1::CreateNavigationDataInstanceInLevel(const 
 				}
 
 				// Reset the existing object's name
-				ExistingObject->Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_ForceGlobalUnique | REN_DoNotDirty | REN_NonTransactional);
+				ExistingObject->Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_ForceGlobalUnique | REN_DoNotDirty | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 				// see if there's another one, it does happen when undo/redoing 
 				// nav instance deletion in the editor
 				ExistingObject = StaticFindObject(/*Class=*/ nullptr, Instance->GetOuter(), *StrName, EFindObjectFlags::ExactClass);
 			}
 
 			// Set descriptive name
-			Instance->Rename(*StrName, nullptr, REN_DoNotDirty);
+			Instance->Rename(*StrName, nullptr, REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 #if WITH_EDITOR
 			if (World->WorldType == EWorldType::Editor)
 			{

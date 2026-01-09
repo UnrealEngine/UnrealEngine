@@ -1304,7 +1304,7 @@ void UAnimNextRigVMAssetEditorData::RemoveProgrammaticGraphs(TArrayView<URigVMGr
 	for(URigVMGraph* Graph : InGraphs)
 	{
 		VMClient->RemoveController(Graph);
-		Graph->Rename(nullptr, GetTransientPackage(), REN_ForceNoResetLoaders | REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+		Graph->Rename(nullptr, GetTransientPackage(), REN_AllowPackageLinkerMismatch | REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 	}
 }
 
@@ -1317,7 +1317,7 @@ void UAnimNextRigVMAssetEditorData::RemoveTransientGraphs(TArrayView<URigVMGraph
 		if(Graph->HasAnyFlags(RF_Transient))
 		{
 			VMClient->RemoveController(Graph);
-			Graph->Rename(nullptr, GetTransientPackage(), REN_ForceNoResetLoaders | REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+			Graph->Rename(nullptr, GetTransientPackage(), REN_AllowPackageLinkerMismatch | REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 		}
 	}
 }
@@ -2212,7 +2212,7 @@ bool UAnimNextRigVMAssetEditorData::RemoveEdGraphForCollapseNode(URigVMCollapseN
 						}
 
 						FunctionEdGraphs.Remove(RigFunctionGraph);
-						RigFunctionGraph->Rename(nullptr, GetTransientPackage(), REN_ForceNoResetLoaders | REN_DontCreateRedirectors);
+						RigFunctionGraph->Rename(nullptr, GetTransientPackage(), REN_AllowPackageLinkerMismatch | REN_DontCreateRedirectors);
 						RigFunctionGraph->MarkAsGarbage();
 						return bNotify;
 					}
@@ -2241,7 +2241,7 @@ bool UAnimNextRigVMAssetEditorData::RemoveEdGraphForCollapseNode(URigVMCollapseN
 						}
 
 						RigGraph->SubGraphs.Remove(SubRigGraph);
-						SubRigGraph->Rename(nullptr, GetTransientPackage(), REN_ForceNoResetLoaders | REN_DontCreateRedirectors);
+						SubRigGraph->Rename(nullptr, GetTransientPackage(), REN_AllowPackageLinkerMismatch | REN_DontCreateRedirectors);
 						SubRigGraph->MarkAsGarbage();
 						return bNotify;
 					}

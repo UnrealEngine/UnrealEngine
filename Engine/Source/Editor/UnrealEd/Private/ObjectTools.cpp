@@ -1927,7 +1927,7 @@ namespace ObjectTools
 
 				if ( Redirector->Rename(*ObjName.ToString(), NULL, REN_Test) )
 				{
-					Redirector->Rename(*ObjName.ToString(), NULL, REN_DontCreateRedirectors | REN_NonTransactional);
+					Redirector->Rename(*ObjName.ToString(), NULL, REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 					FAssetRegistryModule::AssetCreated(Redirector);
 				}
 				else

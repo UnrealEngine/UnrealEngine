@@ -129,7 +129,7 @@ static bool SafeRenameEditorOnlyData(UMaterialInterface* MaterialInterface, cons
 			return false;
 		}
 		FName UniqueDummyName = MakeUniqueObjectName(GetTransientPackage(), UMaterialInterfaceEditorOnlyData::StaticClass());
-		EditorOnlyWithIncorrectName->Rename(*UniqueDummyName.ToString(), GetTransientPackage(), REN_NonTransactional | REN_DontCreateRedirectors);
+		EditorOnlyWithIncorrectName->Rename(*UniqueDummyName.ToString(), GetTransientPackage(), REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		EditorOnlyWithIncorrectName->MarkAsGarbage();
 	}
 

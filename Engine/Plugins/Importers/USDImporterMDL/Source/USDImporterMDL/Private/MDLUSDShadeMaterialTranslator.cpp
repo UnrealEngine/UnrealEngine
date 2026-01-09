@@ -198,7 +198,7 @@ void FMdlUsdShadeMaterialTranslator::CreateAssets()
 
 				// Rename the UMaterialInterface into the target UPackage the asset cache created for us.
 				// SanitizedName will already match it.
-				const bool bRenamed = ReferenceMaterial->Rename(*SanitizedName.ToString(), Outer, REN_NonTransactional | REN_DontCreateRedirectors);
+				const bool bRenamed = ReferenceMaterial->Rename(*SanitizedName.ToString(), Outer, REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 				ensure(bRenamed);
 
 				// Let's not trust the flags the MDLImporter used and just use our own instead
@@ -305,7 +305,7 @@ void FMdlUsdShadeMaterialTranslator::CreateAssets()
 					{
 						// Rename the asset into the target UPackage the asset cache created for us.
 						// SanitizedName will already match it.
-						const bool bRenamed = Texture->Rename(*SanitizedName.ToString(), Outer, REN_NonTransactional | REN_DontCreateRedirectors);
+						const bool bRenamed = Texture->Rename(*SanitizedName.ToString(), Outer, REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 						ensure(bRenamed);
 
 						// Let's not trust the flags the MDLImporter used and just use our own instead

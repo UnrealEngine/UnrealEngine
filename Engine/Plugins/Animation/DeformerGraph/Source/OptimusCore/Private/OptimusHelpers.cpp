@@ -111,7 +111,7 @@ const void Optimus::ConvertFTransformToFMatrix3x4(const FTransform& InTransform,
 
 bool Optimus::RenameObject(UObject* InObjectToRename, const TCHAR* InNewName, UObject* InNewOuter)
 {
-	return InObjectToRename->Rename(InNewName, InNewOuter, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+	return InObjectToRename->Rename(InNewName, InNewOuter, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 }
 
 void Optimus::RemoveObject(UObject* InObjectToRemove)

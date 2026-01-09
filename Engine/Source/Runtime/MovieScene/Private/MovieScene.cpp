@@ -327,7 +327,7 @@ void UMovieScene::AddSpawnable(const FMovieSceneSpawnable& InNewSpawnable, const
 		if (!Track->IsIn(this))
 		{
 			FName NewName = MakeUniqueObjectName(this, Track->GetClass(), *Track->GetName());
-			Track->Rename(*NewName.ToString(), this, REN_DontCreateRedirectors);
+			Track->Rename(*NewName.ToString(), this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}
 	}
 	int32 NewBindingIndex = InsertSorted(ObjectBindings, MoveTemp(NewBinding));
@@ -432,7 +432,7 @@ void UMovieScene::AddPossessable(const FMovieScenePossessable& InNewPossessable,
 		if (!Track->IsIn(this))
 		{
 			FName NewName = MakeUniqueObjectName(this, Track->GetClass(), *Track->GetName());
-			Track->Rename(*NewName.ToString(), this, REN_DontCreateRedirectors);
+			Track->Rename(*NewName.ToString(), this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}
 	}
 	int32 NewBindingIndex = InsertSorted(ObjectBindings, MoveTemp(NewBinding));
@@ -1210,7 +1210,7 @@ bool UMovieScene::AddGivenTrack(UMovieSceneTrack* InTrack, const FGuid& ObjectGu
 	Modify();
 	if (FMovieSceneBinding* Binding = FindBinding(ObjectGuid))
 	{
-		InTrack->Rename(nullptr, this, REN_DontCreateRedirectors);
+		InTrack->Rename(nullptr, this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		Binding->AddTrack(*InTrack, this);
 		return true;
 	}
@@ -1329,7 +1329,7 @@ bool UMovieScene::AddGivenTrack(UMovieSceneTrack* InTrack)
 	{
 		Modify();
 		Tracks.Add(InTrack);
-		InTrack->Rename(nullptr, this, REN_DontCreateRedirectors);
+		InTrack->Rename(nullptr, this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 		InTrack->OnAddedToMovieScene(this);
 		EventHandlers.Trigger(&UE::MovieScene::ISequenceDataEventHandler::OnTrackAdded, InTrack);
@@ -1402,7 +1402,7 @@ void UMovieScene::SetCameraCutTrack(UMovieSceneTrack* InTrack)
 	}
 
 	Modify();
-	InTrack->Rename(nullptr, this, REN_DontCreateRedirectors);
+	InTrack->Rename(nullptr, this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 	UMovieSceneTrack* OldCameraCutTrack = CameraCutTrack;
 	CameraCutTrack = InTrack;
 
@@ -1708,7 +1708,7 @@ void UMovieScene::ReplaceBinding(const FGuid& BindingToReplaceGuid, const FMovie
 			if (!Track->IsIn(this))
 			{
 				FName NewName = MakeUniqueObjectName(this, Track->GetClass(), *Track->GetName());
-				Track->Rename(*NewName.ToString(), this, REN_DontCreateRedirectors);
+				Track->Rename(*NewName.ToString(), this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 			}
 		}
 

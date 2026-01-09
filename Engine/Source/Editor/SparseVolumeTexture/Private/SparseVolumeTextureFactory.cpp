@@ -759,7 +759,7 @@ UObject* USparseVolumeTextureFactory::ImportInternal(UClass* InClass, UObject* I
 				UPackage* ExistingPackage = FindPackage(InParent->GetOuter(), *NewPackageName);
 				if (!ExistingPackage)
 				{
-					InParent->Rename(*NewPackageName, nullptr, REN_DontCreateRedirectors);
+					InParent->Rename(*NewPackageName, nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 					NewObjectName = *NewFileName;
 				}
 			}

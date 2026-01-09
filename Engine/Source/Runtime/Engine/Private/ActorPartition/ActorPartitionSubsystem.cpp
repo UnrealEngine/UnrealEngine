@@ -281,7 +281,7 @@ public:
 				ExistingActor->Modify();
 				// Don't go through AActor::Rename here because we aren't changing outers (the actor's level). We just want to rename that actor 
 				// out of the way so we can spawn the new one in the exact same package, keeping the package name intact.
-				ExistingActor->UObject::Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
+				ExistingActor->UObject::Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 				
 				// Reuse ActorGuid so that ActorDesc can be updated on save
 				SpawnParams.OverrideActorGuid = ExistingActor->GetActorGuid();

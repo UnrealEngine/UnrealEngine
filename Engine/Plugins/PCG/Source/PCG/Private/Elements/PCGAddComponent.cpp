@@ -173,7 +173,7 @@ void UPCGAddComponentSettings::RefreshTemplateComponent()
 				Options.bNotifyObjectReplacement = true;
 				UEngine::CopyPropertiesForUnrelatedObjects(TemplateComponent, NewTemplateComponent, Options);
 
-				TemplateComponent->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_ForceNoResetLoaders);
+				TemplateComponent->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 				TMap<UObject*, UObject*> OldToNew;
 				OldToNew.Emplace(TemplateComponent, NewTemplateComponent);
@@ -188,7 +188,7 @@ void UPCGAddComponentSettings::RefreshTemplateComponent()
 			TemplateComponent->Modify();
 
 			// Outer to this object
-			TemplateComponent->Rename(nullptr, this, REN_DoNotDirty | REN_DontCreateRedirectors | REN_ForceNoResetLoaders);
+			TemplateComponent->Rename(nullptr, this, REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}
 	}
 	else

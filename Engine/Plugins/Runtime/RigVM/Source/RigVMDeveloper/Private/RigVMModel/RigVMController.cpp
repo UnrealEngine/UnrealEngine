@@ -22075,7 +22075,9 @@ void URigVMController::RewireLinks(URigVMPin* InOldPin, URigVMPin* InNewPin, boo
 
 bool URigVMController::RenameObject(UObject* InObjectToRename, const TCHAR* InNewName, UObject* InNewOuter, ERenameFlags InFlags) const
 {
-	const bool bSuccess = InObjectToRename->Rename(InNewName, InNewOuter, InFlags | REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+	// Renames are commonly done to temporarily move objects to a new outer and then move back (often during loading). 
+	// The extra flags are used to support that flow avoiding the creation of redirectors, marking objects for save or affecting the linker state.
+	const bool bSuccess = InObjectToRename->Rename(InNewName, InNewOuter, InFlags | REN_AllowPackageLinkerMismatch | REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 	if(bSuccess)
 	{
 		if(const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InObjectToRename))

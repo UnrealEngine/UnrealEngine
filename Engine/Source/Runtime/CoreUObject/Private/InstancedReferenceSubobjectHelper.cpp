@@ -341,7 +341,7 @@ void FFindInstancedReferenceSubobjectHelper::Duplicate(
 								RealNewSubobject->Rename(
 									*(RealNewSubobject->GetName()),
 									NewObject,
-									REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+									REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 							}
 						}
 					}

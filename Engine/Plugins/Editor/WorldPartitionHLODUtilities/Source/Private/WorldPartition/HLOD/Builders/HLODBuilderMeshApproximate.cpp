@@ -137,7 +137,7 @@ TArray<UActorComponent*> UHLODBuilderMeshApproximate::Build(const FHLODBuildCont
 				UPackage* TempPackage = NewAsset->GetPackage();
 
 				// Rename the asset to its final destination
-				NewAsset->Rename(*AssetName, InHLODBuildContext.AssetsOuter, REN_DontCreateRedirectors | REN_NonTransactional);
+				NewAsset->Rename(*AssetName, InHLODBuildContext.AssetsOuter, REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 				NewAsset->ClearFlags(RF_Public | RF_Standalone);
 				NewAsset->SetFlags(InHLODBuildContext.AssetsObjectFlags);
 

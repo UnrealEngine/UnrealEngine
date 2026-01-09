@@ -500,9 +500,9 @@ void UChildActorComponent::ApplyComponentInstanceData(FChildActorComponentInstan
 		   ChildActor->GetFName() != ChildActorName)
 		{
 			const FString ChildActorNameString = ChildActorName.ToString();
-			if (ChildActor->Rename(*ChildActorNameString, nullptr, REN_Test))
+			if (ChildActor->Rename(*ChildActorNameString, nullptr, REN_Test | REN_AllowPackageLinkerMismatch))
 			{
-				ChildActor->Rename(*ChildActorNameString, nullptr, REN_DoNotDirty);
+				ChildActor->Rename(*ChildActorNameString, nullptr, REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 #if WITH_EDITOR
 				ChildActor->ClearActorLabel();
 #endif
@@ -584,7 +584,7 @@ void UChildActorComponent::SetChildActorClass(TSubclassOf<AActor> Class, AActor*
 					ExistingChildActorTemplate->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
 				}
 
-				ChildActorTemplate->Rename(*TemplateName, this, REN_DoNotDirty | REN_DontCreateRedirectors);
+				ChildActorTemplate->Rename(*TemplateName, this, REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 			}
 		}
 		else if (ChildActorTemplate)
@@ -719,7 +719,7 @@ void UChildActorComponent::OnChildActorDestroyed(AActor* Actor)
 			if (!IsGarbageCollecting())
 			{
 				const FString ObjectBaseName = FString::Printf(TEXT("DESTROYED_%s_CHILDACTOR"), *ChildClass->GetName());
-				Actor->Rename(*MakeUniqueObjectName(Actor->GetOuter(), ChildClass, *ObjectBaseName).ToString(), nullptr, REN_DoNotDirty);
+				Actor->Rename(*MakeUniqueObjectName(Actor->GetOuter(), ChildClass, *ObjectBaseName).ToString(), nullptr, REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 			}
 			else
 			{

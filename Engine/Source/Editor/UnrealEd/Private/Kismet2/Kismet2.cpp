@@ -1884,7 +1884,7 @@ void CreateChildActorComponentsForActors(const FBlueprintAssemblyProps& Assembly
 	// unless we rename these temporary components out of the way
 	for (UActorComponent* CAC : ChildActorComponents)
 	{
-		CAC->Rename(nullptr, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors);
+		CAC->Rename(nullptr, nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 	}
 }
 
@@ -2533,7 +2533,7 @@ void FKismetEditorUtilities::UpgradeCosmeticallyStaleBlueprint(UBlueprint* Bluep
 		if ((OldStateGraph != NULL) && (CollidingObject == NULL))
 		{
 			check(!OldStateGraph->HasAnyFlags(RF_Public));
-			OldStateGraph->Rename(*(UEdGraphSchema_K2::GN_EventGraph.ToString()), OldStateGraph->GetOuter(), REN_DoNotDirty);
+			OldStateGraph->Rename(*(UEdGraphSchema_K2::GN_EventGraph.ToString()), OldStateGraph->GetOuter(), REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 			Blueprint->Status = BS_Dirty;
 		}
 	}

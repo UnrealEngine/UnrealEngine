@@ -977,7 +977,7 @@ FName FRigVMClient::RenameModel(const FString& InNodePathOrName, const FName& In
 		{
 			UE::TScopeLock Lock(ControllersLock);
 			TObjectPtr<URigVMController>* Controller = Controllers.Find(Model);
-			Model->Rename(*SafeNewName.ToString(), nullptr, REN_DontCreateRedirectors);
+			Model->Rename(*SafeNewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 			NewNodePath = Model->GetNodePath();
 			if (Controller)
 			{

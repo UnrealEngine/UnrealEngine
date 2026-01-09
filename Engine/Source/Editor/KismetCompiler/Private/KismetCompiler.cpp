@@ -4537,7 +4537,7 @@ void FKismetCompilerContext::ProcessOneFunctionGraph(UEdGraph* SourceGraph, bool
 		FString FunctionGraphName = SourceGraph->GetName() + TEXT("_MERGED");
 
 		ERenameFlags RenameFlags =
-			(REN_NonTransactional | REN_DoNotDirty | REN_DontCreateRedirectors);
+			(REN_NonTransactional | REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 		if (UEdGraph* ExistingGraph = FindObject<UEdGraph>(Blueprint, *FunctionGraphName))
 		{

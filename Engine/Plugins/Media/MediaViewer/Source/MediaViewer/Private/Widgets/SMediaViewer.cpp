@@ -1266,7 +1266,7 @@ void SMediaViewer::TakeSnapshot()
 		return;
 	}
 
-	Texture->Rename(*AssetName, Package, REN_DontCreateRedirectors | REN_DoNotDirty | REN_ForceNoResetLoaders | REN_NonTransactional);
+	Texture->Rename(*AssetName, Package, REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch | REN_NonTransactional);
 
 	FAssetRegistryModule::AssetCreated(Package);
 

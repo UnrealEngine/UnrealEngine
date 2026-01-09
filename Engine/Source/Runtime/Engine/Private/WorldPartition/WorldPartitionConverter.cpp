@@ -206,7 +206,7 @@ bool FWorldPartitionConverter::ShouldDeleteActor(AActor* InActor, bool bIsMainLe
 void FWorldPartitionConverter::ChangeObjectOuter(UObject* InObject, UObject* InNewOuter)
 {
 	FString OldPath = FSoftObjectPath(InObject).ToString();
-	InObject->Rename(nullptr, InNewOuter, REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty);
+	InObject->Rename(nullptr, InNewOuter, REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 	FString NewPath = FSoftObjectPath(InObject).ToString();
 	RemapSoftObjectPaths.Add(OldPath, NewPath);
 }

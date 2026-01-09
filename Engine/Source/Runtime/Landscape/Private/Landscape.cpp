@@ -1417,7 +1417,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if (Object && !Object->HasAllFlags(RF_Public | RF_Standalone) && (Object->GetOuter() != GetOuter()) && (Object->GetOutermost() == GetOutermost()))
 		{
-			Object->Rename(nullptr, GetOuter());
+			Object->Rename(nullptr, GetOuter(), REN_AllowPackageLinkerMismatch);
 			return true;
 		}
 		return false;
@@ -1535,7 +1535,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				Obj->ClearFlags(RF_Public);
 				if (Obj->GetOuter() == Level)
 				{
-					Obj->Rename(nullptr, MyPackage, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+					Obj->Rename(nullptr, MyPackage, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 				}
 			}
 		}

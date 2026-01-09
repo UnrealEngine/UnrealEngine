@@ -81,7 +81,7 @@ void URigVMEdGraph::HandleRigVMGraphRenamed(const FString& InOldNodePath, const 
 		}
 		GraphName = FRigVMClient::GetUniqueName(GetOuter(), *GraphName).ToString();
 
-		Rename(*GraphName, nullptr, REN_DontCreateRedirectors);
+		Rename(*GraphName, nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 	}
 	else if(ModelNodePath.StartsWith(OldPrefix))
 	{

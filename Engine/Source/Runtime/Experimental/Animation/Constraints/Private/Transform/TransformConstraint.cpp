@@ -287,7 +287,7 @@ void UTickableTransformConstraint::SetupDependencies(const UWorld* InWorld)
 		UTickableTransformConstraint* PTRS = ParentTRSHandle->GetTypedOuter<UTickableTransformConstraint>();
 		if(PTRS != this)
 		{
-			ParentTRSHandle->Rename(nullptr, this, REN_DontCreateRedirectors);
+			ParentTRSHandle->Rename(nullptr, this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}
 	}
 	if (ChildTRSHandle)
@@ -295,7 +295,7 @@ void UTickableTransformConstraint::SetupDependencies(const UWorld* InWorld)
 		UTickableTransformConstraint* CTRS = ChildTRSHandle->GetTypedOuter<UTickableTransformConstraint>();
 		if (CTRS != this)
 		{
-			ChildTRSHandle->Rename(nullptr, this, REN_DontCreateRedirectors);
+			ChildTRSHandle->Rename(nullptr, this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		}
 	}
 

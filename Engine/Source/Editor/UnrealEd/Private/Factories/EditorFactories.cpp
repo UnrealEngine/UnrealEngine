@@ -822,10 +822,10 @@ UObject* ULevelFactory::LevelFactoryCreateText
 				Buffer += FCString::Strlen(TEXT("Name="));
 				Buffer += MapName.Len();
 				// Check to make sure that there are no naming conflicts
-				if( RootMapPackage->Rename(*MapName, nullptr, REN_Test) )
+				if( RootMapPackage->Rename(*MapName, nullptr, REN_Test | REN_AllowPackageLinkerMismatch) )
 				{
 					// Rename it!
-					RootMapPackage->Rename(*MapName, nullptr);
+					RootMapPackage->Rename(*MapName, nullptr, REN_AllowPackageLinkerMismatch);
 				}
 				else
 				{
@@ -3822,7 +3822,7 @@ UObject* UTextureFactory::FactoryCreateBinary
 							}
 							else
 							{
-								verify(InParent->Rename(*PackageUDIMName, nullptr, REN_DontCreateRedirectors));
+								verify(InParent->Rename(*PackageUDIMName, nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch));
 							}
 						}
 					}

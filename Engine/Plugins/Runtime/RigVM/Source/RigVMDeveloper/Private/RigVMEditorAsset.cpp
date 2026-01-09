@@ -592,7 +592,7 @@ void IRigVMEditorAssetInterface::PostRename(UObject* OldOuter, const FName OldNa
 	{
 		if (URigVMMemoryStorageGeneratorClass* MemoryClass = Cast<URigVMMemoryStorageGeneratorClass>(ClassObject))
 		{
-			MemoryClass->Rename(nullptr, GetObject()->GetPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+			MemoryClass->Rename(nullptr, GetObject()->GetPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 		}
 	}
 

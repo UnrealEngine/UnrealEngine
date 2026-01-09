@@ -388,7 +388,7 @@ void UEditorUtilityLibrary::ConvertToEditorUtilityWidget(UWidgetBlueprint* Widge
 	}
 	for (UObject* Child : Children)
 	{
-		Child->Rename(nullptr, EWBP, REN_DontCreateRedirectors | REN_SkipGeneratedClasses);
+		Child->Rename(nullptr, EWBP, REN_DontCreateRedirectors | REN_SkipGeneratedClasses | REN_AllowPackageLinkerMismatch);
 	}
 
 	UEngine::FCopyPropertiesForUnrelatedObjectsParams Params;

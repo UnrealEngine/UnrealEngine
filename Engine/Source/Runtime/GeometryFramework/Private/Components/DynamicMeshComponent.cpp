@@ -1306,7 +1306,7 @@ void UDynamicMeshComponent::SetDynamicMesh(UDynamicMesh* NewMesh)
 
 	// set Outer of NewMesh to be this Component, ie transfer ownership. This is done via "renaming", which is
 	// a bit odd, so the flags prevent some standard "renaming" behaviors from happening
-	NewMesh->Rename( nullptr, this, REN_DontCreateRedirectors);
+	NewMesh->Rename( nullptr, this, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 	MeshObject = NewMesh;
 	MeshObjectChangedHandle = MeshObject->OnMeshChanged().AddUObject(this, &UDynamicMeshComponent::OnMeshObjectChanged);
 

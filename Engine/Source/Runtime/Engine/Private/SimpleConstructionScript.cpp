@@ -1404,12 +1404,12 @@ USCS_Node* USimpleConstructionScript::CreateNode(UClass* NewComponentClass, FNam
 	UObject* Collision = FindObject<UObject>(Blueprint->GeneratedClass, *Name);
 	while(Collision)
 	{
-		Collision->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors);
+		Collision->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		Collision = FindObject<UObject>(Blueprint->GeneratedClass, *Name);
 	}
 
 	// Now set the actual name and outer to the BPGC.
-	NewComponentTemplate->Rename(*Name, Blueprint->GeneratedClass, REN_DoNotDirty | REN_DontCreateRedirectors);
+	NewComponentTemplate->Rename(*Name, Blueprint->GeneratedClass, REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 
 	return CreateNodeImpl(NewComponentTemplate, NewComponentVariableName);
 }

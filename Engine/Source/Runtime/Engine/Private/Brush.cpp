@@ -404,6 +404,8 @@ void ABrush::PostLoad()
 		// UModelFactory::FactoryCreateText was passing in the ABrush as the Outer instead of the UModel
 		if (Brush->Polys->GetOuter() == this)
 		{
+			// Complete loading of the polys before renaming
+			Brush->Polys->ConditionalPostLoad();
 			Brush->Polys->Rename(*Brush->Polys->GetName(), Brush);
 		}
 	}

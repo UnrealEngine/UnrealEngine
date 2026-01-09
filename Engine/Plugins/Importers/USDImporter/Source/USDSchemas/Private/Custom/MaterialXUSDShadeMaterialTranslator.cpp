@@ -233,7 +233,7 @@ namespace UE::USDMaterialXTranslator::Private
 							// Rename the UMaterialInterface into the target UPackage the asset cache created for us.
 							// SanitizedName will already match it.
 							const bool bRenamed = ImportedObject
-													  ->Rename(*SanitizedName.ToString(), Outer, REN_NonTransactional | REN_DontCreateRedirectors);
+													  ->Rename(*SanitizedName.ToString(), Outer, REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 							ensure(bRenamed);
 
 							ImportedObject->ClearFlags(ImportedObject->GetFlags());

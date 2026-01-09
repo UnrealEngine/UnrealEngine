@@ -151,7 +151,7 @@ ObjectType* TChaosVDObjectPool<ObjectType>::AcquireObject(UObject* Outer, FName 
 		if (Object)
 		{
 			const FName NewName = MakeUniqueObjectName(Outer, ObjectType::StaticClass(), Name);
-			Object->Rename(*NewName.ToString() , Outer, REN_NonTransactional | REN_DoNotDirty | REN_SkipGeneratedClasses | REN_DontCreateRedirectors);
+			Object->Rename(*NewName.ToString() , Outer, REN_NonTransactional | REN_DoNotDirty | REN_SkipGeneratedClasses | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 		
 			if (IChaosVDPooledObject* AsPooledObject = Cast<IChaosVDPooledObject>(Object))
 			{

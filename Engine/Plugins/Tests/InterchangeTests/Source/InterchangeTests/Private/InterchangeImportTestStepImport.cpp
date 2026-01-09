@@ -45,7 +45,7 @@ TTuple<UE::Interchange::FAssetImportResultPtr, UE::Interchange::FSceneImportResu
 				//Do not rename actors
 				if (!ObjectInPackage->IsA<AActor>())
 				{
-					const ERenameFlags RenameFlags = REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty;
+					const ERenameFlags RenameFlags = REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty | REN_AllowPackageLinkerMismatch;
 					ObjectInPackage->Rename(nullptr, nullptr, RenameFlags);
 				}
 				ObjectInPackage->ClearFlags(RF_Standalone | RF_Public);

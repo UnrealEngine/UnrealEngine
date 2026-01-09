@@ -523,7 +523,7 @@ void FConstraintsManagerController::StaticConstraintCreated(UTickableConstraint*
 		{
 			Manager->Modify();
 			Manager->Constraints.Add(InConstraint);
-			InConstraint->Rename(nullptr, Manager, REN_DontCreateRedirectors);
+			InConstraint->Rename(nullptr, Manager, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 			Manager->OnConstraintAdded_BP.Broadcast(Manager, InConstraint);
 		}
 	}	
