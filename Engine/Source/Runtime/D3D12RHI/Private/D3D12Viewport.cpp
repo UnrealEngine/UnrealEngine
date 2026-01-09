@@ -276,25 +276,6 @@ void FD3D12Viewport::InitializeBackBufferArrays()
 	}
 }
 
-template<typename TResource, typename TSubresource = TResource>
-bool ReleaseBackBufferResource(TRefCountPtr<TResource>& Resource, const TCHAR* ErrorName, uint32 Index)
-{
-	const bool bValidReference = IsValidRef(Resource);
-	if (bValidReference)
-	{
-		// Tell the back buffer to delete immediately so that we can call resize.
-		for (TSubresource& SubResource : *Resource)
-		{
-			SubResource.GetResource()->DoNotDeferDelete();
-		}
-	}
-
-	Resource.SafeRelease();
-	check(Resource == nullptr);
-
-	return bValidReference;
-}
-
 void FD3D12Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat PreferredPixelFormat)
 {
 	FD3D12Adapter* Adapter = GetParentAdapter();
@@ -334,29 +315,29 @@ void FD3D12Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 		CustomPresent->OnBackBufferResize();
 	}
 
-#if D3D12RHI_SUPPORTS_UAV_BACKBUFFER
-	bool bWaitForBackBuffersUAVDelete = false;
-
-	// Release our backbuffer reference, as required by DXGI before calling ResizeBuffers.
-	for (uint32 Index = 0; Index < NumBackBuffers; Index++)
 	{
-		bWaitForBackBuffersUAVDelete |= ReleaseBackBufferResource<FD3D12UnorderedAccessView_RHI, FD3D12UnorderedAccessView>(BackBuffers[Index].UAV, TEXT("BackBuffer UAV"), Index);
-	}
+		auto ReleaseBackBufferTexture = [](TRefCountPtr<FD3D12Texture>&Texture)
+		{
+			if (IsValidRef(Texture))
+			{
+				// Tell the back buffer to delete immediately so that we can call resize.
+				for (FD3D12Texture& SubResource : *Texture)
+				{
+					SubResource.GetResource()->DoNotDeferDelete();
+				}
+			}
 
-	if (bWaitForBackBuffersUAVDelete)
-	{
-		// The D3D12 UAV releases don't happen immediately, but are pushed to a delete queue processed on the RHI Thread. We need to ensure these are processed before releasing the swapchain buffers
-        // Calling FlushRenderingCommands is enough because it calls ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources) / ImmediateFlush(EImmediateFlushType::FlushRHIThread) internally
-		FlushRenderingCommands();
-	}
-#endif
+			Texture.SafeRelease();
+			check(Texture == nullptr);
+		};
 
-	for (uint32 Index = 0; Index < NumBackBuffers; Index++)
-	{
-		ReleaseBackBufferResource(BackBuffers[Index].Texture,    TEXT("BackBuffer"),     Index);
+		for (uint32 Index = 0; Index < NumBackBuffers; Index++)
+		{
+			ReleaseBackBufferTexture(BackBuffers[Index].Texture);
 #if D3D12RHI_USE_SDR_BACKBUFFER
-		ReleaseBackBufferResource(BackBuffers[Index].TextureSDR, TEXT("SDR BackBuffer"), Index);
+			ReleaseBackBufferTexture(BackBuffers[Index].TextureSDR);
 #endif
+		}
 	}
 
 	ClearPresentQueue();

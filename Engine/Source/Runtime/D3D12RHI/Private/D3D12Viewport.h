@@ -84,16 +84,7 @@ public:
 #endif
 	}
 
-#if D3D12RHI_SUPPORTS_UAV_BACKBUFFER
-	FD3D12UnorderedAccessView_RHI* GetBackBufferUAV_RenderThread() const
-	{
-		checkSlow(CurrentBackBuffer_RenderThread);
-		return CurrentBackBuffer_RenderThread->UAV;
-	}
-#endif
-
 	FD3D12Texture* GetBackBuffer_RHIThread(bool bWaitForLastPresent = true) const;
-
 
 	FD3D12Texture* GetSDRBackBuffer_RHIThread(bool bWaitForLastPresent = true) const
 	{
@@ -255,16 +246,13 @@ private:
 
 	struct FBackBufferData
 	{
-		TRefCountPtr<FD3D12Texture>                 Texture;
+		TRefCountPtr<FD3D12Texture> Texture;
 #if D3D12RHI_USE_SDR_BACKBUFFER
 		// When HDR is enabled, SDR backbuffers may be required on some architectures for game DVR or broadcasting
-		TRefCountPtr<FD3D12Texture>                 TextureSDR;
-#endif
-#if D3D12RHI_SUPPORTS_UAV_BACKBUFFER
-		TRefCountPtr<FD3D12UnorderedAccessView_RHI> UAV;
+		TRefCountPtr<FD3D12Texture> TextureSDR;
 #endif
 #if WITH_MGPU
-		uint32                                      GPUIndex = 0;
+		uint32                      GPUIndex = 0;
 #endif
 	};
 

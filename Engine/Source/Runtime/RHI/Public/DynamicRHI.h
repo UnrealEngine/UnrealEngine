@@ -646,11 +646,6 @@ public:
 	// FlushType: Thread safe
 	virtual FTextureRHIRef RHIGetViewportBackBuffer(FRHIViewport* Viewport) = 0;
 
-	virtual FUnorderedAccessViewRHIRef RHIGetViewportBackBufferUAV(FRHIViewport* ViewportRHI)
-	{
-		return FUnorderedAccessViewRHIRef();
-	}
-
 	virtual uint32 RHIGetHTilePlatformConfig(uint32 DepthWidth, uint32 DepthHeight) const
 	{
 		return 0;
@@ -1255,9 +1250,10 @@ inline FTextureRHIRef RHIGetViewportBackBuffer(FRHIViewport* Viewport)
 	return GDynamicRHI->RHIGetViewportBackBuffer(Viewport);
 }
 
+UE_DEPRECATED(5.8, "RHIGetViewportBackBufferUAV has been deprecated and always returns null. Use the standard UAV creation functions instead. The platform must support back buffer UAVs, which is indicated by the TexCreate_UAV flag in the back buffer texture descriptor.")
 inline FUnorderedAccessViewRHIRef RHIGetViewportBackBufferUAV(FRHIViewport* Viewport)
 {
-	return GDynamicRHI->RHIGetViewportBackBufferUAV(Viewport);
+	return nullptr;
 }
 
 UE_DEPRECATED(5.7, "RHIGetHTilePlatformConfig(uint32,uint32) has been deprecated. Please use RHIGetHTilePlatformConfig(const FRHITextureDesc&) instead.")

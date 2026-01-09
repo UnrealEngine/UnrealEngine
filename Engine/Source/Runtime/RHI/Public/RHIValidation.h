@@ -695,11 +695,6 @@ public:
 		return Texture;
 	}
 
-	virtual FUnorderedAccessViewRHIRef RHIGetViewportBackBufferUAV(FRHIViewport* ViewportRHI) override final
-	{
-		return RHI->RHIGetViewportBackBufferUAV(ViewportRHI);
-	}
-
 	virtual uint32 RHIGetHTilePlatformConfig(uint32 DepthWidth, uint32 DepthHeight) const override final
 	{
 		return RHI->RHIGetHTilePlatformConfig(DepthWidth, DepthHeight);
