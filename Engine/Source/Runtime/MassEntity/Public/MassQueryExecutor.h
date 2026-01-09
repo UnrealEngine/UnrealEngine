@@ -209,10 +209,10 @@ struct FQueryDefinition : public FQueryDefinitionBase
 	}
 
 	template <typename TFragment>
-	inline constexpr auto& Get()
+	constexpr auto& Get()
 	{
 		constexpr std::size_t Index = GetAccessorIndex<TFragment, Accessors...>();
-		return AccessorTuple.template Get<Index>();
+		return AccessorTuple.template Get<Index>().Get();
 	}
 };
 
@@ -708,9 +708,10 @@ struct FMutableSubsystemAccess
 
 	FMutableSubsystemAccess() = default;
 
-	inline TSubsystem* Get() const
+	TSubsystem& Get() const
 	{
-		return Subsystem;
+		check(Subsystem);
+		return *Subsystem;
 	}
 
 	inline TSubsystem& operator*() const
@@ -756,8 +757,9 @@ struct FConstSubsystemAccess
 
 	FConstSubsystemAccess() = default;
 
-	inline const TSubsystem* Get() const
+	const TSubsystem& Get() const
 	{
+		check(Subsystem);
 		return Subsystem;
 	}
 
@@ -784,7 +786,7 @@ struct FConstSubsystemAccess
 
 	inline void SetupForExecute(FMassExecutionContext& Context)
 	{
-		Subsystem = Context.GetSubsystem(TSubsystem::StaticClass());
+		Subsystem = Context.GetSubsystem<TSubsystem>();
 	}
 
 	inline void SetupForChunk(FMassExecutionContext& Context)

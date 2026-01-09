@@ -156,8 +156,9 @@ namespace FMassQueryExecutorTest
 
 		virtual void Execute(FMassExecutionContext& Context)
 		{
-			ParallelForEachEntityChunk(Context, Accessors, [](FMassExecutionContext& Context, auto& Data)
+			ForEachEntityChunk(Context, Accessors, [](FMassExecutionContext& Context, auto& Data)
 			{
+				UMassTestWorldSubsystem& TestSubSys = Data.template Get<UMassTestWorldSubsystem>();
 				for (uint32 EntityIndex : Context.CreateEntityIterator())
 				{
 					Data.template Get<FTestFragment_Int>()[EntityIndex].Value = 0;
@@ -165,7 +166,7 @@ namespace FMassQueryExecutorTest
 					Data.template Get<FTestFragment_Bool>()[EntityIndex].bValue = FMath::RandBool();
 					Data.template Get<FTestFragment_Large>()[EntityIndex].Value[0] = FMath::RandBool() ? 1 : 0;
 					Data.template Get<FTestFragment_Array>()[EntityIndex].Value.SetNum(FMath::RandBool() ? 1 : 0);
-					Data.template Get<UMassTestWorldSubsystem>()->Write(0);
+					TestSubSys.Write(0);
 				}
 			});
 		}
@@ -883,6 +884,9 @@ namespace FMassQueryExecutorTest
 			{
 				UE_LOG(LogMassPerfTest, Log, TEXT("\n%d entities:"), EntityCount);
 				CreateEntities(EntityCount);
+				Processors.Reset();
+				Processors.Add(Processor_Setup);
+				UE::Mass::Executor::RunProcessorsView(Processors, ProcessingContext);
 				TArray<TestReturn> Results;
 				int32 DefaultIndex = Results.Emplace(RunTest(DefaultProcessor, nullptr, EntityCount, RunCount, TEXT("Default")));
 				TestReturn Default = Results[DefaultIndex];
@@ -916,8 +920,7 @@ namespace FMassQueryExecutorTest
 			return true;
 		}
 	};
-	// This test can't fail and only exists to compare relative performance of various processor implementations and environments
-	//IMPLEMENT_AI_INSTANT_TEST(FQueryExecutor_LoadTest, "System.Mass.Processor.AutoExecuteQuery.LoadTest");
+	IMPLEMENT_AI_INSTANT_TEST(FQueryExecutor_LoadTest, "System.Mass.Processor.AutoExecuteQuery.LoadTest");
 
 } // FMassQueryExecutorTest
 
