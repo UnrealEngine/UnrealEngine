@@ -3,8 +3,10 @@
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
 
 #include "Backends/ChaosMoverSubsystem.h"
+#include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
+#include "ChaosMover/Character/ChaosCharacterMoverComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Framework/Threading.h"
 #include "GameFramework/Pawn.h"
@@ -484,10 +486,19 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 		return;
 	}
 
-	bool bIsGeneratingInputsLocally = !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
+	const bool bIsGeneratingInputsLocally = !NetworkPhysicsComponent || NetworkPhysicsComponent->IsLocallyControlled();
 	if (bIsGeneratingInputsLocally)
 	{
 		GenerateInput(TimeStep, InputData);
+	}
+
+	if (UE::ChaosMover::CVars::bEnableServerLaunchOverride)
+	{
+		const bool bIsServer = NetworkPhysicsComponent && NetworkPhysicsComponent->HasServerWorld();
+		if (bIsServer)
+		{
+			GenerateServerInput(TimeStep, InputData);
+		}
 	}
 
 	UMoverComponent& MoverComp = GetMoverComponent();
@@ -558,6 +569,16 @@ void UChaosMoverBackendComponent::GenerateInput(const FMoverTimeStep& TimeStep, 
 {
 	UMoverComponent& MoverComp = GetMoverComponent();
 	MoverComp.ProduceInput(TimeStep.StepMs, &InputData.InputCmd);
+}
+
+void UChaosMoverBackendComponent::GenerateServerInput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData)
+{
+	UMoverComponent& MoverComp = GetMoverComponent();
+
+	if (UChaosCharacterMoverComponent* CharacterMoverComp = Cast<UChaosCharacterMoverComponent>(&MoverComp))
+	{
+		CharacterMoverComp->ProduceServerInput(TimeStep.StepMs, &InputData.InputCmd);
+	}
 }
 
 void UChaosMoverBackendComponent::InjectInstantMovementEffectsIntoInput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData)

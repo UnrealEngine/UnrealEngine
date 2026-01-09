@@ -210,6 +210,30 @@ void UChaosMoverSimulation::ProcessInputs(int32 PhysicsStep, const FMoverTimeSte
 	// On the client the input data is read out to be sent to the server so update the data that is read.
 	if (bInputCmdOverridden)
 	{
+		// If we are on the server we can also have inputs from actions applied to the mover component
+		// e.g. Launch. If so, use the server versions
+		if (UE::ChaosMover::CVars::bEnableServerLaunchOverride)
+		{
+			if (const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>())
+			{
+				if (SimInputs->AsyncNetworkPhysicsComponent && SimInputs->AsyncNetworkPhysicsComponent->IsServer())
+				{
+					if (const FChaosMoverLaunchInputs* NetLaunchInputs = NetInputCmd.InputCollection.FindDataByType<FChaosMoverLaunchInputs>())
+					{
+						UE_LOG(LogTemp, Warning, TEXT("Removed Launch. Frame=%u, Value=%s"), TimeStep.ServerFrame, *NetLaunchInputs->LaunchVelocityOrImpulse.ToCompactString());
+						NetInputCmd.InputCollection.RemoveDataByType(FChaosMoverLaunchInputs::StaticStruct());
+					}
+
+					if (const FChaosMoverLaunchInputs* LocalLaunchInputs = InputData.InputCmd.InputCollection.FindDataByType<FChaosMoverLaunchInputs>())
+					{
+						UE_LOG(LogTemp, Warning, TEXT("Added Launch. Frame=%u, Value=%s"), TimeStep.ServerFrame, *LocalLaunchInputs->LaunchVelocityOrImpulse.ToCompactString());
+						FChaosMoverLaunchInputs& LaunchInputs = NetInputCmd.InputCollection.FindOrAddMutableDataByType<FChaosMoverLaunchInputs>();
+						LaunchInputs = *LocalLaunchInputs;
+					}
+				}
+			}
+		}
+
 		InputData.InputCmd = NetInputCmd;
 		bInputCmdOverridden = false;
 	}

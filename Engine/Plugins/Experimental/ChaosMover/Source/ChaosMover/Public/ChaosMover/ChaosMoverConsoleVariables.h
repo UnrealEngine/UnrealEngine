@@ -20,5 +20,6 @@ namespace UE::ChaosMover
 
 		// Temporary
 		CHAOSMOVER_API extern bool bEnablePreSimGroundCheck;
+		CHAOSMOVER_API extern bool bEnableServerLaunchOverride;
 	}
 };

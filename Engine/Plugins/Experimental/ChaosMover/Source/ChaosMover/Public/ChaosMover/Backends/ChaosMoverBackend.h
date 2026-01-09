@@ -64,6 +64,7 @@ protected:
 	CHAOSMOVER_API void DestroyActuationConstraint();
 
 	CHAOSMOVER_API virtual void GenerateInput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData);
+	CHAOSMOVER_API virtual void GenerateServerInput(const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationInputData& InputData);
 
 	CHAOSMOVER_API UMoverComponent& GetMoverComponent() const;
 	CHAOSMOVER_API Chaos::FPhysicsSolver* GetPhysicsSolver() const;

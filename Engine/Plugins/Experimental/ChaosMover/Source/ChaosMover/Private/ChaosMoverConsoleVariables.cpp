@@ -55,6 +55,10 @@ namespace UE::ChaosMover
 		FAutoConsoleVariableRef CVarChaosMoverEnablePreSimGroundCheck(TEXT("ChaosMover.EnablePreSimGroundCheck"),
 			bEnablePreSimGroundCheck, TEXT(""));
 
+		bool bEnableServerLaunchOverride = false;
+		FAutoConsoleVariableRef CVarChaosMoverEnableServerLaunchOverride(TEXT("ChaosMover.EnableServerLaunchOverride"),
+			bEnableServerLaunchOverride, TEXT(""));
+
 		static FAutoConsoleCommandWithWorld TeleportOnlyClientCommand
 		(
 			TEXT("ChaosMover.Debug.TeleportClientOnly"),

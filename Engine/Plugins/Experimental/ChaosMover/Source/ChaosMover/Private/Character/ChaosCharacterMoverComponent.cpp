@@ -99,9 +99,22 @@ bool UChaosCharacterMoverComponent::TryGetFloorCheckHitResult(FHitResult& OutHit
 
 void UChaosCharacterMoverComponent::ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd)
 {
-	Super::ProduceInput(DeltaTimeMS, Cmd);
+	ProduceInputImpl(DeltaTimeMS, Cmd);
+}
 
-	check(Cmd);
+void UChaosCharacterMoverComponent::ProduceServerInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd)
+{
+	ProduceInputImpl(DeltaTimeMS, Cmd);
+}
+
+void UChaosCharacterMoverComponent::ProduceInputImpl(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd)
+{
+	if (!ensure(Cmd))
+	{
+		return;
+	}
+
+	Super::ProduceInput(DeltaTimeMS, Cmd);
 
 	// Add launch input data if launch velocity is set
 	if (!LaunchVelocityOrImpulse.IsZero())

@@ -26,6 +26,7 @@ public:
 
 	CHAOSMOVER_API virtual bool TryGetFloorCheckHitResult(FHitResult& OutHitResult) const override;
 	CHAOSMOVER_API virtual void ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd) override;
+	CHAOSMOVER_API virtual void ProduceServerInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd);
 	CHAOSMOVER_API virtual void DoQueueNextMode(FName DesiredModeName, bool bShouldReenter=false) override;
 
 	CHAOSMOVER_API virtual void Crouch() override;
@@ -64,6 +65,8 @@ protected:
 
 	CHAOSMOVER_API void NotifyOnLanded(const FLandedEventData& LandedEvent);
 	CHAOSMOVER_API virtual void OnLanded(const FLandedEventData& LandedEvent);
+
+	CHAOSMOVER_API virtual void ProduceInputImpl(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd);
 
 	FName ModeToOverrideSettings = NAME_None;
 	float MaxSpeedOverride = 0.0f;
