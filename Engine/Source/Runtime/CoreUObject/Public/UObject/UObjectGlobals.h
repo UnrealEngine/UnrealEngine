@@ -1046,7 +1046,7 @@ COREUOBJECT_API FName MakeUniqueObjectName( UObject* Outer, const UClass* Class,
 /**
  * Generator class that can be used as a session to generate universally unique object names.
  */
-struct FUniversallyUniqueObjectNameGenerator
+struct AUTORTFM_OPEN FUniversallyUniqueObjectNameGenerator
 {
 	COREUOBJECT_API FUniversallyUniqueObjectNameGenerator(const FGuid& Seed);
 	COREUOBJECT_API uint32 GetNewValue() const;

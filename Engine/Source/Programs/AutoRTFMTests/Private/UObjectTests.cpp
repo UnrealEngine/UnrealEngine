@@ -1387,3 +1387,54 @@ TEST_CASE("UObject.ObjectWithSubObject")
 		REQUIRE(Object);
 	});
 }
+
+TEST_CASE("UObject.FUniversallyUniqueObjectNameGenerator")
+{
+	SECTION("Constructed outside of transaction")
+	{
+		FGuid Seed;
+		FUniversallyUniqueObjectNameGenerator Generator(Seed);
+
+		const uint32 Value = Generator.GetNewValue();
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(Generator.GetNewValue() != Value);
+		});
+	}
+
+	SECTION("Constructed inside of transaction")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			FGuid Seed;
+			FUniversallyUniqueObjectNameGenerator Generator(Seed);
+			uint32 Value = Generator.GetNewValue();
+
+			// Just check that we are definitely generating the pseudo-random values even in transactions.
+			REQUIRE(Value != Generator.GetNewValue());
+		});
+	}
+
+	SECTION("Seed is not reset by aborting transaction")
+	{
+		FGuid Seed;
+		FUniversallyUniqueObjectNameGenerator Generator(Seed);
+
+		uint32 Value = 0;
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			const uint32 TransactionalValue = Generator.GetNewValue();
+
+			AutoRTFM::OnAbort([&Value, TransactionalValue]
+			{
+				Value = TransactionalValue;
+			});
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(Value != Generator.GetNewValue());
+	}
+}
