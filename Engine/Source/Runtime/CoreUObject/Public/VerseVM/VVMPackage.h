@@ -73,8 +73,8 @@ struct VPackage : VCell
 
 	COREUOBJECT_API void RecordCells(FAllocationContext Context);
 
-	static void SerializeLayout(FAllocationContext Context, VPackage*& This, FStructuredArchiveVisitor& Visitor);
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VPackage*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
 	friend struct VIntrinsics;

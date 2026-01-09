@@ -194,9 +194,9 @@ public:
 	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
 
 	template <typename MapType>
-	static void SerializeLayoutImpl(FAllocationContext Context, MapType*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE static void SerializeLayoutImpl(FAllocationContext Context, MapType*& This, FStructuredArchiveVisitor& Visitor);
 
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	static constexpr bool InstancedCell = true;
 
@@ -225,7 +225,7 @@ struct VMap : VMapBase
 
 	using VMapBase::VMapBase;
 
-	static void SerializeLayout(FAllocationContext Context, VMap*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMap>(Context, This, Visitor); }
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VMap*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMap>(Context, This, Visitor); }
 };
 
 struct VMutableMap : VMapBase
@@ -237,7 +237,7 @@ struct VMutableMap : VMapBase
 
 	AUTORTFM_DISABLE FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
 
-	static void SerializeLayout(FAllocationContext Context, VMutableMap*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMutableMap>(Context, This, Visitor); }
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VMutableMap*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VMutableMap>(Context, This, Visitor); }
 };
 
 struct VPersistentMap : VMutableMap
@@ -247,9 +247,9 @@ struct VPersistentMap : VMutableMap
 
 	static VPersistentMap& New(FAllocationContext Context, FString Path, VValue ValueType);
 
-	static void SerializeLayout(FAllocationContext Context, VPersistentMap*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VPersistentMap*& This, FStructuredArchiveVisitor& Visitor);
 
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	VType& GetValueType() const { return ValueType.Get().StaticCast<VType>(); }
 

@@ -49,8 +49,8 @@ protected:
 	uint32 GetTypeHashImpl();
 	VValue MeltImpl(FAllocationContext Context);
 	FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
-	static void SerializeLayout(FAllocationContext, VNativeStruct*&, FStructuredArchiveVisitor&);
-	void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext, VNativeStruct*&, FStructuredArchiveVisitor&);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
 	static constexpr bool InstancedCell = true;
 };
 

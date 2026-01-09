@@ -48,8 +48,8 @@ struct VFloatType : VType
 	COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
 
 	static constexpr bool SerializeIdentity = false;
-	static void SerializeLayout(FAllocationContext Context, VFloatType*& This, FStructuredArchiveVisitor& Visitor);
-	void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VFloatType*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor& Visitor);
 
 private:
 	explicit VFloatType(FAllocationContext& Context, VFloat InMin, VFloat InMax)

@@ -205,7 +205,7 @@ protected:
 	static constexpr bool SerializeIdentity = true;
 
 	template <typename CellType>
-	static void SerializeLayout(FAllocationContext, CellType*&, FStructuredArchiveVisitor&)
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext, CellType*&, FStructuredArchiveVisitor&)
 	{
 		V_DIE("VCell subtype without `SerializeLayout` override called!");
 	}

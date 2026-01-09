@@ -48,7 +48,7 @@ struct VArray : VArrayBase
 		return VArray::New(Context, 0, EArrayType::None);
 	}
 
-	static void SerializeLayout(FAllocationContext Context, VArray*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VArray>(Context, This, Visitor); }
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VArray*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VArray>(Context, This, Visitor); }
 
 private:
 	friend struct VMutableArray;

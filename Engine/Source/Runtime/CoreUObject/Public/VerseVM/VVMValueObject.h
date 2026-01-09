@@ -35,8 +35,8 @@ protected:
 	uint32 GetTypeHashImpl();
 	VValue MeltImpl(FAllocationContext Context);
 	FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
-	static void SerializeLayout(FAllocationContext Context, VValueObject*& This, FStructuredArchiveVisitor& Visitor);
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VValueObject*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	// This is subtle: structs are instanced by both InstanceSubobjects and StaticDuplicateObject,
 	// but classes are ignored by InstanceSubobjects as they do not have an Outer to be filtered by.

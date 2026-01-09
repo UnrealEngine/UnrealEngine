@@ -27,8 +27,8 @@ struct VAccessor : VCell
 		return *new (Context.AllocateFastCell(Layout.TotalSize)) VAccessor(Context, InNumAccessors);
 	}
 
-	static void SerializeLayout(FAllocationContext Context, VAccessor*& This, FStructuredArchiveVisitor& Visitor);
-	COREUOBJECT_API void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VAccessor*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE COREUOBJECT_API void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	// `NumParams` -1 and -2 for getters and setters respectively to align them to trailing array positions
 	TWriteBarrier<VUniqueString>* FindGetter(uint32 NumParams)

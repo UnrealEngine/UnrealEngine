@@ -28,8 +28,8 @@ struct VScope : VCell
 
 	VScope& GetRootScope();
 
-	static void SerializeLayout(FAllocationContext, VScope*& This, FStructuredArchiveVisitor&);
-	void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext, VScope*& This, FStructuredArchiveVisitor&);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext, FStructuredArchiveVisitor&);
 
 private:
 	static size_t NumBytes(uint32 NumCaptures);

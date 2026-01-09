@@ -47,8 +47,8 @@ private:
 	COREUOBJECT_API static TGlobalHeapPtr<V##Name##Type> Singleton;                                                                                                                                  \
                                                                                                                                                                                                      \
 	static constexpr bool SerializeIdentity = false;                                                                                                                                                 \
-	static void SerializeLayout(FAllocationContext Context, V##Name##Type*& This, FStructuredArchiveVisitor& Visitor);                                                                               \
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);                                                                                                              \
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, V##Name##Type*& This, FStructuredArchiveVisitor& Visitor);                                                              \
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);                                                                                             \
                                                                                                                                                                                                      \
 	static void Initialize(FAllocationContext Context);                                                                                                                                              \
                                                                                                                                                                                                      \
@@ -78,8 +78,8 @@ private:                                                                        
 		}                                                                                                                                                                                                \
                                                                                                                                                                                                          \
 		static constexpr bool SerializeIdentity = false;                                                                                                                                                 \
-		static void SerializeLayout(FAllocationContext Context, V##Name##Type*& This, FStructuredArchiveVisitor& Visitor);                                                                               \
-		void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);                                                                                                              \
+		AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, V##Name##Type*& This, FStructuredArchiveVisitor& Visitor);                                                              \
+		AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);                                                                                             \
                                                                                                                                                                                                          \
 		COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs); \
 		COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);                                                                                    \
@@ -174,8 +174,8 @@ struct VMapType : VWeakMapType
 	}
 
 	static constexpr bool SerializeIdentity = false;
-	static void SerializeLayout(FAllocationContext Context, VMapType*& This, FStructuredArchiveVisitor& Visitor);
-	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VMapType*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
 	COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
