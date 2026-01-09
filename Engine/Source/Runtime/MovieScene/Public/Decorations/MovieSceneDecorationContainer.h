@@ -200,6 +200,6 @@ protected:
 protected:
 
 	/** Array of decorations for this movie scene */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Modifiers")
 	FMovieSceneDecorationContainer Decorations;
 };

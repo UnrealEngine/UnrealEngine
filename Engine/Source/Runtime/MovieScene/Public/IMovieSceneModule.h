@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
 
 struct FMovieSceneEvaluationGroupParameters
 {
@@ -69,4 +70,21 @@ public:
 	 * @note: resulting weak ptr should not be used to hold persistent strong references
 	 */
 	virtual TWeakPtr<IMovieSceneModule> GetWeakPtr() = 0;
+	
+	/**
+	 * Register a compatible decoration class for a specific container type. 
+	 * This allows modules to externally register compatible decorations for a container type without the container type itself explicitly defining that compatibility.
+	 */
+	virtual void RegisterCompatibleDecoration(TSubclassOf<UMovieSceneDecorationContainerObject> ContainerClass, TSubclassOf<UObject> DecorationClass) = 0;
+
+	/**
+	 * Unregister a compatible decoration class for a specific container type.
+	 */
+	virtual void UnregisterCompatibleDecoration(TSubclassOf<UMovieSceneDecorationContainerObject> ContainerClass, TSubclassOf<UObject> DecorationClass) = 0;
+
+	/**
+	 * Get all compatible decoration classes for a specific container instance.
+	 * This includes both decorations internally marked compatible by a container type and externally registered decorations.
+	 */
+	virtual void GetCompatibleDecorationsForContainer(const UMovieSceneDecorationContainerObject* Container, TSet<UClass*>& OutClasses) const = 0;
 };

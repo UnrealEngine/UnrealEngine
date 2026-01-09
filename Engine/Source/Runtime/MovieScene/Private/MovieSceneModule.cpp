@@ -12,6 +12,7 @@
 #include "Modules/VisualizerDebuggingState.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "EntitySystem/MovieSceneEntityManager.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
 
 DEFINE_LOG_CATEGORY(LogMovieScene);
 DEFINE_LOG_CATEGORY(LogMovieSceneECS);
@@ -140,10 +141,69 @@ public:
 	{
 		return ModuleHandle;
 	}
+	
+	virtual void RegisterCompatibleDecoration(TSubclassOf<UMovieSceneDecorationContainerObject> ContainerClass, TSubclassOf<UObject> DecorationClass) override
+	{
+		if (!ContainerClass || !DecorationClass)
+		{
+			return;
+		}
+
+		TSet<TSubclassOf<UObject>>& Decorations = CompatibleDecorations.FindOrAdd(ContainerClass);
+		Decorations.Add(DecorationClass);
+	}
+
+	virtual void UnregisterCompatibleDecoration(TSubclassOf<UMovieSceneDecorationContainerObject> ContainerClass, TSubclassOf<UObject> DecorationClass) override
+	{
+		if (!ContainerClass || !DecorationClass)
+		{
+			return;
+		}
+
+		if (TSet<TSubclassOf<UObject>>* Decorations = CompatibleDecorations.Find(ContainerClass))
+		{
+			Decorations->Remove(DecorationClass);
+			if (Decorations->IsEmpty())
+			{
+				CompatibleDecorations.Remove(ContainerClass);
+			}
+		}
+	}
+
+	virtual void GetCompatibleDecorationsForContainer(const UMovieSceneDecorationContainerObject* Container, TSet<UClass*>& OutClasses) const override
+	{
+		if (!Container)
+		{
+			return;
+		}
+
+		// First get the decorations from the container's own implementation
+		Container->GetCompatibleUserDecorations(OutClasses);
+
+		// Then add any registered decorations for this class and its parent classes
+		UClass* ContainerClass = Container->GetClass();
+		while (ContainerClass && ContainerClass->IsChildOf(UMovieSceneDecorationContainerObject::StaticClass()))
+		{
+			if (const TSet<TSubclassOf<UObject>>* RegisteredDecorations = CompatibleDecorations.Find(ContainerClass))
+			{
+				for (const TSubclassOf<UObject>& DecorationClass : *RegisteredDecorations)
+				{
+					if (DecorationClass)
+					{
+						OutClasses.Add(DecorationClass);
+					}
+				}
+			}
+			ContainerClass = ContainerClass->GetSuperClass();
+		}
+	}
 
 private:
 	TSharedPtr<FMovieSceneModule> ModuleHandle;
 	TMap<FName, FMovieSceneEvaluationGroupParameters> EvaluationGroupParameters;
+
+	// Map from container class to set of compatible decoration classes
+	TMap<TSubclassOf<UMovieSceneDecorationContainerObject>, TSet<TSubclassOf<UObject>>> CompatibleDecorations;
 };
 
 
