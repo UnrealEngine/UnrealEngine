@@ -88,6 +88,12 @@ void UCommonLazyWidget::SetForceShowSpinner(bool bShowLoading)
 
 void UCommonLazyWidget::CancelStreaming()
 {
+	if (StreamingHandle.IsValid())
+	{
+		StreamingHandle->CancelHandle();
+		StreamingHandle.Reset();
+	}
+
 	if (MyLoadGuard.IsValid())
 	{
 		MyLoadGuard->SetForceShowSpinner(false);
