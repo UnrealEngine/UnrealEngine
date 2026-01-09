@@ -93,6 +93,8 @@ namespace UnrealBuildTool
 
 		public bool bEnableRayTracing => Inner.bEnableRayTracing;
 
+		public bool bForceTargetNameAsExeName => Inner.bForceTargetNameAsExeName;
+
 #pragma warning restore CS1591
 		#endregion
 	}

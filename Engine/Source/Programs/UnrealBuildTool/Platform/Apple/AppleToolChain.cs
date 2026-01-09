@@ -1189,7 +1189,7 @@ namespace UnrealBuildTool
 		public static Action CreatePostBuildSyncAction(ReadOnlyTargetRules Target, FileItem Executable, DirectoryReference IntermediateDir, IActionGraphBuilder Graph, bool bNoEntitlements = false)
 		{
 			ApplePostBuildSyncTarget PostBuildSync = new(Target, Executable, IntermediateDir);
-			FileReference PostBuildSyncFile = FileReference.Combine(IntermediateDir!, "PostBuildSync.json");
+			FileReference PostBuildSyncFile = FileReference.Combine(IntermediateDir!, $"PostBuildSync_{Target.Name}.json");
 			DirectoryReference.CreateDirectory(PostBuildSyncFile.Directory);
 			using (FileStream stream = new(PostBuildSyncFile.FullName, FileMode.Create, FileAccess.Write))
 			{
