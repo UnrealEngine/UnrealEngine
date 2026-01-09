@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ConversationCompiler.h"
+
+#include "CommonConversationGraphModule.h"
 #include "ConversationGraph.h"
 #include "ConversationGraphSchema.h"
 #include "ConversationDatabase.h"
@@ -238,6 +240,14 @@ void FConversationCompiler::RebuildBank(UConversationDatabase* ConversationAsset
 					{
 						TaskNode->SubNodes.Add(TaskSubNode);
 					}
+					else
+					{
+						UE_LOG(LogCommonConversationGraph, Warning, TEXT("Invalid TaskSubNode inside Conversation Asset %s"), *ConversationAsset->GetPrimaryAssetId().ToString());
+					}
+				}
+				else
+				{
+					UE_LOG(LogCommonConversationGraph, Warning, TEXT("Invalid TypedSubNode inside Conversation Asset %s"), *ConversationAsset->GetPrimaryAssetId().ToString());
 				}
 			}
 		}
