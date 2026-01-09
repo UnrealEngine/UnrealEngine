@@ -281,7 +281,12 @@ bool SImTabGroup::IsTabForegrounded(const FName& TabId) const
 		{
 			if (Tab.TabWidget.IsValid() && Tab.TabId == TabId)
 			{
-				return Tab.TabWidget->IsForeground();
+				if (Tab.TabWidget->IsForeground())
+				{
+					return true;
+				}
+				
+				return (Tab.TabWidget->IsInSidebar() && Tab.TabWidget->IsDrawerOpen());
 			}
 		}
 	}

@@ -26,6 +26,21 @@ public:
 	}
 
 	UE_API void ForceCloseTab();
+	
+	bool IsDrawerOpen() const
+	{
+		return bDrawerOpen;
+	}
+
+	void OnDrawerOpened()
+	{
+		bDrawerOpen = true;
+	}
+
+	void OnDrawerClosed()
+	{
+		bDrawerOpen = false;
+	}
 
 	FName TabId = NAME_None;
 	FSlateIcon TabIcon;
@@ -33,6 +48,7 @@ public:
 
 private:
 	TSharedPtr<SImStackBox> Container;
+	bool bDrawerOpen = false;
 };
 
 #undef UE_API

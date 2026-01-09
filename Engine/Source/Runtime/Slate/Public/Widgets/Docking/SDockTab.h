@@ -213,6 +213,9 @@ public:
 	/** Gets the dock area that this resides in */
 	SLATE_API TSharedPtr<class SDockingArea> GetDockArea() const;
 
+	/** Returns true if this docktab is in a sidebar. */
+	SLATE_API bool IsInSidebar() const;
+
 	/** Get the window in which this tab's tabmanager has placed it */
 	SLATE_API TSharedPtr<SWindow> GetParentWindow() const;
 

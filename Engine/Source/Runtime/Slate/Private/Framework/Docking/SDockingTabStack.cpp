@@ -15,6 +15,7 @@
 #include "Framework/Docking/SDockingCross.h"
 #include "Framework/Docking/FDockingDragOperation.h"
 #include "Framework/Docking/TabCommands.h"
+#include "Framework/Docking/STabDrawer.h"
 #include "Brushes/SlateColorBrush.h"
 
 #define LOCTEXT_NAMESPACE "DockTabStack"
@@ -504,6 +505,19 @@ FReply SDockingTabStack::OnDrop( const FGeometry& MyGeometry, const FDragDropEve
 
 void SDockingTabStack::OnFocusChanging( const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent)
 {
+	// If the new widget is a drawer within the tab, the tab does not need to be activated.
+	// This prevents the focus being reset back to the containing tab and instantly closing the drawer.
+	if (NewWidgetPath.IsValid())
+	{
+		if (TSharedPtr<SWidget> LastWidget = NewWidgetPath.GetLastWidget())
+		{
+			if (LastWidget->GetType() == STabDrawer::StaticWidgetClass().GetWidgetType())
+			{
+				return;
+			}
+		}
+	}
+
 	const TSharedPtr<SDockTab> ForegroundTab = TabWell->GetForegroundTab();
 	if ( ForegroundTab.IsValid() )
 	{

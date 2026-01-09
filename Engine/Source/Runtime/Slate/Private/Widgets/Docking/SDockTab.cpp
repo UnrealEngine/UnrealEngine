@@ -395,6 +395,16 @@ TSharedPtr<SDockingArea> SDockTab::GetDockArea() const
 	return {};
 }
 
+bool SDockTab::IsInSidebar() const
+{
+	if (TSharedPtr<SDockingArea> DockingArea = GetDockArea())
+	{
+		return DockingArea->IsTabInSidebar(SharedThis(const_cast<SDockTab*>(this)));
+	}
+
+	return false;
+}
+
 TSharedPtr<SWindow> SDockTab::GetParentWindow() const
 {
 	TSharedPtr<SDockingArea> DockingAreaPtr = this->GetDockArea();
