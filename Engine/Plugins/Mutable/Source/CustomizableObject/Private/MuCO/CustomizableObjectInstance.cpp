@@ -3608,8 +3608,8 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 
 	// Set Min LOD (Override the Reference Skeletal Mesh LOD Settings)
 	const UModelResources& ModelResources = CustomizableObject.GetPrivate()->GetModelResourcesChecked();
-	SkeletalMesh->SetMinLod(FMath::Max(ModelResources.MinLODs.FindChecked(ComponentId).GetDefault(), static_cast<int32>(Context->FirstLODAvailable[ComponentName])));
-	SkeletalMesh->SetQualityLevelMinLod(ModelResources.MinQualityLevelLODs.FindChecked(ComponentId));
+	SkeletalMesh->SetMinLod(FMath::Max(ModelResources.MinLODPerComponent.FindChecked(ComponentId).GetDefault(), static_cast<int32>(Context->FirstLODAvailable[ComponentName])));
+	SkeletalMesh->SetQualityLevelMinLod(ModelResources.MinQualityLevelLODPerComponent.FindChecked(ComponentId));
 
 	// Set up unreal's default material, will be replaced when building materials
 	{
@@ -6293,7 +6293,7 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 		MutableUpdateCandidate.QualitySettingMinLODs.Add(ComponentName, MinLODIdx);
 
 		int32 MaxLODIdx = 0;
-		if (const uint8* Found = ModelResources->NumLODs.Find(ComponentId))
+		if (const uint8* Found = ModelResources->NumLODsAvailable.Find(ComponentId))
 		{
 			MaxLODIdx = *Found - 1;
 		}
@@ -6319,7 +6319,7 @@ void UCustomizableObjectInstance::SetRequestedLODs(const TMap<FName, uint8>& InM
 			PrivateData->SetCOInstanceFlags(InMinLOD > CurrentMinLOD ? PendingLODsDowngrade : ECONone);
 
 			uint8 FirstNonStreamedLODIndex = 0;
-			if (const uint8* Found = ModelResources->MaxNumStreamedLODs.Find(ComponentId))
+			if (const uint8* Found = ModelResources->NumLODsToStream.Find(ComponentId))
 			{
 				FirstNonStreamedLODIndex = *Found;
 			}

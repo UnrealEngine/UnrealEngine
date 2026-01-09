@@ -1360,15 +1360,15 @@ public:
 	
 	/** Key is FComponentId. Max number of LODs in the compiled Model. */
 	UPROPERTY()
-	TMap<int32, uint8> NumLODs;
+	TMap<int32, uint8> NumLODsAvailable;
 
 	/** Key is FComponentId. Max number of LODs to stream. Mutable will always generate at least one LOD. */
 	UPROPERTY()
-	TMap<int32, uint8> MaxNumStreamedLODs;
+	TMap<int32, uint8> NumLODsToStream;
 
 	/** Key is FComponentId. First LOD available, some platforms may remove lower LODs when cooking, this MinLOD represents the first LOD we can generate */
 	UPROPERTY()
-	TMap<int32, uint8> FirstLODs;
+	TMap<int32, uint8> FirstLODAvailable;
 
 	/** Key is FComponentId. Name of all possible components. */
 	UPROPERTY()
@@ -1376,11 +1376,11 @@ public:
 
 	/** Key is FComponentId. Minimum LOD to render per Platform. */
 	UPROPERTY()
-	TMap<int32, FPerPlatformInt> MinLODs;
+	TMap<int32, FPerPlatformInt> MinLODPerComponent;
 
 	/** Key is FComponentId. Minimum LOD to render per Quality level. */
 	UPROPERTY()
-	TMap<int32, FPerQualityLevelInt> MinQualityLevelLODs;
+	TMap<int32, FPerQualityLevelInt> MinQualityLevelLODPerComponent;
 
 	UPROPERTY()
 	TMap<FString, TObjectPtr<UTexture>> TextureParameterDefaultValues;

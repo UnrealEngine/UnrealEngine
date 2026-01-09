@@ -258,8 +258,8 @@ FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInst
 		{
 			const FName& ComponentName = ModelResources->ComponentNamesPerObjectComponent[ComponentId];
 			
-			FirstLODAvailable.Add(ComponentName, ModelResources->FirstLODs[ComponentId]);
-			FirstResidentLOD.Add(ComponentName, ModelResources->MaxNumStreamedLODs[ComponentId]);
+			FirstLODAvailable.Add(ComponentName, ModelResources->FirstLODAvailable[ComponentId]);
+			FirstResidentLOD.Add(ComponentName, ModelResources->NumLODsToStream[ComponentId]);
 		}
 	}
 

@@ -1979,7 +1979,7 @@ uint8 UCustomizableObjectPrivate::GetMinLODIndex(const UE::Mutable::Private::FCo
 				// Value extracted from the Scalability.ini of the current platform (if found).
 				const int32 QualityLevel = UCustomizableObjectSystem::GetInstance()->GetSkeletalMeshMinLODQualityLevel();
 
-				const FPerQualityLevelInt* QualityLevelInt = LocalModelResources->MinQualityLevelLODs.Find(ComponentId);
+				const FPerQualityLevelInt* QualityLevelInt = LocalModelResources->MinQualityLevelLODPerComponent.Find(ComponentId);
 				if (ensure(QualityLevelInt))
 				{
 					MinLODIdx = QualityLevelInt->GetValue(QualityLevel);
@@ -1988,7 +1988,7 @@ uint8 UCustomizableObjectPrivate::GetMinLODIndex(const UE::Mutable::Private::FCo
 		}
 		else
 		{
-			const FPerPlatformInt* PlatformInt = LocalModelResources->MinLODs.Find(ComponentId);
+			const FPerPlatformInt* PlatformInt = LocalModelResources->MinLODPerComponent.Find(ComponentId);
 			if (ensure(PlatformInt))
 			{
 				MinLODIdx = PlatformInt->GetValue();
@@ -2001,7 +2001,7 @@ uint8 UCustomizableObjectPrivate::GetMinLODIndex(const UE::Mutable::Private::FCo
 
 	if (LocalModelResources)
 	{
-		if (const uint8* Result = LocalModelResources->FirstLODs.Find(ComponentId))
+		if (const uint8* Result = LocalModelResources->FirstLODAvailable.Find(ComponentId))
 		{
 			FirstLODAvailable = *Result;
 		}
@@ -3461,8 +3461,8 @@ void UCustomizableObjectPrivate::LogMemory()
 				Arch << ModelResources->ClothSharedConfigsData;
 				Arch << ModelResources->ClothingAssetsData;
 				Arch << ModelResources->ComponentNamesPerObjectComponent;
-				Arch << ModelResources->MinLODs;
-				Arch << ModelResources->MinQualityLevelLODs;
+				Arch << ModelResources->MinLODPerComponent;
+				Arch << ModelResources->MinQualityLevelLODPerComponent;
 				
 				ModeleResData += ModelResources->StreamedResourceData.GetAllocatedSize();
 				for (FCustomizableObjectStreamedResourceData& Data : ModelResources->StreamedResourceData)
