@@ -195,6 +195,9 @@ struct FStateTreeInstanceStorage
 	/** Resets the list of broadcasted delegates. */
 	UE_API void ResetBroadcastedDelegates();
 
+	/** Resets the list of broadcasted delegates and returns it's copy. */
+	UE_API TArray<FStateTreeDelegateDispatcher> StealBroadcastedDelegates();
+
 	/** @return true if there's any broadcasted delegates. */
 	UE_API bool HasBroadcastedDelegates() const;
 

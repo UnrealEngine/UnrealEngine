@@ -157,7 +157,7 @@ namespace UE::StateTree::ExecutionContext::Private
 
 	static constexpr int32 ExpectedAmountTransitionEvent = 8;
 	using FSharedEventInlineArray = TArray<FStateTreeSharedEvent, TInlineAllocator<ExpectedAmountTransitionEvent, FNonconcurrentLinearArrayAllocator>>;
-	void GetTriggerTransitionEvent(const FCompactStateTransition& Transition, FStateTreeInstanceStorage& Storage, const FStateTreeSharedEvent& TransitionEvent, const TArrayView<const FStateTreeSharedEvent> EventsToProcess, FSharedEventInlineArray& OutTransitionEvents)
+	void GetTriggerTransitionEvent(const FCompactStateTransition& Transition, TConstArrayView<FStateTreeDelegateDispatcher> BroadcastedDelegates, const FStateTreeSharedEvent& TransitionEvent, const TArrayView<const FStateTreeSharedEvent> EventsToProcess, FSharedEventInlineArray& OutTransitionEvents)
 	{
 		if (Transition.Trigger == EStateTreeTransitionTrigger::OnEvent)
 		{
@@ -186,7 +186,7 @@ namespace UE::StateTree::ExecutionContext::Private
 		}
 		else if (EnumHasAnyFlags(Transition.Trigger, EStateTreeTransitionTrigger::OnDelegate))
 		{
-			if (Storage.IsDelegateBroadcasted(Transition.RequiredDelegateDispatcher))
+			if (BroadcastedDelegates.Contains(Transition.RequiredDelegateDispatcher))
 			{
 				// Dummy event to make sure we iterate the transition loop once.
 				OutTransitionEvents.Emplace(FStateTreeSharedEvent());
@@ -1952,7 +1952,7 @@ void FStateTreeExecutionContext::TickTriggerTransitionsInternal()
 		}
 
 		// Stop as soon as have found a running state.
-		if (Exec.LastTickStatus == EStateTreeRunStatus::Running)
+		if (Exec.LastTickStatus == EStateTreeRunStatus::Running && !Storage.HasBroadcastedDelegates())
 		{
 			break;
 		}
@@ -5602,6 +5602,10 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 
 	RequestedTransition.Reset();
 
+	check(CurrentlyProcessedBroadcastedDelegates.IsEmpty());
+	CurrentlyProcessedBroadcastedDelegates = Storage.StealBroadcastedDelegates();
+	ON_SCOPE_EXIT{ CurrentlyProcessedBroadcastedDelegates.Empty(); };
+
 	//
 	// Process transition requests
 	//
@@ -5683,7 +5687,7 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 	{
 		// Re-cache bHasEvents, RequestTransition above can create new events.
 		const bool bHasEvents = EventQueue && EventQueue->HasEvents();
-		const bool bHasBroadcastedDelegates = Storage.HasBroadcastedDelegates();
+		const bool bHasBroadcastedDelegates = !CurrentlyProcessedBroadcastedDelegates.IsEmpty();
 
 		// Transition() can TriggerTransitions() in a loop when a sub-frame completes.
 		//We do not want to evaluate the transition from that sub-frame.
@@ -5868,7 +5872,7 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 				}
 
 				UE::StateTree::ExecutionContext::Private::FSharedEventInlineArray TransitionEvents;
-				UE::StateTree::ExecutionContext::Private::GetTriggerTransitionEvent(Transition, Storage, FStateTreeSharedEvent(), GetEventsToProcessView(), TransitionEvents);
+				UE::StateTree::ExecutionContext::Private::GetTriggerTransitionEvent(Transition, CurrentlyProcessedBroadcastedDelegates, FStateTreeSharedEvent(), GetEventsToProcessView(), TransitionEvents);
 
 				for (const FStateTreeSharedEvent& TransitionEvent : TransitionEvents)
 				{
@@ -5962,8 +5966,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		EventQueue->Reset();
 	}
-
-	Storage.ResetBroadcastedDelegates();
 
 	//
 	// Check state completion transitions.
@@ -8050,7 +8052,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_TryFollowTransitions(
 		}
 
 		FSharedEventInlineArray TransitionEvents;
-		GetTriggerTransitionEvent(Transition, Storage, Args.TransitionEvent, GetEventsToProcessView(), TransitionEvents);
+		GetTriggerTransitionEvent(Transition, CurrentlyProcessedBroadcastedDelegates, Args.TransitionEvent, GetEventsToProcessView(), TransitionEvents);
 
 		for (const FStateTreeSharedEvent& SelectedStateTransitionEvent : TransitionEvents)
 		{

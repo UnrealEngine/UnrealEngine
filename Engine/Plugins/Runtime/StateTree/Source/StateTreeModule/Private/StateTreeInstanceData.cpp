@@ -563,9 +563,9 @@ bool FStateTreeInstanceStorage::IsDelegateBroadcasted(const FStateTreeDelegateDi
 	return BroadcastedDelegates.Contains(Dispatcher);
 }
 
-void FStateTreeInstanceStorage::ResetBroadcastedDelegates()
+TArray<FStateTreeDelegateDispatcher> FStateTreeInstanceStorage::StealBroadcastedDelegates()
 {
-	BroadcastedDelegates.Empty();
+	return MoveTemp(BroadcastedDelegates);
 }
 
 bool FStateTreeInstanceStorage::HasBroadcastedDelegates() const

@@ -1590,6 +1590,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** When set, start the transitions loop from TriggerTransitionsFromFrameIndex. */
 	TOptional<int32> TriggerTransitionsFromFrameIndex;
 
+	/** Current broadcasted delegates we're processing. */
+	TArray<FStateTreeDelegateDispatcher> CurrentlyProcessedBroadcastedDelegates;
+
 	/** Current frame we're processing. */
 	const FStateTreeExecutionFrame* CurrentlyProcessedParentFrame = nullptr; 
 	const FStateTreeExecutionFrame* CurrentlyProcessedFrame = nullptr; 

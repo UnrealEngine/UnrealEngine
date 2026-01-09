@@ -170,6 +170,51 @@ struct FStateTreeTest_Delegate_Transitions : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Delegate_Transitions, "System.StateTree.Delegate.Transitions");
 
+struct FStateTreeTest_Delegate_BroadcastingInTransitionsTick : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+		UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Root")));
+
+		UStateTreeState& StateA = Root.AddChildState("A");
+		UStateTreeState& StateB = Root.AddChildState("B");
+
+		FStateTreeTransition& TransitionAToA = StateA.AddTransition(EStateTreeTransitionTrigger::OnDelegate, EStateTreeTransitionType::GotoState, &StateA);
+		FStateTreeTransition& TransitionRootToB = Root.AddTransition(EStateTreeTransitionTrigger::OnDelegate, EStateTreeTransitionType::GotoState, &StateB);
+
+		TStateTreeEditorNode<FTestTask_BroadcastDelegate>& DispatcherTask0 = Root.AddTask<FTestTask_BroadcastDelegate>(FName(TEXT("DispatcherTask0")));
+		TStateTreeEditorNode<FTestTask_BroadcastDelegate>& DispatcherTask1 = StateA.AddTask<FTestTask_BroadcastDelegate>(FName(TEXT("DispatcherTask1")));
+
+		EditorData.AddPropertyBinding(FPropertyBindingPath(DispatcherTask0.ID, GET_MEMBER_NAME_CHECKED(FTestTask_BroadcastDelegate_InstanceData, OnTickDelegate)), FPropertyBindingPath(TransitionAToA.ID, GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener)));
+		EditorData.AddPropertyBinding(FPropertyBindingPath(DispatcherTask1.ID, GET_MEMBER_NAME_CHECKED(FTestTask_BroadcastDelegate_InstanceData, OnExitDelegate)), FPropertyBindingPath(TransitionRootToB.ID, GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener)));
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bResult = Compiler.Compile(StateTree);
+		AITEST_TRUE("StateTree should get compiled", bResult);
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		const bool bInitSucceeded = Exec.IsValid();
+		AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+		Exec.Start();
+		AITEST_TRUE(TEXT("StateTree Active States should be in Root/A"), Exec.ExpectInActiveStates(Root.Name, StateA.Name));
+		Exec.LogClear();
+
+		Exec.Tick(0.1f);
+		AITEST_TRUE(TEXT("StateTree Active States should be in Root/B"), Exec.ExpectInActiveStates(Root.Name, StateB.Name));
+		Exec.LogClear();
+
+		Exec.Stop();
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Delegate_BroadcastingInTransitionsTick, "System.StateTree.Delegate.BroadcastingInTransitionsTick");
+
 struct FStateTreeTest_Delegate_Rebroadcasting : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
