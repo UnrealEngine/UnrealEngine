@@ -240,7 +240,12 @@ namespace uba
 
 		if (IsRunningWine())
 		{
-			g_wineDll = LoadLibrary(TC("UbaWine.dll.so"));
+			StringBuffer<> dllPath;
+			if (GetDirectoryOfCurrentModule(logger, dllPath))
+				dllPath.EnsureEndsWithSlash();
+			dllPath.Append(TCV("UbaWine.dll.so"));
+
+			g_wineDll = LoadLibrary(dllPath.data);
 			if (g_wineDll)
 				SocketInitWine(logger, g_wineDll);
 			else// if (FileExists(logger, TC("UbaWine.dll.so")))
