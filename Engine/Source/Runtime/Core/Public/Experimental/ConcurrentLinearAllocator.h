@@ -5,6 +5,7 @@
 #include <atomic>
 #include <type_traits>
 
+#include "AutoRTFM.h"
 #include "HAL/Memory.h"
 #include "HAL/UnrealMemory.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -347,6 +348,22 @@ public:
 	static inline void* Malloc(SIZE_T Size, uint32 Alignment)
 	{
 		checkSlow(Alignment >= 1 && FMath::IsPowerOfTwo(Alignment));
+
+		if (AutoRTFM::IsClosed())
+		{
+			void* const Pointer = AutoRTFM::Open([Size, Alignment]
+			{
+				return Malloc(Size, Alignment);
+			});
+
+			AutoRTFM::OnAbort([Pointer]
+			{
+				Free(Pointer);
+			});
+
+			return Pointer;
+		}
+
 		if constexpr (!SupportsFastPath)
 		{
 			Alignment = (Alignment < alignof(FAllocationHeader)) ? alignof(FAllocationHeader) : Alignment; 
@@ -486,6 +503,16 @@ public:
 	{
 		if(Pointer != nullptr)
 		{
+			if (AutoRTFM::IsClosed())
+			{
+				AutoRTFM::OnCommit([Pointer]
+				{
+					Free(Pointer);
+				});
+
+				return;
+			}
+
 			if constexpr (SupportsFastPath)
 			{
 				MemoryTrace_Free(uint64(Pointer));
@@ -523,7 +550,7 @@ public:
 		}
 	}
 
-	static inline SIZE_T GetAllocationSize(void* Pointer)
+	AUTORTFM_OPEN static inline SIZE_T GetAllocationSize(void* Pointer)
 	{
 		if (Pointer)
 		{

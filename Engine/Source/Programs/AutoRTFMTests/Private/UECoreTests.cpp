@@ -9,6 +9,7 @@
 #include "AutoRTFM/Testing.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Delegates/IDelegateInstance.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/MallocLeakDetection.h"
@@ -2379,5 +2380,69 @@ TEST_CASE("UECore.ArchiveObjectCrc32")
 		{
 			Archive.Crc32(NewObject<UMyAutoRTFMTestObject>());
 		});
+	}
+}
+
+TEST_CASE("UECore.FConcurrentLinearAllocator")
+{
+	SECTION("Malloc")
+	{
+		int32* Allocation = nullptr;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Allocation = static_cast<int32*>(FConcurrentLinearAllocator::Malloc(sizeof(int32), alignof(int32)));
+			*Allocation = 42;
+		});
+
+		REQUIRE(Allocation);
+		REQUIRE(*Allocation == 42);
+
+		FConcurrentLinearAllocator::Free(Allocation);
+	}
+
+	SECTION("Free")
+	{
+		int32* Allocation = static_cast<int32*>(FConcurrentLinearAllocator::Malloc(sizeof(int32), alignof(int32)));
+		REQUIRE(Allocation);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FConcurrentLinearAllocator::Free(Allocation);
+		});
+	}
+
+	SECTION("Realloc")
+	{
+		int32* Allocation = static_cast<int32*>(FConcurrentLinearAllocator::Malloc(sizeof(int32), alignof(int32)));
+		REQUIRE(Allocation);
+
+		Allocation[0] = 42;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Allocation = static_cast<int32*>(FConcurrentLinearAllocator::Realloc(Allocation, 2 * sizeof(int32), alignof(int32)));
+			Allocation[1] = 13;
+		});
+
+		REQUIRE(Allocation);
+		REQUIRE(Allocation[0] == 42);
+		REQUIRE(Allocation[1] == 13);
+		FConcurrentLinearAllocator::Free(Allocation);
+	}
+
+	SECTION("GetAllocationSize")
+	{
+		int32* Allocation = static_cast<int32*>(FConcurrentLinearAllocator::Malloc(sizeof(int32), alignof(int32)));
+		REQUIRE(Allocation);
+
+		const size_t AllocationSize = FConcurrentLinearAllocator::GetAllocationSize(Allocation);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(AllocationSize == FConcurrentLinearAllocator::GetAllocationSize(Allocation));
+		});
+
+		FConcurrentLinearAllocator::Free(Allocation);
 	}
 }
