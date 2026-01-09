@@ -586,6 +586,8 @@ TMap<FName, FPhysicsControlNames> UPhysicsControlComponent::CreateControlsFromLi
 				ParentBoneName = WorldBoneName;
 			}
 
+			// When the control is created it will be added to SetName, which will be something like
+			// WorldSpace_Head, as well as "All".
 			const FName ControlName = CreateControl(
 				ParentComponent, ParentBoneName, BonesInLimb.SkeletalMeshComponent.Get(), ChildBoneName,
 				ControlData, FPhysicsControlTarget(), FName(SetName));
@@ -594,7 +596,7 @@ TMap<FName, FPhysicsControlNames> UPhysicsControlComponent::CreateControlsFromLi
 			{
 				LimbResult.Names.Add(ControlName);
 				AllControls.Names.Add(ControlName);
-				NameRecords.AddControl(ControlName, GetControlTypeName(ControlType));
+				NameRecords.AddControl(ControlName, { LimbName, GetControlTypeName(ControlType) }, false);
 			}
 			else
 			{
@@ -686,7 +688,8 @@ TMap<FName, FPhysicsControlNames> UPhysicsControlComponent::CreateControlsFromLi
 			{
 				LimbResult.Names.Add(ControlName);
 				AllControls.Names.Add(ControlName);
-				NameRecords.AddControl(ControlName, GetControlTypeName(EPhysicsControlType::ParentSpace));
+				NameRecords.AddControl(
+					ControlName, { LimbName, GetControlTypeName(EPhysicsControlType::ParentSpace) }, false);
 			}
 			else
 			{

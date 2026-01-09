@@ -14,22 +14,22 @@
  */
 struct FPhysicsControlNameRecords
 {
-	/** Adds Name to SetName as well as adding it to the set "All" */
-	void AddControl(FName Name, FName SetName);
-	/** Adds Name to SetNames as well as adding it to the set "All" */
-	void AddControl(FName Name, const TArray<FName>& SetNames);
-	/** Adds a collection of Names to SetName as well as adding them to the set "All"  */
-	void AddControls(const TArray<FName>& ControlNames, const FName SetName);
+	/** Adds Name to SetName as well as optionally adding it to the set "All" */
+	void AddControl(FName Name, FName SetName, bool bAddToAll = true);
+	/** Adds Name to SetNames as well as optionally adding it to the set "All" */
+	void AddControl(FName Name, TConstArrayView<FName> SetNames, bool bAddToAll = true);
+	/** Adds a collection of Names to SetName as well as optionally adding them to the set "All"  */
+	void AddControls(TConstArrayView<FName> ControlNames, const FName SetName, bool bAddToAll = true);
 	/** Removes Name from all Sets */
 	void RemoveControl(FName Name);
 	const TArray<FName>& GetControlNamesInSet(FName SetName) const;
 
-	/** Adds Name to SetName as well as adding it to the set "All" */
-	void AddBodyModifier(FName Name, FName SetName);
-	/** Adds Name to SetNames as well as adding it to the set "All" */
-	void AddBodyModifier(FName Name, const TArray<FName>& SetNames);
-	/** Adds a collection of Names to SetName as well as adding them to the set "All"  */
-	void AddBodyModifiers(const TArray<FName>& BodyModifierNames, const FName SetName);
+	/** Adds Name to SetName as well as optionally adding it to the set "All" */
+	void AddBodyModifier(FName Name, FName SetName, bool bAddToAll = true);
+	/** Adds Name to SetNames as well as optionally adding it to the set "All" */
+	void AddBodyModifier(FName Name, TConstArrayView<FName> SetNames, bool bAddToAll = true);
+	/** Adds a collection of Names to SetName as well as optionally adding them to the set "All"  */
+	void AddBodyModifiers(TConstArrayView<FName> BodyModifierNames, const FName SetName, bool bAddToAll = true);
 	/** Removes Name from all Sets */
 	void RemoveBodyModifier(FName Name);
 	const TArray<FName>& GetBodyModifierNamesInSet(FName SetName) const;

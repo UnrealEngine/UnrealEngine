@@ -2,7 +2,7 @@
 #include "PhysicsControlNameRecords.h"
 
 //======================================================================================================================
-void AddUniqueNamesToSet(const TArray<FName>& Names, const FName SetName, TMap<FName, TArray<FName>>& SetCollection)
+void AddUniqueNamesToSet(TConstArrayView<FName> Names, const FName SetName, TMap<FName, TArray<FName>>& SetCollection)
 {
 	if (!SetName.IsNone())
 	{
@@ -15,17 +15,20 @@ void AddUniqueNamesToSet(const TArray<FName>& Names, const FName SetName, TMap<F
 }
 
 //======================================================================================================================
-void FPhysicsControlNameRecords::AddControl(FName Name, FName SetName)
+void FPhysicsControlNameRecords::AddControl(FName Name, FName SetName, bool bAddToAll)
 {
 	if (!SetName.IsNone())
 	{
 		ControlSets.FindOrAdd(SetName).AddUnique(Name);
 	}
-	ControlSets.FindOrAdd(TEXT("All")).AddUnique(Name);
+	if (bAddToAll)
+	{
+		ControlSets.FindOrAdd(TEXT("All")).AddUnique(Name);
+	}
 }
 
 //======================================================================================================================
-void FPhysicsControlNameRecords::AddControl(FName Name, const TArray<FName>& SetNames)
+void FPhysicsControlNameRecords::AddControl(FName Name, TConstArrayView<FName> SetNames, bool bAddToAll)
 {
 	for (const FName SetName : SetNames)
 	{
@@ -34,15 +37,21 @@ void FPhysicsControlNameRecords::AddControl(FName Name, const TArray<FName>& Set
 			ControlSets.FindOrAdd(SetName).AddUnique(Name);
 		}
 	}
-	ControlSets.FindOrAdd(TEXT("All")).AddUnique(Name);
+	if (bAddToAll)
+	{
+		ControlSets.FindOrAdd(TEXT("All")).AddUnique(Name);
+	}
 }
 
 
 //======================================================================================================================
-void FPhysicsControlNameRecords::AddControls(const TArray<FName>& ControlNames, const FName SetName)
+void FPhysicsControlNameRecords::AddControls(TConstArrayView<FName> ControlNames, const FName SetName, bool bAddToAll)
 {
 	AddUniqueNamesToSet(ControlNames, SetName, ControlSets);
-	AddUniqueNamesToSet(ControlNames, "All", ControlSets);
+	if (bAddToAll)
+	{
+		AddUniqueNamesToSet(ControlNames, "All", ControlSets);
+	}
 }
 
 //======================================================================================================================
@@ -67,17 +76,20 @@ const TArray<FName>& FPhysicsControlNameRecords::GetControlNamesInSet(FName SetN
 }
 
 //======================================================================================================================
-void FPhysicsControlNameRecords::AddBodyModifier(FName Name, FName SetName)
+void FPhysicsControlNameRecords::AddBodyModifier(FName Name, FName SetName, bool bAddToAll)
 {
 	if (!SetName.IsNone())
 	{
 		BodyModifierSets.FindOrAdd(SetName).AddUnique(Name);
 	}
-	BodyModifierSets.FindOrAdd(TEXT("All")).AddUnique(Name);
+	if (bAddToAll)
+	{
+		BodyModifierSets.FindOrAdd(TEXT("All")).AddUnique(Name);
+	}
 }
 
 //======================================================================================================================
-void FPhysicsControlNameRecords::AddBodyModifier(FName Name, const TArray<FName>& SetNames)
+void FPhysicsControlNameRecords::AddBodyModifier(FName Name, TConstArrayView<FName> SetNames, bool bAddToAll)
 {
 	for (FName SetName : SetNames)
 	{
@@ -86,14 +98,21 @@ void FPhysicsControlNameRecords::AddBodyModifier(FName Name, const TArray<FName>
 			BodyModifierSets.FindOrAdd(SetName).AddUnique(Name);
 		}
 	}
-	BodyModifierSets.FindOrAdd(TEXT("All")).AddUnique(Name);
+	if (bAddToAll)
+	{
+		BodyModifierSets.FindOrAdd(TEXT("All")).AddUnique(Name);
+	}
 }
 
 //======================================================================================================================
-void FPhysicsControlNameRecords::AddBodyModifiers(const TArray<FName>& BodyModifierNames, const FName SetName)
+void FPhysicsControlNameRecords::AddBodyModifiers(
+	TConstArrayView<FName> BodyModifierNames, const FName SetName, bool bAddToAll)
 {
 	AddUniqueNamesToSet(BodyModifierNames, SetName, BodyModifierSets);
-	AddUniqueNamesToSet(BodyModifierNames, TEXT("All"), BodyModifierSets);
+	if (bAddToAll)
+	{
+		AddUniqueNamesToSet(BodyModifierNames, TEXT("All"), BodyModifierSets);
+	}
 }
 
 //======================================================================================================================
