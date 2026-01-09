@@ -58,6 +58,15 @@ namespace UAFTestsUtilities
 	UAnimNextVariableEntry* AddVariable(UAnimNextRigVMAsset* InAnimNextAsset, const FAnimNextParamType& InVariableType, const FString& InVariableName = TEXT("NewVariable"), const FString& InDefaultValue = TEXT(""));
 
 	/**
+	 * Adds a new shared variables instance to the AnimNext Asset specified.
+	 *
+	 * @param InAnimNextAsset  A pointer to the AnimNext asset instance.
+	 * @param InSharedVariables:  A pointer to the AnimNext shared variables instance.
+	 * @return A pointer to the object instance for the shared variables, or nullptr otherwise.
+	 */
+	UAnimNextSharedVariablesEntry* AddSharedVariables(UAnimNextRigVMAsset* InAnimNextAsset, UAnimNextSharedVariables* InSharedVariables);
+
+	/**
 	 * Adds a new variable node to the AnimNext graph specified.
 	 *
 	 * @param InParentGraph  A pointer to the AnimNext parent graph instance.

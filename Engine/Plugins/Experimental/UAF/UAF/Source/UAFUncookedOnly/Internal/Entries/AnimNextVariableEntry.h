@@ -89,6 +89,7 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	friend class UE::UAF::Editor::FVariablesOutlinerMode;
 	friend class UE::UAF::UncookedOnly::FModule;
 	friend class UE::UAF::Tests::FVariableReferenceTest;
+	friend struct FAssetVariableTests;
 
 
 	UAnimNextVariableEntry();

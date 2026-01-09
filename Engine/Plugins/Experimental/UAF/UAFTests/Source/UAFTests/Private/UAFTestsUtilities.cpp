@@ -83,7 +83,25 @@ namespace UAFTestsUtilities
 		return EditorData->AddVariable(FName(InVariableName), InVariableType, InDefaultValue);
 	}
 
-		UEdGraphNode* AddVariableNode(UEdGraph* InParentGraph, const UObject* InSourceObject, const FString& InVariableName, const FAnimNextParamType& InVariableType, const FAnimNextSchemaAction_Variable::EVariableAccessorChoice InVariableAccessorChoice, TArray<UEdGraphPin*>& InFromPins, const FVector2f& InVariableLocation)
+	UAnimNextSharedVariablesEntry* AddSharedVariables(UAnimNextRigVMAsset* InAnimNextAsset, UAnimNextSharedVariables* InSharedVariables)
+	{
+		if (!InAnimNextAsset)
+		{
+			UE_LOG(LogTemp, Error, TEXT("Invalid UAnimNextRigVMAsset instance provided."));
+			return nullptr;
+		}
+
+		if (!InSharedVariables)
+		{
+			UE_LOG(LogTemp, Error, TEXT("Invalid UAnimNextSharedVariables instance provided."));
+			return nullptr;
+		}
+		
+		UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
+		return EditorData->AddSharedVariables(InSharedVariables);
+	}
+
+	UEdGraphNode* AddVariableNode(UEdGraph* InParentGraph, const UObject* InSourceObject, const FString& InVariableName, const FAnimNextParamType& InVariableType, const FAnimNextSchemaAction_Variable::EVariableAccessorChoice InVariableAccessorChoice, TArray<UEdGraphPin*>& InFromPins, const FVector2f& InVariableLocation)
 	{
 		if (!InParentGraph)
 		{
