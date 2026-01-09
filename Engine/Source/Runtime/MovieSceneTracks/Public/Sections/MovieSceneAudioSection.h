@@ -224,6 +224,11 @@ private:
 
 	MOVIESCENETRACKS_API void SetCompletionMode();
 
+	// Cache the users intended CompletionMode. 
+	// Used to revert the CompletionMode back to the users intent when not looping (when looping, completion mode is always RestoreState)
+	UPROPERTY()
+	EMovieSceneCompletionMode CachedCompletionMode = EMovieSceneCompletionMode::ProjectDefault;
+
 	/** The sound cue or wave that this section plays */
 	UPROPERTY(EditAnywhere, Category="Audio", BlueprintGetter=GetSound, BlueprintSetter=SetSound)
 	TObjectPtr<USoundBase> Sound;
