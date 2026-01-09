@@ -845,7 +845,8 @@ void TMovieSceneCurveChannelImpl<ChannelType>::DeleteKeysFrom(ChannelType* InCha
 			CurveValueType Value = 0;
 			if (Evaluate(InChannel, InTime, Value))
 			{
-				AddCubicKey(InChannel, InTime, Value);
+				EMovieSceneKeyInterpolation Interpolation = GetInterpolationMode(InChannel, InTime, EMovieSceneKeyInterpolation::SmartAuto);
+				AddKeyToChannel(InChannel, InTime, Value, Interpolation);
 			}
 		}
 	}
