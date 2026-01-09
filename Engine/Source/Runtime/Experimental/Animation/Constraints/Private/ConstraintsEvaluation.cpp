@@ -9,11 +9,11 @@
 namespace UE::Anim::Constraints
 {
 
-static bool	bUseFastEvaluation = false;
+static bool	bUseFastEvaluation = true;
 static FAutoConsoleVariableRef CVarUseFastEvaluation(
 	TEXT("Constraints.UseFastEvaluation"),
 	bUseFastEvaluation,
-	TEXT("Whether to enable fast sequential constraints evaluation. (default is false)") );
+	TEXT("Whether to enable fast sequential constraints evaluation. (default is true)") );
 
 bool UseFastEvaluation()
 {
