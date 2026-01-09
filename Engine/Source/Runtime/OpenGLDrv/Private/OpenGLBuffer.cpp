@@ -316,7 +316,7 @@ void FOpenGLStagingBuffer::Initialize()
 	ShadowSize = 0;
 	Mapping = nullptr;
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-	RHICmdList.EnqueueLambda([&](FRHICommandListImmediate&)
+	RHICmdList.EnqueueLambda([this](FRHICommandListImmediate&)
 	{
 		VERIFY_GL_SCOPE();
 		glGenBuffers(1, &ShadowBuffer);
@@ -339,7 +339,7 @@ void* FOpenGLStagingBuffer::Lock(uint32 Offset, uint32 NumBytes)
 	{
 		void* ReturnValue = nullptr;
 		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-		RHICmdList.EnqueueLambda([&](FRHICommandListImmediate&) {
+		RHICmdList.EnqueueLambda([this, Offset, NumBytes, &ReturnValue](FRHICommandListImmediate&) {
 			VERIFY_GL_SCOPE();
 			check(ShadowBuffer != 0);
 			glBindBuffer(GL_COPY_WRITE_BUFFER, ShadowBuffer);
@@ -365,7 +365,7 @@ void FOpenGLStagingBuffer::Unlock()
 	if (!FOpenGL::SupportsBufferStorage() || !OpenGLConsoleVariables::bUsePersistentMappingStagingBuffer)
 	{
 		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-		RHICmdList.EnqueueLambda([&](FRHICommandListImmediate&) {
+		RHICmdList.EnqueueLambda([this](FRHICommandListImmediate&) {
 			FOpenGL::UnmapBuffer(GL_COPY_WRITE_BUFFER);
 			Mapping = nullptr;
 			glBindBuffer(GL_COPY_WRITE_BUFFER, 0);

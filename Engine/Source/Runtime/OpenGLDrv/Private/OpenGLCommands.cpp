@@ -2562,7 +2562,7 @@ void FOpenGLDynamicRHI::RHIClearMRT(const bool* bClearColorArray,int32 NumClearC
 void FOpenGLDynamicRHI::RHIBlockUntilGPUIdle()
 {
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-	RHICmdList.EnqueueLambda([&](FRHICommandListImmediate&)
+	RHICmdList.EnqueueLambda([](FRHICommandListImmediate&)
 	{
 		FOpenGL::Flush();
 	});

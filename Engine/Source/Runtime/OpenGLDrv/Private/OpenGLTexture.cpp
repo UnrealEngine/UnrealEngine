@@ -308,7 +308,7 @@ FOpenGLTexture::FOpenGLTexture(FOpenGLTexture& Other, const FString& Name, EAlia
 	, bMultisampleRenderbuffer(Other.bMultisampleRenderbuffer)
 {
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-	RHICmdList.EnqueueLambda([&](FRHICommandListImmediate&)
+	RHICmdList.EnqueueLambda([this, &Other](FRHICommandListImmediate&)
 	{
 		AliasResources(Other);
 	});

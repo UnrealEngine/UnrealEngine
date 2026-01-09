@@ -436,12 +436,7 @@ TRefCountPtr<FD3D12Resource> FD3D12DynamicRHI::GetStagingTexture(FRHITexture* Te
 			Subresource = CalcSubresource(InFlags.GetMip(), bIsTextureArray ? InFlags.GetArrayIndex() : 0, TextureRHI->GetNumMips());
 		}
 
-		D3D12_BOX* RectPtr = nullptr; // API prefers NULL for entire texture.
-		if (Rect.left != 0 || Rect.top != 0 || Rect.right != SourceDesc.Width || Rect.bottom != SourceDesc.Height)
-		{
-			// ..Sub rectangle required, use the D3D12_BOX.
-			RectPtr = &Rect;
-		}
+		const bool bSubrect = (Rect.left != 0 || Rect.top != 0 || Rect.right != SourceDesc.Width || Rect.bottom != SourceDesc.Height);
 
 		D3D12_PLACED_SUBRESOURCE_FOOTPRINT DestFootprint{};
 		DestFootprint.Footprint.Depth = 1;
@@ -458,15 +453,23 @@ TRefCountPtr<FD3D12Resource> FD3D12DynamicRHI::GetStagingTexture(FRHITexture* Te
 		ReadbackHeapDesc = DestFootprint;
 
 		// TODO: transition only subresource not the whole resource
-		RHICmdList.TransitionInternal(FRHITransitionInfo(TextureRHI, ERHIAccess::Unknown, ERHIAccess::CopySrc, EResourceTransitionFlags::IgnoreAfterState));
+		RHICmdList.Transition(FRHITransitionInfo(TextureRHI, ERHIAccess::Unknown, ERHIAccess::CopySrc, EResourceTransitionFlags::IgnoreAfterState));
 
-		RHICmdList.EnqueueLambda([&](FRHICommandList& ExecutingCmdList)
+		RHICmdList.EnqueueLambda(
+		[Texture, GPUIndex, Rect, bSubrect, DestCopyLocation = MoveTemp(DestCopyLocation), SourceCopyLocation = MoveTemp(SourceCopyLocation)](FRHICommandList& ExecutingCmdList)
 		{
 			FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
 
 			//FScopedResourceBarrier ScopeResourceBarrierSource(Context, Texture->GetResource(), &Texture->ResourceLocation, D3D12_RESOURCE_STATE_COPY_SOURCE, SourceCopyLocation.SubresourceIndex);
 			Context.FlushResourceBarriers();
 			// Upload heap doesn't need to transition
+
+			const D3D12_BOX* RectPtr = nullptr; // API prefers NULL for entire texture.
+			if (bSubrect)
+			{
+				// ..Sub rectangle required, use the D3D12_BOX.
+				RectPtr = &Rect;
+			}
 
 			Context.CopyTextureRegionChecked(
 				&DestCopyLocation,
@@ -776,19 +779,20 @@ void FD3D12DynamicRHI::ReadSurfaceDataMSAARaw(FRHITexture* TextureRHI, FIntRect 
 	// Can be optimized by doing all subsamples into a large enough rendertarget in one pass (multiple draw calls)
 	for (uint32 SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
 	{
-		RHICmdList.EnqueueLambda([&](FRHICommandListBase& ExecutingCmdList)
+		RHICmdList.EnqueueLambda(
+		[Texture, GPUIndex, SampleIndex, InRect, Rect, NonMSAADesc, NonMSAATexture2D, NonMSAARTV, StagingTexture2D, DestCopyLocation = MoveTemp(DestCopyLocation), SourceCopyLocation = MoveTemp(SourceCopyLocation)](FRHICommandListBase& ExecutingCmdList) mutable
 		{
 			FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
 
 			// Resolve the sample to the non-MSAA render target.
 			Context.ResolveTextureUsingShader<FResolveSingleSamplePS>(
-				ResourceCast(TextureRHI->GetTexture2D()),
+				ResourceCast(Texture->GetTexture2D()),
 				NULL,
 				&NonMSAARTV,
 				NULL,
 				NonMSAADesc,
 				FResolveRect(InRect.Min.X, InRect.Min.Y, InRect.Max.X, InRect.Max.Y),
-				FResolveRect(0, 0, SizeX, SizeY),
+				FResolveRect(0, 0, InRect.Width(), InRect.Height()),
 				SampleIndex
 				);
 
@@ -971,7 +975,8 @@ void FD3D12DynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI, FIntRect
 	CD3DX12_TEXTURE_COPY_LOCATION SourceCopyLocation(Texture->GetResource()->GetResource(), Subresource);
 
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-	RHICmdList.EnqueueLambda([&](FRHICommandListBase& ExecutingCmdList)
+	RHICmdList.EnqueueLambda(
+	[Texture, GPUIndex, Rect, DestCopyLocation = MoveTemp(DestCopyLocation), SourceCopyLocation = MoveTemp(SourceCopyLocation)](FRHICommandListBase& ExecutingCmdList)
 	{
 		FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
 
@@ -1090,7 +1095,8 @@ void FD3D12DynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* TextureRHI, FIntRe
 	CD3DX12_TEXTURE_COPY_LOCATION SourceCopyLocation(Texture->GetResource()->GetResource(), Subresource);
 
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-	RHICmdList.EnqueueLambda([&](FRHICommandListBase& ExecutingCmdList)
+	RHICmdList.EnqueueLambda(
+	[Texture, GPUIndex, Rect, DestCopyLocation = MoveTemp(DestCopyLocation), SourceCopyLocation = MoveTemp(SourceCopyLocation)](FRHICommandListBase& ExecutingCmdList)
 	{
 		FD3D12CommandContext& Context = FD3D12CommandContext::Get(ExecutingCmdList, GPUIndex);
 

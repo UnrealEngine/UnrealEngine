@@ -747,8 +747,9 @@ void FOpenGLDynamicRHI::RHIReadSurfaceData(FRHITexture* TextureRHI,FIntRect Rect
 
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 	
-	RHICmdList.EnqueueLambda([&](FRHICommandListImmediate&)
+	RHICmdList.EnqueueLambda([this, TextureRHI, Rect, InFlags, &OutData](FRHICommandListImmediate&)
 	{
+		const uint32 Size = Rect.Width() * Rect.Height();
 		TArray<uint8> Temp;
 
 		ReadSurfaceDataRaw(TextureRHI, Rect, Temp, InFlags);
@@ -770,7 +771,7 @@ void FOpenGLDynamicRHI::RHIReadSurfaceData(FRHITexture* TextureRHI, FIntRect Rec
 	
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 	
-	RHICmdList.EnqueueLambda([&](FRHICommandListImmediate&)
+	RHICmdList.EnqueueLambda([this, TextureRHI, Rect, InFlags, &OutData](FRHICommandListImmediate&)
 	{
 		VERIFY_GL_SCOPE();
 
@@ -812,7 +813,7 @@ void FOpenGLDynamicRHI::RHIMapStagingSurface_RenderThread(class FRHICommandListI
 	// Fence is not important, GL driver handles synchonization
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 
-	RHICmdList.EnqueueLambda([&](FRHICommandListImmediate&)
+	RHICmdList.EnqueueLambda([TextureRHI, &OutData, &OutWidth, &OutHeight](FRHICommandListImmediate&)
 	{
 		VERIFY_GL_SCOPE();
 
@@ -857,7 +858,7 @@ void FOpenGLDynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI,FIntRect
 {
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
-	RHICmdList.EnqueueLambda([&](FRHICommandListImmediate&)
+	RHICmdList.EnqueueLambda([this, TextureRHI, Rect, CubeFace, ArrayIndex, MipIndex, &OutData](FRHICommandListImmediate&)
 	{
 		VERIFY_GL_SCOPE();	
 
@@ -934,7 +935,7 @@ void FOpenGLDynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* TextureRHI,FIntRe
 {
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
-	RHICmdList.EnqueueLambda([&](FRHICommandListImmediate&)
+	RHICmdList.EnqueueLambda([this, TextureRHI, Rect, ZMinMax, &OutData](FRHICommandListImmediate&)
 	{
 		VERIFY_GL_SCOPE();
 
