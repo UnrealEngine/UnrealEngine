@@ -36,6 +36,17 @@ TAutoConsoleVariable<FString> CVarMetaHumanFaceTrackerBackend
 };
 
 #if WITH_EDITOR
+TObjectPtr<UMetaHumanFaceContourTrackerAsset> UMetaHumanFaceContourTrackerAsset::LoadDefaultTracker()
+{
+	TObjectPtr<UMetaHumanFaceContourTrackerAsset> DefaultTracker;
+	static constexpr const TCHAR* GenericTrackerPath = TEXT("/" UE_PLUGIN_NAME "/GenericTracker/GenericFaceContourTracker.GenericFaceContourTracker");
+	if (UMetaHumanFaceContourTrackerAsset* Tracker = LoadObject<UMetaHumanFaceContourTrackerAsset>(GetTransientPackage(), GenericTrackerPath))
+	{
+		DefaultTracker = Tracker;
+	}
+	return DefaultTracker;
+}
+
 void UMetaHumanFaceContourTrackerAsset::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);

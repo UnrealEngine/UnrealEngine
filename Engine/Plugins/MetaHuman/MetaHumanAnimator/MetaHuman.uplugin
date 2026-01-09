@@ -41,16 +41,6 @@
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "MetaHumanFaceContourTracker",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "MetaHumanFaceContourTrackerEditor",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
 			"Name": "MetaHumanIdentity",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
@@ -224,6 +214,10 @@
 		},
 		{
 			"Name": "MetaHumanCoreTech",
+			"Enabled": true
+		},
+		{
+			"Name": "MetaHumanLandmarkTracking",
 			"Enabled": true
 		},
 		{

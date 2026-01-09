@@ -31,6 +31,7 @@ public class MetaHumanIdentity : ModuleRules
 			"Projects",
 			"Json",
 			"JsonUtilities",
+			"MetaHumanLandmarkTracking",
 			"MetaHumanFaceContourTracker",
 			"MetaHumanFaceFittingSolver",
 			"MetaHumanFaceAnimationSolver",
@@ -39,7 +40,7 @@ public class MetaHumanIdentity : ModuleRules
 			"CameraCalibrationCore",
 			"InterchangeDNA",
 			"CaptureDataCore",
-			"MetaHumanCoreTech",
+			"MetaHumanCoreTech"
 		});
 
 		if (Target.Type == TargetType.Editor)

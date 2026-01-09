@@ -92,6 +92,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "MetaHumanLandmarkTracking",
+			"Enabled": true
+		},
+		{
 			"Name": "HairStrands",
 			"Enabled": true
 		},
