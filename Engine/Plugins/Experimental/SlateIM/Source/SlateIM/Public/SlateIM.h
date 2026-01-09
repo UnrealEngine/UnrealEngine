@@ -2,7 +2,6 @@
 
 #pragma once
 
-
 #include "Layout/Margin.h"
 #include "Modules/ModuleInterface.h"
 #include "Styling/SlateColor.h"
@@ -584,6 +583,28 @@ namespace SlateIM
 	 */
 	SLATEIM_API bool BeginContextMenuAnchor();
 	SLATEIM_API void EndContextMenuAnchor();
+
+	/** 
+	* Begin a menu bar, similar to those shown at the top of windows. Can be placed anywhere.
+	* 
+	* @see AddMenuSeparator AddMenuButton AddMenuToggleButton AddMenuCheckButton BeginSubMenu
+	*/
+	SLATEIM_API void BeginMenuBar();
+
+	/**
+	 * End the menu bar.
+	 */
+	SLATEIM_API void EndMenuBar();
+
+	/** 
+	 * Adds a menu to the menu entry with the given name.
+	 */
+	SLATEIM_API void AddMenuBarEntry(const FStringView& InMenuName);
+
+	/**
+	 * Ends a menu bar entry 
+	 */
+	SLATEIM_API void EndMenuBarEntry();
 
 	/**
 	 * Add a new section to the current context menu

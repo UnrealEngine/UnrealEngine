@@ -98,6 +98,15 @@ void FSlateIMTestWidget::Draw()
 
 	SCOPED_NAMED_EVENT_TEXT("FSlateIMTestWidget::Draw", FColorList::Goldenrod);
 	constexpr bool bAbsorbMouse = false;
+
+	SlateIM::HAlign(HAlign_Fill);
+	SlateIM::BeginVerticalStack();
+
+	SlateIM::BeginMenuBar();
+	SlateIM::AddMenuBarEntry(TEXT("Test"));
+	SlateIM::AddMenuButton(TEXT("Option 1"));
+	SlateIM::EndMenuBar();
+
 	SlateIM::BeginBorder(FAppStyle::GetBrush("ToolPanel.GroupBorder"), Orient_Vertical, bAbsorbMouse);
 	// Basic perf measurement, outside of the scrollbox so that it's "pinned"
 	if (TimeSinceLastUpdate > 0.5f)
@@ -105,7 +114,7 @@ void FSlateIMTestWidget::Draw()
 		TimeText = FString::Printf(TEXT("%.3f ms"), LastTime * 1000);
 		TimeSinceLastUpdate = 0;
 	}
-	SlateIM::HAlign(HAlign_Fill);
+
 	SlateIM::BeginHorizontalStack();
 	{
 #if WITH_ENGINE
@@ -159,6 +168,8 @@ void FSlateIMTestWidget::Draw()
 	SlateIM::EndTabStack();
 	SlateIM::EndTabGroup();
 	SlateIM::EndBorder();
+
+	SlateIM::EndVerticalStack();
 }
 
 void FSlateIMTestWidget::DrawBasics()

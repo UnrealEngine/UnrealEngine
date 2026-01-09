@@ -5,6 +5,7 @@
 #include "ISlateIMContainer.h"
 #include "Widgets/SCompoundWidget.h"
 
+class FWidgetPath;
 class IMenu;
 
 enum class EMenuType : uint8
@@ -50,7 +51,9 @@ public:
 	void AddMenuSection(const FStringView& SectionText);
 	void BeginSubMenu(const FStringView& SectionText);
 	void EndSubMenu();
+	void OpenMenu(const FVector2D& InScreenPosition, const FWidgetPath* InWidgetPath = nullptr);
 	bool IsMenuOpen() const { return OpenedMenu.IsValid();  }
+	TSharedRef<SWidget> GetMenuContent() const;
 
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	

@@ -150,12 +150,32 @@ void SImContextMenuAnchor::EndSubMenu()
 	checkf(CurrentSubMenuLevel >= 0, TEXT("Too many calls to EndSubMenu. This means you called EndSubMenu more than BeginSubMenu"));
 }
 
+void SImContextMenuAnchor::OpenMenu(const FVector2D& InScreenPosition, const FWidgetPath* InWidgetPath)
+{
+	if (IsMenuOpen())
+	{
+		return;
+	}
+
+	OpenedMenu = FSlateApplication::Get().PushMenu(
+		AsShared(), 
+		InWidgetPath ? *InWidgetPath : FWidgetPath(), 
+		MenuWidget.ToSharedRef(), 
+		InScreenPosition, 
+		FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
+	);
+}
+
+TSharedRef<SWidget> SImContextMenuAnchor::GetMenuContent() const
+{
+	return MenuWidget.IsValid() ? MenuWidget.ToSharedRef() : SNullWidget::NullWidget;
+}
+
 FReply SImContextMenuAnchor::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	if (MenuWidget && MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
-		FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
-		OpenedMenu = FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuWidget.ToSharedRef(), MouseEvent.GetScreenSpacePosition(), FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+		OpenMenu(MouseEvent.GetScreenSpacePosition(), MouseEvent.GetEventPath());
 
 		return FReply::Handled();
 	}
