@@ -1599,8 +1599,9 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 				// Rough refraction targets
 				if (Substrate::IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()))
 				{
-					PSParameters->OutOpaqueRoughRefractionSceneColor = GraphBuilder.CreateUAV(Scene->SubstrateSceneData.SeparatedOpaqueRoughRefractionSceneColor);
-					PSParameters->OutSubSurfaceSceneColor = GraphBuilder.CreateUAV(Scene->SubstrateSceneData.SeparatedSubSurfaceSceneColor);
+					const FSubstrateSceneData& SubstrateSceneData = *SceneTextures.SubstrateSceneData;
+					PSParameters->OutOpaqueRoughRefractionSceneColor = GraphBuilder.CreateUAV(SubstrateSceneData.SeparatedOpaqueRoughRefractionSceneColor);
+					PSParameters->OutSubSurfaceSceneColor = GraphBuilder.CreateUAV(SubstrateSceneData.SeparatedSubSurfaceSceneColor);
 				}
 
 				Substrate::FSubstrateTilePassVS::FPermutationDomain VSPermutationVector;
@@ -1695,8 +1696,9 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 				PSParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ELoad);
 				if (Substrate::IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()))
 				{
-					PSParameters->RenderTargets[1] = FRenderTargetBinding(Scene->SubstrateSceneData.SeparatedOpaqueRoughRefractionSceneColor, ERenderTargetLoadAction::ELoad);
-					PSParameters->RenderTargets[2] = FRenderTargetBinding(Scene->SubstrateSceneData.SeparatedSubSurfaceSceneColor, ERenderTargetLoadAction::ELoad);
+					const FSubstrateSceneData& SubstrateSceneData = *SceneTextures.SubstrateSceneData;
+					PSParameters->RenderTargets[1] = FRenderTargetBinding(SubstrateSceneData.SeparatedOpaqueRoughRefractionSceneColor, ERenderTargetLoadAction::ELoad);
+					PSParameters->RenderTargets[2] = FRenderTargetBinding(SubstrateSceneData.SeparatedSubSurfaceSceneColor, ERenderTargetLoadAction::ELoad);
 				}
 
 				const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
@@ -1907,8 +1909,9 @@ static void AddSkyReflectionPass(
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture.Target, ERenderTargetLoadAction::ELoad);
 	if (Substrate::IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()))
 	{
-		PassParameters->RenderTargets[1] = FRenderTargetBinding(Scene->SubstrateSceneData.SeparatedOpaqueRoughRefractionSceneColor, ERenderTargetLoadAction::ELoad);
-		PassParameters->RenderTargets[2] = FRenderTargetBinding(Scene->SubstrateSceneData.SeparatedSubSurfaceSceneColor, ERenderTargetLoadAction::ELoad);
+		const FSubstrateSceneData& SubstrateSceneData = *SceneTextures.SubstrateSceneData;
+		PassParameters->RenderTargets[1] = FRenderTargetBinding(SubstrateSceneData.SeparatedOpaqueRoughRefractionSceneColor, ERenderTargetLoadAction::ELoad);
+		PassParameters->RenderTargets[2] = FRenderTargetBinding(SubstrateSceneData.SeparatedSubSurfaceSceneColor, ERenderTargetLoadAction::ELoad);
 	}
 
 	const bool bUseDepthBounds = GSupportsDepthBoundsTest;
@@ -2213,7 +2216,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 			// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
 			if (Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::StandaloneAdaptive)
 			{
-				Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures);
+				Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures, *SceneTextures.SubstrateSceneData);
 			}
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, ReflectionEnvironment, "ReflectionEnvironment");

@@ -114,6 +114,14 @@ TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> UE::FXRenderingUtils:
 	return MobileSceneTexturesUniformParams;
 }
 
+TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> UE::FXRenderingUtils::GetSubstratePublicGlobalUniformBuffer(
+	FRDGBuilder& GraphBuilder,
+	TConstStridedView<FSceneView> Views)
+{
+	const FSceneTextures* SceneTextures = Views.Num() > 0 ? static_cast<const FViewInfo*>(&Views[0])->GetSceneTexturesChecked() : nullptr;
+	return ::Substrate::CreatePublicGlobalUniformBuffer(GraphBuilder, SceneTextures ? SceneTextures->SubstrateSceneData.Get() : nullptr);
+}
+
 const FShaderParametersMetadata* UE::FXRenderingUtils::DistanceFields::GetObjectBufferParametersMetadata()
 {
 	return TShaderParameterStructTypeInfo<FDistanceFieldObjectBufferParameters>::GetStructMetadata();

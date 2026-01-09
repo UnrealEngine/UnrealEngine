@@ -59,10 +59,10 @@ DECLARE_UNIFORM_BUFFER_STRUCT(FSubstratePublicGlobalUniformParameters, RENDERER_
 
 namespace Substrate
 {
-	void PreInitViews(FScene& Scene);
-	void PostRender(FScene& Scene);
-
+	UE_DEPRECATED(5.8, "Use the version that takes FSceneTextures instead")
 	RENDERER_API TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> GetPublicGlobalUniformBuffer(FRDGBuilder& GraphBuilder, FScene& Scene);
+
+	RENDERER_API TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> GetPublicGlobalUniformBuffer(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
 }
 
 // A minimal uniform struct providing necessary access for external systems to Nanite Ray Tracing parameters.

@@ -1539,10 +1539,12 @@ FHairStrandsTransmittanceMaskData CreateDummyHairStrandsTransmittanceMaskData(FR
 
 void FDeferredShadingSceneRenderer::RenderLights(
 	FRDGBuilder& GraphBuilder,
-	FMinimalSceneTextures& SceneTextures,
+	FSceneTextures& SceneTextures,
 	FRDGTextureRef LightingChannelsTexture,
 	const FSortedLightSetSceneInfo& SortedLightSet)
 {
+	FSubstrateSceneData& SubstrateSceneData = *SceneTextures.SubstrateSceneData.Get();
+
 	const bool bUseHairLighting = HairStrands::HasViewHairStrandsData(Views);
 #if RHI_RAYTRACING
 	const bool bEnableRayTracing = true;
@@ -1574,7 +1576,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 		// Update the stencil buffer, marking single/simple/complex Substrate material once for all passes (lights, env., ...)
 		if (ViewFamily.EngineShowFlags.DirectLighting && Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::Standalone)
 		{
-			Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures);
+			Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures, SubstrateSceneData);
 		}
 
 		// The shadow scene renderer is not optional in the deferred renderer
@@ -1609,7 +1611,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 			if (bRenderSimpleLightsStandardDeferred)
 			{
-				RenderSimpleLightsStandardDeferred(GraphBuilder, SceneTextures, SortedLightSet);
+				RenderSimpleLightsStandardDeferred(GraphBuilder, SceneTextures, SortedLightSet, SubstrateSceneData);
 			}
 
 			const bool bHasBatchedLights = StandardDeferredStart < UnbatchedLightStart;
@@ -1619,7 +1621,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 			// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
 			if (Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::StandaloneAdaptive)
 			{
-				Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures);
+				Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures, SubstrateSceneData);
 			}
 
 			// Draw non-shadowed non-light function lights without changing render targets between them
@@ -2324,7 +2326,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 					// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
 					if (Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::StandaloneAdaptive)
 					{
-						Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures);
+						Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures, SubstrateSceneData);
 					}
 
 					for (int32 ViewIndex = 0, ViewCount = Views.Num(); ViewIndex < ViewCount; ++ViewIndex)
@@ -2622,8 +2624,9 @@ static FDeferredLightPS::FParameters GetDeferredLightPSParameters(
 	Out.RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ELoad);
 	if (Substrate::IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()) && Substrate::UsesSubstrateMaterialBuffer(View.GetShaderPlatform()))
 	{
-		Out.RenderTargets[1] = FRenderTargetBinding(Scene->SubstrateSceneData.SeparatedOpaqueRoughRefractionSceneColor, ERenderTargetLoadAction::ELoad);
-		Out.RenderTargets[2] = FRenderTargetBinding(Scene->SubstrateSceneData.SeparatedSubSurfaceSceneColor, ERenderTargetLoadAction::ELoad);
+		const FSubstrateSceneData& SubstrateSceneData = *View.GetSceneTextures().SubstrateSceneData;
+		Out.RenderTargets[1] = FRenderTargetBinding(SubstrateSceneData.SeparatedOpaqueRoughRefractionSceneColor, ERenderTargetLoadAction::ELoad);
+		Out.RenderTargets[2] = FRenderTargetBinding(SubstrateSceneData.SeparatedSubSurfaceSceneColor, ERenderTargetLoadAction::ELoad);
 	}
 	if (SceneDepthTexture)
 	{
@@ -3548,7 +3551,8 @@ static void InternalRenderSimpleLightsStandardDeferred(
 void FDeferredShadingSceneRenderer::RenderSimpleLightsStandardDeferred(
 	FRDGBuilder& GraphBuilder,
 	const FMinimalSceneTextures& SceneTextures,
-	const FSortedLightSetSceneInfo& SortedLightSet)
+	const FSortedLightSetSceneInfo& SortedLightSet,
+	FSubstrateSceneData& SubstrateSceneData)
 {
 	const int32 NumSimpleLights = SortedLightSet.SimpleLightsEnd;
 
@@ -3563,7 +3567,7 @@ void FDeferredShadingSceneRenderer::RenderSimpleLightsStandardDeferred(
 	// Update the stencil buffer, marking single/simple/complex Substrate material only if not already done.
 	if (Substrate::IsSubstrateEnabled() && Substrate::GetStencilPassStage() == Substrate::EStencilPassStage::StandaloneAdaptive)
 	{
-		Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures);
+		Substrate::AddSubstrateStencilPass(GraphBuilder, Scene, Views, SceneTextures, SubstrateSceneData);
 	}
 
 	// GBufffer lighting

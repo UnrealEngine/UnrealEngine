@@ -76,6 +76,7 @@
 #include "SceneCaptureRendering.h"
 #include "WaterInfoTextureRendering.h"
 #include "Rendering/CustomRenderPass.h"
+#include "CustomRenderPassSceneCapture.h"
 #include "GenerateMips.h"
 #include "MobileSSR.h"
 #include "ViewData.h"
@@ -965,6 +966,7 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 		{
 			FMobileRenderPassParameters PassParameters;
 			FInstanceCullingDrawParams SkyPassInstanceCullingDrawParams;
+			FInstanceCullingDrawParams MeshDecalInstanceCullingDrawParams;
 		};
 		auto ParameterCollection = GraphBuilder.AllocParameters<FCustomPassParameterCollection>();
 
@@ -990,6 +992,15 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 		{
 			BuildMeshRenderingCommands(GraphBuilder, EMeshPass::BasePass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
 			BuildMeshRenderingCommands(GraphBuilder, EMeshPass::SkyPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->SkyPassInstanceCullingDrawParams);
+
+			if (NumAdditionalSubpasses > 0)
+			{
+				BuildMeshRenderingCommands(
+					GraphBuilder,
+					IsForwardShadingEnabled(View.Family->GetShaderPlatform()) ? EMeshPass::MeshDecal_SceneColor : EMeshPass::MeshDecal_SceneColorAndGBuffer,
+					View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->MeshDecalInstanceCullingDrawParams);
+			}
+
 			if (bIncludeTranslucent)
 			{
 				BuildMeshRenderingCommands(GraphBuilder, EMeshPass::TranslucencyAll, View, Scene->GPUScene, InstanceCullingManager, TranslucencyPassParameters->InstanceCullingDrawParams);
@@ -1006,13 +1017,28 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 				auto PassParameters = &ParameterCollection->PassParameters;
 				RenderMobileBasePass(RHICmdList, View, &PassParameters->InstanceCullingDrawParams, &ParameterCollection->SkyPassInstanceCullingDrawParams);
 
-				// TODO:  Should this render decals?  Deferred shading custom render passes do.
-
 				for (int32 AddSubpass = 0; AddSubpass < NumAdditionalSubpasses; ++AddSubpass)
 				{
 					RHICmdList.NextSubpass();
+					if (AddSubpass == 0)
+					{
+						RenderDecals(RHICmdList, View, &ParameterCollection->MeshDecalInstanceCullingDrawParams);
+					}
 				}
 			});
+
+		// Decals are rendered as the first subpass above -- if no subpasses, render them as a separate pass.
+		if (NumAdditionalSubpasses == 0)
+		{
+			BasePassRenderTargets.Enumerate([](FRenderTargetBinding& RenderTarget) {
+				RenderTarget.SetLoadAction(ERenderTargetLoadAction::ELoad);
+			});
+			BasePassRenderTargets.DepthStencil.SetDepthLoadAction(ERenderTargetLoadAction::ELoad);
+			BasePassRenderTargets.DepthStencil.SetStencilLoadAction(ERenderTargetLoadAction::ELoad);
+			BasePassRenderTargets.DepthStencil.SetDepthStencilAccess(FExclusiveDepthStencil::DepthRead_StencilWrite);
+
+			RenderDeferredMultiPassDecals(GraphBuilder, View, InstanceCullingManager, BasePassRenderTargets);
+		}
 
 		if (bIncludeTranslucent)
 		{
@@ -1127,7 +1153,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			FGlintShadingLUTsStateData::Init(GraphBuilder, View);
 		}
 	}
-	Substrate::InitialiseSubstrateFrameSceneData(GraphBuilder, *this);
 
 	if (bRendererOutputFinalSceneColor)
 	{
@@ -1196,10 +1221,10 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	GetSceneExtensionsRenderers().PreRender(GraphBuilder);
 	GEngine->GetPreRenderDelegateEx().Broadcast(GraphBuilder);
 
-	::Substrate::PreInitViews(*Scene);
-
 	FSceneTextures::InitializeViewFamily(GraphBuilder, ViewFamily, FamilySize);
 	FSceneTextures& SceneTextures = GetActiveSceneTextures();
+
+	Substrate::InitialiseSubstrateFrameSceneData(GraphBuilder, *Scene, ViewFamily, AllViews, ShaderPlatform);
 
 	FSortedLightSetSceneInfo& SortedLightSet = *GraphBuilder.AllocObject<FSortedLightSetSceneInfo>();
 
@@ -1349,11 +1374,30 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			TArray<FViewInfo>& CustomRenderPassViews = CustomRenderPassInfos[i].Views;
 			check(CustomRenderPass);
 
+			const FSceneCaptureCustomRenderPassUserData& SceneCaptureUserData = FSceneCaptureCustomRenderPassUserData::Get(CustomRenderPass);
+			bool bNeedGBufferC = !SceneCaptureUserData.UserSceneTextureBaseColor.IsNone() || CustomRenderPass->GetSceneCaptureSource() == SCS_BaseColor;
+			bool bNeedGBufferA = !SceneCaptureUserData.UserSceneTextureNormal.IsNone() || CustomRenderPass->GetSceneCaptureSource() == SCS_Normal;
+
 			// Initialize scene textures if owned by this Custom Render Pass (not reusing the main view family).
 			FViewFamilyInfo& CustomRenderPassViewFamily = CustomRenderPassInfos[i].ViewFamily;
 			if (CustomRenderPassViewFamily.IsSceneTexturesOwner())
 			{
+				// If we are reading back GBuffer textures, they can't be memoryless.
+				for (uint32 Layout = 0; Layout < GBL_Num; ++Layout)
+				{
+					FGBufferBindings& Bindings = CustomRenderPassViewFamily.SceneTexturesConfig.GBufferBindings[Layout];
+					if (bNeedGBufferC)
+					{
+						Bindings.GBufferC.Flags &= ~TexCreate_Memoryless;
+					}
+					if (bNeedGBufferA)
+					{
+						Bindings.GBufferA.Flags &= ~TexCreate_Memoryless;
+					}
+				}
+
 				FSceneTextures::InitializeViewFamily(GraphBuilder, CustomRenderPassViewFamily, FamilySize);
+				Substrate::InitialiseSubstrateFrameSceneData(GraphBuilder, *Scene, CustomRenderPassViewFamily, AllViews, ShaderPlatform);
 			}
 			FSceneTextures& CustomRenderPassSceneTextures = CustomRenderPassViewFamily.GetSceneTextures();
 
@@ -1385,13 +1429,71 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 				// Render base pass if the custom pass requires it. Otherwise if full depth prepass is not enabled, then depth is generated in the base pass.
 				if (CustomRenderPass->GetRenderMode() == FCustomRenderPassBase::ERenderMode::DepthAndBasePass || (CustomRenderPass->GetRenderMode() == FCustomRenderPassBase::ERenderMode::DepthPass && !bIsFullDepthPrepassEnabled))
 				{
+					if (CustomRenderPassViewFamily.IsSceneTexturesOwner() && CustomRenderPass->GetRenderMode() == FCustomRenderPassBase::ERenderMode::DepthAndBasePass)
+					{
+						*CustomRenderPassSceneTextures.DBufferTextures = CreateDBufferTextures(GraphBuilder, CustomRenderPassSceneTextures.Config.Extent, ShaderPlatform);
+					}
+
 					RenderCustomRenderPassBasePass(GraphBuilder, CustomRenderPassViews, ViewFamilyTexture, CustomRenderPassSceneTextures, InstanceCullingManager, CustomRenderPass->IsTranslucentIncluded());
 				}
 
 				CustomRenderPassSceneTextures.MobileSetupMode = EMobileSceneTextureSetupMode::SceneColor | EMobileSceneTextureSetupMode::SceneDepth | EMobileSceneTextureSetupMode::SceneDepthAux;
+
+				if (!IsForwardShadingEnabled(ViewFamily.GetShaderPlatform()))
+				{
+					if (bNeedGBufferC)
+					{
+						CustomRenderPassSceneTextures.MobileSetupMode |= EMobileSceneTextureSetupMode::GBufferC;
+					}
+					if (bNeedGBufferA)
+					{
+						CustomRenderPassSceneTextures.MobileSetupMode |= EMobileSceneTextureSetupMode::GBufferA;
+					}
+				}
+
 				CustomRenderPassSceneTextures.MobileUniformBuffer = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &CustomRenderPassSceneTextures, CustomRenderPassSceneTextures.MobileSetupMode);
 
 				CopySceneCaptureComponentToTarget(GraphBuilder, CustomRenderPassSceneTextures, CustomRenderPass->GetRenderTargetTexture(), ViewFamily, CustomRenderPassViews);
+
+				if (!IsForwardShadingEnabled(ViewFamily.GetShaderPlatform()))
+				{
+					if (!SceneCaptureUserData.UserSceneTextureBaseColor.IsNone())
+					{
+						// User Scene Textures are stored to "SceneTextures" for downstream use, not in "CustomRenderPassSceneTextures", only used during Custom Render Pass rendering
+						bool bFirstRender;
+						FRDGTextureRef BaseColorSceneTexture = SceneTextures.FindOrAddUserSceneTexture(GraphBuilder, 0, SceneCaptureUserData.UserSceneTextureBaseColor, SceneCaptureUserData.SceneTextureDivisor, bFirstRender, nullptr, CustomRenderPassViews[0].ViewRect);
+#if !(UE_BUILD_SHIPPING)
+						SceneTextures.UserSceneTextureEvents.Add({ EUserSceneTextureEvent::CustomRenderPass, NAME_None, (uint16)FCustomRenderPassBase::ERenderOutput::BaseColor, 0, (const UMaterialInterface*)CustomRenderPass });
+#endif
+
+						CustomRenderPass->OverrideRenderOutput(FCustomRenderPassBase::ERenderOutput::BaseColor);
+						CopySceneCaptureComponentToTarget(GraphBuilder, CustomRenderPassSceneTextures, BaseColorSceneTexture, ViewFamily, CustomRenderPassViews);
+					}
+
+					if (!SceneCaptureUserData.UserSceneTextureNormal.IsNone())
+					{
+						bool bFirstRender;
+						FRDGTextureRef NormalSceneTexture = SceneTextures.FindOrAddUserSceneTexture(GraphBuilder, 0, SceneCaptureUserData.UserSceneTextureNormal, SceneCaptureUserData.SceneTextureDivisor, bFirstRender, nullptr, CustomRenderPassViews[0].ViewRect);
+#if !(UE_BUILD_SHIPPING)
+						SceneTextures.UserSceneTextureEvents.Add({ EUserSceneTextureEvent::CustomRenderPass, NAME_None, (uint16)FCustomRenderPassBase::ERenderOutput::Normal, 0, (const UMaterialInterface*)CustomRenderPass });
+#endif
+
+						CustomRenderPass->OverrideRenderOutput(FCustomRenderPassBase::ERenderOutput::Normal);
+						CopySceneCaptureComponentToTarget(GraphBuilder, CustomRenderPassSceneTextures, NormalSceneTexture, ViewFamily, CustomRenderPassViews);
+					}
+				}
+
+				if (!SceneCaptureUserData.UserSceneTextureSceneColor.IsNone())
+				{
+					bool bFirstRender;
+					FRDGTextureRef SceneColorSceneTexture = SceneTextures.FindOrAddUserSceneTexture(GraphBuilder, 0, SceneCaptureUserData.UserSceneTextureSceneColor, SceneCaptureUserData.SceneTextureDivisor, bFirstRender, nullptr, CustomRenderPassViews[0].ViewRect);
+#if !(UE_BUILD_SHIPPING)
+					SceneTextures.UserSceneTextureEvents.Add({ EUserSceneTextureEvent::CustomRenderPass, NAME_None, (uint16)FCustomRenderPassBase::ERenderOutput::SceneColorAndAlpha, 0, (const UMaterialInterface*)CustomRenderPass });
+#endif
+
+					CustomRenderPass->OverrideRenderOutput(FCustomRenderPassBase::ERenderOutput::SceneColorAndAlpha);
+					CopySceneCaptureComponentToTarget(GraphBuilder, CustomRenderPassSceneTextures, SceneColorSceneTexture, ViewFamily, CustomRenderPassViews);
+				}
 
 				CustomRenderPass->PostRender(GraphBuilder);
 
@@ -1634,8 +1736,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	OnRenderFinish(GraphBuilder, ViewFamilyTexture);
 
 	QueueSceneTextureExtractions(GraphBuilder, SceneTextures);
-
-	::Substrate::PostRender(*Scene);
 
 	if (Scene->InstanceCullingOcclusionQueryRenderer)
 	{
@@ -2390,6 +2490,37 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 	}
 }
 
+void FMobileSceneRenderer::RenderDeferredMultiPassDecals(FRDGBuilder& GraphBuilder, FViewInfo& View, FInstanceCullingManager& InstanceCullingManager, FRenderTargetBindingSlots& BasePassRenderTargets)
+{
+	const EMeshPass::Type MeshDecalsPass = EMeshPass::MeshDecal_SceneColorAndGBuffer;
+	if (Scene->Decals.Num() == 0 && !HasAnyDraw(View.ParallelMeshDrawCommandPasses[MeshDecalsPass]))
+	{
+		// Skip decal render-pass if there is nothing to draw
+		return;
+	}
+
+	View.BeginRenderView();
+
+	auto PassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
+	PassParameters->View = View.GetShaderParameters();
+	PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Opaque, EMobileSceneTextureSetupMode::SceneDepth);
+	PassParameters->RenderTargets = BasePassRenderTargets;
+
+	if (Scene->GPUScene.IsEnabled())
+	{
+		BuildMeshRenderingCommands(GraphBuilder, MeshDecalsPass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
+	}
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("Decals"),
+		PassParameters,
+		ERDGPassFlags::Raster,
+		[this, PassParameters, &View](FRHICommandList& RHICmdList)
+		{
+			RenderDecals(RHICmdList, View, &PassParameters->InstanceCullingDrawParams);
+		});
+}
+
 void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FSceneTextures& SceneTextures, const FSortedLightSetSceneInfo& SortedLightSet, FMobileBasePassTextures& BasePassTextures, FInstanceCullingManager& InstanceCullingManager)
 {
 	FColorTargets ColorTargets = GetColorTargets_Deferred(SceneTextures);
@@ -2521,33 +2652,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 			SCOPED_GPU_MASK(GraphBuilder.RHICmdList, !View.IsInstancedStereoPass() ? View.GPUMask : (View.GPUMask | View.GetInstancedView()->GPUMask));
 			SCOPED_CONDITIONAL_DRAW_EVENTF(GraphBuilder.RHICmdList, EventView, RenderViews.Num() > 1, TEXT("View%d"), ViewContext.ViewIndex);
 
-			const EMeshPass::Type MeshDecalsPass = EMeshPass::MeshDecal_SceneColorAndGBuffer;
-			if (Scene->Decals.Num() == 0 && !HasAnyDraw(View.ParallelMeshDrawCommandPasses[MeshDecalsPass]))
-			{
-				// Skip decal render-pass if there is nothing to draw
-				continue;
-			}
-
-			View.BeginRenderView();
-
-			auto PassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
-			PassParameters->View = View.GetShaderParameters();
-			PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Opaque, EMobileSceneTextureSetupMode::SceneDepth);
-			PassParameters->RenderTargets = BasePassRenderTargets;
-
-			if (Scene->GPUScene.IsEnabled())
-			{
-				BuildMeshRenderingCommands(GraphBuilder, MeshDecalsPass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
-			}
-
-			GraphBuilder.AddPass(
-				RDG_EVENT_NAME("Decals"),
-				PassParameters,
-				ERDGPassFlags::Raster,
-				[this, PassParameters, &View](FRHICommandList& RHICmdList)
-				{
-					RenderDecals(RHICmdList, View, &PassParameters->InstanceCullingDrawParams);
-				});
+			RenderDeferredMultiPassDecals(GraphBuilder, View, InstanceCullingManager, BasePassRenderTargets);
 		}
 	}
 

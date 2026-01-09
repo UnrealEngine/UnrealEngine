@@ -72,7 +72,6 @@ IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FDecalPassUniformParameters, "DecalPass",
 FDeferredDecalPassTextures GetDeferredDecalPassTextures(
 	FRDGBuilder& GraphBuilder, 
 	const FViewInfo& View,
-	const FSubstrateSceneData& SubstrateSceneData,
 	const FSceneTextures& SceneTextures, 
 	FDBufferTextures* DBufferTextures,
 	EDecalRenderStage DecalRenderStage)
@@ -101,7 +100,7 @@ FDeferredDecalPassTextures GetDeferredDecalPassTextures(
 	// When using SubstrateDbufferPass, the DBuffer are rendered after the BasePass. In this case, the toplayer data can be piped to the DBuffer base pass for normal reading.
 	if (DecalRenderStage == EDecalRenderStage::Emissive || (DecalRenderStage == EDecalRenderStage::BeforeBasePass && Substrate::IsDBufferPassEnabled(View.GetShaderPlatform())))
 	{
-		Substrate::BindSubstratePublicGlobalUniformParameters(GraphBuilder, &SubstrateSceneData, Parameters->SubstratePublic);
+		Substrate::BindSubstratePublicGlobalUniformParameters(GraphBuilder, SceneTextures.SubstrateSceneData.Get(), Parameters->SubstratePublic);
 	}
 	else
 	{

@@ -64,7 +64,6 @@ struct FBuildHZBAsyncComputeParams;
 struct FForwardBasePassTextures;
 struct FTranslucentLightInjectionCollector;
 struct FRayTracingPickingFeedback;
-struct FDBufferTextures;
 struct FILCUpdatePrimTaskData;
 struct FLumenDirectLightingTaskData;
 struct FMegaLightsFrameTemporaries;
@@ -358,7 +357,6 @@ public:
 		FRDGBuilder& GraphBuilder,
 		TArrayView<FViewInfo> InViews,
 		FSceneTextures& SceneTextures,
-		const FDBufferTextures& DBufferTextures,
 		FExclusiveDepthStencil::Type BasePassDepthStencilAccess,
 		FRDGTextureRef ForwardShadowMaskTexture,
 		FInstanceCullingManager& InstanceCullingManager,
@@ -374,7 +372,6 @@ public:
 		const FRenderTargetBindingSlots& BasePassRenderTargets,
 		FExclusiveDepthStencil::Type BasePassDepthStencilAccess,
 		const FForwardBasePassTextures& ForwardBasePassTextures,
-		const FDBufferTextures& DBufferTextures,
 		bool bParallelBasePass,
 		bool bRenderLightmapDensity,
 		FInstanceCullingManager& InstanceCullingManager,
@@ -856,7 +853,7 @@ private:
 	/** Add a clustered deferred shading lighting render pass.	Note: in the future it should take the RenderGraph builder as argument */
 	void AddClusteredDeferredShadingPass(
 		FRDGBuilder& GraphBuilder,
-		const FMinimalSceneTextures& SceneTextures,
+		const FSceneTextures& SceneTextures,
 		const FSortedLightSetSceneInfo& SortedLightsSet,
 		FRDGTextureRef ShadowMaskBits,
 		FRDGTextureRef HairStrandsShadowMaskBits, 
@@ -865,7 +862,7 @@ private:
 	/** Renders the scene's lighting. */
 	void RenderLights(
 		FRDGBuilder& GraphBuilder,
-		FMinimalSceneTextures& SceneTextures,
+		FSceneTextures& SceneTextures,
 		FRDGTextureRef LightingChannelsTexture,
 		const FSortedLightSetSceneInfo& SortedLightSet);
 
@@ -1017,7 +1014,8 @@ private:
 	void RenderSimpleLightsStandardDeferred(
 		FRDGBuilder& GraphBuilder,
 		const FMinimalSceneTextures& SceneTextures,
-		const FSortedLightSetSceneInfo& SortedLightSet);
+		const FSortedLightSetSceneInfo& SortedLightSet,
+		FSubstrateSceneData& SubstrateSceneData);
 
 	FRDGTextureRef CopyStencilToLightingChannelTexture(
 		FRDGBuilder& GraphBuilder, 

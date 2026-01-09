@@ -45,7 +45,6 @@ struct FDeferredDecalPassTextures
 FDeferredDecalPassTextures GetDeferredDecalPassTextures(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
-	const FSubstrateSceneData& SubstrateSceneData,
 	const FSceneTextures& SceneTextures,
 	FDBufferTextures* DBufferTextures,
 	EDecalRenderStage DecalRenderStage);

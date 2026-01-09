@@ -239,29 +239,27 @@ IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FSubstratePublicGlobalUniformParameters
 
 namespace Substrate
 {
-	void PreInitViews(FScene& Scene)
+	// This version of the function is deprecated, as FScene no longer contains FSubstrateSceneData, and so is forced to return dummy data.
+	RENDERER_API TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> GetPublicGlobalUniformBuffer(FRDGBuilder& GraphBuilder, FScene& Scene)
 	{
-		FSubstrateSceneData& SubstrateScene = Scene.SubstrateSceneData;
-		SubstrateScene.SubstratePublicGlobalUniformParameters = nullptr;
+		if (::Substrate::IsSubstrateEnabled())
+		{
+			return CreatePublicGlobalUniformBuffer(GraphBuilder, nullptr);
+		}
+		return nullptr;
 	}
 
-	void PostRender(FScene& Scene)
-	{
-		FSubstrateSceneData& SubstrateScene = Scene.SubstrateSceneData;
-		SubstrateScene.SubstratePublicGlobalUniformParameters = nullptr;
-	}
-
-	TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> GetPublicGlobalUniformBuffer(FRDGBuilder& GraphBuilder, FScene& Scene)
+	TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> GetPublicGlobalUniformBuffer(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)
 	{		
 		if(::Substrate::IsSubstrateEnabled())
 		{
-			FSubstrateSceneData& SubstrateScene = Scene.SubstrateSceneData;
+			const FSubstrateSceneData* SubstrateScene = SceneTextures.SubstrateSceneData.Get();
 
-			if(SubstrateScene.SubstratePublicGlobalUniformParameters == nullptr)
+			if (!SubstrateScene || SubstrateScene->SubstratePublicGlobalUniformParameters == nullptr)
 			{
 				return CreatePublicGlobalUniformBuffer(GraphBuilder, nullptr);//We are creating a dummy here so pass in null for the scene data.
 			}
-			return SubstrateScene.SubstratePublicGlobalUniformParameters;
+			return SubstrateScene->SubstratePublicGlobalUniformParameters;
 		}
 
 		return nullptr;

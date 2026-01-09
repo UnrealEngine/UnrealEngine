@@ -1173,7 +1173,7 @@ void FNiagaraGpuComputeDispatch::ExecuteTicks(FRDGBuilder& GraphBuilder, TConstS
 		MobileSceneTexturesUniformParams = UE::FXRenderingUtils::GetOrCreateMobileSceneTextureUniformBuffer(GraphBuilder, SimulationSceneViews, EMobileSceneTextureSetupMode::None);
 	}
 
-	SubstratePublicGlobalUniformParams = ::Substrate::GetPublicGlobalUniformBuffer(GraphBuilder, *GetScene());
+	SubstratePublicGlobalUniformParams = UE::FXRenderingUtils::GetSubstratePublicGlobalUniformBuffer(GraphBuilder, SimulationSceneViews);
 	
 	FNiagaraGpuComputeDataManagerTickContext Context(GraphBuilder);
 	for (auto& DataManager : GpuDataManagers)

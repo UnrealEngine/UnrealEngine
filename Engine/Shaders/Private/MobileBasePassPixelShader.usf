@@ -872,10 +872,11 @@ void Main(
 
 		FLightAccumulator DirectLighting = (FLightAccumulator)0;
 		LightAccumulator_AddSplit(DirectLighting, DiffuseColor, 0.0f, DiffuseColor, 1.0f, false);
+	#if MOBILE_USE_GBUFFER
 		GBuffer.PerObjectGBufferData = GetPrimitive_PerObjectGBufferData(MaterialParameters.PrimitiveId);
 		GBuffer.IndirectIrradiance = IndirectIrradiance * Export.IndirectIrradianceScale;
 		MobileEncodeGBuffer(GBuffer, OutGBufferA, OutGBufferB, OutGBufferC, OutGBufferD);
-
+	#endif
 
 		Color = DirectLighting.TotalLight;
 	}

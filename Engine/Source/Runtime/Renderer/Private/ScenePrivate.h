@@ -3352,9 +3352,6 @@ public:
 	/** The runtime virtual textures in the scene. */
 	TSparseArray<FRuntimeVirtualTextureSceneProxy*> RuntimeVirtualTextures;
 
-	/** Substrate data shared between all views. */
-	FSubstrateSceneData SubstrateSceneData;
-
 	LightFunctionAtlas::FLightFunctionAtlasSceneData LightFunctionAtlasSceneData;
 
 	float DefaultMaxDistanceFieldOcclusionDistance;

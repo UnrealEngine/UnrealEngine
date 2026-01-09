@@ -9,7 +9,9 @@
 #include "GBufferInfo.h"
 #include "ScreenPass.h"
 
+struct FDBufferTextures;
 struct FSceneTextures;
+struct FSubstrateSceneData;
 class FViewInfo;
 class FViewFamilyInfo;
 
@@ -162,6 +164,13 @@ struct FSceneTextures : public FMinimalSceneTextures
 	FRDGTextureRef EditorPrimitiveColor{};
 	FRDGTextureRef EditorPrimitiveDepth{};
 #endif
+
+	// The following private structures are allocated in FSceneTextures::InitializeViewFamily.
+	// Decal related textures.
+	TPimplPtr<FDBufferTextures, EPimplPtrMode::DeepCopy> DBufferTextures;
+
+	// Substrate data shared between all views.  Contains Substrate specific GBuffer textures, corresponding to those in FSceneTextures, in addition to general settings.
+	TPimplPtr<FSubstrateSceneData, EPimplPtrMode::DeepCopy> SubstrateSceneData;
 };
 
 /** Extracts scene textures into the global extraction instance. */

@@ -4,6 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "RenderGraphFwd.h"
+#include "RendererUtils.h"
 #include "RHIDefinitions.h"
 #include "SceneRenderTargetParameters.h"
 #include "UObject/ObjectMacros.h"
@@ -46,6 +47,10 @@ namespace UE::FXRenderingUtils
 		FRDGBuilder& GraphBuilder,
 		TConstStridedView<FSceneView> Views,
 		EMobileSceneTextureSetupMode SetupMode = EMobileSceneTextureSetupMode::All);
+
+	RENDERER_API TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> GetSubstratePublicGlobalUniformBuffer(
+		FRDGBuilder& GraphBuilder,
+		TConstStridedView<FSceneView> Views);
 
 	namespace DistanceFields
 	{

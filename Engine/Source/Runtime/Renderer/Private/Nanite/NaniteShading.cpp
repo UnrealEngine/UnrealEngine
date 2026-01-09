@@ -1039,7 +1039,6 @@ FNaniteShadingPassParameters CreateNaniteShadingPassParams(
 	FRDGBuilder& GraphBuilder,
 	const FSceneRenderer& SceneRenderer,
 	const FSceneTextures& SceneTextures,
-	const FDBufferTextures& DBufferTextures,
 	const FViewInfo& View,
 	const FIntRect ViewRect,
 	const FRasterResults& RasterResults,
@@ -1105,7 +1104,7 @@ FNaniteShadingPassParameters CreateNaniteShadingPassParams(
 	Result.View = View.GetShaderParameters(); // To get VTFeedbackBuffer
 	Result.Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 	const bool bLumenGIEnabled = SceneRenderer.IsLumenGIEnabled(View);
-	Result.BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, View, 0, {}, DBufferTextures, bLumenGIEnabled);
+	Result.BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, View, 0, {}, *SceneTextures.DBufferTextures, bLumenGIEnabled);
 
 	FComputeShadingOutputs* ShadingOutputs = GraphBuilder.AllocParameters<FComputeShadingOutputs>();
 
@@ -1131,8 +1130,9 @@ FNaniteShadingPassParameters CreateNaniteShadingPassParams(
 
 	if (SubstrateAdaptativeGbufferEnabled)
 	{
-		ShadingOutputs->OutTargets = GraphBuilder.CreateUAV(SceneRenderer.Scene->SubstrateSceneData.MaterialTextureArray, OutTargetFlags);
-		ShadingOutputs->OutTopLayerTarget = GraphBuilder.CreateUAV(SceneRenderer.Scene->SubstrateSceneData.TopLayerTexture, OutTargetFlags);
+		const FSubstrateSceneData& SubstrateSceneData = *SceneTextures.SubstrateSceneData;
+		ShadingOutputs->OutTargets = GraphBuilder.CreateUAV(SubstrateSceneData.MaterialTextureArray, OutTargetFlags);
+		ShadingOutputs->OutTopLayerTarget = GraphBuilder.CreateUAV(SubstrateSceneData.TopLayerTexture, OutTargetFlags);
 	}
 	else
 	{
@@ -1195,7 +1195,6 @@ void DispatchBasePass(
 	const FSceneRenderer& SceneRenderer,
 	const FSceneTextures& SceneTextures,
 	const FRenderTargetBindingSlots& BasePassRenderTargets,
-	const FDBufferTextures& DBufferTextures,
 	const FScene& Scene,
 	const FViewInfo& View,
 	const uint32 ViewIndex,
@@ -1258,7 +1257,7 @@ void DispatchBasePass(
 	{
 		// Add another MRT for Substrate top layer information. We want to follow the usual clear process which can leverage fast clear.
 		{
-			BasePassTextures[BasePassTextureCount] = FTextureRenderTargetBinding(SceneRenderer.Scene->SubstrateSceneData.TopLayerTexture);
+			BasePassTextures[BasePassTextureCount] = FTextureRenderTargetBinding(SceneTextures.SubstrateSceneData->TopLayerTexture);
 			BasePassTextureCount++;
 		};
 	}
@@ -1312,7 +1311,6 @@ void DispatchBasePass(
 		GraphBuilder,
 		SceneRenderer,
 		SceneTextures,
-		DBufferTextures,
 		View,
 		ViewRect,
 		RasterResults,

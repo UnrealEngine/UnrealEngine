@@ -44,6 +44,7 @@
 #include "GPUScene.h"
 #include "RenderCore.h"
 #include "SceneTextures.h"
+#include "DBufferTextures.h"
 #include "TranslucencyPass.h"
 #include "SceneTexturesConfig.h"
 #include "SceneUniformBuffer.h"
@@ -2939,6 +2940,7 @@ protected:
 	
 	void RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, FSceneTextures& SceneTextures, const FSortedLightSetSceneInfo& SortedLightSet, FMobileBasePassTextures& BasePassTextures, FInstanceCullingManager& InstanceCullingManager);
 	void RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FSceneTextures& SceneTextures, const FSortedLightSetSceneInfo& SortedLightSet, FMobileBasePassTextures& BasePassTextures, FInstanceCullingManager& InstanceCullingManager);
+	void RenderDeferredMultiPassDecals(FRDGBuilder& GraphBuilder, FViewInfo& View, FInstanceCullingManager& InstanceCullingManager, FRenderTargetBindingSlots& BasePassRenderTargets);
 
 	void RenderStereoMotionVectors(FRDGBuilder& GraphBuilder, FViewInfo& View, const FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager);
 	bool HasStereoMotionVectorRenderTargets(const FSceneTextures& SceneTextures);

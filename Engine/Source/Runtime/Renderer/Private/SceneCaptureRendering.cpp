@@ -129,7 +129,7 @@ public:
 	class FEnable128BitRT : SHADER_PERMUTATION_BOOL("ENABLE_128_BIT");
 	using FPermutationDomain = TShaderPermutationDomain<FSourceModeDimension, FEnable128BitRT>;
 
-	static FPermutationDomain GetPermutationVector(ESceneCaptureSource CaptureSource, bool bUse128BitRT, bool bIsMobilePlatform)
+	static FPermutationDomain GetPermutationVector(ESceneCaptureSource CaptureSource, bool bUse128BitRT, bool bForwardShadingEnabled)
 	{
 		ESourceMode SourceMode = ESourceMode::MAX;
 		switch (CaptureSource)
@@ -159,7 +159,7 @@ public:
 			checkf(false, TEXT("SceneCaptureSource not implemented."));
 		}
 
-		if (bIsMobilePlatform && (SourceMode == ESourceMode::Normal || SourceMode == ESourceMode::BaseColor))
+		if (bForwardShadingEnabled && (SourceMode == ESourceMode::Normal || SourceMode == ESourceMode::BaseColor))
 		{
 			SourceMode = ESourceMode::ColorAndOpacity;
 		}
@@ -175,7 +175,7 @@ public:
 
 		auto SourceModeDim = PermutationVector.Get<FSourceModeDimension>();
 		bool bPlatformRequiresExplicit128bitRT = FDataDrivenShaderPlatformInfo::GetRequiresExplicit128bitRT(Parameters.Platform);
-		return (!PermutationVector.Get<FEnable128BitRT>() || bPlatformRequiresExplicit128bitRT) && (!IsMobilePlatform(Parameters.Platform) || (SourceModeDim != ESourceMode::Normal && SourceModeDim != ESourceMode::BaseColor));
+		return (!PermutationVector.Get<FEnable128BitRT>() || bPlatformRequiresExplicit128bitRT);
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -287,15 +287,17 @@ void CopySceneCaptureComponentToTarget(
 		}
 
 		const bool bUse128BitRT = PlatformRequires128bitRT(ViewFamilyTexture->Desc.Format);
-		const FSceneCapturePS::FPermutationDomain PixelPermutationVector = FSceneCapturePS::GetPermutationVector(SceneCaptureSource, bUse128BitRT, IsMobilePlatform(ViewFamily.GetShaderPlatform()));
+		const FSceneCapturePS::FPermutationDomain PixelPermutationVector = FSceneCapturePS::GetPermutationVector(SceneCaptureSource, bUse128BitRT, bForwardShadingEnabled);
 
 		FSceneCapturePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSceneCapturePS::FParameters>();
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->SceneTextures = SceneTextures.GetSceneTextureShaderParameters(ViewFamily.GetFeatureLevel());
 		if (Substrate::IsSubstrateEnabled())
 		{
-			// CreatePublicGlobalUniformBuffer handles View.SubstrateViewData.SceneData==null 
-			PassParameters->SubstratePublic = Substrate::CreatePublicGlobalUniformBuffer(GraphBuilder, View.SubstrateViewData.SceneData);
+			// CreatePublicGlobalUniformBuffer handles View.SubstrateViewData.SceneData==null.  Use null SceneData for depth captures, which won't
+			// have produced Substrate data, to avoid an RDG validation error (even though technically the permutation doesn't use it).
+			PassParameters->SubstratePublic = Substrate::CreatePublicGlobalUniformBuffer(GraphBuilder,
+				SceneCaptureSource == SCS_SceneDepth || SceneCaptureSource == SCS_DeviceDepth ? nullptr : View.SubstrateViewData.SceneData);
 		}
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(ViewFamilyTexture, bIsCompositing ? ERenderTargetLoadAction::ELoad : ERenderTargetLoadAction::ENoAction);
 

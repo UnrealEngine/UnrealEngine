@@ -51,6 +51,7 @@ class FCustomRenderPassBase : public ICustomRenderPass
 public:
 	friend class FSceneRenderer;
 	friend class FDeferredShadingSceneRenderer;
+	friend class FMobileSceneRenderer;
 
 	/** Which render passes are needed for the custom render pass. */
 	enum class ERenderMode : uint8

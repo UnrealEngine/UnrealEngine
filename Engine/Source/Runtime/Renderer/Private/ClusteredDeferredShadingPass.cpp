@@ -318,7 +318,7 @@ static void InternalAddClusteredDeferredShadingPass(
 
 void FDeferredShadingSceneRenderer::AddClusteredDeferredShadingPass(
 	FRDGBuilder& GraphBuilder,
-	const FMinimalSceneTextures& SceneTextures,
+	const FSceneTextures& SceneTextures,
 	const FSortedLightSetSceneInfo &SortedLightsSet,
 	FRDGTextureRef ShadowMaskBits,
 	FRDGTextureRef HairStrandsShadowMaskBits,
@@ -340,7 +340,8 @@ void FDeferredShadingSceneRenderer::AddClusteredDeferredShadingPass(
 
 			if (Substrate::IsSubstrateEnabled())
 			{
-				SubstrateSceneData = &Scene->SubstrateSceneData;
+				SubstrateSceneData = SceneTextures.SubstrateSceneData.Get();
+				check(SubstrateSceneData);
 
 				if (Substrate::GetSubstrateUsesTileType(View, ESubstrateTileType::EComplexSpecial))
 				{
