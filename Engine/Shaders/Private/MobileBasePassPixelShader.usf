@@ -22,8 +22,9 @@
 #define MOBILE_QL_FORCE_DISABLE_PREINTEGRATEDGF 0
 #endif
 
-#if SUBSTRATE_ENABLED && MERGED_LOCAL_LIGHTS_MOBILE == 2
-#define ALLOW_LOCAL_LIGHT_DISTANCE_ATTENUATION 1
+// By default we use translucent fallback for SLW rendering
+#ifndef MOBILE_SINGLELAYERWATER_FALLBACK
+#define MOBILE_SINGLELAYERWATER_FALLBACK 1
 #endif
 
 #define UseBasePassSkylightDiffuse  (1)
@@ -44,7 +45,7 @@
 	#undef SINGLE_LAYER_WATER_SHADING_QUALITY
 	#endif
 
-	#if MOBILE_SUPPORTS_SM5_MATERIAL_NODES
+	#if !MOBILE_SINGLELAYERWATER_FALLBACK
 		// Value must match SINGLE_LAYER_WATER_SHADING_QUALITY_FULL in SingleLayerWaterCommon.ush!
 		#define SINGLE_LAYER_WATER_SHADING_QUALITY 0
 		// SINGLE_LAYER_WATER_SHADING_QUALITY_FULL normally uses a refraction mask texture which we don't have on mobile
@@ -82,7 +83,7 @@
 #define FORCE_VERTEX_NORMAL (MOBILE_QL_DISABLE_MATERIAL_NORMAL)
 #define SUPPORT_SPOTLIGHTS_SHADOW (MATERIALBLENDING_SOLID || MATERIALBLENDING_MASKED) && PROJECT_MOBILE_ENABLE_MOVABLE_SPOTLIGHT_SHADOWS
 // Sky does not write to depth and must not overwrite GBuffer
-#define MOBILE_USE_GBUFFER (MOBILE_DEFERRED_SHADING && ((MATERIALBLENDING_SOLID || MATERIALBLENDING_MASKED) && (!MATERIAL_SHADINGMODEL_SINGLELAYERWATER || MOBILE_SUPPORTS_SM5_MATERIAL_NODES) && !MATERIAL_IS_SKY))
+#define MOBILE_USE_GBUFFER (MOBILE_DEFERRED_SHADING && ((MATERIALBLENDING_SOLID || MATERIALBLENDING_MASKED) && !(MATERIAL_SHADINGMODEL_SINGLELAYERWATER && MOBILE_SINGLELAYERWATER_FALLBACK) && !MATERIAL_IS_SKY))
 
 #if MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT || SUBSTRATE_BLENDING_TRANSLUCENT_COLOREDTRANSMITTANCE
 	#define MOBILE_TRANSLUCENT_COLOR_TRANSMITTANCE 1
@@ -1180,7 +1181,7 @@ void Main(
 		WaterDiffuseIndirectIlluminance = lerp(WaterDiffuseIndirectIlluminance, PI, View.UnlitViewmodeMask);
 #endif
 
-#if MOBILE_SUPPORTS_SM5_MATERIAL_NODES
+#if !MOBILE_SINGLELAYERWATER_FALLBACK
 		const float4 SLWBufferBilinearUVMinMax = View.BufferSizeAndInvSize.zwzw * (ResolvedView.ViewRectMinAndSize.xyxy + float4(0.55f, 0.55f, ResolvedView.ViewRectMinAndSize.zw - 0.55f));
 #endif
 
@@ -1192,7 +1193,7 @@ void Main(
 		WaterVolumeLightingOutput WaterLighting = EvaluateWaterVolumeLighting(
 			MaterialParameters, PixelMaterialInputs, ResolvedView,
 			DirectionalLightShadow, 
-#if MOBILE_SUPPORTS_SM5_MATERIAL_NODES
+#if !MOBILE_SINGLELAYERWATER_FALLBACK
 			MobileBasePass.SceneDepthCopyTexture, MobileBasePass.SceneDepthCopySampler,
 			ResolvedView.BufferSizeAndInvSize.xy,
 			ResolvedView.BufferSizeAndInvSize.zw,
@@ -1207,7 +1208,7 @@ void Main(
 
 		// Accumulate luminance and occlude the background according to transmittance to view and mean transmittance to lights.
 		LightAccumulator_AddSplit(DirectLighting, WaterLighting.Luminance, 0.0f, WaterLighting.Luminance, 1.0f, false);
-#if MOBILE_SUPPORTS_SM5_MATERIAL_NODES
+#if !MOBILE_SINGLELAYERWATER_FALLBACK
 		Opacity = 1.0f;
 #else
 		Opacity = 1.0 - ((1.0 - Opacity) * dot(WaterLighting.WaterToSceneToLightTransmittance, float3(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)));

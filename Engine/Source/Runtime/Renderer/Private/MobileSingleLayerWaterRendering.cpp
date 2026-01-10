@@ -56,18 +56,13 @@ private:
 		const FMaterialRenderProxy& RESTRICT MaterialRenderProxy,
 		const FMaterial& RESTRICT MaterialResource,
 		bool bIsMasked,
-		FMaterialShadingModelField ShadingModels,
-		ELightMapPolicyType LightMapPolicyType,
-		EMobileLocalLightSetting LocalLightSetting,
-		const FUniformLightMapPolicy::ElementDataType& RESTRICT LightMapElementData);
+		FMaterialShadingModelField ShadingModels);
 
 	void CollectPSOInitializersForLMPolicy(
 		const FPSOPrecacheVertexFactoryData& VertexFactoryData,
 		const FMeshPassProcessorRenderState& RESTRICT DrawRenderState,
 		const FGraphicsPipelineRenderTargetsInfo& RESTRICT RenderTargetsInfo,
 		const FMaterial& RESTRICT MaterialResource,
-		EMobileLocalLightSetting LocalLightSetting,
-		const ELightMapPolicyType LightMapPolicyType,
 		ERasterizerFillMode MeshFillMode,
 		ERasterizerCullMode MeshCullMode,
 		EPrimitiveType PrimitiveType,
@@ -86,7 +81,7 @@ void FMobileSingleLayerWaterPassMeshProcessor::AddMeshBatch(const FMeshBatch& RE
 {
 	// This MeshProcessor is only used on the mobile SM5 path, otherwise all SLW is handled by the translucent path.
 	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-	if (!MobileSupportsSM5MaterialNodes(ShaderPlatform))
+	if (IsUsingSingleLayerWaterFallback(ShaderPlatform))
 	{
 		return;
 	}
@@ -118,21 +113,7 @@ bool FMobileSingleLayerWaterPassMeshProcessor::TryAddMeshBatch(
 	if (ShadingModels.HasShadingModel(MSM_SingleLayerWater) && IsOpaqueOrMaskedBlendMode(Material))
 	{
 		const bool bIsMasked = IsMaskedBlendMode(Material);
-		ELightMapPolicyType LightmapPolicyType = MobileBasePass::SelectMeshLightmapPolicy(Scene, MeshBatch, PrimitiveSceneProxy,
-			true /*bCanReceiveCSM*/, false /*bPassUsesDeferredShading*/, true /*bIsLitMaterial*/, true /*bIsTranslucent*/);
-
-		EMobileLocalLightSetting LocalLightSetting = EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED;
-		if (Scene && PrimitiveSceneProxy)
-		{
-			// we can choose to use a single permutation regarless of local light state
-			// this is to avoid re-caching MDC on light state changes
-			if ((MobileLocalLightsUseSinglePermutation(Scene->GetShaderPlatform()) || PrimitiveSceneProxy->GetPrimitiveSceneInfo()->NumMobileDynamicLocalLights > 0))
-			{
-				LocalLightSetting = GetMobileForwardLocalLightSetting(Scene->GetShaderPlatform());
-			}
-		}
-
-		return Process(MeshBatch, BatchElementMask, PrimitiveSceneProxy, StaticMeshId, MaterialRenderProxy, Material, bIsMasked, ShadingModels, LightmapPolicyType, LocalLightSetting, MeshBatch.LCI);
+		return Process(MeshBatch, BatchElementMask, PrimitiveSceneProxy, StaticMeshId, MaterialRenderProxy, Material, bIsMasked, ShadingModels);
 	}
 
 	return true;
@@ -146,18 +127,15 @@ bool FMobileSingleLayerWaterPassMeshProcessor::Process(
 	const FMaterialRenderProxy& RESTRICT MaterialRenderProxy,
 	const FMaterial& RESTRICT MaterialResource,
 	bool bIsMasked,
-	FMaterialShadingModelField ShadingModels,
-	ELightMapPolicyType LightMapPolicyType,
-	EMobileLocalLightSetting LocalLightSetting,
-	const FUniformLightMapPolicy::ElementDataType& RESTRICT LightMapElementData)
+	FMaterialShadingModelField ShadingModels)
 {
 	TMeshProcessorShaders<
-		TMobileBasePassVSPolicyParamType<FUniformLightMapPolicy>,
-		TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>> BasePassShaders;
+		TMobileBasePassVSPolicyParamType<FMobileSingleLayerWaterPolicy>,
+		TMobileBasePassPSPolicyParamType<FMobileSingleLayerWaterPolicy>> BasePassShaders;
 
-	if (!MobileBasePass::GetShaders(
-		LightMapPolicyType,
-		LocalLightSetting,
+	if (!MobileBasePass::GetShaders<FMobileSingleLayerWaterPolicy>(
+		FMobileSingleLayerWaterPolicy(),
+		EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED,
 		MaterialResource,
 		MeshBatch.VertexFactory->GetType(),
 		BasePassShaders.VertexShader,
@@ -179,7 +157,7 @@ bool FMobileSingleLayerWaterPassMeshProcessor::Process(
 	ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(MaterialResource, OverrideSettings);
 	ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(MaterialResource, OverrideSettings);
 
-	TMobileBasePassShaderElementData<FUniformLightMapPolicy> ShaderElementData(MeshBatch.LCI, true /*bCanReceiveCSM*/);
+	TMobileBasePassShaderElementData<FMobileSingleLayerWaterPolicy> ShaderElementData(nullptr, true /*bCanReceiveCSM*/);
 	ShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, PrimitiveSceneProxy, MeshBatch, StaticMeshId, false);
 
 	BuildMeshDrawCommands(
@@ -203,20 +181,18 @@ void FMobileSingleLayerWaterPassMeshProcessor::CollectPSOInitializersForLMPolicy
 	const FMeshPassProcessorRenderState& RESTRICT DrawRenderState,
 	const FGraphicsPipelineRenderTargetsInfo& RESTRICT RenderTargetsInfo,
 	const FMaterial& RESTRICT MaterialResource,
-	EMobileLocalLightSetting LocalLightSetting,
-	const ELightMapPolicyType LightMapPolicyType,
 	ERasterizerFillMode MeshFillMode,
 	ERasterizerCullMode MeshCullMode,
 	EPrimitiveType PrimitiveType,
 	TArray<FPSOPrecacheData>& PSOInitializers)
 {
 	TMeshProcessorShaders<
-		TMobileBasePassVSPolicyParamType<FUniformLightMapPolicy>,
-		TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>> BasePassShaders;
+		TMobileBasePassVSPolicyParamType<FMobileSingleLayerWaterPolicy>,
+		TMobileBasePassPSPolicyParamType<FMobileSingleLayerWaterPolicy>> BasePassShaders;
 
-	if (!MobileBasePass::GetShaders(
-		LightMapPolicyType,
-		LocalLightSetting,
+	if (!MobileBasePass::GetShaders<FMobileSingleLayerWaterPolicy>(
+		FMobileSingleLayerWaterPolicy(),
+		EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED,
 		MaterialResource,
 		VertexFactoryData.VertexFactoryType,
 		BasePassShaders.VertexShader,
@@ -248,9 +224,9 @@ void FMobileSingleLayerWaterPassMeshProcessor::CollectPSOInitializersForLMPolicy
 
 void FMobileSingleLayerWaterPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& SceneTexturesConfig, const FMaterial& Material, const FPSOPrecacheVertexFactoryData& VertexFactoryData, const FPSOPrecacheParams& PreCacheParams, TArray<FPSOPrecacheData>& PSOInitializers)
 {
-	// This MeshProcessor is only used on the mobile SM5 path, otherwise all SLW is handled by the translucent path.
+	// Fallback SLW rendering is handled by the translucent path.
 	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
-	if (!MobileSupportsSM5MaterialNodes(ShaderPlatform))
+	if (IsUsingSingleLayerWaterFallback(ShaderPlatform))
 	{
 		return;
 	}
@@ -290,20 +266,7 @@ void FMobileSingleLayerWaterPassMeshProcessor::CollectPSOInitializers(const FSce
 	}
 
 	SetMobileSingleLayerWaterRenderState(DrawRenderState, Material);
-
-	const EMobileLocalLightSetting LocalLightSetting = GetMobileForwardLocalLightSetting(ShaderPlatform);
-	const bool bUseLocalLightPermutation = (LocalLightSetting != EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED);
-
-	FMobileLightMapPolicyTypeList UniformLightMapPolicyTypes = MobileBasePass::GetUniformLightMapPolicyTypeForPSOCollection(bLitMaterial, true /*bTranslucent*/, false /*bUsesDeferredShading*/, true /*bCanReceiveCSM*/, bMovable);
-
-	for (ELightMapPolicyType LightMapPolicyType : UniformLightMapPolicyTypes)
-	{
-		CollectPSOInitializersForLMPolicy(VertexFactoryData, DrawRenderState, RenderTargetsInfo, Material, EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED, LightMapPolicyType, MeshFillMode, MeshCullMode, (EPrimitiveType)PreCacheParams.PrimitiveType, PSOInitializers);
-		if (bUseLocalLightPermutation)
-		{
-			CollectPSOInitializersForLMPolicy(VertexFactoryData, DrawRenderState, RenderTargetsInfo, Material, LocalLightSetting, LightMapPolicyType, MeshFillMode, MeshCullMode, (EPrimitiveType)PreCacheParams.PrimitiveType, PSOInitializers);
-		}
-	}
+	CollectPSOInitializersForLMPolicy(VertexFactoryData, DrawRenderState, RenderTargetsInfo, Material,  MeshFillMode, MeshCullMode, (EPrimitiveType)PreCacheParams.PrimitiveType, PSOInitializers);
 }
 
 FMeshPassProcessor* CreateMobileSingleLayerWaterPassProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)

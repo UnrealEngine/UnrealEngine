@@ -1553,6 +1553,26 @@ bool IsSingleLayerWaterDepthPrepassEnabled(const FStaticShaderPlatform Platform,
 
 }
 
+bool IsUsingSingleLayerWaterFallback(FStaticShaderPlatform Platform)
+{
+	static const auto CVarWaterSingleLayerMobileFallback = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Water.SingleLayer.MobileFallback"));
+
+	if (!IsMobilePlatform(Platform))
+	{
+		return false;
+	}
+
+	// Only multi-pass deferred supports SLW rendering
+	if (IsMobileDeferredShadingEnabled(Platform) 
+		&& !FReadOnlyCVARCache::MobileAllowFramebufferFetch(Platform))
+	{
+		return (!CVarWaterSingleLayerMobileFallback || CVarWaterSingleLayerMobileFallback->GetInt() != 0);
+	}
+
+	return true;
+}
+
+
 RENDERCORE_API bool IsUsingDBuffers(const FStaticShaderPlatform Platform)
 {
 	// Dbuffer is enabled:

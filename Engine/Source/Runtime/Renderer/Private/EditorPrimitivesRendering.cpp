@@ -132,10 +132,11 @@ bool FEditorPrimitivesBasePassMeshProcessor::ProcessMobileShadingPath(const FMes
 	const EMobileLocalLightSetting LocalLightSetting = EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED;
 
 	TMeshProcessorShaders<
-		TMobileBasePassVSPolicyParamType<FUniformLightMapPolicy>,
-		TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>> BasePassShaders;
+		TMobileBasePassVSPolicyParamType<LightMapPolicyType>,
+		TMobileBasePassPSPolicyParamType<LightMapPolicyType>> BasePassShaders;
+	
 	if (!MobileBasePass::GetShaders(
-		NoLightmapPolicy.GetIndirectPolicy(),
+		NoLightmapPolicy,
 		LocalLightSetting,
 		Material,
 		VertexFactory->GetType(),

@@ -501,6 +501,11 @@ RENDERCORE_API bool UseSparseVolumeTextures(EShaderPlatform Platform);
 RENDERCORE_API bool IsSingleLayerWaterDepthPrepassEnabled(const FStaticShaderPlatform Platform, FStaticFeatureLevel FeatureLevel);
 
 /**
+*	(Runtime) Whether platform uses translucent fallback for SLW rendering.
+*/
+RENDERCORE_API bool IsUsingSingleLayerWaterFallback(FStaticShaderPlatform Platform);
+
+/**
 *	Checks if virtual texturing lightmap enabled and supported
 */
 RENDERCORE_API bool UseVirtualTextureLightmap(const FStaticShaderPlatform Platform, const ITargetPlatformSettings* TargetPlatform = nullptr);

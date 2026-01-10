@@ -142,7 +142,7 @@ bool GetUniformMobileBasePassShaders(
 	using FPixelShaderType = TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>;
 
 	FMaterialShaderTypes ShaderTypes;
-	ShaderTypes.AddShaderType<TMobileBasePassVS<TUniformLightMapPolicy<Policy>>>();	
+	ShaderTypes.AddShaderType<TMobileBasePassVS<TUniformLightMapPolicy<Policy>>>();
 
 	switch (ColoredTransmittanceFallback)
 	{
@@ -168,7 +168,7 @@ bool GetUniformMobileBasePassShaders(
 
 template <EMobileLocalLightSetting LocalLightSetting>
 bool GetMobileBasePassShaders(
-	ELightMapPolicyType LightMapPolicyType, 
+	const FUniformLightMapPolicy& RESTRICT LightMapPolicy,
 	const FMaterial& Material, 
 	const FVertexFactoryType* VertexFactoryType, 
 	EMobileTranslucentColorTransmittanceMode ColoredTransmittanceFallback,
@@ -176,7 +176,7 @@ bool GetMobileBasePassShaders(
 	TShaderRef<TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>>& PixelShader
 	)
 {
-	switch (LightMapPolicyType)
+	switch (LightMapPolicy.GetIndirectPolicy())
 	{
 	case LMP_NO_LIGHTMAP:
 		return GetUniformMobileBasePassShaders<LMP_NO_LIGHTMAP, LocalLightSetting>(Material, VertexFactoryType, ColoredTransmittanceFallback, VertexShader, PixelShader);
@@ -200,13 +200,14 @@ bool GetMobileBasePassShaders(
 	}
 }
 
+template <typename LightMapPolicyType>
 bool MobileBasePass::GetShaders(
-	ELightMapPolicyType LightMapPolicyType,
+	const LightMapPolicyType& RESTRICT LightMapPolicy,
 	EMobileLocalLightSetting LocalLightSetting,
 	const FMaterial& MaterialResource,
 	const FVertexFactoryType* VertexFactoryType,
-	TShaderRef<TMobileBasePassVSPolicyParamType<FUniformLightMapPolicy>>& VertexShader,
-	TShaderRef<TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>>& PixelShader)
+	TShaderRef<TMobileBasePassVSPolicyParamType<LightMapPolicyType>>& VertexShader,
+	TShaderRef<TMobileBasePassPSPolicyParamType<LightMapPolicyType>>& PixelShader)
 {
 	EMobileTranslucentColorTransmittanceMode ColoredTransmittanceFallback = EMobileTranslucentColorTransmittanceMode::DEFAULT;
 	if (MaterialRequiresColorTransmittanceBlending(MaterialResource))
@@ -220,7 +221,7 @@ bool MobileBasePass::GetShaders(
 		case EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED:
 		{
 			return GetMobileBasePassShaders<EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED>(
-				LightMapPolicyType,
+				LightMapPolicy,
 				MaterialResource,
 				VertexFactoryType,
 				ColoredTransmittanceFallback,
@@ -231,7 +232,7 @@ bool MobileBasePass::GetShaders(
 		case EMobileLocalLightSetting::LOCAL_LIGHTS_ENABLED:
 		{
 			return GetMobileBasePassShaders<EMobileLocalLightSetting::LOCAL_LIGHTS_ENABLED>(
-				LightMapPolicyType,
+				LightMapPolicy,
 				MaterialResource,
 				VertexFactoryType,
 				ColoredTransmittanceFallback,
@@ -242,7 +243,7 @@ bool MobileBasePass::GetShaders(
 		case EMobileLocalLightSetting::LOCAL_LIGHTS_BUFFER:
 		{
 			return GetMobileBasePassShaders<EMobileLocalLightSetting::LOCAL_LIGHTS_BUFFER>(
-				LightMapPolicyType,
+				LightMapPolicy,
 				MaterialResource,
 				VertexFactoryType,
 				ColoredTransmittanceFallback,
@@ -257,19 +258,22 @@ bool MobileBasePass::GetShaders(
 	}
 }
 
+// Force instantination for FMobileSingleLayerWaterPolicy as it's used in a different translation unit
+template bool MobileBasePass::GetShaders<FMobileSingleLayerWaterPolicy>(
+	const FMobileSingleLayerWaterPolicy& RESTRICT LightMapPolicy,
+	EMobileLocalLightSetting LocalLightSetting,
+	const FMaterial& MaterialResource,
+	const FVertexFactoryType* VertexFactoryType,
+	TShaderRef<TMobileBasePassVSPolicyParamType<FMobileSingleLayerWaterPolicy>>& VertexShader,
+	TShaderRef<TMobileBasePassPSPolicyParamType<FMobileSingleLayerWaterPolicy>>& PixelShader);
+
 static bool UseSkyReflectionCapture(const FScene* RenderScene)
 {
 	return RenderScene
 		&& RenderScene->SkyLight
-		&& 
-		(
-			(
-				   RenderScene->SkyLight->ProcessedTexture
-				&& RenderScene->SkyLight->ProcessedTexture->TextureRHI
-			)
-			||
-			RenderScene->CanSampleSkyLightRealTimeCaptureData()
-		);
+		&& ((RenderScene->SkyLight->ProcessedTexture && 
+			RenderScene->SkyLight->ProcessedTexture->TextureRHI) 
+			|| RenderScene->CanSampleSkyLightRealTimeCaptureData());
 }
 
 const FLightSceneInfo* MobileBasePass::GetDirectionalLightInfo(const FScene* Scene, const FPrimitiveSceneProxy* PrimitiveSceneProxy)
@@ -638,7 +642,7 @@ void MobileBasePass::SetTranslucentRenderState(FMeshPassProcessorRenderState& Dr
 															CW_NONE, BO_Add, BF_One, BF_Zero, BO_Add, BF_One, BF_Zero>::GetRHI());
 			break;
 		default:
-			if (ShadingModels.HasShadingModel(MSM_SingleLayerWater) && !MobileSupportsSM5MaterialNodes(ShaderPlatform))
+			if (ShadingModels.HasShadingModel(MSM_SingleLayerWater))
 			{
 				// Single layer water is an opaque marerial rendered as translucent on Mobile. We force pre-multiplied alpha to achieve water depth based transmittance.
 				DrawRenderState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha,
@@ -680,19 +684,19 @@ static FMeshDrawCommandSortKey GetBasePassStaticSortKey(EDepthDrawingMode EarlyZ
 	return SortKey;
 }
 
-template<>
-void TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>::GetShaderBindings(
+template <typename LightMapPolicyType>
+void TMobileBasePassPSPolicyParamType<LightMapPolicyType>::GetShaderBindings(
 	const FScene* Scene,
 	const FStaticFeatureLevel FeatureLevel,
 	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
 	const FMaterialRenderProxy& MaterialRenderProxy,
 	const FMaterial& Material,
-	const TMobileBasePassShaderElementData<FUniformLightMapPolicy>& ShaderElementData,
+	const TMobileBasePassShaderElementData<LightMapPolicyType>& ShaderElementData,
 	FMeshDrawSingleShaderBindings& ShaderBindings) const
 {
 	FMeshMaterialShader::GetShaderBindings(Scene, FeatureLevel, PrimitiveSceneProxy, MaterialRenderProxy, Material, ShaderElementData, ShaderBindings);
 
-	FUniformLightMapPolicy::GetPixelShaderBindings(
+	LightMapPolicyType::GetPixelShaderBindings(
 		PrimitiveSceneProxy,
 		ShaderElementData.LightMapPolicyElementData,
 		this,
@@ -734,6 +738,17 @@ void TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>::GetShaderBindings
 	}
 }
 
+// Force instantination for FMobileSingleLayerWaterPolicy as it's used in a different translation unit
+template void TMobileBasePassPSPolicyParamType<FMobileSingleLayerWaterPolicy>::GetShaderBindings(
+	const FScene* Scene,
+	const FStaticFeatureLevel FeatureLevel,
+	const FPrimitiveSceneProxy* PrimitiveSceneProxy,
+	const FMaterialRenderProxy& MaterialRenderProxy,
+	const FMaterial& Material,
+	const TMobileBasePassShaderElementData<FMobileSingleLayerWaterPolicy>& ShaderElementData,
+	FMeshDrawSingleShaderBindings& ShaderBindings) const;
+
+
 FMobileBasePassMeshProcessor::FMobileBasePassMeshProcessor(
 	EMeshPass::Type InMeshPassType,
 	const FScene* Scene,
@@ -758,7 +773,7 @@ bool FMobileBasePassMeshProcessor::ShouldDraw(const FMaterial& Material) const
 	bool bShouldDraw = ShouldIncludeDomainInMeshPass(Material.GetMaterialDomain());
 	const FMaterialShadingModelField ShadingModels = Material.GetShadingModels();
 	const bool bIsSLW = ShadingModels.HasShadingModel(MSM_SingleLayerWater);
-	const bool bIsTranslucentSLW = bIsSLW && !MobileSupportsSM5MaterialNodes(GetFeatureLevelShaderPlatform(ERHIFeatureLevel::ES3_1));
+	const bool bIsTranslucentSLW = bIsSLW && IsUsingSingleLayerWaterFallback(GetFeatureLevelShaderPlatform(ERHIFeatureLevel::ES3_1));
 	const bool bIsTranslucent = IsTranslucentBlendMode(Material.GetBlendMode()) || bIsTranslucentSLW; // Water goes into the translucent pass;
 	if (bTranslucentBasePass)
 	{
@@ -781,9 +796,9 @@ static bool MaterialCanReceiveCSM(const FMaterial& Material)
 	const EBlendMode BlendMode = Material.GetBlendMode();
 	const FMaterialShadingModelField ShadingModels = Material.GetShadingModels();
 	const bool bIsTranslucent = IsTranslucentBlendMode(BlendMode);
-	const bool bSingleLayerWater = ShadingModels.HasShadingModel(MSM_SingleLayerWater);
+	const bool bIsSLW = ShadingModels.HasShadingModel(MSM_SingleLayerWater);
 	const bool IsTranslucentPerPixelLighting = bIsTranslucent && Material.GetTranslucencyLightingMode() == ETranslucencyLightingMode::TLM_SurfacePerPixelLighting;
-	return !bIsTranslucent || bSingleLayerWater || IsTranslucentPerPixelLighting;
+	return !bIsTranslucent || bIsSLW || IsTranslucentPerPixelLighting;
 }
 
 bool FMobileBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId, const FMaterialRenderProxy& MaterialRenderProxy, const FMaterial& Material)
@@ -791,19 +806,34 @@ bool FMobileBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT Me
 	if (ShouldDraw(Material))
 	{
 		FMaterialShadingModelField ShadingModels = Material.GetShadingModels();
+		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 #if WITH_EDITOR
 		// Non-Editor builds filter out shading models on a material load
-		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 		UMaterialInterface::FilterOutPlatformShadingModels(ShaderPlatform, ShadingModels);
 #endif
-		const bool bSingleLayerWater = ShadingModels.HasShadingModel(MSM_SingleLayerWater);
+		const bool bIsSLW = ShadingModels.HasShadingModel(MSM_SingleLayerWater);
+		// Only translucent SLW fallback takes this path. Opaque SLW must be handled by FMobileSingleLayerWaterPassMeshProcessor 
+		check(!bIsSLW || IsUsingSingleLayerWaterFallback(ShaderPlatform)); 
+
 		const EBlendMode BlendMode = Material.GetBlendMode();
 		const bool bIsLitMaterial = ShadingModels.IsLit();
-		const bool bIsTranslucent = IsTranslucentBlendMode(BlendMode) || bSingleLayerWater; // Water goes into the translucent pass;
+		const bool bIsTranslucent = IsTranslucentBlendMode(BlendMode) || bIsSLW; // Water fallback goes into the translucent pass;
 		const bool bIsMasked = IsMaskedBlendMode(Material);		
 		const bool bCanReceiveCSM = ((Flags & EFlags::CanReceiveCSM) == EFlags::CanReceiveCSM) && MaterialCanReceiveCSM(Material);
-		ELightMapPolicyType LightmapPolicyType = MobileBasePass::SelectMeshLightmapPolicy(Scene, MeshBatch, PrimitiveSceneProxy, bCanReceiveCSM, bPassUsesDeferredShading, bIsLitMaterial, bIsTranslucent);
-		return Process(MeshBatch, BatchElementMask, StaticMeshId, PrimitiveSceneProxy, MaterialRenderProxy, Material, bIsMasked, bIsTranslucent, ShadingModels, LightmapPolicyType, bCanReceiveCSM, MeshBatch.LCI);
+		ELightMapPolicyType Policy = MobileBasePass::SelectMeshLightmapPolicy(Scene, MeshBatch, PrimitiveSceneProxy, bCanReceiveCSM, bPassUsesDeferredShading, bIsLitMaterial, bIsTranslucent);
+
+		return Process<FUniformLightMapPolicy>(
+			MeshBatch,
+			BatchElementMask,
+			StaticMeshId,
+			PrimitiveSceneProxy,
+			MaterialRenderProxy,
+			Material,
+			bIsMasked,
+			ShadingModels,
+			FUniformLightMapPolicy(Policy),
+			MeshBatch.LCI,
+			bCanReceiveCSM);
 	}
 	return true;
 }
@@ -833,6 +863,7 @@ void FMobileBasePassMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshB
 	}
 }
 
+template <typename LightMapPolicyType>
 bool FMobileBasePassMeshProcessor::Process(
 		const FMeshBatch& RESTRICT MeshBatch,
 		uint64 BatchElementMask,
@@ -841,15 +872,14 @@ bool FMobileBasePassMeshProcessor::Process(
 		const FMaterialRenderProxy& RESTRICT MaterialRenderProxy,
 		const FMaterial& RESTRICT MaterialResource,
 		const bool bIsMasked,
-		const bool bIsTranslucent, //not used
 		FMaterialShadingModelField ShadingModels,
-		const ELightMapPolicyType LightMapPolicyType,
-		const bool bCanReceiveCSM,
-		const FUniformLightMapPolicy::ElementDataType& RESTRICT LightMapElementData)
+		const LightMapPolicyType& RESTRICT LightMapPolicy,
+		const typename LightMapPolicyType::ElementDataType& RESTRICT LightMapElementData,
+		const bool bCanReceiveCSM)
 {
 	TMeshProcessorShaders<
-		TMobileBasePassVSPolicyParamType<FUniformLightMapPolicy>,
-		TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>> BasePassShaders;
+		TMobileBasePassVSPolicyParamType<LightMapPolicyType>,
+		TMobileBasePassPSPolicyParamType<LightMapPolicyType>> BasePassShaders;
 
 	EMobileLocalLightSetting LocalLightSetting = EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED;
 	if (Scene && PrimitiveSceneProxy && ShadingModels.IsLit())
@@ -864,7 +894,7 @@ bool FMobileBasePassMeshProcessor::Process(
 	}
 
 	if (!MobileBasePass::GetShaders(
-		LightMapPolicyType,
+		LightMapPolicy,
 		LocalLightSetting,
 		MaterialResource,
 		MeshBatch.VertexFactory->GetType(),
@@ -917,7 +947,7 @@ bool FMobileBasePassMeshProcessor::Process(
 	ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(MaterialResource, OverrideSettings);
 	ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(MaterialResource, OverrideSettings);
 
-	TMobileBasePassShaderElementData<FUniformLightMapPolicy> ShaderElementData(LightMapElementData, bCanReceiveCSM);
+	TMobileBasePassShaderElementData<LightMapPolicyType> ShaderElementData(LightMapElementData, bCanReceiveCSM);
 	ShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, PrimitiveSceneProxy, MeshBatch, StaticMeshId, false);
 
 	BuildMeshDrawCommands(
@@ -951,9 +981,11 @@ void FMobileBasePassMeshProcessor::CollectPSOInitializersForLMPolicy(
 	TMeshProcessorShaders<
 		TMobileBasePassVSPolicyParamType<FUniformLightMapPolicy>,
 		TMobileBasePassPSPolicyParamType<FUniformLightMapPolicy>> BasePassShaders;
+	
+	FUniformLightMapPolicy UniformLightmapPolicy(LightMapPolicyType);
 
 	if (!MobileBasePass::GetShaders(
-		LightMapPolicyType,
+		UniformLightmapPolicy,
 		LocalLightSetting,
 		MaterialResource,
 		VertexFactoryData.VertexFactoryType,

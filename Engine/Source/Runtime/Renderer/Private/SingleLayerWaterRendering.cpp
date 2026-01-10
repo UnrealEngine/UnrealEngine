@@ -24,6 +24,7 @@
 #include "UnrealEngine.h"
 #include "CustomDepthRendering.h"
 #include "HairStrands/HairStrandsData.h"
+#include "ComponentRecreateRenderStateContext.h"
 
 #include "DepthCopy.h"
 using namespace DepthCopy;
@@ -194,6 +195,15 @@ static TAutoConsoleVariable<int32> CVarWaterSingleLayerTiledSceneColorCopy(
 	TEXT("r.Water.SingleLayer.TiledSceneColorCopy"), 1,
 	TEXT("Use indirect draws and a list of water pixel tiles to copy only relevant parts of the SceneColor texture for refraction behind the water surface."),
 	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarWaterSingleLayerMobileFallback(
+	TEXT("r.Water.SingleLayer.MobileFallback"), 1,
+	TEXT("Whether to use a translucent rendering fallback for a single layer water on mobile platforms"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable) 
+		{ 
+			FGlobalComponentRecreateRenderStateContext Context; 
+		}),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static int32 GetSingleLayerWaterReflectionTechnique()
 {

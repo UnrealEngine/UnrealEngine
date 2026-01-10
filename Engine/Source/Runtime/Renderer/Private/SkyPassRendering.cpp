@@ -115,7 +115,7 @@ bool FSkyPassMeshProcessor::Process(
 			TMobileBasePassPSPolicyParamType<LightMapPolicyType>> SkyPassShaders;
 
 		if (!MobileBasePass::GetShaders(
-			LMP_NO_LIGHTMAP,
+			NoLightmapPolicy,
 			EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED,
 			MaterialResource,
 			VertexFactory->GetType(),
@@ -191,14 +191,14 @@ void FSkyPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& S
 	}
 
 	typedef FUniformLightMapPolicy LightMapPolicyType;
+	FUniformLightMapPolicy NoLightmapPolicy(LMP_NO_LIGHTMAP);
 
 	if (GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Deferred)
 	{
 		TMeshProcessorShaders<
 			TBasePassVertexShaderPolicyParamType<LightMapPolicyType>,
 			TBasePassPixelShaderPolicyParamType<LightMapPolicyType>> SkyPassShaders;
-
-		FUniformLightMapPolicy NoLightmapPolicy(LMP_NO_LIGHTMAP);
+				
 		const bool bRenderSkylight = false;
 		if (GetBasePassShaders<LightMapPolicyType>(
 			Material,
@@ -223,7 +223,7 @@ void FSkyPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& S
 			TMobileBasePassPSPolicyParamType<LightMapPolicyType>> SkyPassShaders;
 
 		if (MobileBasePass::GetShaders(
-			LMP_NO_LIGHTMAP,
+			NoLightmapPolicy,
 			EMobileLocalLightSetting::LOCAL_LIGHTS_DISABLED,
 			Material,
 			VertexFactoryData.VertexFactoryType,
