@@ -252,7 +252,7 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 	// the metadata will be moved with it.
 	FMetaDataUtilities::FMoveMetadataHelperContext MoveMetaData(this, true);
 #endif // WITH_METADATA
-	const bool bIsTest = Flags & REN_Test;
+
 	if (NewOuter && NewOuter != GetOuter())
 	{
 		// Renaming the CDO of a Blueprint is a special case so we do not validate what would otherwise be incorrect use of Rename.
@@ -263,7 +263,7 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 			// Check that we are not renaming a within object into an Outer of the wrong type
 			if (!NewOuter->IsA(GetClass()->ClassWithin))
 			{
-				if (bIsTest)
+				if (Flags & REN_Test)
 				{
 					return false;
 				}
@@ -286,11 +286,6 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 			{
 				if (Linker && HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad))
 				{
-					if (bIsTest)
-					{
-						return false;
-					}
-
 					const bool bIsPreloading = HasAnyFlags(RF_NeedLoad);
 					const TCHAR* PreloadingGuidance =
 						TEXT("Ensure the target package has completed loading before renaming to correct this error. ") 
@@ -313,20 +308,6 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 				}
 
 				SetLinker(nullptr, INDEX_NONE, true /*bShouldDetachExisting*/, true /*bSilenceLogs*/);
-			}
-		}
-	}
-	// If we are renaming a loaded object while keeping its outer and won't be creating a redirector, we need to detach from the linker if the user
-	// hasn't specifically requested to allow for the linker mismatch. This way, we can reload the renamed object if the package is rerequested
-	// Users who don't want such reload behaviour for the export should be calling InvalidateExport() on the object before renaming.
-	else if (!bIsTest && ((Flags & (REN_AllowPackageLinkerMismatch | REN_DontCreateRedirectors)) == REN_DontCreateRedirectors) && HasAnyFlags(RF_WasLoaded))
-	{
-		if (FLinkerLoad* Linker = GetLinker())
-		{
-			const int32 LinkerIndex = GetLinkerIndex();
-			if (LinkerIndex != INDEX_NONE)
-			{
-				Linker->DetachExport(LinkerIndex);
 			}
 		}
 	}
@@ -360,7 +341,7 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 		}
 		else if (ExistingObject)
 		{
-			if (bIsTest)
+			if (Flags & REN_Test)
 			{
 				return false;
 			}
@@ -372,7 +353,7 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 	}
 
 	// if we are just testing, and there was no conflict, then return a success
-	if (bIsTest)
+	if (Flags & REN_Test)
 	{
 		return true;
 	}
@@ -915,10 +896,6 @@ bool UObject::IsSelectedInEditor() const
 void UObject::PostRename(UObject* OldOuter, const FName OldName)
 {
 #if WITH_EDITOR
-	if (HasAnyFlags(RF_WasLoaded))
-	{
-		FCoreUObjectDelegates::OnLoadedObjectRenamed.Broadcast(this, OldOuter, OldName);
-	}
 	FCoreUObjectDelegates::OnObjectRenamed.Broadcast(this, OldOuter, OldName);
 #endif
 }

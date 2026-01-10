@@ -741,12 +741,6 @@ struct FPackageReferencer
 	}
 };
 
-struct FLoadedObjectRenamed
-{
-	int32 ObjectIndex;
-	UObject* Object;
-};
-
 struct FPackageRequest
 {
 	int32 RequestId = -1;
@@ -1425,8 +1419,7 @@ private:
 	FAsyncLoadingMutex Mutex;
 	EPackageExtension PackageHeaderExtension = EPackageExtension::Unspecified;
 	EPackageLoader PackageLoader = EPackageLoader::Unknown;
-	uint8 bWasFullyLoaded : 1 = false;				// Was the package loading ever completed
-	uint8 bAreAllPublicExportsLoaded : 1 = false;	// Are all loaded objects still valid
+	uint8 bAreAllPublicExportsLoaded : 1 = false;
 	uint8 bIsNotInstalled : 1 = false;
 	uint8 bIsMissing : 1 = false;
 	uint8 bHasFailed : 1 = false;
@@ -1442,7 +1435,6 @@ private:
 		ExportCount = -1;
 		PackageHeaderExtension = EPackageExtension::Unspecified;
 		PackageLoader = EPackageLoader::Unknown;
-		bWasFullyLoaded = false;
 		bAreAllPublicExportsLoaded = false;
 		bIsNotInstalled = false;
 		bIsMissing = false;
@@ -1557,7 +1549,6 @@ public:
 	inline void SetPackage(UPackage* InPackage)
 	{
 		check(Mutex.IsLocked());
-		check(!bWasFullyLoaded);
 		check(!bAreAllPublicExportsLoaded);
 		check(!bIsMissing);
 		check(!bIsNotInstalled);
@@ -1586,7 +1577,6 @@ public:
 		check(Mutex.IsLocked());
 		// keep RefCount and PublicExportMap while resetting all other state,
 		// the public exports will be replaced one by one from StoreGlobalObject
-		bWasFullyLoaded = false;
 		bAreAllPublicExportsLoaded = false;
 		bIsMissing = false;
 		bHasFailed = false;
@@ -1609,7 +1599,6 @@ public:
 		check(!bHasFailed);
 		check(HasPackage());
 		bIsMissing = false;
-		bWasFullyLoaded = true;
 		bAreAllPublicExportsLoaded = true;
 		bHasBeenLoadedDebug = true;
 #if WITH_EDITOR
@@ -1623,22 +1612,18 @@ public:
 	inline void SetIsMissingPackage()
 	{
 		check(Mutex.IsLocked());
-		check(!bWasFullyLoaded);
 		check(!bAreAllPublicExportsLoaded);
 		check(!HasPackage());
 		bIsMissing = true;
-		bWasFullyLoaded = false;
 		bAreAllPublicExportsLoaded = false;
 	}
 
 	inline void SetIsNotInstalledPackage()
 	{
 		check(Mutex.IsLocked());
-		check(!bWasFullyLoaded);
 		check(!bAreAllPublicExportsLoaded);
 		check(!HasPackage());
 		bIsNotInstalled = true;
-		bWasFullyLoaded = false;
 		bAreAllPublicExportsLoaded = false;
 	}
 
@@ -2238,7 +2223,7 @@ public:
 		PackageRef->ReleasePackageRef();
 
 #if DO_CHECK
-		ensureMsgf(!PackageRef->bHasBeenLoadedDebug || PackageRef->bWasFullyLoaded || PackageRef->bIsMissing || PackageRef->bIsNotInstalled || PackageRef->bHasFailed,
+		ensureMsgf(!PackageRef->bHasBeenLoadedDebug || PackageRef->bAreAllPublicExportsLoaded || PackageRef->bIsMissing || PackageRef->bIsNotInstalled || PackageRef->bHasFailed,
 			TEXT("LoadedPackageRef from None (0x%s) to %s (0x%s) should not have been released when the package is not complete.")
 			TEXT("RefCount=%d, AreAllExportsLoaded=%d, IsMissing=%d, IsNotInstalled=%d, HasFailed=%d, HasBeenLoaded=%d"),
 			*LexToString(FromPackageId),
@@ -2251,13 +2236,13 @@ public:
 			PackageRef->bHasFailed,
 			PackageRef->bHasBeenLoadedDebug);
 
-		if (PackageRef->bWasFullyLoaded)
+		if (PackageRef->bAreAllPublicExportsLoaded)
 		{
 			check(!PackageRef->bIsMissing && !PackageRef->bIsNotInstalled);
 		}
 		if (PackageRef->bIsMissing || PackageRef->bIsNotInstalled)
 		{
-			check(!PackageRef->bWasFullyLoaded);
+			check(!PackageRef->bAreAllPublicExportsLoaded);
 		}
 #endif
 		// is this the last reference to a loaded package?
@@ -2289,34 +2274,6 @@ public:
 					PackageRef->GetPackageRefCount());
 			}
 		);
-	}
-
-	bool RemoveDeferredPublicExport(int32 ObjectIndex, UObject* Object)
-	{
-		check(ObjectIndex >= 0);
-
-		FPublicExportKey PublicExportKey;
-		if (ObjectIndexToPublicExport.RemoveAndCopyValue(ObjectIndex, PublicExportKey))
-		{
-			// We are dealing with deferred object removal/renames. In which case we can't be sure the passed in Object
-			// is still valid, so lookup the object via index and only remove if we have a match. If we have a mismatch
-			// the object was already collected and would have been removed during collection.
-			UObject* FoundObject = static_cast<UObject*>(GUObjectArray.IndexToObject(ObjectIndex)->GetObject());
-			if(FoundObject == Object)
-			{
-				FPackageId PackageId = PublicExportKey.GetPackageId();
-				UE_ASYNC_PACKAGEID_DEBUG(PackageId);
-				FWriteLockedPackageRef PackageRef = FindPackageRefForWrite(PackageId);
-				PackageRef->RemovePublicExport(PublicExportKey.GetExportHash(), Object->GetFName());
-
-				// Allow this object to now be collectable
-				checkf(Object, TEXT("We expect renamed loaded objects to remain alive until we remove the LoaderImport flag."));
-				Object->AtomicallyClearInternalFlags(EInternalObjectFlags::LoaderImport);
-			}
-
-			return true;
-		}
-		return false;
 	}
 
 	void CleanupPublicExportMap(FWriteLockedPackageRef& PackageRef)
@@ -4810,9 +4767,6 @@ private:
 	FCriticalSection UnreachableObjectsCritical;
 	FUnreachableObjects UnreachableObjects;
 
-	/** [ASYNC/GAME THREAD] Object Renames can occur on any thread, will be flushed by the ALT exclusively. */
-	TMpscQueue<FLoadedObjectRenamed> DeferredLoadedObjectRenameQueue;
-
 	TUniquePtr<FAsyncLoadingThreadState2> GameThreadState;
 	TUniquePtr<FAsyncLoadingThreadState2> AsyncLoadingThreadState;
 
@@ -5287,11 +5241,6 @@ public:
 
 private:
 	void OnGarbageCollectStarted();
-
-#if WITH_EDITOR
-	void OnLoadedObjectRenamed(UObject* Obj, UObject* OldOuter, FName OldName);
-#endif
-	void FlushDeferredLoadedObjectRenameQueue();
 
 	void CollectUnreachableObjects(TArrayView<FUObjectItem*> UnreachableObjectItems, FUnreachableObjects& OutUnreachableObjects);
 
@@ -10931,7 +10880,6 @@ EAsyncPackageState::Type FAsyncLoadingThread2::TickAsyncLoadingFromGameThread(FA
 
 		if (!bIsMultithreaded)
 		{
-			FlushDeferredLoadedObjectRenameQueue();
 			RemoveUnreachableObjects(UnreachableObjects);
 		}
 		UpdateSyncLoadContext(ThreadState);
@@ -11001,10 +10949,6 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 	AsyncLoadingTickCounter = 0;
 
 	FCoreUObjectDelegates::GetGarbageCollectStartedDelegate().AddRaw(this, &FAsyncLoadingThread2::OnGarbageCollectStarted);
-
-#if WITH_EDITOR
-	FCoreUObjectDelegates::OnLoadedObjectRenamed.AddRaw(this, &FAsyncLoadingThread2::OnLoadedObjectRenamed);
-#endif
 
 	FAsyncLoadingThreadState2::TlsSlot = FPlatformTLS::AllocTlsSlot();
 	GameThreadState = MakeUnique<FAsyncLoadingThreadState2>();
@@ -11200,8 +11144,6 @@ uint32 FAsyncLoadingThread2::Run()
 						Context.SetIsInManuallyEmptyStack(true);
 					};
 #endif
-
-					FlushDeferredLoadedObjectRenameQueue();
 
 					{
 						FScopeLock UnreachableObjectsLock(&UnreachableObjectsCritical);
@@ -11813,35 +11755,6 @@ void FAsyncLoadingThread2::NotifyRegistrationComplete()
 	UE_LOG(LogStreaming, Log,
 		TEXT("AsyncLoading2 - NotifyRegistrationComplete: Registered %d public script object entries (%.2f KB)"),
 		GlobalImportStore.GetStoredScriptObjectsCount(), (float)GlobalImportStore.GetStoredScriptObjectsAllocatedSize() / 1024.f);
-}
-
-#if WITH_EDITOR
-void FAsyncLoadingThread2::OnLoadedObjectRenamed(UObject* Obj, UObject* OldOuter, FName OldName)
-{
-	const int32 Index = GUObjectArray.ObjectToIndex(Obj);
-	DeferredLoadedObjectRenameQueue.Enqueue(Index, Obj);
-}
-#endif
-
-void FAsyncLoadingThread2::FlushDeferredLoadedObjectRenameQueue()
-{
-#if WITH_EDITOR
-	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncLoadingThread2::FlushDeferredLoadedObjectRenameQueue);
-	FLoadedObjectRenamed RenamedObject;
-	while (DeferredLoadedObjectRenameQueue.Dequeue(RenamedObject))
-	{
-		// Attempt to remove this object as a public export (it might not be). 
-		// 
-		// If we just renamed a loaded object to no longer match the public export, we want the export removed.
-		// 
-		// If we just renamed a new object to have the same name as a previously removed public export, do nothing. Why?
-		// We can't rename new object instances on top of public export names without having first renamed/removed them. So if we 
-		// are in this call with an object that was renamed to be "back" in the export table we must have already marked the package 
-		// as not fully loaded. Thus, any load of the package will now either reload the removed export from disk or find the newly renamed 
-		// object instance in memory (if it is indeed an object being renamed back into the export table) and use that.
-		GlobalImportStore.RemoveDeferredPublicExport(RenamedObject.ObjectIndex, RenamedObject.Object);
-	}
-#endif
 }
 
 /*-----------------------------------------------------------------------------
