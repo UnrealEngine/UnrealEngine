@@ -729,7 +729,7 @@ void FDataflowNode::EvaluateNode(UE::Dataflow::FContext& Context) const
 				if (const FDataflowOutput* const Output = OutputByKey.Value)
 				{
 					// todo(ccaillaud) : shoudl we have an option to skip the non connected outputs ? 
-					if (Context.HasData(Output->CacheKey(), GetTimestamp()))
+					if (!Context.HasData(Output->CacheKey(), GetTimestamp()))
 					{
 						Evaluate(Context, Output);
 					}

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Chaos/Real.h"
+#include "Dataflow/DataflowObjectInterface.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Toolkits/BaseToolkit.h"
 #include "UnrealEdMisc.h"
@@ -247,11 +248,15 @@ private:
 	UE_API void UpdateOutlinerHeader();
 
 	UE_API void CreateVariableOverrideDetailView();
+	UE_API void OnPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent);
 	UE_API void RefreshVariableOverrideDetailView(const UGeometryCollection* RestCollection);
 
 	UE_API FReply OnDataflowOverridesUpdateAsset();
 	UE_API bool CanDataflowOverridesUpdateAsset() const;
 	UE_API bool GetDataflowOverridesUpdateAssetEnabled() const;
+
+	void CreateDataflowProgressBar();
+
 private:
 	TObjectPtr<UFractureModalTool> ActiveTool;
 
@@ -275,9 +280,15 @@ private:
 	TSharedPtr<SGeometryCollectionStatistics> StatisticsView;
 	TArray<TSharedPtr<FString>> AssetLocationModes;
 	TSharedPtr<STextComboBox> AssetLocationMode;
+	TSharedPtr<SWidget> DataflowProgressBar;
+
+	TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext;
+	TSharedPtr<UE::Dataflow::IDataflowEvaluator> DataflowEvaluator;
 
 	// Simple cached statistics to allow use to quickly/heuristically check for stale geometry collection data
 	int64 OutlinerCachedBoneCount = 0, OutlinerCachedVertexCount = 0, OutlinerCachedHullCount = 0;
+
+	FDelegateHandle OnFinishedChangingVariableOverridesDelegateHandle;
 };
 
 #undef UE_API

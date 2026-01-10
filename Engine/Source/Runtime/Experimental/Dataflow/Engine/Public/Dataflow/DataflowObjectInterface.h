@@ -31,6 +31,22 @@ namespace UE::Dataflow
 
 		virtual void Serialize(FArchive& Ar) { Base::Serialize(Ar); }
 
+		template <typename T UE_REQUIRES(std::is_base_of_v<IDataflowEvaluator, T>)>
+		TSharedPtr<IDataflowEvaluator> EvaluateGraph(FOnPostEvaluationFunction OnPostEvaluation)
+		{
+			TSharedRef<IDataflowEvaluator> Evaluator = MakeShared<T>(*this);
+			if (EvaluateGraphInternal(Evaluator, OnPostEvaluation))
+			{
+				return Evaluator.ToSharedPtr();
+			}
+			return {};
+			
+		}
+
+		DATAFLOWENGINE_API void UpdateAssetFromTerminalNodes(bool bUseAllTerminals);
+
+	private:
+		DATAFLOWENGINE_API bool EvaluateGraphInternal(TSharedRef<IDataflowEvaluator> Evaluator, FOnPostEvaluationFunction OnPostEvaluation);
 	};
 
 	typedef TEngineContext<FContextSingle> FEngineContext;

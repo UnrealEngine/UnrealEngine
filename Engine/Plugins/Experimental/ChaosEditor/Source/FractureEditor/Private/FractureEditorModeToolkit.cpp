@@ -8,6 +8,7 @@
 
 #include "Engine/Selection.h"
 #include "Dataflow/DataflowInstanceDetails.h"
+#include "Dataflow/DataflowObjectInterface.h"
 #include "FractureEditorMode.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxDefs.h"
@@ -80,12 +81,20 @@
 #include "FractureSettings.h"
 #include "Toolkits/AssetEditorModeUILayer.h"
 #include "SPrimaryButton.h"
+#include "Widgets/Notifications/SProgressBar.h"
 
 #include "Algo/RemoveIf.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FractureEditorModeToolkit)
 
 #define LOCTEXT_NAMESPACE "FFractureEditorModeToolkit"
+
+namespace FractureEditorModeToolkit::Private
+{
+	bool bUseNewDataflowEvaluator = true;
+	FAutoConsoleVariableRef CVARDataflowEnableGraphEval(TEXT("p.FractureEditor.UseNewDataflowEvaluator"), bUseNewDataflowEvaluator,
+		TEXT("Enable new dataflow evaluator for the fracture editor. [def:true]"));
+}
 
 TArray<UClass*> FindFractureToolClasses()
 {
@@ -157,7 +166,7 @@ FFractureViewSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& Detai
 			})
 		]
 	];
-};
+};	
 
 FHistogramSettingsCustomization::FHistogramSettingsCustomization(FFractureEditorModeToolkit* InToolkit)
 	: Toolkit(InToolkit)
@@ -207,8 +216,14 @@ FFractureEditorModeToolkit::~FFractureEditorModeToolkit()
 		auto& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
 		LevelEditorModule.OnMapChanged().RemoveAll(this);
 	}
-	UFractureModeSettings* Settings = GetMutableDefault<UFractureModeSettings>();
-	Settings->OnModified.Remove(ProjectSettingsModifiedHandle);
+	if (UFractureModeSettings* Settings = GetMutableDefault<UFractureModeSettings>())
+	{
+		Settings->OnModified.Remove(ProjectSettingsModifiedHandle);
+	}
+	if (OverridesDetailsView)
+	{
+		OverridesDetailsView->GetOnFinishedChangingPropertiesDelegate().RemoveAll(this);
+	}
 }
 
 void FFractureEditorModeToolkit::UpdateAssetLocationMode(TSharedPtr<FString> NewString)
@@ -285,8 +300,25 @@ void FFractureEditorModeToolkit::CreateVariableOverrideDetailView()
 		};
 	FOnGetDetailCustomizationInstance DataflowInstanceDetailsCustomizationInstance = FOnGetDetailCustomizationInstance::CreateLambda(MakeDataflowInstanceDetailCustomizationLambda);
 	OverridesDetailsView->GetDetailsView()->RegisterInstancedCustomPropertyLayout(FDataflowInstance::StaticStruct(), DataflowInstanceDetailsCustomizationInstance);
+	OnFinishedChangingVariableOverridesDelegateHandle = OverridesDetailsView->GetOnFinishedChangingPropertiesDelegate().AddSP(this, &FFractureEditorModeToolkit::OnPropertyValueChanged);
 
 	RefreshVariableOverrideDetailView(nullptr);
+}
+
+void FFractureEditorModeToolkit::OnPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (UFractureSettings* FractureSettings = GetMutableDefault<UFractureSettings>())
+	{
+		if (TStrongObjectPtr<const UGeometryCollection> RestCollection = FractureSettings->RestCollection.Pin())
+		{
+			// we need a modifiable object
+			if (UGeometryCollection* EditableRestCollection = const_cast<UGeometryCollection*>(RestCollection.Get()))
+			{
+				// Recreate the context for now
+ 				DataflowContext = MakeShared<UE::Dataflow::FEngineContext>(EditableRestCollection);
+			}
+		}
+	}
 }
 
 void FFractureEditorModeToolkit::RefreshVariableOverrideDetailView(const UGeometryCollection* RestCollection)
@@ -304,6 +336,12 @@ void FFractureEditorModeToolkit::RefreshVariableOverrideDetailView(const UGeomet
 		OverridesDetailsView->GetDetailsView()->SetObject(EditableRestCollection);
 		TSharedPtr<FStructOnScope> StructOnScope = Interface->GetDataflowInstance().MakeStructOnScope();
 		OverridesDetailsView->SetStructureData(StructOnScope);
+
+		// Recreate the context 
+		if (!DataflowContext.IsValid() || !IsValid(DataflowContext->Owner) || DataflowContext->Owner != EditableRestCollection)
+		{
+			DataflowContext = MakeShared<UE::Dataflow::FEngineContext>(EditableRestCollection);
+		}
 	}
 }
 
@@ -313,7 +351,29 @@ FReply FFractureEditorModeToolkit::OnDataflowOverridesUpdateAsset()
 	UFractureSettings* FractureSettings = GetMutableDefault<UFractureSettings>();
 	if (FractureSettings && FractureSettings->RestCollection.IsValid())
 	{
-		FractureSettings->RestCollection->GetDataflowInstance().UpdateOwnerAsset(/* bUpdateDependentAssets */true);
+		if (FractureEditorModeToolkit::Private::bUseNewDataflowEvaluator)
+		{
+			auto OnEvaluationCompleted = [DataflowContext = DataflowContext](UE::Dataflow::FContext&)
+				{
+					if (DataflowContext)
+					{
+						DataflowContext->UpdateAssetFromTerminalNodes(true);
+					}
+				};
+			DataflowEvaluator.Reset();
+			if (DataflowContext)
+			{
+				DataflowEvaluator = DataflowContext->EvaluateGraph<UE::Dataflow::FDataflowTickEvaluator>(OnEvaluationCompleted);
+				if (!DataflowEvaluator.IsValid())
+				{
+					UE_LOG(LogFractureTool, Error, TEXT("FractureMode: Failed to start evaluating Dataflow graph for geometry collection %s"), *FractureSettings->RestCollection->GetFName().ToString());
+				}
+			}
+		}
+		else
+		{
+			FractureSettings->RestCollection->GetDataflowInstance().UpdateOwnerAsset(/* bUpdateDependentAssets */true);
+		}
 	}
 	return FReply::Handled();
 }
@@ -383,6 +443,7 @@ void FFractureEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolki
 	OutlinerDetailsView->SetObject(GetMutableDefault<UOutlinerSettings>());
 
 	CreateVariableOverrideDetailView();
+	CreateDataflowProgressBar();
 
 	AssetLocationModes.Reset();
 	AssetLocationModes.Add(MakeShared<FString>(TEXT("Source Asset Folder")));
@@ -457,6 +518,11 @@ void FFractureEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolki
 			[
 				OverridesDetailsView->GetWidget().ToSharedRef()
 			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			DataflowProgressBar.ToSharedRef()
 		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()
@@ -2464,6 +2530,102 @@ void FFractureEditorModeToolkit::GetStatisticsSummary(FGeometryCollectionStatist
 		Stats.ConvexCountPerLevel = ConvexCountPerLevel;
 		Stats.EmbeddedCount = EmbeddedCount;
 	}
+}
+
+void FFractureEditorModeToolkit::CreateDataflowProgressBar()
+{
+	const FSlateBrush* OverlayBrush = FAppStyle::Get().GetBrush("EditorViewport.OverlayBrush");
+
+	auto GetBarVisibility = [this]() ->EVisibility
+		{
+			const bool bVisible = DataflowEvaluator ? DataflowEvaluator->IsRunning() : false;
+			return bVisible ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
+		};
+
+	auto GetProgressText = [this]() -> FText
+		{
+			if (DataflowEvaluator)
+			{
+				return FText::Format(
+					LOCTEXT("DataflowGraphEditor_ProgressText", "Total Progress : {0}% - {1}")
+					, DataflowEvaluator->GetProgress() * 100.f
+					, DataflowEvaluator->GetProgressMessage()
+				);
+			}
+			return FText::GetEmpty();
+		};
+
+	auto GetProgressPercent = [this]() -> float
+		{
+			return DataflowEvaluator ? DataflowEvaluator->GetProgress() : 0.f;
+		};
+
+	auto OnCancel = [this]() -> FReply
+		{
+			if (DataflowEvaluator)
+			{
+				DataflowEvaluator->Cancel();
+			}
+			return FReply::Handled();
+		};
+
+	SAssignNew(DataflowProgressBar, SHorizontalBox)
+		.Visibility_Lambda(GetBarVisibility)
+
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Bottom)
+		.FillWidth(1.0)
+		.Padding(FMargin(0.0f, 0.0f, 0.f, 15.f))
+		[
+			SNew(SBorder)
+			.BorderImage(OverlayBrush)
+			[
+				SNew(SVerticalBox)
+
+				// Text 
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(4)
+				.VAlign(VAlign_Center)
+				[
+					// Progress text
+					SNew(STextBlock)
+					.Text_Lambda(GetProgressText)
+				]
+
+				// Progress Bar + Cancel button
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(4)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SHorizontalBox)
+
+					// Progress bar 
+					+ SHorizontalBox::Slot()
+					.FillWidth(1.0)
+					.Padding(4)
+					[
+						SNew(SProgressBar)
+						.Percent_Lambda(GetProgressPercent)
+					]
+
+					// Cancel button
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(4)
+					[
+						SNew(SButton)
+						.Text(LOCTEXT("DataflowGraphEditor_CancelText", "Cancel"))
+						.ToolTipText(LOCTEXT("DataflowGraphEditor_CancelTooltip", "Cancel current evaluation"))
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						.OnClicked_Lambda(OnCancel)
+					]
+				]
+			]
+		];
 }
 
 #undef LOCTEXT_NAMESPACE
