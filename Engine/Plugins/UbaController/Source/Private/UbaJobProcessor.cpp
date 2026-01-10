@@ -42,6 +42,12 @@ namespace UbaJobProcessorOptions
 		HeartBeatInterval,
 		TEXT("Time between heart beat log messages"));
 
+	static float ProcessIdleTime = 15.0f;
+	static FAutoConsoleVariableRef CVarProcessIdleTime(
+		TEXT("r.UbaController.ProcessIdleTime"),
+		ProcessIdleTime,
+		TEXT("ShaderCompileWorker idle time until it exits. Only used when process reuse is enabled"));
+
 	static bool bAutoLaunchVisualizer = false;
 	static FAutoConsoleVariableRef CVarAutoLaunchVisualizer(
 		TEXT("r.UbaController.AutoLaunchVisualizer"),
@@ -277,9 +283,11 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 		SessionServer_RegisterNewDirectory(UbaSessionServer, TCHAR_TO_UBASTRING(*AdditionalOutputFolder));
 	}
 
+	float TimeToLive = UbaJobProcessorOptions::bAllowProcessReuse ? UbaJobProcessorOptions::ProcessIdleTime : 0.0f;
+
 	FString InputFileName = FPaths::GetCleanFilename(Data.InputFileName);
 	FString OutputFileName = FPaths::GetCleanFilename(Data.OutputFileName);
-	FString Parameters = FString::Printf(TEXT("\"%s/\" %d 0 \"%s\" \"%s\" %s "), *Data.WorkingDirectory, Data.DispatcherPID, *InputFileName, *OutputFileName, *Data.ExtraCommandArgs);
+	FString Parameters = FString::Printf(TEXT("\"%s/\" %d 0 \"%s\" \"%s\" %s -TimeToLive=%.1f"), *Data.WorkingDirectory, Data.DispatcherPID, *InputFileName, *OutputFileName, *Data.ExtraCommandArgs, TimeToLive);
 	FString AppDir = FPaths::GetPath(Data.Command);
 	
 	struct ExitedInfo

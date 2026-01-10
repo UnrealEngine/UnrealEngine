@@ -353,24 +353,24 @@ public:
 				using ubachar = char;
 #endif
 				
-				using UbaRequestNextProcessFunc = bool(uint32 prevExitCode, ubachar* outArguments, uint32 outArgumentsCapacity);
-				static UbaRequestNextProcessFunc* RequestNextProcess = nullptr;
+				using UbaRequestNextProcessFunc2 = bool(uint32 prevExitCode, ubachar* outArguments, uint32 outArgumentsCapacity, uint32 timeOutMs, bool* outShouldExit);
+				static UbaRequestNextProcessFunc2* RequestNextProcess = nullptr;
 				if (!RequestNextProcess)
 				{
 #if PLATFORM_WINDOWS
 					if (HMODULE UbaDetoursModule = GetUbaModule())
 					{
-						RequestNextProcess = (UbaRequestNextProcessFunc*)(void*)GetProcAddress(UbaDetoursModule, "UbaRequestNextProcess");
+						RequestNextProcess = (UbaRequestNextProcessFunc2*)(void*)GetProcAddress(UbaDetoursModule, "UbaRequestNextProcess2");
 					}
 #elif PLATFORM_MAC
 					if (void* UbaDetoursHandle = dlopen("libUbaDetours.dylib", RTLD_LAZY))
 					{
-						RequestNextProcess = (UbaRequestNextProcessFunc*)(void*)dlsym(UbaDetoursHandle, "UbaRequestNextProcess");
+						RequestNextProcess = (UbaRequestNextProcessFunc2*)(void*)dlsym(UbaDetoursHandle, "UbaRequestNextProcess2");
 					}
 #elif PLATFORM_LINUX
 					if (void* UbaDetoursHandle = dlopen("libUbaDetours.so", RTLD_LAZY))
 					{
-						RequestNextProcess = (UbaRequestNextProcessFunc*)(void*)dlsym(UbaDetoursHandle, "UbaRequestNextProcess");
+						RequestNextProcess = (UbaRequestNextProcessFunc2*)(void*)dlsym(UbaDetoursHandle, "UbaRequestNextProcess2");
 					}
 #endif
 					if (!RequestNextProcess)
@@ -381,7 +381,18 @@ public:
 
 				// Request new process
 				ubachar Temp[1024];
-				if (!RequestNextProcess(0, Temp, 1024))
+				uint32 TimeoutMs = 0;
+				if (TimeToLive != 0)
+				{
+					double TimeSinceLastCompile = FPlatformTime::Seconds() - GLastCompileTime;
+					if (TimeSinceLastCompile < TimeToLive)
+					{
+						TimeoutMs = uint32((TimeToLive - TimeSinceLastCompile)*1000.0);
+					}
+				}
+
+				bool ShouldExit = false; // Ignore this, we always exit after timeout
+				if (!RequestNextProcess(0, Temp, 1024, TimeoutMs, &ShouldExit))
 				{
 					break; // No process available, exit loop
 				}
