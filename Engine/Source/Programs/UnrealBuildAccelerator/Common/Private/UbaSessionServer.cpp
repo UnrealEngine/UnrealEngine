@@ -121,6 +121,7 @@ namespace uba
 		Vector<u8> m_trackedOutputs;
 		bool m_cancelled = false;
 		bool m_allowCrossArchitecture = false;
+		bool m_isIdle = false;
 		u32 m_clientId = ~0u;
 		u32 m_sessionId = 0;
 		u64 m_startTime = 0;
@@ -1391,6 +1392,8 @@ namespace uba
 
 	bool SessionServer::WriteReceivedFiles(Vector<ReceivedFile>& receivedFiles, RemoteProcess& process, Timer& writeFilesTimer, const ConnectionInfo& connectionInfo)
 	{
+		if (receivedFiles.empty())
+			return true;
 		TimerScope ts(writeFilesTimer);
 		Atomic<bool> writeSuccess = true;
 		m_server.ParallelFor(u32(receivedFiles.size()), receivedFiles, [&](const WorkContext&, auto& it)
@@ -2018,12 +2021,26 @@ namespace uba
 			SkipReceivedFiles(receivedFiles, connectionInfo);
 		//processStats.writeFiles = writeFilesTimer
 
+		// Trace stream does not handle empty
+		StackBinaryWriter<1024> statsWriter;
+		if (!reader.GetLeft())
+		{
+			ProcessStats().Write(statsWriter);
+			SessionStats().Write(statsWriter);
+			StorageStats().Write(statsWriter);
+			KernelStats().Write(statsWriter);
+		}
+		BinaryReader prevStats = reader.GetLeft() ? reader : BinaryReader(statsWriter.GetData(), 0, statsWriter.GetPosition());
+
+
 		SCOPED_FUTEX(remoteProcess.m_exitedLock, exitedLock);
 		NextProcessInfo nextProcess;
 		bool newProcess;
+		bool shouldExit;
+		u32 timeoutMs = 0;
 		remoteProcess.m_exitCode = prevExitCode;
 		remoteProcess.m_done.Set();
-		bool success = GetNextProcess(remoteProcess, newProcess, nextProcess, prevExitCode, reader);
+		bool success = GetNextProcess(remoteProcess, newProcess, shouldExit, nextProcess, prevExitCode, prevStats, timeoutMs);
 		remoteProcess.m_exitCode = ~0u;
 		remoteProcess.m_done.Reset();
 		exitedLock.Leave();
@@ -2034,6 +2051,7 @@ namespace uba
 			return false;
 
 		writer.WriteBool(newProcess);
+		writer.WriteBool(shouldExit);
 		if (newProcess)
 		{
 			writer.WriteString(nextProcess.arguments);
@@ -2042,6 +2060,13 @@ namespace uba
 			writer.WriteString(nextProcess.logFile);
 			writer.Write7BitEncoded(nextProcess.overlayFiles.size());
 			writer.WriteBytes(nextProcess.overlayFiles.data(), nextProcess.overlayFiles.size());
+			remoteProcess.m_isIdle = false;
+		}
+		else if (!remoteProcess.m_isIdle)
+		{
+			// Stats are the previous call's stats
+			m_trace.ProcessEnvironmentUpdated(processId, TCV("IDLE"), prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""));
+			remoteProcess.m_isIdle = true;
 		}
 		return true;
 	}

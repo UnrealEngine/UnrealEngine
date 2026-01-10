@@ -258,6 +258,9 @@ int wmain(int argc, wchar_t* argv[])
 		wchar_t arguments[1024];
 		if (requestNextProcess(0, arguments, sizeof(arguments)))
 			return LogError(L"Didn't expect another process");
+		while (true)
+			if (requestNextProcess(0, arguments, sizeof(arguments)))
+				break;
 	}
 	else if (wcsncmp(argv[1], L"-file=", 6) == 0)
 	{

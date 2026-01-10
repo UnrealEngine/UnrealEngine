@@ -87,6 +87,7 @@ namespace uba
 		Atomic<u32> refCount = 1;
 		u32 processIndex = ~0u;
 		u32 processCount = 1;
+		float weight = 1.0f;
 		bool wasReturned = false;
 		bool hasCheckedWasReturned = false;
 		bool isLocal = true;
@@ -194,9 +195,12 @@ namespace uba
 	,	m_writeToCache(info.writeToCache && info.cacheClientCount)
 	{
 		m_cacheClients.insert(m_cacheClients.end(), info.cacheClients, info.cacheClients + info.cacheClientCount);
-		m_session.RegisterGetNextProcess([this](Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode)
+		m_session.RegisterGetNextProcess([this](Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& prevStats, u32 timeoutMs, bool& outShouldExit)
 			{
-				return HandleReuseMessage(process, outNextProcess, prevExitCode);
+				if (HandleGetNextProcess(process, outNextProcess, prevExitCode, prevStats, timeoutMs))
+					return true;
+				outShouldExit = m_cancelled;
+				return false;
 			});
 
 		if (info.memWatchdog && IsWindows && !IsRunningWine()) // Only implemented for normal windows for now
@@ -549,7 +553,7 @@ namespace uba
 
 		if (isLocal)
 		{
-			processWeight = ei.startInfo->weight;
+			processWeight = ei.weight;
 			processIndex = ei.processIndex; // Must be fetched before cancel
 
 			SCOPED_CRITICAL_SECTION(m_wasReturnedLock, lock);
@@ -684,7 +688,8 @@ namespace uba
 		{
 			UBA_ASSERT(handle.GetExitCode() == ProcessCancelExitCode);
 
-			float weight = info->startInfo->weight;
+			UBA_ASSERT(si);
+			float weight = info->weight;
 
 			if (handle.IsRemote()) // Racing process won. Let's make it a "real" local process
 			{
@@ -723,9 +728,18 @@ namespace uba
 			info->hasCheckedWasReturned = true;
 		}
 
-		if (!si) // Can be a process that was reused but didn't get a new process
+		if (!si) // Can be a remote process or a failed reuse
 		{
 			UBA_ASSERT(info->processIndex == ~0u);
+			
+			// Have to return the weight here if local. This means that this is a failed reuse and process has already been "exited" but we've kept process weight alive
+			if (info->isLocal)
+			{
+				m_activeLocalProcessWeight -= info->weight;
+				UBA_ASSERTF(m_activeLocalProcessWeight >= 0, TC("Active process weight is below zero (%f)"), m_activeLocalProcessWeight.load());
+				info->weight = 0;
+				m_updateThreadWakeup.Set();
+			}
 			return;
 		}
 
@@ -1077,6 +1091,7 @@ namespace uba
 			exitInfo->startInfo = info;
 			exitInfo->isLocal = isLocal;
 			exitInfo->processIndex = indexToRun;
+			exitInfo->weight = info->weight;
 
 			ProcessStartInfo si = *info;
 			si.userData = exitInfo;
@@ -1114,7 +1129,7 @@ namespace uba
 		ProcessHandle handle = m_session.RunProcessRacing([&](ProcessHandle& remoteProcess, ProcessStartInfo& psi)
 			{
 				auto ei = (ExitProcessInfo*)remoteProcess.GetStartInfo().userData;
-				float weight = ei->startInfo->weight;
+				float weight = ei->weight;
 				if (totalWeight + weight > m_maxRacingWeight)
 					return false;
 				m_activeRacingProcessWeight += weight;
@@ -1151,7 +1166,7 @@ namespace uba
 		return true;
 	}
 
-	bool Scheduler::HandleReuseMessage(Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode)
+	bool Scheduler::HandleGetNextProcess(Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& prevStats, u32 timeoutMs)
 	{
 		if (!m_enableProcessReuse)
 			return false;
@@ -1164,8 +1179,6 @@ namespace uba
 		bool isLocal = !process.IsRemote();
 
 		bool forReuse = true;
-		float weight = isLocal ? ei->startInfo->weight : 0.0f;
-		auto weightGuard = MakeGuard([&]() { m_activeLocalProcessWeight -= weight; });
 
 		ExitProcess(*ei, process, prevExitCode, false, forReuse);
 
@@ -1179,13 +1192,36 @@ namespace uba
 			ei->hasCheckedWasReturned = true;
 		}
 
+		// TODO: handle timeout.. when local process we can sit on this thread until a new process pops up
+		// or scheduler wants to exit.
+		u64 startTime = GetTime();
+		bool firstWait = true;
+
 		while (true)
 		{
 			RunStatus prevStatus;
 			SCOPED_FUTEX(m_processEntriesLock, lock);
 			u32 indexToRun = PopProcess(isLocal, prevStatus, forReuse);
 			if (indexToRun == ~0u)
-				return false;
+			{
+				u64 usedTimeMs = TimeToMs(GetTime() - startTime);
+				if (usedTimeMs >= timeoutMs || !isLocal || m_cancelled)
+					return false;
+				lock.Leave();
+				if (firstWait)
+				{
+					m_session.SetProcessAsIdle((ProcessImpl&)process, prevStats);
+					//m_session.GetTrace().ProcessEnvironmentUpdated(process.GetId(), TCV("IDLE"), prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""));
+					firstWait = false;
+				}
+
+				// Piggyback on event that is triggered when queue changes.
+				// And set it again if we got it since there might be more things happening that the update thread should handle
+				u32 timeToWaitMs = u32(timeoutMs - usedTimeMs);
+				if (m_updateThreadWakeup.IsSet(timeToWaitMs))
+					m_updateThreadWakeup.Set();
+				continue;
+			}
 			//UBA_ASSERT(prevStatus != RunStatus_QueuedForCache);
 			auto& processEntry = m_processEntries[indexToRun];
 			auto newInfo = processEntry.info;
@@ -1202,10 +1238,13 @@ namespace uba
 
 			UpdateActiveProcessCounter(isLocal, 1);
 
+			auto& si = *newInfo;
+
+			UBA_ASSERT(ei->weight == si.weight); // TOOD: Support different weights?
+
 			ei->startInfo = newInfo;
 			ei->processIndex = indexToRun;
-
-			auto& si = *newInfo;
+			ei->weight = si.weight;
 
 			StringBuffer<> temp;
 			const tchar* logFile = m_session.FixLogFile(si.logFile, temp, si.arguments, process.GetId());
@@ -1238,9 +1277,6 @@ namespace uba
 			PrepPath(temp2, si);
 			UBA_ASSERTF(temp1.Equals(temp2.data), TC("%s vs %s"), temp1.data, temp2.data);
 			#endif
-			
-			weightGuard.Cancel();
-
 			return true;
 		}
 	}
@@ -1292,7 +1328,10 @@ namespace uba
 				--m_activeCacheQueries;
 			}
 			else if (!forReuse)
-				m_activeLocalProcessWeight -= si->weight;
+			{
+				m_activeLocalProcessWeight -= info.weight;
+				info.weight = 0;
+			}
 		}
 
 		lock.Leave();
@@ -2235,7 +2274,7 @@ namespace uba
 		if (userData)
 		{
 			auto& ei = *(ExitProcessInfo*)userData;
-			weight = ei.startInfo->weight;
+			weight = ei.weight;
 		}
 
 		// Return weight while running these tasks

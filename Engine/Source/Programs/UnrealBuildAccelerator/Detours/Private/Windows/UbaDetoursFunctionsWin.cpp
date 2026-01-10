@@ -1148,7 +1148,7 @@ extern "C"
 		return g_runningRemote;
 	}
 
-	UBA_DETOURED_API bool UbaRequestNextProcess(u32 prevExitCode, wchar_t* outArguments, u32 outArgumentsCapacity)
+	UBA_DETOURED_API bool UbaRequestNextProcess2(u32 prevExitCode, wchar_t* outArguments, u32 outArgumentsCapacity, u32 timeOutMs, bool* outShouldExit)
 	{
 		#if UBA_DEBUG_LOG_ENABLED
 		FlushDebugLog();
@@ -1169,12 +1169,14 @@ extern "C"
 		{
 			RPC_MESSAGE(GetNextProcess, log)
 			writer.WriteU32(prevExitCode);
+			writer.WriteU32(timeOutMs);
 			g_stats.Write(writer);
 			g_kernelStats.Write(writer);
 
 			writer.Flush();
 			BinaryReader reader;
 			newProcess = reader.ReadBool();
+			*outShouldExit = reader.ReadBool();
 			if (newProcess)
 			{
 				reader.ReadString(outArguments, outArgumentsCapacity);
@@ -1186,11 +1188,11 @@ extern "C"
 			}
 		}
 
+		g_stats = {};
+		g_kernelStats = {};
+
 		if (newProcess)
 		{
-			g_kernelStats = {};
-			g_stats = {};
-
 			#if UBA_DEBUG_LOG_ENABLED
 			SuppressCreateFileDetourScope scope;
 			HANDLE debugFile = (HANDLE)g_debugFile;
@@ -1214,4 +1216,11 @@ extern "C"
 		Rpc_UpdateTables();
 		return newProcess;
 	}
+
+	UBA_DETOURED_API bool UbaRequestNextProcess(u32 prevExitCode, wchar_t* outArguments, u32 outArgumentsCapacity)
+	{
+		bool shouldExit;
+		return UbaRequestNextProcess2(prevExitCode, outArguments, outArgumentsCapacity, 0, &shouldExit);
+	}
+
 }

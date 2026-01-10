@@ -32,31 +32,51 @@ namespace uba
 			});
 	}
 
+	bool RunSchedulerReuseTest(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, bool isLocal)
+	{
+		SchedulerCreateInfo info(session);
+		info.enableProcessReuse = true;
+		info.maxLocalProcessors = isLocal ? 1 : 0;
+		Scheduler scheduler(info);
+
+		StringBuffer<> testApp;
+		GetTestAppPath(logger, testApp);
+
+		ProcessStartInfo processInfo;
+		processInfo.application = testApp.data;
+		processInfo.workingDir = workingDir;
+		processInfo.arguments = TC("-reuse");
+
+		EnqueueProcessInfo epi(processInfo);
+		scheduler.EnqueueProcess(epi);
+		scheduler.Start();
+
+		u32 queued, activeLocal, activeRemote, finished;
+		bool addSecond = true;
+		do
+		{
+			scheduler.GetStats(queued, activeLocal, activeRemote, finished);
+			if (finished == 1 && addSecond)
+			{
+				Sleep(100);
+				scheduler.EnqueueProcess(epi);
+				addSecond = false;
+			}
+		} while (finished != 2);
+
+		if (!isLocal)
+			session.GetServer().DisconnectClients();
+
+		scheduler.Stop();
+
+		return true;
+	}
+
 	bool TestLocalScheduleReuse(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, void* extraData)
 			{
-				SchedulerCreateInfo info(session);
-				info.enableProcessReuse = true;
-				Scheduler scheduler(info);
-
-				StringBuffer<> testApp;
-				GetTestAppPath(logger, testApp);
-
-				ProcessStartInfo processInfo;
-				processInfo.application = testApp.data;
-				processInfo.workingDir = workingDir;
-				processInfo.arguments = TC("-reuse");
-
-				EnqueueProcessInfo epi(processInfo);
-				scheduler.EnqueueProcess(epi);
-				scheduler.Start();
-
-				u32 queued, activeLocal, activeRemote, finished;
-				do { scheduler.GetStats(queued, activeLocal, activeRemote, finished); } while (finished != 1);
-
-				scheduler.Stop();
-				return true;
+				return RunSchedulerReuseTest(logger, session, workingDir, true);
 			});
 	}
 
@@ -64,30 +84,7 @@ namespace uba
 	{
 		return RunRemote(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, void* extraData)
 			{
-				SchedulerCreateInfo info(session);
-				info.enableProcessReuse = true;
-				info.maxLocalProcessors = 0;
-				Scheduler scheduler(info);
-
-				StringBuffer<> testApp;
-				GetTestAppPath(logger, testApp);
-
-				ProcessStartInfo processInfo;
-				processInfo.application = testApp.data;
-				processInfo.workingDir = workingDir;
-				processInfo.arguments = TC("-reuse");
-
-				EnqueueProcessInfo epi(processInfo);
-				scheduler.EnqueueProcess(epi);
-				scheduler.Start();
-
-				u32 queued, activeLocal, activeRemote, finished;
-				do { scheduler.GetStats(queued, activeLocal, activeRemote, finished); } while (finished != 1);
-
-				session.GetServer().DisconnectClients(); // Must make sure all is disconnected since scheduler goes out of scope
-
-				scheduler.Stop();
-				return true;
+				return RunSchedulerReuseTest(logger, session, workingDir, false);
 			});
 	}
 }

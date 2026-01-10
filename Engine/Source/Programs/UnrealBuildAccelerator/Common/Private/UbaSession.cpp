@@ -2748,6 +2748,15 @@ namespace uba
 		return logFile;
 	}
 
+	void Session::SetProcessAsIdle(ProcessImpl& process, BinaryReader& prevStats)
+	{
+		m_trace.ProcessEnvironmentUpdated(process.GetId(), TCV("IDLE"), prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""));
+		process.m_processStats = {};
+		process.m_sessionStats = {};
+		process.m_storageStats = {};
+		process.m_kernelStats = {};
+	}
+
 	bool Session::ProcessThreadStart(ProcessImpl& process)
 	{
 		return true;
@@ -3482,7 +3491,7 @@ namespace uba
 
 				UBA_ASSERT(msg.toKey != StringKeyZero);
 				auto insres = fs.writtenFiles.try_emplace(msg.toKey);
-				UBA_ASSERT(insres.second);
+				UBA_ASSERTF(insres.second, TC("Failed to add new file %s when moving from %s (destination already exists)"), msg.fromName.data, msg.toName.data);
 				WrittenFile& newFile = insres.first->second;
 				newFile = oldFile;
 				newFile.key = msg.toKey;
@@ -3625,20 +3634,19 @@ namespace uba
 		return true;
 	}
 
-	bool Session::GetNextProcess(Process& process, bool& outNewProcess, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& statsReader)
+	bool Session::GetNextProcess(Process& process, bool& outNewProcess, bool& outShouldExit, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& prevStats, u32 timeoutMs)
 	{
-		if (!m_getNextProcessFunction)
-		{
-			outNewProcess = false;
-			return true;
-		}
+		outShouldExit = false;
+		outNewProcess = false;
 
-		outNewProcess = m_getNextProcessFunction(process, outNextProcess, prevExitCode);
+		if (!m_getNextProcessFunction)
+			return true;
+
+		outNewProcess = m_getNextProcessFunction(process, outNextProcess, prevExitCode, prevStats, timeoutMs, outShouldExit);
 		if (!outNewProcess)
 			return true;
 
-		m_trace.ProcessEnvironmentUpdated(process.GetId(), outNextProcess.description, statsReader.GetPositionData(), statsReader.GetLeft(), outNextProcess.breadcrumbs);
-
+		m_trace.ProcessEnvironmentUpdated(process.GetId(), outNextProcess.description, prevStats.GetPositionData(), prevStats.GetLeft(), outNextProcess.breadcrumbs);
 		return true;
 	}
 

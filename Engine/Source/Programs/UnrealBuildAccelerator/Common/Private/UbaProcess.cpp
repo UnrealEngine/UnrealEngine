@@ -1506,13 +1506,14 @@ namespace uba
 	bool ProcessImpl::HandleGetNextProcess(BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 prevExitCode = reader.ReadU32();
+		u32 timeoutMs = reader.ReadU32();
 		NextProcessInfo nextProcess;
 
 		StackBinaryWriter<16 * 1024> statsWriter;
 					
 		ProcessStats processStats;
 		processStats.Read(reader, TraceVersion);
-		processStats.Add(m_processStats);
+
 		processStats.startupTime = m_processStats.startupTime;
 		processStats.wallTime = GetTime() - m_startTime;
 		processStats.cpuTime = 0;
@@ -1520,7 +1521,10 @@ namespace uba
 		
 		KernelStats kernelStats;
 		kernelStats.Read(reader, TraceVersion);
-		kernelStats.Add(m_kernelStats);
+		
+		// Transfer stats from detoured process to local
+		m_processStats.Add(processStats);
+		m_kernelStats.Add(kernelStats);
 
 		processStats.Write(statsWriter);
 		if (m_runningRemote)
@@ -1532,14 +1536,24 @@ namespace uba
 		WriteFilesToDisk();
 
 		bool newProcess = false;
+		bool shouldExit = false;
 		m_exitCode = prevExitCode;
-		CallSession(MessageType_GetNextProcess, m_session.GetNextProcess(*this, newProcess, nextProcess, prevExitCode, statsReader));
+		CallSession(MessageType_GetNextProcess, m_session.GetNextProcess(*this, newProcess, shouldExit, nextProcess, prevExitCode, statsReader, timeoutMs));
 		writer.WriteBool(newProcess);
+		writer.WriteBool(shouldExit);
+
 		m_exitCode = ~0u;
+		CleanupWrittenFiles();
+
+		m_startInfo.arguments = nullptr;
+
 		if (!newProcess)
 			return true;
 
-		CleanupWrittenFiles();
+		m_processStats = {};
+		m_sessionStats = {};
+		m_storageStats = {};
+		m_kernelStats = {};
 
 		m_startInfo.argumentsStr = nextProcess.arguments;
 		m_startInfo.descriptionStr = nextProcess.description;
@@ -1554,11 +1568,6 @@ namespace uba
 		m_trackedInputs.clear();
 		m_trackedOutputs.clear();
 		m_shared.writtenFiles.clear();
-
-		m_processStats = {};
-		m_sessionStats = {};
-		m_storageStats = {};
-		m_kernelStats = {};
 
 		m_startTime = GetTime();
 		++m_session.m_reuseCount;
