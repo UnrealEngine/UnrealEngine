@@ -14,10 +14,10 @@
   "IsBetaVersion": false,
   "Installed": false,
   "Modules": [
-	{
-		"Name": "AudioCQTests",
-		"Type": "DeveloperTool",
-		"LoadingPhase": "Default"
-	}
+    {
+      "Name": "AudioCQTests",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
+    }
   ]
 }

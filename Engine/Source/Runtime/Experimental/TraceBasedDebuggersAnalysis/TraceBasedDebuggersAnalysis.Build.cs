@@ -41,7 +41,7 @@ namespace UnrealBuildTool.Rules
 			}
 
 			// Allow debugger trace analysis on desktop platforms
-			if (Target.bBuildDeveloperTools && Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop))
+			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop))
 			{
 				PublicDefinitions.Add("UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS=1");
 				PublicDependencyModuleNames.AddRange(

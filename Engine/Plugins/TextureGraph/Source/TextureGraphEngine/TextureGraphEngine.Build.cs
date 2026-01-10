@@ -85,7 +85,7 @@ public class TextureGraphEngine : ModuleRules
 			"DeveloperSettings",
 		});
 
-		if (Target.bBuildDeveloperTools && (Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Linux))
+		if (Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Linux)
 		{
 			PublicDependencyModuleNames.Add("RenderDocPlugin");
 			PublicDefinitions.Add("TEXTUREGRAPH_RENDERDOC_ENABLED=1");

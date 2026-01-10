@@ -250,7 +250,7 @@
 		},
 		{
 			"Name": "AvalancheFunctionalTest",
-			"Type": "DeveloperTool",
+			"Type": "Runtime",
 			"LoadingPhase": "Default",
 			"TargetDenyList": [ "Server" ]
 		}

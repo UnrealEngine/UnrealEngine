@@ -34,7 +34,7 @@
 	[
 		{
 			"Name" : "MovieSceneAnimMixer",
-			"Type" : "DeveloperTool",
+			"Type" : "Runtime",
 			"LoadingPhase" : "Default"
 		},
 		{

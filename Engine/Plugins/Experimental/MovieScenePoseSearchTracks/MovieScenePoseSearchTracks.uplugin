@@ -30,7 +30,7 @@
 	[
 		{
 			"Name" : "MovieScenePoseSearchTracks",
-			"Type" : "DeveloperTool",
+			"Type" : "Runtime",
 			"LoadingPhase" : "Default"
 		},
 		{
