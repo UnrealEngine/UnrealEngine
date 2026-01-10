@@ -99,7 +99,7 @@ public:
 
 private:
 	template <typename CallableType>
-	static ReturnType Call(void* Callable, ArgTypes... Args)
+	AUTORTFM_INFER static ReturnType Call(void* Callable, ArgTypes... Args)
 	{
 		return Invoke(*(CallableType*)Callable, (ArgTypes&&)Args...);
 	}
