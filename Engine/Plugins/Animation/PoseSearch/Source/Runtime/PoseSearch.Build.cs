@@ -30,6 +30,7 @@ public class PoseSearch : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 		new string[]{
 			"AnimationWarpingRuntime",
+			"DeveloperSettings",
 			"GameplayTags",
 			"RewindDebuggerRuntimeInterface"
 		}

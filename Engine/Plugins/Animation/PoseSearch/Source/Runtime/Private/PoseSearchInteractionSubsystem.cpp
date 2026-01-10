@@ -9,6 +9,7 @@
 #include "PoseSearch/PoseSearchInteractionUtils.h"
 #include "PoseSearch/PoseSearchRole.h"
 #include "PoseSearch/PoseSearchSchema.h"
+#include "PoseSearch/PoseSearchSettings.h"
 #include "PoseSearch/Trace/PoseSearchTraceLogger.h"
 #include "Util/GridIndexing2.h"
 #include "VisualLogger/VisualLogger.h"
@@ -600,6 +601,9 @@ void UPoseSearchInteractionSubsystem::Initialize(FSubsystemCollectionBase& Colle
 {
 	check(IsInGameThread());
 	Super::Initialize(Collection);
+
+	const UPoseSearchSettings& Settings = UPoseSearchSettings::Get();
+	AnimContextsAvailabilitiesBuffer.SetNum(Settings.AvailabilitiesBufferSize);
 }
 
 void UPoseSearchInteractionSubsystem::Deinitialize()
@@ -1356,10 +1360,9 @@ bool UPoseSearchInteractionSubsystem::ShouldRegenerateAllIslands()
 	const int32 AnimContextsAvailabilitiesIndexValue = AnimContextsAvailabilitiesIndex.GetValue();
 	AnimContextsAvailabilitiesNum = AnimContextsAvailabilitiesBuffer.Num();
 
-	// @todo: add some setttings to initialize AnimContextsAvailabilitiesBuffer to a big enough value
 	if (AnimContextsAvailabilitiesIndexValue > AnimContextsAvailabilitiesNum)
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchInteractionSubsystem::ShouldRegenerateAllIslands not enough space to add more availabilities locklessly. It'll be adjusted automatically, but some availability requests has been lost this frame [capacity %d / requests %d]"), AnimContextsAvailabilitiesNum, AnimContextsAvailabilitiesIndexValue);
+		UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchInteractionSubsystem::ShouldRegenerateAllIslands not enough space to add more availabilities locklessly. It'll be adjusted automatically, but some availability requests has been lost this frame [capacity %d / requests %d]. To void this warning set the initial budget for 'Edit/ProjectSettings/Plugins/Pose Search/Availabilities Buffer Size' to %d. "), AnimContextsAvailabilitiesNum, AnimContextsAvailabilitiesIndexValue, AnimContextsAvailabilitiesIndexValue);
 		AnimContextsAvailabilitiesBuffer.SetNum(AnimContextsAvailabilitiesIndexValue);
 	}
 	else
