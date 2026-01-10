@@ -10,6 +10,12 @@ class FArchive;
 
 namespace UE::Dataflow
 {
+	namespace Private
+	{
+		DATAFLOWENGINE_API void UpdateAssetFromTerminalNodes(FContext& Context, UObject* Asset, bool bUseAllTerminals);
+		DATAFLOWENGINE_API bool EvaluateGraphInternal(TSharedRef<IDataflowEvaluator> Evaluator, UObject* Owner, FOnPostEvaluationFunction OnPostEvaluation);
+	}
+
 	template<class Base = FContextSingle>
 	class TEngineContext : public Base
 	{
@@ -35,7 +41,7 @@ namespace UE::Dataflow
 		TSharedPtr<IDataflowEvaluator> EvaluateGraph(FOnPostEvaluationFunction OnPostEvaluation)
 		{
 			TSharedRef<IDataflowEvaluator> Evaluator = MakeShared<T>(*this);
-			if (EvaluateGraphInternal(Evaluator, OnPostEvaluation))
+			if (Private::EvaluateGraphInternal(Evaluator, Owner, OnPostEvaluation))
 			{
 				return Evaluator.ToSharedPtr();
 			}
@@ -43,10 +49,10 @@ namespace UE::Dataflow
 			
 		}
 
-		DATAFLOWENGINE_API void UpdateAssetFromTerminalNodes(bool bUseAllTerminals);
-
-	private:
-		DATAFLOWENGINE_API bool EvaluateGraphInternal(TSharedRef<IDataflowEvaluator> Evaluator, FOnPostEvaluationFunction OnPostEvaluation);
+		void UpdateAssetFromTerminalNodes(bool bUseAllTerminals)
+		{
+			Private::UpdateAssetFromTerminalNodes(*this, Owner, bUseAllTerminals);
+		}
 	};
 
 	typedef TEngineContext<FContextSingle> FEngineContext;

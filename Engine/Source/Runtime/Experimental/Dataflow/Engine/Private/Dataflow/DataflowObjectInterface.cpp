@@ -10,61 +10,62 @@ namespace UE::Dataflow
 	template class TEngineContext<FContextSingle>;
 	template class TEngineContext<FContextThreaded>;
 
-	template <typename T>
-	bool TEngineContext<T>::EvaluateGraphInternal(TSharedRef<IDataflowEvaluator> Evaluator, FOnPostEvaluationFunction OnPostEvaluation)
+	namespace Private
 	{
-		if (UDataflow* DataflowObject = InstanceUtils::GetDataflowAssetFromObject(Owner))
+		bool EvaluateGraphInternal(TSharedRef<IDataflowEvaluator> Evaluator, UObject* Owner, FOnPostEvaluationFunction OnPostEvaluation)
 		{
-			if (TSharedPtr<FGraph> Graph = DataflowObject->GetDataflow())
+			if (UDataflow* DataflowObject = InstanceUtils::GetDataflowAssetFromObject(Owner))
 			{
-				UE::Dataflow::FCompilerParameters Params;
-				Params.DataflowObjectToCompile = DataflowObject;
-
-				UE::Dataflow::FCompilerResults Results;
-				if (UE::Dataflow::FCompiler::Compile(Params, Results))
+				if (TSharedPtr<FGraph> Graph = DataflowObject->GetDataflow())
 				{
-					if (TSharedPtr<const UE::Dataflow::FCompiledGraph> CompiledGraph = Results.GetCompiledGraph(DataflowObject))
+					UE::Dataflow::FCompilerParameters Params;
+					Params.DataflowObjectToCompile = DataflowObject;
+
+					UE::Dataflow::FCompilerResults Results;
+					if (UE::Dataflow::FCompiler::Compile(Params, Results))
 					{
-						Evaluator->Start(Graph.ToSharedRef(), CompiledGraph.ToSharedRef(), FGuid(), OnPostEvaluation);
-						return true;
+						if (TSharedPtr<const UE::Dataflow::FCompiledGraph> CompiledGraph = Results.GetCompiledGraph(DataflowObject))
+						{
+							Evaluator->Start(Graph.ToSharedRef(), CompiledGraph.ToSharedRef(), FGuid(), OnPostEvaluation);
+							return true;
+						}
 					}
 				}
 			}
+			return false;
 		}
-		return false;
-	}
 
-	template <typename T>
-	void TEngineContext<T>::UpdateAssetFromTerminalNodes(bool bUseAllTerminals)
-	{
-		if (UDataflow* DataflowObject = InstanceUtils::GetDataflowAssetFromObject(Owner))
+		void UpdateAssetFromTerminalNodes(FContext& Context, UObject* Asset, bool bUseAllTerminals)
 		{
-			if (TSharedPtr<FGraph> Graph = DataflowObject->GetDataflow())
+			if (UDataflow* DataflowObject = InstanceUtils::GetDataflowAssetFromObject(Asset))
 			{
-				TArray<TSharedPtr<FDataflowNode>> TerminalNodes;
-				if (bUseAllTerminals)
+				if (TSharedPtr<FGraph> Graph = DataflowObject->GetDataflow())
 				{
-					TerminalNodes = Graph->GetFilteredNodes(FDataflowTerminalNode::StaticType());
-				}
-				else
-				{
-					const FName TerminalNodeName = InstanceUtils::GetTerminalNodeNameFromObject(Owner);
-					if (const TSharedPtr<FDataflowNode> TerminalNode = Graph->FindFilteredNode(FDataflowTerminalNode::StaticType(), TerminalNodeName))
+					TArray<TSharedPtr<FDataflowNode>> TerminalNodes;
+					if (bUseAllTerminals)
 					{
-						TerminalNodes.Add(TerminalNode);
+						TerminalNodes = Graph->GetFilteredNodes(FDataflowTerminalNode::StaticType());
 					}
-				}
-
-				for (TSharedPtr<FDataflowNode> Node : TerminalNodes)
-				{
-					if (const FDataflowTerminalNode* TerminalNode = Node ? Node->AsType<const FDataflowTerminalNode>() : nullptr)
+					else
 					{
-						// Note: If the node is deactivated and has any outputs, then these outputs might still need to be forwarded.
-						//       Therefore the Evaluate method has to be called for whichever value of bActive.
-						//       This however isn't the case of SetAssetValue() for which the active state needs to be checked before the call.
-						if (TerminalNode->IsActive() && Owner)
+						const FName TerminalNodeName = InstanceUtils::GetTerminalNodeNameFromObject(Asset);
+						if (const TSharedPtr<FDataflowNode> TerminalNode = Graph->FindFilteredNode(FDataflowTerminalNode::StaticType(), TerminalNodeName))
 						{
-							TerminalNode->SetAssetValue(Owner, *this);
+							TerminalNodes.Add(TerminalNode);
+						}
+					}
+
+					for (TSharedPtr<FDataflowNode> Node : TerminalNodes)
+					{
+						if (const FDataflowTerminalNode* TerminalNode = Node ? Node->AsType<const FDataflowTerminalNode>() : nullptr)
+						{
+							// Note: If the node is deactivated and has any outputs, then these outputs might still need to be forwarded.
+							//       Therefore the Evaluate method has to be called for whichever value of bActive.
+							//       This however isn't the case of SetAssetValue() for which the active state needs to be checked before the call.
+							if (TerminalNode->IsActive() && Asset)
+							{
+								TerminalNode->SetAssetValue(Asset, Context);
+							}
 						}
 					}
 				}
