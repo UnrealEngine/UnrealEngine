@@ -142,7 +142,7 @@ TAutoConsoleVariable<bool> CVarPathTracingVisualizeEnableEmissive(
 
 TAutoConsoleVariable<bool> CVarPathTracingVisualizeIncludeTranslucent(
 	TEXT("r.PathTracing.Visualize.IncludeTranslucent"),
-	false,
+	true,
 	TEXT("Indicates if translucent materials should be included in selected visualization mode."),
 	ECVF_RenderThreadSafe
 );
@@ -173,14 +173,6 @@ TAutoConsoleVariable<int32> CVarPathTracingCompactionDepth(
 	TEXT("r.PathTracing.CompactionDepth"),
 	-1,
 	TEXT("Enables path compaction to improve GPU occupancy for the path tracer. The value sets the bounce up to which compaction will happen, beyond that point the path tracer will handle bounces within the dispatch. (default: -1, all bounces)\n")
-	TEXT("Requires r.PathTracing.Experimental=true to modify.\n"),
-	ECVF_RenderThreadSafe
-);
-
-TAutoConsoleVariable<bool> CVarPathTracingTraceOpaqueFirst(
-	TEXT("r.PathTracing.TraceOpaqueFirst"),
-	true,
-	TEXT("Trace opaque geometry before translucent geometry. This allows the path tracer to setup a correct depth for DepthFade based effects.\n")
 	TEXT("Requires r.PathTracing.Experimental=true to modify.\n"),
 	ECVF_RenderThreadSafe
 );
@@ -1292,9 +1284,8 @@ class FPathTracingRG : public FGlobalShader
 	class FCloudShader : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_CLOUD_SHADER");
 	class FSubstrateComplexSpecialMaterial : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_SUBSTRATE_SPECIAL_COMPLEX_MATERIAL");
 	class FUseSER : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_SER");
-	class FTraceOpaqueFirst : SHADER_PERMUTATION_BOOL("PATH_TRACER_TRACE_OPAQUE_FIRST");
 	class FNeedTMinWorkaround : SHADER_PERMUTATION_BOOL("NEED_TMIN_WORKAROUND");
-	using FPermutationDomain = TShaderPermutationDomain<FCompactionType, FAdaptiveSampling, FCloudShader, FSubstrateComplexSpecialMaterial, FUseSER, FTraceOpaqueFirst, FNeedTMinWorkaround>;
+	using FPermutationDomain = TShaderPermutationDomain<FCompactionType, FAdaptiveSampling, FCloudShader, FSubstrateComplexSpecialMaterial, FUseSER, FNeedTMinWorkaround>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1304,10 +1295,6 @@ class FPathTracingRG : public FGlobalShader
 		{
 			// default case: experimental features and rarely used modes are not compiled
 			if (PermutationVector.Get<FAdaptiveSampling>())
-			{
-				return false;
-			}
-			if (!PermutationVector.Get<FTraceOpaqueFirst>())
 			{
 				return false;
 			}
@@ -3304,7 +3291,6 @@ static FPathTracingRG::FPermutationDomain GetPathTracingRGPermutation(const FVie
 	const bool bUseCloudShader = uint32(View.PathTracingVolumetricCloudCallableShaderIndex) < Scene.RayTracingSBT.NumCallableShaderSlots;
 	const bool bHasComplexSpecialRenderPath = Substrate::IsSubstrateEnabled() && UsesSubstrateTileType(View.GetSceneTextures().SubstrateSceneData->UsesTileTypeMask, ESubstrateTileType::EComplexSpecial);
 	const bool bUseSER = GRHIGlobals.SupportsShaderExecutionReordering && CVarPathTracingShaderExecutionReordering.GetValueOnRenderThread();
-	const bool bUseTraceOpaqueFirst = !bUseExperimental || CVarPathTracingTraceOpaqueFirst.GetValueOnRenderThread();
 
 	FPathTracingRG::FPermutationDomain Out;
 	Out.Set<FPathTracingRG::FCompactionType>(bUseCompaction);
@@ -3312,7 +3298,6 @@ static FPathTracingRG::FPermutationDomain GetPathTracingRGPermutation(const FVie
 	Out.Set<FPathTracingRG::FCloudShader>(bUseCloudShader);
 	Out.Set<FPathTracingRG::FSubstrateComplexSpecialMaterial>(bHasComplexSpecialRenderPath);
 	Out.Set<FPathTracingRG::FUseSER>(bUseSER);
-	Out.Set<FPathTracingRG::FTraceOpaqueFirst>(bUseTraceOpaqueFirst);
 	Out.Set<FPathTracingRG::FNeedTMinWorkaround>(GPUNeedsTMinWorkaround());
 	return Out;
 }

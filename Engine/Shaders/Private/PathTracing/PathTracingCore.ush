@@ -496,7 +496,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		PathState.PathThroughput = 0;
 		return Payload;
 	}
-#if PATH_TRACER_TRACE_OPAQUE_FIRST
+
 	FPackedPathTracingPayload OpaquePayload = InitPathTracingPayload(PathState.GetFirstScatterType(), ApproximateCaustics ? PathState.GetPathRoughness() : 0.0);
 	OpaquePayload.SetDBufferA(float4(0, 0, 0, 1));
 	OpaquePayload.SetDBufferB(float4(0, 0, 0, 1));
@@ -580,12 +580,6 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 	{
 		PathState.Ray.TMax = asfloat(asuint(OpaquePayload.HitT) - 1);
 	}
-	
-#else // PATH_TRACER_TRACE_OPAQUE_FIRST
-
-	InstanceInclusionMask |= bUseCameraRayType ? PATHTRACER_MASK_CAMERA_TRANSLUCENT : PATHTRACER_MASK_INDIRECT_TRANSLUCENT;
-
-#endif
 
 	for (;;)
 	{
@@ -594,7 +588,6 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		PackedPayload.SetDBufferB(float4(0, 0, 0, 1));
 		PackedPayload.SetDBufferC(float4(0, 0, 0, 1));
 		PackedPayload.SetStochasticSlabRand(RISRandSample.z);
-#if PATH_TRACER_TRACE_OPAQUE_FIRST
 		if (OpaquePayload.IsHit())
 		{
 			const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
@@ -602,7 +595,6 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			PackedPayload.SetFlag(PATH_TRACING_PAYLOAD_INPUT_FLAG_HAS_SCENE_DEPTH);
 			PackedPayload.SetSceneDepth(dot(TranslatedWorldPos, ViewZ));
 		}
-#endif
 
 #if PATH_TRACER_USE_SER 
 		{
@@ -636,13 +628,12 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			PackedPayload);
 #endif
 
-#if PATH_TRACER_TRACE_OPAQUE_FIRST
 		if (PackedPayload.IsMiss())
 		{
 			// If we miss the translucent geometry, the next hit is the opaque one
 			PackedPayload = OpaquePayload;
 		}
-#endif
+
 		FVolumeIntersectionList VolumeIsectList = VolumeIntersect(PathState.Ray.Origin, PathState.Ray.Direction, PathState.Ray.TMin, PathState.Ray.TMax, PathState.GetPathRoughness(), VolumeFlags);
 		if (VolumeIsectList.HitBlocker() &&
 			(PathState.GetFirstScatterType() == PATHTRACER_SCATTER_VOLUME ||  (VolumeFlags & PATH_TRACER_VOLUME_SHOW_PLANET_GROUND) != 0) &&
@@ -958,47 +949,6 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			}
 			break;
 		}
-
-#if PATH_TRACER_TRACE_OPAQUE_FIRST == 0
-		if (PackedPayload.IsDecalReceiver() && PathState.GetPathRoughness() < max(MeshDecalRoughnessCutoff, DecalRoughnessCutoff))
-		{
-			FDecalShaderPayload DecalPayload = InitDecalShaderPayload(PathState.Ray.Origin + PackedPayload.HitT * PathState.Ray.Direction);
-			EvaluateDecals(PathState, PackedPayload.HitT, DecalPayload);
-#if USE_DBUFFER
-			if (PackedPayload.UsesDBufferLookup() && HasDecalData(DecalPayload))
-			{
-				if (EnableDBuffer)
-				{
-					// Retrace ray with DBuffer data
-					PackedPayload = InitPathTracingPayload(PathState.GetFirstScatterType(), ApproximateCaustics ? PathState.GetPathRoughness() : 0.0);
-
-					PackedPayload.SetDBufferA(DecalPayload.GetBaseColor());
-					PackedPayload.SetDBufferB(DecalPayload.GetWorldNormal());
-					PackedPayload.SetDBufferC(DecalPayload.GetMetallicSpecularRoughness());
-					PackedPayload.SetStochasticSlabRand(RISRandSample.z); // Must use same random value to get a consistent result to the first call
-					TraceRay(
-						TLAS,
-						RayFlags,
-						InstanceInclusionMask,
-						RAY_TRACING_SHADER_SLOT_MATERIAL,
-						RAY_TRACING_NUM_SHADER_SLOTS,
-						MissShaderIndex,
-						PathState.Ray.GetNativeDesc(),
-						PackedPayload);
-				}
-				else
-				{
-					// The user asked for a dbuffer lookup, but we have disabled the double-trace.
-					// Set all the decal response flags so we at least pickup some kind of response
-					// even if it won't be exactly what the user had in mind.
-					PackedPayload.SetFlag(PATH_TRACING_PAYLOAD_OUTPUT_FLAG_DECAL_RESPONSE_COLOR | PATH_TRACING_PAYLOAD_OUTPUT_FLAG_DECAL_RESPONSE_NORMAL | PATH_TRACING_PAYLOAD_OUTPUT_FLAG_DECAL_RESPONSE_ROUGHNESS);
-				}
-			}
-#endif
-			// Now that we know the real decal data, apply it
-			ApplyDecal(DecalPayload, PackedPayload, PathState.Ray.Direction, PathState.GetPathRoughness());
-		}
-#endif
 
 		if (!PackedPayload.IsHoldout() && bIsCameraRay)
 		{
