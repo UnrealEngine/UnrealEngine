@@ -863,12 +863,16 @@ namespace uba
 			auto& process2 = processes.back();
 			active.processIndex = u32(processes.size() - 1);
 			process2.id = processId;
-			process2.description = reason.data;
 			process2.breadcrumbs = breadcrumbs;
 			process2.start = time;
 			process2.stop = ~u64(0);
 			process2.exitCode = ~0u;
 			process2.isRemote = isRemote;
+
+			if (reason.Equals(TCV("IDLE")))
+				process2.isIdle = true;
+			else
+				process2.description = reason.data;
 
 			++session.processExitedCount;
 			++out.totalProcessExitedCount;

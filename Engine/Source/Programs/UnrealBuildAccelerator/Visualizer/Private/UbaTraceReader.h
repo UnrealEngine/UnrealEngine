@@ -39,6 +39,7 @@ namespace uba
 			bool isRemote = false;
 			bool isReuse = false;
 			bool isRacing = false;
+			bool isIdle = false;
 			u64 createFilesTime = 0;
 			u64 writeFilesTime = 0;
 			Vector<u8> stats;

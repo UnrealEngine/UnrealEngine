@@ -210,6 +210,8 @@ namespace uba
 			m_processBrushes[1].cacheMiss = CreateBrush(130, 130, 130);
 			m_processBrushes[0].warning = CreateBrush(100, 100, 0);
 			m_processBrushes[1].warning = CreateBrush(100, 100, 0);
+			m_processBrushes[0].idle = CreateBrush(45, 47, 47);
+			m_processBrushes[1].idle = CreateBrush(55, 57, 57);
 
 			m_backgroundBrush = CreateBrush(38, 37, 37);
 			m_separatorPen = m_backend.CreatePen(RGB(50, 50, 50));
@@ -263,6 +265,8 @@ namespace uba
 			m_processBrushes[1].cacheMiss = CreateBrush(180, 180, 180);
 			m_processBrushes[0].warning = CreateBrush(170, 170, 0);
 			m_processBrushes[1].warning = CreateBrush(170, 170, 0);
+			m_processBrushes[0].idle = CreateBrush(70, 70, 160);
+			m_processBrushes[1].idle = CreateBrush(80, 80, 170);
 
 			m_separatorPen = m_backend.CreatePen(RGB(140, 140, 140));
 			m_backgroundBrush = m_backend.CreateSolidBrush(backgroundColor);
@@ -284,6 +288,8 @@ namespace uba
 		m_memPen = m_backend.CreatePen(m_memColor);
 		m_drivePen = m_backend.CreatePen(m_driveColor);
 		m_activeProcPen = m_backend.CreatePen(m_activeProcColor);
+
+		m_coloredBrushes.clear(); // Needs to be recreated
 	}
 
 	u64 Visualizer::GetPlayTime()
@@ -826,7 +832,7 @@ namespace uba
 				RECT rect;
 				rect.left = posX;
 				rect.right = endX;
-				rect.top = posY + activeFont.offset;
+				rect.top = posY;// + activeFont.offset;
 				rect.bottom = posY + activeFont.height + 2;
 				context.SetTextColor(type == LogEntryType_Info ? m_textColor : (type == LogEntryType_Error ? m_textErrorColor : m_textWarningColor));
 
@@ -1044,18 +1050,16 @@ namespace uba
 
 					RECT boxRect = drawBox(process.start, process.stop, boxHeight, selected, true);
 
-					u32 v = boxHeight - 1;
+					u32 v = boxHeight;// - 1;
 
 					if (v > 4)
 					{
 						u32 fontIndex = Min(v, u32(sizeof_array(m_activeProcessFont) - 1));
-						if (!m_activeProcessFont[fontIndex].handle)
-						{
-							UpdateFont(m_activeProcessFont[fontIndex], fontIndex - 1, false);
-							m_activeProcessFont[fontIndex].offset += 1;
-						}
+						Font& font = m_activeProcessFont[fontIndex];
+						if (!font.handle)
+							UpdateFont(font, fontIndex - 1, false);
 						if (firstWithHeight)
-							context.SetFont(m_activeProcessFont[fontIndex]);
+							context.SetFont(font);
 
 						StringBuffer<> str;
 						auto firstPar = -1;//process.description.find_first_of('(');
@@ -1073,7 +1077,6 @@ namespace uba
 							str.Append(TCV(" [cache]"));
 						if (boxRect.left < 0)
 							str.Appendf(TC("   %s"), TimeToText(playTime - process.start, true).str);
-						//drawIndentedText(str, LogEntryType_Info, 1, true);
 						drawStatusText(str, LogEntryType_Info, Max(int(boxRect.left+1), 1), boxRect.right, false);
 					}
 				});
@@ -1798,7 +1801,8 @@ namespace uba
 			logger.AddWidth(3);
 
 			logger.AddSpace(2);
-			logger.Info(TC("  %s"), process.description.c_str());
+			const tchar* desc = process.isIdle ? TC("Waiting for process") : process.description.c_str();
+			logger.Info(TC("  %s"), desc);
 			if (process.type != TraceView::ProcessType_Task)
 			{
 				logger.Info(TC("  Host:        %s"), m_processSelectedLocation.sessionIndex == 0 ? TC("local") : m_traceView.GetSession(m_processSelectedLocation).name.c_str());
@@ -2119,6 +2123,8 @@ namespace uba
 		BrushHandle brush = m_processBrushes[selected].success;
 		if (!process.returnedReason.empty())
 			brush = process.type == TraceView::ProcessType_CacheFetchTest ? m_processBrushes[selected].cacheMiss : m_processBrushes[selected].returned;
+		else if (process.isIdle)
+			brush = m_processBrushes[selected].idle;
 		else if (!done)
 			brush = process.isRacing ? m_processBrushes[selected].inProgressRace : m_processBrushes[selected].inProgress;
 		else if (process.type == TraceView::ProcessType_CacheFetchTest)

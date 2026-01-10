@@ -123,6 +123,7 @@ namespace uba
 			BrushHandle cacheFetchDownload = 0;
 			BrushHandle cacheMiss = 0;
 			BrushHandle warning = 0;
+			BrushHandle idle = 0;
 		};
 
 		Logger& m_logger;

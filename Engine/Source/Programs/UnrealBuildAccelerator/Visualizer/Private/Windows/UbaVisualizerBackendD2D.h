@@ -63,9 +63,6 @@ namespace uba
 			}
 			virtual void Text(int x, int y, StringView str, const RECT* clipRect) override
 			{
-				x += clientOffsetX;
-				y += clientOffsetY;
-
 				D2D1_RECT_F layoutRect = D2D1::RectF(float(x), float(y), float(x + 10000), float(y + 100));
 
 				if (clipRect)
@@ -73,8 +70,8 @@ namespace uba
 					//UBA_ASSERT(clipRect->left <= x);
 					//UBA_ASSERT(clipRect->top <= y);
 					D2D1_RECT_F cr = layoutRect;
-					cr.right = clipRect->right + float(clientOffsetX);
-					cr.bottom = clipRect->bottom + float(clientOffsetX);
+					cr.right = float(clipRect->right);
+					cr.bottom = float(clipRect->bottom);
 					if (cr.bottom < 0)
 						return;
 					renderTarget.PushAxisAlignedClip(cr, D2D1_ANTIALIAS_MODE_ALIASED);
@@ -247,9 +244,6 @@ namespace uba
 				return p;
 			}
 
-			int clientOffsetX = 0;
-			int clientOffsetY = 0;
-
 			VisualizerBackendD2D& owner;
 			ID2D1RenderTarget& renderTarget;
 			SIZE clientSize;
@@ -317,6 +311,7 @@ namespace uba
 			{
 				m_owner.InitBrushes();
 				m_d2dRenderTarget->CreateSolidColorBrush(ToRgbD2D(m_owner.m_textColor), &m_textBrush);
+				m_dirty = false;
 			}
 			PAINTSTRUCT ps;
 			BeginPaint(m_owner.m_hwnd, &ps);
