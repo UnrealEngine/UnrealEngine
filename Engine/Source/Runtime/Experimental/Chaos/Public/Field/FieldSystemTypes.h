@@ -90,6 +90,7 @@ enum EFieldFilterType : int
 	Field_Filter_All  UMETA(DisplayName = "All", ToolTip = "Apply the field to all the solver particles"),
 	Field_Filter_Sleeping  UMETA(DisplayName = "Sleeping", ToolTip = "Apply the field to all the sleeping particles"),
 	Field_Filter_Disabled  UMETA(DisplayName = "Disabled", ToolTip = "Apply the field to all the disabled particles"),
+	Field_Filter_DynamicAndSleeping  UMETA(DisplayName = "Dynamic & Sleeping", ToolTip = "Apply the field to all the dynamic and sleeping particles"),
 	//~~~
 	//256th entry
 	Field_Filter_Max      UMETA(Hidden)

@@ -2320,6 +2320,16 @@ void FGeometryCollectionPhysicsProxy::GetFilteredParticleHandles(
 				}
 			}
 		}
+		else if (FilterType == EFieldFilterType::Field_Filter_DynamicAndSleeping)
+		{
+			for (FClusterHandle* ClusterHandle : SolverParticleHandles)
+			{
+				if (ClusterHandle && (ClusterHandle->ObjectState() == Chaos::EObjectStateType::Dynamic || ClusterHandle->ObjectState() == Chaos::EObjectStateType::Sleeping))
+				{
+					Handles.Add(ClusterHandle);
+				}
+			}
+		}
 		else if (FilterType == EFieldFilterType::Field_Filter_All)
 		{
 			for (FClusterHandle* ClusterHandle : SolverParticleHandles)
