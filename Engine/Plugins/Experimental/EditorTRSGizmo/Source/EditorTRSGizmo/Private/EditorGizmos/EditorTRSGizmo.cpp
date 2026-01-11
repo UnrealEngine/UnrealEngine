@@ -5446,8 +5446,12 @@ void UEditorTRSGizmo::OnClickDragScale(const FInputDeviceRay& DragPos)
 
 	double ScaleSign = InteractionStartSign;
 
-	double RadialDeltaFromStart = (OffsetScreenCurrDistance / OffsetScreenStartDistance) - ScaleSign;
-	RadialDeltaFromStart *= ScaleSign; // Flips the sign if the interaction is in the opposite direction
+	double RadialDeltaFromStart = 0.0;
+	if (!FMath::IsNearlyZero(OffsetScreenStartDistance))
+	{
+		RadialDeltaFromStart = (OffsetScreenCurrDistance / OffsetScreenStartDistance) - ScaleSign;
+		RadialDeltaFromStart *= ScaleSign; // Flips the sign if the interaction is in the opposite direction
+	}
 
 	ScaleDelta = RadialDeltaFromStart * AxisMultiplier;
 	FVector PreSnapScaleDelta = ScaleDelta;
