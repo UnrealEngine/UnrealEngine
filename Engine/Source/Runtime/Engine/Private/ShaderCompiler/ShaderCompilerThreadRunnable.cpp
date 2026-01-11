@@ -1403,7 +1403,7 @@ void FShaderCompileThreadRunnable::TracePerWorkerSummary(const TArray<FWorkerMem
 	else if (bInHasMemoryViolation)
 	{
 		UE_LOGFMT_NSLOC(
-			LogShaderCompilers, Display, "ShaderCompilers", "PerWorkerMemoryViolation",
+			LogShaderCompilers, Display, "ShaderCompilers", "FailedRetrievePerWorkerMemoryViolation",
 			"Shader Compiler Worker memory violation: Failed to retrieve per-worker summary breakdown."
 		);
 	}
