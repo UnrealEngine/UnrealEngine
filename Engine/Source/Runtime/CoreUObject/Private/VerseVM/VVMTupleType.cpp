@@ -145,7 +145,7 @@ TSharedPtr<FJsonValue> VTupleType::ToJSONImpl(FRunningContext Context, EValueJSO
 	return MakeShared<FJsonValueObject>(Object);
 }
 
-AUTORTFM_DISABLE static VArray* TupleFromJSON(
+static VArray* TupleFromJSON(
 	FRunningContext Context,
 	const FJsonObject& JsonObject,
 	VTupleType& TupleType,
@@ -185,7 +185,7 @@ AUTORTFM_DISABLE static VArray* TupleFromJSON(
 	return &Result;
 }
 
-AUTORTFM_DISABLE static VArray* TupleFromJSON(
+static VArray* TupleFromJSON(
 	FRunningContext Context,
 	const TArray<TSharedPtr<FJsonValue>>& JsonArray,
 	VTupleType& TupleType,
@@ -219,7 +219,7 @@ AUTORTFM_DISABLE static VArray* TupleFromJSON(
 	return &Result;
 }
 
-AUTORTFM_DISABLE static VArray* TupleFromJSON(
+static VArray* TupleFromJSON(
 	FRunningContext Context,
 	const FJsonValue& JsonValue,
 	VTupleType& TupleType,

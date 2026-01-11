@@ -251,7 +251,7 @@ TSharedPtr<FJsonValue> VArrayType::ToJSONImpl(FRunningContext Context, EValueJSO
 	return MakeShared<FJsonValueObject>(Object);
 }
 
-AUTORTFM_DISABLE static VArray* ArrayFromJson(
+static VArray* ArrayFromJson(
 	FRunningContext Context,
 	const FJsonObject& JsonObject,
 	VArrayType& ArrayType,
@@ -287,7 +287,7 @@ AUTORTFM_DISABLE static VArray* ArrayFromJson(
 	return &Result;
 }
 
-AUTORTFM_DISABLE static VArray* ArrayFromJson(
+static VArray* ArrayFromJson(
 	FRunningContext Context,
 	const TArray<TSharedPtr<FJsonValue>>& JsonArray,
 	VArrayType& ArrayType,
@@ -315,7 +315,7 @@ AUTORTFM_DISABLE static VArray* ArrayFromJson(
 	return &Result;
 }
 
-AUTORTFM_DISABLE static VArray* ArrayFromJson(
+static VArray* ArrayFromJson(
 	FRunningContext Context,
 	const FJsonValue& JsonValue,
 	VArrayType& ArrayType,

@@ -33,8 +33,8 @@ protected:
 
 	AUTORTFM_DISABLE ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	uint32 GetTypeHashImpl();
-	AUTORTFM_DISABLE VValue MeltImpl(FAllocationContext Context);
-	AUTORTFM_DISABLE FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
+	VValue MeltImpl(FAllocationContext Context);
+	FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VValueObject*& This, FStructuredArchiveVisitor& Visitor);
 	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 

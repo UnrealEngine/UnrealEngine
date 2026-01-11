@@ -146,7 +146,7 @@ public:
 		return Type->Subsumes(Context, Object);
 	}
 
-	AUTORTFM_DISABLE TSharedPtr<FJsonValue> ToJSON(
+	TSharedPtr<FJsonValue> ToJSON(
 		FRunningContext Context,
 		EValueJSONFormat Format,
 		TMap<const void*, EVisitState>& VisitedObjects,
@@ -160,12 +160,10 @@ public:
 		}
 		return Type->ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
 	}
-
-	AUTORTFM_DISABLE VValue FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback) const
+	VValue FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback) const
 	{
 		return Type->FromJSON(Context, JsonValue, Format, Callback);
 	}
-
 	bool IsSubtype(const Verse::VType& InType)
 	{
 		return InType.GetCppClassInfo()->IsA(Type->GetCppClassInfo());

@@ -101,18 +101,18 @@ struct VCell
 	void AddRef(FAccessContext Context); // Temporarily prevent this cell from being GC'ed
 	void ReleaseRef();
 
-	AUTORTFM_DISABLE COREUOBJECT_API ECompares Equal(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
-	AUTORTFM_DISABLE COREUOBJECT_API VValue Melt(FAllocationContext Context);
-	AUTORTFM_DISABLE COREUOBJECT_API FOpResult Freeze(FAllocationContext Context, VTask*, FOp* AwaitPC);
-	AUTORTFM_DISABLE COREUOBJECT_API bool Subsumes(FAllocationContext Context, VValue);
-	AUTORTFM_DISABLE COREUOBJECT_API void VisitMembers(FAllocationContext Context, FDebuggerVisitor& Visitor);
+	COREUOBJECT_API ECompares Equal(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
+	COREUOBJECT_API VValue Melt(FAllocationContext Context);
+	COREUOBJECT_API FOpResult Freeze(FAllocationContext Context, VTask*, FOp* AwaitPC);
+	COREUOBJECT_API bool Subsumes(FAllocationContext Context, VValue);
+	COREUOBJECT_API void VisitMembers(FAllocationContext Context, FDebuggerVisitor& Visitor);
 	AUTORTFM_DISABLE COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0);
-	AUTORTFM_DISABLE COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
-	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
-	AUTORTFM_DISABLE COREUOBJECT_API VValue FromJSON(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
-	AUTORTFM_DISABLE COREUOBJECT_API static void SerializeLayout(FAllocationContext Context, const VCppClassInfo* CppClassInfo, VCell*& This, FArchive& Ar);
-	AUTORTFM_DISABLE COREUOBJECT_API void Serialize(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
-	AUTORTFM_DISABLE COREUOBJECT_API void Serialize(FAllocationContext Context, FArchive& Ar);
+	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
+	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
+	COREUOBJECT_API VValue FromJSON(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
+	COREUOBJECT_API static void SerializeLayout(FAllocationContext Context, const VCppClassInfo* CppClassInfo, VCell*& This, FArchive& Ar);
+	COREUOBJECT_API void Serialize(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	COREUOBJECT_API void Serialize(FAllocationContext Context, FArchive& Ar);
 
 	bool IsDeeplyMutable() const { return Misc2 & DeeplyMutableTag; }
 	bool SetIsDeeplyMutable() { return Misc2 |= DeeplyMutableTag; }

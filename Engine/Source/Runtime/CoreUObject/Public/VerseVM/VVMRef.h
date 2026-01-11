@@ -151,7 +151,7 @@ struct VRef : VHeapValue
 	}
 
 	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
-	AUTORTFM_DISABLE TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
+	TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VRef*& This, FStructuredArchiveVisitor& Visitor);
 	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 	static constexpr bool InstancedCell = true;
@@ -182,7 +182,7 @@ struct VRef : VHeapValue
 		return RareData && RareData->AnyAwaitTask(F);
 	}
 
-	AUTORTFM_DISABLE void VisitMembersImpl(FAllocationContext, FDebuggerVisitor&);
+	void VisitMembersImpl(FAllocationContext, FDebuggerVisitor&);
 
 private:
 	VRestValue Value;
