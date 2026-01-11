@@ -31,12 +31,12 @@ import java.net.HttpCookie;
 	if (WebAuthAwaitingResponse)
 	{
 		Intent webAuthIntent = getIntent();
-		if (ACTION_VIEW.equals(webAuthIntent.getAction()))
+		if (bHasNewIntent &amp;&amp; ACTION_VIEW.equals(webAuthIntent.getAction()))
 		{
 			Uri data = webAuthIntent.getData();
 			handleAuthenticationUri(data);
 		}
-		else
+		else if (hasWindowFocus())
 		{
 			handleAuthenticationUri(null);
 		}
@@ -100,6 +100,20 @@ import java.net.HttpCookie;
 		}
 	}
 
+	@Override
+	public void onWindowFocusChanged(boolean hasFocus)
+	{
+		super.onWindowFocusChanged(hasFocus);
+		
+		if (hasFocus && WebAuthAwaitingResponse)
+		{
+			if (!bIntentModified && !IsActivityPaused())
+			{
+				handleAuthenticationUri(null);
+			}
+		}
+	}
+	
 	public void AndroidThunkJava_WebAuthStoreCredentials(String Id, String Token, String EnvironmentName)
 	{
 		if (!Token.isEmpty() && !Id.isEmpty())

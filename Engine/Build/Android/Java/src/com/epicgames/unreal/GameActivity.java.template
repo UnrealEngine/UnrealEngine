@@ -5108,7 +5108,8 @@ Trace.endSection();
 		// Forcing this to false so the virtual keyboard can be shown again after resuming
 		// since calls to showSoftInput are ignored on resume so have to make sure state is reset
 		bKeyboardShowing = false;
-
+		
+		boolean bHasNewIntent = bIntentModified;
 		if (bIntentModified)
 		{
 			bIntentModified = false;
