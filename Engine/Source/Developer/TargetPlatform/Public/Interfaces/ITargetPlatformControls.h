@@ -228,6 +228,16 @@ public:
 	virtual bool IsLittleEndian() const = 0;
 
 	/**
+	 * Checks whether this platform is the platform that's currently running.
+	 *
+	 * For example, when running on Windows, the Windows ITargetPlatform will return true
+	 * and all other platforms will return false.
+	 *
+	 * @return true if this platform is running, false otherwise.
+	 */
+	virtual bool IsRunningPlatform() const = 0;
+
+	/**
 	 * Checks whether this platform is only a server.
 	 *
 	 * @return true if this platform has no graphics or audio, etc, false otherwise.

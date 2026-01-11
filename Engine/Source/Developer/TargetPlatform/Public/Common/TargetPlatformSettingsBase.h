@@ -67,12 +67,6 @@ public:
 		return false;
 	}
 
-	virtual bool IsRunningPlatform() const override
-	{
-		// IsRunningPlatform is only for editor platforms
-		return false;
-	}
-
 protected:
 
 	TARGETPLATFORM_API ERayTracingRuntimeMode ParseRuntimeRayTracingMode(const TCHAR* SectionName) const;

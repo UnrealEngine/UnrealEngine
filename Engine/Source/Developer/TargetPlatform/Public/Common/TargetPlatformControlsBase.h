@@ -420,6 +420,13 @@ public:
 		return bIsClientOnly;
 	}
 
+	virtual bool IsRunningPlatform() const override
+	{
+		// IsRunningPlatform is only for editor platforms
+
+		return false;
+	}
+
 protected:
 	// true if this target platform is client-only, ie strips out server stuff
 	bool bIsClientOnly;

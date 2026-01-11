@@ -111,6 +111,12 @@ public:
 		return nullptr;
 	}
 
+	virtual bool IsRunningPlatform( ) const override
+	{
+		// Must be Windows platform as editor for this to be considered a running platform
+		return PLATFORM_WINDOWS && !UE_SERVER && !UE_GAME && WITH_EDITOR && TProperties::HasEditorOnlyData();
+	}
+
 	virtual void GetShaderCompilerDependencies(TArray<FString>& OutDependencies) const override
 	{
 #if  PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
