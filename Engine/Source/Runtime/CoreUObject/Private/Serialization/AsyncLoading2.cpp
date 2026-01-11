@@ -7,6 +7,7 @@
 #include "Serialization/AsyncLoading2.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Partition.h"
+#include "AutoRTFM.h"
 #include "IO/IoDispatcher.h"
 #include "Serialization/AsyncPackageLoader.h"
 #include "Serialization/PackageStore.h"
@@ -9573,6 +9574,8 @@ void FAsyncPackage2::EventDrivenCreateCellExport(const FAsyncPackageHeaderData& 
 
 void FAsyncPackage2::EventDrivenSerializeCellExport(const FAsyncPackageHeaderData& Header, int32 LocalExportIndex, FExportArchive* Ar)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	const int32 CellExportIndex = LocalExportIndex - Header.ExportMap.Num();
 	const FCellExportMapEntry& Export = Header.CellExportMap[CellExportIndex];
 	FExportCell& ExportCell = Header.CellExportsView[CellExportIndex];

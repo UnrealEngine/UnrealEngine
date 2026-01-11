@@ -122,8 +122,8 @@ struct VValue
 	AUTORTFM_DISABLE static ECompares Equal(FAllocationContext Context, VValue Left, VValue Right, HandlePlaceholderFunction HandlePlaceholder);
 
 	// This may return a placeholder which is suspended upon as a FOpResult::Block result would be.
-	static VValue Melt(FAllocationContext Context, VValue Value);
-	static FOpResult Freeze(FAllocationContext Context, VValue Value, VTask*, FOp* AwaitPC);
+	AUTORTFM_DISABLE static VValue Melt(FAllocationContext Context, VValue Value);
+	AUTORTFM_DISABLE static FOpResult Freeze(FAllocationContext Context, VValue Value, VTask*, FOp* AwaitPC);
 
 	static constexpr VValue Decode(uint64 EncodedBits)
 	{
@@ -262,8 +262,8 @@ struct VValue
 
 	AUTORTFM_DISABLE COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0) const;
 	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0) const;
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
-	COREUOBJECT_API VValue FromJSON(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
+	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue FromJSON(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
 
 	static VValue Char(uint8 V)
 	{

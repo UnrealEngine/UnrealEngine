@@ -48,7 +48,7 @@ struct FJumpTargetHandler
 	}
 };
 
-struct FBytecodePrinter
+struct AUTORTFM_DISABLE FBytecodePrinter
 {
 	FBytecodePrinter(FAllocationContext Context, VProcedure& Procedure)
 		: Context(Context)
