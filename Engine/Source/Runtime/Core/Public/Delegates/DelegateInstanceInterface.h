@@ -50,7 +50,7 @@ struct IBaseDelegateInstance<RetType(ArgTypes...), UserPolicy> : public UserPoli
 // Temp workaround for deprecation warnings being emitted by this template with VS2022 17.9. Reported fixed in 17.10
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-template <bool Const, typename Class, typename FuncType>
+template <bool bConst, typename Class, typename FuncType>
 struct TMemFunPtrType;
 
 template <typename Class, typename RetType, typename... ArgTypes>

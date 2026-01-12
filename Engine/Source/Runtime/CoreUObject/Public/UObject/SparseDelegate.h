@@ -334,6 +334,16 @@ public:
 		}
 	}
 
+private:
+	template <typename UserClass>
+	bool IsAlreadyBoundImpl(const UserClass* InUserObject, FName InFunctionName) const
+	{
+		check(InUserObject);
+
+		return this->Contains(InUserObject, InFunctionName);
+	}
+
+public:
 	/**
 	* Tests if a UObject instance and a UObject method address pair are already bound to this multi-cast delegate.
 	*
@@ -344,17 +354,43 @@ public:
 	*
 	* NOTE:  Do not call this function directly.  Instead, call IsAlreadyBound() which is a macro proxy function that
 	*        automatically sets the function name string for the caller.
+	*
+	* NOTE:  We're not actually using the incoming method pointer.  We simply require it for type-safety reasons.
 	*/
-	template< class UserClass >
-	bool __Internal_IsAlreadyBound( UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver< UserClass >::FMethodPtr InMethodPtr, FName InFunctionName ) const
+	template <typename UserClass>
+	UE_REWRITE bool __Internal_IsAlreadyBound(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName) const
 	{
-		check( InUserObject != nullptr && InMethodPtr != nullptr );
-
-		// NOTE: We're not actually using the incoming method pointer or calling it.  We simply require it for type-safety reasons.
-
-		return this->Contains( InUserObject, InFunctionName );
+		return this->IsAlreadyBoundImpl(InUserObject, InFunctionName);
+	}
+	template <typename UserClass>
+	UE_REWRITE bool __Internal_IsAlreadyBound(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName) const
+	{
+		return this->IsAlreadyBoundImpl(ToRawPtr(InUserObject), InFunctionName);
+	}
+	template <typename UserClass>
+	UE_REWRITE bool __Internal_IsAlreadyBound(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName) const
+	{
+		return this->IsAlreadyBoundImpl(InUserObject, InFunctionName);
+	}
+	template <typename UserClass>
+	UE_REWRITE bool __Internal_IsAlreadyBound(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName) const
+	{
+		return this->IsAlreadyBoundImpl(ToRawPtr(InUserObject), InFunctionName);
 	}
 
+private:
+	template <typename UserClass>
+	void AddDynamicImpl(const UserClass* InUserObject, FName InFunctionName)
+	{
+		check(InUserObject);
+
+		FDelegate NewDelegate;
+		NewDelegate.BindDynamicImpl(InUserObject, InFunctionName);
+
+		this->Add(NewDelegate);
+	}
+
+public:
 	/**
 	* Binds a UObject instance and a UObject method address to this multi-cast delegate.
 	*
@@ -364,20 +400,45 @@ public:
 	*
 	* NOTE:  Do not call this function directly.  Instead, call AddDynamic() which is a macro proxy function that
 	*        automatically sets the function name string for the caller.
+	*
+	* NOTE:  We're not actually using the incoming method pointer.  We simply require it for type-safety reasons.
 	*/
-	template< class UserClass >
-	void __Internal_AddDynamic( UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver< UserClass >::FMethodPtr InMethodPtr, FName InFunctionName )
+	template <typename UserClass>
+	UE_REWRITE void __Internal_AddDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
 	{
-		check( InUserObject != nullptr && InMethodPtr != nullptr );
-
-		// NOTE: We're not actually storing the incoming method pointer or calling it.  We simply require it for type-safety reasons.
-
-		FDelegate NewDelegate;
-		NewDelegate.__Internal_BindDynamic( InUserObject, InMethodPtr, InFunctionName );
-
-		this->Add( NewDelegate );
+		UE_STATIC_DEPRECATE(5.8, std::is_const_v<UserClass>, "Binding a delegate with a const object pointer and non-const function is deprecated.");
+		this->AddDynamicImpl(InUserObject, InFunctionName);
+	}
+	template <typename UserClass>
+	UE_REWRITE void __Internal_AddDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	{
+		UE_STATIC_DEPRECATE(5.8, std::is_const_v<UserClass>, "Binding a delegate with a const object pointer and non-const function is deprecated.");
+		this->AddDynamicImpl(ToRawPtr(InUserObject), InFunctionName);
+	}
+	template <typename UserClass>
+	UE_REWRITE void __Internal_AddDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	{
+		this->AddDynamicImpl(InUserObject, InFunctionName);
+	}
+	template <typename UserClass>
+	UE_REWRITE void __Internal_AddDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	{
+		this->AddDynamicImpl(ToRawPtr(InUserObject), InFunctionName);
 	}
 
+private:
+	template <typename UserClass>
+	void AddUniqueDynamicImpl(const UserClass* InUserObject, FName InFunctionName)
+	{
+		check(InUserObject);
+
+		FDelegate NewDelegate;
+		NewDelegate.BindDynamicImpl(InUserObject, InFunctionName);
+
+		this->AddUnique(NewDelegate);
+	}
+
+public:
 	/**
 	* Binds a UObject instance and a UObject method address to this multi-cast delegate, but only if it hasn't been bound before.
 	*
@@ -387,20 +448,42 @@ public:
 	*
 	* NOTE:  Do not call this function directly.  Instead, call AddUniqueDynamic() which is a macro proxy function that
 	*        automatically sets the function name string for the caller.
+	*
+	* NOTE:  We're not actually using the incoming method pointer.  We simply require it for type-safety reasons.
 	*/
-	template< class UserClass >
-	void __Internal_AddUniqueDynamic( UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver< UserClass >::FMethodPtr InMethodPtr, FName InFunctionName )
+	template <typename UserClass>
+	UE_REWRITE void __Internal_AddUniqueDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
 	{
-		check( InUserObject != nullptr && InMethodPtr != nullptr );
-
-		// NOTE: We're not actually storing the incoming method pointer or calling it.  We simply require it for type-safety reasons.
-
-		FDelegate NewDelegate;
-		NewDelegate.__Internal_BindDynamic( InUserObject, InMethodPtr, InFunctionName );
-
-		this->AddUnique( NewDelegate );
+		UE_STATIC_DEPRECATE(5.8, std::is_const_v<UserClass>, "Binding a delegate with a const object pointer and non-const function is deprecated.");
+		this->AddUniqueDynamicImpl(InUserObject, InFunctionName);
+	}
+	template <typename UserClass>
+	UE_REWRITE void __Internal_AddUniqueDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	{
+		UE_STATIC_DEPRECATE(5.8, std::is_const_v<UserClass>, "Binding a delegate with a const object pointer and non-const function is deprecated.");
+		this->AddUniqueDynamicImpl(ToRawPtr(InUserObject), InFunctionName);
+	}
+	template <typename UserClass>
+	UE_REWRITE void __Internal_AddUniqueDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	{
+		this->AddUniqueDynamicImpl(InUserObject, InFunctionName);
+	}
+	template <typename UserClass>
+	UE_REWRITE void __Internal_AddUniqueDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	{
+		this->AddUniqueDynamicImpl(ToRawPtr(InUserObject), InFunctionName);
 	}
 
+private:
+	template <typename UserClass>
+	void RemoveDynamicImpl(const UserClass* InUserObject, FName InFunctionName)
+	{
+		check(InUserObject);
+
+		this->Remove(InUserObject, InFunctionName);
+	}
+
+public:
 	/**
 	* Unbinds a UObject instance and a UObject method address from this multi-cast delegate.
 	*
@@ -410,15 +493,28 @@ public:
 	*
 	* NOTE:  Do not call this function directly.  Instead, call RemoveDynamic() which is a macro proxy function that
 	*        automatically sets the function name string for the caller.
+	*
+	* NOTE:  We're not actually using the incoming method pointer.  We simply require it for type-safety reasons.
 	*/
-	template< class UserClass >
-	void __Internal_RemoveDynamic( UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver< UserClass >::FMethodPtr InMethodPtr, FName InFunctionName )
+	template <typename UserClass>
+	UE_REWRITE void __Internal_RemoveDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
 	{
-		check( InUserObject != nullptr && InMethodPtr != nullptr );
-
-		// NOTE: We're not actually storing the incoming method pointer or calling it.  We simply require it for type-safety reasons.
-
-		this->Remove( InUserObject, InFunctionName );
+		this->RemoveDynamicImpl(InUserObject, InFunctionName);
+	}
+	template <typename UserClass>
+	UE_REWRITE void __Internal_RemoveDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	{
+		this->RemoveDynamicImpl(ToRawPtr(InUserObject), InFunctionName);
+	}
+	template <typename UserClass>
+	UE_REWRITE void __Internal_RemoveDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	{
+		this->RemoveDynamicImpl(InUserObject, InFunctionName);
+	}
+	template <typename UserClass>
+	UE_REWRITE void __Internal_RemoveDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	{
+		this->RemoveDynamicImpl(ToRawPtr(InUserObject), InFunctionName);
 	}
 
 private:
