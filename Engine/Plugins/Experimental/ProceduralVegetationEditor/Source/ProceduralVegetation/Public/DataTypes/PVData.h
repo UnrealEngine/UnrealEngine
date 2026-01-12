@@ -66,16 +66,20 @@ struct FPVVisualizationSettings
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "VisualizationMode==EPVDebugValueVisualizationMode::Point || bShowAnchorPoints"))
 	bool bDrawPointAsMesh = true;
 
+	// If true, then the AttributeToFilter will be used as point scale and the CustomPivotPositionAttributeName will be used for the point position. If false then AttributeToFilter is used for position and pivot attribute is ignored. 
+	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "DebugType==EPVDebugType::Custom && VisualizationMode==EPVDebugValueVisualizationMode::Point"))
+	bool bUsePivotAsPosition = false;
+
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
 	FName AttributeToFilter;
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "DebugType==EPVDebugType::Custom"))
 	FName CustomGroupToFilter = TEXT("Custom");
 
-	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "DebugType==EPVDebugType::Custom && VisualizationMode != EPVDebugValueVisualizationMode::Curve"))
+	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "DebugType==EPVDebugType::Custom && VisualizationMode != EPVDebugValueVisualizationMode::Curve && (VisualizationMode != EPVDebugValueVisualizationMode::Point || bUsePivotAsPosition)"))
 	FName CustomPivotPositionAttributeName = TEXT("Position");
 
-	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "DebugType==EPVDebugType::Custom && VisualizationMode != EPVDebugValueVisualizationMode::Curve"))
+	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "DebugType==EPVDebugType::Custom && VisualizationMode != EPVDebugValueVisualizationMode::Curve && (VisualizationMode != EPVDebugValueVisualizationMode::Point || bUsePivotAsPosition)"))
 	FName CustomPivotScaleAttributeName = TEXT("Scale");
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
