@@ -35,7 +35,7 @@ namespace D3D12RHI
 #endif
 	};
 
-	bool GUseSubmissionThreadPresent = true;
+	bool GUseSubmissionThreadPresent = false;
 	static FAutoConsoleVariableRef CVarD3D12SubmissionTimeout(
 		TEXT("r.D3D12.PresentOnSubmissionThread"),
 		GUseSubmissionThreadPresent,
