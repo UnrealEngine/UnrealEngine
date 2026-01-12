@@ -51,6 +51,8 @@ struct FOnDemandInstallCacheConfig
 	FString RootDirectory;
 	uint64	DiskQuota		= 1ull << 30;
 	uint64	JournalMaxSize	= 2ull << 20;
+	uint64	MinBlockSize	= 32 << 19;
+	uint64	MaxBlockSize	= 32 << 20;
 	double	LastAccessGranularitySeconds = 60 * 60;
 	bool	bDropCache		= false;
 };

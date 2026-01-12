@@ -463,6 +463,42 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 		OutConfig.JournalMaxSize = JournalMaxSize;
 	}
 
+	const int64 MinBlockSize = [CommandLine]
+	{
+		if (FString ParamValue; FParse::Value(CommandLine, TEXT("-Iad.FileCache.MinBlockSize="), ParamValue))
+		{
+			return Config::ParseSizeParam(ParamValue);
+		}
+		else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), TEXT("FileCache.MinBlockSize"), ValueStr, GEngineIni))
+		{
+			return Config::ParseSizeParam(ValueStr);
+		}
+		return int64(-1);
+	}();
+
+	if (MinBlockSize > 0)
+	{
+		OutConfig.MinBlockSize = MinBlockSize;
+	}
+
+	const int64 MaxBlockSize = [CommandLine]
+	{
+		if (FString ParamValue; FParse::Value(CommandLine, TEXT("-Iad.FileCache.MaxBlockSize="), ParamValue))
+		{
+			return Config::ParseSizeParam(ParamValue);
+		}
+		else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), TEXT("FileCache.MaxBlockSize"), ValueStr, GEngineIni))
+		{
+			return Config::ParseSizeParam(ValueStr);
+		}
+		return int64(-1);
+	}();
+
+	if (MaxBlockSize > 0)
+	{
+		OutConfig.MaxBlockSize = MaxBlockSize;
+	}
+
 	const double LastAccessGranularitySeconds = [CommandLine]
 	{
 		if (double ParamValue; FParse::Value(CommandLine, TEXT("-Iad.FileCache.LastAccessGranularitySeconds="), ParamValue))
