@@ -152,6 +152,12 @@ void UDeviceProfile::ValidateTextureLODGroups()
 #define SETUPLODGROUP(GroupId) SetupLODGroup(GroupId);
 	FOREACH_ENUM_TEXTUREGROUP(SETUPLODGROUP)
 #undef SETUPLODGROUP
+
+	// Propagate value from parent if the property isn't set.
+	if (ParentProfile && (TextureGroupOptionalQualityLevel == -1))
+	{
+		TextureGroupOptionalQualityLevel = ParentProfile->TextureGroupOptionalQualityLevel;
+	}
 }
 
 #if WITH_EDITOR

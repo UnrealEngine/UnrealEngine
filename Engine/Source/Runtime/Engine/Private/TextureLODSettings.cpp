@@ -52,14 +52,6 @@ FAutoConsoleVariableRef CVarTextureGroupQualityLevel(
 	ECVF_Default
 );
 
-int32 TextureGroupOptionalQualityLevel = -1;
-FAutoConsoleVariableRef CVarTextureGroupOptionalQualityLevel(
-	TEXT("r.TextureGroup.OptionalQualityLevel"),
-	TextureGroupOptionalQualityLevel,
-	TEXT("If set, it will use MaxLODSize for the given quality instead of OptionalMaxLODSize during cook time. (default=-1)"),
-	ECVF_Default
-);
-
 void FTextureLODGroup::SetupGroup()
 {
 	// editor would never want to use smaller mips based on memory (could affect cooking, etc!)

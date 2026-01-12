@@ -73,19 +73,19 @@ struct FTextureLODGroup
 	UPROPERTY()
 	int32 MaxLODSize_Smallest = -1;
 
-	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used in combination with r.TextureGroup.QualityLevel, r.TextureGroup.MaxQualityLevel and r.TextureGroup.OptionalQualityLevel. Not used for virtual textures. */
+	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used in combination with r.TextureGroup.QualityLevel, r.TextureGroup.MaxQualityLevel and TextureGroupOptionalQualityLevel. Not used for virtual textures. */
 	UPROPERTY()
 	int32 MaxLODSize_Low = -1;
 
-	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used in combination with r.TextureGroup.QualityLevel, r.TextureGroup.MaxQualityLevel and r.TextureGroup.OptionalQualityLevel. Not used for virtual textures. */
+	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used in combination with r.TextureGroup.QualityLevel, r.TextureGroup.MaxQualityLevel and TextureGroupOptionalQualityLevel. Not used for virtual textures. */
 	UPROPERTY()
 	int32 MaxLODSize_Medium = -1;
 
-	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used in combination with r.TextureGroup.QualityLevel, r.TextureGroup.MaxQualityLevel and r.TextureGroup.OptionalQualityLevel. Not used for virtual textures. */
+	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used in combination with r.TextureGroup.QualityLevel, r.TextureGroup.MaxQualityLevel and TextureGroupOptionalQualityLevel. Not used for virtual textures. */
 	UPROPERTY()
 	int32 MaxLODSize_High = -1;
 
-	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used in combination with r.TextureGroup.QualityLevel, r.TextureGroup.MaxQualityLevel and r.TextureGroup.OptionalQualityLevel. Not used for virtual textures. */
+	/** Cap the number of mips such that the largest mip is this big. Has no effect for textures with no mip chain. Used in combination with r.TextureGroup.QualityLevel, r.TextureGroup.MaxQualityLevel and TextureGroupOptionalQualityLevel. Not used for virtual textures. */
 	UPROPERTY()
 	int32 MaxLODSize_Epic = -1;
 
@@ -252,6 +252,10 @@ protected:
 	ENGINE_API void SetupLODGroup(int32 GroupId);
 
 public:
+
+	/** If set to a valid value, use MaxLODSize for the given quality instead of OptionalMaxLODSize during cook time. */
+	UPROPERTY(EditAnywhere, config, Category="Texture LOD Settings")
+	int32 TextureGroupOptionalQualityLevel = -1;
 
 	/** Array of LOD settings with entries per group. */
 	UPROPERTY(EditAnywhere, config, Category="Texture LOD Settings")
