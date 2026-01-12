@@ -61,12 +61,6 @@ public:
      */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category="Static Cameras")
 	float CooldownTime;
-
-	/*
-	 * For Static Camera Perf Tests, Separate will output one CSV per map tested, and Granular will output one CSV per camera. 
-	 */
-	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category="Static Cameras")
-	EAutomatedPerfTestCSVOutputMode CSVOutputMode;
 };
 
 /**

@@ -17,7 +17,6 @@
 
 UAutomatedReplayPerfTestProjectSettings::UAutomatedReplayPerfTestProjectSettings(const FObjectInitializer& Initializer)
 	: Super(Initializer)
-	, CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Separate)
 {
 }
 
@@ -119,6 +118,12 @@ void UAutomatedReplayPerfTest::TeardownTest(bool bExitAfterTeardown)
 
 	bIsTearingDown = true;
 	MarkProfilingEnd();
+
+	if (RequestsCSVProfiler())
+	{
+		TryStopCSVProfiler();
+	}
+
 	TeardownProfiling();
 	Super::TeardownTest(bExitAfterTeardown);
 }
@@ -134,7 +139,6 @@ void UAutomatedReplayPerfTest::OnInit()
 	const FString DefaultReplayExtension = TEXT(".replay");
 
 	const UAutomatedReplayPerfTestProjectSettings* Settings = GetDefault<UAutomatedReplayPerfTestProjectSettings>();
-	SetCSVOutputMode(Settings->CSVOutputMode);
 
 	const auto GetDefaultReplayFromSettings = [&]()
 	{
@@ -204,6 +208,11 @@ void UAutomatedReplayPerfTest::OnReplayStarted(UWorld* World)
 	// be deferred.
 	SetupProfiling();
 	MarkProfilingStart();
+
+	if (RequestsCSVProfiler())
+	{
+		TryStartCSVProfiler();
+	}
 }
 
 void UAutomatedReplayPerfTest::OnReplayComplete(UWorld* World)

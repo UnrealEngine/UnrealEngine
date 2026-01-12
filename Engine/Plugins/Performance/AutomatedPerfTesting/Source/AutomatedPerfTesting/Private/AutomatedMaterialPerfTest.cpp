@@ -25,7 +25,6 @@ UAutomatedMaterialPerfTestProjectSettings::UAutomatedMaterialPerfTestProjectSett
 	, CameraProjectionMode(ECameraProjectionMode::Type::Orthographic)
 	, PlateDistanceFromCamera(512.0)
 	, MaterialPlate(FSoftObjectPath("/AutomatedPerfTesting/Tests/Materials/SM_AutomatedMaterialPerfTestDefaultPlate.SM_AutomatedMaterialPerfTestDefaultPlate"))
-	, CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Granular)
 {
 }
 
@@ -112,10 +111,7 @@ bool UAutomatedMaterialPerfTest::TryStartCSVProfiler(FString CSVFileName, const 
 #if CSV_PROFILER
 	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
 	{
-		if (GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-		{
-			CsvProfiler->SetMetadata(TEXT("Material"), *GetCurrentMaterialRegionName());
-		}
+		CsvProfiler->SetMetadata(TEXT("Material"), *GetCurrentMaterialRegionName());
 		return Super::TryStartCSVProfiler(CSVFileName, DestinationFolder, Frames);
 	}
 #endif
@@ -209,11 +205,7 @@ void UAutomatedMaterialPerfTest::MarkMaterialStart()
 #if CSV_PROFILER
 		if(RequestsCSVProfiler())
 		{
-			if(GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-			{
-				TryStartCSVProfiler(GetCurrentMaterialRegionFullName());
-			}
-			CSV_EVENT(AutomatedPerfTest, TEXT("START_%s"), *GetCurrentMaterialRegionName())
+			TryStartCSVProfiler(GetCurrentMaterialRegionFullName());
 		}
 #endif
 	}
@@ -231,11 +223,7 @@ void UAutomatedMaterialPerfTest::MarkMaterialEnd()
 #if CSV_PROFILER
 		if(RequestsCSVProfiler())
 		{
-			CSV_EVENT(AutomatedPerfTest, TEXT("END_%s"), *GetCurrentMaterialRegionName())
-			if(GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-			{
-				TryStopCSVProfiler();
-			}
+			TryStopCSVProfiler();
 		}
 #endif
 	}
@@ -249,8 +237,6 @@ void UAutomatedMaterialPerfTest::OnInit()
 
 	Settings = GetDefault<UAutomatedMaterialPerfTestProjectSettings>();
 
-	SetCSVOutputMode(Settings->CSVOutputMode);
-	
 	// early out if there aren't actually any materials
 	if(Settings->MaterialsToTest.Num() < 0)
 	{

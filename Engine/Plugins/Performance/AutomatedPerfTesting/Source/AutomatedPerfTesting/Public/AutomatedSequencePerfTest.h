@@ -72,12 +72,6 @@ public:
 	/* How long to delay between setting up the sequence for the map before the sequence actually starts */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category="Sequence Perf Test")
 	float SequenceStartDelay=5.0;
-
-	/*
-	 * For Sequence Perf Tests, Separate will output one CSV per map tested, and Granular will output one CSV per camera-cut. 
-	 */
-	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category="Sequence Perf Test")
-	EAutomatedPerfTestCSVOutputMode CSVOutputMode;
 };
 
 /**

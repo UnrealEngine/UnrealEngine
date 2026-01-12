@@ -21,7 +21,6 @@
 
 UAutomatedSequencePerfTestProjectSettings::UAutomatedSequencePerfTestProjectSettings(const FObjectInitializer& Initializer)
 	: Super(Initializer)
-	, CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Separate)
 {
 }
 
@@ -162,6 +161,11 @@ void UAutomatedSequencePerfTest::RunTest()
 		UE_LOG(LogAutomatedPerfTest, Log, TEXT("RunTest::Valid Sequence Player, proceeding"));
 		MarkProfilingStart(); // Mark profiler start region on sequence start. 
 
+		if (RequestsCSVProfiler())
+		{
+			Super::TryStartCSVProfiler();
+		}
+
 		// trigger a camera cut manually in order to start the region for the first camera cut
         SequencePlayer->Play();
 		OnCameraCut(SequencePlayer->GetActiveCameraComponent());
@@ -193,6 +197,12 @@ void UAutomatedSequencePerfTest::TeardownTest(bool bExitAfterTeardown)
 	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedSequencePerfTest::TeardownTest"));
 	
 	MarkProfilingEnd();
+
+	if (RequestsCSVProfiler())
+	{
+		TryStopCSVProfiler();
+	}
+
 	TeardownProfiling();
 	Super::TeardownTest(bExitAfterTeardown);
 
@@ -211,14 +221,7 @@ bool UAutomatedSequencePerfTest::TryStartCSVProfiler(FString CSVFileName, const 
 #if CSV_PROFILER
 	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
 	{
-		if (GetCSVOutputMode() != EAutomatedPerfTestCSVOutputMode::Single)
-		{
-			CsvProfiler->SetMetadata(TEXT("MapSequenceComboName"), *CurrentMapSequenceCombo->ComboName.ToString());
-		}
-		if (GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-		{
-			CsvProfiler->SetMetadata(TEXT("CameraCut"), *GetCameraCutID());
-		}
+		CsvProfiler->SetMetadata(TEXT("MapSequenceComboName"), *CurrentMapSequenceCombo->ComboName.ToString());
 		return Super::TryStartCSVProfiler(CSVFileName, DestinationFolder, Frames);
 	}
 #endif
@@ -239,10 +242,6 @@ void UAutomatedSequencePerfTest::OnCameraCut(UCameraComponent* CameraComponent)
 		if(RequestsCSVProfiler())
 		{
 			CSV_EVENT(AutomatedPerfTest, TEXT("END_%s"), *GetCameraCutID())
-			if(GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-			{
-				TryStopCSVProfiler();
-			}
 		}
 #endif
 	}
@@ -261,12 +260,7 @@ void UAutomatedSequencePerfTest::OnCameraCut(UCameraComponent* CameraComponent)
 #if CSV_PROFILER
 		if(RequestsCSVProfiler())
 		{
-			if(GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-			{
-				TryStartCSVProfiler(GetCameraCutFullName());
-			}
 			CSV_EVENT(AutomatedPerfTest, TEXT("START_%s"), *GetCameraCutID())
-			
 		}
 #endif
 	}
@@ -316,8 +310,6 @@ void UAutomatedSequencePerfTest::OnInit()
 	
 	Settings = GetDefault<UAutomatedSequencePerfTestProjectSettings>();
 
-	SetCSVOutputMode(Settings->CSVOutputMode);
-	
 	// if an explicit map/sequence name was set from commandline, use this to override the test
 	if (FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.SequencePerfTest.MapSequenceName="), SequenceTestName))
 	{

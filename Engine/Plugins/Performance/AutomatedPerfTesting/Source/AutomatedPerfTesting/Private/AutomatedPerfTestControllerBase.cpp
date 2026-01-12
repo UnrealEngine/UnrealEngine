@@ -76,7 +76,6 @@ UAutomatedPerfTestControllerBase::UAutomatedPerfTestControllerBase(const FObject
 	, bRequestsLockedDynRes(false)
 	, InsightsRegionID(0)
 	, ArtifactOutputPath()
-    , CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Single)
 {
 	// cache this off once, so that it's consistent throughout a session
 	TestDatetime = FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S"));
@@ -307,8 +306,6 @@ void UAutomatedPerfTestControllerBase::SetupTest()
 	SetupGameModeInstance();
 
 	// Subclasses should implement their own transitions from SetupTest to RunTest depending on their needs
-
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("CSV Output Mode: %s"), *UEnum::GetValueAsString(CSVOutputMode))
 	UE_LOG(LogGauntlet, Log, TEXT("Setup Test: %s"), *GetTestID());
 }
 
@@ -441,12 +438,6 @@ APlayerController* UAutomatedPerfTestControllerBase::GetPlayerController()
 
 void UAutomatedPerfTestControllerBase::SetupProfiling()
 {
-
-	if (RequestsCSVProfiler() && CSVOutputMode == EAutomatedPerfTestCSVOutputMode::Single)
-	{
-		TryStartCSVProfiler();
-	}
-
 	if (RequestsFPSChart())
 	{
 		TryStartFPSChart();
@@ -480,28 +471,10 @@ void UAutomatedPerfTestControllerBase::MarkProfilingStart()
 	{
 		InsightsRegionID = TRACE_BEGIN_REGION_WITH_ID(*GetOverallRegionName(), TEXT("AutomatedPerfTest"));
 	}
-
-	if (RequestsCSVProfiler())
-	{
-		if (CSVOutputMode == EAutomatedPerfTestCSVOutputMode::Separate)
-		{
-			TryStartCSVProfiler();
-		}
-		CSV_EVENT(AutomatedPerfTest, TEXT("START"), *GetOverallRegionName())
-	}
 }
 
 void UAutomatedPerfTestControllerBase::TeardownProfiling()
 {
-	if (RequestsCSVProfiler())
-	{
-		CSV_EVENT(AutomatedPerfTest, TEXT("END"), *GetOverallRegionName())
-		if (CSVOutputMode == EAutomatedPerfTestCSVOutputMode::Single)
-		{
-			TryStopCSVProfiler();
-		}
-	}
-
 	if (RequestsFPSChart())
 	{
 		TryStopFPSChart();
@@ -525,15 +498,6 @@ void UAutomatedPerfTestControllerBase::MarkProfilingEnd()
 			TRACE_END_REGION_WITH_ID(InsightsRegionID);
 		}
 	}
-
-	if (RequestsCSVProfiler())
-	{
-		CSV_EVENT(AutomatedPerfTest, TEXT("END"), *GetOverallRegionName())
-		if (CSVOutputMode == EAutomatedPerfTestCSVOutputMode::Separate)
-		{
-			TryStopCSVProfiler();
-		}
-	}
 }
 
 FString UAutomatedPerfTestControllerBase::GetInsightsFilename()
@@ -544,11 +508,6 @@ FString UAutomatedPerfTestControllerBase::GetInsightsFilename()
 FString UAutomatedPerfTestControllerBase::GetCSVFilename()
 {
 	return GetTestID();
-}
-
-void UAutomatedPerfTestControllerBase::SetCSVOutputMode(EAutomatedPerfTestCSVOutputMode NewOutputMode)
-{
-	CSVOutputMode = NewOutputMode;	
 }
 
 void UAutomatedPerfTestControllerBase::OnInit()
@@ -672,11 +631,6 @@ void UAutomatedPerfTestControllerBase::UnbindAllDelegates()
 			VideoRecordingSystem->GetOnVideoRecordingFinalizedDelegate().RemoveAll(this);
 		}
 	}
-}
-
-EAutomatedPerfTestCSVOutputMode UAutomatedPerfTestControllerBase::GetCSVOutputMode() const
-{
-	return CSVOutputMode;
 }
 
 void UAutomatedPerfTestControllerBase::ConsoleCommand(const TCHAR* Cmd)

@@ -16,7 +16,6 @@ UAutomatedStaticCameraPerfTestProjectSettings::UAutomatedStaticCameraPerfTestPro
 	, WarmUpTime(5.0)
 	, SoakTime(5.0)
 	, CooldownTime(1.0)
-	, CSVOutputMode(EAutomatedPerfTestCSVOutputMode::Granular)
 {
 
 }
@@ -117,14 +116,8 @@ bool UAutomatedStaticCameraPerfTestBase::TryStartCSVProfiler(FString CSVFileName
 #if CSV_PROFILER
 	if(FCsvProfiler* const CsvProfiler = FCsvProfiler::Get())
 	{
-		if (GetCSVOutputMode() != EAutomatedPerfTestCSVOutputMode::Single)
-		{
-			CsvProfiler->SetMetadata(TEXT("MapName"), *CurrentMapName);
-		}
-		if (GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-		{
-			CsvProfiler->SetMetadata(TEXT("CameraName"), *GetCurrentCameraRegionName());
-		}
+		CsvProfiler->SetMetadata(TEXT("MapName"), *CurrentMapName);
+		CsvProfiler->SetMetadata(TEXT("CameraName"), *GetCurrentCameraRegionName());
 		return Super::TryStartCSVProfiler(CSVFileName, DestinationFolder, Frames);
 	}
 #endif
@@ -247,11 +240,7 @@ void UAutomatedStaticCameraPerfTestBase::MarkCameraStart()
 #if CSV_PROFILER
 		if(RequestsCSVProfiler())
 		{
-			if(GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-			{
-				TryStartCSVProfiler(GetCurrentCameraRegionFullName());
-			}
-			CSV_EVENT(AutomatedPerfTest, TEXT("START_%s"), *GetCurrentCameraRegionName())
+			TryStartCSVProfiler(GetCurrentCameraRegionFullName());
 		}
 #endif
 	}
@@ -269,11 +258,7 @@ void UAutomatedStaticCameraPerfTestBase::MarkCameraEnd()
 #if CSV_PROFILER
 		if(RequestsCSVProfiler())
 		{
-			CSV_EVENT(AutomatedPerfTest, TEXT("END_%s"), *GetCurrentCameraRegionName())
-			if(GetCSVOutputMode() == EAutomatedPerfTestCSVOutputMode::Granular)
-			{
-				TryStopCSVProfiler();
-			}
+			TryStopCSVProfiler();
 		}
 #endif
 	}
@@ -287,8 +272,6 @@ void UAutomatedStaticCameraPerfTestBase::OnInit()
 
 	Settings = GetDefault<UAutomatedStaticCameraPerfTestProjectSettings>();
 
-	SetCSVOutputMode(Settings->CSVOutputMode);
-	
 	// if an explicit map/sequence name was set from commandline, use this to override the test
 	if (FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.StaticCameraPerfTest.MapName="), CurrentMapName))
 	{

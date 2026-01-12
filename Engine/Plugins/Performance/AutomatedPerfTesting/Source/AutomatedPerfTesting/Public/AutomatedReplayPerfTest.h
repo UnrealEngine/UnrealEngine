@@ -33,9 +33,6 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Replay Perf Test", meta = (FilePathFilter = "replay", RelativeToGameDir))
 	TArray<FFilePath>				ReplaysToTest;
 
-	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category = "Replay Perf Test")
-	EAutomatedPerfTestCSVOutputMode CSVOutputMode;
-
 	/* Get replay path from given replay name */
 	UFUNCTION(BlueprintCallable, Category = "Replay Perf Test")
 	UE_API bool GetReplayPathFromName(FName TestName, FString& FoundReplay) const;

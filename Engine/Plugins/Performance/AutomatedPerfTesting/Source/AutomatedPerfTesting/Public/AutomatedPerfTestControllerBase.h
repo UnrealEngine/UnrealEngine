@@ -14,15 +14,6 @@
 #define UE_API AUTOMATEDPERFTESTING_API
 #endif
 
-UENUM()
-enum class EAutomatedPerfTestCSVOutputMode : uint8
-{
-	Single UMETA(DisplayName = "Single CSV", ToolTip = "Output a single CSV with all of the results for the entire session, from SetupTest to ExitTest."),
-	Separate UMETA(DisplayName = "Separate CSVs", ToolTip = "Output CSVs from RunTest to TeardownTest. May result into multiple output CSVs that require special processing."),
-	Granular UMETA(DisplayName = "Granular CSVs", ToolTip = "Output granular CSVs during the test run, resulting in multiple CSVs between RunTest and TeardownTest.")
-};
-
-
 class AGameModeBase;
 
 namespace AutomatedPerfTest
@@ -135,10 +126,6 @@ public:
 
 	UE_API void TakeScreenshot(FString ScreenshotName);
 
-	// you'll need to set this via your subclass if you want to customize the behavior otherwise it will default to a single CSV per session
-	UE_API void SetCSVOutputMode(EAutomatedPerfTestCSVOutputMode NewOutputMode);
-	UE_API EAutomatedPerfTestCSVOutputMode GetCSVOutputMode() const;
-
 	UE_API void ConsoleCommand(const TCHAR* Cmd);
 
 protected:
@@ -190,8 +177,6 @@ private:
 	AGameModeBase* GameMode;
 
 	FDelegateHandle CsvProfilerDelegateHandle;
-
-	EAutomatedPerfTestCSVOutputMode CSVOutputMode;
 };
 
 #undef UE_API

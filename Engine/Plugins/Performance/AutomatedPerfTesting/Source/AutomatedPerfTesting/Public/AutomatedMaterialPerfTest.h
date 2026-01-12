@@ -90,12 +90,6 @@ public:
      */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category="Material Perf Test | Plate")
 	FSoftObjectPath MaterialPlate;
-	
-	/*
-	 * For Material Perf Tests, Granular will output one CSV per-material. 
-	 */
-	UPROPERTY(Config, EditAnywhere, BlueprintReadWrite, Category="Material Perf Test | CSV")
-	EAutomatedPerfTestCSVOutputMode CSVOutputMode;
 };
 
 /**
