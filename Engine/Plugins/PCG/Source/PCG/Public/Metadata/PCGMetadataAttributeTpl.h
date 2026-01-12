@@ -239,7 +239,7 @@ protected:
 		// In that case, we will copy all the data from this attribute and all its ancestors.
 
 		// We can't keep the parent if we don't have the same root.
-		check(!bKeepParent || PCGMetadataHelpers::HasSameRoot(Metadata, InMetadata));
+		checkSlow(!bKeepParent || PCGMetadataHelpers::HasSameRoot(Metadata, InMetadata));
 
 		// Validate that the new name is valid
 		if (!IsValidName(NewName))
