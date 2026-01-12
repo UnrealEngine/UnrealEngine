@@ -16,6 +16,7 @@
 
 #include "MetaHumanCharacterPipeline.generated.h"
 
+#define UE_API METAHUMANCHARACTERPALETTE_API
 
 class AActor;
 struct FMetaHumanPinnedSlotSelection;
@@ -57,7 +58,7 @@ struct FMetaHumanGeneratedAssetMetadata
 	FMetaHumanGeneratedAssetMetadata& operator=(const FMetaHumanGeneratedAssetMetadata&) = default;
 	FMetaHumanGeneratedAssetMetadata& operator=(FMetaHumanGeneratedAssetMetadata&&) = default;
 
-	METAHUMANCHARACTERPALETTE_API FMetaHumanGeneratedAssetMetadata(TObjectPtr<UObject> InObject, const FString& InPreferredSubfolderPath, const FString& InPreferredName, bool bInSubfolderIsAbsolute = false);
+	UE_API FMetaHumanGeneratedAssetMetadata(TObjectPtr<UObject> InObject, const FString& InPreferredSubfolderPath, const FString& InPreferredName, bool bInSubfolderIsAbsolute = false);
 
 	UPROPERTY()
 	TObjectPtr<UObject> Object;
@@ -185,7 +186,7 @@ public:
 	 * this gracefully, e.g. by clamping to the allowed range. They may log warnings or errors 
 	 * about this, but should not assert or crash if at all possible.
 	 */
-	METAHUMANCHARACTERPALETTE_API virtual void SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const;
+	UE_API virtual void SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const;
 
 	/**
 	 * Returns the specification implemented by this pipeline.
@@ -198,12 +199,14 @@ public:
 	/**
 	 * Takes a sorted list of selections and returns a view of any selections that relate to the filtered item or its sub-items.
 	 */
-	METAHUMANCHARACTERPALETTE_API static TArrayView<const FMetaHumanPinnedSlotSelection> FilterPinnedSlotSelectionsToItem(
+	UE_API static TArrayView<const FMetaHumanPinnedSlotSelection> FilterPinnedSlotSelectionsToItem(
 		TArrayView<const FMetaHumanPinnedSlotSelection> SortedSlotSelections, 
 		const FMetaHumanPaletteItemPath& FilteredItem);
 
 	/** Takes a sorted list of item paths and returns a view of any that include the filtered item. */
-	METAHUMANCHARACTERPALETTE_API static TArrayView<const FMetaHumanPaletteItemPath> FilterItemPaths(
+	UE_API static TArrayView<const FMetaHumanPaletteItemPath> FilterItemPaths(
 		TArrayView<const FMetaHumanPaletteItemPath> SortedItemPaths, 
 		const FMetaHumanPaletteItemPath& FilteredItem);
 };
+
+#undef UE_API

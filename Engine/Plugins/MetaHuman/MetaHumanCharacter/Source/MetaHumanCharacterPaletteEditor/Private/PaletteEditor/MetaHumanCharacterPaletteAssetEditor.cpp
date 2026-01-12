@@ -7,13 +7,13 @@
 
 void UMetaHumanCharacterPaletteAssetEditor::GetObjectsToEdit(TArray<UObject*>& OutObjectsToEdit)
 {
-	if (bIsPaletteEditable)
+	if (bIsCollectionEditable)
 	{
 		OutObjectsToEdit.Add(Collection);
 	}
 	else
 	{
-		OutObjectsToEdit.Add(CharacterInstance);
+		OutObjectsToEdit.Add(Instance);
 	}
 }
 
@@ -27,20 +27,20 @@ void UMetaHumanCharacterPaletteAssetEditor::SetObjectToEdit(UMetaHumanCollection
 	check(InObject);
 
 	Collection = InObject;
-	CharacterInstance = Collection->GetMutableDefaultInstance();
+	Instance = Collection->GetMutableDefaultInstance();
 
-	bIsPaletteEditable = true;
+	bIsCollectionEditable = true;
 }
 
 void UMetaHumanCharacterPaletteAssetEditor::SetObjectToEdit(UMetaHumanCharacterInstance* InObject)
 {
 	check(InObject);
 
-	CharacterInstance = InObject;
-	Collection = CharacterInstance->GetMetaHumanCollection();
+	Instance = InObject;
+	Collection = Instance->GetMetaHumanCollection();
 	// It's possible for an Instance to be created with a null Collection, but callers should not
 	// try to open this asset editor on an Instance that's in that state.
 	check(Collection);
 
-	bIsPaletteEditable = false;
+	bIsCollectionEditable = false;
 }

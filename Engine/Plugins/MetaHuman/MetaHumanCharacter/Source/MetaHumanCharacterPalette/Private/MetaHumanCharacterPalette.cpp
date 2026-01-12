@@ -112,7 +112,7 @@ bool UMetaHumanCharacterPalette::TryAddItemFromPrincipalAsset(FName SlotName, co
 
 bool UMetaHumanCharacterPalette::TryAddItemFromWardrobeItem(FName SlotName, UMetaHumanWardrobeItem* WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey)
 {
-	if (!IsValid(WardrobeItem))
+	if (!WardrobeItem)
 	{
 		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "TryAddItemFromWardrobeItem called with invalid wardrobe item for slot '{SlotName}'", SlotName.ToString());
 		return false;

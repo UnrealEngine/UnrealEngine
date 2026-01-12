@@ -1667,8 +1667,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 				// source to be empty, effectively making textures black on reload.
 				
 				// Textures generated for the assembly should contain the source data
-				ensureAlwaysMsgf(Pair.Value->Source.IsValid(), TEXT("Texture generated for assembly without source data."));
-				if (!Pair.Value->Source.IsValid())
+				if (!ensureMsgf(Pair.Value->Source.IsValid(), TEXT("Texture generated for assembly without source data.")))
 				{
 					const TFuture<FSharedBuffer>& TextureDataFuture = InCharacter->GetSynthesizedFaceTextureDataAsync(Pair.Key);
 					TextureDataFuture.Wait();

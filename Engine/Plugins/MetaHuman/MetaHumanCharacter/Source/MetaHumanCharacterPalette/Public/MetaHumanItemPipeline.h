@@ -21,6 +21,13 @@ public:
 #if WITH_EDITOR
 	virtual const UMetaHumanItemEditorPipeline* GetEditorPipeline() const
 		PURE_VIRTUAL(UMetaHumanItemPipeline::GetEditorPipeline,return nullptr;);
+
+	/**
+	 * Mutable accessor for the editor pipeline. 
+	 * 
+	 * The default implementation calls GetEditorPipeline and removes const from the result. 
+	 */
+	UE_API virtual UMetaHumanItemEditorPipeline* GetMutableEditorPipeline();
 #endif
 
 	/**

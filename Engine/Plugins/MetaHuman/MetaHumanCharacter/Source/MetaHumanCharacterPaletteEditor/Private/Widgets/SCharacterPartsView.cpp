@@ -10,10 +10,18 @@
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanWardrobeItem.h"
 
+#include "Algo/RemoveIf.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetThumbnail.h"
 #include "DragAndDrop/AssetDragDropOp.h"
+#include "Framework/Commands/GenericCommands.h"
+#include "Framework/Commands/UICommandList.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Logging/StructuredLog.h"
+#include "Styling/StyleColors.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterPaletteEditor"
 
@@ -39,42 +47,57 @@ SCharacterPartsView::SCharacterPartsView()
 
 void SCharacterPartsView::Construct(const FArguments& Args)
 {
-	check(Args._CharacterPalette);
-	CharacterPalette = TStrongObjectPtr(Args._CharacterPalette);
-	bIsPaletteEditable = Args._IsPaletteEditable;
-	PipelineSlotName = Args._PipelineSlotName;
+	check(Args._MetaHumanInstance);
+	MetaHumanInstance = TStrongObjectPtr(Args._MetaHumanInstance);
+	bIsCollectionEditable = Args._IsCollectionEditable;
+	VirtualSlotName = Args._VirtualSlotName;
+	ActiveBuildQuality = Args._ActiveBuildQuality;
 	OnSelectionChangedDelegate = Args._OnSelectionChanged;
 	OnMouseButtonDoubleClickDelegate = Args._OnMouseButtonDoubleClick;
-	OnPaletteModifiedDelegate = Args._OnPaletteModified;
+	OnCollectionModifiedDelegate = Args._OnCollectionModified;
+
+	ContextMenuCommandList = MakeShareable(new FUICommandList);
+
+	ContextMenuCommandList->MapAction(
+		FGenericCommands::Get().Delete,
+		FExecuteAction::CreateSP(this, &SCharacterPartsView::OnDeleteAction));
 
 	PopulateListItems();
-		
+
 	this->ChildSlot
 	[
-		SAssignNew(TileView, STileView<TSharedPtr<FPartsViewTileData>>)
-		.ListItemsSource(ListItems)
-		.ItemWidth(TileViewItemSize)
-		.ItemHeight(TileViewItemSize)
-		.OnGenerateTile(this, &SCharacterPartsView::OnGenerateTile)
-		.OnSelectionChanged(this, &SCharacterPartsView::OnTileViewSelectionChanged)
-		.OnMouseButtonDoubleClick(this, &SCharacterPartsView::OnTileViewDoubleClick)
+		SNew(SBorder)
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		[
+			SAssignNew(TileView, STileView<TSharedPtr<FPartsViewTileData>>)
+			.ListItemsSource(ListItems)
+			.ItemWidth(TileViewItemSize)
+			.ItemHeight(TileViewItemSize)
+			.OnGenerateTile(this, &SCharacterPartsView::OnGenerateTile)
+			.OnSelectionChanged(this, &SCharacterPartsView::OnTileViewSelectionChanged)
+			.OnMouseButtonDoubleClick(this, &SCharacterPartsView::OnTileViewDoubleClick)
+			.OnContextMenuOpening(this, &SCharacterPartsView::OnTileViewContextMenuOpening)
+		]
 	];
 }
 
 void SCharacterPartsView::PopulateListItems()
 {
-	ListItems->Reset(CharacterPalette->GetItems().Num() + 1);
+	const UMetaHumanCollection* Collection = MetaHumanInstance->GetMetaHumanCollection();
+	
+	ListItems->Reset(Collection->GetItems().Num() + 1);
 
-	if (PipelineSlotName != NAME_None)
+	if (VirtualSlotName != NAME_None)
 	{
 		// This null item will be the "None" option if the user doesn't want to select something for this slot
 		ListItems->Add(MakeShared<FPartsViewTileData>(nullptr));
 	}
 
-	for (const FMetaHumanCharacterPaletteItem& Item : CharacterPalette->GetItems())
+	for (const FMetaHumanCharacterPaletteItem& Item : Collection->GetItems())
 	{
-		if (PipelineSlotName == NAME_None
-			|| Item.SlotName == PipelineSlotName)
+		if (VirtualSlotName == NAME_None
+			|| Item.SlotName == VirtualSlotName)
 		{
 			ListItems->Add(MakeShared<FPartsViewTileData>(MakeShared<FMetaHumanCharacterPaletteItem>(Item)));
 		}
@@ -83,21 +106,26 @@ void SCharacterPartsView::PopulateListItems()
 
 TSharedRef<ITableRow> SCharacterPartsView::OnGenerateTile(TSharedPtr<FPartsViewTileData> InItem, const TSharedRef<STableViewBase>& OwnerTable) const
 {
-	const float PaddingSize = 2.0f;
+	const float PaddingSize = 10.0f;
 
-	auto CreateTableRowFromText = [&OwnerTable, PaddingSize](const FText& Text)
+	auto CreateTableRowFromText = [&OwnerTable, PaddingSize, this](TSharedPtr<const FMetaHumanCharacterPaletteItem> Item, const FText& Text)
 	{
 		return SNew(STableRow<TSharedPtr<FString>>, OwnerTable)
+			.Padding(PaddingSize)
 			.Content()
 			[
-				SNew(SBox)
-				.WidthOverride(TileViewItemSize + PaddingSize)
-				.HeightOverride(TileViewItemSize + PaddingSize)
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
+				SNew(SBorder)
+				.ColorAndOpacity(TAttribute<FLinearColor>::CreateSP(this, &SCharacterPartsView::GetColorForTile, Item))
 				[
-					SNew(STextBlock)
-					.Text(Text)
+					SNew(SBox)
+					.WidthOverride(TileViewItemSize)
+					.HeightOverride(TileViewItemSize)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(Text)
+					]
 				]
 			];
 	};
@@ -111,7 +139,7 @@ TSharedRef<ITableRow> SCharacterPartsView::OnGenerateTile(TSharedPtr<FPartsViewT
 	if (!InItem->Item.IsValid())
 	{
 		// This is the "None" option
-		return CreateTableRowFromText(LOCTEXT("NoneOptionName", "None"));
+		return CreateTableRowFromText(nullptr, LOCTEXT("NoneOptionName", "None"));
 	}
 
 	if (!InItem->Thumbnail.IsValid())
@@ -133,18 +161,69 @@ TSharedRef<ITableRow> SCharacterPartsView::OnGenerateTile(TSharedPtr<FPartsViewT
 
 	if (!InItem->Thumbnail.IsValid())
 	{
-		return CreateTableRowFromText(InItem->Item->GetOrGenerateDisplayName());
+		return CreateTableRowFromText(InItem->Item, InItem->Item->GetOrGenerateDisplayName());
 	}
 
 	return SNew(STableRow<TSharedPtr<FString>>, OwnerTable)
+		.Padding(PaddingSize)
 		.Content()
 		[
-			SNew(SBox)
-			.Padding(PaddingSize)
+			SNew(SBorder)
+			.ColorAndOpacity(TAttribute<FLinearColor>::CreateSP(this, &SCharacterPartsView::GetColorForTile, InItem->Item))
 			[
 				InItem->Thumbnail->MakeThumbnailWidget()
 			]
 		];
+}
+
+FLinearColor SCharacterPartsView::GetColorForTile(TSharedPtr<const FMetaHumanCharacterPaletteItem> Item) const
+{
+	// Unselectable items are faded out
+	return IsItemSelectable(Item) ? FLinearColor::White : FLinearColor(0.2f, 0.2f, 0.2f, 1.0f);
+}
+
+bool SCharacterPartsView::IsItemSelectable(TSharedPtr<const FMetaHumanCharacterPaletteItem> Item) const
+{
+	const UMetaHumanCollection* Collection = MetaHumanInstance->GetMetaHumanCollection();
+
+	const TOptional<FName> RealSlotNameMaybe = Collection->GetPipeline()->GetSpecification()->ResolveRealSlotName(VirtualSlotName);
+	if (!RealSlotNameMaybe.IsSet())
+	{
+		return false;
+	}
+
+	const FName RealSlotName = RealSlotNameMaybe.GetValue();
+
+	const TArray<FMetaHumanPipelineSlotSelectionData> RealSlotSelectionData = Collection->PropagateVirtualSlotSelections(MetaHumanInstance->GetSlotSelectionData());
+
+	TArray<FMetaHumanPipelineSlotSelection> RealSlotSelections;
+	{
+		RealSlotSelections.Reserve(RealSlotSelectionData.Num());
+		Algo::Transform(RealSlotSelectionData, RealSlotSelections, [](const FMetaHumanPipelineSlotSelectionData& Data) { return Data.Selection; });
+	}
+
+	// If this is a single-select slot, remove any existing selections for it
+	if (!Collection->GetPipeline()->GetSpecification()->Slots[RealSlotName].bAllowsMultipleSelection)
+	{
+		const int32 NumToKeep = Algo::RemoveIf(RealSlotSelections, 
+			[RealSlotName](const FMetaHumanPipelineSlotSelection& Selection) 
+			{
+				// Ignore sub-item selections for now, as this widget doesn't yet support them
+				return Selection.SlotName == RealSlotName && Selection.ParentItemPath.IsEmpty();
+			});
+		RealSlotSelections.SetNum(NumToKeep);
+	}
+
+	// Add the proposed selection
+	RealSlotSelections.Add(FMetaHumanPipelineSlotSelection(RealSlotName, Item.IsValid() ? Item->GetItemKey() : FMetaHumanPaletteItemKey()));
+
+	// TODO: If the build is not valid for the active build quality, allow any selection instead of calling AreSlotSelectionsAllowed.
+	FText DisallowedReason;
+	return Collection->GetPipeline()->AreSlotSelectionsAllowed(
+		Collection,
+		ActiveBuildQuality.Get(),
+		RealSlotSelections,
+		DisallowedReason);
 }
 
 void SCharacterPartsView::OnTileViewSelectionChanged(TSharedPtr<FPartsViewTileData> SelectedTile, ESelectInfo::Type SelectInfo)
@@ -168,42 +247,102 @@ void SCharacterPartsView::OnTileViewDoubleClick(TSharedPtr<FPartsViewTileData> S
 		SelectedItem = SelectedTile->Item;
 	}
 
-	OnMouseButtonDoubleClickDelegate.ExecuteIfBound(SelectedItem);
+	if (IsItemSelectable(SelectedItem))
+	{
+		OnMouseButtonDoubleClickDelegate.ExecuteIfBound(SelectedItem);
+	}
 }
 
-void SCharacterPartsView::WriteItemToCharacterPalette(const FMetaHumanPaletteItemKey& OriginalItemKey, const TSharedRef<FMetaHumanCharacterPaletteItem>& ModifiedItem)
+TSharedPtr<SWidget> SCharacterPartsView::OnTileViewContextMenuOpening()
 {
-	if (!bIsPaletteEditable)
+	if (!bIsCollectionEditable)
 	{
-		return;
+		return nullptr;
 	}
 
-	const int32 ItemIndex = ListItems->IndexOfByPredicate(
-		[&ModifiedItem](const TSharedPtr<FPartsViewTileData>& Element)
+	const TArray<TSharedPtr<FPartsViewTileData>> SelectedTiles = TileView->GetSelectedItems();
+
+	bool bAreAnyValidItemsSelected = false;
+	for (const TSharedPtr<FPartsViewTileData>& SelectedTile : SelectedTiles)
+	{
+		if (SelectedTile.IsValid()
+			&& SelectedTile->Item.IsValid())
 		{
-			// Note that this compares pointers rather than values
-			return Element->Item == ModifiedItem;
-		});
-
-	if (ItemIndex == INDEX_NONE)
+			bAreAnyValidItemsSelected = true;
+		}
+	}
+	
+	if (!bAreAnyValidItemsSelected)
 	{
-		UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Warning, "WriteItemToCharacterPalette couldn't find item in local array");
-		return;
+		return nullptr;
 	}
 
-	if (!CharacterPalette->TryReplaceItem(OriginalItemKey, ModifiedItem.Get()))
+	const bool bShouldCloseWindowAfterMenuSelection = true;
+	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, ContextMenuCommandList);
+
+	const FGenericCommands& GenericCommands = FGenericCommands::Get();
+
+	FSlateIcon DummyIcon(NAME_None, NAME_None);
+	MenuBuilder.AddMenuEntry(GenericCommands.Delete, NAME_None, TAttribute<FText>(), TAttribute<FText>(), DummyIcon);
+
+	return MenuBuilder.MakeWidget();
+}
+
+void SCharacterPartsView::OnDeleteAction()
+{
+	UMetaHumanCollection* Collection = MetaHumanInstance->GetMetaHumanCollection();
+
+	if (!bIsCollectionEditable
+		|| !Collection->GetEditorPipeline())
 	{
-		UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Error, "Failed to update item {Key} in palette {Palette}", OriginalItemKey.ToDebugString(), CharacterPalette->GetPathName());
 		return;
 	}
+	
+	const TArray<TSharedPtr<FPartsViewTileData>> SelectedTiles = TileView->GetSelectedItems();
 
-	OnPaletteModifiedDelegate.ExecuteIfBound();
+	bool bWasCollectionModified = false;
+	for (const TSharedPtr<FPartsViewTileData>& SelectedTile : SelectedTiles)
+	{
+		if (!SelectedTile.IsValid()
+			|| !SelectedTile->Item.IsValid())
+		{
+			continue;
+		}
+
+		const int32 TileIndex = ListItems->Find(SelectedTile);
+		if (TileIndex == INDEX_NONE)
+		{
+			// Use an abundance of caution to avoid crashing the editor
+			continue;
+		}
+
+		const FMetaHumanPaletteItemKey ItemKey = SelectedTile->Item->GetItemKey();
+
+		if (Collection->TryRemoveItem(ItemKey))
+		{
+			bWasCollectionModified = true;
+		}
+		else
+		{
+			UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Warning, "Failed to remove item {ItemKey} from Collection {Collection}. View must be out of date.", 
+				ItemKey.ToDebugString(), Collection->GetPathName());
+		}
+
+		ListItems->RemoveAt(TileIndex);
+	}
+		
+	if (bWasCollectionModified)
+	{
+		OnCollectionModifiedDelegate.ExecuteIfBound();
+	}
 }
 
 FReply SCharacterPartsView::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
-	if (!bIsPaletteEditable
-		|| !CharacterPalette->GetEditorPipeline())
+	const UMetaHumanCollection* Collection = MetaHumanInstance->GetMetaHumanCollection();
+
+	if (!bIsCollectionEditable
+		|| !Collection->GetEditorPipeline())
 	{
 		return FReply::Unhandled();
 	}
@@ -223,7 +362,7 @@ FReply SCharacterPartsView::OnDragOver(const FGeometry& MyGeometry, const FDragD
 					continue;
 				}
 
-				if (CharacterPalette->GetEditorPipeline()->IsPrincipalAssetClassCompatibleWithSlot(SlotName, AssetClass))
+				if (Collection->GetEditorPipeline()->IsPrincipalAssetClassCompatibleWithSlot(SlotName, AssetClass))
 				{
 					return FReply::Handled();
 				}
@@ -236,8 +375,10 @@ FReply SCharacterPartsView::OnDragOver(const FGeometry& MyGeometry, const FDragD
 
 FReply SCharacterPartsView::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
-	if (!bIsPaletteEditable
-		|| !CharacterPalette->GetEditorPipeline())
+	UMetaHumanCollection* Collection = MetaHumanInstance->GetMetaHumanCollection();
+	
+	if (!bIsCollectionEditable
+		|| !Collection->GetEditorPipeline())
 	{
 		return FReply::Unhandled();
 	}
@@ -257,25 +398,38 @@ FReply SCharacterPartsView::OnDrop(const FGeometry& MyGeometry, const FDragDropE
 		for (const FName& SlotName : TargetSlotNames)
 		{
 			FMetaHumanPaletteItemKey NewItemKey;
-			if (CharacterPalette->TryAddItemFromPrincipalAsset(SlotName, Asset.ToSoftObjectPath(), NewItemKey))
+			if (Asset.IsInstanceOf<UMetaHumanWardrobeItem>())
 			{
-				if (!CharacterPalette->GetPipeline()->GetSpecification()->Slots[SlotName].bAllowsMultipleSelection)
+				UMetaHumanWardrobeItem* LoadedWardrobeItem = Cast<UMetaHumanWardrobeItem>(Asset.GetAsset());
+				if (!LoadedWardrobeItem
+					|| !Collection->TryAddItemFromWardrobeItem(SlotName, LoadedWardrobeItem, NewItemKey))
 				{
-					CharacterPalette->GetMutableDefaultInstance()->SetSingleSlotSelection(SlotName, NewItemKey);
+					continue;
 				}
-
-				FMetaHumanCharacterPaletteItem NewItem;
-				verify(CharacterPalette->TryFindItem(NewItemKey, NewItem));
-				
-				ListItems->Add(MakeShared<FPartsViewTileData>(MakeShared<FMetaHumanCharacterPaletteItem>(NewItem)));
-				bWereAnyAssetsModified = true;
 			}
+			else if (!Collection->TryAddItemFromPrincipalAsset(SlotName, Asset.ToSoftObjectPath(), NewItemKey))
+			{
+				continue;
+			}
+
+			check(!NewItemKey.IsNull());
+
+			if (!Collection->GetPipeline()->GetSpecification()->Slots[SlotName].bAllowsMultipleSelection)
+			{
+				Collection->GetMutableDefaultInstance()->SetSingleSlotSelection(SlotName, NewItemKey);
+			}
+
+			FMetaHumanCharacterPaletteItem NewItem;
+			verify(Collection->TryFindItem(NewItemKey, NewItem));
+				
+			ListItems->Add(MakeShared<FPartsViewTileData>(MakeShared<FMetaHumanCharacterPaletteItem>(NewItem)));
+			bWereAnyAssetsModified = true;
 		}
 	}
 		
 	if (bWereAnyAssetsModified)
 	{
-		OnPaletteModifiedDelegate.ExecuteIfBound();
+		OnCollectionModifiedDelegate.ExecuteIfBound();
 	}
 
 	return FReply::Handled();
@@ -283,17 +437,18 @@ FReply SCharacterPartsView::OnDrop(const FGeometry& MyGeometry, const FDragDropE
 
 TArray<FName, TInlineAllocator<1>> SCharacterPartsView::GetTargetSlotNames() const
 {
-	check(CharacterPalette->GetPipeline());
+	const UMetaHumanCollection* Collection = MetaHumanInstance->GetMetaHumanCollection();
+	check(Collection->GetPipeline());
 
 	TArray<FName, TInlineAllocator<1>> SlotNames;
 
-	if (PipelineSlotName != NAME_None)
+	if (VirtualSlotName != NAME_None)
 	{
-		SlotNames.Add(PipelineSlotName);
+		SlotNames.Add(VirtualSlotName);
 	}
 	else
 	{
-		CharacterPalette->GetPipeline()->GetSpecification()->Slots.GetKeys(SlotNames);
+		Collection->GetPipeline()->GetSpecification()->Slots.GetKeys(SlotNames);
 	}
 
 	return SlotNames;

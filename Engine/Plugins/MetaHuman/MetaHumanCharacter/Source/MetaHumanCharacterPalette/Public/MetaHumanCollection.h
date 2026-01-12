@@ -203,6 +203,10 @@ public:
 #endif // WITH_EDITOR
 	
 #if WITH_EDITORONLY_DATA
+	/** If true, this Collection will be built for preview automatically whenever an edit is made to it in the Collection editor */
+	UPROPERTY()
+	bool bAutoBuildForPreview = true;
+
 	/** The mode for determining which folder to unpack the Collection's assets to */
 	UPROPERTY(EditAnywhere, Category = "Targets", DisplayName = "Root Relative", meta = (Tooltip = "The mode for determining whether the Root path is relative to the character asset path"))
 	EMetaHumanCharacterUnpackPathMode UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Relative;

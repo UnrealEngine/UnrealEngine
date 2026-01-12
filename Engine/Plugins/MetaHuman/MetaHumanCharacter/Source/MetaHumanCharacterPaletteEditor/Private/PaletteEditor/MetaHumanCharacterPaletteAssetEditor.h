@@ -10,7 +10,7 @@ class UMetaHumanCharacterInstance;
 class UMetaHumanCollection;
 
 /**
- * An asset editor capable of editing Character Palette and Character Instance assets
+ * An asset editor capable of editing MetaHuman Collection and Instance assets
  */
 UCLASS()
 class UMetaHumanCharacterPaletteAssetEditor : public UAssetEditor
@@ -29,19 +29,19 @@ public:
 		return Collection;
 	}
 
-	UMetaHumanCharacterInstance* GetCharacterInstance() const
+	UMetaHumanCharacterInstance* GetMetaHumanInstance() const
 	{
-		return CharacterInstance;
+		return Instance;
 	}
 
-	bool IsPaletteEditable() const
+	bool IsCollectionEditable() const
 	{
-		return bIsPaletteEditable;
+		return bIsCollectionEditable;
 	}
 
-	/** The Collection is the object being edited. CharacterInstance will be the Collection's default instance. */
+	/** The Collection is the object being edited. Instance will be the Collection's default instance. */
 	void SetObjectToEdit(UMetaHumanCollection* InObject);
-	/** The Instance is the object being edited. Its Palette will be accessible but not editable. */
+	/** The Instance is the object being edited. Its Collection will be accessible but not editable. */
 	void SetObjectToEdit(UMetaHumanCharacterInstance* InObject);
 
 private:
@@ -49,7 +49,7 @@ private:
 	TObjectPtr<UMetaHumanCollection> Collection;
 
 	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacterInstance> CharacterInstance;
+	TObjectPtr<UMetaHumanCharacterInstance> Instance;
 
-	bool bIsPaletteEditable;
+	bool bIsCollectionEditable;
 };

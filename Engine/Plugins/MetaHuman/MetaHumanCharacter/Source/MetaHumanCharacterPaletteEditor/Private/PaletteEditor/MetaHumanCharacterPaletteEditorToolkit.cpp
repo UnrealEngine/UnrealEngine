@@ -18,17 +18,20 @@
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "ToolMenus.h"
 #include "Editor/EditorEngine.h"
-#include "Widgets/SCharacterPartsView.h"
+#include "Widgets/SCollectionSlotArrayView.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterPaletteEditor"
 
 static const FName PartsViewTabID("PartsView");
 static const FName ItemDetailsTabID("ItemDetails");
+static const FName ItemInstanceParametersTabID("ItemInstanceParameters");
+
 
 FMetaHumanCharacterPaletteEditorToolkit::FMetaHumanCharacterPaletteEditorToolkit(UMetaHumanCharacterPaletteAssetEditor* InOwningAssetEditor)
 	: FBaseAssetToolkit{ InOwningAssetEditor }
 {
 	ItemWrapper = TStrongObjectPtr(NewObject<UMetaHumanCharacterPaletteItemWrapper>());
+	InstanceParameterWrapper = TStrongObjectPtr(NewObject<UMetaHumanPaletteEditorCollectionInstanceParameters>());
 
 	StandaloneDefaultLayout = FTabManager::NewLayout(TEXT("MetaHumanCharacterPaletteEditorLayout_3"))
 		->AddArea
@@ -68,6 +71,13 @@ FMetaHumanCharacterPaletteEditorToolkit::FMetaHumanCharacterPaletteEditorToolkit
 					(
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.5f)
+						->AddTab(ItemInstanceParametersTabID, ETabState::OpenedTab)
+						->SetExtensionId(TEXT("ItemInstanceParametersArea"))
+					)
+					->Split
+					(
+						FTabManager::NewStack()
+						->SetSizeCoefficient(0.5f)
 						->AddTab(DetailsTabID, ETabState::OpenedTab)
 						->SetExtensionId(TEXT("DetailsArea"))
 					)
@@ -80,11 +90,6 @@ FMetaHumanCharacterPaletteEditorToolkit::FMetaHumanCharacterPaletteEditorToolkit
 	PreviewScene = MakeUnique<FAdvancedPreviewScene>(FPreviewScene::ConstructionValues{});
 }
 
-UMetaHumanCharacterPaletteAssetEditor* FMetaHumanCharacterPaletteEditorToolkit::GetCharacterEditor()
-{
-	return Cast<UMetaHumanCharacterPaletteAssetEditor>(OwningAssetEditor);
-}
-
 void FMetaHumanCharacterPaletteEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 {
 	FBaseAssetToolkit::RegisterTabSpawners(InTabManager);
@@ -92,7 +97,10 @@ void FMetaHumanCharacterPaletteEditorToolkit::RegisterTabSpawners(const TSharedR
 	InTabManager->RegisterTabSpawner(PartsViewTabID, FOnSpawnTab::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::SpawnTab_PartsView))
 		.SetDisplayName(LOCTEXT("PartsViewTab", "Character Parts"));
 
-	if (GetCharacterEditor()->IsPaletteEditable())
+	InTabManager->RegisterTabSpawner(ItemInstanceParametersTabID, FOnSpawnTab::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::SpawnTab_ItemInstanceParameters))
+		.SetDisplayName(LOCTEXT("ItemInstanceParametersTab", "Item Instance Parameters"));
+
+	if (GetCharacterEditor()->IsCollectionEditable())
 	{
 		// This tab edits build parameters of a part, so is only visible if the Character is editable
 		InTabManager->RegisterTabSpawner(ItemDetailsTabID, FOnSpawnTab::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::SpawnTab_ItemDetails))
@@ -105,7 +113,7 @@ void FMetaHumanCharacterPaletteEditorToolkit::UnregisterTabSpawners(const TShare
 	FBaseAssetToolkit::UnregisterTabSpawners(InTabManager);
 
 	InTabManager->UnregisterTabSpawner(PartsViewTabID);
-	if (GetCharacterEditor()->IsPaletteEditable())
+	if (GetCharacterEditor()->IsCollectionEditable())
 	{
 		InTabManager->UnregisterTabSpawner(ItemDetailsTabID);
 	}
@@ -117,11 +125,13 @@ TSharedRef<SDockTab> FMetaHumanCharacterPaletteEditorToolkit::SpawnTab_PartsView
 		.Label(LOCTEXT("PartsViewTab", "Character Parts"))
 		.ToolTipText(LOCTEXT("PartsViewTabTooltip", "Shows the parts currently imported into this Character"))
 		[
-			SAssignNew(PartsViewWidget, SCharacterPartsView)
-			.CharacterPalette(GetCharacterEditor()->GetMetaHumanCollection())
+			SAssignNew(PartsViewWidget, SCollectionSlotArrayView)
+			.MetaHumanInstance(GetCharacterEditor()->GetMetaHumanInstance())
+			.ActiveBuildQuality(this, &FMetaHumanCharacterPaletteEditorToolkit::GetActiveBuildQuality)
 			.OnSelectionChanged(this, &FMetaHumanCharacterPaletteEditorToolkit::OnPartsViewSelectionChanged)
 			.OnMouseButtonDoubleClick(this, &FMetaHumanCharacterPaletteEditorToolkit::OnPartsViewDoubleClick)
-			.IsPaletteEditable(GetCharacterEditor()->IsPaletteEditable())
+			.IsCollectionEditable(GetCharacterEditor()->IsCollectionEditable())
+			.OnCollectionModified(this, &FMetaHumanCharacterPaletteEditorToolkit::OnCollectionModified)
 		];
 }
 
@@ -138,6 +148,22 @@ TSharedRef<SDockTab> FMetaHumanCharacterPaletteEditorToolkit::SpawnTab_ItemDetai
 		.ToolTipText(LOCTEXT("ItemDetailsTabTooltip", "The details of the currently selected item in the Character Parts view"))
 		[
 			ItemDetailsView.ToSharedRef()
+		];
+}
+
+TSharedRef<SDockTab> FMetaHumanCharacterPaletteEditorToolkit::SpawnTab_ItemInstanceParameters(const FSpawnTabArgs& Args)
+{
+	if (!ItemInstanceParametersDetailsView.IsValid())
+	{
+		ItemInstanceParametersDetailsView = CreateDetailsView();
+		ItemInstanceParametersDetailsView->OnFinishedChangingProperties().AddSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingInstanceParameters);
+	}
+
+	return SNew(SDockTab)
+		.Label(LOCTEXT("ItemInstanceParametersTab", "Item Instance Parameters"))
+		.ToolTipText(LOCTEXT("ItemInstanceParametersTabTooltip", "The Instance Parameters for the currently selected item in the Character Parts view"))
+		[
+			ItemInstanceParametersDetailsView.ToSharedRef()
 		];
 }
 
@@ -162,30 +188,29 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnPartsViewSelectionChanged(TShare
 	}
 
 	CurrentlySelectedItem = NewSelectedItem;
-	CurrentlySelectedItemKey = NewSelectedItem->GetItemKey();
+	CurrentlySelectedItemKey = NewSelectedItem ? NewSelectedItem->GetItemKey() : FMetaHumanPaletteItemKey();
 }
 
-void FMetaHumanCharacterPaletteEditorToolkit::OnPartsViewDoubleClick(TSharedPtr<FMetaHumanCharacterPaletteItem> Item)
+void FMetaHumanCharacterPaletteEditorToolkit::OnPartsViewDoubleClick(TSharedPtr<FMetaHumanCharacterPaletteItem> Item, FName SlotName)
 {
-	if (!Item.IsValid())
+	if (SlotName == NAME_None)
 	{
 		return;
 	}
 
-	const FName ParameterName = Item->SlotName;
-	if (ParameterName == NAME_None)
-	{
-		return;
-	}
+	// If Item is null, the slot selection will be cleared
+	const FMetaHumanPaletteItemKey NewItemKey = Item.IsValid() ? Item->GetItemKey() : FMetaHumanPaletteItemKey();
 
-	GetCharacterEditor()->GetCharacterInstance()->SetSingleSlotSelection(ParameterName, Item->GetItemKey());
+	GetCharacterEditor()->GetMetaHumanInstance()->SetSingleSlotSelection(SlotName, NewItemKey);
 	UpdatePreviewActor();
+
+	GetCharacterEditor()->GetMetaHumanInstance()->Modify();
 }
 
 void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingItemProperties(const FPropertyChangedEvent& Event)
 {
 	if (!CurrentlySelectedItem.IsValid()
-		|| !GetCharacterEditor()->IsPaletteEditable())
+		|| !GetCharacterEditor()->IsCollectionEditable())
 	{
 		return;
 	}
@@ -203,7 +228,7 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingItemProperties(c
 	}
 
 	// Save off the key so that we can update CurrentlySelectedItemKey before calling 
-	// WriteItemToCharacterPalette, in case that call triggers another function on this object.
+	// WriteItemToCollection, in case that call triggers another function on this object.
 	//
 	// This ensures that CurrentlySelectedItem and CurrentlySelectedItemKey are guaranteed to be in
 	// sync when any function is called.
@@ -213,8 +238,47 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingItemProperties(c
 	*CurrentlySelectedItem = ItemWrapper->Item;
 	CurrentlySelectedItemKey = ItemWrapper->Item.GetItemKey();
 
-	// Commit the change back to the UMetaHumanCharacterPalette asset as well
-	PartsViewWidget->WriteItemToCharacterPalette(OldItemKey, CurrentlySelectedItem.ToSharedRef());
+	// Commit the change back to the MetaHuman Collection asset as well
+	PartsViewWidget->WriteItemToCollection(OldItemKey, CurrentlySelectedItem.ToSharedRef());
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingInstanceParameters(const FPropertyChangedEvent& Event)
+{
+	TMap<FString, int32> ArrayIndicesPerObject;
+	if (!Event.GetArrayIndicesPerObject(0, ArrayIndicesPerObject))
+	{
+		// TODO: log
+		return;
+	}
+
+	const FName PropertyName = GET_MEMBER_NAME_CHECKED(UMetaHumanPaletteEditorCollectionInstanceParameters, UMetaHumanPaletteEditorCollectionInstanceParameters_Items);
+	const int32* ArrayIndexPtr = ArrayIndicesPerObject.Find(PropertyName.ToString());
+	if (!ArrayIndexPtr)
+	{
+		// TODO: log
+		return;
+	}
+
+	if (!InstanceParameterWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items.IsValidIndex(*ArrayIndexPtr))
+	{
+		// TODO: log
+		return;
+	}
+
+	const FMetaHumanPaletteEditorItemInstanceParameters& EditedParameters = InstanceParameterWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items[*ArrayIndexPtr];
+	
+	// TODO: Override only the property that has changed
+	GetCharacterEditor()->GetMetaHumanInstance()->OverrideInstanceParameters(EditedParameters.ItemPath, EditedParameters.InstanceParameters);
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::OnCollectionModified()
+{
+	if (IsAutoBuildForPreviewEnabled())
+	{
+		BuildForPreview();
+	}
+
+	GetCharacterEditor()->GetMetaHumanCollection()->Modify();
 }
 
 AssetEditorViewportFactoryFunction FMetaHumanCharacterPaletteEditorToolkit::GetViewportDelegate()
@@ -233,28 +297,55 @@ TSharedPtr<FEditorViewportClient> FMetaHumanCharacterPaletteEditorToolkit::Creat
 	return MakeShared<FMetaHumanCharacterPaletteViewportClient>(EditorModeManager.Get(), PreviewScene.Get());
 }
 
+void FMetaHumanCharacterPaletteEditorToolkit::RegisterToolbar()
+{
+	ToolkitCommands->MapAction(FMetaHumanCharacterPaletteEditorCommands::Get().AutoBuildPreview,
+							FExecuteAction::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::ToggleAutoBuildForPreview),
+							FCanExecuteAction(),
+							FIsActionChecked::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::IsAutoBuildForPreviewEnabled));
+
+	ToolkitCommands->MapAction(FMetaHumanCharacterPaletteEditorCommands::Get().BuildPreview,
+							FExecuteAction::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::BuildForPreview));
+
+	ToolkitCommands->MapAction(FMetaHumanCharacterPaletteEditorCommands::Get().BuildProduction,
+							FExecuteAction::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::BuildForProduction));
+
+	ToolkitCommands->MapAction(FMetaHumanCharacterPaletteEditorCommands::Get().ViewProductionAssets,
+							FExecuteAction::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::ToggleViewProductionAssets),
+							FCanExecuteAction(),
+							FIsActionChecked::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::IsViewProductionAssetsEnabled));
+
+	FName ParentToolbarName;
+	const FName ToolbarName = GetToolMenuToolbarName(ParentToolbarName);
+	UToolMenu* AssetToolbar = UToolMenus::Get()->ExtendMenu(ToolbarName);
+	FToolMenuSection& Section = AssetToolbar->FindOrAddSection(TEXT("Asset"));
+
+	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterPaletteEditorCommands::Get().AutoBuildPreview));
+	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterPaletteEditorCommands::Get().BuildPreview));
+	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterPaletteEditorCommands::Get().BuildProduction));
+	Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterPaletteEditorCommands::Get().ViewProductionAssets));
+}
+
 void FMetaHumanCharacterPaletteEditorToolkit::PostInitAssetEditor()
 {
-	if (GetCharacterEditor()->IsPaletteEditable())
-	{
-		ToolkitCommands->MapAction(FMetaHumanCharacterPaletteEditorCommands::Get().Build,
-								FExecuteAction::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::Build));
-
-		FName ParentToolbarName;
-		const FName ToolbarName = GetToolMenuToolbarName(ParentToolbarName);
-		UToolMenu* AssetToolbar = UToolMenus::Get()->ExtendMenu(ToolbarName);
-		FToolMenuSection& Section = AssetToolbar->FindOrAddSection(TEXT("Asset"));
-		Section.AddEntry(FToolMenuEntry::InitToolBarButton(FMetaHumanCharacterPaletteEditorCommands::Get().Build));
-	}
-
-	// TODO: Currently we do this even when editing an instance to ensure the Palette is built.
+	// TODO: Currently we do this even when editing an Instance to ensure the Palette is built.
 	// In future, we should only build here if the Palette is not already built.
-	Build();
+	if (IsAutoBuildForPreviewEnabled())
+	{
+		BuildForPreview();
+	}
+	else
+	{
+		OnMetaHumanCharacterAssembled(EMetaHumanCharacterAssemblyResult::Succeeded);
+	}
 
 	// We need the viewport client to start out focused, or else it won't get ticked until
 	// we click inside it. This makes sure streaming of assets will actually finish before
 	// the user clicks on the viewport
-	ViewportClient->ReceivedFocus(ViewportClient->Viewport);
+	if (ViewportClient->Viewport)
+	{
+		ViewportClient->ReceivedFocus(ViewportClient->Viewport);
+	}
 
 	// TODO: hard-coded values to set the camera in a sensible initial location.
 	// This should really be handled by a focus viewport to selection
@@ -267,7 +358,38 @@ void FMetaHumanCharacterPaletteEditorToolkit::PostInitAssetEditor()
 	ViewportClient->ToggleOrbitCamera(true);
 }
 
-void FMetaHumanCharacterPaletteEditorToolkit::Build()
+void FMetaHumanCharacterPaletteEditorToolkit::ToggleAutoBuildForPreview()
+{
+	UMetaHumanCollection* Collection = GetCharacterEditor()->GetMetaHumanCollection();
+	check(Collection);
+
+	Collection->bAutoBuildForPreview = !Collection->bAutoBuildForPreview;
+	Collection->MarkPackageDirty();
+}
+
+bool FMetaHumanCharacterPaletteEditorToolkit::IsAutoBuildForPreviewEnabled() const
+{
+	return GetCharacterEditor()->GetMetaHumanCollection()->bAutoBuildForPreview;
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::ToggleViewProductionAssets()
+{
+	bShouldDisplayProductionAssetsInPreviewViewport = !bShouldDisplayProductionAssetsInPreviewViewport;
+
+	UpdatePreviewActor();
+}
+
+bool FMetaHumanCharacterPaletteEditorToolkit::IsViewProductionAssetsEnabled() const
+{
+	return bShouldDisplayProductionAssetsInPreviewViewport;
+}
+
+EMetaHumanCharacterPaletteBuildQuality FMetaHumanCharacterPaletteEditorToolkit::GetActiveBuildQuality() const
+{
+	return IsViewProductionAssetsEnabled() ? EMetaHumanCharacterPaletteBuildQuality::Production : EMetaHumanCharacterPaletteBuildQuality::Preview;
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::BuildForPreview()
 {
 	UMetaHumanCollection* Collection = GetCharacterEditor()->GetMetaHumanCollection();
 	if (!Collection->GetEditorPipeline())
@@ -283,11 +405,54 @@ void FMetaHumanCharacterPaletteEditorToolkit::Build()
 
 	Collection->Build(
 		FInstancedStruct(),
+		EMetaHumanCharacterPaletteBuildQuality::Preview,
+		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
+		UMetaHumanCollection::FOnBuildComplete::CreateLambda(
+			[Toolkit = SharedThis(this)](EMetaHumanBuildStatus Status)
+			{
+				if (Toolkit->GetActiveBuildQuality() != EMetaHumanCharacterPaletteBuildQuality::Preview)
+				{
+					// This build quality is not being used for preview, so don't refresh the preview actor
+					return;
+				}
+
+				if (Status == EMetaHumanBuildStatus::Succeeded)
+				{
+					Toolkit->UpdatePreviewActor();
+				}
+				else
+				{
+					if (Toolkit->PreviewActor.IsValid())
+					{
+						Toolkit->PreviewActor->Destroy();
+						Toolkit->PreviewActor = nullptr;
+					}
+				}
+			}));
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::BuildForProduction()
+{
+	UMetaHumanCollection* Collection = GetCharacterEditor()->GetMetaHumanCollection();
+	if (!Collection->GetEditorPipeline())
+	{
+		return;
+	}
+
+	Collection->Build(
+		FInstancedStruct(),
 		EMetaHumanCharacterPaletteBuildQuality::Production,
 		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
 		UMetaHumanCollection::FOnBuildComplete::CreateLambda(
 			[Toolkit = SharedThis(this)](EMetaHumanBuildStatus Status)
 			{
+				if (Toolkit->GetActiveBuildQuality() != EMetaHumanCharacterPaletteBuildQuality::Production)
+				{
+					// This build quality is not being used for preview, so don't refresh the preview actor
+					return;
+				}
+
+				// Update the preview actor in case it's using the Production assets
 				if (Status == EMetaHumanBuildStatus::Succeeded)
 				{
 					Toolkit->UpdatePreviewActor();
@@ -305,9 +470,11 @@ void FMetaHumanCharacterPaletteEditorToolkit::Build()
 
 void FMetaHumanCharacterPaletteEditorToolkit::UpdatePreviewActor()
 {
-	UMetaHumanCharacterInstance* Instance = GetCharacterEditor()->GetCharacterInstance();
+	UMetaHumanCharacterInstance* Instance = GetCharacterEditor()->GetMetaHumanInstance();
 
-	Instance->Assemble(EMetaHumanCharacterPaletteBuildQuality::Preview, FMetaHumanCharacterAssembledNative::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled));
+	Instance->Assemble(
+		GetActiveBuildQuality(),
+		FMetaHumanCharacterAssembledNative::CreateSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled));
 }
 
 void FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled(EMetaHumanCharacterAssemblyResult Status)
@@ -316,6 +483,15 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled(EMet
 	{
 		PreviewActor->Destroy();
 		PreviewActor = nullptr;
+	}
+
+	{
+		InstanceParameterWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items.Empty();
+
+		if (ItemInstanceParametersDetailsView)
+		{
+			ItemInstanceParametersDetailsView->SetObject(nullptr);
+		}
 	}
 
 	if (Status != EMetaHumanCharacterAssemblyResult::Succeeded)
@@ -332,6 +508,22 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled(EMet
 		return;
 	}
 
+	{
+		for (const TPair<FMetaHumanPaletteItemPath, FInstancedPropertyBag>& Pair : GetCharacterEditor()->GetMetaHumanInstance()->GetAssemblyInstanceParameters())
+		{
+			FMetaHumanPaletteEditorItemInstanceParameters& ItemParameters = InstanceParameterWrapper->UMetaHumanPaletteEditorCollectionInstanceParameters_Items.AddDefaulted_GetRef();
+
+			ItemParameters.ItemPath = Pair.Key;
+			ItemParameters.InstanceParameters = GetCharacterEditor()->GetMetaHumanInstance()->GetCurrentInstanceParametersForItem(Pair.Key);
+		}
+		
+		if (ItemInstanceParametersDetailsView)
+		{
+			const bool bForceRefresh = true;
+			ItemInstanceParametersDetailsView->SetObject(InstanceParameterWrapper.Get(), bForceRefresh);
+		}
+	}
+
 	FActorSpawnParameters SpawnParameters;
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	PreviewActor = TWeakObjectPtr(PreviewScene->GetWorld()->SpawnActor<AActor>(Collection->GetPipeline()->GetActorClass(), SpawnParameters));
@@ -343,7 +535,22 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnMetaHumanCharacterAssembled(EMet
 
 	check(PreviewActor->Implements<UMetaHumanCharacterActorInterface>());
 
-	IMetaHumanCharacterActorInterface::Execute_SetCharacterInstance(PreviewActor.Get(), GetCharacterEditor()->GetCharacterInstance());
+	IMetaHumanCharacterActorInterface::Execute_SetCharacterInstance(PreviewActor.Get(), GetCharacterEditor()->GetMetaHumanInstance(), GetActiveBuildQuality());
+}
+
+UMetaHumanCharacterPaletteAssetEditor* FMetaHumanCharacterPaletteEditorToolkit::GetMutableCharacterEditor()
+{
+	return Cast<UMetaHumanCharacterPaletteAssetEditor>(OwningAssetEditor);
+}
+
+const UMetaHumanCharacterPaletteAssetEditor* FMetaHumanCharacterPaletteEditorToolkit::GetCharacterEditor() const
+{
+	return Cast<UMetaHumanCharacterPaletteAssetEditor>(OwningAssetEditor);
+}
+
+bool FMetaHumanCharacterPaletteEditorToolkit::IsCollectionEditable() const
+{
+	return GetCharacterEditor() && GetCharacterEditor()->IsCollectionEditable();
 }
 
 #undef LOCTEXT_NAMESPACE

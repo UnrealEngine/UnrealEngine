@@ -13,6 +13,9 @@ public:
 	virtual void RegisterCommands() override;
 
 public:
-	TSharedPtr<FUICommandInfo> Build;
+	TSharedPtr<FUICommandInfo> AutoBuildPreview;
+	TSharedPtr<FUICommandInfo> BuildPreview;
+	TSharedPtr<FUICommandInfo> BuildProduction;
+	TSharedPtr<FUICommandInfo> ViewProductionAssets;
 };
 

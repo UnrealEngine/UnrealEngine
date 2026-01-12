@@ -5,6 +5,13 @@
 #include "HAL/Event.h"
 #include "HAL/PlatformProcess.h"
 
+#if WITH_EDITOR
+UMetaHumanItemEditorPipeline* UMetaHumanItemPipeline::GetMutableEditorPipeline()
+{
+	return const_cast<UMetaHumanItemEditorPipeline*>(GetEditorPipeline());
+}
+#endif // WITH_EDITOR
+
 void UMetaHumanItemPipeline::AssembleItemSynchronous(
 	const FMetaHumanPaletteItemPath& BaseItemPath,
 	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,

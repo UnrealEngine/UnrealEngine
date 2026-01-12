@@ -4,6 +4,8 @@
 
 #include "UObject/Interface.h"
 
+#include "MetaHumanCharacterPipeline.h"
+
 #include "MetaHumanCharacterActorInterface.generated.h"
 
 class UMetaHumanCharacterInstance;
@@ -11,7 +13,7 @@ class UMetaHumanCharacterInstance;
 /**
  * Interface for actors that can be initialized from a UMetaHumanCharacterInstance.
  *
- * An actor implementing this interface can be used as a preview actor in the Character editor.
+ * An actor implementing this interface can be used as a preview actor in the Collection editor.
  */
 UINTERFACE(BlueprintType)
 class METAHUMANCHARACTERPALETTE_API UMetaHumanCharacterActorInterface : public UInterface
@@ -26,5 +28,5 @@ class METAHUMANCHARACTERPALETTE_API IMetaHumanCharacterActorInterface
 public:
 	/** Initializes the actor from the given Character Instance */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, CallInEditor, Category = "MetaHuman|Character")
-	void SetCharacterInstance(UMetaHumanCharacterInstance* CharacterInstance);
+	void SetCharacterInstance(UMetaHumanCharacterInstance* CharacterInstance, EMetaHumanCharacterPaletteBuildQuality QualityToUse = EMetaHumanCharacterPaletteBuildQuality::Production);
 };

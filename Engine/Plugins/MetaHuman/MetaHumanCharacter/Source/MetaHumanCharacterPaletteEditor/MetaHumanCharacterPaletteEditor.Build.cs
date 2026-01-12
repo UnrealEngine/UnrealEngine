@@ -34,9 +34,7 @@ public class MetaHumanCharacterPaletteEditor : ModuleRules
 			"ContentBrowser",
 			"MessageLog",
 
-			"MetaHumanCharacter",
 			"MetaHumanCharacterPalette",
-			"HairStrandsCore",
 		});
 	}
 }

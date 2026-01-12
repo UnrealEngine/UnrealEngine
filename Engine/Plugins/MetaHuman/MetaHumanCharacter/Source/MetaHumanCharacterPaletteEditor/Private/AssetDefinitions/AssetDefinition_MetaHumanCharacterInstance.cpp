@@ -4,6 +4,12 @@
 
 #include "PaletteEditor/MetaHumanCharacterPaletteAssetEditor.h"
 #include "MetaHumanCharacterInstance.h"
+#include "MetaHumanCharacterPaletteEditorLog.h"
+#include "MetaHumanCollectionActorFactory.h"
+
+#include "Logging/StructuredLog.h"
+#include "ContentBrowserMenuContexts.h"
+#include "ToolMenus.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterPalette"
 
@@ -44,5 +50,84 @@ EAssetCommandResult UAssetDefinition_MetaHumanCharacterInstance::OpenAssets(cons
 
 	return EAssetCommandResult::Unhandled;
 }
+
+namespace MenuExtension_MetaHumanInstance
+{
+
+void ExecutePlaceInLevel(const FToolMenuContext& InContext)
+{
+	const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
+	check(Context);
+
+	UActorFactory* ActorFactory = GEditor->FindActorFactoryByClass(UMetaHumanCollectionActorFactory::StaticClass());
+	if (!ActorFactory)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Error, "Failed to find UMetaHumanCollectionActorFactory");
+		return;
+	}
+
+	TArray<UMetaHumanCharacterInstance*> Instances = Context->LoadSelectedObjects<UMetaHumanCharacterInstance>();
+	if (Instances.Num() == 0)
+	{
+		// Nothing to do
+		return;
+	}
+
+	const int32 GridWidth = FMath::CeilToInt32(FMath::Sqrt(static_cast<float>(Instances.Num())));
+	const int32 GridDepth = FMath::CeilToInt32(static_cast<float>(Instances.Num()) / static_cast<float>(GridWidth));
+	const float WidthSpacing = 150.0f;
+	const float DepthSpacing = 200.0f;
+	
+	int32 Count = 0;
+	while (Instances.Num() > 0)
+	{
+		const int32 Index = FMath::RandRange(0, Instances.Num() - 1);
+		const UMetaHumanCharacterInstance* Instance = Instances[Index];
+
+		// Place the actors near the origin for now. 
+		//
+		// In future this could be based on the currently selected actor position or similar, to 
+		// make it more controllable if we wanted to.
+		FVector SpawnLocation;
+		SpawnLocation.X = (Count % GridWidth) * WidthSpacing;
+		SpawnLocation.Y = (Count / GridWidth) * DepthSpacing;
+		SpawnLocation.Z = 0.0f;
+
+		const FTransform SpawnTransform(SpawnLocation);
+		GEditor->UseActorFactory(ActorFactory, FAssetData(Instance), &SpawnTransform);
+
+		Instances.RemoveAtSwap(Index);
+		Count++;
+	}
+}
+
+static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit,
+	[]
+	{
+		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda(
+			[]()
+			{
+				FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
+				UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(UMetaHumanCharacterInstance::StaticClass());
+
+				FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
+				Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda(
+					[](FToolMenuSection& InSection)
+					{
+						// Place in Level
+						{
+							const TAttribute<FText> Label = LOCTEXT("ContextMenu_PlaceInLevel", "Place in Level");
+							const TAttribute<FText> ToolTip = LOCTEXT("ContextMenu_PlaceInLevelTooltip", "Place the selected MetaHuman Instances in the level");
+							const FSlateIcon Icon = FSlateIcon();
+
+							FToolUIAction UIAction;
+							UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecutePlaceInLevel);
+							InSection.AddMenuEntry("MetaHumanCharacterInstance_ExecutePlaceInLevel", Label, ToolTip, Icon, UIAction);
+						}
+					}));
+			}));
+	});
+
+} // MenuExtension_MetaHumanInstance
 
 #undef LOCTEXT_NAMESPACE
