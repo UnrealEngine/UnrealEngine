@@ -27,7 +27,11 @@ FVulkanView::FVulkanView(FVulkanDevice& InDevice, ERHIDescriptorType InDescripto
 	: Device(InDevice)
 	, DescriptorType(InDescriptorType)
 {
-	BindlessHandle = Device.GetBindlessDescriptorManager()->AllocateDescriptor(InDescriptorType);
+	// Some views might not want bindless handles (like views used strictly for framebuffers)
+	if (InDescriptorType != ERHIDescriptorType::Invalid)
+	{
+		BindlessHandle = Device.GetBindlessDescriptorManager()->AllocateDescriptor(InDescriptorType);
+	}
 }
 
 FVulkanView::~FVulkanView()
@@ -215,8 +219,11 @@ void FVulkanView::InitAsTextureView(const FVulkanContextArray& Contexts, VkImage
 		TV.ViewId = ++GVulkanImageViewHandleIdCounter;
 	}
 
-	const bool bDepthOrStencilAspect = (ViewDesc.AspectFlags & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
-	Device.GetBindlessDescriptorManager()->UpdateDescriptor(Contexts, BindlessHandle, TV.View, bDepthOrStencilAspect, bImmediateUpdate);
+	if (BindlessHandle.IsValid())
+	{
+		const bool bDepthOrStencilAspect = (ViewDesc.AspectFlags & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) != 0;
+		Device.GetBindlessDescriptorManager()->UpdateDescriptor(Contexts, BindlessHandle, TV.View, bDepthOrStencilAspect, bImmediateUpdate);
+	}
 }
 
 void FVulkanView::CreateTextureView(VkImage InImage, const FVulkanTextureViewDesc& ViewDesc)
