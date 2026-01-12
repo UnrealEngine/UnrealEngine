@@ -284,10 +284,5 @@ namespace UE::RemoteExecutor
 	COREUOBJECT_API void ReadyMultiServerCommitResponse(FRemoteServerId ServerId, FRemoteTransactionId RequestId);
 	COREUOBJECT_API void AbortMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId RequestId);
 	
-	/** Establishes a synchronization barrier across all servers */
-	COREUOBJECT_API void GlobalServerSync(FName SyncName);
-	COREUOBJECT_API void GlobalServerSyncAndReturnBorrowedObjects(FName SyncName);
-	COREUOBJECT_API void GlobalServerSyncAndRecomputeObjectOwners(FName SyncName);
-
 	COREUOBJECT_API FRemoteWorkPriority CreateRootWorkPriority();
 }

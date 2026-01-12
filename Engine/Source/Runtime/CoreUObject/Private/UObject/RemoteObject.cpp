@@ -17,6 +17,7 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectMigrationContext.h"
 #include "UObject/UObjectThreadContext.h"
+#include "UObject/ObjectHandle.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
@@ -646,8 +647,9 @@ FRemoteObjectId GetRemoteObjectId(TFunctionRef<const UObject*()> CodeThatReturns
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	Private::FScopedForceReturnObjectHandles DisallowMigrationsAndForceHandlesToBeReturned;
-	FObjectHandle ObjectHandle{ CodeThatReturnsRawUObjectPtr() };
-
+	
+	FObjectHandle ObjectHandle;
+	ObjectHandle.AssignFromRawPayload( BitCast<UPTRINT>(CodeThatReturnsRawUObjectPtr()) );
 	return ObjectHandle.GetRemoteId();
 #else
 	return FRemoteObjectId{};
@@ -688,7 +690,7 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefTy
 		if (IsForceReturnObjectHandles())
 		{
 			// Re-encode this as the FObjectHandle (which has bitfield rules)
-			return reinterpret_cast<UObject*>(FObjectHandle(Stub).PointerOrHandle);
+			return reinterpret_cast<UObject*>(FObjectHandle(Stub).Payload);
 		}
 		#endif
 
@@ -825,11 +827,20 @@ namespace UE::CoreUObject::Private
 
 	FRemoteObjectId FRemoteObjectHandlePrivate::GetRemoteId() const
 	{
-		if ((PointerOrHandle & UPTRINT(1)))
+		if (ExtractHandleType() == ERemoteObjectHandleType::RemoteId)
 		{
-			return ToStub()->Id;
+			return ExtractRemoteId();
 		}
-		return FRemoteObjectId(reinterpret_cast<const UObjectBase*>(PointerOrHandle));
+		else if (ExtractHandleType() == ERemoteObjectHandleType::StubPointer)
+		{
+			return ExtractStubPointer()->Id;
+		}
+		else if (ExtractHandleType() == ERemoteObjectHandleType::ObjectPointer)
+		{
+			return FRemoteObjectId(ExtractObjectPointer());
+		}
+
+		return FRemoteObjectId{};
 	}
 
 	FRemoteObjectHandlePrivate FRemoteObjectHandlePrivate::ConvertToRemoteHandle(UObject* Object)
@@ -839,7 +850,10 @@ namespace UE::CoreUObject::Private
 
 		FRemoteObjectStub* Stub = ObjectMaps->FindStub(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object));
 		checkf(Stub, TEXT("Failed to find remote object stub for %s"), *GetPathNameSafe(Object));
-		return FRemoteObjectHandlePrivate(Stub);
+
+		FRemoteObjectHandlePrivate Handle;
+		Handle.AssignFromStubPointer(Stub);
+		return Handle;
 	}
 
 	FRemoteObjectHandlePrivate FRemoteObjectHandlePrivate::FromIdNoResolve(FRemoteObjectId ObjectId)
@@ -873,6 +887,83 @@ namespace UE::CoreUObject::Private
 			check(false);
 		}
 		return FRemoteObjectHandlePrivate(Obj);
+	}
+
+	void FRemoteObjectHandlePrivate::AssignFromRawPayload(UPTRINT InPayload)
+	{
+		Payload = InPayload;
+	}
+
+	void FRemoteObjectHandlePrivate::AssignFromStubPointer(const UE::RemoteObject::Handle::FRemoteObjectStub* Value)
+	{
+		if (RemoteObject::IsPointerOnRemoteHeap(this))
+		{
+			Payload = ((uint8)ERemoteObjectHandleType::RemoteId & HandleTypeMask) | (BitCast<UPTRINT>(Value->Id) & PayloadMask);
+		}
+		else
+		{
+			Payload = ((uint8)ERemoteObjectHandleType::StubPointer & HandleTypeMask) | (BitCast<UPTRINT>(Value) & PayloadMask);
+		}
+	}
+
+	void FRemoteObjectHandlePrivate::AssignFromObjectPointer(const UObject* Value)
+	{
+		if (RemoteObject::IsPointerOnRemoteHeap(this))
+		{
+			Payload = ((uint8)ERemoteObjectHandleType::RemoteId & HandleTypeMask) | (BitCast<UPTRINT>(FObjectHandleUtils::GetRemoteId(Value)) & PayloadMask);
+		}
+		else
+		{
+			Payload = ((uint8)ERemoteObjectHandleType::ObjectPointer & HandleTypeMask) | (BitCast<UPTRINT>(Value) & PayloadMask);
+		}
+	}
+
+	void FRemoteObjectHandlePrivate::AssignFromRemoteId(FRemoteObjectId Value)
+	{
+		Payload = ((uint8)ERemoteObjectHandleType::RemoteId & HandleTypeMask) | (BitCast<UPTRINT>(Value) & PayloadMask);
+	}
+
+	bool UE::CoreUObject::Private::FRemoteObjectHandlePrivate::UEOpEquals(FRemoteObjectHandlePrivate RHS) const
+	{
+		using namespace UE::CoreUObject::Private;
+		using namespace UE::RemoteObject::Handle;
+
+		// if Lhs and Rhs are both ObjectPointers, we compare the actual pointers
+		// as not every object will have a valid FRemoteObjectId
+		if (ExtractHandleType() == ERemoteObjectHandleType::ObjectPointer)
+		{
+			if (RHS.ExtractHandleType() == ERemoteObjectHandleType::ObjectPointer)
+			{
+				return ExtractObjectPointer() == RHS.ExtractObjectPointer();
+			}
+		}
+
+		// however, if one of the two is not an ObjectPointer, then at least that one has
+		// a FRemoteObjectId and we can try to get a remote id from both of them to compare
+		return GetRemoteId() == RHS.GetRemoteId();
+	}
+
+	const UE::RemoteObject::Handle::FRemoteObjectStub* UE::CoreUObject::Private::FRemoteObjectHandlePrivate::ToStub() const
+	{
+		using namespace UE::RemoteObject::Handle;
+
+		if (ExtractHandleType() == ERemoteObjectHandleType::RemoteId)
+		{
+			FRemoteObjectId RemoteId = ExtractRemoteId();
+			FRemoteObjectStub* StubPointer = RemoteObject::Private::ObjectMaps->FindOrAddStub(RemoteId, FRemoteServerId{});
+			return StubPointer;
+		}
+		else if (ExtractHandleType() == ERemoteObjectHandleType::StubPointer)
+		{
+			return ExtractStubPointer();
+		}
+		else if (ExtractHandleType() == ERemoteObjectHandleType::ObjectPointer)
+		{
+			FRemoteObjectHandlePrivate StubHandle = ConvertToRemoteHandle(const_cast<UObject*>(ExtractObjectPointer()));
+			return StubHandle.ToStub();
+		}
+
+		return nullptr;
 	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 

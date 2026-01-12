@@ -148,7 +148,7 @@ inline FNetHandle& FNetHandle::operator=(FNetHandle&& Other)
 inline uint64 FNetHandle::GetId() const
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	return (Value.GetIdNumber() >> 1);
+	return (Value.GetIdNumber() >> 2);
 #else
 	return BitCast<FInternalValue>(Value).Id;
 #endif

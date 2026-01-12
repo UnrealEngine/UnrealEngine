@@ -426,10 +426,4 @@ uint32 UMultiServerNode::GetConnectionCount() const
 void UMultiServerNode::NotifyMultiServerConnected(const FString& LocalServerId, const FString& ConnectedRemoteServerId, AMultiServerBeaconClient* ConnectionToServer)
 {
 	OnMultiServerConnectedEvent.Broadcast(LocalServerId, ConnectedRemoteServerId, ConnectionToServer);
-
-	// If this was the last server to connect, now we're all connected
-	if (GetConnectionCount() == GetNumExpectedConnections())
-	{
-		OnAllServersConnectedEvent.Broadcast(this);
-	}
 }

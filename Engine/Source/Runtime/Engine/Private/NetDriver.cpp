@@ -7644,17 +7644,17 @@ void UNetDriver::CreateReplicationSystem(bool bInitAsClient)
 				const FRemoteObjectId RemoteObjectId = ObjectPtr.GetRemoteId();
 				const uint64 RemoteObjectIdValue = RemoteObjectId.GetIdNumber();
 
-				// Shift away the reserved bit in FRemoteObjectId so we're just left with the server id and serial number
+				// Shift away the reserved bits in FRemoteObjectId so we're just left with the server id and serial number
 				// which will be embedded in the NetRefHandle serial.
-				const uint64 Serial = (RemoteObjectIdValue >> 1);
+				const uint64 Serial = (RemoteObjectIdValue >> 2);
 
 				return Serial;
 			});
 
 			Params.NetRefHandleSerialToObject.BindLambda([this](const uint64 Serial)
 			{
-				// Shift left to made room for the reserved bit on FRemoteObjectId.
-				const uint64 RemoteObjectIdValue = (Serial << 1);
+				// Shift left to made room for the reserved bits on FRemoteObjectId.
+				const uint64 RemoteObjectIdValue = (Serial << 2);
 				const FRemoteObjectId RemoteObjectId = FRemoteObjectId::CreateFromInt(RemoteObjectIdValue).GetLocalized();
 
 				return TObjectPtr<UObject>(FObjectPtr(RemoteObjectId));

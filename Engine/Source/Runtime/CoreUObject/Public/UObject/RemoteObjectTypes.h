@@ -35,7 +35,7 @@ namespace UE::RemoteObject::Handle
 }
 
 constexpr inline int32 REMOTE_OBJECT_SERVER_ID_BIT_SIZE = 10;
-constexpr inline int32 REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE = 53;
+constexpr inline int32 REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE = 52;
 
 constexpr inline uint64 MAX_REMOTE_OBJECT_SERVER_ID = ((uint64_t)1 << REMOTE_OBJECT_SERVER_ID_BIT_SIZE) - 1;
 constexpr inline uint64 MAX_REMOTE_OBJECT_SERIAL_NUMBER = ((uint64_t)1 << REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE) - 1;
@@ -226,7 +226,7 @@ private:
 	{
 		struct
 		{
-			uint64 Reserved : 1;	/* Reserved for static flag in NetGUID */
+			uint64 Reserved : 2;  /* Reserved for static flag in NetGUID and FRemoteObjectHandle */
 			uint64 SerialNumber : REMOTE_OBJECT_SERIAL_NUMBER_BIT_SIZE;
 			uint64 ServerId : REMOTE_OBJECT_SERVER_ID_BIT_SIZE;
 		};

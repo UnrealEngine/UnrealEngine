@@ -116,6 +116,11 @@ public:
 		return OnAllServersConnectedEvent;
 	}
 
+	void BroadcastAllServersConnected()
+	{
+		OnAllServersConnectedEvent.Broadcast(this);
+	}
+
 private:
 	FOnAllServersConnectedEvent OnAllServersConnectedEvent;
 

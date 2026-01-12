@@ -2980,7 +2980,7 @@ FORCEINLINE_DEBUGGABLE void KillReference(UObject*& Object) { Object = nullptr; 
 FORCEINLINE_DEBUGGABLE void MakeRemoteHandleReference(UObject*& Object) 
 { 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	Object = reinterpret_cast<UObject*>(FObjectHandle::ConvertToRemoteHandle(Object).PointerOrHandle);
+	Object = reinterpret_cast<UObject*>(FObjectHandle::ConvertToRemoteHandle(Object).Payload);
 #endif
 }
 

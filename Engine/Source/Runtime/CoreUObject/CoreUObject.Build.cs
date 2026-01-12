@@ -43,6 +43,12 @@ public class CoreUObject : ModuleRules
 			}
 		);
 
+		if (Target.GlobalDefinitions.Contains("UE_WITH_REMOTE_OBJECT_HANDLE=1"))
+		{
+			// todo this is a bit hacky, we should have something like Target.bDstmEnabled
+			PrivateDependencyModuleNames.Add("libpas");
+		}
+
 		if (Target.bBuildWithEditorOnlyData || Target.Type == TargetType.Server)
 		{
 			PublicDefinitions.Add("WITH_VERSE_COMPILER=1");

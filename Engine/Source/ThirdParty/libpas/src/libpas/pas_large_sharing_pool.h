@@ -74,9 +74,9 @@ struct pas_large_sharing_node {
 	unsigned is_booted : 1;
     unsigned is_committed : 1;
     unsigned synchronization_style : 1;
-    unsigned mmap_capability : 1;
+    unsigned mmap_capability : 2;
 
-    unsigned index_in_min_heap : 28; /* it's a one-based index; it's zero to indicate that we're not in
+    unsigned index_in_min_heap : 27; /* it's a one-based index; it's zero to indicate that we're not in
                                         the min_heap. */
     
     pas_range range; /* Has to be a page range. */

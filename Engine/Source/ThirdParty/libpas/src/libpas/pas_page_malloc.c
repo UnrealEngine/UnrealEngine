@@ -224,12 +224,12 @@ void pas_page_malloc_zero_fill(void* base, size_t size)
 #ifdef _WIN32
 static bool should_mprotect_win32(bool do_mprotect, pas_mmap_capability mmap_capability)
 {
-    return do_mprotect && mmap_capability;
+    return do_mprotect && (mmap_capability == pas_may_mmap);
 }
 #else /* _WIN32 -> so !_WIN32 */
 static bool should_mprotect_posix(bool do_mprotect, pas_mmap_capability mmap_capability)
 {
-    return PAS_MPROTECT_DECOMMITTED && do_mprotect && mmap_capability;
+    return PAS_MPROTECT_DECOMMITTED && do_mprotect && (mmap_capability == pas_may_mmap);
 }
 #endif /* !_WIN32 */
 
@@ -396,7 +396,7 @@ static void decommit_impl(void* ptr, size_t size,
     perform_virtual_operation_spanning_reservations(ptr, size, virtual_reset_operation, "virtual_reset_operation");
 #else /* _WIN32 -> so !_WIN32 */
 #if PAS_OS(DARWIN)
-    if (pas_page_malloc_decommit_zero_fill && mmap_capability)
+    if (pas_page_malloc_decommit_zero_fill && (mmap_capability == pas_may_mmap))
         pas_page_malloc_zero_fill(ptr, size);
     else
         PAS_SYSCALL(madvise(ptr, size, MADV_FREE_REUSABLE));

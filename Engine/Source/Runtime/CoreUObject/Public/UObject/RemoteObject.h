@@ -27,6 +27,8 @@ namespace UE::RemoteObject
 	{
 		return FRemoteServerId::GetLocalServerId();
 	}
+
+	COREUOBJECT_API bool IsPointerOnRemoteHeap(const void* Pointer);
 }
 
 namespace UE::RemoteObject::Handle
