@@ -390,6 +390,9 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 
 		const TSharedPtr<IPropertyHandle> SequentialIndirectAxesButtonsPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bSequentialIndirectAxesButtons));
 		GizmoInteractionCategory.AddProperty(SequentialIndirectAxesButtonsPropertyHandle);
+		
+		const TSharedPtr<IPropertyHandle> AdditiveIndirectAxesPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bAdditiveIndirectAxes));
+		GizmoInteractionCategory.AddProperty(AdditiveIndirectAxesPropertyHandle);
 
 		const TSharedPtr<IPropertyHandle> DefaultRotateModePropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, RotateMode));
 		GizmoInteractionCategory.AddProperty(DefaultRotateModePropertyHandle);
