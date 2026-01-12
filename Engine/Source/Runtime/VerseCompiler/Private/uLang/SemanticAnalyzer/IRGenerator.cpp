@@ -490,6 +490,7 @@ private:
         case EAstNodeType::Context_Project:
         case EAstNodeType::Context_CompilationUnit:
         case EAstNodeType::Context_Package:
+        case EAstNodeType::Ir_AllOne:
         case EAstNodeType::Ir_For:
         case EAstNodeType::Ir_ForBody:
         case EAstNodeType::Ir_ArrayAdd:
@@ -764,6 +765,43 @@ private:
         return ResultNormalType;
     }
 
+    TSRef<CIrAllOne> WrapIteration(TSRef<CExprCodeBlock>& ForCodeBlock, const CTypeBase* ResultType)
+    {
+        ForCodeBlock->IrSetResultType(ResultType);
+
+        bool bCanFail = ForCodeBlock->CanFail(ForCodeBlock->_AssociatedScope->GetPackage());
+        TSRef<CIrAllOne> IrAll = NewIrNode<CIrAllOne>(Move(ForCodeBlock));
+        IrAll->_bCanFail = bCanFail;
+        IrAll->IrSetResultType(ResultType);
+        IrAll->_bGenerateResult = true;
+        return IrAll;
+    }
+
+    TSRef<CIrAllOne> SetupIteration(STempBinding& SourceBinding, const CTypeBase* ElementType, const CTypeBase* ResultType, CDataDefinition** OutElementDefinition, CIrFor** OutForBody)
+    {
+        TSRef<CControlScope> ForCodeBlockScope = SourceBinding.CodeBlock->_AssociatedScope->CreateNestedControlScope();
+        TSRef<CExprCodeBlock> ForCodeBlock = NewIrNode<CExprCodeBlock>(1);
+        ForCodeBlock->_AssociatedScope = ForCodeBlockScope;
+
+        TSRef<CControlScope> ForScope = ForCodeBlock->_AssociatedScope->CreateNestedControlScope();
+        TSRef<CDataDefinition> ElementDefinition = ForScope->CreateDataDefinition(_Program.GetSymbols()->AddChecked("Item", true));
+        ElementDefinition->SetType(ElementType);
+        *OutElementDefinition = ElementDefinition.Get();
+
+        TSRef<CIrFor> For = NewIrNode<CIrFor>(
+            ElementDefinition,
+            NewIrNode<CExprIdentifierData>(_Program, *ElementDefinition),
+            NewIrNode<CExprIdentifierData>(_Program, *SourceBinding.Definition),
+            nullptr);
+        For->_AssociatedScope = Move(ForScope);
+        For->IrSetResultType(ResultType);
+
+        *OutForBody = For.Get();
+        ForCodeBlock->AppendSubExpr(Move(For));
+
+        return WrapIteration(ForCodeBlock, ResultType);
+    }
+
     // Given a result type and an expression yielding a value in the result type's domain, return an expression that
     // yields the value of the provided expression in the representation of the result type.
     TSPtr<CExpressionBase> MaybeCoerceToType(TSRef<CExpressionBase> Value, const CTypeBase* ResultType)
@@ -925,18 +963,9 @@ private:
 
                     STempBinding SourceBinding = BindValueToTemporaryInNewCodeBlock(Move(Value), _Program.GetSymbols()->AddChecked("Array", true));
 
-                    TSRef<CControlScope> ForScope = SourceBinding.CodeBlock->_AssociatedScope->CreateNestedControlScope();
-                    TSRef<CDataDefinition> ElementDefinition = ForScope->CreateDataDefinition(_Program.GetSymbols()->AddChecked("Item", true));
-                    ElementDefinition->SetType(SourceArrayType.GetElementType());
-
-                    TSRef<CIrFor> For = NewIrNode<CIrFor>(
-                        ElementDefinition,
-                        NewIrNode<CExprIdentifierData>(_Program, *ElementDefinition),
-                        NewIrNode<CExprIdentifierData>(_Program, *SourceBinding.Definition),
-                        nullptr);
-                    For->_bGenerateResult = true;
-                    For->_AssociatedScope = Move(ForScope);
-                    For->IrSetResultType(ResultType);
+                    CDataDefinition* ElementDefinition;
+                    CIrFor* ForExpr;
+                    TSRef<CIrAllOne> IrAll = SetupIteration(SourceBinding, SourceArrayType.GetElementType(), &ResultArrayType, &ElementDefinition, &ForExpr);
 
                     TSRef<CExprIdentifierData> Element = NewIrNode<CExprIdentifierData>(_Program, *ElementDefinition);
                     TSPtr<CExpressionBase> CoercedElement = MaybeCoerceToType(
@@ -946,9 +975,9 @@ private:
                     {
                         return nullptr;
                     }
-                    For->SetBody(NewIrNode<CIrForBody>(NewIrNode<CIrArrayAdd>(Move(CoercedElement.AsRef()))));
 
-                    SourceBinding.CodeBlock->AppendSubExpr(Move(For));
+                    ForExpr->SetBody(NewIrNode<CIrForBody>(NewIrNode<CIrArrayAdd>(Move(CoercedElement.AsRef()))));
+                    SourceBinding.CodeBlock->AppendSubExpr(Move(IrAll));
                     SourceBinding.CodeBlock->IrSetResultType(&ResultArrayType);
 
                     return Move(SourceBinding.CodeBlock);
@@ -964,18 +993,9 @@ private:
 
                     STempBinding SourceBinding = BindValueToTemporaryInNewCodeBlock(Move(Value), _Program.GetSymbols()->AddChecked("Generator", true));
 
-                    TSRef<CControlScope> ForScope = SourceBinding.CodeBlock->_AssociatedScope->CreateNestedControlScope();
-                    TSRef<CDataDefinition> ElementDefinition = ForScope->CreateDataDefinition(_Program.GetSymbols()->AddChecked("Item", true));
-                    ElementDefinition->SetType(SourceGeneratorType.GetElementType());
-
-                    TSRef<CIrFor> For = NewIrNode<CIrFor>(
-                        ElementDefinition,
-                        NewIrNode<CExprIdentifierData>(_Program, *ElementDefinition),
-                        NewIrNode<CExprIdentifierData>(_Program, *SourceBinding.Definition),
-                        nullptr);
-                    For->_bGenerateResult = true;
-                    For->_AssociatedScope = Move(ForScope);
-                    For->IrSetResultType(ResultType);
+                    CDataDefinition* ElementDefinition;
+                    CIrFor* ForExpr;
+                    TSRef<CIrAllOne> IrAll = SetupIteration(SourceBinding, SourceGeneratorType.GetElementType(), &ResultGeneratorType, &ElementDefinition, &ForExpr);
 
                     TSRef<CExprIdentifierData> Element = NewIrNode<CExprIdentifierData>(_Program, *ElementDefinition);
                     TSPtr<CExpressionBase> CoercedElement = MaybeCoerceToType(
@@ -985,9 +1005,9 @@ private:
                     {
                         return nullptr;
                     }
-                    For->SetBody(NewIrNode<CIrForBody>(NewIrNode<CIrArrayAdd>(Move(CoercedElement.AsRef()))));
 
-                    SourceBinding.CodeBlock->AppendSubExpr(Move(For));
+                    ForExpr->SetBody(NewIrNode<CIrForBody>(NewIrNode<CIrArrayAdd>(Move(CoercedElement.AsRef()))));
+                    SourceBinding.CodeBlock->AppendSubExpr(Move(IrAll));
                     SourceBinding.CodeBlock->IrSetResultType(&ResultGeneratorType);
 
                     return Move(SourceBinding.CodeBlock);
@@ -999,7 +1019,11 @@ private:
 
                     STempBinding SourceBinding = BindValueToTemporaryInNewCodeBlock(Move(Value), _Program.GetSymbols()->AddChecked("Map", true));
 
-                    TSRef<CControlScope> ForScope = SourceBinding.CodeBlock->_AssociatedScope->CreateNestedControlScope();
+                    TSRef<CControlScope> ForCodeBlockScope = SourceBinding.CodeBlock->_AssociatedScope->CreateNestedControlScope();
+                    TSRef<CExprCodeBlock> ForCodeBlock = NewIrNode<CExprCodeBlock>(1);
+                    ForCodeBlock->_AssociatedScope = ForCodeBlockScope;
+
+                    TSRef<CControlScope> ForScope = ForCodeBlock->_AssociatedScope->CreateNestedControlScope();
 
                     TSRef<CDataDefinition> MapKeyDefinition = ForScope->CreateDataDefinition(_Program.GetSymbols()->AddChecked("Key", true));
                     MapKeyDefinition->SetType(SourceMapType.GetKeyType());
@@ -1013,7 +1037,6 @@ private:
                         nullptr,
                         NewIrNode<CExprIdentifierData>(_Program, *SourceBinding.Definition),
                         nullptr);
-                    For->_bGenerateResult = true;
                     For->_AssociatedScope = Move(ForScope);
                     For->IrSetResultType(&ResultMapType);
 
@@ -1037,7 +1060,11 @@ private:
 
                     For->SetBody(NewIrNode<CIrForBody>(NewIrNode<CIrMapAdd>(Move(CoercedMapKey.AsRef()), Move(CoercedMapValue.AsRef()))));
 
-                    SourceBinding.CodeBlock->AppendSubExpr(Move(For));
+                    ForCodeBlock->AppendSubExpr(Move(For));
+
+                    TSRef<CIrAllOne> IrAll = WrapIteration(ForCodeBlock, &ResultMapType); // Body is included in Filters
+
+                    SourceBinding.CodeBlock->AppendSubExpr(Move(IrAll));
                     SourceBinding.CodeBlock->IrSetResultType(&ResultMapType);
 
                     return Move(SourceBinding.CodeBlock);
@@ -2064,28 +2091,12 @@ private:
         return IrNode;
     }
 
-    TSRef<CExprIf> GenIf(CExprIf& AstNode)
-    {
-        TSRef<CExprCodeBlock> Condition = GenCodeBlock(*AstNode.GetCondition());
-
-        TGuardValue<CScope*> ScopeGuard(_Scope, AstNode.GetCondition()->_AssociatedScope.Get());
-        ULANG_ASSERT(_Scope);
-
-        const CTypeBase* ResultType = AstNode.GetResultType(_Program);
-        TSPtr<CExpressionBase> Then = AstNode.GetThenClause()
-            ? CoerceToType(GenNode(*AstNode.GetThenClause()), ResultType)
-            : TSPtr<CExpressionBase>();
-        TSPtr<CExpressionBase> Else = CoerceToType(GenNode(AstNode.GetElseClause()), ResultType);
-        TSRef<CExprIf> IrNode = NewIrNode<CExprIf>(Move(Condition), Move(Then), Move(Else));
-        return IrNode;
-    }
-
-    bool IsGenerator(CExpressionBase& Expr)
+    bool IsGenerator(const CExpressionBase& Expr)
     {
         if (Expr.GetNodeType() == EAstNodeType::Definition_Data
-         || Expr.GetNodeType() == EAstNodeType::Definition_IterationPair)
+            || Expr.GetNodeType() == EAstNodeType::Definition_IterationPair)
         {
-            CExprDefinition& Definition = static_cast<CExprDefinition&>(Expr);
+            const CExprDefinition& Definition = static_cast<const CExprDefinition&>(Expr);
             if (Definition.Value())
             {
                 const CNormalType& IterableType = Definition.Value()->GetResultType(_Program)->GetNormalType();
@@ -2100,6 +2111,116 @@ private:
         return false;
     }
 
+ /*
+ * The CExprIf type encodes an if expression.
+ * 
+ * It's nothing fancy unless the condition contains generators
+ *
+ * if(generators, definitions, conditions) { then_expr }
+ * else { else_expr }
+ *
+ * Where the generators, definitions, and conditions can come in any order.
+ *
+ * This is transformed into
+ *
+ * one
+ * {
+ *   ir_for(generator)
+ *   {
+ *     definition
+ *     if (condition)
+ *     {
+ *       break out of all ir_for returning expr1
+ *     }
+ *   }
+ * }
+ * else 
+ * {
+ *    expr2
+ * }
+ *
+ *  Only one each of generator, definition, and condition is show, but they can be nested arbitrarly.
+ *
+ * ResultDestination is available in the code generator.
+ */
+
+    TSRef<CExpressionBase> GenIf(CExprIf& AstNode)
+    {
+        // Check if condition contains an iterator
+        bool bHasIterator = false;
+        for (const TSRef<CExpressionBase>& SubExpr : AstNode.GetCondition()->GetSubExprs())
+        {
+            if (IsGenerator(*SubExpr))
+            {
+                bHasIterator = true;
+                break;
+            }
+        }
+        if (!bHasIterator)
+        {
+            TSRef<CExprCodeBlock> Condition = GenCodeBlock(*AstNode.GetCondition());
+
+            TGuardValue<CScope*> ScopeGuard(_Scope, AstNode.GetCondition()->_AssociatedScope.Get());
+            ULANG_ASSERT(_Scope);
+
+            const CTypeBase* ResultType = AstNode.GetResultType(_Program);
+            TSPtr<CExpressionBase> Then = AstNode.GetThenClause()
+                ? CoerceToType(GenNode(*AstNode.GetThenClause()), ResultType)
+                : TSPtr<CExpressionBase>();
+            TSPtr<CExpressionBase> Else = CoerceToType(GenNode(AstNode.GetElseClause()), ResultType);
+            TSRef<CExprIf> IrNode = NewIrNode<CExprIf>(Move(Condition), Move(Then), Move(Else));
+            return IrNode;
+        }
+        else
+        {
+            TGuardValue<CScope*> ScopeGuard(_Scope, AstNode.GetCondition()->_AssociatedScope.Get());
+            ULANG_ASSERT(_Scope);
+
+            CAstPackage* ScopePackage = _Scope->GetPackage();
+            ULANG_ASSERT(ScopePackage);
+
+            TSRef<CExprCodeBlock> IrNode = NewIrNode<CExprCodeBlock>(2);
+            TSRef<CExprCodeBlock> CurrentBlock = IrNode;
+            for (const TSRef<CExpressionBase>& Filter : AstNode.GetCondition()->GetSubExprs())
+            {
+                TGuardValue<const Vst::Node*> MappedVstNodeGuard(_MappedVstNode, Filter->GetMappedVstNode());
+
+                if (IsGenerator(*Filter))
+                { // Generate CIrFor
+                    TSRef<CIrFor> For = Filter->GetNodeType() == EAstNodeType::Definition_IterationPair
+                        ? GenIrFor(static_cast<CExprIterationPairDefinition&>(*Filter))
+                        : GenIrFor(static_cast<CExprDataDefinition&>(*Filter));
+                    TSRef<CExprCodeBlock> ForBody = NewIrNode<CExprCodeBlock>(1);
+                    For->SetBody(ForBody);
+                    For->IrSetResultType(AstNode.IrGetResultType());
+
+                    CurrentBlock->AppendSubExpr(Move(For));
+                    CurrentBlock = Move(ForBody);
+                }
+                else
+                {
+                    CurrentBlock->AppendSubExpr(GenNode(*Filter));
+                }
+            }
+
+            const CTypeBase* ResultType = AstNode.GetResultType(_Program);
+
+            TSPtr<CExpressionBase> Then = AstNode.GetThenClause()
+                ? CoerceToType(GenNode(*AstNode.GetThenClause()), ResultType)
+                : TSPtr<CExpressionBase>();
+            CurrentBlock->AppendSubExpr(NewIrNode<CIrForBody>(Move(Then), false));
+
+            TSPtr<CExpressionBase> Else = CoerceToType(GenNode(AstNode.GetElseClause()), ResultType);
+
+            TSRef<CIrAllOne> IrOne = NewIrNode<CIrAllOne>(Move(IrNode), Move(Else));
+            IrOne->_bCanFail = AstNode.CanFail(ScopePackage);
+            
+            return IrOne;
+        }
+    }
+
+
+
    /*
     * The CExprIteration type encodes
     * 
@@ -2109,7 +2230,7 @@ private:
     * 
     * This is transformed into
     *
-    * do 
+    * all
     * {
     *   ir_for(generator) 
     *   {
@@ -2124,7 +2245,7 @@ private:
     *  Only one each of generator, definition, and condition is show, but they can be nested arbitrarly as long as
     *  the outermost is a generator.
     * 
-    * ResultDestination is created by the code generator for now. It will be explicit in the IR in the future.
+    * ResultDestination is created by the code generator when compiling the all expression.
     */
 
     TSRef<CIrFor> GenIrFor(CExprDataDefinition& DataDefinition)
@@ -2140,9 +2261,9 @@ private:
     }
 
 
-    TSRef<CExprCodeBlock> GenIteration(CExprIteration& AstNode)
+    TSRef<CIrAllOne> GenIteration(CExprIteration& AstNode)
     {
-        TGuardValue<CScope*> ScopeGuard(_Scope, AstNode._AssociatedScope.Get());
+        TGuardValue<CScope*> ScopeGuard(_Scope, AstNode._Filters->_AssociatedScope.Get());
         ULANG_ASSERT(_Scope);
 
         CAstPackage* ScopePackage = _Scope->GetPackage();
@@ -2150,9 +2271,7 @@ private:
 				
         TSRef<CExprCodeBlock> IrNode = NewIrNode<CExprCodeBlock>(2);
         TSRef<CExprCodeBlock> CurrentBlock = IrNode;
-        bool bOutermost = true;
-        bool bGenerateResult = true;
-        for (const TSRef<CExpressionBase>& Filter : AstNode._Filters) 
+        for (const TSRef<CExpressionBase>& Filter : AstNode._Filters->GetSubExprs()) 
         {
             TGuardValue<const Vst::Node*> MappedVstNodeGuard(_MappedVstNode, Filter->GetMappedVstNode());
 
@@ -2161,14 +2280,6 @@ private:
                 TSRef<CIrFor> For = Filter->GetNodeType() == EAstNodeType::Definition_IterationPair
                     ? GenIrFor(static_cast<CExprIterationPairDefinition&>(*Filter))
                     : GenIrFor(static_cast<CExprDataDefinition&>(*Filter));
-                For->_bOutermost = bOutermost;
-                For->_bGenerateResult = bGenerateResult;
-                if (bOutermost)
-                {
-                  For->_bCanFail = AstNode.CanFail(ScopePackage);
-                }
-                bOutermost = false;
-                bGenerateResult = false;
                 TSRef<CExprCodeBlock> ForBody = NewIrNode<CExprCodeBlock>(1);
                 For->SetBody(ForBody);
                 For->IrSetResultType(AstNode.IrGetResultType());
@@ -2185,7 +2296,11 @@ private:
         ULANG_ASSERTF(AstNode._Body.IsValid(), "Missing body in for");
         CurrentBlock->AppendSubExpr(NewIrNode<CIrForBody>(NewIrNode<CIrArrayAdd>(GenNode(*AstNode._Body))));
 
-        return IrNode;
+        TSRef<CIrAllOne> IrAll = NewIrNode<CIrAllOne>(Move(IrNode));
+        IrAll->_bCanFail = AstNode.CanFail(ScopePackage);
+        IrAll->IrSetResultType(AstNode.IrGetResultType());
+
+        return IrAll;
     }
 
     TSRef<CExprLoop> GenLoop(CExprLoop& AstNode)
@@ -2247,7 +2362,7 @@ private:
     {
         TSRef<CExprSyncIterated> IrNode = NewIrNode<CExprSyncIterated>();
         IrNode->SetBody(GenNode(AstNode._Body));
-        for (const TSRef<CExpressionBase>& Filter : AstNode._Filters)
+        for (const TSRef<CExpressionBase>& Filter : AstNode._Filters->GetSubExprs())
         {
             IrNode->AddFilter(GenNode(*Filter));
         }
@@ -2258,7 +2373,7 @@ private:
     {
         TSRef<CExprRushIterated> IrNode = NewIrNode<CExprRushIterated>();
         IrNode->SetBody(GenNode(AstNode._Body));
-        for (const TSRef<CExpressionBase>& Filter : AstNode._Filters)
+        for (const TSRef<CExpressionBase>& Filter : AstNode._Filters->GetSubExprs())
         {
             IrNode->AddFilter(GenNode(*Filter));
         }
@@ -2269,7 +2384,7 @@ private:
     {
         TSRef<CExprRaceIterated> IrNode = NewIrNode<CExprRaceIterated>();
         IrNode->SetBody(GenNode(AstNode._Body));
-        for (const TSRef<CExpressionBase>& Filter : AstNode._Filters)
+        for (const TSRef<CExpressionBase>& Filter : AstNode._Filters->GetSubExprs())
         {
             IrNode->AddFilter(GenNode(*Filter));
         }

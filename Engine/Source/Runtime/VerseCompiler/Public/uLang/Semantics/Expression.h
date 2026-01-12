@@ -127,6 +127,7 @@ class CTypeVariable;
     v(Flow_Return, CExprReturn)             /* Return statement - return expr */ \
     v(Flow_ProfileBlock, CExprProfileBlock) /* profile block */\
     \
+    v(Ir_AllOne, CIrAllOne)                         /* Bounded iteration over an iterable type - either for(Num:Nums) {DoStuff(Num)} or if (Num:Nums) { DoStuff(Num) } else { DoOtyherStuff() } */ \
     v(Ir_For, CIrFor)                               /* Bounded iteration over an iterable type - for(Num:Nums) {DoStuff(Num)} */ \
     v(Ir_ForBody, CIrForBody)                       /* Only used inside CIrFor, and only around the body of the innermost CIrFor */ \
     v(Ir_ArrayAdd, CIrArrayAdd)                     /* Append an item to an array */ \
@@ -2033,6 +2034,7 @@ public:
     // Methods
 
     explicit CExprCodeBlock(int32_t ReserveSubExprNum = 0) : CExprCompoundBase(ReserveSubExprNum) {}
+    explicit CExprCodeBlock(TArray<TSRef<CExpressionBase>>&& SubExprs) : CExprCompoundBase(Move(SubExprs)) { }
 
     virtual EAstNodeType     GetNodeType() const override  { return EAstNodeType::Flow_CodeBlock; }
     virtual CUTF8String      GetErrorDesc() const override { return "code block"; }
@@ -2133,22 +2135,19 @@ class AUTORTFM_DISABLE CExprIteration : public CExpressionBase
 {
 public:
     CExprIteration() {}
+    CExprIteration(TSPtr<CExprCodeBlock>&& Filters) : _Filters(Move(Filters)) {}
 
     void SetBody(TSPtr<CExpressionBase>&& Body)     { _Body = Move(Body); }
-    void AddFilter(TSRef<CExpressionBase>&& Filter) { _Filters.Add(Move(Filter)); }
+    void AddFilter(TSRef<CExpressionBase>&& Filter) { _Filters->AppendSubExpr(Filter); }
 
     UE_API virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override;
     virtual bool CanFail(const CAstPackage* Package) const override { return _Body->CanFail(Package); }
     virtual EAstNodeType   GetNodeType() const override  { return EAstNodeType::Flow_Iteration; }
     virtual CUTF8String    GetErrorDesc() const override { return "for"; }
-    virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.VisitArray("Filters", _Filters); Visitor.Visit("Body", _Body); }
+    virtual void VisitChildren(SAstVisitor& Visitor) const override { Visitor.Visit("Filters", _Filters); Visitor.Visit("Body", _Body); }
 
 public:
-    // The scope containing the variables used for iterating
-    TSPtr<CControlScope> _AssociatedScope;
-
-    // The "filters" that are used
-    TArray<TSRef<CExpressionBase>> _Filters;
+    TSPtr<CExprCodeBlock> _Filters;
 
     // Expression to evaluate for every iteration that gets past the filters step
     TSPtr<CExpressionBase> _Body;
@@ -3051,13 +3050,52 @@ public:
 };
 
 /**
- * Bounded iteration
+ * Used to represent either an all or a one. In the one case it may contain an else part.
  **/
+class AUTORTFM_DISABLE CIrAllOne : public CExpressionBase
+{
+public:
+    CIrAllOne(TSRef<CExprCodeBlock>&& Iteration)
+        : CExpressionBase(EVstMappingType::Ir)
+        , _bAll(true)
+        , _Iteration(Move(Iteration)) {
+    }
+
+    CIrAllOne(TSRef<CExprCodeBlock>&& Iteration, TSPtr<CExpressionBase>&& Else)
+        : CExpressionBase(EVstMappingType::Ir)
+        , _bAll(false)
+        , _Iteration(Move(Iteration))
+        , _Else(Move(Else)) {
+    }
+
+    UE_API virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override;
+    virtual bool CanFail(const CAstPackage* Package) const override { return _bCanFail; }
+    virtual void VisitChildren(SAstVisitor& Visitor) const override {
+        Visitor.Visit("Iteration", _Iteration);
+        if (_Else)
+        {
+            Visitor.Visit("Else", _Else);
+        }
+    }
+    virtual void VisitImmediates(SAstVisitor& Visitor) const override
+    {
+        CExpressionBase::VisitImmediates(Visitor);
+        Visitor.VisitImmediate("bGenerateResult", _bGenerateResult);
+    }
+
+    virtual EAstNodeType   GetNodeType() const override { return EAstNodeType::Ir_AllOne; }
+    virtual CUTF8String    GetErrorDesc() const override { return _bAll ? "ir_all" : "ir_one"; }
+
+    bool _bAll;
+    bool _bCanFail{ false };
+    bool _bGenerateResult{ true };
+    TSRef<CExprCodeBlock>  _Iteration;
+    TSPtr<CExpressionBase> _Else;       // Can only be valid if this node represents a one. 
+};
+
 class AUTORTFM_DISABLE CIrFor : public CExpressionBase
 {
 public:
-    bool _bOutermost{ true };
-    bool _bGenerateResult{ true };
     bool _bCanFail{ false };
 
     const TSPtr<CDataDefinition> _KeyMember;
@@ -3085,7 +3123,6 @@ public:
     virtual void VisitImmediates(SAstVisitor& Visitor) const override
     {
         CExpressionBase::VisitImmediates(Visitor);
-        Visitor.VisitImmediate("bGenerateResult", _bGenerateResult);
         if (_KeyMember)
         {
             Visitor.VisitImmediate("KeyMember", *_KeyMember);
@@ -3107,12 +3144,14 @@ public:
 /**
  * Wraps the innermost body of CIrFor
  * It wraps the code not inside the failure context of CIrFor.
+ * Name is now incorrect since it's also used for if with iteration.
  **/
 class AUTORTFM_DISABLE CIrForBody : public CExpressionBase
 {
 public:
-    CIrForBody(TSPtr<CExpressionBase>&& Body)
+    CIrForBody(TSPtr<CExpressionBase>&& Body, bool bIsFor = true)
         : CExpressionBase(EVstMappingType::Ir)
+        , _bIsFor(bIsFor)
         , _Body(Body) {}
 
     void SetBody(TSPtr<CExpressionBase>&& Body) { _Body = Move(Body); }
@@ -3127,6 +3166,7 @@ public:
 
 public:
     // Expression to evaluate outside the failure contexts of the enclosing CIrFor
+    bool _bIsFor;  // If true then part of a for, otherwise part of an if condition
     TSPtr<CExpressionBase> _Body;
 };
 

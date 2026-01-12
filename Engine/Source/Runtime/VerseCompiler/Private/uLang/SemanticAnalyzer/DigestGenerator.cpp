@@ -1816,6 +1816,7 @@ private:
         case EAstNodeType::Flow_Break:
         case EAstNodeType::Flow_Return:
         case EAstNodeType::Flow_ProfileBlock:
+        case EAstNodeType::Ir_AllOne:
         case EAstNodeType::Ir_For:
         case EAstNodeType::Ir_ForBody:
         case EAstNodeType::Ir_ArrayAdd:

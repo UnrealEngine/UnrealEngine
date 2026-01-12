@@ -786,15 +786,17 @@ bool CExprIf::CanFail(const CAstPackage* Package) const
 //---------------------------------------------------------------------------------------
 const CExpressionBase* CExprIteration::FindFirstAsyncSubExpr(const CSemanticProgram& Program) const
 {
-    for (CExpressionBase* Filter : _Filters)
+    if (_Filters)
     {
-        const CExpressionBase* AsyncExpr = Filter->FindFirstAsyncSubExpr(Program);
-        if (AsyncExpr)
+        for (CExpressionBase* Filter : _Filters->GetSubExprs())
         {
-            return AsyncExpr;
+            const CExpressionBase* AsyncExpr = Filter->FindFirstAsyncSubExpr(Program);
+            if (AsyncExpr)
+            {
+                return AsyncExpr;
+            }
         }
     }
-
     return _Body.IsValid() ? _Body->FindFirstAsyncSubExpr(Program) : nullptr;
 }
 
@@ -843,6 +845,29 @@ CIrConvertFromDynamic::CIrConvertFromDynamic(const CTypeBase* ResultType, TSRef<
     : CExprUnaryOp(Move(Operand), EVstMappingType::Ir)
 {
     IrSetResultType(ResultType);
+}
+
+//=======================================================================================
+// CIrAllOne Methods
+//=======================================================================================
+
+//---------------------------------------------------------------------------------------
+const CExpressionBase* CIrAllOne::FindFirstAsyncSubExpr(const CSemanticProgram& Program) const
+{
+    const CExpressionBase* AsyncExpr = _Iteration->FindFirstAsyncSubExpr(Program);
+    if (AsyncExpr)
+    {
+        return AsyncExpr;
+    }
+    if (_Else)
+    {
+        AsyncExpr = _Else->FindFirstAsyncSubExpr(Program);
+        if (AsyncExpr)
+        {
+            return AsyncExpr;
+        }
+    }
+    return nullptr;
 }
 
 //=======================================================================================
