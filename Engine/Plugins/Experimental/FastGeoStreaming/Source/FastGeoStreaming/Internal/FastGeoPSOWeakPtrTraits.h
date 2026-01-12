@@ -5,6 +5,8 @@
 #include "PSOPrecacheComponent.h"
 #include "FastGeoWeakElement.h"
 
+#if UE_WITH_PSO_PRECACHING
+
 // Specialization: if T : FFastGeoComponent -> use FWeakFastGeoComponent
 template<typename T>
 struct TPSOWeakPtrTraits<T, typename TEnableIf<TIsDerivedFrom<T, FFastGeoComponent>::Value>::Type>
@@ -14,3 +16,5 @@ struct TPSOWeakPtrTraits<T, typename TEnableIf<TIsDerivedFrom<T, FFastGeoCompone
 	static WeakType Make(T* Ptr) { return WeakType(Ptr); }
 	static T* Get(const WeakType& W) { return W.Get<T>(); }
 };
+
+#endif // UE_WITH_PSO_PRECACHING
