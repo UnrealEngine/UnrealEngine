@@ -9,13 +9,22 @@
   "CreatedByURL": "https://epicgames.com",
   "EnabledByDefault": false,
   "CanContainContent": false,
-  "IsBetaVersion" : true,
   "Installed": false,
   "Modules": [
     {
+      "Name": "MP4Utilities",
+      "Type": "Runtime",
+      "LoadingPhase": "PostEngineInit"
+    },
+    {
+      "Name": "MP4Boxes",
+      "Type": "Runtime",
+      "LoadingPhase": "PostEngineInit"
+    },
+    {
       "Name": "MP4Muxer",
       "Type": "Runtime",
-      "LoadingPhase": "Default"
+      "LoadingPhase": "PostEngineInit"
     }
   ]
 }

@@ -12,6 +12,7 @@ namespace UnrealBuildTool.Rules
 					"ElectraBase",
 					"ElectraCodecFactory",
 					"ElectraDecoders",
+                    "MP4Utilities",
 					"libOpus"
                 });
 		}

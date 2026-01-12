@@ -15,7 +15,8 @@ namespace UnrealBuildTool.Rules
 					"ElectraBase",
                     "ElectraSamples",
 					"ElectraCodecFactory",
-					"ElectraDecoders"
+					"ElectraDecoders",
+                    "MP4Utilities"
                 });
 
             if (Target.Platform == UnrealTargetPlatform.Win64)

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Utils/VideoDecoderHelpers.h"
-#include "Utilities/UtilitiesMP4.h"
+#include "MP4Utilities.h"
 #include "MediaDecoderOutput.h"
 
 namespace Electra
@@ -31,13 +31,13 @@ void FColorimetryHelper::Update(uint8 colour_primaries, uint8 transfer_character
 
 void FColorimetryHelper::Update(const TArray<uint8>& InFromCOLRBox)
 {
-	Electra::UtilitiesMP4::FMP4AtomReader boxReader(InFromCOLRBox);
+	MP4Utilities::FMP4AtomReader boxReader(InFromCOLRBox);
 	uint32 Type;
 	if (!boxReader.Read(Type))
 	{
 		return;
 	}
-	if (Type != Electra::UtilitiesMP4::MakeBoxAtom('n','c','l','x') && Type != Electra::UtilitiesMP4::MakeBoxAtom('n', 'c', 'l', 'c'))
+	if (Type != MP4Utilities::MakeBoxAtom('n','c','l','x') && Type != MP4Utilities::MakeBoxAtom('n', 'c', 'l', 'c'))
 	{
 		return;
 	}
@@ -47,7 +47,7 @@ void FColorimetryHelper::Update(const TArray<uint8>& InFromCOLRBox)
 	{
 		return;
 	}
-	if (Type == Electra::UtilitiesMP4::MakeBoxAtom('n', 'c', 'l', 'x') && !boxReader.Read(video_full_range_flag))
+	if (Type == MP4Utilities::MakeBoxAtom('n', 'c', 'l', 'x') && !boxReader.Read(video_full_range_flag))
 	{
 		return;
 	}
@@ -258,7 +258,7 @@ void FHDRHelper::UpdateFromMPEGBoxes(int32 BitDepth, const FColorimetryHelper& I
 
 	if (InMDCVBox.Num())
 	{
-		Electra::UtilitiesMP4::FMP4AtomReader boxReader(InMDCVBox);
+		MP4Utilities::FMP4AtomReader boxReader(InMDCVBox);
 
 		struct mastering_display_colour_volume
 		{
@@ -304,7 +304,7 @@ void FHDRHelper::UpdateFromMPEGBoxes(int32 BitDepth, const FColorimetryHelper& I
 
 	if (InCLLIBox.Num())
 	{
-		Electra::UtilitiesMP4::FMP4AtomReader boxReader(InCLLIBox);
+		MP4Utilities::FMP4AtomReader boxReader(InCLLIBox);
 
 		uint16 max_content_light_level = 0;			// MaxCLL
 		uint16 max_pic_average_light_level = 0;		// MaxFALL

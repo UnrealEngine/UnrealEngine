@@ -3,9 +3,9 @@
 #include "Utils/MPEG/ElectraBitstreamProcessor_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
-#include "Utilities/UtilitiesMP4.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "ElectraDecodersUtils.h"
+#include "MP4Utilities.h"
 
 
 class FElectraDecoderBitstreamProcessorH264::FImpl
@@ -275,7 +275,7 @@ IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProces
 	uint32* LastNALU = (uint32*)ElectraDecodersUtil::AdvancePointer(NALU, InOutAccessUnit.DataSize);
 	while(NALU < LastNALU)
 	{
-		uint32 naluLen = Electra::GetFromBigEndian(*NALU);
+		uint32 naluLen = MP4Utilities::GetFromBigEndian(*NALU);
 
 		// Check the nal_ref_idc in the NAL unit for dependencies.
 		uint8 nal = *(const uint8*)(NALU + 1);
@@ -315,7 +315,7 @@ IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProces
 
 		if (Impl->bReplaceLengthWithStartcode)
 		{
-			*NALU = Electra::GetFromBigEndian(0x00000001U);
+			*NALU = MP4Utilities::GetFromBigEndian(0x00000001U);
 		}
 		NALU = ElectraDecodersUtil::AdvancePointer(NALU, naluLen + 4);
 	}

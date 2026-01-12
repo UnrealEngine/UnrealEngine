@@ -13,7 +13,7 @@
 #include "IElectraDecoder.h"
 #include "IElectraDecoderOutputAudio.h"
 #include "ElectraDecodersUtils.h"
-#include "Utilities/UtilitiesMP4.h"		// for parsing the 'dfLa' box
+#include "MP4Utilities.h"				// for parsing the 'dfLa' box
 #include "Utilities/ElectraBitstream.h"
 #include "Utils/ElectraBitstreamProcessorDefault.h"
 
@@ -323,7 +323,7 @@ bool FElectraFlacDecoder::Parse_dfLa(FdfLaConfig& OutConfig, const TArray<uint8>
 		return !bFailOnError ? false : PostError(0, TEXT("Incomplete 'dfLa' box"), ERRCODE_INTERNAL_FAILED_TO_PARSE_CSD);
 	}
 
-	Electra::UtilitiesMP4::FMP4AtomReader rd(IndfLaBox);
+	MP4Utilities::FMP4AtomReader rd(IndfLaBox);
 	uint8 Value8 = 0;
 	rd.Read(Value8);		// Version
 	if (Value8 != 0)

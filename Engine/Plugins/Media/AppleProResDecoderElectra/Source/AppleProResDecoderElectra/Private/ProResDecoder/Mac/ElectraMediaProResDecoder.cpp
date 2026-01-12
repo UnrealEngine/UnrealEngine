@@ -13,7 +13,7 @@
 #include "IElectraDecoder.h"
 #include "IElectraDecoderOutputVideo.h"
 #include "ElectraDecodersUtils.h"
-#include "Utilities/UtilitiesMP4.h"	// to read the ProRes header, which is given in the form of an MP4 Atom
+#include "MP4Utilities.h"	// to read the ProRes header, which is given in the form of an MP4 Atom
 #include "Utils/ElectraBitstreamProcessorGenericVideo.h"
 #include "AppleProResDecoderElectraModule.h"
 #include "Apple/AppleElectraDecoderPlatformOutputFormatTypes.h"
@@ -725,10 +725,10 @@ bool FVideoDecoderProResElectra::ParseHeader(const void* InData, int32 InNumData
 		return false;
 	}
 	CurrentHeader.Reset();
-	Electra::UtilitiesMP4::FMP4AtomReader Reader(MakeConstArrayView<const uint8>(reinterpret_cast<const uint8*>(InData), InNumData));
+	MP4Utilities::FMP4AtomReader Reader(MakeConstArrayView<const uint8>(reinterpret_cast<const uint8*>(InData), InNumData));
 	Reader.Read(CurrentHeader.FrameSizeInBytes);
 	Reader.Read(CurrentHeader.FrameType);
-	if (CurrentHeader.FrameType != Electra::UtilitiesMP4::MakeBoxAtom('i','c','p','f'))
+	if (CurrentHeader.FrameType != MP4Utilities::MakeBoxAtom('i','c','p','f'))
 	{
 		return false;
 	}

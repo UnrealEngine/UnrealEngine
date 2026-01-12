@@ -344,7 +344,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::UpdateTrackSampleDurationMap(
 		FTimespan Duration;
 	};
 	TArray<FSampleTimes> SampleTimeDurations;
-	TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator, ESPMode::ThreadSafe> TkIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator();
+	TSharedPtr<MP4Boxes::FMP4Track::FIterator, ESPMode::ThreadSafe> TkIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator();
 	SampleTimeDurations.Reserve(TkIt->GetNumSamples());
 	auto It = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIterator();
 	do
@@ -373,9 +373,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::UpdateTrackIterator(const FTi
 		return;
 	}
 
-	TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator, ESPMode::ThreadSafe> TkIt =
-		TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(Electra::FTimeValue().SetFromTimespan(InForTime),
-			Electra::FTimeValue().SetFromMilliseconds(TrackSampleBuffer->TrackAndCodecInfo->bIsKeyframeOnlyFormat ? 0 : Config.NextKeyframeThresholdMillis));
+	TSharedPtr<MP4Boxes::FMP4Track::FIterator, ESPMode::ThreadSafe> TkIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(InForTime, FTimespan::FromMilliseconds(TrackSampleBuffer->TrackAndCodecInfo->bIsKeyframeOnlyFormat ? 0 : Config.NextKeyframeThresholdMillis));
 	if (!TkIt.IsValid())
 	{
 		LastErrorMessage = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetLastError();
@@ -449,7 +447,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandlePlaybackRangeChanges()
 	if (!FirstRangeSampleIt.IsValid())
 	{
 		// Locate the first and last sample numbers for the range
-		FTrackIterator RangeIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(Electra::FTimeValue().SetFromTimespan(PlaybackRange.GetLowerBoundValue()), Electra::FTimeValue::GetZero());
+		FTrackIterator RangeIt = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(PlaybackRange.GetLowerBoundValue(), FTimespan(0));
 		if (!RangeIt.IsValid())
 		{
 			LastErrorMessage = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetLastError();
@@ -1187,7 +1185,7 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::CreateDecoder()
 	// Add the extra boxes found in the sample description.
 	for(auto& boxIt : ci.ExtraBoxes)
 	{
-		FString BoxName = FString::Printf(TEXT("$%s_box"), *Electra::UtilitiesMP4::Printable4CC(boxIt.Key));
+		FString BoxName = FString::Printf(TEXT("$%s_box"), *MP4Utilities::Printable4CC(boxIt.Key));
 		CurrentCodecSpecificData.Add(BoxName, FVariant(boxIt.Value));
 	}
 	DecoderCfgParams.Append(CurrentCodecSpecificData);

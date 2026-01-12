@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ElectraDecodersUtils.h"
-#include "Utilities/UtilitiesMP4.h"
+#include "MP4Utilities.h"
 #include "Utils/Google/ElectraUtilsVPxVideo.h"
 
 
@@ -375,9 +375,9 @@ bool ParseCodecAV1(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForma
 			OutInfo.NumBitsLuma = dcr.GetBitDepth();
 			OutInfo.Extras.Emplace<AV1Video::FAV1CodecConfigurationRecord::FColorInfo>(dcr.GetColorInfo());
 			// Is a 'colr' box provided? And does it contain the mandated 'nclx' box?
-			Electra::UtilitiesMP4::FMP4AtomReader boxReader(IncolrBox);
+			MP4Utilities::FMP4AtomReader boxReader(IncolrBox);
 			uint32 Type;
-			if (boxReader.Read(Type) && Type == Electra::UtilitiesMP4::MakeBoxAtom('n','c','l','x'))
+			if (boxReader.Read(Type) && Type == MP4Utilities::MakeBoxAtom('n','c','l','x'))
 			{
 				uint16 colour_primaries, transfer_characteristics, matrix_coeffs;
 				uint8 video_full_range_flag = 0;

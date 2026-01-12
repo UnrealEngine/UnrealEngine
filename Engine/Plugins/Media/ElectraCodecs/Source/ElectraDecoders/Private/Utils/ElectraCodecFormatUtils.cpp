@@ -10,8 +10,8 @@
 #include "Utils/Google/ElectraUtilsVPxVideo.h"
 #include "Utils/AOMedia/ElectraUtilsAV1Video.h"
 
-#include "Utilities/MP4Boxes/MP4Boxes.h"
-#include "Utilities/UtilitiesMP4.h"
+#include "MP4Utilities.h"
+#include "MP4Boxes.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogElectraFormatUtils, Log, All);
 DEFINE_LOG_CATEGORY(LogElectraFormatUtils);
@@ -1328,10 +1328,10 @@ static int32 DetermineCodecTypeFromDCR_mp4a(Electra::FCodecTypeFormat& InOut)
 	{
 		if (const TArray<uint8>* wave_Box = InOut.ExtraBoxes.Find(Make4CC('w','a','v','e')))
 		{
-			TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxData, ESPMode::ThreadSafe>> ChildBoxes;
-			if (Electra::UtilitiesMP4::FMP4BoxLocatorReader::LocateAndReadRootBoxesFromBuffer(ChildBoxes, *wave_Box))
+			TArray<TSharedPtr<MP4Utilities::FMP4BoxData, ESPMode::ThreadSafe>> ChildBoxes;
+			if (MP4Utilities::FMP4BoxLocator::LocateAndReadRootBoxesFromBuffer(ChildBoxes, *wave_Box))
 			{
-				if (auto ESDS = ChildBoxes.FindByPredicate([](const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxData, ESPMode::ThreadSafe>& e) { return e->Type == Electra::UtilitiesMP4::MakeBoxAtom('e','s','d','s');} ))
+				if (auto ESDS = ChildBoxes.FindByPredicate([](const TSharedPtr<MP4Utilities::FMP4BoxData, ESPMode::ThreadSafe>& e) { return e->Type == MP4Utilities::MakeBoxAtom('e','s','d','s');} ))
 				{
 					NestedESDSBoxData = (*ESDS)->DataBuffer;
 					esds_Box = &NestedESDSBoxData;
@@ -1555,7 +1555,7 @@ static bool ProcessExtraBoxes(Electra::FCodecTypeFormat& InOut)
 {
 	if (const TArray<uint8>* btrt_Box = InOut.ExtraBoxes.Find(Make4CC('b','t','r','t')))
 	{
-		auto Btrt = StaticCastSharedPtr<Electra::UtilitiesMP4::FMP4BoxBTRT>(Electra::UtilitiesMP4::FMP4BoxBTRT::Create(nullptr, { *btrt_Box }));
+		auto Btrt = StaticCastSharedPtr<MP4Boxes::FMP4BoxBTRT>(MP4Boxes::FMP4BoxBTRT::Create(nullptr, { *btrt_Box }));
 		InOut.Bitrate = Btrt->GetMaxBitrate() ? Btrt->GetMaxBitrate() : InOut.Bitrate;
 		InOut.AverageBitrate = Btrt->GetAverageBitrate() ? Btrt->GetAverageBitrate() : InOut.AverageBitrate;
 	}

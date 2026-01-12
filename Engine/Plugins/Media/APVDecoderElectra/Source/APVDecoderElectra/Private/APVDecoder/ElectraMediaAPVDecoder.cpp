@@ -15,7 +15,7 @@
 #include "ElectraDecodersUtils.h"
 #include "Utils/OpenAPV/ElectraBitstreamProcessor_APV.h"
 #include "Utils/OpenAPV/ElectraUtilsAPVVideo.h"
-#include "Utilities/UtilitiesMP4.h"
+#include "MP4Utilities.h"
 
 #include "ElectraDecodersPlatformResources.h"
 
@@ -257,7 +257,6 @@ public:
 	{
 		TMap<FString, FVariant> DecoderFeatures;
 		GetFeatures(DecoderFeatures);
-		DecoderFeatures.Emplace(IElectraDecoderFeature::ModifiesInputAUInPlace, FVariant(true));
 		return FElectraDecoderBitstreamProcessorAPV::Create(DecoderFeatures, InitialCreationOptions);
 	}
 
@@ -542,21 +541,41 @@ IElectraDecoder::EDecoderError FVideoDecoderAPVElectra::DecodeAccessUnit(const F
 		oapv_bitb_t InputBS;
 		FMemory::Memzero(InputBS);
 		// The decoder checks for the `aPv1` magic which may not be present if we decode one sub frame from
-		// the access unit. We insert this magic, thereby modifying the bitstream which is why we are signalling
-		// this when creating the bitstream processor.
-		if (FramePBUs[0].PBUOffset < 4)
+		// the access unit. In this case we have to create a temporary buffer to prepend the magic.
+		uint8* TempAU = nullptr;
+		bool bHaveMagic = FramePBUs[0].PBUOffset >= 4 && *reinterpret_cast<const uint32*>(reinterpret_cast<const uint8*>(InInputAccessUnit.Data) + FramePBUs[0].PBUOffset - 4) == MP4Utilities::EndianSwap((uint32)0x61507631U);
+		if (!bHaveMagic)
 		{
-			PostError(0, TEXT("APV decoding failed, bad frame PBU offset"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+			TempAU = reinterpret_cast<uint8*>(FMemory::Malloc(FramePBUs[0].PBUSize + 4));
+			if (!TempAU)
+			{
+				PostError(0, TEXT("APV decoding failed, out of memory"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+				return IElectraDecoder::EDecoderError::Error;
+			}
+			FMemory::Memcpy(TempAU + 4, reinterpret_cast<const uint8*>(InInputAccessUnit.Data) + FramePBUs[0].PBUOffset, FramePBUs[0].PBUSize);
+			*reinterpret_cast<uint32*>(TempAU) = MP4Utilities::EndianSwap((uint32)0x61507631U);
+			InputBS.addr = TempAU;
+			InputBS.ssize = FramePBUs[0].PBUSize + 4;
+		}
+		else if (FramePBUs[0].PBUOffset >= 4)
+		{
+			InputBS.addr = (void*)(reinterpret_cast<const uint8*>(InInputAccessUnit.Data) + FramePBUs[0].PBUOffset - 4);
+			InputBS.ssize = FramePBUs[0].PBUSize + 4;
+		}
+		else
+		{
+			PostError(0, TEXT("Failed to decode APV. Malformed PBU?"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
 			return IElectraDecoder::EDecoderError::Error;
 		}
-		InputBS.addr = (void*)(reinterpret_cast<const uint8*>(InInputAccessUnit.Data) + FramePBUs[0].PBUOffset - 4);
-		InputBS.ssize = FramePBUs[0].PBUSize + 4;
-		*reinterpret_cast<uint32*>(InputBS.addr) = Electra::EndianSwap((uint32)0x61507631U);
 
 		oapvd_stat_t Stats;
 		FMemory::Memzero(Stats);
-
         int Result = oapvd_decode(DecoderInstance, &InputBS, &OutFrames, DecoderMetaInstance, &Stats);
+		if (TempAU)
+		{
+			FMemory::Free(TempAU);
+			TempAU = nullptr;
+		}
 
 		if (OAPV_FAILED(Result))
 		{

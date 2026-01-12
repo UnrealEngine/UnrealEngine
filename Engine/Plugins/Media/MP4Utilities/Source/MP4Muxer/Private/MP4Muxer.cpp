@@ -17,40 +17,10 @@
 #include "Math/BigInt.h"
 
 #include "MP4MuxerModule.h"
+#include "MP4Utilities.h"
 #include "MP4MuxerBoxes.h"
 
 #include <numeric>
-
-
-namespace TimeConversion
-{
-static int64 ToTimescale(uint32 InTargetDenominator, int64 InSourceNumerator, uint32 InSourceDenominator)
-{
-	if (InTargetDenominator == InSourceDenominator)
-	{
-		return InSourceNumerator;
-	}
-	else if (InSourceNumerator == 0)
-	{
-		return 0;
-	}
-	else if (InSourceDenominator == 0 || InTargetDenominator == 0)
-	{
-		return InSourceNumerator >= 0 ? 0x7fffffffffffffffLL : -0x7fffffffffffffffLL;
-	}
-
-	bool bIsNeg = InSourceNumerator < 0;
-	TBigInt<128> n(bIsNeg ? -InSourceNumerator : InSourceNumerator);
-	TBigInt<128> d(InSourceDenominator);
-	TBigInt<128> s(InTargetDenominator);
-
-	n *= s;
-	n /= d;
-
-	int64 r = n.ToInt();
-	return bIsNeg ? -r : r;
-}
-}
 
 
 class FMP4RawMuxer : public IMP4RawMuxer, public FRunnable
@@ -273,7 +243,7 @@ bool FMP4RawMuxer::Start(FRequestTrackDataDelegate InSampleRequestDelegate, FSta
 	for(int32 i=0; i<TrackChunkSamples.Num(); ++i)
 	{
 		TrackChunkSamples[i].Timescale = TrackSpecs[i].Timescale;
-		TrackChunkSamples[i].InterleaveDurationNeeded = TimeConversion::ToTimescale(TrackSpecs[i].Timescale, Configuration.InterleaveDuration.GetTicks(), (uint32)ETimespan::TicksPerSecond);
+		TrackChunkSamples[i].InterleaveDurationNeeded = MP4Utilities::ConvertToTimescale(TrackSpecs[i].Timescale, Configuration.InterleaveDuration.GetTicks(), (uint32)ETimespan::TicksPerSecond);
 		if (!TrackChunkSamples[i].InterleaveDurationNeeded)
 		{
 			return SetError(FString::Printf(TEXT("Interleave duration not representable by a timescale of %u"), TrackSpecs[i].Timescale));
@@ -598,7 +568,7 @@ bool FMP4RawMuxer::WriteFileEnd()
 	int64 LongestTrackInMovieUnits = 0;
 	for(auto &tcs : TrackChunkSamples)
 	{
-		int64 TrackDurationInMovieUnits = TimeConversion::ToTimescale(MovieTimescale, tcs.TotalTrackDuration, tcs.Timescale);
+		int64 TrackDurationInMovieUnits = MP4Utilities::ConvertToTimescale(MovieTimescale, tcs.TotalTrackDuration, tcs.Timescale);
 		if (TrackDurationInMovieUnits > LongestTrackInMovieUnits)
 		{
 			LongestTrackInMovieUnits = TrackDurationInMovieUnits;

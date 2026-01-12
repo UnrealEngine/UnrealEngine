@@ -4,8 +4,7 @@
 #include "ElectraProtronPlayerImpl.h"
 #include "ElectraProtronPrivate.h"
 #include "MediaSamples.h"
-#include "Utilities/UtilitiesMP4.h"
-#include "Utilities/MP4Boxes/MP4Boxes.h"
+#include "MP4Boxes.h"
 #include "ElectraTextureSample.h"
 #include "IElectraAudioSample.h"
 

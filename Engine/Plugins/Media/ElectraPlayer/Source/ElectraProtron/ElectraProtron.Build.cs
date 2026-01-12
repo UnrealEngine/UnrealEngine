@@ -21,7 +21,9 @@ namespace UnrealBuildTool.Rules
 					"RHI",
 					"ElectraBase",
                     "ElectraDecoders",
-					"ElectraSamples"
+					"ElectraSamples",
+                    "MP4Utilities",
+                    "MP4Boxes"
 				});
 
 			PrivateIncludePathModuleNames.AddRange(

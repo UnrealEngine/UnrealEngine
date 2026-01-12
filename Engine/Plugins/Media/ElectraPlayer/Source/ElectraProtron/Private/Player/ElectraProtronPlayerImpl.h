@@ -11,9 +11,10 @@
 #include "Misc/Optional.h"
 #include "Math/Range.h"
 #include "Math/RangeSet.h"
-#include "Utilities/UtilitiesMP4.h"
-#include "Utilities/MP4Boxes/MP4Boxes.h"
-#include "Utilities/MP4Boxes/MP4Track.h"
+#include "MP4Utilities.h"
+#include "MP4DataReader.h"
+#include "MP4Boxes.h"
+#include "MP4Track.h"
 #include "CodecTypeFormat.h"
 #include "IElectraDecoder.h"
 #include "IElectraCodecFormatUtils.h"
@@ -24,6 +25,7 @@
 #include "Utils/AudioChannelMapper.h"
 #include "Utils/VideoDecoderHelpers.h"
 #include "ElectraProtronPlayerCache.h"
+#include "Utilities/BCP47-Helpers.h"
 
 
 
@@ -350,9 +352,9 @@ private:
 			FString Vendor;
 		};
 		FDecoderProviderInfo DecoderProviderInfo;
-		TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTRAK, ESPMode::ThreadSafe> TrackBox;
-		TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FFragmentInfo, ESPMode::ThreadSafe> FragmentInfo;
-		TSharedPtr<Electra::UtilitiesMP4::FMP4Track, ESPMode::ThreadSafe> MP4Track;
+		TSharedPtr<MP4Boxes::FMP4BoxTRAK, ESPMode::ThreadSafe> TrackBox;
+		TSharedPtr<MP4Boxes::FMP4Track::FFragmentInfo, ESPMode::ThreadSafe> FragmentInfo;
+		TSharedPtr<MP4Boxes::FMP4Track, ESPMode::ThreadSafe> MP4Track;
 		TWeakPtr<FTrackInfo, ESPMode::ThreadSafe> ReferencedTimecodeTrack;
 		uint32 TrackID = 0;
 		bool bIsUsable = false;
@@ -391,7 +393,7 @@ private:
 	};
 	using FMP4SamplePtr = TSharedPtr<FMP4Sample, ESPMode::ThreadSafe>;
 
-	using FTrackIterator = TSharedPtr<Electra::UtilitiesMP4::FMP4Track::FIterator, ESPMode::ThreadSafe>;
+	using FTrackIterator = TSharedPtr<MP4Boxes::FMP4Track::FIterator, ESPMode::ThreadSafe>;
 
 	struct FMP4TrackSampleBuffer
 	{
@@ -413,7 +415,7 @@ private:
 	void SendWorkerThreadMessage(FWorkerThreadMessage&& InMessage);
 
 	void InternalOpen(const FString& InFilename);
-	void GetTrackCodecInfo(Electra::FCodecTypeFormat& OutCodecInfo, const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrack, uint32 InTrackID);
+	void GetTrackCodecInfo(Electra::FCodecTypeFormat& OutCodecInfo, const TSharedPtr<MP4Boxes::FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrack, uint32 InTrackID);
 
 	void UpdateTrackLoader(int32 InCodecTypeIndex);
 
@@ -439,11 +441,11 @@ private:
 	TQueue<FWorkerThreadMessage, EQueueMode::Mpsc> WorkMessages;
 	FString LastErrorMessage;
 	bool bAbort = false;
-	TArray<TSharedPtr<Electra::UtilitiesMP4::FMP4BoxBase>> ParsedRootBoxes;
+	TArray<TSharedPtr<MP4Boxes::FMP4BoxBase>> ParsedRootBoxes;
 	TArray<TSharedPtr<FTrackInfo, ESPMode::ThreadSafe>> Tracks;
 	TArray<TArray<int32>> UsableTrackArrayIndicesByType;
 
-	Electra::FTimeFraction MovieDuration;
+	MP4Utilities::FFractionalTime MovieDuration;
 	FTimespan Duration;						// already converted `MovieDuration` for faster access
 	FTrackSelection TrackSelection;
 	TRangeSet<float> UnthinnedRates;
@@ -523,7 +525,7 @@ private:
 		volatile bool bTerminateThread = false;
 
 		TSharedPtr<FSharedPlayParams, ESPMode::ThreadSafe> SharedPlayParams;
-		TSharedPtr<Electra::IFileDataReader, ESPMode::ThreadSafe> Reader;
+		TSharedPtr<MP4Utilities::FMP4FileDataReader, ESPMode::ThreadSafe> Reader;
 		FString LastErrorMessage;
 
 		FCriticalSection LoadRequestLock;

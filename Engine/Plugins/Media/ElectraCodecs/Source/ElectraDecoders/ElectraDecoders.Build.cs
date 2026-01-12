@@ -33,6 +33,8 @@ namespace UnrealBuildTool.Rules
 					"MediaUtils",
                     "ElectraSamples",
 					"ElectraBase",
+                    "MP4Utilities",
+                    "MP4Boxes",
                     // Common codecs
 					"dr_libs"					// MPEG audio layer 3
 				});

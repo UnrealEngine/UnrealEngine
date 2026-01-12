@@ -90,6 +90,10 @@
       "Enabled": true
     },
     {
+      "Name": "MP4Utilities",
+      "Enabled": true
+    },
+    {
       "Name": "OpusDecoderElectra",
       "Enabled": true
     },

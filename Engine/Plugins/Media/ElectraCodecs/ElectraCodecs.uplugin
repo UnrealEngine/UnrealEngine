@@ -41,6 +41,10 @@
 		{
 			"Name": "ElectraUtil",
 			"Enabled": true
+		},
+		{
+			"Name": "MP4Utilities",
+			"Enabled": true
 		}
 	]
 }

@@ -3,6 +3,7 @@
 #include "StreamSegmentReaderCommon.h"
 #include "PlayerCore.h"
 #include "HTTP/HTTPManager.h"
+#include "MP4Utilities.h"
 #include "Demuxer/ParserISO14496-12.h"
 #include "Demuxer/ParserISO14496-12_Utils.h"
 #include "Demuxer/ParserISO13818-1.h"
@@ -778,10 +779,10 @@ void FStreamSegmentReaderCommon::FStreamHandler::HandleRequest()
 			};
 			// ISO/IEC 14496-12 ?
 			const uint32 boxName = GetUINT32BE(ProbeBytes + 4);
-			if (boxName == Electra::UtilitiesMP4::MakeBoxAtom('s','t','y','p') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','f') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('s','i','d','x')
-				|| boxName == Electra::UtilitiesMP4::MakeBoxAtom('f','t','y','p') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','v') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('e','m','s','g')
-				|| boxName == Electra::UtilitiesMP4::MakeBoxAtom('f','r','e','e') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('s','k','i','p') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('s','s','i','x')
-				|| boxName == Electra::UtilitiesMP4::MakeBoxAtom('p','r','f','t') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('u','d','t','a'))
+			if (boxName == MP4Utilities::MakeBoxAtom('s','t','y','p') || boxName == MP4Utilities::MakeBoxAtom('m','o','o','f') || boxName == MP4Utilities::MakeBoxAtom('s','i','d','x')
+				|| boxName == MP4Utilities::MakeBoxAtom('f','t','y','p') || boxName == MP4Utilities::MakeBoxAtom('m','o','o','v') || boxName == MP4Utilities::MakeBoxAtom('e','m','s','g')
+				|| boxName == MP4Utilities::MakeBoxAtom('f','r','e','e') || boxName == MP4Utilities::MakeBoxAtom('s','k','i','p') || boxName == MP4Utilities::MakeBoxAtom('s','s','i','x')
+				|| boxName == MP4Utilities::MakeBoxAtom('p','r','f','t') || boxName == MP4Utilities::MakeBoxAtom('u','d','t','a'))
 			{
 				ContainerFormat = FStreamSegmentRequestCommon::EContainerFormat::ISO_14496_12;
 			}
@@ -1095,8 +1096,8 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 		};
 		// ISO/IEC 14496-12 ?
 		const uint32 boxName = InitDataSize >= 8 ? GetUINT32BE(InitDataPtr + 4) : 0;
-		if (boxName == Electra::UtilitiesMP4::MakeBoxAtom('f','t','y','p') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('f','r','e','e') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('s','k','i','p')
-			|| boxName == Electra::UtilitiesMP4::MakeBoxAtom('p','d','i','n') || boxName == Electra::UtilitiesMP4::MakeBoxAtom('u','d','t','a'))
+		if (boxName == MP4Utilities::MakeBoxAtom('f','t','y','p') || boxName == MP4Utilities::MakeBoxAtom('f','r','e','e') || boxName == MP4Utilities::MakeBoxAtom('s','k','i','p')
+			|| boxName == MP4Utilities::MakeBoxAtom('p','d','i','n') || boxName == MP4Utilities::MakeBoxAtom('u','d','t','a'))
 		{
 			StaticSegmentDataReader.SetSourceBuffer(ResponseBuffer);
 			ContainerFormat = FStreamSegmentRequestCommon::EContainerFormat::ISO_14496_12;
@@ -1132,8 +1133,8 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 		// For self-initializing media we need to locate the 'moov' box.
 		UtilsMP4::FMP4RootBoxLocator BoxLocator;
 		TArray<UtilsMP4::FMP4RootBoxLocator::FBoxInfo> Boxes;
-		const TArray<uint32> FirstBox { Electra::UtilitiesMP4::MakeBoxAtom('f','t','y','p') };
-		const TArray<uint32> MoovBox { Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','v') };
+		const TArray<uint32> FirstBox { MP4Utilities::MakeBoxAtom('f','t','y','p') };
+		const TArray<uint32> MoovBox { MP4Utilities::MakeBoxAtom('m','o','o','v') };
 		FString InitSegmentUrl(InitURLToUse.Url.URL);
 
 		// Set up information for CMCD.
@@ -1168,7 +1169,7 @@ bool FStreamSegmentReaderCommon::FStreamHandler::FetchInitSegment(TSharedPtrTS<F
 			SetError(FString::Printf(TEXT("Self-initializing media 'moov' scan error: %s"),	*ErrMsg), INTERNAL_SEG_ERROR_INIT_SEGMENT_DOWNLOAD_ERROR);
 			return false;
 		}
-		const UtilsMP4::FMP4RootBoxLocator::FBoxInfo* Moov = Boxes.FindByPredicate([InType=Electra::UtilitiesMP4::MakeBoxAtom('m','o','o','v')](const UtilsMP4::FMP4RootBoxLocator::FBoxInfo& InBox){return InBox.Type == InType;});
+		const UtilsMP4::FMP4RootBoxLocator::FBoxInfo* Moov = Boxes.FindByPredicate([InType=MP4Utilities::MakeBoxAtom('m','o','o','v')](const UtilsMP4::FMP4RootBoxLocator::FBoxInfo& InBox){return InBox.Type == InType;});
 		if (Moov)
 		{
 			StaticSegmentDataReader.SetSourceBuffer(Moov->DataBuffer);

@@ -2,7 +2,7 @@
 
 #include "Utils/OpenAPV/ElectraUtilsAPVVideo.h"
 #include "Utilities/ElectraBitstream.h"
-#include "Utilities/UtilitiesMP4.h"
+#include "MP4Utilities.h"
 
 
 namespace ElectraDecodersUtil
@@ -144,9 +144,9 @@ namespace ElectraDecodersUtil
 					fi.ProfileIDC = *InapvCBox++;
 					fi.LevelIDC = *InapvCBox++;
 					fi.BandIDC = *InapvCBox++;
-					fi.FrameWidth = Electra::GetFromBigEndian(*reinterpret_cast<const uint32*>(InapvCBox));
+					fi.FrameWidth = MP4Utilities::GetFromBigEndian(*reinterpret_cast<const uint32*>(InapvCBox));
 					InapvCBox += 4;
-					fi.FrameHeight = Electra::GetFromBigEndian(*reinterpret_cast<const uint32*>(InapvCBox));
+					fi.FrameHeight = MP4Utilities::GetFromBigEndian(*reinterpret_cast<const uint32*>(InapvCBox));
 					InapvCBox += 4;
 					fi.ChromaFormatIDC = *InapvCBox >> 4;
 					fi.BitDepthMinus8 = *InapvCBox++ & 15;
@@ -221,14 +221,14 @@ namespace ElectraDecodersUtil
 			const uint8* EndOfPBUs = CurrentPBU + InAccessUnit.Num();
 			bool bHavePrimary = false;
 			// Skip over size and signature if present.
-			if (InAccessUnit.Num() >= 8 && Electra::GetFromBigEndian(reinterpret_cast<const uint32*>(CurrentPBU)[1]) == 0x61507631)
+			if (InAccessUnit.Num() >= 8 && MP4Utilities::GetFromBigEndian(reinterpret_cast<const uint32*>(CurrentPBU)[1]) == 0x61507631)
 			{
 				CurrentPBU += 8;
 			}
 			TMap<uint8, TArray<FPBU>> PBUs;
 			while(CurrentPBU < EndOfPBUs)
 			{
-				const uint32 PBUsize = Electra::GetFromBigEndian(*reinterpret_cast<const uint32*>(CurrentPBU));
+				const uint32 PBUsize = MP4Utilities::GetFromBigEndian(*reinterpret_cast<const uint32*>(CurrentPBU));
 				FPBU pbu;
 				pbu.Type = CurrentPBU[4];
 				pbu.Data = MakeConstArrayView(CurrentPBU + 4, PBUsize);
@@ -267,9 +267,10 @@ namespace ElectraDecodersUtil
 							return false;
 						}
 					}
-					if (cfgE && InType == 1)
+					// Record convenience values for primary frame only, or any type of frame if there is only one.
+					if (cfgE && (InType == 1 || PBUs.Num() == 1))
 					{
-						bHavePrimary = true;
+						bHavePrimary = InType == 1;
 						// Set the convenience values from the primary frame
 						Width = cfgE->FrameInfos[0].FrameWidth;
 						Height = cfgE->FrameInfos[0].FrameHeight;
@@ -279,7 +280,7 @@ namespace ElectraDecodersUtil
 						Band = cfgE->FrameInfos[0].BandIDC;
 						BitDepth = 8 + cfgE->FrameInfos[0].BitDepthMinus8;
 						// There can be at most one primary frame.
-						bIsNonConformant = bIsNonConformant | (cfgE->FrameInfos.Num() > 1);
+						bIsNonConformant = bIsNonConformant | (InType == 1 && cfgE->FrameInfos.Num() > 1);
 					}
 				}
 				return true;
@@ -339,18 +340,18 @@ namespace ElectraDecodersUtil
 			const uint8* CurrentPBU = AUBase;
 			const uint8* EndOfPBUs = CurrentPBU + InAccessUnit.Num();
 			// Skip over size and signature if present.
-			if (InAccessUnit.Num() >= 8 && Electra::GetFromBigEndian(reinterpret_cast<const uint32*>(CurrentPBU)[1]) == 0x61507631)
+			if (InAccessUnit.Num() >= 8 && MP4Utilities::GetFromBigEndian(reinterpret_cast<const uint32*>(CurrentPBU)[1]) == 0x61507631)
 			{
 				CurrentPBU += 8;
 			}
 			// If there is no size, skip over signature if present.
-			else if (InAccessUnit.Num() >= 4 && Electra::GetFromBigEndian(reinterpret_cast<const uint32*>(CurrentPBU)[0]) == 0x61507631)
+			else if (InAccessUnit.Num() >= 4 && MP4Utilities::GetFromBigEndian(reinterpret_cast<const uint32*>(CurrentPBU)[0]) == 0x61507631)
 			{
 				CurrentPBU += 4;
 			}
 			while(CurrentPBU < EndOfPBUs)
 			{
-				const uint32 PBUsize = Electra::GetFromBigEndian(*reinterpret_cast<const uint32*>(CurrentPBU));
+				const uint32 PBUsize = MP4Utilities::GetFromBigEndian(*reinterpret_cast<const uint32*>(CurrentPBU));
 				const uint8 Type = CurrentPBU[4];
 				// Any frame type PBU?
 				if (Type == 1 || Type == 2 || Type == 25 || Type == 26 || Type == 27)

@@ -45,7 +45,7 @@ uint32 FElectraProtronPlayer::FImpl::FLoaderThread::Run()
 		{
 			SharedPlayParams = MoveTemp(OpenRequest.SharedPlayParams);
 			check(SharedPlayParams.IsValid());
-			Reader = Electra::IFileDataReader::Create();
+			Reader = MP4Utilities::FMP4FileDataReader::Create();
 			FString Filename = MoveTemp(OpenRequest.Filename);
 			if (!Reader->Open(Filename))
 			{
@@ -266,7 +266,7 @@ void FElectraProtronPlayer::FImpl::FLoaderThread::RequestLoad(FMP4TrackSampleBuf
 	{
 		InTrackSampleBuffer->CurrentPlaybackRange = RangeNow;
 		// Locate the first and last sample numbers for the range
-		FTrackIterator RangeIt = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(Electra::FTimeValue().SetFromTimespan(RangeNow.GetLowerBoundValue()), Electra::FTimeValue::GetZero());
+		FTrackIterator RangeIt = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(RangeNow.GetLowerBoundValue(), FTimespan(0));
 		if (!RangeIt.IsValid())
 		{
 			LastErrorMessage = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetLastError();
@@ -291,9 +291,7 @@ void FElectraProtronPlayer::FImpl::FLoaderThread::RequestLoad(FMP4TrackSampleBuf
 		InTrackSampleBuffer->LastRangeSampleIt = MoveTemp(RangeIt);
 	}
 
-	FTrackIterator TkIt =
-		InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(Electra::FTimeValue().SetFromTimespan(InTime),
-			Electra::FTimeValue().SetFromMilliseconds(InTrackSampleBuffer->TrackAndCodecInfo->bIsKeyframeOnlyFormat ? 0 : Config.NextKeyframeThresholdMillis));
+	FTrackIterator TkIt = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->CreateIteratorAtKeyframe(InTime, FTimespan::FromMilliseconds(InTrackSampleBuffer->TrackAndCodecInfo->bIsKeyframeOnlyFormat ? 0 : Config.NextKeyframeThresholdMillis));
 	if (!TkIt.IsValid())
 	{
 		LastErrorMessage = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetLastError();
@@ -474,7 +472,7 @@ TSharedPtr<FElectraProtronPlayer::FImpl::FMP4Sample, ESPMode::ThreadSafe> FElect
 		return *CurrentSample;
 	}
 
-	auto CheckAbort = Electra::IBaseDataReader::FCancellationCheckDelegate::CreateLambda([&]()
+	auto CheckAbort = MP4Utilities::IMP4DataReaderBase::FCancellationCheckDelegate::CreateLambda([&]()
 	{
 		// We do NOT abort loading of a frame!
 		return false;
@@ -509,7 +507,7 @@ TSharedPtr<FElectraProtronPlayer::FImpl::FMP4Sample, ESPMode::ThreadSafe> FElect
 			NumRead = Reader->ReadData(TimecodeBuffer.GetData(), tcSampleSize, InOptionalTimecodeIt->GetSampleFileOffset(), CheckAbort);
 			if (NumRead == tcSampleSize)
 			{
-				Sample->AssociatedTimecode = InTimecodeInfo.ConvertToTimecode(Electra::GetFromBigEndian(TimecodeBuffer[0]));
+				Sample->AssociatedTimecode = InTimecodeInfo.ConvertToTimecode(MP4Utilities::GetFromBigEndian(TimecodeBuffer[0]));
 				Sample->AssociatedTimecodeFramerate = InTimecodeInfo.GetFrameRate();
 			}
 		}

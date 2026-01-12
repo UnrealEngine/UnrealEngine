@@ -10,7 +10,8 @@ namespace UnrealBuildTool.Rules
 		public MP4Muxer(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PrivateDependencyModuleNames.AddRange(new string[] {
-				"Core"
+				"Core",
+                "MP4Utilities"
             });
 		}
 	}
