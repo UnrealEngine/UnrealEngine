@@ -6390,7 +6390,7 @@ public:
 		}
 	}
 
-	static FOpResult InvokeWithSelf(FRunningContext Context, VFunction& Function, VValue Self, VFunction::Args&& IncomingArguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, VFunction::Args* NamedArgVals, bool bRequireConcreteEffectToken = true)
+	static FOpResult InvokeWithSelf(FRunningContext Context, VFunction& Function, VValue Self, VFunction::Args&& IncomingArguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {}, bool bRequireConcreteEffectToken = true)
 	{
 		VRestValue ReturnSlot(0);
 
@@ -6398,16 +6398,11 @@ public:
 
 		FOp* CallerPC = &StopInterpreterSentry;
 		VFrame* CallerFrame = nullptr;
-		TArrayView<TWriteBarrier<VUniqueString>> NamedArgsView;
-		if (NamedArgs)
-		{
-			NamedArgsView = *NamedArgs;
-		}
 		VFrame& Frame = MakeFrameForCallee(
 			Context, CallerPC, CallerFrame, &ReturnSlot, *Function.Procedure, Self, Function.ParentScope.Get(),
-			Arguments.Num(), NamedArgsView,
+			Arguments.Num(), NamedArgs,
 			[&](uint32 Arg) { return Arguments[Arg]; },
-			[&](uint32 NamedArg) { return (*NamedArgVals)[NamedArg]; });
+			[&](uint32 NamedArg) { return NamedArgVals[NamedArg]; });
 
 		// Check if we're inside native C++ code that was invoked by Verse
 		FNativeFrame* NativeFrame = Context.NativeFrame();
@@ -6478,7 +6473,7 @@ public:
 		return {Result, *Task};
 	}
 
-	static FOpResult Spawn(FRunningContext Context, VValue CalleeValue, VFunction::Args&& IncomingArguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, VFunction::Args* NamedArgVals)
+	static FOpResult Spawn(FRunningContext Context, VValue CalleeValue, VFunction::Args&& IncomingArguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs, TArrayView<VValue> NamedArgVals)
 	{
 		FNativeFrame* NativeFrame = Context.NativeFrame();
 		V_DIE_UNLESS(NativeFrame);
@@ -6493,16 +6488,11 @@ public:
 		FOpResult::EKind Result = FOpResult::Return;
 		if (VFunction* Callee = CalleeValue.DynamicCast<VFunction>())
 		{
-			TArrayView<TWriteBarrier<VUniqueString>> NamedArgsView;
-			if (NamedArgs)
-			{
-				NamedArgsView = *NamedArgs;
-			}
 			VFrame& Frame = MakeFrameForCallee(
 				Context, CallerSpec.PC, CallerSpec.Frame, CallerSpec.ReturnSlot, *Callee->Procedure, Callee->Self.Get(), Callee->ParentScope.Get(),
-				Arguments.Num(), NamedArgsView,
+				Arguments.Num(), NamedArgs,
 				[&](uint32 Arg) { return Arguments[Arg]; },
-				[&](uint32 NamedArg) { return (*NamedArgVals)[NamedArg]; });
+				[&](uint32 NamedArg) { return NamedArgVals[NamedArg]; });
 
 			FInterpreter Interpreter(
 				Context,
@@ -6524,7 +6514,7 @@ public:
 		}
 		else if (VNativeFunction* NativeCallee = CalleeValue.DynamicCast<VNativeFunction>())
 		{
-			V_DIE_IF(NamedArgs);
+			V_DIE_IF(!NamedArgs.IsEmpty());
 
 			Task->Suspend(Context); // So that Call.Return invokes Task->Resume()
 			Task->SetResumePCTransactionally(CallerSpec.PC);
@@ -6644,7 +6634,7 @@ public:
 	}
 };
 
-FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, Args* NamedArgVals, bool bRequireConcreteEffectToken)
+FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs, TArrayView<VValue> NamedArgVals, bool bRequireConcreteEffectToken)
 {
 	return FInterpreter::InvokeWithSelf(Context, *this, InSelf, MoveTemp(Arguments), NamedArgs, NamedArgVals, bRequireConcreteEffectToken);
 }
@@ -6655,12 +6645,12 @@ FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, VVal
 	{
 		TArray<TWriteBarrier<VUniqueString>> NamedArgs{*NamedArg};
 		Args NamedArgVals{Argument};
-		return FInterpreter::InvokeWithSelf(Context, *this, InSelf, VFunction::Args{Argument}, &NamedArgs, &NamedArgVals);
+		return FInterpreter::InvokeWithSelf(Context, *this, InSelf, VFunction::Args{Argument}, NamedArgs, NamedArgVals);
 	}
-	return FInterpreter::InvokeWithSelf(Context, *this, InSelf, VFunction::Args{Argument}, nullptr, nullptr);
+	return FInterpreter::InvokeWithSelf(Context, *this, InSelf, VFunction::Args{Argument});
 }
 
-FOpResult VFunction::Spawn(FRunningContext Context, VValue Callee, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs /*= nullptr*/, Args* NamedArgVals /*= nullptr*/)
+FOpResult VFunction::Spawn(FRunningContext Context, VValue Callee, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs, TArrayView<VValue> NamedArgVals)
 {
 	return FInterpreter::Spawn(Context, Callee, MoveTemp(Arguments), NamedArgs, NamedArgVals);
 }

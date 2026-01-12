@@ -1206,7 +1206,7 @@ FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRe
 		/*InConstructedToken = */ Self,
 		/*SkipBlocks = */ GlobalTrue(),
 		/*InitSuper = */ *MarkSuperFieldsCreatedFunction};
-	FOpResult Result = Constructor->InvokeWithSelf(Context, Self, MoveTemp(Arguments), nullptr, nullptr, bRequireConcreteEffectToken);
+	FOpResult Result = Constructor->InvokeWithSelf(Context, Self, MoveTemp(Arguments), {}, {}, bRequireConcreteEffectToken);
 	if (!Result.IsReturn())
 	{
 		return Result;
