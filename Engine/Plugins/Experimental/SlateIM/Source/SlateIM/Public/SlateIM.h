@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-
 #include "Layout/Margin.h"
 #include "Modules/ModuleInterface.h"
 #include "Styling/SlateColor.h"
@@ -75,6 +74,8 @@ namespace SlateIM
 #endif // WITH_EDITOR || WITH_ENGINE
 
 	/**
+	 * DEPRECATED! Please use the alternate method below.
+	 * 
 	 * Begins a new floating window root
 	 *
 	 * @param UniqueName a unique name to identify this window
@@ -86,7 +87,35 @@ namespace SlateIM
 	 *
 	 * @note Consider using FSlateIMWindowBase to handle creating and updating your Slate IM Window
 	 */
+	UE_DEPRECATED(5.8, "Please use the alternate method with the struct parameter.")
 	SLATEIM_API bool BeginWindowRoot(FName UniqueName, const FStringView& WindowTitle, FVector2f WindowSize, bool bShouldReopen = false);
+
+	struct FWindowParams
+	{
+		// The name of the window. This will also be displayed in the windows title bar
+		FStringView WindowTitle;
+
+		// The size to open the window at (does not update the size of an existing window)
+		FVector2f WindowSize = FVector2f::ZeroVector;
+
+		// If this window was created with a previous call to BeginWindow and then closed, passing in true will reopen the window and false will leave it closed. If the window has never been seen this parameter does nothing and the window will open
+		bool bShouldReopen = false;
+
+		// Window will be create always on top.
+		bool bAlwaysOnTop = false;
+	};
+
+	/**
+	 * Begins a new floating window root
+	 *
+	 * @param UniqueName a unique name to identify this window
+	 * @param Params Configuration parameters for the window.
+	 *
+	 * @return the current window state. True if open, false if closed or not updating
+	 *
+	 * @note Consider using FSlateIMWindowBase to handle creating and updating your Slate IM Window
+	 */
+	SLATEIM_API bool BeginWindowRoot(FName UniqueName, const FWindowParams& Params = {});
 
 #if WITH_ENGINE
 	// TODO - Game viewport widgets might need something to control HitTestability and cursor visibility

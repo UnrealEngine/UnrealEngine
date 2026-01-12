@@ -61,10 +61,11 @@ private:
 class FSlateIMWindowBase : public FSlateIMWidgetWithCommandBase
 {
 public:
-	FSlateIMWindowBase(FStringView WindowTitle, FVector2f WindowSize, const TCHAR* Command, const TCHAR* CommandHelp)
+	FSlateIMWindowBase(FStringView WindowTitle, FVector2f WindowSize, bool bAlwaysOnTop, const TCHAR* Command, const TCHAR* CommandHelp)
 		: FSlateIMWidgetWithCommandBase(Command, CommandHelp)
 		, WindowTitle(WindowTitle)
 		, WindowSize(WindowSize)
+		, bAlwaysOnTop(bAlwaysOnTop)
 	{}
 
 protected:
@@ -75,6 +76,7 @@ private:
 
 	FString WindowTitle;
 	FVector2f WindowSize;
+	bool bAlwaysOnTop;
 };
 
 /**

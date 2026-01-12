@@ -69,7 +69,7 @@ class FSlateStyleBrowser : public FSlateIMWindowBase
 {
 public:
 	FSlateStyleBrowser()
-		: FSlateIMWindowBase(TEXT("SlateIM Style Browser"), FVector2f(1000, 500), TEXT("SlateIM.ToggleSlateStyleBrowser"), TEXT("Opens a window that previews available slate styles"))
+		: FSlateIMWindowBase(TEXT("SlateIM Style Browser"), FVector2f(1000, 500), /* Always On Top */ false, TEXT("SlateIM.ToggleSlateStyleBrowser"), TEXT("Opens a window that previews available slate styles"))
 	{}
 	
 	virtual void DrawWindow(float DeltaTime) override;
@@ -87,7 +87,7 @@ class FSlateIMTestWindowWidget : public FSlateIMWindowBase
 {
 public:
 	FSlateIMTestWindowWidget(const TCHAR* Command, const TCHAR* CommandHelp)
-		: FSlateIMWindowBase(TEXT("SlateIM Test Suite"), FVector2f(700, 900), Command, CommandHelp)
+		: FSlateIMWindowBase(TEXT("SlateIM Test Suite"), FVector2f(700, 900), /* Always On Top */ false, Command, CommandHelp)
 	{}
 	
 	virtual void DrawWindow(float DeltaTime) override;
