@@ -303,6 +303,11 @@ static bool IsFoldable(const MIR::FInstruction* Instr, int32 EntryPointIndex)
 		case MIR::VK_SetMaterialOutput:
 		case MIR::VK_VTPageTableRead:
 		case MIR::VK_Call:
+		case MIR::VK_SubstrateHorizontalMixing:
+		case MIR::VK_SubstrateVerticalLayering:
+		case MIR::VK_SubstratePromoteToOperator:
+		case MIR::VK_SubstrateSlab:
+		case MIR::VK_SubstrateShadingModels:
 			return false;
 		default:
 			return true;
@@ -395,8 +400,21 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			Printer << TEXTVIEW("PixelMaterialInputs.Subsurface = 0") << EndOfStatement;
 		}
 
-		FString ParamName = (Stage == MIR::Stage_Pixel) ? FString{ TEXTVIEW("calc_pixel_material_inputs_other_inputs") } : FString{ TEXTVIEW("calc_pixel_material_inputs_analytic_derivatives_other_inputs") };
-		OutputShaderTemplateParams.Add(MoveTemp(ParamName), MoveTemp(Printer.Buffer));
+		FString ParamName = FString((Stage == MIR::Stage_Pixel) ? TEXT("calc_pixel_material_inputs_other_inputs") : TEXT("calc_pixel_material_inputs_analytic_derivatives_other_inputs"));
+		OutputShaderTemplateParams.Add(ParamName, MoveTemp(Printer.Buffer));
+
+		// Substrate extra code. For instance the shared local bases generation.
+		const FMaterialIRModule::FSubstrateData& SubstrateData = Module->GetSubstrateData();
+
+		FString* PixelMaterialOtherInputs = OutputShaderTemplateParams.Find(ParamName);
+		if (PixelMaterialOtherInputs)
+		{
+			PixelMaterialOtherInputs->Append(SubstrateData.PixelInputInitializerValuesHLSL);
+		}
+		else
+		{
+			OutputShaderTemplateParams.Add(ParamName, SubstrateData.PixelInputInitializerValuesHLSL);
+		}
 	}
 	
 	ENoOp LowerBlock(const MIR::FBlock& Block)
@@ -513,7 +531,12 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			case MIR::VK_TextureRead: LowerTextureRead(static_cast<const MIR::FTextureRead*>(Instr)); break;
 			case MIR::VK_VTPageTableRead: LowerVTPageTableRead(static_cast<const MIR::FVTPageTableRead*>(Instr)); break;
 			case MIR::VK_InlineHLSL: LowerInlineHLSL(static_cast<const MIR::FInlineHLSL*>(Instr)); break;
-			case MIR::VK_PromoteSubstrateParameter: LowerPromoteSubstrateParameter(static_cast<const MIR::FPromoteSubstrateParameter*>(Instr)); break;
+			case MIR::VK_SubstrateDefaultSlab: LowerSubstrateDefaultSlab(static_cast<const MIR::FSubstrateDefaultSlab*>(Instr)); break;
+			case MIR::VK_SubstrateSlab: LowerSubstrateSlab(static_cast<const MIR::FSubstrateSlab*>(Instr)); break;
+			case MIR::VK_SubstrateShadingModels: LowerSubstrateShadingModel(static_cast<const MIR::FSubstrateShadingModels*>(Instr)); break;
+			case MIR::VK_SubstrateHorizontalMixing: LowerSubstrateHorizontalMixing(static_cast<const MIR::FSubstrateHorizontalMixing*>(Instr)); break;
+			case MIR::VK_SubstrateVerticalLayering: LowerSubstrateVerticalLayering(static_cast<const MIR::FSubstrateVerticalLayering*>(Instr)); break;
+			case MIR::VK_SubstratePromoteToOperator: LowerSubstratePromoteToOperator(static_cast<const MIR::FSubstratePromoteToOperator*>(Instr)); break;
 			case MIR::VK_StageSwitch: LowerStageSwitch(static_cast<const MIR::FStageSwitch*>(Instr)); break;
 			case MIR::VK_HardwarePartialDerivative: LowerHardwarePartialDerivative(static_cast<const MIR::FHardwarePartialDerivative*>(Instr)); break;
 			case MIR::VK_Nop: LowerNop(static_cast<const MIR::FNop*>(Instr)); break;
@@ -871,115 +894,155 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 		}
 	}
 
-	struct FSubstrateLegacyArgument
+	void LowerSubstrateDefaultSlab(const MIR::FSubstrateDefaultSlab* SubstrateParameter)
 	{
-		MIR::FType ParameterType;
-		FStringView ParameterName;
-		EMaterialProperty MaterialProperty;
-		FStringView DefaultInlineHLSL;
-	};
+		Printer << TEXTVIEW("GetInitialisedSubstrateData();");
 
-	static TConstArrayView<FSubstrateLegacyArgument> GetSubstrateLegacyConversionArguments()
-	{
-		static const FSubstrateLegacyArgument LegacyArguments[] =
-		{
-			{ MIR::FType::MakeFloatVector(3), TEXTVIEW("BaseColor"), MP_BaseColor, {} },
-			{ MIR::FType::MakeFloatScalar(),  TEXTVIEW("Specular"), MP_SpecularColor, TEXTVIEW("0.5f") },
-			{ MIR::FType::MakeFloatScalar(),  TEXTVIEW("Metallic"), MP_Metallic, {} },
-			{ MIR::FType::MakeFloatScalar(),  TEXTVIEW("Roughness"), MP_Roughness, {} },
-			{ MIR::FType::MakeFloatScalar(),  TEXTVIEW("Anisotropy"), MP_Anisotropy, {} },
-			{ MIR::FType::MakeFloatVector(3), TEXTVIEW("SubSurfaceColor"), MP_SubsurfaceColor, TEXTVIEW("(float3)1") },
-			{ MIR::FType::MakeFloatScalar(),  TEXTVIEW("SubSurfaceProfileId"), MP_MAX, TEXTVIEW("0") },
-			{ MIR::FType::MakeFloatScalar(),  TEXTVIEW("ClearCoat"), MP_MAX, TEXTVIEW("1.0f") },
-			{ MIR::FType::MakeFloatScalar(),  TEXTVIEW("ClearCoatRoughness"), MP_MAX, TEXTVIEW("0.1f") },
-			{ MIR::FType::MakeFloatVector(3), TEXTVIEW("Emissive"), MP_EmissiveColor, {} },
-			{ MIR::FType::MakeFloatScalar(),  TEXTVIEW("Opacity"), MP_Opacity, {} },
-			{ MIR::FType::MakeFloatVector(3), TEXTVIEW("ThinTranslucentTransmittanceColor"), MP_MAX, TEXTVIEW("(float3)0.5f") },
-			{ MIR::FType::MakeFloatScalar(),  TEXTVIEW("ThinTranslucentSurfaceCoverage"), MP_MAX, TEXTVIEW("1.0f") },
-			{ MIR::FType::MakeFloatVector(3), TEXTVIEW("WaterScatteringCoefficients"), MP_MAX, {} },
-			{ MIR::FType::MakeFloatVector(3), TEXTVIEW("WaterAbsorptionCoefficients"), MP_MAX, {} },
-			{ MIR::FType::MakeFloatScalar(),  TEXTVIEW("WaterPhaseG"), MP_MAX, {} },
-			{ MIR::FType::MakeFloatVector(3), TEXTVIEW("ColorScaleBehindWater"), MP_MAX, TEXTVIEW("(float3)1.0f") },
-			{ MIR::FType::MakeIntScalar(),    TEXTVIEW("ShadingModel"), MP_MAX, TEXTVIEW("1") },
-			{ MIR::FType::MakeFloatVector(3), TEXTVIEW("RawNormal"), MP_Normal, TEXTVIEW("Parameters.TangentToWorld[2]") },
-			{ MIR::FType::MakeFloatVector(3), TEXTVIEW("RawTangent"), MP_Tangent, TEXTVIEW("Parameters.TangentToWorld[0]") },
-			{ MIR::FType::MakeFloatVector(3), TEXTVIEW("RawClearCoatNormal"), MP_Normal, TEXTVIEW("Parameters.TangentToWorld[2]") },
-			{ MIR::FType::MakeFloatVector(3), TEXTVIEW("RawCustomTangent"), MP_Tangent, TEXTVIEW("Parameters.TangentToWorld[0]") },
-			{ MIR::FType::MakeIntScalar(),    TEXTVIEW("SharedLocalBasisIndex"), MP_MAX, {} },
-			{ MIR::FType::MakeIntScalar(),    TEXTVIEW("ClearCoatBottomNormal_SharedLocalBasisIndex"), MP_MAX, {} },
-			{ MIR::FType::MakeIntScalar(),    TEXTVIEW("SharedLocalBasisTypes"), MP_MAX, TEXTVIEW("Parameters.SharedLocalBases.Types") },
-		};
-		return LegacyArguments;
 	}
 
-	static TConstArrayView<FSubstrateLegacyArgument> GetSubstrateUnlitArguments()
+	static FStringView GetSharedLocalBasesTypes(bool bFullySimplifiedInstruction)
 	{
-		static const FSubstrateLegacyArgument LegacyArguments[] =
-		{
-			{ MIR::FType::MakeFloatVector(3), TEXTVIEW("Emissive"), MP_EmissiveColor, {} },
-			{ MIR::FType::MakeFloatScalar(), TEXTVIEW("TransmittanceColor"), MP_MAX, TEXTVIEW("(float3)0.0f") },
-			{ MIR::FType::MakeFloatVector(3), TEXTVIEW("RawNormal"), MP_Normal, TEXTVIEW("Parameters.TangentToWorld[2]") },
-		};
-		return LegacyArguments;
+		return bFullySimplifiedInstruction ? TEXTVIEW("Parameters.SharedLocalBasesFullySimplified.Types") : TEXTVIEW("Parameters.SharedLocalBases.Types");
+	}
+	static FStringView GetSubstrateTree(bool bFullySimplifiedInstruction)
+	{
+		return bFullySimplifiedInstruction ? TEXTVIEW("Parameters.SubstrateTreeFullySimplified") : TEXTVIEW("Parameters.SubstrateTree");
 	}
 
-	void LowerPromoteSubstrateParameter(const MIR::FPromoteSubstrateParameter* SubstrateParameter)
+	void LowerSubstrateSlab(const MIR::FSubstrateSlab* SubstrateParameter)
 	{
-		Printer << TEXTVIEW("Parameters.SubstrateTree.PromoteParameterBlendedBSDFToOperator") << BeginArgs;
-		Printer.Tabs++;
-		Printer << NewLine << (SubstrateParameter->bIsUnlit ? TEXTVIEW("GetSubstrateUnlitBSDF") : TEXTVIEW("SubstrateConvertLegacyMaterialStatic")) << BeginArgs;
-		Printer.Tabs++;
-		Printer << ListSeparator << NewLine << TEXTVIEW("/*PixelFootprint:*/ Parameters.SubstratePixelFootprint");
+		Printer << TEXTVIEW("GetSubstrateSlabBSDF");
+		Printer << BeginArgs;
+		Printer << TEXTVIEW("Parameters.SubstratePixelFootprint") << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->Normal) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->DiffuseAlbedo) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->F0) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->F90) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->Roughness) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->Anisotropy) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->SSSProfileId) << TEXTVIEW(",");
+		Printer << TEXTVIEW("false") << TEXTVIEW(","); // bSupportDefaultSSSProfile
+		Printer << LowerValue(SubstrateParameter->SSSMFP) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->SSSMFPScale) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->SSSPhaseAniso) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->SSSType) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->EmissiveColor) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->SecondRoughness) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->SecondRoughnessWeight) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->SecondRoughnessAsSimpleClearCoat) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->ClearCoatUseSecondNormal) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->ClearCoatBottomNormal) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->FuzzAmount) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->FuzzColor) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->FuzzRoughness) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->GlintValue) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->GlintUV) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->SpecularProfileId) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->Thickness) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->IsThin) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->IsAtBottom) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->LocalBasisIndex) << TEXTVIEW(",");
+		Printer << GetSharedLocalBasesTypes(SubstrateParameter->bFullySimplifiedInstruction);
+		Printer << EndArgs;
+	}
 
-		TConstArrayView<FSubstrateLegacyArgument> Arguments = SubstrateParameter->bIsUnlit ? GetSubstrateUnlitArguments() : GetSubstrateLegacyConversionArguments();
+	void LowerSubstrateShadingModel(const MIR::FSubstrateShadingModels* SubstrateParameter)
+	{
+		Printer << TEXTVIEW("SubstrateConvertLegacyMaterial") << (SubstrateParameter->bHasDynamicShadingModels ? TEXTVIEW("Dynamic") : TEXTVIEW("Static"));
+		Printer << BeginArgs;
+		Printer << TEXTVIEW("Parameters.SubstratePixelFootprint") << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->BaseColor) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->Specular) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->Metallic) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->Roughness) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->Anisotropy) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->SubSurfaceColor) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->SubSurfaceProfileId) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->ClearCoat) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->ClearCoatRoughness) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->EmissiveColor) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->Opacity) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->ThinTranslucentTransmittanceColor) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->ThinTranslucentSurfaceCoverage) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->WaterScatteringCoefficients) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->WaterAbsorptionCoefficients) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->WaterPhaseG) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->ColorScaleBehindWater) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->ShadingModel) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->Normal) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->Tangent) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->ClearCoatNormal) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->CustomTangent) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->BasisIndexMacro) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->ClearCoat_BasisIndexMacro) << TEXTVIEW(",");
+		Printer << GetSharedLocalBasesTypes(SubstrateParameter->bFullySimplifiedInstruction);
+		Printer << EndArgs;
+	}
 
-		for (const FSubstrateLegacyArgument& Argument : Arguments)
+	void LowerSubstrateHorizontalMixing(const MIR::FSubstrateHorizontalMixing* SubstrateParameter)
+	{
+		if (SubstrateParameter->bParameterBlendingEnabled)
 		{
-			Printer << ListSeparator << NewLine << TEXTVIEW("/*") << Argument.ParameterName << TEXTVIEW("*/ ");
-
-			switch (Argument.MaterialProperty)
-			{
-				case MP_Normal: Printer << TEXTVIEW("float3(0,0,1)") << NewLine; break;
-				case MP_Tangent:  Printer << TEXTVIEW("float3(1,0,0)") << NewLine; break;
-
-				default:
-					if (Argument.MaterialProperty != MP_MAX && SubstrateParameter->PropertyArgs[Argument.MaterialProperty])
-					{
-						LowerValue(SubstrateParameter->PropertyArgs[Argument.MaterialProperty]);
-					}
-					else if (!Argument.DefaultInlineHLSL.IsEmpty())
-					{
-						Printer << Argument.DefaultInlineHLSL;
-					}
-					else if (TOptional<MIR::FPrimitive> PrimitiveType = Argument.ParameterType.AsPrimitive())
-					{
-						if (PrimitiveType->IsScalar())
-						{
-							Printer << TEXTVIEW("0.0f");
-						}
-						else
-						{
-							Printer << Argument.ParameterType << BeginArgs;
-							for (int32 ComponentIndex = 0; ComponentIndex < PrimitiveType->NumComponents(); ++ComponentIndex)
-							{
-								Printer << ListSeparator << TEXTVIEW("0.0f");
-							}
-							Printer << EndArgs;
-						}
-					}
-					else
-					{
-						UE_MIR_UNREACHABLE();
-					}
-					break;
-			}
+			Printer << TEXTVIEW("SubstrateHorizontalMixingParameterBlending");
+			Printer << BeginArgs;
+			Printer << LowerValue(SubstrateParameter->Background) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->Foreground) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->Mix) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->NormalMix) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->SharedLocalBasisIndexMacro) << TEXTVIEW(",");
+			Printer << GetSharedLocalBasesTypes(SubstrateParameter->bFullySimplifiedInstruction) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->BackgroundNoV) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->ForegroundNoV);
+			Printer << EndArgs;
 		}
+		else
+		{
+			Printer << GetSubstrateTree(SubstrateParameter->bFullySimplifiedInstruction) << TEXTVIEW(".SubstrateHorizontalMixing");
+			Printer << BeginArgs;
+			Printer << LowerValue(SubstrateParameter->Background) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->Foreground) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->Mix) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->OperatorIndex) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->MaxDistanceFromLeaves);
+			Printer << EndArgs;
+		}
+	}
 
-		Printer.Tabs--;
-		Printer << NewLine << EndArgs << ListSeparator;
-		Printer << NewLine << TEXTVIEW("0, 0, 0, 1");
-		Printer.Tabs--;
-		Printer << NewLine << EndArgs;
+	void LowerSubstrateVerticalLayering(const MIR::FSubstrateVerticalLayering* SubstrateParameter)
+	{
+		if (SubstrateParameter->bParameterBlendingEnabled)
+		{
+			Printer << TEXTVIEW("SubstrateVerticalLayeringParameterBlending");
+			Printer << BeginArgs;
+			Printer << LowerValue(SubstrateParameter->Top) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->Base) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->SharedLocalBasisIndexMacro) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->TopNoV) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->BaseNoV);
+			Printer << EndArgs;
+		}
+		else
+		{
+			Printer << GetSubstrateTree(SubstrateParameter->bFullySimplifiedInstruction) << TEXTVIEW(".SubstrateVerticalLayering");
+			Printer << BeginArgs;
+			Printer << LowerValue(SubstrateParameter->Top) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->Base) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->OperatorIndex) << TEXTVIEW(",");
+			Printer << LowerValue(SubstrateParameter->MaxDistanceFromLeaves);
+			Printer << EndArgs;
+		}
+	}
+
+	void LowerSubstratePromoteToOperator(const MIR::FSubstratePromoteToOperator* SubstrateParameter)
+	{
+		Printer << GetSubstrateTree(SubstrateParameter->bFullySimplifiedInstruction) << TEXTVIEW(".PromoteParameterBlendedBSDFToOperator");
+		Printer << BeginArgs;
+		Printer << LowerValue(SubstrateParameter->SubstrateDataInput) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->OperatorIndex) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->BSDFIndex) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->LayerDepth) << TEXTVIEW(",");
+		Printer << LowerValue(SubstrateParameter->bIsBottom);
+		Printer << EndArgs;
 	}
 
 	void EmitPreshaderBufferReadDoubleVector(const MIR::FPrimitive& PrimitiveType, uint32 GlobalComponentOffset)
@@ -2140,15 +2203,18 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 				Printer << EndOfStatement << CloseBlock << NewLine;
 				
 				// Print the LWC get function.
-				MIR::FType ReturnType = Instr->Arg->Type.GetPrimitive().ToScalarKind(MIR::EScalarKind::Double);
-				Printer << ReturnType << TEXTVIEW(" Get") << Instr->Name << TEXTVIEW("_LWC") << Signature
-					<< OpenBlock << TEXTVIEW("return ");
+				if (!Instr->Arg->Type.IsSubstrateData())
+				{
+					MIR::FType ReturnType = Instr->Arg->Type.GetPrimitive().ToScalarKind(MIR::EScalarKind::Double);
+					Printer << ReturnType << TEXTVIEW(" Get") << Instr->Name << TEXTVIEW("_LWC") << Signature
+						<< OpenBlock << TEXTVIEW("return ");
 				
-				Instr->Arg->Type.IsDouble()
-					? Printer << TEXTVIEW("Parameters.") << Instr->Name
-					: Printer << TEXTVIEW("WSPromote(Parameters.") << Instr->Name << TEXT(')');
-				
-				Printer << EndOfStatement << CloseBlock << NewLine;
+					Instr->Arg->Type.IsDouble()
+						? Printer << TEXTVIEW("Parameters.") << Instr->Name
+						: Printer << TEXTVIEW("WSPromote(Parameters.") << Instr->Name << TEXT(')');
+					
+					Printer << EndOfStatement << CloseBlock << NewLine;
+				}
 			}
 		}
 	}
@@ -2221,6 +2287,8 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 	{
 		const FMaterialIRModule::FStatistics ModuleStatistics = Module->GetStatistics();
 
+		const FMaterialIRModule::FSubstrateData& SubstrateData = Module->GetSubstrateData();
+
 		// material_declarations
 		{
 			Printer = {};
@@ -2231,11 +2299,6 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 				Printer << MIR::FType::FromMaterialValueType(PropertyType) << TEXT(' ') << *FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID) << EndOfStatement;
 			}
 			Printer << CloseBlock << TEXT(";\n");
-
-			// temporary placeholder support for Substrate
-			Printer << TEXTVIEW("#if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 1") << NewLine;
-			Printer << GetHLSLTypeString(FMaterialAttributeDefinitionMap::GetValueType(MP_FrontMaterial)) << TEXTVIEW(" FullySimplifiedFrontMaterial") << EndOfStatement;
-			Printer << TEXTVIEW("#endif") << NewLine;
 
 			OutputShaderTemplateParams.Add(TEXT("material_declarations"), MoveTemp(Printer.Buffer));
 		}
@@ -2254,6 +2317,10 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 					Printer << MIR::FType::FromMaterialValueType(PropertyAggregate->ToMaterialValueType()) << TEXT(' ') << *PropertyAggregate->Name.ToString() << EndOfStatement;
 				}
 			}
+
+			// Add Substrate pixel members declaration code
+			Printer.Buffer.Append(SubstrateData.PixelMembersDeclarationHLSL);
+
 			OutputShaderTemplateParams.Add(TEXT("pixel_material_inputs"), MoveTemp(Printer.Buffer));
 		}
 		
@@ -2296,23 +2363,9 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 	
 		if (Substrate::IsSubstrateEnabled())
 		{
-			// Adde default Substrate functions
-			OutputShaderTemplateParams.Add(TEXT("uniform_material_expressions"), TEXT(
-				"// Substrate: HiddenMaterialAssetConversion\n"
-				"#if TEMPLATE_USES_SUBSTRATE\n"
-				"void FSubstratePixelHeader::PreUpdateAllBSDFWithBottomUpOperatorVisit(float3 V) {}\n"
-				"void FSubstratePixelHeader::UpdateAllBSDFsOperatorCoverageTransmittance(FSubstrateIntegrationSettings Settings, float3 V)\n"
-				"{\n"
-				"#if SUBSTRATE_COMPILER_SUPPORTS_STRUCT_FORWARD_DECLARATION\n"
-				"\tSubstrateTree.UpdateSingleBSDFOperatorCoverageTransmittance(this, 0, Settings, V);\n"
-				"#else\n"
-				"\tUpdateSingleBSDFOperatorCoverageTransmittance(SubstrateTree, this, 0, Settings, V);\n"
-				"#endif\n"
-				"}\n"
-				"void FSubstratePixelHeader::UpdateAllOperatorsCoverageTransmittance() {}\n"
-				"void FSubstratePixelHeader::UpdateAllBSDFWithBottomUpOperatorVisit() {}\n"
-				"#endif // TEMPLATE_USES_SUBSTRATE\n"
-				"\n"));
+			// No one else write to uniform_material_expressions so no need to search before append.
+			OutputShaderTemplateParams.Add(TEXT("uniform_material_expressions"), SubstrateData.TreeHLSL);
+			// SUBSTRATE_TODO also add in there DescriptionStringCommentForDebug
 		}  
 	}
 	
@@ -2393,6 +2446,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 
 			for (int32 i = 0; i < MSM_NUM; ++i)
 			{
+				// SUBSTRATE_TODO handle that using EnumHasAnyFlags(SubstrateTranslatorData.SubstrateMaterialBsdfFeatures, ESubstrateBsdfFeature::SSS)
 				EMaterialShadingModel Model = (EMaterialShadingModel)i;
 				if (Model == MSM_Strata || !ShadingModels.HasShadingModel(Model))
 				{
@@ -2483,17 +2537,8 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 			}
 		}
 
-		const bool bIsSubstrate = Substrate::IsSubstrateEnabled();
-
-		OutEnvironment.SetDefine(TEXT("MATERIAL_IS_SUBSTRATE"), bIsSubstrate);
 		OutEnvironment.SetDefine(TEXT("DUAL_SOURCE_COLOR_BLENDING_ENABLED"), false);
 		OutEnvironment.SetDefine(TEXT("TEXTURE_SAMPLE_DEBUG"), false);
-
-		if (bIsSubstrate)
-		{
-			OutEnvironment.SetDefine(TEXT("SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL"), false);
-			OutEnvironment.SetDefine(TEXT("SUBSTRATE_CLAMPED_CLOSURE_COUNT"), 1);
-		}
 
 		for (int32 VTStackIndex = 0; VTStackIndex < CompilationOutput.UniformExpressionSet.GetVTStacks().Num(); ++VTStackIndex)
 		{

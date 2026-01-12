@@ -20,6 +20,7 @@
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
+#include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/Material.h"
 #include "MaterialDomain.h"
@@ -32,6 +33,7 @@
 #include "Misc/FileHelper.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "RenderUtils.h"
+#include "SubstrateTranslatorCommon.h"
 
 static TAutoConsoleVariable<int32> CVarMaterialIRDebugDumpLevel(
 	TEXT("r.Material.Translator.DebugDump"),
@@ -83,6 +85,8 @@ struct FMaterialIRModuleBuilderImpl
 	MIR::FValue* DefaultMaterialAggregate;
 	FColorMaterialInput PreviewInput;
 
+	Substrate::FSubstrateTranslatorData SubstrateTranslatorData;
+
 	void Step_Initialize(FMaterialIRModuleBuilder* InBuilder, FMaterialIRModule* InModule)
 	{
 		this->Builder = InBuilder;
@@ -112,6 +116,7 @@ struct FMaterialIRModuleBuilderImpl
 		Emitter.Material = Builder->Material;
 		Emitter.Module = Module;
 		Emitter.StaticParameterSet = &Builder->StaticParameters;
+		Emitter.SubstrateTranslatorData = &SubstrateTranslatorData;
 		Emitter.Initialize();
 
 		// Create an IR value to hold the material attributes aggregate default
@@ -122,6 +127,32 @@ struct FMaterialIRModuleBuilderImpl
 
 		// Set the preview input expression
 		PreviewInput.Expression = Builder->PreviewExpression;
+
+		// Setup Substrate translator data to process the Substrate tree and simplification.
+		FSubstrateCompilationConfig* SubstrateCompilationConfig = nullptr;	// SUBSTRATE_TODO: forward SubstrateCompilationConfig from compilation step to make substrate tab simplification preview work.
+		if (SubstrateCompilationConfig)
+		{
+			SubstrateTranslatorData.SubstrateCompilationConfig = *SubstrateCompilationConfig;
+		}
+		SubstrateTranslatorData.Initialize(Builder->Material->GetMaterialResource(Module->ShaderPlatform), Module->CompilationOutput, nullptr, &Emitter);
+
+		FMaterialShadingModelField MaterialShadingModels;
+		// If the material gets its shading model from material expressions and we have compiled one or more shading model expressions already, 
+		// then use that shading model field instead. It's the most optimal set of shading models
+		if (Builder->Material->IsShadingModelFromMaterialExpression())// && ShadingModelsFromCompilation.IsValid())
+		{
+			check(false); // SUBSTRATE_TODO add support for that case.
+		}
+		else
+		{
+			MaterialShadingModels = Builder->Material->GetShadingModels();
+			UMaterialInterface::FilterOutPlatformShadingModels(Module->ShaderPlatform, MaterialShadingModels);
+		}
+
+		bool bDoClearFunctionStack = false;
+
+		UMaterialExpression* MaterialGraphNodePreviewExpression = nullptr; // SUBSTRATE_TODO use Builder->Material->GetMaterialGraphNodePreviewExpression();
+		SubstrateTranslatorData.ProcessSubstrateTreeAndTopology(MaterialShadingModels, MaterialGraphNodePreviewExpression, bDoClearFunctionStack);
 	}
 
 	void Step_PushRootExpressionDependencies()
@@ -182,6 +213,91 @@ struct FMaterialIRModuleBuilderImpl
 				// call context but the root context. Nothing left to do so simply quit.
 				break;
 			}
+		}
+
+		return Module->IsValid();
+	}
+
+	bool Step_BuildSubstrateFrontMaterialOutput()
+	{
+		if (SubstrateTranslatorData.FrontMaterialExpr)
+		{
+			// Save the the FrontMaterial to a custom output.
+			MIR::FValueRef SubstrateFrontMaterial = MIR::FValueRef(AnalysisContextStack.Last().GetOutputValue(SubstrateTranslatorData.FrontMaterialExpr->GetOutput(0))); // SUBSTRATE_TODO always assuming output 0 for now but this can be wrong for some material function
+			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterial"), { &SubstrateFrontMaterial, 1 }, MIR::EMaterialOutputStage::MaterialOutputStage_Pixel);
+		}
+
+		// Remove all substrate nodes and function calls from all the contexts.
+		bool bNeedSubstrateExpressionProcessing = false;
+		for (FAnalysisContext& Context : AnalysisContextStack)
+		{
+			// Re add expression we need to process them again
+			for (UMaterialExpression* BuiltExpression : Context.BuiltExpressions)
+			{
+				if (BuiltExpression->IsA(UMaterialExpressionSubstrateBSDF::StaticClass()))
+				{
+					Context.ExpressionStack.Push(BuiltExpression);
+					bNeedSubstrateExpressionProcessing = SubstrateTranslatorData.FrontMaterialExpr != nullptr;
+				}
+			}
+			// Remove them from built
+			for (UMaterialExpression* BuiltExpression : Context.ExpressionStack)
+			{
+				if (BuiltExpression->IsA(UMaterialExpressionSubstrateBSDF::StaticClass()))
+				{
+					Context.BuiltExpressions.Remove(BuiltExpression);
+				}
+			}
+		}
+
+		// Process the graph once again to generate IR for the FullySimplifiedFrontMaterial output.
+		if (bNeedSubstrateExpressionProcessing)
+		{
+			SubstrateTranslatorData.CurrentSubstrateCompilationContext = Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+			FAnalysisContext& FirstContext = AnalysisContextStack.Last();
+			FirstContext.ExpressionStack.Empty();
+			FirstContext.ExpressionStack.Push(SubstrateTranslatorData.FrontMaterialExpr);
+
+			while (true)
+			{
+				FMemMark MemMark{ FMemStack::Get() };
+				FAnalysisContext& Context = AnalysisContextStack.Last();
+
+				if (!Context.ExpressionStack.IsEmpty())
+				{
+					// Some expression is on the expression stack of this context. Analyze it. This will
+					// have the effect of either building the expression or pushing its other expression
+					// dependencies onto the stack.
+					BuildTopMaterialExpression();
+				}
+				else if (Context.Call)
+				{
+					// There are no more expressions to analyze on the stack, this analysis context is complete.
+					// Context.Call isn't null so this context is for a function call, which has now been fully analyzed.
+					// Pop the callee context from the stack and resume analyzing the parent context (the caller).
+					PopFunctionCall();
+				}
+				else
+				{
+					// No other expressions on the stack to evaluate, nor this is a function
+					// call context but the root context. Nothing left to do so simply quit.
+					break;
+				}
+			}
+
+			if (SubstrateTranslatorData.CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified)
+			{
+				// Save the output to the FrontMaterial, now fully simplified, to the custom output representing fully simplified.
+				MIR::FValueRef SubstrateFrontMaterial = MIR::FValueRef(AnalysisContextStack.Last().GetOutputValue(SubstrateTranslatorData.FrontMaterialExpr->GetOutput(0)));
+				Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterialFullySimplified"), { &SubstrateFrontMaterial, 1 }, MIR::EMaterialOutputStage::MaterialOutputStage_Pixel);
+
+				SubstrateTranslatorData.CurrentSubstrateCompilationContext = Substrate::ESubstrateCompilationContext::SCC_Default;
+			}
+		}
+		else
+		{
+			// SUBSTRATE_TODO copy to fully simplified the first input?
 		}
 
 		return Module->IsValid();
@@ -248,12 +364,159 @@ struct FMaterialIRModuleBuilderImpl
 		}
 		else
 		{
+			UpdateSubstrateNodeIdentifierStack(CurrContext);
+
 			// Invoke the expression build function. This will perform semantic analysis, error reporting and
 			// emit IR values for its outputs (which will flow into connected expressions inputs).
 			Emitter.Expression->Build(Emitter);
 
 			// Populate the insight information about this expression pins.
 			AddExpressionConnectionInsights(Emitter.Expression);
+		}
+	}
+
+	void UpdateSubstrateNodeIdentifierStack(FAnalysisContext& CurrContext)
+	{
+		// Build the Substrate expressions unique GUID as if we had a SubstrateTreeStack.
+		// It needs to be done each time because expression are appended breath first while we need position Top-1 to be the parent
+		if (auto NewSubstrateExpr = Cast<UMaterialExpressionSubstrateBSDF>(Emitter.Expression))
+		{
+			Substrate::FSubstrateCompilationContext& SubstrateCtx = SubstrateTranslatorData.SubstrateCompilationContext[Substrate::ESubstrateCompilationContext::SCC_Default];
+			SubstrateCtx.SubstrateNodeIdentifierStack.Empty();
+
+			FAnalysisContext& SearchContext = CurrContext;
+			int32 SearchContextParentIndex = AnalysisContextStack.Num() - 2;
+
+			UMaterialExpression* TrackedNode = NewSubstrateExpr;
+			struct FWalkedTree
+			{
+				UMaterialExpression* Expression = nullptr;
+				uint32 InputIndex = 0;
+			};
+			TArray<FWalkedTree> WalkedNodeStack;
+			// If WalkedNodeStack is empty then we are only dealing with a single BSDF, otherwise we chain all operator from the BSDF to the root
+			for (int32 Index = SearchContext.ExpressionStack.Num() - 1; Index >= 0; Index--)
+			{
+				if (auto SubstrateHorizontalExpr = Cast<UMaterialExpressionSubstrateHorizontalMixing>(SearchContext.ExpressionStack[Index]))
+				{
+					if (SubstrateHorizontalExpr->Background.GetTracedInput().Expression == TrackedNode)
+					{
+						WalkedNodeStack.Push({ SubstrateHorizontalExpr , 0 });
+						TrackedNode = SubstrateHorizontalExpr;
+					}
+					else if (SubstrateHorizontalExpr->Foreground.GetTracedInput().Expression == TrackedNode)
+					{
+						WalkedNodeStack.Push({ SubstrateHorizontalExpr , 1 });
+						TrackedNode = SubstrateHorizontalExpr;
+					}
+					// Else, cannot error since it could be another mixing from another branch we never walk from there
+				}
+				else if (auto SubstrateDecalExpr = Cast<UMaterialExpressionSubstrateConvertToDecal>(SearchContext.ExpressionStack[Index]))
+				{
+					if (SubstrateDecalExpr->DecalMaterial.GetTracedInput().Expression == TrackedNode)
+					{
+						WalkedNodeStack.Push({ SubstrateDecalExpr , 0 });
+						TrackedNode = SubstrateDecalExpr;
+					}
+				}
+				else if (auto SubstrateVerticalExpr = Cast<UMaterialExpressionSubstrateVerticalLayering>(SearchContext.ExpressionStack[Index]))
+				{
+					if (SubstrateVerticalExpr->Top.GetTracedInput().Expression == TrackedNode)
+					{
+						WalkedNodeStack.Push({ SubstrateVerticalExpr , 0 });
+						TrackedNode = SubstrateVerticalExpr;
+					}
+					else if (SubstrateVerticalExpr->Base.GetTracedInput().Expression == TrackedNode)
+					{
+						WalkedNodeStack.Push({ SubstrateVerticalExpr , 1 });
+						TrackedNode = SubstrateVerticalExpr;
+					}
+				}
+				else if (auto SubstrateAddExpr = Cast<UMaterialExpressionSubstrateAdd>(SearchContext.ExpressionStack[Index]))
+				{
+					if (SubstrateAddExpr->A.GetTracedInput().Expression == TrackedNode)
+					{
+						WalkedNodeStack.Push({ SubstrateAddExpr , 0 });
+						TrackedNode = SubstrateAddExpr;
+					}
+					else if (SubstrateAddExpr->B.GetTracedInput().Expression == TrackedNode)
+					{
+						WalkedNodeStack.Push({ SubstrateAddExpr , 1 });
+						TrackedNode = SubstrateAddExpr;
+					}
+				}
+				else if (auto SubstrateWeightExpr = Cast<UMaterialExpressionSubstrateWeight>(SearchContext.ExpressionStack[Index]))
+				{
+					if (SubstrateWeightExpr->A.GetTracedInput().Expression == TrackedNode)
+					{
+						WalkedNodeStack.Push({ SubstrateWeightExpr , 0 });
+						TrackedNode = SubstrateWeightExpr;
+					}
+				}
+				else if (auto SubstrateSelectExpr = Cast<UMaterialExpressionSubstrateSelect>(SearchContext.ExpressionStack[Index]))
+				{
+					if (SubstrateSelectExpr->A.GetTracedInput().Expression == TrackedNode)
+					{
+						WalkedNodeStack.Push({ SubstrateSelectExpr , 0 });
+						TrackedNode = SubstrateSelectExpr;
+					}
+					else if (SubstrateSelectExpr->B.GetTracedInput().Expression == TrackedNode)
+					{
+						WalkedNodeStack.Push({ SubstrateSelectExpr , 1 });
+						TrackedNode = SubstrateSelectExpr;
+					}
+				}
+				else if (auto FunctionOutput = Cast<UMaterialExpressionFunctionOutput>(SearchContext.ExpressionStack[Index]))
+				{
+					// We need to select another context
+					if (SearchContext.Call == nullptr)
+					{
+						break; // we are done
+					}
+					else
+					{
+						// Update the tracked node to the output
+						TrackedNode = SearchContext.Call;
+
+						SearchContext = AnalysisContextStack[SearchContextParentIndex];
+						SearchContextParentIndex--;
+						Index = SearchContext.ExpressionStack.Num() - 1;
+					}
+				}
+			}
+
+			// Now update the stack on the context
+			SubstrateCtx.SubstrateNodeIdentifierStack.Push(FGuid(0x7AEE, 0xBAD, 0xDEAD, 0xBEEF));
+			for (int32 Index = WalkedNodeStack.Num() - 1; Index >= 0; Index--)
+			{
+				FWalkedTree& SubstrateExpr = WalkedNodeStack[Index];
+
+
+				// Create an md5 hash for the parent, its input pin index and current node to represent the path.
+				uint32 IntputHashBuffer[9];
+				FGuid PreviousNodeGuid = SubstrateCtx.SubstrateNodeIdentifierStack.Top();
+				FGuid NodeGuid = SubstrateExpr.Expression->MaterialExpressionGuid;
+				IntputHashBuffer[0] = PreviousNodeGuid.A;
+				IntputHashBuffer[1] = PreviousNodeGuid.B;
+				IntputHashBuffer[2] = PreviousNodeGuid.C;
+				IntputHashBuffer[3] = PreviousNodeGuid.D;
+				IntputHashBuffer[4] = SubstrateExpr.InputIndex;
+				IntputHashBuffer[5] = NodeGuid.A;
+				IntputHashBuffer[6] = NodeGuid.B;
+				IntputHashBuffer[7] = NodeGuid.C;
+				IntputHashBuffer[8] = NodeGuid.D;
+
+				uint32 OutputHashBuffer[]{ 0, 0, 0, 0 };
+				FMD5 IdentifierStringHash;
+				IdentifierStringHash.Update((uint8*)IntputHashBuffer, sizeof(IntputHashBuffer));
+				IdentifierStringHash.Final((uint8*)&OutputHashBuffer);
+
+				SubstrateCtx.SubstrateNodeIdentifierStack.Push(FGuid(OutputHashBuffer[0], OutputHashBuffer[1], OutputHashBuffer[2], OutputHashBuffer[3]));
+			}
+
+			// Simply copy for now to the fully simplified as it should be the same. SUBSTRATE_TODO: simplify, move the stack onto the SubstrateTranslatorData instead of context.
+			check(Substrate::ESubstrateCompilationContext::SCC_MAX == 2);
+			SubstrateTranslatorData.SubstrateCompilationContext[Substrate::ESubstrateCompilationContext::SCC_FullySimplified].SubstrateNodeIdentifierStack = SubstrateTranslatorData.SubstrateCompilationContext[Substrate::ESubstrateCompilationContext::SCC_Default].SubstrateNodeIdentifierStack;
 		}
 	}
 	
@@ -436,12 +699,25 @@ struct FMaterialIRModuleBuilderImpl
 						PropertyValue = Emitter.Vector3(PropertyValue, Zero, Zero);
 					}
 				}
+				else if (Property == MP_FrontMaterial )
+				{
+					// Just check that we get a struct for now. 
+					// SUBSTRATE_TODO We should probably add a proper SubstrateData struct enum?
+					if (InputDesc.Type != UE::Shader::EValueType::Struct)
+					{
+						Emitter.Error(TEXT("FrontMaterial must be fed with a Struct"));
+					}
+				}
 				else
 				{
 					// If a value is flowing in through the connection, cast it to this material attribute type and assign it.
 					MIR::FType OutputArgType = MIR::FType::FromShaderType(InputDesc.Type);
 					PropertyValue = Emitter.Cast(PropertyValue, OutputArgType);
 				}
+			}
+			else if (Property == MP_FrontMaterial && PropertyValue == nullptr && SubstrateTranslatorData.bMaterialUsesRootNodeToSubstrateHiddenConversion)
+			{
+				PropertyValue = BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion();
 			}
 			else if (InputDesc.bUseConstant)
 			{
@@ -484,6 +760,146 @@ struct FMaterialIRModuleBuilderImpl
 		}
 
 		return Module->IsValid();
+	}
+
+	MIR::FValue* BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion()
+	{
+		MIR::FValue* FrontMaterialPropertyValue = Emitter.SubstrateDefaultSlab();
+
+		FMaterial* Material = SubstrateTranslatorData.GetMaterial();
+		if (Material)
+		{
+			UMaterialInterface* MaterialInterface = Material ? Material->GetMaterialInterface() : nullptr;
+			UMaterial* BaseMaterial = MaterialInterface ? MaterialInterface->GetMaterial() : nullptr;
+			UMaterialEditorOnlyData* EditorOnlyData = BaseMaterial ? BaseMaterial->GetEditorOnlyData() : nullptr;
+
+			if (BaseMaterial && BaseMaterial->bUseMaterialAttributes)
+			{
+				check(false); // SUBSTRATE_TODO
+				return FrontMaterialPropertyValue;
+				//	// Need to root subsurface profile for the uniform scalar numeric parameter name to be correct.
+				//	USubsurfaceProfile* SSSProfile = MaterialInterface ? MaterialInterface->GetSubsurfaceProfileRoot_Internal() : nullptr;
+				//	const bool bHasSSS = SSSProfile != nullptr;
+				//
+				//	return UMaterialExpressionSubstrateConvertMaterialAttributes::CompileCommon(this, 0,
+				//		FMaterialAttributeDefinitionMap::GetConnectedMaterialAttributesBitmask(BaseMaterial->GetExpressions()), EditorOnlyData->MaterialAttributes, MaterialInterface->GetShadingModels().GetFirstShadingModel(),
+				//		*SubstrateTranslatorData.GetWaterScatteringCoefficients(), *SubstrateTranslatorData.GetWaterAbsorptionCoefficients(), *SubstrateTranslatorData.GetWaterPhaseG(), *SubstrateTranslatorData.GetColorScaleBehindWater(),
+				//		bHasSSS, SSSProfile,
+				//		*SubstrateTranslatorData.GetClearCoatNormal(), *SubstrateTranslatorData.GetCustomTangent());
+			}
+			else if ((Material->GetMaterialDomain() == MD_Surface || Material->GetMaterialDomain() == MD_RuntimeVirtualTexture || Material->GetMaterialDomain() == MD_DeferredDecal) && EditorOnlyData)
+			{
+				USubsurfaceProfile* SSSProfile = MaterialInterface ? MaterialInterface->GetSubsurfaceProfileRoot_Internal() : nullptr;
+				const bool bHasSSS = SSSProfile != nullptr;
+				const bool bHasAnisotropy = EditorOnlyData->Anisotropy.IsConnected();
+
+				FrontMaterialPropertyValue = UMaterialExpressionSubstrateShadingModels::BuildCommon(Emitter, Builder->Material,
+					EditorOnlyData->BaseColor, EditorOnlyData->Specular, EditorOnlyData->Metallic, EditorOnlyData->Roughness, EditorOnlyData->EmissiveColor,
+					EditorOnlyData->Opacity, EditorOnlyData->SubsurfaceColor, EditorOnlyData->ClearCoat, EditorOnlyData->ClearCoatRoughness,
+					EditorOnlyData->ShadingModelFromMaterialExpression, MaterialInterface->GetShadingModels().GetFirstShadingModel(),
+					*SubstrateTranslatorData.GetThinTranslucentTransmittanceColor(), *SubstrateTranslatorData.GetThinTranslucentSurfaceCoverage(),
+					*SubstrateTranslatorData.GetWaterScatteringCoefficients(), *SubstrateTranslatorData.GetWaterAbsorptionCoefficients(), *SubstrateTranslatorData.GetWaterPhaseG(), *SubstrateTranslatorData.GetColorScaleBehindWater(),
+					bHasAnisotropy, EditorOnlyData->Anisotropy,
+					EditorOnlyData->Normal, EditorOnlyData->Tangent,
+					*SubstrateTranslatorData.GetClearCoatNormal(), *SubstrateTranslatorData.GetCustomTangent(),
+					bHasSSS, SSSProfile,
+					EditorOnlyData);
+			}
+			else if (Material->GetMaterialDomain() == MD_Volume && EditorOnlyData)
+			{
+				check(false); // SUBSTRATE_TODO
+				return FrontMaterialPropertyValue;
+				//	return UMaterialExpressionSubstrateVolumetricFogCloudBSDF::CompileCommon(
+				//		this,
+				//		EditorOnlyData->BaseColor,
+				//		EditorOnlyData->SubsurfaceColor,
+				//		EditorOnlyData->EmissiveColor,
+				//		EditorOnlyData->AmbientOcclusion,
+				//		MaterialInterface->GetShadingModels().HasOnlyShadingModel(MSM_Unlit),
+				//		EditorOnlyData);
+			}
+			else if (Material->GetMaterialDomain() == MD_LightFunction && EditorOnlyData)
+			{
+				check(false); // SUBSTRATE_TODO
+				return FrontMaterialPropertyValue;
+				//	return UMaterialExpressionSubstrateLightFunction::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData);
+			}
+			else if (Material->GetMaterialDomain() == MD_PostProcess && EditorOnlyData)
+			{
+				check(false); // SUBSTRATE_TODO
+				return FrontMaterialPropertyValue;
+				//	return UMaterialExpressionSubstratePostProcess::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
+			}
+			else if (Material->GetMaterialDomain() == MD_UI && EditorOnlyData)
+			{
+				check(false); // SUBSTRATE_TODO
+				return FrontMaterialPropertyValue;
+				//	return UMaterialExpressionSubstrateUI::CompileCommon(this, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
+			}
+
+
+			// When we are running hidden conversion (bMaterialUsesRootNodeToSubstrateHiddenConversion),
+			// We know that we will only ever have a single BSDF and shared local bases. So simply use the same non-fully-simplified as the fully-simplified version of the material too.
+			MIR::FValueRef PropertyValueRef = MIR::FValueRef(FrontMaterialPropertyValue);
+			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterialFullySimplified"), { &PropertyValueRef, 1 }, MIR::EMaterialOutputStage::MaterialOutputStage_Pixel);
+			Emitter.SetCustomOutputs(TEXTVIEW("SubstrateFrontMaterial"), { &PropertyValueRef, 1 }, MIR::EMaterialOutputStage::MaterialOutputStage_Pixel);
+			// We also copy the copy the shared local bases structure from within GeneratePixelInputInitializerHLSLCode.
+		}
+		else
+		{
+			check(false); // SUBSTRATE_TODO should not happen
+			return FrontMaterialPropertyValue;
+		}
+
+		return FrontMaterialPropertyValue;
+	}
+
+	void GenerateSubstrateMaterialCompilationOutputAndDefines()
+	{
+		// Write substrate tree specific code.
+		if (SubstrateTranslatorData.bSubstrateEnabled)
+		{
+			const bool bSubstrateFrontMaterialProvided = Module->IsMaterialPropertyUsed(MP_FrontMaterial);
+			const bool bValid = SubstrateTranslatorData.GenerateSubstrateTreeHLSLCode(bSubstrateFrontMaterialProvided);
+			Module->SubstrateData.TreeHLSL = SubstrateTranslatorData.SubstrateTreeHLSL;
+
+			// TOOD add that back
+			//			if (!bValid)
+			//			{
+			//				TranslationResult = EHLSLMaterialTranslatorResult::Failure;
+			//				return;
+			//			}
+		}
+
+		// SUBSTRATE_TODO export context
+		ESubstrateMaterialExport SubstrateMaterialExportType = ESubstrateMaterialExport::SME_None;
+		ESubstrateMaterialExportContext SubstrateMaterialExportContext = ESubstrateMaterialExportContext::SMEC_Opaque;
+		uint8 SubstrateMaterialExportLegacyBlendMode = BLEND_Opaque;
+
+		const bool bOpacityPropertyIsUsed = Module->IsMaterialPropertyUsed(MP_Opacity);
+		FString DescriptionStringCommentForDebug;
+		Substrate::FSubstrateDefines OutSubstrateDefines;
+		SubstrateTranslatorData.GenerateMaterialCompilationOutputAndDefines(
+			bOpacityPropertyIsUsed,
+			(int32)SubstrateMaterialExportType, (int32)SubstrateMaterialExportContext, (int32)SubstrateMaterialExportLegacyBlendMode,
+			DescriptionStringCommentForDebug,
+			&OutSubstrateDefines);
+
+
+		if (SubstrateTranslatorData.bSubstrateEnabled)
+		{
+			FString HLSLSubstrateTypeString = TEXT("FSubstrateData");	// TODO we would need to abstract that away only when lowering the IR
+			SubstrateTranslatorData.GeneratePixelMemberDeclarationHLSLCode(Module->SubstrateData.PixelMembersDeclarationHLSL, HLSLSubstrateTypeString);
+			SubstrateTranslatorData.GeneratePixelInputInitializerHLSLCode(Module->SubstrateData.PixelInputInitializerValuesHLSL);
+			SubstrateTranslatorData.GeneratePixelNormalInitializerHLSLCode(Module->SubstrateData.PixelInputInitializerValuesHLSL);
+		}
+
+		// Copie Substrate defines
+		// SUBSTRATE_TODO: have SubstrateTranslatorData and both translator use the same define format to just add to the existing array one
+		for (auto& Define : OutSubstrateDefines)
+		{
+			Module->AddIntegerEnvironmentDefine(*Define.Key, Define.Value);
+		}
 	}
 
 	bool GetExpressionInputDescription(EMaterialProperty Property, FMaterialInputDescription& Input)
@@ -652,6 +1068,9 @@ struct FMaterialIRModuleBuilderImpl
 		{
 			Module->AddError(nullptr, FString::Printf(TEXT("Maximum Scene Texture post process inputs exceeded (%d > %d), between SceneTexture nodes with PostProcessInputs or UserSceneTexture nodes."), NumPostProcessInputs, kPostProcessMaterialInputCountMax));
 		}
+
+		// Generate specific code and define.
+		GenerateSubstrateMaterialCompilationOutputAndDefines();
 
 		// Consolidate and validate environment defines
 		ConsolidateEnvironmentDefines();
@@ -957,6 +1376,14 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 	// semantics. At the end of this step the IR values graph has been built, but is still
 	// missing the root SetMaterialProperty instructions.
 	if(!Impl.Step_BuildMaterialExpressionsToIRGraph())
+	{
+		return false;
+	}
+
+	// New that we have generated the IR for the front material output, we store it on a custom output used explicitely later in materials.
+	// We also generate the IR for the fully simplified version of the front material output (reprocess all the substrate nodes with the FullySimplified context).
+	// Then a material shader can decide to use the normal of fully simplified materials based on SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL from this single translated shader file.
+	if (!Impl.Step_BuildSubstrateFrontMaterialOutput())
 	{
 		return false;
 	}

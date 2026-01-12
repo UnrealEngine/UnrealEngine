@@ -187,6 +187,66 @@ struct FTextureSampleBaseAttributes
 	bool bIsAdaptive : 1 { false };
 };
 
+struct FSubstrateShadingModelsDesc
+{
+	FValueRef BaseColor;
+	FValueRef Specular;
+	FValueRef Metallic;
+	FValueRef Roughness;
+	FValueRef Anisotropy;
+	FValueRef SubSurfaceColor;
+	FValueRef SubSurfaceProfileId;
+	FValueRef ClearCoat;
+	FValueRef ClearCoatRoughness;
+	FValueRef EmissiveColor;
+	FValueRef Opacity;
+	FValueRef ThinTranslucentTransmittanceColor;
+	FValueRef ThinTranslucentSurfaceCoverage;
+	FValueRef WaterScatteringCoefficients;
+	FValueRef WaterAbsorptionCoefficients;
+	FValueRef WaterPhaseG;
+	FValueRef ColorScaleBehindWater;
+	FValueRef ShadingModel;
+	FValueRef Normal;
+	FValueRef Tangent;
+	FValueRef ClearCoatNormal;
+	FValueRef CustomTangent;
+	FValueRef BasisIndexMacro;
+	FValueRef ClearCoat_BasisIndexMacro;
+	bool bHasDynamicShadingModels;
+};
+
+struct FSubstrateSlabDesc
+{
+	FValueRef Normal;
+	FValueRef DiffuseAlbedo;
+	FValueRef F0;
+	FValueRef F90;
+	FValueRef Roughness;
+	FValueRef Anisotropy;
+	FValueRef SSSProfileId;
+	FValueRef SSSMFP;
+	FValueRef SSSMFPScale;
+	FValueRef SSSPhaseAniso;
+	FValueRef SSSType;
+	FValueRef EmissiveColor;
+	FValueRef SecondRoughness;
+	FValueRef SecondRoughnessWeight;
+	FValueRef SecondRoughnessAsSimpleClearCoat;
+	FValueRef ClearCoatUseSecondNormal;
+	FValueRef ClearCoatBottomNormal;
+	FValueRef FuzzAmount;
+	FValueRef FuzzColor;
+	FValueRef FuzzRoughness;
+	FValueRef GlintValue;
+	FValueRef GlintUV;
+	FValueRef SpecularProfileId;
+	FValueRef Thickness;
+	FValueRef IsThin;
+	FValueRef IsAtBottom;
+	FValueRef LocalBasisIndex;
+};
+
 // The FEmitter is a helper object responsible for emitting MIR values and instructions.
 // It is primarily used within UMaterialExpression::Build() implementations to lower the
 // high-level semantics of a material expression into corresponding lower-level MIR nodes.
@@ -645,8 +705,29 @@ public:
 	// @param UsedGraphProperties Properties used during graph processing (default is None).
 	FValueRef InlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None);
 
-	// Emits an instruction that promotes a Substrate parameter, encoded as MCT_Substrate.
-	FValueRef PromoteSubstrateParameter();
+	// Emits an instruction that promotes a SubstrateData representing a default slab, encoded as MCT_Substrate.
+	FValueRef SubstrateDefaultSlab();
+
+	// Promote a SubstrateData BSDF to an operator so that is becomes a node of the SubstrateTree and can be combined with other operators.
+	FValueRef SubstratePromoteToOperator(FValueRef SubstrateData, FValueRef OperatorIndex, FValueRef BSDFIndex, FValueRef LayerDepth, FValueRef bIsBottom);
+
+	// Create a SubstrateData representing a legacy BSDF.
+	FValueRef SubstrateShadingModels(const FSubstrateShadingModelsDesc Desc);
+
+	// Create a SubstrateData representing a Slab BSDF.
+	FValueRef SubstrateSlab(const FSubstrateSlabDesc& Desc);
+
+	// Get the SubstrateData resulting from the horizontal mixing of the Background and Foreground SubstrateData.
+	FValueRef SubstrateHorizontalMixing(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
+
+	// Parameter blended version of SubstrateHorizontalMixing.
+	FValueRef SubstrateHorizontalMixingParameterBlending(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef NormalMix, FValueRef SharedLocalBasisIndexMacro, FValueRef BackgroundNoV, FValueRef ForegroundNoV);
+
+	// Get the SubstrateData resulting from the vertical layering of the Top over the Base SubstrateData.
+	FValueRef SubstrateVerticalLayering(FValueRef Top, FValueRef Base, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
+
+	// Parameter blended version of SubstrateVerticalLayering.
+	FValueRef SubstrateVerticalLayeringParameterBlending(FValueRef Top, FValueRef Base, FValueRef SharedLocalBasisIndexMacro, FValueRef TopNoV, FValueRef BaseNoV);
 
 	// Defines a user-specified HLSL function to embed in the generated HLSL when generated IR Module is translated to HLSL.
 	// This will create a local function with the specified description. You can issue calls to the returned functions using the Call() API.
@@ -735,6 +816,7 @@ public:
 	const ITargetPlatform* GetTargetPlatform() const;
 	ERHIFeatureLevel::Type GetFeatureLevel() const;
 	EMaterialQualityLevel::Type GetQualityLevel() const;
+	Substrate::FSubstrateTranslatorData* GetSubstrateTranslatorData() const;
 
 	// Internal
 	struct FPrivate;
@@ -767,6 +849,9 @@ private:
 
 	// The current expression being built (set by the builder).
 	UMaterialExpression* Expression{};
+
+	// The substrate translator common data representing the material topology.
+	struct Substrate::FSubstrateTranslatorData* SubstrateTranslatorData;
 
 	// Whether the current expression has reported any error.
 	bool bCurrentExpressionHasErrors = false;

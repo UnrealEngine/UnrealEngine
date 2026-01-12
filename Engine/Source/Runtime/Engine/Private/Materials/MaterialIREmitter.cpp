@@ -17,6 +17,7 @@
 #include "Engine/Texture2D.h"
 #include "TextureResource.h"
 #include "RenderUtils.h"
+#include "Materials/SubstrateTranslatorCommon.h"
 
 #if WITH_EDITOR
 
@@ -1589,7 +1590,7 @@ static FValueRef EmitAttributeDefaultValue(FEmitter& Emitter, const UMaterial* M
 		case EMaterialAggregateAttributeType::Float4: return Emitter.ConstantFloat4(UE::Math::TVector4<TFloat>{ Attribute.DefaultValue.X, Attribute.DefaultValue.Y, Attribute.DefaultValue.Z, Attribute.DefaultValue.W });
 		case EMaterialAggregateAttributeType::ShadingModel: return Emitter.ConstantInt((TInteger)Material->GetShadingModels().GetFirstShadingModel());
 		case EMaterialAggregateAttributeType::MaterialAttributes: return Emitter.Aggregate(UMaterialAggregate::GetMaterialAttributes());
-		case EMaterialAggregateAttributeType::SubstrateData: return Emitter.PromoteSubstrateParameter();	// is that really a default value ???
+		case EMaterialAggregateAttributeType::SubstrateData: return Emitter.SubstrateDefaultSlab();
 		case EMaterialAggregateAttributeType::Aggregate: return Emitter.Aggregate(Attribute.Aggregate);
 		default: UE_MIR_UNREACHABLE();
 	}
@@ -4088,9 +4089,185 @@ FValueRef FEmitter::InlineHLSL(const FMaterialExternalCodeDeclaration* InExterna
 	return EmitInlineHLSL(*this, ReturnType, InExternalCodeDeclaration, {}, InputValues, ValueFlags, UsedGraphProperties);
 }
 
-FValueRef FEmitter::PromoteSubstrateParameter()
+FValueRef FEmitter::SubstrateDefaultSlab()
 {
-	FPromoteSubstrateParameter Prototype = MakePrototype<FPromoteSubstrateParameter>(FType::MakeSubstrateData());
+	FSubstrateDefaultSlab Prototype = MakePrototype<FSubstrateDefaultSlab>(FType::MakeSubstrateData());
+	Prototype.Dummy = nullptr;
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstratePromoteToOperator(FValueRef SubstrateData, FValueRef OperatorIndex, FValueRef BSDFIndex, FValueRef LayerDepth, FValueRef bIsBottom)
+{
+	FSubstratePromoteToOperator Prototype = MakePrototype<FSubstratePromoteToOperator>(FType::MakeSubstrateData());
+	Prototype.SubstrateDataInput = SubstrateData;
+	Prototype.OperatorIndex = OperatorIndex;
+	Prototype.BSDFIndex = BSDFIndex;
+	Prototype.LayerDepth = LayerDepth;
+	Prototype.bIsBottom = bIsBottom;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateShadingModels(const FSubstrateShadingModelsDesc Desc)
+{
+	FSubstrateShadingModels Prototype = MakePrototype<FSubstrateShadingModels>(FType::MakeSubstrateData());
+
+	Prototype.BaseColor = Desc.BaseColor;
+	Prototype.Specular = Desc.Specular;
+	Prototype.Metallic = Desc.Metallic;
+	Prototype.Roughness = Desc.Roughness;
+	Prototype.Anisotropy = Desc.Anisotropy;
+	Prototype.SubSurfaceColor = Desc.SubSurfaceColor;
+	Prototype.SubSurfaceProfileId = Desc.SubSurfaceProfileId;
+	Prototype.ClearCoat = Desc.ClearCoat;
+	Prototype.ClearCoatRoughness = Desc.ClearCoatRoughness;
+	Prototype.EmissiveColor = Desc.EmissiveColor;
+	Prototype.Opacity = Desc.Opacity;
+	Prototype.ThinTranslucentTransmittanceColor = Desc.ThinTranslucentTransmittanceColor;
+	Prototype.ThinTranslucentSurfaceCoverage = Desc.ThinTranslucentSurfaceCoverage;
+	Prototype.WaterScatteringCoefficients = Desc.WaterScatteringCoefficients;
+	Prototype.WaterAbsorptionCoefficients = Desc.WaterAbsorptionCoefficients;
+	Prototype.WaterPhaseG = Desc.WaterPhaseG;
+	Prototype.ColorScaleBehindWater = Desc.ColorScaleBehindWater;
+	Prototype.ShadingModel = Desc.ShadingModel;
+	Prototype.Normal = Desc.Normal;
+	Prototype.Tangent = Desc.Tangent;
+	Prototype.ClearCoatNormal = Desc.ClearCoatNormal;
+	Prototype.CustomTangent = Desc.CustomTangent;
+	Prototype.BasisIndexMacro = Desc.BasisIndexMacro;
+	Prototype.ClearCoat_BasisIndexMacro = Desc.ClearCoat_BasisIndexMacro;
+
+	Prototype.bHasDynamicShadingModels = Desc.bHasDynamicShadingModels;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateSlab(const FSubstrateSlabDesc& Desc)
+{
+	FSubstrateSlab Prototype = MakePrototype<FSubstrateSlab>(FType::MakeSubstrateData());
+	
+	Prototype.Normal = Desc.Normal;
+	Prototype.DiffuseAlbedo = Desc.DiffuseAlbedo;
+	Prototype.F0 = Desc.F0;
+	Prototype.F90 = Desc.F90;
+	Prototype.Roughness = Desc.Roughness;
+	Prototype.Anisotropy = Desc.Anisotropy;
+	Prototype.SSSProfileId = Desc.SSSProfileId;
+	Prototype.SSSMFP = Desc.SSSMFP;
+	Prototype.SSSMFPScale = Desc.SSSMFPScale;
+	Prototype.SSSPhaseAniso = Desc.SSSPhaseAniso;
+	Prototype.SSSType = Desc.SSSType;
+	Prototype.EmissiveColor = Desc.EmissiveColor;
+	Prototype.SecondRoughness = Desc.SecondRoughness;
+	Prototype.SecondRoughnessWeight = Desc.SecondRoughnessWeight;
+	Prototype.SecondRoughnessAsSimpleClearCoat = Desc.SecondRoughnessAsSimpleClearCoat;
+	Prototype.ClearCoatUseSecondNormal = Desc.ClearCoatUseSecondNormal;
+	Prototype.ClearCoatBottomNormal = Desc.ClearCoatBottomNormal;
+	Prototype.FuzzAmount = Desc.FuzzAmount;
+	Prototype.FuzzColor = Desc.FuzzColor;
+	Prototype.FuzzRoughness = Desc.FuzzRoughness;
+	Prototype.GlintValue = Desc.GlintValue;
+	Prototype.GlintUV = Desc.GlintUV;
+	Prototype.SpecularProfileId = Desc.SpecularProfileId;
+	Prototype.Thickness = Desc.Thickness;
+	Prototype.IsThin = Desc.IsThin;
+	Prototype.IsAtBottom = Desc.IsAtBottom;
+	Prototype.LocalBasisIndex = Desc.LocalBasisIndex;
+
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateHorizontalMixing(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves)
+{
+	FSubstrateHorizontalMixing Prototype = MakePrototype<FSubstrateHorizontalMixing>(FType::MakeSubstrateData());
+	Prototype.Background = Background;
+	Prototype.Foreground = Foreground;
+	Prototype.Mix = Mix;
+
+	// ParameterBlending = 0
+	Prototype.OperatorIndex = OperatorIndex;
+	Prototype.MaxDistanceFromLeaves = MaxDistanceFromLeaves;
+
+	// ParameterBlending = 1
+	Prototype.NormalMix = nullptr;
+	Prototype.SharedLocalBasisIndexMacro = nullptr;
+	Prototype.BackgroundNoV = nullptr;
+	Prototype.ForegroundNoV = nullptr;
+
+	// Settings
+	Prototype.bParameterBlendingEnabled = false;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateHorizontalMixingParameterBlending(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef NormalMix, FValueRef SharedLocalBasisIndexMacro, FValueRef BackgroundNoV, FValueRef ForegroundNoV)
+{
+	FSubstrateHorizontalMixing Prototype = MakePrototype<FSubstrateHorizontalMixing>(FType::MakeSubstrateData());
+	Prototype.Background = Background;
+	Prototype.Foreground = Foreground;
+	Prototype.Mix = Mix;
+
+	// ParameterBlending = 0
+	Prototype.OperatorIndex = nullptr;
+	Prototype.MaxDistanceFromLeaves = nullptr;
+
+	// ParameterBlending = 1
+	Prototype.NormalMix = NormalMix;
+	Prototype.SharedLocalBasisIndexMacro = SharedLocalBasisIndexMacro;
+	Prototype.BackgroundNoV = BackgroundNoV;
+	Prototype.ForegroundNoV = ForegroundNoV;
+
+	// Settings
+	Prototype.bParameterBlendingEnabled = true;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateVerticalLayering(FValueRef Top, FValueRef Base, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves)
+{
+	FSubstrateVerticalLayering Prototype = MakePrototype<FSubstrateVerticalLayering>(FType::MakeSubstrateData());
+	Prototype.Top = Top;
+	Prototype.Base = Base;
+
+	// ParameterBlending = 0
+	Prototype.OperatorIndex = OperatorIndex;
+	Prototype.MaxDistanceFromLeaves = MaxDistanceFromLeaves;
+
+	// ParameterBlending = 1
+	Prototype.SharedLocalBasisIndexMacro = nullptr;
+	Prototype.TopNoV = nullptr;
+	Prototype.BaseNoV = nullptr;
+
+	// Settings
+	Prototype.bParameterBlendingEnabled = false;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
+	return EmitPrototype(*this, Prototype);
+}
+
+FValueRef FEmitter::SubstrateVerticalLayeringParameterBlending(FValueRef Top, FValueRef Base, FValueRef SharedLocalBasisIndexMacro, FValueRef TopNoV, FValueRef BaseNoV)
+{
+	FSubstrateVerticalLayering Prototype = MakePrototype<FSubstrateVerticalLayering>(FType::MakeSubstrateData());
+	Prototype.Top = Top;
+	Prototype.Base = Base;
+
+	// ParameterBlending = 0
+	Prototype.OperatorIndex = nullptr;
+	Prototype.MaxDistanceFromLeaves = nullptr;
+
+	// ParameterBlending = 1
+	Prototype.SharedLocalBasisIndexMacro = SharedLocalBasisIndexMacro;
+	Prototype.TopNoV = TopNoV;
+	Prototype.BaseNoV = BaseNoV;
+
+	// Settings
+	Prototype.bParameterBlendingEnabled = true;
+	Prototype.bFullySimplifiedInstruction = SubstrateTranslatorData->CurrentSubstrateCompilationContext == Substrate::ESubstrateCompilationContext::SCC_FullySimplified;
+
 	return EmitPrototype(*this, Prototype);
 }
 
@@ -4215,6 +4392,11 @@ ERHIFeatureLevel::Type FEmitter::GetFeatureLevel() const
 EMaterialQualityLevel::Type FEmitter::GetQualityLevel() const
 {
 	return Module->GetQualityLevel();
+}
+
+Substrate::FSubstrateTranslatorData* FEmitter::GetSubstrateTranslatorData() const
+{
+	return SubstrateTranslatorData;
 }
 
 bool FEmitter::FValueKeyFuncs::Matches(KeyInitType A, KeyInitType B)

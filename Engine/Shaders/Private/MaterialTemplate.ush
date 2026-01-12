@@ -617,7 +617,8 @@ struct FMaterialPixelParameters
 	FSharedLocalBases SharedLocalBases;
 	FSubstrateTree SubstrateTree;
 
-#if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 1
+#if (SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 1) || ENABLE_NEW_HLSL_GENERATOR
+	// The new translator always add those members in. This is because we do not hide fully simplified instructions behind a "#if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 1" for now.
 	FSharedLocalBases SharedLocalBasesFullySimplified;
 	FSubstrateTree SubstrateTreeFullySimplified;
 #endif

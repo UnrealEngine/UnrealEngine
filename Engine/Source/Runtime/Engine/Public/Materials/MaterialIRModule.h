@@ -80,6 +80,14 @@ public:
 		int32 CustomOutputInstructionsBegin;
 	};
 
+	// Specific Substrate data that needs to be handled in a specific way today when emitting back shader code from IR.
+	struct FSubstrateData
+	{
+		FString PixelMembersDeclarationHLSL;
+		FString PixelInputInitializerValuesHLSL;
+		FString TreeHLSL;
+	};
+
 public:
 	FMaterialIRModule();
 	~FMaterialIRModule();
@@ -199,6 +207,11 @@ public:
 		return { (T*)Allocate(sizeof(T) * Count, alignof(T)), Count };
 	}
 
+	const FSubstrateData& GetSubstrateData() const
+	{
+		return SubstrateData;
+	}
+
 private:
 	// The chunk allocator used to contain child allocations (e.g., values, interned strings, etc)
 	FMemStackBase Allocator;
@@ -262,6 +275,9 @@ private:
 
 	// Shading models used by this material.
 	FMaterialShadingModelField ShadingModelsFromCompilation;
+
+	// Substrate compiled data.
+	FSubstrateData SubstrateData;
 
 	// List of compilation errors.
 	TArray<FError> Errors;

@@ -9,6 +9,7 @@
 #include "Misc/Guid.h"
 #include "MaterialExpressionIO.h"
 #include "MaterialValueType.h"
+//#include "MaterialCompiler.h"
 
 #include "MaterialExpression.generated.h"
 
@@ -37,6 +38,8 @@ namespace MIR
 	class FEmitter;
 	struct FValue;
 }
+
+struct FSubstrateTranslatorDataInterface;
 
 //@warning: FExpressionInput is mirrored in MaterialShared.h and manually "subclassed" in Material.h (FMaterialInput)
 #if !CPP      //noexport struct
@@ -467,12 +470,15 @@ class UMaterialExpression : public UObject
 	 */
 	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) { }
 
-	/**
-	 * A starta material is a tree with FrontMateiral being its root and BSDF being leaves, with operators in the middle.
-	 * This recursively parse nodes outputing Substrate material in order to gather the maximum distance to any leaves. 
-	 * This is used to drive the bottom up order processing of those nodes.
-	 */
+	UE_DEPRECATED(5.8, "Please use SubstrateGenerateMaterialTopologyTree taking the FSubstrateTranslatorDataInterface parameter.")
 	ENGINE_API virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex);
+
+	/**
+	 * A Substrate material is a tree with FrontMaterial being its root and BSDF being leaves, with operators in the middle.
+	 * This recursively parse nodes outputing Substrate material in order to gather the maximum distance to any leaves.
+	 * This is used to drive the bottom up order processing of those nodes. 
+	 */
+	ENGINE_API virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex);
 
 	/**
 	 * If true, discards the output index when caching this expression which allows more cases to re-use the output instead of adding a separate instruction

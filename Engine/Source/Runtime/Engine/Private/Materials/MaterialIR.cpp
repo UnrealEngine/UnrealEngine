@@ -47,7 +47,12 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_TextureRead: return TEXT("TextureRead");
 		case VK_VTPageTableRead: return TEXT("VTPageTableRead");
 		case VK_InlineHLSL: return TEXT("InlineHLSL");
-		case VK_PromoteSubstrateParameter: return TEXT("PromoteSubstrateParameter");
+		case VK_SubstrateDefaultSlab: return TEXT("SubstrateDefaultSlab");
+		case VK_SubstrateSlab: return TEXT("SubstrateSlab");
+		case VK_SubstrateShadingModels: return TEXT("SubstrateShadingModel");
+		case VK_SubstrateHorizontalMixing: return TEXT("SubstrateHorizontalMixing");
+		case VK_SubstrateVerticalLayering: return TEXT("SubstrateVerticalLayering");
+		case VK_SubstratePromoteToOperator: return TEXT("SubstratePromoteToOperator");
 		case VK_StageSwitch: return TEXT("StageSwitch");
 		case VK_HardwarePartialDerivative: return TEXT("HardwarePartialDerivative");
 		case VK_Nop: return TEXT("Nop");
@@ -114,7 +119,12 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_TextureRead: return sizeof(FTextureRead);
 		case VK_VTPageTableRead: return sizeof(FVTPageTableRead);
 		case VK_InlineHLSL: return sizeof(FInlineHLSL);
-		case VK_PromoteSubstrateParameter: return sizeof(FPromoteSubstrateParameter);
+		case VK_SubstrateDefaultSlab: return sizeof(FSubstrateDefaultSlab);
+		case VK_SubstrateSlab: return sizeof(FSubstrateSlab);
+		case VK_SubstrateShadingModels: return sizeof(FSubstrateShadingModels);
+		case VK_SubstrateHorizontalMixing: return sizeof(FSubstrateHorizontalMixing);
+		case VK_SubstrateVerticalLayering: return sizeof(FSubstrateVerticalLayering);
+		case VK_SubstratePromoteToOperator: return sizeof(FSubstratePromoteToOperator);
 		case VK_StageSwitch: return sizeof(FStageSwitch);
 		case VK_HardwarePartialDerivative: return sizeof(FHardwarePartialDerivative);
 		case VK_Nop: return sizeof(FNop);
@@ -193,10 +203,36 @@ TConstArrayView<FValue*> FValue::GetUses() const
 			return { This->Arguments, This->NumArguments };
 		}
 
-		case VK_PromoteSubstrateParameter:
+		case VK_SubstrateDefaultSlab:
 		{
-			auto This = static_cast<const FPromoteSubstrateParameter*>(this);
-			return { This->WorldSpaceTangentsAndNormals, FPromoteSubstrateParameter::NumStaticUses };
+			auto This = static_cast<const FSubstrateDefaultSlab*>(this);
+			return { &This->Dummy, FSubstrateDefaultSlab::NumStaticUses };
+		}
+
+		case VK_SubstrateSlab:
+		{
+			auto This = static_cast<const FSubstrateSlab*>(this);
+			return { &This->Normal, FSubstrateSlab::NumStaticUses };
+		}
+		case VK_SubstrateShadingModels:
+		{
+			auto This = static_cast<const FSubstrateShadingModels*>(this);
+			return { &This->BaseColor, FSubstrateShadingModels::NumStaticUses };
+		}
+		case VK_SubstrateHorizontalMixing:
+		{
+			auto This = static_cast<const FSubstrateHorizontalMixing*>(this);
+			return { &This->Background, FSubstrateHorizontalMixing::NumStaticUses };
+		}
+		case VK_SubstrateVerticalLayering:
+		{
+			auto This = static_cast<const FSubstrateVerticalLayering*>(this);
+			return { &This->Top, FSubstrateVerticalLayering::NumStaticUses };
+		}
+		case VK_SubstratePromoteToOperator:
+		{
+			auto This = static_cast<const FSubstratePromoteToOperator*>(this);
+			return { &This->SubstrateDataInput, FSubstratePromoteToOperator::NumStaticUses };
 		}
 
 		case VK_StageSwitch:

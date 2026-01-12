@@ -30,6 +30,11 @@ struct FMaterialIRModuleBuilderImpl;
 struct FShaderCompilerEnvironment;
 struct FStaticParameterSet;
 
+namespace Substrate
+{
+	struct FSubstrateTranslatorData;
+};
+
 namespace UE::Shader
 {
 	struct FValue;

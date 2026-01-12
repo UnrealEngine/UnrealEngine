@@ -123,7 +123,12 @@ enum EValueKind
 	VK_TextureRead,
 	VK_VTPageTableRead,
 	VK_InlineHLSL,
-	VK_PromoteSubstrateParameter,
+	VK_SubstrateDefaultSlab,
+	VK_SubstrateSlab,
+	VK_SubstrateShadingModels,
+	VK_SubstrateHorizontalMixing,
+	VK_SubstrateVerticalLayering,
+	VK_SubstratePromoteToOperator,
 	VK_StageSwitch,
 	VK_HardwarePartialDerivative,
 	VK_Nop,
@@ -746,16 +751,125 @@ struct FInlineHLSL : TInstruction<VK_InlineHLSL, 0>
 };
 
 // Material IR representation of the FSubstrateData shader parameter to transition legacy materials into Substrate.
-struct FPromoteSubstrateParameter : TInstruction<VK_PromoteSubstrateParameter, 4>
+struct FSubstrateDefaultSlab : TInstruction<VK_SubstrateDefaultSlab, 0>
 {
-	// Extra IR values for tangent and normal vectors that are transformed into world-space specifically for Substrate conversion.
-	FValue* WorldSpaceTangentsAndNormals[4];
+	FValue* Dummy;
+};
 
-	// IR values for all property arguments that forwarded to the Substrate conversion function.
-	FValue* PropertyArgs[MP_MAX];
+struct FSubstrateSlab : TInstruction<VK_SubstrateSlab, 27> 
+{
+	FValue* Normal;
+	FValue* DiffuseAlbedo;
+	FValue* F0;
+	FValue* F90;
+	FValue* Roughness;
+	FValue* Anisotropy;
+	FValue* SSSProfileId;
+	FValue* SSSMFP;
+	FValue* SSSMFPScale;
+	FValue* SSSPhaseAniso;
+	FValue* SSSType;
+	FValue* EmissiveColor;
+	FValue* SecondRoughness;
+	FValue* SecondRoughnessWeight;
+	FValue* SecondRoughnessAsSimpleClearCoat;
+	FValue* ClearCoatUseSecondNormal;
+	FValue* ClearCoatBottomNormal;
+	FValue* FuzzAmount;
+	FValue* FuzzColor;
+	FValue* FuzzRoughness;
+	FValue* GlintValue;
+	FValue* GlintUV;
+	FValue* SpecularProfileId;
+	FValue* Thickness;
+	FValue* IsThin;
+	FValue* IsAtBottom;
+	FValue* LocalBasisIndex;
 
-	// Specifies what Substrate BSDF to select, default or unlit.
-	bool bIsUnlit;
+	bool bFullySimplifiedInstruction;
+};
+
+struct FSubstrateShadingModels : TInstruction<VK_SubstrateShadingModels, 24>
+{
+	FValue* BaseColor;
+	FValue* Specular;
+	FValue* Metallic;
+	FValue* Roughness;
+	FValue* Anisotropy;
+	FValue* SubSurfaceColor;
+	FValue* SubSurfaceProfileId;
+	FValue* ClearCoat;
+	FValue* ClearCoatRoughness;
+	FValue* EmissiveColor;
+	FValue* Opacity;
+	FValue* ThinTranslucentTransmittanceColor;
+	FValue* ThinTranslucentSurfaceCoverage;
+	FValue* WaterScatteringCoefficients;
+	FValue* WaterAbsorptionCoefficients;
+	FValue* WaterPhaseG;
+	FValue* ColorScaleBehindWater;
+	FValue* ShadingModel;
+	FValue* Normal;
+	FValue* Tangent;
+	FValue* ClearCoatNormal;
+	FValue* CustomTangent;
+	FValue* BasisIndexMacro;
+	FValue* ClearCoat_BasisIndexMacro;
+
+	bool bHasDynamicShadingModels;
+	bool bFullySimplifiedInstruction;
+};
+
+struct FSubstrateHorizontalMixing : TInstruction<VK_SubstrateHorizontalMixing, 9>
+{
+	FValue* Background;
+	FValue* Foreground;
+	FValue* Mix;
+
+	// ParameterBlending = 0
+	FValue* OperatorIndex;
+	FValue* MaxDistanceFromLeaves;
+
+	// ParameterBlending = 1
+	FValue* NormalMix;
+	FValue* SharedLocalBasisIndexMacro;
+	FValue* BackgroundNoV;
+	FValue* ForegroundNoV;
+
+	// Settings
+	bool bParameterBlendingEnabled;
+	bool bFullySimplifiedInstruction;
+};
+
+struct FSubstrateVerticalLayering : TInstruction<VK_SubstrateVerticalLayering, 7>
+{
+	FValue* Top;
+	FValue* Base;
+
+	// ParameterBlending = 0
+	FValue* OperatorIndex;
+	FValue* MaxDistanceFromLeaves;
+
+	// ParameterBlending = 1
+	FValue* SharedLocalBasisIndexMacro;
+	FValue* TopNoV;
+	FValue* BaseNoV;
+
+	// Settings
+	bool bParameterBlendingEnabled;
+	bool bFullySimplifiedInstruction;
+};
+
+struct FSubstratePromoteToOperator : TInstruction<VK_SubstratePromoteToOperator, 5>
+{
+	FValue* SubstrateDataInput;
+	FValue* OperatorIndex;
+	FValue* BSDFIndex;
+	FValue* LayerDepth;
+	FValue* bIsBottom;
+
+	// Settings
+	bool bFullySimplifiedInstruction;
 };
 
 // Operator enumeration.
