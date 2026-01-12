@@ -17,6 +17,7 @@
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "ISequencerModule.h"
 #include "LevelEditor.h"
 #include "Misc/ConfigCacheIni.h"
 #include "MoviePipelineQueue.h"
@@ -24,6 +25,7 @@
 #include "ProductionSettings.h"
 #include "ProductionSettingsCustomization.h"
 #include "PropertyEditorModule.h"
+#include "Sequencer/SubAssemblyTrackEditor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolMenus.h"
 #include "UI/CineAssembly/SCineAssemblyPropertyEditor.h"
@@ -96,6 +98,10 @@ void FCineAssemblyToolsEditorModule::StartupModule()
 		const FString SchemaTabName = FString::Printf(TEXT("CineAssemblySchemaTab%d"), TabIndex);
 		ManagedSchemaTabs.Add(FTabId(*SchemaTabName), FGuid());
 	}
+
+	// Register the SubAssembly Track Editor used by the Schema Sequencer tool
+	ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
+	RegisterSubTrackEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FSubAssemblyTrackEditor::CreateTrackEditor));
 }
 
 void FCineAssemblyToolsEditorModule::RegisterProductionExtension(const UScriptStruct& DataScriptStruct)
@@ -213,6 +219,11 @@ void FCineAssemblyToolsEditorModule::ShutdownModule()
 	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>("AssetRegistry"))
 	{
 		AssetRegistryModule->Get().OnInMemoryAssetDeleted().RemoveAll(this);
+	}
+
+	if (ISequencerModule* SequencerModule = FModuleManager::GetModulePtr<ISequencerModule>("Sequencer"))
+	{
+		SequencerModule->UnRegisterTrackEditor(RegisterSubTrackEditorHandle);
 	}
 
 	GConfig->EmptySection(*OpenTabSection, GEditorPerProjectIni);

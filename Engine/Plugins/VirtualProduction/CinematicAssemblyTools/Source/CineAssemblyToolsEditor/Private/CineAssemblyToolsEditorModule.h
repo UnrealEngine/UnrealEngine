@@ -104,4 +104,5 @@ private:
 	static const FString OpenTabSection;
 
 	FDelegateHandle OnSequenceSetHandle;
+	FDelegateHandle RegisterSubTrackEditorHandle;
 };

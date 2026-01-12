@@ -191,6 +191,9 @@ private:
 	TOptional<FDateTime> TryGetCreatedAsLocalTime() const;
 
 #if WITH_EDITOR
+	/** Creates a new CineAssembly asset using the input assembly as a template */
+	UCineAssembly* CreateSubAssemblyFromTemplate(UCineAssembly* AssemblyTemplate);
+
 	/** Recursively gather the movie scene folders within a root folder */
 	void GetAllMovieSceneFoldersRecursive(UMovieSceneFolder* RootFolder, TArray<UMovieSceneFolder*>& OutFolders);
 #endif // WITH_EDITOR

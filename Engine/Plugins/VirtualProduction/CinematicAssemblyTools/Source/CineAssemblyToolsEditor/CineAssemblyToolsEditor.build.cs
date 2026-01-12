@@ -44,6 +44,7 @@ namespace UnrealBuildTool.Rules
 					"Projects",
 					"PropertyEditor",
 					"Sequencer",
+					"SequencerCore",
 					"SharedSettingsWidgets",
 					"Slate",
 					"SlateCore",

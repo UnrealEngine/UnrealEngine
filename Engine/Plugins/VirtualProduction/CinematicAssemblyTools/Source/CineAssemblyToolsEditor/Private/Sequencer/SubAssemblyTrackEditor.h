@@ -1,0 +1,62 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "TrackEditors/SubTrackEditor.h"
+
+class FMenuBuilder;
+class UCineAssembly;
+class UMovieSceneSubTrack;
+class UMovieSceneSubAssemblyTrack;
+
+struct FAssetData;
+
+/**
+ * Sequencer Track Editor for SubAssembly Tracks (extends the functionality of normal SubTracks for CineAssemblies)
+ */
+class FSubAssemblyTrackEditor : public FSubTrackEditor
+{
+public:
+	FSubAssemblyTrackEditor(TSharedRef<ISequencer> InSequencer);
+	virtual ~FSubAssemblyTrackEditor() = default;
+
+	static TSharedRef<ISequencerTrackEditor> CreateTrackEditor(TSharedRef<ISequencer> OwningSequencer);
+
+	//~ Begin ISequencerTrackEditor interface
+	virtual TSubclassOf<UMovieSceneSubTrack> GetSubTrackClass() const override;
+	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
+	virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
+	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
+	//~ End ISequencerTrackEditor interface
+
+private:
+	/** Build the menu to display when clicking the "+" button on a SubAssembly Track */
+	TSharedRef<SWidget> BuildAddSubSequenceComboButtonContent(UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::FViewModel> WeakViewModel);
+
+	/** Build an Asset Picker widget that will only display assets matching one of the input class paths */
+	TSharedRef<SWidget> BuildAssetPicker(UMovieSceneSubAssemblyTrack* Track, TArray<FTopLevelAssetPath> ClassPaths, bool bUseAssetAsTemplate);
+
+	/** Adds the "New Sequence" submenu to the SubAssembly track menu */
+	void AddNewSequenceSubMenu(FMenuBuilder& MenuBuilder, UMovieSceneSubAssemblyTrack* Track);
+
+	/** Adds the "Reference" Sequence submenu to the SubAssembly track menu */
+	void AddReferenceSubMenu(FMenuBuilder& MenuBuilder, UMovieSceneSubAssemblyTrack* Track);
+
+	/** Callback when an asset is selected in the asset picker as a template for a new sequence to add to the track */
+	void OnAssetSelectedAsTemplate(const FAssetData& AssetData, UMovieSceneSubAssemblyTrack* Track);
+
+	/** Callback when one or more assets are selected in the asset picker as a template for a new sequence to add to the track */
+	void OnAssetEnterPressedAsTemplate(const TArray<FAssetData>& AssetData, UMovieSceneSubAssemblyTrack* Track);
+
+	/** Callback when an asset is selected in the asset picker as a reference to add to the track */
+	void OnAssetSelectedAsReference(const FAssetData& AssetData, UMovieSceneSubAssemblyTrack* Track);
+
+	/** Callback when one or more assets are selected in the asset picker as a reference to add to the track */
+	void OnAssetEnterPressedAsReference(const TArray<FAssetData>& AssetData, UMovieSceneSubAssemblyTrack* Track);
+
+	/** Creates a new empty Assembly (no schema) and adds it to the Track */
+	void AddEmptySequence(UMovieSceneSubAssemblyTrack* Track);
+
+	/** Creates a new CineAssembly and initializes it using the input Template object, which can be null */
+	UCineAssembly* CreateCineAssemblyFromTemplate(UObject* TemplateObject);
+};
