@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
+using System.Diagnostics.Metrics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,10 +20,17 @@ namespace Jupiter.Common.Implementation
 		private long _totalBytesWritten = 0;
 		private DateTime _consumeStartedAt;
 
-		public InstrumentedStream(Stream s, string sourceIdentifier)
+		private static Histogram<double>? s_streamThroughputCounter;
+
+		public InstrumentedStream(Stream s, Meter meter, string sourceIdentifier)
 		{
 			_streamImplementation = s;
 			_sourceIdentifier = sourceIdentifier;
+
+			if (s_streamThroughputCounter == null)
+			{
+				s_streamThroughputCounter = meter.CreateHistogram<double>("jupiter.stream_throughput");
+			}
 		}
 
 		public override async ValueTask DisposeAsync()
@@ -36,7 +45,7 @@ namespace Jupiter.Common.Implementation
 			TimeSpan duration = DateTime.Now - _consumeStartedAt;
 			double rate = _totalBytesWritten / duration.TotalSeconds;
 
-			StatsdClient.DogStatsd.Histogram("jupiter.stream_throughput", rate, tags: new string[] { "sourceIdentifier:" + _sourceIdentifier });
+			s_streamThroughputCounter?.Record(rate, new KeyValuePair<string, object?>("sourceIdentifier", _sourceIdentifier));
 			base.Close();
 		}
 

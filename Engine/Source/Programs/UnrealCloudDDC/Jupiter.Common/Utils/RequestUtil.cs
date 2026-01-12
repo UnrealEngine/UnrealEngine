@@ -1,6 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
+using System.Diagnostics.Metrics;
 using System.IO;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
@@ -11,6 +13,8 @@ namespace Jupiter
 {
 	public static class RequestUtil
 	{
+		private static Histogram<double>? s_streamThroughputCounter;
+		
 		public static async Task<byte[]> ReadRawBodyAsync(HttpRequest request)
 		{
 			long? contentLength = request.GetTypedHeaders().ContentLength;
@@ -31,7 +35,14 @@ namespace Jupiter
 			TimeSpan duration = DateTime.Now - readStart;
 
 			double rate = contentLength.Value / duration.TotalSeconds;
-			StatsdClient.DogStatsd.Histogram("jupiter.stream_throughput", rate, tags: new string[] { "sourceIdentifier:" + "readbody" });
+
+			if (s_streamThroughputCounter == null)
+			{
+				Meter meter = request.HttpContext.RequestServices.GetService<Meter>()!;
+				s_streamThroughputCounter = meter.CreateHistogram<double>("jupiter.stream_throughput");
+			}
+
+			s_streamThroughputCounter.Record(rate, new KeyValuePair<string, object?>("sourceIdentifier", "readbody"));
 
 			return ms.GetBuffer();
 		}

@@ -28,7 +28,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using StatsdClient;
 
 namespace Jupiter
 {
@@ -37,18 +36,7 @@ namespace Jupiter
 	{
 		public JupiterStartup(IConfiguration configuration) : base(configuration, CreateLogger<JupiterStartup>())
 		{
-			string? ddAgentHost = System.Environment.GetEnvironmentVariable("DD_AGENT_HOST");
-			if (!string.IsNullOrEmpty(ddAgentHost))
-			{
-				Logger.LogInformation("Initializing Dogstatsd to connect to: {DatadogAgentHost}", ddAgentHost);
-				StatsdConfig dogstatsdConfig = new StatsdConfig
-				{
-					StatsdServerName = ddAgentHost,
-					StatsdPort = 8125,
-				};
 
-				DogStatsd.Configure(dogstatsdConfig);
-			}
 		}
 
 		protected override void OnAddAuthorization(AuthorizationOptions authorizationOptions, List<string> defaultSchemes)

@@ -475,12 +475,6 @@ namespace Jupiter
 			IHealthChecksBuilder healthChecks = services.AddHealthChecks()
 				.AddCheck("self", () => HealthCheckResult.Healthy(), tags: new[] { "self" });
 			OnAddHealthChecks(services, healthChecks);
-
-			string? ddAgentHost = System.Environment.GetEnvironmentVariable("DD_AGENT_HOST");
-			if (!string.IsNullOrEmpty(ddAgentHost))
-			{
-				healthChecks.AddDatadogPublisher("jupiter.healthchecks");
-			}
 		}
 
 		/// <summary>
