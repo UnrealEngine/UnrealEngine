@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/WeakObjectPtr.h"
+#include "UObject/UObjectAnnotation.h"
 
 /**
  * Information about a duplicated object
@@ -38,6 +39,9 @@ struct FDuplicatedObject
 };
 
 template <> struct TIsPODType<FDuplicatedObject> { enum { Value = true }; };
+
+/** Annotation type for storing duplicated object infos */
+typedef FUObjectAnnotationTemp<FDuplicatedObject> FDuplicatedObjectAnnotation;
 
 struct FDuplicatedCell
 {

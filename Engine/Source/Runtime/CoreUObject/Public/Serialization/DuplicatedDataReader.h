@@ -21,7 +21,7 @@ class FDuplicateDataReader : public FArchiveUObject
 {
 private:
 
-	class FUObjectAnnotationSparse<FDuplicatedObject,false>&	DuplicatedObjectAnnotation;
+	FDuplicatedObjectAnnotation&			DuplicatedObjectAnnotation;
 	TMap<Verse::VCell*, FDuplicatedCell>*	DuplicatedCells;
 	const FLargeMemoryData&					ObjectData;
 	int64									Offset;
@@ -80,6 +80,6 @@ public:
 	 * @param	InDuplicatedObjectAnnotation		Annotation for storing a mapping from source to duplicated object
 	 * @param	InObjectData					Object data to read from
 	 */
-	FDuplicateDataReader( FUObjectAnnotationSparse<FDuplicatedObject,false>& InDuplicatedObjectAnnotation, const FLargeMemoryData& InObjectData, uint32 InPortFlags, UObject* InDestOuter );
+	FDuplicateDataReader(FDuplicatedObjectAnnotation& InDuplicatedObjectAnnotation, const FLargeMemoryData& InObjectData, uint32 InPortFlags, UObject* InDestOuter);
 	void SetDuplicatedCells(TMap<Verse::VCell*, FDuplicatedCell>& InDuplicatedCells);
 };

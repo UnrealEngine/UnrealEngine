@@ -22,7 +22,7 @@ class FDuplicateDataWriter : public FArchiveUObject
 {
 private:
 
-	class FUObjectAnnotationSparse<FDuplicatedObject,false>&	DuplicatedObjectAnnotation;
+	FDuplicatedObjectAnnotation&			DuplicatedObjectAnnotation;
 	TMap<Verse::VCell*, FDuplicatedCell>*	DuplicatedCells;
 	FLargeMemoryData&						ObjectData;
 	int64									Offset;
@@ -115,7 +115,7 @@ public:
 	 * @param	InInstanceGraph			the instancing graph to use when creating the duplicate objects.
 	 */
 	FDuplicateDataWriter(
-		FUObjectAnnotationSparse<FDuplicatedObject, false>& InDuplicatedObjects,
+		FDuplicatedObjectAnnotation& InDuplicatedObjects,
 		FLargeMemoryData& InObjectData,
 		UObject* SourceObject,
 		UObject* DestObject,

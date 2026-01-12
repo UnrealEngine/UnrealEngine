@@ -67,7 +67,7 @@ public:
 	FUObjectAnnotationSparse()
 	{
 		// default constructor is required to be default annotation
-		check(AnnotationCacheValue.IsDefault());
+		check(TAnnotation().IsDefault());
 	}
 
 	/**
@@ -75,16 +75,6 @@ public:
 	 */
 	virtual ~FUObjectAnnotationSparse()
 	{
-#if UE_AUTORTFM
-		if (bRegisteredAutoRTFMHandlers)
-		{
-			AutoRTFM::EContextStatus Status = AutoRTFM::Close([this]
-			{
-				AutoRTFM::PopOnCommitHandler(this);
-			});
-			checkSlow(Status == AutoRTFM::EContextStatus::OnTrack);
-		}
-#endif
 		RemoveAllAnnotations();
 	}
 
@@ -105,7 +95,6 @@ private:
 			const bool bWasEmpty = (AnnotationMap.Num() == 0);
 
 			AnnotationMap.Add(Object, LocalAnnotation);
-			SetAnnotationCacheKeyAndValue(Object, MoveTemp(LocalAnnotation));
 
 			if (bWasEmpty)
 			{
@@ -183,8 +172,6 @@ public:
 
 		TAnnotation Result;
 		{
-			SetAnnotationCacheKeyAndValue(Object, TAnnotation());
-
 			UE::TRWScopeLock AnnotationMapLock(AnnotationMapCritical, SLT_Write);
 			const bool bHadElements = (AnnotationMap.Num() > 0);
 			AnnotationMap.RemoveAndCopyValue(Object, Result);
@@ -219,8 +206,6 @@ public:
 		bool bProcessRegistration = false;
 
 		{
-			SetAnnotationCacheKeyAndValue(Object, TAnnotation());
-
 			UE::TRWScopeLock AnnotationMapLock(AnnotationMapCritical, SLT_Write);
 			const bool bHadElements = (AnnotationMap.Num() > 0);
 			AnnotationMap.Remove(Object);
@@ -252,7 +237,6 @@ public:
 		bool bProcessRegistration = false;
 
 		{
-			SetAnnotationCacheKeyAndValue(nullptr, TAnnotation());
 			const bool bHadElements = (AnnotationMap.Num() > 0);
 			UE::TRWScopeLock AnnotationMapLock(AnnotationMapCritical, SLT_Write);
 			AnnotationMap.Empty();
@@ -284,30 +268,8 @@ public:
 	{
 		check(Object);
 
-		
-		// If we are within a transaction, we don't touch the annotation cache, as it can be altered from the open.
-		// Look up the annotation directly from the map.
-		if (AutoRTFM::IsTransactional())
-		{
-			UE::TRWScopeLock AnnotationMapLock(AnnotationMapCritical, SLT_ReadOnly);
-			TAnnotation* Entry = AnnotationMap.Find(Object);
-			return Entry ? *Entry : TAnnotation();
-		}
-
-		{
-			// Check cache
-			UE::TRWScopeLock AnnotationCacheLock(AnnotationCacheCritical, SLT_ReadOnly);
-			if (Object == AnnotationCacheKey)
-			{
-				return AnnotationCacheValue;
-			}
-		}
-		
-		// Update the cache if it isn't a match.
 		UE::TRWScopeLock AnnotationMapLock(AnnotationMapCritical, SLT_ReadOnly);
 		TAnnotation* Entry = AnnotationMap.Find(Object);
-		SetAnnotationCacheKeyAndValue(Object, Entry ? *Entry : TAnnotation());
-
 		return Entry ? *Entry : TAnnotation();
 	}
 
@@ -335,72 +297,11 @@ public:
 		return AnnotationMap.GetAllocatedSize();
 	}
 
-private:
-	// Sets the AnnotationCacheKey and AnnotationCacheValue if called outside of
-	// an AutoRTFM transaction.
-	// This is a no-op in a transaction to avoid writes to the same memory locations 
-	// from open and closed code. If a transaction is committed or aborted, we reset
-	// the cache to avoid reading back a stale value.
-	void SetAnnotationCacheKeyAndValue(const UObjectBase* Key, const TAnnotation& Value)
-	{
-		if (AutoRTFM::IsTransactional())
-		{
-			MaybeRegisterAutoRTFMHandlers();
-		}
-		else
-		{
-			UE::TRWScopeLock AnnotationCacheLock(AnnotationCacheCritical, SLT_Write);
-			AnnotationCacheKey = Key;
-			AnnotationCacheValue = Value;
-		}
-	}
-
-	void SetAnnotationCacheKeyAndValue(const UObjectBase* Key, TAnnotation&& Value)
-	{
-		if (AutoRTFM::IsTransactional())
-		{
-			MaybeRegisterAutoRTFMHandlers();
-		}
-		else
-		{
-			UE::TRWScopeLock AnnotationCacheLock(AnnotationCacheCritical, SLT_Write);
-			AnnotationCacheKey = Key;
-			AnnotationCacheValue = MoveTemp(Value);
-		}
-	}
-
-	void MaybeRegisterAutoRTFMHandlers()
-	{
-#if UE_AUTORTFM
-		if (!bRegisteredAutoRTFMHandlers)
-		{
-			checkSlow(AutoRTFM::IsTransactional());  // Precondition: our caller should have checked this
-
-			AutoRTFM::EContextStatus Status = AutoRTFM::Close([this]
-			{
-				bRegisteredAutoRTFMHandlers = true;
-
-				// We avoid touching the cache key and value within a transaction, so after a transaction completes,
-				// the cache value may be outdated. To avoid stale data, we null out the cache key at the end of a
-				// transaction. It will be automatically repopulated the next time GetAnnotation is called.
-				AutoRTFM::PushOnCommitHandler(this, [this] 
-				{ 
-					AnnotationCacheKey = nullptr; 
-					bRegisteredAutoRTFMHandlers = false;
-				});
-			});
-
-			checkSlow(Status == AutoRTFM::EContextStatus::OnTrack);
-		}
-#endif
-	}
-
 protected:
 	/**
-	 * Guards the annotation map, cache key and cache value.
+	 * Guards the annotation map
 	 */
 	mutable FTransactionallySafeRWLock AnnotationMapCritical;
-	mutable FTransactionallySafeRWLock AnnotationCacheCritical;
 
 	/**
 	 * Map from live objects to an annotation. Guarded by AnnotationMapCritical.
@@ -408,27 +309,9 @@ protected:
 	TMap<const UObjectBase *, TAnnotation> AnnotationMap;
 
 	/**
-	 * Key for a one-item cache of the last lookup into AnnotationMap. Guarded by AnnotationCacheCritical.
-	 * Annotation are often called back-to-back so this is a performance optimization for that.
-	 */
-	const UObjectBase* AnnotationCacheKey = nullptr;
-
-	/**
-	 * Value for a one-item cache of the last lookup into AnnotationMap. Guarded by AnnotationCacheCritical.
-	 */
-	TAnnotation AnnotationCacheValue;
-
-	/**
 	 * Monitor registration to GUObjectArray/UObjectDeleteListener.
 	 */
 	bool bRegistered = false;
-
-#if UE_AUTORTFM
-	/**
-	 * Tracks the presence of a AutoRTFM handlers for cleaning up the annotation cache.
-	 */
-	bool bRegisteredAutoRTFMHandlers = false;
-#endif
 };
 
 
@@ -1591,4 +1474,162 @@ private:
 	 * Map from live objects to an annotation
 	 */
 	TArray<TBitType> AnnotationArray;
+};
+
+/**
+ * FUObjectAnnotationTemp is a temporary annotation with the same API as FUObjectAnnotationSparse but without the thread safety or GC checks.
+ * It should only be used for single threaded functions and must be deleted before garbage collection occurs.
+ */
+template<typename TAnnotation>
+class FUObjectAnnotationTemp
+{
+public:
+
+	/**
+	 * Constructor, initializes to nothing
+	 */
+	FUObjectAnnotationTemp()
+	{
+		// default constructor is required to be default annotation
+		check(AnnotationCacheValue.IsDefault());
+	}
+
+	/**
+	 * Destructor, removes all annotations
+	 */
+	virtual ~FUObjectAnnotationTemp()
+	{
+		RemoveAllAnnotations();
+	}
+
+private:
+	template<typename T>
+	void AddAnnotationInternal(const UObjectBase* Object, T&& Annotation)
+	{
+		TAnnotation LocalAnnotation = Forward<T>(Annotation);
+		if (LocalAnnotation.IsDefault())
+		{
+			RemoveAnnotation(Object); // adding the default annotation is the same as removing an annotation
+		}
+		else
+		{
+			AnnotationMap.Add(Object, LocalAnnotation);
+			SetAnnotationCacheKeyAndValue(Object, MoveTemp(LocalAnnotation));
+		}
+	}
+
+public:
+	/**
+	 * Add an annotation to the annotation list. If the Annotation is the default, then the annotation is removed.
+	 *
+	 * @param Object        Object to annotate.
+	 * @param Annotation    Annotation to associate with Object.
+	 */
+	void AddAnnotation(const UObjectBase* Object, TAnnotation&& Annotation)
+	{
+		AddAnnotationInternal(Object, MoveTemp(Annotation));
+	}
+
+	void AddAnnotation(const UObjectBase* Object, const TAnnotation& Annotation)
+	{
+		AddAnnotationInternal(Object, Annotation);
+	}
+	/**
+	 * Removes an annotation from the annotation list and returns the annotation if it had one 
+	 *
+	 * @param Object		Object to de-annotate.
+	 * @return				Old annotation
+	 */
+	TAnnotation GetAndRemoveAnnotation(const UObjectBase *Object)
+	{
+		TAnnotation Result;
+		SetAnnotationCacheKeyAndValue(Object, TAnnotation());
+		AnnotationMap.RemoveAndCopyValue(Object, Result);
+
+		return Result;
+	}
+	/**
+	 * Removes an annotation from the annotation list. 
+	 *
+	 * @param Object		Object to de-annotate.
+	 */
+	void RemoveAnnotation(const UObjectBase *Object)
+	{
+		SetAnnotationCacheKeyAndValue(Object, TAnnotation());
+		AnnotationMap.Remove(Object);
+	}
+	/**
+	 * Removes all annotation from the annotation list. 
+	 */
+	void RemoveAllAnnotations()
+	{
+		SetAnnotationCacheKeyAndValue(nullptr, TAnnotation());
+		AnnotationMap.Empty();
+	}
+
+	/**
+	 * Return the annotation associated with a uobject 
+	 *
+	 * @param Object		Object to return the annotation for
+	 */
+	inline TAnnotation GetAnnotation(const UObjectBase *Object)
+	{
+		// Check cache
+		if (Object == AnnotationCacheKey)
+		{
+			return AnnotationCacheValue;
+		}
+		
+		// Update the cache if it isn't a match.
+		TAnnotation* Entry = AnnotationMap.Find(Object);
+		SetAnnotationCacheKeyAndValue(Object, Entry ? *Entry : TAnnotation());
+
+		return Entry ? *Entry : TAnnotation();
+	}
+
+	/**
+	 * Return the annotation map. Caution, this is for low level use 
+	 * @return A mapping from UObjectBase to annotation for non-default annotations
+	 */
+	const TMap<const UObjectBase *,TAnnotation>& GetAnnotationMap() const
+	{
+		return AnnotationMap;
+	}
+
+	/** 
+	 * Reserves memory for the annotation map for the specified number of elements, used to avoid reallocations. 
+	 */
+	void Reserve(int32 ExpectedNumElements)
+	{
+		AnnotationMap.Empty(ExpectedNumElements);
+	}
+private:
+	void SetAnnotationCacheKeyAndValue(const UObjectBase* Key, const TAnnotation& Value)
+	{
+		AnnotationCacheKey = Key;
+		AnnotationCacheValue = Value;
+	}
+
+	void SetAnnotationCacheKeyAndValue(const UObjectBase* Key, TAnnotation&& Value)
+	{
+		AnnotationCacheKey = Key;
+		AnnotationCacheValue = MoveTemp(Value);
+	}
+
+protected:
+	/**
+	 * Map from live objects to an annotation.
+	 */
+	TMap<const UObjectBase *, TAnnotation> AnnotationMap;
+
+	/**
+	 * Key for a one-item cache of the last lookup into AnnotationMap.
+	 * Annotation are often called back-to-back so this is a performance optimization for that.
+	 */
+	const UObjectBase* AnnotationCacheKey = nullptr;
+
+	/**
+	 * Value for a one-item cache of the last lookup into AnnotationMap.
+	 */
+	TAnnotation AnnotationCacheValue;
 };

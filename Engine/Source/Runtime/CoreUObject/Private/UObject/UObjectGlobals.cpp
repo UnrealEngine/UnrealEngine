@@ -2774,7 +2774,7 @@ namespace UE::ObjectDuplication
 	};
 
 	// Helper method intended to gather up all default subobjects that have already been created and prepare them for duplication.
-	void GatherDefaultSubobjectsForDuplication(UObject* SrcObject, UObject* DstObject, FUObjectAnnotationSparse<FDuplicatedObject, false>& DuplicatedObjectAnnotation, FDuplicateDataWriter& Writer)
+	void GatherDefaultSubobjectsForDuplication(UObject* SrcObject, UObject* DstObject, FDuplicatedObjectAnnotation& DuplicatedObjectAnnotation, FDuplicateDataWriter& Writer)
 	{
 		TArray<UObject*> SrcDefaultSubobjects;
 		SrcObject->GetDefaultSubobjects(SrcDefaultSubobjects);
@@ -3003,7 +3003,7 @@ UObject* StaticDuplicateObjectEx( FObjectDuplicationParameters& Parameters )
 
 	FPooledLargeMemoryData ObjectData;
 
-	FUObjectAnnotationSparse<FDuplicatedObject,false>  DuplicatedObjectAnnotation;
+	FDuplicatedObjectAnnotation DuplicatedObjectAnnotation;
 	TMap<Verse::VCell*, FDuplicatedCell> DuplicatedCells;
 
 	// if seed objects were specified, add those to the DuplicatedObjects map now

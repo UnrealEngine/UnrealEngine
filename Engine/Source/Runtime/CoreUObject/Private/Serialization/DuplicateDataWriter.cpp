@@ -24,7 +24,7 @@
  * @param	InApplyFlags			the flags that should always be set on the duplicated objects (regardless of whether they're set on the source)
  * @param	InInstanceGraph			the instancing graph to use when creating the duplicate objects.
  */
-FDuplicateDataWriter::FDuplicateDataWriter( FUObjectAnnotationSparse<FDuplicatedObject,false>& InDuplicatedObjects, FLargeMemoryData& InObjectData, UObject* SourceObject,
+FDuplicateDataWriter::FDuplicateDataWriter(FDuplicatedObjectAnnotation& InDuplicatedObjects, FLargeMemoryData& InObjectData, UObject* SourceObject,
 	UObject* DestObject, EObjectFlags InFlagMask, EObjectFlags InApplyFlags, EInternalObjectFlags InInternalFlagMask, EInternalObjectFlags InApplyInternalFlags, FObjectInstancingGraph* InInstanceGraph, uint32 InPortFlags,
 	bool InAssignExternalPackages)
 : DuplicatedObjectAnnotation(InDuplicatedObjects)

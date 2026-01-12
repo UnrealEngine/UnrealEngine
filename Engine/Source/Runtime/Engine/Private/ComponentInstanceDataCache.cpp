@@ -155,7 +155,7 @@ protected:
 
 private:
 	const UObject* CacheObject;
-	FUObjectAnnotationSparse<FDuplicatedObject,false> DuplicatedObjectAnnotation;
+	FDuplicatedObjectAnnotation DuplicatedObjectAnnotation;
 	FInstanceCacheDataBase& InstanceData;
 };
 
