@@ -2,8 +2,10 @@
 
 #include "Control/Messages/ControlUpdate.h"
 #include "Control/Messages/Constants.h"
+#include "Control/Messages/ProtocolConstants.h"
 
 #include "Control/Messages/ControlJsonUtilities.h"
+#include "Control/Capabilities/Utils.h"
 
 namespace UE::CaptureManager
 {
@@ -41,6 +43,10 @@ TProtocolResult<TSharedRef<FControlUpdate>> FControlUpdateCreator::Create(const 
 	else if (InAddressPath == CPS::AddressPaths::GThermalState)
 	{
 		return TProtocolResult<TSharedRef<FControlUpdate>>(MakeShared<FThermalStateUpdate>());
+	}
+	else if (InAddressPath.StartsWith(CPS::AddressPaths::GCapabilitiesRoot))
+	{
+		return TProtocolResult<TSharedRef<FControlUpdate>>(MakeShared<FEventUpdate>(InAddressPath));
 	}
 	else
 	{
@@ -205,4 +211,58 @@ FThermalStateUpdate::EState FThermalStateUpdate::ConvertState(const FString& InS
 	}
 }
 
+FEventUpdate::FEventUpdate(FString InAddressPath)
+	: FControlUpdate(MoveTemp(InAddressPath))
+{
 }
+
+TProtocolResult<void> FEventUpdate::Parse(TSharedPtr<FJsonObject> InBody)
+{
+	if (!InBody.IsValid())
+	{
+		return FCaptureProtocolError(TEXT("Body not found in capability event update."));
+	}
+
+	const TArray<TSharedPtr<FJsonValue>>* ArgumentsPtr;
+	CHECK_PARSE(FJsonUtility::ParseArray(InBody, CPS::Capabilities::GArguments, ArgumentsPtr));
+
+	for (TSharedPtr<FJsonValue> JsonValue : *ArgumentsPtr)
+	{
+		TSharedPtr<FJsonObject> JsonObject = JsonValue->AsObject();
+
+		FString ArgumentId;
+		CHECK_PARSE(FJsonUtility::ParseString(JsonObject, CPS::Capabilities::GId, ArgumentId));		
+
+		Arguments.Add(MoveTemp(ArgumentId), MoveTemp(JsonObject));
+	}
+
+	return ResultOk;
+}
+
+const TProtocolResult<TMap<FString, FCapabilityValue>> FEventUpdate::GetArguments(const TArray<FEventArgumentDescriptor>& InArgumentsDescriptor) const
+{
+	TMap<FString, FCapabilityValue> ArgumentValues;
+
+	TArray<FString> ArgumentNames;
+	
+	for (const FEventArgumentDescriptor& ArgumentDescriptor : InArgumentsDescriptor)
+	{
+		const TSharedPtr<FJsonObject>* JsonObjectPtr = Arguments.Find(ArgumentDescriptor.Name);
+		const ECapabilityValue::Type ArgumentType = ArgumentDescriptor.Type;
+		if (JsonObjectPtr)
+		{
+			FCapabilityValue CapabilityValue;
+			TProtocolResult<void> Result = FCapabilityUtilities::ValueFromJsonObject(*JsonObjectPtr, CPS::Capabilities::GValue, ArgumentType, CapabilityValue);
+			if (Result.HasError())
+			{
+				return Result.GetError();
+			}
+			ArgumentValues.Add({ ArgumentDescriptor.Name, CapabilityValue });
+		}
+		
+	}
+	
+	return ArgumentValues;
+}
+
+} // namespace UE::CaptureManager

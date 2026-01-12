@@ -127,10 +127,12 @@ public:
 
 		if (!ResponseMessage.GetErrorName().IsEmpty())
 		{
-			return FCaptureProtocolError(TEXT("Server responded with error: ") + ResponseMessage.GetErrorName());
+			return FCaptureProtocolError(FString::Format(TEXT("Server responded with error: {0} : {1}"), { ResponseMessage.GetErrorName(), ResponseMessage.GetErrorDescription() }));
 		}
 
 		typename RequestType::ResponseType Response;
+		Response.SetAddressPath(InRequest.GetAddressPath());
+
 		RequestContexts.Remove(TransactionId);
 		
 		TProtocolResult<void> ParseResult = Response.Parse(ResponseMessage.GetBody());

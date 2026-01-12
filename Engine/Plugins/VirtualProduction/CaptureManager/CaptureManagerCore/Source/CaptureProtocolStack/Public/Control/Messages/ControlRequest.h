@@ -96,10 +96,10 @@ public:
 	using ResponseType = FStartRecordingTakeResponse;
 
 	UE_API FStartRecordingTakeRequest(FString InSlateName,
-							   uint16 InTakeNumber,
-							   TOptional<FString> InSubject = TOptional<FString>(),
-							   TOptional<FString> InScenario = TOptional<FString>(),
-							   TOptional<TArray<FString>> InTags = TOptional<TArray<FString>>());
+									  uint16 InTakeNumber,
+									  TOptional<FString> InSubject = TOptional<FString>(),
+									  TOptional<FString> InScenario = TOptional<FString>(),
+									  TOptional<TArray<FString>> InTags = TOptional<TArray<FString>>());
 
 	UE_API virtual TSharedPtr<FJsonObject> GetBody() const override;
 
@@ -211,6 +211,64 @@ private:
 	TOptional<TArray<FString>> SubjectIds;
 };
 
-}
+class FListAllCapabilitiesRequest final : public FControlRequest
+{
+public:
+	using ResponseType = FListAllCapabilitiesResponse;
+
+	UE_API FListAllCapabilitiesRequest();
+};
+
+class FSetCapabilityPropertyRequest final : public FControlRequest
+{
+public:
+	using ResponseType = FSetCapabilityPropertyResponse;
+
+	UE_API FSetCapabilityPropertyRequest(FString InCapabilityId, FString InPropertyId, FCapabilityValue InValue);
+
+	UE_API virtual TSharedPtr<FJsonObject> GetBody() const override;
+
+private:
+	FCapabilityValue Value;
+};
+
+class FGetCapabilityPropertyRequest final : public FControlRequest
+{
+public:
+	using ResponseType = FGetCapabilityPropertyResponse;
+
+	UE_API FGetCapabilityPropertyRequest(FString InCapabilityId, FString InPropertyId);
+};
+
+class FExecuteCapabilityCommandRequest final : public FControlRequest
+{
+public:
+	using ResponseType = FExecuteCapabilityCommandResponse;
+
+	UE_API FExecuteCapabilityCommandRequest(FString InCapabilityId, FString InCommandId, FCapabilityValues InArguments);
+
+	UE_API virtual TSharedPtr<FJsonObject> GetBody() const override;
+
+private:
+	FCapabilityValues Arguments;
+};
+
+class FCapabilitySubscribeRequest final : public FControlRequest
+{
+public:
+	using ResponseType = FCapabilitySubscribeResponse;
+
+	UE_API FCapabilitySubscribeRequest(FString InCapabilityId);
+};
+
+class FCapabilityUnsubscribeRequest final : public FControlRequest
+{
+public:
+	using ResponseType = FCapabilityUnsubscribeResponse;
+
+	UE_API FCapabilityUnsubscribeRequest(FString InCapabilityId);
+};
+
+} // namespace UE::CaptureManager
 
 #undef UE_API

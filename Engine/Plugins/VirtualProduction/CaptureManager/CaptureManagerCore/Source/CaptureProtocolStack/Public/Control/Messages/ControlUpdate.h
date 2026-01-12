@@ -3,10 +3,12 @@
 #pragma once
 
 #include "ControlJsonUtilities.h"
+#include "Containers/Map.h"
 
 #include "Utility/Error.h"
 
 #include "Delegates/Delegate.h"
+#include "Control/Capabilities/Capability.h"
 
 #define UE_API CAPTUREPROTOCOLSTACK_API
 
@@ -157,6 +159,18 @@ private:
 	EState State;
 };
 
-}
+class FEventUpdate final : public FControlUpdate
+{
+public:
+	UE_API FEventUpdate(FString InAddressPath);
+
+	UE_API virtual UE::CaptureManager::TProtocolResult<void> Parse(TSharedPtr<FJsonObject> InBody) override;
+
+	UE_API const TProtocolResult<TMap<FString, FCapabilityValue>> GetArguments(const TArray<FEventArgumentDescriptor>& InArgumentsDescriptor) const;
+
+private:
+	TMap<FString, TSharedPtr<FJsonObject>> Arguments;
+};
+} // namespace UE::CaptureManager
 
 #undef UE_API
