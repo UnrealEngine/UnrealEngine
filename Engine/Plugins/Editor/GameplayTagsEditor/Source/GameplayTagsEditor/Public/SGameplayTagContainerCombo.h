@@ -80,6 +80,12 @@ public:
 
 	GAMEPLAYTAGSEDITOR_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
+	/** Returns true if the expanded edit UI is open */
+	GAMEPLAYTAGSEDITOR_API bool IsOpen() const;
+
+	/** Opens the expanded edit UI, optionally focusing on a specific tag */
+	GAMEPLAYTAGSEDITOR_API void Open(FGameplayTag TagToFocus = { });
+
 private:
 
 	struct FEditableItem

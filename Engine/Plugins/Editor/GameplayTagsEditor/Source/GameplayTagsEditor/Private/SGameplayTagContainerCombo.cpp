@@ -361,14 +361,23 @@ void SGameplayTagContainerCombo::OnSearchForAnyReferences() const
 	}
 }
 
+bool SGameplayTagContainerCombo::IsOpen() const
+{
+	return ComboButton.IsValid() && ComboButton->IsOpen();
+}
+
+void SGameplayTagContainerCombo::Open(const FGameplayTag TagToFocus)
+{
+	TagToHilight = TagToFocus;
+	ComboButton->SetIsOpen(true);
+}
+
 FReply SGameplayTagContainerCombo::OnEditClicked(const FGameplayTag InTagToHilight)
 {
 	FReply Reply = FReply::Handled();
 	if (ComboButton->ShouldOpenDueToClick())
 	{
-		TagToHilight = InTagToHilight;
-		
-		ComboButton->SetIsOpen(true);
+		Open(InTagToHilight);
 		
 		if (TagPicker.IsValid() && TagPicker->GetWidgetToFocusOnOpen())
 		{
