@@ -6,6 +6,7 @@
 #include "Containers/AnsiString.h"
 #include "Containers/UnrealString.h"
 #include "Misc/EnumClassFlags.h"
+#include "Templates/Function.h"
 #include "Templates/Requires.h"
 
 // TraceLog
@@ -24,6 +25,36 @@ namespace UE::Trace
 
 class IOutDataStream;
 class FTraceWriter;
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FTraceWriterThreadInfo final
+{
+	friend class FTraceWriter;
+
+public:
+	FTraceWriterThreadInfo() = default;
+	FTraceWriterThreadInfo(uint32 InThreadId, FAnsiStringView InName, uint32 InSystemId = 0, int32 InSortHint = 0)
+		: Id(InThreadId)
+		, Name(InName)
+		, SystemId(InSystemId)
+		, SortHint(InSortHint)
+	{
+	}
+
+	[[nodiscard]] uint32 GetId() const { return Id; }
+	[[nodiscard]] const FAnsiString& GetName() const { return Name; }
+	[[nodiscard]] uint32 GetSystemId() const { return SystemId; }
+	[[nodiscard]] uint32 GetSortHint() const { return SortHint; }
+
+	static constexpr uint32 InvalidThreadId = ~0u;
+
+private:
+	uint32 Id = InvalidThreadId;
+	FAnsiString Name;
+	uint32 SystemId = 0;
+	int32 SortHint = 0;
+};
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 /**
@@ -534,6 +565,19 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+enum class ETraceWriterBeginOptions : uint32
+{
+	None = 0,
+
+	DeclareDefaultEvents = 1 << 1,
+	WriteNewTraceEvent = 1 << 2,
+
+	Default = DeclareDefaultEvents | WriteNewTraceEvent
+};
+ENUM_CLASS_FLAGS(ETraceWriterBeginOptions);
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 class FTraceWriter
 {
 	friend class FTraceWriterEventInfo;
@@ -544,13 +588,6 @@ private:
 	struct FTraceGuid
 	{
 		uint32 Bits[4];
-	};
-	struct FThreadInfo
-	{
-		uint32 Id;
-		FAnsiString Name;
-		uint32 SystemId = 0;
-		int32 SortHint = 0;
 	};
 
 public:
@@ -576,12 +613,11 @@ public:
 
 	/**
 	 * Begins the trace stream.
+	 * Calls DeclareDefaultEvents() and WriteNewTraceEvent() depending on Options flags.
 	 *
-	 * \details
-	 * Declares: $Trace.* events
-	 * Writes: $Trace.NewEvent, $Trace.NewTrace
+	 * @param Options - Various toggle options to allow custom control of Begin() behavior
 	 */
-	UE_API void Begin();
+	UE_API void Begin(ETraceWriterBeginOptions Options = ETraceWriterBeginOptions::Default);
 
 	/**
 	 * Ends the trace stream.
@@ -592,38 +628,89 @@ public:
 	UE_API void End();
 
 	/**
-	 * Writes a $Trace.ThreadGroupBegin event.
+	 * Declares the default trace events.
+	 *
+	 * \details
+	 * Declares: $Trace.* events
+	 */
+	UE_API void DeclareDefaultEvents();
+
+	/**
+	 * Writes the $Trace.NewTrace event.
 	 * Changes the current thread to be the "Importants" thread.
 	 *
 	 * \details
-	 * Writes: $Trace.ThreadGroupBegin
-	 *
-	 * @param GroupName - The group name
+	 * Writes: $Trace.NewTrace
 	 */
-	UE_API void WriteThreadGroupBeginEvent(FAnsiStringView GroupName);
+	UE_API void WriteNewTraceEvent();
+
+	//////////////////////////////////////////////////
+	// Threads
 
 	/**
-	 * Writes a $Trace.ThreadGroupEnd event.
+	 * Registers a new trace thread.
+	 * If a thread with same name is already registered, this will just return the registered thread id.
+	 * If successfully registering a new thread and bShouldWriteThreadInfo is true, then this function
+	 * will call WriteThreadInfo() automatically.
+	 *
+	 * @param ThreadName - The thread name
+	 * @param SystemId - The system thread id
+	 * @param SortHint - A hint for sorting priority
+	 * @param bShouldWriteThreadInfo - Wherever should write the $Trace.ThreadInfo or not
+	 *
+	 * @returns the thread id for the new trace thread
+	 */
+	UE_API uint32 RegisterThread(FAnsiStringView ThreadName, uint32 SystemId = 0, int32 SortHint = 0, bool bShouldWriteThreadInfo = true);
+
+	/**
+	 * Registers a trace thread with a known id.
+	 * If a thread with the specified id is already registered, this will fail.
+	 * If successfully registering a new thread and bShouldWriteThreadInfo is true, then this function
+	 * will call WriteThreadInfo() automatically.
+	 *
+	 * @param ThreadId - The thread id
+	 * @param ThreadName - The thread name
+	 * @param SystemId - The system thread id
+	 * @param SortHint - A hint for sorting priority
+	 * @param bShouldWriteThreadInfo - Wherever should write the $Trace.ThreadInfo or not
+	 */
+	UE_API void RegisterCustomThread(uint32 ThreadId, FAnsiStringView ThreadName, uint32 SystemId = 0, int32 SortHint = 0, bool bShouldWriteThreadInfo = true);
+
+	/**
+	 * Gets the info for a registered thread identified by Id.
+	 *
+	 * @param ThreadId - The thread id
+	 * @returns a pointer to the thread info or nullptr if the ThreadId is not valid (thread not registered).
+	 */
+	const FTraceWriterThreadInfo* GetThreadInfo(uint32 ThreadId)
+	{
+		return ThreadId < uint32(Threads.Num()) && Threads[ThreadId].Id != FTraceWriterThreadInfo::InvalidThreadId ? &Threads[ThreadId] : nullptr;
+	}
+
+	/**
+	 * Writes the $Trace.ThreadInfo event for a registered thread, identified by id.
 	 * Changes the current thread to be the "Importants" thread.
 	 *
 	 * \details
-	 * Writes: $Trace.ThreadGroupEnd
+	 * Writes: $Trace.ThreadInfo
+	 *
+	 * @param ThreadId - The thread id
 	 */
-	UE_API void WriteThreadGroupEndEvent();
+	UE_API void WriteThreadInfo(uint32 ThreadId);
 
 	/**
-	 * Declares a new trace thread.
 	 * Writes the $Trace.ThreadInfo event.
 	 * Changes the current thread to be the "Importants" thread.
 	 *
 	 * \details
 	 * Writes: $Trace.ThreadInfo
 	 *
+	 * @param ThreadId - The thread id
 	 * @param ThreadName - The thread name
 	 * @param SystemId - The system thread id
 	 * @param SortHint - A hint for sorting priority
 	 */
-	UE_API uint32 DeclareThread(FAnsiStringView ThreadName, uint32 SystemId = 0, int32 SortHint = 0);
+	UE_API void WriteThreadInfo(uint32 ThreadId, FAnsiStringView ThreadName, uint32 SystemId = 0, int32 SortHint = 0);
 
 	/**
 	 * Sets the current thread id.
@@ -652,9 +739,51 @@ public:
 	/**
 	 * Writes a $Trace.ThreadTiming event for the current thread.
 	 *
-	 * @param BaseTimestamp - The base timestamp [Cycles64]
+	 * @param BaseTimestamp - The base timestamp [ticks]
 	 */
 	UE_API void WriteThreadTimingEvent(uint64 BaseTimestamp);
+
+	/**
+	 * Writes a $Trace.ThreadGroupBegin event.
+	 * Changes the current thread to be the "Importants" thread.
+	 *
+	 * \details
+	 * Writes: $Trace.ThreadGroupBegin
+	 *
+	 * @param GroupName - The group name
+	 */
+	UE_API void WriteThreadGroupBeginEvent(FAnsiStringView GroupName);
+
+	/**
+	 * Writes a $Trace.ThreadGroupEnd event.
+	 * Changes the current thread to be the "Importants" thread.
+	 *
+	 * \details
+	 * Writes: $Trace.ThreadGroupEnd
+	 */
+	UE_API void WriteThreadGroupEndEvent();
+
+	//////////////////////////////////////////////////
+
+	/**
+	 * Gets the info for an event identified by Id.
+	 *
+	 * @param EventId - The event id, one returned by DeclareEvent().[...].End() or similar method.
+	 * @returns a pointer to the event info or nullptr if the EventId is not valid.
+	 */
+	const FTraceWriterEventInfo* GetEventInfo(uint32 EventId) const
+	{
+		return EventId < uint32(EventInfos.Num()) ? EventInfos[EventId] : nullptr;
+	}
+
+	/**
+	 * Gets the info for an event identified by logger and event names.
+	 *
+	 * @param LoggerName - The logger name
+	 * @param Name - The event name
+	 * @returns a pointer to the event info or nullptr if the event is not found.
+	 */
+	UE_API const FTraceWriterEventInfo* FindEvent(FAnsiStringView LoggerName, FAnsiStringView EventName) const;
 
 	/**
 	 * Declares a new trace event.
@@ -673,17 +802,6 @@ public:
 	 *          and to get the event id for the newly declared event.
 	 */
 	[[nodiscard]] UE_API FTraceWriterEventDeclarationBuilder& DeclareEvent(FAnsiStringView LoggerName, FAnsiStringView Name, ETraceWriterEventFlags Flags = ETraceWriterEventFlags::None);
-
-	/**
-	 * Gets the info for an event identified by Id.
-	 *
-	 * @param EventId - The event id, one returned by DeclareEvent().[...].End() or similar method.
-	 * @returns a pointer to the event info or nullptr if the EventId is not valid.
-	 */
-	const FTraceWriterEventInfo* GetEventInfo(uint32 EventId) const
-	{
-		return EventId < uint32(EventInfos.Num()) ? EventInfos[EventId] : nullptr;
-	}
 
 	/**
 	 * Declares the Diagnostics.Session2 event.
@@ -707,11 +825,28 @@ public:
 	//////////////////////////////////////////////////
 	// Scoped Events
 
+	/**
+	 * Writes the EnterScope event, on the current thread.
+	 */
 	UE_API void WriteEnterScopeEvent();
+	/**
+	 * Writes the LeaveScope event, on the current thread.
+	 */
 	UE_API void WriteLeaveScopeEvent();
 
-	UE_API void WriteStampedEnterScopeEvent();
-	UE_API void WriteStampedLeaveScopeEvent();
+	/**
+	 * Writes the EnterScope_TB event, on the current thread, using the specified timestamp.
+	 *
+	 * @param Timestamp - The current session time (i.e. one returned by GetTime()).
+	 */
+	UE_API void WriteStampedEnterScopeEvent(uint64 Timestamp);
+
+	/**
+	 * Writes the LeaveScope_TB event, on the current thread, using the specified timestamp.
+	 *
+	 * @param Timestamp - The current session time (i.e. one returned by GetTime()).
+	 */
+	UE_API void WriteStampedLeaveScopeEvent(uint64 Timestamp);
 
 	//////////////////////////////////////////////////
 	// Event Flags
@@ -763,17 +898,76 @@ public:
 	[[nodiscard]] UE_API static ETraceWriterFieldType ConvertFieldType(const UE::Trace::IAnalyzer::FEventFieldInfo& FieldInfo);
 
 	//////////////////////////////////////////////////
+	// Time
 
-	[[nodiscard]] UE_API uint64 GetTimeFrequency() const;
-	[[nodiscard]] UE_API uint64 GetTimeCycles64() const;
-	[[nodiscard]] UE_API double GetTimeSinceEpoch() const;
+	/**
+	 * Sets the custom clock for the session time.
+	 * Warning: It is only valid to set these before writer's Begin().
+	 *
+	 * @param InTimeFrequency - The time frequency; the number of [ticks] in a second.
+	 * @param InTimeGetter - The custom getter for the session time; when called it is expected to return the current session time, in [ticks].
+	 * @param InStartTime - The start session timestamp, in [ticks].
+	 * @param InStartTimeSinceEpoch - The start session time since Unix Epoch (January 1st of 1970), in [seconds]. Should match InStartTime.
+	 */
+	void SetCustomClock(uint64 InTimeFrequency, TFunction<uint64()> InTimeGetter, uint64 InStartTime, double InStartTimeSinceEpoch)
+	{
+		CycleFrequency = InTimeFrequency;
+		TimeGetter = InTimeGetter;
+		StartCycle = InStartTime;
+		StartTimeSinceEpoch = InStartTimeSinceEpoch;
+		bUseCustomClock = true;
+	}
 
-	//UE_API void SetCustomStartTime(uint64 InStartTimeFrequency, uint64 InStartTimeCycles64, double InStartTimeSinceEpoch);
-	//UE_API void SetCustomClock(TFunctionRef<uint64> TimeFrequencyGetter, TFunctionRef<uint64> TimeCycles64Getter, TFunctionRef<double> TimeSinceEpochGetter);
+	/**
+	 * Returns the frequency of the session time, specified as number of [ticks] per second.
+	 *
+	 * @returns the frequency of the session time.
+	 */
+	[[nodiscard]] uint64 GetTimeFrequency() const
+	{
+		return CycleFrequency;
+	}
 
-	[[nodiscard]] uint64 GetStartTimeFrequency() const { return CycleFrequency; }
-	[[nodiscard]] uint64 GetStartTimeCycles64() const { return StartCycle; }
-	[[nodiscard]] double GetStartTimeSinceEpoch() const { return StartDateTime; }
+	/**
+	 * Gets the start session time, in [ticks].
+	 *
+	 * @returns the start session time.
+	 */
+	[[nodiscard]] uint64 GetStartTime() const
+	{
+		return StartCycle;
+	}
+
+	/**
+	 * Gets the start session time since the Unix Epoch (January 1st of 1970), in [seconds].
+	 *
+	 * @returns the start session time since the Unix Epoch.
+	 */
+	[[nodiscard]] double GetStartTimeSinceEpoch() const
+	{
+		return StartTimeSinceEpoch;
+	}
+
+	/**
+	 * Gets the current session time, in [ticks].
+	 *
+	 * @returns the current session time.
+	 */
+	[[nodiscard]] UE_API uint64 GetTime() const
+	{
+		return TimeGetter();
+	}
+
+	/**
+	 * Gets the current session time since the Unix Epoch (January 1st of 1970), in [seconds].
+	 *
+	 * @returns the current session time since the Unix Epoch.
+	 */
+	[[nodiscard]] double GetTimeSinceEpoch() const
+	{
+		const uint64 RelativeTime = GetTime() - StartCycle;
+		return StartTimeSinceEpoch + double(RelativeTime) / double(CycleFrequency);
+	}
 
 	//////////////////////////////////////////////////
 
@@ -796,8 +990,7 @@ public:
 private:
 	void Reset();
 	static void GenerateGuid(FTraceGuid* OutGuid);
-	void RegisterDefaultEvents();
-	uint32 GetOrRegisterUnknownEventId();
+	uint32 GetOrDeclareUnknownEventId();
 
 	void WriteEventDeclaration(const FTraceWriterEventDeclarationBuilder& Builder);
 	void WriteEventDeclaration(const FTraceWriterEventInfo& EventInfo);
@@ -807,7 +1000,7 @@ private:
 	void WriteAuxDataSegment(uint32 Index, const void* SegmentData, uint32 SegmentSize, bool bIsImportant);
 
 	void WriteScopeEventPrivate(uint8 Uid);
-	void WriteStampedScopeEventPrivate(uint8 Uid);
+	void WriteStampedScopeEventPrivate(uint8 Uid, uint64 Timestamp);
 
 	uint8* GetBuffer(uint32 RequiredDataSize);
 	void AdvanceBuffer(uint32 DataSize);
@@ -815,6 +1008,7 @@ private:
 	void EndEvent();
 	void WritePacket();
 
+	void InitDefaultClock();
 	void SetError(FString&& InError);
 
 private:
@@ -823,9 +1017,11 @@ private:
 	FTraceGuid TraceGuid;
 	FTraceGuid SessionGuid;
 
-	uint64 StartCycle = 0;
-	uint64 CycleFrequency = 0;
-	double StartDateTime = 0.0;
+	uint64 CycleFrequency = 0; // [ticks] per second
+	TFunction<uint64()> TimeGetter; // returns session time, in [ticks]
+	uint64 StartCycle = 0; // [ticks]
+	double StartTimeSinceEpoch = 0.0; // [seconds] since epoch
+	bool bUseCustomClock = false;
 
 	uint32 NextSerial = 0;
 
@@ -836,7 +1032,7 @@ private:
 	uint32 ThreadGroupBeginEventId = 0;
 	uint32 ThreadGroupEndEventId = 0;
 
-	TArray<FThreadInfo> Threads;
+	TArray<FTraceWriterThreadInfo> Threads;
 
 	TArray<FTraceWriterEventInfo*> EventInfos;
 	FTraceWriterEventDeclarationBuilder* PendingEventDeclaration = nullptr;

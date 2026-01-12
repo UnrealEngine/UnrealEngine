@@ -353,6 +353,8 @@ FTraceWriter::FTraceWriter(IOutDataStream& InStream)
 	GenerateGuid(&SessionGuid);
 
 	EventInfos.SetNumZeroed(uint32(Private::WriterProtocol::EKnownEventUids::User), EAllowShrinking::No);
+
+	InitDefaultClock();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -384,9 +386,17 @@ void FTraceWriter::Reset()
 	//TraceGuid
 	//SessionGuid
 
-	StartCycle = 0;
+	//////////////////////////////////////////////////
+
 	CycleFrequency = 0;
-	StartDateTime = 0.0;
+	TimeGetter.Reset();
+	StartCycle = 0;
+	StartTimeSinceEpoch = 0.0;
+
+	bUseCustomClock = false;
+	InitDefaultClock();
+
+	//////////////////////////////////////////////////
 
 	NextSerial = 0;
 
@@ -479,29 +489,7 @@ void FTraceWriter::GenerateGuid(FTraceWriter::FTraceGuid* OutGuid)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-uint64 FTraceWriter::GetTimeFrequency() const
-{
-	return FPlatformTime::SecondsToCycles64(1.0);
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-uint64 FTraceWriter::GetTimeCycles64() const
-{
-	return FPlatformTime::Cycles64();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-double FTraceWriter::GetTimeSinceEpoch() const
-{
-	//return std::chrono::duration_cast<std::chrono::duration<double>>(std::chrono::system_clock::now().time_since_epoch()).count();
-	return FDateTime::Now().ToUnixTimestampDecimal();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FTraceWriter::Begin()
+void FTraceWriter::Begin(ETraceWriterBeginOptions Options)
 {
 	// Create the default threads.
 	Threads.Reset();
@@ -511,11 +499,12 @@ void FTraceWriter::Begin()
 	static_assert(ETransportTid::Importants == 1);
 	check(Threads.Num() == ETransportTid::Bias);
 
-	StartDateTime = GetTimeSinceEpoch();
-	StartCycle = GetTimeCycles64();
-	CycleFrequency = GetTimeFrequency();
-
 	constexpr uint16 GControlPort = 0;
+
+	if (!bUseCustomClock)
+	{
+		InitDefaultClock();
+	}
 
 	// Handshake
 	struct FHandshake
@@ -565,19 +554,18 @@ void FTraceWriter::Begin()
 		return;
 	}
 
-	// Describe initial events.
-	RegisterDefaultEvents();
-	WritePacket();
-
-	// Write $Trace.NewTrace event.
-	SetCurrentThread(static_cast<uint32>(ETransportTid::Importants));
-	WriteEvent(NewTraceEventId)
-		.Field(0, StartCycle)
-		.Field(1, CycleFrequency)
-		.Field(2, uint16(0x524d)) // Endian
-		.Field(3, uint8(sizeof(void*))) // PointerSize
-		.Field(4, StartDateTime)
-		.End();
+	if (EnumHasAnyFlags(Options, ETraceWriterBeginOptions::DeclareDefaultEvents))
+	{
+		// Describe initial events.
+		DeclareDefaultEvents();
+		WritePacket();
+	}
+	
+	if (EnumHasAnyFlags(Options, ETraceWriterBeginOptions::WriteNewTraceEvent))
+	{
+		// Write $Trace.NewTrace event.
+		WriteNewTraceEvent();
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -590,7 +578,7 @@ void FTraceWriter::End()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTraceWriter::RegisterDefaultEvents()
+void FTraceWriter::DeclareDefaultEvents()
 {
 	NewTraceEventId = DeclareEvent(ANSITEXTVIEW("$Trace"), ANSITEXTVIEW("NewTrace"), ETraceWriterEventFlags::ImportantNoSync)
 		.Field(ANSITEXTVIEW("StartCycle"), ETraceWriterFieldType::Uint64)
@@ -621,6 +609,27 @@ void FTraceWriter::RegisterDefaultEvents()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void FTraceWriter::WriteNewTraceEvent()
+{
+	if (NewTraceEventId == 0)
+	{
+		SetError("$Trace.NewTrace event was not declared!");
+		return;
+	}
+
+	SetCurrentThread(static_cast<uint32>(ETransportTid::Importants));
+
+	WriteEvent(NewTraceEventId) // ImportantNoSync
+		.Field(0, StartCycle)
+		.Field(1, CycleFrequency)
+		.Field(2, uint16(0x524d)) // Endian
+		.Field(3, uint8(sizeof(void*))) // PointerSize
+		.Field(4, StartTimeSinceEpoch)
+		.End();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 uint32 FTraceWriter::DeclareDiagnosticsSession2Event()
 {
 	return DeclareEvent(ANSITEXTVIEW("Diagnostics"), ANSITEXTVIEW("Session2"), ETraceWriterEventFlags::ImportantNoSync)
@@ -641,7 +650,7 @@ uint32 FTraceWriter::DeclareDiagnosticsSession2Event()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-uint32 FTraceWriter::GetOrRegisterUnknownEventId()
+uint32 FTraceWriter::GetOrDeclareUnknownEventId()
 {
 	if (UnknownEventId == 0)
 	{
@@ -653,34 +662,85 @@ uint32 FTraceWriter::GetOrRegisterUnknownEventId()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-uint32 FTraceWriter::DeclareThread(FAnsiStringView ThreadName, uint32 SystemId, int32 SortHint)
+uint32 FTraceWriter::RegisterThread(FAnsiStringView ThreadName, uint32 SystemId, int32 SortHint, bool bShouldWriteThreadInfo)
 {
-	const FThreadInfo* FoundThread = Threads.FindByPredicate(
-		[&ThreadName](const FThreadInfo& ThreadInfo)
+	const FTraceWriterThreadInfo* FoundThread = Threads.FindByPredicate(
+		[&ThreadName](const FTraceWriterThreadInfo& ThreadInfo)
 		{
-			return ThreadName.Equals(ThreadInfo.Name, ESearchCase::IgnoreCase);
+			return ThreadInfo.Id != FTraceWriterThreadInfo::InvalidThreadId &&
+				ThreadName.Equals(ThreadInfo.Name, ESearchCase::CaseSensitive);
 		});
 	if (FoundThread)
 	{
 		return FoundThread->Id;
 	}
 
-	SetCurrentThreadImportants();
+	const uint32 ThreadId = uint32(Threads.Num());
+	RegisterCustomThread(ThreadId, ThreadName, SystemId, SortHint, bShouldWriteThreadInfo);
+	return ThreadId;
+}
 
-	FThreadInfo& Thread = Threads.AddDefaulted_GetRef();
-	Thread.Id = uint32(Threads.Num()) - 1;
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceWriter::RegisterCustomThread(uint32 ThreadId, FAnsiStringView ThreadName, uint32 SystemId, int32 SortHint, bool bShouldWriteThreadInfo)
+{
+	const uint32 NumThreads = uint32(Threads.Num());
+
+	if (ThreadId < NumThreads && Threads[ThreadId].Id != FTraceWriterThreadInfo::InvalidThreadId)
+	{
+		SetError("Thread already registered!");
+		return;
+	}
+
+	if (ThreadId >= NumThreads)
+	{
+		Threads.AddDefaulted(ThreadId - NumThreads + 1);
+	}
+
+	FTraceWriterThreadInfo& Thread = Threads[ThreadId];
+	Thread.Id = ThreadId;
 	Thread.Name = FAnsiString(ThreadName);
 	Thread.SystemId = SystemId;
 	Thread.SortHint = SortHint;
 
-	WriteEvent(ThreadInfoEventId) // ImportantNoSync
-		.Field(0, Thread.Id)
-		.Field(1, Thread.SystemId)
-		.Field(2, Thread.SortHint)
-		.Field(3, Thread.Name)
-		.End();
+	if (bShouldWriteThreadInfo)
+	{
+		WriteThreadInfo(Thread.Id, Thread.Name, Thread.SystemId, Thread.SortHint);
+	}
+}
 
-	return Thread.Id;
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceWriter::WriteThreadInfo(uint32 ThreadId)
+{
+	if (ThreadId >= uint32(Threads.Num()))
+	{
+		SetError("Thread is not registered!");
+		return;
+	}
+
+	const FTraceWriterThreadInfo& Thread = Threads[ThreadId];
+	WriteThreadInfo(Thread.Id, Thread.Name, Thread.SystemId, Thread.SortHint);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceWriter::WriteThreadInfo(uint32 ThreadId, FAnsiStringView ThreadName, uint32 SystemId, int32 SortHint)
+{
+	if (ThreadInfoEventId == 0)
+	{
+		SetError("$Trace.ThreadInfo event was not declared!");
+		return;
+	}
+
+	SetCurrentThreadImportants();
+
+	WriteEvent(ThreadInfoEventId) // ImportantNoSync
+		.Field(0, ThreadId)
+		.Field(1, SystemId)
+		.Field(2, SortHint)
+		.Field(3, ThreadName)
+		.End();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -700,6 +760,13 @@ void FTraceWriter::SetCurrentThread(uint32 ThreadId)
 			return;
 		}
 
+		if (ThreadId >= uint32(Threads.Num()) ||
+			Threads[ThreadId].Id == FTraceWriterThreadInfo::InvalidThreadId)
+		{
+			SetError(TEXT("Thread is not registered!"));
+			return;
+		}
+
 		CurrentThreadId = ThreadId;
 	}
 }
@@ -708,6 +775,12 @@ void FTraceWriter::SetCurrentThread(uint32 ThreadId)
 
 void FTraceWriter::WriteThreadTimingEvent(uint64 BaseTimestamp)
 {
+	if (ThreadTimingEventId == 0)
+	{
+		SetError("$Trace.ThreadTiming event was not declared!");
+		return;
+	}
+
 	WriteEvent(ThreadTimingEventId) // NoSync
 		.Field(0, BaseTimestamp)
 		.End();
@@ -717,7 +790,14 @@ void FTraceWriter::WriteThreadTimingEvent(uint64 BaseTimestamp)
 
 void FTraceWriter::WriteThreadGroupBeginEvent(FAnsiStringView GroupName)
 {
+	if (ThreadGroupBeginEventId == 0)
+	{
+		SetError("$Trace.ThreadGroupBegin event was not declared!");
+		return;
+	}
+
 	SetCurrentThreadImportants();
+
 	WriteEvent(ThreadGroupBeginEventId) // ImportantNoSync
 		.Field(0, GroupName)
 		.End();
@@ -727,9 +807,32 @@ void FTraceWriter::WriteThreadGroupBeginEvent(FAnsiStringView GroupName)
 
 void FTraceWriter::WriteThreadGroupEndEvent()
 {
+	if (ThreadGroupEndEventId == 0)
+	{
+		SetError("$Trace.ThreadGroupEnd event was not declared!");
+		return;
+	}
+
 	SetCurrentThreadImportants();
+
 	WriteEvent(ThreadGroupEndEventId) // ImportantNoSync
 		.End();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const FTraceWriterEventInfo* FTraceWriter::FindEvent(FAnsiStringView LoggerName, FAnsiStringView EventName) const
+{
+	for (const FTraceWriterEventInfo* EventInfo : EventInfos)
+	{
+		if (EventInfo &&
+			LoggerName.Equals(EventInfo->LoggerName, ESearchCase::CaseSensitive) &&
+			EventName.Equals(EventInfo->Name, ESearchCase::CaseSensitive))
+		{
+			return EventInfo;
+		}
+	}
+	return nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -958,7 +1061,7 @@ FTraceWriterEventBuilder& FTraceWriter::WriteEvent(uint32 EventId)
 	if (EventId >= static_cast<uint32>(EventInfos.Num()))
 	{
 		SetError(TEXT("Invalid event id!"));
-		EventId = GetOrRegisterUnknownEventId();
+		EventId = GetOrDeclareUnknownEventId();
 	}
 
 	check(EventId < static_cast<uint32>(EventInfos.Num()));
@@ -1251,23 +1354,23 @@ void FTraceWriter::WriteLeaveScopeEvent()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTraceWriter::WriteStampedEnterScopeEvent()
+void FTraceWriter::WriteStampedEnterScopeEvent(uint64 Timestamp)
 {
 	BeginEvent();
 	using namespace Private::WriterProtocol;
 	constexpr uint8 Uid = uint8(EKnownEventUids::EnterScope_TB << EKnownEventUids::_UidShift);
-	WriteStampedScopeEventPrivate(Uid);
+	WriteStampedScopeEventPrivate(Uid, Timestamp);
 	EndEvent();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTraceWriter::WriteStampedLeaveScopeEvent()
+void FTraceWriter::WriteStampedLeaveScopeEvent(uint64 Timestamp)
 {
 	BeginEvent();
 	using namespace Private::WriterProtocol;
 	constexpr uint8 Uid = uint8(EKnownEventUids::LeaveScope_TB << EKnownEventUids::_UidShift);
-	WriteStampedScopeEventPrivate(Uid);
+	WriteStampedScopeEventPrivate(Uid, Timestamp);
 	EndEvent();
 }
 
@@ -1289,7 +1392,7 @@ void FTraceWriter::WriteScopeEventPrivate(uint8 Uid)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTraceWriter::WriteStampedScopeEventPrivate(uint8 Uid)
+void FTraceWriter::WriteStampedScopeEventPrivate(uint8 Uid, uint64 Timestamp)
 {
 	constexpr uint32 Size = sizeof(uint64); // 1 byte (Uid) + 7 bytes (timestamp)
 
@@ -1300,7 +1403,7 @@ void FTraceWriter::WriteStampedScopeEventPrivate(uint8 Uid)
 		return;
 	}
 
-	const uint64 RelativeTimestamp = GetTimeCycles64() - GetStartTimeCycles64();
+	const uint64 RelativeTimestamp = Timestamp - GetStartTime();
 	if ((RelativeTimestamp >> 56) != 0)
 	{
 		SetError(TEXT("Relative timestamp is too large!"));
@@ -1468,6 +1571,10 @@ ETraceWriterFieldType FTraceWriter::ConvertFieldType(const UE::Trace::IAnalyzer:
 					case 8: WriterFieldType = ETraceWriterFieldType::Uint64; break;
 				}
 			}
+			if (FieldInfo.IsArray())
+			{
+				EnumAddFlags(WriterFieldType, ETraceWriterFieldType::ArrayFlag);
+			}
 			break;
 
 		case EType::Float:
@@ -1480,6 +1587,10 @@ ETraceWriterFieldType FTraceWriter::ConvertFieldType(const UE::Trace::IAnalyzer:
 				check(FieldInfo.GetTypeSize() == 8);
 				WriterFieldType = ETraceWriterFieldType::Float64;
 			}
+			if (FieldInfo.IsArray())
+			{
+				EnumAddFlags(WriterFieldType, ETraceWriterFieldType::ArrayFlag);
+			}
 			break;
 
 		case EType::AnsiString: WriterFieldType = ETraceWriterFieldType::AnsiString; break;
@@ -1489,11 +1600,6 @@ ETraceWriterFieldType FTraceWriter::ConvertFieldType(const UE::Trace::IAnalyzer:
 		case EType::Reference16: WriterFieldType = ETraceWriterFieldType::ReferenceFlag | ETraceWriterFieldType::Uint16; break;
 		case EType::Reference32: WriterFieldType = ETraceWriterFieldType::ReferenceFlag | ETraceWriterFieldType::Uint32; break;
 		case EType::Reference64: WriterFieldType = ETraceWriterFieldType::ReferenceFlag | ETraceWriterFieldType::Uint64; break;
-	}
-
-	if (FieldInfo.IsArray())
-	{
-		EnumAddFlags(WriterFieldType, ETraceWriterFieldType::ArrayFlag);
 	}
 
 	return WriterFieldType;
@@ -1611,6 +1717,21 @@ void FTraceWriter::WritePacket()
 	}
 
 	CompletedEventsDataSize = 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceWriter::InitDefaultClock()
+{
+	check(!bUseCustomClock);
+
+	CycleFrequency = FPlatformTime::SecondsToCycles64(1.0);
+	TimeGetter = []() { return FPlatformTime::Cycles64(); };
+
+	StartCycle = FPlatformTime::Cycles64();
+
+	//std::chrono::duration_cast<std::chrono::duration<double>>(std::chrono::system_clock::now().time_since_epoch()).count()
+	StartTimeSinceEpoch = FDateTime::Now().ToUnixTimestampDecimal();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
