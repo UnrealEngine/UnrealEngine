@@ -107,7 +107,7 @@ void UGameplayCueSet::AddCues(const TArray<FGameplayCueReferencePair>& CuesToAdd
 				{
 					if (StringRef.ToString() != Data.GameplayCueNotifyObj.ToString())
 					{
-						ABILITY_LOG(Warning, TEXT("AddGameplayCueData_Internal called for [%s,%s] when it already existed [%s,%s]. Skipping."), *GameplayCueTag.ToString(), *StringRef.ToString(), *Data.GameplayCueTag.ToString(), *Data.GameplayCueNotifyObj.ToString());
+						ABILITY_LOG(Warning, TEXT("Multiple gameplay cues are triggered using tag '%s'. No two gameplay cues may be triggered by the same tag. Cue '%s' and '%s' are triggered on this tag. Skipping."), *GameplayCueTag.ToString(), *Data.GameplayCueNotifyObj.ToString(), *StringRef.ToString());
 					}
 					bDupe = true;
 					break;
