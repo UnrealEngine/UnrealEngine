@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -987,18 +988,30 @@ namespace AutomationTool
 			if (!IsEngineExecutable(App))
 			{
 				Dictionary<string, string> FinalEnv = (Env != null) ? new Dictionary<string, string>(Env) : new Dictionary<string, string>();
-			
-				// We're clearing DOTNET_* for any external programs to avoid enforcing our version of .NET
-				// on applications that may not be compatible with it e.g. requiring a newer version that may be
-				// installed on the system as part of their installer.
-				FinalEnv["DOTNET_ROOT"] = "";
-				FinalEnv["DOTNET_MULTILEVEL_LOOKUP"] = "";
-				FinalEnv["DOTNET_ROLL_FORWARD"] = "";
 
-				// Clearing our variable as well to make sure that if the spawned tool ends up calling our .bat files, we will reinitialize the envvars.
-				FinalEnv["UE_DOTNET_VERSION"] = "";
+				// Environment variables to preserve if explicitly set, otherwise clear
+				string[] dotnetVars = [
+					"DOTNET_ROOT",
+					"DOTNET_MULTILEVEL_LOOKUP",
+					"DOTNET_ROLL_FORWARD",
+					"DOTNET_HOST_PATH",
+					"DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR",
+					"DOTNET_MSBUILD_SDK_RESOLVER_SDKS_DIR",
+					"DOTNET_MSBUILD_SDK_RESOLVER_SDKS_VER",
+				];
 
-				Env = FinalEnv;					
+				foreach (string varName in dotnetVars)
+				{
+					if (Env == null || !Env.ContainsKey(varName))
+					{
+						FinalEnv[varName] = String.Empty;
+					}
+				}
+
+				// Clearing our variable as well
+				FinalEnv["UE_DOTNET_VERSION"] = String.Empty;
+
+				Env = FinalEnv;
 			}
 
 			bool bUseShellExecute = Options.HasFlag(ERunOptions.UseShellExecute);
@@ -1053,6 +1066,7 @@ namespace AutomationTool
 				{
 					Proc.StartInfo.StandardOutputEncoding = new System.Text.UnicodeEncoding(false, false, false);
 				}
+
 				Proc.Start();
 
 				if (bRedirectStdOut)
