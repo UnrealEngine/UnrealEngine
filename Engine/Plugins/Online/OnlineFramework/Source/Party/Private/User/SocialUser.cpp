@@ -718,7 +718,8 @@ USocialUser::FSubsystemUserInfo& USocialUser::FindOrCreateSubsystemInfo(const FU
 
 bool USocialUser::ShouldReadUserInfoFromOnlineServices() const
 {
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("onlineframework.party.shouldreaduserinfofromonlineservices")))
+	static const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("onlineframework.party.shouldreaduserinfofromonlineservices"));
+	if (CVar)
 	{
 		return CVar->GetBool();
 	}
