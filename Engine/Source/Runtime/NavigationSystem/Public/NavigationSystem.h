@@ -997,11 +997,11 @@ public:
 
 	NAVIGATIONSYSTEM_API void FlushPendingOperations();
 
-protected:
-	NAVIGATIONSYSTEM_API void ResetDefaultDirtyAreasController();
-
 	/** Update any pending FNavigationDirtyElement in the navigation system default navigation octree. */
 	NAVIGATIONSYSTEM_API void ProcessPendingOctreeUpdates();
+	
+protected:
+	NAVIGATIONSYSTEM_API void ResetDefaultDirtyAreasController();
 
 	NAVIGATIONSYSTEM_API void RemoveFromNavOctree(const FOctreeElementId2& ElementId, int32 UpdateFlags);
 
