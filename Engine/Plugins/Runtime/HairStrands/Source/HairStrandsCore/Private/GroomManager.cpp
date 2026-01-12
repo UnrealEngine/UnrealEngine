@@ -382,7 +382,6 @@ struct FHairGeometryCache
 
 				if (UpdateSection.BoneBuffer == nullptr)
 				{
-					check(InMeshObject->IsCPUSkinned());
 					if (Data.BoneBuffers[SectionIndex] == nullptr)
 					{
 						FRDGBufferRef BoneBuffer = CreateBoneBuffer(GraphBuilder, InMeshObject, InLODIndex, SectionIndex);
