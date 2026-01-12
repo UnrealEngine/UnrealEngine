@@ -174,10 +174,10 @@ bool FICUInternationalization::Initialize()
 		I18N->InvariantCulture = FindOrMakeCanonizedCulture(FString(), EAllowDefaultCultureFallback::Yes);
 	}
 	I18N->DefaultLanguage = FindOrMakeCulture(FPlatformMisc::GetDefaultLanguage(), EAllowDefaultCultureFallback::Yes);
-	if (const FString& DefaultLocaleName = FPlatformMisc::GetDefaultLocale();
+	if (const FString& DefaultLocaleName = FCultureImplementation::GetCanonicalName(FPlatformMisc::GetDefaultLocale(), *I18N);
 		AllAvailableCulturesMap.Contains(DefaultLocaleName))
 	{
-		I18N->DefaultLocale = FindOrMakeCulture(DefaultLocaleName, EAllowDefaultCultureFallback::Yes);
+		I18N->DefaultLocale = FindOrMakeCanonizedCulture(DefaultLocaleName, EAllowDefaultCultureFallback::Yes);
 	}
 	else
 	{
