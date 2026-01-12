@@ -318,9 +318,6 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 			Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
 		}
 
-		// Mark actor as pending its PostNetInit
-		Actor->SetActorIsPendingPostNetInit(true);
-
 		return Result;
 	}
 
@@ -342,9 +339,6 @@ UNetObjectFactory::FInstantiateResult UNetActorFactory::InstantiateReplicatedObj
 		{
 			Result.Flags |= EReplicationBridgeCreateNetRefHandleResultFlags::AllowDestroyInstanceFromRemote;
 		}
-
-		// Mark actor as pending its PostNetInit
-		FoundActor->SetActorIsPendingPostNetInit(true);
 
 		return Result;
 	}
