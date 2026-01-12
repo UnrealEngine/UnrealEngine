@@ -339,7 +339,7 @@ FString FTraceSessionsManager::ConnectToLiveSession_Relay(const FGuid RemoteSess
 
 FString FTraceSessionsManager::GetLocalTraceStoreDirPath()
 {
-	const Trace::FStoreClient* StoreClient = Trace::FStoreClient::Connect(TEXT("localhost"));
+	const TUniquePtr<Trace::FStoreClient> StoreClient = Trace::FStoreClient::Create(TEXT("localhost"));
 
 	if (!StoreClient)
 	{
@@ -407,7 +407,7 @@ const Trace::FStoreClient::FSessionInfo* FTraceSessionsManager::GetTraceSessionI
 	}
 
 	using namespace UE::Trace;
-	const FStoreClient* StoreClient = FStoreClient::Connect(InSessionHost.GetData());
+	const TUniquePtr<FStoreClient> StoreClient = FStoreClient::Create(InSessionHost.GetData());
 
 	if (!StoreClient)
 	{
@@ -427,7 +427,7 @@ FString FTraceSessionsManager::GetTraceFileNameFromStoreForSession(const FString
 		return FString();
 	}
 
-	const FStoreClient* StoreClient = FStoreClient::Connect(InSessionHost.GetData());
+	const TUniquePtr<FStoreClient> StoreClient = FStoreClient::Create(InSessionHost.GetData());
 	if (!StoreClient)
 	{
 		return FString();
@@ -472,7 +472,7 @@ FString FTraceSessionsManager::GetTraceFileNameFromStoreForSession(const FString
 Trace::FStoreClient::FTraceData FTraceSessionsManager::GetTraceDataStreamFromStore(const FStringView InSessionHost, const uint32 SessionID)
 {
 	using namespace UE::Trace;
-	const FStoreClient* StoreClient = FStoreClient::Connect(InSessionHost.GetData());
+	const TUniquePtr<FStoreClient> StoreClient = FStoreClient::Create(InSessionHost.GetData());
 	if (!StoreClient)
 	{
 		return FStoreClient::FTraceData();

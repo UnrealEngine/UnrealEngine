@@ -238,7 +238,7 @@ bool SModalSessionBrowser::CanOpenSession() const
 void SModalSessionBrowser::UpdateCurrentSessionInfoMap()
 {
 	using namespace UE::Trace;
-	const FStoreClient* StoreClient = FStoreClient::Connect(*CurrentTraceStoreAddress);
+	const TUniquePtr<FStoreClient> StoreClient = FStoreClient::Create(*CurrentTraceStoreAddress);
 
 	if (!StoreClient)
 	{

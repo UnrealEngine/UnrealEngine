@@ -202,7 +202,7 @@ FString FTraceInsightsModule::GetDefaultStoreDir()
 {
 	using UE::Trace::FStoreClient;
 
-	TUniquePtr<FStoreClient> StoreClient(FStoreClient::Connect(TEXT("localhost")));
+	TUniquePtr<FStoreClient> StoreClient(FStoreClient::Create(TEXT("localhost")));
 
 	if (!StoreClient)
 	{

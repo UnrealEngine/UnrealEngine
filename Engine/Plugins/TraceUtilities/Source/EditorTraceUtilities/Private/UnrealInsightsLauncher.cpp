@@ -53,7 +53,7 @@ public:
 	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 	{
 		using namespace UE::Trace;
-		FStoreClient* StoreClient = FStoreClient::Connect(TEXT("localhost"));
+		TUniquePtr<FStoreClient> StoreClient = FStoreClient::Create(TEXT("localhost"));
 
 		OutData->TaskLiveSessionData.Empty();
 
@@ -186,7 +186,7 @@ void FUnrealInsightsLauncher::BuildUnrealInsights(const FString& Path, const FSt
 			if (Result.Equals(TEXT("Completed")))
 			{
 #if PLATFORM_MAC
-				// On Mac we genereate the path again so that it includes the newly built executable.
+				// On Mac we generate the path again so that it includes the newly built executable.
 				FString NewPath = GetInsightsApplicationPath();
 				this->StartUnrealInsights(NewPath, LaunchParameters, Callback);
 #else
@@ -277,7 +277,7 @@ bool FUnrealInsightsLauncher::OpenActiveTraceFromStore(const FString& TraceHostA
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(OpenActiveTraceFromStore);
 
-	UE::Trace::FStoreClient* StoreClient = UE::Trace::FStoreClient::Connect(*TraceHostAddress);
+	TUniquePtr<UE::Trace::FStoreClient> StoreClient = UE::Trace::FStoreClient::Create(*TraceHostAddress);
 
 	if (!StoreClient)
 	{

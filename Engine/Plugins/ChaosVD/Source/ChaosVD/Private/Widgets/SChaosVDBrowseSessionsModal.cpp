@@ -279,7 +279,7 @@ bool SChaosVDBrowseSessionsModal::CanOpenSession() const
 void SChaosVDBrowseSessionsModal::UpdateCurrentSessionInfoMap()
 {
 	using namespace UE::Trace;
-	const FStoreClient* StoreClient = FStoreClient::Connect(*CurrentTraceStoreAddress);
+	const TUniquePtr<FStoreClient> StoreClient = FStoreClient::Create(*CurrentTraceStoreAddress);
 
 	if (!StoreClient)
 	{

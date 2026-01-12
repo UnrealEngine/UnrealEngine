@@ -565,7 +565,7 @@ namespace UE::Audio::Insights
 			};
 			
 			
-			const TUniquePtr<UE::Trace::FStoreClient> StoreClient(UE::Trace::FStoreClient::Connect(*GetTraceHostAddress()));
+			const TUniquePtr<UE::Trace::FStoreClient> StoreClient = UE::Trace::FStoreClient::Create(*GetTraceHostAddress());
 			if (StoreClient.IsValid())
 			{
 				if (const UE::Trace::FStoreClient::FStatus* StoreClientStatus = StoreClient->GetStatus())

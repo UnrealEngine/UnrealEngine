@@ -65,7 +65,7 @@ inline TUniquePtr<UE::Trace::IInDataStream> GetDataStream(int ArgC, TCHAR const*
 	}
 
 	uint32 StorePort = FCString::Strtoui64(ArgV[1], nullptr, 10);
-	if (UE::Trace::FStoreClient* StoreClient = UE::Trace::FStoreClient::Connect(TEXT("127.0.0.1"), StorePort))
+	if (TUniquePtr<UE::Trace::FStoreClient> StoreClient = UE::Trace::FStoreClient::Create(TEXT("127.0.0.1"), StorePort))
 	{
 		uint32 TraceId = FCString::Strtoui64(ArgV[2], nullptr, 10);
 		return StoreClient->ReadTrace(TraceId);

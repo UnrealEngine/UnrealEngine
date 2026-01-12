@@ -516,6 +516,22 @@ FStoreClient* FStoreClient::Connect(const TCHAR* Host, uint32 Port)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+TUniquePtr<FStoreClient> FStoreClient::Create(const TCHAR* Host, uint32 Port)
+{
+	static asio::io_context IoContext;
+
+	FStoreCborClient* Impl = new FStoreCborClient(IoContext);
+	if (!Impl->Connect(Host, static_cast<uint16>(Port)))
+	{
+		delete Impl;
+		return nullptr;
+	}
+
+	FStoreClient* Ptr = (FStoreClient*)Impl;
+	return TUniquePtr<FStoreClient>(Ptr);
+}
+
+////////////////////////////////////////////////////////////////////////////////
 bool FStoreClient::Reconnect(const TCHAR* Host, uint32 Port)
 {
 	FStoreCborClient* Self = (FStoreCborClient*)this;

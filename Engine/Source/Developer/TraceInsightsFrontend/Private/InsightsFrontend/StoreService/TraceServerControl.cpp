@@ -54,7 +54,7 @@ void FTraceServerControl::MakeMenu(FMenuBuilder& Builder)
 	// Create client
 	if (!Client)
 	{
-		Client.Reset(UE::Trace::FStoreClient::Connect(*Host, Port));
+		Client = (UE::Trace::FStoreClient::Create(*Host, Port));
 		if (Client)
 		{
 			ChangeState(EState::NotConnected, EState::Connected);
@@ -260,18 +260,14 @@ void FTraceServerControl::OnStart_Clicked()
 			{
 				for (uint32 Attempts = 0; Attempts < GStartConnectAttempts; ++Attempts)
 				{
-					UE::Trace::FStoreClient* NewClient = UE::Trace::FStoreClient::Connect(TEXT("127.0.0.1"));
 					if (bIsCancelRequested)
 					{
-						if (NewClient)
-						{
-							delete NewClient;
-						}
 						break;
 					}
-					if (NewClient)
+
+					Client = UE::Trace::FStoreClient::Create(TEXT("127.0.0.1"));
+					if (Client)
 					{
-						Client.Reset(NewClient);
 						break;
 					}
 					FPlatformProcess::Sleep(GStartConnectFrequencySeconds);

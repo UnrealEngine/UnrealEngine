@@ -932,8 +932,7 @@ void SInsightsStatusBarWidget::CacheTraceStorePath()
 	if (TraceStorePath.IsEmpty())
 	{
 		using UE::Trace::FStoreClient;
-		FStoreClient* StoreClientPtr = FStoreClient::Connect(TEXT("localhost"));
-		TUniquePtr<FStoreClient> StoreClient = TUniquePtr<FStoreClient>(StoreClientPtr);
+		TUniquePtr<FStoreClient> StoreClient = FStoreClient::Create(TEXT("localhost"));
 
 		if (!StoreClient)
 		{

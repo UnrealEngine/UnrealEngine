@@ -56,7 +56,7 @@ UE::Trace::FStoreClient* FStateTreeModule::GetStoreClient()
 {
 	if (!StoreClient.IsValid())
 	{
-		StoreClient = TUniquePtr<UE::Trace::FStoreClient>(UE::Trace::FStoreClient::Connect(TEXT("localhost")));
+		StoreClient = UE::Trace::FStoreClient::Create(TEXT("localhost"));
 	}
 	return StoreClient.Get();
 }
