@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "NNERuntimeIREEMetaData.h"
 #include "Serialization/JsonSerializerMacros.h"
 
 #include "NNERuntimeIREECompiler.generated.h"
@@ -98,7 +97,7 @@ namespace UE::NNERuntimeIREE::CPU
 
 	public:
 		bool ImportOnnx(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, TArray64<uint8>& OutMlirData);
-		bool CompileMlir(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, FNNERuntimeIREECompilerResultCPU& OutCompilerResult, UNNERuntimeIREEModuleMetaData& ModuleMetaData);
+		bool CompileMlir(TConstArrayView<uint8> InFileData, const FString& InModelName, const FString& InOutputDir, FNNERuntimeIREECompilerResultCPU& OutCompilerResult);
 
 	private:
 		FString ImporterCommand;

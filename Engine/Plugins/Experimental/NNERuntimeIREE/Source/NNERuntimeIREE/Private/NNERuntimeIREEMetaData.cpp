@@ -254,7 +254,7 @@ bool UNNERuntimeIREEModuleMetaData::ParseFromBuffer(TConstArrayView64<uint8> Buf
 		};
 
 		const int32 NumFun = Mod.GetFunctionCount();
-		FunctionMetaData.Reserve(NumFun);
+		FunctionMetaData.Reset(NumFun);
 
 		for (int32 i = 0; i < NumFun; i++)
 		{
@@ -293,10 +293,12 @@ bool UNNERuntimeIREEModuleMetaData::ParseFromBuffer(TConstArrayView64<uint8> Buf
 	catch (const std::exception& Exception)
 	{
 		UE_LOG(LogNNERuntimeIREE, Error, TEXT("Parse MLIR exception: %hs"), Exception.what());
+		return false;
 	}
 	catch (...)
 	{
 		UE_LOG(LogNNERuntimeIREE, Error, TEXT("Parse MLIR unknown exception."));
+		return false;
 	}
 #endif // WITH_EDITOR
 
