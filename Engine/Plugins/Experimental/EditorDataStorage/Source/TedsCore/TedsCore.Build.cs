@@ -34,5 +34,9 @@ public class TedsCore : ModuleRules
 			PrivateDependencyModuleNames.AddRange(new string[] {});
 			DynamicallyLoadedModuleNames.AddRange(new string[] {});
 		}
+
+		// This module needs AutoRTFM so disable the auto disable since its in a plugin.
+		// The call to `ICompatibilityProvider::ICompatibilityProvider` calls into here.
+		bDisableAutoRTFMInstrumentation = false;
 	}
 }
