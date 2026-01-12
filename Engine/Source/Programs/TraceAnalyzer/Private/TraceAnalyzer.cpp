@@ -2,15 +2,15 @@
 
 #include "TraceAnalyzer.h"
 
-#include "CoreMinimal.h"
 #include "Misc/CommandLine.h"
 #include "RequiredProgramMainCPPInclude.h"
 
+// TraceAnalyzer
 #include "Command.h"
 
 #include <stdio.h>
 
-DEFINE_LOG_CATEGORY_STATIC(LogTraceAnalyzer, Log, All);
+DEFINE_LOG_CATEGORY(LogTraceAnalyzer);
 
 IMPLEMENT_APPLICATION(TraceAnalyzer, "TraceAnalyzer");
 

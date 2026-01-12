@@ -4,8 +4,10 @@
 
 #include "CoreTypes.h"
 
-#include "Trace/Trace.h" // TraceLog, for UE::Trace::FEventRef8
+// TraceLog
+#include "Trace/Trace.h" // for UE::Trace::FEventRef8
 
+// TraceAnalyzer
 #include "Io.h"
 
 namespace UE

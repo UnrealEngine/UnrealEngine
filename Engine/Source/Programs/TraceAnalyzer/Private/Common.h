@@ -2,7 +2,12 @@
 
 #pragma once
 
+#include "CoreTypes.h"
+
+// TraceAnalyzer
 #include "Io.h"
+
+// TraceAnalysis
 #include "Trace/DataStream.h"
 #include "Trace/StoreClient.h"
 

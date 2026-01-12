@@ -251,10 +251,10 @@ bool FStdoutTextSerializer::Commit()
 FFileTextSerializer::FFileTextSerializer(FileHandle InHandle)
 	: Handle(InHandle)
 {
-	Buffer = new uint8[BufferSize];
+	Buffer = FMemory::Malloc(BufferSize);
 	check(Buffer);
 
-	FormatBuffer = new uint8[FormatBufferSize];
+	FormatBuffer = FMemory::Malloc(FormatBufferSize);
 	check(FormatBuffer);
 }
 
@@ -262,8 +262,8 @@ FFileTextSerializer::FFileTextSerializer(FileHandle InHandle)
 
 FFileTextSerializer::~FFileTextSerializer()
 {
-	delete[] FormatBuffer;
-	delete[] Buffer;
+	FMemory::Free(FormatBuffer);
+	FMemory::Free(Buffer);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

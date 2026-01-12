@@ -7,13 +7,17 @@
 #include "Containers/UnrealString.h"
 #include "HAL/PlatformTime.h"
 #include "Templates/UniquePtr.h"
+
+// TraceAnalysis
 #include "Trace/Analysis.h"
 #include "Trace/Analyzer.h"
 #include "Trace/DataStream.h"
 
+// TraceAnalyzer
 #include "Command.h"
 #include "Io.h"
 #include "TextSerializer.h"
+#include "TraceAnalyzer.h"
 
 #include <type_traits>
 
@@ -1353,70 +1357,71 @@ bool FConvertToTextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEven
 					{
 						switch (FieldInfo.GetTypeSize())
 						{
-						case 1: // int8
-						{
-							const TArrayReader<int8>& Reader = EventData.GetArray<int8>(FieldInfo.GetName());
-							WriteArray<int8>(Serializer, Reader, 64);
-							break;
-						}
-						case 2: // int16
-						{
-							const TArrayReader<int16>& Reader = EventData.GetArray<int16>(FieldInfo.GetName());
-							WriteArray<int16>(Serializer, Reader, 32);
-							break;
-						}
-						case 4: // int32
-						{
-							const TArrayReader<int32>& Reader = EventData.GetArray<int32>(FieldInfo.GetName());
-							WriteArray<int32>(Serializer, Reader, 16);
-							break;
-						}
-						case 8: // int64
-						{
-							const TArrayReader<int64>& Reader = EventData.GetArray<int64>(FieldInfo.GetName());
-							WriteArray<int64>(Serializer, Reader, 8);
-							break;
-						}
-						default:
-							const TArrayReader<uint8>& Reader = EventData.GetArray<uint8>(FieldInfo.GetName());
-							WriteArrayHex(Serializer, TConstArrayView<uint8>((const uint8*)Reader.GetData(), (int32)Reader.Num()), 32);
-							break;
+							case 1: // int8
+							{
+								const TArrayReader<int8>& Reader = EventData.GetArray<int8>(FieldInfo.GetName());
+								WriteArray<int8>(Serializer, Reader, 64);
+								break;
+							}
+							case 2: // int16
+							{
+								const TArrayReader<int16>& Reader = EventData.GetArray<int16>(FieldInfo.GetName());
+								WriteArray<int16>(Serializer, Reader, 32);
+								break;
+							}
+							case 4: // int32
+							{
+								const TArrayReader<int32>& Reader = EventData.GetArray<int32>(FieldInfo.GetName());
+								WriteArray<int32>(Serializer, Reader, 16);
+								break;
+							}
+							case 8: // int64
+							{
+								const TArrayReader<int64>& Reader = EventData.GetArray<int64>(FieldInfo.GetName());
+								WriteArray<int64>(Serializer, Reader, 8);
+								break;
+							}
+							default:
+							{
+								const TArrayReader<uint8>& Reader = EventData.GetArray<uint8>(FieldInfo.GetName());
+								WriteArrayHex(Serializer, TConstArrayView<uint8>((const uint8*)Reader.GetData(), (int32)Reader.Num()), 32);
+							}
 						} // switch (FieldInfo.GetTypeSize())
-
 					}
 					else // unsigned
 					{
 						switch (FieldInfo.GetTypeSize())
 						{
-						case 1: // uint8
-						{
-							const TArrayReader<uint8>& Reader = EventData.GetArray<uint8>(FieldInfo.GetName());
-							//WriteArray<uint8>(Serializer, Reader, 64);
-							WriteArrayHex(Serializer, TConstArrayView<uint8>((const uint8*)Reader.GetData(), (int32)Reader.Num()), 32);
-							break;
-						}
-						case 2: // uint16
-						{
-							const TArrayReader<uint16>& Reader = EventData.GetArray<uint16>(FieldInfo.GetName());
-							WriteArray<uint16>(Serializer, Reader, 32);
-							break;
-						}
-						case 4: // uint32
-						{
-							const TArrayReader<uint32>& Reader = EventData.GetArray<uint32>(FieldInfo.GetName());
-							WriteArray<uint32>(Serializer, Reader, 16);
-							break;
-						}
-						case 8: // uint64
-						{
-							const TArrayReader<uint64>& Reader = EventData.GetArray<uint64>(FieldInfo.GetName());
-							WriteArray<uint64>(Serializer, Reader, 8);
-							break;
-						}
-						default:
-							const TArrayReader<uint8>& Reader = EventData.GetArray<uint8>(FieldInfo.GetName());
-							WriteArrayHex(Serializer, TConstArrayView<uint8>((const uint8*)Reader.GetData(), (int32)Reader.Num()), 32);
-							break;
+							case 1: // uint8
+							{
+								const TArrayReader<uint8>& Reader = EventData.GetArray<uint8>(FieldInfo.GetName());
+								//WriteArray<uint8>(Serializer, Reader, 64);
+								WriteArrayHex(Serializer, TConstArrayView<uint8>((const uint8*)Reader.GetData(), (int32)Reader.Num()), 32);
+								break;
+							}
+							case 2: // uint16
+							{
+								const TArrayReader<uint16>& Reader = EventData.GetArray<uint16>(FieldInfo.GetName());
+								WriteArray<uint16>(Serializer, Reader, 32);
+								break;
+							}
+							case 4: // uint32
+							{
+								const TArrayReader<uint32>& Reader = EventData.GetArray<uint32>(FieldInfo.GetName());
+								WriteArray<uint32>(Serializer, Reader, 16);
+								break;
+							}
+							case 8: // uint64
+							{
+								const TArrayReader<uint64>& Reader = EventData.GetArray<uint64>(FieldInfo.GetName());
+								WriteArray<uint64>(Serializer, Reader, 8);
+								break;
+							}
+							default:
+							{
+								const TArrayReader<uint8>& Reader = EventData.GetArray<uint8>(FieldInfo.GetName());
+								WriteArrayHex(Serializer, TConstArrayView<uint8>((const uint8*)Reader.GetData(), (int32)Reader.Num()), 32);
+							}
 						} // switch (FieldInfo.GetTypeSize())
 					}
 					break;
@@ -1426,22 +1431,23 @@ bool FConvertToTextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEven
 				{
 					switch (FieldInfo.GetTypeSize())
 					{
-					case 4: // float
-					{
-						const TArrayReader<float>& Reader = EventData.GetArray<float>(FieldInfo.GetName());
-						WriteArray<float>(Serializer, Reader, 8);
-						break;
-					}
-					case 8: // double
-					{
-						const TArrayReader<double>& Reader = EventData.GetArray<double>(FieldInfo.GetName());
-						WriteArray<double>(Serializer, Reader, 8);
-						break;
-					}
-					default:
-						const TArrayReader<uint8>& Reader = EventData.GetArray<uint8>(FieldInfo.GetName());
-						WriteArrayHex(Serializer, TConstArrayView<uint8>((const uint8*)Reader.GetData(), (int32)Reader.Num()), 32);
-						break;
+						case 4: // float
+						{
+							const TArrayReader<float>& Reader = EventData.GetArray<float>(FieldInfo.GetName());
+							WriteArray<float>(Serializer, Reader, 8);
+							break;
+						}
+						case 8: // double
+						{
+							const TArrayReader<double>& Reader = EventData.GetArray<double>(FieldInfo.GetName());
+							WriteArray<double>(Serializer, Reader, 8);
+							break;
+						}
+						default:
+						{
+							const TArrayReader<uint8>& Reader = EventData.GetArray<uint8>(FieldInfo.GetName());
+							WriteArrayHex(Serializer, TConstArrayView<uint8>((const uint8*)Reader.GetData(), (int32)Reader.Num()), 32);
+						}
 					} // switch (FieldInfo.GetTypeSize())
 					break;
 				}
@@ -1510,10 +1516,28 @@ bool FConvertToTextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEven
 					break;
 				}
 
-				case EType::Float: // double
+				case EType::Float: // Float32 or Float64
 				{
-					const double Value = EventData.GetValue<double>(FieldInfo.GetName());
-					Serializer.WriteValueDouble(Value);
+					switch (FieldInfo.GetTypeSize())
+					{
+						case 4: // float
+						{
+							const float Value = EventData.GetValue<float>(FieldInfo.GetName());
+							Serializer.WriteValueFloatAuto(Value);
+							break;
+						}
+						case 8: // double
+						{
+							const double Value = EventData.GetValue<double>(FieldInfo.GetName());
+							Serializer.WriteValueDoubleAuto(Value);
+							break;
+						}
+						default:
+						{
+							// error
+							Serializer.Append("<UnknownFloatTypeSize>");
+						}
+					} // switch (FieldInfo.GetTypeSize())
 					break;
 				}
 
@@ -1977,7 +2001,7 @@ static int32 ConvertToTextMain(int32 ArgC, TCHAR const* const* ArgV)
 	Input = OpenFile(TraceFileName, false);
 	if (Input < 0)
 	{
-		wprintf(TEXT("Error: Cannot open the input trace file ('%s')!"), TraceFileName);
+		LogTraceAnalyzerError("Cannot open the input trace file ('%s')!", TraceFileName);
 		return -2;
 	}
 
@@ -1989,7 +2013,7 @@ static int32 ConvertToTextMain(int32 ArgC, TCHAR const* const* ArgV)
 			Output = OpenFile(OutputFileName, true);
 			if (Output < 0)
 			{
-				wprintf(TEXT("Warning: Cannot open the output text file ('%s')!\n"), OutputFileName);
+				LogTraceAnalyzerError("Cannot open the output text file('%s')!", OutputFileName);
 				CloseFile(Input);
 				return -3;
 			}
@@ -2012,7 +2036,7 @@ static int32 ConvertToTextMain(int32 ArgC, TCHAR const* const* ArgV)
 		}
 		else
 		{
-			wprintf(TEXT("Warning: Unknown cmd line argument '%s'!\n"), ArgV[ArgIndex]);
+			LogTraceAnalyzerWarning("Unknown cmd line argument '%s'!", ArgV[ArgIndex]);
 		}
 	}
 
