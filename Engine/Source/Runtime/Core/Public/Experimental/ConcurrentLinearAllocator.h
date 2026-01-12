@@ -837,7 +837,9 @@ public:
 		}
 	}
 
-	inline void* Malloc(SIZE_T Size, uint32 Alignment)
+	// In a transaction because the bulk allocator only has bulk delete, on abort we're just wasting the memory.
+	// So we run this code in the open (non-transactionally) always.
+	AUTORTFM_OPEN inline void* Malloc(SIZE_T Size, uint32 Alignment)
 	{
 		SIZE_T TotalSize = Align(sizeof(FAllocation), Alignment) + Size;
 		FAllocation* Allocation = new (TConcurrentLinearAllocator<BlockAllocationTag>::Malloc(TotalSize, FMath::Max(static_cast<uint32>(alignof(FAllocation)), Alignment))) FAllocation();

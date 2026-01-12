@@ -2446,3 +2446,23 @@ TEST_CASE("UECore.FConcurrentLinearAllocator")
 		FConcurrentLinearAllocator::Free(Allocation);
 	}
 }
+
+TEST_CASE("UECore.FConcurrentLinearBulkObjectAllocator")
+{
+	SECTION("Malloc")
+	{
+		FConcurrentLinearBulkObjectAllocator Allocator;
+		int32* Allocation = nullptr;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			Allocation = static_cast<int32*>(Allocator.Malloc(sizeof(int32), alignof(int32)));
+			*Allocation = 42;
+		});
+
+		REQUIRE(Allocation);
+		REQUIRE(*Allocation == 42);
+	}
+}
+
+
