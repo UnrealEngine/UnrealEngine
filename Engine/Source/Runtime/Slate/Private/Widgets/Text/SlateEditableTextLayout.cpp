@@ -902,6 +902,10 @@ bool FSlateEditableTextLayout::HandleFocusLost(const FFocusEvent& InFocusEvent)
 		ITextInputMethodSystem* const TextInputMethodSystem = FSlateApplication::Get().GetTextInputMethodSystem();
 		if (TextInputMethodSystem && bHasRegisteredTextInputMethodContext)
 		{
+			if (TextInputMethodContext->IsComposing() && TextInputMethodChangeNotifier.IsValid())
+			{
+				TextInputMethodChangeNotifier->CancelComposition();
+			}
 			TextInputMethodSystem->DeactivateContext(TextInputMethodContext.ToSharedRef());
 		}
 	}
@@ -2750,7 +2754,8 @@ void FSlateEditableTextLayout::UpdateCursorHighlight()
 			}
 		}
 	}
-	else if (bHasSelection)
+	
+	if (bHasSelection)
 	{
 		const FTextSelection Selection(SelectionLocation, CursorInteractionPosition);
 
@@ -3213,6 +3218,13 @@ void FSlateEditableTextLayout::EndEditTransaction()
 	{
 		// Save text state
 		SaveText(EditedText);
+
+		if (TextInputMethodChangeNotifier.IsValid() && TextInputMethodContext.IsValid())
+		{
+			uint32 OldLen = StateBeforeChangingText.GetValue().Text.ToString().Len();
+			uint32 NewLen = EditedText.ToString().Len();
+			TextInputMethodChangeNotifier->NotifyTextChanged(0, OldLen, NewLen);
+		}
 
 		// Text was actually changed, so push the undo state we previously saved off
 		PushUndoState(StateBeforeChangingText.GetValue());
@@ -4088,17 +4100,25 @@ bool FSlateEditableTextLayout::FTextInputMethodContext::GetTextBounds(const uint
 	const FVector2D BeginPosition = OwnerLayout->TextLayout->GetLocationAt(BeginLocation, false);
 	const FVector2D EndPosition = OwnerLayout->TextLayout->GetLocationAt(EndLocation, false);
 
+	const TArray< FTextLayout::FLineView >& LineViews = OwnerLayout->TextLayout->GetLineViews();
+	int32 LineViewIndex = OwnerLayout->TextLayout->GetLineViewIndexForTextLocation(LineViews, BeginLocation, false);
+	double BeginLineHeight{};
+	if (LineViewIndex != INDEX_NONE)
+	{
+		BeginLineHeight = LineViews[LineViewIndex].Size.Y;
+	}
+
 	if (BeginPosition.Y == EndPosition.Y)
 	{
 		// The text range is contained within a single line
-		Position = BeginPosition;
-		Size = EndPosition - BeginPosition;
+		Position = FVector2D(BeginPosition.X, BeginPosition.Y - BeginLineHeight);
+		Size = EndPosition - Position;
 	}
 	else
 	{
 		// If the two positions aren't on the same line, then we assume the worst case scenario, and make the size as wide as the text area itself
-		Position = FVector2D(0.0f, BeginPosition.Y);
-		Size = FVector2D(OwnerLayout->TextLayout->GetDrawSize().X, EndPosition.Y - BeginPosition.Y);
+		Position = FVector2D(0.0f, BeginPosition.Y - BeginLineHeight);
+		Size = FVector2D(OwnerLayout->TextLayout->GetDrawSize().X, EndPosition.Y - Position.Y);
 	}
 
 	// Translate the position (which is in local space) into screen (absolute) space

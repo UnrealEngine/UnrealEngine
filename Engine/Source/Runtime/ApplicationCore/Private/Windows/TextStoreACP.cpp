@@ -458,12 +458,6 @@ STDAPI FTextStoreACP::GetTextExt(TsViewCookie vcView, LONG acpStart, LONG acpEnd
 
 	const LONG StringLength = TextContext->GetTextLength();
 
-	// Begin and end indices must not be equal.
-	if(acpStart == acpEnd)
-	{
-		return E_INVALIDARG; // Documentation states TS_E_INVALIDARG, but there seems to be no such thing.
-	}
-
 	// Validate range.
 	if( acpStart < 0 || acpStart > StringLength || ( acpEnd != -1 && ( acpEnd < 0 || acpEnd > StringLength) ) )
 	{
@@ -524,15 +518,19 @@ STDAPI FTextStoreACP::GetText(LONG acpStart, LONG acpEnd, __RPC__out_ecount_part
 	}
 
 	const LONG StringLength = TextContext->GetTextLength();
+	if (acpEnd == -1)
+	{
+		acpEnd = StringLength;
+	}
 
 	// Validate range.
-	if( acpStart < 0 || acpStart > StringLength || ( acpEnd != -1 && ( acpEnd < 0 || acpEnd > StringLength) ) )
+	if( acpStart < 0 || acpStart > StringLength || acpEnd < 0 || acpEnd > StringLength )
 	{
 		return TF_E_INVALIDPOS;
 	}
 
 	const uint32 BeginIndex = acpStart;
-	const uint32 Length = (acpEnd == -1 ? StringLength : acpEnd) - BeginIndex;
+	const uint32 Length = FMath::Min(cchPlainReq, acpEnd - BeginIndex);
 
 	*pcchPlainOut = 0; // No characters yet copied to buffer.
 	// Write characters to buffer only if there is a buffer with allocated size.
@@ -541,7 +539,7 @@ STDAPI FTextStoreACP::GetText(LONG acpStart, LONG acpEnd, __RPC__out_ecount_part
 		FString StringInRange;
 		TextContext->GetTextInRange(BeginIndex, Length, StringInRange);
 
-		for(uint32 i = 0; i < Length && *pcchPlainOut < cchPlainReq; ++i)
+		for(uint32 i = 0; i < Length; ++i)
 		{
 			pchPlain[i] = StringInRange[i];
 			++(*pcchPlainOut);
@@ -550,7 +548,7 @@ STDAPI FTextStoreACP::GetText(LONG acpStart, LONG acpEnd, __RPC__out_ecount_part
 
 	*pulRunInfoOut = 0; // No runs yet copied to buffer.
 	// Write runs to buffer only if there is a buffer with allocated size.
-	if(prgRunInfo && ulRunInfoReq > 0)
+	if(prgRunInfo && ulRunInfoReq > 0 && Length > 0)
 	{
 		// We only edit text that's been stripped of any markup, so we have no need to provide multiple runs.
 		prgRunInfo[0].uCount = FMath::Min(static_cast<uint32>(ulRunInfoReq), Length);

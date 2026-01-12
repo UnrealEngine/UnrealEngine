@@ -1234,16 +1234,6 @@ FWindowsApplication::FWindowsApplication( const HINSTANCE HInstance, const HICON
 	CA_SUPPRESS(6031);
 	OleInitialize( NULL );
 
-#if !USING_ADDRESS_SANITISER
-	// Disabled under AddressSanitizer as otherwise AddresSanitizer catches an issue in the cleanup code
-	// of one of the input method Microsoft DLLs during shutdown
-	TextInputMethodSystem = MakeShareable( new FWindowsTextInputMethodSystem );
-	if(!TextInputMethodSystem->Initialize())
-	{
-		TextInputMethodSystem.Reset();
-	}
-#endif
-
 	TaskbarList = FTaskbarList::Create();
 
 	// Get initial display metrics. (display information for existing desktop, before we start changing resolutions)
@@ -1511,6 +1501,19 @@ void FWindowsApplication::InitializeWindow( const TSharedRef< FGenericWindow >& 
 
 	Windows.Add( Window );
 	Window->Initialize( this, InDefinition, InstanceHandle, ParentWindow, bShowImmediately );
+
+#if !USING_ADDRESS_SANITISER
+	// Disabled under AddressSanitizer as otherwise AddresSanitizer catches an issue in the cleanup code
+	// of one of the input method Microsoft DLLs during shutdown
+	static const bool InitInputMethodSystem = [this] {
+		TextInputMethodSystem = MakeShareable(new FWindowsTextInputMethodSystem);
+		if (!TextInputMethodSystem->Initialize())
+		{
+			TextInputMethodSystem.Reset();
+		}
+		return true;
+	}();
+#endif
 }
 
 void FWindowsApplication::SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler )
