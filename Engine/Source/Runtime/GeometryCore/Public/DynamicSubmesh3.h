@@ -256,8 +256,6 @@ public:
 			Submesh.Attributes()->EnableMatchingAttributes(*BaseMesh->Attributes());
 		}
 
-		int EstVerts = SubTriangles.Num() / 2;
-
 		FDynamicMeshEditor Editor(&Submesh);
 		FDynamicMeshEditResult ResultOut;
 		Editor.AppendTriangles(BaseMesh, SubTriangles, Mappings, ResultOut, bComputeTriMaps);
