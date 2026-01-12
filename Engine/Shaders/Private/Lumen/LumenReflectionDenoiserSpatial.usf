@@ -12,7 +12,8 @@ Texture2DArray<float4> SpecularLightingAndSecondMomentTexture;
 Texture2DArray<UNORM float> NumFramesAccumulatedTexture;
 RWTexture2DArray<float3> RWSpecularIndirectAccumulated;
 
-Texture2D<float3> BackgroundVisibilityTexture;
+Texture2D<float3> FinalThroughputTexture;
+Texture2D<float2> BackgroundVisibilityTexture;
 RWTexture2D<float4> RWTranslucencyLighting;
 
 uint ClosureIndex;
@@ -165,11 +166,16 @@ void LumenReflectionDenoiserSpatialCS(
 	#if RAY_TRACED_TRANSLUCENCY
 		if (bCompositeSceneColor != 0)
 		{
-			float3 BackgroundVisibility = BackgroundVisibilityTexture.Load(int3(Coord.SvPosition, 0));
+			float3 PathThroughput = FinalThroughputTexture.Load(int3(Coord.SvPosition, 0));
 			float4 SceneColorSample = SceneTexturesStruct.SceneColorTexture.Load(int3(Coord.SvPosition, 0));
 
-			FinalLighting.rgb = SceneColorSample.rgb * BackgroundVisibility + FinalLighting.rgb;
-			FinalLighting.a = SceneColorSample.a * dot(BackgroundVisibility, 1.0f / 3.0f);
+			float2 BackgroundVisibility = float2(0.0f, dot(PathThroughput, 1.0f / 3.0f));
+		#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
+			BackgroundVisibility = BackgroundVisibilityTexture.Load(int3(Coord.SvPosition, 0));
+		#endif
+
+			FinalLighting.rgb = SceneColorSample.rgb * PathThroughput + FinalLighting.rgb;
+			FinalLighting.a = BackgroundVisibility.x + BackgroundVisibility.y * SceneColorSample.a;
 
 			RWTranslucencyLighting[Coord.SvPosition] = FinalLighting;
 		}

@@ -403,14 +403,14 @@ class FReflectionClearTracesCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FCleatTraceMaterialId : SHADER_PERMUTATION_BOOL("CLEAT_TRACE_MATERIAL_ID");
-	class FClearBackgroundVisibility : SHADER_PERMUTATION_BOOL("CLEAR_BACKGROUND_VISIBILITY");
-	using FPermutationDomain = TShaderPermutationDomain<FCleatTraceMaterialId, FClearBackgroundVisibility>;
+	class FClearTraceThroughput : SHADER_PERMUTATION_BOOL("CLEAR_TRACE_THROUGHPUT");
+	using FPermutationDomain = TShaderPermutationDomain<FCleatTraceMaterialId, FClearTraceThroughput>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 
-		if (PermutationVector.Get<FCleatTraceMaterialId>() && PermutationVector.Get<FClearBackgroundVisibility>())
+		if (PermutationVector.Get<FCleatTraceMaterialId>() && PermutationVector.Get<FClearTraceThroughput>())
 		{
 			return false;
 		}
@@ -1132,7 +1132,7 @@ void TraceReflections(
 
 		FReflectionClearTracesCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FReflectionClearTracesCS::FCleatTraceMaterialId>(ReflectionTracingParameters.TraceMaterialId != nullptr);
-		PermutationVector.Set<FReflectionClearTracesCS::FClearBackgroundVisibility>(false);
+		PermutationVector.Set<FReflectionClearTracesCS::FClearTraceThroughput>(false);
 		auto ComputeShader = View.ShaderMap->GetShader<FReflectionClearTracesCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
@@ -1414,7 +1414,7 @@ void TraceTranslucency(
 
 		FReflectionClearTracesCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FReflectionClearTracesCS::FCleatTraceMaterialId>(false);
-		PermutationVector.Set<FReflectionClearTracesCS::FClearBackgroundVisibility>(true);
+		PermutationVector.Set<FReflectionClearTracesCS::FClearTraceThroughput>(true);
 		auto ComputeShader = View.ShaderMap->GetShader<FReflectionClearTracesCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(

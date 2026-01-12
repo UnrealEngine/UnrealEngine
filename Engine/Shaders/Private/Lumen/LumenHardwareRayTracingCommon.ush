@@ -260,7 +260,8 @@ struct FRayTracedLightingResult
 	bool bFrontface;
 	float TraceHitDistance;
 
-	float3 BackgroundVisibility;
+	float3 PathThroughput;
+	float2 BackgroundVisibility; // x: BV accumulated from translucent hits, y: alpha used to blend with existing BV in SceneColor
 
 	bool bIsRadianceCompleted; // Is radiance computation completed or do we need a fallback shading pass
 	float3 Radiance;
@@ -282,7 +283,8 @@ FRayTracedLightingResult CreateRayTracedLightingResult(FRayDesc Ray)
 	Result.bHitTwoSided = false;
 	Result.bFrontface = true;
 	Result.TraceHitDistance = Ray.TMax;
-	Result.BackgroundVisibility = 1;
+	Result.PathThroughput = 1.0f;
+	Result.BackgroundVisibility = float2(0, 1);
 	Result.bIsRadianceCompleted = true;
 	Result.Radiance = 0;
 	Result.GeometryWorldNormal = 0.0f;

@@ -64,7 +64,8 @@ int MaxSecondaryHitEvents;
 uint SampleTranslucentReflectionInReflections;
 
 RWTexture2DArray<float3> RWTraceRadiance;
-RWTexture2DArray<float3> RWTraceBackgroundVisibility;
+RWTexture2DArray<float3> RWTraceThroughput;
+RWTexture2DArray<UNORM float2> RWTraceBackgroundVisibility;
 RWTexture2DArray<float>  RWTraceHit;
 
 void TraceRayWithPotentialRetrace(
@@ -147,12 +148,33 @@ void UpdatePrimaryPathThroughput(float3 NewValue, inout float3 PrimaryPathThroug
 
 #endif
 
+void LockBackgroundVisibilityUpdate(inout float BackgroundVisibility)
+{
+	BackgroundVisibility = asfloat(asuint(BackgroundVisibility) | 0x80000000);
+}
+
+bool CanUpdateBackgroundVisibility(float BackgroundVisibility)
+{
+	return (asuint(BackgroundVisibility) & 0x80000000) == 0;
+}
+
 FLumenHitLightingMaterial SanitizeLumenMaterial(FLumenHitLightingMaterial LumenMaterial)
 {
 #if !USE_RAY_TRACED_REFRACTION
 	LumenMaterial.Ior = 1.0f;
 #endif
 	return LumenMaterial;
+}
+
+float3 GetPathSegmentThroughput(float3 ThroughputPreCoverage, float Coverage)
+{
+	float3 Result = 1.0f - Coverage;
+	// RefractedThroughputPreCoverage is only setup correctly with Format=1
+	// For now  enable this only with Substrate's Format=1 to minimize visual differences in EngineTest. 
+#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
+	Result += ThroughputPreCoverage * SurfaceCoverage;
+#endif
+	return Result;
 }
 
 FRayTracedLightingResult TraceRayLighting_Internal(
@@ -170,6 +192,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 	const bool bSkipCountingTranslucentBackfaceHit = true;
 
 	float3 PrimaryPathThroughput = 1.0f;
+	float PrimaryBackgroundVisibility = 0.0f;
 	float3 PrimaryRayOrigin = Ray.Origin;
 	float3 PrimaryRayDirection = Ray.Direction;
 	float PrimaryRayTMax = Ray.TMax;
@@ -206,7 +229,15 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 			// Used for stochastic quantization when Substrate is enabled
 			Payload.SetRandom(RandSequence.Get1D());
 
-			if (!IsPrimaryRay(SecondaryPathIndex))
+			if (IsPrimaryRay(SecondaryPathIndex))
+			{
+				if (!IsRayBent(SecondaryPathIndex, PrimaryPathThroughput))
+				{
+					// This is needed for holdout to work
+					Payload.SetCameraRay();
+				}
+			}
+			else
 			{
 				Payload.SetIndirectLightingRay();
 			}
@@ -226,7 +257,13 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 				float3 RayHitTranslatedWorldPosition = Ray.Origin + Ray.Direction * Payload.HitT;
 				float NextReflectionRayAlpha = 0.0f;
 				float SurfaceCoverage = Payload.GetBlendingMode() == RAY_TRACING_BLEND_MODE_OPAQUE ? 1.f : Payload.GetOpacity();
-				FLumenHitLightingMaterial LumenMaterial = SanitizeLumenMaterial(GetLumenHitLightingMaterial(Context, Payload, Ray));
+				FLumenHitLightingMaterial LumenMaterial = GetLumenHitLightingMaterial(Context, Payload, Ray);
+
+				bool bHitTranslucent = Payload.GetBlendingMode() != RAY_TRACING_BLEND_MODE_OPAQUE;
+				bool bHitHoldout = UnpackRayTracingPayload(Payload, Ray).IsHoldout();
+				bool bHitRefractiveSurface = LumenMaterial.Ior > 1.0f;
+
+				LumenMaterial = SanitizeLumenMaterial(LumenMaterial);
 
 				// Accumulate roughness in order to terminate recursive rays earlier on rough surfaces
 				ReflectionPathRoughness = 1.0f - (1.0f - ReflectionPathRoughness) * (1.0f - LumenMaterial.TopLayerRoughness);
@@ -254,9 +291,44 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 					SecondaryPathLuminance += Luminance(Radiance);
 				}
 
+			#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
+				if (bHitTranslucent
+					&& IsPrimaryRay(SecondaryPathIndex)
+					// Background visibility can update iff we hasn't hit any refractive surface
+					&& CanUpdateBackgroundVisibility(PrimaryBackgroundVisibility))
+				{
+					float BackgroundVisibilityAdd = 0.0f;
+
+					// Only treat holdout objects differently on the primary path and when no refractive surface has been hit
+					if (bHitHoldout)
+					{
+						// Holdout objects are rendered black
+						Radiance = 0.0f;
+						NextReflectionRayAlpha = 0.0f;
+
+						// Refractive holdout objects are treated as opaque
+						if (bHitRefractiveSurface)
+						{
+							LumenMaterial.RefractedThroughputPreCoverage = 0.0f;
+							SurfaceCoverage = 1.0f;
+						}
+
+						BackgroundVisibilityAdd = SurfaceCoverage;
+					}
+
+					PrimaryBackgroundVisibility += dot(SecondaryPathThroughput, 1.0f / 3.0f) * BackgroundVisibilityAdd;
+
+					// Refractive objects are treated as opaque in holdout. That is, background visibility can no longer
+					// be updated once the primary ray hit anything refractive
+					if (bHitRefractiveSurface)
+					{
+						LockBackgroundVisibilityUpdate(PrimaryBackgroundVisibility);
+					}
+				}
+			#endif
+
 				Result.Radiance += Radiance;
 
-				bool bHitTranslucent = Payload.GetBlendingMode() != RAY_TRACING_BLEND_MODE_OPAQUE;
 				float3 ReflectionPathThroughput = 0.0f;
 				float3 WorldH = Payload.GetWorldNormal();
 
@@ -276,13 +348,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 				// Update path throughput
 				if (bHitTranslucent)
 				{
-					float3 NextPathVertexThroughput = 1.0f - SurfaceCoverage;
-					// RefractedThroughputPreCoverage is only setup correctly with Format=1
-					// For now  enable this only with Substrate's Format=1 to minimize visual differences in EngineTest. 
-				#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
-					NextPathVertexThroughput += LumenMaterial.RefractedThroughputPreCoverage * SurfaceCoverage;
-				#endif
-					SecondaryPathThroughput *= NextPathVertexThroughput;
+					SecondaryPathThroughput *= GetPathSegmentThroughput(LumenMaterial.RefractedThroughputPreCoverage, SurfaceCoverage);
 				}
 				else
 				{
@@ -552,7 +618,8 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 		}
 	} // Primary path
 
-	Result.BackgroundVisibility = abs(PrimaryPathThroughput);
+	Result.PathThroughput = abs(PrimaryPathThroughput);
+	Result.BackgroundVisibility = float2(abs(PrimaryBackgroundVisibility), CanUpdateBackgroundVisibility(PrimaryBackgroundVisibility) ? dot(Result.PathThroughput, 1.0f / 3.0f) : 0.0f);
 
 	return Result;
 }
@@ -634,7 +701,10 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(RayTracedTranslucencyHardwareRayTracing)
 		}
 
 		RWTraceRadiance[ReflectionTracingCoord.CoordFlatten] = MakeFinite(Result.Radiance);
-		RWTraceBackgroundVisibility[ReflectionTracingCoord.CoordFlatten] = MakeFinite(Result.BackgroundVisibility);
+		RWTraceThroughput[ReflectionTracingCoord.CoordFlatten] = MakeFinite(Result.PathThroughput);
+	#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
+		RWTraceBackgroundVisibility[ReflectionTracingCoord.CoordFlatten] = Result.BackgroundVisibility;
+	#endif
 		RWTraceHit[ReflectionTracingCoord.CoordFlatten] = EncodeRayDistance(Result.TraceHitDistance, Result.bIsHit);
 
 		// TODO: Visualize coherency?

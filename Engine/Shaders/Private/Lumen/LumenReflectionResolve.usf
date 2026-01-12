@@ -12,8 +12,10 @@
 RWTexture2DArray<float3> RWSpecularIndirect;
 RWTexture2DArray<float> RWSpecularIndirectDepth;
 
-RWTexture2D<float3> RWBackgroundVisibility;
-Texture2DArray<float3> TraceBackgroundVisibility;
+RWTexture2D<float3> RWFinalThroughput;
+RWTexture2D<UNORM float2> RWBackgroundVisibility;
+Texture2DArray<float3> TraceThroughput;
+Texture2DArray<float2> TraceBackgroundVisibility;
 
 float2 ReflectionTracingBufferInvSize;
 
@@ -104,7 +106,8 @@ void LumenReflectionResolveCS(
 	// Mark invalid values with INVALID_LIGHTING for history accumulation
 	FReflectionLighting Center = InitReflectionLighting(INVALID_LIGHTING);
 	FReflectionLighting CenterFallback = InitReflectionLighting();
-	float3 BackgroundVisibility = 1.0f;
+	float3 PathThroughput = 1.0f;
+	float2 BackgroundVisibility = float2(0, 1);
 
 	if (NeedRayTracedReflections(Material.TopLayerRoughness, Material))
 	{
@@ -127,7 +130,12 @@ void LumenReflectionResolveCS(
 			bool bHit;
 			Center.MinRayHitT = DecodeRayDistance(TraceHit[ReflectionScreenCoord_Flatten].x, bHit);
 
+		#if RESOLVE_TRACE_THROUGHPUT
+			PathThroughput = TraceThroughput[ReflectionScreenCoord_Flatten];
+		#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
 			BackgroundVisibility = TraceBackgroundVisibility[ReflectionScreenCoord_Flatten];
+		#endif
+		#endif
 
 			#if SUBSTRATE_STOCHASTIC_LIGHTING_ALLOWED && !FRONT_LAYER_TRANSLUCENCY
 			if (Substrate.bStochasticLighting)
@@ -259,7 +267,12 @@ void LumenReflectionResolveCS(
 				bool bHit;
 				Center.MinRayHitT = DecodeRayDistance(TraceHit[ReflectionScreenCoord_Flatten].x, bHit);
 
+			#if RESOLVE_TRACE_THROUGHPUT
+				PathThroughput = TraceThroughput[ReflectionScreenCoord_Flatten];
+			#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
 				BackgroundVisibility = TraceBackgroundVisibility[ReflectionScreenCoord_Flatten];
+			#endif
+			#endif
 			}
 #else
 			if (any(UpsampleWeights > 0.01f))
@@ -339,7 +352,12 @@ void LumenReflectionResolveCS(
 				Center.MinRayHitT = DecodeRayDistance(TraceHit[ReflectionScreenCoord_Flatten].x, bHit);
 				Center.WeightSum = 1.0f;
 
+			#if RESOLVE_TRACE_THROUGHPUT
+				PathThroughput = TraceThroughput[ReflectionScreenCoord_Flatten];
+			#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
 				BackgroundVisibility = TraceBackgroundVisibility[ReflectionScreenCoord_Flatten];
+			#endif
+			#endif
 			}
 #endif //STOCHASTIC_UPSAMPLE
 		}
@@ -624,7 +642,10 @@ void LumenReflectionResolveCS(
 	RWSpecularIndirect[Coord.SvPositionFlatten] = Center.Lighting;
 	RWSpecularIndirectDepth[Coord.SvPositionFlatten] = Center.MinRayHitT;
 
-#if RESOLVE_BACKGROUND_VISIBILITY
+#if RESOLVE_TRACE_THROUGHPUT
+	RWFinalThroughput[Coord.SvPosition] = PathThroughput;
+#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
 	RWBackgroundVisibility[Coord.SvPosition] = BackgroundVisibility;
+#endif
 #endif
 }

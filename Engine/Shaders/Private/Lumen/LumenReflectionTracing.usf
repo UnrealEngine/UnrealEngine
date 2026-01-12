@@ -25,7 +25,8 @@
 RWTexture2DArray<float>  RWTraceHit;
 RWTexture2DArray<float3> RWTraceRadiance;
 RWTexture2DArray<uint>   RWTraceMaterialId;
-RWTexture2DArray<float3> RWTraceBackgroundVisibility;
+RWTexture2DArray<float3> RWTraceThroughput;
+RWTexture2DArray<UNORM float2> RWTraceBackgroundVisibility;
 
 #ifdef ReflectionClearTracesCS
 
@@ -47,9 +48,13 @@ void ReflectionClearTracesCS(
 	}
 	#endif
 
-	#if CLEAR_BACKGROUND_VISIBILITY
+	#if CLEAR_TRACE_THROUGHPUT
 	{
-		RWTraceBackgroundVisibility[ReflectionTracingCoord.CoordFlatten] = 1.0f;
+		RWTraceThroughput[ReflectionTracingCoord.CoordFlatten] = 1.0f;
+
+	#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
+		RWTraceBackgroundVisibility[ReflectionTracingCoord.CoordFlatten] = float2(0, 1);
+	#endif
 	}
 	#endif
 }
