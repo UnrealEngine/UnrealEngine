@@ -50,6 +50,9 @@ namespace AudioModulation
 		FBusHandle BusHandle;
 
 		FSoundModulationTransform Transform;
+
+		float ModStageValue = 1.0f;
+
 		bool bSampleAndHold = false;
 	};
 

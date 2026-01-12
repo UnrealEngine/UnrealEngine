@@ -27,6 +27,11 @@ namespace AudioModulation
 		, Transform(MoveTemp(InSettings.Transform))
 		, bSampleAndHold(InSettings.bSampleAndHold)
 	{
+		if (BusHandle.IsValid())
+		{
+			const FControlBusProxy& BusProxy = BusHandle.FindProxy();
+			ModStageValue = BusProxy.GetValue();
+		}
 	}
 
 	FModulationOutputProxy::FModulationOutputProxy(float InDefaultValue, const Audio::FModulationMixFunction& InMixFunction)
@@ -87,7 +92,7 @@ namespace AudioModulation
 			OutputProxy.bInitialized = true;
 		}
 
-		for (const FModulationInputProxy& Input : InputProxies)
+		for (FModulationInputProxy& Input : InputProxies)
 		{
 			if (Input.bSampleAndHold)
 			{
@@ -96,9 +101,9 @@ namespace AudioModulation
 					const FControlBusProxy& BusProxy = Input.BusHandle.FindProxy();
 					if (!BusProxy.IsBypassed())
 					{
-						float ModStageValue = BusProxy.GetValue();
-						Input.Transform.Apply(ModStageValue);
-						OutputProxy.MixFunction(OutSampleHold, ModStageValue);
+						Input.ModStageValue = BusProxy.GetValue();
+						Input.Transform.Apply(Input.ModStageValue);
+						OutputProxy.MixFunction(OutSampleHold, Input.ModStageValue);
 					}
 				}
 			}
@@ -109,9 +114,9 @@ namespace AudioModulation
 					const FControlBusProxy& BusProxy = Input.BusHandle.FindProxy();
 					if (!BusProxy.IsBypassed())
 					{
-						float ModStageValue = BusProxy.GetValue();
-						Input.Transform.Apply(ModStageValue);
-						OutputProxy.MixFunction(Value, ModStageValue);
+						Input.ModStageValue = BusProxy.GetValue();
+						Input.Transform.Apply(Input.ModStageValue);
+						OutputProxy.MixFunction(Value, Input.ModStageValue);
 					}
 				}
 			}
