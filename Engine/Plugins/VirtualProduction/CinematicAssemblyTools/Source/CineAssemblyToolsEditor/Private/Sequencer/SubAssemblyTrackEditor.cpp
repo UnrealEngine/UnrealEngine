@@ -40,7 +40,7 @@ bool FSubAssemblyTrackEditor::SupportsSequence(UMovieSceneSequence* InSequence) 
 	// In this case, CineAssemblies are always supported, and other sequences are supported if they support normal SubTracks
 	if (GetFocusedMovieScene()->GetTypedOuter<UCineAssemblySchema>())
 	{
-		if (InSequence->IsA(UCineAssembly::StaticClass()))
+		if (InSequence && InSequence->IsA(UCineAssembly::StaticClass()))
 		{
 			return true;
 		}
