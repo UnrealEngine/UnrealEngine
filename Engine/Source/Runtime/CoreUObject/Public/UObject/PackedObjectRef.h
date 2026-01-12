@@ -38,7 +38,7 @@ namespace UE::CoreUObject::Private
 
 		friend inline uint32 GetTypeHash(FPackedObjectRef ObjectRef)
 		{
-			return GetTypeHash(ObjectRef.EncodedRef);
+			return GetTypeHashHelper(ObjectRef.EncodedRef);
 		}
 
 		inline bool IsNull() { return EncodedRef == 0; }
