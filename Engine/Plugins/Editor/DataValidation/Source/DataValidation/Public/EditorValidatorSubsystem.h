@@ -566,7 +566,7 @@ protected:
 	/**
 	 * Counter used by PushDisableValidateOnSave and PopDisableValidateOnSave to know whether "validate on save" is temporarily disabled.
 	 */
-	uint8 DisableValidateOnSaveCount = 0;
+	uint32 DisableValidateOnSaveCount = 0;
 };
 
 #undef UE_API
