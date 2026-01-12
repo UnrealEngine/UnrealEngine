@@ -11,60 +11,6 @@
 #include "RHIResourceReplace.h"
 #include "StaticMeshVertexData.h"
 
-	
-static uint32 GetNumTexCoordInVertexBuffer(uint32 NumTexCoords, uint32 NumVertices)
-{
-	// Increase size with single vertex in case we have odd number of texcoords because the vertex declaration
-	// will declare the stream as half4/float4 while it only contains a half2/float2 and the last element can in theory
-	// be out of bounds then
-	// Vertex streams are all created with half4/float4 to reduce the number of PSO permutations coming from different texcoords in the vertex declaration
-	uint32 Padding = (NumTexCoords % 2 == 0) ? 0 : 1;
-	return (NumVertices + Padding) * NumTexCoords;
-}
-
-/** The implementation of the static mesh texture coordingate vertex data storage type which takes extra padding into account. */
-template<typename VertexDataType>
-class TStaticTexCoordVertexData :
-	public TStaticMeshVertexData<VertexDataType>
-{
-protected:
-
-	uint32 NumTexCoords;
-
-public:
-
-	TStaticTexCoordVertexData(uint32 InNumTexCoords, bool InNeedsCPUAccess=false)
-		: TStaticMeshVertexData<VertexDataType>(InNeedsCPUAccess), NumTexCoords(InNumTexCoords)
-	{
-	}
-
-	void ResizeBuffer(uint32 NumVertices, EResizeBufferFlags BufferFlags = EResizeBufferFlags::None) override
-	{
-		uint32 NumTexCoordData = GetNumTexCoordInVertexBuffer(NumTexCoords, NumVertices);
-		if ((uint32)TStaticMeshVertexData<VertexDataType>::Data.Num() < NumTexCoordData)
-		{
-			// Enlarge the array.
-			if (!EnumHasAnyFlags(BufferFlags, EResizeBufferFlags::AllowSlackOnGrow))
-			{
-				TStaticMeshVertexData<VertexDataType>::Data.Reserve(NumTexCoordData);
-			}
-
-			TStaticMeshVertexData<VertexDataType>::Data.AddUninitialized(NumTexCoordData - TStaticMeshVertexData<VertexDataType>::Data.Num());
-		}
-		else if ((uint32)TStaticMeshVertexData<VertexDataType>::Data.Num() > NumTexCoordData)
-		{
-			// Shrink the array.
-			EAllowShrinking AllowShinking = EnumHasAnyFlags(BufferFlags, EResizeBufferFlags::AllowSlackOnReduce) ? EAllowShrinking::No : EAllowShrinking::Yes;
-			TStaticMeshVertexData<VertexDataType>::Data.RemoveAt(NumTexCoordData, TStaticMeshVertexData<VertexDataType>::Data.Num() - NumTexCoordData, AllowShinking);
-		}
-	}
-
-	void Empty(uint32 NumVertices) override
-	{
-		TStaticMeshVertexData<VertexDataType>::Data.Empty(GetNumTexCoordInVertexBuffer(NumTexCoords, NumVertices));
-	}
-};
-
 FStaticMeshVertexBuffer::FStaticMeshVertexBuffer() :
 	TangentsData(nullptr),
 	TexcoordData(nullptr),
@@ -108,7 +54,7 @@ void FStaticMeshVertexBuffer::Init(uint32 InNumVertices, uint32 InNumTexCoords, 
 	// Allocate the vertex data buffer.
 	TangentsData->ResizeBuffer(NumVertices);
 	TangentsDataPtr = NumVertices ? TangentsData->GetDataPointer() : nullptr;
-	TexcoordData->ResizeBuffer(NumVertices);
+	TexcoordData->ResizeBuffer(NumVertices * GetNumTexCoords());
 	TexcoordDataPtr = NumVertices ? TexcoordData->GetDataPointer() : nullptr;
 }
 
@@ -172,7 +118,7 @@ void FStaticMeshVertexBuffer::Init(const FStaticMeshVertexBuffer& InVertexBuffer
 			check(GetNumTexCoords() == InVertexBuffer.GetNumTexCoords());
 			const uint8* InData = InVertexBuffer.TexcoordDataPtr;
 
-			TexcoordData->ResizeBuffer(NumVertices);
+			TexcoordData->ResizeBuffer(NumVertices * GetNumTexCoords());
 			TexcoordDataPtr = TexcoordData->GetDataPointer();
 			FMemory::Memcpy(TexcoordDataPtr, InData, TexcoordData->GetStride() * NumVertices * GetNumTexCoords());
 		}
@@ -187,8 +133,8 @@ void FStaticMeshVertexBuffer::ConvertHalfTexcoordsToFloat(const uint8* InData)
 	FStaticMeshVertexDataInterface* OriginalTexcoordData = TexcoordData;
 
 	typedef TStaticMeshVertexUVsDatum<typename TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::HighPrecision>::UVsTypeT> UVType;
-	TexcoordData = new TStaticTexCoordVertexData<UVType>(NumTexCoords, OriginalTexcoordData->GetAllowCPUAccess());
-	TexcoordData->ResizeBuffer(NumVertices);
+	TexcoordData = new TStaticMeshVertexData<UVType>(OriginalTexcoordData->GetAllowCPUAccess());
+	TexcoordData->ResizeBuffer(NumVertices * GetNumTexCoords());
 	TexcoordDataPtr = TexcoordData->GetDataPointer();
 	TexcoordStride = sizeof(UVType);
 
@@ -223,7 +169,7 @@ void FStaticMeshVertexBuffer::AppendVertices( const FStaticMeshBuildVertex* Vert
 		NumVertices += NumVerticesToAppend;
 
 		TangentsData->ResizeBuffer(NumVertices);
-		TexcoordData->ResizeBuffer(NumVertices);
+		TexcoordData->ResizeBuffer(NumVertices * GetNumTexCoords());
 
 		if( NumVertices > 0 )
 		{
@@ -338,7 +284,12 @@ FBufferRHIRef FStaticMeshVertexBuffer::CreateTangentsRHIBuffer(FRHICommandListBa
 
 FBufferRHIRef FStaticMeshVertexBuffer::CreateTexCoordRHIBuffer(FRHICommandListBase& RHICmdList)
 {
-	uint32 ResourceCount = GetNumTexCoordInVertexBuffer(GetNumTexCoords(), GetNumVertices());
+	// Increase size with single vertex in case we have odd number of texcoords because the vertex declaration
+	// will declare the stream as half4/float4 while it only contains a half2/float2 and the last element can in theory
+	// be out of bounds then
+	// Vertex streams are all created with half4/float4 to reduce the number of PSO permutations coming from different texcoords in the vertex declaration
+	uint32 Padding = (GetNumTexCoords() % 2 == 0) ? 0 : 1;
+	uint32 ResourceCount = (GetNumVertices() + Padding) * GetNumTexCoords();
 	return CreateRHIBuffer(RHICmdList, TexcoordData, ResourceCount, BUF_Static | BUF_ShaderResource, TEXT("TexCoordRHIBuffer"));
 }
 
@@ -438,13 +389,13 @@ void FStaticMeshVertexBuffer::AllocateData(bool bNeedsCPUAccess /*= true*/)
 	{
 		typedef TStaticMeshVertexUVsDatum<typename TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::HighPrecision>::UVsTypeT> UVType;
 		TexcoordStride = sizeof(UVType);
-		TexcoordData = new TStaticTexCoordVertexData<UVType>(NumTexCoords, bNeedsCPUAccess);
+		TexcoordData = new TStaticMeshVertexData<UVType>(bNeedsCPUAccess);
 	}
 	else
 	{
 		typedef TStaticMeshVertexUVsDatum<typename TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::Default>::UVsTypeT> UVType;
 		TexcoordStride = sizeof(UVType);
-		TexcoordData = new TStaticTexCoordVertexData<UVType>(NumTexCoords, bNeedsCPUAccess);
+		TexcoordData = new TStaticMeshVertexData<UVType>(bNeedsCPUAccess);
 	}
 }
 

@@ -11,11 +11,8 @@ template<typename VertexDataType>
 class TStaticMeshVertexData :
 	public FStaticMeshVertexDataInterface
 {
-protected:
-
 	using FVertexResourceArray = TResourceArray<VertexDataType, VERTEXBUFFER_ALIGNMENT>;
 	FVertexResourceArray Data;
-
 public:
 
 	/**
