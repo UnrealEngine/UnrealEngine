@@ -45,10 +45,16 @@ public:
 
 	// UNetObjectFactory interface
 	virtual void PostInit(const FPostInitContext& Context) override;
+
 	virtual void DetachedFromReplication(const FDestroyedContext& Context) override;
+	virtual void DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext) override;
+
 	virtual TOptional<FWorldInfoData> GetWorldInfo(const FWorldInfoContext& Context) const override;
+
 	virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) override;
+
 	virtual void SubObjectDetachedFromReplication(const FDestroyedContext& Context) override;
+	virtual void SubObjectDetachedFromReplication(const FDetachContext& Context, const FSubObjectDetachContext& SubObjectContext) override;
 
 	//------------------------------------------------------------------------
 

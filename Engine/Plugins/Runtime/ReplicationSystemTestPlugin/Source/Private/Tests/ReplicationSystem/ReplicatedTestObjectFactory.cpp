@@ -284,6 +284,36 @@ void UReplicatedTestObjectFactory::DetachedFromReplication(const FDestroyedConte
 	}
 }
 
+void UReplicatedTestObjectFactory::DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext)
+{
+	using namespace UE::Net;
+
+	if (Context.DetachedInstance == nullptr)
+	{
+		return;
+	}
+
+	if (Context.Reason == EDetachReason::TornOff)
+	{
+		return;
+	}
+
+	// Always destroy dynamic objects and stable objects only when static destroyed
+	const bool bDestroyInstance = Context.Reason == EDetachReason::StaticDestroyed || !Context.DetachedInstance->IsNameStableForNetworking();
+
+	if (bDestroyInstance)
+	{
+		// Remove the object from the created objects on the node
+		if (CreatedObjectsOnNode)
+		{
+			CreatedObjectsOnNode->Remove(TStrongObjectPtr<UObject>(Context.DetachedInstance));
+		}
+
+		Context.DetachedInstance->PreDestroyFromReplication();
+		Context.DetachedInstance->MarkAsGarbage();
+	}
+}
+
 TOptional<UNetObjectFactory::FWorldInfoData> UReplicatedTestObjectFactory::GetWorldInfo(const FWorldInfoContext& Context) const
 {
 	if (GetInstanceWorldObjectInfoFunction)
@@ -312,5 +342,14 @@ void UReplicatedTestObjectFactory::SubObjectDetachedFromReplication(const FDestr
 	if (ensure(RootInstance))
 	{
 		RootInstance->OnSubObjectDestroyed(Context.DestroyedInstance);
+	}
+}
+
+void UReplicatedTestObjectFactory::SubObjectDetachedFromReplication(const FDetachContext& Context, const FSubObjectDetachContext& SubObjectContext)
+{
+	UReplicatedTestObject* RootInstance = Cast<UReplicatedTestObject>(SubObjectContext.RootObject);
+	if (RootInstance)
+	{
+		RootInstance->OnSubObjectDestroyed(Context.DetachedInstance);
 	}
 }

@@ -18,7 +18,7 @@ static FAutoConsoleVariableRef CVarUseIrisReplicationRef(TEXT("net.Iris.UseIrisR
 static bool bScheduleCreationDependenciesFirst = true;
 static FAutoConsoleVariableRef CVarScheduleCreationDependenciesFirst(TEXT("net.Iris.ScheduleCreationDependenciesFirst"), bScheduleCreationDependenciesFirst, TEXT("If enabled we will schedule an objects creation dependencies before the object if they are not confirmed as created."));
 
-static bool bIsUsingNewDetachAPI = false;
+static bool bIsUsingNewDetachAPI = true;
 static FAutoConsoleVariableRef CVarIsUsingNewDetachAPI(TEXT("net.Iris.IsUsingNewDetachAPI"), bIsUsingNewDetachAPI, TEXT("If enabled clients will use the new detach API."));
 
 }
