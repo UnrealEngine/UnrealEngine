@@ -271,6 +271,8 @@ void FNaniteMaterialListContext::Apply(FScene& Scene)
 			FPrimitiveSceneInfo* PrimitiveSceneInfo = PipelinesCommand.PrimitiveSceneInfo;
 			FNaniteVisibility::PrimitiveRasterBinType* RasterBins = Visibility.GetRasterBinReferences(PrimitiveSceneInfo);
 			FNaniteVisibility::PrimitiveShadingBinType* ShadingBins = Visibility.GetShadingBinReferences(PrimitiveSceneInfo);
+			
+			FGraphEventArray AsyncPSOCompileEvents;
 
 			check((PipelinesCommand.RasterPipelines.Num() == PipelinesCommand.TriangleShadingPipelines.Num()));
 			const int32 MaterialSectionCount = PipelinesCommand.RasterPipelines.Num();
@@ -279,14 +281,27 @@ void FNaniteMaterialListContext::Apply(FScene& Scene)
 				// Register raster bin
 				{
 					const FNaniteRasterPipeline& RasterPipeline = PipelinesCommand.RasterPipelines[MaterialSectionIndex];
-					FNaniteRasterBin PrimaryRasterBin = RasterPipelines.Register(RasterPipeline);
 
-					// Check to register a fallback bin (used to disable programmable functionality at a distance)
+					FNaniteRasterBin PrimaryRasterBin;
 					FNaniteRasterBin FallbackRasterBin;
-					FNaniteRasterPipeline FallbackRasterPipeline;
-					if (GNaniteAllowProgrammableDistances && RasterPipeline.GetFallbackPipeline(FallbackRasterPipeline))
+
+					// Make sure PSOs are not compiling anymore	- if so fallback to fixed function until both primary and optional fallback are compiled				
+					FNaniteRasterPipeline FixedFunctionRasterPipeline;
+					if (RasterPipeline.IsPSOPrecaching(Scene.GetFeatureLevel(), FixedFunctionRasterPipeline, AsyncPSOCompileEvents))
 					{
-						FallbackRasterBin = RasterPipelines.Register(FallbackRasterPipeline);
+						// Primary raster bin becomes the fixed function raster pipeline
+						PrimaryRasterBin = RasterPipelines.Register(FixedFunctionRasterPipeline);
+					}
+					else
+					{
+						PrimaryRasterBin = RasterPipelines.Register(RasterPipeline);
+
+						// Check to register a fallback bin (used to disable programmable functionality at a distance)						
+						FNaniteRasterPipeline FallbackRasterPipeline;
+						if (GNaniteAllowProgrammableDistances && RasterPipeline.GetFallbackPipeline(FallbackRasterPipeline))
+						{
+							FallbackRasterBin = RasterPipelines.Register(FallbackRasterPipeline);
+						}
 					}
 
 					AddRasterBin(*PrimitiveSceneInfo, PrimaryRasterBin, FallbackRasterBin, ENaniteMeshPass::Type(MeshPassIndex), uint8(MaterialSectionIndex));
@@ -327,6 +342,20 @@ void FNaniteMaterialListContext::Apply(FScene& Scene)
 			if (MeshPassIndex == ENaniteMeshPass::BasePass)
 			{
 				PrimitiveSceneInfo->RefreshNaniteRasterBins();
+			}
+
+			// Request recreate of the raster draw commands when PSO precaching is done
+			if (!AsyncPSOCompileEvents.IsEmpty())
+			{
+				FFunctionGraphTask::CreateAndDispatchWhenReady(
+					[&Scene, PrimitiveSceneIndex = PrimitiveSceneInfo->GetIndex()]()
+					{
+						FPrimitiveSceneInfo* PrimitiveSceneInfo = Scene.GetPrimitiveSceneInfo(PrimitiveSceneIndex);
+						if (PrimitiveSceneInfo)
+						{
+							PrimitiveSceneInfo->RequestStaticMeshUpdate();
+						}
+					}, TStatId(), &AsyncPSOCompileEvents, ENamedThreads::GetRenderThread_Local());				
 			}
 		}
 	}

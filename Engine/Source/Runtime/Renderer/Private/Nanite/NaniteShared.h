@@ -538,7 +538,7 @@ class FMicropolyRasterizeCS;
 struct FNaniteRasterPipeline
 {
 	const FMaterialRenderProxy* RasterMaterial = nullptr;
-
+	
 	FDisplacementScaling DisplacementScaling;
 	FDisplacementFadeRange DisplacementFadeRange;
 
@@ -561,6 +561,9 @@ struct FNaniteRasterPipeline
 
 	uint32 GetPipelineHash() const;
 	bool GetFallbackPipeline(FNaniteRasterPipeline& OutFallback) const;
+	uint32 GetFixedFunctionBinMask() const;
+
+	bool IsPSOPrecaching(ERHIFeatureLevel::Type FeatureLevel, FNaniteRasterPipeline& OutFixedFunctionRasterPipeline, FGraphEventArray& OutAsyncPSOCompileEvents) const;
 
 	FORCENOINLINE friend uint32 GetTypeHash(const FNaniteRasterPipeline& Other)
 	{

@@ -103,7 +103,11 @@ struct FPSOPrecacheSettings
 	
 	/** Precache permutations for LightType material types which render to translucency light volume textures (default true) **/
 	UPROPERTY()
-	bool bTranslucencyLightingVolume = true;	
+	bool bTranslucencyLightingVolume = true;
+
+	/** Make nanite raster programmable raster PSOs required before the component can be rendered with desired material or fallback to fixed function untill programmable raster PSOs are ready **/
+	UPROPERTY()
+	bool bNaniteProgrammableRasterRequired = false;	
 };
 
 

@@ -29,6 +29,7 @@
 #include "TessellationTable.h"
 #include "SceneCulling/SceneCullingRenderer.h"
 #include "PSOPrecacheValidation.h"
+#include "PSOPrecacheSettings.h"
 #include "UnrealEngine.h"
 #include "MaterialCache/MaterialCache.h"
 
@@ -2785,6 +2786,8 @@ void CollectRasterPSOInitializersForPermutation(
 	const bool bFetchNonProgrammable = FixedMaterialResource->TryGetShaders(NonProgrammableShaderTypes, nullptr, NonProgrammableShaders);
 	const bool bFetchPatch = !bDisplacement || Material.TryGetShaders(PatchShaderTypes, nullptr, PatchShader);
 
+	const bool bPSORequired = UPSOPrecacheSettingsManager::GetSettings().bNaniteProgrammableRasterRequired;
+
 	if (bFetchProgrammable && bFetchNonProgrammable && bFetchPatch)
 	{		
 		// Graphics PSO setup
@@ -2834,6 +2837,7 @@ void CollectRasterPSOInitializersForPermutation(
 			FPSOPrecacheData PSOPrecacheData;
 			PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
 			PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
+			PSOPrecacheData.bRequired = bPSORequired;
 		#if PSO_PRECACHING_VALIDATE
 			PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 			PSOPrecacheData.VertexFactoryType = &FNaniteVertexFactory::StaticType;
@@ -2851,6 +2855,7 @@ void CollectRasterPSOInitializersForPermutation(
 				FPSOPrecacheData ComputePSOPrecacheData;
 				ComputePSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
 				ComputePSOPrecacheData.SetComputeShader(ClusterCS);
+				ComputePSOPrecacheData.bRequired = bPSORequired;
 			#if PSO_PRECACHING_VALIDATE
 				ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 				ComputePSOPrecacheData.VertexFactoryType = nullptr;
@@ -2874,6 +2879,7 @@ void CollectRasterPSOInitializersForPermutation(
 				FPSOPrecacheData ComputePSOPrecacheData;
 				ComputePSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
 				ComputePSOPrecacheData.SetComputeShader(PatchCS);
+				ComputePSOPrecacheData.bRequired = bPSORequired;
 				#if PSO_PRECACHING_VALIDATE
 				ComputePSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 				ComputePSOPrecacheData.VertexFactoryType = nullptr;
@@ -2953,18 +2959,19 @@ void CollectRasterPSOInitializersForDefaultMaterial(
 }
 
 void CollectRasterPSOInitializersForPipeline(
-	const FSceneTexturesConfig& SceneTexturesConfig,
+	ERHIFeatureLevel::Type FeatureLevel,
 	const FMaterial& RasterMaterial,
-	const FPSOPrecacheParams& PreCacheParams,
-	EShaderPlatform ShaderPlatform,
+	FNaniteRasterPipeline RasterPipeline,
 	int32 PSOCollectorIndex,
 	EPipeline Pipeline,
+	bool bDefaultMaterial,
 	TArray<FPSOPrecacheData>& PSOInitializers)
-{
+{	
+	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	const ERasterHardwarePath HardwarePath = GetRasterHardwarePath(ShaderPlatform, Pipeline);
 
 	const EOutputBufferMode RasterMode = Pipeline == EPipeline::Shadows ? EOutputBufferMode::DepthOnly : EOutputBufferMode::VisBuffer;
-	const bool bHasVirtualShadowMapArray = Pipeline == EPipeline::Shadows && UseVirtualShadowMaps(ShaderPlatform, SceneTexturesConfig.FeatureLevel); // true during shadow pass
+	const bool bHasVirtualShadowMapArray = Pipeline == EPipeline::Shadows && UseVirtualShadowMaps(ShaderPlatform, FeatureLevel); // true during shadow pass
 	const bool bIsMaterialCache = Pipeline == EPipeline::MaterialCache && IsMaterialCacheSupported(ShaderPlatform);
 	const bool bVisualizeActive = false; // no precache for visualization modes
 
@@ -2988,7 +2995,7 @@ void CollectRasterPSOInitializersForPipeline(
 		PermutationVectorCS_Patch
 	);
 
-	if (PreCacheParams.bDefaultMaterial)
+	if (bDefaultMaterial)
 	{
 		CollectRasterPSOInitializersForDefaultMaterial(RasterMaterial, ShaderPlatform, HardwarePath, PermutationVectorVS, PermutationVectorMS, PermutationVectorPS, PermutationVectorCS_Cluster, PermutationVectorCS_Patch, PSOCollectorIndex, PSOInitializers);
 	}
@@ -3005,38 +3012,12 @@ void CollectRasterPSOInitializersForPipeline(
 			const bool bSkinnedMesh = MaterialBitFlags & NANITE_MATERIAL_FLAG_SKINNED_MESH;
 			const bool bFixedDisplacementFallback = false;
 
-			const FMeshPassProcessor::FMeshDrawingPolicyOverrideSettings OverrideSettings = FMeshPassProcessor::ComputeMeshOverrideSettings(PreCacheParams);
-			ERasterizerCullMode MeshCullMode = FMeshPassProcessor::ComputeMeshCullMode(RasterMaterial, OverrideSettings);
-
 			CollectRasterPSOInitializersForPermutation(RasterMaterial, ShaderPlatform, HardwarePath, bVertexProgrammable, bPixelProgrammable, bIsTwoSided, bSplineMesh, bSkinnedMesh, bDisplacement, bFixedDisplacementFallback,
 				/* bVoxel */ false, PermutationVectorVS, PermutationVectorMS, PermutationVectorPS, PermutationVectorCS_Cluster, PermutationVectorCS_Patch, PSOCollectorIndex, PSOInitializers);
-		};
-
-		// Only enable pixel eval on masked if not marked as ignored
-		bool bIsMasked = RasterMaterial.IsMasked() && !PreCacheParams.bIgnoreMaskMaterial;
-
-		// Set up a RasterPipeline that enables the feature set we're collecting for
-		FNaniteRasterPipeline RasterPipeline;
-		RasterPipeline.bCastShadow = PreCacheParams.bCastShadow;
-		RasterPipeline.bWPOEnabled = RasterMaterial.MaterialUsesWorldPositionOffset_GameThread();
-		RasterPipeline.bDisplacementEnabled = RasterMaterial.MaterialUsesDisplacement_GameThread();
-		RasterPipeline.bPerPixelEval = bIsMasked || RasterMaterial.MaterialUsesPixelDepthOffset_GameThread();
-		RasterPipeline.bSkinnedMesh = PreCacheParams.bSkinnedMesh;
-		if (RasterPipeline.bSkinnedMesh)
-		{
-			RasterPipeline.bSplineMesh = false;
-		}
-		else
-		{
-			RasterPipeline.bSplineMesh = PreCacheParams.bSplineMesh;
-		}
-		RasterPipeline.bIsTwoSided = RasterMaterial.IsTwoSided();
-		RasterPipeline.bHasDisplacementFadeOut = RasterMaterial.IsDisplacementFadeEnabled();
-		RasterPipeline.bHasPixelDistance = PreCacheParams.bHasPixelDistance;
-		RasterPipeline.bHasWPODistance = PreCacheParams.bHasWPODistance;
+		};		
 
 		AddPSOInitializers(RasterPipeline);
-			
+		
 		FNaniteRasterPipeline FallbackPipeline;
 		if (RasterPipeline.GetFallbackPipeline(FallbackPipeline))
 		{
@@ -3053,11 +3034,48 @@ void CollectRasterPSOInitializers(
 	int32 PSOCollectorIndex,
 	TArray<FPSOPrecacheData>& PSOInitializers)
 {
+	// Only enable pixel eval on masked if not marked as ignored
+	bool bIsMasked = RasterMaterial.IsMasked() && !PreCacheParams.bIgnoreMaskMaterial;
+
+	// Set up a RasterPipeline that enables the feature set we're collecting for
+	FNaniteRasterPipeline RasterPipeline;
+	RasterPipeline.bCastShadow = PreCacheParams.bCastShadow;
+	RasterPipeline.bWPOEnabled = RasterMaterial.MaterialUsesWorldPositionOffset_GameThread();
+	RasterPipeline.bDisplacementEnabled = RasterMaterial.MaterialUsesDisplacement_GameThread();
+	RasterPipeline.bPerPixelEval = bIsMasked || RasterMaterial.MaterialUsesPixelDepthOffset_GameThread();
+	RasterPipeline.bSkinnedMesh = PreCacheParams.bSkinnedMesh;
+	if (RasterPipeline.bSkinnedMesh)
+	{
+		RasterPipeline.bSplineMesh = false;
+	}
+	else
+	{
+		RasterPipeline.bSplineMesh = PreCacheParams.bSplineMesh;
+	}
+	RasterPipeline.bIsTwoSided = RasterMaterial.IsTwoSided();
+	RasterPipeline.bHasDisplacementFadeOut = RasterMaterial.IsDisplacementFadeEnabled();
+	RasterPipeline.bHasPixelDistance = PreCacheParams.bHasPixelDistance;
+	RasterPipeline.bHasWPODistance = PreCacheParams.bHasWPODistance;
+
 	// Collect for primary & shadows
-	CollectRasterPSOInitializersForPipeline(SceneTexturesConfig, RasterMaterial, PreCacheParams, ShaderPlatform, PSOCollectorIndex, EPipeline::Primary, PSOInitializers);
-	CollectRasterPSOInitializersForPipeline(SceneTexturesConfig, RasterMaterial, PreCacheParams, ShaderPlatform, PSOCollectorIndex, EPipeline::Shadows, PSOInitializers);
+	CollectRasterPSOInitializersForPipeline(SceneTexturesConfig.FeatureLevel, RasterMaterial, RasterPipeline, PSOCollectorIndex, EPipeline::Primary, PreCacheParams.bDefaultMaterial, PSOInitializers);
+	CollectRasterPSOInitializersForPipeline(SceneTexturesConfig.FeatureLevel, RasterMaterial, RasterPipeline, PSOCollectorIndex, EPipeline::Shadows, PreCacheParams.bDefaultMaterial, PSOInitializers);
 }
 
+void CollectRasterPSOInitializersForRasterPipeline(
+	const FNaniteRasterPipeline& RasterPipeline,
+	ERHIFeatureLevel::Type FeatureLevel,
+	TArray<FPSOPrecacheData>& OutPSOPrecacheData)
+{
+	static const int32 PSOCollectorIndex = FPSOCollectorCreateManager::GetIndex(EShadingPath::Deferred, TEXT("NaniteRaster"));
+	
+	const FMaterial& RasterMaterial = RasterPipeline.RasterMaterial->GetIncompleteMaterialWithFallback(FeatureLevel);
+	const bool bDefaultMaterial = false;
+
+	// Collect for primary & shadows
+	CollectRasterPSOInitializersForPipeline(FeatureLevel, RasterMaterial, RasterPipeline, PSOCollectorIndex, EPipeline::Primary, bDefaultMaterial, OutPSOPrecacheData);
+	CollectRasterPSOInitializersForPipeline(FeatureLevel, RasterMaterial, RasterPipeline, PSOCollectorIndex, EPipeline::Shadows, bDefaultMaterial, OutPSOPrecacheData);	
+}
 
 class FTessellationTableResources : public FRenderResource
 {

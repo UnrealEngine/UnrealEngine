@@ -150,6 +150,12 @@ static FAutoConsoleVariableRef CVarPSOPrecacheSlateMaterials(
 	TEXT("Precache all possible required PSOs for loaded Slate Materials (-1 use engine default)"),
 	ECVF_ReadOnly);
 
+static int32 GPSOPrecacheNaniteProgrammableRasterRequired = -1;
+static FAutoConsoleVariableRef CVarPSOPrecacheNaniteProgrammableRasterRequired(
+	TEXT("r.PSOPrecache.NaniteProgrammableRasterRequired"), 
+	GPSOPrecacheNaniteProgrammableRasterRequired, 
+	TEXT("Make nanite raster programmable raster PSOs required before the component can be rendered with desired material or otherwise fallback to fixed function pipeline untill programmable raster PSOs are ready (-1 use engine default)"),
+	ECVF_ReadOnly);
 
 static void ApplyPSOPrecacheSettingsCVarOverrides(FPSOPrecacheSettings& PSOPrecacheSettings)
 {
@@ -184,6 +190,7 @@ static void ApplyPSOPrecacheSettingsCVarOverrides(FPSOPrecacheSettings& PSOPreca
 	SET_CVAR_VALUE(GPSOPrecacheParticlePrecachingTime, ParticlePrecachingTime);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheWaterInfoDepthPass, bWaterInfoDepth);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheSlateMaterials, bSlateMaterials);
+	SET_CVAR_VALUE_BOOL(GPSOPrecacheNaniteProgrammableRasterRequired, bNaniteProgrammableRasterRequired);
 
 #undef SET_CVAR_VALUE
 }

@@ -1994,15 +1994,61 @@ uint32 FNaniteRasterPipeline::GetPipelineHash() const
 	return HashCombineFast(uint32(PipelineHash & 0xFFFFFFFF), uint32((PipelineHash >> 32) & 0xFFFFFFFF));
 }
 
-bool FNaniteRasterPipeline::GetFallbackPipeline(FNaniteRasterPipeline& OutFallback) const
+uint32 FNaniteRasterPipeline::GetFixedFunctionBinMask() const
 {
 	// Get a mask of the required fixed function features for this pipeline to fall back to a fixed function bin.
-	const uint32 FixedBinMask = 
-		(bIsTwoSided  ? NANITE_FIXED_FUNCTION_BIN_TWOSIDED    : 0) |
+	return (bIsTwoSided  ? NANITE_FIXED_FUNCTION_BIN_TWOSIDED : 0) |
 		(bSplineMesh  ? NANITE_FIXED_FUNCTION_BIN_SPLINE      : 0) |
 		(bSkinnedMesh ? NANITE_FIXED_FUNCTION_BIN_SKINNED     : 0) |
 		(bCastShadow  ? NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW : 0) |
 		(bVoxel       ? NANITE_FIXED_FUNCTION_BIN_VOXEL       : 0);
+}
+
+bool FNaniteRasterPipeline::IsPSOPrecaching(ERHIFeatureLevel::Type FeatureLevel, FNaniteRasterPipeline& OutFixedFunctionRasterPipeline, FGraphEventArray& OutAsyncPSOCompileEvents) const
+{	
+	if (!PipelineStateCache::IsPSOPrecachingEnabled())
+	{
+		return false;
+	}
+	
+	// Collect the PSO precache data to make sure the raster material is only used when it's not compiling anymore (otherwise fallback to fixed function)		
+	TArray<FPSOPrecacheData> PSOPrecacheData;
+	Nanite::CollectRasterPSOInitializersForRasterPipeline(*this, FeatureLevel, PSOPrecacheData);
+	
+	const uint32 FixedBinMask = GetFixedFunctionBinMask();
+
+	// Check all the precache requests and collect all the async compile events for active compiling PSOs (and boost priority)
+	bool bIsPSOPrecaching = false;
+	for (const FPSOPrecacheData& Entry : PSOPrecacheData)
+	{
+		EPSOPrecacheResult PSOPrecacheResult = EPSOPrecacheResult::Unknown;
+		FGraphEventRef CompletionEvent;		
+		FPSOPrecacheRequestID PSOPrecacheRequestID;
+		if (Entry.Type == FPSOPrecacheData::EType::Graphics)
+		{
+			PSOPrecacheResult = PipelineStateCache::CheckPipelineStateInCache(Entry.GraphicsPSOInitializer, CompletionEvent, PSOPrecacheRequestID);
+		}
+		else
+		{
+			PSOPrecacheResult = PipelineStateCache::CheckPipelineStateInCache(Entry.ComputeInitializer.ComputeShader, CompletionEvent, PSOPrecacheRequestID);
+		}
+
+		if (PSOPrecacheResult == EPSOPrecacheResult::Active)
+		{
+			check(CompletionEvent.IsValid());
+			OutAsyncPSOCompileEvents.Add(CompletionEvent);
+			OutFixedFunctionRasterPipeline = GetFixedFunctionPipeline(FixedBinMask);
+			PipelineStateCache::BoostPrecachePriority(EPSOPrecachePriority::High, PSOPrecacheRequestID);
+			bIsPSOPrecaching = true;
+		}
+	}
+
+	return bIsPSOPrecaching;
+}
+
+bool FNaniteRasterPipeline::GetFallbackPipeline(FNaniteRasterPipeline& OutFallback) const
+{
+	const uint32 FixedBinMask = GetFixedFunctionBinMask();
 
 	// NOTE: Ordering matters here. We don't want to have to create many bins to handle enabled/disabled state of
 	// pixel programmable, WPO, and displacement, so when we have overlap, WPO disabled clusters rely on branching

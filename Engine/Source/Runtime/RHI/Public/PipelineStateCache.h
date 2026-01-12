@@ -220,11 +220,23 @@ namespace PipelineStateCache
 	extern RHI_API FPSOPrecacheRequestResult PrecacheGraphicsPipelineState(const FGraphicsPipelineStateInitializer& PipelineStateInitializer);
 
 	/* Retrieve the current PSO precache result state (slightly slower than IsPrecaching) */
-	extern RHI_API EPSOPrecacheResult		CheckPipelineStateInCache(const FGraphicsPipelineStateInitializer& PipelineStateInitializer);
+	extern RHI_API EPSOPrecacheResult		CheckPipelineStateInCache(const FGraphicsPipelineStateInitializer& PipelineStateInitializer, FGraphEventRef& OutCompletionEvent, FPSOPrecacheRequestID& OutPSOPrecacheRequestID);	
+	inline EPSOPrecacheResult CheckPipelineStateInCache(const FGraphicsPipelineStateInitializer& PipelineStateInitializer)
+	{
+		FGraphEventRef CompletionEvent;
+		FPSOPrecacheRequestID PSOPrecacheRequestID;
+		return CheckPipelineStateInCache(PipelineStateInitializer, CompletionEvent, PSOPrecacheRequestID);
+	}
 
 	/* Retrieve the current PSO precache result state (slightly slower than IsPrecaching) */
-	extern RHI_API EPSOPrecacheResult		CheckPipelineStateInCache(FRHIComputeShader* ComputeShader);
-		
+	extern RHI_API EPSOPrecacheResult		CheckPipelineStateInCache(FRHIComputeShader* ComputeShader, FGraphEventRef& OutCompletionEvent, FPSOPrecacheRequestID& OutPSOPrecacheRequestID);
+	inline EPSOPrecacheResult CheckPipelineStateInCache(FRHIComputeShader* ComputeShader)
+	{
+		FGraphEventRef CompletionEvent;
+		FPSOPrecacheRequestID PSOPrecacheRequestID;
+		return CheckPipelineStateInCache(ComputeShader, CompletionEvent, PSOPrecacheRequestID);
+	}
+
 	/* Retrieve the the time it took to compile this precache PSO */
 	extern RHI_API uint64					GetPrecachePSOCompilationTime(bool bGraphics, uint64 PSOPrecacheHash);
 

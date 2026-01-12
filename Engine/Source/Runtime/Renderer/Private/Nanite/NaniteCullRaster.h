@@ -122,6 +122,11 @@ void CollectRasterPSOInitializers(
 	int32 PSOCollectorIndex,
 	TArray<FPSOPrecacheData>& PSOInitializers);
 
+void CollectRasterPSOInitializersForRasterPipeline(
+	const FNaniteRasterPipeline& RasterPipeline,
+	ERHIFeatureLevel::Type FeatureLevel,
+	TArray<FPSOPrecacheData>& OutPSOPrecacheData);
+
 FRasterContext InitRasterContext(
 	FRDGBuilder& GraphBuilder,
 	const FSharedContext& SharedContext,

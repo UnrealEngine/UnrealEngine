@@ -2570,15 +2570,17 @@ public:
 		}
 		bool bMarkUsed = false;
 		bool bOutMarkedUsed = false;
-		return GetPrecachingStateInternal(InitializerHash, bMarkUsed, bOutMarkedUsed);
+		FGraphEventRef CompletionEvent;
+		FPSOPrecacheRequestID PSOPrecacheRequestID;
+		return GetPrecachingStateInternal(InitializerHash, bMarkUsed, bOutMarkedUsed, CompletionEvent, PSOPrecacheRequestID);
 	}
 
-	EPSOPrecacheResult GetPrecachingState(const TPrecachedPSOInitializer& Initializer)
+	EPSOPrecacheResult GetPrecachingState(const TPrecachedPSOInitializer& Initializer, FGraphEventRef& OutCompletionEvent, FPSOPrecacheRequestID& OutPSOPrecacheRequestID)
 	{
 		uint64 InitializerHash = TPrecachePipelineCacheDerived::PipelineStateInitializerHash(Initializer);
 		bool bMarkUsed = false;
 		bool bOutMarkedUsed = false;
-		return GetPrecachingStateInternal(InitializerHash, bMarkUsed, bOutMarkedUsed);
+		return GetPrecachingStateInternal(InitializerHash, bMarkUsed, bOutMarkedUsed, OutCompletionEvent, OutPSOPrecacheRequestID);
 	}
 
 	uint64 GetPSOCompilationTime(uint64 PSOPrecacheHash)
@@ -2597,7 +2599,9 @@ public:
 	{
 		uint64 InitializerHash = TPrecachePipelineCacheDerived::PipelineStateInitializerHash(Initializer);
 		bool bMarkUsed = true;
-		return GetPrecachingStateInternal(InitializerHash, bMarkUsed, bOutMarkedUsed);
+		FGraphEventRef CompletionEvent;		
+		FPSOPrecacheRequestID PSOPrecacheRequestID;
+		return GetPrecachingStateInternal(InitializerHash, bMarkUsed, bOutMarkedUsed, CompletionEvent, PSOPrecacheRequestID);
 	}
 
 	bool IsPrecaching()
@@ -2752,9 +2756,11 @@ protected:
 		return false;
 	}
 
-	EPSOPrecacheResult GetPrecachingStateInternal(uint64 InitializerHash, bool bTryMarkUsed, bool& bOutMarkedUsed)
+	EPSOPrecacheResult GetPrecachingStateInternal(uint64 InitializerHash, bool bTryMarkUsed, bool& bOutMarkedUsed, FGraphEventRef& OutCompletionEvent, FPSOPrecacheRequestID& OutPSOPrecacheRequestID)
 	{
 		EPSOPrecacheStateMask CompilationState = EPSOPrecacheStateMask::None;
+		FGraphEventRef AsyncCompileEvent;
+
 		{
 			FRWScopeLock ReadLock(PrecachePSOsRWLock, SLT_ReadOnly);
 			FPrecacheTask* FindResult = PrecachedPSOInitializerData.Find(InitializerHash);
@@ -2762,6 +2768,9 @@ protected:
 			{
 				return EPSOPrecacheResult::Missed;
 			}
+
+			AsyncCompileEvent = FindResult->PipelineState ? FindResult->PipelineState->GetCompletionEvent() : nullptr;
+			OutPSOPrecacheRequestID = FindResult->RequestID;
 
 			if (bTryMarkUsed)
 			{
@@ -2778,8 +2787,11 @@ protected:
 
 		if (!IsCompilationDone(CompilationState))
 		{
+			OutCompletionEvent = AsyncCompileEvent;
 			return EPSOPrecacheResult::Active;
 		}
+
+		check(AsyncCompileEvent == nullptr || AsyncCompileEvent->IsComplete());
 
 		// check we only set 1 completion bit
 		const EPSOPrecacheStateMask CompletionMask = EPSOPrecacheStateMask::Succeeded | EPSOPrecacheStateMask::Failed;
@@ -3809,7 +3821,9 @@ FComputePipelineState* PipelineStateCache::GetAndOrCreateComputePipelineState(FR
 			}
 			else
 			{
-				PSOPrecacheResult = GPrecacheComputePipelineCache->GetPrecachingState(ComputeInitializer);
+				FGraphEventRef CompletionEvent;				
+				FPSOPrecacheRequestID PSOPrecacheRequestID;
+				PSOPrecacheResult = GPrecacheComputePipelineCache->GetPrecachingState(ComputeInitializer, CompletionEvent, PSOPrecacheRequestID);
 			}
 		}
 
@@ -4339,7 +4353,9 @@ FGraphicsPipelineState* PipelineStateCache::GetAndOrCreateGraphicsPipelineState(
 			}
 			else
 			{
-				PSOPrecacheResult = GPrecacheGraphicsPipelineCache->GetPrecachingState(PSOPrecacheInitializer);
+				FGraphEventRef CompletionEvent;				
+				FPSOPrecacheRequestID PSOPrecacheRequestID;
+				PSOPrecacheResult = GPrecacheGraphicsPipelineCache->GetPrecachingState(PSOPrecacheInitializer, CompletionEvent, PSOPrecacheRequestID);
 			}
 		}
 
@@ -4574,24 +4590,24 @@ FPSOPrecacheRequestResult PipelineStateCache::PrecacheGraphicsPipelineState(cons
 	return GPrecacheGraphicsPipelineCache->PrecacheGraphicsPipelineState(Initializer);
 }
 
-EPSOPrecacheResult PipelineStateCache::CheckPipelineStateInCache(const FGraphicsPipelineStateInitializer& PipelineStateInitializer)
+EPSOPrecacheResult PipelineStateCache::CheckPipelineStateInCache(const FGraphicsPipelineStateInitializer& PipelineStateInitializer, FGraphEventRef& OutCompletionEvent, FPSOPrecacheRequestID& OutPSOPrecacheRequestID)
 {
 	if (!IsPSOPrecachingEnabled())
 	{
 		return EPSOPrecacheResult::Unknown;
 	}
 
-	return GPrecacheGraphicsPipelineCache->GetPrecachingState(PipelineStateInitializer);
+	return GPrecacheGraphicsPipelineCache->GetPrecachingState(PipelineStateInitializer, OutCompletionEvent, OutPSOPrecacheRequestID);
 }
 
-EPSOPrecacheResult PipelineStateCache::CheckPipelineStateInCache(FRHIComputeShader* ComputeShader)
+EPSOPrecacheResult PipelineStateCache::CheckPipelineStateInCache(FRHIComputeShader* ComputeShader, FGraphEventRef& OutCompletionEvent, FPSOPrecacheRequestID& OutPSOPrecacheRequestID)
 {
 	if (!IsPSOPrecachingEnabled() || ComputeShader == nullptr)
 	{
 		return EPSOPrecacheResult::Unknown;
 	}
 
-	return GPrecacheComputePipelineCache->GetPrecachingState(FComputePipelineStateInitializer(ComputeShader));
+	return GPrecacheComputePipelineCache->GetPrecachingState(FComputePipelineStateInitializer(ComputeShader), OutCompletionEvent, OutPSOPrecacheRequestID);
 }
 
 uint64 PipelineStateCache::GetPrecachePSOCompilationTime(bool bGraphics, uint64 PSOPrecacheHash)
@@ -4630,7 +4646,9 @@ bool PipelineStateCache::IsPrecaching(const FGraphicsPipelineStateInitializer& P
 		return false;
 	}
 
-	return GPrecacheGraphicsPipelineCache->GetPrecachingState(PipelineStateInitializer) == EPSOPrecacheResult::Active;
+	FGraphEventRef CompletionEvent;	
+	FPSOPrecacheRequestID PSOPrecacheRequestID;
+	return GPrecacheGraphicsPipelineCache->GetPrecachingState(PipelineStateInitializer, CompletionEvent, PSOPrecacheRequestID) == EPSOPrecacheResult::Active;
 }
 
 bool PipelineStateCache::IsPrecaching(FRHIComputeShader* ComputeShader)
@@ -4639,8 +4657,10 @@ bool PipelineStateCache::IsPrecaching(FRHIComputeShader* ComputeShader)
 	{
 		return false;
 	}
-
-	return GPrecacheComputePipelineCache->GetPrecachingState(FComputePipelineStateInitializer(ComputeShader)) == EPSOPrecacheResult::Active;
+		
+	FGraphEventRef CompletionEvent;	
+	FPSOPrecacheRequestID PSOPrecacheRequestID;
+	return GPrecacheComputePipelineCache->GetPrecachingState(FComputePipelineStateInitializer(ComputeShader), CompletionEvent, PSOPrecacheRequestID) == EPSOPrecacheResult::Active;
 }
 
 bool PipelineStateCache::IsPrecaching()
