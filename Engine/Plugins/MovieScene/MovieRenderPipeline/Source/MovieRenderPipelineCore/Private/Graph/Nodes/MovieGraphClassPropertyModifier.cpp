@@ -53,7 +53,7 @@ TSubclassOf<UActorComponent> FMovieGraphPropertyReference::GetComponentClass() c
 
 bool FMovieGraphPropertyReference::IsValidProperty() const
 {
-	return !!Property && PropertyClass.Get() && !PropertyName.IsNone();
+	return !!Property && (PropertyClass.Get() || ComponentClass.Get()) && !PropertyName.IsNone();
 }
 
 void FMovieGraphPropertyReference::PostSerialize(const FArchive& Ar)
@@ -91,7 +91,7 @@ void FMovieGraphPropertyReference::PopulateDerivedData()
 	}
 }
 
-UMovieGraphClassPropertyModifier::UMovieGraphClassPropertyModifier()
+UMovieGraphPropertyModifier::UMovieGraphPropertyModifier()
 {
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
@@ -103,8 +103,27 @@ UMovieGraphClassPropertyModifier::UMovieGraphClassPropertyModifier()
 	}
 }
 
-void UMovieGraphClassPropertyModifier::ApplyModifier(const UWorld* World)
+void UMovieGraphPropertyModifier::ApplyModifier(const UWorld* World)
 {
+	// Set the value of the given property (with the value that was set for it on the modifier), and also cache its current value so it can be
+	// restored when the modifier is undone. The property is modified within the specified container (an actor or component).
+	auto CacheAndSetPropertyValue = [this](const FMovieGraphPropertyReference& InPropertyReference, UObject* InPropertyContainer)
+	{
+		// TODO: Ideally the below export/import aren't string based, but that would require a lot of specialized code in order to
+		// properly handle every type. This will do for now, but could potentially be optimized in the future if this is a bottleneck
+		// or causes issues.
+
+		// Cache the current value so it can be restored later
+		FString CurrentValue;
+		InPropertyReference.GetProperty()->ExportTextItem_InContainer(CurrentValue, InPropertyContainer, nullptr, nullptr, PPF_None);
+		PreviousPropertyValuesView->SetValueSerializedString(InPropertyReference.AuxPropertyName, CurrentValue);
+		ModifiedProperties.Add({ InPropertyContainer, InPropertyReference });
+
+		// Set the property to its new value
+		const FString PropertyValue = UpdatedPropertyValuesView->GetValueSerializedString(InPropertyReference.AuxPropertyName);
+		InPropertyReference.GetProperty()->ImportText_InContainer(*PropertyValue, InPropertyContainer, InPropertyContainer, 0);
+	};
+
 	TArray<TSubclassOf<AActor>> TargetActorClasses;
 	PropertiesToModifyByActorClass.GetKeys(TargetActorClasses);
 
@@ -120,48 +139,84 @@ void UMovieGraphClassPropertyModifier::ApplyModifier(const UWorld* World)
 
 		FMovieGraphEvaluationResult EvaluationResult = Collection->EvaluateActorsAndComponents(World);
 
+		// Set any actor properties on actors the collection contains.
 		for (const TObjectPtr<AActor>& MatchingActor : EvaluationResult.MatchingActors)
 		{
 			UClass* ActorClass = MatchingActor->GetClass();
+			bool bOnlyMatchComponent = false;
 
-			// The modifier only applies to specific actor types
+			// The modifier only applies to specific actor types. If this modifier isn't targeting any of the actor types in the collection, the
+			// modifier *may* indicate that some properties should be applied to all components of a specific type within an actor (which is indicated
+			// by a null target actor class).
 			if (!TargetActorClasses.Contains(ActorClass))
 			{
-				continue;
+				bOnlyMatchComponent = true;
+				ActorClass = nullptr;
+
+				// However, there may be component-specific matches that don't target distinct actor classes
+				if (!TargetActorClasses.Contains(nullptr))
+				{
+					continue;
+				}
 			}
 
 			for (const FMovieGraphPropertyReference& PropertyReference : PropertiesToModifyByActorClass[ActorClass])
 			{
-				// If the property is part of a component, use the component as the container property; otherwise, use the actor itself.
+				// If the property is part of a component, use the component as the property container; otherwise, use the actor itself.
 				UObject* PropertyContainer = nullptr;
 				if (PropertyReference.GetComponentClass())
 				{
 					PropertyContainer = MatchingActor->GetComponentByClass(PropertyReference.GetComponentClass());
 					DirtiedComponents.Add(Cast<UActorComponent>(PropertyContainer));
 				}
-				else
+				else if (!bOnlyMatchComponent)
 				{
 					PropertyContainer = MatchingActor;
 				}
 
-				if (!PropertyContainer)
+				if (PropertyContainer)
 				{
-					continue;
+					CacheAndSetPropertyValue(PropertyReference, PropertyContainer);
 				}
+			}
+		}
 
-				// TODO: Ideally the below export/import aren't string based, but that would require a lot of specialized code in order to
-				// properly handle every type. This will do for now, but could potentially be optimized in the future if this is a bottleneck
-				// or causes issues.
+		// Set any component properties on components the collection contains.
+		for (const TObjectPtr<UActorComponent>& MatchingComponent : EvaluationResult.MatchingComponents)
+		{
+			// The properties to modify are grouped by actor type. For the purposes of components, we need to inspect all actor types since any
+			// actor type could potentially contain a component of the type(s) that are contained in the evaluated collection.
+			for (const TPair<TSubclassOf<AActor>, TArray<FMovieGraphPropertyReference>>& PropertyPair : PropertiesToModifyByActorClass)
+			{
+				const UClass* ActorType = PropertyPair.Key.Get();
+				const TArray<FMovieGraphPropertyReference>& PropertyReferences = PropertyPair.Value;
 
-				// Cache the current value so it can be restored later
-				FString CurrentValue;
-				PropertyReference.GetProperty()->ExportTextItem_InContainer(CurrentValue, PropertyContainer, nullptr, nullptr, PPF_None);
-				PreviousPropertyValuesView->SetValueSerializedString(PropertyReference.AuxPropertyName, CurrentValue);
-				ModifiedProperties.Add({ PropertyContainer, PropertyReference });
-				
-				// Set the property to its new value
-				const FString PropertyValue = UpdatedPropertyValuesView->GetValueSerializedString(PropertyReference.AuxPropertyName);
-				PropertyReference.GetProperty()->ImportText_InContainer(*PropertyValue, PropertyContainer, PropertyContainer, 0);
+				for (const FMovieGraphPropertyReference& PropertyReference : PropertyReferences)
+				{
+					UObject* PropertyContainer = nullptr;
+					if (PropertyReference.GetComponentClass() == MatchingComponent->GetClass())
+					{
+						// The property reference may indicate that the component AND class types need to match
+						if (PropertyReference.GetPropertyClass())
+						{
+							if (MatchingComponent->GetOwner()->GetClass() == ActorType)
+							{
+								PropertyContainer = MatchingComponent;
+							}
+						}
+						else
+						{
+							PropertyContainer = MatchingComponent;
+						}
+
+						DirtiedComponents.Add(Cast<UActorComponent>(PropertyContainer));
+					}
+
+					if (PropertyContainer)
+					{
+						CacheAndSetPropertyValue(PropertyReference, PropertyContainer);
+					}
+				}
 			}
 		}
 	}
@@ -176,7 +231,7 @@ void UMovieGraphClassPropertyModifier::ApplyModifier(const UWorld* World)
 	}
 }
 
-void UMovieGraphClassPropertyModifier::UndoModifier()
+void UMovieGraphPropertyModifier::UndoModifier()
 {
 	for (const TPair<UObject*, FMovieGraphPropertyReference>& ModifiedPropertyPair : ModifiedProperties)
 	{
@@ -201,13 +256,13 @@ void UMovieGraphClassPropertyModifier::UndoModifier()
 	ModifiedProperties.Reset();
 }
 
-FText UMovieGraphClassPropertyModifier::GetModifierName()
+FText UMovieGraphPropertyModifier::GetModifierName()
 {
 	static const FText ModifierName = NSLOCTEXT("MovieGraph", "ClassPropertyModifierName", "Class Property");
 	return ModifierName;
 }
 
-FMovieGraphPropertyReference UMovieGraphClassPropertyModifier::MakePropertyReference(
+FMovieGraphPropertyReference UMovieGraphPropertyModifier::MakePropertyReference(
 	UClass* InPropertyClass,
 	const TSubclassOf<UActorComponent>& InComponentClass,
 	const FName& InPropertyName)
@@ -215,7 +270,7 @@ FMovieGraphPropertyReference UMovieGraphClassPropertyModifier::MakePropertyRefer
 	return FMovieGraphPropertyReference(InPropertyClass, InComponentClass, InPropertyName);
 }
 
-void UMovieGraphClassPropertyModifier::AddProperties(const TArray<FMovieGraphPropertyReference>& InProperties)
+void UMovieGraphPropertyModifier::AddProperties(const TArray<FMovieGraphPropertyReference>& InProperties)
 {
 	TArray<FMovieGraphValueViewProperty> PropertiesToAdd;
 
@@ -245,12 +300,12 @@ void UMovieGraphClassPropertyModifier::AddProperties(const TArray<FMovieGraphPro
 	PreviousPropertyValuesView->AddProperties(PropertiesToAdd);
 }
 
-FName UMovieGraphClassPropertyModifier::GetPropertyNameForSettingCustomValue(const FMovieGraphPropertyReference& InPropertyReference)
+FName UMovieGraphPropertyModifier::GetPropertyNameForSettingCustomValue(const FMovieGraphPropertyReference& InPropertyReference)
 {
 	return GetInternalPropertyName(InPropertyReference);
 }
 
-UMovieGraphFixedValueView* UMovieGraphClassPropertyModifier::GetPropertiesForSettingValues()
+UMovieGraphFixedValueView* UMovieGraphPropertyModifier::GetPropertiesForSettingValues()
 {
 	if (!UserFacingPropertiesView)
 	{
@@ -261,7 +316,7 @@ UMovieGraphFixedValueView* UMovieGraphClassPropertyModifier::GetPropertiesForSet
 	return UserFacingPropertiesView;
 }
 
-FName UMovieGraphClassPropertyModifier::GetInternalPropertyName(const FMovieGraphPropertyReference& InPropertyReference)
+FName UMovieGraphPropertyModifier::GetInternalPropertyName(const FMovieGraphPropertyReference& InPropertyReference)
 {
 	// If the property reference includes a component, that needs to be included in the property name in order to properly disambiguate it.
 	// Otherwise, using the class name is sufficient.
@@ -278,6 +333,13 @@ FName UMovieGraphClassPropertyModifier::GetInternalPropertyName(const FMovieGrap
 	{
 		return FName(FString::Format(TEXT("{0}_{1}"), {
 			InPropertyReference.GetPropertyClass()->GetName(),
+			InPropertyReference.GetPropertyName().ToString() }));
+	}
+
+	if (InPropertyReference.GetComponentClass())
+	{
+		return FName(FString::Format(TEXT("{0}_{1}"), {
+			InPropertyReference.GetComponentClass()->GetName(),
 			InPropertyReference.GetPropertyName().ToString() }));
 	}
 

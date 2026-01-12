@@ -2060,7 +2060,7 @@ TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_ComponentTagName::Get
 				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 				.Text(LOCTEXT("ConditionGroupQueryComponentTagName_OnlyMatchComponents", "Only Match Components"))
 			]
-			.ToolTipText(LOCTEXT("ConditionGroupQueryComponentTagName_OnlyMatchComponentsTooltip", "If checked, only components of the specified type(s) will be matched. If unchecked, actors that contain components of the specified type(s) will be matched."))
+			.ToolTipText(LOCTEXT("ConditionGroupQueryComponentTagName_OnlyMatchComponentsTooltip", "If checked, only components with the specified tag(s) will be matched. If unchecked, actors that contain components with the specified tag(s) will be matched."))
 		]
 	);
 
@@ -2288,6 +2288,156 @@ void UMovieGraphConditionGroupQuery_ComponentType::Serialize(FArchive& Ar)
 		bOnlyMatchComponents = false;
 	}
 }
+
+UMovieGraphConditionGroupQuery_ComponentName::UMovieGraphConditionGroupQuery_ComponentName()
+	: bOnlyMatchComponents(true)
+{
+	
+}
+
+void UMovieGraphConditionGroupQuery_ComponentName::Evaluate(
+	const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const
+{
+	if (bOnlyMatchComponents)
+	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Evaluate() called on the Component Name condition, but the condition only matches components. No results will be returned; EvaluateActorsAndComponents() should be used instead."));
+	}
+
+	TSet<UActorComponent*> UnusedComponentSet;
+	EvaluateActorsAndComponents(InActorsToQuery, InWorld, OutMatchingActors, UnusedComponentSet);
+}
+
+void UMovieGraphConditionGroupQuery_ComponentName::EvaluateActorsAndComponents(
+	const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMovieGraphConditionGroupQuery_ComponentName::EvaluateActorsAndComponents);
+
+	// Quick early-out if "*" is used as the wildcard. Faster than doing the wildcard matching.
+	if (ComponentNames == TEXT("*"))
+	{
+		if (bOnlyMatchComponents)
+		{
+			TInlineComponentArray<UActorComponent*> MatchingComponents;
+
+			// This will be EXTREMELY slow if there are a lot of actors in the scene with many components
+			for (const AActor* ActorToQuery : InActorsToQuery)
+			{
+				constexpr bool bIncludeFromChildActors = true;
+				ActorToQuery->GetComponents(MatchingComponents, bIncludeFromChildActors);
+
+				OutMatchingComponents.Append(MatchingComponents);
+			}
+		}
+		else
+		{
+			OutMatchingActors.Append(InActorsToQuery);
+		}
+		
+		return;
+	}
+
+	// Component names can be specified on multiple lines
+	TArray<FString> AllComponentNames;
+	ComponentNames.ParseIntoArrayLines(AllComponentNames);
+
+	TInlineComponentArray<UActorComponent*> ActorComponents;
+
+	for (AActor* Actor : InActorsToQuery)
+	{
+		// Include child components so components inside of Blueprints can be found
+		constexpr bool bIncludeFromChildActors = true;
+		Actor->GetComponents<UActorComponent*>(ActorComponents, bIncludeFromChildActors);
+
+		for (UActorComponent* Component : ActorComponents)
+		{
+			for (const FString& ComponentName : AllComponentNames)
+			{
+				if (Component->GetName().MatchesWildcard(ComponentName))
+				{
+					if (bOnlyMatchComponents)
+					{
+						OutMatchingComponents.Add(Component);
+					}
+					else
+					{
+						OutMatchingActors.Add(Actor);
+					}
+				}
+			}
+		}
+
+		ActorComponents.Reset();
+	}
+}
+
+bool UMovieGraphConditionGroupQuery_ComponentName::ShouldEvaluateComponents() const
+{
+	return bOnlyMatchComponents;
+}
+
+const FSlateIcon& UMovieGraphConditionGroupQuery_ComponentName::GetIcon() const
+{
+	static const FSlateIcon ComponentNameIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.TextRenderActor");
+	return ComponentNameIcon;
+}
+
+const FText& UMovieGraphConditionGroupQuery_ComponentName::GetDisplayName() const
+{
+	static const FText DisplayName = LOCTEXT("ConditionGroupQueryDisplayName_ComponentName", "Component Name");
+	return DisplayName;
+}
+
+#if WITH_EDITOR
+TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_ComponentName::GetWidgets()
+{
+	TArray<TSharedRef<SWidget>> Widgets;
+
+	Widgets.Add(
+		SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot()
+		.HAlign(HAlign_Fill)
+		.AutoHeight()
+		.Padding(7.f, 2.f)
+		[
+			SNew(SMultiLineEditableTextBox)
+			.Text_Lambda([this]() { return FText::FromString(ComponentNames); })
+			.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type TextCommitType)
+			{
+				const FScopedTransaction Transaction(LOCTEXT("UpdateComponentNamesInCollection", "Update Component Names in Collection"));
+				Modify();
+
+				ComponentNames = InText.ToString();
+			})
+			.HintText(LOCTEXT("MovieGraphComponentNameQueryHintText", "A component on the actor must match one or more component names.\nWildcards allowed. Enter each component name on a separate line."))
+		]
+
+		+ SVerticalBox::Slot()
+		.HAlign(HAlign_Right)
+		.AutoHeight()
+		.Padding(8, 0, 8, 2)
+		[
+			SNew(SCheckBox)
+			.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+			{
+				const FScopedTransaction Transaction(LOCTEXT("ConditionGroupQueryComponentName_ToggleOnlyMatchComponents", "Toggle Only Match Components"));
+				Modify();
+
+				bOnlyMatchComponents = (NewState == ECheckBoxState::Checked);
+			})
+			.IsChecked_Lambda([this]() { return bOnlyMatchComponents ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+			[
+				SNew(STextBlock)
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.Text(LOCTEXT("ConditionGroupQueryComponentName_OnlyMatchComponents", "Only Match Components"))
+			]
+			.ToolTipText(LOCTEXT("ConditionGroupQueryComponentName_OnlyMatchComponentsTooltip", "If checked, only components with the specified name(s) will be matched. If unchecked, actors that contain components with the specified name(s) will be matched."))
+		]
+	);
+
+	return Widgets;
+}
+#endif	// WITH_EDITOR
 
 void UMovieGraphConditionGroupQuery_EditorFolder::Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const
 {

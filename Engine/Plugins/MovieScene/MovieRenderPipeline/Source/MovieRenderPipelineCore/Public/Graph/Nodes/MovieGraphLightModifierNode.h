@@ -9,7 +9,7 @@
 
 #include "MovieGraphLightModifierNode.generated.h"
 
-class UMovieGraphClassPropertyModifier;
+class UMovieGraphPropertyModifier;
 
 #define UE_API MOVIERENDERPIPELINECORE_API
 
@@ -335,7 +335,7 @@ private:
 
 	/** The light modifier associated with this node. */
 	UPROPERTY(meta = (HideInActiveRenderSettings))
-	TObjectPtr<UMovieGraphClassPropertyModifier> Modifier;
+	TObjectPtr<UMovieGraphPropertyModifier> Modifier;
 
 	/**
 	 * Stores supplemental information for each "Custom" lighting property. Key is the name of the corresponding non-override property

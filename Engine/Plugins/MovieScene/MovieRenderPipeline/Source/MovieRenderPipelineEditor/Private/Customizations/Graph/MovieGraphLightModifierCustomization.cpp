@@ -439,7 +439,7 @@ TSharedRef<SWidget> FMovieGraphLightModifierCustomization::GetCustomMenuContents
 		SNew(STextBlock)
 		.Margin(FMargin(10, 5, 10, 5))
 		.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-		.Text(LOCTEXT("CustomMenuHelpText", "Add an additional light actor property to this modifier."));
+		.Text(LOCTEXT("CustomMenuHelpText", "Add an additional light component property to this modifier."));
 
 	constexpr bool bNoIndent = true;
 	CustomMenu.AddWidget(CustomMenuHelpTextWidget, FText::GetEmpty(), bNoIndent);
@@ -449,7 +449,7 @@ TSharedRef<SWidget> FMovieGraphLightModifierCustomization::GetCustomMenuContents
 	TArray<UClass*> LightClasses;
 	PropertiesToDisplay.GetKeys(LightClasses);
 
-	CustomMenu.BeginSection(NAME_None, LOCTEXT("LightActorTypesSectionHeader", "Light Actor Types"));
+	CustomMenu.BeginSection(NAME_None, LOCTEXT("LightActorTypesSectionHeader", "Light Component Types"));
 
 	for (UClass* LightClass : LightClasses)
 	{

@@ -101,19 +101,19 @@ struct TStructOpsTypeTraits<FMovieGraphPropertyReference> : public TStructOpsTyp
 };
 
 /**
- * Modifies properties on specific actor type(s).
+ * Modifies properties on specific actor or component type(s).
  *
  * The properties that should be modified are added via MovieGraphPropertyReference objects via AddProperties(). Note that the
  * properties are matched to their EXACT AActor and/or UActorComponent class within the property reference (ie, subclass checks
  * are not made).
  */
 UCLASS(MinimalAPI, BlueprintType)
-class UMovieGraphClassPropertyModifier final : public UMovieGraphCollectionModifier
+class UMovieGraphPropertyModifier final : public UMovieGraphCollectionModifier
 {
 	GENERATED_BODY()
 
 public:
-	UMovieGraphClassPropertyModifier();
+	UMovieGraphPropertyModifier();
 
 	//~ Begin UMovieGraphModifierBase Interface
 	UE_API virtual void ApplyModifier(const UWorld* World) override;
@@ -131,7 +131,14 @@ public:
 		const TSubclassOf<UActorComponent>& InComponentClass,
 		const FName& InPropertyName);
 
-	/** Adds the given properties (which are each associated with a specific class). */
+	/**
+	 * Adds the properties which should be modified.
+	 *
+	 * The property reference can:
+	 * 1) Specify an actor without its component to modify an actor's property.
+	 * 2) Specify a component with an actor to modify that component's property only on specific actor types.
+	 * 3) Specify a component without an actor type to modify that component property on all actors it exists on.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Properties")
 	UE_API void AddProperties(const TArray<FMovieGraphPropertyReference>& InProperties);
 

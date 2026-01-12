@@ -479,7 +479,7 @@ public:
 	bool bOnlyMatchComponents;
 };
 
-/** Query type which filters actors via the components contained in them. */
+/** Query type which filters actors via the component types contained in them. */
 UCLASS(MinimalAPI, BlueprintType)
 class UMovieGraphConditionGroupQuery_ComponentType final : public UMovieGraphConditionGroupQueryBase
 {
@@ -520,6 +520,35 @@ public:
 	/** The actor must have one or more of the component type(s) in order to be a match. */
 	UPROPERTY(EditAnywhere, Category="General")
 	TArray<TObjectPtr<UClass>> ComponentTypes;
+
+	/** Whether this should match components or actors. If false, any components that match will instead match their parent actor. */
+	UPROPERTY(EditAnywhere, Category="General")
+	bool bOnlyMatchComponents;
+};
+
+/** Query type which filters actors via the components contained in them (by name). */
+UCLASS(MinimalAPI, BlueprintType)
+class UMovieGraphConditionGroupQuery_ComponentName final : public UMovieGraphConditionGroupQueryBase
+{
+	GENERATED_BODY()
+
+public:
+	MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_ComponentName();
+
+	MOVIERENDERPIPELINECORE_API virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	MOVIERENDERPIPELINECORE_API virtual void EvaluateActorsAndComponents(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const override;
+	MOVIERENDERPIPELINECORE_API virtual bool ShouldEvaluateComponents() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FSlateIcon& GetIcon() const override;
+	MOVIERENDERPIPELINECORE_API virtual const FText& GetDisplayName() const override;
+
+#if WITH_EDITOR
+	MOVIERENDERPIPELINECORE_API virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
+#endif
+
+public:
+	/** The actor must have one or more of the component name(s) in order to be a match. */
+	UPROPERTY(EditAnywhere, Category="General")
+	FString ComponentNames;
 
 	/** Whether this should match components or actors. If false, any components that match will instead match their parent actor. */
 	UPROPERTY(EditAnywhere, Category="General")

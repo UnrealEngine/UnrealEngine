@@ -2,14 +2,14 @@
 
 #include "Graph/Nodes/MovieGraphLightModifierNode.h"
 
+#include "Components/DirectionalLightComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/LightComponentBase.h"
 #include "Components/LocalLightComponent.h"
-#include "Engine/DirectionalLight.h"
-#include "Engine/PointLight.h"
-#include "Engine/RectLight.h"
-#include "Engine/SkyLight.h"
-#include "Engine/SpotLight.h"
+#include "Components/PointLightComponent.h"
+#include "Components/RectLightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "GameFramework/Actor.h"
 #include "Graph/MovieGraphValueUtils.h"
 #include "Graph/Nodes/MovieGraphClassPropertyModifier.h"
@@ -20,7 +20,7 @@
 
 UMovieGraphLightModifierNode::UMovieGraphLightModifierNode()
 {
-	Modifier = CreateDefaultSubobject<UMovieGraphClassPropertyModifier>(TEXT("LightingModifier"));
+	Modifier = CreateDefaultSubobject<UMovieGraphPropertyModifier>(TEXT("LightingModifier"));
 }
 
 #if WITH_EDITOR
@@ -223,7 +223,7 @@ TArray<UMovieGraphModifierBase*> UMovieGraphLightModifierNode::GetAllModifiers()
 	TArray<TFunction<void()>> DeferredValueSetters;
 
 	auto AddClassPredefinedLightProperty = [this, &ModifierValues, &PropertiesToAdd, &DeferredValueSetters]
-		(const bool& InOverrideProperty, const FName& InComponentPropertyName, const FName& InNodePropertyName, UClass* InLightClass, UClass* InComponentClass) -> void
+		(const bool& InOverrideProperty, const FName& InComponentPropertyName, const FName& InNodePropertyName, UClass* InComponentClass) -> void
 	{
 		// Nothing to do if this lighting property wasn't marked as overridden.
 		if (!InOverrideProperty)
@@ -238,8 +238,9 @@ TArray<UMovieGraphModifierBase*> UMovieGraphLightModifierNode::GetAllModifiers()
 			return;
 		}
 
+		constexpr UClass* LightClass = nullptr;
 		FMovieGraphPropertyReference& NewProperty =
-			PropertiesToAdd.Add_GetRef(FMovieGraphPropertyReference(InLightClass, InComponentClass, InComponentPropertyName, ComponentProperty));
+			PropertiesToAdd.Add_GetRef(FMovieGraphPropertyReference(LightClass, InComponentClass, InComponentPropertyName, ComponentProperty));
 
 		// Queue up setting the value in the property bag *after* the property was added to the property bag.
 		DeferredValueSetters.Add([this, &ModifierValues, NewProperty, InNodePropertyName]()
@@ -257,50 +258,51 @@ TArray<UMovieGraphModifierBase*> UMovieGraphLightModifierNode::GetAllModifiers()
 
 	/** Adds a lighting property to the modifier. This propery applies to all light types. */
 	auto AddGeneralPredefinedLightProperty = [this, &AddClassPredefinedLightProperty]
-		(const bool& InOverrideProperty, const FName& InComponentPropertyName, const FName& InNodePropertyName, UClass* InComponentClass) -> void
+		(const bool& InOverrideProperty, const FName& InComponentPropertyName, const FName& InNodePropertyName) -> void
 	{
-		static const TArray<UClass*> LightingClasses = {
-			ADirectionalLight::StaticClass(), ASkyLight::StaticClass(), APointLight::StaticClass(), ASpotLight::StaticClass(), ARectLight::StaticClass()
+		static const TArray<UClass*> ComponentClasses = {
+			UDirectionalLightComponent::StaticClass(), USkyLightComponent::StaticClass(), UPointLightComponent::StaticClass(),
+			USpotLightComponent::StaticClass(), URectLightComponent::StaticClass()
 		};
 
-		// Add this property for all light classes.
-		for (UClass* LightingClass : LightingClasses)
+		// Add this property for all light component classes.
+		for (UClass* ComponentClass : ComponentClasses)
 		{
-			AddClassPredefinedLightProperty(InOverrideProperty, InComponentPropertyName, InNodePropertyName, LightingClass, InComponentClass);
+			AddClassPredefinedLightProperty(InOverrideProperty, InComponentPropertyName, InNodePropertyName, ComponentClass);
 		}
 	};
 
 	// First, add in the properties that are always defined on the node.
-	AddGeneralPredefinedLightProperty(bOverride_LightColor, LightColorName, LightColorName, ULightComponentBase::StaticClass());
-	AddGeneralPredefinedLightProperty(bOverride_bAffectsWorld, AffectsWorldName, AffectsWorldName, ULightComponentBase::StaticClass());
-	AddGeneralPredefinedLightProperty(bOverride_CastShadows, CastShadowsName, CastShadowsName, ULightComponentBase::StaticClass());
-	AddGeneralPredefinedLightProperty(bOverride_IndirectLightingIntensity, IndirectLightingIntensityName, IndirectLightingIntensityName, ULightComponentBase::StaticClass());
-	AddGeneralPredefinedLightProperty(bOverride_VolumetricScatteringIntensity, VolumetricScatteringIntensityName, VolumetricScatteringIntensityName, ULightComponentBase::StaticClass());
-	AddGeneralPredefinedLightProperty(bOverride_LightingChannels, LightingChannelsName, LightingChannelsName, ULightComponent::StaticClass());
-	AddGeneralPredefinedLightProperty(bOverride_SamplesPerPixel, SamplesPerPixelName, SamplesPerPixelName, ULightComponentBase::StaticClass());
-	AddClassPredefinedLightProperty(bOverride_DirectionalLightIntensity, IntensityName, DirectionalLightIntensityName, ADirectionalLight::StaticClass(), ULightComponentBase::StaticClass());
-	AddClassPredefinedLightProperty(bOverride_SkyLightIntensityScale, IntensityName, SkyLightIntensityName, ASkyLight::StaticClass(), ULightComponentBase::StaticClass());
+	AddGeneralPredefinedLightProperty(bOverride_LightColor, LightColorName, LightColorName);
+	AddGeneralPredefinedLightProperty(bOverride_bAffectsWorld, AffectsWorldName, AffectsWorldName);
+	AddGeneralPredefinedLightProperty(bOverride_CastShadows, CastShadowsName, CastShadowsName);
+	AddGeneralPredefinedLightProperty(bOverride_IndirectLightingIntensity, IndirectLightingIntensityName, IndirectLightingIntensityName);
+	AddGeneralPredefinedLightProperty(bOverride_VolumetricScatteringIntensity, VolumetricScatteringIntensityName, VolumetricScatteringIntensityName);
+	AddGeneralPredefinedLightProperty(bOverride_LightingChannels, LightingChannelsName, LightingChannelsName);
+	AddGeneralPredefinedLightProperty(bOverride_SamplesPerPixel, SamplesPerPixelName, SamplesPerPixelName);
+	AddClassPredefinedLightProperty(bOverride_DirectionalLightIntensity, IntensityName, DirectionalLightIntensityName, UDirectionalLightComponent::StaticClass());
+	AddClassPredefinedLightProperty(bOverride_SkyLightIntensityScale, IntensityName, SkyLightIntensityName, USkyLightComponent::StaticClass());
 
 	if (IntensityMethod == EMovieGraphLightModifierIntensityMethod::PointRectSpot)
 	{
-		AddClassPredefinedLightProperty(bOverride_Intensity, IntensityName, IntensityName, APointLight::StaticClass(), ULightComponentBase::StaticClass());
-		AddClassPredefinedLightProperty(bOverride_Intensity, IntensityName, IntensityName, ARectLight::StaticClass(), ULightComponentBase::StaticClass());
-		AddClassPredefinedLightProperty(bOverride_Intensity, IntensityName, IntensityName, ASpotLight::StaticClass(), ULightComponentBase::StaticClass());
-		
-		AddClassPredefinedLightProperty(bOverride_IntensityUnits, IntensityUnitsName, IntensityUnitsName, APointLight::StaticClass(), ULocalLightComponent::StaticClass());
-		AddClassPredefinedLightProperty(bOverride_IntensityUnits, IntensityUnitsName, IntensityUnitsName, ARectLight::StaticClass(), ULocalLightComponent::StaticClass());
-		AddClassPredefinedLightProperty(bOverride_IntensityUnits, IntensityUnitsName, IntensityUnitsName, ASpotLight::StaticClass(), ULocalLightComponent::StaticClass());
+		AddClassPredefinedLightProperty(bOverride_Intensity, IntensityName, IntensityName, UPointLightComponent::StaticClass());
+		AddClassPredefinedLightProperty(bOverride_Intensity, IntensityName, IntensityName, URectLightComponent::StaticClass());
+		AddClassPredefinedLightProperty(bOverride_Intensity, IntensityName, IntensityName, USpotLightComponent::StaticClass());
+
+		AddClassPredefinedLightProperty(bOverride_IntensityUnits, IntensityUnitsName, IntensityUnitsName, UPointLightComponent::StaticClass());
+		AddClassPredefinedLightProperty(bOverride_IntensityUnits, IntensityUnitsName, IntensityUnitsName, URectLightComponent::StaticClass());
+		AddClassPredefinedLightProperty(bOverride_IntensityUnits, IntensityUnitsName, IntensityUnitsName, USpotLightComponent::StaticClass());
 	}
 	else
 	{
-		AddClassPredefinedLightProperty(bOverride_PointLightIntensity, IntensityName, PointLightIntensityName, APointLight::StaticClass(), ULightComponentBase::StaticClass());
-		AddClassPredefinedLightProperty(bOverride_PointLightIntensityUnits, IntensityUnitsName, PointLightIntensityUnitsName, APointLight::StaticClass(), ULocalLightComponent::StaticClass());
+		AddClassPredefinedLightProperty(bOverride_PointLightIntensity, IntensityName, PointLightIntensityName, UPointLightComponent::StaticClass());
+		AddClassPredefinedLightProperty(bOverride_PointLightIntensityUnits, IntensityUnitsName, PointLightIntensityUnitsName, UPointLightComponent::StaticClass());
 
-		AddClassPredefinedLightProperty(bOverride_RectLightIntensity, IntensityName, RectLightIntensityName, ARectLight::StaticClass(), ULightComponentBase::StaticClass());
-		AddClassPredefinedLightProperty(bOverride_RectLightIntensityUnits, IntensityUnitsName, RectLightIntensityUnitsName, ARectLight::StaticClass(), ULocalLightComponent::StaticClass());
+		AddClassPredefinedLightProperty(bOverride_RectLightIntensity, IntensityName, RectLightIntensityName, URectLightComponent::StaticClass());
+		AddClassPredefinedLightProperty(bOverride_RectLightIntensityUnits, IntensityUnitsName, RectLightIntensityUnitsName, URectLightComponent::StaticClass());
 
-		AddClassPredefinedLightProperty(bOverride_SpotLightIntensity, IntensityName, SpotLightIntensityName, ASpotLight::StaticClass(), ULightComponentBase::StaticClass());
-		AddClassPredefinedLightProperty(bOverride_SpotLightIntensityUnits, IntensityUnitsName, SpotLightIntensityUnitsName, ASpotLight::StaticClass(), ULocalLightComponent::StaticClass());
+		AddClassPredefinedLightProperty(bOverride_SpotLightIntensity, IntensityName, SpotLightIntensityName, USpotLightComponent::StaticClass());
+		AddClassPredefinedLightProperty(bOverride_SpotLightIntensityUnits, IntensityUnitsName, SpotLightIntensityUnitsName, USpotLightComponent::StaticClass());
 	}
 
 	const UMovieGraphMutableValueView* CustomLightingValues = GetDynamicPropertiesView();
@@ -404,13 +406,14 @@ bool UMovieGraphLightModifierNode::AddCustomLightProperty(UClass* InLightClass, 
 	Modify();
 #endif
 
-	// Add supplemental property information for this property, which will importantly track the origin class and component.
+	// Add supplemental property information for this property, which will importantly track the origin component.
 	// This has to be done via sidecar data, rather than via metadata on the property in the property bag, because runtime builds do not contain
 	// property metadata.
+	constexpr UClass* LightClass = nullptr;
 	FMovieGraphPropertyReference& NewCustomProperty = CustomPropertyInfo.Emplace(
 		PropertyName,
-		FMovieGraphPropertyReference(InLightClass, InLightingProperty->GetOwnerClass(), InLightingProperty->GetFName(), const_cast<FProperty*>(InLightingProperty)));
-	NewCustomProperty.AuxPropertyName = PropertyName;	
+		FMovieGraphPropertyReference(LightClass, InLightingProperty->GetOwnerClass(), InLightingProperty->GetFName(), const_cast<FProperty*>(InLightingProperty)));
+	NewCustomProperty.AuxPropertyName = PropertyName;
 
 	// Update DynamicProperties with the properties referenced in CustomPropertyInfo. Although we could update DynamicProperties right here, there are
 	// parts of the graph evaluation lifecycle that depend on GetDynamicPropertyDescriptions() reflecting the property layout of DynamicProperties.
