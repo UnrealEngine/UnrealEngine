@@ -45,10 +45,9 @@ TInstancedStruct<FUAFAssetData> FAssetDataFactory::CreateUAFAssetDataFromObject(
 	return TInstancedStruct<FUAFAssetData>();
 }
 
-void FAssetDataFactory::UnregisterAsset(TSubScriptStructOf<FUAFAssetData> AssetDataType, UClass* ObjectClass)
+void FAssetDataFactory::UnregisterAsset(UClass* ObjectClass)
 {
 	check(ObjectClass != nullptr);
-	check(AssetDataType != nullptr);
 
 	int Removed = AssetInitializers.Remove(ObjectClass);
 	check(Removed > 0);

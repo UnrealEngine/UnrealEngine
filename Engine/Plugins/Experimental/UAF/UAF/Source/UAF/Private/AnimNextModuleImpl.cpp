@@ -167,7 +167,7 @@ namespace UE::UAF
 
 	void FAnimNextModuleImpl::UnregisterAssets()
 	{
-		FAssetDataFactory::UnregisterAsset<FUAFSystemFactoryAsset_System, UUAFSystem>();
+		FAssetDataFactory::UnregisterAsset<UUAFSystem>();
 	}
 }
 

@@ -70,7 +70,7 @@ TEST_CLASS(FUAFAssetDataTests, "Animation.UAF.Functional")
 			})
 		.OnTearDown(TEXT("Unregister Test Asset Data"), [&]()
 		{
-			UE::UAF::FAssetDataFactory::UnregisterAsset<FUAFGraphFactoryAsset_Test, UUAFAssetDataTestObject>();
+			UE::UAF::FAssetDataFactory::UnregisterAsset<UUAFAssetDataTestObject>();
 			TestObject = nullptr;
 		});
 	}

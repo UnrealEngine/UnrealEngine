@@ -60,7 +60,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-		FAssetDataFactory::UnregisterAsset<FUAFGraphFactoryAsset_Chooser, UUAFAnimChooserTable>();
+		FAssetDataFactory::UnregisterAsset<UUAFAnimChooserTable>();
 	}
 
 };

@@ -70,12 +70,11 @@ public:
 	}
 
 	// Unregister an UAF asset with the factory
-	template<typename TAssetDataType, typename TObjectType>
+	template<typename TObjectType>
 	static void UnregisterAsset()
 	{
-		static_assert(std::is_base_of_v<FUAFAssetData, TAssetDataType>);
 		static_assert(std::is_base_of_v<UObject, TObjectType>);
-		UnregisterAsset(TAssetDataType::StaticStruct(), TObjectType::StaticClass());
+		UnregisterAsset(TObjectType::StaticClass());
 	}
 
 	// Get all registered UClass types
@@ -110,7 +109,7 @@ private:
 	// Register how to create a FUAFAssetReference from a ObjectClass
 	static UAF_API void RegisterAsset(TSubScriptStructOf<FUAFAssetData> AssetDataType, UClass* ObjectClass, FAssetInitializer&& Initializer);
 	static UAF_API const FInitializerInfo* FindAssetInitializer(const UClass* Class);
-	static UAF_API void UnregisterAsset(TSubScriptStructOf<FUAFAssetData> AssetDataType, UClass* ObjectClass);
+	static UAF_API void UnregisterAsset(UClass* ObjectClass);
 	static TMap<UClass*, FInitializerInfo> AssetInitializers;
 	static TArray<UClass*> AllSupportedObjectClasses;
 

@@ -121,9 +121,9 @@ void FAnimNextControlRigModule::RegisterAssetData() const
 void FAnimNextControlRigModule::UnregisterAssetData() const
 {
 #if WITH_EDITORONLY_DATA
-	FAssetDataFactory::UnregisterAsset<FUAFGraphFactoryAsset_ControlRig, UControlRigBlueprint>();
+	FAssetDataFactory::UnregisterAsset<UControlRigBlueprint>();
 #endif // WITH_EDITORONLY_DATA
-	FAssetDataFactory::UnregisterAsset<FUAFGraphFactoryAsset_ControlRig, UControlRigBlueprintGeneratedClass>();
+	FAssetDataFactory::UnregisterAsset<UControlRigBlueprintGeneratedClass>();
 }
 } // end namespace
 

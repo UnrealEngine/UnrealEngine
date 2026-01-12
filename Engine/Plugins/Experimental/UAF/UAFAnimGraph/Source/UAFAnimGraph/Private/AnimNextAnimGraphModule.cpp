@@ -291,9 +291,9 @@ void FAnimNextAnimGraphModule::RegisterAssetData()
 
 void FAnimNextAnimGraphModule::UnregisterAssetData()
 {
-	FAssetDataFactory::UnregisterAsset<FUAFGraphFactoryAsset_Graph, UUAFAnimGraph>();
-	FAssetDataFactory::UnregisterAsset<FUAFGraphFactoryAsset_Animation, UAnimSequence>();
-	FAssetDataFactory::UnregisterAsset<FUAFGraphFactoryAsset_BlendSpace, UBlendSpace>();
+	FAssetDataFactory::UnregisterAsset<UUAFAnimGraph>();
+	FAssetDataFactory::UnregisterAsset<UAnimSequence>();
+	FAssetDataFactory::UnregisterAsset<UBlendSpace>();
 }
 
 #if WITH_ANIMNEXT_CONSOLE_COMMANDS
