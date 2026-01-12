@@ -300,12 +300,6 @@ static TAutoConsoleVariable<int32> CVarViewHasTileOffsetData(
 	TEXT("1 to upload lower-precision tileoffset view data to gpu, 0 to use only higher-precision double float.\n"),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarPrimitiveHasTileOffsetData(
-	TEXT("r.PrimitiveHasTileOffsetData"),
-	1,
-	TEXT("1 to upload lower-precision tileoffset primitive data to gpu, 0 to use higher-precision double float.\n"),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe);
-
 static TAutoConsoleVariable<bool> CVarPrimitiveAlphaHoldoutSupport(
 	TEXT("r.Deferred.SupportPrimitiveAlphaHoldout"),
 	false,

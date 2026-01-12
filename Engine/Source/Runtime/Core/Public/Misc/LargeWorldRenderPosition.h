@@ -156,3 +156,6 @@ private:
 	VectorType Offset;
 };
 using FLargeWorldRenderPosition = TLargeWorldRenderPosition<double>;
+
+/* See r.PrimitiveHasTileOffsetData */
+extern CORE_API int32 GPrimitiveHasTileOffsetData;

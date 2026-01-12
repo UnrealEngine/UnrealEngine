@@ -352,10 +352,7 @@ public:
 			}
 		}
 
-		static TConsoleVariableData<int32>* CVarPrimitiveHasTileOffsetData = nullptr;
-		CVarPrimitiveHasTileOffsetData = CVarPrimitiveHasTileOffsetData ? CVarPrimitiveHasTileOffsetData : IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PrimitiveHasTileOffsetData")); // null at first
-		const bool bPrimitiveHasTileOffsetData = CVarPrimitiveHasTileOffsetData ? (CVarPrimitiveHasTileOffsetData->GetValueOnAnyThread() != 0) : false;
-		if (bPrimitiveHasTileOffsetData)
+		if (GPrimitiveHasTileOffsetData)
 		{
 			const FLargeWorldRenderPosition AbsoluteActorWorldPositionTO { AbsoluteActorWorldPosition };
 			Parameters.ActorWorldPositionHigh = AbsoluteActorWorldPositionTO.GetTile();
