@@ -3251,7 +3251,16 @@ static bool GetConnectStringFromSessionInfo(TSharedPtr<FOnlineSessionInfoEOS>& S
 		return false;
 	}
 
-	ConnectInfo = FString::Printf(TEXT("[%s]:%d"), *SessionInfo->HostAddr->ToString(false), PortOverride);
+	FString AddrString = SessionInfo->HostAddr->ToString(false);
+	if (AddrString.StartsWith(EOS_CONNECTION_URL_PREFIX, ESearchCase::IgnoreCase))
+	{
+		ConnectInfo = FString::Printf(TEXT("[%s]"), *AddrString);
+	}
+	else
+	{
+		int32 Port = PortOverride != 0 ? PortOverride : SessionInfo->HostAddr->GetPort();
+		ConnectInfo = FString::Printf(TEXT("[%s]:%d"), *SessionInfo->HostAddr->ToString(false), Port);
+	}
 
 	if (SocketNameOverride != NAME_None)
 	{
@@ -3961,7 +3970,12 @@ void FOnlineSessionEOS::SetPortFromNetDriver(const FOnlineSubsystemEOS& Subsyste
 	auto SessionInfoEOS = StaticCastSharedPtr<FOnlineSessionInfoEOS>(SessionInfo);
 	if (SessionInfoEOS.IsValid() && SessionInfoEOS->HostAddr.IsValid())
 	{
-		SessionInfoEOS->HostAddr->SetPort(NetDriverPort);
+		FString AddrString = SessionInfoEOS->HostAddr->ToString(false);
+		// Set port if IP address is used. EOS P2P does not use ports
+		if (!AddrString.StartsWith(EOS_CONNECTION_URL_PREFIX, ESearchCase::IgnoreCase))
+		{
+			SessionInfoEOS->HostAddr->SetPort(NetDriverPort);
+		}
 	}
 }
 

@@ -36,6 +36,7 @@ public:
 	SOCKETSUBSYSTEMEOS_API virtual void SetIp(uint32 InAddr) override;
 	SOCKETSUBSYSTEMEOS_API virtual void SetIp(const TCHAR* InAddr, bool& bIsValid) override;
 	SOCKETSUBSYSTEMEOS_API virtual void GetIp(uint32& OutAddr) const override;
+	SOCKETSUBSYSTEMEOS_API virtual bool IsPortValid(int32 InPort) const override;
 	SOCKETSUBSYSTEMEOS_API virtual void SetPort(int32 InPort) override;
 	SOCKETSUBSYSTEMEOS_API virtual int32 GetPort() const override;
 	SOCKETSUBSYSTEMEOS_API virtual void SetRawIp(const TArray<uint8>& RawAddr) override;
@@ -47,6 +48,7 @@ public:
 	SOCKETSUBSYSTEMEOS_API virtual uint32 GetTypeHash() const override;
 	SOCKETSUBSYSTEMEOS_API virtual bool IsValid() const override;
 	SOCKETSUBSYSTEMEOS_API virtual TSharedRef<FInternetAddr> Clone() const override;
+	SOCKETSUBSYSTEMEOS_API virtual FName GetProtocolType() const override;
 //~ End FInternetAddr Interface
 
 	inline FInternetAddrEOS& operator=(const FInternetAddrEOS& Other)
@@ -54,7 +56,17 @@ public:
 		ProductUserId = Other.ProductUserId;
 		return *this;
 	}
-	
+
+	inline virtual bool operator==(const FInternetAddr& Other) const override
+	{
+		if (Other.GetProtocolType() == GetProtocolType())
+		{
+			const FInternetAddrEOS& OtherEOS = static_cast<const FInternetAddrEOS&>(Other);
+			return *this == OtherEOS;
+		}
+		return false;
+	}
+
 	inline friend bool operator==(const FInternetAddrEOS& A, const FInternetAddrEOS& B)
 	{
 		return A.ProductUserId == B.ProductUserId;

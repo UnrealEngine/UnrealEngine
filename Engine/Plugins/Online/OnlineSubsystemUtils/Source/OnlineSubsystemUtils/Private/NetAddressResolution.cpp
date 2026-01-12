@@ -217,8 +217,10 @@ bool FNetConnectionAddressResolution::InitLocalConnection(ISocketSubsystem* Sock
 						TEXT("similar address, this will likely lead to issues!"));
 			}
 		}
-
-		RemoteAddr->SetPort(InURL.Port);
+		if (RemoteAddr->IsPortValid(InURL.Port))
+		{
+			RemoteAddr->SetPort(InURL.Port);
+		}
 
 		if (!bValidInit)
 		{

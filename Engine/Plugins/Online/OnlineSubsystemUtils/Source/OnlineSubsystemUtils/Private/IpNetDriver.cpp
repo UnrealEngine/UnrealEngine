@@ -1372,7 +1372,10 @@ UNetConnection* UIpNetDriver::ProcessConnectionlessPacket(FReceivedPacketView& P
 						const FString OldAddress = RemoteAddrRef->ToString(true);
 
 						RemoteAddrRef->SetIp(*Address->ToString(false), bIsValid);
-						RemoteAddrRef->SetPort(Address->GetPort());
+						if (RemoteAddrRef->IsPortValid(Address->GetPort()))
+						{
+							RemoteAddrRef->SetPort(Address->GetPort());
+						}
 
 						MappedClientConnections.Add(RemoteAddrRef, FoundConn);
 

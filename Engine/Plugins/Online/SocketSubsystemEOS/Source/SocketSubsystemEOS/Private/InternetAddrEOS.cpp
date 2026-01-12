@@ -88,6 +88,12 @@ void FInternetAddrEOS::GetIp(uint32& OutAddr) const
 	UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Calls to FInternetAddrEOS::GetIp are not valid"));
 }
 
+bool FInternetAddrEOS::IsPortValid(int32 InPort) const
+{
+	// There are no ports in EOS connection strings
+	return false;
+}
+
 void FInternetAddrEOS::SetPort(int32 InPort)
 {
 	UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Calls to FInternetAddrEOS::SetPort are not valid"));
@@ -170,4 +176,10 @@ bool FInternetAddrEOS::IsValid() const
 TSharedRef<FInternetAddr> FInternetAddrEOS::Clone() const
 {
 	return MakeShared<FInternetAddrEOS>(*this);
+}
+
+SOCKETSUBSYSTEMEOS_API FName FInternetAddrEOS::GetProtocolType() const
+{
+	static FName TypeName = FName(TEXT("EOS"));
+	return TypeName;
 }
