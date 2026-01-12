@@ -187,4 +187,61 @@ namespace FCallstackXORAndRLE
 		}
 		return AddressCount;
 	}
-}
+} // namespace FCallstackXORAndRLE
+
+/**
+ * ZigZag encoding with Variable-length integer compression of arrays of addresses (e.g stack frames).
+ * Needs to be available regardless if tracing is enabled to allow analysis to decompress.
+ */
+namespace FCallstackZigZagAndVLE
+{
+	inline uint32 Compress(TConstArrayView<uint64> Addresses, TArrayView<uint8> Compressed)
+	{
+		check(Addresses.Num() * 8 <= Compressed.Num());
+		uint32 CompressedBytes = 0;
+		uint64 LastAddress = 0;
+		for(uint8 Index = 0; Index < Addresses.Num(); ++Index)
+		{
+			const uint64 Address = Addresses[Index];
+			const int64 Delta = int64(Address - LastAddress);
+			LastAddress = Address;
+
+			uint64 EncodedAddress = (uint64(Delta) << 1) ^ uint64(Delta >> 63);
+			do
+			{
+				uint8 Byte = EncodedAddress & 0x7F;
+				EncodedAddress >>= 7;
+				Compressed[CompressedBytes++] = Byte | uint8((EncodedAddress > 0) << 7);
+			}
+			while (EncodedAddress > 0);
+		}
+		return CompressedBytes;
+	}
+
+	inline uint32 Uncompress(TConstArrayView<uint8> Compressed, TArrayView<uint64> Addresses)
+	{
+		const int32 Bytes = Compressed.Num();
+		int32 ByteIndex = 0;
+		uint32 AddressCount = 0;
+		uint64 LastAddress = 0;
+		while (ByteIndex < Bytes)
+		{
+			uint64 EncodedAddress = 0;
+			int Shift = 0;
+			uint8 Byte = 0;
+			do
+			{
+				Byte = Compressed[ByteIndex++];
+				EncodedAddress |= uint64(Byte & 0x7F) << Shift;
+				Shift += 7;
+			} while (Byte & 0x80);
+			
+			int64 Delta = (EncodedAddress >> 1) ^ -(int64)(EncodedAddress & 1);
+			uint64 Address = LastAddress + Delta;
+			LastAddress = Address;
+			
+			Addresses[AddressCount++] = Address;
+		}
+		return AddressCount;
+	}
+} // namespace FCallstackZigZag

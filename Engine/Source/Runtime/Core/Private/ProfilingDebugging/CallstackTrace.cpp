@@ -15,6 +15,7 @@ void	CallstackTrace_InitializeInternal();
 UE_TRACE_CHANNEL_DEFINE(CallstackChannel)
 UE_TRACE_EVENT_DEFINE(Memory, CallstackSpec)
 UE_TRACE_EVENT_DEFINE(Memory, CallstackSpecXORAndRLE)
+UE_TRACE_EVENT_DEFINE(Memory, CallstackSpecZigZagAndVLE)
 
 uint32 GCallStackTracingTlsSlotIndex = FPlatformTLS::InvalidTlsSlot;
 
@@ -48,7 +49,7 @@ void CallstackTrace_Initialize()
 
 void Test_Compression()
 {
-	auto Check = [](TConstArrayView<uint64> Input)
+	auto CheckXORAndRLE = [](TConstArrayView<uint64> Input)
 	{
 		uint8 Compressed[UE_CALLSTACK_TRACE_MAX_FRAMES*sizeof(uint64)];
 		const uint32 CompressedSize = FCallstackXORAndRLE::Compress(Input, Compressed);
@@ -56,6 +57,19 @@ void Test_Compression()
 
 		TStaticArray<uint64, UE_CALLSTACK_TRACE_MAX_FRAMES> Uncompressed;
 		const uint32 UncompressedCount = FCallstackXORAndRLE::Uncompress(CompressedView, Uncompressed);
+		auto UncompressedView = MakeArrayView(Uncompressed.GetData(), UncompressedCount);
+
+		check(Algo::Compare(UncompressedView, Input));
+	};
+	
+	auto CheckZigZagAndVLE = [](TConstArrayView<uint64> Input)
+	{
+		uint8 Compressed[UE_CALLSTACK_TRACE_MAX_FRAMES*sizeof(uint64)];
+		const uint32 CompressedSize = FCallstackZigZagAndVLE::Compress(Input, Compressed);
+		const auto CompressedView = MakeArrayView(Compressed, CompressedSize);
+
+		TStaticArray<uint64, UE_CALLSTACK_TRACE_MAX_FRAMES> Uncompressed;
+		const uint32 UncompressedCount = FCallstackZigZagAndVLE::Uncompress(CompressedView, Uncompressed);
 		auto UncompressedView = MakeArrayView(Uncompressed.GetData(), UncompressedCount);
 
 		check(Algo::Compare(UncompressedView, Input));
@@ -72,7 +86,8 @@ void Test_Compression()
 		0x00007ffd639226b1,
 	};
 	uint8 FramesExpected[] = { 0x0 };
-	Check(Frames);
+	CheckXORAndRLE(Frames);
+	CheckZigZagAndVLE(Frames);
 	
 	uint64 Zeroes[] = {
 		0x0, 0x0, 0x0, 0x0, 0x0
@@ -80,7 +95,8 @@ void Test_Compression()
 	uint8 ZeroesExpected[] = {
 		64, 64, 64, 64, 64
 	};
-	Check(Zeroes);
+	CheckXORAndRLE(Zeroes);
+    CheckZigZagAndVLE(Zeroes);
 	
 	uint64 SingleOne[] = {
 		0x1,
@@ -88,7 +104,8 @@ void Test_Compression()
 	uint8 SingleOneExpected [] = {
 		63, 0x1
 	};
-	Check(SingleOne);
+	CheckXORAndRLE(SingleOne);
+	CheckZigZagAndVLE(SingleOne);
 	
 	uint64 SingleNormal[] = {
 		0x2d4f763d,
@@ -96,7 +113,8 @@ void Test_Compression()
 	uint8 SingleNormalExpected [] = {
 		34, 0x3d, 0x76, 0x4f, 0x2d
 	};
-	Check(SingleNormal);
+	CheckXORAndRLE(SingleNormal);
+	CheckZigZagAndVLE(SingleNormal);
 	
 	uint64 Mixed[] = {
 		0x000000002d4f829c,
@@ -118,7 +136,8 @@ void Test_Compression()
 		64,
 		34, 0x9c, 0x82, 0x4f, 0x2d,
 	};
-	Check(Mixed);
+	CheckXORAndRLE(Mixed);
+	CheckZigZagAndVLE(Mixed);
 
 	uint64 Random[] = {
 		0x85EA1249376518D5,
@@ -130,7 +149,8 @@ void Test_Compression()
 		9, 0x57, 0x89, 0x69, 0x12, 0x94, 0x57, 0x6B,
 		1, 0x19, 0xB7, 0xD4, 0xF7, 0x48, 0x5F, 0x50, 0x7B
 	};
-	Check(Random);
+	CheckXORAndRLE(Random);
+	CheckZigZagAndVLE(Random);
 }
 
 static bool bCompressionTestsWasRun = []()

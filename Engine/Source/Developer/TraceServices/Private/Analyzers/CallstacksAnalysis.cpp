@@ -15,7 +15,8 @@ namespace TraceServices
 enum ERoutes
 {
 	RouteId_Callstack,
-	RouteId_CallstackXORAndRLE
+	RouteId_CallstackXORAndRLE,
+	RouteId_CallstackZigZagAndVLE
 };
 	
 ////////////////////////////////////////////////////////////////////////////////
@@ -32,6 +33,7 @@ void FCallstacksAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	FInterfaceBuilder& Builder = Context.InterfaceBuilder;
 	Builder.RouteEvent(RouteId_Callstack, "Memory", "CallstackSpec");
 	Builder.RouteEvent(RouteId_CallstackXORAndRLE, "Memory", "CallstackSpecXORAndRLE");
+	Builder.RouteEvent(RouteId_CallstackZigZagAndVLE, "Memory", "CallstackSpecZigZagAndVLE");
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -70,6 +72,21 @@ bool FCallstacksAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCo
 			const TArrayReader<uint8>& CompressedFrames = Context.EventData.GetArray<uint8>("CompressedFrames");
 			TStaticArray<uint64, UE_CALLSTACK_TRACE_MAX_FRAMES> Frames;
 			const uint32 FrameCount = FCallstackXORAndRLE::Uncompress(
+				MakeArrayView(CompressedFrames.GetData(), CompressedFrames.Num()),
+				Frames
+			);
+			if (const uint32 Id = Context.EventData.GetValue<uint32>("CallstackId"))
+			{
+				Provider->AddCallstack(Id, Frames.GetData(), uint8(FrameCount));
+			}
+		}
+		break;
+
+		case RouteId_CallstackZigZagAndVLE:
+		{
+			const TArrayReader<uint8>& CompressedFrames = Context.EventData.GetArray<uint8>("CompressedFrames");
+			TStaticArray<uint64, UE_CALLSTACK_TRACE_MAX_FRAMES> Frames;
+			const uint32 FrameCount = FCallstackZigZagAndVLE::Uncompress(
 				MakeArrayView(CompressedFrames.GetData(), CompressedFrames.Num()),
 				Frames
 			);

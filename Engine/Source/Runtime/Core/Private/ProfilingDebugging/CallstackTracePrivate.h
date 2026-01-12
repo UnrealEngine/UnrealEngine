@@ -43,6 +43,11 @@ UE_TRACE_EVENT_BEGIN_EXTERN(Memory, CallstackSpecXORAndRLE, NoSync)
 	UE_TRACE_EVENT_FIELD(uint8[], CompressedFrames)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN_EXTERN(Memory, CallstackSpecZigZagAndVLE, NoSync)
+	UE_TRACE_EVENT_FIELD(uint32, CallstackId)
+	UE_TRACE_EVENT_FIELD(uint8[], CompressedFrames)
+UE_TRACE_EVENT_END()
+
 ////////////////////////////////////////////////////////////////////////////////
 
 	class FCallstackTracer
@@ -93,14 +98,14 @@ UE_TRACE_EVENT_END()
 					<< CallstackSpec.Frames(Entry.Frames, Entry.FrameCount);
 #else
 				uint8 Compressed[UE_CALLSTACK_TRACE_MAX_FRAMES*sizeof(uint64)];
-				const uint32 CompressedSize = FCallstackXORAndRLE::Compress(
+				const uint32 CompressedSize = FCallstackZigZagAndVLE::Compress(
 					MakeArrayView(Entry.Frames, Entry.FrameCount),
 					Compressed
 				);
 				
-				UE_TRACE_LOG(Memory, CallstackSpecXORAndRLE, CallstackChannel)
-					<< CallstackSpecXORAndRLE.CallstackId(Id)
-					<< CallstackSpecXORAndRLE.CompressedFrames(Compressed, CompressedSize);
+				UE_TRACE_LOG(Memory, CallstackSpecZigZagAndVLE, CallstackChannel)
+					<< CallstackSpecZigZagAndVLE.CallstackId(Id)
+					<< CallstackSpecZigZagAndVLE.CompressedFrames(Compressed, CompressedSize);
 #endif //UE_CALLSTACK_TRACE_UNCOMPRESSED
 			}
 
