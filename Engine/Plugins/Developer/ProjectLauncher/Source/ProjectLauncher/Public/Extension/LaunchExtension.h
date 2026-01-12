@@ -46,11 +46,13 @@ namespace ProjectLauncher
 		/**
 		 * Returns the parameters that this extension provides. They will be added to the submenu.
 		 */
+		UE_DEPRECATED(5.8, "refactor code to use ICmdLineParametersExtension")
 		UE_API virtual bool GetExtensionParameters( TArray<FString>& OutParameters ) const;
 
 		/**
 		 * Returns the user-facing name for the given parameter. It will default to the parameter itself.
 		 */
+		UE_DEPRECATED(5.8, "refactor code to use ICmdLineParametersExtension")
 		UE_API virtual FText GetExtensionParameterDisplayName( const FString& InParameter ) const;
 
 		/**
@@ -66,6 +68,7 @@ namespace ProjectLauncher
 		/**
 		 * Hook to allow the extension to extend the extension parameters menu
 		 */
+		UE_DEPRECATED(5.8, "refactor code to use ICmdLineParametersExtension")
 		virtual void CustomizeParametersSubmenu( FMenuBuilder& MenuBuilder ) {};
 
 		/**
@@ -161,6 +164,11 @@ namespace ProjectLauncher
 		virtual class IBuildCookRunExtensionFactory* AsBuildCookRunFactory() { return nullptr; }
 
 		/**
+		 * Attempt to cast this launch extension instance to a launch command line factory
+		 */
+		virtual class ICmdLineParametersExtensionFactory* AsCmdLineParametersFactory() { return nullptr; }
+
+		/**
 		 * Determine if this launch extension instance manages the given UAT command
 		 */
 		virtual bool ManagesUATCommand( const ILauncherProfileUATCommandRef& UATCommand ) const { return false; }
@@ -204,18 +212,18 @@ namespace ProjectLauncher
 
 		/** 
 		 * Get the current command line
-		 * Extensions should generally go through this function instead of querying the Profile directly
 		 *
 		 * @returns the current command line string
 		 */
+		UE_DEPRECATED(5.8, "access the appropriate field from a BuildCookRun instance, or use ICmdLineParametersExtension")
 		UE_API FString GetCommandLine() const;
 
 		/** 
 		 * Update the current command line
-		 * Extensions should generally go through this function instead of modifying the Profile directly
 		 * 
 		 * @param CommandLine the new command line
 		 */
+		UE_DEPRECATED(5.8, "access the appropriate field from a BuildCookRun instance, or use ICmdLineParametersExtension")
 		UE_API void SetCommandLine( const FString& CommandLine );
 
 		/**
@@ -359,10 +367,6 @@ namespace ProjectLauncher
 		TSharedRef<FLaunchExtension> Extension;
 		FLaunchProfileTreeData& OwnerTreeData;
 		FPropertyChangedDelegate PropertyChangedDelegate;
-
-		friend class FLaunchProfileTreeNode;
-		UE_API void MakeCommandLineSubmenu( FMenuBuilder& MenuBuilder );
-
 	};
 
 

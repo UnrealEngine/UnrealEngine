@@ -120,6 +120,14 @@ namespace ProjectLauncher
 	DECLARE_MULTICAST_DELEGATE(FOnSelectedPlatformChanged)
 
 
+	/* common command line types */
+	namespace CmdLineType
+	{
+		extern const TCHAR* Launch;
+		extern const TCHAR* UAT;
+	}
+
+
 	/*
 	 * This class contains a selection of helper functions and the current profile state
 	 */

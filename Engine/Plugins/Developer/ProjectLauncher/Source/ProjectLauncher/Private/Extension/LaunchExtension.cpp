@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Extension/LaunchExtension.h"
+#include "Extension/CmdLineParametersExtension.h"
 #include "Model/ProjectLauncherModel.h"
 #include "Utils/LauncherCmdLineUtils.h"
 #include "Containers/Array.h"
@@ -172,7 +173,20 @@ namespace ProjectLauncher
 	void RemoveExtensionInstancesForProfile( const ILauncherProfileRef& Profile )
 	{
 		FScopeLock Lock(&GExtensionsCS);
-		GExtensionInstances.Remove(Profile.ToSharedPtr());
+
+		if (GExtensionInstances.Contains(Profile))
+		{
+			TArray<TSharedPtr<FLaunchExtensionInstance>>& ExtensionInstances = GExtensionInstances.FindChecked(Profile.ToSharedPtr());
+			for (TSharedPtr<FLaunchExtensionInstance>& ExtensionInstance : ExtensionInstances)
+			{
+				if (ExtensionInstance->GetProfile() == Profile)
+				{
+					ICmdLineParametersExtensionFactory::DestroyCmdLineParametersExtensions(ExtensionInstance);
+				}
+			}
+
+			GExtensionInstances.Remove(Profile.ToSharedPtr());
+		}
 
 		for (TTuple<TSharedPtr<FLaunchExtension>,TArray<TSharedPtr<FLaunchExtensionInstance>>>& Pair : GInstancesPerExtension)
 		{
@@ -475,17 +489,21 @@ namespace ProjectLauncher
 
 	FString FLaunchExtensionInstance::GetParameterValue( const FString& InParameter ) const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return CmdLineUtils::GetParameterValue(GetCommandLine(), InParameter);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	bool FLaunchExtensionInstance::UpdateParameterValue( const FString& InParameter, const FString& NewValue )
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FString CommandLine = GetCommandLine();
 		if (CmdLineUtils::UpdateParameterValue(CommandLine, InParameter, NewValue))
 		{
 			SetCommandLine(CommandLine);
 			return true;
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		return false;
 	}
@@ -494,80 +512,49 @@ namespace ProjectLauncher
 
 	FString FLaunchExtensionInstance::GetFinalParameter( const FString& InParameter ) const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return CmdLineUtils::GetFinalParameter(GetCommandLine(), InParameter);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void FLaunchExtensionInstance::AddParameter( const FString& InParameter )
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FString CommandLine = GetCommandLine();
 		CmdLineUtils::AddParameter(CommandLine, InParameter);
 		SetCommandLine(CommandLine);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void FLaunchExtensionInstance::RemoveParameter( const FString& InParameter )
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FString CommandLine = GetCommandLine();
 		if (CmdLineUtils::RemoveParameter(CommandLine, InParameter))
 		{
 			SetCommandLine(CommandLine);
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 
 	bool FLaunchExtensionInstance::IsParameterUsed( const FString& InParameter ) const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return CmdLineUtils::IsParameterUsed(GetCommandLine(), InParameter);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void FLaunchExtensionInstance::SetParameterUsed( const FString& InParameter, bool bUsed )
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FString CommandLine = GetCommandLine();
 		CmdLineUtils::SetParameterUsed(CommandLine, InParameter, bUsed);
 		SetCommandLine(CommandLine);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 
-
-	void FLaunchExtensionInstance::MakeCommandLineSubmenu( FMenuBuilder& MenuBuilder)
-	{
-		auto ToggleParameter = [this]( FString Parameter )
-		{
-			FString CommandLine = GetCommandLine();
-			if (CmdLineUtils::IsParameterUsed(CommandLine, Parameter))
-			{
-				CmdLineUtils::RemoveParameter(CommandLine, Parameter);
-			}
-			else
-			{
-				CmdLineUtils::AddParameter(CommandLine, Parameter);
-			}
-			SetCommandLine(CommandLine);
-		};
-
-		TArray<FString> Parameters;
-		if (GetExtensionParameters(Parameters) && Parameters.Num() > 0)
-		{
-			for (const FString& Parameter : Parameters)
-			{
-				FText ParameterDisplayName = GetExtensionParameterDisplayName(Parameter);
-				FText ParameterToolTip = FText::FromString(Parameter);
-
-				MenuBuilder.AddMenuEntry( 
-					ParameterDisplayName,
-					ParameterToolTip,
-					FSlateIcon(),
-					FUIAction(
-						FExecuteAction::CreateLambda(ToggleParameter, Parameter),
-						FCanExecuteAction(),
-						FIsActionChecked::CreateLambda( [this, Parameter]() { return CmdLineUtils::IsParameterUsed(GetCommandLine(), Parameter); } )
-					),
-					NAME_None,
-					EUserInterfaceActionType::Check);
-			}
-		}
-
-		CustomizeParametersSubmenu(MenuBuilder);
-	}
 
 	FString FLaunchExtensionInstance::GetCommandLine() const
 	{

@@ -30,6 +30,12 @@ namespace ProjectLauncher
 	const FText ProjectLauncherText = LOCTEXT("ProjectLauncherTitle", "Project Launcher");
 	bool bUseClassicView = true;
 
+	namespace CmdLineType
+	{
+		const TCHAR* Launch = TEXT("Launch");
+		const TCHAR* UAT = TEXT("UAT");
+	}
+
 	FModel::FModel(const TSharedRef<ITargetDeviceProxyManager>& InDeviceProxyManager, const TSharedRef<ILauncher>& InLauncher, const TSharedRef<ILauncherProfileManager>& InProfileManager)
 		: DeviceProxyManager(InDeviceProxyManager)
 		, Launcher(InLauncher)

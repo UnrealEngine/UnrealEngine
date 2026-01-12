@@ -3,6 +3,7 @@
 #include "ProfileTree/LaunchProfileTreeData.h"
 #include "ProfileTree/ILaunchProfileTreeBuilder.h"
 #include "Extension/LaunchExtension.h"
+#include "Extension/CmdLineParametersExtension.h"
 #include "Styling/ProjectLauncherStyle.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
@@ -619,12 +620,20 @@ namespace ProjectLauncher
 		);
 	}
 
-	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddCommandLineString(FText InName, FStringCallbacks&& StringCallbacks)
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddCommandLineString(FText InName, FStringCallbacks&& StringCallbacks, const TCHAR* InType)
 	{
 		if (!TreeData->Model->AreExtensionsEnabled())
 		{
 			return AddString(InName, MoveTemp(StringCallbacks));
 		}
+
+		if (InType == nullptr)
+		{
+			InType = ProjectLauncher::CmdLineType::Launch;
+		}
+
+		static std::atomic<uint64> UniqueInstanceID = 0;
+		uint64 InstanceID = UniqueInstanceID.fetch_add(1, std::memory_order_relaxed) + 1;;
 
 		check(StringCallbacks.GetValue);
 		check(StringCallbacks.SetValue);
@@ -660,7 +669,7 @@ namespace ProjectLauncher
 			return FText::FromString(StringCallbacks.GetValue());
 		};
 
-		auto OnGetCmdlineParameterMenuContent = [this,StringCallbacks]()
+		auto OnGetCmdlineParameterMenuContent = [this, StringCallbacks, InstanceID, TypeName = FString(InType)]()
 		{
 			const bool bShouldCloseWindowAfterMenuSelection = false;
 			const bool bCloseSelfOnly = false;
@@ -669,18 +678,29 @@ namespace ProjectLauncher
 
 			for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : TreeData->ExtensionInstances)
 			{
+				ProjectLauncher::ICmdLineParametersExtensionFactory* CmdLineParametersFactory = ExtensionInstance->AsCmdLineParametersFactory();
+				if (CmdLineParametersFactory == nullptr || !CmdLineParametersFactory->SupportsCmdLineType(TypeName))
+				{
+					continue;
+				}
+
+				auto MakeCommandLineSubmenu = [this, StringCallbacks, InstanceID, TypeName, ExtensionInstance]( FMenuBuilder& MenuBuilder )
+				{
+					ICmdLineParametersExtensionFactory::MakeCmdLineParametersSubmenu(MenuBuilder, InstanceID, TypeName, GetTreeData()->Model, ExtensionInstance.ToSharedRef(), StringCallbacks.SetValue, StringCallbacks.GetValue);
+				};
+
 #if 1
 				// flat list of extensions - easier to see but risks getting cluttered later on
 				MenuBuilder.BeginSection(NAME_None, ExtensionInstance->GetExtension()->GetDisplayName());
-				ExtensionInstance->MakeCommandLineSubmenu(MenuBuilder);
+				MakeCommandLineSubmenu(MenuBuilder);
 				MenuBuilder.EndSection();
 #else 
 				// extensions in submenus - more scalable, but harder to see everything at a glance
 				const bool bInOpenSubMenuOnClick = false;
 				MenuBuilder.AddSubMenu(
-					ExtensionInstance->GetExtension()->GetDisplayName()),
+					ExtensionInstance->GetExtension()->GetDisplayName(),
 					FText::GetEmpty(),
-					FNewMenuDelegate::CreateSP( ExtensionInstance.ToSharedRef(), &FLaunchExtensionInstance::MakeCommandLineSubmenu),
+					FNewMenuDelegate::CreateLambda(MakeCommandLineSubmenu),
 					bInOpenSubMenuOnClick,
 					FSlateIcon(),
 					bShouldCloseWindowAfterMenuSelection

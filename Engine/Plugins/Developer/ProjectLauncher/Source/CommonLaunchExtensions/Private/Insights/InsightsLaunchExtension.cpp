@@ -13,8 +13,24 @@ const TCHAR* FInsightsLaunchExtensionInstance::TraceParam = TEXT("-trace=");
 const TCHAR* FInsightsLaunchExtensionInstance::StatNamedEventsParam = TEXT("-statnamedevents");
 
 
+TSharedRef<ProjectLauncher::FCmdLineParametersExtension> FInsightsLaunchExtensionInstance::Create( const ProjectLauncher::FCmdLineParametersExtension::FArgs& InArgs )
+{
+	return MakeShared<FInsightsCommandLineExtension>(InArgs);
+}
 
-bool FInsightsLaunchExtensionInstance::GetExtensionParameters( TArray<FString>& OutParameters ) const
+bool FInsightsLaunchExtensionInstance::SupportsCmdLineType( const FString& Type ) const
+{
+	return ICmdLineParametersExtensionFactory::DefaultSupportsType(Type);
+}
+
+
+
+FInsightsLaunchExtensionInstance::FInsightsCommandLineExtension::FInsightsCommandLineExtension( const ProjectLauncher::FCmdLineParametersExtension::FArgs& InArgs )
+	: ProjectLauncher::FCmdLineParametersExtension(InArgs)
+{
+}
+
+bool FInsightsLaunchExtensionInstance::FInsightsCommandLineExtension::GetExtensionParameters( TArray<FString>& OutParameters ) const
 {
 	OutParameters.Add(HostParam);
 	OutParameters.Add(FileParam);
@@ -23,7 +39,7 @@ bool FInsightsLaunchExtensionInstance::GetExtensionParameters( TArray<FString>& 
 	return true;
 }
 
-FText FInsightsLaunchExtensionInstance::GetExtensionParameterDisplayName( const FString& InParameter ) const
+FText FInsightsLaunchExtensionInstance::FInsightsCommandLineExtension::GetExtensionParameterDisplayName( const FString& InParameter ) const
 {
 	if (InParameter == HostParam)
 	{
@@ -38,12 +54,12 @@ FText FInsightsLaunchExtensionInstance::GetExtensionParameterDisplayName( const 
 		return LOCTEXT("TraceNamedEventsParam", "Capture named events");
 	}
 
-	return FLaunchExtensionInstance::GetExtensionParameterDisplayName(InParameter);
+	return ProjectLauncher::FCmdLineParametersExtension::GetExtensionParameterDisplayName(InParameter);
 
 }
 
 
-void FInsightsLaunchExtensionInstance::CacheTraceChannels()
+void FInsightsLaunchExtensionInstance::FInsightsCommandLineExtension::CacheTraceChannels()
 {
 	TraceChannels.Reset();
 
@@ -53,7 +69,7 @@ void FInsightsLaunchExtensionInstance::CacheTraceChannels()
 	TraceChannels.Sort();
 }
 
-void FInsightsLaunchExtensionInstance::ToggleTraceChannel( const FString& InChannel )
+void FInsightsLaunchExtensionInstance::FInsightsCommandLineExtension::ToggleTraceChannel( const FString& InChannel )
 {
 	if (TraceChannels.Contains(InChannel))
 	{
@@ -77,13 +93,13 @@ void FInsightsLaunchExtensionInstance::ToggleTraceChannel( const FString& InChan
 	SetCommandLine(CommandLine);
 }
 
-bool FInsightsLaunchExtensionInstance::IsTraceChannelEnabled( const FString InChannel ) const
+bool FInsightsLaunchExtensionInstance::FInsightsCommandLineExtension::IsTraceChannelEnabled( const FString InChannel ) const
 {
 	return TraceChannels.Contains(InChannel);
 }
 
 
-void FInsightsLaunchExtensionInstance::CustomizeParametersSubmenu( FMenuBuilder& MenuBuilder )
+void FInsightsLaunchExtensionInstance::FInsightsCommandLineExtension::CustomizeParametersSubmenu( FMenuBuilder& MenuBuilder )
 {
 #if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
 	auto ChannelsMenuDelegate = [this]( FMenuBuilder& MenuBuilder )
