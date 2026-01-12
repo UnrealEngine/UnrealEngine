@@ -1495,10 +1495,10 @@ private:
 	TMap<FString, TSet<FString>> ImmutableTags;
 
 	/** Queue of deferred commands */
-	TQueue< TSharedPtr<IAutomationLatentCommand> > LatentCommands;
+	TQueue<TSharedPtr<IAutomationLatentCommand>, EQueueMode::SingleThreaded> LatentCommands;
 
 	/** Queue of deferred commands */
-	TQueue< TSharedPtr<IAutomationNetworkCommand> > NetworkCommands;
+	TQueue<TSharedPtr<IAutomationNetworkCommand>, EQueueMode::SingleThreaded> NetworkCommands;
 
 	/** Whether we are currently executing smoke tests for startup/commandlet to minimize log spam */
 	EAutomationTestFlags RequestedTestFilter;
