@@ -27,6 +27,7 @@ struct FLumenCardData
 
 	bool bVisible;
 	bool bHeightfield;
+	bool bFarField;
 	uint AxisAlignedDirection;
 	uint LightingChannelMask;
 
@@ -82,6 +83,7 @@ FLumenCardData GetLumenCardData(uint CardId)
 	CardData.LightingChannelMask = (Packed4W >> 20) & 0xF;
 	CardData.bVisible = (Packed4W >> 24) & 1;
 	CardData.bHeightfield = (Packed4W >> 25) & 1;
+	CardData.bFarField = (Packed4W >> 26) & 1;
 	 
 	CardData.SizeInPages.x = (asuint(Vector5.x) >> 0) & 0xFFFF;
 	CardData.SizeInPages.y = (asuint(Vector5.x) >> 16) & 0xFFFF;

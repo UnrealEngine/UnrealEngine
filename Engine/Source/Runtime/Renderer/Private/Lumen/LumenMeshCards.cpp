@@ -173,6 +173,7 @@ public:
 		Packed3W |= (LightingChannelMask & 0xF) << 20;
 		Packed3W |= Card.bVisible && Card.IsAllocated() ? (1 << 24) : 0;
 		Packed3W |= Card.bHeightfield && Card.IsAllocated() ? (1 << 25) : 0;
+		Packed3W |= Card.bFarField && Card.IsAllocated() ? (1 << 26) : 0;
 
 		OutData[4] = FVector4f(Card.WorldOBB.Extent.X, Card.WorldOBB.Extent.Y, Card.WorldOBB.Extent.Z, 0.0f);
 		OutData[4].W = *((float*)&Packed3W);
@@ -1194,6 +1195,7 @@ void FLumenCard::Initialize(
 	ResolutionScale = InResolutionScale;
 	AxisAlignedDirectionIndex = CardBuildData.AxisAlignedDirectionIndex;
 	bHeightfield = InMeshCardsInstance.bHeightfield;
+	bFarField = InMeshCardsInstance.bFarField;
 	DilationMode = CardBuildData.DilationMode;
 
 	SetTransform(LocalToWorld, InMeshCardsInstance);

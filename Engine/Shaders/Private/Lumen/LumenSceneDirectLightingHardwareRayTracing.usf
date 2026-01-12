@@ -361,7 +361,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenSceneDirectLightingHardwareRayTracing)
 					}
 					#endif
 
-					if (!bRayOccluded)
+					if (!bRayOccluded && !Card.bFarField)
 					{						
 						Context.InstanceMask = RAY_TRACING_MASK_OPAQUE_SHADOW;
 						Context.bIsShadowRay = true;

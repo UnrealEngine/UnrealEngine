@@ -287,6 +287,7 @@ public:
 
 	bool bVisible = false;
 	bool bHeightfield = false;
+	bool bFarField = false;
 	bool bAxisXFlipped = false;
 
 	ELumenCardDilationMode DilationMode = ELumenCardDilationMode::Disabled;
