@@ -13,12 +13,17 @@ class ITableRow;
 class STableViewBase;
 class SHeaderRow;
 
-namespace UE::Editor::DataStorage
+namespace UE::Editor
 {
-	class ITedsWidget;
-	namespace Widgets
+	class FWidgetDropHandler;
+	
+	namespace DataStorage
 	{
-		class FTableViewerWidgetDropHandler;
+		class ITedsWidget;
+		namespace Widgets
+		{
+			class FTableViewerWidgetDropHandler;
+		}
 	}
 }
 
@@ -101,6 +106,7 @@ namespace UE::Editor::DataStorage
 		SLATE_END_ARGS()
 
 	public:
+		TEDSTABLEVIEWER_API STedsTableViewer();
 		TEDSTABLEVIEWER_API virtual ~STedsTableViewer() override;
 		
 		TEDSTABLEVIEWER_API void Construct(const FArguments& InArgs);
@@ -143,6 +149,9 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 		TEDSTABLEVIEWER_API virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
 		TEDSTABLEVIEWER_API virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+		
+		// Set a handler that this viewer will forward its drop operations to.
+		TEDSTABLEVIEWER_API void SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler);
 
 	protected:
 	
@@ -199,6 +208,6 @@ namespace UE::Editor::DataStorage
 		TAttribute<FText> EmptyRowsMessage;
 
 		// Drag and Drop Handler
-		TPimplPtr<Widgets::FTableViewerWidgetDropHandler> DropHandler;
+		TUniquePtr<FWidgetDropHandler> DropHandler;
 	};
 }

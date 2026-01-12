@@ -2,26 +2,29 @@
 
 #include "Widgets/STedsHierarchyViewer.h"
 
-#include "TableViewerWidgetDropHandler.h"
-#include "TedsTableViewerColumn.h"
-#include "TedsTableViewerUtils.h"
-#include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "DataStorage/Features.h"
+#include "DragAndDrop/Widgets/WidgetDropHandler.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
-#include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
 #include "QueryStack/TopLevelRowsNode.h"
+#include "TedsTableViewerColumn.h"
+#include "TedsTableViewerUtils.h"
+#include "TedsTableViewerWidgetColumns.h"
 #include "Widgets/STedsTableViewerRow.h"
-#include "Widgets/Views/SListView.h"
-#include "Widgets/Text/STextBlock.h"
 #include "Widgets/STedsTreeView.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SListView.h"
 
 #define LOCTEXT_NAMESPACE "SHierarchyViewer"
 
 namespace UE::Editor::DataStorage
 {
+	SHierarchyViewer::SHierarchyViewer()
+	{
+	}
+
 	SHierarchyViewer::~SHierarchyViewer()
 	{
 		RemoveAllTableViewerUIRows();
@@ -106,8 +109,6 @@ namespace UE::Editor::DataStorage
 
 		// Whenever the model changes, refresh the list to update the UI
 		Model->GetOnModelChanged().AddRaw(this, &SHierarchyViewer::OnModelChanged);
-
-		DropHandler = MakePimpl<Widgets::FTableViewerWidgetDropHandler>(SharedThis(this));
 	}
 
 	void SHierarchyViewer::OnModelChanged()
@@ -186,11 +187,21 @@ namespace UE::Editor::DataStorage
 		{
 			DropHandler->OnDragLeave(DragDropEvent);
 		}
+		
+		if (ICoreProvider* DataStorage = Model->GetDataStorageInterface())
+		{
+			DataStorage->RemoveColumn<FTableViewerDropInfoColumn>(GetWidgetRowHandle());
+		}
 	}
 
 	FReply SHierarchyViewer::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
-		return DropHandler ? DropHandler->OnDrop(MyGeometry, DragDropEvent) : FReply::Unhandled();
+		FReply Reply = DropHandler ? DropHandler->OnDrop(MyGeometry, DragDropEvent) : FReply::Unhandled();
+		if (ICoreProvider* DataStorage = Model->GetDataStorageInterface())
+		{
+			DataStorage->RemoveColumn<FTableViewerDropInfoColumn>(GetWidgetRowHandle());
+		}
+		return Reply;
 	}
 
 	void SHierarchyViewer::AddWidgetColumns()
@@ -431,6 +442,11 @@ namespace UE::Editor::DataStorage
 			TreeView->SetItemExpansion(TedsRowHandle, true);
 			TedsRowHandle = GetParentRow(TedsRowHandle);
 		}
+	}
+
+	void SHierarchyViewer::SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler)
+	{
+		DropHandler = MoveTemp(InDropHandler);
 	}
 
 	bool SHierarchyViewer::IsItemVisible(TableViewerItemPtr InItem) const

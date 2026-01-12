@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "TableViewerWidgetDropHandler.h"
+#include "Widgets/TableViewerWidgetDropHandler.h"
 
 #include "DragAndDrop/DropOperationInput.h"
 #include "ITedsTableViewer.h"
@@ -8,9 +8,13 @@
 
 namespace UE::Editor::DataStorage::Widgets
 {
-	FTableViewerWidgetDropHandler::FTableViewerWidgetDropHandler(TWeakPtr<ITableViewer> InTableViewer)
-		: FWidgetDropHandler(nullptr) // The table viewer does not operate on selection sets
+	FTableViewerWidgetDropHandler::FTableViewerWidgetDropHandler(TWeakPtr<ITableViewer> InTableViewer, TWeakObjectPtr<UTypedElementSelectionSet> InSelectionSet)
+		: FWidgetDropHandler(MoveTemp(InSelectionSet))
 		, TableViewer(MoveTemp(InTableViewer))
+	{
+	}
+
+	FTableViewerWidgetDropHandler::~FTableViewerWidgetDropHandler()
 	{
 	}
 
@@ -65,11 +69,6 @@ namespace UE::Editor::DataStorage::Widgets
 	{
 		LastTargetRow = InvalidRowHandle;
 		
-		if (TSharedPtr<ITableViewer> TableViewerPtr = TableViewer.Pin())
-		{
-			Storage.RemoveColumn<FTableViewerDropInfoColumn>(TableViewerPtr->GetWidgetRowHandle());
-		}
-
 		FWidgetDropHandler::Stop(Storage, DropSystem);
 	}
 }

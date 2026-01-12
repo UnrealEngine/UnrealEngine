@@ -17,14 +17,19 @@ class ITableRow;
 class STableViewBase;
 class SHeaderRow;
 
-namespace UE::Editor::DataStorage
+namespace UE::Editor
 {
-	class ITedsWidget;
-	class STedsTreeView;
-
-	namespace Widgets
+	class FWidgetDropHandler;
+	
+	namespace DataStorage
 	{
-		class FTableViewerWidgetDropHandler;
+		class ITedsWidget;
+		class STedsTreeView;
+
+		namespace Widgets
+		{
+			class FTableViewerWidgetDropHandler;
+		}
 	}
 }
 
@@ -109,6 +114,7 @@ namespace UE::Editor::DataStorage
 		SLATE_END_ARGS()
 
 	public:
+		TEDSTABLEVIEWER_API SHierarchyViewer();
 		TEDSTABLEVIEWER_API virtual ~SHierarchyViewer() override;
 		
 		TEDSTABLEVIEWER_API void Construct(
@@ -159,6 +165,9 @@ namespace UE::Editor::DataStorage
 		// Expand this row and all its parents
 		TEDSTABLEVIEWER_API void ExpandWithParents(RowHandle Row);
 
+		// Set a handler that this viewer will forward its drop operations to.
+		TEDSTABLEVIEWER_API void SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler);
+		
 	protected:
 		
 		FString GetTableViewerRowMapping(const TableViewerItemPtr InItem) const;
@@ -239,6 +248,6 @@ namespace UE::Editor::DataStorage
 		mutable TOptional<bool> bExpansionStateChangeRequested;
 
 		// Drag and Drop Handler
-		TPimplPtr<Widgets::FTableViewerWidgetDropHandler> DropHandler;
+		TUniquePtr<FWidgetDropHandler> DropHandler;
 	};
 }

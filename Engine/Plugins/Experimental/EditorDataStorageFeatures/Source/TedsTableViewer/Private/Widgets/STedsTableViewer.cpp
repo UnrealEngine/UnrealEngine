@@ -2,24 +2,27 @@
 
 #include "Widgets/STedsTableViewer.h"
 
-#include "TableViewerWidgetDropHandler.h"
-#include "TedsTableViewerColumn.h"
-#include "TedsTableViewerUtils.h"
-#include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "DataStorage/Features.h"
-#include "Elements/Columns/TypedElementSlateWidgetColumns.h"
+#include "DragAndDrop/Widgets/WidgetDropHandler.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
+#include "TedsTableViewerColumn.h"
+#include "TedsTableViewerUtils.h"
+#include "TedsTableViewerWidgetColumns.h"
 #include "Widgets/STedsTableViewerRow.h"
-#include "Widgets/Views/SListView.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SListView.h"
 
 #define LOCTEXT_NAMESPACE "STedsTableViewer"
 
 namespace UE::Editor::DataStorage
 {
+	STedsTableViewer::STedsTableViewer()
+	{
+	}
+
 	STedsTableViewer::~STedsTableViewer()
 	{
 		RemoveAllTableViewerUIRows();
@@ -105,8 +108,6 @@ namespace UE::Editor::DataStorage
 			ListView->RequestListRefresh();
 			CreateInternalWidget();
 		});
-
-		DropHandler = MakePimpl<Widgets::FTableViewerWidgetDropHandler>(SharedThis(this));
 	}
 
 	void STedsTableViewer::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
@@ -128,11 +129,26 @@ namespace UE::Editor::DataStorage
 		{
 			DropHandler->OnDragLeave(DragDropEvent);
 		}
+		
+		if (ICoreProvider* DataStorage = Model->GetDataStorageInterface())
+		{
+			DataStorage->RemoveColumn<FTableViewerDropInfoColumn>(GetWidgetRowHandle());
+		}
 	}
 
 	FReply STedsTableViewer::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
-		return DropHandler ? DropHandler->OnDrop(MyGeometry, DragDropEvent) : FReply::Unhandled();
+		FReply Reply = DropHandler ? DropHandler->OnDrop(MyGeometry, DragDropEvent) : FReply::Unhandled();
+		if (ICoreProvider* DataStorage = Model->GetDataStorageInterface())
+		{
+			DataStorage->RemoveColumn<FTableViewerDropInfoColumn>(GetWidgetRowHandle());
+		}
+		return Reply;
+	}
+
+	void STedsTableViewer::SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler)
+	{
+		DropHandler = MoveTemp(InDropHandler);
 	}
 
 	void STedsTableViewer::AddWidgetColumns()

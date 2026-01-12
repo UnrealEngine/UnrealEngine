@@ -122,7 +122,10 @@ namespace UE::Editor::DataStorage
 
 		// Expand this row, and all its parents
 		TEDSTABLEVIEWER_API void ExpandWithParents(RowHandle Row);
-
+		
+		// Set a handler that this viewer will forward its drop operations to.
+		TEDSTABLEVIEWER_API void SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler);
+		
 	private:
 		// Row Node passed to the SearchBox that receives the searched result
 		TSharedPtr<QueryStack::IRowNode> SearchNode;

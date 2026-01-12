@@ -9,14 +9,15 @@ namespace UE::Editor::DataStorage
 	class ITableViewer;
 }
 
+#define UE_API TEDSTABLEVIEWER_API
+
 namespace UE::Editor::DataStorage::Widgets
 {
 	class FTableViewerWidgetDropHandler : public FWidgetDropHandler
 	{
 	public:
-
-		FTableViewerWidgetDropHandler(TWeakPtr<ITableViewer> InTableViewer);
-		virtual ~FTableViewerWidgetDropHandler() override = default;
+		UE_API FTableViewerWidgetDropHandler(TWeakPtr<ITableViewer> InTableViewer, TWeakObjectPtr<UTypedElementSelectionSet> InSelectionSet);
+		UE_API virtual ~FTableViewerWidgetDropHandler() override;
 
 	protected:
 		virtual EUpdateParameters UpdateParameters(ICoreProvider& Storage, const FGeometry& Geometry, const FDragDropEvent& InputEvent) override;
@@ -29,3 +30,5 @@ namespace UE::Editor::DataStorage::Widgets
 		RowHandle LastTargetRow = InvalidRowHandle;
 	};
 }
+
+#undef UE_API

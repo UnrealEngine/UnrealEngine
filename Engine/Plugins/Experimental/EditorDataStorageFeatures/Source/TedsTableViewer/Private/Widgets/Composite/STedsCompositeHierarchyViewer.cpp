@@ -2,9 +2,9 @@
 
 #include "Widgets/Composite/STedsCompositeHierarchyViewer.h"
 
+#include "DragAndDrop/Widgets/WidgetDropHandler.h"
 #include "TedsQueryStackInterfaces.h"
 #include "Widgets/STedsFilterBar.h"
-#include "TedsTableViewerModel.h"
 #include "Widgets/STedsSearchBox.h"
 
 namespace UE::Editor::DataStorage
@@ -252,4 +252,8 @@ namespace UE::Editor::DataStorage
 		HierarchyViewer->ExpandWithParents(Row);
 	}
 
+	void STedsCompositeHierarchyViewer::SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler)
+	{
+		HierarchyViewer->SetDropHandler(MoveTemp(InDropHandler));
+	}
 } // namespace UE::Editor::DataStorage
