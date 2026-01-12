@@ -111,6 +111,9 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 	{
 		using namespace UE::MovieScene;
 
+		const USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
+		check(SequencerSettings);
+
 		TRange<FFrameNumber> SectionRange = SectionModel->GetRange();
 
 		const ESlateDrawEffect DrawEffects = bParentEnabled
@@ -135,7 +138,7 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 			FSlateLayoutTransform(FVector2D(-InfiniteLowerOffset, 0.f))
 			);
 
-		if (Sequencer.GetSequencerSettings()->ShouldShowPrePostRoll())
+		if (SequencerSettings->ShouldShowPrePostRoll())
 		{
 			TOptional<FSlateClippingState> PreviousClipState = DrawElements.GetClippingState();
 			if (PreviousClipState.IsSet())
@@ -211,7 +214,7 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 		const bool bHasChildren = Outliner && Outliner.AsModel()->GetChildren(EViewModelListType::Outliner);
 		const bool bIsExpanded  = Outliner && Outliner->IsExpanded();
 
-		FLinearColor BlendedTint = BlendColor(Tint).CopyWithNewOpacity(1.f);
+		const FLinearColor BlendedTint = BlendColor(Tint).CopyWithNewOpacity(SequencerSettings->GetSectionColorAlpha());
 
 		if (!bHasChildren || !bIsExpanded)
 		{

@@ -432,6 +432,11 @@ public:
 	/** Set the section color tints */
 	UE_API void SetSectionColorTints(const TArray<FColor>& InSectionColorTints);
 
+	/** @return The alpha opacity to use for section background colors */
+	UE_API float GetSectionColorAlpha() const;
+	/** Set the alpha opacity to use for section background colors */
+	UE_API void SetSectionColorAlpha(const float InAlpha);
+
 	/** @return Whether to playback in clean mode (game view, hide viewport UI) */
 	UE_API bool GetCleanPlaybackMode() const;
 	/** Toggle whether to playback in clean mode */
@@ -808,6 +813,10 @@ protected:
 	/** Section color tints */
 	UPROPERTY(config, EditAnywhere, Category = General)
 	TArray<FColor> SectionColorTints;
+
+	/** Alpha transparency to use for section background colors */
+	UPROPERTY(config, EditAnywhere, Category = General, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.1", UIMax = "1.0"))
+	float SectionColorAlpha;
 
 	/** When enabled, sequencer will playback in clean mode (game view, hide viewport UI) */
 	UPROPERTY(config, EditAnywhere, Category = General)

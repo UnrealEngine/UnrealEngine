@@ -61,6 +61,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	PlaybackRangeStartColor = FLinearColor(0.1f, 0.5f, 0.1f, 1.0f);
 	PlaybackRangeEndColor = FLinearColor(0.5f, 0.01f, 0.01f, 1.0f);
 	MarkedFrameColor = FLinearColor(0.f, 1.f, 1.f, 0.4f);
+	SectionColorAlpha = 1.0f;
 	bCleanPlaybackMode = true;
 	bActivateRealtimeViewports = true;
 	bEvaluateSubSequencesInIsolation = false;
@@ -928,6 +929,20 @@ void USequencerSettings::SetSectionColorTints(const TArray<FColor>& InSectionCol
 	if (SectionColorTints != InSectionColorTints)
 	{
 		SectionColorTints = InSectionColorTints;
+		SaveConfig();
+	}
+}
+
+float USequencerSettings::GetSectionColorAlpha() const
+{
+	return SectionColorAlpha;
+}
+
+void USequencerSettings::SetSectionColorAlpha(const float InAlpha)
+{
+	if (SectionColorAlpha != InAlpha)
+	{
+		SectionColorAlpha = InAlpha;
 		SaveConfig();
 	}
 }
