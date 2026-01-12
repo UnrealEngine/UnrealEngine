@@ -589,8 +589,20 @@ void ANavigationData::ConditionalConstructGenerator()
 void ANavigationData::RebuildAll()
 {
 	const double LoadTime = FPlatformTime::Seconds();
+
 	LoadBeforeGeneratorRebuild();
 	FAssetCompilingManager::Get().FinishAllCompilation();
+	
+	if (UWorld* World = GetWorld())
+	{
+		UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+		if (NavSys)
+		{
+			// This used to be in UNavigationSystemV1::RebuildAll but since we just loaded new assets it needs to be done here.
+			NavSys->FlushPendingOperations();
+		}
+	}
+	
 	UE_LOG(LogNavigationDataBuild, Display, TEXT("   %s load time: %.2fs"), ANSI_TO_TCHAR(__FUNCTION__), (FPlatformTime::Seconds() - LoadTime));
 
 	PostLoadPreRebuild();

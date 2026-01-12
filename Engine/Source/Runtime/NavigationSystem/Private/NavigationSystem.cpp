@@ -1260,8 +1260,7 @@ bool UNavigationSystemV1::ConditionalPopulateNavOctree()
 	}
 
 	// Add all found elements to octree, this will not add new dirty areas to navigation
-	FNavigationDataHandler NavHandler(DefaultOctreeController, DefaultDirtyAreasController);
-	NavHandler.ProcessPendingOctreeUpdates();
+	ProcessPendingOctreeUpdates();
 
 	return bSupportRebuilding;
 }
@@ -3510,6 +3509,11 @@ int32 UNavigationSystemV1::GetNumDirtyAreas() const
 	return DefaultDirtyAreasController.GetNumDirtyAreas();
 }
 
+void UNavigationSystemV1::ResetDefaultDirtyAreasController()
+{
+	DefaultDirtyAreasController.Reset();
+}
+
 bool UNavigationSystemV1::HasDirtyAreasQueued() const
 {
 	return DefaultDirtyAreasController.IsDirty();
@@ -3538,6 +3542,22 @@ void UNavigationSystemV1::UnregisterNavigationElementWithOctree(const TSharedRef
 void UNavigationSystemV1::RemoveFromNavOctree(const FOctreeElementId2& ElementId, const int32 UpdateFlags)
 {
 	FNavigationDataHandler(DefaultOctreeController, DefaultDirtyAreasController).RemoveFromNavOctree(ElementId, UpdateFlags);
+}
+
+void UNavigationSystemV1::ProcessPendingOctreeUpdates()
+{
+	FNavigationDataHandler NavHandler(DefaultOctreeController, DefaultDirtyAreasController);
+	NavHandler.ProcessPendingOctreeUpdates();
+}
+
+void UNavigationSystemV1::FlushPendingOperations()
+{
+	// Make sure all changes are reflected in the octree
+	ProcessPendingOctreeUpdates();
+	
+	PendingNavBoundsUpdates.Reset();
+
+	ResetDefaultDirtyAreasController();
 }
 
 void UNavigationSystemV1::DemandLazyDataGathering(FNavigationRelevantData& ElementData)
@@ -4744,14 +4764,6 @@ void UNavigationSystemV1::RebuildAll(bool bIsLoadTime)
 	const bool bIsInGame = GetWorld()->IsGameWorld();
 	
 	GatherNavigationBounds();
-
-	// make sure that octree is up to date
-	FNavigationDataHandler NavHandler(DefaultOctreeController, DefaultDirtyAreasController);
-	NavHandler.ProcessPendingOctreeUpdates();
-	
-	PendingNavBoundsUpdates.Reset();
-
-	DefaultDirtyAreasController.Reset();
 
 	for (int32 NavDataIndex = 0; NavDataIndex < NavDataSet.Num(); ++NavDataIndex)
 	{

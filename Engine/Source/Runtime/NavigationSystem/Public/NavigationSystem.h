@@ -995,10 +995,17 @@ public:
 		return DefaultOctreeController.HasPendingUpdateForElement(Element);
 	}
 
-protected:
-	NAVIGATIONSYSTEM_API void RemoveFromNavOctree(const FOctreeElementId2& ElementId, int32 UpdateFlags);
-public:
+	NAVIGATIONSYSTEM_API void FlushPendingOperations();
 
+protected:
+	NAVIGATIONSYSTEM_API void ResetDefaultDirtyAreasController();
+
+	/** Update any pending FNavigationDirtyElement in the navigation system default navigation octree. */
+	NAVIGATIONSYSTEM_API void ProcessPendingOctreeUpdates();
+
+	NAVIGATIONSYSTEM_API void RemoveFromNavOctree(const FOctreeElementId2& ElementId, int32 UpdateFlags);
+
+public:
 	NAVIGATIONSYSTEM_API const FNavigationRelevantData* GetDataForElement(FNavigationElementHandle Element) const;
 
 	NAVIGATIONSYSTEM_API FNavigationRelevantData* GetMutableDataForElement(FNavigationElementHandle Element);
