@@ -571,6 +571,7 @@ static void CompileOfflineInternal(const FShaderCompilerInput& Input, FShaderCom
 void BuildShaderOutputInternal(
 	FShaderCompilerOutput& ShaderOutput,
 	const FShaderCompilerInput& ShaderInput,
+	const FShaderParameterParser& ShaderParameterParser,
 	const ANSICHAR* InShaderSource,
 	int32 SourceLen,
 	GLSLVersion Version)
@@ -704,6 +705,8 @@ void BuildShaderOutputInternal(
 			continue;
 
 		HandleReflectedGlobalConstantBufferMember(
+			ShaderInput,
+			ShaderParameterParser,
 			PackedGlobal.Name,
 			PackedGlobal.PackedType,
 			PackedGlobal.Offset* BytesPerComponent,
@@ -930,7 +933,7 @@ static void ConvertOpenGLVersionFromGLSLVersionInternal(GLSLVersion InVersion, i
  * @param Version - The GLSL language version to target.
  * @param Frequency - The shader stage
  */
-static void PrecompileShaderInternal(FShaderCompilerOutput& ShaderOutput, const FShaderCompilerInput& ShaderInput, const ANSICHAR* ShaderSource, GLSLVersion Version, EHlslShaderFrequency Frequency)
+static void PrecompileShaderInternal(FShaderCompilerOutput& ShaderOutput, const FShaderCompilerInput& ShaderInput, const FShaderParameterParser& ShaderParameterParser, const ANSICHAR* ShaderSource, GLSLVersion Version, EHlslShaderFrequency Frequency)
 {
 	check(ShaderInput.Target.Frequency < SF_NumFrequencies);
 
@@ -971,6 +974,7 @@ static void PrecompileShaderInternal(FShaderCompilerOutput& ShaderOutput, const 
 			BuildShaderOutputInternal(
 				ShaderOutput,
 				ShaderInput,
+				ShaderParameterParser,
 				ShaderSource,
 				(int32)SourceLen,
 				Version
@@ -3109,11 +3113,11 @@ void CompileOpenGLShader(const FShaderCompilerInput& Input, const FShaderPreproc
 		}
 
 #if VALIDATE_GLSL_WITH_DRIVER
-		PrecompileShaderInternal(Output, Input, GlslShaderSource, Version, HlslFrequency);
+		PrecompileShaderInternal(Output, Input, ShaderParameterParser, GlslShaderSource, Version, HlslFrequency);
 #else // VALIDATE_GLSL_WITH_DRIVER
 		int32 SourceLen = FCStringAnsi::Strlen(GlslShaderSource); //-V595
 		Output.Target = Input.Target;
-		BuildShaderOutputInternal(Output, Input, GlslShaderSource, SourceLen, Version);
+		BuildShaderOutputInternal(Output, Input, ShaderParameterParser, GlslShaderSource, SourceLen, Version);
 #endif // VALIDATE_GLSL_WITH_DRIVER
 
 		if (bDumpDebugInfo && GlslShaderSource != nullptr)

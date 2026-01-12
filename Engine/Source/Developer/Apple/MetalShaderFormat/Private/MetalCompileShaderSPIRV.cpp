@@ -18,6 +18,7 @@
 extern void BuildMetalShaderOutput(
 	FShaderCompilerOutput& ShaderOutput,
 	const FShaderCompilerInput& ShaderInput,
+	const FShaderParameterParser& ShaderParameterParser,
 	const ANSICHAR* InShaderSource,
 	uint32 SourceLen,
 	uint32 SourceCRCLen,
@@ -174,6 +175,7 @@ static void Patch16bitInHlslSource(const FShaderCompilerInput& Input, FAnsiStrin
 
 void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 	const FShaderCompilerInput& Input,
+	const FShaderParameterParser& ShaderParameterParser,
 	FShaderCompilerOutput& Output,
 	const FString& InPreprocessedShader,
 	uint32 VersionEnum,
@@ -1362,7 +1364,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 	if (Result != 0)
 	{
 		Output.Target = Input.Target;
-		BuildMetalShaderOutput(Output, Input, MetalSource.c_str(), MetalSource.length(), CRCLen, CRC, VersionEnum, *Standard, *MinOSVersion, Output.Errors, OutputData.TypedBuffers, OutputData.InvariantBuffers, OutputData.TypedUAVs, OutputData.ConstantBuffers, bAllowFastIntrinsics
+		BuildMetalShaderOutput(Output, Input, ShaderParameterParser, MetalSource.c_str(), MetalSource.length(), CRCLen, CRC, VersionEnum, *Standard, *MinOSVersion, Output.Errors, OutputData.TypedBuffers, OutputData.InvariantBuffers, OutputData.TypedUAVs, OutputData.ConstantBuffers, bAllowFastIntrinsics
 #if UE_METAL_USE_METAL_SHADER_CONVERTER
 		  , 0, 0, 0, false, nullptr, FMetalShaderBytecode()
 #endif

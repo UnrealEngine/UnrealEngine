@@ -174,7 +174,7 @@ static uint32 GetSizeForType(FStringView TypeName, FStringView ArraySize)
 
 
 // :todo-jn: TEMPORARY EXPERIMENT - will eventually move into preprocessing step
-static uint32 ConvertGlobalsToShaderRecord(const FShaderParameterParser& ShaderParameterParser, const TMap<FStringView, FStringView>& ReplacedGlobals, FString& PreprocessedShaderSource, FShaderCompilerOutput& Output)
+static uint32 ConvertGlobalsToShaderRecord(const FShaderCompilerInput& Input, const FShaderParameterParser& ShaderParameterParser, const TMap<FStringView, FStringView>& ReplacedGlobals, FString& PreprocessedShaderSource, FShaderCompilerOutput& Output)
 {
 	uint32 ShaderRecordGlobalsSize = 0;
 	uint32 ShaderRecordParamCount = 0;
@@ -189,6 +189,8 @@ static uint32 ConvertGlobalsToShaderRecord(const FShaderParameterParser& ShaderP
 		const uint32 ParamSize = GetSizeForType(Info.ParsedType, Info.ParsedArraySize);
 
 		HandleReflectedGlobalConstantBufferMember(
+			Input,
+			ShaderParameterParser,
 			ParamName,
 			0 /*ConstantBufferIndex*/,
 			ShaderRecordGlobalsSize /*ReflectionOffset*/,
@@ -314,7 +316,7 @@ void CompileVulkanShader(const FShaderCompilerInput& Input, const FShaderPreproc
 
 	if (InternalState.bUseBindlessUniformBuffer)
 	{
-		InternalState.ShaderRecordGlobalsSize = ConvertGlobalsToShaderRecord(ShaderParameterParser, ReplacedGlobals, PreprocessedSource, Output);
+		InternalState.ShaderRecordGlobalsSize = ConvertGlobalsToShaderRecord(Input, ShaderParameterParser, ReplacedGlobals, PreprocessedSource, Output);
 		InternalState.AllBindlessUBs = SpirvShaderCompiler::ConvertUBToBindless(PreprocessedSource, SpirvShaderCompiler::EBindlessUniformBufferType::ShaderRecord);
 	}
 

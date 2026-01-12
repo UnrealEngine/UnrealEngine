@@ -579,6 +579,28 @@ bool UE::ShaderCompilerCommon::RemoveDeadCode(FShaderSource& InOutPreprocessedSh
 }
 
 void HandleReflectedGlobalConstantBufferMember(
+	const FShaderCompilerInput& Input,
+	const FShaderParameterParser& ShaderParameterParser,
+	FStringView InMemberName,
+	uint32 ConstantBufferIndex,
+	int32 ReflectionOffset,
+	int32 ReflectionSize,
+	FShaderCompilerOutput& Output
+)
+{
+	FStringView MemberName = InMemberName;
+	const EShaderParameterType ParameterType = FShaderParameterParser::ParseAndRemoveBindlessParameterPrefix(MemberName);
+
+	Output.ParameterMap.AddParameterAllocation(
+		MemberName,
+		ConstantBufferIndex,
+		ReflectionOffset,
+		ReflectionSize,
+		ParameterType
+	);
+}
+
+void HandleReflectedGlobalConstantBufferMember(
 	FStringView InMemberName,
 	uint32 ConstantBufferIndex,
 	int32 ReflectionOffset,
@@ -656,6 +678,7 @@ void HandleReflectedRootConstantBufferMember(
 	FStringView MemberName = InMemberName;
 	const EShaderParameterType ParameterType = FShaderParameterParser::ParseAndRemoveBindlessParameterPrefix(MemberName);
 
+	// Root constant buffer members only need reflection when they are specific to resources
 	if (ParameterType != EShaderParameterType::LooseData)
 	{
 		Output.ParameterMap.AddParameterAllocation(

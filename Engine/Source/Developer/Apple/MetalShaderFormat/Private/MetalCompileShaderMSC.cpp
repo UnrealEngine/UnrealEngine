@@ -29,6 +29,7 @@ THIRD_PARTY_INCLUDES_END
 extern void BuildMetalShaderOutput(
 	FShaderCompilerOutput& ShaderOutput,
 	const FShaderCompilerInput& ShaderInput,
+	const FShaderParameterParser& ShaderParameterParser,
 	const ANSICHAR* InShaderSource,
 	uint32 SourceLen,
 	uint32 SourceCRCLen,
@@ -159,7 +160,7 @@ static IRDescriptorRange1 CreateDescriptorRange(const uint32 NumDescriptors)
 	return DescRange;
 }
 
-static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const uint32 BoundResources, const FShaderCompilerInput& Input, FShaderCompilerOutput& Output, CrossCompiler::FHlslccHeaderWriter& CCHeaderWriter, FMetalShaderOutputMetaData& OutputData, uint32& NumCBVs)
+static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const uint32 BoundResources, const FShaderCompilerInput& Input, const FShaderParameterParser& ShaderParameterParser, FShaderCompilerOutput& Output, CrossCompiler::FHlslccHeaderWriter& CCHeaderWriter, FMetalShaderOutputMetaData& OutputData, uint32& NumCBVs)
 {
 	NumCBVs = 0;
 
@@ -257,6 +258,8 @@ static void ProcessReflection(ID3D12ShaderReflection* ShaderReflection, const ui
 						InsertRange(CBRanges, BindIndex, SourceOffset, DestSize, DestCBIndex, DestCBPrecision, DestOffset);
 						
 						HandleReflectedGlobalConstantBufferMember(
+							Input,
+							ShaderParameterParser,
 							VariableName,
 							BindIndex,
 							VariableDesc.StartOffset,
@@ -405,7 +408,7 @@ static IMalloc* GetDxcMalloc()
 }
 #endif // PLATFORM_WINDOWS
 
-static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflection, const FShaderCompilerInput& Input, FShaderCompilerOutput& Output, CrossCompiler::FHlslccHeaderWriter& CCHeaderWriter, FMetalShaderOutputMetaData& OutputData, uint32& NumCBVs, uint32& NumInstructions)
+static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflection, const FShaderCompilerInput& Input, const FShaderParameterParser& ShaderParameterParser, FShaderCompilerOutput& Output, CrossCompiler::FHlslccHeaderWriter& CCHeaderWriter, FMetalShaderOutputMetaData& OutputData, uint32& NumCBVs, uint32& NumInstructions)
 {
 	// Reflect DXIL
 	TRefCountPtr<IDxcUtils> Utils;
@@ -448,7 +451,7 @@ static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflec
 		constexpr uint32 DxbcToDxilInstructionRatio[2] = { 119, 307 };
 		NumInstructions = NumInstructions * DxbcToDxilInstructionRatio[0] / DxbcToDxilInstructionRatio[1];
 
-		ProcessReflection(ShaderReflection.GetReference(), ShaderDesc.BoundResources, Input, Output, CCHeaderWriter, OutputData, NumCBVs);
+		ProcessReflection(ShaderReflection.GetReference(), ShaderDesc.BoundResources, Input, ShaderParameterParser, Output, CCHeaderWriter, OutputData, NumCBVs);
 
 		// Vertex Input
 		for (uint32 InputIndex = 0; InputIndex < ShaderDesc.InputParameters; InputIndex++)
@@ -537,6 +540,7 @@ struct FMetalShaderParameterParserPlatformConfiguration : public FShaderParamete
 
 void FMetalCompileShaderMSC::DoCompileMetalShader(
 	const FShaderCompilerInput& Input,
+	const FShaderParameterParser& InShaderParameterParser, // todo: why isn't this one used?
 	FShaderCompilerOutput& Output,
 	const FString& InPreprocessedShader,
 	uint32 VersionEnum,
@@ -588,6 +592,14 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 	FMetalShaderBytecode MetalBytecode;
 
 #if PLATFORM_MAC || PLATFORM_WINDOWS
+	FMetalShaderParameterParserPlatformConfiguration PlatformConfiguration;
+	FShaderParameterParser ShaderParameterParser(PlatformConfiguration);
+	if (!ShaderParameterParser.ParseAndModify(Input, Output.Errors, PreprocessedShader))
+	{
+		// The FShaderParameterParser will add any relevant errors.
+		return;
+	}
+
 	{
 		std::string EntryPointNameAnsi(TCHAR_TO_UTF8(*Input.EntryPointName));
 
@@ -599,14 +611,6 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		Options.TargetEnvironment = CrossCompiler::FShaderConductorOptions::ETargetEnvironment::Vulkan_1_2;
 
 		Options.bEnable16bitTypes = true;
-
-		FMetalShaderParameterParserPlatformConfiguration PlatformConfiguration;
-		FShaderParameterParser ShaderParameterParser(PlatformConfiguration);
-		if (!ShaderParameterParser.ParseAndModify(Input, Output.Errors, PreprocessedShader))
-		{
-			// The FShaderParameterParser will add any relevant errors.
-			return;
-		}
 		
 		TArray<FString> ExtraArgs;
 		
@@ -702,7 +706,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		FCStringAnsi::Snprintf(MainCRC, 25, "Main_%0.8x_%0.8x", CRCLen, CRC);
 		
 		// Build shader metadata and root signature parameters
-		bool bSuccessfulReflection = ReflectDXILAndBuildDescriptorRanges(DxilData, Input, Output, CCHeaderWriter, OutputData, NumCBVs, Output.NumInstructions);
+		bool bSuccessfulReflection = ReflectDXILAndBuildDescriptorRanges(DxilData, Input, ShaderParameterParser, Output, CCHeaderWriter, OutputData, NumCBVs, Output.NumInstructions);
 		check(bSuccessfulReflection);
 		
 		// Build root parameters
@@ -926,7 +930,7 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 	}
 
 	Output.Target = Input.Target;
-	BuildMetalShaderOutput(Output, Input, MetalSource.c_str(), MetalSource.length(), CRCLen, CRC, VersionEnum, *Standard, *MinOSVersion, Output.Errors, OutputData.TypedBuffers, OutputData.InvariantBuffers, OutputData.TypedUAVs, OutputData.ConstantBuffers, bAllowFastIntrinsics
+	BuildMetalShaderOutput(Output, Input, ShaderParameterParser, MetalSource.c_str(), MetalSource.length(), CRCLen, CRC, VersionEnum, *Standard, *MinOSVersion, Output.Errors, OutputData.TypedBuffers, OutputData.InvariantBuffers, OutputData.TypedUAVs, OutputData.ConstantBuffers, bAllowFastIntrinsics
 		, NumCBVs, OutputSizeVS, MaxInputPrimitivesPerMeshThreadgroupGS, bUsesDiscard, ReflectionJSON, MetalBytecode
 	);
 }

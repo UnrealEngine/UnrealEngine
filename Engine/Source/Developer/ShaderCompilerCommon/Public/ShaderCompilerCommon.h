@@ -209,6 +209,17 @@ SHADERCOMPILERCOMMON_API EUniformBufferMemberReflectionReason ShouldReflectUnifo
 );
 
 extern SHADERCOMPILERCOMMON_API void HandleReflectedGlobalConstantBufferMember(
+	const FShaderCompilerInput& Input,
+	const FShaderParameterParser& ShaderParameterParser,
+	FStringView MemberName,
+	uint32 ConstantBufferIndex,
+	int32 ReflectionOffset,
+	int32 ReflectionSize,
+	FShaderCompilerOutput& CompilerOutput
+);
+
+UE_DEPRECATED(5.8, "HandleReflectedGlobalConstantBufferMember now needs Input and ShaderParameterParser parameters for future features")
+extern SHADERCOMPILERCOMMON_API void HandleReflectedGlobalConstantBufferMember(
 	FStringView MemberName,
 	uint32 ConstantBufferIndex,
 	int32 ReflectionOffset,

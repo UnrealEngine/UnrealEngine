@@ -238,6 +238,7 @@ static const int32 Str##PrefixLen = FCStringAnsi::Strlen(Str##Prefix)
 void BuildMetalShaderOutput(
 	FShaderCompilerOutput& ShaderOutput,
 	const FShaderCompilerInput& ShaderInput,
+	const FShaderParameterParser& ShaderParameterParser,
 	const ANSICHAR* InShaderSource,
 	uint32 SourceLen,
 	uint32 SourceCRCLen,
@@ -405,6 +406,8 @@ void BuildMetalShaderOutput(
 	for (const CrossCompiler::FHlslccHeader::FPackedGlobal& PackedGlobal : CCHeader.PackedGlobals)
 	{
 		HandleReflectedGlobalConstantBufferMember(
+			ShaderInput,
+			ShaderParameterParser,
 			PackedGlobal.Name,
 			PackedGlobal.PackedType,
 			PackedGlobal.Offset * BytesPerComponent,
@@ -435,6 +438,8 @@ void BuildMetalShaderOutput(
 			if (!bUseMetalShaderConverter)
 			{
 				HandleReflectedGlobalConstantBufferMember(
+					ShaderInput,
+					ShaderParameterParser,
 					Member.Name,
 					ConstantBufferIndex,
 					Member.Offset * BytesPerComponent,
@@ -1099,12 +1104,12 @@ void CompileMetalShader(const FShaderCompilerInput& Input, const FShaderPreproce
 #if UE_METAL_USE_METAL_SHADER_CONVERTER
 	if (Input.IsBindlessEnabled())
 	{
-		FMetalCompileShaderMSC::DoCompileMetalShader(Input, Output, PreprocessedSource, VersionEnum, Semantics, MaxUnrollLoops, (EShaderFrequency)Input.Target.Frequency, bDumpDebugInfo, Standard, MinOSVersion);
+		FMetalCompileShaderMSC::DoCompileMetalShader(Input, ShaderParameterParser, Output, PreprocessedSource, VersionEnum, Semantics, MaxUnrollLoops, (EShaderFrequency)Input.Target.Frequency, bDumpDebugInfo, Standard, MinOSVersion);
 	}
 	else
 #endif
 	{
-		FMetalCompileShaderSPIRV::DoCompileMetalShader(Input, Output, PreprocessedSource, VersionEnum, Semantics, MaxUnrollLoops, (EShaderFrequency)Input.Target.Frequency, bDumpDebugInfo, Standard, MinOSVersion);
+		FMetalCompileShaderSPIRV::DoCompileMetalShader(Input, ShaderParameterParser, Output, PreprocessedSource, VersionEnum, Semantics, MaxUnrollLoops, (EShaderFrequency)Input.Target.Frequency, bDumpDebugInfo, Standard, MinOSVersion);
 	}
 	ShaderParameterParser.ValidateShaderParameterTypes(Input, bIsMobile, Output);
 }

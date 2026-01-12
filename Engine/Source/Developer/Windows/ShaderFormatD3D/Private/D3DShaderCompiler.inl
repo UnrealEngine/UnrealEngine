@@ -155,6 +155,8 @@ template <typename ID3D1xShaderReflection, typename D3D1x_SHADER_DESC, typename 
 							const FString VariableName(VariableDesc.Name);
 
 							HandleReflectedGlobalConstantBufferMember(
+								Input,
+								ShaderParameterParser,
 								VariableName,
 								CBIndex,
 								VariableDesc.StartOffset,

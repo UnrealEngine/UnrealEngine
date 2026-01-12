@@ -11,14 +11,16 @@ class FMetalCompileShaderSPIRV
 {
 public:
 	static void DoCompileMetalShader(
-									 const FShaderCompilerInput& Input,
-									 FShaderCompilerOutput& Output,
-									 const FString& InPreprocessedShader,
-									 uint32 VersionEnum,
-									 EMetalGPUSemantics Semantics,
-									 uint32 MaxUnrollLoops,
-									 EShaderFrequency Frequency,
-									 bool bDumpDebugInfo,
-									 const FString& Standard,
-									 const FString& MinOSVersion);
+		const FShaderCompilerInput& Input,
+		const FShaderParameterParser& ShaderParameterParser,
+		FShaderCompilerOutput& Output,
+		const FString& InPreprocessedShader,
+		uint32 VersionEnum,
+		EMetalGPUSemantics Semantics,
+		uint32 MaxUnrollLoops,
+		EShaderFrequency Frequency,
+		bool bDumpDebugInfo,
+		const FString& Standard,
+		const FString& MinOSVersion
+	);
 };

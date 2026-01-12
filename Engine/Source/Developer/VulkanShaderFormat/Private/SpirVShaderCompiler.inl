@@ -824,6 +824,8 @@ static bool BuildShaderOutputFromSpirv(
 								{
 									check(BindingTypeCount == 0); // Global constants should always be the first UB
 									HandleReflectedGlobalConstantBufferMember(
+										InternalState.Input,
+										*InternalState.ParameterParser,
 										MemberName,
 										BindingTypeCount,
 										Member.absolute_offset,
