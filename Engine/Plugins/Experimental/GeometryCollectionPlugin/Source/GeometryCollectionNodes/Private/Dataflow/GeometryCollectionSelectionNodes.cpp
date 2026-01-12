@@ -1488,7 +1488,8 @@ void FCollectionSelectionByAttrDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 		Out->IsA(&FaceSelection) ||
 		Out->IsA(&TransformSelection) ||
 		Out->IsA(&GeometrySelection) ||
-		Out->IsA(&MaterialSelection))
+		Out->IsA(&MaterialSelection) ||
+		Out->IsA(&CurveSelection))
 	{
 		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
 		FCollectionAttributeKey InAttributeKey = GetValue(Context, &AttributeKey);
