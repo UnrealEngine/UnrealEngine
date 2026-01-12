@@ -558,22 +558,45 @@ void AddStaticMeshTextureCoordinateElements(
 	FVertexDeclarationElementList& Elements,
 	FVertexFactory::FVertexStreamList& InOutStreams)
 {
-	for (int32 CoordinateIndex = 0; CoordinateIndex < TextureCoordinates.Num(); ++CoordinateIndex)
+	if (TextureCoordinates.IsEmpty())
 	{
-		Elements.Add(FVertexFactory::AccessStreamComponent(
-			TextureCoordinates[CoordinateIndex],
-			BaseTexCoordAttribute + CoordinateIndex,
-			InOutStreams
-		));
+		return;
 	}
-
-	for (int32 CoordinateIndex = TextureCoordinates.Num(); CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; ++CoordinateIndex)
+	
+	// Validate all texture coordinates share the same stream data
+	for (int32 TextureCoordIndex = 1; TextureCoordIndex < TextureCoordinates.Num(); ++TextureCoordIndex)
 	{
-		Elements.Add(FVertexFactory::AccessStreamComponent(
-			TextureCoordinates[TextureCoordinates.Num() - 1],
+		check(TextureCoordinates[0].VertexBuffer == TextureCoordinates[TextureCoordIndex].VertexBuffer);
+		check(TextureCoordinates[0].Stride == TextureCoordinates[TextureCoordIndex].Stride);
+		check(TextureCoordinates[0].StreamOffset == TextureCoordinates[TextureCoordIndex].StreamOffset);
+		check(TextureCoordinates[0].VertexStreamUsage == TextureCoordinates[TextureCoordIndex].VertexStreamUsage);
+	}
+	
+	EVertexElementType FirstElementType = TextureCoordinates[0].Type;
+	
+	EVertexElementType UVDoubleWideVertexElementType = VET_None;
+	uint32 DoubleUVSizeInBytes = 0;
+	if (FirstElementType == VET_Float2 || FirstElementType == VET_Float4)
+	{
+		DoubleUVSizeInBytes = sizeof(TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::HighPrecision>::UVsTypeT) * 2;
+		UVDoubleWideVertexElementType = VET_Float4;
+	}
+	else
+	{
+		DoubleUVSizeInBytes = sizeof(TStaticMeshVertexUVsTypeSelector<EStaticMeshVertexUVType::Default>::UVsTypeT) * 2;
+		UVDoubleWideVertexElementType = VET_Half4;
+	}
+	
+	uint8 TexCoordStreamIndex = FVertexFactory::AddVertexStream(TextureCoordinates[0], InOutStreams);
+	
+	for (int32 CoordinateIndex = 0; CoordinateIndex < MAX_STATIC_TEXCOORDS / 2; ++CoordinateIndex)
+	{
+		Elements.Add(FVertexElement(
+			TexCoordStreamIndex,
+			DoubleUVSizeInBytes * CoordinateIndex,
+			UVDoubleWideVertexElementType,
 			BaseTexCoordAttribute + CoordinateIndex,
-			InOutStreams
-		));
+			TextureCoordinates[0].Stride));
 	}
 }
 
