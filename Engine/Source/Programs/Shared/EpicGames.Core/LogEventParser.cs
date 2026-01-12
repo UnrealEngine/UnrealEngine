@@ -146,9 +146,15 @@ namespace EpicGames.Core
 		private readonly List<ILogEventMatcher> _enabledMatchers = [];
 
 		/// <summary>
-		/// A mapping of matcher names to whether they're enabled. Items not present are enabled by default.
+		/// A mapping of matcher names to how many times they've been enabled / disabled. A negative value indicates a status of disabled.
+		/// Items not present are enabled by default.
 		/// </summary>
-		private readonly Dictionary<string, bool> _matcherNameToEnabled = new(StringComparer.OrdinalIgnoreCase);
+		private readonly Dictionary<string, int> _matcherNameToEnabled = new(StringComparer.OrdinalIgnoreCase);
+
+		/// <summary>
+		/// The layers of enabling / disabling matchers, so we can undo applications.
+		/// </summary>
+		private readonly Stack<(string MatcherName, string? GroupName, bool Enabled)> _matcherToggleLayers = [];
 
 		/// <summary>
 		/// Buffer of input lines
@@ -202,7 +208,12 @@ namespace EpicGames.Core
 		/// <summary>
 		/// The pattern matcher toggle commands must conform to.
 		/// </summary>
-		[GeneratedRegex("^<-- logeventparser (?<Action>suspend|resume) (?<MatcherName>\\S+) -->$", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
+		/// <remarks>
+		/// <c>LayerName</c> is an arbitrary string to allow validation that users are popping the layer they expect to be - if not, a warning will be issued.
+		/// 
+		/// <c>MatcherName</c> is either the literal name of a matcher, or the string <c>*</c> for all matchers.
+		/// </remarks>
+		[GeneratedRegex("^<-- logeventparser (layer=(?<LayerName>\\S+)? )?((?<Action>suspend|resume) (?<MatcherName>\\S+)|(?<Action>pop)) -->$", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture)]
 		public static partial Regex MatcherToggleRegex();
 
 		/// <summary>
@@ -452,25 +463,65 @@ namespace EpicGames.Core
 				return;
 			}
 
-			bool enabled;
-			if (!_matcherNameToEnabled.TryGetValue(matcher.GetMatcherName(), out enabled))
-			{
-				enabled = true;
-			}
-
 			_matchers.Add(matcher);
-			if (enabled)
-			{
-				_enabledMatchers.Add(matcher);
-			}
+			// This is a little inefficient, but this function shouldn't be called often.
+			RecalculateEnabledMatchers();
 		}
 
 		/// <summary>
 		/// Set the given matcher to the given enabled state.
 		/// </summary>
-		private void ToggleMatcher(string matcherName, bool enabled)
+		private void PushToggle(string matcherName, string layerName, bool enabled)
 		{
-			_matcherNameToEnabled[matcherName] = enabled;
+			if (_matcherToggleLayers.Count > 1024)
+			{
+				_logger.LogWarning(
+					"[LogEventParser] Over 1024 log event parser toggle layers have been pushed, no longer processing any more to avoid unbounded memory usage. Most recent toggle: matcher='{MatcherName}', layer='{LayerName}', enabled={Enabled}",
+					matcherName,
+					layerName,
+					enabled);
+				return;
+			}
+
+			// Allow debugging if all log matchers get disabled and this isn't popped.
+			_logger.LogTrace(
+				"[LogEventParser] Most recent toggle: matcher='{MatcherName}', layer='{LayerName}', enabled={Enabled}",
+				matcherName,
+				layerName,
+				enabled);
+
+			_matcherToggleLayers.Push((matcherName, layerName, enabled));
+			_matcherNameToEnabled.TryGetValue(matcherName, out int enabledCount);
+			enabledCount += enabled ? 1 : -1;
+			_matcherNameToEnabled[matcherName] = enabledCount;
+
+			RecalculateEnabledMatchers();
+		}
+
+		private void PopToggle(string layerName)
+		{
+			_logger.LogTrace("[LogEventParser] Popping most recent toggle: layer='{LayerName}'", layerName);
+
+			if (_matcherToggleLayers.Count == 0)
+			{
+				_logger.LogWarning("[LogEventParser] Popped empty stack, layer='{LayerName}'", layerName);
+				return;
+			}
+
+			(string matcherName, string? layerNameFromPop, bool enabled) = _matcherToggleLayers.Pop();
+
+			if (layerName.Length != 0 && !String.Equals(layerName, layerNameFromPop, StringComparison.OrdinalIgnoreCase))
+			{
+				_logger.LogWarning(
+					"[LogEventParser] Given layer '{LayerName}' is not the same as last pushed layer '{LayerNameFromPop}', please check your logic.",
+					layerName,
+					layerNameFromPop);
+				// Arguable if we should pop anyway, but I think it's slightly safer to do that.
+			}
+
+			// We're popping a layer, so if it was enabled, we're adding a disable and vice versa - hence why the sign is flipped compared to PushToggle.
+			_matcherNameToEnabled[matcherName] += enabled ? -1 : 1;
+
 			RecalculateEnabledMatchers();
 		}
 
@@ -480,9 +531,15 @@ namespace EpicGames.Core
 		private void RecalculateEnabledMatchers()
 		{
 			_enabledMatchers.Clear();
+
+			// To allow disabling all loggers then enabling specific ones, we add the value for each logger to the value for "*".
+			_matcherNameToEnabled.TryGetValue("*", out int allCount);
+
 			foreach (ILogEventMatcher matcher in _matchers)
 			{
-				if (!_matcherNameToEnabled.TryGetValue(matcher.GetMatcherName(), out bool enabled) || enabled)
+				_matcherNameToEnabled.TryGetValue(matcher.GetMatcherName(), out int enabledCount);
+
+				if (enabledCount + allCount >= 0)
 				{
 					_enabledMatchers.Add(matcher);
 				}
@@ -522,6 +579,38 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Check for and handle a log event parser command.
+		/// </summary>
+		/// <param name="line">The line to check for a log event parser command.</param>
+		/// <returns>Whether a log event parser command was found and handled.</returns>
+		private bool HandleLogEventParserCommand(string line)
+		{
+			Match match = MatcherToggleRegex().Match(line);
+			if (match.Success)
+			{
+				string action = match.Groups["Action"].Value;
+				string matcherName = match.Groups["MatcherName"].Value;
+				string layerName = match.Groups["LayerName"].Value;
+				switch (action.ToUpperInvariant())
+				{
+					case "RESUME":
+						PushToggle(matcherName, layerName, true);
+						break;
+					case "SUSPEND":
+						PushToggle(matcherName, layerName, false);
+						break;
+					case "POP":
+						PopToggle(layerName);
+						break;
+				}
+				_buffer.MoveNext();
+				return true;
+			}
+
+			return false;
+		}
+
+		/// <summary>
 		/// Process any data in the buffer
 		/// </summary>
 		/// <param name="bFlush">Whether we've reached the end of the stream</param>
@@ -540,12 +629,8 @@ namespace EpicGames.Core
 					line = "";
 				}
 
-				Match match = MatcherToggleRegex().Match(line);
-				if (match.Success)
+				if (HandleLogEventParserCommand(line))
 				{
-					bool enabled = match.Groups["Action"].Value.Equals("resume", StringComparison.OrdinalIgnoreCase);
-					ToggleMatcher(match.Groups["MatcherName"].Value, enabled);
-					_buffer.MoveNext();
 					continue;
 				}
 

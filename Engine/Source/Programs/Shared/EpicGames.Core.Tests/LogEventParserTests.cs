@@ -18,8 +18,6 @@ public class LogEventParserTests
 		TestMatcher highest = new(LogEventPriority.Highest, LogLevel.Critical);
 		TestMatcher lowest = new(LogEventPriority.Lowest, LogLevel.Debug);
 
-		const string LineToLog = "hello";
-
 		using (LogEventParser parser = new(capture))
 		{
 			parser.AddMatchers([highest, lowest]);
@@ -37,8 +35,6 @@ public class LogEventParserTests
 		TestMatcher highest = new(LogEventPriority.Highest, LogLevel.Critical);
 		TestMatcher lowest = new(LogEventPriority.Lowest, LogLevel.Debug);
 
-		const string LineToLog = "hello";
-
 		using (LogEventParser parser = new(capture))
 		{
 			parser.AddMatchers([highest, lowest]);
@@ -51,7 +47,7 @@ public class LogEventParserTests
 	}
 
 	[TestMethod]
-	public void TestTogglingMatchers()
+	public void TestTogglingOneMatcherOnce()
 	{
 		LoggerCapture capture = new();
 		TestMatcher highest = new(LogEventPriority.Highest, LogLevel.Critical);
@@ -70,6 +66,7 @@ public class LogEventParserTests
 		parser.WriteLine("<-- logeventparser suspend highest -->");
 		parser.WriteLine(LineToLog);
 
+		CollectionAssert.AreEquivalent<ILogEventMatcher>(parser.EnabledMatchers, [lowest], ReferenceEqualityComparer.Instance);
 		// Highest should not have gotten another call.
 		Assert.AreEqual(1, highest.MatchCalls);
 		Assert.AreEqual(2, lowest.MatchCalls);
@@ -95,13 +92,11 @@ public class LogEventParserTests
 	}
 
 	[TestMethod]
-	public void TestTogglingAllMatchers()
+	public void TestTogglingAllMatchersIndividuallyOnce()
 	{
 		LoggerCapture capture = new();
 		TestMatcher highest = new(LogEventPriority.Highest, LogLevel.Critical);
 		TestMatcher lowest = new(LogEventPriority.Lowest, LogLevel.Debug);
-
-		const string LineToLog = "hello";
 
 		using LogEventParser parser = new(capture);
 		parser.AddMatchers([highest, lowest]);
@@ -110,6 +105,7 @@ public class LogEventParserTests
 		parser.WriteLine("<-- logeventparser suspend lowest -->");
 		parser.WriteLine(LineToLog);
 
+		Assert.AreEqual(0, parser.EnabledMatchers.Count());
 		// Neither should have been called.
 		Assert.AreEqual(0, highest.MatchCalls);
 		Assert.AreEqual(0, lowest.MatchCalls);
@@ -120,7 +116,165 @@ public class LogEventParserTests
 		Assert.AreEqual(new EventId(0), capture.Events[0].Id);
 	}
 
+	[TestMethod]
+	public void TestTogglingAllWildcardAndReenablingOneMatcher()
+	{
+		LoggerCapture capture = new();
+		TestMatcher highest = new(LogEventPriority.Highest, LogLevel.Critical);
+		TestMatcher lowest = new(LogEventPriority.Lowest, LogLevel.Debug);
+
+		using LogEventParser parser = new(capture);
+		parser.AddMatchers([highest, lowest]);
+
+		parser.WriteLine("<-- logeventparser suspend * -->");
+		parser.WriteLine(LineToLog);
+
+		// Neither should have been called.
+		Assert.AreEqual(0, highest.MatchCalls);
+		Assert.AreEqual(0, lowest.MatchCalls);
+
+		// We should still have one event.
+		Assert.AreEqual(1, capture.Events.Count);
+		// The event should have a zero ID.
+		Assert.AreEqual(new EventId(0), capture.Events[0].Id);
+
+		parser.WriteLine("<-- logeventparser resume lowest -->");
+		parser.WriteLine(LineToLog);
+
+		// Lowest should have been called.
+		Assert.AreEqual(0, highest.MatchCalls);
+		Assert.AreEqual(1, lowest.MatchCalls);
+
+		Assert.AreEqual(LineToLog, capture.Events[^1].Message);
+		// Lowest should have matched the event.
+		Assert.AreEqual(lowest.Level, capture.Events[^1].Level);
+	}
+
+	[TestMethod]
+	public void TestPoppingUndoesToggles()
+	{
+		LoggerCapture capture = new();
+		TestMatcher highest = new(LogEventPriority.Highest, LogLevel.Critical);
+		TestMatcher lowest = new(LogEventPriority.Lowest, LogLevel.Debug);
+
+		using LogEventParser parser = new(capture);
+		parser.AddMatchers([highest, lowest]);
+
+		parser.WriteLine("<-- logeventparser suspend * -->");
+		parser.WriteLine("<-- logeventparser resume lowest -->");
+		parser.WriteLine("<-- logeventparser pop -->");
+		parser.WriteLine(LineToLog);
+
+		// Neither should have been called after we popped the resume.
+		Assert.AreEqual(0, highest.MatchCalls);
+		Assert.AreEqual(0, lowest.MatchCalls);
+
+		parser.WriteLine("<-- logeventparser pop -->");
+		parser.WriteLine(LineToLog);
+
+		// Both should have been called after the pop.
+		Assert.AreEqual(1, highest.MatchCalls);
+		Assert.AreEqual(1, lowest.MatchCalls);
+	}
+
+	[TestMethod]
+	public void TestLayersStackCorrectly()
+	{
+		LoggerCapture capture = new();
+		TestMatcher highest = new(LogEventPriority.Highest, LogLevel.Critical);
+		TestMatcher lowest = new(LogEventPriority.Lowest, LogLevel.Debug);
+
+		using LogEventParser parser = new(capture);
+		parser.AddMatchers([highest, lowest]);
+
+		parser.WriteLine("<-- logeventparser suspend * -->");
+		parser.WriteLine("<-- logeventparser suspend * -->");
+		parser.WriteLine("<-- logeventparser resume lowest -->");
+		parser.WriteLine(LineToLog);
+
+		// Neither should have been called after we only resumed once but suspended twice.
+		Assert.AreEqual(0, highest.MatchCalls);
+		Assert.AreEqual(0, lowest.MatchCalls);
+
+		parser.WriteLine("<-- logeventparser pop -->");
+		parser.WriteLine("<-- logeventparser pop -->");
+		parser.WriteLine(LineToLog);
+
+		// Neither should have been called as we should still have a wildcard disable as the top layer.
+		Assert.AreEqual(0, highest.MatchCalls);
+		Assert.AreEqual(0, lowest.MatchCalls);
+
+		parser.WriteLine("<-- logeventparser pop -->");
+		parser.WriteLine(LineToLog);
+
+		// Now we've popped the disable, the matchers should be enabled again.
+		Assert.AreEqual(1, highest.MatchCalls);
+		Assert.AreEqual(1, lowest.MatchCalls);
+	}
+
+	[TestMethod]
+	public void TestAllowsEnablingBeforeDisabling()
+	{
+		LoggerCapture capture = new();
+		TestMatcher highest = new(LogEventPriority.Highest, LogLevel.Critical);
+		TestMatcher lowest = new(LogEventPriority.Lowest, LogLevel.Debug);
+
+		using LogEventParser parser = new(capture);
+		parser.AddMatchers([highest, lowest]);
+
+		parser.WriteLine("<-- logeventparser resume lowest -->");
+		parser.WriteLine("<-- logeventparser suspend * -->");
+		parser.WriteLine(LineToLog);
+
+		// Lowest should be enabled because it was explicitly enabled as many times as the wildcard was disabled.
+		Assert.AreEqual(0, highest.MatchCalls);
+		Assert.AreEqual(1, lowest.MatchCalls);
+
+		parser.WriteLine("<-- logeventparser pop -->");
+		parser.WriteLine(LineToLog);
+
+		// Both should now be enabled.
+		Assert.AreEqual(1, highest.MatchCalls);
+		Assert.AreEqual(2, lowest.MatchCalls);
+	}
+
+	[TestMethod]
+	public void TestMismatchedLayerNamesWarns()
+	{
+		LoggerCapture capture = new();
+		TestMatcher highest = new(LogEventPriority.Highest, LogLevel.Critical);
+		TestMatcher lowest = new(LogEventPriority.Lowest, LogLevel.Debug);
+
+		using LogEventParser parser = new(capture);
+		parser.AddMatchers([highest, lowest]);
+
+		parser.WriteLine("<-- logeventparser layer=thing1 suspend * -->");
+		parser.WriteLine("<-- logeventparser layer=thing2 suspend * -->");
+		parser.WriteLine("<-- logeventparser layer=thing1 pop -->");
+
+		// Neither should have been called.
+		Assert.AreEqual(0, highest.MatchCalls);
+		Assert.AreEqual(0, lowest.MatchCalls);
+
+		// We should have one event, the warning issued.
+		Assert.AreEqual(1, capture.Events.Count);
+		Assert.AreEqual("[LogEventParser] Given layer 'thing1' is not the same as last pushed layer 'thing2', please check your logic.", capture.Events[^1].Message);
+		Assert.AreEqual(LogLevel.Warning, capture.Events[^1].Level);
+
+		parser.WriteLine("<-- logeventparser pop -->");
+
+		// An anonymous pop of a non-anonymous layer is fine and should not warn again.
+		Assert.AreEqual(1, capture.Events.Count);
+
+		parser.WriteLine(LineToLog);
+
+		// The pop that warned should still have gone through, so matchers should be enabled again.
+		Assert.AreEqual(1, highest.MatchCalls);
+		Assert.AreEqual(1, lowest.MatchCalls);
+	}
+
 	private const string LogLineProperty = "LogLine";
+	private const string LineToLog = "hello";
 
 	private class LoggerCapture : ILogger
 	{
@@ -131,6 +285,11 @@ public class LogEventParserTests
 		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
 		{
 			LogEvent logEvent = LogEvent.Read(JsonLogEvent.FromLoggerState(logLevel, eventId, state, exception, formatter).Data.Span);
+			if (logEvent.Message.StartsWith("[LogEventParser]", StringComparison.Ordinal) && logLevel == LogLevel.Trace)
+			{
+				return;
+			}
+
 			KeyValuePair<string, object?>[] items = [new KeyValuePair<string, object?>(LogLineProperty, _logLineIndex)];
 			logEvent.Properties = (logEvent.Properties == null) ? items : Enumerable.Concat(logEvent.Properties, items);
 			Events.Add(logEvent);
