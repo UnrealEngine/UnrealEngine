@@ -417,13 +417,6 @@ namespace Chaos
 			// Run some error checks in non-shipping builds
 			// NOTE: This must come after MidPhase assignment for now because that's where the filter is applied
 			CheckOverlapResults();
-
-			// Update stats
-			for (int32 ContextIndex = 0; ContextIndex < NumActiveBroadphaseContexts; ++ContextIndex)
-			{
-				NumBroadPhasePairs += BroadphaseContexts[ContextIndex].Overlaps.Num();
-				NumMidPhases += BroadphaseContexts[ContextIndex].MidPhases.Num();
-			}
 		}
 
 		/**
@@ -623,6 +616,13 @@ namespace Chaos
 			{
 				BroadphaseContexts[0].CollisionContext.Allocator->NewActiveConstraints = 
 					MoveTemp(BroadphaseContexts[ContextsWithConstraints[0]].CollisionContext.Allocator->NewActiveConstraints);
+			}
+
+			// Update stats at the end in single thread when all mid phases have been computed.
+			for (int32 ContextIndex = 0; ContextIndex < NumActiveBroadphaseContexts; ++ContextIndex)
+			{
+				NumBroadPhasePairs += BroadphaseContexts[ContextIndex].Overlaps.Num();
+				NumMidPhases += BroadphaseContexts[ContextIndex].MidPhases.Num();
 			}
 		}
 
