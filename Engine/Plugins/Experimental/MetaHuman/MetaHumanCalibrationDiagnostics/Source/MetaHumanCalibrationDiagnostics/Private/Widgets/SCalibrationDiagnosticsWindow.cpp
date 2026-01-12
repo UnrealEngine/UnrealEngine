@@ -125,8 +125,12 @@ void SCalibrationDiagnosticsWindow::OnFinishedChangingProperties(const FProperty
 		}
 
 		FeatureMatcher.Reset(NewObject<UMetaHumanRobustFeatureMatcher>());
+		bIsFeatureDetectorInitialized = false;
 
-		bIsFeatureDetectorInitialized = FeatureMatcher->Init(CaptureData.Get(), Options.Get());
+		if (Options->CameraCalibration != nullptr)
+		{
+			bIsFeatureDetectorInitialized = FeatureMatcher->Init(CaptureData.Get(), Options.Get());
+		}
 
 		ImageViewer->ResetState();
 	}

@@ -261,14 +261,20 @@ void SCalibrationDiagnosticsImageViewer::SetImages(int32 InFrameId)
 
 void SCalibrationDiagnosticsImageViewer::UpdateState()
 {
-	Calculator->Invalidate();
+	if (Calculator)
+	{
+		Calculator->Invalidate();
+	}
 }
 
 void SCalibrationDiagnosticsImageViewer::ResetState()
 {
 	DetectedFrames.Empty();
 	ScrubberSlider->SetValue(0);
-	Calculator->Invalidate();
+	if (Calculator)
+	{
+		Calculator->Invalidate();
+	}
 	PendingValueChange = 0;
 }
 
@@ -671,12 +677,15 @@ void SCalibrationDiagnosticsImageViewer::CalculateErrors(int32 InFrameIndex, boo
 		return;
 	}
 
-	Calculator->Update(Features);
-
-	if (bInUpdateUI)
+	if (Calculator)
 	{
-		CurrentFrameRMS = Calculator->GetRMSErrorForFrame(InFrameIndex);
-		CurrentFrameMean = Calculator->GetMeanErrorForFrame(InFrameIndex);
+		Calculator->Update(Features);
+
+		if (bInUpdateUI)
+		{
+			CurrentFrameRMS = Calculator->GetRMSErrorForFrame(InFrameIndex);
+			CurrentFrameMean = Calculator->GetMeanErrorForFrame(InFrameIndex);
+		}
 	}
 }
 
