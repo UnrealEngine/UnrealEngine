@@ -66,8 +66,8 @@
 #include "MuT/NodeScalarConstant.h"
 
 #include "Interfaces/ITextureFormat.h"
-#include "Interfaces/ITextureFormatModule.h"
 #include "Interfaces/ITextureFormatManagerModule.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeEnumParameter.h"
 #include "MuT/UnrealPixelFormatOverride.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -358,7 +358,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 				// Switch Param not generated
 				if (!SwitchParam)
 				{
-					const FText Message = LOCTEXT("FailedToGenerateSwitchParam", "Could not generate switch enum parameter. Please refesh the switch node and connect an enum.");
+					const FText Message = LOCTEXT("FailedToGenerateSwitchParam", "Could not generate switch enum parameter. Please refresh the switch node and connect an enum.");
 					GenerationContext.Log(Message, Node);
 					
 					return Result;
@@ -372,15 +372,19 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 					return Result;
 				}
 
-				const int32 NumSwitchOptions = TypedNodeTextureSwitch->SwitchPins.Num();
-
-				UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
-				if (NumSwitchOptions != EnumParameter->Options.Num())
 				{
-					const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different number of options. Please refresh the switch node to make sure the outcomes are labeled properly.");
-					GenerationContext.Log(Message, Node);
+					const UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
+
+					if (!DoOptionsMatchEnum(*TypedNodeTextureSwitch, *EnumParameter))
+					{
+						const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different options. Please refresh the switch node to make sure the outcomes are labeled properly.");
+						GenerationContext.Log(Message, Node);
+						Node->SetRefreshNodeWarning();
+					}
 				}
 
+				const int32 NumSwitchOptions = TypedNodeTextureSwitch->SwitchPins.Num();
+				
 				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageSwitch> SwitchNode = new UE::Mutable::Private::NodeImageSwitch;
 				SwitchNode->Parameter = SwitchParam;
 				SwitchNode->Options.SetNum(NumSwitchOptions);
@@ -404,7 +408,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 			}
 			else
 			{
-				GenerationContext.Log(LOCTEXT("NoEnumParamInSwitch", "Switch nodes must have an enum switch parameter. Please connect an enum and refesh the switch node."), Node);
+				GenerationContext.Log(LOCTEXT("NoEnumParamInSwitch", "Switch nodes must have an enum switch parameter. Please connect an enum and refresh the switch node."), Node);
 				return Result;
 			}
 		}(); // invoke lambda.
@@ -926,7 +930,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 				// Switch Param not generated
 				if (!SwitchParam)
 				{
-					const FText Message = LOCTEXT("FailedToGenerateSwitchParam", "Could not generate switch enum parameter. Please refesh the switch node and connect an enum.");
+					const FText Message = LOCTEXT("FailedToGenerateSwitchParam", "Could not generate switch enum parameter. Please refresh the switch node and connect an enum.");
 					GenerationContext.Log(Message, Node);
 
 					return Result;
@@ -940,15 +944,20 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 					return Result;
 				}
 
-				const int32 NumSwitchOptions = TypedNodePassThroughTextureSwitch->SwitchPins.Num();
-
-				UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
-				if (NumSwitchOptions != EnumParameter->Options.Num())
 				{
-					const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different number of options. Please refresh the switch node to make sure the outcomes are labeled properly.");
-					GenerationContext.Log(Message, Node);
+					const UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
+
+					if (!DoOptionsMatchEnum(*TypedNodePassThroughTextureSwitch, *EnumParameter))
+					{
+						const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different options. Please refresh the switch node to make sure the outcomes are labeled properly.");
+						GenerationContext.Log(Message, Node);
+						Node->SetRefreshNodeWarning();
+					}
 				}
 
+
+				const int32 NumSwitchOptions = TypedNodePassThroughTextureSwitch->SwitchPins.Num();
+				
 				// TODO: Implement Mutable core pass-through switch nodes
 				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageSwitch> SwitchNode = new UE::Mutable::Private::NodeImageSwitch;
 				SwitchNode->Parameter = SwitchParam;
@@ -974,7 +983,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 			}
 			else
 			{
-				GenerationContext.Log(LOCTEXT("NoEnumParamInSwitch", "Switch nodes must have an enum switch parameter. Please connect an enum and refesh the switch node."), Node);
+				GenerationContext.Log(LOCTEXT("NoEnumParamInSwitch", "Switch nodes must have an enum switch parameter. Please connect an enum and refresh the switch node."), Node);
 				return Result;
 			}
 		}(); // invoke lambda.

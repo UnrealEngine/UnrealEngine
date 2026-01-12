@@ -79,21 +79,7 @@ protected:
 	virtual bool Equals(const UCustomizableObjectNodePinData& Other) const;
 };
 
-/** Encapsulation of parameters for the FPostEditChangePropertyDelegate delegate function.
- *
- * The delegate requires the function being a UFUNCTION which requires all parameters to be UCLASS, USTRUC or UENUM.
- */
-USTRUCT()
-struct FPostEditChangePropertyDelegateParameters
-{
-	GENERATED_BODY()
-
-	UObject* Node;
-	FPropertyChangedEvent* FPropertyChangedEvent;
-};
-
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FPostEditChangePropertyDelegate, FPostEditChangePropertyDelegateParameters&, Parameters); // Deprecated, use non-dynamic version.
-DECLARE_MULTICAST_DELEGATE_TwoParams(FPostEditChangePropertyRegularDelegate, UObject*, FPropertyChangedEvent&);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FPostEditChangePropertyDelegate, UObject*, FPropertyChangedEvent&);
 
 DECLARE_MULTICAST_DELEGATE(FPostReconstructNodeDelegate);
 
@@ -360,10 +346,7 @@ public:
 
 	UE_API virtual bool IsCompatibleWithGraph(UEdGraph const* Graph) const override;
 	
-	UPROPERTY()
 	FPostEditChangePropertyDelegate PostEditChangePropertyDelegate;
-
-	FPostEditChangePropertyRegularDelegate PostEditChangePropertyRegularDelegate;
 
 	FPostReconstructNodeDelegate PostReconstructNodeDelegate;
 

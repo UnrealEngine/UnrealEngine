@@ -72,13 +72,7 @@ bool UCustomizableObjectNode::ShouldBreakExistingConnections(const UEdGraphPin* 
 void UCustomizableObjectNode::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	FPostEditChangePropertyDelegateParameters Parameters;
-	Parameters.Node = this;
-	Parameters.FPropertyChangedEvent = &PropertyChangedEvent;
-
-	PostEditChangePropertyDelegate.Broadcast(Parameters);
-	PostEditChangePropertyRegularDelegate.Broadcast(this, PropertyChangedEvent);
+	PostEditChangePropertyDelegate.Broadcast(this, PropertyChangedEvent);
 }
 
 

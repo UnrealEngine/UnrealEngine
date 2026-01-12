@@ -44,6 +44,7 @@
 
 class UCustomizableObjectNodeGroupProjectorParameter;
 class UCONodeSkeletalMeshSectionBase;
+class UCustomizableObjectNodeSwitchBase;
 class UCustomizableObjectNodeModifierClipWithMesh;
 struct FCustomizableObjectClothingAssetData;
 
@@ -1098,4 +1099,11 @@ uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& MeshData, F
 /** Convert a mesh to Mutable format.
 */
 UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext> MeshConversionContext);
+
+/**
+ * Compares the Amount and names of the options exposed in the provided Enum Parameter Node with the options set in this node.
+* @param MutableScalarParameter The enum parameter node we want to compare the options against.
+ * @return true if the amount of options does match and false otherwise.
+ */
+bool DoOptionsMatchEnum(const UCustomizableObjectNodeSwitchBase& InEditorSwitchNode, const UE::Mutable::Private::NodeScalarEnumParameter& MutableScalarParameter);
 

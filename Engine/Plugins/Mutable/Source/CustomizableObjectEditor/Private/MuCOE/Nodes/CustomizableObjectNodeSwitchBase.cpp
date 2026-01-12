@@ -3,10 +3,10 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSwitchBase.h"
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
-#include "MuCOE/CustomizableObjectPin.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeEnumParameter.h"
+#include "MuT/NodeScalarEnumParameter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeSwitchBase)
 
@@ -20,7 +20,7 @@ void UCustomizableObjectNodeSwitchBase::PinConnectionListChanged(UEdGraphPin* Pi
 {
 	if (Pin == SwitchParameterPinReference.Get())
 	{
-		LinkPostEditChangePropertyDelegate(*Pin);
+		Super::ReconstructNode();
 	}
 
 	Super::PinConnectionListChanged(Pin);
@@ -39,13 +39,15 @@ void UCustomizableObjectNodeSwitchBase::AllocateDefaultPins(UCustomizableObjectN
 	SwitchPins.Empty();	
 	if (OldEnumPin) // May be null the first time the node is created.
 	{
+		// This will fail if the node is connected to a macro node which will then prevent the generation of the input option pins
+		// todo : UE-294591
 		if (const UEdGraphPin* LinkedPin = FollowInputPin(*OldEnumPin))
 		{
 			if (UCustomizableObjectNodeEnumParameter* EnumNode = Cast<UCustomizableObjectNodeEnumParameter>(LinkedPin->GetOwningNode()))
 			{
-				for (int i = 0; i < EnumNode->Values.Num(); ++i)
+				for (int32 EnumValueIndex = 0; EnumValueIndex < EnumNode->Values.Num(); ++EnumValueIndex)
 				{
-					const FString OptionName = EnumNode->Values[i].Name;
+					const FString OptionName = EnumNode->Values[EnumValueIndex].Name;
 					SwitchPins.Add(CustomCreatePin(EGPD_Input, GetCategory(), FName(*OptionName), FText::FromString(OptionName)));
 				}
 			}
@@ -72,27 +74,6 @@ FText UCustomizableObjectNodeSwitchBase::GetTooltipText() const
 }
 
 
-void UCustomizableObjectNodeSwitchBase::EnumParameterPostEditChangeProperty(FPostEditChangePropertyDelegateParameters& Parameters)
-{
-	if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SwitchParameterPinReference.Get()); ConnectedPin && ConnectedPin->GetOwningNode() == Parameters.Node)
-	{
-		Super::ReconstructNode();
-	}
-	else if (UCustomizableObjectNode* EnumNode = Cast<UCustomizableObjectNode>(Parameters.Node))
-	{
-		EnumNode->PostEditChangePropertyDelegate.RemoveDynamic(this, &UCustomizableObjectNodeSwitchBase::EnumParameterPostEditChangeProperty);
-	}
-}
-
-
-void UCustomizableObjectNodeSwitchBase::PostPasteNode()
-{
-	Super::PostPasteNode();
-
-	LinkPostEditChangePropertyDelegate(*SwitchParameterPinReference.Get());
-}
-
-
 void UCustomizableObjectNodeSwitchBase::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
@@ -108,7 +89,7 @@ void UCustomizableObjectNodeSwitchBase::BackwardsCompatibleFixup(int32 Customiza
 		const FString PinPrefix = UEdGraphSchema_CustomizableObject::GetPinCategoryName(GetCategory()).ToString() + " ";
 
 		int32 NumOptions = 0;
-		for (UEdGraphPin* Pin : GetAllNonOrphanPins())
+		for (const UEdGraphPin* Pin : GetAllNonOrphanPins())
 		{
 			if (Pin->GetName().StartsWith(PinPrefix))
 			{
@@ -132,7 +113,7 @@ void UCustomizableObjectNodeSwitchBase::BackwardsCompatibleFixup(int32 Customiza
 		const FString PinPrefix = UEdGraphSchema_CustomizableObject::GetPinCategoryName(GetCategory()).ToString() + " ";
 
 		int32 NumOptions = 0;
-		for (UEdGraphPin* Pin : GetAllNonOrphanPins())
+		for (const UEdGraphPin* Pin : GetAllNonOrphanPins())
 		{
 			if (Pin->GetName().StartsWith(PinPrefix))
 			{
@@ -145,9 +126,9 @@ void UCustomizableObjectNodeSwitchBase::BackwardsCompatibleFixup(int32 Customiza
 		{
 			if (UCustomizableObjectNodeEnumParameter* EnumNode = Cast<UCustomizableObjectNodeEnumParameter>(LinkedPin->GetOwningNode()))
 			{
-				for (int i = 0; i < EnumNode->Values.Num(); ++i)
+				for (int32 ValueIndex = 0; ValueIndex < EnumNode->Values.Num(); ++ValueIndex)
 				{
-					OptionNames.Add(EnumNode->Values[i].Name);
+					OptionNames.Add(EnumNode->Values[ValueIndex].Name);
 				}
 			}
 		}
@@ -173,31 +154,6 @@ void UCustomizableObjectNodeSwitchBase::BackwardsCompatibleFixup(int32 Customiza
 void UCustomizableObjectNodeSwitchBase::PostBackwardsCompatibleFixup()
 {
 	Super::PostBackwardsCompatibleFixup();
-
-	if (UEdGraphPin* SwitchPin = SwitchParameterPinReference.Get()) // New nodes execute AllocateDefaultPins after PostBackwardsCompatibleFixup.
-	{
-		LinkPostEditChangePropertyDelegate(*SwitchPin);
-	}
-}
-
-
-void UCustomizableObjectNodeSwitchBase::LinkPostEditChangePropertyDelegate(const UEdGraphPin& Pin)
-{
-	if (LastNodeEnumParameterConnected.IsValid())
-	{
-		LastNodeEnumParameterConnected->PostEditChangePropertyDelegate.RemoveDynamic(this, &UCustomizableObjectNodeSwitchBase::EnumParameterPostEditChangeProperty);
-	}
-
-	if (const UEdGraphPin* ConnectedPin = FollowInputPin(Pin))
-	{
-		LastNodeEnumParameterConnected = Cast<UCustomizableObjectNode>(ConnectedPin->GetOwningNode());
-
-		if (LastNodeEnumParameterConnected.IsValid())
-		{
-			LastNodeEnumParameterConnected->PostEditChangePropertyDelegate.AddUniqueDynamic(this, &UCustomizableObjectNodeSwitchBase::EnumParameterPostEditChangeProperty);
-		}
-	}
-
 	Super::ReconstructNode();
 }
 
@@ -209,4 +165,3 @@ FString UCustomizableObjectNodeSwitchBase::GetOutputPinName() const
 
 
 #undef LOCTEXT_NAMESPACE
-

@@ -23,6 +23,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeColorToSRGB.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CONodeMaterialBreak.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeEnumParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureSample.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
@@ -100,7 +101,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> GenerateMutableSourc
 				NumParameters != 1)
 			{
 				const FText Message = NumParameters
-					? LOCTEXT("NoEnumParamInSwitch", "Switch nodes must have an enum switch parameter. Please connect an enum and refesh the switch node.")
+					? LOCTEXT("NoEnumParamInSwitch", "Switch nodes must have an enum switch parameter. Please connect an enum and refresh the switch node.")
 					: LOCTEXT("InvalidEnumInSwitch", "Switch nodes must have a single enum with all the options inside. Please remove all the enums but one and refresh the switch node.");
 
 				GenerationContext.Log(Message, Node);
@@ -116,7 +117,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> GenerateMutableSourc
 				// Warn about a failure.
 				if (EnumPin)
 				{
-					const FText Message = LOCTEXT("FailedToGenerateSwitchParam", "Could not generate switch enum parameter. Please refesh the switch node and connect an enum.");
+					const FText Message = LOCTEXT("FailedToGenerateSwitchParam", "Could not generate switch enum parameter. Please refresh the switch node and connect an enum.");
 					GenerationContext.Log(Message, Node);
 				}
 
@@ -130,16 +131,20 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> GenerateMutableSourc
 
 				return nullptr;
 			}
-
-			const int32 NumSwitchOptions = TypedNodeColorSwitch->SwitchPins.Num();
-
-			UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
-			if (NumSwitchOptions != EnumParameter->Options.Num())
+				
 			{
-				const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different number of options. Please refresh the switch node to make sure the outcomes are labeled properly.");
-				GenerationContext.Log(Message, Node);
+				const UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
+				
+				if (!DoOptionsMatchEnum(*TypedNodeColorSwitch, *EnumParameter))
+				{
+					const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different options. Please refresh the switch node to make sure the outcomes are labeled properly.");
+					GenerationContext.Log(Message, Node);
+					Node->SetRefreshNodeWarning();
+				}
 			}
 
+			const int32 NumSwitchOptions = TypedNodeColorSwitch->SwitchPins.Num();
+				
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColourSwitch> SwitchNode = new UE::Mutable::Private::NodeColourSwitch;
 			SwitchNode->Parameter = SwitchParam;
 			SwitchNode->Options.SetNum(NumSwitchOptions);

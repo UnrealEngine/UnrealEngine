@@ -185,6 +185,12 @@ private:
 	UPROPERTY()
 	int32 MeshComponentIndex_DEPRECATED = 0;
 
+	UPROPERTY()
+	FEdGraphPinReference InputMeshPin;
+	
+	UPROPERTY()
+	FEdGraphPinReference InputMaterialPin;
+
 public:
 	/** Selects which Mesh component of the Instance this material belongs to */
 	UPROPERTY()
@@ -214,10 +220,6 @@ private:
 
 	/** Set the default Material from the connected static or skeletal mesh. */
 	UE_API void SetDefaultMaterial();
-
-	/** Connected NodeStaticMesh or NodeSkeletalMesh Mesh UPROPERTY changed callback function. Sets the default material. */
-	UFUNCTION()
-	UE_API void MeshPostEditChangeProperty(FPostEditChangePropertyDelegateParameters& Parameters);
 
 	/** Format pin name. */
 	UE_API FName GetPinName(EMaterialParameterType Type, int32 ParameterIndex) const;

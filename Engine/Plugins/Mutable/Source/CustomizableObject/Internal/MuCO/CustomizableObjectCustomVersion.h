@@ -213,6 +213,8 @@ struct FCustomizableObjectCustomVersion
 		NodeStaticStringRemoveHiddenInputPin,
 		
 		PassthroughParameter,
+		
+		MeshSectionNodeInputPinsAsReferences,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

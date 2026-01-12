@@ -325,14 +325,14 @@ void UCONodeSkeletalMeshSection::AllocateDefaultPins(UCustomizableObjectNodeRema
 	{
 		const FString PinFriendlyName = TEXT("Mesh");
 		const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
-		CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName(*PinName), FText::FromString(PinFriendlyName));
+		InputMeshPin = CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName(*PinName), FText::FromString(PinFriendlyName));
 	}
 	
 	{
 		const FString PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Schema->PC_Material).ToString();
 		const FString PinName = FString(TEXT("Material_Input_Pin"));
-		UEdGraphPin* TableMaterialPin = CustomCreatePin(EGPD_Input, Schema->PC_Material, FName(*PinName), FText::FromString(PinFriendlyName));
-		TableMaterialPin->PinToolTip = "Pin for a Material from a Table Node";
+		InputMaterialPin = CustomCreatePin(EGPD_Input, Schema->PC_Material, FName(*PinName), FText::FromString(PinFriendlyName));
+		InputMaterialPin.Get()->PinToolTip = "Pin for a Material from a Table Node";
 	}
 
 	{
@@ -804,6 +804,63 @@ void UCONodeSkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObje
 			}
 		}
 	}
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MeshSectionNodeInputPinsAsReferences)
+	{
+		if (!InputMeshPin.Get())
+		{
+			// const FString PinFriendlyName = TEXT("Mesh");
+			// const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
+			// InputMeshPin = CustomCreatePin(EGPD_Input, "mesh", FName(*PinName), FText::FromString(PinFriendlyName));
+			
+			const FString PinFriendlyName = TEXT("Mesh");
+			const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
+
+			if (UEdGraphPin* Pin = FindPin(PinName))
+			{
+				InputMeshPin = Pin;
+			}
+			else
+			{
+				InputMeshPin =  FindPin(PinFriendlyName);
+			}
+			
+			check(InputMeshPin.Get())
+		}
+	
+		if (!InputMaterialPin.Get())
+		{
+			// const FString PinFriendlyName = FString{TEXT("materialAsset")};
+			// const FString PinName = FString(TEXT("Material_Input_Pin"));
+			// InputMaterialPin = CustomCreatePin(EGPD_Input, "materialAsset", FName(*PinName), FText::FromString(PinFriendlyName));
+			// InputMaterialPin.Get()->PinToolTip = "Pin for a Material from a Table Node";
+			
+			const FString PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(UEdGraphSchema_CustomizableObject::PC_Material).ToString();
+			const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
+
+			UEdGraphPin* Pin = FindPin(PinName);
+			if (Pin)
+			{
+				InputMaterialPin = Pin;
+			}
+			else
+			{
+				// Changing the locale can change the GetPinCategoryFriendlyName() result, leading to failing to find the MaterialAsset pin.
+				// This is a provisional fix while incorrect FriendlyName usages are removed in UE-294583
+				Pin = FindPin(PinFriendlyName);
+
+				if (Pin)
+				{
+					InputMaterialPin = Pin;
+				}
+				else
+				{
+					InputMaterialPin = FindPin(FString("Material_Input_Pin"));
+				}
+			}
+			
+			check(InputMaterialPin.Get())
+		}
+	}
 }
 
 
@@ -880,48 +937,13 @@ UEdGraphPin* UCONodeSkeletalMeshSection::OutputPin() const
 
 UEdGraphPin* UCONodeSkeletalMeshSection::GetMeshPin() const
 {
-	FString PinFriendlyName = TEXT("Mesh");
-	FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
-
-	UEdGraphPin* Pin = FindPin(PinName);
-
-	if(Pin)
-	{
-		return Pin;
-	}
-	else
-	{
-		return FindPin(TEXT("Mesh"));
-	}
+	return InputMeshPin.Get();
 }
 
 
 UEdGraphPin* UCONodeSkeletalMeshSection::GetMaterialAssetPin() const
 {
-	const FString PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(UEdGraphSchema_CustomizableObject::PC_Material).ToString();
-	const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
-
-	UEdGraphPin* Pin = FindPin(PinName);
-
-	if (Pin)
-	{
-		return Pin;
-	}
-	else
-	{
-		// Changing the locale can change the GetPinCategoryFriendlyName() result, leading to failing to find the MaterialAsset pin.
-		// This is a provisional fix while incorrect FriendlyName usages are removed in UE-294583
-		Pin = FindPin(PinFriendlyName);
-
-		if (Pin)
-		{
-			return Pin;
-		}
-		else
-		{
-			return FindPin(FString("Material_Input_Pin"));
-		}
-	}
+	return InputMaterialPin.Get();
 }
 
 
@@ -1499,23 +1521,7 @@ void UCONodeSkeletalMeshSection::PinConnectionListChanged(UEdGraphPin* Pin)
 	
 	if (Pin == GetMeshPin())
 	{
-		if (LastMeshNodeConnected.IsValid())
-		{
-			LastMeshNodeConnected->PostEditChangePropertyDelegate.RemoveDynamic(this, &UCONodeSkeletalMeshSection::MeshPostEditChangeProperty);
-		}
-
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Pin))
-		{
-			UEdGraphNode* MeshNode = ConnectedPin->GetOwningNode();
-
-			if (MeshNode->IsA(UCustomizableObjectNodeStaticMesh::StaticClass()) || MeshNode->IsA(UCustomizableObjectNodeSkeletalMesh::StaticClass()))
-			{
-				SetDefaultMaterial();
-
-				LastMeshNodeConnected = Cast<UCustomizableObjectNode>(MeshNode);
-				LastMeshNodeConnected->PostEditChangePropertyDelegate.AddUniqueDynamic(this, &UCONodeSkeletalMeshSection::MeshPostEditChangeProperty);
-			}
-		}
+			SetDefaultMaterial();
 	}
 	else if (Cast<UCONodeSkeletalMeshSectionPinDataImage>(GetPinData(*Pin))) // Image pin
 	{
@@ -1570,21 +1576,6 @@ bool UCONodeSkeletalMeshSection::CanConnect(const UEdGraphPin* InOwnedInputPin, 
 }
 
 
-void UCONodeSkeletalMeshSection::MeshPostEditChangeProperty(FPostEditChangePropertyDelegateParameters& Parameters)
-{
-	if (const UEdGraphPin* MeshPin = FindPin(TEXT("Mesh")))
-	{
-		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*MeshPin);
-			ConnectedPin && ConnectedPin->GetOwningNode() == Parameters.Node)
-		{
-			SetDefaultMaterial();
-		}
-		else if (UCustomizableObjectNode* MeshNode = Cast<UCustomizableObjectNode>(Parameters.Node))
-		{
-			MeshNode->PostEditChangePropertyDelegate.RemoveDynamic(this, &UCONodeSkeletalMeshSection::MeshPostEditChangeProperty);
-		}
-	}
-}
 
 
 #undef LOCTEXT_NAMESPACE

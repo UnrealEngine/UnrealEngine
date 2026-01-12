@@ -2,55 +2,32 @@
 
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceSurface.h"
 
+#include <MuCOE/Nodes/CONodeSkeletalMeshSection.h>
+#include <MuCOE/Nodes/CONodeSkeletalMeshSectionSwitch.h>
+#include <MuCOE/Nodes/CONodeSkeletalMeshSectionVariation.h>
+
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/StaticMesh.h"
-#include "Engine/TextureLODSettings.h"
-#include "GPUSkinPublicDefs.h"
 #include "Modules/ModuleManager.h"
 
-#include "Materials/MaterialInstance.h"
 #include "GPUSkinVertexFactory.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 
-#include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
-#include "MuCOE/CustomizableObjectLayout.h"
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceColor.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceGroupProjector.h"
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceImage.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMesh.h"
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
-#include "MuCOE/GenerateMutableSource/GenerateMutableSourceLayout.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMaterial.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/MutableUtils.h"
-#include "MuCOE/Nodes/CONodeCopySkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatConstant.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeFloatParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
-#include "MuCOE/Nodes/CONodeSkeletalMeshSectionVariation.h"
-#include "MuCOE/Nodes/CONodeSkeletalMeshSectionSwitch.h"
-#include "MuCOE/Nodes/CONodeModifierEditSkeletalMeshSection.h"
-#include "MuCOE/Nodes/CONodeModifierExtendSkeletalMeshSection.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierMorphMeshSection.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierRemoveMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierRemoveMeshBlocks.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 #include "MuT/NodeImageFormat.h"
-#include "MuT/NodeImageMipmap.h"
-#include "MuT/NodeImageNormalComposite.h"
-#include "MuT/NodeImageResize.h"
-#include "MuT/NodeImageSwizzle.h"
-#include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeMeshFormat.h"
-#include "MuT/NodeMeshFragment.h"
-#include "MuT/NodeMaterialConstant.h"
 #include "MuT/NodeMaterialModify.h"
 #include "MuT/NodeSurfaceSwitch.h"
 #include "MuT/NodeSurfaceVariation.h"
@@ -78,6 +55,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 	if (const FGeneratedData* Generated = GenerationContext.Generated.Find(Key))
 	{
 		return static_cast<UE::Mutable::Private::NodeSurface*>(Generated->Node.get());
+	}
+	
+	if (Node->IsNodeOutDatedAndNeedsRefresh())
+	{
+		Node->SetRefreshNodeWarning();
 	}
 	
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> Result;
@@ -298,11 +280,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 				if (!SwitchParam)
 				{
 					// Warn about a failure.
-					if (EnumPin)
-					{
-						const FText Message = LOCTEXT("FailedToGenerateSwitchParam", "Could not generate switch enum parameter. Please refesh the switch node and connect an enum.");
+					const FText Message = LOCTEXT("FailedToGenerateSwitchParam", "Could not generate switch enum parameter. Please refresh the switch node and connect an enum.");
 						GenerationContext.Log(Message, Node);
-					}
 
 					return Result;
 				}
@@ -315,15 +294,19 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 					return Result;
 				}
 
-				const int32 NumSwitchOptions = TypedNodeSwitch->SwitchPins.Num();
-
-				UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
-				if (NumSwitchOptions != EnumParameter->Options.Num())
 				{
-					const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different number of options. Please refresh the switch node to make sure the outcomes are labeled properly.");
-					GenerationContext.Log(Message, Node);
+					const UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
+
+					if (!DoOptionsMatchEnum(*TypedNodeSwitch, *EnumParameter))
+					{
+						const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different options. Please refresh the switch node to make sure the outcomes are labeled properly.");
+						GenerationContext.Log(Message, Node);
+						Node->SetRefreshNodeWarning();
+					}
 				}
 
+				const int32 NumSwitchOptions = TypedNodeSwitch->SwitchPins.Num();
+				
 				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurfaceSwitch> SwitchNode = new UE::Mutable::Private::NodeSurfaceSwitch;
 				SwitchNode->Parameter = SwitchParam;
 				SwitchNode->Options.SetNum(NumSwitchOptions);
@@ -350,7 +333,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 			}
 			else
 			{
-				GenerationContext.Log(LOCTEXT("NoEnumParamInSwitch", "Switch nodes must have an enum switch parameter. Please connect an enum and refesh the switch node."), Node);
+				GenerationContext.Log(LOCTEXT("NoEnumParamInSwitch", "Switch nodes must have an enum switch parameter. Please connect an enum and refresh the switch node."), Node);
 				return Result;
 			}
 		}(); // invoke lambda.

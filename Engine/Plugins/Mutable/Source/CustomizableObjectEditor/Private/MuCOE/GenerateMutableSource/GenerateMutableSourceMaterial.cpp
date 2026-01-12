@@ -4,17 +4,12 @@
 
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITextureFormat.h"
-#include "Interfaces/ITextureFormatModule.h"
-#include "Interfaces/ITextureFormatManagerModule.h"
-#include "TextureCompressorModule.h"
 
 #include "GenerateMutableSourceExternal.h"
 #include "GenerateMutableSourceMesh.h"
 #include "GenerateMutableSourceSkeletalMesh.h"
 #include "Engine/TextureLODSettings.h"
-#include "Interfaces/ITargetPlatform.h"
 #include "MuCOE/CustomizableObjectCompiler.h"
-#include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceColor.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceFloat.h"
@@ -39,7 +34,6 @@
 #include "MuT/NodeImageMipmap.h"
 #include "MuT/NodeImageNormalComposite.h"
 #include "MuT/NodeImageResize.h"
-#include "MuT/NodeImageSwizzle.h"
 #include "MuT/NodeMaterialConstant.h"
 #include "MuT/NodeMaterialSwitch.h"
 #include "MuT/NodeMaterialTable.h"
@@ -52,7 +46,6 @@
 #include "MuCOE/Nodes/CONodeSkeletalMeshBreak.h"
 #include "MuT/NodeMaterialExternal.h"
 #include "MuT/NodeMaterialSkeletalMeshBreak.h"
-#include "MuT/UnrealPixelFormatOverride.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -512,15 +505,19 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 						return Result;
 					}
 
-					const int32 NumSwitchOptions = TypedNodeMaterialSwitch->SwitchPins.Num();
-
-					UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
-					if (NumSwitchOptions != EnumParameter->Options.Num())
 					{
-						const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different number of options. Please refresh the switch node to make sure the outcomes are labeled properly.");
-						GenerationContext.Log(Message, Node);
+						const UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
+
+						if (!DoOptionsMatchEnum(*TypedNodeMaterialSwitch, *EnumParameter))
+						{
+							const FText Message = LOCTEXT("MismatchedSwitch", "Switch enum and switch node have different options. Please refresh the switch node to make sure the outcomes are labeled properly.");
+							GenerationContext.Log(Message, Node);
+							Node->SetRefreshNodeWarning();
+						}
 					}
 
+					const int32 NumSwitchOptions = TypedNodeMaterialSwitch->SwitchPins.Num();
+					
 					UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialSwitch> SwitchNode = new UE::Mutable::Private::NodeMaterialSwitch;
 					SwitchNode->Parameter = SwitchParam;
 					SwitchNode->Options.SetNum(NumSwitchOptions);
@@ -544,7 +541,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 				}
 				else
 				{
-					GenerationContext.Log(LOCTEXT("NoEnumParamInSwitch", "Switch nodes must have an enum switch parameter. Please connect an enum and refesh the switch node."), Node);
+					GenerationContext.Log(LOCTEXT("NoEnumParamInSwitch", "Switch nodes must have an enum switch parameter. Please connect an enum and refresh the switch node."), Node);
 					return Result;
 				}
 			}(); // invoke lambda.

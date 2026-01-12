@@ -902,6 +902,38 @@ uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& SourceMetad
 }
 
 
+bool DoOptionsMatchEnum(const UCustomizableObjectNodeSwitchBase& InEditorSwitchNode,
+	const UE::Mutable::Private::NodeScalarEnumParameter& MutableScalarParameter)
+{
+	// todo: use the actual UEditor CO node once the issue UE-294591 is resolved. Currently we do need to use the core node as GenerateMutableSource is
+	// capable of navigating over the macro objects while FindInputPin is not
+	
+	const int32 EditorNodeSwitchPinsCount = InEditorSwitchNode.SwitchPins.Num();
+	if (MutableScalarParameter.Options.Num() != EditorNodeSwitchPinsCount)
+	{
+		return false;
+	}
+		
+	// Compare the name of the enum options. It expects to be able to compare the name of the switch pin with the value of the Enum Parameter
+	for (int32 ValueIndex = 0; ValueIndex < EditorNodeSwitchPinsCount; ++ValueIndex)
+	{
+		FString SwitchNodeValueName;
+		const UEdGraphPin* SwitchPin = InEditorSwitchNode.SwitchPins[ValueIndex].Get();
+		check(SwitchPin)
+
+		SwitchNodeValueName = SwitchPin->PinName.ToString();
+		const FString EnumValueName = MutableScalarParameter.Options[ValueIndex].Name;
+
+		if (EnumValueName.Compare(SwitchNodeValueName) != 0)
+		{
+			return false;
+		}
+	}
+				
+	return true;
+}
+
+
 // Convert a CustomizableObject Source Graph into a mutable source graph  
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSource(const UEdGraphPin * Pin, FMutableGraphGenerationContext & GenerationContext)
 {
