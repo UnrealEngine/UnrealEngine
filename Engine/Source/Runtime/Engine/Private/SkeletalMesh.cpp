@@ -3844,9 +3844,9 @@ bool USkeletalMesh::HasHalfEdgeBuffer(int32 LODIndex) const
 		return true;
 	}
 
-	if (TargetMeshDeformers)
+	if (GetTargetMeshDeformers())
 	{
-		for (const TSoftObjectPtr<UMeshDeformer>& MeshDeformer : TargetMeshDeformers->GetMeshDeformers())
+		for (const TSoftObjectPtr<UMeshDeformer>& MeshDeformer : GetTargetMeshDeformers()->GetMeshDeformers())
 		{
 			if (SkeletalMeshHalfEdgeBufferAccessor::IsHalfEdgeRequired(MeshDeformer))
 			{
