@@ -221,6 +221,7 @@ public:
 			.AutoWidth()
 			[
 				SNew(SCheckBox)
+				.IsEnabled_Lambda([this]() { return TreeNode->GetTreeData()->Profile->GetUATCommands().Num() > 1; })
 				.IsChecked_Lambda(GetUATCommandEnabledCheckState)
 				.OnCheckStateChanged_Lambda(SetUATCommandEnabledCheckState)
 			];

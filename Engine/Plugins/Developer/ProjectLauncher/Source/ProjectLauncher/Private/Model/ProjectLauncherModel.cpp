@@ -28,7 +28,7 @@
 namespace ProjectLauncher
 {
 	const FText ProjectLauncherText = LOCTEXT("ProjectLauncherTitle", "Project Launcher");
-	bool bUseClassicView = true;
+	bool bUseClassicView = false;
 
 	namespace CmdLineType
 	{
