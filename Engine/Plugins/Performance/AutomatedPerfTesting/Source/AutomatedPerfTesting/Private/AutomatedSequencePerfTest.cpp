@@ -332,7 +332,7 @@ void UAutomatedSequencePerfTest::OnInit()
 		}
 	}
 	
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Initialized with %hhd MapSequence combos"), MapSequenceCombos.Num());
+	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Initialized with %d MapSequence combos"), MapSequenceCombos.Num());
 }
 
 void UAutomatedSequencePerfTest::UnbindAllDelegates()

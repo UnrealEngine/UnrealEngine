@@ -54,7 +54,7 @@ void UAutomatedStaticCameraPerfTestBase::SetupTest()
 					return;
 				}
 
-				UE_LOG(LogAutomatedPerfTest, Log, TEXT("Found %hhd cameras to test in map %s"), CamerasToTest.Num(), *CurrentMapPath.GetAssetName());
+				UE_LOG(LogAutomatedPerfTest, Log, TEXT("Found %d cameras to test in map %s"), CamerasToTest.Num(), *CurrentMapPath.GetAssetName());
 
 				GetFirstPlayerController()->SetCinematicMode(true, true, true);
 
@@ -298,7 +298,7 @@ void UAutomatedStaticCameraPerfTestBase::OnInit()
 		}
 	}
 	
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Initialized with %hhd MapSequence combos"), MapsToTest.Num());
+	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Initialized with %d MapSequence combos"), MapsToTest.Num());
 	
 	// early out if there aren't actually any maps set in project settings
 	if(Settings->MapsToTest.Num() < 0)

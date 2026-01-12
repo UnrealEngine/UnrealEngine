@@ -222,7 +222,7 @@ void FAutomatedPerfTestLaunchExtensionInstance::CustomizeAutomatedTestCommandLin
 	};
 
 	const int32 IterationCount = GetConfigInteger(EConfig::User_PerProfile, IterationsConfig, DefaultIterationCount);
-	InOutCommandLine += FString::Printf(TEXT(" -iterations=%u"), IterationCount);
+	InOutCommandLine += FString::Printf(TEXT(" -iterations=%d"), IterationCount);
 
 	switch (CurrentTestType)
 	{
