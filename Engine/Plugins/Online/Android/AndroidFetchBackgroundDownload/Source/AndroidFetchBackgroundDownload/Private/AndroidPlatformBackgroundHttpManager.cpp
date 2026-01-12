@@ -21,7 +21,6 @@
 #include "Android/AndroidPlatformFile.h"
 
 #include "Containers/UnrealString.h"
-
 #include "Misc/Paths.h"
 
 #include "HAL/IConsoleManager.h"
@@ -54,6 +53,11 @@ static TAutoConsoleVariable<bool> CVarEnableCellularHandling(
 	TEXT("bgdl.EnableCellularHandling"),
 	false,
 	TEXT("Enable/disable Cellular handling in the Java layer"),
+	ECVF_Default);
+static TAutoConsoleVariable<bool> CVarStopOldJobBeforeStartingNew(
+	TEXT("bgdl.StopOldJobBeforeStartingNew"),
+	true,
+	TEXT("Enable/disable stopping for old background jobs before starting new"),
 	ECVF_Default);
 
 //Call backs called by the JNI java systems to call back into C++ code in this AndroidPlatformBackgroundHttpManager
@@ -273,6 +277,60 @@ void FAndroidPlatformBackgroundHttpManager::ActivatePendingRequests()
 	{
 		UE_CLOG(bHasPendingRequests, LogBackgroundHttpManager, Display, TEXT("Found PendingRequests to activate"));
 		UE_CLOG(bForceActiveRequestsToRequeue, LogBackgroundHttpManager, Display, TEXT("Forcing Found ActiveRequests to requeue"));
+
+		// If the worker is still running, we have to try and stop it.
+		if (CVarStopOldJobBeforeStartingNew.GetValueOnAnyThread())
+		{
+			const auto IsRunningOpt = FUEWorkManagerNativeWrapper::CheckIfBackgroundWorkerIsRunning(BackgroundHTTPWorkID);
+			if (!IsRunningOpt.IsSet())
+			{
+				static bool HasReportedCheckIfBackgroundWorkIsRunningFailing = false;
+				if (!HasReportedCheckIfBackgroundWorkIsRunningFailing)
+				{
+					HasReportedCheckIfBackgroundWorkIsRunningFailing = true;
+					UE_LOG(LogBackgroundHttpManager, Display, TEXT("Failed to check if background work ID is already, acting as if it returned false"));
+				}
+			} 
+			else if (IsRunningOpt.GetValue())
+			{
+				if (!JobStopData.IsSet())
+				{
+					// This is the first time we're noticing this! Tell the manager to quit the job, and remember when we did this.
+					UE_LOG(LogBackgroundHttpManager, Display, TEXT("Job with background workID %s is already running, stopping it now."), *BackgroundHTTPWorkID);
+					FUEWorkManagerNativeWrapper::CancelBackgroundWork(BackgroundHTTPWorkID);
+					JobStopData = FJobStopData{};
+					return;
+				}
+				else
+				{
+					constexpr int MaxStopWaitTime = 30;
+					const float StoppedSecsAgo = JobStopData->GetWaitTimeInSeconds();
+					if (StoppedSecsAgo < MaxStopWaitTime)
+					{
+						// Let's wait a little longer.
+						const int32 StoppedSecsAgoInt = static_cast<int32>(StoppedSecsAgo);
+						if (JobStopData->LastReportedSecs != StoppedSecsAgoInt)
+						{
+							JobStopData->LastReportedSecs = StoppedSecsAgoInt;
+							UE_LOG(LogBackgroundHttpManager, Display, TEXT("Job with background workID %s has been stopping for %d secs now"), *BackgroundHTTPWorkID, StoppedSecsAgoInt);
+						}
+						return;
+					}
+					else
+					{
+						// We've waited the maximum amount of seconds. Proceed.
+						UE_LOG(LogBackgroundHttpManager, Warning, TEXT("Job with background workID %s still not stopped after %d secs, continuing"), *BackgroundHTTPWorkID, MaxStopWaitTime);
+						JobStopData.Reset();
+					}
+				}
+			}
+			else if (JobStopData.IsSet())
+			{
+				// We were waiting before, but now it stopped.
+				UE_LOG(LogBackgroundHttpManager, Display, TEXT("Job with background workID %s stopped in %d secs"), *BackgroundHTTPWorkID, static_cast<int32>(JobStopData->GetWaitTimeInSeconds()));
+				JobStopData.Reset();
+			}
+		}
 
 		// UEDownloadWorker.java actively reads and _removes_ this setting, so setting it every time we schedule a request.
 		FPlatformMisc::SetCellularPreference(CellularPreference);

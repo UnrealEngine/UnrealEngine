@@ -156,6 +156,14 @@ public class UEWorkManagerJavaInterface
 		return false;
 	}
 
+	public static boolean AndroidThunkJava_IsWorkActive(Context AppContext, String TaskID)
+	{
+		WorkManager workManager = WorkManager.getInstance(AppContext.getApplicationContext());
+		boolean bIsActive = isWorkScheduled(workManager, TaskID);
+		Log.error("AndroidThunkJava_IsWorkActive: " + TaskID + " is active: " + bIsActive);
+		return bIsActive;
+	}
+
 	public static boolean AndroidThunkJava_RegisterWork(Context AppContext, String TaskID, FWorkRequestParametersJavaInterface InParams)
 	{
 		boolean bOnlyOneTask = false;

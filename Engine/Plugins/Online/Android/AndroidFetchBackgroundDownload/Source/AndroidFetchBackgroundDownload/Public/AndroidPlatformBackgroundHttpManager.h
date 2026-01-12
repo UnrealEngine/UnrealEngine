@@ -18,6 +18,8 @@
 #include "Android/AndroidJNI.h"
 #include "Android/AndroidApplication.h"
 
+#include "Misc/DateTime.h"
+
 //Forward Declarations
 struct FPolyglotTextData;
 
@@ -206,6 +208,16 @@ private:
 	};
 
 	static FJavaClassInfo JavaInfo;
+
+	struct FJobStopData
+	{
+		FDateTime StartTime = FDateTime::UtcNow();
+		int32 LastReportedSecs = 0;
+		double GetWaitTimeInSeconds() const {
+			return (FDateTime::UtcNow() - StartTime).GetTotalSeconds();
+		}
+	};
+	TOptional<FJobStopData> JobStopData;
 
 protected:
 	//We only want to respond to certain broadcast java-side work if we have scheduled BGWork

@@ -107,6 +107,7 @@ public:
 		jmethodID GetApplicationContextMethod;
 
 		jmethodID JavaInterface_Method_RegisterWork;
+		jmethodID JavaInterface_Method_IsWorkActive;
 		jmethodID JavaInterface_Method_CancelWork;
 		jmethodID JavaInterface_Method_CreateWorkRequestParameters;
 
@@ -126,6 +127,7 @@ public:
 public:
 	//Functions used to control work
 	static bool ScheduleBackgroundWork(FString UniqueWorkName, FWorkRequestParametersNative& WorkParameters);
+	static TOptional<bool> CheckIfBackgroundWorkerIsRunning(FString UniqueWorkName);
 	static void CancelBackgroundWork(FString UniqueWorkName);
 	
 	static FJavaClassInfo JavaInfo;
