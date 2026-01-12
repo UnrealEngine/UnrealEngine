@@ -7,10 +7,10 @@
 
 #include "Async/SharedLock.h"
 #include "Async/UniqueLock.h"
-#include "HAL/LowLevelMemStats.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/LLM/LLMPrivate.h"
+#include "HAL/LowLevelMemStats.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "HAL/PlatformMemory.h" // for page allocation association.
 #include "MemPro/MemProProfiler.h"
@@ -4703,7 +4703,7 @@ const FTagData* FLLMTracker::FLowLevelAllocInfo::GetTag(FLLMGlobals& InLLMRef
 
 #if LLM_ENABLED_FULL_TAGS
 
-int32 FLLMTracker::FLowLevelAllocInfo::GetCompressedTag(ELLMTagSet InTagSet)
+int32 FLLMTracker::FLowLevelAllocInfo::GetCompressedTag(ELLMTagSet InTagSet) const
 {
 #if !LLM_ALLOW_ASSETS_TAGS && !LLM_ALLOW_UOBJECTCLASSES_TAGS
 	return (InTagSet == ELLMTagSet::None) ? Tag : InvalidCompressedTagValue;
@@ -4728,7 +4728,7 @@ void FLLMTracker::FLowLevelAllocInfo::SetCompressedTag(int32 InTag, ELLMTagSet I
 
 #else // LLM_ENABLED_FULL_TAGS
 
-ELLMTag FLLMTracker::FLowLevelAllocInfo::GetCompressedTag()
+ELLMTag FLLMTracker::FLowLevelAllocInfo::GetCompressedTag() const
 {
 	return Tag;
 }
@@ -4855,7 +4855,8 @@ void FLLMTracker::PopTag(ELLMTagSet TagSet)
 	State->PopTag(TagSet);
 }
 
-void FLLMTracker::TrackAllocation(const void* Ptr, int64 Size, ELLMTag DefaultTag, ELLMAllocType AllocType, bool bTrackInMemPro)
+void FLLMTracker::TrackAllocation(const void* Ptr, int64 Size, ELLMTag DefaultTag, ELLMAllocType AllocType,
+	bool bTrackInMemPro)
 {
 	FLLMThreadState* State = GetOrCreateState();
 	const FTagData* TagData = State->GetTopTag(ELLMTagSet::None);
@@ -4866,7 +4867,8 @@ void FLLMTracker::TrackAllocation(const void* Ptr, int64 Size, ELLMTag DefaultTa
 	TrackAllocation(Ptr, Size, TagData, AllocType, State, bTrackInMemPro);
 }
 
-void FLLMTracker::TrackAllocation(const void* Ptr, int64 Size, FName DefaultTag, ELLMAllocType AllocType, bool bTrackInMemPro)
+void FLLMTracker::TrackAllocation(const void* Ptr, int64 Size, FName DefaultTag, ELLMAllocType AllocType,
+	bool bTrackInMemPro)
 {
 	FLLMThreadState* State = GetOrCreateState();
 	const FTagData* TagData = State->GetTopTag(ELLMTagSet::None);
@@ -5528,9 +5530,9 @@ bool FLLMTracker::DumpForkedAllocationInfo()
 
 
 #if LLM_ENABLED_FULL_TAGS
-	for (TPair<int32, FCounts>& P : CountsPerTag)
+	for (const TPair<int32, FCounts>& P : CountsPerTag)
 #else
-	for (TPair<ELLMTag, FCounts>& P : CountsPerTag)
+	for (const TPair<ELLMTag, FCounts>& P : CountsPerTag)
 #endif
 	{
 		FLowLevelAllocInfo AllocInfoPlaceholder;
@@ -5737,7 +5739,8 @@ TArray<const FTagData*> FLLMTracker::GetTagDatas(ELLMTagSet TagSet)
 	});
 }
 
-void FLLMTracker::GetTagsNamesWithAmount(TMap<FName, uint64>& OutTagsNamesWithAmount, ELLMTagSet TagSet /* = ELLMTagSet::None */)
+void FLLMTracker::GetTagsNamesWithAmount(TMap<FName, uint64>& OutTagsNamesWithAmount,
+	ELLMTagSet TagSet /* = ELLMTagSet::None */)
 {
 	for (const TPair<const FTagData*, FTrackerTagSizeData>& It : TagSizes)
 	{
@@ -5950,7 +5953,7 @@ void FLLMThreadState::PopTag(ELLMTagSet TagSet)
 	TagStack[static_cast<int32>(TagSet)].Pop(EAllowShrinking::No);
 }
 
-const FTagData* FLLMThreadState::GetTopTag(ELLMTagSet TagSet)
+const FTagData* FLLMThreadState::GetTopTag(ELLMTagSet TagSet) const
 {
 	if (TagStack[static_cast<int32>(TagSet)].Num() == 0)
 	{
