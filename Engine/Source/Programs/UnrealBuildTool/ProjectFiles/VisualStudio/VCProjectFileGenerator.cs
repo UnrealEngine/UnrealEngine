@@ -438,6 +438,47 @@ namespace UnrealBuildTool
 			}
 		}
 
+		protected override void GenerateAutomationProjectFiles(
+			List<FileReference> AllGameProjects,
+			PlatformProjectGeneratorCollection PlatformProjectGenerators,
+			ILogger Logger)
+		{
+			if (Settings.ProjectFileFormat == VCProjectFileFormat.VisualStudio2022)
+			{
+				Logger.LogInformation(
+					"Visual Studio 2022 does not support .NET 10.0 C# projects, these projects will not be added to the generated automation solution as the current dotnet runtime version is '{Version}'. Compiling with an older dotnet SDK from Visual Studio can cause errors.",
+					System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);
+				Logger.LogInformation("Please generate the Visual Studio 2026 solution if .NET 10.0 C# project support is required.");
+				return;
+			}
+
+			// We expect this to be called as part of a call that also writes a C++ solution too, so we have to make sure to put
+			// this property back to its original value when done.
+			string OriginalPrimaryProjectName = PrimaryProjectName;
+			PrimaryProjectFolder OriginalRootFolder = RootFolder;
+			List<ProjectFile> OriginalAutomationProjectFiles = [.. AutomationProjectFiles];
+			try
+			{
+				PrimaryProjectName = $"Automation_{PrimaryProjectName}";
+				RootFolder = new(this, "<Root>");
+				AutomationProjectFiles.Clear();
+
+				AddAutomationProjects(AllGameProjects);
+
+				using (Timeline.ScopeEvent("Writing automation project files", Logger))
+				{
+					WriteProjectFiles(PlatformProjectGenerators, Logger);
+				}
+			}
+			finally
+			{
+				PrimaryProjectName = OriginalPrimaryProjectName;
+				RootFolder = OriginalRootFolder;
+				AutomationProjectFiles.Clear();
+				AutomationProjectFiles.AddRange(OriginalAutomationProjectFiles);
+			}
+		}
+
 		/// <summary>
 		/// Used to sort VC solution config names along with the config and platform values
 		/// </summary>

@@ -118,6 +118,27 @@ namespace UnrealBuildTool
 			return null;
 		}
 
+		public IEnumerable<ProjectFile> EnumerateAllDescendantProjects()
+		{
+#pragma warning disable CA2002 // Class is internal, safe to suppress
+			lock (this)
+#pragma warning restore CA2002
+			{
+				foreach (ProjectFile Project in ChildProjects)
+				{
+					yield return Project;
+				}
+
+				foreach (PrimaryProjectFolder Folder in SubFolders)
+				{
+					foreach (ProjectFile Project in Folder.EnumerateAllDescendantProjects())
+					{
+						yield return Project;
+					}
+				}
+			}
+		}
+
 		/// Owner project generator
 		readonly ProjectFileGenerator OwnerProjectFileGenerator;
 
@@ -550,10 +571,13 @@ namespace UnrealBuildTool
 				}
 			}
 
-			PrimaryProjectFolder Folder;
-			lock (ProgramsFolder)
+			PrimaryProjectFolder Folder = ProgramsFolder;
+			if (!String.IsNullOrWhiteSpace(ProgramSubDirectory))
 			{
-				Folder = ProgramsFolder.AddSubFolder(ProgramSubDirectory);
+				lock (ProgramsFolder)
+				{
+					Folder = ProgramsFolder.AddSubFolder(ProgramSubDirectory);
+				}
 			}
 			DirectoryReference SamplesDirectory = DirectoryReference.Combine(Unreal.RootDirectory, "Samples");
 
@@ -1141,6 +1165,12 @@ namespace UnrealBuildTool
 			// Build the list of games to generate projects for
 			List<FileReference> AllGameProjects = FindGameProjects(Logger);
 
+			// Run automation after setup but before we start adding C++ projects.
+			if (!Arguments.Any(Arg => Arg.Equals("-NOAUTOMATION", StringComparison.OrdinalIgnoreCase)))
+			{
+				GenerateAutomationProjectFiles(AllGameProjects, PlatformProjectGenerators, Logger);
+			}
+
 			// before we detect targets, if we allow hybrid content only projects, look for hybrid projects and create .Target.cs files as needed
 			if (bAllowContentOnlyProjects)
 			{
@@ -1490,6 +1520,125 @@ namespace UnrealBuildTool
 				Logger.LogDebug("Project generation complete ({GeneratedProjectFilesCount} generated, {OtherProjectFilesCount} imported)", GeneratedProjectFiles.Count, OtherProjectFiles.Count);
 			}
 			return bSuccess;
+		}
+
+		protected virtual void GenerateAutomationProjectFiles(
+			List<FileReference> AllGameProjects,
+			PlatformProjectGeneratorCollection PlatformProjectGenerators,
+			ILogger Logger)
+		{
+			// Currently only implemented for Visual Studio.
+		}
+
+		protected void AddAutomationProjects(List<FileReference> AllGameProjects)
+		{
+			using ITimelineEvent AutomationProjectTimer = Timeline.ScopeEvent("Adding Automation Projects");
+
+			List<Task> DotnetProjectTasks = [];
+
+			DotnetProjectTasks.Add(Task.Run(() => AddAutomationToolProject(RootFolder)));
+
+			DotnetProjectTasks.Add(Task.Run(() =>
+				AddRulesModules(Rules.RulesFileType.AutomationModule, "", AutomationProjectFiles, AllGameProjects, RootFolder, RootFolder)));
+			Task.WaitAll([.. DotnetProjectTasks]);
+
+			PrimaryProjectFolder DependenciesFolder;
+			lock (RootFolder)
+			{
+				DependenciesFolder = RootFolder.AddSubFolder("Dependencies");
+			}
+
+			while (DotnetProjectTasks.Count != 0)
+			{
+				DotnetProjectTasks = GetDotnetDependencies(RootFolder, DependenciesFolder);
+				Task.WaitAll([.. DotnetProjectTasks]);
+			}
+
+			PrimaryProjectFolder TestsFolder = RootFolder.AddSubFolder("Tests");
+			DotnetProjectTasks = GetDotnetTests(RootFolder, TestsFolder);
+			Task.WaitAll([.. DotnetProjectTasks]);
+		}
+
+		/// <summary>
+		/// Get a single level of dotnet dependency projects. Should be called recursively until it yields no more results.
+		/// </summary>
+		protected List<Task> GetDotnetDependencies(PrimaryProjectFolder FolderToScan, PrimaryProjectFolder FolderToAddTo)
+		{
+			HashSet<FileReference> ProjectFileReferences = [];
+			HashSet<FileReference> NewProjects = [];
+			List<Task> ProjectTasks = [];
+
+			foreach (VCSharpProjectFile Project in FolderToScan.EnumerateAllDescendantProjects().OfType<VCSharpProjectFile>())
+			{
+				ProjectFileReferences.Add(Project.ProjectFilePath);
+			}
+
+			foreach (VCSharpProjectFile Project in FolderToScan.EnumerateAllDescendantProjects().OfType<VCSharpProjectFile>())
+			{
+				IDotnetProjectInfo ProjectInfo = Project.GetProjectInfo(UnrealTargetConfiguration.Debug);
+				foreach (FileReference ProjectReference in ProjectInfo.ProjectReferences.Keys)
+				{
+					if (!ProjectFileReferences.Contains(ProjectReference) && !NewProjects.Contains(ProjectReference))
+					{
+						NewProjects.Add(ProjectReference);
+						ProjectTasks.Add(Task.Run(() =>
+						{
+							using ITimelineEvent _ = Timeline.ScopeEvent(ProjectReference.GetFileName());
+							VCSharpProjectFile Project = CSharpProjCache[ProjectReference];
+							Project.ShouldBuildForAllSolutionTargets = false;
+							AddExistingProjectFile(Project);
+							lock (FolderToAddTo)
+							{
+								FolderToAddTo.ChildProjects.Add(Project);
+							}
+						}));
+					}
+				}
+			}
+
+			return ProjectTasks;
+		}
+
+		protected List<Task> GetDotnetTests(PrimaryProjectFolder FolderToScan, PrimaryProjectFolder FolderToAddTo)
+		{
+			HashSet<FileReference> ProjectFileReferences = [];
+			List<Task> ProjectTasks = [];
+
+			foreach (VCSharpProjectFile Project in FolderToScan.EnumerateAllDescendantProjects().OfType<VCSharpProjectFile>())
+			{
+				ProjectFileReferences.Add(Project.ProjectFilePath);
+			}
+
+			foreach (VCSharpProjectFile Project in FolderToScan.EnumerateAllDescendantProjects().OfType<VCSharpProjectFile>())
+			{
+				FileReference ProjectReference = Project.ProjectFilePath;
+				string ProjectName = ProjectReference.GetFileNameWithoutExtension();
+				string TestProjectName = $"{ProjectName}.Tests";
+
+				// Project `Engine\Source\Programs\Foo\Foo.csproj` should have test project `Engine\Source\Programs\Foo.Tests\Foo.Tests.csproj`
+				DirectoryReference? ParentDirectory = ProjectReference.Directory.ParentDirectory;
+				if (ParentDirectory is null)
+				{
+					continue;
+				}
+				FileReference MaybeTestProject = FileReference.Combine(ParentDirectory, TestProjectName, $"{TestProjectName}.csproj");
+				if (FileReference.Exists(MaybeTestProject) && !ProjectFileReferences.Contains(MaybeTestProject))
+				{
+					ProjectTasks.Add(Task.Run(() =>
+					{
+						using ITimelineEvent _ = Timeline.ScopeEvent(MaybeTestProject.GetFileName());
+						VCSharpProjectFile Project = CSharpProjCache[MaybeTestProject];
+						Project.ShouldBuildForAllSolutionTargets = false;
+						AddExistingProjectFile(Project);
+						lock (FolderToAddTo)
+						{
+							FolderToAddTo.ChildProjects.Add(Project);
+						}
+					}));
+				}
+			}
+
+			return ProjectTasks;
 		}
 
 		private void AddDotnetProjects(List<FileReference> AllGameProjects, Dictionary<RulesAssembly, DirectoryReference> RulesAssemblies, ILogger Logger)
