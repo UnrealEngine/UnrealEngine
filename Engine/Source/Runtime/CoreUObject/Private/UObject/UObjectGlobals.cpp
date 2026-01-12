@@ -3070,6 +3070,8 @@ UObject* StaticDuplicateObjectEx( FObjectDuplicationParameters& Parameters )
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		while (Writer.UnserializedCells.Num())
 		{
+			AutoRTFM::UnreachableIfClosed("VerseVM does not support serialization in the closed");
+
 			Verse::VCell* Cell = Writer.UnserializedCells.Pop();
 
 			int32 ReferencesBegin = Writer.ReferencedCells.Num();
@@ -3100,6 +3102,8 @@ UObject* StaticDuplicateObjectEx( FObjectDuplicationParameters& Parameters )
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	for (const FSerializedCell& Entry : SerializedCells)
 	{
+		AutoRTFM::UnreachableIfClosed("VerseVM does not support serialization in the closed");
+
 		Verse::VCell* SerializedCell = Entry.Cell;
 		Reader.Seek(Entry.LayoutOffset);
 
@@ -3136,6 +3140,7 @@ UObject* StaticDuplicateObjectEx( FObjectDuplicationParameters& Parameters )
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	for (int32 Index : SerializedCellOrder)
 	{
+		AutoRTFM::UnreachableIfClosed("VerseVM does not support serialization in the closed");
 		const FSerializedCell& Entry = SerializedCells[Index];
 		Verse::VCell* SerializedCell = Entry.Cell;
 		Reader.Seek(Entry.Offset);

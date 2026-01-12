@@ -175,7 +175,7 @@ struct FOpEmitter
 		Outer.bHandlesUnwind = false;
 	}
 
-	COREUOBJECT_API VProcedure& MakeProcedure(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API VProcedure& MakeProcedure(FAllocationContext Context);
 
 #define VISIT_OP(Name)                                                  \
 	template <typename... ArgumentTypes>                                \

@@ -66,16 +66,19 @@ enum class EVisitState
 #if WITH_VERSE_VM
 struct FRunningContext;
 
-COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, VValue, EValueJSONFormat, FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
+AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext, VValue, EValueJSONFormat, AUTORTFM_IMPLICIT_DISABLE FToJsonCallback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
 #endif
 
 COREUOBJECT_API TSharedRef<FJsonValue> Int64ToJson(int64 Arg);
 
 COREUOBJECT_API bool TryGetInt64(const FJsonValue& JsonValue, int64& Int64Value);
 
+AUTORTFM_DISABLE_IF(WITH_VERSE_VM)
 COREUOBJECT_API TSharedPtr<FJsonValue> Wrap(const TSharedPtr<FJsonValue>& Value, EValueJSONFormat Format);
+AUTORTFM_DISABLE_IF(WITH_VERSE_VM)
 COREUOBJECT_API TSharedPtr<FJsonValue> Unwrap(const TSharedPtr<FJsonValue>& Value, EValueJSONFormat Format);
 
+AUTORTFM_DISABLE_IF(WITH_VERSE_VM)
 COREUOBJECT_API TSharedPtr<FJsonValue> Wrap(const TSharedPtr<FJsonValue>& Value);
 COREUOBJECT_API TSharedPtr<FJsonValue> Unwrap(const FJsonValue& Value);
 
