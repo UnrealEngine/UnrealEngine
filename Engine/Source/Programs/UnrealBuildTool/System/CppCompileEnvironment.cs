@@ -368,6 +368,11 @@ namespace UnrealBuildTool
 		public bool bAutoRTFMClosedStaticLinkage = false;
 
 		/// <summary>
+		/// Whether we should instrument all memory accesses for redirection
+		/// </summary>
+		public bool bAutoRTFMRedirectionInstrumentation = false;
+
+		/// <summary>
 		/// If unity builds are enabled this can be used to override if this specific module will build using Unity.
 		/// This is set using the per module configurations in BuildConfiguration.
 		/// </summary>
@@ -890,6 +895,7 @@ namespace UnrealBuildTool
 			AutoRTFMExternalMappingFiles = new(Other.AutoRTFMExternalMappingFiles);
 			bAutoRTFMVerify = Other.bAutoRTFMVerify;
 			bAutoRTFMClosedStaticLinkage = Other.bAutoRTFMClosedStaticLinkage;
+			bAutoRTFMRedirectionInstrumentation = Other.bAutoRTFMRedirectionInstrumentation;
 			bCodeCoverage = Other.bCodeCoverage;
 			OptimizationLevel = Other.OptimizationLevel;
 			FPSemantics = Other.FPSemantics;

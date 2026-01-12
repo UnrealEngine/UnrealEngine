@@ -40,10 +40,33 @@ bool GAutoRTFMEnsureOnInternalAbort = true;
 // ProcessAllPendingOpenToClosedRegistrations() when autortfm_initialize()
 // is called.
 autortfm_open_to_closed_table* GPendingOpenToClosedRegistrations = nullptr;
+}
 
 constexpr int GMaxRegisteredHeapRedirects = 4;
 AutoRTFM::FHeapRedirectCallbacks GRegisteredHeapRedirects[GMaxRegisteredHeapRedirects];
 int GNumRegisteredHeapRedirects = 0;
+
+AutoRTFM::FHeapRedirectCallbacks* FindHeapRedirectCallbacksForAddressSpace(uint32_t AddressSpace)
+{
+	static AutoRTFM::FHeapRedirectCallbacks* CachedRedirectCallbacks = nullptr;
+
+	if (CachedRedirectCallbacks && (CachedRedirectCallbacks->AddressSpace == AddressSpace))
+	{
+		return CachedRedirectCallbacks;
+	}
+
+	for (int RedirectedHeapIndex = 0; RedirectedHeapIndex < GNumRegisteredHeapRedirects; RedirectedHeapIndex++)
+	{
+		AutoRTFM::FHeapRedirectCallbacks* HeapRedirects = &GRegisteredHeapRedirects[RedirectedHeapIndex];
+
+		if (HeapRedirects->AddressSpace == AddressSpace)
+		{
+			CachedRedirectCallbacks = HeapRedirects;
+			return HeapRedirects;
+		}
+	}
+
+	return nullptr;
 }
 #endif  // UE_AUTORTFM
 
@@ -1127,29 +1150,81 @@ void ForTheRuntime::RegisterOnAbortFromTheOpen(TTask<void()>&& Work)
 
 void ForTheRuntime::RedirectedLoad(uint32_t AddressSpace, void* DestPointer, uint64_t Size, uint64_t SourceAddress)
 {
-	for (int RedirectedHeapIndex = 0; RedirectedHeapIndex < GNumRegisteredHeapRedirects; RedirectedHeapIndex++)
+	if (FHeapRedirectCallbacks* HeapRedirects = FindHeapRedirectCallbacksForAddressSpace(AddressSpace))
 	{
-		FHeapRedirectCallbacks* HeapRedirects = &GRegisteredHeapRedirects[RedirectedHeapIndex];
+		HeapRedirects->RedirectedLoad(DestPointer, Size, SourceAddress);
+	}
+}
 
-		if (HeapRedirects->AddressSpace == AddressSpace)
-		{
-			HeapRedirects->RedirectedLoad(DestPointer, Size, SourceAddress);
-			return;
-		}
+void ForTheRuntime::RedirectedLoad8(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress)
+{
+	if (FHeapRedirectCallbacks* HeapRedirects = FindHeapRedirectCallbacksForAddressSpace(AddressSpace))
+	{
+		HeapRedirects->RedirectedLoad8(DestPointer, SourceAddress);
+	}
+}
+
+void ForTheRuntime::RedirectedLoad4(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress)
+{
+	if (FHeapRedirectCallbacks* HeapRedirects = FindHeapRedirectCallbacksForAddressSpace(AddressSpace))
+	{
+		HeapRedirects->RedirectedLoad4(DestPointer, SourceAddress);
+	}
+}
+
+void ForTheRuntime::RedirectedLoad2(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress)
+{
+	if (FHeapRedirectCallbacks* HeapRedirects = FindHeapRedirectCallbacksForAddressSpace(AddressSpace))
+	{
+		HeapRedirects->RedirectedLoad2(DestPointer, SourceAddress);
+	}
+}
+
+void ForTheRuntime::RedirectedLoad1(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress)
+{
+	if (FHeapRedirectCallbacks* HeapRedirects = FindHeapRedirectCallbacksForAddressSpace(AddressSpace))
+	{
+		HeapRedirects->RedirectedLoad1(DestPointer, SourceAddress);
 	}
 }
 
 void ForTheRuntime::RedirectedStore(uint32_t AddressSpace, uint64_t DestAddress, uint64_t Size, const void* SourcePointer)
 {
-	for (int RedirectedHeapIndex = 0; RedirectedHeapIndex < GNumRegisteredHeapRedirects; RedirectedHeapIndex++)
+	if (FHeapRedirectCallbacks* HeapRedirects = FindHeapRedirectCallbacksForAddressSpace(AddressSpace))
 	{
-		FHeapRedirectCallbacks* HeapRedirects = &GRegisteredHeapRedirects[RedirectedHeapIndex];
+		HeapRedirects->RedirectedStore(DestAddress, Size, SourcePointer);
+	}
+}
 
-		if (HeapRedirects->AddressSpace == AddressSpace)
-		{
-			HeapRedirects->RedirectedStore(DestAddress, Size, SourcePointer);
-			return;
-		}
+void ForTheRuntime::RedirectedStore8(uint32_t AddressSpace, uint64_t DestAddress, const void* SourcePointer)
+{
+	if (FHeapRedirectCallbacks* HeapRedirects = FindHeapRedirectCallbacksForAddressSpace(AddressSpace))
+	{
+		HeapRedirects->RedirectedStore8(DestAddress, SourcePointer);
+	}
+}
+
+void ForTheRuntime::RedirectedStore4(uint32_t AddressSpace, uint64_t DestAddress, const void* SourcePointer)
+{
+	if (FHeapRedirectCallbacks* HeapRedirects = FindHeapRedirectCallbacksForAddressSpace(AddressSpace))
+	{
+		HeapRedirects->RedirectedStore4(DestAddress, SourcePointer);
+	}
+}
+
+void ForTheRuntime::RedirectedStore2(uint32_t AddressSpace, uint64_t DestAddress, const void* SourcePointer)
+{
+	if (FHeapRedirectCallbacks* HeapRedirects = FindHeapRedirectCallbacksForAddressSpace(AddressSpace))
+	{
+		HeapRedirects->RedirectedStore2(DestAddress, SourcePointer);
+	}
+}
+
+void ForTheRuntime::RedirectedStore1(uint32_t AddressSpace, uint64_t DestAddress, const void* SourcePointer)
+{
+	if (FHeapRedirectCallbacks* HeapRedirects = FindHeapRedirectCallbacksForAddressSpace(AddressSpace))
+	{
+		HeapRedirects->RedirectedStore1(DestAddress, SourcePointer);
 	}
 }
 
@@ -1167,15 +1242,29 @@ void RegisterHeapRedirectCallbacks(FHeapRedirectCallbacks Callbacks)
 {
 	AUTORTFM_ASSERT(GNumRegisteredHeapRedirects < GMaxRegisteredHeapRedirects);
 
+	// helper for handling casting the return type to the input function signature
+	auto LookupClosedHelper = [](auto InFunction) -> decltype(InFunction)
+	{
+		using FnType = decltype(InFunction);
+
+		return reinterpret_cast<FnType>(autortfm_lookup_function(reinterpret_cast<void*>(InFunction), "RegisterHeapRedirects"));
+	};
+
 	// when loads and stores get redirected, it seems useful to not make a closed->open transition
 	// so that the redirect callbacks can abort the transaction, etc. So here in the registration
 	// function we translate the function pointers passed in to be their closed variants
 	FHeapRedirectCallbacks ClosedCallbacks;
 	ClosedCallbacks.AddressSpace = Callbacks.AddressSpace;
-	ClosedCallbacks.RedirectedLoad = reinterpret_cast<void (*)(void*, uint64_t, uint64_t)>(
-		autortfm_lookup_function(reinterpret_cast<void*>(Callbacks.RedirectedLoad), "RegisterHeapRedirects"));
-	ClosedCallbacks.RedirectedStore = reinterpret_cast<void (*)(uint64_t, uint64_t, const void*)>(
-		autortfm_lookup_function(reinterpret_cast<void*>(Callbacks.RedirectedStore), "RegisterHeapRedirects"));
+	ClosedCallbacks.RedirectedLoad = LookupClosedHelper(Callbacks.RedirectedLoad);
+	ClosedCallbacks.RedirectedLoad8 = LookupClosedHelper(Callbacks.RedirectedLoad8);
+	ClosedCallbacks.RedirectedLoad4 = LookupClosedHelper(Callbacks.RedirectedLoad4);
+	ClosedCallbacks.RedirectedLoad2 = LookupClosedHelper(Callbacks.RedirectedLoad2);
+	ClosedCallbacks.RedirectedLoad1 = LookupClosedHelper(Callbacks.RedirectedLoad1);
+	ClosedCallbacks.RedirectedStore = LookupClosedHelper(Callbacks.RedirectedStore);
+	ClosedCallbacks.RedirectedStore8 = LookupClosedHelper(Callbacks.RedirectedStore8);
+	ClosedCallbacks.RedirectedStore4 = LookupClosedHelper(Callbacks.RedirectedStore4);
+	ClosedCallbacks.RedirectedStore2 = LookupClosedHelper(Callbacks.RedirectedStore2);
+	ClosedCallbacks.RedirectedStore1 = LookupClosedHelper(Callbacks.RedirectedStore1);
 	GRegisteredHeapRedirects[GNumRegisteredHeapRedirects++] = ClosedCallbacks;
 }
 

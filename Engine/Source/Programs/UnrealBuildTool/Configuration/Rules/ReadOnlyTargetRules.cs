@@ -138,6 +138,7 @@ namespace UnrealBuildTool
 		public bool bUseAutoRTFMVerifier => Inner.bUseAutoRTFMVerifier;
 		public bool bAutoRTFMVerify => Inner.bAutoRTFMVerify;
 		public bool bAutoRTFMClosedStaticLinkage => Inner.bAutoRTFMClosedStaticLinkage;
+		public bool bAutoRTFMRedirectionInstrumentation => Inner.bAutoRTFMRedirectionInstrumentation;
 
 		public bool bUseChaosMemoryTracking => Inner.bUseChaosMemoryTracking;
 

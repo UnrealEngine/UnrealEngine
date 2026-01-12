@@ -1539,6 +1539,11 @@ namespace UnrealBuildTool
 				{
 					Arguments.Add("-Xclang -mllvm -Xclang -autortfm-closed-static-linkage");
 				}
+
+				if (CompileEnvironment.bAutoRTFMRedirectionInstrumentation)
+				{
+					Arguments.Add("-Xclang -mllvm -Xclang -autortfm-enable-redirection-instrumentation");
+				}
 			}
 		}
 
@@ -1592,6 +1597,11 @@ namespace UnrealBuildTool
 				if (CompileEnvironment.bAutoRTFMClosedStaticLinkage)
 				{
 					Arguments.Add("-Xclang -mllvm -Xclang -autortfm-closed-static-linkage");
+				}
+
+				if (CompileEnvironment.bAutoRTFMRedirectionInstrumentation)
+				{
+					Arguments.Add("-Xclang -mllvm -Xclang -autortfm-enable-redirection-instrumentation");
 				}
 			}
 		}

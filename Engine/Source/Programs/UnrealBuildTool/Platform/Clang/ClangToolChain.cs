@@ -464,6 +464,11 @@ namespace UnrealBuildTool
 			{
 				Arguments.Add("-Xclang -mllvm -Xclang -autortfm-closed-static-linkage");
 			}
+
+			if (CompileEnvironment.bAutoRTFMRedirectionInstrumentation)
+			{
+				Arguments.Add("-Xclang -mllvm -Xclang -autortfm-enable-redirection-instrumentation");
+			}
 		}
 
 		protected virtual void GetCStandardCompileArgument(CppCompileEnvironment CompileEnvironment, List<string> Arguments)

@@ -991,6 +991,14 @@ namespace UnrealBuildTool
 		public bool bAutoRTFMClosedStaticLinkage { get; set; } = false;
 
 		/// <summary>
+		/// Whether to instrument all memory accesses for redirection.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-AutoRTFMRedirectionInstrumentation", Value = "true")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public bool bAutoRTFMRedirectionInstrumentation { get; set; } = false;
+
+		/// <summary>
 		/// Whether to compile in checked chaos features for debugging
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
