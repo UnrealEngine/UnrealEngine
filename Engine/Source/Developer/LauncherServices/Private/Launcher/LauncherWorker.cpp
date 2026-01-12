@@ -408,6 +408,17 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 		LexToString(InBuildCookRun->GetBuildConfiguration()),
 		LexToString(InBuildCookRun->GetBuildConfiguration()));
 
+	// we never want to build the editor when launching from the editor or running with an installed engine (which can't rebuild itself)
+	UATCommand += GIsEditor || FApp::IsEngineInstalled() ? TEXT(" -nocompileeditor") : TEXT("");
+	UATCommand += FApp::IsEngineInstalled() ? TEXT(" -installed") : TEXT("");
+
+	// specify the path to the editor exe if necessary
+	FString EditorExe =  InProfile->GetEditorExe();
+	if(EditorExe.Len() > 0)
+	{
+		UATCommand += FString::Printf(TEXT(" -unrealexe=\"%s\""), *EditorExe);
+	}
+
 	FGuid SessionId(FGuid::NewGuid());
 	FString InitialMap = InBuildCookRun->GetDefaultLaunchRole()->GetInitialMap();
 	if (InitialMap.IsEmpty() && InBuildCookRun->GetCookedMaps().Num() == 1)
@@ -1769,7 +1780,7 @@ void FLauncherWorker::CreateAndExecuteTasks( const ILauncherProfileRef& InProfil
 	}
 
 
-	TSharedPtr<FLauncherTask> LaunchTask = MakeShareable(new FLauncherUATTask(UATCommandString, TEXT("Launch Task"), TEXT("Launching UAT..."), ReadPipe, WritePipe, InProfile->GetEditorExe(), ProcHandle, this, StartString));
+	TSharedPtr<FLauncherTask> LaunchTask = MakeShareable(new FLauncherUATTask(UATCommandString, TEXT("Launch Task"), TEXT("Launching UAT..."), ReadPipe, WritePipe, ProcHandle, this, StartString));
 	AddTask(LaunchTask);
 	for (int32 Index = 0; Index < Commands.Num(); ++Index)
 	{

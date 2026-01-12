@@ -17,13 +17,12 @@ class FLauncherUATTask
 {
 public:
 
-	FLauncherUATTask( const FString& InCommandLine, const FString& InName, const FString& InDesc, void* InReadPipe, void* InWritePipe, const FString& InEditorExe, FProcHandle& InProcessHandle, ILauncherWorker* InWorker, const FString& InCommandEnd)
+	FLauncherUATTask( const FString& InCommandLine, const FString& InName, const FString& InDesc, void* InReadPipe, void* InWritePipe, FProcHandle& InProcessHandle, ILauncherWorker* InWorker, const FString& InCommandEnd)
 		: FLauncherTask(InName, InDesc)
 
 		, CommandLine(InCommandLine)
 		, ReadPipe(InReadPipe)
 		, WritePipe(InWritePipe)
-		, EditorExe(InEditorExe)
 		, ProcessHandle(InProcessHandle)
 		, CommandText(InCommandEnd)
 	{
@@ -62,16 +61,7 @@ protected:
 		// Only allow UAT to compile scripts dynamically if we pass -development or we have the IsBuildingUAT property set, the latter of which should not allow itself to be set in installed situations.
 		bool bAllowCompile = true;
 		UATCommandLine += (bAllowCompile && (FParse::Param( FCommandLine::Get(), TEXT("development") ) || ChainState.Profile->IsBuildingUAT())) ? TEXT("") : TEXT(" -nocompile");
-		// we never want to build the editor when launching from the editor or running with an installed engine (which can't rebuild itself)
-		UATCommandLine += GIsEditor || FApp::IsEngineInstalled() ? TEXT(" -nocompileeditor") : TEXT("");
-		UATCommandLine += FApp::IsEngineInstalled() ? TEXT(" -installed") : TEXT("");
 		UATCommandLine += TEXT(" -utf8output");
-
-		// specify the path to the editor exe if necessary
-		if(EditorExe.Len() > 0)
-		{
-			UATCommandLine += FString::Printf(TEXT(" -unrealexe=\"%s\""), *EditorExe);
-		}
 
 		// specialized command arguments for this particular task
 		UATCommandLine += TEXT(" ");
@@ -116,9 +106,6 @@ private:
 	// read and write pipe
 	void* ReadPipe = nullptr;
 	void* WritePipe = nullptr;
-
-	// The editor executable that UAT should use
-	FString EditorExe;
 
 	// process handle
 	FProcHandle& ProcessHandle;
