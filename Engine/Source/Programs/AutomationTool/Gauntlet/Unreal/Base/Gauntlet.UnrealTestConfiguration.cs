@@ -328,7 +328,7 @@ namespace Gauntlet
 
 		public static List<string> GetArgumentList(string Args)
 		{
-			return CommandLineRegex.Matches(Args).Select(Match => Match.Value).ToList();
+			return CommandLineRegex.Matches(Args).Select(Match => Match.Value.Replace("\"", string.Empty)).ToList();
 		}
 	}
 
