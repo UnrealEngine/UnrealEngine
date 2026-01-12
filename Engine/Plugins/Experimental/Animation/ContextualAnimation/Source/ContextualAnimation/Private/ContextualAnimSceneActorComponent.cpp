@@ -987,7 +987,7 @@ void UContextualAnimSceneActorComponent::SetIgnoreCollisionWithActor(AActor& Act
 		//  so we explicitly remove its reference, which unblocks it from being cleaned up by garbage collection
 		if (bValue)
 		{
-			Actor.OnEndPlay.AddUniqueDynamic(this, &UContextualAnimSceneActorComponent::OnIgnoredActorEndPlay);
+			Actor.OnEndPlay.AddUniqueDynamic(const_cast<UContextualAnimSceneActorComponent*>(this), &UContextualAnimSceneActorComponent::OnIgnoredActorEndPlay);
 		}
 		else
 		{

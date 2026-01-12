@@ -684,8 +684,8 @@ UWorldPartitionLevelStreamingDynamic* UWorldPartitionRuntimeLevelStreamingCell::
 
 	if (LevelStreaming)
 	{
-		LevelStreaming->OnLevelShown.AddUniqueDynamic(this, &UWorldPartitionRuntimeLevelStreamingCell::OnLevelShown);
-		LevelStreaming->OnLevelHidden.AddUniqueDynamic(this, &UWorldPartitionRuntimeLevelStreamingCell::OnLevelHidden);
+		LevelStreaming->OnLevelShown.AddUniqueDynamic(const_cast<UWorldPartitionRuntimeLevelStreamingCell*>(this), &UWorldPartitionRuntimeLevelStreamingCell::OnLevelShown);
+		LevelStreaming->OnLevelHidden.AddUniqueDynamic(const_cast<UWorldPartitionRuntimeLevelStreamingCell*>(this), &UWorldPartitionRuntimeLevelStreamingCell::OnLevelHidden);
 	}
 
 	return LevelStreaming;
