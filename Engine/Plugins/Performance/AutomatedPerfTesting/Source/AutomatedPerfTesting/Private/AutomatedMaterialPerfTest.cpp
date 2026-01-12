@@ -238,7 +238,7 @@ void UAutomatedMaterialPerfTest::OnInit()
 	Settings = GetDefault<UAutomatedMaterialPerfTestProjectSettings>();
 
 	// early out if there aren't actually any materials
-	if(Settings->MaterialsToTest.Num() < 0)
+	if (Settings->MaterialsToTest.IsEmpty())
 	{
 		UE_LOG(LogAutomatedPerfTest, Error, TEXT("No materials defined in the project's Automated Perf Test | Materials settings. Exiting test early."));
 		EndAutomatedPerfTest(1);
