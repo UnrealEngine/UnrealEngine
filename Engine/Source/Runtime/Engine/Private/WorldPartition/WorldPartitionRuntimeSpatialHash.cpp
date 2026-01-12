@@ -1673,6 +1673,8 @@ bool UWorldPartitionRuntimeSpatialHash::CreateStreamingGrid(const FSpatialHashRu
 
 					PopulateRuntimeCell(StreamingCell, FilteredActors, OutPackagesToGenerate);
 
+					WorldPartition->ApplyRuntimeCellsTransformerStack(StreamingCell);
+
 					int32 LayerCellIndex;
 					int32* LayerCellIndexPtr = GridLevel.LayerCellsMapping.Find(CellIndex);
 					if (LayerCellIndexPtr)
