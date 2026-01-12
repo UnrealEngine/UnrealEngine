@@ -91,6 +91,7 @@ public:
 	virtual FText GetNodeTooltipText() const override;
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Generic; }
 #endif
+	virtual bool HasDynamicPins() const override { return true; }
 	virtual void PostLoad() override;
 
 protected:
@@ -104,11 +105,11 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	bool bKeyAsAttribute = true;
 
-	/** An attribute key that represents the desired set of grammars. */
+	/** Each criterion has an associated key, this node will only evaluate (in order) the criteria that match this value. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "!bKeyAsAttribute", EditConditionHides))
 	FName Key;
 
-	/** An attribute selector for a key that represents the desired set of grammars. */
+	/** Attribute selector to read a key attribute from the input data. Each criterion has an associated key, this node will only evaluate (in order) the criteria that match the value of this attribute for each element. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "bKeyAsAttribute", EditConditionHides))
 	FPCGAttributePropertyInputSelector KeyAttribute;
 

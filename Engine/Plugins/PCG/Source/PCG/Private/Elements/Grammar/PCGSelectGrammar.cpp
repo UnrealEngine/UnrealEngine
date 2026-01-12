@@ -5,8 +5,10 @@
 #include "PCGContext.h"
 #include "PCGParamData.h"
 #include "Data/PCGBasePointData.h"
+#include "Data/PCGSplineData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Helpers/PCGPropertyHelpers.h"
+#include "Metadata/Accessors/PCGCustomAccessor.h"
 
 #include "Algo/Count.h"
 
@@ -120,7 +122,7 @@ TArray<FPCGPinProperties> UPCGSelectGrammarSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
 
-	FPCGPinProperties& InputPin = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Point);
+	FPCGPinProperties& InputPin = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, FPCGDataTypeIdentifier::Construct(FPCGDataTypeInfoPoint::AsId(), FPCGDataTypeInfoSpline::AsId()));
 	InputPin.SetRequiredPin();
 #if WITH_EDITOR
 	InputPin.Tooltip = LOCTEXT("InputPinTooltip", "A grammar will be selected based on criteria for all points.");
@@ -141,7 +143,7 @@ TArray<FPCGPinProperties> UPCGSelectGrammarSettings::InputPinProperties() const
 TArray<FPCGPinProperties> UPCGSelectGrammarSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	PinProperties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Point);
+	PinProperties.Emplace(PCGPinConstants::DefaultOutputLabel, FPCGDataTypeIdentifier::Construct(FPCGDataTypeInfoPoint::AsId(), FPCGDataTypeInfoSpline::AsId()));
 
 	return PinProperties;
 }
@@ -153,10 +155,10 @@ bool FPCGSelectGrammarElement::ExecuteInternal(FPCGContext* InContext) const
 	const UPCGSelectGrammarSettings* Settings = InContext->GetInputSettings<UPCGSelectGrammarSettings>();
 	check(Settings);
 
-	const TArray<FPCGTaggedData> PointInputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
+	const TArray<FPCGTaggedData> Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	const TArray<FPCGTaggedData> CriteriaDataInputs = InContext->InputData.GetInputsByPin(PCGSelectGrammar::Constants::CriteriaDataPinLabel);
 
-	if (PointInputs.IsEmpty())
+	if (Inputs.IsEmpty())
 	{
 		return true;
 	}
@@ -257,32 +259,44 @@ bool FPCGSelectGrammarElement::ExecuteInternal(FPCGContext* InContext) const
 	}
 
 	TArray<FPCGTaggedData>& Outputs = InContext->OutputData.TaggedData;
-	for (const FPCGTaggedData& PointInput : PointInputs)
+	for (const FPCGTaggedData& Input : Inputs)
 	{
-		const UPCGBasePointData* InputPointData = Cast<UPCGBasePointData>(PointInput.Data);
-		if (!InputPointData || InputPointData->IsEmpty())
+		const UPCGData* InputData = Input.Data;
+		if (!InputData || (!InputData->IsA<UPCGBasePointData>() && !InputData->IsA<UPCGSplineData>()))
 		{
 			continue;
 		}
 
-		UPCGData* OutputData = InputPointData->DuplicateData(InContext);
-		UPCGBasePointData* OutputPointData = CastChecked<UPCGBasePointData>(OutputData);
-		check(OutputPointData->Metadata)
-		Outputs.Emplace_GetRef(PointInput).Data = OutputData;
+		FPCGAttributePropertyInputSelector KeySelector = Settings->KeyAttribute.CopyAndFixLast(InputData);
+		TUniquePtr<const IPCGAttributeAccessor> InputKeyAccessor;
+		TUniquePtr<const IPCGAttributeAccessorKeys> InputKeys;
 
-		FPCGAttributePropertyInputSelector KeySelector = Settings->KeyAttribute.CopyAndFixLast(InputPointData);
-		TUniquePtr<const IPCGAttributeAccessor> InputKeyAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputPointData, KeySelector);
-		TUniquePtr<const IPCGAttributeAccessorKeys> InputKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InputPointData, KeySelector);
+		if (Settings->bKeyAsAttribute)
+		{
+			InputKeyAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputData, KeySelector);
+			InputKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InputData, KeySelector);
+		}
+		else
+		{
+			InputKeyAccessor = MakeUnique<const FPCGConstantValueAccessor<FName>>(Settings->Key);
+			// Dummy single key
+			InputKeys = MakeUnique<FPCGAttributeAccessorKeysSingleObjectPtr<void>>();
+		}
+		
 		if (!InputKeyAccessor || !InputKeys)
 		{
 			PCGLog::Metadata::LogFailToCreateAccessorError(KeySelector, InContext);
 			continue;
 		}
 
+		UPCGData* OutputData = InputData->DuplicateData(InContext);
+		Outputs.Emplace_GetRef(Input).Data = OutputData;
+
 		FPCGAttributePropertyOutputSelector OutputGrammarSelector = Settings->OutputGrammarAttribute.CopyAndFixSource(&KeySelector);
-		FPCGMetadataAttribute<FString>* OutputAttribute = OutputPointData->Metadata->FindOrCreateAttribute(OutputGrammarSelector.GetName(), FString{}, /*bAllowsInterpolation=*/false);
-		TUniquePtr<IPCGAttributeAccessor> WriteGrammarAccessor = PCGAttributeAccessorHelpers::CreateAccessor(OutputAttribute, OutputPointData->Metadata);
-		TUniquePtr<IPCGAttributeAccessorKeys> OutputKeys = PCGAttributeAccessorHelpers::CreateKeys(OutputPointData, OutputGrammarSelector);
+		FPCGMetadataDomain* MetadataDomain = OutputData->MutableMetadata()->GetMetadataDomainFromSelector(OutputGrammarSelector);
+		FPCGMetadataAttribute<FString>* OutputAttribute = MetadataDomain->FindOrCreateAttribute(OutputGrammarSelector.GetName(), FString{}, /*bAllowsInterpolation=*/false);
+		TUniquePtr<IPCGAttributeAccessor> WriteGrammarAccessor = PCGAttributeAccessorHelpers::CreateAccessor(OutputAttribute, MetadataDomain);
+		TUniquePtr<IPCGAttributeAccessorKeys> OutputKeys = PCGAttributeAccessorHelpers::CreateKeys(OutputData, OutputGrammarSelector);
 		if (!WriteGrammarAccessor || !OutputKeys)
 		{
 			PCGLog::Metadata::LogFailToCreateAccessorError(OutputGrammarSelector, InContext);
@@ -372,9 +386,9 @@ bool FPCGSelectGrammarElement::ExecuteInternal(FPCGContext* InContext) const
 		}
 		else
 		{
-			FPCGAttributePropertyInputSelector ComparedValueSelector = Settings->ComparedValueAttribute.CopyAndFixLast(InputPointData);
-			TUniquePtr<const IPCGAttributeAccessor> ComparedValuesAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputPointData, ComparedValueSelector);
-			TUniquePtr<const IPCGAttributeAccessorKeys> ComparedValuesKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InputPointData, ComparedValueSelector);
+			FPCGAttributePropertyInputSelector ComparedValueSelector = Settings->ComparedValueAttribute.CopyAndFixLast(InputData);
+			TUniquePtr<const IPCGAttributeAccessor> ComparedValuesAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputData, ComparedValueSelector);
+			TUniquePtr<const IPCGAttributeAccessorKeys> ComparedValuesKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InputData, ComparedValueSelector);
 
 			if (!ComparedValuesAccessor || !ComparedValuesKeys)
 			{
@@ -383,9 +397,12 @@ bool FPCGSelectGrammarElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 
 			// TODO: For now, cast everything to double for numerical comparison, but this could easily expand in the future
-			TArray<const IPCGAttributeAccessor*> Accessors = {InputKeyAccessor.Get(), ComparedValuesAccessor.Get()};
-			TArray<const IPCGAttributeAccessorKeys*> Keys = {InputKeys.Get(), ComparedValuesKeys.Get()};
-			PCGMetadataElementCommon::ApplyOnMultiAccessorsRange<FName, double>(Keys, Accessors, ProcessWithCriteria);
+			TStaticArray<const IPCGAttributeAccessor*, 2> Accessors = {InputKeyAccessor.Get(), ComparedValuesAccessor.Get()};
+			TStaticArray<const IPCGAttributeAccessorKeys*, 2> Keys = {InputKeys.Get(), ComparedValuesKeys.Get()};
+
+			// Technically we can mix Data and Elements domains, but if the output grammar goes into the data domain, we don't need to process more than one. (Effectively evaluating only the first element).
+			const int32 Count = OutputKeys->GetNum();
+			PCGMetadataElementCommon::ApplyOnMultiAccessorsRange<FName, double>(Keys, Accessors, ProcessWithCriteria, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible, PCGMetadataElementCommon::DefaultChunkSize, Count);
 		}
 	}
 
