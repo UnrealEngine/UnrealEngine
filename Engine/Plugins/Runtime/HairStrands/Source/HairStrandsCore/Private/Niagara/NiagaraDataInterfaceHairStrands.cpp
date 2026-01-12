@@ -343,7 +343,8 @@ static FHairGroupInstanceRDG Convert(FRDGBuilder& GraphBuilder, const TRefCountP
 			Out.PreviousDeformedPositionOffset = PrevDeformedPositionOffset.Buffer;
 		}
 
-		const bool bHasSkinnedInterpolation = In->Guides.DeformedRootResource && In->Guides.DeformedRootResource->IsValid(MeshLODIndex);
+		const bool bHasSkinnedInterpolation = In->Guides.DeformedRootResource && In->Guides.RestRootResource && 
+			In->Guides.DeformedRootResource->IsValid(MeshLODIndex) && In->Guides.RestRootResource->IsValid(MeshLODIndex);
 		if (bHasSkinnedInterpolation)
 		{
 			if (const FHairStrandsLODRestRootResource* RootResource = In->Guides.RestRootResource->GetLOD(MeshLODIndex))
