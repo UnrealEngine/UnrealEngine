@@ -428,7 +428,7 @@ void FNetRootObjectAdapter::RemoveRelevantWith(const UObject* OtherReplicatedObj
 			}
 			else
 			{
-				--RootObjectRefCount;
+				--(*RootObjectRefCount);
 			}
 		}
 	});
