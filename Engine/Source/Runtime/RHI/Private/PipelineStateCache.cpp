@@ -56,7 +56,19 @@ DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("High Priority Compute PSO Precache Requests
 
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Highest Priority Graphics PSO Precache Requests"), STAT_HighestPriorityGraphicsPSOPrecacheRequests, STATGROUP_PipelineStateCache);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Highest Priority Compute PSO Precache Requests"), STAT_HighestPriorityComputePSOPrecacheRequests, STATGROUP_PipelineStateCache);
-DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Precached PSOs Kept In Memory"), STAT_InMemoryPrecachedPSOCount, STATGROUP_PipelineStateCache);
+
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Total Precached Graphics PSOs"), STAT_TotalGraphicsPrecachedPSOs, STATGROUP_PipelineStateCache);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Total Precached Compute PSOs"), STAT_TotalComputePrecachedPSOs, STATGROUP_PipelineStateCache);
+
+DECLARE_STATS_GROUP(TEXT("PSO InMemory"), STATGROUP_PSOInMemory, STATCAT_Advanced);
+
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Precached Graphics PSOs InMemory"), STAT_PrecachedGraphicsPrecachedPSOsInMemory, STATGROUP_PSOInMemory);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Precached Compute PSOs InMemory"), STAT_PrecachedComputePrecachedPSOsInMemory, STATGROUP_PSOInMemory);
+
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Runtime Graphics PSOs"), STAT_ActiveRuntimeGraphicsPSOs, STATGROUP_PSOInMemory);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Runtime Compute PSOs"), STAT_ActiveRuntimeComputePSOs, STATGROUP_PSOInMemory);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Runtime Graphics PSOs From InMemoryCache"), STAT_RuntimeGraphicsPSOsFromInMemoryPSOCache, STATGROUP_PSOInMemory);
+DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Runtime Compute PSOs From InMemoryCache"), STAT_RuntimeComputePSOsFromInMemoryPSOCache, STATGROUP_PSOInMemory);
 
 static inline uint32 GetTypeHash(const FBoundShaderStateInput& Input)
 {
@@ -1161,19 +1173,42 @@ public:
 	}
 };
 
+
 /* State for compute  */
 class FComputePipelineState : public FPipelineStateAsync
 {
 public:
-	FComputePipelineState(FRHIComputeShader* InComputeShader)
+	FComputePipelineState(FRHIComputeShader* InComputeShader, bool bInRuntimePSO, bool bInFromInMemoryPSOCache)
 		: ComputeShader(InComputeShader)
 	{
 		ComputeShader->AddRef();
+#if STATS
+		bRuntimePSO = bInRuntimePSO; 
+		bFromInMemoryPSOCache = bInFromInMemoryPSOCache;
+		if (bRuntimePSO)
+		{
+			INC_DWORD_STAT(STAT_ActiveRuntimeComputePSOs);
+			if (bFromInMemoryPSOCache)
+			{
+				INC_DWORD_STAT(STAT_RuntimeComputePSOsFromInMemoryPSOCache);
+			}
+		}
+#endif // STATS
 	}
 	
 	~FComputePipelineState()
 	{
 		ComputeShader->Release();
+#if STATS		
+		if (bRuntimePSO)
+		{
+			DEC_DWORD_STAT(STAT_ActiveRuntimeComputePSOs);
+			if (bFromInMemoryPSOCache)
+			{
+				DEC_DWORD_STAT(STAT_RuntimeComputePSOsFromInMemoryPSOCache);
+			}
+		}
+#endif // STATS
 	}
 
 	virtual bool IsCompute() const
@@ -1206,6 +1241,10 @@ public:
 
 	FRHIComputeShader* ComputeShader;
 	TRefCountPtr<FRHIComputePipelineState> RHIPipeline;
+#if STATS
+	bool bRuntimePSO = true;
+	bool bFromInMemoryPSOCache = false;
+#endif // STATS
 #if PIPELINESTATECACHE_VERIFYTHREADSAFE
 	FThreadSafeCounter InUseCount;
 #endif
@@ -1267,12 +1306,39 @@ public:
 #endif
 };
 
+
 /* State for graphics */
 class FGraphicsPipelineState : public FPipelineStateAsync
 {
 public:
-	FGraphicsPipelineState() 
+	FGraphicsPipelineState(bool bInRuntimePSO, bool bInFromInMemoryPSOCache)
 	{
+	#if STATS
+		bRuntimePSO = bInRuntimePSO;
+		bFromInMemoryPSOCache = bInFromInMemoryPSOCache;
+		if (bRuntimePSO)
+		{
+			INC_DWORD_STAT(STAT_ActiveRuntimeGraphicsPSOs);
+			if (bFromInMemoryPSOCache)
+			{
+				INC_DWORD_STAT(STAT_RuntimeGraphicsPSOsFromInMemoryPSOCache);
+			}
+		}
+	#endif // STATS
+	}
+
+	~FGraphicsPipelineState()
+	{
+	#if STATS
+		if (bRuntimePSO)
+		{
+			DEC_DWORD_STAT(STAT_ActiveRuntimeGraphicsPSOs);
+			if (bFromInMemoryPSOCache)
+			{
+				DEC_DWORD_STAT(STAT_RuntimeGraphicsPSOsFromInMemoryPSOCache);
+			}
+		}
+	#endif // STATS
 	}
 
 	virtual bool IsCompute() const
@@ -1308,6 +1374,10 @@ public:
 	FThreadSafeCounter InUseCount;
 #endif
 	uint64 SortKey = 0;
+#if STATS
+	bool bRuntimePSO = true;
+	bool bFromInMemoryPSOCache = false;
+#endif // STATS
 };
 
 FRHIComputePipelineState* GetRHIComputePipelineState(FComputePipelineState* PipelineState)
@@ -2313,11 +2383,12 @@ enum class EPSOPrecacheStateMask : uint8
 {
 	None = 0,
 	Compiling = 1 << 0, // once the start is scheduled
-	Succeeded = 1 << 1, // once compilation is finished
-	Failed = 1 << 2,    // once compilation is finished
-	Boosted = 1 << 3,
-	HighestPri = 1 << 4,
-	UsedForRendering = 1 << 5, // Set once this precached PSO is actually needed and used for rendering.
+	Cached = 1 << 1, 		// PSO is cached
+	Uncached = 1 << 2,  	// PSO is released
+	Failed = 1 << 3,    	// PSO failed to compile
+	Boosted = 1 << 4,		// PSO has been boosted to high
+	HighestPri = 1 << 5,	// PSO has been boosted to highest
+	UsedForRendering = 1 << 6, // Set once this precached PSO is actually needed and used for rendering.
 };
 
 ENUM_CLASS_FLAGS(EPSOPrecacheStateMask)
@@ -2377,7 +2448,7 @@ protected:
 
 		check(!EnumHasAnyFlags(PrevState, EPSOPrecacheStateMask::HighestPri));
 
-		bool bCompleted = EnumHasAnyFlags(PrevState, EPSOPrecacheStateMask::Failed | EPSOPrecacheStateMask::Succeeded);
+		bool bCompleted = EnumHasAnyFlags(PrevState, EPSOPrecacheStateMask::Failed | EPSOPrecacheStateMask::Cached);
 		UE_CLOG(bCompleted, LogRHI, Error, TEXT("pso request has completed? prev %x, new %x"), (uint32)PrevState, (uint32)NewState);
 
 		if (FPSOPrecacheThreadPool::UsePool())
@@ -2409,15 +2480,18 @@ protected:
 		}
 	}
 
-	FPSOPrecacheRequestResult TryAddNewState(const TPrecachedPSOInitializer& Initializer, const FString& PSOCompilationEventName, bool bDoAsyncCompile)
+	FPSOPrecacheRequestResult TryAddNewState(const TPrecachedPSOInitializer& Initializer, EPSOPrecacheInMemoryMode InMemoryMode, const FString& PSOCompilationEventName, bool bDoAsyncCompile)
 	{
+		// Refcounted and max in memory PSOs can't be used together
+		check(InMemoryMode == EPSOPrecacheInMemoryMode::Uncached || !ShouldKeepPrecachedPSOsInMemory());
+
 		FPSOPrecacheRequestResult Result;
 		uint64 InitializerHash = TPrecachePipelineCacheDerived::PipelineStateInitializerHash(Initializer);
 
 		// Fast check first with read lock
 		{
 			FRWScopeLock ReadLock(PrecachePSOsRWLock, SLT_ReadOnly);
-			if (HasPSOBeenRequested(Initializer, InitializerHash, Result))
+			if (IsCachedOrCompiling(Initializer, InitializerHash, InMemoryMode, Result))
 			{
 				return Result;
 			}
@@ -2427,24 +2501,76 @@ protected:
 		TPipelineState* NewPipelineState = nullptr;
 		{
 			FRWScopeLock WriteLock(PrecachePSOsRWLock, SLT_Write);
-			if (HasPSOBeenRequested(Initializer, InitializerHash, Result))
+			if (IsCachedOrCompiling(Initializer, InitializerHash, InMemoryMode, Result))
 			{
 				return Result;
 			}
 
-			// Add to array to get the new RequestID
-			Result.RequestID.Type = (uint32)PSOType;
-			Result.RequestID.RequestID = PrecachedPSOInitializers.Add(InitializerHash);
+			// Check if it's uncached
+			FPrecacheTask* FindResult = PrecachedPSOInitializerData.Find(InitializerHash);
+			if (FindResult)
+			{			
+				check(!ShouldKeepPrecachedPSOsInMemory());
 
+				check(InMemoryMode == EPSOPrecacheInMemoryMode::Cached);				
+				check(FindResult->RefCount == 0);
+
+				FPlatformAtomics::InterlockedIncrement(&FindResult->RefCount);									
+				Result.RequestID = FindResult->RequestID;
+				check(Result.RequestID.IsValid());
+
+				// If it's not uncached then it's still async compiling but requested for cleanup when done
+				// Remove from the cleanup list again.
+				EPSOPrecacheStateMask CurrentState = FindResult->ReadPSOPrecacheState();
+				if (!EnumHasAnyFlags(CurrentState, EPSOPrecacheStateMask::Uncached))
+				{	
+					verify(PrecachedPSOsToCleanup.Remove(InitializerHash) == 1);	
+
+					// Add async compile event if it's still compiling
+					if (!IsCompilationDone(CurrentState))
+					{
+						Result.AsyncCompileEvent = FindResult->PipelineState->GetCompletionEvent();
+					}
+					return Result;
+				}
+
+				// Uncached - reset the state and kick the compilation again
+				FindResult->ResetStateMask();
+
+				check(!PrecachedPSOsToCleanup.Contains(InitializerHash));
+			}
+			else
+			{
+				// Add to array to get the new RequestID
+				Result.RequestID.Type = (uint32)PSOType;
+				Result.RequestID.RequestID = PrecachedPSOInitializers.Add(InitializerHash);
+
+				// Add data to map
+				FPrecacheTask PrecacheTask;
+				PrecacheTask.RequestID = Result.RequestID;
+				PrecacheTask.RefCount = ShouldKeepPrecachedPSOsInMemory() ? 0 : 1;
+				PrecachedPSOInitializerData.Add(InitializerHash, PrecacheTask);
+
+				FindResult = PrecachedPSOInitializerData.Find(InitializerHash);
+				check(FindResult);
+
+				// Increment total count
+				if (PSOType == FPSOPrecacheRequestID::EType::Graphics)
+				{
+					INC_DWORD_STAT(STAT_TotalGraphicsPrecachedPSOs);
+				}
+				else
+				{
+					INC_DWORD_STAT(STAT_TotalComputePrecachedPSOs);
+				}
+			}
+						
 			// create new graphics state
-			NewPipelineState = TPrecachePipelineCacheDerived::CreateNewPSO(Initializer);
-
-			// Add data to map
-			FPrecacheTask PrecacheTask;
-			PrecacheTask.PipelineState = NewPipelineState;
-			PrecacheTask.RequestID = Result.RequestID;
-			PrecachedPSOInitializerData.Add(InitializerHash, PrecacheTask);
-
+			NewPipelineState = TPrecachePipelineCacheDerived::CreateNewPSO(Initializer);			
+			check(FindResult->PipelineState == nullptr);
+			FindResult->PipelineState = NewPipelineState;
+			FindResult->InMemoryMode = InMemoryMode;
+						
 			if (bDoAsyncCompile)
 			{
 				// Assign the event at this point because we need to release the lock before calling OnNewPipelineStateCreated which
@@ -2474,7 +2600,6 @@ protected:
 					
 					InMemoryPSOIndices.PushLast(Result.RequestID.RequestID);
 				}
-				INC_DWORD_STAT(STAT_InMemoryPrecachedPSOCount);
 			}
 		}
 
@@ -2540,7 +2665,7 @@ public:
 					}
 					else if (PrecacheTask.PipelineState)
 					{
-						check(EnumHasAnyFlags(PrecacheTask.ReadPSOPrecacheState(), (EPSOPrecacheStateMask::Succeeded | EPSOPrecacheStateMask::Failed)));
+						check(EnumHasAnyFlags(PrecacheTask.ReadPSOPrecacheState(), (EPSOPrecacheStateMask::Cached | EPSOPrecacheStateMask::Failed)));
 						delete PrecacheTask.PipelineState;
 						PrecacheTask.PipelineState = nullptr;
 					}
@@ -2559,6 +2684,34 @@ public:
 		}
 	}
 
+	bool ReleasePrecachedPSO(const FPSOPrecacheRequestID& RequestID)
+	{
+		check(RequestID.GetType() == PSOType);
+		check(!ShouldKeepPrecachedPSOsInMemory());
+
+		FRWScopeLock WriteLock(PrecachePSOsRWLock, SLT_Write);		
+		if ((int32)RequestID.RequestID >= PrecachedPSOInitializers.Num())
+		{
+			return false;
+		}
+
+		uint64 InitializerHash = PrecachedPSOInitializers[RequestID.RequestID];
+		FPrecacheTask* FindResult = PrecachedPSOInitializerData.Find(InitializerHash);
+		check(FindResult);
+		if (FindResult->InMemoryMode == EPSOPrecacheInMemoryMode::Cached)
+		{
+			check(FindResult->RefCount > 0);
+			int32 NewRefCount = FPlatformAtomics::InterlockedDecrement(&FindResult->RefCount);
+			if (NewRefCount == 0)
+			{
+				PrecachedPSOsToCleanup.Add(InitializerHash);
+				return true;
+			}
+		}
+		
+		return false;
+	}
+
 	EPSOPrecacheResult GetPrecachingState(const FPSOPrecacheRequestID& RequestID)
 	{
 		check(RequestID.GetType() == PSOType);
@@ -2572,7 +2725,8 @@ public:
 		bool bOutMarkedUsed = false;
 		FGraphEventRef CompletionEvent;
 		FPSOPrecacheRequestID PSOPrecacheRequestID;
-		return GetPrecachingStateInternal(InitializerHash, bMarkUsed, bOutMarkedUsed, CompletionEvent, PSOPrecacheRequestID);
+		EPSOPrecacheInMemoryMode InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+		return GetPrecachingStateInternal(InitializerHash, bMarkUsed, bOutMarkedUsed, CompletionEvent, PSOPrecacheRequestID, InMemoryMode);
 	}
 
 	EPSOPrecacheResult GetPrecachingState(const TPrecachedPSOInitializer& Initializer, FGraphEventRef& OutCompletionEvent, FPSOPrecacheRequestID& OutPSOPrecacheRequestID)
@@ -2580,7 +2734,8 @@ public:
 		uint64 InitializerHash = TPrecachePipelineCacheDerived::PipelineStateInitializerHash(Initializer);
 		bool bMarkUsed = false;
 		bool bOutMarkedUsed = false;
-		return GetPrecachingStateInternal(InitializerHash, bMarkUsed, bOutMarkedUsed, OutCompletionEvent, OutPSOPrecacheRequestID);
+		EPSOPrecacheInMemoryMode InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+		return GetPrecachingStateInternal(InitializerHash, bMarkUsed, bOutMarkedUsed, OutCompletionEvent, OutPSOPrecacheRequestID, InMemoryMode);
 	}
 
 	uint64 GetPSOCompilationTime(uint64 PSOPrecacheHash)
@@ -2601,7 +2756,18 @@ public:
 		bool bMarkUsed = true;
 		FGraphEventRef CompletionEvent;		
 		FPSOPrecacheRequestID PSOPrecacheRequestID;
-		return GetPrecachingStateInternal(InitializerHash, bMarkUsed, bOutMarkedUsed, CompletionEvent, PSOPrecacheRequestID);
+		EPSOPrecacheInMemoryMode InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+		return GetPrecachingStateInternal(InitializerHash, bMarkUsed, bOutMarkedUsed, CompletionEvent, PSOPrecacheRequestID, InMemoryMode);
+	}
+
+	EPSOPrecacheResult GetPrecachingStateAndInMemoryMode(const TPrecachedPSOInitializer& Initializer, EPSOPrecacheInMemoryMode& OutInMemoryMode)
+	{
+		uint64 InitializerHash = TPrecachePipelineCacheDerived::PipelineStateInitializerHash(Initializer);
+		bool bMarkUsed = false;
+		bool bOutMarkedUsed = false;
+		FGraphEventRef CompletionEvent;		
+		FPSOPrecacheRequestID PSOPrecacheRequestID;
+		return GetPrecachingStateInternal(InitializerHash, bMarkUsed, bOutMarkedUsed, CompletionEvent, PSOPrecacheRequestID, OutInMemoryMode);
 	}
 
 	bool IsPrecaching()
@@ -2650,19 +2816,37 @@ public:
 			check(FindResult);
 
 #if !UE_BUILD_SHIPPING
-			// Store the compilation time for stat tracking
-			FindResult->PSOCompilationTime = PSOCompilationTime;
+			// Store the compilation time for stat tracking (only store the first compilation time - otherwise coming from driver cache)
+			if (FindResult->PSOCompilationTime == 0)
+			{
+				FindResult->PSOCompilationTime = PSOCompilationTime;
+			}
 #endif
 
 			// We still add the 'compiling' bit here because if the task is fast enough, we can get here before the end of TryAddNewState
-			const EPSOPrecacheStateMask CompleteStateMask = bValid ? (EPSOPrecacheStateMask::Succeeded | EPSOPrecacheStateMask::Compiling) : (EPSOPrecacheStateMask::Failed | EPSOPrecacheStateMask::Compiling);
+			const EPSOPrecacheStateMask CompleteStateMask = bValid ? (EPSOPrecacheStateMask::Cached | EPSOPrecacheStateMask::Compiling) : (EPSOPrecacheStateMask::Failed | EPSOPrecacheStateMask::Compiling);
 			PreviousStateMask = FindResult->AddPSOPrecacheState(CompleteStateMask);
 
-			// Add to array of precached PSOs so it can be cleaned up
-			if (!ShouldKeepPrecachedPSOsInMemory())
+			// Release immediately if not kept in memory
+			if (FindResult->InMemoryMode != EPSOPrecacheInMemoryMode::Cached && !ShouldKeepPrecachedPSOsInMemory())
 			{
+				if (!ShouldKeepPrecachedPSOsInMemory())
+				{
+					check(FindResult->RefCount == 1);
+					FPlatformAtomics::InterlockedDecrement(&FindResult->RefCount);
+				}
 				PrecachedPSOsToCleanup.Add(InitializerHash);
 			}
+		}
+
+		// Mark as in memory now - if it's not cached then it was added to list for cleanup and will be subtracted there
+		if (PSOType == FPSOPrecacheRequestID::EType::Graphics)
+		{
+			INC_DWORD_STAT(STAT_PrecachedGraphicsPrecachedPSOsInMemory);
+		}
+		else
+		{
+			INC_DWORD_STAT(STAT_PrecachedComputePrecachedPSOsInMemory);
 		}
 
         // Need to ensure that the boost request was actually executed: if only it was asked by BoostPriority, but not requested (ie TryAddNewState has not set the Compiling bit
@@ -2683,7 +2867,8 @@ public:
 
 	static bool IsCompilationDone(EPSOPrecacheStateMask StateMask)
 	{
-		return EnumHasAnyFlags(StateMask, EPSOPrecacheStateMask::Succeeded | EPSOPrecacheStateMask::Failed);
+		// TODO: Is Uncached also compilation done?
+		return EnumHasAnyFlags(StateMask, EPSOPrecacheStateMask::Cached | EPSOPrecacheStateMask::Uncached | EPSOPrecacheStateMask::Failed);
 	}
 
 	void ProcessDelayedCleanup()
@@ -2697,7 +2882,7 @@ public:
 			uint64 InitializerHash = PrecachedPSOsToCleanup[Index];
 
 			FPrecacheTask* FindResult = PrecachedPSOInitializerData.Find(InitializerHash);
-			check(FindResult && (ShouldKeepPrecachedPSOsInMemory() || IsCompilationDone((FindResult->ReadPSOPrecacheState()))));
+			check(FindResult && FindResult->RefCount == 0);
 			if (!FindResult || !FindResult->PipelineState)
 			{
 				// Was already cleaned up (can happen if it was marked as used).
@@ -2711,13 +2896,26 @@ public:
 				delete FindResult->PipelineState;
 				FindResult->PipelineState = nullptr;
 
-				if (ShouldKeepPrecachedPSOsInMemory())
+				// Mark as uncached
+				FindResult->AddPSOPrecacheState(EPSOPrecacheStateMask::Uncached);
+				FindResult->RemovePSOPrecacheState(EPSOPrecacheStateMask::Cached);
+
+				// Update in memory stats
+				if (PSOType == FPSOPrecacheRequestID::EType::Graphics)
 				{
-					DEC_DWORD_STAT(STAT_InMemoryPrecachedPSOCount);
+					DEC_DWORD_STAT(STAT_PrecachedGraphicsPrecachedPSOsInMemory);
+				}
+				else
+				{
+					DEC_DWORD_STAT(STAT_PrecachedComputePrecachedPSOsInMemory);
 				}
 
 				PrecachedPSOsToCleanup.RemoveAtSwap(Index);
 				Index--;
+			}
+			else
+			{
+				// Compilation still busy - try and cancel?
 			}
 		}
 	}
@@ -2735,31 +2933,74 @@ public:
 
 		FRWScopeLock WriteLock(PrecachePSOsRWLock, SLT_Write);
 		PrecachedPSOsToCleanup.Add(InitializerHash);
+
+		// Should also remove the index from InMemoryPSOIndices but it's a deque so can't be done fast
 	}
 
 protected:
-	bool HasPSOBeenRequested(const TPrecachedPSOInitializer& Initializer, uint64 InitializerHash, FPSOPrecacheRequestResult& Result)
+	bool IsCachedOrCompiling(const TPrecachedPSOInitializer& Initializer, uint64 InitializerHash, EPSOPrecacheInMemoryMode InMemoryMode, FPSOPrecacheRequestResult& Result)
 	{
 		FPrecacheTask* FindResult = PrecachedPSOInitializerData.Find(InitializerHash);
+
+		// Found and not uncached?
 		if (FindResult)
 		{			
-			// If not compiled yet, then return the request ID so the caller can check the state
-			if (!IsCompilationDone(FindResult->ReadPSOPrecacheState()))
+			if (ShouldKeepPrecachedPSOsInMemory())
 			{
-				Result.RequestID = FindResult->RequestID;
-				Result.AsyncCompileEvent = FindResult->PipelineState->GetCompletionEvent();
-				check(Result.RequestID.IsValid());
+				// If not compiled yet, then return the request ID so the caller can check the state
+				if (!IsCompilationDone(FindResult->ReadPSOPrecacheState()))
+				{
+					Result.RequestID = FindResult->RequestID;
+					Result.AsyncCompileEvent = FindResult->PipelineState->GetCompletionEvent();
+					check(Result.RequestID.IsValid());
+				}
 			}
+			else
+			{
+				check(FindResult->InMemoryMode == InMemoryMode);
+
+				// Special ref count tracking when kept in memory
+				if (InMemoryMode == EPSOPrecacheInMemoryMode::Cached)
+				{
+					// If it's uncached then return false because it should be compiled again
+					if (EnumHasAnyFlags(FindResult->ReadPSOPrecacheState(), EPSOPrecacheStateMask::Uncached))
+					{
+						return false;
+					}
+
+					// If refcount 0 then it means it's in the cleanup list and needs to be removed there with write lock (only have read lock here)
+					// only location where ref count is incremented without write lock is below
+					if (FindResult->RefCount == 0)
+					{
+						return false;
+					}
+
+					// Find in cache and still referenced by something else
+					FPlatformAtomics::InterlockedIncrement(&FindResult->RefCount);
+					check(!PrecachedPSOsToCleanup.Contains(InitializerHash));
+				}
+
+				Result.RequestID = FindResult->RequestID;
+				check(Result.RequestID.IsValid());
+
+				// Add async compile event if it's still compiling
+				if (!IsCompilationDone(FindResult->ReadPSOPrecacheState()))
+				{
+					Result.AsyncCompileEvent = FindResult->PipelineState->GetCompletionEvent();
+				}
+			}
+
 			return true;
 		}
 
 		return false;
 	}
 
-	EPSOPrecacheResult GetPrecachingStateInternal(uint64 InitializerHash, bool bTryMarkUsed, bool& bOutMarkedUsed, FGraphEventRef& OutCompletionEvent, FPSOPrecacheRequestID& OutPSOPrecacheRequestID)
+	EPSOPrecacheResult GetPrecachingStateInternal(uint64 InitializerHash, bool bTryMarkUsed, bool& bOutMarkedUsed, FGraphEventRef& OutCompletionEvent, FPSOPrecacheRequestID& OutPSOPrecacheRequestID, EPSOPrecacheInMemoryMode& OutInMemoryMode)
 	{
 		EPSOPrecacheStateMask CompilationState = EPSOPrecacheStateMask::None;
 		FGraphEventRef AsyncCompileEvent;
+		OutInMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
 
 		{
 			FRWScopeLock ReadLock(PrecachePSOsRWLock, SLT_ReadOnly);
@@ -2780,6 +3021,8 @@ protected:
 			{
 				CompilationState = FindResult->ReadPSOPrecacheState();
 			}
+
+			OutInMemoryMode = FindResult->InMemoryMode;
 		}
 
 		// We successfully marked it as used if nobody else did concurrently.
@@ -2794,7 +3037,7 @@ protected:
 		check(AsyncCompileEvent == nullptr || AsyncCompileEvent->IsComplete());
 
 		// check we only set 1 completion bit
-		const EPSOPrecacheStateMask CompletionMask = EPSOPrecacheStateMask::Succeeded | EPSOPrecacheStateMask::Failed;
+		const EPSOPrecacheStateMask CompletionMask = EPSOPrecacheStateMask::Cached | EPSOPrecacheStateMask::Failed | EPSOPrecacheStateMask::Uncached;
 		check(EnumHasAnyFlags(CompilationState, CompletionMask) && !EnumHasAllFlags(CompilationState, CompletionMask));
 
 		return (EnumHasAnyFlags(CompilationState, EPSOPrecacheStateMask::Failed)) ? EPSOPrecacheResult::NotSupported : EPSOPrecacheResult::Complete;
@@ -2852,6 +3095,8 @@ protected:
 	{
 		TPipelineState* PipelineState = nullptr;
 		FPSOPrecacheRequestID RequestID;
+		volatile int32 RefCount = 0;
+		EPSOPrecacheInMemoryMode InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
 #if !UE_BUILD_SHIPPING
 		uint64 PSOCompilationTime = 0;
 #endif
@@ -2860,6 +3105,18 @@ protected:
 		{
 			static_assert(sizeof(EPSOPrecacheStateMask) == sizeof(int8), "Fix the cast below");
 			return (EPSOPrecacheStateMask)FPlatformAtomics::InterlockedOr((volatile int8*)&StateMask, (int8)DesiredState);
+		}
+
+		EPSOPrecacheStateMask RemovePSOPrecacheState(EPSOPrecacheStateMask StateToRemove)
+		{
+			static_assert(sizeof(EPSOPrecacheStateMask) == sizeof(int8), "Fix the cast below");
+			return (EPSOPrecacheStateMask)FPlatformAtomics::InterlockedAnd((volatile int8*)&StateMask, (int8)~StateToRemove);
+		}
+
+		EPSOPrecacheStateMask ResetStateMask()
+		{
+			static_assert(sizeof(EPSOPrecacheStateMask) == sizeof(int8), "Fix the cast below");
+			return (EPSOPrecacheStateMask)FPlatformAtomics::InterlockedExchange((volatile int8*)&StateMask, (int8)EPSOPrecacheStateMask::None);
 		}
 
 		inline EPSOPrecacheStateMask ReadPSOPrecacheState()
@@ -2911,11 +3168,13 @@ class FPrecacheComputePipelineCache : public TPrecachePipelineCacheBase<FPrecach
 public:
 	static FComputePipelineState* CreateNewPSO(const FComputePipelineStateInitializer& ComputeShaderInitializer)
 	{
-		return new FComputePipelineState(ComputeShaderInitializer.ComputeShader);
+		bool bRuntimePSO = false;
+		bool bFromInMemoryPSOCache = false;
+		return new FComputePipelineState(ComputeShaderInitializer.ComputeShader, bRuntimePSO, bFromInMemoryPSOCache);
 	}
 
 	FPrecacheComputePipelineCache(uint32 InMemoryPSOsMaxNum) : TPrecachePipelineCacheBase(FPSOPrecacheRequestID::EType::Compute, InMemoryPSOsMaxNum) {}
-	FPSOPrecacheRequestResult PrecacheComputePipelineState(const FComputePipelineStateInitializer& ComputeInitializer, const TCHAR* Name, bool bForcePrecache);
+	FPSOPrecacheRequestResult PrecacheComputePipelineState(const FComputePipelineStateInitializer& ComputeInitializer, EPSOPrecacheInMemoryMode InMemoryMode, const TCHAR* Name, bool bForcePrecache);
 	static void OnNewPipelineStateCreated(const FComputePipelineStateInitializer& ComputeInitializer, FComputePipelineState* NewComputePipelineState, const FString& PSOCompilationEventName, bool bDoAsyncCompile);
  
 	static const FName GetActiveCompileStatName()
@@ -2943,7 +3202,9 @@ public:
 
 	static FGraphicsPipelineState* CreateNewPSO(const FGraphicsPipelineStateInitializer& Initializer)
 	{
-		return new FGraphicsPipelineState;
+		bool bRuntimePSO = false;
+		bool bFromInMemoryPSOCache = false;
+		return new FGraphicsPipelineState(bRuntimePSO, bFromInMemoryPSOCache);
 	}
 
 	static FORCEINLINE uint64 PipelineStateInitializerHash(const FGraphicsPipelineStateInitializer& Key)
@@ -2964,7 +3225,7 @@ public:
 		return GET_STATFNAME(STAT_HighestPriorityGraphicsPSOPrecacheRequests);
 	}
 	FPrecacheGraphicsPipelineCache(uint32 InMemoryPSOsMaxNum) : TPrecachePipelineCacheBase(FPSOPrecacheRequestID::EType::Graphics, InMemoryPSOsMaxNum) {}
-	FPSOPrecacheRequestResult PrecacheGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer);
+	FPSOPrecacheRequestResult PrecacheGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer, EPSOPrecacheInMemoryMode InMemoryMode);
 
 	static void OnNewPipelineStateCreated(const FGraphicsPipelineStateInitializer& Initializer, FGraphicsPipelineState* NewGraphicsPipelineState, const FString& PSOCompilationEventName, bool bDoAsyncCompile);
 
@@ -3812,6 +4073,7 @@ FComputePipelineState* PipelineStateCache::GetAndOrCreateComputePipelineState(FR
 	if (bWasFound == false)
 	{		
 		EPSOPrecacheResult PSOPrecacheResult = EPSOPrecacheResult::Unknown;
+		bool bFromInMemoryPSOCache = false;
 		bool bPrecachedPSOMarkedUsed = false;
 		if (IsPSOPrecachingEnabled())
 		{
@@ -3821,10 +4083,11 @@ FComputePipelineState* PipelineStateCache::GetAndOrCreateComputePipelineState(FR
 			}
 			else
 			{
-				FGraphEventRef CompletionEvent;				
-				FPSOPrecacheRequestID PSOPrecacheRequestID;
-				PSOPrecacheResult = GPrecacheComputePipelineCache->GetPrecachingState(ComputeInitializer, CompletionEvent, PSOPrecacheRequestID);
+				EPSOPrecacheInMemoryMode InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+				PSOPrecacheResult = GPrecacheComputePipelineCache->GetPrecachingStateAndInMemoryMode(ComputeInitializer, InMemoryMode);
+				bFromInMemoryPSOCache = InMemoryMode == EPSOPrecacheInMemoryMode::Cached;
 			}
+
 		}
 
 		bool bWasPSOPrecached = PSOPrecacheResult == EPSOPrecacheResult::Active || PSOPrecacheResult == EPSOPrecacheResult::Complete;
@@ -3833,7 +4096,8 @@ FComputePipelineState* PipelineStateCache::GetAndOrCreateComputePipelineState(FR
 		FPipelineFileCacheManager::CacheComputePSO(GetTypeHash(ComputeInitializer), ComputeInitializer, bWasPSOPrecached, &Stats);
 
 		// create new compute state
-		OutCachedState = new FComputePipelineState(ComputeInitializer.ComputeShader);
+		bool bRuntimePSO = true;
+		OutCachedState = new FComputePipelineState(ComputeInitializer.ComputeShader, bRuntimePSO, bFromInMemoryPSOCache);
 		OutCachedState->Stats = Stats;
 		if (DoAsyncCompile)
 		{
@@ -4338,6 +4602,7 @@ FGraphicsPipelineState* PipelineStateCache::GetAndOrCreateGraphicsPipelineState(
 	if (bWasFound == false)
 	{
 		EPSOPrecacheResult PSOPrecacheResult = EPSOPrecacheResult::Unknown;
+		bool bFromInMemoryPSOCache = false;
 		bool bPrecachedPSOMarkedUsed = false;
 		if (IsPSOPrecachingEnabled())
 		{
@@ -4353,9 +4618,9 @@ FGraphicsPipelineState* PipelineStateCache::GetAndOrCreateGraphicsPipelineState(
 			}
 			else
 			{
-				FGraphEventRef CompletionEvent;				
-				FPSOPrecacheRequestID PSOPrecacheRequestID;
-				PSOPrecacheResult = GPrecacheGraphicsPipelineCache->GetPrecachingState(PSOPrecacheInitializer, CompletionEvent, PSOPrecacheRequestID);
+				EPSOPrecacheInMemoryMode InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+				PSOPrecacheResult = GPrecacheGraphicsPipelineCache->GetPrecachingStateAndInMemoryMode(PSOPrecacheInitializer, InMemoryMode);
+				bFromInMemoryPSOCache = InMemoryMode == EPSOPrecacheInMemoryMode::Cached;
 			}
 		}
 
@@ -4367,7 +4632,8 @@ FGraphicsPipelineState* PipelineStateCache::GetAndOrCreateGraphicsPipelineState(
 		FPipelineFileCacheManager::CacheGraphicsPSO(GetTypeHash(Initializer), Initializer, bWasPSOPrecached, &Stats);
 
 		// create new graphics state
-		OutCachedState = new FGraphicsPipelineState();
+		bool bRuntimePSO = true;
+		OutCachedState = new FGraphicsPipelineState(bRuntimePSO, bFromInMemoryPSOCache);
 		OutCachedState->Stats = Stats;
 		if (DoAsyncCompile)
 		{
@@ -4513,7 +4779,7 @@ bool PipelineStateCache::IsPSOPrecachingEnabled()
 #endif // WITH_EDITOR
 }
 
-FPSOPrecacheRequestResult FPrecacheComputePipelineCache::PrecacheComputePipelineState(const FComputePipelineStateInitializer& ComputeInitializer, const TCHAR* Name, bool bForcePrecache)
+FPSOPrecacheRequestResult FPrecacheComputePipelineCache::PrecacheComputePipelineState(const FComputePipelineStateInitializer& ComputeInitializer, EPSOPrecacheInMemoryMode InMemoryMode, const TCHAR* Name, bool bForcePrecache)
 {
 	FPSOPrecacheRequestResult Result;
 	if (!PipelineStateCache::IsPSOPrecachingEnabled() && !bForcePrecache)
@@ -4531,7 +4797,7 @@ FPSOPrecacheRequestResult FPrecacheComputePipelineCache::PrecacheComputePipeline
 	FComputePipelineStateInitializer PrecacheComputeInitializer(ComputeInitializer);
 	PrecacheComputeInitializer.bPSOPrecache = true;
 	
-	return TryAddNewState(PrecacheComputeInitializer, Name, bDoAsyncCompile);
+	return TryAddNewState(PrecacheComputeInitializer, InMemoryMode, Name, bDoAsyncCompile);
 }
 
 void FPrecacheComputePipelineCache::OnNewPipelineStateCreated(const FComputePipelineStateInitializer& ComputeInitializer, FComputePipelineState* CachedState, const FString& PSOCompilationEventName, bool bDoAsyncCompile)
@@ -4545,12 +4811,12 @@ void FPrecacheComputePipelineCache::OnNewPipelineStateCreated(const FComputePipe
 	InternalCreateComputePipelineState(ComputeInitializer, bDoAsyncCompile, EPSOPrecacheResult::Active, false, CachedState, PSOCompilationDebugData, false);
 }
 
-FPSOPrecacheRequestResult PipelineStateCache::PrecacheComputePipelineState(const FComputePipelineStateInitializer& ComputeInitializer, const TCHAR* Name, bool bForcePrecache)
+FPSOPrecacheRequestResult PipelineStateCache::PrecacheComputePipelineState(const FComputePipelineStateInitializer& ComputeInitializer, EPSOPrecacheInMemoryMode InMemoryMode, const TCHAR* Name, bool bForcePrecache)
 {
-	return GPrecacheComputePipelineCache->PrecacheComputePipelineState(ComputeInitializer, Name, bForcePrecache);
+	return GPrecacheComputePipelineCache->PrecacheComputePipelineState(ComputeInitializer, InMemoryMode, Name, bForcePrecache);
 }
 
-FPSOPrecacheRequestResult FPrecacheGraphicsPipelineCache::PrecacheGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer)
+FPSOPrecacheRequestResult FPrecacheGraphicsPipelineCache::PrecacheGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer, EPSOPrecacheInMemoryMode InMemoryMode)
 {
 	FPSOPrecacheRequestResult Result;
 	if (!PipelineStateCache::IsPSOPrecachingEnabled())
@@ -4566,7 +4832,7 @@ FPSOPrecacheRequestResult FPrecacheGraphicsPipelineCache::PrecacheGraphicsPipeli
 	FString PSOCompilationEventName;
 
 	// try and create new graphics state
-	return TryAddNewState(Initializer, PSOCompilationEventName, bDoAsyncCompile);
+	return TryAddNewState(Initializer, InMemoryMode, PSOCompilationEventName, bDoAsyncCompile);
 }
 	
 void FPrecacheGraphicsPipelineCache::OnNewPipelineStateCreated(const FGraphicsPipelineStateInitializer & Initializer, FGraphicsPipelineState * NewGraphicsPipelineState, const FString& PSOCompilationEventName, bool bDoAsyncCompile)
@@ -4585,9 +4851,9 @@ void FPrecacheGraphicsPipelineCache::OnNewPipelineStateCreated(const FGraphicsPi
 	InternalCreateGraphicsPipelineState(InitializerCopy, EPSOPrecacheResult::Active, false, bDoAsyncCompile, NewGraphicsPipelineState, PSOCompilationDebugData, false);
 }
 
-FPSOPrecacheRequestResult PipelineStateCache::PrecacheGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer)
+FPSOPrecacheRequestResult PipelineStateCache::PrecacheGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer, EPSOPrecacheInMemoryMode InMemoryMode)
 {
-	return GPrecacheGraphicsPipelineCache->PrecacheGraphicsPipelineState(Initializer);
+	return GPrecacheGraphicsPipelineCache->PrecacheGraphicsPipelineState(Initializer, InMemoryMode);
 }
 
 EPSOPrecacheResult PipelineStateCache::CheckPipelineStateInCache(const FGraphicsPipelineStateInitializer& PipelineStateInitializer, FGraphEventRef& OutCompletionEvent, FPSOPrecacheRequestID& OutPSOPrecacheRequestID)
@@ -4618,6 +4884,25 @@ uint64 PipelineStateCache::GetPrecachePSOCompilationTime(bool bGraphics, uint64 
 	}
 
 	return bGraphics ? GPrecacheGraphicsPipelineCache->GetPSOCompilationTime(PSOPrecacheHash) : GPrecacheComputePipelineCache->GetPSOCompilationTime(PSOPrecacheHash);
+}
+
+bool PipelineStateCache::ReleasePrecachedPSO(const FPSOPrecacheRequestID& PSOPrecacheRequestID)
+{
+	if (!IsPSOPrecachingEnabled())
+	{
+		return false;
+	}
+
+	bool bReleased = false;
+	if (PSOPrecacheRequestID.GetType() == FPSOPrecacheRequestID::EType::Graphics)
+	{
+		bReleased = GPrecacheGraphicsPipelineCache->ReleasePrecachedPSO(PSOPrecacheRequestID);
+	}
+	else
+	{
+		bReleased = GPrecacheComputePipelineCache->ReleasePrecachedPSO(PSOPrecacheRequestID);
+	}
+	return bReleased;
 }
 
 bool PipelineStateCache::IsPrecaching(const FPSOPrecacheRequestID& PSOPrecacheRequestID)
@@ -4657,7 +4942,7 @@ bool PipelineStateCache::IsPrecaching(FRHIComputeShader* ComputeShader)
 	{
 		return false;
 	}
-		
+
 	FGraphEventRef CompletionEvent;	
 	FPSOPrecacheRequestID PSOPrecacheRequestID;
 	return GPrecacheComputePipelineCache->GetPrecachingState(FComputePipelineStateInitializer(ComputeShader), CompletionEvent, PSOPrecacheRequestID) == EPSOPrecacheResult::Active;

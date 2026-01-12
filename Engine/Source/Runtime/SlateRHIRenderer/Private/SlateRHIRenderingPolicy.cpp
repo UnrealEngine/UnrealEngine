@@ -1845,6 +1845,7 @@ void AddSlatePSOInitializer(
 	PSOPrecacheData.bRequired = true;
 	PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
 	PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
+	PSOPrecacheData.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached; //< Don't cache Slate PSOs in memory - we have way too many unused ones which would eat up memory (should be make this an option?)
 #if PSO_PRECACHING_VALIDATE
 	PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 	PSOPrecacheData.VertexFactoryType = nullptr;

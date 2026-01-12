@@ -5101,7 +5101,7 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 							if (RHIComputeShader)
 							{
 								const TCHAR* TypeName = GlobalShader.GetType()->GetName();
-								PipelineStateCache::PrecacheComputePipelineState(RHIComputeShader, TypeName);
+								PipelineStateCache::PrecacheComputePipelineState(RHIComputeShader, EPSOPrecacheInMemoryMode::Uncached, TypeName);
 							}
 						}
 					));
@@ -5125,7 +5125,7 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 							if (RHIComputeShader)
 							{
 								const TCHAR* TypeName = GlobalShader.GetType()->GetName();
-								PipelineStateCache::PrecacheComputePipelineState(RHIComputeShader, TypeName);
+								PipelineStateCache::PrecacheComputePipelineState(RHIComputeShader, EPSOPrecacheInMemoryMode::Uncached, TypeName);
 							}
 						}
 					});
@@ -5159,6 +5159,12 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 		{
 			CollectFunction(SceneTexturesConfig, Index, GlobalPSOInitializers);
 		}
+	}
+
+	// Don't keep global PSOs in memory
+	for (FPSOPrecacheData& PrecacheData : GlobalPSOInitializers)
+	{
+		PrecacheData.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
 	}
 
 	RequestPrecachePSOs(EPSOPrecacheType::Global, GlobalPSOInitializers);

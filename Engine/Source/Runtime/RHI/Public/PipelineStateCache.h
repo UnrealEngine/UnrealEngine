@@ -36,6 +36,15 @@ enum class EPSOPrecachePriority : uint8
 	Highest,
 };
 
+/**
+ * PSO Precache InMemory mode
+ */
+enum class EPSOPrecacheInMemoryMode : uint8
+{
+	Cached,		//< Keep precached PSO in memory
+	Uncached,	//< Don't keep precached PSO in memory (release after async compile)
+};
+
 enum class ERayTracingPipelineCacheFlags : uint8
 {
 	// Query the pipeline cache, create pipeline if necessary.
@@ -214,10 +223,10 @@ namespace PipelineStateCache
 	extern RHI_API bool						IsPSOPrecachingEnabled();
 
 	/* Precache the compute shader and return a request ID if precached async */
-	extern RHI_API FPSOPrecacheRequestResult PrecacheComputePipelineState(const FComputePipelineStateInitializer& ComputeInitializer, const TCHAR* Name = nullptr, bool bForcePrecache = false);
+	extern RHI_API FPSOPrecacheRequestResult PrecacheComputePipelineState(const FComputePipelineStateInitializer& ComputeInitializer, EPSOPrecacheInMemoryMode InMemoryMode, const TCHAR* Name = nullptr, bool bForcePrecache = false);
 
-	/* Precache the graphic PSO and return an optional graph event if precached async */
-	extern RHI_API FPSOPrecacheRequestResult PrecacheGraphicsPipelineState(const FGraphicsPipelineStateInitializer& PipelineStateInitializer);
+	/* Precache the graphics PSO and return an optional graph event if precached async */
+	extern RHI_API FPSOPrecacheRequestResult PrecacheGraphicsPipelineState(const FGraphicsPipelineStateInitializer& PipelineStateInitializer, EPSOPrecacheInMemoryMode InMemoryMode);
 
 	/* Retrieve the current PSO precache result state (slightly slower than IsPrecaching) */
 	extern RHI_API EPSOPrecacheResult		CheckPipelineStateInCache(const FGraphicsPipelineStateInitializer& PipelineStateInitializer, FGraphEventRef& OutCompletionEvent, FPSOPrecacheRequestID& OutPSOPrecacheRequestID);	
@@ -236,7 +245,10 @@ namespace PipelineStateCache
 		FPSOPrecacheRequestID PSOPrecacheRequestID;
 		return CheckPipelineStateInCache(ComputeShader, CompletionEvent, PSOPrecacheRequestID);
 	}
-
+		
+	/* Release the precached PSOs - returns true when PSO is queued for deletion, otherwise only the refcount was decremented */
+	extern RHI_API bool						ReleasePrecachedPSO(const FPSOPrecacheRequestID& PSORequest);
+		
 	/* Retrieve the the time it took to compile this precache PSO */
 	extern RHI_API uint64					GetPrecachePSOCompilationTime(bool bGraphics, uint64 PSOPrecacheHash);
 

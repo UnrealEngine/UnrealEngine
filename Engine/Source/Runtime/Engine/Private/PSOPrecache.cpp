@@ -211,7 +211,7 @@ FPSOPrecacheRequestResultArray RequestPrecachePSOs(EPSOPrecacheType PSOPrecacheT
 				}
 				#endif // PSO_PRECACHING_VALIDATE			
 
-				FPSOPrecacheRequestResult PSOPrecacheResult = PipelineStateCache::PrecacheGraphicsPipelineState(PrecacheData.GraphicsPSOInitializer);
+				FPSOPrecacheRequestResult PSOPrecacheResult = PipelineStateCache::PrecacheGraphicsPipelineState(PrecacheData.GraphicsPSOInitializer, PrecacheData.InMemoryMode);
 				if (PSOPrecacheResult.IsValid() && PrecacheData.bRequired)
 				{
 					Results.AddUnique(PSOPrecacheResult);
@@ -227,7 +227,7 @@ FPSOPrecacheRequestResultArray RequestPrecachePSOs(EPSOPrecacheType PSOPrecacheT
 				}
 				#endif // PSO_PRECACHING_VALIDATE
 			
-				FPSOPrecacheRequestResult PSOPrecacheResult = PipelineStateCache::PrecacheComputePipelineState(PrecacheData.ComputeInitializer);
+				FPSOPrecacheRequestResult PSOPrecacheResult = PipelineStateCache::PrecacheComputePipelineState(PrecacheData.ComputeInitializer, PrecacheData.InMemoryMode);
 				if (PSOPrecacheResult.IsValid() && PrecacheData.bRequired)
 				{
 					Results.AddUnique(PSOPrecacheResult);

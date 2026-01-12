@@ -35,6 +35,13 @@ static FAutoConsoleVariableRef CVarShaderPreloadFilterUniqueRequest(
 	ECVF_Default
 );
 
+int32 GPSOPrecacheKeepInMemoryForActiveMaterials = 0;
+static FAutoConsoleVariableRef CVarPSOPrecacheKeepInMemoryForActiveMaterials(
+	TEXT("r.PSOPrecache.KeepInMemoryForActiveMaterials"),
+	GPSOPrecacheKeepInMemoryForActiveMaterials,
+	TEXT("Keep all precached PSOs in memory for loaded materials - if the material is released then all the PSOs unique for this material are also released"),
+	ECVF_ReadOnly);
+
 FPSOCollectorCreateManager::FPSOCollectorData FPSOCollectorCreateManager::PSOCollectors[(int32)EShadingPath::Num][FPSOCollectorCreateManager::MaxPSOCollectorCount] = {};
 
 int32 FPSOCollectorCreateManager::GetIndex(EShadingPath ShadingPath, const TCHAR* Name)
@@ -106,6 +113,7 @@ public:
 	}
 
 	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent);
+	static FPSOPrecacheRequestResultArray CollectPrecacheDataAndStartCompiles(const FMaterialPSOPrecacheParams& PrecacheParams, uint32 LifecycleID);
 
 	~FMaterialPSOPrecacheCollectionTask()
 	{
@@ -292,14 +300,10 @@ public:
 			{
 				// Collect pso data. Note we don't explicitly collect and preload shaders here since we're not using background tasks
 				// and doing so in separate phases wouldn't benefit anything.
-				FPSOPrecacheDataArray PSOPrecacheData = Params.Material->GetGameThreadShaderMap()->CollectPSOPrecacheData(Params);
 
 				// Start the async compiles
-				FPSOPrecacheRequestResultArray PrecacheResults = RequestPrecachePSOs(EPSOPrecacheType::MeshPass, PSOPrecacheData);
-
-				// Mark collection complete
-				MarkCollectionComplete(Params, PSOPrecacheData, PrecacheResults, LifecycleID);
-
+				FPSOPrecacheRequestResultArray PrecacheResults = FMaterialPSOPrecacheCollectionTask::CollectPrecacheDataAndStartCompiles(Params, LifecycleID);
+				
 				// Add the graph events to wait for
 				for (FPSOPrecacheRequestResult& Result : PrecacheResults)
 				{
@@ -371,11 +375,18 @@ public:
 		FPrecacheData* FindResult = MaterialPSORequestData.Find(Params);
 		check(FindResult->State == EState::Collecting);
 		check(FindResult->ActivePSOPrecacheRequests.IsEmpty());
-		FindResult->ActivePSOPrecacheRequests = PrecacheRequestResults;
+		for (const FPSOPrecacheRequestResult& RequestResult : PrecacheRequestResults)
+		{
+			if (RequestResult.AsyncCompileEvent)
+			{
+				FindResult->ActivePSOPrecacheRequests.Add(RequestResult);
+			}
+			else
+			{
+				FindResult->CachedPSOPrecacheRequests.Add(RequestResult.RequestID);
+			}
+		}
 #if PSO_PRECACHING_TRACKING
-		// TODO: remove PSOPrecachaData from FPrecacheData because it's stored already in the tracked data
-		// 	     but need to be sure that every material name is unique then.
-		// 		 Currently checked by pointer of material and not just name - but pointer can't be stored for tracked because material could be deleted already
 		FindResult->PSOPrecachaData = PrecacheData;
 #if PSO_PRECACHING_VALIDATE
 		AddTrackedMaterialData(Params, PrecacheData);
@@ -398,7 +409,7 @@ public:
 		}
 	}
 
-	void ReleasePrecacheData(FMaterialPSOPrecacheRequestID MaterialPSORequestID)
+	void ReleaseMaterialPrecacheData(FMaterialPSOPrecacheRequestID MaterialPSORequestID)
 	{
 		LLM_SCOPE(ELLMTag::PSO);
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
@@ -407,7 +418,37 @@ public:
 		check(MaterialPSORequestID != INDEX_NONE);
 
 		FRWScopeLock WriteLock(RWLock, SLT_Write);
+		if ((int32)MaterialPSORequestID >= MaterialPSORequests.Num())
+		{
+			return;
+		}
+
 		const FMaterialPSOPrecacheParams& Params = MaterialPSORequests[MaterialPSORequestID];
+				
+		if (GPSOPrecacheKeepInMemoryForActiveMaterials)
+		{
+			FPrecacheData* FindResult = MaterialPSORequestData.Find(Params);
+			check(FindResult && FindResult->State != EState::Collecting); //< Shouldn't be collecting because material is kept alive then
+			if (FindResult)
+			{
+				if (FindResult->State == EState::Compiling)
+				{
+					check(!FindResult->ActivePSOPrecacheRequests.IsEmpty());
+
+					// Request release for all active and finished PSOs
+					for (const FPSOPrecacheRequestResult& RequestResult : FindResult->ActivePSOPrecacheRequests)
+					{
+						PipelineStateCache::ReleasePrecachedPSO(RequestResult.RequestID);
+					}
+				}
+
+				// Release cached PSOs
+				for (const FPSOPrecacheRequestID& RequestID : FindResult->CachedPSOPrecacheRequests)
+				{
+					PipelineStateCache::ReleasePrecachedPSO(RequestID);
+				}
+			}
+		}
 
 		// Mark invalid & remove from from map (could reused IDs with free list)
 		verify(MaterialPSORequestData.Remove(Params) == 1);
@@ -493,11 +534,27 @@ public:
 		LifecycleID++;
 
 		TSet<FMaterial*> Materials;
-		for (FMaterialPSOPrecacheParams& Params : MaterialPSORequests)
+		for (auto Iter : MaterialPSORequestData)
 		{
+			// Collect all materials
+			FMaterialPSOPrecacheParams& Params = Iter.Key;
 			if (Params.Material)
 			{
 				Materials.Add(Params.Material);
+			}	
+			
+			if (GPSOPrecacheKeepInMemoryForActiveMaterials)
+			{
+				// Request release for all active and finished PSOs
+				FPrecacheData& PrecachData = Iter.Value;
+				for (const FPSOPrecacheRequestResult& RequestResult : PrecachData.ActivePSOPrecacheRequests)
+				{
+					PipelineStateCache::ReleasePrecachedPSO(RequestResult.RequestID);
+				}
+				for (const FPSOPrecacheRequestID& RequestID : PrecachData.CachedPSOPrecacheRequests)
+				{
+					PipelineStateCache::ReleasePrecachedPSO(RequestID);
+				}
 			}
 		}
 
@@ -723,6 +780,7 @@ private:
 		FGraphEventRef CollectionGraphEvent;
 		FPSOPrecacheRequestResultArray ActivePSOPrecacheRequests;
 		EPSOPrecachePriority Priority;
+		TArray<FPSOPrecacheRequestID> CachedPSOPrecacheRequests;
 #if PSO_PRECACHING_TRACKING
 		FPSOPrecacheDataArray PSOPrecachaData;
 #endif // PSO_PRECACHING_TRACKING
@@ -740,6 +798,7 @@ private:
 				FPSOPrecacheRequestResult& RequestResult = PrecacheData.ActivePSOPrecacheRequests[Index];
 				if (!PipelineStateCache::IsPrecaching(RequestResult.RequestID))
 				{
+					PrecacheData.CachedPSOPrecacheRequests.Add(RequestResult.RequestID);
 					PrecacheData.ActivePSOPrecacheRequests.RemoveAtSwap(Index);
 					Index--;
 				}
@@ -827,6 +886,31 @@ private:
 // The global request manager - only used locally in a few global function to precache, release or boost PSO precache requests
 FMaterialPSORequestManager GMaterialPSORequestManager;
 
+FPSOPrecacheRequestResultArray FMaterialPSOPrecacheCollectionTask::CollectPrecacheDataAndStartCompiles(const FMaterialPSOPrecacheParams& PrecacheParams, uint32 LifecycleID)
+{
+	// Collect pso data
+	FPSOPrecacheDataArray PSOPrecacheData;
+	if (PrecacheParams.Material->GetGameThreadShaderMap())
+	{
+		PSOPrecacheData = PrecacheParams.Material->GetGameThreadShaderMap()->CollectPSOPrecacheData(PrecacheParams);
+	}
+
+	// Set the correct in memory mode for all the requested PSOs
+	for (FPSOPrecacheData& PrecacheData : PSOPrecacheData)
+	{
+		// Also exclude default material from in memory?
+		PrecacheData.InMemoryMode = GPSOPrecacheKeepInMemoryForActiveMaterials ? PrecacheData.InMemoryMode : EPSOPrecacheInMemoryMode::Uncached;
+	}
+
+	// Start the async compiles
+	FPSOPrecacheRequestResultArray PrecacheResults = RequestPrecachePSOs(EPSOPrecacheType::MeshPass, PSOPrecacheData);
+
+	// Mark collection complete
+	GMaterialPSORequestManager.MarkCollectionComplete(PrecacheParams, PSOPrecacheData, PrecacheResults, LifecycleID);
+
+	return MoveTemp(PrecacheResults);
+}
+
 void FMaterialPSOPrecacheCollectionTask::DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	LLM_SCOPE(ELLMTag::PSO);
@@ -849,18 +933,7 @@ void FMaterialPSOPrecacheCollectionTask::DoTask(ENamedThreads::Type CurrentThrea
 
 	FTaskTagScope ParallelGTScope(ETaskTag::EParallelGameThread);
 
-	// Collect pso data
-	FPSOPrecacheDataArray PSOPrecacheData;
-	if (PrecacheParams.Material->GetGameThreadShaderMap())
-	{
-		PSOPrecacheData = PrecacheParams.Material->GetGameThreadShaderMap()->CollectPSOPrecacheData(PrecacheParams);
-	}
-
-	// Start the async compiles
-	FPSOPrecacheRequestResultArray PrecacheResults = RequestPrecachePSOs(EPSOPrecacheType::MeshPass, PSOPrecacheData);
-
-	// Mark collection complete
-	GMaterialPSORequestManager.MarkCollectionComplete(PrecacheParams, PSOPrecacheData, PrecacheResults, RequestLifecycleID);
+	FPSOPrecacheRequestResultArray PrecacheResults = CollectPrecacheDataAndStartCompiles(PrecacheParams, RequestLifecycleID);
 
 	// Won't touch the material interface anymore - PSO compile jobs take refs to all RHI resources while creating the task
 	MaterialInterface.Reset();
@@ -970,7 +1043,7 @@ void ReleasePSOPrecacheData(const TArray<FMaterialPSOPrecacheRequestID>& Materia
 {
 	for (FMaterialPSOPrecacheRequestID RequestID : MaterialPSORequestIDs)
 	{
-		GMaterialPSORequestManager.ReleasePrecacheData(RequestID);
+		GMaterialPSORequestManager.ReleaseMaterialPrecacheData(RequestID);
 	}
 }
 

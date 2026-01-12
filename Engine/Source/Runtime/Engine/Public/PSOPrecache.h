@@ -235,7 +235,7 @@ extern ENGINE_API EPSOPrecacheMode GetPSOPrecacheMode();
  */
 struct FPSOPrecacheData
 {
-	FPSOPrecacheData() : Type(EType::Graphics), bRequired(true)
+	FPSOPrecacheData() : Type(EType::Graphics), bRequired(true), InMemoryMode(EPSOPrecacheInMemoryMode::Cached)
 #if PSO_PRECACHING_VALIDATE
 		, PSOCollectorIndex(INDEX_NONE)
 		, bDefaultMaterial(0)
@@ -254,6 +254,9 @@ struct FPSOPrecacheData
 	// Is the PSO required to be able render the object or can it provide a fallback path
 	// (proxy creation won't wait for these PSOs if enabled)
 	bool bRequired;
+
+	// Keep the PSO in memory until the owning material is request deleted
+	EPSOPrecacheInMemoryMode InMemoryMode;
 
 	FGraphicsPipelineStateInitializer GraphicsPSOInitializer;
 	FComputePipelineStateInitializer ComputeInitializer;
