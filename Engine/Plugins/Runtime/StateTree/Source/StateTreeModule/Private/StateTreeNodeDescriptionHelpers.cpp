@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateTreeNodeDescriptionHelpers.h"
+#include "Conditions/StateTreeConditionHelpers.h"
 #include "GameplayTagContainer.h"
 #include "StateTreeNodeBase.h"
 
@@ -10,23 +11,23 @@
 namespace UE::StateTree::DescHelpers
 {
 
-FText GetOperatorText(const EGenericAICheck Operator, EStateTreeNodeFormatting Formatting)
+FText GetOperatorText(const EComparisonOperator Operator, EStateTreeNodeFormatting Formatting)
 {
 	if (Formatting == EStateTreeNodeFormatting::RichText)
 	{
 		switch (Operator)
 		{
-		case EGenericAICheck::Equal:
+		case EComparisonOperator::Equal:
 			return FText::FromString(TEXT("<s>==</>"));
-		case EGenericAICheck::NotEqual:
+		case EComparisonOperator::NotEqual:
 			return FText::FromString(TEXT("<s>!=</>"));
-		case EGenericAICheck::Less:
+		case EComparisonOperator::Less:
 			return FText::FromString(TEXT("<s>&lt;</>"));
-		case EGenericAICheck::LessOrEqual:
+		case EComparisonOperator::LessOrEqual:
 			return FText::FromString(TEXT("<s>&lt;=</>"));
-		case EGenericAICheck::Greater:
+		case EComparisonOperator::Greater:
 			return FText::FromString(TEXT("<s>&gt;</>"));
-		case EGenericAICheck::GreaterOrEqual:
+		case EComparisonOperator::GreaterOrEqual:
 			return FText::FromString(TEXT("<s>&gt;=</>"));
 		default:
 			break;
@@ -36,17 +37,17 @@ FText GetOperatorText(const EGenericAICheck Operator, EStateTreeNodeFormatting F
 	{
 		switch (Operator)
 		{
-		case EGenericAICheck::Equal:
+		case EComparisonOperator::Equal:
 			return FText::FromString(TEXT("=="));
-		case EGenericAICheck::NotEqual:
+		case EComparisonOperator::NotEqual:
 			return FText::FromString(TEXT("!="));
-		case EGenericAICheck::Less:
+		case EComparisonOperator::Less:
 			return FText::FromString(TEXT("<"));
-		case EGenericAICheck::LessOrEqual:
+		case EComparisonOperator::LessOrEqual:
 			return FText::FromString(TEXT("<="));
-		case EGenericAICheck::Greater:
+		case EComparisonOperator::Greater:
 			return FText::FromString(TEXT(">"));
-		case EGenericAICheck::GreaterOrEqual:
+		case EComparisonOperator::GreaterOrEqual:
 			return FText::FromString(TEXT(">="));
 		default:
 			break;
@@ -54,6 +55,14 @@ FText GetOperatorText(const EGenericAICheck Operator, EStateTreeNodeFormatting F
 	}
 
 	return FText::FromString(TEXT("??"));
+}
+
+// Deprecated
+FText GetOperatorText(const EGenericAICheck Operator, EStateTreeNodeFormatting Formatting)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return GetOperatorText(UE::StateTree::Conditions::GenericAICheckToComparisonOperator(Operator), Formatting);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FText GetInvertText(bool bInvert, EStateTreeNodeFormatting Formatting)

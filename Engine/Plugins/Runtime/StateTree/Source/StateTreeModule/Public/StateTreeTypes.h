@@ -56,6 +56,17 @@ namespace UE::StateTree
 		extern const STATETREEMODULE_API FColor DarkBronze;
 	} // Colors
 
+	UENUM()
+	enum class EComparisonOperator : uint8
+	{
+		Less,
+		LessOrEqual,
+		Equal,
+		NotEqual,
+		GreaterOrEqual,
+		Greater,
+	};
+
 }; // UE::StateTree
 
 enum class EStateTreeRunStatus : uint8;

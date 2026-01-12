@@ -72,7 +72,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"DeveloperSettings",
 					"Engine",
-					"AIModule",
+					"AIModule", //@TODO Move to Private dependency when AITypes.h deprection is removed.
 					"GameplayTags",
 					"PropertyBindingUtils"
 				}

@@ -45,7 +45,7 @@ struct FStateTreeTest_MakeAndBakeStateTree : FStateTreeTestBase
 		auto& TaskB1 = StateA.AddTask<FTestTask_B>();
 		EditorData.AddPropertyBinding(EvalA, TEXT("IntA"), TaskB1, TEXT("IntB"));
 
-		auto& IntCond = StateA.AddEnterCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Less);
+		auto& IntCond = StateA.AddEnterCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Less);
 		IntCond.GetInstanceData().Right = 2;
 
 		EditorData.AddPropertyBinding(EvalA, TEXT("IntA"), IntCond, TEXT("Left"));
@@ -57,7 +57,7 @@ struct FStateTreeTest_MakeAndBakeStateTree : FStateTreeTestBase
 		EditorData.AddPropertyBinding(EvalA, TEXT("bBoolA"), TaskB2, TEXT("bBoolB"));
 
 		FStateTreeTransition& Trans = StateB.AddTransition({}, EStateTreeTransitionType::GotoState, &Root);
-		auto& TransFloatCond = Trans.AddCondition<FStateTreeCompareFloatCondition>(EGenericAICheck::Less);
+		auto& TransFloatCond = Trans.AddCondition<FStateTreeCompareFloatCondition>(UE::StateTree::EComparisonOperator::Less);
 		TransFloatCond.GetInstanceData().Right = 13.0f;
 		EditorData.AddPropertyBinding(EvalA, TEXT("FloatA"), TransFloatCond, TEXT("Left"));
 
@@ -576,7 +576,7 @@ struct FStateTreeTest_SubTree_Condition : FStateTreeTestBase
 		Task2.GetNode().TicksToCompletion = 1;
 		
 		// Allow to enter State1 if Task1 instance data TicksToCompletion > 0.
-		TStateTreeEditorNode<FStateTreeCompareIntCondition>& IntCond1 = State1.AddEnterCondition<FStateTreeCompareIntCondition>(EGenericAICheck::Greater);
+		TStateTreeEditorNode<FStateTreeCompareIntCondition>& IntCond1 = State1.AddEnterCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Greater);
 		EditorData.AddPropertyBinding(SubTask, TEXT("CurrentTick"), IntCond1, TEXT("Left"));
 		IntCond1.GetInstanceData().Right = 0;
 
