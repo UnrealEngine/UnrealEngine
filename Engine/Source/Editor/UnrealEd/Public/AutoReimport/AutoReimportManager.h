@@ -8,6 +8,7 @@
 #include "AutoReimportManager.generated.h"
 
 class FAutoReimportManager;
+struct FAutoReimportDirectoryConfig;
 
 /** Struct representing a path on disk, and its virtual mount point */
 struct FPathAndMountPoint
@@ -42,6 +43,12 @@ public:
 	UNREALED_API void IgnoreFileModification(const FString& Filename);
 	UNREALED_API void IgnoreMovedFile(const FString& SrcFilename, const FString& DstFilename);
 	UNREALED_API void IgnoreDeletedFile(const FString& Filename);
+
+	/** Add a directory to watch at runtime. Directories added this way are not saved in the settings. Returns a handle that can be passed to RemoveRuntimeMonitoredDirectory.*/
+	UNREALED_API int32 AddRuntimeMonitoredDirectory(const FAutoReimportDirectoryConfig& Directory);
+
+	/** Remove runtime directory with the given handle. */
+	UNREALED_API void RemoveRuntimeMonitoredDirectory(const int32 Handle);
 
 private:
 

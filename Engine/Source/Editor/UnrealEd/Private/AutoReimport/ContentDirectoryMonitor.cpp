@@ -492,7 +492,7 @@ void FContentDirectoryMonitor::ProcessModifications(const DirectoryWatcher::FTim
 			if (Assets.Num() == 1)
 			{
 				UObject* Asset = Assets[0].GetAsset();
-				if (Asset && Utils::ExtractSourceFilePaths(Asset).Num() == 1)
+				if (Asset && Utils::ExtractSourceFilePaths(Asset).Num() == 1 && !MountedContentPath.IsEmpty())
 				{
 					UPackage* ExistingPackage = Asset->GetOutermost();
 

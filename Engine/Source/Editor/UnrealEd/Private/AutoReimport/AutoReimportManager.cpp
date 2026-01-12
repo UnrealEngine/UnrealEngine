@@ -126,6 +126,12 @@ public:
 	void IgnoreMovedFile(const FString& SrcFilename, const FString& DstFilename);
 	void IgnoreDeletedFile(const FString& Filename);
 
+	/** Add a directory to watch at runtime. Directories added this way are not saved in the settings. Returns a handle that can be passed to RemoveRuntimeMonitoredDirectory.*/
+	int32 AddRuntimeMonitoredDirectory(const FAutoReimportDirectoryConfig& Directory);
+
+	/** Remove runtime directory with the given handle. */
+	void RemoveRuntimeMonitoredDirectory(const int32 Handle);
+
 	/** Destroy this manager */
 	void Destroy();
 
@@ -159,6 +165,9 @@ private:
 
 	/** Callback for when an editor user setting has changed */
 	void HandleLoadingSavingSettingChanged(FName PropertyName);
+
+	/** Schedule monitors to be updated after a delay */
+	void SetMonitorsDirty();
 
 	/** Set up monitors to all the monitored content directories */
 	void SetUpDirectoryMonitors();
@@ -240,6 +249,10 @@ private:
 	/** The paused state of the state machine */
 	ECurrentState PausedState;
 
+	/** Monitored directories added at runtime */
+	TMap<int32, FAutoReimportDirectoryConfig> RuntimeMonitoredDirectories;
+
+	int32 NextRuntimeMonitoredDirectoryHandle = 0;
 private:
 
 	void OnPauseClicked()
@@ -911,8 +924,13 @@ void FAutoReimportManager::HandleLoadingSavingSettingChanged(FName PropertyName)
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UEditorLoadingSavingSettings, bMonitorContentDirectories) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(UEditorLoadingSavingSettings, AutoReimportDirectorySettings))
 	{
-		ResetMonitorsTimeout = DirectoryWatcher::FTimeLimit(5.f);
+		SetMonitorsDirty();
 	}
+}
+
+void FAutoReimportManager::SetMonitorsDirty()
+{
+	ResetMonitorsTimeout = DirectoryWatcher::FTimeLimit(5.f);
 }
 
 void FAutoReimportManager::OnContentPathChanged(const FString& InAssetPath, const FString& FileSystemPath)
@@ -922,6 +940,22 @@ void FAutoReimportManager::OnContentPathChanged(const FString& InAssetPath, cons
 	{
 		DirectoryMonitors.Empty();
 		SetUpDirectoryMonitors();
+	}
+}
+
+int32 FAutoReimportManager::AddRuntimeMonitoredDirectory(const FAutoReimportDirectoryConfig& Directory)
+{
+	const int32 NewHandle = NextRuntimeMonitoredDirectoryHandle++;
+	RuntimeMonitoredDirectories.Add(NewHandle, Directory);
+	SetMonitorsDirty();
+	return NewHandle;
+}
+
+void FAutoReimportManager::RemoveRuntimeMonitoredDirectory(const int32 Handle)
+{
+	if (RuntimeMonitoredDirectories.Remove(Handle))
+	{
+		SetMonitorsDirty();
 	}
 }
 
@@ -935,26 +969,40 @@ void FAutoReimportManager::SetUpDirectoryMonitors()
 	};
 
 	TArray<FParsedSettings> FinalArray;
-	FString SupportedExtensions = GetAllFactoryExtensions();
+	const FString SupportedExtensions = GetAllFactoryExtensions();
+	auto TryAddMapping = [&FinalArray, &SupportedExtensions](const FAutoReimportDirectoryConfig& Setting, bool bAllowEmptyMountPoint)
+		{
+			FParsedSettings NewMapping;
+			NewMapping.SourceDirectory = Setting.SourceDirectory;
+			NewMapping.MountPoint = Setting.MountPoint;
+
+			if (!FAutoReimportDirectoryConfig::ParseSourceDirectoryAndMountPoint(NewMapping.SourceDirectory, NewMapping.MountPoint))
+			{
+				// Allow the parse failure if it's just because the mount point is empty.
+				if (!(bAllowEmptyMountPoint && FPaths::DirectoryExists(NewMapping.SourceDirectory) && NewMapping.MountPoint.IsEmpty()))
+				{
+					return;
+				}
+			}
+
+			// Only include extensions that match a factory
+			NewMapping.Rules.SetApplicableExtensions(SupportedExtensions);
+			for (const FAutoReimportWildcard& WildcardConfig : Setting.Wildcards)
+			{
+				NewMapping.Rules.AddWildcardRule(WildcardConfig.Wildcard, WildcardConfig.bInclude);
+			}
+
+			FinalArray.Add(NewMapping);
+		};
+	
 	for (const FAutoReimportDirectoryConfig& Setting : GetDefault<UEditorLoadingSavingSettings>()->AutoReimportDirectorySettings)
 	{
-		FParsedSettings NewMapping;
-		NewMapping.SourceDirectory = Setting.SourceDirectory;
-		NewMapping.MountPoint = Setting.MountPoint;
+		TryAddMapping(Setting, false);
+	}
 
-		if (!FAutoReimportDirectoryConfig::ParseSourceDirectoryAndMountPoint(NewMapping.SourceDirectory, NewMapping.MountPoint))
-		{
-			continue;
-		}
-
-		// Only include extensions that match a factory
-		NewMapping.Rules.SetApplicableExtensions(SupportedExtensions);
-		for (const FAutoReimportWildcard& WildcardConfig : Setting.Wildcards)
-		{
-			NewMapping.Rules.AddWildcardRule(WildcardConfig.Wildcard, WildcardConfig.bInclude);
-		}
-		
-		FinalArray.Add(NewMapping);
+	for (const TPair<int32, FAutoReimportDirectoryConfig>& Setting : RuntimeMonitoredDirectories)
+	{
+		TryAddMapping(Setting.Value, true);
 	}
 
 	for (int32 Index = 0; Index < FinalArray.Num(); ++Index)
@@ -1053,6 +1101,16 @@ void UAutoReimportManager::IgnoreDeletedFile(const FString& Filename)
 TArray<FPathAndMountPoint> UAutoReimportManager::GetMonitoredDirectories() const
 {
 	return Implementation->GetMonitoredDirectories();
+}
+
+int32 UAutoReimportManager::AddRuntimeMonitoredDirectory(const FAutoReimportDirectoryConfig& Directory)
+{
+	return Implementation->AddRuntimeMonitoredDirectory(Directory);
+}
+
+void UAutoReimportManager::RemoveRuntimeMonitoredDirectory(const int32 Handle)
+{
+	Implementation->RemoveRuntimeMonitoredDirectory(Handle);
 }
 
 void UAutoReimportManager::BeginDestroy()
