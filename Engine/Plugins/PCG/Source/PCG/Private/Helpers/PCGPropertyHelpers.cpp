@@ -449,7 +449,7 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 		if (!ParamData)
 		{
 			// From there, we should be able to create the data.
-			ParamData = NewObject<UPCGParamData>();
+			ParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(OptionalContext);
 			check(!Metadata);
 			Metadata = ParamData->MutableMetadata();
 			check(Metadata);
