@@ -34,6 +34,11 @@ public:
 	 */
 	virtual void PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage) {}
 
+	/**
+	 * All factories will have this called after every Register functions on all factories are called
+	 */
+	virtual void PostRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage) {}
+
 	virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) {}
 	virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::ICompatibilityProvider& DataStorageCompatibility) {}
 	virtual void RegisterTickGroups(UE::Editor::DataStorage::ICoreProvider& DataStorage) const {}

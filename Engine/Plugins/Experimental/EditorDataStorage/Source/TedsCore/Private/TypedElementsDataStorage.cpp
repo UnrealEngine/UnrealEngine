@@ -145,7 +145,15 @@ void FEditorDataStorageModule::StartupModule()
 					Factory->RegisterQueries(*DataStorage);
 					Factory->RegisterWidgetConstructors(*DataStorage, *DataStorageUi);
 				}
-				
+
+				// Third pass to call post register.
+				for (UEditorDataStorage::FactoryIterator Iterator = DataStorage->CreateFactoryIterator(); Iterator; ++Iterator)
+				{
+					UEditorDataStorageFactory* Factory = *Iterator;
+
+					Factory->PostRegister(*DataStorage);
+				}
+
 				UE_LOG(LogEditorDataStorage, Log, TEXT("Initialized"));
 
 				bInitialized = true;
