@@ -563,6 +563,8 @@ public:
 	 */
 	SLATE_API void ExternalModalStop();
 
+	int GetNumExternalModalWindowsActive() const { return NumExternalModalWindowsActive; }
+
 	/** Event before slate application ticks. */
 	DECLARE_EVENT_OneParam(FSlateApplication, FSlateTickEvent, float);
 	FSlateTickEvent& OnPreTick()  { return PreTickEvent; }

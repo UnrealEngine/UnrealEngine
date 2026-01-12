@@ -344,7 +344,7 @@ namespace SlateIM
 
 	bool FSlateIMManager::CanUpdateSlateIM() const
 	{
-		return !bIsSlateIMModalOpen && !UE::IsSavingPackage(nullptr);
+		return !bIsSlateIMModalOpen && !UE::IsSavingPackage(nullptr) && FSlateApplication::IsInitialized() && FSlateApplication::Get().GetNumExternalModalWindowsActive() == 0;
 	}
 
 	void FSlateIMManager::ValidateRootName(FName RootName) const
