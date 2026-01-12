@@ -6,6 +6,7 @@
 #include "LandscapeComponent.h"
 #include "LandscapeProxy.h"
 #include "LandscapeInfo.h"
+#include "RenderingThread.h"
 
 #if WITH_EDITOR
 #include "EditorDirectories.h"
@@ -178,5 +179,43 @@ int32 BlitWeightChannelsToUint8(uint8* DestBuffer, const FBlitBuffer2DDesc& Dest
 
 	return BlitRGChannelsToSingleTmpl(DestBuffer, Dest, SrcBuffer, Src, ClipRect, GetWeight);
 };
+
+void SubmitGPUCommands(bool bBlockUntilRTComplete, bool bBlockRTUntilGPUComplete)
+{
+	FEvent* ResultsReadyEvent = nullptr;
+	if (bBlockUntilRTComplete)
+	{
+		ResultsReadyEvent = FPlatformProcess::GetSynchEventFromPool(true);
+	}
+
+	ENQUEUE_RENDER_COMMAND(FFlushResourcesCommand)(
+		[ResultsReadyEvent, bBlockRTUntilGPUComplete](FRHICommandListImmediate& RHICmdList)
+		{
+			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+			RHICmdList.FlushResources();
+			RHICmdList.SubmitCommandsAndFlushGPU();
+
+			if (ResultsReadyEvent)
+			{
+				if (bBlockRTUntilGPUComplete)
+				{
+					// Block render thread waiting for GPU to complete.  Note this can be very expensive on some platforms.
+					RHICmdList.BlockUntilGPUIdle();
+				}
+
+				ResultsReadyEvent->Trigger();
+			}
+		});
+
+	if (ResultsReadyEvent)
+	{
+		// block game thread waiting for render thread to tell us the GPU is complete
+		ResultsReadyEvent->Wait();
+		ResultsReadyEvent->Reset();
+		FPlatformProcess::ReturnSynchEventToPool(ResultsReadyEvent);
+	}
+
+	return;
+}
 
 } // end namespace UE::Landscape::Private

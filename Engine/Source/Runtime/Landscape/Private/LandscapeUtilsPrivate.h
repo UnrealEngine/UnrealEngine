@@ -347,4 +347,6 @@ namespace UE::Landscape::Private
 	 */
 	int32 BlitWeightChannelsToUint8(uint8* DestBuffer, const FBlitBuffer2DDesc& Dest, uint32* SrcBuffer, const FBlitBuffer2DDesc& Src, FIntRect ClipRect);
 
+	void SubmitGPUCommands(bool bBlockUntilRTComplete, bool bBlockRTUntilGPUComplete);
+
 } // end namespace UE::Landscape::Private

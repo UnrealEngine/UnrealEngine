@@ -20,8 +20,8 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, PCGCOMPUTE_API)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InPackedGrassMaps)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int32>, InHeightIndexMap)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int32>, InGrassIndexMap)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int32>, InComponentHeightOffsets)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FIntVector2>, InComponentGrassmapOffsetAndChannels)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutUnpackedHeight)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float>, OutUnpackedGrassMaps)
 		SHADER_PARAMETER_ARRAY(FIntVector4, InLinearTileIndexToComponentIndex, [MaxNumLandscapeComponents])

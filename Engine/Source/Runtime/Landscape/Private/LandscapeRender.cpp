@@ -54,6 +54,7 @@ LandscapeRender.cpp: New terrain rendering
 #include "RenderGraphBuilder.h"
 #include "Scalability.h"
 #include "Rendering/CustomRenderPass.h"
+#include "LandscapeUtils.h"
 #include "LandscapeUtilsPrivate.h"
 #include "SceneRendererInterface.h"
 
@@ -243,9 +244,6 @@ extern TAutoConsoleVariable<int32> CVarLandscapeShowDirty;
 
 extern RENDERER_API TAutoConsoleVariable<float> CVarStaticMeshLODDistanceScale;
 
-extern int32 GGrassMapUseRuntimeGeneration;
-extern int32 GGrassMapAlwaysBuildRuntimeGenerationResources;
-
 #if !UE_BUILD_SHIPPING
 uint32 GVarDumpLandscapeLODsCurrentFrame = 0;
 bool GVarDumpLandscapeLODsDetails = false;
@@ -367,7 +365,7 @@ namespace UE::Landscape
 		#if WITH_EDITOR
 			return true;
 		#else
-			return (GGrassMapUseRuntimeGeneration || GGrassMapAlwaysBuildRuntimeGenerationResources);
+			return SupportsRuntimeGrassMapGeneration();
 		#endif // WITH_EDITOR
 	}
 

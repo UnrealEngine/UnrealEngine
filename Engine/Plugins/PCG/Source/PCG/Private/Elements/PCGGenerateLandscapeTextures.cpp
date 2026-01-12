@@ -20,6 +20,7 @@
 #include "LandscapeGrassType.h"
 #include "LandscapeGrassWeightExporter.h"
 #include "LandscapeProxy.h"
+#include "LandscapeUtils.h"
 #include "RenderCaptureInterface.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
@@ -250,7 +251,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			return true;
 		}
 
-		if (!UE::Landscape::IsRuntimeGrassMapGenerationSupported() && (!ExecutionSource->GetExecutionState().GetWorld() || ExecutionSource->GetExecutionState().GetWorld()->IsGameWorld()))
+		if (!UE::Landscape::SupportsRuntimeGrassMapGeneration() && (!ExecutionSource->GetExecutionState().GetWorld() || ExecutionSource->GetExecutionState().GetWorld()->IsGameWorld()))
 		{
 			UE_LOG(LogPCG, Warning, TEXT("Grass map generation is disabled outside of editor worlds. Try enabling the CVar 'grass.GrassMap.AlwaysBuildRuntimeGenerationResources'."));
 			return true;
@@ -296,27 +297,27 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 				continue;
 			}
 
+			ALandscape* Landscape = LandscapeProxy->GetLandscapeActor();
+			if (!Landscape)
+			{
+				continue;
+			}
+
 			// Grow storage to accommodate new components.
 			const int32 NumToReserve = FMath::Min(OverlappingComponents.Num() + LandscapeProxy->LandscapeComponents.Num(), (int32)FPCGGrassMapUnpackerCS::MaxNumLandscapeComponents);
 			OverlappingComponents.Reserve(NumToReserve);
 			Context->LandscapeComponents.Reserve(NumToReserve);
 
-			if (!Context->FirstLandscapeProxy.Get())
+			if (!Context->Landscape.Get())
 			{
-				Context->FirstLandscapeProxy = LandscapeProxy;
+				Context->Landscape = Landscape;
 			}
-			else
+			// TODO [jonathan.bard] : The grass map exporter doesn't support landscape components from different landscapes, simply skip those components for now : 
+			else if (Context->Landscape.Get() != Landscape)
 			{
-				// Validate the proxies are compatible.
-				if (Context->FirstLandscapeProxy->ComponentSizeQuads != LandscapeProxy->ComponentSizeQuads
-					|| Context->FirstLandscapeProxy->SubsectionSizeQuads != LandscapeProxy->SubsectionSizeQuads
-					|| Context->FirstLandscapeProxy->NumSubsections != LandscapeProxy->NumSubsections
-					|| !Context->FirstLandscapeProxy->GetRootComponent()->GetRelativeScale3D().Equals(LandscapeProxy->GetRootComponent()->GetRelativeScale3D())
-					|| !FMath::IsNearlyEqual(Context->FirstLandscapeProxy->GetRootComponent()->GetRelativeLocation().Z, LandscapeProxy->GetRootComponent()->GetRelativeLocation().Z))
-				{
-					PCGLog::LogErrorOnGraph(LOCTEXT("LandscapeProxyMismatch", "Encountered multiple landscape proxies with different settings (component size quads or subsection sizes) or different transforms (scale XYZ or translation Z) which is not supported."), Context);
-					return true;
-				}
+				PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("LandscapeMismatch", "Encountered multiple landscapes which is not supported at the moment. Only the first landscape will be considered : {0} (current : {1})"), 
+					FText::FromString(Context->Landscape->GetActorNameOrLabel()), FText::FromString(Landscape->GetActorNameOrLabel())), Context);
+				continue;
 			}
 
 			for (int32 ComponentIndex = 0; ComponentIndex < LandscapeProxy->LandscapeComponents.Num(); ++ComponentIndex)
@@ -403,35 +404,9 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			}
 		}
 
-		if (!Context->FirstLandscapeProxy.Get() || Context->LandscapeComponents.IsEmpty() || (Context->SelectedGrassTypes.IsEmpty() && !Settings->bGenerateHeightMap))
+		if (!Context->Landscape.Get() || Context->LandscapeComponents.IsEmpty() || (Context->SelectedGrassTypes.IsEmpty() && !Settings->bGenerateHeightMap))
 		{
 			return true;
-		}
-
-		// Set up index mapping so that export tile/channel index can be looked up from the component index and global grass map index or height index during unpack.
-		{
-			Context->IndexMapping.Init(OverlappingComponents.Num(), Context->GlobalGrassTypes.Num());
-
-			int32 NumExportedTiles = 0;
-
-			for (int32 OverlapIndex = 0; OverlapIndex < OverlappingComponents.Num(); ++OverlapIndex)
-			{
-				ULandscapeComponent* LandscapeComponent = OverlappingComponents[OverlapIndex];
-				check(LandscapeComponent);
-
-				// Register export data tile index that contains height data for this component.
-				Context->IndexMapping.SetHeightEntry(OverlapIndex, NumExportedTiles);
-
-				for (int32 ComponentGrassTypeIndex = 0; ComponentGrassTypeIndex < LandscapeComponent->GetGrassTypes().Num(); ++ComponentGrassTypeIndex)
-				{
-					// Register export data channel index that contains grass map data for this component & grass channel.
-					const int32 GlobalGrassMapIndex = Context->GlobalGrassTypes.IndexOfByKey(LandscapeComponent->GetGrassTypes()[ComponentGrassTypeIndex]);
-					Context->IndexMapping.SetGrassMapEntry(OverlapIndex, GlobalGrassMapIndex, NumExportedTiles, ComponentGrassTypeIndex);
-				}
-
-				// Account for export tiles added for this component.
-				NumExportedTiles += FMath::DivideAndRoundUp<int32>(LandscapeComponent->GetGrassTypes().Num() + /*Channels for height*/2, 4);
-			}
 		}
 
 		Context->bLandscapeComponentsFiltered = true;
@@ -538,20 +513,22 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 	// 3. Schedule grass map generation.
 	if (!Context->bGenerationScheduled)
 	{
-		ALandscapeProxy* LandscapeProxy = Context->FirstLandscapeProxy.IsValid() ? Context->FirstLandscapeProxy.Get() : nullptr;
-		if (!LandscapeProxy)
+		ALandscape* Landscape = Context->Landscape.IsValid() ? Context->Landscape.Get() : nullptr;
+		if (!Landscape)
 		{
 			PCGLog::LogErrorOnGraph(LOCTEXT("LandscapeProxyLost", "Reference to landscape proxy actor lost, grass maps will not be generated."), InContext);
 			return true;
 		}
 
-		const FVector LandscapeGridScale = LandscapeProxy->GetRootComponent()->GetRelativeScale3D();
-		const double LandscapeZ = LandscapeProxy->GetRootComponent()->GetRelativeLocation().Z;
+		const FVector LandscapeGridScale = Landscape->GetRootComponent()->GetRelativeScale3D();
+		const double LandscapeZ = Landscape->GetRootComponent()->GetRelativeLocation().Z;
 
 		TArray<ULandscapeComponent*> LandscapeComponents;
 		TArray<FIntVector2> LandscapeTileCoords;
 		LandscapeComponents.Reserve(Context->LandscapeComponents.Num());
-		LandscapeTileCoords.Reserve(Context->LandscapeComponents.Num());
+		// Sister array that stores the global identifier for a landscape component so that we can query info about this component in the grass map exporter
+		TArray<FIntPoint> LandscapeComponentKeys;
+		LandscapeComponentKeys.Reserve(Context->LandscapeComponents.Num());
 
 		for (TWeakObjectPtr<ULandscapeComponent> LandscapeComponentPtr : Context->LandscapeComponents)
 		{
@@ -570,16 +547,25 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			LandscapeTileCoords.Add(FIntVector2(
 				(LandscapeComponent->Bounds.Origin.X - Context->TotalLandscapeComponentBounds.Min.X) / Context->LandscapeComponentExtent,
 				(LandscapeComponent->Bounds.Origin.Y - Context->TotalLandscapeComponentBounds.Min.Y) / Context->LandscapeComponentExtent));
+			LandscapeComponentKeys.Add(LandscapeComponent->GetComponentKey());
+		}
+
+		UE::Landscape::Grass::EGrassWeightExporterFlags Flags = UE::Landscape::Grass::EGrassWeightExporterFlags::None;
+		if (!Context->GlobalGrassTypes.IsEmpty())
+		{
+			Flags |= UE::Landscape::Grass::EGrassWeightExporterFlags::NeedsGrassmap;
+		}
+		if (Settings->bGenerateHeightMap)
+		{
+			Flags |= UE::Landscape::Grass::EGrassWeightExporterFlags::NeedsHeightmap;
 		}
 
 		Context->LandscapeGrassWeightExporter = new FLandscapeGrassWeightExporter(
-			LandscapeProxy,
+			Landscape, 
 			LandscapeComponents,
-			/*bInNeedsGrassmap=*/!Context->GlobalGrassTypes.IsEmpty(),
-			Settings->bGenerateHeightMap,
-			/*HeightMips=*/{},
-			/*bExport=*/false,
-			/*bShouldReadback=*/false);
+			Flags,
+			Context->GlobalGrassTypes, 
+			/*InRequestedHeightMips = */{});
 
 		const FIntPoint& OutputTextureSize = Context->LandscapeGrassWeightExporter->GetTargetSize();
 		const int32 Max2DTextureDimension = GetMax2DTextureDimension();
@@ -590,7 +576,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			return true;
 		}
 
-		const int32 ComponentSizeQuads = LandscapeProxy->ComponentSizeQuads;
+		const int32 ComponentSizeQuads = Landscape->ComponentSizeQuads;
 		const double QuadSizeWorld = Context->LandscapeComponentExtent / ComponentSizeQuads;
 		// Each corner of a quad in the landscape corresponds to one texel in the grass map. 
 		const uint32 LandscapeComponentResolution = ComponentSizeQuads + 1;
@@ -648,7 +634,20 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 		
 		TWeakPtr<FPCGContextHandle> ContextHandle = Context->GetOrCreateHandle();
 
-		ENQUEUE_RENDER_COMMAND(PCGGenerateGrassMaps)([ContextHandle, LandscapeComponentExtent=Context->LandscapeComponentExtent, LandscapeTileCoords=MoveTemp(LandscapeTileCoords), LandscapeComponentResolution, LandscapeGridScale, LandscapeZ, bGenerateHeightMap=Settings->bGenerateHeightMap, NumTilesX, NumTilesY, OutputResolution, WindowStart, WindowEnd, IndexMapping=MoveTemp(Context->IndexMapping)](FRHICommandListImmediate& RHICmdList)
+		ENQUEUE_RENDER_COMMAND(PCGGenerateGrassMaps)(
+			[ ContextHandle
+			, LandscapeComponentExtent=Context->LandscapeComponentExtent
+			, LandscapeTileCoords = MoveTemp(LandscapeTileCoords)
+			, LandscapeComponentKeys = MoveTemp(LandscapeComponentKeys)
+			, LandscapeComponentResolution
+			, LandscapeGridScale
+			, LandscapeZ
+			, bGenerateHeightMap = Settings->bGenerateHeightMap
+			, NumTilesX
+			, NumTilesY
+			, OutputResolution
+			, WindowStart
+			, WindowEnd](FRHICommandListImmediate& RHICmdList)
 		{
 			LLM_SCOPE_BYTAG(PCG);
 
@@ -699,8 +698,6 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			// Unpack the generated results to simple world aligned textures.
 			FPCGGrassMapUnpackerCS::FParameters* Parameters = GraphBuilder.AllocParameters<FPCGGrassMapUnpackerCS::FParameters>();
 			Parameters->InPackedGrassMaps = GrassMapTextureSRV;
-			Parameters->InHeightIndexMap = GraphBuilder.CreateSRV(IndexMapping.CreateHeightIndexMapBuffer(GraphBuilder));
-			Parameters->InGrassIndexMap = GraphBuilder.CreateSRV(IndexMapping.CreateGrassIndexMapBuffer(GraphBuilder));
 			Parameters->OutUnpackedGrassMaps = GrassMapUAV;
 			Parameters->OutUnpackedHeight = GrassHeightMapUAV;
 			Parameters->InNumTiles = FUintVector2(NumTilesX, NumTilesY);
@@ -709,7 +706,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			Parameters->InLandscapeComponentResolution = LandscapeComponentResolution;
 			Parameters->InOutputHeight = bGenerateHeightMap ? 1u : 0u;
 			Parameters->InWindow = FUintVector4(WindowStart.X, WindowStart.Y, WindowEnd.X, WindowEnd.Y);
-			Parameters->InNumGlobalGrassTypes = IndexMapping.GetNumGlobalGrassTypes();
+			Parameters->InNumGlobalGrassTypes = Context->GlobalGrassTypes.Num();
 
 			// Initialize to invalid component indices.
 			for (int Index = 0; Index < FPCGGrassMapUnpackerCS::MaxNumLandscapeComponents; ++Index)
@@ -718,10 +715,75 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			}
 
 			// Now write component mapping.
+			check(LandscapeTileCoords.Num() <= FPCGGrassMapUnpackerCS::MaxNumLandscapeComponents);
 			for (int Index = 0; Index < LandscapeTileCoords.Num(); ++Index)
 			{
-				Parameters->InLinearTileIndexToComponentIndex[LandscapeTileCoords[Index].Y * NumTilesX + LandscapeTileCoords[Index].X].X = Index;
+				const int32 LinearTileIndex = LandscapeTileCoords[Index].Y * NumTilesX + LandscapeTileCoords[Index].X;
+				check((LinearTileIndex >= 0) && (LinearTileIndex < FPCGGrassMapUnpackerCS::MaxNumLandscapeComponents));
+				Parameters->InLinearTileIndexToComponentIndex[LinearTileIndex].X = Index;
 			}
+			check(LandscapeTileCoords.Num() == LandscapeComponentKeys.Num());
+
+			FRDGBufferRef ComponentHeightOffsetsBuffer;
+			if (bGenerateHeightMap)
+			{
+				// X offset for where to find each component's height data in the grass texture (always in the .xy channels)
+				TArray<int32> ComponentHeightOffsets;
+				ComponentHeightOffsets.Reserve(LandscapeComponentKeys.Num());
+				for (int ComponentIndex = 0; ComponentIndex < LandscapeComponentKeys.Num(); ++ComponentIndex)
+				{
+					TValueOrError<FIntRect /*OutputRect*/, FLandscapeGrassWeightExporter_RenderThread::EHeightmapTextureInfoError> TextureInfo = 
+						Context->LandscapeGrassWeightExporter->GetTextureInfoForHeight(LandscapeComponentKeys[ComponentIndex]);
+					// Not supposed to fail : 
+					checkf(!TextureInfo.HasError(), TEXT("Failed to retrieve height map info on component %s : reason : %i"), *LandscapeComponentKeys[ComponentIndex].ToString(), TextureInfo.GetError()); 
+					ComponentHeightOffsets.Add(TextureInfo.GetValue().Min.X);
+				}
+				check(ComponentHeightOffsets.Num() == LandscapeComponentKeys.Num());
+				ComponentHeightOffsetsBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("PCGGenerateLandscapeTexturesComponentHeightOffsets"), ComponentHeightOffsets);
+			}
+			else
+			{
+				ComponentHeightOffsetsBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(int32));
+			}
+			Parameters->InComponentHeightOffsets = GraphBuilder.CreateSRV(ComponentHeightOffsetsBuffer);
+
+			FRDGBufferRef ComponentGrassmapOffsetAndChannelsBuffer;
+			if (!Context->GlobalGrassTypes.IsEmpty())
+			{
+				// For each component, for each grass type, X offset for where to find the grass data in the grass texture (.x) and on which channel (.y)
+				//  It's possible a grass map is absent from a given component, in which case, the offset and channel will be set to -1
+				TArray<FIntVector2> ComponentGrassmapOffsetAndChannels;
+				ComponentGrassmapOffsetAndChannels.Reserve(LandscapeComponentKeys.Num() * Context->GlobalGrassTypes.Num());
+				for (int32 ComponentIndex = 0; ComponentIndex < LandscapeComponentKeys.Num(); ++ComponentIndex)
+				{
+					for (int32 GrassmapIndex = 0; GrassmapIndex < Context->GlobalGrassTypes.Num(); ++GrassmapIndex)
+					{
+						FIntVector2& ComponentGrassmapOffsetAndChannel = ComponentGrassmapOffsetAndChannels.Add_GetRef(FIntVector2(-1, -1));
+
+						TValueOrError<TPair<FIntRect /*OutputRect*/, uint8 /*ChannelIndex*/>, FLandscapeGrassWeightExporter_RenderThread::EGrassmapTextureInfoError> TextureInfo =
+							Context->LandscapeGrassWeightExporter->GetTextureInfoForGrass(LandscapeComponentKeys[ComponentIndex], Context->GlobalGrassTypes[GrassmapIndex]);
+						if (TextureInfo.HasError())
+						{
+							// It can fail, but only if that's because the grass map is absent from this component
+							checkf(TextureInfo.GetError() == FLandscapeGrassWeightExporter_RenderThread::EGrassmapTextureInfoError::InvalidGrassType,
+								TEXT("Failed to retrieve grass map info on component %s : reason : %i"), *LandscapeComponentKeys[ComponentIndex].ToString(), TextureInfo.GetError());
+						}
+						else
+						{
+							TPair<FIntRect /*OutputRect*/, uint8 /*ChannelIndex*/> TextureInfoValue = TextureInfo.GetValue();
+							check((TextureInfoValue.Value >= 0) && (TextureInfoValue.Value < 4));
+							ComponentGrassmapOffsetAndChannel =	FIntVector2(TextureInfoValue.Key.Min.X, static_cast<int32>(TextureInfoValue.Value));
+						}
+					}
+				}
+				check(ComponentGrassmapOffsetAndChannels.Num() == LandscapeComponentKeys.Num() * Context->GlobalGrassTypes.Num());
+				ComponentGrassmapOffsetAndChannelsBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("PCGGenerateLandscapeTexturesComponentGrassmapOffsetAndChannels"), ComponentGrassmapOffsetAndChannels);
+			}
+			else
+			{
+				ComponentGrassmapOffsetAndChannelsBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FIntVector2));;
+			}
+			Parameters->InComponentGrassmapOffsetAndChannels = GraphBuilder.CreateSRV(ComponentGrassmapOffsetAndChannelsBuffer);
 
 			TShaderMapRef<FPCGGrassMapUnpackerCS> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
 			const int GroupCountX = FMath::DivideAndRoundUp<int>(OutputResolution.X, FPCGGrassMapUnpackerCS::ThreadGroupDim);
@@ -920,62 +982,6 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 	}
 
 	return true;
-}
-
-void FPCGGenerateLandscapeTexturesContext::FGrassIndexMapping::SetHeightEntry(int32 InComponentIndex, int32 InFirstExportTileIndex)
-{
-	if (ensure(HeightTileIndexMap.IsValidIndex(InComponentIndex)))
-	{
-		HeightTileIndexMap[InComponentIndex] = InFirstExportTileIndex;
-	}
-}
-
-void FPCGGenerateLandscapeTexturesContext::FGrassIndexMapping::SetGrassMapEntry(int32 InComponentIndex, int32 InGlobalGrassMapIndex, int32 InFirstExportTileIndex, int32 InComponentGrassTypeIndex)
-{
-	const int32 NumChannels = 4; // Grass export produces RGBA texture.
-	const int32 FirstGrassMapChannel = 2; // First two channels used for landscape heights.
-	const int32 GlobalChannelIndex = InFirstExportTileIndex * NumChannels + InComponentGrassTypeIndex + FirstGrassMapChannel;
-	const int32 MapEntryIndex = InComponentIndex * NumGlobalGrassTypes + InGlobalGrassMapIndex;
-
-	// Expected that initialize method is called first.
-	if (ensure(GrassChannelIndexMap.IsValidIndex(MapEntryIndex)))
-	{
-		GrassChannelIndexMap[MapEntryIndex] = GlobalChannelIndex;
-	}
-}
-
-FRDGBufferRef FPCGGenerateLandscapeTexturesContext::FGrassIndexMapping::CreateHeightIndexMapBuffer(FRDGBuilder& GraphBuilder) const
-{
-	if (!HeightTileIndexMap.IsEmpty())
-	{
-		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(HeightTileIndexMap.GetTypeSize(), HeightTileIndexMap.Num());
-		FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(Desc, TEXT("PCGGenerateLandscapeTexturesHeightIndexMap"));
-
-		GraphBuilder.QueueBufferUpload(Buffer, MakeConstArrayView(HeightTileIndexMap));
-
-		return Buffer;
-	}
-	else
-	{
-		return GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(int32));
-	}
-}
-
-FRDGBufferRef FPCGGenerateLandscapeTexturesContext::FGrassIndexMapping::CreateGrassIndexMapBuffer(FRDGBuilder& GraphBuilder) const
-{
-	if (!GrassChannelIndexMap.IsEmpty())
-	{
-		FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(GrassChannelIndexMap.GetTypeSize(), GrassChannelIndexMap.Num());
-		FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(Desc, TEXT("PCGGenerateLandscapeTexturesGrassIndexMap"));
-
-		GraphBuilder.QueueBufferUpload(Buffer, MakeConstArrayView(GrassChannelIndexMap));
-
-		return Buffer;
-	}
-	else
-	{
-		return GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(int32));
-	}
 }
 
 #undef LOCTEXT_NAMESPACE

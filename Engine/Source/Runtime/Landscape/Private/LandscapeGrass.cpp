@@ -29,6 +29,7 @@
 #include "LandscapePrivate.h"
 #include "LandscapeProxy.h"
 #include "LandscapeInfo.h"
+#include "LandscapeUtilsPrivate.h"
 #include "LightMap.h"
 #include "Engine/MapBuildDataRegistry.h"
 #include "ShadowMap.h"
@@ -960,15 +961,14 @@ bool ULandscapeComponent::CanRenderGrassMap() const
 
 #if WITH_EDITOR
 
-namespace UE::Landscape
+namespace UE::Landscape::Grass
 {
 	extern uint32 ComputeGrassMapGenerationHash(const ULandscapeComponent* Component, UMaterialInterface* Material);
-	extern void SubmitGPUCommands(bool bBlockUntilRTComplete, bool bBlockRTUntilGPUComplete);
-}
+} // namespace UE::Landscape::Grass
 
 uint32 ULandscapeComponent::ComputeGrassMapGenerationHash() const
 {
-	return UE::Landscape::ComputeGrassMapGenerationHash(this, GetLandscapeMaterial());
+	return UE::Landscape::Grass::ComputeGrassMapGenerationHash(this, GetLandscapeMaterial());
 }
 
 bool ULandscapeComponent::IsGrassMapOutdated() const
@@ -978,7 +978,11 @@ bool ULandscapeComponent::IsGrassMapOutdated() const
 
 TArray<uint16> ULandscapeComponent::RenderWPOHeightmap(int32 LOD)
 {
+	using namespace UE::Landscape::Grass;
+
 	TArray<uint16> Results;
+	ALandscape* Landscape = GetLandscapeActor();
+	check(Landscape != nullptr);
 
 	if (ensure(SceneProxy))
 	{
@@ -995,13 +999,14 @@ TArray<uint16> ULandscapeComponent::RenderWPOHeightmap(int32 LOD)
 
 		if (LOD == 0)
 		{
-			FLandscapeGrassWeightExporter Exporter(GetLandscapeProxy(), { this }, /*bInNeedsGrassmap = */ false, /*bInNeedsHeightmap =*/ true, {});
+			EGrassWeightExporterFlags LandscapeGrassWeightExporterFlags = EGrassWeightExporterFlags::NeedsHeightmap | EGrassWeightExporterFlags::RenderImmediately | EGrassWeightExporterFlags::ReadbackToCPU;
+			FLandscapeGrassWeightExporter Exporter(Landscape, /*InRequestedComponents = */{ this }, LandscapeGrassWeightExporterFlags);
 
 			while (!Exporter.IsAsyncReadbackComplete())
 			{
-				UE::Landscape::SubmitGPUCommands(/* bBlockUntilRTComplete =  */ true, /* bBlockRTUntilGPUComplete =  */ true);
+				UE::Landscape::Private::SubmitGPUCommands(/* bBlockUntilRTComplete =  */ true, /* bBlockRTUntilGPUComplete =  */ true);
 				bool bOutRenderCommandsQueued;
-				Exporter.CheckAndUpdateAsyncReadback(bOutRenderCommandsQueued, true);
+				Exporter.CheckAndUpdateAsyncReadback(bOutRenderCommandsQueued, /*bInForceFinish = */true);
 			}
 
 			TMap<ULandscapeComponent*, TUniquePtr<FLandscapeComponentGrassData>, TInlineSetAllocator<1>> TempGrassData;
@@ -1010,15 +1015,16 @@ TArray<uint16> ULandscapeComponent::RenderWPOHeightmap(int32 LOD)
 		}
 		else
 		{
+			EGrassWeightExporterFlags LandscapeGrassWeightExporterFlags = EGrassWeightExporterFlags::RenderImmediately | EGrassWeightExporterFlags::ReadbackToCPU;
 			TArray<int32> HeightMips;
 			HeightMips.Add(LOD);
-			FLandscapeGrassWeightExporter Exporter(GetLandscapeProxy(), { this }, /*bInNeedsGrassmap = */ false, /*bInNeedsHeightmap =*/ false, MoveTemp(HeightMips));
+			FLandscapeGrassWeightExporter Exporter(Landscape, /*InRequestedComponents = */{ this }, LandscapeGrassWeightExporterFlags, /*InRequestedGrassTypes = */{}, MakeConstArrayView(HeightMips));
 
 			while (!Exporter.IsAsyncReadbackComplete())
 			{
-				UE::Landscape::SubmitGPUCommands(/* bBlockUntilRTComplete =  */ true, /* bBlockRTUntilGPUComplete =  */ true);
+				UE::Landscape::Private::SubmitGPUCommands(/* bBlockUntilRTComplete =  */ true, /* bBlockRTUntilGPUComplete =  */ true);
 				bool bOutRenderCommandsQueued;
-				Exporter.CheckAndUpdateAsyncReadback(bOutRenderCommandsQueued, true);
+				Exporter.CheckAndUpdateAsyncReadback(bOutRenderCommandsQueued, /*bInForceFinish = */true);
 			}
 
 			TMap<ULandscapeComponent*, TUniquePtr<FLandscapeComponentGrassData>, TInlineSetAllocator<1>> TempGrassData;

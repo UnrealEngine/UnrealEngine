@@ -9,6 +9,7 @@
 
 #include "PCGGenerateLandscapeTextures.generated.h"
 
+class ALandscape;
 class ALandscapeProxy;
 class FLandscapeGrassWeightExporter;
 class ULandscapeComponent;
@@ -104,41 +105,8 @@ public:
 	TArray<TTuple<TWeakObjectPtr<ULandscapeGrassType>, /*TextureIndex=*/int32>> SelectedGrassTypes;
 
 	TArray<TObjectPtr<ULandscapeGrassType>> GlobalGrassTypes;
-	
-	/** Helper for building index map from global height map / grass map indices to the tile & channel in the data from the grass map exporter. */
-	struct FGrassIndexMapping
-	{
-		void Init(int32 InNumComponents, int32 InNumGlobalGrassTypes)
-		{
-			NumGlobalGrassTypes = InNumGlobalGrassTypes;
-			GrassChannelIndexMap.SetNumUninitialized(InNumComponents * InNumGlobalGrassTypes);
-			FMemory::Memset(GrassChannelIndexMap.GetData(), -1, GrassChannelIndexMap.Num() * GrassChannelIndexMap.GetTypeSize());
 
-			HeightTileIndexMap.SetNumZeroed(InNumComponents);
-		}
-
-		int32 GetNumGlobalGrassTypes() const { return NumGlobalGrassTypes; }
-
-		void SetHeightEntry(int32 InComponentIndex, int32 InFirstExportTileIndex);
-		void SetGrassMapEntry(int32 InComponentIndex, int32 InGlobalGrassMapIndex, int32 InFirstExportTileIndex, int32 InComponentGrassTypeIndex);
-
-		FRDGBufferRef CreateHeightIndexMapBuffer(FRDGBuilder& GraphBuilder) const;
-		FRDGBufferRef CreateGrassIndexMapBuffer(FRDGBuilder& GraphBuilder) const;
-
-	private:
-		// For each component, global tile index containing height data. Height data always packed into first 2 channels of tile so don't need to track channel index.
-		TArray<int32> HeightTileIndexMap;
-
-		// For each component, for each possible global grass map index, store the global channel index in the export data.
-		// To get export tile index, divide this value by 4.
-		TArray<int32> GrassChannelIndexMap;
-
-		int32 NumGlobalGrassTypes = -1;
-	};
-
-	FGrassIndexMapping IndexMapping;
-
-	TWeakObjectPtr<ALandscapeProxy> FirstLandscapeProxy = nullptr;
+	TWeakObjectPtr<ALandscape> Landscape;
 	TArray<TWeakObjectPtr<ULandscapeComponent>> LandscapeComponents;
 
 	/** World-space bounds containing all of the landscape components given to the grass weight exporter. */
@@ -173,7 +141,7 @@ protected:
 public:
 	UE_DEPRECATED(5.8, "No longer used")
 	int32 NumGrassTypes = 0;
-	UE_DEPRECATED(5.8, "Renamed to FirstLandscapeProxy")
+	UE_DEPRECATED(5.8, "Use Landscape")
 	TWeakObjectPtr<ALandscapeProxy> LandscapeProxy = nullptr;
 };
 

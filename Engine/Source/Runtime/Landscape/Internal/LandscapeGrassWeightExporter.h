@@ -3,8 +3,10 @@
 
 #include "CoreMinimal.h"
 #include "LandscapeComponent.h"
+#include "Templates/ValueOrError.h"
 #include "MeshMaterialShader.h"
 
+class ALandscape;
 class ALandscapeProxy;
 class FLandscapeAsyncTextureReadback;
 class FLandscapeComponentSceneProxy;
@@ -17,9 +19,29 @@ namespace UE::Landscape
 {
 	UE_DEPRECATED(5.8, "Use ULandscapeComponent::CanRenderGrassMap instead")
 	LANDSCAPE_API bool CanRenderGrassMap(ULandscapeComponent* Component);
+	UE_DEPRECATED(5.8, "Renamed to SupportsRuntimeGrassMapGeneration (LandscapeUtils.h)")
 	LANDSCAPE_API bool IsRuntimeGrassMapGenerationSupported();
-}
+} // UE::Landscape
 
+namespace UE::Landscape::Grass
+{
+	void AddGrassWeightShaderTypes(FMaterialShaderTypes& InOutShaderTypes);
+
+	enum class EGrassWeightExporterFlags
+	{
+		None = 0,
+		NeedsGrassmap = (1 << 0),
+		NeedsHeightmap = (1 << 1),
+		RenderImmediately = (1 << 2),
+		ReadbackToCPU = (1 << 3),
+		Default = NeedsGrassmap | NeedsHeightmap | RenderImmediately | ReadbackToCPU,
+	};
+	ENUM_CLASS_FLAGS(EGrassWeightExporterFlags);
+} // UE::Landscape::Grass
+
+
+// ----------------------------------------------------------------------------------
+// 
 // Hacky base class to avoid 8 bytes of padding after the vtable
 class FLandscapeGrassWeightExporter_RenderThread_FixLayout
 {
@@ -32,85 +54,146 @@ class FLandscapeGrassWeightExporter_RenderThread : public FLandscapeGrassWeightE
 {
 	friend class FLandscapeGrassWeightExporter;
 	friend class FLandscapeGrassMapsBuilder;
+	friend class FComponentRenderInfo;
 
 private:
-	FLandscapeGrassWeightExporter_RenderThread(const TArray<int32>& InHeightMips, bool bInReadbackToCPU = true);
+	FLandscapeGrassWeightExporter_RenderThread(int32 InComponentSizeVerts, int32 InSubsectionSizeQuads, int32 InNumSubsections, 
+		TConstArrayView<int32> InHeightMips, UE::Landscape::Grass::EGrassWeightExporterFlags InFlags);
 
 public:
 	virtual ~FLandscapeGrassWeightExporter_RenderThread();
 
 	const FIntPoint& GetTargetSize() const { return TargetSize; }
 
-	/** Renders the component to the given texture. */
+	int32 GetTileSize() const
+	{
+		return ComponentSizeVerts;
+	}
+
+	/** 
+	 * Renders the components to the given texture. 
+	 */
 	LANDSCAPE_API void RenderLandscapeComponentToTexture_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextureRef OutputTexture);
+
+	enum class EHeightmapTextureInfoError
+	{
+		InvalidComponentKey,
+		InvalidFlags,
+		InvalidMipIndex,
+	};
+	/**
+	 * Return the location of the height data for the requested component / mip in the output texture
+	 * @param InComponentKey Key of the component being requested
+	 * @param InMipIndex Requested mip index. If < 0, will return mip 0. Otherwise, the mip needs to have been requested in HeightMips
+	 * 
+	 * @return If the component / mip data is found, FIntRect contains the pixels containing the requested height data in the generated texture (channels R and G). 
+	 *  Returns an error otherwise.
+	 */
+	LANDSCAPE_API TValueOrError<FIntRect /*OutputRect*/, EHeightmapTextureInfoError> GetTextureInfoForHeight(const FIntPoint& InComponentKey, int32 InMipIndex = INDEX_NONE);
+
+	enum class EGrassmapTextureInfoError
+	{
+		InvalidComponentKey, 
+		InvalidFlags,
+		InvalidGrassType,
+	};
+	/**
+	 * Return the location of the grass data for the requested component in the output texture
+	 * @param InComponentKey Key of the component being requested
+	 * @param InGrassType 
+	 * 
+	 * @return If the component / grass data is found, a FIntRect that contains the pixels containing the requested grass data in the generated texture, along with the channel index. 
+	 *  Returns an error otherwise.
+	 */
+	// TODO [jonathan.bard] : replace grass type with FName
+	LANDSCAPE_API TValueOrError<TPair<FIntRect /*OutputRect*/, uint8 /*ChannelIndex*/>, EGrassmapTextureInfoError> GetTextureInfoForGrass(const FIntPoint& InComponentKey, ULandscapeGrassType* InGrassType);
+
+private:
+	/** Creates a texture and renders the component to it, and then and triggers a readback of the texture. */
+	void RenderLandscapeComponentToTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FLandscapeAsyncTextureReadback* AsyncReadbackPtr);
 
 private:
 	struct FComponentInfo
 	{
-		TObjectPtr<ULandscapeComponent> Component = nullptr;
-		TArray<TObjectPtr<ULandscapeGrassType>> RequestedGrassTypes;
+		FComponentInfo(ULandscapeComponent* InComponent, UE::Landscape::Grass::EGrassWeightExporterFlags InFlags,
+			TConstArrayView<TObjectPtr<ULandscapeGrassType>> InRequestedGrassTypes, TConstArrayView<int32> InRequestedHeightMips);
+
+		int32 GetNumPasses() const
+		{
+			return PerPassPerChannelGrassWeightIndices.Num();
+		}
+
+		bool HasMipHeightData() const
+		{
+			return FirstHeightMipsPassIndex != MAX_int32;
+		}
+
+		struct FPassChannelIndex
+		{
+			int32 PassIndex = INDEX_NONE;
+			int32 ChannelIndex = INDEX_NONE;
+
+			bool operator == (const FPassChannelIndex& InOther) const
+			{
+				return (PassIndex == InOther.PassIndex) && (ChannelIndex == InOther.ChannelIndex);
+			}
+
+			bool IsValidChannelIndex() const
+			{
+				return (ChannelIndex >= 0) && (ChannelIndex < 4);
+			}
+		};
+
+		// Identifier for this component (use its key because it's a render-thread object so we don't want to access TObjectPtr there)
+		FIntPoint ComponentKey = FIntPoint(MAX_int32, MAX_int32);
+		// TODO [jonathan.bard] : this is a render thread object, this should not have a TObjectPtr (replace with FName)
+		TMap<TObjectPtr<ULandscapeGrassType>, FPassChannelIndex> PerGrassTypePassChannelIndices;
+		TArray<FIntVector4> PerPassPerChannelGrassWeightIndices;
 		FVector2D ViewOffset = FVector2D::ZeroVector;
 		int32 PixelOffsetX = 0;
 		FLandscapeComponentSceneProxy* SceneProxy = nullptr;
-		int32 NumPasses = 0;
 		int32 FirstHeightMipsPassIndex = MAX_int32;
-
-		FComponentInfo(ULandscapeComponent* InComponent, bool bInNeedsGrassmap, bool bInNeedsHeightmap, const TArray<int32>& InHeightMips)
-			: Component(InComponent)
-			, SceneProxy((FLandscapeComponentSceneProxy*)InComponent->SceneProxy)
-		{
-			if (bInNeedsGrassmap)
-			{
-				RequestedGrassTypes = InComponent->GetGrassTypes();
-			}
-			int32 NumGrassMaps = RequestedGrassTypes.Num();
-			if (bInNeedsHeightmap || NumGrassMaps > 0)
-			{
-				// 2 channels for the heightmap, and one channel for each grass map, packed into 4 channel render targets
-				NumPasses += FMath::DivideAndRoundUp(2 /* heightmap */ + NumGrassMaps, 4);
-			}
-
-#if WITH_EDITORONLY_DATA
-			// since we don't read HeightMips unless we are in editor, there's no reason to add passes for it unless we are in editor
-			if (InHeightMips.Num() > 0)
-			{
-				FirstHeightMipsPassIndex = NumPasses;
-				NumPasses += InHeightMips.Num();
-			}
-#endif // WITH_EDITORONLY_DATA
-		}
+		UE::Landscape::Grass::EGrassWeightExporterFlags Flags = UE::Landscape::Grass::EGrassWeightExporterFlags::None;
 	};
 
+	int32 ComponentSizeVerts = 0;
+	int32 SubsectionSizeQuads = 0;
+	int32 NumSubsections = 0;
 	FSceneInterface* SceneInterface = nullptr;
 	TArray<FComponentInfo, TInlineAllocator<1>> ComponentInfos;
-	FIntPoint TargetSize;
+	FIntPoint TargetSize = FIntPoint(ForceInit);
 	TArray<int32> HeightMips;
-	float PassOffsetX;
-	FVector ViewOrigin;
+	float PassOffsetX = 0.0f;
+	FVector ViewOrigin = FVector(ForceInit);
+	UE::Landscape::Grass::EGrassWeightExporterFlags Flags = UE::Landscape::Grass::EGrassWeightExporterFlags::None;
 
 	// game thread synchronous, do not access directly from render thread
 	FLandscapeAsyncTextureReadback* GameThreadAsyncReadbackPtr = nullptr;
 
-	FMatrix ViewRotationMatrix;
-	FMatrix ProjectionMatrix;
-
-	/** Creates a texture and renders the component to it, and then and triggers a readback of the texture. */
-	void RenderLandscapeComponentToTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FLandscapeAsyncTextureReadback* AsyncReadbackPtr);
+	FMatrix ViewRotationMatrix = FMatrix::Identity;
+	FMatrix ProjectionMatrix = FMatrix::Identity;
 };
+
+
+// ----------------------------------------------------------------------------------
 
 class FLandscapeGrassWeightExporter : public FLandscapeGrassWeightExporter_RenderThread
 {
 	friend class FLandscapeGrassMapsBuilder;
 
-private:
-	TObjectPtr<ALandscapeProxy> LandscapeProxy;
-	int32 ComponentSizeVerts;
-	int32 SubsectionSizeQuads;
-	int32 NumSubsections;
-	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypes;
-
 public:
+	UE_DEPRECATED(5.8, "Use the new constructor with explicit flags and explicit grass names")
 	LANDSCAPE_API FLandscapeGrassWeightExporter(ALandscapeProxy* InLandscapeProxy, TArrayView<ULandscapeComponent* const> InLandscapeComponents, bool bInNeedsGrassmap = true, bool bInNeedsHeightmap = true, const TArray<int32>& InHeightMips = {}, bool bInRenderImmediately = true, bool bInReadbackToCPU = true);
+
+	/**
+	 * @param InLandscape - Parent landscape. All requested component must share the same parent landscape
+	 * @param InRequestedComponents - List of components for which to export weight (/height) maps
+	 * @param InFlags - Flags for specializing what to export and how to read back the results
+	 * @param InRequestedGrassTypes - (Optional) List of grass types requested for readback. If empty, all grass types are exported
+	 * @param InRequestedHeightMips - (Optional) List of mip levels requested for reading back heightmaps
+	 */
+	LANDSCAPE_API FLandscapeGrassWeightExporter(ALandscape* InLandscape, TArrayView<ULandscapeComponent* const> InRequestedComponents, UE::Landscape::Grass::EGrassWeightExporterFlags InFlags,
+		TConstArrayView<TObjectPtr<ULandscapeGrassType>> InRequestedGrassTypes = {}, TConstArrayView<int32> InRequestedHeightMips = {});
 
 	// If using the async readback path, check its status and update if needed. Return true when the AsyncReadbackResults are available.
 	// You must call this periodically, or the async readback may not complete.
@@ -137,10 +220,8 @@ private:
 	void ApplyResults();
 
 	void CancelAndSelfDestruct();
+
+private:
+	TObjectPtr<ALandscape> Landscape;
+	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypes;
 };
-
-namespace UE::Landscape::Grass
-{
-	void AddGrassWeightShaderTypes(FMaterialShaderTypes& InOutShaderTypes);
-}
-

@@ -627,7 +627,7 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 		{
 			for (const auto& Type : ExpressionGrassOutput->GrassTypes)
 			{
-				GrassTypes.AddUnique(Type.GrassType);
+				GrassTypes.Add(Type.GrassType);
 			}
 		}
 		else if (UMaterialExpressionQualitySwitch* QualitySwitchNode = Cast<UMaterialExpressionQualitySwitch>(Expression))

@@ -14,15 +14,25 @@
 #include "TextureResource.h"
 #include "RenderCaptureInterface.h"
 #include "ShaderPlatformCachedIniValue.h"
+#include "Landscape.h"
 #include "LandscapePrivate.h"
+#include "LandscapeSubsystem.h"
 #include "LandscapeAsyncTextureReadback.h"
+#include "Materials/MaterialExpressionLandscapeGrassOutput.h"
 
-#if UE_BUILD_DEBUG
+#if WITH_EDITOR
 #include "Misc/FileHelper.h"
-#endif
+#endif // WITH_EDITOR
 
 class FLandscapeGrassWeightVS;
 class FLandscapeGrassWeightPS;
+
+// TODO [jonathan.bard] : Remove this after we've let this run for a while
+#define GRASS_ALLOW_EXTRAVALIDATION 1
+
+#define GRASS_ENABLE_EXTRAVALIDATION (!UE_BUILD_SHIPPING && GRASS_ALLOW_EXTRAVALIDATION)
+
+// ----------------------------------------------------------------------------------
 
 int32 GRenderCaptureNextGrassmapDraws = 0;
 static FAutoConsoleVariableRef CVarRenderCaptureNextGrassmapDraws(
@@ -30,8 +40,35 @@ static FAutoConsoleVariableRef CVarRenderCaptureNextGrassmapDraws(
 	GRenderCaptureNextGrassmapDraws,
 	TEXT("Trigger render captures during the next N grassmap draw calls."));
 
+static TAutoConsoleVariable<int32> CVarDumpGrassmaps(
+	TEXT("grass.GrassMap.Dump"),
+	0,
+	TEXT("Dumps every rendered grass map to disk."));
+
+
+// ----------------------------------------------------------------------------------
+
 extern int32 GGrassMapAlwaysBuildRuntimeGenerationResources;
 extern int32 GGrassMapUseRuntimeGeneration;
+extern int32 GGrassEnable;
+
+
+// ----------------------------------------------------------------------------------
+
+DECLARE_GPU_STAT(LandscapeGrassMaps);
+
+
+// ----------------------------------------------------------------------------------
+
+namespace UE::Landscape::Grass::Private
+{
+	static constexpr int32 GrassWeightInvalidIndex = -3;
+	static constexpr int32 HeightGrassWeightIndex0 = -2;
+	static constexpr int32 HeightGrassWeightIndex1 = -1;
+} // namespace UE::Landscape::Grass::Private
+
+
+// ----------------------------------------------------------------------------------
 
 BEGIN_SHADER_PARAMETER_STRUCT(FLandscapeGrassPassParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
@@ -40,14 +77,18 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLandscapeGrassPassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
+
+// ----------------------------------------------------------------------------------
+
 class FLandscapeGrassWeightShaderElementData : public FMeshMaterialShaderElementData
 {
 public:
-	int32 OutputPass;
+	FIntVector4 PerChannelGrassWeightIndices;
 	FVector2f RenderOffset;
 };
 
-extern int32 GGrassEnable;
+
+// ----------------------------------------------------------------------------------
 
 static bool ShouldCacheLandscapeGrassShaders(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
@@ -86,6 +127,9 @@ static bool ShouldCacheLandscapeGrassShaders(const FMeshMaterialShaderPermutatio
 
 	return bShouldCache;
 }
+
+
+// ----------------------------------------------------------------------------------
 
 class FLandscapeGrassWeightVS : public FMeshMaterialShader
 {
@@ -129,10 +173,13 @@ public:
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FLandscapeGrassWeightVS, TEXT("/Engine/Private/LandscapeGrassWeight.usf"), TEXT("VSMain"), SF_Vertex);
 
+
+// ----------------------------------------------------------------------------------
+
 class FLandscapeGrassWeightPS : public FMeshMaterialShader
 {
 	DECLARE_SHADER_TYPE(FLandscapeGrassWeightPS, MeshMaterial);
-	LAYOUT_FIELD(FShaderParameter, OutputPassParameter);
+	LAYOUT_FIELD(FShaderParameter, PerChannelGrassWeightIndicesParameter);
 public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
@@ -143,7 +190,7 @@ public:
 	FLandscapeGrassWeightPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
 		: FMeshMaterialShader(Initializer)
 	{
-		OutputPassParameter.Bind(Initializer.ParameterMap, TEXT("OutputPass"));
+		PerChannelGrassWeightIndicesParameter.Bind(Initializer.ParameterMap, TEXT("PerChannelGrassWeightIndices"));
 		PassUniformBuffer.Bind(Initializer.ParameterMap, FSceneTextureUniformParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName());
 	}
 
@@ -161,17 +208,23 @@ public:
 	{
 		FMeshMaterialShader::GetShaderBindings(Scene, FeatureLevel, PrimitiveSceneProxy, MaterialRenderProxy, Material, ShaderElementData, ShaderBindings);
 
-		ShaderBindings.Add(OutputPassParameter, ShaderElementData.OutputPass);
+		ShaderBindings.Add(PerChannelGrassWeightIndicesParameter, ShaderElementData.PerChannelGrassWeightIndices);
 	}
 };
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FLandscapeGrassWeightPS, TEXT("/Engine/Private/LandscapeGrassWeight.usf"), TEXT("PSMain"), SF_Pixel);
+
+
+// ----------------------------------------------------------------------------------
 
 void UE::Landscape::Grass::AddGrassWeightShaderTypes(FMaterialShaderTypes& InOutShaderTypes)
 {
 	InOutShaderTypes.AddShaderType<FLandscapeGrassWeightVS>();
 	InOutShaderTypes.AddShaderType<FLandscapeGrassWeightPS>();
 }
+
+
+// ----------------------------------------------------------------------------------
 
 class FLandscapeGrassWeightMeshProcessor : public FMeshPassProcessor
 {
@@ -180,7 +233,7 @@ public:
 
 	void AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch,
 		uint64 BatchElementMask,
-		int32 NumPasses,
+		TConstArrayView<FIntVector4> PerPassPerChannelGrassWeightIndices,
 		FVector2D ViewOffset,
 		float PassOffsetX,
 		int32 FirstHeightMipsPassIndex,
@@ -206,7 +259,7 @@ private:
 		int32 StaticMeshId,
 		const FMaterialRenderProxy& MaterialRenderProxy,
 		const FMaterial& MaterialResource,
-		int32 NumPasses,
+		TConstArrayView<FIntVector4> PerPassPerChannelGrassWeightIndices,
 		FVector2D ViewOffset,
 		float PassOffsetX,
 		int32 FirstHeightMipsPassIndex,
@@ -218,7 +271,7 @@ private:
 		const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy,
 		const FMaterialRenderProxy& RESTRICT MaterialRenderProxy,
 		const FMaterial& RESTRICT MaterialResource,
-		int32 NumPasses,
+		TConstArrayView<FIntVector4> PerPassPerChannelGrassWeightIndices,
 		FVector2D ViewOffset,
 		float PassOffsetX,
 		int32 FirstHeightMipsPassIndex,
@@ -238,7 +291,7 @@ FLandscapeGrassWeightMeshProcessor::FLandscapeGrassWeightMeshProcessor(const FSc
 
 void FLandscapeGrassWeightMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch,
 	uint64 BatchElementMask,
-	int32 NumPasses,
+	TConstArrayView<FIntVector4> PerPassPerChannelGrassWeightIndices,
 	FVector2D ViewOffset,
 	float PassOffsetX,
 	int32 FirstHeightMipsPassIndex,
@@ -251,7 +304,7 @@ void FLandscapeGrassWeightMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT
 		const FMaterial* Material = MaterialRenderProxy->GetMaterialNoFallback(FeatureLevel);
 		if (Material)
 		{
-			if (TryAddMeshBatch(MeshBatch, BatchElementMask, PrimitiveSceneProxy, -1, *MaterialRenderProxy, *Material, NumPasses, ViewOffset, PassOffsetX, FirstHeightMipsPassIndex, HeightMips))
+			if (TryAddMeshBatch(MeshBatch, BatchElementMask, PrimitiveSceneProxy, -1, *MaterialRenderProxy, *Material, PerPassPerChannelGrassWeightIndices, ViewOffset, PassOffsetX, FirstHeightMipsPassIndex, HeightMips))
 			{
 				break;
 			}
@@ -268,14 +321,14 @@ bool FLandscapeGrassWeightMeshProcessor::TryAddMeshBatch(
 	int32 StaticMeshId,
 	const FMaterialRenderProxy& MaterialRenderProxy,
 	const FMaterial& MaterialResource,
-	int32 NumPasses,
+	TConstArrayView<FIntVector4> PerPassPerChannelGrassWeightIndices,
 	FVector2D ViewOffset,
 	float PassOffsetX,
 	int32 FirstHeightMipsPassIndex,
 	const TArray<int32>& HeightMips)
 {
 	check(MeshBatch.VertexFactory != nullptr);
-	return Process(MeshBatch, BatchElementMask, PrimitiveSceneProxy, MaterialRenderProxy, MaterialResource, NumPasses, ViewOffset, PassOffsetX, FirstHeightMipsPassIndex, HeightMips);
+	return Process(MeshBatch, BatchElementMask, PrimitiveSceneProxy, MaterialRenderProxy, MaterialResource, PerPassPerChannelGrassWeightIndices, ViewOffset, PassOffsetX, FirstHeightMipsPassIndex, HeightMips);
 }
 
 bool FLandscapeGrassWeightMeshProcessor::Process(
@@ -284,7 +337,7 @@ bool FLandscapeGrassWeightMeshProcessor::Process(
 	const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy,
 	const FMaterialRenderProxy& RESTRICT MaterialRenderProxy,
 	const FMaterial& RESTRICT MaterialResource,
-	int32 NumPasses,
+	TConstArrayView<FIntVector4> PerPassPerChannelGrassWeightIndices,
 	FVector2D ViewOffset,
 	float PassOffsetX,
 	int32 FirstHeightMipsPassIndex,
@@ -316,10 +369,11 @@ bool FLandscapeGrassWeightMeshProcessor::Process(
 	ShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, PrimitiveSceneProxy, MeshBatch, -1, true);
 
 	const FMeshDrawCommandSortKey SortKey = CalculateMeshStaticSortKey(PassShaders.VertexShader, PassShaders.PixelShader);
-
+	
+	const int32 NumPasses = PerPassPerChannelGrassWeightIndices.Num();
 	for (int32 PassIndex = 0; PassIndex < NumPasses; ++PassIndex)
 	{
-		ShaderElementData.OutputPass = (PassIndex >= FirstHeightMipsPassIndex) ? 0 : PassIndex;
+		ShaderElementData.PerChannelGrassWeightIndices = PerPassPerChannelGrassWeightIndices[PassIndex];
 		ShaderElementData.RenderOffset = FVector2f(ViewOffset) + FVector2f(PassOffsetX * PassIndex, 0);	// LWC_TODO: Precision loss
 
 		uint64 Mask = (PassIndex >= FirstHeightMipsPassIndex) ? HeightMips[PassIndex - FirstHeightMipsPassIndex] : BatchElementMask;
@@ -396,10 +450,18 @@ IPSOCollector* CreateLandscapeGrassWeightPSOCollector(ERHIFeatureLevel::Type Fea
 FRegisterPSOCollectorCreateFunction RegisterLandscapeGrassWeightPSOCollector(&CreateLandscapeGrassWeightPSOCollector, EShadingPath::Deferred, LandscapeGrassWeightMeshPassName);
 FRegisterPSOCollectorCreateFunction RegisterMobileLandscapeGrassWeightPSOCollector(&CreateLandscapeGrassWeightPSOCollector, EShadingPath::Mobile, LandscapeGrassWeightMeshPassName);
 
-FLandscapeGrassWeightExporter_RenderThread::FLandscapeGrassWeightExporter_RenderThread(const TArray<int32>& InHeightMips, bool bInReadbackToCPU)
-	: HeightMips(InHeightMips)
+
+// ----------------------------------------------------------------------------------
+
+FLandscapeGrassWeightExporter_RenderThread::FLandscapeGrassWeightExporter_RenderThread(int32 InComponentSizeVerts, int32 InSubsectionSizeQuads, int32 InNumSubsections, 
+	TConstArrayView<int32> InHeightMips, UE::Landscape::Grass::EGrassWeightExporterFlags InFlags)
+	: ComponentSizeVerts(InComponentSizeVerts)
+	, SubsectionSizeQuads(InSubsectionSizeQuads)
+	, NumSubsections(InNumSubsections)
+	, HeightMips(InHeightMips)
+	, Flags(InFlags)
 {
-	if (bInReadbackToCPU)
+	if (EnumHasAnyFlags(InFlags, UE::Landscape::Grass::EGrassWeightExporterFlags::ReadbackToCPU))
 	{
 		// even when doing a synchronous readback, we use the async readback structure
 		GameThreadAsyncReadbackPtr = new FLandscapeAsyncTextureReadback();
@@ -414,8 +476,6 @@ FLandscapeGrassWeightExporter_RenderThread::~FLandscapeGrassWeightExporter_Rende
 		GameThreadAsyncReadbackPtr = nullptr;
 	}
 }
-
-DECLARE_GPU_STAT(LandscapeGrassMaps);
 
 void FLandscapeGrassWeightExporter_RenderThread::RenderLandscapeComponentToTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FLandscapeAsyncTextureReadback* AsyncReadbackPtr)
 {
@@ -433,8 +493,10 @@ void FLandscapeGrassWeightExporter_RenderThread::RenderLandscapeComponentToTextu
 
 	RenderLandscapeComponentToTexture_RenderThread(GraphBuilder, OutputTexture);
 
-	check(AsyncReadbackPtr != nullptr);
-	AsyncReadbackPtr->StartReadback_RenderThread(GraphBuilder, OutputTexture);
+	if (AsyncReadbackPtr != nullptr)
+	{
+		AsyncReadbackPtr->StartReadback_RenderThread(GraphBuilder, OutputTexture);
+	}
 
 	GraphBuilder.Execute();
 }
@@ -459,7 +521,7 @@ void FLandscapeGrassWeightExporter_RenderThread::RenderLandscapeComponentToTextu
 	GetRendererModule().CreateAndInitSingleView(GraphBuilder.RHICmdList, &ViewFamily, &ViewInitOptions);
 
 	const FSceneView* View = ViewFamily.Views[0];
-	auto* PassParameters = GraphBuilder.AllocParameters<FLandscapeGrassPassParameters>();
+	FLandscapeGrassPassParameters* PassParameters = GraphBuilder.AllocParameters<FLandscapeGrassPassParameters>();
 	PassParameters->View = View->ViewUniformBuffer;
 	PassParameters->Scene = GetSceneUniformBufferRef(GraphBuilder, *View);
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::EClear);
@@ -475,44 +537,172 @@ void FLandscapeGrassWeightExporter_RenderThread::RenderLandscapeComponentToTextu
 
 			const uint64 DefaultBatchElementMask = 1 << 0; // LOD 0 only
 
-			for (auto& ComponentInfo : ComponentInfos)
+			for (FComponentInfo& ComponentInfo : ComponentInfos)
 			{
 				if (ensure(ComponentInfo.SceneProxy))
 				{
 					const FMeshBatch& Mesh = ComponentInfo.SceneProxy->GetGrassMeshBatch();
 					Mesh.MaterialRenderProxy->UpdateUniformExpressionCacheIfNeeded(View->GetFeatureLevel());
 
-					PassMeshProcessor.AddMeshBatch(Mesh, DefaultBatchElementMask, ComponentInfo.NumPasses, ComponentInfo.ViewOffset, PassOffsetX, ComponentInfo.FirstHeightMipsPassIndex, HeightMips, ComponentInfo.SceneProxy);
+					PassMeshProcessor.AddMeshBatch(Mesh, DefaultBatchElementMask, ComponentInfo.PerPassPerChannelGrassWeightIndices, ComponentInfo.ViewOffset, PassOffsetX, ComponentInfo.FirstHeightMipsPassIndex, HeightMips, ComponentInfo.SceneProxy);
 				}
 			}
 		});
 }
 
-FLandscapeGrassWeightExporter::FLandscapeGrassWeightExporter(ALandscapeProxy* InLandscapeProxy, TArrayView<ULandscapeComponent* const> InLandscapeComponents, bool bInNeedsGrassmap, bool bInNeedsHeightmap, const TArray<int32>& InHeightMips, bool bInRenderImmediately, bool bInReadbackToCPU)
-	: FLandscapeGrassWeightExporter_RenderThread(InHeightMips, bInReadbackToCPU)
-	, LandscapeProxy(InLandscapeProxy)
-	, ComponentSizeVerts(InLandscapeProxy->ComponentSizeQuads + 1)
-	, SubsectionSizeQuads(InLandscapeProxy->SubsectionSizeQuads)
-	, NumSubsections(InLandscapeProxy->NumSubsections)
+TValueOrError<FIntRect /*OutputRect*/, FLandscapeGrassWeightExporter_RenderThread::EHeightmapTextureInfoError> FLandscapeGrassWeightExporter_RenderThread::GetTextureInfoForHeight(const FIntPoint& InComponentKey, int32 InMipIndex)
 {
-	check(InLandscapeComponents.Num() > 0);
-	SceneInterface = InLandscapeComponents[0]->GetScene();
+	using namespace UE::Landscape::Grass;
+	using namespace UE::Landscape::Grass::Private;
+
+	const FComponentInfo* FoundComponentInfo = ComponentInfos.FindByPredicate([InComponentKey](const FComponentInfo& InComponentInfo) { return (InComponentInfo.ComponentKey == InComponentKey); });
+	if (FoundComponentInfo == nullptr)
+	{
+		return MakeError(EHeightmapTextureInfoError::InvalidComponentKey);
+	}
+
+	// This means : get the height (mip 0), even if not in the requested mips (requires EGrassWeightExporterFlags::NeedsHeightmap)
+	if (InMipIndex < 0)
+	{
+		if (!EnumHasAnyFlags(Flags, EGrassWeightExporterFlags::NeedsHeightmap))
+		{
+			return MakeError(EHeightmapTextureInfoError::InvalidFlags);
+		}
+
+		// Height is always in the first pass if present :
+		check(!FoundComponentInfo->PerPassPerChannelGrassWeightIndices.IsEmpty());
+		// Height is always in the 2 first channels :
+		check((FoundComponentInfo->PerPassPerChannelGrassWeightIndices[0][0] == HeightGrassWeightIndex0)
+			&& (FoundComponentInfo->PerPassPerChannelGrassWeightIndices[0][1] == HeightGrassWeightIndex1));
+		FIntPoint PixelOffset(FoundComponentInfo->PixelOffsetX, 0);
+		FIntRect OutputRect(PixelOffset, PixelOffset + FIntPoint(GetTileSize(), GetTileSize()));
+		return MakeValue(OutputRect);
+	}
+	
+	// Other mips :
+	if (!HeightMips.Contains(InMipIndex))
+	{
+		return MakeError(EHeightmapTextureInfoError::InvalidMipIndex);
+	}
+
+	int32 MipOffset = HeightMips.IndexOfByKey(InMipIndex);
+	check(MipOffset != INDEX_NONE);
+	int32 PassIndexForMip = FoundComponentInfo->FirstHeightMipsPassIndex + MipOffset;
+	check(PassIndexForMip < FoundComponentInfo->GetNumPasses());
+
+	check(FoundComponentInfo->PerPassPerChannelGrassWeightIndices.IsValidIndex(PassIndexForMip));
+	// Height is always in the 2 first channels :
+	check((FoundComponentInfo->PerPassPerChannelGrassWeightIndices[PassIndexForMip][0] == HeightGrassWeightIndex0)
+		&& (FoundComponentInfo->PerPassPerChannelGrassWeightIndices[PassIndexForMip][1] == HeightGrassWeightIndex1));
+
+	// Passes don't care about mip size so the offset is always a multiple of GetTileSize() :
+	FIntPoint PixelOffset(FoundComponentInfo->PixelOffsetX + PassIndexForMip * GetTileSize(), 0);
+	
+	// Compute the number of vertices of that mip (i.e. without subsection duplicates)
+	int32 MipSize = NumSubsections * (SubsectionSizeQuads >> InMipIndex) + 1;
+
+	FIntRect OutputRect(PixelOffset, PixelOffset + FIntPoint(MipSize, MipSize));
+	return MakeValue(OutputRect);
+}
+
+TValueOrError<TPair<FIntRect /*OutputRect*/, uint8 /*ChannelIndex*/>, FLandscapeGrassWeightExporter_RenderThread::EGrassmapTextureInfoError> FLandscapeGrassWeightExporter_RenderThread::GetTextureInfoForGrass(const FIntPoint& InComponentKey, ULandscapeGrassType* InGrassType)
+{
+	using namespace UE::Landscape::Grass;
+	using namespace UE::Landscape::Grass::Private;
+
+	const FComponentInfo* FoundComponentInfo = ComponentInfos.FindByPredicate([InComponentKey](const FComponentInfo& InComponentInfo) { return (InComponentInfo.ComponentKey == InComponentKey); });
+	if (FoundComponentInfo == nullptr)
+	{
+		return MakeError(EGrassmapTextureInfoError::InvalidComponentKey);
+	}
+
+	if (!EnumHasAnyFlags(Flags, EGrassWeightExporterFlags::NeedsGrassmap))
+	{
+		return MakeError(EGrassmapTextureInfoError::InvalidFlags);
+	}
+
+	const FComponentInfo::FPassChannelIndex* FoundPassChannelIndex = FoundComponentInfo->PerGrassTypePassChannelIndices.Find(InGrassType);
+	if (FoundPassChannelIndex == nullptr)
+	{
+		return MakeError(EGrassmapTextureInfoError::InvalidGrassType);
+	}
+
+	check(FoundComponentInfo->PerPassPerChannelGrassWeightIndices.IsValidIndex(FoundPassChannelIndex->PassIndex));
+	check(FoundPassChannelIndex->IsValidChannelIndex());
+	check(FoundComponentInfo->PerPassPerChannelGrassWeightIndices[FoundPassChannelIndex->PassIndex][FoundPassChannelIndex->ChannelIndex] != GrassWeightInvalidIndex);
+
+	FIntPoint PixelOffset(FoundComponentInfo->PixelOffsetX + FoundPassChannelIndex->PassIndex * GetTileSize(), 0);
+	FIntRect OutputRect(PixelOffset, PixelOffset + FIntPoint(GetTileSize(), GetTileSize()));
+	return MakeValue(MakeTuple(OutputRect, FoundPassChannelIndex->ChannelIndex));
+}
+
+namespace UE::Landscape::Private
+{
+// Remove once the old FLandscapeGrassWeightExporter constructor is deprecated : 
+UE::Landscape::Grass::EGrassWeightExporterFlags BuildLandscapeGrassWeightExporterConstructionFlags(bool bInNeedsGrassmap, bool bInNeedsHeightmap, bool bInRenderImmediately, bool bInReadbackToCPU)
+{
+	using namespace UE::Landscape::Grass;
+
+	EGrassWeightExporterFlags LandscapeGrassWeightExporterFlags = EGrassWeightExporterFlags::None;
+	if (bInNeedsGrassmap)
+	{
+		LandscapeGrassWeightExporterFlags |= EGrassWeightExporterFlags::NeedsGrassmap;
+	}
+	if (bInNeedsHeightmap)
+	{
+		LandscapeGrassWeightExporterFlags |= EGrassWeightExporterFlags::NeedsHeightmap;
+	}
+	if (bInRenderImmediately)
+	{
+		LandscapeGrassWeightExporterFlags |= EGrassWeightExporterFlags::RenderImmediately;
+	}
+	if (bInReadbackToCPU)
+	{
+		LandscapeGrassWeightExporterFlags |= EGrassWeightExporterFlags::ReadbackToCPU;
+	}
+	return LandscapeGrassWeightExporterFlags;
+}
+} // namespace UE::Landscape::Private
+
+
+// Deprecated
+FLandscapeGrassWeightExporter::FLandscapeGrassWeightExporter(ALandscapeProxy* InLandscapeProxy, TArrayView<ULandscapeComponent* const> InLandscapeComponents, bool bInNeedsGrassmap, bool bInNeedsHeightmap, const TArray<int32>& InHeightMips, bool bInRenderImmediately, bool bInReadbackToCPU)
+	: FLandscapeGrassWeightExporter(
+		InLandscapeProxy->GetLandscapeActor(),
+		InLandscapeComponents,
+		UE::Landscape::Private::BuildLandscapeGrassWeightExporterConstructionFlags(bInNeedsGrassmap, bInNeedsHeightmap, bInRenderImmediately, bInReadbackToCPU),
+		/*InRequestedGrassTypes = */{},
+		MakeArrayView(InHeightMips))
+{
+}
+
+FLandscapeGrassWeightExporter::FLandscapeGrassWeightExporter(ALandscape* InLandscape, TArrayView<ULandscapeComponent* const> InRequestedComponents, UE::Landscape::Grass::EGrassWeightExporterFlags InFlags,
+	TConstArrayView<TObjectPtr<ULandscapeGrassType>> InRequestedGrassTypes, TConstArrayView<int32> InRequestedHeightMips)
+	: FLandscapeGrassWeightExporter_RenderThread(/*ComponentSizeVerts = */InLandscape->ComponentSizeQuads + 1, InLandscape->SubsectionSizeQuads, InLandscape->NumSubsections, InRequestedHeightMips, InFlags)
+	, Landscape(InLandscape)
+{
+	check(InLandscape != nullptr);
+	check(InRequestedComponents.Num() > 0);
+	SceneInterface = InRequestedComponents[0]->GetScene();
 
 	// todo: use a 2d target?
 	const int32 SingleTileWidth = ComponentSizeVerts;
 	TargetSize = FIntPoint(0, ComponentSizeVerts);
 
 	// First compute the total render target size and prepare ComponentInfos (each component has its own number of needed passes because some might have different materials, thus different grass types) :
-	ComponentInfos.Reserve(InLandscapeComponents.Num());
+	ComponentInfos.Reserve(InRequestedComponents.Num());
 	int32 CurrentPixelOffsetX = 0;
-	for (ULandscapeComponent* Component : InLandscapeComponents)
+	FIntPoint MinSectionBase(MAX_int32, MAX_int32);
+	for (ULandscapeComponent* Component : InRequestedComponents)
 	{
+		check(InLandscape == Component->GetLandscapeActor());
+		MinSectionBase = MinSectionBase.ComponentMin(Component->GetSectionBase());
 		ensure(Component->SceneProxy);
 
-		FComponentInfo& ComponentInfo = ComponentInfos.Add_GetRef(FComponentInfo(Component, bInNeedsGrassmap, bInNeedsHeightmap, InHeightMips));
+		FComponentInfo& ComponentInfo = ComponentInfos.Emplace_GetRef(Component, InFlags, InRequestedGrassTypes, InRequestedHeightMips);
 		ComponentInfo.PixelOffsetX = CurrentPixelOffsetX;
 
-		CurrentPixelOffsetX += ComponentInfo.NumPasses * SingleTileWidth;
+		CurrentPixelOffsetX += ComponentInfo.GetNumPasses() * SingleTileWidth;
 	}
 	TargetSize.X = CurrentPixelOffsetX;
 
@@ -520,9 +710,13 @@ FLandscapeGrassWeightExporter::FLandscapeGrassWeightExporter(ALandscapeProxy* In
 	PassOffsetX = 2.0f * (float)SingleTileWidth / (float)TargetSize.X;
 
 	// Then compute FComponentInfo's ViewOffset with the knowledge of the total render target size : 
-	for (FComponentInfo& ComponentInfo : ComponentInfos)
+	const int32 NumComponents = ComponentInfos.Num();
+	check(NumComponents == InRequestedComponents.Num());
+	for (int32 ComponentIndex = 0; ComponentIndex < NumComponents; ++ComponentIndex)
 	{
-		FIntPoint ComponentOffset = (ComponentInfo.Component->GetSectionBase() - LandscapeProxy->GetSectionBase());
+		FComponentInfo& ComponentInfo = ComponentInfos[ComponentIndex];
+		ULandscapeComponent* Component = InRequestedComponents[ComponentIndex];
+		FIntPoint ComponentOffset = (Component->GetSectionBase() - InLandscape->GetSectionBase());
 		FVector2D ViewOffset(-ComponentOffset.X, ComponentOffset.Y);
 		ViewOffset.X += ComponentInfo.PixelOffsetX;
 		ViewOffset /= (FVector2D(TargetSize) * 0.5f);
@@ -530,13 +724,13 @@ FLandscapeGrassWeightExporter::FLandscapeGrassWeightExporter(ALandscapeProxy* In
 	}
 
 	// center of target area in world
-	FVector TargetCenter = LandscapeProxy->GetTransform().TransformPosition(FVector(TargetSizeMinusOne, 0.f) * 0.5f);
+	FVector TargetCenter = InLandscape->GetTransform().TransformPosition(FVector(TargetSizeMinusOne, 0.f) * 0.5f);
 
 	// extent of target in world space
-	FVector TargetExtent = FVector(TargetSize, 0.0f) * LandscapeProxy->GetActorScale() * 0.5f;
+	FVector TargetExtent = FVector(TargetSize, 0.0f) * InLandscape->GetActorScale() * 0.5f;
 
 	ViewOrigin = TargetCenter;
-	ViewRotationMatrix = FInverseRotationMatrix(LandscapeProxy->GetActorRotation());
+	ViewRotationMatrix = FInverseRotationMatrix(InLandscape->GetActorRotation());
 	ViewRotationMatrix *= FMatrix(FPlane(1.0f, 0.0f, 0.0f, 0.0f),
 		FPlane(0.0f, -1.0f, 0.0f, 0.0f),
 		FPlane(0.0f, 0.0f, -1.0f, 0.0f),
@@ -549,7 +743,7 @@ FLandscapeGrassWeightExporter::FLandscapeGrassWeightExporter(ALandscapeProxy* In
 		0.5f / ZOffset,
 		ZOffset);
 
-	if (bInRenderImmediately)
+	if (EnumHasAnyFlags(InFlags, UE::Landscape::Grass::EGrassWeightExporterFlags::RenderImmediately))
 	{
 		UE::RenderCommandPipe::FSyncScope SyncScope;
 
@@ -582,10 +776,17 @@ bool FLandscapeGrassWeightExporter::IsAsyncReadbackComplete()
 struct FByteBuffer2DView : public IBuffer2DView<uint8>
 {
 	uint8* BufferStart = nullptr;
-	int32 ByteStrideY = 0;
 	int32 ByteStrideX = 0;
+	int32 ByteStrideY = 0;
 	int32 NumX = 0;
 	int32 NumY = 0;
+
+	FByteBuffer2DView(int32 InByteStrideX, int32 InByteStrideY, int32 InNumX, int32 InNumY)
+		: ByteStrideX(InByteStrideX)
+		, ByteStrideY(InByteStrideY)
+		, NumX(InNumX)
+		, NumY(InNumY)
+	{}
 
 	// copy elements from buffer to Dest, in X then Y order
 	virtual void CopyTo(uint8* Dest, int32 SizeInBytes) const override
@@ -627,23 +828,13 @@ struct FByteBuffer2DView : public IBuffer2DView<uint8>
 		return (MaxBits == 0);
 	}
 
-	virtual int32 Num() const override { return NumX * NumY; }
+	virtual int32 Num() const override 
+	{ 
+		return NumX * NumY; 
+	}
 };
 
-// FColor memory layout matches our BGRA GPU layout only on little endian CPUs!
-#if PLATFORM_LITTLE_ENDIAN
-	#define BGRA_AS_FCOLOR_BLUE B
-	#define BGRA_AS_FCOLOR_GREEN G
-	#define BGRA_AS_FCOLOR_RED R
-	#define BGRA_AS_FCOLOR_ALPHA A
-#else
-	#define BGRA_AS_FCOLOR_BLUE A
-	#define BGRA_AS_FCOLOR_GREEN R
-	#define BGRA_AS_FCOLOR_RED G
-	#define BGRA_AS_FCOLOR_ALPHA B
-#endif // PLATFORM_LITTLE_ENDIAN
-
-struct FHeightBuffer2DView : IBuffer2DView<uint16>
+struct FHeightBuffer2DView : public IBuffer2DView<uint16>
 {
 	FColor* BufferStart = nullptr;
 	int32 StrideY = 0;
@@ -653,13 +844,14 @@ struct FHeightBuffer2DView : IBuffer2DView<uint16>
 	// copy elements from buffer to Dest, in X then Y order
 	virtual void CopyTo(uint16* Dest, int32 Count) const override
 	{
+		static_assert(PLATFORM_LITTLE_ENDIAN, "Big-endian is not supported anymore");
 		for (int y = 0; Count > 0 && y < NumY; y++)
 		{
 			FColor* Src = BufferStart + y * StrideY;
 			int32 CopyCountX = FMath::Min(Count, NumX);
 			while (CopyCountX--)
 			{
-				*Dest = (((uint16) Src->BGRA_AS_FCOLOR_RED) << 8) + (uint16)(Src->BGRA_AS_FCOLOR_GREEN);
+				*Dest = (((uint16)Src->R) << 8) + (uint16)(Src->G);
 				Dest++;
 				Src++;
 			}
@@ -704,7 +896,11 @@ void FLandscapeGrassWeightExporter::CancelAndSelfDestruct()
 
 TMap<ULandscapeComponent*, TUniquePtr<FLandscapeComponentGrassData>, TInlineSetAllocator<1>> FLandscapeGrassWeightExporter::FetchResults(bool bFreeAsyncReadback)
 {
+	using namespace UE::Landscape::Grass;
+	using namespace UE::Landscape::Grass::Private;
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(FetchResults);
+
 	TMap<ULandscapeComponent*, TUniquePtr<FLandscapeComponentGrassData>, TInlineSetAllocator<1>> Results;
 	TArray<FColor> Samples;
 
@@ -722,15 +918,21 @@ TMap<ULandscapeComponent*, TUniquePtr<FLandscapeComponentGrassData>, TInlineSetA
 
 	Results.Reserve(ComponentInfos.Num());
 	FHeightBuffer2DView HeightData;
-	TMap<ULandscapeGrassType*, IBuffer2DView<uint8>*> WeightData;
+	TMap<ULandscapeGrassType*, FByteBuffer2DView> WeightData;
 
-	for (auto& ComponentInfo : ComponentInfos)
+	ULandscapeInfo* LandscapeInfo = Landscape->GetLandscapeInfo();
+	check(LandscapeInfo != nullptr);
+
+	for (FComponentInfo& ComponentInfo : ComponentInfos)
 	{
-		ULandscapeComponent* Component = ComponentInfo.Component;
+		ULandscapeComponent** ComponentPtr = LandscapeInfo->XYtoComponentMap.Find(ComponentInfo.ComponentKey);
+		if ((ComponentPtr == nullptr) || (*ComponentPtr == nullptr))
+		{
+			continue;
+		}
+		ULandscapeComponent* Component = *ComponentPtr;
 
 		TUniquePtr<FLandscapeComponentGrassData> NewGrassData = MakeUnique<FLandscapeComponentGrassData>(Component);
-
-		int32 ComponentSizeVerts2 = FMath::Square(ComponentSizeVerts);
 
 		HeightData.NumX = ComponentSizeVerts;
 		HeightData.NumY = ComponentSizeVerts;
@@ -741,79 +943,166 @@ TMap<ULandscapeComponent*, TUniquePtr<FLandscapeComponentGrassData>, TInlineSetA
 #endif // WITH_EDITORONLY_DATA
 
 		WeightData.Empty();
+		WeightData.Reserve(ComponentInfo.PerGrassTypePassChannelIndices.Num());
 
-		// this array is in 1:1 correspondence with ComponentInfo.RequestedGrassTypes
-		TArray<FByteBuffer2DView> GrassWeightArrays;
-		GrassWeightArrays.SetNum(ComponentInfo.RequestedGrassTypes.Num());
-
-		for (int32 Index = 0; Index < GrassWeightArrays.Num(); Index++)
+		for (auto& ItPair : ComponentInfo.PerGrassTypePassChannelIndices)
 		{
-			FByteBuffer2DView* WeightView = &GrassWeightArrays[Index];
-			ULandscapeGrassType* GrassType = ComponentInfo.RequestedGrassTypes[Index];
-
-			WeightView->NumX = ComponentSizeVerts;
-			WeightView->NumY = ComponentSizeVerts;
-			WeightView->ByteStrideX = 4;
-			WeightView->ByteStrideY = TargetSize.X * 4;
-			WeightView->BufferStart = nullptr;
-
 			// Note: WeightData points directly at the elements of GrassWeightArrays (DO NOT REALLOCATE GRASSWEIGHTARRAYS)
-			WeightData.Add(GrassType, WeightView);
+			WeightData.Add(ItPair.Key, FByteBuffer2DView(/*InByteStrideX = */4, /*InByteStrideY = */TargetSize.X * 4, /*InNumX = */ComponentSizeVerts, /*InNumY = */ComponentSizeVerts));
 		}
 
-		// output debug bitmap
-#if UE_BUILD_DEBUG
-		static bool bOutputGrassBitmap = false;
-		if (bOutputGrassBitmap)
+		auto FindGrassTypeForPassAndGrassWeight = [&](const FComponentInfo::FPassChannelIndex& InPassChannelIndex) -> ULandscapeGrassType*
 		{
-			FString TempPath = FPaths::ScreenShotDir();
-			TempPath += TEXT("/GrassDebug");
-			IFileManager::Get().MakeDirectory(*TempPath, true);
-			FFileHelper::CreateBitmap(*(TempPath / "Grass"), TargetSize.X, TargetSize.Y, Samples.GetData(), nullptr, &IFileManager::Get(), nullptr, ComponentInfo.RequestedGrassTypes.Num() >= 2);
-		}
-#endif
+			for (auto& ItPair : ComponentInfo.PerGrassTypePassChannelIndices)
+			{
+				if (ItPair.Value == InPassChannelIndex)
+				{
+					return ItPair.Key;
+				}
+			}
+			return nullptr;
+		};
 
-		int32 GrassTypeCount = ComponentInfo.RequestedGrassTypes.Num();
-		for (int32 PassIdx = 0; PassIdx < ComponentInfo.NumPasses; PassIdx++)
+#if WITH_EDITOR
+		// output debug bitmap
+		if (CVarDumpGrassmaps.GetValueOnGameThread())
+		{
+			FString WorldName = Component->GetWorld()->GetName();
+			ULandscapeSubsystem* LandscapeSubsystem = Component->GetWorld()->GetSubsystem<ULandscapeSubsystem>();
+			check(LandscapeSubsystem != nullptr);
+			const FDateTime CurrentTime = LandscapeSubsystem->GetAppCurrentDateTime();
+			FString ParentLandscapeActorName = Landscape->GetActorLabel();
+			ALandscapeProxy* Proxy = Cast<ALandscapeProxy>(Component->GetOwner());
+			check(Proxy != nullptr);
+			FString ActorName = Proxy->GetActorLabel();
+			FString FilePath = FString::Format(TEXT("{0}/LandscapeGrass/{1}/{2}/{3}/Grassmaps/{4}-{5}"), 
+				{ FPaths::ProjectSavedDir(), CurrentTime.ToString(), WorldName, ParentLandscapeActorName, ActorName, Component->GetName() });
+			FStringBuilderBase StrBuilder;
+			for (int32 PassIndex = 0; PassIndex < ComponentInfo.GetNumPasses(); ++PassIndex)
+			{
+				auto GetChannelString = [&](const FComponentInfo::FPassChannelIndex& InPassChannelIndex) -> FString
+					{
+						FString Result(TEXT("<empty>"));
+						int32 GrassWeightIndex = ComponentInfo.PerPassPerChannelGrassWeightIndices[InPassChannelIndex.PassIndex][InPassChannelIndex.ChannelIndex];
+						if (GrassWeightIndex != GrassWeightInvalidIndex)
+						{
+							if (InPassChannelIndex.PassIndex < ComponentInfo.FirstHeightMipsPassIndex)
+							{
+								if (GrassWeightIndex == HeightGrassWeightIndex0)
+								{
+									Result = FString(TEXT("[Mip=0]Height0"));
+								}
+								else if (GrassWeightIndex == HeightGrassWeightIndex1)
+								{
+									Result = FString(TEXT("[Mip=0]Height1"));
+								}
+								else 
+								{
+									ULandscapeGrassType* GrassType = FindGrassTypeForPassAndGrassWeight(InPassChannelIndex);
+									check(GrassType != nullptr);
+									Result = GrassType->GetName();
+								}
+							}
+							else
+							{
+								int32 HeightMipIndex = InPassChannelIndex.PassIndex - ComponentInfo.FirstHeightMipsPassIndex;
+								check(HeightMips.IsValidIndex(HeightMipIndex));
+								if (GrassWeightIndex == HeightGrassWeightIndex0)
+								{
+									Result = FString::Printf(TEXT("[Mip=%i]Height0"), HeightMips[HeightMipIndex]);
+								}
+								else if (GrassWeightIndex == HeightGrassWeightIndex1)
+								{
+									Result = FString::Printf(TEXT("[Mip=%i]Height1"), HeightMips[HeightMipIndex]);
+								}
+							}
+						}
+						return Result;
+					};
+
+				int32 OffsetX = ComponentInfo.PixelOffsetX + PassIndex * ComponentSizeVerts;
+				StrBuilder.Appendf(TEXT("- OffsetX = %i :\n"), OffsetX);
+				StrBuilder.Appendf(TEXT("R : %s\n"), *GetChannelString(FComponentInfo::FPassChannelIndex { PassIndex, 0 }));
+				StrBuilder.Appendf(TEXT("G : %s\n"), *GetChannelString(FComponentInfo::FPassChannelIndex { PassIndex, 1 }));
+				StrBuilder.Appendf(TEXT("B : %s\n"), *GetChannelString(FComponentInfo::FPassChannelIndex { PassIndex, 2 }));
+				StrBuilder.Appendf(TEXT("A : %s\n"), *GetChannelString(FComponentInfo::FPassChannelIndex { PassIndex, 3 }));
+			}
+			FFileHelper::SaveStringToFile(StrBuilder.ToView(), *(FilePath + ".desc.txt"));
+			FFileHelper::CreateBitmap(*(FilePath + ".bmp"), TargetSize.X, TargetSize.Y, Samples.GetData(), /*SubRegion = */nullptr, &IFileManager::Get(), /*OutFilename = */nullptr, /*bInWriteAlpha = */!ComponentInfo.PerGrassTypePassChannelIndices.IsEmpty());
+		}
+#endif // WITH_EDITOR
+	
+#if GRASS_ENABLE_EXTRAVALIDATION
+		FIntRect HeightRect;
+		if (EnumHasAnyFlags(Flags, EGrassWeightExporterFlags::NeedsHeightmap))
+		{
+			TValueOrError<FIntRect /*OutputRect*/, EHeightmapTextureInfoError> TextureInfo = GetTextureInfoForHeight(ComponentInfo.ComponentKey);
+			checkf(!TextureInfo.HasError(), TEXT("GetTextureInfoForHeight failed (error : %i)"), static_cast<int32>(TextureInfo.GetError()));
+			HeightRect = TextureInfo.GetValue();
+		}
+
+		TMap<int32, FIntRect> HeightMipsRects;
+		HeightMipsRects.Reserve(HeightMips.Num());
+		for (int32 MipIndex : HeightMips)
+		{
+			TValueOrError<FIntRect /*OutputRect*/, EHeightmapTextureInfoError> TextureInfo = GetTextureInfoForHeight(ComponentInfo.ComponentKey, MipIndex);
+			checkf(!TextureInfo.HasError(), TEXT("GetTextureInfoForHeight failed for mip %i (error : %i)"), MipIndex, static_cast<int32>(TextureInfo.GetError()));
+			HeightMipsRects.Add(MipIndex, TextureInfo.GetValue());
+		}
+
+		TMap<ULandscapeGrassType*, TPair<FIntRect, int32>> GrassRectsAndChannelIndices;
+		for (auto& ItPair : ComponentInfo.PerGrassTypePassChannelIndices)
+		{
+			TValueOrError<TPair<FIntRect /*OutputRect*/, uint8 /*ChannelIndex*/>, EGrassmapTextureInfoError> TextureInfo = GetTextureInfoForGrass(ComponentInfo.ComponentKey, ItPair.Key);
+			checkf(!TextureInfo.HasError(), TEXT("GetTextureInfoForGrass failed for grass type %s (error : %i)"), *ItPair.Key->GetName(), static_cast<int32>(TextureInfo.GetError()));
+			GrassRectsAndChannelIndices.Add(ItPair.Key, TextureInfo.GetValue());
+		}
+#endif // GRASS_ENABLE_EXTRAVALIDATION
+
+		for (int32 PassIdx = 0; PassIdx < ComponentInfo.GetNumPasses(); PassIdx++)
 		{
 			FColor* SampleData = &Samples[ComponentInfo.PixelOffsetX + PassIdx * ComponentSizeVerts];
+			const FIntVector4& PerChannelGrassWeightIndices = ComponentInfo.PerPassPerChannelGrassWeightIndices[PassIdx];
 
 			if (PassIdx < ComponentInfo.FirstHeightMipsPassIndex)
 			{
+				int32 ChannelIndex = 0;
 				if (PassIdx == 0)	// height in RG, grass weights in BA
 				{
-					HeightData.BufferStart = SampleData;
-					if (GrassTypeCount > 0)
-					{
-						GrassWeightArrays[0].BufferStart = &SampleData->BGRA_AS_FCOLOR_BLUE;
-						if (GrassTypeCount > 1)
-						{
-							GrassWeightArrays[1].BufferStart = &SampleData->BGRA_AS_FCOLOR_ALPHA;
-						}
-					}
-				}
-				else
-				{
-					int32 TypeIdx = PassIdx * 4 - 2;
+#if GRASS_ENABLE_EXTRAVALIDATION
+					FColor* HeightSampleData = &Samples[HeightRect.Min.X];
+					check(HeightSampleData == SampleData);
+#endif // GRASS_ENABLE_EXTRAVALIDATION
 
-					GrassWeightArrays[TypeIdx+0].BufferStart = &SampleData->BGRA_AS_FCOLOR_RED;
-					if (GrassTypeCount > TypeIdx+1)
+					check((PerChannelGrassWeightIndices[0] == HeightGrassWeightIndex0) && (PerChannelGrassWeightIndices[1] == HeightGrassWeightIndex1));
+					HeightData.BufferStart = SampleData;
+					ChannelIndex += 2;
+				}
+
+				for (; ChannelIndex < 4; ++ChannelIndex)
+				{
+					if (PerChannelGrassWeightIndices[ChannelIndex] != GrassWeightInvalidIndex)
 					{
-						GrassWeightArrays[TypeIdx+1].BufferStart = &SampleData->BGRA_AS_FCOLOR_GREEN;
-						if (GrassTypeCount > TypeIdx + 2)
-						{
-							GrassWeightArrays[TypeIdx + 2].BufferStart = &SampleData->BGRA_AS_FCOLOR_BLUE;
-							if (GrassTypeCount > TypeIdx + 3)
-							{
-								GrassWeightArrays[TypeIdx + 3].BufferStart = &SampleData->BGRA_AS_FCOLOR_ALPHA;
-							}
-						}
+						ULandscapeGrassType* GrassType = FindGrassTypeForPassAndGrassWeight(FComponentInfo::FPassChannelIndex { PassIdx, ChannelIndex });
+
+#if GRASS_ENABLE_EXTRAVALIDATION
+						TPair<FIntRect, int32>* RectAndIndex = GrassRectsAndChannelIndices.Find(GrassType);
+						check(RectAndIndex != nullptr);
+						check(ChannelIndex == RectAndIndex->Value);
+						FColor* GrassSampleData = &Samples[RectAndIndex->Key.Min.X];
+						check(GrassSampleData == SampleData);
+#endif // GRASS_ENABLE_EXTRAVALIDATION
+
+						FByteBuffer2DView* ByteBufferView = WeightData.Find(GrassType);
+						check((GrassType != nullptr) && (ByteBufferView != nullptr));
+						static_assert(PLATFORM_LITTLE_ENDIAN, "Big-endian is not supported anymore");
+						ByteBufferView->BufferStart = reinterpret_cast<uint8*>((ChannelIndex == 0) ? &SampleData->R : (ChannelIndex == 1) ? &SampleData->G : (ChannelIndex == 2) ? &SampleData->B : &SampleData->A);
 					}
 				}
 			}
 			else // PassIdx >= FirstHeightMipsPassIndex
 			{
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 				const int32 Mip = HeightMips[PassIdx - ComponentInfo.FirstHeightMipsPassIndex];
 				int32 MipSizeVerts = NumSubsections * (SubsectionSizeQuads >> Mip);
 				TArray<uint16>& MipHeightData = NewGrassData->HeightMipData.Add(Mip);
@@ -824,20 +1113,30 @@ TMap<ULandscapeComponent*, TUniquePtr<FLandscapeComponentGrassData>, TInlineSetA
 					FColor* SrcSample = &SampleData[y * TargetSize.X];
 					for (int32 x = 0; x < MipSizeVerts; x++)
 					{
-						*DstMipHeight++ = (((uint16)SrcSample->BGRA_AS_FCOLOR_RED) << 8) + (uint16)(SrcSample->BGRA_AS_FCOLOR_GREEN);
+						static_assert(PLATFORM_LITTLE_ENDIAN, "Big-endian is not supported anymore");
+						*DstMipHeight++ = (((uint16)SrcSample->R) << 8) + (uint16)(SrcSample->G);
 						SrcSample++;
 					}
 				}
-#endif // WITH_EDITORONLY_DATA
+
+#if GRASS_ENABLE_EXTRAVALIDATION
+				FIntRect* MipRect = HeightMipsRects.Find(Mip);
+				check(MipRect != nullptr);
+				FColor* MipSampleData = &Samples[MipRect->Min.X];
+				check(MipSampleData == SampleData);
+#endif // GRASS_ENABLE_EXTRAVALIDATION
+
+#endif // WITH_EDITOR
 			}
 		}
-
-		#undef BGRA_AS_FCOLOR_BLUE
-		#undef BGRA_AS_FCOLOR_GREEN
-		#undef BGRA_AS_FCOLOR_RED
-		#undef BGRA_AS_FCOLOR_ALPHA
 		
-		NewGrassData->InitializeFrom(&HeightData, WeightData, /* bStripEmptyWeights = */ true);
+		TMap<ULandscapeGrassType*, IBuffer2DView<uint8>*> WeightDataPtrs;
+		WeightDataPtrs.Reserve(WeightData.Num());
+		for (auto& ItPair : WeightData)
+		{
+			WeightDataPtrs.Add(ItPair.Key, static_cast<IBuffer2DView<uint8>*>(&ItPair.Value));
+		}
+		NewGrassData->InitializeFrom(&HeightData, WeightDataPtrs, /* bStripEmptyWeights = */ true);
 		Results.Add(Component, MoveTemp(NewGrassData));
 	}
 
@@ -874,3 +1173,87 @@ void FLandscapeGrassWeightExporter::ApplyResults(TMap<ULandscapeComponent*, TUni
 #endif // WITH_EDITOR
 	}
 }
+
+FLandscapeGrassWeightExporter_RenderThread::FComponentInfo::FComponentInfo(ULandscapeComponent* InComponent, UE::Landscape::Grass::EGrassWeightExporterFlags InFlags,
+	TConstArrayView<TObjectPtr<ULandscapeGrassType>> InRequestedGrassTypes, TConstArrayView<int32> InRequestedHeightMips) 
+	: ComponentKey(InComponent->GetComponentKey())
+	, SceneProxy((FLandscapeComponentSceneProxy*)InComponent->SceneProxy)
+	, Flags(InFlags)
+{
+	using namespace UE::Landscape::Grass;
+	using namespace UE::Landscape::Grass::Private;
+
+	int32 CurrentPassIndex = -1;
+	int32 CurrentChannelIndex = -1;
+
+	auto RequestNewPass = [&]() 
+		{
+			// Setting the channel index to -1 will ensure that a new pass is created in the next call to FindOrAddChannel :
+			CurrentChannelIndex = -1;
+		};
+
+	auto FindOrAddChannel = [&]() -> FPassChannelIndex
+		{
+			if ((CurrentChannelIndex < 0) || (CurrentChannelIndex >= 3))
+			{
+				// Add a new pass :
+				PerPassPerChannelGrassWeightIndices.Emplace(GrassWeightInvalidIndex, GrassWeightInvalidIndex, GrassWeightInvalidIndex, GrassWeightInvalidIndex);
+				CurrentChannelIndex = -1;
+				++CurrentPassIndex;
+			}
+			return FPassChannelIndex{ CurrentPassIndex, ++CurrentChannelIndex };
+		};
+
+	auto SetValueAtPassIndex = [&](FPassChannelIndex InPassChannelIndex, int32 InValue)
+		{
+			check(PerPassPerChannelGrassWeightIndices.IsValidIndex(InPassChannelIndex.PassIndex));
+			check(InPassChannelIndex.IsValidChannelIndex());
+			PerPassPerChannelGrassWeightIndices[InPassChannelIndex.PassIndex][InPassChannelIndex.ChannelIndex] = InValue;
+		};
+
+	// Start with 2 channels for heightmaps if needed : 
+	if (EnumHasAnyFlags(InFlags, EGrassWeightExporterFlags::NeedsHeightmap))
+	{
+		SetValueAtPassIndex(FindOrAddChannel(), HeightGrassWeightIndex0);
+		SetValueAtPassIndex(FindOrAddChannel(), HeightGrassWeightIndex1);
+	}
+
+	if (EnumHasAnyFlags(InFlags, EGrassWeightExporterFlags::NeedsGrassmap))
+	{
+		TArray<TObjectPtr<ULandscapeGrassType>> RenderableGrassTypes = InComponent->GetGrassTypes();
+		TArray<TObjectPtr<ULandscapeGrassType>> RequestedGrassTypes = InRequestedGrassTypes.IsEmpty() ? RenderableGrassTypes : TArray<TObjectPtr<ULandscapeGrassType>>(InRequestedGrassTypes);
+		for (TObjectPtr<ULandscapeGrassType> RequestedGrassType : RequestedGrassTypes)
+		{
+			if (RequestedGrassType != nullptr)
+			{
+				if (int32 GrassOutputIndex = RenderableGrassTypes.IndexOfByKey(RequestedGrassType);
+					GrassOutputIndex != INDEX_NONE)
+				{
+					check(GrassOutputIndex < UMaterialExpressionLandscapeGrassOutput::MaxGrassTypes);
+					FPassChannelIndex PassChannelIndex = FindOrAddChannel();
+					SetValueAtPassIndex(PassChannelIndex, GrassOutputIndex);
+					PerGrassTypePassChannelIndices.Add(RequestedGrassType, PassChannelIndex);
+				}
+			}
+		}
+	}
+
+	// since we don't read HeightMips unless we are in editor, there's no reason to add passes for it unless we are in editor
+#if WITH_EDITOR
+	// Add a new pass for each height mip, for each pass we'll use just 2 channels :  
+	if (!InRequestedHeightMips.IsEmpty())
+	{
+		FirstHeightMipsPassIndex = CurrentPassIndex + 1;
+
+		for (int32 MipIndex : InRequestedHeightMips)
+		{
+			// Request a new pass for each height mip :
+			RequestNewPass();
+			SetValueAtPassIndex(FindOrAddChannel(), HeightGrassWeightIndex0);
+			SetValueAtPassIndex(FindOrAddChannel(), HeightGrassWeightIndex1);
+		}
+	}
+#endif // WITH_EDITOR
+}
+
+#undef GRASS_ENABLE_EXTRAVALIDATION

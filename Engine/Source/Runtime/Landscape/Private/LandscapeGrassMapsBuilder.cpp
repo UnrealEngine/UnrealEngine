@@ -6,6 +6,8 @@
 #include "LandscapeAsyncTextureReadback.h"
 #include "LandscapePrivate.h"
 #include "LandscapeProxy.h"
+#include "LandscapeUtils.h"
+#include "LandscapeUtilsPrivate.h"
 #include "LandscapeGrassWeightExporter.h"
 #include "MaterialCachedData.h"
 #include "LandscapeEditTypes.h"
@@ -147,132 +149,112 @@ FLandscapeGrassMapsBuilder::FLandscapeGrassMapsBuilder(UWorld* InOwner, FLandsca
 {
 }
 
-namespace UE::Landscape
+namespace UE::Landscape::Grass
 {
-	uint32 ComputeGrassMapGenerationHash(const ULandscapeComponent* Component, UMaterialInterface* Material)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(ComputeGrassMapGenerationHash);
-		uint32 Hash = 0;
 
-		// Change this hash key to invalidate all cached grass density maps, if the generation functions change.
-		static uint32 InitialHash = GetTypeHash(FGuid("216D95C7651D4095ADC6A8459B4F181D"));
+uint32 ComputeGrassMapGenerationHash(const ULandscapeComponent* Component, UMaterialInterface* Material)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeGrassMapGenerationHash);
+	uint32 Hash = 0;
 
-		Hash = InitialHash;
+	// Change this hash key to invalidate all cached grass density maps, if the generation functions change.
+	static uint32 InitialHash = GetTypeHash(FGuid("216D95C7651D4095ADC6A8459B4F181D"));
 
-		// we only include material and texture hashes in editor (there is no automatic detection of changes in non-editor builds)
-	#if WITH_EDITOR
-		// Take into account any material state change : (excluding texture state)
-		Hash = FCrc::TypeCrc32(Material->ComputeAllStateCRC(), Hash);
+	Hash = InitialHash;
 
-		// hash the heightmap texture (we use the component's heightmap texture hash that ignores normals)
-		Hash = FCrc::TypeCrc32(ULandscapeTextureHash::GetHash(Component->GetHeightmap()), Hash);
-
-		// hash the weightmap textures
-		for (UTexture2D* Weightmap : Component->GetWeightmapTextures())
-		{
-			check(Weightmap->Source.IsValid());
-			Hash = FCrc::TypeCrc32(ULandscapeTextureHash::GetHash(Weightmap), Hash);
-		}
-	#endif // WITH_EDITOR
-
-		return Hash;
-	}
-
-	uint32 ComputeGrassInstanceGenerationHash(uint32 GrassMapGenerationHash, const TArray<TObjectPtr<ULandscapeGrassType>>& GrassTypes)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(ComputeGrassInstanceGenerationHash);
-		// grass maps are input to grass instances
-		uint32 Hash = GrassMapGenerationHash;
-
-		// If anything changes in the grass types, that affects the grass instances
-		for (ULandscapeGrassType* GrassType : GrassTypes)
-		{
-			Hash = FCrc::TypeCrc32(GrassType ? GrassType->StateHash : 0, Hash);
-		}
-
-		return Hash;
-	}
-
+	// we only include material and texture hashes in editor (there is no automatic detection of changes in non-editor builds)
 #if WITH_EDITOR
-	void CompileGrassMapShader(const ULandscapeComponent* Component)
+	// Take into account any material state change : (excluding texture state)
+	Hash = FCrc::TypeCrc32(Material->ComputeAllStateCRC(), Hash);
+
+	// hash the heightmap texture (we use the component's heightmap texture hash that ignores normals)
+	Hash = FCrc::TypeCrc32(ULandscapeTextureHash::GetHash(Component->GetHeightmap()), Hash);
+
+	// hash the weightmap textures
+	for (UTexture2D* Weightmap : Component->GetWeightmapTextures())
 	{
-		if (Component->GetMaterialInstanceCount(false) > 0)
-		{
-			if (UMaterialInstance* MaterialInstance = Component->GetMaterialInstance(0))
-			{
-				if (FMaterialResource* MaterialResource = MaterialInstance->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(Component->GetWorld()->GetFeatureLevel())))
-				{
-					MaterialResource->FinishCompilation();
-				}
-			}
-		}
+		check(Weightmap->Source.IsValid());
+		Hash = FCrc::TypeCrc32(ULandscapeTextureHash::GetHash(Weightmap), Hash);
 	}
 #endif // WITH_EDITOR
 
-	// Deprecated
-	bool CanRenderGrassMap(ULandscapeComponent *Component)
+	return Hash;
+}
+
+uint32 ComputeGrassInstanceGenerationHash(uint32 GrassMapGenerationHash, const TArray<TObjectPtr<ULandscapeGrassType>>& GrassTypes)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeGrassInstanceGenerationHash);
+	// grass maps are input to grass instances
+	uint32 Hash = GrassMapGenerationHash;
+
+	// If anything changes in the grass types, that affects the grass instances
+	for (ULandscapeGrassType* GrassType : GrassTypes)
 	{
-		return Component->CanRenderGrassMap();
+		Hash = FCrc::TypeCrc32(GrassType ? GrassType->StateHash : 0, Hash);
 	}
 
-	bool IsRuntimeGrassMapGenerationSupported()
-	{
-		return GGrassMapUseRuntimeGeneration || GGrassMapAlwaysBuildRuntimeGenerationResources;
-	}
+	return Hash;
+}
 
-	// calculates the minimum distance between any cameras and the specified Worldbounds.
-	static inline double CalculateMinDistanceToCamerasSquared(const TArray<FVector>& Cameras, const FBoxSphereBounds& WorldBounds)
-	{
-		if (!Cameras.Num())
-		{
-			return 0.0f;
-		}
-		double MinSqrDistance = MAX_dbl;
-		for (const FVector& CameraPos : Cameras)
-		{
-			MinSqrDistance = FMath::Min<double>(MinSqrDistance, WorldBounds.ComputeSquaredDistanceFromBoxToPoint(CameraPos));
-		}
-		return MinSqrDistance;
-	}
+// Deprecated
+bool CanRenderGrassMap(ULandscapeComponent *Component)
+{
+	return Component->CanRenderGrassMap();
+}
 
-	void SubmitGPUCommands(bool bBlockUntilRTComplete, bool bBlockRTUntilGPUComplete)
-	{
-		FEvent* ResultsReadyEvent = nullptr;
-		if (bBlockUntilRTComplete)
-		{
-			ResultsReadyEvent = FPlatformProcess::GetSynchEventFromPool(true);
-		}
+} // namespace UE::Landscape::Grass
 
-		ENQUEUE_RENDER_COMMAND(FFlushResourcesCommand)(
-			[ResultsReadyEvent, bBlockRTUntilGPUComplete](FRHICommandListImmediate& RHICmdList)
+namespace UE::Landscape::Grass::Private
+{
+
+#if WITH_EDITOR
+void CompileGrassMapShader(const ULandscapeComponent* Component)
+{
+	if (Component->GetMaterialInstanceCount(false) > 0)
+	{
+		if (UMaterialInstance* MaterialInstance = Component->GetMaterialInstance(0))
+		{
+			if (FMaterialResource* MaterialResource = MaterialInstance->GetMaterialResource(GetFeatureLevelShaderPlatform_Checked(Component->GetWorld()->GetFeatureLevel())))
 			{
-				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
-				RHICmdList.FlushResources();
-				RHICmdList.SubmitCommandsAndFlushGPU();
-
-				if (ResultsReadyEvent)
-				{
-					if (bBlockRTUntilGPUComplete)
-					{
-						// Block render thread waiting for GPU to complete.  Note this can be very expensive on some platforms.
-						RHICmdList.BlockUntilGPUIdle();
-					}
-					
-					ResultsReadyEvent->Trigger();
-				}
-			});
-
-		if (ResultsReadyEvent)
-		{
-			// block game thread waiting for render thread to tell us the GPU is complete
-			ResultsReadyEvent->Wait();
-			ResultsReadyEvent->Reset();
-			FPlatformProcess::ReturnSynchEventToPool(ResultsReadyEvent);
+				MaterialResource->FinishCompilation();
+			}
 		}
-
-		return;
 	}
 }
+#endif // WITH_EDITOR
+
+// calculates the minimum distance between any cameras and the specified Worldbounds.
+static inline double CalculateMinDistanceToCamerasSquared(const TArray<FVector>& Cameras, const FBoxSphereBounds& WorldBounds)
+{
+	if (!Cameras.Num())
+	{
+		return 0.0f;
+	}
+	double MinSqrDistance = MAX_dbl;
+	for (const FVector& CameraPos : Cameras)
+	{
+		MinSqrDistance = FMath::Min<double>(MinSqrDistance, WorldBounds.ComputeSquaredDistanceFromBoxToPoint(CameraPos));
+	}
+	return MinSqrDistance;
+}
+
+} // namespace UE::Landscape::Grass::Private
+
+namespace UE::Landscape
+{
+
+// Deprecated
+bool CanRenderGrassMap(ULandscapeComponent* Component)
+{
+	return Component->CanRenderGrassMap();
+}
+// Deprecated
+bool IsRuntimeGrassMapGenerationSupported()
+{
+	return UE::Landscape::SupportsRuntimeGrassMapGeneration();
+}
+
+} // namespace UE::Landscape
 
 FLandscapeGrassMapsBuilder::~FLandscapeGrassMapsBuilder()
 {
@@ -355,9 +337,9 @@ FLandscapeGrassMapsBuilder::FComponentState::FComponentState(ULandscapeComponent
 	UMaterialInterface* Material = Component->GetLandscapeMaterial();
 	if (Material)
 	{
-		GrassMapGenerationHash = UE::Landscape::ComputeGrassMapGenerationHash(Component, Material);
+		GrassMapGenerationHash = UE::Landscape::Grass::ComputeGrassMapGenerationHash(Component, Material);
 		const TArray<TObjectPtr<ULandscapeGrassType>>& GrassTypes = Material->GetCachedExpressionData().GrassTypes;
-		GrassInstanceGenerationHash = UE::Landscape::ComputeGrassInstanceGenerationHash(GrassMapGenerationHash, GrassTypes);
+		GrassInstanceGenerationHash = UE::Landscape::Grass::ComputeGrassInstanceGenerationHash(GrassMapGenerationHash, GrassTypes);
 	}
 #endif // WITH_EDITOR
 }
@@ -367,7 +349,7 @@ void FLandscapeGrassMapsBuilder::FPendingComponent::UpdatePriorityDistance(const
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeGrassMapsBuilder::FPendingComponent::UpdatePriorityDistance);
 	ULandscapeComponent* Component = State->Component;
 	FBoxSphereBounds WorldBounds = Component->CalcBounds(Component->GetComponentTransform());
-	const double MinSqrDistanceToComponent = UE::Landscape::CalculateMinDistanceToCamerasSquared(Cameras, WorldBounds);
+	const double MinSqrDistanceToComponent = UE::Landscape::Grass::Private::CalculateMinDistanceToCamerasSquared(Cameras, WorldBounds);
 	const double ThresholdDistance = Component->GrassTypeSummary.MaxInstanceDiscardDistance * MustHaveDistanceScale;
 	PriorityKey = MinSqrDistanceToComponent - ThresholdDistance * ThresholdDistance;
 }
@@ -500,7 +482,7 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 						}
 
 						// check if any dependencies changed
-						const uint32 CurGrassMapGenerationHash = UE::Landscape::ComputeGrassMapGenerationHash(Component, Material);
+						const uint32 CurGrassMapGenerationHash = UE::Landscape::Grass::ComputeGrassMapGenerationHash(Component, Material);
 						if (State->GrassMapGenerationHash != CurGrassMapGenerationHash)
 						{
 							break; // cancel and evict to restart process
@@ -508,7 +490,7 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 
 						// check if any grass types have changed -- this invalidates foliage instances but not the grass maps
 						const TArray<TObjectPtr<ULandscapeGrassType>>& GrassTypes = Component->GetGrassTypes();
-						const uint32 CurGrassInstanceGenerationHash = UE::Landscape::ComputeGrassInstanceGenerationHash(CurGrassMapGenerationHash, GrassTypes);
+						const uint32 CurGrassInstanceGenerationHash = UE::Landscape::Grass::ComputeGrassInstanceGenerationHash(CurGrassMapGenerationHash, GrassTypes);
 						if (State->GrassInstanceGenerationHash != CurGrassInstanceGenerationHash)
 						{
 							ComponentsToRemoveFoliageInstances.Add(Component);
@@ -973,7 +955,7 @@ void FLandscapeGrassMapsBuilder::DebugRenderComponents(
 						{
 	#if WITH_EDITOR
 							// in editor, try to force compilation to complete
-							UE::Landscape::CompileGrassMapShader(State->Component);
+							UE::Landscape::Grass::Private::CompileGrassMapShader(State->Component);
 							if (!Component->CanRenderGrassMap())
 	#endif // WITH_EDITOR
 							{
@@ -1171,7 +1153,7 @@ bool FLandscapeGrassMapsBuilder::BuildGrassMapsNowForComponents(
 				{
 #if WITH_EDITOR
 					// in editor, try to force compilation to complete
-					UE::Landscape::CompileGrassMapShader(State->Component);
+					UE::Landscape::Grass::Private::CompileGrassMapShader(State->Component);
 					if (!Component->CanRenderGrassMap())
 #endif // WITH_EDITOR
 					{
@@ -1193,7 +1175,7 @@ bool FLandscapeGrassMapsBuilder::BuildGrassMapsNowForComponents(
 		{
 			// TODO [chris.tchou] it currently seems to be faster to block here; otherwise it takes a long time to complete the readback
 			// not sure why this is, something must be getting starved in the non-blocking path.
-			UE::Landscape::SubmitGPUCommands(/* bBlockUntilRTComplete =  */ true, /* bBlockRTUntilGPUComplete =  */ false);
+			UE::Landscape::Private::SubmitGPUCommands(/* bBlockUntilRTComplete =  */ true, /* bBlockRTUntilGPUComplete =  */ false);
 			LastFlush = CurTime;
 		}
 		
@@ -1290,7 +1272,8 @@ bool FLandscapeGrassMapsBuilder::CancelAndEvict(FComponentState& State, bool bCa
 					// Because Components can be re-registered and pick up where they left off, we don't want to cancel the operation outright just yet.
 					// To avoid potential render thread stalls we let the operation continue asynchronously for up to four ticks,
 					// before forcing completion (this also gives us more time for re-register)
-					if (!State.ActiveRender->CheckAndUpdateAsyncReadback(bNewRenderCommands, State.TickCount > 4))
+					const bool bForceFinish = (State.TickCount > 4);
+					if (!State.ActiveRender->CheckAndUpdateAsyncReadback(bNewRenderCommands, bForceFinish))
 					{
 						// we can't evict yet.. must wait for the readback to complete
 						return false;
@@ -1404,9 +1387,9 @@ bool FLandscapeGrassMapsBuilder::TryFastpathsFromPending(FComponentState& State,
 		{
 			if (UMaterialInterface* Material = Component->GetLandscapeMaterial())
 			{
-				State.GrassMapGenerationHash = UE::Landscape::ComputeGrassMapGenerationHash(Component, Material);
+				State.GrassMapGenerationHash = UE::Landscape::Grass::ComputeGrassMapGenerationHash(Component, Material);
 				const TArray<TObjectPtr<ULandscapeGrassType>>& GrassTypes = Material->GetCachedExpressionData().GrassTypes;
-				State.GrassInstanceGenerationHash = UE::Landscape::ComputeGrassInstanceGenerationHash(State.GrassMapGenerationHash, GrassTypes);
+				State.GrassInstanceGenerationHash = UE::Landscape::Grass::ComputeGrassInstanceGenerationHash(State.GrassMapGenerationHash, GrassTypes);
 			}
 		}
 
@@ -1449,7 +1432,7 @@ bool FLandscapeGrassMapsBuilder::StartGrassMapGeneration(FComponentState& State,
 #if WITH_EDITOR
 		if (bForceCompileShaders)
 		{
-			UE::Landscape::CompileGrassMapShader(Component);
+			UE::Landscape::Grass::Private::CompileGrassMapShader(Component);
 		}
 
 		if (!Component->CanRenderGrassMap())
@@ -1622,7 +1605,7 @@ void FLandscapeGrassMapsBuilder::KickOffRenderAndReadback(FComponentState& State
 	check(State.ActiveRender == nullptr);
 	constexpr bool bInNeedsGrassmap = true;
 	constexpr bool bInNeedsHeightmap = true;
-	State.ActiveRender.Reset(new FLandscapeGrassWeightExporter(Component->GetLandscapeProxy(), { Component }, bInNeedsGrassmap, bInNeedsHeightmap, MoveTemp(HeightMips)));
+	State.ActiveRender.Reset(new FLandscapeGrassWeightExporter(Component->GetLandscapeActor(), { Component }, UE::Landscape::Grass::EGrassWeightExporterFlags::Default, /*InRequestedGrassTypes = */{}, MakeConstArrayView(HeightMips)));
 	check(State.ActiveRender != nullptr);
 
 	State.Stage = EComponentStage::Rendering;
@@ -1730,7 +1713,7 @@ bool FLandscapeGrassMapsBuilder::FComponentState::IsBeyondEvictionRange(const TA
 {
 	check(Stage == EComponentStage::GrassMapsPopulated);
 	const FBoxSphereBounds WorldBounds = Component->CalcBounds(Component->GetComponentTransform());
-	const float MinSqrDistanceToComponent = UE::Landscape::CalculateMinDistanceToCamerasSquared(Cameras, WorldBounds);
+	const float MinSqrDistanceToComponent = UE::Landscape::Grass::Private::CalculateMinDistanceToCamerasSquared(Cameras, WorldBounds);
 	const float DiscardDistanceScale = GGrassMapGuardBandDiscardMultiplier * GGrassCullDistanceScale;
 	const float MinEvictDistance = Component->GrassTypeSummary.MaxInstanceDiscardDistance * DiscardDistanceScale;
 	return (MinSqrDistanceToComponent > MinEvictDistance * MinEvictDistance);

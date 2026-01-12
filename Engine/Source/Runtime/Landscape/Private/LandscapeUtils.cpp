@@ -36,6 +36,9 @@ extern const size_t ChannelOffsets[4];
 extern UNREALED_API UEditorEngine* GEditor;
 #endif // WITH_EDITOR
 
+extern int32 GGrassMapUseRuntimeGeneration;
+extern int32 GGrassMapAlwaysBuildRuntimeGenerationResources;
+
 static TAutoConsoleVariable<bool> CVarLandscapeDebugShaders(
 	TEXT("landscape.DebugShaders"),
 	false,
@@ -91,6 +94,11 @@ FString GetLandscapeToolTargetTypeFlagsAsString(ELandscapeToolTargetTypeFlags In
 			return UEnum::GetDisplayValueAsText(GetLandscapeToolTargetTypeSingleFlagAsType(InTargetTypeFlag)).ToString(); 
 		});
 	return *FString::Join(TargetTypeStrings, TEXT(","));
+}
+
+bool SupportsRuntimeGrassMapGeneration()
+{
+	return GGrassMapUseRuntimeGeneration || GGrassMapAlwaysBuildRuntimeGenerationResources;
 }
 
 

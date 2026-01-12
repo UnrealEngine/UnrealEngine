@@ -49,8 +49,8 @@ RWTexture2DArray<float> OutUnpackedGrassMaps;
 // Height output. Dimension is (NumComponentsX * InLandscapeComponentResolution, NumComponentsY * InLandscapeComponentResolution, NumGrassMaps).
 RWTexture2D<float> OutUnpackedHeight;
 
-StructuredBuffer<int> InHeightIndexMap;
-StructuredBuffer<int> InGrassIndexMap;
+StructuredBuffer<int> InComponentHeightOffsets;
+StructuredBuffer<int2> InComponentGrassmapOffsetAndChannels;
 int InNumGlobalGrassTypes;
 
 int4 InLinearTileIndexToComponentIndex[PCG_MAX_NUM_LANDSCAPE_COMPONENTS]; // Only x component used, 16 byte alignment on arrays
@@ -99,26 +99,20 @@ void PCGGrassMapUnpacker_CS(const uint3 WindowCoord_Slice : SV_DispatchThreadID)
 	// Heights. The first layer threads also deal with height.
 	if (InOutputHeight == 1 && Slice == 0)
 	{
-		const int HeightExportTileIndex = InHeightIndexMap[ComponentIndex];
-		if (HeightExportTileIndex != -1)
-		{
-			const uint ComponentXOffset = HeightExportTileIndex * InLandscapeComponentResolution;
-			const uint2 InputCoords = uint2(LocalTileCoords.x + ComponentXOffset, LocalTileCoords.y);
+		const int ComponentXOffset = InComponentHeightOffsets[ComponentIndex];
 
-			const float RelativeHeight = (UnpackHeight(InPackedGrassMaps[InputCoords].xy) - LANDSCAPE_MID_VALUE) * InLandscapeGridScale.z * TERRAIN_ZSCALE;
-			OutUnpackedHeight[WindowCoord] = RelativeHeight + InLandscapeLocationZ;
-		}
+		const uint2 InputCoords = uint2(LocalTileCoords.x + ComponentXOffset, LocalTileCoords.y);
+
+		const float RelativeHeight = (UnpackHeight(InPackedGrassMaps[InputCoords].xy) - LANDSCAPE_MID_VALUE) * InLandscapeGridScale.z * TERRAIN_ZSCALE;
+		OutUnpackedHeight[WindowCoord] = RelativeHeight + InLandscapeLocationZ;
 	}
 
 	// Coordinates into input height & grass maps (see packing above).
-	const int GrassExportChannelIndex = InGrassIndexMap[ComponentIndex * InNumGlobalGrassTypes + Slice];
-
-	if (GrassExportChannelIndex != -1)
+	const int2 ComponentAndGrassXOffsetAndChannel = InComponentGrassmapOffsetAndChannels[ComponentIndex * InNumGlobalGrassTypes + Slice];
+	if (ComponentAndGrassXOffsetAndChannel.x != -1)
 	{
-		const int GrassExportTileIndex = GrassExportChannelIndex / 4;
-		const uint ComponentXOffset = GrassExportTileIndex * InLandscapeComponentResolution;
-		// Grass map source channel (see packing above).
-		const uint ExportChannelIndex = GrassExportChannelIndex % 4;
+		const uint ComponentXOffset = ComponentAndGrassXOffsetAndChannel.x;
+		const uint ExportChannelIndex = ComponentAndGrassXOffsetAndChannel.y;
 
 		// Coordinates into packed data which are laid out horizontally (see above).
 		const uint2 InputCoords = uint2(LocalTileCoords.x + ComponentXOffset, LocalTileCoords.y);

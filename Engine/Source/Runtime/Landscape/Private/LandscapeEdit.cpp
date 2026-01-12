@@ -1655,7 +1655,6 @@ void ULandscapeComponent::UpdateCollisionData(bool bInUpdateHeightfieldRegion)
 {
 	TArray64<uint8> CollisionMipData;
 	TArray64<uint8> SimpleCollisionMipData;
-	TArray64<uint8> XYOffsetMipData;
 
 	check( GetHeightmap()->Source.IsValid() );
 
