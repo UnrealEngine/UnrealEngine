@@ -139,5 +139,5 @@ using TInvokeResult_T = typename TInvokeResult<FuncType, ArgTypes...>::Type;
 #endif
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
-#include "Traits/MemberFunctionPtrOuter.h"
+#include "Traits/MemberFunctionPtrOuterDeprecated.h"
 #endif
