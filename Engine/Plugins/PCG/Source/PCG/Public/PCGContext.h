@@ -134,6 +134,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TSet<FPCGTaskId> DynamicDependencies;
 
 	EPCGExecutionPhase CurrentPhase = EPCGExecutionPhase::NotExecuted;
+	/** Tracks whether the input conversion step has been done (inside of the PrepareData phase). */
+	bool bConvertInputsIfNeededDone : 1 = false;
+
 	TArray<TPair<FPCGDataCollection, FPCGDataCollection>> CachedInputToOutputInternalResults;
 
 	/** Get the current call stack. */

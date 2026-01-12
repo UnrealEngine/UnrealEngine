@@ -2594,16 +2594,13 @@ void FPCGGraphExecutor::BuildTaskInput(FPCGGraphTask& Task, FTaskIds& ResultsToM
 				if (!InputDataOnPin.IsEmpty())
 				{
 					// Proceed carefully when adding data items - if pin is single-data, only add first item.
-					if (!ensure(InputDataOnPin.Num() == InputDataCrcsOnPin.Num()))
-					{
-						InputDataCrcsOnPin.SetNumZeroed(InputDataOnPin.Num());
-					}
+					check(InputDataCrcsOnPin.IsEmpty() || InputDataOnPin.Num() == InputDataCrcsOnPin.Num());
 
 					const int NumberDataItemsToTake = bAllowMultipleData ? InputDataOnPin.Num() : 1;
 
 					Task.TaskInput.AddDataForPin(
 						MakeArrayView(InputDataOnPin.GetData(), NumberDataItemsToTake),
-						MakeArrayView(InputDataCrcsOnPin.GetData(), NumberDataItemsToTake),
+						MakeArrayView(InputDataCrcsOnPin.GetData(), FMath::Min(NumberDataItemsToTake, InputDataCrcsOnPin.Num())),
 						InputPinLabelCrc);
 
 					if (NumberDataItemsToTake < InputDataOnPin.Num())

@@ -25,6 +25,11 @@
 
 #define LOCTEXT_NAMESPACE "PCGElement"
 
+static TAutoConsoleVariable<bool> CVarPCGValidatePinAndTypes(
+	TEXT("pcg.debug.ValidateDataPinsAndTypes"),
+	true,
+	TEXT("Controls whether we validate that output data from nodes are assigned to valid pins and have proper types for their pins."));
+
 static TAutoConsoleVariable<bool> CVarPCGValidatePointMetadata(
 	TEXT("pcg.debug.ValidatePointMetadata"),
 	true,
@@ -378,17 +383,17 @@ void IPCGElement::PreExecutePrimaryLoopElement(FPCGContext* Context, const UPCGS
 		return;
 	}
 
+	// No need to split data if we're not using the cache.
+	if (!Context->IsCacheEnabled())
+	{
+		return;
+	}
+
 	// Mark inputs in the order they're presented so we can appropriately find the relation from output to input after the execution
 	// TODO: this is not sufficient to do a proper mapping from output to input when we have a cartesian loop
 	for (int32 DataIndex = 0; DataIndex < Context->InputData.TaggedData.Num(); ++DataIndex)
 	{
 		Context->InputData.TaggedData[DataIndex].OriginalIndex = DataIndex;
-	}
-
-	// No need to split data if we're not using the cache.
-	if (!Context->IsCacheEnabled())
-	{
-		return;
 	}
 
 	TArray<FPCGDataCollection> PrimaryDataCollections;
@@ -451,8 +456,14 @@ bool IPCGElement::PrepareData(FPCGContext* Context) const
 
 bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 {
+	if (Context->bConvertInputsIfNeededDone)
+	{
+		return true;
+	}
+
 	if (Context->InputData.TaggedData.IsEmpty())
 	{
+		Context->bConvertInputsIfNeededDone = true;
 		return true;
 	}
 
@@ -536,6 +547,7 @@ bool IPCGElement::ConvertInputsIfNeeded(FPCGContext* Context) const
 		}
 	}
 
+	Context->bConvertInputsIfNeededDone = true;
 	return true;
 }
 
@@ -569,47 +581,50 @@ void IPCGElement::PostExecute(FPCGContext* Context) const
 		}
 	}
 
+	if (Context->IsCacheEnabled())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::PostExecute::CRC);
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::PostExecute::CRC);
 
-		// Some nodes benefit from computing an actual CRC from the data. This can halt the propagation of change/executions through the graph. For
-		// data like landscapes we will never have a full accurate data crc for it so we'll tend to assume changed which triggers downstream
-		// execution. Performing a detailed CRC of output data can detect real change in the data and halt the cascade of execution.
-		const bool bShouldComputeFullOutputDataCrc = ShouldComputeFullOutputDataCrc(Context);
+			// Some nodes benefit from computing an actual CRC from the data. This can halt the propagation of change/executions through the graph. For
+			// data like landscapes we will never have a full accurate data crc for it so we'll tend to assume changed which triggers downstream
+			// execution. Performing a detailed CRC of output data can detect real change in the data and halt the cascade of execution.
+			const bool bShouldComputeFullOutputDataCrc = ShouldComputeFullOutputDataCrc(Context);
 
-		// Compute Crc from output data which will include output pin labels.
-		Context->OutputData.ComputeCrcs(bShouldComputeFullOutputDataCrc);
-	}
+			// Compute Crc from output data which will include output pin labels.
+			Context->OutputData.ComputeCrcs(bShouldComputeFullOutputDataCrc);
+		}
 
 #if WITH_EDITOR
-	const bool bHasErrorsOrWarnings = Context->Node && Context->HasVisualLogs();
+		const bool bHasErrorsOrWarnings = Context->Node && Context->HasVisualLogs();
 #else
-	const bool bHasErrorsOrWarnings = false;
+		const bool bHasErrorsOrWarnings = false;
 #endif
 
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::PostExecute::StoreInCache);
-		// Store result in cache
-		// TODO - There is a potential mismatch here between using the Settings (incl. overrides) and the input settings interface (pre-overrides), as done in the graph executor.
-		// TODO - The dependencies CRC here should always be valid except in the indirection case, which we should normalize to allow caching (tested here, otherwise it can ensure in the graph cache)
-		if (!Context->OutputData.bCancelExecution && !bHasErrorsOrWarnings && Context->DependenciesCrc.IsValid() && IsCacheableInstance(Settings))
 		{
-			bool bCacheable = true;
-
-			// GPU proxies are never cached. Caching them would hold on to precious graphics memory.
-			for (const FPCGTaggedData& TaggedData : Context->OutputData.TaggedData)
+			TRACE_CPUPROFILER_EVENT_SCOPE(IPCGElement::PostExecute::StoreInCache);
+			// Store result in cache
+			// TODO - There is a potential mismatch here between using the Settings (incl. overrides) and the input settings interface (pre-overrides), as done in the graph executor.
+			// TODO - The dependencies CRC here should always be valid except in the indirection case, which we should normalize to allow caching (tested here, otherwise it can ensure in the graph cache)
+			if (!Context->OutputData.bCancelExecution && !bHasErrorsOrWarnings && Context->DependenciesCrc.IsValid() && IsCacheableInstance(Settings))
 			{
-				if (TaggedData.Data && !TaggedData.Data->IsCacheable())
+				bool bCacheable = true;
+
+				// GPU proxies are never cached. Caching them would hold on to precious graphics memory.
+				for (const FPCGTaggedData& TaggedData : Context->OutputData.TaggedData)
 				{
-					bCacheable = false;
-					break;
+					if (TaggedData.Data && !TaggedData.Data->IsCacheable())
+					{
+						bCacheable = false;
+						break;
+					}
 				}
-			}
 
-			if (bCacheable)
-			{
-				FPCGStoreInCacheParams Params = { .Element = this, .Crc = Context->DependenciesCrc };
-				Context->StoreInCache(Params, Context->OutputData);
+				if (bCacheable)
+				{
+					FPCGStoreInCacheParams Params = { .Element = this, .Crc = Context->DependenciesCrc };
+					Context->StoreInCache(Params, Context->OutputData);
+				}
 			}
 		}
 	}
@@ -1021,55 +1036,63 @@ void IPCGElement::CleanupAndValidateOutput(FPCGContext* Context) const
 				if (!TaggedData.bPinlessData)
 				{
 					TaggedData.Pin = OutputPinProperties[0].Label;
-				}				
+				}
 			}
 		}
 
 		// Validate all out data for errors in labels
 #if WITH_EDITOR
-		if (SettingsInterface->bEnabled)
+		const bool bNeedsPinsAndTypesValidation = CVarPCGValidatePinAndTypes.GetValueOnAnyThread();
+		const bool bNeedsMetadataValidation =  CVarPCGValidatePointMetadata.GetValueOnAnyThread();
+
+		if (SettingsInterface->bEnabled && (bNeedsPinsAndTypesValidation || bNeedsMetadataValidation))
 		{
-			// remove null outputs
-			Context->OutputData.TaggedData.RemoveAll([this, Context](const FPCGTaggedData& TaggedData){
+			if (bNeedsPinsAndTypesValidation)
+			{
+				// remove null outputs
+				Context->OutputData.TaggedData.RemoveAll([this, Context](const FPCGTaggedData& TaggedData) {
 
-				if (TaggedData.Data == nullptr)
-				{
-					PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("NullPinOutputData", "Invalid output(s) generated for pin '{0}'"), FText::FromName(TaggedData.Pin)));
-					return true;
-				}
+					if (TaggedData.Data == nullptr)
+					{
+						PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("NullPinOutputData", "Invalid output(s) generated for pin '{0}'"), FText::FromName(TaggedData.Pin)));
+						return true;
+					}
 
-				return false;
-			});
-
+					return false;
+					});
+			}
 
 			for (FPCGTaggedData& TaggedData : Context->OutputData.TaggedData)
 			{
-				const int32 MatchIndex = OutputPinProperties.IndexOfByPredicate([&TaggedData](const FPCGPinProperties& InProp) { return TaggedData.Pin == InProp.Label; });
-				if (MatchIndex == INDEX_NONE)
+				if (bNeedsPinsAndTypesValidation)
 				{
-					// Only display an error if we expected this data to have a pin.
-					if (!TaggedData.bPinlessData)
+					const int32 MatchIndex = OutputPinProperties.IndexOfByPredicate([&TaggedData](const FPCGPinProperties& InProp) { return TaggedData.Pin == InProp.Label; });
+					if (MatchIndex == INDEX_NONE)
 					{
-						PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("OutputCannotBeRouted", "Output data generated for non-existent output pin '{0}'"), FText::FromName(TaggedData.Pin)));
+						// Only display an error if we expected this data to have a pin.
+						if (!TaggedData.bPinlessData)
+						{
+							PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("OutputCannotBeRouted", "Output data generated for non-existent output pin '{0}'"), FText::FromName(TaggedData.Pin)));
+						}
+					}
+					else if (ensure(TaggedData.Data))
+					{
+						// Try to get dynamic current pin types, otherwise settle for static types
+						const UPCGPin* OutputPin = Context->Node ? Context->Node->GetOutputPin(OutputPinProperties[MatchIndex].Label) : nullptr;
+						const FPCGDataTypeIdentifier PinTypes = OutputPin ? OutputPin->GetCurrentTypesID() : OutputPinProperties[MatchIndex].AllowedTypes;
+
+						FPCGDataTypeIdentifier DataType = TaggedData.Data->GetUnderlyingDataTypeId();
+						const bool bTypesOverlap = !!(PinTypes & DataType);
+						const bool bTypeIsSubset = !DataType.IsWider(PinTypes);
+						// TODO: Temporary fix for Settings directly from InputData (ie. from elements with code and not PCG nodes)
+						if ((!bTypesOverlap || !bTypeIsSubset) && DataType != EPCGDataType::Settings)
+						{
+							PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("OutputIncompatibleType", "Output data generated for pin '{0}' does not have a compatible type: '{1}'. Consider using more specific/narrower input pin types, or more general/wider output pin types."), FText::FromName(TaggedData.Pin), DataType.ToDisplayText()));
+						}
 					}
 				}
-				else if (ensure(TaggedData.Data))
-				{
-					// Try to get dynamic current pin types, otherwise settle for static types
-					const UPCGPin* OutputPin = Context->Node ? Context->Node->GetOutputPin(OutputPinProperties[MatchIndex].Label) : nullptr;
-					const FPCGDataTypeIdentifier PinTypes = OutputPin ? OutputPin->GetCurrentTypesID() : OutputPinProperties[MatchIndex].AllowedTypes;
 
-					FPCGDataTypeIdentifier DataType = TaggedData.Data->GetUnderlyingDataTypeId();
-					const bool bTypesOverlap = !!(PinTypes & DataType);
-					const bool bTypeIsSubset = !DataType.IsWider(PinTypes);
-					// TODO: Temporary fix for Settings directly from InputData (ie. from elements with code and not PCG nodes)
-					if ((!bTypesOverlap || !bTypeIsSubset) && DataType != EPCGDataType::Settings)
-					{
-						PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("OutputIncompatibleType", "Output data generated for pin '{0}' does not have a compatible type: '{1}'. Consider using more specific/narrower input pin types, or more general/wider output pin types."), FText::FromName(TaggedData.Pin), DataType.ToDisplayText()));
-					}
-				}
-
-				if (CVarPCGValidatePointMetadata.GetValueOnAnyThread())
+				if (bNeedsMetadataValidation)
 				{
 					if (const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(TaggedData.Data))
 					{

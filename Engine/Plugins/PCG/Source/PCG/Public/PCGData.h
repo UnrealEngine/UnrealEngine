@@ -252,7 +252,7 @@ struct FPCGDataCollection
 	template<typename AllocatorType1, typename AllocatorType2>
 	void GetInputsAndCrcsByPin(const FName& InPinLabel, TArray<FPCGTaggedData, AllocatorType1>& OutData, TArray<FPCGCrc, AllocatorType2>& OutDataCrcs) const
 	{
-		if (!ensure(TaggedData.Num() == DataCrcs.Num()))
+		if (!DataCrcs.IsEmpty() && !ensure(TaggedData.Num() == DataCrcs.Num()))
 		{
 			// CRCs are not up to date. Error recovery - add 0 CRCs.
 			const_cast<TArray<FPCGCrc>&>(DataCrcs).SetNumZeroed(TaggedData.Num());
@@ -263,7 +263,11 @@ struct FPCGDataCollection
 			if (ensure(TaggedData[I].Data) && TaggedData[I].Pin == InPinLabel)
 			{
 				OutData.Add(TaggedData[I]);
-				OutDataCrcs.Add(DataCrcs[I]);
+
+				if (!DataCrcs.IsEmpty())
+				{
+					OutDataCrcs.Add(DataCrcs[I]);
+				}
 			}
 		}
 	}
