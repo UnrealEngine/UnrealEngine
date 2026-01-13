@@ -10,6 +10,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Components/AudioComponent.h"
 #include "DetailLayoutBuilder.h"
+#include "DocumentConfigurationViewModels/MetasoundDocumentConfigurationViewModelBase.h"
 #include "DocumentConfigurations/MetasoundDocumentConfigurator.h"
 #include "DocumentConfigurations/MetasoundFrontendDocumentConfiguration.h"
 #include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
@@ -43,6 +44,7 @@
 #include "MetasoundAssetSubsystem.h"
 #include "MetasoundBuilderSubsystem.h"
 #include "MetasoundDocumentBuilderRegistry.h"
+#include "MetasoundDocumentConfigurationWidgetInterface.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundEditorCommands.h"
 #include "MetasoundEditorDocumentClipboardUtils.h"
@@ -100,7 +102,9 @@
 #include "Widgets/SWindow.h"
 #include "Styling/StyleColors.h"
 #include "UObject/Class.h"
+#include "UObject/NameTypes.h"
 #include "UObject/UObjectIterator.h"
+#include "WorkflowOrientedApp/WorkflowTabFactory.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundEditor)
 
@@ -134,6 +138,129 @@ namespace Metasound
 				TEXT("If true, all settings on a Document Configuration for what is and is not visible in editor are ignored and all tabs are invokable.")
 				TEXT("Default: false"),
 				ECVF_Default);
+
+			TFunction<bool(UUserWidget*)> GetPresetWidgetFilterFunction(const FMetaSoundFrontendDocumentBuilder& DocBuilder)
+			{
+				using namespace Frontend;
+
+				if (!DocBuilder.IsValid() || DocBuilder.GetIsGraphEditable())
+				{
+					return { };
+				}
+
+				UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+				UAudioWidgetSubsystem* WidgetSubsystem = GEngine ? GEngine->GetEngineSubsystem<UAudioWidgetSubsystem>() : nullptr;
+				if (!World || !WidgetSubsystem)
+				{
+					return { };
+				}
+
+				// Referenced assets
+				FMetasoundAssetBase& ThisAsset = DocBuilder.GetMetasoundAsset();
+				TArray<FMetasoundAssetBase*> ReferencedAssets;
+				const bool bIsValidPreset = IMetaSoundAssetManager::GetChecked().GetReferencedPresetHierarchy(ThisAsset, ReferencedAssets);
+				if (!bIsValidPreset)
+				{
+					return { };
+				}
+
+				TSet<FNodeClassRegistryKey> ReferencedRegistryKeys;
+				Algo::Transform(ReferencedAssets, ReferencedRegistryKeys, [](const FMetasoundAssetBase* ReferencedAsset)
+				{
+					if (ensure(ReferencedAsset))
+					{
+						TScriptInterface<const IMetaSoundDocumentInterface> RefDocInterface = ReferencedAsset->GetOwningAsset();
+						const FMetasoundFrontendDocument& ReferencedDocument = RefDocInterface->GetConstDocument();
+						const FMetasoundFrontendGraphClass& ReferencedGraphClass = ReferencedDocument.RootGraph;
+						return FNodeClassRegistryKey(ReferencedGraphClass);
+					}
+					return FNodeClassRegistryKey();
+				});
+
+				// Filter whether the widget supports this MetaSound
+				return [ThisRegistryKey = FNodeRegistryKey(DocBuilder.GetConstDocumentChecked().RootGraph), ReferencedRegistryKeys](UUserWidget* UserWidget)
+				{
+					bool bSupportAllPresets = false;
+					TArray<TScriptInterface<IMetaSoundDocumentInterface>> ExcludedMetaSounds;
+					TArray<TScriptInterface<IMetaSoundDocumentInterface>> IncludedMetaSounds;
+					IMetaSoundPresetWidgetInterface::Execute_GetSupportedMetaSounds(UserWidget, bSupportAllPresets, ExcludedMetaSounds, IncludedMetaSounds);
+
+					// Show if all presets supported and this MetaSound is not excluded 
+					if (bSupportAllPresets)
+					{
+						if (!ExcludedMetaSounds.IsEmpty())
+						{
+							for (TScriptInterface<IMetaSoundDocumentInterface> ExcludedMetaSound : ExcludedMetaSounds)
+							{
+								if (!ExcludedMetaSound)
+								{
+									continue;
+								}
+
+								// This MetaSound or the referenced MetaSound is excluded 
+								const FMetasoundFrontendGraphClass& ExcludedGraphClass = ExcludedMetaSound->GetConstDocument().RootGraph;
+								const FNodeRegistryKey ExcludedRegistryKey(ExcludedGraphClass);
+
+								if (ThisRegistryKey == ExcludedRegistryKey || ReferencedRegistryKeys.Contains(ExcludedRegistryKey))
+								{
+									return false;
+								}
+							}
+						}
+						return true;
+					}
+
+					// This MetaSound is in the inclusion list 
+					for (TScriptInterface<IMetaSoundDocumentInterface> IncludedMetaSound : IncludedMetaSounds)
+					{
+						if (!IncludedMetaSound)
+						{
+							continue;
+						}
+
+						// This MetaSound or the referenced MetaSound is included 
+						const FMetasoundFrontendGraphClass& IncludedGraphClass = IncludedMetaSound->GetConstDocument().RootGraph;
+						const FNodeRegistryKey IncludedRegistryKey(IncludedGraphClass);
+
+						if (ThisRegistryKey == IncludedRegistryKey || ReferencedRegistryKeys.Contains(IncludedRegistryKey))
+						{
+							return true;
+						}
+					}
+					return false;
+				};
+			}
+
+			void SanitizeTabInfo(const UScriptStruct& ConfigStruct, FMetaSoundDocumentConfigurationWidgetTabInfo& InOutTabInfo)
+			{
+				if (InOutTabInfo.TabName.IsNone())
+				{
+					FNameBuilder NameBuilder;
+					NameBuilder.Appendf(TEXT("MetasoundEditor_%s"), *ConfigStruct.GetName());
+					InOutTabInfo.TabName = *NameBuilder;
+					if (InOutTabInfo.TabDisplayName.IsEmpty())
+					{
+						InOutTabInfo.TabDisplayName = ConfigStruct.GetDisplayNameText();
+					}
+				}
+
+				if (InOutTabInfo.TabIcon.IsNone())
+				{
+					InOutTabInfo.TabIcon = "MetasoundEditor.MetasoundPatch.Thumbnail";
+				}
+
+				if (InOutTabInfo.ToolTip.IsEmpty())
+				{
+					InOutTabInfo.ToolTip = FText::Format(
+						LOCTEXT("ConfigWidgetTab_DefaultToolTipFormat", "Custom control for MetaSound '{0}' configuration"),
+						ConfigStruct.GetDisplayNameText());
+				}
+
+				if (InOutTabInfo.StyleName.IsNone())
+				{
+					InOutTabInfo.StyleName = "MetaSoundStyle";
+				}
+			};
 		} // namespace AssetEditorPrivate
 
 		bool IsPreviewingPageInputDefault(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassInput& InClassInput, const FGuid& InPageID)
@@ -207,7 +334,7 @@ namespace Metasound
 			TConstStructView<FMetaSoundFrontendDocumentConfiguration> ConfigView = Builder.GetConstDocumentConfiguration();
 			if (ConfigView.IsValid())
 			{
-				return ConfigView.GetPtr()->IsPageGraphEditingEnabled();
+				return ConfigView.GetPtr()->GetEditorOptions().bPageGraphEditingEnabled;
 			}
 
 			return true;
@@ -253,7 +380,8 @@ namespace Metasound
 			const FName Interfaces = "MetasoundEditor_Interfaces";
 			const FName Pages = "MetasoundEditor_Pages";
 			const FName Find = "MetasoundEditor_Find";
-			const FName DocConfigWidget = "MetasoundEditor_DocConfigWidget";
+
+			const FName DocConfigWidgets_Factory = "MetasoundEditor_DocConfigWidgetFactory";
 		} // namespace TabNamesPrivate
 
 		static const TArray<FText> NodeSectionNames
@@ -957,6 +1085,99 @@ namespace Metasound
 			}
 		};
 
+		FEditor::FDocConfigWidgetSummoner::FDocConfigWidgetSummoner(FName FactoryName, FEditor::FBlueprintId InBlueprintId, TSharedPtr<class FAssetEditorToolkit> InHostingApp)
+			: FWorkflowTabFactory(FactoryName, InHostingApp)
+			, BlueprintId(InBlueprintId)
+		{
+			using namespace Frontend;
+
+			bIsSingleton = false;
+
+			TabIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details");
+
+			TabLabel = LOCTEXT("MetaSoundConfigurationView_MenuTitle", "Configuration");
+			TabIdentifier = "Configuration";
+			ViewMenuTooltip = LOCTEXT("MetaSoundConfigurationView_ToolTip", "Custom view for the current MetaSound configuration");
+
+			TSharedPtr<FEditor> Parent = GetParentEditor();
+			if (ensure(Parent.IsValid()))
+			{
+				if (FEditor::FUserWidgetData* WidgetData = Parent->DocConfigWidgetData.Find(BlueprintId))
+				{
+					TabLabel = WidgetData->TabInfo.TabDisplayName;
+					TabIdentifier = WidgetData->TabInfo.TabName;
+					TabIcon = FSlateIcon(WidgetData->TabInfo.StyleName, WidgetData->TabInfo.TabIcon);
+					if (const FDocumentConfiguration* Config = Parent->GetConfiguration())
+					{
+						ViewMenuTooltip = Config->GetEditorOptions().ToolTip;
+					}
+				}
+			}
+
+			ViewMenuDescription = TabLabel;
+		}
+
+		TSharedRef<SWidget> FEditor::FDocConfigWidgetSummoner::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
+		{
+			if (const FUserWidgetData* WidgetData = GetWidgetData())
+			{
+				if (UUserWidget* UserWidget = WidgetData->Widget.Get())
+				{
+					return UserWidget->TakeWidget();
+				}
+			}
+
+			return SNullWidget::NullWidget;
+		}
+
+		TSharedRef<SDockTab> FEditor::FDocConfigWidgetSummoner::SpawnTab(const FWorkflowTabSpawnInfo& Info) const
+		{
+			TSharedRef<SDockTab> DockTab = SNew(SDockTab);
+
+			DockTab->SetLabel(TabLabel);
+
+			if (const FUserWidgetData* WidgetData = GetWidgetData())
+			{
+				if (UUserWidget* UserWidget = WidgetData->Widget.Get())
+				{
+					DockTab->SetContent(UserWidget->TakeWidget());
+				}
+			}
+
+			return DockTab;
+		}
+
+		TSharedPtr<FEditor> FEditor::FDocConfigWidgetSummoner::GetParentEditor() const
+		{
+			return StaticCastWeakPtr<FEditor>(HostingApp).Pin();
+		}
+
+		const FEditor::FUserWidgetData* FEditor::FDocConfigWidgetSummoner::GetWidgetData() const
+		{
+			TSharedPtr<FEditor> Parent = GetParentEditor();
+			if (ensure(Parent.IsValid()))
+			{
+				return Parent->DocConfigWidgetData.Find(BlueprintId);
+			}
+
+			return nullptr;
+		}
+
+		FText FEditor::FDocConfigWidgetSummoner::GetTabToolTipText(const FWorkflowTabSpawnInfo& Info) const
+		{
+			using namespace Frontend;
+
+			TSharedPtr<FEditor> Parent = GetParentEditor();
+			if (Parent.IsValid())
+			{
+				if (const FDocumentConfiguration* Config = Parent->GetConfiguration())
+				{
+					return Config->GetEditorOptions().ToolTip;
+				}
+			}
+			return { };
+		}
+
 		const FName FEditor::EditorName = "MetaSoundEditor";
 
 		FEditor::FEditor()
@@ -1071,33 +1292,6 @@ namespace Metasound
 			.SetGroup(WorkspaceMenuCategoryRef)
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.Palette"));
 
-			InTabManager->RegisterTabSpawner(TabNamesPrivate::DocConfigWidget, FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs&)
-			{
-				if (DocConfigWidget.IsValid())
-				{
-					// Refresh widget if widget blueprint has been recompiled
-					if (DocConfigWidget->GetClass()->HasAnyClassFlags(EClassFlags::CLASS_NewerVersionExists))
-					{
-						DocConfigWidget = TStrongObjectPtr<UUserWidget>(CreateDocConfigWidget());
-					}
-				}
-
-				if (DocConfigWidget.IsValid())
-				{
-					IMetaSoundPresetWidgetInterface::Execute_OnConstructed(DocConfigWidget.Get(), Builder.Get());
-					return SNew(SDockTab)
-						.Label(LOCTEXT("DocConfigWidgetTitle", "Configuration Widget"))
-						[
-							DocConfigWidget.Get()->TakeWidget()
-						];
-				}
-
-				return SNew(SDockTab);
-			}))
-			.SetDisplayName(LOCTEXT("DocConfigWidgetTab", "Configuration"))
-			.SetGroup(WorkspaceMenuCategoryRef)
-			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.Palette"));
-
 			InTabManager->RegisterTabSpawner(TabNamesPrivate::Interfaces, FOnSpawnTab::CreateLambda([InInterfacesDetails = InterfacesDetails](const FSpawnTabArgs&)
 			{
 				return SNew(SDockTab).Label(LOCTEXT("MetasoundInterfacesDetailsTitle", "Interfaces")) [ InInterfacesDetails.ToSharedRef() ];
@@ -1128,7 +1322,18 @@ namespace Metasound
 			InTabManager->UnregisterTabSpawner(TabNamesPrivate::Pages);
 			InTabManager->UnregisterTabSpawner(TabNamesPrivate::Interfaces);
 			InTabManager->UnregisterTabSpawner(TabNamesPrivate::Find);
-			InTabManager->UnregisterTabSpawner(TabNamesPrivate::DocConfigWidget);
+
+			for (auto FactoryIt = DocConfigTabSet.CreateConstIterator(); FactoryIt; ++FactoryIt)
+			{
+				const FName TabId = FactoryIt.Value()->GetIdentifier();
+				InTabManager->UnregisterTabSpawner(TabId);
+			}
+			DocConfigTabSet.Clear();
+		}
+
+		bool FEditor::IgnoreDocConfigVisibilitySettings()
+		{
+			return AssetEditorPrivate::bIgnoreDocConfigVisibilitySettings;
 		}
 
 		bool FEditor::IsLiveAuditionEnabled()
@@ -1170,13 +1375,17 @@ namespace Metasound
 			FLevelEditorModule& LevelEditor = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
 			LevelEditor.OnMapChanged().RemoveAll(this);
 
-			if (DocConfigWidget.IsValid())
+			for (FBPIdWidgetDataPair& Pair : DocConfigWidgetData)
 			{
-				if (UBlueprint* OwningBlueprint = UBlueprint::GetBlueprintFromClass(DocConfigWidget->GetClass()))
+				if (UUserWidget* UserWidget = Pair.Value.Widget.Get())
 				{
-					OwningBlueprint->OnCompiled().RemoveAll(this);
+					if (UBlueprint* OwningBlueprint = UBlueprint::GetBlueprintFromClass(UserWidget->GetClass()))
+					{
+						OwningBlueprint->OnCompiled().RemoveAll(this);
+					}
 				}
 			}
+			DocConfigWidgetData.Reset();
 
 			check(GEditor);
 			GEditor->UnregisterForUndo(this);
@@ -1252,18 +1461,21 @@ namespace Metasound
 			TSharedRef<FTabManager::FStack> DetailsStack = FTabManager::NewStack()
 				->SetSizeCoefficient(0.50f)
 				->SetHideTabWell(false)
-				->AddTab(TabNamesPrivate::Details, ETabState::OpenedTab);
-
-			DetailsStack->AddTab(TabNamesPrivate::Pages, ETabState::OpenedTab);
+				->AddTab(TabNamesPrivate::Details, ETabState::OpenedTab)
+				->AddTab(TabNamesPrivate::Pages, ETabState::OpenedTab);
 
 			GraphCanvasTabStack = FTabManager::NewStack()
 				->SetSizeCoefficient(0.8f)
 				->SetHideTabWell(true)
 				->SetExtensionId(TabNamesPrivate::GraphCanvas)
-				->AddTab(TabNamesPrivate::GraphCanvas, ETabState::OpenedTab)
-				->AddTab(TabNamesPrivate::DocConfigWidget, ETabState::OpenedTab);
+				->AddTab(TabNamesPrivate::GraphCanvas, ETabState::OpenedTab);
 
-			const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_MetasoundEditor_Layout_v16")
+			for (const FBPIdWidgetDataPair& Pair : DocConfigWidgetData)
+			{
+				GraphCanvasTabStack->AddTab(Pair.Value.TabInfo.TabName, ETabState::ClosedTab);
+			}
+
+			const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_MetasoundEditor_Layout_v17")
 			->AddArea
 			(
 				FTabManager::NewPrimaryArea()
@@ -1331,6 +1543,8 @@ namespace Metasound
 
 			ExtendToolbarInternal();
 			RegenerateMenusAndToolbars();
+
+			ReloadAllDocConfigTabs();
 
 			NotifyDocumentVersioned();
 
@@ -1429,7 +1643,7 @@ namespace Metasound
 					const FMetasoundFrontendDocument& Document = DocBuilder.GetConstDocumentChecked();
 					if (const FMetaSoundFrontendDocumentConfiguration* DocConfig = Document.Configuration.GetPtr())
 					{
-						if (!DocConfig->IsPageGraphEditingEnabled())
+						if (!DocConfig->GetEditorOptions().bPageGraphEditingEnabled)
 						{
 							return false;
 						}
@@ -1791,8 +2005,6 @@ namespace Metasound
 			{
 				FLevelEditorModule& LevelEditor = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
 				LevelEditor.OnMapChanged().AddSP(this, &FEditor::ChangeDocConfigWidgetWorld);
-
-				DocConfigWidget = TStrongObjectPtr<UUserWidget>(CreateDocConfigWidget());
 			}
 
 			Palette = SNew(SMetasoundPalette);
@@ -1833,141 +2045,191 @@ namespace Metasound
 			}
 		}
 
-		UUserWidget* FEditor::CreateDocConfigWidget()
+		void FEditor::ReloadAllDocConfigTabs()
 		{
-			using namespace Metasound::Frontend;
+			using namespace Frontend;
 
-			if (!Builder.IsValid() || Builder->GetConstBuilder().GetIsGraphEditable())
+			if (TabManager.IsValid())
 			{
-				return nullptr;
-			}
-
-			UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
-			UAudioWidgetSubsystem* WidgetSubsystem = GEngine ? GEngine->GetEngineSubsystem<UAudioWidgetSubsystem>() : nullptr;
-			if (!World || !WidgetSubsystem)
-			{
-				return nullptr;
-			}
-
-			// This asset 
-			const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetConstBuilder();
-			if (!DocBuilder.IsValid())
-			{
-				return nullptr;
-			}
-
-			const FMetasoundFrontendGraphClass& ThisGraphClass = DocBuilder.GetConstDocumentChecked().RootGraph;
-			const FNodeClassRegistryKey ThisRegistryKey(ThisGraphClass);
-
-			// Referenced assets
-			FMetasoundAssetBase& ThisAsset = DocBuilder.GetMetasoundAsset();
-			TArray<FMetasoundAssetBase*> ReferencedAssets;
-			IMetaSoundAssetManager::GetChecked().GetReferencedPresetHierarchy(ThisAsset, ReferencedAssets);
-
-			TSet<FNodeClassRegistryKey> ReferencedRegistryKeys;
-			Algo::Transform(ReferencedAssets, ReferencedRegistryKeys, [](const FMetasoundAssetBase* ReferencedAsset)
-			{
-				if (ensure(ReferencedAsset))
+				for (auto FactoryIt = DocConfigTabSet.CreateConstIterator(); FactoryIt; ++FactoryIt)
 				{
-					TScriptInterface<const IMetaSoundDocumentInterface> RefDocInterface = ReferencedAsset->GetOwningAsset();
-					const FMetasoundFrontendDocument& ReferencedDocument = RefDocInterface->GetConstDocument();
-					const FMetasoundFrontendGraphClass& ReferencedGraphClass = ReferencedDocument.RootGraph;
-					return FNodeClassRegistryKey(ReferencedGraphClass);
-				}
-				return FNodeClassRegistryKey();
-			});
-
-			// Filter whether the widget supports this MetaSound
-			auto FilterFunction = [&](UUserWidget* UserWidget)
-			{
-				bool bSupportAllPresets = false;
-				TArray<TScriptInterface<IMetaSoundDocumentInterface>> ExcludedMetaSounds;
-				TArray<TScriptInterface<IMetaSoundDocumentInterface>> IncludedMetaSounds;
-				IMetaSoundPresetWidgetInterface::Execute_GetSupportedMetaSounds(UserWidget, bSupportAllPresets, ExcludedMetaSounds, IncludedMetaSounds);
-
-				// Show if all presets supported and this MetaSound is not excluded 
-				if (bSupportAllPresets)
-				{
-					if (!ExcludedMetaSounds.IsEmpty())
+					const FName TabId = FactoryIt.Value()->GetIdentifier();
+					if (TSharedPtr<SDockTab> Tab = TabManager->FindExistingLiveTab(TabId))
 					{
-						for (TScriptInterface<IMetaSoundDocumentInterface> ExcludedMetaSound : ExcludedMetaSounds)
-						{
-							if (!ExcludedMetaSound)
-							{
-								continue;
-							}
-
-							// This MetaSound or the referenced MetaSound is excluded 
-							const FMetasoundFrontendGraphClass& ExcludedGraphClass = ExcludedMetaSound->GetConstDocument().RootGraph;
-							const FNodeRegistryKey ExcludedRegistryKey(ExcludedGraphClass);
-
-							if (ThisRegistryKey == ExcludedRegistryKey || ReferencedRegistryKeys.Contains(ExcludedRegistryKey))
-							{
-								return false;
-							}
-						}
+						Tab->RequestCloseTab();
 					}
-					return true;
+					TabManager->UnregisterTabSpawner(TabId);
 				}
+			}
 
-				// This MetaSound is in the inclusion list 
-				for (TScriptInterface<IMetaSoundDocumentInterface> IncludedMetaSound : IncludedMetaSounds)
+			DocConfigTabSet.Clear();
+
+			for (TPair<FBlueprintId, FUserWidgetData>& WidgetData : DocConfigWidgetData)
+			{
+				if (UUserWidget* Widget = WidgetData.Value.Widget.Get())
 				{
-					if (!IncludedMetaSound)
+					if (UBlueprint* OwningBlueprint = UBlueprint::GetBlueprintFromClass(Widget->GetClass()))
 					{
-						continue;
-					}
-
-					// This MetaSound or the referenced MetaSound is included 
-					const FMetasoundFrontendGraphClass& IncludedGraphClass = IncludedMetaSound->GetConstDocument().RootGraph;
-					const FNodeRegistryKey IncludedRegistryKey(IncludedGraphClass);
-
-					if (ThisRegistryKey == IncludedRegistryKey || ReferencedRegistryKeys.Contains(IncludedRegistryKey))
-					{
-						return true;
+						OwningBlueprint->OnCompiled().RemoveAll(this);
 					}
 				}
-				return false;
-			};
-
-			// Create widget
-			TArray<UUserWidget*> UserWidgets = WidgetSubsystem->CreateUserWidgets(*World, UMetaSoundPresetWidgetInterface::StaticClass(), FilterFunction);
-			// Currently only support a single user widget per preset 
-			if (UserWidgets.Num() > 0)
-			{
-				UUserWidget* UserWidget = UserWidgets.Last();
-				check(UserWidget);
-
-				// Set recompile refresh delegate 
-				if (UBlueprint* OwningBlueprint = UBlueprint::GetBlueprintFromClass(UserWidget->GetClass()))
-				{
-					OwningBlueprint->OnCompiled().RemoveAll(this);
-					OwningBlueprint->OnCompiled().AddSP(this, &FEditor::OnPresetWidgetBlueprintCompiled);
-				}
-				return UserWidget;
 			}
-			return nullptr;
+			DocConfigWidgetData.Reset();
+
+			RebuildDocConfigUserWidgets();
+
+			TMap<FName, FSlateIcon> TabIcons;
+			for (const FBPIdWidgetDataPair& Pair : DocConfigWidgetData)
+			{
+				const FName TabName = Pair.Value.TabInfo.TabName;
+				FNameBuilder FactoryName(TabNamesPrivate::DocConfigWidgets_Factory);
+				if (!TabName.IsNone())
+				{
+					FactoryName.Appendf(TEXT("_%s"), *TabName.ToString());
+				}
+				DocConfigTabSet.RegisterFactory(MakeShared<FDocConfigWidgetSummoner>(*FactoryName, Pair.Key, AsShared()));
+				TabIcons.Add(TabName, FSlateIcon(Pair.Value.TabInfo.StyleName, Pair.Value.TabInfo.TabIcon));
+			}
+
+			if (TabManager.IsValid())
+			{
+				for (auto FactoryIt = DocConfigTabSet.CreateConstIterator(); FactoryIt; ++FactoryIt)
+				{
+					FTabSpawnerEntry& SpawnerEntry = FactoryIt.Value()->RegisterTabSpawner(TabManager.ToSharedRef(), nullptr)
+					.SetGroup(WorkspaceMenuCategory.ToSharedRef());
+
+					const FName TabId = FactoryIt.Value()->GetIdentifier();
+					if (const FSlateIcon* TabIcon = TabIcons.Find(TabId))
+					{
+						SpawnerEntry.SetIcon(*TabIcon);
+					}
+
+				}
+			}
 		}
 
-		void FEditor::OnPresetWidgetBlueprintCompiled(UBlueprint* Blueprint)
+		void FEditor::RebuildDocConfigUserWidgets(const FGuid& TargetBlueprintId)
 		{
-			if (!Blueprint || !DocConfigWidget)
+			using namespace AssetEditorPrivate;
+			using namespace Frontend;
+
+			UMetaSoundBuilderBase* BuilderBase = Builder.Get();
+			if (!BuilderBase)
 			{
 				return;
 			}
-			if (UBlueprint* PresetWidgetBlueprint = UBlueprint::GetBlueprintFromClass(DocConfigWidget->GetClass()))
+
+			const FMetaSoundFrontendDocumentBuilder& DocBuilder = BuilderBase->GetConstBuilder();
+			if (!DocBuilder.IsValid())
 			{
-				if (PresetWidgetBlueprint == Blueprint)
+				return;
+			}
+
+			TConstStructView<FDocumentConfiguration> DocConfig = DocBuilder.GetConstDocumentConfiguration();
+			if (!DocConfig.IsValid() || !DocConfig.GetPtr()->GetEditorOptions().bCustomTabEnabled)
+			{
+				return;
+			}
+
+			if (!GEditor || !GEngine)
+			{
+				return;
+			}
+
+			UWorld* World = GEditor->GetEditorWorldContext().World();
+			UAudioWidgetSubsystem* WidgetSubsystem = GEngine->GetEngineSubsystem<UAudioWidgetSubsystem>();
+			if (!World || !WidgetSubsystem)
+			{
+				return;
+			}
+
+			// Preset separated out for back compat
+			if (TFunction<bool(UUserWidget*)> PresetFilterFunction = GetPresetWidgetFilterFunction(DocBuilder); PresetFilterFunction.IsSet())
+			{
+				TFunction<FMetaSoundDocumentConfigurationWidgetTabInfo(UUserWidget*)> OnPresetConstruct = [&DocConfig, &BuilderBase, &TargetBlueprintId](UUserWidget* UserWidget)
 				{
-					// Regenerate user preset widget
-					TSharedPtr<SDockTab> DocConfigWidgetTab = TabManager->FindExistingLiveTab(TabNamesPrivate::DocConfigWidget);
-					if (DocConfigWidgetTab.IsValid())
+					IMetaSoundPresetWidgetInterface::Execute_OnConstructed(UserWidget, BuilderBase);
+
+					FMetaSoundDocumentConfigurationWidgetTabInfo TabInfo;
+					IMetaSoundPresetWidgetInterface::Execute_OnInitializingTab(UserWidget, TabInfo);
+					return TabInfo;
+				};
+				RebuildUserWidgets(*World, *WidgetSubsystem,
+					UMetaSoundPresetWidgetInterface::StaticClass(),
+					MoveTemp(PresetFilterFunction),
+					MoveTemp(OnPresetConstruct),
+					TargetBlueprintId);
+				return;
+			}
+
+			TFunction<bool(UUserWidget*)> DocConfigFilterFunction = [&DocConfig, BuilderBase](UUserWidget* UserWidget)
+			{
+				bool bIsSupportedConfig = true;
+				if (const UScriptStruct* ScriptStruct = DocConfig.GetScriptStruct())
+				{
+					IMetaSoundDocumentConfigurationWidgetInterface::Execute_IsSupportedConfiguration(
+						UserWidget,
+						ScriptStruct->GetFName(),
+						BuilderBase,
+						bIsSupportedConfig);
+				}
+				return bIsSupportedConfig;
+			};
+
+			TFunction<FMetaSoundDocumentConfigurationWidgetTabInfo(UUserWidget*)> OnDocConfigTabConstruct = [&DocConfig, BuilderBase](UUserWidget* UserWidget)
+			{
+				TScriptInterface<IMetaSoundDocumentConfigurationWidgetInterface> WidgetInterface(UserWidget);
+				if (ensure(WidgetInterface.GetObject()))
+				{
+					IMetaSoundDocumentConfigurationWidgetInterface::Execute_OnBuilderSet(UserWidget, BuilderBase);
+				}
+
+				TSubclassOf<UMetaSoundDocumentConfigurationViewModelBase> VMClass;
+				IMetaSoundDocumentConfigurationWidgetInterface::Execute_OnInitializingViewModel(UserWidget, VMClass);
+				UMetaSoundDocumentConfigurationViewModelBase::ConstructWidgetViewModel(UserWidget, *BuilderBase, DocConfig, VMClass);
+
+				FMetaSoundDocumentConfigurationWidgetTabInfo TabInfo;
+				IMetaSoundDocumentConfigurationWidgetInterface::Execute_OnInitializingTab(UserWidget, TabInfo);
+				return TabInfo;
+			};
+
+			RebuildUserWidgets(*World, *WidgetSubsystem,
+				UMetaSoundDocumentConfigurationWidgetInterface::StaticClass(),
+				MoveTemp(DocConfigFilterFunction),
+				MoveTemp(OnDocConfigTabConstruct),
+				TargetBlueprintId);
+		}
+
+		void FEditor::OnDocConfigWidgetBlueprintCompiled(UBlueprint* Blueprint)
+		{
+			using namespace AssetEditorPrivate;
+
+			if (Blueprint)
+			{
+				const FGuid BlueprintId = Blueprint->GetBlueprintGuid();
+				if (const FUserWidgetData* WidgetData = DocConfigWidgetData.Find(BlueprintId))
+				{
+					if (TabManager.IsValid())
 					{
-						DocConfigWidget = TStrongObjectPtr<UUserWidget>(CreateDocConfigWidget());
-						if (DocConfigWidget.IsValid())
+						if (TSharedPtr<SDockTab> DockTab = TabManager->FindExistingLiveTab(WidgetData->TabInfo.TabName))
 						{
-							IMetaSoundPresetWidgetInterface::Execute_OnConstructed(DocConfigWidget.Get(), Builder.Get());
-							DocConfigWidgetTab->SetContent(DocConfigWidget.Get()->TakeWidget());
+							DockTab->SetContent(SNullWidget::NullWidget);
+						}
+					}
+				}
+
+				RebuildDocConfigUserWidgets(BlueprintId);
+
+				if (const FUserWidgetData* WidgetData = DocConfigWidgetData.Find(BlueprintId))
+				{
+					if (TabManager.IsValid())
+					{
+						if (TSharedPtr<SDockTab> DockTab = TabManager->FindExistingLiveTab(WidgetData->TabInfo.TabName))
+						{
+							if (UUserWidget* UserWidget = WidgetData->Widget.Get())
+							{
+								DockTab->SetContent(UserWidget->TakeWidget());
+							}
 						}
 					}
 				}
@@ -1976,20 +2238,33 @@ namespace Metasound
 		
 		void FEditor::ChangeDocConfigWidgetWorld(UWorld* World, EMapChangeType MapChangeType)
 		{
-			if (MapChangeType == EMapChangeType::TearDownWorld)
+			switch (MapChangeType)
 			{
-				// We need to Delete the UMG widget if we are tearing down the World it was built with.
-				if (DocConfigWidget && World == DocConfigWidget->GetWorld())
+				case EMapChangeType::TearDownWorld:
 				{
-					DocConfigWidget->Rename(nullptr, GetTransientPackage());
-					DocConfigWidget = nullptr;
+					// Moves the UMG widgets to the transient package if the
+					// World they were built with is being torn down.
+					for (FBPIdWidgetDataPair& Pair : DocConfigWidgetData)
+					{
+						UUserWidget* DocConfigWidget = Pair.Value.Widget.Get();
+						if (DocConfigWidget && World == DocConfigWidget->GetWorld())
+						{
+							DocConfigWidget->Rename(nullptr, GetTransientPackage());
+						}
+					}
 				}
-			}
-			else if (MapChangeType != EMapChangeType::SaveMap)
-			{
-				// Recreate the widget if loading a map or opening a new map
-				// since the widget is parented to the world
-				DocConfigWidget = TStrongObjectPtr<UUserWidget>(CreateDocConfigWidget());
+				break;
+
+				case EMapChangeType::LoadMap:
+				case EMapChangeType::NewMap:
+				{
+					ReloadAllDocConfigTabs();
+				}
+				break;
+
+				case EMapChangeType::SaveMap:
+				default:
+				break;
 			}
 		}
 
@@ -2286,6 +2561,8 @@ namespace Metasound
 							constexpr bool bLogErrors = true;
 							DocBuilder->SetDocumentConfiguration(MoveTemp(ConfigInstance));
 							DocBuilder->ConfigureDocument(bLogErrors);
+
+							ReloadAllDocConfigTabs();
 							UpdateEnabledTabs();
 						}
 					});
@@ -2720,6 +2997,21 @@ namespace Metasound
 			}
 		}
 
+		void FEditor::FUserWidgetData::SetAuditionState(UAudioComponent* AudioComponent, bool bIsAuditioning) const
+		{
+			if (UUserWidget* UserWidget = Widget.Get())
+			{
+				if (UMetaSoundPresetWidgetInterface::StaticClass() == Class)
+				{
+					IMetaSoundPresetWidgetInterface::Execute_OnAuditionStateChanged(UserWidget, AudioComponent, bIsAuditioning);
+				}
+				else if (ensure(UMetaSoundDocumentConfigurationWidgetInterface::StaticClass() == Class))
+				{
+					IMetaSoundDocumentConfigurationWidgetInterface::Execute_OnAuditionStateChanged(UserWidget, AudioComponent, bIsAuditioning);
+				}
+			}
+		}
+
 		void FEditor::Play()
 		{
 			using namespace Engine;
@@ -2752,10 +3044,13 @@ namespace Metasound
 							CastChecked<UMetaSoundSourceBuilder>(Builder.Get())->Audition(nullptr, PreviewComp, GeneratorHandleDelegate, AssetEditorPrivate::bEnableLiveAudition);
 						}
 
-						if (DocConfigWidget.IsValid() && IsPlaying())
+						if (IsPlaying())
 						{
 							constexpr bool bIsAuditioning = true;
-							IMetaSoundPresetWidgetInterface::Execute_OnAuditionStateChanged(DocConfigWidget.Get(), PreviewComp, bIsAuditioning);
+							for (FBPIdWidgetDataPair& Pair : DocConfigWidgetData)
+							{
+								Pair.Value.SetAuditionState(PreviewComp, bIsAuditioning);
+							}
 						}
 
 						SetPreviewID(PreviewComp->GetUniqueID());
@@ -2784,10 +3079,10 @@ namespace Metasound
 							UpdatePageInfo(bIsPlaying);
 							GraphConnectionManager = RebuildConnectionManager();
 
-							if (DocConfigWidget.IsValid())
+							constexpr bool bIsAuditioning = false;
+							for (FBPIdWidgetDataPair& Pair : DocConfigWidgetData)
 							{
-								constexpr bool bIsAuditioning = false;
-								IMetaSoundPresetWidgetInterface::Execute_OnAuditionStateChanged(DocConfigWidget.Get(), nullptr, bIsAuditioning);
+								Pair.Value.SetAuditionState(nullptr, bIsAuditioning);
 							}
 
 							return EActiveTimerReturnType::Stop;
@@ -2912,13 +3207,12 @@ namespace Metasound
 				if (const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder(); ensure(DocBuilder.IsValid()))
 				{
 					TConstStructView<FMetaSoundFrontendDocumentConfiguration> Config = DocBuilder.GetConstDocumentConfiguration();
-					return Config.IsValid() && !Config.GetPtr()->IsGraphEditorVisible();
+					return Config.IsValid() && !Config.GetPtr()->GetEditorOptions().bGraphEditorVisible;
 				}
 			}
 
 			return false;
 		}
-
 
 		void FEditor::ToggleShowHideGraph()
 		{
@@ -3022,9 +3316,10 @@ namespace Metasound
 
 									GetMetasoundObject()->Modify();
 									EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
-										DocBuilder.SetDocumentConfiguration({});
-										DocBuilder.ConfigureDocument();
-										UpdateEnabledTabs();
+									DocBuilder.SetDocumentConfiguration({ });
+									DocBuilder.ConfigureDocument();
+									ReloadAllDocConfigTabs();
+									UpdateEnabledTabs();
 								}
 								
 								if (UToolMenus* ToolMenus = UToolMenus::Get())
@@ -4961,7 +5256,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				if (!MembersModified.IsEmpty() || bForceRefreshViews)
 				{
-					if (const Frontend::FDocumentConfiguration* Config = GetConfiguration(); !Config || Config->IsMemberEditingEnabled())
+					if (const Frontend::FDocumentConfiguration* Config = GetConfiguration();
+						!Config || Config->GetEditorOptions().bMemberEditingEnabled)
 					{
 						UMetasoundEditorGraphMember* SelectedMember = RefreshGraphMemberMenu();
 
@@ -5328,6 +5624,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		void FEditor::UpdateEnabledTabs()
 		{
+			using namespace Frontend;
+
 			if (!TabManager)
 			{
 				return;
@@ -5366,28 +5664,36 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (FMetaSoundFrontendDocumentBuilder* DocBuilder = GetFrontendBuilder())
 			{
 				const bool bHasProjectPageValues = DocBuilder->GetConstDocumentChecked().RootGraph.GetConstGraphPages().Num() > 1;
+
 				const bool bEnablePageTab = IsPageGraphEditingEnabled(*DocBuilder, bHasProjectPageValues);
 
-				bool bVisibilitySet = false;
-				if (const FMetaSoundFrontendDocumentConfiguration* Config = GetConfiguration())
+				bool bConfigVisibilitySet = false;
+				if (const FDocumentConfiguration* Config = GetConfiguration())
 				{
 					if (!AssetEditorPrivate::bIgnoreDocConfigVisibilitySettings)
 					{
-						const bool bShowGraph = Config->IsGraphEditorVisible() || AssetEditorPrivate::bShowGraphOverride;
+						const FDocumentConfiguration::FEditorOptions& EdOptions = Config->GetEditorOptions();
+						const bool bShowGraph = EdOptions.bGraphEditorVisible || AssetEditorPrivate::bShowGraphOverride;
 						ResolveTabEnablement(TabNamesPrivate::Find, bShowGraph);
 						ResolveTabEnablement(TabNamesPrivate::GraphCanvas, bShowGraph);
-						ResolveTabEnablement(TabNamesPrivate::Interfaces, Config->IsInterfaceEditingEnabled());
-						ResolveTabEnablement(TabNamesPrivate::Members, Config->IsMemberEditingEnabled());
+						ResolveTabEnablement(TabNamesPrivate::Interfaces, EdOptions.bInterfaceEditingEnabled);
+						ResolveTabEnablement(TabNamesPrivate::Members, EdOptions.bMemberEditingEnabled);
+
+						// 'IsPageGraphEditingEnabled' above internally checks if config supports page graph editing,
+						// so need to resolve enablement for the pages tab here.
 
 						// Don't show custom config tab if no config widget was constructed, even if enabled
-						ResolveTabEnablement(TabNamesPrivate::DocConfigWidget, DocConfigWidget.IsValid() && Config->IsCustomTabEnabled());
+						for (const FBPIdWidgetDataPair& Pair : DocConfigWidgetData)
+						{
+							ResolveTabEnablement(Pair.Value.TabInfo.TabName, EdOptions.bCustomTabEnabled);
+						}
 
 						RefreshViews();
-						bVisibilitySet = true;
+						bConfigVisibilitySet = true;
 					}
 				}
 
-				if (!bVisibilitySet)
+				if (!bConfigVisibilitySet)
 				{
 					{
 						constexpr bool bEnableTab = true;
@@ -5398,9 +5704,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 
 					{
-						// User preset widgets are only visible when doc config is set
-						constexpr bool bEnableTab = false;
-						ResolveTabEnablement(TabNamesPrivate::DocConfigWidget, bEnableTab);
+						// Doc config widgets are only visible when visibility is set unless ignore cvar is true.
+						const bool bEnableTab = !AssetEditorPrivate::bIgnoreDocConfigVisibilitySettings;
+						for (const FBPIdWidgetDataPair& Pair : DocConfigWidgetData)
+						{
+							ResolveTabEnablement(Pair.Value.TabInfo.TabName, bEnableTab);
+						}
 					}
 				}
 
@@ -5524,11 +5833,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			OutDelegates.OnDocumentConfigurationChanged.AddSP(this, &FDocumentListener::OnDocumentConfigurationChanged);
 		}
 
-		void FEditor::FDocumentListener::OnDocumentConfigurationChanged(const Frontend::FDocumentConfigChangedArgs&)
+		void FEditor::FDocumentListener::OnDocumentConfigurationChanged(const Frontend::FDocumentConfigChangedArgs& Args)
 		{
 			if (TSharedPtr<FEditor> ParentPtr = Parent.Pin())
 			{
-				ParentPtr->UpdateEnabledTabs();
+				if (Args.Type != Frontend::EDocumentConfigChangeType::Property)
+				{
+					ParentPtr->ReloadAllDocConfigTabs();
+					ParentPtr->UpdateEnabledTabs();
+				}
 			}
 		}
 
@@ -5544,6 +5857,74 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if (ParentPtr->GraphMembersMenu.IsValid())
 				{
 					ParentPtr->GraphMembersMenu->RefreshAllActions(true);
+				}
+			}
+		}
+
+		void FEditor::RebuildUserWidgets(
+			UWorld& World,
+			UAudioWidgetSubsystem& WidgetSubsystem,
+			TSubclassOf<UInterface> InterfaceClass,
+			TFunction<bool(UUserWidget*)>Filter,
+			TFunction<FMetaSoundDocumentConfigurationWidgetTabInfo(UUserWidget*)>OnTabConstruct,
+			FGuid TargetBlueprintId)
+		{
+			TFunction<bool(UBlueprint*)> BlueprintFilter;
+			if (TargetBlueprintId.IsValid())
+			{
+				BlueprintFilter = [&TargetBlueprintId](UBlueprint* OtherBlueprint)
+				{
+					return OtherBlueprint && OtherBlueprint->GetBlueprintGuid() == TargetBlueprintId;
+				};
+			}
+
+			TArray<UUserWidget*> NewWidgets = WidgetSubsystem.CreateUserWidgets(World, InterfaceClass, MoveTemp(Filter), BlueprintFilter);
+			for (UUserWidget* UserWidget : NewWidgets)
+			{
+				check(UserWidget);
+				if (UBlueprint* OwningBlueprint = UBlueprint::GetBlueprintFromClass(UserWidget->GetClass()))
+				{
+					const FBlueprintId& OwningBPId = OwningBlueprint->GetBlueprintGuid();
+
+					FDelegateHandle RecompileHandle;
+
+					// If request to rebuild provides a target blueprint ID, reuse the
+					// existing handle if found. Otherwise, assign a new delegate handler.
+					if (TargetBlueprintId.IsValid())
+					{
+						if (FUserWidgetData* WidgetData = DocConfigWidgetData.Find(TargetBlueprintId))
+						{
+							RecompileHandle = MoveTemp(WidgetData->RecompileHandle);
+						}
+					}
+					else
+					{
+						OwningBlueprint->OnCompiled().RemoveAll(this);
+					}
+
+					DocConfigWidgetData.Remove(OwningBPId);
+
+					if (!RecompileHandle.IsValid())
+					{
+						RecompileHandle = OwningBlueprint->OnCompiled().AddSP(this, &FEditor::OnDocConfigWidgetBlueprintCompiled);
+					}
+
+					TStrongObjectPtr<UUserWidget> UserWidgetPtr(UserWidget);
+					FUserWidgetData& NewData = DocConfigWidgetData.Add(OwningBPId, FUserWidgetData
+					{
+						.Class = InterfaceClass,
+						.RecompileHandle = MoveTemp(RecompileHandle),
+						.Widget = MoveTemp(UserWidgetPtr),
+						.TabInfo = OnTabConstruct(UserWidget)
+					});
+
+					FMetaSoundFrontendDocumentBuilder* DocBuilder = GetFrontendBuilder();
+					checkf(DocBuilder, TEXT("Builder must exist by this point in user widget rebuild"));
+
+					const UScriptStruct* ConfigStruct = DocBuilder->GetConstDocumentConfiguration().GetScriptStruct();
+					checkf(ConfigStruct, TEXT("Builder must have a config set by this point in user widget rebuild"));
+
+					AssetEditorPrivate::SanitizeTabInfo(*ConfigStruct, NewData.TabInfo);
 				}
 			}
 		}

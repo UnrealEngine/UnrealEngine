@@ -9,6 +9,7 @@
 #include "IMetasoundEditor.h"
 #include "Logging/TokenizedMessage.h"
 #include "Math/UnrealMathUtility.h"
+#include "MetasoundDocumentConfigurationWidgetInterface.h"
 #include "MetasoundEditorGraphConnectionManager.h"
 #include "MetasoundEditorGraphNode.h"
 #include "MetasoundFrontend.h"
@@ -34,6 +35,7 @@
 
 
 // Forward Declarations
+class UAudioWidgetSubsystem;
 class FSlateRect;
 class FTabManager;
 class IDetailsView;
@@ -49,6 +51,7 @@ class UMetasoundEditorGraphNode;
 class UMetaSoundPatch;
 class UMetaSoundSource;
 class UUserWidget;
+class UWorld;
 
 struct FGraphActionNode;
 struct FMetaSoundFrontendDocumentBuilder;
@@ -173,6 +176,9 @@ namespace Metasound::Editor
 		virtual void Play() override;
 		virtual void Stop() override;
 
+		/** Returns whether or not doc config visibility settings should be ignored (for debugging/development) */
+		static bool IgnoreDocConfigVisibilitySettings();
+
 		/** Returns whether or not live audition is enabled for previewing */
 		static bool IsLiveAuditionEnabled();
 
@@ -260,6 +266,9 @@ namespace Metasound::Editor
 		const TOptional<FDroppedObjectsInfo>& GetDroppedObjectsInfo() const;
 
 		void ClearDroppedObjectsInfo();
+
+		/** Reloads all document configuration tabs */
+		void ReloadAllDocConfigTabs();
 
 	protected:
 		// Callbacks for action tree
@@ -438,6 +447,15 @@ namespace Metasound::Editor
 	private:
 		int32 PromotableSelectedNodes();
 
+		// If target BP Id set, only rebuilds the widget associated with that BP.
+		void RebuildUserWidgets(
+			UWorld& World,
+			UAudioWidgetSubsystem& WidgetSubsystem,
+			TSubclassOf<UInterface> InterfaceClass,
+			TFunction<bool(UUserWidget*)>Filter,
+			TFunction<FMetaSoundDocumentConfigurationWidgetTabInfo(UUserWidget*)>OnTabConstruct,
+			FGuid TargetBlueprintId = FGuid());
+
 		void RefreshExecVisibility(const FGuid& InPageID) const;
 
 		/** Forces refresh of pages view. */
@@ -462,14 +480,14 @@ namespace Metasound::Editor
 		/** Creates all internal widgets for the tabs to point at */
 		void CreateInternalWidgets(UObject& MetaSound);
 
-		UUserWidget* CreateDocConfigWidget();
+		void RebuildDocConfigUserWidgets(const FGuid& TargetBlueprintId = FGuid());
 
 		/** For teardown and regeneration of user document configuration widget on world change
 			Based on UEditorUtilityWidgetBlueprint::ChangeTabWorld */
 		void ChangeDocConfigWidgetWorld(UWorld* World, EMapChangeType MapChangeType);
 
-		/** Reload preset widget tab on associated widget blueprint recompile */
-		void OnPresetWidgetBlueprintCompiled(UBlueprint* Blueprint);
+		/** Reload document configuration widget tab on associated widget blueprint recompile */
+		void OnDocConfigWidgetBlueprintCompiled(UBlueprint* Blueprint);
 
 		/** Builds the toolbar widget for the Metasound editor */
 		void ExtendToolbarInternal();
@@ -558,9 +576,6 @@ namespace Metasound::Editor
 		/** Updates the page info widget. */
 		void UpdatePageInfo(bool bIsPlaying);
 
-		/** Updates the play time widget.  Returns true if currently playing, false if not. */
-		bool UpdatePlayTime(float InDeltaTime);
-
 		/** Updates the render info widget. */
 		void UpdateRenderInfo(bool bIsPlaying, float InDeltaTime = 0.0f);
 
@@ -599,8 +614,37 @@ namespace Metasound::Editor
 		/** Widget showing render performance information that overlays the graph */
 		TSharedPtr<SRenderStats> RenderStatsWidget;
 
-		/** User defined widget shown when editing a doc config with user widget enabled.*/
-		TStrongObjectPtr<UUserWidget> DocConfigWidget;
+		struct FUserWidgetData
+		{
+			TSubclassOf<UInterface> Class;
+			FDelegateHandle RecompileHandle;
+			TStrongObjectPtr<UUserWidget> Widget;
+			FMetaSoundDocumentConfigurationWidgetTabInfo TabInfo;
+
+			void SetAuditionState(UAudioComponent* AudioComponent, bool bIsAuditioning) const;
+		};
+		using FBlueprintId = FGuid;
+		using FBPIdWidgetDataPair = TPair<FBlueprintId, FUserWidgetData>;
+
+		/** User defined widget data displayed when editing a doc config with user widgets enabled.*/
+		TMap<FBlueprintId, FUserWidgetData> DocConfigWidgetData;
+
+		FWorkflowAllowedTabSet DocConfigTabSet;
+
+		struct FDocConfigWidgetSummoner : public FWorkflowTabFactory
+		{
+		public:
+			FDocConfigWidgetSummoner(FName FactoryName, FBlueprintId InBlueprintId, TSharedPtr<class FAssetEditorToolkit> InHostingApp);
+
+			virtual TSharedRef<SWidget> CreateTabBody(const FWorkflowTabSpawnInfo& Info) const override;
+			virtual TSharedRef<SDockTab> SpawnTab(const FWorkflowTabSpawnInfo& Info) const override;
+			virtual FText GetTabToolTipText(const FWorkflowTabSpawnInfo& Info) const override;
+
+		private:
+			TSharedPtr<FEditor> GetParentEditor() const;
+			const FUserWidgetData* GetWidgetData() const;
+			FBlueprintId BlueprintId;
+		};
 
 		TUniquePtr<FGraphConnectionManager> GraphConnectionManager;
 

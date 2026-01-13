@@ -425,7 +425,7 @@ namespace Metasound::Editor
 
 			if (Section)
 			{
-				const FText ConfigToolTip = Config.GetPtr()->GetToolTip();
+				const FText ConfigToolTip = Config.GetPtr()->GetEditorOptions().ToolTip;
 				auto AddEntryLambda = [CreateAction = MoveTemp(CreateFromConfigAction), ScriptStruct, ConfigToolTip, ClassName, AssetIcon](FToolMenuSection& InSection)
 				{
 					using namespace Metasound::Editor;
@@ -823,6 +823,8 @@ namespace MenuExtension_MetaSoundTemplate
 		const UClass* MetaSoundClass = TClass::StaticClass();
 		check(MetaSoundClass);
 
+		const TSoftClassPtr<UClass> MetaSoundSoftClass(MetaSoundClass);
+
 		for (TObjectIterator<UStruct> It; It; ++It)
 		{
 			UScriptStruct* Struct = Cast<UScriptStruct>(*It);
@@ -851,7 +853,7 @@ namespace MenuExtension_MetaSoundTemplate
 
 			TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> ConfigInstance;
 			ConfigInstance.InitializeAsScriptStruct(Struct);
-			TArray<const UClass*> SupportedMetaSoundClasses = ConfigInstance.GetPtr()->GetSupportedMetaSoundClasses();
+			TArray<TSoftClassPtr<UObject>> SupportedMetaSoundClasses = ConfigInstance.Get().GetEditorOptions().MetaSoundClasses;
 			if (SupportedMetaSoundClasses.IsEmpty())
 			{
 				IMetasoundUObjectRegistry::Get().IterateRegisteredUClasses([&SupportedMetaSoundClasses](UClass& RegClass)
@@ -860,7 +862,7 @@ namespace MenuExtension_MetaSoundTemplate
 				});
 			}
 
-			if (SupportedMetaSoundClasses.Contains(TClass::StaticClass()))
+			if (SupportedMetaSoundClasses.Contains(MetaSoundSoftClass))
 			{
 				FToolUIAction DocConfigCreateAction;
 				DocConfigCreateAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda([Struct](const FToolMenuContext& MenuContext)
@@ -870,17 +872,23 @@ namespace MenuExtension_MetaSoundTemplate
 					return AssetDefinitionsPrivate::ExecuteCreateMetaSoundWithDocConfig<TClass, TFactoryClass>(MenuContext, MoveTemp(NewInstance));
 				});
 
-				TArray<const UClass*> AssetActionClasses = ConfigInstance.GetPtr()->GetSupportedAssetActionClasses();
+				const TArray<TSoftClassPtr<UObject>>& AssetActionClasses = ConfigInstance.GetPtr()->GetEditorOptions().AssetActionClasses;
 				if (AssetActionClasses.IsEmpty())
 				{
 					AssetDefinitionsPrivate::AddConfigActions(AssetIcon, *MetaSoundClass, *MetaSoundClass, MoveTemp(DocConfigCreateAction), ConfigInstance);
 				}
 				else
 				{
-					for (const UClass* Class : AssetActionClasses)
+					for (const TSoftClassPtr<UObject>& Class : AssetActionClasses)
 					{
-						check(Class);
-						AssetDefinitionsPrivate::AddConfigActions(AssetIcon, *Class, *MetaSoundClass, DocConfigCreateAction, ConfigInstance);
+						const UClass* ClassPtr = Class.Get();
+						if (!ClassPtr)
+						{
+							ClassPtr = Class.LoadSynchronous();
+						}
+						check(ClassPtr);
+
+						AssetDefinitionsPrivate::AddConfigActions(AssetIcon, *ClassPtr, *MetaSoundClass, DocConfigCreateAction, ConfigInstance);
 					}
 				}
 			}

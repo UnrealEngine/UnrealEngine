@@ -201,8 +201,8 @@ namespace Metasound::Editor
 								FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
 								if (DocBuilder.IsValid())
 								{
-									DocBuilder.GetDocumentDelegates().OnDocumentConfigurationChanged.Broadcast({ });
-									DocBuilder.ConfigureDocument();
+									DocBuilder.ConfigureDocument(true /* bLogFailure */);
+									DocBuilder.GetDocumentDelegates().OnDocumentConfigurationChanged.Broadcast({ EDocumentConfigChangeType::Struct });
 								}
 							}
 						});
@@ -215,15 +215,36 @@ namespace Metasound::Editor
 								FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
 								if (DocBuilder.IsValid())
 								{
-									if (const FDocumentConfiguration* Config = DocBuilder.GetConstDocumentConfiguration().GetPtr())
+									if (FDocumentConfiguration* Config = DocBuilder.GetDocumentConfiguration().GetPtr())
 									{
-										const_cast<FDocumentConfiguration*>(Config)->OnPropertyChanged(InEvent, DocBuilder);
+										DocBuilder.ConfigureDocument(true /* bLogFailure */);
+										Config->OnPropertyChanged(InEvent, DocBuilder);
+										DocBuilder.GetDocumentDelegates().OnDocumentConfigurationChanged.Broadcast({ EDocumentConfigChangeType::Property });
 									}
 								}
 							}
 						});
 						DocConfigHandle->SetOnChildPropertyValueChangedWithData(OnConfigPropChanged);
-						GeneralCategoryBuilder.AddProperty(DocConfigHandle);
+						GeneralCategoryBuilder.AddProperty(DocConfigHandle)
+							.Visibility(TAttribute<EVisibility>::CreateSPLambda(this, [this]()
+							{
+								if (Builder.IsValid() && !FEditor::IgnoreDocConfigVisibilitySettings())
+								{
+									FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+									if (DocBuilder.IsValid())
+									{
+										if (const FDocumentConfiguration* Config = DocBuilder.GetConstDocumentConfiguration().GetPtr())
+										{
+											return Config->GetEditorOptions().bConfigurationPropertiesVisible
+												? EVisibility::Visible
+												: EVisibility::Collapsed;
+										}
+									}
+								}
+
+								return EVisibility::Visible;
+							}
+						));
 					}
 				}
 

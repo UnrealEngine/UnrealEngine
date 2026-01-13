@@ -19,7 +19,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSliderFloatValueChangedEvent, flo
  *
  * * No Children
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, CustomFieldNotify)
 class UAudioMaterialSlider : public UWidget
 {
 	GENERATED_BODY()
@@ -97,7 +97,7 @@ public:
 public:
 
 	/** Called when the value is changed by slider. */
-	UPROPERTY(BlueprintAssignable, Category = "Widget Event")
+	UPROPERTY(BlueprintAssignable, FieldNotify, Category = "Widget Event")
 	FOnSliderFloatValueChangedEvent OnValueChanged;
 
 protected:
@@ -111,7 +111,7 @@ protected:
 private:
 
 	/**Default Value of the slider*/
-	UPROPERTY(EditAnywhere, BlueprintSetter = SetValue, BlueprintGetter = GetValue, Category = "Appearance", meta = (UIMin = "0", UIMax = "1"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, FieldNotify, Setter = SetValue, Getter = GetValue, Category = "Appearance", meta = (UIMin = "0", UIMax = "1", AllowPrivateAccess))
 	float Value = 1.f;
 
 	/**Orientation of the slider*/

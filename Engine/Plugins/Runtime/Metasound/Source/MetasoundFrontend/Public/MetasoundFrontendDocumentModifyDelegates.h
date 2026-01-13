@@ -28,8 +28,27 @@ namespace Metasound::Frontend
 		FGuid PageID;
 	};
 
+	enum class EDocumentConfigChangeType : uint8
+	{
+		// Initial, unset value.
+		Invalid = 0,
 
-	struct FDocumentConfigChangedArgs {};
+		// Config property or properties were changed
+		Property,
+
+		// Config struct has been completely replaced
+		// (Could now be unset/cleared)
+		Struct,
+
+		// Transaction has been re-applied (redo) or rolled back (undo)
+		UndoRedo,
+	};
+
+	struct FDocumentConfigChangedArgs
+	{
+		EDocumentConfigChangeType Type = EDocumentConfigChangeType::Invalid;
+	};
+
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentConfigurationChanged, const FDocumentConfigChangedArgs& /* Args */);
 
 	// Soft deprecated in 5.8 in favor of FOnDocumentConfigurationChanged.  Once delegate is removed, it can be officially deprecated.

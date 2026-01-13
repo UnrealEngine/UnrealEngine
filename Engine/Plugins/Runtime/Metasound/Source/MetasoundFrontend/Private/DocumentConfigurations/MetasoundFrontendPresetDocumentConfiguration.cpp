@@ -115,9 +115,14 @@ TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> FMetaSou
 }
 
 #if WITH_EDITOR
-TArray<const UClass*> FMetaSoundFrontendPresetDocumentConfiguration::GetSupportedAssetActionClasses() const
+const FMetaSoundFrontendDocumentConfiguration::FEditorOptions& FMetaSoundFrontendPresetDocumentConfiguration::GetEditorOptions() const
 {
-	return { };
+	static const FEditorOptions PresetOptions
+	{
+		.bMemberEditingEnabled = true,
+		.bGraphEditorVisible = true
+	};
+	return PresetOptions;
 }
 
 void FMetaSoundFrontendPresetDocumentConfiguration::OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder)
@@ -146,7 +151,6 @@ void FMetaSoundFrontendPresetDocumentConfiguration::OnPropertyChanged(const FPro
 			}
 		}
 	}
-	ConfigureDocument(OutBuilder, false);
 }
 
 bool FMetaSoundFrontendPresetConfigurationVertexMetadata::IsDefaultEditable() const

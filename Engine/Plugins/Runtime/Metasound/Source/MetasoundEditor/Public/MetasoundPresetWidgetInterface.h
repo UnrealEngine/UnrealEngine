@@ -4,6 +4,7 @@
 
 #include "Audio/AudioPanelWidgetInterface.h"
 #include "MetasoundBuilderSubsystem.h"
+#include "MetasoundDocumentConfigurationWidgetInterface.h"
 #include "UObject/Class.h"
 #include "UObject/Interface.h"
 #include "UObject/ObjectMacros.h"
@@ -12,6 +13,8 @@
 
 #include "MetasoundPresetWidgetInterface.generated.h"
 
+
+// IMetaSoundPresetWidgetInterface has been soft deprecated. Use IMetaSoundDocumentConfigurationWidgetInterface instead.
 UINTERFACE(Blueprintable, MinimalAPI)
 class UMetaSoundPresetWidgetInterface : public UAudioPanelWidgetInterface
 {
@@ -36,4 +39,8 @@ public:
 	// Called when the MetaSound starts and stops auditioning. Provides a reference to the audio component when auditioning starts, and returns nullptr when auditioning stops.
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "MetaSound Preset Widget", meta = (DisplayName = "On MetaSound Audition State Changed"))
 	void OnAuditionStateChanged(UAudioComponent* AudioComponent, bool bIsAuditioning);
+
+	// (Optional) Called when initializing a tab owning the given widget to allow implementation to provide basic tab display options and information.
+	UFUNCTION(BlueprintImplementableEvent, Category = "MetaSound Preset Widget", meta = (DisplayName = "On Initializing Tab"))
+	void OnInitializingTab(FMetaSoundDocumentConfigurationWidgetTabInfo& TabInfo);
 };

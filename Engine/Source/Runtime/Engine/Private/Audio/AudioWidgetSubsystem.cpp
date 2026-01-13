@@ -17,7 +17,11 @@
 #define LOCTEXT_NAMESPACE "AudioWidgetSubsystem"
 
 
-TArray<UUserWidget*> UAudioWidgetSubsystem::CreateUserWidgets(UWorld& InWorld, TSubclassOf<UInterface> InWidgetInterface, TFunction<bool(UUserWidget*)> FilterFunction) const
+TArray<UUserWidget*> UAudioWidgetSubsystem::CreateUserWidgets(
+	UWorld& InWorld,
+	TSubclassOf<UInterface> InWidgetInterface,
+	TFunction<bool(UUserWidget*)> FilterFunction,
+	TFunction<bool(UBlueprint*)> BlueprintFilterFunction) const
 {
 	TArray<UUserWidget*> UserWidgets;
 	UClass* InterfaceClass = InWidgetInterface ? InWidgetInterface.Get() : UInterface::StaticClass();
@@ -42,13 +46,14 @@ TArray<UUserWidget*> UAudioWidgetSubsystem::CreateUserWidgets(UWorld& InWorld, T
 			continue;
 		}
 
+		if (BlueprintFilterFunction.IsSet() && !BlueprintFilterFunction(Blueprint))
+		{
+			continue;
+		}
+
 		if (UUserWidget * UserWidget = CreateWidget<UUserWidget>(&InWorld, GeneratedClass))
 		{
-			if (!FilterFunction)
-			{
-				UserWidgets.Add(UserWidget);
-			}
-			else if (FilterFunction(UserWidget))
+			if (!FilterFunction || FilterFunction(UserWidget))
 			{
 				UserWidgets.Add(UserWidget);
 			}

@@ -87,6 +87,7 @@ namespace Metasound::Engine
 			FMetaSoundFrontendDocumentBuilder& Builder = BuilderRegistry.FindOrBeginBuilding(InDocInterface);
 
 #if WITH_EDITORONLY_DATA
+			Builder.GetDocumentDelegates().OnDocumentConfigurationChanged.Broadcast({ EDocumentConfigChangeType::UndoRedo });
 			Builder.ConfigureDocument();
 #endif // WITH_EDITORONLY_DATA
 

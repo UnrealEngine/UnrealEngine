@@ -2,6 +2,11 @@
 #pragma once
 
 #include "Containers/Set.h"
+
+#if WITH_EDITOR
+#include "Delegates/DelegateCombinations.h"
+#endif // WITH_EDITOR
+
 #include "Internationalization/Text.h"
 #include "Misc/Guid.h"
 #include "StructUtils/InstancedStruct.h"
@@ -20,6 +25,12 @@ class UMetaSoundFrontendMemberMetadata;
 
 enum class EMetasoundFrontendClassType : uint8;
 
+#if WITH_EDITOR
+namespace Metasound::Frontend
+{
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnConfigPropertyChangedDelegate, const FPropertyChangedEvent& /* InEvent */);
+} // namespace Metasound::Frontend
+#endif // WITH_EDITOR
 
 // Configuration of a MetaSound, used to define procedural behavior when making modifications
 // to a MetaSound prior to serialization. Configurations enable MetaSounds to be procedurally
@@ -37,41 +48,65 @@ struct FMetaSoundFrontendDocumentConfiguration
 	UE_INTERNAL UE_API virtual bool ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder, bool bLogFailure);
 
 #if WITH_EDITOR
-	// Asset class types this configuration supports as a selection (passed on initial creation) when user
-	// creates a configured MetaSound from an action (eg. right-click action in the Content Browser right-click
-	// menu). Defaults to all MetaSound asset types (eg. Source & Patch) if unset.
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	UE_API virtual TArray<const UClass*> GetSupportedAssetActionClasses() const;
+	struct FEditorOptions
+	{
+		// Asset class types this configuration supports as a selection (passed on initial creation) when user
+		// creates a configured MetaSound from an action (eg. right-click action in the Content Browser right-click
+		// menu). Defaults to all MetaSound asset types (eg. Source & Patch) if unset.
+		UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
+		 TArray<TSoftClassPtr<UObject>> AssetActionClasses;
 
-	// MetaSound asset types this configuration can be set to when user creates a configured MetaSound
-	// from an action (eg. right-click action in the Content Browser right-click menu). Defaults to
-	// all MetaSound asset types (eg. Source & Patch) if unset.
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	UE_API virtual TArray<const UClass*> GetSupportedMetaSoundClasses() const;
+		// MetaSound asset types this configuration can be set to when user creates a configured MetaSound
+		// from an action (eg. right-click action in the Content Browser right-click menu). Defaults to
+		// all MetaSound asset types (eg. Source & Patch) if unset.
+		UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
+		TArray<TSoftClassPtr<UObject>> MetaSoundClasses;
+
+		// ToolTip shown when selecting document configuration from list of available configurations
+		UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
+		FText ToolTip;
+
+		// Whether or not configuration supports custom tabs (i.e. custom document configuration widgets)
+		UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
+		bool bCustomTabEnabled = true;
+
+		// Whether or not interface editing is enabled in MetaSound asset editors
+		UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
+		bool bInterfaceEditingEnabled = false;
+
+		// Whether or not member editing is enabled in MetaSound asset editors
+		UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
+		bool bMemberEditingEnabled = false;
+
+		// Whether or not graph page editing is enabled in MetaSound asset editors
+		UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
+		bool bPageGraphEditingEnabled = false;
+
+		// Whether or not graph editor is visible by default (user can overwrite if desired)
+		UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
+		bool bGraphEditorVisible = false;
+
+		// Whether or not to display configuration properties in the details panel.
+		UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
+		bool bConfigurationPropertiesVisible = true;
+
+		// Default options if none are specified
+		UE_API static const FEditorOptions& GetDefaultOptions();
+	};
 
 	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	UE_API virtual FText GetToolTip() const;
+	UE_API virtual const FEditorOptions& GetEditorOptions() const;
 
 	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	virtual bool IsCustomTabEnabled() const { return true; }
-
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	virtual bool IsGraphEditorVisible() const { return false; }
-
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	virtual bool IsInterfaceEditingEnabled() const { return false; }
-
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	virtual bool IsMemberEditingEnabled() const { return false; }
-
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	virtual bool IsPageGraphEditingEnabled() const { return false; }
-
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	virtual void OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder) { }
+	UE_API virtual void OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder);
 
 	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
 	UE_API virtual void OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder);
+
+	UE_API Metasound::Frontend::FOnConfigPropertyChangedDelegate& GetPropertyChangedDelegate() const;
+
+private:
+	mutable Metasound::Frontend::FOnConfigPropertyChangedDelegate PropertyChangedDelegate;
 #endif // WITH_EDITOR
 };
 

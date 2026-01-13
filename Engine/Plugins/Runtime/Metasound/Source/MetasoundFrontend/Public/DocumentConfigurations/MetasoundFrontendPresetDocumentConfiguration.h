@@ -28,16 +28,10 @@ struct FMetaSoundFrontendPresetDocumentConfiguration final : public FMetaSoundFr
 
 #if WITH_EDITOR
 	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	virtual TArray<const UClass*> GetSupportedAssetActionClasses() const override;
+	UE_API virtual const FMetaSoundFrontendDocumentConfiguration::FEditorOptions& GetEditorOptions() const override;
 
 	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	virtual bool IsMemberEditingEnabled() const override { return true; }
-
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	virtual bool IsGraphEditorVisible() const override { return true; }
-
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	virtual void OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder) override;
+	UE_API virtual void OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder) override;
 
 	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
 	UE_API virtual void OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder) override;

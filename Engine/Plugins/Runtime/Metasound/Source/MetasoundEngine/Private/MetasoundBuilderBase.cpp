@@ -229,10 +229,10 @@ void UMetaSoundBuilderBase::AddInterface(FName InterfaceName, EMetaSoundBuilderR
 	OutResult = bInterfaceAdded ? EMetaSoundBuilderResult::Succeeded : EMetaSoundBuilderResult::Failed;
 }
 
-void UMetaSoundBuilderBase::AddTransactionListener(TSharedRef<Metasound::Frontend::IDocumentBuilderTransactionListener> BuilderListener)
+FDelegateHandle UMetaSoundBuilderBase::AddTransactionListener(TSharedRef<Metasound::Frontend::IDocumentBuilderTransactionListener> BuilderListener)
 {
 	BuilderListener->OnBuilderReloaded(GetBuilderDelegates());
-	BuilderReloadDelegate.AddSP(BuilderListener, &Metasound::Frontend::IDocumentBuilderTransactionListener::OnBuilderReloaded);
+	return BuilderReloadDelegate.AddSP(BuilderListener, &Metasound::Frontend::IDocumentBuilderTransactionListener::OnBuilderReloaded);
 }
 
 FMetaSoundNodeHandle UMetaSoundBuilderBase::AddNode(const TScriptInterface<IMetaSoundDocumentInterface>& NodeClass, EMetaSoundBuilderResult& OutResult)
@@ -1333,6 +1333,24 @@ void UMetaSoundBuilderBase::SetMemberMetadata(UMetaSoundFrontendMemberMetadata& 
 }
 #endif // WITH_EDITOR
 
+void UMetaSoundBuilderBase::SetConfiguration(TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> Configuration)
+{
+	Builder.SetDocumentConfiguration(MoveTemp(Configuration));
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	Builder.ConfigureDocument(true /* bLogFailure */);
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+}
+
+void UMetaSoundBuilderBase::SetConfigurationProperties(TFunctionRef<void(TStructView<FMetaSoundFrontendDocumentConfiguration>)> SetPropertyFunction)
+{
+	Builder.SetDocumentConfigurationProperties(SetPropertyFunction);
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	Builder.ConfigureDocument(true /* bLogFailure */);
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+}
+
 void UMetaSoundBuilderBase::SetNodeInputDefault(const FMetaSoundBuilderNodeInputHandle& InputHandle, const FMetasoundFrontendLiteral& Literal, EMetaSoundBuilderResult& OutResult)
 {
 	const bool bInputDefaultSet = Builder.SetNodeInputDefault(InputHandle.NodeID, InputHandle.VertexID, Literal);
@@ -1405,9 +1423,33 @@ FMetasoundFrontendVersion UMetaSoundBuilderBase::FindNodeClassVersion(const FMet
 	return FMetasoundFrontendVersion::GetInvalid();
 }
 
+TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> UMetaSoundBuilderBase::GetConfiguration(EMetaSoundBuilderResult& OutResult) const
+{
+	using namespace Metasound::Frontend;
+
+	OutResult = EMetaSoundBuilderResult::Failed;
+	TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> NewInstance;
+
+	if (TConstStructView<FDocumentConfiguration> DocConfig = Builder.GetConstDocumentConfiguration(); DocConfig.IsValid())
+	{
+		const UScriptStruct* ScriptStruct = DocConfig.GetScriptStruct();
+		check(ScriptStruct);
+
+		NewInstance.InitializeAsScriptStruct(ScriptStruct, DocConfig.GetMemory());
+		OutResult = EMetaSoundBuilderResult::Succeeded;
+	}
+
+	return NewInstance;
+}
+
 FMetasoundFrontendClassName UMetaSoundBuilderBase::GetRootGraphClassName() const
 {
 	return Builder.GetConstDocumentChecked().RootGraph.Metadata.GetClassName();
+}
+
+TScriptInterface<IMetaSoundDocumentInterface> UMetaSoundBuilderBase::GetMetaSound() const
+{
+	return TScriptInterface<IMetaSoundDocumentInterface>(&Builder.CastDocumentObjectChecked<UObject>());
 }
 
 void UMetaSoundBuilderBase::GetNodeInputData(const FMetaSoundBuilderNodeInputHandle& InputHandle, FName& Name, FName& DataType, EMetaSoundBuilderResult& OutResult)

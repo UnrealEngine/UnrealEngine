@@ -33,9 +33,7 @@ namespace UnrealBuildTool.Rules
 					"ToolMenus",
 					"ToolWidgets",
 					"WaveTable",
-					"WaveTableEditor",
-					"UMG"
-
+					"WaveTableEditor"
 				}
 			);
 
@@ -60,11 +58,13 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"GraphEditor",
 					"InputCore",
+					"ModelViewViewModel",
 					"PropertyEditor",
 					"RenderCore",
 					"Slate",
 					"SlateCore",
 					"StructUtilsEditor",
+					"UMG",
 					"UnrealEd"
 				}
 			);

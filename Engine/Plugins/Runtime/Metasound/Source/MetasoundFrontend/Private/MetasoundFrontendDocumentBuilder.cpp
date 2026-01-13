@@ -2550,8 +2550,13 @@ bool FMetaSoundFrontendDocumentBuilder::ConfigureDocument(bool bLogFailure)
 		TSharedRef<FDocumentModifyDelegates> ModifyDelegates = MakeShared<FDocumentModifyDelegates>(*DocumentDelegates);
 		ClearDocument(ModifyDelegates);
 
-		// Add required interfaces to ensure document is left in valid state (ex. MetaSound sources
-		// need the source interface to properly initialize a null-rendering MetaSound generator.)
+#if WITH_EDITORONLY_DATA
+		SetIsGraphEditable(false);
+#endif // WITH_EDITORONLY_DATA
+
+		// Add required interfaces, but disable editing to ensure document maintains valid state
+		// (ex. MetaSound sources need  the source interface to properly initialize a null-rendering
+		// MetaSound generator.)
 		TArray<FMetasoundFrontendVersion> InitVersions = ISearchEngine::Get().FindUClassDefaultInterfaceVersions(GetBuilderClassPath());
 		FModifyInterfaceOptions Options({ }, MoveTemp(InitVersions));
 		ModifyInterfaces(MoveTemp(Options));
@@ -2592,6 +2597,8 @@ bool FMetaSoundFrontendDocumentBuilder::ConvertFromPreset()
 
 	if (IsPreset())
 	{
+		const bool bConfigChanged = GetDocumentChecked().Configuration.IsValid();
+
 		// Don't process the null configuration in order to "freeze" the current document state and not clear it.
 		GetDocumentChecked().Configuration.Reset();
 
@@ -2599,7 +2606,11 @@ bool FMetaSoundFrontendDocumentBuilder::ConvertFromPreset()
 		SetIsGraphEditable(true);
 #endif // WITH_EDITORONLY_DATA?
 
-		DocumentDelegates->OnDocumentConfigurationChanged.Broadcast(FDocumentConfigChangedArgs { });
+		if (bConfigChanged)
+		{
+			DocumentDelegates->OnDocumentConfigurationChanged.Broadcast(FDocumentConfigChangedArgs{ .Type = EDocumentConfigChangeType::Struct });
+		}
+
 		return true;
 	}
 
@@ -5906,7 +5917,14 @@ void FMetaSoundFrontendDocumentBuilder::SetDocumentConfiguration(TInstancedStruc
 	using namespace Metasound::Frontend;
 
 	GetDocumentChecked().Configuration = MoveTemp(InConfig);
-	DocumentDelegates->OnDocumentConfigurationChanged.Broadcast({ });
+	DocumentDelegates->OnDocumentConfigurationChanged.Broadcast({ EDocumentConfigChangeType::Struct });
+}
+
+void FMetaSoundFrontendDocumentBuilder::SetDocumentConfigurationProperties(TFunctionRef<void(TStructView<FMetaSoundFrontendDocumentConfiguration>)> SetPropertyFunction)
+{
+	using namespace Metasound::Frontend;
+	SetPropertyFunction(GetDocumentChecked().Configuration);
+	DocumentDelegates->OnDocumentConfigurationChanged.Broadcast({ EDocumentConfigChangeType::Property });
 }
 
 #if WITH_EDITORONLY_DATA

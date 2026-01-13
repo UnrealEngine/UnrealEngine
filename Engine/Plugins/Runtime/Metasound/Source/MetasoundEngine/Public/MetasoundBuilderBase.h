@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Containers/Map.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundDynamicOperatorTransactor.h"
@@ -183,7 +184,7 @@ public:
 	// Adds transaction listener which allows objects to respond to when certain graph operations are applied from anywhere (adding or removing nodes, edges, pages, etc.)
 	// Currently there is no guarantee all transactions will be represented until the Controller API is fully deprecated! (ex. if a node or edge is added or removed via a
 	// controller API call, the transaction will be missed). OnBuilderReloaded is however guaranteed to be called on mutable controller creation.
-	UE_API void AddTransactionListener(TSharedRef<Metasound::Frontend::IDocumentBuilderTransactionListener> BuilderListener);
+	UE_API FDelegateHandle AddTransactionListener(TSharedRef<Metasound::Frontend::IDocumentBuilderTransactionListener> BuilderListener);
 
 #if WITH_EDITOR
 	UE_API bool ClearMemberMetadata(const FGuid& InMemberID);
@@ -323,7 +324,11 @@ public:
 	// Returns output's parent node if the input is valid, otherwise returns invalid node handle.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API UPARAM(DisplayName = "Node Class Version") FMetasoundFrontendVersion FindNodeClassVersion(const FMetaSoundNodeHandle& NodeHandle, EMetaSoundBuilderResult& OutResult);
-	
+
+	// Returns copy of the builder's configuration. Returns success if the builder has a configuration set, failed if not.
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
+	UE_API TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> GetConfiguration(EMetaSoundBuilderResult& OutResult) const;
+
 	// Gets names of all graph inputs. 
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API UPARAM(DisplayName = "Graph Inputs") TArray<FName> GetGraphInputNames(EMetaSoundBuilderResult& OutResult) const;
@@ -343,6 +348,10 @@ public:
 	// Returns the MetaSound asset's graph class name (used by the MetaSound Node Class Registry)
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder|Advanced", meta = (DisplayName = "Get MetaSound Class Name"))
 	UE_API UPARAM(DisplayName = "Class Name") FMetasoundFrontendClassName GetRootGraphClassName() const;
+
+	// Returns the interface to the MetaSound the builder is acting on.
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder")
+	UE_API UPARAM(DisplayName = "MetaSound") TScriptInterface<IMetaSoundDocumentInterface> GetMetaSound() const;
 
 	// Returns node input's data if valid (including things like name and datatype).
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
@@ -456,6 +465,26 @@ public:
 	// Sets the author of the MetaSound.
 	UE_API void SetAuthor(const FString& InAuthor);
 #endif // WITH_EDITOR
+
+	// Sets the given builder's configuration and immediately configures the MetaSound.
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder")
+	UE_API void SetConfiguration(TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> Configuration);
+
+	// Passes view of struct along for mutating properties, firing OnDocumentConfigurationChanged on completion and immediately reconfigures the MetaSound.
+	UE_API void SetConfigurationProperties(TFunctionRef<void(TStructView<FMetaSoundFrontendDocumentConfiguration>)> SetPropertiesFunction);
+
+	template <typename TConfig>
+	bool SetConfigurationProperties(TFunctionRef<void(TConfig&)> SetPropertyFunction)
+	{
+		const bool bConfigUpdated = GetBuilder().SetDocumentConfigurationProperties(SetPropertyFunction);
+		if (bConfigUpdated)
+		{
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			GetBuilder().ConfigureDocument(true /* bLogFailure */);
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		}
+		return bConfigUpdated;
+	}
 
 	// Sets the node's input default value (used if no connection to the given node input is present)
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))

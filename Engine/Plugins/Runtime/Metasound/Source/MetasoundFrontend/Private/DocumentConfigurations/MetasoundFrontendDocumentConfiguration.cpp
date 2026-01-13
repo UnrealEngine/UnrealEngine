@@ -20,23 +20,29 @@ bool FMetaSoundFrontendDocumentConfiguration::ConfigureDocument(FMetaSoundFronte
 }
 
 #if WITH_EDITOR
-TArray<const UClass*> FMetaSoundFrontendDocumentConfiguration::GetSupportedAssetActionClasses() const
+Metasound::Frontend::FOnConfigPropertyChangedDelegate& FMetaSoundFrontendDocumentConfiguration::GetPropertyChangedDelegate() const
 {
-	return { };
+	return PropertyChangedDelegate;
 }
 
-TArray<const UClass*> FMetaSoundFrontendDocumentConfiguration::GetSupportedMetaSoundClasses() const
+const FMetaSoundFrontendDocumentConfiguration::FEditorOptions& FMetaSoundFrontendDocumentConfiguration::FEditorOptions::GetDefaultOptions()
 {
-	return { };
+	static const FEditorOptions Default;
+	return Default;
 }
 
-FText FMetaSoundFrontendDocumentConfiguration::GetToolTip() const
+const FMetaSoundFrontendDocumentConfiguration::FEditorOptions& FMetaSoundFrontendDocumentConfiguration::GetEditorOptions() const
 {
-	return { };
+	return FEditorOptions::GetDefaultOptions();
+}
+
+void FMetaSoundFrontendDocumentConfiguration::OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder)
+{
 }
 
 void FMetaSoundFrontendDocumentConfiguration::OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
+	PropertyChangedDelegate.Broadcast(InEvent);
 }
 #endif // WITH_EDITOR
 #undef LOCTEXT_NAMESPACE

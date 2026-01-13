@@ -670,7 +670,35 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	// Sets the entire internal configuration with that provided.
 	UE_API void SetDocumentConfiguration(TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> InConfig);
+
+	// Update the given document configuration inline using the internal struct view passed to a given function.
+	UE_API void SetDocumentConfigurationProperties(TFunctionRef<void(TStructView<FMetaSoundFrontendDocumentConfiguration>)> SetPropertyFunction);
+
+	// If struct type of function coincides with that of the given builder's MetaSound configuration, sets
+	// the given document configuration properties inline using the internal struct view passed to a given
+	// function. Returns true if set function successfully executed, false if not.
+	template <typename TConfig>
+	bool SetDocumentConfigurationProperties(TFunctionRef<void(TConfig&)> SetPropertyFunction)
+	{
+		bool bSucceeded = false;
+
+		const UScriptStruct* ScriptStruct = GetConstDocumentConfiguration().GetScriptStruct();
+		if (ScriptStruct && ScriptStruct->IsChildOf(TConfig::StaticStruct()))
+		{
+			SetDocumentConfigurationProperties([&SetPropertyFunction, &bSucceeded](TStructView<FMetaSoundFrontendDocumentConfiguration> Config)
+			{
+				if (TConfig* ConfigPtr = Config.GetPtr<TConfig>())
+				{
+					SetPropertyFunction(*ConfigPtr);
+					bSucceeded = true;
+				}
+			});
+		}
+
+		return bSucceeded;
+	}
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 #if WITH_EDITORONLY_DATA

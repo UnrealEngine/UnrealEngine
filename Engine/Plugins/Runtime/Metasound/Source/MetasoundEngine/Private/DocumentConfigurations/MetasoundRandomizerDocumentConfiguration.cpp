@@ -279,9 +279,14 @@ bool FMetaSoundRandomizerDocumentConfiguration::ConfigureDocument(FMetaSoundFron
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-TArray<const UClass*> FMetaSoundRandomizerDocumentConfiguration::GetSupportedAssetActionClasses() const
+const FMetaSoundFrontendDocumentConfiguration::FEditorOptions& FMetaSoundRandomizerDocumentConfiguration::GetEditorOptions() const
 {
-	return { USoundWave::StaticClass() };
+	static const FEditorOptions RandomizerOptions
+	{
+		.AssetActionClasses = { USoundWave::StaticClass() },
+		.bConfigurationPropertiesVisible = false
+	};
+	return RandomizerOptions;
 }
 
 void FMetaSoundRandomizerDocumentConfiguration::OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder)
@@ -294,7 +299,22 @@ void FMetaSoundRandomizerDocumentConfiguration::OnAssetInitialized(TArray<UObjec
 
 void FMetaSoundRandomizerDocumentConfiguration::OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
-	ConfigureDocument(OutBuilder, false);
+	if (InEvent.Property && InEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(FMetaSoundRandomizerDocumentConfiguration, Sounds))
+	{
+		RemoveInvalidSounds(OutBuilder, Sounds);
+	}
+
+	Super::OnPropertyChanged(InEvent, OutBuilder);
+}
+
+bool FMetaSoundRandomizerDocumentConfiguration::RemoveInvalidSounds(const FMetaSoundFrontendDocumentBuilder& ParentBuilder, TArray<TObjectPtr<USoundWave>>& OutSounds)
+{
+	const UObject& ThisObject = ParentBuilder.CastDocumentObjectChecked<UObject>();
+	return OutSounds.RemoveAll([&ThisObject](const TObjectPtr<USoundWave>& Wave)
+	{
+		// Cannot reference this builder's object if it inherits from USoundWave (ex. MetaSoundSource) nor non-explicit USoundWave types.
+		return !Wave || Wave == &ThisObject || Wave->GetClass() != USoundWave::StaticClass();
+	}) > 0;
 }
 #endif // WITH_EDITOR
 #undef LOCTEXT_NAMESPACE

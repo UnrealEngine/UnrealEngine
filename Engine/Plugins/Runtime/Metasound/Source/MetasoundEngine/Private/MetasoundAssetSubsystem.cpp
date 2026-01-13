@@ -801,11 +801,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return true;
 		}
 
-		// Presets must have a single asset reference 
-		FMetasoundAssetBase* ReferencedAsset = InAsset.GetReferencedAssets().Last();
-		if (InAsset.GetReferencedAssets().Num() != 1 || !ReferencedAsset)
+		// Presets must have a single asset reference
+		FMetasoundAssetBase* ReferencedAsset = nullptr;
+		if (InAsset.GetReferencedAssets().Num() == 1)
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("'%s' is not a valid MetaSound preset with a single referenced asset. Ending referenced preset iteration."), *InAsset.GetOwningAssetName());
+			ReferencedAsset = InAsset.GetReferencedAssets().Last();
+		}
+
+		if (!ReferencedAsset)
+		{
+			UE_LOG(LogMetaSound, Display, TEXT("MetaSound preset '%s' does not provide valid parent asset. Ending referenced preset iteration."), *InAsset.GetOwningAssetName());
 			return false;
 		}
 
