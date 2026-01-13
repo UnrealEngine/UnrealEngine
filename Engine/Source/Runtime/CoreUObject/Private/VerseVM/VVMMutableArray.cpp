@@ -154,31 +154,36 @@ void VMutableArray::Append(FAllocationContext Context, VArrayBase& Array)
 FOpResult VMutableArray::FreezeImpl(FAllocationContext Context, VTask* Task, FOp* AwaitPC)
 {
 	EArrayType ArrayType = GetArrayType();
-	VArray& FrozenArray = VArray::New(Context, Num(), ArrayType);
+	VArray* FrozenArray = nullptr;
+
 	if (!AwaitPC && ArrayType != EArrayType::VValue)
 	{
+		// For simple arrays holding ints or chars, we can use memcpy to freeze everything at once.
+		FrozenArray = &VArray::New(Context, Num(), ArrayType);
 		if (Num())
 		{
-			FMemory::Memcpy(FrozenArray.GetData(), GetData(), ByteLength());
+			FMemory::Memcpy(FrozenArray->GetData(), GetData(), ByteLength());
 		}
 	}
 	else
 	{
-		for (uint32 I = 0, Last = Num(); I != Last; ++I)
-		{
+		// For arrays of VValues, we need to individually unwrap, freeze and clone each element.
+		FrozenArray = &VArray::New(Context, Num(), [&](uint32 Index) -> VValue {
 			VValue Element = UnwrapTransparentRef(
 				Context,
-				GetValue(I),
+				GetValue(Index),
 				Task,
 				AwaitPC,
-				[&](VValue Element) { SetValue(Context, I, Element); });
+				[&](VValue Element) { SetValue(Context, Index, Element); });
 			FOpResult Result = VValue::Freeze(Context, Element, Task, AwaitPC);
 			V_DIE_UNLESS(Result.IsReturn()); // Values inside a Verse-native array should always be valid.
-			FrozenArray.SetValue(Context, I, Result.Value);
-		}
+			return Result.Value;
+		});
 	}
-	V_RETURN(FrozenArray);
+
+	V_RETURN(*FrozenArray);
 }
+
 } // namespace Verse
 
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)
