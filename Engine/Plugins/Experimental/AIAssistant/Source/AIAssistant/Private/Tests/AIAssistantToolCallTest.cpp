@@ -15,18 +15,25 @@ using namespace UE::AIAssistant;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-#define PRINT_JSONS_TO_LOG 1
+#define DEBUG_PRINT_JSONS_TO_LOG 0
 
-static void MaybePrintJsonToLog(const TCHAR* Name, const TSharedRef<FJsonObject>& JsonObject)
+namespace
 {
-#if PRINT_JSONS_TO_LOG
-	
-	FString JsonString;
-	const TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString);
-	FJsonSerializer::Serialize(JsonObject, JsonWriter);
-	UE_LOG(LogAIAssistant, Warning, TEXT("[%s]\n%s"), Name, *JsonString);
-	
-#endif
+	void PrintJsonToLog(
+		const TCHAR* Name, const TSharedPtr<FJsonObject>& JsonObject)
+	{
+		if (JsonObject)
+		{
+			FString JsonString;
+			const TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString);
+			FJsonSerializer::Serialize(JsonObject, JsonWriter);
+			UE_LOG(LogAIAssistant, Display, TEXT("Json \"%s\" is valid -\n%s"), Name, *JsonString);
+		}
+		else
+		{
+			UE_LOG(LogAIAssistant, Error, TEXT("Json \"%s\" is invalid."), Name);
+		}
+	}
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -69,7 +76,7 @@ bool FAIAssistantToolCallExecuteToolCallFunctionWithRequiredParam::RunTest(
 			!ToolCallResult.HasError()))
 	{
 		UE_LOG(LogAIAssistant, Error, TEXT("Tool call error - %s"), 
-			*ToolCallResult.GetError().ToString());
+			*ToolCallResult.GetError());
 		return false;
 	}
 	if (!TestTrue("Execute tool call result has value.", 
@@ -86,8 +93,10 @@ bool FAIAssistantToolCallExecuteToolCallFunctionWithRequiredParam::RunTest(
 		return false;
 	}
 
-	MaybePrintJsonToLog(TEXT("ToolCallWithRequiredParamReturnedJsonObject"), 
+#if DEBUG_PRINT_JSONS_TO_LOG
+	PrintJsonToLog(TEXT("ToolCallWithRequiredParamReturnedJsonObject"), 
 		JsonObject.ToSharedRef());
+#endif
 	
 	if (!TestTrue("Return object is not empty (has values.)", 
 			JsonObject->Values.Num() > 0))
@@ -156,7 +165,7 @@ bool FAIAssistantToolCallExecuteToolCallFunctionWithOptionalParam::RunTest(
 			!ToolCallResult.HasError()))
 	{
 		UE_LOG(LogAIAssistant, Error, TEXT("Tool call error - %s"), 
-			*ToolCallResult.GetError().ToString());
+			*ToolCallResult.GetError());
 		return false;
 	}
 	if (!TestTrue("Execute tool call result has value.", 
@@ -173,8 +182,10 @@ bool FAIAssistantToolCallExecuteToolCallFunctionWithOptionalParam::RunTest(
 		return false;
 	}
 
-	MaybePrintJsonToLog(TEXT("ToolCallWithOptionalParamReturnedJsonObject"), 
+#if DEBUG_PRINT_JSONS_TO_LOG
+	PrintJsonToLog(TEXT("ToolCallWithOptionalParamReturnedJsonObject"), 
 		JsonObject.ToSharedRef());
+#endif
 	
 	if (!TestTrue("Return object is not empty (has values.)", 
 			JsonObject->Values.Num() > 0))

@@ -258,7 +258,7 @@ void UAIAssistantToolset::InvokeTool(
 
 	if (ToolCallResult.HasError())
 	{
-		FString Error = ToolCallResult.StealError().ToString();
+		FString Error = ToolCallResult.StealError();
 		OutError = FString::Printf(TEXT("Error executing tool %s: %s"), *ToolName, *Error);
 		return;
 	}

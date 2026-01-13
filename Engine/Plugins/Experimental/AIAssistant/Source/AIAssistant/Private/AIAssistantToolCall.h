@@ -27,9 +27,9 @@ namespace UE::AIAssistant
 
 		/**
 		 * Tool call output result.
-		 * Either JSON object or text describing an error.
+		 * Either a JSON object or a string describing an error.
 		 */
-		using FToolCallResult = TValueOrError<const TSharedPtr<FJsonObject>, const FText>;
+		using FToolCallResult = TValueOrError<const TSharedPtr<FJsonObject>, const FString>;
 		
 		/**
 		 * Initializes use of this class.
@@ -39,8 +39,8 @@ namespace UE::AIAssistant
 		
 		/**
 		 * Constructs with a UFunction on a UObject instance. 
-		 * @param InInstanceObject UObject to call the function on.
-		 * @param InFunction UFunction to call on the UObject.
+		* @param InInstanceObject UObject containing the function.
+		 * @param InFunction UFunction contained in the UObject.
 		 */
 		FObjectFunctionToolCall(
 			TNotNull<UObject*> InInstanceObject, TNotNull<UFunction*> InFunction);
@@ -48,8 +48,8 @@ namespace UE::AIAssistant
 		/**
 		 * Constructs with a UFunction on a UObject instance, but using the UObject's UClass 
 		 * where the function can be found by name.
-		 * @param InInstanceObject UObject to call the function on.
-		 * @param InFunctionName UFunction name to find and call on the UObject.
+		 * @param InInstanceObject UObject containing the function.
+		 * @param InFunctionName UFunction name contained in the UObject.
 		 * @return A function call object.
 		 */
 		static FObjectFunctionToolCall ConstructWithNamedClassFunction(
@@ -74,7 +74,7 @@ namespace UE::AIAssistant
 		
 	private:
 
-		TValueOrError<const TSharedRef<FJsonObject>, const FText> 
+		TValueOrError<const TSharedRef<FJsonObject>, const FString> 
 		BuildValidFunctionInputParamsJsonObject(
 			const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson) const;
 		
