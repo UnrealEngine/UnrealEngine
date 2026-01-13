@@ -480,13 +480,30 @@ FVector FMinimalViewInfo::TransformWorldToFirstPerson(const FVector& WorldPositi
 		const FVector CameraRelativePosition = WorldPosition - Location;
 		const FVector ProjectedPosition = FVector::DotProduct(Forward, CameraRelativePosition) * Forward;
 		const FVector Rejection = CameraRelativePosition - ProjectedPosition;
-		const float FOVCorrectionFactor = CalculateFirstPersonFOVCorrectionFactor() - 1.0f;
-		const FVector FOVCorrectedPosition = CameraRelativePosition + Rejection * FOVCorrectionFactor;
+		const float FOVCorrectionFactor = CalculateFirstPersonFOVCorrectionFactor();
+		const FVector FOVCorrectedPosition = ProjectedPosition + Rejection * FOVCorrectionFactor;
 		const FVector ScaledPosition = FOVCorrectedPosition * FirstPersonScale;
 		const FVector Result = (bIgnoreFirstPersonScale ? FOVCorrectedPosition : ScaledPosition) + Location;
 		return Result;
 	}
 	return WorldPosition;
+}
+
+FVector FMinimalViewInfo::TransformFirstPersonToWorld(const FVector& FirstPersonPosition, bool bScaleWasIgnoredOnInput) const
+{
+	if (ProjectionMode == ECameraProjectionMode::Perspective)
+	{
+		const FVector Forward = Rotation.Vector();
+		const FVector CameraRelativePosition = FirstPersonPosition - Location;
+		const FVector UnscaledPosition = bScaleWasIgnoredOnInput || FMath::Abs(FirstPersonScale) < UE_SMALL_NUMBER ? CameraRelativePosition : CameraRelativePosition / FirstPersonScale;
+		const FVector ProjectedPosition = FVector::DotProduct(Forward, UnscaledPosition) * Forward;
+		const FVector Rejection = UnscaledPosition - ProjectedPosition;
+		const float FOVCorrectionFactor = CalculateFirstPersonFOVCorrectionFactor();
+		const FVector FOVUncorrectedPosition = FMath::Abs(FOVCorrectionFactor) > UE_SMALL_NUMBER ? (ProjectedPosition + (Rejection / FOVCorrectionFactor)) : UnscaledPosition;
+		const FVector Result = FOVUncorrectedPosition + Location;
+		return Result;
+	}
+	return FirstPersonPosition;
 }
 
 float FMinimalViewInfo::CalculateFirstPersonFOVCorrectionFactor() const

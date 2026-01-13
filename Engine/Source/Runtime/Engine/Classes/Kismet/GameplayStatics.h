@@ -1473,6 +1473,15 @@ public:
 	static ENGINE_API FVector TransformWorldToFirstPerson(const FMinimalViewInfo& ViewInfo, const FVector& WorldPosition, bool bIgnoreFirstPersonScale);
 
 	/**
+	 * Transforms a first person space location back into world space. This function is the inverse of TransformWorldToFirstPerson.
+	 * @param ViewInfo					FMinimalViewInfo struct holding the first person camera parameters.
+	 * @param FirstPersonPosition		First person space position to transform.
+	 * @param bScaleWasIgnoredOnInput	Should be set to true if FirstPersonPosition was computed with TransformWorldToFirstPerson and the bIgnoreFirstPersonScale parameter set to true.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Camera")
+	static ENGINE_API FVector TransformFirstPersonToWorld(const FMinimalViewInfo& ViewInfo, const FVector& FirstPersonPosition, bool bScaleWasIgnoredOnInput);
+
+	/**
 	 * Returns the View Matrix, Projection Matrix and the View x Projection Matrix for a given view
 	 * @param DesiredView			FMinimalViewInfo struct for a camera.
 	 * @param ViewMatrix			(out) Corresponding View Matrix

@@ -3347,6 +3347,11 @@ FVector UGameplayStatics::TransformWorldToFirstPerson(const FMinimalViewInfo& Vi
 	return ViewInfo.TransformWorldToFirstPerson(WorldPosition, bIgnoreFirstPersonScale);
 }
 
+FVector UGameplayStatics::TransformFirstPersonToWorld(const FMinimalViewInfo& ViewInfo, const FVector& FirstPersonPosition, bool bScaleWasIgnoredOnInput)
+{
+	return ViewInfo.TransformFirstPersonToWorld(FirstPersonPosition, bScaleWasIgnoredOnInput);
+}
+
 void UGameplayStatics::CalculateViewProjectionMatricesFromViewTarget(AActor* InViewTarget, FMatrix& OutViewMatrix, FMatrix& OutProjectionMatrix, FMatrix& OutViewProjectionMatrix)
 {
 	if (InViewTarget)
