@@ -98,6 +98,12 @@ int32 ULearningAgentsManager::AddAgent(UObject* Agent)
 		return INDEX_NONE;
 	}
 
+	if (Agents.Contains(Agent))
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: Agent %s already added to this manager."), *GetName(), *Agent->GetName());
+		return INDEX_NONE;
+	}
+
 	// Add Agent
 
 	const int32 AgentId = VacantAgentIds.Pop();
@@ -140,6 +146,12 @@ void ULearningAgentsManager::AddAgents(TArray<int32>& OutAgentIds, const TArray<
 		{
 			UE_LOG(LogLearning, Error, TEXT("%s: Attempting to add an agent but we have no more vacant ids. Increase MaxAgentNum (%d) or remove unused agents."), *GetName(), MaxAgentNum);
 			OutAgentIds[AgentIdx] = INDEX_NONE;
+			continue;
+		}
+
+		if (Agents.Contains(InAgents[AgentIdx]))
+		{
+			UE_LOG(LogLearning, Error, TEXT("%s: Agent %s already added to this manager."), *GetName(), *InAgents[AgentIdx]->GetName());
 			continue;
 		}
 
