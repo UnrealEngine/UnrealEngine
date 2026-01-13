@@ -16,16 +16,6 @@
 #include "UObject/NameTypes.h"
 #include <type_traits>
 
-/* Specifies whether or not dynamic delegates can have payloads. */
-#ifndef UE_USE_DYNAMIC_DELEGATE_PAYLOADS
-	#define UE_USE_DYNAMIC_DELEGATE_PAYLOADS 0
-
-	/* Dynamic delegates with payloads and return values need special handling. */
-	#ifndef UE_USE_DYNAMIC_DELEGATE_PAYLOADS_RETVAL
-		#define UE_USE_DYNAMIC_DELEGATE_PAYLOADS_RETVAL 0
-	#endif
-#endif
-
 namespace UE::Core::Private
 {
 	template <typename InThreadSafetyMode>
