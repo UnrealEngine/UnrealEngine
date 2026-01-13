@@ -23024,7 +23024,7 @@ void URigVMController::ProcessDetachedLinks(const FRestoreLinkedPathSettings& In
 	Swap(GetGraph()->DetachedLinks, DetachedLinks);
 
 	// destroy the links finally
-	for(URigVMLink* DetachedLink : DetachedLinks) //-V1078 7.39 Swap Bug
+	for(URigVMLink* DetachedLink : DetachedLinks)
 	{
 		ReportRemovedLink(DetachedLink->GetSourcePinPath(), DetachedLink->GetTargetPinPath());
 		Notify(ERigVMGraphNotifType::LinkRemoved, DetachedLink);

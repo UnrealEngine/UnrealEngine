@@ -947,7 +947,7 @@ private:
 				Swap(LocalRequestsToCancel, RequestsToCancel);
 				Swap(LocalRequestsToReprioritize, RequestsToReprioritize);
 			}
-			for (FIoRequestImpl* RequestToCancel : LocalRequestsToCancel) //-V1078 7.39 Swap Bug
+			for (FIoRequestImpl* RequestToCancel : LocalRequestsToCancel)
 			{
 				if (!RequestToCancel->IsCancelled())
 				{
@@ -959,7 +959,7 @@ private:
 				}
 				RequestToCancel->ReleaseRef();
 			}
-			for (FIoRequestImpl* RequestToRePrioritize : LocalRequestsToReprioritize) //-V1078 7.39 Swap Bug
+			for (FIoRequestImpl* RequestToRePrioritize : LocalRequestsToReprioritize)
 			{
 				if (RequestToRePrioritize->Backend)
 				{

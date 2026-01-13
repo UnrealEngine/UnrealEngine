@@ -4096,16 +4096,6 @@ bool ExtractFilesFromPak(const TCHAR* InPakFilename, TMap<FString, FFileInfo>& I
 		FPakFile& PakFile = *PakFilePtr;
 		if (PakFile.IsValid())
 		{
-			FString DestPath(InDestPath);
-			FSharedPakReader PakReader = PakFile.GetSharedReader(NULL);
-			const int64 BufferSize = 8 * 1024 * 1024; // 8MB buffer for extracting
-			void* Buffer = FMemory::Malloc(BufferSize);
-			int64 CompressionBufferSize = 0;
-			uint8* PersistentCompressionBuffer = NULL;
-			int32 ErrorCount = 0;
-			int32 FileCount = 0;
-			int32 ExtractedCount = 0;
-
 			if (OutUsedEncryptionKeys)
 			{
 				OutUsedEncryptionKeys->Add(PakFile.GetInfo().EncryptionKeyGuid);
@@ -4126,6 +4116,16 @@ bool ExtractFilesFromPak(const TCHAR* InPakFilename, TMap<FString, FFileInfo>& I
 				UE_LOG(LogPakFile, Error, TEXT("PakFiles were loaded without filenames, cannot extract."));
 				return false;
 			}
+
+			FString DestPath(InDestPath);
+			FSharedPakReader PakReader = PakFile.GetSharedReader(NULL);
+			const int64 BufferSize = 8 * 1024 * 1024; // 8MB buffer for extracting
+			void* Buffer = FMemory::Malloc(BufferSize);
+			int64 CompressionBufferSize = 0;
+			uint8* PersistentCompressionBuffer = NULL;
+			int32 ErrorCount = 0;
+			int32 FileCount = 0;
+			int32 ExtractedCount = 0;
 
 			for (FPakFile::FPakEntryIterator It(PakFile,bIncludeDeleted); It; ++It, ++FileCount)
 			{
@@ -4321,6 +4321,12 @@ bool DiffFilesInPaks(const FString& InPakFilename1, const FString& InPakFilename
 	{		
 		UE_LOG(LogPakFile, Log, TEXT("FileEventType, FileName, Size1, Size2"));
 
+		if (!PakFile1.HasFilenames() || !PakFile2.HasFilenames())
+		{
+			UE_LOG(LogPakFile, Error, TEXT("Pakfiles were loaded without Filenames, cannot diff."));
+			return false;
+		}
+
 		FSharedPakReader PakReader1 = PakFile1.GetSharedReader(NULL);
 		FSharedPakReader PakReader2 = PakFile2.GetSharedReader(NULL);
 
@@ -4331,11 +4337,6 @@ bool DiffFilesInPaks(const FString& InPakFilename1, const FString& InPakFilename
 		int32 ErrorCount = 0;
 		int32 FileCount = 0;
 
-		if (!PakFile1.HasFilenames() || !PakFile2.HasFilenames())
-		{
-			UE_LOG(LogPakFile, Error, TEXT("Pakfiles were loaded without Filenames, cannot diff."));
-			return false;
-		}
 		//loop over pak1 entries.  compare against entry in pak2.
 		for (FPakFile::FPakEntryIterator It(PakFile1); It; ++It, ++FileCount)
 		{
@@ -4518,6 +4519,14 @@ bool GenerateHashesFromPak(const TCHAR* InPakFilename, const TCHAR* InDestPakFil
 			{
 				OutUsedEncryptionKeys->Add( PakFile.GetInfo().EncryptionKeyGuid);
 			}
+
+			FString PakMountPoint = bUseMountPoint ? PakFile.GetMountPoint().Replace(TEXT("../../../"), TEXT("")) : TEXT("");
+			if (!PakFile.HasFilenames())
+			{
+				UE_LOG(LogPakFile, Error, TEXT("Pakfiles were loaded without Filenames, cannot GenerateHashesFromPak."));
+				return false;
+			}
+
 			FSharedPakReader PakReader = PakFile.GetSharedReader(NULL);
 			const int64 BufferSize = 8 * 1024 * 1024; // 8MB buffer for extracting
 			void* Buffer = FMemory::Malloc(BufferSize);
@@ -4530,13 +4539,6 @@ bool GenerateHashesFromPak(const TCHAR* InPakFilename, const TCHAR* InDestPakFil
 			if( PakPriority != -1 )
 			{
 				OutLowestSourcePakVersion = FMath::Min( OutLowestSourcePakVersion, PakFile.GetInfo().Version );
-			}
-
-			FString PakMountPoint = bUseMountPoint ? PakFile.GetMountPoint().Replace(TEXT("../../../"), TEXT("")) : TEXT("");
-			if (!PakFile.HasFilenames())
-			{
-				UE_LOG(LogPakFile, Error, TEXT("Pakfiles were loaded without Filenames, cannot GenerateHashesFromPak."));
-				return false;
 			}
 
 			const bool bIncludeDeleted = true;

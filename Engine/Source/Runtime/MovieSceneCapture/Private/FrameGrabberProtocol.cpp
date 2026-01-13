@@ -37,7 +37,7 @@ void UFrameGrabberProtocol::TickImpl()
 	{
 		TArray<FCapturedFrameData> CapturedFrames = FrameGrabber->GetCapturedFrames();
 
-		for (FCapturedFrameData& Frame : CapturedFrames) //-V1078 7.39 Swap Bug
+		for (FCapturedFrameData& Frame : CapturedFrames)
 		{
 			ProcessFrame(MoveTemp(Frame));
 		}

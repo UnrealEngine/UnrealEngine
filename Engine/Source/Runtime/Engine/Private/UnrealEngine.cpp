@@ -11552,7 +11552,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 			{
 				void* Eat = FMemory::Malloc(AllocSizeBytes);
 				FMemory::Memset(Eat, 0, AllocSizeBytes);
-			}
+			} //-V773
 
 			return true;
 		}));
@@ -11581,7 +11581,7 @@ bool UEngine::PerformError(const TCHAR* Cmd, FOutputDevice& Ar)
 			// newly allocated memory must be touched
 			FMemory::Memset(Eat, 0, BytesPerMegabyte);
 			MBToAllocate--;
-		}
+		} //-V773
 
 		return true;
 	}

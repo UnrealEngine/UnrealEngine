@@ -1356,7 +1356,7 @@ void FLiveCodingModule::UpdateModules(bool bAllowStarting)
 
 		TArray<FString> EnableModules;
 		TArray<FString> LazyLoadModules;
-		for (const ModuleChange& Change : Changes) //-V1078 7.39 Swap Bug
+		for (const ModuleChange& Change : Changes)
 		{
 			if (Change.bLoaded)
 			{
