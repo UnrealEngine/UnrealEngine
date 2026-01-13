@@ -2348,13 +2348,23 @@ namespace UE::AvaMedia::Rundown::Private
 		for (const TObjectPtr<UAvaRundownPagePlayer>& PagePlayer : InRundown->GetPagePlayers())
 		{
 			// Early filter on preview/channel.
-			if (!PagePlayer
-				|| PagePlayer->bIsPreview != bInIsPreview
-				|| (bInIsPreview && PagePlayer->ChannelName != InPreviewChannelName) )
+			if (!PagePlayer || PagePlayer->bIsPreview != bInIsPreview)
 			{
 				continue;
 			}
-			
+
+			// Preview: Skip if player channel name mismatches the passed in preview channel
+			if (bInIsPreview && PagePlayer->ChannelName != InPreviewChannelName)
+			{
+				continue;
+			}
+
+			// Non-Preview: Skip if player channel mismatch the page's channel name
+			if (!bInIsPreview && PagePlayer->ChannelFName != InPageToPlay.GetChannelName())
+			{
+				continue;
+			}
+
 			const FAvaRundownPage& PlayingPage = InRundown->GetPage(PagePlayer->PageId);
 
 			if (!PlayingPage.IsValidPage())
