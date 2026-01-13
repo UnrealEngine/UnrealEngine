@@ -67,8 +67,9 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> FCustomizableObj
 
 	// In the editor the src data can be directly accessed
 	Image = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>();
-	int32 MipmapsToSkip = 0;
-	EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.Get(), TextureData, MipmapsToSkip);
+	constexpr int32 MipmapsToSkip = 0;
+	constexpr bool bLoadMipTail = false;
+	EUnrealToMutableConversionError Error = ConvertTextureUnrealSourceToMutable(Image.Get(), TextureData, MipmapsToSkip, bLoadMipTail);
 
 	if (Error != EUnrealToMutableConversionError::Success)
 	{

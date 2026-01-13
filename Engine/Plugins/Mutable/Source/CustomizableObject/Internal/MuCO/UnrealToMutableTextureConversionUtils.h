@@ -151,7 +151,7 @@ enum class EUnrealToMutableConversionError
     Unknown
 };
 
-UE_API EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(UE::Mutable::Private::FImage* OutResult, FMutableSourceTextureData&, uint8 MipmapsToSkip);
+UE_API EUnrealToMutableConversionError ConvertTextureUnrealSourceToMutable(UE::Mutable::Private::FImage* OutResult, FMutableSourceTextureData&, uint8 MipmapsToSkip, bool bLoadMipTail);
 
 /** Mesh conversion context. */
 class FMeshConversionContext

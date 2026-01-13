@@ -230,7 +230,8 @@ namespace UE::Mutable::Private
 			if (Id.ReferenceResourceId == PASSTHROUGH_ID_INVALID)
 			{
 				// It's a parameter image
-				return ExternalResourceProvider->GetImageAsync(Id.ImageParameter, MipmapsToSkip, ResultCallback);
+				constexpr bool bLoadMipTail = true;
+				return ExternalResourceProvider->GetImageAsync(Id.ImageParameter, MipmapsToSkip, bLoadMipTail, ResultCallback);
 			}
 			else
 			{
