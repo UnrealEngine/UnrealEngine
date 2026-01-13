@@ -85,12 +85,25 @@ using FOnRefSkeletonTreeAcceptDrop = STableRow<TSharedPtr<FBoneElement>>::FOnAcc
 using FOnBoneRenamed = FBoneElement::FOnRenamed;
 
 struct FRefSkeletonTreeDelegates
-{
+{	
+	// Avoid deprecation warnings when the struct is constructed or copied with default methods
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FRefSkeletonTreeDelegates() = default;
+	FRefSkeletonTreeDelegates(const FRefSkeletonTreeDelegates&) = default;
+	FRefSkeletonTreeDelegates(FRefSkeletonTreeDelegates&&) = default;
+	FRefSkeletonTreeDelegates& operator=(const FRefSkeletonTreeDelegates&) = default;
+	FRefSkeletonTreeDelegates& operator=(FRefSkeletonTreeDelegates&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	FOnDragDetected					OnDragDetected;
 	FOnRefSkeletonTreeCanAcceptDrop	OnCanAcceptDrop;
 	FOnRefSkeletonTreeAcceptDrop	OnAcceptDrop;
-	FOnBoneRenamed					OnBoneRenamed;
+	FOnBoneRenamed					OnBoneRenamed;	
+	UE_DEPRECATED(5.8, TEXT("Instead use OnBoneElementNameCommitted which is explicit about the renamed element"))
 	FOnTextCommitted				OnBoneNameCommitted;
+
+	DECLARE_DELEGATE_ThreeParams(FOnBoneElementNameCommitted, const FText& /** ElementName */, ETextCommit::Type /** TextCommitType */, TSharedRef<FBoneElement> /** BoneElement */)
+	FOnBoneElementNameCommitted	OnBoneElementNameCommitted;
 
 	// Tools can use these to extend the skeleton tree with extra commands or widgets
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGetRowWidget, FName)
@@ -123,6 +136,7 @@ class SBoneItem : public SCompoundWidget
 private:
 
 	bool OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage) const;
+	void OnTextCommitted(const FText& Text, ETextCommit::Type TextCommitType);
 
 	void OnEnterEditingMode();
 	void OnExitEditingMode();
@@ -137,6 +151,9 @@ private:
 	
 	bool bEditing = false;
 	TOptional<ReferenceSkeletonTreeLocals::EBoneRenameType> OptRenameType;
+
+	/** Delegate executed when the bone name was committed */
+	FRefSkeletonTreeDelegates::FOnBoneElementNameCommitted OnBoneElementNameCommitted;
 };
 
 class FBoneItemDragDropOp : public FDecoratedDragDropOp
@@ -270,7 +287,7 @@ private:
 	FReply OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FBoneElement> TargetItem);
 	void OnBoneRenamed(const FName InOldName, const FName InNewName) const;
 	
-	void OnNewBoneNameCommitted(const FText& InText, ETextCommit::Type InCommitType);
+	void OnBoneElementNameCommitted(const FText& InText, ETextCommit::Type InCommitType, TSharedRef<FBoneElement> BoneElement);
 
 	// The modifier that actually does modifications on the reference skeleton
 	TWeakObjectPtr<USkeletonModifier> Modifier;

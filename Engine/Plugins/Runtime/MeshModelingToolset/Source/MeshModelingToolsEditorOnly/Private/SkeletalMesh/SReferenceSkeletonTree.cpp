@@ -74,6 +74,7 @@ void SBoneItem::Construct(const FArguments& InArgs)
 	
 	WeakTreeElement = InArgs._TreeElement;
 	WeakModifier = InArgs._WeakModifier;
+	OnBoneElementNameCommitted = InArgs._Delegates.OnBoneElementNameCommitted;
 
 	const TSharedPtr<FBoneElement> TreeElement = WeakTreeElement.Pin();
 
@@ -108,7 +109,7 @@ void SBoneItem::Construct(const FArguments& InArgs)
 		.ColorAndOpacity_Static(&SBoneItem::GetTextColor, InArgs._IsSelected)
 		.MaximumLength(NAME_SIZE-1)
 		.OnVerifyTextChanged(this, &SBoneItem::OnVerifyNameChanged)
-		.OnTextCommitted(InArgs._Delegates.OnBoneNameCommitted)
+		.OnTextCommitted(this, &SBoneItem::OnTextCommitted)
 		.MultiLine(false)
     	.OnEnterEditingMode(this, &SBoneItem::OnEnterEditingMode)
 		.OnExitEditingMode(this, &SBoneItem::OnExitEditingMode)
@@ -174,6 +175,14 @@ bool SBoneItem::OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage)
 	}
 	
 	return BoneIndex == INDEX_NONE;
+}
+
+void SBoneItem::OnTextCommitted(const FText& Text, ETextCommit::Type TextCommitType)
+{
+	if (WeakTreeElement.IsValid())
+	{
+		OnBoneElementNameCommitted.ExecuteIfBound(Text, TextCommitType, WeakTreeElement.Pin().ToSharedRef());
+	}
 }
 
 void SBoneItem::OnEnterEditingMode()
@@ -313,9 +322,12 @@ void SReferenceSkeletonTree::Construct(const FArguments& InArgs)
 	Delegates.OnCanAcceptDrop = !Delegates.OnCanAcceptDrop.IsBound() ? FOnRefSkeletonTreeCanAcceptDrop::CreateSP(this, &SReferenceSkeletonTree::OnCanAcceptDrop) : Delegates.OnCanAcceptDrop;
 	Delegates.OnAcceptDrop = !Delegates.OnAcceptDrop.IsBound() ? FOnRefSkeletonTreeAcceptDrop::CreateSP(this, &SReferenceSkeletonTree::OnAcceptDrop) : Delegates.OnAcceptDrop;
 	Delegates.OnDragDetected = !Delegates.OnDragDetected.IsBound() ? FOnDragDetected::CreateSP(this, &SReferenceSkeletonTree::OnDragDetected) : Delegates.OnDragDetected;
-	Delegates.OnBoneRenamed = !Delegates.OnBoneRenamed.IsBound() ? FOnBoneRenamed::CreateSP(this, &SReferenceSkeletonTree::OnBoneRenamed) : Delegates.OnBoneRenamed;
-	Delegates.OnBoneNameCommitted =!Delegates.OnBoneNameCommitted.IsBound() ? FOnTextCommitted::CreateSP(this, &SReferenceSkeletonTree::OnNewBoneNameCommitted) : Delegates.OnBoneNameCommitted;
-	
+	Delegates.OnBoneRenamed = !Delegates.OnBoneRenamed.IsBound() ? FOnBoneRenamed::CreateSP(this, &SReferenceSkeletonTree::OnBoneRenamed) : Delegates.OnBoneRenamed;	
+	if (!Delegates.OnBoneElementNameCommitted.IsBound())
+	{
+		Delegates.OnBoneElementNameCommitted = FRefSkeletonTreeDelegates::FOnBoneElementNameCommitted::CreateSP(this, &SReferenceSkeletonTree::OnBoneElementNameCommitted);
+	}
+
 	CommandList = MakeShared<FUICommandList>();
 	BindCommands();
 
@@ -800,7 +812,7 @@ void SReferenceSkeletonTree::OnBoneRenamed(const FName InOldName, const FName In
 	}
 }
 
-void SReferenceSkeletonTree::OnNewBoneNameCommitted(const FText& InText, ETextCommit::Type InCommitType)
+void SReferenceSkeletonTree::OnBoneElementNameCommitted(const FText& InText, ETextCommit::Type InCommitType, TSharedRef<FBoneElement> BoneElement)
 {
 	if (InCommitType == ETextCommit::OnCleared)
 	{
@@ -809,6 +821,13 @@ void SReferenceSkeletonTree::OnNewBoneNameCommitted(const FText& InText, ETextCo
 	
 	TArray<FName> BoneNames;
 	GetSelectedBoneNames(BoneNames);
+
+	// If the selection does not contain the bone name, the user committed by changing the selection.
+	// Handle the case by reanming the element which invoked this commit and not the selection.
+	if (!BoneNames.Contains(BoneElement->BoneName))
+	{
+		BoneNames = { BoneElement->BoneName };
+	}
 
 	static const FString NamePattern(TEXT("$name"));
 	static constexpr TCHAR Slash(TEXT('/'));
