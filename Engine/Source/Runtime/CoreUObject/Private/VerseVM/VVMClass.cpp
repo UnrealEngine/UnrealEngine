@@ -1183,10 +1183,10 @@ FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRe
 	{
 		V_REQUIRE_CONCRETE(Context.NativeFrame()->EffectToken.Follow());
 		V_DIE_UNLESS(Context.NativeFrame()->IsCurrent(Context));
-		AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { CDO = VerseClass->GetDefaultObject(); });
-		if (Status != AutoRTFM::EContextStatus::OnTrack)
+		FOpResult Result = Context.Close([&] { CDO = VerseClass->GetDefaultObject(); });
+		if (!Result.IsReturn())
 		{
-			return {Context.HandleAutoRTFMFailure(Status)};
+			return Result;
 		}
 	}
 	V_DIE_UNLESS(CDO);
