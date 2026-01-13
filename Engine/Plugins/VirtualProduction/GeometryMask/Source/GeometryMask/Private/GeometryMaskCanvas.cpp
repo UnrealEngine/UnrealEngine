@@ -1,12 +1,12 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GeometryMaskCanvas.h"
-
 #include "Algo/RemoveIf.h"
 #include "Engine/CanvasRenderTarget2D.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GeometryMaskCanvasResource.h"
+#include "GeometryMaskCanvasSharedData.h"
 #include "GeometryMaskModule.h"
 #include "IGeometryMaskWriteInterface.h"
 
@@ -265,7 +265,7 @@ void UGeometryMaskCanvas::UpdateRenderParameters()
 {
 	if (CanvasResource)
 	{
-		CanvasResource->UpdateRenderParameters(EGeometryMaskColorChannel::Red, bApplyBlur, BlurStrength, bApplyFeather, OuterFeatherRadius, InnerFeatherRadius);
+		CanvasResource->UpdateRenderParameters(bApplyBlur, BlurStrength, bApplyFeather, OuterFeatherRadius, InnerFeatherRadius);
 	}
 }
 
@@ -280,13 +280,22 @@ void UGeometryMaskCanvas::Initialize(const FInitParams& InInitParams)
 
 	CanvasResource = NewObject<UGeometryMaskCanvasResource>(this);
 	CanvasResource->OnDrawToCanvas().AddUObject(this, &UGeometryMaskCanvas::OnDrawToCanvas);
-	CanvasResource->Initialize(InInitParams.RenderTarget, InInitParams.SliceIndex);
+	CanvasResource->Initialize(InInitParams.RenderTarget, InInitParams.SliceIndex, InInitParams.SharedData);
 	UpdateRenderParameters();
 }
 
 void UGeometryMaskCanvas::Update(const ULevel* InLevel,FSceneView& InView)
 {
 	RemoveInvalidWriters();
+}
+
+TSharedPtr<FGeometryMaskCanvasSharedData> UGeometryMaskCanvas::GetSharedData() const
+{
+	if (CanvasResource)
+	{
+		return CanvasResource->GetSharedData();
+	}
+	return nullptr;
 }
 
 void UGeometryMaskCanvas::AssignResource(UGeometryMaskCanvasResource* InResource, const EGeometryMaskColorChannel InColorChannel)

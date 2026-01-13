@@ -52,12 +52,6 @@ public:
 #endif
 	//~ End UObject
 
-	bool IsNestedMaskingEnabled() const
-	{
-		return bNestedMaskingEnabled;
-	}
-	UE_API void SetNestedMaskingEnabled(const bool bInNestedMaskingEnabled);
-
 	float GetBaseOpacity() const
 	{
 		return BaseOpacity;
@@ -83,7 +77,7 @@ protected:
 	UE_API EBlendMode GetBlendMode() const;
 
 	UE_API void OnBaseOpacityChanged();
-	UE_API void OnNestedMaskingEnabledChanged();
+	UE_API void OnAdditionalChannelsChanged();
 
 	UE_DEPRECATED(5.8, "SetupMaskReadComponent is deprecated. Mask Read Modifier no longer allocates a component")
 	UE_API virtual void SetupMaskComponent(UActorComponent* InComponent) override;
@@ -104,9 +98,9 @@ protected:
 	/** Stores the container and material states for a given actor */
 	void StoreActorState(AActor* InActor);
 
-	/** Whether this modifier should also take into account parent masks */
-	UPROPERTY(EditInstanceOnly, Getter = "IsNestedMaskingEnabled", Setter = "SetNestedMaskingEnabled", Category = "Mask2D", meta = (AllowPrivateAccess = "true"))
-	bool bNestedMaskingEnabled = false;
+	/** Additional channels to read from */
+	UPROPERTY(EditInstanceOnly, Category = "Mask2D", meta = (EditCondition = "!bUseParentChannel", EditConditionHides, AllowPrivateAccess = "true", DisplayAfter="Channel"))
+	TArray<FName> AdditionalChannels;
 
 	/** Base opacity/alpha to use in Read mode */
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Getter, Setter, Category = "Mask2D", meta = (ClampMin = 0.0, ClampMax = 1.0, AllowPrivateAccess = "true"))

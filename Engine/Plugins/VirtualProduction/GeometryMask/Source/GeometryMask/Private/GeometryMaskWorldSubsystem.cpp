@@ -6,6 +6,7 @@
 #include "Engine/Level.h"
 #include "Engine/TextureRenderTarget2DArray.h"
 #include "Engine/World.h"
+#include "GeometryMaskCanvasSharedData.h"
 #include "GeometryMaskCanvasUtils.h"
 #include "GeometryMaskSVE.h"
 #include "SceneViewExtension.h"
@@ -57,14 +58,20 @@ FGeometryMaskLevelState& UGeometryMaskWorldSubsystem::FindOrAddLevelState(const 
 
 		LevelState->RenderTarget->ClearColor = FLinearColor::Black;
 		LevelState->RenderTarget->bForceLinearGamma = false;
+		LevelState->RenderTarget->bCanCreateUAV = true;
 		LevelState->RenderTarget->bTargetArraySlicesIndependently = true;
 
 		constexpr int32 Width = 1920;
 		constexpr int32 Height = 1080;
-		constexpr int32 Slices = 3;
+		constexpr int32 Slices = 1;
 		LevelState->RenderTarget->Init(Width, Height, Slices, PF_R16F);
 	}
 	return *LevelState;
+}
+
+FGeometryMaskLevelState::FGeometryMaskLevelState()
+	: SharedData(MakeShared<FGeometryMaskCanvasSharedData>())
+{
 }
 
 int32 FGeometryMaskLevelState::AcquireNextSliceIndex()
@@ -108,6 +115,7 @@ UGeometryMaskCanvas* UGeometryMaskWorldSubsystem::GetNamedCanvas(const ULevel* I
 	InitParams.CanvasName = InName;
 	InitParams.RenderTarget = LevelState.RenderTarget;
 	InitParams.SliceIndex = LevelState.AcquireNextSliceIndex();
+	InitParams.SharedData = LevelState.GetSharedData();
 
 	NewCanvas->Initialize(InitParams);
 	OnGeometryMaskCanvasCreatedDelegate.Broadcast(NewCanvas);

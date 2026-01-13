@@ -23,6 +23,7 @@ class IAvaMaskMaterialHandle;
 class UAvaMaskMaterialInstanceSubsystem;
 class UAvaObjectHandleSubsystem;
 class UGeometryMaskCanvas;
+class UGeometryMaskWorldSubsystem;
 class UMaterialInterface;
 class UPrimitiveComponent;
 class UTexture;
@@ -178,6 +179,9 @@ protected:
 
 	/** Returns true if parent channel was found */
 	UE_API bool TryResolveParentChannel();
+
+	/** Returns world subsystem and, optionally, the level for this modifier */
+	UGeometryMaskWorldSubsystem* GetGeometryMaskWorldSubsystem(const ULevel** OutLevel = nullptr) const;
 
 	UE_API void TryResolveCanvas();
 

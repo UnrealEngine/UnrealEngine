@@ -10,7 +10,8 @@
 
 namespace UE::GeometryMask::Private
 {
-	static constexpr int32 MaxNumSteps = 127;	
+	static constexpr int32 MaxNumSteps = 127;
+	static constexpr int32 WeightsAndOffsetsMaxNum = 64; // Half of Num Steps
 }
 
 class FGeometryMaskBlurCS : public FGlobalShader
@@ -19,9 +20,9 @@ class FGeometryMaskBlurCS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FGeometryMaskBlurCS, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_SCALAR_ARRAY(int32, SampleCount, [4])
-		SHADER_PARAMETER_ARRAY(FVector4f, WeightsAndOffsets, [4 * UE::GeometryMask::Private::MaxNumSteps])
-		SHADER_PARAMETER_ARRAY(FVector4f, BufferSizeAndDirection, [4])
+		SHADER_PARAMETER(int32, SampleCount)
+		SHADER_PARAMETER_ARRAY(FVector4f, WeightsAndOffsets, [UE::GeometryMask::Private::WeightsAndOffsetsMaxNum])
+		SHADER_PARAMETER(FVector4f, BufferSizeAndDirection)
 		SHADER_PARAMETER(FIntPoint, InputDimensions)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, InputTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
@@ -139,12 +140,6 @@ namespace UE::GeometryMask
 	}
 }
 
-FGeometryMaskPostProcessParameters_Blur::FGeometryMaskPostProcessParameters_Blur()
-{
-	bPerChannelApplyBlur.Init(false, UE::GeometryMask::MaxNumChannels);
-	PerChannelBlurStrength.Init(16.0,  UE::GeometryMask::MaxNumChannels);
-}
-
 FGeometryMaskPostProcess_Blur::FGeometryMaskPostProcess_Blur(const FGeometryMaskPostProcessParameters_Blur& InParameters)
 	: Super(InParameters)
 {
@@ -152,60 +147,41 @@ FGeometryMaskPostProcess_Blur::FGeometryMaskPostProcess_Blur(const FGeometryMask
 
 void FGeometryMaskPostProcess_Blur::Execute(FRenderTarget* InTexture)
 {
-	if (!InTexture)
+	// If blur NOT applied to any channel, early-out 
+	if (!InTexture || !Parameters.bApplyBlur)
 	{
 		return;
 	}
 
-	// If blur NOT applied to any channel, early-out 
-	if (!Parameters.bPerChannelApplyBlur.Contains(true))
-	{
-		return;
-	}
-	
 	ENQUEUE_RENDER_COMMAND(CanvasRenderTargetMakeCurrentCommand)(
-	[Self = AsShared(), InTexture](FRHICommandListImmediate& InRHICmdList)
-	{
-		Self->Execute_RenderThread(InRHICmdList, InTexture);
-	});
+		[Self = AsShared(), InTexture](FRHICommandListImmediate& InRHICmdList)
+		{
+			Self->Execute_RenderThread(InRHICmdList, InTexture);
+		});
 }
 
-void FGeometryMaskPostProcess_Blur::Execute_RenderThread(
-	FRHICommandListImmediate& InRHICmdList
-	, FRenderTarget* InTexture)
+void FGeometryMaskPostProcess_Blur::Execute_RenderThread(FRHICommandListImmediate& InRHICmdList, FRenderTarget* InTexture)
 {
 	ensure(IsInRenderingThread());
 
-	int32 PerChannelSampleCount[UE::GeometryMask::MaxNumChannels];
-	TArray<FVector4f> PerChannelWeightsAndOffsets[UE::GeometryMask::MaxNumChannels];
+	TArray<FVector4f> WeightsAndOffsets;
 
-	for (int32 ChannelIdx = 0; ChannelIdx < UE::GeometryMask::MaxNumChannels; ++ChannelIdx)
-	{
-		double BlurStrength = Parameters.PerChannelBlurStrength[ChannelIdx];
-
-		int32 BlurKernelSize = UE::GeometryMask::Internal::ComputeEffectiveKernelSize(BlurStrength);
-
-		BlurStrength = FMath::Max(0.5, BlurStrength);
-
-		// If we're not applying blur, store as sample with value 0
-		PerChannelSampleCount[ChannelIdx] =
-			Parameters.bPerChannelApplyBlur[ChannelIdx]
-				? UE::GeometryMask::Private::ComputeBlurWeights(BlurKernelSize, BlurStrength, PerChannelWeightsAndOffsets[ChannelIdx])
-				: 0;
-	}
+	const int32 BlurKernelSize = UE::GeometryMask::Internal::ComputeEffectiveKernelSize(Parameters.BlurStrength);
+	const double BlurStrength = FMath::Max(0.5, Parameters.BlurStrength);
+	const int32 SampleCount = UE::GeometryMask::Private::ComputeBlurWeights(BlurKernelSize, BlurStrength, WeightsAndOffsets);
 
 	FRDGBuilder GraphBuilder(InRHICmdList);
 	{
 		FIntPoint InputSize = InTexture->GetSizeXY();
 
 		FRDGTextureRef InputTexture = InTexture->GetRenderTargetTexture(GraphBuilder);
-		FRDGTextureSRVRef InputTexture_SRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc(InputTexture));
+		FRDGTextureSRVRef InputTexture_SRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForSlice(InputTexture, Parameters.SliceIndex));
 		
 		FRDGTextureDesc IntermediateTextureDesc(
 			FRDGTextureDesc::Create2D(
 				InputTexture->Desc.Extent,
 				InputTexture->Desc.Format,
-				FClearValueBinding::Green,
+				FClearValueBinding::None,
 				TexCreate_ShaderResource | TexCreate_UAV));
 
 		FRDGTextureRef IntermediateTexture = GraphBuilder.CreateTexture(IntermediateTextureDesc, TEXT("GeometryMaskBlur.IntermediateTexture"));
@@ -216,7 +192,7 @@ void FGeometryMaskPostProcess_Blur::Execute_RenderThread(
 			FRDGTextureDesc::Create2D(
 				InputTexture->Desc.Extent,
 				InputTexture->Desc.Format,
-				FClearValueBinding::Green,
+				FClearValueBinding::None,
 				TexCreate_ShaderResource | TexCreate_UAV));
 
 		FRDGTextureRef OutputTexture = GraphBuilder.CreateTexture(OutputTextureDesc, TEXT("GeometryMaskBlur.OutputTexture"));
@@ -231,19 +207,13 @@ void FGeometryMaskPostProcess_Blur::Execute_RenderThread(
 			
 			FGeometryMaskBlurCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGeometryMaskBlurCS::FParameters>();
 			{
-				for (int32 ChannelIdx = 0; ChannelIdx < UE::GeometryMask::MaxNumChannels; ++ChannelIdx)
+				const int32 WeightsAndOffsetsNum = FMath::Min(WeightsAndOffsets.Num(), PassParameters->WeightsAndOffsets.Num());
+				for (int32 Index = 0; Index < WeightsAndOffsetsNum; ++Index)
 				{
-					int32 WeightsAndOffsetsIdxOffset = ChannelIdx * UE::GeometryMask::Private::MaxNumSteps;
-					for (int32 WeightAndOffsetIdx = 0; WeightAndOffsetIdx < PerChannelWeightsAndOffsets[ChannelIdx].Num(); ++WeightAndOffsetIdx)
-					{
-						PassParameters->WeightsAndOffsets[WeightsAndOffsetsIdxOffset + WeightAndOffsetIdx] = PerChannelWeightsAndOffsets[ChannelIdx][WeightAndOffsetIdx];
-					}
-
-					PassParameters->BufferSizeAndDirection[ChannelIdx] = FVector4f(1.0f / InputSize.X, 1.0f / InputSize.Y, 1.0f, 0.0f);
-
-					GET_SCALAR_ARRAY_ELEMENT(PassParameters->SampleCount, ChannelIdx) = PerChannelSampleCount[ChannelIdx];
+					PassParameters->WeightsAndOffsets[Index] = WeightsAndOffsets[Index];
 				}
-
+				PassParameters->BufferSizeAndDirection = FVector4f(1.0f / InputSize.X, 1.0f / InputSize.Y, 1.0f, 0.0f);
+				PassParameters->SampleCount = SampleCount;
 				PassParameters->InputDimensions = InputSize;
 				PassParameters->InputTexture = InputTexture_SRV;
 				PassParameters->InputSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
@@ -267,18 +237,13 @@ void FGeometryMaskPostProcess_Blur::Execute_RenderThread(
 			
 			FGeometryMaskBlurCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGeometryMaskBlurCS::FParameters>();
 			{
-				for (int32 ChannelIdx = 0; ChannelIdx < UE::GeometryMask::MaxNumChannels; ++ChannelIdx)
+				const int32 WeightsAndOffsetsNum = FMath::Min(WeightsAndOffsets.Num(), PassParameters->WeightsAndOffsets.Num());
+				for (int32 Index = 0; Index < WeightsAndOffsetsNum; ++Index)
 				{
-					int32 WeightsAndOffsetsIdxOffset = ChannelIdx * UE::GeometryMask::Private::MaxNumSteps;
-					for (int32 WeightAndOffsetIdx = 0; WeightAndOffsetIdx < PerChannelWeightsAndOffsets[ChannelIdx].Num(); ++WeightAndOffsetIdx)
-					{
-						PassParameters->WeightsAndOffsets[WeightsAndOffsetsIdxOffset + WeightAndOffsetIdx] = PerChannelWeightsAndOffsets[ChannelIdx][WeightAndOffsetIdx];
-					}
-
-					PassParameters->BufferSizeAndDirection[ChannelIdx] = FVector4f(1.0f / InputSize.X, 1.0f / InputSize.Y, 0.0f, 1.0f);
-					GET_SCALAR_ARRAY_ELEMENT(PassParameters->SampleCount, ChannelIdx) = PerChannelSampleCount[ChannelIdx];
+					PassParameters->WeightsAndOffsets[Index] = WeightsAndOffsets[Index];
 				}
-
+				PassParameters->BufferSizeAndDirection = FVector4f(1.0f / InputSize.X, 1.0f / InputSize.Y, 0.0f, 1.0f);
+				PassParameters->SampleCount = SampleCount;
 				PassParameters->InputDimensions = InputSize;
 				PassParameters->InputTexture = IntermediateTexture_SRV;
 				PassParameters->InputSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
@@ -300,7 +265,12 @@ void FGeometryMaskPostProcess_Blur::Execute_RenderThread(
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "GeometryMaskBlurPostCopy");
 
-			AddCopyTexturePass(GraphBuilder, OutputTexture, InputTexture, FRHICopyTextureInfo());
+			FRHICopyTextureInfo CopyTextureInfo;
+			CopyTextureInfo.SourceSliceIndex = 0;
+			CopyTextureInfo.DestSliceIndex = Parameters.SliceIndex; // the dest target is the input texture
+			CopyTextureInfo.NumSlices = 1; // only one slice to copy
+
+			AddCopyTexturePass(GraphBuilder, OutputTexture, InputTexture, CopyTextureInfo);
 		}
 	}
 

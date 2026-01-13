@@ -18,10 +18,9 @@ class FRenderTarget;
 
 struct FGeometryMaskPostProcessParameters_DistanceField
 {
-	FGeometryMaskPostProcessParameters_DistanceField();
-	
-	TBitArray<TInlineAllocator<UE::GeometryMask::MaxNumChannels>> bPerChannelCalculateDF;
-	TArray<double, TInlineAllocator<UE::GeometryMask::MaxNumChannels>> PerChannelRadius;
+	bool bCalculateDF = false;
+	uint16 SliceIndex = 0;
+	double Radius = 16.f;
 };
 
 /** */
@@ -41,10 +40,7 @@ protected:
 
 private:
 	/** Cached to selectively resize resources when needed. */
-	FIntPoint LastInputSize{ForceInitToZero};
-
-	int32 LastNumActiveChannels = 0;
-
+	TOptional<FIntPoint> LastInputSize;
 	TRefCountPtr<FRDGPooledBuffer> StoredInitOutputBuffer;
 	TRefCountPtr<FRDGPooledBuffer> StoredStepIntermediateBufferB;
 };

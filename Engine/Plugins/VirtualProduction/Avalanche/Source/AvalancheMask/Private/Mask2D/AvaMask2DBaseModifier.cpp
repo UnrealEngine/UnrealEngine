@@ -526,6 +526,27 @@ bool UAvaMask2DBaseModifier::TryResolveParentChannel()
 	return bParentChannelWasFound;
 }
 
+UGeometryMaskWorldSubsystem* UAvaMask2DBaseModifier::GetGeometryMaskWorldSubsystem(const ULevel** OutLevel) const
+{
+	const AActor* Actor = GetModifiedActor();
+	if (!Actor)
+	{
+		return nullptr;
+	}
+
+	const ULevel* Level = Actor->GetLevel();
+	if (!Level || !Level->OwningWorld)
+	{
+		return nullptr;
+	}
+
+	if (OutLevel)
+	{
+		*OutLevel = Level;
+	}
+	return Level->OwningWorld->GetSubsystem<UGeometryMaskWorldSubsystem>();
+}
+
 void UAvaMask2DBaseModifier::SetupMaskComponent(UActorComponent* InComponent)
 {
 }
@@ -599,19 +620,8 @@ void UAvaMask2DBaseModifier::OnMaskSetCanvas(const UGeometryMaskCanvas* InCanvas
 
 void UAvaMask2DBaseModifier::TryResolveCanvas()
 {
-	const AActor* Actor = GetModifiedActor();
-	if (!Actor)
-	{
-		return;
-	}
-
-	const ULevel* Level = Actor->GetLevel();
-	if (!Level || !Level->OwningWorld)
-	{
-		return;
-	}
-
-	if (UGeometryMaskWorldSubsystem* MaskSubsystem = Level->OwningWorld->GetSubsystem<UGeometryMaskWorldSubsystem>())
+	const ULevel* Level = nullptr;
+	if (UGeometryMaskWorldSubsystem* MaskSubsystem = GetGeometryMaskWorldSubsystem(&Level))
 	{
 		if (UGeometryMaskCanvas* Canvas = MaskSubsystem->GetNamedCanvas(Level, GetChannel()))
 		{

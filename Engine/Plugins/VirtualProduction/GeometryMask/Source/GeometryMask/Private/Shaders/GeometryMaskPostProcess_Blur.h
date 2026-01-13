@@ -16,10 +16,9 @@ namespace UE::GeometryMask::Internal
 
 struct FGeometryMaskPostProcessParameters_Blur
 {
-	FGeometryMaskPostProcessParameters_Blur();
-	
-	TBitArray<TInlineAllocator<UE::GeometryMask::MaxNumChannels>> bPerChannelApplyBlur;
-	TArray<double, TInlineAllocator<UE::GeometryMask::MaxNumChannels>> PerChannelBlurStrength;
+	bool bApplyBlur = false;
+	uint16 SliceIndex = 0;
+	double BlurStrength = 16.0;
 };
 
 class FGeometryMaskPostProcess_Blur

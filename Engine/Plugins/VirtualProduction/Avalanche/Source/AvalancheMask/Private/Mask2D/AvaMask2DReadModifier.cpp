@@ -10,7 +10,9 @@
 #include "Engine/Engine.h"
 #include "GeometryMaskCanvas.h"
 #include "GeometryMaskCanvasResource.h"
-#include "Mask2D/AvaMask2DModifierShared.h"
+#include "GeometryMaskCanvasSharedData.h"
+#include "GeometryMaskSubsystem.h"
+#include "GeometryMaskWorldSubsystem.h"
 #include "MaterialBridge/AvaMaterialBridge.h"
 #include "MaterialBridge/AvaMaterialBridgeRegistry.h"
 #include "MaterialBridge/Context/AvaMaterialBridgeApplyStateContext.h"
@@ -35,7 +37,7 @@
 const TAvaPropertyChangeDispatcher<UAvaMask2DReadModifier> UAvaMask2DReadModifier::PropertyChangeDispatcher =
 {
 	{ GET_MEMBER_NAME_CHECKED(UAvaMask2DReadModifier, BaseOpacity), &UAvaMask2DReadModifier::OnBaseOpacityChanged },
-	{ GET_MEMBER_NAME_CHECKED(UAvaMask2DReadModifier, bNestedMaskingEnabled), &UAvaMask2DReadModifier::OnNestedMaskingEnabledChanged }
+	{ GET_MEMBER_NAME_CHECKED(UAvaMask2DReadModifier, AdditionalChannels), &UAvaMask2DReadModifier::OnAdditionalChannelsChanged },
 };
 #endif
 
@@ -55,15 +57,6 @@ void UAvaMask2DReadModifier::PostEditChangeProperty(FPropertyChangedEvent& InPro
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 
 	UAvaMask2DReadModifier::PropertyChangeDispatcher.OnPropertyChanged(this, InPropertyChangedEvent);
-}
-
-void UAvaMask2DReadModifier::SetNestedMaskingEnabled(const bool bInNestedMaskingEnabled)
-{
-	if (bNestedMaskingEnabled != bInNestedMaskingEnabled)
-	{
-		bNestedMaskingEnabled = bInNestedMaskingEnabled;
-		OnNestedMaskingEnabledChanged();
-	}
 }
 
 void UAvaMask2DReadModifier::OnMaterialCompiled(UMaterialInterface* InMaterial)
@@ -96,19 +89,39 @@ void UAvaMask2DReadModifier::Apply()
 {
 	Super::Apply();
 
-	if (UAvaMask2DReadModifierShared* Shared = GetShared<UAvaMask2DReadModifierShared>())
+	TOptional<FActorModifierCoreStatus> ModifierStatus;
+	if (AdditionalChannels.Num() > 3)
 	{
-		TArray<TNotNull<const UGeometryMaskCanvas*>, TInlineAllocator<1>> Canvases;
-		Shared->GatherCanvases(this, Canvases);
+		ModifierStatus = FActorModifierCoreStatus(EActorModifierCoreStatus::Warning, 
+			LOCTEXT("CanvasLimitExceededWarning", "More than 4 channels were gathered.\n"
+				"Only the main channel and the first 3 valid additional channels will be applied."));
+	}
 
-		if (!Canvases.IsEmpty())
+	TArray<TNotNull<const UGeometryMaskCanvas*>, TInlineAllocator<1>> Canvases;
+	if (const UGeometryMaskCanvas* Canvas = GetCurrentCanvas())
+	{
+		Canvases.Add(Canvas);
+	}
+
+	const ULevel* Level = nullptr;
+	if (UGeometryMaskWorldSubsystem* MaskSubsystem = GetGeometryMaskWorldSubsystem(&Level))
+	{
+		for (FName AdditionalChannel : AdditionalChannels)
 		{
-			for (TPair<TObjectPtr<UObject>, TInstancedStruct<FAvaMaterialContainerState>>& Pair : MaterialContainerStates)
+			if (UGeometryMaskCanvas* Canvas = MaskSubsystem->GetNamedCanvas(Level, AdditionalChannel))
 			{
-				if (Pair.Key)
-				{
-					ApplyRead(Pair.Key, Canvases);
-				}
+				Canvases.Add(Canvas);
+			}
+		}
+	}
+
+	if (!Canvases.IsEmpty())
+	{
+		for (TPair<TObjectPtr<UObject>, TInstancedStruct<FAvaMaterialContainerState>>& Pair : MaterialContainerStates)
+		{
+			if (Pair.Key)
+			{
+				ApplyRead(Pair.Key, Canvases);
 			}
 		}
 	}
@@ -187,15 +200,16 @@ bool UAvaMask2DReadModifier::ApplyRead(TNotNull<UObject*> InMaterialContainer, T
 		return true;
 	}
 
-	const UGeometryMaskCanvasResource* const FirstCanvasResource = InCanvases[0]->GetResource();
-	if (!ensure(FirstCanvasResource))
+	const TSharedPtr<FGeometryMaskCanvasSharedData> CanvasSharedData = InCanvases[0]->GetSharedData();
+	if (!ensure(CanvasSharedData.IsValid()))
 	{
 		return true;
 	}
 
 	// using only the first canvas parameters as it is consistent across the other canvases.
-	const FIntPoint ViewportSize = FirstCanvasResource->GetMaxViewportSize();
-	const FVector2f ViewportPadding = FVector2f::One() - FVector2f(ViewportSize + FirstCanvasResource->GetViewportPadding()) / ViewportSize;
+	const FVector2f ViewportPadding = CanvasSharedData->TextureSize == FIntPoint::ZeroValue 
+		? FVector2f::Zero()
+		: FVector2f::One() - (FVector2f(CanvasSharedData->TextureSize + CanvasSharedData->ViewportPadding) / CanvasSharedData->TextureSize);
 
 	FAvaMask2DMaskState MaskedState;
 
@@ -209,11 +223,10 @@ bool UAvaMask2DReadModifier::ApplyRead(TNotNull<UObject*> InMaterialContainer, T
 	MaskedState.MaterialParameters.bApplyFeathering = bUseFeathering;
 	MaskedState.MaterialParameters.OuterFeatherRadius = OuterFeatherRadius;
 	MaskedState.MaterialParameters.InnerFeatherRadius = InnerFeatherRadius;
-	MaskedState.MaterialParameters.RenderTarget = FirstCanvasResource->GetRenderTarget();
+	MaskedState.MaterialParameters.RenderTarget = InCanvases[0]->GetRenderTarget();
 
 	// Fill the mask indices of each of the canvases (max 4 because of linear color)
-	static_assert(UAvaMask2DReadModifierShared::MaxCanvasGatherCount == 4);
-	for (int32 Index = 0; Index < UAvaMask2DReadModifierShared::MaxCanvasGatherCount; ++Index)
+	for (int32 Index = 0; Index < 4; ++Index)
 	{
 		float& MaskIndexComponent = MaskedState.MaterialParameters.MaskIndices.Component(Index);
 		if (InCanvases.IsValidIndex(Index) && ensure(InCanvases[Index]->GetRenderTarget() == MaskedState.MaterialParameters.RenderTarget))
@@ -321,11 +334,6 @@ void UAvaMask2DReadModifier::OnModifierEnabled(EActorModifierCoreEnableReason In
 {
 	Super::OnModifierEnabled(InReason);
 
-	if (UAvaMask2DReadModifierShared* Shared = GetShared<UAvaMask2DReadModifierShared>(/*bInCreateIfNone*/true))
-	{
-		Shared->RegisterModifier(this);
-	}
-
 #if WITH_EDITOR
 	UMaterial::OnMaterialCompilationFinished().AddUObject(this, &UAvaMask2DReadModifier::OnMaterialCompiled);
 	FEditorDelegates::EndPIE.AddUObject(this, &UAvaMask2DReadModifier::OnPIEEnded);
@@ -335,11 +343,6 @@ void UAvaMask2DReadModifier::OnModifierEnabled(EActorModifierCoreEnableReason In
 void UAvaMask2DReadModifier::OnModifierDisabled(EActorModifierCoreDisableReason InReason)
 {
 	Super::OnModifierDisabled(InReason);
-
-	if (UAvaMask2DReadModifierShared* Shared = GetShared<UAvaMask2DReadModifierShared>(/*bInCreateIfNone*/false))
-	{
-		Shared->UnregisterModifier(this);
-	}
 
 #if WITH_EDITOR
 	UMaterial::OnMaterialCompilationFinished().RemoveAll(this);
@@ -441,7 +444,7 @@ void UAvaMask2DReadModifier::OnBaseOpacityChanged()
 	MarkModifierDirty();
 }
 
-void UAvaMask2DReadModifier::OnNestedMaskingEnabledChanged()
+void UAvaMask2DReadModifier::OnAdditionalChannelsChanged()
 {
 	MarkModifierDirty();
 }

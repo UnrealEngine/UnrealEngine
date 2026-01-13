@@ -12,6 +12,7 @@
 
 class FGeometryMaskSceneViewExtension;
 class ULevel;
+struct FGeometryMaskCanvasSharedData;
 
 using FOnGeometryMaskCanvasCreated = TMulticastDelegate<void(const UGeometryMaskCanvas*)>;
 using FOnGeometryMaskCanvasDestroyed = TMulticastDelegate<void(const FGeometryMaskCanvasId&)>;
@@ -21,6 +22,8 @@ struct FGeometryMaskLevelState
 {
 	GENERATED_BODY()
 
+	UE_API FGeometryMaskLevelState();
+
 	/** All the canvases in the level */
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UGeometryMaskCanvas>> NamedCanvases;
@@ -29,6 +32,11 @@ struct FGeometryMaskLevelState
 	UPROPERTY()
 	TObjectPtr<UTextureRenderTarget2DArray> RenderTarget;
 
+	const TSharedRef<FGeometryMaskCanvasSharedData>& GetSharedData() const
+	{
+		return SharedData;
+	}
+
 	/** Returns the index to the next available slice in the render target */
 	int32 AcquireNextSliceIndex();
 
@@ -36,6 +44,9 @@ private:
 	/** tracker for what the next available slice index is */
 	UPROPERTY()
 	int32 NextSliceIndex = 0;
+
+	/** Shared data for canvases that use the render target */
+	TSharedRef<FGeometryMaskCanvasSharedData> SharedData;
 };
 
 /** Updates the canvases. */

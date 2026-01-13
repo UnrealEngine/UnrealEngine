@@ -14,6 +14,7 @@ class IGeometryMaskWriteInterface;
 class UCanvasRenderTarget2D;
 class UGeometryMaskCanvasResource;
 class UTextureRenderTarget2DArray;
+struct FGeometryMaskCanvasSharedData;
 
 /** Called when Writers becomes non-empty. */
 using FOnGeometryMaskCanvasActivated = TDelegate<void()>;
@@ -119,7 +120,7 @@ public:
 		return OnDeactivatedDelegate;
 	}
 
-	UE_DEPRECATED(5.8, "Use the Initialize() overload with init params")
+	UE_DEPRECATED(5.8, "Initialize with level and canvas name has been deprecated")
 	UE_API void Initialize(const ULevel* InLevel, FName InCanvasName);
 
 	struct FInitParams
@@ -132,11 +133,16 @@ public:
 		UTextureRenderTarget2DArray* RenderTarget = nullptr;
 		/** Index to the slice in the render target to draw to */
 		int32 SliceIndex = -1;
+		/** Shared data between canvases */
+		TSharedPtr<FGeometryMaskCanvasSharedData> SharedData;
 	};
-	UE_API void Initialize(const FInitParams& InInitParams);
+	void Initialize(const FInitParams& InInitParams);
 
 	/** Updates the canvas, intended to be called every frame. */
 	UE_API void Update(const ULevel* InLevel, FSceneView& InView);
+
+	/** Get the data shared among canvases using the same render target */
+	UE_API TSharedPtr<FGeometryMaskCanvasSharedData> GetSharedData() const;
 
 	const UGeometryMaskCanvasResource* GetResource() const
 	{
