@@ -847,6 +847,25 @@ const FRigVMMemoryStorageStruct* URigVMHost::GetMemoryByType(ERigVMMemoryType In
 	return VM->GetMemoryByType(GetRigVMExtendedExecuteContext(), InMemoryType);
 }
 
+FRigVMMemoryStorageStruct* URigVMHost::GetDebugMemory(bool bCreateIfRequired)
+{
+	if (bCreateIfRequired)
+	{
+		if (GetMemoryByType(ERigVMMemoryType::Debug)->Num() == 0)
+		{
+			if (GetMemoryByType(ERigVMMemoryType::Work)->Num() > 0)
+			{
+				if (VM)
+				{
+					// create the debug memory for this instance
+					return VM->CreateDebugMemory(GetRigVMExtendedExecuteContext());
+				}
+			}
+		}
+	}
+	return GetMemoryByType(ERigVMMemoryType::Debug);
+}
+
 void URigVMHost::DrawIntoPDI(FPrimitiveDrawInterface* PDI, const FTransform& InTransform)
 {
 	for (const FRigVMDrawInstruction& Instruction : DrawInterface)
@@ -1325,7 +1344,7 @@ void URigVMHost::InstantiateVMFromCDO()
 			if(!VM->IsNativized())
 			{
 				ExtendedExecuteContext.WorkMemoryStorage = SourceVM->GetDefaultWorkMemory();
-				ExtendedExecuteContext.DebugMemoryStorage = SourceVM->GetDefaultDebugMemory();
+				ExtendedExecuteContext.DebugMemoryStorage = FRigVMMemoryStorageStruct(ERigVMMemoryType::Invalid);
 				ExtendedExecuteContext.VMHash = SourceVM->GetVMHash();
 			}
 		}

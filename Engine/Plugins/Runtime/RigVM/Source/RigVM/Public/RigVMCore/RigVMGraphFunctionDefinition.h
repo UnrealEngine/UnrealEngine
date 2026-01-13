@@ -146,8 +146,6 @@ struct FRigVMFunctionCompilationData
 	UPROPERTY(Transient)
 	bool bEncounteredSurpressedErrors;
 
-	TMap<FRigVMOperand, TArray<FRigVMOperand>> OperandToDebugRegisters;
-
 	bool IsValid() const
 	{
 		return Hash != 0;

@@ -43,7 +43,7 @@ struct FRigVMExecuteContext;
 struct FRigVMExtendedExecuteContext;
 struct FRigVMLogSettings;
 
-extern RIGVM_API TAutoConsoleVariable<bool> CVarRigVMReportAllMessages;
+extern UE_API TAutoConsoleVariable<bool> CVarRigVMReportAllMessages;
 
 USTRUCT()
 struct FRigVMSlice
@@ -379,13 +379,13 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 	/** The world this VM is running in */
 	const UWorld* GetWorld() const { return World; }
 
-	RIGVM_API void SetOwningObject(const UObject* InOwningObject);
+	UE_API void SetOwningObject(const UObject* InOwningObject);
 
-	RIGVM_API void SetOwningComponent(const USceneComponent* InOwningComponent);
+	UE_API void SetOwningComponent(const USceneComponent* InOwningComponent);
 
-	RIGVM_API void SetOwningActor(const AActor* InActor);
+	UE_API void SetOwningActor(const AActor* InActor);
 
-	RIGVM_API void SetWorld(const UWorld* InWorld);
+	UE_API void SetWorld(const UWorld* InWorld);
 
 	void SetToWorldSpaceTransform(const FTransform& InToWorldSpaceTransform) { ToWorldSpaceTransform = InToWorldSpaceTransform; }
 
@@ -498,7 +498,7 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 	/**
 	 * Serialize this type from another
 	 */
-	RIGVM_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+	UE_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 
 protected:
 
@@ -820,8 +820,8 @@ struct FRigVMExtendedExecuteContext
 		return 0;
 	}
 
-	RIGVM_API int32 GetInstructionIndex() const;
-	RIGVM_API FString GetVMPathName() const;
+	UE_API int32 GetInstructionIndex() const;
+	UE_API FString GetVMPathName() const;
 
 	uint32 VMHash = 0;
 
@@ -890,6 +890,18 @@ struct FRigVMExtendedExecuteContext
 
 	TArray<FRigVMInstructionSetExecuteState> LazyBranchExecuteState;
 	TArray<FRigVMExternalVariableRuntimeData> ExternalVariableRuntimeData;
+
+	UE_API const FRigVMOperand* GetDebugOperandForOperand(const FRigVMOperand& InOperand) const;
+	UE_API void MarkOperandForDebugging(const FRigVMOperand& InOperand, bool bEnableDebugging = true);
+	UE_API void UnmarkOperandForDebugging(const FRigVMOperand& InOperand);
+	UE_API void MarkAllOperandsForDebugging(bool bEnableDebugging = true);
+	UE_API void UnmarkAllOperandsForDebugging();
+
+	/** An optional operand to debug register map only for this context's memory */
+	TMap<FRigVMOperand, FRigVMOperand> OperandToDebugRegister;
+
+	/** A set indicating which operands should be debugged */
+	TSet<FRigVMOperand> DebuggedOperands;
 
 #if WITH_EDITOR
 

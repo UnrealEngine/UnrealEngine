@@ -1226,17 +1226,22 @@ void SRigVMGraphNode::GetNodeInfoPopups(FNodeInfoContext* Context, TArray<FGraph
 							}
 						}
 
-						if(DefaultValues.IsEmpty())
+						if(DefaultValues.IsEmpty() && ModelNode.IsValid())
 						{
-							FString PinHash = URigVMCompiler::GetPinHash(ModelPin, nullptr, true);
-							if (const FRigVMOperand* WatchOperand = RigAsset->PinToOperandMap.Find(PinHash))
+							// calling on the impl here directly to avoid the ensure / exception around functions
+							const FString PinHash = URigVMCompiler::GetPinHashImpl(ModelPin, nullptr);
+							
+							if (const FRigVMOperand* PinOperand = RigAsset->PinToOperandMap.Find(PinHash))
 							{
-								FRigVMMemoryStorageStruct* Memory = ActiveObject->GetDebugMemory();
-								// We mark PPF_ExternalEditor so that default values are also printed
-								const FString DebugValue = Memory->GetDataAsStringSafe(WatchOperand->GetRegisterIndex(), PPF_ExternalEditor | STRUCT_ExportTextItemNative);
-								if(!DebugValue.IsEmpty())
+								if (const FRigVMOperand* DebugOperand = ActiveObject->GetDebugOperandForOperand(*PinOperand))
 								{
-									DefaultValues = URigVMPin::SplitDefaultValue(DebugValue);
+									FRigVMMemoryStorageStruct* Memory = ActiveObject->GetDebugMemory();
+									// We mark PPF_ExternalEditor so that default values are also printed
+									const FString DebugValue = Memory->GetDataAsStringSafe(DebugOperand->GetRegisterIndex(), PPF_ExternalEditor | STRUCT_ExportTextItemNative);
+									if(!DebugValue.IsEmpty())
+									{
+										DefaultValues = URigVMPin::SplitDefaultValue(DebugValue);
+									}
 								}
 							}
 						}

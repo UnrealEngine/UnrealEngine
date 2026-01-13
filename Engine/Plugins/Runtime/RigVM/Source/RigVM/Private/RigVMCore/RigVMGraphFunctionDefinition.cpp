@@ -132,11 +132,12 @@ FArchive& operator<<(FArchive& Ar, FRigVMFunctionCompilationData& Data)
 
 	// Serialize OperandToDebugRegisters
 	{
-		uint8 NumKeys = static_cast<uint8>(Data.OperandToDebugRegisters.Num());
-		Ar << NumKeys;
+		if (Ar.IsLoading() && Ar.CustomVer(FRigVMObjectVersion::GUID) < FRigVMObjectVersion::DebugOperandMappingSimplified)
+   		{
+			uint8 NumKeys = 0;
+			Ar << NumKeys;
 
-		if (Ar.IsLoading())
-		{
+			// this data is just loaded but then discarded.
 			for (int32 KeyIndex=0; KeyIndex<NumKeys; ++KeyIndex)
 			{
 				FRigVMOperand Key;
@@ -148,20 +149,6 @@ FArchive& operator<<(FArchive& Ar, FRigVMFunctionCompilationData& Data)
 				for (int32 ValueIndex=0; ValueIndex<NumValues; ++ValueIndex)
 				{
 					Ar << Values[ValueIndex];
-				}
-				Data.OperandToDebugRegisters.Add(Key, Values);
-			}
-		}
-		else
-		{
-			for (TPair<FRigVMOperand, TArray<FRigVMOperand>>& Pair : Data.OperandToDebugRegisters)
-			{
-				Ar << Pair.Key;
-				uint8 NumValues = static_cast<uint8>(Pair.Value.Num());
-				Ar << NumValues;
-				for (FRigVMOperand& Operand : Pair.Value)
-				{
-					Ar << Operand;
 				}
 			}
 		}

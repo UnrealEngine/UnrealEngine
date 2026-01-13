@@ -174,9 +174,6 @@ void URigVM::Save(FArchive& Ar)
 	Ar << Parameters;
 	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Parameters"));
 
-	Ar << OperandToDebugRegisters;
-	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("OperandToDebugRegisters"));
-	
 	Ar << LiteralMemoryStorage;
 	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("LiteralMemoryStorage"));
 	Ar << DefaultWorkMemoryStorage;
@@ -231,7 +228,7 @@ void URigVM::Save(FArchive& Ar)
 	}
 	else
 	{
-		Ar << DefaultDebugMemoryStorage;
+		Ar << DefaultDebugMemoryStorage_DEPRECATED;
 		UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("DefaultDebugMemoryStorage"));
 
 		bool bStoredLocalizedRegistry = false;
@@ -291,12 +288,6 @@ void URigVM::Load(FArchive& Ar)
 				return;
 			}
 
-			if (Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) >= FUE5ReleaseStreamObjectVersion::RigVMSaveDebugMapInGraphFunctionData ||
-			    Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::RigVMSaveDebugMapInGraphFunctionData)
-			{
-				Ar << OperandToDebugRegisters;
-			}
-			
 			if (Ar.CustomVer(FRigVMObjectVersion::GUID) >= FRigVMObjectVersion::VMStoringUserDefinedStructMap 
 				&& Ar.CustomVer(FRigVMObjectVersion::GUID) < FRigVMObjectVersion::HostStoringUserDefinedData)
 			{	
@@ -335,7 +326,11 @@ void URigVM::Load(FArchive& Ar)
 	if (Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) >= FUE5ReleaseStreamObjectVersion::RigVMSaveDebugMapInGraphFunctionData ||
 		Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::RigVMSaveDebugMapInGraphFunctionData)
 	{
-		Ar << OperandToDebugRegisters;
+		if (Ar.CustomVer(FRigVMObjectVersion::GUID) < FRigVMObjectVersion::DebugOperandMappingSimplified)
+		{
+			TMap<FRigVMOperand, TArray<FRigVMOperand>> PreviousOperandToDebugRegisters;
+			Ar << PreviousOperandToDebugRegisters;
+		}
 	}
 		
 	if (Ar.CustomVer(FRigVMObjectVersion::GUID) >= FRigVMObjectVersion::VMStoringUserDefinedStructMap
@@ -361,7 +356,7 @@ void URigVM::Load(FArchive& Ar)
 	if (Ar.CustomVer(FRigVMObjectVersion::GUID) >= FRigVMObjectVersion::VMMemoryStorageDefaultsGeneratedAtVM)
 	{
 		Ar << DefaultWorkMemoryStorage;
-		Ar << DefaultDebugMemoryStorage;
+		Ar << DefaultDebugMemoryStorage_DEPRECATED;
 	}
 
 	if (Ar.CustomVer(FRigVMObjectVersion::GUID) >= FRigVMObjectVersion::LocalizedRegistry)
@@ -411,11 +406,9 @@ void URigVM::CopyDataForSerialization(URigVM* InVM)
 	ByteCodeStorage = InVM->ByteCodeStorage;
 	Parameters = InVM->Parameters;
 
-	OperandToDebugRegisters = InVM->OperandToDebugRegisters;
-
 	LiteralMemoryStorage = InVM->LiteralMemoryStorage;
 	DefaultWorkMemoryStorage = InVM->DefaultWorkMemoryStorage;
-	DefaultDebugMemoryStorage = InVM->DefaultDebugMemoryStorage;
+	DefaultDebugMemoryStorage_DEPRECATED.Reset();
 	CopyExternalVariableDefs(InVM);
 
 	LocalizedRegistry.Reset();
@@ -606,7 +599,7 @@ UClass* URigVM::GetNativizedClass(const TArray<FRigVMExternalVariableDef>& InExt
 bool URigVM::ValidateBytecode()
 {
 	// check all operands on all ops for validity
-	const TArray<const FRigVMMemoryStorageStruct*> LocalMemory = { &GetDefaultWorkMemory(), &GetDefaultLiteralMemory(), &GetDefaultDebugMemory() };
+	const TArray<const FRigVMMemoryStorageStruct*> LocalMemory = { &GetDefaultWorkMemory(), &GetDefaultLiteralMemory(), &DefaultDebugMemoryStorage_DEPRECATED };
 	
 	auto CheckOperandValidity = [LocalMemory, this](const FRigVMOperand& InOperand) -> bool
 	{
@@ -780,7 +773,6 @@ void URigVM::Reset_Internal()
 	Instructions.Reset();
 	Parameters.Reset();
 	ParametersNameMap.Reset();
-	OperandToDebugRegisters.Reset();
 
 	FunctionNamesPtr = &FunctionNamesStorage;
 	FunctionsPtr = &FunctionsStorage;
@@ -814,8 +806,6 @@ void URigVM::Empty(FRigVMExtendedExecuteContext& Context)
 	ExternalVariables.Empty();
 
 	InvalidateCachedMemory(Context);
-
-	OperandToDebugRegisters.Empty();
 
 	Context.ExternalVariableRuntimeData.Reset();
 }
@@ -898,6 +888,83 @@ const FRigVMMemoryStorageStruct* URigVM::GetMemoryByType(const FRigVMExtendedExe
 	return const_cast<URigVM*>(this)->GetMemoryByType(const_cast<FRigVMExtendedExecuteContext&>(Context), InMemoryType/*, false*/);
 }
 
+FRigVMMemoryStorageStruct* URigVM::CreateDebugMemory(FRigVMExtendedExecuteContext& Context)
+{
+#if WITH_EDITOR
+	// first find all properties on the work memory which are used by any input or output operand
+	// on the bytecode while skipping execute contexts.
+	TMap<FRigVMOperand, FRigVMOperand> OperandMap;
+	TSet<int32> WorkPropertyIndices;
+	const FRigVMByteCode& ByteCode = GetByteCode();
+	for (int32 Index = 0; Index < ByteCode.GetNumInstructions(); Index++)
+	{
+		const FRigVMOperandArray InputOperands = ByteCode.GetInputOperands(Index);
+		const FRigVMOperandArray OutputOperands = ByteCode.GetOutputOperands(Index);
+		for (int32 Phase = 0; Phase < 2; Phase++)
+		{
+			const FRigVMOperandArray& Operands = Phase == 0 ? InputOperands : OutputOperands;
+			for (const FRigVMOperand& Operand : Operands)
+			{
+				if (Operand.GetMemoryType() != ERigVMMemoryType::Work)
+				{
+					continue;
+				}
+				
+				// ignore the register offset / property paths since we need the whole operand's memory
+				bool bAlreadyExistedInList = false;
+				const int32 DebugOperandIndex = WorkPropertyIndices.Add(Operand.GetRegisterIndex(), &bAlreadyExistedInList).AsInteger();
+				if (bAlreadyExistedInList)
+				{
+					continue;
+				}
+				
+				OperandMap.Add(
+					FRigVMOperand(ERigVMMemoryType::Work, Operand.GetRegisterIndex()),
+					FRigVMOperand(ERigVMMemoryType::Debug, DebugOperandIndex));
+			}
+		}
+	}
+
+	const FRigVMMemoryStorageStruct& WorkMemory = GetDefaultWorkMemory();
+
+	// create a debug property for each operand
+	TArray<FRigVMPropertyDescription> PropertyDescriptions;
+	for (const int32& WorkPropertyIndex : WorkPropertyIndices)
+	{
+		 if (!WorkMemory.IsValidIndex(WorkPropertyIndex))
+		 {
+			 continue;
+		 }
+		
+		const FProperty* Property = WorkMemory.GetProperty(WorkPropertyIndex);
+		check(Property);
+
+		const FString CPPType = RigVMTypeUtils::ArrayTypeFromBaseType(RigVMTypeUtils::GetCPPTypeFromProperty(Property));
+		UObject* CPPTypeObject = RigVMTypeUtils::GetCPPTypeObjectFromProperty(Property);
+
+		// ignore any execute types
+		if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(CPPTypeObject))
+		{
+			if (ScriptStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
+			{
+				continue;
+			}
+		}
+
+		FRigVMPropertyDescription PropertyDescription(Property->GetFName(), CPPType, CPPTypeObject, TEXT("()"), true);
+		PropertyDescriptions.Add(PropertyDescription);
+	}
+
+	FRigVMMemoryStorageStruct DebugMemory;
+	DebugMemory.AddProperties(PropertyDescriptions);
+
+	Context.DebugMemoryStorage = DebugMemory;
+	Context.DebuggedOperands.Reset();
+	Context.OperandToDebugRegister = OperandMap;
+#endif
+	return &Context.DebugMemoryStorage; 
+}
+
 void URigVM::GenerateMemoryType(FRigVMExtendedExecuteContext& Context, ERigVMMemoryType InMemoryType, const TArray<FRigVMPropertyDescription>* InProperties)
 {
 	GenerateDefaultMemoryType(InMemoryType, InProperties);
@@ -912,9 +979,7 @@ void URigVM::GenerateMemoryType(FRigVMExtendedExecuteContext& Context, ERigVMMem
 
 	case ERigVMMemoryType::Debug:
 	{
-#if WITH_EDITOR
-		Context.DebugMemoryStorage = DefaultDebugMemoryStorage;
-#endif
+		// debug memory is managed by the context of the host.
 		break;
 	}
 
@@ -946,7 +1011,7 @@ void URigVM::GenerateDefaultMemoryType(ERigVMMemoryType InMemoryType, const TArr
 #if WITH_EDITOR
 		case ERigVMMemoryType::Debug:
 		{
-			Memory = &DefaultDebugMemoryStorage;
+			Memory = &DefaultDebugMemoryStorage_DEPRECATED;
 			break;
 		}
 #endif
@@ -984,7 +1049,7 @@ FRigVMMemoryStorageStruct* URigVM::GetDefaultMemoryByType(ERigVMMemoryType InMem
 		case ERigVMMemoryType::Debug:
 		{
 #if WITH_EDITOR
-			MemoryStorage = &DefaultDebugMemoryStorage;
+			MemoryStorage = &DefaultDebugMemoryStorage_DEPRECATED;
 #endif
 			break;
 		}
@@ -1039,7 +1104,7 @@ void URigVM::ClearMemory_Internal()
 	LiteralMemoryStorage = FRigVMMemoryStorageStruct(ERigVMMemoryType::Invalid);
 	DefaultWorkMemoryStorage = FRigVMMemoryStorageStruct(ERigVMMemoryType::Invalid);
 #if WITH_EDITOR
-	DefaultDebugMemoryStorage = FRigVMMemoryStorageStruct(ERigVMMemoryType::Invalid);
+	DefaultDebugMemoryStorage_DEPRECATED = FRigVMMemoryStorageStruct(ERigVMMemoryType::Invalid);
 #endif
 
 	InvalidateCachedMemory_Internal();
@@ -1572,9 +1637,6 @@ bool URigVM::InitializeInstance(FRigVMExtendedExecuteContext& Context, bool bCop
 	{
 		Context.VMHash = GetVMHash();
 		Context.WorkMemoryStorage = DefaultWorkMemoryStorage;
-#if WITH_EDITOR
-		Context.DebugMemoryStorage = DefaultDebugMemoryStorage;
-#endif // WITH_EDITOR
 	}
 
 	return true;

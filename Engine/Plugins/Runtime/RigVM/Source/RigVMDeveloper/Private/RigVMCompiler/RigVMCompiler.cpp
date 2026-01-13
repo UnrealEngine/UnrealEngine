@@ -243,7 +243,7 @@ const FProperty* FRigVMCompilerWorkData::GetPropertyForOperand(const FRigVMOpera
 		}
 	case ERigVMMemoryType::Debug:
 		{
-			Property = GetPropertyFromMemory(VM->GetDefaultDebugMemory(), InOperand);
+			// debug memory is not supported.
 			break;
 		}
 	case ERigVMMemoryType::External:
@@ -1316,7 +1316,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 			
 			FRigVMASTProxy PinProxy = FRigVMASTProxy::MakeFromUObject(InterfacePin);
 			FRigVMVarExprAST* TempVarExpr = WorkData.AST->MakeExpr<FRigVMVarExprAST>(FRigVMExprAST::EType::Var, PinProxy);
-			FindOrAddRegister(TempVarExpr, WorkData, false);
+			FindOrAddRegister(TempVarExpr, WorkData);
 		}
 	}
 
@@ -1367,32 +1367,6 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 		{
 			WorkData.Clear();
 			return false;
-		}
-	}
-
-	if(WorkData.WatchedPins.Num() > 0)
-	{
-		for(int32 GraphIndex=0; GraphIndex<VisitedGraphs.Num(); GraphIndex++)
-		{
-			URigVMGraph* VisitedGraph = VisitedGraphs[GraphIndex];
-			for(URigVMNode* ModelNode : VisitedGraph->GetNodes())
-			{
-				for(URigVMPin* ModelPin : ModelNode->GetPins())
-				{
-					if(ModelPin->GetDirection() == ERigVMPinDirection::Input)
-					{
-						if(ModelPin->GetSourceLinks(true).Num() == 0)
-						{
-							continue;
-						}
-					}
-					FRigVMASTProxy PinProxy = FRigVMASTProxy::MakeFromUObject(ModelPin);
-					FRigVMVarExprAST TempVarExpr(FRigVMExprAST::EType::Var, PinProxy);
-					TempVarExpr.ParserPtr = WorkData.AST.Get();
-
-					FindOrAddRegister(&TempVarExpr, WorkData, true);
-				}
-			}
 		}
 	}
 
@@ -1495,15 +1469,6 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 	if (!CurrentCompilationFunction)
 	{
 		WorkData.VM->GetByteCode().AlignByteCode();
-	}
-
-	// setup debug registers after all other registers have been created
-	if(Settings.EnablePinWatches)
-	{
-		for(URigVMPin* WatchedPin : WorkData.WatchedPins)
-		{
-			MarkDebugWatch(WorkData.Settings, true, WatchedPin, WorkData.VM, WorkData.PinPathToOperand, WorkData.AST);
-		}
 	}
 
 	// now that we have determined the needed memory, let's
@@ -1640,7 +1605,6 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 		}
 
 		OutFunctionCompilationData->Hash = GetTypeHash(*OutFunctionCompilationData);
-		OutFunctionCompilationData->OperandToDebugRegisters = WorkData.VM->OperandToDebugRegisters;
 	}
 
 	// Localize all of the registry information
@@ -3236,19 +3200,6 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 				// Store correspondence between Function operand and New operands
 				checkf(!FunctionOperandToNewOperand.Contains(OriginalOperand) || FunctionOperandToNewOperand.FindChecked(OriginalOperand) == *Operand, TEXT("hit a correspondence issue with a function operand, function %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath(), *GetPackage()->GetPathName());
 				FunctionOperandToNewOperand.Add(OriginalOperand, *Operand);
-
-				// Also find the function debug operands and store correspondence to new debug operands
-				if (const TArray<FRigVMOperand>* FunctionDebugRegisters = FunctionCompilationData->OperandToDebugRegisters.Find(OriginalOperand))
-				{
-					for (const FRigVMOperand& FunctionDebugRegister : *FunctionDebugRegisters)
-					{
-						FRigVMCompilerWorkData::FFunctionRegisterData Data = {FunctionReferenceNode, FunctionDebugRegister.GetMemoryType(), FunctionDebugRegister.GetRegisterIndex()};
-						if (FRigVMOperand* NewDebugOperand = WorkData.FunctionRegisterToOperand.Find(Data))
-						{
-							FunctionOperandToNewOperand.Add(FunctionDebugRegister, *NewDebugOperand);
-						}
-					}
-				}
 			}
 
 			if (Instruction.OpCode == ERigVMOpCode::Execute)
@@ -3324,34 +3275,6 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 				WorkData.PinPathToOperand->Add(PinPathToOperand.Key, *NewOperand);
 				TArray<FString>& Paths = OperandToPinPath.Emplace(*NewOperand);
 				Paths.Add(PinPathToOperand.Key);
-			}
-		}
-
-		// Fill out the operand to debug registers with the correct operands from the function
-		for (const TPair<FRigVMOperand, TArray<FRigVMOperand>>& Pair : FunctionCompilationData->OperandToDebugRegisters)
-		{
-			const FRigVMOperand& FunctionOperand = Pair.Key;
-			const TArray<FRigVMOperand>& FunctionDebugOperands = Pair.Value;
-			if (FRigVMOperand* NewOperand = FunctionOperandToNewOperand.Find(FunctionOperand))
-			{
-				TArray<FRigVMOperand> NewValues;
-				NewValues.Reserve(Pair.Value.Num());
-				for (const FRigVMOperand& FunctionDebugOperand : FunctionDebugOperands)
-				{
-					if (FRigVMOperand* NewDebugOperand = FunctionOperandToNewOperand.Find(FunctionDebugOperand))
-					{
-						NewValues.Add(*NewDebugOperand);
-						if (const TArray<FString>* Paths = OperandToPinPath.Find(*NewDebugOperand))
-						{
-							for (const FString& Path : *Paths)
-							{
-								FString PinPath = FString::Printf(TEXT("DebugWatch:%s"), *Path);
-								WorkData.PinPathToOperand->Add(PinPath, *NewDebugOperand);
-							}
-						}
-					}
-				}
-				WorkData.VM->OperandToDebugRegisters.Add(*NewOperand, NewValues);
 			}
 		}
 	}
@@ -3896,14 +3819,14 @@ void URigVMCompiler::AddCopyOperator(
 	AddCopyOperator(CopyOpInfo.Op, CopyOpInfo.AssignExpr, CopyOpInfo.SourceExpr, CopyOpInfo.TargetExpr, WorkData, bDelayCopyOperations);
 }
 
-FString URigVMCompiler::GetPinHashImpl(const URigVMPin* InPin, const FRigVMVarExprAST* InVarExpr, bool bIsDebugValue, const URigVMLibraryNode* FunctionCompiling, const FRigVMASTProxy& InPinProxy)
+FString URigVMCompiler::GetPinHashImpl(const URigVMPin* InPin, const FRigVMVarExprAST* InVarExpr, const URigVMLibraryNode* FunctionCompiling, const FRigVMASTProxy& InPinProxy)
 {
 	if (!InPin)
 	{
 		return FString();
 	}
 
-	FString Prefix = bIsDebugValue ? TEXT("DebugWatch:") : TEXT("");
+	FString Prefix;
 	FString Suffix;
 
 	if (InPin->IsExecuteContext())
@@ -3918,14 +3841,14 @@ FString URigVMCompiler::GetPinHashImpl(const URigVMPin* InPin, const FRigVMVarEx
 	bool bIsVariable = false;
 	bool bIsFunctionInterfacePin = false;
 
-	if (InVarExpr != nullptr && !bIsDebugValue)
+	if (InVarExpr != nullptr)
 	{
 		// for IO array pins we'll walk left and use that pin hash instead
 		if(const FRigVMVarExprAST* SourceVarExpr = GetSourceVarExpr(InVarExpr))
 		{
 			if(SourceVarExpr != InVarExpr)
 			{
-				return GetPinHash(SourceVarExpr->GetPin(), SourceVarExpr, bIsDebugValue, FunctionCompiling);
+				return GetPinHash(SourceVarExpr->GetPin(), SourceVarExpr, FunctionCompiling);
 			}
 		}
 
@@ -3956,7 +3879,7 @@ FString URigVMCompiler::GetPinHashImpl(const URigVMPin* InPin, const FRigVMVarEx
 	const bool bIsVariableClone = InVarExpr && InVarExpr->Name.ToString().EndsWith(TEXT("::Clone"));
 	if (VariableNode && !bIsVariableClone)
 	{
-		if (InPin->GetName() == TEXT("Value") && !bIsDebugValue)
+		if (InPin->GetName() == TEXT("Value"))
 		{
 			FName VariableName = VariableNode->GetVariableName();
 
@@ -4046,7 +3969,7 @@ FString URigVMCompiler::GetPinHashImpl(const URigVMPin* InPin, const FRigVMVarEx
 			const FString VariableName = InPin->IsBoundToVariable() ? InPin->GetBoundVariableName() : InPin->GetName();
 			return FString::Printf(TEXT("%sVariable::%s%s"), *Prefix, *VariableName, *Suffix);
 		}
-		if (InVarExpr && !bIsDebugValue)
+		if (InVarExpr)
 		{
 			const FRigVMASTProxy NodeProxy = InVarExpr->GetProxy().GetSibling(Node);
 			if (const FRigVMExprAST* NodeExpr = InVarExpr->GetParser()->GetExprForSubject(NodeProxy))
@@ -4119,10 +4042,10 @@ FString URigVMCompiler::GetPinHashImpl(const URigVMPin* InPin, const FRigVMVarEx
 	return FString::Printf(TEXT("%s%s%s"), *Prefix, *PinPath, *Suffix);
 }
 
-FString URigVMCompiler::GetPinHash(const URigVMPin* InPin, const FRigVMVarExprAST* InVarExpr, bool bIsDebugValue, const URigVMLibraryNode* FunctionCompiling, const FRigVMASTProxy& InPinProxy)
+FString URigVMCompiler::GetPinHash(const URigVMPin* InPin, const FRigVMVarExprAST* InVarExpr, const URigVMLibraryNode* FunctionCompiling, const FRigVMASTProxy& InPinProxy)
 {
-	const FString Hash = GetPinHashImpl(InPin, InVarExpr, bIsDebugValue, FunctionCompiling, InPinProxy);
-	if(!bIsDebugValue && FunctionCompiling == nullptr)
+	const FString Hash = GetPinHashImpl(InPin, InVarExpr, FunctionCompiling, InPinProxy);
+	if(FunctionCompiling == nullptr)
 	{
 		ensureMsgf(!Hash.Contains(TEXT("FunctionLibrary::")), TEXT("A library path should never be part of a pin hash %s."), *Hash);
 	}
@@ -4179,7 +4102,7 @@ const FRigVMVarExprAST* URigVMCompiler::GetSourceVarExpr(const FRigVMExprAST* In
 	return nullptr;
 }
 
-void URigVMCompiler::MarkDebugWatch(const FRigVMCompileSettings& InSettings, bool bRequired,
+void URigVMCompiler::MarkDebugWatch(FRigVMExtendedExecuteContext& Context, bool bRequired,
 	URigVMPin* InPin, URigVM* OutVM, TMap<FString, FRigVMOperand>* OutOperands,
 	TSharedPtr<FRigVMParserAST> InRuntimeAST)
 {
@@ -4189,16 +4112,22 @@ void URigVMCompiler::MarkDebugWatch(const FRigVMCompileSettings& InSettings, boo
 	check(InRuntimeAST.IsValid());
 	
 	URigVMPin* Pin = InPin->GetRootPin();
-	URigVMPin* SourcePin = Pin;
-	if(InSettings.ASTSettings.bFoldAssignments)
+	TArray<const FRigVMExprAST*> Expressions = InRuntimeAST->GetExpressionsForSubject(Pin);
+
+	if (Expressions.IsEmpty())
 	{
-		while(SourcePin->GetSourceLinks().Num() > 0)
+		FString PinHash = GetPinHashImpl(Pin, nullptr, nullptr);
+		if(const FRigVMOperand* Operand = OutOperands->Find(PinHash))
 		{
-			SourcePin = SourcePin->GetSourceLinks()[0]->GetSourcePin();
+			if (OutVM->GetDebugMemory(Context)->Num() == 0)
+			{
+				OutVM->CreateDebugMemory(Context);
+			}
+			Context.MarkOperandForDebugging(*Operand, bRequired);
 		}
+		return;
 	}
-		
-	TArray<const FRigVMExprAST*> Expressions = InRuntimeAST->GetExpressionsForSubject(SourcePin);
+	
 	TArray<FRigVMOperand> VisitedKeys;
 	for(int32 ExpressionIndex=0;ExpressionIndex<Expressions.Num();ExpressionIndex++)
 	{
@@ -4234,48 +4163,14 @@ void URigVMCompiler::MarkDebugWatch(const FRigVMCompileSettings& InSettings, boo
 			}
 		}
 
-		FString PinHash = GetPinHash(Pin, VarExpression, false, CurrentCompilationFunction);
-		if(!OutOperands->Contains(PinHash))
-		{
-			PinHash = GetPinHash(SourcePin, VarExpression, false, CurrentCompilationFunction);
-		}
-
+		FString PinHash = GetPinHashImpl(Pin, VarExpression, CurrentCompilationFunction);
 		if(const FRigVMOperand* Operand = OutOperands->Find(PinHash))
 		{
-			const FRigVMASTProxy PinProxy = FRigVMASTProxy::MakeFromUObject(Pin);
-			FRigVMVarExprAST TempVarExpr(FRigVMExprAST::EType::Var, PinProxy);
-			TempVarExpr.ParserPtr = InRuntimeAST.Get();
-
-			const FString DebugPinHash = GetPinHash(Pin, &TempVarExpr, true, CurrentCompilationFunction);
-			const FRigVMOperand* DebugOperand = OutOperands->Find(DebugPinHash);
-			if(DebugOperand)
+			if (OutVM->GetDebugMemory(Context)->Num() == 0)
 			{
-				if(DebugOperand->IsValid())
-				{
-					FRigVMOperand KeyOperand(Operand->GetMemoryType(), Operand->GetRegisterIndex()); // no register offset
-					if(bRequired)
-					{
-						if(!VisitedKeys.Contains(KeyOperand))
-						{
-							OutVM->OperandToDebugRegisters.FindOrAdd(KeyOperand).AddUnique(*DebugOperand);
-							VisitedKeys.Add(KeyOperand);
-						}
-					}
-					else
-					{
-						TArray<FRigVMOperand>* MappedOperands = OutVM->OperandToDebugRegisters.Find(KeyOperand);
-						if(MappedOperands)
-						{
-							MappedOperands->Remove(*DebugOperand);
-
-							if(MappedOperands->IsEmpty())
-							{
-								OutVM->OperandToDebugRegisters.Remove(KeyOperand);
-							}
-						}
-					}
-				}
+				OutVM->CreateDebugMemory(Context);
 			}
+			Context.MarkOperandForDebugging(*Operand, bRequired);
 		}
 	}
 }
@@ -4386,20 +4281,14 @@ int32 URigVMCompiler::GetElementSizeFromCPPType(const FString& InCPPType, UScrip
 	return 0;
 }
 
-FRigVMOperand URigVMCompiler::FindOrAddRegister(const FRigVMVarExprAST* InVarExpr, FRigVMCompilerWorkData& WorkData, bool bIsDebugValue)
+FRigVMOperand URigVMCompiler::FindOrAddRegister(const FRigVMVarExprAST* InVarExpr, FRigVMCompilerWorkData& WorkData)
 {
-	if(!bIsDebugValue)
+	InVarExpr = GetSourceVarExpr(InVarExpr);
+
+	FRigVMOperand const* ExistingOperandPtr = WorkData.ExprToOperand.Find(InVarExpr);
+	if (ExistingOperandPtr)
 	{
-		InVarExpr = GetSourceVarExpr(InVarExpr);
-	}
-	
-	if (!bIsDebugValue)
-	{
-		FRigVMOperand const* ExistingOperand = WorkData.ExprToOperand.Find(InVarExpr);
-		if (ExistingOperand)
-		{
-			return *ExistingOperand;
-		}
+		return *ExistingOperandPtr;
 	}
 
 	const URigVMPin::FPinOverrideMap& PinOverrides = InVarExpr->GetParser()->GetPinOverrides();
@@ -4414,17 +4303,17 @@ FRigVMOperand URigVMCompiler::FindOrAddRegister(const FRigVMVarExprAST* InVarExp
 	
 	FString CPPType = Pin->GetCPPType();
 	FString BaseCPPType = Pin->IsArray() ? Pin->GetArrayElementCppType() : CPPType;
-	FString Hash = GetPinHash(Pin, InVarExpr, bIsDebugValue, CurrentCompilationFunction);
+	FString Hash = GetPinHash(Pin, InVarExpr, CurrentCompilationFunction);
 	FRigVMOperand Operand;
 	FString RegisterKey = Hash;
 
 	bool bIsExecutePin = Pin->IsExecuteContext();
-	bool bIsLiteral = InVarExpr->GetType() == FRigVMExprAST::EType::Literal && !bIsDebugValue;
+	bool bIsLiteral = InVarExpr->GetType() == FRigVMExprAST::EType::Literal;
 	bool bIsVariable = Pin->IsRootPin() && (Pin->GetName() == URigVMVariableNode::ValueName) &&
 		InVarExpr->GetPin()->GetNode()->IsA<URigVMVariableNode>();
 
 	// external variables don't require to add any register.
-	if((bIsVariable || Pin->IsDefinedAsInputVariable()) && !bIsDebugValue)
+	if((bIsVariable || Pin->IsDefinedAsInputVariable()))
 	{
 		const TArray<FRigVMExternalVariableDef>& VMExternalVariableDefs = WorkData.VM->GetExternalVariableDefs();
 		for(int32 ExternalVariableIndex = 0; ExternalVariableIndex < VMExternalVariableDefs.Num(); ExternalVariableIndex++)
@@ -4442,12 +4331,11 @@ FRigVMOperand URigVMCompiler::FindOrAddRegister(const FRigVMVarExprAST* InVarExp
 	}
 
 	const ERigVMMemoryType MemoryType =
-		bIsLiteral ? ERigVMMemoryType::Literal:
-		(bIsDebugValue ? ERigVMMemoryType::Debug : ERigVMMemoryType::Work);
+		bIsLiteral ? ERigVMMemoryType::Literal : ERigVMMemoryType::Work;
 
 	TArray<FString> HashesWithSharedOperand;
 	
-	FRigVMOperand const* ExistingOperandPtr = WorkData.PinPathToOperand->Find(Hash);
+	ExistingOperandPtr = WorkData.PinPathToOperand->Find(Hash);
 	if (!ExistingOperandPtr)
 	{
 		if(WorkData.Settings.ASTSettings.bFoldAssignments) 		
@@ -4461,7 +4349,7 @@ FRigVMOperand URigVMCompiler::FindOrAddRegister(const FRigVMVarExprAST* InVarExp
 			{
 				if (const URigVMPin* VirtualPin = Cast<URigVMPin>(Proxy.GetSubject()))
 				{
-					const FString VirtualPinHash = GetPinHash(VirtualPin, InVarExpr, bIsDebugValue, CurrentCompilationFunction, Proxy);
+					const FString VirtualPinHash = GetPinHash(VirtualPin, InVarExpr, CurrentCompilationFunction, Proxy);
 					HashesWithSharedOperand.Add(VirtualPinHash);
 					if (Pin != VirtualPin)
 					{
@@ -4487,11 +4375,9 @@ FRigVMOperand URigVMCompiler::FindOrAddRegister(const FRigVMVarExprAST* InVarExp
 			WorkData.PinPathToOperand->Add(VirtualPinHash, ExistingOperand);
 		}
 		
-		if (!bIsDebugValue)
-		{
-			check(!WorkData.ExprToOperand.Contains(InVarExpr));
-			WorkData.ExprToOperand.Add(InVarExpr, ExistingOperand);
-		}
+		check(!WorkData.ExprToOperand.Contains(InVarExpr));
+		WorkData.ExprToOperand.Add(InVarExpr, ExistingOperand);
+		
 		return ExistingOperand;
 	}
 
@@ -4556,37 +4442,7 @@ FRigVMOperand URigVMCompiler::FindOrAddRegister(const FRigVMVarExprAST* InVarExp
 			ScriptStruct = GetScriptStructForCPPType(BaseCPPType);
 		}
 
-		if (!Operand.IsValid())
-		{
-			const int32 NumSlices = 1;
-			int32 Register = INDEX_NONE;
-
-			// debug watch register might already exists - look for them by name
-			if(bIsDebugValue)
-			{
-				Operand = WorkData.FindProperty(MemoryType, RegisterName);
-				if(Operand.IsValid())
-				{
-					FRigVMPropertyDescription Property = WorkData.GetProperty(Operand);
-					if(Property.IsValid())
-					{
-						if(ExistingOperandPtr == nullptr)
-						{
-							WorkData.PinPathToOperand->Add(Hash, Operand);
-						}
-						return Operand;
-					}
-				}
-			}
-		}
-
-		if(bIsDebugValue)
-		{
-			// debug values are always stored as arrays
-			CPPType = RigVMTypeUtils::ArrayTypeFromBaseType(CPPType);
-			JoinedDefaultValue = URigVMPin::GetDefaultValueForArray({ JoinedDefaultValue });
-		}
-		else if(Pin->GetDirection() == ERigVMPinDirection::Hidden)
+		if(Pin->GetDirection() == ERigVMPinDirection::Hidden)
 		{
 			bool bValidHiddenPin = false;
 			if(Pin->GetNode()->IsA<URigVMUnitNode>())
@@ -4655,11 +4511,8 @@ FRigVMOperand URigVMCompiler::FindOrAddRegister(const FRigVMVarExprAST* InVarExp
 		}
 	}
 	
-	if (!bIsDebugValue)
-	{
-		check(!WorkData.ExprToOperand.Contains(InVarExpr));
-		WorkData.ExprToOperand.Add(InVarExpr, Operand);
-	}
+	check(!WorkData.ExprToOperand.Contains(InVarExpr));
+	WorkData.ExprToOperand.Add(InVarExpr, Operand);
 
 	return Operand;
 }

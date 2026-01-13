@@ -61,8 +61,8 @@ DECLARE_EVENT_OneParam(IRigVMEditorAssetInterface, FOnRigVMRequestInspectMemoryS
 DECLARE_EVENT_OneParam( IRigVMEditorAssetInterface, FOnRigVMAssetChangedEvent, class UObject * );
 DECLARE_EVENT_OneParam(IRigVMEditorAssetInterface, FOnRigVMSetObjectBeingDebugged, UObject* /*InDebugObj*/);
 
-USTRUCT()
-struct UE_API FRigVMPythonSettings
+USTRUCT(MinimalAPI)
+struct FRigVMPythonSettings
 {
 	GENERATED_BODY();
 
@@ -722,7 +722,9 @@ protected:
 	bool bSuspendPythonMessagesForRigVMClient;
 	bool bMarkBlueprintAsStructurallyModifiedPending;
 
+	UE_API void UpdateDebugMemoryOnHost(URigVMHost* InHost);
 	
+	TOptional<TArray<TWeakObjectPtr<URigVMPin>>> WeakWatchedPins;
 
 	static FCriticalSection QueuedCompilerMessageDelegatesMutex;
 	static TArray<FOnRigVMReportCompilerMessage::FDelegate> QueuedCompilerMessageDelegates;

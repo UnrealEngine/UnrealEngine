@@ -288,7 +288,7 @@ public:
 	const FRigVMMemoryStorageStruct* GetLiteralMemory() const { return GetMemoryByType(ERigVMMemoryType::Literal); }
 
 	// The instanced debug watch memory
-	FRigVMMemoryStorageStruct* GetDebugMemory() { return GetMemoryByType(ERigVMMemoryType::Debug); }
+	UE_API FRigVMMemoryStorageStruct* GetDebugMemory(bool bCreateIfRequired = false);
 	const FRigVMMemoryStorageStruct* GetDebugMemory() const { return GetMemoryByType(ERigVMMemoryType::Debug); }
 
 	DECLARE_EVENT_TwoParams(URigVM, FRigVMExecutedEvent, class URigVMHost*, const FName&);
@@ -581,6 +581,11 @@ public:
 	bool IsProfilingEnabled() const
 	{
 		return IsInDebugMode() || VMRuntimeSettings.bEnableProfiling;
+	}
+
+	const FRigVMOperand* GetDebugOperandForOperand(const FRigVMOperand& InOperand) const
+	{
+		return GetRigVMExtendedExecuteContext().GetDebugOperandForOperand(InOperand);
 	}
 	
 	FRigVMDebugInfo& GetDebugInfo() { return DebugInfo.Get(); }

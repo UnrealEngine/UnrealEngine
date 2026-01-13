@@ -194,3 +194,54 @@ FString FRigVMExtendedExecuteContext::GetVMPathName() const
 {
 	return VM ? VM->GetPathName() : TEXT("Unknown VM");
 }
+
+const FRigVMOperand* FRigVMExtendedExecuteContext::GetDebugOperandForOperand(const FRigVMOperand& InOperand) const
+{
+	const FRigVMOperand KeyOperand(InOperand.GetMemoryType(), InOperand.GetRegisterIndex()); // no register offset
+	if (DebuggedOperands.Num() == OperandToDebugRegister.Num() || DebuggedOperands.Contains(KeyOperand))
+	{
+		if(const FRigVMOperand* DebugOperandPtr = OperandToDebugRegister.Find(KeyOperand))
+		{
+			return DebugOperandPtr;
+		}
+	}
+
+	return nullptr;
+}
+
+void FRigVMExtendedExecuteContext::MarkOperandForDebugging(const FRigVMOperand& InOperand, bool bEnableDebugging)
+{
+	const FRigVMOperand KeyOperand(InOperand.GetMemoryType(), InOperand.GetRegisterIndex(), INDEX_NONE /* remove register offset */);
+	if (bEnableDebugging && OperandToDebugRegister.Contains(KeyOperand))
+	{
+		DebuggedOperands.Add(KeyOperand);
+	}
+	else
+	{
+		DebuggedOperands.Remove(KeyOperand);
+	}
+}
+
+void FRigVMExtendedExecuteContext::UnmarkOperandForDebugging(const FRigVMOperand& InOperand)
+{
+	MarkOperandForDebugging(InOperand, false);
+}
+
+void FRigVMExtendedExecuteContext::MarkAllOperandsForDebugging(bool bEnableDebugging)
+{
+	if (bEnableDebugging)
+	{
+		DebuggedOperands.Reset();
+		DebuggedOperands.Reserve(OperandToDebugRegister.Num());
+		OperandToDebugRegister.GetKeys(DebuggedOperands);
+	}
+	else
+	{
+		DebuggedOperands.Reset();
+	}
+}
+
+void FRigVMExtendedExecuteContext::UnmarkAllOperandsForDebugging()
+{
+	DebuggedOperands.Reset();
+}

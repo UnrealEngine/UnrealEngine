@@ -1957,6 +1957,8 @@ void IRigVMEditorAssetInterface::RecompileVM()
 	RigGraphDisplaySettings.MaxMicroSecondsFrames.Reset();
 	RigGraphDisplaySettings.TotalMicroSecondsFrames.Reset();
 
+	WeakWatchedPins.Reset();
+
 	URigVM* VM = GetVM(true);
 	FRigVMExtendedExecuteContext* Context = GetRigVMExtendedExecuteContext();
 	if (VM && Context)
@@ -2274,6 +2276,63 @@ void IRigVMEditorAssetInterface::MarkDirtyDuringLoad()
 bool IRigVMEditorAssetInterface::IsMarkedDirtyDuringLoad() const
 {
 	return bDirtyDuringLoad;
+}
+
+void IRigVMEditorAssetInterface::UpdateDebugMemoryOnHost(URigVMHost* InHost)
+{
+	// potentially set up the debug information based on the watched pins
+	TArray<URigVMGraph*> Graphs = GetAllModels();
+	if (!WeakWatchedPins.IsSet())
+	{
+		WeakWatchedPins = TArray<TWeakObjectPtr<URigVMPin>>();
+			
+		for (int32 GraphIndex = 0; GraphIndex < Graphs.Num(); GraphIndex++)
+		{
+			for (URigVMNode* Node : Graphs[GraphIndex]->GetNodes())
+			{
+				for (URigVMPin* Pin : Node->GetPins())
+				{
+					if (Pin->RequiresWatch())
+					{
+						WeakWatchedPins.GetValue().Add(Pin);
+					}
+
+					if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
+					{
+						if (URigVMLibraryNode* LibraryNode = FunctionReferenceNode->LoadReferencedNode())
+						{
+							if (URigVMGraph* ContainedGraph = LibraryNode->GetContainedGraph())
+							{
+								Graphs.AddUnique(ContainedGraph);
+							}
+						}
+					}
+					else if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Node))
+					{
+						if (URigVMGraph* ContainedGraph = LibraryNode->GetContainedGraph())
+						{
+							Graphs.AddUnique(ContainedGraph);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if (Graphs[0]->GetRuntimeAST().IsValid())
+	{
+		URigVMCompiler* Compiler = URigVMCompiler::StaticClass()->GetDefaultObject<URigVMCompiler>();
+			
+		for (const TWeakObjectPtr<URigVMPin>& WeakPin : WeakWatchedPins.GetValue())
+		{
+			if (!WeakPin.IsValid())
+			{
+				continue;
+			}
+
+			Compiler->MarkDebugWatch(InHost->GetRigVMExtendedExecuteContext(), true, WeakPin.Get(), InHost->GetVM(), &PinToOperandMap, Graphs[0]->GetRuntimeAST());
+		}
+	}
 }
 
 void IRigVMEditorAssetInterface::RequestRigVMInit() const
@@ -2924,6 +2983,8 @@ void IRigVMEditorAssetInterface::SetObjectBeingDebugged(UObject* NewObject)
 	if(URigVMHost* NewRigBeingDebugged = Cast<URigVMHost>(NewObject))
 	{
 		NewRigBeingDebugged->bIsBeingDebugged = true;
+
+		UpdateDebugMemoryOnHost(NewRigBeingDebugged);
 	}
 	
 	ResetEarlyExitInstruction(true);
@@ -3533,20 +3594,13 @@ void IRigVMEditorAssetInterface::HandleModifiedEvent(ERigVMGraphNotifType InNoti
 						}
 						else
 						{
-							if(DebuggedHost->GetDebugMemory()->Num() == 0)
-							{
-								RequestAutoVMRecompilation();
-								(void)GetObject()->MarkPackageDirty();
-							}
-							else
-							{
-								Compiler->MarkDebugWatch(GetVMCompileSettings(), true, Pin, DebuggedHost->GetVM(), &PinToOperandMap, RuntimeAST);
-							}
+							(void)DebuggedHost->GetDebugMemory(true /* create if required */);
+							Compiler->MarkDebugWatch(DebuggedHost->GetRigVMExtendedExecuteContext(), true, Pin, DebuggedHost->GetVM(), &PinToOperandMap, RuntimeAST);
 						}
 					}
 					else
 					{
-						Compiler->MarkDebugWatch(GetVMCompileSettings(), false, Pin, DebuggedHost->GetVM(), &PinToOperandMap, RuntimeAST);
+						Compiler->MarkDebugWatch(DebuggedHost->GetRigVMExtendedExecuteContext(), false, Pin, DebuggedHost->GetVM(), &PinToOperandMap, RuntimeAST);
 					}
 				}
 				// break; fall through
@@ -3936,6 +3990,11 @@ void IRigVMEditorAssetInterface::InitializeArchetypeInstances()
 				InstanceHost->CopyExternalVariableDefaultValuesFromCDO();
 			}
 		}
+	}
+
+	if (URigVMHost* DebuggedHost = GetDebuggedRigVMHost())
+	{
+		UpdateDebugMemoryOnHost(DebuggedHost);
 	}
 }
 

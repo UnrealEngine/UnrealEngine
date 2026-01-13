@@ -81,6 +81,9 @@ struct FRigVMObjectVersion
 		// Object archive is now storing the version container
 		ObjectArchiveVersionContainerSerialization,
 
+		// Debug operand mapping simplified and moved to context only
+		DebugOperandMappingSimplified,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
