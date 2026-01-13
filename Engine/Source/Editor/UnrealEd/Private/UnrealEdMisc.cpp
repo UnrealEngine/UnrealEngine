@@ -105,6 +105,7 @@
 #include "Factories/FbxSkeletalMeshImportData.h"
 #include "Factories/FbxStaticMeshImportData.h"
 #include "OutputLogModule.h"
+#include "AI/NavigationSystemBase.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Async/TaskGraphInterfaces.h"
 
@@ -1291,6 +1292,13 @@ void FUnrealEdMisc::CB_MapChange( uint32 InFlags )
 			{
 				// Call CleanupWorld/InitWorld to detach components and some other stuff
 				World->ReInitWorld();
+
+				// ReInitWorld (just above) cleanup and initialize the world but InitWorld does not fully initialize the navigation system for the world.
+				// Do it here for map rebuilds ('Build All Levels').
+				if (InFlags & MapChangeEventFlags::MapRebuild)
+				{
+					FNavigationSystem::AddNavigationSystemToWorld(*World, FNavigationSystemRunMode::EditorMode);
+				}
 			}
 		}
 
