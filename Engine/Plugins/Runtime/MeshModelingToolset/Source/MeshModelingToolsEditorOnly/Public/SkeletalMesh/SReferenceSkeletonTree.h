@@ -99,7 +99,7 @@ struct FRefSkeletonTreeDelegates
 	FOnRefSkeletonTreeCanAcceptDrop	OnCanAcceptDrop;
 	FOnRefSkeletonTreeAcceptDrop	OnAcceptDrop;
 	FOnBoneRenamed					OnBoneRenamed;	
-	UE_DEPRECATED(5.8, TEXT("Instead use OnBoneElementNameCommitted which is explicit about the renamed element"))
+	UE_DEPRECATED(5.8, "Instead use OnBoneElementNameCommitted which is explicit about the renamed element")
 	FOnTextCommitted				OnBoneNameCommitted;
 
 	DECLARE_DELEGATE_ThreeParams(FOnBoneElementNameCommitted, const FText& /** ElementName */, ETextCommit::Type /** TextCommitType */, TSharedRef<FBoneElement> /** BoneElement */)
