@@ -50,8 +50,9 @@ void FillRayInfos(in uint2 ScreenCoord, inout float3 RayBegin, inout float3 RayE
 	const float2 UV = PixelCoord / float2(OutputResolution);
 	const float ClosestDepth = ConvertFromDeviceZ(0.0000001f);//ConvertFromDeviceZ(SceneDepthTexture.Load(uint3(PixelCoord, 0)));
 
-	RayBegin = PrimaryView.TranslatedWorldCameraOrigin;
-	RayEnd = ReconstructTranslatedWorldPositionFromDepth(UV, ClosestDepth);
+	const float3 ViewOffset = DFDemote(PrimaryView.PreViewTranslation);
+	RayBegin = PrimaryView.TranslatedWorldCameraOrigin - ViewOffset;
+	RayEnd = ReconstructTranslatedWorldPositionFromDepth(UV, ClosestDepth) - ViewOffset;
 	RayDirection = (RayEnd - RayBegin);
 }
 
@@ -346,7 +347,8 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID,
 		{
 			for(int BoundsIndex = BoundsOffset, BoundsEnd = BoundsOffset + BoundsSize; BoundsIndex < BoundsEnd; ++BoundsIndex)
 			{
-				AddAABBWS(BoundsMin[BoundsIndex].xyz, BoundsMax[BoundsIndex].xyz, float4(AABBColor.Color.x, AABBColor.Color.y, AABBColor.Color.z, 1));
+				AddAABBWS(BoundsMin[BoundsIndex].xyz, BoundsMax[BoundsIndex].xyz, 
+					float4(AABBColor.Color.x, AABBColor.Color.y, AABBColor.Color.z, 1));
 			}
 #if PERMUTATION_FIELD == 2
 			PrintIntegerField();

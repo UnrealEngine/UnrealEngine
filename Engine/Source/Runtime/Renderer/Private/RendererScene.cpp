@@ -2515,7 +2515,7 @@ void FScene::SetPhysicsField(FPhysicsFieldSceneProxy* PhysicsFieldSceneProxy)
 
 void FScene::ShowPhysicsField()
 {
-	// Set the shader print/debug values from game thread if
+	// Set the shader print/debug values if
 	// physics field visualisation has been enabled
 	if (PhysicsField && PhysicsField->FieldResource && PhysicsField->FieldResource->FieldInfos.bShowFields)
 	{
@@ -2538,12 +2538,13 @@ void FScene::ResetPhysicsField()
 
 void FScene::UpdatePhysicsField(FRDGBuilder& GraphBuilder, FViewInfo& View)
 {
-	if (PhysicsField)
+	if (PhysicsField && PhysicsField->FieldResource)
 	{
 		PhysicsField->FieldResource->FieldInfos.ViewOrigin = View.ViewMatrices.GetViewOrigin();
 		if (View.Family )
 		{
 			PhysicsField->FieldResource->FieldInfos.bShowFields = View.Family->EngineShowFlags.PhysicsField;
+			ShowPhysicsField();
 		}
 	}
 }

@@ -971,11 +971,6 @@ void UPhysicsFieldComponent::TickComponent(float DeltaTime, enum ELevelTick Tick
 	// Persistent ones will be destrtoyed on request by the field component itslef through the RemovePersistentCommand method
 	TransientCommands[(uint8)(EFieldCommandBuffer::CPUWriteBuffer)].Reset();
 
-	if (GetWorld() && GetWorld()->Scene)
-	{
-		GetWorld()->Scene->ShowPhysicsField();
-	}
-
 	MarkRenderDynamicDataDirty();
 }
 
