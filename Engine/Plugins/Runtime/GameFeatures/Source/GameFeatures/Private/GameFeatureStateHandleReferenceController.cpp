@@ -437,47 +437,61 @@ void FGameFeatureStateHandleReferenceController::RemoveReferences(const FGameFea
 		return;
 	}
 
-	TArray<TSharedRef<IPlugin>> Dependencies;
-	auto GetPluginDependencies =
-		[&Dependencies](TSharedRef<IPlugin> CurrentPlugin)
+	TArray<FString> PluginsToMoveToLoaded;
+	TArray<FString> PluginsToMoveToRegistered;
+	TArray<FString> PluginsToMoveToInstalled;
+	TArray<FString> PluginsToMoveToTerminate;
+	for (const FString& PluginURL : PluginsToDowngrade)
 	{
-		IPluginManager& PluginManager = IPluginManager::Get();
-		Dependencies.Reset();
+		const FGameFeatureStateRefCount* RefCount = Internal->GFPReferenceCount.Find(PluginURL);
 
-		const FPluginDescriptor& Desc = CurrentPlugin->GetDescriptor();
-		for (const FPluginReferenceDescriptor& Dependency : Desc.Plugins)
+		if (RefCount)
 		{
-			if (Dependency.bEnabled)
+			EGameFeaturePluginState TransitionState;
+			if (GetDowngradedTargetState(PluginURL, TransitionState))
 			{
-				if (TSharedPtr<IPlugin> FoundPlugin = PluginManager.FindEnabledPlugin(Dependency.Name))
+				EGameFeatureTargetState TargetState;
+				if (PluginStateToTargetState(TransitionState, TargetState))
 				{
-					Dependencies.Add(FoundPlugin.ToSharedRef());
+					if (TargetState == EGameFeatureTargetState::Installed && StateHandle.KeepRegistered())
+					{
+						TargetState = EGameFeatureTargetState::Registered;
+					}
+
+					switch (TargetState) {
+					case EGameFeatureTargetState::Active:
+						// Do nothing, we accept to be in all states, do not reactivate back
+						break;
+					case EGameFeatureTargetState::Loaded:
+						PluginsToMoveToLoaded.Add(PluginURL);
+						break;
+					case EGameFeatureTargetState::Registered:
+						PluginsToMoveToRegistered.Add(PluginURL);
+						break;
+					case EGameFeatureTargetState::Installed:
+						PluginsToMoveToInstalled.Add(PluginURL);
+						break;
+					default:
+						break;
+					}
+				}
+				else
+				{
+					UE_LOG(LogGameFeatureStateHandle, Error, TEXT("  failed to convert PluginState (%s) to TargetState, unsure what state downgrade plugin '%s'"), *UE::GameFeatures::ToString(TransitionState), *GetPluginNameFromURL(PluginURL));
 				}
 			}
-		}
-		return Dependencies;
-	};
-
-	UGameFeaturesSubsystem& GameFeatures = UGameFeaturesSubsystem::Get();
-
-	TArray<TSharedRef<IPlugin>> TopologicallySortedPlugins;
-	for (const FString& PluginURLToDowngrade : PluginsToDowngrade)
-	{
-		TSharedPtr<IPlugin> PluginShrPtr = IPluginManager::Get().FindPlugin(GetPluginNameFromURL(PluginURLToDowngrade));
-		if (PluginShrPtr.IsValid())
-		{
-			TopologicallySortedPlugins.Add(PluginShrPtr.ToSharedRef());
+			else
+			{
+				// TODO do we need to uninstall, install handles or is terminate just fine as it will transition through Uninstall
+				UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("  depends '%s' has no references left and was not builtin or was a UEFN island -> (Terminating)"), *GetPluginNameFromURL(PluginURL));
+				PluginsToMoveToTerminate.Add(PluginURL);
+			}
 		}
 		else
 		{
-			UE_LOG(LogGameFeatureStateHandle, Warning, TEXT("Failed to find '%s' in our PluginManager and cannot determine its topological order. Will lose track of this GFP"), *GetPluginNameFromURL(PluginURLToDowngrade));
+			UE_LOG(LogGameFeatureStateHandle, Error, TEXT("  depends '%s' was not in our ref count system, which should not be possible"), *GetPluginNameFromURL(PluginURL));
 		}
 	}
-
-	// We are unloading here, and need to make sure we do a topological sort to ensure we have a proper order in which our dependencies are first
-	// then reverse it so that when we change the state of our GFPs we are not going to be unloading a GFP that another GFP depends on
-	Algo::TopologicalSort(TopologicallySortedPlugins, GetPluginDependencies);
-	Algo::Reverse(TopologicallySortedPlugins);
 
 	struct FContext
 	{
@@ -497,80 +511,30 @@ void FGameFeatureStateHandleReferenceController::RemoveReferences(const FGameFea
 
 	TSharedRef Context = MakeShared<FContext>(MoveTemp(OnComplete));
 
-	// The callback will increase the ref count the context for each call to this, and the last call will trigger the ~FContext to trigger the OnComplete stage. 
-	FGameFeaturePluginLoadComplete ChangeStateCallback = FGameFeaturePluginLoadComplete::CreateLambda([Context](const UE::GameFeatures::FResult& Result)
+	// The callback will increase the ref count the context for each call to this, and the last call will trigger the ~FContext to trigger the OnComplete stage.
+	FMultipleGameFeaturePluginChangeStateComplete ChangeStateCallback = FMultipleGameFeaturePluginChangeStateComplete::CreateLambda([Context](const TMap<FString, UE::GameFeatures::FResult>& Results)
 	{
-		if (Result.HasError())
+		for (const TPair<FString, UE::GameFeatures::FResult>& Result : Results)
 		{
-			// possibly propagate an error, or if multiple errors happen what next?
-			Context->bError = true;
+			if (Result.Value.HasError())
+			{
+				// possibly propagate an error, or if multiple errors happen what next?
+				Context->bError = true;
+			}
 		}
 	});
 
-	UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("Downgrading %i references in reverse topological order"), TopologicallySortedPlugins.Num());
-	for (const TSharedRef<IPlugin>& PluginToDowngrade : TopologicallySortedPlugins)
-	{
-		FString PluginURL;
-		if (GameFeatures.GetPluginURLByName(PluginToDowngrade->GetName(), PluginURL))
-		{
-			const FGameFeatureStateRefCount* RefCount = Internal->GFPReferenceCount.Find(PluginURL);
+	UGameFeaturesSubsystem& GameFeatures = UGameFeaturesSubsystem::Get();
+	const bool bKeepRegistered = true;
 
-			if (RefCount)
-			{
-				EGameFeaturePluginState TransitionState;
-				if (GetDowngradedTargetState(PluginURL, TransitionState))
-				{
-					EGameFeatureTargetState TargetState;
-					if (PluginStateToTargetState(TransitionState, TargetState))
-					{
-						if (TargetState == EGameFeatureTargetState::Installed && StateHandle.KeepRegistered())
-						{
-							TargetState = EGameFeatureTargetState::Registered;
-						}
-
-						const bool bKeepRegistered = true;
-						switch (TargetState) {
-						case EGameFeatureTargetState::Active:
-							// Do nothing, we accept to be in all states, do not reactivate back
-							break;
-						case EGameFeatureTargetState::Loaded:
-							// Go to [Terminal, Loaded]
-							GameFeatures.DeactivateGameFeaturePlugin(PluginURL, ChangeStateCallback);
-							break;
-						case EGameFeatureTargetState::Registered:
-							// Go to [Terminal, Registered]
-							GameFeatures.UnloadGameFeaturePlugin(PluginURL, ChangeStateCallback, bKeepRegistered);
-							break;
-						case EGameFeatureTargetState::Installed:
-							// Go to [Terminal, Installed]
-							GameFeatures.UnloadGameFeaturePlugin(PluginURL, ChangeStateCallback, !bKeepRegistered);
-							break;
-						default:
-							break;
-						}
-					}
-					else
-					{
-						UE_LOG(LogGameFeatureStateHandle, Error, TEXT("  failed to convert PluginState (%s) to TargetState, unsure what state downgrade plugin '%s'"), *UE::GameFeatures::ToString(TransitionState), *GetPluginNameFromURL(PluginURL));
-					}
-				}
-				else
-				{
-					// TODO do we need to uninstall, install handles or is terminate just fine as it will transition through Uninstall
-					UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("  depends '%s' has no references left and was not builtin or was a UEFN island -> (Terminating)"), *GetPluginNameFromURL(PluginURL));
-					GameFeatures.TerminateGameFeaturePlugin(PluginURL, ChangeStateCallback);
-				}
-			}
-			else
-			{
-				UE_LOG(LogGameFeatureStateHandle, Error, TEXT("  depends '%s' was not in our ref count system, which should not be possible"), *GetPluginNameFromURL(PluginURL));
-			}
-		}
-		else
-		{
-			UE_LOG(LogGameFeatureStateHandle, Warning, TEXT("  unable to find URL for Plugin '%s', which should not be possible"), *PluginToDowngrade->GetName());
-		}
-	}
+	// Move all to [Terminal, Loaded]
+	GameFeatures.DeactivateGameFeaturePlugin(PluginsToMoveToLoaded, ChangeStateCallback);
+	// Move all to [Terminal, Registered]
+	GameFeatures.UnloadGameFeaturePlugin(PluginsToMoveToRegistered, ChangeStateCallback, bKeepRegistered);
+	// Move all to [Terminal, Installed]
+	GameFeatures.UnloadGameFeaturePlugin(PluginsToMoveToInstalled, ChangeStateCallback, !bKeepRegistered);
+	// Move all to [Terminal, Terminal]
+	GameFeatures.TerminateGameFeaturePlugin(PluginsToMoveToTerminate, ChangeStateCallback);
 }
 
 /** For all these functions, Register, Load, and Activate override the GameFeaturesSubsytem one to simply do for now:
