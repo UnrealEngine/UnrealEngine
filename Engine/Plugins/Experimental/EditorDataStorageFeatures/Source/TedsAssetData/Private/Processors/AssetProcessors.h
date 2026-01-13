@@ -37,6 +37,7 @@ public:
 	virtual void RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	void RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	virtual void PreRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
+	virtual void PostRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 	virtual void PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage) override;
 
 protected:

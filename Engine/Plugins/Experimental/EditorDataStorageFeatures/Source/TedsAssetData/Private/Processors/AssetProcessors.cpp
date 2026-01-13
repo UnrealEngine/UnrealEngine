@@ -190,11 +190,6 @@ void UTedsAssetDataFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& 
 	{
 		return;
 	}
-	
-	if (UE::Editor::AssetData::FTedsAssetDataModule* TedsAssetDataModule = FModuleManager::Get().GetModulePtr<UE::Editor::AssetData::FTedsAssetDataModule>("TedsAssetData"))
-	{
-		TedsAssetDataModule->OnAssetRegistryStorageInit().AddUObject(this, &UTedsAssetDataFactory::OnAssetDataStorageEnabled, &DataStorage);
-	}
 
 	if (FContentBrowserModule* ContentBrowserModule = FModuleManager::Get().GetModulePtr<FContentBrowserModule>("ContentBrowser"))
 	{
@@ -203,6 +198,21 @@ void UTedsAssetDataFactory::PreRegister(UE::Editor::DataStorage::ICoreProvider& 
 	
 	OnFavoritesChangedDelegateHandle = IContentBrowserSingleton::Get().RegisterOnFavoritesChangedHandler(
 		FOnFavoritesChanged::FDelegate::CreateUObject(this, &UTedsAssetDataFactory::OnFavoritesChanged, &DataStorage));
+}
+
+void UTedsAssetDataFactory::PostRegister(UE::Editor::DataStorage::ICoreProvider& DataStorage)
+{
+	if (UE::Editor::AssetData::FTedsAssetDataModule* TedsAssetDataModule = FModuleManager::Get().GetModulePtr<UE::Editor::AssetData::FTedsAssetDataModule>("TedsAssetData"))
+	{
+		if (TedsAssetDataModule->IsTedsAssetRegistryStorageEnabled())
+		{
+			OnAssetDataStorageEnabled(&DataStorage);
+		}
+		else
+		{
+			TedsAssetDataModule->OnAssetRegistryStorageInit().AddUObject(this, &UTedsAssetDataFactory::OnAssetDataStorageEnabled, &DataStorage);
+		}
+	}
 }
 
 void UTedsAssetDataFactory::PreShutdown(UE::Editor::DataStorage::ICoreProvider& DataStorage)
