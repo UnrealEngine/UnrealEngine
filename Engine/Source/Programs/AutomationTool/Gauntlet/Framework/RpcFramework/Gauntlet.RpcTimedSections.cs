@@ -93,8 +93,6 @@ namespace Gauntlet
 			/// <param name="ReportedPhase"></param>
 			public void OnAddToReport(TestPhase ReportedPhase)
 			{
-				ReportedPhase.AddTags([TestTag.RPC]);
-
 				if (ReportedPhase.outcome == TestPhaseOutcome.Interrupted
 					&& !ReportedPhase.GetStream().GetEvents()
 						.Where(E => E.Level == Logging.LogLevel.Error || E.Level == Logging.LogLevel.Critical).Any())
