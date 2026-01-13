@@ -4593,14 +4593,6 @@ void UEditorTRSGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 	}
 	else
 	{
-		InteractionScreenAxisDirection = GetScreenProjectedAxis(
-			GizmoViewContext,
-			GetAxisVector(EAxis::FromAxisList(GetInteractionAxisList())),
-			CurrentTransform)
-		.GetSafeNormal();
-
-		InteractionScreenCurrPos = PressPos.ScreenPosition;
-
 		FVector::FReal HitDepth;
 		if (GetRayParamIntersectionWithInteractionPlane(PressPos, HitDepth))
 		{
@@ -4870,37 +4862,50 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 	}
 	else
 	{
-		const FVector2D PreviousScreenPos = InteractionScreenCurrPos;
-		const FVector2D DragDir = DragPos.ScreenPosition - PreviousScreenPos;
+		FVector::FReal HitDepth;
+		if (GetRayParamIntersectionWithInteractionPlane(DragPos, HitDepth))
+		{
+			FVector HitPoint = DragPos.WorldRay.Origin + DragPos.WorldRay.Direction * HitDepth;
 
-		const float PixelToWorldRatio = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, CurrentTransform.GetLocation(), true);
+			const FVector DeltaToStart = HitPoint - InteractionPlanarStartPoint;
+			const FVector AxisToRemove = NormalToRemove * FVector::DotProduct(DeltaToStart, NormalToRemove);
 
-		const double ScreenDelta = FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir);
+			HitPoint -= AxisToRemove;
 
-		FVector Delta(
-			(GetInteractionAxisList() & EAxisList::X) ? PixelToWorldRatio * ScreenDelta : 0.0,
-			(GetInteractionAxisList() & EAxisList::Y) ? PixelToWorldRatio * ScreenDelta : 0.0,
-			(GetInteractionAxisList() & EAxisList::Z) ? PixelToWorldRatio * ScreenDelta : 0.0);
-		Delta = CurrentRotation * Delta;
+			FVector Delta = ComputePlanarTranslateDelta(InteractionPlanarCurrPoint, HitPoint);
 
-		FTransform CurrentTransformCopy = GetActiveTransform();
-		CurrentTransformCopy.AddToTranslation(Delta);
+			FTransform CurrentTransformCopy = GetActiveTransform();
+			CurrentTransformCopy.AddToTranslation(Delta);
 
-		SnapTranslate(Delta, GetInteractionAxisList(), DragPos.WorldRay);
+			SnapTranslate(Delta, GetInteractionAxisList(), DragPos.WorldRay);
 
-		const FTransform CameraTransform(GizmoViewContext->GetViewMatrix());
-		const FVector DeltaBeforeCameraMove = CameraTransform.InverseTransformPosition(Delta);
+			const FTransform CameraTransform(GizmoViewContext->GetViewMatrix());
+			const FVector DeltaBeforeCameraMove = CameraTransform.InverseTransformPosition(Delta);
 
-		ApplyTranslateDelta(Delta);
+			ApplyTranslateDelta(Delta);
 
-		const FTransform NewCameraTr(GizmoViewContext->GetViewMatrix());
-		const FVector DeltaAfterCameraMove = NewCameraTr.InverseTransformPosition(Delta);
-		// Compute DeltaCam: this is used to compensate for potential camera movement which might happen during ApplyTranslateDelta.
-		// Should be zero vector for most drag operations.
-		const FVector DeltaCam = DeltaAfterCameraMove - DeltaBeforeCameraMove;
-		Delta += DeltaCam;
+			const FTransform NewCameraTr(GizmoViewContext->GetViewMatrix());
+			const FVector DeltaAfterCameraMove = NewCameraTr.InverseTransformPosition(Delta);
+			// Compute DeltaCam: this is used to compensate for potential camera movement which might happen during ApplyTranslateDelta.
+			// Should be zero vector for most drag operations.
+			const FVector DeltaCam = DeltaAfterCameraMove - DeltaBeforeCameraMove;
+			Delta += DeltaCam;
 
-		InteractionScreenCurrPos = Delta.IsNearlyZero() ? PreviousScreenPos : DragPos.ScreenPosition;
+			// Re-use Delta here, as it's already been applied (so any invalid value returned here has no effect)
+			FVector TranslateDeltaFromStart = InteractionPlanarCurrPoint - InteractionPlanarStartPoint;
+			const FQuat Rotation = GetActiveTransform().GetRotation();
+			TranslateDeltaFromStart = Rotation.Inverse() * TranslateDeltaFromStart;
+
+			using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
+
+			InteractionPlanarCurrPoint += Delta;
+
+			// Update Debug
+			if (GizmoLocals::DoDebugDraw())
+			{
+				DebugData.InteractionCurrent.SetLocation(InteractionPlanarCurrPoint);
+			}
+		}
 	}
 
 	if (TranslateGroupElement)
