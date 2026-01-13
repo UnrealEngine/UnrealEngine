@@ -227,9 +227,17 @@ bool URuntimeVirtualTextureComponent::IsEnabledInScene() const
 				return false;
 			}
 
-			if (bUseMinMaterialQuality)
+			const ERuntimeVirtualTextureMaterialQuality CurrentQuality = ConvertMaterialQualityEnum(GetCachedScalabilityCVars().MaterialQualityLevel);
+
+			if (IsMobilePlatform(ShaderPlatform) && bUseMinMaterialQualityMobile)
 			{
-				ERuntimeVirtualTextureMaterialQuality CurrentQuality = ConvertMaterialQualityEnum(GetCachedScalabilityCVars().MaterialQualityLevel);
+				if (CurrentQuality < MinInGameMaterialQualityMobile)
+				{
+					return false;
+				}
+			}
+			else if (bUseMinMaterialQuality)
+			{
  				if (CurrentQuality < MinInGameMaterialQuality)
  				{
  					return false;
