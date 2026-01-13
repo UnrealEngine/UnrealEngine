@@ -1942,6 +1942,13 @@ void UStaticMeshComponent::PostEditUndo()
 	Super::PostEditUndo();
 }
 
+void UStaticMeshComponent::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	NotifyIfStaticMeshChanged();
+
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+}
+
 void UStaticMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	NotifyIfStaticMeshChanged();
