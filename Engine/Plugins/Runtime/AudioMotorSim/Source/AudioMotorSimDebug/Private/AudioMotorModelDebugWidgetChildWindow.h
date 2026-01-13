@@ -27,13 +27,7 @@ private:
     		return;
     	}
     	
-    	const bool bIsDrawingWindow = SlateIM::BeginWindowRoot(
-			GetWidgetName(),
-			{
-				.WindowTitle = WindowTitle,
-				.WindowSize = WindowSize
-			});
-
+    	const bool bIsDrawingWindow = SlateIM::BeginWindowRoot(GetWidgetName(), WindowTitle, WindowSize);
     	if (bIsDrawingWindow)
     	{
     		DrawWindow(DeltaTime);

@@ -57,15 +57,7 @@ void FSlateIMWindowBase::DrawWidget(float DeltaTime)
 		return;
 	}
 	
-	const bool bIsDrawingWindow = SlateIM::BeginWindowRoot(
-		GetWidgetName(),
-		{
-			.WindowTitle  = WindowTitle,
-			.WindowSize   = WindowSize,
-			.bAlwaysOnTop = bAlwaysOnTop
-		}
-	);
-
+	const bool bIsDrawingWindow = SlateIM::BeginWindowRoot(GetWidgetName(), WindowTitle, WindowSize);
 	if (bIsDrawingWindow)
 	{
 		DrawWindow(DeltaTime);
