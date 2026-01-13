@@ -8,6 +8,7 @@
 #endif
 
 #include "Dataflow/DataflowDebugDrawInterface.h"
+#include "Dataflow/DataflowSimpleDebugDrawMesh.h"
 
 #include "Engine/StaticMesh.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
@@ -41,6 +42,44 @@
 
 namespace UE::Dataflow
 {
+	namespace SelectionNodes::Private
+	{
+		static void DebugDrawBox(const FBox& InBox, const FTransform& InBoxTransform, IDataflowDebugDrawInterface& DataflowRenderingInterface)
+		{
+			DataflowRenderingInterface.SetLineWidth(1.0);
+			DataflowRenderingInterface.SetWireframe(true);
+			DataflowRenderingInterface.SetWorldPriority();
+			DataflowRenderingInterface.SetColor(FLinearColor::Red);
+
+			const FVector TransformedCenter = InBox.GetCenter() + InBoxTransform.GetTranslation();
+			const FVector ScaledExtent = InBox.GetExtent() * InBoxTransform.GetScale3D();
+			DataflowRenderingInterface.DrawBox(ScaledExtent, InBoxTransform.GetRotation(), TransformedCenter, 1.0);
+		}
+
+		static void DebugDrawSphere(const FSphere& InSphere, IDataflowDebugDrawInterface& DataflowRenderingInterface)
+		{
+			DataflowRenderingInterface.SetLineWidth(1.0);
+			DataflowRenderingInterface.SetWireframe(true);
+			DataflowRenderingInterface.SetWorldPriority();
+			DataflowRenderingInterface.SetColor(FLinearColor::Red);
+
+			DataflowRenderingInterface.DrawSphere(InSphere.Center, InSphere.W);
+		}
+
+		static void DebugDrawPlane(const FTransform& InPlaneTransform, float Size, int32 VtxPerEdge, IDataflowDebugDrawInterface& DataflowRenderingInterface)
+		{
+			DataflowRenderingInterface.SetLineWidth(1.0);
+			DataflowRenderingInterface.SetShaded(false);
+			DataflowRenderingInterface.SetWireframe(true);
+			DataflowRenderingInterface.SetWorldPriority();
+			DataflowRenderingInterface.SetColor(FLinearColor::Red);
+
+			FSimpleDebugDrawMesh Mesh;
+			Mesh.MakeRectangleMesh(FVector::ZeroVector, Size, Size, VtxPerEdge, VtxPerEdge);
+			Mesh.TransformVertices(InPlaneTransform);
+			DataflowRenderingInterface.DrawMesh(Mesh);
+		}
+	}
 
 	void GeometryCollectionSelectionNodes()
 	{
@@ -67,6 +106,9 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionTransformSelectionInBoxDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionTransformSelectionInSphereDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionTransformSelectionByFloatAttrDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionVertexSelectionByBoxDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionVertexSelectionBySphereDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionVertexSelectionByPlaneDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSelectFloatArrayIndicesInRangeDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionTransformSelectionByIntAttrDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionVertexSelectionCustomDataflowNode);
@@ -845,21 +887,179 @@ void FCollectionTransformSelectionInBoxDataflowNode::DebugDraw(UE::Dataflow::FCo
 {
 	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
 	{
-		const FBox& InBox = GetValue<FBox>(Context, &Box);
-		const FTransform& InTransform = GetValue<FTransform>(Context, &Transform);
+		const FBox& InBox = GetValue(Context, &Box);
+		const FTransform& InTransform = GetValue(Context, &Transform);
 
-		DataflowRenderingInterface.SetLineWidth(1.0);
-		DataflowRenderingInterface.SetWireframe(true);
-		DataflowRenderingInterface.SetWorldPriority();
-		DataflowRenderingInterface.SetColor(FLinearColor::Red);
-
-		const FVector TransformedCenter = InBox.GetCenter() + InTransform.GetTranslation();
-		const FVector ScaledExtent = InBox.GetExtent() * InTransform.GetScale3D();
-		DataflowRenderingInterface.DrawBox(ScaledExtent, InTransform.GetRotation(), TransformedCenter, 1.0);
+		UE::Dataflow::SelectionNodes::Private::DebugDrawBox(InBox, InTransform, DataflowRenderingInterface);
 	}
 }
 
 #endif
+
+//////////////////////////////////////////////////////////////////////////////////////////////////
+
+FCollectionVertexSelectionByBoxDataflowNode::FCollectionVertexSelectionByBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&Box);
+	RegisterInputConnection(&BoxTransform);
+
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&VertexSelection);
+}
+
+void FCollectionVertexSelectionByBoxDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+	else if (Out->IsA(&VertexSelection))
+	{
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		const FBox& InBox = GetValue(Context, &Box);
+		const FTransform& InBoxTransform = GetValue(Context, &BoxTransform);
+
+		GeometryCollection::Facades::FCollectionTransformSelectionFacade TransformSelectionFacade(InCollection);
+		TArray<bool> SelectedVertices;
+		TransformSelectionFacade.SelectVerticesInTransformedBox(InBox, InBoxTransform, SelectedVertices);
+
+		FDataflowVertexSelection OutVertexSelection;
+		OutVertexSelection.InitializeFromCollection(InCollection, false);
+		OutVertexSelection.SetFromArray(SelectedVertices);
+
+		SetValue(Context, MoveTemp(OutVertexSelection), &VertexSelection);
+	}
+}
+
+#if WITH_EDITOR
+
+bool FCollectionVertexSelectionByBoxDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+
+void FCollectionVertexSelectionByBoxDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		const FBox& InBox = GetValue(Context, &Box);
+		const FTransform& InBoxTransform = GetValue(Context, &BoxTransform);
+		UE::Dataflow::SelectionNodes::Private::DebugDrawBox(InBox, InBoxTransform, DataflowRenderingInterface);
+	}
+}
+
+#endif
+
+//////////////////////////////////////////////////////////////////////////////////////////////////
+
+FCollectionVertexSelectionBySphereDataflowNode::FCollectionVertexSelectionBySphereDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&Sphere);
+
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&VertexSelection);
+}
+
+void FCollectionVertexSelectionBySphereDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+	else if (Out->IsA(&VertexSelection))
+	{
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		const FSphere& InSphere = GetValue(Context, &Sphere);
+
+		GeometryCollection::Facades::FCollectionTransformSelectionFacade TransformSelectionFacade(InCollection);
+		TArray<bool> SelectedVertices;
+		TransformSelectionFacade.SelectVerticesInSphere(InSphere, SelectedVertices);
+
+		FDataflowVertexSelection OutVertexSelection;
+		OutVertexSelection.InitializeFromCollection(InCollection, false);
+		OutVertexSelection.SetFromArray(SelectedVertices);
+
+		SetValue(Context, MoveTemp(OutVertexSelection), &VertexSelection);
+	}
+}
+
+#if WITH_EDITOR
+
+bool FCollectionVertexSelectionBySphereDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+
+void FCollectionVertexSelectionBySphereDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		const FSphere& InSphere = GetValue(Context, &Sphere);
+		UE::Dataflow::SelectionNodes::Private::DebugDrawSphere(InSphere, DataflowRenderingInterface);
+	}
+}
+
+#endif
+
+//////////////////////////////////////////////////////////////////////////////////////////////////
+
+FCollectionVertexSelectionByPlaneDataflowNode::FCollectionVertexSelectionByPlaneDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&PlaneTransform);
+
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&VertexSelection);
+}
+
+void FCollectionVertexSelectionByPlaneDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+	else if (Out->IsA(&VertexSelection))
+	{
+		const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+		const FTransform& InPlaneTransform = GetValue(Context, &PlaneTransform);
+
+		GeometryCollection::Facades::FCollectionTransformSelectionFacade TransformSelectionFacade(InCollection);
+		TArray<bool> SelectedVertices;
+
+		const FPlane InPlane(InPlaneTransform.GetLocation(), InPlaneTransform.GetUnitAxis(EAxis::Z));
+		TransformSelectionFacade.SelectVerticesOnPlaneSide(InPlane, bPositiveSide, SelectedVertices);
+
+		FDataflowVertexSelection OutVertexSelection;
+		OutVertexSelection.InitializeFromCollection(InCollection, false);
+		OutVertexSelection.SetFromArray(SelectedVertices);
+
+		SetValue(Context, MoveTemp(OutVertexSelection), &VertexSelection);
+	}
+}
+
+#if WITH_EDITOR
+
+bool FCollectionVertexSelectionByPlaneDataflowNode::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+
+void FCollectionVertexSelectionByPlaneDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		const FTransform& InPlaneTransform = GetValue(Context, &PlaneTransform);
+		UE::Dataflow::SelectionNodes::Private::DebugDrawPlane(InPlaneTransform, PlaneSize, PlaneResolution, DataflowRenderingInterface);
+	}
+}
+
+#endif
+
 
 //////////////////////////////////////////////////////////////////////////////////////////////////
 

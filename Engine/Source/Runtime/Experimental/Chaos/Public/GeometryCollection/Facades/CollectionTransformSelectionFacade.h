@@ -132,6 +132,24 @@ namespace GeometryCollection::Facades
 		/** Return a map from parent of bone to the selected bones with that parent */
 		CHAOS_API TMap<int32, TArray<int32>> GetClusteredSelections(const TArray<int32>& InSelection) const;
 
+		/**
+		* Fill an array of bool that contains whether or not a vertex is contained in a transformed box
+		* The transformed box must be in collection space
+		*/
+		CHAOS_API void SelectVerticesInTransformedBox(const FBox& InBox, const FTransform& InBoxTransform, TArray<bool>& OutVertexSelection) const;
+
+		/**
+		* Fill an array of bool that contains whether or not a vertex is contained in a sphere
+		* The sphere must be in collection space
+		*/
+		CHAOS_API void SelectVerticesInSphere(const FSphere& InSphere, TArray<bool>& OutVertexSelection) const;
+
+		/**
+		* Fill an array of bool that contains whether or not a vertex is on a specific side of a plane 
+		* The plane must be defined in collection space
+		*/
+		CHAOS_API void SelectVerticesOnPlaneSide(const FPlane& InPlane, bool bUsePositiveSide, TArray<bool>& OutVertexSelection) const;
+
 		/** 
 		* Returns indices of bones where all the vertices or at least one vertex of the bone is inside InBox 
 		*/

@@ -996,7 +996,6 @@ public:
 #endif //WITH_EDITOR
 };
 
-
 /**
  *
  * Selects bones if their Vertices/BoundingBox/Centroid in a sphere
@@ -1051,6 +1050,129 @@ public:
 #endif //WITH_EDITOR
 };
 
+
+/**
+ *
+ * Selects vertices they are contained in a transformed box
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FCollectionVertexSelectionByBoxDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionVertexSelectionByBoxDataflowNode, "CollectionVertexSelectByBox", "GeometryCollection|Selection|Vertex", "In BoundingBox Points Transformed")
+
+public:
+	FCollectionVertexSelectionByBoxDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	/** GeometryCollection for the selection */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** Box to contain Vertices */
+	UPROPERTY(EditAnywhere, Category = "Select", meta = (DataflowInput))
+	FBox Box = FBox(FVector(-50), FVector(+50));
+
+	/** Transform for the box */
+	UPROPERTY(EditAnywhere, Category = "Select", meta = (DataflowInput))
+	FTransform BoxTransform;
+
+	/** selected vertices */
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowVertexSelection VertexSelection;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+#if WITH_EDITOR
+	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
+#endif //WITH_EDITOR
+};
+
+
+/**
+ *
+ * Selects vertices they are contained in a sphere
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FCollectionVertexSelectionBySphereDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionVertexSelectionBySphereDataflowNode, "CollectionVertexSelectBySphere", "GeometryCollection|Selection|Vertex", "In Points Radius Center")
+
+public:
+	FCollectionVertexSelectionBySphereDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	/** GeometryCollection for the selection */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** sphere to select vertices */
+	UPROPERTY(EditAnywhere, Category = "Select", meta = (DataflowInput))
+	FSphere Sphere = FSphere(FVector(0, 0, 0), 50.0);
+
+	/** selected vertices */
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowVertexSelection VertexSelection;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+#if WITH_EDITOR
+	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
+#endif //WITH_EDITOR
+};
+
+/**
+ *
+ * Selects vertices they are contained on a place side 
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FCollectionVertexSelectionByPlaneDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionVertexSelectionByPlaneDataflowNode, "CollectionVertexSelectByPlane", "GeometryCollection|Selection|Vertex", "Side Points Normal")
+
+public:
+	FCollectionVertexSelectionByPlaneDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	/** GeometryCollection for the selection */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** plane to select vertices */
+	UPROPERTY(EditAnywhere, Category = "Select", meta = (DataflowInput))
+	FTransform PlaneTransform = FTransform(FRotator(0, 90, 0));
+
+	/** true to use the positive side of the plane */
+	UPROPERTY(EditAnywhere, Category = "Select")
+	bool bPositiveSide = true;
+
+	/** selected vertices */
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowVertexSelection VertexSelection;
+
+	/** Size of the debug draw plane in cm */
+	UPROPERTY(EditAnywhere, Category = "DebugDraw", meta=(Units=cm, ClampMin = "0.001", UIMin = "0.001"))
+	float PlaneSize = 200;
+
+	/** number of vertices along an edge of the debug draw plane */
+	UPROPERTY(EditAnywhere, Category = "DebugDraw", meta = (ClampMin = "2", UIMin = "2"))
+	int32 PlaneResolution = 20;
+
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+#if WITH_EDITOR
+	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
+#endif //WITH_EDITOR
+};
 
 /**
  *
