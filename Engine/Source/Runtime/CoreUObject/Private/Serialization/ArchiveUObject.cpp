@@ -143,7 +143,7 @@ FArchive& FArchiveUObject::SerializeWeakObjectPtr(FArchive& Ar, FWeakObjectPtr& 
 	
 		Ar << Object;
 	
-		if (Ar.IsLoading() || Ar.IsModifyingWeakAndStrongReferences())
+		if (Ar.IsLoading() || (Ar.IsModifyingWeakAndStrongReferences() && !Ar.IsSaving()))
 		{
 			Value = Object;
 		}
