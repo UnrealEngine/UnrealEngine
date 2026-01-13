@@ -87,7 +87,7 @@ struct FControlKeyframeData
  * or any other widget that would need to deffer keyframing. 
  */
 	
-struct CONTROLRIGEDITOR_API FControlRigKeyframer
+struct FControlRigKeyframer
 {
 	~FControlRigKeyframer();
 	

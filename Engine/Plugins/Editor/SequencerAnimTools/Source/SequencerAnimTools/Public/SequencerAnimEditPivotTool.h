@@ -8,12 +8,7 @@
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "Framework/Commands/Commands.h"
 #include "BaseSequencerAnimTool.h"
-#include "EditMode/ControlRigEditModeUtil.h"
-#include "ScopedTransaction.h"
-#include "Sequencer/EditModeAnimationUtil.h"
 #include "Styling/AppStyle.h"
-#include "Transform/TransformConstraintUtil.h"
-
 #include "SequencerAnimEditPivotTool.generated.h"
 
 class FControlRigInteractionScope;
@@ -57,9 +52,10 @@ public:
 struct FSelectionDuringDrag
 {
 	ULevelSequence* LevelSequence;
+	FFrameNumber CurrentFrame;
 	FTransform CurrentTransform;
-};
 
+};
 struct FControlRigSelectionDuringDrag : public FSelectionDuringDrag
 {
 	UControlRig* ControlRig;
@@ -75,6 +71,7 @@ struct FControlRigMappings
 {
 	TWeakObjectPtr<UControlRig> ControlRig;
 
+	FTransform GetParentTransform() const;
 	TOptional<FTransform> GetWorldTransform(const FName& Name) const;
 	void SetFromWorldTransform(const FName& Name, const FTransform& WorldTransform);
 	TArray<FName> GetAllControls() const;
@@ -196,7 +193,7 @@ protected:
 	FTransform StartDragTransform;
 	bool bGizmoBeingDragged = false;
 	bool bManipulatorMadeChange = false;
-	TUniquePtr<FScopedTransaction> Transaction = nullptr;
+	int32 TransactionIndex = -1;
 	TArray<FControlRigSelectionDuringDrag> ControlRigDrags;
 	TArray<FActorSelectonDuringDrag> ActorDrags;
 	TArray<TSharedPtr<FControlRigInteractionScope>> InteractionScopes;
@@ -249,30 +246,6 @@ public:
 private:
 	TSharedPtr<FUICommandList> CommandBindings;
 	void ResetPivot();
-
-	// Stores data related to InControlRig to prepare its manipulation
-	void PrepareRigForManipulation(UControlRig* InControlRig);
-	
-	// Stores data related to InActor to prepare its manipulation
-	void PrepareActorForManipulation(AActor* InActor);
-	
-	// Updates a control using provided FControlRigSelectionDuringDrag data.
-	void SetControlTransform(const FControlRigSelectionDuringDrag& InControlDrag);
-	
-	// Current transform context.
-	FControlRigInteractionTransformContext TransformContext;
-	
-	// Used to store and apply keyframes. (if deferred)
-	UE::AnimationEditMode::FControlRigKeyframer Keyframer;
-	
-	// Per control constraints cache.
-	UE::TransformConstraintUtil::FConstraintsInteractionCache ConstraintsCache;
-	
-	// Per ControlRig dependencies between the selected controls during interaction.
-	TMap<UControlRig*, UE::ControlRigEditMode::FInteractionDependencyCache> InteractionDependencies;
-	
-	// Updates the components bound to the control rigs for a responsive feedback
-	void UpdateBoundComponents();
 
 public:
 	static FSavedMappings SavedPivotLocations;
