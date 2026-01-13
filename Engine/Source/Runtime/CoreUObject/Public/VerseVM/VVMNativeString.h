@@ -35,10 +35,10 @@ class FNativeString
 	struct FCopyOnWriteContents final
 	{
 		FCopyOnWriteContents() = default;
-		FCopyOnWriteContents(const FUtf8String& String)
-			: String(String) {}
-		FCopyOnWriteContents(FUtf8String&& String)
-			: String(String) {}
+		FCopyOnWriteContents(const FUtf8String& InString)
+			: String(InString) {}
+		FCopyOnWriteContents(FUtf8String&& InString)
+			: String(MoveTemp(InString)) {}
 
 		FUtf8String String;
 		mutable int32 CachedHash = 0;
@@ -70,10 +70,10 @@ class FNativeString
 	struct FCopyOnWrite final
 	{
 		UE_FORCEINLINE_HINT FCopyOnWrite() = default;
-		UE_FORCEINLINE_HINT FCopyOnWrite(const FUtf8String& String)
-			: Payload(MakeShared<FCopyOnWriteContents, ESPMode::ThreadSafe>(String)) {}
-		UE_FORCEINLINE_HINT FCopyOnWrite(FUtf8String&& String)
-			: Payload(MakeShared<FCopyOnWriteContents, ESPMode::ThreadSafe>(String)) {}
+		UE_FORCEINLINE_HINT FCopyOnWrite(const FUtf8String& InString)
+			: Payload(MakeShared<FCopyOnWriteContents, ESPMode::ThreadSafe>(InString)) {}
+		UE_FORCEINLINE_HINT FCopyOnWrite(FUtf8String&& InString)
+			: Payload(MakeShared<FCopyOnWriteContents, ESPMode::ThreadSafe>(MoveTemp(InString))) {}
 
 		const FUtf8String& Read() const
 		{
