@@ -124,6 +124,12 @@ public:
 		 * Must be a 3 letter ISO-639-2/T code.
 		 */
 		uint8 Language[3] { 'u','n','d' };
+
+		/**
+		 * If set this gets written as an `udta`/`name` box into the track to
+		 * give the track a human readable label.
+		 */
+		FString Name;
 	};
 
 

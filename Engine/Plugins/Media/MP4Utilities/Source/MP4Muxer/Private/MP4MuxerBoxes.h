@@ -938,5 +938,47 @@ protected:
 };
 
 
+class FBoxUDTA : public FBoxBase
+{
+public:
+	FBoxUDTA() : FBoxBase(BoxAtom('u','d','t','a'))
+	{ }
+	virtual ~FBoxUDTA() = default;
+protected:
+};
+
+
+class FBoxNAMEbase : public FBoxBase
+{
+public:
+	FBoxNAMEbase() : FBoxBase(BoxAtom('n','a','m','e'))
+	{ }
+	virtual ~FBoxNAMEbase() = default;
+
+	void SetName(const FString& InName)
+	{ Name = InName; }
+
+	bool BuildData(const FBoxBuilderData& InOutBuilderData) override;
+protected:
+	FString Name;
+};
+
+class FBoxNAME : public FBoxFull
+{
+public:
+	FBoxNAME() : FBoxFull(BoxAtom('n','a','m','e'))
+	{ }
+	virtual ~FBoxNAME() = default;
+
+	void SetName(const FString& InName)
+	{ Name = InName; }
+
+	bool BuildData(const FBoxBuilderData& InOutBuilderData) override;
+protected:
+	FString Name;
+};
+
+
+
 }
 

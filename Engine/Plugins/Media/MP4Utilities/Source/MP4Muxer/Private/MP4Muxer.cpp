@@ -442,6 +442,18 @@ bool FMP4RawMuxer::WriteFileStart()
 			return false;
 		}
 
+		// Track name, if any.
+		if (!TrackSpecs[TrackIdx].Name.IsEmpty())
+		{
+			MP4MuxerBoxes::FBoxUDTA* UDTA = new MP4MuxerBoxes::FBoxUDTA;
+			// Write the name in a simple box. Most tools expect it that way even though it
+			// should be a full box according to Apple (the `name` box is defined by QuickTime)
+			MP4MuxerBoxes::FBoxNAMEbase* NAME = new MP4MuxerBoxes::FBoxNAMEbase;
+			NAME->SetName(TrackSpecs[TrackIdx].Name);
+			TRAK->AddChild(UDTA);
+			UDTA->AddChild(NAME);
+		}
+
 		// DINF/DREF/URL
 		MP4MuxerBoxes::FBoxDINF* DINF = new MP4MuxerBoxes::FBoxDINF;
 		MINF->AddChild(DINF);

@@ -2,6 +2,7 @@
 
 #include "MP4MuxerBoxes.h"
 #include "Math/NumericLimits.h"
+#include "Containers/StringConv.h"
 
 namespace MP4MuxerBoxes
 {
@@ -1213,6 +1214,39 @@ bool FBoxELST::RewriteChanges(FRewriteBoxChangeDelegate InRewriteBoxChangeDelega
 		return true;
 	}
 	return InRewriteBoxChangeDelegate.Execute(AbsoluteFileOffset + EditDurationPatchOffset, MakeConstArrayView(CompiledBoxData.GetData() + EditDurationPatchOffset, Version == 1 ? 8 : 4));
+}
+
+
+bool FBoxNAMEbase::BuildData(const FBoxBuilderData& InOutBuilderData)
+{
+	// Convert the name into an UTF8 array
+	TArray<uint8> UTF8Data;
+	FTCHARToUTF8 cnv(*Name);
+	int32 Len = cnv.Length();
+	UTF8Data.AddUninitialized(Len);
+	FMemory::Memcpy(UTF8Data.GetData(), cnv.Get(), Len);
+
+	FBoxBase::BuildData(InOutBuilderData);
+	FBoxDataWriter dw(CompiledBoxData);
+	dw.PutAlignedArray(UTF8Data);
+	Size = dw.GetBytePosition();
+	return true;
+}
+
+bool FBoxNAME::BuildData(const FBoxBuilderData& InOutBuilderData)
+{
+	// Convert the name into an UTF8 array
+	TArray<uint8> UTF8Data;
+	FTCHARToUTF8 cnv(*Name);
+	int32 Len = cnv.Length();
+	UTF8Data.AddUninitialized(Len);
+	FMemory::Memcpy(UTF8Data.GetData(), cnv.Get(), Len);
+
+	FBoxFull::BuildData(InOutBuilderData);
+	FBoxDataWriter dw(CompiledBoxData);
+	dw.PutAlignedArray(UTF8Data);
+	Size = dw.GetBytePosition();
+	return true;
 }
 
 

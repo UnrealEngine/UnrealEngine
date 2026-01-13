@@ -348,7 +348,21 @@ namespace MP4Boxes
 			TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> NameBox = UdtaBox->FindBoxRecursive<FMP4BoxBase>(MP4Utilities::MakeBoxAtom('n','a','m','e'), 0);
 			if (NameBox.IsValid() && NameBox->GetBoxData().Num())
 			{
-				CommonMetadata.Name = FString::ConstructFromPtrSize(reinterpret_cast<const ANSICHAR*>(NameBox->GetBoxData().GetData()), NameBox->GetBoxData().Num());
+				// Some tools write the `name` box as a simple box, others as a full box.
+				// The `name` box is not defined by ISO/IEC 14496-12 but by Apple QuickTime (see https://developer.apple.com/documentation/quicktime-file-format/name_atom)
+				// where it is defined as a full box, so technically all tools would have to write it as a full box.
+				TConstArrayView<uint8> bd(NameBox->GetBoxData());
+				// Check if the first byte, which would be the version when this is a full box, is small enough to actually be a version number
+				// and also small enough to not be a printable character. Check the second byte as well, which would be bits 16-23 of the flags
+				// which is assumed to be zero for a full `name` box.
+				if (bd.Num() >= 4 && bd[0] < 10U && bd[1] == 0)
+				{
+					CommonMetadata.Name = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(NameBox->GetBoxData().GetData()+4), NameBox->GetBoxData().Num()-4);
+				}
+				else
+				{
+					CommonMetadata.Name = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(NameBox->GetBoxData().GetData()), NameBox->GetBoxData().Num());
+				}
 			}
 		}
 		TSharedPtr<FMP4BoxHDLR, ESPMode::ThreadSafe> HdlrBox = MdiaBox->FindBoxRecursive<FMP4BoxHDLR>(MP4Utilities::MakeBoxAtom('h','d','l','r'), 0);
