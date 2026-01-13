@@ -32,6 +32,8 @@ struct VNativeStruct : VObject
 	/// Allocate a new blank VNativeStruct
 	static VNativeStruct& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType);
 
+	VNativeStruct& Duplicate(FAllocationContext Context);
+
 protected:
 	friend class FInterpreter;
 
@@ -42,8 +44,6 @@ protected:
 	VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType);
 	VNativeStruct(FAllocationContext Context);
 	~VNativeStruct();
-
-	VNativeStruct& Duplicate(FAllocationContext Context);
 
 	ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	uint32 GetTypeHashImpl();

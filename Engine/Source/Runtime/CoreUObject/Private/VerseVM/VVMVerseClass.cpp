@@ -1202,7 +1202,8 @@ bool TraverseValueInternal(
 	}
 	else if (Verse::VArrayBase* Array = Value.DynamicCast<Verse::VArrayBase>())
 	{
-		for (int32 ElementIndex = 0; ElementIndex < Array->Num(); ++ElementIndex)
+		uint32 ArrayNum = Array->Num();
+		for (uint32 ElementIndex = 0; ElementIndex < ArrayNum; ++ElementIndex)
 		{
 			FString NewPrefix;
 
