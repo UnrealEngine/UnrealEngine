@@ -24,7 +24,10 @@ FInputRayHit UViewportClickInteraction::IsHitByClick(const FInputDeviceRay& InCl
 {
 	if (UViewportInteractionsBehaviorSource* const ViewportInteractionBehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
-		ViewportInteractionBehaviorSource->SetMouseCursorOverride(EMouseCursor::Crosshairs);
+		if (!ViewportInteractionBehaviorSource->IsGizmoDragging())
+		{
+			ViewportInteractionBehaviorSource->SetMouseCursorOverride(EMouseCursor::Crosshairs);
+		}
 	}
 
 	return FInputRayHit(0.0f);
