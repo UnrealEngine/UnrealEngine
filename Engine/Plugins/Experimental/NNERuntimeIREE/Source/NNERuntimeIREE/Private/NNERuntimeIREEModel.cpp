@@ -442,7 +442,7 @@ namespace UE::NNERuntimeIREE
 				return MakeShared<UE::NNE::FSharedModelData>(FSharedBuffer::TakeOwnership(Data, DataSize, FMemory::Free), IREE_HAL_HEAP_BUFFER_ALIGNMENT);
 			}
 
-			static TSharedPtr<FModule> Make(const FString& InVmfbPath, TSharedRef<UE::NNE::FSharedModelData> ModelData, const UNNERuntimeIREEModuleMetaData& InModuleMetaData)
+			static TSharedPtr<FModule> Make(const FString& InVmfbPath, TSharedRef<UE::NNE::FSharedModelData> ModelData, const FModuleMetaData& InModuleMetaData)
 			{
 				check(!InVmfbPath.IsEmpty());
 				check(!InModuleMetaData.FunctionMetaData.IsEmpty());
@@ -1072,7 +1072,7 @@ namespace UE::NNERuntimeIREE
 
 		}
 
-		TSharedPtr<FModel> FModel::Make(UE::NNERuntimeIREE::Private::FEnvironment& InEnvironment, const FString& InDirPath, const FString& InSharedLibraryFileName, const FString& InVmfbFileName, const FString& InLibraryQueryFunctionName, const UNNERuntimeIREEModuleMetaData& InModuleMetaData)
+		TSharedPtr<FModel> FModel::Make(UE::NNERuntimeIREE::Private::FEnvironment& InEnvironment, const FString& InDirPath, const FString& InSharedLibraryFileName, const FString& InVmfbFileName, const FString& InLibraryQueryFunctionName, const FModuleMetaData& InModuleMetaData)
 		{
 			check(!InSharedLibraryFileName.IsEmpty());
 			check(!InVmfbFileName.IsEmpty());
@@ -1613,7 +1613,7 @@ namespace UE::NNERuntimeIREE
 
 		}
 
-		TSharedPtr<FModel> FModel::Make(const FString& InDirPath, TConstArrayView64<uint8> VmfbData, const UNNERuntimeIREEModuleMetaData& InModuleMetaData, const TMap<FString, TConstArrayView<uint8>>& Executables)
+		TSharedPtr<FModel> FModel::Make(const FString& InDirPath, TConstArrayView64<uint8> VmfbData, const FModuleMetaData& InModuleMetaData, const TMap<FString, TConstArrayView<uint8>>& Executables)
 		{
 			check(!InDirPath.IsEmpty());
 			check(!VmfbData.IsEmpty());

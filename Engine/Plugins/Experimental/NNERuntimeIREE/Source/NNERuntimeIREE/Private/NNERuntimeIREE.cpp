@@ -243,6 +243,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREECpu::CreateModelData(const 
 	SCOPED_NAMED_EVENT_TEXT("UNNERuntimeIREECpu::CreateModelData", FColor::Magenta);
 
 #if WITH_EDITOR
+	using namespace UE::NNERuntimeIREE;
 	using namespace UE::NNERuntimeIREE::Private;
 
 	const FString TargetPlatformName = GetTargetPlatformName(TargetPlatform);
@@ -343,14 +344,14 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREECpu::CreateModelData(const 
 		}
 		if (IREEModelData->ModuleMetaData.IsEmpty())
 		{
-			TWeakObjectPtr<UNNERuntimeIREEModuleMetaData> CompilerModuleMetaData = NewObject<UNNERuntimeIREEModuleMetaData>();
-			if (!CompilerModuleMetaData->ParseFromBuffer(FileData))
+			FModuleMetaData CompilerModuleMetaData{};
+			if (!CompilerModuleMetaData.ParseFromBuffer(FileData))
 			{
 				UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to parse meta data %s"), *FileIdString);
 				return TSharedPtr<UE::NNE::FSharedModelData>();
 			}
 			FMemoryWriter64 Writer(IREEModelData->ModuleMetaData, /*bIsPersitent =*/ true);
-			CompilerModuleMetaData->Serialize(Writer);
+			CompilerModuleMetaData.Serialize(Writer);
 		}
 		{
 			FMemoryWriter64 Writer(IREEModelData->CompilerResult, /*bIsPersitent =*/ true);
@@ -424,6 +425,7 @@ TSharedPtr<UE::NNE::IModelCPU> UNNERuntimeIREECpu::CreateModelCPU(const TObjectP
 {
 	check(ModelData != nullptr);
 
+	using namespace UE::NNERuntimeIREE;
 	using namespace UE::NNERuntimeIREE::Private;
 
 	if (CanCreateModelCPU(ModelData) != ECanCreateModelCPUStatus::Ok)
@@ -449,13 +451,13 @@ TSharedPtr<UE::NNE::IModelCPU> UNNERuntimeIREECpu::CreateModelCPU(const TObjectP
 		return TSharedPtr<UE::NNE::IModelCPU>();
 	}
 
-	TWeakObjectPtr<UNNERuntimeIREEModuleMetaData> ModuleMetaData = NewObject<UNNERuntimeIREEModuleMetaData>();
+	FModuleMetaData ModuleMetaData{};
 	{
 		FMemoryReaderView Reader(IREEModelData->ModuleMetaData, /*bIsPersitent =*/ true);
-		ModuleMetaData->Serialize(Reader);
+		ModuleMetaData.Serialize(Reader);
 	}
 
-	if (ModuleMetaData->FunctionMetaData.IsEmpty())
+	if (ModuleMetaData.FunctionMetaData.IsEmpty())
 	{
 		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to parse the module meta data, please reimport the original model"));
 		return TSharedPtr<UE::NNE::IModelCPU>();
@@ -494,7 +496,7 @@ TSharedPtr<UE::NNE::IModelCPU> UNNERuntimeIREECpu::CreateModelCPU(const TObjectP
 	const FString SharedLibraryDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetSharedLibDirPath(UGameplayStatics::GetPlatformName(), GetRuntimeName(), FileIdString)));
 	const FString SharedLibrarySubDirFullPath = FPaths::Combine(SharedLibraryDirFullPath, ArchitectureInfo.RelativeDirPath);
 
-	TSharedPtr<UE::NNE::IModelCPU> Model = UE::NNERuntimeIREE::CPU::FModel::Make(*Environment, SharedLibrarySubDirFullPath, ArchitectureInfo.SharedLibraryFileName, ArchitectureInfo.VmfbFileName, ArchitectureInfo.SharedLibraryEntryPointName, *ModuleMetaData);
+	TSharedPtr<UE::NNE::IModelCPU> Model = UE::NNERuntimeIREE::CPU::FModel::Make(*Environment, SharedLibrarySubDirFullPath, ArchitectureInfo.SharedLibraryFileName, ArchitectureInfo.VmfbFileName, ArchitectureInfo.SharedLibraryEntryPointName, ModuleMetaData);
 	if (!Model.IsValid())
 	{
 		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not initialize the model created from model data with id %s"), *FileIdString);
@@ -671,6 +673,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 	SCOPED_NAMED_EVENT_TEXT("UNNERuntimeIREERdg::CreateModelData", FColor::Magenta);
 
 #if WITH_EDITOR
+	using namespace UE::NNERuntimeIREE;
 	using namespace UE::NNERuntimeIREE::Private;
 
 	const FString TargetPlatformName = GetTargetPlatformName(TargetPlatform);
@@ -772,16 +775,14 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 		}
 		if (IREEModelData->ModuleMetaData.IsEmpty())
 		{
-			TWeakObjectPtr<UNNERuntimeIREEModuleMetaData> CompilerModuleMetaData = NewObject<UNNERuntimeIREEModuleMetaData>();
-
-			if (!CompilerModuleMetaData->ParseFromBuffer(FileData))
+			FModuleMetaData CompilerModuleMetaData{};
+			if (!CompilerModuleMetaData.ParseFromBuffer(FileData))
 			{
 				UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg failed to parse meta data %s"), *FileIdString);
 				return TSharedPtr<UE::NNE::FSharedModelData>();
 			}
-
 			FMemoryWriter64 Writer(IREEModelData->ModuleMetaData, /*bIsPersitent =*/ true);
-			CompilerModuleMetaData->Serialize(Writer);
+			CompilerModuleMetaData.Serialize(Writer);
 		}
 		{
 			FMemoryWriter64 Writer(IREEModelData->CompilerResult, /*bIsPersitent =*/ true);
@@ -851,6 +852,7 @@ TSharedPtr<UE::NNE::IModelRDG> UNNERuntimeIREERdg::CreateModelRDG(const TObjectP
 {
 	check(ModelData != nullptr);
 
+	using namespace UE::NNERuntimeIREE;
 	using namespace UE::NNERuntimeIREE::Private;
 
 	if (CanCreateModelRDG(ModelData) != ECanCreateModelRDGStatus::Ok)
@@ -876,13 +878,13 @@ TSharedPtr<UE::NNE::IModelRDG> UNNERuntimeIREERdg::CreateModelRDG(const TObjectP
 		return {};
 	}
 
-	TWeakObjectPtr<UNNERuntimeIREEModuleMetaData> ModuleMetaData = NewObject<UNNERuntimeIREEModuleMetaData>();
+	FModuleMetaData ModuleMetaData{};
 	{
 		FMemoryReaderView Reader(IREEModelData->ModuleMetaData, /*bIsPersitent =*/ true);
-		ModuleMetaData->Serialize(Reader);
+		ModuleMetaData.Serialize(Reader);
 	}
 
-	if (ModuleMetaData->FunctionMetaData.IsEmpty())
+	if (ModuleMetaData.FunctionMetaData.IsEmpty())
 	{
 		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg failed to parse the module meta data, please reimport the original model"));
 		return {};
@@ -925,7 +927,7 @@ TSharedPtr<UE::NNE::IModelRDG> UNNERuntimeIREERdg::CreateModelRDG(const TObjectP
 	const FString SharedLibraryDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetSharedLibDirPath(UGameplayStatics::GetPlatformName(), GetRuntimeName(), FileIdString), RuntimeSubdir));
 	const FString SharedLibrarySubDirFullPath = FPaths::Combine(SharedLibraryDirFullPath, BuildTargetResult->ShaderPlatform);
 
-	TSharedPtr<UE::NNE::IModelRDG> Model = UE::NNERuntimeIREE::RDG::FModel::Make(SharedLibrarySubDirFullPath, BuildTargetResult->VmfbData, *ModuleMetaData, ExecutableMap);
+	TSharedPtr<UE::NNE::IModelRDG> Model = UE::NNERuntimeIREE::RDG::FModel::Make(SharedLibrarySubDirFullPath, BuildTargetResult->VmfbData, ModuleMetaData, ExecutableMap);
 	if (!Model.IsValid())
 	{
 		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg could not initialize the model created from model data with id %s"), *FileIdString);

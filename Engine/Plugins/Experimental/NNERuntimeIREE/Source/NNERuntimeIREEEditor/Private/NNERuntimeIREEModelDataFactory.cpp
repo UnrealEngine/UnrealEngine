@@ -158,19 +158,19 @@ UObject* UNNERuntimeIREEModelDataFactory::FactoryCreateBinary(UClass* Class, UOb
 
 	TConstArrayView<uint8> BufferView = MakeArrayView(Buffer, BufferEnd - Buffer);
 
-	TObjectPtr<UNNERuntimeIREEModuleMetaData> ModuleMetaData = NewObject<UNNERuntimeIREEModuleMetaData>();
-	if (!ModuleMetaData->ParseFromBuffer(BufferView))
+	UE::NNERuntimeIREE::FModuleMetaData ModuleMetaData{};
+	if (!ModuleMetaData.ParseFromBuffer(BufferView))
 	{
 		UE_LOG(LogNNERuntimeIREE, Error, TEXT("UNNERuntimeIREEModelDataFactory failed to parse the models meta data"));
 		return nullptr;
 	}
-	if (ModuleMetaData->FunctionMetaData.IsEmpty())
+	if (ModuleMetaData.FunctionMetaData.IsEmpty())
 	{
 		UE_LOG(LogNNERuntimeIREE, Error, TEXT("UNNERuntimeIREEModelDataFactory no public functions found in models meta data"));
 		return nullptr;
 	}
 
-	if (ModuleMetaData->FunctionMetaData.Num() > 1)
+	if (ModuleMetaData.FunctionMetaData.Num() > 1)
 	{
 		TSharedPtr<SWindow> ParentWindow;
 		if (FModuleManager::Get().IsModuleLoaded("MainFrame"))
@@ -188,7 +188,7 @@ UObject* UNNERuntimeIREEModelDataFactory::FactoryCreateBinary(UClass* Class, UOb
 		Window->SetContent
 		(
 			SAssignNew(ImportWindow, SMLIRImportWindow)
-			.MetaData(ModuleMetaData->FunctionMetaData)
+			.MetaData(ModuleMetaData.FunctionMetaData)
 			.WidgetWindow(Window)
 		);
 
@@ -200,14 +200,14 @@ UObject* UNNERuntimeIREEModelDataFactory::FactoryCreateBinary(UClass* Class, UOb
 			return nullptr;
 		}
 
-		UE::NNERuntimeIREE::FFunctionMetaData Swapper = ModuleMetaData->FunctionMetaData[0];
-		ModuleMetaData->FunctionMetaData[0] = ModuleMetaData->FunctionMetaData[ImportWindow->GetCurrentSelectedFunctionIndex()];
-		ModuleMetaData->FunctionMetaData[ImportWindow->GetCurrentSelectedFunctionIndex()] = Swapper;
+		UE::NNERuntimeIREE::FFunctionMetaData Swapper = ModuleMetaData.FunctionMetaData[0];
+		ModuleMetaData.FunctionMetaData[0] = ModuleMetaData.FunctionMetaData[ImportWindow->GetCurrentSelectedFunctionIndex()];
+		ModuleMetaData.FunctionMetaData[ImportWindow->GetCurrentSelectedFunctionIndex()] = Swapper;
 	}
 
 	TArray<uint8> MetaDataByteArray;
 	FMemoryWriter Writer(MetaDataByteArray, /*bIsPersitent =*/ true);
-	ModuleMetaData->Serialize(Writer);
+	ModuleMetaData.Serialize(Writer);
 
 	TMap<FString, TConstArrayView64<uint8>> AdditionalFileData;
 	AdditionalFileData.Add("IREEModuleMetaData", MetaDataByteArray);
