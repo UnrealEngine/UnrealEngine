@@ -30,12 +30,12 @@ namespace
 
 static bool IsDisable(const FString& String)
 {
-	return String == "disable" || String == "disabled" || String == "off" || String == "0";
+	return String == "disable" || String == "disabled" || String == "false" || String == "off" || String == "0";
 }
 
 static bool IsEnable(const FString& String)
 {
-	return String == "enable" || String == "enabled" || String == "on" || String == "1";
+	return String == "enable" || String == "enabled" || String == "true" || String == "on" || String == "1";
 }
 
 void OnAutoRTFMRuntimeEnabledChanged()
