@@ -389,7 +389,7 @@ consteval EPCGSplineDataProperties DeprecationSplineAccessorTarget()
 	else
 	{
 		// Pitfall assert
-		static_assert(Target != Target);
+		static_assert(!std::is_same_v<decltype(Target), EPCGSplineAccessorTarget>);
 		return {};
 	}
 }
