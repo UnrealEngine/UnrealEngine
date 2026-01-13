@@ -166,7 +166,11 @@ public:
 	virtual bool IsRecording() const = 0;
 
 	/** @return whether a trace file is loaded from disk */
-	virtual bool IsTraceFileLoaded() const = 0;
+	UE_DEPRECATED(5.8, "Method is no longer used and will be removed.")
+	virtual bool IsTraceFileLoaded() const final
+	{
+		return false;
+	}
 
 	/** @return PIE is running and not paused */
 	virtual bool IsPIESimulating() const = 0;

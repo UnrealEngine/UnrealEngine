@@ -230,6 +230,11 @@ EVisibility FRecordingControls::GetRecordingTimeTextBlockVisibility() const
 void FRecordingControls::SelectTargetSession(const FGuid SessionId)
 {
 	CurrentSelectedSessionId = SessionId;
+
+	if (const TSharedPtr<FSessionInfo> SessionInfo = GetSessionInfo(SessionId))
+	{
+		OnSessionSelected.ExecuteIfBound(SessionInfo);
+	}
 }
 
 FSlateIcon FRecordingControls::GetIconForSession(const FGuid SessionId) const
@@ -270,7 +275,8 @@ const FSlateBrush* FRecordingControls::GetRecordOrStopButton() const
 
 void FRecordingControls::HandleRecordingStop(const TSharedPtr<FSessionInfo>& InSessionInfo)
 {
-	if (DebuggerGuid != InSessionInfo->LastKnownRecordingState.DebuggerId)
+	if (!InSessionInfo.IsValid()
+		|| DebuggerGuid != InSessionInfo->LastKnownRecordingState.DebuggerId)
 	{
 		// Recording was stopped by another debugger, ignore it
 		return;
@@ -284,13 +290,13 @@ void FRecordingControls::HandleRecordingStop(const TSharedPtr<FSessionInfo>& InS
 		LiveSessionEndedMessageHandle = StatusBarSubsystem->PushStatusBarMessage(StatusBarID, LiveSessionEnded);
 	}
 
-	// Allow derived classes to perform extra operations
-	OnRecordingStopped();
+	OnRecordingStopped.ExecuteIfBound(InSessionInfo);
 }
 
 void FRecordingControls::HandleRecordingStart(const TSharedPtr<FSessionInfo>& InSessionInfo)
 {
-	if (DebuggerGuid != InSessionInfo->LastKnownRecordingState.DebuggerId)
+	if (!InSessionInfo.IsValid()
+		|| DebuggerGuid != InSessionInfo->LastKnownRecordingState.DebuggerId)
 	{
 		// Recording was started by another debugger, ignore it
 		return;
@@ -316,8 +322,7 @@ void FRecordingControls::HandleRecordingStart(const TSharedPtr<FSessionInfo>& In
 
 	RecordingMessageHandle = StatusBarSubsystem->PushStatusBarMessage(StatusBarID, LOCTEXT("RecordingMessage", "Recording..."));
 
-	// Allow derived classes to perform extra operations
-	OnRecordingStarted();
+	OnRecordingStarted.ExecuteIfBound(InSessionInfo);
 }
 
 void FRecordingControls::ExecuteAsyncConnectionAttemptTaskWithRetry(
@@ -566,7 +571,7 @@ void FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 	if (bIsRecording)
 	{
 		const int32 RemainingRetries = GetMaxConnectionRetriesInternal();
-		const ETraceTransportMode DataTransportOverrideMode = GetTransportModeOverrideForTargetTypeInternal(SessionInfoRef->BuildTargetType);
+		const ETraceTransportMode DataTransportOverrideMode = GetTransportMode(SessionInfoRef->BuildTargetType);
 
 		// Set the session in a busy state so the auto-expire policy for it is relaxed. Starting a recording might cause the remote instance to stall for a few seconds
 		// if the map loaded is too complex
@@ -706,21 +711,18 @@ void FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 #endif // WITH_TRACE_BASED_DEBUGGERS
 }
 
-FReply FRecordingControls::ToggleRecordingState()
+void FRecordingControls::ToggleRecordingState(const TSharedPtr<FSessionInfo>& InSessionInfo)
 {
 	using namespace UE::TraceBasedDebuggers;
-	const TSharedPtr<FSessionInfo> SessionInfoPtr = GetCurrentSessionInfo();
-	if (!SessionInfoPtr)
+	if (!InSessionInfo)
 	{
-		return FReply::Handled();
+		return;
 	}
 
-	OnToggleRecordingStateInternal(SessionInfoPtr.ToSharedRef());
-
-	return FReply::Handled();
+	OnToggleRecordingStateInternal(InSessionInfo.ToSharedRef());
 }
 
-bool FRecordingControls::IsRecordingToggleButtonEnabled() const
+bool FRecordingControls::IsRecordingPossibleForSession(const TSharedPtr<FSessionInfo>& InSessionInfo) const
 {
 	using namespace UE::TraceBasedDebuggers;
 	if (CurrentSelectedSessionId == FRemoteSessionsManager::InvalidSessionGUID)
@@ -728,22 +730,21 @@ bool FRecordingControls::IsRecordingToggleButtonEnabled() const
 		return false;
 	}
 
-	const TSharedPtr<FSessionInfo> SessionInfo = GetCurrentSessionInfo();
-	if (!SessionInfo)
+	if (!InSessionInfo)
 	{
 		return false;
 	}
 
 	// Do not allow recording if another trace-based debuggers is already recording in the current session
-	if (SessionInfo->LastKnownRecordingState.DebuggerId.IsValid()
-		&& SessionInfo->LastKnownRecordingState.DebuggerId != DebuggerGuid
-		&& SessionInfo->LastKnownRecordingState.bIsRecording)
+	if (InSessionInfo->LastKnownRecordingState.DebuggerId.IsValid()
+		&& InSessionInfo->LastKnownRecordingState.DebuggerId != DebuggerGuid
+		&& InSessionInfo->LastKnownRecordingState.bIsRecording)
 	{
 		return false;
 	}
 
 	// Allow derived classes to deny
-	if (!IsRecordingToggleButtonEnabledInternal(SessionInfo.ToSharedRef()))
+	if (!IsRecordingAvailableForSessionInternal(InSessionInfo.ToSharedRef()))
 	{
 		return false;
 	}
@@ -812,17 +813,23 @@ void FRecordingControls::AddToMenu(const FName ExistingMenu)
 		}));
 }
 
-int32 FRecordingControls::GetMaxConnectionRetriesInternal()
+int32 FRecordingControls::GetMaxConnectionRetriesInternal() const
 {
 	return DefaultNumberOfConnectionRetries;
 }
 
-ETraceTransportMode FRecordingControls::GetTransportModeOverrideForTargetTypeInternal(EBuildTargetType InBuildTarget)
+ETraceTransportMode FRecordingControls::GetTransportMode(const EBuildTargetType InBuildTarget) const
+{
+	const ETraceTransportMode Override = GetTransportModeOverrideForTargetTypeInternal(InBuildTarget);
+	return Override != ETraceTransportMode::Invalid ? Override : ETraceTransportMode::Direct;
+}
+
+ETraceTransportMode FRecordingControls::GetTransportModeOverrideForTargetTypeInternal(EBuildTargetType InBuildTarget) const
 {
 	return ETraceTransportMode::Invalid;
 }
 
-bool FRecordingControls::IsRecordingToggleButtonEnabledInternal(const TSharedRef<FSessionInfo>& InSessionInfo) const
+bool FRecordingControls::IsRecordingAvailableForSessionInternal(const TSharedRef<FSessionInfo>& InSessionInfo) const
 {
 	return true;
 }

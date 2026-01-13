@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RewindDebuggerModule.h"
 #include "AnimInstanceHelpers.h"
@@ -182,9 +182,9 @@ TSharedRef<SDockTab> FRewindDebuggerModule::SpawnRewindDebuggerTab(const FSpawnT
 							FIsActionChecked(),
 							FIsActionButtonVisible());
 
-	CommandList->MapAction(Commands.ClearTrace,
-							FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::ClearTraceAndActiveSession),
-							FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanClearTrace),
+	CommandList->MapAction(Commands.ClearAnalysis,
+							FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::ClearAnalysis),
+							FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanClearAnalysis),
 							FIsActionChecked(),
 							FIsActionButtonVisible());
 
@@ -199,19 +199,23 @@ TSharedRef<SDockTab> FRewindDebuggerModule::SpawnRewindDebuggerTab(const FSpawnT
 	{
 		check(FPlayWorldCommands::GlobalPlayWorldActions.IsValid());
 
+		// Recording buttons have been replaced by the recording controls widget and the remote sessions manager.
+		// The following commands are not added to the toolbar but still registered to allow users to use associated shortcuts.
+		// To preserve legacy behavior they only control recording on the local session (i.e., PIE), regardless of the session
+		// selected in the recording controls.
 		FPlayWorldCommands::GlobalPlayWorldActions->MapAction(Commands.StartRecording, 
-							FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::StartRecording), 
+							FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::StartRecording),
 							FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanStartRecording),
 							FIsActionChecked(),
-							FIsActionButtonVisible::CreateLambda([]() { return !FRewindDebugger::Instance()->IsRecording();}));
+							FIsActionButtonVisible());
 
 		FPlayWorldCommands::GlobalPlayWorldActions->MapAction(Commands.StopRecording,
-							 FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::StopRecording),
-							 FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanStopRecording),
+							 FExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::StopRecordingLocalSession),
+							 FCanExecuteAction::CreateRaw(DebuggerInstance, &FRewindDebugger::CanStopRecordingLocalSession),
 							 FIsActionChecked(),
-							 FIsActionButtonVisible::CreateRaw(DebuggerInstance, &FRewindDebugger::CanStopRecording));
+							 FIsActionButtonVisible());
 	}
-	
+
 	RewindDebuggerWidget = SNew(SRewindDebugger, CommandList.ToSharedRef(), MajorTab, SpawnTabArgs.GetOwnerWindow())
 								.DebuggedObjectName({ DebuggerInstance->GetRootObjectNameProperty(), URewindDebuggerSettings::Get().DebugTargetActor})
 								.RecordingDuration(DebuggerInstance->GetRecordingDurationProperty())

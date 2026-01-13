@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -17,15 +17,19 @@ struct FDebuggerRecordingControls : TraceBasedDebuggers::FRecordingControls
 	using FRecordingControls::IsRecording;
 	bool IsRecordingLocalSession() const;
 
-	bool CanStartRecording() const;
-	void StartRecording();
+	bool CanStartRecordingLocalSession() const;
 
-	bool CanStopRecording() const;
-	void StopRecording();
+	/** Starts recording in the local session and makes it the selected session. */
+	void StartRecordingLocalSession();
+
+	void StopRecordingLocalSession();
+
 protected:
+	TSharedPtr<TraceBasedDebuggers::FSessionInfo> GetLocalSessionInfo() const;
+
 	virtual bool ConnectToLiveSession_RelayInternal(const FGuid& InSessionId) override;
 	virtual bool ConnectToLiveSession_DirectInternal(const FGuid& InSessionId) override;
-	virtual bool IsRecordingToggleButtonEnabledInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo) const override;
+	virtual bool IsRecordingAvailableForSessionInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo) const override;
 
 	virtual TNotNull<TUniquePtr<TraceBasedDebuggers::FStartRecordingCommandMessage>> BuildStartRecordingParamsInternal() override;
 	virtual void SendStartRecordingCommandInternal(const FMessageAddress& InAddress, TUniquePtr<TraceBasedDebuggers::FStartRecordingCommandMessage> InStartRecordingCommand) override;
@@ -34,9 +38,6 @@ protected:
 	virtual void OnToggleRecordingStateInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo) override;
 	virtual void CloseSessionByRemoteSessionIDInternal(const FGuid& InSessionId) override;
 	virtual const TraceBasedDebuggers::FTraceSessionDescriptor& GetCurrentSessionDescriptorInternal() override;
-
-	virtual void OnRecordingStopped() override;
-	virtual void OnRecordingStarted() override;
 };
 
 }

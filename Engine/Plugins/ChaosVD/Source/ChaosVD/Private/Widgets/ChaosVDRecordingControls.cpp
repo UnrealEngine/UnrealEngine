@@ -116,7 +116,7 @@ void FChaosVDRecordingControls::OnGenerateTargetSessionSelectorInternal(FMenuBui
 	MenuBuilder.EndSection();
 }
 
-int32 FChaosVDRecordingControls::GetMaxConnectionRetriesInternal()
+int32 FChaosVDRecordingControls::GetMaxConnectionRetriesInternal() const
 {
 	if (const UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
 	{
@@ -128,7 +128,7 @@ int32 FChaosVDRecordingControls::GetMaxConnectionRetriesInternal()
 	return DefaultValue;
 }
 
-UE::TraceBasedDebuggers::ETraceTransportMode FChaosVDRecordingControls::GetTransportModeOverrideForTargetTypeInternal(const EBuildTargetType InBuildTarget)
+UE::TraceBasedDebuggers::ETraceTransportMode FChaosVDRecordingControls::GetTransportModeOverrideForTargetTypeInternal(const EBuildTargetType InBuildTarget) const
 {
 	if (const UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
 	{
@@ -199,7 +199,7 @@ void FChaosVDRecordingControls::SendStopRecordingCommandInternal(const FMessageA
 	}
 }
 
-bool FChaosVDRecordingControls::IsRecordingToggleButtonEnabledInternal(const TSharedRef<UE::TraceBasedDebuggers::FSessionInfo>& InSessionInfo) const
+bool FChaosVDRecordingControls::IsRecordingAvailableForSessionInternal(const TSharedRef<UE::TraceBasedDebuggers::FSessionInfo>& InSessionInfo) const
 {
 	// If we are recording, don't show the stop button for the mode that is disabled
 	if (EnumHasAnyFlags(InSessionInfo->GetSessionTypeAttributes(), UE::TraceBasedDebuggers::ERemoteSessionAttributes::IsMultiSessionWrapper))

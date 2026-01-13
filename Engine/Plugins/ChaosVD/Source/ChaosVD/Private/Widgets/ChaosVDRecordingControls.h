@@ -32,8 +32,8 @@ protected:
 	virtual void AddToMenuInternal(FToolMenuSection& InSection) override;
 	virtual void OnGenerateTargetSessionSelectorInternal(FMenuBuilder& InMenuBuilder) override;
 
-	virtual int32 GetMaxConnectionRetriesInternal() override;
-	virtual UE::TraceBasedDebuggers::ETraceTransportMode GetTransportModeOverrideForTargetTypeInternal(EBuildTargetType InBuildTarget) override;
+	virtual int32 GetMaxConnectionRetriesInternal() const override;
+	virtual UE::TraceBasedDebuggers::ETraceTransportMode GetTransportModeOverrideForTargetTypeInternal(EBuildTargetType InBuildTarget) const override;
 
 	virtual bool ConnectToLiveSession_RelayInternal(const FGuid& InSessionId) override;
 	virtual bool ConnectToLiveSession_DirectInternal(const FGuid& InSessionId) override;
@@ -42,7 +42,7 @@ protected:
 	virtual void SendStartRecordingCommandInternal(const FMessageAddress& InAddress, TUniquePtr<UE::TraceBasedDebuggers::FStartRecordingCommandMessage> InStartRecordingCommand) override;
 	virtual void SendStopRecordingCommandInternal(const FMessageAddress& InAddress) override;
 
-	virtual bool IsRecordingToggleButtonEnabledInternal(const TSharedRef<UE::TraceBasedDebuggers::FSessionInfo>& InSessionInfo) const override;
+	virtual bool IsRecordingAvailableForSessionInternal(const TSharedRef<UE::TraceBasedDebuggers::FSessionInfo>& InSessionInfo) const override;
 	virtual void OnToggleRecordingStateInternal(const TSharedRef<UE::TraceBasedDebuggers::FSessionInfo>& InSessionInfo) override;
 
 	virtual void CloseSessionByRemoteSessionIDInternal(const FGuid& InSessionId) override;

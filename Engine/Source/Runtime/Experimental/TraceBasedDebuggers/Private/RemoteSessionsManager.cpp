@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RemoteSessionsManager.h"
 
@@ -18,6 +18,14 @@
 
 namespace UE::TraceBasedDebuggers
 {
+
+bool bIgnoreExpiredSessionsForDebugging = false;
+static FAutoConsoleVariableRef CVarIgnoreExpiredSessionsForDebugging(
+	TEXT("RemoteSessionsManager.IgnoreExpiredSessionsForDebugging"),
+	bIgnoreExpiredSessionsForDebugging,
+	TEXT("Prevent sessions to expire due to breakpoints."),
+	ECVF_Cheat);
+
 const FGuid FRemoteSessionsManager::AllRemoteSessionsWrapperGUID = FGuid::NewGuid();
 const FGuid FRemoteSessionsManager::AllRemoteServersWrapperGUID = FGuid::NewGuid();
 const FGuid FRemoteSessionsManager::AllRemoteClientsWrapperGUID = FGuid::NewGuid();
@@ -597,6 +605,12 @@ void FRemoteSessionsManager::HandleFullSessionStateResponseMessage(const FFullSe
 
 void FRemoteSessionsManager::RemoveExpiredSessions(const ERemoveSessionOptions Options)
 {
+	if (bIgnoreExpiredSessionsForDebugging
+		&& !EnumHasAnyFlags(Options, ERemoveSessionOptions::ForceRemoveAll))
+	{
+		return;
+	}
+
 	bool bAnySessionRemoved = false;
 	const FDateTime CurrentTime = FDateTime::UtcNow();
 	for (TMap<FGuid, TSharedPtr<FSessionInfo>>::TIterator RemoveIterator = ActiveSessionsById.CreateIterator(); RemoveIterator; ++RemoveIterator)

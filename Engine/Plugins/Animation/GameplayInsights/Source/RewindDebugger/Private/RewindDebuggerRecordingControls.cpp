@@ -29,38 +29,66 @@ FDebuggerRecordingControls::FDebuggerRecordingControls(const FName& InStatusBarI
 bool FDebuggerRecordingControls::IsRecordingLocalSession() const
 {
 	using namespace UE::TraceBasedDebuggers;
-	if (const TSharedPtr<FSessionInfo> SessionInfo = GetCurrentSessionInfo())
+	if (const TSharedPtr<FSessionInfo> SessionInfo = GetLocalSessionInfo())
 	{
-		return (SessionInfo->SessionName == FRemoteSessionsManager::LocalEditorSessionName
-			&& SessionInfo->IsRecording(DebuggerGuid));
+		return SessionInfo->IsRecording(DebuggerGuid);
 	}
 
 	return false;
 }
 
-bool FDebuggerRecordingControls::CanStartRecording() const
+TSharedPtr<TraceBasedDebuggers::FSessionInfo> FDebuggerRecordingControls::GetLocalSessionInfo() const
 {
-	return !IsRecording() && IsRecordingToggleButtonEnabled();
+	using namespace UE::TraceBasedDebuggers;
+	TSharedPtr<FSessionInfo> LocalSessionInfo;
+	if (const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = RemoteSessionManagerWeakPtr.Pin())
+	{
+		RemoteSessionManager->EnumerateActiveSessions([&LocalSessionInfo](const TSharedRef<FSessionInfo>& InSessionInfoRef)
+			{
+				bool bKeepIterating = true;
+				if (InSessionInfoRef->SessionName == FRemoteSessionsManager::LocalEditorSessionName)
+				{
+					LocalSessionInfo = InSessionInfoRef;
+					bKeepIterating = false;
+				}
+				return bKeepIterating;
+			});
+	}
+
+	return LocalSessionInfo;
 }
 
-void FDebuggerRecordingControls::StartRecording()
+bool FDebuggerRecordingControls::CanStartRecordingLocalSession() const
 {
-	if (!IsRecording())
+	using namespace UE::TraceBasedDebuggers;
+	const TSharedPtr<FSessionInfo> LocalSessionInfo = GetLocalSessionInfo();
+	return LocalSessionInfo
+		&& !LocalSessionInfo->IsRecording(DebuggerGuid)
+		&& IsRecordingAvailableForSessionInternal(LocalSessionInfo.ToSharedRef());
+}
+
+void FDebuggerRecordingControls::StartRecordingLocalSession()
+{
+	using namespace UE::TraceBasedDebuggers;
+	if (const TSharedPtr<FSessionInfo> LocalSessionInfo = GetLocalSessionInfo())
 	{
-		ToggleRecordingState();
+		if (!LocalSessionInfo->IsRecording(DebuggerGuid))
+		{
+			ToggleRecordingState(LocalSessionInfo.ToSharedRef());
+		}
+
+		SelectTargetSession(LocalSessionInfo->InstanceId);
 	}
 }
 
-bool FDebuggerRecordingControls::CanStopRecording() const
+void FDebuggerRecordingControls::StopRecordingLocalSession()
 {
-	return IsRecording() && IsRecordingToggleButtonEnabled();
-}
-
-void FDebuggerRecordingControls::StopRecording()
-{
-	if (IsRecording())
+	using namespace TraceBasedDebuggers;
+	const TSharedPtr<FSessionInfo> LocalSessionInfo = GetLocalSessionInfo();
+	if (LocalSessionInfo
+		&& LocalSessionInfo->IsRecording(DebuggerGuid))
 	{
-		ToggleRecordingState();
+		ToggleRecordingState(LocalSessionInfo.ToSharedRef());
 	}
 }
 
@@ -82,10 +110,10 @@ bool FDebuggerRecordingControls::ConnectToLiveSession_DirectInternal(const FGuid
 #endif
 }
 
-bool FDebuggerRecordingControls::IsRecordingToggleButtonEnabledInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo) const
+bool FDebuggerRecordingControls::IsRecordingAvailableForSessionInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo) const
 {
 	return (InSessionInfo->BuildTargetType == EBuildTargetType::Editor
-			&& (FRewindDebugger::Instance()->IsPIESimulating() || FRewindDebugger::Instance()->IsRecording()))
+			&& (FRewindDebugger::Instance()->IsPIEStarted()))
 		|| InSessionInfo->BuildTargetType != EBuildTargetType::Editor;
 }
 
@@ -119,7 +147,7 @@ void FDebuggerRecordingControls::OnToggleRecordingStateInternal(const TSharedRef
 void FDebuggerRecordingControls::CloseSessionByRemoteSessionIDInternal(const FGuid& InSessionId)
 {
 #if UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
-	FRewindDebugger::Instance()->CloseSessionByRemoteSessionID(InSessionId);
+	FRewindDebugger::Instance()->ClearAnalysisSessionLinkedToRemoteSessionID(InSessionId);
 #endif
 }
 
@@ -130,13 +158,4 @@ const TraceBasedDebuggers::FTraceSessionDescriptor& FDebuggerRecordingControls::
 #endif
 }
 
-void FDebuggerRecordingControls::OnRecordingStopped()
-{
-	FRewindDebugger::Instance()->OnRecordingStopped();
-}
-
-void FDebuggerRecordingControls::OnRecordingStarted()
-{
-	FRewindDebugger::Instance()->OnRecordingStarted();
-}
 } // UE::RewindDebugger

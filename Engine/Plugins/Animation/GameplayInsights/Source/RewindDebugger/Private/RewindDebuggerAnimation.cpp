@@ -306,8 +306,11 @@ void FRewindDebuggerAnimation::Update(float DeltaTime, IRewindDebugger* RewindDe
 					// - apply the recorded pose for the current Frame
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(FRewindDebugger::Tick_UpdatePoses);
+
+						const bool ResetOrSpawnMeshes = !RewindDebugger->IsPIESimulating() && RewindDebugger->GetAnalysisSession() != nullptr;
+
 						AnimationProvider->EnumerateSkeletalMeshPoseTimelines(
-						[this, RewindDebugger, &Frame, AnimationProvider, GameplayProvider, &bSearchForActor, &DebuggedObjects, &bNewActor](uint64 ObjectId, const IAnimationProvider::SkeletalMeshPoseTimeline& TimelineData)
+						[this, ResetOrSpawnMeshes, RewindDebugger, &Frame, AnimationProvider, GameplayProvider, &bSearchForActor, &DebuggedObjects, &bNewActor](uint64 ObjectId, const IAnimationProvider::SkeletalMeshPoseTimeline& TimelineData)
 						{
 							if (bSearchForActor)
 							{
@@ -336,9 +339,8 @@ void FRewindDebuggerAnimation::Update(float DeltaTime, IRewindDebugger* RewindDe
 							USkeletalMeshComponent* MeshComponent = nullptr;
 							bool bQueueForReset = false;
 							bool bLoadMesh = false;
-
 #if OBJECT_TRACE_ENABLED
-							if (!RewindDebugger->IsTraceFileLoaded())
+							if (ResetOrSpawnMeshes)
 							{
 								if(UObject* ObjectInstance = FObjectTrace::GetObjectFromId(ObjectId))
 								{
@@ -366,7 +368,7 @@ void FRewindDebuggerAnimation::Update(float DeltaTime, IRewindDebugger* RewindDe
 									
 								if (MeshComponentInfo == nullptr)
 								{
-									if (RewindDebugger->IsTraceFileLoaded())
+									if (ResetOrSpawnMeshes)
 									{
 										if (const FWorldInfo* ObjectWorldInfo = GameplayProvider->FindWorldInfoFromObject(ObjectId))
 										{

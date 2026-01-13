@@ -23,6 +23,11 @@ namespace UE::RewindDebugger
 struct FDebuggerRecordingControls;
 }
 
+namespace UE::TraceBasedDebuggers
+{
+struct FSessionInfo;
+}
+
 class FMenuBuilder;
 class IGameplayProvider;
 class SDockTab;
@@ -74,8 +79,11 @@ public:
 	{
 		return bPIESimulating;
 	}
+	bool IsPIEStarted() const
+	{
+		return bPIEStarted;
+	}
 
-	virtual bool IsTraceFileLoaded() const override;
 	virtual double GetRecordingDuration() const override
 	{
 		return RecordingDuration.Get();
@@ -91,6 +99,15 @@ public:
 	{
 		return DisplayWorldId == WorldId;
 	}
+
+	/** @return Whether the debugger is currently analyzing a trace session from the current process (e.g., PIE) */
+	bool IsAnalyzingLocalSession() const;
+
+	/** @return Whether the debugger is currently analyzing a remote trace session (e.g., external process like standalone game, client, server) */
+	bool IsAnalyzingRemoteSession() const;
+
+	/** @return Whether the debugger is currently analyzing a trace file */
+	bool IsAnalyzingTraceFile() const;
 
 	void GetTargetObjectIds(TArray<RewindDebugger::FObjectId>& OutTargetObjectIds) const;
 
@@ -113,11 +130,13 @@ public:
 
 	virtual bool CanStartRecording() const override;
 
-	/** Start a new Recording:  Start tracing Objects, increment the current recording index, and reset the recording elapsed time to 0 */
+	/** Starts a new recording for the local session */
 	virtual void StartRecording() const override;
 
-	void OnRecordingStarted();
-	void OnRecordingStopped();
+	void StartRecordingLocalSession() const;
+	bool CanStartRecordingLocalSession() const;
+	bool IsRecordingLocalSession() const;
+
 	void OnClearRecording();
 
 	bool CanOpenTrace() const;
@@ -126,9 +145,14 @@ public:
 
 	void AttachToSession();
 
-	bool CanClearTrace() const;
-	void ClearTrace();
-	void ClearTraceAndActiveSession();
+	/** @return Whether there is an active analysis session to close and/or tracks data to clear */
+	bool CanClearAnalysis() const;
+
+	/** Closes the currently selected analysis session and clears debugger and tracks data */
+	void ClearAnalysis();
+
+	/** Clears all debugger and track data associated to the current, or last, analysis session */
+	void ClearTrackData();
 
 	void ToggleAutoScroll();
 	bool CanEnableAutoScroll() const;
@@ -140,14 +164,13 @@ public:
 	bool ShouldAutoEject() const;
 	void SetShouldAutoEject(bool InValue);
 
-	/** Stop recording: Stop tracing Object + Animation Data. */
-	void StopRecording() const;
-	bool CanStopRecording() const
+	void StopRecordingLocalSession() const;
+	bool CanStopRecordingLocalSession() const
 	{
-		return IsRecording();
+		return IsRecordingLocalSession();
 	}
 
-	//~ VCR controls
+	//~ Playback controls
 
 	bool CanPause() const;
 	void Pause();
@@ -230,25 +253,61 @@ public:
 #if UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
 public:
 	bool ConnectToLiveSession(uint32 SessionID, FStringView InSessionAddress);
-	bool ConnectToLiveSession_Direct(const FGuid& RemoteSessionID);
-	bool ConnectToLiveSession_Relay(const FGuid& RemoteSessionID);
+	bool ConnectToLiveSession_Direct(const FGuid& InRemoteSessionID);
+	bool ConnectToLiveSession_Relay(const FGuid& InRemoteSessionID);
 
-	void CloseSessionByRemoteSessionID(const FGuid& RemoteSessionID);
+	/**
+	 * Finds the trace session analysis linked to the provided remote session ID,
+	 * then calls ClearAnalysisSession.
+	 * @see ClearAnalysisSession
+	 */
+	void ClearAnalysisSessionLinkedToRemoteSessionID(const FGuid& InRemoteSessionID);
 
 	const UE::TraceBasedDebuggers::FTraceSessionDescriptor& GetCurrentSessionDescriptor() const
 	{
-		return CurrentSessionDescriptor;
+		return SelectedDescriptor;
 	}
 
 private:
-	void OpenSession(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& SessionDescriptor);
-	const UE::TraceBasedDebuggers::FTraceSessionDescriptor& GetSessionDescriptor(const FGuid& RemoteSessionID) const;
+	/** Sets the analysis session as the one used by the debugger */
+	void SetSelectedAnalysisSession(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& InSessionDescriptor);
+
+	/**
+	 * Adds the provided session descriptor to the list of active analysis sessions,
+	 * sets the selected analysis session that the debugger will represent and notifies extensions.
+	 * @see SetSelectedAnalysisSession
+	 */
+	void OpenAnalysisSession(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& InSessionDescriptor);
+
+	/**
+	 * Stops the trace analysis session associated to the remote session specified in the
+	 * provided session descriptor and notifies the extensions.
+	 * @note Unlike ClearAnalysisSession this method will keep the session available by not removing it
+	 * from the Trace Sessions Manager.
+	 * The current session selection is not affected.
+	 * @see ClearAnalysisSession
+	 */
+	void StopAnalysisSession(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& InSessionDescriptor);
+
+	/**
+	 * Closes the trace analysis session (i.e., stop and remove from the Trace Sessions Manager)
+	 * associated to the remote session specified in the provided session descriptor,
+	 * notifies the extensions and removes the session from the active sessions.
+	 * Clears the current selected session, if applicable.
+	 * @note Consider using StopAnalysisSession if the session information still need to be accessed after stopping the analysis.
+	 * @see StopAnalysisSession
+	 * @see SetSelectedAnalysisSession
+	 */
+	void ClearAnalysisSession(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& InSessionDescriptor);
+
+	void HandleRecordingStarted(const TSharedPtr<UE::TraceBasedDebuggers::FSessionInfo>& InSessionInfo);
+	void HandleRecordingStopped(const TSharedPtr<UE::TraceBasedDebuggers::FSessionInfo>& InSessionInfo);
+	void HandleSessionSelected(const TSharedPtr<UE::TraceBasedDebuggers::FSessionInfo>& InSessionInfo);
 #endif // UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
 
 private:
 
-	void CloseActiveTraceSession();
-	void StopActiveTraceSession() const;
+	void ClearActiveAnalysisSession();
 
 #if WITH_TRACE_BASED_DEBUGGERS
 	void StopLocalRecording() const;
@@ -300,7 +359,6 @@ private:
 
 	bool bPIEStarted = false;
 	bool bPIESimulating = false;
-	bool bRecordingPIESession = false;
 
 	/** Instructs the debugger to always scrub to the last received event */
 	bool bAutoScrollToLastItem = false;
@@ -326,7 +384,15 @@ private:
 	static void GetScrubTimeInformation(double InDebugTime, FScrubTimeInformation& InOutTimeInformation, uint16 InRecordingIndex, const TraceServices::IAnalysisSession* AnalysisSession);
 
 #if UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
-	UE::TraceBasedDebuggers::FTraceSessionDescriptor CurrentSessionDescriptor;
+	/** List of session descriptors associated to active trace analysis sessions */
+	TArray<UE::TraceBasedDebuggers::FTraceSessionDescriptor> ActiveAnalysisDescriptors;
+
+	/**
+	 * Trace analysis descriptor associated to the selected remote session
+	 * An invalid descriptor indicates that no active recording/analysis is active
+	 * for the currently selected session.
+	 */
+	UE::TraceBasedDebuggers::FTraceSessionDescriptor SelectedDescriptor;
 #endif // UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS
 	TArray<TSharedPtr<FDebugObjectInfo>> DebuggedObjects;
 	mutable TSharedPtr<FDebugObjectInfo> SelectedObject;

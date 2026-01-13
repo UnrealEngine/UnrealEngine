@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -22,6 +22,8 @@ struct FStartRecordingCommandMessage;
 struct FRemoteSessionsManager;
 struct FSessionInfo;
 
+DECLARE_DELEGATE_OneParam(FOnSessionEvent, const TSharedPtr<FSessionInfo>&)
+
 UENUM()
 enum class ELiveConnectionAttemptResult
 {
@@ -43,6 +45,15 @@ struct FRecordingControls : TSharedFromThis<FRecordingControls>
 	UE_API void Deinitialize();
 	UE_API void AddToMenu(FName ExistingMenu);
 
+	/** Delegate executed when recording got started in a given session */
+	FOnSessionEvent OnRecordingStarted;
+
+	/** Delegate executed when recording got stopped in a given session */
+	FOnSessionEvent OnRecordingStopped;
+
+	/** Delegate executed when a given session got selected */
+	FOnSessionEvent OnSessionSelected;
+
 protected:
 
 	virtual void AddToMenuInternal(FToolMenuSection& InSection)
@@ -52,8 +63,9 @@ protected:
 	{
 	}
 
-	UE_API virtual int32 GetMaxConnectionRetriesInternal();
-	UE_API virtual ETraceTransportMode GetTransportModeOverrideForTargetTypeInternal(EBuildTargetType InBuildTarget);
+	UE_API virtual int32 GetMaxConnectionRetriesInternal() const;
+	UE_API ETraceTransportMode GetTransportMode(EBuildTargetType InBuildTarget) const;
+	UE_API virtual ETraceTransportMode GetTransportModeOverrideForTargetTypeInternal(EBuildTargetType InBuildTarget) const;
 
 	virtual bool ConnectToLiveSession_RelayInternal(const FGuid& InSessionId) = 0;
 	virtual bool ConnectToLiveSession_DirectInternal(const FGuid& InSessionId) = 0;
@@ -85,30 +97,32 @@ protected:
 
 	virtual void SendStopRecordingCommandInternal(const FMessageAddress& InAddress) = 0;
 
-	UE_API virtual bool IsRecordingToggleButtonEnabledInternal(const TSharedRef<FSessionInfo>& InSessionInfo) const;
+	UE_API virtual bool IsRecordingAvailableForSessionInternal(const TSharedRef<FSessionInfo>& InSessionInfo) const;
 
 	virtual void OnToggleRecordingStateInternal(const TSharedRef<FSessionInfo>& InSessionInfo) = 0;
 	virtual void CloseSessionByRemoteSessionIDInternal(const FGuid& InSessionId) = 0;
 
 	virtual const FTraceSessionDescriptor& GetCurrentSessionDescriptorInternal() = 0;
 
-	virtual void OnRecordingStopped()
-	{
-	}
-
-	virtual void OnRecordingStarted()
-	{
-	}
-
 	UE_API void SelectTargetSession(FGuid SessionId);
 	UE_API TSharedPtr<FSessionInfo> GetCurrentSessionInfo() const;
 
-	UE_API FReply ToggleRecordingState();
+	UE_API void ToggleRecordingState(const TSharedPtr<FSessionInfo>& InSessionInfo);
+	FReply ToggleRecordingState()
+	{
+		ToggleRecordingState(GetCurrentSessionInfo());
+		return FReply::Handled();
+	}
+
 	UE_API void ToggleSingleSessionRecordingState(const TSharedRef<FSessionInfo>& InSessionInfo);
 
 	UE_API void SetSessionRecordingState(bool bIsRecording, const TSharedRef<FSessionInfo>& SessionInfoRef);
 	UE_API bool IsRecording() const;
-	UE_API bool IsRecordingToggleButtonEnabled() const;
+	UE_API bool IsRecordingPossibleForSession(const TSharedPtr<FSessionInfo>& InSessionInfo) const;
+	bool IsRecordingToggleButtonEnabled() const
+	{
+		return IsRecordingPossibleForSession(GetCurrentSessionInfo());
+	}
 
 	UE_API FSlateIcon GetIconForSession(FGuid SessionId) const;
 
