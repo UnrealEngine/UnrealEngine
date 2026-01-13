@@ -808,8 +808,8 @@ namespace uba
 						for (auto& session : m_traceView.sessions)
 							for (auto& processor : session.processors)
 								for (auto& process : processor.processes)
-									//if (TimeToMs(process.writeFilesTime, m_traceView.frequency) >= 300 || TimeToMs(process.createFilesTime, m_traceView.frequency) >= 300)
-									process.bitmapDirty = true;
+									if (process.type == TraceView::ProcessType_Normal && (process.createFilesTime || process.writeFilesTime))
+										process.bitmapDirty = true;
 				}
 				else if (m_activeSection == 1) // active processes
 				{
