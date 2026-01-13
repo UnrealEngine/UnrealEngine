@@ -502,7 +502,7 @@ public:
 	/** Functions to push on to the transport controls we use */
 	FReply OnRecord();
 	FReply OnPlayForward(bool bTogglePlay);
-	DLLEXPORT FReply OnPlayBackward(bool bTogglePlay);
+	FReply OnPlayBackward(bool bTogglePlay);
 	FReply OnStepForward(FFrameNumber Increment = FFrameNumber(1));
 	FReply OnStepBackward(FFrameNumber Increment = FFrameNumber(1));
 	FReply OnJumpToStart();
@@ -524,7 +524,7 @@ public:
 
 	ESequencerLoopMode GetLoopMode() const;
 
-	DLLEXPORT EPlaybackMode::Type GetPlaybackMode() const;
+	EPlaybackMode::Type GetPlaybackMode() const;
 
 	/** @return The toolkit that this sequencer is hosted in (if any) */
 	virtual TSharedPtr<IToolkitHost> GetToolkitHost() const override { return ToolkitHost.Pin(); }
