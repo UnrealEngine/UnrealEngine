@@ -16,6 +16,7 @@ class FRigVMMinimalEnvironment : public TSharedFromThis<FRigVMMinimalEnvironment
 {
 public:
 	UE_API FRigVMMinimalEnvironment(const IRigVMAssetInterface* InAssetInterface = nullptr);
+	UE_API FRigVMMinimalEnvironment(IRigVMClientHost* InRigVMClientHost, UObject* InAssetObject);
 
 	UE_API URigVMGraph* GetModel() const;
 	UE_API URigVMController* GetController() const;
@@ -24,6 +25,7 @@ public:
 	UE_API URigVMEdGraphNode* GetEdGraphNode() const;
 
 	UE_API void SetSchemata(const IRigVMAssetInterface* InAssetInterface);
+	UE_API void SetSchemata(const IRigVMClientHost* InRigVMClientHost, const UObject* InAssetObject);
 	UE_API void SetNode(URigVMNode* InModelNode);
 	UE_API URigVMNode* SetFunctionReference(URigVMLibraryNode* InFunctionDefinition, const FString& InNodeName);
 	UE_API URigVMNode* SetEmptyCollapseNode(URigVMCollapseNode* InSourceCollapseNode, const FString& InNodeName);
@@ -35,8 +37,8 @@ public:
 	UE_API void SynchronizeCollapseNode(URigVMCollapseNode* InSource);
 	
 private:
-
 	UE_API void HandleModified(ERigVMGraphNotifType InNotification, URigVMGraph* InGraph, UObject* InSubject);
+	void InitGraphData(UObject* InOuter);
 
 	TWeakInterfacePtr<IRigVMClientHost> WeakRigVMClientHost;
 	TStrongObjectPtr<URigVMGraph> ModelGraph;

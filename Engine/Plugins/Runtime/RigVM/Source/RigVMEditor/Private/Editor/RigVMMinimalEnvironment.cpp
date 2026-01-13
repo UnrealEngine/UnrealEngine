@@ -17,14 +17,32 @@ FRigVMMinimalEnvironment::FRigVMMinimalEnvironment(const IRigVMAssetInterface* I
 		}
 		WeakRigVMClientHost = InAssetInterface->GetRigVMClientHost();
 	}
-	ModelController = TStrongObjectPtr<URigVMController>(NewObject<URigVMController>(Outer));
+	
+	InitGraphData(Outer);
+	
+	SetSchemata(InAssetInterface);
+}
+
+FRigVMMinimalEnvironment::FRigVMMinimalEnvironment(IRigVMClientHost* InRigVMClientHost, UObject* InAssetObject)
+{
+	UObject* Outer = InAssetObject ? InAssetObject : GetTransientPackage();
+	WeakRigVMClientHost = InRigVMClientHost;
+	
+	InitGraphData(Outer);
+	
+	SetSchemata(InRigVMClientHost, InAssetObject);
+}
+
+void FRigVMMinimalEnvironment::InitGraphData(UObject* InOuter)
+{
+	check(InOuter);
+	
+	ModelController = TStrongObjectPtr<URigVMController>(NewObject<URigVMController>(InOuter));
 	ModelGraph = TStrongObjectPtr<URigVMGraph>(NewObject<URigVMGraph>(ModelController.Get(), TEXT("PreviewGraph")));
 	ModelController->SetGraph(ModelGraph.Get());
-
+	
 	EdGraphClass = URigVMEdGraph::StaticClass();
 	EdGraphNodeClass = URigVMEdGraphNode::StaticClass();
-
-	SetSchemata(InAssetInterface);
 }
 
 URigVMGraph* FRigVMMinimalEnvironment::GetModel() const
@@ -217,19 +235,35 @@ void FRigVMMinimalEnvironment::SetSchemata(const IRigVMAssetInterface* InAssetIn
 	const TScriptInterface<IRigVMClientHost> ClientHost = InAssetInterface->GetRigVMClientHost();
 	check(ClientHost);
 
-	EdGraphClass = ClientHost->GetRigVMEdGraphClass();
-	EdGraphNodeClass = ClientHost->GetRigVMEdGraphNodeClass();
+	SetSchemata(ClientHost.GetInterface(), InAssetInterface->GetObject());
+}
 
+void FRigVMMinimalEnvironment::SetSchemata(const IRigVMClientHost* InRigVMClientHost, const UObject* InAssetObject)
+{
+	if (!InRigVMClientHost)
+	{
+		return;
+	}
+	
+	EdGraphClass = InRigVMClientHost->GetRigVMEdGraphClass();
+	EdGraphNodeClass = InRigVMClientHost->GetRigVMEdGraphNodeClass();
+	
 	if(!EdGraph.IsValid() || EdGraph->GetClass() != EdGraphClass)
 	{
 		EdGraph = TStrongObjectPtr<URigVMEdGraph>(NewObject<URigVMEdGraph>(ModelGraph.Get(), EdGraphClass));
 		EdGraph->ModelNodePath = ModelGraph->GetNodePath();
 	}
-
-	ModelController->SetSchemaClass(ClientHost->GetRigVMSchemaClass());
-	const UObject* AssetObject = InAssetInterface->GetObject();
-	check(AssetObject);
-	EdGraph->SetBlueprintClass(AssetObject->GetClass());
+	
+	ModelController->SetSchemaClass(InRigVMClientHost->GetRigVMSchemaClass());
+	ModelGraph->SetSchemaClass(InRigVMClientHost->GetRigVMSchemaClass());
+	if (InAssetObject)
+	{
+		EdGraph->SetBlueprintClass(InAssetObject->GetClass());
+	}
+	else
+	{
+		EdGraph->Schema = InRigVMClientHost->GetRigVMEdGraphSchemaClass();
+	}
 }
 
 FSimpleDelegate& FRigVMMinimalEnvironment::OnChanged()

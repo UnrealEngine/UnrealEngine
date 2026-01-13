@@ -873,8 +873,20 @@ void FRigVMFunctionArgumentDefaultNode::GenerateChildContent(IDetailChildrenBuil
 	{
 		return;
 	}
-
-	MinimalEnvironment = MakeShared<FRigVMMinimalEnvironment>(LibraryNode->GetImplementingOuter<IRigVMAssetInterface>());
+	
+	if (IRigVMAssetInterface* AssetInterfaceOuter = LibraryNode->GetImplementingOuter<IRigVMAssetInterface>())
+	{
+		MinimalEnvironment = MakeShared<FRigVMMinimalEnvironment>(AssetInterfaceOuter);
+	}
+	else if (IRigVMClientHost* ClientHostOuter = LibraryNode->GetImplementingOuter<IRigVMClientHost>())
+	{
+		MinimalEnvironment = MakeShared<FRigVMMinimalEnvironment>(ClientHostOuter, nullptr);
+	}
+	else
+	{
+		MinimalEnvironment = MakeShared<FRigVMMinimalEnvironment>(nullptr);
+	}
+	
 	if (LibraryNode->GetTypedOuter<URigVMFunctionLibrary>())
 	{
 		MinimalEnvironment->SetFunctionReference(LibraryNode, LibraryNode->GetName());
