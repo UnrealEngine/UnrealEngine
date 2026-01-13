@@ -3842,6 +3842,8 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(const FPendingChunks& Chun
 {
 	using namespace UE::UnifiedError::IoStoreOnDemand;
 
+	const bool bFromDefrag = (&PendingChunks != &Chunks);
+
 	uint64 TotalCasBytes		= 0;
 	uint64 TotalJournalBytes	= 0;
 	uint32 TotalOpCount			= 0;
@@ -3879,7 +3881,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(const FPendingChunks& Chun
 			FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext();
 			OpenWriteResult.GetError().PushErrorContext(MoveTemp(Ctx));
 			FResult Result = MakeError(OpenWriteResult.StealError());
-			FOnDemandInstallCacheStats::OnFlush(Result, TotalCasBytes);
+			FOnDemandInstallCacheStats::OnFlush(Result, TotalCasBytes, bFromDefrag);
 			return Result;
 		}
 		
@@ -3919,7 +3921,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(const FPendingChunks& Chun
 					ECasErrorCode::WriteBlockFailed, EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to write %" INT64_FMT " bytes to CAS block %u"), BytesToWrite, CurrentBlockId.Id));
 				FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext();
 				Result.GetError().PushErrorContext(MoveTemp(Ctx));
-				FOnDemandInstallCacheStats::OnFlush(Result, TotalCasBytes);
+				FOnDemandInstallCacheStats::OnFlush(Result, TotalCasBytes, bFromDefrag);
 				return Result;
 			}
 			TotalOpCount++;
@@ -3931,7 +3933,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(const FPendingChunks& Chun
 					ECasErrorCode::WriteBlockFailed, EIoErrorCode::FileFlushFailed, FString::Printf(TEXT("Failed to flush %" INT64_FMT " bytes to CAS block %u"), BytesToWrite, CurrentBlockId.Id));
 				FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext();
 				Result.GetError().PushErrorContext(MoveTemp(Ctx));
-				FOnDemandInstallCacheStats::OnFlush(Result, TotalCasBytes);
+				FOnDemandInstallCacheStats::OnFlush(Result, TotalCasBytes, bFromDefrag);
 				return Result;
 			}
 			TotalOpCount++;
@@ -3981,7 +3983,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(const FPendingChunks& Chun
 		{
 			FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext();
 			Result.GetError().PushErrorContext(MoveTemp(Ctx));
-			FOnDemandInstallCacheStats::OnFlush(Result, TotalCasBytes);
+			FOnDemandInstallCacheStats::OnFlush(Result, TotalCasBytes, bFromDefrag);
 			return Result;
 		}
 
@@ -3995,7 +3997,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(const FPendingChunks& Chun
 	}
 
 	FResult Result = MakeValue();
-	FOnDemandInstallCacheStats::OnFlush(Result, TotalCasBytes);
+	FOnDemandInstallCacheStats::OnFlush(Result, TotalCasBytes, bFromDefrag);
 	return Result;
 }
 

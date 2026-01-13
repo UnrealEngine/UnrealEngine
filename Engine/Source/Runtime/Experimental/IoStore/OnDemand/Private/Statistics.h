@@ -166,7 +166,7 @@ class FOnDemandInstallCacheStats
 {
 public:
 	static void OnStartupError(const FResult& Result) IAS_STATISTICS_IMPL()
-	static void OnFlush(const FResult& Result, int64 ByteCount) IAS_STATISTICS_IMPL()
+	static void OnFlush(const FResult& Result, int64 ByteCount, bool bFromDefrag) IAS_STATISTICS_IMPL()
 	static void OnJournalCommit(EIoErrorCode ErrorCode, int64 ByteCount) IAS_STATISTICS_IMPL()
 	static void OnJournalCommit(const FResult& Result, int64 ByteCount) IAS_STATISTICS_IMPL()
 	static void OnCasVerification(const FResult& Result, int32 RemovedChunkCount, uint64 BlockBytesOverBudget) IAS_STATISTICS_IMPL()

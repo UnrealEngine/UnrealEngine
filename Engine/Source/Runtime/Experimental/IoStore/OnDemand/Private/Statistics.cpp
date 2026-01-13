@@ -578,6 +578,9 @@ struct FInstallCacheAnalytics
 	uint64 FlushCount = 0;
 	uint64 FlushErrorCount = 0;
 	uint64 FlushedBytes = 0;
+	uint64 DefragFlushCount = 0;
+	uint64 DefragFlushErrorCount = 0;
+	uint64 DefragFlushedBytes = 0;
 	uint64 PurgedBytes = 0;
 	uint64 PurgeCount = 0;
 	uint64 PurgeErrorCount = 0;
@@ -1614,6 +1617,9 @@ static void LogOrReportContentInstallerAnalytics(bool bReport, bool bLog, TArray
 		XANALYTIC(IadInstallCacheFlushCount, CurrentInstallCacheAnalytics.FlushCount) \
 		XANALYTIC(IadInstallCacheFlushErrorCount, CurrentInstallCacheAnalytics.FlushErrorCount) \
 		XANALYTIC(IadInstallCacheFlushedBytes, CurrentInstallCacheAnalytics.FlushedBytes) \
+		XANALYTIC(IadInstallCacheDefragFlushCount, CurrentInstallCacheAnalytics.DefragFlushCount) \
+		XANALYTIC(IadInstallCacheDefragFlushErrorCount, CurrentInstallCacheAnalytics.DefragFlushErrorCount) \
+		XANALYTIC(IadInstallCacheDefragFlushedBytes, CurrentInstallCacheAnalytics.DefragFlushedBytes) \
 		XANALYTIC(IadInstallCachePurgeCount, CurrentInstallCacheAnalytics.PurgeCount) \
 		XANALYTIC(IadInstallCachePurgeErrorCount, CurrentInstallCacheAnalytics.PurgeErrorCount) \
 		XANALYTIC(IadInstallCacheDefragCount, CurrentInstallCacheAnalytics.DefragCount) \
@@ -1677,7 +1683,7 @@ void FOnDemandInstallCacheStats::OnStartupError(const FResult& Result)
 	}
 }
 
-void FOnDemandInstallCacheStats::OnFlush(const FResult& Result, int64 ByteCount)
+void FOnDemandInstallCacheStats::OnFlush(const FResult& Result, int64 ByteCount, bool bFromDefrag)
 {
 	if (Result.HasError() && UE::UnifiedError::IsCancellationError(Result.GetError()))
 	{
@@ -1685,12 +1691,25 @@ void FOnDemandInstallCacheStats::OnFlush(const FResult& Result, int64 ByteCount)
 	}
 
 	UE::TUniqueLock Lock(InstallCacheAnalytics);
-	if (Result.HasError())
+
+	if (bFromDefrag)
 	{
-		InstallCacheAnalytics.FlushErrorCount++;
+		if (Result.HasError())
+		{
+			InstallCacheAnalytics.DefragFlushErrorCount++;
+		}
+		InstallCacheAnalytics.DefragFlushCount++;
+		InstallCacheAnalytics.DefragFlushedBytes += ByteCount;
 	}
-	InstallCacheAnalytics.FlushCount++;
-	InstallCacheAnalytics.FlushedBytes += ByteCount;
+	else
+	{
+		if (Result.HasError())
+		{
+			InstallCacheAnalytics.FlushErrorCount++;
+		}
+		InstallCacheAnalytics.FlushCount++;
+		InstallCacheAnalytics.FlushedBytes += ByteCount;
+	}
 }
 
 void FOnDemandInstallCacheStats::OnJournalCommit(const FResult& Result, int64 ByteCount)
