@@ -151,7 +151,7 @@ private:
 		RegisterToggleOptions(Option_ShowGpuWorkOverlays, true);
 		RegisterToggleOptions(Option_ShowGpuWorkExtendedLines, true);
 		RegisterToggleOptions(Option_ShowGpuFencesRelations, true);
-		RegisterToggleOptions(Option_ShowGpuFencesTracks, true);
+		RegisterToggleOptions(Option_ShowGpuFencesTracks, false);
 		RegisterToggleOptions(Option_ShowGpuFencesExtendedLines, true);
 
 		RegisterToggleOptions(Option_ShowAllVerseTracks, true);
