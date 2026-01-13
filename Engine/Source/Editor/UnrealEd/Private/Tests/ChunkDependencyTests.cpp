@@ -4,7 +4,7 @@
 
 #if WITH_AUTOMATION_TESTS
 
-#include "Misc/ChunkDependencyInfo.h"
+#include "Commandlets/ChunkDependencyInfo.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FChunkDependencyHighestSharedTest, "System.Core.ChunkDependency.HighestSharedChunk",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

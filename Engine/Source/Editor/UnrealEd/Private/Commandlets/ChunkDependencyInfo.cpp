@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Misc/ChunkDependencyInfo.h"
+#include "Commandlets/ChunkDependencyInfo.h"
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
 #include "Containers/Queue.h"

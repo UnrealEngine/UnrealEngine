@@ -45,7 +45,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
-#include "Misc/ChunkDependencyInfo.h"
+#include "Commandlets/ChunkDependencyInfo.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Settings/ProjectPackagingSettings.h"
 #include "Widgets/Notifications/SNotificationList.h"
