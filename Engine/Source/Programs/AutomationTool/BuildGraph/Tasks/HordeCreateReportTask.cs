@@ -6,7 +6,6 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Xml;
-using AutomationTool;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
