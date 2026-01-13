@@ -218,6 +218,9 @@ public:
 	/** Whether to select all text when pressing enter to commit changes */
 	UMG_API bool GetSelectAllTextOnCommit() const;
 
+	/** Whether any text is selected in the text block */
+	UMG_API bool IsAnyTextSelected() const;
+
 	UFUNCTION(BlueprintCallable, Category="Widget",  meta=(DisplayName="SetError (Text Box)"))
 	UMG_API void SetError(FText InError);
 

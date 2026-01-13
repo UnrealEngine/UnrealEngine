@@ -287,6 +287,16 @@ bool UEditableTextBox::GetSelectAllTextOnCommit() const
 	return SelectAllTextOnCommit;
 }
 
+bool UEditableTextBox::IsAnyTextSelected() const
+{
+	if ( MyEditableTextBlock.IsValid() )
+	{
+		return MyEditableTextBlock->AnyTextSelected();
+	}
+	
+	return false;
+}
+
 void UEditableTextBox::SetForegroundColor(FLinearColor color)
 {
 	WidgetStyle.ForegroundColor = color;
