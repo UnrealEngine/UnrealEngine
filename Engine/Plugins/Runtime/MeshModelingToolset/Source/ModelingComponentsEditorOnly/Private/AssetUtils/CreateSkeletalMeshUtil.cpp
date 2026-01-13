@@ -65,6 +65,7 @@ UE::AssetUtils::ECreateSkeletalMeshResult UE::AssetUtils::CreateSkeletalMeshAsse
 		FSkeletalMeshModel* ImportedResource = NewSkeletalMesh->GetImportedModel();
 		ImportedResource->EmptyOriginalReductionSourceMeshData();
 		ImportedResource->LODModels.Empty();
+		ImportedResource->InlineReductionCacheDatas.Empty();
 
 		NewSkeletalMesh->SetNumSourceModels(0);
 		NewSkeletalMesh->GetMaterials().Empty();

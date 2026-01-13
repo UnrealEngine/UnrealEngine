@@ -2389,15 +2389,11 @@ void USkeletalMesh::BeginBuildInternal(FSkinnedAssetBuildContext& Context)
 	{
 		RecacheNaniteAssemblyReferences(false);
 	}
-
-	//Make sure InlineReduction structure are created
-	const int32 MaxLodIndex = GetLODNum() - 1;
-	if (GetImportedModel()->InlineReductionCacheDatas.IsValidIndex(MaxLodIndex))
-	{
-		//We should not do that in main thread, this is why there is an ensure
-		GetImportedModel()->InlineReductionCacheDatas.AddDefaulted((MaxLodIndex + 1) - GetImportedModel()->InlineReductionCacheDatas.Num());
-	}
-
+	
+	// Make sure the InlineReductionCacheDatas structure has enough room for all available LODs. Since the reduction can happen on multiple threads
+	// this has to happen before we trigger the mesh build.
+	GetImportedModel()->InlineReductionCacheDatas.SetNum(GetNumSourceModels());
+	
 	// Flush the resource release commands to the rendering thread to ensure that the build doesn't occur while a resource is still
 	// allocated, and potentially accessing the USkeletalMesh.
 	ReleaseResourcesFence.Wait();
