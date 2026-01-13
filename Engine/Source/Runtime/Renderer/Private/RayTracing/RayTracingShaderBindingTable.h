@@ -167,7 +167,7 @@ public:
 	 * Allocate or share static allocation range - sharing can happen if geometry and cached RT MDC flags are the same (will result in exactly the same binding data written in the SBT)
 	 */
 	RENDERER_API FRayTracingSBTAllocation* AllocateStaticRange(uint32 SegmentCount, const FRHIRayTracingGeometry* Geometry, FRayTracingCachedMeshCommandFlags Flags);
-	RENDERER_API void FreeStaticRange(const FRayTracingSBTAllocation* Allocation);
+	RENDERER_API void FreeStaticRange(FRayTracingSBTAllocation* Allocation);
 	 
 	/**
 	 * Allocate dynamic SBT range which can be reused again when ResetDynamicAllocationData is called
