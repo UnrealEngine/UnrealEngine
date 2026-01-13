@@ -465,7 +465,7 @@ void UGizmoElementScaleAxis::BeginDelta(const FDeltaParameters& InParameters)
 
 	if (DeltaWidgetElement)
 	{
-		DeltaWidgetElement->SetVisibleState(true && StartState.bIsSingleAxis);
+		DeltaWidgetElement->SetVisibleState(InParameters.bIsTrustworthy && StartState.bIsSingleAxis);
 		DeltaWidgetElement->SetClampToScreen(InParameters.bIsCursorInViewport); // Only set this on Begin, if the interaction starts within the bounds of the viewport
 	}
 
@@ -516,8 +516,8 @@ void UGizmoElementScaleAxis::UpdateDelta(const FDeltaParameters& InParameters)
 	// Delta Text Elements
 	if (DeltaWidgetElement)
 	{
-		DeltaWidgetElement->SetVisibleState(InParameters.bIsTrustworthy);
-	
+		DeltaWidgetElement->SetVisibleState(InParameters.bIsTrustworthy && CurrentState.bIsSingleAxis);
+
 		// Start at 1.0 for Percentage (multiplier), and 0.0 for Default (offset)
 		const double ScaleBase = Interaction.GetScaleType() == EGizmoTransformScaleType::PercentageBased ? 1.0 : 0.0;
 
