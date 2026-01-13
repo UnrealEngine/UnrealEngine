@@ -30,6 +30,7 @@
 #include "EditorGizmos/GizmoElementTranslate.h"
 #include "EditorGizmos/TransformGizmo.h"
 #include "EditorInteractiveToolsFrameworkStyle.h"
+#include "EditorModeManager.h"
 #include "EditorToolDataVisualizer.h"
 #include "EditorTRSSettings.h"
 #include "Framework/Application/SlateApplication.h"
@@ -1211,6 +1212,23 @@ void UEditorTRSGizmo::SetupBehaviors()
 			}
 		}
 	}
+	
+	// Add Alt+MMB pivot manipulation behavior
+	ULocalSingleClickAndDragBehavior* AltMiddleMouseBehavior = NewObject<ULocalSingleClickAndDragBehavior>();
+	AltMiddleMouseBehavior->SetUseMiddleMouseButton();
+	AltMiddleMouseBehavior->bBeginDragIfClickTargetNotHit = false;
+	AltMiddleMouseBehavior->ModifierCheckFunc = [](const FInputDeviceState& InInputDeviceState)
+	{
+		return InInputDeviceState.bAltKeyDown;
+	};
+	AltMiddleMouseBehavior->OnClickPressFunc = [this](const FInputDeviceRay& InDragPos)
+	{
+		bOnlyUpdatePivot = true;
+		OnClickPress(InDragPos);
+	};
+	AltMiddleMouseBehavior->SetDefaultPriority(FInputCapturePriority(FInputCapturePriority::DEFAULT_GIZMO_PRIORITY).MakeHigher());
+	AltMiddleMouseBehavior->Initialize(this);
+	AddInputBehavior(AltMiddleMouseBehavior);
 	
 	UKeyInputBehavior* KeyInputBehavior = NewObject<UKeyInputBehavior>();
 	KeyInputBehavior->Initialize(this, EKeys::Escape);
@@ -4407,6 +4425,7 @@ void UEditorTRSGizmo::OnClickRelease(const FInputDeviceRay& InReleasePos, bool b
 	EndTransformEditSequence();
 
 	bInInteraction = false;
+	bOnlyUpdatePivot = false;
 
 	UpdateCursor(EGizmoElementInteractionState::Interacting, LastHitPart, true);
 
@@ -4437,6 +4456,7 @@ void UEditorTRSGizmo::OnTerminateSingleClickAndDragSequence()
 	}
 
 	bInInteraction = false;
+	bOnlyUpdatePivot = false;
 
 	if (HitTarget && LastHitPart != ETransformGizmoPartIdentifier::Default)
 	{
@@ -4491,7 +4511,7 @@ void UEditorTRSGizmo::BeginTransformEditSequence()
 
 	if (ensure(ActiveTarget))
 	{
-		if (ActiveTarget->bSetPivotMode)
+		if (ActiveTarget->bSetPivotMode || bOnlyUpdatePivot)
 		{
 			ActiveTarget->BeginPivotEditSequence();
 		}
@@ -4529,7 +4549,7 @@ void UEditorTRSGizmo::EndTransformEditSequence()
 
 	if (ensure(ActiveTarget))
 	{
-		if (ActiveTarget->bSetPivotMode)
+		if (ActiveTarget->bSetPivotMode || bOnlyUpdatePivot)
 		{
 			ActiveTarget->EndPivotEditSequence();
 		}

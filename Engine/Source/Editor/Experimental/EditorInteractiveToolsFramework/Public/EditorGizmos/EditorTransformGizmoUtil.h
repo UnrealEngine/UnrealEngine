@@ -95,6 +95,10 @@ public:
 	UPROPERTY(Transient)
 	FRotationContext RotationContext;
 	
+	/** Temporary exposure for the purposes of flowing into legacy pivot-only manipulations */
+	UPROPERTY(Transient)
+	bool bIsManipulatingPivot = false;
+	
 private:
 
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void UpdateGizmo(const TArray<FEditorViewportClient*>& InViewportClients) const;

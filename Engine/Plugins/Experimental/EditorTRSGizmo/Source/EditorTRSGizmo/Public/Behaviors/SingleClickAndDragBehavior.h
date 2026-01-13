@@ -158,4 +158,38 @@ private:
 	bool bImmediatelyClickInBeginCapture = false;
 };
 
+/**
+ * A version of USingleCLickAndDragBehavior that allows for arbitrary function pointers to handle the ISingleClickAndDragBehaviorTarget callbacks.
+ */
+UCLASS(MinimalAPI)
+class ULocalSingleClickAndDragBehavior : public USingleClickAndDragBehavior, public ISingleClickAndDragBehaviorTarget
+{
+	GENERATED_BODY()
+
+public:
+	// ISingleClickAndDragBehaviorTarget
+	
+	/**
+	 * Initializes the behavior with a fallback target. Any null function pointers will fall back to the provided target.
+	 */
+	virtual void Initialize(ISingleClickAndDragBehaviorTarget* InTarget) override;
+	virtual FInputRayHit CanBeginSingleClickAndDragSequence(const FInputDeviceRay& InPressPos) override;
+	virtual void OnClickPress(const FInputDeviceRay& InPressPos) override;
+	virtual void OnDragStart(const FInputDeviceRay& InDragPos) override;
+	virtual void OnClickDrag(const FInputDeviceRay& InDragPos) override;
+	virtual void OnClickRelease(const FInputDeviceRay& InReleasePos, bool bInIsDragOperation) override;
+	virtual void OnTerminateSingleClickAndDragSequence() override;
+	// End
+	
+	TUniqueFunction<FInputRayHit(const FInputDeviceRay& InPressPos)> CanBeginSingleClickAndDragSequenceFunc = nullptr;
+	TUniqueFunction<void(const FInputDeviceRay& InDragPos)> OnClickPressFunc = nullptr;
+	TUniqueFunction<void(const FInputDeviceRay& InDragPos)> OnDragStartFunc = nullptr;
+	TUniqueFunction<void(const FInputDeviceRay& InDragPos)> OnClickDragFunc = nullptr;
+	TUniqueFunction<void(const FInputDeviceRay& InDragPos, bool bInIsDragOperation)> OnClickReleaseFunc = nullptr;
+	TUniqueFunction<void()> OnTerminateSingleClickAndDragSequenceFunc = nullptr;
+	
+private:
+	ISingleClickAndDragBehaviorTarget* FallbackTarget = nullptr;
+};
+
 #undef UE_API

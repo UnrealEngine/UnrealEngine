@@ -129,3 +129,83 @@ void USingleClickAndDragBehavior::OnClickReleaseInternal(const FInputDeviceState
 		Target->OnClickRelease(GetDeviceRay(InInput), bIsDragging);
 	}
 }
+
+void ULocalSingleClickAndDragBehavior::Initialize(ISingleClickAndDragBehaviorTarget* InTarget)
+{
+	FallbackTarget = InTarget;
+	USingleClickAndDragBehavior::Initialize(this);
+}
+
+FInputRayHit ULocalSingleClickAndDragBehavior::CanBeginSingleClickAndDragSequence(const FInputDeviceRay& InPressPos)
+{
+	if (CanBeginSingleClickAndDragSequenceFunc)
+	{
+		return CanBeginSingleClickAndDragSequenceFunc(InPressPos);
+	}
+	if (FallbackTarget)
+	{
+		return FallbackTarget->CanBeginSingleClickAndDragSequence(InPressPos);
+	}
+	return FInputRayHit();
+}
+
+void ULocalSingleClickAndDragBehavior::OnClickPress(const FInputDeviceRay& InPressPos)
+{
+	if (OnClickPressFunc)
+	{
+		OnClickPressFunc(InPressPos);
+	}
+	else if (FallbackTarget)
+	{
+		FallbackTarget->OnClickPress(InPressPos);
+	}
+}
+
+void ULocalSingleClickAndDragBehavior::OnDragStart(const FInputDeviceRay& InDragPos)
+{
+	if (OnDragStartFunc)
+	{
+		OnDragStartFunc(InDragPos);
+	}
+	else if (FallbackTarget)
+	{
+		FallbackTarget->OnDragStart(InDragPos);
+	}
+}
+
+void ULocalSingleClickAndDragBehavior::OnClickDrag(const FInputDeviceRay& InDragPos)
+{
+	if (OnClickDragFunc)
+	{
+		OnClickDragFunc(InDragPos);
+	}
+	else if (FallbackTarget)
+	{
+		FallbackTarget->OnClickDrag(InDragPos);
+	}
+}
+
+void ULocalSingleClickAndDragBehavior::OnClickRelease(const FInputDeviceRay& InReleasePos, bool bInIsDragOperation)
+{
+	if (OnClickReleaseFunc)
+	{
+		OnClickReleaseFunc(InReleasePos, bInIsDragOperation);
+	}
+	else if (FallbackTarget)
+	{
+		FallbackTarget->OnClickRelease(InReleasePos, bInIsDragOperation);
+	}
+}
+
+void ULocalSingleClickAndDragBehavior::OnTerminateSingleClickAndDragSequence()
+{
+	if (OnTerminateSingleClickAndDragSequenceFunc)
+	{
+		OnTerminateSingleClickAndDragSequenceFunc();
+	}
+	else if (FallbackTarget)
+	{
+		FallbackTarget->OnTerminateSingleClickAndDragSequence();
+	}
+}
+

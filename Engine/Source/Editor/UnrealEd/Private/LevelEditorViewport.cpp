@@ -118,6 +118,7 @@
 #include "Subsystems/PlacementSubsystem.h"
 #include "Subsystems/EditorElementSubsystem.h"
 #include "ViewportSelectionUtilities.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "ViewportInteractions/ViewportInteraction.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
@@ -3306,9 +3307,27 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 
 				// We do not want actors updated if we are holding down the middle mouse button.
 				// enable MMB for New TRS Gizmos
-				const bool bEnableMMB = bUsesViewportITF ? !bDraggingByHandle : false;
+				const bool bModifyTransform = [this, MiddleMouseButtonDown]() -> bool
+				{
+					if (!ModeTools->UsesViewportITF())
+					{
+						return !MiddleMouseButtonDown;
+					}
+					
+					if (const UEditorTransformGizmoContextObject* GizmoContext = ModeTools->GetGizmoContext())
+					{
+						if (GizmoContext->bIsManipulatingPivot)
+						{
+							return false; 
+						}
+					}
+					
+					// Falling back to this value is here because that was the logic previously.
+					// This value is only ever true when the legacy gizmos are dragged.
+					return !bDraggingByHandle;
+				}();
 				
-				if(!MiddleMouseButtonDown || bEnableMMB)
+				if(bModifyTransform)
 				{
 					bool bSnapped = false;
 					// Only perform snapping for legacy gizmos

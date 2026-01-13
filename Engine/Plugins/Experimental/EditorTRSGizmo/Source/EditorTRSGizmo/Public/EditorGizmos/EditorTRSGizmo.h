@@ -1002,6 +1002,9 @@ protected:
 	
 	bool bAdditiveIndirectAxes = false;
 	
+	/** Set to true to only update the pivot point */
+	bool bOnlyUpdatePivot = false;
+	
 	/** Set to true when an attempt to scale a target has no result */
 	bool bDetectedNonStandardScaling = false;
 	

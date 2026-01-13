@@ -56,6 +56,10 @@ private:
 	UE_API void OnProxyBeginTransformEdit(UTransformProxy* InTransformProxy);
 	UE_API void OnProxyTransformChanged(UTransformProxy* InTransformProxy, FTransform InTransform);
 	UE_API void OnProxyEndTransformEdit(UTransformProxy* InTransformProxy);
+	
+	UE_API void OnProxyBeginPivotEdit(UTransformProxy* InTransformProxy);
+	UE_API void OnProxyPivotChanged(UTransformProxy* InTransformProxy, FTransform InTransform);
+	UE_API void OnProxyEndPivotEdit(UTransformProxy* InTransformProxy);
 
 	bool bHasTransformChanged = false;
 };
