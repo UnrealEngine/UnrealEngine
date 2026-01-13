@@ -53,7 +53,7 @@ FBoxSphereBounds UDataflowDebugDrawComponent::CalcBounds(const FTransform& Local
 		}
 		for (const FDebugRenderSceneProxy::FDebugBox& Box : DebugSceneProxy->Boxes)
 		{
-			BoundsBuilder += Box.Box.ExpandBy(Box.Thickness);
+			BoundsBuilder += Box.Box.TransformBy(Box.Transform).ExpandBy(Box.Thickness);
 		}
 		for (const FDebugRenderSceneProxy::FSphere& Sphere : DebugSceneProxy->Spheres)
 		{
