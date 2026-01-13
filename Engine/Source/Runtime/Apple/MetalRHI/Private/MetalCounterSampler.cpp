@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetalCounterSampler.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalDynamicRHI.h"
 
 static TAutoConsoleVariable<bool> CVarMetalRHIInsertCounterSampleBarrier(

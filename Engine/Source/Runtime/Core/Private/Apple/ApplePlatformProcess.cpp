@@ -2,6 +2,9 @@
 
 #include "Apple/ApplePlatformProcess.h"
 
+#include "Apple/AppleStringUtils.h"
+#include "Apple/ScopeAutoreleasePool.h"
+
 #include "HAL/PlatformMisc.h"
 
 const TCHAR* FApplePlatformProcess::UserDir()

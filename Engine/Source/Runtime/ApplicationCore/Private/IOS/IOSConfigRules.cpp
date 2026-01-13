@@ -5,6 +5,8 @@
 #include "zlib.h"
 #include <CommonCrypto/CommonCryptor.h>
 #include <CommonCrypto/CommonKeyDerivation.h>
+
+#include "Apple/AppleStringUtils.h"
 #include "String/ParseLines.h"
 #include "String/ParseTokens.h"
 #include "Containers/StringConv.h"

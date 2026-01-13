@@ -3,6 +3,7 @@
 #if WITH_ACCESSIBILITY
 
 #include "Mac/Accessibility/MacAccessibilityElement.h"
+#include "Apple/AppleStringUtils.h"
 #include "Mac/CocoaThread.h"
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
 #include "Mac/Accessibility/MacAccessibilityManager.h"

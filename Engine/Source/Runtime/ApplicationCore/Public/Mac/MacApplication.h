@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Apple/ScopeAutoreleasePool.h"
 #include "CoreMinimal.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "Mac/MacWindow.h"

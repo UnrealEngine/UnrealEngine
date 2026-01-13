@@ -5,6 +5,11 @@
 =============================================================================*/
 
 #include "Apple/ApplePlatformMisc.h"
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
 #include "HAL/ExceptionHandling.h"
 #include "Misc/SecureHash.h"
 #include "Misc/CommandLine.h"
@@ -40,6 +45,11 @@ bool FApplePlatformMisc::IsDebuggerPresent()
 }
 
 #endif // !UE_BUILD_SHIPPING
+
+void FApplePlatformMisc::MemoryBarrier()
+{
+	__sync_synchronize();
+}
 
 void FApplePlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName, TCHAR* Result, int32 ResultLength)
 {

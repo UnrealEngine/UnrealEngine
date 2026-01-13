@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreTypes.h"
+#include "Apple/AppleStringUtils.h"
 
 #if UE_BUILD_SHIPPING
 

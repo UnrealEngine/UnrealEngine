@@ -5,6 +5,7 @@
 #include "MetalRHIPrivate.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Apple/AppleLLM.h"
+#include "Apple/AppleMemoryObject.h"
 #include "RHICoreStats.h"
 
 class FMetalBuffer;

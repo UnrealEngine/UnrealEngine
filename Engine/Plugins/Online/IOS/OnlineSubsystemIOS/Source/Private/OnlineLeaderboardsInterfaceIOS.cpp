@@ -2,12 +2,17 @@
 
 // Module includes
 #include "OnlineLeaderboardsInterfaceIOS.h"
+
+#include "Apple/AppleStringUtils.h"
+
 #include "OnlineSubsystemIOS.h"
 
 // GameCenter includes
 #include <GameKit/GKLeaderboard.h>
 #include <GameKit/GKScore.h>
 #include <GameKit/GKLocalPlayer.h>
+
+#include "IOS/IOSAsyncTask.h"
 
 FOnlineLeaderboardsIOS::FOnlineLeaderboardsIOS(FOnlineSubsystemIOS* InSubsystem)
 {

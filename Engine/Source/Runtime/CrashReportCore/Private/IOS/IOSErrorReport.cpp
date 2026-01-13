@@ -9,6 +9,8 @@
 #include "Misc/FileHelper.h"
 #include "HAL/PlatformFileManager.h"
 
+#import <CoreFoundation/CoreFoundation.h>
+
 #define LOCTEXT_NAMESPACE "CrashReport"
 
 namespace

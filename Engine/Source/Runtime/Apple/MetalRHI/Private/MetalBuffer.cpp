@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetalBuffer.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalCommandBuffer.h"
 #include "MetalCommandQueue.h"
 #include "MetalDevice.h"

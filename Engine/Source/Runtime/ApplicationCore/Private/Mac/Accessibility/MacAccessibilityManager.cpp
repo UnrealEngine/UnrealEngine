@@ -7,6 +7,7 @@
 #include "Mac/MacApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "Mac/CocoaThread.h"
+#include "Apple/AppleStringUtils.h"
 
 #import <AppKit/AppKit.h>
 

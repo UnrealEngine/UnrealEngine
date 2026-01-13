@@ -8,17 +8,26 @@
 #include "Containers/UnrealString.h"
 #include "Containers/StringConv.h"
 
-@implementation NSString (FString_Extensions)
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
 
-+ (NSString*) stringWithTCHARString:(const TCHAR*)MyTCHARString
+void FApplePlatformString::CFStringToTCHAR( CFStringRef CFStr, TCHAR *TChar )
 {
-	return [NSString stringWithCString:TCHAR_TO_UTF8(MyTCHARString) encoding:NSUTF8StringEncoding];
+	const SIZE_T Length = CFStringGetLength( CFStr );
+	CFRange Range = CFRangeMake( 0, Length );
+	CFStringGetBytes( CFStr, Range, sizeof( TCHAR ) == 4 ? kCFStringEncodingUTF32LE : kCFStringEncodingUnicode, '?', false, ( uint8 *)TChar, Length * sizeof( TCHAR ) + 1, NULL );
+	TChar[Length] = 0;
 }
 
-+ (NSString*) stringWithFString:(const FString&)InFString
+CFStringRef FApplePlatformString::TCHARToCFString( const TCHAR *TChar )
 {
-	return [NSString stringWithTCHARString:*InFString];
+	const SIZE_T Length = Strlen( TChar );
+	CFStringRef String = CFStringCreateWithBytes( kCFAllocatorDefault, ( const uint8 *)TChar, Length * sizeof( TCHAR ), sizeof( TCHAR ) == 4 ? kCFStringEncodingUTF32LE : kCFStringEncodingUnicode, false );
+	// we are getting some crashes on strings that aren't converting - so, instead of crashing, print them out instead
+	ensureMsgf(String, TEXT("Failed to allocated CFString for '%s' -- Length id %d"), TChar ? TChar : TEXT("nullptr"), Length);
+	return String;
 }
 
-
-@end

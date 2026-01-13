@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetalSubmission.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalRHIPrivate.h"
 #include "MetalDynamicRHI.h"
 #include "MetalCommandBuffer.h"

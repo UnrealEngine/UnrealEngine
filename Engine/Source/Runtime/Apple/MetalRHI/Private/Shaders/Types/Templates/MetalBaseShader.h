@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "Apple/ScopeAutoreleasePool.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"

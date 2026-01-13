@@ -7,6 +7,7 @@
 #if PLATFORM_IOS || PLATFORM_MAC
 #include "IWebBrowserCookieManager.h"
 
+@class NSUUID;
 /**
  * Implementation of interface for dealing with a Web Browser cookies for iOS.
  */

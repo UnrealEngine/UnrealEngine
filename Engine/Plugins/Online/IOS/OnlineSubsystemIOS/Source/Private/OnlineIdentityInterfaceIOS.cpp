@@ -5,6 +5,7 @@
 #include "OnlineSubsystemIOS.h"
 #include "OnlineError.h"
 #include "IOS/IOSAppDelegate.h"
+#include "IOS/IOSAsyncTask.h"
 
 #import <GameKit/GameKit.h>
 #import "OnlineAppStoreUtils.h"

@@ -25,6 +25,10 @@
 #endif
 #endif
 
+#if PLATFORM_IOS
+#include "IOS/IOSAsyncTask.h"
+#endif
+
 IMPLEMENT_MODULE(FDefaultModuleImpl, PreLoadScreen);
 
 DEFINE_LOG_CATEGORY_STATIC(LogPreLoadScreenManager, Log, All);

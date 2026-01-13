@@ -13,6 +13,10 @@
 #include "IWebBrowserCookieManager.h"
 #include "WebBrowserLog.h"
 
+#if PLATFORM_APPLE
+#include "Apple/ScopeAutoreleasePool.h"
+#endif
+
 #if WITH_CEF3
 #include "CEF3Utils.h"
 #include "Misc/ScopeLock.h"

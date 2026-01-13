@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OnlineSessionInterfaceIOS.h"
+
+#include "Apple/AppleStringUtils.h"
+#include "IOS/IOSAsyncTask.h"
+
 #include "OnlineSessionSettings.h"
 #include "OnlineSubsystemIOS.h"
 

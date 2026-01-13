@@ -35,6 +35,8 @@
 #include "AppleCookieManager.h"
 #include "WebView3DInputHandler.h"
 
+#include "Apple/AppleStringUtils.h"
+
 DEFINE_LOG_CATEGORY(LogAppleWebBrowser);
 
 #if !UE_BUILD_SHIPPING

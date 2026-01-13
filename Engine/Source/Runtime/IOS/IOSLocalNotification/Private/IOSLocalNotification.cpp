@@ -10,6 +10,13 @@
 
 #include "IOSLocalNotification.h"
 
+#include "Apple/AppleStringUtils.h"
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
+
 #include "IOS/IOSApplication.h"
 #include "IOS/IOSAppDelegate.h"
 

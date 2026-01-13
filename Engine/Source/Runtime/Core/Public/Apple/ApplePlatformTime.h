@@ -6,12 +6,15 @@
 
 #pragma once
 #include "GenericPlatform/GenericPlatformTime.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "CoreTypes.h"
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"
 #elif PLATFORM_IOS
 #include "IOS/IOSSystemIncludes.h"
 #endif
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 /**
  * Please see following UDN post about using rdtsc on processors that support
@@ -29,24 +32,11 @@ struct CORE_API FApplePlatformTime : public FGenericPlatformTime
 {
 	static double InitTiming();
 
-	static inline double Seconds()
-	{
-		uint64 Cycles = mach_absolute_time();
-		// Add big number to make bugs apparent where return value is being passed to float
-		return Cycles * GetSecondsPerCycle() + GetSecondsTimeOffset();
-	}
+	static double Seconds();
 
-	static inline uint32 Cycles()
-	{
-		uint64 Cycles = mach_absolute_time();
-		return Cycles;
-	}
+	static uint32 Cycles();
 
-	static inline uint64 Cycles64()
-	{
-		uint64 Cycles = mach_absolute_time();
-		return Cycles;
-	}
+	static uint64 Cycles64();
 
 	static FCPUTime GetCPUTime();
 

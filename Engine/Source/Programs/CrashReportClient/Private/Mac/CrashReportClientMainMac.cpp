@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CrashReportClientApp.h"
+
+#include "Apple/ScopeAutoreleasePool.h"
 #include "HAL/ExceptionHandling.h"
 #include "Mac/MacPlatformCrashContext.h"
 #include "Mac/MacPlatformProcess.h"

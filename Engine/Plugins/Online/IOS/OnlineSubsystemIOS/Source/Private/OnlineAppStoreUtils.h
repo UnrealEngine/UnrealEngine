@@ -4,6 +4,8 @@
 
 #include "OnlineSubsystemTypes.h"
 
+#import <Foundation/Foundation.h> 
+
 /**
  * Delegate fires when a query for the app bundle id metadata completes
  *

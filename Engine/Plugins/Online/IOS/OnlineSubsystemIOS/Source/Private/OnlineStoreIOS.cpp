@@ -3,6 +3,7 @@
 #if UE_WITH_STORE_KIT
 
 #include "OnlineStoreIOS.h"
+#include "Apple/AppleStringUtils.h"
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/FastDecimalFormat.h"
@@ -14,6 +15,7 @@
 #include "OnlineSubsystemIOS-Swift.h"
 #include "StoreKitSwiftInterop.h"
 #include "IOSAppDelegate.h"
+#include "IOS/IOSAsyncTask.h"
 
 @interface FSKProductsRequestHelper : SKProductsRequest
 {

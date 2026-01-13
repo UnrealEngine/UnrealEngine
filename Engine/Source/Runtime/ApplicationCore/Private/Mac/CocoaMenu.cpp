@@ -2,6 +2,7 @@
 
 #include "Mac/CocoaMenu.h"
 #include "Mac/MacApplication.h"
+#include "Apple/ScopeAutoreleasePool.h"
 
 @implementation FCocoaMenu
 

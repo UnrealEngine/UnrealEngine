@@ -5,6 +5,16 @@ PipelineFileCache.cpp: Pipeline state cache implementation.
 =============================================================================*/
 
 #include "PipelineFileCache.h"
+
+#if PLATFORM_APPLE
+	#include "Apple/ScopeAutoreleasePool.h"
+#if PLATFORM_MAC
+	#include "Mac/MacSystemIncludes.h"
+	#elif PLATFORM_IOS
+	#include "IOS/IOSSystemIncludes.h"
+	#endif 
+#endif // PLATFORM_APPLE
+
 #include "Containers/List.h"
 #include "Containers/Ticker.h"
 #include "PipelineStateCache.h"

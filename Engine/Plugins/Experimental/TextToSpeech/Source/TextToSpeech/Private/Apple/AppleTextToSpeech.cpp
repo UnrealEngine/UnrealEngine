@@ -2,6 +2,8 @@
 #include "Apple/AppleTextToSpeech.h"
 #include "GenericPlatform/TextToSpeechBase.h"
 #include "TextToSpeechLog.h"
+#include "Apple/AppleStringUtils.h"
+#include "Apple/ScopeAutoreleasePool.h"
 
 #if PLATFORM_MAC
 #include "Mac/CocoaThread.h"
@@ -13,6 +15,8 @@
 #include "IOS/IOSAppDelegate.h"
 #import <UIKit/UIKit.h>
 #endif
+
+#include "Apple/AppleMemoryObject.h"
 
 // #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>

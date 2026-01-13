@@ -6,11 +6,20 @@
 
 #pragma once
 #include "GenericPlatform/GenericPlatformMisc.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"
 #else
 #include "IOS/IOSSystemIncludes.h"
 #endif
+
+#include "Apple/ScopeAutoreleasePool.h"
+
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
+#include "CoreTypes.h"
 
 #ifndef APPLE_PROFILING_ENABLED
 #define APPLE_PROFILING_ENABLED (UE_BUILD_DEBUG | UE_BUILD_DEVELOPMENT)
@@ -21,33 +30,6 @@
 #endif
 
 #define UE_DEBUG_BREAK_IMPL() PLATFORM_BREAK()
-
-#ifdef __OBJC__
-#if !__has_feature(objc_arc)
-
-class FScopeAutoreleasePool
-{
-public:
-
-	FScopeAutoreleasePool()
-	{
-		Pool = [[NSAutoreleasePool alloc] init];
-	}
-
-	~FScopeAutoreleasePool()
-	{
-		[Pool release];
-	}
-
-private:
-
-	NSAutoreleasePool*	Pool;
-};
-
-#define SCOPED_AUTORELEASE_POOL const FScopeAutoreleasePool UE_JOIN(Pool,__LINE__);
-
-#endif // !__has_feature(objc_arc)
-#endif // __OBJC__
 
 /**
 * Apple implementation of the misc OS functions
@@ -65,10 +47,7 @@ struct CORE_API FApplePlatformMisc : public FGenericPlatformMisc
 	static bool IsDebuggerPresent();
 #endif
 
-	UE_FORCEINLINE_HINT static void MemoryBarrier()
-	{
-		__sync_synchronize();
-	}
+	CORE_API static void MemoryBarrier();
 
 	static void LocalPrint(const TCHAR* Message);
 	static bool IsLocalPrintThreadSafe() { return true; }

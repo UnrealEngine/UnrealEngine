@@ -27,6 +27,11 @@
 #include "Framework/Application/SWindowTitleBar.h"
 #include "Input/Events.h"
 #include "Input/HittestGrid.h"
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformStackWalk.h"
 #include "Null/NullPlatformApplicationMisc.h"

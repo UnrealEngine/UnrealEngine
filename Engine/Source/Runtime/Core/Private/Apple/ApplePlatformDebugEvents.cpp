@@ -5,6 +5,8 @@
 =============================================================================*/
 
 #include "Apple/ApplePlatformDebugEvents.h"
+#include "Apple/AppleStringUtils.h"
+#include "Apple/AppleDebugEvent.h"
 #include "Apple/ApplePlatformTLS.h"
 #include "Containers/UnrealString.h"
 #include "HAL/IConsoleManager.h"
@@ -178,12 +180,12 @@ void FApplePlatformDebugEvents::DebugSignPostEnd(uint16 Code, uintptr_t Arg1, ui
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-TArray<FApplePlatformDebugEvents::FEvent>* FApplePlatformDebugEvents::GetEventStack()
+TArray<FAppleDebugEvent>* FApplePlatformDebugEvents::GetEventStack()
 {
-	TArray<FEvent>* Current = (TArray<FEvent>*)FPlatformTLS::GetTlsValue(TLSSlot);
+	TArray<FAppleDebugEvent>* Current = (TArray<FAppleDebugEvent>*)FPlatformTLS::GetTlsValue(TLSSlot);
 	if (!Current)
 	{
-		Current = new TArray<FEvent>;
+		Current = new TArray<FAppleDebugEvent>;
 		FPlatformTLS::SetTlsValue(TLSSlot, Current);
 	}
 	check(Current);
@@ -247,7 +249,7 @@ static void AppleBeginNamedEvent(const struct FColor& Color, const ANSICHAR* Tex
 	{
 		NSString* String = [FString(Text).GetNSString() retain];
 
-		FApplePlatformDebugEvents::FEvent Event;
+		FAppleDebugEvent Event;
 		Event.Tag = Text;
 		Event.Code = os_signpost_id_generate(GetLog());
 		Event.Destructor = Block_copy(^{ os_signpost_interval_end(GetLog(), Event.Code, "NamedEvent", "%s", [String UTF8String]); [String release]; });
@@ -272,7 +274,7 @@ void FApplePlatformDebugEvents::EndNamedEvent()
 {
 	if (GAppleInstrumentsEvents)
 	{
-		TArray<FEvent>* Stack = GetEventStack();
+		TArray<FAppleDebugEvent>* Stack = GetEventStack();
 		check(Stack);
 		if (Stack->Num() == 0)
 		{
@@ -281,7 +283,7 @@ void FApplePlatformDebugEvents::EndNamedEvent()
 			// anything to the event stack.
 			return;
 		}
-		FEvent Last = Stack->Last();
+		FAppleDebugEvent Last = Stack->Last();
 		Stack->RemoveAt(Stack->Num() - 1);
 		Last.Destructor();
 		Block_release(Last.Destructor);

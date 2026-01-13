@@ -8,6 +8,8 @@
 #include "HAL/PlatformInput.h"
 #endif
 
+#import <Foundation/Foundation.h>
+
 DEFINE_LOG_CATEGORY(LogWebView3DInputHandler);
 
 FWebView3DInputHandler::FWebView3DInputHandler()

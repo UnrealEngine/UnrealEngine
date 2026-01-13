@@ -8,6 +8,12 @@
 
 #if UE_MEMORY_TRACE_ENABLED
 
+#pragma push_macro("FVector")
+#define FVector FVectorWorkaround
+#import <Foundation/Foundation.h>
+#undef FVector
+#pragma pop_macro("FVector")
+
 #include <Containers/Set.h>
 #include <mach/mach.h>
 #include <sys/types.h>

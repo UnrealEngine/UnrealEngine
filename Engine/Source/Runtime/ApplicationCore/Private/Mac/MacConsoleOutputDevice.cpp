@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mac/MacConsoleOutputDevice.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/ConfigCacheIni.h"
@@ -10,6 +11,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeLock.h"
 #include "Mac/CocoaThread.h"
+
 #include "HAL/PlatformApplicationMisc.h"
 #include "CoreGlobals.h"
 

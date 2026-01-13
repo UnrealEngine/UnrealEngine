@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "MetalComputeShader.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalCommandBuffer.h"
 #include "MetalDevice.h"
 #include "MetalProfiler.h"

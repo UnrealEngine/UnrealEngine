@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "MetalCommandEncoder.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalCommandBuffer.h"
 #include "MetalRHIPrivate.h"
 #include "MetalShaderTypes.h"

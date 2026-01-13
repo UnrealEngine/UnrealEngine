@@ -7,9 +7,16 @@
 #pragma once
 
 #include "MetalRHIPrivate.h"
+#include "Apple/AppleStringUtils.h"
 #include "PixelFormat.h"
 #include "RHIResources.h"
 #include "MetalResources.h"
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
 
 #if PLATFORM_MAC
 #include "Mac/CocoaTextView.h"

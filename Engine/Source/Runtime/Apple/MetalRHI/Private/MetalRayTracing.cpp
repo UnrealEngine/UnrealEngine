@@ -15,6 +15,7 @@
 #include "BuiltInRayTracingShaders.h"
 #include "RayTracingValidationShaders.h"
 #include "Async/ParallelFor.h"
+#include "Apple/ScopeAutoreleasePool.h"
 
 static int32 GMetalRayTracingAllowCompaction = 1;
 static FAutoConsoleVariableRef CVarMetalRayTracingAllowCompaction(

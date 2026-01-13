@@ -2,8 +2,10 @@
 #pragma once
 
 // Set up compiler pragmas, etc
+#include "CoreTypes.h"
 #include "Mac/MacPlatformCompilerSetup.h"
 
+#pragma push_macro("FVector")
 #define FVector FVectorWorkaround
 #ifdef __OBJC__
 #import <Cocoa/Cocoa.h>
@@ -11,6 +13,10 @@
 #endif
 #include <Carbon/Carbon.h>
 #include <CoreServices/CoreServices.h>
+
+#pragma push_macro("check")
+#pragma push_macro("verify")
+
 #undef check
 #undef verify
 #undef FVector
@@ -67,3 +73,7 @@ Memory. On Mac OS X malloc allocates memory aligned to 16 bytes.
 #define _aligned_realloc(Ptr,Size,Align) realloc(Ptr,Size)
 #define _aligned_free(Ptr) free(Ptr)
 #define _aligned_msize(Ptr,Align,Offset) malloc_size(Ptr)
+
+#pragma pop_macro("check")
+#pragma pop_macro("verify")
+#pragma pop_macro("FVector")

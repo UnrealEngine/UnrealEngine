@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IOS/IOSApplication.h"
+
+#include "Apple/AppleStringUtils.h"
 #include "IOS/IOSInputInterface.h"
 #include "IOS/IOSCursor.h"
 #include "IOS/IOSView.h"

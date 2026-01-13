@@ -10,6 +10,8 @@
 #include "Interfaces/TurnBasedMatchInterface.h"
 #include <GameKit/GKLocalPlayer.h>
 
+#include "IOS/IOSAsyncTask.h"
+
 DEFINE_LOG_CATEGORY_STATIC(LogTurnBasedInterfaceIOS, Verbose, All);
 
 #define INCLUDE_LOCAL_PLAYER (true)

@@ -14,6 +14,8 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <mach/mach.h>
 
+#include "Apple/AppleStringUtils.h"
+
 extern "C"
 {
 	struct CSRange

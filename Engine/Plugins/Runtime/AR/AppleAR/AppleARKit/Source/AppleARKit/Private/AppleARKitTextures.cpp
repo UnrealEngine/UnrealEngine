@@ -23,6 +23,8 @@
 	#include "IMetalDynamicRHI.h"
 	#import <Metal/Metal.h>
 	#import <MetalPerformanceShaders/MetalPerformanceShaders.h>
+	#include "Apple/ScopeAutoreleasePool.h"
+
 #endif
 
 DECLARE_CYCLE_STAT(TEXT("Scale Image"), STAT_ScaleImage, STATGROUP_ARKIT);

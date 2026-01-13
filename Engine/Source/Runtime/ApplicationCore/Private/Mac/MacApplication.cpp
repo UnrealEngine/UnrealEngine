@@ -28,6 +28,8 @@
 #include <IOKit/graphics/IOGraphicsLib.h>
 #include "Misc/CoreDelegates.h"
 
+#include "Apple/ScopeAutoreleasePool.h"
+#include "Apple/AppleStringUtils.h"
 #include "Apple/AppleControllerInterface.h"
 #include "HIDInputInterface.h"
 

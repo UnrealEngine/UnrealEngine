@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mac/MacPlatformSplash.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "Misc/App.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/EngineBuildSettings.h"
 #include "Mac/CocoaThread.h"
+
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ScopeLock.h"
 

@@ -25,6 +25,10 @@ namespace FASTBuildControllerVariables
 }
 
 #if PLATFORM_MAC
+
+#include "Apple/AppleStringUtils.h"
+#include "Apple/ScopeAutoreleasePool.h"
+
 static FString GetMetalCompilerFolder()
 {
 	FString Result;

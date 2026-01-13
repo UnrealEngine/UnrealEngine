@@ -6,7 +6,14 @@
 
 #pragma once
 #include "GenericPlatform/GenericPlatformMisc.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "IOS/IOSSystemIncludes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
+#ifdef __OBJC__
+@class Protocol;
+#endif
+
 #include "Apple/ApplePlatformMisc.h"
 
 template <typename FuncType>

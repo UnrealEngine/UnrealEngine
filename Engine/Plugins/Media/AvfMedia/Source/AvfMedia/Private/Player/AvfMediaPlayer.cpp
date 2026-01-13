@@ -6,6 +6,7 @@
 #include "HAL/PlatformProcess.h"
 #include "IMediaEventSink.h"
 #include "MediaSamples.h"
+#include "Apple/AppleStringUtils.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "Misc/CoreDelegates.h"

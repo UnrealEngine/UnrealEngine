@@ -9,6 +9,7 @@
 #include "IOS/IOSAsyncTask.h"
 #include "IOS/IOSView.h"
 #include "HAL/IConsoleManager.h"
+#include "Apple/AppleStringUtils.h"
 #include "Async/TaskGraphInterfaces.h"
 
 @implementation FIOSAccessibilityCache

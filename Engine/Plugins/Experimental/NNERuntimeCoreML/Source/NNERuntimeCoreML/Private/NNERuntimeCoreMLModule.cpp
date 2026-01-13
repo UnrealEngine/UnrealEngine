@@ -8,6 +8,9 @@
 #if defined(__APPLE__)
 #import <Foundation/Foundation.h>
 #import <CoreML/CoreML.h>
+
+#include "Apple/ScopeAutoreleasePool.h"
+
 #endif // defined(__APPLE__)
 
 DEFINE_LOG_CATEGORY(LogNNERuntimeCoreML);

@@ -48,6 +48,9 @@
 #include <notify.h>
 #include <uuid/uuid.h>
 #include <spawn.h>
+
+#include "Apple/ScopeAutoreleasePool.h"
+#include "Apple/AppleStringUtils.h"
 #include "Apple/PostAppleSystemHeaders.h"
 
 extern CORE_API bool GIsGPUCrashed;

@@ -3,7 +3,9 @@
 #include "NNERuntimeCoreMLNPUHelper.h"
 
 #if defined(__APPLE__)
+#include "Apple/ScopeAutoreleasePool.h"
 #include "CoreMinimal.h"
+
 #import <Foundation/Foundation.h>
 #import <CoreML/CoreML.h>
 #endif // defined(__APPLE__)

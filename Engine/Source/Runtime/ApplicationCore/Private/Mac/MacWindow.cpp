@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mac/MacWindow.h"
+
+#include "Apple/ScopeAutoreleasePool.h"
+#include "Apple/AppleStringUtils.h"
 #include "Mac/MacApplication.h"
 #include "Mac/MacCursor.h"
 #include "Mac/CocoaTextView.h"
 #include "Mac/CocoaThread.h"
 #include "Mac/MacPlatformApplicationMisc.h"
+
 #include "HAL/PlatformProcess.h"
 
 FMacWindow::FMacWindow()

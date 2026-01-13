@@ -4,6 +4,9 @@
 #include "OnlineSubsystem.h"
 
 #include "HAL/PlatformProcess.h"
+#include "IOS/IOSAsyncTask.h"
+
+#import <Foundation/Foundation.h>
 
 @implementation FAppStoreUtils
 

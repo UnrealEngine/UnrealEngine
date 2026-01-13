@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OnlineIdentityGoogle.h"
+
+#if PLATFORM_APPLE
+#include "Apple/AppleStringUtils.h"
+#endif
+
 #include "OnlineSubsystemGooglePrivate.h"
 #include "Interfaces/OnlineExternalUIInterface.h"
 #include "GoogleHelper.h"

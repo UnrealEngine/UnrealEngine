@@ -5,11 +5,14 @@
 
 #include "UnrealMultiUserServerRun.h"
 #include "RequiredProgramMainCPPInclude.h"
+
 DEFINE_LOG_CATEGORY_STATIC(LogMultiUserServer, Log, All)
 
 IMPLEMENT_APPLICATION(UnrealMultiUserServer, "UnrealMultiUserServer");
 
 #if PLATFORM_MAC // On Mac, to get a properly logging console that play nice, we need to build a mac application (.app) rather than a console application.
+
+#include "Apple/ScopeAutoreleasePool.h"
 
 class CommandLineArguments
 {

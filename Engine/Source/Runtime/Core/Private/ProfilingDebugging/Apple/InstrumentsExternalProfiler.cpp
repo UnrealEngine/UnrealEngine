@@ -1,6 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreTypes.h"
+
+#pragma push_macro("FVector")
+#define FVector FVectorWorkaround
+#import <Foundation/Foundation.h>
+#undef FVector
+#pragma pop_macro("FVector")
+
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/AssertionMacros.h"

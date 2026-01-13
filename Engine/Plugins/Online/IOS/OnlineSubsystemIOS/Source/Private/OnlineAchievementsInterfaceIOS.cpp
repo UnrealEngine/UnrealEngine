@@ -2,11 +2,16 @@
 
 // Module includes
 #include "OnlineAchievementsInterfaceIOS.h"
+
+#include "Apple/AppleStringUtils.h"
+
 #include "OnlineSubsystem.h"
 
 // Game Center includes
 #include <GameKit/GKAchievement.h>
 #include <GameKit/GKAchievementDescription.h>
+
+#include "IOS/IOSAsyncTask.h"
 
 FOnlineAchievementsIOS::FOnlineAchievementsIOS(class FOnlineSubsystemIOS* InSubsystem)
 {

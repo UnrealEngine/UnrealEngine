@@ -21,6 +21,8 @@
 	#include "UObject/WeakObjectPtr.h"
 #endif
 
+#include "Apple/ScopeAutoreleasePool.h"
+
 #import <AVFoundation/AVFoundation.h>
 
 

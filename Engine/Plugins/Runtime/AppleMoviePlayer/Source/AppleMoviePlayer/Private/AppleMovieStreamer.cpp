@@ -13,6 +13,7 @@
 #include "Containers/ResourceArray.h"
 
 #include "IMetalDynamicRHI.h"
+#include "Apple/AppleStringUtils.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMoviePlayer, Log, All);
 

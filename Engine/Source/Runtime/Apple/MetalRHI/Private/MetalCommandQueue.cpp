@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "MetalCommandQueue.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalCommandBuffer.h"
 #include "MetalDevice.h"
 #include "MetalFence.h"

@@ -40,6 +40,10 @@ using FStringFormatOrderedArguments = TArray<FStringFormatArg>;
 [[nodiscard]] const UE_STRING_CHARTYPE* GetData(const UE_STRING_CLASS&);
 [[nodiscard]] int32                     GetNum(const UE_STRING_CLASS& String);
 
+#ifdef __OBJC__
+@class NSString;
+#endif
+
 /**
  * A dynamically sizeable string.
  * @see https://docs.unrealengine.com/latest/INT/Programming/UnrealArchitecture/StringHandling/FString/
@@ -182,27 +186,7 @@ public:
 public:
 
 #if PLATFORM_APPLE && UE_STRING_CHARTYPE_IS_TCHAR
-	[[nodiscard]] inline UE_STRING_CLASS(const CFStringRef In)
-	{
-		uint32_t StringLength = In ? CFStringGetLength(In) : 0;
-
-		if (StringLength > 0)
-		{
-			// Convert the NSString data into the native TCHAR format for UE4
-			// This returns a buffer of bytes, but they can be safely cast to a buffer of TCHARs
-			const CFStringEncoding Encoding = kCFStringEncodingUTF16LE;
-			CFRange Range = CFRangeMake(0, StringLength);
-			CFIndex BytesNeeded;
-			if (CFStringGetBytes(In, Range, Encoding, '?', false, NULL, 0, &BytesNeeded) > 0)
-			{
-				const size_t Length = BytesNeeded / sizeof(TCHAR);
-				Data.Reserve(Length + 1);
-				Data.AddUninitialized(Length + 1);
-				CFStringGetBytes(In, Range, Encoding, '?', false, (uint8*)Data.GetData(), Length * sizeof(TCHAR) + 1, NULL);
-				Data[Length] = 0;
-			}
-		}
-	}
+	[[nodiscard]] CORE_API UE_STRING_CLASS(const CFStringRef In);
 #endif
 
 	////////////////////////////////////////////////////////

@@ -24,6 +24,7 @@
 extern UNREALED_API UEditorEngine* GEditor;
 #endif // WITH_EDITOR
 
+#include "Apple/AppleStringUtils.h"
 #include "MetalInclude.h"
 
 DEFINE_LOG_CATEGORY(XcodeGPUDebuggerPlugin);

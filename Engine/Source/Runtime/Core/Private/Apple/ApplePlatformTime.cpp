@@ -6,8 +6,17 @@
 
 #include "Apple/ApplePlatformTime.h"
 #include "HAL/PlatformTime.h"
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
 #include "Misc/AssertionMacros.h"
 #include "CoreGlobals.h"
+
+#include "CoreTypes.h"
+
+
 
 namespace
 {
@@ -25,6 +34,25 @@ double FApplePlatformTime::InitTiming(void)
 	SecondsPerCycle = 1e-9 * (double)Info.numer / (double)Info.denom;
 	SecondsPerCycle64 = 1e-9 * (double)Info.numer / (double)Info.denom;
 	return FPlatformTime::Seconds();
+}
+
+double FApplePlatformTime::Seconds()
+{
+	uint64 Cycles = mach_absolute_time();
+	// Add big number to make bugs apparent where return value is being passed to float
+	return Cycles * GetSecondsPerCycle() + GetSecondsTimeOffset();
+}
+
+uint32 FApplePlatformTime::Cycles()
+{
+	uint64 Cycles = mach_absolute_time();
+	return Cycles;
+}
+
+uint64 FApplePlatformTime::Cycles64()
+{
+	uint64 Cycles = mach_absolute_time();
+	return Cycles;
 }
 
 FCPUTime FApplePlatformTime::GetCPUTime()

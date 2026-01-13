@@ -11,6 +11,10 @@
  *********************************************************************************************************************/
 #define UE_INCLUDETOOL_IGNORE_INCONSISTENT_STATE
 
+#if PLATFORM_MAC
+#include <MacTypes.h>
+#endif
+
 #ifndef UE_STRING_CLASS
 	#error "String.cpp.inl should only be included after defining UE_STRING_CLASS"
 #endif
@@ -19,6 +23,10 @@
 #endif
 #ifndef UE_STRING_CHARTYPE_IS_TCHAR
 	#error "String.cpp.inl should only be included after defining UE_STRING_CHARTYPE_IS_TCHAR"
+#endif
+
+#if PLATFORM_APPLE
+#import <CoreFoundation/CoreFoundation.h>
 #endif
 
  /* String implementation
@@ -350,6 +358,34 @@ NSString* UE_STRING_CLASS::GetNSString() const
     
     return OutString;
 }
+#endif
+
+#if PLATFORM_APPLE && UE_STRING_CHARTYPE_IS_TCHAR
+
+#include "Apple/AppleStringUtils.h"
+#include "Misc/AssertionMacros.h"
+UE_STRING_CLASS::UE_STRING_CLASS(const CFStringRef In)
+{
+	uint32_t StringLength = In ? CFStringGetLength(In) : 0;
+
+	if (StringLength > 0)
+	{
+		// Convert the NSString data into the native TCHAR format for UE4
+		// This returns a buffer of bytes, but they can be safely cast to a buffer of TCHARs
+		const CFStringEncoding Encoding = kCFStringEncodingUTF16LE;
+		CFRange Range = CFRangeMake(0, StringLength);
+		CFIndex BytesNeeded;
+		if (CFStringGetBytes(In, Range, Encoding, '?', false, NULL, 0, &BytesNeeded) > 0)
+		{
+			const size_t Length = BytesNeeded / sizeof(TCHAR);
+			Data.Reserve(Length + 1);
+			Data.AddUninitialized(Length + 1);
+			CFStringGetBytes(In, Range, Encoding, '?', false, (uint8*)Data.GetData(), Length * sizeof(TCHAR) + 1, NULL);
+			Data[Length] = 0;
+		}
+	}
+}
+
 #endif
 
 #if PLATFORM_APPLE

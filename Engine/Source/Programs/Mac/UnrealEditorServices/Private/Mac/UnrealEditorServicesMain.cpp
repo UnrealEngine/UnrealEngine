@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Apple/ScopeAutoreleasePool.h"
 #include "CoreMinimal.h"
 #include "RequiredProgramMainCPPInclude.h"
 #include "Modules/ModuleManager.h"

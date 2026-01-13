@@ -2,6 +2,7 @@
 
 
 #include "MetalRHIPrivate.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalDynamicRHI.h"
 #include "MetalRHIContext.h"
 #include "MetalRHIStagingBuffer.h"

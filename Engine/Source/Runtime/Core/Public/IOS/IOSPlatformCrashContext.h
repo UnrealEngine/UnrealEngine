@@ -5,6 +5,10 @@
 #include "Apple/ApplePlatformCrashContext.h"
 #include "Misc/Guid.h"
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#import <Foundation/NSProcessInfo.h>
+#endif
+
 //Forward Declarations
 class FIOSMallocCrashHandler;
 #if !PLATFORM_TVOS
@@ -56,7 +60,11 @@ struct FIOSApplicationInfo
     FString BranchBaseDir;
     FString PrimaryGPU;
     FString ExecutableName;
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+	UE_DEPRECATED(5.8, "The OSXVersion property is no longer available. Use the already parsed version in string format")
     NSOperatingSystemVersion OSXVersion;
+#endif// UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+	
     FGuid RunUUID;
     FString XcodePath;
 #if !PLATFORM_TVOS

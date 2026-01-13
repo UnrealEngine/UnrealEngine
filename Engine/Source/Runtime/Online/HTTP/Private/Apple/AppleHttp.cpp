@@ -11,6 +11,9 @@
 #include "Http.h"
 #include "HttpManager.h"
 #include "HttpModule.h"
+#include "Apple/AppleStringUtils.h"
+#include "Apple/ScopeAutoreleasePool.h"
+
 #include "Interfaces/IHttpRequest.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/App.h"

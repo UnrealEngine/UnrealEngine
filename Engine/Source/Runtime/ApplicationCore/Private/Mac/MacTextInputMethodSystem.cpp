@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mac/MacTextInputMethodSystem.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "Mac/MacApplication.h"
 #include "Mac/MacWindow.h"
 #include "Mac/CocoaTextView.h"

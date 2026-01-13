@@ -5,7 +5,18 @@ IOSPlatformProcess.cpp: iOS implementations of Process functions
 =============================================================================*/
 
 #include "IOS/IOSPlatformProcess.h"
+
+#include "Apple/ScopeAutoreleasePool.h"
+#include "Apple/AppleStringUtils.h"
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
+
 #include "Apple/ApplePlatformRunnableThread.h"
+#include "IOS/IOSAsyncTask.h"
 #include "Misc/CoreDelegates.h"
 #include "Apple/PreAppleSystemHeaders.h"
 #include <mach-o/dyld.h>

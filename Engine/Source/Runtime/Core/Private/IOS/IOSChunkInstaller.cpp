@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IOSChunkInstaller.h"
+
+#include "Apple/AppleStringUtils.h"
 #include "Misc/CallbackDevice.h"
-
-
 
 FIOSChunkInstall::FIOSChunkInstall()
 {

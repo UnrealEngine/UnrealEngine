@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "IOS/IOSPlatformMisc.h"
+#include "Apple/AppleStringUtils.h"
 #include "Apple/ApplePlatformMisc.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Apple/ApplePlatformCrashContext.h"
@@ -39,6 +40,7 @@
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
 #include "Apple/PreAppleSystemHeaders.h"
+#include "IOS/IOSSystemIncludes.h"
 
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 #include <AdSupport/ASIdentifierManager.h>
@@ -60,6 +62,7 @@
 #include <sys/sysctl.h> // sysctlbyname
 
 #include "Apple/PostAppleSystemHeaders.h"
+#include "Apple/ScopeAutoreleasePool.h"
 
 #include "IOSConfigRules.h"
 #include <Metal/Metal.h>
@@ -67,6 +70,8 @@
 #if !defined ENABLE_ADVERTISING_IDENTIFIER
 	#define ENABLE_ADVERTISING_IDENTIFIER 0
 #endif
+
+#include "Misc/AssertionMacros.h"
 
 /** Amount of free memory in MB reported by the system at startup */
 CORE_API int32 GStartupFreeMemoryMB;

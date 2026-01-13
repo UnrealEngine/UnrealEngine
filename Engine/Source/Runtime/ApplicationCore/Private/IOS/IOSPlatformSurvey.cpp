@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "IOS/IOSPlatformSurvey.h"
+#include "Apple/AppleStringUtils.h"
 #include "IOS/IOSAppDelegate.h"
 #include "IOSWindow.h"
 

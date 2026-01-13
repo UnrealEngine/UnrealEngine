@@ -5,6 +5,8 @@
 #include "Misc/MessageDialog.h"
 
 #include "IMetalDynamicRHI.h"
+#include "Apple/AppleStringUtils.h"
+#include "Apple/ScopeAutoreleasePool.h"
 
 inline FString FStringFromAppleFourCharWordCode(uint32 Word)
 {

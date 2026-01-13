@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "MetalDynamicRHI.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalRHIPrivate.h"
 #include "MetalRHIRenderQuery.h"
 #include "MetalRHIStagingBuffer.h"

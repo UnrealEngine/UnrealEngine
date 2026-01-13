@@ -15,6 +15,8 @@
  */
 DECLARE_DELEGATE(FNewAppleHttpEventDelegate);
 
+@class NSMutableURLRequest;
+
 /**
  * Apple implementation of an Http request
  */

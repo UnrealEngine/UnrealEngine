@@ -6,6 +6,14 @@
 
 #include "Apple/ApplePlatformFile.h"
 
+#if PLATFORM_MAC
+#include "Apple/ScopeAutoreleasePool.h"
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "Apple/ScopeAutoreleasePool.h"
+#include "IOS/IOSSystemIncludes.h"
+#endif
+
 #include "Containers/UnrealString.h"
 #include "Containers/StringConv.h"
 #include "CoreGlobals.h"

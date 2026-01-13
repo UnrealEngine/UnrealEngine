@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "MetalDynamicRHI.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalRHIPrivate.h"
 #include "MetalShaderTypes.h"
 #include "Shaders/MetalShaderLibrary.h"

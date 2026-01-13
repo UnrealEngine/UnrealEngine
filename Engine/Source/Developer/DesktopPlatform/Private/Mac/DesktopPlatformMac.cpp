@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mac/DesktopPlatformMac.h"
+#include "Apple/AppleStringUtils.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "Mac/MacApplication.h"
 #include "Misc/FeedbackContextMarkup.h"
 #include "MacNativeFeedbackContext.h"

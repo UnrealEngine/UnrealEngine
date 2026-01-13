@@ -11,6 +11,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "CoreGlobals.h"
 #include <cxxabi.h>
+#import <Foundation/Foundation.h>
 
 FIOSErrorOutputDevice::FIOSErrorOutputDevice()
 :	ErrorPos(0)

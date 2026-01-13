@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "MetalState.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalDynamicRHI.h"
 #include "MetalRHIPrivate.h"
 #include "MetalProfiler.h"

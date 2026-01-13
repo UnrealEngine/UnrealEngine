@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "MetalRHI.h"
+#include "Apple/ScopeAutoreleasePool.h"
 
 #include "MetalThirdParty.h"
 

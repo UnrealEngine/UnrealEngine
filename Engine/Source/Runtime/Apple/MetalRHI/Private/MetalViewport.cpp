@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "MetalViewport.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "MetalDynamicRHI.h"
 #include "MetalRHIPrivate.h"
 #include "MetalCommandBuffer.h"
@@ -15,9 +16,11 @@
 #import <QuartzCore/CAMetalLayer.h>
 
 #if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
 #include "Mac/CocoaWindow.h"
 #include "Mac/CocoaThread.h"
 #else
+#include "IOS/IOSSystemIncludes.h"
 #include "IOS/IOSApplication.h"
 #include "IOS/IOSAppDelegate.h"
 #endif

@@ -19,6 +19,7 @@
 	#include "ISettingsModule.h"
 #endif
 
+#include "Apple/ScopeAutoreleasePool.h"
 #include <signal.h>
 #include "Mac/CocoaThread.h"
 

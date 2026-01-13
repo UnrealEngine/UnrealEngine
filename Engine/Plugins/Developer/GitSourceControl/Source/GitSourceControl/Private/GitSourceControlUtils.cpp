@@ -11,6 +11,10 @@
 #include "ISourceControlModule.h"
 #include "GitSourceControlModule.h"
 
+#if PLATFORM_MAC
+#include "Apple/ScopeAutoreleasePool.h"
+#endif
+
 #if PLATFORM_LINUX
 #endif
 

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mac/CocoaWindow.h"
+
+#include "Apple/ScopeAutoreleasePool.h"
 #include "Mac/MacApplication.h"
 #include "Mac/CocoaTextView.h"
 #include "Mac/CocoaThread.h"

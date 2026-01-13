@@ -7,13 +7,13 @@
 
 #pragma once
 #include "GenericPlatform/GenericPlatformMemory.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include <libkern/OSAtomic.h>
 #include <Foundation/NSObject.h>
 
 #include <mach/mach.h>
-
-NS_ASSUME_NONNULL_BEGIN
-
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 // Support for passing LLM alloc data to XCode Instruments.
 // Use USE_APPLE_SUPPORT_INSTRUMENTED_ALLOCS to enable it.
@@ -22,42 +22,6 @@ NS_ASSUME_NONNULL_BEGIN
 	#define APPLE_SUPPORT_INSTRUMENTED_ALLOCS (!UE_BUILD_SHIPPING)
 #endif // APPLE_SUPPORT_INSTRUMENTED_ALLOCS
 
-/**
- * NSObject subclass that can be used to override the allocation functions to go through UE4's memory allocator.
- * This ensures that memory allocated by custom Objective-C types can be tracked by UE4's tools and 
- * that we benefit from the memory allocator's efficiencies.
- */
-OBJC_EXPORT @interface FApplePlatformObject : NSObject
-{
-@private
-	OSQueueHead* AllocatorPtr;
-}
-
-/** Sub-classes should override to provide the OSQueueHead* necessary to allocate from - handled by the macro */
-+ (nullable OSQueueHead*)classAllocator;
-
-/** Sub-classes should override allocWithZone & alloc to call allocClass */
-+ (id)allocClass: (Class)NewClass;
-
-/** Override the core NSObject deallocation function to correctly destruct */
-- (void)dealloc;
-
-@end
-
-#define APPLE_PLATFORM_OBJECT_ALLOC_OVERRIDES(ClassName)		\
-+ (nullable OSQueueHead*)classAllocator							\
-{																\
-	static OSQueueHead Queue = OS_ATOMIC_QUEUE_INIT;			\
-	return &Queue;												\
-}																\
-+ (id)allocWithZone:(NSZone*) Zone								\
-{																\
-	return (ClassName*)[FApplePlatformObject allocClass:self];	\
-}																\
-+ (id)alloc														\
-{																\
-	return (ClassName*)[FApplePlatformObject allocClass:self];	\
-}
 
 /**
  *	Max implementation of the FGenericPlatformMemoryStats.
@@ -166,8 +130,10 @@ struct CORE_API FApplePlatformMemory : public FGenericPlatformMemory
 
 	static bool CanOverallocateVirtualMemory();
 	
+#ifndef _MACH_VM_TYPES_H_
+	typedef unsigned long vm_address_t;
+#endif
+	
 	static vm_address_t NanoRegionStart;
 	static vm_address_t NanoRegionEnd;
 };
-
-NS_ASSUME_NONNULL_END

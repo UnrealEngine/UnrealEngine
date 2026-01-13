@@ -15,6 +15,8 @@
 #import <StoreKit/SKPayment.h>
 #import <StoreKit/SKPaymentQueue.h>
 
+#include "IOS/IOSAsyncTask.h"
+
 #define LOCTEXT_NAMESPACE "OnlineSubsystemIOS"
 
 namespace OnlinePurchaseIOSPrivate

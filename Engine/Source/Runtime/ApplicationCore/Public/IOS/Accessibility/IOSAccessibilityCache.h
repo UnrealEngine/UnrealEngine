@@ -6,6 +6,8 @@
 
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
 
+#import <Foundation/Foundation.h> 
+
 @class FIOSAccessibilityLeaf;
 
 /**

@@ -1,6 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvfMediaTracks.h"
+
+#if PLATFORM_MAC
+#include "Apple/ScopeAutoreleasePool.h"
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "Apple/ScopeAutoreleasePool.h"
+#include "IOS/IOSSystemIncludes.h"
+#endif
+#include "Misc/AssertionMacros.h"
+
 #include "AvfMediaPrivate.h"
 
 #include "Containers/ResourceArray.h"

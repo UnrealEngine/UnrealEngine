@@ -20,6 +20,9 @@
 #include <mach/thread_policy.h>
 #include <libproc.h>
 #include <spawn.h>
+
+#include "Apple/ScopeAutoreleasePool.h"
+#include "Apple/AppleStringUtils.h"
 #include "Apple/PostAppleSystemHeaders.h"
 #if PLATFORM_MAC_X86
     #include <cpuid.h>

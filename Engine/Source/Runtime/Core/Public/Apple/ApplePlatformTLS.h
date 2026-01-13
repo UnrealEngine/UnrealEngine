@@ -7,11 +7,16 @@
 #pragma once
 #include "GenericPlatform/GenericPlatformTLS.h"
 #include "CoreTypes.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"
 #elif PLATFORM_IOS
 #include "IOS/IOSSystemIncludes.h"
 #endif
+
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 /**
 * Apple implementation of the TLS OS functions
@@ -21,24 +26,12 @@ struct CORE_API FApplePlatformTLS : public FGenericPlatformTLS
 	/**
 	 * Returns the currently executing thread's id
 	 */
-	static UE_FORCEINLINE_HINT uint32 GetCurrentThreadId(void)
-	{
-		return (uint32)pthread_mach_thread_np(pthread_self());
-	}
+	static uint32 GetCurrentThreadId(void);
 
 	/**
 	 * Allocates a thread local store slot
 	 */
-	static inline uint32 AllocTlsSlot(void)
-	{
-		// allocate a per-thread mem slot
-		pthread_key_t SlotKey = 0;
-		if (pthread_key_create(&SlotKey, NULL) != 0)
-		{
-			SlotKey = InvalidTlsSlot;  // matches the Windows TlsAlloc() retval.
-		}
-		return SlotKey;
-	}
+	static uint32 AllocTlsSlot(void);
 
 	/**
 	 * Sets a value in the specified TLS slot
@@ -46,30 +39,21 @@ struct CORE_API FApplePlatformTLS : public FGenericPlatformTLS
 	 * @param SlotIndex the TLS index to store it in
 	 * @param Value the value to store in the slot
 	 */
-	static UE_FORCEINLINE_HINT void SetTlsValue(uint32 SlotIndex,void* Value)
-	{
-		pthread_setspecific((pthread_key_t)SlotIndex, Value);
-	}
+	static void SetTlsValue(uint32 SlotIndex,void* Value);
 
 	/**
 	 * Reads the value stored at the specified TLS slot
 	 *
 	 * @return the value stored in the slot
 	 */
-	static UE_FORCEINLINE_HINT void* GetTlsValue(uint32 SlotIndex)
-	{
-		return pthread_getspecific((pthread_key_t)SlotIndex);
-	}
+	static void* GetTlsValue(uint32 SlotIndex);
 
 	/**
 	 * Frees a previously allocated TLS slot
 	 *
 	 * @param SlotIndex the TLS index to store it in
 	 */
-	static UE_FORCEINLINE_HINT void FreeTlsSlot(uint32 SlotIndex)
-	{
-		pthread_key_delete((pthread_key_t)SlotIndex);
-	}
+	static void FreeTlsSlot(uint32 SlotIndex);
 };
 
 typedef FApplePlatformTLS FPlatformTLS;

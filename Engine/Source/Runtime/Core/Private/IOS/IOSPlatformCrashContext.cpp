@@ -4,6 +4,14 @@
 	IOSPlatformCrashContext.cpp: implementations of IOS platform crash context.
 =============================================================================*/
 #include "IOS/IOSPlatformCrashContext.h"
+#include "Apple/ScopeAutoreleasePool.h"
+#include "Apple/AppleStringUtils.h"
+
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
 
 #include "IOS/IOSPlatformPLCrashReporterIncludes.h"
 
@@ -307,8 +315,8 @@ void FIOSApplicationInfo::Init()
 	
 	RunUUID = RunGUID();
 	
-	OSXVersion = [[NSProcessInfo processInfo] operatingSystemVersion];
-	OSVersion = FString::Printf(TEXT("%ld.%ld.%ld"), OSXVersion.majorVersion, OSXVersion.minorVersion, OSXVersion.patchVersion);
+	NSOperatingSystemVersion CurrentOSXVersion = [[NSProcessInfo processInfo] operatingSystemVersion];
+	OSVersion = FString::Printf(TEXT("%ld.%ld.%ld"), CurrentOSXVersion.majorVersion, CurrentOSXVersion.minorVersion, CurrentOSXVersion.patchVersion);
 	FCStringAnsi::Strncpy(OSVersionUTF8, TCHAR_TO_UTF8(*OSVersion), PATH_MAX + 1);
 	
 	// macOS build number is only accessible on non-sandboxed applications as it resides outside the accessible sandbox

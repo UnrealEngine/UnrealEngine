@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IOS/IOSAppDelegate.h"
+#include "Apple/AppleStringUtils.h"
 #include "IOS/IOSCommandLineHelper.h"
 #include "HAL/ExceptionHandling.h"
 #include "Modules/Boilerplate/ModuleBoilerplate.h"

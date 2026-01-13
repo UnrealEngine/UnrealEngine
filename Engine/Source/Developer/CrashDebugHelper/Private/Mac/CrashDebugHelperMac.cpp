@@ -2,6 +2,8 @@
 
 #include "CrashDebugHelperMac.h"
 #include "Misc/EngineVersion.h"
+#include "Apple/AppleStringUtils.h"
+#include "Apple/ScopeAutoreleasePool.h"
 #include "Apple/ApplePlatformSymbolication.h"
 #include "CrashReporter.h"
 #include "CrashDebugHelperPrivate.h"

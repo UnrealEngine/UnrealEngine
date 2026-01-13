@@ -13,6 +13,12 @@
 
 #include "BuildSettings.h"
 
+#if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
+#elif PLATFORM_IOS
+#include "IOS/IOSSystemIncludes.h"
+#endif
+
 static bool GBackgroundHttpUseExistingNonResumableTasks = true;
 static FAutoConsoleVariableRef CVarBackgroundHttpUseExistingNonResumableTasks(
 	TEXT("ios.BackgroundHttp.bUseExistingNonResumableTasks"),

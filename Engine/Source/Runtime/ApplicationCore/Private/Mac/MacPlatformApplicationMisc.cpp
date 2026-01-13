@@ -33,6 +33,9 @@
 #include <notify.h>
 #include <uuid/uuid.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
+
+#include "Apple/ScopeAutoreleasePool.h"
+#include "Apple/AppleStringUtils.h"
 #include "Apple/PostAppleSystemHeaders.h"
 
 

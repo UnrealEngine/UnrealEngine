@@ -16,6 +16,9 @@
 #import <Foundation/Foundation.h>
 #import <CoreML/CoreML.h>
 
+#include "Apple/ScopeAutoreleasePool.h"
+#include "Apple/AppleStringUtils.h"
+
 @interface CoreMLInputWrapper : NSObject<MLFeatureProvider>
 @property (readwrite, nonatomic, retain) NSMutableDictionary<NSString*, MLFeatureValue*>* featureByNames;
 @end

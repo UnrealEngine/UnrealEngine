@@ -4,6 +4,9 @@
 #include "ImageWrapperPrivate.h"
 #include "ImageCoreUtils.h"
 
+#if PLATFORM_MAC
+#include "Apple/ScopeAutoreleasePool.h"
+#endif
 
 
 /* FIcnsImageWrapper structors

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mac/CocoaThread.h"
+#include "Apple/ScopeAutoreleasePool.h"
+
 #include "Containers/LockFreeList.h"
 #include "HAL/IConsoleManager.h"
 #include "Templates/RefCounting.h"

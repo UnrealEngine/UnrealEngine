@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AppleControllerInterface.h"
+
+#include "Apple/AppleStringUtils.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/ScopeLock.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"

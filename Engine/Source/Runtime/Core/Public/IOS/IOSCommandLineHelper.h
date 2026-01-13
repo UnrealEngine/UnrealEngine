@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Apple/AppleStringUtils.h"
 #include "CoreMinimal.h"
 #include "Containers/StringView.h"
 #include "Misc/CommandLine.h"
