@@ -101905,6 +101905,11 @@
     <File Name="Engine/Plugins/AudioGameplay/Resources/Icon128.png" Hash="5865c4b48f74e84396f0c74d1c3ae945cff7d9a2" />
     <File Name="Engine/Plugins/AudioGameplayVolume/Resources/Icon128.png" Hash="5865c4b48f74e84396f0c74d1c3ae945cff7d9a2" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/EventLog/cache_marked_for_delete.svg" Hash="ac0e36db43b11464c0a20a293c941ab678a7c0c8" />
+    <File Name="Engine/Plugins/AudioInsights/Content/Icons/Modulation/SoundControlBus.png" Hash="e634d7fcefd36a4c4d9fbf2116ec1133bf6e8138" />
+    <File Name="Engine/Plugins/AudioInsights/Content/Icons/Modulation/SoundControlBusMix.png" Hash="c9fefa48024dfb0a470c9153d6cb2d7ac719e94d" />
+    <File Name="Engine/Plugins/AudioInsights/Content/Icons/Modulation/SoundModulationGenerator.png" Hash="76368f9d38c312164b2d46fa0d5e39d8f4721851" />
+    <File Name="Engine/Plugins/AudioInsights/Content/Icons/Modulation/SoundModulationParameter.png" Hash="4c95545edf65f56f8e4d46978cc971fa58ac7397" />
+    <File Name="Engine/Plugins/AudioInsights/Content/Icons/Modulation/SoundModulationPatch.png" Hash="6850cdcc3223610122b1860e6f1c6f0b3fda8134" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SignalFlow/center_view.svg" Hash="ca3434d57483540c1af107ffcea9491d647dd775" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SignalFlow/horizontal_flow.svg" Hash="6cd39ff85d65b5e060049e10cd5bc0f52b012a11" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/SignalFlow/node_details.svg" Hash="b093bb495bcc655a1abecfb4c6b98c72964172d5" />
