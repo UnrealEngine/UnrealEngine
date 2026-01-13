@@ -913,7 +913,7 @@ void FRemoteHeapAllocator::ForAnyElementType::ResizeAllocation(FRemoteHeapAlloca
 		
 		if (CurrentNum != 0)
 		{
-			FMemory::Memcpy(NewMemory, Allocation, CurrentNum * NumBytesPerElement);
+			FMemory::Memcpy(NewMemory, Allocation, CurrentNum * NumBytesPerElement); //-V575
 		}
 
 		GRemoteHeap.RemoteHeapDeallocate(Allocation);
