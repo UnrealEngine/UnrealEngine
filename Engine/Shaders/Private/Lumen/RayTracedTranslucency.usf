@@ -172,7 +172,7 @@ float3 GetPathSegmentThroughput(float3 ThroughputPreCoverage, float Coverage)
 	// RefractedThroughputPreCoverage is only setup correctly with Format=1
 	// For now  enable this only with Substrate's Format=1 to minimize visual differences in EngineTest. 
 #if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
-	Result += ThroughputPreCoverage * SurfaceCoverage;
+	Result += ThroughputPreCoverage * Coverage;
 #endif
 	return Result;
 }
@@ -294,7 +294,7 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 			#if SUPPORT_PRIMITIVE_ALPHA_HOLDOUT
 				if (bHitTranslucent
 					&& IsPrimaryRay(SecondaryPathIndex)
-					// Background visibility can update iff we hasn't hit any refractive surface
+					// Background visibility can update iff we haven't hit any refractive surface
 					&& CanUpdateBackgroundVisibility(PrimaryBackgroundVisibility))
 				{
 					float BackgroundVisibilityAdd = 0.0f;
@@ -313,7 +313,11 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 							SurfaceCoverage = 1.0f;
 						}
 
+					#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
+						BackgroundVisibilityAdd = LumenMaterial.RefractedThroughputPreCoverage * SurfaceCoverage;
+					#else
 						BackgroundVisibilityAdd = SurfaceCoverage;
+					#endif
 					}
 
 					PrimaryBackgroundVisibility += dot(SecondaryPathThroughput, 1.0f / 3.0f) * BackgroundVisibilityAdd;
