@@ -34,7 +34,7 @@
 #include "Materials/Material.h"
  
 #include "Nodes/PVBaseSettings.h"
-#include "Nodes/PVObjectAvoidance.h"
+#include "Nodes/PVObjectInteractionSettings.h"
  
 #include "Rendering/SkeletalMeshRenderData.h"
  
@@ -114,16 +114,16 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 			}
 		}
  
-		if (const UPVObjectAvoidanceSettings* ObjectAvoidanceSettings = Cast<UPVObjectAvoidanceSettings>(WeakSettings))
+		if (const UPVObjectInteractionSettings* ObjectAvoidanceSettings = Cast<UPVObjectInteractionSettings>(WeakSettings))
 		{
-			for (const auto& [Mesh, Transform] : ObjectAvoidanceSettings->ObjectAvoidanceSettings.Colliders)
+			for (const auto& Collider : ObjectAvoidanceSettings->ObjectInteractionSettings.Colliders)
 			{
 				TObjectPtr<UStaticMeshComponent> StaticMeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
-				StaticMeshComponent->SetStaticMesh(Mesh.LoadSynchronous());
+				StaticMeshComponent->SetStaticMesh(Collider.Mesh.LoadSynchronous());
 				StaticMeshComponent->UpdateBounds();
  
 				InOutParams.ManagedResources.Add(StaticMeshComponent);
-				InOutParams.Scene->AddComponent(StaticMeshComponent, Transform);
+				InOutParams.Scene->AddComponent(StaticMeshComponent, Collider.Transform);
 			}
 		}
  

@@ -36,7 +36,6 @@ struct FPVCarve
 	static void ApplyCarve(FManagedArrayCollection& OutCollection, const FManagedArrayCollection& SourceCollection, const ECarveBasis CarveBasis,
 	                       const float Carve);
 
-private:
 	static void UpdatePointScales(PV::Facades::FPointFacade& PointFacadeOut, const PV::Facades::FPointFacade& PointFacadeSource,
 	                              const TArray<int>& BranchPoints, const float LastPointScale, const int32 LastPointIndex, const float CarveRatio,
 	                              const int32 EndIndex, const float FirstPointTargetPScale);

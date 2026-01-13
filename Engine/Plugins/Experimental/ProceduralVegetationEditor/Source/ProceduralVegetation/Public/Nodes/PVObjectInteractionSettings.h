@@ -4,7 +4,14 @@
 
 #include "Nodes/PVBaseSettings.h"
 
-#include "PVObjectAvoidance.generated.h"
+#include "PVObjectInteractionSettings.generated.h"
+
+UENUM()
+enum class EPVCollisionType
+{
+	AVOID UMETA(DisplayName = "Avoid"),
+	TRIM_OUTSIDE UMETA(DisplayName = "Trim Outside")
+};
 
 USTRUCT()
 struct FPVColliderParams
@@ -16,22 +23,22 @@ struct FPVColliderParams
 
 	UPROPERTY(EditAnywhere, Category = "Collider")
 	FTransform Transform;
+
+	UPROPERTY(EditAnywhere, Category = "Collider")
+	EPVCollisionType CollisionType;
 };
 
 USTRUCT()
-struct FPVObjectAvoidanceParams
+struct FPVObjectInteractionParams
 {
 	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category="Object Avoidance", meta=(ClampMin=0, ClampMax=10, UIMin=0, UIMax=10))
-	int32 Smoothness = 0;
 
 	UPROPERTY(EditAnywhere, Category = "Colliders")
 	TArray<FPVColliderParams> Colliders;
 };
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVObjectAvoidanceSettings : public UPVBaseSettings
+class UPVObjectInteractionSettings : public UPVBaseSettings
 {
 	GENERATED_BODY()
 
@@ -39,12 +46,12 @@ public:
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override
 	{
-		return FName(TEXT("Object Avoidance"));
+		return FName(TEXT("Object Interaction"));
 	}
 
 	virtual FText GetNodeTooltipText() const override
 	{
-		return FText::FromString("Object Avoidance");
+		return FText::FromString("Object Interaction");
 	}
 
 	virtual FLinearColor GetNodeTitleColor() const override
@@ -65,8 +72,8 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Object Avoidance", meta = (ShowOnlyInnerProperties))
-	FPVObjectAvoidanceParams ObjectAvoidanceSettings;
+	UPROPERTY(EditAnywhere, Category = "Object Interaction", meta = (ShowOnlyInnerProperties))
+	FPVObjectInteractionParams ObjectInteractionSettings;
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = "Loop Debug", meta=(EditCondition = "bDebug", EditConditionHides))
@@ -74,7 +81,7 @@ public:
 #endif
 };
 
-class FPVObjectAvoidanceElement : public FPVBaseElement
+class FPVObjectInteractionElement : public FPVBaseElement
 {
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
