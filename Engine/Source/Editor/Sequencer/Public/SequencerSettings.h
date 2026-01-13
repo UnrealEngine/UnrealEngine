@@ -371,7 +371,7 @@ public:
 	/** @return true if showing sequencer toolbar */
 	UE_API bool GetShowSequencerToolbar() const;
 	/** Set whether to show sequencer toolbar bar */
-	UE_API void SetShowSequencerToolbar(bool bInDrawTickLines);
+	UE_API void SetShowSequencerToolbar(bool bInShowSequencerToolbar);
 
 	/** @return true if showing marked frames */
 	UE_API bool GetShowMarkedFrames() const;
@@ -436,6 +436,11 @@ public:
 	UE_API float GetSectionColorAlpha() const;
 	/** Set the alpha opacity to use for section background colors */
 	UE_API void SetSectionColorAlpha(const float InAlpha);
+
+	/** @return True if horizontal track separator lines should be drawn in the track area */
+	UE_API bool ShouldDrawHorizontalTrackSeparatorLines() const;
+	/** Set if horizontal track separator lines should be drawn in the track area */
+	UE_API void SetDrawHorizontalTrackSeparatorLines(const bool bInDraw);
 
 	/** @return Whether to playback in clean mode (game view, hide viewport UI) */
 	UE_API bool GetCleanPlaybackMode() const;
@@ -817,6 +822,10 @@ protected:
 	/** Alpha transparency to use for section background colors */
 	UPROPERTY(config, EditAnywhere, Category = General, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.1", UIMax = "1.0"))
 	float SectionColorAlpha;
+
+	/** Draw horizontal track separator lines in the track area */
+	UPROPERTY(config, EditAnywhere, Category = General)
+	bool bDrawHorizontalTrackSeparatorLines;
 
 	/** When enabled, sequencer will playback in clean mode (game view, hide viewport UI) */
 	UPROPERTY(config, EditAnywhere, Category = General)

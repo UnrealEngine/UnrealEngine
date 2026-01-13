@@ -62,6 +62,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	PlaybackRangeEndColor = FLinearColor(0.5f, 0.01f, 0.01f, 1.0f);
 	MarkedFrameColor = FLinearColor(0.f, 1.f, 1.f, 0.4f);
 	SectionColorAlpha = 1.0f;
+	bDrawHorizontalTrackSeparatorLines = true;
 	bCleanPlaybackMode = true;
 	bActivateRealtimeViewports = true;
 	bEvaluateSubSequencesInIsolation = false;
@@ -714,7 +715,7 @@ bool USequencerSettings::GetShowSequencerToolbar() const
 
 void USequencerSettings::SetShowSequencerToolbar(bool bInShowSequencerToolbar)
 {
-	if(bShowSequencerToolbar != bInShowSequencerToolbar)
+	if (bShowSequencerToolbar != bInShowSequencerToolbar)
 	{
 		bShowSequencerToolbar = bInShowSequencerToolbar;
 		SaveConfig();
@@ -943,6 +944,20 @@ void USequencerSettings::SetSectionColorAlpha(const float InAlpha)
 	if (SectionColorAlpha != InAlpha)
 	{
 		SectionColorAlpha = InAlpha;
+		SaveConfig();
+	}
+}
+
+bool USequencerSettings::ShouldDrawHorizontalTrackSeparatorLines() const
+{
+	return bDrawHorizontalTrackSeparatorLines;
+}
+
+void USequencerSettings::SetDrawHorizontalTrackSeparatorLines(const bool bInDraw)
+{
+	if (bDrawHorizontalTrackSeparatorLines != bInDraw)
+	{
+		bDrawHorizontalTrackSeparatorLines = bInDraw;
 		SaveConfig();
 	}
 }

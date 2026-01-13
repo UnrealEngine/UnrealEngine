@@ -260,6 +260,11 @@ private:
 	void DrawLinearTicks(FSlateWindowElementList& OutDrawElements, const TRange<double>& ViewRange, const FScrubRangeToScreen& RangeToScreen, FDrawTickArgs& InArgs) const;
 
 	/**
+	 * Draw horizontal separator lines between tracks
+	 */
+	void DrawHorizontalTrackSeparatorLines(FSlateWindowElementList& OutDrawElements, const TRange<double>& InViewRange, const FScrubRangeToScreen& InRangeToScreen, FDrawTickArgs& InArgs) const;
+
+	/**
 	 * Draw the selection range.
 	 *
 	 * @return The new layer ID.

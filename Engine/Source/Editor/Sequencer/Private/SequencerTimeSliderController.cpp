@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerTimeSliderController.h"
+#include "MVVM/ViewModels/OutlinerSpacer.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/SharedViewModelData.h"
@@ -357,6 +358,74 @@ void FSequencerTimeSliderController::DrawLinearTicks(FSlateWindowElementList& Ou
 				bAntiAliasLines
 			);
 		}
+	}
+}
+
+void FSequencerTimeSliderController::DrawHorizontalTrackSeparatorLines(FSlateWindowElementList& OutDrawElements
+	, const TRange<double>& InViewRange, const FScrubRangeToScreen& InRangeToScreen, FDrawTickArgs& InArgs) const
+{
+	using namespace UE::Sequencer;
+
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer->GetSequencerWidget());
+	if (!SequencerWidget.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<SOutlinerView> TreeViewWidget = SequencerWidget->GetTreeView();
+	if (!TreeViewWidget.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<SOutlinerView> OutlinerViewWidget = Sequencer->GetOutlinerViewWidget();
+	if (!OutlinerViewWidget.IsValid())
+	{
+		return;
+	}
+
+	TArray<TViewModelPtr<IOutlinerExtension>> VisibleItems;
+	OutlinerViewWidget->GetVisibleItems(VisibleItems);
+
+	for (const TViewModelPtr<IOutlinerExtension>& Item : VisibleItems)
+	{
+		if (Item.AsModel()->IsA<FOutlinerSpacer>())
+		{
+			continue;
+		}
+
+		// Get the vertical position and height of this item
+		const TViewModelPtr<IGeometryExtension> GeometryExtension = Item.AsModel()->CastThisShared<IGeometryExtension>();
+		if (!GeometryExtension.IsValid())
+		{
+			continue;
+		}
+
+		// Convert virtual geometry to physical screen space
+		const FVirtualGeometry ItemGeometry = GeometryExtension->GetVirtualGeometry();
+		const float ItemBottom = TreeViewWidget->VirtualToPhysical(ItemGeometry.GetTop() + ItemGeometry.GetNestedHeight());
+
+		// Draw a horizontal line at the top of this item
+		TArray<FVector2D> LinePoints;
+		LinePoints.AddUninitialized(2);
+		LinePoints[0] = FVector2D(0.f, ItemBottom);
+		LinePoints[1] = FVector2D(InArgs.AllottedGeometry.Size.X, ItemBottom);
+
+		FSlateDrawElement::MakeLines(
+			OutDrawElements,
+			InArgs.StartLayer,
+			InArgs.AllottedGeometry.ToPaintGeometry(),
+			LinePoints,
+			InArgs.DrawEffects,
+			InArgs.TickColor,
+			false
+		);
 	}
 }
 
@@ -1566,6 +1635,12 @@ int32 FSequencerTimeSliderController::OnPaintViewArea( const FGeometry& Allotted
 		}
 
 		DrawTicks( OutDrawElements, LocalViewRange, RangeToScreen, DrawTickArgs );
+
+		const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+		if (SequencerSettings && SequencerSettings->ShouldDrawHorizontalTrackSeparatorLines())
+		{
+			DrawHorizontalTrackSeparatorLines(OutDrawElements, LocalViewRange, RangeToScreen, DrawTickArgs);
+		}
 	}
 
 	if (Args.bDisplayMarkedFrames)
