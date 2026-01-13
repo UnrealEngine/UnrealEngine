@@ -93,7 +93,7 @@ void UTG_Expression_Material::PostLoad()
 void UTG_Expression_Material::Initialize()
 {
 	// If the referenced material is valid, then we need to recreate a duplicate
- 	if (InputMaterial.IsValid())
+ 	if (InputMaterial.IsValid() && InputMaterial.GetMaterial() != nullptr)
 	{
 		MaterialCopy = DuplicateObject(InputMaterial.GetMaterial(), this);
 		MaterialCopy->ClearFlags(RF_Standalone | RF_Public);
