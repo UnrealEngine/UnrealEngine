@@ -164,12 +164,6 @@ public:
 		return nullptr;
 	}
 
-	virtual bool IsRunningPlatform() const override
-	{
-		// Must be Linux platform as editor for this to be considered a running platform
-		return PLATFORM_LINUX && !UE_SERVER && !UE_GAME && WITH_EDITOR && TProperties::HasEditorOnlyData();
-	}
-
 	virtual bool IsSdkInstalled(bool bProjectHasCode, FString& OutDocumentationPath) const override
 	{
 		if (!PLATFORM_LINUX)

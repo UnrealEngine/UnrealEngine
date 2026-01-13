@@ -620,7 +620,6 @@ public:
 	virtual bool IsRunningPlatform() const override
 	{
 		// IsRunningPlatform is only for editor platforms
-
 		return false;
 	}
 
@@ -739,7 +738,7 @@ public:
 	}
 	virtual bool IsRunningPlatform() const override 
 	{
-		return TargetPlatformControls->IsRunningPlatform();
+		return TargetPlatformSettings->IsRunningPlatform();
 	}
 	virtual bool IsServerOnly() const override 
 	{

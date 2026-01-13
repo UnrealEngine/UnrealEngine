@@ -318,6 +318,17 @@ public:
 	 */
 	virtual const class FStaticMeshLODSettings& GetStaticMeshLODSettings() const = 0;
 #endif
+
+	/**
+	 * Checks whether this platform is the platform that's currently running.
+	 *
+	 * For example, when running on Windows, the Windows ITargetPlatform will return true
+	 * and all other platforms will return false.
+	 *
+	 * @return true if this platform is running, false otherwise.
+	 */
+	virtual bool IsRunningPlatform() const = 0;
+
 	/** Virtual destructor. */
 	virtual ~ITargetPlatformSettings() = default;
 };

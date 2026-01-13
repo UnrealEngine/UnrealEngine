@@ -81,12 +81,6 @@ public:
 		return NULL;
 	}
 
-	virtual bool IsRunningPlatform( ) const override
-	{
-		// Must be Mac platform as editor for this to be considered a running platform
-		return PLATFORM_MAC && !UE_SERVER && !UE_GAME && WITH_EDITOR && HAS_EDITOR_DATA;
-	}
-
 
 	virtual void GetPlatformSpecificProjectAnalytics( TArray<FAnalyticsEventAttribute>& AnalyticsParamArray ) const override
 	{
