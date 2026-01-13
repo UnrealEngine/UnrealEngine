@@ -3,6 +3,7 @@
 #include "Subsystems/UnrealEditorSubsystem.h"
 #include "Editor.h"
 #include "SLevelViewport.h"
+#include "SceneView.h"
 #include "LevelEditor.h"
 #include "Utils.h"
 #include "GameFramework/Actor.h"
@@ -35,37 +36,26 @@ namespace InternalUnrealEditorSubsystemLibrary
 
 bool UUnrealEditorSubsystem::GetLevelViewportCameraInfo(FVector& CameraLocation, FRotator& CameraRotation)
 {
-	bool RetVal = false;
 	CameraLocation = FVector::ZeroVector;
 	CameraRotation = FRotator::ZeroRotator;
 
-	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
+	if (FLevelEditorViewportClient* LevelVC = GetViewportClient())
 	{
-		if (LevelVC && LevelVC->IsPerspective())
-		{
-			CameraLocation = LevelVC->GetViewLocation();
-			CameraRotation = LevelVC->GetViewRotation();
-			RetVal = true;
-
-			break;
-		}
+		CameraLocation = LevelVC->GetViewLocation();
+		CameraRotation = LevelVC->GetViewRotation();
+		return true;
 	}
 
-	return RetVal;
+	return false;
 }
 
 void UUnrealEditorSubsystem::SetLevelViewportCameraInfo(FVector CameraLocation, FRotator CameraRotation)
 {
-	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
+	if (FLevelEditorViewportClient* LevelVC = GetViewportClient())
 	{
-		if (LevelVC && LevelVC->IsPerspective())
-		{
-			LevelVC->SetViewLocationForOrbiting(CameraLocation);
-			LevelVC->SetViewLocation(CameraLocation);
-			LevelVC->SetViewRotation(CameraRotation);
-
-			break;
-		}
+		LevelVC->SetViewLocationForOrbiting(CameraLocation);
+		LevelVC->SetViewLocation(CameraLocation);
+		LevelVC->SetViewRotation(CameraRotation);
 	}
 }
 
@@ -86,4 +76,52 @@ UWorld* UUnrealEditorSubsystem::GetGameWorld()
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
 	return InternalUnrealEditorSubsystemLibrary::GetGameWorld();
+}
+
+bool UUnrealEditorSubsystem::ScreenToWorld(const FVector2D& ScreenPosition, FVector& WorldPosition, FVector& WorldDirection) const
+{	
+	if (FLevelEditorViewportClient* LevelVC = GetViewportClient())
+	{		
+		FSceneViewFamily ViewFamily(FSceneViewFamily::ConstructionValues(
+			LevelVC->Viewport,
+			LevelVC->GetScene(),
+			LevelVC->EngineShowFlags).SetRealtimeUpdate(LevelVC->IsRealtime()));
+		TSharedPtr<FSceneView> SceneView = MakeShareable<>(LevelVC->CalcSceneView(&ViewFamily));
+		const FMatrix InvViewProjectionMatrix = SceneView->ViewMatrices.GetInvViewProjectionMatrix();		
+		FSceneView::DeprojectScreenToWorld(ScreenPosition, FIntRect(FIntPoint(0, 0), LevelVC->Viewport->GetSizeXY()), InvViewProjectionMatrix, WorldPosition, WorldDirection);
+		return true;
+	}
+
+	// something went wrong, zero things and return false
+	WorldPosition = FVector::ZeroVector;
+	WorldDirection = FVector::ZeroVector;
+	return false;
+}
+
+bool UUnrealEditorSubsystem::WorldToScreen(const FVector& WorldPosition, FVector2D& ScreenPosition) const
+{
+	if (FLevelEditorViewportClient* LevelVC = GetViewportClient())
+	{
+		FSceneViewFamily ViewFamily(FSceneViewFamily::ConstructionValues(
+			LevelVC->Viewport,
+			LevelVC->GetScene(),
+			LevelVC->EngineShowFlags).SetRealtimeUpdate(LevelVC->IsRealtime()));
+		TSharedPtr<FSceneView> SceneView = MakeShareable<>(LevelVC->CalcSceneView(&ViewFamily));
+		return FSceneView::ProjectWorldToScreen(WorldPosition, FIntRect(FIntPoint(0, 0), LevelVC->Viewport->GetSizeXY()), SceneView->ViewMatrices.GetViewProjectionMatrix(), ScreenPosition);		
+	}
+
+	ScreenPosition = FVector2D::ZeroVector;
+	return false;
+}
+
+FLevelEditorViewportClient* UUnrealEditorSubsystem::GetViewportClient() const
+{
+	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
+	{
+		if (LevelVC && LevelVC->IsPerspective())
+		{
+			return LevelVC;
+		}
+	}
+	return nullptr;
 }
