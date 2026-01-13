@@ -112,10 +112,11 @@ FDerivedParams GetDerivedParams(in FInputParams Input, in float SceneDepth)
 
 Texture2D<uint> LightingChannelsTexture;
 
+uint bLightingChannelEnabled;
 uint GetLightingChannelMask(float2 UV)
 {
 	uint2 IntegerUV = UV * View.BufferSizeAndInvSize.xy;
-	return LightingChannelsTexture.Load(uint3(IntegerUV, 0)).x;
+	return bLightingChannelEnabled ? LightingChannelsTexture.Load(uint3(IntegerUV, 0)).x : 0xFFu;
 }
 
 float GetExposure()
@@ -171,17 +172,25 @@ float3 GetAtmosphericLightTransmittance(in float3 StableTranslatedLargeWorldPosi
 
 #endif // USE_ATMOSPHERE_TRANSMITTANCE
 
+uint bCloudShadowEnabled;
+uint bAtmosphereTransmittanceEnabled;
 float3 GetAtmosphereAndCloudAttenuation(float3 StableTranslatedLargeWorldPosition, float2 ScreenUV)
 {
 	float3 Out = 1;
 
 	#if USE_ATMOSPHERE_TRANSMITTANCE
-	Out *= GetAtmosphericLightTransmittance(StableTranslatedLargeWorldPosition, ScreenUV, DeferredLightUniforms.Direction.xyz);
+	if (bAtmosphereTransmittanceEnabled)
+	{
+		Out *= GetAtmosphericLightTransmittance(StableTranslatedLargeWorldPosition, ScreenUV, DeferredLightUniforms.Direction.xyz);
+	}
 	#endif
 
 	#if USE_CLOUD_TRANSMITTANCE
-	float OutOpticalDepth = 0.0f;
-	Out *= lerp(1.0f, GetCloudVolumetricShadow(StableTranslatedLargeWorldPosition, CloudShadowmapTranslatedWorldToLightClipMatrix, CloudShadowmapFarDepthKm, CloudShadowmapTexture, CloudShadowmapSampler, OutOpticalDepth), CloudShadowmapStrength);
+	if (bCloudShadowEnabled)
+	{
+		float OutOpticalDepth = 0.0f;
+		Out *= lerp(1.0f, GetCloudVolumetricShadow(StableTranslatedLargeWorldPosition, CloudShadowmapTranslatedWorldToLightClipMatrix, CloudShadowmapFarDepthKm, CloudShadowmapTexture, CloudShadowmapSampler, OutOpticalDepth), CloudShadowmapStrength);
+	}
 	#endif
 
 	return Out;
