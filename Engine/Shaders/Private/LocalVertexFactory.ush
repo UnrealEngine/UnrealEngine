@@ -519,8 +519,6 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 
 	Result.VertexColor = GetColor(Interpolants);
 
-	// Required for previewing materials that use ParticleColor
-	Result.Particle.Color = half4(1,1,1,1);
 #if USE_INSTANCING || USE_INSTANCE_CULLING 
 	#if	NEEDS_PER_INSTANCE_PARAMS
 		Result.PerInstanceParams = Interpolants.PerInstanceParams;
@@ -758,8 +756,6 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 			Result.TexCoords[7] = NumFetchTexCoords > 7 ? Input.TexCoords3.zw : Result.TexCoords[6];
 		#endif
 #endif  //MANUAL_VERTEX_FETCH && NUM_MATERIAL_TEXCOORDS_VERTEX
-
-	Result.Particle.Color = half4(1,1,1,1);
 
 #if NEEDS_PARTICLE_LOCAL_TO_WORLD
 	Result.Particle.ParticleToWorld = PrimitiveData.LocalToWorld;

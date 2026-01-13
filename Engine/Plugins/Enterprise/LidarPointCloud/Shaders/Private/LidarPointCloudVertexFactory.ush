@@ -483,7 +483,6 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 {
     FMaterialPixelParameters Result = MakeInitializedMaterialPixelParameters();
 
-    Result.Particle.Color = half4(1, 1, 1, 1);
     Result.TwoSidedSign = 1;
 	Result.VertexColor = Interpolants.Color;
 	Result.VertexColor.a = saturate((lerp(1, 1 - distance(Interpolants.TexCoords, 0.5), Interpolants.Color.a) - 0.5) * 10000) * Interpolants.Alpha;

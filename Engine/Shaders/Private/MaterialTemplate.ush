@@ -668,6 +668,7 @@ FMaterialPixelParameters MakeInitializedMaterialPixelParameters()
 	FMaterialPixelParameters MPP;
 	MPP = (FMaterialPixelParameters)0;
 	MPP.TangentToWorld = float3x3(1,0,0,0,1,0,0,0,1);
+	MPP.Particle.Color = half4(1,1,1,1);
 	return MPP;
 }
 
@@ -759,6 +760,7 @@ FMaterialVertexParameters MakeInitializedMaterialVertexParameters()
 	FMaterialVertexParameters Result = (FMaterialVertexParameters)0;
 	Result.PrimitiveId = INVALID_PRIMITIVE_ID;
 	Result.bEvaluateWorldPositionOffset = true;
+	Result.Particle.Color = half4(1,1,1,1);
 
 	return Result;
 }

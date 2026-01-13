@@ -193,9 +193,6 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 	half4 TangentToWorld2 = GetTangentToWorld2(Interpolants);
 	Result.UnMirrored = TangentToWorld2.w;
 
-	// Required for previewing materials that use ParticleColor
-	Result.Particle.Color = half4(1,1,1,1);
-
 	Result.TangentToWorld = AssembleTangentToWorld( TangentToWorld0, TangentToWorld2 );
 #if USE_WORLDVERTEXNORMAL_CENTER_INTERPOLATION
 	Result.WorldVertexNormal_Center = Interpolants.TangentToWorld2_Center.xyz;
