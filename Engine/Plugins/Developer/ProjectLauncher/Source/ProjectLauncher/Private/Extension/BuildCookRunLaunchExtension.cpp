@@ -2,6 +2,7 @@
 
 #include "Extension/BuildCookRunLaunchExtension.h"
 #include "Model/ProjectLauncherModel.h"
+#include "Styling/ProjectLauncherStyle.h"
 
 #define LOCTEXT_NAMESPACE "FBuildCookRunLaunchExtensionInstance"
 
@@ -181,7 +182,7 @@ namespace ProjectLauncher
 		InMenuBuilder.AddMenuEntry(
 			GetExtension()->GetDisplayName(),
 			GetToolTipText(),
-			FSlateIcon(),
+			GetExtension()->GetIcon(),
 			FUIAction(
 				FExecuteAction::CreateLambda(ToggleEnabled),
 				FCanExecuteAction::CreateLambda(CanToggle),

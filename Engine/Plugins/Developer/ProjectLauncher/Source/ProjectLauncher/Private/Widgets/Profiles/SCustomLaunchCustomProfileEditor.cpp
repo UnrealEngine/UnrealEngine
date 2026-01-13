@@ -176,6 +176,10 @@ public:
 			return FReply::Handled();
 		};
 
+		auto GetUATCommandBrush = [this]()
+		{
+			return ProfileEditor->GetIconForUATCommand(TreeNode->UATCommand.ToSharedRef()).GetIcon();
+		};
 
 
 		TSharedPtr<SHorizontalBox> HeaderBar;
@@ -243,6 +247,17 @@ public:
 
 		if (bIsPrimaryHeading)
 		{
+			// icon
+			HeaderBar->AddSlot()
+			.VAlign(VAlign_Center)
+			.Padding(4, 0, 0, 0)
+			.AutoWidth()
+			[
+				SNew(SImage)
+				.Image(GetUATCommandBrush())
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			];
+
 			// inline editable name field for UAT commands etc
 			TSharedPtr<SInlineEditableTextBlock> RenameBox;
 			HeaderBar->AddSlot()
@@ -271,10 +286,8 @@ public:
 			];
 		}
 
-		if (bIsPrimaryHeading && TreeNode->UATCommand->AsBuildCookRun().IsValid())
+		if (bIsPrimaryHeading)
 		{
-			ILauncherProfileBuildCookRunRef BuildCookRun = TreeNode->UATCommand->AsBuildCookRun().ToSharedRef();
-
 			// spacer to push everthing else to the right
 			HeaderBar->AddSlot()
 			.FillWidth(1)
@@ -291,13 +304,12 @@ public:
 			[
 				SNew(SComboButton)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-				.ToolTipText(LOCTEXT("BCRExtensionMenuTip", "Enable an extension for this Build, Cook & Run"))
-				.OnGetMenuContent( ProfileEditor, &SCustomLaunchCustomProfileEditor::MakeBuildCookRunExtensionsSubMenuWidget, BuildCookRun)
+				.HasDownArrow(false)
+				.OnGetMenuContent( ProfileEditor, &SCustomLaunchCustomProfileEditor::MakeUATCommandSubMenuWidget, TreeNode->UATCommand.ToSharedRef())
 				.ButtonContent()
 				[
-					SNew(SImage)
-					.Image(FProjectLauncherStyle::Get().GetBrush("Icons.Plugins"))
-					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					SNew(STextBlock)
+					.Text(LOCTEXT("...", "..."))
 				]
 			];
 		}
@@ -1104,7 +1116,7 @@ void SCustomLaunchCustomProfileEditor::MakeExtensionMenu( FMenuBuilder& MenuBuil
 		MenuBuilder.AddMenuEntry(
 			Extension->GetDisplayName(),
 			GetToolTipText(),
-			FSlateIcon(),
+			Extension->GetIcon(),
 			FUIAction(
 				FExecuteAction::CreateLambda(OnToggleExtension),
 				FCanExecuteAction::CreateLambda(CanToggleExtension),
@@ -1151,7 +1163,7 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeCommandsMenu()
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("NewBuildCookRunCmdLabel", "Add New Build, Cook & Run"),
 			FText::GetEmpty(),
-			FSlateIcon(),
+			FSlateIcon(FProjectLauncherStyle::GetStyleSetName(), "Icons.Task.Launch"),
 			FUIAction(
 				FExecuteAction::CreateLambda( [this, TreeData]()
 				{
@@ -1237,19 +1249,14 @@ void SCustomLaunchCustomProfileEditor::MakeUATCommandSubMenu( FMenuBuilder& Menu
 				if (FPlatformMisc::MessageBoxExt(EAppMsgType::YesNo, TEXT("Confirm task deletion?"), TEXT("Delete task")) == EAppReturnType::Yes)
 				{
 					// see if there is an extension associated with this UAT command
-					TSharedPtr<ProjectLauncher::FLaunchExtensionInstance>* ExtensionInstancePtr = TreeData->ExtensionInstances.FindByPredicate( [UATCommand]( TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance )
-					{
-						return ExtensionInstance->ManagesUATCommand(UATCommand);
-					});
-					TSharedPtr<ProjectLauncher::FLaunchExtension> Extension = (ExtensionInstancePtr != nullptr) ? (*ExtensionInstancePtr)->GetExtension().ToSharedPtr() : nullptr;
-
+					TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance = GetExtensionForUATCommand(UATCommand);
 
 					TreeData->Profile->RemoveUATCommand(UATCommand->GetInternalName()); 
 
-					if (Extension.IsValid())
+					if (ExtensionInstance.IsValid())
 					{
 						// defer the delete until the next tick
-						PendingExtensionDeletes.AddUnique(Extension.ToSharedRef());
+						PendingExtensionDeletes.AddUnique(ExtensionInstance->GetExtension());
 					}
 					else
 					{
@@ -1285,7 +1292,7 @@ void SCustomLaunchCustomProfileEditor::MakeBuildCookRunExtensionsSubMenu( FMenuB
 }
 
 
-TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeBuildCookRunExtensionsSubMenuWidget(ILauncherProfileBuildCookRunRef BuildCookRun) const
+TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeUATCommandSubMenuWidget(ILauncherProfileUATCommandRef UATCommand)
 {
 	const bool bShouldCloseWindowAfterMenuSelection = true;
 	const bool bCloseSelfOnly = true;
@@ -1293,9 +1300,46 @@ TSharedRef<SWidget> SCustomLaunchCustomProfileEditor::MakeBuildCookRunExtensions
 	const bool bInOpenSubMenuOnClick = false;
 	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr, nullptr, bCloseSelfOnly, &FCoreStyle::Get(), bSearchable );
 
-	MakeBuildCookRunExtensionsSubMenu(MenuBuilder, BuildCookRun);
+	MakeUATCommandSubMenu(MenuBuilder, UATCommand);
 
 	return MenuBuilder.MakeWidget();
+}
+
+TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> SCustomLaunchCustomProfileEditor::GetExtensionForUATCommand(ILauncherProfileUATCommandRef UATCommand) const
+{
+	ProjectLauncher::FLaunchProfileTreeDataRef TreeData = TreeBuilder->GetProfileTree();
+
+	TSharedPtr<ProjectLauncher::FLaunchExtensionInstance>* ExtensionInstancePtr = TreeData->ExtensionInstances.FindByPredicate( [UATCommand]( TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance )
+	{
+		return ExtensionInstance->ManagesUATCommand(UATCommand);
+	});
+	
+	if ( ExtensionInstancePtr != nullptr)
+	{
+		return *ExtensionInstancePtr;
+	}
+
+	return nullptr;
+}
+
+
+FSlateIcon SCustomLaunchCustomProfileEditor::GetIconForUATCommand(ILauncherProfileUATCommandPtr UATCommand) const
+{
+	if (UATCommand.IsValid())
+	{
+		TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance = GetExtensionForUATCommand(UATCommand.ToSharedRef());
+		if (ExtensionInstance.IsValid())
+		{
+			return ExtensionInstance->GetExtension()->GetIcon();
+		}
+
+		if (UATCommand->AsBuildCookRun() != nullptr)
+		{
+			return FSlateIcon(FProjectLauncherStyle::GetStyleSetName(), "Icons.Task.Launch");
+		}
+	}
+
+	return FSlateIcon();
 }
 
 

@@ -2,6 +2,7 @@
 
 #include "Extension/LaunchExtension.h"
 #include "Extension/CmdLineParametersExtension.h"
+#include "Styling/ProjectLauncherStyle.h"
 #include "Model/ProjectLauncherModel.h"
 #include "Utils/LauncherCmdLineUtils.h"
 #include "Containers/Array.h"
@@ -375,6 +376,10 @@ namespace ProjectLauncher
 		MenuEntry = FExtensionsMenuEntry::Default;
 	}
 
+	FSlateIcon FLaunchExtension::GetIcon() const
+	{
+		return FSlateIcon( FProjectLauncherStyle::GetStyleSetName(), "Icons.Plugins" );
+	}
 
 
 

@@ -10,7 +10,7 @@
 #include "Widgets/Views/STableRow.h"
 #include "ProfileTree/ILaunchProfileTreeBuilder.h"
 
-
+struct FSlateIcon;
 class SWidget;
 class ITableRow;
 class STableViewBase;
@@ -61,7 +61,10 @@ private:
 	void MakeUATCommandSubMenu( FMenuBuilder& MenuBuilder, ILauncherProfileUATCommandRef UATCommand );
 	void MakeBuildCookRunExtensionsSubMenu( FMenuBuilder& MenuBuilder, ILauncherProfileBuildCookRunRef BuildCookRun ) const;
 	void MakeExtensionMenu( FMenuBuilder& MenuBuilder, TSharedRef<ProjectLauncher::FLaunchExtension> Extension, bool bIncludeBuildCookRunExtensions );
-	TSharedRef<SWidget> MakeBuildCookRunExtensionsSubMenuWidget(ILauncherProfileBuildCookRunRef BuildCookRun) const;
+	TSharedRef<SWidget> MakeUATCommandSubMenuWidget(ILauncherProfileUATCommandRef UATCommand);
+
+	TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> GetExtensionForUATCommand(ILauncherProfileUATCommandRef UATCommand) const;
+	FSlateIcon GetIconForUATCommand(ILauncherProfileUATCommandPtr UATCommand) const;
 
 	ILauncherProfilePtr CurrentProfile;
 	TSharedPtr<ProjectLauncher::FModel> Model;

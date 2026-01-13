@@ -78,6 +78,8 @@ namespace ProjectLauncher
 	{
 	public:
 		UE_API virtual void GetExtensionsMenuEntry( FExtensionsMenuEntry& MenuEntry ) const override;
+		UE_API virtual FSlateIcon GetIcon() const override;
+
 		virtual class FAutomatedTestLaunchExtension* AsAutomatedTestLaunchExtension() override { return this; }
 	};
 };

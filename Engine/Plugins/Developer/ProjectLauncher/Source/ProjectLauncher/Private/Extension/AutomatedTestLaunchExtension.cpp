@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Extension/AutomatedTestLaunchExtension.h"
+#include "Styling/ProjectLauncherStyle.h"
 
 #define LOCTEXT_NAMESPACE "FAutomatedTestLaunchExtensionInstance"
 
@@ -106,6 +107,12 @@ namespace ProjectLauncher
 	{
 		MenuEntry = FExtensionsMenuEntry::AutomatedTests;
 	}
+
+	FSlateIcon FAutomatedTestLaunchExtension::GetIcon() const
+	{
+		return FSlateIcon( FProjectLauncherStyle::GetStyleSetName(), "Icons.Task.TestAutomation");
+	}
+
 }
 
 #undef LOCTEXT_NAMESPACE

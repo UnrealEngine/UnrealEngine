@@ -398,6 +398,11 @@ namespace ProjectLauncher
 		virtual FText GetDisplayName() const = 0;
 
 		/**
+		 * Returns the icon to use for this extension in menus etc
+		 */
+		UE_API virtual FSlateIcon GetIcon() const;
+
+		/**
 		 * Whether this extension is always created. the user cannot remove it
 		 */
 		virtual bool IsAlwaysCreated( ILauncherProfileRef InProfile, TSharedRef<FModel> InModel ) const { return false; }
