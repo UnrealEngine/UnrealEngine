@@ -2867,7 +2867,7 @@ public:
 
 	static bool IsCompilationDone(EPSOPrecacheStateMask StateMask)
 	{
-		// TODO: Is Uncached also compilation done?
+		// When marked uncached then compilation is done as well but released again so valid in the driver cache but not runtime cached
 		return EnumHasAnyFlags(StateMask, EPSOPrecacheStateMask::Cached | EPSOPrecacheStateMask::Uncached | EPSOPrecacheStateMask::Failed);
 	}
 
@@ -3033,8 +3033,6 @@ protected:
 			OutCompletionEvent = AsyncCompileEvent;
 			return EPSOPrecacheResult::Active;
 		}
-
-		check(AsyncCompileEvent == nullptr || AsyncCompileEvent->IsComplete());
 
 		// check we only set 1 completion bit
 		const EPSOPrecacheStateMask CompletionMask = EPSOPrecacheStateMask::Cached | EPSOPrecacheStateMask::Failed | EPSOPrecacheStateMask::Uncached;
