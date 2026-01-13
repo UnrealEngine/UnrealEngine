@@ -198,6 +198,7 @@ namespace uba
 		Atomic<float> m_activeRacingProcessWeight = 0.0f;
 		u32 m_activeCacheQueries = 0;
 		Atomic<u32> m_activeCacheDownloads = 0;
+		Atomic<u32> m_getNextQueueCount = 0;
 
 		Atomic<u32> m_totalProcesses = 0;
 		Atomic<u32> m_queuedProcesses = 0;
