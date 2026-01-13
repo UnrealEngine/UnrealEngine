@@ -50,6 +50,10 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = WorldPartitionMiniMap)
 	TObjectPtr<UTexture2D> MiniMapTexture;
 
+	/* Datalayers included in MiniMap rendering */
+	UPROPERTY(EditAnywhere, Category = WorldPartitionMiniMap)
+	TSet<TObjectPtr<UDataLayerAsset>> IncludedDataLayers;
+
 	/* Datalayers excluded from MiniMap rendering */
 	UPROPERTY(EditAnywhere, Category = WorldPartitionMiniMap)
 	TSet<TObjectPtr<UDataLayerAsset>> ExcludedDataLayers;

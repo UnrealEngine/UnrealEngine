@@ -86,6 +86,7 @@ bool UWorldPartitionMiniMapBuilder::PreRun(UWorld* World, FPackageSourceControlH
 		WorldToMinimap *= FScaleMatrix(Scaling);
 	}
 
+	IncludedDataLayers = WorldMiniMap->IncludedDataLayers;
 	ExcludedDataLayers = WorldMiniMap->ExcludedDataLayers;
 
 	return true;
