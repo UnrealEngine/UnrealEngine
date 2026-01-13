@@ -733,10 +733,10 @@ void UDataLayerManager::GetUserLoadedInEditorStates(TArray<const UDataLayerInsta
 	OutDataLayersLoadedInEditor.Empty();
 	OutDataLayersNotLoadedInEditor.Empty();
 
-	const TArray<const UDataLayerInstance*>& SettingsDataLayersNotLoadedInEditor = GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetWorldDataLayersNotLoadedInEditor(GetWorld());
-	const TArray<const UDataLayerInstance*>& SettingsDataLayersLoadedInEditor = GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetWorldDataLayersLoadedInEditor(GetWorld());
+	const TArray<const UDataLayerAsset*>& SettingsDataLayerAssetsNotLoadedInEditor = GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetWorldDataLayerAssetsNotLoadedInEditor(GetWorld());
+	const TArray<const UDataLayerAsset*>& SettingsDataLayerAssetsLoadedInEditor = GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetWorldDataLayerAssetsLoadedInEditor(GetWorld());
 
-	ForEachDataLayerInstance([&OutDataLayersLoadedInEditor, &OutDataLayersNotLoadedInEditor, &SettingsDataLayersNotLoadedInEditor, &SettingsDataLayersLoadedInEditor](UDataLayerInstance* DataLayerInstance)
+	ForEachDataLayerInstance([&OutDataLayersLoadedInEditor, &OutDataLayersNotLoadedInEditor, &SettingsDataLayerAssetsNotLoadedInEditor, &SettingsDataLayerAssetsLoadedInEditor](UDataLayerInstance* DataLayerInstance)
 	{
 		if (DataLayerInstance->IsLoadedInEditorChangedByUserOperation())
 		{
@@ -753,11 +753,12 @@ void UDataLayerManager::GetUserLoadedInEditorStates(TArray<const UDataLayerInsta
 		}
 		else
 		{
-			if (SettingsDataLayersNotLoadedInEditor.Contains(DataLayerInstance))
+			const UDataLayerAsset* DataLayerAsset = DataLayerInstance->GetAsset();
+			if (SettingsDataLayerAssetsNotLoadedInEditor.Contains(DataLayerAsset))
 			{
 				OutDataLayersNotLoadedInEditor.Add(DataLayerInstance);
 			}
-			else if (SettingsDataLayersLoadedInEditor.Contains(DataLayerInstance))
+			else if (SettingsDataLayerAssetsLoadedInEditor.Contains(DataLayerAsset))
 			{
 				OutDataLayersLoadedInEditor.Add(DataLayerInstance);
 			}

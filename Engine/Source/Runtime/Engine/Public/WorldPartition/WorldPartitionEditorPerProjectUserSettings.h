@@ -125,11 +125,19 @@ public:
 		SaveConfig();
 	}
 
-	ENGINE_API TArray<const UDataLayerInstance*> GetWorldDataLayersNotLoadedInEditor(UWorld* InWorld) const;
-	ENGINE_API TArray<const UDataLayerInstance*> GetWorldDataLayersLoadedInEditor(UWorld* InWorld) const;
+	UE_DEPRECATED(5.8, "Use GetWorldDataLayerAssetsNotLoadedInEditor instead.")
+	TArray<const UDataLayerInstance*> GetWorldDataLayersNotLoadedInEditor(UWorld* InWorld) const { return TArray<const UDataLayerInstance*>(); }
+	UE_DEPRECATED(5.8, "Use GetWorldDataLayerAssetsLoadedInEditor instead.")
+	TArray<const UDataLayerInstance*> GetWorldDataLayersLoadedInEditor(UWorld* InWorld) const { return TArray<const UDataLayerInstance*>(); }
+	UE_DEPRECATED(5.8, "Use GetWorldDataLayerAssetsNotLoadedInEditor instead.")
+	TArray<UDataLayerInstance*> GetWorldDataLayersNotLoadedInEditor(UWorld* InWorld) { return TArray<UDataLayerInstance*>(); }
+	UE_DEPRECATED(5.8, "Use GetWorldDataLayerAssetsLoadedInEditor instead.")
+	TArray<UDataLayerInstance*> GetWorldDataLayersLoadedInEditor(UWorld* InWorld) { return TArray<UDataLayerInstance*>(); }
 
-	ENGINE_API TArray<UDataLayerInstance*> GetWorldDataLayersNotLoadedInEditor(UWorld* InWorld);
-	ENGINE_API TArray<UDataLayerInstance*> GetWorldDataLayersLoadedInEditor(UWorld* InWorld);
+	ENGINE_API TArray<const UDataLayerAsset*> GetWorldDataLayerAssetsLoadedInEditor(UWorld* InWorld) const;
+	ENGINE_API TArray<UDataLayerAsset*> GetWorldDataLayerAssetsLoadedInEditor(UWorld* InWorld);
+	ENGINE_API TArray<const UDataLayerAsset*> GetWorldDataLayerAssetsNotLoadedInEditor(UWorld* InWorld) const;
+	ENGINE_API TArray<UDataLayerAsset*> GetWorldDataLayerAssetsNotLoadedInEditor(UWorld* InWorld);
 
 	ENGINE_API void SetWorldDataLayersNonDefaultEditorLoadStates(UWorld* InWorld, const TArray<const UDataLayerInstance*>& InDataLayersLoadedInEditor, const TArray<const UDataLayerInstance*>& InDataLayersNotLoadedInEditor);
 		

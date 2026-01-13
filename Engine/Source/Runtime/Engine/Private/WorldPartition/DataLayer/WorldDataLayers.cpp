@@ -1193,31 +1193,27 @@ void AWorldDataLayers::OnDataLayerManagerInitialized()
 		RemoveEditorDataLayers();
 	}
 
-	// Setup defaults before overriding with user settings
-	ForEachDataLayerInstance([](UDataLayerInstance* DataLayerInstance)
+	TSet<const UDataLayerAsset*> SettingsDataLayerAssetsLoadedInEditor;
+	TSet<const UDataLayerAsset*> SettingsDataLayerAssetsNotLoadedInEditor;
+	SettingsDataLayerAssetsLoadedInEditor.Append(GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetWorldDataLayerAssetsLoadedInEditor(GetWorld()));
+	SettingsDataLayerAssetsNotLoadedInEditor.Append(GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetWorldDataLayerAssetsNotLoadedInEditor(GetWorld()));
+
+	// Setup IsLoadedInEditor based on default value and DataLayerEditorPerProjectUserSettings
+	ForEachDataLayerInstance([&SettingsDataLayerAssetsLoadedInEditor, &SettingsDataLayerAssetsNotLoadedInEditor](UDataLayerInstance* DataLayerInstance)
 	{
-		DataLayerInstance->SetIsLoadedInEditor(DataLayerInstance->IsInitiallyLoadedInEditor(), /*bFromUserChange*/false);
+		bool bIsLoadedInEditor = DataLayerInstance->IsInitiallyLoadedInEditor();
+		const UDataLayerAsset* DataLayerAsset = DataLayerInstance->GetAsset();
+		if (SettingsDataLayerAssetsLoadedInEditor.Contains(DataLayerAsset))
+		{
+			bIsLoadedInEditor = true;
+		}
+		else if (SettingsDataLayerAssetsNotLoadedInEditor.Contains(DataLayerAsset))
+		{
+			bIsLoadedInEditor = false;
+		}
+		DataLayerInstance->SetIsLoadedInEditor(bIsLoadedInEditor, /*bFromUserChange*/false);
 		return true;
 	});
-
-	// Initialize DataLayer's IsLoadedInEditor based on DataLayerEditorPerProjectUserSettings
-	TArray<UDataLayerInstance*> SettingsDataLayersNotLoadedInEditor = GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetWorldDataLayersNotLoadedInEditor(GetWorld());
-	for (UDataLayerInstance* DataLayerInstance : SettingsDataLayersNotLoadedInEditor)
-	{
-		if (DataLayerInstance)
-		{
-			DataLayerInstance->SetIsLoadedInEditor(false, /*bFromUserChange*/false);
-		}
-	}
-
-	TArray<UDataLayerInstance*> SettingsDataLayersLoadedInEditor = GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetWorldDataLayersLoadedInEditor(GetWorld());
-	for (UDataLayerInstance* DataLayerInstance : SettingsDataLayersLoadedInEditor)
-	{
-		if (DataLayerInstance)
-		{
-			DataLayerInstance->SetIsLoadedInEditor(true, /*bFromUserChange*/false);
-		}
-	}
 #endif
 
 	InitializeDataLayerRuntimeStates();
