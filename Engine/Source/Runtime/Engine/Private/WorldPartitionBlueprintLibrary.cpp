@@ -289,3 +289,8 @@ UDataLayerManager* UWorldPartitionBlueprintLibrary::GetDataLayerManager(class UO
 {
 	return UDataLayerManager::GetDataLayerManager(WorldContextObject);
 }
+
+UDataLayerManager* UWorldPartitionBlueprintLibrary::GetDataLayerManagerForObject(class UObject* Object)
+{
+	return UDataLayerManager::GetDataLayerManager(Object);
+}
