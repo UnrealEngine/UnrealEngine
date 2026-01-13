@@ -1112,6 +1112,25 @@ void IPCGElement::CleanupAndValidateOutput(FPCGContext* Context) const
 							PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("OutputMissingPointMetadata", "Output generated for pin '{0}' does not have valid point metadata"), FText::FromName(TaggedData.Pin)));
 						}
 					}
+
+					if (const UPCGMetadata* Metadata = TaggedData.Data.Get() ? TaggedData.Data->ConstMetadata() : nullptr)
+					{
+						const bool bMetadataHasParent = (Metadata->GetParent() != nullptr);
+
+						TArray<FPCGMetadataDomainID> DomainIDs = TaggedData.Data->GetAllSupportedMetadataDomainIDs();
+						for (FPCGMetadataDomainID DomainID : DomainIDs)
+						{
+							if (const FPCGMetadataDomain* Domain = Metadata->GetConstMetadataDomain(DomainID))
+							{
+								const bool bDomainHasParent = (Domain->GetParent() != nullptr);
+
+								if (bDomainHasParent && !bMetadataHasParent)
+								{
+									PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("InvalidDomainParenting", "Invalid parenting on the domain '{0}'."), FText::FromName(DomainID.DebugName)));
+								}
+							}
+						}
+					}
 				}
 			}
 		}

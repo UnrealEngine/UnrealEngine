@@ -568,6 +568,10 @@ void UPCGMetadata::InitializeAsCopy(const FPCGMetadataInitializeParams& InParams
 			{
 				bShouldParent = true;
 			}
+			else
+			{
+				CurrentMetadataDomain.Parent = nullptr;
+			}
 		};
 		
 		FindFixOrCreateDomainInitializeParams(InParams, DomainID, OtherMetadataDomain, std::move(InitializeFunc));
