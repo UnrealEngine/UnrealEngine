@@ -8,7 +8,7 @@
 #include "Misc/PathViews.h"
 
 #if WITH_EDITOR
-#include "Commandlets/ChunkDependencyInfo.h"
+#include "Misc/ChunkDependencyInfo.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameFeatureAction_AddChunkOverride)
