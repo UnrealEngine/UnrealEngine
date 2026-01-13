@@ -385,10 +385,16 @@ struct FWindowsPlatformMisc
 
 	static CORE_API int32 GetMaxRefreshRate();
 
-	/** Update statistics of free/used bytes on all drives. */
+	/** 
+	 * Update statistics of free/used bytes on all drives.
+	 * NOTE: This call will block (if GCollectStorageInformationAsync is enabled) until stats are available
+	 */
 	static CORE_API void UpdateDriveFreeSpace();
 
-	/** Retrieve information about a drive, or nullptr if no information is available. */
+	/**
+	 * Retrieve information about a drive, or nullptr if no information is available.
+	 * NOTE: This call will block (if GCollectStorageInformationAsync is enabled) until stats are available
+	 */
 	static CORE_API const FPlatformDriveStats* GetDriveStats(WIDECHAR DriveLetter);
 };
 
