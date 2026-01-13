@@ -753,7 +753,8 @@ namespace BuildPatchServices
 
 			// Check that an optimisation does not already exist, and skip long process if so.
 			FBuildPatchAppManifest DeltaManifest;
-			const FString OutputDeltaFilename = Configuration.CloudDirectory / FBuildPatchUtils::GetChunkDeltaFilename(*ManifestA.Get(), *ManifestB.Get());
+			// The Portal stream version of this has support for filename trailers, but we don't use it in this stream so we pass "".
+			const FString OutputDeltaFilename = Configuration.CloudDirectory / FBuildPatchUtils::GetChunkDeltaFilename(*ManifestA.Get(), *ManifestB.Get(), TEXT(""));
 			const bool bDeltaPreviouslyCompleted = FileSystem->FileExists(*OutputDeltaFilename);
 			if (bDeltaPreviouslyCompleted)
 			{

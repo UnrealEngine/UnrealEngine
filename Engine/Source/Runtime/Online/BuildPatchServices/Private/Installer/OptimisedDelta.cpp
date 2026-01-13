@@ -65,7 +65,7 @@ namespace BuildPatchServices
 	FOptimisedDelta::FOptimisedDelta(const FOptimisedDeltaConfiguration& InConfiguration, FOptimisedDeltaDependencies&& InDependencies)
 		: Configuration(InConfiguration)
 		, DownloadService(InDependencies.DownloadService)
-		, RelativeDeltaFilePath(Configuration.SourceManifest.IsValid() ? FBuildPatchUtils::GetChunkDeltaFilename(*Configuration.SourceManifest.Get(), Configuration.DestinationManifest.Get()) : TEXT(""))
+		, RelativeDeltaFilePath(Configuration.SourceManifest.IsValid() ? FBuildPatchUtils::GetChunkDeltaFilename(*Configuration.SourceManifest.Get(), Configuration.DestinationManifest.Get(), Configuration.DeltaFilenameTrailer) : TEXT(""))
 		, DeltaRetries(ConfigHelpers::LoadDeltaRetries(Configuration.CloudDirectories.Num()))
 		, OnComplete(MoveTemp(InDependencies.OnComplete))
 		, DeltaPolicy(Configuration.DeltaPolicy)
@@ -89,7 +89,7 @@ namespace BuildPatchServices
 		// Kick off the request if we should be.
 		if (DeltaPolicy != EDeltaPolicy::Skip)
 		{
-			UE_LOG(LogOptimisedDelta, Log, TEXT("Requesting optimised delta file %s"), *RelativeDeltaFilePath);
+			UE_LOG(LogOptimisedDelta, Display, TEXT("Requesting optimised delta file %s"), *(Configuration.CloudDirectories[CloudDirIdx] / RelativeDeltaFilePath));
 			DownloadService->RequestFile(Configuration.CloudDirectories[CloudDirIdx] / RelativeDeltaFilePath, ChunkDeltaComplete, ChunkDeltaProgress);
 		}
 		// Otherwise we provide the standard destination manifest.

@@ -196,8 +196,12 @@ FString FBuildPatchUtils::GetChunkDeltaDirectory(const FBuildPatchAppManifest& D
 	return TEXT("Deltas") / DestinationManifest.GetBuildId();
 }
 
-FString FBuildPatchUtils::GetChunkDeltaFilename(const FBuildPatchAppManifest& SourceManifest, const FBuildPatchAppManifest& DestinationManifest)
+FString FBuildPatchUtils::GetChunkDeltaFilename(const FBuildPatchAppManifest& SourceManifest, const FBuildPatchAppManifest& DestinationManifest, const FString& FilenameTrailer)
 {
+    if (FilenameTrailer.Len())
+	{
+		return GetChunkDeltaDirectory(DestinationManifest) / SourceManifest.GetBuildId() + TEXT("-") + FilenameTrailer + TEXT(".delta");
+	}
 	return GetChunkDeltaDirectory(DestinationManifest) / SourceManifest.GetBuildId() + TEXT(".delta");
 }
 

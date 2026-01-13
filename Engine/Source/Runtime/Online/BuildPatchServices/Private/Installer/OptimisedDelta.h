@@ -55,6 +55,8 @@ namespace BuildPatchServices
 		EDeltaPolicy DeltaPolicy;
 		// The mode for installation.
 		EInstallMode InstallMode;
+		// The trailer to use for selecting a specific optimized delta or empty if using the default.
+		FString DeltaFilenameTrailer;
 	};
 
 	/**

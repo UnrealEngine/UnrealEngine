@@ -112,6 +112,7 @@ namespace ConfigHelpers
 		}
 		OptimisedDeltaConfiguration.DeltaPolicy = Config.DeltaPolicy;
 		OptimisedDeltaConfiguration.InstallMode = Config.InstallMode;
+		OptimisedDeltaConfiguration.DeltaFilenameTrailer = Config.DeltaFilenameTrailer;
 		return OptimisedDeltaConfiguration;
 	}
 }
@@ -634,9 +635,10 @@ namespace BuildPatchServices
 			ValidTags.Add(TEXT(""));
 			InstallerAction.GetInstallOrCurrentManifest().GetFileTagList(ValidTags);
 			ValidTags.Add(TEXT(""));
-			if (InstallerAction.GetInstallTags().Difference(ValidTags).Num() > 0)
+			TSet<FString> InvalidTags = InstallerAction.GetInstallTags().Difference(ValidTags);
+			if (InvalidTags.Num() > 0)
 			{
-				UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Invalid InstallTags provided."));
+				UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Invalid InstallTags provided: %s"), *FString::Join(InvalidTags, TEXT(",")));
 				InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::InvalidInstallTags, 0,
 					NSLOCTEXT("BuildPatchInstallError", "InvalidInstallTags", "This installation could not continue due to a configuration issue. Please contact support."));
 				bInstallerInitSuccess = false;
@@ -1428,18 +1430,24 @@ namespace BuildPatchServices
 			// Set up our chunk location tracking.
 			int32 DownloadChunkCount = CloudChunks.Num();
 			TMap<FGuid, EConstructorChunkLocation> ChunkLocations;	
+			uint64 InstallBytes = 0;
+			uint64 ChunkDbBytes = 0;
+			uint64 CloudBytes = 0;
 			{
 				for (const FGuid& InstallChunk : InstallChunks)
 				{
 					ChunkLocations.Add(InstallChunk, EConstructorChunkLocation::Install);
+					InstallBytes += ManifestSet->GetDownloadSize(InstallChunk);
 				}
 				for (const FGuid& ChunkDbChunk : ChunkDbChunks)
 				{
 					ChunkLocations.Add(ChunkDbChunk, EConstructorChunkLocation::ChunkDb);
+					ChunkDbBytes += ManifestSet->GetDownloadSize(ChunkDbChunk);
 				}
 				for (const FGuid& CloudChunk : CloudChunks)
 				{
 					ChunkLocations.Add(CloudChunk, EConstructorChunkLocation::Cloud);
+					CloudBytes += ManifestSet->GetDownloadSize(CloudChunk);
 				}
 			}
 
@@ -1523,8 +1531,10 @@ namespace BuildPatchServices
 				BuildStats.ChunksQueuedForDownload = CloudChunks.Num();
 				BuildStats.ChunksLocallyAvailable = InstallChunks.Num();
 				BuildStats.ChunksInChunkDbs = ChunkDbChunks.Num();
-				UE_LOG(LogBPSInstallerConfig, Display, TEXT("Chunk Locations: Cloud %d Install %d ChunkDb %d"), 
-					BuildStats.ChunksQueuedForDownload, BuildStats.ChunksLocallyAvailable, BuildStats.ChunksInChunkDbs);
+				UE_LOG(LogBPSInstallerConfig, Display, TEXT("Chunk Locations: Cloud %d (%s bytes) Install %d (%s bytes) ChunkDb %d (%s bytes)"), 
+					BuildStats.ChunksQueuedForDownload, *FText::AsNumber(CloudBytes).ToString(), 
+					BuildStats.ChunksLocallyAvailable, *FText::AsNumber(InstallBytes).ToString(),
+					BuildStats.ChunksInChunkDbs, *FText::AsNumber(ChunkDbBytes).ToString());
 			}
 
 			// Setup some weightings for the progress tracking

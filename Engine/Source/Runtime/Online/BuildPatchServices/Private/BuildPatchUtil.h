@@ -136,9 +136,10 @@ struct FBuildPatchUtils
 	 * Based on the source and destination manifests, get the filename for the delta that optimises patching from source to destination.
 	 * @param SourceManifest        The source manifest.
 	 * @param DestinationManifest   The destination manifest.
+	 * @param FilenameTrailer		If a nonstandard optimized delta is used, this is the trailer to add to the filename.
 	 * @return the CloudDir relative delta filename.
 	 */
-	static FString GetChunkDeltaFilename(const FBuildPatchAppManifest& SourceManifest, const FBuildPatchAppManifest& DestinationManifest);
+	static FString GetChunkDeltaFilename(const FBuildPatchAppManifest& SourceManifest, const FBuildPatchAppManifest& DestinationManifest, const FString& FilenameTrailer);
 
 	/**
 	 * Checks a file against SHA1 hashes. The function takes two so that it can return no match, match with Hash1, or match with Hash2, that way we can check the file for being the same as an old manifest or new manifest

@@ -29,9 +29,10 @@ namespace BuildPatchServices
 	 * Based on the source and destination manifests, get the filename for the delta that optimises patching from source to destination.
 	 * @param SourceManifest        The source manifest.
 	 * @param DestinationManifest   The destination manifest.
+	 * @param FilenameTrailer		The trailer to use for selecting a non standard optimized delta, or empty if unneeded.
 	 * @return the CloudDir relative delta filename.
 	 */
-	BUILDPATCHSERVICES_API FString GetChunkDeltaFilename(const IBuildManifestRef& SourceManifest, const IBuildManifestRef& DestinationManifest);
+	BUILDPATCHSERVICES_API FString GetChunkDeltaFilename(const IBuildManifestRef& SourceManifest, const IBuildManifestRef& DestinationManifest, const FString& FilenameTrailer);
 
 	BUILDPATCHSERVICES_API IBuildManifestPtr MergeDeltaManifest(const IBuildManifestRef& Manifest, const IBuildManifestRef& Delta);
 }

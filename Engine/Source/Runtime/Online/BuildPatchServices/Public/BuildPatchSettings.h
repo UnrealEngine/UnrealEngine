@@ -335,6 +335,8 @@ namespace BuildPatchServices
 
 		// If set, no initial size check will be performed prior to starting the installation. Running out of disk space during installation is unchanged.
 		bool bSkipInitialDiskSizeCheck = false;
+		// Optional specification for non-standard optimized delta
+		FString DeltaFilenameTrailer;
 	};
 
 	/**
