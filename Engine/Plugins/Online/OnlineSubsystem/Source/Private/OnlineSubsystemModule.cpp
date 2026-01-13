@@ -77,11 +77,11 @@ void FOnlineSubsystemModule::StartupModule()
 	// We will always load these modules at the cost of extra modules loaded for the few OSS (like Null) that don't use it.
 	TArray<FString> AdditionalModulesToLoad;
 	GConfig->GetArray(TEXT("OnlineSubsystem"), TEXT("AdditionalModulesToLoad"), AdditionalModulesToLoad, GEngineIni);
-	for (const FString& AdditonalModule : AdditionalModulesToLoad)
+	for (const FString& AdditionalModule : AdditionalModulesToLoad)
 	{
-		if (FModuleManager::Get().ModuleExists(*AdditonalModule))
+		if (FModuleManager::Get().ModuleExists(*AdditionalModule))
 		{
-			FModuleManager::Get().LoadModule(*AdditonalModule);
+			FModuleManager::Get().LoadModule(*AdditionalModule);
 		}
 	}
 
@@ -476,10 +476,8 @@ void FOnlineSubsystemModule::DestroyOnlineSubsystem(const FName InSubsystemName)
 
 bool FOnlineSubsystemModule::DoesInstanceExist(const FName InSubsystemName) const
 {
-	bool bIsLoaded = false;
-
 	FName SubsystemName, InstanceName;
-	FName KeyName = ParseOnlineSubsystemName(InSubsystemName, SubsystemName, InstanceName);
+	const FName KeyName = ParseOnlineSubsystemName(InSubsystemName, SubsystemName, InstanceName);
 	if (!SubsystemName.IsNone())
 	{
 		IOnlineSubsystemPtr OnlineSubsystem;
