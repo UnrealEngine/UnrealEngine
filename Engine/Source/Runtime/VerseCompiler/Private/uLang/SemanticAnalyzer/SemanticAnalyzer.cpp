@@ -13561,14 +13561,6 @@ private:
                     CUTF8String("Unknown identifier `live`."));
                 return ReplaceNodeWithError(Set);
             }
-            if (_Context._Loop)
-            {
-                AppendGlitch(
-                    *Set,
-                    EDiagnostic::ErrSemantic_Unsupported,
-                    "'live' is not currently supported in loops.");
-                return ReplaceNodeWithError(Set);
-            }
         }
         if (VerseFN::UploadedAtFNVersion::DisallowSetExprOutsideAssignment(_Context._Package->_UploadedAtFNVersion))
         {
@@ -18218,13 +18210,6 @@ private:
                     DefinitionAst,
                     EDiagnostic::ErrSemantic_UnknownIdentifier,
                     CUTF8String("Unknown identifier `live`."));
-            }
-            if (_Context._Loop)
-            {
-                AppendGlitch(
-                    DefinitionAst,
-                    EDiagnostic::ErrSemantic_Unsupported,
-                    "'live' is not currently supported in loops.");
             }
             if (_Context._Scope->GetKind() == CScope::EKind::Class)
             {
