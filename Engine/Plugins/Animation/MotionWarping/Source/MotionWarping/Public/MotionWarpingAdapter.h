@@ -2,9 +2,9 @@
 
 #pragma once
 
+#include "GameFramework/Actor.h"
 #include "RootMotionModifier.h"
 #include "MotionWarpingAdapter.generated.h"
-
 
 DECLARE_DELEGATE_RetVal_ThreeParams(FTransform, FOnWarpLocalspaceRootMotionWithContext, const FTransform&, float, const FMotionWarpingUpdateContext*)
 DECLARE_DELEGATE_RetVal_ThreeParams(FTransform, FOnWarpWorldspaceRootMotionWithContext, const FTransform&, float, const FMotionWarpingUpdateContext*)
@@ -19,9 +19,33 @@ class UMotionWarpingBaseAdapter : public UObject
 
 public:
 	virtual ~UMotionWarpingBaseAdapter() = default;
+
 	virtual AActor* GetActor() const { return nullptr; }
 	virtual USkeletalMeshComponent* GetMesh() const { return nullptr; }
-	virtual FVector GetVisualRootLocation() const { return FVector::ZeroVector; }
+
+	// Current Transform. Warping should use this as child adapters may not have an actor.
+	virtual FTransform GetCurrentTransform() const 
+	{ 
+		if (AActor* OwningActor = GetActor())
+		{
+			return OwningActor->GetActorTransform();
+		}
+
+		return FTransform::Identity; 
+	}
+
+	// Current visual root (IE: Bottom of actor capsule).
+	virtual FVector GetVisualRootLocation() const 
+	{ 
+		return FVector::ZeroVector; 
+	}
+
+	// Current Transform Rotation. Utility method to make API consistent.
+	FQuat GetCurrentRotation() const 
+	{
+		return GetCurrentTransform().GetRotation();
+	}
+
 	virtual FVector GetBaseVisualTranslationOffset() const { return FVector::ZeroVector; }
 	virtual FQuat GetBaseVisualRotationOffset() const { return FQuat::Identity; }
 

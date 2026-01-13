@@ -15,6 +15,8 @@ class USceneComponent;
 class ACharacter;
 class UMotionWarpingBaseAdapter;
 
+struct FRootMotionModifierSwapState;
+
 /** 
  * Context passed to any active root motion modifier during the update phase. 
  * Contains relevant data from the animation that contributed to root motion this frame (or in the past when replaying saved moves)
@@ -148,6 +150,15 @@ public:
 	UE_DEPRECATED(5.5, "Motion Warping is no longer limited to Character actors. Use GetActorOwner instead.")
 	UE_API ACharacter* GetCharacterOwner() const;
 
+	/** Returns a snapshot of the current state of this modifier */
+	UE_API virtual TSharedPtr<FRootMotionModifierSwapState> GetSwapState() const;
+
+	/** Restores this modifer to some previous state snapshot */
+	UE_API virtual void RestoreFromSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState);
+
+	/** Populates given swap state */
+	UE_API virtual void PopulateSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState) const;
+
 	UE_API virtual void Update(const FMotionWarpingUpdateContext& Context);
 	virtual FTransform ProcessRootMotion(const FTransform& InRootMotion, float DeltaSeconds) { return FTransform::Identity; }
 
@@ -164,6 +175,23 @@ private:
 
 	/** Current state */
 	UPROPERTY()
+	ERootMotionModifierState State = ERootMotionModifierState::Waiting;
+};
+
+/** Stateful properties for URootMotionModifier */
+struct FRootMotionModifierSwapState
+{
+	virtual ~FRootMotionModifierSwapState() = default;
+
+	float StartTime = 0.f;
+	float EndTime = 0.f;
+	float PreviousPosition = 0.f;
+	float CurrentPosition = 0.f;
+	float Weight = 0.f;
+	float PlayRate = 1.f;
+	FTransform StartTransform;
+	float ActualStartTime = 0.f;
+	FTransform TotalRootMotionWithinWindow;
 	ERootMotionModifierState State = ERootMotionModifierState::Waiting;
 };
 
@@ -404,6 +432,10 @@ public:
 
 	UE_API virtual void OnStateChanged(ERootMotionModifierState LastState) override;
 
+	UE_API virtual TSharedPtr<FRootMotionModifierSwapState> GetSwapState() const override;
+	UE_API virtual void PopulateSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState) const override;
+	UE_API virtual void RestoreFromSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState) override;
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	UE_API void PrintLog(const FString& Name, const FTransform& OriginalRootMotion, const FTransform& WarpedRootMotion) const;
 #endif
@@ -428,6 +460,17 @@ protected:
 	/** Rotation offset defined in warp target */
 	FQuat RotationOffset = FQuat::Identity;
 	
+	bool bWarpingPaused = false;
+	bool bRootMotionPaused = false;
+};
+
+struct FRootMotionModifier_WarpSwapState : public FRootMotionModifierSwapState
+{
+	FRotator AdditionalRotationOffset = FRotator::ZeroRotator;
+	FTransform CachedTargetTransform = FTransform::Identity;
+	FTransform RootMotionRemainingAfterNotify = FTransform::Identity;
+	TOptional<FTransform> CachedOffsetFromWarpPoint;
+	FQuat RotationOffset = FQuat::Identity;
 	bool bWarpingPaused = false;
 	bool bRootMotionPaused = false;
 };

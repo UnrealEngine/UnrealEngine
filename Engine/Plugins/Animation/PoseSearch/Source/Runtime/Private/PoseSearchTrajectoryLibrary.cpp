@@ -4,6 +4,7 @@
 #include "PoseSearch/PoseSearchTrajectoryPredictor.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
 #include "GameFramework/Character.h"
@@ -11,14 +12,23 @@
 #include "PoseSearch/PoseSearchDefines.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "Animation/TrajectoryTypes.h"
+#include "MotionWarpingComponent.h"
+#include "MotionWarpingMontageTrajectoryAdapter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchTrajectoryLibrary)
 
 // @todo: remove GVarPoseSearchTrajectoryFacingFromMesh once the behavior is enabled by defaulted
 static bool GVarPoseSearchTrajectoryFacingFromMesh = true;
 #if ENABLE_ANIM_DEBUG
-static FAutoConsoleVariableRef CVarPoseSearchTrajectoryFacingFromMesh(TEXT("a.PoseSearchTrajectory.FacingFromMesh"), GVarPoseSearchTrajectoryFacingFromMesh, TEXT("Always generating the trajectory in mesh space rather than using the Character.View.Rotation.Yaw when the character is set to orienting the rotation to movement"));
+static FAutoConsoleVariableRef CVarPoseSearchTrajectoryFacingFromMesh(TEXT("a.PoseSearchTrajectory.FacingFromMesh")
+	, GVarPoseSearchTrajectoryFacingFromMesh
+	, TEXT("Always generating the trajectory in mesh space rather than using the Character.View.Rotation.Yaw when the character is set to orienting the rotation to movement"));
 #endif // ENABLE_ANIM_DEBUG
+
+static bool GVarPoseSearchTrajectoryUseWarpedMontage = false;
+static FAutoConsoleVariableRef CVarPoseSearchTrajectoryUseWarpedMontage(TEXT("a.PoseSearchTrajectory.UseWarpedMontage")
+	, GVarPoseSearchTrajectoryUseWarpedMontage
+	, TEXT("Experimental. If a montage is playing, use that montage's warped root motion for generated trajectories."));
 
 bool FPoseSearchTrajectoryData::UpdateData(
 	float DeltaTime,
@@ -493,6 +503,104 @@ void UPoseSearchTrajectoryLibrary::UpdatePrediction_SimulateCharacterMovement(FT
 	}
 }
 
+void UPoseSearchTrajectoryLibrary::UpdatePrediction_SimulateMontage(const UObject* InContext,
+	const FAnimMontageInstance* MontageInstance,
+	FTransformTrajectory& Trajectory,
+	const FPoseSearchTrajectoryData& TrajectoryData, const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived,
+	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling, float DeltaTime, bool bSimulateWarping, UMotionWarpingComponent* InWarpingComponent)
+{
+	// @TODO: Perhaps we should still simulate gravity from the CMC in addition to the warped montage
+	// See manipulations in `UCharacterMovementComponent::PerformMovement` on `AnimRootMotionVelocity` to see where this falls short
+
+	FTransform CurrentTransform = FTransform(TrajectoryDataDerived.Facing, TrajectoryDataDerived.Position);
+	
+	const int32 NumHistorySamples = TrajectoryDataSampling.NumHistorySamples;
+	const float SecondsPerPredictionSample = TrajectoryDataSampling.SecondsPerPredictionSample;
+
+	float AccumulatedSeconds = DeltaTime;
+
+	const ACharacter* Character = Cast<ACharacter>(InContext);
+	if (!Character)
+	{
+		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(InContext))
+		{
+			Character = Cast<ACharacter>(AnimInstance->GetOwningActor());
+		}
+		else if (const UActorComponent* AnimNextComponent = Cast<UActorComponent>(InContext))
+		{
+			Character = Cast<ACharacter>(AnimNextComponent->GetOwner());
+		}
+	}
+
+	UMotionWarpingComponent* WarpingComp = InWarpingComponent;
+	if (!WarpingComp && bSimulateWarping)
+	{
+		WarpingComp = Character ? Character->FindComponentByClass<UMotionWarpingComponent>() : nullptr;
+	}
+	UMotionWarpingMontageTrajectoryAdapter* PredictionAdapter = nullptr;
+
+	FTransform VisualRootTransform = CurrentTransform;
+	if (bSimulateWarping && WarpingComp && !WarpingComp->GetModifiers().IsEmpty())
+	{
+		WarpingComp->BeginTrajectoryPredictions(MontageInstance);
+
+		// Visual roots should be base visual * transform, but in practice they are adapter implementation specifc & deviate (Individually consider scaled capsule height / etc).
+		// Preserve this deviation by transforming the visual root in addition to to current transform
+		PredictionAdapter = CastChecked<UMotionWarpingMontageTrajectoryAdapter>(WarpingComp->GetOwnerAdapter());
+		if (PredictionAdapter)
+		{
+			VisualRootTransform.SetLocation(PredictionAdapter->GetVisualRootLocation());
+		}
+	}
+
+	const int32 LastIndex = Trajectory.Samples.Num() - 1;
+	if (NumHistorySamples <= LastIndex)
+	{
+		for (int32 Index = NumHistorySamples; ; ++Index)
+		{
+			// Store Values
+			Trajectory.Samples[Index].Position = CurrentTransform.GetLocation();
+			Trajectory.Samples[Index].Facing = CurrentTransform.GetRotation();
+			Trajectory.Samples[Index].TimeInSeconds = AccumulatedSeconds;
+
+			if (Index == LastIndex)
+			{
+				break;
+			}
+
+			// Forward step
+			float CurrentMontagePosition = MontageInstance->GetPosition() + AccumulatedSeconds;
+			FAnimExtractContext ExtractionCtx(0.0, true, FDeltaTimeRecord(), false);
+			FTransform RootMotion = MontageInstance->Montage->ExtractRootMotionFromTrackRange(CurrentMontagePosition, CurrentMontagePosition + SecondsPerPredictionSample, ExtractionCtx);
+			
+			if (bSimulateWarping && PredictionAdapter && WarpingComp && WarpingComp->IsPredictingTrajectory())
+			{
+				const FTransform WarpedRootMotion = PredictionAdapter->WarpLocalRootMotionOnMontageTrajectory(RootMotion, SecondsPerPredictionSample, CurrentMontagePosition, CurrentMontagePosition + SecondsPerPredictionSample);
+
+				CurrentTransform = WarpedRootMotion * CurrentTransform;
+				VisualRootTransform = WarpedRootMotion * VisualRootTransform;
+
+				// Root modifiers expect actor component transforms, not root transforms
+				PredictionAdapter->SetCurrentTransform(FTransform(PredictionAdapter->GetBaseVisualRotationOffset(), PredictionAdapter->GetBaseVisualTranslationOffset()).Inverse() * CurrentTransform);
+
+				// Adapter separates base visual rotation / offset capsule concerns, opt to preserve via iterative changes
+				PredictionAdapter->SetVisualRootLocation(VisualRootTransform.GetLocation());
+			}
+			else
+			{
+				CurrentTransform = RootMotion * CurrentTransform;
+			}
+
+			AccumulatedSeconds += SecondsPerPredictionSample;
+		}
+	}
+
+	if (bSimulateWarping && WarpingComp && WarpingComp->IsPredictingTrajectory())
+	{
+		WarpingComp->EndTrajectoryPredictions();
+	}
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 // Deprecated
@@ -523,6 +631,25 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTransformTrajectory(const U
 	float InDeltaTime, FTransformTrajectory& InOutTrajectory, float& InOutDesiredControllerYawLastUpdate, FTransformTrajectory& OutTrajectory,
 	float InHistorySamplingInterval, int32 InTrajectoryHistoryCount, float InPredictionSamplingInterval, int32 InTrajectoryPredictionCount)
 {
+	if (GVarPoseSearchTrajectoryUseWarpedMontage)
+	{
+		UPoseSearchTrajectoryLibrary::PoseSearchGenerateWarpedTransformTrajectory(
+			InContext,
+			InTrajectoryData,
+			InDeltaTime,
+			InOutTrajectory,
+			InOutDesiredControllerYawLastUpdate,
+			OutTrajectory,
+			InHistorySamplingInterval,
+			InTrajectoryHistoryCount,
+			InPredictionSamplingInterval,
+			InTrajectoryPredictionCount,
+			true,
+			true);
+
+		return;
+	}
+
 	FPoseSearchTrajectoryData::FSampling TrajectoryDataSampling;
 	TrajectoryDataSampling.NumHistorySamples = InTrajectoryHistoryCount;
 	TrajectoryDataSampling.SecondsPerHistorySample = InHistorySamplingInterval;
@@ -537,6 +664,53 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTransformTrajectory(const U
 	InitTrajectorySamples(InOutTrajectory, TrajectoryDataDerived.Position, TrajectoryDataDerived.Facing, TrajectoryDataSampling, InDeltaTime);
 	UpdateHistory_TransformHistory(InOutTrajectory, TrajectoryDataDerived.Position, TrajectoryDataDerived.Velocity, TrajectoryDataSampling, InDeltaTime);
 	UpdatePrediction_SimulateCharacterMovement(InOutTrajectory, InTrajectoryData, TrajectoryDataDerived, TrajectoryDataSampling, InDeltaTime);
+
+	InOutDesiredControllerYawLastUpdate = TrajectoryDataState.DesiredControllerYawLastUpdate;
+
+	OutTrajectory = InOutTrajectory;
+}
+
+void UPoseSearchTrajectoryLibrary::PoseSearchGenerateWarpedTransformTrajectory(const UObject* InContext, const FPoseSearchTrajectoryData& InTrajectoryData,
+	float InDeltaTime, FTransformTrajectory& InOutTrajectory, float& InOutDesiredControllerYawLastUpdate, FTransformTrajectory& OutTrajectory,
+	float InHistorySamplingInterval, int32 InTrajectoryHistoryCount, float InPredictionSamplingInterval, int32 InTrajectoryPredictionCount,
+	bool bSimulateMontages, bool bSimulateWarping)
+{
+	FPoseSearchTrajectoryData::FSampling TrajectoryDataSampling;
+	TrajectoryDataSampling.NumHistorySamples = InTrajectoryHistoryCount;
+	TrajectoryDataSampling.SecondsPerHistorySample = InHistorySamplingInterval;
+	TrajectoryDataSampling.NumPredictionSamples = InTrajectoryPredictionCount;
+	TrajectoryDataSampling.SecondsPerPredictionSample = InPredictionSamplingInterval;
+
+	FPoseSearchTrajectoryData::FState TrajectoryDataState;
+	TrajectoryDataState.DesiredControllerYawLastUpdate = InOutDesiredControllerYawLastUpdate;
+
+	FPoseSearchTrajectoryData::FDerived TrajectoryDataDerived;
+	InTrajectoryData.UpdateData(InDeltaTime, InContext, TrajectoryDataDerived, TrajectoryDataState);
+	InitTrajectorySamples(InOutTrajectory, TrajectoryDataDerived.Position, TrajectoryDataDerived.Facing, TrajectoryDataSampling, InDeltaTime);
+	UpdateHistory_TransformHistory(InOutTrajectory, TrajectoryDataDerived.Position, TrajectoryDataDerived.Velocity, TrajectoryDataSampling, InDeltaTime);
+
+	const ACharacter* Character = Cast<ACharacter>(InContext);
+	if (!Character)
+	{
+		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(InContext))
+		{
+			Character = Cast<ACharacter>(AnimInstance->GetOwningActor());
+		}
+		else if (const UActorComponent* AnimNextComponent = Cast<UActorComponent>(InContext))
+		{
+			Character = Cast<ACharacter>(AnimNextComponent->GetOwner());
+		}
+	}
+
+	const FAnimMontageInstance* AnimMontageInstance = Character ? Character->GetRootMotionAnimMontageInstance() : nullptr;
+	if (AnimMontageInstance && bSimulateMontages)
+	{
+		UpdatePrediction_SimulateMontage(InContext, AnimMontageInstance, InOutTrajectory, InTrajectoryData, TrajectoryDataDerived, TrajectoryDataSampling, InDeltaTime, bSimulateWarping);
+	}
+	else
+	{
+		UpdatePrediction_SimulateCharacterMovement(InOutTrajectory, InTrajectoryData, TrajectoryDataDerived, TrajectoryDataSampling, InDeltaTime);
+	}
 
 	InOutDesiredControllerYawLastUpdate = TrajectoryDataState.DesiredControllerYawLastUpdate;
 

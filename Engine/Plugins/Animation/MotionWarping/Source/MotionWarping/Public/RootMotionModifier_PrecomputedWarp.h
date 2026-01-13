@@ -86,6 +86,10 @@ public:
 
 	MOTIONWARPING_API virtual FTransform ProcessRootMotion(const FTransform& InRootMotion, float DeltaSeconds) override;
 
+	MOTIONWARPING_API virtual TSharedPtr<FRootMotionModifierSwapState> GetSwapState() const override;
+	MOTIONWARPING_API virtual void PopulateSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState) const override;
+	MOTIONWARPING_API virtual void RestoreFromSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState) override;
+
 	UPROPERTY(EditAnywhere, Category = Blending, Meta = (EditCondition="!bSeparateTranslationCurves"))
 	FPrecomputedWarpCurve TranslationWarpingCurve;
 
@@ -152,4 +156,22 @@ public:
 	TArray<FTransform> WarpedTrajectory;
 
 	FAnimTrajectoryData AnimTrajectoryData;
+};
+
+struct FRootMotionModifier_PrecomputedWarpSwapState : public FRootMotionModifier_WarpSwapState
+{
+	bool bFirstFrame = true;
+	float ActualStartTime = 0.f;
+	float RoundedEndTime = 0.f;
+	float PreviousFrame = 0.f;
+
+	FTransform StartingRootTransform;
+	FTransform TargetTransform;
+
+	FQuat FilteredSteeringTarget = FQuat::Identity;
+	FQuaternionSpringState TargetSmoothingState;
+
+	TArray<FTransform> WarpedTrajectory;
+
+	URootMotionModifier_PrecomputedWarp::FAnimTrajectoryData AnimTrajectoryData;
 };

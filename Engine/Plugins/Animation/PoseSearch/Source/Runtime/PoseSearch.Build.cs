@@ -32,6 +32,7 @@ public class PoseSearch : ModuleRules
 			"AnimationWarpingRuntime",
 			"DeveloperSettings",
 			"GameplayTags",
+			"MotionWarping",
 			"RewindDebuggerRuntimeInterface"
 		}
 		);

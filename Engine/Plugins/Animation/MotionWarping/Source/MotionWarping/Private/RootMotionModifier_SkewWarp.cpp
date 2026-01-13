@@ -6,6 +6,7 @@
 #include "Components/CapsuleComponent.h"
 #include "MotionWarpingComponent.h"
 #include "MotionWarpingAdapter.h"
+#include "MotionWarpingMontageTrajectoryAdapter.h"
 #include "SceneView.h"
 
 #if WITH_EDITOR
@@ -136,14 +137,8 @@ FVector URootMotionModifier_SkewWarp::WarpTranslation(const FTransform& CurrentT
 FTransform URootMotionModifier_SkewWarp::ProcessRootMotion(const FTransform& InRootMotion, float DeltaSeconds)
 {
 	const UMotionWarpingBaseAdapter* OwnerAdapter = GetOwnerAdapter();
-	const AActor* OwnerAsActor = nullptr;
 
-	if (OwnerAdapter)
-	{
-		OwnerAsActor = OwnerAdapter->GetActor();
-	}
-
-	if (!OwnerAdapter || !OwnerAsActor)
+	if (!OwnerAdapter)
 	{
 		return InRootMotion;
 	}
@@ -168,7 +163,7 @@ FTransform URootMotionModifier_SkewWarp::ProcessRootMotion(const FTransform& InR
 		else if (!bWarpingPaused)
 		{
 		const FVector CurrentLocation       = OwnerAdapter->GetVisualRootLocation();
-		const FQuat CurrentRotation         = OwnerAdapter->GetActor()->GetActorQuat();
+		const FQuat CurrentRotation         = OwnerAdapter->GetCurrentRotation();
 		FVector MeshTranslationOffset       = OwnerAdapter->GetBaseVisualTranslationOffset();
 		if (!bWarpToFeetLocation)
 		{
@@ -191,7 +186,7 @@ FTransform URootMotionModifier_SkewWarp::ProcessRootMotion(const FTransform& InR
 		{
 			if (!DeltaTranslation.IsNearlyZero())
 			{
-				const FTransform MeshTransform = FTransform(MeshRotationOffset, MeshTranslationOffset) * OwnerAsActor->GetActorTransform();
+				const FTransform MeshTransform = FTransform(MeshRotationOffset, MeshTranslationOffset) * OwnerAdapter->GetCurrentTransform();
 				TargetLocation = MeshTransform.InverseTransformPositionNoScale(TargetLocation) - RootMotionRemainingAfterNotify.GetTranslation();
 
 				FVector WarpedTranslation = WarpTranslation(FTransform::Identity, DeltaTranslation, TotalTranslation, TargetLocation) + ExtraRootMotion.GetLocation();
@@ -248,7 +243,7 @@ FTransform URootMotionModifier_SkewWarp::ProcessRootMotion(const FTransform& InR
 
 	// Debug
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	const int32 DebugLevel = FMotionWarpingCVars::CVarMotionWarpingDebug.GetValueOnGameThread();
+	const int32 DebugLevel = FMotionWarpingCVars::CVarMotionWarpingDebug.GetValueOnAnyThread();
 	if (DebugLevel == 1 || DebugLevel == 3)
 	{
 		PrintLog(TEXT("SkewWarp"), InRootMotion, FinalRootMotion);
@@ -257,7 +252,11 @@ FTransform URootMotionModifier_SkewWarp::ProcessRootMotion(const FTransform& InR
 	if (DebugLevel == 2 || DebugLevel == 3)
 	{
 		const float DrawDebugDuration = FMotionWarpingCVars::CVarMotionWarpingDrawDebugDuration.GetValueOnGameThread();
-		DrawDebugCoordinateSystem(OwnerAsActor->GetWorld(), GetTargetLocation(), GetTargetRotator(), 50.f, false, DrawDebugDuration, 0, 1.f);
+
+		if (const AActor* OwnerAsActor = OwnerAdapter->GetActor())
+		{
+			DrawDebugCoordinateSystem(OwnerAsActor->GetWorld(), GetTargetLocation(), GetTargetRotator(), 50.f, false, DrawDebugDuration, 0, 1.f);
+		}
 	}
 #endif
 

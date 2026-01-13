@@ -10,7 +10,10 @@
 #define UE_API POSESEARCH_API
 
 class UAnimInstance;
+class UMotionWarpingComponent;
 class IPoseSearchTrajectoryPredictorInterface;
+
+struct FAnimMontageInstance;
 struct FTransformTrajectory;
 struct FTransformTrajectorySample;
 
@@ -295,6 +298,18 @@ public:
 	// Update prediction by simulating the movement math for ground locomotion from UCharacterMovementComponent.
 	static UE_API void UpdatePrediction_SimulateCharacterMovement(FTransformTrajectory& Trajectory, const FPoseSearchTrajectoryData& TrajectoryData, const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived, const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling, float DeltaTime);
 
+	// Update prediction by simulating an active montage's root motion.
+	UE_EXPERIMENTAL(5.8, "Experimental pose search function, API may change in the future")
+	static UE_API void UpdatePrediction_SimulateMontage(const UObject* InContext,
+															  const FAnimMontageInstance* MontageInstance,
+															  FTransformTrajectory& Trajectory,
+															  const FPoseSearchTrajectoryData& TrajectoryData,
+															  const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived,
+															  const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
+															  float DeltaTime,
+															  bool bSimulateWarping = true,
+															  UMotionWarpingComponent* InWarpingComponent = nullptr);
+
 	// Experimental: Update the history purely based on current position, without taking into account ground velocities
 	UE_EXPERIMENTAL(5.7, "Experimental pose search function, API may change in the future")
 	static UE_API void UpdateHistory_WorldSpace(FTransformTrajectory& Trajectory,
@@ -307,6 +322,14 @@ public:
 		UPARAM(ref) const FPoseSearchTrajectoryData& InTrajectoryData, float InDeltaTime,
 		UPARAM(ref) FTransformTrajectory& InOutTrajectory, UPARAM(ref) float& InOutDesiredControllerYawLastUpdate, FTransformTrajectory& OutTrajectory,
 		float InHistorySamplingInterval = 0.04f, int32 InTrajectoryHistoryCount = 10, float InPredictionSamplingInterval = 0.2f, int32 InTrajectoryPredictionCount = 8);
+
+	UE_EXPERIMENTAL(5.8, "Experimental pose search function, API may change in the future")
+	UFUNCTION(BlueprintCallable, Category = "Animation|PoseSearch", meta = (BlueprintThreadSafe, DisplayName = "Pose Search Generate Trajectory (for Character)"))
+	static UE_API void PoseSearchGenerateWarpedTransformTrajectory(const UObject* InAnimInstance,
+		UPARAM(ref) const FPoseSearchTrajectoryData& InTrajectoryData, float InDeltaTime,
+		UPARAM(ref) FTransformTrajectory& InOutTrajectory, UPARAM(ref) float& InOutDesiredControllerYawLastUpdate, FTransformTrajectory& OutTrajectory,
+		float InHistorySamplingInterval = 0.04f, int32 InTrajectoryHistoryCount = 10, float InPredictionSamplingInterval = 0.2f, int32 InTrajectoryPredictionCount = 8,
+		bool bSimulateMontages = false, bool bSimulateWarping = false);
 
 	// Generates a prediction trajectory based of the current movement intent. For use with predictors. InPredictor must implement IPoseSearchTrajectoryPredictorInterface
 	UFUNCTION(BlueprintCallable, Category = "Animation|PoseSearch|Experimental", meta = (BlueprintThreadSafe, DisplayName = "Pose Search Generate Trajectory (using Predictor)", DeprecatedFunction, DeprecationMessage="Use PoseSearchGeneratePredictorTrajectory that does not take FPoseSearchTrajectoryData."))

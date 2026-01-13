@@ -14,6 +14,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "AnimNotifyState_MotionWarping.h"
 #include "MotionWarpingCharacterAdapter.h"
+#include "MotionWarpingMontageTrajectoryAdapter.h"
 #include "MotionWarpingSwitchOffCondition.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
@@ -434,7 +435,9 @@ void UMotionWarpingComponent::UpdateWithContext(const FMotionWarpingUpdateContex
 {
 	UpdateSwitchOffConditions();
 
-	if (Context.Animation.IsValid())
+	// Currently just uses existing modifiers and swaps state, no need to create
+	// Also We can predict outside of gamethread which means creating Modifiers / UObjects.
+	if (!bPredictingTrajectory && Context.Animation.IsValid())
 	{
 		const UAnimSequenceBase* Animation = Context.Animation.Get();
 		const float PreviousPosition = Context.PreviousPosition;
@@ -542,7 +545,7 @@ void UMotionWarpingComponent::UpdateWithContext(const FMotionWarpingUpdateContex
 FTransform UMotionWarpingComponent::ProcessRootMotionPreConvertToWorld(const FTransform& InRootMotion, float DeltaSeconds, const FMotionWarpingUpdateContext* InContext)
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	if (FMotionWarpingCVars::CVarMotionWarpingDisable.GetValueOnGameThread() > 0)
+	if (FMotionWarpingCVars::CVarMotionWarpingDisable.GetValueOnAnyThread() > 0)
 	{
 		return InRootMotion;
 	}
@@ -567,7 +570,7 @@ FTransform UMotionWarpingComponent::ProcessRootMotionPreConvertToWorld(const FTr
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	const int32 DebugLevel = FMotionWarpingCVars::CVarMotionWarpingDebug.GetValueOnGameThread();
+	const int32 DebugLevel = FMotionWarpingCVars::CVarMotionWarpingDebug.GetValueOnAnyThread();
 	if (DebugLevel >= 2 && OwnerAdapter)
 	{
 		const float DrawDebugDuration = FMotionWarpingCVars::CVarMotionWarpingDrawDebugDuration.GetValueOnGameThread();
@@ -704,7 +707,10 @@ void UMotionWarpingComponent::AddOrUpdateWarpTarget(const FMotionWarpingTarget& 
 			}
 		}
 
-		MARK_PROPERTY_DIRTY_FROM_NAME(UMotionWarpingComponent, WarpTargets, this);
+		if (!bPredictingTrajectory)
+		{
+			MARK_PROPERTY_DIRTY_FROM_NAME(UMotionWarpingComponent, WarpTargets, this);
+		}
 	}
 }
 
@@ -712,7 +718,7 @@ int32 UMotionWarpingComponent::RemoveWarpTarget(FName WarpTargetName)
 {
 	const int32 NumRemoved = WarpTargets.RemoveAll([&WarpTargetName](const FMotionWarpingTarget& WarpTarget) { return WarpTarget.Name == WarpTargetName; });
 	
-	if(NumRemoved > 0)
+	if (NumRemoved > 0 && !bPredictingTrajectory)
 	{
 		MARK_PROPERTY_DIRTY_FROM_NAME(UMotionWarpingComponent, WarpTargets, this);
 	}
@@ -730,7 +736,7 @@ int32 UMotionWarpingComponent::RemoveWarpTargets(const TArray<FName>& WarpTarget
 		NumRemoved += RemoveWarpTarget(WarpTargetName);		
 	}
 
-	if (NumRemoved > 0)
+	if (NumRemoved > 0 && !bPredictingTrajectory)
 	{
 		MARK_PROPERTY_DIRTY_FROM_NAME(UMotionWarpingComponent, WarpTargets, this);
 	}
@@ -783,6 +789,54 @@ FSwitchOffConditionData* UMotionWarpingComponent::FindSwitchOffConditionData(FNa
 	});
 }
 
+void UMotionWarpingComponent::BeginTrajectoryPredictions(const FAnimMontageInstance* MontageInstance)
+{
+	check(!bPredictingTrajectory);
+
+	// @TODO: We don't support SwitchOffConditions yet, TBD if we will
+	ensure(SwitchOffConditions.IsEmpty());
+
+	bPredictingTrajectory = true;
+
+	CachedOwnerAdapter = OwnerAdapter;
+
+	UMotionWarpingMontageTrajectoryAdapter* MontageTrajectoryAdapter = nullptr;
+	if (!PredictionAdapter)
+	{
+		// Create prediction adapter and assign as owner adapter
+		MontageTrajectoryAdapter = CreateOwnerAdapter<UMotionWarpingMontageTrajectoryAdapter>();
+		PredictionAdapter = MontageTrajectoryAdapter;
+	}
+	else
+	{
+		OwnerAdapter = PredictionAdapter;
+		MontageTrajectoryAdapter = CastChecked<UMotionWarpingMontageTrajectoryAdapter>(OwnerAdapter);
+	}
+
+	MontageTrajectoryAdapter->InitializeFrom(CachedOwnerAdapter, MontageInstance);
+}
+
+void UMotionWarpingComponent::EndTrajectoryPredictions()
+{
+	check(bPredictingTrajectory);
+
+	// Restore Pre-prediction owner
+	OwnerAdapter = CachedOwnerAdapter;
+
+	// Restore Warp State to pre-prediction
+	if (UMotionWarpingMontageTrajectoryAdapter* MontageTrajectoryAdapter = Cast<UMotionWarpingMontageTrajectoryAdapter>(PredictionAdapter))
+	{
+		MontageTrajectoryAdapter->RestoreState();
+	}
+
+	bPredictingTrajectory = false;
+}
+
+bool UMotionWarpingComponent::IsPredictingTrajectory() const
+{
+	return bPredictingTrajectory;
+}
+
 int32 UMotionWarpingComponent::RemoveAllWarpTargets()
 {
 	const int32 NumRemoved = WarpTargets.Num();
@@ -794,7 +848,7 @@ int32 UMotionWarpingComponent::RemoveAllWarpTargets()
 	
 	WarpTargets.Reset();
 
-	if (NumRemoved > 0)
+	if (NumRemoved > 0 && !bPredictingTrajectory)
 	{
 		MARK_PROPERTY_DIRTY_FROM_NAME(UMotionWarpingComponent, WarpTargets, this);
 	}

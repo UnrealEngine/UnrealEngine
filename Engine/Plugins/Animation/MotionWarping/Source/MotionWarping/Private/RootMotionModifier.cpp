@@ -238,14 +238,44 @@ ACharacter* URootMotionModifier::GetCharacterOwner() const
 	return Cast<ACharacter>(GetActorOwner());
 }
 
+TSharedPtr<FRootMotionModifierSwapState> URootMotionModifier::GetSwapState() const
+{
+	TSharedPtr<FRootMotionModifierSwapState> Result = MakeShared<FRootMotionModifierSwapState>();
+	PopulateSwapState(Result);
+	return Result;
+}
+
+void URootMotionModifier::PopulateSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState) const
+{
+	InSwapState->StartTime = StartTime;
+	InSwapState->EndTime = EndTime;
+	InSwapState->PreviousPosition = PreviousPosition;
+	InSwapState->CurrentPosition = CurrentPosition;
+	InSwapState->Weight = Weight;
+	InSwapState->PlayRate = PlayRate;
+	InSwapState->StartTransform = StartTransform;
+	InSwapState->ActualStartTime = ActualStartTime;
+	InSwapState->TotalRootMotionWithinWindow = TotalRootMotionWithinWindow;
+	InSwapState->State = State;
+}
+
+void URootMotionModifier::RestoreFromSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState)
+{
+	StartTime = InSwapState->StartTime;
+	EndTime = InSwapState->EndTime;
+	PreviousPosition = InSwapState->PreviousPosition;
+	CurrentPosition = InSwapState->CurrentPosition;
+	Weight = InSwapState->Weight;
+	PlayRate = InSwapState->PlayRate;
+	StartTransform = InSwapState->StartTransform;
+	ActualStartTime = InSwapState->ActualStartTime;
+	TotalRootMotionWithinWindow = InSwapState->TotalRootMotionWithinWindow;
+	State = InSwapState->State;
+}
+
 void URootMotionModifier::Update(const FMotionWarpingUpdateContext& Context)
 {
 	const AActor* ActorOwner = GetActorOwner();
-
-	if (ActorOwner == nullptr)
-	{
-		return;
-	}
 
 	// Mark for removal if our animation is not relevant anymore
 	if (!Context.Animation.IsValid() || Context.Animation.Get() != Animation)
@@ -330,7 +360,7 @@ void URootMotionModifier::OnStateChanged(ERootMotionModifierState LastState)
 			checkf(OwnerAdapter, TEXT("Root motion modifiers expect an owner and adapter"));
 
 			const FVector CurrentLocation = OwnerAdapter->GetVisualRootLocation();
-			const FQuat CurrentRotation = OwnerAdapter->GetActor()->GetActorQuat();
+			const FQuat CurrentRotation = OwnerAdapter->GetCurrentRotation();
 			
 			ActualStartTime = PreviousPosition;
 
@@ -425,7 +455,7 @@ void URootMotionModifier_Warp::OnTargetTransformChanged()
 	{
 		ActualStartTime = PreviousPosition;
 
-		const FQuat CurrentRotation = WarpingAdapter->GetActor()->GetActorQuat();
+		const FQuat CurrentRotation = WarpingAdapter->GetCurrentRotation();
 		const FVector CurrentLocation = WarpingAdapter->GetVisualRootLocation();
 		StartTransform = FTransform(CurrentRotation, CurrentLocation);
 	}
@@ -439,6 +469,44 @@ void URootMotionModifier_Warp::OnStateChanged(ERootMotionModifierState LastState
 	{
 		RootMotionRemainingAfterNotify = UMotionWarpingUtilities::ExtractRootMotionFromAnimation(Animation.Get(), EndTime, Animation.Get()->GetPlayLength());
 	}
+}
+
+
+TSharedPtr<FRootMotionModifierSwapState> URootMotionModifier_Warp::GetSwapState() const
+{
+	TSharedPtr<FRootMotionModifierSwapState> Result = MakeShared<FRootMotionModifier_WarpSwapState>();
+	PopulateSwapState(Result);
+	return Result;
+}
+
+void URootMotionModifier_Warp::PopulateSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState) const
+{
+	Super::PopulateSwapState(InSwapState);
+
+	TSharedPtr<FRootMotionModifier_WarpSwapState> WarpSwapState = StaticCastSharedPtr<FRootMotionModifier_WarpSwapState>(InSwapState);
+
+	WarpSwapState->AdditionalRotationOffset = AdditionalRotationOffset;
+	WarpSwapState->CachedTargetTransform = CachedTargetTransform;
+	WarpSwapState->RootMotionRemainingAfterNotify = RootMotionRemainingAfterNotify;
+	WarpSwapState->CachedOffsetFromWarpPoint = CachedOffsetFromWarpPoint;
+	WarpSwapState->RotationOffset = RotationOffset;
+	WarpSwapState->bWarpingPaused = bWarpingPaused;
+	WarpSwapState->bRootMotionPaused = bRootMotionPaused;
+}
+
+void URootMotionModifier_Warp::RestoreFromSwapState(TSharedPtr<FRootMotionModifierSwapState> InSwapState)
+{
+	Super::RestoreFromSwapState(InSwapState);
+
+	TSharedPtr<FRootMotionModifier_WarpSwapState> WarpSwapState = StaticCastSharedPtr<FRootMotionModifier_WarpSwapState>(InSwapState);
+
+	AdditionalRotationOffset = WarpSwapState->AdditionalRotationOffset;
+	CachedTargetTransform = WarpSwapState->CachedTargetTransform;
+	RootMotionRemainingAfterNotify = WarpSwapState->RootMotionRemainingAfterNotify;
+	CachedOffsetFromWarpPoint = WarpSwapState->CachedOffsetFromWarpPoint;
+	RotationOffset = WarpSwapState->RotationOffset;
+	bWarpingPaused = WarpSwapState->bWarpingPaused;
+	bRootMotionPaused = WarpSwapState->bRootMotionPaused;
 }
 
 FQuat URootMotionModifier_Warp::GetTargetRotation() const
@@ -481,7 +549,7 @@ FQuat URootMotionModifier_Warp::WarpRotation(const FTransform& RootMotionDelta, 
 
 	if (const UMotionWarpingBaseAdapter* WarpingAdapter = GetOwnerAdapter())
 	{
-		CurrentRotation = WarpingAdapter->GetActor()->GetActorQuat() * WarpingAdapter->GetBaseVisualRotationOffset();
+		CurrentRotation = WarpingAdapter->GetCurrentRotation() * WarpingAdapter->GetBaseVisualRotationOffset();
 		TargetRotation = CurrentRotation.Inverse() * (GetTargetRotation() * WarpingAdapter->GetBaseVisualRotationOffset() * RootMotionRemainingAfterNotify.GetRotation().Inverse());
 	}
 	else
@@ -532,7 +600,8 @@ FQuat URootMotionModifier_Warp::WarpRotation(const FTransform& RootMotionDelta, 
 		}
 	}
 
-	const FQuat DeltaOut = TargetRotThisFrame * TotalRootMotionRotation.Inverse();
+	FQuat DeltaOut = TargetRotThisFrame * TotalRootMotionRotation.Inverse();
+	DeltaOut = DeltaOut.Equals(FQuat::Identity) ? FQuat::Identity : DeltaOut;
 	
 	return (DeltaOut * RootMotionDelta.GetRotation());
 }
