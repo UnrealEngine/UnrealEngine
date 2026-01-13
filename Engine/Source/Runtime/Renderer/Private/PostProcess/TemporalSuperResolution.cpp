@@ -120,9 +120,9 @@ TAutoConsoleVariable<int32> CVarTSR16BitVALUOnNvidia(
 #endif // PLATFORM_DESKTOP
 
 TAutoConsoleVariable<int32> CVarTSRShadingRejectionMode(
-	TEXT("r.TSR.ShadingRejection.Mode"), 0,
+	TEXT("r.TSR.ShadingRejection.Mode"), 1,
 	TEXT(".\n")
-	TEXT("  0: More responsiveness and less ghosting but tends to have more blocky artifacts.(Default)\n")
+	TEXT("  0: More responsiveness and less ghosting but tends to have more blocky artifacts.\n")
 	TEXT("  1: Better stability and shading rejection control but tends to have ghosting.\n"),
 	ECVF_RenderThreadSafe);
 
