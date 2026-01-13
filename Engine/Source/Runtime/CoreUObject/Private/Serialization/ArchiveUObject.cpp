@@ -143,6 +143,7 @@ FArchive& FArchiveUObject::SerializeWeakObjectPtr(FArchive& Ar, FWeakObjectPtr& 
 	
 		Ar << Object;
 	
+		// Only commit the value using the same checks that we have in map/set to align with rehashing, otherwise those containers can become inoperable and lead to crashes
 		if (Ar.IsLoading() || (Ar.IsModifyingWeakAndStrongReferences() && !Ar.IsSaving()))
 		{
 			Value = Object;
