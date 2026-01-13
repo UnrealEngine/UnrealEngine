@@ -1328,12 +1328,17 @@ void UVerseClass::RenameSubobjectsOfGlobalField(
 {
 	check(Module);
 	check(!GlobalFieldName.IsEmpty());
+
+	// since BPVM-verse (ie. the editor) addresses cross-package Verse globals using their "UE
+	// name", we have to normalize `GlobalFieldName` to its "UE" representation here:
+	const FString UEFieldName = Verse::Names::VersePropToUEName(GlobalFieldName);
+
 	VerseClassPrivate::TraverseValueInternal(
 		Context,
 		false,
 		Module,
 		Value,
-		GlobalFieldName,
+		UEFieldName,
 		FString{},
 		0,
 		VerseClassPrivate::ETraverseSubobjectsFlag::None,
