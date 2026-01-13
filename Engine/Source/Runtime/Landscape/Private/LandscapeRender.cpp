@@ -238,6 +238,26 @@ FAutoConsoleVariableRef CVarLandscapeRuntimeVirtualTextureRenderWithQuad(
 	ECVF_RenderThreadSafe | ECVF_Scalability
 );
 
+static int32 GLandscapePSOPrecacheProxyCreationStrategy = -1;
+static FAutoConsoleVariableRef CVarLandscapePSOPrecacheProxyCreationStrategy(
+	TEXT("r.PSOPrecache.LandscapeProxyCreationStrategy"), 
+	GLandscapePSOPrecacheProxyCreationStrategy, 
+	TEXT("-1 : Use global PSOPrecache settings (default)\n")
+	TEXT(" 0 : Always create the proxy even when PSOs are still compiling\n")
+	TEXT(" 1 : Delay proxy creation when PSOs are still compiling\n")
+	TEXT(" 2 : Use default material when PSOs are still compiling"),
+	ECVF_ReadOnly);
+
+static int32 GLandscapePSOPrecacheMeshProxyCreationStrategy = 1;
+static FAutoConsoleVariableRef CVarLandscapePSOPrecacheMeshProxyCreationStrategy(
+	TEXT("r.PSOPrecache.LandscapeMeshProxyCreationStrategy"), 
+	GLandscapePSOPrecacheMeshProxyCreationStrategy, 
+	TEXT("-1 : Use global PSOPrecache settings\n")
+	TEXT(" 0 : Always create the proxy even when PSOs are still compiling\n")
+	TEXT(" 1 : Delay proxy creation when PSOs are still compiling (default)\n")
+	TEXT(" 2 : Use default material when PSOs are still compiling"),
+	ECVF_ReadOnly);
+
 #if WITH_EDITOR
 extern TAutoConsoleVariable<int32> CVarLandscapeShowDirty;
 #endif
@@ -372,6 +392,11 @@ namespace UE::Landscape
 	bool UseLandscapeVertexMask()
 	{
 		return CVarRayTracingLandscapeVertexMask.GetValueOnAnyThread() != 0;
+	}
+
+	EPSOPrecacheProxyCreationStrategy GetLandscapePSOPrecacheProxyCreationStrategy()
+	{
+		return GetPSOPrecacheProxyCreationStrategy(GLandscapePSOPrecacheProxyCreationStrategy);
 	}
 } // namespace UE::Landscape
 
@@ -1637,6 +1662,11 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 	check(ComponentLightInfo);
 
 	const bool bHasStaticLighting = ComponentLightInfo->GetLightMap() || ComponentLightInfo->GetShadowMap();
+	
+	bool bForceDefaultMaterial = false;
+#if UE_WITH_PSO_PRECACHING
+	bForceDefaultMaterial = InComponent->GetPSOPrecacheComponentData().IsPSOPrecaching() && UE::Landscape::GetLandscapePSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseDefaultMaterialUntilPSOPrecached;
+#endif // UE_WITH_PSO_PRECACHING
 
 	check(AvailableMaterialInterfaces.Num() == AvailableMaterials.Num());
 	// Check material usage and validity. Replace invalid entries by default material so that indexing AvailableMaterials with LODIndexToMaterialIndex still works :
@@ -1661,7 +1691,7 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 				bIsValidMaterial &= !bHasStaticLighting || MaterialInterface->CheckMaterialUsage_Concurrent(MATUSAGE_StaticLighting);
 			}
 
-			if (!bIsValidMaterial)
+			if (!bIsValidMaterial || bForceDefaultMaterial)
 			{
 				// Replace the landscape material by the default material : 
 				MaterialInterface = UMaterial::GetDefaultMaterial(MD_Surface);
@@ -4830,6 +4860,13 @@ FPrimitiveSceneProxy* ULandscapeMeshProxyComponent::CreateSceneProxy()
 		return nullptr;
 	}
 
+	// Check mesh overwrite version of proxy creation strategy to allow different strategy for HLODs
+	if (CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority::Highest) && GetPSOPrecacheProxyCreationStrategy(GLandscapePSOPrecacheMeshProxyCreationStrategy) == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
+	{
+		UE_LOG(LogLandscape, Verbose, TEXT("Skipping CreateSceneProxy for ULandscapeMeshProxyComponent %s (Its PSOs are still compiling)"), *GetFullName());
+		return nullptr;
+	}
+
 	return new FLandscapeMeshProxySceneProxy(this, LandscapeGuid, ProxyComponentBases, ProxyComponentCentersObjectSpace, ComponentXVectorObjectSpace, ComponentYVectorObjectSpace, GetComponentTransform(), ComponentResolution, ProxyLOD, LODGroupKey, ALandscapeProxy::ComputeLandscapeKey(GetWorld(), LODGroupKey, LandscapeGuid));
 }
 
@@ -4919,6 +4956,12 @@ FPrimitiveSceneProxy* ULandscapeNaniteComponent::CreateSceneProxy()
 	// Is Nanite supported, and is there built Nanite data for this static mesh?
 	if (IsEnabled() && ShouldCreateNaniteProxy(&MaterialAudit))
 	{
+		if (CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority::Highest) && GetPSOPrecacheProxyCreationStrategy(GLandscapePSOPrecacheProxyCreationStrategy) == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
+		{
+			UE_LOG(LogLandscape, Verbose, TEXT("Skipping CreateSceneProxy for ULandscapeNaniteComponent %s (Its PSOs are still compiling)"), *GetFullName());
+			return nullptr;
+		}
+
 		return ::new FLandscapeNaniteSceneProxy(MaterialAudit, this);
 	}
 

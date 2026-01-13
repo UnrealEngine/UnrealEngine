@@ -1242,51 +1242,7 @@ void ULandscapeComponent::PostLoad()
 
 	Super::PostLoad();
 
-	if (IsComponentPSOPrecachingEnabled())
-	{
-		TArray<UMaterialInterface*> Materials;
-		bool bGetDebugMaterials = false;
-		GetUsedMaterials(Materials, bGetDebugMaterials);
-
-		FPSOPrecacheParams PrecachePSOParams;
-		SetupPrecachePSOParams(PrecachePSOParams);
-
-		PrecachePSOParams.bIgnoreMaskMaterial = !UE::Landscape::UseLandscapeVertexMask();
-		PrecachePSOParams.bRequireRTDynamicGeometryUpdate = true;
-
-		FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
-		VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLandscapeVertexFactory::StaticType));
-
-		// we need the fixed grid vertex factory for both virtual texturing and grass
-		if (NeedsFixedGridVertexFactory(GMaxRHIShaderPlatform))
-		{
-			VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLandscapeFixedGridVertexFactory::StaticType));
-		}
-
-		if (Culling::UseCulling(GMaxRHIShaderPlatform))
-		{
-			VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(Culling::GetTileVertexFactoryType()));
-		}
-
-		ILandscapeModule& LandscapeModule = FModuleManager::GetModuleChecked<ILandscapeModule>("Landscape");
-		const UE::Landscape::FSetupLandscapePSOPrecacheVertexFactoryDataListDelegate& SetupLandscapePSOPrecacheVertexFactoryDataListDelegate = LandscapeModule.GetSetupLandscapePSOPrecacheVertexFactoryDataListDelegate();
-		if (SetupLandscapePSOPrecacheVertexFactoryDataListDelegate.IsBound())
-		{
-			SetupLandscapePSOPrecacheVertexFactoryDataListDelegate.Execute(this, VertexFactoryDataList);
-		}
-
-		TArray<FMaterialPSOPrecacheRequestID> MaterialPrecacheRequestIDs;
-		for (UMaterialInterface* MaterialInterface : Materials)
-		{
-			if (MaterialInterface)
-			{
-				if (IsComponentPSOPrecachingEnabled())
-				{
-					MaterialInterface->PrecachePSOs(VertexFactoryDataList, PrecachePSOParams, EPSOPrecachePriority::High, MaterialPrecacheRequestIDs);
-				}
-			}
-		}
-	}
+	PrecachePSOs();
 
 #if WITH_EDITOR
 	ALandscapeProxy* LandscapeProxy = GetLandscapeProxy();
@@ -1600,6 +1556,49 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 
 	GrassData->ConditionalDiscardDataOnLoad();
+}
+
+void ULandscapeComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
+{
+	FPSOPrecacheParams PrecachePSOParams = BasePrecachePSOParams;
+	PrecachePSOParams.bIgnoreMaskMaterial = !UE::Landscape::UseLandscapeVertexMask();
+	PrecachePSOParams.bRequireRTDynamicGeometryUpdate = true;
+
+	FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
+	VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLandscapeVertexFactory::StaticType));
+
+	// we need the fixed grid vertex factory for both virtual texturing and grass
+	if (UE::Landscape::NeedsFixedGridVertexFactory(GMaxRHIShaderPlatform))
+	{
+		VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLandscapeFixedGridVertexFactory::StaticType));
+	}
+
+	if (UE::Landscape::Culling::UseCulling(GMaxRHIShaderPlatform))
+	{
+		VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(UE::Landscape::Culling::GetTileVertexFactoryType()));
+	}
+
+	ILandscapeModule& LandscapeModule = FModuleManager::GetModuleChecked<ILandscapeModule>("Landscape");
+	const UE::Landscape::FSetupLandscapePSOPrecacheVertexFactoryDataListDelegate& SetupLandscapePSOPrecacheVertexFactoryDataListDelegate = LandscapeModule.GetSetupLandscapePSOPrecacheVertexFactoryDataListDelegate();
+	if (SetupLandscapePSOPrecacheVertexFactoryDataListDelegate.IsBound())
+	{
+		SetupLandscapePSOPrecacheVertexFactoryDataListDelegate.Execute(this, VertexFactoryDataList);
+	}
+
+	TArray<UMaterialInterface*> Materials;
+	bool bGetDebugMaterials = false;
+	GetUsedMaterials(Materials, bGetDebugMaterials);
+	for (UMaterialInterface* MaterialInterface : Materials)
+	{
+		if (MaterialInterface)
+		{
+			FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams[OutParams.AddDefaulted()];
+			ComponentParams.Priority = EPSOPrecachePriority::High;
+			ComponentParams.MaterialInterface = MaterialInterface;
+			ComponentParams.VertexFactoryDataList = VertexFactoryDataList;
+			ComponentParams.PSOPrecacheParams = PrecachePSOParams;
+		}
+	}
 }
 
 #if WITH_EDITORONLY_DATA
@@ -2098,6 +2097,12 @@ void ULandscapeComponent::BeginDestroy()
 
 FPrimitiveSceneProxy* ULandscapeComponent::CreateSceneProxy()
 {
+	if (CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority::Highest) && UE::Landscape::GetLandscapePSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
+	{
+		UE_LOG(LogLandscape, Verbose, TEXT("Skipping CreateSceneProxy for ULandscapeComponent %s (Its PSOs are still compiling)"), *GetFullName());
+		return nullptr;
+	}
+	
 	FPrimitiveSceneProxy* LocalSceneProxy = nullptr;
 
 	ILandscapeModule& LandscapeModule = FModuleManager::GetModuleChecked<ILandscapeModule>("Landscape");

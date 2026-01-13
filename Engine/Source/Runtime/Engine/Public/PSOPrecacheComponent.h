@@ -24,7 +24,7 @@ enum class EPSOPrecacheProxyCreationStrategy : uint8
 	UseDefaultMaterialUntilPSOPrecached = 2
 };
 
-extern ENGINE_API EPSOPrecacheProxyCreationStrategy GetPSOPrecacheProxyCreationStrategy();
+extern ENGINE_API EPSOPrecacheProxyCreationStrategy GetPSOPrecacheProxyCreationStrategy(int32 OverrideValue = -1);
 
 /**
  * Delay component proxy creation when it's requested PSOs are still precaching

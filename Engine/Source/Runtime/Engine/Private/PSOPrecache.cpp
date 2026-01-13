@@ -111,8 +111,13 @@ bool ShouldBoostPSOPrecachePriorityOnDraw()
 	return FApp::CanEverRender() && PipelineStateCache::IsPSOPrecachingEnabled() && GPSODrawnComponentBoostStrategy && !GIsEditor;
 }
 
-EPSOPrecacheProxyCreationStrategy GetPSOPrecacheProxyCreationStrategy()
+EPSOPrecacheProxyCreationStrategy GetPSOPrecacheProxyCreationStrategy(int32 OverrideValue)
 {
+	if (OverrideValue >= 0 && OverrideValue <= 2)
+	{
+		return EPSOPrecacheProxyCreationStrategy(OverrideValue);
+	}
+
 	if (GPSOProxyCreationWhenPSOReady != 1)
 	{
 		return EPSOPrecacheProxyCreationStrategy::AlwaysCreate;
