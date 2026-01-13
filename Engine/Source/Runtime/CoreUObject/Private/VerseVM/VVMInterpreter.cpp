@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Misc/ScopeExit.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "AutoRTFM.h"
@@ -3857,13 +3856,23 @@ class AUTORTFM_DISABLE FInterpreter
 				}
 
 				case EFieldType::FVerseProperty:
+				{
 					checkSlow(Wrapper && Object->IsA<VNativeStruct>());
-					DEF(*Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo)), ValueOperand);
+					VRestValue& Slot = *Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo));
+					if (CVarUObjectLeniency.GetValueOnAnyThread())
+					{
+						DEF(Slot, ValueOperand);
+					}
+					else
+					{
+						Slot.SetTransactionally(Context, ValueOperand);
+					}
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
 						DEF(Placeholder, ValueOperand);
 					}
 					break;
+				}
 
 				case EFieldType::FPropertyVar:
 				case EFieldType::Constant:
@@ -3899,7 +3908,15 @@ class AUTORTFM_DISABLE FInterpreter
 					if (LIKELY(Slot.CanDefQuickly()) && ValueOperand.IsCell() && GUObjectArray.IsDisregardForGC(NativeObject))
 					{
 						ValueOperand.AsCell().AddRef(Context);
-						Slot.Set(Context, ValueOperand);
+
+						if (CVarUObjectLeniency.GetValueOnAnyThread())
+						{
+							Slot.Set(Context, ValueOperand);
+						}
+						else
+						{
+							Slot.SetTransactionally(Context, ValueOperand);
+						}
 					}
 					else
 					{
@@ -4010,7 +4027,17 @@ class AUTORTFM_DISABLE FInterpreter
 					checkSlow(Wrapper && Object->IsA<VNativeStruct>());
 					VRef& Var = VRef::New(Context, ValueDomainOperand);
 					Var.SetNonTransactionally(Context, ValueOperand);
-					DEF(*Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo)), Var);
+
+					VRestValue& Slot = *Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo));
+					if (CVarUObjectLeniency.GetValueOnAnyThread())
+					{
+						DEF(Slot, Var);
+					}
+					else
+					{
+						Slot.SetTransactionally(Context, Var);
+					}
+
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
 						DEF(Placeholder, Var);
@@ -4084,7 +4111,15 @@ class AUTORTFM_DISABLE FInterpreter
 					if (LIKELY(Slot.CanDefQuickly()) && GUObjectArray.IsDisregardForGC(NativeObject))
 					{
 						Var.AddRef(Context);
-						Slot.Set(Context, Var);
+
+						if (CVarUObjectLeniency.GetValueOnAnyThread())
+						{
+							Slot.Set(Context, Var);
+						}
+						else
+						{
+							Slot.SetTransactionally(Context, Var);
+						}
 					}
 					else
 					{
