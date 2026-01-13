@@ -36,7 +36,7 @@ public class TedsCore : ModuleRules
 		}
 
 		// This module needs AutoRTFM so disable the auto disable since its in a plugin.
-		// The call to `ICompatibilityProvider::ICompatibilityProvider` calls into here.
+		// The call to `ICompatibilityProvider::AddCompatibleObject` calls into here.
 		bDisableAutoRTFMInstrumentation = false;
 	}
 }
