@@ -643,7 +643,7 @@ struct FInitializedPropertyVisitor
 
 		VisitedPropOwners.Add(PropOwner);
 
-		if (bIsInCDO)
+		if (bIsInCDO && Property->HasAnyPropertyFlags(CPF_RequiredParm))
 		{
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 			if (const FVRestValueProperty* VerseProperty = CastField<FVRestValueProperty>(Property))
@@ -668,44 +668,24 @@ static void TrackDefaultInitializedPropertiesInSubobject(UObject* Subobject, con
 
 void UVerseClass::TrackDefaultInitializedProperties(void* DefaultData) const
 {
-	if (!DefaultData)
-	{
-		return;
-	}
-
 	if (HasAnyClassFlags(CLASS_NewerVersionExists))
 	{
 		return;
 	}
 
-	UObject* CDO = IsChildOf<UObject>() ? (UObject*)DefaultData : nullptr;
-
-	if (!CDO || !CDO->IsTemplate())
-	{
-		return;
-	}
+	UObject* CDO = (UObject*)DefaultData;
 
 	// PropertiesWrittenByInitCDO will not contain the properties initialized in the super-class so
 	// we need to traverse the class hierarchy upwards until we no longer have a Verse class.
-	const UClass* SuperClass = GetSuperClass();
-	if (SuperClass)
+	if (const UVerseClass* VerseSuperClass = Cast<UVerseClass>(GetSuperClass()))
 	{
-		if (const UVerseClass* VerseSuperClass = Cast<UVerseClass>(SuperClass))
-		{
-			VerseSuperClass->TrackDefaultInitializedProperties(CDO);
-		}
+		VerseSuperClass->TrackDefaultInitializedProperties(CDO);
 	}
 
 	for (const TFieldPath<FProperty>& FieldPath : PropertiesWrittenByInitCDO)
 	{
-		FProperty* Property = FieldPath.Get();
-
-		if (Property->HasAnyPropertyFlags(CPF_RequiredParm))
-		{
-			UE::FInitializedPropertyValueState(CDO).Set(Property);
-		}
-
 		// Recursively mark every sub-object in the property as initialized.
+		FProperty* Property = FieldPath.Get();
 		VerseClassPrivate::TraverseSubobjectsInternal(
 			CDO, CDO, Property, /*Prefix*/ FString(), [CDO](UObject* Subobject, const FString& CanonicalSubobjectName) {
 				TrackDefaultInitializedPropertiesInSubobject(Subobject, CDO);

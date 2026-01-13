@@ -2677,10 +2677,6 @@ void UStruct::SerializePropertyValueFlags(EPropertyValueFlags Flags, void* Data,
 {
 }
 
-void UStruct::TrackDefaultInitializedProperties(void* DefaultData) const
-{
-}
-
 #endif // WITH_EDITORONLY_DATA
 
 #if USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING

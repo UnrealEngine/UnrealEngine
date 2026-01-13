@@ -4339,13 +4339,6 @@ void FObjectInitializer::PostConstructInit()
 		Class->PostInitInstance(Obj, InstanceGraph);
 	}
 
-#if WITH_EDITORONLY_DATA
-	if (Obj->IsTemplate())
-	{
-		Class->TrackDefaultInitializedProperties(Obj);
-	}
-#endif
-
 #if !USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 	if (!Obj->HasAnyFlags(RF_NeedLoad) 
 #else 

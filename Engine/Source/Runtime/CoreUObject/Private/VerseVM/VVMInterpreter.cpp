@@ -3344,14 +3344,6 @@ class AUTORTFM_DISABLE FInterpreter
 					if (UVerseClass* VerseClass = Cast<UVerseClass>(Object->GetClass()))
 					{
 #if WITH_EDITORONLY_DATA
-						VShape* Shape = &VerseClass->Shape.Get(Context).StaticCast<VShape>();
-						for (auto It = Shape->CreateFieldsIterator(); It; ++It)
-						{
-							if (It->Value.IsProperty() && ObjectWrapper->IsFieldCreated(It.GetId().AsInteger()))
-							{
-								VerseClass->PropertiesWrittenByInitCDO.Add(It->Value.UProperty);
-							}
-						}
 						VerseClass->TrackDefaultInitializedProperties(Object);
 #endif
 

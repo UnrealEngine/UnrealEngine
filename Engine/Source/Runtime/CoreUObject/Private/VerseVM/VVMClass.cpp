@@ -1017,8 +1017,14 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 					Entry.IsNativeRepresentation(),
 					Entry.IsInstanced());
 
-				// If needed update the property flags prior to finalizing the UClass
-				if (!Entry.HasDefaultValueExpression())
+				if (Entry.HasDefaultValueExpression())
+				{
+					if (VerseClass)
+					{
+						VerseClass->PropertiesWrittenByInitCDO.Add(FieldProperty);
+					}
+				}
+				else
 				{
 					// For the editor: This property has no default and therefore must be specified
 					FieldProperty->PropertyFlags |= EPropertyFlags::CPF_RequiredParm;

@@ -186,7 +186,7 @@ public:
 	//~ End UObjectBaseUtility interface
 
 #if WITH_EDITORONLY_DATA
-	UE_INTERNAL COREUOBJECT_API virtual void TrackDefaultInitializedProperties(void* DefaultData) const override;
+	UE_INTERNAL COREUOBJECT_API void TrackDefaultInitializedProperties(void* DefaultData) const;
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	AUTORTFM_DISABLE COREUOBJECT_API static void TrackDefaultInitializedPropertiesOfGlobalField(

@@ -1705,7 +1705,7 @@ namespace UE
 		// This is necessary for Verse struct properties, because struct types do not store their initialization state 
 		// in any way outside of IDOs (in contrast to classes which use an annotation system).
 		// NOTE: if IDOs become the only system for tracking initialization state then we should deprecate the use of:
-		// TrackDefaultInitializedProperties in UStruct.
+		// TrackDefaultInitializedProperties in UVerseClass.
 		if (const UVerseClass* OwnerVerseClass = Cast<UVerseClass>(OwnerClass))
 		{
 			TrackDefaultInitializedPropertiesInCDO(NewClass->GetDefaultObject(), NewClass, OwnerVerseClass);
