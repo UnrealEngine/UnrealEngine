@@ -18,7 +18,7 @@ UPlayAnimCallbackProxy::UPlayAnimCallbackProxy(const FObjectInitializer& ObjectI
 }
 
 UPlayAnimCallbackProxy* UPlayAnimCallbackProxy::CreateProxyObjectForPlayAnim(
-	UAnimNextComponent* AnimNextComponent,
+	UUAFComponent* AnimNextComponent,
 	FName SiteName,
 	UAnimSequence* AnimSequence,
 	float PlayRate,
@@ -33,7 +33,7 @@ UPlayAnimCallbackProxy* UPlayAnimCallbackProxy::CreateProxyObjectForPlayAnim(
 }
 
 bool UPlayAnimCallbackProxy::Play(
-	UAnimNextComponent* AnimNextComponent,
+	UUAFComponent* AnimNextComponent,
 	FName SiteName,
 	UAnimSequence* AnimSequence,
 	float PlayRate,

@@ -1025,18 +1025,18 @@ TInstancedStruct<FMovieSceneMixedAnimationTarget> UMovieSceneAnimMixerSystem::Re
 		if (UObject* Object = ObjectKey.ResolveObjectPtr())
 		{
 			USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Object);
-			UAnimNextComponent* AnimNextComponent = nullptr;
+			UUAFComponent* AnimNextComponent = nullptr;
 			if (!SkeletalMeshComponent)
 			{
 				if (AActor* Actor = Cast<AActor>(Object))
 				{
 					SkeletalMeshComponent = Actor->FindComponentByClass<USkeletalMeshComponent>();
-					AnimNextComponent = SkeletalMeshComponent->GetOwner()->FindComponentByClass<UAnimNextComponent>();
+					AnimNextComponent = SkeletalMeshComponent->GetOwner()->FindComponentByClass<UUAFComponent>();
 				}
 			}
 			else 
 			{
-				AnimNextComponent = SkeletalMeshComponent->GetOwner()->FindComponentByClass<UAnimNextComponent>();
+				AnimNextComponent = SkeletalMeshComponent->GetOwner()->FindComponentByClass<UUAFComponent>();
 			}
 
 			if (AnimNextComponent != nullptr && (!SkeletalMeshComponent || !SkeletalMeshComponent->bEnableAnimation))

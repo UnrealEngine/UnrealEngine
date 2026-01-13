@@ -15,7 +15,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextComponent)
 
-void UAnimNextComponent::OnRegister()
+void UUAFComponent::OnRegister()
 {
 	using namespace UE::UAF;
 
@@ -37,14 +37,14 @@ void UAnimNextComponent::OnRegister()
 	}
 }
 
-void UAnimNextComponent::OnUnregister()
+void UUAFComponent::OnUnregister()
 {
 	Super::OnUnregister();
 
 	SystemReference.Reset();
 }
 
-void UAnimNextComponent::BeginPlay()
+void UUAFComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
@@ -58,14 +58,14 @@ void UAnimNextComponent::BeginPlay()
 	}
 }
 
-void UAnimNextComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+void UUAFComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Super::EndPlay(EndPlayReason);
 
 	Deactivate();
 }
 
-void UAnimNextComponent::Serialize(FArchive& Ar)
+void UUAFComponent::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
@@ -96,12 +96,12 @@ void UAnimNextComponent::Serialize(FArchive& Ar)
 #endif
 }
 
-void UAnimNextComponent::BlueprintSetVariable(FName Name, int32 Value)
+void UUAFComponent::BlueprintSetVariable(FName Name, int32 Value)
 {
 	checkNoEntry();
 }
 
-DEFINE_FUNCTION(UAnimNextComponent::execBlueprintSetVariable)
+DEFINE_FUNCTION(UUAFComponent::execBlueprintSetVariable)
 {
 	using namespace UE::UAF;
 
@@ -191,12 +191,12 @@ DEFINE_FUNCTION(UAnimNextComponent::execBlueprintSetVariable)
 	}
 }
 
-void UAnimNextComponent::BlueprintSetVariableReference(const FAnimNextVariableReference& Variable, const int32& Value)
+void UUAFComponent::BlueprintSetVariableReference(const FAnimNextVariableReference& Variable, const int32& Value)
 {
 	checkNoEntry();
 }
 
-DEFINE_FUNCTION(UAnimNextComponent::execBlueprintSetVariableReference)
+DEFINE_FUNCTION(UUAFComponent::execBlueprintSetVariableReference)
 {
 	using namespace UE::UAF;
 
@@ -292,17 +292,17 @@ DEFINE_FUNCTION(UAnimNextComponent::execBlueprintSetVariableReference)
 	}
 }
 
-EPropertyBagResult UAnimNextComponent::SetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
+EPropertyBagResult UUAFComponent::SetVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InNewValue)
 {
 	return SystemReference.SetVariable(InVariable, InType, InNewValue);
 }
 
-EPropertyBagResult UAnimNextComponent::WriteVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
+EPropertyBagResult UUAFComponent::WriteVariableInternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
 {
 	return SystemReference.WriteVariable(InVariable, InType, InFunction);
 }
 
-void UAnimNextComponent::Activate(bool bReset)
+void UUAFComponent::Activate(bool bReset)
 {
 	if (bReset || ShouldActivate())
 	{
@@ -312,7 +312,7 @@ void UAnimNextComponent::Activate(bool bReset)
 	}
 }
 
-void UAnimNextComponent::Deactivate()
+void UUAFComponent::Deactivate()
 {
 	if (!ShouldActivate())
 	{
@@ -322,7 +322,7 @@ void UAnimNextComponent::Deactivate()
 	}
 }
 
-void UAnimNextComponent::ShowDebugDrawing(bool bInShowDebugDrawing)
+void UUAFComponent::ShowDebugDrawing(bool bInShowDebugDrawing)
 {
 #if UE_ENABLE_DEBUG_DRAWING
 	bShowDebugDrawing = bInShowDebugDrawing;
@@ -330,31 +330,31 @@ void UAnimNextComponent::ShowDebugDrawing(bool bInShowDebugDrawing)
 #endif
 }
 
-void UAnimNextComponent::QueueTask(FName InModuleEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation)
+void UUAFComponent::QueueTask(FName InModuleEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation)
 {
 	using namespace UE::UAF;
 
 	SystemReference.QueueTask(InModuleEventName, MoveTemp(InTaskFunction), InLocation);
 }
 
-void UAnimNextComponent::QueueInputTraitEvent(FAnimNextTraitEventPtr Event)
+void UUAFComponent::QueueInputTraitEvent(FAnimNextTraitEventPtr Event)
 {
 	using namespace UE::UAF;
 
 	SystemReference.QueueInputTraitEvent(Event);
 }
 
-const FTickFunction* UAnimNextComponent::FindTickFunction(FName InEventName) const
+const FTickFunction* UUAFComponent::FindTickFunction(FName InEventName) const
 {
 	return SystemReference.FindTickFunction(InEventName);
 }
 
-void UAnimNextComponent::AddPrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
+void UUAFComponent::AddPrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
 {
 	SystemReference.AddDependency(InObject, InTickFunction, InEventName, UE::UAF::ESystemDependency::Prerequisite);
 }
 
-void UAnimNextComponent::AddComponentPrerequisite(UActorComponent* InComponent, FName InEventName)
+void UUAFComponent::AddComponentPrerequisite(UActorComponent* InComponent, FName InEventName)
 {
 	if (InComponent)
 	{
@@ -362,12 +362,12 @@ void UAnimNextComponent::AddComponentPrerequisite(UActorComponent* InComponent, 
 	}
 }
 
-void UAnimNextComponent::AddSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
+void UUAFComponent::AddSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
 {
 	SystemReference.AddDependency(InObject, InTickFunction, InEventName, UE::UAF::ESystemDependency::Subsequent);
 }
 
-void UAnimNextComponent::AddComponentSubsequent(UActorComponent* InComponent, FName InEventName)
+void UUAFComponent::AddComponentSubsequent(UActorComponent* InComponent, FName InEventName)
 {
 	if (InComponent)
 	{
@@ -375,12 +375,12 @@ void UAnimNextComponent::AddComponentSubsequent(UActorComponent* InComponent, FN
 	}
 }
 
-void UAnimNextComponent::RemovePrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
+void UUAFComponent::RemovePrerequisite(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
 {
 	SystemReference.RemoveDependency(InObject, InTickFunction, InEventName, UE::UAF::ESystemDependency::Prerequisite);
 }
 
-void UAnimNextComponent::RemoveComponentPrerequisite(UActorComponent* InComponent, FName InEventName)
+void UUAFComponent::RemoveComponentPrerequisite(UActorComponent* InComponent, FName InEventName)
 {
 	if (InComponent)
 	{
@@ -388,12 +388,12 @@ void UAnimNextComponent::RemoveComponentPrerequisite(UActorComponent* InComponen
 	}
 }
 
-void UAnimNextComponent::RemoveSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
+void UUAFComponent::RemoveSubsequent(UObject* InObject, FTickFunction& InTickFunction, FName InEventName)
 {
 	SystemReference.RemoveDependency(InObject, InTickFunction, InEventName, UE::UAF::ESystemDependency::Subsequent);
 }
 
-void UAnimNextComponent::RemoveComponentSubsequent(UActorComponent* InComponent, FName InEventName)
+void UUAFComponent::RemoveComponentSubsequent(UActorComponent* InComponent, FName InEventName)
 {
 	if (InComponent)
 	{
@@ -401,7 +401,7 @@ void UAnimNextComponent::RemoveComponentSubsequent(UActorComponent* InComponent,
 	}
 }
 
-void UAnimNextComponent::AddModuleEventPrerequisite(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName)
+void UUAFComponent::AddModuleEventPrerequisite(FName InEventName, UUAFComponent* OtherAnimNextComponent, FName OtherEventName)
 {
 	if (!OtherAnimNextComponent)
 	{
@@ -417,7 +417,7 @@ void UAnimNextComponent::AddModuleEventPrerequisite(FName InEventName, UAnimNext
 	}
 }
 
-void UAnimNextComponent::AddModuleEventSubsequent(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName)
+void UUAFComponent::AddModuleEventSubsequent(FName InEventName, UUAFComponent* OtherAnimNextComponent, FName OtherEventName)
 {
 	if (!OtherAnimNextComponent)
 	{
@@ -433,7 +433,7 @@ void UAnimNextComponent::AddModuleEventSubsequent(FName InEventName, UAnimNextCo
 	}
 }
 
-void UAnimNextComponent::RemoveModuleEventPrerequisite(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName)
+void UUAFComponent::RemoveModuleEventPrerequisite(FName InEventName, UUAFComponent* OtherAnimNextComponent, FName OtherEventName)
 {
 	if (!OtherAnimNextComponent)
 	{
@@ -449,7 +449,7 @@ void UAnimNextComponent::RemoveModuleEventPrerequisite(FName InEventName, UAnimN
 	}
 }
 
-void UAnimNextComponent::RemoveModuleEventSubsequent(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName)
+void UUAFComponent::RemoveModuleEventSubsequent(FName InEventName, UUAFComponent* OtherAnimNextComponent, FName OtherEventName)
 {
 	if (!OtherAnimNextComponent)
 	{
@@ -465,12 +465,12 @@ void UAnimNextComponent::RemoveModuleEventSubsequent(FName InEventName, UAnimNex
 	}
 }
 
-FUAFWeakSystemReference UAnimNextComponent::GetSystemReference() const
+FUAFWeakSystemReference UUAFComponent::GetSystemReference() const
 {
 	return FUAFWeakSystemReference(SystemReference);
 }
 
-void UAnimNextComponent::SetAssetFromObject(const UObject* InObject)
+void UUAFComponent::SetAssetFromObject(const UObject* InObject)
 {
 	TInstancedStruct<FUAFSystemFactoryAsset> AssetDataFromFactory = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFSystemFactoryAsset>(InObject);
 	if (AssetDataFromFactory.IsValid())
@@ -479,17 +479,17 @@ void UAnimNextComponent::SetAssetFromObject(const UObject* InObject)
 	}
 }
 
-void UAnimNextComponent::SetAsset(UE::UAF::FSystemAssetHandle&& InAssetData)
+void UUAFComponent::SetAsset(UE::UAF::FSystemAssetHandle&& InAssetData)
 {
 	AssetData = MoveTemp(InAssetData);
 }
 
-void UAnimNextComponent::SetAsset(TConstStructView<FUAFSystemFactoryAsset> InAssetData)
+void UUAFComponent::SetAsset(TConstStructView<FUAFSystemFactoryAsset> InAssetData)
 {
 	AssetData = InAssetData;
 }
 
-void UAnimNextComponent::RegisterSystem()
+void UUAFComponent::RegisterSystem()
 {
 	using namespace UE::UAF;
 
@@ -500,12 +500,12 @@ void UAnimNextComponent::RegisterSystem()
 	}
 }
 
-void UAnimNextComponent::UnregisterSystem()
+void UUAFComponent::UnregisterSystem()
 {
 	SystemReference.Reset();
 }
 
-bool UAnimNextComponent::IsModuleValid()
+bool UUAFComponent::IsModuleValid()
 {
 	return SystemReference.IsValid();
 }

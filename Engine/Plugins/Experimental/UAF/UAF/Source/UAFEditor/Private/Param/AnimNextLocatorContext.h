@@ -16,7 +16,7 @@ class FLocatorContext : public UE::UniversalObjectLocator::ILocatorFragmentEdito
 	virtual UObject* GetContext(const IPropertyHandle& InPropertyHandle) const override
 	{
 		// TODO: This needs to defer to project/schedule/workspace defaults similar to SParameterPicker
-		return UAnimNextComponent::StaticClass()->GetDefaultObject();
+		return UUAFComponent::StaticClass()->GetDefaultObject();
 	}
 
 	virtual bool IsFragmentAllowed(FName InFragmentName) const override

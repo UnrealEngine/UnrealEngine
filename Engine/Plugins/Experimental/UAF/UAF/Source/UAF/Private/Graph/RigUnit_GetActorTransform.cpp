@@ -16,12 +16,12 @@ void FAnimNextActorTransformComponent::OnBindToInstance()
 		return;
 	}
 
-	UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(AssetInstance.GetRootInstance()->GetObject());
+	UUAFComponent* AnimNextComponent = Cast<UUAFComponent>(AssetInstance.GetRootInstance()->GetObject());
 
 	FAnimNextModuleInstance::RunTaskOnGameThread(
-		[this, WeakAnimNextComponent = TWeakObjectPtr<UAnimNextComponent>(AnimNextComponent)]()
+		[this, WeakAnimNextComponent = TWeakObjectPtr<UUAFComponent>(AnimNextComponent)]()
 		{
-			UAnimNextComponent* Component = WeakAnimNextComponent.Get();
+			UUAFComponent* Component = WeakAnimNextComponent.Get();
 			if(Component == nullptr)
 			{
 				UE_LOG(LogAnimation, Warning, TEXT("FAnimNextActorTransformComponent: UAF Component is invalid."));

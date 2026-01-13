@@ -160,7 +160,7 @@ TSharedRef<SWidget> FUniversalObjectLocatorBindingType::CreateEditWidget(const T
 				return;
 			}
 
-			UObject* Context = UAnimNextComponent::StaticClass()->GetDefaultObject();
+			UObject* Context = UUAFComponent::StaticClass()->GetDefaultObject();
 			const UStruct* Struct = LocatorEditor->ResolveClass(*Locator.GetLastFragment(), Context);
 			if(Struct == nullptr)
 			{
@@ -997,7 +997,7 @@ const UClass* FUniversalObjectLocatorBindingType::GetClass(TConstStructView<FAni
 		return nullptr;
 	}
 
-	UObject* Context = UAnimNextComponent::StaticClass()->GetDefaultObject();
+	UObject* Context = UUAFComponent::StaticClass()->GetDefaultObject();
 	return LocatorEditor->ResolveClass(*LocatorBinding->Locator.GetLastFragment(), Context);
 }
 

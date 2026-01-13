@@ -10,7 +10,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InjectionCallbackProxy)
 
 UInjectionCallbackProxy* UInjectionCallbackProxy::CreateProxyObjectForInjection(
-	UAnimNextComponent* AnimNextComponent,
+	UUAFComponent* AnimNextComponent,
 	FAnimNextVariableReference Site,
 	UObject* Object,
 	FAnimNextFactoryParams FactoryParams,
@@ -24,7 +24,7 @@ UInjectionCallbackProxy* UInjectionCallbackProxy::CreateProxyObjectForInjection(
 }
 
 bool UInjectionCallbackProxy::Inject(
-	UAnimNextComponent* AnimNextComponent,
+	UUAFComponent* AnimNextComponent,
 	FAnimNextVariableReference Site,
 	UObject* Object,
 	FAnimNextFactoryParams&& FactoryParams,

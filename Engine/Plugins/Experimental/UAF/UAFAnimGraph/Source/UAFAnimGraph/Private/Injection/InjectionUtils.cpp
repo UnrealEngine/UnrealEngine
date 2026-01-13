@@ -8,7 +8,7 @@
 
 namespace UE::UAF
 {
-	FInjectionRequestPtr FInjectionUtils::Inject(UAnimNextComponent* InComponent, FInjectionRequestArgs&& InArgs, FInjectionLifetimeEvents&& InLifetimeEvents)
+	FInjectionRequestPtr FInjectionUtils::Inject(UUAFComponent* InComponent, FInjectionRequestArgs&& InArgs, FInjectionLifetimeEvents&& InLifetimeEvents)
 	{
 		return Inject(InComponent, InComponent->GetSystemReference(), MoveTemp(InArgs), MoveTemp(InLifetimeEvents));
 	}
@@ -35,7 +35,7 @@ namespace UE::UAF
 	}
 
 	FInjectionRequestPtr FInjectionUtils::PlayAnim(
-		UAnimNextComponent* InComponent,
+		UUAFComponent* InComponent,
 		const FInjectionSite& InSite,
 		UAnimSequence* InAnimSequence,
 		float InPlayRate,
@@ -59,7 +59,7 @@ namespace UE::UAF
 	}
 
 	FInjectionRequestPtr FInjectionUtils::PlayAnim(
-		UAnimNextComponent* InComponent,
+		UUAFComponent* InComponent,
 		const FInjectionSite& InSite,
 		UAnimSequence* InAnimSequence,
 		FPlayAnimArgs&& InArgs,
@@ -119,7 +119,7 @@ namespace UE::UAF
 	}
 
 	FInjectionRequestPtr FInjectionUtils::InjectAsset(
-		UAnimNextComponent* InComponent,
+		UUAFComponent* InComponent,
 		const FInjectionSite& InSite,
 		UObject* InAsset,
 		FAnimNextFactoryParams&& InFactoryParams,
@@ -162,7 +162,7 @@ namespace UE::UAF
 	}
 
 	FInjectionRequestPtr FInjectionUtils::InjectEvaluationModifier(
-		UAnimNextComponent* InComponent,
+		UUAFComponent* InComponent,
 		const TSharedRef<IEvaluationModifier>& InEvaluationModifier,
 		const FInjectionSite& InSite)
 	{

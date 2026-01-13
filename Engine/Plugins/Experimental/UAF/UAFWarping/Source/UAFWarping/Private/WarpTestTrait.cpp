@@ -69,7 +69,7 @@ namespace UE::UAF
 		// @todo: WIP hacky, non thread safe (unless proper tick dependencies are in place) way to retrieve the mesh transform until we find a better way
 		if (const FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 		{
-			if (const UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ModuleInstance->GetObject()))
+			if (const UUAFComponent* AnimNextComponent = Cast<UUAFComponent>(ModuleInstance->GetObject()))
 			{
 				const AActor* Actor = AnimNextComponent->GetOwner();
 				check(Actor);

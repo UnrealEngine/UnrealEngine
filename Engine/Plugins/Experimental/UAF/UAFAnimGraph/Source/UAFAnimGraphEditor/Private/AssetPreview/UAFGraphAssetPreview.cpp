@@ -78,7 +78,7 @@ void SUAFGraphAssetPreview::OnCustomizePreviewScene(FAdvancedPreviewScene& InPre
 		PreviewComponent->SetEnableAnimation(false);
 		PreviewComponent->SetSkeletalMesh(InSkeletalMesh);
 
-		UAFComponent = NewObject<UAnimNextComponent>(PreviewActor);
+		UAFComponent = NewObject<UUAFComponent>(PreviewActor);
 		PreviewActor->AddInstanceComponent(UAFComponent);
 		UAFComponent->SetAssetFromObject(Module);
 		UAFComponent->RegisterComponent();

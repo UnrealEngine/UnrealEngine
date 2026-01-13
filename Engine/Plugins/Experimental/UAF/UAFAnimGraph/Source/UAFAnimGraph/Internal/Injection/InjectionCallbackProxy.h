@@ -8,7 +8,7 @@
 
 #include "InjectionCallbackProxy.generated.h"
 
-class UAnimNextComponent;
+class UUAFComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnInjectionDelegate);
 
@@ -40,7 +40,7 @@ public:
 	// Called to perform the query internally
 	UFUNCTION(BlueprintCallable, meta = (BlueprintInternalUseOnly = "true"))
 	static UAFANIMGRAPH_API UInjectionCallbackProxy* CreateProxyObjectForInjection(
-		UAnimNextComponent* AnimNextComponent,
+		UUAFComponent* AnimNextComponent,
 		UPARAM(meta=(AllowedType=FAnimNextAnimGraph)) FAnimNextVariableReference Site,
 		UObject* Object,
 		FAnimNextFactoryParams FactoryParams = FAnimNextFactoryParams(),
@@ -70,7 +70,7 @@ protected:
 
 	// Attempts to play an object with the specified payload. Returns whether it started or not.
 	UAFANIMGRAPH_API bool Inject(
-		UAnimNextComponent* AnimNextComponent,
+		UUAFComponent* AnimNextComponent,
 		FAnimNextVariableReference Site,
 		UObject* Object,
 		FAnimNextFactoryParams&& FactoryParams,

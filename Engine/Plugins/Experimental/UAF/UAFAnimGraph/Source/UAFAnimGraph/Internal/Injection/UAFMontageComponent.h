@@ -22,7 +22,7 @@ public:
 	// End FTickFunction overrides
 
 private:
-	TWeakObjectPtr<class UAnimNextComponent> Target = nullptr;
+	TWeakObjectPtr<class UUAFComponent> Target = nullptr;
 	TWeakObjectPtr<class UAnimInstance> WeakAnimInstance = nullptr;
 	FUAFMontageComponent* MontageComponent = nullptr;
 

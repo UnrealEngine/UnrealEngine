@@ -541,7 +541,7 @@ void FAnimNextEditorModule::StartupModule()
 	UolEditorModule.RegisterLocatorEditor("AnimNextObjectFunction", MakeShared<FObjectFunctionLocatorEditor>());
 	UolEditorModule.RegisterLocatorEditor("AnimNextObjectProperty", MakeShared<FObjectPropertyLocatorEditor>());
 	UolEditorModule.RegisterLocatorEditor("AnimNextObjectCast", MakeShared<FObjectCastLocatorEditor>());
-	UolEditorModule.RegisterLocatorEditor("AnimNextComponent", MakeShared<FComponentLocatorEditor>());
+	UolEditorModule.RegisterLocatorEditor("UAFComponent", MakeShared<FComponentLocatorEditor>());
 	UolEditorModule.RegisterLocatorEditor("AnimNextActor", MakeShared<FActorLocatorEditor>());
 
 	UolEditorModule.RegisterEditorContext("UAFContext", MakeShared<FLocatorContext>());
@@ -553,7 +553,7 @@ void FAnimNextEditorModule::StartupModule()
 	RegisterLocatorFragmentEditorType("AnimNextObjectFunction");
 	RegisterLocatorFragmentEditorType("AnimNextObjectProperty");
 	RegisterLocatorFragmentEditorType("AnimNextObjectCast");
-	RegisterLocatorFragmentEditorType("AnimNextComponent");
+	RegisterLocatorFragmentEditorType("UAFComponent");
 	RegisterLocatorFragmentEditorType("AnimNextActor");
 
 	Workspace::IWorkspaceEditorModule& WorkspaceModule = FModuleManager::Get().LoadModuleChecked<Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
@@ -619,7 +619,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		UolEditorModule.UnregisterLocatorEditor("AnimNextObjectCast");
 		UolEditorModule.UnregisterLocatorEditor("AnimNextObjectFunction");
 		UolEditorModule.UnregisterLocatorEditor("AnimNextObjectProperty");
-		UolEditorModule.UnregisterLocatorEditor("AnimNextComponent");
+		UolEditorModule.UnregisterLocatorEditor("UAFComponent");
 		UolEditorModule.UnregisterLocatorEditor("AnimNextActor");
 
 		UolEditorModule.UnregisterEditorContext("UAFContext");
@@ -642,7 +642,7 @@ void FAnimNextEditorModule::ShutdownModule()
 	UnregisterLocatorFragmentEditorType("AnimNextObjectFunction");
 	UnregisterLocatorFragmentEditorType("AnimNextObjectProperty");
 	UnregisterLocatorFragmentEditorType("AnimNextObjectCast");
-	UnregisterLocatorFragmentEditorType("AnimNextComponent");
+	UnregisterLocatorFragmentEditorType("UAFComponent");
 	UnregisterLocatorFragmentEditorType("AnimNextActor");
 
 	if(FModuleManager::Get().IsModuleLoaded("Persona"))

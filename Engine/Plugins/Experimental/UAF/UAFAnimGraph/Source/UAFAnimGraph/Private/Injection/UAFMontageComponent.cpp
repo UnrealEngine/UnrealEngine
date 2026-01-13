@@ -95,7 +95,7 @@ FUAFMontageComponent::~FUAFMontageComponent()
 	{
 		if (FAnimNextModuleInstance* ModuleInstance = GetModuleInstancePtr())
 		{
-			if (UAnimNextComponent* UAFComponent = Cast<UAnimNextComponent>(ModuleInstance->GetObject()))
+			if (UUAFComponent* UAFComponent = Cast<UUAFComponent>(ModuleInstance->GetObject()))
 			{
 				for (UE::UAF::FModuleEventTickFunction& TickFunction : ModuleInstance->GetTickFunctions())
 				{
@@ -132,7 +132,7 @@ void FUAFMontageComponent::OnBindToInstance()
 		return;
 	}
 
-	UAnimNextComponent* UAFComponent = Cast<UAnimNextComponent>(ModuleInstance->GetObject());
+	UUAFComponent* UAFComponent = Cast<UUAFComponent>(ModuleInstance->GetObject());
 	if (!UAFComponent)
 	{
 		UE_LOG(LogAnimation, Warning, TEXT("FUAFMontageComponent::OnBindToInstance: Could not bind to instance - UAF Component is not valid."));
@@ -160,9 +160,9 @@ void FUAFMontageComponent::OnBindToInstance()
 	}
 
 	FAnimNextModuleInstance::RunTaskOnGameThread(
-		[WeakUAFComponent = TWeakObjectPtr<UAnimNextComponent>(UAFComponent), ModuleEventTickFunction, MontageComponent = this]()
+		[WeakUAFComponent = TWeakObjectPtr<UUAFComponent>(UAFComponent), ModuleEventTickFunction, MontageComponent = this]()
 		{
-			UAnimNextComponent* UAFComponent = WeakUAFComponent.Get();
+			UUAFComponent* UAFComponent = WeakUAFComponent.Get();
 			if (!UAFComponent)
 			{
 				UE_LOG(LogAnimation, Warning, TEXT("FUAFMontageComponent: Could not setup montage tick function - UAF Component is not valid."));

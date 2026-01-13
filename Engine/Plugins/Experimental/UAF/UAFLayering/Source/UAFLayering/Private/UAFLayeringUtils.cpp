@@ -6,7 +6,7 @@
 #include "Component/AnimNextComponent.h"
 #include "TraitCore/TraitEvent.h"
 
-void UUAFLayeringUtils::DisableLayer(UAnimNextComponent* UAFComponent, FName LayerName, const TSoftObjectPtr<UUAFLayerStack> LayerStackPath)
+void UUAFLayeringUtils::DisableLayer(UUAFComponent* UAFComponent, FName LayerName, const TSoftObjectPtr<UUAFLayerStack> LayerStackPath)
 {
 	if (!UAFComponent || LayerName == NAME_None || LayerStackPath.IsNull())
 	{
@@ -18,7 +18,7 @@ void UUAFLayeringUtils::DisableLayer(UAnimNextComponent* UAFComponent, FName Lay
 	UAFComponent->QueueInputTraitEvent(Event);
 }
 
-void UUAFLayeringUtils::EnableLayer(UAnimNextComponent* UAFComponent, FName LayerName, const TSoftObjectPtr<UUAFLayerStack> LayerStackPath)
+void UUAFLayeringUtils::EnableLayer(UUAFComponent* UAFComponent, FName LayerName, const TSoftObjectPtr<UUAFLayerStack> LayerStackPath)
 {
 	if (!UAFComponent || LayerName == NAME_None || LayerStackPath.IsNull())
 	{
@@ -30,7 +30,7 @@ void UUAFLayeringUtils::EnableLayer(UAnimNextComponent* UAFComponent, FName Laye
 	UAFComponent->QueueInputTraitEvent(Event);
 }
 
-void UUAFLayeringUtils::SetLayerWeight(UAnimNextComponent* UAFComponent, FName LayerName, const TSoftObjectPtr<UUAFLayerStack> LayerStackPath, const float Weight)
+void UUAFLayeringUtils::SetLayerWeight(UUAFComponent* UAFComponent, FName LayerName, const TSoftObjectPtr<UUAFLayerStack> LayerStackPath, const float Weight)
 {
 	if (!UAFComponent || LayerName == NAME_None || LayerStackPath.IsNull())
 	{
@@ -44,7 +44,7 @@ void UUAFLayeringUtils::SetLayerWeight(UAnimNextComponent* UAFComponent, FName L
 	UAFComponent->QueueInputTraitEvent(Event);
 }
 
-void UUAFLayeringUtils::DisableLayerByIndex(UAnimNextComponent* UAFComponent, int32 LayerIndex, const TSoftObjectPtr<UUAFLayerStack> LayerStackPath)
+void UUAFLayeringUtils::DisableLayerByIndex(UUAFComponent* UAFComponent, int32 LayerIndex, const TSoftObjectPtr<UUAFLayerStack> LayerStackPath)
 {
 	if (!UAFComponent || LayerIndex == INDEX_NONE || LayerStackPath.IsNull())
 	{
@@ -56,7 +56,7 @@ void UUAFLayeringUtils::DisableLayerByIndex(UAnimNextComponent* UAFComponent, in
 	UAFComponent->QueueInputTraitEvent(Event);
 }
 
-void UUAFLayeringUtils::EnableLayerByIndex(UAnimNextComponent* UAFComponent, int32 LayerIndex, const TSoftObjectPtr<UUAFLayerStack> LayerStackPath)
+void UUAFLayeringUtils::EnableLayerByIndex(UUAFComponent* UAFComponent, int32 LayerIndex, const TSoftObjectPtr<UUAFLayerStack> LayerStackPath)
 {
 	if (!UAFComponent || LayerIndex == INDEX_NONE || LayerStackPath.IsNull())
 	{
@@ -68,7 +68,7 @@ void UUAFLayeringUtils::EnableLayerByIndex(UAnimNextComponent* UAFComponent, int
 	UAFComponent->QueueInputTraitEvent(Event);
 }
 
-void UUAFLayeringUtils::SetLayerWeightByIndex(UAnimNextComponent* UAFComponent, int32 LayerIndex, const TSoftObjectPtr<UUAFLayerStack> LayerStackPath, const float Weight)
+void UUAFLayeringUtils::SetLayerWeightByIndex(UUAFComponent* UAFComponent, int32 LayerIndex, const TSoftObjectPtr<UUAFLayerStack> LayerStackPath, const float Weight)
 {
 	if (!UAFComponent || LayerIndex == INDEX_NONE || LayerStackPath.IsNull())
 	{

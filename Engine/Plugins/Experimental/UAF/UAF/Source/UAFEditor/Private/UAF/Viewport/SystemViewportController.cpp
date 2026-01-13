@@ -31,7 +31,7 @@ namespace UE::UAF::Editor
 
 				SkeletalMeshComponent->SetSkeletalMesh(InSkeletalMesh);
 
-				UAnimNextComponent* UAFComponent = NewObject<UAnimNextComponent>(PreviewActor);
+				UUAFComponent* UAFComponent = NewObject<UUAFComponent>(PreviewActor);
 				PreviewActor->AddInstanceComponent(UAFComponent);
 				UAFComponent->SetAssetFromObject(System);
 				UAFComponent->RegisterComponent();

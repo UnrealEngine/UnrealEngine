@@ -438,7 +438,7 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 	});
 	Asset->GetRigVMExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
 
-	FAnimNextModuleInstance Instance(Asset, NewObject<UAnimNextComponent>(), EAnimNextModuleInitMethod::None);
+	FAnimNextModuleInstance Instance(Asset, NewObject<UUAFComponent>(), EAnimNextModuleInitMethod::None);
 	Instance.Initialize(FUAFSystemFactoryParams());
 	FUAFRigVMComponent& RigVMComponent = Instance.GetComponent<FUAFRigVMComponent>();
 

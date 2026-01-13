@@ -7,7 +7,7 @@
 
 struct FAnimMixerUtils
 {
-	static void RegisterUAFSystem(UAnimNextComponent* InComponent)
+	static void RegisterUAFSystem(UUAFComponent* InComponent)
 	{
 		if (InComponent)
 		{
@@ -15,7 +15,7 @@ struct FAnimMixerUtils
 		}
 	}
 
-	static void UnregisterUAFSystem(UAnimNextComponent* InComponent)
+	static void UnregisterUAFSystem(UUAFComponent* InComponent)
 	{
 		if (InComponent)
 		{
@@ -23,7 +23,7 @@ struct FAnimMixerUtils
 		}
 	}
 
-	static void SetUAFComponentModule(UAnimNextComponent* InComponent, TObjectPtr<const UUAFSystem> InModule)
+	static void SetUAFComponentModule(UUAFComponent* InComponent, TObjectPtr<const UUAFSystem> InModule)
 	{
 		if (InComponent)
 		{
@@ -31,12 +31,12 @@ struct FAnimMixerUtils
 		}
 	}
 
-	static bool IsUAFModuleValid(UAnimNextComponent* InComponent)
+	static bool IsUAFModuleValid(UUAFComponent* InComponent)
 	{
 		return InComponent ? InComponent->IsModuleValid() : false;
 	}
 
-	static TObjectPtr<const UUAFSystem> GetUAFModule(UAnimNextComponent* InComponent)
+	static TObjectPtr<const UUAFSystem> GetUAFModule(UUAFComponent* InComponent)
 	{
 		return InComponent ? InComponent->GetSystemReference().GetSystem() : nullptr;
 	}

@@ -62,7 +62,7 @@ namespace UE::UAF
 			{ UScriptStruct::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UBlendProfile::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UCurveFloat::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
-			{ UAnimNextComponent::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
+			{ UUAFComponent::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UUAFSystem::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UAnimNextRigVMAsset::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UHierarchyTable::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
@@ -126,7 +126,7 @@ namespace UE::UAF
 				}
 				{
 					UE::UniversalObjectLocator::FFragmentTypeParameters FragmentTypeParams("animcomp", LOCTEXT("UAFComponentFragment", "UAFComponent"));
-					FragmentTypeParams.PrimaryEditorType = "AnimNextComponent";
+					FragmentTypeParams.PrimaryEditorType = "UAFComponent";
 					FAnimNextComponentLocatorFragment::FragmentType = UolModule.RegisterFragmentType<FAnimNextComponentLocatorFragment>(FragmentTypeParams);
 				}
 				{

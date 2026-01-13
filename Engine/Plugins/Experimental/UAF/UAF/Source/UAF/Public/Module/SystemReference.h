@@ -20,7 +20,7 @@ enum class EAnimNextModuleInitMethod : uint8;
 enum class EPropertyBagResult : uint8;
 struct FAnimNextTraitEvent;
 struct FTickFunction;
-class UAnimNextComponent;
+class UUAFComponent;
 struct FUAFWeakSystemReference;
 class UAnimNextRigVMAsset;
 struct FMassUAFFragment;
@@ -62,7 +62,7 @@ struct FSystemReference
 	UE_API FSystemReference& operator=(FSystemReference&&);
 
 private:
-	friend UAnimNextComponent;
+	friend UUAFComponent;
 	friend FUAFWeakSystemReference;
 	friend UE::UAF::FModuleEventTickFunction;
 	friend UE::UAF::FAnimNextModuleImpl;

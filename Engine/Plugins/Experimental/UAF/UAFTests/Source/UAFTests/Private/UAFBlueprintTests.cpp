@@ -20,7 +20,7 @@ TEST_CLASS(FAssetBlueprintTests, "Animation.UAF.Functional")
 {
 	UBlueprint* Blueprint;
 	UObject* UAFAsset;
-	UAnimNextComponent* AnimNextComponent;
+	UUAFComponent* AnimNextComponent;
 	UAssetEditorSubsystem* AssetEditorSubsystem;
 
 	BEFORE_EACH()
@@ -47,7 +47,7 @@ TEST_CLASS(FAssetBlueprintTests, "Animation.UAF.Functional")
 			.Then(TEXT("Create AnimNext Component"), [&]()
 			{
 				const FName ComponentName = FName(TEXT("AnimNext"));
-				AnimNextComponent = NewObject<UAnimNextComponent>(GetTransientPackage(), UAnimNextComponent::StaticClass(), ComponentName);
+				AnimNextComponent = NewObject<UUAFComponent>(GetTransientPackage(), UUAFComponent::StaticClass(), ComponentName);
 				ASSERT_THAT(IsNotNull(AnimNextComponent));
 				ASSERT_THAT(AreEqual(ComponentName, AnimNextComponent->GetFName()));
 			})
@@ -87,7 +87,7 @@ TEST_CLASS(FAssetBlueprintTests, "Animation.UAF.Functional")
 			.Then(TEXT("Create AnimNext Component"), [&]()
 			{
 				const FName ComponentName = FName(TEXT("AnimNext"));
-				AnimNextComponent = NewObject<UAnimNextComponent>(UAFAsset->GetPackage(), UAnimNextComponent::StaticClass(), ComponentName);
+				AnimNextComponent = NewObject<UUAFComponent>(UAFAsset->GetPackage(), UUAFComponent::StaticClass(), ComponentName);
 				ASSERT_THAT(IsNotNull(AnimNextComponent));
 				ASSERT_THAT(AreEqual(ComponentName, AnimNextComponent->GetFName()));
 			})

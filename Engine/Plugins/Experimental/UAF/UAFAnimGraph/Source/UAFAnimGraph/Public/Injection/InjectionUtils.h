@@ -9,7 +9,7 @@
 #include "Injection/InjectionSite.h"
 
 struct FUAFAssetInstance;
-class UAnimNextComponent;
+class UUAFComponent;
 
 namespace UE::UAF
 {
@@ -33,7 +33,7 @@ namespace UE::UAF
 	{
 		UE_DEPRECATED(5.6, "Use PlayAnim that takes FPlayAnimArgs")
 		UAFANIMGRAPH_API static FInjectionRequestPtr PlayAnim(
-			UAnimNextComponent* InComponent,
+			UUAFComponent* InComponent,
 			const FInjectionSite& InSite,
 			UAnimSequence* InAnimSequence,
 			float InPlayRate = 1.0f,
@@ -54,7 +54,7 @@ namespace UE::UAF
 		// @param InLifetimeEvents     Delegates called for various request lifetime events
 		// @return the new injection request for tracking, or an invalid request if injection failed. This can be discarded for fire-and-forget style behavior.
 		UAFANIMGRAPH_API static FInjectionRequestPtr PlayAnim(
-			UAnimNextComponent* InComponent,
+			UUAFComponent* InComponent,
 			const FInjectionSite& InSite,
 			UAnimSequence* InAnimSequence,
 			FPlayAnimArgs&& InArgs = FPlayAnimArgs(),
@@ -85,7 +85,7 @@ namespace UE::UAF
 		// @param InLifetimeEvents     Delegates called for various request lifetime events
 		// @return the new injection request for tracking, or an invalid request if injection failed. This can be discarded for fire-and-forget style behavior.
 		UAFANIMGRAPH_API static FInjectionRequestPtr InjectAsset(
-			UAnimNextComponent* InComponent,
+			UUAFComponent* InComponent,
 			const FInjectionSite& InSite,
 			UObject* InAsset,
 			FAnimNextFactoryParams&& InFactoryParams = FAnimNextFactoryParams(),
@@ -113,7 +113,7 @@ namespace UE::UAF
 		// @param InSite               The injection site to use. If this is NAME_None, then the first site will be used.
 		// @return the new injection request for tracking, or an invalid request if injection failed. This can be discarded for fire-and-forget style behavior.
 		UAFANIMGRAPH_API static FInjectionRequestPtr InjectEvaluationModifier(
-			UAnimNextComponent* InComponent,
+			UUAFComponent* InComponent,
 			const TSharedRef<IEvaluationModifier>& InEvaluationModifier,
 			const FInjectionSite& InSite = FInjectionSite());
 
@@ -132,7 +132,7 @@ namespace UE::UAF
 		// @param InLifetimeEvents     Delegates called for various request lifetime events
 		// @return the new injection request for tracking, or an invalid request if injection failed. This can be discarded for fire-and-forget style behavior.
 		UAFANIMGRAPH_API static FInjectionRequestPtr Inject(
-			UAnimNextComponent* InComponent,
+			UUAFComponent* InComponent,
 			FInjectionRequestArgs&& InArgs,
 			FInjectionLifetimeEvents&& InLifetimeEvents = FInjectionLifetimeEvents());
 

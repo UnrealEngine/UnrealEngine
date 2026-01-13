@@ -7,7 +7,7 @@
 class FSceneViewport;
 class FUAFAssetPreviewViewportClient;
 class SAssetEditorViewport;
-class UAnimNextComponent;
+class UUAFComponent;
 class USkeletalMeshComponent;
 class UUAFViewportSceneDescription;
 
@@ -60,7 +60,7 @@ protected:
 	USkeletalMeshComponent* PreviewComponent = nullptr;
 
 	/** UAF Graph Preview Driver. Lifetime maintained by PreviewScene in IUAFAssetViewportPreview */
-	UAnimNextComponent* UAFComponent = nullptr;
+	UUAFComponent* UAFComponent = nullptr;
 
 	/** 
 	 * Object used to describe UAF previews. Lifetime maintained by workspace editor.

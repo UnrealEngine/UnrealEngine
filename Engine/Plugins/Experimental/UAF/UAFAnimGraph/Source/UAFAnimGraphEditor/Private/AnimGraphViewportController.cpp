@@ -33,7 +33,7 @@ namespace UE::UAF::Editor
 				SkeletalMeshComponent->SetEnableAnimation(false);
 				SkeletalMeshComponent->SetSkeletalMesh(InSkeletalMesh);
 
-				UAnimNextComponent* UAFComponent = NewObject<UAnimNextComponent>(PreviewActor);
+				UUAFComponent* UAFComponent = NewObject<UUAFComponent>(PreviewActor);
 				PreviewActor->AddInstanceComponent(UAFComponent);
 				UAFComponent->SetAsset(FUAFSystemFactoryAsset_System(Module));
 				UAFComponent->RegisterComponent();

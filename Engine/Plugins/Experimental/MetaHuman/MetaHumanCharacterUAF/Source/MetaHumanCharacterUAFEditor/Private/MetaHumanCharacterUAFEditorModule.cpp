@@ -167,7 +167,7 @@ public:
 		{
 			if (UActorComponent* ActorComponent = const_cast<UActorComponent*>(Handle.GetData()->GetObjectForBlueprint<UActorComponent>(InBlueprint)))
 			{
-				if (Cast<UAnimNextComponent>(ActorComponent))
+				if (Cast<UUAFComponent>(ActorComponent))
 				{
 					return true;
 				}
@@ -226,7 +226,7 @@ public:
 					}
 				}
 
-				if (UAnimNextComponent* UAFComponent = Cast<UAnimNextComponent>(ActorComponent))
+				if (UUAFComponent* UAFComponent = Cast<UUAFComponent>(ActorComponent))
 				{
 					// Recompile UAF module.
 					UE::UAF::FSystemAssetHandleConstView UAFAsset = UAFComponent->GetAssetData();

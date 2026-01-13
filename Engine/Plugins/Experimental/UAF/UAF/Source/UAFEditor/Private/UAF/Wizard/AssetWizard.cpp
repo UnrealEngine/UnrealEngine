@@ -145,7 +145,7 @@ namespace UE::UAF::Editor
 					AActor* Actor = CastChecked<AActor>(Blueprint->GeneratedClass->GetDefaultObject());
 
 					USkeletalMeshComponent* SkelMeshComp = Actor->GetComponentByClass<USkeletalMeshComponent>();
-					UAnimNextComponent* UAFComp = Actor->GetComponentByClass<UAnimNextComponent>();
+					UUAFComponent* UAFComp = Actor->GetComponentByClass<UUAFComponent>();
 
 					// Create a USkeletalMeshComponent and/or a UAnimNextComponent if either are missing
 					{
@@ -169,10 +169,10 @@ namespace UE::UAF::Editor
 
 						if (!UAFComp)
 						{
-							USCS_Node* UAFCompNode = ConstructionScript->CreateNode(UAnimNextComponent::StaticClass(), "AnimationFramework");
+							USCS_Node* UAFCompNode = ConstructionScript->CreateNode(UUAFComponent::StaticClass(), "AnimationFramework");
 							ConstructionScript->AddNode(UAFCompNode);
 
-							UAFComp = CastChecked<UAnimNextComponent>(UAFCompNode->ComponentTemplate);
+							UAFComp = CastChecked<UUAFComponent>(UAFCompNode->ComponentTemplate);
 						}
 					}
 

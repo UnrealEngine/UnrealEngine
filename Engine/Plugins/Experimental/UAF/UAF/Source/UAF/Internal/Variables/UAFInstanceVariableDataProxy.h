@@ -6,7 +6,7 @@
 #include "Variables/UAFInstanceVariableData.h"
 #include "UAFInstanceVariableDataProxy.generated.h"
 
-class UAnimNextComponent;
+class UUAFComponent;
 struct FAnimNextModuleInstance;
 struct FAnimNextVariableReference;
 

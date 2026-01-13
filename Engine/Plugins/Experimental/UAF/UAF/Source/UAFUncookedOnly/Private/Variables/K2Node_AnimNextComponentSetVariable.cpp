@@ -20,7 +20,7 @@
 
 UK2Node_AnimNextComponentSetVariable::UK2Node_AnimNextComponentSetVariable()
 {
-	FunctionReference.SetExternalMember(GET_FUNCTION_NAME_CHECKED(UAnimNextComponent, BlueprintSetVariableReference), UAnimNextComponent::StaticClass());
+	FunctionReference.SetExternalMember(GET_FUNCTION_NAME_CHECKED(UUAFComponent, BlueprintSetVariableReference), UUAFComponent::StaticClass());
 }
 
 void UK2Node_AnimNextComponentSetVariable::ReconstructNode()

@@ -19,12 +19,12 @@ void FAnimNextActorComponentReferenceComponent::OnInitializeHelper(UScriptStruct
 		return;
 	}
 
-	UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ModuleInstance->GetObject());
+	UUAFComponent* AnimNextComponent = Cast<UUAFComponent>(ModuleInstance->GetObject());
 
 	FAnimNextModuleInstance::RunTaskOnGameThread(
-		[Reference = ModuleInstance->GetReference(), WeakAnimNextComponent = TWeakObjectPtr<UAnimNextComponent>(AnimNextComponent), ComponentType = ComponentType, InScriptStruct]()
+		[Reference = ModuleInstance->GetReference(), WeakAnimNextComponent = TWeakObjectPtr<UUAFComponent>(AnimNextComponent), ComponentType = ComponentType, InScriptStruct]()
 		{
-			UAnimNextComponent* PinnedAnimNextComponent = WeakAnimNextComponent.Get();
+			UUAFComponent* PinnedAnimNextComponent = WeakAnimNextComponent.Get();
 			if(PinnedAnimNextComponent == nullptr)
 			{
 				UE_LOG(LogAnimation, Warning, TEXT("FAnimNextActorComponentReferenceComponent: Could not retrieve component reference of type [%s] - UAF Component is not valid."), *GetNameSafe(ComponentType));

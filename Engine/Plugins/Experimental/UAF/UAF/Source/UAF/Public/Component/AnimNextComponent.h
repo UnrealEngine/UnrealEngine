@@ -40,7 +40,7 @@ namespace UE::UAF::Editor
 }
 
 UCLASS(MinimalAPI, meta = (BlueprintSpawnableComponent))
-class UAnimNextComponent : public UActorComponent
+class UUAFComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
@@ -168,28 +168,28 @@ public:
 	// @param	InTickFunction		The other component we want a prerequisite on
 	// @param	InEventName			The other component's event name
 	UFUNCTION(BlueprintCallable, Category = "UAF")
-	UAF_API void AddModuleEventPrerequisite(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName);
+	UAF_API void AddModuleEventPrerequisite(FName InEventName, UUAFComponent* OtherAnimNextComponent, FName OtherEventName);
 
 	// Add a subsequent anim next event dependency to the specified event
 	// @param	InEventName			The event name in this component
 	// @param	InTickFunction		The other component we want to add a prerequisite to
 	// @param	InEventName			The other component's event name
 	UFUNCTION(BlueprintCallable, Category = "UAF")
-	UAF_API void AddModuleEventSubsequent(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName);
+	UAF_API void AddModuleEventSubsequent(FName InEventName, UUAFComponent* OtherAnimNextComponent, FName OtherEventName);
 
 	// Remove a prerequisite anim next event dependency from the specified event
 	// @param	InEventName			The event name in this component
 	// @param	InTickFunction		The other component we want to remove a prerequisite from
 	// @param	InEventName			The other component's event name
 	UFUNCTION(BlueprintCallable, Category = "UAF")
-	UAF_API void RemoveModuleEventPrerequisite(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName);
+	UAF_API void RemoveModuleEventPrerequisite(FName InEventName, UUAFComponent* OtherAnimNextComponent, FName OtherEventName);
 
 	// Remove a subsequent anim next event dependency from the specified event
 	// @param	InEventName			The event name in this component
 	// @param	InTickFunction		The other component we want to remove a prerequisite to
 	// @param	InEventName			The other component's event name
 	UFUNCTION(BlueprintCallable, Category = "UAF")
-	UAF_API void RemoveModuleEventSubsequent(FName InEventName, UAnimNextComponent* OtherAnimNextComponent, FName OtherEventName);
+	UAF_API void RemoveModuleEventSubsequent(FName InEventName, UUAFComponent* OtherAnimNextComponent, FName OtherEventName);
 
 	TConstStructView<FUAFSystemFactoryAsset> GetAssetData() const { return AssetData; }
 

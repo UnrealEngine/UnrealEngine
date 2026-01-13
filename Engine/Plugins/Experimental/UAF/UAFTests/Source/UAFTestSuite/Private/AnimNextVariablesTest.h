@@ -10,7 +10,7 @@
 #include "Templates/SubclassOf.h"
 #include "AnimNextVariablesTest.generated.h"
 
-class UAnimNextComponent;
+class UUAFComponent;
 
 USTRUCT(BlueprintInternalUseOnly)
 struct FAnimNextParamTypeTestStruct
@@ -177,7 +177,7 @@ class UAnimNextTestFuncLib : public UBlueprintFunctionLibrary
 
 public:
 	UFUNCTION(BlueprintCallable, Category=Test)
-	static UAnimNextTestFuncLib* GetObj(UAnimNextComponent* InObj)
+	static UAnimNextTestFuncLib* GetObj(UUAFComponent* InObj)
 	{
 		return GetMutableDefault<UAnimNextTestFuncLib>();
 	}
@@ -189,7 +189,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category=Test)
-	static int32 GetValueC(UAnimNextComponent* InObj)
+	static int32 GetValueC(UUAFComponent* InObj)
 	{
 		return GetDefault<UAnimNextTestFuncLib>()->ValueC;
 	}

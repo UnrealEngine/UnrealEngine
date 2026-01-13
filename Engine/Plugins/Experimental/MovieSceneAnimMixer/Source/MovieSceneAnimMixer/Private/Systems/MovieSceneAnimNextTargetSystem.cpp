@@ -86,7 +86,7 @@ namespace UE::MovieScene
 
 			if (InOutCachedValue.bModuleReplaced)
 			{
-				if (UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ObjectAndInjectionSite.Key.ResolveObjectPtr()))
+				if (UUAFComponent* AnimNextComponent = Cast<UUAFComponent>(ObjectAndInjectionSite.Key.ResolveObjectPtr()))
 				{
 					// TODO the animation needs to be updated, or the post needs to be reset to ref pose when restoring to a previous module.
 					// Currently there is no support for this in UAF.
@@ -100,7 +100,7 @@ namespace UE::MovieScene
 			// Reset the anim next module back to not being enabled if applicable
 			if (!InOutCachedValue.bAnimNextModuleEnabled)
 			{
-				if (UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ObjectAndInjectionSite.Key.ResolveObjectPtr()))
+				if (UUAFComponent* AnimNextComponent = Cast<UUAFComponent>(ObjectAndInjectionSite.Key.ResolveObjectPtr()))
 				{
 					AnimNextComponent->SetActive(false);
 				}
@@ -144,7 +144,7 @@ namespace UE::MovieScene
 	{
 		static TAutoRegisterPreAnimatedStorageID<FPreAnimatedAnimNextMixedSkeletalAnimationStorage> StorageID;
 
-		void BeginTrackingEntity(FMovieSceneEntityID EntityID, bool bWantsRestoreState, FRootInstanceHandle RootInstanceHandle, UAnimNextComponent* Component, FAnimNextVariableReference InjectionSite)
+		void BeginTrackingEntity(FMovieSceneEntityID EntityID, bool bWantsRestoreState, FRootInstanceHandle RootInstanceHandle, UUAFComponent* Component, FAnimNextVariableReference InjectionSite)
 		{
 			if (!this->ParentExtension->IsCapturingGlobalState() && !bWantsRestoreState)
 			{
@@ -163,7 +163,7 @@ namespace UE::MovieScene
 		}
 
 		template<typename OnCacheValue /* StorageType(const KeyType&) */>
-		void CachePreAnimatedValue(UAnimNextComponent* Component, FAnimNextVariableReference InjectionSite, OnCacheValue&& CacheCallback)
+		void CachePreAnimatedValue(UUAFComponent* Component, FAnimNextVariableReference InjectionSite, OnCacheValue&& CacheCallback)
 		{
 			EPreAnimatedCaptureSourceTracking TrackingMode = EPreAnimatedCaptureSourceTracking::CacheIfTracked;
 
@@ -237,7 +237,7 @@ namespace UE::MovieScene
 
 			UObject* BoundMesh = ObjectComponent.GetObject();
 			USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(BoundMesh);
-			UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(BoundMesh);
+			UUAFComponent* AnimNextComponent = Cast<UUAFComponent>(BoundMesh);
 			bool bModuleReplaced = false;
 
 			if (!AnimNextComponent)
@@ -255,7 +255,7 @@ namespace UE::MovieScene
 
 				if (Actor)
 				{
-					AnimNextComponent = Actor->FindComponentByClass<UAnimNextComponent>();
+					AnimNextComponent = Actor->FindComponentByClass<UUAFComponent>();
 				}
 			}
 
@@ -300,7 +300,7 @@ namespace UE::MovieScene
 
 					bool bAnimNextModuleEnabled = AnimNextComponent->IsActive();
 
-					auto OnCacheAnimatedState = [this, TargetData, bAnimNextModuleEnabled, bModuleReplaced, PreAnimatedModule](UAnimNextComponent*)
+					auto OnCacheAnimatedState = [this, TargetData, bAnimNextModuleEnabled, bModuleReplaced, PreAnimatedModule](UUAFComponent*)
 					{
 						FPreAnimatedAnimNextState State;
 						State.InjectionHandle = TargetData->InjectionRequestHandle;

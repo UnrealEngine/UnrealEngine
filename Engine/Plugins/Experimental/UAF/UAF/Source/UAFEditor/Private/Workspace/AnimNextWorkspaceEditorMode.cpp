@@ -417,9 +417,9 @@ TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> UAnimNextWorkspaceEditorMo
 
 void UAnimNextWorkspaceEditorMode::GetDebugObjects(TArray<UObject*>& OutObjects)
 {
-	for (TObjectIterator<UAnimNextComponent> It; It; ++It)
+	for (TObjectIterator<UUAFComponent> It; It; ++It)
 	{
-		UAnimNextComponent* Object = *It;
+		UUAFComponent* Object = *It;
 
 		UWorld* World = Object->GetWorld();
 		if (!World || Object->HasAnyFlags(RF_ClassDefaultObject))
