@@ -11,49 +11,47 @@
 
 #include "NNERuntimeIREEModelData.generated.h"
 
-/**
- * IREE model data class.
- */
-UCLASS()
-class UNNERuntimeIREEModelDataCPU : public UObject
+namespace UE::NNERuntimeIREE::CPU::Private
 {
-	GENERATED_BODY()
-
-public:
-	// UObject interface
-	virtual void Serialize(FArchive& Ar) override;
-	// End of UObject interface
-
 	/**
-	 * Check data for matching Guid and Version without deserializing everything.
+	 * IREE model data class.
 	 */
-	static bool IsSameGuidAndVersion(TConstArrayView64<uint8> Data, FGuid Guid, int32 Version);
+	class FModelData
+	{
+	public:
+		void Serialize(FArchive& Ar);
 
-	/**
-	 * A Guid that uniquely identifies this IREE model data.
-	 */
-	FGuid GUID;
+		/**
+		 * Check data for matching Guid and Version without deserializing everything.
+		 */
+		static bool IsSameGuidAndVersion(TConstArrayView64<uint8> Data, FGuid Guid, int32 Version);
 
-	/**
-	 * Current version of this IREE model data.
-	 */
-	int32 Version;
+		/**
+		 * A Guid that uniquely identifies this IREE model data.
+		 */
+		FGuid GUID;
 
-	/**
-	 * A Guid that uniquely identifies the model.
-	 */
-	FGuid FileId;
+		/**
+		 * Current version of this IREE model data.
+		 */
+		int32 Version;
 
-	/**
-	 * Serialized module meta data.
-	 */
-	UE::NNERuntimeIREE::FModuleMetaData ModuleMetaData;
+		/**
+		 * A Guid that uniquely identifies the model.
+		 */
+		FGuid FileId;
 
-	/**
-	 * Serialized compiler output.
-	 */
-	FNNERuntimeIREECompilerResultCPU CompilerResult;
-};
+		/**
+		 * Module meta data.
+		 */
+		UE::NNERuntimeIREE::FModuleMetaData ModuleMetaData;
+
+		/**
+		 * Compiler output.
+		 */
+		FNNERuntimeIREECompilerResultCPU CompilerResult;
+	};
+} // UE::NNERuntimeIREE::CPU::Private
 
 /**
  * IREE model data header RDG struct.
@@ -88,38 +86,36 @@ struct FNNERuntimeIREEModelDataHeaderRDG
 	TArray<FString> ShaderPlatforms;
 };
 
-/**
- * IREE model data RDG class.
- */
-UCLASS()
-class UNNERuntimeIREEModelDataRDG : public UObject
+namespace UE::NNERuntimeIREE::RDG::Private
 {
-	GENERATED_BODY()
-
-public:
-	// UObject interface
-	virtual void Serialize(FArchive& Ar) override;
-	// End of UObject interface
-
 	/**
-	 * Check data for matching Guid and Version with only deserializing the header
+	 * IREE model data RDG class.
 	 */
-	static bool IsSameGuidAndVersion(FArchive& Ar, FGuid Guid, int32 Version);
+	class FModelData
+	{
+	public:
+		void Serialize(FArchive& Ar);
 
-	static FNNERuntimeIREEModelDataHeaderRDG ReadHeader(FArchive& Ar);
+		/**
+		 * Check data for matching Guid and Version with only deserializing the header
+		 */
+		static bool IsSameGuidAndVersion(FArchive& Ar, FGuid Guid, int32 Version);
 
-	/**
-	 * Model data header.
-	 */
-	FNNERuntimeIREEModelDataHeaderRDG Header;
+		static FNNERuntimeIREEModelDataHeaderRDG ReadHeader(FArchive& Ar);
 
-	/**
-	 * Serialized module meta data.
-	 */
-	UE::NNERuntimeIREE::FModuleMetaData ModuleMetaData;
+		/**
+		 * Model data header.
+		 */
+		FNNERuntimeIREEModelDataHeaderRDG Header;
 
-	/**
-	 * Serialized compiler output.
-	 */
-	FIREECompilerRDGResult CompilerResult;
-};
+		/**
+		 * Module meta data.
+		 */
+		UE::NNERuntimeIREE::FModuleMetaData ModuleMetaData;
+
+		/**
+		 * Compiler output.
+		 */
+		FIREECompilerRDGResult CompilerResult;
+	};
+} // UE::NNERuntimeIREE::RDG::Private

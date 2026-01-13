@@ -8,11 +8,6 @@
 #include "NNERuntimeIREE.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
-namespace UE::NNERuntimeORT::Private
-{
-	class FEnvironment;
-}
-
 #endif // WITH_NNE_RUNTIME_IREE
 
 class FNNERuntimeIREEModule : public IModuleInterface
