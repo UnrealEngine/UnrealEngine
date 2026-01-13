@@ -10,8 +10,8 @@ void UNNERuntimeIREEModelDataCPU::Serialize(FArchive& Ar)
 	Ar << GUID;
 	Ar << Version;
 	Ar << FileId;
-	Ar << ModuleMetaData;
-	Ar << CompilerResult;
+	ModuleMetaData.Serialize(Ar);
+	FNNERuntimeIREECompilerResultCPU::StaticStruct()->SerializeBin(Ar, &CompilerResult);
 }
 
 bool UNNERuntimeIREEModelDataCPU::IsSameGuidAndVersion(TConstArrayView64<uint8> Data, FGuid Guid, int32 Version)
@@ -32,8 +32,8 @@ bool UNNERuntimeIREEModelDataCPU::IsSameGuidAndVersion(TConstArrayView64<uint8> 
 void UNNERuntimeIREEModelDataRDG::Serialize(FArchive& Ar)
 {
 	FNNERuntimeIREEModelDataHeaderRDG::StaticStruct()->SerializeBin(Ar, &Header);
-	Ar << ModuleMetaData;
-	Ar << CompilerResult;
+	ModuleMetaData.Serialize(Ar);
+	FIREECompilerRDGResult::StaticStruct()->SerializeBin(Ar, &CompilerResult);
 }
 
 FNNERuntimeIREEModelDataHeaderRDG UNNERuntimeIREEModelDataRDG::ReadHeader(FArchive& Ar)

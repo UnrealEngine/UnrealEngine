@@ -3,7 +3,9 @@
 #pragma once
 
 #include "Containers/ContainersFwd.h"
+#include "IREECompilerRDG.h"
 #include "NNERuntimeIREECompiler.h"
+#include "NNERuntimeIREEMetaData.h"
 #include "NNETypes.h"
 #include "UObject/Class.h"
 
@@ -45,12 +47,12 @@ public:
 	/**
 	 * Serialized module meta data.
 	 */
-	TArray64<uint8> ModuleMetaData;
+	UE::NNERuntimeIREE::FModuleMetaData ModuleMetaData;
 
 	/**
 	 * Serialized compiler output.
 	 */
-	TArray64<uint8> CompilerResult;
+	FNNERuntimeIREECompilerResultCPU CompilerResult;
 };
 
 /**
@@ -114,10 +116,10 @@ public:
 	/**
 	 * Serialized module meta data.
 	 */
-	TArray64<uint8> ModuleMetaData;
+	UE::NNERuntimeIREE::FModuleMetaData ModuleMetaData;
 
 	/**
 	 * Serialized compiler output.
 	 */
-	TArray64<uint8> CompilerResult;
+	FIREECompilerRDGResult CompilerResult;
 };
