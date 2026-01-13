@@ -282,10 +282,11 @@ void UAutomatedStaticCameraPerfTestBase::OnInit()
 				MapsToTest.Add(MapPath);
 			}
 		}
-		if(MapsToTest.Num() == 0)
+		if(MapsToTest.IsEmpty())
 		{
 			UE_LOG(LogAutomatedPerfTest, Error, TEXT("Couldn't find a map name matching %s in Static Camera Maps to Test setting. Exiting."), *CurrentMapName)
 			EndAutomatedPerfTest(1);
+			return;
 		}
 	}
 	// otherwise, use all the maps defined in project settings
@@ -301,10 +302,11 @@ void UAutomatedStaticCameraPerfTestBase::OnInit()
 	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Initialized with %d MapSequence combos"), MapsToTest.Num());
 	
 	// early out if there aren't actually any maps set in project settings
-	if(Settings->MapsToTest.Num() < 0)
+	if(Settings->MapsToTest.IsEmpty())
 	{
 		UE_LOG(LogAutomatedPerfTest, Error, TEXT("No maps defined in the project's Automated Perf Test | Static Camera settings. Exiting test early."));
 		EndAutomatedPerfTest(1);
+		return;
 	}
 }
 

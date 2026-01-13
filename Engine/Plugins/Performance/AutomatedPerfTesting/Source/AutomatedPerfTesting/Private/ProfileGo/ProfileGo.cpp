@@ -332,7 +332,8 @@ bool UProfileGo::AddScenariosToCurrentRequest(const TCHAR* ProfileName, bool bEr
 	}
 	else if (bErrorIfNotFound)
 	{
-		AbortWithError(TEXT("Could not find expected scenario or collection named %s. Aborting profilego!"));
+		FString AbortMessage = FString::Printf(TEXT("Could not find expected scenario or collection named %s. Aborting profilego!"), ProfileName);
+		AbortWithError(*AbortMessage);
 	}
 
 	return false;
@@ -419,7 +420,7 @@ bool UProfileGo::WaitForLoadingAndStreaming(UWorld* InWorld, float DeltaTime, bo
 		UE_LOG(LogAutomatedPerfTest, Log, TEXT("TickSettling: Waiting On AsyncLoading"));
 	}
 
-	static TWeakObjectPtr<UWorldPartitionSubsystem> WorldPartition = UWorld::GetSubsystem<UWorldPartitionSubsystem>(InWorld);
+	TWeakObjectPtr<UWorldPartitionSubsystem> WorldPartition = UWorld::GetSubsystem<UWorldPartitionSubsystem>(InWorld);
 	// Ensure world partition streaming completes. Should be redundant with above IsStreamingInLevels()
 	if (WorldPartition.Get() && !WorldPartition->IsAllStreamingCompleted())
 	{

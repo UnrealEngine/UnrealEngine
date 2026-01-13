@@ -44,7 +44,14 @@ void UAutomatedMaterialPerfTest::SetupTest()
 			// Also load and verify the material plate mesh
 			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Loading material plate mesh: %s"), *Settings->MaterialPlate.ToString())
 			UStaticMesh* LoadedMaterialPlateMesh = LoadObject<UStaticMesh>(NULL, *Settings->MaterialPlate.ToString(), NULL, LOAD_None, NULL);
-			check(LoadedMaterialPlateMesh);
+			if (LoadedMaterialPlateMesh == nullptr)
+			{
+				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Failed to load the setting specified MaterialPlate '%s'. Exiting..."), 
+					*Settings->MaterialPlate.ToString());
+
+				EndAutomatedPerfTest(1);
+				return;
+			}
 
 			// reset the material index;
 			CurrentMaterialIndex = -1;
@@ -54,6 +61,15 @@ void UAutomatedMaterialPerfTest::SetupTest()
 			
 			// then spawn the camera into the world and set it up 
 			Camera = GetWorld()->SpawnActor<ACameraActor>();
+			if (Camera == nullptr)
+			{
+				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Failed to spawn ACameraActor. Exiting..."), 
+					*Settings->MaterialPlate.ToString());
+
+				EndAutomatedPerfTest(1);
+				return;
+			}
+
 			Camera->GetCameraComponent()->SetProjectionMode(Settings->CameraProjectionMode);
 			Camera->GetCameraComponent()->SetOrthoWidth(Settings->PlateDistanceFromCamera);
 
@@ -62,7 +78,18 @@ void UAutomatedMaterialPerfTest::SetupTest()
 			MaterialPlate->SetMobility(EComponentMobility::Type::Movable);
 			MaterialPlate->GetStaticMeshComponent()->SetStaticMesh(LoadedMaterialPlateMesh);
 			MaterialPlate->SetActorLocation(FVector(Settings->PlateDistanceFromCamera, 0.0, 0.0));
-			float Scale = Settings->PlateDistanceFromCamera / (LoadedMaterialPlateMesh->GetBounds().BoxExtent.Y);
+
+			// Ensure the loaded plate width is a viable value for the division.
+			float PlateHalfWidth = LoadedMaterialPlateMesh->GetBounds().BoxExtent.Y;
+			constexpr float MinPlateHalfExtentsCm = 1.0f;
+			if (PlateHalfWidth < MinPlateHalfExtentsCm)
+			{
+				UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Setting specified MaterialPlate '%s' extent '%f' are less than the minimum '%f'. Using '%f'."), 
+					*Settings->MaterialPlate.ToString(), PlateHalfWidth, MinPlateHalfExtentsCm, MinPlateHalfExtentsCm);
+				PlateHalfWidth = MinPlateHalfExtentsCm;
+			}
+
+			float Scale = Settings->PlateDistanceFromCamera / PlateHalfWidth;
 
 			UE_LOG(LogAutomatedPerfTest, Verbose, TEXT("SizeY = %f, Scale = %f"), LoadedMaterialPlateMesh->GetBounds().BoxExtent.Y, Scale);
 			

@@ -74,6 +74,7 @@ void UAutomatedSequencePerfTest::SetupTest()
 				{
 					UE_LOG(LogAutomatedPerfTest, Error, TEXT("Unable to create sequence player when starting AutomatedSequencePerfTest, exiting..."));
 					EndAutomatedPerfTest(1);
+					return;
 				}
 
 				// set the sequence up at the beginning
@@ -98,6 +99,7 @@ void UAutomatedSequencePerfTest::SetupTest()
 			{
 				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Invalid World when starting AutomatedSequencePerfTest, exiting..."));
 				EndAutomatedPerfTest(1);
+				return;
 			}
 		}
 		else
