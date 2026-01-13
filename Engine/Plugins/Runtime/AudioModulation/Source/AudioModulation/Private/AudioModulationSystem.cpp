@@ -861,9 +861,9 @@ namespace AudioModulation
 		}
 	}
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
 	void FAudioModulationSystem::OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
 	{
-#if UE_AUDIO_PROFILERTRACE_ENABLED
 		RunCommandOnProcessingThread([this]()
 		{
 			for (const auto& [BusId, ControlBusProxy] : RefProxies.Buses)
@@ -887,8 +887,8 @@ namespace AudioModulation
 					<< BusMixActivate.Name(*(ModulatorBusMixProxy.GetPath().ToString()));
 			}
 		});
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 	Audio::FModulatorTypeId FAudioModulationSystem::RegisterModulator(Audio::FModulatorHandleId InHandleId, const FControlBusSettings& InSettings)
 	{

@@ -184,8 +184,6 @@ namespace AudioModulation
 		/* Runs the provided command on the audio render thread (at the beginning of the ProcessModulators call) */
 		void RunCommandOnProcessingThread(TUniqueFunction<void()> Cmd);
 
-		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
-
 		/* Template for register calls that move the modulator settings objects onto the Audio Processing Thread & create proxies.
 		 * If the proxy is already found, adds provided HandleId as reference to given proxy. Does *not* update the proxy with the
 		 * given settings.  If update is desired on an existing proxy, UpdateModulator must be explicitly called.
@@ -273,6 +271,8 @@ namespace AudioModulation
 		Audio::FDeviceId AudioDeviceId = INDEX_NONE;
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
+		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+
 		float ControlBusActivePingTimeSec = 0.0f;
 		static constexpr float ControlBusActivePingIntervalTimeSec = 1.0f;
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
