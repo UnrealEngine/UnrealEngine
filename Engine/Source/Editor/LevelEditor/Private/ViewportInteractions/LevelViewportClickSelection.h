@@ -36,6 +36,21 @@ public:
 };
 
 /**
+ * Set the pivot based on click, for various meta-interactions
+ */
+UCLASS(MinimalAPI)
+class ULevelViewportSetPivot : public ULevelViewportClickSelection
+{
+	GENERATED_BODY()
+
+public:
+	UE_API ULevelViewportSetPivot();
+	
+protected:
+	UE_API virtual void ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View) override;
+};
+
+/**
  * Left-mouse double click
  */
 UCLASS(MinimalAPI)

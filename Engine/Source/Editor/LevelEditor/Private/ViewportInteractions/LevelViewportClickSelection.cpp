@@ -117,6 +117,34 @@ ULevelViewportClickContextMenu::ULevelViewportClickContextMenu()
 	}
 }
 
+ULevelViewportSetPivot::ULevelViewportSetPivot()
+{
+	InteractionName = TEXT("Level Viewport Middle Click");
+	Groups = { UE::Editor::ViewportInteractions::ViewportClick };
+
+	MouseButton = EKeys::MiddleMouseButton;
+
+	if (TStrongObjectPtr<USingleClickInputBehavior> SingleClickInputBehavior = SingleClickInputBehaviorWeak.Pin())
+	{
+		SingleClickInputBehavior->SetUseMiddleMouseButton();
+		SingleClickInputBehavior->ModifierCheckFunc = [](const FInputDeviceState& InputDeviceState)
+		{
+			return InputDeviceState.bAltKeyDown;
+		};
+	}
+}
+
+void ULevelViewportSetPivot::ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View)
+{
+	if (GEditor)
+	{
+		// This only sets the pivot for the _next_ transform interaction.
+		// The position of the pivot will be reset as soon as the next transform interaction completes.
+		// This is consistent with legacy behavior
+		GEditor->SetPivot(GEditor->ClickLocation, true, false, true);
+	}
+}
+
 ULevelViewportDoubleClick::ULevelViewportDoubleClick()
 {
 	UDoubleClickInputBehavior* DoubleClickInputBehavior = NewObject<UDoubleClickInputBehavior>();

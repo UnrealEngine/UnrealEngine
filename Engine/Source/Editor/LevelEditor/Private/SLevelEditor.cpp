@@ -770,6 +770,9 @@ void SLevelEditor::RegisterViewportInteractions(UViewportInteractionsBehaviorSou
 
 	// Right Mouse Click - summons context menu
 	Source->AddInteraction<ULevelViewportClickContextMenu>();
+	
+	// Middle Mouse Click
+	Source->AddInteraction<ULevelViewportSetPivot>();
 
 	// Double click
 	Source->AddInteraction<ULevelViewportDoubleClick>();
