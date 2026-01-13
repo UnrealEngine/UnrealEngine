@@ -413,6 +413,16 @@ extern ENGINE_API bool IsPSOShaderPreloadingEnabled();
 extern ENGINE_API void BoostPrecachedPSORequestsOnDraw(const class FPrimitiveSceneInfo* SceneInfo);
 
 /**
+ * Precache graphics PSO and return true if PSO is fully precached
+ */
+extern ENGINE_API bool PrecachePSO(const FGraphicsPipelineStateInitializer& GraphicsPSO);
+
+/**
+* Precache compute PSO and return true if PSO is fully precached
+ */
+extern ENGINE_API bool PrecachePSO(const FComputePipelineStateInitializer& ComputePSO);
+
+/**
  * Start the actual async PSO precache request from the given list of initializers
  */
 extern ENGINE_API FPSOPrecacheRequestResultArray RequestPrecachePSOs(EPSOPrecacheType PSOPrecacheType, const FPSOPrecacheDataArray& PSOInitializers);
