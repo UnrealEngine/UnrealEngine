@@ -7,12 +7,6 @@
 
 #include "Components/SplineComponent.h"
 
-enum class EPCGSplineAccessorTarget
-{
-	Transform,
-	ClosedLoop
-};
-
 /**
 * Templated accessor for location/rotation/scale in world coordinates. It's important that the keys only have a single value, the struct that holds the spline data/struct, since
 * there is a single transform per spline.
@@ -251,19 +245,19 @@ private:
 };
 
 /**
-* Templated accessor for global spline data. Note that closed loop value is read-only.
+* Templated accessor for global spline data. Note that only the spline transform value is writable.
 * Keys supported: PCGSplineData, FPCGSplineStruct
 */
-template <typename T, EPCGSplineAccessorTarget Target>
-class FPCGSplineAccessor : public IPCGAttributeAccessorT<FPCGSplineAccessor<T, Target>>, IPCGPropertyChain
+template <typename T, EPCGSplineDataProperties Target>
+class FPCGSplineAccessorV2 : public IPCGAttributeAccessorT<FPCGSplineAccessorV2<T, Target>>, IPCGPropertyChain
 {
 public:
 	// The underlying type is a quat if we target the rotation, otherwise a vector
 	using Type = T;
-	using Super = IPCGAttributeAccessorT<FPCGSplineAccessor<T, Target>>;
+	using Super = IPCGAttributeAccessorT<FPCGSplineAccessorV2<T, Target>>;
 	
-	FPCGSplineAccessor(const FStructProperty* InProperty, TArray<const FProperty*>&& ExtraProperties = {})
-		: Super(/*bInReadOnly=*/ Target == EPCGSplineAccessorTarget::ClosedLoop)
+	FPCGSplineAccessorV2(const FStructProperty* InProperty, TArray<const FProperty*>&& ExtraProperties = {})
+		: Super(/*bInReadOnly=*/ Target != EPCGSplineDataProperties::SplineTransform)
 		, IPCGPropertyChain(InProperty, std::move(ExtraProperties))
 	{
 		static_assert(PCG::Private::IsPCGType<Type>());		
@@ -294,15 +288,23 @@ public:
 		
 		for (int32 i = 0; i < OutValues.Num(); ++i)
 		{
-			if constexpr (Target == EPCGSplineAccessorTarget::Transform)
+			if constexpr (Target == EPCGSplineDataProperties::SplineTransform)
 			{
-				static_assert(std::is_same_v<Type, FTransform>);
+				using SplineTransformType = decltype(SplineStruct.GetTransform());
+				static_assert(std::is_same_v<Type, SplineTransformType>);
 				OutValues[i] = SplineStruct.GetTransform();
 			}
-			else if constexpr (Target == EPCGSplineAccessorTarget::ClosedLoop)
+			else if constexpr (Target == EPCGSplineDataProperties::IsClosed)
 			{
-				static_assert(std::is_same_v<Type, bool>);
+				using SplineIsClosedType = decltype(SplineStruct.IsClosedLoop());
+				static_assert(std::is_same_v<Type, SplineIsClosedType>);
 				OutValues[i] = SplineStruct.IsClosedLoop();
+			}
+			else if constexpr (Target == EPCGSplineDataProperties::Length)
+			{
+				using SplineLengthType = decltype(SplineStruct.GetSplineLength());
+				static_assert(std::is_same_v<Type, SplineLengthType>);
+				OutValues[i] = SplineStruct.GetSplineLength();
 			}
 			else
 			{
@@ -316,53 +318,85 @@ public:
 
 	bool SetRangeImpl(TArrayView<const Type> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags)
 	{
-		if (Target == EPCGSplineAccessorTarget::ClosedLoop)
+		if constexpr (Target != EPCGSplineDataProperties::SplineTransform)
 		{
 			// Not supported, as we need to update the spline when we change it, which is not threadsafe.
 			return false;
 		}
-			
-		// We want to access the transform on the spline struct, there is just a single one.
-		void* ContainerKeys = nullptr;
-		TArrayView<void*> ContainerKeysView(&ContainerKeys, 1);
-		if (!Keys.GetKeys(Index, ContainerKeysView))
+		else
 		{
-			return false;
-		}
-
-		// Validation to not access keys that are not the expected type. Done after the GetKeys, as we also want to discard other type of incompatible
-		// keys (like a Default Metadata entry key)
-		if (!ensure(Keys.IsClassSupported(TopPropertyStruct)))
-		{
-			return false;
-		}
-
-		PCGPropertyAccessor::AddressOffset(GetPropertyChain(), ContainerKeysView);
-
-		FPCGSplineStruct& SplineStruct = *static_cast<FPCGSplineStruct*>(ContainerKeys);
-		
-		for (int32 i = 0; i < InValues.Num(); ++i)
-		{
-			if constexpr (Target == EPCGSplineAccessorTarget::Transform)
+			// We want to access the transform on the spline struct, there is just a single one.
+			void* ContainerKeys = nullptr;
+			TArrayView<void*> ContainerKeysView(&ContainerKeys, 1);
+			if (!Keys.GetKeys(Index, ContainerKeysView))
 			{
-				static_assert(std::is_same_v<Type, FTransform>);
-				SplineStruct.Transform = InValues[i];
+				return false;
 			}
-			else if constexpr (Target == EPCGSplineAccessorTarget::ClosedLoop)
+
+			// Validation to not access keys that are not the expected type. Done after the GetKeys, as we also want to discard other type of incompatible
+			// keys (like a Default Metadata entry key)
+			if (!ensure(Keys.IsClassSupported(TopPropertyStruct)))
 			{
-				// Not supported, as we need to update the spline when we change it, which is not threadsafe.
-				// Need to stay here to avoid unreachable code.
+				return false;
+			}
+
+			PCGPropertyAccessor::AddressOffset(GetPropertyChain(), ContainerKeysView);
+
+			FPCGSplineStruct& SplineStruct = *static_cast<FPCGSplineStruct*>(ContainerKeys);
+			
+			if constexpr (std::is_same_v<Type, decltype(SplineStruct.Transform)>)
+			{
+				for (int32 i = 0; i < InValues.Num(); ++i)
+				{
+					SplineStruct.Transform = InValues[i];
+				}
 			}
 			else
 			{
 				// Pitfall static assert
 				static_assert(!std::is_same_v<Type, Type>);
 			}
+			
+			return true;
 		}
-
-		return true;
 	}
 
 private:
 	const UStruct* TopPropertyStruct = nullptr;
 };
+
+// DEPRECATION
+
+enum class UE_DEPRECATED(5.8, "Not used anymore. Replaced by EPCGSplineDataProperties") EPCGSplineAccessorTarget
+{
+	Transform,
+	ClosedLoop
+};
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+// Consteval function to convert the old enum to the new one, to be used in a template (hence the consteval)
+template <EPCGSplineAccessorTarget Target>
+consteval EPCGSplineDataProperties DeprecationSplineAccessorTarget()
+{
+	if constexpr (Target == EPCGSplineAccessorTarget::Transform)
+	{
+		return EPCGSplineDataProperties::SplineTransform;
+	}
+	else if constexpr (Target == EPCGSplineAccessorTarget::ClosedLoop)
+	{
+		return EPCGSplineDataProperties::IsClosed;
+	}
+	else
+	{
+		// Pitfall assert
+		static_assert(Target != Target);
+		return {};
+	}
+}
+
+template <typename T, EPCGSplineAccessorTarget Target>
+class UE_DEPRECATED(5.8, "Use FPCGSplineAccessorV2") FPCGSplineAccessor : public FPCGSplineAccessorV2<T, DeprecationSplineAccessorTarget<Target>()>
+{
+	using FPCGSplineAccessorV2<T, DeprecationSplineAccessorTarget<Target>()>::FPCGSplineAccessorV2;
+};
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
