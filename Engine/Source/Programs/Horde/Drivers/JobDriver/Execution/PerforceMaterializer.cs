@@ -415,17 +415,23 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		using ILoggerProgress status = _logger.BeginProgressScope("Conforming...");
 		
 		await InitializeAsync(cancellationToken);
-		IPerforceConnection perforceWithClient = await GetPerforceWithClientAsync();
-
-		if (removeUntrackedFiles)
-		{
-			await CleanAsync(perforceWithClient, cancellationToken);
-		}
 
 		// Sync from scratch again. Any files are reverted by SyncAsync
 		// TODO: Call ResetState() to ensure a complete sync is performed?
 		SyncOptions syncOptions = new () { RemoveUntracked = removeUntrackedFiles };
 		await SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, 0, syncOptions, cancellationToken);
+		
+		if (removeUntrackedFiles)
+		{
+			if (_perforceWithClient != null)
+			{
+				await CleanAsync(_perforceWithClient, cancellationToken);
+			}
+			else
+			{
+				_logger.LogWarning("Cannot clean: Perforce client not initialized after sync");
+			}
+		}
 	}
 	
 		/// <summary>
@@ -679,7 +685,16 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		}
 		else
 		{
-			_logger.LogInformation("Clean skipped");
+			PerforceError? error = res.FirstError;
+			if (error != null)
+			{
+				_logger.LogWarning("Clean failed: {Error}", error.ToString());
+				span.SetAttribute("horde.pm.clean_error", error.Data ?? "Unknown error");
+			}
+			else
+			{
+				_logger.LogWarning("Clean failed with no error details");
+			}
 		}
 		
 		await SaveStateAsync(TransactionStatus.Clean, cancellationToken);

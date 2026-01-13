@@ -216,6 +216,28 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		
 		await PerforceExecutor.ConformMaterializersAsync(factories, TempDir, [raw], removeUntrackedFiles, [], NoOpTracer, logger, CancellationToken.None);
 	}
+
+	[TestMethod]
+	public async Task Conform_WithDeletedClient_ShouldStillClean_Async()
+	{
+		// Arrange: Sync first, then delete the client, simulating a stale/deleted client
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+		await pm.SyncAsync(2, -1, new SyncOptions(), CancellationToken.None);
+		await pm.FinalizeAsync(CancellationToken.None);
+
+		// Delete the client to simulate a stale client scenario
+		await pm.DeleteClientForTestAsync(CancellationToken.None);
+		
+		// Pollute the workspace with an untracked file
+		await File.WriteAllTextAsync(Path.Join(pm.SyncDir.FullName, _untrackedFile.clientFile), _untrackedFile.content);
+
+		// Act: Conform with removeUntrackedFiles=true (which triggers CleanAsync)
+		// This should recreate the client and successfully clean
+		await pm.ConformAsync(true, CancellationToken.None);
+
+		// Assert: Workspace should be valid
+		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(9).AssertDepotFiles(pm.SyncDir.FullName);
+	}
 	
 	[TestMethod]
 	[DataRow("Platforms/...", "//Foo/Main/Platforms/... //MyComputer/Platforms/...")]
