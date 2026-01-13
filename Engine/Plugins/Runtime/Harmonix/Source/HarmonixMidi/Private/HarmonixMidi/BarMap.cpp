@@ -518,6 +518,11 @@ bool FBarMap::AddTimeSignatureAtBarIncludingCountIn(int32 BarIndex, int32 Numera
 	return true;
 }
 
+void FBarMap::WipeTimeSignaturePoints(int32 Tick)
+{
+	FMusicMapUtl::RemovePointsOnAndAfterTick(Points, Tick);
+}
+
 int32 FBarMap::GetNumTimeSignaturePoints() const
 {
 	return Points.Num();

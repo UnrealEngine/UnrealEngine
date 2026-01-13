@@ -92,8 +92,8 @@ public:
 		, Denominator(4)
 	{}
 	FTimeSignature(int32 InNumerator, int32 InDenominator)
-		: Numerator((int16)InNumerator)
-		, Denominator((int16)InDenominator)
+		: Numerator(InNumerator)
+		, Denominator(InDenominator)
 	{}
 
 	bool operator==(const FTimeSignature& Other) const
@@ -106,10 +106,10 @@ public:
 		return Other.Numerator != Numerator || Other.Denominator != Denominator;
 	}
 
-	UPROPERTY()
-	int16 Numerator;
-	UPROPERTY()
-	int16 Denominator;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TimeSignature", meta=(ClampMin=1, ClampMax=99))
+	int32 Numerator = 4;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TimeSignature", meta=(ClampMin=1, ClampMax=99))
+	int32 Denominator = 4;
 
 	friend FORCEINLINE uint32 GetTypeHash(const FTimeSignature& InTimeSignature)
 	{
@@ -385,6 +385,9 @@ public:
 	 * @param FailOnError If an error is detected halt execution.
 	 */
 	UE_API bool AddTimeSignatureAtBarIncludingCountIn(int32 BarIndex, int32 InNumerator, int32 InDenominator, bool SortNow = true, bool FailOnError = true);
+
+	/** Remove every point from the given tick onward */
+	UE_API void WipeTimeSignaturePoints(int32 Tick);
 
 	UE_API int32 GetNumTimeSignaturePoints() const;
 
