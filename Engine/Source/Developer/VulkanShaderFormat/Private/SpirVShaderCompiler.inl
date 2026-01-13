@@ -1616,6 +1616,78 @@ static TArray<FString> ConvertUBToBindless(FString& PreprocessedShaderSource,
 		BindlessUBs.SetNum(UBNames.Num());
 	}
 
+	// Patch ConstantBuffers
+	{
+		const FString UniformBufferDeclIdentifier = TEXT("ConstantBuffer");
+
+		int32 SearchIndex = PreprocessedShaderSource.Find(UniformBufferDeclIdentifier, ESearchCase::CaseSensitive, ESearchDir::FromStart, -1);
+		while (SearchIndex != INDEX_NONE)
+		{
+			const TCHAR* TemplateBeginPtr = FCString::Strstr(&PreprocessedShaderSource[SearchIndex + UniformBufferDeclIdentifier.Len()], TEXT("<"));
+			const TCHAR* TemplateEndPtr = FCString::Strstr(TemplateBeginPtr + 1, TEXT(">"));
+
+			FString TemplateName;
+			const TCHAR* TemplateNameEndPtr = ParseHLSLSymbolName(TemplateBeginPtr + 1, TemplateName);
+			check(TemplateName.Len() > 0);
+
+			FString CBName;
+			const TCHAR* CBNameEndPtr = ParseHLSLSymbolName(TemplateEndPtr + 1, CBName);
+			check(CBName.Len() > 0);
+
+
+			int32 CBIndex = INDEX_NONE;
+
+			// Don't patch the VulkanHitGroupSystemParameters system buffer
+			if (CBName != TEXT("VulkanHitGroupSystemParameters"))
+			{
+				if (UBNames.IsEmpty())
+				{
+					CBIndex = BindlessUBs.Add(CBName);
+					check(CBIndex < 16);
+				}
+				else
+				{
+					CBIndex = UBNames.Find(*CBName);
+					if (CBIndex != INDEX_NONE)
+					{
+						BindlessUBs[CBIndex] = CBName;
+					}
+				}
+			}
+
+			const TCHAR* EndDeclPtr = FCString::Strstr(CBNameEndPtr, TEXT(";"));
+			const int32 EndDeclIndex = EndDeclPtr - (*PreprocessedShaderSource);
+
+			int32 NextStartIndex = EndDeclIndex;
+			if (CBIndex != INDEX_NONE)
+			{
+				FString NewDecl;
+
+				// Start with the bindless heap
+				const FString BindlessCBHeapName = FString::Printf(TEXT("%s%d_%s%s"),
+					*SpirvShaderCompiler::kBindlessCBPrefix, CBIndex, *CBName, *SpirvShaderCompiler::kBindlessHeapSuffix);
+				NewDecl += FString::Printf(TEXT("ConstantBuffer<%s> %s[]; "), *TemplateName, *BindlessCBHeapName);
+
+				// Now bring in the CB
+				const TCHAR* BindlessIndexName =
+					(BindlessUniformBufferType == EBindlessUniformBufferType::ShaderRecord) ?
+					TEXT("VulkanHitGroupSystemParameters.BindlessUniformBuffers") :
+					TEXT("VulkanPushConstants.StaticUniformBufferBindings");
+				NewDecl += FString::Printf(TEXT("static const %s %s = %s[%s[%d]];"),
+					*TemplateName, *CBName, *BindlessCBHeapName, BindlessIndexName, CBIndex);
+
+				const int32 OldDeclLen = EndDeclIndex - SearchIndex + 1;
+				PreprocessedShaderSource.RemoveAt(SearchIndex, OldDeclLen, EAllowShrinking::No);
+				PreprocessedShaderSource.InsertAt(SearchIndex, NewDecl);
+
+				NextStartIndex = SearchIndex + NewDecl.Len();
+			}
+
+			SearchIndex = PreprocessedShaderSource.Find(UniformBufferDeclIdentifier, ESearchCase::CaseSensitive, ESearchDir::FromStart, NextStartIndex);
+		}
+	}
+
+	// Patch cbuffers
 	{
 		const FString UniformBufferDeclIdentifier = TEXT("cbuffer");
 
@@ -1663,6 +1735,7 @@ static TArray<FString> ConvertUBToBindless(FString& PreprocessedShaderSource,
 			SearchIndex = PreprocessedShaderSource.Find(UniformBufferDeclIdentifier, ESearchCase::CaseSensitive, ESearchDir::FromStart, NextStartIndex);
 		}
 	}
+
 	return BindlessUBs;
 }
 

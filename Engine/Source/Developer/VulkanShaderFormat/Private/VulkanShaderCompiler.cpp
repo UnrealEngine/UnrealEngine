@@ -270,11 +270,14 @@ struct FVulkanShaderParameterParserPlatformConfiguration : public FShaderParamet
 	// Fill the global with the value stored in the shader record
 	virtual FString ReplaceGlobal(FStringView FullDeclString, FStringView ParamName) const final
 	{
-		ReplacedGlobals.Add(ParamName, FullDeclString);
-
 		FString NewDecl(FullDeclString);
-		NewDecl = TEXT("static ") + NewDecl;
-		NewDecl.InsertAt(NewDecl.Find(TEXT(";")), FString::Printf(TEXT(" = VulkanHitGroupSystemParameters.Globals.%.*s"), ParamName.Len(), ParamName.GetData()));
+		if (!FullDeclString.Contains(TEXT("ConstantBuffer")))
+		{
+			ReplacedGlobals.Add(ParamName, FullDeclString);
+
+			NewDecl = TEXT("static ") + NewDecl;
+			NewDecl.InsertAt(NewDecl.Find(TEXT(";")), FString::Printf(TEXT(" = VulkanHitGroupSystemParameters.Globals.%.*s"), ParamName.Len(), ParamName.GetData()));
+		}
 		return NewDecl;
 	}
 
@@ -316,8 +319,8 @@ void CompileVulkanShader(const FShaderCompilerInput& Input, const FShaderPreproc
 
 	if (InternalState.bUseBindlessUniformBuffer)
 	{
-		InternalState.ShaderRecordGlobalsSize = ConvertGlobalsToShaderRecord(Input, ShaderParameterParser, ReplacedGlobals, PreprocessedSource, Output);
 		InternalState.AllBindlessUBs = SpirvShaderCompiler::ConvertUBToBindless(PreprocessedSource, SpirvShaderCompiler::EBindlessUniformBufferType::ShaderRecord);
+		InternalState.ShaderRecordGlobalsSize = ConvertGlobalsToShaderRecord(Input, ShaderParameterParser, ReplacedGlobals, PreprocessedSource, Output);
 	}
 
 	if (ShaderParameterParser.DidModifyShader() || InternalState.AllBindlessUBs.Num() || InternalState.ShaderRecordGlobalsSize || InternalState.PushConstantUBs.Num())
