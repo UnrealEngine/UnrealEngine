@@ -65,6 +65,16 @@ namespace uba
 		u32 attributes;
 	};
 
+	struct SessionClient::GetNextEntry
+	{
+		u32 processId;
+		bool& outNewProcess;
+		bool& outShouldExit;
+		NextProcessInfo& outNextProcess;
+		GetNextEntry* next;
+		Event done;
+	};
+
 	SessionClient::SessionClient(const SessionClientCreateInfo& info)
 	: Session(info, TC("UbaSessionClient"), true, info.client)
 	,	m_client(info.client)
@@ -1859,6 +1869,7 @@ namespace uba
 		auto logFile = pi.m_startInfo.logFile;
 		if (!logFile || !*logFile)
 			return;
+		pi.m_startInfo.logFile = nullptr;
 		WrittenFile f;
 		f.backedName = logFile;
 		f.attributes = DefaultAttributes();
@@ -2014,6 +2025,12 @@ namespace uba
 					break;
 				}
 				lastWaitTime = GetTime();
+			}
+
+			if (!SendGetNextMessage())
+			{
+				m_loop = false;
+				break;
 			}
 
 			bool canSpawn = TimeToMs(GetTime() - lastWaitTime) > waitTimeToSpawnAfterKillMs && m_allowSpawn;
@@ -2297,6 +2314,7 @@ namespace uba
 			}
 		}
 
+		CancelGetNextMessageQueue();
 		CancelAllProcessesAndWait(); // If we got the exit from server there is no point sending anything more back.. cancel everything
 
 		u32 retry = 0;
@@ -2610,86 +2628,161 @@ namespace uba
 		Session::PrintSessionStats(logger);
 	}
 
+	bool SessionClient::SendGetNextMessage()
+	{
+		SCOPED_FUTEX(m_getNextEntryLock, lock);
+		if (!m_firstGetNextEntry)
+			return true;
+
+		if (!m_remoteExecutionEnabled)
+		{
+			lock.Leave();
+			CancelGetNextMessageQueue();
+			return true;
+		}
+
+		StackBinaryReader<SendMaxSize> reader;
+		StackBinaryWriter<16 * 1024> writer;
+		NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetNextProcess, writer);
+		writer.WriteBool(false);
+		for (auto i=m_firstGetNextEntry; i; i=i->next)
+			writer.WriteU32(i->processId);
+
+		if (!msg.Send(reader, m_stats.customMsg))
+			return false;
+
+		for (auto i=m_firstGetNextEntry; i; i=i->next)
+			if (HandleGetNextResponse(reader, i->processId, i->outNewProcess, i->outShouldExit, i->outNextProcess))
+				i->done.Set();
+
+		return true;
+	}
+
+	void SessionClient::CancelGetNextMessageQueue()
+	{
+		SCOPED_FUTEX(m_getNextEntryLock, lock);
+		for (auto i=m_firstGetNextEntry; i; i=i->next)
+		{
+			i->outNewProcess = false;
+			i->outShouldExit = true;
+			i->done.Set();
+		}
+	}
+
+	bool SessionClient::HandleGetNextResponse(BinaryReader& reader, u32 processId, bool& outNewProcess, bool& outShouldExit, NextProcessInfo& outNextProcess)
+	{
+		outNewProcess = reader.ReadBool();
+		outShouldExit = reader.ReadBool();
+		if (!outNewProcess)
+			return false;
+
+		outNextProcess.arguments = reader.ReadString();
+		outNextProcess.workingDir = reader.ReadString();
+		outNextProcess.description = reader.ReadString();
+		outNextProcess.logFile = reader.ReadString();
+		outNextProcess.overlayFiles.resize(reader.Read7BitEncoded());
+		reader.ReadBytes(outNextProcess.overlayFiles.data(), outNextProcess.overlayFiles.size());
+
+		if (m_logToFile || (!outNextProcess.logFile.empty() && m_shouldSendLogToServer))
+		{
+			StringBuffer<512> logFile;
+			GetLogFileName(logFile, outNextProcess.logFile.c_str(), outNextProcess.arguments.c_str(), processId);
+			outNextProcess.logFile = logFile.data;
+		}
+		return true;
+	}
+
 	bool SessionClient::GetNextProcess(Process& process, bool& outNewProcess, bool& outShouldExit, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& statsReader, u32 timeoutMs)
 	{
-		outShouldExit = false;
+		outShouldExit = true;
 		outNewProcess = false;
+
+		auto& pi = (ProcessImpl&)process;
 
 		if (!m_remoteExecutionEnabled)
 			return true;
 
-		auto& pi = (ProcessImpl&)process;
-
 		if (!FlushWrittenFiles(pi))
 			return false;
+
+		if (m_shouldSendLogToServer)
+			SendLogFileToServer(pi);
 
 		// Replace process stats i reader
 		ProcessStats processStats;
 		processStats.Read(statsReader, TraceVersion);
 		processStats.sendFiles = pi.m_processStats.sendFiles;
 
-		u64 startTime = GetTime();
-
 		StackBinaryReader<SendMaxSize> reader;
 		StackBinaryWriter<16 * 1024> writer;
 
-		for (u32 timeoutIndex=0;; ++timeoutIndex)
+		// Try getting process from this thread
+		NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetNextProcess, writer);
+		writer.WriteBool(true);
+		writer.WriteU32(pi.m_id);
+		writer.WriteU32(prevExitCode);
+		processStats.Write(writer);
+		writer.WriteBytes(statsReader.GetPositionData(), statsReader.GetLeft());
+
+		pi.m_exitCode = prevExitCode;
+		if (m_processFinished)
+			m_processFinished(&process);
+
+		if (!msg.Send(reader, m_stats.customMsg))
+			return false;
+		if (HandleGetNextResponse(reader, pi.m_id, outNewProcess, outShouldExit, outNextProcess))
+			return SendUpdateDirectoryTable(reader.Reset());
+
+
+		if (!timeoutMs)
+			return false;
+
+		SetProcessAsIdle(pi, statsReader);
+
+		// No process found, let main loop query free processes
+
+		SCOPED_FUTEX(m_getNextEntryLock, lock);
+		GetNextEntry entry { pi.m_id, outNewProcess, outShouldExit, outNextProcess };
+		entry.next = m_firstGetNextEntry;
+		m_firstGetNextEntry = &entry;
+		entry.done.Create(EventResetType_Manual);
+		lock.Leave();
+
+		// Wait for main loop to set event (or timeout)
+		entry.done.IsSet(timeoutMs);
+
+		// Remove from linked list
+		lock.Enter();
+		for (GetNextEntry* i=m_firstGetNextEntry, *p=nullptr; i; p=i, i=i->next)
 		{
-			NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetNextProcess, writer.Reset());
-			writer.WriteU32(pi.m_id);
-			writer.WriteU32(prevExitCode);
-			if (timeoutIndex == 0)
-			{
-				processStats.Write(writer);
-				writer.WriteBytes(statsReader.GetPositionData(), statsReader.GetLeft());
-			}
-
-			if (!msg.Send(reader.Reset(), m_stats.customMsg))
-				return false;
-
-			outNewProcess = reader.ReadBool();
-			outShouldExit = reader.ReadBool();
-			if (outNewProcess)
-			{
-				if (m_shouldSendLogToServer)
-					SendLogFileToServer(pi);
-
-				pi.m_exitCode = prevExitCode;
-				if (m_processFinished)
-					m_processFinished(&process);
-
-				outNextProcess.arguments = reader.ReadString();
-				outNextProcess.workingDir = reader.ReadString();
-				outNextProcess.description = reader.ReadString();
-				outNextProcess.logFile = reader.ReadString();
-				outNextProcess.overlayFiles.resize(reader.Read7BitEncoded());
-				reader.ReadBytes(outNextProcess.overlayFiles.data(), outNextProcess.overlayFiles.size());
-
-				if (m_logToFile || (!outNextProcess.logFile.empty() && m_shouldSendLogToServer))
-				{
-					StringBuffer<512> logFile;
-					GetLogFileName(logFile, outNextProcess.logFile.c_str(), outNextProcess.arguments.c_str(), process.GetId());
-					outNextProcess.logFile = logFile.data;
-				}
-				break;
-			}
-			
-			if (!m_remoteExecutionEnabled)
-			{
-				outShouldExit = true;
-				return true;
-			}
-
-			u64 usedTimeMs = TimeToMs(GetTime() - startTime);
-			if (usedTimeMs >= timeoutMs)
-				return true;
-
-			if (timeoutIndex == 0)
-				SetProcessAsIdle(pi, statsReader);
-
-			Sleep(500); // TODO: BAAAAD.. never want to sleep.. this should incorporate with update thread request for processes
+			if (i != &entry)
+				continue;
+			if (!p)
+				m_firstGetNextEntry = entry.next;
+			else
+				p->next = entry.next;
+			break;
 		}
-		return SendUpdateDirectoryTable(reader.Reset());
+		lock.Leave();
+
+		if (outNewProcess)
+			return SendUpdateDirectoryTable(reader.Reset());
+
+		if (!m_remoteExecutionEnabled)
+			outShouldExit = true;
+
+		return true;
+
+		/*
+		u64 usedTimeMs = TimeToMs(GetTime() - startTime);
+		if (usedTimeMs >= timeoutMs)
+			return true;
+
+		if (timeoutIndex == 0)
+			SetProcessAsIdle(pi, statsReader);
+
+		Sleep(500); // TODO: BAAAAD.. never want to sleep.. this should incorporate with update thread request for processes
+		*/
 	}
 
 	bool SessionClient::CustomMessage(Process& process, BinaryReader& reader, BinaryWriter& writer)

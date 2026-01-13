@@ -1997,77 +1997,88 @@ namespace uba
 
 	bool SessionServer::HandleGetNextProcess(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
-		u32 processId = reader.ReadU32();
-		u32 prevExitCode = reader.ReadU32();
-		ProcessHandle h(GetProcess(processId));
-		if (!h.IsValid())
-		{
-			m_logger.Info(TC("Failed to find process for id %u when receiving GetNextProcess message"), processId);
-			return false;
-		}
-
-		auto& remoteProcess = *(RemoteProcess*)h.m_process;
-		auto receivedFiles = std::move(remoteProcess.m_receivedFiles);
-
-		Timer writeFilesTimer; // TODO: This should be added somewhere
-		
-		auto& startInfo = remoteProcess.m_startInfo; // This is kind of wrong with processor reuse but we know the rules is the same
-		if (startInfo.writeOutputFilesOnFail || startInfo.rules->IsExitCodeSuccess(prevExitCode))
-		{
-			if (!WriteReceivedFiles(receivedFiles, remoteProcess, writeFilesTimer, connectionInfo))
-				prevExitCode = UBA_EXIT_CODE(20);
-		}
-		else
-			SkipReceivedFiles(receivedFiles, connectionInfo);
-		//processStats.writeFiles = writeFilesTimer
+		bool isFirstGet = reader.ReadBool();
 
 		// Trace stream does not handle empty
 		StackBinaryWriter<1024> statsWriter;
-		if (!reader.GetLeft())
+		if (!isFirstGet)
 		{
 			ProcessStats().Write(statsWriter);
 			SessionStats().Write(statsWriter);
 			StorageStats().Write(statsWriter);
 			KernelStats().Write(statsWriter);
 		}
-		BinaryReader prevStats = reader.GetLeft() ? reader : BinaryReader(statsWriter.GetData(), 0, statsWriter.GetPosition());
 
-
-		SCOPED_FUTEX(remoteProcess.m_exitedLock, exitedLock);
-		NextProcessInfo nextProcess;
-		bool newProcess;
-		bool shouldExit;
-		u32 timeoutMs = 0;
-		remoteProcess.m_exitCode = prevExitCode;
-		remoteProcess.m_done.Set();
-		bool success = GetNextProcess(remoteProcess, newProcess, shouldExit, nextProcess, prevExitCode, prevStats, timeoutMs);
-		remoteProcess.m_exitCode = ~0u;
-		remoteProcess.m_done.Reset();
-		exitedLock.Leave();
-
-		ReleaseReceivedFiles(receivedFiles);
-
-		if (!success)
-			return false;
-
-		writer.WriteBool(newProcess);
-		writer.WriteBool(shouldExit);
-		if (newProcess)
+		do
 		{
-			writer.WriteString(nextProcess.arguments);
-			writer.WriteString(nextProcess.workingDir);
-			writer.WriteString(nextProcess.description);
-			writer.WriteString(nextProcess.logFile);
-			writer.Write7BitEncoded(nextProcess.overlayFiles.size());
-			writer.WriteBytes(nextProcess.overlayFiles.data(), nextProcess.overlayFiles.size());
-			remoteProcess.m_isIdle = false;
+			u32 processId = reader.ReadU32();
+			u32 prevExitCode = ~0u;
+			if (isFirstGet)
+				prevExitCode = reader.ReadU32();
+
+			ProcessHandle h(GetProcess(processId));
+			if (!h.IsValid())
+			{
+				m_logger.Info(TC("Failed to find process for id %u when receiving GetNextProcess message"), processId);
+				return false;
+			}
+
+			auto& remoteProcess = *(RemoteProcess*)h.m_process;
+			auto receivedFiles = std::move(remoteProcess.m_receivedFiles);
+
+			Timer writeFilesTimer; // TODO: This should be added somewhere
+		
+			auto& startInfo = remoteProcess.m_startInfo; // This is kind of wrong with processor reuse but we know the rules is the same
+			if (startInfo.writeOutputFilesOnFail || startInfo.rules->IsExitCodeSuccess(prevExitCode))
+			{
+				if (!WriteReceivedFiles(receivedFiles, remoteProcess, writeFilesTimer, connectionInfo))
+					prevExitCode = UBA_EXIT_CODE(20);
+			}
+			else
+				SkipReceivedFiles(receivedFiles, connectionInfo);
+			//processStats.writeFiles = writeFilesTimer
+
+			BinaryReader prevStats = isFirstGet ? reader : BinaryReader(statsWriter.GetData(), 0, statsWriter.GetPosition());
+
+
+			SCOPED_FUTEX(remoteProcess.m_exitedLock, exitedLock);
+			NextProcessInfo nextProcess;
+			bool newProcess;
+			bool shouldExit;
+			u32 timeoutMs = 0;
+			remoteProcess.m_exitCode = prevExitCode;
+			remoteProcess.m_done.Set();
+			bool success = GetNextProcess(remoteProcess, newProcess, shouldExit, nextProcess, prevExitCode, prevStats, timeoutMs);
+			remoteProcess.m_exitCode = ~0u;
+			remoteProcess.m_done.Reset();
+			exitedLock.Leave();
+
+			ReleaseReceivedFiles(receivedFiles);
+
+			if (!success)
+				return false;
+
+			writer.WriteBool(newProcess);
+			writer.WriteBool(shouldExit);
+			if (newProcess)
+			{
+				writer.WriteString(nextProcess.arguments);
+				writer.WriteString(nextProcess.workingDir);
+				writer.WriteString(nextProcess.description);
+				writer.WriteString(nextProcess.logFile);
+				writer.Write7BitEncoded(nextProcess.overlayFiles.size());
+				writer.WriteBytes(nextProcess.overlayFiles.data(), nextProcess.overlayFiles.size());
+				remoteProcess.m_isIdle = false;
+			}
+			else if (!remoteProcess.m_isIdle)
+			{
+				// Stats are the previous call's stats
+				m_trace.ProcessEnvironmentUpdated(processId, TCV("IDLE"), prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""));
+				remoteProcess.m_isIdle = true;
+			}
 		}
-		else if (!remoteProcess.m_isIdle)
-		{
-			// Stats are the previous call's stats
-			m_trace.ProcessEnvironmentUpdated(processId, TCV("IDLE"), prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""));
-			remoteProcess.m_isIdle = true;
-		}
+		while (!isFirstGet && reader.GetLeft());
+
 		return true;
 	}
 

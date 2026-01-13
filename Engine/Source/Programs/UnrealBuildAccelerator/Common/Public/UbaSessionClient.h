@@ -100,6 +100,9 @@ namespace uba
 		void Connect();
 		void BuildEnvironmentVariables(BinaryReader& reader);
 		bool SendProcessAvailable(Vector<InternalProcessStartInfo>& outStartInfos, Vector<u32>& outCancelled, float availableWeight);
+		bool SendGetNextMessage();
+		void CancelGetNextMessageQueue();
+		bool HandleGetNextResponse(BinaryReader& reader, u32 processId, bool& outNewProcess, bool& outShouldExit, NextProcessInfo& outNextProcess);
 		void SendReturnProcess(u32 processId, const tchar* reason);
 		bool SendProcessInputs(ProcessImpl& process);
 		bool SendProcessFinished(ProcessImpl& process, u32 exitCode);
@@ -178,6 +181,10 @@ namespace uba
 		Function<void(const ProcessHandle&)> m_processFinished;
 
 		SessionSummaryStats m_stats;
+
+		struct GetNextEntry;
+		GetNextEntry* m_firstGetNextEntry = nullptr;
+		Futex m_getNextEntryLock;
 
 		Atomic<u64> m_bestPing = 0;
 		Atomic<u64> m_lastPing = 0;
