@@ -307,6 +307,12 @@ bool FSceneViewState::IsShadowOccluded(FSceneViewState::FProjectedShadowKey Shad
 
 void FSceneViewState::Destroy()
 {
+	if (SplitScreenDebugViewState != nullptr)
+	{
+		SplitScreenDebugViewState->Destroy();
+		SplitScreenDebugViewState = nullptr;
+	}
+
 	FSceneViewState* self = this;
 	ENQUEUE_RENDER_COMMAND(FSceneViewState_Destroy)(
 	[self](FRHICommandListImmediate& RHICmdList)

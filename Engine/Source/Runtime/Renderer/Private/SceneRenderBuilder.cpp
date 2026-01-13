@@ -222,27 +222,29 @@ static void CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily,
 		// Use new static view state for second view
 		if (ViewIndex == 1)
 		{
-			static FSceneViewState* GSecondViewState = nullptr;
-			if (!GSecondViewState)
+			FSceneViewState* SourceViewState = InFamily.Views[0]->State->GetConcreteViewState();
+			
+			if (SourceViewState->SplitScreenDebugViewState == nullptr)
 			{
-				GSecondViewState = new FSceneViewState(InFamily.GetFeatureLevel(), nullptr);
+				SourceViewState->SplitScreenDebugViewState = new FSceneViewState(InFamily.GetFeatureLevel(), nullptr);
 			}
 
+			FSceneViewState* SecondViewState = SourceViewState->SplitScreenDebugViewState;
+
 			// Propagate this user writable field between FSceneViewState
-			const FSceneViewState* SourceViewState = InFamily.Views[0]->State->GetConcreteViewState();
-			GSecondViewState->SequencerState = SourceViewState->SequencerState;
+			SecondViewState->SequencerState = SourceViewState->SequencerState;
 
 			// Add or remove optional Lumen scene for second view state
 			if (CVarSplitScreenDebugLumenScene.GetValueOnGameThread())
 			{
-				GSecondViewState->AddLumenSceneData(ViewParents[ViewIndex]->Scene, 1.0f);
+				SecondViewState->AddLumenSceneData(ViewParents[ViewIndex]->Scene, 1.0f);
 			}
 			else
 			{
-				GSecondViewState->RemoveLumenSceneData(ViewParents[ViewIndex]->Scene);
+				SecondViewState->RemoveLumenSceneData(ViewParents[ViewIndex]->Scene);
 			}
 
-			InitOptions.SceneViewStateInterface = GSecondViewState;
+			InitOptions.SceneViewStateInterface = SecondViewState;
 		}
 
 		FSceneView* View = new FSceneView(InitOptions);

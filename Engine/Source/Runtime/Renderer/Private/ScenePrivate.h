@@ -1118,6 +1118,8 @@ public:
 
 	FTemporalLODState TemporalLODState;
 
+	FSceneViewState* SplitScreenDebugViewState = nullptr;
+
 	FVolumetricRenderTargetViewStateData VolumetricCloudRenderTarget;
 	FTemporalRenderTargetState VolumetricCloudShadowRenderTarget[NUM_ATMOSPHERE_LIGHTS];
 	FMatrix VolumetricCloudShadowmapPreviousTranslatedWorldToLightClipMatrix[NUM_ATMOSPHERE_LIGHTS];
