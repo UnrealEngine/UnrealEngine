@@ -191,7 +191,7 @@ namespace EAndroidAudio
 UENUM()
 namespace EAndroidGraphicsDebugger
 {
-	enum Type : int
+	enum UE_DEPRECATED(5.8, "Please don't use") Type : int
 	{
 		None = 0 UMETA(DisplayName = "None"),
 		Mali = 1 UMETA(DisplayName = "Mali Graphics Debugger", ToolTip = "Configure for Mali Graphics Debugger."),
@@ -683,12 +683,16 @@ public:
 	UPROPERTY(GlobalConfig)
 	float AutoStreamingThreshold;
 
-	// Several Android graphics debuggers require configuration changes to be made to your application in order to operate. Choosing an option from this menu will configure your project to work with that graphics debugger. 
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = GraphicsDebugger)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	/** DEPRECATED 5.8 */ 
+	UE_DEPRECATED(5.8, "This option has been removed, please don't use")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This option has been removed, please don't use"))
 	TEnumAsByte<EAndroidGraphicsDebugger::Type> AndroidGraphicsDebugger;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	/** The path to your Mali Graphics Debugger installation (eg C:/Program Files/ARM/Mali Developer Tools/Mali Graphics Debugger v4.2.0) */
-	UPROPERTY(GlobalConfig, EditAnywhere, Category = GraphicsDebugger)
+	/** DEPRECATED 5.8 */
+	UE_DEPRECATED(5.8, "This option has been removed, please don't use")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This option has been removed, please don't use"))
 	FDirectoryPath MaliGraphicsDebuggerPath;
 
 	// If checked, this will disable the security.perf_harden flag on the Android device when launching or installing your app via the generated batch file.

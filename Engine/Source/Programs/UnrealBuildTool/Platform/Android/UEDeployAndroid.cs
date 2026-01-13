@@ -1407,60 +1407,6 @@ namespace UnrealBuildTool
 			CopySO(FinalSOName, SourceSOName);
 		}
 
-		private void CopyGfxDebugger(string UnrealBuildPath, string NDKArch)
-		{
-			string AndroidGraphicsDebugger;
-			ConfigHierarchy Ini = GetConfigCacheIni(ConfigHierarchyType.Engine);
-			Ini.GetString("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "AndroidGraphicsDebugger", out AndroidGraphicsDebugger);
-
-			switch (AndroidGraphicsDebugger.ToLower())
-			{
-				case "mali":
-					{
-						string MaliGraphicsDebuggerPath;
-						AndroidPlatformSDK.GetPath(Ini, "/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "MaliGraphicsDebuggerPath", out MaliGraphicsDebuggerPath);
-						if (Directory.Exists(MaliGraphicsDebuggerPath))
-						{
-							Directory.CreateDirectory(Path.Combine(UnrealBuildPath, "libs", NDKArch));
-							string MaliLibSrcPath = Path.Combine(MaliGraphicsDebuggerPath, "target", "android-non-root", "arm", NDKArch, "libMGD.so");
-							if (!File.Exists(MaliLibSrcPath))
-							{
-								// in v4.3.0 library location was changed
-								MaliLibSrcPath = Path.Combine(MaliGraphicsDebuggerPath, "target", "android", "arm", "unrooted", NDKArch, "libMGD.so");
-							}
-							string MaliLibDstPath = Path.Combine(UnrealBuildPath, "libs", NDKArch, "libMGD.so");
-
-							Logger.LogInformation("Copying {MaliLibSrcPath} to {MaliLibDstPath}", MaliLibSrcPath, MaliLibDstPath);
-							File.Copy(MaliLibSrcPath, MaliLibDstPath, true);
-							File.SetLastWriteTimeUtc(MaliLibDstPath, File.GetLastWriteTimeUtc(MaliLibSrcPath));
-
-							string MaliVkLayerLibSrcPath = Path.Combine(MaliGraphicsDebuggerPath, "target", "android", "arm", "rooted", NDKArch, "libGLES_aga.so");
-							if (File.Exists(MaliVkLayerLibSrcPath))
-							{
-								string MaliVkLayerLibDstPath = Path.Combine(UnrealBuildPath, "libs", NDKArch, "libVkLayerAGA.so");
-								Logger.LogInformation("Copying {MaliVkLayerLibSrcPath} to {MaliVkLayerLibDstPath}", MaliVkLayerLibSrcPath, MaliVkLayerLibDstPath);
-								File.Copy(MaliVkLayerLibSrcPath, MaliVkLayerLibDstPath, true);
-								File.SetLastWriteTimeUtc(MaliVkLayerLibDstPath, File.GetLastWriteTimeUtc(MaliVkLayerLibSrcPath));
-							}
-						}
-					}
-					break;
-
-				// @TODO: Add NVIDIA Gfx Debugger
-				/*
-				case "nvidia":
-					{
-						Directory.CreateDirectory(UnrealBuildPath + "/libs/" + NDKArch);
-						File.Copy("F:/NVPACK/android-kk-egl-t124-a32/Stripped_libNvPmApi.Core.so", UnrealBuildPath + "/libs/" + NDKArch + "/libNvPmApi.Core.so", true);
-						File.Copy("F:/NVPACK/android-kk-egl-t124-a32/Stripped_libNvidia_gfx_debugger.so", UnrealBuildPath + "/libs/" + NDKArch + "/libNvidia_gfx_debugger.so", true);
-					}
-					break;
-				*/
-				default:
-					break;
-			}
-		}
-
 		void LogBuildSetup()
 		{
 			ConfigHierarchy Ini = GetConfigCacheIni(ConfigHierarchyType.Engine);
@@ -2689,7 +2635,6 @@ namespace UnrealBuildTool
 			bool bPackageForMetaQuest = IsPackagingForMetaQuest(CookFlavor, Ini);
 			Ini.GetBool("OnlineSubsystemGooglePlay.Store", "bSupportsInAppPurchasing", out bool bEnableIAP);
 			Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bShowLaunchImage", out bool bShowLaunchImage);
-			Ini.GetString("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "AndroidGraphicsDebugger", out string AndroidGraphicsDebugger);
 			Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bSupportAdMob", out bool bSupportAdMob);
 			Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bValidateTextureFormats", out bool bValidateTextureFormats);
 
@@ -3167,14 +3112,6 @@ namespace UnrealBuildTool
 					foreach (string Line in File.ReadAllLines(RequirementsAdditionsFile))
 					{
 						Text.AppendLine("\t" + Line);
-					}
-				}
-				if (AndroidGraphicsDebugger.ToLower() == "adreno")
-				{
-					string PermissionString = "\t<uses-permission android:name=\"com.qti.permission.PROFILER\"/>";
-					if (!Text.ToString().Contains(PermissionString, StringComparison.Ordinal))
-					{
-						Text.AppendLine(PermissionString);
 					}
 				}
 
@@ -5206,7 +5143,6 @@ popd
 				}
 				CopySwappy(UnrealBuildPath, NDKArch, Configuration);
 				CopyPSOService(UnrealBuildPath, UnrealPreBuiltFilesPath, NDKArch);
-				CopyGfxDebugger(UnrealBuildPath, NDKArch);
 				CopyVulkanValidationLayers(UnrealBuildPath, NDKArch, Configuration.ToString());
 
 				if (Sanitizer != AndroidToolChain.ClangSanitizer.None)
@@ -6135,22 +6071,6 @@ import java.util.Collection;
 			else
 			{
 				LoadUnrealDefault = @"		System.loadLibrary(""Unreal"");";
-			}
-
-			string AndroidGraphicsDebugger;
-			Ini.GetString("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "AndroidGraphicsDebugger", out AndroidGraphicsDebugger);
-			switch (AndroidGraphicsDebugger.ToLower())
-			{
-				case "mali":
-					LoadLibraryDefaults += "\t\ttry\n" +
-											"\t\t{\n" +
-											"\t\t\tSystem.loadLibrary(\"MGD\");\n" +
-											"\t\t}\n" +
-											"\t\tcatch (java.lang.UnsatisfiedLinkError e)\n" +
-											"\t\t{\n" +
-											"\t\t\tLog.debug(\"libMGD.so not loaded.\");\n" +
-											"\t\t}\n";
-					break;
 			}
 
 			if (bJavaPerfettoMarkers)
