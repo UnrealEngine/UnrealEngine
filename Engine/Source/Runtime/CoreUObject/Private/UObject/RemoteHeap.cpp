@@ -575,7 +575,7 @@ void FRemoteHeap::ExtractHeapRangeReadonly(uint64 StartAddress, uint64 Size, voi
 	uint64 DstAddressCursor = StartAddress;
 	uint64 DstSizeRemaining = Size;
 
-	bool bAnyUnavailable = false;
+	TArray<uint64, TInlineAllocator<8>> PendingUnavailable;
 
 	while (DstSizeRemaining)
 	{
@@ -591,13 +591,10 @@ void FRemoteHeap::ExtractHeapRangeReadonly(uint64 StartAddress, uint64 Size, voi
 		{
 			if (HeapLine.BaseAddress == LineAddressCursor)
 			{
-				UE_AUTORTFM_OPEN
-				{
-					UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("ExtractHeapRangeReadonly: line %llx found in mutable section"), LineAddressCursor);
+				UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("ExtractHeapRangeReadonly: line %llx found in mutable section"), LineAddressCursor);
 					
-					// found the data in the mutable section
-					FMemory::Memcpy(DstCursor, &HeapLine.Data[(uint32)LineOffset], SizeToCopy);
-				};
+				// found the data in the mutable section
+				FMemory::Memcpy(DstCursor, &HeapLine.Data[(uint32)LineOffset], SizeToCopy);
 
 				bFound = true;
 				break;
@@ -606,11 +603,6 @@ void FRemoteHeap::ExtractHeapRangeReadonly(uint64 StartAddress, uint64 Size, voi
 
 		if (!bFound)
 		{
-			UE_AUTORTFM_OPEN
-			{
-				ActiveRequest->RequestedLines.Add(LineAddressCursor);
-			};
-
 			// check the global cache
 			for(SRemoteHeapLineEntry& HeapLine : HeapLines)
 			{
@@ -619,11 +611,7 @@ void FRemoteHeap::ExtractHeapRangeReadonly(uint64 StartAddress, uint64 Size, voi
 					if (HeapLine.State == ERemoteHeapLineState::Exclusive)
 					{
 						UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("ExtractHeapRangeReadonly: line %llx found in readonly section"), LineAddressCursor);
-
-						UE_AUTORTFM_OPEN
-						{
-							FMemory::Memcpy(DstCursor, &HeapLine.Data[(uint32)LineOffset], SizeToCopy);
-						};
+						FMemory::Memcpy(DstCursor, &HeapLine.Data[(uint32)LineOffset], SizeToCopy);
 
 						bFound = true;
 					}
@@ -633,20 +621,28 @@ void FRemoteHeap::ExtractHeapRangeReadonly(uint64 StartAddress, uint64 Size, voi
 			}
 		}
 
+		if (!bFound)
+		{
+			PendingUnavailable.Add(LineAddressCursor);
+		}
+
 		LineAddressCursor += RemoteHeapLineSize;
 
 		DstCursor += SizeToCopy;
 		DstAddressCursor += SizeToCopy;
 		DstSizeRemaining -= SizeToCopy;
-
-		if (!bFound)
-		{
-			bAnyUnavailable = true;
-		}
 	}
 
-	if (bAnyUnavailable)
+	if (PendingUnavailable.Num() > 0)
 	{
+		UE_AUTORTFM_OPEN
+		{
+			for (uint64 UnavailableLine : PendingUnavailable)
+			{
+				ActiveRequest->RequestedLines.Add(UnavailableLine);
+			}
+		};
+
 		RemoteExecutor::AbortTransactionRequiresDependencies(TEXT("remote heap read"));
 	}
 #endif
@@ -664,7 +660,7 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 	uint64 SrcAddressCursor = StartAddress;
 	uint64 SrcSizeRemaining = Size;
 
-	bool bAnyUnavailable = false;
+	TArray<uint64, TInlineAllocator<8>> PendingUnavailable;
 
 	while (SrcSizeRemaining)
 	{
@@ -676,17 +672,14 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 		bool bFound = false;
 
 		// is this line locally mutable?
-		for(SRemoteHeapLineData& HeapLine : ActiveRequest->LocalMutatedLines)
+		for(SRemoteHeapLineData& MutableHeapLine : ActiveRequest->LocalMutatedLines)
 		{
-			if (HeapLine.BaseAddress == LineAddressCursor)
+			if (MutableHeapLine.BaseAddress == LineAddressCursor)
 			{
-				UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("InsertHeapRangeMutable: line %llx found in mutable section"), LineAddressCursor);
-
 				// found the data in the mutable section
-				UE_AUTORTFM_OPEN
-				{
-					FMemory::Memcpy(&HeapLine.Data[(uint32)LineOffset], SrcCursor, SizeToCopy);
-				};
+
+				UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("InsertHeapRangeMutable: line %llx found in mutable section"), LineAddressCursor);
+				FMemory::Memcpy(&MutableHeapLine.Data[(uint32)LineOffset], SrcCursor, SizeToCopy);
 
 				bFound = true;
 				break;
@@ -695,11 +688,6 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 
 		if (!bFound)
 		{
-			UE_AUTORTFM_OPEN
-			{
-				ActiveRequest->RequestedLines.Add(LineAddressCursor);
-			};
-
 			// can we pull a line into the mutable section?
 			for(SRemoteHeapLineEntry& HeapLine : HeapLines)
 			{
@@ -711,11 +699,7 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 
 						// make a copy of the cached line into the mutable section
 						SRemoteHeapLineData& MutableHeapLine = ActiveRequest->LocalMutatedLines.Emplace_GetRef(HeapLine);
-
-						UE_AUTORTFM_OPEN
-						{
-							FMemory::Memcpy(&MutableHeapLine.Data[(uint32)LineOffset], SrcCursor, SizeToCopy);
-						};
+						FMemory::Memcpy(&MutableHeapLine.Data[(uint32)LineOffset], SrcCursor, SizeToCopy);
 
 						bFound = true;
 					}
@@ -725,20 +709,28 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 			}
 		}
 
+		if (!bFound)
+		{
+			PendingUnavailable.Add(LineAddressCursor);
+		}
+
 		LineAddressCursor += RemoteHeapLineSize;
 
 		SrcCursor += SizeToCopy;
 		SrcAddressCursor += SizeToCopy;
 		SrcSizeRemaining -= SizeToCopy;
-
-		if (!bFound)
-		{
-			bAnyUnavailable = true;
-		}
 	}
 
-	if (bAnyUnavailable)
+	if (PendingUnavailable.Num() > 0)
 	{
+		UE_AUTORTFM_OPEN
+		{
+			for (uint64 UnavailableLine : PendingUnavailable)
+			{
+				ActiveRequest->RequestedLines.Add(UnavailableLine);
+			}
+		};
+
 		RemoteExecutor::AbortTransactionRequiresDependencies(TEXT("remote heap write"));
 	}
 #endif

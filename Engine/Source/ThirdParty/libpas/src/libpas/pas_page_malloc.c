@@ -371,6 +371,10 @@ static void decommit_impl(void* ptr, size_t size,
                           pas_mmap_capability mmap_capability)
 {
     static const bool verbose = false;
+
+    if (mmap_capability == pas_may_not_mmap_or_commit) {
+        return;
+    }
     
     uintptr_t base_as_int;
     uintptr_t end_as_int;

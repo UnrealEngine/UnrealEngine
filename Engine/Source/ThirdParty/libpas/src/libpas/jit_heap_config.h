@@ -189,7 +189,7 @@ PAS_HEAP_CONFIG_SPECIALIZATION_DECLARATIONS(jit_heap_config);
             .shared_payload_size = 0, \
             .exclusive_payload_size = JIT_SMALL_PAGE_SIZE, \
             .shared_logging_mode = pas_segregated_deallocation_no_logging_mode, \
-            .exclusive_logging_mode = pas_segregated_deallocation_size_oblivious_logging_mode, \
+            .exclusive_logging_mode = pas_segregated_deallocation_no_logging_mode, \
             .use_reversed_current_word = PAS_ARM64, \
             .check_deallocation = false, \
             .enable_empty_word_eligibility_optimization_for_shared = false, \
