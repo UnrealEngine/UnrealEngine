@@ -47,6 +47,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Visualization")
 	FVector MeshOffset = {-100.0, 0.0, 0.0};
 
+	UPROPERTY(EditAnywhere, Category = "Visualization", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float MeshTranslucency = 0.0f;
+
 public:
 	void StartMeshConform();
 
@@ -93,6 +96,7 @@ protected:
 	
 private:
 	void OnTargetMeshChange();
+	void OnTargetMeshTranslucencyChanged();
 	void UpdateMeshLocationFromOffset() const;
 	void OnCharacterStateChanged();
 	void Initialize3DKeyPoints();
@@ -116,6 +120,9 @@ private:
 	
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacter> MetaHumanCharacter = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> ImportMeshMaterial = nullptr;
 	
 	TUniquePtr<UE::Geometry::FDynamicMesh3> CharacterBodyDynamicMesh;
 	TUniquePtr<UE::Geometry::FDynamicMesh3> CharacterFaceDynamicMesh;

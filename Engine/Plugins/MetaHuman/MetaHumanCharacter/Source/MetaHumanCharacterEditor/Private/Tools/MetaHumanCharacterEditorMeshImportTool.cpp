@@ -14,6 +14,7 @@
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "TransformTypes.h"
@@ -317,6 +318,8 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 	MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	UMetaHumanCharacterEditorSubsystem* MetaHumanSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	
+	ImportMeshMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_ImportToolMesh.M_ImportToolMesh'"));
+	
 	KeyPointsMechanic3D = NewObject<UMeshTarget3DKeyPointMechanic>(this);
 	KeyPointsMechanic3D->Setup(this);
 
@@ -570,6 +573,11 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 		OnTargetMeshChange();
 	}
 
+	if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MeshTranslucency))
+	{
+		OnTargetMeshTranslucencyChanged();
+	}
+
 	UpdateMeshLocationFromOffset();
 }
 
@@ -663,30 +671,26 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshChange()
 	
 	TargetMeshAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(DynamicMeshComponent->GetMesh());
 		
-	if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Mesh))
+	UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ImportMeshMaterial, DynamicMeshComponent);
+	DynamicMeshComponent->SetMaterial(0, MID);
+	
+	Initialize3DKeyPoints();
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshTranslucencyChanged()
+{
+	if (!DynamicMeshComponent) 
 	{
-		const TArray<FStaticMaterial>& StaticMats = StaticMesh->GetStaticMaterials();
-		for (int32 i = 0; i < StaticMats.Num(); ++i)
-		{
-			if (UMaterialInterface* Mat = StaticMats[i].MaterialInterface)
-			{
-				DynamicMeshComponent->SetMaterial(i, Mat);
-			}
-		}
-	}
-	else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Mesh))
-	{
-		const TArray<FSkeletalMaterial>& SkelMats = SkeletalMesh->GetMaterials();
-		for (int32 i = 0; i < SkelMats.Num(); ++i)
-		{
-			if (UMaterialInterface* Mat = SkelMats[i].MaterialInterface)
-			{
-				DynamicMeshComponent->SetMaterial(i, Mat);
-			}
-		}
+		return;
 	}
 
-	Initialize3DKeyPoints();
+	for (int32 Slot = 0; Slot < DynamicMeshComponent->GetMaterials().Num(); ++Slot)
+	{
+		if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(DynamicMeshComponent->GetMaterial(Slot)))
+		{
+			MID->SetScalarParameterValue(TEXT("Opacity"), MeshImportProperties->MeshTranslucency);
+		}
+	}
 }
 
 void UMetaHumanCharacterEditorMeshImportTool::RebuildCharacterDynamicMeshes(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices)
