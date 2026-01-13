@@ -377,6 +377,7 @@ void SReferenceSkeletonTree::Construct(const FArguments& InArgs)
 					SAssignNew(TreeView, SRefSkeletonTreeView)
 					.TreeItemsSource(&RootElements)
 					.SelectionMode(ESelectionMode::Multi)
+					.AllowInvisibleItemSelection(true)
 					.OnGenerateRow_Lambda( [this](
 						TSharedPtr<FBoneElement> InItem,
 						const TSharedRef<STableViewBase>& OwnerTable) -> TSharedRef<ITableRow>
