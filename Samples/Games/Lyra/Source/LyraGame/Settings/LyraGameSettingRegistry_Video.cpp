@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CustomSettings/LyraSettingAction_SafeZoneEditor.h"
+#include "CustomSettings/LyraSettingValueDiscrete_Display.h"
 #include "CustomSettings/LyraSettingValueDiscrete_MobileFPSType.h"
 #include "CustomSettings/LyraSettingValueDiscrete_OverallQuality.h"
 #include "CustomSettings/LyraSettingValueDiscrete_Resolution.h"
@@ -18,6 +19,14 @@
 #include "Performance/LyraPerformanceSettings.h"
 #include "Player/LyraLocalPlayer.h"
 #include "RHIGlobals.h"
+
+#if PLATFORM_WINDOWS
+#include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#define SUPPORTS_DISPLAY_SETTING 1
+#else
+#define SUPPORTS_DISPLAY_SETTING 0
+#endif
 
 #define LOCTEXT_NAMESPACE "Lyra"
 
@@ -133,6 +142,10 @@ UGameSettingCollection* ULyraGameSettingRegistry::InitializeVideoSettings(ULyraL
 	Screen->Initialize(InLocalPlayer);
 
 	UGameSettingValueDiscreteDynamic_Enum* WindowModeSetting = nullptr;
+#if SUPPORTS_DISPLAY_SETTING
+	ULyraSettingValueDiscrete_Display* DisplaySetting = nullptr;
+#endif
+	ULyraSettingValueDiscrete_Resolution* ResolutionSetting = nullptr;
 	UGameSetting* MobileFPSType = nullptr;
 
 	// Display
@@ -164,6 +177,18 @@ UGameSettingCollection* ULyraGameSettingRegistry::InitializeVideoSettings(ULyraL
 		}
 		//----------------------------------------------------------------------------------
 		{
+#if SUPPORTS_DISPLAY_SETTING
+			ULyraSettingValueDiscrete_Display* Setting = NewObject<ULyraSettingValueDiscrete_Display>();
+			Setting->SetDevName(TEXT("Display"));
+			Setting->SetDisplayName(LOCTEXT("Display_Name", "Display"));
+			Setting->SetDescriptionRichText(LOCTEXT("Display_Description", "The display on which the window should be displayed."));
+
+			Display->AddSetting(Setting);
+			DisplaySetting = Setting;
+#endif
+		}
+		//----------------------------------------------------------------------------------
+		{
 			ULyraSettingValueDiscrete_Resolution* Setting = NewObject<ULyraSettingValueDiscrete_Resolution>();
 			Setting->SetDevName(TEXT("Resolution"));
 			Setting->SetDisplayName(LOCTEXT("Resolution_Name", "Resolution"));
@@ -179,13 +204,72 @@ UGameSettingCollection* ULyraGameSettingRegistry::InitializeVideoSettings(ULyraL
 				}
 			}));
 
+#if SUPPORTS_DISPLAY_SETTING
+			Setting->AddEditDependency(DisplaySetting);
+#endif
+
 			Display->AddSetting(Setting);
+			ResolutionSetting = Setting;
 		}
 		//----------------------------------------------------------------------------------
 		{
 			AddPerformanceStatPage(Display, InLocalPlayer);
 		}
 		//----------------------------------------------------------------------------------
+
+#if PLATFORM_WINDOWS
+		// On Windows, users can change window mode (and indirectly resolution) by pressing ALT+Enter.
+		// Register a delegate to respond to any change so that we correctly refresh the UI.
+		if (UGameInstance* GameInstance = InLocalPlayer->GetGameInstance())
+		{
+			if (UGameViewportClient* ViewportClient = GameInstance->GetGameViewportClient())
+			{
+				ViewportClient->OnWindowDisplayChanged().AddWeakLambda(Display,
+					[DisplaySetting]()
+					{
+						if (DisplaySetting)
+						{
+							DisplaySetting->RefreshEditableState();
+						}
+					});
+				ViewportClient->OnToggleFullscreen().AddWeakLambda(Display,
+					[WindowModeSetting, DisplaySetting, ResolutionSetting](bool bIsFullscreen)
+					{
+						if (WindowModeSetting)
+						{
+							WindowModeSetting->RefreshEditableState();
+						}
+						if (DisplaySetting)
+						{
+							DisplaySetting->RefreshEditableState();
+						}
+						if (ResolutionSetting)
+						{
+							ResolutionSetting->RefreshEditableState();
+						}
+					});
+			}
+			if (ULyraSettingsLocal* GameUserSettings = InLocalPlayer->GetLocalSettings()->Get())
+			{
+				GameUserSettings->OnGameUserSettingsVideoRevert.AddWeakLambda(Display,
+					[WindowModeSetting, DisplaySetting, ResolutionSetting]()
+					{
+						if (WindowModeSetting)
+						{
+							WindowModeSetting->RefreshEditableState();
+						}
+						if (DisplaySetting)
+						{
+							DisplaySetting->RefreshEditableState();
+						}
+						if (ResolutionSetting)
+						{
+							ResolutionSetting->RefreshEditableState();
+						}
+					});
+			}
+		}
+#endif
 	}
 
 	// Graphics
