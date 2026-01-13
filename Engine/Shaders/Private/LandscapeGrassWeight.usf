@@ -42,7 +42,7 @@ void VSMain(
 	WorldPosition.xyz += WPO;
 #if VF_USE_PRIMITIVE_SCENE_DATA
 	FDFVector3 AbsoluteWorldPosition = DFFastSubtract(WorldPosition.xyz, ResolvedView.PreViewTranslation);
-	Output.LocalPosZ = DFMultiplyDemote(AbsoluteWorldPosition, VertexFactoryGetWorldToLocal(VFIntermediates)).z;
+	Output.LocalPosZ = DFMultiplyAffineDemote(AbsoluteWorldPosition, VertexFactoryGetWorldToLocal(VFIntermediates)).z;
 #endif // VF_USE_PRIMITIVE_SCENE_DATA
 	Output.FactoryInterpolants = VertexFactoryGetInterpolantsVSToPS(Input, VFIntermediates, VertexParameters);
 

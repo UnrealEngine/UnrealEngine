@@ -45,7 +45,7 @@ void InvalidateInstancePages(FVirtualShadowMapProjectionShaderData ProjectionDat
 	const bool bDirectionalLight = (ProjectionData.LightType == LIGHT_TYPE_DIRECTIONAL);
 
 	// NOTE: This is the *shadow view*'s translated world, not primary view
-	float4x4 LocalToTranslatedWorld = DFMultiplyTranslationDemote(InstanceSceneData.LocalToWorld, ProjectionData.PreViewTranslation);
+	float4x4 LocalToTranslatedWorld = DFMultiplyAffineTranslationDemote(InstanceSceneData.LocalToWorld, ProjectionData.PreViewTranslation);
 
 	// distance cull invalidations for local lights
 	if (!bDirectionalLight)

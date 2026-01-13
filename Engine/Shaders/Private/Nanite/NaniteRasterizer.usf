@@ -1057,8 +1057,8 @@ FRay GetLocalRay( FNaniteView NaniteView, FInstanceSceneData InstanceData, float
 	}
 	
 	FRay RayLocal;
-	RayLocal.Origin		= DFMultiplyDemote( RayWorldOrigin,		InstanceData.WorldToLocal );
-	RayLocal.Direction	= DFMultiplyVector( RayWorldDirection,	InstanceData.WorldToLocal );
+	RayLocal.Origin		= DFMultiplyAffineDemote( RayWorldOrigin, InstanceData.WorldToLocal );
+	RayLocal.Direction	= DFMultiplyVector( RayWorldDirection, InstanceData.WorldToLocal );
 	RayLocal.Time[0] = 0;		// TODO NaniteView.NearPlane
 	RayLocal.Time[1] = 1e24;
 	return RayLocal;

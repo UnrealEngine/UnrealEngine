@@ -61,7 +61,7 @@ void DrawImposter( FNaniteView NaniteView, FInstanceSceneData InstanceData, uint
 			}
 	
 			FRay RayLocal;
-			RayLocal.Origin		= DFMultiplyDemote( RayWorldOrigin, InstanceData.WorldToLocal );
+			RayLocal.Origin		= DFMultiplyAffineDemote( RayWorldOrigin, InstanceData.WorldToLocal );
 			RayLocal.Direction	= DFMultiplyVector( RayWorldDirection, InstanceData.WorldToLocal );
 
 			uint2 ImposterPixel = RayIntersectImposter( RayLocal, ImposterIndex, BoundsCenter, BoundsExtent, Noise );

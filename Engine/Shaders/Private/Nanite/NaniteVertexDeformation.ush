@@ -345,7 +345,7 @@ ENCODED_VELOCITY_TYPE CalculateNaniteVelocity(FNaniteView NaniteView, FInstanceS
 	const bool bActiveSkinning = Cluster.bSkinning && GetInstanceViewData(InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId).bIsDeforming;
 
 	const FDFVector3 WorldPos = SvPositionToWorld(SvPosition);
-	const float3 PostDeformPos = DFMultiplyDemote(WorldPos, InstanceData.WorldToLocal);
+	const float3 PostDeformPos = DFMultiplyAffineDemote(WorldPos, InstanceData.WorldToLocal);
 	float3 PrevPostDeformPos = PostDeformPos;
 
 #if USE_SKINNING

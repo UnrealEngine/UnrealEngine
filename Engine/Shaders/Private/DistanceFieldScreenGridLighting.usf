@@ -89,7 +89,7 @@ void HemisphereConeTraceAgainstTileCulledObjects(uint ObjectIndex, uint OutputBa
 	{
 		FDFObjectData DFObjectData = LoadDFObjectData(ObjectIndex);
 
-		float3 VolumeShadingPosition = DFMultiplyDemote(WorldShadingPosition, DFObjectData.WorldToVolume);
+		float3 VolumeShadingPosition = DFMultiplyAffineDemote(WorldShadingPosition, DFObjectData.WorldToVolume);
 		float BoxDistance = ComputeDistanceFromBoxToPoint(-DFObjectData.VolumePositionExtent, DFObjectData.VolumePositionExtent, VolumeShadingPosition) * DFObjectData.VolumeScale;
 
 		BRANCH

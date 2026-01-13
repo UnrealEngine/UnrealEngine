@@ -165,7 +165,7 @@ FDFVector3 GetHeightfieldWorldPositionAndNormal(uint HeightfieldIndex, float2 Lo
 	Visibility = 1.f - dot(SampleVisibility, GetVisibilityMask(HeightfieldIndex));
 
 	float3 HeightfieldLocalPosition = float3(LocalPosition, HeightfieldHeight);
-	FDFVector3 HeightfieldWorldPosition = DFMultiply(HeightfieldLocalPosition, GetLocalToWorld(HeightfieldIndex));
+	FDFVector3 HeightfieldWorldPosition = DFMultiplyAffine(HeightfieldLocalPosition, GetLocalToWorld(HeightfieldIndex));
 
 	return HeightfieldWorldPosition;
 }

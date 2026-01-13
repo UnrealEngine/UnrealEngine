@@ -210,7 +210,7 @@ void SetInstanceLocalToWorld(inout FVertexFactoryInterpolantsVSToPS Interpolants
 FDFMatrix GetInstanceLocalToWorld(FVertexFactoryInterpolantsVSToPS Interpolants)
 {
 	float4x4 InstanceLocalToTranslatedWorld = transpose(float4x4(Interpolants.InstanceLocalToWorld[0], Interpolants.InstanceLocalToWorld[1], Interpolants.InstanceLocalToWorld[2], float4(0.0f, 0.0f, 0.0f, 1.0f)));
-	return DFMultiplyTranslation(InstanceLocalToTranslatedWorld, DFNegate(ResolvedView.PrevPreViewTranslation));
+	return DFMultiplyAffineTranslation(InstanceLocalToTranslatedWorld, DFNegate(ResolvedView.PrevPreViewTranslation));
 }
 #endif
 
@@ -228,6 +228,6 @@ void SetInstanceWorldToLocal(inout FVertexFactoryInterpolantsVSToPS Interpolants
 FDFInverseMatrix GetInstanceWorldToLocal(FVertexFactoryInterpolantsVSToPS Interpolants)
 {
 	float4x4 InstanceTranslatedWorldToLocal = transpose(float4x4(Interpolants.InstanceWorldToLocal[0], Interpolants.InstanceWorldToLocal[1], Interpolants.InstanceWorldToLocal[2], float4(0.0f, 0.0f, 0.0f, 1.0f)));
-	return DFMultiplyTranslation(ResolvedView.PrevPreViewTranslation, InstanceTranslatedWorldToLocal);
+	return DFMultiplyTranslationAffine(ResolvedView.PrevPreViewTranslation, InstanceTranslatedWorldToLocal);
 }
 #endif

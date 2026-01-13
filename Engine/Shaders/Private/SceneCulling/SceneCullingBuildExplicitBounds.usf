@@ -96,7 +96,7 @@ void ProcessInstance(uint InstanceId, FDFVector3 WorldToBlockRelativeTranslation
 	if (PrimitiveId != INVALID_PRIMITIVE_ID)
 	{
 		FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked(InstanceId);
-		float4x4 LocalToBlockRelativeWorld = DFFastMultiplyTranslationDemote(InstanceData.LocalToWorld, WorldToBlockRelativeTranslation);
+		float4x4 LocalToBlockRelativeWorld = DFFastMultiplyAffineTranslationDemote(InstanceData.LocalToWorld, WorldToBlockRelativeTranslation);
 		FAabb RelBounds = TransformAABB(LocalToBlockRelativeWorld, InstanceData.LocalBoundsCenter, InstanceData.LocalBoundsExtent);
 		InOutAttributes.Aabb.Min = min(InOutAttributes.Aabb.Min, RelBounds.Min);
 		InOutAttributes.Aabb.Max = max(InOutAttributes.Aabb.Max, RelBounds.Max);

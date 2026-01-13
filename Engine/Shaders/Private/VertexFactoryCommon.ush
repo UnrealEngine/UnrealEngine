@@ -103,7 +103,7 @@
 
 FDFVector3 TransformLocalToWorld(float3 LocalPosition, FDFMatrix LocalToWorld)
 {
-	return DFMultiply(LocalPosition, LocalToWorld);
+	return DFMultiplyAffine(LocalPosition, LocalToWorld);
 }
 
 FDFVector3 TransformLocalToWorld(float3 LocalPosition)

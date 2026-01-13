@@ -11,7 +11,7 @@ float GetDistanceToMeshDistanceField(int DFIndex, const FDFVector3 LWCWorldPosit
 	FDFObjectData DFObjectData = LoadDFObjectData(DFIndex);
 
 	// DistanceToNearestSurfaceForObject()
-	const float3 VolumePosition = DFMultiplyDemote(LWCWorldPosition, DFObjectData.WorldToVolume);
+	const float3 VolumePosition = DFMultiplyAffineDemote(LWCWorldPosition, DFObjectData.WorldToVolume);
 	const float3 ClampedVolumePosition = clamp(VolumePosition, -DFObjectData.VolumePositionExtent, DFObjectData.VolumePositionExtent);
 
 	const float3 ToBox = (abs(ClampedVolumePosition) - DFObjectData.VolumePositionExtent) * DFObjectData.VolumeToWorldScale;
@@ -37,7 +37,7 @@ void ComputeClosestPointMeshDistanceField(int DFIndex, const FDFVector3 LWCWorld
 {
 	FDFObjectData DFObjectData = LoadDFObjectData(DFIndex);
 	
-	const float3 VolumePosition = DFMultiplyDemote(LWCWorldPosition, DFObjectData.WorldToVolume);
+	const float3 VolumePosition = DFMultiplyAffineDemote(LWCWorldPosition, DFObjectData.WorldToVolume);
 	const float3 ClampedVolumePosition = clamp(VolumePosition, -DFObjectData.VolumePositionExtent, DFObjectData.VolumePositionExtent);
 	
 	uint NumMips = LoadDFAssetData(DFObjectData.AssetIndex, 0).NumMips;
@@ -62,7 +62,7 @@ void ComputeClosestPointMeshDistanceField(int DFIndex, const FDFVector3 LWCWorld
 	{
 		OutClosestNormal = WorldGradient / WorldGradientLength;
 
-		const float3 WorldClampedPosition = DFDemote(DFMultiply(ClampedVolumePosition, DFObjectData.VolumeToWorld));
+		const float3 WorldClampedPosition = DFDemote(DFMultiplyAffine(ClampedVolumePosition, DFObjectData.VolumeToWorld));
 		OutClosestPosition = WorldClampedPosition - OutClosestNormal * GridSampledDistance;
 	}
 }

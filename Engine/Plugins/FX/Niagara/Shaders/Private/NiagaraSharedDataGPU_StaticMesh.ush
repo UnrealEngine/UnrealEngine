@@ -50,7 +50,7 @@ void ComputeClosestPointMeshDistanceField_LWCTiled(int DFIndex, const float3 Wor
 	const FLWCVector3 TiledLWCPos = MakeLWCVector3(GetEngineOwnerLWCTile(), WorldPosition);
 	const FDFVector3 LWCWorldPosition = DFFromTileOffset_Hack(TiledLWCPos);
 	
-	const float3 VolumePosition = DFMultiplyDemote(LWCWorldPosition, DFObjectData.WorldToVolume);
+	const float3 VolumePosition = DFMultiplyAffineDemote(LWCWorldPosition, DFObjectData.WorldToVolume);
 	const float3 ClampedVolumePosition = clamp(VolumePosition, -DFObjectData.VolumePositionExtent, DFObjectData.VolumePositionExtent);
 	
 	uint NumMips = LoadDFAssetData(DFObjectData.AssetIndex, 0).NumMips;
@@ -75,7 +75,7 @@ void ComputeClosestPointMeshDistanceField_LWCTiled(int DFIndex, const float3 Wor
 	{
 		OutClosestNormal = WorldGradient / WorldGradientLength;
 		
-		const FDFVector3 WorldClampedPosition = DFMultiply(ClampedVolumePosition, DFObjectData.VolumeToWorld);
+		const FDFVector3 WorldClampedPosition = DFMultiplyAffine(ClampedVolumePosition, DFObjectData.VolumeToWorld);
 		const float3 TiledWorldClampedPosition = DFSubtractDemote(WorldClampedPosition, LWCGetTileOffset(TiledLWCPos));
 		OutClosestPosition = TiledWorldClampedPosition - OutClosestNormal * GridSampledDistance;
 	}
