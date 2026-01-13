@@ -558,11 +558,17 @@ namespace Chaos
 	{
 		for (Private::FPBDIslandConstraint* IslandConstraint : IslandConstraints)
 		{
-			FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
+			// Validate the constraint sleep state matches between the FPBDIslandConstraint and FConstraintHandle
+			ensureMsgf(IslandConstraint->IsSleeping() == IslandConstraint->GetConstraint()->IsSleeping(),
+				TEXT("Mismatch in constraint sleep state. Particle 0: %s, Particle 1: %s."),
+				*(IslandConstraint->GetConstraint()->GetConstrainedParticles()[0]->GetDebugName()),
+				*(IslandConstraint->GetConstraint()->GetConstrainedParticles()[1]->GetDebugName()));
 
 			// Filter out sleeping constraints in any partially sleeping island
-			if (!Constraint->IsSleeping())
+			if (!IslandConstraint->IsSleeping())
 			{
+				FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
+
 				// We will only ever be given constraints from our container (NOTE: AsUnsafe asserts in dev)
 				FPBDCollisionConstraint& CollisionConstraint = Constraint->AsUnsafe<FPBDCollisionConstraintHandle>()->GetContact();
 

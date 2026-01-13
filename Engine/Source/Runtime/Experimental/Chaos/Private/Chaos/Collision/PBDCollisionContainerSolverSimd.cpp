@@ -361,6 +361,7 @@ namespace Chaos
 			}
 
 			// Make sure we have enough constraint rows for these constraints (space is pre-allocated)
+			// @todo(chaos): If there are many sleeping constraints, we will be overallocating here.
 			if (SimdData.SimdConstraints.Num() < IslandLaneNumConstraints + IslandConstraints.Num())
 			{
 				SimdData.SimdConstraints.SetNumZeroed(IslandLaneNumConstraints + IslandConstraints.Num(), EAllowShrinking::No);
@@ -369,12 +370,18 @@ namespace Chaos
 			// Add all the constraints in the island to the selected lane
 			int32 NumActiveConstraints = 0;
 			for (Private::FPBDIslandConstraint* IslandConstraint : IslandConstraints)
-			{				
-				FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
+			{
+				// Validate the constraint sleep state matches between the FPBDIslandConstraint and FConstraintHandle
+				ensureMsgf(IslandConstraint->IsSleeping() == IslandConstraint->GetConstraint()->IsSleeping(),
+					TEXT("Mismatch in constraint sleep state. Particle 0: %s, Particle 1: %s."),
+					*(IslandConstraint->GetConstraint()->GetConstrainedParticles()[0]->GetDebugName()),
+					*(IslandConstraint->GetConstraint()->GetConstrainedParticles()[1]->GetDebugName()));
 
 				// Filter out sleeping constraints in any partially sleeping island
-				if (!Constraint->IsSleeping())
+				if (!IslandConstraint->IsSleeping())
 				{
+					FConstraintHandle* Constraint = IslandConstraint->GetConstraint();
+
 					// NOTE: We will only ever be given constraints from our container (asserts in non-shipping)
 					FPBDCollisionConstraint& CollisionConstraint = Constraint->AsUnsafe<FPBDCollisionConstraintHandle>()->GetContact();
 

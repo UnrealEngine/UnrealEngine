@@ -174,6 +174,8 @@ namespace Chaos::Private
 		// An integer ID for an island (for debug only). @see FPBDIsland::GetIslandId()
 		CHAOS_API int32 GetIslandId() const;
 
+		bool IsSleeping() const { return Flags.bIsSleeping; }
+
 	private:
 		friend class FPBDIslandManager;
 		friend class FPBDIsland;
