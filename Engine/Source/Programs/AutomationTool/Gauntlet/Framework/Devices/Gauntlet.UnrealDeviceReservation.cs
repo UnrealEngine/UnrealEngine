@@ -15,6 +15,11 @@ namespace Gauntlet
 		protected List<ProblemDevice> ProblemDevices { get; private set; } = new List<ProblemDevice>();
 		private static object LockObject = new object();
 
+		private static readonly HordeDeviceReservationService.Options ForceReleaseOption = new HordeDeviceReservationService.Options()
+		{
+			bForceDelete = true
+		};
+
 		public bool TryReserveDevices(Dictionary<UnrealDeviceTargetConstraint, int> RequiredDeviceTypes, int ExpectedNumberOfDevices, bool bAllowPartialReservations = false)
 		{
 			// First, determine if this is a partial reservation. In the event a device is considered a problem device, don't discard all devices.
@@ -97,7 +102,7 @@ namespace Gauntlet
 				}
 
 				// Release any devices that were skipped
-				DevicePool.Instance.ReleaseDevices(SkippedDevices);
+				DevicePool.Instance.ReleaseDevices(SkippedDevices, ForceReleaseOption);
 
 				// Obtain connections to any required devices.
 				EstablishDeviceConnections(AcquiredDevices);
@@ -124,7 +129,7 @@ namespace Gauntlet
 					}
 					else
 					{
-						DevicePool.Instance.ReleaseDevices(AcquiredDevices);
+						DevicePool.Instance.ReleaseDevices(AcquiredDevices, ForceReleaseOption);
 					}
 
 					return false;
@@ -142,7 +147,7 @@ namespace Gauntlet
 			return true;
 		}
 
-		public void ReleaseDevices()
+		public void ReleaseDevices(bool bForceClearServiceReservations = false)
 		{
 			if ((ReservedDevices != null) && (ReservedDevices.Count() > 0))
 			{
@@ -150,7 +155,12 @@ namespace Gauntlet
 				{
 					IDeviceUsageReporter.RecordEnd(Device.Name, Device.Platform, IDeviceUsageReporter.EventType.Device);
 				}
-				DevicePool.Instance.ReleaseDevices(ReservedDevices);
+
+				IDeviceReservationService.Options ServiceOptions = bForceClearServiceReservations && HordeDeviceReservationService.Enabled
+					? ForceReleaseOption
+					: null;
+				DevicePool.Instance.ReleaseDevices(ReservedDevices, ServiceOptions);
+
 				ReservedDevices.Clear();
 			}
 		}

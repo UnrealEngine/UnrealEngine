@@ -837,7 +837,7 @@ namespace Gauntlet
 			{
 				if(Globals.CancelSignalled)
 				{
-					ReleaseSessionDevices();
+					ReleaseSessionDevices(true);
 					return false;
 				}
 
@@ -852,7 +852,7 @@ namespace Gauntlet
 			}
 
 			Log.Error("Failed to reserve devices after {Attempts} attempts", Attempts);
-			ReleaseSessionDevices();
+			ReleaseSessionDevices(true);
 			return false;
 		}
 
@@ -917,7 +917,7 @@ namespace Gauntlet
 				if(!TryAssignDevicesToRoles())
 				{
 					// If device assignment fails, reservations were likely deleted at an unexpected time.
-					ReleaseSessionDevices();
+					ReleaseSessionDevices(true);
 					continue;
 				}
 
@@ -932,7 +932,7 @@ namespace Gauntlet
 					if(IsOutOfSpaceException(Ex) || IsOverlayException(Ex) || Ex is not DeviceException)
 					{
 						RemainingAttempts = 0;
-						ReleaseSessionDevices();
+						ReleaseSessionDevices(true);
 						continue;
 					}
 					else if (RemainingAttempts > 1)
@@ -946,7 +946,7 @@ namespace Gauntlet
 
 				if (Globals.CancelSignalled)
 				{
-					ReleaseSessionDevices();
+					ReleaseSessionDevices(true);
 					return null;
 				}
 
@@ -969,7 +969,7 @@ namespace Gauntlet
 
 				if (Globals.CancelSignalled)
 				{
-					ReleaseSessionDevices();
+					ReleaseSessionDevices(true);
 					return null;
 				}
 
@@ -1018,7 +1018,7 @@ namespace Gauntlet
 			}
 		}
 
-		public void ReleaseSessionDevices()
+		public void ReleaseSessionDevices(bool bForce = false)
 		{
 			// Terminate any running apps
 			if (SessionInstance != null && SessionInstance.RunningRoles != null)
@@ -1036,7 +1036,7 @@ namespace Gauntlet
 				return;
 			}
 
-			UnrealDeviceReservation.ReleaseDevices();
+			UnrealDeviceReservation.ReleaseDevices(bForce);
 
 			RolesToDevices.Clear();
 			RolesToConfigs.Clear();
@@ -1575,7 +1575,7 @@ namespace Gauntlet
 
 				if (InstallSuccess == false)
 				{
-					ReleaseSessionDevices();
+					ReleaseSessionDevices(true);
 
 					if (SessionRetries == 0)
 					{
@@ -1641,7 +1641,7 @@ namespace Gauntlet
 								RunningRole.AppInstance.Device.Disconnect();
 							}
 
-							ReleaseSessionDevices();
+							ReleaseSessionDevices(true);
 
 							if (SessionRetries == 0)
 							{

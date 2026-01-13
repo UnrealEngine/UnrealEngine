@@ -848,7 +848,7 @@ namespace Gauntlet
 			return true;
 		}
 
-		public bool ReserveDevicesFromService(Dictionary<UnrealDeviceTargetConstraint, int> DeviceTypes)
+		public bool ReserveDevicesFromService(Dictionary<UnrealDeviceTargetConstraint, int> DeviceTypes, IDeviceReservationService.Options Options = null)
 		{
 			// Flatten the required devices into an enumerable
 			List<UnrealDeviceTargetConstraint> RequiredDeviceConstraints = DeviceTypes
@@ -891,7 +891,7 @@ namespace Gauntlet
 
 			foreach (var ReservationPair in ServiceMapping)
 			{
-				if (!ReservationPair.Key.ReserveDevicesFromService(ReservationPair.Value))
+				if (!ReservationPair.Key.ReserveDevicesFromService(ReservationPair.Value, Options))
 				{
 					Log.Info("Failed to reserve all devices from service. See above log for details");
 					return false;
@@ -919,8 +919,9 @@ namespace Gauntlet
 		/// <summary>
 		/// Release all devices in the provided list from our reserved list
 		/// </summary>
-		/// <param name="DeviceList"></param>
-		public void ReleaseDevices(IEnumerable<ITargetDevice> DeviceList)
+		/// <param name="DeviceList">Devices to release</param>
+		/// <param name="ServiceOptions">Options for releasing devices to a reservation service (where appropriate)</param>
+		public void ReleaseDevices(IEnumerable<ITargetDevice> DeviceList, IDeviceReservationService.Options ServiceOptions = null)
 		{
 			if (DeviceList == null || !DeviceList.Any())
 			{
@@ -939,7 +940,7 @@ namespace Gauntlet
 					}
 					else if (TryGetDevicesReservationService(Device, out IDeviceReservationService Service))
 					{
-						Service.ReleaseDevices([Device]);
+						Service.ReleaseDevices([Device], ServiceOptions);
 					}
 					else
 					{

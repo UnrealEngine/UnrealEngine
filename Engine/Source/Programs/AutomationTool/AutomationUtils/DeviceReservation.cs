@@ -546,7 +546,7 @@ namespace AutomationTool.DeviceReservation
 			Utils.InvokeAPI(BaseUri.AppendPath("api/v1/reservations/" + Guid.ToString()), "PUT", NewDuration);
 		}
 
-		public void Delete(Uri BaseUri, bool Force = true)
+		public void Delete(Uri BaseUri, bool Force = false)
 		{
 			string Path = $"api/v1/reservations/{Guid}";
 			Uri DeleteUri = BaseUri.AppendPath(Path);

@@ -21,11 +21,16 @@ namespace Gauntlet
 	/// </summary>
 	public interface IDeviceReservationService : IDisposable
 	{
+		public class Options
+		{ }
+
 		static virtual bool Enabled { get; }
 		List<ITargetDevice> ReservedDevices { get; }
 		bool CanSupportDeviceConstraint(UnrealDeviceTargetConstraint Constraint);
-		bool ReserveDevicesFromService(IEnumerable<UnrealDeviceTargetConstraint> RequestedDevices);
-		void ReleaseDevices(IEnumerable<ITargetDevice> Devices);
+		bool ReserveDevicesFromService(IEnumerable<UnrealDeviceTargetConstraint> RequestedDevices) => ReserveDevicesFromService(RequestedDevices, null);
+		bool ReserveDevicesFromService(IEnumerable<UnrealDeviceTargetConstraint> RequestedDevices, Options? Options);
+		void ReleaseDevices(IEnumerable<ITargetDevice> Devices) => ReleaseDevices(Devices, null);
+		void ReleaseDevices(IEnumerable<ITargetDevice> Devices, Options? Options);
 		void ReportDeviceError(string DeviceName, string ErrorMessage);
 	}
 
@@ -34,6 +39,15 @@ namespace Gauntlet
 	/// </summary>
 	public class HordeDeviceReservationService : IDeviceReservationService
 	{
+		public class Options : IDeviceReservationService.Options
+		{
+			/// <summary>
+			/// If true, reservations will be force deleted.
+			/// Force deleted reservations will also clean any associated reservation blocks regardless of future steps
+			/// </summary>
+			public bool bForceDelete { get; set; } = true;
+		}
+
 		/// <summary>
 		/// Whether or not this reservation service is enabled
 		/// </summary>
@@ -253,7 +267,10 @@ namespace Gauntlet
 			return true;
 		}
 
-		public virtual bool ReserveDevicesFromService(IEnumerable<UnrealDeviceTargetConstraint> RequestedConstraints)
+		bool IDeviceReservationService.ReserveDevicesFromService(IEnumerable<UnrealDeviceTargetConstraint> RequestedConstraints, IDeviceReservationService.Options? Options) 
+			=> ReserveDevicesFromService(RequestedConstraints, Options as Options);
+
+		public virtual bool ReserveDevicesFromService(IEnumerable<UnrealDeviceTargetConstraint> RequestedConstraints, Options? Options = null)
 		{
 			// Ensure no duplicate requests of an explicit device
 			HashSet<string> DeviceNames = new HashSet<string>();
@@ -359,11 +376,14 @@ namespace Gauntlet
 			return false;
 		}
 
+		void IDeviceReservationService.ReleaseDevices(IEnumerable<ITargetDevice> Devices, IDeviceReservationService.Options? Options)
+			=> ReleaseDevices(Devices, Options as Options);
+
 		/// <summary>
 		/// Release all devices in the provided list from our reserved list
 		/// </summary>
 		/// <param name="DeviceList"></param>
-		public void ReleaseDevices(IEnumerable<ITargetDevice> DeviceList)
+		public void ReleaseDevices(IEnumerable<ITargetDevice> DeviceList, Options? Options = null)
 		{
 			if (!DeviceList.Any())
 			{
@@ -394,6 +414,11 @@ namespace Gauntlet
 					ServiceReservations.Remove(Device);
 					ServiceDeviceInfo.Remove(Device);
 					InitialConnectionState.Remove(Device);
+
+					if (Options != null && Options.bForceDelete)
+					{
+						Reservation.ForceDelete = true;
+					}
 
 					Device.Dispose();
 					Reservation.Dispose();
