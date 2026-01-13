@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigLogic.h"
-
+ 
+#include "ArchiveMemoryStream.h"
 #include "DNAReader.h"
 #include "FMemoryResource.h"
 #include "RigInstance.h"
@@ -39,7 +40,10 @@ DEFINE_STAT(STAT_RigLogic_CalculateAnimatedMapsTime);
 
 void FRigLogic::FRigLogicDeleter::operator()(rl4::RigLogic* Pointer)
 {
-	rl4::RigLogic::destroy(Pointer);
+	if (Pointer != nullptr)
+	{
+		rl4::RigLogic::destroy(Pointer);
+	}
 }
 
 static rl4::Configuration AdaptToRigLogicConfig(const FRigLogicConfiguration& Config)
@@ -89,7 +93,23 @@ FRigLogic::FRigLogic(const IDNAReader* Reader, const FRigLogicConfiguration& Con
 {
 }
 
+FRigLogic::FRigLogic(FArchive* Archive) :
+	MemoryResource{FMemoryResource::SharedInstance()},
+	RigLogic{nullptr},
+	Configuration{}
+{
+	FArchiveMemoryStream Stream(Archive);
+	RigLogic.Reset(rl4::RigLogic::restore(&Stream, FMemoryResource::Instance()));
+	Configuration = AdaptFromRigLogicConfig(RigLogic->getConfiguration());
+}
+
 FRigLogic::~FRigLogic() = default;
+
+void FRigLogic::Dump(FArchive* Archive) const
+{
+	FArchiveMemoryStream Stream(Archive);
+	RigLogic->dump(&Stream);
+}
 
 const FRigLogicConfiguration& FRigLogic::GetConfiguration() const
 {
@@ -151,6 +171,16 @@ uint16 FRigLogic::GetJointGroupCount() const
 uint16 FRigLogic::GetRBFSolverCount() const
 {
 	return RigLogic->getRBFSolverCount();
+}
+
+uint16 FRigLogic::GetTwistCount() const
+{
+	return RigLogic->getTwistCount();
+}
+
+uint16 FRigLogic::GetSwingCount() const
+{
+	return RigLogic->getSwingCount();
 }
 
 uint16 FRigLogic::GetMeshCount() const

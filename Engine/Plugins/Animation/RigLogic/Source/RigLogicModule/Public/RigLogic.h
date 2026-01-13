@@ -182,6 +182,7 @@ class FRigLogic
 {
 public:
 	UE_API explicit FRigLogic(const IDNAReader* Reader, const FRigLogicConfiguration& Config = FRigLogicConfiguration());
+	UE_API explicit FRigLogic(FArchive* Archive);
 	UE_API ~FRigLogic();
 
 	FRigLogic(const FRigLogic&) = delete;
@@ -190,6 +191,7 @@ public:
 	FRigLogic(FRigLogic&&) = default;
 	FRigLogic& operator=(FRigLogic&&) = default;
 
+	UE_API void Dump(FArchive* Archive) const;
 	UE_API const FRigLogicConfiguration& GetConfiguration() const;
 	UE_API uint16 GetLODCount() const;
 	UE_API TArrayView<const uint16> GetRBFSolverIndicesForLOD(uint16_t LOD) const;
@@ -201,6 +203,8 @@ public:
 	UE_API TArrayView<const uint16> GetJointVariableAttributeIndices(uint16 LOD) const;
 	UE_API uint16 GetJointGroupCount() const;
 	UE_API uint16 GetRBFSolverCount() const;
+	UE_API uint16 GetTwistCount() const;
+	UE_API uint16 GetSwingCount() const;
 	UE_API uint16 GetMeshCount() const;
 	UE_API uint16 GetMeshRegionCount(uint16 MeshIndex) const;
 	UE_API uint16 GetMLTypeCount() const;

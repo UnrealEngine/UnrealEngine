@@ -59,6 +59,29 @@ namespace DNA_Helpers
 		DNAWriter->write();
 	}
 
+	static TSharedPtr<IDNAReader> CopyMinimumRuntimeDNA(const IDNAReader* Source)
+	{
+		auto DNAReader = Source->Unwrap();
+		auto Stream = rl4::makeScoped<rl4::MemoryStream>(FMemoryResource::Instance());
+		auto DNAWriter = rl4::makeScoped<dna::BinaryStreamWriter>(Stream.get(), FMemoryResource::Instance());
+	 
+		DNAWriter->setFrom(DNAReader, dna::DataLayer::Definition);
+	 
+		for (uint16 MeshIndex = DNAReader->getMeshCount(); MeshIndex != static_cast<uint16>(-1); --MeshIndex)
+		{
+			for (uint16 RegionIndex = DNAReader->getMeshRegionCount(MeshIndex); RegionIndex != static_cast<uint16>(-1); --RegionIndex)
+			{
+				DNAWriter->setMeshRegionName(MeshIndex, RegionIndex, DNAReader->getMeshRegionName(MeshIndex, RegionIndex));
+				const auto NetIndices = DNAReader->getNeuralNetworkIndicesForMeshRegion(MeshIndex, RegionIndex);
+				DNAWriter->setNeuralNetworkIndicesForMeshRegion(MeshIndex, RegionIndex, NetIndices.data(), static_cast<uint16>(NetIndices.size()));
+			}
+		}
+	 
+		DNAWriter->write();
+		Stream->seek(0);
+		return ReadDNAFromStream(Stream.get(), EDNADataLayer::All, 0);
+	}
+
 	static TSharedPtr<IDNAReader> CopyDNALayer(const IDNAReader* Source, EDNADataLayer DNADataLayer, uint32 PredictedSize)
 	{
 		// To avoid lots of reallocations in `FRigLogicMemoryStream`, reserve an approximate size
@@ -153,6 +176,8 @@ void UDNA::InitializeForRuntimeFrom(UDNA* Other)
 	// if bKeepDNAAfterInitialization is true, DNAReader will contain DNA and vice versa.
 	bKeepDNAAfterInitialization = Other->bKeepDNAAfterInitialization;
 
+	bUseOptimizedCooking = Other->bUseOptimizedCooking;
+
 	// This map is populated on demand, so doesn't need to be copied.
 	DNAIndexMappingContainer.Empty(1);
 
@@ -176,23 +201,15 @@ void UDNA::InitializeRigRuntimeContext()
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
 	// Assumes DNAUpdateLock is locked by caller
-
-	TSharedPtr<FSharedRigRuntimeContext> NewContext = MakeShared<FSharedRigRuntimeContext>();
 	if (DNAReader.IsValid() && (DNAReader->GetJointCount() != 0))
 	{
-		NewContext->DNAReader = DNAReader;
 		// Convert behavior data from DNA to UE space on the fly as RigLogic accesses it
-		RigLogicDNAReader BehaviorReaderInUESpace{ DNAReader->Unwrap() };
-		FDNAReader<RigLogicDNAReader> BehaviorReaderInUESpaceWrapper{ &BehaviorReaderInUESpace };
-		NewContext->RigLogic = MakeShared<FRigLogic>(&BehaviorReaderInUESpaceWrapper, RigLogicConfiguration);
-		NewContext->CacheVariableJointIndices();
-		if ((DNAReader->GetRBFSolverCount() != 0) || (DNAReader->GetSwingCount() != 0) || (DNAReader->GetTwistCount() != 0))
+		RigLogicDNAReader BehaviorReaderInUESpace{DNAReader->Unwrap()};
+		FDNAReader<RigLogicDNAReader> BehaviorReaderInUESpaceWrapper{&BehaviorReaderInUESpace};
+		TSharedPtr<FRigLogic> RigLogic = MakeShared<FRigLogic>(&BehaviorReaderInUESpaceWrapper, RigLogicConfiguration);
+		TSharedPtr<FSharedRigRuntimeContext> NewContext = MakeShared<FSharedRigRuntimeContext>(DNAReader, RigLogic);
 		{
-			NewContext->CacheInverseNeutralJointRotations();
-		}
-
-		{
-			UE::TWriteScopeLock ContextScopeLock{ RigRuntimeContextUpdateLock };
+			UE::TWriteScopeLock ContextScopeLock{RigRuntimeContextUpdateLock};
 			RigRuntimeContext = NewContext;
 		}
 #if !WITH_EDITOR
@@ -339,8 +356,26 @@ void UDNA::Serialize(FArchive& Ar)
 
 				// Now with combined DNA streams we can read the provided memory stream into unified DNAReader
 				DNAReader = DNA_Helpers::ReadDNAFromStream(MemoryStream.get(), EDNADataLayer::All, MaxLOD);
+				InvalidateRigRuntimeContext();
+				InitializeRigRuntimeContext();
 			}
-
+			else if (bUseOptimizedCooking && Ar.IsLoadingFromCookedPackage() && (Ar.CustomVer(FDNAAssetCustomVersion::GUID) >= FDNAAssetCustomVersion::IntroduceOptimizedSerializationDuringCooking))
+			{
+				// Read already initialized RigLogic state from archive with minimum necessary DNA data
+				bool IsValid = false;
+				Ar << IsValid;
+				if (IsValid)
+				{
+					FArchiveMemoryStream DNAStream{&Ar};
+					DNAReader = DNA_Helpers::ReadDNAFromStream(&DNAStream, EDNADataLayer::All, MaxLOD);
+					TSharedPtr<FRigLogic> RigLogic = MakeShared<FRigLogic>(&Ar);
+					TSharedPtr<FSharedRigRuntimeContext> NewContext = MakeShared<FSharedRigRuntimeContext>(DNAReader, RigLogic);
+					{
+						UE::TWriteScopeLock ContextScopeLock{RigRuntimeContextUpdateLock};
+						RigRuntimeContext = NewContext;
+					}
+				}
+			}
 			else
 			{
 				FArchiveMemoryStream DNAStream{ &Ar };
@@ -356,28 +391,43 @@ void UDNA::Serialize(FArchive& Ar)
 				}
 
 				DNAReader = DNA_Helpers::ReadDNAFromStream(&DNAStream, DNALayers, MaxLOD);
+				InvalidateRigRuntimeContext();
+				InitializeRigRuntimeContext();
 			}
-			InvalidateRigRuntimeContext();
-			InitializeRigRuntimeContext();
 		}
-
-		if (Ar.IsSaving())
+		else if (Ar.IsSaving())
 		{
-			TSharedPtr<IDNAReader> EmptyDNA = DNA_Helpers::CreateEmptyDNA(DNA_Helpers::AVG_EMPTY_SIZE);
-			IDNAReader* ReaderPtr = (DNAReader.IsValid() ? static_cast<IDNAReader*>(DNAReader.Get()) : EmptyDNA.Get());
-			FArchiveMemoryStream DNAStream{ &Ar };
-
-			EDNADataLayer DNALayers = (
-				EDNADataLayer::Behavior |
-				EDNADataLayer::MachineLearnedBehavior |
-				EDNADataLayer::RBFBehavior
-				);
-#if WITH_EDITORONLY_DATA
-			// Geometry data is discarded unless in Editor
-			DNALayers |= EDNADataLayer::Geometry;
-#endif // #if WITH_EDITORONLY_DATA
-
-			DNA_Helpers::WriteDNAToStream(ReaderPtr, DNALayers, &DNAStream);
+			if (bUseOptimizedCooking && Ar.IsCooking() && (Ar.CustomVer(FDNAAssetCustomVersion::GUID) >= FDNAAssetCustomVersion::IntroduceOptimizedSerializationDuringCooking))
+			{
+				// Write already initialized RigLogic state into archive with minimum necessary DNA data
+				bool IsValid = DNAReader.IsValid();
+				Ar << IsValid;
+				if (IsValid)
+				{
+					FArchiveMemoryStream DNAStream{&Ar};
+					TSharedPtr<IDNAReader> MinRuntimeDNA = DNA_Helpers::CopyMinimumRuntimeDNA(DNAReader.Get());
+					DNA_Helpers::WriteDNAToStream(MinRuntimeDNA.Get(), EDNADataLayer::All, &DNAStream);
+					RigRuntimeContext->RigLogic->Dump(&Ar);
+				}
+			}
+			else
+			{
+				TSharedPtr<IDNAReader> EmptyDNA = DNA_Helpers::CreateEmptyDNA(DNA_Helpers::AVG_EMPTY_SIZE);
+				IDNAReader* ReaderPtr = (DNAReader.IsValid() ? static_cast<IDNAReader*>(DNAReader.Get()) : EmptyDNA.Get());
+				FArchiveMemoryStream DNAStream{ &Ar };
+	
+				EDNADataLayer DNALayers = (
+					EDNADataLayer::Behavior |
+					EDNADataLayer::MachineLearnedBehavior |
+					EDNADataLayer::RBFBehavior
+					);
+	#if WITH_EDITORONLY_DATA
+				// Geometry data is discarded unless in Editor
+				DNALayers |= EDNADataLayer::Geometry;
+	#endif // #if WITH_EDITORONLY_DATA
+	
+				DNA_Helpers::WriteDNAToStream(ReaderPtr, DNALayers, &DNAStream);
+			}
 		}
 	}
 }

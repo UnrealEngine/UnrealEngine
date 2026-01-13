@@ -63,6 +63,9 @@ public:
 	bool bKeepDNAAfterInitialization;
 
 	UPROPERTY(EditAnywhere, Category = RuntimeSettings)
+	bool bUseOptimizedCooking = true;
+
+	UPROPERTY(EditAnywhere, Category = RuntimeSettings)
 	uint16 MaxLOD = 0u;
 
 	/** Collection of runtime metadata related to a specific character.

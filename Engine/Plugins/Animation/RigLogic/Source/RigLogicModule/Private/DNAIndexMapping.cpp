@@ -59,14 +59,23 @@ void FDNAIndexMapping::MapMLMaskCurves(const IDNAReader* DNAReader, const USkele
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
+	const uint16 MeshCount = DNAReader->GetMeshCount();
+	const uint16 MappingCount = [MeshCount, DNAReader]()
+	{
+		uint32 Count = 0;
+		for (uint16 MeshIndex = 0; MeshIndex < MeshCount; ++MeshIndex)
+		{
+			Count += DNAReader->GetMeshRegionCount(MeshIndex);
+		}
+		return static_cast<uint16>(Count);
+	}();
 	MLMaskCurves.Empty();
+	MLMaskCurves.Reserve(MappingCount);
 
 	uint32 MLMaskIndex = 0;
-	const uint16 MeshCount = DNAReader->GetMeshCount();
 	for (uint16 MeshIndex = 0; MeshIndex < MeshCount; ++MeshIndex)
 	{
 		const uint16 MeshRegionCount = DNAReader->GetMeshRegionCount(MeshIndex);
-		MLMaskCurves.Reserve(MLMaskCurves.Num() + MeshRegionCount);
 		for (uint16 RegionIndex = 0; RegionIndex < MeshRegionCount; ++RegionIndex, ++MLMaskIndex)
 		{
 			const FString& MeshRegionName = DNAReader->GetMeshRegionName(MeshIndex, RegionIndex);
@@ -146,6 +155,12 @@ void FDNAIndexMapping::MapDriverJoints(const IDNAReader* DNAReader, const USkele
 		{
 			Mapping.RotationW = ControlIndex;
 		}
+	}
+
+	// Don't keep reservation if no mappings were created
+	if (DriverJointsToControlAttributesMap.Num() == 0)
+	{
+		DriverJointsToControlAttributesMap.Empty();
 	}
 }
 

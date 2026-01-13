@@ -27,6 +27,11 @@ struct FSharedRigRuntimeContext
 
 	TArray<FQuat> InverseNeutralJointRotations;
 
+	// Deprecated default constructor for ABI compatibility
+	UE_DEPRECATED(5.8, "Default constructor is deprecated. Use the explicit constructor instead.")
+	FSharedRigRuntimeContext();
+
+	FSharedRigRuntimeContext(TSharedPtr<IDNAReader> InBehaviorReader, TSharedPtr<FRigLogic> InRigLogic);
 	void CacheVariableJointIndices();
 	void CacheInverseNeutralJointRotations();
 

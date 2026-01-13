@@ -205,21 +205,13 @@ void UDNAAsset::InitializeRigRuntimeContext()
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
 	// Assumes DNAUpdateLock is locked by caller
-
-	TSharedPtr<FSharedRigRuntimeContext> NewContext = MakeShared<FSharedRigRuntimeContext>();
 	if (DNAReader.IsValid() && (DNAReader->GetJointCount() != 0))
 	{
-		NewContext->DNAReader = DNAReader;
 		// Convert behavior data from DNA to UE space on the fly as RigLogic accesses it
-		RigLogicDNAReader BehaviorReaderInUESpace{ DNAReader->Unwrap()};
+		RigLogicDNAReader BehaviorReaderInUESpace{DNAReader->Unwrap()};
 		FDNAReader<RigLogicDNAReader> BehaviorReaderInUESpaceWrapper{&BehaviorReaderInUESpace};
-		NewContext->RigLogic = MakeShared<FRigLogic>(&BehaviorReaderInUESpaceWrapper, RigLogicConfiguration);
-		NewContext->CacheVariableJointIndices();
-		if ((DNAReader->GetRBFSolverCount() != 0) || (DNAReader->GetSwingCount() != 0) || (DNAReader->GetTwistCount() != 0))
-		{
-			NewContext->CacheInverseNeutralJointRotations();
-		}
-
+		TSharedPtr<FRigLogic> RigLogic = MakeShared<FRigLogic>(&BehaviorReaderInUESpaceWrapper, RigLogicConfiguration);
+		TSharedPtr<FSharedRigRuntimeContext> NewContext = MakeShared<FSharedRigRuntimeContext>(DNAReader, RigLogic);
 		{
 			UE::TWriteScopeLock ContextScopeLock{RigRuntimeContextUpdateLock};
 			RigRuntimeContext = NewContext;
@@ -369,7 +361,6 @@ void UDNAAsset::Serialize(FArchive& Ar)
 				// Now with combined DNA streams we can read the provided memory stream into unified DNAReader
 				DNAReader = DNAAsset_Helpers::ReadDNAFromStream(MemoryStream.get(), EDNADataLayer::All, 0);
 			}
-
 			else
 			{
 				FArchiveMemoryStream DNAStream{ &Ar };
@@ -389,8 +380,7 @@ void UDNAAsset::Serialize(FArchive& Ar)
 			InvalidateRigRuntimeContext();
 			InitializeRigRuntimeContext();
 		}
-
-		if (Ar.IsSaving())
+		else if (Ar.IsSaving())
 		{
 			TSharedPtr<IDNAReader> EmptyDNA = DNAAsset_Helpers::CreateEmptyDNA(DNAAsset_Helpers::AVG_EMPTY_SIZE);
 			IDNAReader* ReaderPtr = (DNAReader.IsValid() ? static_cast<IDNAReader*>(DNAReader.Get()) : EmptyDNA.Get());

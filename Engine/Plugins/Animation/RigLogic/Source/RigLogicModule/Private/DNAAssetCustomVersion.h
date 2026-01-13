@@ -13,6 +13,7 @@ struct FDNAAssetCustomVersion
 		// Before any version changes were made in the plugin
 		BeforeCustomVersionWasAdded = 0,
 		UnifiedReaderVersion,
+		IntroduceOptimizedSerializationDuringCooking,
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

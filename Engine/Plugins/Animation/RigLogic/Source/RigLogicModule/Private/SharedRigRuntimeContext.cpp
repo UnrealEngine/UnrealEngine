@@ -7,26 +7,37 @@
 #include "DNAReader.h"
 #include "RigLogic.h"
 
+FSharedRigRuntimeContext::FSharedRigRuntimeContext() = default;
+
+FSharedRigRuntimeContext::FSharedRigRuntimeContext(TSharedPtr<IDNAReader> InDNAReader, TSharedPtr<FRigLogic> InRigLogic) :
+	DNAReader{InDNAReader},
+	RigLogic{InRigLogic}
+{
+	CacheVariableJointIndices();
+	if ((RigLogic->GetRBFSolverCount() != 0) || (RigLogic->GetSwingCount() != 0) || (RigLogic->GetTwistCount() != 0))
+	{
+		CacheInverseNeutralJointRotations();
+	}
+}
+
 void FSharedRigRuntimeContext::CacheVariableJointIndices()
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
-	const uint16 LODCount = DNAReader->GetLODCount();
+	const FRigLogicConfiguration& Config = RigLogic->GetConfiguration();
+	const uint32 AttrCount = static_cast<uint8>(Config.TranslationType) + static_cast<uint8>(Config.RotationType) + static_cast<uint8>(Config.ScaleType);
+	const uint16 LODCount = RigLogic->GetLODCount();
 	VariableJointIndicesPerLOD.Reset();
 	VariableJointIndicesPerLOD.AddDefaulted(LODCount);
 	TSet<uint16> DistinctVariableJointIndices;
 	for (uint16 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
 	{
-		TArrayView<const uint16> VariableAttributeIndices = DNAReader->GetJointVariableAttributeIndices(LODIndex);
+		TArrayView<const uint16> VariableAttributeIndices = RigLogic->GetJointVariableAttributeIndices(LODIndex);
 		DistinctVariableJointIndices.Reset();
 		DistinctVariableJointIndices.Reserve(VariableAttributeIndices.Num());
 		for (const uint16 AttrIndex : VariableAttributeIndices)
 		{
-			// In DNA, the number of joint attributes is always 9 (only RigLogic has the ability to switch this)
-			// and since the variable indices are queried from the DNA here, we deal with 9 as well, regardless of
-			// the state elsewhere where we switched to 10 since the introduction of quaternion outputs from RigLogic.
-			static constexpr uint16 NUM_ATTRS_PER_JOINT = 9;
-			const uint16 JointIndex = AttrIndex / NUM_ATTRS_PER_JOINT;
+			const uint16 JointIndex = AttrIndex / AttrCount;
 			DistinctVariableJointIndices.Add(JointIndex);
 		}
 		VariableJointIndicesPerLOD[LODIndex].Values = DistinctVariableJointIndices.Array();
