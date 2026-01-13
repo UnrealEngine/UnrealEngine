@@ -9,6 +9,9 @@ fi
 START_DIR=`pwd`
 cd "$1"
 
+# for dotnet applications that require older dotnet runtimes, this will allow them to use our bundled dotnet runtime
+export DOTNET_ROLL_FORWARD=Major
+
 IS_DOTNET_INSTALLED=0
 DOTNET_VERSION_PATH=$(command -v dotnet) || true
 

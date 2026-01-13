@@ -66,13 +66,13 @@ namespace AutomationTool
 			{
 				foreach (var EnvPair in Env)
 				{
-					if (NewProcess.StartInfo.EnvironmentVariables.ContainsKey(EnvPair.Key))
+					if (NewProcess.StartInfo.Environment.ContainsKey(EnvPair.Key))
 					{
-						NewProcess.StartInfo.EnvironmentVariables.Remove(EnvPair.Key);
+						NewProcess.StartInfo.Environment.Remove(EnvPair.Key);
 					}
 					if (!String.IsNullOrEmpty(EnvPair.Value))
 					{
-						NewProcess.StartInfo.EnvironmentVariables.Add(EnvPair.Key, EnvPair.Value);
+						NewProcess.StartInfo.Environment.Add(EnvPair.Key, EnvPair.Value);
 					}
 				}
 			}
@@ -1006,6 +1006,12 @@ namespace AutomationTool
 					{
 						FinalEnv[varName] = String.Empty;
 					}
+				}
+
+				// Allow rolling forward to a later dotnet runtime if it's not already specified
+				if (Env?.ContainsKey("DOTNET_ROLL_FORWARD") != true)
+				{
+					FinalEnv["DOTNET_ROLL_FORWARD"] = "Major";
 				}
 
 				// Clearing our variable as well

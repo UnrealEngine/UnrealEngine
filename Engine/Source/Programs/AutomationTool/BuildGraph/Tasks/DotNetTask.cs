@@ -85,6 +85,7 @@ namespace AutomationTool.Tasks
 				throw new AutomationException("DotNet is missing from {0}", dotNetFile);
 			}
 
+			// Set DOTNET_ROOT to ensure SDK resolution uses the correct .NET installation
 			string dotNetRoot = dotNetFile.Directory.FullName;
 
 			Dictionary<string, string> envVars = ParseEnvVars(_parameters.Environment, _parameters.EnvironmentFile);
@@ -110,6 +111,9 @@ namespace AutomationTool.Tasks
 
 			// Point the SDK resolver CLI directory to our dotnet installation
 			envVars["DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR"] = dotNetRoot;
+
+			// Allow rolling forward major dotnet versions as a concession to dotnet version upgrades
+			envVars["DOTNET_ROLL_FORWARD"] = "Major";
 
 			// Try to find and set the MSBuild SDKs path
 			DirectoryReference sdkDir = DirectoryReference.Combine(dotNetFile.Directory, "sdk");
