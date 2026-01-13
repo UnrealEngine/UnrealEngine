@@ -117,8 +117,6 @@ public:
 		FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
 		FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
 
-		ProxyData.Flags = ChangeSet.Flags;
-
 		int32 PostUpdateNumInstances = ChangeSet.NumSourceInstances;
 
 		// Handle data movement, needs old & new ID maps
@@ -140,16 +138,17 @@ public:
 					const int32 FromIndex =  InstanceIdIndexMap.IdToIndex(InstanceId);
 
 					ProxyData.InstanceToPrimitiveRelative[ToIndex] = ProxyData.InstanceToPrimitiveRelative[FromIndex];
-					CondMove(ChangeSet.Flags.bHasPerInstanceCustomData, ProxyData.InstanceCustomData, FromIndex, ToIndex, ChangeSet.NumCustomDataFloats);
-					CondMove(ChangeSet.Flags.bHasPerInstanceRandom, ProxyData.InstanceRandomIDs, FromIndex, ToIndex);
-					CondMove(ChangeSet.Flags.bHasPerInstanceLMSMUVBias, ProxyData.InstanceLightShadowUVBias, FromIndex, ToIndex);
-					CondMove(ChangeSet.Flags.bHasPerInstanceSkinningData, ProxyData.InstanceSkinningData, FromIndex, ToIndex);
+					CondMove(ProxyData.Flags.bHasPerInstanceCustomData, ProxyData.InstanceCustomData, FromIndex, ToIndex, ProxyData.NumCustomDataFloats);
+					CondMove(ProxyData.Flags.bHasPerInstanceRandom, ProxyData.InstanceRandomIDs, FromIndex, ToIndex);
+					CondMove(ProxyData.Flags.bHasPerInstanceLMSMUVBias, ProxyData.InstanceLightShadowUVBias, FromIndex, ToIndex);
+					CondMove(ProxyData.Flags.bHasPerInstanceSkinningData, ProxyData.InstanceSkinningData, FromIndex, ToIndex);
 	#if WITH_EDITOR
-					CondMove(ChangeSet.Flags.bHasPerInstanceEditorData, ProxyData.InstanceEditorData, FromIndex, ToIndex);
+					CondMove(ProxyData.Flags.bHasPerInstanceEditorData, ProxyData.InstanceEditorData, FromIndex, ToIndex);
 	#endif
 				}
 			}
 		}
+		ProxyData.Flags = ChangeSet.Flags;
 
 		UpdateIdMapping(ChangeSet, FIdentityIndexRemap(), InstanceIdIndexMap);
 		check(ChangeSet.NumSourceInstances == InstanceIdIndexMap.GetMaxInstanceIndex());

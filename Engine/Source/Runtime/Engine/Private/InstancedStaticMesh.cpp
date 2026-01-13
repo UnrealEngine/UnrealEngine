@@ -4040,55 +4040,60 @@ bool UInstancedStaticMeshComponent::RemoveInstanceInternal(int32 InstanceIndex, 
 	// For performance we would prefer to use RemoveAtSwap() but some old code may be relying on the old
 	// RemoveAt() behavior, since there was no explicit contract about how instance indices can move around.
 	const bool bUseRemoveAtSwap = bForceRemoveAtSwap || bSupportRemoveAtSwap || CVarISMForceRemoveAtSwap.GetValueOnGameThread() != 0;
-	if (bUseRemoveAtSwap)
-	{
-		PrimitiveInstanceDataManager.RemoveAtSwap(InstanceIndex);
-	}
-	else
-	{
-		PrimitiveInstanceDataManager.RemoveAt(InstanceIndex);
-	}
 
-	// remove instance
-	if (!InstanceAlreadyRemoved && PerInstanceSMData.IsValidIndex(InstanceIndex))
+	if (PerInstanceSMData.IsValidIndex(InstanceIndex))
 	{
-		// Navigation update required explicitly requested and if the component is relevant to navigation and registered.
-		const bool bNavigationUpdateRequired = bUpdateNavigation && bNavigationRelevant && IsRegistered();
-
-		// Note that it is done before removing the instance since partial update needs
-		// the instance's transform to dirty the area and full update will dirty the whole covered by the navigation bounds.
-		if (bNavigationUpdateRequired && SupportsPartialNavigationUpdate())
-		{
-			PartialNavigationUpdate(InstanceIndex);
-		}
-
 		if (bUseRemoveAtSwap)
 		{
-			PerInstanceSMData.RemoveAtSwap(InstanceIndex, EAllowShrinking::No);
-			PerInstanceSMCustomData.RemoveAtSwap(InstanceIndex * NumCustomDataFloats, NumCustomDataFloats, EAllowShrinking::No);
+			PrimitiveInstanceDataManager.RemoveAtSwap(InstanceIndex);
 		}
 		else
 		{
-			PerInstanceSMData.RemoveAt(InstanceIndex);
-			PerInstanceSMCustomData.RemoveAt(InstanceIndex * NumCustomDataFloats, NumCustomDataFloats);
+			PrimitiveInstanceDataManager.RemoveAt(InstanceIndex);
 		}
-
-		if (bNavigationUpdateRequired)
+		
+		// remove instance
+		if (!InstanceAlreadyRemoved)
 		{
-			// If it's the last instance, unregister the component since component with no instances are not registered.
-			// (because of GetInstanceCount() > 0 in UInstancedStaticMeshComponent::IsNavigationRelevant())
-			if (GetInstanceCount() == 0)
+			// Navigation update required explicitly requested and if the component is relevant to navigation and registered.
+			const bool bNavigationUpdateRequired = bUpdateNavigation && bNavigationRelevant && IsRegistered();
+
+			// Note that it is done before removing the instance since partial update needs
+			// the instance's transform to dirty the area and full update will dirty the whole covered by the navigation bounds.
+			if (bNavigationUpdateRequired && SupportsPartialNavigationUpdate())
 			{
-				bNavigationRelevant = false;
-				FNavigationSystem::UnregisterComponent(*this);
+				PartialNavigationUpdate(InstanceIndex);
 			}
-			else if (!SupportsPartialNavigationUpdate())
+
+			if (bUseRemoveAtSwap)
 			{
-				FullNavigationUpdate();
+				PerInstanceSMData.RemoveAtSwap(InstanceIndex, EAllowShrinking::No);
+				PerInstanceSMCustomData.RemoveAtSwap(InstanceIndex * NumCustomDataFloats, NumCustomDataFloats, EAllowShrinking::No);
+			}
+			else
+			{
+				PerInstanceSMData.RemoveAt(InstanceIndex);
+				PerInstanceSMCustomData.RemoveAt(InstanceIndex * NumCustomDataFloats, NumCustomDataFloats);
+			}
+
+			if (bNavigationUpdateRequired)
+			{
+				// If it's the last instance, unregister the component since component with no instances are not registered.
+				// (because of GetInstanceCount() > 0 in UInstancedStaticMeshComponent::IsNavigationRelevant())
+				if (GetInstanceCount() == 0)
+				{
+					bNavigationRelevant = false;
+					FNavigationSystem::UnregisterComponent(*this);
+				}
+				else if (!SupportsPartialNavigationUpdate())
+				{
+					FullNavigationUpdate();
+				}
 			}
 		}
 	}
-	if (bHasPreviousTransforms)
+
+	if (bHasPreviousTransforms && PerInstancePrevTransform.IsValidIndex(InstanceIndex))
 	{
 		if (bUseRemoveAtSwap)
 		{

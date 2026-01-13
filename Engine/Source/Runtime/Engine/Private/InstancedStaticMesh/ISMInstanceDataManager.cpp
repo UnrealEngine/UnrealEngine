@@ -436,6 +436,9 @@ void FPrimitiveInstanceDataManager::InitChangeSet(const FChangeDesc &ChangeDesc,
 	bAnyEditorDataChanged = false;
 #endif	
 
+	// trigger full copy of custom data if num changed (because this zero-fills the custom data array).
+	ChangeSet.ForceFullFlags.bHasPerInstanceCustomData = ChangeSet.ForceFullFlags.bHasPerInstanceCustomData || bNumCustomDataChanged;
+
 	bAnyInstanceChange = false;
 	bTransformChangedAllInstances = false;
 	bNumCustomDataChanged = false;
@@ -587,7 +590,7 @@ bool FPrimitiveInstanceDataManager::FlushChanges(FInstanceUpdateComponentDesc &&
 		ChangeDesc.bPrimitiveTransformChanged = true;
 	}
 
-	// Init previous LocalToWorld to current on inital update
+	// Init previous LocalToWorld to current on initial update
 	FMatrix PrevPrimitiveLocalToWorld = GetState() == ETrackingState::Initial ? ComponentData.PrimitiveLocalToWorld : PrimitiveLocalToWorld;
 	// Update the tracked state
 	PrimitiveLocalToWorld = ComponentData.PrimitiveLocalToWorld;
