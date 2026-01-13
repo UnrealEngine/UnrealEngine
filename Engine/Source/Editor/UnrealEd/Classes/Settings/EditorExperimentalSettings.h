@@ -123,10 +123,6 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Tools)
 	bool bEnableProjectLauncherExtensions;
 
-	/** Enable experimental PIE preview device launch */
-	UPROPERTY(EditAnywhere, config, Category = PIE, meta = (DisplayName = "Enable mobile PIE with preview device launch options."))
-	bool bMobilePIEPreviewDeviceLaunch;
-
 	/** Enables in-editor support for text asset formats */
 	UPROPERTY(EditAnywhere, config, Category = Core)
 	bool bTextAssetFormatSupport;

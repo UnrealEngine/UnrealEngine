@@ -185,12 +185,6 @@ public:
 	*/
 	TOptional<FString> AdditionalStandaloneCommandLineParameters;
 
-	/**
-	* If set, this device name will be passed to the -MobileTargetDevice command line option.
-	* Requires EPlaySessionPreviewType::Mobile
-	*/
-	TOptional<FString> MobilePreviewTargetDevice;
-
 	/** If specified, the PIE instance will be created inside this user-provided window instead of creating a default. */
 	TWeakPtr<SWindow> CustomPIEWindow;
 

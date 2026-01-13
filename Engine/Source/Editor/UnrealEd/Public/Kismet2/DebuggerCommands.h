@@ -95,8 +95,6 @@ public:
 	TSharedPtr<FUICommandInfo> PlayInSettings;
 	TSharedPtr<FUICommandInfo> PlayInNetworkSettings;
 
-	TArray< TSharedPtr< FUICommandInfo > > PlayInTargetedMobilePreviewDevices;
-
 	/** SIE & PIE controls */
 	TSharedPtr<FUICommandInfo> ResumePlaySession;
 	TSharedPtr<FUICommandInfo> PausePlaySession;
@@ -126,12 +124,6 @@ protected:
 	 * @return	Menu content widget
 	 */
 	static UNREALED_API TSharedRef< SWidget > GeneratePlayMenuContent( TSharedRef<FUICommandList> InCommandList );
-
-	// Add mobile PIE preview device commands
-	UNREALED_API void AddPIEPreviewDeviceCommands();
-
-	// Add mobile PIE preview device actions
-	static UNREALED_API void AddPIEPreviewDeviceActions(const FPlayWorldCommands &Commands, FUICommandList &ActionList);
 };
 
 

@@ -137,16 +137,7 @@ void UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 
 	if (InParams.SessionPreviewTypeOverride.Get(EPlaySessionPreviewType::NoPreview) == EPlaySessionPreviewType::MobilePreview)
 	{
-		// Allow targeting a specific Mobile Device.
-		if (InParams.MobilePreviewTargetDevice.IsSet())
-		{
-			CommandLine += FString::Printf(TEXT(" -MobileTargetDevice=\"%s\""), *InParams.MobilePreviewTargetDevice.GetValue());
-		}
-		else
-		{
-			// Otherwise, we'll fall back to ES31 emulation.
-			CommandLine += TEXT(" -featureleveles31");
-		}
+		CommandLine += TEXT(" -featureleveles31");
 
 		// If we're currently running in OpenGL mode, pass that onto our newly spawned processes.
 		if (IsOpenGLPlatform(GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel]))

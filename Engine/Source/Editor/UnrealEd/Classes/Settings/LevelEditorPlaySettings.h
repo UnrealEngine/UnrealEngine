@@ -67,7 +67,7 @@ enum EPlayModeType : int
 	PlayMode_InMobilePreview,
 
 	/** Runs a mobile preview targeted to a particular device in a new process. */
-	PlayMode_InTargetedMobilePreview,
+	PlayMode_InTargetedMobilePreview UE_DEPRECATED(5.8, "PlayMode_InTargetedMobilePreview is no longer supported, please use PlayMode_InMobilePreview instead"),
 
 	/** Runs a vulkan preview in a new process. */
 	PlayMode_InVulkanPreview UE_DEPRECATED(5.7, "PlayMode_InVulkanPreview is no longer supported, please use PlayMode_InMobilePreview instead"),
