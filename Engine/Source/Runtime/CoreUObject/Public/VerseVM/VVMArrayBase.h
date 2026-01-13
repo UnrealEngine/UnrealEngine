@@ -407,14 +407,19 @@ public:
 	{
 		if (GetArrayType() == EArrayType::None || GetArrayType() == EArrayType::VValue)
 		{
-			FUtf8String String = FUtf8String::ConstructWithSlack(UTF8TEXT(""), Num());
-			for (uint32 Index = 0, End = Num(); Index < End; ++Index)
+			uint32 Len = Num();
+			FUtf8String String;
+			String.Reserve(Len);
+			for (uint32 Index = 0; Index < Len; ++Index)
 			{
-				if (!GetValue(Index).IsChar())
+				if (VValue Value = GetValue(Index); LIKELY(Value.IsChar()))
+				{
+					String.AppendChar(Value.AsChar());
+				}
+				else
 				{
 					return {};
 				}
-				String[Index] = GetValue(Index).AsChar();
 			}
 			return String;
 		}
@@ -434,7 +439,7 @@ public:
 		V_DIE("Couldn't convert Array to String!");
 	}
 
-	FUtf8StringView AsStringView() const
+	TOptional<FUtf8StringView> AsOptionalStringView() const
 	{
 		if (GetArrayType() == EArrayType::None)
 		{
@@ -444,7 +449,16 @@ public:
 		{
 			return FUtf8StringView(GetData<UTF8CHAR>(), Num());
 		}
-		V_DIE("Couldn't convert Array to String!");
+		return {};
+	}
+
+	FUtf8StringView AsStringView() const
+	{
+		if (TOptional<FUtf8StringView> View = AsOptionalStringView())
+		{
+			return *View;
+		}
+		V_DIE("Couldn't convert Array to StringView!");
 	}
 
 	bool Equals(const FUtf8StringView String) const

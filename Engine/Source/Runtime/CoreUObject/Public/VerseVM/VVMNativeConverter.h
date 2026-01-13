@@ -380,9 +380,19 @@ struct AUTORTFM_DISABLE FNativeConverter
 	{
 		V_REQUIRE_CONCRETE(Value);
 		V_DIE_UNLESS(Value.IsCellOfType<VArrayBase>());
+		VArrayBase& Array = Value.StaticCast<VArrayBase>();
 		// TODO: Error on invalid UTF-8 and interior nuls.
-		OutNative.Value = Value.StaticCast<VArrayBase>().AsStringView();
-		return {FOpResult::Return};
+		if (TOptional<FUtf8StringView> View = Array.AsOptionalStringView())
+		{
+			OutNative.Value = *View;
+			return {FOpResult::Return};
+		}
+		if (TOptional<FUtf8String> String = Array.AsOptionalUtf8String())
+		{
+			OutNative.Value = MoveTemp(*String);
+			return {FOpResult::Return};
+		}
+		V_DIE("Unable to convert array to string");
 	}
 
 	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<UTF8CHAR>& OutNative)
