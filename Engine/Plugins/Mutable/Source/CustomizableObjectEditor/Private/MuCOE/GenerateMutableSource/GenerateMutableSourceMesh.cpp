@@ -361,7 +361,7 @@ void GetLODAndSectionForAutomaticLODs(const FMutableCompilationContext& Context,
 }
 
 
-void BuildRemappedBonesArray(const FMutableComponentInfo& InComponentInfo, TObjectPtr<const USkeletalMesh> InSkeletalMesh, int32 InLODIndex, const TArray<FBoneIndexType>& InRequiredBones, TArray<FBoneIndexType>& OutRemappedBones)
+void BuildRemappedBonesArray(const FSkeletalMeshComponentInfo& InComponentInfo, TObjectPtr<const USkeletalMesh> InSkeletalMesh, int32 InLODIndex, const TArray<FBoneIndexType>& InRequiredBones, TArray<FBoneIndexType>& OutRemappedBones)
 {
 	if (!InSkeletalMesh)
 	{
@@ -602,7 +602,7 @@ void ConvertVertexSkinningData(uint16* InfluenceBones, const UE::Mutable::Privat
 }
 
 
-bool IsSkeletalMeshCompatibleWithRefSkeleton(FMutableComponentInfo& ComponentInfo, TObjectPtr<const USkeletalMesh> InSkeletalMesh, FString& OutErrorMessage)
+bool IsSkeletalMeshCompatibleWithRefSkeleton(FSkeletalMeshComponentInfo& ComponentInfo, TObjectPtr<const USkeletalMesh> InSkeletalMesh, FString& OutErrorMessage)
 {
 	TObjectPtr<const USkeleton> Skeleton = InSkeletalMesh->GetSkeleton();
 
@@ -1304,7 +1304,7 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 			return UE::Tasks::MakeCompletedTask<void>();
 		}
 
-		FMutableComponentInfo* MutComponentInfo = Context.GetComponentInfo(Source.Component);
+		FSkeletalMeshComponentInfo* MutComponentInfo = Context.GetComponentInfo(Source.ComponentId);
 		check(MutComponentInfo);
 
 		USkeletalMesh* ComponentRefSkeletalMesh = MutComponentInfo->RefSkeletalMesh.Get();
@@ -2647,7 +2647,7 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMe
 	Source.LODOffset = GenerationContext.CurrentLOD - GenerationContext.FromLOD;
 	Source.Flags = GenerationContext.MeshGenerationFlags.Last();
 	Source.MessageContext = CurrentNode;
-	Source.Component = GenerationContext.CurrentMeshComponent;
+	Source.ComponentId = GenerationContext.CurrentSkeletalMeshComponent;
 	Source.SocketPriority = GenerationContext.SocketPriorityStack.Last();
 	Source.BonePosePriority = GenerationContext.BonePosePriorityStack.Last();
 
@@ -3870,7 +3870,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			// 
 			// Generate Layouts when using manual LODs or when processing the base Automatic LOD (the other automatic LODs will use the base layouts).
 			const bool bGenerateLayouts = GenerationContext.CurrentAutoLODStrategy != ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh
-				|| (GenerationContext.CurrentLOD == GenerationContext.FromLOD || GenerationContext.CurrentLOD <= GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
+				|| (GenerationContext.CurrentLOD == GenerationContext.FromLOD || GenerationContext.CurrentLOD <= GenerationContext.FirstLODAvailable[GenerationContext.CurrentSkeletalMeshComponent]);
 
 			if(bGenerateLayouts)
 			{
@@ -4524,7 +4524,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 							// 
 							// Generate Layouts when using manual LODs or when processing the base Automatic LOD (the other automatic LODs will use the base layouts).
 							const bool bGenerateLayouts = GenerationContext.CurrentAutoLODStrategy != ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh
-								|| (GenerationContext.CurrentLOD == GenerationContext.FromLOD || GenerationContext.CurrentLOD <= GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
+								|| (GenerationContext.CurrentLOD == GenerationContext.FromLOD || GenerationContext.CurrentLOD <= GenerationContext.FirstLODAvailable[GenerationContext.CurrentSkeletalMeshComponent]);
 
 							if (bGenerateLayouts)
 							{

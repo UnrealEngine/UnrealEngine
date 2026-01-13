@@ -64,55 +64,48 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 	
 	if (const UCustomizableObjectNodeComponentMesh* TypedComponentMesh = Cast<UCustomizableObjectNodeComponentMesh>(Node))
 	{
-		if (!GenerationContext.CompilationContext->ComponentInfos.ContainsByPredicate([&](const FMutableComponentInfo& ComponentInfo)
+		FSkeletalMeshComponentInfo* ComponentInfo = GenerationContext.CompilationContext->GetComponentInfo(TypedComponentMesh);
+		if (ComponentInfo)
 		{
-			return ComponentInfo.Node == TypedComponentMesh;
-		}))
-		{
-			return nullptr; // Not generated in the first pass.
-		}
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponentNew> NodeComponentNew = new UE::Mutable::Private::NodeComponentNew();
+			NodeComponentNew->Id = ComponentInfo->ComponentId;
+			NodeComponentNew->SetMessageContext(Node);
 		
-		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponentNew> NodeComponentNew = new UE::Mutable::Private::NodeComponentNew();
-		const FName& ComponentName = TypedComponentMesh->GetComponentName(&GenerationContext.MacroNodesStack);
+			UEdGraphPin* MaterialAssetPin = TypedComponentMesh->GetOverlayMaterialAssetPin();
+			if (const UEdGraphPin* ConnectedPin = MaterialAssetPin ? FollowInputPin(*MaterialAssetPin) : nullptr)
+			{
+				GenerationContext.CurrentMaterialParameterId = ConnectedPin->PinId.ToString();
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> MaterialNode = GenerateMutableSourceMaterial(ConnectedPin, GenerationContext, FGenerationMaterialOptions());
+				NodeComponentNew->OverlayMaterial = MaterialNode;
+			}
+			else if(UMaterialInterface* OverlayMaterial = GenerationContext.LoadObject(TypedComponentMesh->GetOverlayMaterial()))
+			{
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConstant> MaterialNode = new UE::Mutable::Private::NodeMaterialConstant();
+				MaterialNode->MaterialId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*OverlayMaterial);
+				NodeComponentNew->OverlayMaterial = MaterialNode;
+			}
 
-		NodeComponentNew->Id = GenerationContext.ComponentNames.Find(ComponentName);
-		NodeComponentNew->SetMessageContext(Node);
+			Result = NodeComponentNew;
+
+			GenerationContext.CurrentSkeletalMeshComponent = ComponentInfo->ComponentId;
+			GenerationContext.CurrentAutoLODStrategy = TypedComponentMesh->AutoLODStrategy;
 		
-		UEdGraphPin* MaterialAssetPin = TypedComponentMesh->GetOverlayMaterialAssetPin();
-		if (const UEdGraphPin* ConnectedPin = MaterialAssetPin ? FollowInputPin(*MaterialAssetPin) : nullptr)
-		{
-			GenerationContext.CurrentMaterialParameterId = ConnectedPin->PinId.ToString();
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> MaterialNode = GenerateMutableSourceMaterial(ConnectedPin, GenerationContext, FGenerationMaterialOptions());
-			NodeComponentNew->OverlayMaterial = MaterialNode;
-		}
-		else if(UMaterialInterface* OverlayMaterial = GenerationContext.LoadObject(TypedComponentMesh->GetOverlayMaterial()))
-		{
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConstant> MaterialNode = new UE::Mutable::Private::NodeMaterialConstant();
-			MaterialNode->MaterialId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*OverlayMaterial);
-			NodeComponentNew->OverlayMaterial = MaterialNode;
-		}
-
-		Result = NodeComponentNew;
-
-		GenerationContext.CurrentMeshComponent = ComponentName;
-		GenerationContext.CurrentAutoLODStrategy = TypedComponentMesh->AutoLODStrategy;
+			NodeComponentNew->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMesh(Pin, GenerationContext);
 		
-		NodeComponentNew->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMesh(Pin, GenerationContext);
-
-		GenerationContext.CurrentMeshComponent = {};
-		GenerationContext.CurrentAutoLODStrategy = {};
+			GenerationContext.CurrentSkeletalMeshComponent = INDEX_NONE;
+			GenerationContext.CurrentAutoLODStrategy = {};
+		}
 	}
 
 	else if (const UCustomizableObjectNodeComponentMeshAddTo* TypedComponentMeshExtend = Cast<UCustomizableObjectNodeComponentMeshAddTo>(Node))
 	{
 		const FName& ParentComponentName = TypedComponentMeshExtend->GetParentComponentName(&GenerationContext.MacroNodesStack);
-
-		if (FMutableComponentInfo* FindResult = GenerationContext.CompilationContext->ComponentInfos.FindByPredicate([&](const FMutableComponentInfo& Element)
+		const UE::Mutable::Private::FComponentId ComponentId = GenerationContext.ComponentNames.IndexOfByKey(ParentComponentName);
+		
+		FSkeletalMeshComponentInfo* ComponentInfo = GenerationContext.CompilationContext->GetComponentInfo(ComponentId);
+		if (ComponentInfo)
 		{
-			return Element.ComponentName == ParentComponentName;
-		}))
-		{
-			UCustomizableObjectNodeComponentMesh* TypedParentComponentMesh = FindResult->Node;
+			UCustomizableObjectNodeComponentMesh* TypedParentComponentMesh = ComponentInfo->Node;
 
 			if (TypedComponentMeshExtend->NumLODs > TypedParentComponentMesh->NumLODs)
 			{
@@ -122,12 +115,12 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 
 			// Swap the macro contex since this component can be in another macro
 			TArray<const UCustomizableObjectNodeMacroInstance*> MacroContextCopy = GenerationContext.MacroNodesStack;
-			GenerationContext.MacroNodesStack = FindResult->MacroContext;
+			GenerationContext.MacroNodesStack = ComponentInfo->MacroContext;
 
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> ParentNodeComponent = GenerateMutableSourceComponent(TypedParentComponentMesh->OutputPin.Get(), GenerationContext);
 
 			// Get the parent name using the parent's macro context
-			GenerationContext.CurrentMeshComponent = TypedParentComponentMesh->GetComponentName(&GenerationContext.MacroNodesStack);
+			GenerationContext.CurrentSkeletalMeshComponent = ComponentInfo->ComponentId;
 
 			// Restore GenerationContext MacroContex
 			GenerationContext.MacroNodesStack = MacroContextCopy;
@@ -142,7 +135,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 			
 			NodeComponentEdit->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshNew(Pin, GenerationContext);
 
-			GenerationContext.CurrentMeshComponent = {};
+			GenerationContext.CurrentSkeletalMeshComponent = INDEX_NONE;
 			GenerationContext.CurrentAutoLODStrategy = {};
 			
 			Result = NodeComponentEdit;	
@@ -156,23 +149,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 	
 	else if (const UCustomizableObjectNodeComponentPassthroughMesh* TypedComponentPassthroughMesh = Cast<UCustomizableObjectNodeComponentPassthroughMesh>(Node))
 	{
-		const FName& ComponentName = TypedComponentPassthroughMesh->GetComponentName(&GenerationContext.MacroNodesStack);
-		GenerationContext.CurrentMeshComponent = ComponentName;
-
-		if (ComponentName.IsNone())
-		{
-			FString Msg = FString::Printf(TEXT("Invalid Component Name."));
-			GenerationContext.Log(FText::FromString(Msg), TypedComponentPassthroughMesh, EMessageSeverity::Warning);
-			return nullptr;
-		}
-		
-		// Create the component node
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponentNew> ComponentNode = new UE::Mutable::Private::NodeComponentNew;
-		if (GenerationContext.ComponentNames.Contains(ComponentName))
-		{
-			FString Msg = FString::Printf(TEXT("More than one component with the same name [%s] have been found. This is not supported."), *ComponentName.ToString());
-			GenerationContext.Log(FText::FromString(Msg), TypedComponentPassthroughMesh, EMessageSeverity::Warning);
-		}
+
+		const FName& ComponentName = TypedComponentPassthroughMesh->GetComponentName(&GenerationContext.MacroNodesStack);
 		ComponentNode->Id = GenerationContext.ComponentNames.Add(ComponentName);
 		ComponentNode->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMesh(Pin, GenerationContext);
 
@@ -205,7 +184,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 			}
 		}
 		
-		GenerationContext.CurrentMeshComponent = FName();
 		Result = ComponentNode;
 	}
 	
@@ -363,36 +341,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 
 void FirstPass(UCustomizableObjectNodeComponentMesh& Node, FMutableGraphGenerationContext& GenerationContext)
 {
-	FName ComponentName = Node.GetComponentName(&GenerationContext.MacroNodesStack);
-
-	if (ComponentName.IsNone())
-	{
-		GenerationContext.Log(LOCTEXT("EmptyComponentNameError", "Error! Missing name in a component of the Customizable Object."), &Node, EMessageSeverity::Error);
-		return;
-	}
-	
-	if (FMutableComponentInfo* Result = GenerationContext.CompilationContext->ComponentInfos.FindByPredicate([&](const FMutableComponentInfo& Element)
-	{
-		return Element.ComponentName == ComponentName;
-	}))
-	{
-		FText Msg;
-		if (Result->Node->IsInMacro())
-		{
-			const UCustomizableObjectNodeMacroInstance* CurrentMacro = GenerationContext.MacroNodesStack.Last();
-			check(CurrentMacro);
-			
-			Msg = FText::Format(LOCTEXT("ComponentNodeWithSameNameExists_Macro", "Error! A Mesh Component node with the same name already exists in a Macro Instance [{0}]"), FText::FromName(CurrentMacro->ParentMacro->Name));
-		}
-		else
-		{
-			Msg = FText::Format(LOCTEXT("ComponentNodeWithSameNameExists_CO", "Error! A Mesh Component node with the same name already exists in the Customizable Object [{0}]"), FText::FromString(GraphTraversal::GetObject(*Result->Node)->GetName()));
-		}
-		
-		GenerationContext.Log(Msg, &Node, EMessageSeverity::Error);
-		return;
-	}
-	
 	USkeletalMesh* RefSkeletalMesh = Node.ReferenceSkeletalMesh;
 	if (!RefSkeletalMesh)
 	{
@@ -490,23 +438,83 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& Node, FMutableGraphGenerati
 
 	NumMaxLODsToStream = FMath::Clamp(NumMaxLODsToStream, 0, NumLODs - 1);
 
-	GenerationContext.NumLODs.Add(ComponentName, NumLODs);
-	GenerationContext.FirstLODAvailable.Add(ComponentName, FirstLODAvailable);
-	GenerationContext.NumMaxLODsToStream.Add(ComponentName, NumMaxLODsToStream);
+	const FName ComponentName = Node.GetComponentName(&GenerationContext.MacroNodesStack);
+	UE::Mutable::Private::FComponentId ComponentId = GenerationContext.ComponentNames.Add(ComponentName);
+
+	GenerationContext.NumLODs.Add(ComponentId, NumLODs);
+	GenerationContext.FirstLODAvailable.Add(ComponentId, FirstLODAvailable);
+	GenerationContext.NumMaxLODsToStream.Add(ComponentId, NumMaxLODsToStream);
 	
 	// Add a new entry to the list of Component Infos
-	FMutableComponentInfo ComponentInfo(ComponentName, RefSkeletalMesh);
+	FSkeletalMeshComponentInfo ComponentInfo;
+	ComponentInfo.ComponentName = ComponentName;
+	ComponentInfo.ComponentId = ComponentId;
 	ComponentInfo.Node = &Node;
-	ComponentInfo.AccumulateBonesToRemovePerLOD(Node.LODReductionSettings, Node.NumLODs);
 	ComponentInfo.MacroContext = GenerationContext.MacroNodesStack;
 	ComponentInfo.LODSettings = LODSettings;
+	
+	if (RefSkeletalMesh && RefSkeleton)
+	{
+		ComponentInfo.RefSkeletalMesh = TStrongObjectPtr(RefSkeletalMesh);
+		ComponentInfo.RefSkeleton = RefSkeleton;
+
+		const int32 NumBones = RefSkeleton->GetReferenceSkeleton().GetRawBoneNum();
+		ComponentInfo.BoneNamesToPathHash.Reserve(NumBones);
+
+		const TArray<FMeshBoneInfo>& Bones = RefSkeleton->GetReferenceSkeleton().GetRawRefBoneInfo();
+
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			const FMeshBoneInfo& Bone = Bones[BoneIndex];
+
+			// Retrieve parent bone name and respective hash, root-bone is assumed to have a parent hash of 0
+			const FName ParentName = Bone.ParentIndex != INDEX_NONE ? Bones[Bone.ParentIndex].Name : NAME_None;
+			const uint32 ParentHash = Bone.ParentIndex != INDEX_NONE ? GetTypeHash(ParentName) : 0;
+
+			// Look-up the path-hash from root to the parent bone
+			const uint32* ParentPath = ComponentInfo.BoneNamesToPathHash.Find(ParentName);
+			const uint32 ParentPathHash = ParentPath ? *ParentPath : 0;
+
+			// Append parent hash to path to give full path hash to current bone
+			const uint32 BonePathHash = HashCombine(ParentPathHash, ParentHash);
+
+			// Add path hash to current bone
+			ComponentInfo.BoneNamesToPathHash.Add(Bone.Name, BonePathHash);
+		}
+	}
+
+	ComponentInfo.BonesToRemovePerLOD.SetNum(NumLODs);
+
+	TMap<FName, bool> BonesToRemove;
+
+	const int32 ComponentSettingsLODCount = Node.LODReductionSettings.Num();
+	for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+	{
+		if (LODIndex < ComponentSettingsLODCount)
+		{
+			const FLODReductionSettings& LODReductionSetting = Node.LODReductionSettings[LODIndex];
+
+			for (const FBoneToRemove& Bone : LODReductionSetting.BonesToRemove)
+			{
+				if (bool* bOnlyRemoveChildren = BonesToRemove.Find(Bone.BoneName))
+				{
+					// Removed by a previous LOD
+					*bOnlyRemoveChildren = (*bOnlyRemoveChildren) && Bone.bOnlyRemoveChildren;
+				}
+				else
+				{
+					BonesToRemove.Add(Bone.BoneName, Bone.bOnlyRemoveChildren);
+				}
+			}
+		}
+		
+		ComponentInfo.BonesToRemovePerLOD[LODIndex] = BonesToRemove;
+	}
 
 	GenerationContext.CompilationContext->ComponentInfos.Add(ComponentInfo);
 
 	// Make sure the Skeleton from the reference mesh is added to the list of referenced Skeletons.
 	GenerationContext.CompilationContext->ReferencedSkeletons.Add(RefSkeleton);
-
-	GenerationContext.ComponentNames.Add(ComponentName);
 }
 
 

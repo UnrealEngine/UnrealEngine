@@ -34,6 +34,7 @@
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+#include "MuCO/CustomizableObjectInstancePrivate.h"
 
 class IToolkitHost;
 class SWidget;
@@ -524,13 +525,24 @@ void FCustomizableObjectPopulationEditor::OpenSkeletalMesh()
 {
 	int32 SelectedInstance = Viewport->GetSelectedInstance();
 
-	if (ViewportInstances[SelectedInstance])
+	if (!ViewportInstances[SelectedInstance])
 	{
-		if (USkeletalMesh* SkeletalMesh = ViewportInstances[SelectedInstance]->GetSkeletalMesh())
-		{
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(SkeletalMesh);
-		}
+		return;
 	}
+	
+	TMap<FName, TObjectPtr<USkeletalMesh>>::TConstIterator It = ViewportInstances[SelectedInstance]->GetPrivate()->SkeletalMeshes.CreateConstIterator();
+	if (!It)
+	{
+		return;
+	}
+	
+	USkeletalMesh* SkeletalMesh = It->Value;
+	if (!SkeletalMesh)
+	{
+		return;
+	}	
+
+	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(SkeletalMesh);
 }
 
 // To move elsewhere

@@ -5,6 +5,7 @@
 #include "ASTOpAddOverrideMaterial.h"
 #include "ASTOpAddSkeletalMesh.h"
 #include "ASTOpEntry.h"
+#include "ASTOpComponentAdd.h"
 #include "Containers/Array.h"
 #include "Logging/LogMacros.h"
 #include "Math/IntPoint.h"
@@ -611,10 +612,9 @@ namespace UE::Mutable::Private
 					LastInstOp = AddOverrideMaterialOp;
 				}
 
-				Ptr<ASTOpInstanceAdd> InstanceOp = new ASTOpInstanceAdd();
-				InstanceOp->type = EOpType::IN_ADDCOMPONENT;
-				InstanceOp->instance = Options.BaseInstance;
-				InstanceOp->value = LastInstOp;
+				Ptr<ASTOpComponentAdd> InstanceOp = new ASTOpComponentAdd();
+				InstanceOp->Instance = Options.BaseInstance;
+				InstanceOp->Value = LastInstOp;
 				InstanceOp->ExternalId = InNode->Id;
 
 				Result.Op = InstanceOp;

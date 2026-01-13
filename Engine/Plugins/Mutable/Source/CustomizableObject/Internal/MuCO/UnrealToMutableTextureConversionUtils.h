@@ -4,6 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "Engine/Texture.h"
+#include "MuR/ComponentId.h"
 #include "MuR/ManagedPointer.h"
 
 #define UE_API CUSTOMIZABLEOBJECT_API
@@ -92,7 +93,7 @@ struct FMutableSourceMeshData
 	TSoftClassPtr<UAnimInstance> AnimInstance;
 	TSoftObjectPtr<UStreamableRenderAsset> TableReferenceSkeletalMesh;
 
-	FName Component = NAME_None;
+	UE::Mutable::Private::FComponentId ComponentId = INDEX_NONE;
 	
 	/** Required for SurfaceMetadataID */
 
@@ -135,7 +136,7 @@ inline uint32 GetTypeHash(const FMutableSourceMeshData& Key)
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.SocketPriority));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.BonePosePriority));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.bOnlyConnectedLOD));
-	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.Component));
+	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.ComponentId));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.Flags));
 	return GuidHash;
 }

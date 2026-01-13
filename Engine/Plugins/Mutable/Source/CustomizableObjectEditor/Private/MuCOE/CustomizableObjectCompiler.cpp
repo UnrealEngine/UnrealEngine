@@ -991,20 +991,19 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 										ImageProp.AddressX, ImageProp.AddressY });
 		}
 
-		const TArray<FMutableComponentInfo>& ComponentInfos = GenerationContext.CompilationContext->ComponentInfos;
-		for (const FMutableComponentInfo& ComponentInfo : ComponentInfos)
+		const TArray<FSkeletalMeshComponentInfo>& ComponentInfos = GenerationContext.CompilationContext->ComponentInfos;
+		for (const FSkeletalMeshComponentInfo& ComponentInfo : ComponentInfos)
 		{
 			if (!Cast<UCustomizableObjectNodeComponentMesh>(ComponentInfo.Node))
 			{
 				continue;
 			}
 
-			const FName ComponentName = ComponentInfo.ComponentName;
 			const FMutableLODSettings& ComponentLODSettings = ComponentInfo.LODSettings;
 
 			// Copy the LODSettings data found in the Component into the ModelResources
-			ModelResources->MinLODPerComponent.Add(ComponentName, ComponentLODSettings.MinLOD);
-			ModelResources->MinQualityLevelLODPerComponent.Add(ComponentName, ComponentLODSettings.MinQualityLevelLOD);
+			ModelResources->MinLODs.Add(ComponentInfo.ComponentId, ComponentLODSettings.MinLOD);
+			ModelResources->MinQualityLevelLODs.Add(ComponentInfo.ComponentId, ComponentLODSettings.MinQualityLevelLOD);
 		}
 		
 		ModelResources->ParameterUIDataMap = MoveTemp(GenerationContext.ParameterUIDataMap);
@@ -1038,21 +1037,21 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 			ModelResources->ReleaseVersion = VersionBridge->GetCurrentVersionAsString();
 		}
 
-		ModelResources->NumLODsAvailable = GenerationContext.NumLODs;
+		ModelResources->NumLODs = GenerationContext.NumLODs;
 
 		if (GenerationContext.bEnableLODStreaming)
 		{
-			ModelResources->NumLODsToStream = GenerationContext.NumMaxLODsToStream;
+			ModelResources->NumStreamingLODs = GenerationContext.NumMaxLODsToStream;
 		}
 		else
 		{
-			for (TTuple<FName, uint8>& Pair : ModelResources->NumLODsToStream)
+			for (TTuple<UE::Mutable::Private::FComponentId, uint8>& Pair : ModelResources->NumStreamingLODs)
 			{
 				Pair.Value = 0;
 			}
 		}
 
-		ModelResources->FirstLODAvailable = GenerationContext.FirstLODAvailable;
+		ModelResources->FirstLODs = GenerationContext.FirstLODAvailable;
 		
 		ModelResources->ParticipatingObjects = MoveTemp(ParticipatingObjects);
 		
@@ -1665,6 +1664,10 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 			ModelStreamables.Add(FileIndex, FMutableStreamableBlock{ .FileId = 0, .Flags = uint16(Flags), .Offset = Offset });
 			Offset += ResourceSize;
 		}
+	}
+	else
+	{
+		CompilerLog(LOCTEXT("NoModel", "Unable to generate Model"), nullptr, EMessageSeverity::Error);
 	}
 
 	// Second part of model resources can be filled now.

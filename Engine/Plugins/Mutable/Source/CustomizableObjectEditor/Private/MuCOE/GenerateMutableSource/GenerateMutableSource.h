@@ -185,7 +185,7 @@ public:
 	/** UV Layout modes */
 	FLayoutGenerationFlags LayoutFlags;
 	
-	FName CurrentMeshComponent;
+	UE::Mutable::Private::FComponentId CurrentMeshComponent = INDEX_NONE;
 	
 	/** When caching a generated mesh, true if we force to generate the connected LOD when using Automatic LODs From Mesh. */
 	bool bOnlyConnectedLOD = false;
@@ -433,21 +433,17 @@ struct FGroupNodeIdsTempData
 
 
 /** Struct used to store info specific to each component during compilation */
-struct FMutableComponentInfo
+struct FSkeletalMeshComponentInfo
 {
-	FMutableComponentInfo(FName InComponentName, USkeletalMesh* InRefSkeletalMesh);
-
-	void AccumulateBonesToRemovePerLOD(const TArray<FLODReductionSettings>& LODReductionSettings, int32 NumLODs);
-
 	FName ComponentName;
-
+	
+	UE::Mutable::Private::FComponentId ComponentId = INDEX_NONE;
+	
 	FMutableLODSettings LODSettings;
 	
 	// Each component must have a reference SkeletalMesh with a valid Skeleton
 	TStrongObjectPtr<USkeletalMesh> RefSkeletalMesh;
 	TObjectPtr<USkeleton> RefSkeleton;
-	
-	UCustomizableObjectNodeComponentMesh* NodeComponentMesh = nullptr;
 	
 	// Map to check skeleton compatibility
 	TMap<SIZE_T, bool> SkeletonCompatibility;
@@ -522,7 +518,7 @@ private:
 struct FGeneratedGroupProjectorsKey
 {
 	UCustomizableObjectNodeGroupProjectorParameter* Node = nullptr;
-	FName CurrentComponent;
+	UE::Mutable::Private::FComponentId CurrentComponent;
 
 	bool operator==(const FGeneratedGroupProjectorsKey&) const = default;
 };
@@ -579,7 +575,7 @@ struct FMutableCompilationContext
 	TMap<uint32, FMutableMeshMetadata> MeshMetadata;
 
 	/** Only Mesh Components (no passthrough). */
-	TArray<FMutableComponentInfo> ComponentInfos;
+	TArray<FSkeletalMeshComponentInfo> ComponentInfos;
 
 	/** Array of unique Bone identifiers. */
 	TMap<UE::Mutable::Private::FBoneName, FString> UniqueBoneNames;
@@ -610,7 +606,9 @@ public:
 	void Log(const FText& Message, const UObject* Context = nullptr, const EMessageSeverity::Type MessageSeverity = EMessageSeverity::Warning, const bool bAddBaseObjectInfo = true, const ELoggerSpamBin SpamBin = ELoggerSpamBin::ShowAll) const;
 
 	/** Component access (for Mesh components only). */
-	FMutableComponentInfo* GetComponentInfo(FName ComponentName);
+	FSkeletalMeshComponentInfo* GetComponentInfo(const UCustomizableObjectNodeComponentMesh* NodeComponentMesh);
+
+	FSkeletalMeshComponentInfo* GetComponentInfo(UE::Mutable::Private::FComponentId ComponentName);
 
 	/** Get unique identifier for BoneName built from its FString. */
 	UE::Mutable::Private::FBoneName GetBoneUnique(const FName& BoneName);
@@ -850,7 +848,7 @@ struct FMutableGraphGenerationContext
 	const FGuid GetNodeIdUnchecked(const UCustomizableObjectNode* Node);
 
 	/** Get the reference skeletal mesh associated to the current mesh component being generated */
-	FMutableComponentInfo* GetCurrentComponentInfo();
+	FSkeletalMeshComponentInfo* GetCurrentComponentInfo();
 	
 	UObject* LoadObject(const FSoftObjectPtr& SoftObject);
 	
@@ -872,7 +870,7 @@ struct FMutableGraphGenerationContext
 	 */
 	FMaterialBreakParameter GetCurrentMaterialBreakParameter();
 	
-	/** Only compiled components. All component types. Index is the ObjectComponentIndex. */
+	/** Only compiled components. All component types. Index is the ComponentId. */
 	TArray<FName> ComponentNames;
 	
 	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;
@@ -893,16 +891,16 @@ struct FMutableGraphGenerationContext
 	
 	uint8 FromLOD = 0; // LOD to append to the CurrentLOD when using AutomaticLODs. 
 	uint8 CurrentLOD = 0;
-	FName CurrentMeshComponent;
+	UE::Mutable::Private::FComponentId CurrentSkeletalMeshComponent = INDEX_NONE;
 
 	/** If this is set, we are generating materials for a "passthrough" component, with a fixed mesh. */
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> ComponentMeshOverride;
 
-	TMap<FName, uint8> NumLODs;
+	TMap<UE::Mutable::Private::FComponentId, uint8> NumLODs;
 
-	TMap<FName, uint8> FirstLODAvailable;
+	TMap<UE::Mutable::Private::FComponentId, uint8> FirstLODAvailable;
 	
-	TMap<FName, uint8> NumMaxLODsToStream;
+	TMap<UE::Mutable::Private::FComponentId, uint8> NumMaxLODsToStream;
 
 	bool bEnableLODStreaming = true;
 

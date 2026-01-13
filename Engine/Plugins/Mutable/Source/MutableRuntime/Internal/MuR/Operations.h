@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ComponentId.h"
 #include "PassthroughObject.h"
 #include "MuR/ImageTypes.h"
 #include "MuR/Types.h"
@@ -14,6 +15,7 @@
 
 #define MUTABLE_OP_MAX_INTERPOLATE_COUNT	6
 #define MUTABLE_OP_MAX_SWIZZLE_CHANNELS		4
+
 
 namespace UE::Mutable::Private
 {
@@ -1140,6 +1142,13 @@ namespace UE::Mutable::Private
 
             ADDRESS name;
         };
+    	
+    	struct InstanceAddComponentArgs
+    	{
+    		ADDRESS Instance;
+    		ADDRESS Value;
+    		FComponentId ExternalId;
+    	};
 
 		struct InstanceAddExtensionDataArgs
 		{
