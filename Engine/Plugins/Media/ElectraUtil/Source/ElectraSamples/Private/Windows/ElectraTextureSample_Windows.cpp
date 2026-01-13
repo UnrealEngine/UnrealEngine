@@ -52,6 +52,11 @@ FElectraTextureSample::~FElectraTextureSample()
 	{
 		struct FRefCountedObjs
 		{
+			~FRefCountedObjs()
+			{
+				TextureDX11.SafeRelease();
+				D3D11Device.SafeRelease();
+			}
 			TRefCountPtr<ID3D11Texture2D> TextureDX11;
 			TRefCountPtr<ID3D11Device> D3D11Device;
 		};
