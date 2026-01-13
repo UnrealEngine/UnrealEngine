@@ -768,7 +768,10 @@ bool FHierarchicalLODUtilities::BuildStaticMeshForLODActor(ALODActor* LODActor, 
 
 			bDirtyPackage |= (LODActor->GetDrawDistance() != DrawDistance);
 			LODActor->SetDrawDistance(DrawDistance);
-			
+
+			bDirtyPackage |= (LODActor->GetStaticMeshComponent()->bRayTracingFarField != true);
+			LODActor->GetStaticMeshComponent()->bRayTracingFarField = true;
+
 			LODActor->DetermineShadowingFlags();
 
 			// Link proxy to actor
