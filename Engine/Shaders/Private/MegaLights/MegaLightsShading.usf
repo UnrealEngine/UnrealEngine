@@ -436,7 +436,18 @@ void ShadeLightSamplesCS(
 
 					#if INPUT_TYPE != INPUT_TYPE_HAIRSTRANDS
 					{
-						FDenoisingModulateFactors Factors = GetDenoisingModulateFactors(Material, TranslatedWorldPosition);
+						// Compute NoV directly instead of using WorldNormalForPositionBias in order to save ALU
+						float NoV;
+						if (Material.bIsHair)
+						{
+							NoV = ComputeHairNoV(Material.WorldNormal, -CameraVector);
+						}
+						else
+						{
+							NoV = saturate(dot(Material.WorldNormal, -CameraVector));
+						}
+
+						FDenoisingModulateFactors Factors = GetDenoisingModulateFactors(Material, NoV);
 						DiffuseLighting /= Factors.Diffuse;
 						SpecularLighting /= Factors.Specular;
 

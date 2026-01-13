@@ -334,11 +334,8 @@ struct FDenoisingModulateFactors
  * Factors used to remove non-stochastic material detail before denoising in order to preserve texture detail
  * Divide before denoising and multiply after
  */ 
-FDenoisingModulateFactors GetDenoisingModulateFactors(FMegaLightsMaterial Material, float3 TranslatedWorldPosition)
+FDenoisingModulateFactors GetDenoisingModulateFactors(FMegaLightsMaterial Material, float NoV)
 {
-	const float3 N = Material.WorldNormal;
-	const float3 V = normalize(View.TranslatedWorldCameraOrigin - TranslatedWorldPosition);
-	const float NoV = saturate(dot(N, V));
 	float3 SpecularEnv = EnvBRDF(Material.SpecularColor, Material.Roughness, NoV);
 	
 	// Hair should technically use the follow function, but it is expansive and does not improve visuals/stability. 
@@ -346,7 +343,7 @@ FDenoisingModulateFactors GetDenoisingModulateFactors(FMegaLightsMaterial Materi
 	if (Material.bIsHair)
 	{
 		float3 L = 0;
-		SpecularEnv = EvaluateEnvHair(Material.GBuffer, V, N, L /*out*/);
+		SpecularEnv = EvaluateEnvHair(Material.GBuffer, V, Material.WorldNormal, L /*out*/);
 	}
 	#endif
 

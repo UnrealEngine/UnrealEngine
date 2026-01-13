@@ -575,7 +575,6 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 			const FSceneTextureParameters& SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures);
 			const uint32 ClosureCount = Substrate::GetSubstrateMaxClosureCount(View);
 			const FIntPoint MegaLightsDownsampleFactor = MegaLights::GetDownsampleFactorXY(StochasticLighting::EMaterialSource::GBuffer, View.GetShaderPlatform());
-			const bool bCopyDepthAndNormal = View.ViewState && !View.bStatePrevViewInfoIsReadOnly;
 			const ELumenFinalGatherMethod LumenFinalGatherMethod = Lumen::GetFinalGatherMethod(ViewFamily, ShaderPlatform);
 			const bool bLumenScreenProbeGather = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && LumenFinalGatherMethod == ELumenFinalGatherMethod::ScreenProbeGather;
 			const bool bLumenIrradianceFieldGather = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && LumenFinalGatherMethod == ELumenFinalGatherMethod::IrradianceFieldGather;
@@ -583,6 +582,8 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 			const bool bTileClassifyMegaLights = MegaLights::IsEnabled(ViewFamily);
 			const bool bTileClassifySubstrate = Substrate::UsesStochasticLightingClassification(View.GetShaderPlatform());
 			const bool bNeedsReprojection = bLumenScreenProbeGather || bTileClassifyMegaLights;
+			// Always copy if MegaLights is enabled. The spatial denoiser needs the normal copy
+			const bool bCopyDepthAndNormal = (View.ViewState && !View.bStatePrevViewInfoIsReadOnly) || bTileClassifyMegaLights;
 			const bool bDownsampleDepthAndNormal2x1 = bTileClassifyMegaLights && MegaLightsDownsampleFactor == FIntPoint(2, 1);
 			const bool bDownsampleDepthAndNormal2x2 = (bLumenScreenProbeGather && LumenScreenProbeGather::IsUsingDownsampledDepthAndNormal(View))
 				|| (bLumenIrradianceFieldGather && LumenIrradianceFieldGather::IsUsingDownsampledDepthAndNormal(View))

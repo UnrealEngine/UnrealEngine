@@ -1758,6 +1758,9 @@ void FMegaLightsViewContext::SetupStageTwo(
 			HistoryScreenParameters = *LumenFrameTemporaries.HistoryScreenParameters[ViewIndex];
 			HistoryScreenParameters.EncodedHistoryScreenCoordTexture = LumenFrameTemporaries.EncodedHistoryScreenCoord.GetRenderTarget();
 			HistoryScreenParameters.PackedPixelDataTexture = LumenFrameTemporaries.MegaLightsPackedPixelData.GetRenderTarget();
+
+			// NormalHistory is a copy of current frame normal and will be used as history next frame
+			SceneWorldNormal = LumenFrameTemporaries.NormalHistory.GetRenderTarget();
 		}
 
 		{

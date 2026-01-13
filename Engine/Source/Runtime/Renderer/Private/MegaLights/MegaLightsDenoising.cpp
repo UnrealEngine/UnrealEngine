@@ -213,6 +213,7 @@ class FDenoiserSpatialCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, DiffuseLightingTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, SpecularLightingTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, LightingMomentsTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, NormalAndShadingInfoTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, ShadingConfidenceTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float>, NumFramesAccumulatedTexture)
 		SHADER_PARAMETER(float, TemporalMaxFramesAccumulated)
@@ -344,6 +345,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 		PassParameters->DiffuseLightingTexture = DiffuseLighting;
 		PassParameters->SpecularLightingTexture = SpecularLighting;
 		PassParameters->LightingMomentsTexture = LightingMoments;
+		PassParameters->NormalAndShadingInfoTexture = SceneWorldNormal;
 		PassParameters->ShadingConfidenceTexture = ShadingConfidence;
 		PassParameters->NumFramesAccumulatedTexture = NumFramesAccumulated;
 		PassParameters->TemporalMaxFramesAccumulated = MegaLights::GetTemporalMaxFramesAccumulated();
