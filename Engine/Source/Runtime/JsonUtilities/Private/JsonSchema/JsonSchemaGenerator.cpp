@@ -4,12 +4,16 @@
 
 #include "JsonDomBuilder.h"
 #include "JsonObjectConverter.h"
-#include "UObject/TextProperty.h"
-#include "UObject/UnrealType.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
-#include "JsonSchema/JsonSchemaVisitorStack.h"
-
+#include "UObject/UnrealType.h"
+#include "UObject/TextProperty.h"
+#include "UObject/EnumProperty.h"
+#include "UObject/StrProperty.h"
+#include "UObject/Utf8StrProperty.h"
+#include "UObject/PropertyOptional.h"
 #include "JsonUtilitiesModularFeature.h"
+#include "UObject/FieldPathProperty.h"
+#include "JsonSchema/JsonSchemaVisitorStack.h"
 
 using namespace UE::JsonSchema;
 
@@ -36,6 +40,47 @@ namespace
 		JsonWriter->Close();
 		
 		return (bSuccess ? OutString : TEXT(""));
+	}
+	
+	bool CanPropertyBeDirectlyRepresentedInJson(const FValidConstFProperty& Property)
+	{
+		return !(
+			// Object, Classes, interfaces (pointer-like types)..
+			Property->IsA<FObjectPropertyBase>() || 
+			Property->IsA<FClassProperty>() ||
+			Property->IsA<FSoftClassProperty>() ||
+			Property->IsA<FInterfaceProperty>() ||	
+			Property->IsA<FFieldPathProperty>() ||
+			// Delegates..
+			Property->IsA<FDelegateProperty>() || 
+			Property->IsA<FMulticastDelegateProperty>() || 
+			Property->IsA<FMulticastInlineDelegateProperty>() || 
+			Property->IsA<FMulticastSparseDelegateProperty>());
+	}
+	
+	bool CanStructBeDirectlyRepresentedInJson(const FValidConstUStruct& Struct, FJsonSchemaEditorMetadata& EditorMetadata)
+	{
+		bool bCanAllPropertiesBeAcceptedForJson = true;
+		for (const FProperty* Property : TFieldRange<FProperty>(Struct))
+		{
+			if (!CanPropertyBeDirectlyRepresentedInJson(Property))
+			{
+				const FString InputOrOutputParamString = (Property->HasAnyPropertyFlags(CPF_ReturnParm) ? 
+					TEXT("return") : TEXT("input"));
+				
+				UE_LOG(LogJson, Error, TEXT(
+					"Illegal property type for Json - " // Warning, this string necessary during testing, do not change.
+					"UFunction '%s' %s param '%s' is type %s, and cannot be directly represented in the JSON schema."),
+					*Struct->GetPathName(), 
+					*InputOrOutputParamString, 
+					*Property->GetName(), 
+					*Property->GetCPPType());
+				
+				bCanAllPropertiesBeAcceptedForJson = false;
+			}
+		}
+		
+		return bCanAllPropertiesBeAcceptedForJson;
 	}
 }
 
@@ -69,21 +114,27 @@ public:
 			
 			if (StackElement.VisitorTarget.IsType<FValidConstUStruct>())
 			{
-				VisitUStruct(StackElement.VisitorTarget.Get<FValidConstUStruct>(), 
+				if (!VisitUStruct(StackElement.VisitorTarget.Get<FValidConstUStruct>(), 
 					StackElement.OutputSchema.ToSharedRef(), StackElement.MemberPath, StackElement.PropertyFilter, 
-					StackElement.Flags);
+					StackElement.Flags))
+				{
+					return nullptr;
+				}
 			}
 			else if (StackElement.VisitorTarget.IsType<FValidConstFProperty>())
 			{
-				VisitFProperty(StackElement.VisitorTarget.Get<FValidConstFProperty>(), 
-					StackElement.OutputSchema.ToSharedRef(), StackElement.MemberPath, StackElement.PropertyFilter);
+				if (!VisitFProperty(StackElement.VisitorTarget.Get<FValidConstFProperty>(), 
+					StackElement.OutputSchema.ToSharedRef(), StackElement.MemberPath, StackElement.PropertyFilter))
+				{
+					return nullptr;
+				}
 			}
 		}
 	
 		return RootStackElement.OutputSchema;
 	}
 	
-	void VisitFProperty(const FValidConstFProperty Property, const TSharedRef<FJsonObject>& OutputSchema, 
+	bool VisitFProperty(const FValidConstFProperty Property, const TSharedRef<FJsonObject>& OutputSchema, 
 		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter)
 	{
 		EditorMetadata.CurrentPropertyMemberPath = MemberPath;
@@ -123,15 +174,23 @@ public:
 		{
 			BuildJsonForBoolProperty(OutputSchema);
 		}
-		else if (CastField<FStrProperty>(Property) || CastField<FTextProperty>(Property) || CastField<FNameProperty>(Property))
+		else if (CastField<FStrProperty>(Property) || 
+			CastField<FTextProperty>(Property) || 
+			CastField<FNameProperty>(Property) ||
+			CastField<FUtf8StrProperty>(Property))
 		{
 			BuildJsonForStringProperty(OutputSchema);
 		}
 		else
 		{
-			// Fall back to string for unhandled property types.
-			BuildJsonForStringProperty(OutputSchema);
+			UE_LOG(LogJson, Error, TEXT(
+				"Property \"%s\" type %s unhandled during Json schema generation."),
+				*Property->GetName(), 
+				*Property->GetCPPType());
+			
+			return false;
 		}
+
 
 		// Add all property metadata, if any.
 		if (const TSharedPtr<FJsonObject> PropertyMetadataJson = EditorMetadata.GetPropertyMetadataForCurrentPropertyMemberPath())
@@ -142,16 +201,24 @@ public:
 				OutputSchema->SetField(*JsonMemberName, Tuple.Value);
 			}
 		}
+		
+		return true;
 	}
 	
-	void VisitUStruct(const FValidConstUStruct Struct, const TSharedRef<FJsonObject>& OutputSchema, 
+	bool VisitUStruct(const FValidConstUStruct Struct, const TSharedRef<FJsonObject>& OutputSchema, 
 		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
 		const EVisitorStackElementFlags Flags)
 	{
 		EditorMetadata.CurrentPropertyMemberPath = MemberPath;
 
 		const bool bUseJsonRpcFormat = Struct->IsA(UFunction::StaticClass());
-
+		
+		// If using JSON RPC format, check that all properties can be accepted.
+		if (bUseJsonRpcFormat && !CanStructBeDirectlyRepresentedInJson(Struct, EditorMetadata))
+		{
+			return false;
+		}
+		
 		// Only include "type": "object" in this top-level schema if it's not a function, and so not following JSON RPC format.
 		if (!bUseJsonRpcFormat)
 		{
@@ -161,7 +228,7 @@ public:
 		// Special case handling for FJsonObjectWrapper, where we know this must be a Json object.   
 		if (Struct == FJsonObjectWrapper::StaticStruct())
 		{
-			return;
+			return true;
 		}
 
 		// Add all struct metadata.
@@ -260,11 +327,11 @@ public:
 				FunctionInputSchema->SetStringField(TEXT("type"), TEXT("object"));
 				OutputSchema->SetObjectField(TEXT("inputSchema"), FunctionInputSchema);
 				
-				if (FunctionInputPropertiesSchema->Values.Num() > 0)
+				if (!FunctionInputPropertiesSchema->Values.IsEmpty())
 				{
 					FunctionInputSchema->SetObjectField(TEXT("properties"), FunctionInputPropertiesSchema);
 
-					if (FunctionInputRequiredPropertiesArray.Num() > 0)
+					if (!FunctionInputRequiredPropertiesArray.IsEmpty())
 					{
 						FunctionInputSchema->SetArrayField(TEXT("required"), FunctionInputRequiredPropertiesArray);
 					}
@@ -272,7 +339,7 @@ public:
 			}
 	
 			// Output schema is optional.
-			if (FunctionOutputPropertiesSchema->Values.Num() > 0)
+			if (!FunctionOutputPropertiesSchema->Values.IsEmpty())
 			{
 				const TSharedPtr<FJsonObject> FunctionOutputSchema = MakeShared<FJsonObject>();
 				FunctionOutputSchema->SetStringField(TEXT("type"), TEXT("object"));
@@ -282,7 +349,7 @@ public:
 				{
 					FunctionOutputSchema->SetObjectField(TEXT("properties"), FunctionOutputPropertiesSchema);
 					
-					if (FunctionOutputRequiredPropertiesArray.Num() > 0)
+					if (!FunctionOutputRequiredPropertiesArray.IsEmpty())
 					{
 						FunctionOutputSchema->SetArrayField(TEXT("required"), FunctionOutputRequiredPropertiesArray);
 					}
@@ -300,15 +367,17 @@ public:
 				MaybeIncludeProperty(Property, PropertiesSchema, RequiredPropertiesArray);
 			}
 	
-			if (PropertiesSchema->Values.Num() > 0)
+			if (!PropertiesSchema->Values.IsEmpty())
 			{
 				OutputSchema->SetObjectField(TEXT("properties"), PropertiesSchema);
-				if (RequiredPropertiesArray.Num() > 0)
+				if (!RequiredPropertiesArray.IsEmpty())
 				{
 					OutputSchema->SetArrayField(TEXT("required"), RequiredPropertiesArray);
 				}
 			}
 		}
+		
+		return true;
 	}
 	
 private:

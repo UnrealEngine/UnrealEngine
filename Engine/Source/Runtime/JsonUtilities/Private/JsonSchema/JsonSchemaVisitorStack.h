@@ -19,8 +19,7 @@ namespace UE::JsonSchema
 	enum class EVisitorStackElementFlags : uint8
 	{
 		None = 0x0,
-		IsRootStruct = 0x1,
-		IsFunctionWorldContextProperty = 0x2
+		IsRootStruct = 0x1
 	};
 	ENUM_CLASS_FLAGS(EVisitorStackElementFlags);
 
@@ -37,11 +36,7 @@ namespace UE::JsonSchema
 			PropertyFilter(InPropertyFilter),
 			OutputSchema(InOutputSchema)
 		{
-			if (VisitorTarget.IsType<FValidConstUStruct>())
-			{
-				check(!EnumHasAnyFlags(Flags, EVisitorStackElementFlags::IsFunctionWorldContextProperty));
-			}
-			else if (VisitorTarget.IsType<FValidConstFProperty>())
+			if (VisitorTarget.IsType<FValidConstFProperty>())
 			{
 				check(!EnumHasAnyFlags(Flags, EVisitorStackElementFlags::IsRootStruct));
 			}
