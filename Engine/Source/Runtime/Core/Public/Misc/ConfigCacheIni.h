@@ -515,6 +515,7 @@ public:
 	// input
 	bool bTrackModifiedSections = true;
 	bool bTrackLoadedFiles = false;
+	bool bIsUnloadingPlugin = false;
 	// if this is true and bTrackLoadedFiles is set, then we ignore files in LoadedFiles array
 	bool bSkipLoadingAlreadyLoadedFiles = false;
 

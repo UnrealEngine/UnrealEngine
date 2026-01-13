@@ -3786,6 +3786,8 @@ struct FGameFeaturePluginState_Deactivating : public FGameFeaturePluginState
 			FName Tag = *StateProperties.PluginName;
 			UE::DynamicConfig::PerformDynamicConfig(Tag, [Tag](FConfigModificationTracker* ChangeTracker)
 			{
+				// note that we are unloading the GFP so we don't call LoadObject iuuselessly
+				ChangeTracker->bIsUnloadingPlugin = true;
 				FConfigCacheIni::RemoveTagFromAllBranches(Tag, ChangeTracker);
 				IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(Tag);
 			});

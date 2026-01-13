@@ -545,7 +545,10 @@ void UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections(const FConfigMo
 {	
 	TArray<const UClass*> ClassesToReload;
 	TArray<UObject*> ObjectsToReload;
-	
+
+	static const FString NativeClassPrefix("/Script/");
+	static const FString BPClassPrefix("/Game/");
+
 	// Reload configs so objects get the changes
 	for (const TPair<FName, TSet<FString>>& Pair : ChangeTracker->ModifiedSectionsPerBranch)
 	{
@@ -564,7 +567,7 @@ void UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections(const FConfigMo
 				const FString ClassName = SectionName.Mid(PerObjConfigDelimIdx + 1);
 				
 				// TryFindTypeSlow will throw a warning/callstack for short pathnames, so use the function it calls internally
-				UClass* ObjClass = (UClass*)StaticFindFirstObject(UClass::StaticClass(), *ClassName, EFindFirstObjectOptions::EnsureIfAmbiguous | EFindFirstObjectOptions::NativeFirst, ELogVerbosity::Error, TEXT("UGameFeatureData::ReloadConfigs"));
+				UClass* ObjClass = (UClass*)StaticFindFirstObject(UClass::StaticClass(), *ClassName, EFindFirstObjectOptions::EnsureIfAmbiguous | EFindFirstObjectOptions::NativeFirst, ELogVerbosity::Error, TEXT("UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections"));
 				if (ObjClass && ObjClass->HasAnyClassFlags(CLASS_Config))
 				{
 					// Now try to actually find the object it's referencing specifically and update it
@@ -583,12 +586,10 @@ void UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections(const FConfigMo
 			// Standard INI section case
 			else
 			{
-				const FString NativeClassPrefix("/Script/");
-				const FString BPClassPrefix("/Game/");
-				
 				UClass* ObjClass = nullptr;
 				// handle /Script and /Game (/Game is for BP classes)
-				if (SectionName.StartsWith(NativeClassPrefix))
+				// if we are unloading, neverf call LoadObject as it can cause problems to load as we unload - likely we never need to call LoadObject, but minimizing side effects
+				if (SectionName.StartsWith(NativeClassPrefix) || (ChangeTracker->bIsUnloadingPlugin && SectionName.StartsWith(BPClassPrefix)))
 				{
 					ObjClass = FindFirstObject<UClass>(*SectionName, EFindFirstObjectOptions::ExactClass | EFindFirstObjectOptions::EnsureIfAmbiguous | EFindFirstObjectOptions::NativeFirst);
 				}
