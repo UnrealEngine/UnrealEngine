@@ -20,6 +20,7 @@
 #include "RenderingThread.h"
 #include "ShaderCompiler.h"
 #include "RenderUtils.h"
+#include "ODSC/ODSCManager.h"
 
 #define LOCTEXT_NAMESPACE "LogDebugViewMode"
 
@@ -134,16 +135,19 @@ bool AllowDebugViewShaderMode(EDebugViewShaderMode ShaderMode, EShaderPlatform P
 		return false;
 	}
 
+	if (FODSCManager::IsODSCEnabled() && FODSCManager::IsODSCActive())
+	{
 #if WITH_EDITORONLY_DATA
-	bool bRequireODSCShaders = IsDebugViewShaderModeODSCOnly();
+		bool bRequireODSCShaders = IsDebugViewShaderModeODSCOnly();
 #else
-	bool bRequireODSCShaders = true;
+		bool bRequireODSCShaders = true;
 #endif
 
-	// Don't allow debug modes if we require ODSC but can't compile ODSC shaders.
-	if (bRequireODSCShaders && !ShouldCompileODSCOnlyShaders())
-	{
-		return false;
+		// Don't allow debug modes if we require ODSC but can't compile ODSC shaders.
+		if (bRequireODSCShaders && !ShouldCompileODSCOnlyShaders())
+		{
+			return false;
+		}
 	}
 
 	return true;

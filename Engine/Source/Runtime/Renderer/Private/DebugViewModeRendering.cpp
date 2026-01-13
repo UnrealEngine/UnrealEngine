@@ -167,6 +167,11 @@ static bool ShouldCompileDebugViewModeShaders(const FMeshMaterialShaderPermutati
 		return false;
 	}
 
+	if (AllowDebugViewmodes())
+	{
+		return true;
+	}
+
 	EShaderPermutationFlags Flags = IsDebugViewShaderModeODSCOnly() ? EShaderPermutationFlags::IsODSCOnly : EShaderPermutationFlags::HasEditorOnlyData | EShaderPermutationFlags::IsODSCOnly;
 	return EnumHasAnyFlags(Parameters.Flags, Flags);
 }
