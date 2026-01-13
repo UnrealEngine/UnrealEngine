@@ -19,6 +19,14 @@
 
 namespace NiagaraSimCacheViewModelPrivate
 {
+	bool bNamespaceGroupingEnabled = true;
+	static FAutoConsoleVariableRef CVarNamespaceGroupingEnabled(
+		TEXT("fx.Niagara.SimCacheViewer.NamespaceGroupingEnabled"),
+		bNamespaceGroupingEnabled,
+		TEXT("When enabled namespaces will be part of the attribute tree view."),
+		ECVF_Default
+	);
+
 	TOptional<bool> FindComponentFilteredState(FName ComponentName, TArray<FNiagaraSimCacheViewModel::FComponentInfo> Components)
 	{
 		for (const FNiagaraSimCacheViewModel::FComponentInfo& Component : Components)
@@ -30,7 +38,156 @@ namespace NiagaraSimCacheViewModelPrivate
 		}
 		return {};
 	}
-}
+
+	void TraverseStructItems(const FString& StructPath, const FNiagaraTypeDefinition& StructTypeDef, const TFunction<void(const FString&, const FNiagaraTypeDefinition&)>& ItemCallback)
+	{
+		UScriptStruct* Struct = StructTypeDef.GetScriptStruct();
+		if (Struct == nullptr)
+		{
+			return;
+		}
+
+		for (TFieldIterator<FProperty> PropertyIt(Struct, EFieldIteratorFlags::IncludeSuper); PropertyIt; ++PropertyIt)
+		{
+			const FProperty* Property = *PropertyIt;
+			const FString PropertyPath = StructPath + "." + Property->GetName();
+
+			if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+			{
+				if (UScriptStruct* FriendlyStruct = FNiagaraTypeHelper::FindNiagaraFriendlyTopLevelStruct(StructProperty->Struct, ENiagaraStructConversion::Simulation))
+				{
+					TraverseStructItems(PropertyPath, FNiagaraTypeDefinition(FriendlyStruct), ItemCallback);
+				}
+			}
+			if (Property->IsA(FIntProperty::StaticClass()))
+			{
+				ItemCallback(PropertyPath, FNiagaraTypeDefinition::GetIntDef());
+			}
+			else if (Property->IsA(FFloatProperty::StaticClass()))
+			{
+				ItemCallback(PropertyPath, FNiagaraTypeDefinition::GetFloatDef());
+			}
+			else if (Property->IsA(FBoolProperty::StaticClass()))
+			{
+				ItemCallback(PropertyPath, FNiagaraTypeDefinition::GetBoolDef());
+			}
+		}
+	}
+
+	namespace NamespaceGroupedTree
+	{
+		void AddItemToTreeInternal(TWeakPtr<SNiagaraSimCacheTreeView> WeakOwnerTreeView, TArray<TSharedRef<FNiagaraSimCacheTreeItem>>& ComponentTreeItems, FString ComponentPath, const FNiagaraTypeDefinition ComponentType)
+		{
+			TSharedPtr<FNiagaraSimCacheTreeItem> ParentItem = ComponentTreeItems[0];
+
+			FString CurrentPath;
+
+			TArray<FString> ComponentPathParts;
+			ComponentPath.ParseIntoArray(ComponentPathParts, TEXT("."));
+
+			for (int32 i = 0; i < ComponentPathParts.Num(); ++i)
+			{
+				const FString PathPart = ComponentPathParts[i];
+				if (CurrentPath.Len() > 0)
+				{
+					CurrentPath.AppendChar('.');
+				}
+				CurrentPath.Append(PathPart);
+
+				TSharedRef<FNiagaraSimCacheTreeItem>* CurrentPathItem = ComponentTreeItems.FindByPredicate(
+					[&CurrentPath](const TSharedPtr<FNiagaraSimCacheTreeItem>& Item)
+					{
+						return Item->GetFilterName() == CurrentPath;
+					}
+				);
+
+				if (CurrentPathItem == nullptr)
+				{
+					TSharedRef<FNiagaraSimCacheComponentTreeItem> NewItem = MakeShared<FNiagaraSimCacheComponentTreeItem>(WeakOwnerTreeView);
+					NewItem->SetDisplayName(FText::FromString(PathPart));
+					NewItem->SetFilterName(CurrentPath);
+
+					const bool bIsLastPart = i == ComponentPathParts.Num() - 1;
+					if (bIsLastPart)
+					{
+						NewItem->TypeDef = ComponentType;
+					}
+
+					ComponentTreeItems.Emplace(NewItem);
+					CurrentPathItem = &ComponentTreeItems.Last();
+				}
+				ParentItem->AddChild(*CurrentPathItem);
+				ParentItem = *CurrentPathItem;
+			}
+		}
+
+		void AddItemToTree(TWeakPtr<SNiagaraSimCacheTreeView> WeakOwnerTreeView, TArray<TSharedRef<FNiagaraSimCacheTreeItem>>& ComponentTreeItems, const FNiagaraSimCacheVariable& Variable)
+		{
+			const FNiagaraTypeDefinition VariableTypeDef = Variable.Variable.GetType();
+			const FString VariableName = Variable.Variable.GetName().ToString();
+
+			AddItemToTreeInternal(WeakOwnerTreeView, ComponentTreeItems, VariableName, VariableTypeDef);
+			if (!VariableTypeDef.IsEnum() && !FNiagaraTypeDefinition::IsScalarDefinition(VariableTypeDef))
+			{
+				TraverseStructItems(
+					VariableName,
+					VariableTypeDef,
+					[&WeakOwnerTreeView, &ComponentTreeItems](const FString& StructPath, const FNiagaraTypeDefinition& StructTypeDef)
+					{
+						AddItemToTreeInternal(WeakOwnerTreeView, ComponentTreeItems, StructPath, StructTypeDef);
+					}
+				);
+			}
+		}
+	} //namespace NamespaceGroupedTree
+
+	namespace TypeGroupedTree
+	{
+		TSharedRef<FNiagaraSimCacheTreeItem> AddItemToTreeInternal(TWeakPtr<SNiagaraSimCacheTreeView> WeakOwnerTreeView, const TArray<TSharedRef<FNiagaraSimCacheTreeItem>>& ComponentTreeItems, FString ComponentPath, const FNiagaraTypeDefinition ComponentType)
+		{
+			TSharedPtr<FNiagaraSimCacheTreeItem> ParentItem = ComponentTreeItems.Last();
+
+			TSharedRef<FNiagaraSimCacheComponentTreeItem> NewItem = MakeShared<FNiagaraSimCacheComponentTreeItem>(WeakOwnerTreeView);
+			NewItem->SetFilterName(ComponentPath);
+			NewItem->TypeDef = ComponentType;
+
+			if (ComponentTreeItems.Num() > 1)
+			{
+				const FString DisplayPath = ComponentPath.Mid(ParentItem->GetFilterName().Len() + 1);
+				NewItem->SetDisplayName(FText::FromString(DisplayPath));
+			}
+			else
+			{
+				NewItem->SetDisplayName(FText::FromString(ComponentPath));
+			}
+
+			ParentItem->AddChild(NewItem);
+			return NewItem;
+		}
+
+		void AddItemToTree(TWeakPtr<SNiagaraSimCacheTreeView> WeakOwnerTreeView, TArray<TSharedRef<FNiagaraSimCacheTreeItem>>& ComponentTreeItems, const FNiagaraSimCacheVariable& Variable)
+		{
+			const FNiagaraTypeDefinition VariableTypeDef = Variable.Variable.GetType();
+			const FString VariableName = Variable.Variable.GetName().ToString();
+
+			TSharedRef<FNiagaraSimCacheTreeItem> ParentItem = AddItemToTreeInternal(WeakOwnerTreeView, ComponentTreeItems, VariableName, VariableTypeDef);
+			if (!VariableTypeDef.IsEnum() && !FNiagaraTypeDefinition::IsScalarDefinition(VariableTypeDef))
+			{
+				ComponentTreeItems.Add(ParentItem);
+				TraverseStructItems(
+					VariableName,
+					VariableTypeDef,
+					[&WeakOwnerTreeView, &ComponentTreeItems, &ParentItem](const FString& StructPath, const FNiagaraTypeDefinition& StructTypeDef)
+					{
+						AddItemToTreeInternal(WeakOwnerTreeView, ComponentTreeItems, StructPath, StructTypeDef);
+					}
+				);
+				ComponentTreeItems.Pop();
+			}
+		}
+	} //namespace TypeGroupedTree
+
+} //namespace NiagaraSimCacheViewModelPrivate
 
 FNiagaraSimCacheViewModel::FNiagaraSimCacheViewModel()
 {
@@ -609,17 +766,15 @@ void FNiagaraSimCacheViewModel::UpdateComponentInfos()
 	}
 }
 
-void FNiagaraSimCacheViewModel::BuildTreeItemChildren(TSharedPtr<FNiagaraSimCacheTreeItem> InTreeItem, TWeakPtr<SNiagaraSimCacheTreeView> OwningTreeView)
+void FNiagaraSimCacheViewModel::BuildTreeItemChildren(TSharedPtr<FNiagaraSimCacheTreeItem> TreeItem, TWeakPtr<SNiagaraSimCacheTreeView> OwningTreeView)
 {
-	FNiagaraSimCacheTreeItem* TreeItem = InTreeItem.Get();
-
 	if (!TreeItem || !SimCache)
 	{
 		return;
 	}
 
 	TOptional<int32> CacheEmitterIndex;
-	switch (InTreeItem->GetType())
+	switch (TreeItem->GetType())
 	{
 		case ENiagaraSimCacheOverviewItemType::System:
 			CacheEmitterIndex = INDEX_NONE;
@@ -639,74 +794,24 @@ void FNiagaraSimCacheViewModel::BuildTreeItemChildren(TSharedPtr<FNiagaraSimCach
 	
 	if (CacheEmitterIndex.IsSet())
 	{
+		TArray<TSharedRef<FNiagaraSimCacheTreeItem>> ComponentTreeItems;
+		ComponentTreeItems.Emplace(TreeItem.ToSharedRef());
+
 		SimCache->ForEachEmitterAttribute(
 			CacheEmitterIndex.GetValue(),
-			[&](const FNiagaraSimCacheVariable& Variable)
+			[OwningTreeView, &ComponentTreeItems](const FNiagaraSimCacheVariable& Variable)
 			{
-				FNiagaraTypeDefinition TypeDef = Variable.Variable.GetType();
-
-				TSharedRef<FNiagaraSimCacheComponentTreeItem> CurrentItem = MakeShared<FNiagaraSimCacheComponentTreeItem>(OwningTreeView);
-				
-				CurrentItem->SetDisplayName(FText::FromName(Variable.Variable.GetName()));
-				CurrentItem->SetFilterName(Variable.Variable.GetName().ToString());
-				CurrentItem->TypeDef = TypeDef;
-				CurrentItem->EmitterName = TreeItem->GetEmitterName();
-				//CurrentItem->RootItem = TreeItem;
-
-				TreeItem->AddChild(CurrentItem);
-				
-				if(!TypeDef.IsEnum() && !FNiagaraTypeDefinition::IsScalarDefinition(TypeDef))
+				if (NiagaraSimCacheViewModelPrivate::bNamespaceGroupingEnabled)
 				{
-					RecursiveBuildTreeItemChildren(TreeItem, CurrentItem, TypeDef, OwningTreeView);
+					NiagaraSimCacheViewModelPrivate::NamespaceGroupedTree::AddItemToTree(OwningTreeView, ComponentTreeItems, Variable);
+				}
+				else
+				{
+					NiagaraSimCacheViewModelPrivate::TypeGroupedTree::AddItemToTree(OwningTreeView, ComponentTreeItems, Variable);
 				}
 				return true;
 			}
 		);
-	}
-}
-
-void FNiagaraSimCacheViewModel::RecursiveBuildTreeItemChildren(FNiagaraSimCacheTreeItem* Root,
-	TSharedRef<FNiagaraSimCacheComponentTreeItem> Parent, FNiagaraTypeDefinition TypeDefinition, TWeakPtr<SNiagaraSimCacheTreeView> OwningTreeView)
-{
-	UScriptStruct* Struct = TypeDefinition.GetScriptStruct();
-
-	for (TFieldIterator<FProperty> PropertyIt(Struct, EFieldIteratorFlags::IncludeSuper); PropertyIt; ++PropertyIt)
-	{
-		FProperty* Property = *PropertyIt;
-		TSharedRef<FNiagaraSimCacheComponentTreeItem> CurrentItem = MakeShared<FNiagaraSimCacheComponentTreeItem> (OwningTreeView);
-		
-		FString PropertyName = Property->GetName();
-		
-		CurrentItem->SetDisplayName(FText::FromString(PropertyName));
-		CurrentItem->SetFilterName(Parent->GetFilterName().Append(".").Append(PropertyName));
-		CurrentItem->SetEmitterName(Root->GetEmitterName());
-		//CurrentItem->RootItem = Root;
-
-		Parent->AddChild(CurrentItem);
-
-		if(Property->IsA(FStructProperty::StaticClass()))
-		{
-			const FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(Property);
-			UScriptStruct* FriendlyStruct = FNiagaraTypeHelper::FindNiagaraFriendlyTopLevelStruct(StructProperty->Struct, ENiagaraStructConversion::Simulation);
-			FNiagaraTypeDefinition StructTypeDef = FNiagaraTypeDefinition(FriendlyStruct);
-			CurrentItem->TypeDef = StructTypeDef;
-			RecursiveBuildTreeItemChildren(Root, CurrentItem, StructTypeDef, OwningTreeView);
-		}
-		else if (Property->IsA(FNumericProperty::StaticClass()))
-		{
-			if(Property->IsA(FIntProperty::StaticClass()))
-			{
-				CurrentItem->TypeDef = FNiagaraTypeDefinition::GetIntDef();
-			}
-			else if (Property->IsA(FFloatProperty::StaticClass()))
-			{
-				CurrentItem->TypeDef = FNiagaraTypeDefinition::GetFloatDef();
-			}
-		}
-		else if (Property->IsA(FBoolProperty::StaticClass()))
-		{
-			CurrentItem->TypeDef = FNiagaraTypeDefinition::GetBoolDef();
-		}
 	}
 }
 

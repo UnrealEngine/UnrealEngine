@@ -202,10 +202,10 @@ struct FNiagaraSimCacheComponentTreeItem : FNiagaraSimCacheTreeItem
 	{
 		TSharedRef<SHorizontalBox> Contents = SNew(SHorizontalBox);
 
-		if(TypeDef.IsSet())
 		{
-			FSlateBrush const* IconBrush = TypeDef.GetValue().IsStatic() ? FNiagaraEditorStyle::Get().GetBrush(TEXT("NiagaraEditor.StaticIcon")) : FAppStyle::GetBrush(TEXT("Kismet.AllClasses.VariableIcon"));
-			const FLinearColor TypeColor = UEdGraphSchema_Niagara::GetTypeColor(TypeDef.GetValue());
+			FSlateBrush const* IconBrush = TypeDef.IsSet() && TypeDef.GetValue().IsStatic() ? FNiagaraEditorStyle::Get().GetBrush(TEXT("NiagaraEditor.StaticIcon")) : FAppStyle::GetBrush(TEXT("Kismet.AllClasses.VariableIcon"));
+			const FLinearColor TypeColor = TypeDef.IsSet() ? UEdGraphSchema_Niagara::GetTypeColor(TypeDef.GetValue()) : FLinearColor::Black;
+			const FText ToolTipText = TypeDef.IsSet() ? TypeDef.GetValue().GetNameText() : FText();
 			
 			Contents->AddSlot()
 			.HAlign(HAlign_Left)
@@ -214,7 +214,7 @@ struct FNiagaraSimCacheComponentTreeItem : FNiagaraSimCacheTreeItem
 				SNew(SScaleBox)
 				[
 					SNew(SNiagaraIconWidget)
-					.IconToolTip(TypeDef.GetValue().GetNameText())
+					.IconToolTip(ToolTipText)
 					.IconBrush(IconBrush)
 					.IconColor(TypeColor)
 					.SecondaryIconBrush(FAppStyle::GetBrush(TEXT("NoBrush")))

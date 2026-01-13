@@ -148,7 +148,6 @@ void SNiagaraSimCacheOverview::RebuildMainWidget()
 					// Tree View
 					TreeViewWidget.ToSharedRef()
 				]
-			
 			];
 	}
 }
