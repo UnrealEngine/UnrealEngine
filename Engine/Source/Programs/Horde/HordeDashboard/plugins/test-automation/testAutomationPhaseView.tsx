@@ -347,7 +347,7 @@ export const TestPhasesView: React.FC<{ testDataId: string, handler: TestDataHan
         interruptedCursor.current.setCursor(selectedPhase.current?.key);
         phaseCursor.current = new CircularList(phases.map((p) => p.key));
         phaseCursor.current.setCursor(selectedPhase.current?.key);
-        const warnings = phases.filter((p) => p.outcome !== TestPhaseOutcome.Success && p.hasWarning).map((p) => p.key) ?? [];
+        const warnings = phases.filter((p) => p.outcome === TestPhaseOutcome.Success && p.hasWarning).map((p) => p.key) ?? [];
         warningCursor.current = new CircularList(warnings);
         warningCursor.current.setCursor(selectedPhase.current?.key);
         setFilteredPhases(phases);

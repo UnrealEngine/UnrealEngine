@@ -315,7 +315,9 @@ export abstract class TestPhaseStatus {
     }
 
     isMatch(names: string[], outcomes?: Set<TestPhaseOutcome>, tags?: string[]) {
-        if (!!outcomes && !outcomes.has(this.outcome)) return false;
+        if (!!outcomes && !outcomes.has(this.outcome)
+            && (!outcomes.has(TestPhaseOutcome.Warning) || this.outcome !== TestPhaseOutcome.Success || !this.hasWarning)) /** allow filtering of success but with warning */
+                return false;
         const lowerTags = this.tags?.map(t => t.toLowerCase());
         if (!!tags && (!lowerTags || !lowerTags.some((t) => tags.includes(t)))) return false;
         if (names.length === 0) return true;

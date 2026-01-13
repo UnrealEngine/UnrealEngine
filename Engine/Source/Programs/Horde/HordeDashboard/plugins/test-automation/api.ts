@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import backend from "horde/backend";
-import { GetUserResponse } from "horde/backend/Api";
+import { AuditLogEntry, AuditLogQuery, GetUserResponse } from "horde/backend/Api";
 
 /// A test data response
 export type GetTestDataResponse = {
@@ -229,6 +229,9 @@ export enum TestPhaseOutcome {
 
     /// The test phase was skipped
     Skipped = "Skipped",
+
+    /// The test phase was successful but with warning
+    Warning = "Warning",
 
     /// The test phase outcome is unknown
     Unknown = "Unknown"
@@ -740,6 +743,15 @@ export async function getTestAuditsV2(testIds: string[], minCreateTime?: string)
         }).catch((reason) => {
             reject(reason);
         });
+    });
+}
+
+export async function getTestAuditLogHistoryV2(id: string, query: AuditLogQuery): Promise<AuditLogEntry[]> {
+    return new Promise<AuditLogEntry[]>((resolve, reject) => {
+        backend.fetch.get(`/api/v3/testdata/audit/log/${encodeURIComponent(id)}`, { params: query }).then((response) => {
+            const history = (response.data?.entries ?? []) as AuditLogEntry[];
+            resolve(history);
+        }).catch(reason => { reject(reason); });
     });
 }
 

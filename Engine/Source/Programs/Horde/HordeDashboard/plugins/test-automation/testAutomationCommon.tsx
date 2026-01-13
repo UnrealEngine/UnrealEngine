@@ -138,8 +138,9 @@ export const getStatusColors = (): Map<StatusColor, string> => {
     return colors;
 }
 
-export const statusTexts = new Map<TestOutcome, string>([
+export const statusTexts = new Map<string, string>([
     [TestOutcome.Success, "Passed"],
+    [TestPhaseOutcome.Warning, "With Warning"],
     [TestOutcome.Failure, "Failure"],
     [TestOutcome.Skipped, "Skipped"],
     [TestOutcome.Unspecified, "Catastrophic"]
@@ -515,25 +516,31 @@ export const getPhaseOutcomeOptions = (): ICheckListOption[] => {
     const statusColors = getStatusColors();
     return [
         {
-            key: TestOutcome.Unspecified,
+            key: TestPhaseOutcome.Interrupted,
             text: statusTexts.get(TestOutcome.Unspecified),
             checked: true,
             color: statusColors.get(StatusColor.Unspecified)
         },
         {
-            key: TestOutcome.Failure,
+            key: TestPhaseOutcome.Failed,
             text: statusTexts.get(TestOutcome.Failure),
             checked: true,
             color: statusColors.get(StatusColor.Failure)
         },
         {
-            key: TestOutcome.Success,
+            key: TestPhaseOutcome.Success,
             text: statusTexts.get(TestOutcome.Success),
             checked: true,
             color: statusColors.get(StatusColor.Success)
         },
         {
-            key: TestOutcome.Skipped,
+            key: TestPhaseOutcome.Warning,
+            text: statusTexts.get(TestPhaseOutcome.Warning),
+            checked: true,
+            color: statusColors.get(StatusColor.Warnings)
+        },
+        {
+            key: TestPhaseOutcome.Skipped,
             text: statusTexts.get(TestOutcome.Skipped),
             checked: true,
             color: statusColors.get(StatusColor.Skipped)
@@ -563,19 +570,22 @@ class PhaseFiltersContext {
         const outcome: Set<TestPhaseOutcome> = new Set();
         this._outcomeOptions.filter(option => option.checked).forEach(option => {
             switch(option.key) {
-                case TestOutcome.Unspecified:
+                case TestPhaseOutcome.Interrupted:
                     outcome.add(TestPhaseOutcome.NotRun);
                     outcome.add(TestPhaseOutcome.Unknown);
                     outcome.add(TestPhaseOutcome.Interrupted);
                     break;
-                case TestOutcome.Skipped:
+                case TestPhaseOutcome.Skipped:
                     outcome.add(TestPhaseOutcome.Skipped);
                     break;
-                case TestOutcome.Failure:
+                case TestPhaseOutcome.Failed:
                     outcome.add(TestPhaseOutcome.Failed);
                     outcome.add(TestPhaseOutcome.Interrupted);
                     break;
-                case TestOutcome.Success:
+                case TestPhaseOutcome.Warning:
+                    outcome.add(TestPhaseOutcome.Warning);
+                    break;
+                case TestPhaseOutcome.Success:
                     outcome.add(TestPhaseOutcome.Success);
                     break;
             }
