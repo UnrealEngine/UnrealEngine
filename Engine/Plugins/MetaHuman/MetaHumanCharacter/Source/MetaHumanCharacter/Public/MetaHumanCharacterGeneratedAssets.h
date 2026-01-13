@@ -72,6 +72,12 @@ struct FMetaHumanCharacterGeneratedAssets
 
 struct FMetaHumanCharacterGeneratedAssetOptions
 {
+	bool bGenerateFaceMesh = true;
+	bool bGenerateBodyMesh = true;
+
 	bool bGenerateMergedHeadAndBodyMesh = false;
 	bool bGenerateBodyMeasurements = false;
+
+	bool operator==(const FMetaHumanCharacterGeneratedAssetOptions& Other) const = default;
+	bool operator!=(const FMetaHumanCharacterGeneratedAssetOptions& Other) const = default;
 };

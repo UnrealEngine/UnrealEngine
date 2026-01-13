@@ -1560,6 +1560,19 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 	const FMetaHumanCharacterGeneratedAssetOptions& InOptions,
 	FMetaHumanCharacterGeneratedAssets& OutGeneratedAssets)
 {
+	// These options require both face and body
+	if (InOptions.bGenerateMergedHeadAndBodyMesh
+		|| InOptions.bGenerateBodyMeasurements)
+	{
+		FMetaHumanCharacterGeneratedAssetOptions ModifiedOptions = InOptions;
+		ModifiedOptions.bGenerateFaceMesh = true;
+		ModifiedOptions.bGenerateBodyMesh = true;
+		if (ModifiedOptions != InOptions)
+		{
+			return TryGenerateCharacterAssets(InCharacter, InOuterForGeneratedAssets, ModifiedOptions, OutGeneratedAssets);
+		}
+	}
+
 	if (!InOuterForGeneratedAssets)
 	{
 		InOuterForGeneratedAssets = GetTransientPackage();
@@ -1584,22 +1597,17 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 		return false;
 	}
 
-	check(CharacterData->BodyMesh);
-	OutGeneratedAssets.BodyMesh = CharacterData->BodyMesh;
-	OutGeneratedAssets.Metadata.Emplace(CharacterData->BodyMesh, TEXT("Body"), FString::Format(TEXT("SKM_{0}_BodyMesh"), { InCharacter->GetName() }));
-
-	check(CharacterData->FaceMesh);
-	OutGeneratedAssets.FaceMesh = CharacterData->FaceMesh;
-	OutGeneratedAssets.Metadata.Emplace(CharacterData->FaceMesh, TEXT("Face"), FString::Format(TEXT("SKM_{0}_FaceMesh"), { InCharacter->GetName() }));
-
-	OutGeneratedAssets.PhysicsAsset = CreatePhysicsAssetForCharacter(InCharacter, InOuterForGeneratedAssets, CharacterData->BodyState);
-	OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.PhysicsAsset, TEXT("Body"), FString::Format(TEXT("PHYS_{0}"), { InCharacter->GetName() }));
-
-	FMetaHumanCommonDataUtils::SetPostProcessAnimBP(OutGeneratedAssets.FaceMesh, FMetaHumanCommonDataUtils::GetCharacterPluginFacePostProcessABPPath());
-	FMetaHumanCommonDataUtils::SetPostProcessAnimBP(OutGeneratedAssets.BodyMesh, FMetaHumanCommonDataUtils::GetCharacterPluginBodyPostProcessABPPath());
-
-	// Face and body materials
+	// Face mesh and materials
+	if (InOptions.bGenerateFaceMesh)
 	{
+		{
+			check(CharacterData->FaceMesh);
+			OutGeneratedAssets.FaceMesh = CharacterData->FaceMesh;
+			OutGeneratedAssets.Metadata.Emplace(CharacterData->FaceMesh, TEXT("Face"), FString::Format(TEXT("SKM_{0}_FaceMesh"), { InCharacter->GetName() }));
+
+			FMetaHumanCommonDataUtils::SetPostProcessAnimBP(OutGeneratedAssets.FaceMesh, FMetaHumanCommonDataUtils::GetCharacterPluginFacePostProcessABPPath());
+		}
+
 		const FMetaHumanCharacterFaceMaterialSet& HeadMaterialSetDynamic = CharacterData->HeadMaterials;
 
 		// Convert the Head material set from dynamic to constant instances
@@ -1644,17 +1652,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.LacrimalFluid, TEXT("Face/Materials"), TEXT("MI_Face_LacrimalFluid"));
 			OutGeneratedAssets.Metadata.Emplace(FaceMaterialSet.Teeth, TEXT("Face/Materials"), TEXT("MI_Face_Teeth"));
 		}
-
-		UMaterialInstanceDynamic* BodyPreviewMaterialInstance = CharacterData->BodyMaterial;
-		check(BodyPreviewMaterialInstance);
-
-		UMaterialInstance* BodySkinMaterial = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(BodyPreviewMaterialInstance, InOuterForGeneratedAssets);
-		OutGeneratedAssets.Metadata.Emplace(BodySkinMaterial, TEXT("Body/Materials"), TEXT("MI_Body_Skin"));
-
-		// Assign the body material
-		check(!OutGeneratedAssets.BodyMesh->GetMaterials().IsEmpty());
-		OutGeneratedAssets.BodyMesh->GetMaterials()[0].MaterialInterface = BodySkinMaterial;
-
+		
 		for (TPair<EFaceTextureType, TObjectPtr<UTexture2D>>& Pair : OutGeneratedAssets.SynthesizedFaceTextures)
 		{
 			if (Pair.Value)
@@ -1683,13 +1681,38 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 				OutGeneratedAssets.Metadata.Emplace(Pair.Value, TEXT("Face/Textures"), TextureName);
 			}
 		}
+	}
+
+	// Body mesh and materials
+	if (InOptions.bGenerateBodyMesh)
+	{
+		{
+			check(CharacterData->BodyMesh);
+			OutGeneratedAssets.BodyMesh = CharacterData->BodyMesh;
+			OutGeneratedAssets.Metadata.Emplace(CharacterData->BodyMesh, TEXT("Body"), FString::Format(TEXT("SKM_{0}_BodyMesh"), { InCharacter->GetName() }));
+
+			OutGeneratedAssets.PhysicsAsset = CreatePhysicsAssetForCharacter(InCharacter, InOuterForGeneratedAssets, CharacterData->BodyState);
+			OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.PhysicsAsset, TEXT("Body"), FString::Format(TEXT("PHYS_{0}"), { InCharacter->GetName() }));
+
+			FMetaHumanCommonDataUtils::SetPostProcessAnimBP(OutGeneratedAssets.BodyMesh, FMetaHumanCommonDataUtils::GetCharacterPluginBodyPostProcessABPPath());
+		}
+
+		UMaterialInstanceDynamic* BodyPreviewMaterialInstance = CharacterData->BodyMaterial;
+		check(BodyPreviewMaterialInstance);
+
+		UMaterialInstance* BodySkinMaterial = UE::MetaHuman::PaletteUnpackHelpers::CreateMaterialInstanceCopy(BodyPreviewMaterialInstance, InOuterForGeneratedAssets);
+		OutGeneratedAssets.Metadata.Emplace(BodySkinMaterial, TEXT("Body/Materials"), TEXT("MI_Body_Skin"));
+
+		// Assign the body material
+		check(!OutGeneratedAssets.BodyMesh->GetMaterials().IsEmpty());
+		OutGeneratedAssets.BodyMesh->GetMaterials()[0].MaterialInterface = BodySkinMaterial;
 
 		for (TPair<EBodyTextureType, TObjectPtr<UTexture2D>>& Pair : OutGeneratedAssets.BodyTextures)
 		{
 			if (Pair.Value && InCharacter->HighResBodyTexturesInfo.Contains(Pair.Key))
 			{
 				FString TextureName(TEXT("T_"));
-				TextureName += StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(Pair.Key));
+				TextureName += StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(Pair.Key));
 
 				// TODO: If user doesn't set the preview material type to be Editable (aka still uses gray textures) then "editable"
 				// materials and textures will still get exported, but the texture data buffer will be null causing the texture
@@ -1746,9 +1769,12 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 		Metadata.Object->ClearFlags(RF_Transient);
 	}
 
-	// Set preview mesh on physics asset after it has been moved
-	OutGeneratedAssets.PhysicsAsset->SetPreviewMesh(OutGeneratedAssets.BodyMesh);
-	OutGeneratedAssets.BodyMesh->SetPhysicsAsset(OutGeneratedAssets.PhysicsAsset);
+	if (InOptions.bGenerateBodyMesh)
+	{
+		// Set preview mesh on physics asset after it has been moved
+		OutGeneratedAssets.PhysicsAsset->SetPreviewMesh(OutGeneratedAssets.BodyMesh);
+		OutGeneratedAssets.BodyMesh->SetPhysicsAsset(OutGeneratedAssets.PhysicsAsset);
+	}
 
 	if (InOptions.bGenerateBodyMeasurements)
 	{
