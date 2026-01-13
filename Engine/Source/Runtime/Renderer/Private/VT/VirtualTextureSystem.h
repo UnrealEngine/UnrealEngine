@@ -171,6 +171,8 @@ public:
 
 	bool IsPendingRootPageMap(IAllocatedVirtualTexture* AllocatedVT) const;
 
+	bool HasAllocatedVirtualTextures() const { return AllocatedVTs.Num() > 0; }
+
 private:
 	friend class FFeedbackAnalysisTask;
 	friend class FAddRequestedTilesTask;

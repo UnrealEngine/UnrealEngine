@@ -120,6 +120,13 @@ void FVirtualTextureFeedbackBufferResource::End(FRDGBuilder& GraphBuilder)
 		RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::UAVMask, ERHIAccess::SRVCompute));
 	});
 
+	// If there are no allocated VTs then we can assume that no GPU feedback was generated.
+	// So early out here to avoid paying any GPU cost compacting the empty feedback buffer.
+	if (!FVirtualTextureSystem::Get().HasAllocatedVirtualTextures())
+	{
+		return;
+	}
+
 	FRDGBufferRef FeedbackBuffer = GraphBuilder.RegisterExternalBuffer(PooledBuffer, ERDGBufferFlags::SkipTracking);
 	FRDGBufferSRVRef FeedbackBufferSRV = GraphBuilder.CreateSRV(FeedbackBuffer);
 
