@@ -27,6 +27,7 @@ struct FWindowsPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 	/** Windows platform only */
 	/** Function should retrieve the DPI value for the provided monitor information structure */
 	static APPLICATIONCORE_API int32 GetMonitorDPI(const FMonitorInfo& MonitorInfo);
+	static APPLICATIONCORE_API int32 GetMonitorDPI(void* NativeHandle);
 
 	struct FGPUInfo
 	{

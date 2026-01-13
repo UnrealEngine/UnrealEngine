@@ -846,6 +846,12 @@ public:
 	}
 #endif
 
+	/** Accessor for delegate called when the window moves to another display */
+	FOnWindowDisplayChanged& OnWindowDisplayChanged()
+	{
+		return WindowDisplayChangedDelegate;
+	}
+
 	/** Accessor for delegate called when the engine toggles fullscreen */
 	FOnToggleFullscreen& OnToggleFullscreen()
 	{
@@ -933,6 +939,9 @@ private:
 
 	/** Delegate handler for when all stats are disabled in a viewport */
 	ENGINE_API void HandleViewportStatDisableAll(const bool bInAnyViewport);
+
+	/** Delegate handler for when a window is moved or resized */
+	ENGINE_API void HandleRegularWindowMovedOrResized(TSharedRef<SWindow> InWindow);
 
 	/** Delegate handler for when a window DPI changes and we might need to adjust the scenes resolution */
 	ENGINE_API void HandleWindowDPIScaleChanged(TSharedRef<SWindow> InWindow);
@@ -1059,6 +1068,9 @@ private:
 
 	/** Delegate called when ticking the game viewport */
 	FOnGameViewportTick TickDelegate;
+
+	/** Delegate called when the window moves to another display */
+	FOnWindowDisplayChanged WindowDisplayChangedDelegate;
 
 	/** Delegate called when the engine toggles fullscreen */
 	FOnToggleFullscreen ToggleFullscreenDelegate;

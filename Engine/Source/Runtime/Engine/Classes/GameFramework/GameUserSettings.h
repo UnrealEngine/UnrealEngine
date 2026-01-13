@@ -86,6 +86,30 @@ public:
 	UFUNCTION(BlueprintPure, Category = Settings)
 	ENGINE_API EWindowMode::Type GetPreferredFullscreenMode() const;
 
+	/** Returns the user setting for game window display ID. See UGameUserSettings::DisplayID. */
+	UFUNCTION(BlueprintPure, Category=Settings)
+	ENGINE_API FString GetDisplayID() const;
+
+	/** Returns the last confirmed user setting for game window display ID. */
+	UFUNCTION(BlueprintPure, Category=Settings)
+	ENGINE_API FString GetLastConfirmedDisplayID() const;
+
+	/** Returns the user setting for game window display index. See UGameUserSettings::DisplayIndex. */
+	UFUNCTION(BlueprintPure, Category=Settings)
+	ENGINE_API int32 GetDisplayIndex() const;
+
+	/** Returns the last confirmed user setting for game window display index. */
+	UFUNCTION(BlueprintPure, Category=Settings)
+	ENGINE_API int32 GetLastConfirmedDisplayIndex() const;
+
+	/** Returns the closest monitor index based on display ID and display index. */
+	UFUNCTION(BlueprintPure, Category=Settings)
+	ENGINE_API int32 GetClosestMonitorIndex() const;
+
+	/** Sets the user setting for the game window display. */
+	UFUNCTION(BlueprintCallable, Category=Settings)
+	ENGINE_API void SetDisplayProperties(const FString& ID, int32 Index);
+
 	/** Sets the user setting for vsync. See UGameUserSettings::bUseVSync. */
 	UFUNCTION(BlueprintCallable, Category=Settings)
 	ENGINE_API void SetVSyncEnabled(bool bEnable);
@@ -344,7 +368,7 @@ public:
 	static ENGINE_API void LoadConfigIni(bool bForceReload = false);
 
 	/** Request a change to the specified resolution and window mode. Optionally apply cmd line overrides. */
-	static ENGINE_API void RequestResolutionChange(int32 InResolutionX, int32 InResolutionY, EWindowMode::Type InWindowMode, bool bInDoOverrides = true);
+	static ENGINE_API void RequestResolutionChange(int32 InResolutionX, int32 InResolutionY, EWindowMode::Type InWindowMode, bool bInDoOverrides = true, int32 MonitorIndex = -1);
 
 	/** Returns the game local machine settings (resolution, windowing mode, scalability settings, etc...) */
 	UFUNCTION(BlueprintCallable, Category=Settings)
@@ -431,6 +455,22 @@ protected:
 	/** Fullscreen mode to use when toggling between windowed and fullscreen. Same values as r.FullScreenMode. */
 	UPROPERTY(config)
 	int32 PreferredFullscreenMode;
+
+	/** String that attempts to uniquely identify a display even if FDisplayMetrics::MonitorInfo is reordered. */
+	UPROPERTY(config)
+	FString DisplayID;
+
+	/** Index of a display in FDisplayMetrics::MonitorInfo. */
+	UPROPERTY(config)
+	int32 DisplayIndex;
+
+	/** Last user confirmed display by ID. */
+	UPROPERTY(config)
+	FString LastUserConfirmedDisplayID;
+
+	/** Last user confirmed display by index. */
+	UPROPERTY(config)
+	int32 LastUserConfirmedDisplayIndex;
 
 	/** All settings will be wiped and set to default if the serialized version differs from UE_GAMEUSERSETTINGS_VERSION. */
 	UPROPERTY(config)
@@ -561,6 +601,12 @@ public:
 	 */
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FUpdateCloudDataFromGameUserSettings, const FString&);
 	FUpdateCloudDataFromGameUserSettings OnUpdateCloudDataFromGameUserSettings;
+
+	/**
+	 * We call this to notify UI to refresh relevant settings.
+	 */
+	DECLARE_MULTICAST_DELEGATE(FOnGameUserSettingsVideoRevert);
+	FOnGameUserSettingsVideoRevert OnGameUserSettingsVideoRevert;
 
 protected:
 	/**

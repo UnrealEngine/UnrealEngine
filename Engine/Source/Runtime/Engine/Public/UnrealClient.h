@@ -186,6 +186,7 @@ class FViewportFrame
 public:
 
 	virtual class FViewport* GetViewport() = 0;
+	virtual void SetMonitorIndexForResize(int32 MonitorIndex) = 0;
 	virtual void ResizeFrame(uint32 NewSizeX,uint32 NewSizeY,EWindowMode::Type NewWindowMode) = 0;
 };
 
@@ -470,6 +471,8 @@ public:
 	virtual bool IsPenActive() { return false; }
 	virtual void SetMouse(int32 x, int32 y) = 0;
 	virtual bool IsFullscreen()	const { return WindowMode == EWindowMode::Fullscreen || WindowMode == EWindowMode::WindowedFullscreen; }
+	virtual int32 GetCurrentMonitorIndex() const { return -1; }
+	virtual bool IsExclusiveFullscreenSupported() const { return true; }
 	virtual bool IsExclusiveFullscreen() const { return WindowMode == EWindowMode::Fullscreen; }
 	virtual EWindowMode::Type GetWindowMode()	const { return WindowMode; }
 	virtual void ProcessInput( float DeltaTime ) = 0;

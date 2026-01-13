@@ -68,8 +68,15 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnGameViewportTick, float);
 DECLARE_DELEGATE_RetVal_ThreeParams(bool, FOnGameViewportInputKey, FKey, FModifierKeysState, EInputEvent);
 
 /**
-* Delegate type used by UGameViewportClient for when engine in toggling fullscreen
-*
-* @see UGameViewportClient
-*/
+ * Delegate type used by UGameViewportClient for when the window moves to another display
+ *
+ * @see UGameViewportClient
+ */
+DECLARE_MULTICAST_DELEGATE(FOnWindowDisplayChanged);
+
+/**
+ * Delegate type used by UGameViewportClient for when engine in toggling fullscreen
+ *
+ * @see UGameViewportClient
+ */
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnToggleFullscreen, bool);

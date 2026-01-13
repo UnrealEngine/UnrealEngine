@@ -1019,8 +1019,7 @@ void FSlateUser::LockCursorInternal(const FWidgetPath& WidgetPath)
 		// this causes offset cursor hit-tests in fullscreen. Correct when capturing mouse as viewport widget may be smaller than screen in pixels.
 		if (FSlateApplication::Get().GetTransformFullscreenMouseInput() && !GIsEditor && NativeWindow->GetWindowMode() == EWindowMode::Fullscreen)
 		{
-			FDisplayMetrics CachedDisplayMetrics;
-			FSlateApplication::Get().GetCachedDisplayMetrics(CachedDisplayMetrics);
+			const FDisplayMetrics& CachedDisplayMetrics = FSlateApplication::Get().GetCachedDisplayMetricsByRef();
 			FVector2f DisplaySize = { (float)CachedDisplayMetrics.PrimaryDisplayWidth, (float)CachedDisplayMetrics.PrimaryDisplayHeight };
 			FVector2f DisplayDistortion = SlateClipRect.GetSize() / DisplaySize;
 

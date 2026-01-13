@@ -131,9 +131,9 @@ static void RunSynthBenchmark(const TArray<FString>& Args)
 }
 
 /** Helper function to generate a set of windowed resolutions which are convenient for the current primary display size */
-void GenerateConvenientWindowedResolutions(const struct FDisplayMetrics& InDisplayMetrics, TArray<FIntPoint>& OutResolutions)
+static void GenerateConvenientWindowedResolutions(int32 WorkAreaWidth, int32 WorkAreaHeight, TArray<FIntPoint>& OutResolutions)
 {
-	bool bInPortraitMode = InDisplayMetrics.PrimaryDisplayWidth < InDisplayMetrics.PrimaryDisplayHeight;
+	bool bInPortraitMode = WorkAreaWidth < WorkAreaHeight;
 
 	// Generate windowed resolutions as scaled versions of primary monitor size
 	static const float Scales[] = { 3.0f / 6.0f, 4.0f / 6.0f, 4.5f / 6.0f, 5.0f / 6.0f };
@@ -153,16 +153,16 @@ void GenerateConvenientWindowedResolutions(const struct FDisplayMetrics& InDispl
 
 			if (bInPortraitMode)
 			{
-				TargetHeight = FMath::RoundToFloat(InDisplayMetrics.PrimaryDisplayHeight * Scales[ScaleIndex]);
+				TargetHeight = FMath::RoundToFloat(WorkAreaHeight * Scales[ScaleIndex]);
 				TargetWidth = TargetHeight * Aspect;
 			}
 			else
 			{
-				TargetWidth = FMath::RoundToFloat(InDisplayMetrics.PrimaryDisplayWidth * Scales[ScaleIndex]);
+				TargetWidth = FMath::RoundToFloat(WorkAreaWidth * Scales[ScaleIndex]);
 				TargetHeight = TargetWidth * Aspect;
 			}
 
-			if (TargetWidth < InDisplayMetrics.PrimaryDisplayWidth && TargetHeight < InDisplayMetrics.PrimaryDisplayHeight && TargetWidth >= MinWidth && TargetHeight >= MinHeight)
+			if (TargetWidth < WorkAreaWidth && TargetHeight < WorkAreaHeight && TargetWidth >= MinWidth && TargetHeight >= MinHeight)
 			{
 				OutResolutions.Add(FIntPoint(TargetWidth, TargetHeight));
 			}
@@ -172,7 +172,7 @@ void GenerateConvenientWindowedResolutions(const struct FDisplayMetrics& InDispl
 	// if no convenient resolutions have been found, add a minimum one
 	if (OutResolutions.Num() == 0)
 	{
-		if (InDisplayMetrics.PrimaryDisplayHeight > MinHeight && InDisplayMetrics.PrimaryDisplayWidth > MinWidth)
+		if (WorkAreaHeight > MinHeight && WorkAreaWidth > MinWidth)
 		{
 			//Add the minimum size if it fit
 			OutResolutions.Add(FIntPoint(MinWidth, MinHeight));
@@ -181,11 +181,16 @@ void GenerateConvenientWindowedResolutions(const struct FDisplayMetrics& InDispl
 		{
 			//Force a resolution even if its smaller then the minimum height and width to avoid a bigger window then the desktop
 			// LWC_TODO: revisit. Seems like the round should be done after the multiply, otherwise the int was going to float and no rounding at all occured here.
-			float TargetWidth = FMath::RoundToFloat((float)InDisplayMetrics.PrimaryDisplayWidth) * Scales[NumScales - 1];
-			float TargetHeight = FMath::RoundToFloat((float)InDisplayMetrics.PrimaryDisplayHeight) * Scales[NumScales - 1];
+			float TargetWidth = FMath::RoundToFloat((float)WorkAreaWidth) * Scales[NumScales - 1];
+			float TargetHeight = FMath::RoundToFloat((float)WorkAreaHeight) * Scales[NumScales - 1];
 			OutResolutions.Add(FIntPoint(TargetWidth, TargetHeight));
 		}
 	}
+}
+
+void GenerateConvenientWindowedResolutions(const struct FDisplayMetrics& InDisplayMetrics, TArray<FIntPoint>& OutResolutions)
+{
+	GenerateConvenientWindowedResolutions(InDisplayMetrics.PrimaryDisplayWidth, InDisplayMetrics.PrimaryDisplayHeight, OutResolutions);
 }
 
 static FAutoConsoleCommand GSynthBenchmarkCmd(
@@ -315,7 +320,7 @@ void UGameEngine::EnableGameWindowSettingsOverride(bool bEnabled)
 	bGameWindowSettingsOverrideEnabled = bEnabled;
 }
 
-void UGameEngine::ConditionallyOverrideSettings(int32& ResolutionX, int32& ResolutionY, EWindowMode::Type& WindowMode)
+void UGameEngine::ConditionallyOverrideSettings(int32& ResolutionX, int32& ResolutionY, EWindowMode::Type& WindowMode, int32 MonitorIndex)
 {
 	if (bGameWindowSettingsOverrideEnabled)
 	{
@@ -333,10 +338,10 @@ void UGameEngine::ConditionallyOverrideSettings(int32& ResolutionX, int32& Resol
 		}
 	}
 
-	DetermineGameWindowResolution(ResolutionX, ResolutionY, WindowMode);
+	DetermineGameWindowResolution(ResolutionX, ResolutionY, WindowMode, false, MonitorIndex);
 }
 
-void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& ResolutionY, EWindowMode::Type& WindowMode, bool bUseWorkAreaForWindowed )
+void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& ResolutionY, EWindowMode::Type& WindowMode, bool bUseWorkAreaForWindowed, int32 MonitorIndex )
 {
 	FString ResolutionStr;;
 	if (bGameWindowSettingsOverrideEnabled && FParse::Value(FCommandLine::Get(), TEXT("Res="), ResolutionStr))
@@ -376,7 +381,7 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 	FDisplayMetrics DisplayMetrics;
 	if (FSlateApplication::IsInitialized())
 	{
-		FSlateApplication::Get().GetInitialDisplayMetrics(DisplayMetrics);
+		FSlateApplication::Get().GetCachedDisplayMetrics(DisplayMetrics);
 	}
 	else
 	{
@@ -387,7 +392,33 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 	// Use PrimaryDisplayWidth/Height in windowed mode
 	int32 MaxResolutionX = bUseWorkAreaForWindowed && WindowMode == EWindowMode::Windowed ? DisplayMetrics.PrimaryDisplayWorkAreaRect.Right - DisplayMetrics.PrimaryDisplayWorkAreaRect.Left : DisplayMetrics.PrimaryDisplayWidth;
 	int32 MaxResolutionY = bUseWorkAreaForWindowed && WindowMode == EWindowMode::Windowed ? DisplayMetrics.PrimaryDisplayWorkAreaRect.Bottom - DisplayMetrics.PrimaryDisplayWorkAreaRect.Top : DisplayMetrics.PrimaryDisplayHeight;
-	if (WindowMode == EWindowMode::Fullscreen && DisplayMetrics.MonitorInfo.Num() > 0)
+	float DisplayAspect = (float)DisplayMetrics.PrimaryDisplayWidth / (float)DisplayMetrics.PrimaryDisplayHeight;
+	if (DisplayMetrics.MonitorInfo.IsValidIndex(MonitorIndex))
+	{
+		// Fall back to the monitor's native width/height if there was no max width/height found.
+		const FMonitorInfo& Info = DisplayMetrics.MonitorInfo[MonitorIndex];
+		int32 MonitorWidth = Info.MaxResolution.X;
+		int32 MonitorHeight = Info.MaxResolution.Y;
+		if (MonitorWidth == 0 || MonitorHeight == 0)
+		{
+			MonitorWidth = Info.NativeWidth;
+			MonitorHeight = Info.NativeHeight;
+		}
+
+		DisplayAspect = (float)MonitorWidth / (float)MonitorHeight;
+
+		if (bUseWorkAreaForWindowed && WindowMode == EWindowMode::Windowed)
+		{
+			MaxResolutionX = (Info.WorkArea.Right - Info.WorkArea.Left) - (Info.DisplayRect.Right - Info.DisplayRect.Left) + MonitorWidth;
+			MaxResolutionY = (Info.WorkArea.Bottom - Info.WorkArea.Top) - (Info.DisplayRect.Bottom - Info.DisplayRect.Top) + MonitorHeight;
+		}
+		else
+		{
+			MaxResolutionX = MonitorWidth;
+			MaxResolutionY = MonitorHeight;
+		}
+	}
+	else if (WindowMode == EWindowMode::Fullscreen && !DisplayMetrics.MonitorInfo.IsEmpty())
 	{
 		// In fullscreen, PrimaryDisplayWidth/Height is equal to your current resolution, so we will use your max native resolution instead
 		// Since we have info for at least one monitor, default to that if the primary can not be found
@@ -428,7 +459,7 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 		if (WindowMode == EWindowMode::Windowed)
 		{
 			TArray<FIntPoint> WindowedResolutions;
-			GenerateConvenientWindowedResolutions(DisplayMetrics, WindowedResolutions);
+			GenerateConvenientWindowedResolutions(MaxResolutionX, MaxResolutionY, WindowedResolutions);
 
 			if (WindowedResolutions.Num() > 0)
 			{
@@ -437,7 +468,6 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 				ResolutionY = WindowedResolutions[WindowedResolutions.Num() - 1].Y;
 
 				// Attempt to find the largest one with the same aspect ratio
-				float DisplayAspect = (float)DisplayMetrics.PrimaryDisplayWidth / (float)DisplayMetrics.PrimaryDisplayHeight;
 				for (int32 i = WindowedResolutions.Num() - 1; i >= 0; --i)
 				{
 					float Aspect = (float)WindowedResolutions[i].X / (float)WindowedResolutions[i].Y;
@@ -461,7 +491,6 @@ void UGameEngine::DetermineGameWindowResolution( int32& ResolutionX, int32& Reso
 		FSystemResolution::RequestResolutionChange(ResolutionX, ResolutionY, EWindowMode::Fullscreen);
 	}
 
-
 	if (bGameWindowSettingsOverrideEnabled && FParse::Param(FCommandLine::Get(), TEXT("Portrait")))
 	{
 		Swap(ResolutionX, ResolutionY);
@@ -474,6 +503,7 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 	int32 ResX = GSystemResolution.ResX;
 	int32 ResY = GSystemResolution.ResY;
 	EWindowMode::Type WindowMode = GSystemResolution.WindowMode;
+	const int32 MonitorIndex = GSystemResolution.MonitorIndex;
 	
 #if WITH_EDITOR
 	/**************************************************************/
@@ -483,7 +513,7 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 #endif
 	
 	{
-		ConditionallyOverrideSettings(ResX, ResY, WindowMode);
+		ConditionallyOverrideSettings(ResX, ResY, WindowMode, MonitorIndex);
 
 		// If the current settings have been overridden, apply them back into the system
 		if (ResX != GSystemResolution.ResX || ResY != GSystemResolution.ResY || WindowMode != GSystemResolution.WindowMode)
@@ -634,6 +664,43 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 		.SetBackgroundBrush(FSlateNoResource())
 		.SetChildBackgroundBrush(FSlateNoResource());
 
+	if (MonitorIndex != -1)
+	{
+		FDisplayMetrics DisplayMetrics;
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().GetInitialDisplayMetrics(DisplayMetrics);
+		}
+		else
+		{
+			FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
+		}
+
+		if (DisplayMetrics.MonitorInfo.IsValidIndex(MonitorIndex))
+		{
+			AutoCenterType = EAutoCenter::None;
+			WinX = DisplayMetrics.MonitorInfo[MonitorIndex].WorkArea.Left;
+			WinY = DisplayMetrics.MonitorInfo[MonitorIndex].WorkArea.Top;
+
+			if (WindowMode == EWindowMode::Windowed)
+			{
+				const FPlatformRect& WorkArea = DisplayMetrics.MonitorInfo[MonitorIndex].WorkArea;
+				const int32 WorkWidth = WorkArea.Right - WorkArea.Left;
+				const int32 WorkHeight = WorkArea.Bottom - WorkArea.Top;
+
+				if (ResX < WorkWidth)
+				{
+					WinX += (WorkWidth - ResX) / 2;
+				}
+
+				if (ResY < WorkHeight)
+				{
+					WinY += (WorkHeight - ResY) / 2;
+				}
+			}
+		}
+	}
+
 	TSharedRef<SWindow> Window = SNew(SWindow)
 	.Type(EWindowType::GameWindow)
 	.Style(bUseBorderlessWindow ? &BorderlessStyle : &FCoreStyle::Get().GetWidgetStyle<FWindowStyle>("Window"))
@@ -728,6 +795,7 @@ void UGameEngine::SwitchGameWindowToUseGameViewport()
 			// If Scene Viewport is not valid, the window was closed.
 			if (SceneViewport.IsValid() && FSlateApplication::IsInitialized())
 			{
+				SceneViewport->SetMonitorIndexForResize(GSystemResolution.MonitorIndex);
 				SceneViewport->ResizeFrame((uint32)GSystemResolution.ResX, (uint32)GSystemResolution.ResY, GSystemResolution.WindowMode);
 
 				// Registration of the game viewport to that messages are correctly received.

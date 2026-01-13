@@ -263,11 +263,18 @@ public:
 	SLATECORE_API void GetDisplayMetrics(FDisplayMetrics& OutDisplayMetrics);
 
 	/**
-	* Gets the application's cached display metrics.
-	*
-	* @param OutDisplayMetrics Will contain the display metrics.
-	*/
+	 * Gets the application's cached display metrics.
+	 *
+	 * @param OutDisplayMetrics Will contain the display metrics.
+	 */
 	SLATECORE_API void GetCachedDisplayMetrics(FDisplayMetrics& OutDisplayMetrics) const;
+
+	/**
+	 * Gets the application's cached display metrics without copy.
+	 *
+	 * @return The cached display metrics.
+	 */
+	const FDisplayMetrics& GetCachedDisplayMetricsByRef() const { return CachedDisplayMetrics; }
 
 	SLATECORE_API void GetSafeZoneSize(FMargin& SafeZone, const UE::Slate::FDeprecateVector2DParameter& OverrideSize);
 

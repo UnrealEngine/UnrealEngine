@@ -680,10 +680,11 @@ FReply FSceneViewport::AcquireFocusAndCapture(FIntPoint MousePosition, EFocusCau
 			TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(ViewportWidgetRef);
 			if (FSlateApplication::Get().GetTransformFullscreenMouseInput() && !GIsEditor && Window.IsValid() && Window->GetWindowMode() == EWindowMode::Fullscreen)
 			{
-				FDisplayMetrics CachedDisplayMetrics;
-				FSlateApplication::Get().GetCachedDisplayMetrics(CachedDisplayMetrics);
+				const FDisplayMetrics& CachedDisplayMetrics = FSlateApplication::Get().GetCachedDisplayMetricsByRef();
 				FVector2D WindowSize = Window->GetSizeInScreen();
-				FVector2D DisplaySize = { (float)CachedDisplayMetrics.PrimaryDisplayWidth, (float)CachedDisplayMetrics.PrimaryDisplayHeight };
+				FVector2D DisplaySize = CachedDisplayMetrics.MonitorInfo.IsEmpty()
+					? FVector2D((float)CachedDisplayMetrics.PrimaryDisplayWidth, (float)CachedDisplayMetrics.PrimaryDisplayHeight)
+					: Window->GetFullScreenInfo().GetSize();
 				FVector2D CorrectionScale = DisplaySize / WindowSize;
 				MousePosBeforeHiddenDueToCapture = { (int32)(MousePosition.X * CorrectionScale.X), (int32)(MousePosition.Y * CorrectionScale.Y) };
 			}
@@ -1461,6 +1462,29 @@ void FSceneViewport::PaintDebugCanvas(const FGeometry& AllottedGeometry, FSlateW
 	}
 }
 
+static void EnsureValidFullscreenResolution(const FMonitorInfo& Monitor, uint32& NewWindowSizeX, uint32& NewWindowSizeY)
+{
+	FScreenResolutionArray ResArray;
+	RHIGetAvailableResolutionsForDisplay(ResArray, true, Monitor.NativeHandle);
+	if (ResArray.IsEmpty())
+	{
+		ResArray.Emplace(Monitor.DisplayRect.Right - Monitor.DisplayRect.Left, Monitor.DisplayRect.Bottom - Monitor.DisplayRect.Top);
+	}
+	bool bFound = false;
+	for (FScreenResolutionRHI ScreenResolution : ResArray)
+	{
+		if ((bFound = ScreenResolution.Width == NewWindowSizeX && ScreenResolution.Height == NewWindowSizeY))
+		{
+			break;
+		}
+	}
+	if (!bFound && !ResArray.IsEmpty())
+	{
+		NewWindowSizeX = ResArray[0].Width;
+		NewWindowSizeY = ResArray[0].Height;
+	}
+}
+
 void FSceneViewport::ResizeFrame(uint32 NewWindowSizeX, uint32 NewWindowSizeY, EWindowMode::Type NewWindowMode)
 {
 	// Resizing the window directly is only supported in the game
@@ -1476,6 +1500,45 @@ void FSceneViewport::ResizeFrame(uint32 NewWindowSizeX, uint32 NewWindowSizeY, E
 			const FVector2D OldWindowSize = WindowToResize->GetClientSizeInScreen();
 			const EWindowMode::Type OldWindowMode = WindowToResize->GetWindowMode();
 
+			// Check if switching to exclusive fullscreen mode on a different monitor.
+			static bool bAllowRecursion = true;
+			if (FPlatformProperties::SupportsWindowedMode() && (NewWindowMode == EWindowMode::Fullscreen) && bAllowRecursion)
+			{
+				int32 NewLeft = 0;
+				int32 NewTop = 0;
+				const FDisplayMetrics& DisplayMetrics = FSlateApplication::Get().GetCachedDisplayMetricsByRef();
+				if (DisplayMetrics.MonitorInfo.IsValidIndex(MonitorIndexForResize))
+				{
+					const FMonitorInfo& Monitor = DisplayMetrics.MonitorInfo[MonitorIndexForResize];
+					const FPlatformRect& DisplayRect = DisplayMetrics.MonitorInfo[MonitorIndexForResize].DisplayRect;
+					NewLeft = DisplayRect.Left;
+					NewTop = DisplayRect.Top;
+					EnsureValidFullscreenResolution(Monitor, NewWindowSizeX, NewWindowSizeY);
+				}
+				else
+				{
+					for (const FMonitorInfo& Monitor : DisplayMetrics.MonitorInfo)
+					{
+						if (Monitor.bIsPrimary)
+						{
+							EnsureValidFullscreenResolution(Monitor, NewWindowSizeX, NewWindowSizeY);
+							break;
+						}
+					}
+				}
+
+				const FSlateRect& OldFullScreenInfo = WindowToResize->GetFullScreenInfo();
+				if ((OldFullScreenInfo.Left != NewLeft) || (OldFullScreenInfo.Top != NewTop))
+				{
+					bAllowRecursion = false;
+					// Avoid switching to exclusive fullscreen on the wrong monitor.
+					ResizeFrame(NewWindowSizeX, NewWindowSizeY, EWindowMode::WindowedFullscreen);
+					ResizeFrame(NewWindowSizeX, NewWindowSizeY, EWindowMode::Fullscreen);
+					bAllowRecursion = true;
+					return;
+				}
+			}
+
 			// Set the new window mode first to ensure that the work area size is correct (fullscreen windows can affect this)
 			if (NewWindowMode != OldWindowMode)
 			{
@@ -1489,7 +1552,18 @@ void FSceneViewport::ResizeFrame(uint32 NewWindowSizeX, uint32 NewWindowSizeY, E
 			// Only adjust window size if not in off-screen rendering mode, because off-screen rendering skips rendering to screen and uses custom size.
 			if (!FSlateApplication::Get().IsRenderingOffScreen())
 			{
-				const FSlateRect BestWorkArea = FSlateApplication::Get().GetWorkArea(FSlateRect::FromPointAndExtent(OldWindowPos, OldWindowSize));
+				const FDisplayMetrics& DisplayMetrics = FSlateApplication::Get().GetCachedDisplayMetricsByRef();
+				const bool bValidMonitorIndex = DisplayMetrics.MonitorInfo.IsValidIndex(MonitorIndexForResize);
+				FSlateRect BestWorkArea;
+				if (bValidMonitorIndex)
+				{
+					const FPlatformRect& WorkArea = DisplayMetrics.MonitorInfo[MonitorIndexForResize].WorkArea;
+					BestWorkArea = FSlateRect(WorkArea.Left, WorkArea.Top, WorkArea.Right, WorkArea.Bottom);
+				}
+				else
+				{
+					BestWorkArea = FSlateApplication::Get().GetWorkArea(FSlateRect::FromPointAndExtent(OldWindowPos, OldWindowSize));
+				}
 
 				// A switch to window mode should position the window to be in the center of the work-area (we don't do this if we were already in window mode to allow the user to move the window)
 				// Fullscreen modes should position the window to the top-left of the monitor.
@@ -1498,7 +1572,7 @@ void FSceneViewport::ResizeFrame(uint32 NewWindowSizeX, uint32 NewWindowSizeY, E
 				// scaling so we actual render to the resolution we've been asked for.
 				if (NewWindowMode == EWindowMode::Windowed)
 				{
-					if (OldWindowMode == EWindowMode::Windowed && NewWindowSize == OldWindowSize)
+					if (!bValidMonitorIndex && (OldWindowMode == EWindowMode::Windowed) && (NewWindowSize == OldWindowSize))
 					{
 						// Leave the window position alone!
 						NewWindowPos.Reset();
@@ -1512,53 +1586,46 @@ void FSceneViewport::ResizeFrame(uint32 NewWindowSizeX, uint32 NewWindowSizeY, E
 
 						if (NewWindowSize.X < BestWorkAreaSize.X)
 						{
-							CenteredWindowPos.X += FMath::Max(0.0f, (BestWorkAreaSize.X - NewWindowSize.X) * 0.5f);
+							CenteredWindowPos.X += (BestWorkAreaSize.X - NewWindowSize.X) * 0.5f;
 						}
 
 						if (NewWindowSize.Y < BestWorkAreaSize.Y)
 						{
-							CenteredWindowPos.Y += FMath::Max(0.0f, (BestWorkAreaSize.Y - NewWindowSize.Y) * 0.5f);
+							CenteredWindowPos.Y += (BestWorkAreaSize.Y - NewWindowSize.Y) * 0.5f;
 						}
 
 						NewWindowPos = CenteredWindowPos;
 					}
 				}
-				else
+				else if (!DisplayMetrics.MonitorInfo.IsEmpty())
 				{
-					FDisplayMetrics DisplayMetrics;
-					FSlateApplication::Get().GetCachedDisplayMetrics(DisplayMetrics);
-
-					if (DisplayMetrics.MonitorInfo.Num() > 0)
+					FPlatformRect DisplayRect;
+					if (bValidMonitorIndex)
 					{
-						// Try to find the monitor that the viewport belongs to based on BestWorkArea.
-						// For widowed fullscreen and fullscreen modes it should be top left position of one of monitors.
-						FPlatformRect DisplayRect = DisplayMetrics.MonitorInfo[0].DisplayRect;
-						for (int32 Index = 1; Index < DisplayMetrics.MonitorInfo.Num(); ++Index)
-						{
-							const FMonitorInfo& MonitorInfo = DisplayMetrics.MonitorInfo[Index];
-							if (BestWorkArea.GetTopLeft() == FVector2D(MonitorInfo.WorkArea.Left, MonitorInfo.WorkArea.Top))
-							{
-								DisplayRect = DisplayMetrics.MonitorInfo[Index].DisplayRect;
-							}
-						}
-
-						NewWindowPos = FVector2D(DisplayRect.Left, DisplayRect.Top);
-
-						if (NewWindowMode == EWindowMode::WindowedFullscreen)
-						{
-							NewWindowSize.X = DisplayRect.Right - DisplayRect.Left;
-							NewWindowSize.Y = DisplayRect.Bottom - DisplayRect.Top;
-						}
+						DisplayRect = DisplayMetrics.MonitorInfo[MonitorIndexForResize].DisplayRect;
 					}
 					else
 					{
-						NewWindowPos = FVector2D(0.0f, 0.0f);
+						const FSlateRect& FullScreenInfo = WindowToResize->GetFullScreenInfo();
+						DisplayRect = FPlatformRect(FullScreenInfo.Left, FullScreenInfo.Top, FullScreenInfo.Right, FullScreenInfo.Bottom);
+					}
 
-						if (NewWindowMode == EWindowMode::WindowedFullscreen)
-						{
-							NewWindowSize.X = DisplayMetrics.PrimaryDisplayWidth;
-							NewWindowSize.Y = DisplayMetrics.PrimaryDisplayHeight;
-						}
+					NewWindowPos = FVector2D(DisplayRect.Left, DisplayRect.Top);
+
+					if (NewWindowMode == EWindowMode::WindowedFullscreen)
+					{
+						NewWindowSize.X = DisplayRect.Right - DisplayRect.Left;
+						NewWindowSize.Y = DisplayRect.Bottom - DisplayRect.Top;
+					}
+				}
+				else
+				{
+					NewWindowPos = FVector2D(0.0f, 0.0f);
+
+					if (NewWindowMode == EWindowMode::WindowedFullscreen)
+					{
+						NewWindowSize.X = DisplayMetrics.PrimaryDisplayWidth;
+						NewWindowSize.Y = DisplayMetrics.PrimaryDisplayHeight;
 					}
 				}
 
@@ -1619,7 +1686,6 @@ void FSceneViewport::ResizeFrame(uint32 NewWindowSizeX, uint32 NewWindowSizeY, E
 				FSlateApplicationBase::Get().GetRenderer()->UpdateFullscreenState(WindowToResize.ToSharedRef(), NewBackbufferSize.X, NewBackbufferSize.Y);
 				ResizeViewport(NewViewportSize.X, NewViewportSize.Y, NewWindowMode);
 			}
-
 
 			if(NewBackbufferSize != BackBufferSize)
 			{
@@ -1793,6 +1859,48 @@ void FSceneViewport::EnqueueEndRenderFrame(const bool bLockToVsync, const bool b
 	{
 		DebugCanvas.Pin()->Invalidate(EInvalidateWidget::Paint);
 	}
+}
+
+int32 FSceneViewport::GetCurrentMonitorIndex() const
+{
+	int32 MonitorIndex = -1;
+
+	const FDisplayMetrics& DisplayMetrics = FSlateApplication::Get().GetCachedDisplayMetricsByRef();
+	const int32 Num = DisplayMetrics.MonitorInfo.Num();
+	TSharedPtr<SWidget> PinnedViewport = ViewportWidget.Pin();
+	if (PinnedViewport.IsValid())
+	{
+		TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(PinnedViewport.ToSharedRef());
+		if (Window.IsValid())
+		{
+			const FSlateRect FullScreenInfo = Window->GetFullScreenInfo();
+			for (int32 Index = 0; Index < Num; ++Index)
+			{
+				const FPlatformRect& DisplayRect = DisplayMetrics.MonitorInfo[Index].DisplayRect;
+				if ((DisplayRect.Left == FullScreenInfo.Left) && (DisplayRect.Top == FullScreenInfo.Top))
+				{
+					MonitorIndex = Index;
+					break;
+				}
+			}
+		}
+	}
+
+	return MonitorIndex;
+}
+
+bool FSceneViewport::IsExclusiveFullscreenSupported() const
+{
+	bool bSupported = true;
+
+	TSharedPtr<SWidget> PinnedViewport = ViewportWidget.Pin();
+	if (PinnedViewport.IsValid())
+	{
+		TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(PinnedViewport.ToSharedRef());
+		bSupported = !Window.IsValid() || Window->GetNativeWindow()->IsFullscreenSupported();
+	}
+
+	return bSupported;
 }
 
 const FTextureRHIRef& FSceneViewport::GetRenderTargetTexture() const

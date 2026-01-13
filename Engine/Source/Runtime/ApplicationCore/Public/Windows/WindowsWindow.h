@@ -80,6 +80,10 @@ public:
 	/** call with a true argument if this window need to do its custom size management in response to DPI variations */
 	APPLICATIONCORE_API virtual void SetManualManageDPIChanges(const bool bManualDPIChanges) override;
 
+	bool IsInModalSizeLoop() const { return bInModalSizeLoop; }
+	void EnterModalSizeLoop() { bInModalSizeLoop = true; }
+	void ExitModalSizeLoop() { bInModalSizeLoop = false; }
+
 	/** Called when our parent window is minimized (which will in turn cause us to become minimized). */
 	APPLICATIONCORE_API void OnParentWindowMinimized();
 
@@ -213,4 +217,7 @@ private:
 
 	/** when true the window is responsible for its own size adjustments in response to a DPI change */
 	bool bHandleManualDPIChanges = false;
+
+	/** when true the window in the middle of a windows modal size loop */
+	bool bInModalSizeLoop = false;
 };

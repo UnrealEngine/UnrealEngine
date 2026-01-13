@@ -355,12 +355,25 @@ int32 FWindowsPlatformApplicationMisc::GetMonitorDPI(const FMonitorInfo& Monitor
 		HMONITOR Monitor = MonitorFromRect(&MonitorDim, MONITOR_DEFAULTTONEAREST);
 		if (Monitor)
 		{
-			uint32 DPIX = 0;
-			uint32 DPIY = 0;
-			if (SUCCEEDED(GetDpiForMonitor(Monitor, MDT_EFFECTIVE_DPI, &DPIX, &DPIY)))
-			{
-				DisplayDPI = DPIX;
-			}
+			DisplayDPI = GetMonitorDPI(Monitor);
+		}
+	}
+
+	return DisplayDPI;
+}
+
+int32 FWindowsPlatformApplicationMisc::GetMonitorDPI(void* NativeHandle)
+{
+	int32 DisplayDPI = USER_DEFAULT_SCREEN_DPI;
+
+	if (IsHighDPIAwarenessEnabled())
+	{
+		HMONITOR Monitor = static_cast<HMONITOR>(NativeHandle);
+		uint32 DPIX = 0;
+		uint32 DPIY = 0;
+		if (SUCCEEDED(GetDpiForMonitor(Monitor, MDT_EFFECTIVE_DPI, &DPIX, &DPIY)))
+		{
+			DisplayDPI = DPIX;
 		}
 	}
 

@@ -710,6 +710,10 @@ public:
 	 */
 	SLATE_API void ClearKeyboardFocus(const EFocusCause ReasonFocusIsChanging = EFocusCause::SetDirectly);
 
+	/** Gets a delegate that is invoked when a regular window is moved or resized */
+	DECLARE_EVENT_OneParam(FSlateApplication, FOnRegularWindowMovedOrResized, TSharedRef<SWindow>);
+	FOnRegularWindowMovedOrResized& OnRegularWindowMovedOrResized() { return OnRegularWindowMovedOrResizedEvent; }
+
 #if WITH_EDITOR
 	/**
 	* Gets a delegate that is invoked before the input key get process by slate widgets bubble system.
@@ -1699,6 +1703,7 @@ public:
 	SLATE_API virtual void FinishedReshapingWindow( const TSharedRef< FGenericWindow >& PlatformWindow ) override;
 	SLATE_API virtual void SignalSystemDPIChanged(const TSharedRef<FGenericWindow>& Window) override;
 	SLATE_API virtual void HandleDPIScaleChanged(const TSharedRef<FGenericWindow>& Window) override;
+	SLATE_API virtual void OnRegularWindowMovedOrResized(const TSharedRef<FGenericWindow>& Window) override;
 	SLATE_API virtual void OnMovedWindow( const TSharedRef< FGenericWindow >& PlatformWindow, const int32 X, const int32 Y ) override;
 	SLATE_API virtual bool OnWindowActivationChanged( const TSharedRef< FGenericWindow >& PlatformWindow, const EWindowActivation ActivationType ) override;
 	SLATE_API virtual bool OnApplicationActivationChanged( const bool IsActive ) override;
@@ -2272,6 +2277,11 @@ private:
 
 	/** Allows applications finer control over how we map controllers to users. */
 	TSharedRef<ISlateInputManager> InputManager;
+
+	/**
+	 * Called when a regular window is moved or resized
+	 */
+	FOnRegularWindowMovedOrResized OnRegularWindowMovedOrResizedEvent;
 
 #if WITH_EDITOR
 	/**

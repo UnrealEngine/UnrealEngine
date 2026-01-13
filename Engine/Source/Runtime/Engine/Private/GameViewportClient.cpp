@@ -355,12 +355,16 @@ UGameViewportClient::UGameViewportClient(const FObjectInitializer& ObjectInitial
 		FCoreDelegates::StatDisabled.AddUObject(this, &UGameViewportClient::HandleViewportStatDisabled);
 		FCoreDelegates::StatDisableAll.AddUObject(this, &UGameViewportClient::HandleViewportStatDisableAll);
 
-#if WITH_EDITOR
-		if (GIsEditor)
+		if (FSlateApplication::IsInitialized())
 		{
-			FSlateApplication::Get().OnWindowDPIScaleChanged().AddUObject(this, &UGameViewportClient::HandleWindowDPIScaleChanged);
-		}
+			FSlateApplication::Get().OnRegularWindowMovedOrResized().AddUObject(this, &UGameViewportClient::HandleRegularWindowMovedOrResized);
+#if WITH_EDITOR
+			if (GIsEditor)
+			{
+				FSlateApplication::Get().OnWindowDPIScaleChanged().AddUObject(this, &UGameViewportClient::HandleWindowDPIScaleChanged);
+			}
 #endif
+		}
 
 		AudioDeviceDestroyedHandle = FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.AddLambda([this](const Audio::FDeviceId InDeviceId)
 		{
@@ -407,12 +411,16 @@ UGameViewportClient::~UGameViewportClient()
 	FCoreDelegates::StatDisabled.RemoveAll(this);
 	FCoreDelegates::StatDisableAll.RemoveAll(this);
 
-#if WITH_EDITOR
-	if (GIsEditor && FSlateApplication::IsInitialized())
+	if (FSlateApplication::IsInitialized())
 	{
-		FSlateApplication::Get().OnWindowDPIScaleChanged().RemoveAll(this);
-	}
+		FSlateApplication::Get().OnRegularWindowMovedOrResized().RemoveAll(this);
+#if WITH_EDITOR
+		if (GIsEditor)
+		{
+			FSlateApplication::Get().OnWindowDPIScaleChanged().RemoveAll(this);
+		}
 #endif
+	}
 
 	if (StatHitchesData)
 	{
@@ -3966,25 +3974,45 @@ bool UGameViewportClient::HandleToggleFullscreenCommand()
 
 	static auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FullScreenMode"));
 	check(CVar);
-	auto FullScreenMode = CVar->GetValueOnGameThread() == 0 ? EWindowMode::Fullscreen : EWindowMode::WindowedFullscreen;
-	FullScreenMode = Viewport->IsFullscreen() ? EWindowMode::Windowed : FullScreenMode;
+	EWindowMode::Type FullScreenMode = Viewport->IsFullscreen()
+		? EWindowMode::Windowed
+		: (((CVar->GetValueOnGameThread() == 0) && Viewport->IsExclusiveFullscreenSupported())
+			? EWindowMode::Fullscreen
+			: EWindowMode::WindowedFullscreen);
 
 	int32 ResolutionX = GSystemResolution.ResX;
 	int32 ResolutionY = GSystemResolution.ResY;
+	const int32 MonitorIndex = Viewport->GetCurrentMonitorIndex();
 	bool bNewModeApplied = false;
 
 	// Make sure the user's settings are updated after pressing Alt+Enter to toggle fullscreen.  Note
 	// that we don't need to "apply" the setting change, as we already did that above directly.
-	UGameEngine* GameEngine = Cast<UGameEngine>( GEngine );
-	if( GameEngine )
+	UGameEngine* const GameEngine = Cast<UGameEngine>( GEngine );
+	if (GameEngine != nullptr)
 	{
-		UGameUserSettings* UserSettings = GameEngine->GetGameUserSettings();
-		if( UserSettings != nullptr )
+		UGameUserSettings* const UserSettings = GameEngine->GetGameUserSettings();
+		if (UserSettings != nullptr)
 		{
-			// Ensure that our desired screen size will fit on the display
 			ResolutionX = UserSettings->GetScreenResolution().X;
 			ResolutionY = UserSettings->GetScreenResolution().Y;
-			UGameEngine::DetermineGameWindowResolution(ResolutionX, ResolutionY, FullScreenMode, true);
+
+			const FDisplayMetrics& DisplayMetrics = FSlateApplication::Get().GetCachedDisplayMetricsByRef();
+			if (DisplayMetrics.MonitorInfo.IsValidIndex(MonitorIndex))
+			{
+				const FMonitorInfo& Info = DisplayMetrics.MonitorInfo[MonitorIndex];
+				ResolutionX = Info.MaxResolution.X;
+				ResolutionY = Info.MaxResolution.Y;
+				if ((ResolutionX == 0) || (ResolutionY == 0))
+				{
+					ResolutionX = Info.NativeWidth;
+					ResolutionY = Info.NativeHeight;
+				}
+
+				UserSettings->SetDisplayProperties(Info.ID, MonitorIndex);
+			}
+
+			// Ensure that our desired screen size will fit on the display
+			UGameEngine::DetermineGameWindowResolution(ResolutionX, ResolutionY, FullScreenMode, true, MonitorIndex);
 
 			UserSettings->SetScreenResolution(FIntPoint(ResolutionX, ResolutionY));
 			UserSettings->SetFullscreenMode(FullScreenMode);
@@ -3996,6 +4024,7 @@ bool UGameViewportClient::HandleToggleFullscreenCommand()
 
 	if (!bNewModeApplied)
 	{
+		FSystemResolution::SetMonitorIndex(MonitorIndex);
 		FSystemResolution::RequestResolutionChange(ResolutionX, ResolutionY, FullScreenMode);
 	}
 
@@ -4441,6 +4470,33 @@ void UGameViewportClient::HandleViewportStatDisableAll(const bool bInAnyViewport
 	if (bInAnyViewport || (GStatProcessingViewportClient == this && GEngine->GameViewport == this))
 	{
 		SetStatEnabled(NULL, false, true);
+	}
+}
+
+void UGameViewportClient::HandleRegularWindowMovedOrResized(TSharedRef<SWindow> InWindow)
+{
+	if ((InWindow == Window) && Viewport)
+	{
+		UGameEngine* const GameEngine = Cast<UGameEngine>(GEngine);
+		if (GameEngine)
+		{
+			UGameUserSettings* const UserSettings = GameEngine->GetGameUserSettings();
+			if (UserSettings != nullptr)
+			{
+				const FDisplayMetrics& DisplayMetrics = FSlateApplication::Get().GetCachedDisplayMetricsByRef();
+				const int32 MonitorIndex = Viewport->GetCurrentMonitorIndex();
+				if (DisplayMetrics.MonitorInfo.IsValidIndex(MonitorIndex))
+				{
+					const FString& DisplayID = DisplayMetrics.MonitorInfo[MonitorIndex].ID;
+					if (DisplayID != UserSettings->GetDisplayID())
+					{
+						UserSettings->SetDisplayProperties(DisplayID, MonitorIndex);
+
+						WindowDisplayChangedDelegate.Broadcast();
+					}
+				}
+			}
+		}
 	}
 }
 

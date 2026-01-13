@@ -446,27 +446,22 @@ ENGINE_API const FCachedSystemScalabilityCVars& GetCachedScalabilityCVars();
 
 struct FSystemResolution
 {
-	int32 ResX;
-	int32 ResY;
-	EWindowMode::Type WindowMode;
-	bool bForceRefresh;
+	int32 ResX = 0;
+	int32 ResY = 0;
+	EWindowMode::Type WindowMode = EWindowMode::Windowed;
+	int32 MonitorIndex = -1;
+	bool bForceRefresh = false;
+
+	static ENGINE_API void SetMonitorIndex(int32 MonitorIndex);
 
 	// Helper function for changing system resolution via the r.setres console command
 	// This function will set r.setres, which will trigger a resolution change later on
 	// when the console variable sinks are called
 	static ENGINE_API void RequestResolutionChange(int32 InResX, int32 InResY, EWindowMode::Type InWindowMode);
 
-	FSystemResolution()
-		: ResX(0)
-		, ResY(0)
-		, WindowMode(EWindowMode::Windowed)
-		, bForceRefresh(false)
-	{
-
-	}
-
 	void ForceRefresh()
 	{
+		SetMonitorIndex(MonitorIndex);
 		RequestResolutionChange(ResX, ResY, WindowMode);
 		bForceRefresh = true;
 	}

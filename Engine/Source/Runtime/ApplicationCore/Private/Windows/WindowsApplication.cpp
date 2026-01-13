@@ -1209,7 +1209,6 @@ FWindowsApplication::FWindowsApplication( const HINSTANCE HInstance, const HICON
 		TEXT( "Slate.DeferWindowsMessageProcessing" ),
 		bAllowedToDeferMessageProcessing,
 		TEXT( "Whether windows message processing is deferred until tick or if they are processed immediately" ) )
-	, bInModalSizeLoop( false )
 #if WITH_ACCESSIBILITY && UE_WINDOWS_USING_UIA
 	, UIAManager(new FWindowsUIAManager(*this))
 #endif
@@ -1808,19 +1807,19 @@ FPlatformRect FWindowsApplication::GetWorkAreaFromOS( const FPlatformRect& Curre
  * @param OutHeight - Reference to output variable for monitor native height
  * @returns 'true' if data was extracted successfully, 'false' otherwise
  **/
-static bool GetMonitorSizeFromEDID(const HKEY hDevRegKey, int32& OutWidth, int32& OutHeight, int32& OutDPI)
+static bool GetMonitorSizeFromEDID(const HKEY hDevRegKey, int32& OutWidth, int32& OutHeight)
 {	
 	static const uint32 NameSize = 512;
 	static TCHAR ValueName[NameSize];
 
 	DWORD Type;
-	DWORD ActualValueNameLength = NameSize;
 
 	BYTE EDIDData[1024];
-	DWORD EDIDSize = sizeof(EDIDData);
 
 	for (LONG i = 0, RetValue = ERROR_SUCCESS; RetValue != ERROR_NO_MORE_ITEMS; ++i)
 	{
+		DWORD ActualValueNameLength = NameSize;
+		DWORD EDIDSize = sizeof(EDIDData);
 		RetValue = RegEnumValue ( hDevRegKey, 
 			i, 
 			&ValueName[0],
@@ -1828,7 +1827,7 @@ static bool GetMonitorSizeFromEDID(const HKEY hDevRegKey, int32& OutWidth, int32
 			EDIDData,
 			&EDIDSize);
 
-		if (RetValue != ERROR_SUCCESS || (FCString::Strcmp(ValueName, TEXT("EDID")) != 0))
+		if (RetValue != ERROR_SUCCESS || (FCString::Strcmp(ValueName, TEXT("EDID")) != 0) || (EDIDSize < 62))
 		{
 			continue;
 		}
@@ -1840,41 +1839,19 @@ static bool GetMonitorSizeFromEDID(const HKEY hDevRegKey, int32& OutWidth, int32
 		OutWidth = ((EDIDData[DetailTimingDescriptorStartIndex+4] >> 4) << 8) | EDIDData[DetailTimingDescriptorStartIndex+2];
 		OutHeight = ((EDIDData[DetailTimingDescriptorStartIndex+7] >> 4) << 8) | EDIDData[DetailTimingDescriptorStartIndex+5];
 
-		const int32 HorizontalSizeOffset = 21;
-		const int32 VerticalSizeOffset = 22;
-		const float CmToInch = 0.393701f;
-
-		if (EDIDData[HorizontalSizeOffset] > 0 && EDIDData[VerticalSizeOffset] > 0)
-		{
-			float PhysicalWidth = CmToInch * (float)EDIDData[HorizontalSizeOffset];
-			float PhysicalHeight = CmToInch * (float)EDIDData[VerticalSizeOffset];
-
-			int32 HDpi = FMath::TruncToInt((float)OutWidth / PhysicalWidth);
-			int32 VDpi = FMath::TruncToInt((float)OutHeight / PhysicalHeight);
-
-			OutDPI = (HDpi + VDpi) / 2;
-		}
-		else
-		{
-			OutDPI = 0;
-		}
-
 		return true; // valid EDID found
 	}
 
 	return false; // EDID not found
 }
 
-/**
- * Locate registry record for the given display device ID and extract native size information
- * @param TargetDevID - Name of taret device
- * @praam OutWidth - Reference to output variable for monitor native width
- * @praam OutHeight - Reference to output variable for monitor native height
- * @returns TRUE if data was extracted successfully, FALSE otherwise
- **/
-inline bool GetSizeForDevID(const FString& TargetDevID, int32& Width, int32& Height, int32& DPI)
+static void GetMonitorInfoSetupAPI(const FString& HardwareID, TOptional<FIntPoint>& NativeResolution, FString& FriendlyName)
 {
-	static const GUID ClassMonitorGuid = {0x4d36e96e, 0xe325, 0x11ce, {0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18}};
+	static constexpr GUID ClassMonitorGuid = {0x4d36e96e, 0xe325, 0x11ce, {0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18}};
+
+	// Could include <Devpkey.h> instead of copying here, but INITGUID behavior seems to diverge between editor and client, and would need a solve.
+	static constexpr DEVPROPKEY DEVPKEY_Device_HardwareIds = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 3};
+	static constexpr DEVPROPKEY DEVPKEY_Device_FriendlyName = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
 
 	HDEVINFO DevInfo = SetupDiGetClassDevsEx(
 		&ClassMonitorGuid, //class GUID
@@ -1885,69 +1862,194 @@ inline bool GetSizeForDevID(const FString& TargetDevID, int32& Width, int32& Hei
 		NULL,
 		NULL);
 
-	if (NULL == DevInfo)
+	if (DevInfo != INVALID_HANDLE_VALUE)
 	{
-		return false;
-	}
-
-	bool bRes = false;
-
-	for (ULONG MonitorIndex = 0; ERROR_NO_MORE_ITEMS != GetLastError(); ++MonitorIndex)
-	{ 
-		SP_DEVINFO_DATA DevInfoData;
-		ZeroMemory(&DevInfoData, sizeof(DevInfoData));
+		bool bFound = false;
+		SP_DEVINFO_DATA DevInfoData{};
 		DevInfoData.cbSize = sizeof(DevInfoData);
-
-		if (SetupDiEnumDeviceInfo(DevInfo, MonitorIndex, &DevInfoData) == TRUE)
+		for (ULONG MonitorIndex = 0; SetupDiEnumDeviceInfo(DevInfo, MonitorIndex, &DevInfoData); ++MonitorIndex)
 		{
-			TCHAR Buffer[MAX_DEVICE_ID_LEN];
-			if (CM_Get_Device_ID(DevInfoData.DevInst, Buffer, MAX_DEVICE_ID_LEN, 0) == CR_SUCCESS)
+			DEVPROPTYPE PropertyType;
+			DWORD RequiredSize;
+			if (!SetupDiGetDeviceProperty(DevInfo, &DevInfoData, &DEVPKEY_Device_HardwareIds, &PropertyType, nullptr, 0, &RequiredSize, 0) && (GetLastError() == ERROR_INSUFFICIENT_BUFFER))
 			{
-				FString DevID(Buffer);
-				DevID.MidInline(8, DevID.Find(TEXT("\\"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 9) - 8, EAllowShrinking::No);
-				if (DevID == TargetDevID)
+				TArray<WCHAR> HardwareIDsBuffer;
+				HardwareIDsBuffer.SetNum((RequiredSize + 1) / 2);
+				if (SetupDiGetDeviceProperty(DevInfo, &DevInfoData, &DEVPKEY_Device_HardwareIds, &PropertyType, (PBYTE)HardwareIDsBuffer.GetData(), RequiredSize, nullptr, 0))
 				{
-					HKEY hDevRegKey = SetupDiOpenDevRegKey(DevInfo, &DevInfoData, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_READ);
-
-					if (hDevRegKey && hDevRegKey != INVALID_HANDLE_VALUE)
+					int32 Cursor = 0;
+					while ((Cursor < HardwareIDsBuffer.Num()) && HardwareIDsBuffer[Cursor])
 					{
-						bRes = GetMonitorSizeFromEDID(hDevRegKey, Width, Height, DPI);
-						RegCloseKey(hDevRegKey);
+						if (HardwareID == &HardwareIDsBuffer[Cursor])
+						{
+							bFound = true;
+							break;
+						}
+
+						// Move cursor to null terminator
+						do
+						{
+							++Cursor;
+						}
+						while ((Cursor < HardwareIDsBuffer.Num()) && HardwareIDsBuffer[Cursor]);
+
+						// Move cursor to next string
+						++Cursor;
+					}
+
+					if (bFound)
+					{
+						HKEY hDevRegKey = SetupDiOpenDevRegKey(DevInfo, &DevInfoData, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_READ);
+						if (hDevRegKey && hDevRegKey != INVALID_HANDLE_VALUE)
+						{
+							int32 NativeWidth, NativeHeight;
+							if (GetMonitorSizeFromEDID(hDevRegKey, NativeWidth, NativeHeight))
+							{
+								NativeResolution = FIntPoint(NativeWidth, NativeHeight);
+							}
+
+							if (!SetupDiGetDeviceProperty(DevInfo, &DevInfoData, &DEVPKEY_Device_FriendlyName, &PropertyType, nullptr, 0, &RequiredSize, 0) && (GetLastError() == ERROR_INSUFFICIENT_BUFFER))
+							{
+								TArray<WCHAR> FriendlyNameBuffer;
+								FriendlyNameBuffer.SetNum((RequiredSize + 1) / 2);
+								if (SetupDiGetDeviceProperty(DevInfo, &DevInfoData, &DEVPKEY_Device_FriendlyName, &PropertyType, (PBYTE)FriendlyNameBuffer.GetData(), RequiredSize, nullptr, 0))
+								{
+									FriendlyName = FriendlyNameBuffer.GetData();
+								}
+							}
+
+							RegCloseKey(hDevRegKey);
+						}
+
 						break;
 					}
 				}
 			}
+
+			// Just in case SetupDiEnumDeviceInfo could modify this value.
+			DevInfoData.cbSize = sizeof(DevInfoData);
 		}
-	}
+		ensure(bFound || (GetLastError() == ERROR_NO_MORE_ITEMS));
 
-	if (SetupDiDestroyDeviceInfoList(DevInfo) == FALSE)
-	{
-		bRes = false;
+		SetupDiDestroyDeviceInfoList(DevInfo);
 	}
-
-	return bRes;
 }
 
+static void GetFriendlyNameDisplayDevices(const WCHAR DeviceName[CCHDEVICENAME], FString& FriendlyName)
+{
+	UINT32 PathCount;
+	TArray<DISPLAYCONFIG_PATH_INFO> Paths;
+	LONG Result;
+
+	do
+	{
+		constexpr UINT32 Flags = QDC_ONLY_ACTIVE_PATHS | QDC_VIRTUAL_MODE_AWARE;
+		UINT32 ModeCount;
+		Result = GetDisplayConfigBufferSizes(Flags, &PathCount, &ModeCount);
+		if (Result != ERROR_SUCCESS)
+		{
+			return;
+		}
+
+		TArray<DISPLAYCONFIG_MODE_INFO> Modes;
+		Paths.SetNum(PathCount);
+		Modes.SetNum(ModeCount);
+		Result = QueryDisplayConfig(Flags, &PathCount, Paths.GetData(), &ModeCount, Modes.GetData(), NULL);
+	} while (Result == ERROR_INSUFFICIENT_BUFFER);
+
+	if (Result == ERROR_SUCCESS)
+	{
+		for (size_t PathIndex = 0; PathIndex < PathCount; ++PathIndex)
+		{
+			const DISPLAYCONFIG_PATH_INFO& Path = Paths[PathIndex];
+			DISPLAYCONFIG_SOURCE_DEVICE_NAME SourceName;
+			SourceName.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+			SourceName.header.size = sizeof(SourceName);
+			SourceName.header.adapterId = Path.sourceInfo.adapterId;
+			SourceName.header.id = Path.sourceInfo.id;
+			if ((DisplayConfigGetDeviceInfo(&SourceName.header) == ERROR_SUCCESS) &&
+				(FCString::Strcmp(DeviceName, SourceName.viewGdiDeviceName) == 0))
+			{
+				DISPLAYCONFIG_TARGET_DEVICE_NAME TargetName;
+				TargetName.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+				TargetName.header.size = sizeof(TargetName);
+				TargetName.header.adapterId = Path.targetInfo.adapterId;
+				TargetName.header.id = Path.targetInfo.id;
+				if (DisplayConfigGetDeviceInfo(&TargetName.header) == ERROR_SUCCESS)
+				{
+					FriendlyName = TargetName.monitorFriendlyDeviceName;
+				}
+				break;
+			}
+		}
+	}
+}
+
+static bool GetMonitorDetails(HMONITOR Monitor, const FString& DeviceID, FString& FriendlyName, int32& NativeWidth, int32& NativeHeight, int32& DPI)
+{
+	MONITORINFOEX MonitorInfoEx;
+	MonitorInfoEx.cbSize = sizeof(MonitorInfoEx);
+	if (GetMonitorInfo(Monitor, &MonitorInfoEx))
+	{
+		TOptional<FIntPoint> NativeResolution;
+		FString FriendlyNameFallback;
+		const int32 BackslashIndex = DeviceID.Find(TEXT("\\"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 9);
+		GetMonitorInfoSetupAPI((BackslashIndex != INDEX_NONE) ? DeviceID.Left(BackslashIndex) : DeviceID, NativeResolution, FriendlyNameFallback);
+
+		if (NativeResolution.IsSet())
+		{
+			NativeWidth = NativeResolution->X;
+			NativeHeight = NativeResolution->Y;
+		}
+		else
+		{
+			NativeWidth = MonitorInfoEx.rcMonitor.right - MonitorInfoEx.rcMonitor.left;
+			NativeHeight = MonitorInfoEx.rcMonitor.bottom - MonitorInfoEx.rcMonitor.top;
+		}
+
+		GetFriendlyNameDisplayDevices(MonitorInfoEx.szDevice, FriendlyName);
+		if (FriendlyName.IsEmpty())
+		{
+			FriendlyName = FriendlyNameFallback;
+		}
+
+		DPI = FWindowsPlatformApplicationMisc::GetMonitorDPI(Monitor);
+
+		return true;
+	}
+
+	return false;
+}
+
+struct MonitorUserData
+{
+	FMonitorInfo* Info = nullptr;
+	HMONITOR NativeHandle = NULL;
+};
 static BOOL CALLBACK MonitorEnumProc(HMONITOR Monitor, HDC MonitorDC, LPRECT Rect, LPARAM UserData)
 {
 	MONITORINFOEX MonitorInfoEx;
 	MonitorInfoEx.cbSize = sizeof(MonitorInfoEx);	
-	GetMonitorInfo(Monitor, &MonitorInfoEx);
-
-	FMonitorInfo* Info = (FMonitorInfo*)UserData;
-	if (Info->Name == MonitorInfoEx.szDevice)
+	if (GetMonitorInfo(Monitor, &MonitorInfoEx))
+	{
+		MonitorUserData* Data = (MonitorUserData*)UserData;
+		FMonitorInfo* Info = Data->Info;
+		if (Info->Name == MonitorInfoEx.szDevice)
 		{
-		Info->DisplayRect.Bottom = MonitorInfoEx.rcMonitor.bottom;
-		Info->DisplayRect.Left = MonitorInfoEx.rcMonitor.left;
-		Info->DisplayRect.Right = MonitorInfoEx.rcMonitor.right;
-		Info->DisplayRect.Top = MonitorInfoEx.rcMonitor.top;
+			Info->DisplayRect.Bottom = MonitorInfoEx.rcMonitor.bottom;
+			Info->DisplayRect.Left = MonitorInfoEx.rcMonitor.left;
+			Info->DisplayRect.Right = MonitorInfoEx.rcMonitor.right;
+			Info->DisplayRect.Top = MonitorInfoEx.rcMonitor.top;
 
-		Info->WorkArea.Bottom = MonitorInfoEx.rcWork.bottom;
-		Info->WorkArea.Left = MonitorInfoEx.rcWork.left;
-		Info->WorkArea.Right = MonitorInfoEx.rcWork.right;
-		Info->WorkArea.Top = MonitorInfoEx.rcWork.top;
+			Info->WorkArea.Bottom = MonitorInfoEx.rcWork.bottom;
+			Info->WorkArea.Left = MonitorInfoEx.rcWork.left;
+			Info->WorkArea.Right = MonitorInfoEx.rcWork.right;
+			Info->WorkArea.Top = MonitorInfoEx.rcWork.top;
 
-		return FALSE;
+			Data->NativeHandle = Monitor;
+
+			return FALSE;
+		}
 	}
 
 	return TRUE;
@@ -2004,14 +2106,17 @@ static void GetMonitorsInfo(TArray<FMonitorInfo>& OutMonitorInfo)
 					!(Monitor.StateFlags & DISPLAY_DEVICE_MIRRORING_DRIVER))
 				{
 					FMonitorInfo Info;
-
 					Info.Name = DisplayDevice.DeviceName;
-					EnumDisplayMonitors(nullptr, nullptr, MonitorEnumProc, (LPARAM)&Info);
 
-					Info.ID = FString::Printf(TEXT("%s"), Monitor.DeviceID);
-					Info.Name = Info.ID.Mid (8, Info.ID.Find (TEXT("\\"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 9) - 8);
+					MonitorUserData Data{};
+					Data.Info = &Info;
+					EnumDisplayMonitors(nullptr, nullptr, MonitorEnumProc, (LPARAM)&Data);
 
-					if (GetSizeForDevID(Info.Name, Info.NativeWidth, Info.NativeHeight, Info.DPI))
+					Info.ID = Monitor.DeviceID;
+					const int32 BackslashIndex = Info.ID.Find(TEXT("\\"), ESearchCase::CaseSensitive, ESearchDir::FromStart, 9);
+					Info.Name = (BackslashIndex != INDEX_NONE) ? Info.ID.Mid(8, BackslashIndex - 8) : Monitor.DeviceID;
+
+					if (GetMonitorDetails(Data.NativeHandle, Info.ID, Info.FriendlyName, Info.NativeWidth, Info.NativeHeight, Info.DPI))
 					{
 						// usually expected: 4:3=1.333, 16:9=1.777, 16:10=1.6, multi-monitor-wide: >2
 						bool bIsPortrait = Info.NativeWidth < Info.NativeHeight;
@@ -2021,29 +2126,15 @@ static void GetMonitorsInfo(TArray<FMonitorInfo>& OutMonitorInfo)
 							Swap(Info.NativeWidth, Info.NativeHeight);
 						}
 
-						Info.ID = Monitor.DeviceID;
 						Info.bIsPrimary = (DisplayDevice.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) > 0;
-
-						// sanity check for DPI values
-						if (Info.DPI < 96 || Info.DPI > 300)
-						{
-							// switch to default winapi value
-							Info.DPI = FWindowsPlatformApplicationMisc::GetMonitorDPI(Info);
-						}
-						else
-						{
-							// we also need to include the OS scaling value
-							const float CenterX = 0.5f * float(Info.WorkArea.Right + Info.WorkArea.Left);
-							const float CenterY = 0.5f * float(Info.WorkArea.Top + Info.WorkArea.Bottom);
-							const float DPIScaleFactor = FWindowsPlatformApplicationMisc::GetDPIScaleFactorAtPoint(CenterX, CenterY);
-							Info.DPI = (int32)((float)Info.DPI * DPIScaleFactor);
-						}
 
 						// The editor shouldn't care about lower level display resolutions. This is only necessary for fullscreen exclusive situations.
 						if (!GIsEditor)
 						{
 							Info.MaxResolution = GetMaxResolutionForDisplay(DisplayDevice, Info.NativeWidth, Info.NativeHeight);
 						}
+
+						Info.NativeHandle = Data.NativeHandle;
 
 						OutMonitorInfo.Add(Info);
 					}
@@ -2585,6 +2676,10 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				{
 					MessageHandler->OnWindowAction(CurrentNativeEventWindow, bWasMaximized ? EWindowAction::Maximize : EWindowAction::Restore);
 				}
+				if (CurrentNativeEventWindowPtr->IsInModalSizeLoop())
+				{
+					MessageHandler->OnRegularWindowMovedOrResized(CurrentNativeEventWindowPtr.ToSharedRef());
+				}
 
 				return 0;
 			}
@@ -2735,13 +2830,13 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 			break;
 		case WM_ENTERSIZEMOVE:
 			{
-				bInModalSizeLoop = true;
+				CurrentNativeEventWindowPtr->EnterModalSizeLoop();
 				DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam, 0, 0 );
 			}
 			break;
 		case WM_EXITSIZEMOVE:
 			{
-				bInModalSizeLoop = false;
+				CurrentNativeEventWindowPtr->ExitModalSizeLoop();
 				DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam, 0, 0 );
 			}
 			break;
@@ -2758,9 +2853,13 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				if ( FWindowsApplication::MinimizedWindowPosition != NewPosition )
 				{
 					MessageHandler->OnMovedWindow( CurrentNativeEventWindow, NewX, NewY );
-
-					return 0;
 				}
+				if (CurrentNativeEventWindowPtr->IsInModalSizeLoop())
+				{
+					MessageHandler->OnRegularWindowMovedOrResized(CurrentNativeEventWindow);
+				}
+
+				return 0;
 			}
 			break;
 
@@ -2823,8 +2922,11 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 		case WM_ACTIVATEAPP:
 			{
 				// When window activation changes we are not in a modal size loop
-				bInModalSizeLoop = false;
+				// NOTE: WM_EXITSIZEMOVE might be reliable these days, but keep this around for now.
+				CurrentNativeEventWindowPtr->ExitModalSizeLoop();
+
 				DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam );
+				return 0;
 			}
 			break;
 
@@ -2844,9 +2946,10 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 
 		case WM_PAINT:
 			{
-				if( bInModalSizeLoop && IsInGameThread() )
+				check(IsInGameThread());
+				if (CurrentNativeEventWindowPtr->IsInModalSizeLoop())
 				{
-					MessageHandler->OnOSPaint(CurrentNativeEventWindowPtr.ToSharedRef() );
+					MessageHandler->OnOSPaint(CurrentNativeEventWindowPtr.ToSharedRef());
 				}
 			}
 			break;
@@ -3937,8 +4040,11 @@ int32 FWindowsApplication::ProcessDeferredMessage( const FDeferredWindowsMessage
 					{
 						CurrentNativeEventWindowPtr->SetDPIScaleFactor(LOWORD(wParam) / static_cast<float>(USER_DEFAULT_SCREEN_DPI));
 
-						LPRECT NewRect = (LPRECT)lParam;
-						SetWindowPos(hwnd, nullptr, NewRect->left, NewRect->top, NewRect->right - NewRect->left, NewRect->bottom - NewRect->top, SWP_NOZORDER | SWP_NOACTIVATE);
+						if (CurrentNativeEventWindowPtr->IsInModalSizeLoop())
+						{
+							LPRECT NewRect = (LPRECT)lParam;
+							SetWindowPos(hwnd, nullptr, NewRect->left, NewRect->top, NewRect->right - NewRect->left, NewRect->bottom - NewRect->top, SWP_NOZORDER | SWP_NOACTIVATE);
+						}
 
 						MessageHandler->HandleDPIScaleChanged(CurrentNativeEventWindowPtr.ToSharedRef());
 					}

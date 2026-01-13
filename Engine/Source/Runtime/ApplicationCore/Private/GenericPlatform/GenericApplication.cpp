@@ -137,6 +137,51 @@ FPlatformRect FDisplayMetrics::GetMonitorWorkAreaFromPoint(const FVector2D& Poin
 	return FPlatformRect(0, 0, 0, 0);
 }
 
+int32 FDisplayMetrics::GetClosestMonitorFromIDAndIndex(const FString& MonitorID, int32 MonitorIndex) const
+{
+	if (!MonitorID.IsEmpty())
+	{
+		// Match monitor by ID and index
+		for (int32 Index = 0, Num = MonitorInfo.Num(); Index < Num; ++Index)
+		{
+			const FMonitorInfo& Monitor = MonitorInfo[Index];
+			if (Monitor.ID == MonitorID && Index == MonitorIndex)
+			{
+				return Index;
+			}
+		}
+
+		// Match monitor by just ID
+		for (int32 Index = 0, Num = MonitorInfo.Num(); Index < Num; ++Index)
+		{
+			const FMonitorInfo& Monitor = MonitorInfo[Index];
+			if (Monitor.ID == MonitorID)
+			{
+				return Index;
+			}
+		}
+	}
+
+	// Match monitor by just index
+	if (MonitorInfo.IsValidIndex(MonitorIndex))
+	{
+		return MonitorIndex;
+	}
+
+	// Grab the primary monitor
+	for (int32 Index = 0, Num = MonitorInfo.Num(); Index < Num; ++Index)
+	{
+		const FMonitorInfo& Monitor = MonitorInfo[Index];
+		if (Monitor.bIsPrimary)
+		{
+			return Index;
+		}
+	}
+
+	// First monitor if there is one
+	return MonitorInfo.IsEmpty() ? -1 : 0;
+}
+
 float FDisplayMetrics::GetDebugTitleSafeZoneRatio()
 {
 	return GDebugSafeZoneRatio;

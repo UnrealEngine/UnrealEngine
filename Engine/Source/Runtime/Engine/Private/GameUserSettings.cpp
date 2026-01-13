@@ -64,7 +64,7 @@ FIntPoint UGameUserSettings::GetDesktopResolution() const
 	FDisplayMetrics DisplayMetrics;
 	if (FSlateApplication::IsInitialized())
 	{
-		FSlateApplication::Get().GetInitialDisplayMetrics(DisplayMetrics);
+		FSlateApplication::Get().GetCachedDisplayMetrics(DisplayMetrics);
 	}
 	else
 	{
@@ -79,7 +79,16 @@ FIntPoint UGameUserSettings::GetDesktopResolution() const
 			DisplayMetrics.PrimaryDisplayHeight = 0;
 		}
 	}
-	return FIntPoint(DisplayMetrics.PrimaryDisplayWidth, DisplayMetrics.PrimaryDisplayHeight);
+
+	FIntPoint Resolution = FIntPoint(DisplayMetrics.PrimaryDisplayWidth, DisplayMetrics.PrimaryDisplayHeight);
+	const int32 MonitorIndex = DisplayMetrics.GetClosestMonitorFromIDAndIndex(DisplayID, DisplayIndex);
+	if (DisplayMetrics.MonitorInfo.IsValidIndex(MonitorIndex))
+	{
+		const FPlatformRect& DisplayRect = DisplayMetrics.MonitorInfo[MonitorIndex].DisplayRect;
+		Resolution.X = DisplayRect.Right - DisplayRect.Left;
+		Resolution.Y = DisplayRect.Bottom - DisplayRect.Top;
+	}
+	return Resolution;
 }
 
 void UGameUserSettings::SetScreenResolution(FIntPoint Resolution)
@@ -139,6 +148,51 @@ void UGameUserSettings::SetFullscreenMode(EWindowMode::Type InFullscreenMode)
 EWindowMode::Type UGameUserSettings::GetPreferredFullscreenMode() const
 {
 	return PreferredFullscreenMode == 0 ? EWindowMode::Fullscreen : EWindowMode::WindowedFullscreen;
+}
+
+FString UGameUserSettings::GetDisplayID() const
+{
+	return DisplayID;
+}
+
+FString UGameUserSettings::GetLastConfirmedDisplayID() const
+{
+	return LastUserConfirmedDisplayID;
+}
+
+int32 UGameUserSettings::GetDisplayIndex() const
+{
+	return DisplayIndex;
+}
+
+int32 UGameUserSettings::GetLastConfirmedDisplayIndex() const
+{
+	return LastUserConfirmedDisplayIndex;
+}
+
+static int32 GetClosestMonitorFromIDAndIndex(const FString& DisplayID, int32 DisplayIndex)
+{
+	int32 MonitorIndex = -1;
+
+	if (!DisplayID.IsEmpty() || (DisplayIndex != -1))
+	{
+		FDisplayMetrics DisplayMetrics;
+		FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
+		MonitorIndex = DisplayMetrics.GetClosestMonitorFromIDAndIndex(DisplayID, DisplayIndex);
+	}
+
+	return MonitorIndex;
+}
+
+int32 UGameUserSettings::GetClosestMonitorIndex() const
+{
+	return GetClosestMonitorFromIDAndIndex(DisplayID, DisplayIndex);
+}
+
+void UGameUserSettings::SetDisplayProperties(const FString& ID, int32 Index)
+{
+	DisplayID = ID;
+	DisplayIndex = Index;
 }
 
 void UGameUserSettings::SetVSyncEnabled(bool bEnable)
@@ -214,6 +268,8 @@ void UGameUserSettings::ConfirmVideoMode()
 	LastConfirmedFullscreenMode = FullscreenMode;
 	LastUserConfirmedResolutionSizeX = ResolutionSizeX;
 	LastUserConfirmedResolutionSizeY = ResolutionSizeY;
+	LastUserConfirmedDisplayID = DisplayID;
+	LastUserConfirmedDisplayIndex = DisplayIndex;
 }
 
 void UGameUserSettings::RevertVideoMode()
@@ -221,6 +277,10 @@ void UGameUserSettings::RevertVideoMode()
 	FullscreenMode = LastConfirmedFullscreenMode;
 	ResolutionSizeX = LastUserConfirmedResolutionSizeX;
 	ResolutionSizeY = LastUserConfirmedResolutionSizeY;
+	DisplayID = LastUserConfirmedDisplayID;
+	DisplayIndex = LastUserConfirmedDisplayIndex;
+
+	OnGameUserSettingsVideoRevert.Broadcast();
 }
 
 void UGameUserSettings::SetToDefaults()
@@ -252,6 +312,11 @@ void UGameUserSettings::SetToDefaults()
 
 	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FullScreenMode"));
 	PreferredFullscreenMode = CVar->GetValueOnGameThread();
+
+	DisplayID.Empty();
+	DisplayIndex = -1;
+	LastUserConfirmedDisplayID = DisplayID;
+	LastUserConfirmedDisplayIndex = DisplayIndex;
 
 	ScalabilityQuality.SetDefaults();
 
@@ -407,6 +472,8 @@ void UGameUserSettings::ValidateSettings()
 		LastConfirmedFullscreenMode = FullscreenMode;
 		LastUserConfirmedResolutionSizeX = ResolutionSizeX;
 		LastUserConfirmedResolutionSizeY = ResolutionSizeY;
+		LastUserConfirmedDisplayID = DisplayID;
+		LastUserConfirmedDisplayIndex = DisplayIndex;
 	}
 
 	const int32 ScreenWidth = (FullscreenMode == EWindowMode::WindowedFullscreen) ? GetDesktopResolution().X : ResolutionSizeX;
@@ -506,7 +573,8 @@ void UGameUserSettings::ApplyResolutionSettings(bool bCheckForCommandLineOverrid
 	EWindowMode::Type NewFullscreenMode = GetFullscreenMode();
 
 	// Request a resolution change
-	RequestResolutionChange(ResolutionSizeX, ResolutionSizeY, NewFullscreenMode, bCheckForCommandLineOverrides);
+	const int32 MonitorIndex = GetClosestMonitorIndex();
+	RequestResolutionChange(ResolutionSizeX, ResolutionSizeY, NewFullscreenMode, bCheckForCommandLineOverrides, MonitorIndex);
 
 	if (NewFullscreenMode == EWindowMode::Fullscreen || NewFullscreenMode == EWindowMode::WindowedFullscreen)
 	{
@@ -583,7 +651,7 @@ void UGameUserSettings::LoadSettings(bool bForceReload/*=false*/)
 	}
 }
 
-void UGameUserSettings::RequestResolutionChange(int32 InResolutionX, int32 InResolutionY, EWindowMode::Type InWindowMode, bool bInDoOverrides /* = true */)
+void UGameUserSettings::RequestResolutionChange(int32 InResolutionX, int32 InResolutionY, EWindowMode::Type InWindowMode, bool bInDoOverrides /* = true */, int32 MonitorIndex /* = -1 */)
 {
 	if (FPlatformProperties::HasFixedResolution())
 	{
@@ -592,9 +660,10 @@ void UGameUserSettings::RequestResolutionChange(int32 InResolutionX, int32 InRes
 
 	if (bInDoOverrides)
 	{
-		UGameEngine::ConditionallyOverrideSettings(InResolutionX, InResolutionY, InWindowMode);
+		UGameEngine::ConditionallyOverrideSettings(InResolutionX, InResolutionY, InWindowMode, MonitorIndex);
 	}
 
+	FSystemResolution::SetMonitorIndex(MonitorIndex);
 	FSystemResolution::RequestResolutionChange(InResolutionX, InResolutionY, InWindowMode);
 }
 
@@ -688,6 +757,8 @@ void UGameUserSettings::PreloadResolutionSettings(bool bAllowCmdLineOverrides /*
 	EWindowMode::Type WindowMode = GetDefaultWindowMode();
 	bool bUseDesktopResolution = false;
 	bool bUseHDR = FPlatformMisc::UseHDRByDefault();
+	FString DisplayID;
+	int32 DisplayIndex = -1;
 
 	int32 Version = 0;
 	if (GConfig->GetInt(*GameUserSettingsCategory, TEXT("Version"), Version, GGameUserSettingsIni) && Version == UE_GAMEUSERSETTINGS_VERSION)
@@ -701,15 +772,26 @@ void UGameUserSettings::PreloadResolutionSettings(bool bAllowCmdLineOverrides /*
 		GConfig->GetInt(*GameUserSettingsCategory, TEXT("ResolutionSizeX"), ResolutionX, GGameUserSettingsIni);
 		GConfig->GetInt(*GameUserSettingsCategory, TEXT("ResolutionSizeY"), ResolutionY, GGameUserSettingsIni);
 
+		GConfig->GetString(*GameUserSettingsCategory, TEXT("DisplayID"), DisplayID, GGameUserSettingsIni);
+		GConfig->GetInt(*GameUserSettingsCategory, TEXT("DisplayIndex"), DisplayIndex, GGameUserSettingsIni);
+
 #if PLATFORM_DESKTOP
 		if (bUseDesktopResolution && ResolutionX == 0 && ResolutionY == 0 && WindowMode != EWindowMode::Windowed)
 		{
-			// Grab display metrics so we can get the primary display output size.
+			// Grab display metrics so we can get the display output size.
 			FDisplayMetrics DisplayMetrics;
 			FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
-
-			ResolutionX = DisplayMetrics.PrimaryDisplayWidth;
-			ResolutionY = DisplayMetrics.PrimaryDisplayHeight;
+			const int32 MonitorIndex = DisplayMetrics.GetClosestMonitorFromIDAndIndex(DisplayID, DisplayIndex);
+			if (DisplayMetrics.MonitorInfo.IsValidIndex(MonitorIndex))
+			{
+				ResolutionX = DisplayMetrics.MonitorInfo[MonitorIndex].NativeWidth;
+				ResolutionY = DisplayMetrics.MonitorInfo[MonitorIndex].NativeHeight;
+			}
+			else
+			{
+				ResolutionX = DisplayMetrics.PrimaryDisplayWidth;
+				ResolutionY = DisplayMetrics.PrimaryDisplayHeight;
+			}
 		}
 #endif
 
@@ -728,7 +810,8 @@ void UGameUserSettings::PreloadResolutionSettings(bool bAllowCmdLineOverrides /*
 	}
 #endif
 
-	RequestResolutionChange(ResolutionX, ResolutionY, WindowMode, bAllowCmdLineOverrides);
+	const int32 MonitorIndex = GetClosestMonitorFromIDAndIndex(DisplayID, DisplayIndex);
+	RequestResolutionChange(ResolutionX, ResolutionY, WindowMode, bAllowCmdLineOverrides, MonitorIndex);
 
 	IConsoleManager::Get().CallAllConsoleVariableSinks();
 }

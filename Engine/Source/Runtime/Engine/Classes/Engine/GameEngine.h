@@ -83,8 +83,9 @@ public:
 	 * @param ResolutionX	[in/out] Width of the game window, in pixels
 	 * @param ResolutionY	[in/out] Height of the game window, in pixels
 	 * @param WindowMode	[in/out] What window mode the game should be in
+	 * @param MonitorIndex	[in] Index of the entry in FDisplayMetrics::MonitorInfo
 	 */
-	static ENGINE_API void ConditionallyOverrideSettings( int32& ResolutionX, int32& ResolutionY, EWindowMode::Type& WindowMode );
+	static ENGINE_API void ConditionallyOverrideSettings( int32& ResolutionX, int32& ResolutionY, EWindowMode::Type& WindowMode, int32 MonitorIndex = -1 );
 	
 	/**
 	 * Determines the resolution of the game window, ensuring that the requested size is never bigger than the available desktop size
@@ -93,8 +94,9 @@ public:
 	 * @param ResolutionY	[in/out] Height of the game window, in pixels
 	 * @param WindowMode	[in/out] What window mode the game should be in
 	 * @param bUseWorkArea	[in] Should we find a resolution that fits within the desktop work area for the windowed mode instead of monitor's full resolution
+	 * @param MonitorIndex	[in] Index of the entry in FDisplayMetrics::MonitorInfo
 	 */
-	static ENGINE_API void DetermineGameWindowResolution( int32& ResolutionX, int32& ResolutionY, EWindowMode::Type& WindowMode, bool bUseWorkAreaForWindowed = false );
+	static ENGINE_API void DetermineGameWindowResolution( int32& ResolutionX, int32& ResolutionY, EWindowMode::Type& WindowMode, bool bUseWorkAreaForWindowed = false, int32 MonitorIndex = -1 );
 
 	/**
 	 * Changes the game window to use the game viewport instead of any loading screen

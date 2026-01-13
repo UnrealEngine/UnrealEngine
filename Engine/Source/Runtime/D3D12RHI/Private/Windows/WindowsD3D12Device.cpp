@@ -2013,7 +2013,7 @@ bool FD3D12Device::GetRayTracingPipelineInfo(ID3D12StateObject* Pipeline, FD3D12
 
 #endif // D3D12_RHI_RAYTRACING
 
-static bool GetAvailableResolutionsForOutput(IDXGIOutput* Output, FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate)
+static void GetAvailableResolutionsForOutput(IDXGIOutput* Output, FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate)
 {
 	// TODO: GetDisplayModeList is a terribly SLOW call.  It can take up to a second per invocation.
 	//  We might want to work around some DXGI badness here.
@@ -2022,7 +2022,7 @@ static bool GetAvailableResolutionsForOutput(IDXGIOutput* Output, FScreenResolut
 	HRESULT HResult = Output->GetDisplayModeList(Format, 0, &NumModes, nullptr);
 	if (HResult == DXGI_ERROR_NOT_FOUND)
 	{
-		return false;
+		return;
 	}
 
 	if (HResult == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE)
@@ -2030,13 +2030,13 @@ static bool GetAvailableResolutionsForOutput(IDXGIOutput* Output, FScreenResolut
 		UE_LOG(LogD3D12RHI, Warning,
 			TEXT("RHIGetAvailableResolutions() can not be used over a remote desktop configuration")
 		);
-		return false;
+		return;
 	}
 
 	if (FAILED(HResult))
 	{
 		UE_LOG(LogD3D12RHI, Warning, TEXT("RHIGetAvailableResolutions failed with unknown error (0x%x)."), HResult);
-		return false;
+		return;
 	}
 
 	if (NumModes > 0)
@@ -2105,8 +2105,6 @@ static bool GetAvailableResolutionsForOutput(IDXGIOutput* Output, FScreenResolut
 	{
 		UE_LOG(LogD3D12RHI, Warning, TEXT("No display modes found for the standard format DXGI_FORMAT_R8G8B8A8_UNORM!"));
 	}
-
-	return !Resolutions.IsEmpty();
 }
 
 /**
@@ -2145,7 +2143,11 @@ bool FD3D12DynamicRHI::RHIGetAvailableResolutions(FScreenResolutionArray& Resolu
 
 	TRefCountPtr<IDXGIOutput> Output;
 	HResult = Adapter->EnumOutputs(0, Output.GetInitReference());
-	return SUCCEEDED(HResult) ? GetAvailableResolutionsForOutput(Output, Resolutions, bIgnoreRefreshRate) : false;
+	if (SUCCEEDED(HResult))
+	{
+		GetAvailableResolutionsForOutput(Output, Resolutions, bIgnoreRefreshRate);
+	}
+	return !Resolutions.IsEmpty();
 }
 
 bool FD3D12DynamicRHI::RHIGetAvailableResolutionsForDisplay(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate, void* NativeMonitorHandle)
@@ -2183,7 +2185,33 @@ bool FD3D12DynamicRHI::RHIGetAvailableResolutionsForDisplay(FScreenResolutionArr
 			check(SUCCEEDED(OutputDescRes));
 			if (MonitorHandle == OutputDesc.Monitor)
 			{
-				return GetAvailableResolutionsForOutput(Output, Resolutions, bIgnoreRefreshRate);
+				GetAvailableResolutionsForOutput(Output, Resolutions, bIgnoreRefreshRate);
+
+				// Only allow the desktop resolution if SetFullscreenState is expected to fail to allow borderless to seemlessly take over.
+				// Undocumented but assume exclusive only works if the the display is primary, i.e. top-left at (0, 0), or the display is connected to the chosen adapter.
+				if (OutputDesc.DesktopCoordinates.left != 0 || OutputDesc.DesktopCoordinates.top != 0)
+				{
+					const FD3D12Adapter* const ChosenAdapter = ChosenAdapters[0].Get();
+					if (ChosenAdapter)
+					{
+						const FD3D12AdapterDesc& ChosenDesc = ChosenAdapter->GetDesc();
+						if (ChosenDesc.IsValid())
+						{
+							DXGI_ADAPTER_DESC AdapterDesc;
+							if (SUCCEEDED(Adapter->GetDesc(&AdapterDesc)) &&
+								FMemory::Memcmp(&ChosenAdapter->GetDesc().Desc.AdapterLuid, &AdapterDesc.AdapterLuid, sizeof(LUID)))
+							{
+								Resolutions.Reset(1);
+								FScreenResolutionRHI& ScreenResolution = Resolutions.Emplace_GetRef();
+								ScreenResolution.Width = OutputDesc.DesktopCoordinates.right - OutputDesc.DesktopCoordinates.left;
+								ScreenResolution.Height = OutputDesc.DesktopCoordinates.bottom - OutputDesc.DesktopCoordinates.top;
+								ScreenResolution.RefreshRate = 0;
+							}
+						}
+					}
+				}
+
+				return !Resolutions.IsEmpty();
 			}
 		}
 	}

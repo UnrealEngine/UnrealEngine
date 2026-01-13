@@ -1906,8 +1906,10 @@ FWidgetPath FSlateApplication::LocateWidgetInWindow(UE::Slate::FDeprecateVector2
 		{
 			// Screen space mapping scales everything. When window resolution doesn't match platform resolution, 
 			// this causes offset cursor hit-tests in fullscreen. Correct in slate since we are first window-aware slate processor.
-			FVector2f WindowSize = Window->GetSizeInScreen();
-			FVector2f DisplaySize = { (float)CachedDisplayMetrics.PrimaryDisplayWidth, (float)CachedDisplayMetrics.PrimaryDisplayHeight };
+			const FVector2f WindowSize = Window->GetSizeInScreen();
+			const FVector2f DisplaySize = CachedDisplayMetrics.MonitorInfo.IsEmpty()
+				? FVector2f(CachedDisplayMetrics.PrimaryDisplayWidth, CachedDisplayMetrics.PrimaryDisplayHeight)
+				: Window->GetFullScreenInfo().GetSize2f();
 
 			CursorPosition *= WindowSize / DisplaySize;
 		}
@@ -4664,8 +4666,10 @@ FPointerEvent FSlateApplication::TransformPointerEvent(const FPointerEvent& Poin
 		{
 			// Screen space mapping scales everything. When window resolution doesn't match platform resolution, 
 			// this causes offset cursor hit-tests in fullscreen. Correct in slate since we are first window-aware slate processor.
-			FVector2f WindowSize = Window->GetSizeInScreen();
-			FVector2f DisplaySize = { (float)CachedDisplayMetrics.PrimaryDisplayWidth, (float)CachedDisplayMetrics.PrimaryDisplayHeight };
+			const FVector2f WindowSize = Window->GetSizeInScreen();
+			const FVector2f DisplaySize = CachedDisplayMetrics.MonitorInfo.IsEmpty()
+				? FVector2f(CachedDisplayMetrics.PrimaryDisplayWidth, CachedDisplayMetrics.PrimaryDisplayHeight)
+				: Window->GetFullScreenInfo().GetSize2f();
 
 			TransformedPointerEvent = FPointerEvent(PointerEvent, PointerEvent.GetScreenSpacePosition() * WindowSize / DisplaySize, PointerEvent.GetLastScreenSpacePosition() * WindowSize / DisplaySize);
 		}
@@ -6956,6 +6960,16 @@ void FSlateApplication::HandleDPIScaleChanged(const TSharedRef<FGenericWindow>& 
 		OnWindowDPIScaleChangedEvent.Broadcast(SlateWindow.ToSharedRef());
 	}
 #endif
+}
+
+void FSlateApplication::OnRegularWindowMovedOrResized(const TSharedRef<FGenericWindow>& PlatformWindow)
+{
+	TSharedPtr< SWindow > SlateWindow = FSlateWindowHelper::FindWindowByPlatformWindow(SlateWindows, PlatformWindow);
+
+	if (SlateWindow.IsValid() && SlateWindow->IsRegularWindow())
+	{
+		OnRegularWindowMovedOrResizedEvent.Broadcast(SlateWindow.ToSharedRef());
+	}
 }
 
 void FSlateApplication::OnMovedWindow( const TSharedRef< FGenericWindow >& PlatformWindow, const int32 X, const int32 Y )

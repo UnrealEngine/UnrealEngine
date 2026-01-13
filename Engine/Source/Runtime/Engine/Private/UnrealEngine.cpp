@@ -479,6 +479,13 @@ static FAutoConsoleVariable CVarSystemResolution(
 	TEXT("     1920x1080wf for windowed fullscreen\n")
 );
 
+static FAutoConsoleVariable CVarMonitorIndex(
+	TEXT("r.SetRes.MonitorIndex"),
+	-1,
+	TEXT("Set the monitor to be used by r.SetRes. Has no effect in the editor.\n")
+	TEXT("-1 for legacy behavior")
+);
+
 #if !UE_BUILD_SHIPPING
 static TAutoConsoleVariable<float> CVarSetOverrideFPS(
 	TEXT("t.OverrideFPS"),
@@ -1097,7 +1104,8 @@ void SystemResolutionSinkCallback()
 		return;
 	}
 
-	auto ResString = CVarSystemResolution->GetString();
+	const FString ResString = CVarSystemResolution->GetString();
+	const int32 MonitorIndex = CVarMonitorIndex->GetInt();
 
 	uint32 ResX, ResY;
 	int32 WindowModeInt = GSystemResolution.WindowMode;
@@ -1109,11 +1117,13 @@ void SystemResolutionSinkCallback()
 		if( GSystemResolution.ResX != ResX ||
 			GSystemResolution.ResY != ResY ||
 			GSystemResolution.WindowMode != WindowMode ||
+			GSystemResolution.MonitorIndex != MonitorIndex ||
 			GSystemResolution.bForceRefresh)
 		{
 			GSystemResolution.ResX = ResX;
 			GSystemResolution.ResY = ResY;
 			GSystemResolution.WindowMode = WindowMode;
+			GSystemResolution.MonitorIndex = MonitorIndex;
 			GSystemResolution.bForceRefresh = false;
 
 			// tell anyone listening about the change
@@ -1121,7 +1131,8 @@ void SystemResolutionSinkCallback()
 
 			if (GEngine && GEngine->GameViewport && GEngine->GameViewport->ViewportFrame)
 			{
-				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Resizing viewport due to setres change, %d x %d\n"), ResX, ResY);
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Resizing viewport due to setres change, %d x %d, MonitorIndex=%d\n"), ResX, ResY, MonitorIndex);
+				GEngine->GameViewport->ViewportFrame->SetMonitorIndexForResize(MonitorIndex);
 				GEngine->GameViewport->ViewportFrame->ResizeFrame(ResX, ResY, WindowMode);
 			}
 		}
@@ -18597,6 +18608,11 @@ bool AllowHighQualityLightmaps(const FStaticFeatureLevel FeatureLevel)
 		&& (FeatureLevel > ERHIFeatureLevel::ES3_1)
 		&& (CVarAllowHighQualityLightMaps.GetValueOnAnyThread() != 0)
 		&& !IsMobilePlatform(GShaderPlatformForFeatureLevel[FeatureLevel]);
+}
+
+void FSystemResolution::SetMonitorIndex(int32 MonitorIndex)
+{
+	CVarMonitorIndex->Set(MonitorIndex);
 }
 
 // Helper function for changing system resolution via the r.setres console command

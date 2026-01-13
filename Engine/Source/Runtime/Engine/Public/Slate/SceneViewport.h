@@ -56,6 +56,8 @@ public:
 	ENGINE_API virtual FCanvas* GetDebugCanvas() override;
 	ENGINE_API virtual float GetDisplayGamma() const override;
 	ENGINE_API virtual void EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent) override;
+	ENGINE_API virtual int32 GetCurrentMonitorIndex() const override;
+	ENGINE_API virtual bool IsExclusiveFullscreenSupported() const override;
 
 	/** Gets the proper RenderTarget based on the current thread*/
 	ENGINE_API virtual const FTextureRHIRef& GetRenderTargetTexture() const;
@@ -174,6 +176,8 @@ public:
 	 * Returns true if the viewport should be vsynced.
 	 */
 	virtual bool RequiresVsync() const override { return bRequiresVsync; }
+
+	virtual void SetMonitorIndexForResize(int32 MonitorIndex) override { MonitorIndexForResize = MonitorIndex; }
 
 	/**
 	 * Called to resize the actual window where this viewport resides
@@ -433,6 +437,8 @@ private:
 	bool bIsResizing;
 	/** Do not resize the RenderTarget when resizing */
 	bool bForceViewportSize;
+	/** The monitor that we want to display the viewport on after ResizeFrame */
+	int32 MonitorIndexForResize = -1;
 	/** Delegate that is fired off in ResizeFrame after ResizeViewport */
 	FOnSceneViewportResize OnSceneViewportResizeDel;
 	/** Whether the PIE viewport is currently in simulate in editor mode */
