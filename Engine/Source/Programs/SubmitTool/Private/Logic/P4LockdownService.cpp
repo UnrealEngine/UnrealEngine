@@ -88,7 +88,7 @@ bool FP4LockdownService::WaitForAllowListData()
 	return bSuccess;
 }
 
-FPathLockdownResult FP4LockdownService::ArePathsInLockdown(const TArray<FString>& InPaths)
+FPathLockdownResult FP4LockdownService::ArePathsInLockdown(const TArray<FSCFileRef>& InPaths)
 {	
 	TRACE_CPUPROFILER_EVENT_SCOPE(FP4LockdownService::ArePathsInLockdown);
 
@@ -114,13 +114,13 @@ FPathLockdownResult FP4LockdownService::ArePathsInLockdown(const TArray<FString>
 	}
 
 	// Finally validate the paths
-	for(const FString& Path : InPaths)
+	for(const FSCFileRef& Path : InPaths)
 	{
-		FPathLockdownResult Result = IsPathInLockdown(Path);
+		FPathLockdownResult Result = IsPathInLockdown(Path->GetDepotPath());
 
 		if(Result.bIsLocked)
 		{
-			UE_LOG(LogSubmitToolP4Debug, Warning, TEXT("File %s is locked down by %s.\n%s"), *Path, *FSubmitToolCoreUtils::StringBuilderJoin<64>(Result.GroupNames, TEXT(", ")), *FSubmitToolCoreUtils::StringBuilderJoin(Result.Messages, TEXT("\n")));
+			UE_LOG(LogSubmitToolP4Debug, Warning, TEXT("File %s is locked down by %s.\n%s"), *Path->GetDepotPath(), *FSubmitToolCoreUtils::StringBuilderJoin<64>(Result.GroupNames, TEXT(", ")), *FSubmitToolCoreUtils::StringBuilderJoin(Result.Messages, TEXT("\n")));
 			GlobalResult.bAllowlisted &= Result.bAllowlisted;
 			GlobalResult.bIsLocked = Result.bIsLocked;
 

@@ -68,7 +68,7 @@ void FJiraService::QueryIssues()
 		return;
 	}
 
-	FHttpModule& HttpModule = FModuleManager::LoadModuleChecked<FHttpModule>("HTTP");
+	FHttpModule& HttpModule = FModuleManager::GetModuleChecked<FHttpModule>("HTTP");
 	JiraRequest = HttpModule.Get().CreateRequest();
 	
 	JiraRequest->OnProcessRequestComplete().BindRaw(this, &FJiraService::QueryIssues_HttpRequestComplete);

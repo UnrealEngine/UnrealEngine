@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SubmitToolPerforce.h"
-#include "SourceControlInitSettings.h"
-#include "ISourceControlModule.h"
 #include "Logic/ProcessWrapper.h"
 #include "SubmitToolCoreUtils.h"
 #include "Configuration/Configuration.h"
@@ -37,9 +35,9 @@ FP4Connection::~FP4Connection()
 
 FConnectionPool::~FConnectionPool()
 {
-	RequestCancel();
 	for(TUniquePtr<FClientApiWrapper>& ConWrapper : P4Connections)
 	{
+		ConWrapper->bWantsCancel = true;
 		Error P4Error;
 		ConWrapper->Connection->Final(&P4Error);
 		if(P4Error.Test())
@@ -55,29 +53,56 @@ FConnectionPool::~FConnectionPool()
 TUniquePtr<FP4Connection> FConnectionPool::GetAvailableConnection()
 {
 	FScopeLock Lock(&Mutex);
-	for(TUniquePtr<FClientApiWrapper>& ConWrapper : P4Connections)
+
+	int32 ClosingConnections = 0;
+	int32 I = 0;
+	for (TArray<TUniquePtr<FClientApiWrapper>>::TIterator It = P4Connections.CreateIterator(); It; ++It, ++I)
 	{
-		if(ConWrapper->bIsReady)
+		FClientApiWrapper* ConWrapper = It->Get();
+		if (ConWrapper->Connection->Dropped() == 1)
+		{
+			UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Connection #%d dropped."), I);
+			It.RemoveCurrent();
+		}
+		else if (ConWrapper->bWantsCancel)
+		{
+			UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Connection #%d is cancelling."), I);
+			ClosingConnections++;
+		}
+		else if (ConWrapper->bIsReady)
 		{
 			return MakeUnique<FP4Connection>(*ConWrapper);
 		}
 	}
 
-
-	if(P4Connections.Num() < MaxConnections)
+	const int32 NumConnections = P4Connections.Num() - ClosingConnections;
+	if (NumConnections < MaxConnections)
 	{
-		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Creating new p4 connection %d/%d."), P4Connections.Num()+1, MaxConnections);
-		size_t Idx = CreateConnection();
-		if(Idx != -1)
+		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Creating new p4 connection %d/%d."), NumConnections + 1, MaxConnections);
+		int32 NewIdx = CreateConnection();
+		if (NewIdx != -1)
 		{
-			return MakeUnique<FP4Connection>(*P4Connections[Idx]);
+			return MakeUnique<FP4Connection>(*P4Connections[NewIdx]);
 		}
 	}
 
 	return nullptr;
 }
 
-size_t FConnectionPool::CreateConnection()
+void FConnectionPool::CancelCurrentRequests()
+{
+	for (int32 I = 0; I < P4Connections.Num(); ++I)
+	{
+		const TUniquePtr<FClientApiWrapper>& Connection = P4Connections[I];
+		if (!Connection->bIsReady)
+		{
+			UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Cancelling connection #%d."), I);
+			Connection->bWantsCancel = true;
+		}
+	}
+}
+
+int32 FConnectionPool::CreateConnection()
 {
 	if(bConnectionFailed)
 	{
@@ -102,55 +127,12 @@ size_t FConnectionPool::CreateConnection()
 	}
 
 	FScopeLock Lock(&Mutex);
-	return P4Connections.Add(MakeUnique<FClientApiWrapper>(MoveTemp(P4Client), FOnIsCancelled::CreateLambda([this] { return bWantsCancel.load(); })));
+	return P4Connections.Add(MakeUnique<FClientApiWrapper>(MoveTemp(P4Client)));
 }
 
 FSubmitToolPerforce::FSubmitToolPerforce()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::FSubmitToolPerforce);
-
-	FModuleManager::LoadModuleChecked<ISourceControlModule>(FName("PerforceSourceControl"));
-
-	FSourceControlInitSettings SCCSettings(FSourceControlInitSettings::EBehavior::OverrideAll);
-
-	const FSourceControlInitSettings::EConfigBehavior IniBehavior = FSourceControlInitSettings::EConfigBehavior::ReadOnly;
-	SCCSettings.SetConfigBehavior(IniBehavior);
-
-	FString PerforceServerAndPort;
-	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4Server, PerforceServerAndPort);
-
-	FString PerforceUserName;
-	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4User, PerforceUserName);
-
-	FString PerforceClientName;
-	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4Client, PerforceClientName);
-
-	SCCSettings.AddSetting(TEXT("P4Port"), PerforceServerAndPort);
-	SCCSettings.AddSetting(TEXT("P4User"), PerforceUserName);
-	SCCSettings.AddSetting(TEXT("P4Client"), PerforceClientName);
-
-	SCCProvider = ISourceControlModule::Get().CreateProvider(FName("Perforce"), TEXT("SubmitTool"), SCCSettings);
-
-	if(SCCProvider.IsValid())
-	{
-		UE_LOG(LogSubmitTool, Log, TEXT("Setting Perforce Connection parameters: '%s' | User: '%s' | Workspace: '%s'"), *PerforceServerAndPort, *PerforceUserName, *PerforceClientName);
-
-		ISourceControlProvider::FInitResult ConnectionResult = SCCProvider->Init(ISourceControlProvider::EInitFlags::None);
-		if(!ConnectionResult.bIsAvailable)
-		{
-			UE_LOG(LogSubmitTool, Error, TEXT("%s"), *ConnectionResult.Errors.ErrorMessage.ToString());
-			for(FText& AdditionalErrorMessage : ConnectionResult.Errors.AdditionalErrors)
-			{
-				UE_LOG(LogSubmitTool, Error, TEXT("%s"), *AdditionalErrorMessage.ToString());
-			}
-		}
-	}
-	else
-	{
-		UE_LOG(LogSubmitTool, Error, TEXT("Failed to create a perforce revision control provider"));
-	}
-
-	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FSubmitToolPerforce::Tick));
 	InitialStreamTask = GetStream();
 }
 
@@ -159,22 +141,12 @@ FSubmitToolPerforce::~FSubmitToolPerforce()
 	OnUsersGetCallbacks.Clear();
 	OnGroupsGetCallbacks.Clear();
 
-	if(SCCProvider.IsValid())
-	{
-		SCCProvider->Close();
-	}
-
 	FTSTicker::RemoveTicker(TickHandle);
 }
 
 void FSubmitToolPerforce::InitializeParameters(const FSubmitToolParameters& InParameters)
 {
 	GroupsToExclude = InParameters.GeneralParameters.GroupsToExclude;
-}
-
-const TUniquePtr<ISourceControlProvider>& FSubmitToolPerforce::GetProvider() const
-{
-	return SCCProvider;
 }
 
 UE::Tasks::TTask<TSharedRef<FSCCommand>> FSubmitToolPerforce::GetStream(const FString& InStream)
@@ -415,16 +387,6 @@ void FSubmitToolPerforce::SaveRecentUsers()
 	File = nullptr;
 }
 
-bool FSubmitToolPerforce::Tick(float InDeltaTime)
-{
-	if(SCCProvider.IsValid())
-	{
-		SCCProvider->Tick();
-	}
-
-	return true;
-}
-
 const TArray<TSharedPtr<FUserData>>& FSubmitToolPerforce::GetRecentUsers() const
 {
 	return RecentUsers;
@@ -507,14 +469,12 @@ void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 
 				P4Client.SetProtocol("tag", "");
 
-				FSCCRecordSet ResultValues;
-				FSourceControlResultInfo ResultInfo;
 
 				class FGroupsClientUser : public FSTClientUser
 				{
 					public:
-					FGroupsClientUser(FSCCRecordSet& InRecords, EP4ClientUserFlags InFlags, FSourceControlResultInfo& OutResultInfo, TArray<TSharedPtr<FString>>& OutGroupsArray, const TArray<FString>& InGroupsToExclude)
-					: FSTClientUser(InRecords, InFlags, OutResultInfo), GroupsArray(OutGroupsArray), ExcludedGroups(InGroupsToExclude)
+					FGroupsClientUser(FSCCommand& InCommand, EP4ClientUserFlags InFlags, TArray<TSharedPtr<FString>>& OutGroupsArray, const TArray<FString>& InGroupsToExclude)
+					: FSTClientUser(InCommand, InFlags), GroupsArray(OutGroupsArray), ExcludedGroups(InGroupsToExclude)
 					{}
 
 					virtual void OutputStat(StrDict* VarList) override
@@ -567,7 +527,8 @@ void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 
 				TArray<TSharedPtr<FString>> GroupsResults;
 
-				FGroupsClientUser P4User(ResultValues, bIsUnicodeServer ? EP4ClientUserFlags::UnicodeServer : EP4ClientUserFlags::None, ResultInfo, GroupsResults, GroupsToExclude);
+				FSCCommand Command;
+				FGroupsClientUser P4User(Command, bIsUnicodeServer ? EP4ClientUserFlags::UnicodeServer : EP4ClientUserFlags::None, GroupsResults, GroupsToExclude);
 
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::RunP4Command_groups);
@@ -575,14 +536,14 @@ void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 					P4Client.Run("groups", &P4User);
 				}
 
-				for(const FText& Msg : ResultInfo.InfoMessages)
+				for(const FText& Msg : Command.Results.InfoMessages)
 				{
 					UE_LOG(LogSubmitToolP4Debug, Verbose, TEXT("p4 groups: %s"), *Msg.ToString());
 				}
 
-				if(ResultInfo.HasErrors())
+				if(Command.Results.HasErrors())
 				{
-					for(const FText& Error : ResultInfo.ErrorMessages)
+					for(const FText& Error : Command.Results.ErrorMessages)
 					{
 						UE_LOG(LogSubmitToolP4, Error, TEXT("p4 groups: %s"), *Error.ToString());
 					}
@@ -598,7 +559,7 @@ void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 					OnGroupsGetCallbacks.Clear();
 				}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 
-				return !ResultInfo.HasErrors();
+				return !Command.Results.HasErrors();
 			});
 	}
 }
@@ -902,6 +863,11 @@ const FAuthTicket& FSubmitToolPerforce::GetAuthTicket()
 	return P4Ticket;
 }
 
+void FSubmitToolPerforce::RequestCancel()
+{
+	Connections.CancelCurrentRequests();
+}
+
 bool FSubmitToolPerforce::IsBusy() const
 {
 	return ActiveCommands != 0;
@@ -932,8 +898,11 @@ bool FSubmitToolPerforce::RunP4Command(FSCCommand& Command, EP4ClientUserFlags C
 	ActiveCommands++;
 
 	ClientApi& P4Client = Connection->GetConnection();
-	FString FullCommand = TEXT("p4 -p ");
-	FullCommand += TO_TCHAR(P4Client.GetPort().Text(), bIsUnicodeServer);
+	TStringBuilder<128> ShortCommand;
+	TStringBuilder<512> FullCommand;
+	ShortCommand.Append(TEXT("p4 "));
+	FullCommand.Append(TEXT("p4 -p "));
+	FullCommand.Append(TO_TCHAR(P4Client.GetPort().Text(), bIsUnicodeServer));
 
 	if(EnumHasAnyFlags(CmdFlags, EP4ClientUserFlags::UseUser))
 	{
@@ -941,7 +910,7 @@ bool FSubmitToolPerforce::RunP4Command(FSCCommand& Command, EP4ClientUserFlags C
 		FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4User, UserName);
 		P4Client.SetUser(TCHAR_TO_ANSI(*UserName));
 
-		FullCommand += TEXT(" -u ") + UserName;
+		FullCommand.Append(TEXT(" -u ") + UserName);
 	}
 
 	if(EnumHasAnyFlags(CmdFlags, EP4ClientUserFlags::UseClient))
@@ -950,17 +919,17 @@ bool FSubmitToolPerforce::RunP4Command(FSCCommand& Command, EP4ClientUserFlags C
 		FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4Client, Client);
 		P4Client.SetClient(TCHAR_TO_ANSI(*Client));
 
-		FullCommand += TEXT(" -c ") + Client;
+		FullCommand.Append(TEXT(" -c ") + Client);
 	}
 
 	if(EnumHasAnyFlags(CmdFlags, EP4ClientUserFlags::UseZTag))
 	{
 		P4Client.SetProtocol("tag", "");
-		FullCommand += TEXT(" -ztag");
+		FullCommand.Append(TEXT(" -ztag "));
 	}
 
-	FullCommand += TEXT(" ");
-	FullCommand += Command.Command;
+	ShortCommand.Append(Command.Command);
+	FullCommand.Append(Command.Command);
 
 	int32 ArgC = Command.Args.Num();
 	UTF8CHAR** ArgV = new UTF8CHAR * [ArgC];
@@ -978,18 +947,27 @@ bool FSubmitToolPerforce::RunP4Command(FSCCommand& Command, EP4ClientUserFlags C
 			FMemory::Memcpy(ArgV[Index], TCHAR_TO_ANSI(*Command.Args[Index]), Command.Args[Index].Len() + 1);
 		}
 
-		FullCommand += TEXT(" ") + Command.Args[Index];
+		ShortCommand.Append(TEXT(" "));
+		ShortCommand.Append(Command.Args[Index]);
+		FullCommand.Append(TEXT(" "));
+		FullCommand.Append(Command.Args[Index]);
 	}
 
 	P4Client.SetArgv(ArgC, (char**)ArgV);
-	FSTClientUser P4User(Command.Values, CmdFlags, Command.Results);
+	FSTClientUser P4User(Command, CmdFlags);
 
 	UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Running command: %s"), *FullCommand);
 	P4Client.Run(FROM_TCHAR(*Command.Command, bIsUnicodeServer), &P4User);
 
+	if (P4Client.Dropped())
+	{
+		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("P4 connection dropped: %s"), *Command.Command);
+		Command.bDroppedConnection = true;
+	}
+
 	for(const FText& Msg : Command.Results.InfoMessages)
 	{
-		UE_LOG(LogSubmitToolP4Debug, Verbose, TEXT("%s: %s"), *FullCommand, *Msg.ToString());
+		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("%s: %s"), *FullCommand, *Msg.ToString());
 	}
 
 	if(Command.Results.HasErrors())
@@ -1002,7 +980,8 @@ bool FSubmitToolPerforce::RunP4Command(FSCCommand& Command, EP4ClientUserFlags C
 			}
 			else
 			{
-				UE_LOG(LogSubmitToolP4, Error, TEXT("%s: %s"), *FullCommand, *Error.ToString());
+				UE_LOG(LogSubmitToolP4Debug, Error, TEXT("%s: %s"), *FullCommand, *Error.ToString());
+				UE_LOG(LogSubmitToolP4, Error, TEXT("%s: %s"), *ShortCommand, *Error.ToString());
 			}
 		}
 	}
@@ -1018,5 +997,5 @@ bool FSubmitToolPerforce::RunP4Command(FSCCommand& Command, EP4ClientUserFlags C
 
 
 	ActiveCommands--;
-	return !Command.Results.HasErrors();
+	return !Command.Results.HasErrors() && !Command.bDroppedConnection;
 }

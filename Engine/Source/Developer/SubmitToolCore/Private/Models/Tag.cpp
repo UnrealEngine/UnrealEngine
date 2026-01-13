@@ -153,16 +153,16 @@ const TArray<FString> FTag::GetValues(bool bEvenIfDisabled) const
 	}
 }
 
-const FTagValidationConfig& FTag::GetCurrentValidationConfig(const TArray<FString>& InDepotPaths) const
+const FTagValidationConfig& FTag::GetCurrentValidationConfig(const TArray<FSCFileRef>& InFiles) const
 {
 	if(Definition.ValidationOverrides.Num() != 0)
 	{
 		for(const FTagValidationOverride& ValidationOverride : Definition.ValidationOverrides)
 		{
 			FRegexPattern RegexPattern = FRegexPattern(ValidationOverride.RegexPath, ERegexPatternFlags::CaseInsensitive);
-			for(const FString& Path : InDepotPaths)
+			for(const FSCFileRef& File : InFiles)
 			{
-				FRegexMatcher Regex = FRegexMatcher(RegexPattern, Path);
+				FRegexMatcher Regex = FRegexMatcher(RegexPattern, File->GetDepotPath());
 				if(Regex.FindNext())
 				{
 					return ValidationOverride.ConfigOverride;

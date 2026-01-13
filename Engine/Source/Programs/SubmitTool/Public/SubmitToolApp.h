@@ -6,11 +6,11 @@
 #include "Tasks/Task.h"
 
 class ISTSourceControlService;
-struct FSCCommand;
+class FModelInterface;
 
 /**
  * Run the SubmitTool .
  */
 int RunSubmitTool(const TCHAR* Commandline);
-UE::Tasks::TTask<TSharedRef<FSCCommand>> SyncUpConfigFiles(const TSharedPtr<ISTSourceControlService>& InSourceControlService);
+UE::Tasks::TTask<TUniquePtr<FModelInterface>> SyncConfigAndInitializeModelInterface();
 FString GetUserPrefsPath();

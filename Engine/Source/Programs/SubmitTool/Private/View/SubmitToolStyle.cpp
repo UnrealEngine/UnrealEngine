@@ -148,6 +148,15 @@ FSubmitToolStyle::FSubmitToolStyle() : FSlateStyleSet(StyleName)
 	Set("AppIcon.OpenExternal", new IMAGE_BRUSH("Icons/Help/icon_Help_support_16x", FVector2D(12, 12)));
 	Set("AppIcon.Star16", new IMAGE_BRUSH("Icons/Star_16x", FVector2D(16, 16)));
 	
+	// We use a custom teal color for the branched icons
+	BranchedColor = FLinearColor::FromSRGBColor(FColor::FromHex("#00E4A0"));
+	StatusCheckedOutColor = FLinearColor::FromSRGBColor(FColor::FromHex("#1FE44B"));
+
+	Set("RevisionControl.CheckedOut", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/SCC_CheckedOut", CoreStyleConstants::Icon16x16, StatusCheckedOutColor));
+	Set("RevisionControl.OpenForAdd", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/RC_MarkedForAdd", CoreStyleConstants::Icon16x16, FStyleColors::AccentBlue));
+	Set("RevisionControl.MarkedForDelete", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/SCC_MarkedForDelete", CoreStyleConstants::Icon16x16, FStyleColors::Error));
+	Set("RevisionControl.Branched", new CORE_IMAGE_BRUSH_SVG("Starship/SourceControl/SCC_Branched", CoreStyleConstants::Icon16x16, BranchedColor));
+
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
 

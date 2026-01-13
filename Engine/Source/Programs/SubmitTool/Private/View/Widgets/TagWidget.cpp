@@ -88,7 +88,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 			switch(Tag->GetTagState())
 			{			
 				case ETagState::Unchecked:
-					if(Tag->GetCurrentValidationConfig(ModelInterface->GetDepotFilesInCL()).bIsMandatory && !Tag->IsEnabled())
+					if(Tag->GetCurrentValidationConfig(ModelInterface->GetFilesInCL()).bIsMandatory && !Tag->IsEnabled())
 					{
 						return FAppStyle::GetColor("ValidatorStateFail");
 					}
@@ -116,7 +116,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 				default:
 					return FLinearColor::White;
 			}})
-			.Text_Lambda([this](){ return FText::FromString(FString::Printf(TEXT("%s%s"), *this->Tag->Definition.TagLabel, Tag->GetCurrentValidationConfig(ModelInterface->GetDepotFilesInCL()).bIsMandatory ? TEXT(" *") : TEXT(""))); })
+			.Text_Lambda([this](){ return FText::FromString(FString::Printf(TEXT("%s%s"), *this->Tag->Definition.TagLabel, Tag->GetCurrentValidationConfig(ModelInterface->GetFilesInCL()).bIsMandatory ? TEXT(" *") : TEXT(""))); })
 			.ToolTipText(FText::FromString(Tag->Definition.ToolTip))
 			.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 		]

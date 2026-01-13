@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModelInterface.h"
+#include "Algo/Compare.h"
 #include "Models/SubmitToolUserPrefs.h"
 #include "Logic/JiraService.h"
 #include "Logic/PreflightService.h"
@@ -12,7 +13,6 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Containers/Ticker.h"
 #include "Configuration/Configuration.h"
-#include "SourceControlOperations.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Async/Async.h"
 #include "Misc/StringOutputDevice.h"
@@ -38,17 +38,14 @@
 ESubmitToolAppState FModelInterface::SubmitToolState = ESubmitToolAppState::Initializing;
 FOnStateChanged FModelInterface::OnStateChanged;
 
-FModelInterface::FModelInterface(const FSubmitToolParameters& InParameters, TSharedPtr<ISTSourceControlService>& InSourceControlService) :
-	Parameters(InParameters), SourceControlService(InSourceControlService)
+FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSharedPtr<ISTSourceControlService>& InSourceControlService) :
+	Parameters(MoveTemp(InParameters)), SourceControlService(InSourceControlService)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::FModelInterface);
 
 	// initialize call backs
 	CLReadyCallback = FOnChangeListReadyDelegate::CreateRaw(this, &FModelInterface::OnChangelistReady);
 	CLRefreshCallback = FOnChangelistRefreshDelegate::CreateRaw(this, &FModelInterface::OnChangelistRefresh);
-	SubmitFinishedCallback = FSourceControlOperationComplete::CreateRaw(this, &FModelInterface::OnSubmitOperationComplete);
-	DeleteShelveCallback = FSourceControlOperationComplete::CreateRaw(this, &FModelInterface::OnDeleteShelveOperationComplete);
-	RevertUnchangedCallback = FSourceControlOperationComplete::CreateRaw(this, &FModelInterface::OnRevertUnchangedOperationComplete);
 
 	ServiceProvider = MakeShared<FSubmitToolServiceProvider>();
 	// Initialize services
@@ -61,29 +58,29 @@ FModelInterface::FModelInterface(const FSubmitToolParameters& InParameters, TSha
 		ServiceProvider->RegisterService<ICacheDataService>(MakeShared<FCacheDataService>(Parameters.GeneralParameters));
 	}
 
-	SourceControlService->InitializeParameters(InParameters);
+	SourceControlService->InitializeParameters(Parameters);
 	ServiceProvider->RegisterService<ISTSourceControlService>(SourceControlService.ToSharedRef());
-	ValidationService = MakeShared<FTasksService>(InParameters.Validators, TEXT("SubmitTool.StandAlone.Validator"));
+	ValidationService = MakeShared<FTasksService>(Parameters.Validators, TEXT("SubmitTool.StandAlone.Validator"));
 	ServiceProvider->RegisterService<FTasksService>(ValidationService.ToSharedRef(), TEXT("ValidationService"));
-	PresubmitOperationsService = MakeShared<FTasksService>(InParameters.PresubmitOperations, TEXT("SubmitTool.StandAlone.PresubmitOperation"));
+	PresubmitOperationsService = MakeShared<FTasksService>(Parameters.PresubmitOperations, TEXT("SubmitTool.StandAlone.PresubmitOperation"));
 	ServiceProvider->RegisterService<FTasksService>(PresubmitOperationsService.ToSharedRef(), TEXT("PresubmitOperationsService"));
-	CredentialsService = MakeShared<FCredentialsService>(InParameters.OAuthParameters);
+	CredentialsService = MakeShared<FCredentialsService>(Parameters.OAuthParameters);
 	ServiceProvider->RegisterService<FCredentialsService>(CredentialsService.ToSharedRef());
-	ChangelistService = MakeShared<FChangelistService>(InParameters.GeneralParameters, ServiceProvider, CLReadyCallback, CLRefreshCallback);
+	ChangelistService = MakeShared<FChangelistService>(Parameters.GeneralParameters, ServiceProvider, CLReadyCallback, CLRefreshCallback);
 	ServiceProvider->RegisterService<FChangelistService>(ChangelistService.ToSharedRef());
-	P4LockdownService = MakeShared<FP4LockdownService>(InParameters.P4LockdownParameters, ServiceProvider);
+	P4LockdownService = MakeShared<FP4LockdownService>(Parameters.P4LockdownParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FP4LockdownService>(P4LockdownService.ToSharedRef());
-	TagService = MakeShared<FTagService>(InParameters, ChangelistService);
+	TagService = MakeShared<FTagService>(Parameters, ChangelistService);
 	ServiceProvider->RegisterService<FTagService>(TagService.ToSharedRef());
 	SwarmService = MakeShared<FSwarmService>(ServiceProvider);
 	ServiceProvider->RegisterService<FSwarmService>(SwarmService.ToSharedRef());
-	PreflightService = MakeShared<FPreflightService>(InParameters.HordeParameters, this, ServiceProvider);
+	PreflightService = MakeShared<FPreflightService>(Parameters.HordeParameters, this, ServiceProvider);
 	ServiceProvider->RegisterService<FPreflightService>(PreflightService.ToSharedRef());
-	JiraService = MakeShared<FJiraService>(InParameters.JiraParameters, 256, ServiceProvider);
+	JiraService = MakeShared<FJiraService>(Parameters.JiraParameters, 256, ServiceProvider);
 	ServiceProvider->RegisterService<FJiraService>(JiraService.ToSharedRef());
-	IntegrationService = MakeShared<FIntegrationService>(InParameters.IntegrationParameters, ServiceProvider);
+	IntegrationService = MakeShared<FIntegrationService>(Parameters.IntegrationParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FIntegrationService>(IntegrationService.ToSharedRef());
-	UpdateService = MakeShared<FUpdateService>(InParameters.HordeParameters, InParameters.AutoUpdateParameters, ServiceProvider);
+	UpdateService = MakeShared<FUpdateService>(Parameters.HordeParameters, Parameters.AutoUpdateParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FUpdateService>(UpdateService.ToSharedRef());
 
 	ParseValidators();
@@ -180,7 +177,7 @@ void FModelInterface::Dispose() const
 
 	if (GetInputEnabled())
 	{
-		ChangelistService->SendCLDescriptionToP4(EConcurrency::Synchronous);
+		ChangelistService->UpdateP4CLDescriptionSynchronously();
 	}
 
 	for (const TPair<FString, TSharedPtr<FIntegrationOptionBase>>& IntegrationOption : ServiceProvider->GetService<FIntegrationService>()->GetIntegrationOptions())
@@ -342,7 +339,7 @@ void FModelInterface::SendDescriptionToP4() const
 			return;
 		}
 
-		ChangelistService->SendCLDescriptionToP4();
+		ChangelistService->UpdateP4CLDescription();
 	}
 }
 
@@ -540,9 +537,9 @@ void FModelInterface::RequestSwarmReview(const TArray<FString>& InReviewers)
 	{
 		if (!HasShelvedFiles())
 		{
-			ChangelistService->CreateShelvedFiles(FSourceControlOperationComplete::CreateLambda([this, InReviewers](const FSourceControlOperationRef& DeleteShelvedOp, ECommandResult::Type Result)
+			ChangelistService->CreateShelvedFiles([this, InReviewers](const FSCCommand& InCmd)
 				{
-					if (Result == ECommandResult::Succeeded && HasShelvedFiles())
+					if (InCmd.bSuccess && HasShelvedFiles())
 					{
 						RequestSwarmReview(InReviewers);
 					}
@@ -550,7 +547,7 @@ void FModelInterface::RequestSwarmReview(const TArray<FString>& InReviewers)
 					{
 						UE_LOG(LogSubmitTool, Error, TEXT("Failed to shelve files, Swarm Review request is cancelled"));
 					}
-				}));
+				});
 
 			return;
 		}
@@ -656,18 +653,18 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 
 		if (Parameters.IncompatibleFilesParams.IncompatibleFileGroups.Num() > 0)
 		{
-			const TArray<FString>& FilesInCL = ChangelistService->GetOpenedFilesDepotPaths();
+			const TArray<FSCFileRef>& FilesInCL = ChangelistService->GetFilesInCL();
 
 			for (const FIncompatibleFilesGroup& FileGroup : Parameters.IncompatibleFilesParams.IncompatibleFileGroups)
 			{
 				TArray<size_t, TInlineAllocator<8>> Indexes;
 
-				for (const FString& File : FilesInCL)
+				for (const FSCFileRef& File : FilesInCL)
 				{
 					for (size_t i = 0; i < FileGroup.FileGroups.Num(); ++i)
 					{
 						const FString ReplacedPath = FileGroup.FileGroups[i].Replace(TEXT("$(StreamRoot)"), *GetCurrentStream());
-						if (File.Contains(ReplacedPath, ESearchCase::IgnoreCase))
+						if (File->GetDepotPath().Contains(ReplacedPath, ESearchCase::IgnoreCase))
 						{
 							if (!Indexes.Contains(i))
 							{
@@ -703,48 +700,91 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 
 		if (HasShelvedFiles())
 		{
-			const TArray<FString>& ShelvedFiles = ChangelistService->GetShelvedFilesDepotPaths();
-			const TArray<FString>& LocalFiles = ChangelistService->GetOpenedFilesDepotPaths();
-
-			if (ShelvedFiles != LocalFiles)
+			if (!bSkipShelfDialog)
 			{
-				const FText TextTitle = NSLOCTEXT("SourceControl.SubmitWindow", "ShelveConflictTitle", "Shelve - Local conflict");
+				const TArray<FSCFileRef>& ShelvedFiles = ChangelistService->GetShelvedFilesInCL();
+				const TArray<FSCFileRef>& LocalFiles = ChangelistService->GetFilesInCL();
 
-				const size_t MaxFilesToList = 5;
-				TArray<FString> ShelvedList;
-				TArray<FString> LocalList;
-				for (size_t i = 0; i < MaxFilesToList; ++i)
+				bool bShelfDiffers;
+
+				if (ShelvedFiles.Num() != LocalFiles.Num())
 				{
-					if (i < ShelvedFiles.Num())
-					{
-						ShelvedList.Add(ShelvedFiles[i]);
-					}
-
-					if (i < LocalFiles.Num())
-					{
-						LocalList.Add(LocalFiles[i]);
-					}
+					bShelfDiffers = true;
 				}
-				FString LocalListString = FSubmitToolCoreUtils::StringBuilderJoin<1024>(LocalList, TEXT("\n - "));
-				if (LocalFiles.Num() > MaxFilesToList)
+				else
 				{
-					LocalListString = FString::Printf(TEXT("%s\n - And %d other files"), *LocalListString, LocalFiles.Num() - MaxFilesToList);
+					// Sort and compare open vs. shelved files
+					Algo::StableSortBy(LocalFiles, [](const FSCFileRef& File) { return File->GetDepotPath(); });
+					Algo::StableSortBy(ShelvedFiles, [](const FSCFileRef& File) { return File->GetDepotPath(); });
+					bShelfDiffers = !Algo::Compare(LocalFiles, ShelvedFiles,
+						[](const FSCFileRef& A, const FSCFileRef& B)
+						{
+							return A->GetDepotPath().Equals(B->GetDepotPath(), ESearchCase::IgnoreCase) && A->GetState() == B->GetState();
+						});
 				}
 
-				FString ShelveListString = FSubmitToolCoreUtils::StringBuilderJoin<1024>(ShelvedList, TEXT("\n - "));
-				if (ShelvedFiles.Num() > MaxFilesToList)
+				if (bShelfDiffers)
 				{
-					ShelveListString = FString::Printf(TEXT("%s\n - And %d other files"), *ShelveListString, ShelvedFiles.Num() - MaxFilesToList);
+					const FText TextTitle = NSLOCTEXT("SourceControl.SubmitWindow", "ShelveConflictTitle", "Shelve - Local conflict");
+
+					const size_t MaxFilesToList = 5;
+					TArray<FString> ShelvedList;
+					TArray<FString> LocalList;
+					for (size_t i = 0; i < MaxFilesToList; ++i)
+					{
+						if (i < ShelvedFiles.Num())
+						{
+							ShelvedList.Add(ShelvedFiles[i]->GetDepotPath());
+						}
+
+						if (i < LocalFiles.Num())
+						{
+							LocalList.Add(LocalFiles[i]->GetDepotPath());
+						}
+					}
+					FString LocalListString = FSubmitToolCoreUtils::StringBuilderJoin<1024>(LocalList, TEXT("\n - "));
+					if (LocalFiles.Num() > MaxFilesToList)
+					{
+						LocalListString = FString::Printf(TEXT("%s\n - And %d other files"), *LocalListString, LocalFiles.Num() - MaxFilesToList);
+					}
+
+					FString ShelveListString = FSubmitToolCoreUtils::StringBuilderJoin<1024>(ShelvedList, TEXT("\n - "));
+					if (ShelvedFiles.Num() > MaxFilesToList)
+					{
+						ShelveListString = FString::Printf(TEXT("%s\n - And %d other files"), *ShelveListString, ShelvedFiles.Num() - MaxFilesToList);
+					}
+
+					const FString Description =
+						FString::Printf(TEXT("The shelve filelist does not match the local filelist, due to p4 restrictions submit tool can only submit local content do you want to continue with the submit?\nLocal Files:\n - %s\n\nShelved Files:\n - %s"),
+							*LocalListString,
+							*ShelveListString);
+					if (FDialogFactory::ShowDialog(TextTitle, FText::FromString(Description), TArray<FString>{TEXT("Delete Shelve and Submit"), TEXT("Cancel")}) != EDialogFactoryResult::Confirm)
+					{
+						UE_LOG(LogSubmitTool, Log, TEXT("Submission canceled by user"));
+						return;
+					}
 				}
 			}
 
 			ChangeState(ESubmitToolAppState::Submitting, bIsStreamLocked && bIsUserInAllowlist);
-			DeleteShelvedFiles();
+			ChangelistService->DeleteShelvedFiles(
+				[this](const FSCCommand& InCmd) {
+					check(SubmitToolState == ESubmitToolAppState::Submitting);
+					if (InCmd.bSuccess)
+					{
+						Submit();
+					}
+					else
+					{
+						ChangeState(ESubmitToolAppState::WaitingUserInput);
+					}
+				}
+			);
 		}
 		else
 		{
 			ChangeState(ESubmitToolAppState::Submitting, bIsStreamLocked && bIsUserInAllowlist);
-			RevertUnchangedAndSubmit();
+			Submit();
 		}
 	}
 	else
@@ -785,8 +825,8 @@ void FModelInterface::RefreshStateBasedOnFiles()
 			else
 			{
 				// Copy the shelved file depot paths on the main thread since they are not safe to reference from other threads
-				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, ShelvedFilesDepotPaths = ChangelistService->GetShelvedFilesDepotPaths()] {
-					FPathLockdownResult LockdownStatus = P4LockdownService->ArePathsInLockdown(ShelvedFilesDepotPaths);					
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, ShelvedFilesDepotPaths = ChangelistService->GetShelvedFilesInCL()] {
+					FPathLockdownResult LockdownStatus = P4LockdownService->ArePathsInLockdown(ShelvedFilesDepotPaths);
 					UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LockdownStatus = MoveTemp(LockdownStatus)]
 					{
 						bIsStreamLocked = LockdownStatus.bIsLocked;
@@ -813,13 +853,13 @@ void FModelInterface::RefreshStateBasedOnFiles()
 		if (!Streams.IsEmpty())
 		{
 			FString StreamsMsg = FString::JoinBy(Streams, TEXT(" -> "), [](const FSCCStream* InStr) { return InStr->Name; });
-			for (const FString& File : ChangelistService->GetOpenedFilesDepotPaths())
+			for (const FSCFileRef& File : ChangelistService->GetFilesInCL())
 			{
 				bool bMappedToView = false;
 
 				for (const FSCCStream* Str : Streams)
 				{
-					if (File.StartsWith(Str->Name))
+					if (File->GetDepotPath().StartsWith(Str->Name))
 					{
 						bMappedToView = true;
 						break;
@@ -827,7 +867,7 @@ void FModelInterface::RefreshStateBasedOnFiles()
 
 					for (const FString& ImportStream : Str->AdditionalImportPaths)
 					{
-						if (File.StartsWith(ImportStream))
+						if (File->GetDepotPath().StartsWith(ImportStream))
 						{
 							bMappedToView = true;
 							break;
@@ -837,14 +877,14 @@ void FModelInterface::RefreshStateBasedOnFiles()
 
 				if (!bMappedToView)
 				{
-					UE_LOG(LogSubmitTool, Warning, TEXT("File %s is not in the stream that the workspace is set to: %s"), *File, *StreamsMsg);
+					UE_LOG(LogSubmitTool, Warning, TEXT("File %s is not in the stream that the workspace is set to: %s"), *File->GetDepotPath(), *StreamsMsg);
 				}
 			}
 		}
 
 		// Copy the file depot paths on the main thread since they are not safe to reference from other threads
-		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FilesDepotPaths = ChangelistService->GetOpenedFilesDepotPaths()] {
-			FPathLockdownResult LockdownStatus = P4LockdownService->ArePathsInLockdown(FilesDepotPaths);
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FilesInCL = ChangelistService->GetFilesInCL()] {
+			FPathLockdownResult LockdownStatus = P4LockdownService->ArePathsInLockdown(FilesInCL);
 			UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LockdownStatus = MoveTemp(LockdownStatus)]
 			{
 				bIsStreamLocked = LockdownStatus.bIsLocked;
@@ -886,7 +926,8 @@ void FModelInterface::OnChangelistReady(bool bIsValid)
 
 				if (!UpdateService->CheckForNewVersion())
 				{
-					ValidateByArea(ValidateArea);
+					// Delay auto-queuing of validators to allow the UI to be initialized
+					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, ValidateArea](float) { ValidateByArea(ValidateArea); return false; }), 0.1f);
 				}
 			}
 
@@ -929,25 +970,6 @@ void FModelInterface::OnChangelistRefresh(ETaskArea InChangeType)
 	}
 }
 
-
-void FModelInterface::RevertUnchangedAndSubmit()
-{
-	bool bHasEditOrAdd = false;
-	for (const FSCFileRef& file : ChangelistService->GetFilesInCL())
-	{
-		bHasEditOrAdd |= file->IsAdded() || file->IsCheckedOut();
-	}
-
-	if (bHasEditOrAdd)
-	{
-		ChangelistService->RevertUnchangedFilesAsync(RevertUnchangedCallback);
-	}
-	else
-	{
-		Submit();
-	}
-}
-
 void FModelInterface::Submit()
 {
 	if (PresubmitOperationsService->AreTasksPendingQueue())
@@ -977,56 +999,12 @@ void FModelInterface::Submit()
 	AddendumAccumulator(Parameters.GeneralParameters.AutomaticChangelistTags, CLDescription, Addendums);
 	Addendums = FConfiguration::Substitute(Addendums);
 
-	ChangelistService->Submit(Addendums, SubmitFinishedCallback);
+	ChangelistService->Submit(Addendums, 
+		[this](const FSCCommand& InCmd) {
+			OnSubmitOperationComplete(InCmd);
+		}		
+	);
 }
-
-void FModelInterface::OnDeleteShelveOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result)
-{
-	if (SubmitToolState == ESubmitToolAppState::Submitting)
-	{
-		if (Result == ECommandResult::Succeeded)
-		{
-			RevertUnchangedAndSubmit();
-		}
-		else if (Result == ECommandResult::Failed)
-		{
-			ChangeState(ESubmitToolAppState::WaitingUserInput);
-		}
-		else if (Result == ECommandResult::Cancelled)
-		{
-			ChangeState(ESubmitToolAppState::WaitingUserInput);
-		}
-	}
-	else
-	{
-		ChangeState(ESubmitToolAppState::WaitingUserInput);
-	}
-}
-
-void FModelInterface::OnRevertUnchangedOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result)
-{
-	if (SubmitToolState == ESubmitToolAppState::Submitting)
-	{
-		// Revert Unchanged returns as failed if there were no files to revert, check ErrorMessages to see actual failures
-		if (Result == ECommandResult::Cancelled)
-		{
-			ChangeState(ESubmitToolAppState::WaitingUserInput);
-		}
-		else if (Result == ECommandResult::Succeeded || Operation->GetResultInfo().ErrorMessages.Num() == 0)
-		{
-			Submit();
-		}
-		else if (Result == ECommandResult::Failed)
-		{
-			ChangeState(ESubmitToolAppState::WaitingUserInput);
-		}
-	}
-	else
-	{
-		ChangeState(ESubmitToolAppState::WaitingUserInput);
-	}
-}
-
 
 void FModelInterface::OnPresubmitOperationsComplete(bool bInSuccess)
 {
@@ -1042,10 +1020,21 @@ void FModelInterface::OnPresubmitOperationsComplete(bool bInSuccess)
 }
 
 
-void FModelInterface::OnSubmitOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result)
+void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 {
-	if (Result == ECommandResult::Succeeded)
+	if (InCmd.bSuccess)
 	{
+		const FString* SubmittedCLString = nullptr;
+		for (const FSCCRecord& Record : InCmd.Values)
+		{
+			SubmittedCLString = Record.Find(TEXT("submittedChange"));
+			if (SubmittedCLString != nullptr)
+			{
+				UE_LOG(LogSubmitToolP4, Log, TEXT("Submitted CL: %s"), **SubmittedCLString);
+				break;
+			}
+		}
+
 		for (const TWeakPtr<const FValidatorBase>& Task : ValidationService->GetTasks())
 		{
 			if (Task.Pin()->Definition->bIsDisabled)
@@ -1065,13 +1054,11 @@ void FModelInterface::OnSubmitOperationComplete(const FSourceControlOperationRef
 		// We've submitted, or tried to submit and failed so we only let the user close the app
 		ChangeState(ESubmitToolAppState::Finished);
 		if(FSubmitToolUserPrefs::Get()->bOpenJiraOnSubmit)
-		{
-			TSharedRef<FCheckIn> CheckIn = StaticCastSharedRef<FCheckIn>(Operation);
-			const FString CLString = CheckIn->GetSuccessMessage().ToString().Replace(TEXT("Submitted changelist "), TEXT(""), ESearchCase::IgnoreCase).TrimStartAndEnd();
-			if (CLString.IsNumeric())
+		{			
+			if (SubmittedCLString != nullptr && SubmittedCLString->IsNumeric())
 			{
-				FPlatformApplicationMisc::ClipboardCopy(*CLString);
-				UE_LOG(LogSubmitToolP4, Log, TEXT("Submitted CL copied to clipboard: %s"), *CLString);
+				FPlatformApplicationMisc::ClipboardCopy(**SubmittedCLString);
+				UE_LOG(LogSubmitToolP4, Log, TEXT("Submitted CL copied to clipboard: %s"), **SubmittedCLString);
 			}
 
 
@@ -1112,7 +1099,7 @@ bool FModelInterface::Tick(float InDeltaTime)
 			break;
 
 		case ESubmitToolAppState::P4BlockingOperation:
-			if (!SwarmService->IsRequestRunning() && !ChangelistService->IsP4OperationRunning() && !JiraService->IsBlockingRequestRunning())
+			if (!SwarmService->IsRequestRunning() && !ChangelistService->HasP4OperationsRunning() && !JiraService->IsBlockingRequestRunning())
 			{
 				ChangeState(ESubmitToolAppState::WaitingUserInput);
 			}

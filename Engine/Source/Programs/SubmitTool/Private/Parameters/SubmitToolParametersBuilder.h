@@ -9,13 +9,13 @@
 class FSubmitToolParametersBuilder
 {
 public:
-	FSubmitToolParametersBuilder(const FString& InParametersXmlFile);
-	FSubmitToolParameters Build();
+	FSubmitToolParametersBuilder();
+	FSubmitToolParameters LoadConfigFromFiles();
 
 private:
 	TArray<FConfigLayer> ConfigHierarchy;
 	TArray<FString> ProjectNames;
-	FConfigFile* SubmitToolConfig;
+	FConfigFile* SubmitToolConfig = nullptr;
 private:
 	FGeneralParameters BuildGeneralParameters();
 	FJiraParameters BuildJiraParameters(); 

@@ -12,17 +12,22 @@ class ISourceControlProvider;
 
 DECLARE_DELEGATE_RetVal(bool, FOnIsCancelled);
 
-class FP4KeepAlive : public KeepAlive
+class FSTP4KeepAlive : public KeepAlive
 {
 public:
-	FP4KeepAlive(FOnIsCancelled InIsCancelled)
+	FSTP4KeepAlive(FOnIsCancelled InIsCancelled)
 		: IsCancelled(InIsCancelled)
 	{}
 
 	/** Called when the perforce connection wants to know if it should stay connected */
 	virtual int IsAlive() override
 	{
-		return 0;
+		if (IsCancelled.IsBound() && IsCancelled.Execute())
+		{
+			return 0;
+		}
+
+		return 1;
 	}
 
 	FOnIsCancelled IsCancelled;
@@ -30,15 +35,16 @@ public:
 
 struct FClientApiWrapper
 {
-	FClientApiWrapper(TUniquePtr<ClientApi>&& InConnection, FOnIsCancelled InKeepAlive)
-	: bIsReady(true), KeepAlive(InKeepAlive), Connection(Forward<TUniquePtr<ClientApi>>(InConnection))
+	FClientApiWrapper(TUniquePtr<ClientApi>&& InConnection)
+	: bIsReady(true), KeepAlive(FOnIsCancelled::CreateLambda([this] { return bWantsCancel.load(); })), Connection(MoveTemp(InConnection))
 	{
 		Connection->SetBreak(&KeepAlive);
 	}
 
 	std::atomic<bool> bIsReady = true;
-	FP4KeepAlive KeepAlive;
+	FSTP4KeepAlive KeepAlive;
 	TUniquePtr<ClientApi> Connection;
+	std::atomic<bool> bWantsCancel = false;
 };
 
 struct FP4Connection
@@ -58,12 +64,10 @@ class FConnectionPool
 public:
 	FConnectionPool() = default;
 	~FConnectionPool();
-	TUniquePtr<FP4Connection> GetAvailableConnection();
-	
-	void RequestCancel(){ bWantsCancel = true; }
+	TUniquePtr<FP4Connection> GetAvailableConnection();	
+	void CancelCurrentRequests();
 private:
-	size_t CreateConnection();
-	std::atomic<bool> bWantsCancel = false;
+	int32 CreateConnection();
 	std::atomic<bool> bConnectionFailed = false;
 	TArray<TUniquePtr<FClientApiWrapper>> P4Connections;
 	FCriticalSection Mutex;
@@ -77,19 +81,11 @@ public:
 
 
 	virtual void InitializeParameters(const FSubmitToolParameters& InParameters);
-	virtual const TUniquePtr<ISourceControlProvider>& GetProvider() const override;
 	virtual void GetUsers(const FOnUsersGet::FDelegate& Callback) override;
 	virtual void GetGroups(const FOnGroupsGet::FDelegate& Callback) override;
 	virtual void GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegate& Callback) override;
 
 	virtual UE::Tasks::TTask<bool> DownloadFiles(TArray<FString>&& FilePaths, TMap<FString, FSharedBuffer>& OutFileBuffers) override;
-
-	virtual bool IsAvailable() const override
-	{
-		return SCCProvider.IsValid() && SCCProvider->IsAvailable();
-	}
-
-	virtual bool Tick(float InDeltaTime) override;
 
 	virtual const TArray<TSharedPtr<FUserData>>& GetRecentUsers() const override;
 	virtual void AddRecentUser(TSharedPtr<FUserData>& User) override;
@@ -104,6 +100,7 @@ public:
 	virtual const FString GetCurrentStreamName() override;
 	virtual int32 GetDepotStreamDepth(const FString& InDepotName) override;
 	virtual const FAuthTicket& GetAuthTicket() override;
+	virtual void RequestCancel() override;
 	virtual bool IsBusy() const override;
 			
 protected:
@@ -132,7 +129,6 @@ private:
 	std::atomic<uint64> ActiveCommands = 0;
 	
 	FTSTicker::FDelegateHandle TickHandle;
-	TUniquePtr<ISourceControlProvider> SCCProvider;
 
 	void LoadRecentUsers();
 	void SaveRecentUsers();

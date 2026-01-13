@@ -3,6 +3,7 @@
 #pragma once
 
 #include "TagDefinition.h"
+#include "SCFile.h"
 
 class FTag;
 
@@ -34,7 +35,7 @@ public:
 	void SetValues(const TArray<FString>& InValues); 
 	const TArray<FString> GetValues(bool bIncludeInactive = false) const;
 
-	const FTagValidationConfig& GetCurrentValidationConfig(const TArray<FString>& InDepotPaths) const;
+	const FTagValidationConfig& GetCurrentValidationConfig(const TArray<FSCFileRef>& InDepotPaths) const;
 
 	const ETagState GetTagState() const
 	{

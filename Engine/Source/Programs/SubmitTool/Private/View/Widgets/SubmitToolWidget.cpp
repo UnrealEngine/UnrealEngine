@@ -751,6 +751,25 @@ TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
 	return LogTabManager->RestoreFrom(Layout, ParentTab.Pin()->GetParentWindow()).ToSharedRef();
 }
 
+static FSlateIcon GetIcon(ESCFileState State)
+{
+	switch (State)
+	{
+	case ESCFileState::Unknown:
+	case ESCFileState::Edit:
+		return FSlateIcon(FSubmitToolStyle::Get().GetStyleSetName(), "RevisionControl.CheckedOut");
+	case ESCFileState::Add:
+		return FSlateIcon(FSubmitToolStyle::Get().GetStyleSetName(), "RevisionControl.OpenForAdd");
+	case ESCFileState::Delete:
+		return FSlateIcon(FSubmitToolStyle::Get().GetStyleSetName(), "RevisionControl.MarkedForDelete");
+	case ESCFileState::Integrate:
+		return FSlateIcon(FSubmitToolStyle::Get().GetStyleSetName(), "RevisionControl.Branched");
+	default:
+		ensureMsgf(false, TEXT("GetLocalFileState: Unknown perforce file state: '%s'"), *StaticEnum<ESCFileState>()->GetNameStringByValue(static_cast<int64>(State)));
+		return {};
+	}
+}
+
 TSharedRef<SExpandableArea> SubmitToolWidget::BuildFilesInCLWidget()
 {
 	TSharedPtr<SListView<FSCFileRef>> FileList = SNew(SListView<FSCFileRef>)
@@ -768,7 +787,7 @@ TSharedRef<SExpandableArea> SubmitToolWidget::BuildFilesInCLWidget()
 						.HAlign(HAlign_Left)
 						[
 							SNew(SImage)
-							.Image(InItem->GetIcon().GetIcon())
+							.Image(GetIcon(InItem->GetState()).GetIcon())
 						]
 
 						+ SHorizontalBox::Slot()

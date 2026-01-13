@@ -2,7 +2,6 @@
 
 #pragma once
 #include "Memory/SharedBuffer.h"
-#include "SourceControlResultInfo.h"
 #include "Internationalization/Internationalization.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
 
@@ -153,14 +152,24 @@ class FSTClientUser : public ClientUser
 {
 public:
 
-	FSTClientUser(FSCCRecordSet& InRecords, EP4ClientUserFlags InFlags, FSourceControlResultInfo& OutResultInfo)
+	FSTClientUser(FSCCommand& InCommand, EP4ClientUserFlags InFlags)
 		: ClientUser()
 		, Flags(InFlags)
-		, Records(InRecords)
-		, ResultInfo(OutResultInfo)
+		, Command(InCommand)
 	{
 
 	}
+
+
+	/** Called by P4API on "change -i" command to fill OutBuffer. */
+	virtual void InputData(StrBuf* OutBuffer, Error* OutError) override
+	{
+		if (!Command.InputData.IsEmpty())
+		{
+			OutBuffer->Append(FROM_TCHAR(*Command.InputData, IsUnicodeServer()));
+		}
+	}
+
 
 	/**  Called by P4API when the results from running a command are ready. */
 	virtual void OutputStat(StrDict* VarList) override
@@ -183,13 +192,13 @@ public:
 				FText Message = FText::Format(LOCTEXT("P4Client_GatheringUnfinished", "Started gathering depot file '{0}' before the previous file finished!"),
 					FText::FromString(File.GetDepotPath()));
 
-				ResultInfo.ErrorMessages.Add(MoveTemp(Message));
+				Command.Results.ErrorMessages.Add(MoveTemp(Message));
 			}
 
 			File.Initialize(Record);
 		}
 
-		Records.Add(Record);
+		Command.Values.Add(Record);
 	}
 
 	/** Called by P4API when it output a chunk of text data from a file (commonly via P4 Print) */
@@ -215,7 +224,7 @@ public:
 					File.GetRemainingBytes(),
 					FText::FromString(File.GetDepotPath()));
 
-				ResultInfo.ErrorMessages.Add(MoveTemp(Message));
+				Command.Results.ErrorMessages.Add(MoveTemp(Message));
 
 				File.Reset();
 			}
@@ -249,7 +258,7 @@ public:
 						File.GetRemainingBytes(),
 						FText::FromString(File.GetDepotPath()));
 
-					ResultInfo.ErrorMessages.Add(MoveTemp(Message));
+					Command.Results.ErrorMessages.Add(MoveTemp(Message));
 
 					File.Reset();
 				}
@@ -262,7 +271,7 @@ public:
 					File.GetRemainingBytes(),
 					FText::FromString(File.GetDepotPath()));
 
-				ResultInfo.ErrorMessages.Add(MoveTemp(Message));
+				Command.Results.ErrorMessages.Add(MoveTemp(Message));
 
 				File.Reset();
 			}
@@ -291,11 +300,11 @@ public:
 
 		if(err->GetSeverity() <= ErrorSeverity::E_INFO)
 		{
-			ResultInfo.InfoMessages.Add(FText::FromString(MoveTemp(Message)));
+			Command.Results.InfoMessages.Add(FText::FromString(MoveTemp(Message)));
 		}
 		else
 		{
-			ResultInfo.ErrorMessages.Add(FText::FromString(MoveTemp(Message)));
+			Command.Results.ErrorMessages.Add(FText::FromString(MoveTemp(Message)));
 		}
 	}
 
@@ -306,7 +315,7 @@ public:
 		// We don't expect this to ever be called (info messages should come
 		// via ClientUser::Message) but implemented just to be safe.
 
-		ResultInfo.InfoMessages.Add(FText::FromString(FString(TO_TCHAR(InInfo, IsUnicodeServer()))));
+		Command.Results.InfoMessages.Add(FText::FromString(FString(TO_TCHAR(InInfo, IsUnicodeServer()))));
 	}
 
 	virtual void OutputError(const char* errBuf) override
@@ -319,7 +328,7 @@ public:
 		// to implement this method to make sure we capture all of the errors being passed in
 		// this way.
 
-		ResultInfo.ErrorMessages.Add(FText::FromString(FString(TO_TCHAR(errBuf, IsUnicodeServer()))));
+		Command.Results.ErrorMessages.Add(FText::FromString(FString(TO_TCHAR(errBuf, IsUnicodeServer()))));
 	}
 
 	inline bool IsUnicodeServer() const
@@ -339,9 +348,8 @@ public:
 	}
 
 	EP4ClientUserFlags Flags;
-	FSCCRecordSet& Records;
 
-	FSourceControlResultInfo& ResultInfo;
+	FSCCommand& Command;
 
 private:
 	TMap<FString, FSharedBuffer> Files;

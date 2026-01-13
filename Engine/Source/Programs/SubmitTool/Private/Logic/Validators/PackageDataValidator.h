@@ -4,8 +4,6 @@
 
 #include "ValidatorBaseAsync.h"
 
-#include "ISourceControlChangelistState.h"
-
 class FPackageDataValidator final : public FValidatorBaseAsync
 {
 public:

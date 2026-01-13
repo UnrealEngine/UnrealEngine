@@ -210,10 +210,9 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	// App Scope
 	{
 		UE_LOG(LogSubmitTool, Log, TEXT("Version %s"), *FAppVersion::GetVersion());
-		TSharedPtr<ISTSourceControlService> SourceControlService = MakeShared<FSubmitToolPerforce>();
 		
 		// Sync up the config as early as possible
-		UE::Tasks::TTask<TSharedRef<FSCCommand>> SyncCommand = SyncUpConfigFiles(SourceControlService);
+		UE::Tasks::TTask<TUniquePtr<FModelInterface>> InitializeTask = SyncConfigAndInitializeModelInterface();
 		TUniquePtr<FSubmitToolUserPrefs> UserPrefs = FSubmitToolUserPrefs::Initialize(GetUserPrefsPath());
 
 		// allow running multiple parallel instances of UAT
@@ -229,16 +228,7 @@ int RunSubmitTool(const TCHAR* CommandLine)
 		}
 
 		// Wait for the sync since everything else needs the config.
-		SyncCommand.Wait();
-		SyncCommand = { };
-
-		FString ParameterFile;
-		CmdLineParameters.GetValue(FSubmitToolCmdLine::ParameterFile, ParameterFile);
-		FSubmitToolParametersBuilder ParametersBuilder(ParameterFile);
-		FSubmitToolParameters Parameters = ParametersBuilder.Build();
-
-		// Create a new instance of model Interface so that UI can communicate
-		TUniquePtr<FModelInterface> ModelInterface = MakeUnique<FModelInterface>(Parameters, SourceControlService);	
+		TUniquePtr<FModelInterface> ModelInterface = MoveTemp(InitializeTask.GetResult());
 
 		// Build the slate ui
 		TUniquePtr<FSlateUI> SlateUI = MakeSlateUI(ModelInterface.Get());
@@ -246,7 +236,7 @@ int RunSubmitTool(const TCHAR* CommandLine)
 
 		// record that the application has started
 		// do this after initializing UI to give ISTSourceControlService time to populate GetCurrentStreamName
-		FTelemetryService::Init(Parameters.Telemetry);
+		FTelemetryService::Init(ModelInterface->GetParameters().Telemetry);
 		FTelemetryService::Get()->Start(ModelInterface->GetServiceProvider()->GetService<ISTSourceControlService>()->GetCurrentStreamName());
 
 		// Tick the application until shutdown
@@ -268,48 +258,40 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	return 0;
 }
 
-UE::Tasks::TTask<TSharedRef<FSCCommand>> SyncUpConfigFiles(const TSharedPtr<ISTSourceControlService>& InSourceControlService)
+UE::Tasks::TTask<TUniquePtr<FModelInterface>> SyncConfigAndInitializeModelInterface()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::SyncUpConfigFiles);
-	const FString Root = FConfiguration::Substitute(TEXT("$(root)"));
-	TArray<FString> Files{
-		Root / TEXT("Engine/Restricted/NotForLicensees/Config/Mac/MacSubmitTool.ini"),
-		Root / TEXT("Engine/Restricted/NotForLicensees/Config/Linux/LinuxSubmitTool.ini"),
-		Root / TEXT("Engine/Restricted/NotForLicensees/Config/Windows/WindowsSubmitTool.ini"),
-		Root / TEXT("Engine/Restricted/NotForLicensees/Config/SubmitTool.ini")
-	};
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::PreloadModules);
 
-	//Files.Add(Root / TEXT("*/Config/Mac/MacSubmitTool.ini"));
-	//Files.Add(Root / TEXT("*/Config/Linux/LinuxSubmitTool.ini"));
-	//Files.Add(Root / TEXT("*/Config/Windows/WindowsSubmitTool.ini"));
-	//Files.Add(Root / TEXT("*/Config/SubmitTool.ini"));
+	FModuleManager::LoadModuleChecked<FHttpModule>("HTTP");
 
-	IFileManager::Get().IterateDirectory(*Root,
-		[&Files](const TCHAR* FileOrDir, bool bIsDir)
+	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [] {
+
+		TSharedPtr<ISTSourceControlService> SourceControlService = MakeShared<FSubmitToolPerforce>();
+		FSubmitToolParametersBuilder ParametersBuilder;
+		FSubmitToolParameters Parameters = ParametersBuilder.LoadConfigFromFiles();
+		if(Parameters.GeneralParameters.SyncOnStartupPaths.Num() > 0)
 		{
-			if (bIsDir)
+			TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::SyncOnStartupFiles);
+			const FString Root = FConfiguration::Substitute(TEXT("$(root)"));
+
+			TArray<FString> Files;
+			Files.Reserve(Parameters.GeneralParameters.SyncOnStartupPaths.Num());
+			for (const FString& Path : Parameters.GeneralParameters.SyncOnStartupPaths)
 			{
-				FString Dir = { FileOrDir };
-				if (!Dir.Contains(TEXT("Engine"), ESearchCase::IgnoreCase))
-				{
-					const FString Extension = TEXT(".uproject");
-					TArray<FString> UProjects;
-					IFileManager::Get().FindFiles(UProjects, FileOrDir, *Extension);
-
-					if (UProjects.Num() != 0)
-					{
-						Files.Add(Dir / TEXT("Config/Mac/MacSubmitTool.ini"));
-						Files.Add(Dir / TEXT("Config/Linux/LinuxSubmitTool.ini"));
-						Files.Add(Dir / TEXT("Config/Windows/WindowsSubmitTool.ini"));
-						Files.Add(Dir / TEXT("Config/SubmitTool.ini"));
-					}
-				}
+				Files.Add(FConfiguration::SubstituteAndNormalizeFilename(Path));
 			}
-			return true;
-		}
-	);
 
-	return InSourceControlService->RunCommand(TEXT("sync"), MoveTemp(Files), true);
+			SourceControlService->RunSyncCommand(TEXT("sync"), MoveTemp(Files), true);
+
+			// Reload config to be sure we use latest after sync
+			Parameters = ParametersBuilder.LoadConfigFromFiles();
+		}
+
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::InitializeModelInterface);
+		// Create a new instance of model Interface so that UI can communicate
+		return MakeUnique<FModelInterface>(MoveTemp(Parameters), SourceControlService);
+	});
 }
 
 FString GetUserPrefsPath()

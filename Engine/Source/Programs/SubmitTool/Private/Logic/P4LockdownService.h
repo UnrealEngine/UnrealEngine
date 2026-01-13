@@ -28,7 +28,7 @@ public:
 
 	FP4LockdownService() = delete;
 	FP4LockdownService(const FP4LockdownParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
-	FPathLockdownResult ArePathsInLockdown(const TArray<FString>& InPaths);
+	FPathLockdownResult ArePathsInLockdown(const TArray<FSCFileRef>& InPaths);
 	bool IsBlockingOperationRunning() const
 	{
 		return DownloadTask.IsValid() && !DownloadTask.IsCompleted();

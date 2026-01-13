@@ -31,12 +31,12 @@ const FDateTime FCacheDataService::GetLastValidationDate(const FString& InCLId, 
 	return Data.GetLastValidationDate(InFilePath, InValidatorId, InValidatorConfig);
 }
 
-void FCacheDataService::UpdateLastValidationForFiles(const FString& InCLId, const FName& InValidatorId, const FString& InValidatorConfig, const TArray<FSourceControlStateRef>& InFiles, const FDateTime& InNewTimestamp)
+void FCacheDataService::UpdateLastValidationForFiles(const FString& InCLId, const FName& InValidatorId, const FString& InValidatorConfig, const TArray<FSCFileRef>& InFiles, const FDateTime& InNewTimestamp)
 {
 	FChangelistCacheData& Data = CacheData->CLCacheData.FindOrAdd(InCLId);
 	Data.LastAccessed = FDateTime::UtcNow();
 
-	for(const FSourceControlStateRef& File : InFiles)
+	for(const FSCFileRef& File : InFiles)
 	{
 		FValidationRecord& ValidationRecord = Data.LastFileValidations.FindOrAdd(File->GetFilename()).LastValidationDateTimes.FindOrAdd(InValidatorId);
 		ValidationRecord.ValidatorConfig = InValidatorConfig;

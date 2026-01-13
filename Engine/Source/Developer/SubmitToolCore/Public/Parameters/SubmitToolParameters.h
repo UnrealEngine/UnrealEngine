@@ -28,12 +28,12 @@ struct FGeneralParameters
 	GENERATED_BODY()
 
 	UPROPERTY()
-	FString NewChangelistMessage = TEXT("Submit Tool generated changelist from default with {FileCount} files");
+	FString NewChangelistMessage = TEXT("Submit Tool generated changelist from default");
 
 	UPROPERTY()
 	TArray<FString> ForbiddenDescriptions = 
 	{
-		TEXT("Submit Tool generated changelist from default with"),
+		TEXT("Submit Tool generated changelist from default"),
 		TEXT("<saved by perforce>")
 	};
 
@@ -66,6 +66,9 @@ struct FGeneralParameters
 	
 	UPROPERTY()
 	TArray<FString> AutomaticChangelistTags;
+
+	UPROPERTY()
+	TArray<FString> SyncOnStartupPaths;
 };
 
 USTRUCT()

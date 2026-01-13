@@ -2,6 +2,7 @@
 
 #include "ChangelistService.h"
 
+#include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Configuration/Configuration.h"
 #include "Logging/SubmitToolLog.h"
@@ -12,15 +13,7 @@
 #include "HAL/FileManagerGeneric.h"
 #include "CommandLine/CmdLineParameters.h"
 #include "SubmitToolUtils.h"
-
-#include "ISourceControlProvider.h"
-#include "ISourceControlOperation.h"
-#include "SourceControlOperations.h"
-#include "SourceControlResultInfo.h"
-
-namespace ChangelistServiceConstants {
-	constexpr float TickDelay = 5.f;
-}
+#include "SubmitToolCoreUtils.h"
 
 FChangelistService::FChangelistService(
 	const FGeneralParameters& InParameters,
@@ -30,7 +23,7 @@ FChangelistService::FChangelistService(
 	Parameters(InParameters),
 	CLReadyCallback(InCLReadyCallback),
 	CLRefreshCallback(InCLRefreshCallback),
-	TickHandle(FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FChangelistService::P4Tick), ChangelistServiceConstants::TickDelay)),
+	TickHandle(FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FChangelistService::P4Tick))),
 	ServiceProvider(InServiceProvider),
 	SourceControlService(InServiceProvider->GetService<ISTSourceControlService>())
 {
@@ -46,21 +39,15 @@ FChangelistService::~FChangelistService()
 void FChangelistService::Init()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::Init);
-	if(SourceControlService->GetProvider().IsValid())
+	if (SourceControlService.IsValid())
 	{
-		InitialP4OpenedFilesTask = LaunchGetOpenedFilesDepotPaths();
-
-		CachedSCCProvider = SourceControlService->GetProvider().Get();
-
-		if(!CLID.IsNumeric() && CLID.Equals(TEXT("default"), ESearchCase::IgnoreCase))
+		if (!CLID.IsNumeric() && CLID.Equals(TEXT("default"), ESearchCase::IgnoreCase))
 		{
 			CreateCLFromDefaultCL();
 		}
 		else
 		{
-			// Only do a p4 describe if we're not using the default CL
-			InitialP4ShelvedFilesTask = LaunchGetShelvedFilesDepotPaths();
-			FindInitialChangelistsAsync();
+			FetchChangelistDataAsync();
 		}
 	}
 	else
@@ -69,407 +56,434 @@ void FChangelistService::Init()
 	}
 }
 
-void FChangelistService::FindInitialChangelistsAsync()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::FindInitialChangelistsAsync);
-
-	TSharedRef<FUpdatePendingChangelistsStatus> UpdatePendingChangelistsOperation = ISourceControlOperation::Create<FUpdatePendingChangelistsStatus>();
-	UpdatePendingChangelistsOperation->SetUpdateAllChangelists(true);
-
-	UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Finding available changelists"));
-
-	ActiveP4Operations.Add(UpdatePendingChangelistsOperation);
-
-	CachedSCCProvider->Execute(UpdatePendingChangelistsOperation, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda([this](const FSourceControlOperationRef& UpdateOperation, ECommandResult::Type Result)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::FindInitialChangelistsAsync_Callback);
-			if(Result == ECommandResult::Succeeded)
-			{
-				TArray<FSourceControlChangelistRef> Changelists = CachedSCCProvider->GetChangelists(EStateCacheUsage::Use);
-				if (FSourceControlChangelistRef* Changelist = Algo::FindByPredicate(Changelists, [this](const FSourceControlChangelistRef& CL){ return CL->GetIdentifier() == CLID; }))
-				{
-					ChangelistPtr = *Changelist;
-				}
-			}
-			else if(Result == ECommandResult::Cancelled)
-			{
-				UE_LOG(LogSubmitToolP4, Warning, TEXT("Cancelled finding available changelists"));
-			}
-			else if(Result == ECommandResult::Failed)
-			{
-				UE_LOG(LogSubmitToolP4, Error, TEXT("Failed to find available changelists."));
-				PrintErrorMessages(UpdateOperation->GetResultInfo());
-			}
-
-			ActiveP4Operations.Remove(UpdateOperation);
-
-			if(ChangelistPtr)
-			{
-				FetchChangelistDataAsync();
-			}
-			else
-			{
-				UE_LOG(LogSubmitToolP4, Error, TEXT("Couldn't retrieve information for CL %s"), *CLID);
-				FModelInterface::SetErrorState();
-			}
-		}));
-}
-
 void FChangelistService::FetchChangelistDataAsync()
 {
-	check(ChangelistPtr.IsValid());
-
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::FetchChangelistDataAsync);
+	UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Fetching changelist"));
 
-	UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Updating CL %s changes from P4"), *GetCLID());
-	TSharedRef<FUpdatePendingChangelistsStatus> UpdatePendingChangelistsOperation = ISourceControlOperation::Create<FUpdatePendingChangelistsStatus>();
-	UpdatePendingChangelistsOperation->SetUpdateFilesStates(true);
-	UpdatePendingChangelistsOperation->SetUpdateShelvedFilesStates(true);
-	FSourceControlChangelistRef Changelist = ChangelistPtr.ToSharedRef();
-	UpdatePendingChangelistsOperation.Get().SetChangelistsToUpdate(MakeArrayView(&Changelist, 1));
+	// Wait for any already running tasks
+	WaitForChangelistData();
 
-	ActiveP4Operations.Add(UpdatePendingChangelistsOperation);
-	CachedSCCProvider->Execute(UpdatePendingChangelistsOperation, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateRaw(this, &FChangelistService::FetchChangelistCallback));
-}
+	// First, launch two "opened" and "describe" commands in parallel
+	OpenedTask = SourceControlService->RunCommand(TEXT("opened"), { });
+	DescribeTask = SourceControlService->RunCommand(TEXT("describe"), { "-S", CLID });
 
+	// Then, wait for both before running an additional "where" command which
+	// is required to build a complete representation of the changelist state.
+	ParseChangelistTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::ParseChangelistTask);
 
-void FChangelistService::FetchChangelistCallback(const FSourceControlOperationRef& UpdateOperation, ECommandResult::Type Result)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::FetchChangelistCallback);
+		check(OpenedTask.IsCompleted())
+		check(DescribeTask.IsCompleted());
 
-	if(Result == ECommandResult::Succeeded)
+		TSharedRef<FSCCommand> OpenedCmd = OpenedTask.GetResult();
+		TSharedRef<FSCCommand> DescribeCmd = DescribeTask.GetResult();
+
+		if (!OpenedCmd->bSuccess || !DescribeCmd->bSuccess)
+		{
+			return FChangelistData{};
+		}
+
+		// Do a first quick parse of the fetched data in order to
+		// collect the set of open and shelved depot paths in the changelist.
+		TSet<FString> DepotFiles;
+		for (const TMap<FString, FString>& Record : OpenedCmd->Values)
+		{
+			const FString* DepotFile = Record.Find(TEXT("depotFile"));
+			const FString* Change = Record.Find(TEXT("change"));
+			if (DepotFile && Change && *Change == CLID)
+			{
+				DepotFiles.Add(*DepotFile);
+			}
+		}
+		for (const TMap<FString, FString>& Record : DescribeCmd->Values)
+		{
+			int32 I = 0;
+			while (const FString* DepotFile = Record.Find(FString::Printf(TEXT("depotFile%d"), I)))
+			{
+				DepotFiles.Add(*DepotFile);
+				++I;
+			}
+		}
+		
+		// Run a sync "where" query inside this task using the collected depot paths to 
+		// build a mapping to local filenames
+		TMap<FString, FString> DepotFileToLocalFile = RunWhereCommandSync(DepotFiles.Array());
+
+		return FChangelistData::Parse(CLID, *DescribeCmd, *OpenedCmd, DepotFileToLocalFile);
+	}, Prerequisites(OpenedTask, DescribeTask));
+
+	// Last, launch a GT task to update the actual model data
+	UpdateChangelistTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]
 	{
 		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Fetch changelist operation succeeded."));
-		PrintMessages(UpdateOperation->GetResultInfo());
 
-		TArray<FSourceControlChangelistRef> Changelists = CachedSCCProvider->GetChangelists(EStateCacheUsage::Use);
-		if (Algo::FindByPredicate(Changelists, [this](const FSourceControlChangelistRef& CL){ return CL->GetIdentifier() == CLID; }))
+		if (Changelist.bIsValid)
 		{
-			// If this is the first time we fetch results from perforce, we cache our CL State object and let the app know 
-			if (!ChangelistState.IsValid())
-			{
-				ChangelistState = CachedSCCProvider->GetState(ChangelistPtr.ToSharedRef(), EStateCacheUsage::Use);
-				CacheChangelistState();
-				PrintFilesAndShelvedFiles();
-				CLReadyCallback.ExecuteIfBound(ChangelistState.IsValid());
-			}
-			// else we simply update our cached stae
-			else
-			{
-				ChangelistState = CachedSCCProvider->GetState(ChangelistPtr.ToSharedRef(), EStateCacheUsage::Use);
-				UpdateCachedChangelistState();
-			}
+			UpdateCachedChangelistData();
 		}
 		else
 		{
-			UE_LOG(LogSubmitToolP4, Error, TEXT("Failed to fetch and update CL %s from P4"), *CLID);
+			CacheChangelistData();
 		}
-	}
-	else if(Result == ECommandResult::Cancelled)
-	{
-		UE_LOG(LogSubmitToolP4, Warning, TEXT("Update operation cancelled."));
-	}
-	else if(Result == ECommandResult::Failed)
-	{
-		UE_LOG(LogSubmitToolP4, Warning, TEXT("Update operation failed."));
-		PrintErrorMessages(UpdateOperation->GetResultInfo());
-	}
-
-	ActiveP4Operations.Remove(UpdateOperation);
+	}, ParseChangelistTask, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 }
 
-void FChangelistService::RevertUnchangedFilesAsync(const FSourceControlOperationComplete& OnRevertComplete)
+void FChangelistService::RevertUnchangedFiles(TFunction<void(const FSCCommand&)> OnComplete)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::RevertUnchangedFiles);
 	UE_LOG(LogSubmitToolP4, Log, TEXT("Reverting unchanged files from CL %s..."), *GetCLID());
-
-	TSharedRef<FRevertUnchanged> RevertUnchangedOperation = ISourceControlOperation::Create<FRevertUnchanged>();
-
-	ActiveP4Operations.Add(RevertUnchangedOperation);
-
-	CachedSCCProvider->Execute(RevertUnchangedOperation, ChangelistPtr, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda(
-		[this, OnRevertComplete](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) {
-
-			// Revert Unchanged returns as failed if there were no files to revert, check ErrorMessages to see actual failures
-			if(Result == ECommandResult::Cancelled)
+	
+	SourceControlService->RunCommand(TEXT("revert"), { TEXT("-a") , TEXT("-c"), GetCLID() }, FOnSCCCommandComplete::CreateLambda(
+		[OnComplete, this](const FSCCommand& Cmd)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::RevertUnchangedFiles_Callback);
+			if (Cmd.bSuccess)
 			{
-				UE_LOG(LogSubmitToolP4, Warning, TEXT("Revert unchanged operation cancelled."));
+				for (const FSCCRecord& Record : Cmd.Values)
+				{
+				}
+				
+				UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s Revert unchanged operation succeeded"), *GetCLID());
 			}
-			else if(Result == ECommandResult::Succeeded)
+			else
 			{
-				UE_LOG(LogSubmitToolP4, Log, TEXT("Revert unchanged operation succeeded."));
-				FilesInCL = ChangelistState->GetFilesStates();
-				FilesDepotPaths.Reset(FilesInCL.Num());
-				PrintFilesAndShelvedFiles();
-			}
-			else if(Operation->GetResultInfo().ErrorMessages.Num() == 0)
-			{
-				UE_LOG(LogSubmitToolP4, Log, TEXT("There were no unchanged files to revert."));
-			}
-			else if(Result == ECommandResult::Failed)
-			{
-				UE_LOG(LogSubmitToolP4, Error, TEXT("CL %s revert unchanged operation failed:"), *GetCLID());
-				PrintErrorMessages(Operation->GetResultInfo());
+				UE_LOG(LogSubmitToolP4, Error, TEXT("CL %s Revert unchanged operation failed:"), *GetCLID());
 			}
 
-			ActiveP4Operations.Remove(Operation);
-			OnRevertComplete.ExecuteIfBound(Operation, Result);
+			if (OnComplete.IsSet())
+			{
+				OnComplete(Cmd);
+			}
 		}
 	));
 }
 
-void FChangelistService::CacheChangelistState()
-{
-	check(ChangelistState);
 
-	OriginalDescription = ChangelistState->GetDescriptionText();
-	CLDescription = ChangelistState->GetDescriptionText().ToString();
-	FilesInCL = ChangelistState->GetFilesStates();
-	ShelvedFilesInCL = ChangelistState->GetShelvedFilesStates();
+void FChangelistService::UpdateP4CLDescriptionSynchronously()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::UpdateP4CLDescriptionSynchronously);
+	if (!CLDescription.Equals(Changelist.Description))
+	{
+		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Saving CL description %s"), *GetCLID());
+		FSCCommand OutputCmd = SourceControlService->RunSyncCommand(TEXT("change"), { TEXT("-o"), GetCLID() });
+
+		if (OutputCmd.bSuccess && OutputCmd.Values.Num() > 0)
+		{
+			FSCCommand ChangeCmd = FSCCommand(TEXT("change"), { TEXT("-i") });
+			ChangeCmd.InputData = ParseP4ChangesOutput(OutputCmd.Values[0], CLDescription);
+			SourceControlService->RunSyncCommand(ChangeCmd);
+
+			if (ChangeCmd.bSuccess)
+			{
+				UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s edit changelist operation succeeded."), *GetCLID());
+				Changelist.Description = CLDescription;
+			}
+			else
+			{
+				UE_LOG(LogSubmitToolP4, Error, TEXT("CL %s edit changelist operation failed"), *GetCLID());
+			}
+		}
+	}
 }
 
-void FChangelistService::UpdateCachedChangelistState()
+void FChangelistService::UpdateP4CLDescription()
 {
-	check(ChangelistState);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::UpdateP4CLDescription);
+
+	if (!CLDescription.Equals(Changelist.Description))
+	{
+		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Saving CL description %s"), *GetCLID());
+		
+		SourceControlService->RunCommand(TEXT("change"), { TEXT("-o"), GetCLID() }, FOnSCCCommandComplete::CreateLambda([this](const FSCCommand& Cmd) {
+			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::UpdateP4CLDescription_change_output_callback);
+			if (Cmd.bSuccess && Cmd.Values.Num() > 0)
+			{
+				FSCCommand ChangeCmd = FSCCommand(TEXT("change"), { TEXT("-i") });
+				ChangeCmd.InputData = ParseP4ChangesOutput(Cmd.Values[0], CLDescription);
+				SourceControlService->RunCommand(MoveTemp(ChangeCmd), FOnSCCCommandComplete::CreateLambda([this](const FSCCommand& Cmd) {
+					TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::UpdateP4CLDescription_change_input_callback);
+					if (Cmd.bSuccess)
+					{
+						UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s edit changelist operation succeeded."), *GetCLID());
+						Changelist.Description = CLDescription;
+					}
+					else
+					{
+						UE_LOG(LogSubmitToolP4, Error, TEXT("CL %s edit changelist operation failed"), *GetCLID());
+					}
+				}));
+			}
+			else
+			{
+				UE_LOG(LogSubmitToolP4, Error, TEXT("CL %s edit changelist operation failed"), *GetCLID());
+
+			}
+		}));		
+	}
+}
+
+static ESCFileState GetLocalFileState(const FString& State)
+{
+	if (State == TEXT("edit"))
+	{
+		return ESCFileState::Edit;
+	}
+	if (State == TEXT("openforadd") || State == TEXT("move/add") || State == TEXT("add"))
+	{
+		return ESCFileState::Add;
+	}
+	if (State == TEXT("markfordelete") || State == TEXT("move/delete") || State == TEXT("delete"))
+	{
+		return ESCFileState::Delete;
+	}
+	if (State == TEXT("integrate") || State == TEXT("branch"))
+	{
+		return ESCFileState::Integrate;
+	}
+
+	// Unknown State
+	ensureMsgf(false, TEXT("GetLocalFileState: Unknown perforce file state: '%s'"), *State);
+	return ESCFileState::Unknown;
+}
+
+FChangelistData FChangelistData::Parse(
+	const FString& CLID,
+	const FSCCommand& DescribeCmd,
+	const FSCCommand& OpenedCmd,
+	const TMap<FString, FString>& DepotFileToLocalFile)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistData::ParseChangelistCommands);
+
+	FChangelistData Out;
+
+	if (!OpenedCmd.bSuccess || !DescribeCmd.bSuccess)
+	{
+		return Out;
+	}
+
+	bool bFoundDescription = false;
+
+	// Opened files
+	for (const TMap<FString, FString>& Record : OpenedCmd.Values)
+	{
+		const FString* DepotFile = Record.Find(TEXT("depotFile"));
+		const FString* Change = Record.Find(TEXT("change"));
+		const FString* Action = Record.Find(TEXT("action"));
+		if (DepotFile && Change && Action)
+		{
+			if (*Change == CLID)
+			{
+				Out.Files.Add(MakeShared<FSCFile>(DepotFileToLocalFile.FindRef(*DepotFile), *DepotFile, GetLocalFileState(*Action)));
+			}
+			Out.AllOpenFiles.Add(*DepotFile, *Change);
+		}
+	}
+
+	// Describe => Shelved files
+	for (const TMap<FString, FString>& Record : DescribeCmd.Values)
+	{
+		if (const FString* Description = Record.Find(TEXT("desc")))
+		{
+			Out.Description = *Description;
+			bFoundDescription = true;
+		}
+		int32 I = 0;
+		while (const FString* DepotFile = Record.Find(FString::Printf(TEXT("depotFile%d"), I)))
+		{
+			const FString* Action = Record.Find(FString::Printf(TEXT("action%d"), I));
+			if (Action)
+			{
+				Out.ShelvedFiles.Add(MakeShared<FSCFile>(DepotFileToLocalFile.FindRef(*DepotFile), *DepotFile, GetLocalFileState(*Action)));
+			}
+			++I;
+		}
+	}
+
+	// Sort and compare open vs. shelved files
+	Algo::StableSortBy(Out.Files, [](const FSCFileRef& File) { return File->GetDepotPath(); });
+	Algo::StableSortBy(Out.ShelvedFiles, [](const FSCFileRef& File) { return File->GetDepotPath(); });
+	Out.bIsShelfComplete = Algo::Compare(Out.Files, Out.ShelvedFiles,
+		[](const FSCFileRef& A, const FSCFileRef& B)
+		{
+			return A->GetDepotPath().Equals(B->GetDepotPath(), ESearchCase::IgnoreCase) && A->GetState() == B->GetState();
+		});
+	
+	// CL is considered valid if the describe command returned a description entry (which could still be empty)
+	Out.bIsValid = bFoundDescription;
+
+	return Out;
+}
+
+void FChangelistService::CacheChangelistData()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::CacheChangelistData);
+	check(ParseChangelistTask.IsCompleted());
+	Changelist = ParseChangelistTask.GetResult();
+	if (Changelist.bIsValid)
+	{
+		CLDescription = Changelist.Description;
+		PrintFilesAndShelvedFiles();
+	}
+	else
+	{
+		UE_LOG(LogSubmitToolP4, Error, TEXT("Couldn't retrieve information for CL %s"), *CLID);
+		FModelInterface::SetErrorState();
+	}
+
+	BroadcastReadyIsValid.Emplace(Changelist.bIsValid);
+}
+
+void FChangelistService::UpdateCachedChangelistData()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::DepotFileToLocalFile);
+	check(ParseChangelistTask.IsCompleted());
+	FChangelistData NewChangelist = ParseChangelistTask.GetResult();
 
 	ETaskArea ChangeType = ETaskArea::None;
 
-	if(!AreCLDescriptionsIdentical())
+	if (NewChangelist.Description.TrimEnd() != Changelist.Description.TrimEnd())
 	{
-		ChangeType |= ETaskArea::Changelist;
-
 		UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s Description was updated outside of Submit Tool while it was still open, Description has been updated to match P4V."), *GetCLID());
-		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("\n - Original Description '%s'\n - Submit Tool Description '%s'\n - New Description '%s'"), *OriginalDescription.ToString(), *CLDescription, *ChangelistState->GetDescriptionText().ToString());
+		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("\n - Original Description '%s'\n - Submit Tool Description '%s'\n - New Description '%s'"),
+			*Changelist.Description, *CLDescription, *NewChangelist.Description);
 
-		OriginalDescription = ChangelistState->GetDescriptionText();
-		CLDescription = ChangelistState->GetDescriptionText().ToString();
+		ChangeType |= ETaskArea::Changelist;
 	}
 
-
-	bool bNewLocalFiles = false;
-	if (ChangelistState->GetFilesStatesNum() == FilesInCL.Num())
-	{
-		const TArray<FSCFileRef>& PendingFileStates = ChangelistState->GetFilesStates();
-		Algo::StableSortBy(PendingFileStates, [](const FSCFileRef& FileState) { return FileState->GetFilename(); });
-		Algo::StableSortBy(FilesInCL, [](const FSCFileRef& FileState) { return FileState->GetFilename(); });
-
-		for (size_t i = 0; i < PendingFileStates.Num(); ++i)
+	bool bNewLocalFiles = !Algo::Compare(NewChangelist.Files, Changelist.Files,
+		[](const FSCFileRef& A, const FSCFileRef& B)
 		{
-			if (!PendingFileStates[i]->GetFilename().Equals(FilesInCL[i]->GetFilename(), ESearchCase::IgnoreCase))
-			{
-				bNewLocalFiles = true;
-				break;
-			}
-		}
-	}
-	else
-	{
-		bNewLocalFiles = true;
-	}
+			return A->GetFilename().Equals(B->GetFilename(), ESearchCase::IgnoreCase) && A->GetState() == B->GetState();
+		});
 
-	if(bNewLocalFiles)
+	if (bNewLocalFiles)
 	{
 		UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s files were updated outside of Submit Tool while it was open, Validation state has been reset"), *GetCLID());
-		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Current ST File info:"));
-		PrintFilesAndShelvedFiles();
 		ChangeType |= ETaskArea::LocalFiles;
-		FilesInCL = ChangelistState->GetFilesStates();
-		FilesDepotPaths.Reset(FilesInCL.Num());
-		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("New P4 File info:"));
-		PrintFilesAndShelvedFiles();
 	}
 
-	bool bNewShelf = false;
-	if (ChangelistState->GetShelvedFilesStatesNum() == ShelvedFilesInCL.Num())
-	{
-		const TArray<FSCFileRef>& P4Shelf = ChangelistState->GetShelvedFilesStates();
-		Algo::StableSortBy(P4Shelf, [](const FSCFileRef& FileState) { return FileState->GetFilename(); });
-		Algo::StableSortBy(ShelvedFilesInCL, [](const FSCFileRef& FileState) { return FileState->GetFilename(); });
-
-		for (size_t i = 0; i < P4Shelf.Num(); ++i)
+	bool bNewShelf = !Algo::Compare(NewChangelist.ShelvedFiles, Changelist.ShelvedFiles,
+		[](const FSCFileRef& A, const FSCFileRef& B)
 		{
-			if (!P4Shelf[i]->GetFilename().Equals(ShelvedFilesInCL[i]->GetFilename(), ESearchCase::IgnoreCase))
-			{
-				bNewShelf = true;
-				break;
-			}
-		}
-	}
-	else
-	{
-		bNewShelf = true;
-	}
+			return A->GetDepotPath().Equals(B->GetDepotPath(), ESearchCase::IgnoreCase) && A->GetState() == B->GetState();
+		});
 
-	if(bNewShelf)
+	if (bNewShelf)
 	{
 		UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s shelved files were updated outside of Submit Tool while it was open, Validation state has been reset"), *GetCLID());
+		ChangeType |= ETaskArea::ShelvedFiles;
+	}
+
+	if (bNewLocalFiles || bNewShelf)
+	{
 		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Current ST File info:"));
 		PrintFilesAndShelvedFiles();
-		ChangeType |= ETaskArea::ShelvedFiles;
-		ShelvedFilesInCL = ChangelistState->GetShelvedFilesStates();
-		ShelvedFilesDepotPaths.Reset(ShelvedFilesInCL.Num());
+	}
+
+	CLDescription = NewChangelist.Description;
+	Changelist = NewChangelist;
+
+	if (bNewLocalFiles || bNewShelf)
+	{
 		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("New P4 File info:"));
 		PrintFilesAndShelvedFiles();
 	}
 
-	CLRefreshCallback.ExecuteIfBound(ChangeType);
+	BroadcastRefreshChangeType.Emplace(ChangeType);
 }
 
-bool FChangelistService::AreCLDescriptionsIdentical() const
+void FChangelistService::Submit(const FString& InDescriptionAddendum, TFunction<void(const FSCCommand&)> OnComplete)
 {
-	const FString NewDescription = ChangelistState->GetDescriptionText()
-		.ToString()
-		.TrimStartAndEnd()
-		.TrimChar('\n');
-
-	const FString CurrentDescription = OriginalDescription
-		.ToString()
-		.TrimStartAndEnd()
-		.TrimChar('\n');
-
-	return NewDescription.Equals(CurrentDescription, ESearchCase::IgnoreCase);
-}
-
-void FChangelistService::PrintMessages(const FSourceControlResultInfo& ResultInfo) const
-{
-	for(const FText& Msg : ResultInfo.InfoMessages)
-	{
-		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("%s"), *Msg.ToString());
-	}
-}
-
-void FChangelistService::PrintErrorMessages(const FSourceControlResultInfo& ResultInfo) const
-{
-	for(const FText& errorMsg : ResultInfo.ErrorMessages)
-	{
-		UE_LOG(LogSubmitToolP4, Error, TEXT("%s"), *errorMsg.ToString());
-	}
-}
-
-void FChangelistService::Submit(const FString& InDescriptionAddendum, const FSourceControlOperationComplete& OnSubmitComplete)
-{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistData::Submit);
 	UE_LOG(LogSubmitToolP4, Warning, TEXT("Submit in progress for CL: %s. Please wait..."), *GetCLID());
 
-	TSharedRef<FCheckIn, ESPMode::ThreadSafe> CheckinOp = ISourceControlOperation::Create<FCheckIn>();
+	FString FinalDescription = WriteToString<1024>(CLDescription, InDescriptionAddendum).ToString();
 
-	FString FinalDescription = FString::Format(TEXT("{0}{1}"), { CLDescription, InDescriptionAddendum });
+	FSCCommand SubmitCommand = FSCCommand(TEXT("submit"), { TEXT("-f"), TEXT("revertunchanged"),  TEXT("-i") });
 
-	CheckinOp->SetDescription(FText::FromString(FinalDescription));
 
-	ActiveP4Operations.Add(CheckinOp);
+	TArray<FString> DepotPathFiles;
 
-	CachedSCCProvider->Execute(CheckinOp, ChangelistPtr, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda(
-		[this, OnSubmitComplete](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) {
-			if(Result == ECommandResult::Failed)
+	Algo::Transform(Changelist.Files, DepotPathFiles, [](const FSCFileRef& InFile) { return InFile->GetDepotPath(); });
+
+	// -i needs each description line and each depot filepath to be prepended by \t
+	FinalDescription.ReplaceInline(TEXT("\n"), TEXT("\n\t"));
+	SubmitCommand.InputData = FString::Printf(TEXT("Change: %s\nDescription:\n\t%s\nFiles:\n\t%s"), *CLID, *FinalDescription, *FSubmitToolCoreUtils::StringBuilderJoin<2048>(DepotPathFiles, TEXT("\n\t")));
+
+	SourceControlService->RunCommand(MoveTemp(SubmitCommand), FOnSCCCommandComplete::CreateLambda(
+		[OnComplete, this](const FSCCommand& Cmd)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistData::Submit_callback);
+
+			if (Cmd.bSuccess)
 			{
-				UE_LOG(LogSubmitToolP4, Error, TEXT("CL %s submit operation failed:"), *GetCLID());
-				PrintErrorMessages(Operation->GetResultInfo());
+				UE_LOG(LogSubmitToolP4, Log, TEXT("Submit operation succeeded"));
 			}
-			else if(Result == ECommandResult::Succeeded)
-			{
-				TSharedRef<FCheckIn> CheckIn = StaticCastSharedRef<FCheckIn>(Operation);
-				UE_LOG(LogSubmitToolP4, Log, TEXT("Submit operation succeeded: %s"), *CheckIn->GetSuccessMessage().ToString());
-			}
-			else if(Result == ECommandResult::Cancelled)
-			{
+			else if(Cmd.bDroppedConnection)
+			{ 
 				UE_LOG(LogSubmitToolP4, Warning, TEXT("Submit operation cancelled."));
 			}
-
-			ActiveP4Operations.Remove(Operation);
-			OnSubmitComplete.ExecuteIfBound(Operation, Result);
-		}
-	));
-}
-
-void FChangelistService::SendCLDescriptionToP4(EConcurrency::Type Concurrency, FOnP4OperationCompleteDelegate InCallback)
-{
-	if(!CLDescription.Equals(OriginalDescription.ToString()))
-	{
-		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Saving CL %s"), *GetCLID());
-		TSharedRef<FEditChangelist, ESPMode::ThreadSafe> EditCLOp = ISourceControlOperation::Create<FEditChangelist>();
-		EditCLOp->SetDescription(FText::FromString(CLDescription));
-
-		ActiveP4Operations.Add(EditCLOp);
-
-		CachedSCCProvider->Execute(EditCLOp, ChangelistPtr, Concurrency, FSourceControlOperationComplete::CreateLambda(
-			[this, InCallback](const FSourceControlOperationRef& UpdateOperation, ECommandResult::Type Result) {
-				if(Result == ECommandResult::Failed)
-				{
-					UE_LOG(LogSubmitToolP4, Error, TEXT("CL %s edit changelist operation %s failed:"), *GetCLID(), *UpdateOperation->GetName().ToString());
-					PrintErrorMessages(UpdateOperation->GetResultInfo());
-				}
-				else if(Result == ECommandResult::Succeeded)
-				{
-					UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s edit changelist operation succeeded."), *GetCLID());
-					OriginalDescription = FText::FromString(CLDescription);
-				}
-				else if(Result == ECommandResult::Cancelled)
-				{
-					UE_LOG(LogSubmitToolP4, Warning, TEXT("CL %s edit changelist operation cancelled."), *GetCLID());
-				}
-
-				ActiveP4Operations.Remove(UpdateOperation);
-
-				InCallback.ExecuteIfBound();
+			else
+			{
+				UE_LOG(LogSubmitToolP4, Warning, TEXT("Submit operation failed."));
 			}
-		));
-	}
-	else
-	{
-		InCallback.ExecuteIfBound();
-	}
+
+			if (OnComplete.IsSet())
+			{
+				OnComplete(Cmd);
+			}
+
+		}));
 }
 
-void FChangelistService::DeleteShelvedFiles(const FSourceControlOperationComplete& OnDeleteComplete)
+void FChangelistService::DeleteShelvedFiles(TFunction<void(const FSCCommand&)> OnDeleteComplete)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::DeleteShelvedFiles);
 	UE_LOG(LogSubmitToolP4, Log, TEXT("Removing shelved files in CL %s..."), *GetCLID());
-	const TSharedRef<FDeleteShelved, ESPMode::ThreadSafe> DeleteShelvedOp = ISourceControlOperation::Create<FDeleteShelved>();
 
-	ActiveP4Operations.Add(DeleteShelvedOp);
+	SourceControlService->RunCommand(TEXT("shelve"), { TEXT("-d") , TEXT("-c"), GetCLID() }, FOnSCCCommandComplete::CreateLambda(
+		[OnDeleteComplete, this](const FSCCommand& Cmd)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::DeleteShelvedFiles_callback);
 
-	CachedSCCProvider->Execute(DeleteShelvedOp, ChangelistPtr, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda(
-		[this, OnDeleteComplete](const FSourceControlOperationRef& DeleteShelvedOp, ECommandResult::Type Result) {
-			if(Result == ECommandResult::Failed)
+			if (Cmd.bSuccess)
 			{
-				UE_LOG(LogSubmitToolP4, Error, TEXT("CL %s delete shelved operation failed:"), *GetCLID());
-
-				PrintErrorMessages(DeleteShelvedOp->GetResultInfo());
+				Changelist.ShelvedFiles.Reset();
+				UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s delete shelf operation succeeded"), *GetCLID());
 			}
-			else if(Result == ECommandResult::Succeeded)
+			else if (Cmd.bDroppedConnection)
 			{
-				ShelvedFilesInCL.Reset();
-				ShelvedFilesDepotPaths.Reset();
-				UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s delete shelved operation succeeded"), *GetCLID());
+				UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s delete shelf operation cancelled"), *GetCLID());
 			}
-			else if(Result == ECommandResult::Cancelled)
+			else
 			{
-				UE_LOG(LogSubmitToolP4, Warning, TEXT("CL %s delete shelved operation cancelled."), *GetCLID());
+				UE_LOG(LogSubmitToolP4, Error, TEXT("CL %s delete shelf operation failed:"), *GetCLID());
 			}
 
-			ActiveP4Operations.Remove(DeleteShelvedOp);
-			OnDeleteComplete.ExecuteIfBound(DeleteShelvedOp, Result);
+			if (OnDeleteComplete.IsSet())
+			{
+				OnDeleteComplete(Cmd);
+			}
 		}
 	));
 }
 
-void FChangelistService::CreateShelvedFiles(const FSourceControlOperationComplete& OnCreateComplete)
+void FChangelistService::ReplaceShelvedFiles(TFunction<void(const FSCCommand&)> OnComplete)
 {
-	UE_LOG(LogSubmitToolP4, Log, TEXT("Creating shelved files for CL %s..."), *GetCLID());
-	const TSharedRef<FShelve, ESPMode::ThreadSafe> CreateShelvedOp = ISourceControlOperation::Create<FShelve>();
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::ReplaceShelvedFiles);
+	UE_LOG(LogSubmitToolP4, Log, TEXT("Replacing shelved files in CL %s..."), *GetCLID());
 
-	ActiveP4Operations.Add(CreateShelvedOp);
+	SourceControlService->RunCommand(TEXT("shelve"), { TEXT("-r") , TEXT("-c"), GetCLID() }, FOnSCCCommandComplete::CreateLambda(
+		[OnComplete, this](const FSCCommand& Cmd)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::ReplaceShelvedFiles_callback);
 
-	CachedSCCProvider->Execute(CreateShelvedOp, ChangelistPtr, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda(
-		[this, OnCreateComplete](const FSourceControlOperationRef& CreateShelvedOp, ECommandResult::Type Result) {
-			if(Result == ECommandResult::Failed)
+			if (Cmd.bSuccess)
 			{
-				UE_LOG(LogSubmitToolP4, Error, TEXT("CL %s create shelved operation failed:"), *GetCLID());
-
-				PrintErrorMessages(CreateShelvedOp->GetResultInfo());
-			}
-			else if(Result == ECommandResult::Succeeded)
-			{
-				ShelvedFilesInCL = ChangelistState->GetShelvedFilesStates();
-				ShelvedFilesDepotPaths.Reset(ShelvedFilesInCL.Num());
+				UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s replace shelf operation succeeded"), *GetCLID());
+				Changelist.ShelvedFiles = ParseShelvedFilesFromP4(Cmd);
 
 				TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
 
@@ -478,20 +492,65 @@ void FChangelistService::CreateShelvedFiles(const FSourceControlOperationComplet
 					CacheService->SetLastShelfKnownUpToDate(GetCLID(), FDateTime::UtcNow());
 				}
 				bIsShelfReady = true;
-				UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s create shelved operation succeeded"), *GetCLID());
 			}
-			else if(Result == ECommandResult::Cancelled)
+			else if (Cmd.bDroppedConnection)
 			{
-				UE_LOG(LogSubmitToolP4, Warning, TEXT("CL %s create shelved operation cancelled."), *GetCLID());
+				UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s replace shelf operation cancelled"), *GetCLID());
+			}
+			else
+			{
+				UE_LOG(LogSubmitToolP4, Error, TEXT("CL %s replace shelf operation failed"), *GetCLID());
 			}
 
-			ActiveP4Operations.Remove(CreateShelvedOp);
-			OnCreateComplete.ExecuteIfBound(CreateShelvedOp, Result);
+			if (OnComplete.IsSet())
+			{
+				OnComplete(Cmd);
+			}
 		}
 	));
 }
 
-void FChangelistService::UpdateShelvedFiles(TArray<FString> InFiles, TFunction<void(bool)> OnComplete)
+void FChangelistService::CreateShelvedFiles(TFunction<void(const FSCCommand&)> OnComplete)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::CreateShelvedFiles);
+	UE_LOG(LogSubmitToolP4, Log, TEXT("Creating shelf for CL %s..."), *GetCLID());
+
+	SourceControlService->RunCommand(TEXT("shelve"), { TEXT("-c"), GetCLID() }, FOnSCCCommandComplete::CreateLambda(
+		[OnComplete, this](const FSCCommand& Cmd)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::CreateShelvedFiles_callback);
+
+			if (Cmd.bSuccess)
+			{
+				UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s create shelf operation succeeded"), *GetCLID());
+				Changelist.ShelvedFiles = ParseShelvedFilesFromP4(Cmd);
+
+				TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
+				if (CacheService.IsValid())
+				{
+					CacheService->SetLastShelfKnownUpToDate(GetCLID(), FDateTime::UtcNow());
+				}
+
+				bIsShelfReady = true;
+			}
+			else if (Cmd.bDroppedConnection)
+			{
+				UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s create shelf operation cancelled"), *GetCLID());
+			}
+			else
+			{
+				UE_LOG(LogSubmitToolP4, Error, TEXT("CL %s create shelf operation failed"), *GetCLID());
+			}
+
+			if (OnComplete.IsSet())
+			{
+				OnComplete(Cmd);
+			}
+		}
+	));
+}
+
+void FChangelistService::UpdateShelvedFiles(TArray<FString> InFiles, TFunction<void(const FSCCommand&)> OnComplete)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::UpdateShelvedFiles);
 	InFiles.Insert(TEXT("-f"), 0);
@@ -501,6 +560,8 @@ void FChangelistService::UpdateShelvedFiles(TArray<FString> InFiles, TFunction<v
 	SourceControlService->RunCommand(TEXT("shelve"), MoveTemp(InFiles), FOnSCCCommandComplete::CreateLambda(
 		[OnComplete, this](const FSCCommand& Cmd)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::UpdateShelvedFiles_callback);
+
 			if (Cmd.bSuccess)
 			{
 				TSharedPtr<ICacheDataService> CacheService = ServiceProvider->GetService<ICacheDataService>();
@@ -512,56 +573,41 @@ void FChangelistService::UpdateShelvedFiles(TArray<FString> InFiles, TFunction<v
 				UE_LOG(LogSubmitToolP4, Log, TEXT("CL %s shelved files have been updated"), *GetCLID());
 				bIsShelfReady = true;
 			}
+			else if (Cmd.bDroppedConnection)
+			{
+				UE_LOG(LogSubmitToolP4, Log, TEXT("Update shelf operation was cancelled"), *GetCLID());
+			}
+			else
+			{
+				UE_LOG(LogSubmitToolP4, Error, TEXT("Update shelf operation failed"), *GetCLID());
+			}
 
 			if (OnComplete != nullptr)
 			{
-				OnComplete(Cmd.bSuccess);
+				OnComplete(Cmd);
 			}
 		}));
 }
 
 bool FChangelistService::P4Tick(float DeltaTime)
 {
-	for(const TSharedRef<ISourceControlOperation>& operation : ActiveP4Operations)
+	if (BroadcastReadyIsValid.IsSet())
 	{
-		UE_LOG(LogSubmitToolP4, Log, TEXT("%s operation still in progress: %s"), *operation->GetName().ToString(), *operation->GetInProgressString().ToString());
+		CLReadyCallback.ExecuteIfBound(BroadcastReadyIsValid.GetValue());
+		BroadcastReadyIsValid.Reset();
 	}
-
+	if (BroadcastRefreshChangeType.IsSet())
+	{
+		CLRefreshCallback.ExecuteIfBound(BroadcastRefreshChangeType.GetValue());
+		BroadcastRefreshChangeType.Reset();
+	}
 	return true;
 }
 
-
-bool FChangelistService::IsP4OperationRunning(FName OperationName)
+void FChangelistService::CancelP4Operations()
 {
-	if(OperationName == FName())
-	{
-		return ActiveP4Operations.Num() > 0 || SourceControlService->IsBusy();
-	}
-
-	for(const TSharedRef<ISourceControlOperation>& Operation : ActiveP4Operations)
-	{
-		if(Operation->GetName().IsEqual(OperationName, ENameCase::IgnoreCase))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
-void FChangelistService::CancelP4Operations(FName OperationName)
-{
-	for(const TSharedRef<ISourceControlOperation>& Operation : ActiveP4Operations)
-	{
-		if(OperationName.IsNone() || Operation->GetName().IsEqual(OperationName, ENameCase::IgnoreCase))
-		{
-			if(CachedSCCProvider->CanCancelOperation(Operation))
-			{
-				CachedSCCProvider->CancelOperation(Operation);
-				UE_LOG(LogSubmitToolP4, Warning, TEXT("P4 Operation %s cancelling requested"), *Operation->GetName().ToString())
-			}
-		}
-	}
+	UE_LOG(LogSubmitToolP4, Warning, TEXT("P4 Operations cancel requested"))
+	SourceControlService->RequestCancel();
 }
 
 void FChangelistService::CreateCLFromDefaultCL()
@@ -570,248 +616,214 @@ void FChangelistService::CreateCLFromDefaultCL()
 
 	// If we try to open submit tool with the default cl: Update all CL Status -> create a new CL -> move files from default to the new CL -> regular flow
 	UE_LOG(LogSubmitToolP4, Log, TEXT("Default changelist is not supported by Submit Tool, creating a new CL and moving files..."));
+	SourceControlService->RunCommand(TEXT("change"), { TEXT("-o") }, FOnSCCCommandComplete::CreateLambda(
+		[this](const FSCCommand& InCmd) {
+			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::CreateCLFromDefaultCL_Change_Output);
 
-	TSharedRef<FUpdatePendingChangelistsStatus> UpdatePendingChangelistsOperation = ISourceControlOperation::Create<FUpdatePendingChangelistsStatus>();
-	UpdatePendingChangelistsOperation->SetUpdateFilesStates(true);
-	UpdatePendingChangelistsOperation->SetUpdateAllChangelists(true);
-
-	ActiveP4Operations.Add(UpdatePendingChangelistsOperation);
-
-	CachedSCCProvider->Execute(UpdatePendingChangelistsOperation, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda(
-		[this](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) {
-			TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::CreateCLFromDefaultCL_Callback);
-
-			ActiveP4Operations.Remove(Operation);
-
-			if(Result == ECommandResult::Failed)
+			if (InCmd.bSuccess)
 			{
-				UE_LOG(LogSubmitToolP4, Error, TEXT("Failed to fetch changelists from p4."));
-				PrintErrorMessages(Operation->GetResultInfo());
-			}
-			else if(Result == ECommandResult::Succeeded)
-			{
+				FSCCommand Command = FSCCommand(TEXT("change"), { TEXT("-i") });
+				Command.InputData = ParseP4ChangesOutput(InCmd.Values[0], Parameters.NewChangelistMessage);
 
-				TArray<FString> FilesInDefault;
-				for(const FSourceControlChangelistPtr cl : CachedSCCProvider->GetChangelists(EStateCacheUsage::Use))
-				{
-					if(cl->IsDefault())
-					{
-						for(FSCFileRef file : CachedSCCProvider->GetState(cl.ToSharedRef(), EStateCacheUsage::Use)->GetFilesStates())
+				SourceControlService->RunCommand(MoveTemp(Command), FOnSCCCommandComplete::CreateLambda(
+					[this](const FSCCommand& InCmd) {
+						TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::CreateCLFromDefaultCL_Change_Input);
+						if (InCmd.bSuccess)
 						{
-							FilesInDefault.Emplace(file->GetFilename());
-						}
-					}
-				}
-
-				TSharedRef<FNewChangelist, ESPMode::ThreadSafe> NewCLOp = ISourceControlOperation::Create<FNewChangelist>();
-
-				FStringFormatNamedArguments FormatArgs = { 
-					{ TEXT("FileCount") ,FilesInDefault.Num() }
-				};
-
-				NewCLOp->SetDescription(FText::FromString(FString::Format(*Parameters.NewChangelistMessage, FormatArgs)));
-
-				ActiveP4Operations.Add(NewCLOp);
-
-				CachedSCCProvider->Execute(NewCLOp, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda(
-					[this, FilesInDefault](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) {
-						ActiveP4Operations.Remove(Operation);
-
-						if(Result == ECommandResult::Failed)
-						{
-							UE_LOG(LogSubmitToolP4, Error, TEXT("Failed to create new changelist from default"));
-							PrintErrorMessages(Operation->GetResultInfo());
-						}
-						else if(Result == ECommandResult::Succeeded)
-						{
-							TSharedRef<FNewChangelist> NewCLOp = StaticCastSharedRef<FNewChangelist>(Operation);
-							ChangelistPtr = NewCLOp->GetNewChangelist();
-							ChangelistState = CachedSCCProvider->GetState(ChangelistPtr.ToSharedRef(), EStateCacheUsage::Use);
-
-							OriginalDescription = ChangelistState->GetDescriptionText();
-							CLDescription = ChangelistState->GetDescriptionText().ToString();
-
-
-							TSharedRef<FMoveToChangelist> MoveOp = ISourceControlOperation::Create<FMoveToChangelist>();
-
-							ActiveP4Operations.Add(MoveOp);
-							CachedSCCProvider->Execute(MoveOp, ChangelistPtr, FilesInDefault, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda(
-								[this, FileCount = FilesInDefault.Num()](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) {
-									ActiveP4Operations.Remove(Operation);
-									if(Result == ECommandResult::Failed)
+							for (const FText& Message : InCmd.Results.InfoMessages)
+							{
+								// Perforce message format is "Change XXXXXX created ..." it doesn't return it as a value so parse it from the message
+								const FString StringMessage = Message.ToString();
+								TStringBuilder<16> CLBuilder;
+								for (int32 i = 7; i < StringMessage.Len() && StringMessage[i] != TCHAR(' '); ++i)
+								{
+									if (FChar::IsDigit(StringMessage[i]))
 									{
-										UE_LOG(LogSubmitToolP4, Error, TEXT("Move files to CL failed"));
-										PrintErrorMessages(Operation->GetResultInfo());
+										CLBuilder.AppendChar(StringMessage[i]);
 									}
-									else if(Result == ECommandResult::Succeeded)
-									{
-										FilesInCL = ChangelistState->GetFilesStates();
-										FilesDepotPaths.Reset(FilesInCL.Num());
-										ShelvedFilesInCL = ChangelistState->GetShelvedFilesStates();
-										ShelvedFilesDepotPaths.Reset(ShelvedFilesInCL.Num());
-										CLID = ChangelistPtr->GetIdentifier();
-										FConfiguration::AddOrUpdateEntry(TEXT("$(CL)"), GetCLID());
+								}
 
-										UE_LOG(LogSubmitToolP4, Log, TEXT("Created CL %s and moved with %d files from the default CL."), *ChangelistPtr->GetIdentifier(), FileCount);
-										UE_LOG(LogSubmitToolDebug, Log, TEXT("ChangeListService CLID Updated to %s"), *GetCLID());
-										UE_LOG(LogSubmitToolDebug, Log, TEXT("Configuration updated value $(CL) to %s"), *GetCLID());
+								if (CLBuilder.Len() != 0)
+								{
+									CLID = CLBuilder.ToString();
+									FConfiguration::AddOrUpdateEntry(TEXT("$(CL)"), GetCLID());
+									UE_LOG(LogSubmitToolP4, Log, TEXT("Created CL %s from default."), *CLID);
+								}
+								else
+								{
+									UE_LOG(LogSubmitToolP4Debug, Error, TEXT("Couldn't retrieve the created CL number."));
+								}
+							}
 
-										CLReadyCallback.ExecuteIfBound(ChangelistState.IsValid());
-									}
-									else if(Result == ECommandResult::Cancelled)
-									{
-										UE_LOG(LogSubmitToolP4, Warning, TEXT("Move files to CL cancelled."), *GetCLID());
-									}
-								}));
-						}
-						else if(Result == ECommandResult::Cancelled)
-						{
-							UE_LOG(LogSubmitToolP4, Warning, TEXT("Create new CL was cancelled."), *GetCLID());
+							FetchChangelistDataAsync();
 						}
 					}
 				));
 			}
-			else if(Result == ECommandResult::Cancelled)
-			{
-				UE_LOG(LogSubmitToolP4, Warning, TEXT("CL %s edit changelist operation cancelled."), *GetCLID());
-			}
-		}));
+		}
+	));
 }
 
 void FChangelistService::PrintFilesAndShelvedFiles() const
 {
-	if(FilesInCL.Num() > 0)
+	if (Changelist.Files.Num() > 0)
 	{
 		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Files in CL:"));
-		for(const FSCFileRef& File : FilesInCL)
+		for(const FSCFileRef& File : Changelist.Files)
 		{
-			UE_LOG(LogSubmitToolP4Debug, Log, TEXT("\t%s"), *File->GetFilename());
+			UE_LOG(LogSubmitToolP4Debug, Log, TEXT("\t%s - %s"), *File->GetFilename(), *File->GetDepotPath());
 		}
 	}
 
-	if(ShelvedFilesInCL.Num() > 0)
+	if (Changelist.ShelvedFiles.Num() > 0)
 	{
 		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Shelved Files in CL:"));
-		for(const FSCFileRef& File : ShelvedFilesInCL)
+		for(const FSCFileRef& File : Changelist.ShelvedFiles)
 		{
-			UE_LOG(LogSubmitToolP4Debug, Log, TEXT("\t%s"), *File->GetFilename());
+			UE_LOG(LogSubmitToolP4Debug, Log, TEXT("\t%s - %s"), *File->GetFilename(), *File->GetDepotPath());
 		}
 	}
 }
-UE::Tasks::TTask<TSharedRef<FSCCommand>> FChangelistService::LaunchGetOpenedFilesDepotPaths() const
+
+TArray<FSCFileRef> FChangelistService::ParseShelvedFilesFromP4(const FSCCommand& InCmd)
 {
-	return SourceControlService->RunCommand(TEXT("opened"), { });
+	TArray<FSCFileRef> NewShelvedFiles;
+	TArray<FString> WhereFiles;
+	TMap<FString, ESCFileState> WhereStates;
+	for (const FSCCRecord& Record : InCmd.Values)
+	{
+		const FString* DepotFile = Record.Find(TEXT("depotFile"));
+		const FString* Action = Record.Find(TEXT("action"));
+		if (DepotFile && Action)
+		{
+			ESCFileState State = GetLocalFileState(*Action);
+
+			// Check if it was already in the shelf before
+			FSCFileRef* FoundFile = Changelist.ShelvedFiles.FindByPredicate([&DepotFile](const FSCFileRef& InFileRef) { return InFileRef->GetDepotPath().Equals(*DepotFile, ESearchCase::IgnoreCase); });
+			if (FoundFile != nullptr)
+			{
+				(*FoundFile)->UpdateState(State);
+				NewShelvedFiles.Add(*FoundFile);
+			}
+			else
+			{
+				// Look into the local files to see if we know about locations for this one already
+				FoundFile = Changelist.Files.FindByPredicate([&DepotFile](const FSCFileRef& InFileRef) { return InFileRef->GetDepotPath().Equals(*DepotFile, ESearchCase::IgnoreCase); });
+				if (FoundFile != nullptr)
+				{
+					NewShelvedFiles.Add(MakeShared<FSCFile>((*FoundFile)->GetFilename(), *DepotFile, State));
+				}
+				else
+				{
+					// Needs a p4 where to figure out the local filepath
+					WhereFiles.Add(*DepotFile);
+					WhereStates.Add(*DepotFile, State);
+				}
+			}
+		}
+	}
+
+	if (WhereFiles.Num() > 0)
+	{
+		TMap<FString, FString> WhereResults = RunWhereCommandSync(MoveTemp(WhereFiles));
+
+		for (const TPair<FString, FString>& WhereEntry : WhereResults)
+		{
+			NewShelvedFiles.Add(MakeShared<FSCFile>(WhereEntry.Value, WhereEntry.Key, WhereStates[WhereEntry.Key]));
+		}
+	}
+
+	return NewShelvedFiles;
 }
 
-void FChangelistService::ParseOpenedFilesDepotPaths(TSharedRef<FSCCommand> InCompletedSCCommand)
+TMap<FString, FString> FChangelistService::RunWhereCommandSync(TArray<FString>&& InDepotPaths)
 {
-	FilesDepotPaths.Reset();
-	OpenFilesInChangelists.Reset();
-	if (InCompletedSCCommand->bSuccess)
+	TMap<FString, FString> DepotFileToLocalFile;
+	FSCCommand WhereCmd = SourceControlService->RunSyncCommand(TEXT("where"), MoveTemp(InDepotPaths));
+	if (WhereCmd.bSuccess)
 	{
-		for (const TMap<FString, FString>& Record : InCompletedSCCommand->Values)
+		for (const TMap<FString, FString>& Record : WhereCmd.Values)
 		{
 			const FString* DepotFile = Record.Find(TEXT("depotFile"));
-			const FString* Change = Record.Find(TEXT("change"));
-			if (DepotFile && Change)
+			const FString* Path = Record.Find(TEXT("path"));
+			if (DepotFile && Path)
 			{
-				if (*Change == CLID)
-				{
-					FilesDepotPaths.Add(*DepotFile);
-				}
-				OpenFilesInChangelists.Add(*DepotFile, *Change);
+				DepotFileToLocalFile.Add(*DepotFile, *Path);
 			}
 		}
 	}
+
+	return DepotFileToLocalFile;
 }
-UE::Tasks::TTask<TSharedRef<FSCCommand>> FChangelistService::LaunchGetShelvedFilesDepotPaths() const
+void FChangelistService::WaitForChangelistData()
 {
-	return SourceControlService->RunCommand(TEXT("describe"), { "-S", CLID });
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::WaitForChangelistData);
+	UpdateChangelistTask.Wait();
+	OpenedTask = {};
+	DescribeTask = {};
+	ParseChangelistTask = {};
+	UpdateChangelistTask = {};
 }
 
-void FChangelistService::ParseShelvedFilesDepotPaths(TSharedRef<FSCCommand> InCompletedSCCommand)
+FString FChangelistService::ParseP4ChangesOutput(const FSCCRecord& InP4ChangeOutputRecords, const FString& InReplaceDescription)
 {
-	ShelvedFilesDepotPaths.Reset();
-	if (InCompletedSCCommand->bSuccess)
+	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::ParseP4ChangesOutput);
+
+	TStringBuilder<1024> Buffer;
+	for (const TPair<FString, FString>& RecordPair : InP4ChangeOutputRecords)
 	{
-		for (const TMap<FString, FString>& Record : InCompletedSCCommand->Values)
+		// Skip some fields that aren't required
+		if (RecordPair.Key == TEXT("Date") ||
+			RecordPair.Key == TEXT("Type") ||
+			RecordPair.Key == TEXT("specFormatted") ||
+			RecordPair.Key == TEXT("func"))
 		{
-			int32 I = 0;
-			FString PathsKey = FString::Printf(TEXT("depotFile%d"), I);
-			while (Record.Contains(PathsKey))
+			continue;
+		}
+		else if (RecordPair.Key == TEXT("extraTag0"))
+		{
+			// Changelists with shelved files will have additional tags which will be rejected in the edit
+			break;
+		}
+
+		if (RecordPair.Key == TEXT("Description"))
+		{
+			// Description case: we will replace the current description by the new one provided
+			Buffer.Append(TEXT("Description:\n"));
 			{
-				ShelvedFilesDepotPaths.Add(Record[PathsKey]);
-				++I;
-				PathsKey = FString::Printf(TEXT("depotFile%d"), I);
+				TArray<FString> DescLines;
+				InReplaceDescription.ParseIntoArray(DescLines, TEXT("\n"), false);
+				for (const FString& DescLine : DescLines)
+				{
+					Buffer.Append(TEXT("\t"));
+					Buffer.Append(DescLine);
+					Buffer.Append(TEXT("\n"));
+				}
 			}
+			Buffer.Append(TEXT("\n"));
+		}
+		else if (RecordPair.Key.Contains(TEXT("Files")))
+		{
+			if (RecordPair.Key == TEXT("Files0"))
+			{
+				Buffer.Append(TEXT("Files:\n"));
+			}
+
+			Buffer.Append(TEXT("\t"));
+			Buffer.Append(RecordPair.Value);
+			Buffer.Append(TEXT("\n\n"));
+		}
+		else
+		{
+			// General case: just put back what is already present in the record
+			Buffer.Append(RecordPair.Key);
+			Buffer.Append(TEXT(":\t"));
+			Buffer.Append(RecordPair.Value);
+			Buffer.Append(TEXT("\n\n"));
 		}
 	}
-}
 
-void FChangelistService::WaitForInitialP4RunTasks()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::WaitForInitialP4RunTasks);
-
-	if (InitialP4OpenedFilesTask.IsValid())
-	{
-		ParseOpenedFilesDepotPaths(InitialP4OpenedFilesTask.GetResult());
-		InitialP4OpenedFilesTask = {};
-	}
-
-	if (InitialP4ShelvedFilesTask.IsValid())
-	{
-		ParseShelvedFilesDepotPaths(InitialP4ShelvedFilesTask.GetResult());
-		InitialP4ShelvedFilesTask = {};
-	}
-}
-
-const TArray<FString>& FChangelistService::GetOpenedFilesDepotPaths()
-{
-	check(IsInGameThread());
-	WaitForInitialP4RunTasks();
-
-	if (FilesDepotPaths.IsEmpty() && !FilesInCL.IsEmpty())
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::GetOpenedFilesDepotPaths);
-		ParseOpenedFilesDepotPaths(LaunchGetOpenedFilesDepotPaths().GetResult());
-	}
-
-	return FilesDepotPaths;
-}
-
-const TArray<FString>& FChangelistService::GetShelvedFilesDepotPaths()
-{
-	check(IsInGameThread());
-	WaitForInitialP4RunTasks();
-
-	// Don't bother with the default CL
-	if (CLID.Equals("default", ESearchCase::IgnoreCase))
-	{
-		return ShelvedFilesDepotPaths;
-	}
-
-	if (ShelvedFilesDepotPaths.IsEmpty() && !ShelvedFilesInCL.IsEmpty())
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::GetShelvedFilesDepotPaths);
-		ShelvedFilesDepotPaths.Reset();
-		ParseShelvedFilesDepotPaths(LaunchGetShelvedFilesDepotPaths().GetResult());
-	}
-
-	return ShelvedFilesDepotPaths;
-}
-
-const TMap<FString, FString>& FChangelistService::GetOpenFilesInChangelists()
-{
-	check(IsInGameThread());
-	WaitForInitialP4RunTasks();
-
-	if (OpenFilesInChangelists.IsEmpty())
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::GetOpenFilesInChangelists);
-		ParseOpenedFilesDepotPaths(LaunchGetOpenedFilesDepotPaths().GetResult());
-	}
-
-	return OpenFilesInChangelists;
+	return Buffer.ToString();
 }
 
 void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FString>)> OnComplete)
@@ -820,7 +832,7 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 
 	TArray<FString> FilePathsOutOfDate;
 
-	if (GetOpenedFilesDepotPaths() != GetShelvedFilesDepotPaths())
+	if (!Changelist.bIsShelfComplete)
 	{
 		if(OnComplete)
 		{
@@ -837,7 +849,7 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 		if (LastShelf != FDateTime::MinValue())
 		{
 			FFileManagerGeneric FileManager;
-			for (const FSCFileRef& File : FilesInCL)
+			for (const FSCFileRef& File : Changelist.Files)
 			{
 				FString Filename = File->GetFilename();
 				FFileStatData FileModifiedDate = FileManager.GetStatData(*Filename);
@@ -866,11 +878,15 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 	{
 		bDiffTaskRunning = true;
 		// Real p4 diff
-		UE_LOG(LogSubmitToolP4, Log, TEXT("Checking Shelf diff with local files..."));
-		TArray<FString> DiffArgs = GetOpenedFilesDepotPaths();
-		for (FString& FilePath : DiffArgs)
+		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Checking Shelf diff with local files..."));
+		TArray<FString> DiffArgs;
+		DiffArgs.Reserve(GetFilesInCL().Num());
+		for (const FSCFileRef& File : GetFilesInCL())
 		{
-			FilePath.Appendf(TEXT("@=%s"), *CLID);
+			if (!File->IsDeleted())
+			{
+				DiffArgs.Emplace(*WriteToString<256>(File->GetDepotPath(), "@=", CLID));
+			}
 		}
 		DiffArgs.Insert(TEXT("-ds"), 0);
 		DiffArgs.Insert(TEXT("-Od"), 0);
@@ -915,7 +931,7 @@ void FChangelistService::CheckShelfIsUpToDate(TFunction<void(bool, TArray<FStrin
 					OnComplete(bIsShelfReady, FilesWithChanges);
 				}
 				bDiffTaskRunning = false;
-			}));
+			}), true);
 	}
 }
 
@@ -924,7 +940,7 @@ void FChangelistService::EnsureShelfIsCurrent()
 	TRACE_CPUPROFILER_EVENT_SCOPE(FChangelistService::EnsureShelfIsCurrent);
 
 	bIsShelfReady = false;
-	if (GetShelvedFilesDepotPaths().Num() != 0)
+	if (HasShelvedFiles())
 	{
 		CheckShelfIsUpToDate([this](bool bIsUpToDate, TArray<FString> InFilesOutOfDate) {
 			// if shelf is not up to date, we need to refresh it
@@ -957,9 +973,7 @@ void FChangelistService::EnsureShelfIsCurrent()
 					if (InFilesOutOfDate.IsEmpty())
 					{
 						UE_LOG(LogSubmitToolP4, Log, TEXT("Recreating shelf"));
-						DeleteShelvedFiles(FSourceControlOperationComplete::CreateLambda([this](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) {
-							CreateShelvedFiles(FSourceControlOperationComplete());
-							}));
+						ReplaceShelvedFiles();
 					}
 					else
 					{
@@ -989,7 +1003,7 @@ void FChangelistService::EnsureShelfIsCurrent()
 		if (DialogResult == EDialogFactoryResult::Confirm)
 		{
 			UE_LOG(LogSubmitToolP4, Log, TEXT("Creating shelf"));
-			CreateShelvedFiles(FSourceControlOperationComplete());
+			CreateShelvedFiles();
 		}
 	}
 }

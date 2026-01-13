@@ -77,14 +77,14 @@ void FValidatorBase::StartValidation()
 
 	bool bIncrementalValidation = Definition->bUsesIncrementalCache && !bForceRun;
 	bForceRun = false;
-	TArray<FSourceControlStateRef> IncrementallySkippedFiles;
+	TArray<FSCFileRef> IncrementallySkippedFiles;
 	bool bAppliesToCL = AppliesToCL(ChangelistService->GetCLDescription(), ChangelistService->GetFilesInCL(), TagService->GetTagsArray(), FilteredFiles, IncrementallySkippedFiles, bIncrementalValidation);
 
 	if (bAppliesToCL)
 	{
 		if (FilteredFiles.Num() > 0)
 		{
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("[%s] Validating files:\n - %s"), *ValidatorName, *FString::JoinBy(FilteredFiles, TEXT("\n - "), [](const FSourceControlStateRef& FileRef) { return FileRef->GetFilename(); }));
+			UE_LOG(LogSubmitToolDebug, Log, TEXT("[%s] Validating files:\n - %s"), *ValidatorName, *FString::JoinBy(FilteredFiles, TEXT("\n - "), [](const FSCFileRef& FileRef) { return FileRef->GetFilename(); }));
 		}
 
 		if (!bIsValidSetup)
@@ -173,7 +173,7 @@ void FValidatorBase::StartValidation()
 
 			if (IncrementallySkippedFiles.Num() != 0)
 			{
-				const FString FileList = FString::JoinBy(IncrementallySkippedFiles, TEXT("\n"), [](const FSourceControlStateRef& InFile) { return InFile->GetFilename(); });
+				const FString FileList = FString::JoinBy(IncrementallySkippedFiles, TEXT("\n"), [](const FSCFileRef& InFile) { return InFile->GetFilename(); });
 				UE_LOG(LogValidators, Log, TEXT("[%s] Skipping Files because they were already validated in a previous execution:\n%s"), *GetValidatorName(), *FileList);
 			}
 
@@ -447,11 +447,11 @@ bool FValidatorBase::EvaluateTagSkip()
 
 	if (Definition->SkipForbiddenStreams.Num() > 0)
 	{
-		for (const FString& FileDepotPath : ChangelistService->GetOpenedFilesDepotPaths())
+		for (const FSCFileRef& File : ChangelistService->GetFilesInCL())
 		{
 			for (const FString& Stream : Definition->SkipForbiddenStreams)
 			{
-				if (FileDepotPath.StartsWith(Stream, ESearchCase::IgnoreCase))
+				if (File->GetDepotPath().StartsWith(Stream, ESearchCase::IgnoreCase))
 				{
 					UE_LOG(LogValidators, Log, TEXT("[%s] Changes in %s require the validation to be run from submit tool. %s won't be skipped"), *ValidatorName, *Stream, *ValidatorName);
 					UE_LOG(LogValidatorsResult, Log, TEXT("[%s] Changes in %s require the validation to be run from submit tool. %s won't be skipped"), *ValidatorName, *Stream, *ValidatorName);

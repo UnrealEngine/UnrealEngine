@@ -13,7 +13,7 @@
 #include "Misc/ConfigContext.h"
 #include "Misc/StringOutputDevice.h"
 
-FSubmitToolParametersBuilder::FSubmitToolParametersBuilder(const FString& InParametersXmlFile)
+FSubmitToolParametersBuilder::FSubmitToolParametersBuilder()
 {
 	ConfigHierarchy.Add({ TEXT("Base"), TEXT("{ENGINE}/Config/Base.ini") });
 	ConfigHierarchy.Add( { TEXT("SubmitToolBase"), TEXT("{PROJECT}/Config/{TYPE}.ini") } );
@@ -77,13 +77,22 @@ FSubmitToolParametersBuilder::FSubmitToolParametersBuilder(const FString& InPara
 	ConfigHierarchy.Add( { TEXT("User"), **UserIni, EConfigLayerFlags::NoExpand } );
 }
 
-FSubmitToolParameters FSubmitToolParametersBuilder::Build()
+FSubmitToolParameters FSubmitToolParametersBuilder::LoadConfigFromFiles()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolParametersBuilder::LoadConfigFromFiles);
 	FConfigContext Context = FConfigContext::ReadIntoGConfig();
 	Context.OverrideLayers = ConfigHierarchy;
 
 	FString IniFilename;
 	Context.Load(TEXT("SubmitTool"), IniFilename);
+
+	// if the config was loaded before, force reload it
+	if (SubmitToolConfig != nullptr)
+	{
+		GConfig->SafeUnloadBranch(*IniFilename);
+		SubmitToolConfig = nullptr;
+	}
+
 	SubmitToolConfig = GConfig->FindConfigFile(IniFilename);
 
 	UE_LOG(LogSubmitTool, Verbose, TEXT("Loading config from the following files:"));

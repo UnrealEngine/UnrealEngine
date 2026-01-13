@@ -4,8 +4,6 @@
 
 #include "ValidatorBaseAsync.h"
 #include "Tasks/Task.h"
-#include "ISourceControlChangelistState.h"
-#include "ISourceControlProvider.h"
 
 class FCoreRedirectsValidator : public FValidatorBaseAsync
 {

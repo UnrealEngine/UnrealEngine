@@ -77,7 +77,7 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStateChanged, const ESubmitToolAppState 
 class FModelInterface
 {
 public:
-	FModelInterface(const FSubmitToolParameters& InParameters, TSharedPtr<ISTSourceControlService>& InSourceControlService);
+	FModelInterface(FSubmitToolParameters&& InParameters, const TSharedPtr<ISTSourceControlService>& InSourceControlService);
 	~FModelInterface();
 	void Dispose() const;
 	void ParseValidators() const;
@@ -107,12 +107,11 @@ public:
 	FOnCLDescriptionUpdated& GetCLDescriptionUpdatedDelegate()						{ return ChangelistService->OnCLDescriptionUpdated; }
 	
 	const TArray<FSCFileRef>& GetFilesInCL() const									{ return ChangelistService->GetFilesInCL(); }
-	const TArray<FString>& GetDepotFilesInCL() const								{ return ChangelistService->GetOpenedFilesDepotPaths(); }
 	bool HasShelvedFiles() const													{ return ChangelistService->HasShelvedFiles(); }
 
-	bool IsP4OperationRunning(FName OperationName = FName()) const					{ return SubmitToolState == ESubmitToolAppState::P4BlockingOperation || ChangelistService->IsP4OperationRunning(OperationName); }
-	bool IsBlockingOperationRunning() const											{ return SubmitToolState == ESubmitToolAppState::P4BlockingOperation || SwarmService->IsRequestRunning() || JiraService->IsBlockingRequestRunning() || P4LockdownService->IsBlockingOperationRunning(); }
-	void CancelP4Operations(FName OperationName = FName()) const					{ ChangelistService->CancelP4Operations(OperationName); SwarmService->CancelOperations(); }
+	bool IsP4OperationRunning() const												{ return ChangelistService->HasP4OperationsRunning(); }
+	bool IsBlockingOperationRunning() const											{ return SwarmService->IsRequestRunning() || JiraService->IsBlockingRequestRunning() || P4LockdownService->IsBlockingOperationRunning(); }
+	void CancelP4Operations(FName OperationName = FName()) const					{ ChangelistService->CancelP4Operations(); SwarmService->CancelOperations(); }
 
 	void ValidateChangelist() const;
 	void ValidateSingle(const FName& ValidatorId, bool bForce = true) const;
@@ -162,7 +161,9 @@ public:
 	static bool GetInputEnabled();
 	static void SetErrorState()														{ ChangeState(ESubmitToolAppState::Errored);}
 	static const ESubmitToolAppState GetState()										{ return SubmitToolState; }
-	void DeleteShelvedFiles() const													{ ChangelistService->DeleteShelvedFiles(DeleteShelveCallback); }
+	void DeleteShelvedFiles() const													{ ChangelistService->DeleteShelvedFiles(); }
+	void ReplaceShelvedFiles() const												{ ChangelistService->ReplaceShelvedFiles(); }
+
 
 	void RequestPreflight(bool bForceStart = false);
 	bool IsPreflightRequestInProgress() const										{ return PreflightService->IsRequestInProgress(); }
@@ -234,26 +235,20 @@ public:
 	}
 
 private:	
-	const FSubmitToolParameters& Parameters;
+	const FSubmitToolParameters Parameters;
 	void OnChangelistRefresh(ETaskArea InChangeType);
 	void PreValidate(const TArray<const TWeakPtr<const FValidatorBase>>& InValidators) const;
 	void RefreshStateBasedOnFiles();
 	void OnChangelistReady(bool bIsValid);
-	void RevertUnchangedAndSubmit();
 	void Submit();
-	void OnDeleteShelveOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result);
-	void OnRevertUnchangedOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result);
 	void OnPresubmitOperationsComplete(bool bInSuccess);
-	void OnSubmitOperationComplete(const FSourceControlOperationRef& Operation, ECommandResult::Type Result);
+	void OnSubmitOperationComplete(const FSCCommand& InCmd);
 	void OnGetUsersFromSwarmCompleted(const TUniquePtr<FSwarmReview>& InReview, const FString& InErrorMessage);
 	void OnSwarmCreateCompleted(bool InResult, const FString& InErrorMessage);
 	bool RemoveTagFromDescription(const FString& InTag, FString& InOutCLDescription) const;
 
 	FOnChangeListReadyDelegate CLReadyCallback;
 	FOnChangelistRefreshDelegate CLRefreshCallback;
-	FSourceControlOperationComplete SubmitFinishedCallback;
-	FSourceControlOperationComplete DeleteShelveCallback;
-	FSourceControlOperationComplete RevertUnchangedCallback;
 	FDelegateHandle OnValidationStateUpdatedHandle;
 	FDelegateHandle OnValidationFinishedHandle;
 	FDelegateHandle OnPresubmitFinishedHandle;

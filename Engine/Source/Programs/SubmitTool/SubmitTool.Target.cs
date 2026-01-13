@@ -35,7 +35,6 @@ public class SubmitToolTarget : TargetRules
 		bForceDisableAutomationTests	= true;
 
 		bHasExports = false;
-		EnablePlugins.Add("PerforceSourceControl");
 
 		WindowsPlatform.bStripUnreferencedSymbols = true;
 		WindowsPlatform.bMergeIdenticalCOMDATs = true;

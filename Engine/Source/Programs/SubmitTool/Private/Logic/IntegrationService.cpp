@@ -27,7 +27,8 @@ FIntegrationService::FIntegrationService
 	Parameters(InParameters),
 	ServiceProvider(InServiceProvider)
 {
-	const FString CLID = ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID();
+	FString CLID;
+	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4ChangeList, CLID);
 	for(FJiraIntegrationField& Field : Parameters.Fields)
 	{
 		if(Field.Name.IsEmpty())
@@ -99,43 +100,37 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 
 		if(!ChangelistService->GetFilesInCL().IsEmpty())
 		{
-			TFunction<void()> ShelveAndCreateSwarm = [this, ChangelistService, SourceControlService, SwarmService, TagService, JiraService, JiraTagValue, OnComplete]() {
-				ChangelistService->CreateShelvedFiles(FSourceControlOperationComplete::CreateLambda([this, ChangelistService, SourceControlService, SwarmService, TagService, JiraService, JiraTagValue, OnComplete](const FSourceControlOperationRef& DeleteShelvedOp, ECommandResult::Type Result)
-					{
-						if(Result == ECommandResult::Succeeded)
+			TFunction<void()> CreateSwarm = [this, JiraTagValue, OnComplete]() {
+				TSharedPtr<FSwarmService> SwarmService = ServiceProvider.Pin()->GetService<FSwarmService>();
+				TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
+				TSharedPtr<ISTSourceControlService> SourceControlService = ServiceProvider.Pin()->GetService<ISTSourceControlService>();
+				TSharedPtr<FJiraService> JiraService = ServiceProvider.Pin()->GetService<FJiraService>();
+				FString SwarmUrl;
+				if (!SwarmService->GetCurrentReviewUrl(SwarmUrl))
+				{
+					SwarmService->CreateReview(SwarmService->GetUsersInSwarmTag(), OnCreateReviewComplete::CreateLambda([this, ChangelistService, SourceControlService, JiraService, JiraTagValue, OnComplete](bool bSuccess, const FString& Response) {
+						if (bSuccess)
 						{
-							FString SwarmUrl;
-							if(!SwarmService->GetCurrentReviewUrl(SwarmUrl))
-							{
-								SwarmService->CreateReview(SwarmService->GetUsersInSwarmTag(), OnCreateReviewComplete::CreateLambda([this, ChangelistService, SourceControlService, JiraService, JiraTagValue, OnComplete](bool bSuccess, const FString& Response) {
-									if(bSuccess)
-									{
-										JiraService->GetIssueAndCreateServiceDeskRequest(JiraTagValue, ChangelistService->GetCLDescription(), Response, SourceControlService->GetCurrentStreamName(), IntegrationOptions, OnComplete);
-									}
-									else
-									{
-										UE_LOG(LogSubmitTool, Error, TEXT("Failed to create swarm review, Integration request is cancelled"));
-									}
-									}));
-							}
-							else
-							{
-								SwarmService->UpdateReviewDescription(FOnBooleanValueChanged::CreateLambda([this, ChangelistService, SourceControlService, JiraService, JiraTagValue, SwarmUrl, OnComplete](bool bSuccess)
-									{
-										if(!bSuccess)
-										{
-											UE_LOG(LogSubmitTool, Warning, TEXT("Failed to update swarm review description, Integration will continue with the current swarm description"));
-										}
-
-										JiraService->GetIssueAndCreateServiceDeskRequest(JiraTagValue, ChangelistService->GetCLDescription(), SwarmUrl, SourceControlService->GetCurrentStreamName(), IntegrationOptions, OnComplete);
-									}), ChangelistService->GetCLDescription());
-							}
+							JiraService->GetIssueAndCreateServiceDeskRequest(JiraTagValue, ChangelistService->GetCLDescription(), Response, SourceControlService->GetCurrentStreamName(), IntegrationOptions, OnComplete);
 						}
 						else
 						{
-							UE_LOG(LogSubmitTool, Error, TEXT("Failed to shelve files, Integration request is cancelled"));
+							UE_LOG(LogSubmitTool, Error, TEXT("Failed to create swarm review, Integration request is cancelled"));
 						}
-					}));
+						}));
+				}
+				else
+				{
+					SwarmService->UpdateReviewDescription(FOnBooleanValueChanged::CreateLambda([this, ChangelistService, SourceControlService, JiraService, JiraTagValue, SwarmUrl, OnComplete](bool bSuccess)
+						{
+							if (!bSuccess)
+							{
+								UE_LOG(LogSubmitTool, Warning, TEXT("Failed to update swarm review description, Integration will continue with the current swarm description"));
+							}
+
+							JiraService->GetIssueAndCreateServiceDeskRequest(JiraTagValue, ChangelistService->GetCLDescription(), SwarmUrl, SourceControlService->GetCurrentStreamName(), IntegrationOptions, OnComplete);
+						}), ChangelistService->GetCLDescription());
+				}
 			};
 
 			if(ChangelistService->HasShelvedFiles())
@@ -143,22 +138,32 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 				EDialogFactoryResult Result = FDialogFactory::ShowConfirmDialog(FText::FromString(TEXT("Shelve files")), FText::FromString(TEXT("Submit tool will shelve your local files to update or create the swarm review.\nThis will replace the existing shelve entirely so you could lose any shelved changes that are not local, do you want to continue?")));
 				if(Result == EDialogFactoryResult::Confirm)
 				{
-					ChangelistService->DeleteShelvedFiles(FSourceControlOperationComplete::CreateLambda([this, ShelveAndCreateSwarm](const FSourceControlOperationRef& DeleteShelvedOp, ECommandResult::Type Result)
+					ChangelistService->ReplaceShelvedFiles([this, CreateSwarm](const FSCCommand& InCmd)
+					{
+						if(InCmd.bSuccess)
 						{
-							if(Result == ECommandResult::Succeeded)
-							{
-								ShelveAndCreateSwarm();
-							}
-							else
-							{
-								UE_LOG(LogSubmitTool, Error, TEXT("Failed to delete shelve, Integration request is cancelled"));
-							}
-						}));
+							CreateSwarm();
+						}
+						else
+						{
+							UE_LOG(LogSubmitTool, Error, TEXT("Failed to replace shelve, Integration request is cancelled"));
+						}
+					});
 				}
 			}
 			else
 			{
-				ShelveAndCreateSwarm();
+				ChangelistService->CreateShelvedFiles([this, CreateSwarm](const FSCCommand& InCmd)
+				{
+					if (InCmd.bSuccess)
+					{
+						CreateSwarm();
+					}
+					else
+					{
+						UE_LOG(LogSubmitTool, Error, TEXT("Failed to shelve files, Integration request is cancelled"));
+					}
+				});
 			}
 		}
 		else if(!ChangelistService->GetShelvedFilesInCL().IsEmpty())

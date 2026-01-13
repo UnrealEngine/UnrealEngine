@@ -3,7 +3,6 @@
 #pragma once
 
 #include "ValidatorBase.h"
-#include "ISourceControlChangelistState.h"
 
 class FCrossChangelistValidator : public FValidatorBase
 {

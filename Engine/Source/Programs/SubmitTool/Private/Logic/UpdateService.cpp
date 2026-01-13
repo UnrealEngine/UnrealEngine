@@ -444,9 +444,6 @@ FString FUpdateService::GetSubmitToolArgs() const
 	FString PerforceClientName;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4Client, PerforceClientName);
 
-	FString ParameterFile;
-	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::ParameterFile, ParameterFile);
-
 	FString FromEditor;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::EditorFlag, FromEditor);
 
@@ -455,7 +452,6 @@ FString FUpdateService::GetSubmitToolArgs() const
 	ExecutableArguments = ExecutableArguments.Replace(TEXT("$(client)"), *PerforceClientName);
 	ExecutableArguments = ExecutableArguments.Replace(TEXT("$(user)"), *PerforceUserName);
 	ExecutableArguments = ExecutableArguments.Replace(TEXT("$(changelist)"), *Changelist);
-	ExecutableArguments = ExecutableArguments.Replace(TEXT("$(parameterfile)"), *ParameterFile);
 	ExecutableArguments = ExecutableArguments.Replace(TEXT("$(fromEditor)"), *FromEditor);
 
 	return ExecutableArguments;

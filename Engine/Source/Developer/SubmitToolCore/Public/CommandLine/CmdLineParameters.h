@@ -13,7 +13,6 @@ namespace FSubmitToolCmdLine
 	const FString P4User = TEXT("user");
 	const FString P4ChangeList = TEXT("cl");
 	const FString RootDir = TEXT("root-dir");
-	const FString ParameterFile = TEXT("param-file");
 	const FString EditorFlag = TEXT("from-editor");
 
 	const TArray<TSharedPtr<FCmdLineParameter>> SubmitToolCmdLineArgs =
@@ -50,7 +49,7 @@ namespace FSubmitToolCmdLine
 			OutValue.MidInline(Left, (Right - Left) + 1);
 
 			#if PLATFORM_WINDOWS
-			if (OutValue[1] == ':')
+			if (OutValue.Len() > 1 && OutValue[1] == ':')
 			{
 				OutValue[0] = FChar::ToUpper(OutValue[0]);
 			}
@@ -58,8 +57,7 @@ namespace FSubmitToolCmdLine
 			
 			FPaths::NormalizeDirectoryName(OutValue);
 		}),
-		MakeShared<FCmdLineParameter>(ParameterFile, false, TEXT("Submit tool parameters XML override.")),
-		MakeShared<FCmdLineParameter>(EditorFlag, false, TEXT("Submit tool parameters XML override."), true),
+		MakeShared<FCmdLineParameter>(EditorFlag, false, TEXT("Flag indicating if submit tool is being invoked from unreal editor."), true),
 	};
 }
 

@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "ISubmitToolService.h"
-#include "ISourceControlProvider.h"
 #include "Parameters/SubmitToolParameters.h"
 #include "Memory/SharedBuffer.h"
 #include "Tasks/Task.h"
@@ -62,6 +61,27 @@ struct FUserData
 	}
 };
 
+struct FSCResultInfo
+{
+	/** Append any messages from another FSCResultInfo, ensuring to keep any already accumulated info. */
+	void Append(const FSCResultInfo& InResultInfo)
+	{
+		InfoMessages.Append(InResultInfo.InfoMessages);
+		ErrorMessages.Append(InResultInfo.ErrorMessages);
+	}
+
+	bool HasErrors() const
+	{
+		return !ErrorMessages.IsEmpty();
+	}
+
+	/** Info and/or warning message storage */
+	TArray<FText> InfoMessages;
+
+	/** Potential error message storage */
+	TArray<FText> ErrorMessages;
+};
+
 
 struct FSCCStream
 {
@@ -76,7 +96,8 @@ public:
 	TArray<const FString> AdditionalImportPaths;
 };
 
-using FSCCRecordSet = TArray<TMap<FString, FString>>;
+using FSCCRecord = TMap<FString, FString>;
+using FSCCRecordSet = TArray<FSCCRecord>;
 
 struct FSCCommand
 {
@@ -85,11 +106,13 @@ struct FSCCommand
 	TArray<FString> Args;
 	bool bCollectData = false;
 	bool bSilentErrors = false;
+	FString InputData;
 	// out
 	FSCCRecordSet Values;
-	FSourceControlResultInfo Results;
+	FSCResultInfo Results;
 	TMap<FString, FSharedBuffer> Data;
 	bool bSuccess = false;
+	bool bDroppedConnection = false;
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnUsersGet, TArray<TSharedPtr<FUserData>>& /*Users*/)
@@ -102,17 +125,11 @@ class ISTSourceControlService : public ISubmitToolService
 {
 public:
 	virtual void InitializeParameters(const FSubmitToolParameters& InParameters) = 0;
-	virtual const TUniquePtr<ISourceControlProvider>& GetProvider() const = 0;
 	virtual void GetUsers(const FOnUsersGet::FDelegate& Callback) = 0;
 	virtual void GetGroups(const FOnGroupsGet::FDelegate& Callback) = 0;
 	virtual void GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegate& Callback) = 0;
 
 	virtual UE::Tasks::TTask<bool> DownloadFiles(TArray<FString>&& FilePaths, TMap<FString, FSharedBuffer>& OutFileBuffers) = 0;
-
-	virtual bool IsAvailable() const = 0;
-
-	virtual bool Tick(float InDeltaTime) = 0;
-
 	virtual const TArray<TSharedPtr<FUserData>>& GetRecentUsers() const = 0;
 	virtual void AddRecentUser(TSharedPtr<FUserData>& User) = 0;
 	virtual const TArray<TSharedPtr<FString>>& GetRecentGroups() const = 0;
@@ -126,14 +143,15 @@ public:
 	virtual const FString GetCurrentStreamName() = 0;
 	virtual int32 GetDepotStreamDepth(const FString& InDepotName) = 0;
 	virtual const FAuthTicket& GetAuthTicket() = 0;
+	virtual void RequestCancel() = 0;
 	virtual bool IsBusy() const = 0;
 
-	// Runs the command in a task thread and the provided callback in a dependent GT task.
-	void RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, FOnSCCCommandComplete InCompleteCallback, bool bSilentErrors = false)
+	void RunCommand(FSCCommand&& InCommand, FOnSCCCommandComplete InCompleteCallback)
 	{
 		check(InCompleteCallback.IsBound());
-		TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(MoveTemp(InCommand), MoveTemp(InAdditionalArgs), false, bSilentErrors);
-		UE::Tasks::FTask CommandTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command, InCompleteCallback, bSilentErrors]
+		TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(MoveTemp(InCommand));
+
+		UE::Tasks::FTask CommandTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command, InCompleteCallback]
 		{
 			Command->bSuccess = RunCommandInternal(*Command);
 			UE::Tasks::Launch(UE_SOURCE_LOCATION, [InCompleteCallback, Command]
@@ -142,6 +160,13 @@ public:
 				InCompleteCallback.Execute(*Command);
 			}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		});
+	}
+
+	// Runs the command in a task thread and the provided callback in a dependent GT task.
+	void RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, FOnSCCCommandComplete InCompleteCallback, bool bSilentErrors = false)
+	{
+		check(InCompleteCallback.IsBound());
+		RunCommand(FSCCommand(MoveTemp(InCommand), MoveTemp(InAdditionalArgs), false, bSilentErrors), InCompleteCallback);
 	}
 
 	// Runs the command in a task thread, calling GetResult() will wait until the task is completed and return the command data.
@@ -163,6 +188,10 @@ public:
 		return MoveTemp(Command);
 	}
 
+	void RunSyncCommand(FSCCommand& InCommand)
+	{
+		InCommand.bSuccess = RunCommandInternal(InCommand);
+	}
 protected:
 	virtual bool RunCommandInternal(FSCCommand& InCommand) = 0;
 

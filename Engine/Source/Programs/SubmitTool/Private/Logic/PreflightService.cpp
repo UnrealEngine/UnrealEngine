@@ -507,9 +507,9 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 
 void FPreflightService::StartPreflight()
 {
-	const TArray<FString>& ShelvedPaths = ServiceProvider.Pin()->GetService<FChangelistService>()->GetShelvedFilesDepotPaths();
+	const TArray<FSCFileRef>& ShelvedFiles = ServiceProvider.Pin()->GetService<FChangelistService>()->GetShelvedFilesInCL();
 
-	if (ShelvedPaths.IsEmpty())
+	if (ShelvedFiles.IsEmpty())
 	{
 		LastErrorMessage = TEXT("Shelve is empty or it couldn't be retrieved from p4, can't request preflight");
 		State = EPreflightServiceState::Error;
@@ -598,16 +598,16 @@ bool FPreflightService::SelectPreflightTemplate(FPreflightTemplateDefinition& Ou
 	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
 
 	// Get the list of files in the changelist
-	const TArray<FString>& FilesInCl = bCheckShelveInstead ? ChangelistService->GetShelvedFilesDepotPaths() : ChangelistService->GetOpenedFilesDepotPaths();
+	const TArray<FSCFileRef>& FilesInCl = bCheckShelveInstead ? ChangelistService->GetShelvedFilesInCL() : ChangelistService->GetFilesInCL();
 
 	// Loop through each definition to see if the files are in the path then check extension
 	for(const FPreflightTemplateDefinition& Def : Definition.Definitions)
 	{
 		FString RegexPat = Def.RegexPath.Replace(TEXT("$(StreamRoot)"), *StreamName, ESearchCase::IgnoreCase);
 		FRegexPattern Pattern = FRegexPattern(RegexPat, ERegexPatternFlags::CaseInsensitive);
-		for(const FString& File : FilesInCl)
+		for(const FSCFileRef& File : FilesInCl)
 		{
-			FRegexMatcher regex = FRegexMatcher(Pattern, File);
+			FRegexMatcher regex = FRegexMatcher(Pattern, File->GetDepotPath());
 			if(regex.FindNext())
 			{
 				OutTemplate = Def;
@@ -626,14 +626,14 @@ FString FPreflightService::GetAdditionalTasksString(const FPreflightTemplateDefi
 	const FString EndString = TEXT("=true");
 	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
 
-	const TArray<FString>& FilesInCl = bCheckShelveInstead ? ChangelistService->GetShelvedFilesDepotPaths() : ChangelistService->GetOpenedFilesDepotPaths();
+	const TArray<FSCFileRef>& FilesInCl = bCheckShelveInstead ? ChangelistService->GetShelvedFilesInCL() : ChangelistService->GetFilesInCL();
 	for(const FPreflightAdditionalTask& AdditionalTask : InTemplate.AdditionalTasks)
 	{
 		FString RegexPat = AdditionalTask.RegexPath.Replace(TEXT("$(StreamRoot)"), *StreamName, ESearchCase::IgnoreCase);
 		FRegexPattern Pattern = FRegexPattern(RegexPat, ERegexPatternFlags::CaseInsensitive);
-		for(const FString& File : FilesInCl)
+		for(const FSCFileRef& File : FilesInCl)
 		{
-			FRegexMatcher regex = FRegexMatcher(Pattern, File);
+			FRegexMatcher regex = FRegexMatcher(Pattern, File->GetDepotPath());
 			if(regex.FindNext())
 			{
 				AdditionalTaskStrBuilder.Append(BaseString);
@@ -651,12 +651,12 @@ void FPreflightService::RefreshStreamName()
 	TSharedPtr<ISTSourceControlService> SCCService = ServiceProvider.Pin()->GetService<ISTSourceControlService>();
 	StreamName = SCCService->GetRootStreamName();
 
-	const TArray<FString>& ShelvedPaths = ServiceProvider.Pin()->GetService<FChangelistService>()->GetShelvedFilesDepotPaths();
+	const TArray<FSCFileRef>& ShelvedFiles = ServiceProvider.Pin()->GetService<FChangelistService>()->GetShelvedFilesInCL();
 
-	if (ShelvedPaths.Num() != 0)
+	if (ShelvedFiles.Num() != 0)
 	{
-		FString CommonPath = ShelvedPaths[0];
-		const FString& LastPath = ShelvedPaths.Last();
+		FString CommonPath = ShelvedFiles[0]->GetDepotPath();
+		const FString& LastPath = ShelvedFiles.Last()->GetDepotPath();
 
 		for (size_t i = 0; i < FMath::Min(CommonPath.Len(), LastPath.Len()); ++i)
 		{

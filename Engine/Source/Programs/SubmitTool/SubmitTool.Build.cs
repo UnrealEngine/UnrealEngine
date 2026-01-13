@@ -30,7 +30,6 @@ public class SubmitTool : ModuleRules
 				"StandaloneRenderer",
 				"StudioTelemetry",
 				"ToolWidgets",
-				"SourceControl",
 				"DesktopPlatform", // Open file dialog
 				"Settings",
 				"OutputLog",
@@ -41,12 +40,6 @@ public class SubmitTool : ModuleRules
 				"AnalyticsET",
 				"PakFile",
 				"Virtualization"
-			}
-		);
-
-		DynamicallyLoadedModuleNames.AddRange(
-			new string[] {
-				"PerforceSourceControl",
 			}
 		);
 
@@ -109,5 +102,9 @@ public class SubmitTool : ModuleRules
 		RuntimeDependencies.Add("$(EngineDir)/Content/Editor/Slate/Old/DashedBorder.png", StagedFileType.UFS); 
 		RuntimeDependencies.Add("$(EngineDir)/Content/Editor/Slate/Old/ToolTip_Background.png", StagedFileType.UFS);
 		RuntimeDependencies.Add("$(EngineDir)/Content/Editor/Slate/Checkerboard.png", StagedFileType.UFS);
+		RuntimeDependencies.Add("$(EngineDir)/Content/Slate/Starship/SourceControl/SCC_CheckedOut.svg", StagedFileType.UFS);
+		RuntimeDependencies.Add("$(EngineDir)/Content/Slate/Starship/SourceControl/RC_MarkedForAdd.svg", StagedFileType.UFS);
+		RuntimeDependencies.Add("$(EngineDir)/Content/Slate/Starship/SourceControl/SCC_MarkedForDelete.svg", StagedFileType.UFS);
+		RuntimeDependencies.Add("$(EngineDir)/Content/Slate/Starship/SourceControl/SCC_Branched.svg", StagedFileType.UFS);
 	}
 }

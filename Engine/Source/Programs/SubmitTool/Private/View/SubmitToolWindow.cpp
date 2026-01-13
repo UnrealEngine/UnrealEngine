@@ -72,7 +72,7 @@ void SubmitToolWindow::CreateMainSubmitToolContent(TSharedPtr<SWindow> InParentW
 
 bool SubmitToolWindow::OnCanCloseTab()
 {
-	if (ModelInterface->IsP4OperationRunning())
+	if (ModelInterface->IsBlockingOperationRunning() || ModelInterface->IsP4OperationRunning())
 	{
 		TSharedPtr<SWindow> WaitForP4Dialog = SNew(SWindow)
 			.Title(FText::FromString("Closing requested"))
@@ -110,15 +110,15 @@ bool SubmitToolWindow::OnCanCloseTab()
 		WaitForP4Dialog->ShowWindow();
 
 		FTSTicker::GetCoreTicker().AddTicker(
-			FTickerDelegate::CreateLambda([Dialog = WaitForP4Dialog, Model = ModelInterface, Tab = MainTab](float InDeltaTime)
+			FTickerDelegate::CreateLambda([WaitForP4Dialog, this](float InDeltaTime)
 			{
-				if (Model->IsP4OperationRunning())
+				if (ModelInterface->IsBlockingOperationRunning() || ModelInterface->IsP4OperationRunning())
 				{
 					return true;
 				}
 
-				Dialog->RequestDestroyWindow();
-				Tab->RequestCloseTab();
+				WaitForP4Dialog->RequestDestroyWindow();
+				MainTab->RequestCloseTab();
 
 				return false;
 			})
