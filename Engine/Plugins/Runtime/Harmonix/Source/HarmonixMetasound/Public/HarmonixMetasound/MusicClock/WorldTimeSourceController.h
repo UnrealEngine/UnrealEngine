@@ -15,6 +15,8 @@ public:
 
 	virtual FString GetDisplayName() const override;
 
+	virtual TOptional<FVector> TryGetAudioSourceLocation() const override;
+
 	virtual ECalibratedMusicTimebase GetTimebase() const override;
 
 	virtual void Update() override;
@@ -27,7 +29,9 @@ public:
 
 	virtual float GetSpeed() const override;
 
-	void Start();
+	void SetSpeed(float InSpeed);
+
+	void Start(float StartTime = 0.0f);
 
 	void Stop();
 
@@ -35,12 +39,13 @@ public:
 
 	void Continue();
 
-	void Seek(double InSeekTime);
+	void Seek(float InSeekTime);
 
 private:
 
 	double GetDeltaTime() const;
 
+	float Speed = 1.0f;
 	double RunTimeSeconds = 0.0;
 	double SeekRequestTime = 0.0;
 	ETransportRequest TransportRequest = ETransportRequest::None;

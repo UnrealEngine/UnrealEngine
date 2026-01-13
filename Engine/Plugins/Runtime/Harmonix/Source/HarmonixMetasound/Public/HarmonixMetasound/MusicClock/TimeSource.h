@@ -3,6 +3,8 @@
 #include "CoreTypes.h"
 #include "Harmonix/MusicalTimebase.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 namespace Harmonix
 {
 	enum class ESourceState : uint8
@@ -33,11 +35,21 @@ namespace Harmonix
 		virtual ~ITimeSource() {}
 
 		/**
-		 * Get display name of this time source for debugging
+		 * Determine the source event from a given state transition
 		 *
-		 * @return DisplayName
+		 * e.g. Stopped => Running, return ESourceEvent::Start
+		 * 
+		 * @param PrevState 
+		 * @param NewState 
+		 * @return The source event representing the state transition
 		 */
+		UE_API static ESourceEvent SourceEventFromStateTransition(ESourceState PrevState, ESourceState NewState);
+		
+		/** @return DisplayName of this time source for debugging */
 		virtual FString GetDisplayName() const = 0;
+
+		/** @return The location of the Audio Source for this Time Source */
+		virtual TOptional<FVector> TryGetAudioSourceLocation() const = 0;
 
 		/** The Calibrated Timebase this Time Source represents */
 		virtual ECalibratedMusicTimebase GetTimebase() const = 0;
@@ -82,3 +94,5 @@ namespace Harmonix
 		virtual ESourceEvent GetLatestSourceEvent() const = 0;
 	};
 }
+
+#undef UE_API

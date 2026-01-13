@@ -14,6 +14,11 @@ FString Harmonix::FWorldTimeSourceController::GetDisplayName() const
 	return TEXT("RealTimeSourceController");
 }
 
+TOptional<FVector> Harmonix::FWorldTimeSourceController::TryGetAudioSourceLocation() const
+{
+	return {};
+}
+
 ECalibratedMusicTimebase Harmonix::FWorldTimeSourceController::GetTimebase() const
 {
 	return ECalibratedMusicTimebase::VideoRenderTime;
@@ -36,11 +41,13 @@ double Harmonix::FWorldTimeSourceController::GetDeltaTime() const
 
 void Harmonix::FWorldTimeSourceController::Update()
 {
-	double DeltaTime = GetDeltaTime();
+	double DeltaTime = GetDeltaTime() * Speed;
+
+	LatestSourceEvent = ESourceEvent::None;
+	
 	switch (TransportRequest)
 	{
 	default:
-		LatestSourceEvent = ESourceEvent::None;
 		break;
 	case ETransportRequest::Stop:
 		CurrentSourceState = ESourceState::Stopped;
@@ -50,6 +57,7 @@ void Harmonix::FWorldTimeSourceController::Update()
 	case ETransportRequest::Play:
 		if (CurrentSourceState == ESourceState::Stopped)
 		{
+			RunTimeSeconds = SeekRequestTime;
 			CurrentSourceState = ESourceState::Running;
 			LatestSourceEvent = ESourceEvent::Start;
 		}
@@ -76,7 +84,7 @@ void Harmonix::FWorldTimeSourceController::Update()
 		}
 		break;
 	}
-
+	
 	if (CurrentSourceState == ESourceState::Running)
 	{
 		RunTimeSeconds += DeltaTime;
@@ -85,6 +93,8 @@ void Harmonix::FWorldTimeSourceController::Update()
 			LatestSourceEvent = ESourceEvent::Advance;
 		}
 	}
+
+	TransportRequest = ETransportRequest::None;
 }
 
 Harmonix::ESourceState Harmonix::FWorldTimeSourceController::GetCurrentSourceState() const
@@ -109,15 +119,21 @@ float Harmonix::FWorldTimeSourceController::GetSpeed() const
 		if (const UWorld* World = Obj->GetWorld())
 		{
 			FGameTime GameTime = World->GetTime();
-			return GameTime.GetTimeDilation();
+			return GameTime.GetTimeDilation() * Speed;
 		}
 	}
 
 	return 0.0;
 }
 
-void Harmonix::FWorldTimeSourceController::Start()
+void Harmonix::FWorldTimeSourceController::SetSpeed(float InSpeed)
 {
+	Speed = FMath::Clamp(InSpeed, 0.01f, 10.0f);
+}
+
+void Harmonix::FWorldTimeSourceController::Start(float InStartTime)
+{
+	SeekRequestTime = FMath::Max(InStartTime, 0.0f);
 	TransportRequest = ETransportRequest::Play;
 }
 
@@ -136,8 +152,8 @@ void Harmonix::FWorldTimeSourceController::Continue()
 	TransportRequest = ETransportRequest::Continue;
 }
 
-void Harmonix::FWorldTimeSourceController::Seek(double InSeekTime)
+void Harmonix::FWorldTimeSourceController::Seek(float InSeekTime)
 {
 	TransportRequest = ETransportRequest::Seek;
-	SeekRequestTime = InSeekTime;
+	SeekRequestTime = FMath::Max(InSeekTime, 0.0f);
 }
