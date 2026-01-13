@@ -1985,6 +1985,12 @@ private:
 		{
 			ActiveRequest.Reset();
 		}
+		
+		bool HasPendingSeek()
+		{
+			FScopeLock lock(&Lock);
+			return PendingRequest.IsSet();
+		}
 
 		bool bPrerollDone = false;
 		bool bIsPlayStart = true;

@@ -567,6 +567,14 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 	{
 		return;
 	}
+	// If there is a seek pending we do not feed the decoders since their output will be discarded
+	// by the media sample queues anyway due to non-matching sequence indices.
+	// This has the side effect of quickly draining our buffers, possibly resulting in a buffer
+	// underrun that will not even apply due to the upcoming seek.
+	if (SeekVars.HasPendingSeek())
+	{
+		return;
+	}
 
 	FBufferStats* pStats = nullptr;
 	FStreamCodecInformation* CurrentCodecInfo = nullptr;
