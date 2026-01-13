@@ -22,6 +22,7 @@ public class SequencerAnimTools: ModuleRules
 			new string[]
 			{
 				"CoreUObject",
+				"Constraints",
 				"Engine",
 				"InputCore",
 				"UnrealEd",
