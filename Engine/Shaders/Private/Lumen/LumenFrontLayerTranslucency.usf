@@ -122,7 +122,13 @@ void MainPS(
 			Roughness = TopLayerTotalWeight > 0.0f ? Roughness / TopLayerTotalWeight : 0.0f;
 		}
 	}
-#else 
+#else
+	// Only relevant to RT translucency. Force roughness to 0 for unlit to prevent running spatial reconstruction on these pixels
+	if (GetMaterialShadingModel(PixelMaterialInputs) == SHADINGMODELID_UNLIT)
+	{
+		Roughness = 0.0f;
+	}
+
 	// Thin translucent materials are assumed to always have a coverage of 1.
 #if !MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT
 	clip(PixelMaterialInputs.Opacity <= 0.0f ? -1.0f : 1.0f);
