@@ -10,7 +10,7 @@
 
 class UMaterialInterface;
 
-UCLASS(MinimalAPI, AutoExpandCategories = "Surface|Selection, Surface|Attribute")
+UCLASS(MinimalAPI, AutoExpandCategories = "Surface|Selection, Surface|Attribute, Surface|Curves")
 class UDataflowGeometryCollectionSurfaceRenderSettings : public UDataflowRenderableTypeSettings
 {
 	GENERATED_BODY()
@@ -45,6 +45,11 @@ public:
 	/** Color ramp to use to display an single value attribute - ignored for vector based attributes */
 	UPROPERTY(EditAnywhere, Category = "Surface|Attribute", meta = (EditCondition = "bShowVertexAttributeAsVertexColor && bUseColorRamp"))
 	FLinearColorRamp ColorRamp;
+
+	/** Maxmimum number of vertixes to render for curves (used for groom) , negative number to not cull any curves */
+	UPROPERTY(EditAnywhere, Category = "Surface|Curves")
+	int32 MaxCurveVertices = 50000;
+
 
 	const int32 GetHashFromProperties() const ;
 };
