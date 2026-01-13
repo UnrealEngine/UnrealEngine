@@ -106982,6 +106982,7 @@
     <File Name="Engine/Plugins/Experimental/UAF/UAFAnimGraph/Content/Internal/S_SingleGraph.uasset" Hash="15edeb790eeab5cca29b2884c16a0da947d3eacf" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFAnimGraph/Content/Internal/TABC_UAFBrowserDefaultConfig.uasset" Hash="96e9ce053c4b9ecf5085cd5261297dc83c514f04" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFAnimGraph/Source/UAFAnimGraph/UAFAnimGraph.natvis" Hash="98894215b6b8b4fdd691c6ac3cbcade00b3c29ed" />
+    <File Name="Engine/Plugins/Experimental/UAF/UAFLayering/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFTests/Content/Python/test_create_uaf_assets.py" Hash="f14f57b6b5198e1d53cde0c25dbb449397000553" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFTests/Content/Python/test_create_uaf_system_boiler_plate.py" Hash="76fd68068d21716adf2f93d35d9a2a01c901d3a6" />
     <File Name="Engine/Plugins/Experimental/UAF/UAFTests/Content/Python/test_functions_basic.py" Hash="dfb2959d05ce6d972317e9577420b6d8905b9a6e" />
