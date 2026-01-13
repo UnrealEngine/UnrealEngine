@@ -8,6 +8,8 @@
 #include "Misc/EnumClassFlags.h"
 #include "MovieSceneSequence.h"
 
+#define UE_API CONTROLRIGEDITOR_API
+
 class FControlRigInteractionScope;
 class ISequencer;
 class UAnimationAuthoringSettings;
@@ -89,28 +91,28 @@ struct FControlKeyframeData
 	
 struct FControlRigKeyframer
 {
-	~FControlRigKeyframer();
+	UE_API ~FControlRigKeyframer();
 	
 	// Initializes this keyframer and bounds it to the animation authoring settings.
-	void Initialize();
+	UE_API void Initialize();
 
 	// Resets the data storage and enable/disable the keyframer.
-	void Enable(const bool InEnabled);
+	UE_API void Enable(const bool InEnabled);
 
 	// Returns true if enabled. 
-	bool IsEnabled() const;
+	UE_API bool IsEnabled() const;
 	
 	// Stores the keyframe data for a specific control.
-	void Store(const uint32 InControlHash, FControlKeyframeData&& InData);
+	UE_API void Store(const uint32 InControlHash, FControlKeyframeData&& InData);
 
 	// Does the actual work off adding keyframes to the controls currently interacting.
-	void Apply(const FControlRigInteractionScope& InInteractionScope, const FControlRigInteractionTransformContext& InTransformContext);
+	UE_API void Apply(const FControlRigInteractionScope& InInteractionScope, const FControlRigInteractionTransformContext& InTransformContext);
 
 	// Updates whatever needs to once the keyframes have been added (updating constraints is one of them).
-	void Finalize(UWorld* InWorld);
+	UE_API void Finalize(UWorld* InWorld);
 
 	// Empties the storage.
-	void Reset();
+	UE_API void Reset();
 
 private:
 	
@@ -161,3 +163,5 @@ private:
 };
 
 }
+
+#undef UE_API
