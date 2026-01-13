@@ -2937,7 +2937,6 @@ namespace UE::Mutable::Private
 			case EOpType::MI_SKELETALMESH_BREAK:
 				{
 					const OP::MaterialSkeletalMeshBreakArgs Args = Program.GetOpArgs<OP::MaterialSkeletalMeshBreakArgs>(Item.At);
-					PushOp(FScheduledOpInline(Args.SlotNameStringIndex, Item));
 					PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
 					
 					StoreMaterial(Item, MakeManaged<const FMaterial>());
