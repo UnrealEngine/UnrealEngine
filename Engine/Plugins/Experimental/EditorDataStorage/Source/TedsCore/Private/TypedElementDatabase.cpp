@@ -617,21 +617,27 @@ void UEditorDataStorage::FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& 
 	{
 		struct FQueryResult : TResult<bool>
 		{
-			bool bResult = true;
-			virtual void Add(bool ResultValue) override
+			bool bResult;
+			explicit FQueryResult(const bool bResultValue)
+				: bResult(bResultValue)
+			{}
+
+			virtual void Add(bool bResultValue) override
 			{
-				bResult = ResultValue;
+				bResult = bResultValue;
 			}
 		};
 
 		QueryContext_DirectSingleApi Context(*Environment, *this);
 		Context.CheckCompatiblity(Filter);
 
-		bool bAcceptedResult = Options == EFilterOptions::Inclusive ? true : false;
+		const bool bVerifyColumns = !EnumHasAnyFlags(Options, EFilterOptions::IncludeRowsMissingColumns);
+		const bool bAcceptedResult = !EnumHasAnyFlags(Options, EFilterOptions::InvertFilter);
+
 		for (RowHandle Row : Input)
 		{
 			Context.GetContextImplementation().SetCurrentRow(Row);
-			FQueryResult QueryResult;
+			FQueryResult QueryResult(!bVerifyColumns);
 			Filter.Call<EFunctionCallConfig::VerifyColumns>(QueryResult, Context, Context.GetContextImplementation());
 			if (QueryResult.bResult == bAcceptedResult)
 			{

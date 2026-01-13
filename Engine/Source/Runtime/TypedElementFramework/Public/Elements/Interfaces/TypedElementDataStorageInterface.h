@@ -191,10 +191,12 @@ public:
 
 	enum class EFilterOptions : uint8
 	{
-		/** Include rows that have the columns required for the filter function and the filter function returns true. */
-		Inclusive,
-		/** Exclude rows that have the columns required for the filter function and the filter function returns true. */
-		Exclusive
+		/** Only include rows in the result that have the required columns and pass the filter function */
+		Default = 0,
+		/** Include rows that don't have the required columns and allow them to bypass the filter */
+		IncludeRowsMissingColumns = 1 << 0,
+		/** Invert the filter to return rows that did not pass the filter function */
+		InvertFilter = 1 << 1,
 	};
 
 	/** Filters the provided rows using the query filter and stores the results in the provided list. */
@@ -624,6 +626,8 @@ public:
 	UE_DEPRECATED(5.7, "Use the version of 'RemoveRowMapping' that uses a domain.")
 	inline void RemoveRowMapping(const FMapKeyView& Key);
 };
+
+ENUM_CLASS_FLAGS(ICoreProvider::EFilterOptions)
 
 // Implementations
 

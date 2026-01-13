@@ -35,7 +35,7 @@ namespace UE::Editor::DataStorage::QueryStack
 			: FRowFilterNode(
 				Storage, 
 				ParentRowNode, 
-				ICoreProvider::EFilterOptions::Inclusive, 
+				ICoreProvider::EFilterOptions::Default, 
 				Filter)
 		{}
             
@@ -62,7 +62,7 @@ namespace UE::Editor::DataStorage::QueryStack
 			: FRowFilterNode(
 				Storage, 
 				ParentRowNode, 
-				ICoreProvider::EFilterOptions::Inclusive, 
+				ICoreProvider::EFilterOptions::Default, 
 				Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(Filter)))
 		{}
 

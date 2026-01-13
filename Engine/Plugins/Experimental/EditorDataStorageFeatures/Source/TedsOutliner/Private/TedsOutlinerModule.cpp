@@ -200,13 +200,9 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 		nullptr,
 		Storage->RegisterQuery(
 			Select()
-			.Where()
-				.All<FActorComponentTypeTag>()
+			.Where(TColumn<FActorComponentTypeTag>())
 			.Compile()));
-
-	// TODO: Make it possible to set EFunctionCallConfig::VerifyColumns in BuildQueryFunction as we will usually want to exclude rows that 
-	// don't have the columns we want to filter (MobilityColumn=Static will only filter on columns that have the Mobility Column and
-	// return true for rows that don't have that column), perhaps add it to EFilterOptions?
+	
 	Params.Filters.Emplace(
 		"Static",
 		LOCTEXT("StaticFilterDisplayName", "Static"), 
