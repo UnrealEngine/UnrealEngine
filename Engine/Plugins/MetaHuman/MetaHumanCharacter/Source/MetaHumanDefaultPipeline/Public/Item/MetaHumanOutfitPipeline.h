@@ -12,6 +12,7 @@
 class UChaosClothComponent;
 class UChaosOutfitAsset;
 class USkeletalMesh;
+class USkinnedAsset;
 
 USTRUCT()
 struct FMetaHumanOutfitGeneratedAssets
@@ -129,6 +130,31 @@ public:
 	virtual void SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const override;
 
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override;
+
+	/**
+	 * Used to expose Instance Parameters for the material parameters specified in 
+	 * RuntimeMaterialParameters.
+	 * 
+	 * Call this from AssembleItem to set up the Instance Parameters, and then call 
+	 * UE::MetaHuman::MaterialUtils::SetInstanceParameters from SetInstanceParameters to apply 
+	 * values to them.
+	 * 
+	 * MaterialSource is used to fetch the original materials. Material Instance Dynamics will be 
+	 * generated for these materials if they're not already MIDs.
+	 * 
+	 * OutOverrideMaterials will be populated with the new MIDs for each material slot, and they'll
+	 * be added to OutNewMaterialMetadata as well.
+	 * 
+	 * The out parameters will only be appended to, so any existing data will be left untouched 
+	 * unless there's a conflict with an existing key, for example.
+	 */
+	void GenerateInstanceParameters(
+		TNotNull<const USkinnedAsset*> MaterialSource,
+		TNotNull<UObject*> OuterForGeneratedObjects,
+		FInstancedPropertyBag& OutInstanceParameters,
+		FMetaHumanOutfitPipelineParameterContext& OutParameterContext,
+		TMap<FName, TObjectPtr<UMaterialInterface>>& OutOverrideMaterials,
+		TArray<FMetaHumanGeneratedAssetMetadata>& OutNewMaterialMetadata) const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Pipeline")
 	static void ApplyOutfitAssemblyOutputToClothComponent(const FMetaHumanOutfitPipelineAssemblyOutput& InOutfitAssemblyOutput, UChaosClothComponent* InClothComponent);

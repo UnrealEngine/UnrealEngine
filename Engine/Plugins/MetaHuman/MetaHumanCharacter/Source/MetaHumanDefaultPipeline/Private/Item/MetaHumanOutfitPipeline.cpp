@@ -117,84 +117,16 @@ void UMetaHumanOutfitPipeline::AssembleItem(
 	const USkinnedAsset* MaterialSource = OutfitAssemblyOutput.Outfit ? static_cast<USkinnedAsset*>(OutfitAssemblyOutput.Outfit) : static_cast<USkinnedAsset*>(OutfitAssemblyOutput.OutfitMesh);
 	if (MaterialSource)
 	{
-		const TArray<FSkeletalMaterial>& MaterialSections = MaterialSource->GetMaterials();
-
-		for (int32 SlotIndex = 0; SlotIndex < MaterialSections.Num(); ++SlotIndex)
-		{
-			const FSkeletalMaterial& Section = MaterialSections[SlotIndex];
-			ParameterContext.AvailableSlots.Add(Section.MaterialSlotName);
-
-			if (OutfitAssemblyOutput.OverrideMaterials.Contains(Section.MaterialSlotName))
-			{
-				// A slot with the same name has already been processed.
-				//
-				// We can only support one slot for each slot name.
-				continue;
-			}
-
-			TObjectPtr<UMaterialInterface> AssemblyMaterial = Section.MaterialInterface;
-
-			const TObjectPtr<UMaterialInterface>* PipelineMaterialOverride = OverrideMaterials.Find(Section.MaterialSlotName);
-			if (PipelineMaterialOverride != nullptr)
-			{
-				AssemblyMaterial = *PipelineMaterialOverride;
-			}
-
-			if (!AssemblyMaterial)
-			{
-				// No material is assigned to this slot
-				continue;
-			}
-
-			bool bNewMaterial = false;
-
-			if (!AssemblyMaterial->IsA<UMaterialInstanceDynamic>())
-			{
-				bNewMaterial = true;
-				AssemblyMaterial = UMaterialInstanceDynamic::Create(AssemblyMaterial, nullptr);
-			}
-
-			UMaterialInstanceDynamic* AssemblyMaterialDynamic = CastChecked<UMaterialInstanceDynamic>(AssemblyMaterial);
-
-			const TArray<FMetaHumanMaterialParameter> MaterialParamsForThisSlot = RuntimeMaterialParameters.FilterByPredicate(
-				[SlotName = Section.MaterialSlotName, SlotIndex](const FMetaHumanMaterialParameter& Parameter)
-				{
-					switch (Parameter.SlotTarget)
-					{
-					case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames:
-						return Parameter.SlotNames.Contains(SlotName);
-					case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices:
-						return Parameter.SlotIndices.Contains(SlotIndex);
-					default:
-						return false;
-					}
-				});
-
-			const bool bSuccessful = UE::MetaHuman::MaterialUtils::ParametersToPropertyBag(
-				AssemblyMaterialDynamic,
-				MaterialParamsForThisSlot,
-				InstanceParameterOutput.Parameters);
-
-			if (!bSuccessful)
-			{
-				continue;
-			}
-
-			if (bNewMaterial)
-			{
-				AssemblyOutput.Metadata.Emplace(AssemblyMaterial, TEXT("Clothing"), AssemblyMaterial->GetName());
-				AssemblyMaterial->Rename(nullptr, OuterForGeneratedObjects);
-			}
-			ParameterContext.MaterialSlotToMaterialInstance.Add(Section.MaterialSlotName, AssemblyMaterialDynamic);
-
-			if (AssemblyMaterial != Section.MaterialInterface)
-			{
-				OutfitAssemblyOutput.OverrideMaterials.Add(Section.MaterialSlotName, AssemblyMaterial);
-			}
-		}
+		GenerateInstanceParameters(
+			MaterialSource,
+			OuterForGeneratedObjects,
+			InstanceParameterOutput.Parameters,
+			ParameterContext,
+			OutfitAssemblyOutput.OverrideMaterials,
+			AssemblyOutput.Metadata);
 	}
 
-	if (InstanceParameterOutput.Parameters.IsValid())
+	// Set up outfit fitting parameters
 	{
 		auto SetBoolParameters = [](FInstancedPropertyBag& InOutPropertyBag, const FName& InPropertyName, bool bInValue)
 		{
@@ -256,7 +188,10 @@ void UMetaHumanOutfitPipeline::AssembleItem(
 
 			InstanceParameterOutput.Parameters.AddProperties({ SourceSizeOverrideDesc });
 		}
-
+	}
+			
+	if (InstanceParameterOutput.Parameters.IsValid())
+	{
 		AssemblyOutput.InstanceParameters.Add(BaseItemPath, MoveTemp(InstanceParameterOutput));
 	}
 
@@ -283,6 +218,91 @@ void UMetaHumanOutfitPipeline::SetInstanceParameters(const FInstancedStruct& Par
 TNotNull<const UMetaHumanCharacterPipelineSpecification*> UMetaHumanOutfitPipeline::GetSpecification() const
 {
 	return Specification;
+}
+
+void UMetaHumanOutfitPipeline::GenerateInstanceParameters(
+	TNotNull<const USkinnedAsset*> MaterialSource,
+	TNotNull<UObject*> OuterForGeneratedObjects,
+	FInstancedPropertyBag& OutInstanceParameters,
+	FMetaHumanOutfitPipelineParameterContext& OutParameterContext,
+	TMap<FName, TObjectPtr<UMaterialInterface>>& OutOverrideMaterials,
+	TArray<FMetaHumanGeneratedAssetMetadata>& OutNewMaterialMetadata) const
+{
+	const TArray<FSkeletalMaterial>& MaterialSections = MaterialSource->GetMaterials();
+
+	for (int32 SlotIndex = 0; SlotIndex < MaterialSections.Num(); ++SlotIndex)
+	{
+		const FSkeletalMaterial& Section = MaterialSections[SlotIndex];
+		OutParameterContext.AvailableSlots.Add(Section.MaterialSlotName);
+
+		if (OutOverrideMaterials.Contains(Section.MaterialSlotName))
+		{
+			// A slot with the same name has already been processed.
+			//
+			// We can only support one slot for each slot name.
+			continue;
+		}
+
+		TObjectPtr<UMaterialInterface> AssemblyMaterial = Section.MaterialInterface;
+
+		const TObjectPtr<UMaterialInterface>* PipelineMaterialOverride = OverrideMaterials.Find(Section.MaterialSlotName);
+		if (PipelineMaterialOverride != nullptr)
+		{
+			AssemblyMaterial = *PipelineMaterialOverride;
+		}
+
+		if (!AssemblyMaterial)
+		{
+			// No material is assigned to this slot
+			continue;
+		}
+
+		bool bNewMaterial = false;
+
+		if (!AssemblyMaterial->IsA<UMaterialInstanceDynamic>())
+		{
+			bNewMaterial = true;
+			AssemblyMaterial = UMaterialInstanceDynamic::Create(AssemblyMaterial, nullptr);
+		}
+
+		UMaterialInstanceDynamic* AssemblyMaterialDynamic = CastChecked<UMaterialInstanceDynamic>(AssemblyMaterial);
+
+		const TArray<FMetaHumanMaterialParameter> MaterialParamsForThisSlot = RuntimeMaterialParameters.FilterByPredicate(
+			[SlotName = Section.MaterialSlotName, SlotIndex](const FMetaHumanMaterialParameter& Parameter)
+			{
+				switch (Parameter.SlotTarget)
+				{
+				case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotNames:
+					return Parameter.SlotNames.Contains(SlotName);
+				case EMetaHumanRuntimeMaterialParameterSlotTarget::SlotIndices:
+					return Parameter.SlotIndices.Contains(SlotIndex);
+				default:
+					return false;
+				}
+			});
+
+		const bool bSuccessful = UE::MetaHuman::MaterialUtils::ParametersToPropertyBag(
+			AssemblyMaterialDynamic,
+			MaterialParamsForThisSlot,
+			OutInstanceParameters);
+
+		if (!bSuccessful)
+		{
+			continue;
+		}
+
+		if (bNewMaterial)
+		{
+			OutNewMaterialMetadata.Emplace(AssemblyMaterial, TEXT("Clothing"), AssemblyMaterial->GetName());
+			AssemblyMaterial->Rename(nullptr, OuterForGeneratedObjects);
+		}
+		OutParameterContext.MaterialSlotToMaterialInstance.Add(Section.MaterialSlotName, AssemblyMaterialDynamic);
+
+		if (AssemblyMaterial != Section.MaterialInterface)
+		{
+			OutOverrideMaterials.Add(Section.MaterialSlotName, AssemblyMaterial);
+		}
+	}
 }
 
 void UMetaHumanOutfitPipeline::ApplyOutfitAssemblyOutputToClothComponent(const FMetaHumanOutfitPipelineAssemblyOutput& InOutfitAssemblyOutput, UChaosClothComponent* InClothComponent)
