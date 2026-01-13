@@ -215,6 +215,7 @@ namespace UE::Audio::Insights
 		TSharedPtr<SHeaderRow> HeaderRowWidget;
 		TSharedPtr<SScrollableListView<TSharedPtr<IDashboardDataViewEntry>>> FilteredEntriesListView;
 		TSharedPtr<SWidget> FilterBarButton;
+		TSharedPtr<SSearchBox> SearchBoxWidget;
 
 		FName SortByColumn;
 		EColumnSortMode::Type SortMode = EColumnSortMode::None;
@@ -233,7 +234,6 @@ namespace UE::Audio::Insights
 
 		TSharedRef<SWidget> CreateHorizontalScrollBox();
 
-		TSharedPtr<SSearchBox> SearchBoxWidget;
 		FText SearchBoxFilterText;
 	};
 
