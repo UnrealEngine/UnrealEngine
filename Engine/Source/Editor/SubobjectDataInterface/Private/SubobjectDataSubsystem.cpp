@@ -784,7 +784,15 @@ static void ConformTransformRelativeToParent(USceneComponent* SceneComponentTemp
 	// Store new relative rotation value (if not set to absolute)
 	if (!SceneComponentTemplate->IsUsingAbsoluteRotation())
 	{
-		SceneComponentTemplate->SetRelativeRotation_Direct(RelativeTM.Rotator());
+		FRotator RelativeRotation = RelativeTM.Rotator();
+
+		// Identity quaternion can convert to a zero rotator with a -0.0 Roll value, correct that
+		if (RelativeRotation == FRotator{ 0.0, 0.0, -0.0 })
+		{
+			RelativeRotation = FRotator{ 0.0 };
+		}
+		
+		SceneComponentTemplate->SetRelativeRotation_Direct(RelativeRotation);
 	}
 
 	// Store new relative scale value (if not set to absolute)
