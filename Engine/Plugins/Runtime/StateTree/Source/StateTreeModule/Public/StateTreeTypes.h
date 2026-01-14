@@ -1032,15 +1032,48 @@ struct FCompactStateTreeParameters
 {
 	GENERATED_BODY()
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FCompactStateTreeParameters() = default;
+	FCompactStateTreeParameters(const FCompactStateTreeParameters&) = default;
+	FCompactStateTreeParameters(FCompactStateTreeParameters&&) = default;
+	FCompactStateTreeParameters& operator=(const FCompactStateTreeParameters&) = default;
+	FCompactStateTreeParameters& operator=(FCompactStateTreeParameters&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	FCompactStateTreeParameters(const FInstancedPropertyBag& InParameters)
-		: Parameters(InParameters)
+	explicit FCompactStateTreeParameters(FInstancedPropertyBag InParameters)
+		: Parameters(MoveTemp(InParameters))
 	{
 	}
-	
+
+	explicit FCompactStateTreeParameters(FInstancedStruct InParameters)
+		: InstancedParameters(MoveTemp(InParameters))
+	{
+	}
+
+public:
+	FConstStructView GetValue() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Parameters.IsValid() ? Parameters.GetValue() : FConstStructView(InstancedParameters);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	FStructView GetMutableValue()
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Parameters.IsValid() ? Parameters.GetMutableValue() : FStructView(InstancedParameters);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+private:
+	UE_DEPRECATED_FORGAME(5.8, "Direct access to Parameter is not valid. Use GetValue or GetMutableValue.")
+	/** To hold a PropertyBag for internal state parameters. */
 	UPROPERTY()
 	FInstancedPropertyBag Parameters;
+
+	/** To hold a UScriptStruct for a linked state tree asset. */
+	UPROPERTY()
+	FInstancedStruct InstancedParameters;
 };
 
 UENUM()

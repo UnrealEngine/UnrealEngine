@@ -1542,10 +1542,15 @@ struct FStateTreeTest_BindingStructRef : FStateTreeTestBase
 						FConstStructView RootParameters = Context.GetInstanceData()->GetStorage().GetStruct(0);
 						if (const FCompactStateTreeParameters* Parameters = RootParameters.GetPtr<const FCompactStateTreeParameters>())
 						{
-							TValueOrError<FStateTreeTest_PropertyStruct*, EPropertyBagResult> PropertyStruct = Parameters->Parameters.GetValueStruct<FStateTreeTest_PropertyStruct>("RootParam");
-							if (PropertyStruct.HasValue())
+							if (Parameters->GetValue().GetScriptStruct() != nullptr)
 							{
-								TaskA_State_PropertyStructPtr = PropertyStruct.GetValue();
+								if (const FStructProperty* StructProperty = CastField<const FStructProperty>(Parameters->GetValue().GetScriptStruct()->FindPropertyByName("RootParam")))
+								{
+									if (StructProperty->Struct == TBaseStructure<FStateTreeTest_PropertyStruct>())
+									{
+										TaskA_State_PropertyStructPtr = StructProperty->ContainerPtrToValuePtr<const FStateTreeTest_PropertyStruct>(Parameters->GetValue().GetMemory());
+									}
+								}
 							}
 						}
 
@@ -1566,10 +1571,23 @@ struct FStateTreeTest_BindingStructRef : FStateTreeTestBase
 						FConstStructView State1Parameters = Context.GetInstanceData()->GetStorage().GetStruct(1);
 						if (const FCompactStateTreeParameters* Parameters = State1Parameters.GetPtr<const FCompactStateTreeParameters>())
 						{
-							TValueOrError<FStateTreeStructRef*, EPropertyBagResult> PropertyStruct = Parameters->Parameters.GetValueStruct<FStateTreeStructRef>("StateParam");
-							if (PropertyStruct.HasValue())
+							if (Parameters->GetValue().GetScriptStruct() != nullptr)
 							{
-								TaskB_State_PropertyStructPtr = PropertyStruct.GetValue()->GetPtr<const FStateTreeTest_PropertyStruct>();
+								if (const FStructProperty* StructProperty = CastField<const FStructProperty>(Parameters->GetValue().GetScriptStruct()->FindPropertyByName("StateParam")))
+								{
+									if (StructProperty->Struct == TBaseStructure<FStateTreeStructRef>())
+									{
+										if (const FStateTreeStructRef* StructRef = StructProperty->ContainerPtrToValuePtr<const FStateTreeStructRef>(Parameters->GetValue().GetMemory()))
+										{
+											TaskB_State_PropertyStructPtr = StructRef->GetPtr<const FStateTreeTest_PropertyStruct>();
+										}
+									}
+								}
+							}
+
+							if (const FStateTreeStructRef* PropertyStruct = Parameters->GetValue().GetPtr<FStateTreeStructRef>())
+							{
+								TaskB_State_PropertyStructPtr = PropertyStruct->GetPtr<const FStateTreeTest_PropertyStruct>();
 							}
 						}
 

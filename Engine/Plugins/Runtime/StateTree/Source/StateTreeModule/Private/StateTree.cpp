@@ -267,7 +267,7 @@ void UStateTree::ResetCompiled()
 	IDToStateMappings.Reset();
 	IDToNodeMappings.Reset();
 	IDToTransitionMappings.Reset();
-	
+
 	EvaluatorsBegin = 0;
 	EvaluatorsNum = 0;
 
@@ -1001,12 +1001,12 @@ bool UStateTree::PatchBindings()
 				UE_LOG(LogStateTree, Error, TEXT("%s: Data for state '%s' is malformed. Please recompile the StateTree asset."), *GetPathName(), *State.Name.ToString());
 				return false;
 			}
-			Desc->Struct = Params.Parameters.GetPropertyBagStruct();
+			Desc->Struct = Params.GetValue().GetScriptStruct();
 
 			if (State.ParameterBindingsBatch.IsValid())
 			{
 				FPropertyBindingCopyInfoBatch& Batch = CopyBatches[State.ParameterBindingsBatch.Get()];
-				Batch.TargetStruct.GetMutable().Struct = Params.Parameters.GetPropertyBagStruct();
+				Batch.TargetStruct.GetMutable().Struct = Params.GetValue().GetScriptStruct();
 			}
 		}
 	}
@@ -1029,7 +1029,7 @@ bool UStateTree::PatchBindings()
 			const FCompactStateTreeParameters& Params = DefaultInstanceData.GetMutableStruct(State.ParameterTemplateIndex.Get()).Get<FCompactStateTreeParameters>();
 			const FCompactStateTreeParameters& LinkedStateParams = DefaultInstanceData.GetMutableStruct(LinkedState.ParameterTemplateIndex.Get()).Get<FCompactStateTreeParameters>();
 
-			if (LinkedStateParams.Parameters.GetPropertyBagStruct() != Params.Parameters.GetPropertyBagStruct())
+			if (LinkedStateParams.GetValue().GetScriptStruct() != Params.GetValue().GetScriptStruct())
 			{
 				UE_LOG(LogStateTree, Error, TEXT("%s: The parameters on state '%s' does not match the linked state parameters in state '%s'. Please recompile the StateTree asset."), *GetPathName(), *State.Name.ToString(), *LinkedState.Name.ToString());
 				return false;
@@ -1041,7 +1041,7 @@ bool UStateTree::PatchBindings()
 			const FInstancedPropertyBag& TargetTreeParameters = State.LinkedAsset->Parameters;
 			const FCompactStateTreeParameters& Params = DefaultInstanceData.GetMutableStruct(State.ParameterTemplateIndex.Get()).Get<FCompactStateTreeParameters>();
 
-			if (TargetTreeParameters.GetPropertyBagStruct() != Params.Parameters.GetPropertyBagStruct())
+			if (TargetTreeParameters.GetPropertyBagStruct() != Params.GetValue().GetScriptStruct())
 			{
 				UE_LOG(LogStateTree, Error, TEXT("%s: The parameters on state '%s' does not match the linked asset parameters '%s'. Please recompile the StateTree asset."),
 					*GetPathName(), *State.Name.ToString(), *State.LinkedAsset->GetPathName());
@@ -1068,10 +1068,10 @@ bool UStateTree::PatchBindings()
 		if (State.ParameterDataHandle.IsValid())
 		{
 			FCompactStateTreeParameters& Params = DefaultInstanceData.GetMutableStruct(State.ParameterTemplateIndex.Get()).Get<FCompactStateTreeParameters>();
-			DataViews.Add(State.ParameterDataHandle, Params.Parameters.GetMutableValue());
+			DataViews.Add(State.ParameterDataHandle, Params.GetMutableValue());
 			if (State.ParameterBindingsBatch.IsValid())
 			{
-				BindingBatchDataView.Add(State.ParameterBindingsBatch, Params.Parameters.GetMutableValue());
+				BindingBatchDataView.Add(State.ParameterBindingsBatch, Params.GetMutableValue());
 			}
 		}
 	}

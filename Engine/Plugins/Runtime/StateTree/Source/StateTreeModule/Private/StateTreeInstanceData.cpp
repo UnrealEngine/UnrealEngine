@@ -271,7 +271,7 @@ namespace UE::StateTree::InstanceData::Private
 
 				if (FCompactStateTreeParameters* Params = InstanceStorage.GetMutableTemporaryStruct(CurrentFrame.GlobalParameterDataFrameID, CurrentFrame.GlobalParameterDataHandle).GetPtr<FCompactStateTreeParameters>())
 				{
-					return Params->Parameters.GetMutableValue();
+					return Params->GetMutableValue();
 				}
 			}
 
@@ -292,7 +292,7 @@ namespace UE::StateTree::InstanceData::Private
 
 			if (FCompactStateTreeParameters* Params = InstanceStorage.GetMutableTemporaryStruct(CurrentFrame.StateParameterDataFrameID, CurrentFrame.StateParameterDataHandle).GetPtr<FCompactStateTreeParameters>())
 			{
-				return Params->Parameters.GetMutableValue();
+				return Params->GetMutableValue();
 			}
 
 			break;
@@ -302,7 +302,7 @@ namespace UE::StateTree::InstanceData::Private
 		{
 			if (FCompactStateTreeParameters* Params = InstanceStorage.GetMutableTemporaryStruct(CurrentFrame.FrameID, Handle).GetPtr<FCompactStateTreeParameters>())
 			{
-				return Params->Parameters.GetMutableValue();
+				return Params->GetMutableValue();
 			}
 
 			break;
@@ -376,7 +376,7 @@ namespace UE::StateTree::InstanceData
 				check(CurrentFrame.GlobalParameterIndexBase.IsValid());
 
 				FCompactStateTreeParameters& StateParams = InstanceStorage.GetMutableStruct(CurrentFrame.GlobalParameterIndexBase.Get() + CurrentFrame.GlobalParameterDataHandle.GetIndex()).Get<FCompactStateTreeParameters>();
-				return StateParams.Parameters.GetMutableValue();
+				return StateParams.GetMutableValue();
 			}
 
 			// Root Global Parameters
@@ -397,13 +397,13 @@ namespace UE::StateTree::InstanceData
 					&& CurrentFrame.FrameID != CurrentFrame.StateParameterDataFrameID));
 
 			FCompactStateTreeParameters& StateParams = InstanceStorage.GetMutableStruct(CurrentFrame.StateParameterIndexBase.Get() + CurrentFrame.StateParameterDataHandle.GetIndex()).Get<FCompactStateTreeParameters>();
-			return StateParams.Parameters.GetMutableValue();
+			return StateParams.GetMutableValue();
 		}
 
 		case EStateTreeDataSourceType::StateParameterData:
 		{
 			FCompactStateTreeParameters& StateParams = InstanceStorage.GetMutableStruct(CurrentFrame.ActiveInstanceIndexBase.Get() + Handle.GetIndex()).Get<FCompactStateTreeParameters>();
-			return StateParams.Parameters.GetMutableValue();
+			return StateParams.GetMutableValue();
 		}
 
 		case EStateTreeDataSourceType::StateEvent:

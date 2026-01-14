@@ -2455,7 +2455,7 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 						{
 							// Point to the parameter block set by linked state.
 							const FCompactStateTreeParameters* Params = ParamsInstanceData.GetPtr<const FCompactStateTreeParameters>();
-							const UStruct* StateParameterDataStruct = Params ? Params->Parameters.GetPropertyBagStruct() : nullptr;
+							const UStruct* StateParameterDataStruct = Params ? Params->GetValue().GetScriptStruct() : nullptr;
 							check(NextStateParameterDataStruct == StateParameterDataStruct);
 
 							check(ParentFrame);
@@ -2519,7 +2519,7 @@ void FStateTreeExecutionContext::UpdateInstanceData(const TSharedPtr<FSelectStat
 								check(CurrentState->ParameterDataHandle.GetSource() == EStateTreeDataSourceType::StateParameterData);
 								checkf(!NextStateParameterDataHandle.IsValid(), TEXT("NextStateParameterDataIndex not should be set yet when we encounter a linked state."));
 								NextStateParameterDataHandle = CurrentState->ParameterDataHandle;
-								NextStateParameterDataStruct = Params ? Params->Parameters.GetPropertyBagStruct() : nullptr;
+								NextStateParameterDataStruct = Params ? Params->GetValue().GetScriptStruct() : nullptr;
 							}
 						}
 					}
@@ -7013,8 +7013,8 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 				FStateTreeDataView TempStateParametersView = AddTemporaryInstance(*NextFrame, FStateTreeIndex16::Invalid, NextState.ParameterDataHandle, FConstStructView(TBaseStructure<FCompactStateTreeParameters>::Get()));
 				check(TempStateParametersView.IsValid());
 				FCompactStateTreeParameters& StateParams = TempStateParametersView.GetMutable<FCompactStateTreeParameters>();
-				StateParams.Parameters = *NextLinkedStateParameterOverride;
-				NextStateParametersView = FStateTreeDataView(StateParams.Parameters.GetMutableValue());
+				StateParams = FCompactStateTreeParameters(*NextLinkedStateParameterOverride);
+				NextStateParametersView = FStateTreeDataView(StateParams.GetMutableValue());
 			}
 			else
 			{
@@ -7023,7 +7023,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 				FStateTreeDataView TempStateParametersView = AddTemporaryInstance(*NextFrame, FStateTreeIndex16::Invalid, NextState.ParameterDataHandle, DefaultStateParamsInstanceData);
 				check(TempStateParametersView.IsValid());
 				FCompactStateTreeParameters& StateParams = TempStateParametersView.GetMutable<FCompactStateTreeParameters>();
-				NextStateParametersView = FStateTreeDataView(StateParams.Parameters.GetMutableValue());
+				NextStateParametersView = FStateTreeDataView(StateParams.GetMutableValue());
 			}
 		}
 

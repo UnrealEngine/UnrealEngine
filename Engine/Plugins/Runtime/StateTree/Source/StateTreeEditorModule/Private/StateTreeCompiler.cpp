@@ -451,7 +451,7 @@ bool FStateTreeCompiler::PreCompile(TNotNull<UStateTree*> InStateTree)
 	{
 		return false;
 	}
-	
+
 	// Cleanup existing state
 	StateTree->ResetCompiled();
 
@@ -1076,7 +1076,7 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 			State->Parameters.ID
 		};
 
-		if (!UE::StateTree::Compiler::ValidateNoLevelActorReferences(Log, LinkedParamsDesc, FStateTreeDataView(), FStateTreeDataView(CompactStateTreeParameters.Parameters.GetMutableValue())))
+		if (!UE::StateTree::Compiler::ValidateNoLevelActorReferences(Log, LinkedParamsDesc, FStateTreeDataView(), FStateTreeDataView(CompactStateTreeParameters.GetMutableValue())))
 		{
 			bSucceeded = false;
 			continue;
@@ -1141,7 +1141,7 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 
 			// Only nodes support output bindings
 			constexpr FStateTreeIndex16* OutputBindingsBatch = nullptr;
-			if (!CreateBindingsForStruct(LinkedParamsDesc, FStateTreeDataView(CompactStateTreeParameters.Parameters.GetMutableValue()), PropertyFunctionsBegin, PropertyFunctionsEnd, CompactState.ParameterBindingsBatch, OutputBindingsBatch))
+			if (!CreateBindingsForStruct(LinkedParamsDesc, FStateTreeDataView(CompactStateTreeParameters.GetMutableValue()), PropertyFunctionsBegin, PropertyFunctionsEnd, CompactState.ParameterBindingsBatch, OutputBindingsBatch))
 			{
 				bSucceeded = false;
 				continue;
