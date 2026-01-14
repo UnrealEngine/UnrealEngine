@@ -12,7 +12,6 @@
 	"CanContainContent" : false,
 	"IsBetaVersion" : false,
 	"Installed" : false,
-	"DeprecatedEngineVersion" : "5.9",
 	"Modules": [
 	],
 }
