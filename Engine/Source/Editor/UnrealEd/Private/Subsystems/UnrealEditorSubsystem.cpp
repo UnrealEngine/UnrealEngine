@@ -114,6 +114,21 @@ bool UUnrealEditorSubsystem::WorldToScreen(const FVector& WorldPosition, FVector
 	return false;
 }
 
+UNREALED_API bool UUnrealEditorSubsystem::GetLevelViewportSize(FIntPoint& Size) const
+{
+	if (FLevelEditorViewportClient* LevelVC = GetViewportClient())
+	{
+		if (LevelVC->Viewport)
+		{
+			Size = LevelVC->Viewport->GetSizeXY();
+			return true;
+		}
+	}
+
+	Size = FIntPoint::ZeroValue;
+	return false;
+}
+
 FLevelEditorViewportClient* UUnrealEditorSubsystem::GetViewportClient() const
 {
 	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
