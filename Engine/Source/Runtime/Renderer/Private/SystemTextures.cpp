@@ -1851,3 +1851,55 @@ FRDGBufferRef FSystemTextures::GetDefaultStructuredBuffer(FRDGBuilder& GraphBuil
 FRDGBufferRef FSystemTextures::GetDefaultStructuredBuffer(FRDGBuilder& GraphBuilder, uint32 NumBytePerElement, const FVector3f& Value)		{ return GetInternalDefaultBuffer(GraphBuilder, DefaultBuffers, HashDefaultBuffers, NumBytePerElement, EDefaultBufferType::StructuredBuffer, &Value); }
 FRDGBufferRef FSystemTextures::GetDefaultStructuredBuffer(FRDGBuilder& GraphBuilder, uint32 NumBytePerElement, const FVector4f& Value)		{ return GetInternalDefaultBuffer(GraphBuilder, DefaultBuffers, HashDefaultBuffers, NumBytePerElement, EDefaultBufferType::StructuredBuffer, &Value); }
 FRDGBufferRef FSystemTextures::GetDefaultStructuredBuffer(FRDGBuilder& GraphBuilder, uint32 NumBytePerElement, const FUintVector4& Value)	{ return GetInternalDefaultBuffer(GraphBuilder, DefaultBuffers, HashDefaultBuffers, NumBytePerElement, EDefaultBufferType::StructuredBuffer, &Value); }
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// Default resources
+
+void FSystemTextures::SetDefaultIfNull(FRDGBuilder& GraphBuilder, FRDGTextureRef& Out)
+{
+	if (!Out)
+	{
+		Out = GetBlackDummy(GraphBuilder);
+	}
+}
+
+void FSystemTextures::SetDefaultIfNull(FRDGBuilder& GraphBuilder, FRDGTextureUAVRef& Out)
+{
+	if (!Out)
+	{
+		const FRDGTextureRef DummyTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("DummyUAV"));
+		Out = GraphBuilder.CreateUAV(DummyTexture);
+	}
+}
+
+void FSystemTextures::SetDefaultIfNull(FRDGBuilder& GraphBuilder, TRDGBufferAccess<ERHIAccess::IndirectArgs>& Out)
+{
+	if (!Out)
+	{
+		Out = GetDefaultBuffer(GraphBuilder, 4u, 0u);
+	}
+}
+
+void FSystemTextures::SetDefaultIfNull(FRDGBuilder& GraphBuilder, FRDGBufferRef& Out)
+{
+	if (!Out)
+	{
+		Out = GetDefaultBuffer(GraphBuilder, 4u, 0u);
+	}
+}
+
+void FSystemTextures::SetDefaultIfNull(FRDGBuilder& GraphBuilder, FRDGBufferSRVRef& Out)
+{
+	if (!Out)
+	{
+		Out = GraphBuilder.CreateSRV(GetDefaultBuffer(GraphBuilder, 4u, 0u), PF_R32_UINT);
+	}
+}
+
+void FSystemTextures::SetDefaultIfNull(FRDGBuilder& GraphBuilder, FRDGBufferUAVRef& Out)
+{
+	if (!Out)
+	{
+		Out = GraphBuilder.CreateUAV(GetDefaultBuffer(GraphBuilder, 4u, 0u), PF_R32_UINT);
+	}
+}

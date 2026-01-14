@@ -241,6 +241,15 @@ public:
 	FRDGBufferRef RENDERER_API GetDefaultStructuredBuffer(FRDGBuilder& GraphBuilder, uint32 NumBytePerElement, const FVector4f& Value);
 	FRDGBufferRef RENDERER_API GetDefaultStructuredBuffer(FRDGBuilder& GraphBuilder, uint32 NumBytePerElement, const FUintVector4& Value);
 
+
+	// Experimental functions (non-public)
+	void SetDefaultIfNull(FRDGBuilder& GraphBuilder, FRDGTextureRef& Out);
+	void SetDefaultIfNull(FRDGBuilder& GraphBuilder, FRDGTextureUAVRef& Out);
+	void SetDefaultIfNull(FRDGBuilder& GraphBuilder, TRDGBufferAccess<ERHIAccess::IndirectArgs>& Out);
+	void SetDefaultIfNull(FRDGBuilder& GraphBuilder, FRDGBufferRef& Out);
+	void SetDefaultIfNull(FRDGBuilder& GraphBuilder, FRDGBufferSRVRef& Out);
+	void SetDefaultIfNull(FRDGBuilder& GraphBuilder, FRDGBufferUAVRef& Out);
+
 protected:
 	/** Maximum feature level that the textures have been initialized up to */
 	ERHIFeatureLevel::Type FeatureLevelInitializedTo;
