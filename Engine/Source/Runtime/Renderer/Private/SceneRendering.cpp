@@ -4008,8 +4008,6 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 
 	// This is called prior to scene update
 	OIT::OnRenderBegin(Scene->OITSceneData);
-	// Notify the atmosphere system to update lights that are needed for this scene and all its renders
-	SkyAtmosphereOnRenderBegin(*Scene, ViewFamily.EngineShowFlags);
 
 	const bool bIsMobilePlatform = IsMobilePlatform(ShaderPlatform);
 
@@ -4146,6 +4144,9 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 				}
 			}
 		}
+
+		// Notify the atmosphere system to update lights that are needed for this scene and all its renders.
+		SkyAtmosphereOnRenderBegin(*Scene, ViewFamily.EngineShowFlags);
 	
 		// Lighting is skipped when running ERendererOutput::DepthPrepassOnly
 		if (GetRendererOutput() == ERendererOutput::FinalSceneColor)
