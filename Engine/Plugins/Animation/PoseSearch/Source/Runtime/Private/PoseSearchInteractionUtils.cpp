@@ -75,13 +75,7 @@ void CalculateFullAlignedTransforms(const FPoseSearchBlueprintResult& Result, fl
 		}
 	}
 
-	TArray<bool, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> RelevantRoleIndexes;
-	RelevantRoleIndexes.SetNum(NumRoles);
-	for (int32 Index = 0; Index < NumRoles; ++Index)
-	{
-		RelevantRoleIndexes[Index] = Result.AnimContexts[Index] != nullptr;
-	}
-	MultiAnimAsset->CalculateWarpTransforms(Time, TimeOffset, ActorTransforms, OutFullAlignedTransforms, MirrorDataTables, RelevantRoleIndexes);
+	MultiAnimAsset->CalculateWarpTransforms(Time, TimeOffset, ActorTransforms, OutFullAlignedTransforms, MirrorDataTables);
 }
 
 FTransform CalculateDeltaAlignment(const FTransform& MeshWithoutOffset, const FTransform& MeshWithOffset, const FTransform& FullAlignedTransform, float WarpingRotationRatio, float WarpingTranslationRatio)

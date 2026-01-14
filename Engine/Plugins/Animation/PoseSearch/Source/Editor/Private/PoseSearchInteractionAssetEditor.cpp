@@ -376,9 +376,8 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 			TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedActorTransforms;
 			FullAlignedActorTransforms.SetNum(NumRoles);
 			const TConstArrayView<const UMirrorDataTable*> MirrorDataTables;
-			const TConstArrayView<bool> RelevantRoleIndexes;
 
-			InteractionAsset->CalculateWarpTransforms(PlayTime, 0.f, ActorTransforms, FullAlignedActorTransforms, MirrorDataTables, RelevantRoleIndexes, AnimContexts);
+			InteractionAsset->CalculateWarpTransforms(PlayTime, 0.f, ActorTransforms, FullAlignedActorTransforms, MirrorDataTables, AnimContexts);
 
 #if ENABLE_ANIM_DEBUG
 			const UWorld* DebugWorld = GetWorld();
@@ -408,7 +407,7 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 #if ENABLE_ANIM_DEBUG
 			if (InteractionAsset->DebugTimeOffset > UE_KINDA_SMALL_NUMBER)
 			{
-				InteractionAsset->CalculateWarpTransforms(PlayTime, InteractionAsset->DebugTimeOffset, ActorTransforms, FullAlignedActorTransforms, MirrorDataTables, RelevantRoleIndexes, AnimContexts);
+				InteractionAsset->CalculateWarpTransforms(PlayTime, InteractionAsset->DebugTimeOffset, ActorTransforms, FullAlignedActorTransforms, MirrorDataTables, AnimContexts);
 
 				for (int32 InteractionAssetRoleIndex = 0; InteractionAssetRoleIndex < NumRoles; ++InteractionAssetRoleIndex)
 				{
