@@ -377,7 +377,7 @@ namespace Jupiter
 			{
 				clusterBuilder.SocketOptions.SetReadTimeoutMillis(settings.ReadTimeout);
 			}
-			if (settings.UseAzureCosmosDB)
+			if (settings.UseAzureCosmosDB || settings.UseAWSKeyspace)
 			{
 				CassandraConnectionStringBuilder connectionStringBuilder = new CassandraConnectionStringBuilder(connectionString);
 				string[] contactPoints = connectionStringBuilder.ContactPoints;

@@ -64,7 +64,7 @@ public class ScyllaSettings : IValidatableObject
 	public bool UseAWSKeyspace { get; set; } = false;
 
 	/// <summary>
-	/// Set to false to disable use of SSL, this is only used when connecting to a CosmosDB instance
+	/// Set to false to disable use of SSL, this is only used when connecting to a CosmosDB instance or a AWS Keyspace instance
 	/// </summary>
 	public bool UseSSL { get; set; } = true;
 
