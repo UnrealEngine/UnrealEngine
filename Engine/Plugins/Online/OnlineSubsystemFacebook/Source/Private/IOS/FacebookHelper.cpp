@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FacebookHelper.h"
+#include "Apple/AppleAsyncTask.h"
+#include "Apple/AppleStringUtils.h"
 #include "OnlineSubsystemFacebookPrivate.h"
 #include "Interfaces/OnlineIdentityInterface.h"
 
@@ -10,6 +12,7 @@ THIRD_PARTY_INCLUDES_START
 #import <FBSDKCoreKit/FBSDKCoreKit-Swift.h>
 #import <FBSDKLoginKit/FBSDKLoginKit.h>
 THIRD_PARTY_INCLUDES_END
+
 
 @implementation FFacebookHelper
 

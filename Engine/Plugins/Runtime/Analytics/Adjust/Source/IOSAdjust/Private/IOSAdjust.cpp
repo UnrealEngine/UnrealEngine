@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IOSAdjust.h"
+#include "Apple/AppleStringUtils.h"
 #include "Analytics.h"
 #include "IOSAdjustProvider.h"
 #include "Misc/Paths.h"

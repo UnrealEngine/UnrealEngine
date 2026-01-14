@@ -5,6 +5,10 @@
 #include "Interfaces/OnlineExternalUIInterface.h"
 #include "OnlineSubsystemApplePackage.h"
 
+@class NSData; 
+@class NSPersonNameComponents; 
+@class NSError;
+
 class FOnlineSubsystemApple;
 
 class FOnlineExternalUIApple : public IOnlineExternalUI

@@ -2,6 +2,7 @@
 
 #include "LocationServicesIOSImpl.h"
 #include <CoreLocation/CoreLocation.h>
+#import <UIKit/UIKit.h>
 
 DEFINE_LOG_CATEGORY(LogLocationServicesIOS);
 
