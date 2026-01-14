@@ -224,6 +224,10 @@ void FLiveLinkSubject::Update()
 		UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' created snapshot with frame ID %d - Timecode:[%s.%0.3f] - SourceTime: %0.4f, Offset: %0.6f, CorrectedTime: %0.4f"), *SubjectKey.SubjectName.ToString(), FrameSnapshot.FrameData.GetBaseData()->FrameId, *FrameTC.ToString(), FrameSnapshot.FrameData.GetBaseData()->MetaData.SceneTime.Time.GetSubFrame(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetSourceTime(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetOffset(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetOffsettedTime());
 	}
 
+	UpdateCachedOldestDataTime();
+	UpdateCachedNewestDataTime();
+	UdpateCachedDataTimes();
+
 	UpdateState();
 }
 
@@ -1346,6 +1350,16 @@ ETimedDataInputState FLiveLinkSubject::GetState() const
 
 FTimedDataChannelSampleTime FLiveLinkSubject::GetOldestDataTime() const
 {
+	FScopeLock Lock(&CachedTimedDataMonitorInfoCS);
+	return CachedTimeDataMonitorInfo.OldestDataTime;
+}
+
+void FLiveLinkSubject::UpdateCachedOldestDataTime()
+{
+	FScopeLock Lock(&CachedTimedDataMonitorInfoCS);
+
+	CachedTimeDataMonitorInfo.OldestDataTime = FTimedDataChannelSampleTime();
+
 	if (FrameData.Num() > 0)
 	{
 		//For timed data, adjust frame timings to match with clock offset to have valid timing diagrams
@@ -1357,13 +1371,23 @@ FTimedDataChannelSampleTime FLiveLinkSubject::GetOldestDataTime() const
 
 		const double OffsettedOldestTime = FrameData[0].GetBaseData()->WorldTime.GetSourceTime() + CachedSettings.BufferSettings.EngineTimeClockOffset + CachedSettings.BufferSettings.SmoothEngineTimeOffset;
 		const FQualifiedFrameTime OldestSceneTime = FQualifiedFrameTime(FrameData[0].GetBaseData()->MetaData.SceneTime.Time + TimecodeClockOffsetTime, FrameData[0].GetBaseData()->MetaData.SceneTime.Rate);
-		return FTimedDataChannelSampleTime(OffsettedOldestTime, OldestSceneTime);
+
+		CachedTimeDataMonitorInfo.OldestDataTime = FTimedDataChannelSampleTime(OffsettedOldestTime, OldestSceneTime);
 	}
-	return FTimedDataChannelSampleTime();
 }
 
 FTimedDataChannelSampleTime FLiveLinkSubject::GetNewestDataTime() const
 {
+	FScopeLock Lock(&CachedTimedDataMonitorInfoCS);
+	return CachedTimeDataMonitorInfo.NewestDataTime;
+}
+
+void FLiveLinkSubject::UpdateCachedNewestDataTime()
+{
+	FScopeLock Lock(&CachedTimedDataMonitorInfoCS);
+
+	CachedTimeDataMonitorInfo.NewestDataTime = FTimedDataChannelSampleTime();
+
 	if (FrameData.Num() > 0)
 	{
 		//For timed data, adjust frame timings to match with clock offset to have valid timing diagrams
@@ -1375,14 +1399,22 @@ FTimedDataChannelSampleTime FLiveLinkSubject::GetNewestDataTime() const
 
 		const double OffsettedNewestTime = FrameData.Last().GetBaseData()->WorldTime.GetSourceTime() + CachedSettings.BufferSettings.EngineTimeClockOffset + CachedSettings.BufferSettings.SmoothEngineTimeOffset;
 		const FQualifiedFrameTime NewestSceneTime = FQualifiedFrameTime(FrameData.Last().GetBaseData()->MetaData.SceneTime.Time + TimecodeClockOffsetTime, FrameData.Last().GetBaseData()->MetaData.SceneTime.Rate);
-		return FTimedDataChannelSampleTime(OffsettedNewestTime, NewestSceneTime);
+		CachedTimeDataMonitorInfo.NewestDataTime = FTimedDataChannelSampleTime(OffsettedNewestTime, NewestSceneTime);
 	}
-	return FTimedDataChannelSampleTime();
 }
 
 TArray<FTimedDataChannelSampleTime> FLiveLinkSubject::GetDataTimes() const
 {
-	TArray<FTimedDataChannelSampleTime> Result;
+	FScopeLock Lock(&CachedTimedDataMonitorInfoCS);
+	return CachedTimeDataMonitorInfo.DataTimes;
+}
+
+void FLiveLinkSubject::UdpateCachedDataTimes()
+{
+	FScopeLock Lock(&CachedTimedDataMonitorInfoCS);
+
+	CachedTimeDataMonitorInfo.DataTimes.Reset();
+
 	if (FrameData.Num() > 0)
 	{
 		//For timed data, adjust frame timings to match with clock offset to have valid timing diagrams
@@ -1392,16 +1424,14 @@ TArray<FTimedDataChannelSampleTime> FLiveLinkSubject::GetDataTimes() const
 			TimecodeClockOffsetTime = FrameData[0].GetBaseData()->MetaData.SceneTime.Rate.AsFrameTime(CachedSettings.BufferSettings.TimecodeClockOffset);
 		}
 
-		Result.Reset(FrameData.Num());
+		CachedTimeDataMonitorInfo.DataTimes.Reserve(FrameData.Num());
 		for (const FLiveLinkFrameDataStruct& Data : FrameData)
 		{
 			const double OffsettedEngineTime = Data.GetBaseData()->WorldTime.GetSourceTime() + CachedSettings.BufferSettings.EngineTimeClockOffset + CachedSettings.BufferSettings.SmoothEngineTimeOffset;
 			const FQualifiedFrameTime AdjustedSceneTime = FQualifiedFrameTime(Data.GetBaseData()->MetaData.SceneTime.Time + TimecodeClockOffsetTime, Data.GetBaseData()->MetaData.SceneTime.Rate);
-			Result.Emplace(OffsettedEngineTime, AdjustedSceneTime);
+			CachedTimeDataMonitorInfo.DataTimes.Emplace(OffsettedEngineTime, AdjustedSceneTime);
 		}
 	}
-	
-	return Result;
 }
 
 int32 FLiveLinkSubject::GetNumberOfSamples() const

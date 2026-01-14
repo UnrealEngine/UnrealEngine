@@ -42,6 +42,14 @@ struct FLiveLinkTimeSynchronizationData
 	FFrameTime SyncStartTime;
 };
 
+/** Struct used to cache information that needs to be accessed on the Game Thread by Timed Data Monitor. */
+struct FTimedDataMonitorInfo
+{
+	FTimedDataChannelSampleTime OldestDataTime;
+	FTimedDataChannelSampleTime NewestDataTime;
+	TArray<FTimedDataChannelSampleTime> DataTimes;
+};
+
 DECLARE_DELEGATE_OneParam(FOnStateChanged, ELiveLinkSubjectState /*NewState*/);
 
 /**
@@ -194,6 +202,11 @@ private:
 	/** Update the cached state for this subject. */
 	UE_API void UpdateState();
 
+	//~ Updates cached timed data monitor information from the LiveLink thread (either Game Thread or dedicated thread in Live Link Hub)
+	void UpdateCachedOldestDataTime();
+	void UpdateCachedNewestDataTime();
+	void UdpateCachedDataTimes();
+
 protected:
 	/** The role the subject was build with */
 	TSubclassOf<ULiveLinkRole> Role;
@@ -292,6 +305,15 @@ private:
 
 	/** Last frame ID that was rebroadcasted. Used to avoid LiveLinkClient from rebroadcasting the same frame twice when transmitting evaluated data. */
 	FLiveLinkFrameIdentifier LastRebroadcastFrameId = 0;
+
+	/** 
+	 * This struct is updated on the LiveLink thread (either GameThread or dedicated thread in Live Link Hub).
+	 * Then it's accessed by TimedDataMonitor on the GameThread.
+	 */
+	FTimedDataMonitorInfo CachedTimeDataMonitorInfo;
+
+	/** Critical section used to protect access to the cached timed data monitor information. */
+	mutable FCriticalSection CachedTimedDataMonitorInfoCS;
 	
 	/** 
 	 * Evaluation can be done on any thread so we need to protect statistic logging 
