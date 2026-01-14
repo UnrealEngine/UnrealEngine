@@ -166,7 +166,7 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 		// convert to component space
 		FAnimationRuntime::FillUpComponentSpaceTransforms(TargetRefSkeleton, InputLocalTransforms, PoseToRetargetFromComponentSpace);
 
-		// scale it accorrding to the scale source op (if used)
+		// scale it according to the scale source op (if used)
 		Processor.ApplySourceScaleToPose(PoseToRetargetFromComponentSpace);
 	};
 	
@@ -198,7 +198,10 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 			const FCompactPoseBoneIndex CompactBoneIndex(Pair.Key);
 			if (Output.Pose.IsValidIndex(CompactBoneIndex))
 			{
-				Output.Pose[CompactBoneIndex].SetScale3D(RefPose[Pair.Value].GetScale3D());
+				const FVector ScaleFromRetarget = Output.Pose[CompactBoneIndex].GetScale3D();
+				const FVector ScaleFromSkeletalMesh = RefPose[Pair.Value].GetScale3D() - FVector::OneVector;
+				const FVector NewScale = ScaleFromRetarget + ScaleFromSkeletalMesh;
+				Output.Pose[CompactBoneIndex].SetScale3D(NewScale);
 			}
 		}
 	};
