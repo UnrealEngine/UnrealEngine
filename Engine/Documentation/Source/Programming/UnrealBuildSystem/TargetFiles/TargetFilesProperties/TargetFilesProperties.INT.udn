@@ -192,6 +192,8 @@ $ bAutoRTFMVerify (Boolean): Whether to run LLVM verification after the AutoRTFM
 
 $ bAutoRTFMClosedStaticLinkage (Boolean): Whether to link closed function declarations statically.
 
+$ bAutoRTFMRedirectionInstrumentation (Boolean): Whether to instrument all memory accesses for redirection.
+
 $ bUseChaosChecked (Boolean): Whether to compile in checked chaos features for debugging
 
 $ bUseChaosMemoryTracking (Boolean): Whether to compile in chaos memory tracking features

@@ -95,6 +95,8 @@ $ bAutoRTFMVerify : Whether to run LLVM verification after the AutoRTFM compiler
 
 $ bAutoRTFMClosedStaticLinkage : Whether to link closed function declarations statically.
 
+$ bAutoRTFMRedirectionInstrumentation : Whether to instrument all memory accesses for redirection.
+
 $ bUseInlining : Enable inlining for all modules.
 
 $ bWithLiveCoding : Whether to enable support for live coding
