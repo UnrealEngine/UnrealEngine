@@ -655,7 +655,8 @@ namespace uba
 
 		Config config;
 		if (!configFile.empty())
-			config.LoadFromFile(logger, configFile.c_str());
+			if (!config.LoadFromFile(logger, configFile.c_str()))
+				logger.Warning(TC(" Failed to read config file %s"), configFile.c_str());
 
 		if constexpr (!IsArmBinary)
 			if (IsRunningArm())
