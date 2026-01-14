@@ -72,7 +72,9 @@ public:
 		return StreamableManager.RequestSyncLoad(TargetsToStream, bManageActiveHandle, MoveTemp(DebugName), MoveTemp(Location));
 	}
 
-	int32 Tick(bool bBlocking);
+	void Tick(bool bBlocking);
+	
+	int32 GetRemainingWork() const;
 	
 private:
 	struct FMutableStreamableHandle

@@ -13,6 +13,7 @@
 #include "MuCO/CustomizableObjectUIData.h"
 #include "MuCO/CustomizableObjectInstanceUsage.h"
 #include "MuCO/ICustomizableObjectModule.h"
+#include "MuCO/ICustomizableObjectEditorModule.h"
 #include "MuCO/LogBenchmarkUtil.h"
 #include "MuCO/UnrealMutableImageProvider.h"
 #include "MuCO/UnrealMutableModelDiskStreamer.h"
@@ -35,7 +36,6 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Engine/World.h"
 #include "Interfaces/ITargetPlatform.h"
-#include "MuCO/ICustomizableObjectEditorModule.h"
 #include "MuT/UnrealPixelFormatOverride.h"
 #include "MuR/Parameters.h"
 #else
@@ -1656,14 +1656,6 @@ void UCustomizableObjectSystem::SetReplaceDiscardedWithReferenceMeshEnabled(bool
 
 
 #if WITH_EDITOR
-
-void UCustomizableObjectSystemPrivate::AddPendingLoad(UCustomizableObject* CO)
-{
-	check(IsInGameThread());
-	ObjectsPendingLoad.AddUnique(CO);
-}
-
-
 bool UCustomizableObjectSystem::LockObject(UCustomizableObject* InObject)
 {
 	check(InObject != nullptr);
@@ -3348,101 +3340,22 @@ namespace impl
 } // namespace impl
 
 
-bool UCustomizableObjectSystem::Tick(float DeltaTime)
+void UCustomizableObjectSystemPrivate::UpdateTick(const bool bBlocking)
 {
-	TickInternal(false);
-	return true;
-}
-
-
-int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
-{
-	MUTABLE_CPUPROFILER_SCOPE(UCustomizableObjectSystem::TickInternal)
-
-	check(IsInGameThread());
+	NumSkeletalMeshes = 0;
 	
-	// Building instances is not enabled in servers. If at some point relevant collision or animation data is necessary for server logic this will need to be changed.
-#if UE_SERVER
-	return 0;
-#else // !UE_SERVER
-
-	if (!IsValid(this) || !IsValid(Private))
+	for (TObjectIterator<UCustomizableObjectInstance> Instance; Instance; ++Instance)
 	{
-		return 0;
-	}
-
-	if (IsEngineExitRequested())
-	{	
-		// TODO BEGIN. Remove once UE-281921  
-		GetPrivate()->MutableTaskGraph.UnlockMutableThread();
-   		GetPrivate()->MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(true, false);
-		// TODO END
-
-		return 0;
-	}
-
-	if (IsValid(GWorld))
-	{
-		const EWorldType::Type WorldType = GWorld->WorldType;
-
-		if (WorldType != EWorldType::PIE && WorldType != EWorldType::Game && WorldType != EWorldType::Editor && WorldType != EWorldType::GamePreview)
+		if (!IsValid(*Instance))
 		{
-			return 0;
-		}
-	}
-	
-	// \TODO: Review: We should never compile an object from this tick, so this could be removed
-#if WITH_EDITOR
-
-	// See if any COs pending to load can be completed.
-	for ( TArray<TObjectPtr<UCustomizableObject>>::TIterator It = GetPrivate()->ObjectsPendingLoad.CreateIterator(); It; ++It )
-	{
-		UCustomizableObject* CO = (*It);
-		if (!IsValid(CO))
-		{
-			It.RemoveCurrent();
 			continue;
 		}
 
-		bool bReady = true;
-
-		if (ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
-		{
-			TSet<UCustomizableObject*> RelatedCustomizableObjects;
-			Module->GetRelatedObjects(CO, RelatedCustomizableObjects);
-
-			for (const UObject* CustomizableObject : RelatedCustomizableObjects)
-			{
-				if (CustomizableObject && !CustomizableObject->HasAnyFlags(EObjectFlags::RF_LoadCompleted))
-				{
-					bReady = false;
-					break;
-				}
-			}
-
-			if (bReady)
-			{
-				Module->OnUpstreamCOsLoaded(CO);
-			}
-		}
-
-		if (bReady)
-		{
-			CO->GetPrivate()->LoadCompiledDataFromDisk();
-			It.RemoveCurrent();
-		}
+		NumSkeletalMeshes += Instance->GetPrivate()->SkeletalMeshes.Num();
 	}
 
-	// Do not tick if the CookCommandlet is running.
-	if (IsRunningCookCommandlet())
-	{
-		return GetPrivate()->ObjectsPendingLoad.Num();
-	}
+	FMutableUpdateCandidate* LODUpdateCandidateFound = nullptr;
 	
-#endif
-
-	Private->UpdateStats();
-
 	for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsageItr; CustomizableObjectInstanceUsageItr; ++CustomizableObjectInstanceUsageItr)
 	{
 		TObjectPtr<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsage = *CustomizableObjectInstanceUsageItr;
@@ -3496,7 +3409,6 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 		Instance->GetPrivate()->bAutomaticUpdateRequired = true;
 	}
 	
-	FMutableUpdateCandidate* LODUpdateCandidateFound = nullptr;
 	
 	bool bPendingCompilation = false;
 #if WITH_EDITOR
@@ -3505,13 +3417,13 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 #endif
 
 	// Get a new operation if we aren't working on one
-	if (!Private->CurrentMutableOperation && bIsMutableEnabled && !bPendingCompilation)
+	if (!CurrentMutableOperation && bIsMutableEnabled && !bPendingCompilation)
 	{
 		// Reset the instance relevancy
 		// The RequestedUpdates only refer to LOD changes. User Customization and discards are handled separately
 		FMutableInstanceUpdateMap RequestedLODUpdates;
 		
-		GetPrivate()->CurrentInstanceLODManagement->UpdateInstanceDistsAndLODs(RequestedLODUpdates);
+		CurrentInstanceLODManagement->UpdateInstanceDistsAndLODs(RequestedLODUpdates);
 
 		for (TObjectIterator<UCustomizableObjectInstance> CustomizableObjectInstance; CustomizableObjectInstance; ++CustomizableObjectInstance)
 		{
@@ -3549,13 +3461,13 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 			const FMutablePendingInstanceUpdate* PendingInstanceUpdateFound = nullptr;
 
 			// Look for the highest priority Pending Update
-			for (auto Iterator = Private->MutablePendingInstanceWork.GetUpdateIterator(); Iterator; ++Iterator)
+			for (auto Iterator = MutablePendingInstanceWork.GetUpdateIterator(); Iterator; ++Iterator)
 			{
 				FMutablePendingInstanceUpdate& PendingUpdate = *Iterator;
 
 				if (PendingUpdate.Context->Instance.IsValid() && PendingUpdate.Context->Instance->GetCustomizableObject())
 				{
-					const EQueuePriorityType PriorityType = Private->GetUpdatePriority(*PendingUpdate.Context->Instance, false);
+					const EQueuePriorityType PriorityType = GetUpdatePriority(*PendingUpdate.Context->Instance, false);
 					
 					if (PendingUpdate.Context->PriorityType <= MaxPriorityFound)
 					{
@@ -3610,13 +3522,13 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 				}
 			}
 
-			Private->NumLODUpdatesLastTick = RequestedLODUpdates.Num();
+			NumLODUpdatesLastTick = RequestedLODUpdates.Num();
 
 			// If the chosen LODUpdate has the same instance as a PendingUpdate, choose the PendingUpdate to apply both the LOD update
 			// and customization change
 			if (LODUpdateCandidateFound)
 			{
-				if (const FMutablePendingInstanceUpdate *PendingUpdateWithSameInstance = Private->MutablePendingInstanceWork.GetUpdate(LODUpdateCandidateFound->CustomizableObjectInstance))
+				if (const FMutablePendingInstanceUpdate *PendingUpdateWithSameInstance = MutablePendingInstanceWork.GetUpdate(LODUpdateCandidateFound->CustomizableObjectInstance))
 				{
 					PendingInstanceUpdateFound = PendingUpdateWithSameInstance;
 					LODUpdateCandidateFound = nullptr;
@@ -3638,8 +3550,8 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 					LODUpdateWithSameInstance->ApplyLODUpdateParamsToInstance(PendingInstanceUpdateFound->Context.Get());
 				}
 
-				Private->StartUpdateSkeletalMesh(PendingInstanceUpdateFound->Context);
-				Private->MutablePendingInstanceWork.RemoveUpdate(PendingInstanceUpdateFound->Context->Instance);
+				StartUpdateSkeletalMesh(PendingInstanceUpdateFound->Context);
+				MutablePendingInstanceWork.RemoveUpdate(PendingInstanceUpdateFound->Context->Instance);
 			}
 			else if (LODUpdateCandidateFound)
 			{
@@ -3652,7 +3564,7 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 				// Commit the LOD changes
 				LODUpdateCandidateFound->ApplyLODUpdateParamsToInstance(*Context);
 
-				Private->StartUpdateSkeletalMesh(Context);
+				StartUpdateSkeletalMesh(Context);
 			}
 		}
 
@@ -3668,36 +3580,101 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 		}
 
 		// Update the streaming limit if it has changed. It is safe to do this now.
-		Private->UpdateMemoryLimit();
+		UpdateMemoryLimit();
 
 		// Free memory before starting the new update
-		DiscardInstances();
+		GetPublic()->DiscardInstances();
 	}
 	
-	const int32 RemainingTasks = Private->MutableTaskGraph.Tick();
+	LogBenchmarkUtil.UpdateStats(); // Must to be the last thing to perform
 
-	Private->LogBenchmarkUtil.UpdateStats(); // Must to be the last thing to perform
-
-	if (!bIsMutableEnabled && !Private->CurrentMutableOperation)
+	if (!bIsMutableEnabled && !CurrentMutableOperation)
 	{
-		FStreamingManagerCollection::Get().RemoveStreamingManager(GetPrivate());
+		FStreamingManagerCollection::Get().RemoveStreamingManager(this);
 	}
+	
+	bPendingLODUpdate = LODUpdateCandidateFound != nullptr; // Still a pending LOD update. We can not use the size of RequestedLODUpdates since not all requests valid in future ticks.
+}
 
-	int32 RemainingWork = Private->CurrentMutableOperation.IsValid() + 
-		Private->MutablePendingInstanceWork.Num() +
-		static_cast<int32>(LODUpdateCandidateFound != nullptr) + // Still a pending LOD update. We can not use the size of RequestedLODUpdates since not all requests valid in future ticks.
-		RemainingTasks;
 
-#if WITH_EDITOR
-	if (bBlocking)
+void UCustomizableObjectSystemPrivate::MainTick(const bool bBlocking)
+{
+	MUTABLE_CPUPROFILER_SCOPE(UCustomizableObjectSystem::Tick)
+
+	check(IsInGameThread());
+	
+	// Building instances is not enabled in servers. If at some point relevant collision or animation data is necessary for server logic this will need to be changed.
+#if UE_SERVER
+	return;
+#else // !UE_SERVER
+
+	if (!IsValid(GetPublic()))
 	{
-		RemainingWork += EditorModule ? EditorModule->Tick(true) : 0;
+		return;
+	}
+
+	if (IsEngineExitRequested())
+	{	
+		// TODO BEGIN. Remove once UE-281921  
+		MutableTaskGraph.UnlockMutableThread();
+   		MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(true, false);
+		// TODO END
+
+		return;
 	}
 	
-	RemainingWork += GetPrivate()->ObjectsPendingLoad.Num();
-#endif
+	// Do not tick if the CookCommandlet is running.
+	if (!IsRunningCookCommandlet())
+	{
+		UpdateTick(bBlocking);
+	}
+
+	MutableTaskGraph.Tick();
+
+	if (ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
+	{
+		Module->Tick(bBlocking);
+	}
 	
-	RemainingWork += GetPrivate()->StreamableManager->Tick(bBlocking);
+	StreamableManager->Tick(bBlocking);
+#endif // !UE_SERVER
+}
+
+
+int32 UCustomizableObjectSystemPrivate::GetRemainingWork() const
+{
+#if UE_SERVER
+	return 0;
+#else // !UE_SERVER
+	
+	if (!IsValid(GetPublic()))
+	{
+		return 0;
+	}
+	
+	if (IsEngineExitRequested())
+	{	
+		return 0;
+	}
+	
+	int32 RemainingWork = 0;
+	
+	// Do not tick if the CookCommandlet is running.
+	if (!IsRunningCookCommandlet())
+	{
+		RemainingWork += CurrentMutableOperation.IsValid() + 
+			   MutablePendingInstanceWork.Num() +
+			   bPendingLODUpdate;
+	}
+
+	RemainingWork = MutableTaskGraph.GetRemainingWork();
+
+	if (ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
+	{
+		RemainingWork += Module->GetRemainingWork();
+	}
+	
+	RemainingWork += StreamableManager->GetRemainingWork();
 	
 	return RemainingWork;
 #endif // !UE_SERVER
@@ -4107,22 +4084,6 @@ bool UCustomizableObjectSystemPrivate::IsUpdating(const UCustomizableObjectInsta
 }
 
 
-void UCustomizableObjectSystemPrivate::UpdateStats()
-{
-	NumSkeletalMeshes = 0;
-	
-	for (TObjectIterator<UCustomizableObjectInstance> Instance; Instance; ++Instance)
-	{
-		if (!IsValid(*Instance))
-		{
-			continue;
-		}
-
-		NumSkeletalMeshes += Instance->GetPrivate()->SkeletalMeshes.Num();
-	}
-}
-
-
 bool UCustomizableObjectSystem::IsMutableAnimInfoDebuggingEnabled() const
 {
 #if WITH_EDITOR
@@ -4135,7 +4096,7 @@ bool UCustomizableObjectSystem::IsMutableAnimInfoDebuggingEnabled() const
 
 void UCustomizableObjectSystemPrivate::UpdateResourceStreaming(float DeltaTime, bool bProcessEverything)
 {
-	GetPublic()->TickInternal(false);
+	MainTick(false);
 }
 
 
@@ -4143,25 +4104,27 @@ int32 UCustomizableObjectSystemPrivate::BlockTillAllRequestsFinished(float TimeL
 {
 	const double BlockEndTime = FPlatformTime::Seconds() + TimeLimit;
 
-	int32 RemainingWork = TNumericLimits<int32>::Max();
+	int32 LocalRemainingWork = TNumericLimits<int32>::Max();
 	
 	if (TimeLimit == 0.0f)
 	{
-		while (RemainingWork > 0)
+		while (LocalRemainingWork > 0)
 		{
-			RemainingWork = GetPublic()->TickInternal(true);
+			MainTick(true);
+			LocalRemainingWork = GetRemainingWork();
 		}
 	}
 	else
 	{
-		while (RemainingWork > 0)
+		while (LocalRemainingWork > 0)
 		{			
 			if (FPlatformTime::Seconds() > BlockEndTime)
 			{
-				return RemainingWork;
+				return LocalRemainingWork;
 			}
 			
-			RemainingWork = GetPublic()->TickInternal(true);
+			MainTick(true);
+			LocalRemainingWork = GetRemainingWork();
 		}
 	}
 
@@ -4471,3 +4434,4 @@ bool IsStreamingEnabled(const UCustomizableObject& Object, const int32 State)
 		bStreamMeshLODs &&
 		IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::SkeletalMesh);
 }
+

@@ -368,7 +368,7 @@ void FCustomizableObjectNodeObjectDetails::FillParameterNamesArray()
 	TSet<UCustomizableObject*> CustomObjectTree;
 
 	// Get and load the whole tree of customizable object
-	GetAllObjectsInGraph(RootObjet, CustomObjectTree);
+	GraphTraversal::GetAllObjectsInGraph(RootObjet, CustomObjectTree);
 
 	// Array to store all the ids of group nodes of type toggle
 	TArray<FGuid> ToggleGroupObjectIds;
