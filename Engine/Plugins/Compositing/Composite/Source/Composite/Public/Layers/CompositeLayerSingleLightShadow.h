@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Passes/CompositePassColorGrading.h"
+
 #include "EngineDefines.h"
 #include "CompositeLayerBase.h"
 #include "UObject/WeakObjectPtr.h"
@@ -94,6 +96,10 @@ public:
 	/** Basic shadow strength multiplier, from 0 to 1. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	float ShadowStrength;
+
+	/** Color grading pass settings. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "")
+	FCompositeColorGradingPassSettings ColorGrading;
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Shadow Bias is now deprecated.")

@@ -54,16 +54,14 @@ class FCompositeColorGradingShader : public FGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FCompositeColorGradingShader, "/Plugin/Composite/Private/CompositeColorGrading.usf", "MainPS", SF_Pixel);
 
-class FColorGradingCompositePassProxy : public FCompositeCorePassProxy
+namespace UE::Composite::Private
 {
-public:
-	IMPLEMENT_COMPOSITE_PASS(FColorGradingCompositePassProxy);
-
-	FColorGradingCompositePassProxy(UE::CompositeCore::FPassInputDeclArray InPassDeclaredInputs)
+	FColorGradingCompositePassProxy::FColorGradingCompositePassProxy(CompositeCore::FPassInputDeclArray InPassDeclaredInputs)
 		: FCompositeCorePassProxy(MoveTemp(InPassDeclaredInputs))
-	{ }
+	{
+	}
 
-	UE::CompositeCore::FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const UE::CompositeCore::FPassInputArray& Inputs, const UE::CompositeCore::FPassContext& PassContext) const override
+	CompositeCore::FPassTexture FColorGradingCompositePassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const CompositeCore::FPassInputArray& Inputs, const CompositeCore::FPassContext& PassContext) const
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeColorGrading, "Composite.ColorGrading");
 
@@ -110,13 +108,9 @@ public:
 			Parameters
 		);
 
-		return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
+		return CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
 	}
-
-	FCompositeTemperatureSettings TemperatureSettings;
-	FColorGradingSettings ColorGradingSettings;
-	bool bUnpremult = true;
-};
+} // End namespace UE::Composite::Private
 
 UCompositePassColorGrading::UCompositePassColorGrading(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -130,6 +124,8 @@ UCompositePassColorGrading::~UCompositePassColorGrading() = default;
 
 bool UCompositePassColorGrading::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
 {
+	using namespace UE::Composite::Private;
+
 	FColorGradingCompositePassProxy* Proxy = InFrameAllocator.Create<FColorGradingCompositePassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 	Proxy->TemperatureSettings = TemperatureSettings;
 	Proxy->ColorGradingSettings = ColorGradingSettings;

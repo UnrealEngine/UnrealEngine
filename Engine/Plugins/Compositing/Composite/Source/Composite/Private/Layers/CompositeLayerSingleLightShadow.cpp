@@ -280,7 +280,8 @@ bool UCompositeLayerSingleLightShadow::GetProxy(FCompositeTraversalContext& InCo
 	}
 	
 	// Setup child shadow pass proxy
-	FCompositeSingleLightShadowProxy* ShadowProxy;
+	FCompositeCorePassProxy* InputProxy;
+
 	{
 		// Display-resolution scene depth without jitter as an external texture.
 		const ResourceId SceneDepthId = InContext.FindOrCreateExternalTexture(CachedSceneDepthCapture->TextureTarget, { .DebugName = TEXT("CompositSceneDepthTex") });
@@ -294,15 +295,36 @@ bool UCompositeLayerSingleLightShadow::GetProxy(FCompositeTraversalContext& InCo
 		PassInputs[0].Set<FPassExternalResourceDesc>({ SceneDepthId });
 		PassInputs[1].Set<FPassExternalResourceDesc>({ ShadowMapId });
 
-		ShadowProxy = InFrameAllocator.Create<FCompositeSingleLightShadowProxy>(PassInputs);
+		FCompositeSingleLightShadowProxy* ShadowProxy = InFrameAllocator.Create<FCompositeSingleLightShadowProxy>(PassInputs);
 		ShadowProxy->ShadowStrengthBias = FVector4f(ShadowStrength, 0.0f, 0.0f, 0.0f);
 		GetShadowMatrices(*CachedShadowMapCapture, ShadowProxy->ShadowMatrix, ShadowProxy->ShadowInvDeviceZToWorldZ);
+		ShadowProxy->LightWorldDirection = FVector3f(CachedShadowMapCapture->GetComponentTransform().TransformVector(FVector(1, 0, 0)));
+
+		// Set input proxy as shadow pass
+		InputProxy = ShadowProxy;
 	}
-	ShadowProxy->LightWorldDirection = FVector3f(CachedShadowMapCapture->GetComponentTransform().TransformVector(FVector(1, 0, 0)));
+
+	if (ColorGrading.bEnableColorGrading)
+	{
+		using namespace UE::Composite::Private;
+
+		FPassInputDecl InputDecl;
+		// Use the shadow result as our color grading pass input
+		InputDecl.Set<const FCompositeCorePassProxy*>(InputProxy);
+
+		// Add our color grading pass
+		FColorGradingCompositePassProxy* GradeProxy = InFrameAllocator.Create<FColorGradingCompositePassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
+		GradeProxy->TemperatureSettings = ColorGrading.TemperatureSettings;
+		GradeProxy->ColorGradingSettings = ColorGrading.ColorGradingSettings;
+		GradeProxy->bUnpremult = ColorGrading.bUnpremult;
+
+		// We update the layer input with our color grading pass
+		InputProxy = GradeProxy;
+	}
 
 	FPassInputDeclArray Inputs;
 	Inputs.SetNum(FixedNumLayerInputs);
-	Inputs[0].Set<const FCompositeCorePassProxy*>(ShadowProxy);
+	Inputs[0].Set<const FCompositeCorePassProxy*>(InputProxy);
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
 	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SingleLightShadowCatcher"));

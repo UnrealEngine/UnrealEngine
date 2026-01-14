@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "CompositePassBase.h"
 #include "Passes/CompositeCorePassMergeProxy.h"
+#include "Engine/Scene.h"
 
 #include "CompositePassColorGrading.generated.h"
 
@@ -31,7 +32,6 @@ struct FCompositeTemperatureSettings
 	/** Controls the color of the scene along the magenta - green axis (orthogonal to the color temperature).  This feature is equivalent to color tint in digital cameras. */
 	UPROPERTY(interp, BlueprintReadWrite, Category = "Color Grading|Temperature", meta = (UIMin = "-1.0", UIMax = "1.0", DisplayName = "Tint"))
 	float WhiteTint = 0.0f;
-
 };
 
 /**
@@ -64,5 +64,57 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "", meta = (ShowOnlyInnerProperties))
 	FColorGradingSettings ColorGradingSettings;
 };
+
+USTRUCT(BlueprintType)
+struct FCompositeColorGradingPassSettings
+{
+	GENERATED_USTRUCT_BODY()
+
+	/** Hidden in scene capture. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "")
+	bool bEnableColorGrading = false;
+
+	/** Color is divided by its alpha channel before processing, and multiplied again after. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "")
+	bool bUnpremult = true;
+
+	/** Color temperature settings. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "", meta = (DisplayName = "Temperature"))
+	FCompositeTemperatureSettings TemperatureSettings;
+
+	/** Color grading settings. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "", meta = (ShowOnlyInnerProperties))
+	FColorGradingSettings ColorGradingSettings;
+};
+
+namespace UE
+{
+	namespace Composite
+	{
+		namespace Private
+		{
+			/** Render pass proxy implementation. */
+			class FColorGradingCompositePassProxy : public FCompositeCorePassProxy
+			{
+			public:
+				IMPLEMENT_COMPOSITE_PASS(FColorGradingCompositePassProxy);
+
+				/** Constructor */
+				FColorGradingCompositePassProxy(CompositeCore::FPassInputDeclArray InPassDeclaredInputs);
+
+				CompositeCore::FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const CompositeCore::FPassInputArray& Inputs, const CompositeCore::FPassContext& PassContext) const override;
+
+				/** Color is divided by its alpha channel before processing, and multiplied again after. */
+				bool bUnpremult = true;
+				
+				/** Color temperature settings. */
+				FCompositeTemperatureSettings TemperatureSettings;
+				
+				/** Color grading settings. */
+				FColorGradingSettings ColorGradingSettings;
+			};
+		}
+	}
+}
 
 #undef UE_API
