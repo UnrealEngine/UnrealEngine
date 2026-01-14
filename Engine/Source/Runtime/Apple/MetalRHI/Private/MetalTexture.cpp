@@ -1271,7 +1271,7 @@ MTLTexturePtr FMetalSurface::GetDrawableTexture()
 	if (!Texture && EnumHasAnyFlags(GetDesc().Flags, TexCreate_Presentable))
 	{
 		check(Viewport);
-		Texture = NS::RetainPtr(Viewport->GetDrawableTexture(EMetalViewportAccessRHI));
+		Texture = NS::RetainPtr(Viewport->GetDrawableTexture(EMetalViewportAccessRHI, this));
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 		if(IsMetalBindlessEnabled())

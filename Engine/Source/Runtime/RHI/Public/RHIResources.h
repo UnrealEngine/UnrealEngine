@@ -2509,6 +2509,26 @@ public:
 	 * Sets custom Present handler on the viewport
 	 */
 	virtual void SetCustomPresent(class FRHICustomPresent*) {}
+	
+	/**
+	 * Creates a platform-level native slate rendering layer for handling rendering order with platform-native views.
+	 * This means that everything on top of the specified layer will be rendered to a different platform-level view than 
+	 * everything on the bottom of the specified layer.
+	 * Right now this is only implemented in MetalRHI for macOS NSView interop with Slate.
+	 */
+	virtual void CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHandle) {}
+	
+	/**
+	 * Deletes a platform-level native layer created by CreateNativeLayer.
+	 * Right now this is only implemented in MetalRHI for macOS NSView interop with Slate.
+	 */
+	virtual void DeleteNativeLayer(int32 OldNativeLayer) {}
+	
+	/**
+	 * Sets the default native layer for items to render into. If the WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
+	 * compile flag is false this function will have no effect. 
+	 */
+	virtual void SetDefaultNativeLayer(int32 NativeLayer) {}
 
 	/**
 	 * Returns currently set custom present handler.
