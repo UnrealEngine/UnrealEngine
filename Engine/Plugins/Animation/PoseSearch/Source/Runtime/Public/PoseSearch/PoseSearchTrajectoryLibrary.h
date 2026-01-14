@@ -308,6 +308,7 @@ public:
 															  const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
 															  float DeltaTime,
 															  bool bSimulateWarping = true,
+															  bool bSimulateCharacterMovement = true,
 															  UMotionWarpingComponent* InWarpingComponent = nullptr);
 
 	// Experimental: Update the history purely based on current position, without taking into account ground velocities
@@ -380,6 +381,24 @@ public:
 private:
 	
 	static UE_API FVector RemapVectorMagnitudeWithCurve(const FVector& Vector, bool bUseCurve, const FRuntimeFloatCurve& Curve);
+
+	static UE_API void UpdatePrediction_SimulateCharacterMovementInit(FTransformTrajectory& Trajectory, 
+																	  FVector& OutCurrentPositionWS,
+																	  FVector& OutCurrentVelocityWS,
+																	  FVector& OutCurrentAccelerationWS,
+																	  FQuat& OutCurrentFacingWS,
+																	  const FPoseSearchTrajectoryData& TrajectoryData, 
+																	  const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived);
+
+	static UE_API void UpdatePrediction_SimulateCharacterMovementStep(FTransformTrajectory& Trajectory, 
+																	  FVector& InOutCurrentPositionWS,
+																	  FVector& InOutCurrentVelocityWS,
+																	  FVector& InOutCurrentAccelerationWS,
+																	  FQuat& InOutCurrentFacingWS,
+																	  const FPoseSearchTrajectoryData& TrajectoryData, 
+																	  const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived, 
+																	  const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling, 
+																	  float& InOutAccumulatedSeconds);
 };
 
 #undef UE_API
