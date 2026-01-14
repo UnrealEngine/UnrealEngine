@@ -276,7 +276,7 @@ int32 FTangentSpline::AddAttributeValue(FName Name, const AttrType& Value, float
 		// Special case for empty spline
 		if (NumPoints == 0)
 		{
-			Channel->AppendPoint(ControlPoint);
+			Channel->AppendPoint(ControlPoint, 0.f);
 			SetAttributeChannelRange(Name, FInterval1f(ParentSpaceParameter, ParentSpaceParameter), EMappingRangeSpace::Parent);
 			return 0;
 		}
@@ -285,15 +285,13 @@ int32 FTangentSpline::AddAttributeValue(FName Name, const AttrType& Value, float
 		{
 			if (ParentSpaceParameter > MappedChildSpace.Min)
 			{
-				Channel->AppendPoint(ControlPoint);
-				Channel->Reparameterize(UE::Geometry::Spline::EParameterizationPolicy::Uniform);
+				Channel->AppendPoint(ControlPoint, UE::Geometry::Spline::EParameterizationPolicy::Uniform);
 				SetAttributeChannelRange(Name, FInterval1f(MappedChildSpace.Min, ParentSpaceParameter), EMappingRangeSpace::Parent);
 				return 1;
 			}
 			else
 			{
-				Channel->PrependPoint(ControlPoint);
-				Channel->Reparameterize(UE::Geometry::Spline::EParameterizationPolicy::Uniform);
+				Channel->PrependPoint(ControlPoint, UE::Geometry::Spline::EParameterizationPolicy::Uniform);
 				SetAttributeChannelRange(Name, FInterval1f(ParentSpaceParameter, MappedChildSpace.Min), EMappingRangeSpace::Parent);
 				return 0;
 			}
@@ -304,10 +302,9 @@ int32 FTangentSpline::AddAttributeValue(FName Name, const AttrType& Value, float
 		{
 			// It is important to compute ChildSpaceParameter before the AppendPoint call, otherwise it will not be correct.
 			float ChildSpaceParameter = MapParameterToChildSpace(Name, ParentSpaceParameter);
-			Channel->AppendPoint(ControlPoint);
+			Channel->AppendPoint(ControlPoint, ChildSpaceParameter);
 
 			// By growing the child space and the mapped parent range proportionally, we keep the internal points stable in parent space.
-			Channel->SetParameter(Channel->GetNumPoints() - 1, ChildSpaceParameter);
 			SetAttributeChannelRange(Name, FInterval1f(MappedChildSpace.Min, ParentSpaceParameter), EMappingRangeSpace::Parent);
 
 			return Channel->GetNumPoints() - 1;
@@ -318,20 +315,16 @@ int32 FTangentSpline::AddAttributeValue(FName Name, const AttrType& Value, float
 		{
 			// It is important to compute ChildSpaceParameter before the AppendPoint call, otherwise it will not be correct.
 			float ChildSpaceParameter = MapParameterToChildSpace(Name, ParentSpaceParameter);
-			Channel->PrependPoint(ControlPoint);
+			Channel->PrependPoint(ControlPoint, ChildSpaceParameter);
 
 			// By growing the child space and the mapped parent range proportionally, we keep the internal points stable in parent space.
-			Channel->SetParameter(0, ChildSpaceParameter);
 			SetAttributeChannelRange(Name, FInterval1f(ParentSpaceParameter, MappedChildSpace.Max), EMappingRangeSpace::Parent);
 
 			return 0;
 		}
 
 		float ChildSpaceParameter = MapParameterToChildSpace(Name, ParentSpaceParameter);
-		float LocalT;
-		int32 SegmentIndex = Channel->FindSegmentIndex(ChildSpaceParameter, LocalT);
-
-		int NewPointIndex = Channel->InsertPointAtSegmentParam(SegmentIndex, LocalT, ControlPoint);
+		int NewPointIndex = Channel->InsertPoint(ControlPoint, ChildSpaceParameter);
 		return NewPointIndex;
 	}
 
