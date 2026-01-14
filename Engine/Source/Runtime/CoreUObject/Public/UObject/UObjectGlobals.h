@@ -3300,9 +3300,12 @@ struct FCoreUObjectDelegates
 		}
 	}
 
-	/** Called when an object is renamed this gets called in both the editor and standalone game editor builds, for every object renamed */
 	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnObjectRenamed, UObject*, UObject*, FName);
+	/** Called when an object is renamed. This gets called in both the editor and standalone game editor builds, for every object renamed */
 	static COREUOBJECT_API FOnObjectRenamed OnObjectRenamed;
+
+	/** Called when an object that was loaded is renamed. This gets called in both the editor and standalone game editor builds, for every renamed loaded object */
+	static COREUOBJECT_API FOnObjectRenamed OnLoadedObjectRenamed;
 
 	/** Broadcast OnObjectRenamed event */
 	static void BroadcastOnObjectRenamed(UObject* Object, UObject* OldOuter, FName OldName)
