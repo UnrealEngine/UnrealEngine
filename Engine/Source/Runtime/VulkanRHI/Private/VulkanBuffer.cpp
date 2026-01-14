@@ -473,7 +473,8 @@ void FVulkanBuffer::Unlock(FRHICommandListBase& RHICmdList)
 
 		FVulkanPendingBufferLock PendingLock = GetPendingBufferLock(this);
 
-		RHICmdList.EnqueueLambda(TEXT("FVulkanBuffer::Unlock"), [Buffer=this, PendingLock](FRHICommandListBase& CmdList)
+		const bool bNeedsTransitions = RHICmdList.NeedsExtraTransitions();
+		RHICmdList.EnqueueLambda(TEXT("FVulkanBuffer::Unlock"), [Buffer=this, PendingLock, bNeedsTransitions](FRHICommandListBase& ExecutingCmdList)
 		{
 			VulkanRHI::FStagingBuffer* StagingBuffer = PendingLock.StagingBuffer;
 			check(StagingBuffer);
@@ -492,11 +493,11 @@ void FVulkanBuffer::Unlock(FRHICommandListBase& RHICmdList)
 				FVulkanContextCommon* CommonContext = nullptr;
 				if (PendingLock.FirstLock)
 				{
-					CommonContext = &FVulkanUploadContext::Get(CmdList);
+					CommonContext = &FVulkanUploadContext::Get(ExecutingCmdList);
 				}
 				else
 				{
-					CommonContext = &FVulkanCommandListContext::Get(CmdList);
+					CommonContext = &FVulkanCommandListContext::Get(ExecutingCmdList);
 				}
 				FVulkanCommandBuffer& CommandBuffer = CommonContext->GetCommandBuffer();
 				check(CommandBuffer.IsOutsideRenderPass());
@@ -511,9 +512,12 @@ void FVulkanBuffer::Unlock(FRHICommandListBase& RHICmdList)
 				Region.dstOffset = PendingLock.Offset + Buffer->CurrentBufferAlloc.Alloc.Offset;
 				VulkanRHI::vkCmdCopyBuffer(CommandBufferHandle, StagingBuffer->GetHandle(), Buffer->CurrentBufferAlloc.Alloc.GetBufferHandle(), 1, &Region);
 
-				// High level code expects the data in Buffer to be ready to read
-				VkMemoryBarrier BarrierAfter = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT };
-				VulkanRHI::vkCmdPipelineBarrier(CommandBufferHandle, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &BarrierAfter, 0, nullptr, 0, nullptr);
+				// High level code expects the data in Buffer to be ready to read, unless the transitions are batched in a pass with multiple copies
+				if (bNeedsTransitions)
+				{
+					VkMemoryBarrier BarrierAfter = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT };
+					VulkanRHI::vkCmdPipelineBarrier(CommandBufferHandle, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &BarrierAfter, 0, nullptr, 0, nullptr);
+				}
 
 				Buffer->Device.GetStagingManager().ReleaseBuffer(CommonContext, StagingBuffer);
 			}

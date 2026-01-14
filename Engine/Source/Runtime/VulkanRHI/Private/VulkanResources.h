@@ -146,7 +146,7 @@ public:
 		return CreateHandle(Desc, Layout, LayoutHash);
 	}
 
-	inline const FString& GetDebugName() const
+	const FString& GetDebugName() const
 	{
 		return CodeHeader.DebugName;
 	}
@@ -162,7 +162,7 @@ public:
 		return CodeHeader;
 	}
 
-	inline uint64 GetShaderKey() const
+	uint64 GetShaderKey() const
 	{
 		return ShaderKey;
 	}
@@ -201,6 +201,19 @@ public:
 	bool UsesBindless() const
 	{
 		return bUsesBindless;
+	}
+
+	void WaitForAsyncCompile()
+	{
+		if (AsyncCompileTask.IsValid() && !AsyncCompileTask->IsComplete())
+		{
+			AsyncCompileTask->Wait();
+		}
+	}
+
+	VkShaderEXT GetShaderObject() const
+	{
+		return ShaderObject;
 	}
 
 protected:
@@ -778,7 +791,7 @@ public:
 	VULKANRHI_API VkDeviceMemory GetAllocationHandle() const;
 	VULKANRHI_API uint64 GetAllocationOffset() const;
 
-	static void InternalLockWrite(FVulkanContextCommon& Context, FVulkanTexture* Surface, const VkBufferImageCopy& Region, VulkanRHI::FStagingBuffer* StagingBuffer);
+	static void InternalLockWrite(FVulkanContextCommon& Context, FVulkanTexture* Surface, const VkBufferImageCopy& Region, VulkanRHI::FStagingBuffer* StagingBuffer, bool bNeedsTransitions);
 
 	const FVulkanCpuReadbackBuffer* GetCpuReadbackBuffer() const { return CpuReadbackBuffer; }
 
