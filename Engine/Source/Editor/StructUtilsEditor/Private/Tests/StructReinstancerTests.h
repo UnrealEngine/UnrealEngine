@@ -18,7 +18,7 @@ struct FTestStructThatContainsStruct
 	GENERATED_BODY()
 
 	UPROPERTY()
-	FVector Vect;
+	FVector Vect = FVector::ZeroVector;
 
 	UPROPERTY()
 	FInstancedStruct InstancedStruct;
@@ -37,7 +37,7 @@ class UTestObjectThatContainsStructBase : public UObject
 
 public:
 	UPROPERTY()
-	FVector Vect;
+	FVector Vect = FVector::ZeroVector;
 
 	UPROPERTY()
 	FTestStructThatContainsStruct Container;
