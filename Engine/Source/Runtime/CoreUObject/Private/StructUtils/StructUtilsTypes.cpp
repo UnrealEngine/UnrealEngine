@@ -234,44 +234,4 @@ namespace UE::StructUtils
 	{
 		return GetStructHash64Helper(SharedView);
 	}
-
-	namespace Private
-	{
-#if WITH_EDITOR
-		const UUserDefinedStruct* GStructureToReinstantiate = nullptr;
-		UObject* GCurrentReinstantiationOuterObject = nullptr;
-
-		FStructureToReinstantiateScope::FStructureToReinstantiateScope(const UUserDefinedStruct* StructureToReinstantiate)
-		{
-			OldStructureToReinstantiate = GStructureToReinstantiate;
-			GStructureToReinstantiate = StructureToReinstantiate;
-		}
-	
-		FStructureToReinstantiateScope::~FStructureToReinstantiateScope()
-		{
-			GStructureToReinstantiate = OldStructureToReinstantiate;
-		}
-
-		FCurrentReinstantiationOuterObjectScope::FCurrentReinstantiationOuterObjectScope(UObject* CurrentReinstantiateOuterObject)
-		{
-			OldCurrentReinstantiateOuterObject = GCurrentReinstantiationOuterObject;
-			GCurrentReinstantiationOuterObject = CurrentReinstantiateOuterObject;
-		}
-
-		FCurrentReinstantiationOuterObjectScope::~FCurrentReinstantiationOuterObjectScope()
-		{
-			GCurrentReinstantiationOuterObject = OldCurrentReinstantiateOuterObject;
-		}
-
-		const UUserDefinedStruct* GetStructureToReinstantiate()
-		{
-			return GStructureToReinstantiate;
-		}
-	
-		UObject* GetCurrentReinstantiationOuterObject()
-		{
-			return GCurrentReinstantiationOuterObject;
-		}
-#endif // WITH_EDITOR
-	}
 }

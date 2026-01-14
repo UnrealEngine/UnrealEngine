@@ -129,24 +129,27 @@ struct FStructTypeSortOperator
 namespace UE::StructUtils::Private
 {
 	// Private structs used during user defined struct reinstancing.
-	struct FStructureToReinstantiateScope
+	struct UE_DEPRECATED(5.8, "Use FStructReinstancer instead.") FStructureToReinstantiateScope
 	{
-		UE_API explicit FStructureToReinstantiateScope(const UUserDefinedStruct* StructureToReinstantiate);
-		UE_API ~FStructureToReinstantiateScope();
-	private:
-		const UUserDefinedStruct* OldStructureToReinstantiate = nullptr;
+		explicit FStructureToReinstantiateScope(const UUserDefinedStruct* StructureToReinstantiate) {}
 	};
 
-	struct FCurrentReinstantiationOuterObjectScope
+	struct UE_DEPRECATED(5.8, "Use FStructReinstancer instead.") FCurrentReinstantiationOuterObjectScope
 	{
-		UE_API explicit FCurrentReinstantiationOuterObjectScope(UObject* CurrentReinstantiateOuterObject);
-		UE_API ~FCurrentReinstantiationOuterObjectScope();
-	private:
-		UObject* OldCurrentReinstantiateOuterObject = nullptr;
+		explicit FCurrentReinstantiationOuterObjectScope(UObject* CurrentReinstantiateOuterObject) {}
 	};
 
-	extern UE_API const UUserDefinedStruct* GetStructureToReinstantiate();
-	extern UE_API UObject* GetCurrentReinstantiationOuterObject();
+	UE_DEPRECATED(5.8, "Use FStructReinstancer instead.")
+	static const UUserDefinedStruct* GetStructureToReinstantiate()
+	{
+		return nullptr;
+	}
+
+	UE_DEPRECATED(5.8, "Use FStructReinstancer instead.")
+	static UObject* GetCurrentReinstantiationOuterObject()
+	{
+		return nullptr;
+	}
 };
 #endif // WITH_EDITOR
 

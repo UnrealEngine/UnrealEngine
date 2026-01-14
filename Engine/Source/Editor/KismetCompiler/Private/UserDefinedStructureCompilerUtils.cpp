@@ -15,6 +15,7 @@
 #include "EdMode.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "StructUtils/PropertyBag.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformCrt.h"
@@ -31,6 +32,7 @@
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Guid.h"
+#include "StructUtils/StructReinstancer.h"
 #include "Templates/Casts.h"
 #include "Templates/SubclassOf.h"
 #include "Templates/UnrealTemplate.h"
@@ -79,97 +81,127 @@ struct FUserDefinedStructureCompilerInner
 		}
 	}
 
-	static void ReplaceStructWithTempDuplicate(
-		UUserDefinedStruct* StructureToReinstance, 
-		TMap<UBlueprint*, FBlueprintUserStructData>& BlueprintsToRecompile,
-		TArray<UUserDefinedStruct*>& ChangedStructs)
+	static TNotNull<UUserDefinedStruct*> CreateDuplicate(TNotNull<UUserDefinedStruct*> StructureToReinstance)
 	{
-		if (StructureToReinstance)
+		UUserDefinedStruct* DuplicatedStruct = nullptr;
 		{
-			UUserDefinedStruct* DuplicatedStruct = NULL;
+			const FString ReinstancedName = FString::Printf(TEXT("STRUCT_REINST_%s"), *StructureToReinstance->GetName());
+			const FName UniqueName = MakeUniqueObjectName(GetTransientPackage(), UUserDefinedStruct::StaticClass(), FName(*ReinstancedName));
+
+			TGuardValue<FIsDuplicatingClassForReinstancing, bool> IsDuplicatingClassForReinstancing(GIsDuplicatingClassForReinstancing, true);
+			DuplicatedStruct = (UUserDefinedStruct*)StaticDuplicateObject(StructureToReinstance, GetTransientPackage(), UniqueName, ~RF_Transactional);
+		}
+
+		DuplicatedStruct->Guid = StructureToReinstance->Guid;
+		DuplicatedStruct->Bind();
+		DuplicatedStruct->StaticLink(true);
+		DuplicatedStruct->PrimaryStruct = StructureToReinstance;
+		DuplicatedStruct->Status = EUserDefinedStructureStatus::UDSS_Duplicate;
+		DuplicatedStruct->SetFlags(RF_Transient);
+
+		CastChecked<UUserDefinedStructEditorData>(DuplicatedStruct->EditorData)->RecreateDefaultInstance();
+
+		return DuplicatedStruct;
+	}
+
+	static void ReplaceStructWithTempDuplicate(
+		TNotNull<UScriptStruct*> StructureToReinstance,
+		TNotNull<UScriptStruct*> DuplicatedStruct,
+		TMap<UBlueprint*, FBlueprintUserStructData>& BlueprintsToRecompile,
+		TArray<UScriptStruct*>& ChangedStructs)
+	{
+		// List of unique classes and structs to regenerate bytecode and property referenced objects list
+		TSet<UStruct*> StructsToRegenerateReferencesFor;
+
+		for (TAllFieldsIterator<FStructProperty> FieldIt(RF_NoFlags, EInternalObjectFlags::Garbage); FieldIt; ++FieldIt)
+		{
+			FStructProperty* StructProperty = *FieldIt;
+			if (StructProperty && (StructureToReinstance == StructProperty->Struct))
 			{
-				const FString ReinstancedName = FString::Printf(TEXT("STRUCT_REINST_%s"), *StructureToReinstance->GetName());
-				const FName UniqueName = MakeUniqueObjectName(GetTransientPackage(), UUserDefinedStruct::StaticClass(), FName(*ReinstancedName));
-
-				TGuardValue<FIsDuplicatingClassForReinstancing, bool> IsDuplicatingClassForReinstancing(GIsDuplicatingClassForReinstancing, true);
-				DuplicatedStruct = (UUserDefinedStruct*)StaticDuplicateObject(StructureToReinstance, GetTransientPackage(), UniqueName, ~RF_Transactional); 
-			}
-
-			DuplicatedStruct->Guid = StructureToReinstance->Guid;
-			DuplicatedStruct->Bind();
-			DuplicatedStruct->StaticLink(true);
-			DuplicatedStruct->PrimaryStruct = StructureToReinstance;
-			DuplicatedStruct->Status = EUserDefinedStructureStatus::UDSS_Duplicate;
-			DuplicatedStruct->SetFlags(RF_Transient);
-			DuplicatedStruct->AddToRoot();
-
-			CastChecked<UUserDefinedStructEditorData>(DuplicatedStruct->EditorData)->RecreateDefaultInstance();
-
-			// List of unique classes and structs to regenerate bytecode and property referenced objects list
-			TSet<UStruct*> StructsToRegenerateReferencesFor;
-
-			for (TAllFieldsIterator<FStructProperty> FieldIt(RF_NoFlags, EInternalObjectFlags::Garbage); FieldIt; ++FieldIt)
-			{
-				FStructProperty* StructProperty = *FieldIt;
-				if (StructProperty && (StructureToReinstance == StructProperty->Struct))
+				if (UBlueprintGeneratedClass* OwnerClass = Cast<UBlueprintGeneratedClass>(StructProperty->GetOwnerClass()))
 				{
-					if (UBlueprintGeneratedClass* OwnerClass = Cast<UBlueprintGeneratedClass>(StructProperty->GetOwnerClass()))
+					if (UBlueprint* FoundBlueprint = Cast<UBlueprint>(OwnerClass->ClassGeneratedBy))
 					{
-						if (UBlueprint* FoundBlueprint = Cast<UBlueprint>(OwnerClass->ClassGeneratedBy))
+						ClearStructReferencesInBP(FoundBlueprint, BlueprintsToRecompile);
+						StructProperty->Struct = DuplicatedStruct;
+						StructsToRegenerateReferencesFor.Add(OwnerClass);
+						UStruct* OwnerStruct = StructProperty->GetOwnerStruct();
+						if (OwnerStruct != OwnerClass)
 						{
-							ClearStructReferencesInBP(FoundBlueprint, BlueprintsToRecompile);
-							StructProperty->Struct = DuplicatedStruct;
-							StructsToRegenerateReferencesFor.Add(OwnerClass);
-							UStruct* OwnerStruct = StructProperty->GetOwnerStruct();
-							if (OwnerStruct != OwnerClass)
-							{
-								StructsToRegenerateReferencesFor.Add(OwnerStruct);
-							}
+							StructsToRegenerateReferencesFor.Add(OwnerStruct);
 						}
-					}
-					else if (UUserDefinedStruct* OwnerStruct = Cast<UUserDefinedStruct>(StructProperty->GetOwnerStruct()))
-					{
-						check(OwnerStruct != DuplicatedStruct);
-						const bool bValidStruct = (OwnerStruct->GetOutermost() != GetTransientPackage())
-							&& IsValid(OwnerStruct)
-							&& (EUserDefinedStructureStatus::UDSS_Duplicate != OwnerStruct->Status.GetValue());
-
-						if (bValidStruct)
-						{
-							ChangedStructs.AddUnique(OwnerStruct);
-
-							if (FStructureEditorUtils::FStructEditorManager::ActiveChange != FStructureEditorUtils::EStructureEditorChangeInfo::DefaultValueChanged)
-							{
-								// Don't change this for a default value only change, it won't get correctly replaced later
-								StructProperty->Struct = DuplicatedStruct;
-								StructsToRegenerateReferencesFor.Add(OwnerStruct);
-							}
-						}
-					}
-					else
-					{
-						UE_LOG(LogK2Compiler, Error, TEXT("ReplaceStructWithTempDuplicate unknown owner"));
 					}
 				}
-			}
-
-			// Make sure we update the list of objects referenced by structs after we replaced the struct in FStructProperties
-			for (UStruct* Struct : StructsToRegenerateReferencesFor)
-			{
-				Struct->CollectBytecodeAndPropertyReferencedObjects();
-			}
-
-			DuplicatedStruct->RemoveFromRoot();
-
-			for (UBlueprint* Blueprint : TObjectRange<UBlueprint>(RF_ClassDefaultObject, /** bIncludeDerivedClasses */ true, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage))
-			{
-				if (Blueprint && !BlueprintsToRecompile.Contains(Blueprint))
+				else if (UUserDefinedStruct* OwnerUDS = Cast<UUserDefinedStruct>(StructProperty->GetOwnerStruct()))
 				{
-					FBlueprintEditorUtils::EnsureCachedDependenciesUpToDate(Blueprint);
-					if (Blueprint->CachedUDSDependencies.Contains(StructureToReinstance))
+					check(OwnerUDS != DuplicatedStruct);
+					const bool bValidStruct = (OwnerUDS->GetOutermost() != GetTransientPackage())
+						&& IsValid(OwnerUDS)
+						&& (EUserDefinedStructureStatus::UDSS_Duplicate != OwnerUDS->Status.GetValue());
+
+					if (bValidStruct)
 					{
-						ClearStructReferencesInBP(Blueprint, BlueprintsToRecompile);
+						ChangedStructs.AddUnique(OwnerUDS);
+
+						if (FStructureEditorUtils::FStructEditorManager::ActiveChange != FStructureEditorUtils::EStructureEditorChangeInfo::DefaultValueChanged)
+						{
+							// Don't change this for a default value only change, it won't get correctly replaced later
+							StructProperty->Struct = DuplicatedStruct;
+							StructsToRegenerateReferencesFor.Add(OwnerUDS);
+						}
 					}
+				}
+				else if (UPropertyBag* OwnerPropertyBag = Cast<UPropertyBag>(StructProperty->GetOwnerStruct()))
+				{
+					static bool Value = true;
+					if (Value == false)
+					{
+						continue;
+					}
+					check(OwnerPropertyBag != DuplicatedStruct);
+
+					ChangedStructs.AddUnique(OwnerPropertyBag);
+					StructProperty->Struct = DuplicatedStruct;
+
+					const FProperty* StructPropertyOwner = StructProperty->GetTypedOwner<FProperty>();
+					const FProperty* PropertyBagField = StructPropertyOwner != nullptr ? StructPropertyOwner : StructProperty;
+					if (ensure(PropertyBagField != nullptr))
+					{
+						const FPropertyBagPropertyDesc* Desc = OwnerPropertyBag->FindPropertyDescByProperty(PropertyBagField);
+						if (ensure(Desc != nullptr))
+						{
+							if (Desc->ValueTypeObject == StructureToReinstance)
+							{
+								const_cast<FPropertyBagPropertyDesc*>(Desc)->ValueTypeObject = DuplicatedStruct;
+							}
+							if (Desc->KeyTypeObject == StructureToReinstance)
+							{
+								const_cast<FPropertyBagPropertyDesc*>(Desc)->KeyTypeObject = DuplicatedStruct;
+							}
+						}
+					}
+				}
+				else
+				{
+					UE_LOG(LogK2Compiler, Error, TEXT("ReplaceStructWithTempDuplicate unknown owner"));
+				}
+			}
+		}
+
+		// Make sure we update the list of objects referenced by structs after we replaced the struct in FStructProperties
+		for (UStruct* Struct : StructsToRegenerateReferencesFor)
+		{
+			Struct->CollectBytecodeAndPropertyReferencedObjects();
+		}
+
+		for (UBlueprint* Blueprint : TObjectRange<UBlueprint>(RF_ClassDefaultObject, /** bIncludeDerivedClasses */ true, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage))
+		{
+			if (Blueprint && !BlueprintsToRecompile.Contains(Blueprint))
+			{
+				FBlueprintEditorUtils::EnsureCachedDependenciesUpToDate(Blueprint);
+				if (Blueprint->CachedUDSDependencies.Contains(StructureToReinstance))
+				{
+					ClearStructReferencesInBP(Blueprint, BlueprintsToRecompile);
 				}
 			}
 		}
@@ -371,37 +403,61 @@ struct FUserDefinedStructureCompilerInner
 		return true;
 	}
 
-	static void BuildDependencyMapAndCompile(const TArray<UUserDefinedStruct*>& ChangedStructs, FCompilerResultsLog& MessageLog)
+	static void BuildDependencyMapAndCompile(const TArray<UScriptStruct*>& ChangedStructs, FCompilerResultsLog& MessageLog)
 	{
 		struct FDependencyMapEntry
 		{
-			UUserDefinedStruct* Struct;
-			TSet<UUserDefinedStruct*> StructuresToWaitFor;
+			UScriptStruct* Struct;
+			TSet<const UScriptStruct*> StructuresToWaitFor;
 
 			FDependencyMapEntry() : Struct(NULL) {}
 
-			void Initialize(UUserDefinedStruct* ChangedStruct, const TArray<UUserDefinedStruct*>& AllChangedStructs) 
+			void Initialize(UScriptStruct* ChangedStruct, const TArray<UScriptStruct*>& AllChangedStructs)
 			{ 
 				Struct = ChangedStruct;
 				check(Struct);
 
-				for (FStructVariableDescription& VarDesc : FStructureEditorUtils::GetVarDesc(Struct))
+				if (UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Struct))
 				{
-					UUserDefinedStruct* StructType = Cast<UUserDefinedStruct>(VarDesc.SubCategoryObject.Get());
-					if (StructType && (VarDesc.Category == UEdGraphSchema_K2::PC_Struct) && AllChangedStructs.Contains(StructType))
+					for (FStructVariableDescription& VarDesc : FStructureEditorUtils::GetVarDesc(UserDefinedStruct))
 					{
-						StructuresToWaitFor.Add(StructType);
+						UScriptStruct* StructType = Cast<UScriptStruct>(VarDesc.SubCategoryObject.Get());
+						if (StructType && (VarDesc.Category == UEdGraphSchema_K2::PC_Struct) && AllChangedStructs.Contains(StructType))
+						{
+							StructuresToWaitFor.Add(StructType);
+						}
 					}
+				}
+				else if (UPropertyBag* PropertyBag = Cast<UPropertyBag>(Struct))
+				{
+					for (const FPropertyBagPropertyDesc& Desc : PropertyBag->GetPropertyDescs())
+					{
+						if (Desc.ValueType == EPropertyBagPropertyType::Struct && AllChangedStructs.Contains(Desc.ValueTypeObject))
+						{
+							StructuresToWaitFor.Add(CastChecked<const UScriptStruct>(Desc.ValueTypeObject));
+						}
+						if (Desc.KeyType == EPropertyBagPropertyType::Struct && AllChangedStructs.Contains(Desc.KeyTypeObject))
+						{
+							StructuresToWaitFor.Add(CastChecked<const UScriptStruct>(Desc.KeyTypeObject));
+						}
+					}
+				}
+				else
+				{
+					ensure(false);
 				}
 			}
 		};
 
 		TArray<FDependencyMapEntry> DependencyMap;
-		for (UUserDefinedStruct* ChangedStruct : ChangedStructs)
+		for (UScriptStruct* ChangedStruct : ChangedStructs)
 		{
 			DependencyMap.Add(FDependencyMapEntry());
 			DependencyMap.Last().Initialize(ChangedStruct, ChangedStructs);
 		}
+
+		UE::StructUtils::FStructReinstancer* StructReinstancer = UE::StructUtils::FStructReinstancer::GetInstance();
+		check(StructReinstancer);
 
 		while (DependencyMap.Num())
 		{
@@ -415,16 +471,54 @@ struct FUserDefinedStructureCompilerInner
 				}
 			}
 			check(INDEX_NONE != StructureToCompileIndex);
-			UUserDefinedStruct* Struct = DependencyMap[StructureToCompileIndex].Struct;
+			UScriptStruct* Struct = DependencyMap[StructureToCompileIndex].Struct;
 			check(Struct);
 
-			FUserDefinedStructureCompilerInner::CleanAndSanitizeStruct(Struct);
-			FUserDefinedStructureCompilerInner::InnerCompileStruct(Struct, GetDefault<UEdGraphSchema_K2>(), MessageLog);
-			
-			if (UUserDefinedStructEditorData* EditorData = Cast<UUserDefinedStructEditorData>(Struct->EditorData))
+			if (UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Struct))
 			{
-				// Ensure that editor data is in sync w/ the current default instance (if valid) so that it can be reinitialized later.
-				EditorData->RefreshValuesFromDefaultInstance();
+				FUserDefinedStructureCompilerInner::CleanAndSanitizeStruct(UserDefinedStruct);
+				FUserDefinedStructureCompilerInner::InnerCompileStruct(UserDefinedStruct, GetDefault<UEdGraphSchema_K2>(), MessageLog);
+				if (UUserDefinedStructEditorData* EditorData = Cast<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData))
+				{
+					// Ensure that editor data is in sync w/ the current default instance (if valid) so that it can be reinitialized later.
+					EditorData->RefreshValuesFromDefaultInstance();
+				}
+
+				StructReinstancer->SetCompiledStruct(Struct, Struct);
+			}
+			else if (UPropertyBag* PropertyBag = Cast<UPropertyBag>(Struct))
+			{
+				//Property bag properties desc use the duplicated UDS or original property bag
+				//replace struct with compiled struct
+				TArrayView<const FPropertyBagPropertyDesc> PreviousPropertyDescs = PropertyBag->GetPropertyDescs();
+				TArray<FPropertyBagPropertyDesc> PropertyDescs = TArray<FPropertyBagPropertyDesc>(PreviousPropertyDescs.GetData(), PreviousPropertyDescs.Num());
+				for (FPropertyBagPropertyDesc& PropDesc : PropertyDescs)
+				{
+					if (PropDesc.ValueType == EPropertyBagPropertyType::Struct)
+					{
+						if (const UScriptStruct* ValueStruct = Cast<const UScriptStruct>(PropDesc.ValueTypeObject))
+						{
+							if (const UScriptStruct* CompiledStruct = StructReinstancer->GetCompiledReinstantingStruct(ValueStruct))
+							{
+								PropDesc.ValueTypeObject = CompiledStruct;
+							}
+						}
+					}
+
+					if (PropDesc.KeyType == EPropertyBagPropertyType::Struct)
+					{
+						if (const UScriptStruct* ValueStruct = Cast<const UScriptStruct>(PropDesc.KeyTypeObject))
+						{
+							if (const UScriptStruct* CompiledStruct = StructReinstancer->GetCompiledReinstantingStruct(ValueStruct))
+							{
+								PropDesc.KeyTypeObject = CompiledStruct;
+							}
+						}
+					}
+				}
+
+				const UPropertyBag* NewPropertyBag = const_cast<UPropertyBag*>(UPropertyBag::GetOrCreateFromDescs(PropertyDescs));
+				StructReinstancer->SetCompiledStruct(Struct, NewPropertyBag);
 			}
 
 			DependencyMap.RemoveAtSwap(StructureToCompileIndex);
@@ -437,27 +531,59 @@ struct FUserDefinedStructureCompilerInner
 	}
 };
 
-void FUserDefinedStructureCompilerUtils::CompileStruct(class UUserDefinedStruct* Struct, class FCompilerResultsLog& MessageLog, bool bForceRecompile)
+void FUserDefinedStructureCompilerUtils::CompileStruct(UUserDefinedStruct* Struct, FCompilerResultsLog& MessageLog, bool bForceRecompile)
 {
 	if (FStructureEditorUtils::UserDefinedStructEnabled() && Struct)
 	{
-		TArray<UUserDefinedStruct*> ChangedStructs; 
+		struct FDuplicatedStruct
+		{
+			TObjectPtr<UScriptStruct> Struct;
+		};
+		TArray<UScriptStruct*> ChangedStructs;
+		TArray<FDuplicatedStruct> DuplicatedStructsToClean;
 		if (FUserDefinedStructureCompilerInner::ShouldBeCompiled(Struct) || bForceRecompile)
 		{
 			ChangedStructs.Add(Struct);
 		}
 
+		UE::StructUtils::FStructReinstancerScope StructReinstancer;
+
 		TMap<UBlueprint*, FUserDefinedStructureCompilerInner::FBlueprintUserStructData> BlueprintsToRecompile;
 		for (int32 StructIdx = 0; StructIdx < ChangedStructs.Num(); ++StructIdx)
 		{
-			UUserDefinedStruct* ChangedStruct = ChangedStructs[StructIdx];
+			UScriptStruct* ChangedStruct = ChangedStructs[StructIdx];
 			if (ChangedStruct)
 			{
-				FStructureEditorUtils::BroadcastPreChange(ChangedStruct);
-				FUserDefinedStructureCompilerInner::ReplaceStructWithTempDuplicate(ChangedStruct, BlueprintsToRecompile, ChangedStructs);
-				ChangedStruct->Status = EUserDefinedStructureStatus::UDSS_Dirty;
+				UUserDefinedStruct* ChangedUDS = Cast<UUserDefinedStruct>(ChangedStruct);
+
+				UScriptStruct* DuplicatedStruct = nullptr;
+				if (ChangedUDS != nullptr)
+				{
+					// Recompiled UDS keep the same instance. Create a duplicate struct to prevent memory corruption.
+					DuplicatedStruct = FUserDefinedStructureCompilerInner::CreateDuplicate(ChangedUDS);
+					DuplicatedStruct->AddToRoot();
+					DuplicatedStructsToClean.Emplace(DuplicatedStruct);
+					FStructureEditorUtils::BroadcastPreChange(ChangedUDS);
+				}
+				else
+				{
+					// Recompiled PropertyBag have a new instance. They can keep their same instance without causing memory coruption.
+					DuplicatedStruct = ChangedStruct;
+				}
+
+				UE::StructUtils::FStructReinstancer::GetInstance()->AddStruct(ChangedStruct, DuplicatedStruct);
+
+				FUserDefinedStructureCompilerInner::ReplaceStructWithTempDuplicate(ChangedStruct, DuplicatedStruct, BlueprintsToRecompile, ChangedStructs);
+				
+				if (ChangedUDS != nullptr)
+				{
+					ChangedUDS->Status = EUserDefinedStructureStatus::UDSS_Dirty;
+				}
 			}
 		}
+
+		// COLLECT ALL UOBJECT THAT REFERENCE THE STRUCTURES
+		UE::StructUtils::FStructReinstancer::GetInstance()->CollectObjects();
 
 		// COMPILE IN PROPER ORDER
 		FUserDefinedStructureCompilerInner::BuildDependencyMapAndCompile(ChangedStructs, MessageLog);
@@ -496,13 +622,22 @@ void FUserDefinedStructureCompilerUtils::CompileStruct(class UUserDefinedStruct*
 			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Pair.Key);
 		}
 
-		for (UUserDefinedStruct* ChangedStruct : ChangedStructs)
+		// RESTORE THE UOBJECT THAT REFERENCE THE STRUCTURES
+		UE::StructUtils::FStructReinstancer::GetInstance()->ReinstanceObjects();
+
+		for (UScriptStruct* ChangedStruct : ChangedStructs)
 		{
-			if (ChangedStruct)
+			if (UUserDefinedStruct* ChangedUDS = Cast<UUserDefinedStruct>(ChangedStruct))
 			{
-				FStructureEditorUtils::BroadcastPostChange(ChangedStruct);
-				ChangedStruct->MarkPackageDirty();
+				FStructureEditorUtils::BroadcastPostChange(ChangedUDS);
+				ChangedUDS->MarkPackageDirty();
 			}
+		}
+
+		for (const FDuplicatedStruct& DuplicatedStruct : DuplicatedStructsToClean)
+		{
+			DuplicatedStruct.Struct->RemoveFromRoot();
+			DuplicatedStruct.Struct->StructFlags = EStructFlags(DuplicatedStruct.Struct->StructFlags | STRUCT_NewerVersionExists);
 		}
 	}
 }
@@ -514,24 +649,8 @@ void FUserDefinedStructureCompilerUtils::ReplaceStructWithTempDuplicateByPredica
 {
 	if (StructureToReinstance)
 	{
-		UUserDefinedStruct* DuplicatedStruct = NULL;
-		{
-			const FString ReinstancedName = FString::Printf(TEXT("STRUCT_REINST_%s"), *StructureToReinstance->GetName());
-			const FName UniqueName = MakeUniqueObjectName(GetTransientPackage(), UUserDefinedStruct::StaticClass(), FName(*ReinstancedName));
-
-			TGuardValue<FIsDuplicatingClassForReinstancing, bool> IsDuplicatingClassForReinstancing(GIsDuplicatingClassForReinstancing, true);
-			DuplicatedStruct = (UUserDefinedStruct*)StaticDuplicateObject(StructureToReinstance, GetTransientPackage(), UniqueName, ~RF_Transactional); 
-		}
-
-		DuplicatedStruct->Guid = StructureToReinstance->Guid;
-		DuplicatedStruct->Bind();
-		DuplicatedStruct->StaticLink(true);
-		DuplicatedStruct->PrimaryStruct = StructureToReinstance;
-		DuplicatedStruct->Status = EUserDefinedStructureStatus::UDSS_Duplicate;
-		DuplicatedStruct->SetFlags(RF_Transient);
+		UUserDefinedStruct* DuplicatedStruct = FUserDefinedStructureCompilerInner::CreateDuplicate(StructureToReinstance);
 		DuplicatedStruct->AddToRoot();
-
-		CastChecked<UUserDefinedStructEditorData>(DuplicatedStruct->EditorData)->RecreateDefaultInstance();
 
 		// List of unique classes and structs to regenerate
 		TSet<UStruct*> StructsToRegenerateReferencesFor;

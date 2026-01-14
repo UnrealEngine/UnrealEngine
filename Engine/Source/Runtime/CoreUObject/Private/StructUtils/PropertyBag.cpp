@@ -13,9 +13,7 @@
 #include "UObject/TextProperty.h"
 
 #if WITH_EDITOR
-#include "Serialization/MemoryReader.h"
-#include "Serialization/MemoryWriter.h"
-#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "StructUtils/StructReinstancer.h"
 #include "StructUtils/UserDefinedStruct.h"
 #endif // WITH_EDITOR
 
@@ -3458,6 +3456,39 @@ TValueOrError<const FPropertyBagMapRef, EPropertyBagResult> FInstancedPropertyBa
 
 bool FInstancedPropertyBag::Identical(const FInstancedPropertyBag* Other, const uint32 PortFlags) const
 {
+#if WITH_EDITOR
+	// Struct can't be identical when re-instancing. The struct has to serialize to get the new values.
+	UE::StructUtils::FStructReinstancer* Reinstancer = UE::StructUtils::FStructReinstancer::GetInstance();
+	if (Other && Reinstancer && Reinstancer->IsSerializingForReinstanciation())
+	{
+		if (const UPropertyBag* BagStruct = GetPropertyBagStruct())
+		{
+			auto IsReinstanting = [Reinstancer](const UScriptStruct* Struct)
+				{
+					return Struct && Reinstancer->IsReinstanting(Struct);
+				};
+			TArrayView<const FPropertyBagPropertyDesc> PropertyDescs = BagStruct->PropertyDescs;
+			for (const FPropertyBagPropertyDesc& Desc : PropertyDescs)
+			{
+				if (Desc.ValueType == EPropertyBagPropertyType::Struct)
+				{
+					if (IsReinstanting(Cast<const UScriptStruct>(Desc.ValueTypeObject)))
+					{
+						return false;
+					}
+				}
+				if (Desc.KeyType == EPropertyBagPropertyType::Struct)
+				{
+					if (IsReinstanting(Cast<const UScriptStruct>(Desc.KeyTypeObject)))
+					{
+						return false;
+					}
+				}
+			}
+		}
+	}
+#endif // WITH_EDITOR
+
 	return Other && Value.Identical(&Other->Value, PortFlags);
 }
 
@@ -3494,18 +3525,48 @@ bool FInstancedPropertyBag::Serialize(FArchive& Ar)
 			TArray<FPropertyBagPropertyDesc> PropertyDescs;
 			Ar << PropertyDescs;
 
+#if WITH_EDITOR
+			const UE::StructUtils::FStructReinstancer* Reinstancer = UE::StructUtils::FStructReinstancer::GetInstance();
+#endif
+
 			for (FPropertyBagPropertyDesc& PropDesc : PropertyDescs)
 			{
 				if (PropDesc.ValueTypeObject)
 				{
+#if WITH_EDITOR
+					if (Reinstancer && PropDesc.ValueType == EPropertyBagPropertyType::Struct)
+					{
+						if (const UScriptStruct* ValueStruct = Cast<const UScriptStruct>(PropDesc.ValueTypeObject);
+							ValueStruct && Reinstancer->IsSerializingForReinstanciation())
+						{
+							if (const UScriptStruct* CompiledStruct = Reinstancer->GetCompiledReinstantingStruct(ValueStruct))
+							{
+								PropDesc.ValueTypeObject = CompiledStruct;
+							}
+						}
+					}
+#endif
 					Ar.Preload(const_cast<UObject*>(PropDesc.ValueTypeObject.Get()));
 				}
 				if (PropDesc.KeyTypeObject)
 				{
+#if WITH_EDITOR
+					if (Reinstancer && PropDesc.KeyType == EPropertyBagPropertyType::Struct)
+					{
+						if (const UScriptStruct* ValueStruct = Cast<const UScriptStruct>(PropDesc.KeyTypeObject);
+							ValueStruct && Reinstancer->IsSerializingForReinstanciation())
+						{
+							if (const UScriptStruct* CompiledStruct = Reinstancer->GetCompiledReinstantingStruct(ValueStruct))
+							{
+								PropDesc.KeyTypeObject = CompiledStruct;
+							}
+						}
+					}
+#endif
 					Ar.Preload(const_cast<UObject*>(PropDesc.KeyTypeObject.Get()));
 				}
 			}
-			
+
 			BagStruct = const_cast<UPropertyBag*>(UPropertyBag::GetOrCreateFromDescs(PropertyDescs));
 			Value.InitializeAs(BagStruct);
 
@@ -3532,34 +3593,6 @@ bool FInstancedPropertyBag::Serialize(FArchive& Ar)
 			check(BagStruct);
 			
 			TArray<FPropertyBagPropertyDesc> PropertyDescs = BagStruct->PropertyDescs;
-#if WITH_EDITOR
-			// Save primary struct for user defined struct properties.
-			// This is used as part of the user defined struct reinstancing logic.
-			for (FPropertyBagPropertyDesc& Desc : PropertyDescs)
-			{
-				if (Desc.ValueType == EPropertyBagPropertyType::Struct)
-				{
-					const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Desc.ValueTypeObject);
-					if (UserDefinedStruct
-						&& UserDefinedStruct->Status == EUserDefinedStructureStatus::UDSS_Duplicate
-						&& UserDefinedStruct->PrimaryStruct.IsValid())
-					{
-						Desc.ValueTypeObject = UserDefinedStruct->PrimaryStruct.Get();
-					}
-				}
-				if (Desc.KeyType == EPropertyBagPropertyType::Struct)
-				{
-					const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Desc.KeyTypeObject);
-					if (UserDefinedStruct
-						&& UserDefinedStruct->Status == EUserDefinedStructureStatus::UDSS_Duplicate
-						&& UserDefinedStruct->PrimaryStruct.IsValid())
-					{
-						Desc.KeyTypeObject = UserDefinedStruct->PrimaryStruct.Get();
-					}
-				}
-			}
-#endif // WITH_EDITOR
-
 			Ar << PropertyDescs;
 
 			const int64 SizeOffset = Ar.Tell(); // Position to write the actual size after struct serialization
@@ -3579,6 +3612,37 @@ bool FInstancedPropertyBag::Serialize(FArchive& Ar)
 			SerialSize = static_cast<int32>(FinalOffset - InitialOffset);
 			Ar << SerialSize;
 			Ar.Seek(FinalOffset);	// Reset archive to its position
+
+#if WITH_EDITOR
+			// Destroy the memory. Making sure we are not using the memory with an invalid struct.
+			if (UE::StructUtils::FStructReinstancer* Reinstancer = UE::StructUtils::FStructReinstancer::GetInstance())
+			{
+				if (Ar.IsSaving() && Reinstancer->IsSerializingForReinstanciation())
+				{
+					for (const FPropertyBagPropertyDesc& Desc : PropertyDescs)
+					{
+						if (Desc.ValueType == EPropertyBagPropertyType::Struct)
+						{
+							if (const UScriptStruct* ValueStruct = Cast<const UScriptStruct>(Desc.ValueTypeObject);
+								ValueStruct && Reinstancer->IsReinstanting(ValueStruct))
+							{
+								Value.InitializeAs(nullptr);
+								break;
+							}
+						}
+						if (Desc.KeyType == EPropertyBagPropertyType::Struct)
+						{
+							if (const UScriptStruct* KeyStruct = Cast<const UScriptStruct>(Desc.KeyTypeObject);
+								KeyStruct&& Reinstancer->IsReinstanting(KeyStruct))
+							{
+								Value.InitializeAs(nullptr);
+								break;
+							}
+						}
+					}
+				}
+			}
+#endif
 		}
 	}
 	else
@@ -3597,71 +3661,34 @@ void FInstancedPropertyBag::AddStructReferencedObjects(FReferenceCollector& Coll
 {
 #if WITH_EDITOR
 	// Reference collector is used to visit all instances of instanced structs the the like when a user defined struct is reinstanced.
-	if (const UUserDefinedStruct* StructureToReinstance = UE::StructUtils::Private::GetStructureToReinstantiate())
+	if (UE::StructUtils::FStructReinstancer* Reinstancer = UE::StructUtils::FStructReinstancer::GetInstance())
 	{
-		const UPropertyBag* Bag = GetPropertyBagStruct();
-		if (Bag && Bag->ContainsUserDefinedStruct(StructureToReinstance))
+		if (UPropertyBag* BagStruct = Cast<UPropertyBag>(const_cast<UScriptStruct*>(Value.GetScriptStruct())))
 		{
-			if (StructureToReinstance->Status == EUserDefinedStructureStatus::UDSS_Duplicate)
-			{
-				// On the first pass we create a new bag that contains copy of UDS that represents the currently allocated struct.
-				// GStructureToReinstance is the duplicated struct, and GStructureToReinstance->PrimaryStruct is the UDS that is being reinstanced.
-
-				TArray<FPropertyBagPropertyDesc> PropertyDescs = Bag->PropertyDescs;
-				for (FPropertyBagPropertyDesc& Desc : PropertyDescs)
+			auto MarkAsRequiresReinstanciation = [Reinstancer](TObjectPtr<const UObject>& TypeObject)
 				{
-					if (Desc.ValueType == EPropertyBagPropertyType::Struct)
+					const UScriptStruct* Struct = Cast<const UScriptStruct>(TypeObject);
+					if (Struct && Reinstancer->IsReinstanting(Struct))
 					{
-						if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Desc.ValueTypeObject))
+						Reinstancer->MarkAsRequiresReinstanciation();
+						// It is not necessary to change the struct to a duplicated one, but it helps with tracking mistakes and prevents memory stomps.
+						if (const UScriptStruct* Duplicated = Reinstancer->GetDuplicatedReinstantingStruct(Struct))
 						{
-							if (UserDefinedStruct == StructureToReinstance->PrimaryStruct)
-							{
-								Desc.ValueTypeObject = StructureToReinstance;
-							}
-						}					
-					}
-					if (Desc.KeyType == EPropertyBagPropertyType::Struct)
-					{
-						if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Desc.KeyTypeObject))
-						{
-							if (UserDefinedStruct == StructureToReinstance->PrimaryStruct)
-							{
-								Desc.KeyTypeObject = StructureToReinstance;
-							}
+							TypeObject = Duplicated;
 						}
 					}
-				}
-
-				const UPropertyBag* NewBag = UPropertyBag::GetOrCreateFromDescs(PropertyDescs);
-				Value.ReplaceScriptStructInternal(NewBag);
-
-				// Adjust recount manually, since we replaced the struct above.
-				Bag->DecrementRefCount();
-				NewBag->IncrementRefCount();
-			}
-			else
+				};
+			TArrayView<FPropertyBagPropertyDesc> PropertyDescs = BagStruct->PropertyDescs;
+			for (FPropertyBagPropertyDesc& Desc : PropertyDescs)
 			{
-				// On the second pass we reinstantiate the data using serialization.
-				// When saving, the UDSs are written using the duplicate which represents current layout, but PrimaryStruct is serialized as the type.
-				// When reading, the data is initialized with the new type, and the serialization will take care of reading from the old data.
-
-				if (UObject* Outer = UE::StructUtils::Private::GetCurrentReinstantiationOuterObject())
+				if (Desc.ValueType == EPropertyBagPropertyType::Struct)
 				{
-					if (!Outer->IsA<UClass>() && !Outer->HasAnyFlags(RF_ClassDefaultObject))
-					{
-						(void)Outer->MarkPackageDirty();
-					}
+					MarkAsRequiresReinstanciation(Desc.ValueTypeObject);
 				}
-				
-				TArray<uint8> Data;
-
-				FMemoryWriter Writer(Data);
-				FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/true);
-				Serialize(WriterProxy);
-				
-				FMemoryReader Reader(Data);
-				FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
-				Serialize(ReaderProxy);
+				if (Desc.KeyType == EPropertyBagPropertyType::Struct)
+				{
+					MarkAsRequiresReinstanciation(Desc.KeyTypeObject);
+				}
 			}
 		}
 	}
@@ -4475,7 +4502,7 @@ const FPropertyBagPropertyDesc* UPropertyBag::FindPropertyDescByPropertyName(con
 
 const FPropertyBagPropertyDesc* UPropertyBag::FindPropertyDescByProperty(const FProperty* Property) const
 {
-	return Property ? PropertyDescs.FindByPredicate([&Property](const FPropertyBagPropertyDesc& Desc) { return Desc.CachedProperty && Desc.CachedProperty == Property; }) : nullptr;
+	return Property ? PropertyDescs.FindByPredicate([&Property](const FPropertyBagPropertyDesc& Desc) { return Desc.CachedProperty == Property; }) : nullptr;
 }
 
 const FPropertyBagPropertyDesc* UPropertyBag::FindPropertyDescByIndex(const int32 Index) const

@@ -8,6 +8,7 @@ namespace UnrealBuildTool.Rules
 		public StructUtilsEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+			bAllowUETypesInNamespaces = true;
 
 			PublicIncludePaths.AddRange(
 				new string[] {

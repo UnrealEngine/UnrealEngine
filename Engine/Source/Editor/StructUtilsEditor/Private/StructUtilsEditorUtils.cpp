@@ -84,14 +84,14 @@ namespace UE::StructUtils::Private
 
 namespace UE::StructUtils
 {
-	TValueOrError<UUserDefinedStruct*, void> CreateUserDefinedStructFromDescs(TNotNull<UObject*> PropertyBagPackage, const FInstancedPropertyBag& PropertyBag, FName UserDefinedStructName)
+	TValueOrError<UUserDefinedStruct*, void> CreateUserDefinedStructFromDescs(TNotNull<UObject*> UDSPackage, const FInstancedPropertyBag& PropertyBag, FName UserDefinedStructName)
 	{
 		if (!PropertyBag.IsValid())
 		{
 			return MakeValue(nullptr);
 		}
 
-		if (Private::FindUserDefinedStruct(PropertyBagPackage, UserDefinedStructName))
+		if (Private::FindUserDefinedStruct(UDSPackage, UserDefinedStructName))
 		{
 			return MakeError();
 		}
@@ -102,7 +102,7 @@ namespace UE::StructUtils
 			return MakeValue(nullptr);
 		}
 
-		TNotNull<UUserDefinedStruct*> UserDefinedStruct = Private::CreateUserDefinedStruct(PropertyBagPackage, UserDefinedStructName);
+		TNotNull<UUserDefinedStruct*> UserDefinedStruct = Private::CreateUserDefinedStruct(UDSPackage, UserDefinedStructName);
 		TNotNull<UUserDefinedStructEditorData*> EditorData = CastChecked<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData);
 		EditorData->VariablesDescriptions = Private::GetPropertyDescs(PropertyBag, PropertyDescs);
 		FStructureEditorUtils::CompileStructure(UserDefinedStruct);
@@ -112,32 +112,46 @@ namespace UE::StructUtils
 
 	bool UpdateUserDefinedStructFromDescs(TNotNull<UUserDefinedStruct*> UserDefinedStruct, const FInstancedPropertyBag& PropertyBag)
 	{
-		const UUserDefinedStructEditorData* EditorData = CastChecked<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData);
-
-		TArrayView<const FPropertyBagPropertyDesc> PropertyDescs;
-		if (PropertyBag.IsValid())
+		bool bEqual = true;
+		UUserDefinedStructEditorData* EditorData = CastChecked<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData);
+		if (ensure(EditorData))
 		{
-			PropertyDescs = PropertyBag.GetPropertyBagStruct()->GetPropertyDescs();
-		}
-
-		TArray<FStructVariableDescription> VariablesDescriptions = Private::GetPropertyDescs(PropertyBag, PropertyDescs);
-		bool bEqual = EditorData->VariablesDescriptions.Num() == VariablesDescriptions.Num();
-		if (bEqual)
-		{
-			for (int32 Index = 0; Index < VariablesDescriptions.Num(); ++Index)
+			TArrayView<const FPropertyBagPropertyDesc> PropertyDescs;
+			if (PropertyBag.IsValid())
 			{
-				if (!Private::Equal(VariablesDescriptions[Index], EditorData->VariablesDescriptions[Index]))
+				PropertyDescs = PropertyBag.GetPropertyBagStruct()->GetPropertyDescs();
+			}
+
+			TArray<FStructVariableDescription> VariablesDescriptions = Private::GetPropertyDescs(PropertyBag, PropertyDescs);
+			bEqual = EditorData->VariablesDescriptions.Num() == VariablesDescriptions.Num();
+			if (bEqual)
+			{
+				for (int32 Index = 0; Index < VariablesDescriptions.Num(); ++Index)
 				{
-					bEqual = false;
-					break;
+					if (!Private::Equal(VariablesDescriptions[Index], EditorData->VariablesDescriptions[Index]))
+					{
+						bEqual = false;
+						break;
+					}
 				}
 			}
-		}
 
-		if (!bEqual)
-		{
-			CastChecked<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData)->VariablesDescriptions = MoveTemp(VariablesDescriptions);
-			FStructureEditorUtils::CompileStructure(UserDefinedStruct);
+			if (!bEqual)
+			{
+				// Update the Current Value before setting the Default value.
+				if (const uint8* StructData = UserDefinedStruct->GetDefaultInstance())
+				{
+					for (FStructVariableDescription& Description : VariablesDescriptions)
+					{
+						if (FProperty* Property = EditorData->FindProperty(UserDefinedStruct, Description.VarName))
+						{
+							FBlueprintEditorUtils::PropertyValueToString(Property, StructData, Description.CurrentDefaultValue, UserDefinedStruct);
+						}
+					}
+				}
+				EditorData->VariablesDescriptions = MoveTemp(VariablesDescriptions);
+				FStructureEditorUtils::CompileStructure(UserDefinedStruct);
+			}
 		}
 
 		return !bEqual;

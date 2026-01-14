@@ -9,10 +9,7 @@
 #include "UObject/CoreRedirects.h"
 
 #if WITH_EDITOR
-#include "Serialization/MemoryReader.h"
-#include "Serialization/MemoryWriter.h"
-#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
-#include "StructUtils/UserDefinedStruct.h"
+#include "StructUtils/StructReinstancer.h"
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedStruct)
@@ -211,10 +208,23 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 		Ar << SerializedScriptStruct;
 		if (SerializedScriptStruct)
 		{
+#if WITH_EDITOR
+			// During reinstanciation, the serialized struct can be the the duplicated struct.
+			//Replace it with the new version.
+			if (const UE::StructUtils::FStructReinstancer* Reinstancer = UE::StructUtils::FStructReinstancer::GetInstance();
+				Reinstancer && Reinstancer->IsSerializingForReinstanciation())
+			{
+				if (const UScriptStruct* CompiledStruct = Reinstancer->GetCompiledReinstantingStruct(SerializedScriptStruct))
+				{
+					SerializedScriptStruct = const_cast<UScriptStruct*>(CompiledStruct);
+				}
+			}
+#endif
+
 			Ar.Preload(SerializedScriptStruct);
 		}
 
-		// Destroy the exiting memory and create a new one using the struct default values.
+		// Create a new one using the struct default values.
 		if (DefaultInstancedStruct && SerializedScriptStruct && SerializedScriptStruct->IsChildOf(DefaultInstancedStruct->GetScriptStruct()))
 		{
 			InitializeAs(SerializedScriptStruct, DefaultInstancedStruct->GetMemory());
@@ -249,22 +259,7 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 	else if (Ar.IsSaving())
 	{
 		// UScriptStruct type
-#if WITH_EDITOR
-		const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(ScriptStruct);
-		if (UserDefinedStruct
-			&& UserDefinedStruct->Status == EUserDefinedStructureStatus::UDSS_Duplicate
-			&& UserDefinedStruct->PrimaryStruct.IsValid())
-		{
-			// If saving a duplicated UDS, save the primary type instead, so that the data is loaded with the original struct.
-			// This is used as part of the user defined struct reinstancing logic.
-			UUserDefinedStruct* PrimaryUserDefinedStruct = UserDefinedStruct->PrimaryStruct.Get();
-			Ar << PrimaryUserDefinedStruct;
-		}
-		else
-#endif // WITH_EDITOR
-		{
-			Ar << ScriptStruct;
-		}
+		Ar << ScriptStruct;
 	
 		// Size of the serialized memory (reserve location)
 		const int64 SizeOffset = Ar.Tell(); // Position to write the actual size after struct serialization
@@ -484,6 +479,18 @@ bool FInstancedStruct::Identical(const FInstancedStruct* Other, uint32 PortFlags
 
 	if (StructTypePtr)
 	{
+#if WITH_EDITOR
+		// Struct can't be identical when re-instancing. The struct has to serialize to get the new values.
+		if (const UE::StructUtils::FStructReinstancer* Reinstancer = UE::StructUtils::FStructReinstancer::GetInstance())
+		{
+			if (Reinstancer->IsSerializingForReinstanciation()
+				&& Reinstancer->IsReinstanting(StructTypePtr))
+			{
+				return false;
+			}
+		}
+#endif
+
 		return StructTypePtr->CompareScriptStruct(GetMemory(), Other->GetMemory(), PortFlags);
 	}
 
@@ -494,46 +501,15 @@ void FInstancedStruct::AddStructReferencedObjects(FReferenceCollector& Collector
 {
 #if WITH_EDITOR
 	// Reference collector is used to visit all instances of instanced structs and replace their contents.
-	if (const UUserDefinedStruct* StructureToReinstance = UE::StructUtils::Private::GetStructureToReinstantiate())
+	if (UE::StructUtils::FStructReinstancer* Reinstancer = UE::StructUtils::FStructReinstancer::GetInstance())
 	{
-		if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(ScriptStruct))
+		if (ScriptStruct && Reinstancer->IsReinstanting(ScriptStruct))
 		{
-			if (StructureToReinstance->Status == EUserDefinedStructureStatus::UDSS_Duplicate)
+			Reinstancer->MarkAsRequiresReinstanciation();
+			// It is not necessary to change the struct to a duplicated one, but it helps with tracking mistakes and prevents memory stomps.
+			if (const UScriptStruct* Duplicated = Reinstancer->GetDuplicatedReinstantingStruct(ScriptStruct))
 			{
-				// On the first pass we replace the UDS with a duplicate that represents the currently allocated struct.
-				// GStructureToReinstance is the duplicated struct, and StructureToReinstance->PrimaryStruct is the UDS that is being reinstanced.
-				
-				if (UserDefinedStruct == StructureToReinstance->PrimaryStruct)
-				{
-					ScriptStruct = StructureToReinstance;
-				}
-			}
-			else
-			{
-				// On the second pass we reinstantiate the data using serialization.
-				// When saving, the UDSs are written using the duplicate which represents current layout, but PrimaryStruct is serialized as the type.
-				// When reading, the data is initialized with the new type, and the serialization will take care of reading from the old data.
-
-				if (UserDefinedStruct->PrimaryStruct == StructureToReinstance)
-				{
-					if (UObject* Outer = UE::StructUtils::Private::GetCurrentReinstantiationOuterObject())
-					{
-						if (!Outer->IsA<UClass>() && !Outer->HasAnyFlags(RF_ClassDefaultObject))
-						{
-							(void)Outer->MarkPackageDirty();
-						}
-					}
-
-					TArray<uint8> Data;
-					
-					FMemoryWriter Writer(Data);
-					FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/true);
-					Serialize(WriterProxy);
-
-					FMemoryReader Reader(Data);
-					FObjectAndNameAsStringProxyArchive ReaderProxy(Reader, /*bInLoadIfFindFails*/true);
-					Serialize(ReaderProxy);
-				}
+				ScriptStruct = Duplicated;
 			}
 		}
 	}

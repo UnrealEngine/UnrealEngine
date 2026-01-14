@@ -18,7 +18,7 @@ namespace UE::StructUtils
 	 * Fails if the name is already used by another asset or if the asset could not be created.
 	 * When the property bag is empty, no user defined struct will be created.
 	 */
-	UE_API TValueOrError<UUserDefinedStruct*, void> CreateUserDefinedStructFromDescs(TNotNull<UObject*> PropertyBagOuter, const FInstancedPropertyBag& PropertyBag, FName UserDefinedStructName);
+	UE_API TValueOrError<UUserDefinedStruct*, void> CreateUserDefinedStructFromDescs(TNotNull<UObject*> UserDefinedStructOuter, const FInstancedPropertyBag& PropertyBag, FName UserDefinedStructName);
 
 	/**
 	 * Update, if needed, an existing user defined struct to have the exact same properties and default value as the property bag.
