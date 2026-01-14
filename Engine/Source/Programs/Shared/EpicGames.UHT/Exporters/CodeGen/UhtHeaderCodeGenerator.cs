@@ -668,7 +668,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append(fileId).Append('_').Append(lineNumber).Append('_').Append(macroSuffix);
 			if (includeSuffix)
 			{
-				if (defineScope.HasAnyFlags(UhtDefineScope.EditorOnlyData))
+				// TODO: Both flags should never be set at once, so keeping older codegen here.
+				// Should this list be expanded for the other define scopes??
+				if (defineScope.HasAnyFlags(UhtDefineScope.EditorOnlyData | UhtDefineScope.Editor))
 				{
 					builder.Append("_EOD");
 				}

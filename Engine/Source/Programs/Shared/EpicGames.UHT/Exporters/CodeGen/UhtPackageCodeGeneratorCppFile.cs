@@ -163,7 +163,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						""");
 					foreach (UhtObject obj in linkableObjectsOrdered)
 					{
-						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, obj.DefineScope);
+						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, obj.DefineScope);
 						builder.AppendLine($"\t{SingletonRef(this, obj, UhtSingletonType.ConstInit)}, ");
 						if (obj.DefineScope != UhtDefineScope.None)
 						{
@@ -213,7 +213,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					string strippedName = PackageInfos[package.PackageTypeIndex].StrippedName;
 					string singletonName = GetSingletonName(package, UhtSingletonType.Registered);
 					string staticsName = GetSingletonName(package, UhtSingletonType.Statics);
-					UhtField[] packageSingletons = [.. singletons.Where(x => x.Package == package)];
+					UhtUsedDefineScopes<UhtField> packageSingletons = new([.. singletons.Where(x => x.Package == package)]);
 					EPackageFlags flags = package.PackageFlags & (EPackageFlags.ClientOptional | EPackageFlags.ServerSideOnly | EPackageFlags.EditorOnly | EPackageFlags.Developer | EPackageFlags.UncookedOnly);
 
 					// Entire loop body is #if/#else/#endif
@@ -245,20 +245,16 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							.Append($"\t\tif (!Z_Registration_Info_UPackage_{strippedName}.OuterSingleton)\r\n")
 							.Append("\t\t{\r\n");
 
-						if (packageSingletons.Length != 0)
-						{
-							builder.Append("\t\tstatic UObject* (*const SingletonFuncArray[])() = {\r\n");
-							foreach (UhtField field in packageSingletons)
-							{
-								builder.Append("\t\t\t(UObject* (*)())").Append(ObjectInfos[field.ObjectTypeIndex].RegisteredSingletonName).Append(",\r\n");
-							}
-							builder.Append("\t\t};\r\n");
-						}
+
+						builder.AppendInstances(packageSingletons, 
+							builder => builder.Append("\t\tstatic UObject* (*const SingletonFuncArray[])() = {\r\n"),
+							(builder, fieldObj) => builder.Append($"\t\t\t(UObject* (*)())").Append(ObjectInfos[fieldObj.ObjectTypeIndex].RegisteredSingletonName).Append(",\r\n"),
+							builder => builder.Append("\t\t};\r\n"));
 
 						builder.Append("\t\tstatic const UECodeGen_Private::FPackageParams PackageParams = {\r\n");
 						builder.Append("\t\t\t").AppendUTF8LiteralString(package.SourceName).Append(",\r\n");
-						builder.Append("\t\t\t").Append(packageSingletons.Length != 0 ? "SingletonFuncArray" : "nullptr").Append(",\r\n");
-						builder.Append("\t\t\t").Append(packageSingletons.Length != 0 ? "UE_ARRAY_COUNT(SingletonFuncArray)" : "0").Append(",\r\n");
+						builder.AppendArrayPtrLine(packageSingletons, null, "SingletonFuncArray", 3, ",\r\n");
+						builder.AppendArrayCountLine(packageSingletons, null, "SingletonFuncArray", 3, ",\r\n");
 						builder.Append("\t\t\tPKG_CompiledIn | ").Append($"0x{(uint)flags:X8}").Append(",\r\n");
 						builder.Append("\t\t\t").Append($"0x{(uint)bodiesHash:X8}").Append(",\r\n");
 						builder.Append("\t\t\t").Append($"0x{(uint)declarationsHash:X8}").Append(",\r\n");

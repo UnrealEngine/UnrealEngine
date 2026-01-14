@@ -9,14 +9,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	internal struct UhtMacroBlockEmitter : IDisposable
 	{
 		private readonly StringBuilder _builder;
-		private readonly UhtDefineScopeNames _defineScopeNames;
 		private UhtDefineScope _current = UhtDefineScope.None;
 		private bool _open = false;
 
-		public UhtMacroBlockEmitter(StringBuilder builder, UhtDefineScopeNames defineScopeNames, UhtDefineScope initialState)
+		public UhtMacroBlockEmitter(StringBuilder builder, UhtDefineScope initialState)
 		{
 			_builder = builder;
-			_defineScopeNames = defineScopeNames;
 			Set(initialState);
 		}
 
@@ -34,10 +32,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				return;
 			}
-			_builder.AppendEndIfPreprocessor(_current, _defineScopeNames);
+			_builder.AppendEndIfPreprocessor(_current);
 			if (defineScope != UhtDefineScope.None)
 			{
-				_builder.AppendIfPreprocessor(defineScope, _defineScopeNames);
+				_builder.AppendIfPreprocessor(defineScope);
 				_open = true;
 			}
 			else
@@ -66,15 +64,15 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			if (_current == UhtDefineScope.None)
 			{
-				_builder.AppendIfPreprocessor(defineScope, _defineScopeNames);
+				_builder.AppendIfPreprocessor(defineScope);
 			}
 			else if (defineScope == UhtDefineScope.None)
 			{
-				_builder.AppendElsePreprocessor(_current, _defineScopeNames);
+				_builder.AppendElsePreprocessor(_current);
 			}
 			else
 			{
-				_builder.AppendElseIfPreprocessor(defineScope, _defineScopeNames);
+				_builder.AppendElseIfPreprocessor(defineScope);
 			}
 
 			_current = defineScope;

@@ -1758,7 +1758,7 @@ namespace EpicGames.UHT.Types
 			{
 				// Note that the caller is responsible for ensuring this is scoped to when this property is defined
 				builder.AppendTabs(tabs).Append("static consteval FProperty* GetNextProperty_").Append(EngineName).Append("() {\r\n");
-				builder.AppendScopeLink(NextProperty, UhtDefineScopeNames.Standard, context, tabs + 1, "return ", ";\r\n");
+				builder.AppendScopeLink(NextProperty, context, tabs + 1, "return ", ";\r\n");
 				builder.AppendTabs(tabs).Append("}\r\n");
 			}
 			return builder;

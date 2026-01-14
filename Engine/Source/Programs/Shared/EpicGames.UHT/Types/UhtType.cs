@@ -533,23 +533,6 @@ namespace EpicGames.UHT.Types
 	}
 
 	/// <summary>
-	/// Defines which set of names will be used for each scope
-	/// </summary>
-	public enum UhtDefineScopeNames
-	{
-
-		/// <summary>
-		/// Names match the define
-		/// </summary>
-		Standard,
-
-		/// <summary>
-		/// Use WITH_EDITOR in place of WITH_EDITORONLY_DATA
-		/// </summary>
-		WithEditor,
-	}
-
-	/// <summary>
 	/// #define scope where the type was defined.  This only includes macros such as WITH_EDITOR, WITH_EDITORONLY_DATA, and WITH_VERSE_VM.
 	/// Not all types support the given options.
 	/// </summary>
@@ -589,9 +572,14 @@ namespace EpicGames.UHT.Types
 		VerseBPVM = 1 << 3,
 
 		/// <summary>
+		/// Exists inside of a WITH_EDITOR block
+		/// </summary>
+		Editor = 1 << 4,
+
+		/// <summary>
 		/// Number of unique scope combinations
 		/// </summary>
-		ScopeCount = 1 << 4,
+		ScopeCount = 1 << 5,
 	}
 
 	/// <summary>
@@ -639,14 +627,15 @@ namespace EpicGames.UHT.Types
 		/// Return the compiler directive the matches the given scope
 		/// </summary>
 		/// <param name="defineScope">Scope to return compiler directive</param>
-		/// <param name="defineScopeNames">Used to optionally select WITH_EDITOR instead of WITH_EDITORONLYDATA</param>
 		/// <returns></returns>
-		public static UhtCompilerDirective GetCompilerDirective(this UhtDefineScope defineScope, UhtDefineScopeNames defineScopeNames)
+		public static UhtCompilerDirective GetCompilerDirective(this UhtDefineScope defineScope)
 		{
 			switch (defineScope)
 			{
 				case UhtDefineScope.EditorOnlyData:
-					return defineScopeNames == UhtDefineScopeNames.WithEditor ? UhtCompilerDirective.WithEditor : UhtCompilerDirective.WithEditorOnlyData;
+					return UhtCompilerDirective.WithEditorOnlyData;
+				case UhtDefineScope.Editor:
+					return UhtCompilerDirective.WithEditor;
 				case UhtDefineScope.VerseVM:
 					return UhtCompilerDirective.WithVerseVM;
 				case UhtDefineScope.VerseBPVM:

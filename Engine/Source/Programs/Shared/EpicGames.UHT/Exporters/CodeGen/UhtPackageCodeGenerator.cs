@@ -170,7 +170,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.AppendMetaDataDefinition(type, propertyContext, /*namePrefix*/null, name, /*nameSuffix*/ null, /*metaNameSuffix*/ null, tabs); // Appends an entire array definition
 				if (propertyContext != null && properties != null)
 				{
-					builder.AppendInstances(properties, UhtDefineScopeNames.Standard,
+					builder.AppendInstances(properties, 
 						(builder, property) =>
 						{
 							property.AppendMetaDataDecl(builder, propertyContext, property.EngineName, "", tabs);

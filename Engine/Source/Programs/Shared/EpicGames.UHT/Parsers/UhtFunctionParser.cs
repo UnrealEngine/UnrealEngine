@@ -143,6 +143,14 @@ namespace EpicGames.UHT.Parsers
 					UhtSpecifierContext specifierContext = new(topScope, topScope.TokenReader, function.MetaData);
 					UhtSpecifierParser specifiers = UhtSpecifierParser.GetThreadInstance(specifierContext, ScopeName, parentScope.Session.GetSpecifierTable(UhtTableNames.Function));
 
+					UhtCompilerDirective compilerDirective = topScope.HeaderParser.GetCurrentCompositeCompilerDirective();
+					if ((compilerDirective & UhtCompilerDirective.WithEditor) != 0)
+					{
+						function.FunctionFlags |= EFunctionFlags.EditorOnly;
+						function.DefineScope |= UhtDefineScope.Editor;
+					}
+					function.DefineScope |= compilerDirective.GetDefaultDefineScopes();
+
 					// If this is a UDELEGATE, parse the specifiers
 					StringView delegateMacro = new();
 					if (hasSpecifiers)
@@ -360,7 +368,7 @@ namespace EpicGames.UHT.Parsers
 					if ((compilerDirective & UhtCompilerDirective.WithEditor) != 0)
 					{
 						function.FunctionFlags |= EFunctionFlags.EditorOnly;
-						function.DefineScope |= UhtDefineScope.EditorOnlyData;
+						function.DefineScope |= UhtDefineScope.Editor;
 					}
 					function.DefineScope |= compilerDirective.GetDefaultDefineScopes();
 

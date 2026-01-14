@@ -177,7 +177,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						if (scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.Native))
 						{
 							using UhtCodeBlockComment blockComment = new(builder, field);
-							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, scriptStruct.DefineScope);
+							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, scriptStruct.DefineScope);
 							AppendScriptStruct(builder, scriptStruct);
 						}
 					}
@@ -189,7 +189,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic))
 						{
 							using UhtCodeBlockComment blockComment = new(builder, field);
-							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, classObj.DefineScope);
+							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, classObj.DefineScope);
 							AppendClass(builder, classObj);
 						}
 					}
@@ -202,7 +202,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						if (!classObj.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic) && classObj.ClassType == UhtClassType.Interface && classObj.IsVerseField)
 						{
 							using UhtCodeBlockComment blockComment = new(builder, field, "Verse Interface Proxy");
-							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, classObj.DefineScope);
+							using UhtMacroBlockEmitter macroBlockEmitter = new(builder, classObj.DefineScope);
 							AppendNativeInterfaceVerseProxy(builder, classObj);
 						}
 					}
@@ -217,7 +217,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					if (field is UhtEnum enumObject)
 					{
 						using UhtCodeBlockComment blockComment = new(builder, field);
-						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, UhtDefineScopeNames.Standard, field.DefineScope);
+						using UhtMacroBlockEmitter macroBlockEmitter = new(builder, field.DefineScope);
 						AppendEnum(builder, enumObject);
 					}
 				}
@@ -1048,7 +1048,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 
 			UhtUsedDefineScopes<UhtType> notifyTypes = GetFieldNotifyTypes(classObj);
-			return builder.AppendSingleMacro(notifyTypes, UhtDefineScopeNames.Standard, this, classObj, FieldNotifyMacroSuffix,
+			return builder.AppendSingleMacro(notifyTypes, this, classObj, FieldNotifyMacroSuffix,
 				(builder, filteredTypes) =>
 				{
 					builder.Append("\tUE_FIELD_NOTIFICATION_DECLARE_CLASS_DESCRIPTOR_BEGIN(").Append(Module.Api).Append(") \\\r\n");
@@ -1085,7 +1085,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				return builder;
 			}
 
-			return builder.AppendMultiScopedMacros(autoGetterSetterProperties, UhtDefineScopeNames.Standard, this, classObj, AutoGettersSettersMacroSuffix,
+			return builder.AppendMultiScopedMacros(autoGetterSetterProperties, this, classObj, AutoGettersSettersMacroSuffix,
 				(builder, properties) =>
 				{
 					foreach (UhtProperty property in properties)
@@ -1127,7 +1127,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			AppendSparseStructDeclarations(builder, classObj, sparseScriptStructs);
 
-			builder.AppendMultiScopedMacros(sparseProperties, UhtDefineScopeNames.Standard, this, classObj, SparseDataPropertyAccessorsMacroSuffix,
+			builder.AppendMultiScopedMacros(sparseProperties, this, classObj, SparseDataPropertyAccessorsMacroSuffix,
 				(builder, properties) =>
 				{
 					foreach (UhtProperty property in properties)
@@ -1177,7 +1177,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder AppendRpcFunctions(StringBuilder builder, UhtClass classObj, bool usesLegacy, UhtUsedDefineScopes<UhtFunction> functions)
 		{
-			builder.AppendMultiScopedMacros(functions, UhtDefineScopeNames.WithEditor, this, classObj, usesLegacy ? RpcWrappersMacroSuffix : RpcWrappersNoPureDeclsMacroSuffix,
+			builder.AppendMultiScopedMacros(functions, this, classObj, usesLegacy ? RpcWrappersMacroSuffix : RpcWrappersNoPureDeclsMacroSuffix,
 				(builder, functions) =>
 				{
 					if (usesLegacy)
@@ -1199,7 +1199,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder AppendVerseNativeCallableFunctions(StringBuilder builder, UhtClass classObj, UhtUsedDefineScopes<UhtFunction> functions)
 		{
-			builder.AppendMultiScopedMacros(functions, UhtDefineScopeNames.WithEditor, this, classObj, VerseNativeCallableWrappersMacroSuffix,
+			builder.AppendMultiScopedMacros(functions, this, classObj, VerseNativeCallableWrappersMacroSuffix,
 				(builder, functions) =>
 				{
 					foreach (UhtFunction function in functions)
@@ -1217,7 +1217,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				AppendVerseNativeCallableProxyFunctions(builder, classObj.SuperClass, new(classObj.SuperClass.Functions.Where(x => x.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseNativeCallable))));
 			}
 
-			builder.AppendMultiScoped(functions, UhtDefineScopeNames.WithEditor,
+			builder.AppendMultiScoped(functions, 
 				(builder, functions) =>
 				{
 					foreach (UhtFunction function in functions)
@@ -1357,7 +1357,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			if (!classObj.SerializerArchiveType.HasAnyFlags(type))
 			{
-				builder.AppendScopedMacro(UhtDefineScopeNames.Standard, classObj.SerializerDefineScope, this, classObj, ArchiveSerializerMacroSuffix, false,
+				builder.AppendScopedMacro(classObj.SerializerDefineScope, this, classObj, ArchiveSerializerMacroSuffix, false,
 					builder => builder.Append('\t').Append(declare).Append('(').Append(classObj.SourceName).Append(", ").Append(api[0..^1]).Append(") \\\r\n"));
 			}
 			return builder;
