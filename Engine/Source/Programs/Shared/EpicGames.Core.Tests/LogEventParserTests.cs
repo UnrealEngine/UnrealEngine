@@ -53,6 +53,8 @@ public class LogEventParserTests
 		TestMatcher highest = new(LogEventPriority.Highest, LogLevel.Critical);
 		TestMatcher lowest = new(LogEventPriority.Lowest, LogLevel.Debug);
 
+		const string LineToLog = "hello";
+
 		using LogEventParser parser = new(capture);
 		parser.AddMatchers([highest, lowest]);
 
@@ -271,67 +273,6 @@ public class LogEventParserTests
 		Assert.AreEqual(1, lowest.MatchCalls);
 	}
 
-	[TestMethod]
-	public void TestHangingLines()
-	{
-		LoggerCapture capture = new();
-		TestHangingLinesMatcher highest = new(LogEventPriority.Highest, LogLevel.Critical);
-		TestMatcher lowest = new(LogEventPriority.Lowest, LogLevel.Debug, 3);
-
-		using LogEventParser parser = new(capture);
-		parser.AddMatchers([highest, lowest]);
-
-		parser.WriteLine(LineToLog);
-		Assert.AreEqual(1, highest.MatchCalls);
-		Assert.AreEqual(1, lowest.MatchCalls);
-		// 0 because of lowest 3 line count requirement
-		Assert.AreEqual(0, capture.Events.Count);
-		
-		parser.WriteLine("\t" + LineToLog);
-		Assert.AreEqual(2, highest.MatchCalls);
-		Assert.AreEqual(2, lowest.MatchCalls);
-		// 0 because of lowest 3 line count requirement
-		Assert.AreEqual(0, capture.Events.Count);
-
-		parser.WriteLine("\t" + LineToLog);
-		Assert.AreEqual(3, highest.MatchCalls);
-		Assert.AreEqual(3, lowest.MatchCalls);
-		// 3 because lowest 3 line count requirement is met
-		Assert.AreEqual(3, capture.Events.Count);
-		
-		parser.WriteLine("\t" + LineToLog);
-		Assert.AreEqual(4, highest.MatchCalls);
-		// 3 because highest it incomplete hanging
-		Assert.AreEqual(3, lowest.MatchCalls);
-		// 4 because of highest was incomplete hanging
-		Assert.AreEqual(4, capture.Events.Count);
-		
-		parser.WriteLine(LineToLog);
-		// 6 because highest gets called again once complete
-		Assert.AreEqual(6, highest.MatchCalls);
-		Assert.AreEqual(4, lowest.MatchCalls);
-		// 4 because of lowest 3 line count requirement
-		Assert.AreEqual(4, capture.Events.Count);
-		
-		parser.WriteLine(LineToLog);
-		Assert.AreEqual(7, highest.MatchCalls);
-		Assert.AreEqual(5, lowest.MatchCalls);
-		// 4 because of lowest 3 line count requirement
-		Assert.AreEqual(4, capture.Events.Count);
-		
-		parser.WriteLine(LineToLog);
-		Assert.AreEqual(9, highest.MatchCalls);
-		Assert.AreEqual(7, lowest.MatchCalls);
-		// 5 because lowest 3 line count requirement is met and is not hanging
-		Assert.AreEqual(5, capture.Events.Count);
-
-		parser.Flush();
-		Assert.AreEqual(11, highest.MatchCalls);
-		Assert.AreEqual(9, lowest.MatchCalls);
-		// 5 because flushed
-		Assert.AreEqual(7, capture.Events.Count);
-	}
-
 	private const string LogLineProperty = "LogLine";
 	private const string LineToLog = "hello";
 
@@ -361,7 +302,7 @@ public class LogEventParserTests
 		private int _logLineIndex;
 	}
 
-	private class TestMatcher(LogEventPriority priority, LogLevel level, int requiredLineCount = 1) : ILogEventMatcher
+	private class TestMatcher(LogEventPriority priority, LogLevel level) : ILogEventMatcher
 	{
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
@@ -369,37 +310,9 @@ public class LogEventParserTests
 
 			string? line = cursor.CurrentLine;
 			Assert.IsNotNull(line);
-			for (int index = 1; index < requiredLineCount; ++index)
-			{
-				line = cursor[index];
-			}
 
 			LogEventBuilder builder = new(cursor);
-			return builder.ToMatch(Priority, Level, new EventId(999));
-		}
-
-		public LogEventPriority Priority { get; } = priority;
-		public LogLevel Level { get; } = level;
-		public int MatchCalls { get; private set; } = 0;
-
-		public string GetMatcherName() => Priority.ToString();
-	}
-	
-	private class TestHangingLinesMatcher(LogEventPriority priority, LogLevel level, int requiredLineCount = 1) : ILogEventMatcher
-	{
-		public LogEventMatch? Match(ILogCursor cursor)
-		{
-			++MatchCalls;
-
-			string? line = cursor.CurrentLine;
-			Assert.IsNotNull(line);
-			for (int index = 1; index < requiredLineCount; ++index)
-			{
-				line = cursor[index];
-			}
-
-			LogEventBuilder builder = new(cursor);
-			return builder.ToMatchWithHangingLines(Priority, Level, new EventId(999));
+			return builder.ToMatch(LogEventPriority.Highest, Level, new EventId(999));
 		}
 
 		public LogEventPriority Priority { get; } = priority;

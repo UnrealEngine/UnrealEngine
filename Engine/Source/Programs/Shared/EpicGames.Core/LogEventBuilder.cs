@@ -478,30 +478,10 @@ namespace EpicGames.Core
 		/// <param name="level"></param>
 		/// <param name="eventId">The event id</param>
 		/// <param name="priority"></param>
-		/// <param name="isComplete"></param>
 		/// <returns></returns>
-		public LogEventMatch ToMatch(LogEventPriority priority, LogLevel level, EventId eventId, bool isComplete = true)
+		public LogEventMatch ToMatch(LogEventPriority priority, LogLevel level, EventId eventId)
 		{
-			return new LogEventMatch(priority, ToArray(level, eventId), isComplete);
-		}
-		
-		/// <summary>
-		/// Creates a match object at the given priority with hanging lines
-		/// </summary>
-		/// <param name="level"></param>
-		/// <param name="eventId">The event id</param>
-		/// <param name="priority"></param>
-		/// <returns></returns>
-		public LogEventMatch ToMatchWithHangingLines(LogEventPriority priority, LogLevel level, EventId eventId)
-		{
-			while (Next.Length > 0 && IsNextLineHanging())
-			{
-				MoveNext();
-			}
-
-			// If there are more lines, is must not be hanging, and therefore complete
-			bool isComplete = Next.Length > 0;
-			return new LogEventMatch(priority, ToArray(level, eventId), isComplete);
+			return new LogEventMatch(priority, ToArray(level, eventId));
 		}
 	}
 }

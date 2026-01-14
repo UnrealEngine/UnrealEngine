@@ -55,80 +55,88 @@ bool FLauncherWorker::Init( )
 
 uint32 FLauncherWorker::Run( )
 {
+	FString Line;
+
 	LaunchStartTime = FPlatformTime::Seconds();
 
+	auto MessageReceived = [this](const FString& InMessage)
 	{
-		auto MessageReceived = [this](FString InMessage)
+		FStringView MessageView = InMessage;
 		{
-			InMessage.TrimEndInline();
-			FStringView MessageView = InMessage;
+			FStringView PackageDevicePrefix = TEXTVIEW("Running Package@Device:");
+			if (MessageView.StartsWith(PackageDevicePrefix))
 			{
-				FStringView PackageDevicePrefix = TEXTVIEW("Running Package@Device:");
-				if (MessageView.StartsWith(PackageDevicePrefix))
+				FStringView Value = MessageView.RightChop(PackageDevicePrefix.Len());
+				int32 SplitIndex;
+				if (Value.FindChar('@', SplitIndex))
 				{
-					FStringView Value = MessageView.RightChop(PackageDevicePrefix.Len());
-					int32 SplitIndex;
-					if (Value.FindChar('@', SplitIndex))
-					{
-						FString Package(Value.SubStr(0, SplitIndex));
-						FString Device(Value.SubStr(SplitIndex + 1, Value.Len()));
-						AddDevicePackagePair(Device, Package);
-					}
+					FString Package(Value.SubStr(0, SplitIndex));
+					FString Device(Value.SubStr(SplitIndex + 1, Value.Len()));
+					AddDevicePackagePair(Device, Package);
 				}
 			}
-			OutputMessageReceived.Broadcast(InMessage);
-		};
+		}
+		OutputMessageReceived.Broadcast(InMessage);
+	};
 
-		FString Line;
-		auto ReadLines = [this, &MessageReceived, &Line]
+	// wait for tasks to be completed
+	while (Status == ELauncherWorkerStatus::Busy)
+	{
+		FPlatformProcess::Sleep(0.01f);
+
+		FString NewLine = FPlatformProcess::ReadPipe(ReadPipe);
+		if (NewLine.Len() > 0)
 		{
-			FString NewLine = FPlatformProcess::ReadPipe(ReadPipe);
-			if (NewLine.IsEmpty())
-			{
-				return false;
-			}
-
 			// process the string to break it up in to lines
 			Line += NewLine;
-	
-			if (int32 NewLineIndex; NewLine.FindChar(TCHAR('\n'), NewLineIndex))
+			TArray<FString> StringArray;
+			int32 count = Line.ParseIntoArray(StringArray, TEXT("\n"), true);
+			if (count > 1)
 			{
-				FStringView NewLineView = FStringView{NewLine}.RightChop(NewLineIndex + 1);
-				MessageReceived(Line.LeftChop(NewLineView.Len() + 1));
-		
-				while (NewLineView.FindChar(TCHAR('\n'), NewLineIndex))
+				for (int32 Index = 0; Index < count-1; ++Index)
 				{
-					FStringView _NewLineView = NewLineView.RightChop(NewLineIndex + 1);
-					MessageReceived(FString{NewLineView.LeftChop(_NewLineView.Len() + 1)});
-					NewLineView = _NewLineView;
+					StringArray[Index].TrimEndInline();
+					MessageReceived(StringArray[Index]);
 				}
-
-				Line = NewLineView;
+				Line = StringArray[count-1];
+				if (NewLine.EndsWith(TEXT("\n")))
+				{
+					Line += TEXT("\n");
+				}
 			}
+		}
 
-			return true;
-		};
-
-		// wait for tasks to be completed
-		while (Status == ELauncherWorkerStatus::Busy)
+		if (TaskChain.IsValid() && TaskChain->IsChainFinished())
 		{
-			FPlatformProcess::Sleep(0.01f);
+			Status = ELauncherWorkerStatus::Completed;
 
-			ReadLines();
-
-			if (TaskChain.IsValid() && TaskChain->IsChainFinished())
+			NewLine = FPlatformProcess::ReadPipe(ReadPipe);
+			while (NewLine.Len() > 0)
 			{
-				Status = ELauncherWorkerStatus::Completed;
-
-				while (ReadLines());
-
-				// fire off the last line
-				if (Line.Len() > 0)
+				// process the string to break it up in to lines
+				Line += NewLine;
+				TArray<FString> StringArray;
+				int32 count = Line.ParseIntoArray(StringArray, TEXT("\n"), true);
+				if (count > 1)
 				{
-					MessageReceived(MoveTemp(Line));
+					for (int32 Index = 0; Index < count-1; ++Index)
+					{
+						StringArray[Index].TrimEndInline();
+						MessageReceived(StringArray[Index]);
+					}
+					Line = StringArray[count-1];
+					if (NewLine.EndsWith(TEXT("\n")))
+					{
+						Line += TEXT("\n");
+					}
 				}
-				break;
+
+				NewLine = FPlatformProcess::ReadPipe(ReadPipe);
 			}
+
+			// fire off the last line
+			MessageReceived(Line);
+
 		}
 	}
 

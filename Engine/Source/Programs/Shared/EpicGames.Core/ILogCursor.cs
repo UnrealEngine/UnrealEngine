@@ -28,14 +28,6 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Returns the line count
-		/// </summary>
-		int Length
-		{
-			get;
-		}
-
-		/// <summary>
 		/// Index to find the string at the given offset
 		/// </summary>
 		/// <param name="offset"></param>
@@ -68,7 +60,6 @@ namespace EpicGames.Core
 			public string? this[int index] => _inner[(_baseLineNumber + index) - _inner.CurrentLineNumber];
 			public string? CurrentLine => _inner[_baseLineNumber - _inner.CurrentLineNumber];
 			public int CurrentLineNumber => _baseLineNumber;
-			public int Length => _inner.Length - (_baseLineNumber - _inner.CurrentLineNumber);
 		}
 
 		/// <summary>

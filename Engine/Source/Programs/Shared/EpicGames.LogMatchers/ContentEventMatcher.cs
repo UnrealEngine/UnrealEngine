@@ -33,13 +33,19 @@ namespace EpicGames.LogMatchers
 				Match? match = s_pattern.Match(input.CurrentLine!);
 				if (match.Success)
 				{
-					LogEventBuilder builder = new(input);
+					LogEventBuilder builder = new LogEventBuilder(input);
+
 					builder.Annotate(match.Groups["channel"], LogEventMarkup.Channel);
 					builder.Annotate(match.Groups["severity"], LogEventMarkup.Severity);
 					builder.AnnotateAsset(match.Groups["asset"]);
 					builder.Annotate(match.Groups["message"], LogEventMarkup.Message);
 
-					return builder.ToMatchWithHangingLines(LogEventPriority.AboveNormal, GetLogLevelFromSeverity(match), KnownLogEvents.Engine_AssetLog);
+					while (builder.IsNextLineHanging())
+					{
+						builder.MoveNext();
+					}
+
+					return builder.ToMatch(LogEventPriority.AboveNormal, GetLogLevelFromSeverity(match), KnownLogEvents.Engine_AssetLog);
 				}
 			}
 			return null;
