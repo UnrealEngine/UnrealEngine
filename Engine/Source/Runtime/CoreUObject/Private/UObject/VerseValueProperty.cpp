@@ -592,6 +592,13 @@ AUTORTFM_DISABLE Verse::FOpResult InstanceValue(Verse::FAllocationContext Contex
 	{
 		Verse::VOption* DefaultOption = DefaultValue.DynamicCast<Verse::VOption>();
 
+		// The value `true` is a singleton `option{false}`, which should never be cloned.
+		// (The value `false` is a singleton VFalse, which this function already ignores.)
+		if (Option == &Verse::GlobalTrue())
+		{
+			V_RETURN(*Option);
+		}
+
 		Verse::VOption* DestOption = Option;
 		if (!bMutable)
 		{
