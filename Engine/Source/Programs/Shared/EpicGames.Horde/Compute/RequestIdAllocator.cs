@@ -2,7 +2,7 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Security.Cryptography;
 
 namespace EpicGames.Horde.Compute;
 
@@ -76,8 +76,13 @@ public class RequestIdAllocator
 
 	private static string GenerateAllocatorId(int length)
 	{
-		Random random = new();
-		string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-		return new string(Enumerable.Repeat(chars, length).Select(s => s[random.Next(s.Length)]).ToArray());
+		const string Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+		return String.Create(length, Chars, (span, c) =>
+		{
+			for (int i = 0; i < span.Length; i++)
+			{
+				span[i] = c[RandomNumberGenerator.GetInt32(c.Length)];
+			}
+		});
 	}
 }

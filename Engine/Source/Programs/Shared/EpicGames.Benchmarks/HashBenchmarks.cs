@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Diagnostics.CodeAnalysis;
 using BenchmarkDotNet.Attributes;
 using EpicGames.Core;
 using Microsoft.VSDiagnostics;
@@ -18,6 +19,7 @@ public class HashBenchmarks
 	private byte[]? _data;
 
 	[GlobalSetup]
+	[SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Using Random for deterministic test data generation")]
 	public void Setup()
 	{
 		_data = new byte[DataLength];
