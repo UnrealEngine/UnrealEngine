@@ -145,7 +145,7 @@ bool FCookProfilerManager::Tick(float DeltaTime)
 				if (CookProvider && CookProvider->GetNumPackages() > 0 && TabManagerShared.IsValid())
 				{
 					bIsAvailable = true;
-					TabManagerShared->TryInvokeTab(FCookProfilerTabs::PackageTableTreeViewTabID);
+					TabManagerShared->TryInvokeTab(FCookProfilerTabs::PackageTableTreeViewTabID, true);
 				}
 
 				if (Session->IsAnalysisComplete())

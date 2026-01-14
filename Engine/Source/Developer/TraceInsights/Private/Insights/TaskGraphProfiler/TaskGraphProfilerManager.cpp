@@ -168,7 +168,7 @@ bool FTaskGraphProfilerManager::Tick(float DeltaTime)
 					TaskTimingSharedState = MakeShared<FTaskTimingSharedState>(TimingView.Get());
 					IModularFeatures::Get().RegisterModularFeature(Timing::TimingViewExtenderFeatureName, TaskTimingSharedState.Get());
 				}
-				TabManagerShared->TryInvokeTab(FTaskGraphProfilerTabs::TaskTableTreeViewTabID);
+				TabManagerShared->TryInvokeTab(FTaskGraphProfilerTabs::TaskTableTreeViewTabID, true);
 			}
 
 			if (Session->IsAnalysisComplete())
