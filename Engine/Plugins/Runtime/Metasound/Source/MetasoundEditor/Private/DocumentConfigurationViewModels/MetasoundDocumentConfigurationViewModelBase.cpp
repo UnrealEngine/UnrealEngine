@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "DocumentConfigurationViewModels/MetasoundDocumentConfigurationViewModelBase.h"
 #include "MetasoundFrontendDocumentModifyDelegates.h"
 #include "View/MVVMView.h"
