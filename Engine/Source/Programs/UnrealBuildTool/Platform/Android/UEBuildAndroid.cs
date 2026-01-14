@@ -358,6 +358,7 @@ namespace UnrealBuildTool
 					{
 						bBuildShaderFormats = true;
 						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatDXT");
+						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatOodle");
 						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatASTC");
 						Rules.DynamicallyLoadedModuleNames.Add("TextureFormatETC2");  // ETC2 
 						if (Target.bBuildDeveloperTools)

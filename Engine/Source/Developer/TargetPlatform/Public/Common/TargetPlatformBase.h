@@ -257,6 +257,7 @@ public:
 		OutModuleNames.Add(TEXT("TextureFormatUncompressed"));
 		OutModuleNames.Add(TEXT("TextureFormatDXT"));
 		OutModuleNames.Add(TEXT("TextureFormatIntelISPCTexComp"));
+		OutModuleNames.Add(TEXT("TextureFormatOodle"));
 
 		// there is a possible optional format module name in the ini (alternate texture compressor)
 		FString TextureCompressionFormat;

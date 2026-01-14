@@ -23,6 +23,7 @@ public class BaseTextureBuildWorker : TextureBuildWorker
 			"TextureFormatETC2",
 			"TextureFormatIntelISPCTexComp",
 			"TextureFormatUncompressed",
+			"TextureFormatOodle",
 		});
 	}
 }

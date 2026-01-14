@@ -6,18 +6,13 @@
 	"VersionName" : "1.0",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
-	"Description" : "Oodle Texture plugin",
-    "Category": "Compression",
-	"EnabledByDefault" : true,
+	"Description" : "Deprecated Oodle Texture plugin, now built into Engine",
+	"Category": "Compression",
+	"EnabledByDefault" : false,
 	"CanContainContent" : false,
 	"IsBetaVersion" : false,
 	"Installed" : false,
-
-  "Modules": [
-	{
-		"Name": "TextureFormatOodle",
-		"Type": "UncookedOnly",
-		"LoadingPhase": "PostEngineInit"
-	}
-  ]
+	"DeprecatedEngineVersion" : "5.9",
+	"Modules": [
+	],
 }

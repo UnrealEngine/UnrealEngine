@@ -61,7 +61,6 @@ public class LiveLinkHubTarget : TargetRules
 			"LiveLinkOpenVR",
 
 			"LiveLinkOpenTrackIO",
-			"TextureFormatOodle",
 
 			"CaptureManagerApp",
 			"CaptureManagerDevices",

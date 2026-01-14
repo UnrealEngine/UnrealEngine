@@ -21,11 +21,9 @@ public abstract class TextureBuildWorkerTarget : DerivedDataBuildWorkerTarget
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 
 		SolutionDirectory += "/Texture";
-
-		//always add the engine TextureFormatOodle (if enabled)
-		// then also add project Oodle (if enabled and configured)
-		// projects can use neither or both
-		AddOodleModule(Target,false);
+	
+		// engine TFO is a module now
+		// add optional project Oodle plugin
 		AddOodleModule(Target,true);
 	}
 

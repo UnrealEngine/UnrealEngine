@@ -54,6 +54,7 @@ public class TargetPlatform : ModuleRules
 				DynamicallyLoadedModuleNames.Add("ShaderFormatD3D");
 
 				DynamicallyLoadedModuleNames.Add("TextureFormatDXT");
+				DynamicallyLoadedModuleNames.Add("TextureFormatOodle");
 				DynamicallyLoadedModuleNames.Add("TextureFormatUncompressed");
 
 				if (Target.bCompileAgainstEngine)
@@ -68,6 +69,7 @@ public class TargetPlatform : ModuleRules
 			else if (Target.Platform == UnrealTargetPlatform.Mac)
 			{
 				DynamicallyLoadedModuleNames.Add("TextureFormatDXT");
+				DynamicallyLoadedModuleNames.Add("TextureFormatOodle");
 				DynamicallyLoadedModuleNames.Add("TextureFormatUncompressed");
 
 				if (Target.bCompileAgainstEngine)
@@ -83,7 +85,7 @@ public class TargetPlatform : ModuleRules
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
 			{
 				DynamicallyLoadedModuleNames.Add("TextureFormatDXT");
-
+				DynamicallyLoadedModuleNames.Add("TextureFormatOodle");
 				DynamicallyLoadedModuleNames.Add("TextureFormatUncompressed");
 
 				if (Target.bCompileAgainstEngine)
