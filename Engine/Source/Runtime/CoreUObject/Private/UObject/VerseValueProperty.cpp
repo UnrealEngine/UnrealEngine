@@ -438,9 +438,8 @@ AUTORTFM_DISABLE Verse::FOpResult InstancePropertyValueTransactionally(Verse::FA
 
 AUTORTFM_DISABLE Verse::FOpResult InstanceSubobjectTemplatesTransactionally(Verse::FAllocationContext Context, UStruct* Struct, TNotNull<void*> Data, const void* DefaultData, const UStruct* DefaultStruct, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
 {
-	return Context.Close([&]() -> Verse::FOpResult {
+	return Context.Close([&] {
 		Struct->InstanceSubobjectTemplates(Data, DefaultData, DefaultStruct, Owner, InstanceGraph);
-		return {Verse::FOpResult::Return};
 	});
 }
 

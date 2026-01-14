@@ -3900,28 +3900,18 @@ class AUTORTFM_DISABLE FInterpreter
 					if (LIKELY(Slot.CanDefQuickly()) && ValueOperand.IsCell() && GUObjectArray.IsDisregardForGC(NativeObject))
 					{
 						ValueOperand.AsCell().AddRef(Context);
+					}
 
-						if (CVarUObjectLeniency.GetValueOnAnyThread())
-						{
-							Slot.Set(Context, ValueOperand);
-						}
-						else
-						{
-							Slot.SetTransactionally(Context, ValueOperand);
-						}
+					if (CVarUObjectLeniency.GetValueOnAnyThread())
+					{
+						DEF(Slot, ValueOperand);
 					}
 					else
 					{
-						if (CVarUObjectLeniency.GetValueOnAnyThread())
-						{
-							DEF(Slot, ValueOperand);
-						}
-						else
-						{
-							V_DIE_UNLESS(Slot.CanDefQuickly());
-							Slot.SetTransactionally(Context, ValueOperand);
-						}
+						V_DIE_UNLESS(Slot.CanDefQuickly());
+						Slot.SetTransactionally(Context, ValueOperand);
 					}
+
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
 						DEF(Placeholder, ValueOperand);
