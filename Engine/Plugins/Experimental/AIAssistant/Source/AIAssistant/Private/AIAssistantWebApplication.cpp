@@ -7,6 +7,7 @@
 #include "Editor.h"
 #include "Misc/EngineVersion.h"
 
+#include "AIAssistantConfig.h"
 #include "AIAssistantRunSequential.h"
 #include "AIAssistantSubsystem.h"
 #include "AIAssistantTextMessage.h"
@@ -17,7 +18,8 @@ namespace UE::AIAssistant
 	static const TCHAR* WebApplicationShutDownMessage = TEXT("WebApplication Shut Down");
 
 	FWebApplication::FWebApplication(
-		TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory) :
+		TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory,
+		const FString& InDevOptionsRawJson) :
 		ConversationReadyExecutor(
 			[this]() -> FExecuteWhenReady::EExecuteWhenReadyState
 			{
@@ -29,7 +31,8 @@ namespace UE::AIAssistant
 						? FExecuteWhenReady::EExecuteWhenReadyState::Execute
 						: FExecuteWhenReady::EExecuteWhenReadyState::Wait;
 			}),
-		CreateWebApi(MoveTemp(WebApiFactory))
+		CreateWebApi(MoveTemp(WebApiFactory)),
+		DevOptionsRawJson(InDevOptionsRawJson)
 	{
 	}
 
@@ -446,6 +449,7 @@ namespace UE::AIAssistant
 		auto& Descriptor = AgentEnvironment->Descriptor;
 		Descriptor.EnvironmentName = bUseUefnMode ? TEXT("UEFN") : TEXT("UE");
 		Descriptor.EnvironmentVersion = FEngineVersion::Current().ToString();
+		Descriptor.DevOptionsRawJson = DevOptionsRawJson.IsEmpty() ? TEXT("{}") : DevOptionsRawJson;
 
 		auto& Schema = AgentEnvironment->Schema.Emplace();
 		Schema.ToolsetsRawJson = GetToolsetRegistry().GetToolsetJsonSchemas();

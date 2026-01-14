@@ -94,9 +94,11 @@ namespace UE::AIAssistant
 	template <typename FWebApplicationType>
 	struct TWebApplicationWithTracker
 	{
-		TWebApplicationWithTracker(FAutomationTestBase& InTestBase) :
+		TWebApplicationWithTracker(
+			FAutomationTestBase& InTestBase, const FString& DevOptionsRawJson = FString()) :
 			Config(FConfig::Load()),
-			WebApplication(MakeShared<FWebApplicationType>(WebApiTracker.CreateFactory())),
+			WebApplication(
+				MakeShared<FWebApplicationType>(WebApiTracker.CreateFactory(), DevOptionsRawJson)),
 			TestBase(InTestBase)
 		{
 		}
@@ -232,8 +234,9 @@ namespace UE::AIAssistant
 	{
 	public:
 		FSpyWebApplication(
-			TFunction<TSharedPtr<FWebApi>()> InWebApiFactory) :
-			FWebApplication(MoveTemp(InWebApiFactory))
+			TFunction<TSharedPtr<FWebApi>()> InWebApiFactory,
+			const FString& DevOptionsRawJson = FString()) :
+			FWebApplication(MoveTemp(InWebApiFactory), DevOptionsRawJson)
 		{
 		}
 
@@ -366,42 +369,59 @@ void FAIAssistantWebApplicationTestCreateWebApiFactory::Define()
 		});
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantWebApplicationTestGetAgentEnvironmentUefnMode,
-	"AI.Assistant.WebApplication.GetAgentEnvironmentUefnMode",
-	AIAssistantTest::Flags);
+BEGIN_DEFINE_SPEC(
+	FAIAssistantWebApplicationTestGetAgentEnvironment,
+	"AI.Assistant.WebApplication.GetAgentEnvironment",
+	AIAssistantTest::Flags)
+END_DEFINE_SPEC(FAIAssistantWebApplicationTestGetAgentEnvironment)
 
-bool FAIAssistantWebApplicationTestGetAgentEnvironmentUefnMode::RunTest(
-	const FString& UnusedParameters)
+void FAIAssistantWebApplicationTestGetAgentEnvironment::Define()
 {
-	FWebApplicationWithTracker WebApplicationWithTracker(*this);
-	auto WebApplication = WebApplicationWithTracker.WebApplication;
-	auto AgentEnvironment = WebApplication->GetAgentEnvironment(true);
-	(void)TestEqual(
-		TEXT("EnvironmentName"), AgentEnvironment->Descriptor.EnvironmentName, TEXT("UEFN"));
-	(void)TestEqual(
-		TEXT("EnvironmentVersion"), AgentEnvironment->Descriptor.EnvironmentVersion,
-		FEngineVersion::Current().ToString());
-	return true;
-}
+	It(TEXT("should return UEFN environment name when bUseUefnMode is true"), [this]
+		{
+			FWebApplicationWithTracker WebApplicationWithTracker(*this);
+			auto WebApplication = WebApplicationWithTracker.WebApplication;
+			auto AgentEnvironment = WebApplication->GetAgentEnvironment(true);
+			(void)TestEqual(
+				TEXT("EnvironmentName"), AgentEnvironment->Descriptor.EnvironmentName, TEXT("UEFN"));
+			(void)TestEqual(
+				TEXT("EnvironmentVersion"), AgentEnvironment->Descriptor.EnvironmentVersion,
+				FEngineVersion::Current().ToString());
+		});
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantWebApplicationTestGetAgentEnvironmentUeMode,
-	"AI.Assistant.WebApplication.GetAgentEnvironmentUeMode",
-	AIAssistantTest::Flags);
+	It(TEXT("should return UE environment name when bUseUefnMode is false"), [this]
+		{
+			FWebApplicationWithTracker WebApplicationWithTracker(*this);
+			auto WebApplication = WebApplicationWithTracker.WebApplication;
+			auto AgentEnvironment = WebApplication->GetAgentEnvironment(false);
+			(void)TestEqual(
+				TEXT("EnvironmentName"), AgentEnvironment->Descriptor.EnvironmentName, TEXT("UE"));
+			(void)TestEqual(
+				TEXT("EnvironmentVersion"), AgentEnvironment->Descriptor.EnvironmentVersion,
+				FEngineVersion::Current().ToString());
+		});
 
-bool FAIAssistantWebApplicationTestGetAgentEnvironmentUeMode::RunTest(
-	const FString& UnusedParameters)
-{
-	FWebApplicationWithTracker WebApplicationWithTracker(*this);
-	auto WebApplication = WebApplicationWithTracker.WebApplication;
-	auto AgentEnvironment = WebApplication->GetAgentEnvironment(false);
-	(void)TestEqual(
-		TEXT("EnvironmentName"), AgentEnvironment->Descriptor.EnvironmentName, TEXT("UE"));
-	(void)TestEqual(
-		TEXT("EnvironmentVersion"), AgentEnvironment->Descriptor.EnvironmentVersion,
-		FEngineVersion::Current().ToString());
-	return true;
+	It(TEXT("should handle devOptions"), [this]
+		{
+			// Create web application with devOptions.
+			FString DevOptionsRawJson =
+				TEXT(R"json({"testOption":"testValue","anotherOption":42})json");
+			FFakeWebApiTracker WebApiTracker;
+			auto WebApplication = MakeShared<FWebApplication>(
+				WebApiTracker.CreateFactory(),
+				DevOptionsRawJson);
+
+			// Verify the agent environment.
+			auto AgentEnvironment = WebApplication->GetAgentEnvironment(false);
+			(void)TestEqual(
+				TEXT("EnvironmentName"), AgentEnvironment->Descriptor.EnvironmentName, TEXT("UE"));
+			(void)TestEqual(
+				TEXT("EnvironmentVersion"), AgentEnvironment->Descriptor.EnvironmentVersion,
+				FEngineVersion::Current().ToString());
+			(void)TestEqual(
+				TEXT("DevOptions"), AgentEnvironment->Descriptor.DevOptionsRawJson,
+				DevOptionsRawJson);
+		});
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(

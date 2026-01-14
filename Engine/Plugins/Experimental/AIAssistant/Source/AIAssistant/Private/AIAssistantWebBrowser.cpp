@@ -216,8 +216,11 @@ void SAIAssistantWebBrowser::InitializeWebApplication()
 	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
 	if (!CurrentConfig->IsExiting())
 	{
+		auto Config = CurrentConfig->GetOrLoad();
+		FString DevOptionsRawJson = Config.IsValid() ? Config->DevOptionsRawJson : FString();
 		MaybeWebApplication = MakeShared<FWebApplication>(
-			FWebApplication::CreateWebApiFactory(*this, *this, CurrentConfig->OnPreExit()));
+			FWebApplication::CreateWebApiFactory(*this, *this, CurrentConfig->OnPreExit()),
+			DevOptionsRawJson);
 	}
 }
 

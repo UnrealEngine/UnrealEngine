@@ -14,9 +14,12 @@ namespace UE::AIAssistant
 		// Initial URL loaded when starting the assistant.
 		// If this isn't specified or is empty, FConfig::DefaultMainUrl is used.
 		FString MainUrl;
+		// JSON dict of arbitrary string-any pairs for development options.
+		FString DevOptionsRawJson;
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE_WITHDEFAULT("main_url", MainUrl, DefaultMainUrl)
+			JSON_SERIALIZE_RAW_JSON_STRING("dev_options", DevOptionsRawJson)
 		END_JSON_SERIALIZER
 
 		// Get the default configuration search directories with the most specific overrides first.

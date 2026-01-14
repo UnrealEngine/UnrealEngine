@@ -40,7 +40,8 @@ namespace UE::AIAssistant
 	public:
 		// This *must* be constructed using MakeShared.
 		explicit FWebApplication(
-			TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory);
+			TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory,
+			const FString& DevOptionsRawJson = FString());
 
 		virtual ~FWebApplication() = default;
 
@@ -149,6 +150,8 @@ namespace UE::AIAssistant
 		FConversationReadyExecutor ConversationReadyExecutor;
 		// Used to construct the web API.
 		const TFunction<TSharedPtr<FWebApi>()> CreateWebApi;
+		// Raw JSON string for dev options passed to the agent environment.
+		FString DevOptionsRawJson;
 		UE::FMutex InitializationMutex;
 		// Subscription to a cvar that controls the mode of the assistant.
 		TOptional<FUefnModeSubscription> UefnModeSubscription;

@@ -271,10 +271,13 @@ namespace UE::AIAssistant
 		// the assistant backend to reference a particular set of
 		// documentation.
 		FString EnvironmentVersion;
+		// JSON dict of arbitrary key-value pairs for development options.
+		FString DevOptionsRawJson;
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE("environmentName", EnvironmentName);
 			JSON_SERIALIZE("environmentVersion", EnvironmentVersion);
+			JSON_SERIALIZE_RAW_JSON_STRING("devOptions", DevOptionsRawJson);
 		END_JSON_SERIALIZER
 	};
 
