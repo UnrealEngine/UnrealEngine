@@ -1377,6 +1377,7 @@ FName LLMGetTagUniqueName(ELLMTag Tag)
 				UniqueNameBuffer.Appendf(TEXT("ELLMTag%d"), CreateIndex);
 				CustomNames[CreateIndex - LLM_CUSTOM_TAG_START] = FName(UniqueNameBuffer);
 			}
+			bCustomNamesInitialized = true;
 		}
 		return CustomNames[Index - LLM_CUSTOM_TAG_START];
 	}
@@ -3334,7 +3335,7 @@ bool FLLMGlobals::FindTagByNameInner(const TCHAR* Name, uint64& OutTag, ELLMTagS
 			{
 				continue;
 			}
-			if (TCString<TCHAR>::Stricmp(*TagData->GetDisplayName().ToString(), Name))
+			if (0 == TCString<TCHAR>::Stricmp(*TagData->GetDisplayName().ToString(), Name))
 			{
 				OutTag = static_cast<uint64>(TagData->GetContainingEnum());
 				return true;
