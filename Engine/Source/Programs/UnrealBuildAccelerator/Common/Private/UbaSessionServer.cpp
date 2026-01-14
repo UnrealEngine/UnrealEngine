@@ -2012,7 +2012,7 @@ namespace uba
 		do
 		{
 			u32 processId = reader.ReadU32();
-			u32 prevExitCode = ~0u;
+			u32 prevExitCode = 0; // Idle exit code is always success
 			if (isFirstGet)
 				prevExitCode = reader.ReadU32();
 
