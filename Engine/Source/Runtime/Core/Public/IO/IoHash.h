@@ -24,7 +24,7 @@ class FArchive;
  * When the data to hash is not in a contiguous region of memory, use FIoHashBuilder to hash data
  * in blocks with FIoHashBuilder::Update(Block) followed by FIoHashBuilder::Finalize().
  */
-struct FIoHash
+struct alignas(uint32) FIoHash
 {
 public:
 	using ByteArray = uint8[20];
@@ -65,7 +65,7 @@ public:
 	static const FIoHash Zero;
 
 private:
-	alignas(uint32) ByteArray Hash{};
+	ByteArray Hash{};
 
 	friend inline bool operator==(const FIoHash& A, const FIoHash& B)
 	{

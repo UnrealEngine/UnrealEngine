@@ -17,7 +17,7 @@ class FArchive;
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /** Stores a BLAKE3 hash. */
-struct FBlake3Hash
+struct alignas(uint32) FBlake3Hash
 {
 public:
 	using ByteArray = uint8[32];
@@ -72,7 +72,7 @@ public:
 	}
 
 private:
-	alignas(uint32) ByteArray Hash{};
+	ByteArray Hash{};
 };
 
 inline const FBlake3Hash FBlake3Hash::Zero;
