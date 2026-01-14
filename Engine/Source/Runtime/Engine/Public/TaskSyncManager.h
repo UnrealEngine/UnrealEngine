@@ -916,6 +916,9 @@ private:
 		/** Array of general gamethread work per tickgroup, these are not scheduled as real tasks and only exist in default batch */
 		TArray<TSharedPtr<FActiveSyncPoint>> TickGroupWork;
 
+		/** List of sync points that were reset during the frame, will be deleted at end */
+		TArray<TSharedPtr<FActiveSyncPoint>> SyncPointsToDelete;
+
 		/** Array of temporary work handles, dropped at end of frame */
 		TArray<FTemporaryWorkRequest> TemporaryWorkRequests;
 
@@ -923,6 +926,7 @@ private:
 		{
 			SyncPointData.Reset();
 			TickGroupWork.Reset();
+			SyncPointsToDelete.Reset();
 			TemporaryWorkRequests.Reset();
 			BatchContext = FBatchContextId();
 			WorldContext = FWorldContextId();
@@ -974,6 +978,7 @@ private:
 #endif
 
 	FActiveSyncPoint* GetOrCreateSyncPoint(FBatchData& BatchData, FRegisteredSyncPointData& SyncData);
+	bool DestroySyncPointIfValid(FBatchData& BatchData, FSyncPointId::FInternalId SyncId);
 	FActiveSyncPoint* GetOrCreateTickGroupWork(FBatchData& BatchData, ETickingGroup TickGroup);
 
 	friend FActiveSyncPoint;
