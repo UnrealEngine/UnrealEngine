@@ -1320,7 +1320,6 @@ void FMegaLightsViewContext::SetupStageOne(
 
 	bSpatial  = MegaLights::SupportsSpatialFilter(InputType) && MegaLights::UseSpatialFilter();
 	bTemporal = MegaLights::UseTemporalFilter();
-	bNeighborhoodClampUsePrevLighting = MegaLights::ShouldNeighborhooodClampUsePrevLighting();
 
 	VisibleLightHashSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(SceneTextures.Config.Extent, MegaLights::VisibleLightHashTileSize);
 	VisibleLightHashViewMinInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Min, MegaLights::VisibleLightHashTileSize);
@@ -1441,14 +1440,6 @@ void FMegaLightsViewContext::SetupStageOne(
 				SpecularLightingHistory = GraphBuilder.RegisterExternalTexture(MegaLightsViewState.SpecularLightingHistory);
 				LightingMomentsHistory = GraphBuilder.RegisterExternalTexture(MegaLightsViewState.LightingMomentsHistory);
 				NumFramesAccumulatedHistory = GraphBuilder.RegisterExternalTexture(MegaLightsViewState.NumFramesAccumulatedHistory);
-
-				if (bNeighborhoodClampUsePrevLighting
-					&& MegaLightsViewState.PrevResolvedDiffuse
-					&& MegaLightsViewState.PrevResolvedSpecular)
-				{
-					PrevResolvedDiffuse = GraphBuilder.RegisterExternalTexture(MegaLightsViewState.PrevResolvedDiffuse);
-					PrevResolvedSpecular = GraphBuilder.RegisterExternalTexture(MegaLightsViewState.PrevResolvedSpecular);
-				}
 			}
 
 			if (bGuideByHistory
@@ -1957,8 +1948,6 @@ void FMegaLightsViewState::FResources::SafeRelease()
 {
 	DiffuseLightingHistory.SafeRelease();
 	SpecularLightingHistory.SafeRelease();
-	PrevResolvedDiffuse.SafeRelease();
-	PrevResolvedSpecular.SafeRelease();
 	LightingMomentsHistory.SafeRelease();
 	NumFramesAccumulatedHistory.SafeRelease();
 	VisibleLightHashHistory.SafeRelease();

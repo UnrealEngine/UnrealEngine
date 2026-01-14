@@ -18,8 +18,6 @@ public:
 	{
 		TRefCountPtr<IPooledRenderTarget> DiffuseLightingHistory;
 		TRefCountPtr<IPooledRenderTarget> SpecularLightingHistory;
-		TRefCountPtr<IPooledRenderTarget> PrevResolvedDiffuse;
-		TRefCountPtr<IPooledRenderTarget> PrevResolvedSpecular;
 		TRefCountPtr<IPooledRenderTarget> LightingMomentsHistory;
 		TRefCountPtr<IPooledRenderTarget> NumFramesAccumulatedHistory;
 		TRefCountPtr<FRDGPooledBuffer> VisibleLightHashHistory;

@@ -497,41 +497,6 @@ class FClearResolvedLightingCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FClearResolvedLightingCS, "/Engine/Private/MegaLights/MegaLightsShading.usf", "ClearResolvedLightingCS", SF_Compute);
 
-class FReprojectPrevResolvedLightingCS : public FGlobalShader
-{
-	DECLARE_GLOBAL_SHADER(FReprojectPrevResolvedLightingCS)
-	SHADER_USE_PARAMETER_STRUCT(FReprojectPrevResolvedLightingCS, FGlobalShader)
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(StochasticLighting::FHistoryScreenParameters, HistoryScreenParameters)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWReprojectedPrevResolvedDiffuse)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWReprojectedPrevResolvedSpecular)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, PrevResolvedDiffuse)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, PrevResolvedSpecular)
-		SHADER_PARAMETER(float, PrevSceneColorPreExposureCorrection)
-	END_SHADER_PARAMETER_STRUCT()
-
-	static int32 GetGroupSize()
-	{
-		return 8;
-	}
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return MegaLights::ShouldCompileShaders(Parameters.Platform);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		MegaLights::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FReprojectPrevResolvedLightingCS, "/Engine/Private/MegaLights/MegaLightsReprojectHistory.usf", "ReprojectPrevResolvedLightingCS", SF_Compute);
-
 class FFilterVisibleLightHashCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FFilterVisibleLightHashCS)
@@ -897,45 +862,7 @@ void FMegaLightsViewContext::Resolve(
 {
 	ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute;
 	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, View.GetShaderPlatform());
-	const bool bReprojectPrevResolvedLighting = bNeighborhoodClampUsePrevLighting && PrevResolvedDiffuse;
 	const bool bResolveVolumeLighting = MegaLightsVolume != nullptr && (!bVolumeLightingResolved || ShadingPassIndex > 0);
-
-	if (bReprojectPrevResolvedLighting)
-	{
-		if (ShadingPassIndex == 0)
-		{
-			ReprojectedPrevResolvedDiffuse = GraphBuilder.CreateTexture(
-				FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, AccumulatedRGBLightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-				TEXT("MegaLights.ReprojectedPrevResolvedDiffuse"));
-
-			ReprojectedPrevResolvedSpecular = GraphBuilder.CreateTexture(
-				FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, AccumulatedRGBLightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-				TEXT("MegaLights.ReprojectedPrevResolvedSpecular"));
-		}
-
-		FRDGTextureUAVRef ReprojectedPrevResolvedDiffuseUAV = GraphBuilder.CreateUAV(ReprojectedPrevResolvedDiffuse, ERDGUnorderedAccessViewFlags::SkipBarrier);
-		FRDGTextureUAVRef ReprojectedPrevResolvedSpecularUAV = GraphBuilder.CreateUAV(ReprojectedPrevResolvedSpecular, ERDGUnorderedAccessViewFlags::SkipBarrier);
-
-		FReprojectPrevResolvedLightingCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReprojectPrevResolvedLightingCS::FParameters>();
-		PassParameters->MegaLightsParameters = MegaLightsParameters;
-		PassParameters->HistoryScreenParameters = HistoryScreenParameters;
-		PassParameters->RWReprojectedPrevResolvedDiffuse = ReprojectedPrevResolvedDiffuseUAV;
-		PassParameters->RWReprojectedPrevResolvedSpecular = ReprojectedPrevResolvedSpecularUAV;
-		PassParameters->PrevResolvedDiffuse = PrevResolvedDiffuse;
-		PassParameters->PrevResolvedSpecular = PrevResolvedSpecular;
-		PassParameters->PrevSceneColorPreExposureCorrection = View.PreExposure / View.PrevViewInfo.SceneColorPreExposure;
-
-		auto ComputeShader = View.ShaderMap->GetShader<FReprojectPrevResolvedLightingCS>();
-		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FReprojectPrevResolvedLightingCS::GetGroupSize());
-
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("ReprojectPrevResolvedLighting"),
-			ComputePassFlags,
-			ComputeShader,
-			PassParameters,
-			GroupCount);
-	}
 
 	// Compute transmittance estimate for hair sample
 	FRDGTextureRef HairTransmittanceMaskTexture = nullptr;
