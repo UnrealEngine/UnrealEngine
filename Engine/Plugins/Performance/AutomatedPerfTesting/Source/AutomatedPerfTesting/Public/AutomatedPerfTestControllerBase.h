@@ -176,6 +176,10 @@ private:
 	
 	AGameModeBase* GameMode;
 
+	// Event for the most recent call to TryStopCSVProfiler. Used to ensure the resulting csv file is flushed 
+	// before exiting via EndAutomatedPerfTest().
+	FGraphEventRef CsvProfileEndCaptureEvent;
+
 	FDelegateHandle CsvProfilerDelegateHandle;
 };
 
