@@ -1,0 +1,963 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "BlueprintGraphEditor.h"
+
+#include "Algo/Find.h"
+#include "Algo/IndexOf.h"
+#include "BlueprintEditorLibrary.h"
+#include "BlueprintFunctionNodeSpawner.h"
+#include "BlueprintVariableNodeSpawner.h"
+#include "Blueprint/BlueprintExceptionInfo.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "K2Node_CallFunction.h"
+#include "K2Node_FunctionEntry.h"
+#include "K2Node_FunctionResult.h"
+#include "K2Node_MacroInstance.h"
+#include "K2Node_IfThenElse.h"
+#include "K2Node_Select.h"
+#include "K2Node_FunctionResult.h"
+#include "K2Node_VariableGet.h"
+#include "K2Node_VariableSet.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Logging/StructuredLog.h"
+#include "UObject/Class.h"
+#include "UObject/SoftObjectPtr.h"
+#include "UObject/SoftObjectPath.h"
+#include "BlueprintEditorLibrary/BlueprintGraphPin.h"
+
+#define LOCTEXT_NAMESPACE "UBlueprintGraphEditor"
+
+UBlueprintGraphEditor::UBlueprintGraphEditor()
+{
+}
+
+UBlueprintGraphEditor* UBlueprintGraphEditor::CreateAndEditFunctionGraph(UBlueprint* InBlueprint, const FString& FuncName)
+{
+	if(!InBlueprint)
+	{
+		return nullptr;
+	}
+
+	UEdGraph* InGraph = UBlueprintEditorLibrary::AddFunctionGraph(InBlueprint, FuncName);
+	if(!InGraph)
+	{
+		return nullptr;
+	}
+
+	UBlueprintGraphEditor* GraphEditor = NewObject<UBlueprintGraphEditor>();
+	GraphEditor->Blueprint = InBlueprint;
+	GraphEditor->Graph = InGraph;
+	if(InGraph->Nodes.Num() > 0 )
+	{
+		UEdGraphNode* Node = InGraph->Nodes[0];
+		if(Node)
+		{
+			GraphEditor->SpawnLocation = FVector2D(Node->NodePosX, Node->NodePosY);
+		}
+	}
+	return GraphEditor;
+}
+
+UBlueprintGraphEditor* UBlueprintGraphEditor::GetGraphEditor(UBlueprint* InBlueprint, FName GraphName)
+{
+	const auto FindGraphByName = [](const TArray<UEdGraph*>& GraphList, FName Name)
+	{
+		return Algo::FindByPredicate(GraphList, [Name](UEdGraph* Graph)
+		{
+			return Graph && Graph->GetFName() == Name;
+		} );
+	};
+	if(!InBlueprint)
+	{
+		return nullptr;
+	}
+
+	TArray<UEdGraph*> AllGraphs;
+	InBlueprint->GetAllGraphs(AllGraphs);
+	UEdGraph *const* FoundGraph = FindGraphByName(AllGraphs, GraphName);
+	if(!FoundGraph)
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Failed to find graph named {GraphName} for editing in {Blueprint}", GraphName, InBlueprint->GetPathName());
+		return nullptr;
+	}
+
+	UBlueprintGraphEditor* GraphEditor = NewObject<UBlueprintGraphEditor>();
+	GraphEditor->Blueprint = InBlueprint;
+	GraphEditor->Graph = *FoundGraph;
+	return GraphEditor;
+}
+
+void UBlueprintGraphEditor::ListAllNodes(TArray<UK2Node*>& OutNodes)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	Graph->GetNodesOfClass(OutNodes);
+}
+	
+void UBlueprintGraphEditor::ListNodesOfClass(TArray<UK2Node*>& OutNodes, TSubclassOf<UK2Node> Class)
+{
+	if(!IsValid() || !Class)
+	{
+		return;
+	}
+
+	for(UEdGraphNode* Node : Graph->Nodes)
+	{
+		if(Node->IsA(Class))
+		{
+			OutNodes.Add(CastChecked<UK2Node>(Node));
+		}
+	}
+}
+
+void UBlueprintGraphEditor::ListNodesWithErrors(TArray<UK2Node*>& OutNodes)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	for(UEdGraphNode* Node : Graph->Nodes)
+	{
+		if(UK2Node* K2Node = Cast<UK2Node>(Node))
+		{
+			if (K2Node->bHasCompilerMessage && !Node->ErrorMsg.IsEmpty() && Node->ErrorType == EMessageSeverity::Error)
+			{
+				OutNodes.Add(K2Node);
+			}
+		}
+	}
+}
+
+void UBlueprintGraphEditor::ListNodesWithWarnings(TArray<UK2Node*>& OutNodes)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	for(UEdGraphNode* Node : Graph->Nodes)
+	{
+		if(UK2Node* K2Node = Cast<UK2Node>(Node))
+		{
+			if (K2Node->bHasCompilerMessage && !Node->ErrorMsg.IsEmpty() && Node->ErrorType == EMessageSeverity::Warning)
+			{
+				OutNodes.Add(K2Node);
+			}
+		}
+	}
+}
+
+void UBlueprintGraphEditor::ListNodesWithNotes(TArray<UK2Node*>& OutNodes)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+	
+	for(UEdGraphNode* Node : Graph->Nodes)
+	{
+		if(UK2Node* K2Node = Cast<UK2Node>(Node))
+		{
+			if (K2Node->bHasCompilerMessage && !Node->ErrorMsg.IsEmpty() && Node->ErrorType == EMessageSeverity::Info)
+			{
+				OutNodes.Add(K2Node);
+			}
+		}
+	}
+}
+
+bool UBlueprintGraphEditor::RemoveGraphInputParameter(FName InputName)
+{
+	if(!IsValid())
+	{
+		return false;
+	}
+
+	UK2Node_FunctionEntry* Entry = GetFunctionEntryNode();
+	if(!Entry)
+	{
+		return false;
+	}
+	Entry->Modify();
+	const bool bHasPin = Entry->FindPin(InputName, EGPD_Output) != nullptr;
+	if(bHasPin)
+	{
+		Entry->RemoveUserDefinedPinByName(InputName);
+	}
+	return bHasPin;
+}
+
+UBlueprintGraphPin* UBlueprintGraphEditor::FindGraphEntryPin() const
+{
+	UK2Node_FunctionEntry* Entry = GetFunctionEntryNode();
+	if(!Entry)
+	{
+		return nullptr;
+	}
+	return UBlueprintEditorLibrary::FindThenPin(Entry);//Entry->FindThenPin();
+}
+
+UK2Node_FunctionResult* UBlueprintGraphEditor::AddGraphOutputParameter(FName OutputName, const FEdGraphPinType& PinType)
+{
+	if(!IsValid())
+	{
+		return nullptr;
+	}
+
+	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+	TArray<UK2Node_FunctionResult*> ResultNodes;
+	Graph->GetNodesOfClass(ResultNodes);
+	if(ResultNodes.Num() == 0)
+	{
+		if(UK2Node_FunctionResult* Result = AddReturnNode())
+		{
+			ResultNodes.Add(Result);
+		}
+		else
+		{
+			UE_LOGFMT(LogBlueprint, Error, "Failed to create a result node in order to create an output parameter");
+			return nullptr;
+		}
+	}
+
+	for(UK2Node_FunctionResult* Result : ResultNodes)
+	{
+		Result->Modify();
+		UEdGraphPin* Pin = Result->CreateUserDefinedPin(OutputName, 
+			PinType != FEdGraphPinType() ? PinType : UBlueprintEditorLibrary::GetBasicTypeByName(UEdGraphSchema_K2::PC_Boolean), 
+			EGPD_Input);
+	}
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+
+	return ResultNodes[0];
+}
+
+bool UBlueprintGraphEditor::RemoveGraphOutputParameter(FName OutputName)
+{
+	if(!IsValid())
+	{
+		return false;
+	}
+
+	TArray<UK2Node_FunctionResult*> TargetNodes;
+	Graph->GetNodesOfClass(TargetNodes);
+
+	bool bDoesAnyResultNodeHavePin = false;
+	for (UK2Node_EditablePinBase* TargetNode : TargetNodes)
+	{
+		if(TargetNode->UserDefinedPinExists(OutputName))
+		{
+			bDoesAnyResultNodeHavePin = true;
+			break;
+		}
+	}
+	if(!bDoesAnyResultNodeHavePin)
+	{
+		return false;
+	}
+
+	for (UK2Node_EditablePinBase* TargetNode : TargetNodes)
+	{
+		TargetNode->Modify();
+	}
+	
+	for (UK2Node_EditablePinBase* TargetNode : TargetNodes)
+	{
+		TargetNode->RemoveUserDefinedPinByName(OutputName);
+	}
+	
+	const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
+	
+	for (UK2Node_EditablePinBase* TargetNode : TargetNodes)
+	{
+		const bool bCurDisableOrphanSaving = TargetNode->bDisableOrphanPinSaving;
+		TargetNode->bDisableOrphanPinSaving = true;
+		TargetNode->ReconstructNode();
+		TargetNode->bDisableOrphanPinSaving = bCurDisableOrphanSaving;
+
+		K2Schema->HandleParameterDefaultValueChanged(TargetNode);
+	}
+	return true;
+}
+
+bool UBlueprintGraphEditor::AddLocalVariable(FName LocalName, const FEdGraphPinType& PinType, const FString& Value)
+{
+	if(!IsValid())
+	{
+		return false;
+	}
+
+	FName VarName = FBlueprintEditorUtils::FindUniqueKismetName(
+		Blueprint, LocalName.ToString(), FindUField<UFunction>(Blueprint->SkeletonGeneratedClass, Graph->GetFName()));
+	return FBlueprintEditorUtils::AddLocalVariable(
+		Blueprint, 
+		Graph, 
+		VarName, 
+		PinType != FEdGraphPinType() ? 
+			PinType : UBlueprintEditorLibrary::GetBasicTypeByName(UEdGraphSchema_K2::PC_Boolean),
+		Value);
+}
+
+bool UBlueprintGraphEditor::RemoveLocalVariable(FName LocalName)
+{
+	if(!IsValid())
+	{
+		return false;
+	}
+
+	UStruct* Function = FindUField<UFunction>(Blueprint->SkeletonGeneratedClass, Graph->GetFName());
+	if(!Function)
+	{
+		return false;
+	}
+	if(FBlueprintEditorUtils::FindLocalVariable(Blueprint, 
+		Function, LocalName) == nullptr)
+	{
+		return false;
+	}
+		
+	FBlueprintEditorUtils::RemoveLocalVariable(Blueprint, Function, LocalName);
+	return true;
+}
+
+bool UBlueprintGraphEditor::AddMemberVariable(FName MemberName, const FEdGraphPinType& PinType, const FString& Value)
+{
+	if(!IsValid())
+	{
+		return false;
+	}
+
+	FName VarName = FBlueprintEditorUtils::FindUniqueKismetName(
+		Blueprint, MemberName.ToString(), FindUField<UFunction>(Blueprint->SkeletonGeneratedClass, Graph->GetFName()));
+	return FBlueprintEditorUtils::AddMemberVariable(
+		Blueprint, 
+		VarName,
+		PinType != FEdGraphPinType() ? 
+			PinType : UBlueprintEditorLibrary::GetBasicTypeByName(UEdGraphSchema_K2::PC_Boolean),
+		Value);
+}
+
+bool UBlueprintGraphEditor::RemoveMemberVariable(FName MemberName)
+{
+	if(!IsValid())
+	{
+		return false;
+	}
+
+	const int32 VarIndex = FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, MemberName);
+	if (VarIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	FBlueprintEditorUtils::RemoveMemberVariable(Blueprint, MemberName);
+	return true;
+}
+
+void UBlueprintGraphEditor::SetIsPureFunction(bool bIsPure)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UFunction* Function = GetSkeletonFunction();
+	if(!Function)
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	SetFunctionFlagImpl(Function, EntryNode, FUNC_BlueprintPure, bIsPure);
+}
+
+void UBlueprintGraphEditor::SetIsCallInEditorFunction(bool bCallInEditor)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	if (EntryNode)
+	{
+		EntryNode->Modify();
+		EntryNode->MetaData.bCallInEditor = bCallInEditor;
+	}
+}
+
+void UBlueprintGraphEditor::SetFunctionIsPublic()
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UFunction* Function = GetSkeletonFunction();
+	if(!Function)
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	SetFunctionFlagImpl(Function, EntryNode, FUNC_Private, false);
+	SetFunctionFlagImpl(Function, EntryNode, FUNC_Protected, false);
+	SetFunctionFlagImpl(Function, EntryNode, FUNC_Public, true);
+}
+
+void UBlueprintGraphEditor::SetFunctionIsProtected()
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UFunction* Function = GetSkeletonFunction();
+	if(!Function)
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	SetFunctionFlagImpl(Function, EntryNode, FUNC_Private, false);
+	SetFunctionFlagImpl(Function, EntryNode, FUNC_Protected, true);
+	SetFunctionFlagImpl(Function, EntryNode, FUNC_Public, false);
+}
+
+void UBlueprintGraphEditor::SetFunctionIsPrivate()
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UFunction* Function = GetSkeletonFunction();
+	if(!Function)
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	SetFunctionFlagImpl(Function, EntryNode, FUNC_Private, true);
+	SetFunctionFlagImpl(Function, EntryNode, FUNC_Protected, false);
+	SetFunctionFlagImpl(Function, EntryNode, FUNC_Public, false);
+}
+
+void UBlueprintGraphEditor::SetIsConstFunction(bool bIsConst)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UFunction* Function = GetSkeletonFunction();
+	if(!Function)
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	SetFunctionFlagImpl(Function, EntryNode, FUNC_Const, bIsConst);
+}
+
+void UBlueprintGraphEditor::SetIsExecFunction(bool bIsExec)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UFunction* Function = GetSkeletonFunction();
+	if(!Function)
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	SetFunctionFlagImpl(Function, EntryNode, FUNC_Exec, bIsExec);
+}
+
+void UBlueprintGraphEditor::SetIsThreadSafeFunction(bool bIsThreadSafe)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	if (EntryNode)
+	{
+		EntryNode->Modify();
+		EntryNode->MetaData.bThreadSafe = bIsThreadSafe;
+	}
+}
+
+void UBlueprintGraphEditor::SetIsUnsafeDuringActorConstructionFunction(bool bIsUnsafeDuringActorConstruction)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	if (EntryNode)
+	{
+		EntryNode->Modify();
+		EntryNode->MetaData.bIsUnsafeDuringActorConstruction = bIsUnsafeDuringActorConstruction;
+	}
+}
+
+void UBlueprintGraphEditor::SetIsDeprecatedFunction(bool bIsDeprecated)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	if (EntryNode)
+	{
+		EntryNode->Modify();
+		EntryNode->MetaData.bIsDeprecated = bIsDeprecated;
+	}
+}
+
+void UBlueprintGraphEditor::SetDeprecationMessageOnFunction(FText Message)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = GetFunctionEntryNode();
+	if (EntryNode)
+	{
+		EntryNode->Modify();
+		EntryNode->MetaData.DeprecationMessage = Message.ToString();
+	}
+}
+
+
+UK2Node_CallFunction* UBlueprintGraphEditor::AddCallFunctionNode(const FString& FunctionPath)
+{
+	if(!IsValid())
+	{
+		return nullptr;
+	}
+
+	TSoftObjectPtr<UFunction> FunctionSoftPtr = TSoftObjectPtr<UFunction>(FSoftObjectPath(FunctionPath));
+	const UFunction* Function = FunctionSoftPtr.LoadSynchronous();
+	if (!Function && Blueprint->SkeletonGeneratedClass)
+	{
+		// check for a local function:
+		Function = Blueprint->SkeletonGeneratedClass->FindFunctionByName(*FunctionPath);
+	}
+
+	if(!Function)
+	{
+		return nullptr;
+	}
+
+	UBlueprintFunctionNodeSpawner* Spawner = UBlueprintFunctionNodeSpawner::Create(Function);
+	UK2Node_CallFunction* Result = CastChecked<UK2Node_CallFunction>(Spawner->Invoke(Graph, {}, GetNodeLocation()));
+	if(!Result)
+	{
+		return nullptr;
+	}
+
+	HandleNodeSpawned(Result);
+	return Result;
+}
+
+UK2Node_MacroInstance* UBlueprintGraphEditor::AddMacroNode(const FString& MacroPath)
+{
+	if(!IsValid())
+	{
+		return nullptr;
+	}
+
+	TSoftObjectPtr<UEdGraph> GraphSoftPtr = TSoftObjectPtr<UEdGraph>(FSoftObjectPath(MacroPath));
+	UEdGraph* MacroGraph = GraphSoftPtr.LoadSynchronous();
+	if(!MacroGraph)
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Failed to find macro graph named {MacroPath}", MacroPath);
+		return nullptr;
+	}
+
+	UBlueprintNodeSpawner* NodeSpawner = UBlueprintNodeSpawner::Create(UK2Node_MacroInstance::StaticClass());
+	check(NodeSpawner != nullptr);
+
+	NodeSpawner->CustomizeNodeDelegate = UBlueprintNodeSpawner::FCustomizeNodeDelegate::CreateLambda(
+		[MacroGraph](UEdGraphNode* NewNode, bool bIsTemplateNode)
+		{
+			UK2Node_MacroInstance* MacroNode = CastChecked<UK2Node_MacroInstance>(NewNode);
+			MacroNode->SetMacroGraph(MacroGraph);
+		}
+	);
+	UK2Node_MacroInstance* Result = CastChecked<UK2Node_MacroInstance>(NodeSpawner->Invoke(Graph, {}, GetNodeLocation()));
+	if(!Result)
+	{
+		return nullptr;
+	}
+
+	HandleNodeSpawned(Result);
+	return Result;
+}
+
+UK2Node_IfThenElse* UBlueprintGraphEditor::AddBranchNode()
+{
+	if(!IsValid())
+	{
+		return nullptr;
+	}
+
+	UBlueprintNodeSpawner* NodeSpawner = UBlueprintNodeSpawner::Create(UK2Node_IfThenElse::StaticClass());
+	UK2Node_IfThenElse* Result = CastChecked<UK2Node_IfThenElse>(NodeSpawner->Invoke(Graph, {}, GetNodeLocation()));
+	if(!Result)
+	{
+		return nullptr;
+	}
+
+	HandleNodeSpawned(Result);
+	return Result;
+}
+
+UK2Node_FunctionResult* UBlueprintGraphEditor::AddReturnNode()
+{
+	if(!IsValid())
+	{
+		return nullptr;
+	}
+
+	UBlueprintNodeSpawner* NodeSpawner = UBlueprintNodeSpawner::Create(UK2Node_FunctionResult::StaticClass());
+	UK2Node_FunctionResult* Result = CastChecked<UK2Node_FunctionResult>(NodeSpawner->Invoke(Graph, {}, GetNodeLocation()));
+	if(!Result)
+	{
+		return nullptr;
+	}
+
+	HandleNodeSpawned(Result);
+	return Result;
+}
+
+UK2Node_VariableGet* UBlueprintGraphEditor::AddGetMemberVariableNode(FName MemberName, const FString& ClassPath)
+{
+	if(!IsValid())
+	{
+		return nullptr;
+	}
+
+	const UClass* Scope = Blueprint->SkeletonGeneratedClass;
+	if(!ClassPath.IsEmpty())
+	{
+		Scope = GetClassFromPath(ClassPath);
+
+		if(!Scope)
+		{
+			UE_LOGFMT(LogBlueprint, Error, "Failed to find class {ClassPath}", ClassPath);
+			return nullptr;
+		}
+	}
+
+	if(!Scope)
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Failed to resolve scope");
+		return nullptr;
+	}
+
+	const FProperty* Property = Scope->FindPropertyByName(MemberName);
+	if(!Property)
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Failed to find member named {MemberName}", MemberName);
+		return nullptr;
+	}
+	
+	UBlueprintVariableNodeSpawner* Spawner = UBlueprintVariableNodeSpawner::CreateFromMemberOrParam(UK2Node_VariableGet::StaticClass(), Property, Graph);
+	UK2Node_VariableGet* Result = CastChecked<UK2Node_VariableGet>(Spawner->Invoke(Graph, {}, GetNodeLocation()));
+	if(!Result)
+	{
+		return nullptr;
+	}
+
+	HandleNodeSpawned(Result);
+	return Result;
+}
+
+UK2Node_VariableSet* UBlueprintGraphEditor::AddSetMemberVariableNode(FName MemberName, const FString& ClassPath)
+{
+	if(!IsValid())
+	{
+		return nullptr;
+	}
+
+	const UClass* Scope = Blueprint->SkeletonGeneratedClass;
+	if(!ClassPath.IsEmpty())
+	{
+		Scope = GetClassFromPath(ClassPath);
+	}
+
+	if(!::IsValid(Scope))
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Failed to find Class for AddSetMemberVariableNode: {ClassPath}", ClassPath);
+		return nullptr;
+	}
+
+	const FProperty* Property = Scope->FindPropertyByName(MemberName);
+	if(!Property)
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Failed to find member for AddSetMemberVariableNode: {MemberName}", MemberName);
+		return nullptr;
+	}
+	
+	UBlueprintVariableNodeSpawner* Spawner = UBlueprintVariableNodeSpawner::CreateFromMemberOrParam(UK2Node_VariableSet::StaticClass(), Property, Graph);
+	UK2Node_VariableSet* Result = CastChecked<UK2Node_VariableSet>(Spawner->Invoke(Graph, {}, GetNodeLocation()));
+	if(!Result)
+	{
+		return nullptr;
+	}
+
+	HandleNodeSpawned(Result);
+	return Result;
+}
+
+UK2Node_VariableGet* UBlueprintGraphEditor::AddGetLocalVariableNode(FName LocalName)
+{
+	if(!IsValid())
+	{
+		return nullptr;
+	}
+
+	UBlueprintVariableNodeSpawner* Spawner = nullptr;
+	FBPVariableDescription* VariableDescription = FBlueprintEditorUtils::FindLocalVariable(Blueprint, Graph, LocalName);
+	if(VariableDescription)
+	{
+		// create from local
+		FMemberReference Reference;
+		Reference.SetLocalMember(LocalName, Graph->GetName(), VariableDescription->VarGuid);
+		Spawner = UBlueprintVariableNodeSpawner::CreateFromLocal(
+			UK2Node_VariableGet::StaticClass(), Graph, *VariableDescription, Reference.ResolveMember<FProperty>(Blueprint->SkeletonGeneratedClass));	
+	}
+	else if(const FProperty* Input = FindParameterByName(LocalName))
+	{
+		// create from a parameter:
+		Spawner = UBlueprintVariableNodeSpawner::CreateFromMemberOrParam(UK2Node_VariableGet::StaticClass(), Input, Graph);
+	}
+
+	if(!Spawner)
+	{
+		return nullptr;
+	}
+	
+	UK2Node_VariableGet* Result = CastChecked<UK2Node_VariableGet>(Spawner->Invoke(Graph, {}, GetNodeLocation()));
+	if(!Result)
+	{
+		return nullptr;
+	}
+
+	HandleNodeSpawned(Result);
+	return Result;
+}
+
+UK2Node_VariableSet* UBlueprintGraphEditor::AddSetLocalVariableNode(FName LocalName)
+{
+	if(!IsValid())
+	{
+		return nullptr;
+	}
+
+	FBPVariableDescription* VariableDescription = FBlueprintEditorUtils::FindLocalVariable(Blueprint, Graph, LocalName);
+	if(!VariableDescription)
+	{
+		return nullptr;
+	}
+	
+	FMemberReference Reference;
+	Reference.SetLocalMember(LocalName, Graph->GetName(), VariableDescription->VarGuid);
+	UBlueprintVariableNodeSpawner* Spawner = UBlueprintVariableNodeSpawner::CreateFromLocal(
+		UK2Node_VariableSet::StaticClass(), Graph, *VariableDescription, Reference.ResolveMember<FProperty>(Blueprint->SkeletonGeneratedClass));
+	UK2Node_VariableSet* Result = CastChecked<UK2Node_VariableSet>(Spawner->Invoke(Graph, {}, GetNodeLocation()));
+	if(!Result)
+	{
+		return nullptr;
+	}
+
+	HandleNodeSpawned(Result);
+	return Result;
+}
+
+void UBlueprintGraphEditor::RemoveNodes(const TArray<UK2Node*>& Nodes)
+{
+	if(!IsValid())
+	{
+		return;
+	}
+
+	bool bNeedToModifyStructurally = false;
+	for(UK2Node* Node : Nodes)
+	{
+		if(!Node)
+		{
+			continue;
+		}
+
+		if (Node->CanUserDeleteNode())
+		{
+			if (Node->NodeCausesStructuralBlueprintChange())
+			{
+				bNeedToModifyStructurally = true;
+			}
+				
+			FBlueprintEditorUtils::RemoveNode(Blueprint, Node, true);
+		}
+	}
+
+	if (bNeedToModifyStructurally)
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+	}
+	else
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+	}
+}
+
+UBlueprintGraphPin* UBlueprintGraphEditor::AddGraphInputParameter(FName InputName, const FEdGraphPinType& PinType, const FString& Value)
+{
+	if(!IsValid())
+	{
+		return nullptr;
+	}
+
+	UK2Node_FunctionEntry* Entry = GetFunctionEntryNode();
+	if(!Entry)
+	{
+		return nullptr;
+	}
+
+	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+	Entry->Modify();
+	UEdGraphPin* Pin = Entry->CreateUserDefinedPin(InputName, 
+		PinType != FEdGraphPinType() ? PinType : UBlueprintEditorLibrary::GetBasicTypeByName(UEdGraphSchema_K2::PC_Boolean), 
+		EGPD_Output);
+	if(Pin)
+	{
+		Schema->TrySetDefaultValue(*Pin, Value, false);
+		return UBlueprintGraphPin::FromNativePin(Pin);
+	}
+
+	return nullptr;
+}
+
+bool UBlueprintGraphEditor::IsValid() const
+{
+	return ::IsValid(Graph) && ::IsValid(Blueprint);
+}
+
+FVector2D UBlueprintGraphEditor::GetNodeLocation()
+{
+	const double GRID_SIZE = 120.0;
+	const double X_LIMIT = 2000.0;
+
+	SpawnLocation += FVector2D(GRID_SIZE, 0.0);
+	if(SpawnLocation.X > X_LIMIT)
+	{
+		SpawnLocation.X = 0.0;
+		SpawnLocation.Y += GRID_SIZE;
+	}
+	return SpawnLocation;
+}
+
+UK2Node_FunctionEntry* UBlueprintGraphEditor::GetFunctionEntryNode() const
+{
+	if(!IsValid())
+	{
+		return nullptr;
+	}
+
+	TArray<UK2Node_FunctionEntry*> EntryNodes;
+	Graph->GetNodesOfClass(EntryNodes);
+	if(EntryNodes.Num() != 1)
+	{
+		return nullptr;
+	}
+
+	return EntryNodes[0];
+}
+
+void UBlueprintGraphEditor::HandleNodeSpawned(UK2Node* Result)
+{
+	UE_LOGFMT(LogBlueprint, Display, "Node {node_path} spawn at ({pos_x},{pox_y})", Result->GetPathName(), Result->NodePosX, Result->NodePosY);
+}
+
+const FProperty* UBlueprintGraphEditor::FindParameterByName(FName Name) const
+{
+	const UFunction* SkeletonFunction = GetSkeletonFunction();
+	if(!SkeletonFunction)
+	{
+		return nullptr;
+	}
+
+	for (TFieldIterator<FProperty> ParamIt(SkeletonFunction); ParamIt && (ParamIt->PropertyFlags & CPF_Parm); ++ParamIt)
+	{
+		FProperty* Param = *ParamIt;
+		const bool bIsFunctionInput = !Param->HasAnyPropertyFlags(CPF_ReturnParm) && (!Param->HasAnyPropertyFlags(CPF_OutParm) || Param->HasAnyPropertyFlags(CPF_ReferenceParm));
+		if (bIsFunctionInput && Param->GetFName() == Name)
+		{
+			return *ParamIt;
+		}
+	}
+
+	return nullptr;
+}
+
+const UFunction* UBlueprintGraphEditor::GetSkeletonFunction() const
+{
+	return Blueprint->SkeletonGeneratedClass ? 
+		Blueprint->SkeletonGeneratedClass->FindFunctionByName(Graph->GetFName()) : 
+		nullptr;
+}
+
+UFunction* UBlueprintGraphEditor::GetSkeletonFunction()
+{
+	const UBlueprintGraphEditor* Self = this;
+	return const_cast<UFunction*>(Self->GetSkeletonFunction());
+}
+
+const UClass* UBlueprintGraphEditor::GetClassFromPath(const FString& ClassPath)
+{
+	TSoftObjectPtr<UClass> ClassSoftPtr = TSoftObjectPtr<UClass>(FSoftObjectPath(ClassPath));
+	const UClass* Class = ClassSoftPtr.LoadSynchronous();
+	if(Class)
+	{
+		return Class;
+	}
+	return nullptr;
+}
+
+void UBlueprintGraphEditor::SetFunctionFlagImpl(UFunction* Function, UK2Node_FunctionEntry* EntryNode, EFunctionFlags Flag, bool bIsSet)
+{
+	if (!ensure(EntryNode) || !ensure(Function))
+	{
+		return;
+	}
+
+	EntryNode->Modify();
+	Function->Modify();
+
+	if(bIsSet)
+	{
+		Function->FunctionFlags |= Flag;
+		EntryNode->SetExtraFlags(EntryNode->GetExtraFlags() | Flag);
+	}
+	else
+	{
+		Function->FunctionFlags &= ~Flag;
+		EntryNode->SetExtraFlags(EntryNode->GetExtraFlags() & ~Flag);
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

@@ -19,10 +19,13 @@ public class BlueprintEditorLibrary : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AnimGraph",
 				"CoreUObject",
 				"Engine",
+				"Json",
+				"JsonUtilities",
+				"KismetCompiler",
 				"UnrealEd",
-				"AnimGraph"
 			}
 		);
 	}

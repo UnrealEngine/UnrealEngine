@@ -7,6 +7,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "EdGraph/EdGraphNode.h"
+#include "EdGraph/EdGraphPin.h"
 #include "HAL/Platform.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Logging/LogMacros.h"
@@ -48,7 +49,6 @@ class UBlueprintEditorLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_UCLASS_BODY()
 public:
-
 	/**
 	* Replace any references of variables with the OldVarName to references of those with the NewVarName if possible
 	*
@@ -305,6 +305,12 @@ public:
 	 static UE_API UBlueprint* CreateBlueprintAssetWithParent(const FString& AssetPath, UClass* ParentClass);
 
 	/**
+	 * Lists the names of the editable graphs in the BP
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	static void ListGraphNames(const UBlueprint* Blueprint, TArray<FName>& OutGraphNames);
+
+	/**
 	  * Adds a member variable to the specified blueprint inferring the type from a provided value.
 	  * 
 	  * @return	true if it succeeds, false if it fails.
@@ -349,6 +355,100 @@ public:
 	/** @return a map of KeyType to ValueType type - returns 'int' type if invalid type is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	static UE_API FEdGraphPinType GetMapType(const FEdGraphPinType& KeyType,const FEdGraphPinType& ValueType);
+	
+	/**
+	 * @ A json schema string describing the type
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API FString PinTypeToJsonSchema(const FEdGraphPinType& PinType, const UClass* SelfContext);
+
+	/// Begin UK2Node extension/script methods
+	
+	/**
+	 * Returns all visible pins on this node, optionally discriminated by direction
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static TArray<UBlueprintGraphPin*> ListAllPins(const UK2Node* Node, TEnumAsByte<EEdGraphPinDirection> InDirection = EEdGraphPinDirection::EGPD_MAX);
+	
+	/**
+	 * Returns an input pin specified by index and, optionally, type
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UBlueprintGraphPin* FindInputPinByIndex(const UK2Node* Node, int32 Index, const FEdGraphPinType& Type = FEdGraphPinType() );
+	
+	/**
+	 * Returns an input pin specified by name and, optionally, type
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UBlueprintGraphPin* FindInputPin(const UK2Node* Node, FName PinName, const FEdGraphPinType& Type = FEdGraphPinType() );
+	
+	/**
+	 * Returns an output pin specified by index and, optionally, type
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UBlueprintGraphPin* FindOutputPinByIndex(const UK2Node* Node, int32 Index, const FEdGraphPinType& Type = FEdGraphPinType() );
+	
+	/**
+	 * Returns an output pin specified by name and, optionally, type
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UBlueprintGraphPin* FindOutputPin(const UK2Node* Node, FName PinName, const FEdGraphPinType& Type = FEdGraphPinType() );
+	
+	/**
+	 * Returns the 'execute' or 'do' pin associated with this node, if any
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UBlueprintGraphPin* FindExecutePin(const UK2Node* Node);
+	
+	/**
+	 * Returns the 'then' pin associated with this node, if any
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UE_API UBlueprintGraphPin* FindThenPin(const UK2Node* Node);
+	
+	/**
+	 * Returns the self pin associated with this node, if any
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UBlueprintGraphPin* FindSelfPin(const UK2Node* Node);
+	
+	/**
+	 * Returns the single data output pin associated with this node, returning null if there are multiple or no output(s)
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UBlueprintGraphPin* FindResultPin(const UK2Node* Node);
+
+	/**
+	 * Returns the single data input pin associated with this node, returning null if there are multiple or no input(s)
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UBlueprintGraphPin* FindDataInputPin(const UK2Node* Node);
+	
+	/**
+	 * Sets this node's visual position in the graph
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static void SetNodePos(UK2Node* Node, FIntPoint pos);
+	
+	/**
+	 * Returns this node's visual position in the graph
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static FIntPoint GetNodePos(const UK2Node* Node);
+
+	/// end UK2Node extension/script methods
+
+	/// begin UK2Node_IfThenElse textension/script methods:
+
+	/** Finds the Else pin on this node, wrapped in a UBlueprintGraphPin */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UBlueprintGraphPin* FindElsePin(const UK2Node_IfThenElse* Node);
+	
+	/** Finds the Condition pin on this node, wrapped in a UBlueprintGraphPin */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static UBlueprintGraphPin* FindConditionPin(const UK2Node_IfThenElse* Node);
+
+	/// end UK2Node_IfThenElse extension/script methods
 };
 
 #undef UE_API
