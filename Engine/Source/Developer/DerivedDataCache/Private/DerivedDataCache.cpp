@@ -257,13 +257,6 @@ FCacheGetChunkResponse FCacheGetChunkRequest::MakeResponse(const EStatus Status)
 namespace UE::DerivedData::Private
 {
 
-FQueuedThreadPool* GCacheThreadPool;
-
-void LaunchTaskInCacheThreadPool(IRequestOwner& Owner, TUniqueFunction<void ()>&& TaskBody)
-{
-	LaunchTaskInThreadPool(0, TEXT("LaunchTaskInCacheThreadPool"), Owner, GCacheThreadPool, MoveTemp(TaskBody));
-}
-
 class FLegacyFetchOrBuildTask
 {
 public:
@@ -544,18 +537,6 @@ public:
 	FDerivedDataCache()
 		: CurrentHandle(19248) // we will skip some potential handles to catch errors
 	{
-		if (FPlatformProcess::SupportsMultithreading())
-		{
-			GCacheThreadPool = FQueuedThreadPool::Allocate();
-			const int32 ThreadCount = FPlatformMisc::NumberOfIOWorkerThreadsToSpawn();
-#if WITH_EDITOR
-			// Use normal priority to avoid preempting GT/RT/RHI and other more important threads with CPU processing (i.e. compression) happening on the IO Threads in editor.
-			verify(GCacheThreadPool->Create(ThreadCount, 96 * 1024, TPri_Normal, TEXT("DDC IO ThreadPool")));
-#else
-			verify(GCacheThreadPool->Create(ThreadCount, 96 * 1024, TPri_AboveNormal, TEXT("DDC IO ThreadPool")));
-#endif
-		}
-
 		Backend = FDerivedDataBackend::CreateStatic();
 
 		GVerifyDDC = FParse::Param(FCommandLine::Get(), TEXT("VerifyDDC"));

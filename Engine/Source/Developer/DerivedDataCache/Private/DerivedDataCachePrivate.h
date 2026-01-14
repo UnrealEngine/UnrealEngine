@@ -12,7 +12,7 @@ namespace UE::DerivedData { class IRequestOwner; }
 namespace UE::DerivedData::Private
 {
 
-// Implemented in DerivedDataCache.cpp
+// Implemented in DerivedDataCacheModule.cpp
 void LaunchTaskInCacheThreadPool(IRequestOwner& Owner, TUniqueFunction<void ()>&& TaskBody);
 
 // Implemented in DerivedDataCacheRecord.cpp
