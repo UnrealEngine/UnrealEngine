@@ -798,6 +798,11 @@ bool UPCGSettings::CanUseExecutionDependencyPinForCulling() const
 	return HasExecutionDependencyPin();
 }
 
+bool UPCGSettings::CanUserEditTitle() const
+{
+	return !ShouldDrawNodeCompact();
+}
+
 void UPCGSettings::ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins, TArray<TObjectPtr<UPCGPin>>& OutputPins)
 {
 	check(InOutNode);
