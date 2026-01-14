@@ -19,8 +19,8 @@ FInjectionInfo::FInjectionInfo(const FUAFAssetInstance& InInstance)
 void FInjectionInfo::CacheInfo() const
 {
 	check(Instance);
-	check(Instance->GetAsset<UAnimNextRigVMAsset>());
-	DefaultInjectionSite = Instance->GetAsset<UAnimNextRigVMAsset>()->DefaultInjectionSite;
+	check(Instance->GetAsset<UUAFRigVMAsset>());
+	DefaultInjectionSite = Instance->GetAsset<UUAFRigVMAsset>()->DefaultInjectionSite;
 
 	InjectionSites.Reset();
 	Instance->GetAllVariablesOfType<FAnimNextAnimGraph>(InjectionSites);

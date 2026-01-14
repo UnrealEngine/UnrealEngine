@@ -575,7 +575,7 @@ FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInst
 	ResolveOverrides();
 }
 
-FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UAnimNextRigVMAsset* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
+FUAFInstanceVariableContainer::FUAFInstanceVariableContainer(const FUAFAssetInstance& InHostInstance, const UUAFRigVMAsset* InAsset, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides, int32 InOverridesIndex)
 	: HostInstance(&InHostInstance)
 {
 	AssetOrStructData.Set<FAssetType>(InAsset);
@@ -979,7 +979,7 @@ void FUAFInstanceVariableContainer::ResolveOverrides()
 	{
 	case FAssetOrStructType::IndexOfType<FAssetType>():
 		{
-			const UAnimNextRigVMAsset* Asset = AssetOrStructData.Get<FAssetType>();
+			const UUAFRigVMAsset* Asset = AssetOrStructData.Get<FAssetType>();
 			const FInstancedPropertyBag& PropertyBag = Asset->GetVariableDefaults();
 			checkf(Asset == PinnedOverrides->Collection[OverridesIndex].AssetOrStructData.Get<FAssetType>(), TEXT("Variable overrides asset does not match"));
 			TConstArrayView<FVariableOverrides::FOverride> OverridesView = PinnedOverrides->Collection[OverridesIndex].Overrides;

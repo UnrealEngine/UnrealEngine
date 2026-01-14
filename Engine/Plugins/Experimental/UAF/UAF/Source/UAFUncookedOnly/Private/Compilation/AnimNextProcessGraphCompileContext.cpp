@@ -17,7 +17,7 @@ TArray<URigVMGraph*>& FAnimNextProcessGraphCompileContext::GetMutableAllGraphs()
 	return CompilerContext.AllGraphs;
 }
 
-const UAnimNextRigVMAssetEditorData* FAnimNextProcessGraphCompileContext::GetOwningAssetEditorData() const
+const UUAFRigVMAssetEditorData* FAnimNextProcessGraphCompileContext::GetOwningAssetEditorData() const
 {
 	return CompilerContext.OwningAssetEditorData;
 }

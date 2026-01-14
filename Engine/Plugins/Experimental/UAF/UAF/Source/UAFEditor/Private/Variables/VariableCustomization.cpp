@@ -35,7 +35,7 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	}
 		
 	bool bVariablesArePartOfSameAsset = true;
-	UAnimNextRigVMAsset* MainAsset = nullptr;
+	UUAFRigVMAsset* MainAsset = nullptr;
 	
 	for(TWeakObjectPtr<UObject> WeakObject : Objects)
 	{
@@ -47,7 +47,7 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 
 		Variables.Add(Variable);
 
-		UAnimNextRigVMAsset* Asset = Variable->GetTypedOuter<UAnimNextRigVMAsset>();
+		UUAFRigVMAsset* Asset = Variable->GetTypedOuter<UUAFRigVMAsset>();
 
 		if (Asset && MainAsset == nullptr)
 		{
@@ -140,10 +140,10 @@ void FVariableCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		TArray<IDetailPropertyRow*> DetailPropertyRows;
 
 		FInstancedPropertyBag& PropertyBag = Variable->GetMutablePropertyBag();
-		const FPropertyBagPropertyDesc* PropertyDesc = PropertyBag.FindPropertyDescByName(IAnimNextRigVMVariableInterface::ValueName);
+		const FPropertyBagPropertyDesc* PropertyDesc = PropertyBag.FindPropertyDescByName(IUAFRigVMVariableInterface::ValueName);
 		if (PropertyDesc != nullptr)
 		{
-			IDetailPropertyRow* DetailPropertyRow = DefaultValueCategory.AddExternalStructureProperty(MakeShared<FInstancePropertyBagStructureDataProvider>(PropertyBag), IAnimNextRigVMVariableInterface::ValueName, EPropertyLocation::Default, AddPropertyParams);
+			IDetailPropertyRow* DetailPropertyRow = DefaultValueCategory.AddExternalStructureProperty(MakeShared<FInstancePropertyBagStructureDataProvider>(PropertyBag), IUAFRigVMVariableInterface::ValueName, EPropertyLocation::Default, AddPropertyParams);
 			
 			DetailPropertyRow->ShouldAutoExpand(true);
 			
@@ -214,9 +214,9 @@ FText FVariableCustomization::GetCategory() const
 
 void FVariableCustomization::SetCategory(const FText& InNewCategory, ETextCommit::Type InCommitType)
 {
-	if(const UAnimNextRigVMAsset* RigVMAsset = OuterRigVMAsset.Get())
+	if(const UUAFRigVMAsset* RigVMAsset = OuterRigVMAsset.Get())
 	{
-		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(RigVMAsset);
+		UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(RigVMAsset);
 		const FString CategoryString = InNewCategory.ToString();
 
 		const FScopedTransaction Transaction(LOCTEXT("ChangeVariableCategory", "Change Variable Category"));
@@ -262,9 +262,9 @@ void FVariableCustomization::OnCategorySelectionChanged(TSharedPtr<FText> Propos
 void FVariableCustomization::PopulateCategories()
 {
 	Categories.Empty();
-	if(const UAnimNextRigVMAsset* RigVMAsset = OuterRigVMAsset.Get())
+	if(const UUAFRigVMAsset* RigVMAsset = OuterRigVMAsset.Get())
 	{
-		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(RigVMAsset);
+		UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(RigVMAsset);
 		Algo::Transform(EditorData->VariableAndFunctionCategories, Categories, [](const FString& InCategory)
 		{
 			return MakeShared<FText>(FText::FromString(InCategory));

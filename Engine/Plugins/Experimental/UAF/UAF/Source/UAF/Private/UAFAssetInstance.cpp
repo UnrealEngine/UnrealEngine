@@ -27,7 +27,7 @@ void FUAFAssetInstance::MigrateVariables()
 
 void FUAFAssetInstance::CopyDefaultComponents()
 {
-	Components = GetAsset<UAnimNextRigVMAsset>()->Components;
+	Components = GetAsset<UUAFRigVMAsset>()->Components;
 }
 
 void FUAFAssetInstance::BindDefaultComponents()

@@ -59,7 +59,7 @@ bool FAnimNextCollapseNodeItemDetails::CanDelete(const FWorkspaceOutlinerItemExp
 
 void FAnimNextCollapseNodeItemDetails::Delete(TConstArrayView<FWorkspaceOutlinerItemExport> Exports) const
 {
-	TMap<UAnimNextRigVMAssetEditorData*, TArray<UAnimNextRigVMAssetEntry*>> EntriesToDelete;
+	TMap<UUAFRigVMAssetEditorData*, TArray<UUAFRigVMAssetEntry*>> EntriesToDelete;
 	for (const FWorkspaceOutlinerItemExport& Export : Exports)
 	{
 		const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = Export.GetData();

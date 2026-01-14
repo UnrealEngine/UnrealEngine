@@ -12,7 +12,7 @@ const FSceneOutlinerTreeItemType FOutlinerItem::Type;
 
 FString FOutlinerItem::GetPackageName() const
 {
-	if (UAnimNextRigVMAsset* Owner = WeakOwner.Get())
+	if (UUAFRigVMAsset* Owner = WeakOwner.Get())
 	{
 		return Owner->GetPackage()->GetName();
 	}
@@ -27,7 +27,7 @@ bool FOutlinerItem::IsValid() const
 
 UPackage* FOutlinerItem::GetPackage() const
 {
-	if (UAnimNextRigVMAsset* Owner = WeakOwner.Get())
+	if (UUAFRigVMAsset* Owner = WeakOwner.Get())
 	{
 		return Owner->GetPackage();
 	}

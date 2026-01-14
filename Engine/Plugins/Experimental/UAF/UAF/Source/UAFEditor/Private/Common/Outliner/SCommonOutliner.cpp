@@ -19,11 +19,11 @@
 namespace UE::UAF::Editor
 {
 
-void SCommonOutliner::SetAssets(TConstArrayView<TSoftObjectPtr<UAnimNextRigVMAsset>> InAssets)
+void SCommonOutliner::SetAssets(TConstArrayView<TSoftObjectPtr<UUAFRigVMAsset>> InAssets)
 {
-	for(const TSoftObjectPtr<UAnimNextRigVMAsset>& CurrentSoftAsset : Assets)
+	for(const TSoftObjectPtr<UUAFRigVMAsset>& CurrentSoftAsset : Assets)
 	{
-		if(UAnimNextRigVMAsset* CurrentAsset = CurrentSoftAsset.Get())
+		if(UUAFRigVMAsset* CurrentAsset = CurrentSoftAsset.Get())
 		{
 			UnregisterAssetDelegates(CurrentAsset);
 		}
@@ -31,9 +31,9 @@ void SCommonOutliner::SetAssets(TConstArrayView<TSoftObjectPtr<UAnimNextRigVMAss
 
 	Assets = InAssets;
 
-	for(const TSoftObjectPtr<UAnimNextRigVMAsset>& NewSoftAsset : InAssets)
+	for(const TSoftObjectPtr<UUAFRigVMAsset>& NewSoftAsset : InAssets)
 	{
-		if(UAnimNextRigVMAsset* NewAsset = NewSoftAsset.Get())
+		if(UUAFRigVMAsset* NewAsset = NewSoftAsset.Get())
 		{
 			RegisterAssetDelegates(NewAsset);
 		}
@@ -45,11 +45,11 @@ void SCommonOutliner::SetAssets(TConstArrayView<TSoftObjectPtr<UAnimNextRigVMAss
 void SCommonOutliner::UpdateAssets()
 {
 	TArray<FSoftObjectPath> AssetsToAsyncLoad;
-	TArray<TSoftObjectPtr<UAnimNextRigVMAsset>> ExportAssets;
+	TArray<TSoftObjectPtr<UUAFRigVMAsset>> ExportAssets;
 
 	auto HandleAssetPath = [this, &AssetsToAsyncLoad, &ExportAssets](const FSoftObjectPath& Path)
 	{
-		ExportAssets.Add(TSoftObjectPtr<UAnimNextRigVMAsset>(Path));
+		ExportAssets.Add(TSoftObjectPtr<UUAFRigVMAsset>(Path));
 
 		if (Path.ResolveObject() == nullptr)
 		{
@@ -82,7 +82,7 @@ void SCommonOutliner::UpdateAssets()
 			const FAnimNextAssetEntryOutlinerData& EntryData = Export.GetData().Get<FAnimNextAssetEntryOutlinerData>();
 			if(EntryData.SoftEntryPtr.IsValid())
 			{
-				if(UAnimNextRigVMAsset* Asset = EntryData.GetEntry()->GetTypedOuter<UAnimNextRigVMAsset>())
+				if(UUAFRigVMAsset* Asset = EntryData.GetEntry()->GetTypedOuter<UUAFRigVMAsset>())
 				{
 					HandleAssetPath(Asset);
 				}
@@ -99,7 +99,7 @@ void SCommonOutliner::UpdateAssets()
 
 		AssetPath.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([WeakOutliner](const FSoftObjectPath& InSoftObjectPath, UObject* InObject)
 		{
-			UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(InObject);
+			UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(InObject);
 			if(Asset == nullptr)
 			{
 				return;
@@ -134,9 +134,9 @@ void SCommonOutliner::SetExport(const FWorkspaceOutlinerItemExport& InExport)
 	UpdateAssets();
 }
 
-void SCommonOutliner::HandleAssetLoaded(const FSoftObjectPath& InSoftObjectPath, UAnimNextRigVMAsset* InAsset)
+void SCommonOutliner::HandleAssetLoaded(const FSoftObjectPath& InSoftObjectPath, UUAFRigVMAsset* InAsset)
 {
-	if(InAsset && Assets.Contains(TSoftObjectPtr<UAnimNextRigVMAsset>(InAsset)))
+	if(InAsset && Assets.Contains(TSoftObjectPtr<UUAFRigVMAsset>(InAsset)))
 	{
 		RegisterAssetDelegates(InAsset);
 
@@ -144,36 +144,36 @@ void SCommonOutliner::HandleAssetLoaded(const FSoftObjectPath& InSoftObjectPath,
 	}
 }
 
-void SCommonOutliner::RegisterAssetDelegates(const UAnimNextRigVMAsset* InAsset)
+void SCommonOutliner::RegisterAssetDelegates(const UUAFRigVMAsset* InAsset)
 {
 	// Bind for any modification callbacks
-	UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InAsset);
+	UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(InAsset);
 	if(EditorData != nullptr)
 	{
 		BindAssetDelegate.ExecuteIfBound(EditorData);
 
-		for (const TObjectPtr<UAnimNextRigVMAssetEntry>& Entry : EditorData->Entries)
+		for (const TObjectPtr<UUAFRigVMAssetEntry>& Entry : EditorData->Entries)
 		{
 			if (UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry.Get()))
 			{
 				if (TObjectPtr<const UAnimNextSharedVariables> SharedVariablesAsset = SharedVariablesEntry->GetAsset())
 				{
 					RegisterAssetDelegates(SharedVariablesAsset);
-					Assets.AddUnique(Cast<UAnimNextRigVMAsset>(const_cast<UAnimNextSharedVariables*>(SharedVariablesAsset.Get())));
+					Assets.AddUnique(Cast<UUAFRigVMAsset>(const_cast<UAnimNextSharedVariables*>(SharedVariablesAsset.Get())));
 				}
 			}
 		}
 	}
 }
 
-void SCommonOutliner::UnregisterAssetDelegates(const UAnimNextRigVMAsset* InAsset)
+void SCommonOutliner::UnregisterAssetDelegates(const UUAFRigVMAsset* InAsset)
 {
-	UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InAsset);
+	UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(InAsset);
 	if(EditorData != nullptr)
 	{
 		UnbindAssetDelegate.ExecuteIfBound(EditorData);
 
-		for (const TObjectPtr<UAnimNextRigVMAssetEntry>& Entry : EditorData->Entries)
+		for (const TObjectPtr<UUAFRigVMAssetEntry>& Entry : EditorData->Entries)
 		{
 			if (UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry.Get()))
 			{

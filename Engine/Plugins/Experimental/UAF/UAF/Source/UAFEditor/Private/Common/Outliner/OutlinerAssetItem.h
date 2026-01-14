@@ -6,7 +6,7 @@
 #include "OutlinerEntryItem.h"
 #include "UObject/SoftObjectPtr.h"
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 
 namespace UE::UAF::Editor
 {
@@ -19,7 +19,7 @@ struct FOutlinerAssetItem : FOutlinerItem
 
 	struct FItemData
 	{
-		const TSoftObjectPtr<UAnimNextRigVMAsset>& Asset;
+		const TSoftObjectPtr<UUAFRigVMAsset>& Asset;
 		const int32 SortValue;
 		const TArrayView<const FSoftObjectPath> ImplementedSharedVariablesPaths;
 	};
@@ -47,7 +47,7 @@ struct FOutlinerAssetItem : FOutlinerItem
 	FReply OnRemoveSharedVariable(const FSoftObjectPath ClickedSharedVariablesPath) const;
 
 	// Soft ptr to the underlying asset, which may not be loaded yet
-	TSoftObjectPtr<UAnimNextRigVMAsset> SoftAsset;
+	TSoftObjectPtr<UUAFRigVMAsset> SoftAsset;
 
 	TArray<const FSoftObjectPath> SharedVariableSourcePaths;
 

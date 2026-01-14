@@ -30,7 +30,7 @@ TEST_CLASS(FAnimNextModuleTests, "Animation.UAF.Functional")
 	UPackage* AnimNextModulePackage = nullptr;
 	FName AnimNextModulePackageName;
 	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
-	UAnimNextRigVMAssetEditorData* EditorData = nullptr;
+	UUAFRigVMAssetEditorData* EditorData = nullptr;
 	URigVMGraph* ControllerGraph = nullptr;
 	UEdGraph* ParentGraph = nullptr;
 	UEdGraphNode* RunGraphNode = nullptr;

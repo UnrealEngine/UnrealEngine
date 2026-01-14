@@ -860,9 +860,9 @@ void UUAFAnimGraph_EditorData::OnCompileJobFinished()
 	AnimationGraph->ThawGraphInstances();
 }
 
-TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UUAFAnimGraph_EditorData::GetEntryClasses() const
+TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UUAFAnimGraph_EditorData::GetEntryClasses() const
 {
-	static const TSubclassOf<UAnimNextRigVMAssetEntry> Classes[] =
+	static const TSubclassOf<UUAFRigVMAssetEntry> Classes[] =
 	{
 		UAnimNextAnimationGraphEntry::StaticClass(),
 		UAnimNextVariableEntry::StaticClass(),
@@ -872,12 +872,12 @@ TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UUAFAnimGraph_EditorData:
 	return Classes;
 }
 
-bool UUAFAnimGraph_EditorData::CanAddNewEntry(TSubclassOf<UAnimNextRigVMAssetEntry> InClass) const
+bool UUAFAnimGraph_EditorData::CanAddNewEntry(TSubclassOf<UUAFRigVMAssetEntry> InClass) const
 {
 	// Prevent users adding more than one animation graph
 	if(InClass == UAnimNextAnimationGraphEntry::StaticClass())
 	{
-		auto IsAnimNextGraphEntry = [](const UAnimNextRigVMAssetEntry* InEntry)
+		auto IsAnimNextGraphEntry = [](const UUAFRigVMAssetEntry* InEntry)
 		{
 			if (InEntry)
 			{
@@ -918,7 +918,7 @@ UAnimNextAnimationGraphEntry* UUAFAnimGraph_EditorData::AddAnimationGraph(FName 
 
 	// Check for duplicate name
 	FName NewGraphName = InName;
-	auto DuplicateNamePredicate = [&NewGraphName](const UAnimNextRigVMAssetEntry* InEntry)
+	auto DuplicateNamePredicate = [&NewGraphName](const UUAFRigVMAssetEntry* InEntry)
 	{
 		return InEntry->GetEntryName() == NewGraphName;
 	};

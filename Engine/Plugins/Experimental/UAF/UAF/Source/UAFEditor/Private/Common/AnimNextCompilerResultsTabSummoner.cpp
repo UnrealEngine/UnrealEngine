@@ -56,7 +56,7 @@ void SAnimNextCompilerResultsWidget::HandleMessageTokenClicked(const TSharedRef<
 			TSharedRef<FEdGraphToken> EdGraphToken = StaticCastSharedRef<FEdGraphToken>(InToken);
 			if(const UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(EdGraphToken->GetGraphObject()))
 			{
-				UAnimNextRigVMAsset* Asset = EdGraphNode->GetTypedOuter<UAnimNextRigVMAsset>();
+				UUAFRigVMAsset* Asset = EdGraphNode->GetTypedOuter<UUAFRigVMAsset>();
 				if(Asset == nullptr)
 				{
 					return;

@@ -17,18 +17,18 @@
 namespace UE::UAF::Private
 {
 #if WITH_EDITOR
-	static UAnimNextRigVMAsset::FOnCompileJobEvent GOnCompileJobStarted;
-	static UAnimNextRigVMAsset::FOnCompileJobEvent GOnCompileJobFinished;
+	static UUAFRigVMAsset::FOnCompileJobEvent GOnCompileJobStarted;
+	static UUAFRigVMAsset::FOnCompileJobEvent GOnCompileJobFinished;
 #endif
 }
 
-UAnimNextRigVMAsset::UAnimNextRigVMAsset(const FObjectInitializer& ObjectInitializer)
+UUAFRigVMAsset::UUAFRigVMAsset(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	SetRigVMExtendedExecuteContext(&ExtendedExecuteContext);
 }
 
-void UAnimNextRigVMAsset::BeginDestroy()
+void UUAFRigVMAsset::BeginDestroy()
 {
 	Super::BeginDestroy();
 
@@ -38,7 +38,7 @@ void UAnimNextRigVMAsset::BeginDestroy()
 	}
 }
 
-void UAnimNextRigVMAsset::PostLoad()
+void UUAFRigVMAsset::PostLoad()
 {
 	Super::PostLoad();
 
@@ -53,7 +53,7 @@ void UAnimNextRigVMAsset::PostLoad()
 	VM = RigVM;
 
 	// In packaged builds, initialize the VM
-	// In editor, the VM will be recompiled and initialized at UAnimNextRigVMAssetEditorData::HandlePackageDone::RecompileVM
+	// In editor, the VM will be recompiled and initialized at UUAFRigVMAssetEditorData::HandlePackageDone::RecompileVM
 #if !WITH_EDITOR
 	if(VM != nullptr)
 	{
@@ -65,7 +65,7 @@ void UAnimNextRigVMAsset::PostLoad()
 #endif
 }
 
-void UAnimNextRigVMAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+void UUAFRigVMAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
 
@@ -88,7 +88,7 @@ void UAnimNextRigVMAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context
 #endif // WITH_EDITOR
 }
 
-void UAnimNextRigVMAsset::PreDuplicate(FObjectDuplicationParameters& DupParams)
+void UUAFRigVMAsset::PreDuplicate(FObjectDuplicationParameters& DupParams)
 {
 	Super::PreDuplicate(DupParams);
 
@@ -100,7 +100,7 @@ void UAnimNextRigVMAsset::PreDuplicate(FObjectDuplicationParameters& DupParams)
 #endif
 }
 
-TArray<FRigVMExternalVariable> UAnimNextRigVMAsset::GetExternalVariablesImpl(bool bFallbackToBlueprint) const
+TArray<FRigVMExternalVariable> UUAFRigVMAsset::GetExternalVariablesImpl(bool bFallbackToBlueprint) const
 {
 	TArray<FRigVMExternalVariable> ExternalVariables;
 
@@ -130,7 +130,7 @@ TArray<FRigVMExternalVariable> UAnimNextRigVMAsset::GetExternalVariablesImpl(boo
 }
 
 
-void UAnimNextRigVMAsset::CallFunctionHandle(UE::UAF::FFunctionHandle InHandle, FRigVMExtendedExecuteContext& InContext, FInstancedPropertyBag& InArgs)
+void UUAFRigVMAsset::CallFunctionHandle(UE::UAF::FFunctionHandle InHandle, FRigVMExtendedExecuteContext& InContext, FInstancedPropertyBag& InArgs)
 {
 #if WITH_EDITOR
 	check(InHandle.IsValidForVM(VM->GetVMHash()));
@@ -175,7 +175,7 @@ void UAnimNextRigVMAsset::CallFunctionHandle(UE::UAF::FFunctionHandle InHandle, 
 	}
 }
 
-UE::UAF::FFunctionHandle UAnimNextRigVMAsset::GetFunctionHandle(FName InEventName) const
+UE::UAF::FFunctionHandle UUAFRigVMAsset::GetFunctionHandle(FName InEventName) const
 {
 	using namespace UE::UAF;
 
@@ -198,12 +198,12 @@ UE::UAF::FFunctionHandle UAnimNextRigVMAsset::GetFunctionHandle(FName InEventNam
 
 #if WITH_EDITOR
 
-UAnimNextRigVMAsset::FOnCompileJobEvent& UAnimNextRigVMAsset::OnCompileJobStarted()
+UUAFRigVMAsset::FOnCompileJobEvent& UUAFRigVMAsset::OnCompileJobStarted()
 {
 	return UE::UAF::Private::GOnCompileJobStarted;
 }
 
-UAnimNextRigVMAsset::FOnCompileJobEvent& UAnimNextRigVMAsset::OnCompileJobFinished()
+UUAFRigVMAsset::FOnCompileJobEvent& UUAFRigVMAsset::OnCompileJobFinished()
 {
 	return UE::UAF::Private::GOnCompileJobFinished;
 }

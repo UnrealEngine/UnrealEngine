@@ -17,7 +17,7 @@ struct FFunctionsOutlinerEntryItem : FOutlinerEntryItem
 	
 	struct FItemData
 	{
-		const TWeakObjectPtr<UAnimNextRigVMAsset>& Asset;
+		const TWeakObjectPtr<UUAFRigVMAsset>& Asset;
 		const int32 SortValue;
 		URigVMLibraryNode* LibraryNode;
 	};

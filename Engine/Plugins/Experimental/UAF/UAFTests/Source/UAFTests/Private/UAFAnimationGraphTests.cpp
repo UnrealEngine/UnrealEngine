@@ -19,7 +19,7 @@ TEST_CLASS(FAnimNextAnimationGraphTests, "Animation.UAF.Functional")
 {
 	UUAFAnimGraph* AnimNextAnimationGraph = nullptr;
 	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
-	UAnimNextRigVMAssetEditorData* EditorData = nullptr;
+	UUAFRigVMAssetEditorData* EditorData = nullptr;
 	URigVMGraph* ControllerGraph = nullptr;
 	UEdGraph* ParentGraph = nullptr;
 	const FString TraitStackNodeName = "AnimNextTraitStack";

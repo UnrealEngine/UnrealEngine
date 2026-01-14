@@ -24,7 +24,7 @@ FSceneOutlinerTreeItemPtr FFunctionsOutlinerHierarchy::FindOrCreateParentItem(co
 	{
 		if (URigVMLibraryNode* LibraryNode = EntryItem->WeakLibraryNode.Get())
 		{
-			if (UAnimNextRigVMAsset* Asset = LibraryNode->GetTypedOuter<UAnimNextRigVMAsset>())
+			if (UUAFRigVMAsset* Asset = LibraryNode->GetTypedOuter<UUAFRigVMAsset>())
 			{
 				OwnerPath = Asset;
 			}
@@ -51,7 +51,7 @@ FSceneOutlinerTreeItemPtr FFunctionsOutlinerHierarchy::FindOrCreateParentItem(co
 
 	if (const FFunctionsOutlinerCategoryItem* CategoryItem = Item.CastTo<FFunctionsOutlinerCategoryItem>())
 	{
-		if (UAnimNextRigVMAsset* Asset = CategoryItem->WeakOwner.Get())
+		if (UUAFRigVMAsset* Asset = CategoryItem->WeakOwner.Get())
 		{
 			OwnerPath = Asset;
 			const uint32 AssetHash = GetTypeHash(OwnerPath);
@@ -66,11 +66,11 @@ FSceneOutlinerTreeItemPtr FFunctionsOutlinerHierarchy::FindOrCreateParentItem(co
 		return *ParentItemPtr;
 	}
 	
-	TSoftObjectPtr<UAnimNextRigVMAsset> SoftAsset = Cast<UAnimNextRigVMAsset>(OwnerPath.ResolveObject());
+	TSoftObjectPtr<UUAFRigVMAsset> SoftAsset = Cast<UUAFRigVMAsset>(OwnerPath.ResolveObject());
 
 	if (!CategoryPath.IsEmpty())
 	{
-		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(SoftAsset.Get());
+		UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(SoftAsset.Get());
 		const int32 CategoryIndex = 0;
 		ensure(CategoryIndex != INDEX_NONE);
 	
@@ -88,7 +88,7 @@ FSceneOutlinerTreeItemPtr FFunctionsOutlinerHierarchy::FindOrCreateParentItem(co
 			SubCategoryName = CategoryPath;
 		}
 	
-		if (FSceneOutlinerTreeItemPtr CategoryItem = Mode->CreateItemFor<FFunctionsOutlinerCategoryItem>(FOutlinerCategoryItem::FItemData{UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(EditorData), CategoryIndex, SubCategoryName, ParentCategoryName, CategoryPath}, bCreate))
+		if (FSceneOutlinerTreeItemPtr CategoryItem = Mode->CreateItemFor<FFunctionsOutlinerCategoryItem>(FOutlinerCategoryItem::FItemData{UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(EditorData), CategoryIndex, SubCategoryName, ParentCategoryName, CategoryPath}, bCreate))
 		{			
 			UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(),LogAnimation, Warning, TEXT("+ FFunctionsOutlinerCategoryItem: %s  %i"), *CategoryPath, 0);
 			
@@ -117,14 +117,14 @@ FFunctionsOutlinerHierarchy::FFunctionsOutlinerHierarchy(ISceneOutlinerMode* Mod
 {
 }
 
-void FFunctionsOutlinerHierarchy::RecurseCollapseNodeGraphs(const UAnimNextRigVMAssetEditorData* EditorData, TArray<FSceneOutlinerTreeItemPtr>& OutItems, URigVMLibraryNode* LibraryNode) const
+void FFunctionsOutlinerHierarchy::RecurseCollapseNodeGraphs(const UUAFRigVMAssetEditorData* EditorData, TArray<FSceneOutlinerTreeItemPtr>& OutItems, URigVMLibraryNode* LibraryNode) const
 {
 	int32 SubIndex = 0;
 	for (URigVMNode* Node : LibraryNode->GetContainedGraph()->GetNodes())
 	{
 		if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
 		{
-			if (FSceneOutlinerTreeItemPtr CollapsedItem = Mode->CreateItemFor<FFunctionsOutlinerCollapsedGraphItem>(FFunctionsOutlinerCollapsedGraphItem::FItemData{UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(EditorData), ++SubIndex, CollapseNode, LibraryNode}))
+			if (FSceneOutlinerTreeItemPtr CollapsedItem = Mode->CreateItemFor<FFunctionsOutlinerCollapsedGraphItem>(FFunctionsOutlinerCollapsedGraphItem::FItemData{UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(EditorData), ++SubIndex, CollapseNode, LibraryNode}))
 			{
 				OutItems.Add(CollapsedItem);
 				
@@ -134,7 +134,7 @@ void FFunctionsOutlinerHierarchy::RecurseCollapseNodeGraphs(const UAnimNextRigVM
 	}
 }
 
-void FFunctionsOutlinerHierarchy::CreateItemsForAsset(const UAnimNextRigVMAssetEditorData* EditorData, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const
+void FFunctionsOutlinerHierarchy::CreateItemsForAsset(const UUAFRigVMAssetEditorData* EditorData, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const
 {
 	TSet<FString> ParsedCategories;
 	auto RecursivelyAddCategories = [this, &EditorData, &OutItems, &ParsedCategories](const FString InCategoryPath)
@@ -153,7 +153,7 @@ void FFunctionsOutlinerHierarchy::CreateItemsForAsset(const UAnimNextRigVMAssetE
 			
 			if (!ParsedCategories.Contains(CategoryPath))
 			{
-				if (auto Item = Mode->CreateItemFor<FFunctionsOutlinerCategoryItem>(FOutlinerCategoryItem::FItemData{UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(EditorData), 0, Category, CategoryParent, CategoryPath}))
+				if (auto Item = Mode->CreateItemFor<FFunctionsOutlinerCategoryItem>(FOutlinerCategoryItem::FItemData{UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(EditorData), 0, Category, CategoryParent, CategoryPath}))
 				{
 					OutItems.Insert(Item, InsertionIndex);
 					ParsedCategories.Add(CategoryPath);
@@ -174,7 +174,7 @@ void FFunctionsOutlinerHierarchy::CreateItemsForAsset(const UAnimNextRigVMAssetE
 		int32 Index = 0;
 		for (URigVMLibraryNode* LibraryNode : LibraryNodes)
 		{
-			if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FFunctionsOutlinerEntryItem>(FFunctionsOutlinerEntryItem::FItemData{UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(EditorData), Index++, LibraryNode}))
+			if (FSceneOutlinerTreeItemPtr Item = Mode->CreateItemFor<FFunctionsOutlinerEntryItem>(FFunctionsOutlinerEntryItem::FItemData{UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(EditorData), Index++, LibraryNode}))
 			{
 				if (FFunctionsOutlinerEntryItem* EntryItem = Item->CastTo<FFunctionsOutlinerEntryItem>())
 				{

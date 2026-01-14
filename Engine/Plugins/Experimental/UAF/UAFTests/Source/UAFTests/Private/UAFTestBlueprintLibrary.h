@@ -20,7 +20,7 @@ class UUAFTestBlueprintLibrary : public UBlueprintFunctionLibrary
 public:
 		
 	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static void RecompileVM(UAnimNextRigVMAsset* InAsset) 
+	static void RecompileVM(UUAFRigVMAsset* InAsset) 
 	{	
 		if (InAsset)
 		{
@@ -33,7 +33,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static URigVMGraph* GetModel(UAnimNextRigVMAsset* InAsset, const UEdGraph* InEdGraph = nullptr) 
+	static URigVMGraph* GetModel(UUAFRigVMAsset* InAsset, const UEdGraph* InEdGraph = nullptr) 
 	{
 		if (InAsset)
 		{
@@ -48,7 +48,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static URigVMGraph* GetDefaultModel(UAnimNextRigVMAsset* InAsset)
+	static URigVMGraph* GetDefaultModel(UUAFRigVMAsset* InAsset)
 	{
 		if (InAsset)
 		{
@@ -63,7 +63,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static TArray<URigVMGraph*> GetAllModels(UAnimNextRigVMAsset* InAsset)
+	static TArray<URigVMGraph*> GetAllModels(UUAFRigVMAsset* InAsset)
 	{
 		if (InAsset)
 		{
@@ -78,7 +78,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static URigVMFunctionLibrary* GetLocalFunctionLibrary(UAnimNextRigVMAsset* InAsset)
+	static URigVMFunctionLibrary* GetLocalFunctionLibrary(UUAFRigVMAsset* InAsset)
 	{
 		if (InAsset)
 		{
@@ -93,7 +93,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static URigVMFunctionLibrary* GetOrCreateLocalFunctionLibrary(UAnimNextRigVMAsset* InAsset, bool bSetupUndoRedo = true)
+	static URigVMFunctionLibrary* GetOrCreateLocalFunctionLibrary(UUAFRigVMAsset* InAsset, bool bSetupUndoRedo = true)
 	{
 		if (InAsset)
 		{
@@ -108,7 +108,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static URigVMGraph* AddModel(UAnimNextRigVMAsset* InAsset, FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true)
+	static URigVMGraph* AddModel(UUAFRigVMAsset* InAsset, FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true)
 	{
 		if (InAsset)
 		{
@@ -123,7 +123,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static bool RemoveModel(UAnimNextRigVMAsset* InAsset, FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true)
+	static bool RemoveModel(UUAFRigVMAsset* InAsset, FString InName = TEXT("Rig Graph"), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true)
 	{
 		if (InAsset)
 		{
@@ -138,7 +138,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static URigVMController* GetController(UAnimNextRigVMAsset* InAsset, const URigVMGraph* InGraph = nullptr)
+	static URigVMController* GetController(UUAFRigVMAsset* InAsset, const URigVMGraph* InGraph = nullptr)
 	{
 		if (InAsset)
 		{
@@ -153,7 +153,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static URigVMController* GetControllerByName(UAnimNextRigVMAsset* InAsset, const FString InGraphName = TEXT(""))
+	static URigVMController* GetControllerByName(UUAFRigVMAsset* InAsset, const FString InGraphName = TEXT(""))
 	{
 		if (InAsset)
 		{
@@ -168,7 +168,7 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, Category = "UAF|Test", meta=(ScriptMethod))
-	static URigVMController* GetOrCreateController(UAnimNextRigVMAsset* InAsset, URigVMGraph* InGraph = nullptr)
+	static URigVMController* GetOrCreateController(UUAFRigVMAsset* InAsset, URigVMGraph* InGraph = nullptr)
 	{
 		if (InAsset)
 		{
@@ -235,7 +235,7 @@ public:
 	}
 	
 	UFUNCTION(BlueprintCallable, Category="UAFTest")
-	static UAnimNextRigVMAsset* CreateAsset(TSubclassOf<UFactory> InAssetFactoryClass, const FName& InName)
+	static UUAFRigVMAsset* CreateAsset(TSubclassOf<UFactory> InAssetFactoryClass, const FName& InName)
 	{
 		if(InAssetFactoryClass.Get() == nullptr)
         {
@@ -250,13 +250,13 @@ public:
 			return nullptr;
         }
 		
-		if (!Factory->GetSupportedClass()->IsChildOf(UAnimNextRigVMAsset::StaticClass()))
+		if (!Factory->GetSupportedClass()->IsChildOf(UUAFRigVMAsset::StaticClass()))
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Factory %s provided to UUAFTestBlueprintLibrary::CreateAsset does not support a UAnimNextRigVMAsset-based asset"), *InAssetFactoryClass.Get()->GetName());
+			UE_LOG(LogAnimation, Warning, TEXT("Factory %s provided to UUAFTestBlueprintLibrary::CreateAsset does not support a UUAFRigVMAsset-based asset"), *InAssetFactoryClass.Get()->GetName());
 			return nullptr;
 		}
 		
-		UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(Factory->FactoryCreateNew(Factory->GetSupportedClass(), GetTransientPackage(), InName, RF_Transient, nullptr, nullptr, NAME_None));
+		UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(Factory->FactoryCreateNew(Factory->GetSupportedClass(), GetTransientPackage(), InName, RF_Transient, nullptr, nullptr, NAME_None));
 		
 		return Asset;
 	}

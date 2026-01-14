@@ -141,7 +141,7 @@ void FVariablesOutlinerMode::InitToolMenuContext(FToolMenuContext& InOutContext)
 	{
 		if (const FVariablesOutlinerEntryItem* EntryItem = Item->CastTo<FVariablesOutlinerEntryItem>())
 		{
-			UAnimNextRigVMAssetEntry* Entry = EntryItem->WeakEntry.Get();
+			UUAFRigVMAssetEntry* Entry = EntryItem->WeakEntry.Get();
 			if(Entry == nullptr)
 			{
 				continue;
@@ -240,8 +240,8 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 				const FText OtherVariableNameText = FText::FromName(VariableEntry->GetVariableName());
 				const FText ThisVariableCategoryText = FText::FromString(DragOverItem->GetDisplayString());
 
-				const UAnimNextRigVMAssetEditorData* VariableEditorData = VariableEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
-				const UAnimNextRigVMAssetEditorData* CategoryEditorData = UncookedOnly::FUtils::GetEditorData(DragOverItem->WeakOwner.Get());
+				const UUAFRigVMAssetEditorData* VariableEditorData = VariableEntry->GetTypedOuter<UUAFRigVMAssetEditorData>();
+				const UUAFRigVMAssetEditorData* CategoryEditorData = UncookedOnly::FUtils::GetEditorData(DragOverItem->WeakOwner.Get());
 
 				if (VariableEditorData == CategoryEditorData)
 				{
@@ -286,8 +286,8 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 		{
 			if (UAnimNextVariableEntry* VariableEntry = DropVariableItem->WeakEntry.Get())
 			{
-				UAnimNextRigVMAsset* VariableAsset = VariableEntry->GetTypedOuter<UAnimNextRigVMAsset>();
-				UAnimNextRigVMAsset* CategoryAsset = DroppedOnCategory->WeakOwner.Get();
+				UUAFRigVMAsset* VariableAsset = VariableEntry->GetTypedOuter<UUAFRigVMAsset>();
+				UUAFRigVMAsset* CategoryAsset = DroppedOnCategory->WeakOwner.Get();
 
 				const FText OtherVariableNameText = FText::FromName(VariableEntry->GetVariableName());
 				const FText ThisVariableCategoryText = FText::FromString(DroppedOnCategory->GetDisplayString());
@@ -344,8 +344,8 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 					
 					if (ThisEntry && ThisEntry != OtherEntry)
 					{
-						UAnimNextRigVMAsset* ThisAsset = DragOverItem->WeakEntry.Get()->GetTypedOuter<UAnimNextRigVMAsset>();
-						const UAnimNextRigVMAsset* OtherAsset = DropVariableItem->WeakEntry.Get()->GetTypedOuter<UAnimNextRigVMAsset>();
+						UUAFRigVMAsset* ThisAsset = DragOverItem->WeakEntry.Get()->GetTypedOuter<UUAFRigVMAsset>();
+						const UUAFRigVMAsset* OtherAsset = DropVariableItem->WeakEntry.Get()->GetTypedOuter<UUAFRigVMAsset>();
 						if (ThisAsset && ThisAsset == OtherAsset)
 						{
 							if (ThisEntry->GetVariableCategory() != OtherEntry->GetVariableCategory())
@@ -417,8 +417,8 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 					
 					if (ThisEntry && ThisEntry != OtherEntry)
 					{
-						UAnimNextRigVMAsset* ThisAsset = DroppedOnItem->WeakEntry.Get()->GetTypedOuter<UAnimNextRigVMAsset>();
-						const UAnimNextRigVMAsset* OtherAsset = EntryItem->WeakEntry.Get()->GetTypedOuter<UAnimNextRigVMAsset>();
+						UUAFRigVMAsset* ThisAsset = DroppedOnItem->WeakEntry.Get()->GetTypedOuter<UUAFRigVMAsset>();
+						const UUAFRigVMAsset* OtherAsset = EntryItem->WeakEntry.Get()->GetTypedOuter<UUAFRigVMAsset>();
 						if (ThisAsset && ThisAsset == OtherAsset)
 						{
 							UAnimNextVariableEntry* VariableEntry = EntryItem->WeakEntry.Get();
@@ -428,8 +428,8 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 							{	
 								if (ThisEntry->GetVariableCategory() != OtherEntry->GetVariableCategory())
 								{
-									UAnimNextRigVMAssetEditorData* VariableEditorData = OtherEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
-									UAnimNextRigVMAssetEditorData* ThisEditorData = ThisEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();																			
+									UUAFRigVMAssetEditorData* VariableEditorData = OtherEntry->GetTypedOuter<UUAFRigVMAssetEditorData>();
+									UUAFRigVMAssetEditorData* ThisEditorData = ThisEntry->GetTypedOuter<UUAFRigVMAssetEditorData>();																			
 									if (VariableEditorData && ThisEditorData)
 									{
 										if (VariableEditorData == ThisEditorData)
@@ -454,8 +454,8 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 									const FText FormattedMessage = FText::Format(LOCTEXT("ReorderVariableFormat", "Reorder {0} before {1}"), OtherVariableNameText, ThisVariableNameText);
 									FScopedTransaction Transaction(FormattedMessage);
 								
-									UAnimNextRigVMAssetEditorData* VariableEditorData = VariableEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
-									UAnimNextRigVMAssetEditorData* ThisEditorData = ThisVariableEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+									UUAFRigVMAssetEditorData* VariableEditorData = VariableEntry->GetTypedOuter<UUAFRigVMAssetEditorData>();
+									UUAFRigVMAssetEditorData* ThisEditorData = ThisVariableEntry->GetTypedOuter<UUAFRigVMAssetEditorData>();
 									if (VariableEditorData && VariableEditorData == ThisEditorData)
 									{
 										VariableEditorData->ReorderVariable(VariableEntry, ThisVariableEntry);
@@ -508,7 +508,7 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 			return FReply::Handled();
 		}
 		
-		if (const UAnimNextRigVMAsset* Asset = DragOverItem->SoftAsset.Get())
+		if (const UUAFRigVMAsset* Asset = DragOverItem->SoftAsset.Get())
 		{
 			if (DropVariableItem.IsValid())
 			{
@@ -517,7 +517,7 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 					const FText VariableNameText = FText::FromName(VariableEntry->GetVariableName());
 					const FText AssetNameText = FText::FromName(Asset->GetFName());
 				
-					const UAnimNextRigVMAsset* VariableOuter = VariableEntry->GetTypedOuter<UAnimNextRigVMAsset>();
+					const UUAFRigVMAsset* VariableOuter = VariableEntry->GetTypedOuter<UUAFRigVMAsset>();
 					if (VariableOuter != Asset)
 					{
 						// [TODO] should we only allow move variables "up" the asset chain? If so validate that according to the workspace export chain, that VariableOuter is a child of Asset
@@ -554,13 +554,13 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 			const FOutlinerAssetItem* DroppedOnItem = DroppedOnTreeItem.CastTo<FOutlinerAssetItem>();			
 			TSharedPtr<FVariablesOutlinerEntryItem> DropVariableItem = VariableDropOp->WeakItem.Pin();
 			
-			if (UAnimNextRigVMAsset* Asset = DroppedOnItem->SoftAsset.Get())
+			if (UUAFRigVMAsset* Asset = DroppedOnItem->SoftAsset.Get())
 			{
 				if (DropVariableItem.IsValid())
 				{
 					if (UAnimNextVariableEntry* VariableEntry = DropVariableItem->WeakEntry.Get())
 					{
-						const UAnimNextRigVMAsset* VariableOuter = VariableEntry->GetTypedOuter<UAnimNextRigVMAsset>();
+						const UUAFRigVMAsset* VariableOuter = VariableEntry->GetTypedOuter<UUAFRigVMAsset>();
 						const FText VariableNameText = FText::FromName(VariableEntry->GetVariableName());
 						
 						if (VariableOuter != Asset)
@@ -618,8 +618,8 @@ bool FVariablesOutlinerMode::UpdateOperationDecorator(const FDragDropEvent& Even
 
 void FVariablesOutlinerMode::ReorderCategoryItem(TSharedPtr<FOutlinerCategoryItem> EntryItem, TSharedPtr<FOutlinerCategoryItem> BeforeItem) const
 {
-	const UAnimNextRigVMAssetEditorData* ThisEditorData = UncookedOnly::FUtils::GetEditorData(EntryItem->WeakOwner.Get());
-	 UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(BeforeItem->WeakOwner.Get());
+	const UUAFRigVMAssetEditorData* ThisEditorData = UncookedOnly::FUtils::GetEditorData(EntryItem->WeakOwner.Get());
+	 UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(BeforeItem->WeakOwner.Get());
 	if (EditorData && ThisEditorData)
 	{
 		if (EditorData == ThisEditorData)
@@ -629,18 +629,18 @@ void FVariablesOutlinerMode::ReorderCategoryItem(TSharedPtr<FOutlinerCategoryIte
 	}
 }
 
-void FVariablesOutlinerMode::ReorderCategory(const FString& CategoryPath, const FString& BeforeCategoryPath, UAnimNextRigVMAsset* Asset) const
+void FVariablesOutlinerMode::ReorderCategory(const FString& CategoryPath, const FString& BeforeCategoryPath, UUAFRigVMAsset* Asset) const
 {
-	if (UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset))
+	if (UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset))
 	{
 		EditorData->ReorderCategory(CategoryPath, BeforeCategoryPath);
 	}
 }
 
-void FVariablesOutlinerMode::MoveCategoryToAsset(const FString& CategoryPath, UAnimNextRigVMAsset* FromAsset, UAnimNextRigVMAsset* ToAsset) const
+void FVariablesOutlinerMode::MoveCategoryToAsset(const FString& CategoryPath, UUAFRigVMAsset* FromAsset, UUAFRigVMAsset* ToAsset) const
 {
-	UAnimNextRigVMAssetEditorData* ThisEditorData = UncookedOnly::FUtils::GetEditorData(FromAsset);
-	UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(ToAsset);
+	UUAFRigVMAssetEditorData* ThisEditorData = UncookedOnly::FUtils::GetEditorData(FromAsset);
+	UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(ToAsset);
 
 	UE::UAF::UncookedOnly::FCompilationScope CompilerResults(LOCTEXT("MoveCategoryToAsset", "Move Category To Asset"), MakeConstArrayView({ FromAsset, ToAsset }));
 	
@@ -776,9 +776,9 @@ bool FVariablesOutlinerMode::CanRename() const
 void FVariablesOutlinerMode::Delete() const
 {
 	int32 NumEntries = 0;
-	TMap<UAnimNextRigVMAssetEditorData*, TArray<UAnimNextRigVMAssetEntry*>> EntriesToDeletePerAsset;
+	TMap<UUAFRigVMAssetEditorData*, TArray<UUAFRigVMAssetEntry*>> EntriesToDeletePerAsset;
 	
-	TMap<UAnimNextRigVMAssetEditorData*, TArray<FString>> CategoryPathsToDeletePerAsset;
+	TMap<UUAFRigVMAssetEditorData*, TArray<FString>> CategoryPathsToDeletePerAsset;
 	
 	TArray<FSceneOutlinerTreeItemPtr> SelectedItems = SceneOutliner->GetSelectedItems();
 	for(const FSceneOutlinerTreeItemPtr& Item : SelectedItems)
@@ -794,22 +794,22 @@ void FVariablesOutlinerMode::Delete() const
 					continue;
 				}
 
-				UAnimNextRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+				UUAFRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UUAFRigVMAssetEditorData>();
 				if(EditorData == nullptr)
 				{
 					continue;
 				}
 
-				TArray<UAnimNextRigVMAssetEntry*>& EntriesToDelete = EntriesToDeletePerAsset.FindOrAdd(EditorData);
+				TArray<UUAFRigVMAssetEntry*>& EntriesToDelete = EntriesToDeletePerAsset.FindOrAdd(EditorData);
 				EntriesToDelete.Add(VariableEntry);
 				NumEntries++;
 			}
 		}
 		else if (const FVariablesOutlinerCategoryItem* CategoryItem = Item->CastTo<FVariablesOutlinerCategoryItem>())
 		{
-			if (UAnimNextRigVMAsset* Asset = CategoryItem->WeakOwner.Get())
+			if (UUAFRigVMAsset* Asset = CategoryItem->WeakOwner.Get())
 			{
-				UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset);
+				UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset);
 				CategoryPathsToDeletePerAsset.FindOrAdd(EditorData).Add(CategoryItem->CategoryPath);
 				NumEntries++;
 
@@ -832,15 +832,15 @@ void FVariablesOutlinerMode::Delete() const
 	{
 		// [TODO] prompt user when deletion impacts assets not part of the current workspace (local context), as these have a hidden (read unknown) impact
 		FScopedTransaction Transaction(FText::Format(LOCTEXT("DeleteVariablesFormat", "Delete {0}|plural(one=item, other=items)"), NumEntries));
-		for(const TPair<UAnimNextRigVMAssetEditorData*, TArray<UAnimNextRigVMAssetEntry*>>& EntriesPair : EntriesToDeletePerAsset)
+		for(const TPair<UUAFRigVMAssetEditorData*, TArray<UUAFRigVMAssetEntry*>>& EntriesPair : EntriesToDeletePerAsset)
 		{
-			for (UAnimNextRigVMAssetEntry* Entry : EntriesPair.Value)
+			for (UUAFRigVMAssetEntry* Entry : EntriesPair.Value)
 			{
 				UncookedOnly::FUtils::DeleteVariable(CastChecked<UAnimNextVariableEntry>(Entry), true, true);
 			}
 		}
 
-		for(const TPair<UAnimNextRigVMAssetEditorData*, TArray<FString>>& CategoriesPair : CategoryPathsToDeletePerAsset)
+		for(const TPair<UUAFRigVMAssetEditorData*, TArray<FString>>& CategoriesPair : CategoryPathsToDeletePerAsset)
 		{
 			for (const FString& CategoryPath : CategoriesPair.Value)
 			{
@@ -931,7 +931,7 @@ void FVariablesOutlinerMode::Copy() const
 {
 	FVariablesOutlinerClipboardData ClipboardData;
 
-	auto CopyVariableEntry = [&ClipboardData](const UAnimNextVariableEntry* Entry, const UAnimNextRigVMAssetEditorData* EditorData)
+	auto CopyVariableEntry = [&ClipboardData](const UAnimNextVariableEntry* Entry, const UUAFRigVMAssetEditorData* EditorData)
 	{
 		FVariableClipboardData VariableData;
 		VariableData.SoftSourceObjectPath = EditorData;
@@ -974,9 +974,9 @@ void FVariablesOutlinerMode::Copy() const
 	Selection.ForEachItem<FVariablesOutlinerCategoryItem>([&CopyVariableEntry, &ClipboardData](const FVariablesOutlinerCategoryItem& SelectedItem)
 	{
 		const FString& CategoryPath = SelectedItem.CategoryPath;
-		if (UAnimNextRigVMAsset* Asset = SelectedItem.WeakOwner.Get())
+		if (UUAFRigVMAsset* Asset = SelectedItem.WeakOwner.Get())
 		{
-			if (UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset))
+			if (UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset))
 			{
 				EditorData->ForEachEntryOfType<UAnimNextVariableEntry>([&CopyVariableEntry, &CategoryPath, &EditorData](const UAnimNextVariableEntry* VariableEntry)
 				{
@@ -997,7 +997,7 @@ void FVariablesOutlinerMode::Copy() const
 	{
 		if (UAnimNextVariableEntry* Entry = SelectedItem.WeakEntry.Get())
 		{
-			if (UAnimNextRigVMAssetEditorData* EditorData = CastChecked<UAnimNextRigVMAssetEditorData>(Entry->GetOuter()))
+			if (UUAFRigVMAssetEditorData* EditorData = CastChecked<UUAFRigVMAssetEditorData>(Entry->GetOuter()))
 			{
 				CopyVariableEntry(Entry, EditorData);
 			}
@@ -1073,7 +1073,7 @@ void FVariablesOutlinerMode::Cut() const
 
 	auto CutVariableEntry = [&ClipboardData](UAnimNextVariableEntry* Entry)
 	{
-		UAnimNextRigVMAssetEditorData* EditorData = CastChecked<UAnimNextRigVMAssetEditorData>(Entry->GetOuter());
+		UUAFRigVMAssetEditorData* EditorData = CastChecked<UUAFRigVMAssetEditorData>(Entry->GetOuter());
 		
 		FVariableClipboardData& VariableData = ClipboardData.Variables.AddDefaulted_GetRef();
 		VariableData.SoftSourceObjectPath = EditorData;
@@ -1094,15 +1094,15 @@ void FVariablesOutlinerMode::Cut() const
 
 	FScopedTransaction Transaction(LOCTEXT("CutVariables", "Cut Variable(s)"));
 	TArray<UAnimNextVariableEntry*> EntriesToCut;
-	TArray<UAnimNextRigVMAssetEditorData*> EditorDatas;
+	TArray<UUAFRigVMAssetEditorData*> EditorDatas;
 	
 	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
 	Selection.ForEachItem<FVariablesOutlinerCategoryItem>([&CutVariableEntry, &ClipboardData, &EntriesToCut, &EditorDatas](const FVariablesOutlinerCategoryItem& SelectedItem)
 	{
 		const FString& CategoryPath = SelectedItem.CategoryPath;
-		if (UAnimNextRigVMAsset* Asset = SelectedItem.WeakOwner.Get())
+		if (UUAFRigVMAsset* Asset = SelectedItem.WeakOwner.Get())
 		{
-			if (UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset))
+			if (UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset))
 			{
 				EditorData->ForEachEntryOfType<UAnimNextVariableEntry>([&CutVariableEntry, &CategoryPath, &EntriesToCut](UAnimNextVariableEntry* VariableEntry)
 				{
@@ -1123,7 +1123,7 @@ void FVariablesOutlinerMode::Cut() const
 	});
 	
 	
-	TMap<UAnimNextRigVMAssetEditorData*, TArray<FString>> CategoriesToCheck;
+	TMap<UUAFRigVMAssetEditorData*, TArray<FString>> CategoriesToCheck;
 	Selection.ForEachItem<FVariablesOutlinerEntryItem>([&EntriesToCut, &EditorDatas, &CategoriesToCheck](const FVariablesOutlinerEntryItem& SelectedItem)
 	{
 		if (UAnimNextVariableEntry* Entry = SelectedItem.WeakEntry.Get())
@@ -1135,12 +1135,12 @@ void FVariablesOutlinerMode::Cut() const
 			}
 		
 			EntriesToCut.Add(Entry);
-			EditorDatas.AddUnique(Entry->GetTypedOuter<UAnimNextRigVMAssetEditorData>());
+			EditorDatas.AddUnique(Entry->GetTypedOuter<UUAFRigVMAssetEditorData>());
 		}
 	});
 
 	TArray<TUniquePtr<FRigVMControllerCompileBracketScope>> RigVMScopes;
-	for (UAnimNextRigVMAssetEditorData* EditorData : EditorDatas)
+	for (UUAFRigVMAssetEditorData* EditorData : EditorDatas)
 	{
 		// Standalone SharedVariableAssets don't have a graph, and thus no controller
 		if (URigVMController* Controller = EditorData->GetOrCreateController())
@@ -1155,7 +1155,7 @@ void FVariablesOutlinerMode::Cut() const
 	}
 	
 	// Handle categories for cut variables (as the might end up empty)
-	for (TPair<UAnimNextRigVMAssetEditorData*, TArray<FString>> Pair : CategoriesToCheck)
+	for (TPair<UUAFRigVMAssetEditorData*, TArray<FString>> Pair : CategoriesToCheck)
 	{	
 		TArray<FString>& Categories = Pair.Value;
 		// Remove all non-empty categories
@@ -1180,7 +1180,7 @@ void FVariablesOutlinerMode::Cut() const
 	}
 }
 
-void FVariablesOutlinerMode::CheckOverlappingVariableNamesRecursively(const UAnimNextRigVMAssetEditorData* EditorData, const TArray<FName>& BaseVariableNames, TMap<FName, FSoftObjectPath>& OutOverlappingVariableNames) const
+void FVariablesOutlinerMode::CheckOverlappingVariableNamesRecursively(const UUAFRigVMAssetEditorData* EditorData, const TArray<FName>& BaseVariableNames, TMap<FName, FSoftObjectPath>& OutOverlappingVariableNames) const
 {
 	EditorData->ForEachEntryOfType<UAnimNextVariableEntry>([&BaseVariableNames, &OutOverlappingVariableNames, &EditorData](const UAnimNextVariableEntry* Entry)
 	{
@@ -1196,7 +1196,7 @@ void FVariablesOutlinerMode::CheckOverlappingVariableNamesRecursively(const UAni
 	{
 		if (const UAnimNextSharedVariables* SharedVariables = Entry->Asset.Get())
 		{
-			if (const UAnimNextRigVMAssetEditorData* SharedVariablesEditorData = UncookedOnly::FUtils::GetEditorData<const UAnimNextRigVMAssetEditorData>(SharedVariables))
+			if (const UUAFRigVMAssetEditorData* SharedVariablesEditorData = UncookedOnly::FUtils::GetEditorData<const UUAFRigVMAssetEditorData>(SharedVariables))
 			{
 				CheckOverlappingVariableNamesRecursively(SharedVariablesEditorData, BaseVariableNames, OutOverlappingVariableNames);
 			}
@@ -1216,7 +1216,7 @@ bool FVariablesOutlinerMode::CanPaste() const
 	const bool bSelectionIsCategory = Selection.Has<FVariablesOutlinerCategoryItem>();
 	const bool bSelectionIsAsset = Selection.Has<FOutlinerAssetItem>();
 
-	UAnimNextRigVMAsset* TargetAsset = nullptr;
+	UUAFRigVMAsset* TargetAsset = nullptr;
 	if (bSelectionIsCategory)
 	{
 		TArray<FVariablesOutlinerCategoryItem*> SelectedItems;
@@ -1262,7 +1262,7 @@ void FVariablesOutlinerMode::Paste() const
 
 	const FVariablesOutlinerCategoryItem* SelectedCategoryPtr = nullptr;
 
-	UAnimNextRigVMAsset* TargetAsset = nullptr;
+	UUAFRigVMAsset* TargetAsset = nullptr;
 	if (bSelectionIsCategory)
 	{
 		TArray<FVariablesOutlinerCategoryItem*> SelectedItems;
@@ -1304,7 +1304,7 @@ void FVariablesOutlinerMode::Paste() const
 			});
 		
 			TMap<FName, FSoftObjectPath> OverlappingVariableNames;
-			UAnimNextRigVMAssetEditorData* TargetEditorData = UncookedOnly::FUtils::GetEditorData(TargetAsset);
+			UUAFRigVMAssetEditorData* TargetEditorData = UncookedOnly::FUtils::GetEditorData(TargetAsset);
 			CheckOverlappingVariableNamesRecursively(TargetEditorData, PasteVariableNames, OverlappingVariableNames);
 			
 			if (OverlappingVariableNames.Num())
@@ -1329,7 +1329,7 @@ void FVariablesOutlinerMode::Paste() const
 			}
 		}
 
-		UAnimNextRigVMAssetEditorData* TargetEditorData = UncookedOnly::FUtils::GetEditorData(TargetAsset);
+		UUAFRigVMAssetEditorData* TargetEditorData = UncookedOnly::FUtils::GetEditorData(TargetAsset);
 		if (TargetEditorData && ClipboardData.Variables.Num())
 		{
 			FScopedTransaction Transaction(LOCTEXT("PasteVariables", "Paste Variable(s)"));
@@ -1385,9 +1385,9 @@ void FVariablesOutlinerMode::Paste() const
 
 				if (ClipboardData.bCutOperation)
 				{
-					if (UAnimNextRigVMAssetEditorData* CurrentEditorData = Cast<UAnimNextRigVMAssetEditorData>(SourceObjectPath.ResolveObject()))
+					if (UUAFRigVMAssetEditorData* CurrentEditorData = Cast<UUAFRigVMAssetEditorData>(SourceObjectPath.ResolveObject()))
 					{
-						UAnimNextRigVMAssetEditorData* NewEditorData = TargetEditorData;
+						UUAFRigVMAssetEditorData* NewEditorData = TargetEditorData;
 						
 						const FAnimNextSoftVariableReference FindReference = FAnimNextSoftVariableReference::FromName(VariableData.ParameterName, UncookedOnly::FUtils::GetAsset(CurrentEditorData));
 						const FAnimNextSoftVariableReference ReplaceReference = FAnimNextSoftVariableReference::FromName(VariableData.ParameterName, UncookedOnly::FUtils::GetAsset(NewEditorData));
@@ -1401,9 +1401,9 @@ void FVariablesOutlinerMode::Paste() const
 }
 
 
-void FVariablesOutlinerMode::AddCategory(TWeakObjectPtr<UAnimNextRigVMAssetEditorData> InWeakEditorData) const
+void FVariablesOutlinerMode::AddCategory(TWeakObjectPtr<UUAFRigVMAssetEditorData> InWeakEditorData) const
 {
-	if (UAnimNextRigVMAssetEditorData* EditorData = InWeakEditorData.Get())
+	if (UUAFRigVMAssetEditorData* EditorData = InWeakEditorData.Get())
 	{
 		auto GetCategoryName = [&EditorData]() -> FString
 		{
@@ -1450,7 +1450,7 @@ void FVariablesOutlinerMode::AddCategory(TWeakObjectPtr<UAnimNextRigVMAssetEdito
 		
 		if (SceneOutliner)
 		{
-			const FSoftObjectPath OwnerPath = EditorData->GetTypedOuter<UAnimNextRigVMAsset>();
+			const FSoftObjectPath OwnerPath = EditorData->GetTypedOuter<UUAFRigVMAsset>();
 			const FSceneOutlinerTreeItemID CategoryID = HashCombine(GetTypeHash(OwnerPath), GetTypeHash(NewCategoryName));
 			SceneOutliner->OnItemAdded(CategoryID, SceneOutliner::ENewItemAction::Select | SceneOutliner::ENewItemAction::Rename);
 		}
@@ -1468,7 +1468,7 @@ void FVariablesOutlinerMode::Duplicate() const
 		{
 			if (UAnimNextVariableEntry* VariableEntry = EntryItem.WeakEntry.Get())
 			{
-				if (UAnimNextRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+				if (UUAFRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UUAFRigVMAssetEditorData>())
 				{	
 					const FName VariableName = UncookedOnly::FUtils::GetValidVariableName(EditorData, VariableEntry->GetVariableName());
 					FString DefaultValueString;
@@ -1566,10 +1566,10 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 		return;
 	}
 
-	TMap<TWeakObjectPtr<UAnimNextRigVMAssetEditorData>, FString> AssetsAndCategoriesToAddTo;
+	TMap<TWeakObjectPtr<UUAFRigVMAssetEditorData>, FString> AssetsAndCategoriesToAddTo;
 	if (OutlinerContext->WeakEditorDatas.Num())
 	{
-		if (UAnimNextRigVMAssetEditorData* EditorData = OutlinerContext->WeakEditorDatas[0].Get())
+		if (UUAFRigVMAssetEditorData* EditorData = OutlinerContext->WeakEditorDatas[0].Get())
 		{
 			AssetsAndCategoriesToAddTo.Add(EditorData, TEXT(""));
 		}
@@ -1590,7 +1590,7 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 					continue;
 				}
 
-				UAnimNextRigVMAsset* Asset = nullptr;
+				UUAFRigVMAsset* Asset = nullptr;
 				FString Category;
 		
 				if (CategoryItem)
@@ -1608,7 +1608,7 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 					continue;
 				}
 
-				UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+				UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 				if(EditorData == nullptr)
 				{
 					continue;
@@ -1630,7 +1630,7 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 			{
 				for (auto& Pair : AssetsAndCategoriesToAddTo)
 				{
-					if (UAnimNextRigVMAssetEditorData* EditorData = Pair.Key.Get())
+					if (UUAFRigVMAssetEditorData* EditorData = Pair.Key.Get())
                     {
                         UAnimNextVariableSettings* Settings = GetMutableDefault<UAnimNextVariableSettings>();
                         FScopedTransaction Transaction(LOCTEXT("AddVariable", "Add Variable"));
@@ -1667,7 +1667,7 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 					TArray<FAssetData> ExistingSharedVariableReferences;
 					for (auto& Pair : AssetsAndCategoriesToAddTo)
 					{
-						if (UAnimNextRigVMAssetEditorData* EditorData = Pair.Key.Get())
+						if (UUAFRigVMAssetEditorData* EditorData = Pair.Key.Get())
 						{
 							EditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([&ExistingSharedVariableReferences](const UAnimNextSharedVariablesEntry* SharedVariablesEntry) -> bool
 							{
@@ -1692,7 +1692,7 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 							FScopedTransaction Transaction(LOCTEXT("AddSharedVariable", "Add Shared Variables"));
 							for (auto& Pair : AssetsAndCategoriesToAddTo)
 							{
-								if (UAnimNextRigVMAssetEditorData* EditorData = Pair.Key.Get())
+								if (UUAFRigVMAssetEditorData* EditorData = Pair.Key.Get())
 								{
 									EditorData->AddSharedVariables(SharedVariables);
 								}
@@ -1738,7 +1738,7 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 					TArray<FAssetData> ExistingSharedVariableReferences;
 					for (auto& Pair : AssetsAndCategoriesToAddTo)
 					{
-						if (UAnimNextRigVMAssetEditorData* EditorData = Pair.Key.Get())
+						if (UUAFRigVMAssetEditorData* EditorData = Pair.Key.Get())
 						{
 							EditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([&ExistingSharedVariableStructPaths](const UAnimNextSharedVariablesEntry* SharedVariablesEntry) -> bool
 							{
@@ -1804,7 +1804,7 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 									FScopedTransaction Transaction(LOCTEXT("AddNativeSharedVariable", "Add Native Shared Variables"));
 									for (auto& Pair : AssetsAndCategoriesToAddTo)
 									{
-										if (UAnimNextRigVMAssetEditorData* EditorData = Pair.Key.Get())
+										if (UUAFRigVMAssetEditorData* EditorData = Pair.Key.Get())
 										{									
 											EditorData->AddSharedVariablesStruct(InStruct);
 										}
@@ -1847,13 +1847,13 @@ void FVariablesOutlinerMode::CreateSharedVariablesAssets() const
 		}
 	});
 
-	TArray<UAnimNextRigVMAssetEditorData*> UniqueOuterEditorDatas;
+	TArray<UUAFRigVMAssetEditorData*> UniqueOuterEditorDatas;
 	
 	TArray<FOutlinerAssetItem*> AssetItems;
 	Selection.Get<FOutlinerAssetItem>(AssetItems);
 	if (AssetItems.Num() == 1)
 	{
-		UAnimNextRigVMAsset* Asset = AssetItems[0]->SoftAsset.LoadSynchronous();
+		UUAFRigVMAsset* Asset = AssetItems[0]->SoftAsset.LoadSynchronous();
 		UniqueOuterEditorDatas.AddUnique(UncookedOnly::FUtils::GetEditorData(Asset));
 	}
 
@@ -1903,11 +1903,11 @@ void FVariablesOutlinerMode::CreateSharedVariablesAssets() const
 			// Force variable to be public as its being moved to SharedVariables asset
 			Entry->SetExportAccessSpecifier(EAnimNextExportAccessSpecifier::Public);
 
-			UniqueOuterEditorDatas.AddUnique(Entry->GetTypedOuter<UAnimNextRigVMAssetEditorData>());
+			UniqueOuterEditorDatas.AddUnique(Entry->GetTypedOuter<UUAFRigVMAssetEditorData>());
 			UncookedOnly::FUtils::MoveVariableToAsset(Entry, NewSharedVariables);
 		}
 
-		for (UAnimNextRigVMAssetEditorData* OuterEditorData : UniqueOuterEditorDatas)
+		for (UUAFRigVMAssetEditorData* OuterEditorData : UniqueOuterEditorDatas)
 		{
 			OuterEditorData->AddSharedVariables(NewSharedVariables);
 		}
@@ -1927,12 +1927,12 @@ bool FVariablesOutlinerMode::CanCreateSharedVariablesAssets() const
 	bool bSelectionContainsNativeSharedVariablesStructProperty = false;
 
 	// Prevent moving from an assets which would leave it empty (removing all variables)
-	TMap<const UAnimNextRigVMAssetEditorData*, int32> EditorDataToNumRemainingVariables;
+	TMap<const UUAFRigVMAssetEditorData*, int32> EditorDataToNumRemainingVariables;
 	Selection.ForEachItem<FVariablesOutlinerEntryItem>([&EditorDataToNumRemainingVariables, &bSelectionContainsNativeSharedVariablesStructProperty](const FVariablesOutlinerEntryItem& Item)
 	{
 		if (const UAnimNextVariableEntry* VariableEntry = Item.WeakEntry.Get())
 		{
-			if (const UAnimNextRigVMAssetEditorData* EditorData = CastChecked<UAnimNextRigVMAssetEditorData>(VariableEntry->GetOuter()))
+			if (const UUAFRigVMAssetEditorData* EditorData = CastChecked<UUAFRigVMAssetEditorData>(VariableEntry->GetOuter()))
 			{
 				if (int32* ExistingEntryValue = EditorDataToNumRemainingVariables.Find(EditorData))
 				{

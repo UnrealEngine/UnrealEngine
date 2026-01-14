@@ -5,7 +5,7 @@
 #include "AnimNextVariableReference.h"
 #include "UObject/SoftObjectPath.h"
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 struct FAnimNextVariableReference;
 
 // A soft reference to an AnimNext variable

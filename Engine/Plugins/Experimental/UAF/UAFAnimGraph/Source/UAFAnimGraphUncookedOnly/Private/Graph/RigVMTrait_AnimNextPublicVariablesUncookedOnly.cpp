@@ -33,14 +33,14 @@ void FPublicVariablesImpl::GetProgrammaticPins(const FRigVMTrait_AnimNextPublicV
 		return;
 	}
 
-	UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InTrait.InternalAsset.Get());
+	UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(InTrait.InternalAsset.Get());
 	if(EditorData == nullptr)
 	{
 		return;
 	}
 
-	TArray<UAnimNextRigVMAssetEditorData::FVariableInfo> PublicVariablesInfoArray;
-	EditorData->GetAllVariables(PublicVariablesInfoArray, UAnimNextRigVMAssetEditorData::EVariableRecursion::SelfOnly, UAnimNextRigVMAssetEditorData::EVariableAccessFilter::PublicOnly);
+	TArray<UUAFRigVMAssetEditorData::FVariableInfo> PublicVariablesInfoArray;
+	EditorData->GetAllVariables(PublicVariablesInfoArray, UUAFRigVMAssetEditorData::EVariableRecursion::SelfOnly, UUAFRigVMAssetEditorData::EVariableAccessFilter::PublicOnly);
 	if(PublicVariablesInfoArray.Num() == 0)
 	{
 		return;
@@ -54,12 +54,12 @@ void FPublicVariablesImpl::GetProgrammaticPins(const FRigVMTrait_AnimNextPublicV
 	// Maintain trait sorted order
 	for (FName VariableName : InTrait.InternalVariableNames)
 	{
-		auto FindMatchingName = [&VariableName](const UAnimNextRigVMAssetEditorData::FVariableInfo& InVariableInfo)
+		auto FindMatchingName = [&VariableName](const UUAFRigVMAssetEditorData::FVariableInfo& InVariableInfo)
 		{
 			return InVariableInfo.Name == VariableName;
 		};
 
-		if (UAnimNextRigVMAssetEditorData::FVariableInfo* PublicVariablePtr = PublicVariablesInfoArray.FindByPredicate(FindMatchingName))
+		if (UUAFRigVMAssetEditorData::FVariableInfo* PublicVariablePtr = PublicVariablesInfoArray.FindByPredicate(FindMatchingName))
 		{
 			Descs.Emplace(PublicVariablePtr->Name, PublicVariablePtr->Property);
 			Values.Emplace(PublicVariablePtr->DefaultValue);

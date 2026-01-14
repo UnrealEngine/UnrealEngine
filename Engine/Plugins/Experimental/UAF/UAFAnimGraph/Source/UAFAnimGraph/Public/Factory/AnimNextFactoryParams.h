@@ -12,7 +12,7 @@
 struct FAnimNextAnimGraphFactoryMethod;
 struct FAnimNextGraphInstance;
 class UAnimNextAnimGraphSettings;
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 struct FAnimNextFactoryParams;
 struct FAnimNextGraphInstanceTaskInstanceData;
 

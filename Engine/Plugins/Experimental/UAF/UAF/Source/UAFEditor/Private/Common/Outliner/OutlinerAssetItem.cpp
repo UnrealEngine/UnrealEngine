@@ -262,7 +262,7 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 			FTextBuilder TextBuilder;
 			TextBuilder.AppendLine(LOCTEXT("ModifiedTooltip", "Modified"));
 
-			if(UAnimNextRigVMAsset* Asset = Item->SoftAsset.Get())
+			if(UUAFRigVMAsset* Asset = Item->SoftAsset.Get())
 			{
 				const UPackage* Package = Asset->GetPackage();
 				check(Package);
@@ -281,7 +281,7 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 	{
 		if (const TSharedPtr<FOutlinerAssetItem> Item = TreeItem.Pin())
 		{
-			if(UAnimNextRigVMAsset* Asset = Item->SoftAsset.Get())
+			if(UUAFRigVMAsset* Asset = Item->SoftAsset.Get())
 			{
 				bool bIsDirty = false;
 				const UPackage* Package = Asset->GetPackage();
@@ -301,7 +301,7 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 	{
 		if (const TSharedPtr<FOutlinerAssetItem> Item = TreeItem.Pin())
 		{
-			if(UAnimNextRigVMAsset* Asset = Item->SoftAsset.Get())
+			if(UUAFRigVMAsset* Asset = Item->SoftAsset.Get())
 			{
 				bool bIsDirty = false;
 				const UPackage* Package = Asset->GetPackage();
@@ -321,7 +321,7 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 	{
 		if (const TSharedPtr<FOutlinerAssetItem> Item = TreeItem.Pin())
 		{
-			UAnimNextRigVMAsset* Asset = Item->SoftAsset.Get();
+			UUAFRigVMAsset* Asset = Item->SoftAsset.Get();
 			return Asset != nullptr ? EVisibility::Collapsed : EVisibility::Visible;
 		}
 		return EVisibility::Collapsed;
@@ -340,7 +340,7 @@ class SOutlinerAssetLabel : FSceneOutlinerCommonLabelData, public SCompoundWidge
 	{
 		if (const TSharedPtr<FOutlinerAssetItem> Item = TreeItem.Pin())
 		{
-			UAnimNextRigVMAsset* Asset = Item->SoftAsset.Get();
+			UUAFRigVMAsset* Asset = Item->SoftAsset.Get();
 			return Asset != nullptr ? FSlateIconFinder::FindIconBrushForClass(Asset->GetClass()) : FAppStyle::Get().GetBrush("ClassIcon.Object");
 		}
 		return FAppStyle::Get().GetBrush("ClassIcon.Object");
@@ -429,7 +429,7 @@ FString FOutlinerAssetItem::GetPackageName() const
 
 void FOutlinerAssetItem::Rename(const FText& InNewName) const
 {
-	UAnimNextRigVMAsset* Asset = SoftAsset.Get();
+	UUAFRigVMAsset* Asset = SoftAsset.Get();
 	if(Asset == nullptr)
 	{
 		return;
@@ -443,7 +443,7 @@ void FOutlinerAssetItem::Rename(const FText& InNewName) const
 
 bool FOutlinerAssetItem::ValidateName(const FText& InNewName, FText& OutErrorMessage) const
 {
-	UAnimNextRigVMAsset* Asset = SoftAsset.Get();
+	UUAFRigVMAsset* Asset = SoftAsset.Get();
 	if(Asset == nullptr)
 	{
 		OutErrorMessage = LOCTEXT("InvalidAssetError", "Asset is invalid");
@@ -471,7 +471,7 @@ bool FOutlinerAssetItem::ValidateName(const FText& InNewName, FText& OutErrorMes
 	}
 
 	FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-	TWeakPtr<IAssetTypeActions> WeakAssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(UAnimNextRigVMAsset::StaticClass());
+	TWeakPtr<IAssetTypeActions> WeakAssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(UUAFRigVMAsset::StaticClass());
 	if (TSharedPtr<IAssetTypeActions> AssetTypeActions = WeakAssetTypeActions.Pin())
 	{
 		if (!AssetTypeActions->CanRename(FAssetData(Asset), &OutErrorMessage))
@@ -512,9 +512,9 @@ FReply FOutlinerAssetItem::OnSharedVariableWidgetMouseUp(const FGeometry& Geomet
 
 FReply FOutlinerAssetItem::OnRemoveSharedVariable(const FSoftObjectPath ClickedSharedVariablesPath) const
 {
-	if (UAnimNextRigVMAsset* Asset = SoftAsset.Get())
+	if (UUAFRigVMAsset* Asset = SoftAsset.Get())
 	{
-		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+		UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 
 		if (UncookedOnly::FUtils::RemoveSharedVariablesReference(EditorData, ClickedSharedVariablesPath))
 		{

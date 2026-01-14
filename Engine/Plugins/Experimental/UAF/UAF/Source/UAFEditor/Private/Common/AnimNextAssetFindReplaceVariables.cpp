@@ -59,7 +59,7 @@ FString UAnimNextAssetFindReplaceVariables::GetFindResultStringFromAssetData(con
 
 TConstArrayView<UClass*> UAnimNextAssetFindReplaceVariables::GetSupportedAssetTypes() const
 {
-	static UClass* Types[] = { UAnimNextRigVMAsset::StaticClass() };
+	static UClass* Types[] = { UUAFRigVMAsset::StaticClass() };
 	return Types;
 }
 
@@ -72,7 +72,7 @@ bool UAnimNextAssetFindReplaceVariables::ShouldFilterOutAsset(const FAssetData& 
 		{
 			if (const UObject* FocusedObject = SharedWorkspaceEditor->GetFocusedWorkspaceDocument().Object)
 			{
-				if (InAssetData.GetSoftObjectPath() != FSoftObjectPath(FocusedObject->GetTypedOuter<UAnimNextRigVMAsset>()))
+				if (InAssetData.GetSoftObjectPath() != FSoftObjectPath(FocusedObject->GetTypedOuter<UUAFRigVMAsset>()))
 				{
 					return true;
 				}
@@ -107,9 +107,9 @@ bool UAnimNextAssetFindReplaceVariables::ShouldFilterOutAsset(const FAssetData& 
 
 void UAnimNextAssetFindReplaceVariables::ReplaceInAsset(const FAssetData& InAssetData) const
 {
-	if (UAnimNextRigVMAsset* RigVMAsset = Cast<UAnimNextRigVMAsset>(InAssetData.GetAsset()))
+	if (UUAFRigVMAsset* RigVMAsset = Cast<UUAFRigVMAsset>(InAssetData.GetAsset()))
 	{
-		if (UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(RigVMAsset))
+		if (UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(RigVMAsset))
 		{
 			UE::UAF::UncookedOnly::FUtils::ReplaceVariableReferences(EditorData, SearchReference, ReplaceReference);
 		}		
@@ -118,9 +118,9 @@ void UAnimNextAssetFindReplaceVariables::ReplaceInAsset(const FAssetData& InAsse
 
 void UAnimNextAssetFindReplaceVariables::RemoveInAsset(const FAssetData& InAssetData) const
 {	
-	if (UAnimNextRigVMAsset* RigVMAsset = Cast<UAnimNextRigVMAsset>(InAssetData.GetAsset()))
+	if (UUAFRigVMAsset* RigVMAsset = Cast<UUAFRigVMAsset>(InAssetData.GetAsset()))
 	{
-		if (UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(RigVMAsset))
+		if (UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(RigVMAsset))
 		{
 			// Replace with None reference (removes nodes)
 			UE::UAF::UncookedOnly::FUtils::ReplaceVariableReferences(EditorData, SearchReference, FAnimNextSoftVariableReference());
@@ -258,14 +258,14 @@ TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
       		{
       			const UE::Workspace::FWorkspaceDocument& Document = SharedWorkspaceEditor->GetFocusedWorkspaceDocument();
   
-      			TArray<const UAnimNextRigVMAsset*> AssetsInExportChain;
-      			Document.Export.GetAssetsOfType<const UAnimNextRigVMAsset>(AssetsInExportChain, true);
+      			TArray<const UUAFRigVMAsset*> AssetsInExportChain;
+      			Document.Export.GetAssetsOfType<const UUAFRigVMAsset>(AssetsInExportChain, true);
   
-      			auto ProcessAsset = [&AssetsInExportChain](const UAnimNextRigVMAsset* InAsset)
+      			auto ProcessAsset = [&AssetsInExportChain](const UUAFRigVMAsset* InAsset)
       			{
       				if (InAsset)
       				{
-      					const UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<const UAnimNextRigVMAssetEditorData,const UAnimNextRigVMAsset>(InAsset);
+      					const UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<const UUAFRigVMAssetEditorData,const UUAFRigVMAsset>(InAsset);
       					EditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([&AssetsInExportChain](const UAnimNextSharedVariablesEntry* VariablesEntry)
       					{
       						// [TODO] struct, currently doesn't have any exports so cannot filter against them
@@ -281,7 +281,7 @@ TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
       	
       			for (int32 AssetIndex = 0; AssetIndex < AssetsInExportChain.Num(); ++AssetIndex)
       			{
-      				const UAnimNextRigVMAsset* Asset = AssetsInExportChain[AssetIndex];
+      				const UUAFRigVMAsset* Asset = AssetsInExportChain[AssetIndex];
       				// This can append to AssetsInExportChain array so it handles recursive shared variable references
       				ProcessAsset(Asset);
       			}
@@ -421,7 +421,7 @@ TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
 
 void UAnimNextAssetFindReplaceVariables::SetFindReferenceFromEntry(const UAnimNextVariableEntry* InVariableEntry)
 {
-	SearchReference = FAnimNextSoftVariableReference::FromName(InVariableEntry->GetVariableName(), InVariableEntry->GetTypedOuter<UAnimNextRigVMAsset>());;
+	SearchReference = FAnimNextSoftVariableReference::FromName(InVariableEntry->GetVariableName(), InVariableEntry->GetTypedOuter<UUAFRigVMAsset>());;
 	SearchType = InVariableEntry->GetType();
 
 	RequestRefreshSearchResults();

@@ -10,10 +10,10 @@
 #include "WorkflowOrientedApp/WorkflowTabFactory.h"
 
 enum class EAnimNextEditorDataNotifType : uint8;
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 struct FWorkspaceOutlinerItemExport;
 class SPositiveActionButton;
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 
 namespace UE::Workspace
 {
@@ -37,7 +37,7 @@ class SVariablesView : public SCompoundWidget
 	void SetExportDirectly(const FWorkspaceOutlinerItemExport& InExport) const;
 private:
 	void HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument) const;	
-	void OnEditorDataModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject) const;
+	void OnEditorDataModified(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject) const;
 
 private:
 	friend struct FAnimNextVariablesTabSummoner;

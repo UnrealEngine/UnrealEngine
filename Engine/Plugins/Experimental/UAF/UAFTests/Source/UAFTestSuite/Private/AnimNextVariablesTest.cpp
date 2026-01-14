@@ -229,10 +229,10 @@ bool FVariables::RunTest(const FString& InParameters)
 	ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
 
 	UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), UUAFSystemFactory::StaticClass());
-	UAnimNextRigVMAsset* Asset = CastChecked<UAnimNextRigVMAsset>(Factory->FactoryCreateNew(UUAFSystem::StaticClass(), GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
+	UUAFRigVMAsset* Asset = CastChecked<UUAFRigVMAsset>(Factory->FactoryCreateNew(UUAFSystem::StaticClass(), GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
 	UE_RETURN_ON_ERROR(Asset != nullptr, "FVariables -> Failed to create asset");
 
-	UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+	UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 	UE_RETURN_ON_ERROR(EditorData != nullptr, "FVariables -> Asset has no editor data.");
 
 	// Add variables
@@ -331,7 +331,7 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 	UUAFSystem* Asset = CastChecked<UUAFSystem>(Factory->FactoryCreateNew(UUAFSystem::StaticClass(), GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
 	UE_RETURN_ON_ERROR(Asset != nullptr, "FVariables_UOLBindings -> Failed to create asset");
 
-	UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+	UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 	UE_RETURN_ON_ERROR(EditorData != nullptr, "FVariables_UOLBindings -> Asset has no editor data.");
 
 	UniversalObjectLocator::FParseStringParams ParseStringParams;
@@ -499,7 +499,7 @@ bool FVariables_Shared::RunTest(const FString& InParameters)
 	UUAFSystem* Asset = CastChecked<UUAFSystem>(Factory->FactoryCreateNew(UUAFSystem::StaticClass(), GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
 	UE_RETURN_ON_ERROR(Asset != nullptr, "FVariables_Shared -> Failed to create asset");
 
-	UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+	UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 	UE_RETURN_ON_ERROR(EditorData != nullptr, "FVariables_Shared -> Asset has no editor data.");
 
 	UAnimNextSharedVariablesEntry* Entry = EditorData->AddSharedVariablesStruct(FAnimNextParamTypeTestStruct::StaticStruct());
@@ -522,9 +522,9 @@ bool FVariables_Shared::RunTest(const FString& InParameters)
 	Private::FTestReadWrite::Test<FAnimNextParamType>(*this, Instance, TEXT("Struct"), FAnimNextParamType::GetType<FAnimNextParamType>());
 	Private::FTestReadWrite::Test<FVector>(*this, Instance, TEXT("Vector"), FVector(1.0f, 2.0f, 3.0f));
 	Private::FTestReadWrite::Test<FTransform>(*this, Instance, TEXT("Transform"), FTransform(FQuat::MakeFromRotator(FRotator(1.0f, 2.0f, 3.0f)), FVector(3.0f, 2.0f, 1.0f), FVector(1.0f, 2.0f, 3.0f)));
-	Private::FTestReadWrite::Test<TObjectPtr<UObject>>(*this, Instance, TEXT("Object"), UAnimNextRigVMAsset::StaticClass()->GetDefaultObject());
-	Private::FTestReadWrite::Test<TObjectPtr<UClass>>(*this, Instance, TEXT("Class"), UAnimNextRigVMAsset::StaticClass());
-	Private::FTestReadWrite::Test<TSubclassOf<UObject>>(*this, Instance, TEXT("SubclassOf"), UAnimNextRigVMAsset::StaticClass());
+	Private::FTestReadWrite::Test<TObjectPtr<UObject>>(*this, Instance, TEXT("Object"), UUAFRigVMAsset::StaticClass()->GetDefaultObject());
+	Private::FTestReadWrite::Test<TObjectPtr<UClass>>(*this, Instance, TEXT("Class"), UUAFRigVMAsset::StaticClass());
+	Private::FTestReadWrite::Test<TSubclassOf<UObject>>(*this, Instance, TEXT("SubclassOf"), UUAFRigVMAsset::StaticClass());
 	// TODO: Soft obj/class ptrs not supported yet in RigVM
 //	Private::FTestReadWrite::Test<TSoftObjectPtr<UObject>>(*this, Instance, TEXT("SoftObjectPtr"), UAnimNextRigVMAsset::StaticClass()->GetDefaultObject());
 //	Private::FTestReadWrite::Test<TSoftClassPtr<UObject>>(*this, Instance, TEXT("SoftClassPtr"), UAnimNextRigVMAsset::StaticClass());
@@ -541,9 +541,9 @@ bool FVariables_Shared::RunTest(const FString& InParameters)
 	Private::FTestReadWrite::Test<TArray<FAnimNextParamType>>(*this, Instance, TEXT("StructArray"), { FAnimNextParamType::GetType<FAnimNextParamType>() });
 	Private::FTestReadWrite::Test<TArray<FVector>>(*this, Instance, TEXT("VectorArray"), { FVector(1.0f, 2.0f, 3.0f) });
 	Private::FTestReadWrite::Test<TArray<FTransform>>(*this, Instance, TEXT("TransformArray"), { FTransform(FQuat::MakeFromRotator(FRotator(1.0f, 2.0f, 3.0f)), FVector(3.0f, 2.0f, 1.0f), FVector(1.0f, 2.0f, 3.0f)) });
-	Private::FTestReadWrite::Test<TArray<TObjectPtr<UObject>>>(*this, Instance, TEXT("ObjectArray"), { UAnimNextRigVMAsset::StaticClass()->GetDefaultObject() });
-	Private::FTestReadWrite::Test<TArray<TObjectPtr<UClass>>>(*this, Instance, TEXT("ClassArray"), { UAnimNextRigVMAsset::StaticClass() });
-	Private::FTestReadWrite::Test<TArray<TSubclassOf<UObject>>>(*this, Instance, TEXT("SubclassOfArray"), { UAnimNextRigVMAsset::StaticClass() });
+	Private::FTestReadWrite::Test<TArray<TObjectPtr<UObject>>>(*this, Instance, TEXT("ObjectArray"), { UUAFRigVMAsset::StaticClass()->GetDefaultObject() });
+	Private::FTestReadWrite::Test<TArray<TObjectPtr<UClass>>>(*this, Instance, TEXT("ClassArray"), { UUAFRigVMAsset::StaticClass() });
+	Private::FTestReadWrite::Test<TArray<TSubclassOf<UObject>>>(*this, Instance, TEXT("SubclassOfArray"), { UUAFRigVMAsset::StaticClass() });
 	// TODO: Soft obj/class ptrs not supported yet in RigVM
 //	Private::FTestReadWrite::Test<TArray<TSoftObjectPtr<UObject>>>(*this, Instance, TEXT("SoftObjectPtrArray"), { UAnimNextRigVMAsset::StaticClass()->GetDefaultObject() });
 //	Private::FTestReadWrite::Test<TArray<TSoftClassPtr<UObject>>>(*this, Instance, TEXT("SoftClassPtrArray"), { UAnimNextRigVMAsset::StaticClass() });
@@ -581,9 +581,9 @@ bool FVariables_Shared::RunTest(const FString& InParameters)
 		TestValue(TEXT("Struct"), InStruct.Struct, FAnimNextParamType::GetType<FAnimNextParamType>());
 		TestValue(TEXT("Vector"), InStruct.Vector, FVector(1.0f, 2.0f, 3.0f));
 		TestValue(TEXT("Transform"), InStruct.Transform, FTransform(FQuat::MakeFromRotator(FRotator(1.0f, 2.0f, 3.0f)), FVector(3.0f, 2.0f, 1.0f), FVector(1.0f, 2.0f, 3.0f)));
-		TestValue(TEXT("Object"), InStruct.Object, UAnimNextRigVMAsset::StaticClass()->GetDefaultObject());
-		TestValue(TEXT("Class"), InStruct.Class, UAnimNextRigVMAsset::StaticClass());
-		TestValue(TEXT("SubclassOf"), InStruct.SubclassOf, UAnimNextRigVMAsset::StaticClass());
+		TestValue(TEXT("Object"), InStruct.Object, UUAFRigVMAsset::StaticClass()->GetDefaultObject());
+		TestValue(TEXT("Class"), InStruct.Class, UUAFRigVMAsset::StaticClass());
+		TestValue(TEXT("SubclassOf"), InStruct.SubclassOf, UUAFRigVMAsset::StaticClass());
 		// TODO: Soft obj/class ptrs not supported yet in RigVM
 	//	TestValue(TEXT("SoftObjectPtr"), InStruct.SoftObjectPtr, UAnimNextRigVMAsset::StaticClass()->GetDefaultObject());
 	//	TestValue(TEXT("SoftClassPtr"), InStruct.SoftClassPtr, UAnimNextRigVMAsset::StaticClass());

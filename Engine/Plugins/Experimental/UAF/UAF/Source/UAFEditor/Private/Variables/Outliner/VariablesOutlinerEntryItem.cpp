@@ -22,7 +22,7 @@ namespace UE::UAF::Editor
 const FSceneOutlinerTreeItemType FVariablesOutlinerEntryItem::Type(&FOutlinerEntryItem::Type);
 
 FVariablesOutlinerEntryItem::FVariablesOutlinerEntryItem(const FVariablesOutlinerEntryItem::FItemData& InItemData)
-: FOutlinerEntryItem(FVariablesOutlinerEntryItem::Type, { InItemData.Entry ? InItemData.Entry ->GetTypedOuter<UAnimNextRigVMAsset>() : nullptr, InItemData.SortValue })
+: FOutlinerEntryItem(FVariablesOutlinerEntryItem::Type, { InItemData.Entry ? InItemData.Entry ->GetTypedOuter<UUAFRigVMAsset>() : nullptr, InItemData.SortValue })
 	, WeakEntry(InItemData.Entry)
 	, PropertyPath(InItemData.Property)
 	, bStructOwner(InItemData.Property != nullptr)
@@ -48,7 +48,7 @@ FSceneOutlinerTreeItemID FVariablesOutlinerEntryItem::GetID() const
 
 FString FVariablesOutlinerEntryItem::GetDisplayString() const
 {
-	if(UAnimNextRigVMAssetEntry* Entry = WeakEntry.Get())
+	if(UUAFRigVMAssetEntry* Entry = WeakEntry.Get())
 	{
 		return Entry->GetDisplayName().ToString();
 	}
@@ -62,7 +62,7 @@ FString FVariablesOutlinerEntryItem::GetDisplayString() const
 
 FString FVariablesOutlinerEntryItem::GetPackageName() const
 {
-	if(UAnimNextRigVMAssetEntry* Entry = WeakEntry.Get())
+	if(UUAFRigVMAssetEntry* Entry = WeakEntry.Get())
 	{
 		return Entry->GetPackage()->GetName();
 	}
@@ -76,7 +76,7 @@ FString FVariablesOutlinerEntryItem::GetPackageName() const
 
 void FVariablesOutlinerEntryItem::Rename(const FText& InNewName) const
 {
-	if(UAnimNextRigVMAssetEntry* Entry = WeakEntry.Get())
+	if(UUAFRigVMAssetEntry* Entry = WeakEntry.Get())
 	{
 		FScopedTransaction Transaction(LOCTEXT("RenameVariable", "Rename variable"));
 		const FName NewName = FName(*InNewName.ToString());
@@ -93,7 +93,7 @@ bool FVariablesOutlinerEntryItem::ValidateName(const FText& InNewName, FText& Ou
 		return false;
 	}
 
-	UAnimNextRigVMAssetEditorData* EditorData = Entry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+	UUAFRigVMAssetEditorData* EditorData = Entry->GetTypedOuter<UUAFRigVMAssetEditorData>();
 	if(EditorData == nullptr)
 	{
 		OutErrorMessage = LOCTEXT("InvalidEditorDataError", "Variable has invalid editor data");
@@ -108,7 +108,7 @@ bool FVariablesOutlinerEntryItem::ValidateName(const FText& InNewName, FText& Ou
 
 	FName Name(*NewString);
 	// Cannot have two entries with matching names
-	UAnimNextRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(Name);
+	UUAFRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(Name);
 	if(ExistingEntry && ExistingEntry != Entry)
 	{
 		OutErrorMessage = LOCTEXT("NameExistsError", "Variable name already exists in this asset");
@@ -120,7 +120,7 @@ bool FVariablesOutlinerEntryItem::ValidateName(const FText& InNewName, FText& Ou
 
 void FVariablesOutlinerEntryItem::SetAccessSpecifier(const EAnimNextExportAccessSpecifier& InSpecifier) const
 {
-	IAnimNextRigVMExportInterface* Export = Cast<IAnimNextRigVMExportInterface>(WeakEntry.Get());
+	IUAFRigVMExportInterface* Export = Cast<IUAFRigVMExportInterface>(WeakEntry.Get());
 	if(Export == nullptr)
 	{
 		return;
@@ -132,7 +132,7 @@ void FVariablesOutlinerEntryItem::SetAccessSpecifier(const EAnimNextExportAccess
 
 EAnimNextExportAccessSpecifier FVariablesOutlinerEntryItem::GetAccessSpecifier() const
 {
-	IAnimNextRigVMExportInterface* Export = Cast<IAnimNextRigVMExportInterface>(WeakEntry.Get());
+	IUAFRigVMExportInterface* Export = Cast<IUAFRigVMExportInterface>(WeakEntry.Get());
 	if(Export == nullptr)
 	{
 		return EAnimNextExportAccessSpecifier::Private;
@@ -145,7 +145,7 @@ bool FVariablesOutlinerEntryItem::CanSetAccessSpecifier() const
 {
 	if (UAnimNextVariableEntry* Entry = WeakEntry.Get())
 	{
-		if (UAnimNextRigVMAsset* OuterAsset = Entry->GetTypedOuter<UAnimNextRigVMAsset>())
+		if (UUAFRigVMAsset* OuterAsset = Entry->GetTypedOuter<UUAFRigVMAsset>())
 		{
 			// Disable toggling public/private for pure UAnimNextSharedVariables objects				
 			return ExactCast<UAnimNextSharedVariables>(OuterAsset) == nullptr;	

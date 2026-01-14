@@ -18,7 +18,7 @@
 #define UE_API UAFUNCOOKEDONLY_API
 
 enum class ERigVMGraphNotifType : uint8;
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 class UAnimNextEdGraph;
 class UAnimNextSharedVariablesEntry;
 class UAnimNextWorkspaceEditorMode;
@@ -91,89 +91,89 @@ namespace UE::UAF::Tests
 enum class EAnimNextEditorDataNotifType : uint8
 {
 	PropertyChanged,	// An property was changed (Subject == UObject)
-	EntryAdded,		// An entry has been added (Subject == UAnimNextRigVMAssetEntry)
-	EntryRemoved,	// An entry has been removed (Subject == UAnimNextRigVMAssetEditorData)
-	EntryRenamed,	// An entry has been renamed (Subject == UAnimNextRigVMAssetEntry)
-	EntryAccessSpecifierChanged,	// An entry access specifier has been changed (Subject == UAnimNextRigVMAssetEntry)
+	EntryAdded,		// An entry has been added (Subject == UUAFVMAssetEntry)
+	EntryRemoved,	// An entry has been removed (Subject == UUAFRigVMAssetEditorData)
+	EntryRenamed,	// An entry has been renamed (Subject == UUAFRigVMAssetEntry)
+	EntryAccessSpecifierChanged,	// An entry access specifier has been changed (Subject == UUAFRigVMAssetEntry)
 	VariableTypeChanged,	// A variable entry type changed (Subject == UAnimNextVariableEntry)
 	UndoRedo,		// Transaction was performed (Subject == UObject)
 	VariableDefaultValueChanged,	// A variable entry default value changed (Subject == UAnimNextVariableEntry)
 	VariableBindingChanged,	// A variable entry binding changed (Subject == UAnimNextVariableEntry)
 	VariableCategoryChanged, // A variable entry its category changed (Subject == UAnimNextVariableEntry)
-	CategoryAdded, // A category has been added (Subject == UAnimNextRigVMAssetEditorData)
-	CategoryChanged, // A category has been changed (Subject == UAnimNextRigVMAssetEditorData)
-	CategoryRemoved, // A category has been removed (Subject == UAnimNextRigVMAssetEditorData)
-	VariablesReordered,  // Asset entries have been reordered (Subject == UAnimNextRigVMAssetEditorData)
+	CategoryAdded, // A category has been added (Subject == UUAFRigVMAssetEditorData)
+	CategoryChanged, // A category has been changed (Subject == UUAFRigVMAssetEditorData)
+	CategoryRemoved, // A category has been removed (Subject == UUAFRigVMAssetEditorData)
+	VariablesReordered,  // Asset entries have been reordered (Subject == UUAFRigVMAssetEditorData)
 };
 
 namespace UE::UAF::UncookedOnly
 {
 	// A delegate for subscribing / reacting to editor data modifications.
-	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnEditorDataModified, UAnimNextRigVMAssetEditorData* /* InEditorData */, EAnimNextEditorDataNotifType /* InType */, UObject* /* InSubject */);
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnEditorDataModified, UUAFRigVMAssetEditorData* /* InEditorData */, EAnimNextEditorDataNotifType /* InType */, UObject* /* InSubject */);
 
 	// An interaction bracket count reached 0
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnInteractionBracketFinished, UAnimNextRigVMAssetEditorData* /* InEditorData */);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnInteractionBracketFinished, UUAFRigVMAssetEditorData* /* InEditorData */);
 }
 
-// Script-callable editor API hoisted onto UAnimNextRigVMAsset
+// Script-callable editor API hoisted onto UUAFRigVMAsset
 UCLASS()
-class UAnimNextRigVMAssetLibrary : public UBlueprintFunctionLibrary
+class UUAFRigVMAssetLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 
 public:
 	/** Finds an entry in an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static UAFUNCOOKEDONLY_API UAnimNextRigVMAssetEntry* FindEntry(UAnimNextRigVMAsset* InAsset, FName InName);
+	static UAFUNCOOKEDONLY_API UUAFRigVMAssetEntry* FindEntry(UUAFRigVMAsset* InAsset, FName InName);
 
 	/** Removes an entry from an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static UAFUNCOOKEDONLY_API bool RemoveEntry(UAnimNextRigVMAsset* InAsset, UAnimNextRigVMAssetEntry* InEntry, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	static UAFUNCOOKEDONLY_API bool RemoveEntry(UUAFRigVMAsset* InAsset, UUAFRigVMAssetEntry* InEntry, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Removes multiple entries from an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static UAFUNCOOKEDONLY_API bool RemoveEntries(UAnimNextRigVMAsset* InAsset, const TArray<UAnimNextRigVMAssetEntry*>& InEntries, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	static UAFUNCOOKEDONLY_API bool RemoveEntries(UUAFRigVMAsset* InAsset, const TArray<UUAFRigVMAssetEntry*>& InEntries, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Removes all entries from an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static UAFUNCOOKEDONLY_API bool RemoveAllEntries(UAnimNextRigVMAsset* InAsset, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	static UAFUNCOOKEDONLY_API bool RemoveAllEntries(UUAFRigVMAsset* InAsset, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Adds a parameter to an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static UAFUNCOOKEDONLY_API UAnimNextVariableEntry* AddVariable(UAnimNextRigVMAsset* InAsset, FName InName, EPropertyBagPropertyType InValueType, EPropertyBagContainerType InContainerType = EPropertyBagContainerType::None, const UObject* InValueTypeObject = nullptr, const FString& InDefaultValue = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	static UAFUNCOOKEDONLY_API UAnimNextVariableEntry* AddVariable(UUAFRigVMAsset* InAsset, FName InName, EPropertyBagPropertyType InValueType, EPropertyBagContainerType InContainerType = EPropertyBagContainerType::None, const UObject* InValueTypeObject = nullptr, const FString& InDefaultValue = TEXT(""), bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Adds an event graph to an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static UAFUNCOOKEDONLY_API UAnimNextEventGraphEntry* AddEventGraph(UAnimNextRigVMAsset* InAsset, FName InName, UScriptStruct* InEventStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	static UAFUNCOOKEDONLY_API UAnimNextEventGraphEntry* AddEventGraph(UUAFRigVMAsset* InAsset, FName InName, UScriptStruct* InEventStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Adds shared variables to an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static UAFUNCOOKEDONLY_API UAnimNextSharedVariablesEntry* AddSharedVariables(UAnimNextRigVMAsset* InAsset, UAnimNextSharedVariables* InSharedVariables, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	static UAFUNCOOKEDONLY_API UAnimNextSharedVariablesEntry* AddSharedVariables(UUAFRigVMAsset* InAsset, UAnimNextSharedVariables* InSharedVariables, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Adds shared variables struct to an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static UAFUNCOOKEDONLY_API UAnimNextSharedVariablesEntry* AddSharedVariablesStruct(UAnimNextRigVMAsset* InAsset, UScriptStruct* InStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	static UAFUNCOOKEDONLY_API UAnimNextSharedVariablesEntry* AddSharedVariablesStruct(UUAFRigVMAsset* InAsset, UScriptStruct* InStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 	
 	/** Adds a function to an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static UAFUNCOOKEDONLY_API URigVMLibraryNode* AddFunction(UAnimNextRigVMAsset* InAsset, FName InFunctionName, bool bInMutable, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	static UAFUNCOOKEDONLY_API URigVMLibraryNode* AddFunction(UUAFRigVMAsset* InAsset, FName InFunctionName, bool bInMutable, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Adds a category to an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static UAFUNCOOKEDONLY_API bool AddCategory(UAnimNextRigVMAsset* InAsset, const FString& CategoryName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	static UAFUNCOOKEDONLY_API bool AddCategory(UUAFRigVMAsset* InAsset, const FString& CategoryName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Renames a category within an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static UAFUNCOOKEDONLY_API bool RenameCategory(UAnimNextRigVMAsset* InAsset, const FString& CategoryName, const FString& NewCategoryName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	static UAFUNCOOKEDONLY_API bool RenameCategory(UUAFRigVMAsset* InAsset, const FString& CategoryName, const FString& NewCategoryName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 	
 	/** Removes a category from within an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static UAFUNCOOKEDONLY_API bool RemoveCategory(UAnimNextRigVMAsset* InAsset, const FString& CategoryName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	static UAFUNCOOKEDONLY_API bool RemoveCategory(UUAFRigVMAsset* InAsset, const FString& CategoryName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 };
 
 /* Base class for all AnimNext editor data objects that use RigVM */
 UCLASS(MinimalAPI, Abstract)
-class UAnimNextRigVMAssetEditorData : public UObject, public IRigVMClientHost, public IRigVMGraphFunctionHost, public IRigVMClientExternalModelHost
+class UUAFRigVMAssetEditorData : public UObject, public IRigVMClientHost, public IRigVMGraphFunctionHost, public IRigVMClientExternalModelHost
 {
 	GENERATED_BODY()
 
@@ -194,7 +194,7 @@ public:
 	UE_API URigVMLibraryNode* AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	// Find an entry by name
-	UE_API UAnimNextRigVMAssetEntry* FindEntry(FName InName) const;
+	UE_API UUAFRigVMAssetEntry* FindEntry(FName InName) const;
 
 	/** Adds a category for variables/functions to this asset */
 	UE_API bool AddCategory(const FString& CategoryName, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
@@ -216,10 +216,10 @@ public:
 
 #if WITH_EDITOR
 	// Switch the external packaging status of this asset
-	static UE_API void SetUseExternalPackages(TArrayView<UAnimNextRigVMAsset*> InAssets, bool bInUseExternalPackages);
+	static UE_API void SetUseExternalPackages(TArrayView<UUAFRigVMAsset*> InAssets, bool bInUseExternalPackages);
 
 	// UI helper function
-	static FName GetUsesExternalPackagesPropertyName() { return GET_MEMBER_NAME_CHECKED(UAnimNextRigVMAssetEditorData, bUsesExternalPackages); }
+	static FName GetUsesExternalPackagesPropertyName() { return GET_MEMBER_NAME_CHECKED(UUAFRigVMAssetEditorData, bUsesExternalPackages); }
 #endif
 
 	// Report an error to the user, typically used for scripting APIs
@@ -232,8 +232,8 @@ protected:
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend class UE::UAF::Editor::FAnimNextEditorModule;
 	friend class UE::UAF::Editor::FWorkspaceEditor;
-	friend class UAnimNextRigVMAssetEntry;
-	friend class UAnimNextRigVMAssetLibrary;
+	friend class UUAFRigVMAssetEntry;
+	friend class UUAFRigVMAssetLibrary;
 	friend class UAnimNextEdGraph;
 	friend class UE::UAF::Tests::FEditor_Graphs;
 	friend class UE::UAF::Tests::FEditor_Variables;
@@ -364,7 +364,7 @@ protected:
 	virtual TSubclassOf<URigVMController> GetControllerClass() const { return UAnimNextControllerBase::StaticClass(); }
 
 	// Override called during initialization to determine what RigVM execute struct is used
-	virtual UScriptStruct* GetExecuteContextStruct() const PURE_VIRTUAL(UAnimNextRigVMAssetEditorData::GetExecuteContextStruct, return nullptr;)
+	virtual UScriptStruct* GetExecuteContextStruct() const PURE_VIRTUAL(UUAFRigVMAssetEditorData::GetExecuteContextStruct, return nullptr;)
 
 	// Create and store a UEdGraph that corresponds to a URigVMGraph
 	UE_API virtual UEdGraph* CreateEdGraph(URigVMGraph* InRigVMGraph, bool bForce);
@@ -392,10 +392,10 @@ protected:
 	UE_API virtual void InitializeAssetUserData();
 
 	// Get all the kinds of entry for this asset
-	virtual TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> GetEntryClasses() const PURE_VIRTUAL(UAnimNextRigVMAssetEditorData::GetEntryClasses, return {};)
+	virtual TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> GetEntryClasses() const PURE_VIRTUAL(UUAFRigVMAssetEditorData::GetEntryClasses, return {};)
 
 	// Override to allow assets to prevent certain entries being created
-	virtual bool CanAddNewEntry(TSubclassOf<UAnimNextRigVMAssetEntry> InClass) const { return true; }
+	virtual bool CanAddNewEntry(TSubclassOf<UUAFRigVMAssetEntry> InClass) const { return true; }
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Begin Compilation overrides, in order of operation
@@ -440,33 +440,33 @@ protected:
 	UE_API FAnimNextGetVariableCompileContext GetVariableCompileContext(const FRigVMCompileSettings& InSettings, FAnimNextRigVMAssetCompileContext& InCompileContext) const;
 
 	// Customization point for derived types to transform new asset entries
-	virtual void CustomizeNewAssetEntry(UAnimNextRigVMAssetEntry* InNewEntry) const {}
+	virtual void CustomizeNewAssetEntry(UUAFRigVMAssetEntry* InNewEntry) const {}
 
 	// Helper for creating new sub-entries. Sets package flags and outers appropriately 
-	static UE_API UObject* CreateNewSubEntry(UAnimNextRigVMAssetEditorData* InEditorData, TSubclassOf<UObject> InClass);
+	static UE_API UObject* CreateNewSubEntry(UUAFRigVMAssetEditorData* InEditorData, TSubclassOf<UObject> InClass);
 
 	// Helper for creating new sub-entries. Sets package flags and outers appropriately
 	template<typename EntryClassType>
-	static EntryClassType* CreateNewSubEntry(UAnimNextRigVMAssetEditorData* InEditorData)
+	static EntryClassType* CreateNewSubEntry(UUAFRigVMAssetEditorData* InEditorData)
 	{
 		return CastChecked<EntryClassType>(CreateNewSubEntry(InEditorData, EntryClassType::StaticClass()));
 	}
 
 	// Get all the entries for this asset
-	TConstArrayView<TObjectPtr<UAnimNextRigVMAssetEntry>> GetAllEntries() const { return Entries; } 
+	TConstArrayView<TObjectPtr<UUAFRigVMAssetEntry>> GetAllEntries() const { return Entries; } 
 
 	// Access all the UEdGraphs in this asset
 	UE_API TArray<UEdGraph*> GetAllEdGraphs() const;
 
 	// Called during compilation to gather instance components from nodes etc.
-	void GatherDefaultComponents(UAnimNextRigVMAsset* InAsset);
+	void GatherDefaultComponents(UUAFRigVMAsset* InAsset);
 
 	// Iterate over all entries of the specified type
 	// If predicate returns false, iteration is stopped
 	template<typename EntryType, typename PredicateType>
 	void ForEachEntryOfType(PredicateType InPredicate) const
 	{
-		for(UAnimNextRigVMAssetEntry* Entry : Entries)
+		for(UUAFRigVMAssetEntry* Entry : Entries)
 		{
 			if(EntryType* TypedEntry = Cast<EntryType>(Entry))
 			{
@@ -495,7 +495,7 @@ protected:
 	template<class T>
 	void GetAllNodesOfClass(TArray<T*>& OutNodes) const
 	{
-		ForEachEntryOfType<IAnimNextRigVMGraphInterface>([&OutNodes](IAnimNextRigVMGraphInterface* InGraphInterface)
+		ForEachEntryOfType<IUAFRigVMGraphInterface>([&OutNodes](IUAFRigVMGraphInterface* InGraphInterface)
 		{
 			URigVMEdGraph* RigVMEdGraph = InGraphInterface->GetEdGraph();
 			check(RigVMEdGraph)
@@ -539,11 +539,11 @@ protected:
 
 	// Remove an entry from the asset
 	// @return true if the item was removed
-	UE_API bool RemoveEntry(UAnimNextRigVMAssetEntry* InEntry, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	UE_API bool RemoveEntry(UUAFRigVMAssetEntry* InEntry, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	// Remove a number of entries from the asset
 	// @return true if any items were removed
-	UE_API bool RemoveEntries(TConstArrayView<UAnimNextRigVMAssetEntry*> InEntries, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	UE_API bool RemoveEntries(TConstArrayView<UUAFRigVMAssetEntry*> InEntries, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	// Remove all entries from the asset
 	// @return true if any items were removed
@@ -559,10 +559,10 @@ protected:
 	UE_API void RequestVMRecompilation();
 
 	// Find an entry that corresponds to the specified RigVMGraph. This uses the name of the graph to match the entry 
-	UE_API UAnimNextRigVMAssetEntry* FindEntryForRigVMGraph(const URigVMGraph* InRigVMGraph) const;
+	UE_API UUAFRigVMAssetEntry* FindEntryForRigVMGraph(const URigVMGraph* InRigVMGraph) const;
 
 	// Find an entry that corresponds to the specified RigVMGraph. This uses the name of the graph to match the entry 
-	UE_API UAnimNextRigVMAssetEntry* FindEntryForRigVMEdGraph(const URigVMEdGraph* InRigVMEdGraph) const;
+	UE_API UUAFRigVMAssetEntry* FindEntryForRigVMEdGraph(const URigVMEdGraph* InRigVMEdGraph) const;
 
 	// Checks all entries to see if any are public variables
 	UE_API bool HasPublicVariables() const;
@@ -626,13 +626,13 @@ protected:
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	// Add a new entry to this asset, taking into account external packaging status
-	UE_API void AddEntryInternal(UAnimNextRigVMAssetEntry* InEntry);
+	UE_API void AddEntryInternal(UUAFRigVMAssetEntry* InEntry);
 
 	// Inserts a new entry to this asset, at the provided index, while taking into account external packaging status
-	void InsertEntryInternal(UAnimNextRigVMAssetEntry* InEntry, int32 InsertionIndex);
+	void InsertEntryInternal(UUAFRigVMAssetEntry* InEntry, int32 InsertionIndex);
 
 	// Remove an entry to this asset, taking into account external packaging status
-	UE_API void RemoveEntryInternal(UAnimNextRigVMAssetEntry* InEntry);
+	UE_API void RemoveEntryInternal(UUAFRigVMAssetEntry* InEntry);
 
 	// Remove any programmatic graphs generated during compilation and consign them to the transient package
 	UE_API void RemoveProgrammaticGraphs(TArrayView<URigVMGraph*> InGraphs);
@@ -674,11 +674,11 @@ protected:
 
 	/** All entries in this asset - not saved, discovered at load time and also contains InternalEntries */
 	UPROPERTY(Transient, DuplicateTransient)
-	TArray<TObjectPtr<UAnimNextRigVMAssetEntry>> Entries;
+	TArray<TObjectPtr<UUAFRigVMAssetEntry>> Entries;
 
 	/** Internal entries in this asset */
 	UPROPERTY()
-	TArray<TObjectPtr<UAnimNextRigVMAssetEntry>> InternalEntries;
+	TArray<TObjectPtr<UUAFRigVMAssetEntry>> InternalEntries;
 
 	UPROPERTY()
 	FRigVMClient RigVMClient;

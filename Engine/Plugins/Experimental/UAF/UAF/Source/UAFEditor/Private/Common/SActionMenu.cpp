@@ -60,7 +60,7 @@ void SActionMenu::Construct(const FArguments& InArgs, UEdGraph* InGraph, const F
 	check(ContextData.RigVMController);
 	ContextData.RigVMSchema = ContextData.RigVMController->GetGraph()->GetSchema();
 	check(ContextData.RigVMSchema);
-	ContextData.EditorData = ContextData.Graph->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+	ContextData.EditorData = ContextData.Graph->GetTypedOuter<UUAFRigVMAssetEditorData>();
 	check(ContextData.EditorData);
 
 	ContextData.Export = InExport;

@@ -8,7 +8,7 @@
 
 #define UE_API UAF_API
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 class FRigVMTraitScope;
 class UAnimNextSharedVariables;
 

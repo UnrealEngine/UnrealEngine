@@ -8,7 +8,7 @@
 #include "AnimNextSharedVariablesEntry.generated.h"
 
 class UAnimNextSharedVariables;
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 class UAssetDefinition_AnimNextSharedVariablesEntry;
 
 namespace UE::UAF::Editor
@@ -40,11 +40,11 @@ enum class EAnimNextSharedVariablesType : uint8
 };
 
 UCLASS(MinimalAPI, Category = "Shared Variables", DisplayName = "Shared Variables")
-class UAnimNextSharedVariablesEntry : public UAnimNextRigVMAssetEntry
+class UAnimNextSharedVariablesEntry : public UUAFRigVMAssetEntry
 {
 	GENERATED_BODY()
 
-	friend class UAnimNextRigVMAssetEditorData;
+	friend class UUAFRigVMAssetEditorData;
 	friend class UAssetDefinition_AnimNextSharedVariablesEntry;
 	friend class UE::UAF::Editor::FVariablesOutlinerHierarchy;
 	friend class UE::UAF::Editor::FOutlinerHierarchy;
@@ -60,8 +60,8 @@ class UAnimNextSharedVariablesEntry : public UAnimNextRigVMAssetEntry
 	friend UE::UAF::Editor::FFunctionsOutlinerMode;
 	friend class UAnimNextAssetFindReplaceVariables;
 
-	// UAnimNextRigVMAssetEntry interface
-	virtual void Initialize(UAnimNextRigVMAssetEditorData* InEditorData) override;
+	// UUAFRigVMAssetEntry interface
+	virtual void Initialize(UUAFRigVMAssetEditorData* InEditorData) override;
 	virtual FName GetEntryName() const override;
 	virtual void SetEntryName(FName InName, bool bSetupUndoRedo = true) override {}
 	virtual FText GetDisplayName() const override;
@@ -89,7 +89,7 @@ class UAnimNextSharedVariablesEntry : public UAnimNextRigVMAssetEntry
 	UAFUNCOOKEDONLY_API const UScriptStruct* GetStruct() const;
 
 	// Recompiles this asset when the linked asset is modified
-	void HandleAssetModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject);
+	void HandleAssetModified(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject);
 
 #if WITH_LIVE_CODING
 	// Recompiles this asset when live coding is run (potentially modifying the struct we reference)

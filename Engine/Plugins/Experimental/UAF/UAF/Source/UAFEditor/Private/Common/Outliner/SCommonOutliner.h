@@ -7,10 +7,10 @@
 #include "WorkspaceAssetRegistryInfo.h"
 
 enum class EAnimNextEditorDataNotifType : uint8;
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 struct FWorkspaceOutlinerItemExport;
 class SPositiveActionButton;
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 
 namespace UE::Workspace
 {
@@ -21,7 +21,7 @@ struct FWorkspaceDocument;
 namespace UE::UAF::Editor
 {
 
-DECLARE_DELEGATE_OneParam(FAssetEditorDataDelegate, UAnimNextRigVMAssetEditorData*)
+DECLARE_DELEGATE_OneParam(FAssetEditorDataDelegate, UUAFRigVMAssetEditorData*)
 
 class SCommonOutliner : public SSceneOutliner
 {
@@ -36,19 +36,19 @@ public:
 	void Construct(const FArguments& InArgs, const FSceneOutlinerInitializationOptions& InitOptions);
 
 	void SetExport(const FWorkspaceOutlinerItemExport& InExport);
-	TConstArrayView<TSoftObjectPtr<UAnimNextRigVMAsset>> GetAssetsView() const { return Assets; }	
+	TConstArrayView<TSoftObjectPtr<UUAFRigVMAsset>> GetAssetsView() const { return Assets; }	
 	void UpdateAssets();
 	bool HasAssets() const;
 
 protected:
-	void SetAssets(TConstArrayView<TSoftObjectPtr<UAnimNextRigVMAsset>> InAssets);
-	void HandleAssetLoaded(const FSoftObjectPath& InSoftObjectPath, UAnimNextRigVMAsset* InAsset);
+	void SetAssets(TConstArrayView<TSoftObjectPtr<UUAFRigVMAsset>> InAssets);
+	void HandleAssetLoaded(const FSoftObjectPath& InSoftObjectPath, UUAFRigVMAsset* InAsset);
 	void SetHighlightedItem(FSceneOutlinerTreeItemPtr Item) const;
 	void ClearHighlightedItem(FSceneOutlinerTreeItemPtr Item) const;
-	void RegisterAssetDelegates(const UAnimNextRigVMAsset* InAsset);
-	void UnregisterAssetDelegates(const UAnimNextRigVMAsset* InAsset);
+	void RegisterAssetDelegates(const UUAFRigVMAsset* InAsset);
+	void UnregisterAssetDelegates(const UUAFRigVMAsset* InAsset);
 private:
-	TArray<TSoftObjectPtr<UAnimNextRigVMAsset>> Assets;
+	TArray<TSoftObjectPtr<UUAFRigVMAsset>> Assets;
 	FWorkspaceOutlinerItemExport Export;
 
 	FAssetEditorDataDelegate BindAssetDelegate;

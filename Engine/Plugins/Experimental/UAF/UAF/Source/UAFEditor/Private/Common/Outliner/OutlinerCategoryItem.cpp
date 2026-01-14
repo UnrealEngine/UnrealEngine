@@ -113,7 +113,7 @@ FString FOutlinerCategoryItem::GetDisplayString() const
 
 FSceneOutlinerTreeItemID FOutlinerCategoryItem::GetID() const
 {
-	UAnimNextRigVMAsset* Owner = WeakOwner.Get();
+	UUAFRigVMAsset* Owner = WeakOwner.Get();
 	const FSoftObjectPath OwnerPath = Owner;
 	return HashCombine(GetTypeHash(OwnerPath), GetTypeHash(CategoryPath));	
 }

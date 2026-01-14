@@ -41,19 +41,19 @@ FSceneOutlinerTreeItemPtr FVariablesOutlinerHierarchy::FindOrCreateParentItem(co
 		}
 		else
 		{
-			UAnimNextRigVMAssetEntry* Entry = EntryItem->WeakEntry.Get();
+			UUAFRigVMAssetEntry* Entry = EntryItem->WeakEntry.Get();
 			if (Entry == nullptr)
 			{
 				return nullptr;
 			}
 
-			UAnimNextRigVMAsset* Asset = Entry->GetTypedOuter<UAnimNextRigVMAsset>();
+			UUAFRigVMAsset* Asset = Entry->GetTypedOuter<UUAFRigVMAsset>();
 			if (Asset == nullptr)
 			{
 				return nullptr;
 			}
 
-			TSoftObjectPtr<UAnimNextRigVMAsset> SoftObjectPtr(Asset);
+			TSoftObjectPtr<UUAFRigVMAsset> SoftObjectPtr(Asset);
 			OwnerPath = Asset;
 			
 		}
@@ -76,7 +76,7 @@ FSceneOutlinerTreeItemPtr FVariablesOutlinerHierarchy::FindOrCreateParentItem(co
 
 	if (const FVariablesOutlinerCategoryItem* CategoryItem = Item.CastTo<FVariablesOutlinerCategoryItem>())
 	{
-		if (UAnimNextRigVMAsset* Asset = CategoryItem->WeakOwner.Get())
+		if (UUAFRigVMAsset* Asset = CategoryItem->WeakOwner.Get())
 		{
 			OwnerPath = Asset;
 			const uint32 AssetHash = GetTypeHash(OwnerPath);
@@ -91,11 +91,11 @@ FSceneOutlinerTreeItemPtr FVariablesOutlinerHierarchy::FindOrCreateParentItem(co
 		return *ParentItem;
 	}
 
-	TSoftObjectPtr<UAnimNextRigVMAsset> SoftAsset = Cast<UAnimNextRigVMAsset>(OwnerPath.ResolveObject());
+	TSoftObjectPtr<UUAFRigVMAsset> SoftAsset = Cast<UUAFRigVMAsset>(OwnerPath.ResolveObject());
 
 	if (!CategoryPath.IsEmpty())
 	{
-		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(SoftAsset.Get());
+		UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(SoftAsset.Get());
 		const int32 CategoryIndex = EditorData->VariableAndFunctionCategories.IndexOfByKey(CategoryPath);
 		ensure(CategoryIndex != INDEX_NONE);
 		
@@ -113,7 +113,7 @@ FSceneOutlinerTreeItemPtr FVariablesOutlinerHierarchy::FindOrCreateParentItem(co
 			SubCategoryName = CategoryPath;
 		}
 		
-		return Mode->CreateItemFor<FVariablesOutlinerCategoryItem>(FOutlinerCategoryItem::FItemData{UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(EditorData), CategoryIndex, SubCategoryName, ParentCategoryName, CategoryPath}, bCreate);
+		return Mode->CreateItemFor<FVariablesOutlinerCategoryItem>(FOutlinerCategoryItem::FItemData{UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(EditorData), CategoryIndex, SubCategoryName, ParentCategoryName, CategoryPath}, bCreate);
 	}
 	else if (OwnerPath.IsValid())
 	{
@@ -138,7 +138,7 @@ FSceneOutlinerTreeItemPtr FVariablesOutlinerHierarchy::FindOrCreateParentItem(co
 	return nullptr;
 }
 
-void FVariablesOutlinerHierarchy::CreateItemsForAsset(const UAnimNextRigVMAssetEditorData* EditorData, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const
+void FVariablesOutlinerHierarchy::CreateItemsForAsset(const UUAFRigVMAssetEditorData* EditorData, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const
 {
 	TArray<FSceneOutlinerTreeItemPtr> ParentItems;
 	EditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([this, /*&OutSharedVariableSourcePaths,*/ &ParentItems, /*Depth,*/ &OutItems](UAnimNextSharedVariablesEntry* InSharedVariablesEntry)
@@ -222,7 +222,7 @@ void FVariablesOutlinerHierarchy::CreateItemsForAsset(const UAnimNextRigVMAssetE
 
 			if (!ParsedCategories.Contains(FullCategoryName))
 			{
-				if (TSharedPtr<FVariablesOutlinerCategoryItem> Item = StaticCastSharedPtr<FVariablesOutlinerCategoryItem>(Mode->CreateItemFor<FVariablesOutlinerCategoryItem>(FVariablesOutlinerCategoryItem::FItemData{UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(EditorData), CategoryIndex, SubCategoryName, ParentCategoryName, FullCategoryName})))
+				if (TSharedPtr<FVariablesOutlinerCategoryItem> Item = StaticCastSharedPtr<FVariablesOutlinerCategoryItem>(Mode->CreateItemFor<FVariablesOutlinerCategoryItem>(FVariablesOutlinerCategoryItem::FItemData{UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(EditorData), CategoryIndex, SubCategoryName, ParentCategoryName, FullCategoryName})))
 				{
 					ParsedCategories.Add(FullCategoryName);
 					OutItems.AddUnique(Item);

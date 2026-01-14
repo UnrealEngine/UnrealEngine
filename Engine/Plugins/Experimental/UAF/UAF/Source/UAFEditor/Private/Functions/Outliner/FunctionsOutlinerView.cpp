@@ -32,7 +32,7 @@ void SFunctionsView::Construct(const FArguments& InArgs, TSharedRef<UE::Workspac
 	InitOptions.ModeFactory = FCreateSceneOutlinerMode::CreateLambda([this, WeakWorkspaceEditor=InWorkspaceEditor.ToWeakPtr()](SSceneOutliner* InOutliner) { check(WeakWorkspaceEditor.IsValid()); return new FFunctionsOutlinerMode(static_cast<SCommonOutliner*>(InOutliner), WeakWorkspaceEditor.Pin().ToSharedRef()); });
 
 	FunctionsOutliner = SNew(UE::UAF::Editor::SCommonOutliner, InitOptions)
-	.BindAssetDelegate_Lambda([WeakThis=StaticCastWeakPtr<SFunctionsView>(AsWeak())](UAnimNextRigVMAssetEditorData* EditorData)
+	.BindAssetDelegate_Lambda([WeakThis=StaticCastWeakPtr<SFunctionsView>(AsWeak())](UUAFRigVMAssetEditorData* EditorData)
 	{
 		if (WeakThis.IsValid())
 		{
@@ -41,7 +41,7 @@ void SFunctionsView::Construct(const FArguments& InArgs, TSharedRef<UE::Workspac
 			EditorData->RigVMGraphModifiedEvent.AddSP(SharedView.Get(), &SFunctionsView::OnRigVMModified);
 		}
 	})
-	.UnbindAssetDelegate_Lambda([WeakThis=StaticCastWeakPtr<SFunctionsView>(AsWeak())](UAnimNextRigVMAssetEditorData* EditorData)
+	.UnbindAssetDelegate_Lambda([WeakThis=StaticCastWeakPtr<SFunctionsView>(AsWeak())](UUAFRigVMAssetEditorData* EditorData)
 	{
 		if (WeakThis.IsValid())
 		{
@@ -66,7 +66,7 @@ void SFunctionsView::Construct(const FArguments& InArgs, TSharedRef<UE::Workspac
 }
 
 
-void SFunctionsView::OnEditorDataModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject) const
+void SFunctionsView::OnEditorDataModified(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject) const
 {
 	switch(InType)
 	{

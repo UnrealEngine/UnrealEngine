@@ -272,9 +272,9 @@ TSubclassOf<UAssetUserData> UUAFLayerStack_EditorData::GetAssetUserDataClass() c
 	return UUAFLayerStackWorkspaceAssetUserData::StaticClass();
 }
 
-TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UUAFLayerStack_EditorData::GetEntryClasses() const
+TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UUAFLayerStack_EditorData::GetEntryClasses() const
 {
-	static const TSubclassOf<UAnimNextRigVMAssetEntry> Classes[] =
+	static const TSubclassOf<UUAFRigVMAssetEntry> Classes[] =
 	{
 			UAnimNextVariableEntry::StaticClass(),
 			UAnimNextAnimationGraphEntry::StaticClass(),

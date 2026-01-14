@@ -73,6 +73,7 @@ private:
 	TSharedPtr<FModuleEventPropertyTypeIdentifier> ModuleEventPropertyTypeIdentifier;
 	TSharedPtr<FUAFAssetDataPropertyIdentifier> UAFAssetDataPropertyIdentifier;
 
+	FTopLevelAssetPath UAFRigVMAssetTopLevelAssetPath;
 	FTopLevelAssetPath SystemTopLevelAssetPath;
 	FTopLevelAssetPath SharedVariablesTopLevelAssetPath;
 

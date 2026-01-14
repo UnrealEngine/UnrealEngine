@@ -7,7 +7,7 @@
 #include "UAFInstanceVariableData.generated.h"
 
 struct FRigVMExternalVariableDef;
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 class UAnimNextSharedVariables;
 struct FUAFAssetInstance;
 struct FAnimNextModuleInstance;
@@ -52,7 +52,7 @@ private:
 	// Initialize from a host's asset and its references
 	void Initialize(const FUAFAssetInstance& InHostInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
 
-	void AddVariablesContainerForAsset(const UAnimNextRigVMAsset* InAsset, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
+	void AddVariablesContainerForAsset(const UUAFRigVMAsset* InAsset, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
 	void AddVariablesContainerForStruct(const UScriptStruct* InStruct, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides);
 
 	// Reset to the default state

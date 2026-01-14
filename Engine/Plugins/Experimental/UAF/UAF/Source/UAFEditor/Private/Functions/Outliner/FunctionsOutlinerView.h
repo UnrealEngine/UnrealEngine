@@ -18,7 +18,7 @@ class IWorkspaceEditor;
 
 struct FWorkspaceOutlinerItemExport;
 enum class EAnimNextEditorDataNotifType : FPlatformTypes::uint8;
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 
 namespace UE::UAF::Editor
 {
@@ -36,7 +36,7 @@ class SFunctionsView : public SCompoundWidget
 private:
 	void HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument) const;
 
-	void OnEditorDataModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject) const;
+	void OnEditorDataModified(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject) const;
 	void OnRigVMModified(ERigVMGraphNotifType NotifType, URigVMGraph* Graph, UObject* Subject) const; 
 	
 	friend struct FAnimNextFunctionsTabSummoner;

@@ -58,11 +58,11 @@ void FCallFunctionSharedDataDetails::CustomizeChildren(TSharedRef<IPropertyHandl
 
 	TArray<TWeakObjectPtr<UObject>> Objects = InCustomizationUtils.GetPropertyUtilities()->GetSelectedObjects();
 	URigVMEdGraphNode* EdGraphNode = Objects.Num() ? Cast<URigVMEdGraphNode>(Objects[0].Get()) : nullptr;
-	UAnimNextRigVMAsset* CurrentAsset = nullptr;
+	UUAFRigVMAsset* CurrentAsset = nullptr;
 	URigVMController* Controller = nullptr;
 	if(EdGraphNode != nullptr)
 	{
-		CurrentAsset = EdGraphNode->GetTypedOuter<UAnimNextRigVMAsset>();
+		CurrentAsset = EdGraphNode->GetTypedOuter<UUAFRigVMAsset>();
 		Controller = EdGraphNode->GetController();
 	}
 
@@ -181,7 +181,7 @@ void FCallFunctionSharedDataDetails::CustomizeChildren(TSharedRef<IPropertyHandl
 				return;
 			}
 
-			UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(CurrentAsset);
+			UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(CurrentAsset);
 			URigVMLibraryNode* NewFunction = nullptr;
 			{
 				FRigVMControllerCompileBracketScope CompileScope(Controller);

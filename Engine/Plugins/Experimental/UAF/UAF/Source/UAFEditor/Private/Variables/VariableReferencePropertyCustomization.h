@@ -9,7 +9,7 @@
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/VariablePickerArgs.h"
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 
 namespace UE::UAF::Editor
 {
@@ -35,7 +35,7 @@ private:
 
 	FAnimNextParamType FilterType;
 
-	TArray<TWeakObjectPtr<UAnimNextRigVMAsset>> FilterAssets;
+	TArray<TWeakObjectPtr<UUAFRigVMAsset>> FilterAssets;
 
 	FOnIsContextSensitive OnIsContextSensitiveDelegate;
 

@@ -22,7 +22,7 @@ struct FAnimNextTraitEvent;
 struct FTickFunction;
 class UUAFComponent;
 struct FUAFWeakSystemReference;
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 struct FMassUAFFragment;
 class UMassUAFProcessor;
 class UMassUAFInitializer;
@@ -228,7 +228,7 @@ private:
 
 #if WITH_EDITOR
 	// Refresh any entries that use the provided asset as it has been recompiled.
-	UE_API void OnCompileJobFinished(UAnimNextRigVMAsset* InAsset);
+	UE_API void OnCompileJobFinished(UUAFRigVMAsset* InAsset);
 #endif
 
 #if WITH_EDITOR

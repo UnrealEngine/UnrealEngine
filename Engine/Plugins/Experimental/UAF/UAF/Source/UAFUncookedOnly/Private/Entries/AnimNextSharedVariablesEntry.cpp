@@ -18,7 +18,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextSharedVariablesEntry"
 
-void UAnimNextSharedVariablesEntry::Initialize(UAnimNextRigVMAssetEditorData* InEditorData)
+void UAnimNextSharedVariablesEntry::Initialize(UUAFRigVMAssetEditorData* InEditorData)
 {
 	Super::Initialize(InEditorData);
 
@@ -125,7 +125,7 @@ const UScriptStruct* UAnimNextSharedVariablesEntry::GetStruct() const
 	return Type == EAnimNextSharedVariablesType::Struct ? Struct : nullptr;
 }
 
-void UAnimNextSharedVariablesEntry::HandleAssetModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject)
+void UAnimNextSharedVariablesEntry::HandleAssetModified(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject)
 {
 	switch(InType)
 	{
@@ -137,7 +137,7 @@ void UAnimNextSharedVariablesEntry::HandleAssetModified(UAnimNextRigVMAssetEdito
 	case EAnimNextEditorDataNotifType::VariableTypeChanged:
 	case EAnimNextEditorDataNotifType::VariableDefaultValueChanged:
 	case EAnimNextEditorDataNotifType::VariableBindingChanged:
-		if(UAnimNextRigVMAsset* OuterAsset = GetTypedOuter<UAnimNextRigVMAsset>())
+		if(UUAFRigVMAsset* OuterAsset = GetTypedOuter<UUAFRigVMAsset>())
 		{
 			// Recompile the owning asset (which references the modified asset through this entry)
 			UE::UAF::UncookedOnly::Compilation::RequestAssetCompilation(OuterAsset);
@@ -151,7 +151,7 @@ void UAnimNextSharedVariablesEntry::HandleAssetModified(UAnimNextRigVMAssetEdito
 #if WITH_LIVE_CODING
 void UAnimNextSharedVariablesEntry::HandlePatchComplete()
 {
-	if(UAnimNextRigVMAssetEditorData* EditorData = GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+	if(UUAFRigVMAssetEditorData* EditorData = GetTypedOuter<UUAFRigVMAssetEditorData>())
 	{
 		EditorData->RequestAutoVMRecompilation();
 	}

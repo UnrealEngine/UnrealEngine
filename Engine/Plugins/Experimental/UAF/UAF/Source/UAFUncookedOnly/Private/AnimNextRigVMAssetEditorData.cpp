@@ -53,7 +53,7 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextRigVMAssetEditorData"
 
-void UAnimNextRigVMAssetEditorData::BroadcastModified(EAnimNextEditorDataNotifType InType, UObject* InSubject)
+void UUAFRigVMAssetEditorData::BroadcastModified(EAnimNextEditorDataNotifType InType, UObject* InSubject)
 {
 	using namespace UE::UAF::UncookedOnly;
 
@@ -63,7 +63,7 @@ void UAnimNextRigVMAssetEditorData::BroadcastModified(EAnimNextEditorDataNotifTy
 	}
 
 	// Modifications here can trigger compilation, so add a scope to catch compile batches
-	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	UUAFRigVMAsset* Asset = FUtils::GetAsset<UUAFRigVMAsset>(this);
 	FCompilationScope CompileScope(LOCTEXT("ModifiedAssetsJobName", "Modified Assets"), Asset);
 
 	if(!bSuspendEditorDataNotifications)
@@ -74,12 +74,12 @@ void UAnimNextRigVMAssetEditorData::BroadcastModified(EAnimNextEditorDataNotifTy
 	RequestAutoVMRecompilation();
 }
 
-void UAnimNextRigVMAssetEditorData::ReportError(const TCHAR* InMessage)
+void UUAFRigVMAssetEditorData::ReportError(const TCHAR* InMessage)
 {
 	FScriptExceptionHandler::Get().HandleException(ELogVerbosity::Error, InMessage, TEXT(""));
 }
 
-void UAnimNextRigVMAssetEditorData::ReconstructAllNodes()
+void UUAFRigVMAssetEditorData::ReconstructAllNodes()
 {
 	// Avoid refreshing EdGraph nodes during cook
 	if (GIsCookerLoadingPackage)
@@ -111,15 +111,15 @@ void UAnimNextRigVMAssetEditorData::ReconstructAllNodes()
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::Serialize(FArchive& Ar)
+void UUAFRigVMAssetEditorData::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
-	// Prevent doing this during transactions, as NewObject<UAnimNextRigVMAssetEditorData> with RF_Transactional will mark _this_ as garbage which breaks assumptions around SetOuterClientHost (reliant on TWeakObjPtr which thus returns nullptr)
+	// Prevent doing this during transactions, as NewObject<UUAFRigVMAssetEditorData> with RF_Transactional will mark _this_ as garbage which breaks assumptions around SetOuterClientHost (reliant on TWeakObjPtr which thus returns nullptr)
 	if (!Ar.IsTransacting())
 	{
-		RigVMClient.SetDefaultSchemaClass(UAnimNextRigVMAssetSchema::StaticClass());
-		RigVMClient.SetOuterClientHost(this, GET_MEMBER_NAME_CHECKED(UAnimNextRigVMAssetEditorData, RigVMClient));
+		RigVMClient.SetDefaultSchemaClass(UUAFRigVMAssetSchema::StaticClass());
+		RigVMClient.SetOuterClientHost(this, GET_MEMBER_NAME_CHECKED(UUAFRigVMAssetEditorData, RigVMClient));
 	}
 
 	Super::Serialize(Ar);
@@ -142,12 +142,12 @@ void UAnimNextRigVMAssetEditorData::Serialize(FArchive& Ar)
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::Initialize(bool bRecompileVM)
+void UUAFRigVMAssetEditorData::Initialize(bool bRecompileVM)
 {
 	RigVMClient.bDefaultModelCanBeRemoved = true;
-	RigVMClient.SetDefaultSchemaClass(UAnimNextRigVMAssetSchema::StaticClass());
+	RigVMClient.SetDefaultSchemaClass(UUAFRigVMAssetSchema::StaticClass());
 	RigVMClient.SetControllerClass(GetControllerClass());
-	RigVMClient.SetOuterClientHost(this, GET_MEMBER_NAME_CHECKED(UAnimNextRigVMAssetEditorData, RigVMClient));
+	RigVMClient.SetOuterClientHost(this, GET_MEMBER_NAME_CHECKED(UUAFRigVMAssetEditorData, RigVMClient));
 	RigVMClient.SetExternalModelHost(this);
 
 	URigVMFunctionLibrary* RigVMFunctionLibrary = nullptr;
@@ -193,7 +193,7 @@ void UAnimNextRigVMAssetEditorData::Initialize(bool bRecompileVM)
 		}
 	}
 
-	for(UAnimNextRigVMAssetEntry* Entry : Entries)
+	for(UUAFRigVMAssetEntry* Entry : Entries)
 	{
 		Entry->Initialize(this);
 	}
@@ -201,7 +201,7 @@ void UAnimNextRigVMAssetEditorData::Initialize(bool bRecompileVM)
 	InitializeAssetUserData();
 }
 
-void UAnimNextRigVMAssetEditorData::InitializeAssetUserData()
+void UUAFRigVMAssetEditorData::InitializeAssetUserData()
 {
 	if (IInterface_AssetUserData* OuterUserData = Cast<IInterface_AssetUserData>(GetOuter()))
 	{
@@ -212,7 +212,7 @@ void UAnimNextRigVMAssetEditorData::InitializeAssetUserData()
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::PostLoad()
+void UUAFRigVMAssetEditorData::PostLoad()
 {
 	Super::PostLoad();
 
@@ -221,7 +221,7 @@ void UAnimNextRigVMAssetEditorData::PostLoad()
 	PostLoadExternalPackages();
 
 	// Preload our entries, as we need them for RefreshExternalModels
-	for (UAnimNextRigVMAssetEntry* Entry : Entries)
+	for (UUAFRigVMAssetEntry* Entry : Entries)
 	{
 		Entry->ConditionalPreload();
 		Entry->ConditionalPostLoad();
@@ -237,14 +237,14 @@ void UAnimNextRigVMAssetEditorData::PostLoad()
 	// Queue compilation once the package has been fully loaded
 	// This is necessary in case we have external packages that haven't post-loaded yet
 	// However, if we are duplicating the asset OnEndLoadPackage won't be called
-	FCoreUObjectDelegates::OnEndLoadPackage.AddUObject(this, &UAnimNextRigVMAssetEditorData::HandlePackageDone);
+	FCoreUObjectDelegates::OnEndLoadPackage.AddUObject(this, &UUAFRigVMAssetEditorData::HandlePackageDone);
 }
 
-void UAnimNextRigVMAssetEditorData::PostLoadExternalPackages()
+void UUAFRigVMAssetEditorData::PostLoadExternalPackages()
 {
 	if(bUsesExternalPackages)
 	{
-		FExternalPackageHelper::LoadObjectsFromExternalPackages<UAnimNextRigVMAssetEntry>(this, [this](UAnimNextRigVMAssetEntry* InLoadedEntry)
+		FExternalPackageHelper::LoadObjectsFromExternalPackages<UUAFRigVMAssetEntry>(this, [this](UUAFRigVMAssetEntry* InLoadedEntry)
 		{
 			check(IsValid(InLoadedEntry));
 			InLoadedEntry->Initialize(this);
@@ -259,7 +259,7 @@ void UAnimNextRigVMAssetEditorData::PostLoadExternalPackages()
 	Entries.Append(InternalEntries);
 }
 
-void UAnimNextRigVMAssetEditorData::RequestVMRecompilation()
+void UUAFRigVMAssetEditorData::RequestVMRecompilation()
 {
 	if (VMRecompilationBracket == 0)
 	{
@@ -272,14 +272,14 @@ void UAnimNextRigVMAssetEditorData::RequestVMRecompilation()
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UUAFRigVMAssetEditorData::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged, this);
 }
 
-void UAnimNextRigVMAssetEditorData::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
+void UUAFRigVMAssetEditorData::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
 {
 	Super::PostTransacted(TransactionEvent);
 
@@ -289,7 +289,7 @@ void UAnimNextRigVMAssetEditorData::PostTransacted(const FTransactionObjectEvent
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+void UUAFRigVMAssetEditorData::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
 
@@ -328,26 +328,26 @@ void UAnimNextRigVMAssetEditorData::GetAssetRegistryTags(FAssetRegistryTagsConte
 	}
 }
 
-bool UAnimNextRigVMAssetEditorData::Rename(const TCHAR* NewName, UObject* NewOuter, ERenameFlags Flags)
+bool UUAFRigVMAssetEditorData::Rename(const TCHAR* NewName, UObject* NewOuter, ERenameFlags Flags)
 {
 	FExternalPackageHelper::FRenameExternalObjectsHelperContext Context(this, Flags);
 	return Super::Rename(NewName, NewOuter, Flags);
 }
 
-void UAnimNextRigVMAssetEditorData::PreDuplicate(FObjectDuplicationParameters& DupParams)
+void UUAFRigVMAssetEditorData::PreDuplicate(FObjectDuplicationParameters& DupParams)
 {
 	UObject::PreDuplicate(DupParams);
 	FExternalPackageHelper::DuplicateExternalPackages(this, DupParams);
 }
 
-void UAnimNextRigVMAssetEditorData::PostDuplicate(bool bDuplicateForPIE)
+void UUAFRigVMAssetEditorData::PostDuplicate(bool bDuplicateForPIE)
 {
 	Super::PostDuplicate(bDuplicateForPIE);
 
 	HandlePackageDone();
 }
 
-void UAnimNextRigVMAssetEditorData::HandlePackageDone(const FEndLoadPackageContext& Context)
+void UUAFRigVMAssetEditorData::HandlePackageDone(const FEndLoadPackageContext& Context)
 {
 	if (!Context.LoadedPackages.Contains(GetPackage()))
 	{
@@ -356,7 +356,7 @@ void UAnimNextRigVMAssetEditorData::HandlePackageDone(const FEndLoadPackageConte
 	HandlePackageDone();
 }
 
-void UAnimNextRigVMAssetEditorData::HandlePackageDone()
+void UUAFRigVMAssetEditorData::HandlePackageDone()
 {
 	FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
 
@@ -401,128 +401,128 @@ void UAnimNextRigVMAssetEditorData::HandlePackageDone()
 	RecompileVM();
 }
 
-void UAnimNextRigVMAssetEditorData::GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const
+void UUAFRigVMAssetEditorData::GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const
 {	
 	UE::UAF::UncookedOnly::FUtils::GetAssetVariableExports(this, OutExports, Context);
 }
 
-void UAnimNextRigVMAssetEditorData::RefreshAllModels(ERigVMLoadType InLoadType)
+void UUAFRigVMAssetEditorData::RefreshAllModels(ERigVMLoadType InLoadType)
 {
 }
 
-void UAnimNextRigVMAssetEditorData::OnRigVMRegistryChanged()
+void UUAFRigVMAssetEditorData::OnRigVMRegistryChanged()
 {
 	GetRigVMClient()->RefreshAllModels(ERigVMLoadType::PostLoad, false, bIsCompiling);
 	//RebuildGraphFromModel(); // TODO zzz : Move from blueprint to client
 }
 
-void UAnimNextRigVMAssetEditorData::RequestRigVMInit()
+void UUAFRigVMAssetEditorData::RequestRigVMInit()
 {
 	// TODO zzz : How we do this on AnimNext ?
 }
 
-URigVMGraph* UAnimNextRigVMAssetEditorData::GetModel(const UEdGraph* InEdGraph) const
+URigVMGraph* UUAFRigVMAssetEditorData::GetModel(const UEdGraph* InEdGraph) const
 {
 	return RigVMClient.GetModel(InEdGraph);
 }
 
-URigVMGraph* UAnimNextRigVMAssetEditorData::GetModel(const FString& InNodePath) const
+URigVMGraph* UUAFRigVMAssetEditorData::GetModel(const FString& InNodePath) const
 {
 	return RigVMClient.GetModel(InNodePath);
 }
 
-URigVMGraph* UAnimNextRigVMAssetEditorData::GetDefaultModel() const 
+URigVMGraph* UUAFRigVMAssetEditorData::GetDefaultModel() const 
 {
 	return RigVMClient.GetDefaultModel();
 }
 
-TArray<URigVMGraph*> UAnimNextRigVMAssetEditorData::GetAllModels() const
+TArray<URigVMGraph*> UUAFRigVMAssetEditorData::GetAllModels() const
 {
 	return RigVMClient.GetAllModels(true, true);
 }
 
-URigVMFunctionLibrary* UAnimNextRigVMAssetEditorData::GetLocalFunctionLibrary() const
+URigVMFunctionLibrary* UUAFRigVMAssetEditorData::GetLocalFunctionLibrary() const
 {
 	return RigVMClient.GetFunctionLibrary();
 }
 
-URigVMFunctionLibrary* UAnimNextRigVMAssetEditorData::GetOrCreateLocalFunctionLibrary(bool bSetupUndoRedo)
+URigVMFunctionLibrary* UUAFRigVMAssetEditorData::GetOrCreateLocalFunctionLibrary(bool bSetupUndoRedo)
 {
 	return RigVMClient.GetOrCreateFunctionLibrary(bSetupUndoRedo);
 }
 
-URigVMGraph* UAnimNextRigVMAssetEditorData::AddModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+URigVMGraph* UUAFRigVMAssetEditorData::AddModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	TGuardValue<bool> EnablePythonPrint(bSuspendPythonMessagesForRigVMClient, !bPrintPythonCommand);
 	return RigVMClient.AddModel(InName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-bool UAnimNextRigVMAssetEditorData::RemoveModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+bool UUAFRigVMAssetEditorData::RemoveModel(FString InName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	TGuardValue<bool> EnablePythonPrint(bSuspendPythonMessagesForRigVMClient, !bPrintPythonCommand);
 	return RigVMClient.RemoveModel(InName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-FRigVMGetFocusedGraph& UAnimNextRigVMAssetEditorData::OnGetFocusedGraph()
+FRigVMGetFocusedGraph& UUAFRigVMAssetEditorData::OnGetFocusedGraph()
 {
 	return RigVMClient.OnGetFocusedGraph();
 }
 
-const FRigVMGetFocusedGraph& UAnimNextRigVMAssetEditorData::OnGetFocusedGraph() const
+const FRigVMGetFocusedGraph& UUAFRigVMAssetEditorData::OnGetFocusedGraph() const
 {
 	return RigVMClient.OnGetFocusedGraph();
 }
 
-URigVMGraph* UAnimNextRigVMAssetEditorData::GetFocusedModel() const
+URigVMGraph* UUAFRigVMAssetEditorData::GetFocusedModel() const
 {
 	return RigVMClient.GetFocusedModel();
 }
 
-URigVMController* UAnimNextRigVMAssetEditorData::GetController(const URigVMGraph* InGraph) const
+URigVMController* UUAFRigVMAssetEditorData::GetController(const URigVMGraph* InGraph) const
 {
 	return RigVMClient.GetController(InGraph);
 };
 
-URigVMController* UAnimNextRigVMAssetEditorData::GetControllerByName(const FString InGraphName) const
+URigVMController* UUAFRigVMAssetEditorData::GetControllerByName(const FString InGraphName) const
 {
 	return RigVMClient.GetControllerByName(InGraphName);
 };
 
-URigVMController* UAnimNextRigVMAssetEditorData::GetOrCreateController(URigVMGraph* InGraph)
+URigVMController* UUAFRigVMAssetEditorData::GetOrCreateController(URigVMGraph* InGraph)
 {
 	return RigVMClient.GetOrCreateController(InGraph);
 };
 
-URigVMController* UAnimNextRigVMAssetEditorData::GetController(const UEdGraph* InEdGraph) const
+URigVMController* UUAFRigVMAssetEditorData::GetController(const UEdGraph* InEdGraph) const
 {
 	return RigVMClient.GetController(InEdGraph);
 };
 
-URigVMController* UAnimNextRigVMAssetEditorData::GetOrCreateController(const UEdGraph* InEdGraph)
+URigVMController* UUAFRigVMAssetEditorData::GetOrCreateController(const UEdGraph* InEdGraph)
 {
 	return RigVMClient.GetOrCreateController(InEdGraph);
 };
 
-TArray<FString> UAnimNextRigVMAssetEditorData::GeneratePythonCommands(const FString InNewBlueprintName)
+TArray<FString> UUAFRigVMAssetEditorData::GeneratePythonCommands(const FString InNewBlueprintName)
 {
 	return TArray<FString>();
 }
 
-void UAnimNextRigVMAssetEditorData::SetupPinRedirectorsForBackwardsCompatibility()
+void UUAFRigVMAssetEditorData::SetupPinRedirectorsForBackwardsCompatibility()
 {
 }
 
-FRigVMGraphModifiedEvent& UAnimNextRigVMAssetEditorData::OnModified()
+FRigVMGraphModifiedEvent& UUAFRigVMAssetEditorData::OnModified()
 {
 	return RigVMGraphModifiedEvent;
 }
 
-bool UAnimNextRigVMAssetEditorData::IsFunctionPublic(const FName& InFunctionName) const
+bool UUAFRigVMAssetEditorData::IsFunctionPublic(const FName& InFunctionName) const
 {
 	return GetLocalFunctionLibrary()->IsFunctionPublic(InFunctionName);
 }
 
-void UAnimNextRigVMAssetEditorData::MarkFunctionPublic(const FName& InFunctionName, bool bIsPublic)
+void UUAFRigVMAssetEditorData::MarkFunctionPublic(const FName& InFunctionName, bool bIsPublic)
 {
 	if (IsFunctionPublic(InFunctionName) == bIsPublic)
 	{
@@ -533,7 +533,7 @@ void UAnimNextRigVMAssetEditorData::MarkFunctionPublic(const FName& InFunctionNa
 	Controller->MarkFunctionAsPublic(InFunctionName, bIsPublic);
 }
 
-void UAnimNextRigVMAssetEditorData::RenameGraph(const FString& InNodePath, const FName& InNewName)
+void UUAFRigVMAssetEditorData::RenameGraph(const FString& InNodePath, const FName& InNewName)
 {
 	if (URigVMGraph* ModelForNodePath = GetModel(InNodePath))
 	{
@@ -544,57 +544,57 @@ void UAnimNextRigVMAssetEditorData::RenameGraph(const FString& InNodePath, const
 	}
 }
 
-UClass* UAnimNextRigVMAssetEditorData::GetRigVMSchemaClass() const
+UClass* UUAFRigVMAssetEditorData::GetRigVMSchemaClass() const
 {
-	return UAnimNextRigVMAssetSchema::StaticClass();
+	return UUAFRigVMAssetSchema::StaticClass();
 }
 
-UScriptStruct* UAnimNextRigVMAssetEditorData::GetRigVMExecuteContextStruct() const 
+UScriptStruct* UUAFRigVMAssetEditorData::GetRigVMExecuteContextStruct() const 
 {
 	return FAnimNextExecuteContext::StaticStruct();
 }
 
-UClass* UAnimNextRigVMAssetEditorData::GetRigVMEdGraphClass() const 
+UClass* UUAFRigVMAssetEditorData::GetRigVMEdGraphClass() const 
 {
 	return UAnimNextEdGraph::StaticClass();
 }
 
-UClass* UAnimNextRigVMAssetEditorData::GetRigVMEdGraphNodeClass() const
+UClass* UUAFRigVMAssetEditorData::GetRigVMEdGraphNodeClass() const
 {
 	return UAnimNextEdGraphNode::StaticClass();
 }
 
-UClass* UAnimNextRigVMAssetEditorData::GetRigVMEdGraphSchemaClass() const
+UClass* UUAFRigVMAssetEditorData::GetRigVMEdGraphSchemaClass() const
 {
 	return UAnimNextEdGraphSchema::StaticClass();
 }
 
-UClass* UAnimNextRigVMAssetEditorData::GetRigVMEditorSettingsClass() const
+UClass* UUAFRigVMAssetEditorData::GetRigVMEditorSettingsClass() const
 {
 	return URigVMEditorSettings::StaticClass();
 }
 
-FRigVMClient* UAnimNextRigVMAssetEditorData::GetRigVMClient()
+FRigVMClient* UUAFRigVMAssetEditorData::GetRigVMClient()
 {
 	return &RigVMClient;
 }
 
-const FRigVMClient* UAnimNextRigVMAssetEditorData::GetRigVMClient() const
+const FRigVMClient* UUAFRigVMAssetEditorData::GetRigVMClient() const
 {
 	return &RigVMClient;
 }
 
-TScriptInterface<IRigVMGraphFunctionHost> UAnimNextRigVMAssetEditorData::GetRigVMGraphFunctionHost()
+TScriptInterface<IRigVMGraphFunctionHost> UUAFRigVMAssetEditorData::GetRigVMGraphFunctionHost()
 {
 	return this;
 }
 
-TScriptInterface<const IRigVMGraphFunctionHost> UAnimNextRigVMAssetEditorData::GetRigVMGraphFunctionHost() const
+TScriptInterface<const IRigVMGraphFunctionHost> UUAFRigVMAssetEditorData::GetRigVMGraphFunctionHost() const
 {
 	return this;
 }
 
-void UAnimNextRigVMAssetEditorData::HandleRigVMGraphAdded(const FRigVMClient* InClient, const FString& InNodePath)
+void UUAFRigVMAssetEditorData::HandleRigVMGraphAdded(const FRigVMClient* InClient, const FString& InNodePath)
 {
 	if(URigVMGraph* RigVMGraph = InClient->GetModel(InNodePath))
 	{
@@ -617,13 +617,13 @@ void UAnimNextRigVMAssetEditorData::HandleRigVMGraphAdded(const FRigVMClient* In
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::HandleRigVMGraphRemoved(const FRigVMClient* InClient, const FString& InNodePath)
+void UUAFRigVMAssetEditorData::HandleRigVMGraphRemoved(const FRigVMClient* InClient, const FString& InNodePath)
 {
 	if(URigVMGraph* RigVMGraph = InClient->GetModel(InNodePath))
 	{
-		if (UAnimNextRigVMAssetEntry* Entry = FindEntryForRigVMGraph(RigVMGraph))
+		if (UUAFRigVMAssetEntry* Entry = FindEntryForRigVMGraph(RigVMGraph))
 		{
-			if (IAnimNextRigVMGraphInterface* GraphInterface = Cast<IAnimNextRigVMGraphInterface>(Entry))
+			if (IUAFRigVMGraphInterface* GraphInterface = Cast<IUAFRigVMGraphInterface>(Entry))
 			{
 				GraphInterface->SetRigVMGraph(nullptr);
 			}
@@ -643,7 +643,7 @@ void UAnimNextRigVMAssetEditorData::HandleRigVMGraphRemoved(const FRigVMClient* 
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::HandleRigVMGraphRenamed(const FRigVMClient* InClient, const FString& InOldNodePath, const FString& InNewNodePath)
+void UUAFRigVMAssetEditorData::HandleRigVMGraphRenamed(const FRigVMClient* InClient, const FString& InOldNodePath, const FString& InNewNodePath)
 {
 	if (InClient->GetModel(InNewNodePath))
 	{
@@ -659,11 +659,11 @@ void UAnimNextRigVMAssetEditorData::HandleRigVMGraphRenamed(const FRigVMClient* 
 }
 
 
-void UAnimNextRigVMAssetEditorData::HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure)
+void UUAFRigVMAssetEditorData::HandleConfigureRigVMController(const FRigVMClient* InClient, URigVMController* InControllerToConfigure)
 {
-	InControllerToConfigure->OnModified().AddUObject(this, &UAnimNextRigVMAssetEditorData::HandleModifiedEvent);
+	InControllerToConfigure->OnModified().AddUObject(this, &UUAFRigVMAssetEditorData::HandleModifiedEvent);
 
-	TWeakObjectPtr<UAnimNextRigVMAssetEditorData> WeakThis(this);
+	TWeakObjectPtr<UUAFRigVMAssetEditorData> WeakThis(this);
 
 	InControllerToConfigure->GetExternalVariablesDelegate.BindLambda([](URigVMGraph* InGraph) -> TArray<FRigVMExternalVariable> {
 		if (InGraph)
@@ -682,7 +682,7 @@ void UAnimNextRigVMAssetEditorData::HandleConfigureRigVMController(const FRigVMC
 	{
 		if (WeakThis.IsValid())
 		{
-			if(UAnimNextRigVMAsset* Asset = WeakThis->GetTypedOuter<UAnimNextRigVMAsset>())
+			if(UUAFRigVMAsset* Asset = WeakThis->GetTypedOuter<UUAFRigVMAsset>())
 			{
 				if (Asset->VM)
 				{
@@ -704,7 +704,7 @@ void UAnimNextRigVMAssetEditorData::HandleConfigureRigVMController(const FRigVMC
 #endif
 }
 
-UObject* UAnimNextRigVMAssetEditorData::GetEditorObjectForRigVMGraph(const URigVMGraph* InVMGraph) const
+UObject* UUAFRigVMAssetEditorData::GetEditorObjectForRigVMGraph(const URigVMGraph* InVMGraph) const
 {
 	if(InVMGraph)
 	{
@@ -731,9 +731,9 @@ UObject* UAnimNextRigVMAssetEditorData::GetEditorObjectForRigVMGraph(const URigV
 		});
 
 		const FString GraphNodePath = InVMGraph->GetNodePath();
-		for(UAnimNextRigVMAssetEntry* Entry : Entries)
+		for(UUAFRigVMAssetEntry* Entry : Entries)
 		{
-			if(IAnimNextRigVMGraphInterface* GraphInterface = Cast<IAnimNextRigVMGraphInterface>(Entry))
+			if(IUAFRigVMGraphInterface* GraphInterface = Cast<IUAFRigVMGraphInterface>(Entry))
 			{
 				URigVMEdGraph* EdGraph = GraphInterface->GetEdGraph();
 
@@ -768,7 +768,7 @@ UObject* UAnimNextRigVMAssetEditorData::GetEditorObjectForRigVMGraph(const URigV
 	return nullptr;
 }
 
-URigVMGraph* UAnimNextRigVMAssetEditorData::GetRigVMGraphForEditorObject(UObject* InObject) const
+URigVMGraph* UUAFRigVMAssetEditorData::GetRigVMGraphForEditorObject(UObject* InObject) const
 {
 	if(const URigVMEdGraph* Graph = Cast<URigVMEdGraph>(InObject))
 	{
@@ -788,18 +788,18 @@ URigVMGraph* UAnimNextRigVMAssetEditorData::GetRigVMGraphForEditorObject(UObject
 	return nullptr;
 }
 
-FRigVMGraphFunctionStore* UAnimNextRigVMAssetEditorData::GetRigVMGraphFunctionStore()
+FRigVMGraphFunctionStore* UUAFRigVMAssetEditorData::GetRigVMGraphFunctionStore()
 {
 	ConditionalPatchFunctionsOnLoad();
 	return &GraphFunctionStore;
 }
 
-const FRigVMGraphFunctionStore* UAnimNextRigVMAssetEditorData::GetRigVMGraphFunctionStore() const
+const FRigVMGraphFunctionStore* UUAFRigVMAssetEditorData::GetRigVMGraphFunctionStore() const
 {
 	return &GraphFunctionStore;
 }
 
-TObjectPtr<URigVMGraph> UAnimNextRigVMAssetEditorData::CreateContainedGraphModel(URigVMCollapseNode* CollapseNode, const FName& Name)
+TObjectPtr<URigVMGraph> UUAFRigVMAssetEditorData::CreateContainedGraphModel(URigVMCollapseNode* CollapseNode, const FName& Name)
 {
 	check(CollapseNode);
 
@@ -827,7 +827,7 @@ TObjectPtr<URigVMGraph> UAnimNextRigVMAssetEditorData::CreateContainedGraphModel
 	return Model;
 }
 
-void UAnimNextRigVMAssetEditorData::BuildFunctionHeadersContext(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) const
+void UUAFRigVMAssetEditorData::BuildFunctionHeadersContext(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) const
 {
 	// By default gather & generate event stubs for all public functions so they can be called externally.
 	for (const FRigVMGraphFunctionData& FunctionData : GraphFunctionStore.PublicFunctions)
@@ -841,7 +841,7 @@ void UAnimNextRigVMAssetEditorData::BuildFunctionHeadersContext(const FRigVMComp
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEventVariables(FAnimNextRigVMAssetCompileContext& InContext) const
+void UUAFRigVMAssetEditorData::BuildFunctionWrapperEventVariables(FAnimNextRigVMAssetCompileContext& InContext) const
 {
 	using namespace UE::UAF::UncookedOnly;
 	
@@ -876,11 +876,11 @@ void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEventVariables(FAnimNext
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAssetCompileContext& InContext, const FRigVMCompileSettings& InSettings)
+void UUAFRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAssetCompileContext& InContext, const FRigVMCompileSettings& InSettings)
 {
 	using namespace UE::UAF::UncookedOnly;
 
-	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	UUAFRigVMAsset* Asset = FUtils::GetAsset<UUAFRigVMAsset>(this);
 	Asset->FunctionData.Reset();
 
 	FRigVMClient* VMClient = GetRigVMClient();
@@ -979,7 +979,7 @@ void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAss
 			{
 				if (FunctionHeader.GetFunctionHost() != this)
 				{
-					InSettings.ReportError(FString::Printf(TEXT("Missing Shared Variables Reference to %s required for function %s"), FunctionHeader.GetFunctionHost() ? *FUtils::GetAsset(Cast<UAnimNextRigVMAssetEditorData>(FunctionHeader.GetFunctionHost()))->GetFName().ToString() : TEXT("None"), *FunctionHeader.Name.ToString()));
+					InSettings.ReportError(FString::Printf(TEXT("Missing Shared Variables Reference to %s required for function %s"), FunctionHeader.GetFunctionHost() ? *FUtils::GetAsset(Cast<UUAFRigVMAssetEditorData>(FunctionHeader.GetFunctionHost()))->GetFName().ToString() : TEXT("None"), *FunctionHeader.Name.ToString()));
 				}
 				else
 				{
@@ -1073,7 +1073,7 @@ void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAss
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::RecompileVM()
+void UUAFRigVMAssetEditorData::RecompileVM()
 {
 	using namespace UE::UAF::UncookedOnly;
 
@@ -1084,16 +1084,16 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 
 	TGuardValue<bool> CompilingGuard(bIsCompiling, true);
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimNextRigVMAssetEditorData::RecompileVM);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UUAFRigVMAssetEditorData::RecompileVM);
 
-	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	UUAFRigVMAsset* Asset = FUtils::GetAsset<UUAFRigVMAsset>(this);
 	FCompilationScope CompileScope(Asset);
 
 	VMCompileSettings.SetExecuteContextStruct(FAnimNextExecuteContext::StaticStruct());
 	FRigVMCompileSettings Settings = (bCompileInDebugMode) ? FRigVMCompileSettings::Fast(VMCompileSettings.GetExecuteContextStruct()) : VMCompileSettings;
 	Settings.SurpressInfoMessages = false;
 	Settings.bWarnAboutDuplicateEvents = true;
-	Settings.ASTSettings.ReportDelegate.BindUObject(this, &UAnimNextRigVMAssetEditorData::HandleReportFromCompiler);
+	Settings.ASTSettings.ReportDelegate.BindUObject(this, &UUAFRigVMAssetEditorData::HandleReportFromCompiler);
 
 	Asset->VMRuntimeSettings = VMRuntimeSettings;
 	Asset->Components.Empty();
@@ -1214,7 +1214,7 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::GatherDefaultComponents(UAnimNextRigVMAsset* InAsset)
+void UUAFRigVMAssetEditorData::GatherDefaultComponents(UUAFRigVMAsset* InAsset)
 {
 	TArray<TInstancedStruct<FUAFAssetInstanceComponent>> DefaultComponents;
 
@@ -1297,7 +1297,7 @@ void UAnimNextRigVMAssetEditorData::GatherDefaultComponents(UAnimNextRigVMAsset*
 	InAsset->Components = Components;
 }
 
-void UAnimNextRigVMAssetEditorData::RemoveProgrammaticGraphs(TArrayView<URigVMGraph*> InGraphs)
+void UUAFRigVMAssetEditorData::RemoveProgrammaticGraphs(TArrayView<URigVMGraph*> InGraphs)
 {
 	FRigVMClient* VMClient = GetRigVMClient();
 	
@@ -1308,7 +1308,7 @@ void UAnimNextRigVMAssetEditorData::RemoveProgrammaticGraphs(TArrayView<URigVMGr
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::RemoveTransientGraphs(TArrayView<URigVMGraph*> InGraphs)
+void UUAFRigVMAssetEditorData::RemoveTransientGraphs(TArrayView<URigVMGraph*> InGraphs)
 {
 	FRigVMClient* VMClient = GetRigVMClient();
 	
@@ -1322,15 +1322,15 @@ void UAnimNextRigVMAssetEditorData::RemoveTransientGraphs(TArrayView<URigVMGraph
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::HandleRemoveNotify(UObject* InAsset, const FString& InFindString, bool bFindWholeWord, ESearchCase::Type InSearchCase)
+void UUAFRigVMAssetEditorData::HandleRemoveNotify(UObject* InAsset, const FString& InFindString, bool bFindWholeWord, ESearchCase::Type InSearchCase)
 {
-	UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(InAsset);
+	UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(InAsset);
 	if(Asset == nullptr)
 	{
 		return;
 	}
 
-	UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+	UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 	if(EditorData == nullptr)
 	{
 		return;
@@ -1362,15 +1362,15 @@ void UAnimNextRigVMAssetEditorData::HandleRemoveNotify(UObject* InAsset, const F
 	Controller->CloseUndoBracket();
 }
 
-void UAnimNextRigVMAssetEditorData::HandleReplaceNotify(UObject* InAsset, const FString& InFindString, const FString& InReplaceString, bool bFindWholeWord, ESearchCase::Type InSearchCase)
+void UUAFRigVMAssetEditorData::HandleReplaceNotify(UObject* InAsset, const FString& InFindString, const FString& InReplaceString, bool bFindWholeWord, ESearchCase::Type InSearchCase)
 {
-	UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(InAsset);
+	UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(InAsset);
 	if(Asset == nullptr)
 	{
 		return;
 	}
 
-	UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+	UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 	if(EditorData == nullptr)
 	{
 		return;
@@ -1403,7 +1403,7 @@ void UAnimNextRigVMAssetEditorData::HandleReplaceNotify(UObject* InAsset, const 
 	Controller->CloseUndoBracket();
 }
 
-bool UAnimNextRigVMAssetEditorData::IsDirtyForRecompilation() const
+bool UUAFRigVMAssetEditorData::IsDirtyForRecompilation() const
 {
 	if(bVMRecompilationRequired)
 	{
@@ -1415,7 +1415,7 @@ bool UAnimNextRigVMAssetEditorData::IsDirtyForRecompilation() const
 	{
 		if(InEntry->Asset)
 		{
-			UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InEntry->Asset.Get());
+			UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(InEntry->Asset.Get());
 			if(EditorData->IsDirtyForRecompilation())
 			{
 				bDependencyDirty = true;
@@ -1428,7 +1428,7 @@ bool UAnimNextRigVMAssetEditorData::IsDirtyForRecompilation() const
 	return bDependencyDirty;
 }
 
-void UAnimNextRigVMAssetEditorData::RecompileVMIfRequired()
+void UUAFRigVMAssetEditorData::RecompileVMIfRequired()
 {
 	if (bVMRecompilationRequired)
 	{
@@ -1436,7 +1436,7 @@ void UAnimNextRigVMAssetEditorData::RecompileVMIfRequired()
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::RequestAutoVMRecompilation()
+void UUAFRigVMAssetEditorData::RequestAutoVMRecompilation()
 {
 	SetVMRecompilationRequired(true);
 	if (bAutoRecompileVM && VMRecompilationBracket == 0)
@@ -1445,7 +1445,7 @@ void UAnimNextRigVMAssetEditorData::RequestAutoVMRecompilation()
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::SetVMRecompilationRequired(bool bInIsRequired)
+void UUAFRigVMAssetEditorData::SetVMRecompilationRequired(bool bInIsRequired)
 {
 	if (bInIsRequired != bVMRecompilationRequested)
 	{
@@ -1454,7 +1454,7 @@ void UAnimNextRigVMAssetEditorData::SetVMRecompilationRequired(bool bInIsRequire
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::SetAutoVMRecompile(bool bAutoRecompile)
+void UUAFRigVMAssetEditorData::SetAutoVMRecompile(bool bAutoRecompile)
 {
 	if (bAutoRecompileVM != bAutoRecompile)
 	{
@@ -1463,17 +1463,17 @@ void UAnimNextRigVMAssetEditorData::SetAutoVMRecompile(bool bAutoRecompile)
 	}
 }
 
-bool UAnimNextRigVMAssetEditorData::GetAutoVMRecompile() const
+bool UUAFRigVMAssetEditorData::GetAutoVMRecompile() const
 {
 	return bAutoRecompileVM;
 }
 
-void UAnimNextRigVMAssetEditorData::IncrementVMRecompileBracket()
+void UUAFRigVMAssetEditorData::IncrementVMRecompileBracket()
 {
 	VMRecompilationBracket++;
 }
 
-void UAnimNextRigVMAssetEditorData::DecrementVMRecompileBracket()
+void UUAFRigVMAssetEditorData::DecrementVMRecompileBracket()
 {
 	if (VMRecompilationBracket == 1)
 	{
@@ -1497,7 +1497,7 @@ void UAnimNextRigVMAssetEditorData::DecrementVMRecompileBracket()
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject)
+void UUAFRigVMAssetEditorData::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject)
 {
 	// Skip any notifications we get while compiling (they can come from programmatic graph generation)
 	if(bIsCompiling)
@@ -1625,17 +1625,17 @@ void UAnimNextRigVMAssetEditorData::HandleModifiedEvent(ERigVMGraphNotifType InN
 	}
 }
 
-TSubclassOf<UAssetUserData> UAnimNextRigVMAssetEditorData::GetAssetUserDataClass() const
+TSubclassOf<UAssetUserData> UUAFRigVMAssetEditorData::GetAssetUserDataClass() const
 {
 	return UAnimNextAssetWorkspaceAssetUserData::StaticClass();
 }
 
-TArray<UEdGraph*> UAnimNextRigVMAssetEditorData::GetAllEdGraphs() const
+TArray<UEdGraph*> UUAFRigVMAssetEditorData::GetAllEdGraphs() const
 {
 	TArray<UEdGraph*> Graphs;
-	for(UAnimNextRigVMAssetEntry* Entry : Entries)
+	for(UUAFRigVMAssetEntry* Entry : Entries)
 	{
-		if(IAnimNextRigVMGraphInterface* GraphInterface = Cast<IAnimNextRigVMGraphInterface>(Entry))
+		if(IUAFRigVMGraphInterface* GraphInterface = Cast<IUAFRigVMGraphInterface>(Entry))
 		{
 			UEdGraph* EdGraph = GraphInterface->GetEdGraph();
 			Graphs.Add(EdGraph);
@@ -1651,20 +1651,20 @@ TArray<UEdGraph*> UAnimNextRigVMAssetEditorData::GetAllEdGraphs() const
 	return Graphs;
 }
 
-UAnimNextRigVMAssetEntry* UAnimNextRigVMAssetLibrary::FindEntry(UAnimNextRigVMAsset* InAsset, FName InName)
+UUAFRigVMAssetEntry* UUAFRigVMAssetLibrary::FindEntry(UUAFRigVMAsset* InAsset, FName InName)
 {
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->FindEntry(InName);
 }
 
-UAnimNextRigVMAssetEntry* UAnimNextRigVMAssetEditorData::FindEntry(FName InName) const
+UUAFRigVMAssetEntry* UUAFRigVMAssetEditorData::FindEntry(FName InName) const
 {
 	if(InName == NAME_None)
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::FindEntry: Invalid name supplied."));
+		ReportError(TEXT("UUAFRigVMAssetEditorData::FindEntry: Invalid name supplied."));
 		return nullptr;
 	}
 
-	const TObjectPtr<UAnimNextRigVMAssetEntry>* FoundEntry = Entries.FindByPredicate([InName](const UAnimNextRigVMAssetEntry* InEntry)
+	const TObjectPtr<UUAFRigVMAssetEntry>* FoundEntry = Entries.FindByPredicate([InName](const UUAFRigVMAssetEntry* InEntry)
 	{
 		if (!InEntry)
 		{
@@ -1677,18 +1677,18 @@ UAnimNextRigVMAssetEntry* UAnimNextRigVMAssetEditorData::FindEntry(FName InName)
 	return FoundEntry != nullptr ? *FoundEntry : nullptr;
 }
 
-bool UAnimNextRigVMAssetEditorData::AddCategory(const FString& CategoryName, bool bInSetupUndoRedo, bool bPrintPythonCommand)
+bool UUAFRigVMAssetEditorData::AddCategory(const FString& CategoryName, bool bInSetupUndoRedo, bool bPrintPythonCommand)
 {
 	if (CategoryName.IsEmpty())
     {
-		ReportError(*FString::Printf(TEXT("UAnimNextRigVMAssetEditorData::AddCategory: Invalid empty category name provided.")));
+		ReportError(*FString::Printf(TEXT("UUAFRigVMAssetEditorData::AddCategory: Invalid empty category name provided.")));
 		return false;
     }
 
 	const int32 CategoryIndex = VariableAndFunctionCategories.IndexOfByKey(CategoryName);
 	if(CategoryIndex != INDEX_NONE)
 	{
-		ReportError(*FString::Printf(TEXT("UAnimNextRigVMAssetEditorData::AddCategory: Already contains category with name %s."), *CategoryName));
+		ReportError(*FString::Printf(TEXT("UUAFRigVMAssetEditorData::AddCategory: Already contains category with name %s."), *CategoryName));
 		return false;
 	}
 
@@ -1710,12 +1710,12 @@ bool UAnimNextRigVMAssetEditorData::AddCategory(const FString& CategoryName, boo
 	return true;
 }
 
-bool UAnimNextRigVMAssetEditorData::RenameCategory(const FString& OldName, const FString& NewName, bool bInSetupUndoRedo, bool bPrintPythonCommand)
+bool UUAFRigVMAssetEditorData::RenameCategory(const FString& OldName, const FString& NewName, bool bInSetupUndoRedo, bool bPrintPythonCommand)
 {
 	const int32 CategoryIndex = VariableAndFunctionCategories.IndexOfByKey(OldName);
 	if (CategoryIndex == INDEX_NONE)
 	{
-		ReportError(*FString::Printf(TEXT("UAnimNextRigVMAssetEditorData::RenameCategory: Invalid existing category name provided (not found).")));
+		ReportError(*FString::Printf(TEXT("UUAFRigVMAssetEditorDataUUAFRigVMAssetEditorData::RenameCategory: Invalid existing category name provided (not found).")));
 		return false;
 	}
 	
@@ -1726,7 +1726,7 @@ bool UAnimNextRigVMAssetEditorData::RenameCategory(const FString& OldName, const
 
 	VariableAndFunctionCategories[CategoryIndex] = NewName;
 
-	for(UAnimNextRigVMAssetEntry* Entry : Entries)
+	for(UUAFRigVMAssetEntry* Entry : Entries)
 	{
 		if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
 		{
@@ -1750,18 +1750,18 @@ bool UAnimNextRigVMAssetEditorData::RenameCategory(const FString& OldName, const
 	return true;
 }
 
-bool UAnimNextRigVMAssetEditorData::RemoveCategory(const FString CategoryName, bool bInSetupUndoRedo, bool bPrintPythonCommand)
+bool UUAFRigVMAssetEditorData::RemoveCategory(const FString CategoryName, bool bInSetupUndoRedo, bool bPrintPythonCommand)
 {
 	if (CategoryName.IsEmpty())
 	{
-		ReportError(*FString::Printf(TEXT("UAnimNextRigVMAssetEditorData::RemoveCategory: Invalid empty category name provided.")));
+		ReportError(*FString::Printf(TEXT("UUAFRigVMAssetEditorData::RemoveCategory: Invalid empty category name provided.")));
 		return false;
 	}
 
 	const int32 CategoryIndex = VariableAndFunctionCategories.IndexOfByKey(CategoryName);
 	if(CategoryIndex == INDEX_NONE)
 	{
-		ReportError(*FString::Printf(TEXT("UAnimNextRigVMAssetEditorData::RemoveCategory: Could not find category with name %s."), *CategoryName));
+		ReportError(*FString::Printf(TEXT("UUAFRigVMAssetEditorData::RemoveCategory: Could not find category with name %s."), *CategoryName));
 		return false;
 	}
 
@@ -1783,7 +1783,7 @@ bool UAnimNextRigVMAssetEditorData::RemoveCategory(const FString CategoryName, b
 	return true;
 }
 
-void UAnimNextRigVMAssetEditorData::ReorderCategory(const FString& CategoryName, const FString& BeforeCategoryName, bool bInSetupUndoRedo, bool bPrintPythonCommand)
+void UUAFRigVMAssetEditorData::ReorderCategory(const FString& CategoryName, const FString& BeforeCategoryName, bool bInSetupUndoRedo, bool bPrintPythonCommand)
 {
 	const int32 CategoryIndex = VariableAndFunctionCategories.IndexOfByKey(CategoryName);
 	if (CategoryIndex == INDEX_NONE)
@@ -1828,7 +1828,7 @@ void UAnimNextRigVMAssetEditorData::ReorderCategory(const FString& CategoryName,
 	BroadcastModified(EAnimNextEditorDataNotifType::CategoryChanged, this);
 }
 
-void UAnimNextRigVMAssetEditorData::ReorderVariable(UAnimNextVariableEntry* VariableEntry, const UAnimNextVariableEntry* BeforeVariableEntry, bool bSetupUndoRedo, bool bPrintPythonCommand)
+void UUAFRigVMAssetEditorData::ReorderVariable(UAnimNextVariableEntry* VariableEntry, const UAnimNextVariableEntry* BeforeVariableEntry, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	const int32 VariableEntryIndex = InternalEntries.IndexOfByKey(VariableEntry);
 	if (VariableEntryIndex == INDEX_NONE)
@@ -1873,23 +1873,23 @@ void UAnimNextRigVMAssetEditorData::ReorderVariable(UAnimNextVariableEntry* Vari
 	BroadcastModified(EAnimNextEditorDataNotifType::EntryAdded, VariableEntry);
 }
 
-bool UAnimNextRigVMAssetLibrary::RemoveEntry(UAnimNextRigVMAsset* InAsset, UAnimNextRigVMAssetEntry* InEntry,  bool bSetupUndoRedo, bool bPrintPythonCommand)
+bool UUAFRigVMAssetLibrary::RemoveEntry(UUAFRigVMAsset* InAsset, UUAFRigVMAssetEntry* InEntry,  bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->RemoveEntry(InEntry, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-bool UAnimNextRigVMAssetEditorData::RemoveEntry(UAnimNextRigVMAssetEntry* InEntry, bool bSetupUndoRedo, bool bPrintPythonCommand)
+bool UUAFRigVMAssetEditorData::RemoveEntry(UUAFRigVMAssetEntry* InEntry, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	if(InEntry == nullptr)
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::RemoveEntry: Invalid entry supplied."));
+		ReportError(TEXT("UUAFRigVMAssetEditorData::RemoveEntry: Invalid entry supplied."));
 		return false;
 	}
 	
-	TObjectPtr<UAnimNextRigVMAssetEntry>* EntryToRemovePtr = Entries.FindByKey(InEntry);
+	TObjectPtr<UUAFRigVMAssetEntry>* EntryToRemovePtr = Entries.FindByKey(InEntry);
 	if(EntryToRemovePtr == nullptr)
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::RemoveEntry: Asset does not contain the supplied entry."));
+		ReportError(TEXT("UUAFRigVMAssetEditorData::RemoveEntry: Asset does not contain the supplied entry."));
 		return false;
 	}
 
@@ -1899,10 +1899,10 @@ bool UAnimNextRigVMAssetEditorData::RemoveEntry(UAnimNextRigVMAssetEntry* InEntr
 	}
 
 	// Remove from internal array
-	UAnimNextRigVMAssetEntry* EntryToRemove = *EntryToRemovePtr;
+	UUAFRigVMAssetEntry* EntryToRemove = *EntryToRemovePtr;
 
 	bool bResult = true;
-	if(const IAnimNextRigVMGraphInterface* GraphInterface = Cast<IAnimNextRigVMGraphInterface>(EntryToRemove))
+	if(const IUAFRigVMGraphInterface* GraphInterface = Cast<IUAFRigVMGraphInterface>(EntryToRemove))
 	{
 		// Remove any graphs
 		if(URigVMGraph* RigVMGraph = GraphInterface->GetRigVMGraph())
@@ -1935,18 +1935,18 @@ bool UAnimNextRigVMAssetEditorData::RemoveEntry(UAnimNextRigVMAssetEntry* InEntr
 	return bResult;
 }
 
-bool UAnimNextRigVMAssetLibrary::RemoveEntries(UAnimNextRigVMAsset* InAsset, const TArray<UAnimNextRigVMAssetEntry*>& InEntries,  bool bSetupUndoRedo, bool bPrintPythonCommand)
+bool UUAFRigVMAssetLibrary::RemoveEntries(UUAFRigVMAsset* InAsset, const TArray<UUAFRigVMAssetEntry*>& InEntries,  bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->RemoveEntries(InEntries, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-bool UAnimNextRigVMAssetEditorData::RemoveEntries(TConstArrayView<UAnimNextRigVMAssetEntry*> InEntries, bool bSetupUndoRedo, bool bPrintPythonCommand)
+bool UUAFRigVMAssetEditorData::RemoveEntries(TConstArrayView<UUAFRigVMAssetEntry*> InEntries, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	bool bResult = false;
 	{
 		TGuardValue<bool> DisableEditorDataNotifications(bSuspendEditorDataNotifications, true);
 		TGuardValue<bool> DisableAutoCompile(bAutoRecompileVM, false);
-		for(UAnimNextRigVMAssetEntry* Entry : InEntries)
+		for(UUAFRigVMAssetEntry* Entry : InEntries)
 		{
 			bResult |= RemoveEntry(Entry, bSetupUndoRedo, false);
 		}
@@ -1977,19 +1977,19 @@ bool UAnimNextRigVMAssetEditorData::RemoveEntries(TConstArrayView<UAnimNextRigVM
 	return bResult;
 }
 
-bool UAnimNextRigVMAssetLibrary::RemoveAllEntries(UAnimNextRigVMAsset* InAsset, bool bSetupUndoRedo, bool bPrintPythonCommand)
+bool UUAFRigVMAssetLibrary::RemoveAllEntries(UUAFRigVMAsset* InAsset, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->RemoveAllEntries(bSetupUndoRedo, bPrintPythonCommand);
 }
 
-bool UAnimNextRigVMAssetEditorData::RemoveAllEntries(bool bSetupUndoRedo, bool bPrintPythonCommand)
+bool UUAFRigVMAssetEditorData::RemoveAllEntries(bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	bool bResult = false;
 	{
 		TGuardValue<bool> DisableEditorDataNotifications(bSuspendEditorDataNotifications, true);
 		TGuardValue<bool> DisableAutoCompile(bAutoRecompileVM, false);
-		TArray<UAnimNextRigVMAssetEntry*> EntriesCopy = Entries; 
-		for(UAnimNextRigVMAssetEntry* Entry : EntriesCopy)
+		TArray<UUAFRigVMAssetEntry*> EntriesCopy = Entries; 
+		for(UUAFRigVMAssetEntry* Entry : EntriesCopy)
 		{
 			bResult |= RemoveEntry(Entry, bSetupUndoRedo, false);
 		}
@@ -2007,7 +2007,7 @@ bool UAnimNextRigVMAssetEditorData::RemoveAllEntries(bool bSetupUndoRedo, bool b
 	return bResult;
 }
 
-FAnimNextGetFunctionHeaderCompileContext UAnimNextRigVMAssetEditorData::GetFunctionHeaderContext(const FRigVMCompileSettings& InSettings, FAnimNextRigVMAssetCompileContext& InCompileContext) const
+FAnimNextGetFunctionHeaderCompileContext UUAFRigVMAssetEditorData::GetFunctionHeaderContext(const FRigVMCompileSettings& InSettings, FAnimNextRigVMAssetCompileContext& InCompileContext) const
 {
 	// Since the compile context is a reference it must be set in advance by the caller. If we created it we would return a ref to a temp.
 	ensureMsgf(this == InCompileContext.OwningAssetEditorData, TEXT("Crossing RigVM asset with a different asset's compile context. Expect incorrect memory layout / variable generation"));
@@ -2017,7 +2017,7 @@ FAnimNextGetFunctionHeaderCompileContext UAnimNextRigVMAssetEditorData::GetFunct
 	return GetFunctionHeaderCompileContext;
 }
 
-FAnimNextGetVariableCompileContext UAnimNextRigVMAssetEditorData::GetVariableCompileContext(const FRigVMCompileSettings& InSettings, FAnimNextRigVMAssetCompileContext& InCompileContext) const
+FAnimNextGetVariableCompileContext UUAFRigVMAssetEditorData::GetVariableCompileContext(const FRigVMCompileSettings& InSettings, FAnimNextRigVMAssetCompileContext& InCompileContext) const
 {
 	// Since the compile context is a reference it must be set in advance by the caller. If we created it we would return a ref to a temp.
 	ensureMsgf(this == InCompileContext.OwningAssetEditorData, TEXT("Crossing RigVM asset with a different asset's compile context. Expect incorrect memory layout / variable generation"));
@@ -2034,11 +2034,11 @@ FAnimNextGetVariableCompileContext UAnimNextRigVMAssetEditorData::GetVariableCom
 	return GetVariableCompileContext;
 }
 
-UObject* UAnimNextRigVMAssetEditorData::CreateNewSubEntry(UAnimNextRigVMAssetEditorData* InEditorData, TSubclassOf<UObject> InClass)
+UObject* UUAFRigVMAssetEditorData::CreateNewSubEntry(UUAFRigVMAssetEditorData* InEditorData, TSubclassOf<UObject> InClass)
 {
 	UObject* NewEntry = NewObject<UObject>(InEditorData, InClass.Get(), NAME_None, RF_Transactional);
 	// If we are a transient asset, dont use external packages
-	UAnimNextRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset(InEditorData);
+	UUAFRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset(InEditorData);
 	check(Asset);
 
 	// Additionally check external packaging flag
@@ -2049,11 +2049,11 @@ UObject* UAnimNextRigVMAssetEditorData::CreateNewSubEntry(UAnimNextRigVMAssetEdi
 	return NewEntry;
 }
 
-UAnimNextRigVMAssetEntry* UAnimNextRigVMAssetEditorData::FindEntryForRigVMGraph(const URigVMGraph* InRigVMGraph) const
+UUAFRigVMAssetEntry* UUAFRigVMAssetEditorData::FindEntryForRigVMGraph(const URigVMGraph* InRigVMGraph) const
 {
-	for(UAnimNextRigVMAssetEntry* Entry : Entries)
+	for(UUAFRigVMAssetEntry* Entry : Entries)
 	{
-		if(IAnimNextRigVMGraphInterface* GraphInterface = Cast<IAnimNextRigVMGraphInterface>(Entry))
+		if(IUAFRigVMGraphInterface* GraphInterface = Cast<IUAFRigVMGraphInterface>(Entry))
 		{
 			if (const URigVMGraph* RigVMGraph = GraphInterface->GetRigVMGraph())
 			{
@@ -2068,11 +2068,11 @@ UAnimNextRigVMAssetEntry* UAnimNextRigVMAssetEditorData::FindEntryForRigVMGraph(
 	return nullptr;
 }
 
-UAnimNextRigVMAssetEntry* UAnimNextRigVMAssetEditorData::FindEntryForRigVMEdGraph(const URigVMEdGraph* InRigVMEdGraph) const
+UUAFRigVMAssetEntry* UUAFRigVMAssetEditorData::FindEntryForRigVMEdGraph(const URigVMEdGraph* InRigVMEdGraph) const
 {
-	for (UAnimNextRigVMAssetEntry* Entry : Entries)
+	for (UUAFRigVMAssetEntry* Entry : Entries)
 	{
-		if (IAnimNextRigVMGraphInterface* GraphInterface = Cast<IAnimNextRigVMGraphInterface>(Entry))
+		if (IUAFRigVMGraphInterface* GraphInterface = Cast<IUAFRigVMGraphInterface>(Entry))
 		{
 			if (GraphInterface->GetEdGraph() == InRigVMEdGraph)
 			{
@@ -2084,7 +2084,7 @@ UAnimNextRigVMAssetEntry* UAnimNextRigVMAssetEditorData::FindEntryForRigVMEdGrap
 	return nullptr;
 }
 
-void UAnimNextRigVMAssetEditorData::CreateEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bForce)
+void UUAFRigVMAssetEditorData::CreateEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bForce)
 {
 	check(InNode);
 	URigVMGraph* CollapseNodeGraph = InNode->GetGraph();
@@ -2187,7 +2187,7 @@ void UAnimNextRigVMAssetEditorData::CreateEdGraphForCollapseNode(URigVMCollapseN
 	}
 }
 
-bool UAnimNextRigVMAssetEditorData::RemoveEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bNotify)
+bool UUAFRigVMAssetEditorData::RemoveEdGraphForCollapseNode(URigVMCollapseNode* InNode, bool bNotify)
 {
 	check(InNode);
 
@@ -2253,7 +2253,7 @@ bool UAnimNextRigVMAssetEditorData::RemoveEdGraphForCollapseNode(URigVMCollapseN
 	return false;
 }
 
-UEdGraph* UAnimNextRigVMAssetEditorData::CreateEdGraph(URigVMGraph* InRigVMGraph, bool bForce)
+UEdGraph* UUAFRigVMAssetEditorData::CreateEdGraph(URigVMGraph* InRigVMGraph, bool bForce)
 {
 	check(InRigVMGraph);
 
@@ -2263,14 +2263,14 @@ UEdGraph* UAnimNextRigVMAssetEditorData::CreateEdGraph(URigVMGraph* InRigVMGraph
 	}
 
 	const bool bIsTransient = InRigVMGraph->HasAnyFlags(RF_Transient);
-	IAnimNextRigVMGraphInterface* Entry = Cast<IAnimNextRigVMGraphInterface>(FindEntryForRigVMGraph(InRigVMGraph));
+	IUAFRigVMGraphInterface* Entry = Cast<IUAFRigVMGraphInterface>(FindEntryForRigVMGraph(InRigVMGraph));
 	if(Entry == nullptr && !bIsTransient)
 	{
 		// Not found, we could be adding a new entry, in which case the graph wont be assigned yet
 		check(Entries.Num() > 0);
-		check(Cast<IAnimNextRigVMGraphInterface>(Entries.Last()) != nullptr);
-		check(Cast<IAnimNextRigVMGraphInterface>(Entries.Last())->GetRigVMGraph() == nullptr);
-		Entry = Cast<IAnimNextRigVMGraphInterface>(FindEntryForRigVMGraph(nullptr));
+		check(Cast<IUAFRigVMGraphInterface>(Entries.Last()) != nullptr);
+		check(Cast<IUAFRigVMGraphInterface>(Entries.Last())->GetRigVMGraph() == nullptr);
+		Entry = Cast<IUAFRigVMGraphInterface>(FindEntryForRigVMGraph(nullptr));
 	}
 
 	if(Entry == nullptr && !bIsTransient)
@@ -2321,9 +2321,9 @@ UEdGraph* UAnimNextRigVMAssetEditorData::CreateEdGraph(URigVMGraph* InRigVMGraph
 	return RigFunctionGraph;
 }
 
-bool UAnimNextRigVMAssetEditorData::RemoveEdGraph(URigVMGraph* InModel)
+bool UUAFRigVMAssetEditorData::RemoveEdGraph(URigVMGraph* InModel)
 {
-	if(IAnimNextRigVMGraphInterface* Entry = Cast<IAnimNextRigVMGraphInterface>(FindEntryForRigVMGraph(InModel)))
+	if(IUAFRigVMGraphInterface* Entry = Cast<IUAFRigVMGraphInterface>(FindEntryForRigVMGraph(InModel)))
 	{
 		RigVMClient.DestroyObject(Entry->GetEdGraph());
 		Entry->SetEdGraph(nullptr);
@@ -2332,37 +2332,37 @@ bool UAnimNextRigVMAssetEditorData::RemoveEdGraph(URigVMGraph* InModel)
 	return false;
 }
 
-UAnimNextVariableEntry* UAnimNextRigVMAssetLibrary::AddVariable(UAnimNextRigVMAsset* InAsset, FName InName, EPropertyBagPropertyType InValueType,
+UAnimNextVariableEntry* UUAFRigVMAssetLibrary::AddVariable(UUAFRigVMAsset* InAsset, FName InName, EPropertyBagPropertyType InValueType,
 	EPropertyBagContainerType InContainerType, const UObject* InValueTypeObject, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddVariable(InName, FAnimNextParamType(InValueType, InContainerType, InValueTypeObject), InDefaultValue, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-UAnimNextVariableEntry* UAnimNextRigVMAssetEditorData::AddVariable(FName InName, FAnimNextParamType InType, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UAnimNextVariableEntry* UUAFRigVMAssetEditorData::AddVariable(FName InName, FAnimNextParamType InType, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	using namespace UE::UAF::UncookedOnly;
 
 	if(InName == NAME_None)
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddVariable: Invalid variable name supplied."));
+		ReportError(TEXT("UUAFRigVMAssetEditorData::AddVariable: Invalid variable name supplied."));
 		return nullptr;
 	}
 
 	if(!GetEntryClasses().Contains(UAnimNextVariableEntry::StaticClass()) || !CanAddNewEntry(UAnimNextVariableEntry::StaticClass()))
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddVariable: Cannot add a variable to this asset - entry is not allowed."));
+		ReportError(TEXT("UUAFRigVMAssetEditorData::AddVariable: Cannot add a variable to this asset - entry is not allowed."));
 		return nullptr;
 	}
 	
 	if (!InType.IsValid())
 	{
-		ReportError(*FString::Printf(TEXT("UAnimNextRigVMAssetEditorData::AddVariable: Cannot add a variable to this asset - type (%s) is not valid."), *InType.ToString()));
+		ReportError(*FString::Printf(TEXT("UUAFRigVMAssetEditorData::AddVariable: Cannot add a variable to this asset - type (%s) is not valid."), *InType.ToString()));
 		return nullptr;
 	}
 
 	// Check for duplicate name
 	FName NewParameterName = InName;
-	auto DuplicateNamePredicate = [&NewParameterName](const UAnimNextRigVMAssetEntry* InEntry)
+	auto DuplicateNamePredicate = [&NewParameterName](const UUAFRigVMAssetEntry* InEntry)
 	{
 		if (!InEntry)
 		{
@@ -2373,7 +2373,7 @@ UAnimNextVariableEntry* UAnimNextRigVMAssetEditorData::AddVariable(FName InName,
 	};
 
 	// We are about to perform multiple changes, add a scope now to avoid multiple compile broadcasts per change
-	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	UUAFRigVMAsset* Asset = FUtils::GetAsset<UUAFRigVMAsset>(this);
 	FCompilationScope CompileScope(LOCTEXT("ModifiedAssetsAddVariable", "Add Variable"), Asset);
 
 	bool bAlreadyExists = Entries.ContainsByPredicate(DuplicateNamePredicate);
@@ -2429,36 +2429,36 @@ UAnimNextVariableEntry* UAnimNextRigVMAssetEditorData::AddVariable(FName InName,
 	return NewEntry;
 }
 
-UAnimNextEventGraphEntry* UAnimNextRigVMAssetLibrary::AddEventGraph(UAnimNextRigVMAsset* InAsset, FName InName, UScriptStruct* InEventStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UAnimNextEventGraphEntry* UUAFRigVMAssetLibrary::AddEventGraph(UUAFRigVMAsset* InAsset, FName InName, UScriptStruct* InEventStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddEventGraph(InName, InEventStruct, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-UAnimNextEventGraphEntry* UAnimNextRigVMAssetEditorData::AddEventGraph(FName InName, UScriptStruct* InEventStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UAnimNextEventGraphEntry* UUAFRigVMAssetEditorData::AddEventGraph(FName InName, UScriptStruct* InEventStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	using namespace UE::UAF::UncookedOnly;
 
 	if(InName == NAME_None)
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddEventGraph: Invalid graph name supplied."));
+		ReportError(TEXT("UUAFRigVMAssetEditorData::AddEventGraph: Invalid graph name supplied."));
 		return nullptr;
 	}
 
 	if(InEventStruct == nullptr || !InEventStruct->IsChildOf(FRigVMStruct::StaticStruct()))
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddEventGraph: Invalid event struct name supplied."));
+		ReportError(TEXT("UUAFRigVMAssetEditorData::AddEventGraph: Invalid event struct name supplied."));
 		return nullptr;
 	}
 
 	if(!GetEntryClasses().Contains(UAnimNextEventGraphEntry::StaticClass()) || !CanAddNewEntry(UAnimNextEventGraphEntry::StaticClass()))
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddEventGraph: Cannot add an event graph to this asset - entry is not allowed."));
+		ReportError(TEXT("UUAFRigVMAssetEditorData::AddEventGraph: Cannot add an event graph to this asset - entry is not allowed."));
 		return nullptr;
 	}
 
 	// Check for duplicate name
 	FName NewGraphName = InName;
-	auto DuplicateNamePredicate = [&NewGraphName](const UAnimNextRigVMAssetEntry* InEntry)
+	auto DuplicateNamePredicate = [&NewGraphName](const UUAFRigVMAssetEntry* InEntry)
 	{
 		return InEntry->GetEntryName() == NewGraphName;
 	};
@@ -2472,7 +2472,7 @@ UAnimNextEventGraphEntry* UAnimNextRigVMAssetEditorData::AddEventGraph(FName InN
 	}
 
 	// We are about to perform multiple changes, add a scope now to avoid multiple compile broadcasts per change
-	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	UUAFRigVMAsset* Asset = FUtils::GetAsset<UUAFRigVMAsset>(this);
 	FCompilationScope CompileScope(LOCTEXT("ModifiedAssetsAddEventGraph", "Add Event Graph"), Asset);
 
 	UAnimNextEventGraphEntry* NewEntry = CreateNewSubEntry<UAnimNextEventGraphEntry>(this);
@@ -2524,24 +2524,24 @@ UAnimNextEventGraphEntry* UAnimNextRigVMAssetEditorData::AddEventGraph(FName InN
 	return NewEntry;
 }
 
-UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetLibrary::AddSharedVariables(UAnimNextRigVMAsset* InAsset, UAnimNextSharedVariables* InSharedVariables, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UAnimNextSharedVariablesEntry* UUAFRigVMAssetLibrary::AddSharedVariables(UUAFRigVMAsset* InAsset, UAnimNextSharedVariables* InSharedVariables, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddSharedVariables(InSharedVariables, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetEditorData::AddSharedVariables(const UAnimNextSharedVariables* InSharedVariables, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UAnimNextSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariables(const UAnimNextSharedVariables* InSharedVariables, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	using namespace UE::UAF::UncookedOnly;
 
 	if(InSharedVariables == nullptr)
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: Invalid asset supplied."));
+		ReportError(TEXT("UUAFRigVMAssetEditorData::AddSharedVariables: Invalid asset supplied."));
 		return nullptr;
 	}
 
 	if(!GetEntryClasses().Contains(UAnimNextSharedVariablesEntry::StaticClass()) || !CanAddNewEntry(UAnimNextSharedVariablesEntry::StaticClass()))
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: Cannot add a shared variables to this asset - entry is not allowed."));
+		ReportError(TEXT("UUAFRigVMAssetEditorData::AddSharedVariables: Cannot add a shared variables to this asset - entry is not allowed."));
 		return nullptr;
 	}
 	
@@ -2549,20 +2549,20 @@ UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetEditorData::AddSharedVariables
 	UAnimNextSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(InSharedVariables);
 	if(EditorData == nullptr)
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: Invalid asset supplied - asset has no editor data."));
+		ReportError(TEXT("UUAFRigVMAssetEditorData::AddSharedVariables: Invalid asset supplied - asset has no editor data."));
 		return nullptr;
 	}
 
 	// Check for circularity
 	if(!FUtils::CanAddSharedVariablesReference(this, InSharedVariables))
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: Circular reference detected."));
+		ReportError(TEXT("UUAFRigVMAssetEditorData::AddSharedVariables: Circular reference detected."));
 		return nullptr;
 	}
 
 	auto CheckForPublicMembers = [](UAnimNextSharedVariables_EditorData* InEditorData, auto& InCheckForPublicMembers)
 	{
-		for(UAnimNextRigVMAssetEntry* Entry : InEditorData->Entries)
+		for(UUAFRigVMAssetEntry* Entry : InEditorData->Entries)
 		{
 			if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
 			{
@@ -2589,7 +2589,7 @@ UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetEditorData::AddSharedVariables
 	};
 
 	// Check for duplicate entry
-	auto DuplicatePredicate = [InSharedVariables](const UAnimNextRigVMAssetEntry* InEntry)
+	auto DuplicatePredicate = [InSharedVariables](const UUAFRigVMAssetEntry* InEntry)
 	{
 		if(const UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(InEntry))
 		{
@@ -2600,12 +2600,12 @@ UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetEditorData::AddSharedVariables
 
 	if(Entries.ContainsByPredicate(DuplicatePredicate))
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: Shared variables already referenced."));
+		ReportError(TEXT("UUAFRigVMAssetEditorData::AddSharedVariables: Shared variables already referenced."));
 		return nullptr;
 	}
 
 	// We are about to perform multiple changes, add a scope now to avoid multiple compile broadcasts per change
-	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	UUAFRigVMAsset* Asset = FUtils::GetAsset<UUAFRigVMAsset>(this);
 	FCompilationScope CompileScope(LOCTEXT("ModifiedAssetsAddSharedVariables", "Add Shared Variables"), Asset);
 
 	UAnimNextSharedVariablesEntry* NewEntry = CreateNewSubEntry<UAnimNextSharedVariablesEntry>(this);
@@ -2635,29 +2635,29 @@ UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetEditorData::AddSharedVariables
 }
 
 
-UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetLibrary::AddSharedVariablesStruct(UAnimNextRigVMAsset* InAsset, UScriptStruct* InStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UAnimNextSharedVariablesEntry* UUAFRigVMAssetLibrary::AddSharedVariablesStruct(UUAFRigVMAsset* InAsset, UScriptStruct* InStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddSharedVariablesStruct(InStruct, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetEditorData::AddSharedVariablesStruct(const UScriptStruct* InStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UAnimNextSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariablesStruct(const UScriptStruct* InStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	using namespace UE::UAF::UncookedOnly;
 
 	if(InStruct == nullptr)
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariablesStruct: Invalid struct supplied."));
+		ReportError(TEXT("UUAFRigVMAssetEditorData::AddSharedVariablesStruct: Invalid struct supplied."));
 		return nullptr;
 	}
 
 	if(!GetEntryClasses().Contains(UAnimNextSharedVariablesEntry::StaticClass()) || !CanAddNewEntry(UAnimNextSharedVariablesEntry::StaticClass()))
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariablesStruct: Cannot add a shared variables struct to this asset - entry is not allowed."));
+		ReportError(TEXT("UUAFRigVMAssetEditorData::AddSharedVariablesStruct: Cannot add a shared variables struct to this asset - entry is not allowed."));
 		return nullptr;
 	}
 
 	// Check for duplicate entry
-	auto DuplicatePredicate = [InStruct](const UAnimNextRigVMAssetEntry* InEntry)
+	auto DuplicatePredicate = [InStruct](const UUAFRigVMAssetEntry* InEntry)
 	{
 		if(const UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(InEntry))
 		{
@@ -2668,12 +2668,12 @@ UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetEditorData::AddSharedVariables
 
 	if(Entries.ContainsByPredicate(DuplicatePredicate))
 	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: Shared variables struct already referenced."));
+		ReportError(TEXT("UUAFRigVMAssetEditorData::AddSharedVariables: Shared variables struct already referenced."));
 		return nullptr;
 	}
 
 	// We are about to perform multiple changes, add a scope now to avoid multiple compile broadcasts per change
-	UAnimNextRigVMAsset* Asset = FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	UUAFRigVMAsset* Asset = FUtils::GetAsset<UUAFRigVMAsset>(this);
 	FCompilationScope CompileScope(LOCTEXT("ModifiedAssetsAddSharedVariablesStruct", "Add Shared Variables Struct"),  Asset);
 
 	UAnimNextSharedVariablesEntry* NewEntry = CreateNewSubEntry<UAnimNextSharedVariablesEntry>(this);
@@ -2702,28 +2702,28 @@ UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetEditorData::AddSharedVariables
 	return NewEntry;
 }
 
-URigVMLibraryNode* UAnimNextRigVMAssetLibrary::AddFunction(UAnimNextRigVMAsset* InAsset, FName InFunctionName, bool bInMutable, bool bSetupUndoRedo, bool bPrintPythonCommand)
+URigVMLibraryNode* UUAFRigVMAssetLibrary::AddFunction(UUAFRigVMAsset* InAsset, FName InFunctionName, bool bInMutable, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddFunction(InFunctionName, bInMutable, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-bool UAnimNextRigVMAssetLibrary::AddCategory(UAnimNextRigVMAsset* InAsset, const FString& CategoryName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+bool UUAFRigVMAssetLibrary::AddCategory(UUAFRigVMAsset* InAsset, const FString& CategoryName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddCategory(CategoryName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-bool UAnimNextRigVMAssetLibrary::RenameCategory(UAnimNextRigVMAsset* InAsset, const FString& CategoryName, const FString& NewCategoryName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+bool UUAFRigVMAssetLibrary::RenameCategory(UUAFRigVMAsset* InAsset, const FString& CategoryName, const FString& NewCategoryName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->RenameCategory(CategoryName, NewCategoryName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-bool UAnimNextRigVMAssetLibrary::RemoveCategory(UAnimNextRigVMAsset* InAsset, const FString& CategoryName, bool bSetupUndoRedo,
+bool UUAFRigVMAssetLibrary::RemoveCategory(UUAFRigVMAsset* InAsset, const FString& CategoryName, bool bSetupUndoRedo,
 	bool bPrintPythonCommand)
 {
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->RemoveCategory(CategoryName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-URigVMLibraryNode* UAnimNextRigVMAssetEditorData::AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo, bool bPrintPythonCommand)
+URigVMLibraryNode* UUAFRigVMAssetEditorData::AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo, bool bPrintPythonCommand)
 {
 	URigVMController* Controller = RigVMClient.GetOrCreateController(GetLocalFunctionLibrary());
 	URigVMLibraryNode* Node = Controller->AddFunctionToLibrary(InFunctionName, bInMutable, FVector2D::ZeroVector, bInSetupUndoRedo, false);
@@ -2739,9 +2739,9 @@ URigVMLibraryNode* UAnimNextRigVMAssetEditorData::AddFunction(FName InFunctionNa
 	return Node;
 }
 
-bool UAnimNextRigVMAssetEditorData::HasPublicVariables() const
+bool UUAFRigVMAssetEditorData::HasPublicVariables() const
 {
-	for(UAnimNextRigVMAssetEntry* Entry : Entries)
+	for(UUAFRigVMAssetEntry* Entry : Entries)
 	{
 		if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
 		{
@@ -2762,16 +2762,16 @@ bool UAnimNextRigVMAssetEditorData::HasPublicVariables() const
 	return false;
 }
 
-void UAnimNextRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVariables, EVariableRecursion InRecursion, EVariableAccessFilter InAccess) const
+void UUAFRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVariables, EVariableRecursion InRecursion, EVariableAccessFilter InAccess) const
 {
-	for(UAnimNextRigVMAssetEntry* Entry : Entries)
+	for(UUAFRigVMAssetEntry* Entry : Entries)
 	{
 		if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry))
 		{
 			if (InAccess == EVariableAccessFilter::All ||
 				VariableEntry->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public)
 			{
-				const UAnimNextRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+				const UUAFRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(this);
 
 				const FProperty* Property;
 				TConstArrayView<uint8> Value;
@@ -2832,14 +2832,14 @@ void UAnimNextRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVa
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage) const
+void UUAFRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage) const
 {
 	if (bSuspendCompilerReports)
 	{
 		return;
 	}
 
-	UAnimNextRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	UUAFRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(this);
 	FCompilerResultsLog& Log = UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(Asset);
 
 	UObject* SubjectForMessage = InSubject;
@@ -2908,14 +2908,14 @@ void UAnimNextRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::T
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::HandleMessageFromCompiler(TSharedRef<FTokenizedMessage> InMessage, bool bAddMessageToLog) const
+void UUAFRigVMAssetEditorData::HandleMessageFromCompiler(TSharedRef<FTokenizedMessage> InMessage, bool bAddMessageToLog) const
 {
 	if (bSuspendCompilerReports)
 	{
 		return;
 	}
 
-	UAnimNextRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	UUAFRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(this);
 	FCompilerResultsLog& Log = UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(Asset);
 	
 	TSharedPtr<FTokenizedMessage> Message;
@@ -2952,7 +2952,7 @@ void UAnimNextRigVMAssetEditorData::HandleMessageFromCompiler(TSharedRef<FTokeni
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::ClearErrorInfoForAllEdGraphs()
+void UUAFRigVMAssetEditorData::ClearErrorInfoForAllEdGraphs()
 {
 	for (UEdGraph* Graph : GetAllEdGraphs())
 	{
@@ -2972,13 +2972,13 @@ void UAnimNextRigVMAssetEditorData::ClearErrorInfoForAllEdGraphs()
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::RefreshExternalModels()
+void UUAFRigVMAssetEditorData::RefreshExternalModels()
 {
 	GraphModels.Reset();
 
-	for (UAnimNextRigVMAssetEntry* Entry : Entries)
+	for (UUAFRigVMAssetEntry* Entry : Entries)
 	{
-		if (IAnimNextRigVMGraphInterface* GraphInterface = Cast<IAnimNextRigVMGraphInterface>(Entry))
+		if (IUAFRigVMGraphInterface* GraphInterface = Cast<IUAFRigVMGraphInterface>(Entry))
 		{
 			if(URigVMGraph* Model = GraphInterface->GetRigVMGraph())
 			{
@@ -2988,11 +2988,11 @@ void UAnimNextRigVMAssetEditorData::RefreshExternalModels()
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+void UUAFRigVMAssetEditorData::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(InThis, Collector);
 
-	UAnimNextRigVMAssetEditorData* This = CastChecked<UAnimNextRigVMAssetEditorData>(InThis);
+	UUAFRigVMAssetEditorData* This = CastChecked<UUAFRigVMAssetEditorData>(InThis);
 
 	if (This->CachedExports.IsSet())
 	{
@@ -3001,12 +3001,12 @@ void UAnimNextRigVMAssetEditorData::AddReferencedObjects(UObject* InThis, FRefer
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::AddEntryInternal(UAnimNextRigVMAssetEntry* InEntry)
+void UUAFRigVMAssetEditorData::AddEntryInternal(UUAFRigVMAssetEntry* InEntry)
 {
 	InsertEntryInternal(InEntry, Entries.Num());	
 }
 
-void UAnimNextRigVMAssetEditorData::InsertEntryInternal(UAnimNextRigVMAssetEntry* InEntry, int32 InsertionIndex)
+void UUAFRigVMAssetEditorData::InsertEntryInternal(UUAFRigVMAssetEntry* InEntry, int32 InsertionIndex)
 {
 	// If we are using external packages, do not persist this entry
 	if(bUsesExternalPackages)
@@ -3020,7 +3020,7 @@ void UAnimNextRigVMAssetEditorData::InsertEntryInternal(UAnimNextRigVMAssetEntry
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::RemoveEntryInternal(UAnimNextRigVMAssetEntry* InEntry)
+void UUAFRigVMAssetEditorData::RemoveEntryInternal(UUAFRigVMAssetEntry* InEntry)
 {
 	if(bUsesExternalPackages)
 	{
@@ -3035,17 +3035,17 @@ void UAnimNextRigVMAssetEditorData::RemoveEntryInternal(UAnimNextRigVMAssetEntry
 
 #if WITH_EDITOR
 
-void UAnimNextRigVMAssetEditorData::SetUseExternalPackages(TArrayView<UAnimNextRigVMAsset*> InAssets, bool bInUseExternalPackages)
+void UUAFRigVMAssetEditorData::SetUseExternalPackages(TArrayView<UUAFRigVMAsset*> InAssets, bool bInUseExternalPackages)
 {
-	TArray<UAnimNextRigVMAssetEditorData*> EditorDatas;
-	for(UAnimNextRigVMAsset* Asset : InAssets)
+	TArray<UUAFRigVMAssetEditorData*> EditorDatas;
+	for(UUAFRigVMAsset* Asset : InAssets)
 	{
 		if(Asset == nullptr)
 		{
 			continue;
 		}
 
-		UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 		if(EditorData == nullptr)
 		{
 			continue;
@@ -3068,7 +3068,7 @@ void UAnimNextRigVMAssetEditorData::SetUseExternalPackages(TArrayView<UAnimNextR
 		TArray<UPackage*> PackagesToSave;
 		TArray<UPackage*> PackagesToAdd;
 
-		for(UAnimNextRigVMAssetEditorData* EditorData : EditorDatas)
+		for(UUAFRigVMAssetEditorData* EditorData : EditorDatas)
 		{
 			UPackage* Package = EditorData->GetPackage();
 			PackagesToCheckOut.Add(Package);
@@ -3085,19 +3085,19 @@ void UAnimNextRigVMAssetEditorData::SetUseExternalPackages(TArrayView<UAnimNextR
 		SlowTask.MakeDialog();
 		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("SettingPackagingStatus", "Setting Packaging Status"));
 
-		for(UAnimNextRigVMAssetEditorData* EditorData : EditorDatas)
+		for(UUAFRigVMAssetEditorData* EditorData : EditorDatas)
 		{
 			EditorData->MarkPackageDirty();
 
 			// Set all internal entries to use external packages
 			TArray<UPackage*> ExternalPackages;
-			for (UAnimNextRigVMAssetEntry* Entry : EditorData->InternalEntries)
+			for (UUAFRigVMAssetEntry* Entry : EditorData->InternalEntries)
 			{
 				FExternalPackageHelper::SetPackagingMode(Entry, EditorData, bInUseExternalPackages, true, PKG_None);
 				UPackage* ExternalPackage = Entry->GetExternalPackage();
 
 				// Switch any graphs to be packaged externally
-				if(IAnimNextRigVMGraphInterface* GraphEntry = Cast<IAnimNextRigVMGraphInterface>(Entry))
+				if(IUAFRigVMGraphInterface* GraphEntry = Cast<IUAFRigVMGraphInterface>(Entry))
 				{
 					GraphEntry->GetRigVMGraph()->SetExternalPackage(ExternalPackage);
 				}
@@ -3133,11 +3133,11 @@ void UAnimNextRigVMAssetEditorData::SetUseExternalPackages(TArrayView<UAnimNextR
 		TArray<UPackage*> PackagesToCheckOut;
 		TArray<UPackage*> PackagesToSave;
 		TArray<UObject*> ObjectsToDelete;
-		for(UAnimNextRigVMAssetEditorData* EditorData : EditorDatas)
+		for(UUAFRigVMAssetEditorData* EditorData : EditorDatas)
 		{
 			UPackage* ThisPackage = EditorData->GetPackage();
 			PackagesToCheckOut.Add(ThisPackage);
-			for (UAnimNextRigVMAssetEntry* Entry : EditorData->Entries)
+			for (UUAFRigVMAssetEntry* Entry : EditorData->Entries)
 			{
 				UPackage* ExternalPackage = Entry->GetExternalPackage();
 				check(ExternalPackage);
@@ -3156,7 +3156,7 @@ void UAnimNextRigVMAssetEditorData::SetUseExternalPackages(TArrayView<UAnimNextR
 		SlowTask.MakeDialog();
 		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("SettingPackagingStatus", "Setting Packaging Status"));
 
-		for(UAnimNextRigVMAssetEditorData* EditorData : EditorDatas)
+		for(UUAFRigVMAssetEditorData* EditorData : EditorDatas)
 		{
 			EditorData->MarkPackageDirty();
 
@@ -3164,12 +3164,12 @@ void UAnimNextRigVMAssetEditorData::SetUseExternalPackages(TArrayView<UAnimNextR
 			EditorData->InternalEntries.Empty();
 
 			// Set all entries to not use external packages
-			for (UAnimNextRigVMAssetEntry* Entry : EditorData->Entries)
+			for (UUAFRigVMAssetEntry* Entry : EditorData->Entries)
 			{
 				FExternalPackageHelper::SetPackagingMode(Entry, EditorData, bInUseExternalPackages, true, PKG_None);
 
 				// Switch any graphs to be packaged internally
-				if(IAnimNextRigVMGraphInterface* GraphEntry = Cast<IAnimNextRigVMGraphInterface>(Entry))
+				if(IUAFRigVMGraphInterface* GraphEntry = Cast<IUAFRigVMGraphInterface>(Entry))
 				{
 					GraphEntry->GetRigVMGraph()->SetExternalPackage(nullptr);
 				}
@@ -3200,7 +3200,7 @@ void UAnimNextRigVMAssetEditorData::SetUseExternalPackages(TArrayView<UAnimNextR
 
 #endif
 
-FInstancedPropertyBag UAnimNextRigVMAssetEditorData::GenerateCombinedPropertyBag(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) const
+FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(const FRigVMCompileSettings& InSettings, const FAnimNextGetVariableCompileContext& InCompileContext) const
 {
 	// TODO:
 	// It would be nice to remove the requirement that variable names must be unique across all referenced/owned variables inside an asset.
@@ -3209,7 +3209,7 @@ FInstancedPropertyBag UAnimNextRigVMAssetEditorData::GenerateCombinedPropertyBag
 	//   2. State tree needing to combine properties into a single property bag and property bag enforcing unique property names.
 	// A solution where variable names are qualified using their owned asset as a prefix should be investigated to remove friction when authoring assets with variable dependencies.
 
-	UAnimNextRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(this);
+	UUAFRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(this);
 
 	TArray<FPropertyBagPropertyDesc> PropertyDescriptions;
 	TArray<TConstArrayView<uint8>> PropertyDefaultValues;
@@ -3236,7 +3236,7 @@ FInstancedPropertyBag UAnimNextRigVMAssetEditorData::GenerateCombinedPropertyBag
 		return bPropertyWithSameNameAlreadyExists;
 	};
 
-	auto AddInstancedPropertyBag = [this, &PropertyDescriptions, &PropertyDefaultValues, &InCompileContext, Asset, &HasOverlappingPropertyName](const FInstancedPropertyBag& InPropertyBag, const UAnimNextRigVMAsset* SourceAsset, bool bValidateProperties = false)
+	auto AddInstancedPropertyBag = [this, &PropertyDescriptions, &PropertyDefaultValues, &InCompileContext, Asset, &HasOverlappingPropertyName](const FInstancedPropertyBag& InPropertyBag, const UUAFRigVMAsset* SourceAsset, bool bValidateProperties = false)
 	{
 		if(const UPropertyBag* PropertyBag = InPropertyBag.GetPropertyBagStruct())
 		{
@@ -3265,14 +3265,14 @@ FInstancedPropertyBag UAnimNextRigVMAssetEditorData::GenerateCombinedPropertyBag
 	AddInstancedPropertyBag(AssetBag, Asset, false);
 
 	// Next add shared variables
-	for (const UAnimNextRigVMAsset* ReferencedVariableAsset : Asset->ReferencedVariableAssets)
+	for (const UUAFRigVMAsset* ReferencedVariableAsset : Asset->ReferencedVariableAssets)
 	{
 		if (ReferencedVariableAsset == nullptr)
 		{
 			continue;
 		}
 
-		const UAnimNextRigVMAssetEditorData* ReferencedEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(ReferencedVariableAsset);
+		const UUAFRigVMAssetEditorData* ReferencedEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(ReferencedVariableAsset);
 
 		FAnimNextRigVMAssetCompileContext CompileContext = { ReferencedEditorData };
 		AssetBag = GeneratedPropertyBags.Add_GetRef(UE::UAF::UncookedOnly::FUtils::MakePropertyBagForEditorData(ReferencedEditorData, ReferencedEditorData->GetVariableCompileContext(InSettings, CompileContext)));
@@ -3323,7 +3323,7 @@ FInstancedPropertyBag UAnimNextRigVMAssetEditorData::GenerateCombinedPropertyBag
 	return CombinedPropertyBag;
 }
 
-void UAnimNextRigVMAssetEditorData::UpgradeDataInterfaces()
+void UUAFRigVMAssetEditorData::UpgradeDataInterfaces()
 {
 	TGuardValue<bool> DisableEditorDataNotifications(bSuspendEditorDataNotifications, true);
 	TGuardValue<bool> DisableAutoCompile(bAutoRecompileVM, false);
@@ -3401,7 +3401,7 @@ void UAnimNextRigVMAssetEditorData::UpgradeDataInterfaces()
 				}
 
 				// See if the variable exists in our shared variable entries
-				for(UAnimNextRigVMAssetEntry* Entry : Entries)
+				for(UUAFRigVMAssetEntry* Entry : Entries)
 				{
 					const UObject* AssetOrStruct = nullptr;
 					if (UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
@@ -3412,7 +3412,7 @@ void UAnimNextRigVMAssetEditorData::UpgradeDataInterfaces()
 							{
 							case EAnimNextSharedVariablesType::Asset:
 								{
-									if (const UAnimNextRigVMAsset* Asset = SharedVariablesEntry->GetAsset())
+									if (const UUAFRigVMAsset* Asset = SharedVariablesEntry->GetAsset())
 									{
 										const FInstancedPropertyBag& Variables = Asset->GetVariableDefaults();
 										if (Variables.FindPropertyDescByName(VariableName) != nullptr)
@@ -3455,7 +3455,7 @@ void UAnimNextRigVMAssetEditorData::UpgradeDataInterfaces()
 	}
 }
 
-void UAnimNextRigVMAssetEditorData::ConditionalPatchFunctionsOnLoad()
+void UUAFRigVMAssetEditorData::ConditionalPatchFunctionsOnLoad()
 {
 	if (!bFunctionsPatched)
 	{

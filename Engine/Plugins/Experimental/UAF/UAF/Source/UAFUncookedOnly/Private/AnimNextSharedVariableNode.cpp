@@ -46,11 +46,11 @@ void UAnimNextSharedVariableNode::PostLoad()
 						const UAnimNextSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariablesAsset);
 						const FRigVMTemplateArgumentType ExpectedVariableType(FName(*GetCPPType()), GetCPPTypeObject());
 
-						TArray<UAnimNextRigVMAssetEditorData::FVariableInfo> AssetVariables;
-						EditorData->GetAllVariables(AssetVariables, UAnimNextRigVMAssetEditorData::EVariableRecursion::SelfOnly, UAnimNextRigVMAssetEditorData::EVariableAccessFilter::PublicOnly);
+						TArray<UUAFRigVMAssetEditorData::FVariableInfo> AssetVariables;
+						EditorData->GetAllVariables(AssetVariables, UUAFRigVMAssetEditorData::EVariableRecursion::SelfOnly, UUAFRigVMAssetEditorData::EVariableAccessFilter::PublicOnly);
 
-						UAnimNextRigVMAssetEditorData::FVariableInfo* MatchingVariable = nullptr;
-						MatchingVariable = AssetVariables.FindByPredicate([SearchGuid = CachedGuid](const UAnimNextRigVMAssetEditorData::FVariableInfo& VariableInfo) { return VariableInfo.StableGuid == SearchGuid; });
+						UUAFRigVMAssetEditorData::FVariableInfo* MatchingVariable = nullptr;
+						MatchingVariable = AssetVariables.FindByPredicate([SearchGuid = CachedGuid](const UUAFRigVMAssetEditorData::FVariableInfo& VariableInfo) { return VariableInfo.StableGuid == SearchGuid; });
 						if (MatchingVariable)
 						{
 							// Variable has matching Guid but different name
@@ -67,7 +67,7 @@ void UAnimNextSharedVariableNode::PostLoad()
 						else
 						{
 							// Look for variable with matching (node stored) variable name 
-							MatchingVariable = AssetVariables.FindByPredicate([ExpectedVariableName](const UAnimNextRigVMAssetEditorData::FVariableInfo& VariableInfo) { return VariableInfo.Name == ExpectedVariableName; });
+							MatchingVariable = AssetVariables.FindByPredicate([ExpectedVariableName](const UUAFRigVMAssetEditorData::FVariableInfo& VariableInfo) { return VariableInfo.Name == ExpectedVariableName; });
 							if (MatchingVariable)
 							{
 								// Variable has matching name but different GUID 
@@ -186,7 +186,7 @@ void UAnimNextSharedVariableNode::UpdateCachedVariableGUID()
 
 				// FindEntry depends on UAnimNextSharedVariables_EditorData::PostLoadExternalPackages having been called (copying internal_entries into entries array)
 				const_cast<UAnimNextSharedVariables_EditorData*>(EditorData)->ConditionalPostLoad();
-				if (const IAnimNextRigVMVariableInterface* VariableInterface = EditorData != nullptr ? Cast<IAnimNextRigVMVariableInterface>(EditorData->FindEntry(GetVariableName())) : nullptr)
+				if (const IUAFRigVMVariableInterface* VariableInterface = EditorData != nullptr ? Cast<IUAFRigVMVariableInterface>(EditorData->FindEntry(GetVariableName())) : nullptr)
 				{
 					CachedGuid = VariableInterface->GetGuid();
 				}

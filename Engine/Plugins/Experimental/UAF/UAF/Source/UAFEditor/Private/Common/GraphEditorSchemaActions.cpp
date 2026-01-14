@@ -262,16 +262,16 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 			return nullptr;
 		}
 
-		if (UAnimNextRigVMAsset* VariableOwningRigVMAsset = Cast<UAnimNextRigVMAsset>(SourceObject))
+		if (UUAFRigVMAsset* VariableOwningRigVMAsset = Cast<UUAFRigVMAsset>(SourceObject))
 		{
 			// Satisfy host dependency
-			if (UAnimNextRigVMAssetEditorData* OwnerEditorData = ParentGraph->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+			if (UUAFRigVMAssetEditorData* OwnerEditorData = ParentGraph->GetTypedOuter<UUAFRigVMAssetEditorData>())
 			{
-				if (UAnimNextRigVMAssetEditorData* VariableOwnerEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(VariableOwningRigVMAsset))
+				if (UUAFRigVMAssetEditorData* VariableOwnerEditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(VariableOwningRigVMAsset))
 				{
 					if (OwnerEditorData != VariableOwnerEditorData)
 					{
-						if (IAnimNextRigVMExportInterface* VariableExport = Cast<IAnimNextRigVMExportInterface>(VariableOwnerEditorData->FindEntry(InName)))
+						if (IUAFRigVMExportInterface* VariableExport = Cast<IUAFRigVMExportInterface>(VariableOwnerEditorData->FindEntry(InName)))
 						{
 							if (VariableExport->GetExportAccessSpecifier() != EAnimNextExportAccessSpecifier::Public)
 							{
@@ -282,7 +282,7 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 						
 						if (!OwnerEditorData->FindEntry(VariableOwningRigVMAsset->GetFName()))
 						{
-							UE::UAF::UncookedOnly::FCompilationScope CompileScope(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), ParentGraph->GetTypedOuter<UAnimNextRigVMAsset>());
+							UE::UAF::UncookedOnly::FCompilationScope CompileScope(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), ParentGraph->GetTypedOuter<UUAFRigVMAsset>());
 							
 							UAnimNextSharedVariables* VariableOwningSharedVariables = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextSharedVariables>(VariableOwnerEditorData);
 							OwnerEditorData->AddSharedVariables(VariableOwningSharedVariables, true, false);
@@ -509,13 +509,13 @@ UEdGraphNode* FAnimNextSchemaAction_PromoteToVariable::PerformAction(UEdGraph* P
 		{
 			return nullptr;
 		}
-		if (UAnimNextRigVMAssetEditorData* EditorData = Cast<UAnimNextRigVMAssetEditorData>(Host))
+		if (UUAFRigVMAssetEditorData* EditorData = Cast<UUAFRigVMAssetEditorData>(Host))
 		{
 			if (FromPins.Num() == 1)
 			{
 				if (UEdGraphPin* FromPin = FromPins[0])
 				{
-					UAnimNextRigVMAsset* RigVMAsset = UE::UAF::UncookedOnly::FUtils::GetAsset(EditorData);
+					UUAFRigVMAsset* RigVMAsset = UE::UAF::UncookedOnly::FUtils::GetAsset(EditorData);
 					const FAnimNextParamType ParamType = UE::UAF::UncookedOnly::FUtils::GetParamTypeFromPinType(FromPin->PinType);
 					if (ParamType.IsValid() && EditorData)
 					{

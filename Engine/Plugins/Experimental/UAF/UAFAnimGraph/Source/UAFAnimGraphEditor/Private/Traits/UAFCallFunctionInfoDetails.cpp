@@ -38,15 +38,15 @@ void FCallFunctionInfoDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InPro
 
 	TArray<TWeakObjectPtr<UObject>> Objects = InCustomizationUtils.GetPropertyUtilities()->GetSelectedObjects();
 	UObject* RigVMAssetSubObject = Objects.Num() ? Objects[0].Get() : nullptr;
-	UAnimNextRigVMAsset* CurrentAsset = nullptr;
+	UUAFRigVMAsset* CurrentAsset = nullptr;
 	if (RigVMAssetSubObject)
 	{
-		CurrentAsset = RigVMAssetSubObject->GetTypedOuter<UAnimNextRigVMAsset>();
+		CurrentAsset = RigVMAssetSubObject->GetTypedOuter<UUAFRigVMAsset>();
 	}
 
-	auto OnFunctionPicked = [this, WeakCurrentAsset = TWeakObjectPtr<UAnimNextRigVMAsset>(CurrentAsset)](const FRigVMGraphFunctionHeader& InFunctionHeader)
+	auto OnFunctionPicked = [this, WeakCurrentAsset = TWeakObjectPtr<UUAFRigVMAsset>(CurrentAsset)](const FRigVMGraphFunctionHeader& InFunctionHeader)
 	{
-		UAnimNextRigVMAsset* CurrentAsset = WeakCurrentAsset.Get();
+		UUAFRigVMAsset* CurrentAsset = WeakCurrentAsset.Get();
 		if(CurrentAsset == nullptr)
 		{
 			return;
@@ -156,15 +156,15 @@ void FCallFunctionInfoDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InPro
 			return LOCTEXT("NoFunctionSelectedLabel", "None");
 		})
 		.OnRigVMFunctionPicked_Lambda(OnFunctionPicked)
-		.OnNewFunction_Lambda([this, WeakCurrentAsset = TWeakObjectPtr<UAnimNextRigVMAsset>(CurrentAsset), OnFunctionPicked]()
+		.OnNewFunction_Lambda([this, WeakCurrentAsset = TWeakObjectPtr<UUAFRigVMAsset>(CurrentAsset), OnFunctionPicked]()
 		{
-			UAnimNextRigVMAsset* CurrentAsset = WeakCurrentAsset.Get();
+			UUAFRigVMAsset* CurrentAsset = WeakCurrentAsset.Get();
 			if (CurrentAsset == nullptr)
 			{
 				return;
 			}
 
-			UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(CurrentAsset);
+			UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(CurrentAsset);
 			URigVMLibraryNode* NewFunction = nullptr;
 			{
 				FCompilationScope CompilerResults(LOCTEXT("ModifiedAssets_FunctionAdded", "Modified Asset Added Function"), MakeConstArrayView({ CurrentAsset }));

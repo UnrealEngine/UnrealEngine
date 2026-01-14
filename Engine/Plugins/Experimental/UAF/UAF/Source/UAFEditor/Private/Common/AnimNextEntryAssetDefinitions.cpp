@@ -8,13 +8,13 @@
 
 FText UAssetDefinition_AnimNextVariableEntry::GetObjectDisplayNameText(UObject* Object) const
 {
-	UAnimNextRigVMAssetEntry* Parameter = CastChecked<UAnimNextRigVMAssetEntry>(Object);
+	UUAFRigVMAssetEntry* Parameter = CastChecked<UUAFRigVMAssetEntry>(Object);
 	return Parameter->GetDisplayName();
 }
 
 FText UAssetDefinition_AnimNextEventGraphEntry::GetObjectDisplayNameText(UObject* Object) const
 {
-	UAnimNextRigVMAssetEntry* Variable = CastChecked<UAnimNextRigVMAssetEntry>(Object);
+	UUAFRigVMAssetEntry* Variable = CastChecked<UUAFRigVMAssetEntry>(Object);
 	return Variable->GetDisplayName();
 }
 

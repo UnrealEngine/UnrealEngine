@@ -12,7 +12,7 @@
 
 #include "AnimNextAssetWorkspaceAssetUserData.generated.h"
 
-class UAnimNextRigVMAssetEntry;
+class UUAFRigVMAssetEntry;
 class URigVMEdGraphNode;
 
 // Base struct used to identify asset entries
@@ -23,13 +23,13 @@ struct FAnimNextRigVMAssetOutlinerData : public FWorkspaceOutlinerItemData
 
 	FAnimNextRigVMAssetOutlinerData() = default;
 	
-	UAnimNextRigVMAsset* GetAsset() const
+	UUAFRigVMAsset* GetAsset() const
 	{
 		return SoftAssetPtr.LoadSynchronous();
 	}
 
 	UPROPERTY(VisibleAnywhere, Category=AnimNext)
-	TSoftObjectPtr<UAnimNextRigVMAsset> SoftAssetPtr;
+	TSoftObjectPtr<UUAFRigVMAsset> SoftAssetPtr;
 };
 
 USTRUCT()
@@ -66,13 +66,13 @@ struct FAnimNextAssetEntryOutlinerData : public FWorkspaceOutlinerItemData
 	
 	FAnimNextAssetEntryOutlinerData() = default;
 	
-	UAnimNextRigVMAssetEntry* GetEntry() const
+	UUAFRigVMAssetEntry* GetEntry() const
 	{
 		return SoftEntryPtr.LoadSynchronous();
 	}
 
 	UPROPERTY(VisibleAnywhere, Category=AnimNext)
-	TSoftObjectPtr<UAnimNextRigVMAssetEntry> SoftEntryPtr;
+	TSoftObjectPtr<UUAFRigVMAssetEntry> SoftEntryPtr;
 };
 
 USTRUCT()
@@ -128,11 +128,11 @@ struct FAnimNextGraphOutlinerData : public FAnimNextAssetEntryOutlinerData
 	
 	FAnimNextGraphOutlinerData() = default;
 	
-	IAnimNextRigVMGraphInterface* GetGraphInterface() const
+	IUAFRigVMGraphInterface* GetGraphInterface() const
 	{
-		if (UAnimNextRigVMAssetEntry* Entry = GetEntry())
+		if (UUAFRigVMAssetEntry* Entry = GetEntry())
 		{
-			if (IAnimNextRigVMGraphInterface* GraphInterface = CastChecked<IAnimNextRigVMGraphInterface>(Entry))
+			if (IUAFRigVMGraphInterface* GraphInterface = CastChecked<IUAFRigVMGraphInterface>(Entry))
 			{
 				return GraphInterface;
 			}

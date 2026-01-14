@@ -39,7 +39,7 @@ protected:
 	// Begin UAnimNextAnimationGraph_EditorData interface
 	UE_API virtual void Initialize(bool bRecompileVM) override;
 	UE_API virtual TSubclassOf<UAssetUserData> GetAssetUserDataClass() const override;
-	UE_API virtual TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> GetEntryClasses() const override;
+	UE_API virtual TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> GetEntryClasses() const override;
 	virtual void OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext) override;
 	// End UAnimNextAnimationGraph_EditorData interface
 	

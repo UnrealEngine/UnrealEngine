@@ -63,7 +63,7 @@ FAnimNextVariableReference::FAnimNextVariableReference(const FAnimNextSoftVariab
 	: Name(InSoftReference.GetName())
 	, Object(InSoftReference.GetSoftObjectPath().TryLoad())
 {
-	check(Object == nullptr || Object->IsA<UAnimNextRigVMAsset>() || Object->IsA<UScriptStruct>());
+	check(Object == nullptr || Object->IsA<UUAFRigVMAsset>() || Object->IsA<UScriptStruct>());
 
 #if WITH_EDITOR
 	if (Object != nullptr)
@@ -77,7 +77,7 @@ FAnimNextVariableReference::FAnimNextVariableReference(const FAnimNextSoftVariab
 #endif // WITH_EDITOR
 }
 
-FAnimNextVariableReference::FAnimNextVariableReference(FName InName, const UAnimNextRigVMAsset* InAsset)
+FAnimNextVariableReference::FAnimNextVariableReference(FName InName, const UUAFRigVMAsset* InAsset)
 	: Name(InName)
 	, Object(InAsset)
 {
@@ -193,7 +193,7 @@ const FProperty* FAnimNextVariableReference::ResolveProperty() const
 {
 	if (CachedProperty.IsPathToFieldEmpty() || CachedProperty.IsStale())
 	{
-		if (const UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(Object))
+		if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(Object))
 		{
 			if (const FPropertyBagPropertyDesc* NameDesc = Asset->GetVariableDefaults().FindPropertyDescByName(Name))
 			{

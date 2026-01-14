@@ -55,13 +55,13 @@ void UAnimNextWorkspaceEditorMode::Enter()
 	WorkspaceEditor->OnFocusedDocumentChanged().AddUObject(this, &UAnimNextWorkspaceEditorMode::HandleFocusedDocumentChanged);
 
 	TArray<UObject*> Assets;
-	WorkspaceEditor->GetOpenedAssets<UAnimNextRigVMAsset>(Assets);
+	WorkspaceEditor->GetOpenedAssets<UUAFRigVMAsset>(Assets);
 	for(UObject* Asset : Assets)
 	{
-		UAnimNextRigVMAsset* AnimNextRigVMAsset = static_cast<UAnimNextRigVMAsset*>(Asset);
-		UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset);
+		UUAFRigVMAsset* AnimNextRigVMAsset = static_cast<UUAFRigVMAsset*>(Asset);
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(AnimNextRigVMAsset);
 
-		TWeakObjectPtr<UAnimNextRigVMAssetEditorData> WeakEditorData = EditorData;
+		TWeakObjectPtr<UUAFRigVMAssetEditorData> WeakEditorData = EditorData;
 		EditorData->RigVMCompiledEvent.RemoveAll(this);
 		EditorData->RigVMCompiledEvent.AddUObject(this, &UAnimNextWorkspaceEditorMode::HandleRigVMCompiledEvent);
 		EditorData->RigVMGraphModifiedEvent.RemoveAll(this);
@@ -171,13 +171,13 @@ void UAnimNextWorkspaceEditorMode::Exit()
 
 	for(TObjectKey<UObject> Asset : WeakAssets)
 	{
-		UAnimNextRigVMAsset* AnimNextRigVMAsset = Cast<UAnimNextRigVMAsset>(Asset.ResolveObjectPtr());
+		UUAFRigVMAsset* AnimNextRigVMAsset = Cast<UUAFRigVMAsset>(Asset.ResolveObjectPtr());
 		if(AnimNextRigVMAsset == nullptr)
 		{
 			continue;;
 		}
 		
-		UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset);
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(AnimNextRigVMAsset);
 
 		EditorData->RigVMCompiledEvent.RemoveAll(this);
 		EditorData->RigVMGraphModifiedEvent.RemoveAll(this);
@@ -220,7 +220,7 @@ void UAnimNextWorkspaceEditorMode::HandleCompile()
 		return;
 	}
 
-	TArray<UAnimNextRigVMAsset*> AssetsToCompile;
+	TArray<UUAFRigVMAsset*> AssetsToCompile;
 
 	FText JobName = LOCTEXT("DefaultJobName", "Job");
 	if(UObject* FocusedDocument = WorkspaceEditor->GetFocusedWorkspaceDocument().GetObject())
@@ -232,7 +232,7 @@ void UAnimNextWorkspaceEditorMode::HandleCompile()
 			FocussedObject = FocussedObject->GetOuter();
 		}
 
-		if(UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(FocussedObject))
+		if(UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(FocussedObject))
 		{
 			JobName = FText::FromName(Asset->GetFName());
 			AssetsToCompile.Add(Asset);
@@ -268,9 +268,9 @@ void UAnimNextWorkspaceEditorMode::HandleAutoCompile()
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = GetWorkspaceEditor();
 	if (WorkspaceEditor.IsValid())
 	{
-		if (UAnimNextRigVMAsset* FocusedAsset = Cast<UAnimNextRigVMAsset>(WorkspaceEditor->GetFocusedAsset()))
+		if (UUAFRigVMAsset* FocusedAsset = Cast<UUAFRigVMAsset>(WorkspaceEditor->GetFocusedAsset()))
 		{
-			UAnimNextRigVMAssetEditorData* FocusedAssetEditorData = CastChecked<UAnimNextRigVMAssetEditorData>(FocusedAsset->EditorData);
+			UUAFRigVMAssetEditorData* FocusedAssetEditorData = CastChecked<UUAFRigVMAssetEditorData>(FocusedAsset->EditorData);
 			FocusedAssetEditorData->SetAutoVMRecompile(!FocusedAssetEditorData->GetAutoVMRecompile());
 		}
 	}
@@ -281,9 +281,9 @@ bool UAnimNextWorkspaceEditorMode::IsAutoCompileChecked() const
 	TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = GetWorkspaceEditor();
 	if (WorkspaceEditor.IsValid())
 	{
-		if (UAnimNextRigVMAsset* FocusedAsset = Cast<UAnimNextRigVMAsset>(WorkspaceEditor->GetFocusedAsset()))
+		if (UUAFRigVMAsset* FocusedAsset = Cast<UUAFRigVMAsset>(WorkspaceEditor->GetFocusedAsset()))
 		{
-			UAnimNextRigVMAssetEditorData* FocusedAssetEditorData = CastChecked<UAnimNextRigVMAssetEditorData>(FocusedAsset->EditorData);
+			UUAFRigVMAssetEditorData* FocusedAssetEditorData = CastChecked<UUAFRigVMAssetEditorData>(FocusedAsset->EditorData);
 			return FocusedAssetEditorData->GetAutoVMRecompile();
 		}
 	}
@@ -300,10 +300,10 @@ void UAnimNextWorkspaceEditorMode::HandleFocusedDocumentChanged(const UE::Worksp
 		return;
 	}
 
-	UAnimNextRigVMAsset* AnimNextRigVMAsset = Cast<UAnimNextRigVMAsset>(InObject);
+	UUAFRigVMAsset* AnimNextRigVMAsset = Cast<UUAFRigVMAsset>(InObject);
 	if(AnimNextRigVMAsset == nullptr)
 	{
-		AnimNextRigVMAsset = InObject->GetTypedOuter<UAnimNextRigVMAsset>();
+		AnimNextRigVMAsset = InObject->GetTypedOuter<UUAFRigVMAsset>();
 	}
 	
 	if(AnimNextRigVMAsset == nullptr)
@@ -312,8 +312,8 @@ void UAnimNextWorkspaceEditorMode::HandleFocusedDocumentChanged(const UE::Worksp
 	}
 
 	// Subscribe to asset compilation/modification
-	UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset);
-	TWeakObjectPtr<UAnimNextRigVMAssetEditorData> WeakEditorData = EditorData;
+	UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(AnimNextRigVMAsset);
+	TWeakObjectPtr<UUAFRigVMAssetEditorData> WeakEditorData = EditorData;
 	EditorData->RigVMCompiledEvent.RemoveAll(this);
 	EditorData->RigVMCompiledEvent.AddUObject(this, &UAnimNextWorkspaceEditorMode::HandleRigVMCompiledEvent);
 	EditorData->RigVMGraphModifiedEvent.RemoveAll(this);
@@ -334,7 +334,7 @@ void UAnimNextWorkspaceEditorMode::UpdateCompileStatus()
 		return;
 	}
 
-	UAnimNextRigVMAsset* Asset = WorkspaceEditor->GetFocusedWorkspaceDocument().Export.GetFirstObjectOfType<UAnimNextRigVMAsset>();
+	UUAFRigVMAsset* Asset = WorkspaceEditor->GetFocusedWorkspaceDocument().Export.GetFirstObjectOfType<UUAFRigVMAsset>();
 
 	if (Asset)
 	{
@@ -355,14 +355,14 @@ void UAnimNextWorkspaceEditorMode::HandleRigVMCompiledEvent(UObject* InAsset, UR
 	UpdateCompileStatus();
 }
 
-void UAnimNextWorkspaceEditorMode::HandleRigVMModifiedEvent(ERigVMGraphNotifType InType, URigVMGraph* InGraph, UObject* InSubject, TWeakObjectPtr<UAnimNextRigVMAssetEditorData> WeakEditorData)
+void UAnimNextWorkspaceEditorMode::HandleRigVMModifiedEvent(ERigVMGraphNotifType InType, URigVMGraph* InGraph, UObject* InSubject, TWeakObjectPtr<UUAFRigVMAssetEditorData> WeakEditorData)
 {
 	if(InGraph == nullptr)
 	{
 		return;
 	}
 
-	UAnimNextRigVMAssetEditorData* EditorData = InGraph->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+	UUAFRigVMAssetEditorData* EditorData = InGraph->GetTypedOuter<UUAFRigVMAssetEditorData>();
 
 	// Some notifies will not produce a valid outer editor data e.g. deleting or changing a RigVM function - so try to retrieve it from the weak-object ptr (set when registering delegate)
 	if (!EditorData)

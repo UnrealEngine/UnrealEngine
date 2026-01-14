@@ -12,7 +12,7 @@
 #define UE_API UAFUNCOOKEDONLY_API
 
 class URigVMGraph;
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 
 /**
  * Struct holding temporary compilation info for a single RigVM asset
@@ -24,7 +24,7 @@ struct FAnimNextRigVMAssetCompileContext
 {
 public:
 
-	FAnimNextRigVMAssetCompileContext(const UAnimNextRigVMAssetEditorData* InOwningAssetEditorData)
+	FAnimNextRigVMAssetCompileContext(const UUAFRigVMAssetEditorData* InOwningAssetEditorData)
 		: OwningAssetEditorData(InOwningAssetEditorData)
 	{
 	}
@@ -73,7 +73,7 @@ private:
 #endif // WITH_EDITOR
 
 private:
-	friend class UAnimNextRigVMAssetEditorData;
+	friend class UUAFRigVMAssetEditorData;
 	friend struct FAnimNextGetFunctionHeaderCompileContext;
 	friend struct FAnimNextGetVariableCompileContext;
 	friend struct FAnimNextGetGraphCompileContext;
@@ -94,7 +94,7 @@ protected:
 	TArray<URigVMGraph*> AllGraphs;
 
 	/** RigVM Asset Editor Data this compile context is designed for. Used to ensure we don't cross contexts. */
-	const UAnimNextRigVMAssetEditorData* OwningAssetEditorData;
+	const UUAFRigVMAssetEditorData* OwningAssetEditorData;
 };
 
 #undef UE_API // UAFUNCOOKEDONLY_API

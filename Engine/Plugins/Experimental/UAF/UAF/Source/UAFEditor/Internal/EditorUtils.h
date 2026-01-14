@@ -9,7 +9,7 @@
 
 struct FAnimNextVariableBindingData;
 class UUAFSystem;
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 struct FAnimNextParamType;
 class URigVMController;
 struct FAnimNextWorkspaceAssetRegistryExports;
@@ -27,7 +27,7 @@ struct FUtils
 {
 	static UAFEDITOR_API FName ValidateName(const UObject* InObject, const FString& InName);
 
-	static UAFEDITOR_API void GetAllEntryNames(const UAnimNextRigVMAssetEditorData* InEditorData, TSet<FName>& OutNames);
+	static UAFEDITOR_API void GetAllEntryNames(const UUAFRigVMAssetEditorData* InEditorData, TSet<FName>& OutNames);
 
 	static UAFEDITOR_API FAnimNextParamType GetParameterTypeFromMetaData(const FStringView& InStringView);
 

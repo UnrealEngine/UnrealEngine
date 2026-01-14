@@ -4,7 +4,7 @@
 
 #include "ISceneOutlinerTreeItem.h"
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 
 namespace UE::UAF::Editor
 {
@@ -13,7 +13,7 @@ struct FOutlinerItem : ISceneOutlinerTreeItem
 	static const FSceneOutlinerTreeItemType Type;
 	struct FItemData
 	{
-		const TWeakObjectPtr<UAnimNextRigVMAsset>& Asset;
+		const TWeakObjectPtr<UUAFRigVMAsset>& Asset;
 		const int32 SortValue;
 	};
 
@@ -30,7 +30,7 @@ struct FOutlinerItem : ISceneOutlinerTreeItem
 	virtual bool ValidateName(const FText& InNewName, FText& OutErrorMessage) const { return false; }
 	virtual UPackage* GetPackage() const;
 
-	TWeakObjectPtr<UAnimNextRigVMAsset> WeakOwner;
+	TWeakObjectPtr<UUAFRigVMAsset> WeakOwner;
 	int32 SortValue = 0;
 };
 }

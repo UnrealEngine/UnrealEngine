@@ -65,7 +65,7 @@ class SRigVMFunctionRowWidget : public STableRow<TSharedPtr<SRigVMFunctionPicker
 void SRigVMFunctionPicker::Construct(const FArguments& InArgs)
 {
 	CurrentAsset = InArgs._CurrentAsset;
-	WeakCurrentAsset = CastChecked<UAnimNextRigVMAsset>(InArgs._CurrentAsset.GetAsset(), ECastCheckedType::NullAllowed);
+	WeakCurrentAsset = CastChecked<UUAFRigVMAsset>(InArgs._CurrentAsset.GetAsset(), ECastCheckedType::NullAllowed);
 	FunctionName = InArgs._FunctionName;
 	FunctionToolTip = InArgs._FunctionToolTip;
 	OnRigVMFunctionPicked = InArgs._OnRigVMFunctionPicked;
@@ -240,9 +240,9 @@ void SRigVMFunctionPicker::RefreshEntries()
 
 	TMap<FAssetData, FRigVMGraphFunctionHeaderArray> FunctionExports;
 
-	if(UAnimNextRigVMAsset* RigVMAsset = WeakCurrentAsset.Get())
+	if(UUAFRigVMAsset* RigVMAsset = WeakCurrentAsset.Get())
 	{
-		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(RigVMAsset);
+		UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(RigVMAsset);
 		FRigVMGraphFunctionHeaderArray HeaderArray;
 		UncookedOnly::FUtils::GetAssetPrivateFunctions(EditorData, HeaderArray);
 		if(HeaderArray.Headers.Num() > 0)

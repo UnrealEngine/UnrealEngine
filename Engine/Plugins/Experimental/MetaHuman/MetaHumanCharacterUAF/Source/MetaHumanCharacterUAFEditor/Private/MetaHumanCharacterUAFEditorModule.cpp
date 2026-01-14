@@ -234,9 +234,9 @@ public:
 					{
 						if (UUAFSystem* MutableSystem = const_cast<UUAFSystem*>(SystemAsset->System.Get()))
 						{
-							if (UAnimNextRigVMAsset* AnimNextRigVMAsset = CastChecked<UAnimNextRigVMAsset>(MutableSystem))
+							if (UUAFRigVMAsset* UAFRigVMAsset = CastChecked<UUAFRigVMAsset>(MutableSystem))
 							{
-								if (UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(AnimNextRigVMAsset))
+								if (UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(UAFRigVMAsset))
 								{
 									if (IRigVMClientHost* VMClientHost = Cast<IRigVMClientHost>(EditorData))
 									{

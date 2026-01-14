@@ -9,7 +9,7 @@
 
 class IRewindDebugger;
 
-class UAnimNextRigVMAssetEntry;
+class UUAFRigVMAssetEntry;
 
 namespace UE::Workspace
 {
@@ -80,7 +80,7 @@ namespace UE::UAF::Editor
 		class FTreeItem
 		{
 		public:
-			TStrongObjectPtr<UAnimNextRigVMAssetEntry> AssetEntry;
+			TStrongObjectPtr<UUAFRigVMAssetEntry> AssetEntry;
 		};
 
 		using FTreeItemPtr = TSharedPtr<FTreeItem>;

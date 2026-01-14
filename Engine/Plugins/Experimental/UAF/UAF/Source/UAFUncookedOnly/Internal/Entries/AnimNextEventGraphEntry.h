@@ -9,7 +9,7 @@
 #include "Variables/IAnimNextRigVMVariableInterface.h"
 #include "AnimNextEventGraphEntry.generated.h"
 
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 class UUAFSystem_EditorData;
 class UAnimNextEdGraph;
 
@@ -29,11 +29,11 @@ namespace UE::UAF::Editor
 }
 
 UCLASS(MinimalAPI, Category = "Event Graphs", DisplayName = "Event Graph")
-class UAnimNextEventGraphEntry : public UAnimNextRigVMAssetEntry, public IAnimNextRigVMGraphInterface
+class UAnimNextEventGraphEntry : public UUAFRigVMAssetEntry, public IUAFRigVMGraphInterface
 {
 	GENERATED_BODY()
 
-	friend class UAnimNextRigVMAssetEditorData;
+	friend class UUAFRigVMAssetEditorData;
 	friend class UUAFSystem_EditorData;
 	friend class UUAFSystemFactory;
 	friend class UE::UAF::Tests::FEditor_Variables;
@@ -44,7 +44,7 @@ class UAnimNextEventGraphEntry : public UAnimNextRigVMAssetEntry, public IAnimNe
 	friend class UE::UAF::Tests::FVariables;
 	friend class UE::UAF::Editor::FAnimNextEditorModule;
 
-	// UAnimNextRigVMAssetEntry interface
+	// UUAFRigVMAssetEntry interface
 	virtual FName GetEntryName() const override { return GraphName; }
 	virtual void SetEntryName(FName InName, bool bSetupUndoRedo = true) override;
 	virtual FText GetDisplayName() const override;

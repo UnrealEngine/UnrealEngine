@@ -6,7 +6,7 @@
 #include "EdGraph/RigVMEdGraph.h"
 #include "AnimNextEdGraph.generated.h"
 
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 
 namespace UE::UAF::UncookedOnly
 {
@@ -22,7 +22,7 @@ class UAnimNextEdGraph : public URigVMEdGraph
 	GENERATED_BODY()
 
 	friend class UUAFSystem_EditorData;
-	friend class UAnimNextRigVMAssetEditorData;
+	friend class UUAFRigVMAssetEditorData;
 
 	// UObject interface
 	virtual void PostLoad() override;
@@ -30,5 +30,5 @@ class UAnimNextEdGraph : public URigVMEdGraph
 	// URigVMEdGraph interface
 	virtual FRigVMClient* GetRigVMClient() const override;
 	
-	void Initialize(UAnimNextRigVMAssetEditorData* InEditorData);
+	void Initialize(UUAFRigVMAssetEditorData* InEditorData);
 };

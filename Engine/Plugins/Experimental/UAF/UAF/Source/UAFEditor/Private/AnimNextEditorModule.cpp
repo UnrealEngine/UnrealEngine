@@ -207,7 +207,7 @@ void FAnimNextEditorModule::StartupModule()
 	PropertyModule.RegisterCustomClassLayout("AnimNextVariableEntry", 
 		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FVariableCustomization>(); }));
 
-	PropertyModule.RegisterCustomClassLayout("AnimNextRigVMAssetEditorData",
+	PropertyModule.RegisterCustomClassLayout("UAFRigVMAssetEditorData",
 		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FAnimNextRigVMAssetEditorDataCustomization>(); }));
 
 	GraphPanelPinFactory = MakeShared<FAnimNextGraphPanelPinFactoryEditor>();
@@ -329,7 +329,7 @@ void FAnimNextEditorModule::StartupModule()
 								SearchReference = FAnimNextSoftVariableReference::FromName(SharedVariableNode->GetVariableName(), Object);
 								if (SharedVariableNode->Type == EAnimNextSharedVariablesType::Asset)
 								{
-									const UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<const UAnimNextRigVMAssetEditorData, const UAnimNextSharedVariables>(Asset);						
+									const UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<const UUAFRigVMAssetEditorData, const UAnimNextSharedVariables>(Asset);						
 									const UAnimNextVariableEntry* Entry = Cast<UAnimNextVariableEntry>(EditorData->FindEntry(SharedVariableNode->GetVariableName()));
 									SearchType = Entry ? Entry->GetType() : FAnimNextParamType();
 								}
@@ -343,9 +343,9 @@ void FAnimNextEditorModule::StartupModule()
 							}
 							else if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(RigVMEdGraphNode->GetModelNode()))
 							{
-								if (const UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(VariableNode->GetTypedOuter(UAnimNextRigVMAsset::StaticClass())))
+								if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(VariableNode->GetTypedOuter(UUAFRigVMAsset::StaticClass())))
 								{
-									const UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<const UAnimNextRigVMAssetEditorData, const UAnimNextRigVMAsset>(Asset); 
+									const UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<const UUAFRigVMAssetEditorData, const UUAFRigVMAsset>(Asset); 
 									if (const UAnimNextVariableEntry* Entry = Cast<UAnimNextVariableEntry>(EditorData->FindEntry(VariableNode->GetVariableName())))
 									{
 										SearchReference = FAnimNextSoftVariableReference::FromName(VariableNode->GetVariableName(), Asset);
@@ -505,6 +505,8 @@ void FAnimNextEditorModule::StartupModule()
 	}
 
 	SystemTopLevelAssetPath = UUAFSystem::StaticClass()->GetClassPathName();
+	UAFRigVMAssetTopLevelAssetPath = UUAFRigVMAsset::StaticClass()->GetClassPathName();
+	
 	RegisterWorkspaceDocumentTypes(WorkspaceEditorModule);
 
 	WorkspaceEditorModule.OnRegisterWorkspaceDetailsCustomization().AddLambda([](const TWeakPtr<Workspace::IWorkspaceEditor>& InWorkspaceEditor, TSharedPtr<IDetailsView>& InDetailsView)
@@ -578,11 +580,11 @@ void FAnimNextEditorModule::StartupModule()
 
 	FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
 	FPersonaModule::FNotifyHostAssetParameters NotifyHostParameters;
-	NotifyHostParameters.OnRemoveNotify = FPersonaModule::FNotifyHostAssetParameters::FOnRemoveNotify::CreateStatic(&UAnimNextRigVMAssetEditorData::HandleRemoveNotify);
-	NotifyHostParameters.OnReplaceNotify = FPersonaModule::FNotifyHostAssetParameters::FOnReplaceNotify::CreateStatic(&UAnimNextRigVMAssetEditorData::HandleReplaceNotify);
-	PersonaModule.RegisterNotifyHostAsset(FTopLevelAssetPath(TEXT("/Script/UAF.AnimNextRigVMAsset")), NotifyHostParameters);
+	NotifyHostParameters.OnRemoveNotify = FPersonaModule::FNotifyHostAssetParameters::FOnRemoveNotify::CreateStatic(&UUAFRigVMAssetEditorData::HandleRemoveNotify);
+	NotifyHostParameters.OnReplaceNotify = FPersonaModule::FNotifyHostAssetParameters::FOnReplaceNotify::CreateStatic(&UUAFRigVMAssetEditorData::HandleReplaceNotify);
+	PersonaModule.RegisterNotifyHostAsset(UAFRigVMAssetTopLevelAssetPath, NotifyHostParameters);
 
-	RegisterAssetCompilationHandler(FTopLevelAssetPath(TEXT("/Script/UAF.AnimNextRigVMAsset")), FAssetCompilationHandlerFactoryDelegate::CreateLambda([](UObject* InAsset)
+	RegisterAssetCompilationHandler(UAFRigVMAssetTopLevelAssetPath, FAssetCompilationHandlerFactoryDelegate::CreateLambda([](UObject* InAsset)
 	{
 		return MakeShared<FAssetCompilationHandler>(InAsset);
 	}));
@@ -608,7 +610,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout("UAFSystemReference");
 		PropertyModule.UnregisterCustomPropertyTypeLayout("InstancedStruct", UAFAssetDataPropertyIdentifier);
 		PropertyModule.UnregisterCustomClassLayout("AnimNextVariableEntry");
-		PropertyModule.UnregisterCustomClassLayout("AnimNextRigVMAssetEditorData");
+		PropertyModule.UnregisterCustomClassLayout("UAFRigVMAssetEditorData");
 	}
 
 	UnregisterWorkspaceDocumentTypes();
@@ -648,7 +650,7 @@ void FAnimNextEditorModule::ShutdownModule()
 	if(FModuleManager::Get().IsModuleLoaded("Persona"))
 	{
 		FPersonaModule& PersonaModule = FModuleManager::GetModuleChecked<FPersonaModule>("Persona");
-		PersonaModule.UnregisterNotifyHostAsset(FTopLevelAssetPath(TEXT("/Script/UAF.AnimNextRigVMAsset")));
+		PersonaModule.UnregisterNotifyHostAsset(UAFRigVMAssetTopLevelAssetPath);
 	}
 	UnregisterAssetCompilationHandler(SystemTopLevelAssetPath);
 
@@ -744,7 +746,7 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 		check(RigVMController);
 		const URigVMSchema* RigVMSchema = InActionMenuContextData.RigVMSchema;
 		check(RigVMSchema);
-		const UAnimNextRigVMAssetEditorData* EditorData = InActionMenuContextData.EditorData;
+		const UUAFRigVMAssetEditorData* EditorData = InActionMenuContextData.EditorData;
 		check(EditorData);
 
 		for (const FRigVMFunction& Function : FRigVMRegistry::Get().GetFunctions())
@@ -854,12 +856,12 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 			}
 		}
 
-		TArray<UAnimNextRigVMAssetEditorData::FVariableInfo> VariableInfoArray;
-		EditorData->GetAllVariables(VariableInfoArray, UAnimNextRigVMAssetEditorData::EVariableRecursion::IncludeShared, UAnimNextRigVMAssetEditorData::EVariableAccessFilter::All);
+		TArray<UUAFRigVMAssetEditorData::FVariableInfo> VariableInfoArray;
+		EditorData->GetAllVariables(VariableInfoArray, UUAFRigVMAssetEditorData::EVariableRecursion::IncludeShared, UUAFRigVMAssetEditorData::EVariableAccessFilter::All);
 
-		TArray<const UAnimNextRigVMAssetEditorData::FVariableInfo> ProcessedVariables;
+		TArray<const UUAFRigVMAssetEditorData::FVariableInfo> ProcessedVariables;
 		
-		for (const UAnimNextRigVMAssetEditorData::FVariableInfo& VariableInfo : VariableInfoArray)
+		for (const UUAFRigVMAssetEditorData::FVariableInfo& VariableInfo : VariableInfoArray)
 		{
 			InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
 			InContextMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableInfo.Name, VariableInfo.SourceObject, VariableInfo.Type, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
@@ -877,16 +879,16 @@ void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace
 		
 			for (const FSoftObjectPath& SoftObjectPath : AssetPaths)
 			{
-				if(UAnimNextRigVMAsset* RigVMAsset = Cast<UAnimNextRigVMAsset>(SoftObjectPath.TryLoad()))
+				if(UUAFRigVMAsset* RigVMAsset = Cast<UUAFRigVMAsset>(SoftObjectPath.TryLoad()))
 				{
-					if(UAnimNextRigVMAssetEditorData* AssetEditorData = UncookedOnly::FUtils::GetEditorData(RigVMAsset))
+					if(UUAFRigVMAssetEditorData* AssetEditorData = UncookedOnly::FUtils::GetEditorData(RigVMAsset))
 					{
 						// Skip editor-data if its already been handled
 						if (AssetEditorData != EditorData)
 						{
 							VariableInfoArray.Reset();
-							AssetEditorData->GetAllVariables(VariableInfoArray, UAnimNextRigVMAssetEditorData::EVariableRecursion::IncludeShared, UAnimNextRigVMAssetEditorData::EVariableAccessFilter::All);
-							for (const UAnimNextRigVMAssetEditorData::FVariableInfo& VariableInfo : VariableInfoArray)
+							AssetEditorData->GetAllVariables(VariableInfoArray, UUAFRigVMAssetEditorData::EVariableRecursion::IncludeShared, UUAFRigVMAssetEditorData::EVariableAccessFilter::All);
+							for (const UUAFRigVMAssetEditorData::FVariableInfo& VariableInfo : VariableInfoArray)
 							{
 								if (!ProcessedVariables.Contains(VariableInfo))
 								{
@@ -1315,7 +1317,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 	{
 		if (UAnimNextEdGraph* EdGraph = InContext.Document.GetTypedObject<UAnimNextEdGraph>())
 		{
-			if(UAnimNextRigVMAssetEditorData* EditorData = EdGraph->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+			if(UUAFRigVMAssetEditorData* EditorData = EdGraph->GetTypedOuter<UUAFRigVMAssetEditorData>())
 			{
 				EditorData->RigVMGraphModifiedEvent.AddSPLambda(InGraphWidget.Get(), [EditorData, WeakWorkspaceEditor = TWeakPtr<Workspace::IWorkspaceEditor>(InContext.WorkspaceEditor)](ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject)
 				{
@@ -1454,7 +1456,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 
 		if (UAnimNextEdGraph* EdGraph = InContext.Document.GetTypedObject<UAnimNextEdGraph>())
 		{
-			UAnimNextRigVMAssetEditorData* EditorData = EdGraph->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+			UUAFRigVMAssetEditorData* EditorData = EdGraph->GetTypedOuter<UUAFRigVMAssetEditorData>();
 			if(EditorData)
 			{
 				// If we are dirty, make sure to reconstruct our nodes and recompile as needed
@@ -1465,7 +1467,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 				}
 
 				EditorData->InteractionBracketFinished.RemoveAll(&InContext.WorkspaceEditor.Get());
-				EditorData->InteractionBracketFinished.AddSPLambda(&InContext.WorkspaceEditor.Get(), [WeakWorkspaceEditor](UAnimNextRigVMAssetEditorData* InEditorData)
+				EditorData->InteractionBracketFinished.AddSPLambda(&InContext.WorkspaceEditor.Get(), [WeakWorkspaceEditor](UUAFRigVMAssetEditorData* InEditorData)
 				{
 					if (TSharedPtr<Workspace::IWorkspaceEditor> WorkspaceEditor = WeakWorkspaceEditor.Pin())
 					{
@@ -1564,7 +1566,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 	{
 		if (URigVMEdGraph* EdGraph = InContext.Document.GetTypedObject<UAnimNextEdGraph>())
 		{
-			if (UAnimNextRigVMAssetEditorData* EditorData = EdGraph->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+			if (UUAFRigVMAssetEditorData* EditorData = EdGraph->GetTypedOuter<UUAFRigVMAssetEditorData>())
 			{
 				// Iterate model tree, so we display all graph parents until we reach the Entry
 				URigVMGraph* ModelGraph = EdGraph->GetModel();
@@ -1578,7 +1580,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 
 						TWeakObjectPtr<URigVMEdGraph> WeakEdGraph = RigVMEdGraph;
 						TWeakPtr<Workspace::IWorkspaceEditor> WeakWorkspaceEditor = InContext.WorkspaceEditor;
-						TWeakObjectPtr<const UAnimNextRigVMAssetEditorData> WeakEditorData = EditorData;
+						TWeakObjectPtr<const UUAFRigVMAssetEditorData> WeakEditorData = EditorData;
 
 						FText GraphName;
 						if (WeakEdGraph.IsValid())
@@ -1601,7 +1603,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 								{
 									GraphName = UE::UAF::UncookedOnly::FUtils::GetFunctionLibraryDisplayName();
 								}
-								else if(UAnimNextRigVMAssetEntry* Entry = WeakEdGraph->GetTypedOuter<UAnimNextRigVMAssetEntry>())
+								else if(UUAFRigVMAssetEntry* Entry = WeakEdGraph->GetTypedOuter<UUAFRigVMAssetEntry>())
 								{
 									GraphName = Entry->GetDisplayName();
 								}
@@ -1651,10 +1653,10 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 				}
 
 				// Display the Asset
-				if(UAnimNextRigVMAsset* OuterAsset = UncookedOnly::FUtils::GetAsset<UAnimNextRigVMAsset>(EditorData))
+				if(UUAFRigVMAsset* OuterAsset = UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(EditorData))
 				{
 					const TSharedPtr<Workspace::FWorkspaceBreadcrumb>& OuterGraphCrumb = OutBreadcrumbs.Add_GetRef(MakeShared<Workspace::FWorkspaceBreadcrumb>());
-					TWeakObjectPtr<UAnimNextRigVMAsset> WeakOuterAsset = OuterAsset;
+					TWeakObjectPtr<UUAFRigVMAsset> WeakOuterAsset = OuterAsset;
 					TWeakPtr<Workspace::IWorkspaceEditor> WeakWorkspaceEditor = InContext.WorkspaceEditor;
 					OuterGraphCrumb->OnGetLabel = Workspace::FWorkspaceBreadcrumb::FOnGetBreadcrumbLabel::CreateLambda([AssetName = OuterAsset->GetFName()]{ return FText::FromName(AssetName); });
 					OuterGraphCrumb->OnClicked = Workspace::FWorkspaceBreadcrumb::FOnBreadcrumbClicked::CreateLambda(
@@ -1669,7 +1671,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 					OuterGraphCrumb->CanSave = Workspace::FWorkspaceBreadcrumb::FCanSaveBreadcrumb::CreateLambda(
 						[WeakOuterAsset]
 						{
-							if (UAnimNextRigVMAsset* Asset = WeakOuterAsset.Get())
+							if (UUAFRigVMAsset* Asset = WeakOuterAsset.Get())
 							{
 								return Asset->GetPackage()->IsDirty();
 							}
@@ -1680,7 +1682,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 					OuterGraphCrumb->OnSave = Workspace::FWorkspaceBreadcrumb::FOnSaveBreadcrumb::CreateLambda(
 						[WeakOuterAsset]
 							{
-								if (UAnimNextRigVMAsset* Asset = WeakOuterAsset.Get())
+								if (UUAFRigVMAsset* Asset = WeakOuterAsset.Get())
 								{
 									FEditorFileUtils::PromptForCheckoutAndSave({Asset->GetPackage()}, false, /*bPromptToSave=*/ false);
 								}

@@ -65,9 +65,9 @@ void UAnimNextStateTree_EditorData::RecompileVM()
 	}
 }
 
-TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextStateTree_EditorData::GetEntryClasses() const
+TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UAnimNextStateTree_EditorData::GetEntryClasses() const
 {
-	static const TSubclassOf<UAnimNextRigVMAssetEntry> Classes[] =
+	static const TSubclassOf<UUAFRigVMAssetEntry> Classes[] =
 {
 		UAnimNextVariableEntry::StaticClass(),
 		UAnimNextAnimationGraphEntry::StaticClass(),

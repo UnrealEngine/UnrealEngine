@@ -42,7 +42,7 @@ void SVariablesView::Construct(const FArguments& InArgs, TSharedRef<UE::Workspac
 	InitOptions.ModeFactory = FCreateSceneOutlinerMode::CreateLambda([this, WeakWorkspaceEditor=InWorkspaceEditor.ToWeakPtr()](SSceneOutliner* InOutliner) { check(WeakWorkspaceEditor.IsValid()); return new FVariablesOutlinerMode(static_cast<SCommonOutliner*>(InOutliner), WeakWorkspaceEditor.Pin().ToSharedRef()); });
 
 	VariablesOutliner = SNew(UE::UAF::Editor::SCommonOutliner, InitOptions)
-	.BindAssetDelegate_Lambda([WeakThis=StaticCastWeakPtr<SVariablesView>(AsWeak())](UAnimNextRigVMAssetEditorData* EditorData)
+	.BindAssetDelegate_Lambda([WeakThis=StaticCastWeakPtr<SVariablesView>(AsWeak())](UUAFRigVMAssetEditorData* EditorData)
 	{
 		if (WeakThis.IsValid())
 		{
@@ -50,7 +50,7 @@ void SVariablesView::Construct(const FArguments& InArgs, TSharedRef<UE::Workspac
 			EditorData->ModifiedDelegate.AddSP(SharedView.Get(), &SVariablesView::OnEditorDataModified);
 		}
 	})
-	.UnbindAssetDelegate_Lambda([WeakThis=StaticCastWeakPtr<SVariablesView>(AsWeak())](UAnimNextRigVMAssetEditorData* EditorData)
+	.UnbindAssetDelegate_Lambda([WeakThis=StaticCastWeakPtr<SVariablesView>(AsWeak())](UUAFRigVMAssetEditorData* EditorData)
 	{
 		if (WeakThis.IsValid())
 		{
@@ -84,7 +84,7 @@ void SVariablesView::HandleFocusedDocumentChanged(const UE::Workspace::FWorkspac
 	VariablesOutliner->SetExport(Export);
 }
 
-void SVariablesView::OnEditorDataModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject) const
+void SVariablesView::OnEditorDataModified(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject) const
 {
 	switch(InType)
 	{

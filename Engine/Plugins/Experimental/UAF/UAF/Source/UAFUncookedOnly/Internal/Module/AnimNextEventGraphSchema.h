@@ -7,7 +7,7 @@
 #include "AnimNextEventGraphSchema.generated.h"
 
 UCLASS(MinimalAPI)
-class UAnimNextEventGraphSchema : public UAnimNextRigVMAssetSchema
+class UAnimNextEventGraphSchema : public UUAFRigVMAssetSchema
 {
 	GENERATED_BODY()
 

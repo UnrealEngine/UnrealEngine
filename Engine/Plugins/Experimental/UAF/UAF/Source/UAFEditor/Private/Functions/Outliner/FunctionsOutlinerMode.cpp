@@ -64,8 +64,8 @@ FFunctionsOutlinerMode::FFunctionsOutlinerMode(SCommonOutliner* InFunctionsOutli
 				const FText OtherFuncName = FText::FromString(DropFuncItem->GetDisplayString());
 				const FText ThisFuncCategoryName = FText::FromString(DragOverItem->GetDisplayString());
 				
-				const UAnimNextRigVMAssetEditorData* FuncEditorData = LibraryNode->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
-				const UAnimNextRigVMAssetEditorData* CategoryEditorData = UncookedOnly::FUtils::GetEditorData(DragOverItem->WeakOwner.Get());
+				const UUAFRigVMAssetEditorData* FuncEditorData = LibraryNode->GetTypedOuter<UUAFRigVMAssetEditorData>();
+				const UUAFRigVMAssetEditorData* CategoryEditorData = UncookedOnly::FUtils::GetEditorData(DragOverItem->WeakOwner.Get());
 
 				if (FuncEditorData == CategoryEditorData)
 				{
@@ -103,8 +103,8 @@ FFunctionsOutlinerMode::FFunctionsOutlinerMode(SCommonOutliner* InFunctionsOutli
 				const FText OtherFuncName = FText::FromString(DropFuncItem->GetDisplayString());
 				const FText ThisFuncCategoryText = FText::FromString(DragOverItem->GetDisplayString());
 			
-				const UAnimNextRigVMAssetEditorData* VariableEditorData = CollapseNode->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
-				const UAnimNextRigVMAssetEditorData* CategoryEditorData = UncookedOnly::FUtils::GetEditorData(DragOverItem->WeakOwner.Get());
+				const UUAFRigVMAssetEditorData* VariableEditorData = CollapseNode->GetTypedOuter<UUAFRigVMAssetEditorData>();
+				const UUAFRigVMAssetEditorData* CategoryEditorData = UncookedOnly::FUtils::GetEditorData(DragOverItem->WeakOwner.Get());
 
 				if (VariableEditorData == CategoryEditorData)
 				{
@@ -138,8 +138,8 @@ FFunctionsOutlinerMode::FFunctionsOutlinerMode(SCommonOutliner* InFunctionsOutli
 			const FText OtherFuncName = FText::FromString(DropFuncItem->GetDisplayString());
 			const FText ThisFuncCategoryText = FText::FromString(DropFuncItem->WeakLibraryNode.Get()->GetNodeCategory());
 			
-			const UAnimNextRigVMAssetEditorData* FuncEditorData = LibraryNode->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
-			const UAnimNextRigVMAssetEditorData* AssetEditorData = UncookedOnly::FUtils::GetEditorData(DragOverItem->WeakOwner.Get());
+			const UUAFRigVMAssetEditorData* FuncEditorData = LibraryNode->GetTypedOuter<UUAFRigVMAssetEditorData>();
+			const UUAFRigVMAssetEditorData* AssetEditorData = UncookedOnly::FUtils::GetEditorData(DragOverItem->WeakOwner.Get());
 
 			if (FuncEditorData == AssetEditorData)
 			{
@@ -166,8 +166,8 @@ FFunctionsOutlinerMode::FFunctionsOutlinerMode(SCommonOutliner* InFunctionsOutli
 			const FText OtherFuncName = FText::FromString(DropFuncItem->GetDisplayString());
 			const FText ThisFuncCategoryText = FText::FromString(CollapseNode->GetNodeCategory());
 		
-			const UAnimNextRigVMAssetEditorData* FuncEditorData = CollapseNode->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
-			const UAnimNextRigVMAssetEditorData* AssetEditorData = UncookedOnly::FUtils::GetEditorData(DragOverItem->WeakOwner.Get());
+			const UUAFRigVMAssetEditorData* FuncEditorData = CollapseNode->GetTypedOuter<UUAFRigVMAssetEditorData>();
+			const UUAFRigVMAssetEditorData* AssetEditorData = UncookedOnly::FUtils::GetEditorData(DragOverItem->WeakOwner.Get());
 
 			if (FuncEditorData == AssetEditorData)
 			{
@@ -259,9 +259,9 @@ void FFunctionsOutlinerMode::Delete() const
 	
 	Selection.ForEachItem<FFunctionsOutlinerCategoryItem>([](FFunctionsOutlinerCategoryItem& FunctionItem)
 	{
-		if (UAnimNextRigVMAsset* Asset = FunctionItem.WeakOwner.Get())
+		if (UUAFRigVMAsset* Asset = FunctionItem.WeakOwner.Get())
 		{
-			UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset);
+			UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset);
 			if (URigVMFunctionLibrary* FunctionLibrary = EditorData->GetLocalFunctionLibrary())
 			{
 				TArray<URigVMLibraryNode*> LibraryNodes = FunctionLibrary->GetFunctions();
@@ -469,7 +469,7 @@ void FFunctionsOutlinerMode::PopulateNewFunctionToolMenuEntries(UToolMenu* InMen
 			{
 				if (WeakEditorDatas.Num() == 1)
 				{
-					if (UAnimNextRigVMAssetEditorData* EditorData = WeakEditorDatas[0].Get())
+					if (UUAFRigVMAssetEditorData* EditorData = WeakEditorDatas[0].Get())
 					{
 						FScopedTransaction Transaction(LOCTEXT("AddFunctionTransaction", "Adding new Function"));
 						if (URigVMLibraryNode* NewFunction = EditorData->AddFunction(TEXT("NewFunction"), true))
@@ -551,8 +551,8 @@ bool FFunctionsOutlinerMode::OpenFunctionItem(const FSceneOutlinerTreeItemPtr It
 			if (FunctionItem->WeakLibraryNode.IsValid())
 			{
 				const URigVMLibraryNode* FunctionNode = FunctionItem->WeakLibraryNode.Get();
-				UAnimNextRigVMAsset* Asset = FunctionNode->GetTypedOuter<UAnimNextRigVMAsset>();
-				UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset);
+				UUAFRigVMAsset* Asset = FunctionNode->GetTypedOuter<UUAFRigVMAsset>();
+				UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData(Asset);
 
 				const FWorkspaceOutlinerItemExport RelativeAssetExport = DocumentExport.GetRelativeAssetExport(Asset);
 				const FWorkspaceOutlinerItemExport AssetExport = UncookedOnly::FUtils::MakeAssetReferenceExport(Asset, RelativeAssetExport);
@@ -581,7 +581,7 @@ bool FFunctionsOutlinerMode::OpenFunctionItem(const FSceneOutlinerTreeItemPtr It
 			if (CollapsedGraphItem->WeakOwningNode.IsValid() && CollapsedGraphItem->WeakCollapseNode.IsValid())
 			{
 				const URigVMLibraryNode* FunctionNode = CollapsedGraphItem->WeakOwningNode.Get();
-				UAnimNextRigVMAsset* Asset = FunctionNode->GetTypedOuter<UAnimNextRigVMAsset>();
+				UUAFRigVMAsset* Asset = FunctionNode->GetTypedOuter<UUAFRigVMAsset>();
 
 				const FWorkspaceOutlinerItemExport RelativeAssetExport = DocumentExport.GetRelativeAssetExport(Asset);
 				const FWorkspaceOutlinerItemExport AssetExport = UncookedOnly::FUtils::MakeAssetReferenceExport(Asset, RelativeAssetExport);

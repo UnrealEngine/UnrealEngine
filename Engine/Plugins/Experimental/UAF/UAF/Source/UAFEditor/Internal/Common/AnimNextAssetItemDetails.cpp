@@ -128,13 +128,13 @@ void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
 		}
 
 		const FAnimNextRigVMAssetOutlinerData& OutlinerData = Data.Get<FAnimNextRigVMAssetOutlinerData>();
-		UAnimNextRigVMAsset* Asset = OutlinerData.GetAsset();
+		UUAFRigVMAsset* Asset = OutlinerData.GetAsset();
 		if(Asset == nullptr)
 		{
 			return;
 		}
 
-		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+		UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 		if(EditorData == nullptr)
 		{
 			return;
@@ -143,7 +143,7 @@ void FAnimNextAssetItemDetails::RegisterToolMenuExtensions()
 		FToolMenuSection& AssetSection = InMenu->AddSection("AnimNextAsset", LOCTEXT("AnimNextAssetSectionLabel", "AnimNext Asset"));
 
 		// Per sub-item type addition
-		TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> AllEntryClasses = EditorData->GetEntryClasses();
+		TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> AllEntryClasses = EditorData->GetEntryClasses();
 		for(UClass* SubEntryClass : AllEntryClasses)
 		{
 			static FTextFormat AddEntryLabelFormat(LOCTEXT("AddEntryLabelFormat", "Add {0}"));

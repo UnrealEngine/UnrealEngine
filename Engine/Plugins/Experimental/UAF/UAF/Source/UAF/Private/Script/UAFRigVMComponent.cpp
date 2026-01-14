@@ -15,7 +15,7 @@
 void FUAFRigVMComponent::OnBindToInstance()
 {
 	FUAFAssetInstance& AssetInstance = GetAssetInstance();
-	const UAnimNextRigVMAsset* Asset = AssetInstance.GetAsset<UAnimNextRigVMAsset>();
+	const UUAFRigVMAsset* Asset = AssetInstance.GetAsset<UUAFRigVMAsset>();
 	VM = Asset->RigVM;
 	if (VM == nullptr)
 	{
@@ -105,7 +105,7 @@ TConstArrayView<UE::UAF::FScriptEventInfo> FUAFRigVMComponent::GetScriptEvents()
 	}
 
 	FUAFAssetInstance& AssetInstance = GetAssetInstance();
-	const UAnimNextRigVMAsset* Asset = AssetInstance.GetAsset<UAnimNextRigVMAsset>();
+	const UUAFRigVMAsset* Asset = AssetInstance.GetAsset<UUAFRigVMAsset>();
 	VM = Asset->RigVM;
 	if (VM == nullptr)
 	{

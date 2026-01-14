@@ -44,7 +44,7 @@ namespace UAFTestsUtilities
 	 * @param InFunctionName  Name to assign to function node, optional.
 	 * @return A pointer to the object instance for the function node, or nullptr otherwise.
 	 */
-	URigVMLibraryNode* AddFunctionNode(UAnimNextRigVMAsset* InAnimNextAsset, const FString& InFunctionName = TEXT("NewFunction"));
+	URigVMLibraryNode* AddFunctionNode(UUAFRigVMAsset* InAnimNextAsset, const FString& InFunctionName = TEXT("NewFunction"));
 
 	/**
 	 * Adds a new variable instance to the AnimNext Asset specified.
@@ -55,7 +55,7 @@ namespace UAFTestsUtilities
 	 * @param InDefaultValue  Default value to assign to variable, optional.
 	 * @return A pointer to the object instance for the variable, or nullptr otherwise.
 	 */
-	UAnimNextVariableEntry* AddVariable(UAnimNextRigVMAsset* InAnimNextAsset, const FAnimNextParamType& InVariableType, const FString& InVariableName = TEXT("NewVariable"), const FString& InDefaultValue = TEXT(""));
+	UAnimNextVariableEntry* AddVariable(UUAFRigVMAsset* InAnimNextAsset, const FAnimNextParamType& InVariableType, const FString& InVariableName = TEXT("NewVariable"), const FString& InDefaultValue = TEXT(""));
 
 	/**
 	 * Adds a new shared variables instance to the AnimNext Asset specified.
@@ -64,7 +64,7 @@ namespace UAFTestsUtilities
 	 * @param InSharedVariables:  A pointer to the AnimNext shared variables instance.
 	 * @return A pointer to the object instance for the shared variables, or nullptr otherwise.
 	 */
-	UAnimNextSharedVariablesEntry* AddSharedVariables(UAnimNextRigVMAsset* InAnimNextAsset, UAnimNextSharedVariables* InSharedVariables);
+	UAnimNextSharedVariablesEntry* AddSharedVariables(UUAFRigVMAsset* InAnimNextAsset, UAnimNextSharedVariables* InSharedVariables);
 
 	/**
 	 * Adds a new variable node to the AnimNext graph specified.
@@ -92,7 +92,7 @@ namespace UAFTestsUtilities
 	 * @param InDefaultValue  Default value assigned to the pin, optional.
 	 * @return A pointer to the pin instance for the specified library node, or nullptr otherwise.
 	 */
-	URigVMPin* AddPin(UAnimNextRigVMAsset* InAnimNextAsset, URigVMLibraryNode* InLibraryNode, ERigVMPinDirection InDirection, const FString& InCPPName = TEXT("Argument"), const FString& InCPPType = TEXT("bool"), const FName& InCPPTypeObjectPath = TEXT("None"), const FString& InDefaultValue = TEXT("False"));
+	URigVMPin* AddPin(UUAFRigVMAsset* InAnimNextAsset, URigVMLibraryNode* InLibraryNode, ERigVMPinDirection InDirection, const FString& InCPPName = TEXT("Argument"), const FString& InCPPType = TEXT("bool"), const FName& InCPPTypeObjectPath = TEXT("None"), const FString& InDefaultValue = TEXT("False"));
 
 	/**
 	 * Adds a new link between two pins.
@@ -102,7 +102,7 @@ namespace UAFTestsUtilities
 	 * @param InInputPinPath  A path to an input pin.
 	 * @return True if add link is successful, False otherwise.
 	 */
-	bool AddLink(UAnimNextRigVMAsset* InAnimNextAsset, const FString& InOutputPinPath, const FString& InInputPinPath);
+	bool AddLink(UUAFRigVMAsset* InAnimNextAsset, const FString& InOutputPinPath, const FString& InInputPinPath);
 
 	/**
 	 * Select specified node(s).
@@ -111,7 +111,7 @@ namespace UAFTestsUtilities
 	 * @param InNodeNames  Array of node name(s) to select.
 	 * @return True if node(s) selection is successful, False otherwise.
 	 */
-	bool SetNodeSelection(UAnimNextRigVMAsset* InAnimNextAsset, const TArray<FName>& InNodeNames);
+	bool SetNodeSelection(UUAFRigVMAsset* InAnimNextAsset, const TArray<FName>& InNodeNames);
 
 	/**
 	 * Collapse selected nodes to a single node.
@@ -122,7 +122,7 @@ namespace UAFTestsUtilities
 	 * @param InCollapseToFunction  Collapse to a function node, optional.
 	 * @return A pointer to the pin instance for the collapse node, or nullptr otherwise.
 	 */
-	URigVMCollapseNode* CollapseNodes(UAnimNextRigVMAsset* InAnimNextAsset, const TArray<FName>& InNodeNames, const FString& InCollapseNodeName = TEXT(""), bool InCollapseToFunction = false);
+	URigVMCollapseNode* CollapseNodes(UUAFRigVMAsset* InAnimNextAsset, const TArray<FName>& InNodeNames, const FString& InCollapseNodeName = TEXT(""), bool InCollapseToFunction = false);
 }
 
 #endif // WITH_EDITOR

@@ -50,7 +50,7 @@ void FVariableBindingPropertyCustomization::CustomizeHeader(TSharedRef<IProperty
 				break;
 			}
 			
-			if (UAnimNextRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+			if (UUAFRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UUAFRigVMAssetEditorData>())
 			{
 				TWeakObjectPtr<UAnimNextVariableEntry> WeakEntry(VariableEntry);
 				EditorData->OnModified().AddSP(this, &FVariableBindingPropertyCustomization::OnEditorDataModified, WeakEntry);

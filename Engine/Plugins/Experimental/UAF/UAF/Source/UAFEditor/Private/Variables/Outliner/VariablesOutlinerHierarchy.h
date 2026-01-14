@@ -6,8 +6,8 @@
 #include "ISceneOutlinerHierarchy.h"
 #include "Common/Outliner/OutlinerHierarchy.h"
 
-class UAnimNextRigVMAssetEditorData;
-class UAnimNextRigVMAsset;
+class UUAFRigVMAssetEditorData;
+class UUAFRigVMAsset;
 
 namespace UE::UAF::Editor
 {
@@ -23,7 +23,7 @@ public:
 	virtual FSceneOutlinerTreeItemPtr FindOrCreateParentItem(const ISceneOutlinerTreeItem& Item, const TMap<FSceneOutlinerTreeItemID, FSceneOutlinerTreeItemPtr>& Items, bool bCreate = false) override;
 	// End ISceneOutlinerHierarchy overrides
 
-	virtual void CreateItemsForAsset(const UAnimNextRigVMAssetEditorData* EditorData, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const override;
+	virtual void CreateItemsForAsset(const UUAFRigVMAssetEditorData* EditorData, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const override;
 };
 
 }

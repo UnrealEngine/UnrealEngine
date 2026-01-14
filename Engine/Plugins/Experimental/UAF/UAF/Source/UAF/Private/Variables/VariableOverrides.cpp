@@ -7,7 +7,7 @@
 namespace UE::UAF
 {
 
-FVariableOverrides::FVariableOverrides(const UAnimNextRigVMAsset* InAsset, TArray<FOverride>&& InOverrides)
+FVariableOverrides::FVariableOverrides(const UUAFRigVMAsset* InAsset, TArray<FOverride>&& InOverrides)
 	: Overrides(MoveTemp(InOverrides))
 {
 	check(InAsset);

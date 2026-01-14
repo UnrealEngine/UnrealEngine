@@ -17,12 +17,12 @@
 
 TEST_CLASS(FAssetVariableTests, "Animation.UAF.Functional")
 {
-	UAnimNextRigVMAsset* AnimNextAsset = nullptr;
+	UUAFRigVMAsset* AnimNextAsset = nullptr;
 	UAnimNextSharedVariables* AnimNextSharedVariablesAsset = nullptr;
 	UAnimNextVariableEntry* VariableEntry = nullptr;
 	UAnimNextSharedVariablesEntry* SharedVariablesEntry = nullptr;
 	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
-	UAnimNextRigVMAssetEditorData* EditorData = nullptr;
+	UUAFRigVMAssetEditorData* EditorData = nullptr;
 
 	BEFORE_EACH()
 	{
@@ -63,7 +63,7 @@ TEST_CLASS(FAssetVariableTests, "Animation.UAF.Functional")
 			})
 			.Then(TEXT("Add Variables to UAF Shared Variables Asset"), [&]()
 			{
-				UAnimNextRigVMAsset* Asset = CastChecked<UAnimNextRigVMAsset>(AnimNextSharedVariablesAsset);
+				UUAFRigVMAsset* Asset = CastChecked<UUAFRigVMAsset>(AnimNextSharedVariablesAsset);
 				FAnimNextParamType Type = FAnimNextParamType::GetType<bool>();
 				VariableEntry = UAFTestsUtilities::AddVariable(Asset, Type, "NewVariable", "false");
 				ASSERT_THAT(IsNotNull(VariableEntry));

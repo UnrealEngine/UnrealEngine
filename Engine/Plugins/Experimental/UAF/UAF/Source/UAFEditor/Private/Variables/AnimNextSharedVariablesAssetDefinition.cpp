@@ -50,16 +50,16 @@ static FDelayedAutoRegisterHelper AutoRegisterGraphMenuItems(EDelayedRegisterRun
 					return;
 				}
 
-				TArray<UAnimNextRigVMAsset*> Assets;
+				TArray<UUAFRigVMAsset*> Assets;
 				for (const FAssetData& AssetData : AssetContext->SelectedAssets)
 				{
-					if(!AssetData.GetClass()->IsChildOf(UAnimNextRigVMAsset::StaticClass()))
+					if(!AssetData.GetClass()->IsChildOf(UUAFRigVMAsset::StaticClass()))
 					{
 						continue;
 					}
 
 					bool bUsesExternalPackages = true;
-					AssetData.GetTagValue<bool>(UAnimNextRigVMAssetEditorData::GetUsesExternalPackagesPropertyName(), bUsesExternalPackages);
+					AssetData.GetTagValue<bool>(UUAFRigVMAssetEditorData::GetUsesExternalPackagesPropertyName(), bUsesExternalPackages);
 
 					if(bUsesExternalPackages == bInUseExternalPackaging)
 					{
@@ -67,7 +67,7 @@ static FDelayedAutoRegisterHelper AutoRegisterGraphMenuItems(EDelayedRegisterRun
 						continue;
 					}
 					
-					UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(AssetData.GetAsset());
+					UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(AssetData.GetAsset());
 					if(Asset == nullptr)
 					{
 						continue;
@@ -75,7 +75,7 @@ static FDelayedAutoRegisterHelper AutoRegisterGraphMenuItems(EDelayedRegisterRun
 
 					Assets.Add(Asset);
 
-					UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+					UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 					if(EditorData == nullptr)
 					{
 						continue;
@@ -84,7 +84,7 @@ static FDelayedAutoRegisterHelper AutoRegisterGraphMenuItems(EDelayedRegisterRun
 					ensure(EditorData->IsUsingExternalPackages() == bUsesExternalPackages);
 				}
 
-				UAnimNextRigVMAssetEditorData::SetUseExternalPackages(Assets, bInUseExternalPackaging);
+				UUAFRigVMAssetEditorData::SetUseExternalPackages(Assets, bInUseExternalPackaging);
 			};
 
 			auto ExternalPackagingStatusMatches = [](const FToolMenuContext& InContext, bool bInUsesExternalPackaging)
@@ -97,13 +97,13 @@ static FDelayedAutoRegisterHelper AutoRegisterGraphMenuItems(EDelayedRegisterRun
 
 				for (const FAssetData& AssetData : AssetContext->SelectedAssets)
 				{
-					if(!AssetData.GetClass()->IsChildOf(UAnimNextRigVMAsset::StaticClass()))
+					if(!AssetData.GetClass()->IsChildOf(UUAFRigVMAsset::StaticClass()))
 					{
 						continue;
 					}
 
 					bool bUsesExternalPackages = true;
-					AssetData.GetTagValue<bool>(UAnimNextRigVMAssetEditorData::GetUsesExternalPackagesPropertyName(), bUsesExternalPackages);
+					AssetData.GetTagValue<bool>(UUAFRigVMAssetEditorData::GetUsesExternalPackagesPropertyName(), bUsesExternalPackages);
 
 					if(bUsesExternalPackages == bInUsesExternalPackaging)
 					{

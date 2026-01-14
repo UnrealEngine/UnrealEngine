@@ -42,7 +42,7 @@ EStateTreeRunStatus FAnimNextStateTreeRigVMTaskBase::EnterState(FStateTreeExecut
 		FAnimNextGraphInstance& GraphInstance = ExecContext.GetGraphInstance();
 
 		// Need const cast as VM execution isn't const.
-		if (UAnimNextRigVMAsset* RigVMAsset = const_cast<UAnimNextRigVMAsset*>(GraphInstance.GetAsset<UAnimNextRigVMAsset>()))
+		if (UUAFRigVMAsset* RigVMAsset = const_cast<UUAFRigVMAsset*>(GraphInstance.GetAsset<UUAFRigVMAsset>()))
 		{
 #if WITH_EDITOR
 			if (!InstanceData->FunctionHandle.IsValidForVM(RigVMAsset->GetRigVM()->GetVMHash()))

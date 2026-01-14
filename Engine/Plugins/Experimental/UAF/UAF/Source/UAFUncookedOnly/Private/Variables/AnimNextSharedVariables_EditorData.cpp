@@ -7,9 +7,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextSharedVariables_EditorData)
 
-TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextSharedVariables_EditorData::GetEntryClasses() const
+TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UAnimNextSharedVariables_EditorData::GetEntryClasses() const
 {
-	static const TSubclassOf<UAnimNextRigVMAssetEntry> Classes[] =
+	static const TSubclassOf<UUAFRigVMAssetEntry> Classes[] =
 	{
 		UAnimNextVariableEntry::StaticClass(),
 		UAnimNextSharedVariablesEntry::StaticClass(),
@@ -18,7 +18,7 @@ TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextSharedVariables_
 	return Classes;
 }
 
-void UAnimNextSharedVariables_EditorData::CustomizeNewAssetEntry(UAnimNextRigVMAssetEntry* InNewEntry) const
+void UAnimNextSharedVariables_EditorData::CustomizeNewAssetEntry(UUAFRigVMAssetEntry* InNewEntry) const
 {
 	UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(InNewEntry);
 	if(VariableEntry == nullptr)

@@ -12,7 +12,7 @@
 #include "Variables/AnimNextVariableBinding.h"
 #include "AnimNextVariableEntry.generated.h"
 
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 class UUAFSystem_EditorData;
 class UAnimNextSharedVariables_EditorData;
 class UAnimNextVariableBinding;
@@ -55,11 +55,11 @@ namespace UE::UAF::UncookedOnly
 }
 
 UCLASS(MinimalAPI, Category = "Variables", DisplayName = "Variable")
-class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNextRigVMVariableInterface, public IAnimNextRigVMExportInterface
+class UAnimNextVariableEntry : public UUAFRigVMAssetEntry, public IUAFRigVMVariableInterface, public IUAFRigVMExportInterface
 {
 	GENERATED_BODY()
 
-	friend class UAnimNextRigVMAssetEditorData;
+	friend class UUAFRigVMAssetEditorData;
 	friend class UUAFSystem_EditorData;
 	friend class UAnimNextSharedVariables_EditorData;
 	friend class UAnimNextSharedVariablesEntry;
@@ -107,7 +107,7 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	virtual EAnimNextExportAccessSpecifier GetExportAccessSpecifier() const override;
 	virtual void SetExportAccessSpecifier(EAnimNextExportAccessSpecifier InAccessSpecifier, bool bSetupUndoRedo = true) override;
 
-	// UAnimNextRigVMAssetEntry interface
+	// UUAFRigVMAssetEntry interface
 	virtual FName GetEntryName() const override;
 	virtual void SetEntryName(FName InName, bool bSetupUndoRedo = true) override;
 	virtual FText GetDisplayName() const override;
@@ -134,7 +134,7 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	template<typename ValueType>
 	bool SetDefaultValue(const ValueType& InValue, bool bSetupUndoRedo = true)
 	{
-		const FPropertyBagPropertyDesc* Desc = DefaultValue.FindPropertyDescByName(IAnimNextRigVMVariableInterface::ValueName);
+		const FPropertyBagPropertyDesc* Desc = DefaultValue.FindPropertyDescByName(IUAFRigVMVariableInterface::ValueName);
 		if(Desc == nullptr)
 		{
 			UE_LOGFMT(LogAnimation, Error, "UAnimNextVariableEntry::SetDefaultValue: Could not find default value in property bag");

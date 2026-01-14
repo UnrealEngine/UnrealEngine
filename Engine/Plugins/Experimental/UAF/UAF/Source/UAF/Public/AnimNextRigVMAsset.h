@@ -11,9 +11,9 @@
 
 #define UE_API UAF_API
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 class UAnimNextVariableEntry;
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 class UAnimNextAnimGraphSettings;
 struct FUAFAssetInstance;
 struct FUAFInstanceVariableContainer;
@@ -57,13 +57,13 @@ enum class EAnimNextRigVMAssetState : uint8
 
 /** Base class for all AnimNext assets that can host RigVM logic */
 UCLASS(MinimalAPI, Abstract)
-class UAnimNextRigVMAsset : public URigVMHost
+class UUAFRigVMAsset : public URigVMHost
 {
 	GENERATED_BODY()
 
 protected:
 	friend class UAnimNextVariableEntry;
-	friend class UAnimNextRigVMAssetEditorData;
+	friend class UUAFRigVMAssetEditorData;
 	friend class UAnimNextWorkspaceEditorMode;
 	friend UAnimNextAnimGraphSettings;
 	friend FUAFRigVMComponent;
@@ -79,7 +79,7 @@ protected:
 	friend FUAFAssetInstance;
 	friend class UUAFTestBlueprintLibrary;
 
-	UE_API UAnimNextRigVMAsset(const FObjectInitializer& ObjectInitializer);
+	UE_API UUAFRigVMAsset(const FObjectInitializer& ObjectInitializer);
 
 	// UObject interface
 	UE_API virtual void BeginDestroy() override;
@@ -102,7 +102,7 @@ public:
 
 #if WITH_EDITOR
 	// Delegate called in editor when an asset's compilation has started (i.e. asset data that instances rely on is going to change)
-	using FOnCompileJobEvent = TTSMulticastDelegate<void(UAnimNextRigVMAsset*)>;
+	using FOnCompileJobEvent = TTSMulticastDelegate<void(UUAFRigVMAsset*)>;
 	static UE_API FOnCompileJobEvent& OnCompileJobStarted();
 
 	// Delegate called in editor when an asset's compilation has finished (and instances can be re-allocated)
@@ -114,7 +114,7 @@ private:
 	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariablesImpl(bool bFallbackToBlueprint) const;
 
 	// Get all the assets whose variables we will reference/instance at runtime
-	TConstArrayView<TObjectPtr<const UAnimNextRigVMAsset>> GetReferencedVariableAssets() const { return ReferencedVariableAssets; }
+	TConstArrayView<TObjectPtr<const UUAFRigVMAsset>> GetReferencedVariableAssets() const { return ReferencedVariableAssets; }
 
 	// Get all the native structs whose variables we will reference/instance at runtime
 	TConstArrayView<TObjectPtr<const UScriptStruct>> GetReferencedVariableStructs() const { return ReferencedVariableStructs; }
@@ -141,7 +141,7 @@ protected:
 
 	// All the assets whose variables we will reference/instance at runtime
 	UPROPERTY()
-	TArray<TObjectPtr<const UAnimNextRigVMAsset>> ReferencedVariableAssets;
+	TArray<TObjectPtr<const UUAFRigVMAsset>> ReferencedVariableAssets;
 
 	// All the native structs whose variables we will reference/instance at runtime
 	UPROPERTY()

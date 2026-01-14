@@ -26,9 +26,9 @@ FVariablesOutlinerCategoryItem::FVariablesOutlinerCategoryItem(const FOutlinerCa
 
 void FVariablesOutlinerCategoryItem::Rename(const FText& InNewName) const
 {
-	if(UAnimNextRigVMAsset* Owner = WeakOwner.Get())
+	if(UUAFRigVMAsset* Owner = WeakOwner.Get())
 	{
-		if (UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(Owner))
+		if (UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(Owner))
 		{
 			FScopedTransaction Transaction(LOCTEXT("RenameCategory", "Rename category"));
 			
@@ -52,9 +52,9 @@ bool FVariablesOutlinerCategoryItem::ValidateName(const FText& InNewName, FText&
 		return false;
 	}
 
-	if(UAnimNextRigVMAsset* Owner = WeakOwner.Get())
+	if(UUAFRigVMAsset* Owner = WeakOwner.Get())
 	{
-		if (UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(Owner))
+		if (UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(Owner))
 		{
 			FString NewCategoryPath = ParentCategoryName;
 			if (!NewCategoryPath.IsEmpty())

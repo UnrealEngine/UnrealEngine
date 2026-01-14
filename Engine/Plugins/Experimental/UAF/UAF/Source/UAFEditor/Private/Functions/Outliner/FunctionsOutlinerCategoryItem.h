@@ -5,7 +5,7 @@
 #include "ISceneOutlinerTreeItem.h"
 #include "Common/Outliner/OutlinerCategoryItem.h"
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 
 namespace UE::UAF::Editor
 {

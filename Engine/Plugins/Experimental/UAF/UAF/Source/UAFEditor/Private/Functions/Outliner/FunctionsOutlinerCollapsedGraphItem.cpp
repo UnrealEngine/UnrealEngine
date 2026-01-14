@@ -63,7 +63,7 @@ EAnimNextExportAccessSpecifier FFunctionsOutlinerCollapsedGraphItem::GetAccessSp
 {
 	if (URigVMLibraryNode* OwningNode = WeakOwningNode.Get())
 	{
-		if (UAnimNextRigVMAssetEditorData* EditorData = OwningNode->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+		if (UUAFRigVMAssetEditorData* EditorData = OwningNode->GetTypedOuter<UUAFRigVMAssetEditorData>())
 		{
 			if(EditorData->GetLocalFunctionLibrary()->IsFunctionPublic(OwningNode->GetFName()))
 			{

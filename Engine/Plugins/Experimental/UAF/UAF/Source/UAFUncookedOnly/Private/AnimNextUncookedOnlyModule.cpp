@@ -62,7 +62,7 @@ FGuid FModule::GetVariableGuidByName(const FName InName, const UObject* InObject
 		const_cast<UObject*>(InObject)->ConditionalPreload();
 		const_cast<UObject*>(InObject)->ConditionalPostLoad();
 		
-		auto GetGuidFromEditorData = [InName, &Guid](const UAnimNextRigVMAssetEditorData* EditorData)
+		auto GetGuidFromEditorData = [InName, &Guid](const UUAFRigVMAssetEditorData* EditorData)
 		{
 			if (UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(EditorData->FindEntry(InName)))
 			{
@@ -70,11 +70,11 @@ FGuid FModule::GetVariableGuidByName(const FName InName, const UObject* InObject
 			}
 		};
 	
-		if (const UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(InObject))
+		if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(InObject))
 		{
-			GetGuidFromEditorData(FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset));
+			GetGuidFromEditorData(FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset));
 		}
-		else if (const UAnimNextRigVMAssetEditorData* EditorData = Cast<UAnimNextRigVMAssetEditorData>(InObject))
+		else if (const UUAFRigVMAssetEditorData* EditorData = Cast<UUAFRigVMAssetEditorData>(InObject))
 		{
 			GetGuidFromEditorData(EditorData);
 		}
@@ -94,7 +94,7 @@ FGuid FModule::GetVariableGuidByName(const FName InName, const UObject* InObject
 
 FName FModule::GetVariableNameByGuid(const FGuid InGuid, const UObject* InObject) const
 {
-	auto GetNameFromEditorData = [InGuid](const UAnimNextRigVMAssetEditorData* EditorData)-> FName
+	auto GetNameFromEditorData = [InGuid](const UUAFRigVMAssetEditorData* EditorData)-> FName
 	{
 		const UAnimNextVariableEntry* Entry = nullptr;
 		EditorData->ForEachEntryOfType<UAnimNextVariableEntry>([InGuid, &Entry](const UAnimNextVariableEntry* VariableEntry)
@@ -117,11 +117,11 @@ FName FModule::GetVariableNameByGuid(const FGuid InGuid, const UObject* InObject
 		const_cast<UObject*>(InObject)->ConditionalPreload();
 		const_cast<UObject*>(InObject)->ConditionalPostLoad();
 	
-		if (const UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(InObject))
+		if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(InObject))
 		{
-			return GetNameFromEditorData(FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset));
+			return GetNameFromEditorData(FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset));
 		}
-		else if (const UAnimNextRigVMAssetEditorData* EditorData = Cast<UAnimNextRigVMAssetEditorData>(InObject))
+		else if (const UUAFRigVMAssetEditorData* EditorData = Cast<UUAFRigVMAssetEditorData>(InObject))
 		{
 			return GetNameFromEditorData(EditorData);
 		}

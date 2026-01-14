@@ -59,35 +59,35 @@ namespace UAFTestsUtilities
 		return RigUnitAction->PerformAction(InParentGraph, InFromPins, InRigUnitLocation);
 	}
 
-	URigVMLibraryNode* AddFunctionNode(UAnimNextRigVMAsset* InAnimNextAsset, const FString& InFunctionName)
+	URigVMLibraryNode* AddFunctionNode(UUAFRigVMAsset* InAnimNextAsset, const FString& InFunctionName)
 	{
 		if (!InAnimNextAsset)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Invalid UAnimNextRigVMAsset instance provided."));
+			UE_LOG(LogTemp, Error, TEXT("Invalid UUAFRigVMAsset instance provided."));
 			return nullptr;
 		}
 		
-		UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
 		return EditorData->AddFunction(FName(InFunctionName), true);
 	}
 
-	UAnimNextVariableEntry* AddVariable(UAnimNextRigVMAsset* InAnimNextAsset, const FAnimNextParamType& InVariableType, const FString& InVariableName, const FString& InDefaultValue)
+	UAnimNextVariableEntry* AddVariable(UUAFRigVMAsset* InAnimNextAsset, const FAnimNextParamType& InVariableType, const FString& InVariableName, const FString& InDefaultValue)
 	{
 		if (!InAnimNextAsset)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Invalid UAnimNextRigVMAsset instance provided."));
+			UE_LOG(LogTemp, Error, TEXT("Invalid UUAFRigVMAsset instance provided."));
 			return nullptr;
 		}
 		
-		UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
 		return EditorData->AddVariable(FName(InVariableName), InVariableType, InDefaultValue);
 	}
 
-	UAnimNextSharedVariablesEntry* AddSharedVariables(UAnimNextRigVMAsset* InAnimNextAsset, UAnimNextSharedVariables* InSharedVariables)
+	UAnimNextSharedVariablesEntry* AddSharedVariables(UUAFRigVMAsset* InAnimNextAsset, UAnimNextSharedVariables* InSharedVariables)
 	{
 		if (!InAnimNextAsset)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Invalid UAnimNextRigVMAsset instance provided."));
+			UE_LOG(LogTemp, Error, TEXT("Invalid UUAFRigVMAsset instance provided."));
 			return nullptr;
 		}
 
@@ -97,7 +97,7 @@ namespace UAFTestsUtilities
 			return nullptr;
 		}
 		
-		UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
 		return EditorData->AddSharedVariables(InSharedVariables);
 	}
 
@@ -113,7 +113,7 @@ namespace UAFTestsUtilities
 		return VariableAction->PerformAction(InParentGraph, InFromPins, InVariableLocation);
 	}
 
-	URigVMPin* AddPin(UAnimNextRigVMAsset* InAnimNextAsset, URigVMLibraryNode* InLibraryNode, ERigVMPinDirection InDirection, const FString& InCPPName, const FString& InCPPType, const FName& InCPPTypeObjectPath, const FString& InDefaultValue)
+	URigVMPin* AddPin(UUAFRigVMAsset* InAnimNextAsset, URigVMLibraryNode* InLibraryNode, ERigVMPinDirection InDirection, const FString& InCPPName, const FString& InCPPType, const FName& InCPPTypeObjectPath, const FString& InDefaultValue)
 	{
 		if (!InAnimNextAsset || !InLibraryNode)
 		{
@@ -121,7 +121,7 @@ namespace UAFTestsUtilities
 			return nullptr;
 		}
 
-		UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
 		URigVMGraph* FunctionGraph = InLibraryNode->GetContainedGraph();
 		URigVMController* Controller = CastChecked<IRigVMClientHost>(EditorData)->GetController(FunctionGraph);		
 		const FName NewPinName = Controller->AddExposedPin(FName(InCPPName), InDirection, InCPPType, InCPPTypeObjectPath, InDefaultValue);
@@ -143,7 +143,7 @@ namespace UAFTestsUtilities
 		return NewPin;
 	}
 
-	bool AddLink(UAnimNextRigVMAsset* InAnimNextAsset, const FString& InOutputPinPath, const FString& InInputPinPath)
+	bool AddLink(UUAFRigVMAsset* InAnimNextAsset, const FString& InOutputPinPath, const FString& InInputPinPath)
 	{
 		if (!InAnimNextAsset)
 		{
@@ -151,12 +151,12 @@ namespace UAFTestsUtilities
 			return false;
 		}
 		
-		UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
 		URigVMController* Controller = CastChecked<IRigVMClientHost>(EditorData)->GetControllerByName("RigVMGraph");
 		return Controller->AddLink(InOutputPinPath, InInputPinPath);
 	}
 
-	bool SetNodeSelection(UAnimNextRigVMAsset* InAnimNextAsset, const TArray<FName>& InNodeNames)
+	bool SetNodeSelection(UUAFRigVMAsset* InAnimNextAsset, const TArray<FName>& InNodeNames)
 	{
 		if (!InAnimNextAsset)
 		{
@@ -164,16 +164,16 @@ namespace UAFTestsUtilities
 			return false;
 		}
 		
-		UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
+		UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
 		URigVMController* Controller = CastChecked<IRigVMClientHost>(EditorData)->GetControllerByName("RigVMGraph");
 		return Controller->SetNodeSelection(InNodeNames);
 	}
 
-	URigVMCollapseNode* CollapseNodes(UAnimNextRigVMAsset* InAnimNextAsset, const TArray<FName>& InNodeNames, const FString& InCollapseNodeName, bool InCollapseToFunction)
+	URigVMCollapseNode* CollapseNodes(UUAFRigVMAsset* InAnimNextAsset, const TArray<FName>& InNodeNames, const FString& InCollapseNodeName, bool InCollapseToFunction)
 	{
 		if (SetNodeSelection(InAnimNextAsset, InNodeNames))
 		{
-			UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
+			UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAnimNextAsset);
 			URigVMController* Controller = CastChecked<IRigVMClientHost>(EditorData)->GetControllerByName("RigVMGraph");			
 			Controller->OpenUndoBracket(TEXT("Collapse Node"));
 			URigVMCollapseNode* CollapseNode = Controller->CollapseNodes(InNodeNames, InCollapseNodeName);

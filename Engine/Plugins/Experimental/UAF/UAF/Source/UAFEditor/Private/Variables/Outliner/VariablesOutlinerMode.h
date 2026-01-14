@@ -9,7 +9,7 @@
 
 #include "VariablesOutlinerMode.generated.h"
 
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 class FVariablesOutlinerMode;
 namespace UE::Workspace
 {
@@ -85,8 +85,8 @@ public:
 	virtual void RegisterToolMenus() override;
 	virtual void InitToolMenuContext(FToolMenuContext& InOutContext) const override;
 	virtual void ReorderCategoryItem(TSharedPtr<FOutlinerCategoryItem> EntryItem, TSharedPtr<FOutlinerCategoryItem> BeforeItem) const override;
-	virtual void ReorderCategory(const FString& CategoryName, const FString& BeforeCategoryName, UAnimNextRigVMAsset* Asset) const override;
-	virtual void MoveCategoryToAsset(const FString& CategoryPath, UAnimNextRigVMAsset* FromAsset, UAnimNextRigVMAsset* ToAsset) const override;
+	virtual void ReorderCategory(const FString& CategoryName, const FString& BeforeCategoryName, UUAFRigVMAsset* Asset) const override;
+	virtual void MoveCategoryToAsset(const FString& CategoryPath, UUAFRigVMAsset* FromAsset, UUAFRigVMAsset* ToAsset) const override;
 	// End FCommonOutlinerMode overrides
 
 	// Begin ISceneOutlinerMode overrides
@@ -116,8 +116,8 @@ protected:
 	virtual void Paste() const override;
 	virtual bool CanPaste() const override;
 
-	void CheckOverlappingVariableNamesRecursively(const UAnimNextRigVMAssetEditorData* EditorData, const TArray<FName>& BaseVariableNames, TMap<FName, FSoftObjectPath>& OutOverlappingVariableNames) const;
-	virtual void AddCategory(TWeakObjectPtr<UAnimNextRigVMAssetEditorData> InWeakEditorData) const override;
+	void CheckOverlappingVariableNamesRecursively(const UUAFRigVMAssetEditorData* EditorData, const TArray<FName>& BaseVariableNames, TMap<FName, FSoftObjectPath>& OutOverlappingVariableNames) const;
+	virtual void AddCategory(TWeakObjectPtr<UUAFRigVMAssetEditorData> InWeakEditorData) const override;
 
 	virtual void Duplicate() const override;
 	virtual bool CanDuplicate() const override;

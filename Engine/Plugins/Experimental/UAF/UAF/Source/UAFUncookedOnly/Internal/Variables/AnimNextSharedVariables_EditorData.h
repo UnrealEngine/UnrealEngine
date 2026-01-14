@@ -18,15 +18,15 @@ namespace UE::UAF::UncookedOnly
 
 /** Editor data for AnimNext data interfaces */
 UCLASS(MinimalAPI)
-class UAnimNextSharedVariables_EditorData : public UAnimNextRigVMAssetEditorData
+class UAnimNextSharedVariables_EditorData : public UUAFRigVMAssetEditorData
 {
 	GENERATED_BODY()
 
 protected:
-	// UAnimNextRigVMAssetEditorData interface
+	// UUAFRigVMAssetEditorData interface
 	virtual UScriptStruct* GetExecuteContextStruct() const override { return FAnimNextExecuteContext::StaticStruct(); }
-	UE_API virtual TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> GetEntryClasses() const override;
-	UE_API virtual void CustomizeNewAssetEntry(UAnimNextRigVMAssetEntry* InNewEntry) const override;
+	UE_API virtual TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> GetEntryClasses() const override;
+	UE_API virtual void CustomizeNewAssetEntry(UUAFRigVMAssetEntry* InNewEntry) const override;
 
 	friend class UAnimNextSharedVariablesFactory;
 	friend UE::UAF::UncookedOnly::FUtils;

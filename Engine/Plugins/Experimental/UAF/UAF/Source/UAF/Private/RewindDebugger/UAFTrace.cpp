@@ -118,14 +118,14 @@ void FUAFTrace::OutputUAFInstance(const FUAFAssetInstance* AnimNextInstance, con
 		uint64 HostInstanceId = HostInstance ? HostInstance->GetUniqueId() : FObjectTrace::GetObjectId(OuterObject);
 
 		TRACE_OBJECT(OuterObject);
-		TRACE_OBJECT(AnimNextInstance->GetAsset<UAnimNextRigVMAsset>());
+		TRACE_OBJECT(AnimNextInstance->GetAsset<UUAFRigVMAsset>());
 		TRACE_INSTANCE(OuterObject, AnimNextInstance->GetUniqueId(), HostInstanceId, FUAFAssetInstance::StaticStruct(), AnimNextInstance->GetDebugName().ToString());
 
 		UE_TRACE_LOG(UAF, Instance, UAFChannel)
 			<< Instance.InstanceId(InstanceId)
 			<< Instance.OuterObjectId(FObjectTrace::GetObjectId(OuterObject))
 			<< Instance.HostInstanceId(HostInstanceId)
-			<< Instance.AssetId(FObjectTrace::GetObjectId(AnimNextInstance->GetAsset<UAnimNextRigVMAsset>()));
+			<< Instance.AssetId(FObjectTrace::GetObjectId(AnimNextInstance->GetAsset<UUAFRigVMAsset>()));
 	}
 }
 

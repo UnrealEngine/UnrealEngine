@@ -129,7 +129,7 @@ void FFunctionsOutlinerEntryItem::SetAccessSpecifier(const EAnimNextExportAccess
 {
 	if (URigVMLibraryNode* Node = WeakLibraryNode.Get())
 	{
-		if (UAnimNextRigVMAssetEditorData* EditorData = Node->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+		if (UUAFRigVMAssetEditorData* EditorData = Node->GetTypedOuter<UUAFRigVMAssetEditorData>())
 		{
 			EditorData->MarkFunctionPublic(Node->GetFName(), InSpecifier == EAnimNextExportAccessSpecifier::Public);
 		}
@@ -140,7 +140,7 @@ EAnimNextExportAccessSpecifier FFunctionsOutlinerEntryItem::GetAccessSpecifier()
 {
 	if (URigVMLibraryNode* Node = WeakLibraryNode.Get())
 	{
-		if (UAnimNextRigVMAssetEditorData* EditorData = Node->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+		if (UUAFRigVMAssetEditorData* EditorData = Node->GetTypedOuter<UUAFRigVMAssetEditorData>())
 		{
 			if(EditorData->GetLocalFunctionLibrary()->IsFunctionPublic(Node->GetFName()))
 			{
@@ -158,7 +158,7 @@ bool FFunctionsOutlinerEntryItem::CanSetAccessSpecifier() const
 {
 	if (URigVMLibraryNode* Node = WeakLibraryNode.Get())
 	{
-		if (Node->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+		if (Node->GetTypedOuter<UUAFRigVMAssetEditorData>())
 		{
 			return true;
 		}

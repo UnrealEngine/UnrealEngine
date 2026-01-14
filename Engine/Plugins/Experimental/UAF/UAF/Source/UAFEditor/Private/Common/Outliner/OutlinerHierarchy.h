@@ -5,8 +5,8 @@
 #include "CoreMinimal.h"
 #include "ISceneOutlinerHierarchy.h"
 
-class UAnimNextRigVMAssetEditorData;
-class UAnimNextRigVMAsset;
+class UUAFRigVMAssetEditorData;
+class UUAFRigVMAsset;
 
 namespace UE::UAF::Editor
 {
@@ -22,13 +22,13 @@ public:
 	// Begin ISceneOutlinerHierarchy overrides
 	virtual void CreateItems(TArray<FSceneOutlinerTreeItemPtr>& OutItems) const override;
 	virtual void CreateChildren(const FSceneOutlinerTreeItemPtr& Item, TArray<FSceneOutlinerTreeItemPtr>& OutChildren) const override {}
-	virtual void CreateItemsForAsset(const UAnimNextRigVMAssetEditorData* EditorData, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const = 0;	
+	virtual void CreateItemsForAsset(const UUAFRigVMAssetEditorData* EditorData, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const = 0;	
 	// End ISceneOutlinerHierarchy overrides
 protected:
-	void ProcessAsset(const TSoftObjectPtr<UAnimNextRigVMAsset>& InSoftAsset, int32 Depth, TArray<FSceneOutlinerTreeItemPtr>& OutItems, TArray<const FSoftObjectPath>& OutSharedVariableSourcePaths) const;
-	void RetrieveSharedAssetPaths(const TSoftObjectPtr<UAnimNextRigVMAsset>& InSoftAsset, TArray<const FSoftObjectPath>& OutSharedVariableSourcePaths) const;
+	void ProcessAsset(const TSoftObjectPtr<UUAFRigVMAsset>& InSoftAsset, int32 Depth, TArray<FSceneOutlinerTreeItemPtr>& OutItems, TArray<const FSoftObjectPath>& OutSharedVariableSourcePaths) const;
+	void RetrieveSharedAssetPaths(const TSoftObjectPtr<UUAFRigVMAsset>& InSoftAsset, TArray<const FSoftObjectPath>& OutSharedVariableSourcePaths) const;
 
-	mutable TSet<TWeakObjectPtr<const UAnimNextRigVMAsset>> WeakProcessedAssets;
+	mutable TSet<TWeakObjectPtr<const UUAFRigVMAsset>> WeakProcessedAssets;
 	mutable TSet<TWeakObjectPtr<const UScriptStruct>> WeakProcessedStructs;
 };
 

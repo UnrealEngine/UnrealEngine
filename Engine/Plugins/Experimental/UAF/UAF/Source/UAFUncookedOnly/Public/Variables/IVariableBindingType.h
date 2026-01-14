@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Param/ParamType.h"
 
-class IAnimNextRigVMVariableInterface;
+class IUAFRigVMVariableInterface;
 struct FRigVMCompileSettings;
 class IPropertyHandle;
 class URigVMController;

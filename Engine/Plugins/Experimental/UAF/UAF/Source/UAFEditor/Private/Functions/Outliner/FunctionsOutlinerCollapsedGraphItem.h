@@ -3,7 +3,7 @@
 #pragma once
 #include "Common/Outliner/OutlinerEntryItem.h"
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 class URigVMCollapseNode;
 class URigVMLibraryNode;
 
@@ -15,7 +15,7 @@ struct FFunctionsOutlinerCollapsedGraphItem : FOutlinerEntryItem
 	
 	struct FItemData
 	{
-		const TWeakObjectPtr<UAnimNextRigVMAsset>& Asset;
+		const TWeakObjectPtr<UUAFRigVMAsset>& Asset;
 		const int32 SortValue;
 		URigVMCollapseNode* CollapseNode;
 		URigVMLibraryNode* OwningNode;

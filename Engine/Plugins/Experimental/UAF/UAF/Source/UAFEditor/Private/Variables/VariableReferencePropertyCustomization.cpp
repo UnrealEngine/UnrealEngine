@@ -33,7 +33,7 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 	InPropertyHandle->GetOuterObjects(Objects);
 	for (UObject* Object : Objects)
 	{
-		if (UAnimNextRigVMAsset* Asset = Object->GetTypedOuter<UAnimNextRigVMAsset>())
+		if (UUAFRigVMAsset* Asset = Object->GetTypedOuter<UUAFRigVMAsset>())
 		{
 			FilterAssets.Add(Asset);
 		}
@@ -99,9 +99,9 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 			return EFilterVariableResult::Include;
 		}
 
-		for (TWeakObjectPtr<UAnimNextRigVMAsset> WeakFilterAsset : FilterAssets)
+		for (TWeakObjectPtr<UUAFRigVMAsset> WeakFilterAsset : FilterAssets)
 		{
-			if (const UAnimNextRigVMAsset* FilterAsset = WeakFilterAsset.Get())
+			if (const UUAFRigVMAsset* FilterAsset = WeakFilterAsset.Get())
 			{
 				FSoftObjectPath FilterAssetPath(FilterAsset);
 				if (InVariableReference.GetSoftObjectPath() == FilterAssetPath)

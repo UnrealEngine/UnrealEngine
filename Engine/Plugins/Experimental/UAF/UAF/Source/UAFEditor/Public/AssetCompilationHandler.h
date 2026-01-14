@@ -10,7 +10,7 @@
 namespace UE::UAF::Editor
 {
 
-// Asset compiler that can compile assets based on UAnimNextRigVMAsset
+// Asset compiler that can compile assets based on UUAFRigVMAsset
 class FAssetCompilationHandler : public IAssetCompilationHandler
 {
 public:

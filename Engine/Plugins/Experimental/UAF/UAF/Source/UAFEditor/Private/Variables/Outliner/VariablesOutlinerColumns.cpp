@@ -153,7 +153,7 @@ const TSharedRef<SWidget> FVariablesOutlinerTypeColumn::ConstructRowWidget(FScen
 
 					const FVariablesOutlinerEntryItem* VariablesItem = PinnedItem->CastTo<FVariablesOutlinerEntryItem>();
 					
-					if(const IAnimNextRigVMVariableInterface* Variable = Cast<IAnimNextRigVMVariableInterface>(VariablesItem->WeakEntry.Get()))
+					if(const IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(VariablesItem->WeakEntry.Get()))
 					{
 						return UncookedOnly::FUtils::GetPinTypeFromParamType(Variable->GetType());
 					}
@@ -168,7 +168,7 @@ const TSharedRef<SWidget> FVariablesOutlinerTypeColumn::ConstructRowWidget(FScen
 				})
 				.OnPinTypeChanged_Lambda([WeakEntry = TreeItem->WeakEntry](const FEdGraphPinType& PinType)
 				{
-					if(IAnimNextRigVMVariableInterface* Variable = Cast<IAnimNextRigVMVariableInterface>(WeakEntry.Get()))
+					if(IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(WeakEntry.Get()))
 					{
 						const FAnimNextParamType ParamType = UncookedOnly::FUtils::GetParamTypeFromPinType(PinType);
 						if(ParamType.IsValid())
@@ -245,14 +245,14 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 
 		if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(InTreeItem.WeakEntry.Get()))
 		{
-			if(UAnimNextRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+			if(UUAFRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UUAFRigVMAssetEditorData>())
 			{
 				EditorData->ModifiedDelegate.AddSP(this, &SVariablesOutlinerValue::HandleModified);
 			}
 		}
 		if(const UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(InTreeItem.WeakSharedVariablesEntry.Get()))
 		{
-			if(UAnimNextRigVMAssetEditorData* EditorData = SharedVariablesEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+			if(UUAFRigVMAssetEditorData* EditorData = SharedVariablesEntry->GetTypedOuter<UUAFRigVMAssetEditorData>())
 			{
 				EditorData->ModifiedDelegate.AddSP(this, &SVariablesOutlinerValue::HandleModified);
 			}
@@ -284,7 +284,7 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 
 		TSharedPtr<SWidget> ValueWidget = SNullWidget::NullWidget;
 		FInstancedPropertyBag& PropertyBag = VariableEntry->GetMutablePropertyBag();
-		const FName ValueName = IAnimNextRigVMVariableInterface::ValueName;
+		const FName ValueName = IUAFRigVMVariableInterface::ValueName;
 
 		TSharedRef<SHorizontalBox> ValueHBox = SNew(SHorizontalBox);
 		const FPropertyBagPropertyDesc* PropertyDesc = PropertyBag.FindPropertyDescByName(ValueName);
@@ -419,7 +419,7 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 	// FNotifyHook interface
 	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 
-	void HandleModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject)
+	void HandleModified(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject)
 	{
 		if( InType != EAnimNextEditorDataNotifType::VariableDefaultValueChanged &&
 			InType != EAnimNextEditorDataNotifType::VariableTypeChanged &&
@@ -463,7 +463,7 @@ void SVariablesOutlinerValue::NotifyPostChange(const FPropertyChangedEvent& Prop
 		return;
 	}
 
-	UAnimNextRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+	UUAFRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UUAFRigVMAssetEditorData>();
 	if (EditorData == nullptr)
 	{
 		return;
@@ -487,7 +487,7 @@ const TSharedRef<SWidget> FVariablesOutlinerValueColumn::ConstructRowWidget(FSce
 	{
 		return SNew(SBox);
 	}
-	IAnimNextRigVMVariableInterface* Variable = Cast<IAnimNextRigVMVariableInterface>(TreeItem->WeakEntry.Get());
+	IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(TreeItem->WeakEntry.Get());
 	if(Variable == nullptr)
 	{
 		return SNew(SBox);

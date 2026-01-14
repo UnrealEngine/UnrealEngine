@@ -23,7 +23,7 @@ struct FUtils;
 
 // Shared variables are just bundles of variables and their default values
 UCLASS(MinimalAPI, BlueprintType)
-class UAnimNextSharedVariables : public UAnimNextRigVMAsset
+class UAnimNextSharedVariables : public UUAFRigVMAsset
 {
 	GENERATED_BODY()
 

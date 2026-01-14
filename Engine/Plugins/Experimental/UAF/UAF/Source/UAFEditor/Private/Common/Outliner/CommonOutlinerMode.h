@@ -6,8 +6,8 @@
 #include "ISceneOutlinerMode.h"
 #include "Common/AnimNextAssetFindReplaceVariables.h"
 
-class UAnimNextRigVMAssetEditorData;
-class UAnimNextRigVMAsset;
+class UUAFRigVMAssetEditorData;
+class UUAFRigVMAsset;
 
 namespace UE::Workspace
 {
@@ -56,7 +56,7 @@ public:
 
 	void SaveAsset() const;
 	bool CanSaveAsset() const;
-	void GetAssets(TArray<TSoftObjectPtr<UAnimNextRigVMAsset>>& OutAssets) const;
+	void GetAssets(TArray<TSoftObjectPtr<UUAFRigVMAsset>>& OutAssets) const;
 	SCommonOutliner* GetOutliner() const;
 protected:
 	virtual void HandleItemSelection(const FSceneOutlinerItemSelection& Selection) const {};
@@ -68,12 +68,12 @@ protected:
 	virtual bool CanDuplicate() const { return false; }
 	virtual void Duplicate() const {}
 	virtual void RegisterToolMenus();
-	virtual void AddCategory(TWeakObjectPtr<UAnimNextRigVMAssetEditorData> InWeakEditorData) const {}
-	virtual bool CanAddCategory(TWeakObjectPtr<UAnimNextRigVMAssetEditorData> InWeakEditorData) const { return true; }
+	virtual void AddCategory(TWeakObjectPtr<UUAFRigVMAssetEditorData> InWeakEditorData) const {}
+	virtual bool CanAddCategory(TWeakObjectPtr<UUAFRigVMAssetEditorData> InWeakEditorData) const { return true; }
 	virtual void ReorderEntryItem(TSharedPtr<FOutlinerEntryItem> EntryItem, TSharedPtr<FOutlinerEntryItem> BeforeItem) {}
 	virtual void ReorderCategoryItem(TSharedPtr<FOutlinerCategoryItem> EntryItem, TSharedPtr<FOutlinerCategoryItem> BeforeItem) const {}
-	virtual void ReorderCategory(const FString& CategoryPath, const FString& BeforeCategoryPath, UAnimNextRigVMAsset* Asset) const {}
-	virtual void MoveCategoryToAsset(const FString& CategoryPath, UAnimNextRigVMAsset* FromAsset, UAnimNextRigVMAsset* ToAsset) const {}
+	virtual void ReorderCategory(const FString& CategoryPath, const FString& BeforeCategoryPath, UUAFRigVMAsset* Asset) const {}
+	virtual void MoveCategoryToAsset(const FString& CategoryPath, UUAFRigVMAsset* FromAsset, UUAFRigVMAsset* ToAsset) const {}
 	
 	virtual void FindReferences(ESearchScope InSearchScope) const {}
 	virtual bool CanFindReferences() const { return false; }

@@ -20,30 +20,30 @@ struct FCompileJobThreadData
 {
 	FText JobName;
 	TMap<TWeakObjectPtr<const UObject>, FCompilerResultsLog> PerObjectCompileLog;
-	TArray<TWeakObjectPtr<UAnimNextRigVMAsset>> CompiledAssets;
+	TArray<TWeakObjectPtr<UUAFRigVMAsset>> CompiledAssets;
 	int32 ScopeDepth = 0;
 	double StartTimeInSeconds = 0;
 };
 
 static thread_local FCompileJobThreadData GCompileJobData;
 
-void Compilation::RequestAssetCompilation(UAnimNextRigVMAsset* InAsset)
+void Compilation::RequestAssetCompilation(UUAFRigVMAsset* InAsset)
 {
 	FCompilationScope Scope(InAsset);
-	UAnimNextRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(InAsset);
+	UUAFRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UUAFRigVMAssetEditorData>(InAsset);
 	EditorData->RequestVMRecompilation();
 }
 
-void Compilation::RequestAssetCompilation(TConstArrayView<UAnimNextRigVMAsset*> InAssets)
+void Compilation::RequestAssetCompilation(TConstArrayView<UUAFRigVMAsset*> InAssets)
 {
 	if (InAssets.Num())
 	{
 		FCompilationScope Scope(InAssets);
 
-		for (UAnimNextRigVMAsset* Asset : InAssets)
+		for (UUAFRigVMAsset* Asset : InAssets)
 		{
 			check(Asset);
-			UAnimNextRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+			UUAFRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 			EditorData->RequestVMRecompilation();
 		}
 	}
@@ -54,15 +54,15 @@ FCompilationScope::FCompilationScope(const FText& InJobName)
 {
 }
 
-FCompilationScope::FCompilationScope(UAnimNextRigVMAsset* InAsset)
+FCompilationScope::FCompilationScope(UUAFRigVMAsset* InAsset)
 	: FCompilationScope(FText::Format(LOCTEXT("AssetCompilationFormat", "Compiling {0}"), FText::FromName(InAsset->GetFName())), InAsset)
 {
 }
 
-FCompilationScope::FCompilationScope(TConstArrayView<UAnimNextRigVMAsset*> InAssets)
+FCompilationScope::FCompilationScope(TConstArrayView<UUAFRigVMAsset*> InAssets)
 {
 	FString AssetsList;	
-	for (const UAnimNextRigVMAsset* Asset : InAssets)
+	for (const UUAFRigVMAsset* Asset : InAssets)
 	{
 		if (AssetsList.Len())
 		{
@@ -75,12 +75,12 @@ FCompilationScope::FCompilationScope(TConstArrayView<UAnimNextRigVMAsset*> InAss
 	ProcessAssets(FText::Format(LOCTEXT("MultiAssetCompilationFormat", "Compiling ({0})"), FText::FromString(AssetsList)), InAssets);
 }
 
-FCompilationScope::FCompilationScope(const FText& InJobName, UAnimNextRigVMAsset* InAsset)
+FCompilationScope::FCompilationScope(const FText& InJobName, UUAFRigVMAsset* InAsset)
 	: FCompilationScope(InJobName, {&InAsset, 1})
 {
 }
 
-FCompilationScope::FCompilationScope(const FText& InJobName, TConstArrayView<UAnimNextRigVMAsset*> InAssets)
+FCompilationScope::FCompilationScope(const FText& InJobName, TConstArrayView<UUAFRigVMAsset*> InAssets)
 {
 	ProcessAssets(InJobName, InAssets);
 }
@@ -96,11 +96,11 @@ FCompilationScope::~FCompilationScope()
 			TArray<double> PerAssetTimeCompileTimeSpan;
 			for (int32 AssetIndex = 0; AssetIndex < ThreadData->CompiledAssets.Num(); ++AssetIndex)
 			{
-				TWeakObjectPtr<UAnimNextRigVMAsset> WeakAsset = ThreadData->CompiledAssets[AssetIndex];
+				TWeakObjectPtr<UUAFRigVMAsset> WeakAsset = ThreadData->CompiledAssets[AssetIndex];
 				const double StartAssetTime = FPlatformTime::Seconds();
-				if (UAnimNextRigVMAsset* Asset = WeakAsset.Get())
+				if (UUAFRigVMAsset* Asset = WeakAsset.Get())
 				{
-					UAnimNextRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+					UUAFRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 					if(EditorData != nullptr && !EditorData->bSuspendCompilationNotifications)
 					{
 						EditorData->DecrementVMRecompileBracket();
@@ -180,15 +180,15 @@ FCompilationScope::~FCompilationScope()
 			}
 			
 			// Broadcast compilation finished so reallocation can occur
-			for (TWeakObjectPtr<UAnimNextRigVMAsset> WeakAsset : ThreadData->CompiledAssets)
+			for (TWeakObjectPtr<UUAFRigVMAsset> WeakAsset : ThreadData->CompiledAssets)
 			{
-				UAnimNextRigVMAsset* Asset = WeakAsset.Get();
+				UUAFRigVMAsset* Asset = WeakAsset.Get();
 				if (Asset == nullptr)
 				{
 					continue;
 				}
 
-				UAnimNextRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+				UUAFRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 				if (EditorData == nullptr)
 				{
 					continue;
@@ -211,7 +211,7 @@ FCompilationScope::~FCompilationScope()
 
 				if (!EditorData->bSuspendCompilationNotifications)
 				{
-					UAnimNextRigVMAsset::OnCompileJobFinished().Broadcast(Asset);
+					UUAFRigVMAsset::OnCompileJobFinished().Broadcast(Asset);
 					EditorData->OnCompileJobFinished();
 				}
 			}
@@ -235,7 +235,7 @@ FCompilerResultsLog& FCompilationScope::GetLogForObject(const UObject* InObject)
 	return ThreadData->PerObjectCompileLog.FindOrAdd(InObject);
 }
 
-void FCompilationScope::ProcessAssets(const FText& InJobName, TConstArrayView<UAnimNextRigVMAsset*> InAssets)
+void FCompilationScope::ProcessAssets(const FText& InJobName, TConstArrayView<UUAFRigVMAsset*> InAssets)
 {
 	FCompileJobThreadData* ThreadData = &GCompileJobData;
 	
@@ -247,10 +247,10 @@ void FCompilationScope::ProcessAssets(const FText& InJobName, TConstArrayView<UA
 		
 	++ThreadData->ScopeDepth;
 
-	for(UAnimNextRigVMAsset* Asset : InAssets)
+	for(UUAFRigVMAsset* Asset : InAssets)
 	{
 		check(Asset);
-		UAnimNextRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+		UUAFRigVMAssetEditorData* EditorData = FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 		if(EditorData == nullptr)
 		{
 			continue;
@@ -264,7 +264,7 @@ void FCompilationScope::ProcessAssets(const FText& InJobName, TConstArrayView<UA
 			if (!EditorData->bSuspendCompilationNotifications)
 			{
 				EditorData->OnCompileJobStarted();
-				UAnimNextRigVMAsset::OnCompileJobStarted().Broadcast(Asset);
+				UUAFRigVMAsset::OnCompileJobStarted().Broadcast(Asset);
 				EditorData->IncrementVMRecompileBracket();
 			}
 		}

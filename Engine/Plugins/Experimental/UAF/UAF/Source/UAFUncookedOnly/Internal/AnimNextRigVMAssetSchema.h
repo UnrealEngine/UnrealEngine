@@ -10,7 +10,7 @@
 #define UE_API UAFUNCOOKEDONLY_API
 
 UCLASS(MinimalAPI)
-class UAnimNextRigVMAssetSchema : public URigVMSchema
+class UUAFRigVMAssetSchema : public URigVMSchema
 {
 	GENERATED_BODY()
 
@@ -25,7 +25,7 @@ class UAnimNextRigVMAssetSchema : public URigVMSchema
 	}
 
 protected:
-	UE_API UAnimNextRigVMAssetSchema();
+	UE_API UUAFRigVMAssetSchema();
 };
 
 #undef UE_API

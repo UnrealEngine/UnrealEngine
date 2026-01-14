@@ -36,9 +36,9 @@ class UAnimNextEdGraph;
 class URigVMController;
 class URigVMGraph;
 class UAnimNextEdGraph;
-class UAnimNextRigVMAsset;
-class UAnimNextRigVMAssetEditorData;
-class UAnimNextRigVMAssetEntry;
+class UUAFRigVMAsset;
+class UUAFRigVMAssetEditorData;
+class UUAFRigVMAssetEntry;
 class URigVMUnitNode;
 class UAnimNextControllerBase;
 class URigVMCollapseNode;
@@ -56,16 +56,16 @@ extern UAFUNCOOKEDONLY_API TAutoConsoleVariable<bool> CVarDumpProgrammaticGraphs
 
 struct FUtils
 {
-	static UE_API void CompileVariables(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset, FAnimNextGetVariableCompileContext& OutCompileContext);
+	static UE_API void CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVMAsset* InAsset, FAnimNextGetVariableCompileContext& OutCompileContext);
 
-	static UE_API FInstancedPropertyBag MakePropertyBagForEditorData(const UAnimNextRigVMAssetEditorData* InEditorData, const FAnimNextGetVariableCompileContext& InCompileContext);
+	static UE_API FInstancedPropertyBag MakePropertyBagForEditorData(const UUAFRigVMAssetEditorData* InEditorData, const FAnimNextGetVariableCompileContext& InCompileContext);
 	
-	static UE_API void CompileVariableBindings(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset, TArray<URigVMGraph*>& OutGraphs);
+	static UE_API void CompileVariableBindings(const FRigVMCompileSettings& InSettings, UUAFRigVMAsset* InAsset, TArray<URigVMGraph*>& OutGraphs);
 
-	static UE_API void RecreateVM(UAnimNextRigVMAsset* InAsset);
+	static UE_API void RecreateVM(UUAFRigVMAsset* InAsset);
 
 	// Get the corresponding asset from an asset's editor data (casts the outer appropriately)
-	static UE_API UAnimNextRigVMAsset* GetAsset(UAnimNextRigVMAssetEditorData* InEditorData);
+	static UE_API UUAFRigVMAsset* GetAsset(UUAFRigVMAssetEditorData* InEditorData);
 
 	template<typename AssetType, typename EditorDataType>
 	static AssetType* GetAsset(EditorDataType* InEditorData)
@@ -75,7 +75,7 @@ struct FUtils
 	}
 
 	// Get the corresponding editor data from an asset (casts the editor data appropriately)
-	static UE_API UAnimNextRigVMAssetEditorData* GetEditorData(UAnimNextRigVMAsset* InAsset);
+	static UE_API UUAFRigVMAssetEditorData* GetEditorData(UUAFRigVMAsset* InAsset);
 
 	template<typename EditorDataType, typename AssetType>
 	static EditorDataType* GetEditorData(AssetType* InAsset)
@@ -161,20 +161,20 @@ struct FUtils
 		return OutExports.Num() > 0;
 	}
 
-	static void GetAssetVariableExports(const UAnimNextRigVMAssetEditorData* EditorData, FAnimNextAssetRegistryExports& OutExports, FAssetRegistryTagsContext Context);
+	static void GetAssetVariableExports(const UUAFRigVMAssetEditorData* EditorData, FAnimNextAssetRegistryExports& OutExports, FAssetRegistryTagsContext Context);
 
 	// Gets all the functions that are exported to the asset registry for the specified Tag
 	static UE_API bool GetExportedFunctionsFromAssetRegistry(FName Tag, TMap<FAssetData, FRigVMGraphFunctionHeaderArray>& OutExports);
 
 	// Gets the exported public functions that are used by a RigVM asset
-	static void GetAssetFunctions(const UAnimNextRigVMAssetEditorData* InEditorData, FRigVMGraphFunctionHeaderArray& OutExports);
+	static void GetAssetFunctions(const UUAFRigVMAssetEditorData* InEditorData, FRigVMGraphFunctionHeaderArray& OutExports);
 
 	// Gets the non-exported private functions that are used by a RigVM asset
-	static UE_API void GetAssetPrivateFunctions(const UAnimNextRigVMAssetEditorData* InEditorData, FRigVMGraphFunctionHeaderArray& OutExports);
+	static UE_API void GetAssetPrivateFunctions(const UUAFRigVMAssetEditorData* InEditorData, FRigVMGraphFunctionHeaderArray& OutExports);
 
 	// Gets the asset-registry information needed for representing the contained data into the Workspace Outliner
 	// Note: We pass parent as index to avoid the ref from being invalidated due to realloc as the export array grows recursively
-	static UE_API void GetAssetWorkspaceExports(const UAnimNextRigVMAssetEditorData* EditorData, FWorkspaceOutlinerItemExports& OutExports, FAssetRegistryTagsContext Context);
+	static UE_API void GetAssetWorkspaceExports(const UUAFRigVMAssetEditorData* EditorData, FWorkspaceOutlinerItemExports& OutExports, FAssetRegistryTagsContext Context);
 
 	// Attempts to determine the type from a variable name & asset/struct path
 	// If the name cannot be found, the returned type will be invalid
@@ -186,7 +186,7 @@ struct FUtils
 	static UE_API const FText& GetFunctionLibraryDisplayName();
 
 #if WITH_EDITOR
-	static UE_API void OpenProgrammaticGraphs(UAnimNextRigVMAssetEditorData* InEditorData, const TArray<URigVMGraph*>& ProgrammaticGraphs);
+	static UE_API void OpenProgrammaticGraphs(UUAFRigVMAssetEditorData* InEditorData, const TArray<URigVMGraph*>& ProgrammaticGraphs);
 #endif // WITH_EDITOR
 
 	// Make a variable name that we use as a wrapper for a function param or return
@@ -196,10 +196,10 @@ struct FUtils
 	static UE_API FString MakeFunctionWrapperEventName(FName InFunctionName);
 
 	// Returns all unique variable names found within provided editor data, optionally recursing into SharedVariable entries
-	static UE_API void GetVariableNames(UAnimNextRigVMAssetEditorData* InEditorData, TArray<FName>& OutVariableNames, bool bRecursive = true);
+	static UE_API void GetVariableNames(UUAFRigVMAssetEditorData* InEditorData, TArray<FName>& OutVariableNames, bool bRecursive = true);
 
 	// Return valid variable FName within the context of the provided EditorData (recurses into SharedVariable entries as well) 
-	static UE_API FName GetValidVariableName(UAnimNextRigVMAssetEditorData* InEditorData, FName InBaseName);
+	static UE_API FName GetValidVariableName(UUAFRigVMAssetEditorData* InEditorData, FName InBaseName);
 
 	// Return valid variable FName within the context of the provided set of existing variable names
 	static UE_API FName GetValidVariableName(FName InBaseName, const TArrayView<FName> ExistingNames);
@@ -211,13 +211,13 @@ struct FUtils
 	static UE_API void RenameVariable(UAnimNextVariableEntry* VariableEntry, const FName NewName, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
 
 	// Moves the provided variable entry from its editor data to the NewOuter, replacing any references across the project its assets to reference it by its new outer asset
-	static UE_API UAnimNextVariableEntry* MoveVariableToAsset(UAnimNextVariableEntry* VariableEntry, UAnimNextRigVMAsset* NewOuter, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
+	static UE_API UAnimNextVariableEntry* MoveVariableToAsset(UAnimNextVariableEntry* VariableEntry, UUAFRigVMAsset* NewOuter, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
 
 	// Changes the provided variable entry its data type, replacing any references across the project to reference using its new data type
 	static UE_API void SetVariableType(UAnimNextVariableEntry* VariableEntry, const FAnimNextParamType NewType, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
 
 	// Replaces the provided variable reference with ReferenceToReplaceWith within the context of InEditorData
-	static UE_API void ReplaceVariableReferences(UAnimNextRigVMAssetEditorData* InEditorData, const FAnimNextSoftVariableReference& ReferenceToFind, const FAnimNextSoftVariableReference& ReferenceToReplaceWith, bool bForceReplace = false, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
+	static UE_API void ReplaceVariableReferences(UUAFRigVMAssetEditorData* InEditorData, const FAnimNextSoftVariableReference& ReferenceToFind, const FAnimNextSoftVariableReference& ReferenceToReplaceWith, bool bForceReplace = false, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
 	
 	// Replaces the provided variable reference with ReferenceToReplaceWith within the context of the project
 	static UE_API void ReplaceVariableReferencesAcrossProject(const FAnimNextSoftVariableReference& ReferenceToFind, const FAnimNextSoftVariableReference& ReferenceToReplaceWith, bool bForceLoadAssets = false, bool bForceReplace = false, bool bSetupUndoRedo = true, bool bPrintPythonCommands = true);
@@ -226,10 +226,10 @@ struct FUtils
 	static UE_API FGuid GenerateScriptStructPropertyGUID(const FProperty* Property);
 
 	// Returns whether or not it is valid to add InSharedVariables to InEditorData, and if not OutErrorMessage will contain the reasoning
-	static UE_API bool CanAddSharedVariablesReference(UAnimNextRigVMAssetEditorData* InEditorData, const UAnimNextSharedVariables* InSharedVariables, FString* OutErrorMessage = nullptr);
+	static UE_API bool CanAddSharedVariablesReference(UUAFRigVMAssetEditorData* InEditorData, const UAnimNextSharedVariables* InSharedVariables, FString* OutErrorMessage = nullptr);
 	
 	// Removes a SharedVariable reference from the provided EditorData, and ensures that any references to variables within the SharedVariables are replaced
-	static UE_API bool RemoveSharedVariablesReference(UAnimNextRigVMAssetEditorData* EditorData, const FSoftObjectPath& SharedVariablesPath);
+	static UE_API bool RemoveSharedVariablesReference(UUAFRigVMAssetEditorData* EditorData, const FSoftObjectPath& SharedVariablesPath);
 	
 	// Generate a (function) workspace export for the provided URigVMLibraryNode
 	static UE_API FWorkspaceOutlinerItemExport MakeFunctionExport(const URigVMLibraryNode* FunctionNode, const FWorkspaceOutlinerItemExport& ParentExport);
@@ -241,12 +241,12 @@ struct FUtils
 	static UE_API FWorkspaceOutlinerItemExport MakeAssetReferenceExport(const FSoftObjectPath& ReferencedAssetPath, const FWorkspaceOutlinerItemExport& ParentExport, bool bShouldExpand = true);
 
 private:
-	static UE_API void CompileVariableBindingsInternal(const FRigVMCompileSettings& InSettings, UAnimNextRigVMAsset* InAsset, TArray<URigVMGraph*>& OutGraphs, bool bInThreadSafe);
+	static UE_API void CompileVariableBindingsInternal(const FRigVMCompileSettings& InSettings, UUAFRigVMAsset* InAsset, TArray<URigVMGraph*>& OutGraphs, bool bInThreadSafe);
 	
-	static void GetSubGraphWorkspaceExportsRecursive(const UAnimNextRigVMAssetEditorData* EditorData, FWorkspaceOutlinerItemExports& OutExports, const FWorkspaceOutlinerItemExport& RootExport, int32 ParentExportIndex, URigVMEdGraph* RigVMEdGraph, FAssetRegistryTagsContext Context);
+	static void GetSubGraphWorkspaceExportsRecursive(const UUAFRigVMAssetEditorData* EditorData, FWorkspaceOutlinerItemExports& OutExports, const FWorkspaceOutlinerItemExport& RootExport, int32 ParentExportIndex, URigVMEdGraph* RigVMEdGraph, FAssetRegistryTagsContext Context);
 
 	// Gets the exported variables that are used by a RigVM asset	
-	static void GetAssetVariableExports(const UAnimNextRigVMAssetEditorData* EditorData, TSet<FAnimNextExport>& OutExports, FAssetRegistryTagsContext Context, EAnimNextExportedVariableFlags InFlags = EAnimNextExportedVariableFlags::NoFlags);
+	static void GetAssetVariableExports(const UUAFRigVMAssetEditorData* EditorData, TSet<FAnimNextExport>& OutExports, FAssetRegistryTagsContext Context, EAnimNextExportedVariableFlags InFlags = EAnimNextExportedVariableFlags::NoFlags);
 
 	static void GetStructVariableExports(const UScriptStruct* Struct, TSet<FAnimNextExport>& OutExports);
 	static void GetSubGraphVariableExportsRecursive(const URigVMEdGraph* RigVMEdGraph, TSet<FAnimNextExport>& OutExports);

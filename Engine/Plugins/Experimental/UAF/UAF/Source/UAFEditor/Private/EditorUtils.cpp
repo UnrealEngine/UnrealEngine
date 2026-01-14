@@ -22,9 +22,9 @@
 namespace UE::UAF::Editor
 {
 
-void FUtils::GetAllEntryNames(const UAnimNextRigVMAssetEditorData* InEditorData, TSet<FName>& OutNames)
+void FUtils::GetAllEntryNames(const UUAFRigVMAssetEditorData* InEditorData, TSet<FName>& OutNames)
 {
-	for(const UAnimNextRigVMAssetEntry* Entry : InEditorData->GetAllEntries())
+	for(const UUAFRigVMAssetEntry* Entry : InEditorData->GetAllEntries())
 	{
 		OutNames.Add(Entry->GetEntryName());
 	}

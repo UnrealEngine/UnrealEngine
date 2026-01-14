@@ -5,7 +5,7 @@
 #include "UObject/NameTypes.h"
 #include "Param/ParamType.h"
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 struct FUAFInstanceVariableContainer;
 struct FUAFInstanceVariableData;
 struct FAnimNextRigVMAssetStructData;
@@ -40,14 +40,14 @@ struct FVariableOverrides
 	};
 
 	// Construct a set of overrides for an asset
-	FVariableOverrides(const UAnimNextRigVMAsset* InAsset, TArray<FOverride>&& InOverrides);
+	FVariableOverrides(const UUAFRigVMAsset* InAsset, TArray<FOverride>&& InOverrides);
 
 	// Construct a set of overrides for a struct
 	FVariableOverrides(const UScriptStruct* InStruct, TArray<FOverride>&& InOverrides);
 
-	bool IsOverrideFor(const UAnimNextRigVMAsset* InAsset) const
+	bool IsOverrideFor(const UUAFRigVMAsset* InAsset) const
 	{
-		const TObjectPtr<const UAnimNextRigVMAsset>* AssetPtr = AssetOrStructData.TryGet<FAssetType>();
+		const TObjectPtr<const UUAFRigVMAsset>* AssetPtr = AssetOrStructData.TryGet<FAssetType>();
 		return AssetPtr && *AssetPtr == InAsset;
 	}
 
@@ -63,7 +63,7 @@ private:
 	friend FAnimNextVariableOverridesCollection;
 
 	// Asset or struct to override variables for
-	using FAssetType = TObjectPtr<const UAnimNextRigVMAsset>;
+	using FAssetType = TObjectPtr<const UUAFRigVMAsset>;
 	using FStructType = TObjectPtr<const UScriptStruct>;
 	using FAssetOrStructType = TVariant<FAssetType, FStructType>;
 	FAssetOrStructType AssetOrStructData;

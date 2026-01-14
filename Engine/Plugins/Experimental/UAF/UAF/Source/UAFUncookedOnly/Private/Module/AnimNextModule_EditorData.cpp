@@ -17,9 +17,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModule_EditorData)
 
-TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UUAFSystem_EditorData::GetEntryClasses() const
+TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UUAFSystem_EditorData::GetEntryClasses() const
 {
-	static const TSubclassOf<UAnimNextRigVMAssetEntry> Classes[] =
+	static const TSubclassOf<UUAFRigVMAssetEntry> Classes[] =
 	{
 		UAnimNextEventGraphEntry::StaticClass(),
 		UAnimNextVariableEntry::StaticClass(),
@@ -55,7 +55,7 @@ void UUAFSystem_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSetting
 	Module->Dependencies = Dependencies;
 }
 
-void UUAFSystem_EditorData::CustomizeNewAssetEntry(UAnimNextRigVMAssetEntry* InNewEntry) const
+void UUAFSystem_EditorData::CustomizeNewAssetEntry(UUAFRigVMAssetEntry* InNewEntry) const
 {
 	Super::CustomizeNewAssetEntry(InNewEntry);
 	

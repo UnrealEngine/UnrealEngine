@@ -18,9 +18,9 @@
 
 TEST_CLASS(FAssetFunctionNodeTests, "Animation.UAF.Functional")
 {
-	UAnimNextRigVMAsset* AnimNextAsset;
+	UUAFRigVMAsset* AnimNextAsset;
 	UAssetEditorSubsystem* AssetEditorSubsystem;
-	UAnimNextRigVMAssetEditorData* EditorData;
+	UUAFRigVMAssetEditorData* EditorData;
 	URigVMLibraryNode* LibraryNode;
 	const FString FunctionName = "NewFunction";
 

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "OutlinerDragDropOps.h"
 
@@ -67,7 +67,7 @@ FReply FVariableDragDropOp::DroppedOnPin(const FVector2f& ScreenPosition, const 
     		FRigVMExternalVariable CreatedExternalVariable;
     		if (TSharedPtr<FVariablesOutlinerEntryItem> VariablesItem = WeakItem.Pin())
     		{
-    			if(const IAnimNextRigVMVariableInterface* Variable = Cast<IAnimNextRigVMVariableInterface>(VariablesItem->WeakEntry.Get()))
+    			if(const IUAFRigVMVariableInterface* Variable = Cast<IUAFRigVMVariableInterface>(VariablesItem->WeakEntry.Get()))
     			{
     				if(const UPropertyBag* PropertyBag = Variable->GetPropertyBag().GetPropertyBagStruct())
     				{

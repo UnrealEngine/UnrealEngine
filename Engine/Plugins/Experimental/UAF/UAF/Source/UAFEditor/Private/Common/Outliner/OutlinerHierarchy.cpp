@@ -24,7 +24,7 @@ FOutlinerHierarchy::FOutlinerHierarchy(ISceneOutlinerMode* Mode) : ISceneOutline
 
 void FOutlinerHierarchy::CreateItems(TArray<FSceneOutlinerTreeItemPtr>& OutItems) const
 {
-	TArray<TSoftObjectPtr<UAnimNextRigVMAsset>> Assets;
+	TArray<TSoftObjectPtr<UUAFRigVMAsset>> Assets;
 	static_cast<FCommonOutlinerMode* const>(Mode)->GetAssets(Assets);
 
 	WeakProcessedAssets.Reset();
@@ -35,7 +35,7 @@ void FOutlinerHierarchy::CreateItems(TArray<FSceneOutlinerTreeItemPtr>& OutItems
 		const int32 NumAssets = Assets.Num();
 		for(int32 Index = 0; Index < NumAssets; Index++)
 		{
-			const TSoftObjectPtr<UAnimNextRigVMAsset>& SoftAsset = Assets[Index];
+			const TSoftObjectPtr<UUAFRigVMAsset>& SoftAsset = Assets[Index];
 
 			TArray<const FSoftObjectPath> SharedVariableSourcePaths;
 			ProcessAsset(SoftAsset, (NumAssets - Index), OutItems, SharedVariableSourcePaths);
@@ -43,15 +43,15 @@ void FOutlinerHierarchy::CreateItems(TArray<FSceneOutlinerTreeItemPtr>& OutItems
 	}
 }
 
-void FOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UAnimNextRigVMAsset>& InSoftAsset, int32 Depth, TArray<FSceneOutlinerTreeItemPtr>& OutItems, TArray<const FSoftObjectPath>& OutSharedVariableSourcePaths) const
+void FOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UUAFRigVMAsset>& InSoftAsset, int32 Depth, TArray<FSceneOutlinerTreeItemPtr>& OutItems, TArray<const FSoftObjectPath>& OutSharedVariableSourcePaths) const
 {
-	UAnimNextRigVMAsset* Asset = InSoftAsset.Get();
+	UUAFRigVMAsset* Asset = InSoftAsset.Get();
 	if(Asset == nullptr)
 	{
 		return;
 	}
 
-	const UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+	const UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 	if (EditorData == nullptr)
 	{
 		return;
@@ -81,15 +81,15 @@ void FOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UAnimNextRigVMAsset>&
 	CreateItemsForAsset(EditorData, OutItems);
 }
 
-void FOutlinerHierarchy::RetrieveSharedAssetPaths(const TSoftObjectPtr<UAnimNextRigVMAsset>& InSoftAsset, TArray<const FSoftObjectPath>& OutSharedVariableSourcePaths) const
+void FOutlinerHierarchy::RetrieveSharedAssetPaths(const TSoftObjectPtr<UUAFRigVMAsset>& InSoftAsset, TArray<const FSoftObjectPath>& OutSharedVariableSourcePaths) const
 {
-	UAnimNextRigVMAsset* Asset = InSoftAsset.Get();
+	UUAFRigVMAsset* Asset = InSoftAsset.Get();
 	if(Asset == nullptr)
 	{
 		return;
 	}
 
-	const UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+	const UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 	if (EditorData == nullptr)
 	{
 		return;

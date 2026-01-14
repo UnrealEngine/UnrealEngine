@@ -6,7 +6,7 @@
 
 #define UE_API UAFUNCOOKEDONLY_API
 
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 
 /**
  * Struct holding temporary compilation info during function header population 
@@ -19,7 +19,7 @@ public:
 	
 	UE_API const TArray<FAnimNextProgrammaticFunctionHeader>& GetFunctionHeaders() const;
 	UE_API void AddUniqueFunctionHeader(const FAnimNextProgrammaticFunctionHeader& InFunctionHeader);
-	UE_API const UAnimNextRigVMAssetEditorData* GetOwningAssetEditorData() const;
+	UE_API const UUAFRigVMAssetEditorData* GetOwningAssetEditorData() const;
 
 protected:
 

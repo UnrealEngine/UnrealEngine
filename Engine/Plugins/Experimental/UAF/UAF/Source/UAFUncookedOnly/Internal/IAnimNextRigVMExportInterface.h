@@ -18,12 +18,12 @@ enum class EAnimNextExportAccessSpecifier : int32
 };
 
 UINTERFACE(MinimalAPI, meta=(CannotImplementInterfaceInBlueprint))
-class UAnimNextRigVMExportInterface : public UInterface
+class UUAFRigVMExportInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class IAnimNextRigVMExportInterface
+class IUAFRigVMExportInterface
 {
 	GENERATED_BODY()
 

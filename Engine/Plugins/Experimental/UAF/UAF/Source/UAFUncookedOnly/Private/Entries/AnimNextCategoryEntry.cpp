@@ -5,7 +5,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextCategoryEntry)
 
-void UAnimNextCategoryEntry::Initialize(UAnimNextRigVMAssetEditorData* InEditorData)
+void UAnimNextCategoryEntry::Initialize(UUAFRigVMAssetEditorData* InEditorData)
 {
 	Super::Initialize(InEditorData);
 }

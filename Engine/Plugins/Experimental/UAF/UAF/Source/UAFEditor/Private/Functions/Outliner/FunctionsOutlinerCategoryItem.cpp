@@ -19,9 +19,9 @@ FFunctionsOutlinerCategoryItem::FFunctionsOutlinerCategoryItem(const FOutlinerCa
 
 void FFunctionsOutlinerCategoryItem::Rename(const FText& InNewName) const
 {
-	if(UAnimNextRigVMAsset* Owner = WeakOwner.Get())
+	if(UUAFRigVMAsset* Owner = WeakOwner.Get())
 	{
-		if (UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(Owner))
+		if (UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(Owner))
 		{
 			FScopedTransaction Transaction(LOCTEXT("RenameCategory", "Rename category"));
 			const TArray<URigVMLibraryNode*> LibraryNodes = EditorData->GetRigVMClient()->GetFunctionLibrary()->GetFunctions();
@@ -61,9 +61,9 @@ bool FFunctionsOutlinerCategoryItem::ValidateName(const FText& InNewName, FText&
 		return false;
 	}
 
-	if(UAnimNextRigVMAsset* Owner = WeakOwner.Get())
+	if(UUAFRigVMAsset* Owner = WeakOwner.Get())
 	{
-		if (UAnimNextRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(Owner))
+		if (UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(Owner))
 		{
 			const TArray<URigVMLibraryNode*> LibraryNodes = EditorData->GetRigVMClient()->GetFunctionLibrary()->GetFunctions();
 

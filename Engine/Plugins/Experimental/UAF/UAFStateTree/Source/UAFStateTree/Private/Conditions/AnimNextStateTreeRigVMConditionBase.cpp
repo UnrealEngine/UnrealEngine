@@ -42,7 +42,7 @@ bool FAnimNextStateTreeRigVMConditionBase::TestCondition(FStateTreeExecutionCont
 		FAnimNextGraphInstance& GraphInstance = ExecContext.GetGraphInstance();
 
 		// Need const cast as VM execution isn't const.
-		if (UAnimNextRigVMAsset* RigVMInstance = const_cast<UAnimNextRigVMAsset*>(GraphInstance.GetAsset<UAnimNextRigVMAsset>()))
+		if (UUAFRigVMAsset* RigVMInstance = const_cast<UUAFRigVMAsset*>(GraphInstance.GetAsset<UUAFRigVMAsset>()))
 		{
 #if WITH_EDITOR
 			if (!InstanceData->FunctionHandle.IsValidForVM(RigVMInstance->GetRigVM()->GetVMHash()))

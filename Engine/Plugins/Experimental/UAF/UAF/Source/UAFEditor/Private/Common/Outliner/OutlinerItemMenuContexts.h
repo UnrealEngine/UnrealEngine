@@ -5,8 +5,8 @@
 #include "OutlinerItemMenuContexts.generated.h"
 
 class FUICommandList;
-class UAnimNextRigVMAssetEditorData;
-class UAnimNextRigVMAssetEntry;
+class UUAFRigVMAssetEditorData;
+class UUAFRigVMAssetEntry;
 class SSceneOutliner;
 
 namespace UE::Workspace
@@ -26,7 +26,7 @@ class UVariablesOutlinerItemMenuContext : public UObject
 public:
 	// Currently selected entries
 	UPROPERTY()
-	TArray<TWeakObjectPtr<UAnimNextRigVMAssetEntry>> WeakEntries;
+	TArray<TWeakObjectPtr<UUAFRigVMAssetEntry>> WeakEntries;
 };
 
 UCLASS()
@@ -43,7 +43,7 @@ class UCommonOutlinerItemMenuContext : public UObject
 public:
 	// Currently selected asset's editor data
 	UPROPERTY()
-	TArray<TWeakObjectPtr<UAnimNextRigVMAssetEditorData>> WeakEditorDatas;
+	TArray<TWeakObjectPtr<UUAFRigVMAssetEditorData>> WeakEditorDatas;
 
 	TWeakPtr<SCommonOutliner> WeakOutliner;
 	TWeakPtr<Workspace::IWorkspaceEditor> WeakWorkspaceEditor;

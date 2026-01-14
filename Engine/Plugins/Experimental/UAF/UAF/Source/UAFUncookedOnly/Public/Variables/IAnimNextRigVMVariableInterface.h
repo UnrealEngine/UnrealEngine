@@ -13,12 +13,12 @@ struct FAnimNextVariableBinding;
 struct FAnimNextVariableBindingData;
 
 UINTERFACE(MinimalAPI, meta=(CannotImplementInterfaceInBlueprint))
-class UAnimNextRigVMVariableInterface : public UInterface
+class UUAFRigVMVariableInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
-class IAnimNextRigVMVariableInterface
+class IUAFRigVMVariableInterface
 {
 	GENERATED_BODY()
 

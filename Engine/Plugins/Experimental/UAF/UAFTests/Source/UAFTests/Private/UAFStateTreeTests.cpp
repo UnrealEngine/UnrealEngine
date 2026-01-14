@@ -17,7 +17,7 @@ TEST_CLASS(FAnimNextStateTreeTests, "Animation.UAF.Functional")
 {
 	UAnimNextStateTree* AnimNextStateTree = nullptr;
 	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
-	UAnimNextRigVMAssetEditorData* EditorData = nullptr;
+	UUAFRigVMAssetEditorData* EditorData = nullptr;
 	URigVMLibraryNode* LibraryNode = nullptr;
 	const FString FunctionName = "NewFunction";
 	

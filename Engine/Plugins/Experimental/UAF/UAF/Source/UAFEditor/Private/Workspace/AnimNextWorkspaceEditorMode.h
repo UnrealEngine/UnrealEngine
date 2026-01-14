@@ -9,7 +9,7 @@
 #include "AnimNextWorkspaceEditorMode.generated.h"
 
 class UAnimNextWorkspaceSchema;
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 class URigVM;
 class URigVMGraph;
 struct FRigVMExtendedExecuteContext;
@@ -68,7 +68,7 @@ private:
 	void HandleRigVMCompiledEvent(UObject* InAsset, URigVM* InVM, FRigVMExtendedExecuteContext& InExtendedExecuteContext);
 
 	// Handle an asset getting modified
-	void HandleRigVMModifiedEvent(ERigVMGraphNotifType InType, URigVMGraph* InGraph, UObject* InSubject, TWeakObjectPtr<UAnimNextRigVMAssetEditorData> WeakEditorData);
+	void HandleRigVMModifiedEvent(ERigVMGraphNotifType InType, URigVMGraph* InGraph, UObject* InSubject, TWeakObjectPtr<UUAFRigVMAssetEditorData> WeakEditorData);
 
 	// Handle the document focus changing
 	void HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument); 

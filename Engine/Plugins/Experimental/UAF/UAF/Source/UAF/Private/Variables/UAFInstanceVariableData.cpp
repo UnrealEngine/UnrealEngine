@@ -20,16 +20,16 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 	Reset();
 
 	// Add the primary asset's variables
-	AddVariablesContainerForAsset(InInstance.GetAsset<UAnimNextRigVMAsset>(), InInstance, InOverrides);
+	AddVariablesContainerForAsset(InInstance.GetAsset<UUAFRigVMAsset>(), InInstance, InOverrides);
 
 	// Add referenced asset variables
-	for (const UAnimNextRigVMAsset* ReferencedAsset : InInstance.GetAsset<UAnimNextRigVMAsset>()->GetReferencedVariableAssets())
+	for (const UUAFRigVMAsset* ReferencedAsset : InInstance.GetAsset<UUAFRigVMAsset>()->GetReferencedVariableAssets())
 	{
 		AddVariablesContainerForAsset(ReferencedAsset, InInstance, InOverrides);
 	}
 
 	// Add referenced struct variables
-	for (const UScriptStruct* Struct : InInstance.GetAsset<UAnimNextRigVMAsset>()->GetReferencedVariableStructs())
+	for (const UScriptStruct* Struct : InInstance.GetAsset<UUAFRigVMAsset>()->GetReferencedVariableStructs())
 	{
 		AddVariablesContainerForStruct(Struct, InInstance, InOverrides);
 	}
@@ -57,7 +57,7 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 			}
 			else if(Override.AssetOrStructData.IsType<FVariableOverrides::FAssetType>())
 			{
-				const UAnimNextRigVMAsset* Asset = Override.AssetOrStructData.Get<FVariableOverrides::FAssetType>();
+				const UUAFRigVMAsset* Asset = Override.AssetOrStructData.Get<FVariableOverrides::FAssetType>();
 				if (AllSharedVariableContainersMap.Contains(Asset))
 				{
 					continue;
@@ -82,7 +82,7 @@ void FUAFInstanceVariableData::Initialize(const FUAFAssetInstance& InInstance, c
 #endif
 }
 
-void FUAFInstanceVariableData::AddVariablesContainerForAsset(const UAnimNextRigVMAsset* InAsset, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
+void FUAFInstanceVariableData::AddVariablesContainerForAsset(const UUAFRigVMAsset* InAsset, const FUAFAssetInstance& InInstance, const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides)
 {
 	using namespace UE::UAF;
 
@@ -198,7 +198,7 @@ void FUAFInstanceVariableData::RebuildNameMaps()
 		{
 		case FUAFInstanceVariableContainer::FVariablesContainerType::IndexOfType<FInstancedPropertyBag>():
 			{
-				const UAnimNextRigVMAsset* Asset = VariableSet->AssetOrStructData.Get<FUAFInstanceVariableContainer::FAssetType>().Get();
+				const UUAFRigVMAsset* Asset = VariableSet->AssetOrStructData.Get<FUAFInstanceVariableContainer::FAssetType>().Get();
 				const int32 NumVariablesInSet = VariableSet->NumVariables;
 				if (NumVariablesInSet > 0)
 				{
@@ -257,8 +257,8 @@ void FUAFInstanceVariableData::Migrate(const FUAFAssetInstance& InInstance)
 	// Higher level logic needs to check to see if we have already been initialized, as overrides need to be cached first
 	check(bHasBeenInitialized);
 
-	const UAnimNextRigVMAsset* InstanceAsset = InInstance.GetAsset<UAnimNextRigVMAsset>();
-	TConstArrayView<TObjectPtr<const UAnimNextRigVMAsset>> ReferencedVariableAssets = InstanceAsset->GetReferencedVariableAssets();
+	const UUAFRigVMAsset* InstanceAsset = InInstance.GetAsset<UUAFRigVMAsset>();
+	TConstArrayView<TObjectPtr<const UUAFRigVMAsset>> ReferencedVariableAssets = InstanceAsset->GetReferencedVariableAssets();
 	TConstArrayView<TObjectPtr<const UScriptStruct>> ReferencedVariableStructs = InstanceAsset->GetReferencedVariableStructs();
 
 	// Referenced assets + struct + self-container
@@ -272,11 +272,11 @@ void FUAFInstanceVariableData::Migrate(const FUAFAssetInstance& InInstance)
 	if (bMissingContainers)
 	{
 		// Referenced asset variables
-		for (const UAnimNextRigVMAsset* ReferencedAsset : ReferencedVariableAssets)
+		for (const UUAFRigVMAsset* ReferencedAsset : ReferencedVariableAssets)
 		{
 			const bool bHasVariableContainerForAsset = OwnedVariableContainers.ContainsByPredicate([ReferencedAsset](const TSharedRef<FUAFInstanceVariableContainer>& Container)
 			{
-				if (const FUAFInstanceVariableContainer::FAssetType* VariantPtr = Container->AssetOrStructData.TryGet<TObjectPtr<const UAnimNextRigVMAsset>>())
+				if (const FUAFInstanceVariableContainer::FAssetType* VariantPtr = Container->AssetOrStructData.TryGet<TObjectPtr<const UUAFRigVMAsset>>())
 				{
 					return (*VariantPtr) == ReferencedAsset;
 				}

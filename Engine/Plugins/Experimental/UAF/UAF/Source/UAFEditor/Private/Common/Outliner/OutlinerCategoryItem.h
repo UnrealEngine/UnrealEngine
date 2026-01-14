@@ -5,7 +5,7 @@
 #include "ISceneOutlinerTreeItem.h"
 #include "OutlinerEntryItem.h"
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 
 namespace UE::UAF::Editor
 {
@@ -16,7 +16,7 @@ struct FOutlinerCategoryItem : FOutlinerItem
 
 	struct FItemData
 	{
-		TWeakObjectPtr<UAnimNextRigVMAsset> InWeakOwner;
+		TWeakObjectPtr<UUAFRigVMAsset> InWeakOwner;
 		int32 SortValue;
 
 		FStringView InCategoryName;

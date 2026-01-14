@@ -4,12 +4,12 @@
 
 #include "CoreTypes.h"
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 
 namespace UE::UAF
 {
 
-// Opaque handle that can be used to call RigVM functions on UAnimNextRigVMAsset
+// Opaque handle that can be used to call RigVM functions on UUAFRigVMAsset
 struct FFunctionHandle
 {
 	// Check to see if this is a valid handle
@@ -27,7 +27,7 @@ struct FFunctionHandle
 #endif
 
 private:
-	friend ::UAnimNextRigVMAsset;
+	friend ::UUAFRigVMAsset;
 
 	int32 FunctionIndex = INDEX_NONE;
 #if WITH_EDITOR

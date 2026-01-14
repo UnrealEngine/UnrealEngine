@@ -6,7 +6,7 @@
 
 #include "AnimNextVariableReference.generated.h"
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 struct FAnimNextSoftVariableReference;
 
 namespace UE::UAF::Tests
@@ -47,7 +47,7 @@ struct FAnimNextVariableReference
 	}
 
 	UE_DEPRECATED(5.8, "FAnimNextVariableReference constructor will become private please use FAnimNextVariableReference::From* APIs instead")
-	UAF_API explicit FAnimNextVariableReference(FName InName, const UAnimNextRigVMAsset* InAsset);
+	UAF_API explicit FAnimNextVariableReference(FName InName, const UUAFRigVMAsset* InAsset);
 
 	UE_DEPRECATED(5.8, "FAnimNextVariableReference constructor will become private please use FAnimNextVariableReference::From* APIs instead")
 	UAF_API explicit FAnimNextVariableReference(FName InName, const UScriptStruct* InStruct);

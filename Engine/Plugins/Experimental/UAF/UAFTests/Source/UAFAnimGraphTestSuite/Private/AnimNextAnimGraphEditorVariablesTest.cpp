@@ -36,7 +36,7 @@ bool FEditor_AnimGraph_Variables::RunTest(const FString& InParameters)
 	struct FFactoryAndClass
 	{
 		TSubclassOf<UFactory> FactoryClass;
-		TSubclassOf<UAnimNextRigVMAsset> Class;
+		TSubclassOf<UUAFRigVMAsset> Class;
 	};
 	
 	FFactoryAndClass FactoryClassPairs[] =
@@ -49,10 +49,10 @@ bool FEditor_AnimGraph_Variables::RunTest(const FString& InParameters)
 		ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
 
 		UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), FactoryAndClass.FactoryClass);
-		UAnimNextRigVMAsset* Asset = CastChecked<UAnimNextRigVMAsset>(Factory->FactoryCreateNew(FactoryAndClass.Class, GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
+		UUAFRigVMAsset* Asset = CastChecked<UUAFRigVMAsset>(Factory->FactoryCreateNew(FactoryAndClass.Class, GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
 		UE_RETURN_ON_ERROR(Asset != nullptr, "FEditor_AnimGraph_Variables -> Failed to create asset");
 
-		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+		UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 		UE_RETURN_ON_ERROR(EditorData != nullptr, "FEditor_AnimGraph_Variables -> Asset has no editor data.");
 
 		static FName TestVariableName = TEXT("TestVar");
@@ -74,7 +74,7 @@ bool FEditor_AnimGraph_Variables::RunTest(const FString& InParameters)
 		AddErrorIfFalse(EditorData->Entries.Num() == 2, FString::Printf(TEXT("Unexpected entry count found in graph (Have %d, expected 2)."), EditorData->Entries.Num()));
 
 		// Failure cases
-		AddExpectedError(TEXT("UAnimNextRigVMAssetEditorData::AddVariable: Invalid variable name supplied."));
+		AddExpectedError(TEXT("UUAFRigVMAssetEditorData::AddVariable: Invalid variable name supplied."));
 		AddErrorIfFalse(EditorData->AddVariable(NAME_None, FAnimNextParamType::GetType<bool>()) == nullptr, TEXT("Expected invalid argument to fail"));
 
 		auto TestVariableType = [this, EditorData](FAnimNextParamType InType, FName InName = TEXT("TestVar0"), bool bInRemove = true)
@@ -134,7 +134,7 @@ bool FEditor_AnimGraph_Graphs::RunTest(const FString& InParameters)
 	struct FTestSettings
 	{
 		TSubclassOf<UFactory> FactoryClass;
-		TSubclassOf<UAnimNextRigVMAsset> Class;
+		TSubclassOf<UUAFRigVMAsset> Class;
 		bool bEventGraphsAllowed = false;
 		bool bExpectExistingEventGraph = false; 
 		bool bAnimGraphsAllowed = false;
@@ -151,10 +151,10 @@ bool FEditor_AnimGraph_Graphs::RunTest(const FString& InParameters)
 		ON_SCOPE_EXIT{ FUtils::CleanupAfterTests(); };
 
 		UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), TestSetting.FactoryClass);
-		UAnimNextRigVMAsset* Asset = CastChecked<UAnimNextRigVMAsset>(Factory->FactoryCreateNew(TestSetting.Class, GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
+		UUAFRigVMAsset* Asset = CastChecked<UUAFRigVMAsset>(Factory->FactoryCreateNew(TestSetting.Class, GetTransientPackage(), TEXT("TestAsset"), RF_Transient, nullptr, nullptr, NAME_None));
 		UE_RETURN_ON_ERROR(Asset != nullptr, "FEditor_Graphs -> Failed to create asset");
 
-		UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+		UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 		UE_RETURN_ON_ERROR(EditorData != nullptr, "FEditor_Graphs -> Asset has no editor data.");
 
 		// AddEventGraph

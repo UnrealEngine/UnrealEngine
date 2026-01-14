@@ -62,8 +62,8 @@ FCommonOutlinerMode::FCommonOutlinerMode(SSceneOutliner* InOutliner, const TShar
 			const FStringView ItemCategoryPath = DragOverItem->GetCategoryPath();
 			if (!ItemCategoryPath.IsEmpty() )
 			{
-				const UAnimNextRigVMAsset* ThisAsset = DragOverItem->WeakOwner.Get();
-				const UAnimNextRigVMAsset* OtherAsset = DropCategoryItem->WeakOwner.Get();
+				const UUAFRigVMAsset* ThisAsset = DragOverItem->WeakOwner.Get();
+				const UUAFRigVMAsset* OtherAsset = DropCategoryItem->WeakOwner.Get();
 
 				const FText EntryCategoryText = FText::FromStringView(ItemCategoryPath);
 				const FText DragCategoryText = FText::FromString(DropCategoryItem->CategoryName);
@@ -101,8 +101,8 @@ FCommonOutlinerMode::FCommonOutlinerMode(SSceneOutliner* InOutliner, const TShar
 				const FText DropCategoryText = FText::FromString(DropCategoryItem->ParentCategoryName);
 				const FString NewCategoryName = FString(ItemCategoryPath) + TEXT("|") + DropCategoryItem->CategoryName;
 
-				UAnimNextRigVMAsset* ThisAsset = DroppedOnItem->WeakOwner.Get();
-				UAnimNextRigVMAsset* OtherAsset = DropCategoryItem->WeakOwner.Get();
+				UUAFRigVMAsset* ThisAsset = DroppedOnItem->WeakOwner.Get();
+				UUAFRigVMAsset* OtherAsset = DropCategoryItem->WeakOwner.Get();
 
 				if (ThisAsset && ThisAsset == OtherAsset && ItemCategoryPath != DropCategoryItem->CategoryPath)
 				{
@@ -135,8 +135,8 @@ FCommonOutlinerMode::FCommonOutlinerMode(SSceneOutliner* InOutliner, const TShar
 		TSharedPtr<FOutlinerCategoryItem> DropCategoryItem = CategoryDropOp->WeakItem.Pin();
 		if (DropCategoryItem.IsValid())
 		{
-			const UAnimNextRigVMAsset* ThisAsset = DragOverItem->SoftAsset.Get();
-			const UAnimNextRigVMAsset* OtherOwner = DropCategoryItem->WeakOwner.Get();
+			const UUAFRigVMAsset* ThisAsset = DragOverItem->SoftAsset.Get();
+			const UUAFRigVMAsset* OtherOwner = DropCategoryItem->WeakOwner.Get();
 
 			if (ThisAsset)
 			{
@@ -167,8 +167,8 @@ FCommonOutlinerMode::FCommonOutlinerMode(SSceneOutliner* InOutliner, const TShar
 			TSharedPtr<FOutlinerCategoryItem> DropCategoryItem = CategoryDropOp->WeakItem.Pin();
 			if (DropCategoryItem.IsValid())
 			{
-				UAnimNextRigVMAsset* ThisAsset = DroppedOnItem->SoftAsset.Get();
-				UAnimNextRigVMAsset* OtherAsset = DropCategoryItem->WeakOwner.Get();
+				UUAFRigVMAsset* ThisAsset = DroppedOnItem->SoftAsset.Get();
+				UUAFRigVMAsset* OtherAsset = DropCategoryItem->WeakOwner.Get();
 
 				if (ThisAsset)
 				{
@@ -198,8 +198,8 @@ FCommonOutlinerMode::FCommonOutlinerMode(SSceneOutliner* InOutliner, const TShar
 		TSharedPtr<FOutlinerCategoryItem> DropCategoryItem = CategoryDropOp->WeakItem.Pin();
 		if (DropCategoryItem.IsValid() && (DropCategoryItem.Get() != DragOverItem))
 		{
-			const UAnimNextRigVMAsset* ThisOwner = DragOverItem->WeakOwner.Get();
-			const UAnimNextRigVMAsset* OtherOwner = DropCategoryItem->WeakOwner.Get();
+			const UUAFRigVMAsset* ThisOwner = DragOverItem->WeakOwner.Get();
+			const UUAFRigVMAsset* OtherOwner = DropCategoryItem->WeakOwner.Get();
 
 			const FText OtherCategoryText = FText::FromString(DropCategoryItem->GetDisplayString());
 			const FText ThisParentCategoryText = FText::FromString(DragOverItem->ParentCategoryName);
@@ -249,8 +249,8 @@ FCommonOutlinerMode::FCommonOutlinerMode(SSceneOutliner* InOutliner, const TShar
 			const FString ThisCategoryName = DroppedOnItem->CategoryName;
 			const FString OtherCategoryName = DropCategoryItem->CategoryName;
 
-			UAnimNextRigVMAsset* ThisAsset = DroppedOnItem->WeakOwner.Get();
-			UAnimNextRigVMAsset* OtherAsset = DropCategoryItem->WeakOwner.Get();
+			UUAFRigVMAsset* ThisAsset = DroppedOnItem->WeakOwner.Get();
+			UUAFRigVMAsset* OtherAsset = DropCategoryItem->WeakOwner.Get();
 
 			const FText OtherCategoryText = FText::FromString(DropCategoryItem->GetDisplayString());
 			const FText ThisCategoryText = FText::FromString(DroppedOnItem->GetDisplayString());	
@@ -320,13 +320,13 @@ TSharedPtr<SWidget> FCommonOutlinerMode::CreateContextMenu()
 		{
 			if (const FOutlinerAssetItem* AssetItem = Item->CastTo<FOutlinerAssetItem>())
 			{
-				UAnimNextRigVMAsset* Asset = AssetItem->SoftAsset.Get();
+				UUAFRigVMAsset* Asset = AssetItem->SoftAsset.Get();
 				if(Asset == nullptr)
 				{
 					continue;
 				}
 
-				UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+				UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 				if(EditorData == nullptr)
 				{
 					continue;
@@ -598,7 +598,7 @@ void FCommonOutlinerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item)
 		{
 			if(FOutlinerAssetItem* AssetItem = Item->CastTo<FOutlinerAssetItem>())
 			{
-				if (UAnimNextRigVMAsset* Asset = AssetItem->WeakOwner.Get())
+				if (UUAFRigVMAsset* Asset = AssetItem->WeakOwner.Get())
 				{
 					const Workspace::FWorkspaceDocument& Document = WorkspaceEditor->GetFocusedWorkspaceDocument();	
 					const FWorkspaceOutlinerItemExport RelativeAssetExport = Document.Export.GetRelativeAssetExport(Asset);
@@ -627,11 +627,11 @@ void FCommonOutlinerMode::SetEntryExportAccessSpecifiersOnSelection(EAnimNextExp
 	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
 	if (Selection.Num() > 0)
 	{
-		TArray<UAnimNextRigVMAsset*> ObjectsToCompile;
-		TArray<IAnimNextRigVMExportInterface*> ExportsToChange;
+		TArray<UUAFRigVMAsset*> ObjectsToCompile;
+		TArray<IUAFRigVMExportInterface*> ExportsToChange;
 		Selection.ForEachItem<FOutlinerEntryItem>([&ObjectsToCompile](const FOutlinerEntryItem& SelectedItem)
 		{
-			if (UAnimNextRigVMAsset* OuterAsset = SelectedItem.WeakOwner.Get())
+			if (UUAFRigVMAsset* OuterAsset = SelectedItem.WeakOwner.Get())
 			{
 				if (OuterAsset->GetClass() && OuterAsset->GetClass() != UAnimNextSharedVariables::StaticClass())
 				{
@@ -707,13 +707,13 @@ void FCommonOutlinerMode::InitToolMenuContext(FToolMenuContext& InOutContext) co
 	{
 		if (const FOutlinerAssetItem* AssetItem = Item->CastTo<FOutlinerAssetItem>())
 		{
-			UAnimNextRigVMAsset* Asset = AssetItem->SoftAsset.Get();
+			UUAFRigVMAsset* Asset = AssetItem->SoftAsset.Get();
 			if(Asset == nullptr)
 			{
 				continue;
 			}
 
-			UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+			UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 			if(EditorData == nullptr)
 			{
 				continue;
@@ -866,7 +866,7 @@ void FCommonOutlinerMode::SaveAsset() const
 	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
 	Selection.ForEachItem<FOutlinerAssetItem>([](const FOutlinerAssetItem& AssetItem)
 	{
-		if (const UAnimNextRigVMAsset* Asset = AssetItem.SoftAsset.Get())
+		if (const UUAFRigVMAsset* Asset = AssetItem.SoftAsset.Get())
 		{
 			FEditorFileUtils::PromptForCheckoutAndSave({Asset->GetPackage()}, false, /*bPromptToSave=*/ false);
 		}
@@ -882,7 +882,7 @@ bool FCommonOutlinerMode::CanSaveAsset() const
 		{
 			if (const FOutlinerAssetItem* AssetItem = WeakItem.Pin()->CastTo<FOutlinerAssetItem>())
 			{
-				if (const UAnimNextRigVMAsset* Asset = AssetItem->SoftAsset.Get())
+				if (const UUAFRigVMAsset* Asset = AssetItem->SoftAsset.Get())
 				{
 					return Asset->GetPackage()->IsDirty();
 				}
@@ -893,7 +893,7 @@ bool FCommonOutlinerMode::CanSaveAsset() const
 	});
 }
 
-void FCommonOutlinerMode::GetAssets(TArray<TSoftObjectPtr<UAnimNextRigVMAsset>>& OutAssets) const
+void FCommonOutlinerMode::GetAssets(TArray<TSoftObjectPtr<UUAFRigVMAsset>>& OutAssets) const
 {
 	OutAssets.Append(static_cast<SCommonOutliner*>(SceneOutliner)->Assets);
 }

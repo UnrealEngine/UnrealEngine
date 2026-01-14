@@ -494,7 +494,7 @@ UUAFEngineSubsystem::UUAFEngineSubsystem()
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 #if WITH_EDITOR
-		OnCompileJobFinishedHandle = UAnimNextRigVMAsset::OnCompileJobFinished().AddUObject(this, &UUAFEngineSubsystem::OnCompileJobFinished);
+		OnCompileJobFinishedHandle = UUAFRigVMAsset::OnCompileJobFinished().AddUObject(this, &UUAFEngineSubsystem::OnCompileJobFinished);
 #endif
 
 		OnPreGarbageCollectHandle = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddLambda([]()
@@ -521,7 +521,7 @@ void UUAFEngineSubsystem::BeginDestroy()
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 #if WITH_EDITOR
-		UAnimNextRigVMAsset::OnCompileJobFinished().Remove(OnCompileJobFinishedHandle);
+		UUAFRigVMAsset::OnCompileJobFinished().Remove(OnCompileJobFinishedHandle);
 #endif
 
 		FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(OnPreGarbageCollectHandle);
@@ -530,7 +530,7 @@ void UUAFEngineSubsystem::BeginDestroy()
 }
 
 #if WITH_EDITOR
-void UUAFEngineSubsystem::OnCompileJobFinished(UAnimNextRigVMAsset* InAsset)
+void UUAFEngineSubsystem::OnCompileJobFinished(UUAFRigVMAsset* InAsset)
 {
 	using namespace UE::UAF;
 

@@ -15,7 +15,7 @@ namespace UE::UAF::Editor
 
 void FAnimNextRigVMAssetEditorDataCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
-	TSharedRef<IPropertyHandle> ExternalPackagesProperty = DetailBuilder.GetProperty(UAnimNextRigVMAssetEditorData::GetUsesExternalPackagesPropertyName());
+	TSharedRef<IPropertyHandle> ExternalPackagesProperty = DetailBuilder.GetProperty(UUAFRigVMAssetEditorData::GetUsesExternalPackagesPropertyName());
 	
 	TArray<TWeakObjectPtr<UObject>> Objects = DetailBuilder.GetSelectedObjects();
 	if(Objects.Num() != 1)
@@ -24,8 +24,8 @@ void FAnimNextRigVMAssetEditorDataCustomization::CustomizeDetails(IDetailLayoutB
 		return;
 	}
 
-	UAnimNextRigVMAsset* Asset = CastChecked<UAnimNextRigVMAsset>(Objects[0]);
-	UAnimNextRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+	UUAFRigVMAsset* Asset = CastChecked<UUAFRigVMAsset>(Objects[0]);
+	UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 	if(EditorData == nullptr)
 	{
 		ExternalPackagesProperty->MarkHiddenByCustomization();
@@ -61,7 +61,7 @@ void FAnimNextRigVMAssetEditorDataCustomization::CustomizeDetails(IDetailLayoutB
 		})
 		.OnClicked_Lambda([Asset, EditorData]() mutable
 		{
-			UAnimNextRigVMAssetEditorData::SetUseExternalPackages(TArrayView<UAnimNextRigVMAsset*>(&Asset, 1), !EditorData->IsUsingExternalPackages());
+			UUAFRigVMAssetEditorData::SetUseExternalPackages(TArrayView<UUAFRigVMAsset*>(&Asset, 1), !EditorData->IsUsingExternalPackages());
 			return FReply::Handled();
 		})
 	]

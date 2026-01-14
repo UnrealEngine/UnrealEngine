@@ -8,7 +8,7 @@
 
 class UAnimNextSharedVariables;
 class UAnimNextSharedVariableNode;
-class UAnimNextRigVMAssetEditorData;
+class UUAFRigVMAssetEditorData;
 
 /**
   * Implements AnimNext RigVM controller extensions

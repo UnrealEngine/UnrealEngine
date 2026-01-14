@@ -7,7 +7,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 
-class UAnimNextRigVMAsset;
+class UUAFRigVMAsset;
 class FTextFilterExpressionEvaluator;
 class SSearchBox;
 
@@ -121,7 +121,7 @@ private:
 	};
 
 	FAssetData CurrentAsset;
-	TWeakObjectPtr<UAnimNextRigVMAsset> WeakCurrentAsset;
+	TWeakObjectPtr<UUAFRigVMAsset> WeakCurrentAsset;
 	FOnRigVMFunctionPicked OnRigVMFunctionPicked;
 	FSimpleDelegate OnNewFunction;
 	TAttribute<FText> FunctionName;
