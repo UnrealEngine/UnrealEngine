@@ -2075,7 +2075,7 @@ private:
         }
 
         bool bSpecialException = false;
-        bSpecialException |= IsEpicInternalLocalizationDefinition(Definition);
+        bSpecialException |= IsEpicInternalSpecialException(Definition);
 
         if (AccessLevel._Kind == SAccessLevel::EKind::EpicInternal
             && !_bIncludeEpicInternalDefinitions
@@ -2278,7 +2278,7 @@ private:
 
         // Make a special exception for localization related functionality that 
         // is epic_internal and needs to be visible to user code
-        bSpecialException |= IsEpicInternalLocalizationDefinition(Definition);
+        bSpecialException |= IsEpicInternalSpecialException(Definition);
 
         // @HACK: https://jira.it.epicgames.com/browse/SOL-8201 These fields were accidentally marked <public> in 36.00 but should have been <private>.
         if (VerseFN::UploadedAtFNVersion::ForcePublicInternalTransformsOnTransformComponent(_Package._UploadedAtFNVersion))
@@ -2453,17 +2453,31 @@ private:
         return GenerateIdentifierWithQualifierIfNeeded(IntrinsicName, _Program.GetSymbols()->AddChecked(IntrinsicName), SQualifier::NominalType(_Program._VerseModule), _CurrentScope);
     }
 
-    // Temporary helper function for identifying localization-related definitions 
-    // that are EpicInternal but are required to appear in the digest for user code
-    // to see.
-    bool IsEpicInternalLocalizationDefinition(const CDefinition& Definition) const
+    // Temporary helper function for identifying definitions that are EpicInternal but are required
+    // to appear in the digest for user code to see.
+    bool IsEpicInternalSpecialException(const CDefinition& Definition) const
     {
+        if (Definition.DerivedAccessLevel()._Kind != SAccessLevel::EKind::EpicInternal)
+        {
+            return false;
+        }
+
         bool Result = false;
 
-        Result |= (Definition.DerivedAccessLevel()._Kind == SAccessLevel::EKind::EpicInternal) && Definition.AsNameStringView() == "MakeMessageInternal";
-        Result |= (Definition.DerivedAccessLevel()._Kind == SAccessLevel::EKind::EpicInternal) && Definition.AsNameStringView() == "MakeLocalizableValue";
-        Result |= (Definition.DerivedAccessLevel()._Kind == SAccessLevel::EKind::EpicInternal) && Definition.AsNameStringView() == "LocalizeValue";
-        Result |= (Definition.DerivedAccessLevel()._Kind == SAccessLevel::EKind::EpicInternal) && Definition.AsNameStringView().StartsWith("localizable_");
+        // localization
+        {
+            Result |= Definition.AsNameStringView() == "MakeMessageInternal";
+            Result |= Definition.AsNameStringView() == "MakeLocalizableValue";
+            Result |= Definition.AsNameStringView() == "LocalizeValue";
+            Result |= Definition.AsNameStringView().StartsWith("localizable_");
+        }
+
+        // <predicts>
+        {
+            const CUTF8String Path = GetQualifiedNameString(Definition);
+            Result |= Path == "(/Verse.org/Predicts:)PredictsServerRegisterObject";
+            Result |= Path == "(/Verse.org/Predicts:)PredictsIsRunningOnServer";
+        }
 
         return Result;
     }
