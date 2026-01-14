@@ -5,6 +5,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "Math/GuardedInt.h"
+#include "Templates/TypeHash.h"
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMRational.h"
 
@@ -376,7 +377,7 @@ inline uint32 VInt::AsUint32() const
 	return static_cast<uint32>(AsInt64());
 }
 
-inline uint32 GetTypeHash(VInt Int)
+AUTORTFM_OPEN inline uint32 GetTypeHash(VInt Int)
 {
 	if (Int.IsInt32())
 	{
