@@ -582,23 +582,23 @@ void UPoseSearchTrajectoryLibrary::UpdatePrediction_SimulateMontage(const UObjec
 
 	float AccumulatedSeconds = DeltaTime;
 
-	const ACharacter* Character = Cast<ACharacter>(InContext);
-	if (!Character)
+	const AActor* OwningActor = Cast<AActor>(InContext);
+	if (!OwningActor)
 	{
 		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(InContext))
 		{
-			Character = Cast<ACharacter>(AnimInstance->GetOwningActor());
+			OwningActor = Cast<AActor>(AnimInstance->GetOwningActor());
 		}
 		else if (const UActorComponent* AnimNextComponent = Cast<UActorComponent>(InContext))
 		{
-			Character = Cast<ACharacter>(AnimNextComponent->GetOwner());
+			OwningActor = Cast<AActor>(AnimNextComponent->GetOwner());
 		}
 	}
 
 	UMotionWarpingComponent* WarpingComp = InWarpingComponent;
 	if (!WarpingComp && bSimulateWarping)
 	{
-		WarpingComp = Character ? Character->FindComponentByClass<UMotionWarpingComponent>() : nullptr;
+		WarpingComp = OwningActor ? OwningActor->FindComponentByClass<UMotionWarpingComponent>() : nullptr;
 	}
 	UMotionWarpingMontageTrajectoryAdapter* PredictionAdapter = nullptr;
 
@@ -780,20 +780,22 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGenerateWarpedTransformTrajectory(c
 	InitTrajectorySamples(InOutTrajectory, TrajectoryDataDerived.Position, TrajectoryDataDerived.Facing, TrajectoryDataSampling, InDeltaTime);
 	UpdateHistory_TransformHistory(InOutTrajectory, TrajectoryDataDerived.Position, TrajectoryDataDerived.Velocity, TrajectoryDataSampling, InDeltaTime);
 
-	const ACharacter* Character = Cast<ACharacter>(InContext);
-	if (!Character)
+	FAnimMontageInstance* AnimMontageInstance = nullptr;
+
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(InContext))
 	{
-		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(InContext))
-		{
-			Character = Cast<ACharacter>(AnimInstance->GetOwningActor());
-		}
-		else if (const UActorComponent* AnimNextComponent = Cast<UActorComponent>(InContext))
-		{
-			Character = Cast<ACharacter>(AnimNextComponent->GetOwner());
-		}
+		AnimMontageInstance = AnimInstance->GetActiveMontageInstance();
+	}
+	else if (const ACharacter* Character = Cast<ACharacter>(InContext))
+	{
+		AnimMontageInstance = Character->GetRootMotionAnimMontageInstance();
+	}
+	else if (const UActorComponent* AnimNextComponent = Cast<UActorComponent>(InContext))
+	{
+		ACharacter* OwningCharacter = Cast<ACharacter>(AnimNextComponent->GetOwner());
+		AnimMontageInstance = OwningCharacter ? OwningCharacter->GetRootMotionAnimMontageInstance() : nullptr;
 	}
 
-	const FAnimMontageInstance* AnimMontageInstance = Character ? Character->GetRootMotionAnimMontageInstance() : nullptr;
 	if (AnimMontageInstance && bSimulateMontages)
 	{
 		UpdatePrediction_SimulateMontage(InContext, AnimMontageInstance, InOutTrajectory, InTrajectoryData, TrajectoryDataDerived, TrajectoryDataSampling, InDeltaTime, bSimulateWarping);
@@ -913,7 +915,34 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTransformTrajectoryWithPred
 	InOutTrajectory.Samples[InTrajectoryHistoryCount].Position = CurrentPosition;
 	InOutTrajectory.Samples[InTrajectoryHistoryCount].Facing = CurrentFacing;
 
-	if (InPredictor != nullptr)
+	auto TryGenerateTrajectoryWithMontage = [&]()
+	{
+		if (GVarPoseSearchTrajectoryUseWarpedMontage && InPredictor.GetObject())
+		{
+			if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(InPredictor.GetObject()->GetOuter()))
+			{
+				if (FAnimMontageInstance* AnimMontageInstance = AnimInstance->GetActiveMontageInstance())
+				{
+					bool bSimulateWarping = true;
+					bool bSimulateCharacterMovement = false;
+
+					// When not simulating CMC, simulate montage only needs current position / facing
+					FPoseSearchTrajectoryData TrajectoryData;
+					FPoseSearchTrajectoryData::FDerived TrajectoryDataDerived;
+					TrajectoryDataDerived.Position = CurrentPosition;
+					TrajectoryDataDerived.Facing = CurrentFacing;
+
+					UpdatePrediction_SimulateMontage(AnimInstance, AnimMontageInstance, InOutTrajectory, TrajectoryData, TrajectoryDataDerived, TrajectoryDataSampling, InDeltaTime, bSimulateWarping, bSimulateCharacterMovement);
+
+					return true;
+				}
+			}
+		}
+
+		return false;
+	};
+
+	if (InPredictor && !TryGenerateTrajectoryWithMontage())
 	{
 		InPredictor->Predict(InOutTrajectory, InTrajectoryPredictionCount, InPredictionSamplingInterval, InTrajectoryHistoryCount);
 	}
