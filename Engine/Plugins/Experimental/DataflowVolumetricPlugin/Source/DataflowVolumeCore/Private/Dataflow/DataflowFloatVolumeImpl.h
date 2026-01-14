@@ -157,6 +157,22 @@ namespace UE::DataflowVolume::Private
 			const EDataflowVolumeSDFCombineInterpolation InInterpolation,
 			const bool InPruneDegenerateTiles,
 			const float InPruneTol) const;
+
+		void VolumeToSpheresWithRelaxation(
+			const int32 InPointCount,
+			const int32 InScatterRandomSeed,
+			const float InMinRadius,
+			const float InMaxRadius,
+			const int32 InRandomSeed,
+			const float InIsoValue,
+			const float InSpread,
+			const bool InRemoveSpheres,
+			const bool InApplyRelaxation,
+			const int32 InSteps,
+			const float InStepScalar,
+			const bool InCorrectAgainstSurface,
+			const float InDistanceThreshold,
+			TArray<FSphere>& OutSpheres) const;
 	};
 }
 

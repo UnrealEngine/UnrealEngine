@@ -1287,5 +1287,43 @@ namespace UE::DataflowVolume::Private
 
 		return false;
 	}
+
+	/* --------------------------------------------------------------------------------------------------------------- */
+
+	void FDataflowFloatVolumeImpl::VolumeToSpheresWithRelaxation(
+		const int32 InPointCount,
+		const int32 InScatterRandomSeed,
+		const float InMinRadius,
+		const float InMaxRadius,
+		const int32 InRandomSeed,
+		const float InIsoValue,
+		const float InSpread,
+		const bool InRemoveSpheres,
+		const bool InApplyRelaxation,
+		const int32 InSteps,
+		const float InStepScalar,
+		const bool InCorrectAgainstSurface,
+		const float InDistanceThreshold,
+		TArray<FSphere>& OutSpheres) const
+	{
+		if (FloatGrid)
+		{
+			openvdb::FloatGrid::ConstPtr GridPtr = openvdb::gridConstPtrCast<openvdb::FloatGrid>(FloatGrid);
+
+			std::vector<openvdb::Vec4s> Spheres;
+
+			VolumeToSpheresWithRelaxationProc(*GridPtr,
+				Spheres, InPointCount, InScatterRandomSeed, InMinRadius, InMaxRadius, InRandomSeed,
+				InIsoValue, InSpread, InRemoveSpheres, InApplyRelaxation, InSteps, InStepScalar, InCorrectAgainstSurface, InDistanceThreshold);
+
+			const int32 NumSpheres = Spheres.size();
+			OutSpheres.SetNum(NumSpheres);
+
+			for (int32 Idx = 0; Idx < NumSpheres; ++Idx)
+			{
+				OutSpheres[Idx] = FSphere(FVector(Spheres[Idx].x(), Spheres[Idx].y(), Spheres[Idx].z()), Spheres[Idx].w());
+			}
+		}
+	}
 }
 

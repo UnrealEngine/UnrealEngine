@@ -460,3 +460,48 @@ FDataflowFloatVolume FDataflowFloatVolume::VolumeCombine(
 	return FDataflowFloatVolume();
 }
 
+/* --------------------------------------------------------------------------------------------------------------- */
+
+void FDataflowFloatVolume::VolumeToSpheresWithRelaxation(
+	const int32 InPointCount,
+	const int32 InScatterRandomSeed,
+	const float InMinRadius,
+	const float InMaxRadius,
+	const int32 InRandomSeed,
+	const float InIsoValue,
+	const float InSpread,
+	const bool InRemoveSpheres,
+	const bool InApplyRelaxation,
+	const int32 InSteps,
+	const float InStepScalar,
+	const bool InCorrectAgainstSurface,
+	const float InDistanceThreshold,
+	TArray<FSphere>& OutSpheres) const
+{
+	using namespace UE::DataflowVolume::Private;
+
+	if (TSharedPtr<const FDataflowFloatVolumeImpl> FloatVolumeImpl = GetFloatVolumeImpl())
+	{
+		FloatVolumeImpl->VolumeToSpheresWithRelaxation(
+			InPointCount,
+			InScatterRandomSeed,
+			InMinRadius,
+			InMaxRadius,
+			InRandomSeed,
+			InIsoValue,
+			InSpread,
+			InRemoveSpheres,
+			InApplyRelaxation,
+			InSteps,
+			InStepScalar,
+			InCorrectAgainstSurface,
+			InDistanceThreshold,
+			OutSpheres);
+	}
+}
+
+
+
+
+
+

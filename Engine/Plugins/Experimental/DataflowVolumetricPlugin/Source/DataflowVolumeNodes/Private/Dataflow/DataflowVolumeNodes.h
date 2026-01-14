@@ -437,15 +437,6 @@ private:
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override
-	{
-		return true;
-	}
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif
-
 public:
 	FVolumeToSpheresDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
@@ -967,6 +958,105 @@ private:
 public:
 	FVolumeTextureTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
+
+/**
+ *
+ * 
+ *
+ */
+USTRUCT(meta = (Experimental, DataflowVolume))
+struct FVolumeToSpheresWithRelaxationDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FVolumeToSpheresWithRelaxationDataflowNode, "VolumeToSpheresWithRelaxation", "Volume|Utilities", "")
+
+private:
+	/** Float volume */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowFloatVolume FloatVolume;
+
+	/** Number of points to scatter inside of the volume */
+	UPROPERTY(EditAnywhere, Category = "PointScatter", meta = (DataflowInput, UIMin = 0, ClampMin = 0));
+	int32 PointCount = 100;
+
+	/** Random seed for scatter */
+	UPROPERTY(EditAnywhere, Category = "PointScatter", meta = (DataflowInput, UIMin = 0, ClampMin = 0));
+	int32 ScatterRandomSeed = 0;
+
+	/** Spread for OpenVDB scatter */
+	UPROPERTY(EditAnywhere, Category = "PointScatter", meta = (DataflowInput, UIMin = 0, ClampMin = 0, UIMax = 1, ClampMax = 1));
+	float Spread = 1.f;
+
+	/** Minimum radius for spheres */
+	UPROPERTY(EditAnywhere, Category = "Spheres", meta = (DataflowInput, DisplayName = "Minimum Radius", UIMin = 0.001, ClampMin = 0.001f));
+	float MinRadius = 1.f;
+
+	/** Maximum radius for spheres */
+	UPROPERTY(EditAnywhere, Category = "Spheres", meta = (DataflowInput, DisplayName = "Maximum Radius", UIMin = 0.001, ClampMin = 0.001f));
+	float MaxRadius = 10.f;
+
+	/** Random seed for radius */
+	UPROPERTY(EditAnywhere, Category = "Spheres", meta = (DataflowInput, UIMin = 0, ClampMin = 0));
+	int32 RandomSeed = 0;
+
+	/** Isovalue used for scattering */
+	UPROPERTY(EditAnywhere, Category = "Spheres", meta = (DataflowInput));
+	float IsoValue = 0.f;
+
+	/** Remove spheres which are completely inside of another sphere */
+	UPROPERTY(EditAnywhere, Category = "Spheres");
+	bool bRemoveEmbededSpheres = true;
+
+	/** Apply relaxation to the remaining spheres after removal */
+	UPROPERTY(EditAnywhere, Category = "Relaxation");
+	bool bApplyRelaxation = true;
+
+	/** Number of steps in the relaxation */
+	UPROPERTY(EditAnywhere, Category = "Relaxation", meta = (DataflowInput, UIMin = 1, ClampMin = 1, EditCondition = "bApplyRelaxation"));
+	int32 Steps = 10;
+
+	/** Scale the displacement applied to separate spheres */
+	UPROPERTY(EditAnywhere, Category = "Relaxation", meta = (DataflowInput, UIMin = 0, ClampMin = 0.f, EditCondition = "bApplyRelaxation"));
+	float StepScalar = 1.f;
+
+	/** Move spheres so their distance from the isosurface equals to DistanceThreshold */
+	UPROPERTY(EditAnywhere, Category = "Relaxation", meta = (DisplayName = "Correct against Isosurface", EditCondition = "bApplyRelaxation"));
+	bool bCorrectAgainstSurface = true;
+	
+	/** Amount allowed of a sphere to be outside of the isosurface */
+	UPROPERTY(EditAnywhere, Category = "Relaxation", meta = (DataflowInput, ClampMin = 0.f, EditCondition = "bApplyRelaxation && bCorrectAgainstSurface"));
+	float DistanceThreshold = 0.f;
+
+	/** Output spheres */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FSphere> Spheres;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FVolumeToSpheresWithRelaxationDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 namespace UE::Dataflow
 {

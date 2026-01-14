@@ -47,6 +47,8 @@ namespace UE::Dataflow
 
 		// Terminal
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVolumeTextureTerminalNode);
+
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVolumeToSpheresWithRelaxationDataflowNode);
 	}
 }
 
@@ -683,11 +685,6 @@ FVolumeToSpheresDataflowNode_v2::FVolumeToSpheresDataflowNode_v2(const UE::Dataf
 	RegisterInputConnection(&MaxNumberOfPointsPerVoxel).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterOutputConnection(&Collection);
 	RegisterOutputConnection(&Spheres);
-
-	DebugDrawRenderSettings.RenderType = EDataflowDebugDrawRenderType::Wireframe;
-	DebugDrawRenderSettings.bTranslucent = false;
-	DebugDrawRenderSettings.Color = FLinearColor::Blue;
-	DebugDrawRenderSettings.LineWidthMultiplier = 1.5f;
 }
 
 void FVolumeToSpheresDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -786,82 +783,6 @@ void FVolumeToSpheresDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, 
 		SetValue(Context, TArray<FSphere>(), &Spheres);
 	}
 }
-
-#if WITH_EDITOR
-bool FVolumeToSpheresDataflowNode_v2::CanDebugDrawViewMode(const FName& ViewModeName) const
-{
-	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
-}
-
-void FVolumeToSpheresDataflowNode_v2::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
-{
-	using namespace UE::Dataflow::Overlay;
-
-	if (DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned)
-	{
-		FString OverlayEvaluateResultString;
-
-		const FDataflowOutput* SpheresOutput = FindOutput(&Spheres);
-		if (SpheresOutput)
-		{
-			const TArray<FSphere>& OutSpheres = SpheresOutput->GetValue(Context, Spheres);
-			//			const FDataflowFloatVolume& OutFloatVolume = this->GetOutputValue(Context, FloatVolume);
-
-			DebugDrawRenderSettings.SetDebugDrawSettings(DataflowRenderingInterface);
-
-			float MinRad = FLT_MAX, MaxRad = -FLT_MAX, SumRad = 0;
-			for (const FSphere& Sphere : OutSpheres)
-			{
-				if (Sphere.W < MinRad)
-				{
-					MinRad = Sphere.W;
-				}
-				if (Sphere.W > MaxRad)
-				{
-					MaxRad = Sphere.W;
-				}
-
-				SumRad += Sphere.W;
-
-				if (bDrawSphereCenters)
-				{
-					DataflowRenderingInterface.DrawPoint(Sphere.Center);
-				}
-
-				if (bDrawSpheres)
-				{
-					DataflowRenderingInterface.DrawSphere(Sphere.Center, Sphere.W);
-				}
-			}
-
-			if (OutSpheres.Num())
-			{
-				const int32 NumSpheres = OutSpheres.Num();
-				const float MeanRad = SumRad / (float)NumSpheres;
-
-				OverlayEvaluateResultString.Appendf(TEXT("Number of Spheres: %d\nMin radius: %3.3f\nMax radius: %3.3f\nMedian radius: %3.3f\n"),
-					NumSpheres,
-					MinRad,
-					MaxRad,
-					MeanRad);
-			}
-			else
-			{
-				OverlayEvaluateResultString.Appendf(TEXT("Number of Spheres: 0\nMin radius: 0.000\nMax radius: 0.000\nMedian radius: 0.000\n"));
-			}
-		}
-
-		// ------------------------------------------------------------------------------------------------------
-		// Overlay
-		TArray<FString> OverlayStrArr;
-		OverlayStrArr.Add(BuildOverlayNodeInfoString(this));
-		OverlayStrArr.Add(OverlayEvaluateResultString);
-		FString OverlayStr = BuildOverlayFinalString(OverlayStrArr);
-		DataflowRenderingInterface.DrawOverlayText(OverlayStr);
-		// ------------------------------------------------------------------------------------------------------
-	}
-}
-#endif
 
 /* --------------------------------------------------------------------------------------------- */
 
@@ -2172,3 +2093,61 @@ void FVolumeTextureTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Da
 
 /* --------------------------------------------------------------------------------------------- */
 
+FVolumeToSpheresWithRelaxationDataflowNode::FVolumeToSpheresWithRelaxationDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&FloatVolume);
+	RegisterInputConnection(&PointCount).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&ScatterRandomSeed).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&Spread).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MinRadius).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MaxRadius).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&RandomSeed).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&IsoValue).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&Steps).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&StepScalar).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&DistanceThreshold).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterOutputConnection(&Spheres);
+}
+
+void FVolumeToSpheresWithRelaxationDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Spheres))
+	{
+		TArray<FSphere> OutSpheres;
+
+		if (IsConnected(&FloatVolume))
+		{
+			const FDataflowFloatVolume& InFloatVolume = GetValue(Context, &FloatVolume);
+			const int32 InPointCount = GetValue(Context, &PointCount);
+			const int32 InScatterRandomSeed = GetValue(Context, &ScatterRandomSeed);
+			const float InSpread = GetValue(Context, &Spread);
+			const float InMinRadius = GetValue(Context, &MinRadius);
+			const float InMaxRadius = GetValue(Context, &MaxRadius);
+			const int32 InRandomSeed = GetValue(Context, &RandomSeed);
+			const float InIsoValue = GetValue(Context, &IsoValue);
+			const int32 InSteps = GetValue(Context, &Steps);
+			const float InStepScalar = GetValue(Context, &StepScalar);
+			const float InDistanceThreshold = GetValue(Context, &DistanceThreshold);
+
+			// Compute sphere packing
+			InFloatVolume.VolumeToSpheresWithRelaxation(
+				InPointCount,
+				InScatterRandomSeed,
+				InMinRadius,
+				InMaxRadius,
+				InRandomSeed,
+				InIsoValue,
+				InSpread,
+				bRemoveEmbededSpheres,
+				bApplyRelaxation,
+				InSteps,
+				InStepScalar,
+				bCorrectAgainstSurface,
+				InDistanceThreshold,
+				OutSpheres);
+		}
+
+		SetValue(Context, MoveTemp(OutSpheres), &Spheres);
+	}
+}
