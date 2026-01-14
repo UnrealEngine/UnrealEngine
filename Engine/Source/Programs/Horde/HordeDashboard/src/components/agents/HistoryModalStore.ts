@@ -14,6 +14,22 @@ type LeaseTooltip = {
    sample?: GetAgentTelemetrySampleResponse;
 }
 
+export type ProcessedLease = {
+   lease: GetAgentLeaseResponse;
+   startX: number;
+   endX: number | null;
+   startPercent: number;
+   endPercent: number | null;
+}
+
+export type ProcessedTelemetryData = {
+   samples: GetAgentTelemetrySampleResponse[];
+   leases: GetAgentLeaseResponse[];
+   processedLeases: ProcessedLease[];
+   minTime: Date;
+   maxTime: Date;
+}
+
 type InfoPanelItem = {
    key: string;
    name: string;
@@ -24,6 +40,96 @@ type InfoPanelItem = {
 type InfoPanelSubItem = {
    name: string;
    value: string;
+}
+
+export function processLeaseData(
+   samples: GetAgentTelemetrySampleResponse[],
+   leases: GetAgentLeaseResponse[],
+   sparkWidth: number
+): ProcessedTelemetryData | null {
+   if (!samples.length) {
+      return null;
+   }
+
+   const minTime = samples[0].time;
+   const maxTime = samples[samples.length - 1].time;
+   const minTimeMs = new Date(minTime).getTime();
+   const maxTimeMs = new Date(maxTime).getTime();
+   const timeRangeMs = maxTimeMs - minTimeMs;
+
+   if (timeRangeMs <= 0) {
+      return null;
+   }
+
+   const processedLeases: ProcessedLease[] = [];
+
+   // Sparklines distributes points evenly by index, so we need to find which
+   // sample index corresponds to the lease time and interpolate the position
+   const numSamples = samples.length;
+
+   // Helper to find interpolated position for a given time
+   const findInterpolatedPosition = (targetMs: number): number => {
+      // Clamp to visible range
+      if (targetMs <= minTimeMs) return 0;
+      if (targetMs >= maxTimeMs) return 1;
+
+      // Find the two samples that bracket the target time
+      for (let i = 0; i < numSamples - 1; i++) {
+         const currentMs = new Date(samples[i].time).getTime();
+         const nextMs = new Date(samples[i + 1].time).getTime();
+
+         if (targetMs >= currentMs && targetMs <= nextMs) {
+            // Interpolate between sample i and i+1
+            const timeFraction = (targetMs - currentMs) / (nextMs - currentMs);
+            const idxFraction = (i + timeFraction) / (numSamples - 1);
+            return idxFraction;
+         }
+      }
+
+      // Fallback: use time-based percentage
+      return (targetMs - minTimeMs) / timeRangeMs;
+   };
+
+   for (const lease of leases) {
+      const leaseStartMs = new Date(lease.startTime).getTime();
+      const leaseEndMs = lease.finishTime ? new Date(lease.finishTime).getTime() : null;
+
+      // Skip leases entirely outside the visible range
+      if (leaseEndMs !== null && leaseEndMs < minTimeMs) {
+         continue;
+      }
+      if (leaseStartMs > maxTimeMs) {
+         continue;
+      }
+
+      // Calculate start position with interpolation
+      const startPercent = findInterpolatedPosition(leaseStartMs);
+      const startX = startPercent * sparkWidth;
+
+      // Calculate end position with interpolation
+      let endPercent: number | null = null;
+      let endX: number | null = null;
+      if (leaseEndMs !== null) {
+         endPercent = findInterpolatedPosition(leaseEndMs);
+         endX = endPercent * sparkWidth;
+      }
+
+      processedLeases.push({
+         lease,
+         startX,
+         endX,
+         startPercent,
+         endPercent
+      });
+   }
+
+   return {
+      samples,
+      leases,
+      processedLeases,
+      minTime,
+      maxTime
+   };
 }
 
 class HistoryModalStore {
