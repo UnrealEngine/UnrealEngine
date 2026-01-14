@@ -7,6 +7,8 @@
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 
+#import <Foundation/NSURLSession.h>
+
 FApplePlatformBackgroundHttpRequest::FApplePlatformBackgroundHttpRequest()
 	: DownloadId(FBackgroundURLSessionHandler::InvalidDownloadId)
 {

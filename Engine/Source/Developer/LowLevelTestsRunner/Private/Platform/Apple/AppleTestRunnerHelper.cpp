@@ -3,6 +3,16 @@
 
 #if PLATFORM_IOS || PLATFORM_MAC
 
+#pragma push_macro("FVector")
+#define FVector FVectorWorkaround
+
+#import <CoreFoundation/CFRunLoop.h>
+#import <Foundation/Foundation.h>
+
+#undef FVector
+
+#pragma pop_macro("FVector")
+
 #include "TestRunner.h"
 
 @implementation AppleTestsRunnerHelper

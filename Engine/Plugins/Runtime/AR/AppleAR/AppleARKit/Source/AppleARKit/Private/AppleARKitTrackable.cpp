@@ -3,6 +3,10 @@
 #include "AppleARKitTrackable.h"
 #include "AppleARKitTextures.h"
 
+#if PLATFORM_IOS
+#import <Metal/MTLTexture.h>
+#endif
+
 UAppleARKitEnvironmentCaptureProbe::UAppleARKitEnvironmentCaptureProbe()
 	: Super()
 	, ARKitEnvironmentTexture(nullptr)

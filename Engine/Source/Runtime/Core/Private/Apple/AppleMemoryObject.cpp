@@ -30,6 +30,10 @@ extern "C" int proc_pid_rusage(int pid, int flavor, rusage_info_t *buffer)
 	__OSX_AVAILABLE_STARTING(__MAC_10_9, __IPHONE_7_0);
 #endif
 
+#include "HAL/UnrealMemory.h"
+#include "HAL/PlatformMath.h"
+#include "Templates/AlignmentTemplates.h"
+
 NS_ASSUME_NONNULL_BEGIN
 
 /** 

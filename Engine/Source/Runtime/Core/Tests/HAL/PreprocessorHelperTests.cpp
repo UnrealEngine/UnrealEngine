@@ -2,6 +2,7 @@
 
 #include "HAL/PreprocessorHelpers.h"
 
+#include "Misc/CString.h"
 #include "Tests/TestHarnessAdapter.h"
 
 #if WITH_TESTS
