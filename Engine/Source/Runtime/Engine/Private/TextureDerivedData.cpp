@@ -2994,7 +2994,7 @@ static void SerializePlatformData(
 		if (bStreamable)
 	#endif
 		{
-			check(Texture->IsPossibleToStream());
+			check(Texture && Texture->IsPossibleToStream());
 
 			int32 NumNonStreamingMips = PlatformData->GetNumNonStreamingMips(/*bIsStreamingPossible*/ true);
 			// NumMips has been reduced by FirstMipToSerialize (LODBias)
