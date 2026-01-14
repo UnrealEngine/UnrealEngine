@@ -16,6 +16,11 @@ class IPropertyHandle;
 struct FMeshResizingRBFInterpolationData;
 struct FMeshResizingCustomRegion;
 
+namespace UE::Dataflow
+{
+	class FContext;
+}
+
 namespace UE::Chaos::ClothAsset
 {
 	/**
@@ -28,6 +33,7 @@ namespace UE::Chaos::ClothAsset
 		static void AddSimPatternsFromSkeletalMeshSection(const TSharedRef<FManagedArrayCollection>& ClothCollection, const FSkeletalMeshLODModel& SkeletalMeshModel, const int32 SectionIndex, const int32 UVChannelIndex, const FVector2f& UVScale, bool bImportNormals = false, TArray<int32>* OutSim2DToSourceVertex = nullptr);
 
 		static void LogAndToastWarning(const FDataflowNode& DataflowNode, const FText& Headline, const FText& Details);
+		static void LogAndToastWarning(UE::Dataflow::FContext& Context, const FDataflowNode& DataflowNode, const FText& Headline, const FText& Details);
 
 		/**
 		 * Turn a string into a valid collection group or attribute name.

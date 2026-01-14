@@ -77,13 +77,13 @@ void FChaosClothAssetAddStitchNode::Evaluate(UE::Dataflow::FContext& Context, co
 				}
 				else
 				{
-					FClothDataflowTools::LogAndToastWarning(*this,
-						LOCTEXT("SelectionTypeNotCorrectHeadline", "Invalid selection group."),
+					Context.Warning(
 						FText::Format(LOCTEXT("SelectionTypeNotCorrectDetails", "Selection \"{0}\" does not have its index dependency group set to \"{1}\" or \"{2}\"."),
 							FText::FromName(InSelectionName),
 							FText::FromName(ClothCollectionGroup::SimVertices2D),
-							FText::FromName(ClothCollectionGroup::SimVertices3D)));
-
+							FText::FromName(ClothCollectionGroup::SimVertices3D))
+						,this, Out
+					);
 				}
 
 				if (!StitchPairs.IsEmpty())

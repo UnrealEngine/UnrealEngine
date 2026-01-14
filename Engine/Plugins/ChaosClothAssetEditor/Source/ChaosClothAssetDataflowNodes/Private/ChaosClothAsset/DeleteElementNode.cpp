@@ -315,10 +315,11 @@ void FChaosClothAssetDeleteElementNode::Evaluate(UE::Dataflow::FContext& Context
 					}
 					else
 					{
-						FClothDataflowTools::LogAndToastWarning(*this,
-							LOCTEXT("SelectionTypeNotCorrectHeadline", "Invalid selection group."),
+						Context.Warning(
 							FText::Format(LOCTEXT("SelectionTypeNotCorrectDetails", "Selection \"{0}\" does not have its index dependency group set to a type known to the DeleteElement node."),
-								FText::FromName(InSelectionName)));
+								FText::FromName(InSelectionName))
+							,this, Out
+						);
 
 					}
 

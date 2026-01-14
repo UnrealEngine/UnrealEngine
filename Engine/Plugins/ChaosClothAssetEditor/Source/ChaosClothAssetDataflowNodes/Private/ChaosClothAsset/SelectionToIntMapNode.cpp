@@ -41,6 +41,7 @@ void FChaosClothAssetSelectionToIntMapNode::Evaluate(UE::Dataflow::FContext& Con
 			{
 				const FName& SelectionGroup = SelectionFacade.GetSelectionGroup(InSelectionName);
 
+				bool bValidMap = true;
 				bool bIsNewMap = false;
 				if (!ClothFacade.HasUserDefinedAttribute<int32>(InIntMapName, SelectionGroup))
 				{
@@ -50,37 +51,42 @@ void FChaosClothAssetSelectionToIntMapNode::Evaluate(UE::Dataflow::FContext& Con
 					}
 					else
 					{
-						FClothDataflowTools::LogAndToastWarning(*this,
-							LOCTEXT("IntMapNameInvalidHeadline", "Invalid Int Map Name."),
+						bValidMap = false;
+						Context.Warning(
 							FText::Format(LOCTEXT("IntMapNameInvalidDetails", "Could not create (or find) int map with name \"{0}\" in group \"{1}\""),
 								FText::FromName(InIntMapName),
-								FText::FromName(SelectionGroup)));
+								FText::FromName(SelectionGroup))
+							, this, Out
+						);
 					}
 				}
-
-				TArrayView<int32> IntMap = ClothFacade.GetUserDefinedAttribute<int32>(InIntMapName, SelectionGroup);
-
-				if (bIsNewMap || !bKeepExistingUnselectedValues)
+				if (bValidMap)
 				{
-					for (int32& MapValue : IntMap)
+					TArrayView<int32> IntMap = ClothFacade.GetUserDefinedAttribute<int32>(InIntMapName, SelectionGroup);
+
+					if (bIsNewMap || !bKeepExistingUnselectedValues)
 					{
-						MapValue = UnselectedValue;
+						for (int32& MapValue : IntMap)
+						{
+							MapValue = UnselectedValue;
+						}
 					}
-				}
-				for (const int32 Index : *SelectionSet)
-				{
-					if (IntMap.IsValidIndex(Index))
+					for (const int32 Index : *SelectionSet)
 					{
-						IntMap[Index] = SelectedValue;
+						if (IntMap.IsValidIndex(Index))
+						{
+							IntMap[Index] = SelectedValue;
+						}
 					}
 				}
 			}
 			else
 			{
-				FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("SelectionNameNotFoundHeadline", "Invalid selection name."),
+				Context.Warning(
 					FText::Format(LOCTEXT("SelectionNameNotFoundDetails", "Selection \"{0}\" was not found in the collection."),
-						FText::FromName(InSelectionName)));
+						FText::FromName(InSelectionName))
+					, this, Out
+				);
 			}
 		}
 

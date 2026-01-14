@@ -59,11 +59,13 @@ void FChaosClothAssetSkeletalMeshImportNode_v2::Evaluate(UE::Dataflow::FContext&
 			const bool bIsValidLOD = ImportedModel && ImportedModel->LODModels.IsValidIndex(LODIndex);
 			if (!bIsValidLOD)
 			{
-				FClothDataflowTools::LogAndToastWarning(*this, LOCTEXT("InvalidLODHeadline", "Invalid LOD."),
+				Context.Warning(
 					FText::Format(
 						LOCTEXT("InvalidLODDetails", "No valid LOD {0} found for skeletal mesh {1}."),
 						LODIndex,
-						FText::FromString(InSkeletalMesh->GetName())));
+						FText::FromString(InSkeletalMesh->GetName()))
+					, this, Out
+				);
 
 				SetValue(Context, MoveTemp(*ClothCollection), &Collection);
 				return;
@@ -81,11 +83,13 @@ void FChaosClothAssetSkeletalMeshImportNode_v2::Evaluate(UE::Dataflow::FContext&
 				const bool bIsValidSection = LODModel.Sections.IsValidIndex(Section);;
 				if (!bIsValidSection)
 				{
-					FClothDataflowTools::LogAndToastWarning(*this, LOCTEXT("InvalidSectionHeadline", "Invalid section."),
+					Context.Warning(
 						FText::Format(
 							LOCTEXT("InvalidSectionDetails", "No valid section {0} found for skeletal mesh {1}."),
 							Section,
-							FText::FromString(InSkeletalMesh->GetName())));
+							FText::FromString(InSkeletalMesh->GetName()))
+						, this, Out
+					);
 
 					continue;
 				}
@@ -120,7 +124,7 @@ void FChaosClothAssetSkeletalMeshImportNode_v2::Evaluate(UE::Dataflow::FContext&
 				TArrayView<int32> SimImportVertexID = ClothFacade.GetSimImportVertexID();
 				for (int32 Vertex2DIndex = 0; Vertex2DIndex < SimImportVertexID.Num(); ++Vertex2DIndex)
 				{
-					if (LODModel.MeshToImportVertexMap.IsValidIndex(Sim2DToSKMIndex[Vertex2DIndex]))
+					if (Sim2DToSKMIndex.IsValidIndex(Vertex2DIndex) && LODModel.MeshToImportVertexMap.IsValidIndex(Sim2DToSKMIndex[Vertex2DIndex]))
 					{
 						SimImportVertexID[Vertex2DIndex] = LODModel.MeshToImportVertexMap[Sim2DToSKMIndex[Vertex2DIndex]];
 					}
@@ -231,11 +235,13 @@ void FChaosClothAssetSkeletalMeshImportNode::Evaluate(UE::Dataflow::FContext& Co
 			const bool bIsValidLOD = ImportedModel && ImportedModel->LODModels.IsValidIndex(LODIndex);
 			if (!bIsValidLOD)
 			{
-				FClothDataflowTools::LogAndToastWarning(*this, LOCTEXT("InvalidLODHeadline", "Invalid LOD."),
+				Context.Warning(
 					FText::Format(
 						LOCTEXT("InvalidLODDetails", "No valid LOD {0} found for skeletal mesh {1}."),
 						LODIndex,
-						FText::FromString(InSkeletalMesh->GetName())));
+						FText::FromString(InSkeletalMesh->GetName()))
+					, this, Out
+				);
 
 				SetValue(Context, MoveTemp(*ClothCollection), &Collection);
 				return;
@@ -251,11 +257,13 @@ void FChaosClothAssetSkeletalMeshImportNode::Evaluate(UE::Dataflow::FContext& Co
 				const bool bIsValidSection = LODModel.Sections.IsValidIndex(Section);;
 				if (!bIsValidSection)
 				{
-					FClothDataflowTools::LogAndToastWarning(*this, LOCTEXT("InvalidSectionHeadline", "Invalid section."),
+					Context.Warning(
 						FText::Format(
 							LOCTEXT("InvalidSectionDetails", "No valid section {0} found for skeletal mesh {1}."),
 							Section,
-							FText::FromString(InSkeletalMesh->GetName())));
+							FText::FromString(InSkeletalMesh->GetName()))
+						, this, Out
+					);
 
 					continue;
 				}

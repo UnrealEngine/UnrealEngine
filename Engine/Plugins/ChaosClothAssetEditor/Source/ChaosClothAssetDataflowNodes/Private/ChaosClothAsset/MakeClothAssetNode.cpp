@@ -91,7 +91,7 @@ TArray<TSharedRef<const FManagedArrayCollection>> FChaosClothAssetMakeClothAsset
 
 	TArray<TSharedRef<const FManagedArrayCollection>> CollectionLodValues;
 	int32 LastValidLodIndex = INDEX_NONE;
-	auto AddCleanedCollectionLod = [this, &LastValidLodIndex, &CollectionLodValues](int32 LodIndex, TSharedRef<FManagedArrayCollection> CollectionLodValue)
+	auto AddCleanedCollectionLod = [this, &Context, &LastValidLodIndex, &CollectionLodValues](int32 LodIndex, TSharedRef<FManagedArrayCollection> CollectionLodValue)
 		{
 			FCollectionClothFacade ClothFacade(CollectionLodValue);
 			if (ClothFacade.HasValidRenderData())  // The cloth collection must at least have a render mesh
@@ -104,22 +104,24 @@ TArray<TSharedRef<const FManagedArrayCollection>> FChaosClothAssetMakeClothAsset
 				ClothFacade.DefineSchema();
 				ClothFacade.Initialize(FCollectionClothConstFacade(CollectionLodValues[LastValidLodIndex]));
 
-				FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("InvalidInputLodNHeadline", "Invalid input LOD."),
+				Context.Warning(
 					FText::Format(
 						LOCTEXT("InvalidInputLodNDetails",
 							"Invalid or empty input LOD for LOD {0}.\n"
 							"Using the previous valid LOD {1} instead."),
 						LodIndex,
-						LastValidLodIndex));
+						LastValidLodIndex)
+					, this
+				);
 			}
 			else
 			{
-				FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("InvalidInputLod0Headline", "Invalid input LOD 0."),
+				Context.Warning(
 					LOCTEXT("InvalidInputLod0Details",
 						"Invalid or empty input LOD for LOD 0.\n"
-						"LOD 0 cannot be empty in order to construct a valid Cloth Asset."));
+						"LOD 0 cannot be empty in order to construct a valid Cloth Asset.")
+					, this
+				);
 				return;
 			}
 			CollectionLodValues.Emplace(MoveTemp(CollectionLodValue));

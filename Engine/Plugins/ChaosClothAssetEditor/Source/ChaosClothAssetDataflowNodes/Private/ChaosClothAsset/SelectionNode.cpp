@@ -308,10 +308,11 @@ void FChaosClothAssetSelectionNode_v2::OnImport(UE::Dataflow::FContext& Context)
 	}
 	else
 	{
-		FClothDataflowTools::LogAndToastWarning(*this,
-			LOCTEXT("NoMatchingSelectionFoundHeadline", "No matching selection found"),
+		Context.Warning(
 			FText::Format(LOCTEXT("NoMatchingSelectionFoundDetails", "No matching selection with the name \"{0}\" has been found to import."),
-				FText::FromName(InInputName)));
+				FText::FromName(InInputName))
+			, this
+		);
 	}
 }
 
@@ -335,10 +336,11 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	else
 	{
-		FClothDataflowTools::LogAndToastWarning(*this,
-			LOCTEXT("NoMatchingSecondarySelectionFoundHeadline", "No matching secondary selection found"),
+		Context.Warning(
 			FText::Format(LOCTEXT("NoMatchingSecondarySelectionFoundDetails", "No matching secondary selection with the name \"{0}\" has been found to import."),
-				FText::FromName(InInputName)));
+				FText::FromName(InInputName))
+			, this
+		);
 	}
 }
 
@@ -375,7 +377,7 @@ void FChaosClothAssetSelectionNode_v2::Evaluate(UE::Dataflow::FContext& Context,
 {
 	using namespace UE::Chaos::ClothAsset;
 
-	auto CopyIntoSelection = [this](const TSharedRef<FManagedArrayCollection> SelectionCollection,
+	auto CopyIntoSelection = [this, &Context, Out](const TSharedRef<FManagedArrayCollection> SelectionCollection,
 		const FName& SelectionGroupName,
 		const TSet<int32>& SourceIndices,
 		TSet<int32>& DestSelectionSet)
@@ -407,9 +409,9 @@ void FChaosClothAssetSelectionNode_v2::Evaluate(UE::Dataflow::FContext& Context,
 			if (bFoundAnyInvalidIndex)
 			{
 				// Toast once
-				const FText ToastErrorMessage = FText::Format(LOCTEXT("AnySelectionIndexOutOfBoundsDetails", "Found invalid selection indices for group \"{0}.\" See log for details"),
+				const FText WarningMessage = FText::Format(LOCTEXT("AnySelectionIndexOutOfBoundsDetails", "Found invalid selection indices for group \"{0}.\" See log for details"),
 					FText::FromName(SelectionGroupName));
-				FClothDataflowTools::LogAndToastWarning(*this, LOCTEXT("AnySelectionIndexOutOfBoundsHeadline", "Invalid selection"), ToastErrorMessage);
+				Context.Warning(WarningMessage, this, Out);
 			}
 		};
 
@@ -583,7 +585,7 @@ void FChaosClothAssetSelectionNode::Evaluate(UE::Dataflow::FContext& Context, co
 {
 	using namespace UE::Chaos::ClothAsset;
 
-	auto CopyIntoSelection = [this](const TSharedRef<FManagedArrayCollection> SelectionCollection, 
+	auto CopyIntoSelection = [this, &Context, Out](const TSharedRef<FManagedArrayCollection> SelectionCollection, 
 		const FName& SelectionGroupName, 
 		const TSet<int32>& SourceIndices,
 		TSet<int32>& DestSelectionSet)
@@ -615,9 +617,9 @@ void FChaosClothAssetSelectionNode::Evaluate(UE::Dataflow::FContext& Context, co
 		if (bFoundAnyInvalidIndex)
 		{
 			// Toast once
-			const FText ToastErrorMessage = FText::Format(LOCTEXT("AnySelectionIndexOutOfBoundsDetails", "Found invalid selection indices for group \"{0}.\" See log for details"),
+			const FText WarningMessage = FText::Format(LOCTEXT("AnySelectionIndexOutOfBoundsDetails", "Found invalid selection indices for group \"{0}.\" See log for details"),
 				FText::FromName(SelectionGroupName));
-			FClothDataflowTools::LogAndToastWarning(*this, LOCTEXT("AnySelectionIndexOutOfBoundsHeadline", "Invalid selection"), ToastErrorMessage);
+			Context.Warning(WarningMessage, this, Out);
 		}
 	};
 

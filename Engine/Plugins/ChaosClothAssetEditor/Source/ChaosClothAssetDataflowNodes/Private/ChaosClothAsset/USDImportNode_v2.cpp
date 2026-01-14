@@ -969,7 +969,7 @@ bool FChaosClothAssetUsdClothData::Serialize(FArchive& Ar)
 FChaosClothAssetUSDImportNode_v2::FChaosClothAssetUSDImportNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 	, UsdFile(
-		FDataflowFunctionProperty::FDelegate::CreateLambda([this, OwningObject = InParam.OwningObject](UE::Dataflow::FContext& /*Context*/)
+		FDataflowFunctionProperty::FDelegate::CreateLambda([this, OwningObject = InParam.OwningObject](UE::Dataflow::FContext& Context)
 			{
 				const FString AssetPath = OwningObject ? OwningObject->GetPackage()->GetPathName() : FString();
 				FText ErrorText;
@@ -979,9 +979,10 @@ FChaosClothAssetUSDImportNode_v2::FChaosClothAssetUSDImportNode_v2(const UE::Dat
 
 					if (!ImportUsdFile_Schemaless(UsdFile.FilePath, AssetPath, ErrorText))
 					{
-						UE::Chaos::ClothAsset::FClothDataflowTools::LogAndToastWarning(*this,
-							LOCTEXT("FailedToImportUsdFileHeadline", "Failed to import USD file from file."),
-							FText::Format(LOCTEXT("FailedToImportUsdDetails", "Error while importing USD cloth from file '{0}':\n{1}"), FText::FromString(UsdFile.FilePath), ErrorText));
+						Context.Error(
+							FText::Format(LOCTEXT("FailedToImportUsdDetails", "Error while importing USD cloth from file '{0}':\n{1}"), FText::FromString(UsdFile.FilePath), ErrorText)
+							, this
+						);
 					}
 				}
 			}))
@@ -991,28 +992,30 @@ FChaosClothAssetUSDImportNode_v2::FChaosClothAssetUSDImportNode_v2(const UE::Dat
 				UsdFile.Execute(Context);
 			}))
 	, ReloadSimStaticMesh(
-		FDataflowFunctionProperty::FDelegate::CreateLambda([this](UE::Dataflow::FContext& /*Context*/)
+		FDataflowFunctionProperty::FDelegate::CreateLambda([this](UE::Dataflow::FContext& Context)
 			{
 				const TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(MoveTemp(Collection));
 				FText ErrorText;
 				if (!ImportSimStaticMesh(ClothCollection, ErrorText))
 				{
-					UE::Chaos::ClothAsset::FClothDataflowTools::LogAndToastWarning(*this,
-						LOCTEXT("FailedToImportSimMeshHeadline", "Failed to reload the simulation static mesh."),
-						FText::Format(LOCTEXT("FailedToImportSimMeshDetails", "Error while re-importing the simulation mesh from static mesh '{0}':\n{1}"), FText::FromString(ImportedSimStaticMesh->GetName()), ErrorText));
+					Context.Error(
+						FText::Format(LOCTEXT("FailedToImportSimMeshDetails", "Error while re-importing the simulation mesh from static mesh '{0}':\n{1}"), FText::FromString(ImportedSimStaticMesh->GetName()), ErrorText)
+						, this
+					);
 				}
 				Collection = MoveTemp(*ClothCollection);
 			}))
 	, ReloadRenderStaticMesh(
-		FDataflowFunctionProperty::FDelegate::CreateLambda([this](UE::Dataflow::FContext& /*Context*/)
+		FDataflowFunctionProperty::FDelegate::CreateLambda([this](UE::Dataflow::FContext& Context)
 			{
 				const TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(MoveTemp(Collection));
 				FText ErrorText;
 				if (!ImportRenderStaticMesh(ClothCollection, ErrorText))
 				{
-					UE::Chaos::ClothAsset::FClothDataflowTools::LogAndToastWarning(*this,
-						LOCTEXT("FailedToImportRenderMeshHeadline", "Failed to reload the render static mesh."),
-						FText::Format(LOCTEXT("FailedToImportRenderMeshDetails", "Error while re-importing the render mesh from static mesh '{0}':\n{1}"), FText::FromString(ImportedRenderStaticMesh->GetName()), ErrorText));
+					Context.Error(
+						FText::Format(LOCTEXT("FailedToImportRenderMeshDetails", "Error while re-importing the render mesh from static mesh '{0}':\n{1}"), FText::FromString(ImportedRenderStaticMesh->GetName()), ErrorText)
+						, this
+					);
 				}
 				Collection = MoveTemp(*ClothCollection);
 			}))

@@ -74,12 +74,13 @@ void FChaosClothAssetBlendVerticesNode::Evaluate(UE::Dataflow::FContext& Context
 		FCollectionClothFacade ClothFacade(ClothCollection);
 		const FCollectionClothConstFacade BlendClothFacade(BlendClothCollection);
 
-		auto LogVertexCountMismatch = [this](const FText& VertexType, int32 CollectionCount, int32 BlendCollectionCount)
+		auto LogVertexCountMismatch = [this, &Context, Out](const FText& VertexType, int32 CollectionCount, int32 BlendCollectionCount)
 			{
-				UE::Chaos::ClothAsset::FClothDataflowTools::LogAndToastWarning(*this,
-					FText::Format(LOCTEXT("VertexCountMismatchHeadline", "Failed to blend {0} attributes."), VertexType),
-					FText::Format(LOCTEXT("VertexCountMismatchDetails", "Vertex count mismatch {0} != {1}. Set 'Require Same Vertex Counts' to false to disable this check."),
-						CollectionCount, BlendCollectionCount));
+				Context.Warning(
+					FText::Format(LOCTEXT("VertexCountMismatchDetails", "{0} Vertex count mismatch {1} != {2}. Set 'Require Same Vertex Counts' to false to disable this check."),
+						VertexType, CollectionCount, BlendCollectionCount)
+					, this, Out
+				);
 			};
 
 		if (ClothFacade.IsValid())
@@ -196,10 +197,7 @@ void FChaosClothAssetBlendVerticesNode::Evaluate(UE::Dataflow::FContext& Context
 			}
 			else
 			{
-				UE::Chaos::ClothAsset::FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("InvalidBlendCollectionHeadline", "Invalid Blend Collection"),
-					LOCTEXT("InvalidBlendCollectionDetails", "Input Blend Collection is not a valid Cloth Collection.")
-				);
+				Context.Warning(LOCTEXT("InvalidBlendCollectionDetails", "Input Blend Collection is not a valid Cloth Collection."), this, Out);
 			}
 		}
 

@@ -1850,9 +1850,10 @@ void FChaosClothAssetRemeshNode_v2::Evaluate(UE::Dataflow::FContext& Context, co
 
 		if ((bRemeshSim || bRemeshRender) && ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
 		{
-			FClothDataflowTools::LogAndToastWarning(*this,
-				LOCTEXT("InputHasDeformerDataHeadline", "Proxy Deformer Data Found"),
-				LOCTEXT("InputHasDeformerDataDetails", "The input Cloth Collection has Proxy Deformer data that will be removed by the Remesh node. Default deformer bindings will be computed in the final asset. Consider placing ProxyDeformer Node after the Remesh Node."));
+			Context.Warning(
+				LOCTEXT("InputHasDeformerDataDetails", "The input Cloth Collection has Proxy Deformer data that will be removed by the Remesh node. Default deformer bindings will be computed in the final asset. Consider placing ProxyDeformer Node after the Remesh Node.")
+				, this, Out
+			);
 
 			// Don't copy proxy deformer data
 			const TArray<FName> GroupsToSkip = TArray<FName>();
@@ -1885,9 +1886,10 @@ void FChaosClothAssetRemeshNode_v2::Evaluate(UE::Dataflow::FContext& Context, co
 
 				if (TotalArea2D < UE_SMALL_NUMBER)
 				{
-					FClothDataflowTools::LogAndToastWarning(*this,
-						LOCTEXT("SimMeshAreaZeroHeadline", "2D Sim Mesh Has Zero Area"),
-						LOCTEXT("SimMeshAreaZeroDetails", "The input Cloth Collection has a 2D Sim mesh with zero area. Sim remeshing will not be performed"));
+					Context.Warning(
+						LOCTEXT("SimMeshAreaZeroDetails", "The input Cloth Collection has a 2D Sim mesh with zero area. Sim remeshing will not be performed")
+						, this, Out
+					);
 				}
 				else
 				{
@@ -2951,9 +2953,10 @@ void FChaosClothAssetRemeshNode::Evaluate(UE::Dataflow::FContext& Context, const
 
 		if ((bRemeshSim || bRemeshRender) && ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
 		{
-			FClothDataflowTools::LogAndToastWarning(*this, 
-				LOCTEXT("InputHasDeformerDataHeadline", "Proxy Deformer Data Found"),
-				LOCTEXT("InputHasDeformerDataDetails", "The input Cloth Collection has Proxy Deformer data that will be removed by the Remesh node. Default deformer bindings will be computed in the final asset. Consider placing ProxyDeformer Node after the Remesh Node."));
+			Context.Warning(
+				LOCTEXT("InputHasDeformerDataDetails", "The input Cloth Collection has Proxy Deformer data that will be removed by the Remesh node. Default deformer bindings will be computed in the final asset. Consider placing ProxyDeformer Node after the Remesh Node.")
+				, this, Out
+			);
 
 			// Don't copy proxy deformer data
 			const TArray<FName> GroupsToSkip = TArray<FName>();
@@ -2988,9 +2991,10 @@ void FChaosClothAssetRemeshNode::Evaluate(UE::Dataflow::FContext& Context, const
 
 				if (TotalArea2D < UE_SMALL_NUMBER)
 				{
-					FClothDataflowTools::LogAndToastWarning(*this,
-						LOCTEXT("SimMeshAreaZeroHeadline", "2D Sim Mesh Has Zero Area"),
-						LOCTEXT("SimMeshAreaZeroDetails", "The input Cloth Collection has a 2D Sim mesh with zero area. Sim remeshing will not be performed"));
+					Context.Warning(
+						LOCTEXT("SimMeshAreaZeroDetails", "The input Cloth Collection has a 2D Sim mesh with zero area. Sim remeshing will not be performed")
+						, this, Out
+					);
 				}
 				else
 				{

@@ -78,9 +78,10 @@ void FChaosClothAssetSimulationDefaultConfigNode::Evaluate(UE::Dataflow::FContex
 			}
 			else
 			{
-				FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("CannotOverridePreExistingConfigHeadline", "Cannot override pre-existing config."),
-					LOCTEXT("CannotOverridePreExistingConfigDetails", "The Simulation Default Config node cannot be used to override any existing properties, and must be placed ahead of any other config nodes."));
+				Context.Warning(
+					LOCTEXT("CannotOverridePreExistingConfigDetails", "The Simulation Default Config node cannot be used to override any existing properties, and must be placed ahead of any other config nodes.")
+					, this, Out
+				);
 			}
 		}
 

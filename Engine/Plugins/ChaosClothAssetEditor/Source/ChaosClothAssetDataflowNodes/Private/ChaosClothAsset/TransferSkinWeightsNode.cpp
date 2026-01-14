@@ -863,11 +863,12 @@ void FChaosClothAssetTransferSkinWeightsNode::Evaluate(UE::Dataflow::FContext& C
 
 				if (!InSkeletalMesh)
 				{
-					FClothDataflowTools::LogAndToastWarning(*this,
-						LOCTEXT("InvalidSkeletalMeshHeadline", "Invalid Skeletal Mesh."),
+					Context.Warning(
 						FText::Format(
 							LOCTEXT("InvalidSkeletalMeshDetails", "No skeletal mesh has been specified and one is required for this type of transfer."),
-							LodIndex));
+							LodIndex)
+						, this, Out
+					);
 					SetValue(Context, MoveTemp(*ClothCollection), &Collection);
 					return;
 				}
@@ -878,24 +879,25 @@ void FChaosClothAssetTransferSkinWeightsNode::Evaluate(UE::Dataflow::FContext& C
 					const int32 LastLODIndex = InSkeletalMesh->GetLODNum() - 1;
 					if (InSkeletalMesh->IsValidLODIndex(LastLODIndex))
 					{
-						FClothDataflowTools::LogAndToastWarning(*this,
-							LOCTEXT("InvalidLodIndexHeadline", "Invalid LOD Index."),
+						Context.Warning(
 							FText::Format(
 								LOCTEXT("InvalidLodIndexSubstituteDetails", "LOD index {0} is not a valid LOD for skeletal mesh {1}. Using LOD index {2} instead."),
 								InLodIndex,
 								FText::FromString(InSkeletalMesh->GetName()),
-								LastLODIndex));
+								LastLODIndex)
+						, this, Out);
 
 						InLodIndex = LastLODIndex;
 					}
 					else
 					{
-						FClothDataflowTools::LogAndToastWarning(*this,
-							LOCTEXT("InvalidLodIndexHeadline", "Invalid LOD Index."),
+						Context.Warning(
 							FText::Format(
 								LOCTEXT("InvalidLodIndexDetails", "LOD index {0} is not a valid LOD for skeletal mesh {1}."),
 								InLodIndex,
-								FText::FromString(InSkeletalMesh->GetName())));
+								FText::FromString(InSkeletalMesh->GetName()))
+							, this, Out
+						);
 						SetValue(Context, MoveTemp(*ClothCollection), &Collection);
 						return;
 					}
@@ -903,12 +905,13 @@ void FChaosClothAssetTransferSkinWeightsNode::Evaluate(UE::Dataflow::FContext& C
 
 				if (!SkeletalMeshToDynamicMesh(InSkeletalMesh.Get(), InLodIndex, SourceDynamicMesh))
 				{
-					FClothDataflowTools::LogAndToastWarning(*this,
-						LOCTEXT("InvalidLodHeadline", "Could not convert LOD to Dynamic Mesh."),
+					Context.Warning(
 						FText::Format(
 							LOCTEXT("InvalidLodDetails", "Could not convert LOD index {0} of the skeletal mesh {1} to dyanamic mesh."),
 							InLodIndex,
-							FText::FromString(InSkeletalMesh->GetName())));
+							FText::FromString(InSkeletalMesh->GetName()))
+						, this, Out
+					);
 					SetValue(Context, MoveTemp(*ClothCollection), &Collection);
 					return;
 				}
@@ -937,9 +940,7 @@ void FChaosClothAssetTransferSkinWeightsNode::Evaluate(UE::Dataflow::FContext& C
 					}
 					if (!TargetRefSkeleton)
 					{
-						FClothDataflowTools::LogAndToastWarning(*this,
-							LOCTEXT("InvalidSimRefSkeletonHeadline", "Invalid Reference Skeleton."),
-							LOCTEXT("InvalidSimRefSkeletonDetails", "Couldn't find a valid reference skeleton from the input sim collection."));
+						Context.Warning(LOCTEXT("InvalidSimRefSkeletonDetails", "Couldn't find a valid reference skeleton from the input sim collection."), this, Out);
 						SetValue(Context, MoveTemp(*ClothCollection), &Collection);
 						return;
 					}
@@ -950,9 +951,7 @@ void FChaosClothAssetTransferSkinWeightsNode::Evaluate(UE::Dataflow::FContext& C
 
 					if (!TargetRefSkeleton)
 					{
-						FClothDataflowTools::LogAndToastWarning(*this,
-							LOCTEXT("InvalidRefSkeletonHeadline", "Invalid Reference Skeleton."),
-							LOCTEXT("InvalidRefSkeletonDetails", "Couldn't find a valid reference skeleton from the input collection."));
+						Context.Warning(LOCTEXT("InvalidRefSkeletonDetails", "Couldn't find a valid reference skeleton from the input collection."), this, Out);
 						SetValue(Context, MoveTemp(*ClothCollection), &Collection);
 						return;
 					}
@@ -1004,9 +1003,7 @@ void FChaosClothAssetTransferSkinWeightsNode::Evaluate(UE::Dataflow::FContext& C
 
 			if (!bTransferResult)
 			{
-				FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("TransferWeightsFailedHeadline", "Transfer Weights Failed."),
-					LOCTEXT("TransferWeightsDetails", "Failed to transfer skinning weights from the source."));
+				Context.Warning(LOCTEXT("TransferWeightsDetails", "Failed to transfer skinning weights from the source."), this, Out);
 				SetValue(Context, MoveTemp(*ClothCollection), &Collection);
 				return;
 			}

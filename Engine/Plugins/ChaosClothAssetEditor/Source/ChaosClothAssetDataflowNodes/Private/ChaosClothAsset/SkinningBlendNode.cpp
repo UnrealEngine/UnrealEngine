@@ -77,7 +77,10 @@ namespace UE::Chaos::ClothAsset::Private
 			{
 				for (const int32 VertexIndex : *KinematicSelectionSet)
 				{
-					PointWeightMap[VertexIndex] = UnSelectedValue;
+					if (VertexIndex >= 0 && VertexIndex < PointWeightMap.Num())
+					{
+						PointWeightMap[VertexIndex] = UnSelectedValue;
+					}
 				}
 				return PointWeightMap;
 			}
@@ -86,7 +89,11 @@ namespace UE::Chaos::ClothAsset::Private
 				const TConstArrayView<int32> Vertex2DTo3D = ClothFacade.GetSimVertex3DLookup();
 				for (const int32 VertexIndex : *KinematicSelectionSet)
 				{
-					PointWeightMap[Vertex2DTo3D[VertexIndex]] = UnSelectedValue;
+					if (Vertex2DTo3D.IsValidIndex(VertexIndex))
+					{
+						// Indices in Vertex2DTo3D  are assumed to be valid for accessing PointWeightMap
+						PointWeightMap[Vertex2DTo3D[VertexIndex]] = UnSelectedValue;
+					}
 				}
 				return PointWeightMap;
 			}
@@ -95,9 +102,13 @@ namespace UE::Chaos::ClothAsset::Private
 				const TConstArrayView<FIntVector3> SimIndices3D = ClothFacade.GetSimIndices3D();
 				for (const int32 FaceIndex : *KinematicSelectionSet)
 				{
-					PointWeightMap[SimIndices3D[FaceIndex][0]] = UnSelectedValue;
-					PointWeightMap[SimIndices3D[FaceIndex][1]] = UnSelectedValue;
-					PointWeightMap[SimIndices3D[FaceIndex][2]] = UnSelectedValue;
+					if (SimIndices3D.IsValidIndex(FaceIndex))
+					{
+						// Indices in SimIndices3D are assumed to be valid to index the PointWeightMap array
+						PointWeightMap[SimIndices3D[FaceIndex][0]] = UnSelectedValue;
+						PointWeightMap[SimIndices3D[FaceIndex][1]] = UnSelectedValue;
+						PointWeightMap[SimIndices3D[FaceIndex][2]] = UnSelectedValue;
+					}
 				}
 				return PointWeightMap;
 			}
@@ -133,9 +144,10 @@ void FChaosClothAssetSkinningBlendNode::Evaluate(UE::Dataflow::FContext& Context
 			// Check for the optional render deformer schema
 			if (!ClothFacade.IsValid(EClothCollectionExtendedSchemas::RenderDeformer))
 			{
-				FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("NoProxyDefromerHeadline", "No Proxy Deformer data."),
-					LOCTEXT("NoProxyDefromerDetails", "There isn't any Proxy Deformer mapping data on the input Cloth Collection to generate the Skinning Blend weight map."));
+				Context.Warning(
+					LOCTEXT("NoProxyDefromerDetails", "There isn't any Proxy Deformer mapping data on the input Cloth Collection to generate the Skinning Blend weight map.")
+					, this, Out
+				);
 			}
 			else
 			{
@@ -143,9 +155,10 @@ void FChaosClothAssetSkinningBlendNode::Evaluate(UE::Dataflow::FContext& Context
 				FName KinematicSelectionName = FName(*GetValue<FString>(Context, &KinematicVertices3D.StringValue));
 				if (KinematicSelectionName != NAME_None && (!SelectionFacade.IsValid() || !SelectionFacade.FindSelectionSet(KinematicSelectionName)))
 				{
-					FClothDataflowTools::LogAndToastWarning(*this,
-						LOCTEXT("HasSimVertexSelectionHeadline", "Unknown KinematicVertices3D selection."),
-						LOCTEXT("HasSimVertexSelectionDetails", "The specified KinematicVertices3D selection does't exist within the input Cloth Collection. An empty selection of kinematic vertices will be used instead."));
+					Context.Warning(
+						LOCTEXT("HasSimVertexSelectionDetails", "The specified KinematicVertices3D selection does't exist within the input Cloth Collection. An empty selection of kinematic vertices will be used instead.")
+						, this, Out
+					);
 					KinematicSelectionName = NAME_None;
 				}
 				// Create the render weight map for storing the skinning blend weights pattern per pattern, as the number of influences could vary

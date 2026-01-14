@@ -150,9 +150,9 @@ void FChaosClothAssetTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, U
 		FText VerboseText;
 		ClothAsset->Build(InClothCollections, &LODTransitionDataCache, &ErrorText, &VerboseText);
 
-		if (!ErrorText.IsEmpty())
+		if (!VerboseText.IsEmpty())
 		{
-			FClothDataflowTools::LogAndToastWarning(*this, ErrorText, VerboseText);
+			Context.Warning(VerboseText, this);
 		}
 
 		// Asset must be resaved
@@ -216,22 +216,24 @@ TArray<TSharedRef<const FManagedArrayCollection>> FChaosClothAssetTerminalNode_v
 			ClothFacade.DefineSchema();
 			ClothFacade.Initialize(FCollectionClothConstFacade(CollectionLodValues[LastValidLodIndex]));
 
-			FClothDataflowTools::LogAndToastWarning(*this,
-				LOCTEXT("InvalidInputLodNHeadline", "Invalid input LOD."),
+			Context.Warning(
 				FText::Format(
 					LOCTEXT("InvalidInputLodNDetails",
 						"Invalid or empty input LOD for LOD {0}.\n"
 						"Using the previous valid LOD {1} instead."),
 					LodIndex,
-					LastValidLodIndex));
+					LastValidLodIndex)
+				, this
+			);
 		}
 		else
 		{
-			FClothDataflowTools::LogAndToastWarning(*this,
-				LOCTEXT("InvalidInputLod0Headline", "Invalid input LOD 0."),
+			Context.Warning(
 				LOCTEXT("InvalidInputLod0Details",
 					"Invalid or empty input LOD for LOD 0.\n"
-					"LOD 0 cannot be empty in order to construct a valid Cloth Asset."));
+					"LOD 0 cannot be empty in order to construct a valid Cloth Asset.")
+				, this
+			);
 			break;
 		}
 		CollectionLodValues.Emplace(MoveTemp(CollectionLodValue));
@@ -347,9 +349,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FText VerboseText;
 		ClothAsset->Build(InClothCollections, &LODTransitionDataCache, &ErrorText, &VerboseText);
 
-		if (!ErrorText.IsEmpty())
+		if (!VerboseText.IsEmpty())
 		{
-			FClothDataflowTools::LogAndToastWarning(*this, ErrorText, VerboseText);
+			Context.Warning(VerboseText, this);
 		}
 
 		// Asset must be resaved
@@ -504,22 +506,24 @@ TArray<TSharedRef<const FManagedArrayCollection>> FChaosClothAssetTerminalNode::
 			ClothFacade.DefineSchema();
 			ClothFacade.Initialize(FCollectionClothConstFacade(CollectionLodValues[LastValidLodIndex]));
 
-			FClothDataflowTools::LogAndToastWarning(*this,
-				LOCTEXT("InvalidInputLodNHeadline", "Invalid input LOD."),
+			Context.Warning(
 				FText::Format(
 					LOCTEXT("InvalidInputLodNDetails",
 						"Invalid or empty input LOD for LOD {0}.\n"
 						"Using the previous valid LOD {1} instead."),
 					LodIndex,
-					LastValidLodIndex));
+					LastValidLodIndex)
+				, this
+			);
 		}
 		else
 		{
-			FClothDataflowTools::LogAndToastWarning(*this,
-				LOCTEXT("InvalidInputLod0Headline", "Invalid input LOD 0."),
+			Context.Warning(
 				LOCTEXT("InvalidInputLod0Details",
 					"Invalid or empty input LOD for LOD 0.\n"
-					"LOD 0 cannot be empty in order to construct a valid Cloth Asset."));
+					"LOD 0 cannot be empty in order to construct a valid Cloth Asset.")
+				, this
+			);
 			break;
 		}
 		CollectionLodValues.Emplace(MoveTemp(CollectionLodValue));

@@ -86,38 +86,45 @@ void FChaosClothAssetSelectionToWeightMapNode::Evaluate(UE::Dataflow::FContext& 
 							const TConstArrayView<FIntVector3> SimIndices3D = ClothFacade.GetSimIndices3D();
 							for (const int32 FaceIndex : *SelectionSet)
 							{
-								OutClothWeights[SimIndices3D[FaceIndex][0]] = SelectedValue;
-								OutClothWeights[SimIndices3D[FaceIndex][1]] = SelectedValue;
-								OutClothWeights[SimIndices3D[FaceIndex][2]] = SelectedValue;
+								if (SimIndices3D.IsValidIndex(FaceIndex))
+								{
+									// Indices in SimIndices3D are assumed to be valid to index OutClothWeights
+									OutClothWeights[SimIndices3D[FaceIndex][0]] = SelectedValue;
+									OutClothWeights[SimIndices3D[FaceIndex][1]] = SelectedValue;
+									OutClothWeights[SimIndices3D[FaceIndex][2]] = SelectedValue;
+								}
 							}
 						}
 					}
 					else
 					{
 						check(OutClothWeights.Num() == 0);
-						FClothDataflowTools::LogAndToastWarning(*this,
-							LOCTEXT("InvalidWeightMapNameHeadline", "Invalid weight map name."),
+						Context.Warning(
 							FText::Format(LOCTEXT("InvalidWeightMapNameDetails", "Could not create a weight map with name \"{0}\" (reserved name? wrong type?)."),
-								FText::FromName(InMapName)));
+								FText::FromName(InMapName))
+							, this, Out
+						);
 					}
 				}
 				else
 				{
-					FClothDataflowTools::LogAndToastWarning(*this,
-						LOCTEXT("SelectionTypeNotCorrectHeadline", "Invalid selection group."),
+					Context.Warning(
 						FText::Format(LOCTEXT("SelectionTypeNotCorrectDetails", "Selection \"{0}\" does not have its index dependency group set to \"{1}\", \"{2}\", or \"{3}\"."),
 							FText::FromName(InSelectionName),
 							FText::FromName(ClothCollectionGroup::SimVertices2D),
 							FText::FromName(ClothCollectionGroup::SimVertices3D),
-							FText::FromName(ClothCollectionGroup::SimFaces)));
+							FText::FromName(ClothCollectionGroup::SimFaces))
+						, this, Out
+					);
 				}
 			}
 			else
 			{
-				FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("SelectionNameNotFoundHeadline", "Invalid selection name."),
+				Context.Warning(
 					FText::Format(LOCTEXT("SelectionNameNotFoundDetails", "Selection \"{0}\" was not found in the collection."),
-						FText::FromName(InSelectionName)));
+						FText::FromName(InSelectionName))
+					, this, Out
+				);
 			}
 		}
 

@@ -75,10 +75,10 @@ void FChaosClothAssetGenerateSimMorphTargetNode::Evaluate(UE::Dataflow::FContext
 							const int32 ExistingMorphTarget = ClothFacade.FindSimMorphTargetIndexByName(MorphTargetName);
 							if (ExistingMorphTarget != INDEX_NONE)
 							{
-								UE::Chaos::ClothAsset::FClothDataflowTools::LogAndToastWarning(*this,
-									LOCTEXT("DuplicateMorphTargetHeadline", "Duplicate Sim Morph Target"),
+								Context.Warning(
 									FText::Format(LOCTEXT("DuplicateMorphTargetDetails", "Existing Sim Morph target with name '{0}' will be replaced."),
-										FText::FromString(MorphTargetName)));
+										FText::FromString(MorphTargetName))
+									,this, Out);
 							}
 
 							FCollectionClothSimMorphTargetFacade MorphTargetFacade = ExistingMorphTarget == INDEX_NONE ? ClothFacade.AddGetSimMorphTarget() : ClothFacade.GetSimMorphTarget(ExistingMorphTarget);
@@ -86,27 +86,21 @@ void FChaosClothAssetGenerateSimMorphTargetNode::Evaluate(UE::Dataflow::FContext
 						}
 						else
 						{
-							UE::Chaos::ClothAsset::FClothDataflowTools::LogAndToastWarning(*this,
-								LOCTEXT("IdenticalCollectionsHeadline", "Identical sim collections"),
-								LOCTEXT("IdenticalCollectionsDetails", "No morph targets generated because the sim collections are identical.")
-							);
+							Context.Warning(LOCTEXT("IdenticalCollectionsDetails", "No morph targets generated because the sim collections are identical."), this, Out);
 						}
 					}
 					else
 					{
-						UE::Chaos::ClothAsset::FClothDataflowTools::LogAndToastWarning(*this,
-							LOCTEXT("VertexCountMismatchHeadline", "Failed to generate morph target"),
-							FText::Format(LOCTEXT("VertexCountMismatchDetail", "Vertex count mismatch {0} != {1}."),
-								NumSimVertices, NumMorphSimVertices));
+						Context.Warning(
+							FText::Format(LOCTEXT("VertexCountMismatchDetail", "Vertex count mismatch {0} != {1}."), NumSimVertices, NumMorphSimVertices)
+							, this, Out
+						);
 					}
 				}
 			}
 			else
 			{
-				UE::Chaos::ClothAsset::FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("InvalidMorphTargetCollectionHeadline", "Invalid Morph Target Collection"),
-					LOCTEXT("InvalidMorphTargetCollectionDetails", "Input Morph Target Collection is not a valid Cloth Collection.")
-				);
+				Context.Warning(LOCTEXT("InvalidMorphTargetCollectionDetails", "Input Morph Target Collection is not a valid Cloth Collection."), this, Out);
 			}
 		}
 

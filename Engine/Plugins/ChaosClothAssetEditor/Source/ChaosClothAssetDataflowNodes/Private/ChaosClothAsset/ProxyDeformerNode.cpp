@@ -467,9 +467,10 @@ void FChaosClothAssetProxyDeformerNode::Evaluate(UE::Dataflow::FContext& Context
 			FName SimVertexSelectionName = FName(*GetValue<FString>(Context, &SimVertexSelection.StringValue));
 			if (SimVertexSelectionName != NAME_None && (!SelectionFacade.IsValid() || !SelectionFacade.FindSelectionSet(SimVertexSelectionName)))
 			{
-				FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("HasSimVertexSelectionHeadline", "Unknown SimVertexSelection."),
-					LOCTEXT("HasSimVertexSelectionDetails", "The specified SimVertexSelection does't exist within the input Cloth Collection."));
+				Context.Warning(
+					LOCTEXT("HasSimVertexSelectionDetails", "The specified SimVertexSelection does't exist within the input Cloth Collection.")
+					, this, Out
+				);
 				SimVertexSelectionName = NAME_None;
 			}
 

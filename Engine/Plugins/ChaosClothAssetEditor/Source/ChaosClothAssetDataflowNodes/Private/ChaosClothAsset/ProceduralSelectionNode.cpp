@@ -68,9 +68,11 @@ void FChaosClothAssetProceduralSelectionNode::Evaluate(UE::Dataflow::FContext& C
 					}
 					else
 					{
-						FClothDataflowTools::LogAndToastWarning(*this, LOCTEXT("ConversionFailureHeadline", "Conversion Failure"),
+						Context.Warning(
 							FText::Format(LOCTEXT("ConversionFailureDetails", "Failed to convert selection '{0}' to group type '{1}' either because '{0}' does not exist or the conversion type is unsupported."),
-								FText::FromName(InConversionName), FText::FromName(SelectionGroupName)));
+								FText::FromName(InConversionName), FText::FromName(SelectionGroupName))
+							, this, Out
+						);
 					}
 				}
 			}

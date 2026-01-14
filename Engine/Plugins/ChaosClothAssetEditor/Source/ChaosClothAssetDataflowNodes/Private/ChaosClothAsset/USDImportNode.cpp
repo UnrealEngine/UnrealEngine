@@ -114,9 +114,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					if (!ImportFromFile(FilePath, AssetPath, bImportSimMesh, ClothCollection, MutableThis->PackagePath, ErrorText))
 					{
-						FClothDataflowTools::LogAndToastWarning(*this,
-							LOCTEXT("FailedToImportUsdFileHeadline", "Failed to import USD file from file."),
-							FText::Format(LOCTEXT("FailedToImportUsdDetails", "Error while importing USD cloth from file '{0}':\n{1}"), FText::FromString(FilePath), ErrorText));
+						Context.Error(
+							FText::Format(LOCTEXT("FailedToImportUsdDetails", "Error while importing USD cloth from file '{0}':\n{1}"), FText::FromString(FilePath), ErrorText)
+							, this
+						);
 					}
 					MutableThis->CollectionCache = MoveTemp(*ClothCollection);
 
@@ -141,9 +142,10 @@ void FChaosClothAssetUSDImportNode::Evaluate(UE::Dataflow::FContext& Context, co
 		if (!ImportFromCache(ClothCollection, ErrorText))
 		{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			FClothDataflowTools::LogAndToastWarning(*this,
-				LOCTEXT("FailedToExportUsdCacheHeadline", "Failed to import USD file from cache."),
-				FText::Format(LOCTEXT("FailedToExportUsdCacheDetails", "Error while importing USD cloth from cache '{0}':\n{1}"), FText::FromString(UsdFile.FilePath), ErrorText));
+			Context.Error(
+				FText::Format(LOCTEXT("FailedToExportUsdCacheDetails", "Error while importing USD cloth from cache '{0}':\n{1}"), FText::FromString(UsdFile.FilePath), ErrorText)
+				, this, Out
+			);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 

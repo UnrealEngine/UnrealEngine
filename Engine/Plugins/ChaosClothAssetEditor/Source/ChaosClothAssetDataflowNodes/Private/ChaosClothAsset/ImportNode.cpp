@@ -47,9 +47,7 @@ void FChaosClothAssetImportNode::Evaluate(UE::Dataflow::FContext& Context, const
 					{
 						// Can't create a loop
 						bSetValue = false;
-						FClothDataflowTools::LogAndToastWarning(*this,
-							LOCTEXT("RecursiveAssetLoopHeadline", "Recursive asset loop."),
-							LOCTEXT("RecursiveAssetLoopDetails", "The source asset cannot be the same as the terminal asset."));
+						Context.Warning(LOCTEXT("RecursiveAssetLoopDetails", "The source asset cannot be the same as the terminal asset."), this, Out);
 					}
 				}
 			}

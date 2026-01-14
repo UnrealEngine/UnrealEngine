@@ -75,10 +75,10 @@ void FChaosClothAssetAttributeNode_v2::Evaluate(UE::Dataflow::FContext& Context,
 			}
 			else if (!GroupName.IsNone())
 			{
-				FClothDataflowTools::LogAndToastWarning(
-					*this,
-					LOCTEXT("CreateAttributeHeadline", "Invalid Group"),
-					FText::Format(LOCTEXT("CreateAttributeDetail", "No group \"{0}\" currently exists on the input collection"), FText::FromName(GroupName)));
+				Context.Warning(
+					FText::Format(LOCTEXT("CreateAttributeDetail", "No group \"{0}\" currently exists on the input collection"), FText::FromName(GroupName))
+					, this, Out
+				);
 			}
 		}
 		SetValue(Context, MoveTemp(*ClothCollection), &Collection);
@@ -151,10 +151,10 @@ void FChaosClothAssetAttributeNode::Evaluate(UE::Dataflow::FContext& Context, co
 			}
 			else if (!GroupName.IsNone())
 			{
-				FClothDataflowTools::LogAndToastWarning(
-					*this,
-					LOCTEXT("CreateAttributeHeadline", "Invalid Group"),
-					FText::Format(LOCTEXT("CreateAttributeDetail", "No group \"{0}\" currently exists on the input collection"), FText::FromName(GroupName)));
+				Context.Warning(
+					FText::Format(LOCTEXT("CreateAttributeDetail", "No group \"{0}\" currently exists on the input collection"), FText::FromName(GroupName))
+					, this, Out
+				);
 			}
 		}
 		SetValue(Context, MoveTemp(*ClothCollection), &Collection);

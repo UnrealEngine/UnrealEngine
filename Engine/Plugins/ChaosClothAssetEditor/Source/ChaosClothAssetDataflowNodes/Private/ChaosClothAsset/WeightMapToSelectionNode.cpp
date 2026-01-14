@@ -105,10 +105,11 @@ void FChaosClothAssetWeightMapToSelectionNode::Evaluate(UE::Dataflow::FContext& 
 			}
 			else
 			{
-				FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("WeightMapNameNotFoundHeadline", "Invalid weight map name."),
+				Context.Warning(
 					FText::Format(LOCTEXT("WeightMapeNotFoundDetails", "Weight map \"{0}\" was not found in the collection."),
-						FText::FromName(InWeightMapName)));
+						FText::FromName(InWeightMapName))
+					, this, Out
+				);
 
 			}
 		}

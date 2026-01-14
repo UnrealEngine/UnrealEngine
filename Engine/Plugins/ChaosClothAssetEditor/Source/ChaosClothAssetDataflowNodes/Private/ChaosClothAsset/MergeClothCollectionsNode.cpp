@@ -572,8 +572,7 @@ void FChaosClothAssetMergeClothCollectionsNode_v2::Evaluate(UE::Dataflow::FConte
 				}
 				else
 				{
-					static const FText ErrorHeadline = LOCTEXT("IncompatibleSkeletalMeshesHeadline", "Incompatible Skeletal Meshes.");
-					FClothDataflowTools::LogAndToastWarning(*this, ErrorHeadline, IncompatibleErrorDetails);
+					Context.Warning(IncompatibleErrorDetails, this, Out);
 				}
 			}
 
@@ -922,8 +921,7 @@ void FChaosClothAssetMergeClothCollectionsNode::Evaluate(UE::Dataflow::FContext&
 				}
 				else
 				{
-					static const FText ErrorHeadline = LOCTEXT("IncompatibleSkeletalMeshesHeadline", "Incompatible Skeletal Meshes.");
-					FClothDataflowTools::LogAndToastWarning(*this, ErrorHeadline, IncompatibleErrorDetails);
+					Context.Warning(IncompatibleErrorDetails, this, Out);
 				}
 			}
 

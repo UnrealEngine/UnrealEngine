@@ -113,11 +113,12 @@ void FChaosClothAssetStaticMeshImportNode_v2::Evaluate(UE::Dataflow::FContext& C
 					{
 						if (!InitializeSimMeshFromSkeletalMeshModel(SkeletalMeshLODModel, ClothCollection, SimMeshSection, UVChannel, UVScale, bImportSimMeshNormals))
 						{
-							FClothDataflowTools::LogAndToastWarning(*this,
-								LOCTEXT("InvalidRenderMeshHeadline", "Invalid render mesh."),
+							Context.Warning(
 								FText::Format(
 									LOCTEXT("InvalidRenderMeshDetails", "The input static mesh {0} failed to convert to a valid render mesh."),
-									FText::FromString(InStaticMesh->GetName())));
+									FText::FromString(InStaticMesh->GetName()))
+								, this, Out
+							);
 						}
 					}
 					if (bImportRenderMesh)
@@ -139,11 +140,12 @@ void FChaosClothAssetStaticMeshImportNode_v2::Evaluate(UE::Dataflow::FContext& C
 
 						if (!InitializeRenderMeshFromSkeletalMeshModel(SkeletalMeshLODModel, ClothCollection, RenderMeshSection, GetMaterialPathName))
 						{
-							FClothDataflowTools::LogAndToastWarning(*this,
-								LOCTEXT("InvalidRenderMeshHeadline", "Invalid render mesh."),
+							Context.Warning(
 								FText::Format(
 									LOCTEXT("InvalidRenderMeshDetails", "The input static mesh {0} failed to convert to a valid render mesh."),
-									FText::FromString(InStaticMesh->GetName())));
+									FText::FromString(InStaticMesh->GetName()))
+								, this, Out
+							);
 						}
 					}
 				}
@@ -155,14 +157,15 @@ void FChaosClothAssetStaticMeshImportNode_v2::Evaluate(UE::Dataflow::FContext& C
 			}
 			else
 			{
-				FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("InvalidLODIndexHeadline", "Invalid LOD index."),
+				Context.Warning(
 					FText::Format(LOCTEXT("InvalidLODIndexDetails",
 						"{0} is not a valid LOD index for static mesh {1}.\n"
 						"This static mesh has {2} LOD(s)."),
 						FText::FromString(InStaticMesh->GetName()),
 						LODIndex,
-						NumLods));
+						NumLods)
+					, this, Out
+				);
 			}
 		}
 
@@ -195,7 +198,7 @@ void FChaosClothAssetStaticMeshImportNode::Evaluate(UE::Dataflow::FContext& Cont
 		if (InStaticMesh && (bImportSimMesh || bImportRenderMesh))
 		{
 			const int32 NumLods = InStaticMesh->GetNumSourceModels();
-			if (LODIndex < NumLods)
+			if (LODIndex >= 0 && LODIndex < NumLods)
 			{
 				const FMeshDescription* const MeshDescription = InStaticMesh->GetMeshDescription(LODIndex);
 				check(MeshDescription);
@@ -224,11 +227,12 @@ void FChaosClothAssetStaticMeshImportNode::Evaluate(UE::Dataflow::FContext& Cont
 					{
 						if (!InitializeSimMeshFromSkeletalMeshModel(SkeletalMeshLODModel, ClothCollection, SimMeshSection, UVChannel, UVScale, bImportSimMeshNormals))
 						{
-							FClothDataflowTools::LogAndToastWarning(*this,
-								LOCTEXT("InvalidRenderMeshHeadline", "Invalid render mesh."),
+							Context.Warning(
 								FText::Format(
 									LOCTEXT("InvalidRenderMeshDetails", "The input static mesh {0} failed to convert to a valid render mesh."),
-									FText::FromString(InStaticMesh->GetName())));
+									FText::FromString(InStaticMesh->GetName()))
+								, this, Out
+							);
 						}
 					}
 					if (bImportRenderMesh)
@@ -250,11 +254,12 @@ void FChaosClothAssetStaticMeshImportNode::Evaluate(UE::Dataflow::FContext& Cont
 
 						if (!InitializeRenderMeshFromSkeletalMeshModel(SkeletalMeshLODModel, ClothCollection, RenderMeshSection, GetMaterialPathName))
 						{
-							FClothDataflowTools::LogAndToastWarning(*this,
-								LOCTEXT("InvalidRenderMeshHeadline", "Invalid render mesh."),
+							Context.Warning(
 								FText::Format(
 									LOCTEXT("InvalidRenderMeshDetails", "The input static mesh {0} failed to convert to a valid render mesh."),
-									FText::FromString(InStaticMesh->GetName())));
+									FText::FromString(InStaticMesh->GetName()))
+								, this, Out
+							);
 						}
 					}
 				}
@@ -269,14 +274,15 @@ void FChaosClothAssetStaticMeshImportNode::Evaluate(UE::Dataflow::FContext& Cont
 			}
 			else
 			{
-				FClothDataflowTools::LogAndToastWarning(*this,
-					LOCTEXT("InvalidLODIndexHeadline", "Invalid LOD index."),
+				Context.Warning(
 					FText::Format(LOCTEXT("InvalidLODIndexDetails",
 						"{0} is not a valid LOD index for static mesh {1}.\n"
 						"This static mesh has {2} LOD(s)."),
 						FText::FromString(InStaticMesh->GetName()),
 						LODIndex,
-						NumLods));
+						NumLods)
+					, this, Out
+				);
 			}
 		}
 

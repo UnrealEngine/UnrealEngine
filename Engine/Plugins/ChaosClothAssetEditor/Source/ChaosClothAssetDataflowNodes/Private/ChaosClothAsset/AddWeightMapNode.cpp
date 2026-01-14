@@ -247,16 +247,17 @@ void FChaosClothAssetAddWeightMapNode::Evaluate(UE::Dataflow::FContext& Context,
 {
 	using namespace UE::Chaos::ClothAsset;
 
-	auto CheckSourceVertexWeights = [this](TArrayView<float>& ClothWeights, const TArray<float>& SourceVertexWeights, bool bIsSim)
+	auto CheckSourceVertexWeights = [this, &Context, Out](TArrayView<float>& ClothWeights, const TArray<float>& SourceVertexWeights, bool bIsSim)
 	{
 		if (SourceVertexWeights.Num() > 0 && SourceVertexWeights.Num() != ClothWeights.Num())
 		{
-			FClothDataflowTools::LogAndToastWarning(*this,
-				LOCTEXT("VertexCountMismatchHeadline", "Vertex count mismatch."),
+			Context.Warning(
 				FText::Format(LOCTEXT("VertexCountMismatchDetails", "{0} vertex weights in the node: {1}\n{0} vertices in the cloth: {2}"),
 					bIsSim ? FText::FromString("Sim") : FText::FromString("Render"),
 					SourceVertexWeights.Num(),
-					ClothWeights.Num()));
+					ClothWeights.Num())
+				, this, Out
+			);
 		}
 	};
 
@@ -283,10 +284,11 @@ void FChaosClothAssetAddWeightMapNode::Evaluate(UE::Dataflow::FContext& Context,
 				if (ClothSimWeights.Num() != ClothFacade.GetNumSimVertices3D())
 				{
 					check(ClothSimWeights.Num() == 0);
-					FClothDataflowTools::LogAndToastWarning(*this,
-						LOCTEXT("InvalidSimWeightMapNameHeadline", "Invalid weight map name."),
+					Context.Warning(
 						FText::Format(LOCTEXT("InvalidSimWeightMapNameDetails", "Could not create a sim weight map with name \"{0}\" (reserved name? wrong type?)."),
-							FText::FromName(InName)));
+							FText::FromName(InName))
+						, this, Out
+					);
 				}
 				else
 				{
@@ -306,10 +308,11 @@ void FChaosClothAssetAddWeightMapNode::Evaluate(UE::Dataflow::FContext& Context,
 				if (ClothRenderWeights.Num() != ClothFacade.GetNumRenderVertices())
 				{
 					check(ClothRenderWeights.Num() == 0);
-					FClothDataflowTools::LogAndToastWarning(*this,
-						LOCTEXT("InvalidRenderWeightMapNameHeadline", "Invalid weight map name."),
+					Context.Warning(
 						FText::Format(LOCTEXT("InvalidRenderWeightMapNameDetails", "Could not create a render weight map with name \"{0}\" (reserved name? wrong type?)."),
-							FText::FromName(InName)));
+							FText::FromName(InName))
+						,this, Out
+					);
 				}
 				else
 				{
