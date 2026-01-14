@@ -453,15 +453,6 @@ DynamicRenderScaling::FBudget GDynamicNaniteScalingPrimary(TEXT("DynamicNaniteSc
 DynamicRenderScaling::FBudget GDynamicNaniteScalingShadow( TEXT("DynamicNaniteScalingShadow"),  &GetDynamicNaniteScalingShadowSettings);
 
 extern int32 GNaniteShowStats;
-extern int32 GSkipDrawOnPSOPrecaching;
-
-// Set to 1 to pretend all programmable raster draws are not precached yet
-TAutoConsoleVariable<int32> CVarNaniteTestPrecacheDrawSkipping(
-	TEXT("r.Nanite.TestPrecacheDrawSkipping"),
-	0,
-	TEXT("Set to 1 to pretend all programmable raster draws are not precached yet."),
-	ECVF_RenderThreadSafe
-);
 
 static bool UseRasterSetupCache()
 {
@@ -3287,9 +3278,6 @@ private:
 		) const
 		{
 			const bool bShowDrawEvents		= GShowMaterialDrawEvents != 0;
-			const bool bAllowPrecacheSkip	= GSkipDrawOnPSOPrecaching != 0;
-			const bool bTestPrecacheSkip	= CVarNaniteTestPrecacheDrawSkipping.GetValueOnRenderThread() != 0;
-
 			if (DispatchList.Indirections.Num() > 0)
 			{
 				Parameters.IndirectArgs->MarkResourceAsUsed();
@@ -3430,74 +3418,27 @@ private:
 						const bool bCullModeNone = RasterizerPass.RasterPipeline.bIsTwoSided;
 						GraphicsPSOInit.RasterizerState = GetStaticRasterizerState<false>(FM_Solid, bCullModeNone ? CM_None : CM_CW);
 
-						auto BindShaderParameters = [HardwarePath, &RHICmdList, &ViewInfo, &Parameters](const FRasterizerPass& PassToBind)
+						BindShadersToPSOInit(RasterizerPass);
+
+						#if PSO_PRECACHING_VALIDATE
+						if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
 						{
-							if (IsMeshShaderRasterPath(HardwarePath))
-							{
-								SetShaderParametersMixedMS(RHICmdList, PassToBind.RasterMeshShader, Parameters, ViewInfo, PassToBind.VertexMaterialProxy, *PassToBind.VertexMaterial);
-							}
-							else
-							{
-								SetShaderParametersMixedVS(RHICmdList, PassToBind.RasterVertexShader, Parameters, ViewInfo, PassToBind.VertexMaterialProxy, *PassToBind.VertexMaterial);
-							}
+							PSOCollectorStats::CheckFullPipelineStateInCache(GraphicsPSOInit, EPSOPrecacheResult::Unknown, RasterizerPass.RasterPipeline.RasterMaterial, &FNaniteVertexFactory::StaticType, nullptr, PSOCollectorIndex);
+						}
+						#endif
 
-							SetShaderParametersMixedPS(RHICmdList, PassToBind.RasterPixelShader, Parameters, ViewInfo, PassToBind.PixelMaterialProxy, *PassToBind.PixelMaterial);
-						};
+						SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
-						// Disabled for now because this will call PipelineStateCache::IsPrecaching which requires the PSO to have
-						// the minimal state hash computed. Computing this for each PSO each frame is not cheap and ideally the minimal
-						// PSO state can be cached like regular MDCs before activating this (UE-171561)
-						if (false) //bAllowPrecacheSkip && (bTestPrecacheSkip || PipelineStateCache::IsPrecaching(GraphicsPSOInit)))
+						if (IsMeshShaderRasterPath(HardwarePath))
 						{
-							// Programmable raster PSO has not been precached yet, fallback to fixed function in the meantime to avoid hitching.
-
-							uint32 FixedFunctionBin = NANITE_FIXED_FUNCTION_BIN;
-
-							if (RasterizerPass.bTwoSided && !RasterizerPass.RasterPipeline.bVoxel)
-							{
-								FixedFunctionBin |= NANITE_FIXED_FUNCTION_BIN_TWOSIDED;
-							}
-
-							// Mutually exclusive
-							if (RasterizerPass.bSkinnedMesh)
-							{
-								FixedFunctionBin |= NANITE_FIXED_FUNCTION_BIN_SKINNED;
-							}
-							else if (RasterizerPass.bSplineMesh && !RasterizerPass.RasterPipeline.bVoxel)
-							{
-								FixedFunctionBin |= NANITE_FIXED_FUNCTION_BIN_SPLINE;
-							}
-
-							if (RasterizerPass.RasterPipeline.bVoxel)
-							{
-								FixedFunctionBin |= NANITE_FIXED_FUNCTION_BIN_VOXEL;
-							}
-
-							const FRasterizerPass* FixedFunctionPass = RasterizerPasses.FindByPredicate([FixedFunctionBin](const FRasterizerPass& Pass)
-							{
-								return Pass.RasterBin == FixedFunctionBin;
-							});
-
-							check(FixedFunctionPass);
-
-							BindShadersToPSOInit(*FixedFunctionPass);
-							SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-							BindShaderParameters(*FixedFunctionPass);
+							SetShaderParametersMixedMS(RHICmdList, RasterizerPass.RasterMeshShader, Parameters, ViewInfo, RasterizerPass.VertexMaterialProxy, *RasterizerPass.VertexMaterial);
 						}
 						else
 						{
-							BindShadersToPSOInit(RasterizerPass);
-
-						#if PSO_PRECACHING_VALIDATE
-							if (PSOCollectorStats::IsFullPrecachingValidationEnabled())
-							{
-								PSOCollectorStats::CheckFullPipelineStateInCache(GraphicsPSOInit, EPSOPrecacheResult::Unknown, RasterizerPass.RasterPipeline.RasterMaterial, &FNaniteVertexFactory::StaticType, nullptr, PSOCollectorIndex);
-							}
-						#endif
-
-							SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-							BindShaderParameters(RasterizerPass);
+							SetShaderParametersMixedVS(RHICmdList, RasterizerPass.RasterVertexShader, Parameters, ViewInfo, RasterizerPass.VertexMaterialProxy, *RasterizerPass.VertexMaterial);
 						}
+
+						SetShaderParametersMixedPS(RHICmdList, RasterizerPass.RasterPixelShader, Parameters, ViewInfo, RasterizerPass.PixelMaterialProxy, *RasterizerPass.PixelMaterial);
 
 						if (GRHISupportsShaderRootConstants)
 						{
@@ -3590,8 +3531,6 @@ private:
 							);
 
 							Dispatch.Parameters->Finish();
-
-							// TODO: Implement support for testing precache and skipping if needed
 
 						#if PSO_PRECACHING_VALIDATE
 							if (Dispatch.Shader != nullptr)
