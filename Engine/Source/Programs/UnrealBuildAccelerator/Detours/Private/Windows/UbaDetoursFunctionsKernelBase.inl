@@ -881,8 +881,9 @@ DWORD Detoured_GetFileSizeEx(HANDLE hFile, PLARGE_INTEGER lpFileSize)
 			UBA_ASSERTF(false, L"GetFileSizeEx (%s)", HandleToName(hFile));
 		}
 	}
-	DEBUG_LOG_TRUE(L"GetFileSizeEx", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	return True_GetFileSizeEx(trueHandle, lpFileSize); // This ends up in Detoured_NtQueryInformationFile
+	DWORD res = True_GetFileSizeEx(trueHandle, lpFileSize); // This ends up in Detoured_NtQueryInformationFile
+	DEBUG_LOG_TRUE(L"GetFileSizeEx", L"%llu (%ls) -> %u (%llu)", uintptr_t(hFile), HandleToName(hFile), res, lpFileSize->QuadPart);
+	return res;
 }
 
 DWORD Detoured_SetFilePointer(HANDLE hFile, LONG lDistanceToMove, PLONG lpDistanceToMoveHigh, DWORD dwMoveMethod)
@@ -1448,8 +1449,10 @@ DWORD Detoured_GetModuleFileNameExA(HANDLE hProcess, HMODULE hModule, LPSTR lpFi
 
 BOOL Detoured_GetModuleHandleExW(DWORD dwFlags, LPCWSTR lpModuleName, HMODULE *phModule)
 {
+	bool isAddress = dwFlags & GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS;
+
 	StringBuffer<> path;
-	if (lpModuleName && IsAbsolutePath(lpModuleName))
+	if (!isAddress && lpModuleName && IsAbsolutePath(lpModuleName))
 	{
 		FixPath(path, lpModuleName);
 		DevirtualizePath(path);
@@ -1461,8 +1464,9 @@ BOOL Detoured_GetModuleHandleExW(DWORD dwFlags, LPCWSTR lpModuleName, HMODULE *p
 	if (g_runningRemote)
 		t_ntOpenFileDisallowed = true;
 
-	DEBUG_LOG_TRUE(L"GetModuleHandleExW", L"%s", lpModuleName);
 	BOOL res = True_GetModuleHandleExW(dwFlags, lpModuleName, phModule);
+
+	DEBUG_LOG_TRUE(L"GetModuleHandleExW", L"%s -> %s (%llu)", isAddress ? TC("GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS") : lpModuleName, ToString(res), u64(*phModule));
 
 	if (g_runningRemote)
 		t_ntOpenFileDisallowed = false;
@@ -2571,7 +2575,12 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 			else if (!fi.fileMapMem)
 				fi.fileMapViewDesiredAccess = dwDesiredAccess;
 
-			if (!EnsureMapped(dh, dwFileOffsetHigh, dwFileOffsetLow, dwNumberOfBytesToMap, lpBaseAddress))
+			SharedMemoryMapType type = SharedMemoryMapType_ReadOnly;
+			if (dwDesiredAccess & FILE_MAP_COPY)
+				type = SharedMemoryMapType_CopyOnWrite;
+
+
+			if (!EnsureMapped(dh, dwFileOffsetHigh, dwFileOffsetLow, dwNumberOfBytesToMap, lpBaseAddress, type))
 				return nullptr;
 
 			SetLastError(ERROR_SUCCESS);

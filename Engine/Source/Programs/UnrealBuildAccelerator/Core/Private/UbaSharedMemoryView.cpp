@@ -21,7 +21,7 @@ namespace uba
 		return InternalInit(handle, capacity, baseAddress, hint);
 	}
 
-	bool SharedMemoryView::Init(SharedMemoryAllocatorHandle handle, u8* sharedMemory, BinaryReader& reader, u64 capacity, const tchar* hint)
+	bool SharedMemoryView::Init(SharedMemoryAllocatorHandle handle, u8* sharedMemory, BinaryReader& reader, u64 capacity, const tchar* hint, SharedMemoryMapType type)
 	{
 		u32 sliceCount = reader.ReadU32();
 		if (sliceCount == 1 && sharedMemory)
@@ -34,7 +34,7 @@ namespace uba
 		}
 		if (!InternalInit(handle, capacity, nullptr, hint))
 			return false;
-		return AddRequestedMemory(handle, reader, sliceCount, SharedMemoryMapType_ReadOnly, 0, hint, 0);
+		return AddRequestedMemory(handle, reader, sliceCount, type, 0, hint, 0);
 	}
 
 	bool SharedMemoryView::AddRequestedMemory(SharedMemoryAllocatorHandle handle, BinaryReader& reader, SharedMemoryMapType mapType, u64 offset, const tchar* hint, u8 init)

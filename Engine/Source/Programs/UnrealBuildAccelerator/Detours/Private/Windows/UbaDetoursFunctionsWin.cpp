@@ -450,11 +450,13 @@ const wchar_t* HandleToName(HANDLE handle)
 u64 FileTypeMaxSize(StringView file, bool isSystemOrTempFile) { return g_rules->FileTypeMaxSize(file, isSystemOrTempFile); }
 u32 FileTypeCommitSize(StringView file) { return g_rules->FileTypeCommitSize(file); }
 
-bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFileOffsetLow = 0, SIZE_T numberOfBytesToMap = 0, void* baseAddress = nullptr)
+bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFileOffsetLow = 0, SIZE_T numberOfBytesToMap = 0, void* baseAddress = nullptr, SharedMemoryMapType type = SharedMemoryMapType_ReadOnly)
 {
 	FileInfo& info = *handle.fileObject->fileInfo;
 	
-	if (info.memoryFile || info.fileMapMem)
+	if (info.memoryFile)
+		return true;
+	if (info.fileMapMem && type == SharedMemoryMapType_ReadOnly)
 		return true;
 
 	u64 offset = ToLargeInteger(dwFileOffsetHigh, dwFileOffsetLow).QuadPart;
@@ -469,7 +471,7 @@ bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFi
 	u64 mapSize = (offset - alignedOffsetStart) + numberOfBytesToMap;
 
 	SharedMemoryView view;
-	Rpc_GetSharedMemory(view, g_sharedMemoryAllocator, g_sharedMemory, info.trueFileMapHandle, alignedOffsetStart, mapSize, info.originalName);
+	Rpc_GetSharedMemory(view, g_sharedMemoryAllocator, g_sharedMemory, info.trueFileMapHandle, alignedOffsetStart, mapSize, info.originalName, type);
 
 	info.fileMapMem = view.DetachMemory() + (offset - alignedOffsetStart);
 	info.fileMapMemSize = info.size;
