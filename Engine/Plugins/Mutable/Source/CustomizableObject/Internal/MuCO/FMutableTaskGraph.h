@@ -83,9 +83,7 @@ public:
 	void AllowLaunchingMutableTaskLowPriority(bool bAllow, bool bFromMutableTask);
 
 	/** Returns the number of remaining tasks. */
-	void Tick();
-	
-	int32 GetRemainingWork() const;
+	int32 Tick();
 
 private:
 	/** Lock, as soon as possible, the Mutable Thread. */

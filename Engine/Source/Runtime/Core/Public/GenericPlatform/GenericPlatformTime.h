@@ -118,7 +118,7 @@ struct FGenericPlatformTime
 		return false;
 	}
 
-	/** Updates current thread CPU utilization, calling is user defined per-thread (unused float parameter, is for FCookTicker compatibility). */
+	/** Updates current thread CPU utilization, calling is user defined per-thread (unused float parameter, is for FTicker compatibility). */
 	static bool UpdateThreadCPUTime(float = 0.0)
 	{
 		return false;

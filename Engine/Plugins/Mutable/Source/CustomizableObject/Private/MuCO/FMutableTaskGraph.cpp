@@ -332,18 +332,15 @@ void FMutableTaskGraph::TryLaunchGameThreadTask()
 }
 
 
-void FMutableTaskGraph::Tick()
+int32 FMutableTaskGraph::Tick()
 {
 	check(IsInGameThread())
 
 	TryLaunchGameThreadTask();
 	
 	TryLaunchMutableTaskLowPriority(false);
-}
 
-
-int32 FMutableTaskGraph::GetRemainingWork() const
-{
+	
 	return !IsTaskCompleted(LastMutableTask) + !IsTaskCompleted(LastMutableTaskLowPriority) + QueueMutableTasksLowPriority.Num() + !GameThreadTasks.IsEmpty();
 }
 

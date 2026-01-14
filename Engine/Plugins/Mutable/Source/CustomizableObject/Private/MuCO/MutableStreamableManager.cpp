@@ -3,7 +3,7 @@
 #include "MuCO/MutableStreamableManager.h"
 
 
-void FMutableStreamableManager::Tick(bool bBlocking)
+int32 FMutableStreamableManager::Tick(bool bBlocking)
 {
 	if (bBlocking)
 	{
@@ -24,10 +24,6 @@ void FMutableStreamableManager::Tick(bool bBlocking)
 
 		StreamableHandles.Empty();
 	}
-}
 
-
-int32 FMutableStreamableManager::GetRemainingWork() const
-{
-	return StreamableHandles.Num();
+	return 0;
 }

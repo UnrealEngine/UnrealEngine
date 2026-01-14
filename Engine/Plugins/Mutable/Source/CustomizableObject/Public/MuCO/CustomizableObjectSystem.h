@@ -236,6 +236,12 @@ public:
 #endif
 
 private:
+	// Most of the work in this plugin happens here.
+	UE_API bool Tick(float DeltaTime);
+
+	/** Returns the number of remaining operations. */
+	UE_API int32 TickInternal(bool bBlocking);
+	
 	UE_API void DiscardInstances();
 
 public:

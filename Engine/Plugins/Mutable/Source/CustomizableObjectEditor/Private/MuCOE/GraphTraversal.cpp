@@ -3,7 +3,6 @@
 #include "MuCOE/GraphTraversal.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/LoadUtils.h"
 #include "MuCOE/CustomizableObjectPin.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -773,27 +772,10 @@ const UEdGraphPin* FindMeshBaseSource(const UEdGraphPin& Pin, const bool bOnlyLo
 }
 
 
-void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, IAssetRegistry& AssetRegistry, TSet<UCustomizableObject*>& Visited, TMultiMap<FGuid, UCustomizableObjectNodeObject*>& Mapping, bool bAsync, bool& bPendingLoad)
+void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, IAssetRegistry& AssetRegistry, TSet<UCustomizableObject*>& Visited, TMultiMap<FGuid, UCustomizableObjectNodeObject*>& Mapping)
 {
-	MUTABLE_CPUPROFILER_SCOPE(GetNodeGroupObjectNodeMappingImmersive);
-	
-	if (Visited.Contains(Object))
-	{
-		return;
-	}
-
 	Visited.Add(Object);
-	
-	const bool bHasGroupNodes = Object->GetPrivate()->GetSource()->Nodes.ContainsByPredicate([](const TObjectPtr<UEdGraphNode>& Node)
-	{
-		return Node.IsA(UCustomizableObjectNodeObjectGroup::StaticClass());
-	});
-	
-	if (!bHasGroupNodes)
-	{
-		return;
-	}
-	
+
 	TArray<FName> ArrayReferenceNames;
 	AssetRegistry.GetReferencers(*Object->GetOuter()->GetPathName(), ArrayReferenceNames, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Hard);
 
@@ -808,39 +790,12 @@ void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, IAssetR
 		}
 	}
 	
-	Filter.ClassPaths.Add(UCustomizableObject::StaticClass()->GetClassPathName());
-	
 	TArray<FAssetData> ArrayAssetData;
 	AssetRegistry.GetAssets(Filter, ArrayAssetData);
 
 	for (FAssetData& AssetData : ArrayAssetData)
 	{
-		UCustomizableObject* ChildObject = nullptr;
-		{
-			MUTABLE_CPUPROFILER_SCOPE(LoadObject);
-			
-			if (bAsync)
-			{
-				if (AssetData.IsAssetLoaded())
-				{
-					ChildObject = Cast<UCustomizableObject>(UE::Mutable::Private::LoadObject(AssetData));
-				}
-				else
-				{
-					UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
-					
-					FSoftObjectPath SoftObjectPath = AssetData.ToSoftObjectPath();
-					System->GetPrivate()->StreamableManager->RequestAsyncLoad(SoftObjectPath);
-					
-					bPendingLoad |= true;
-				}
-			}
-			else
-			{
-				ChildObject = Cast<UCustomizableObject>(UE::Mutable::Private::LoadObject(AssetData));
-			}
-		}
-		
+		UCustomizableObject* ChildObject = Cast<UCustomizableObject>(UE::Mutable::Private::LoadObject(AssetData));
 		if (!ChildObject)
 		{
 			continue;
@@ -857,7 +812,10 @@ void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, IAssetR
 			}
 		}
 
-		GetNodeGroupObjectNodeMappingImmersive(ChildObject, AssetRegistry, Visited, Mapping, bAsync, bPendingLoad);
+		if (!Visited.Contains(ChildObject))
+		{
+			GetNodeGroupObjectNodeMappingImmersive(ChildObject, AssetRegistry, Visited, Mapping);
+		}
 	}
 }
 
@@ -871,14 +829,13 @@ TMultiMap<FGuid, UCustomizableObjectNodeObject*> GetNodeGroupObjectNodeMapping(U
 	TSet<UCustomizableObject*> Visited;
 	TMultiMap<FGuid, UCustomizableObjectNodeObject*> Mapping;
 
-	bool bPendingLoad = false;
-	GetNodeGroupObjectNodeMappingImmersive(Object, AssetRegistry, Visited, Mapping, false, bPendingLoad);
+	GetNodeGroupObjectNodeMappingImmersive(Object, AssetRegistry, Visited, Mapping);
 	
 	return Mapping;
 }
 
 
-void GraphTraversal::GetAllObjectsInGraph(UCustomizableObject* Object, TSet<UCustomizableObject*>& OutObjects)
+void GetAllObjectsInGraph(UCustomizableObject* Object, TSet<UCustomizableObject*>& OutObjects)
 {
 	if (!Object)
 	{
@@ -890,29 +847,7 @@ void GraphTraversal::GetAllObjectsInGraph(UCustomizableObject* Object, TSet<UCus
 	TMultiMap<FGuid, UCustomizableObjectNodeObject*> DummyMap;
 
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
-	
-	bool bPendingLoad = false;
-	GetNodeGroupObjectNodeMappingImmersive(RootObject, AssetRegistry, OutObjects, DummyMap, false, bPendingLoad);
-}
-
-
-bool GraphTraversal::GetAllObjectsInGraphIncremental(UCustomizableObject* Object, TSet<UCustomizableObject*>& OutObjects)
-{
-	if (!Object)
-	{
-		return true;
-	}
-
-	// Search the root of the CO's graph
-	UCustomizableObject* RootObject = GraphTraversal::GetRootObject(Object);
-	TMultiMap<FGuid, UCustomizableObjectNodeObject*> DummyMap;
-
-	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
-
-	bool bPendingLoad = false;
-	GetNodeGroupObjectNodeMappingImmersive(RootObject, AssetRegistry, OutObjects, DummyMap, true, bPendingLoad);
-	
-	return bPendingLoad;
+	GetNodeGroupObjectNodeMappingImmersive(RootObject, AssetRegistry, OutObjects, DummyMap);
 }
 
 

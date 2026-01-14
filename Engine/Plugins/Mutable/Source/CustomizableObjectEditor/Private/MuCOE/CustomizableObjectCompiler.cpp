@@ -45,7 +45,7 @@ class UTexture2D;
 #define UE_MUTABLE_SAVEDD_REGION		TEXT("Mutable SaveDD")
 
 
-void FCustomizableObjectCompiler::Tick(bool bBlocking)
+bool FCustomizableObjectCompiler::Tick(bool bBlocking)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectCompiler::Tick);
 
@@ -124,24 +124,22 @@ void FCustomizableObjectCompiler::Tick(bool bBlocking)
 
 	if (bFinished && CurrentRequest.IsValid())
 	{
+		bFinished = CompileRequests.IsEmpty();
+
 		CompleteRequest(ECompilationStatePrivate::Completed, GetCompilationResult());
 	}
 
 	if (CompileNotificationHandle.IsValid())
 	{
-		const int32 NumCompletedRequests = NumCompilationRequests - GetRemainingWork();
+		const int32 NumCompletedRequests = NumCompilationRequests - GetNumRemainingWork();
 		FSlateNotificationManager::Get().UpdateProgressNotification(CompileNotificationHandle, NumCompletedRequests, NumCompilationRequests);
 	}
+
+	return bFinished;
 }
 
 
-int32 FCustomizableObjectCompiler::GetRemainingWork() const
-{
-	return GetNumCompileRequests();
-}
-
-
-int32 FCustomizableObjectCompiler::GetNumCompileRequests() const
+int32 FCustomizableObjectCompiler::GetNumRemainingWork() const
 {
 	return static_cast<int32>(CurrentRequest.IsValid()) + CompileRequests.Num();
 }
@@ -394,7 +392,7 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 	}
 	else
 	{
-		const int32 NumCompletedRequests = NumCompilationRequests - GetRemainingWork();
+		const int32 NumCompletedRequests = NumCompilationRequests - GetNumRemainingWork();
 		FSlateNotificationManager::Get().UpdateProgressNotification(CompileNotificationHandle, NumCompletedRequests, NumCompilationRequests, UpdateMsg);
 	}
 
@@ -476,6 +474,32 @@ void FCustomizableObjectCompiler::EnqueueCompileRequest(const TSharedRef<FCompil
 		++NumCompilationRequests;
 		CompileRequests.Add(CompileRequest);
 	}
+}
+
+
+bool FCustomizableObjectCompiler::IsTickable() const
+{
+	return NumCompilationRequests > 0 || CurrentRequest;
+}
+
+
+void FCustomizableObjectCompiler::Tick(float InDeltaTime)
+{
+	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectCompiler::Tick);
+	Tick();
+}
+
+
+TStatId FCustomizableObjectCompiler::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(FCustomizableObjectCompiler, STATGROUP_Tickables);
+}
+
+
+void FCustomizableObjectCompiler::TickCook(float DeltaTime, bool bCookCompete)
+{
+	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectCompiler::TickCook);
+	Tick();
 }
 
 

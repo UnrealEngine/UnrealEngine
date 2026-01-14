@@ -436,7 +436,7 @@ bool UCustomizableObjectNode::FindNodeForInternalTag(const FString& Tag, UCustom
 	UCustomizableObject* RootObject = GraphTraversal::GetRootObject(ThisNodeObject);
 
 	TSet<UCustomizableObject*> AllCustomizableObject;
-	GraphTraversal::GetAllObjectsInGraph(RootObject, AllCustomizableObject);
+	GetAllObjectsInGraph(RootObject, AllCustomizableObject);
 
 	for (UCustomizableObject* CustObject : AllCustomizableObject)
 	{
