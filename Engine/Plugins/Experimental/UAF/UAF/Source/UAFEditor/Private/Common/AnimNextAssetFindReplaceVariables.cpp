@@ -266,7 +266,7 @@ TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
       				if (InAsset)
       				{
       					const UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<const UUAFRigVMAssetEditorData,const UUAFRigVMAsset>(InAsset);
-      					EditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([&AssetsInExportChain](const UAnimNextSharedVariablesEntry* VariablesEntry)
+      					EditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([&AssetsInExportChain](const UUAFSharedVariablesEntry* VariablesEntry)
       					{
       						// [TODO] struct, currently doesn't have any exports so cannot filter against them
       						if (VariablesEntry->GetAsset())

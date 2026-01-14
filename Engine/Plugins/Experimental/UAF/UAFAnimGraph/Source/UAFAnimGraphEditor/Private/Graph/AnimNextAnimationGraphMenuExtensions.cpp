@@ -356,7 +356,7 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 					FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
 
 					FAssetPickerConfig AssetPickerConfig;
-					AssetPickerConfig.Filter.ClassPaths.Add(UAnimNextSharedVariables::StaticClass()->GetClassPathName());
+					AssetPickerConfig.Filter.ClassPaths.Add(UUAFSharedVariables::StaticClass()->GetClassPathName());
 					AssetPickerConfig.Filter.bRecursiveClasses = true;
 					AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
 					AssetPickerConfig.AssetShowWarningText = LOCTEXT("NoAssetsWithPublicVariablesMessage", "No animation graphs with public variables found");
@@ -367,7 +367,7 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 						FString DefaultValue;
 						FRigVMTrait_AnimNextPublicVariables DefaultTrait;
 						FRigVMTrait_AnimNextPublicVariables NewTrait;
-						UAnimNextSharedVariables* Asset = CastChecked<UAnimNextSharedVariables>(InAssetData.GetAsset());
+						UUAFSharedVariables* Asset = CastChecked<UUAFSharedVariables>(InAssetData.GetAsset());
 						NewTrait.InternalAsset = Asset;
 						const FInstancedPropertyBag& VariableDefaults = Asset->GetVariableDefaults();
 						if (VariableDefaults.GetPropertyBagStruct())

@@ -7,7 +7,7 @@
 #include "Param/ParamType.h"
 #include "AnimNextSharedVariablesEntry.generated.h"
 
-class UAnimNextSharedVariables;
+class UUAFSharedVariables;
 class UUAFRigVMAssetEditorData;
 class UAssetDefinition_AnimNextSharedVariablesEntry;
 
@@ -40,7 +40,7 @@ enum class EAnimNextSharedVariablesType : uint8
 };
 
 UCLASS(MinimalAPI, Category = "Shared Variables", DisplayName = "Shared Variables")
-class UAnimNextSharedVariablesEntry : public UUAFRigVMAssetEntry
+class UUAFSharedVariablesEntry : public UUAFRigVMAssetEntry
 {
 	GENERATED_BODY()
 
@@ -74,10 +74,10 @@ class UAnimNextSharedVariablesEntry : public UUAFRigVMAssetEntry
 	}
 
 	// Set this entry to use an asset (rather than a struct)
-	UAFUNCOOKEDONLY_API void SetAsset(const UAnimNextSharedVariables* InAsset, bool bSetupUndoRedo = true);
+	UAFUNCOOKEDONLY_API void SetAsset(const UUAFSharedVariables* InAsset, bool bSetupUndoRedo = true);
 
 	// Get the asset that this entry represents. If this entry uses a struct, this call will return nullptr
-	UAFUNCOOKEDONLY_API const UAnimNextSharedVariables* GetAsset() const;
+	UAFUNCOOKEDONLY_API const UUAFSharedVariables* GetAsset() const;
 
 	// Get the path to the asset/struct path that this entry represents, if any
 	UAFUNCOOKEDONLY_API FSoftObjectPath GetObjectPath() const;
@@ -98,7 +98,7 @@ class UAnimNextSharedVariablesEntry : public UUAFRigVMAssetEntry
 
 	/** The asset whose variables we share */
 	UPROPERTY(VisibleAnywhere, Category = "Asset")
-	TObjectPtr<const UAnimNextSharedVariables> Asset;
+	TObjectPtr<const UUAFSharedVariables> Asset;
 
 	/** Soft reference to the asset/struct for error reporting */
 	UPROPERTY()

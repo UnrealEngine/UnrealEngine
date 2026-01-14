@@ -20,10 +20,10 @@
 enum class ERigVMGraphNotifType : uint8;
 class UUAFRigVMAssetEditorData;
 class UAnimNextEdGraph;
-class UAnimNextSharedVariablesEntry;
+class UUAFSharedVariablesEntry;
 class UAnimNextWorkspaceEditorMode;
 class UUAFTestBlueprintLibrary;
-class UAnimNextSharedVariableNode;
+class UUAFSharedVariableNode;
 struct FAnimNextRigVMAssetCompileContext;
 struct FAnimNextGetFunctionHeaderCompileContext;
 struct FAnimNextGetVariableCompileContext;
@@ -148,11 +148,11 @@ public:
 
 	/** Adds shared variables to an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static UAFUNCOOKEDONLY_API UAnimNextSharedVariablesEntry* AddSharedVariables(UUAFRigVMAsset* InAsset, UAnimNextSharedVariables* InSharedVariables, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	static UAFUNCOOKEDONLY_API UUAFSharedVariablesEntry* AddSharedVariables(UUAFRigVMAsset* InAsset, UUAFSharedVariables* InSharedVariables, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Adds shared variables struct to an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
-	static UAFUNCOOKEDONLY_API UAnimNextSharedVariablesEntry* AddSharedVariablesStruct(UUAFRigVMAsset* InAsset, UScriptStruct* InStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	static UAFUNCOOKEDONLY_API UUAFSharedVariablesEntry* AddSharedVariablesStruct(UUAFRigVMAsset* InAsset, UScriptStruct* InStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 	
 	/** Adds a function to an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
@@ -185,10 +185,10 @@ public:
 	UE_API UAnimNextEventGraphEntry* AddEventGraph(FName InName, UScriptStruct* InEventStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Adds shared variables to this asset */
-	UE_API UAnimNextSharedVariablesEntry* AddSharedVariables(const UAnimNextSharedVariables* InSharedVariables, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	UE_API UUAFSharedVariablesEntry* AddSharedVariables(const UUAFSharedVariables* InSharedVariables, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Adds shared variables struct to this asset */
-	UE_API UAnimNextSharedVariablesEntry* AddSharedVariablesStruct(const UScriptStruct* InStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	UE_API UUAFSharedVariablesEntry* AddSharedVariablesStruct(const UScriptStruct* InStruct, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Adds a function to this asset */
 	UE_API URigVMLibraryNode* AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
@@ -259,7 +259,7 @@ protected:
 	friend class UAnimNextModuleWorkspaceAssetUserData;
 	friend class UE::UAF::Editor::SAddVariablesDialog;
 	friend class UE::UAF::Editor::FVariableProxyCustomization;
-	friend class UAnimNextSharedVariablesEntry;
+	friend class UUAFSharedVariablesEntry;
 	friend class UUAFTestBlueprintLibrary;
 	friend struct UE::UAF::UncookedOnly::FPublicVariablesImpl;
 	friend UE::UAF::Editor::FAnimNextAnimGraphEditorModule;
@@ -281,7 +281,7 @@ protected:
 	friend UE::UAF::Editor::SFunctionsView;
 	friend UE::UAF::Editor::SCommonOutliner;
 	friend UE::UAF::Editor::SVariablesView;
-	friend UAnimNextSharedVariableNode;
+	friend UUAFSharedVariableNode;
 	friend class UE::UAF::UncookedOnly::FModule;
 
 	// UObject interface

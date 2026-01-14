@@ -5,7 +5,7 @@
 #include "ISceneOutlinerTreeItem.h"
 #include "Common/Outliner/OutlinerEntryItem.h"
 
-class UAnimNextSharedVariablesEntry;
+class UUAFSharedVariablesEntry;
 
 namespace UE::UAF::Editor
 {

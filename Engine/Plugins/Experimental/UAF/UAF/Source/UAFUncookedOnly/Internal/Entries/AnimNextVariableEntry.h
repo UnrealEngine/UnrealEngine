@@ -14,9 +14,9 @@
 
 class UUAFRigVMAssetEditorData;
 class UUAFSystem_EditorData;
-class UAnimNextSharedVariables_EditorData;
+class UUAFSharedVariables_EditorData;
 class UAnimNextVariableBinding;
-class UAnimNextSharedVariablesEntry;
+class UUAFSharedVariablesEntry;
 class FAnimationAnimNextRuntimeTest_Variables;
 
 namespace UE::UAF::Editor
@@ -61,8 +61,8 @@ class UAnimNextVariableEntry : public UUAFRigVMAssetEntry, public IUAFRigVMVaria
 
 	friend class UUAFRigVMAssetEditorData;
 	friend class UUAFSystem_EditorData;
-	friend class UAnimNextSharedVariables_EditorData;
-	friend class UAnimNextSharedVariablesEntry;
+	friend class UUAFSharedVariables_EditorData;
+	friend class UUAFSharedVariablesEntry;
 	friend class UAnimNextStateTreeTreeEditorData;
 	friend class UE::UAF::Tests::FEditor_Variables;
 	friend class UE::UAF::Tests::FEditor_AnimGraph_Variables;

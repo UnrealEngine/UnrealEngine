@@ -700,10 +700,10 @@ bool FAnimationAnimNextRuntimeTest_Variables::RunTest(const FString& InParameter
 		AddPublicVariable(AnimationGraph, "Enum", EPropertyBagPropertyType::Double);
 		AddPublicVariable(AnimationGraph, "Struct", FVector::OneVector);
 		AddPublicVariable(AnimationGraph, "DerivedStruct", FTestDerivedVector());
-		AddPublicVariable(AnimationGraph, "Object", UAnimNextSharedVariables::StaticClass()->GetDefaultObject<UAnimNextSharedVariables>());
-		AddPublicVariable(AnimationGraph, "SoftObject", FSoftObjectPath(UAnimNextSharedVariables::StaticClass()->GetDefaultObject<UAnimNextSharedVariables>()));
-		AddPublicVariable(AnimationGraph, "Class", UAnimNextSharedVariables::StaticClass());
-		AddPublicVariable(AnimationGraph, "SoftClass", FSoftClassPath(UAnimNextSharedVariables::StaticClass()));
+		AddPublicVariable(AnimationGraph, "Object", UUAFSharedVariables::StaticClass()->GetDefaultObject<UUAFSharedVariables>());
+		AddPublicVariable(AnimationGraph, "SoftObject", FSoftObjectPath(UUAFSharedVariables::StaticClass()->GetDefaultObject<UUAFSharedVariables>()));
+		AddPublicVariable(AnimationGraph, "Class", UUAFSharedVariables::StaticClass());
+		AddPublicVariable(AnimationGraph, "SoftClass", FSoftClassPath(UUAFSharedVariables::StaticClass()));
 
 		TSharedPtr<FAnimNextGraphInstance> GraphInstance = AnimationGraph->AllocateInstance();
 		UE_RETURN_ON_ERROR(GraphInstance.IsValid(), "Failed to allocate animation graph instance");
@@ -840,9 +840,9 @@ bool FAnimationAnimNextRuntimeTest_Variables::RunTest(const FString& InParameter
 
 		// Objects
 		{
-			UAnimNextSharedVariables* TestObject = nullptr;
+			UUAFSharedVariables* TestObject = nullptr;
 			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Object", AnimationGraph), TestObject) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestObject == UAnimNextSharedVariables::StaticClass()->GetDefaultObject<UAnimNextSharedVariables>(), "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
+			UE_RETURN_ON_ERROR(TestObject == UUAFSharedVariables::StaticClass()->GetDefaultObject<UUAFSharedVariables>(), "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
 
 			// Test unrelated object fails
 			UAnimSequence* TestAnimSequence = nullptr;
@@ -851,7 +851,7 @@ bool FAnimationAnimNextRuntimeTest_Variables::RunTest(const FString& InParameter
 			// Test Derived -> Base succeeds
 			UObject* BaseObject = nullptr;
 			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Object", AnimationGraph), BaseObject) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(BaseObject == UAnimNextSharedVariables::StaticClass()->GetDefaultObject<UAnimNextSharedVariables>(), "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
+			UE_RETURN_ON_ERROR(BaseObject == UUAFSharedVariables::StaticClass()->GetDefaultObject<UUAFSharedVariables>(), "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
 
 			// Test Base -> Derived fails
 			UUAFAnimGraph* DerivedObject = nullptr;
@@ -860,13 +860,13 @@ bool FAnimationAnimNextRuntimeTest_Variables::RunTest(const FString& InParameter
 
 		FSoftObjectPath TestSoftObjectPath;
 		UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("SoftObject", AnimationGraph), TestSoftObjectPath) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-		UE_RETURN_ON_ERROR(TestSoftObjectPath == FSoftObjectPath(UAnimNextSharedVariables::StaticClass()->GetDefaultObject<UAnimNextSharedVariables>()), "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
+		UE_RETURN_ON_ERROR(TestSoftObjectPath == FSoftObjectPath(UUAFSharedVariables::StaticClass()->GetDefaultObject<UUAFSharedVariables>()), "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
 
 		// Classes
 		{
 			UClass* TestClass = nullptr;
 			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Class", AnimationGraph), TestClass) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(TestClass == UAnimNextSharedVariables::StaticClass(), "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
+			UE_RETURN_ON_ERROR(TestClass == UUAFSharedVariables::StaticClass(), "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
 
 
 			// Test unrelated class fails
@@ -876,7 +876,7 @@ bool FAnimationAnimNextRuntimeTest_Variables::RunTest(const FString& InParameter
 			// Test Derived -> Base succeeds
 			TSubclassOf<UObject> BaseSubclassOf;
 			UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("Class", AnimationGraph), BaseSubclassOf) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-			UE_RETURN_ON_ERROR(BaseSubclassOf == UAnimNextSharedVariables::StaticClass(), "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
+			UE_RETURN_ON_ERROR(BaseSubclassOf == UUAFSharedVariables::StaticClass(), "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
 
 			// Test Base -> Derived fails
 			TSubclassOf<UUAFAnimGraph> DerivedSubclassOf;
@@ -885,7 +885,7 @@ bool FAnimationAnimNextRuntimeTest_Variables::RunTest(const FString& InParameter
 
 		FSoftClassPath TestSoftClassPath;
 		UE_RETURN_ON_ERROR(GraphInstance->GetVariable(FAnimNextVariableReference::FromName("SoftClass", AnimationGraph), TestSoftClassPath) == EPropertyBagResult::Success, "FAnimationAnimNextRuntimeTest_Variables -> GetVariable failed");
-		UE_RETURN_ON_ERROR(TestSoftClassPath == FSoftClassPath(UAnimNextSharedVariables::StaticClass()), "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
+		UE_RETURN_ON_ERROR(TestSoftClassPath == FSoftClassPath(UUAFSharedVariables::StaticClass()), "FAnimationAnimNextRuntimeTest_Variables -> Variable value did not match");
 	}
 
 	Tests::FUtils::CleanupAfterTests();

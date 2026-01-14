@@ -9,19 +9,19 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextSharedVariablesFactory)
 
-UAnimNextSharedVariablesFactory::UAnimNextSharedVariablesFactory()
+UUAFSharedVariablesFactory::UUAFSharedVariablesFactory()
 {
 	bCreateNew = true;
 	bEditAfterNew = true;
-	SupportedClass = UAnimNextSharedVariables::StaticClass();
+	SupportedClass = UUAFSharedVariables::StaticClass();
 }
 
-bool UAnimNextSharedVariablesFactory::ConfigureProperties()
+bool UUAFSharedVariablesFactory::ConfigureProperties()
 {
 	return true;
 }
 
-UObject* UAnimNextSharedVariablesFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext)
+UObject* UUAFSharedVariablesFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn, FName CallingContext)
 {
 	EObjectFlags FlagsToUse = Flags | RF_Public | RF_Standalone | RF_Transactional | RF_LoadCompleted;
 	if(InParent == GetTransientPackage())
@@ -29,10 +29,10 @@ UObject* UAnimNextSharedVariablesFactory::FactoryCreateNew(UClass* Class, UObjec
 		FlagsToUse &= ~RF_Standalone;
 	}
 
-	UAnimNextSharedVariables* NewDataInterface = NewObject<UAnimNextSharedVariables>(InParent, Class, Name, FlagsToUse);
+	UUAFSharedVariables* NewDataInterface = NewObject<UUAFSharedVariables>(InParent, Class, Name, FlagsToUse);
 
 	// Create internal editor data
-	UAnimNextSharedVariables_EditorData* EditorData = NewObject<UAnimNextSharedVariables_EditorData>(NewDataInterface, TEXT("EditorData"), RF_Transactional);
+	UUAFSharedVariables_EditorData* EditorData = NewObject<UUAFSharedVariables_EditorData>(NewDataInterface, TEXT("EditorData"), RF_Transactional);
 	NewDataInterface->EditorData = EditorData;
 	EditorData->bUsesExternalPackages = false;
 	EditorData->Initialize(/*bRecompileVM*/false);

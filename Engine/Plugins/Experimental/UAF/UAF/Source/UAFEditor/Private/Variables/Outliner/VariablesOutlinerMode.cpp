@@ -179,14 +179,14 @@ FVariablesOutlinerMode::FVariablesOutlinerMode(SCommonOutliner* InOutliner, cons
 		
 		if(UAnimNextVariableEntry* Entry = Cast<UAnimNextVariableEntry>(VariableItem->WeakEntry.Get()))
 		{
-			const UAnimNextSharedVariables* Asset = nullptr;
+			const UUAFSharedVariables* Asset = nullptr;
 			if (VariableItem->WeakSharedVariablesEntry.Get())
 			{
 				Asset = VariableItem->WeakSharedVariablesEntry->GetAsset();
 			}
 			else
 			{
-				Asset = Entry->GetTypedOuter<UAnimNextSharedVariables>();
+				Asset = Entry->GetTypedOuter<UUAFSharedVariables>();
 			}
 	
 			if (Asset)
@@ -788,7 +788,7 @@ void FVariablesOutlinerMode::Delete() const
 			if (!VariablesItem->HasStructOwner())
 			{
 				UAnimNextVariableEntry* VariableEntry = VariablesItem->WeakEntry.Get();
-				const UAnimNextSharedVariablesEntry* SharedVariablesEntry = VariablesItem->WeakSharedVariablesEntry.Get();
+				const UUAFSharedVariablesEntry* SharedVariablesEntry = VariablesItem->WeakSharedVariablesEntry.Get();
 				if(VariableEntry == nullptr || SharedVariablesEntry != nullptr)	// Cant delete variables in other data interfaces
 				{
 					continue;
@@ -1192,9 +1192,9 @@ void FVariablesOutlinerMode::CheckOverlappingVariableNamesRecursively(const UUAF
 		return true;
 	});	
 	
-	EditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([this, &BaseVariableNames, &OutOverlappingVariableNames](const UAnimNextSharedVariablesEntry* Entry)
+	EditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([this, &BaseVariableNames, &OutOverlappingVariableNames](const UUAFSharedVariablesEntry* Entry)
 	{
-		if (const UAnimNextSharedVariables* SharedVariables = Entry->Asset.Get())
+		if (const UUAFSharedVariables* SharedVariables = Entry->Asset.Get())
 		{
 			if (const UUAFRigVMAssetEditorData* SharedVariablesEditorData = UncookedOnly::FUtils::GetEditorData<const UUAFRigVMAssetEditorData>(SharedVariables))
 			{
@@ -1649,7 +1649,7 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 							if (SharedOutliner.IsValid())
 							{
 								// FVariablesOutlinerEntryItem::SharedVariablesEntry is only populated for Struct based SharedVariables
-								const UAnimNextSharedVariablesEntry* SharedVariablesEntry = nullptr;
+								const UUAFSharedVariablesEntry* SharedVariablesEntry = nullptr;
 								FSceneOutlinerTreeItemID EntryID = HashCombine(GetTypeHash(VariableEntry), GetTypeHash(SharedVariablesEntry));
 								SharedOutliner->OnItemAdded(EntryID, SceneOutliner::ENewItemAction::Select | SceneOutliner::ENewItemAction::Rename);
 							}
@@ -1669,7 +1669,7 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 					{
 						if (UUAFRigVMAssetEditorData* EditorData = Pair.Key.Get())
 						{
-							EditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([&ExistingSharedVariableReferences](const UAnimNextSharedVariablesEntry* SharedVariablesEntry) -> bool
+							EditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([&ExistingSharedVariableReferences](const UUAFSharedVariablesEntry* SharedVariablesEntry) -> bool
 							{
 								if (SharedVariablesEntry->GetType() == EAnimNextSharedVariablesType::Asset)
 								{
@@ -1682,12 +1682,12 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 
 					FAssetPickerConfig AssetPickerConfig;
 					AssetPickerConfig.Filter.bRecursiveClasses = true;
-					AssetPickerConfig.Filter.ClassPaths.Add(UAnimNextSharedVariables::StaticClass()->GetClassPathName());
+					AssetPickerConfig.Filter.ClassPaths.Add(UUAFSharedVariables::StaticClass()->GetClassPathName());
 					AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
 					AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda([AssetsAndCategoriesToAddTo](const FAssetData& InAssetData)
 					{
 						FSlateApplication::Get().DismissAllMenus();
-						if(UAnimNextSharedVariables* SharedVariables = Cast<UAnimNextSharedVariables>(InAssetData.GetAsset()))
+						if(UUAFSharedVariables* SharedVariables = Cast<UUAFSharedVariables>(InAssetData.GetAsset()))
 						{							
 							FScopedTransaction Transaction(LOCTEXT("AddSharedVariable", "Add Shared Variables"));
 							for (auto& Pair : AssetsAndCategoriesToAddTo)
@@ -1703,7 +1703,7 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 					{
 						FAnimNextAssetRegistryExports Exports;
 						UncookedOnly::FUtils::GetExportedVariablesForAsset(InAssetData, Exports);
-						if(Exports.Exports.Num() == 0 && InAssetData.GetClass(EResolveClass::Yes) != UAnimNextSharedVariables::StaticClass())
+						if(Exports.Exports.Num() == 0 && InAssetData.GetClass(EResolveClass::Yes) != UUAFSharedVariables::StaticClass())
 						{
 							return true;
 						}
@@ -1740,7 +1740,7 @@ void FVariablesOutlinerMode::PopulateNewVariableToolMenuEntries(UToolMenu* InMen
 					{
 						if (UUAFRigVMAssetEditorData* EditorData = Pair.Key.Get())
 						{
-							EditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([&ExistingSharedVariableStructPaths](const UAnimNextSharedVariablesEntry* SharedVariablesEntry) -> bool
+							EditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([&ExistingSharedVariableStructPaths](const UUAFSharedVariablesEntry* SharedVariablesEntry) -> bool
 							{
 								if (SharedVariablesEntry->GetType() == EAnimNextSharedVariablesType::Struct)
 								{
@@ -1874,7 +1874,7 @@ void FVariablesOutlinerMode::CreateSharedVariablesAssets() const
 			}
 
 			SaveAssetDialogConfig.DefaultAssetName = TEXT("NewSharedVariables");
-			SaveAssetDialogConfig.AssetClassNames.Add(UAnimNextSharedVariables::StaticClass()->GetClassPathName());
+			SaveAssetDialogConfig.AssetClassNames.Add(UUAFSharedVariables::StaticClass()->GetClassPathName());
 			SaveAssetDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::AllowButWarn;
 			SaveAssetDialogConfig.DialogTitleOverride = LOCTEXT("SaveLiveLinkPresetDialogTitle", "Add new Shared Variables Asset");
 		}
@@ -1894,8 +1894,8 @@ void FVariablesOutlinerMode::CreateSharedVariablesAssets() const
 		UPackage* Package = CreatePackage(*PackagePath);
 		Package->Modify();
 			
-		UAnimNextSharedVariablesFactory* Factory = NewObject<UAnimNextSharedVariablesFactory>(GetTransientPackage());
-		UAnimNextSharedVariables* NewSharedVariables = CastChecked<UAnimNextSharedVariables>(Factory->FactoryCreateNew(UAnimNextSharedVariables::StaticClass(), Package, *AssetName, RF_Public | RF_Standalone | RF_Transactional, nullptr, nullptr, NAME_None));
+		UUAFSharedVariablesFactory* Factory = NewObject<UUAFSharedVariablesFactory>(GetTransientPackage());
+		UUAFSharedVariables* NewSharedVariables = CastChecked<UUAFSharedVariables>(Factory->FactoryCreateNew(UUAFSharedVariables::StaticClass(), Package, *AssetName, RF_Public | RF_Standalone | RF_Transactional, nullptr, nullptr, NAME_None));
 		check(NewSharedVariables);
 		
 		for (UAnimNextVariableEntry* Entry : EntriesToMove)

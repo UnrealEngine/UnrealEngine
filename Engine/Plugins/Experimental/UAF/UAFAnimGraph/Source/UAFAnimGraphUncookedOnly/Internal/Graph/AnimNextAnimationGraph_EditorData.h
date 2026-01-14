@@ -42,7 +42,7 @@ public:
 
 /** Editor data for UAF animation graphs */
 UCLASS(MinimalAPI)
-class UUAFAnimGraph_EditorData : public UAnimNextSharedVariables_EditorData
+class UUAFAnimGraph_EditorData : public UUAFSharedVariables_EditorData
 {
 	GENERATED_BODY()
 

@@ -9,7 +9,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextControllerBase)
 
-UAnimNextSharedVariableNode* UAnimNextControllerBase::AddAssetSharedVariableNode(const UAnimNextSharedVariables* InAsset, const FName& InVariableName, const FString& InCPPType, UObject* InCPPTypeObject, bool bIsGetter, const FString& InDefaultValue, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UUAFSharedVariableNode* UAnimNextControllerBase::AddAssetSharedVariableNode(const UUAFSharedVariables* InAsset, const FName& InVariableName, const FString& InCPPType, UObject* InCPPTypeObject, bool bIsGetter, const FString& InDefaultValue, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	if (InAsset == nullptr)
 	{
@@ -20,7 +20,7 @@ UAnimNextSharedVariableNode* UAnimNextControllerBase::AddAssetSharedVariableNode
 	return AddSharedVariableNode(InAsset->GetPathName(), InVariableName, InCPPType, InCPPTypeObject ? InCPPTypeObject->GetPathName() : TEXT(""), bIsGetter, InDefaultValue, InPosition, InNodeName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-UAnimNextSharedVariableNode* UAnimNextControllerBase::AddStructSharedVariableNode(const UScriptStruct* InStruct, const FName& InVariableName, const FString& InCPPType, UObject* InCPPTypeObject, bool bIsGetter, const FString& InDefaultValue, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UUAFSharedVariableNode* UAnimNextControllerBase::AddStructSharedVariableNode(const UScriptStruct* InStruct, const FName& InVariableName, const FString& InCPPType, UObject* InCPPTypeObject, bool bIsGetter, const FString& InDefaultValue, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	if (InStruct == nullptr)
 	{
@@ -31,7 +31,7 @@ UAnimNextSharedVariableNode* UAnimNextControllerBase::AddStructSharedVariableNod
 	return AddSharedVariableNode(InStruct->GetPathName(), InVariableName, InCPPType, InCPPTypeObject ? InCPPTypeObject->GetPathName() : TEXT(""), bIsGetter, InDefaultValue, InPosition, InNodeName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-UAnimNextSharedVariableNode* UAnimNextControllerBase::AddSharedVariableNode(const FString& InSourceObjectPath, const FName& InVariableName, const FString& InCPPType, const FString& InCPPTypeObjectPath, bool bIsGetter, const FString& InDefaultValue, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UUAFSharedVariableNode* UAnimNextControllerBase::AddSharedVariableNode(const FString& InSourceObjectPath, const FName& InVariableName, const FString& InCPPType, const FString& InCPPTypeObjectPath, bool bIsGetter, const FString& InDefaultValue, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	UObject* SourceObject = nullptr;
 	if (!InSourceObjectPath.IsEmpty())
@@ -55,13 +55,13 @@ UAnimNextSharedVariableNode* UAnimNextControllerBase::AddSharedVariableNode(cons
 		}
 	}
 
-	UAnimNextSharedVariableNode* VariableNode = CastChecked<UAnimNextSharedVariableNode>(AddVariableNode(InVariableName, UAnimNextSharedVariableNode::StaticClass(), InCPPType, CPPTypeObject, bIsGetter, InDefaultValue, InPosition, InNodeName, bSetupUndoRedo, false), ECastCheckedType::Type::NullAllowed);
+	UUAFSharedVariableNode* VariableNode = CastChecked<UUAFSharedVariableNode>(AddVariableNode(InVariableName, UUAFSharedVariableNode::StaticClass(), InCPPType, CPPTypeObject, bIsGetter, InDefaultValue, InPosition, InNodeName, bSetupUndoRedo, false), ECastCheckedType::Type::NullAllowed);
 	if (VariableNode == nullptr)
 	{
 		return nullptr;
 	}
 
-	if (const UAnimNextSharedVariables* Asset = Cast<UAnimNextSharedVariables>(SourceObject))
+	if (const UUAFSharedVariables* Asset = Cast<UUAFSharedVariables>(SourceObject))
 	{
 		VariableNode->Type = EAnimNextSharedVariablesType::Asset;
 		VariableNode->Asset = Asset;
@@ -157,7 +157,7 @@ void UAnimNextControllerBase::RefreshSharedVariableNode(const FName& InNodeName,
 
 	URigVMGraph* Graph = GetGraph();
 	check(Graph);
-	if (UAnimNextSharedVariableNode* VariableNode = Cast<UAnimNextSharedVariableNode>(Graph->FindNodeByName(InNodeName)))
+	if (UUAFSharedVariableNode* VariableNode = Cast<UUAFSharedVariableNode>(Graph->FindNodeByName(InNodeName)))
 	{
 		if (bSetupUndoRedo)
 		{
@@ -168,7 +168,7 @@ void UAnimNextControllerBase::RefreshSharedVariableNode(const FName& InNodeName,
 
 		if (SourceObject)
 		{
-			if (const UAnimNextSharedVariables* Asset = Cast<UAnimNextSharedVariables>(SourceObject))
+			if (const UUAFSharedVariables* Asset = Cast<UUAFSharedVariables>(SourceObject))
 			{
 				VariableNode->Type = EAnimNextSharedVariablesType::Asset;
 				VariableNode->Asset = Asset;
@@ -209,13 +209,13 @@ void UAnimNextControllerBase::RefreshSharedVariableNode(const FName& InNodeName,
 	}
 }
 
-UAnimNextSharedVariableNode* UAnimNextControllerBase::ReplaceVariableNodeWithSharedVariableNode(URigVMVariableNode* InVariableNode, FName InNewVariableName, const UObject* InAssetOrStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UUAFSharedVariableNode* UAnimNextControllerBase::ReplaceVariableNodeWithSharedVariableNode(URigVMVariableNode* InVariableNode, FName InNewVariableName, const UObject* InAssetOrStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	check(InVariableNode);
 	check(InAssetOrStruct);
 	check(InNewVariableName != NAME_None);
 
-	UAnimNextSharedVariableNode* SharedVariableNode = AddSharedVariableNode(InAssetOrStruct->GetPathName(), InNewVariableName, InVariableNode->GetCPPType(), InVariableNode->GetCPPTypeObject() ? InVariableNode->GetCPPTypeObject()->GetPathName() : TEXT(""), InVariableNode->IsGetter(), InVariableNode->GetDefaultValue(), InVariableNode->GetPosition(), FString(), bSetupUndoRedo, bPrintPythonCommand);
+	UUAFSharedVariableNode* SharedVariableNode = AddSharedVariableNode(InAssetOrStruct->GetPathName(), InNewVariableName, InVariableNode->GetCPPType(), InVariableNode->GetCPPTypeObject() ? InVariableNode->GetCPPTypeObject()->GetPathName() : TEXT(""), InVariableNode->IsGetter(), InVariableNode->GetDefaultValue(), InVariableNode->GetPosition(), FString(), bSetupUndoRedo, bPrintPythonCommand);
 	if (SharedVariableNode)
 	{
 		if (!InVariableNode->IsGetter())
@@ -234,7 +234,7 @@ UAnimNextSharedVariableNode* UAnimNextControllerBase::ReplaceVariableNodeWithSha
 	return SharedVariableNode;
 }
 
-URigVMVariableNode* UAnimNextControllerBase::ReplaceSharedVariableNodeWithVariableNode(UAnimNextSharedVariableNode* InVariableNode, FName InNewVariableName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+URigVMVariableNode* UAnimNextControllerBase::ReplaceSharedVariableNodeWithVariableNode(UUAFSharedVariableNode* InVariableNode, FName InNewVariableName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	check(InVariableNode);
 	check(InNewVariableName != NAME_None);

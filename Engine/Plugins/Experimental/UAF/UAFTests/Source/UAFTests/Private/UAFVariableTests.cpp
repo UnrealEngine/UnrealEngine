@@ -18,9 +18,9 @@
 TEST_CLASS(FAssetVariableTests, "Animation.UAF.Functional")
 {
 	UUAFRigVMAsset* AnimNextAsset = nullptr;
-	UAnimNextSharedVariables* AnimNextSharedVariablesAsset = nullptr;
+	UUAFSharedVariables* AnimNextSharedVariablesAsset = nullptr;
 	UAnimNextVariableEntry* VariableEntry = nullptr;
-	UAnimNextSharedVariablesEntry* SharedVariablesEntry = nullptr;
+	UUAFSharedVariablesEntry* SharedVariablesEntry = nullptr;
 	UAssetEditorSubsystem* AssetEditorSubsystem = nullptr;
 	UUAFRigVMAssetEditorData* EditorData = nullptr;
 
@@ -55,9 +55,9 @@ TEST_CLASS(FAssetVariableTests, "Animation.UAF.Functional")
 		TestCommandBuilder
 			.Do(TEXT("Create UAF Shared Variables Asset"), [&]()
 			{
-				const TSubclassOf<UAnimNextSharedVariablesFactory> SharedVariablesFactoryClass = UAnimNextSharedVariablesFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextSharedVariablesFactory>(), UAnimNextSharedVariables::StaticClass(), "NewAnimNextSharedVariables");
-				AnimNextSharedVariablesAsset = CastChecked<UAnimNextSharedVariables>(FactoryObject);
+				const TSubclassOf<UUAFSharedVariablesFactory> SharedVariablesFactoryClass = UUAFSharedVariablesFactory::StaticClass();
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass(), "NewAnimNextSharedVariables");
+				AnimNextSharedVariablesAsset = CastChecked<UUAFSharedVariables>(FactoryObject);
 				ASSERT_THAT(IsNotNull(AnimNextSharedVariablesAsset));
 				ASSERT_THAT(IsTrue(AssetEditorSubsystem->OpenEditorForAsset(AnimNextSharedVariablesAsset)));		
 			})

@@ -866,7 +866,7 @@ TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UUAFAnimGraph_EditorData::GetE
 	{
 		UAnimNextAnimationGraphEntry::StaticClass(),
 		UAnimNextVariableEntry::StaticClass(),
-		UAnimNextSharedVariablesEntry::StaticClass(),
+		UUAFSharedVariablesEntry::StaticClass(),
 	};
 
 	return Classes;

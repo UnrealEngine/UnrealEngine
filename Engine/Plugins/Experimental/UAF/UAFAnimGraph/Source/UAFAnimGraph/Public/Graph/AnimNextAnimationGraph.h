@@ -85,7 +85,7 @@ namespace UE::UAF
 
 // A user-created collection of animation logic & data
 UCLASS(MinimalAPI, BlueprintType)
-class UUAFAnimGraph : public UAnimNextSharedVariables
+class UUAFAnimGraph : public UUAFSharedVariables
 {
 	GENERATED_BODY()
 

@@ -33,7 +33,7 @@ FSceneOutlinerTreeItemPtr FVariablesOutlinerHierarchy::FindOrCreateParentItem(co
 	
 	if (const FVariablesOutlinerEntryItem* EntryItem = Item.CastTo<FVariablesOutlinerEntryItem>())
 	{
-		const UAnimNextSharedVariablesEntry* SharedVariablesEntry = EntryItem->WeakSharedVariablesEntry.Get();
+		const UUAFSharedVariablesEntry* SharedVariablesEntry = EntryItem->WeakSharedVariablesEntry.Get();
 		
 		if(SharedVariablesEntry != nullptr)
 		{
@@ -141,7 +141,7 @@ FSceneOutlinerTreeItemPtr FVariablesOutlinerHierarchy::FindOrCreateParentItem(co
 void FVariablesOutlinerHierarchy::CreateItemsForAsset(const UUAFRigVMAssetEditorData* EditorData, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const
 {
 	TArray<FSceneOutlinerTreeItemPtr> ParentItems;
-	EditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([this, /*&OutSharedVariableSourcePaths,*/ &ParentItems, /*Depth,*/ &OutItems](UAnimNextSharedVariablesEntry* InSharedVariablesEntry)
+	EditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([this, /*&OutSharedVariableSourcePaths,*/ &ParentItems, /*Depth,*/ &OutItems](UUAFSharedVariablesEntry* InSharedVariablesEntry)
 	{
 		SCommonOutliner* Outliner = static_cast<FCommonOutlinerMode* const>(Mode)->GetOutliner();
 
@@ -149,13 +149,13 @@ void FVariablesOutlinerHierarchy::CreateItemsForAsset(const UUAFRigVMAssetEditor
 		{
 		case EAnimNextSharedVariablesType::Asset:
 			{
-				if (const UAnimNextSharedVariables* SharedVariables = InSharedVariablesEntry->GetAsset())
+				if (const UUAFSharedVariables* SharedVariables = InSharedVariablesEntry->GetAsset())
 				{
 					// Would have expected shared variable (assets) to be part of the outer export chain, so should have been handled as regular assets.
 					if (!Outliner->GetAssetsView().Contains(SharedVariables))
 					{	
 						TArray<const FSoftObjectPath> SharedVariableSourcePaths;
-						ProcessAsset( const_cast<UAnimNextSharedVariables*>(SharedVariables), 0, ParentItems, SharedVariableSourcePaths);
+						ProcessAsset( const_cast<UUAFSharedVariables*>(SharedVariables), 0, ParentItems, SharedVariableSourcePaths);
 					}
 				}				
 			}

@@ -20,7 +20,7 @@ FText UAssetDefinition_AnimNextEventGraphEntry::GetObjectDisplayNameText(UObject
 
 FText UAssetDefinition_AnimNextSharedVariablesEntry::GetObjectDisplayNameText(UObject* Object) const
 {
-	UAnimNextSharedVariablesEntry* SharedVariables = CastChecked<UAnimNextSharedVariablesEntry>(Object);
+	UUAFSharedVariablesEntry* SharedVariables = CastChecked<UUAFSharedVariablesEntry>(Object);
 	return SharedVariables->GetDisplayName();
 }
 

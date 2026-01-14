@@ -83,7 +83,7 @@ namespace UAFTestsUtilities
 		return EditorData->AddVariable(FName(InVariableName), InVariableType, InDefaultValue);
 	}
 
-	UAnimNextSharedVariablesEntry* AddSharedVariables(UUAFRigVMAsset* InAnimNextAsset, UAnimNextSharedVariables* InSharedVariables)
+	UUAFSharedVariablesEntry* AddSharedVariables(UUAFRigVMAsset* InAnimNextAsset, UUAFSharedVariables* InSharedVariables)
 	{
 		if (!InAnimNextAsset)
 		{

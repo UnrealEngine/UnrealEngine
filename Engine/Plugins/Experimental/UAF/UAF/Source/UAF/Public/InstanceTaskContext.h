@@ -6,7 +6,7 @@
 #include "Param/ParamType.h"
 #include "Templates/Function.h"
 
-class UAnimNextSharedVariables;
+class UUAFSharedVariables;
 struct FUAFAssetInstance;
 struct FAnimNextVariableReference;
 struct FAnimNextFactoryParams;

@@ -502,7 +502,7 @@ bool FVariables_Shared::RunTest(const FString& InParameters)
 	UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(Asset);
 	UE_RETURN_ON_ERROR(EditorData != nullptr, "FVariables_Shared -> Asset has no editor data.");
 
-	UAnimNextSharedVariablesEntry* Entry = EditorData->AddSharedVariablesStruct(FAnimNextParamTypeTestStruct::StaticStruct());
+	UUAFSharedVariablesEntry* Entry = EditorData->AddSharedVariablesStruct(FAnimNextParamTypeTestStruct::StaticStruct());
 	UE_RETURN_ON_ERROR(Entry != nullptr, "FVariables_Shared -> Could not add shared variables struct.");
 
 	FAnimNextModuleInstance Instance(Asset, EAnimNextModuleInitMethod::None);

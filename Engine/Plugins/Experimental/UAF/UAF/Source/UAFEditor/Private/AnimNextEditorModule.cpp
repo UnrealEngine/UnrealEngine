@@ -318,9 +318,9 @@ void FAnimNextEditorModule::StartupModule()
 							FAnimNextSoftVariableReference SearchReference;
 							FAnimNextParamType SearchType;
 
-							if (UAnimNextSharedVariableNode* SharedVariableNode = Cast<UAnimNextSharedVariableNode>(RigVMEdGraphNode->GetModelNode()))
+							if (UUAFSharedVariableNode* SharedVariableNode = Cast<UUAFSharedVariableNode>(RigVMEdGraphNode->GetModelNode()))
 							{
-								const UAnimNextSharedVariables* Asset = SharedVariableNode->Asset.Get();
+								const UUAFSharedVariables* Asset = SharedVariableNode->Asset.Get();
 								const UScriptStruct* Struct = SharedVariableNode->Struct.Get();
 
 								check(SharedVariableNode->Type == EAnimNextSharedVariablesType::Asset && Asset || SharedVariableNode->Type == EAnimNextSharedVariablesType::Struct && Struct);
@@ -329,7 +329,7 @@ void FAnimNextEditorModule::StartupModule()
 								SearchReference = FAnimNextSoftVariableReference::FromName(SharedVariableNode->GetVariableName(), Object);
 								if (SharedVariableNode->Type == EAnimNextSharedVariablesType::Asset)
 								{
-									const UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<const UUAFRigVMAssetEditorData, const UAnimNextSharedVariables>(Asset);						
+									const UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<const UUAFRigVMAssetEditorData, const UUAFSharedVariables>(Asset);						
 									const UAnimNextVariableEntry* Entry = Cast<UAnimNextVariableEntry>(EditorData->FindEntry(SharedVariableNode->GetVariableName()));
 									SearchType = Entry ? Entry->GetType() : FAnimNextParamType();
 								}
@@ -575,7 +575,7 @@ void FAnimNextEditorModule::StartupModule()
 	SupportedAssetClasses.Append(
 		{
 			UUAFSystem::StaticClass()->GetClassPathName(),
-			UAnimNextSharedVariables::StaticClass()->GetClassPathName()
+			UUAFSharedVariables::StaticClass()->GetClassPathName()
 		});
 
 	FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
@@ -1737,12 +1737,12 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 
 		DocumentArgs.OnGetTabIcon = Workspace::FOnGetTabIcon::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext) -> const FSlateBrush*
 			{
-				return FSlateIconFinder::FindIconForClass(UAnimNextSharedVariables::StaticClass()).GetIcon();
+				return FSlateIconFinder::FindIconForClass(UUAFSharedVariables::StaticClass()).GetIcon();
 			});
 
 		DocumentArgs.OnGetTabName = Workspace::FOnGetTabName::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext) -> FText
 			{
-				if (UAnimNextSharedVariables* SharedVariables = InContext.Document.GetTypedObject<UAnimNextSharedVariables>())
+				if (UUAFSharedVariables* SharedVariables = InContext.Document.GetTypedObject<UUAFSharedVariables>())
 				{
 					return FText::FromName(SharedVariables->GetFName());
 				}
@@ -1754,7 +1754,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 
 		DocumentArgs.OnGetDocumentBreadcrumbTrail = Workspace::FOnGetDocumentBreadcrumbTrail::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext, TArray<TSharedPtr<Workspace::FWorkspaceBreadcrumb>>& OutBreadcrumbs)
 			{
-				if (UAnimNextSharedVariables* SharedVariables = InContext.Document.GetTypedObject<UAnimNextSharedVariables>())
+				if (UUAFSharedVariables* SharedVariables = InContext.Document.GetTypedObject<UUAFSharedVariables>())
 				{
 					const TSharedPtr<Workspace::FWorkspaceBreadcrumb>& Crumb = OutBreadcrumbs.Add_GetRef(MakeShared<Workspace::FWorkspaceBreadcrumb>());
 					
@@ -1771,7 +1771,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 				}
 			});
 
-		SharedVariablesTopLevelAssetPath = UAnimNextSharedVariables::StaticClass()->GetClassPathName();
+		SharedVariablesTopLevelAssetPath = UUAFSharedVariables::StaticClass()->GetClassPathName();
 		WorkspaceEditorModule.RegisterObjectDocumentType(SharedVariablesTopLevelAssetPath, DocumentArgs);
 	}
 }

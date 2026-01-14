@@ -10,7 +10,7 @@
 
 class UUAFRigVMAsset;
 class FRigVMTraitScope;
-class UAnimNextSharedVariables;
+class UUAFSharedVariables;
 
 // Represents public variables of an asset via a trait 
 USTRUCT(BlueprintType)
@@ -20,7 +20,7 @@ struct FRigVMTrait_AnimNextPublicVariables : public FRigVMTrait
 
 	// The asset that any programmatic pins will be derived from, if any
 	UPROPERTY(meta = (Hidden))
-	TObjectPtr<UAnimNextSharedVariables> InternalAsset = nullptr;
+	TObjectPtr<UUAFSharedVariables> InternalAsset = nullptr;
 
 	// Variable names that are exposed
 	UPROPERTY(meta = (Hidden))

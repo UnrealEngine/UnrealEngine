@@ -110,7 +110,7 @@ public:
 	#if WITH_EDITOR
 	virtual const UEnum* GetEnum() const override
 	{
-		if(const UAnimNextSharedVariables* SharedVariables = Cast<UAnimNextSharedVariables>(Variable.GetObject()))
+		if(const UUAFSharedVariables* SharedVariables = Cast<UUAFSharedVariables>(Variable.GetObject()))
 		{
 			if (const FProperty* Property = SharedVariables->GetVariableDefaults().GetPropertyBagStruct()->FindPropertyByName(Variable.GetName()))
 			{

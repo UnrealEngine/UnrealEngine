@@ -17,7 +17,7 @@
 
 #define UE_API UAFUNCOOKEDONLY_API
 
-class UAnimNextSharedVariables;
+class UUAFSharedVariables;
 struct FAnimNextSoftVariableReference;
 struct FAnimNextVariableReference;
 struct FAnimNextGetVariableCompileContext;
@@ -226,7 +226,7 @@ struct FUtils
 	static UE_API FGuid GenerateScriptStructPropertyGUID(const FProperty* Property);
 
 	// Returns whether or not it is valid to add InSharedVariables to InEditorData, and if not OutErrorMessage will contain the reasoning
-	static UE_API bool CanAddSharedVariablesReference(UUAFRigVMAssetEditorData* InEditorData, const UAnimNextSharedVariables* InSharedVariables, FString* OutErrorMessage = nullptr);
+	static UE_API bool CanAddSharedVariablesReference(UUAFRigVMAssetEditorData* InEditorData, const UUAFSharedVariables* InSharedVariables, FString* OutErrorMessage = nullptr);
 	
 	// Removes a SharedVariable reference from the provided EditorData, and ensures that any references to variables within the SharedVariables are replaced
 	static UE_API bool RemoveSharedVariablesReference(UUAFRigVMAssetEditorData* EditorData, const FSoftObjectPath& SharedVariablesPath);

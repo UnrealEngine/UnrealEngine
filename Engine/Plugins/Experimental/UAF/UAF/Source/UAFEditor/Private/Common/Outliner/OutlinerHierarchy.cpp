@@ -67,7 +67,7 @@ void FOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UUAFRigVMAsset>& InSo
 	UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(),LogAnimation, Warning, TEXT("ProcessAsset: %s %i"), *InSoftAsset.GetAssetName(), Depth);
 
 	// Adjust asset depth to ensure SharedVariables are always pinned to 0 depth
-	const int32 AssetDepth = Asset->GetClass() && Asset->GetClass() == UAnimNextSharedVariables::StaticClass() ? 0 : Depth;
+	const int32 AssetDepth = Asset->GetClass() && Asset->GetClass() == UUAFSharedVariables::StaticClass() ? 0 : Depth;
 
 	TArray<const FSoftObjectPath> SharedAssetPaths;
 	RetrieveSharedAssetPaths(Asset, SharedAssetPaths);
@@ -96,13 +96,13 @@ void FOutlinerHierarchy::RetrieveSharedAssetPaths(const TSoftObjectPtr<UUAFRigVM
 	}
 
 	TArray<FSceneOutlinerTreeItemPtr> ParentItems;
-	EditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([this, &OutSharedVariableSourcePaths](const UAnimNextSharedVariablesEntry* InSharedVariablesEntry)
+	EditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([this, &OutSharedVariableSourcePaths](const UUAFSharedVariablesEntry* InSharedVariablesEntry)
 	{
 		switch (InSharedVariablesEntry->Type)
 		{
 		case EAnimNextSharedVariablesType::Asset:
 			{
-				if (const UAnimNextSharedVariables* SharedVariables = InSharedVariablesEntry->GetAsset())
+				if (const UUAFSharedVariables* SharedVariables = InSharedVariablesEntry->GetAsset())
 				{
 					OutSharedVariableSourcePaths.Add(SharedVariables);
 				}

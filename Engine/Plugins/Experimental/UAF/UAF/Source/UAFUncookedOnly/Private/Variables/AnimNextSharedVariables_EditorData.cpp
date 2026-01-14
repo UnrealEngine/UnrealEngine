@@ -7,18 +7,18 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextSharedVariables_EditorData)
 
-TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UAnimNextSharedVariables_EditorData::GetEntryClasses() const
+TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UUAFSharedVariables_EditorData::GetEntryClasses() const
 {
 	static const TSubclassOf<UUAFRigVMAssetEntry> Classes[] =
 	{
 		UAnimNextVariableEntry::StaticClass(),
-		UAnimNextSharedVariablesEntry::StaticClass(),
+		UUAFSharedVariablesEntry::StaticClass(),
 	};
 
 	return Classes;
 }
 
-void UAnimNextSharedVariables_EditorData::CustomizeNewAssetEntry(UUAFRigVMAssetEntry* InNewEntry) const
+void UUAFSharedVariables_EditorData::CustomizeNewAssetEntry(UUAFRigVMAssetEntry* InNewEntry) const
 {
 	UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(InNewEntry);
 	if(VariableEntry == nullptr)
@@ -26,7 +26,7 @@ void UAnimNextSharedVariables_EditorData::CustomizeNewAssetEntry(UUAFRigVMAssetE
 		return;
 	}
 	
-	const bool bIsSharedVariables = ExactCast<UAnimNextSharedVariables_EditorData>(this) != nullptr;
+	const bool bIsSharedVariables = ExactCast<UUAFSharedVariables_EditorData>(this) != nullptr;
 	if(!bIsSharedVariables)
 	{
 		return;

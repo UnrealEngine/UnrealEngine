@@ -154,12 +154,12 @@ void SCommonOutliner::RegisterAssetDelegates(const UUAFRigVMAsset* InAsset)
 
 		for (const TObjectPtr<UUAFRigVMAssetEntry>& Entry : EditorData->Entries)
 		{
-			if (UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry.Get()))
+			if (UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(Entry.Get()))
 			{
-				if (TObjectPtr<const UAnimNextSharedVariables> SharedVariablesAsset = SharedVariablesEntry->GetAsset())
+				if (TObjectPtr<const UUAFSharedVariables> SharedVariablesAsset = SharedVariablesEntry->GetAsset())
 				{
 					RegisterAssetDelegates(SharedVariablesAsset);
-					Assets.AddUnique(Cast<UUAFRigVMAsset>(const_cast<UAnimNextSharedVariables*>(SharedVariablesAsset.Get())));
+					Assets.AddUnique(Cast<UUAFRigVMAsset>(const_cast<UUAFSharedVariables*>(SharedVariablesAsset.Get())));
 				}
 			}
 		}
@@ -175,9 +175,9 @@ void SCommonOutliner::UnregisterAssetDelegates(const UUAFRigVMAsset* InAsset)
 
 		for (const TObjectPtr<UUAFRigVMAssetEntry>& Entry : EditorData->Entries)
 		{
-			if (UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry.Get()))
+			if (UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(Entry.Get()))
 			{
-				if (TObjectPtr<const UAnimNextSharedVariables> SharedVariablesAsset = SharedVariablesEntry->GetAsset())
+				if (TObjectPtr<const UUAFSharedVariables> SharedVariablesAsset = SharedVariablesEntry->GetAsset())
 				{
 					UnregisterAssetDelegates(SharedVariablesAsset);
 				}

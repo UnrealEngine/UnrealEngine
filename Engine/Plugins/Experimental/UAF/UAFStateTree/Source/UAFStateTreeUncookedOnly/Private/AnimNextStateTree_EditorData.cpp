@@ -71,7 +71,7 @@ TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UAnimNextStateTree_EditorData:
 {
 		UAnimNextVariableEntry::StaticClass(),
 		UAnimNextAnimationGraphEntry::StaticClass(),
-		UAnimNextSharedVariablesEntry::StaticClass(),
+		UUAFSharedVariablesEntry::StaticClass(),
 	};
 
 	return Classes;

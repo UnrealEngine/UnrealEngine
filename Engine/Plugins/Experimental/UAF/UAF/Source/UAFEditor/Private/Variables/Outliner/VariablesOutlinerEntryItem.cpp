@@ -147,8 +147,8 @@ bool FVariablesOutlinerEntryItem::CanSetAccessSpecifier() const
 	{
 		if (UUAFRigVMAsset* OuterAsset = Entry->GetTypedOuter<UUAFRigVMAsset>())
 		{
-			// Disable toggling public/private for pure UAnimNextSharedVariables objects				
-			return ExactCast<UAnimNextSharedVariables>(OuterAsset) == nullptr;	
+			// Disable toggling public/private for pure UUAFSharedVariables objects				
+			return ExactCast<UUAFSharedVariables>(OuterAsset) == nullptr;	
 		}
 	}
 

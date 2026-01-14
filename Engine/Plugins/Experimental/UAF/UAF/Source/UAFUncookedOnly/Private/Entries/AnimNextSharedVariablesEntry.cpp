@@ -18,30 +18,30 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextSharedVariablesEntry"
 
-void UAnimNextSharedVariablesEntry::Initialize(UUAFRigVMAssetEditorData* InEditorData)
+void UUAFSharedVariablesEntry::Initialize(UUAFRigVMAssetEditorData* InEditorData)
 {
 	Super::Initialize(InEditorData);
 
 	if(Asset)
 	{
-		const_cast<UAnimNextSharedVariables*>(Asset.Get())->ConditionalPreload();
-		const_cast<UAnimNextSharedVariables*>(Asset.Get())->ConditionalPostLoad();
+		const_cast<UUAFSharedVariables*>(Asset.Get())->ConditionalPreload();
+		const_cast<UUAFSharedVariables*>(Asset.Get())->ConditionalPostLoad();
 		
-		UAnimNextSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(Asset.Get());
-		EditorData->ModifiedDelegate.AddUObject(this, &UAnimNextSharedVariablesEntry::HandleAssetModified);
+		UUAFSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFSharedVariables_EditorData>(Asset.Get());
+		EditorData->ModifiedDelegate.AddUObject(this, &UUAFSharedVariablesEntry::HandleAssetModified);
 	}
 	else if (Struct)
 	{
 #if WITH_LIVE_CODING
 		if (ILiveCodingModule* LiveCoding = FModuleManager::LoadModulePtr<ILiveCodingModule>(LIVE_CODING_MODULE_NAME))
 		{
-			LiveCoding->GetOnPatchCompleteDelegate().AddUObject(this, &UAnimNextSharedVariablesEntry::HandlePatchComplete);
+			LiveCoding->GetOnPatchCompleteDelegate().AddUObject(this, &UUAFSharedVariablesEntry::HandlePatchComplete);
 		}
 #endif
 	}
 }
 
-FName UAnimNextSharedVariablesEntry::GetEntryName() const
+FName UUAFSharedVariablesEntry::GetEntryName() const
 {
 	switch (Type)
 	{
@@ -54,7 +54,7 @@ FName UAnimNextSharedVariablesEntry::GetEntryName() const
 	return NAME_None;
 }
 
-FText UAnimNextSharedVariablesEntry::GetDisplayName() const
+FText UUAFSharedVariablesEntry::GetDisplayName() const
 {
 	switch (Type)
 	{
@@ -67,7 +67,7 @@ FText UAnimNextSharedVariablesEntry::GetDisplayName() const
 	return FText::GetEmpty();
 }
 
-FText UAnimNextSharedVariablesEntry::GetDisplayNameTooltip() const
+FText UUAFSharedVariablesEntry::GetDisplayNameTooltip() const
 {
 	switch (Type)
 	{
@@ -80,7 +80,7 @@ FText UAnimNextSharedVariablesEntry::GetDisplayNameTooltip() const
 	return FText::GetEmpty();
 }
 
-void UAnimNextSharedVariablesEntry::SetAsset(const UAnimNextSharedVariables* InAsset, bool bSetupUndoRedo)
+void UUAFSharedVariablesEntry::SetAsset(const UUAFSharedVariables* InAsset, bool bSetupUndoRedo)
 {
 	check(InAsset != nullptr);
 
@@ -95,17 +95,17 @@ void UAnimNextSharedVariablesEntry::SetAsset(const UAnimNextSharedVariables* InA
 	Struct = nullptr;
 }
 
-const UAnimNextSharedVariables* UAnimNextSharedVariablesEntry::GetAsset() const
+const UUAFSharedVariables* UUAFSharedVariablesEntry::GetAsset() const
 {
 	return Type == EAnimNextSharedVariablesType::Asset ? Asset : nullptr;
 }
 
-FSoftObjectPath UAnimNextSharedVariablesEntry::GetObjectPath() const
+FSoftObjectPath UUAFSharedVariablesEntry::GetObjectPath() const
 {
 	return ObjectPath;
 }
 
-void UAnimNextSharedVariablesEntry::SetStruct(const UScriptStruct* InStruct, bool bSetupUndoRedo)
+void UUAFSharedVariablesEntry::SetStruct(const UScriptStruct* InStruct, bool bSetupUndoRedo)
 {
 	check(InStruct != nullptr);
 
@@ -120,12 +120,12 @@ void UAnimNextSharedVariablesEntry::SetStruct(const UScriptStruct* InStruct, boo
 	Asset = nullptr;
 }
 
-const UScriptStruct* UAnimNextSharedVariablesEntry::GetStruct() const
+const UScriptStruct* UUAFSharedVariablesEntry::GetStruct() const
 {
 	return Type == EAnimNextSharedVariablesType::Struct ? Struct : nullptr;
 }
 
-void UAnimNextSharedVariablesEntry::HandleAssetModified(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject)
+void UUAFSharedVariablesEntry::HandleAssetModified(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject)
 {
 	switch(InType)
 	{
@@ -149,7 +149,7 @@ void UAnimNextSharedVariablesEntry::HandleAssetModified(UUAFRigVMAssetEditorData
 }
 
 #if WITH_LIVE_CODING
-void UAnimNextSharedVariablesEntry::HandlePatchComplete()
+void UUAFSharedVariablesEntry::HandlePatchComplete()
 {
 	if(UUAFRigVMAssetEditorData* EditorData = GetTypedOuter<UUAFRigVMAssetEditorData>())
 	{

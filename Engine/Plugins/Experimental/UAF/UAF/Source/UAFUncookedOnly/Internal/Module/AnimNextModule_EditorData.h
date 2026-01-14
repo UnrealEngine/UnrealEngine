@@ -29,9 +29,9 @@ namespace UE::UAF::Editor
 	struct FUtils;
 }
 
-/** Editor data for AnimNext modules */
+/** Editor data for UAF systems */
 UCLASS(MinimalAPI)
-class UUAFSystem_EditorData : public UAnimNextSharedVariables_EditorData
+class UUAFSystem_EditorData : public UUAFSharedVariables_EditorData
 {
 	GENERATED_BODY()
 

@@ -31,11 +31,11 @@ bool FVariableReferenceTest::RunTest(const FString& InParameters)
 	const FName RenamedBoolName(GET_MEMBER_NAME_CHECKED(FUAFVariableReferenceTestStruct, Renamed_BoolVariable));
 	const FName FloatName("FloatVariable");
 
-	UAnimNextSharedVariablesFactory* Factory = NewObject<UAnimNextSharedVariablesFactory>(GetTransientPackage());
-	UAnimNextSharedVariables* NewSharedVariables = CastChecked<UAnimNextSharedVariables>(Factory->FactoryCreateNew(UAnimNextSharedVariables::StaticClass(), GetTransientPackage(), TEXT("TestSharedVariables"), RF_Public | RF_Standalone | RF_Transactional, nullptr, nullptr, NAME_None));
+	UUAFSharedVariablesFactory* Factory = NewObject<UUAFSharedVariablesFactory>(GetTransientPackage());
+	UUAFSharedVariables* NewSharedVariables = CastChecked<UUAFSharedVariables>(Factory->FactoryCreateNew(UUAFSharedVariables::StaticClass(), GetTransientPackage(), TEXT("TestSharedVariables"), RF_Public | RF_Standalone | RF_Transactional, nullptr, nullptr, NAME_None));
 	check(NewSharedVariables);
 
-	UAnimNextSharedVariables_EditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(NewSharedVariables);
+	UUAFSharedVariables_EditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFSharedVariables_EditorData>(NewSharedVariables);
 	UAnimNextVariableEntry* BoolEntry = EditorData->AddVariable(BoolName, FAnimNextParamType(FAnimNextParamType::EValueType::Bool));
 	check(BoolEntry);
 	UAnimNextVariableEntry* FloatEntry = EditorData->AddVariable(FloatName, FAnimNextParamType(FAnimNextParamType::EValueType::Float));

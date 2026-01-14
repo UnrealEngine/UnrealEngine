@@ -99,7 +99,7 @@ TArray<FRigVMUserWorkflow> FRigUnit_OverrideVariables::GetSupportedWorkflows(con
 
 							FAssetPickerConfig AssetPickerConfig;
 							AssetPickerConfig.Filter.bRecursiveClasses = true;
-							AssetPickerConfig.Filter.ClassPaths.Add(UAnimNextSharedVariables::StaticClass()->GetClassPathName());
+							AssetPickerConfig.Filter.ClassPaths.Add(UUAFSharedVariables::StaticClass()->GetClassPathName());
 							AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
 							AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda([Controller = ContextObject->Controller, Node = ContextObject->Node](const FAssetData& InAssetData)
 							{
@@ -107,7 +107,7 @@ TArray<FRigVMUserWorkflow> FRigUnit_OverrideVariables::GetSupportedWorkflows(con
 								
 								FScopedTransaction Transaction(LOCTEXT("AddOverridenVariablesTransaction", "Add overriden variables"));
 
-								UAnimNextSharedVariables* Asset = CastChecked<UAnimNextSharedVariables>(InAssetData.GetAsset());
+								UUAFSharedVariables* Asset = CastChecked<UUAFSharedVariables>(InAssetData.GetAsset());
 								
 								FRigVMTrait_OverrideVariablesForAsset Trait;
 								Trait.Asset = Asset;

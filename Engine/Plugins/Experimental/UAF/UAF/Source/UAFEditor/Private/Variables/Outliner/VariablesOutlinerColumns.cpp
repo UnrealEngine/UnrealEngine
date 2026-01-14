@@ -250,7 +250,7 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 				EditorData->ModifiedDelegate.AddSP(this, &SVariablesOutlinerValue::HandleModified);
 			}
 		}
-		if(const UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(InTreeItem.WeakSharedVariablesEntry.Get()))
+		if(const UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(InTreeItem.WeakSharedVariablesEntry.Get()))
 		{
 			if(UUAFRigVMAssetEditorData* EditorData = SharedVariablesEntry->GetTypedOuter<UUAFRigVMAssetEditorData>())
 			{
@@ -435,7 +435,7 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 		}
 
 		UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(TreeItem->WeakEntry.Get());
-		const UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(TreeItem->WeakSharedVariablesEntry.Get());
+		const UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(TreeItem->WeakSharedVariablesEntry.Get());
 		if(VariableEntry != InSubject && SharedVariablesEntry != InSubject)
 		{
 			return;

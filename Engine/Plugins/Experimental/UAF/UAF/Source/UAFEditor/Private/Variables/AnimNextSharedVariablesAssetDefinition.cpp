@@ -19,7 +19,7 @@ EAssetCommandResult UAssetDefinition_AnimNextSharedVariables::OpenAssets(const F
 {
 	using namespace UE::Workspace;
 
-	for (UAnimNextSharedVariables* Asset : OpenArgs.LoadObjects<UAnimNextSharedVariables>())
+	for (UUAFSharedVariables* Asset : OpenArgs.LoadObjects<UUAFSharedVariables>())
 	{
 		IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<IWorkspaceEditorModule>("WorkspaceEditor");
 		WorkspaceEditorModule.OpenWorkspaceForObject(Asset, EOpenWorkspaceMethod::Default, UAnimNextWorkspaceFactory::StaticClass());
@@ -37,7 +37,7 @@ static FDelayedAutoRegisterHelper AutoRegisterGraphMenuItems(EDelayedRegisterRun
 	{
 		FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
 
-		UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(UAnimNextSharedVariables::StaticClass());
+		UToolMenu* Menu = UE::ContentBrowser::ExtendToolMenu_AssetContextMenu(UUAFSharedVariables::StaticClass());
 
 		FToolMenuSection& Section = Menu->FindOrAddSection("GetAssetActions");
 		Section.AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)

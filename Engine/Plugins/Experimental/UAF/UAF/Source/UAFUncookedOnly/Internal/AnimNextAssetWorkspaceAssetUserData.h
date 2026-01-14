@@ -52,9 +52,9 @@ struct FAnimNextSharedVariablesOutlinerData : public FAnimNextRigVMAssetOutliner
 
 	FAnimNextSharedVariablesOutlinerData() = default;
 
-	UAnimNextSharedVariables* GetSharedVariables() const
+	UUAFSharedVariables* GetSharedVariables() const
 	{
-		return Cast<UAnimNextSharedVariables>(GetAsset());
+		return Cast<UUAFSharedVariables>(GetAsset());
 	}
 };
 

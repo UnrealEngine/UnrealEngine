@@ -23,7 +23,7 @@ TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UUAFSystem_EditorData::GetEntr
 	{
 		UAnimNextEventGraphEntry::StaticClass(),
 		UAnimNextVariableEntry::StaticClass(),
-		UAnimNextSharedVariablesEntry::StaticClass(),
+		UUAFSharedVariablesEntry::StaticClass(),
 	};
 	
 	return Classes;

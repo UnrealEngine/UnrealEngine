@@ -479,7 +479,7 @@ void FFunctionsOutlinerMode::PopulateNewFunctionToolMenuEntries(UToolMenu* InMen
 							if (SharedOutliner.IsValid())
 							{
 								// FVariablesOutlinerEntryItem::SharedVariablesEntry is only populated for Struct based SharedVariables
-								const UAnimNextSharedVariablesEntry* SharedVariablesEntry = nullptr;
+								const UUAFSharedVariablesEntry* SharedVariablesEntry = nullptr;
 								FSceneOutlinerTreeItemID EntryID = HashCombine(GetTypeHash(NewFunction));
 								SharedOutliner->OnItemAdded(EntryID, SceneOutliner::ENewItemAction::Select | SceneOutliner::ENewItemAction::Rename);
 							}

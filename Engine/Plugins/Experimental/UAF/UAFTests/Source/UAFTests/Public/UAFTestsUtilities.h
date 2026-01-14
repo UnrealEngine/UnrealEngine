@@ -64,7 +64,7 @@ namespace UAFTestsUtilities
 	 * @param InSharedVariables:  A pointer to the AnimNext shared variables instance.
 	 * @return A pointer to the object instance for the shared variables, or nullptr otherwise.
 	 */
-	UAnimNextSharedVariablesEntry* AddSharedVariables(UUAFRigVMAsset* InAnimNextAsset, UAnimNextSharedVariables* InSharedVariables);
+	UUAFSharedVariablesEntry* AddSharedVariables(UUAFRigVMAsset* InAnimNextAsset, UUAFSharedVariables* InSharedVariables);
 
 	/**
 	 * Adds a new variable node to the AnimNext graph specified.

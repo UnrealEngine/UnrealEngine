@@ -29,7 +29,7 @@ void UAnimNextAssetWorkspaceAssetUserData::GetAssetRegistryTags(FAssetRegistryTa
 				{
 					RootAssetExport.GetData().InitializeAsScriptStruct(FAnimNextModuleOutlinerData::StaticStruct());
 				}
-				else if(Asset->IsA<UAnimNextSharedVariables>())
+				else if(Asset->IsA<UUAFSharedVariables>())
 				{
 					RootAssetExport.GetData().InitializeAsScriptStruct(FAnimNextSharedVariablesOutlinerData::StaticStruct());
 				}

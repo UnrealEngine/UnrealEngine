@@ -633,7 +633,7 @@ void FCommonOutlinerMode::SetEntryExportAccessSpecifiersOnSelection(EAnimNextExp
 		{
 			if (UUAFRigVMAsset* OuterAsset = SelectedItem.WeakOwner.Get())
 			{
-				if (OuterAsset->GetClass() && OuterAsset->GetClass() != UAnimNextSharedVariables::StaticClass())
+				if (OuterAsset->GetClass() && OuterAsset->GetClass() != UUAFSharedVariables::StaticClass())
 				{
 					ObjectsToCompile.AddUnique(OuterAsset);
 				}

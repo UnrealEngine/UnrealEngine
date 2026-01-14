@@ -7,7 +7,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextSharedVariableNode)
 
-void UAnimNextSharedVariableNode::PostLoad()
+void UUAFSharedVariableNode::PostLoad()
 {
 	Super::PostLoad();
 
@@ -39,11 +39,11 @@ void UAnimNextSharedVariableNode::PostLoad()
 			{
 			case EAnimNextSharedVariablesType::Asset:
 				{
-					if (const UAnimNextSharedVariables* SharedVariablesAsset = Asset.Get())
+					if (const UUAFSharedVariables* SharedVariablesAsset = Asset.Get())
 					{
-						const_cast<UAnimNextSharedVariables*>(SharedVariablesAsset)->ConditionalPostLoad();
+						const_cast<UUAFSharedVariables*>(SharedVariablesAsset)->ConditionalPostLoad();
 						
-						const UAnimNextSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariablesAsset);
+						const UUAFSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFSharedVariables_EditorData>(SharedVariablesAsset);
 						const FRigVMTemplateArgumentType ExpectedVariableType(FName(*GetCPPType()), GetCPPTypeObject());
 
 						TArray<UUAFRigVMAssetEditorData::FVariableInfo> AssetVariables;
@@ -166,13 +166,13 @@ void UAnimNextSharedVariableNode::PostLoad()
 	}
 }
 
-void UAnimNextSharedVariableNode::Serialize(FArchive& Ar)
+void UUAFSharedVariableNode::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 }
 
-void UAnimNextSharedVariableNode::UpdateCachedVariableGUID()
+void UUAFSharedVariableNode::UpdateCachedVariableGUID()
 {
 	CachedGuid.Invalidate();
 
@@ -182,10 +182,10 @@ void UAnimNextSharedVariableNode::UpdateCachedVariableGUID()
 		{
 			if (Asset)
 			{
-				const UAnimNextSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<const UAnimNextSharedVariables_EditorData>(Asset.Get());
+				const UUAFSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<const UUAFSharedVariables_EditorData>(Asset.Get());
 
-				// FindEntry depends on UAnimNextSharedVariables_EditorData::PostLoadExternalPackages having been called (copying internal_entries into entries array)
-				const_cast<UAnimNextSharedVariables_EditorData*>(EditorData)->ConditionalPostLoad();
+				// FindEntry depends on UUAFSharedVariables_EditorData::PostLoadExternalPackages having been called (copying internal_entries into entries array)
+				const_cast<UUAFSharedVariables_EditorData*>(EditorData)->ConditionalPostLoad();
 				if (const IUAFRigVMVariableInterface* VariableInterface = EditorData != nullptr ? Cast<IUAFRigVMVariableInterface>(EditorData->FindEntry(GetVariableName())) : nullptr)
 				{
 					CachedGuid = VariableInterface->GetGuid();
@@ -223,7 +223,7 @@ void UAnimNextSharedVariableNode::UpdateCachedVariableGUID()
 	}
 }
 
-FString UAnimNextSharedVariableNode::GetNodeSubTitle() const
+FString UUAFSharedVariableNode::GetNodeSubTitle() const
 {
 	switch (Type)
 	{

@@ -212,12 +212,12 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVM
 
 	for(UUAFRigVMAssetEntry* Entry : EditorData->Entries)
 	{
-		if(UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
+		if(UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(Entry))
 		{
 			auto SharedAssetEntryError = [InAsset, EditorData, SharedVariablesEntry, &OutCompileContext](const FText& InMessage)
 			{
 				TWeakObjectPtr<UUAFRigVMAssetEditorData> WeakEditorData = EditorData;
-				TWeakObjectPtr<UAnimNextSharedVariablesEntry> WeakEntry = SharedVariablesEntry;
+				TWeakObjectPtr<UUAFSharedVariablesEntry> WeakEntry = SharedVariablesEntry;
 					
 				TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Error);
 				Message->AddToken(FUObjectToken::Create(InAsset));
@@ -225,7 +225,7 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVM
 				Message->AddToken(FActionToken::Create(LOCTEXT("RemoveSharedVariablesEntry", "Remove Shared Variables entry"), LOCTEXT("RemoveSharedVariablesEntryDesc", "Removes the Shared Variables entry from the asset."), FOnActionTokenExecuted::CreateLambda([WeakEditorData, WeakEntry]()
 					{
 						UUAFRigVMAssetEditorData* EditorData = WeakEditorData.Get();
-						UAnimNextSharedVariablesEntry* Entry = WeakEntry.Get();
+						UUAFSharedVariablesEntry* Entry = WeakEntry.Get();
 						if (EditorData && Entry)
 						{
 							FScopedTransaction Transaction(LOCTEXT("RemoveSharedVariablesTransactionDesc", "Removing Shared Variables entry"));
@@ -242,7 +242,7 @@ void FUtils::CompileVariables(const FRigVMCompileSettings& InSettings, UUAFRigVM
 			{
 			case EAnimNextSharedVariablesType::Asset:
 				{
-					const UAnimNextSharedVariables* SharedVariablesAsset = SharedVariablesEntry->GetAsset();
+					const UUAFSharedVariables* SharedVariablesAsset = SharedVariablesEntry->GetAsset();
 					if (SharedVariablesAsset == nullptr)
 					{
 						SharedAssetEntryError(FText::Format(LOCTEXT("InvalidSharedVariableAssetFound", "Invalid shared variables asset found ({0})"), FText::FromString(SharedVariablesEntry->GetObjectPath().ToString())));
@@ -378,7 +378,7 @@ void FUtils::CompileVariableBindingsInternal(const FRigVMCompileSettings& InSett
 		{
 			AddBindingForEntry(Variable);
 		}
-		else if (const UAnimNextSharedVariablesEntry* SharedVariables = Cast<UAnimNextSharedVariablesEntry>(Entry))
+		else if (const UUAFSharedVariablesEntry* SharedVariables = Cast<UUAFSharedVariablesEntry>(Entry))
 		{
 			if (const UUAFRigVMAsset* SharedVariablesAsset = SharedVariables->GetAsset())
 			{
@@ -465,11 +465,11 @@ void FUtils::CompileVariableBindingsInternal(const FRigVMCompileSettings& InSett
 	OutGraphs.Add(BindingGraph);
 }
 
-bool FUtils::CanAddSharedVariablesReference(UUAFRigVMAssetEditorData* InEditorData, const UAnimNextSharedVariables* InSharedVariables, FString* OutErrorMessage)
+bool FUtils::CanAddSharedVariablesReference(UUAFRigVMAssetEditorData* InEditorData, const UUAFSharedVariables* InSharedVariables, FString* OutErrorMessage)
 {
-	auto CheckForCircularity = [InEditorData](UAnimNextSharedVariables_EditorData* SourceEditorData, auto& InCheckForCircularity, TArray<const UAnimNextSharedVariables_EditorData*>& InOutReferenceChain)
+	auto CheckForCircularity = [InEditorData](UUAFSharedVariables_EditorData* SourceEditorData, auto& InCheckForCircularity, TArray<const UUAFSharedVariables_EditorData*>& InOutReferenceChain)
 	{
-		TArray<const UAnimNextSharedVariables_EditorData*> ReferenceChain = InOutReferenceChain;
+		TArray<const UUAFSharedVariables_EditorData*> ReferenceChain = InOutReferenceChain;
 		ReferenceChain.Add(SourceEditorData);
 		if(SourceEditorData == InEditorData)
 		{
@@ -479,12 +479,12 @@ bool FUtils::CanAddSharedVariablesReference(UUAFRigVMAssetEditorData* InEditorDa
 
 		for(UUAFRigVMAssetEntry* Entry : SourceEditorData->Entries)
 		{
-			if(UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
+			if(UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(Entry))
 			{
-				// SharedVariables could be nullptr as the entry is a Struct based source, or the underlying asset (UAnimNextSharedVariablesEntry::ObjectPath) has been deleted
-				if (const UAnimNextSharedVariables* SharedVariables = SharedVariablesEntry->GetAsset())
+				// SharedVariables could be nullptr as the entry is a Struct based source, or the underlying asset (UUAFSharedVariablesEntry::ObjectPath) has been deleted
+				if (const UUAFSharedVariables* SharedVariables = SharedVariablesEntry->GetAsset())
 				{
-					UAnimNextSharedVariables_EditorData* EditorData = GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariables);
+					UUAFSharedVariables_EditorData* EditorData = GetEditorData<UUAFSharedVariables_EditorData>(SharedVariables);
 					
 					if(InCheckForCircularity(EditorData, InCheckForCircularity, ReferenceChain))
 					{
@@ -498,22 +498,22 @@ bool FUtils::CanAddSharedVariablesReference(UUAFRigVMAssetEditorData* InEditorDa
 		return false;
 	};
 	
-	if (UAnimNextSharedVariables_EditorData* SharedVariablesEditorData = GetEditorData<UAnimNextSharedVariables_EditorData>(InSharedVariables))
+	if (UUAFSharedVariables_EditorData* SharedVariablesEditorData = GetEditorData<UUAFSharedVariables_EditorData>(InSharedVariables))
 	{
-		TArray<const UAnimNextSharedVariables_EditorData*> EditorDataReferenceChain;
-		EditorDataReferenceChain.Add(Cast<UAnimNextSharedVariables_EditorData>(InEditorData));
+		TArray<const UUAFSharedVariables_EditorData*> EditorDataReferenceChain;
+		EditorDataReferenceChain.Add(Cast<UUAFSharedVariables_EditorData>(InEditorData));
 		const bool bResult = CheckForCircularity(SharedVariablesEditorData, CheckForCircularity, EditorDataReferenceChain);
 
 		if (bResult && OutErrorMessage)
 		{
 			FString DependencyString;
-			for (const UAnimNextSharedVariables_EditorData* EditorData : EditorDataReferenceChain)
+			for (const UUAFSharedVariables_EditorData* EditorData : EditorDataReferenceChain)
 			{
 				if (!DependencyString.IsEmpty())
 				{
 					DependencyString += TEXT("\n\t");
 				}
-				DependencyString += GetAsset<UAnimNextSharedVariables>(EditorData)->GetPackage()->GetFName().ToString();
+				DependencyString += GetAsset<UUAFSharedVariables>(EditorData)->GetPackage()->GetFName().ToString();
 			}
 			*OutErrorMessage = FString::Printf(TEXT("Failed to add Shared Variables dependency as this would introduce a circular reference:\n\t%s"), *DependencyString);
 		}
@@ -527,13 +527,13 @@ bool FUtils::CanAddSharedVariablesReference(UUAFRigVMAssetEditorData* InEditorDa
 bool FUtils::RemoveSharedVariablesReference(UUAFRigVMAssetEditorData* InEditorData, const FSoftObjectPath& SharedVariablesPath)
 {
 	const FText AssetNameText = FText::FromName(InEditorData->GetTypedOuter<UUAFRigVMAsset>()->GetFName());
-	if (UAnimNextSharedVariablesEntry* SharedVariableEntryToRemove = Cast<UAnimNextSharedVariablesEntry>(InEditorData->FindEntry(SharedVariablesPath.GetAssetFName())))
+	if (UUAFSharedVariablesEntry* SharedVariableEntryToRemove = Cast<UUAFSharedVariablesEntry>(InEditorData->FindEntry(SharedVariablesPath.GetAssetFName())))
 	{
 		const FText SharedVariablesAssetNameText = FText::FromName(SharedVariablesPath.GetAssetFName());
 		const FText FormattedMessage = FText::Format(LOCTEXT("RemovingSharedAssetEntryFormat", "Removing {0} from {1}"), SharedVariablesAssetNameText, AssetNameText);
 		FScopedTransaction Transaction(FormattedMessage);
 		
-		if (const UAnimNextSharedVariables* SharedVariablesToRemove = SharedVariableEntryToRemove->GetAsset())
+		if (const UUAFSharedVariables* SharedVariablesToRemove = SharedVariableEntryToRemove->GetAsset())
 		{
 			// Replace all referenced variables from the to-be-removed SharedVariables from the referencing Asset
 			FAnimNextAssetRegistryExports VariableExports;
@@ -1126,14 +1126,14 @@ void FUtils::GetAssetVariableExports(const UUAFRigVMAssetEditorData* InEditorDat
 			FAnimNextExport ParameterExport = FAnimNextExport::MakeExport<FAnimNextVariableDeclarationData>(VariableEntry->GetExportName(), VariableEntry->GetExportType(), VariableEntry->GetGuid(), Flags);
 			AddParamToSet(ParameterExport, OutExports);
 		}
-		else if(const UAnimNextSharedVariablesEntry* DataInterfaceEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
+		else if(const UUAFSharedVariablesEntry* DataInterfaceEntry = Cast<UUAFSharedVariablesEntry>(Entry))
 		{
 			switch(DataInterfaceEntry->Type)
 			{
 			case EAnimNextSharedVariablesType::Asset:
-				if(const UAnimNextSharedVariables* SharedVariablesAsset = DataInterfaceEntry->Asset)
+				if(const UUAFSharedVariables* SharedVariablesAsset = DataInterfaceEntry->Asset)
 				{
-					UAnimNextSharedVariables_EditorData* EditorData = GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariablesAsset);
+					UUAFSharedVariables_EditorData* EditorData = GetEditorData<UUAFSharedVariables_EditorData>(SharedVariablesAsset);
 					GetAssetVariableExports(EditorData, OutExports, Context, EAnimNextExportedVariableFlags::Referenced);
 				}
 				break;
@@ -1188,13 +1188,13 @@ void FUtils::GetAssetWorkspaceExports(const UUAFRigVMAssetEditorData* EditorData
 		FWorkspaceOutlinerItemExport& GroupExport = OutExports.Exports.Add_GetRef(FWorkspaceOutlinerItemExport(FName("SharedVariablesGroup"), ParentExport));
 		GroupExport.GetData().InitializeAs<FWorkspaceOutlinerGroupItemData>();
 		GroupExport.GetData().GetMutable<FWorkspaceOutlinerGroupItemData>().GroupName = TEXT("Shared Variables");
-		GroupExport.GetData().GetMutable<FWorkspaceOutlinerGroupItemData>().GroupIcon = *FSlateIconFinder::FindIconBrushForClass(UAnimNextSharedVariables::StaticClass());
+		GroupExport.GetData().GetMutable<FWorkspaceOutlinerGroupItemData>().GroupIcon = *FSlateIconFinder::FindIconBrushForClass(UUAFSharedVariables::StaticClass());
 
 		SharedVariablesGroupIndex = OutExports.Exports.Num() - 1;
 	};
 
 	// Referred SharedVariables
-	EditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([&OutExports, &SharedVariablesGroupIndex, AddSharedVariablesGroupEntry](const UAnimNextSharedVariablesEntry* SharedVariablesEntry)
+	EditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([&OutExports, &SharedVariablesGroupIndex, AddSharedVariablesGroupEntry](const UUAFSharedVariablesEntry* SharedVariablesEntry)
 	{
 		if(SharedVariablesEntry)
 		{
@@ -1320,11 +1320,11 @@ void FUtils::ProcessPinAssetReferences(const URigVMPin* InPin, FWorkspaceOutline
 				for (URigVMPin* LinkedPin : InPin->GetLinkedSourcePins())
 				{
 					const URigVMNode* LinkedNode = LinkedPin->GetNode();
-					if (const UAnimNextSharedVariableNode* LinkedSharedVariableNode = Cast<UAnimNextSharedVariableNode>(LinkedNode))
+					if (const UUAFSharedVariableNode* LinkedSharedVariableNode = Cast<UUAFSharedVariableNode>(LinkedNode))
 					{
 						if (LinkedSharedVariableNode->Type == EAnimNextSharedVariablesType::Asset && LinkedSharedVariableNode->Asset)
 						{
-							if (const UUAFRigVMAssetEditorData* EditorData = GetEditorData<const UUAFRigVMAssetEditorData, const UAnimNextSharedVariables>(LinkedSharedVariableNode->Asset))
+							if (const UUAFRigVMAssetEditorData* EditorData = GetEditorData<const UUAFRigVMAssetEditorData, const UUAFSharedVariables>(LinkedSharedVariableNode->Asset))
 							{
 								if (IUAFRigVMVariableInterface* VariableInterface = Cast<IUAFRigVMVariableInterface>(EditorData->FindEntry(LinkedSharedVariableNode->GetVariableName())))
 								{
@@ -1372,11 +1372,11 @@ void FUtils::ProcessPinAssetReferences(const URigVMPin* InPin, FWorkspaceOutline
 					for (URigVMPin* LinkedPin : InPin->GetParentPin()->GetLinkedSourcePins())
 					{
 						const URigVMNode* LinkedNode = LinkedPin->GetNode();
-						if (const UAnimNextSharedVariableNode* LinkedSharedVariableNode = Cast<UAnimNextSharedVariableNode>(LinkedNode))
+						if (const UUAFSharedVariableNode* LinkedSharedVariableNode = Cast<UUAFSharedVariableNode>(LinkedNode))
 						{
 							if (LinkedSharedVariableNode->Type == EAnimNextSharedVariablesType::Asset && LinkedSharedVariableNode->Asset)
 							{
-								if (const UUAFRigVMAssetEditorData* EditorData = GetEditorData<const UUAFRigVMAssetEditorData, const UAnimNextSharedVariables>(LinkedSharedVariableNode->Asset))
+								if (const UUAFRigVMAssetEditorData* EditorData = GetEditorData<const UUAFRigVMAssetEditorData, const UUAFSharedVariables>(LinkedSharedVariableNode->Asset))
 								{
 									if (IUAFRigVMVariableInterface* VariableInterface = Cast<IUAFRigVMVariableInterface>(EditorData->FindEntry(LinkedSharedVariableNode->GetVariableName())))
 									{
@@ -1580,11 +1580,11 @@ void FUtils::GetVariableNames(UUAFRigVMAssetEditorData* InEditorData, TArray<FNa
 				OutVariableNames.Add(Entry->GetEntryName());
 			}
 		}
-		else if(UAnimNextSharedVariablesEntry* DataInterfaceEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
+		else if(UUAFSharedVariablesEntry* DataInterfaceEntry = Cast<UUAFSharedVariablesEntry>(Entry))
 		{
 			if (bRecursive && DataInterfaceEntry->GetAsset())
 			{
-				UAnimNextSharedVariables_EditorData* EditorData = GetEditorData<UAnimNextSharedVariables_EditorData>(DataInterfaceEntry->GetAsset());
+				UUAFSharedVariables_EditorData* EditorData = GetEditorData<UUAFSharedVariables_EditorData>(DataInterfaceEntry->GetAsset());
 				GetVariableNames(EditorData, OutVariableNames);
 			}
 		}
@@ -1717,7 +1717,7 @@ UAnimNextVariableEntry* FUtils::MoveVariableToAsset(UAnimNextVariableEntry* Vari
 			TInstancedStruct<FAnimNextVariableBindingData> BindingCopy = VariableEntry->Binding.BindingData;
 			NewEntry->SetBinding(MoveTemp(BindingCopy));
 
-			NewEntry->SetExportAccessSpecifier(NewOuter->IsA<UAnimNextSharedVariables>()
+			NewEntry->SetExportAccessSpecifier(NewOuter->IsA<UUAFSharedVariables>()
 				? EAnimNextExportAccessSpecifier::Public
 				: VariableEntry->GetExportAccessSpecifier());
 
@@ -1820,11 +1820,11 @@ void FUtils::ReplaceVariableReferences(UUAFRigVMAssetEditorData* InEditorData, c
 	auto EnsureSharedVariableDependencyExists = [ReplaceOuterAsset, ThisOuterAsset, InEditorData, bSetupUndoRedo, bPrintPythonCommands]()
 	{
 		// Ensure that SharedVariables have been included for replace variable (if from another asset)
-		const UAnimNextSharedVariables* SharedVariablesReplaceOuter = Cast<UAnimNextSharedVariables>(ReplaceOuterAsset);
+		const UUAFSharedVariables* SharedVariablesReplaceOuter = Cast<UUAFSharedVariables>(ReplaceOuterAsset);
 		if (SharedVariablesReplaceOuter && ThisOuterAsset != SharedVariablesReplaceOuter)
 		{
 			bool bHasEntry = false;
-			InEditorData->ForEachEntryOfType<UAnimNextSharedVariablesEntry>([&bHasEntry, SharedVariablesReplaceOuter](const UAnimNextSharedVariablesEntry* Entry)
+			InEditorData->ForEachEntryOfType<UUAFSharedVariablesEntry>([&bHasEntry, SharedVariablesReplaceOuter](const UUAFSharedVariablesEntry* Entry)
 			{
 				if (Entry->GetType() == EAnimNextSharedVariablesType::Asset)
 				{
@@ -1923,7 +1923,7 @@ void FUtils::ReplaceVariableReferences(UUAFRigVMAssetEditorData* InEditorData, c
 						continue;
 					}
 
-					if (UAnimNextSharedVariableNode* SharedVariableNode = Cast<UAnimNextSharedVariableNode>(VariableNode))
+					if (UUAFSharedVariableNode* SharedVariableNode = Cast<UUAFSharedVariableNode>(VariableNode))
 					{
 						const UObject* SearchObject = ReferenceToFind.GetObject();
 						const bool bPropertySourceMatch = (SharedVariableNode->Asset && SharedVariableNode->Asset == SearchObject) || (SharedVariableNode->Struct && SharedVariableNode->Struct == SearchObject);

@@ -8,7 +8,7 @@
 
 struct FRigVMExternalVariableDef;
 class UUAFRigVMAsset;
-class UAnimNextSharedVariables;
+class UUAFSharedVariables;
 struct FUAFAssetInstance;
 struct FAnimNextModuleInstance;
 struct FAnimNextGraphInstance;

@@ -36,12 +36,12 @@ public:
 	void NotifyLayerLayoutChanged();
 	
 protected:
-	// Begin UAnimNextAnimationGraph_EditorData interface
+	// Begin UUAFAnimGraph_EditorData interface
 	UE_API virtual void Initialize(bool bRecompileVM) override;
 	UE_API virtual TSubclassOf<UAssetUserData> GetAssetUserDataClass() const override;
 	UE_API virtual TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> GetEntryClasses() const override;
 	virtual void OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext) override;
-	// End UAnimNextAnimationGraph_EditorData interface
+	// End UUAFAnimGraph_EditorData interface
 	
 	// Begin UObject interface
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

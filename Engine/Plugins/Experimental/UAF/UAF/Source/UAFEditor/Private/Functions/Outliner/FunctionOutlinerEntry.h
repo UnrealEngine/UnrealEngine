@@ -6,7 +6,7 @@
 #include "Common/Outliner/OutlinerEntryItem.h"
 
 class URigVMLibraryNode;
-class UAnimNextSharedVariablesEntry;
+class UUAFSharedVariablesEntry;
 
 namespace UE::UAF::Editor
 {
@@ -51,7 +51,7 @@ struct FFunctionsOutlinerEntryItem : FOutlinerEntryItem
 	TWeakObjectPtr<URigVMLibraryNode> WeakLibraryNode;
 
 	// The data interface entry this entry is from, if any
-	TWeakObjectPtr<const UAnimNextSharedVariablesEntry> WeakSharedVariablesEntry;
+	TWeakObjectPtr<const UUAFSharedVariablesEntry> WeakSharedVariablesEntry;
 };
 
 }

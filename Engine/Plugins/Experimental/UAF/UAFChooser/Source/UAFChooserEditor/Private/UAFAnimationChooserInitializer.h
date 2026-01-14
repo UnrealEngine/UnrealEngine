@@ -14,5 +14,5 @@ struct FUAFAnimationChooserInitializer : public FChooserInitializer
 	virtual UClass* OverrideClass(UClass* Class) const override;
 
 	UPROPERTY(EditAnywhere, Category = "Shared Variables")
-	TArray<TObjectPtr<UAnimNextSharedVariables>> SharedVariablesAssets;
+	TArray<TObjectPtr<UUAFSharedVariables>> SharedVariablesAssets;
 };

@@ -14,7 +14,7 @@
 
 #define UE_API UAF_API
 
-class UAnimNextSharedVariables;
+class UUAFSharedVariables;
 struct FAnimNextModuleInjectionComponent;
 struct FUAFAssetInstanceComponent;
 struct FUAFScriptComponent;

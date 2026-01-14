@@ -1411,7 +1411,7 @@ bool UUAFRigVMAssetEditorData::IsDirtyForRecompilation() const
 	}
 
 	bool bDependencyDirty = false;
-	ForEachEntryOfType<UAnimNextSharedVariablesEntry>([&bDependencyDirty](UAnimNextSharedVariablesEntry* InEntry)
+	ForEachEntryOfType<UUAFSharedVariablesEntry>([&bDependencyDirty](UUAFSharedVariablesEntry* InEntry)
 	{
 		if(InEntry->Asset)
 		{
@@ -2524,12 +2524,12 @@ UAnimNextEventGraphEntry* UUAFRigVMAssetEditorData::AddEventGraph(FName InName, 
 	return NewEntry;
 }
 
-UAnimNextSharedVariablesEntry* UUAFRigVMAssetLibrary::AddSharedVariables(UUAFRigVMAsset* InAsset, UAnimNextSharedVariables* InSharedVariables, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UUAFSharedVariablesEntry* UUAFRigVMAssetLibrary::AddSharedVariables(UUAFRigVMAsset* InAsset, UUAFSharedVariables* InSharedVariables, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddSharedVariables(InSharedVariables, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-UAnimNextSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariables(const UAnimNextSharedVariables* InSharedVariables, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UUAFSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariables(const UUAFSharedVariables* InSharedVariables, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	using namespace UE::UAF::UncookedOnly;
 
@@ -2539,14 +2539,14 @@ UAnimNextSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariables(cons
 		return nullptr;
 	}
 
-	if(!GetEntryClasses().Contains(UAnimNextSharedVariablesEntry::StaticClass()) || !CanAddNewEntry(UAnimNextSharedVariablesEntry::StaticClass()))
+	if(!GetEntryClasses().Contains(UUAFSharedVariablesEntry::StaticClass()) || !CanAddNewEntry(UUAFSharedVariablesEntry::StaticClass()))
 	{
 		ReportError(TEXT("UUAFRigVMAssetEditorData::AddSharedVariables: Cannot add a shared variables to this asset - entry is not allowed."));
 		return nullptr;
 	}
 	
 	// Check if interface has any public members or if any of its parent interfaces do
-	UAnimNextSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(InSharedVariables);
+	UUAFSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFSharedVariables_EditorData>(InSharedVariables);
 	if(EditorData == nullptr)
 	{
 		ReportError(TEXT("UUAFRigVMAssetEditorData::AddSharedVariables: Invalid asset supplied - asset has no editor data."));
@@ -2560,7 +2560,7 @@ UAnimNextSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariables(cons
 		return nullptr;
 	}
 
-	auto CheckForPublicMembers = [](UAnimNextSharedVariables_EditorData* InEditorData, auto& InCheckForPublicMembers)
+	auto CheckForPublicMembers = [](UUAFSharedVariables_EditorData* InEditorData, auto& InCheckForPublicMembers)
 	{
 		for(UUAFRigVMAssetEntry* Entry : InEditorData->Entries)
 		{
@@ -2571,12 +2571,12 @@ UAnimNextSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariables(cons
 					return true;
 				}
 			}
-			else if(UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
+			else if(UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(Entry))
 			{
-				// SharedVariables could be nullptr as the entry is a Struct based source, or the underlying asset (UAnimNextSharedVariablesEntry::ObjectPath) has been deleted
-				if (const UAnimNextSharedVariables* SharedVariables = SharedVariablesEntry->GetAsset())
+				// SharedVariables could be nullptr as the entry is a Struct based source, or the underlying asset (UUAFSharedVariablesEntry::ObjectPath) has been deleted
+				if (const UUAFSharedVariables* SharedVariables = SharedVariablesEntry->GetAsset())
 				{
-					UAnimNextSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariables);
+					UUAFSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFSharedVariables_EditorData>(SharedVariables);
 					if(InCheckForPublicMembers(EditorData, InCheckForPublicMembers))
 					{
 						return true;
@@ -2591,7 +2591,7 @@ UAnimNextSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariables(cons
 	// Check for duplicate entry
 	auto DuplicatePredicate = [InSharedVariables](const UUAFRigVMAssetEntry* InEntry)
 	{
-		if(const UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(InEntry))
+		if(const UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(InEntry))
 		{
 			return SharedVariablesEntry->GetAsset() == InSharedVariables;
 		}
@@ -2608,7 +2608,7 @@ UAnimNextSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariables(cons
 	UUAFRigVMAsset* Asset = FUtils::GetAsset<UUAFRigVMAsset>(this);
 	FCompilationScope CompileScope(LOCTEXT("ModifiedAssetsAddSharedVariables", "Add Shared Variables"), Asset);
 
-	UAnimNextSharedVariablesEntry* NewEntry = CreateNewSubEntry<UAnimNextSharedVariablesEntry>(this);
+	UUAFSharedVariablesEntry* NewEntry = CreateNewSubEntry<UUAFSharedVariablesEntry>(this);
 	NewEntry->SetAsset(InSharedVariables);
 	NewEntry->Initialize(this);
 
@@ -2635,12 +2635,12 @@ UAnimNextSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariables(cons
 }
 
 
-UAnimNextSharedVariablesEntry* UUAFRigVMAssetLibrary::AddSharedVariablesStruct(UUAFRigVMAsset* InAsset, UScriptStruct* InStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UUAFSharedVariablesEntry* UUAFRigVMAssetLibrary::AddSharedVariablesStruct(UUAFRigVMAsset* InAsset, UScriptStruct* InStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->AddSharedVariablesStruct(InStruct, bSetupUndoRedo, bPrintPythonCommand);
 }
 
-UAnimNextSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariablesStruct(const UScriptStruct* InStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
+UUAFSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariablesStruct(const UScriptStruct* InStruct, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	using namespace UE::UAF::UncookedOnly;
 
@@ -2650,7 +2650,7 @@ UAnimNextSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariablesStruc
 		return nullptr;
 	}
 
-	if(!GetEntryClasses().Contains(UAnimNextSharedVariablesEntry::StaticClass()) || !CanAddNewEntry(UAnimNextSharedVariablesEntry::StaticClass()))
+	if(!GetEntryClasses().Contains(UUAFSharedVariablesEntry::StaticClass()) || !CanAddNewEntry(UUAFSharedVariablesEntry::StaticClass()))
 	{
 		ReportError(TEXT("UUAFRigVMAssetEditorData::AddSharedVariablesStruct: Cannot add a shared variables struct to this asset - entry is not allowed."));
 		return nullptr;
@@ -2659,7 +2659,7 @@ UAnimNextSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariablesStruc
 	// Check for duplicate entry
 	auto DuplicatePredicate = [InStruct](const UUAFRigVMAssetEntry* InEntry)
 	{
-		if(const UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(InEntry))
+		if(const UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(InEntry))
 		{
 			return SharedVariablesEntry->GetStruct() == InStruct;
 		}
@@ -2676,7 +2676,7 @@ UAnimNextSharedVariablesEntry* UUAFRigVMAssetEditorData::AddSharedVariablesStruc
 	UUAFRigVMAsset* Asset = FUtils::GetAsset<UUAFRigVMAsset>(this);
 	FCompilationScope CompileScope(LOCTEXT("ModifiedAssetsAddSharedVariablesStruct", "Add Shared Variables Struct"),  Asset);
 
-	UAnimNextSharedVariablesEntry* NewEntry = CreateNewSubEntry<UAnimNextSharedVariablesEntry>(this);
+	UUAFSharedVariablesEntry* NewEntry = CreateNewSubEntry<UUAFSharedVariablesEntry>(this);
 	NewEntry->SetStruct(InStruct);
 	NewEntry->Initialize(this);
 
@@ -2750,11 +2750,11 @@ bool UUAFRigVMAssetEditorData::HasPublicVariables() const
 				return true;
 			}
 		}
-		else if(UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
+		else if(UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(Entry))
 		{
 			if(SharedVariablesEntry->GetAsset())
 			{
-				UAnimNextSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariablesEntry->GetAsset());
+				UUAFSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFSharedVariables_EditorData>(SharedVariablesEntry->GetAsset());
 				return EditorData->HasPublicVariables();
 			}
 		}
@@ -2789,7 +2789,7 @@ void UUAFRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVariabl
 					});
 			}
 		}
-		else if(UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
+		else if(UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(Entry))
 		{
 			if (InRecursion == EVariableRecursion::SelfOnly)
 			{
@@ -2801,7 +2801,7 @@ void UUAFRigVMAssetEditorData::GetAllVariables(TArray<FVariableInfo>& OutVariabl
 			case EAnimNextSharedVariablesType::Asset:
 				if(SharedVariablesEntry->GetAsset())
 				{
-					UAnimNextSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariablesEntry->GetAsset());
+					UUAFSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UUAFSharedVariables_EditorData>(SharedVariablesEntry->GetAsset());
 					EditorData->GetAllVariables(OutVariables, InRecursion, EVariableAccessFilter::PublicOnly);
 				}
 				break;
@@ -3404,7 +3404,7 @@ void UUAFRigVMAssetEditorData::UpgradeDataInterfaces()
 				for(UUAFRigVMAssetEntry* Entry : Entries)
 				{
 					const UObject* AssetOrStruct = nullptr;
-					if (UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
+					if (UUAFSharedVariablesEntry* SharedVariablesEntry = Cast<UUAFSharedVariablesEntry>(Entry))
 					{
 						for (FName VariableName : VariableNames)
 						{

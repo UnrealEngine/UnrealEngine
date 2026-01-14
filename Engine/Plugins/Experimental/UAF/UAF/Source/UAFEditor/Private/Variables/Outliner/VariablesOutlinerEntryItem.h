@@ -5,7 +5,7 @@
 #include "ISceneOutlinerTreeItem.h"
 #include "Common/Outliner/OutlinerEntryItem.h"
 
-class UAnimNextSharedVariablesEntry;
+class UUAFSharedVariablesEntry;
 class UAnimNextVariableEntry;
 
 namespace UE::UAF::Editor
@@ -51,7 +51,7 @@ struct FVariablesOutlinerEntryItem : FOutlinerEntryItem
 	TWeakObjectPtr<UAnimNextVariableEntry> WeakEntry;
 
 	// The data interface entry this entry is from, if any
-	TWeakObjectPtr<const UAnimNextSharedVariablesEntry> WeakSharedVariablesEntry;
+	TWeakObjectPtr<const UUAFSharedVariablesEntry> WeakSharedVariablesEntry;
 
 	// Ptr to the property if this variable came from a struct
 	TFieldPath<const FProperty> PropertyPath;

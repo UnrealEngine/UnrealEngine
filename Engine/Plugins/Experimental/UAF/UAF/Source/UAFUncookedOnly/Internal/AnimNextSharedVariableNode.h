@@ -6,7 +6,7 @@
 #include "RigVMModel/Nodes/RigVMVariableNode.h"
 #include "AnimNextSharedVariableNode.generated.h"
 
-class UAnimNextSharedVariables;
+class UUAFSharedVariables;
 class UAnimNextControllerBase;
 
 namespace UE::UAF::UncookedOnly
@@ -20,7 +20,7 @@ class FAnimNextEditorModule;
 }
 
 UCLASS()
-class UAnimNextSharedVariableNode : public URigVMVariableNode
+class UUAFSharedVariableNode : public URigVMVariableNode
 {
 	GENERATED_BODY()
 
@@ -38,7 +38,7 @@ private:
 	friend UE::UAF::Editor::FAnimNextEditorModule;
 
 	UPROPERTY()
-	TObjectPtr<const UAnimNextSharedVariables> Asset;
+	TObjectPtr<const UUAFSharedVariables> Asset;
 
 	UPROPERTY()
 	TObjectPtr<const UScriptStruct> Struct;

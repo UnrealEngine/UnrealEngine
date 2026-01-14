@@ -81,9 +81,9 @@ TEST_CLASS(FAssetCreationTests, "Animation.UAF.Functional")
 		TestCommandBuilder
 			.Do(TEXT("Create AnimNext Shared Variables Asset"), [&]()
 			{
-				const TSubclassOf<UAnimNextSharedVariablesFactory> SharedVariablesFactoryClass = UAnimNextSharedVariablesFactory::StaticClass();
-				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UAnimNextSharedVariablesFactory>(), UAnimNextSharedVariables::StaticClass(), "NewAnimNextSharedVariables");
-				AnimNextAsset = CastChecked<UAnimNextSharedVariables>(FactoryObject);
+				const TSubclassOf<UUAFSharedVariablesFactory> SharedVariablesFactoryClass = UUAFSharedVariablesFactory::StaticClass();
+				UObject* FactoryObject = UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass(), "NewAnimNextSharedVariables");
+				AnimNextAsset = CastChecked<UUAFSharedVariables>(FactoryObject);
 			})
 			.Then(TEXT("Assert AnimNext Shared Variables Asset Created and Open in Editor"), [&]()
 			{

@@ -11,8 +11,8 @@
 
 #include "AnimNextStateTreeRigVMConditionBase.generated.h"
 
-class UAnimNextSharedVariables;
-class UAnimNextSharedVariables_EditorData;
+class UUAFSharedVariables;
+class UUAFSharedVariables_EditorData;
 class URigVMGraph;
 class UStateTreeState;
 

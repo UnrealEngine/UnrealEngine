@@ -47,7 +47,7 @@ namespace UE::UAF::ChooserEditor
 				const FInstancedStruct &ContextEntry = ContextData[ContextIndex];
 				if (const FUAFSharedVariablesContext* UAFSharedVariablesContext = ContextEntry.GetPtr<FUAFSharedVariablesContext>())
 				{
-					for (const TObjectPtr<UAnimNextSharedVariables>& SharedVariables : UAFSharedVariablesContext->SharedVariablesAssets)
+					for (const TObjectPtr<UUAFSharedVariables>& SharedVariables : UAFSharedVariablesContext->SharedVariablesAssets)
 					{
 						if (SharedVariables)
 						{

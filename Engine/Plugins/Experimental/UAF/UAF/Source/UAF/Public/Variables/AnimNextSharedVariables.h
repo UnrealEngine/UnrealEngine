@@ -8,8 +8,8 @@
 
 #define UE_API UAF_API
 
-class UAnimNextSharedVariablesFactory;
-class UAnimNextSharedVariables;
+class UUAFSharedVariablesFactory;
+class UUAFSharedVariables;
 
 namespace UE::UAF
 {
@@ -23,15 +23,15 @@ struct FUtils;
 
 // Shared variables are just bundles of variables and their default values
 UCLASS(MinimalAPI, BlueprintType)
-class UAnimNextSharedVariables : public UUAFRigVMAsset
+class UUAFSharedVariables : public UUAFRigVMAsset
 {
 	GENERATED_BODY()
 
 public:
-	UE_API UAnimNextSharedVariables(const FObjectInitializer& ObjectInitializer);
+	UE_API UUAFSharedVariables(const FObjectInitializer& ObjectInitializer);
 
 private:
-	friend class UAnimNextSharedVariablesFactory;
+	friend class UUAFSharedVariablesFactory;
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend UE::UAF::FInjectionInfo;
 };

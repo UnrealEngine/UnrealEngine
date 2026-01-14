@@ -157,7 +157,7 @@ FAnimNextSchemaAction_Variable::FAnimNextSchemaAction_Variable(FName InName, con
 {
 	SetVariableAccessorChoice(InVariableAccessorChoice, true);
 	
-	check(InSourceObject->IsA<UAnimNextSharedVariables>() || InSourceObject->IsA<UScriptStruct>());
+	check(InSourceObject->IsA<UUAFSharedVariables>() || InSourceObject->IsA<UScriptStruct>());
 	SourceObjectPath = InSourceObject->GetPathName();
 
 	if(InType.IsObjectType())
@@ -284,7 +284,7 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 						{
 							UE::UAF::UncookedOnly::FCompilationScope CompileScope(LOCTEXT("AddSharedAssetJobName", "Add Shared Asset dependency"), ParentGraph->GetTypedOuter<UUAFRigVMAsset>());
 							
-							UAnimNextSharedVariables* VariableOwningSharedVariables = UE::UAF::UncookedOnly::FUtils::GetAsset<UAnimNextSharedVariables>(VariableOwnerEditorData);
+							UUAFSharedVariables* VariableOwningSharedVariables = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFSharedVariables>(VariableOwnerEditorData);
 							OwnerEditorData->AddSharedVariables(VariableOwningSharedVariables, true, false);
 						}
 					}
@@ -295,7 +295,7 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 		URigVMNode* ModelNode = nullptr;
 
 		// If the variable is from 'this' asset, we just need a standard variable node
-		if (ParentGraph->GetTypedOuter<UAnimNextSharedVariables>() == SourceObject)
+		if (ParentGraph->GetTypedOuter<UUAFSharedVariables>() == SourceObject)
 		{
 			ModelNode = Controller->AddVariableNode(InName, InTypeName, CPPTypeObject, bIsGetter, FString(), FDeprecateSlateVector2D(Location), NodeName, true, true);
 		}
