@@ -686,6 +686,13 @@ void UVerseClass::TrackDefaultInitializedProperties(void* DefaultData) const
 	{
 		// Recursively mark every sub-object in the property as initialized.
 		FProperty* Property = FieldPath.Get();
+
+		// Track <override> properties initialized by this class.
+		if (Property->HasAnyPropertyFlags(CPF_RequiredParm))
+		{
+			UE::FInitializedPropertyValueState(CDO).Set(Property);
+		}
+
 		VerseClassPrivate::TraverseSubobjectsInternal(
 			CDO, CDO, Property, /*Prefix*/ FString(), [CDO](UObject* Subobject, const FString& CanonicalSubobjectName) {
 				TrackDefaultInitializedPropertiesInSubobject(Subobject, CDO);

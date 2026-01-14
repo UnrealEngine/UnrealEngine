@@ -648,6 +648,7 @@ VShape* VClass::CreateShapeForUStruct(
 	TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction)
 {
 	UStruct* Struct = GetUETypeChecked<UStruct>();
+	UVerseClass* VerseClass = Cast<UVerseClass>(Struct);
 
 	VShape* SuperShape = nullptr;
 	if (UVerseClass* SuperClass = Cast<UVerseClass>(Struct->GetSuperStruct()))
@@ -659,7 +660,7 @@ VShape* VClass::CreateShapeForUStruct(
 	ShapeFields.Reserve(Archetype->NumEntries);
 	int32 BaseIndex = 0;
 	WalkArchetypeFields(Context, *Archetype.Get(), *this, Archetype->NextArchetype.Get(Context).DynamicCast<VArchetype>(), BaseIndex, {},
-		[this, Context, &CreateProperty, &CreateFunction, SuperShape, &ShapeFields](VArchetype::VEntry& Entry, int32 Index, VClass&) {
+		[this, Context, &CreateProperty, &CreateFunction, VerseClass, SuperShape, &ShapeFields](VArchetype::VEntry& Entry, int32 Index, VClass&) {
 			if (ShapeFields.Contains({Context, *Entry.Name}))
 			{
 				return true;
@@ -677,15 +678,17 @@ VShape* VClass::CreateShapeForUStruct(
 			}
 			else
 			{
+				FProperty* FieldProperty = nullptr;
 				if (const VShape::VEntry* SuperEntry = SuperShape ? SuperShape->GetField(*Entry.Name) : nullptr)
 				{
 					// If the super shape has it, recycle the same property
 					V_DIE_UNLESS(SuperEntry->IsProperty());
+					FieldProperty = SuperEntry->UProperty;
 					ShapeFields.Add({Context, *Entry.Name}, *SuperEntry);
 				}
 				else
 				{
-					FProperty* FieldProperty = CreateProperty(Entry, Index);
+					FieldProperty = CreateProperty(Entry, Index);
 					V_DIE_UNLESS(FieldProperty != nullptr);
 					if (Entry.IsNativeRepresentation())
 					{
@@ -705,6 +708,11 @@ VShape* VClass::CreateShapeForUStruct(
 						V_DIE_UNLESS(FieldProperty->IsA<FVRestValueProperty>());
 						ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::VerseProperty(FieldProperty));
 					}
+				}
+
+				if (VerseClass && Entry.HasDefaultValueExpression())
+				{
+					VerseClass->PropertiesWrittenByInitCDO.Add(FieldProperty);
 				}
 			}
 			return true;
@@ -1017,14 +1025,7 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 					Entry.IsNativeRepresentation(),
 					Entry.IsInstanced());
 
-				if (Entry.HasDefaultValueExpression())
-				{
-					if (VerseClass)
-					{
-						VerseClass->PropertiesWrittenByInitCDO.Add(FieldProperty);
-					}
-				}
-				else
+				if (!Entry.HasDefaultValueExpression())
 				{
 					// For the editor: This property has no default and therefore must be specified
 					FieldProperty->PropertyFlags |= EPropertyFlags::CPF_RequiredParm;
