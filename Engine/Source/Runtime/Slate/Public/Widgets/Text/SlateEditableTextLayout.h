@@ -56,6 +56,9 @@ public:
 
 	SLATE_API void SetTextStyle(const FTextBlockStyle& InTextStyle);
 	SLATE_API const FTextBlockStyle& GetTextStyle() const;
+	
+	SLATE_API void SetHintTextOpacity(const TAttribute<float>& InOpacity);
+	SLATE_API float GetHintTextOpacity() const;
 
 	/** Get the number of Text Lines */
 	SLATE_API int32 GetTextLineCount();
@@ -566,6 +569,9 @@ private:
 
 	/** The text that appears when there is no text in the text box */
 	TAttribute<FText> HintText;
+	
+	/** Override opacity of the hint text */
+	TAttribute<float> HintTextOpacity;
 
 	/** The text to be searched for */
 	TAttribute<FText> BoundSearchText;

@@ -71,6 +71,7 @@ void SEditableText::Construct( const FArguments& InArgs )
 
 	EditableTextLayout = MakeUnique<FSlateEditableTextLayout>(*this, InArgs._Text, TextStyle, InArgs._TextShapingMethod, InArgs._TextFlowDirection, FCreateSlateTextLayout(), PlainTextMarshaller.ToSharedRef(), HintTextMarshaller);
 	EditableTextLayout->SetHintText(InArgs._HintText);
+	EditableTextLayout->SetHintTextOpacity(InArgs._HintTextOpacity);
 	EditableTextLayout->SetSearchText(InArgs._SearchText);
 	EditableTextLayout->SetCursorBrush(InArgs._CaretImage.IsSet() ? InArgs._CaretImage : &InArgs._Style->CaretImage);
 	EditableTextLayout->SetCompositionBrush(InArgs._BackgroundImageComposing.IsSet() ? InArgs._BackgroundImageComposing : &InArgs._Style->BackgroundImageComposing);
@@ -324,6 +325,16 @@ void SEditableText::SetHintText( const TAttribute< FText >& InHintText )
 FText SEditableText::GetHintText() const
 {
 	return EditableTextLayout->GetHintText();
+}
+
+void SEditableText::SetHintTextOpacity(const TAttribute<float>& InHintTextOpacity)
+{
+	EditableTextLayout->SetHintTextOpacity(InHintTextOpacity);
+}
+
+float SEditableText::GetHintTextOpacity() const
+{
+	return EditableTextLayout->GetHintTextOpacity();
 }
 
 void SEditableText::SetSearchText(const TAttribute<FText>& InSearchText)

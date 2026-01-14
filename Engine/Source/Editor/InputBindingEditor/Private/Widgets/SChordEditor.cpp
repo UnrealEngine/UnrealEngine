@@ -40,6 +40,7 @@ void SChordEditor::Construct( const FArguments& InArgs, TSharedPtr<FUICommandInf
 		.Text( this, &SChordEditor::OnGetChordInputText )
 		.HintText( this, &SChordEditor::OnGetChordInputHintText )
 		.Font( FCoreStyle::GetDefaultFontStyle("Regular", 9) )
+		.HintTextOpacity(0.25f)
 	);
 
 	EditableTextLayout->LoadText();

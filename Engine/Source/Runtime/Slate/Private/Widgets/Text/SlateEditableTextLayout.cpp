@@ -332,6 +332,16 @@ const FTextBlockStyle& FSlateEditableTextLayout::GetTextStyle() const
 	return TextStyle;
 }
 
+void FSlateEditableTextLayout::SetHintTextOpacity(const TAttribute<float>& InOpacity)
+{
+	HintTextOpacity = InOpacity;
+}
+
+float FSlateEditableTextLayout::GetHintTextOpacity() const
+{
+	return HintTextOpacity.Get(0.35f);
+}
+
 void FSlateEditableTextLayout::SetCursorBrush(const TAttribute<const FSlateBrush*>& InCursorBrush)
 {
 	CursorLineHighlighter->SetCursorBrush(InCursorBrush);
@@ -3597,10 +3607,10 @@ int32 FSlateEditableTextLayout::OnPaint(const FPaintArgs& Args, const FGeometry&
 	// Only paint the hint text layout if we don't have any text set
 	if (TextLayout->IsEmpty() && HintTextLayout.IsValid())
 	{
-		const FLinearColor ThisColorAndOpacity = TextStyle.ColorAndOpacity.GetColor(InWidgetStyle);
-
 		// Make sure the hint text is the correct color before we paint it
-		HintTextStyle.ColorAndOpacity = FLinearColor(ThisColorAndOpacity.R, ThisColorAndOpacity.G, ThisColorAndOpacity.B, 0.35f);
+		FLinearColor ThisColorAndOpacity = TextStyle.ColorAndOpacity.GetColor(InWidgetStyle);
+		ThisColorAndOpacity.A = GetHintTextOpacity();
+		HintTextStyle.ColorAndOpacity = ThisColorAndOpacity;
 		HintTextLayout->OverrideTextStyle(HintTextStyle);
 
 		LayerId = HintTextLayout->OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);

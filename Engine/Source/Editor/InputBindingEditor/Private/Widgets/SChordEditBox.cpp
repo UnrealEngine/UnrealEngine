@@ -92,8 +92,8 @@ void SChordEditBox::Construct(const FArguments& InArgs, TSharedPtr<FUICommandInf
 					.ToolTipText(LOCTEXT("ChordEditButtonRemove_ToolTip", "Remove this binding"))
 					[
 						SNew(SImage)
-						.Image(FAppStyle::GetBrush("Symbols.X"))
-						.ColorAndOpacity(FLinearColor(.7f,0,0,.75f))
+						.Image(FAppStyle::Get().GetBrush("Icons.X"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
 					]
 				]
 			]

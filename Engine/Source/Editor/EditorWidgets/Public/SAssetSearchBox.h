@@ -82,6 +82,7 @@ public:
 		, _DelayChangeNotificationsWhileTyping( false )
 		, _MustMatchPossibleSuggestions( false )
 		, _ShowSearchHistory(false)
+		, _SuggestionListHeight(250.f)
 	{}
 
 		/** Where to place the suggestion list */
@@ -122,6 +123,9 @@ public:
 
 		/** Handler for when the + Button next to a search is clicked */
 		SLATE_EVENT(SFilterSearchBox::FOnSaveSearchClicked, OnSaveSearchClicked)
+
+		/** Height of the suggestion list dropdown */
+		SLATE_ARGUMENT(float, SuggestionListHeight)
 
 	SLATE_END_ARGS()
 

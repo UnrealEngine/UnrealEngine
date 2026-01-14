@@ -106,7 +106,7 @@ void SAssetSearchBox::Construct( const FArguments& InArgs )
 				[
 					SNew(SBox)
 					.WidthOverride(this, &SAssetSearchBox::GetSuggestionListWidth)
-					.HeightOverride(250.f)	// avoids flickering, ideally this would be adaptive to the content without flickering
+					.HeightOverride(InArgs._SuggestionListHeight) // avoids flickering, ideally this would be adaptive to the content without flickering
 					[
 						SAssignNew(SuggestionListView, SListView< TSharedPtr<FSuggestionListEntry> >)
 						.ListItemsSource(&Suggestions)

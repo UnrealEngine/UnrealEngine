@@ -47,6 +47,7 @@ public:
 		, _Style(&FCoreStyle::Get().GetWidgetStyle< FEditableTextStyle >("NormalEditableText"))
 		, _Font()
 		, _ColorAndOpacity()
+		, _HintTextOpacity()
 		, _BackgroundImageSelected()
 		, _BackgroundImageComposing()
 		, _CaretImage()
@@ -90,6 +91,9 @@ public:
 
 		/** Text color and opacity (overrides Style) */
 		SLATE_ATTRIBUTE( FSlateColor, ColorAndOpacity )
+
+		/** Hint text opacity in the editable box */
+		SLATE_ATTRIBUTE(float, HintTextOpacity)
 
 		/** Background image for the selected text (overrides Style) */
 		SLATE_ATTRIBUTE( const FSlateBrush*, BackgroundImageSelected )
@@ -238,6 +242,12 @@ public:
 	
 	/** Get the text that appears when there is no text in the text box */
 	SLATE_API FText GetHintText() const;
+	
+	/** Sets the hint text opacity */
+	SLATE_API void SetHintTextOpacity(const TAttribute<float>& InHintTextOpacity);
+	
+	/** Get the hint text opacity */
+	SLATE_API float GetHintTextOpacity() const;
 
 	/** Set the text that is currently being searched for (if any) */
 	SLATE_API void SetSearchText(const TAttribute<FText>& InSearchText);
