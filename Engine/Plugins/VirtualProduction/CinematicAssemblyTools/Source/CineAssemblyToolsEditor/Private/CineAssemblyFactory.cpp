@@ -58,16 +58,6 @@ UObject* UCineAssemblyFactory::FactoryCreateNew(UClass* Class, UObject* InParent
 	UCineAssembly* NewAssembly = NewObject<UCineAssembly>(InParent, Name, Flags);
 	NewAssembly->Initialize();
 
-	if (UMovieScene* MovieScene = NewAssembly->GetMovieScene())
-	{
-		const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
-
-		const FFrameRate TickResolution = MovieScene->GetTickResolution();
-		const FFrameNumber DefaultStartFrame = (MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame();
-		const int32 DefaultDuration = (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value;
-		MovieScene->SetPlaybackRange(DefaultStartFrame, DefaultDuration);
-	}
-
 	return NewAssembly;
 }
 
@@ -178,16 +168,6 @@ void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 		{
 			// Do the same setup that ULevelSequence assets do when they are created
 			ConfiguredAssembly->Initialize();
-
-			if (UMovieScene* MovieScene = ConfiguredAssembly->GetMovieScene())
-			{
-				const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
-
-				const FFrameRate TickResolution = MovieScene->GetTickResolution();
-				const FFrameNumber DefaultStartFrame = (MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame();
-				const int32 DefaultDuration = (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value;
-				MovieScene->SetPlaybackRange(DefaultStartFrame, DefaultDuration);
-			}
 		}
 	}
 

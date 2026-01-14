@@ -271,16 +271,6 @@ UCineAssembly* FSubAssemblyTrackEditor::CreateCineAssemblyFromTemplate(UObject* 
 		NewAssembly->AssemblyName.Resolved = FText::GetEmpty();
 	}
 
-	if (UMovieScene* MovieScene = NewAssembly->GetMovieScene())
-	{
-		const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
-
-		const FFrameRate TickResolution = MovieScene->GetTickResolution();
-		const FFrameNumber DefaultStartFrame = (MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame();
-		const int32 DefaultDuration = (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value;
-		MovieScene->SetPlaybackRange(DefaultStartFrame, DefaultDuration);
-	}
-
 	return NewAssembly;
 }
 

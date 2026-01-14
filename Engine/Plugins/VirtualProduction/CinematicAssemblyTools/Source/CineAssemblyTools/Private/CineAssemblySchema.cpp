@@ -10,7 +10,6 @@
 
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
-#include "MovieSceneToolsProjectSettings.h"
 #endif
 
 const FName UCineAssemblySchema::SchemaGuidPropertyName = GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, SchemaGuid);
@@ -46,13 +45,6 @@ void UCineAssemblySchema::PostInitProperties()
 	{
 		TemplateSequence = NewObject<UCineAssembly>(this);
 		TemplateSequence->Initialize();
-
-#if WITH_EDITOR
-		const UMovieSceneToolsProjectSettings* MovieSceneSettings = GetDefault<UMovieSceneToolsProjectSettings>();
-
-		FFrameRate TickResolution = TemplateSequence->GetMovieScene()->GetTickResolution();
-		TemplateSequence->GetMovieScene()->SetPlaybackRange((MovieSceneSettings->DefaultStartTime * TickResolution).FloorToFrame(), (MovieSceneSettings->DefaultDuration * TickResolution).FloorToFrame().Value);
-#endif // WITH_EDITOR
 	}
 }
 

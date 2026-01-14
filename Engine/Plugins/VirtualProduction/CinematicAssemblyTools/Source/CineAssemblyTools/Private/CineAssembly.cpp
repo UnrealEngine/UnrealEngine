@@ -23,6 +23,7 @@
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
 #include "MovieSceneMetaData.h"
+#include "MovieSceneToolsProjectSettings.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "CineAssembly"
@@ -147,6 +148,16 @@ ETrackSupport UCineAssembly::IsTrackSupportedImpl(TSubclassOf<class UMovieSceneT
 void UCineAssembly::Initialize()
 {
 	Super::Initialize();
+
+#if WITH_EDITOR
+	const UMovieSceneToolsProjectSettings* MovieSceneToolsProjectSettings = GetDefault<UMovieSceneToolsProjectSettings>();
+
+	const FFrameRate TickResolution = MovieScene->GetTickResolution();
+	const FFrameNumber DefaultStartFrame = (MovieSceneToolsProjectSettings->DefaultStartTime * TickResolution).FloorToFrame();
+	const int32 DefaultDuration = (MovieSceneToolsProjectSettings->DefaultDuration * TickResolution).FloorToFrame().Value;
+
+	MovieScene->SetPlaybackRange(DefaultStartFrame, DefaultDuration);
+#endif // WITH_EDITOR
 }
 
 void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template)
