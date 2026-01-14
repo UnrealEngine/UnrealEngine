@@ -384,7 +384,7 @@ namespace PyUtil
 		/** Key definition of this property (for map properties) */
 		TSharedPtr<FPropertyDef> KeyDef;
 
-		/** Value definition of this property (for array, set, and map properties) */
+		/** Value definition of this property (for array, set, map, and optional properties) */
 		TSharedPtr<FPropertyDef> ValueDef;
 	};
 

@@ -33,6 +33,7 @@
 #include "Templates/Casts.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Package.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/StructOnScope.h"
 #include "UObject/TextProperty.h"
@@ -264,6 +265,11 @@ FPropertyDef::FPropertyDef(const FProperty* InProperty)
 		KeyDef = MakeShared<FPropertyDef>(MapProp->KeyProp);
 		ValueDef = MakeShared<FPropertyDef>(MapProp->ValueProp);
 	}
+
+	if (const FOptionalProperty* OptionalProp = CastField<FOptionalProperty>(InProperty))
+	{
+		ValueDef = MakeShared<FPropertyDef>(OptionalProp->GetValueProperty());
+	}
 }
 
 bool CalculatePropertyDef(PyTypeObject* InPyType, FPropertyDef& OutPropertyDef)
@@ -407,6 +413,44 @@ bool CalculatePropertyDef(PyObject* InPyObj, FPropertyDef& OutPropertyDef)
 		return true;
 	}
 
+	// A tuple of two values, where one is None, is considered an optional property
+	if (PyTuple_Check(InPyObj) && PyTuple_GET_SIZE(InPyObj) == 2)
+	{
+		PyObject* PyValueObj = nullptr;
+		int32 NoneCount = 0;
+
+		if (PyObject* PotentialPyValueObj = PyTuple_GET_ITEM(InPyObj, 0);
+			PotentialPyValueObj != Py_None)
+		{
+			PyValueObj = PotentialPyValueObj;
+		}
+		else
+		{
+			++NoneCount;
+		}
+
+		if (PyObject* PotentialPyValueObj = PyTuple_GET_ITEM(InPyObj, 1);
+			PotentialPyValueObj != Py_None)
+		{
+			PyValueObj = PotentialPyValueObj;
+		}
+		else
+		{
+			++NoneCount;
+		}
+		
+		if (PyValueObj && NoneCount == 1)
+		{
+			FPropertyDef ValuePropertyDef;
+			if (CalculatePropertyDef(PyValueObj, ValuePropertyDef))
+			{
+				OutPropertyDef.PropertyClass = FOptionalProperty::StaticClass();
+				OutPropertyDef.ValueDef = MakeShared<FPropertyDef>(MoveTemp(ValuePropertyDef));
+				return true;
+			}
+		}
+	}
+
 	return CalculatePropertyDef(PyType_Check(InPyObj) ? (PyTypeObject*)InPyObj : Py_TYPE(InPyObj), OutPropertyDef);
 }
 
@@ -488,6 +532,11 @@ FProperty* CreateProperty(const FPropertyDef& InPropertyDef, const int32 InArray
 		{
 			MapProp->KeyProp = CreateProperty(*InPropertyDef.KeyDef, 1, MapProp);
 			MapProp->ValueProp = CreateProperty(*InPropertyDef.ValueDef, 1, MapProp);
+		}
+
+		if (FOptionalProperty* OptionalProp = CastField<FOptionalProperty>(Prop))
+		{
+			OptionalProp->SetValueProperty(CreateProperty(*InPropertyDef.ValueDef, 1, OptionalProp));
 		}
 
 		// Need to manually call Link to fix-up some data (such as the C++ property flags) that are only set during Link

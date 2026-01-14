@@ -11,6 +11,7 @@
 #include "UObject/ObjectRedirector.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectHash.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/PurgingReferenceCollector.h"
 
 #if WITH_EDITOR
@@ -327,22 +328,22 @@ void FPyReferenceCollector::AddReferencedObjectsFromPropertyInternal(FReferenceC
 	{
 		if (EnumHasAnyFlags(InFlags, EPyReferenceCollectorFlags::IncludeInterfaces))
 		{
-		  for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
-		  {
-			  void* ValuePtr = CastProp->ContainerPtrToValuePtr<void>(InBaseAddr, ArrIndex);
-			  UObject* CurObjVal = CastProp->GetPropertyValue(ValuePtr).GetObject();
-			  if (CurObjVal)
-			  {
-				  TObjectPtr<UObject> NewObjVal = CurObjVal;
-          InCollector.AddReferencedObject(NewObjVal);
-  
-				  if (NewObjVal != CurObjVal)
-				  {
-					  OutValueChanged = true;
-					  CastProp->SetPropertyValue(ValuePtr, FScriptInterface(NewObjVal, NewObjVal ? NewObjVal->GetInterfaceAddress(CastProp->InterfaceClass) : nullptr));
-				  }
-			  }
-		  }
+			for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
+			{
+				void* ValuePtr = CastProp->ContainerPtrToValuePtr<void>(InBaseAddr, ArrIndex);
+				UObject* CurObjVal = CastProp->GetPropertyValue(ValuePtr).GetObject();
+				if (CurObjVal)
+				{
+					TObjectPtr<UObject> NewObjVal = CurObjVal;
+					InCollector.AddReferencedObject(NewObjVal);
+
+					if (NewObjVal != CurObjVal)
+					{
+						OutValueChanged = true;
+						CastProp->SetPropertyValue(ValuePtr, FScriptInterface(NewObjVal, NewObjVal ? NewObjVal->GetInterfaceAddress(CastProp->InterfaceClass) : nullptr));
+					}
+				}
+			}
 		}
 		return;
 	}
@@ -363,8 +364,8 @@ void FPyReferenceCollector::AddReferencedObjectsFromPropertyInternal(FReferenceC
 	{
 		if (EnumHasAnyFlags(InFlags, EPyReferenceCollectorFlags::IncludeDelegates))
 		{
-		for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
-		{
+			for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
+			{
 				FScriptDelegate* Value = CastProp->GetPropertyValuePtr(CastProp->ContainerPtrToValuePtr<void>(InBaseAddr, ArrIndex));
 				AddReferencedObjectsFromDelegate(InCollector, *Value);
 			}
@@ -391,13 +392,13 @@ void FPyReferenceCollector::AddReferencedObjectsFromPropertyInternal(FReferenceC
 	{
 		if (EnumHasAnyFlags(InFlags, EPyReferenceCollectorFlags::IncludeArrays))
 		{
-		for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
-		{
-			FScriptArrayHelper_InContainer ScriptArrayHelper(CastProp, InBaseAddr, ArrIndex);
-
-			const int32 ElementCount = ScriptArrayHelper.Num();
-			for (int32 ElementIndex = 0; ElementIndex < ElementCount; ++ElementIndex)
+			for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
 			{
+				FScriptArrayHelper_InContainer ScriptArrayHelper(CastProp, InBaseAddr, ArrIndex);
+
+				const int32 ElementCount = ScriptArrayHelper.Num();
+				for (int32 ElementIndex = 0; ElementIndex < ElementCount; ++ElementIndex)
+				{
 					AddReferencedObjectsFromPropertyInternal(InCollector, CastProp->Inner, ScriptArrayHelper.GetRawPtr(ElementIndex), InFlags, OutValueChanged);
 				}
 			}
@@ -409,21 +410,21 @@ void FPyReferenceCollector::AddReferencedObjectsFromPropertyInternal(FReferenceC
 	{
 		if (EnumHasAnyFlags(InFlags, EPyReferenceCollectorFlags::IncludeSets))
 		{
-		for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
-		{
-			bool bSetValuesChanged = false;
-			FScriptSetHelper_InContainer ScriptSetHelper(CastProp, InBaseAddr, ArrIndex);
-			for (FScriptSetHelper::FIterator It(ScriptSetHelper); It; ++It)
+			for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
 			{
-				AddReferencedObjectsFromPropertyInternal(InCollector, ScriptSetHelper.GetElementProperty(), ScriptSetHelper.GetElementPtr(It), InFlags, bSetValuesChanged);
-			}
+				bool bSetValuesChanged = false;
+				FScriptSetHelper_InContainer ScriptSetHelper(CastProp, InBaseAddr, ArrIndex);
+				for (FScriptSetHelper::FIterator It(ScriptSetHelper); It; ++It)
+				{
+					AddReferencedObjectsFromPropertyInternal(InCollector, ScriptSetHelper.GetElementProperty(), ScriptSetHelper.GetElementPtr(It), InFlags, bSetValuesChanged);
+				}
 
-			if (bSetValuesChanged)
-			{
-				OutValueChanged = true;
-				ScriptSetHelper.Rehash();
+				if (bSetValuesChanged)
+				{
+					OutValueChanged = true;
+					ScriptSetHelper.Rehash();
+				}
 			}
-		}
 		}
 		return;
 	}
@@ -432,28 +433,37 @@ void FPyReferenceCollector::AddReferencedObjectsFromPropertyInternal(FReferenceC
 	{
 		if (EnumHasAnyFlags(InFlags, EPyReferenceCollectorFlags::IncludeMaps))
 		{
-		for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
-		{
-			bool bMapKeysChanged = false;
-			bool bMapValuesChanged = false;
-			FScriptMapHelper_InContainer ScriptMapHelper(CastProp, InBaseAddr, ArrIndex);
-
-			for (FScriptMapHelper::FIterator It(ScriptMapHelper); It; ++It)
+			for (int32 ArrIndex = 0; ArrIndex < InProp->ArrayDim; ++ArrIndex)
 			{
+				bool bMapKeysChanged = false;
+				bool bMapValuesChanged = false;
+				FScriptMapHelper_InContainer ScriptMapHelper(CastProp, InBaseAddr, ArrIndex);
+
+				for (FScriptMapHelper::FIterator It(ScriptMapHelper); It; ++It)
+				{
 					// Note: We use the pair pointer below as AddReferencedObjectsFromPropertyInternal expects a base address and the key/value property will apply the correct offset from the base
 					AddReferencedObjectsFromPropertyInternal(InCollector, ScriptMapHelper.GetKeyProperty(), ScriptMapHelper.GetPairPtr(It), InFlags, bMapKeysChanged);
 					AddReferencedObjectsFromPropertyInternal(InCollector, ScriptMapHelper.GetValueProperty(), ScriptMapHelper.GetPairPtr(It), InFlags, bMapValuesChanged);
-			}
+				}
 
-			if (bMapKeysChanged || bMapValuesChanged)
-			{
-				OutValueChanged = true;
-				if (bMapKeysChanged)
+				if (bMapKeysChanged || bMapValuesChanged)
 				{
-					ScriptMapHelper.Rehash();
+					OutValueChanged = true;
+					if (bMapKeysChanged)
+					{
+						ScriptMapHelper.Rehash();
+					}
 				}
 			}
 		}
+		return;
+	}
+
+	if (const FOptionalProperty* CastProp = CastField<FOptionalProperty>(InProp))
+	{
+		if (CastProp->IsSet(InBaseAddr))
+		{
+			AddReferencedObjectsFromPropertyInternal(InCollector, CastProp->GetValueProperty(), CastProp->GetValuePointerForReadOrReplace(InBaseAddr), InFlags, OutValueChanged);
 		}
 		return;
 	}

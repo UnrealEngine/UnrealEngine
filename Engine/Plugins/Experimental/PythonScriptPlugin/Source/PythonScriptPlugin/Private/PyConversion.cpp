@@ -22,6 +22,7 @@
 #include "UObject/UnrealType.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/TextProperty.h"
+#include "UObject/PropertyOptional.h"
 #include "UObject/PropertyPortFlags.h"
 
 #if WITH_PYTHON
@@ -1031,6 +1032,44 @@ FPyConversionResult NativizeProperty_Direct(PyObject* PyObj, const FProperty* Pr
 		PYCONVERSION_PROPERTY_RETURN(Result);
 	}
 
+	if (const FOptionalProperty* CastProp = CastField<FOptionalProperty>(Prop))
+	{
+		FPyConversionResult Result = FPyConversionResult::Failure();
+
+		if (PyObj == Py_None)
+		{
+			EmitPropertyChangeNotifications(InChangeNotify, !CastProp->IsSet(ValueAddr), [&]()
+			{
+				for (void* ArchInstValueAddr : InArchetypeInstValueAddrs)
+				{
+					CastProp->MarkUnset(ArchInstValueAddr);
+				}
+				CastProp->MarkUnset(ValueAddr);
+			});
+
+			Result = FPyConversionResult::Success();
+		}
+		else
+		{
+			PyUtil::FPropValueOnScope NewValue(PyUtil::FConstPropOnScope::ExternalReference(CastProp));
+			Result = NativizeProperty_Direct(PyObj, CastProp->GetValueProperty(), CastProp->MarkSetAndGetInitializedValuePointerToReplace(NewValue.GetValue()), {}, nullptr, SetErrorState);
+
+			if (Result)
+			{
+				EmitPropertyChangeNotifications(InChangeNotify, CastProp->Identical(ValueAddr, NewValue.GetValue(), PPF_None), [&]()
+				{
+					for (void* ArchInstValueAddr : InArchetypeInstValueAddrs)
+					{
+						CastProp->CopySingleValue(ArchInstValueAddr, NewValue.GetValue());
+					}
+					CastProp->CopySingleValue(ValueAddr, NewValue.GetValue());
+				});
+			}
+		}
+
+		PYCONVERSION_PROPERTY_RETURN(Result);
+	}
+
 #undef NATIVIZE_SETTER_PROPERTY
 #undef NATIVIZE_INLINE_PROPERTY
 
@@ -1165,6 +1204,20 @@ FPyConversionResult PythonizeProperty_Direct(const FProperty* Prop, const void* 
 	{
 		OutPyObj = (PyObject*)FPyWrapperMapFactory::Get().CreateInstance((void*)ValueAddr, CastProp, OwnerContext, ConversionMethod);
 		return FPyConversionResult::Success();
+	}
+
+	if (const FOptionalProperty* CastProp = CastField<FOptionalProperty>(Prop))
+	{
+		if (CastProp->IsSet(ValueAddr))
+		{
+			PYCONVERSION_PROPERTY_RETURN(PythonizeProperty_Direct(CastProp->GetValueProperty(), CastProp->GetValuePointerForRead(ValueAddr), OutPyObj, ConversionMethod, OwnerPyObj, SetErrorState));
+		}
+		else
+		{
+			Py_INCREF(Py_None);
+			OutPyObj = Py_None;
+			return FPyConversionResult::Success();
+		}
 	}
 
 #undef PYTHONIZE_GETTER_PROPERTY
