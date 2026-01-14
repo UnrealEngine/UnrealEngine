@@ -105,6 +105,9 @@ namespace ProjectLauncher
 		FString DefaultClientTargetName;
 		FString DefaultEditorTargetName;
 
+		// fallback "default" build target to use if none is specified
+		FString FallbackDefaultBuildTarget;
+
 		// cached project config ini
 		FConfigCacheIni* Config = nullptr;
 	};
@@ -268,6 +271,9 @@ namespace ProjectLauncher
 
 		/* Update cooked platforms based on build target */
 		UE_API void UpdateCookedPlatformsFromBuildTarget(const ILauncherProfileRef& Profile, const ILauncherProfileBuildCookRunRef& BuildCookRun);
+
+		/* Attempts to set a valid build target if one has not been specified */
+		UE_API void EnsureValidBuildTarget(const ILauncherProfileRef& Profile, const ILauncherProfileBuildCookRunRef& BuildCookRun);
 
 		/* Utility functions for resolving platform names */
 		static UE_API FString GetVanillaPlatformName(const FString& PlatformName);

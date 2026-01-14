@@ -49,7 +49,7 @@ TSharedRef<SWidget> SCustomLaunchBuildTargetCombo::MakeBuildTargetSelectionWidge
 		EUserInterfaceActionType UIType = GetAdvancedPlatformsOption.Get() ? EUserInterfaceActionType::Check : EUserInterfaceActionType::RadioButton;
 
 		FString DefaultBuildTarget = GetDefaultBuildTargetName();
-		FText DefaultBuildTargetName = DefaultBuildTarget.IsEmpty() ? LOCTEXT("DefaultBuildTargetName", "Project Default") : FText::Format(LOCTEXT("CurProjectDefaultBuildTargetName", "{0} (Project Default)"), FText::FromString(DefaultBuildTarget));
+		FText DefaultBuildTargetName = DefaultBuildTarget.IsEmpty() ? LOCTEXT("DefaultBuildTargetName", "Not Specified") : FText::Format(LOCTEXT("CurProjectDefaultBuildTargetName", "{0} (Project Default)"), FText::FromString(DefaultBuildTarget));
 		MenuBuilder.AddMenuEntry(
 			DefaultBuildTargetName, 
 			LOCTEXT("DefaultBuildTargetActionHint", "Use the project default build target."), 
@@ -132,7 +132,7 @@ FText SCustomLaunchBuildTargetCombo::GetBuildTargetName() const
 			FString DefaultBuildTarget = GetDefaultBuildTargetName();
 			if (DefaultBuildTarget.IsEmpty())
 			{
-				return LOCTEXT("DefaultBuildTargetName", "Project Default");
+				return LOCTEXT("DefaultBuildTargetName", "Not Specified");
 			}
 			else
 			{

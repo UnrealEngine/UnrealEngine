@@ -115,6 +115,15 @@ namespace ProjectLauncher
 			ILauncherProfilePtr PreviousProfile = SelectedProfile;
 			SelectedProfile = NewProfile;
 
+			// try to make sure there is a valid build target
+			if (SelectedProfile.IsValid())
+			{
+				for (const ILauncherProfileBuildCookRunRef& BuildCookRun : SelectedProfile->GetBuildCookRunCommands())
+				{
+					EnsureValidBuildTarget(SelectedProfile.ToSharedRef(), BuildCookRun);
+				}
+			}
+
 			ProfileSelectedDelegate.Broadcast(SelectedProfile, PreviousProfile);
 		}
 	}
@@ -554,6 +563,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			BuildCookRun->AddCookedPlatform(FPlatformProperties::IniPlatformName());
 		}
 
+		EnsureValidBuildTarget(Profile, BuildCookRun);
 	}
 
 	ILauncherProfileRef FModel::CreateBasicLaunchProfile()
@@ -679,6 +689,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			else
 			{
 				BuildCookRun->AddCookedPlatform(Platform);
+			}
+		}
+	}
+
+
+	void FModel::EnsureValidBuildTarget(const ILauncherProfileRef& Profile, const ILauncherProfileBuildCookRunRef& BuildCookRun)
+	{
+		if (Profile->HasProjectSpecified())
+		{
+			const FProjectSettings& ProjectSettings = GetProjectSettings(Profile);
+			if (!ProjectSettings.FallbackDefaultBuildTarget.IsEmpty() && (BuildCookRun->GetBuildTargets().Num() == 0 || BuildCookRun->GetBuildTargets().Contains(FString())))
+			{
+				BuildCookRun->ClearBuildTargets();
+				BuildCookRun->AddBuildTarget(ProjectSettings.FallbackDefaultBuildTarget);
+				BuildCookRun->SetBuildTargetSpecified(true);
+
+				UpdateCookedPlatformsFromBuildTarget(Profile, BuildCookRun);
 			}
 		}
 	}
@@ -847,9 +874,33 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			// multiple (or no) game targets... would need to read the BuildTarget from /Script/BuildSettings.BuildSettings... also reading the platform-specific ini
 			// ... fixme ...
+
+			// find a fallback build target
+			// pick the first Game build target... if there are no Game build targets available, default to a Client build target if we can
+			if (OutResult.DefaultBuildTargetName.IsEmpty())
+			{
+				if (GameBuildTargets.Num() > 0)
+				{
+					OutResult.FallbackDefaultBuildTarget = GameBuildTargets[0].Name;
+				}
+				else if (!OutResult.DefaultClientTargetName.IsEmpty())
+				{
+					OutResult.FallbackDefaultBuildTarget = OutResult.DefaultClientTargetName;
+				}
+				else
+				{
+					const TArray<FTargetInfo> ClientBuildTargets = BuildTargets.FilterByPredicate([](const FTargetInfo& TargetInfo)
+					{
+						return TargetInfo.Type == EBuildTargetType::Client;
+					});
+					if (ClientBuildTargets.Num() > 0)
+					{
+						OutResult.FallbackDefaultBuildTarget = ClientBuildTargets[0].Name;
+					}
+				}
+			}
+
 		}
-
-
 		
 		// read zen settings
 #if UE_WITH_ZEN
@@ -860,6 +911,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const TCHAR* ZenAutoLaunchSettings = TEXT("Zen.AutoLaunch");
 		InConfig.GetBool(ZenAutoLaunchSettings, TEXT("AllowRemoteNetworkService"), OutResult.bAllowRemoteNetworkService, GEngineIni);
 #endif
+
 	}
 
 	const FProjectSettings FModel::GetProjectSettings( const FString& InProjectPath )

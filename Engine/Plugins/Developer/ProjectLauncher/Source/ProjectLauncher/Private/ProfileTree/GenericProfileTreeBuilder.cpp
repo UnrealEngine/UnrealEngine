@@ -1050,9 +1050,11 @@ namespace ProjectLauncher
 		Profile->SetProjectPath(ProjectPath);
 		Profile->SetProjectSpecified(!ProjectPath.IsEmpty());
 
-		if (ProfileType != EProfileType::Basic )
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
 		{
-			for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
+			Model->EnsureValidBuildTarget(Profile, BuildCookRun);
+
+			if (ProfileType != EProfileType::Basic )
 			{
 				Model->UpdateCookedPlatformsFromBuildTarget(Profile, BuildCookRun);
 			}
