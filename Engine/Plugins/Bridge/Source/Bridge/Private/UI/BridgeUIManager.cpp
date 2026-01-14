@@ -17,10 +17,10 @@
 #include "ToolMenus.h"
 #include "ToolMenuEntry.h"
 #include "ToolMenuSection.h"
-#include "Misc/MessageDialog.h"
 #include "ContentBrowserDataMenuContexts.h"
 #include "UI/BrowserBinding.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Images/SImage.h"
 
 #define LOCTEXT_NAMESPACE "Bridge"
 #define LEVELEDITOR_MODULE_NAME TEXT("LevelEditor")
@@ -286,6 +286,31 @@ TSharedRef<SDockTab> FBridgeUIManagerImpl::CreateBridgeTab(const FSpawnTabArgs& 
 	{
 		IWebBrowserSingleton* WebBrowserSingleton = IWebBrowserModule::Get().GetSingleton();
 		Browser = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
+		if (!Browser.IsValid())
+		{
+			UE_LOG(LogTemp, Error, TEXT("WebBrowserWindow is invalid! Can't display Quixel Bridge tab contents."));
+			return SAssignNew(LocalBrowserDock, SDockTab)
+				.TabRole(ETabRole::NomadTab)
+				[
+					SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(FMargin(0, 32, 0, 0))
+						.HAlign(HAlign_Center)
+						[
+							SNew(SImage)
+								.Image(FAppStyle::Get().GetBrush("Icons.Warning"))
+						]
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.HAlign(HAlign_Center)
+						[
+							SNew(STextBlock)
+								.Text(FText::FromString("Unable to display the Quixel Bridge Browser"))
+								.Justification(ETextJustify::Center)
+						]
+				];
+		}
 		PluginWebBrowser = SAssignNew(WebBrowserWidget, SWebBrowser, Browser)
 			.ShowAddressBar(false)
 			.ShowControls(false);
@@ -315,10 +340,28 @@ TSharedRef<SDockTab> FBridgeUIManagerImpl::CreateBridgeTab(const FSpawnTabArgs& 
 	}
 	else
 	{
-		FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(TEXT("Quixel Bridge requires the “Web Browser” plugin, which is disabled. Go to Edit > Plugins and search for “Web Browser” to enable it.")), FText::FromString(TEXT("Enable Web Browser Plugin")));
-
+		UE_LOG(LogTemp, Error, TEXT("WebBrowserModule isn't available! Can't display Quixel Bridge tab contents."));
 		return SAssignNew(LocalBrowserDock, SDockTab)
-			.TabRole(ETabRole::NomadTab);
+			.TabRole(ETabRole::NomadTab)
+			[
+				SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(FMargin(0, 32, 0, 0))
+					.HAlign(HAlign_Center)
+					[
+						SNew(SImage)
+							.Image(FAppStyle::Get().GetBrush("Icons.Warning"))
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Center)
+					[
+						SNew(STextBlock)
+							.Text(FText::FromString("Unable to display the Quixel Bridge Browser"))
+							.Justification(ETextJustify::Center)
+					]
+			];
 	}
 #endif
 

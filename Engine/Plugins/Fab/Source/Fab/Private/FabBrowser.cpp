@@ -29,7 +29,6 @@
 #include "Math/Vector2D.h"
 
 #include "Misc/FileHelper.h"
-#include "Misc/MessageDialog.h"
 
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateStyle.h"
@@ -284,8 +283,28 @@ TSharedRef<SDockTab> FFabBrowser::OpenTab(const FSpawnTabArgs&)
 	IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
 	if (!IWebBrowserModule::IsAvailable() || !WebBrowserModule.IsWebModuleAvailable())
 	{
-		FMessageDialog::Open(EAppMsgType::Ok, FText::FromString("Failed to load the plugin. Please enable Web WebBrowserWindow in the plugin manager to use Emporium."));
-		return SNew(SDockTab).TabRole(ETabRole::NomadTab);
+		FAB_LOG_ERROR("WebBrowserModule isn't available! Can't display Fab tab contents.");
+		return SNew(SDockTab)
+			.TabRole(ETabRole::NomadTab)
+			[
+				SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(FMargin(0, 32, 0, 0))
+					.HAlign(HAlign_Center)
+					[
+						SNew(SImage)
+							.Image(FAppStyle::Get().GetBrush("Icons.Warning"))
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Center)
+					[
+						SNew(STextBlock)
+							.Text(FText::FromString("Unable to display the Fab Browser"))
+							.Justification(ETextJustify::Center)
+					]
+			];
 	}
 
 	FCreateBrowserWindowSettings WindowSettings;
@@ -303,6 +322,32 @@ TSharedRef<SDockTab> FFabBrowser::OpenTab(const FSpawnTabArgs&)
 	WebBrowserSingleton->SetDevToolsShortcutEnabled(true);
 
 	WebBrowserWindow = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
+	if (!WebBrowserWindow.IsValid())
+	{
+		FAB_LOG_ERROR("WebBrowserWindow is invalid! Can't display Fab tab contents.");
+		return SNew(SDockTab)
+			.TabRole(ETabRole::NomadTab)
+			[
+				SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(FMargin(0, 32, 0, 0))
+					.HAlign(HAlign_Center)
+					[
+						SNew(SImage)
+							.Image(FAppStyle::Get().GetBrush("Icons.Warning"))
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Center)
+					[
+						SNew(STextBlock)
+							.Text(FText::FromString("Unable to display the Fab Browser"))
+							.Justification(ETextJustify::Center)
+					]
+			];
+	}
+
 	WebBrowserWindow->OnUnhandledKeyUp().BindLambda([](const FKeyEvent&) { return true; });
 	WebBrowserWindow->OnUnhandledKeyDown().BindLambda([](const FKeyEvent&) { return true; });
 	WebBrowserWindow->OnUrlChanged().AddLambda(
