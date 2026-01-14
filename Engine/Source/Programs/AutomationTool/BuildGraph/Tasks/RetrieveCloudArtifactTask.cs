@@ -164,6 +164,11 @@ namespace AutomationTool.Tasks
 		readonly RetrieveCloudArtifactTaskParameters _parameters;
 
 		/// <summary>
+		/// Parameters for the task.
+		/// </summary>
+		protected RetrieveCloudArtifactTaskParameters Parameters => _parameters;
+
+		/// <summary>
 		/// Constructor.
 		/// </summary>
 		/// <param name="parameters">Parameters for this task.</param>
