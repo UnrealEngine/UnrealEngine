@@ -533,17 +533,6 @@ void FInstallBundleSourceBulk::SerializeBulkBuildBundleMetadata(const TMap<FName
 	}
 }
 
-void FInstallBundleSourceBulk::GetOnDemandHostGroup(UE::IoStore::FOnDemandHostGroup& OutHostGroup)
-{
-	ensureAlwaysMsgf(false, TEXT("FInstallBundleSourceBulk::GetOnDemandHostGroup not implemented!"));
-}
-
-FString FInstallBundleSourceBulk::GetOnDemandTocRelativeURL()
-{
-	ensureAlwaysMsgf(false, TEXT("FInstallBundleSourceBulk::GetOnDemandTocRelativeURL not implemented!"));
-	return {};
-}
-
 EInstallBundleInstallState FInstallBundleSourceBulk::GetBundleInstallState(FName BundleName)
 {
 	return EInstallBundleInstallState::UpToDate;
@@ -678,12 +667,7 @@ void FInstallBundleSourceBulk::RequestUpdateContent(FRequestUpdateContentBundleC
 		{
 			TUniquePtr<UE::IoStore::FOnDemandMountArgs> MountArgs = MakeUnique<UE::IoStore::FOnDemandMountArgs>();
 			MountArgs->MountId = Context.BundleName.ToString();
-			GetOnDemandHostGroup(MountArgs->HostGroup);
-			MountArgs->TocRelativeUrl = GetOnDemandTocRelativeURL();
 			MountArgs->FilePath = Path;
-			MountArgs->Options = UE::IoStore::EOnDemandMountOptions::InstallOnDemand;
-			// IAX content on the BPS CDN's does not require https
-			MountArgs->Options |= UE::IoStore::EOnDemandMountOptions::ForceNonSecureHttp;
 
 			if (OnDemandMountOptions.bWithSoftReferences)
 			{

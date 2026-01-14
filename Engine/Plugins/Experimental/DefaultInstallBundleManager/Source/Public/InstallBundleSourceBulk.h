@@ -64,8 +64,6 @@ public:
 
 	// Support for on demand tocs, must be implemented by the game
 protected:
-	UE_API virtual void GetOnDemandHostGroup(UE::IoStore::FOnDemandHostGroup& OutHostGroup);
-	UE_API virtual FString GetOnDemandTocRelativeURL();
 
 	// Optionally used to modify what ContentPaths are returned in the base implementation of RequestUpdateContent
 	virtual void FilterContentBundlePaths(const FRequestUpdateContentBundleContext& BundleContext, TArray<FString>& InOutContentPaths) {}
