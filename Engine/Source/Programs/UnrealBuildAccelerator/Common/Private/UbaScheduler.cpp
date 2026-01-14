@@ -1225,7 +1225,7 @@ namespace uba
 				lock.Leave();
 				if (firstWait)
 				{
-					m_session.SetProcessAsIdle((ProcessImpl&)process, prevStats);
+					m_session.SetProcessAsIdle((ProcessImpl&)process, prevStats, prevExitCode);
 					//m_session.GetTrace().ProcessEnvironmentUpdated(process.GetId(), TCV("IDLE"), prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""));
 					firstWait = false;
 				}

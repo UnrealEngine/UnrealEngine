@@ -2073,7 +2073,7 @@ namespace uba
 			else if (!remoteProcess.m_isIdle)
 			{
 				// Stats are the previous call's stats
-				m_trace.ProcessEnvironmentUpdated(processId, TCV("IDLE"), prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""));
+				m_trace.ProcessEnvironmentUpdated(processId, TCV("IDLE"), prevExitCode, prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""));
 				remoteProcess.m_isIdle = true;
 			}
 		}
@@ -2108,7 +2108,7 @@ namespace uba
 		}
 		StringBuffer<> reason;
 		reader.ReadString(reason);
-		m_trace.ProcessEnvironmentUpdated(processId, reason, reader.GetPositionData(), reader.GetLeft(), ToView(h.GetStartInfo().breadcrumbs));
+		m_trace.ProcessEnvironmentUpdated(processId, reason, 0, reader.GetPositionData(), reader.GetLeft(), ToView(h.GetStartInfo().breadcrumbs));
 		return true;
 	}
 

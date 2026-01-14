@@ -2737,7 +2737,7 @@ namespace uba
 		if (!timeoutMs)
 			return false;
 
-		SetProcessAsIdle(pi, statsReader);
+		SetProcessAsIdle(pi, statsReader, prevExitCode);
 
 		// No process found, let main loop query free processes
 

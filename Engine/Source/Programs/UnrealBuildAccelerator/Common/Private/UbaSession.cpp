@@ -2748,9 +2748,9 @@ namespace uba
 		return logFile;
 	}
 
-	void Session::SetProcessAsIdle(ProcessImpl& process, BinaryReader& prevStats)
+	void Session::SetProcessAsIdle(ProcessImpl& process, BinaryReader& prevStats, u32 prevExitCode)
 	{
-		m_trace.ProcessEnvironmentUpdated(process.GetId(), TCV("IDLE"), prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""));
+		m_trace.ProcessEnvironmentUpdated(process.GetId(), TCV("IDLE"), prevExitCode, prevStats.GetPositionData(), prevStats.GetLeft(), TCV(""));
 		process.m_processStats = {};
 		process.m_sessionStats = {};
 		process.m_storageStats = {};
@@ -3646,7 +3646,7 @@ namespace uba
 		if (!outNewProcess)
 			return true;
 
-		m_trace.ProcessEnvironmentUpdated(process.GetId(), outNextProcess.description, prevStats.GetPositionData(), prevStats.GetLeft(), outNextProcess.breadcrumbs);
+		m_trace.ProcessEnvironmentUpdated(process.GetId(), outNextProcess.description, prevExitCode, prevStats.GetPositionData(), prevStats.GetLeft(), outNextProcess.breadcrumbs);
 		return true;
 	}
 
@@ -3778,7 +3778,7 @@ namespace uba
 		process.m_processStats.Write(writer);
 		process.m_storageStats.Write(writer);
 		process.m_kernelStats.Write(writer);
-		m_trace.ProcessEnvironmentUpdated(process.GetId(), reason, writer.GetData(), writer.GetPosition(), ToView(process.GetStartInfo().breadcrumbs));
+		m_trace.ProcessEnvironmentUpdated(process.GetId(), reason, 0, writer.GetData(), writer.GetPosition(), ToView(process.GetStartInfo().breadcrumbs));
 		process.m_processStats = {};
 		process.m_storageStats = {};
 		process.m_kernelStats = {};

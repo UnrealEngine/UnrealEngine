@@ -435,12 +435,13 @@ namespace uba
 		writer.WriteLongString(breadcrumbs, 20);
 	}
 
-	void Trace::ProcessEnvironmentUpdated(u32 processId, StringView reason, const u8* data, u64 dataSize, StringView breadcrumbs)
+	void Trace::ProcessEnvironmentUpdated(u32 processId, StringView reason, u32 prevExitCode, const u8* prevStats, u64 prevStatsSize, StringView breadcrumbs)
 	{
 		BEGIN_TRACE_ENTRY(ProcessEnvironmentUpdated);
 		writer.WriteU32(processId);
 		writer.WriteString(reason);
-		writer.WriteBytes(data, dataSize);
+		//writer.WriteU32(prevExitCode); // TODO: Add this on next trace version update
+		writer.WriteBytes(prevStats, prevStatsSize);
 		writer.WriteLongString(breadcrumbs, 20);
 	}
 
