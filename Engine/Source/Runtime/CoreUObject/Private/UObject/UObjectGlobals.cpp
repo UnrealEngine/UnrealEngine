@@ -3461,11 +3461,15 @@ UObject* StaticAllocateObject
 	LLM_SCOPE_BYTAG(UObject_StaticAllocateObject);
 	
 	// report detailed UObject classes allocations
-#if ENABLE_LOW_LEVEL_MEM_TRACKER && LLM_ALLOW_UOBJECTCLASSES_TAGS
-	FString ClassNameString = FString::Printf(TEXT("UObject/%s"), *InClass->GetName());
-	FName LLMScope_Name(*ClassNameString);
-
-	LLM_SCOPE_DYNAMIC(LLMScope_Name, ELLMTracker::Default, ELLMTagSet::UObjectClasses, FLLMDynamicTagConstructorStatString(ClassNameString));
+#if ENABLE_LOW_LEVEL_MEM_TRACKER
+	FName LLMScope_Name;
+	FString LLMClassNameString;
+	if (FLowLevelMemTracker::Get().IsTagSetActive(ELLMTagSet::UObjectClasses))
+	{
+		LLMClassNameString = FString::Printf(TEXT("UObject/%s"), *InClass->GetName());
+		LLMScope_Name = *LLMClassNameString;
+	}
+	LLM_SCOPE_DYNAMIC(LLMScope_Name, ELLMTracker::Default, ELLMTagSet::UObjectClasses, FLLMDynamicTagConstructorStatString(LLMClassNameString));
 #endif // ENABLE_LOW_LEVEL_MEM_TRACKER
 
 	SCOPE_CYCLE_COUNTER(STAT_AllocateObject);
