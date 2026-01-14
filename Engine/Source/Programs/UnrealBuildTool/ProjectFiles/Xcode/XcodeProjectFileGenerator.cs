@@ -166,7 +166,9 @@ namespace UnrealBuildTool
 			byte[] Randoms = new byte[12];
 			lock(Rand)
 			{
-				Rand.NextBytes(Randoms);
+#pragma warning disable CA5394 // Random Guids need to be stable so Random is fine
+			Rand.NextBytes(Randoms);
+#pragma warning restore CA5394
 			}
 			for (int Index = 0; Index < 12; Index++)
 			{
