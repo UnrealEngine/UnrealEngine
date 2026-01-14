@@ -184,7 +184,17 @@ public:
 	}
 	
 private:
-	
+
+	enum class EExportValidation
+	{
+		MultipleTraceRanges,
+		NoTrajectorySelected,
+		MissingAssetInfo,
+		ExportPathIsInvalid,
+		AssetAlreadyExists,
+		Valid,
+	};
+
 	// CALLBACKS
 	
 	TSharedRef<SWidget> OnGetTrajectoryPickerMenuContent();
@@ -193,6 +203,8 @@ private:
 
 	// HELPER
 
+	FText GetButtonLabel() const;
+	EExportValidation GetExportValidation() const;
 	void UpdateAssetInfo(FSoftObjectPath&  OutSkeletonPath, FSoftObjectPath & OutSkeletalMeshPath) const;
 	
 	/** Window owning this widget */

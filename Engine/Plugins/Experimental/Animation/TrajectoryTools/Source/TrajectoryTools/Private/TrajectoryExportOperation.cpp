@@ -46,36 +46,50 @@ void FTrajectoryExportSettings::Reset()
 	bShouldExportOnlyAnimatedBones = true;
 }
 
-bool FTrajectoryExportAssetInfo::CanCreateAsset() const
+bool FTrajectoryExportAssetInfo::IsExportPathValid() const
 {
 	FString ObjectPath = FolderPath.Path / AssetName;
-	const FString GameDir = TEXT("/Game/");
-	const FString EngineDir = TEXT("/Engine/");
+	
+	static const FString GameDir = TEXT("/Game/");
+	static const FString EngineDir = TEXT("/Engine/");
+	static const FString PluginsDir = TEXT("/Plugins/");
 
 	bool bDirectoryExists = true;
 	
 	if (ObjectPath.StartsWith(GameDir))
 	{
 		FString ProjectDir = FPaths::ProjectDir();
-		const FString RelativeAssetPath = FPaths::Combine(FPaths::ProjectContentDir(), ObjectPath.Replace(*GameDir, TEXT("")));
+		const FString RelativeAssetFilename = FPaths::Combine(FPaths::ProjectContentDir(), ObjectPath.Replace(*GameDir, TEXT("")));
+		const FString RelativeAssetPath = FPaths::GetPath(RelativeAssetFilename);
+		
 		bDirectoryExists = FPaths::DirectoryExists(FPaths::ConvertRelativePathToFull(RelativeAssetPath));
 	}
 	else if (ObjectPath.StartsWith(EngineDir))
 	{
 		FString ProjectDir = FPaths::ProjectDir();
-		const FString RelativeAssetPath = FPaths::Combine(FPaths::EngineContentDir(), ObjectPath.Replace(*EngineDir, TEXT("")));
+		const FString RelativeAssetFilename = FPaths::Combine(FPaths::EngineContentDir(), ObjectPath.Replace(*EngineDir, TEXT("")));
+		const FString RelativeAssetPath = FPaths::GetPath(RelativeAssetFilename);
+		
 		bDirectoryExists = FPaths::DirectoryExists(FPaths::ConvertRelativePathToFull(RelativeAssetPath));
 	}
 	
-	if (bDirectoryExists)
-	{
-		return false;	
-	}
+	return bDirectoryExists;
+}
+
+bool FTrajectoryExportAssetInfo::DoesAssetExistAtPath() const
+{
+	FString ObjectPath = FolderPath.Path / AssetName;
 	
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+	const bool bAssetExists = AssetData.IsValid();
 	
-	return !AssetData.IsValid();
+	return bAssetExists;
+}
+
+bool FTrajectoryExportAssetInfo::CanCreateAsset() const
+{
+	return IsExportPathValid() && !DoesAssetExistAtPath();
 }
 
 void FTrajectoryExportAssetInfo::Reset()
@@ -454,11 +468,6 @@ void UTrajectoryExportOperation::NotifyUserOfResults(const FTrajectoryExportCont
 	{
 		return;
 	}
-	
-	// Select all new assets and show them in the content browser.
-	const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-	TArray<FAssetData> NewAssetsData = { AssetToProcess.Get() };
-	ContentBrowserModule.Get().SyncBrowserToAssets(NewAssetsData);
 
 	// Create pop-up notification in editor UI
 	constexpr float NotificationDuration = 5.0f;
@@ -470,7 +479,9 @@ void UTrajectoryExportOperation::NotifyUserOfResults(const FTrajectoryExportCont
 		FNotificationInfo Notification(FText::GetEmpty());
 		Notification.ExpireDuration = NotificationDuration;
 		Notification.Text = FText(LOCTEXT("CancelledExportOperation_NotificationTitle", "Export trajectory cancelled."));
-		FSlateNotificationManager::Get().AddNotification(Notification);
+		
+		TSharedPtr<SNotificationItem> NotificationWidget = FSlateNotificationManager::Get().AddNotification(Notification);
+		NotificationWidget->SetCompletionState(SNotificationItem::CS_Fail);
 	}
 	else
 	{
@@ -489,12 +500,24 @@ void UTrajectoryExportOperation::NotifyUserOfResults(const FTrajectoryExportCont
 		// Notify user that export was completed
 		FNotificationInfo Notification(FText::GetEmpty());
 		Notification.ExpireDuration = NotificationDuration;
+		Notification.ExpireDuration = 10.f;
+		Notification.Hyperlink = FSimpleDelegate::CreateLambda([Asset = GeneratedAsset]()
+		{
+			// Select all new assets and show them in the content browser.
+			const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+			TArray<FAssetData> NewAssetsData = { Asset.Get() };
+			ContentBrowserModule.Get().SyncBrowserToAssets(NewAssetsData);
+		});
+
+		Notification.HyperlinkText = LOCTEXT("OpenGeneratedAssetFromTrajectory", "Browse to asset");
 		Notification.Text = FText::Format(
-			LOCTEXT("CompletedExportingTrajectoryNotification", "{0}'s trajectory data was exported to {1}. See Output for details."),
+			LOCTEXT("CompletedExportingTrajectoryNotification", "{0}'s trajectory data was exported to {1} animation sequence."),
 			FText::FromString(Context.SourceObjectName),
 			FText::FromString(*AssetToProcess->GetName()));
-		FSlateNotificationManager::Get().AddNotification(Notification);
-	}
+		
+		TSharedPtr<SNotificationItem> NotificationWidget = FSlateNotificationManager::Get().AddNotification(Notification);
+		NotificationWidget->SetCompletionState(SNotificationItem::CS_Success);
+	}	
 }
 
 void UTrajectoryExportOperation::CleanupIfCancelled(const FScopedSlowTask& Progress) const

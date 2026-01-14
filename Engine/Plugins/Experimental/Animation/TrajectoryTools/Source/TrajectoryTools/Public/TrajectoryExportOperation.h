@@ -76,6 +76,8 @@ struct FTrajectoryExportAssetInfo
 	UPROPERTY(VisibleAnywhere, Category = "Information")
 	FSoftObjectPath SkeletalMesh;
 
+	UE_API bool IsExportPathValid() const;
+	UE_API bool DoesAssetExistAtPath() const;
 	UE_API bool CanCreateAsset() const;
 	
 	UE_API void Reset();

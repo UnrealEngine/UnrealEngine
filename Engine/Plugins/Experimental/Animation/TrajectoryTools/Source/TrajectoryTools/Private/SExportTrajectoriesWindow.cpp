@@ -21,6 +21,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Engine/Font.h"
 #include "CanvasTypes.h"
+#include "ContentBrowserModule.h"
+#include "IContentBrowserSingleton.h"
 #include "SceneView.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Animation/Skeleton.h"
@@ -909,22 +911,7 @@ void SExportTrajectoriesWindow::Construct(const FArguments& InArgs)
 						.HAlign(HAlign_Center)
 						.IsEnabled_Lambda([this]()
 						{
-							// Early out if export range contains multiple trace ranges.
-							if (PreviewData->OutputTrajectory.TraceInfo.Num() > 1)
-							{
-								int MinIndex = GetSampleIndexFromTime(PreviewData->Details->ExportSettings.FrameRate, PreviewData->Details->ExportSettings.Range.Min, PreviewData->OutputTrajectory.Samples.Num());
-								int MaxIndex = GetSampleIndexFromTime(PreviewData->Details->ExportSettings.FrameRate, PreviewData->Details->ExportSettings.Range.Max, PreviewData->OutputTrajectory.Samples.Num());
-
-								FTrajectoryToolsLibrary::FRangeOverlapTestResult TestResult{};
-								FTrajectoryToolsLibrary::GetRangeOverlaps(PreviewData->OutputTrajectory, TRange<int32>{MinIndex, MaxIndex}, TestResult);
-
-								if (TestResult.bOverlaps && TestResult.Ranges.Num() > 1)
-								{
-									return false;
-								}
-							}
-							
-							return SelectedTrajectoryIndex != INDEX_NONE && ExportDetails && ExportDetails->ExportAssetInfo.IsValid() && ExportDetails->ExportAssetInfo.CanCreateAsset();
+							return GetExportValidation() == EExportValidation::Valid;
 						})
 						.OnClicked_Lambda([this]()
 						{
@@ -933,7 +920,7 @@ void SExportTrajectoriesWindow::Construct(const FArguments& InArgs)
 							
 							return FReply::Handled();
 						})
-						.Text(LOCTEXT("ExportButton", "Bake Out"))
+						.Text_Raw(this, &SExportTrajectoriesWindow::GetButtonLabel)
 					]
 				]
 			]
@@ -1060,6 +1047,75 @@ void SExportTrajectoriesWindow::OnFinishedChangingExportSettingsSelectionPropert
     	// Update asset info (since we care about which trace range we use)
     	UpdateAssetInfo(ExportDetails->ExportAssetInfo.Skeleton, ExportDetails->ExportAssetInfo.SkeletalMesh);
     }
+}
+
+FText SExportTrajectoriesWindow::GetButtonLabel() const
+{
+	const EExportValidation ExportValidationState = GetExportValidation();
+
+	FText ExportValidationResult = FText::GetEmpty();
+	
+	switch (ExportValidationState)
+	{
+	case EExportValidation::MultipleTraceRanges:
+		ExportValidationResult = LOCTEXT("MultipleTraceRangeLabel", "(Multiple trace ranges)");
+		break;
+	case EExportValidation::NoTrajectorySelected:
+		ExportValidationResult = LOCTEXT("NoTrajectorySelectedLabel", "(No trajectory selected)");
+		break;
+	case EExportValidation::MissingAssetInfo:
+		ExportValidationResult = LOCTEXT("MissingAssetInfoLabel", "(Missing asset information)");
+		break;
+	case EExportValidation::ExportPathIsInvalid:
+		ExportValidationResult = LOCTEXT("ExportPathIsInvalidLabel", "(Invalid directory)");
+		break;
+	case EExportValidation::AssetAlreadyExists:
+		ExportValidationResult = LOCTEXT("AssetAlreadyExistsLabel", "(Asset already exists)");
+		break;
+	case EExportValidation::Valid: break;
+	}
+
+	return FText::Format(LOCTEXT("BakeOutLabel", "Bake Out {0}"), ExportValidationResult);
+}
+
+SExportTrajectoriesWindow::EExportValidation SExportTrajectoriesWindow::GetExportValidation() const
+{
+	// Early out if export range contains multiple trace ranges.
+	if (PreviewData->OutputTrajectory.TraceInfo.Num() > 1)
+	{
+		int MinIndex = GetSampleIndexFromTime(PreviewData->Details->ExportSettings.FrameRate, PreviewData->Details->ExportSettings.Range.Min, PreviewData->OutputTrajectory.Samples.Num());
+		int MaxIndex = GetSampleIndexFromTime(PreviewData->Details->ExportSettings.FrameRate, PreviewData->Details->ExportSettings.Range.Max, PreviewData->OutputTrajectory.Samples.Num());
+
+		FTrajectoryToolsLibrary::FRangeOverlapTestResult TestResult{};
+		FTrajectoryToolsLibrary::GetRangeOverlaps(PreviewData->OutputTrajectory, TRange<int32>{MinIndex, MaxIndex}, TestResult);
+
+		if (TestResult.bOverlaps && TestResult.Ranges.Num() > 1)
+		{
+			return EExportValidation::MultipleTraceRanges;
+		}
+	}
+
+	if (SelectedTrajectoryIndex == INDEX_NONE)
+	{
+		return EExportValidation::NoTrajectorySelected;
+	}
+
+	if (ExportDetails == nullptr || !ExportDetails->ExportAssetInfo.IsValid())
+	{
+		return EExportValidation::MissingAssetInfo;	
+	}
+
+	if (!ExportDetails->ExportAssetInfo.IsExportPathValid())
+	{
+		return EExportValidation::ExportPathIsInvalid;
+	}
+
+	if (!ExportDetails->ExportSettings.bShouldOverwriteExistingFiles && ExportDetails->ExportAssetInfo.DoesAssetExistAtPath())
+	{
+		return EExportValidation::AssetAlreadyExists;
+	}
+	
+	return EExportValidation::Valid;
 }
 
 void SExportTrajectoriesWindow::UpdateAssetInfo(FSoftObjectPath&  OutSkeletonPath, FSoftObjectPath & OutSkeletalMeshPath) const
