@@ -455,7 +455,7 @@ private:
 	ENGINE_API virtual void MarkMountedStateDirty(FIoFilenameHash FilenameHash) override;
 
 	// A critical section use around code that could be called in parallel with NotifyPrimitiveUpdated() or NotifyPrimitiveUpdated_Concurrent().
-	FCriticalSection CriticalSection;
+	FTransactionallySafeCriticalSection CriticalSection;
 
 	// An event used to prevent FUpdateStreamingRenderAssetsTask from overlapping with related work
 	FGraphEventRef StreamingRenderAssetsSyncEvent;
