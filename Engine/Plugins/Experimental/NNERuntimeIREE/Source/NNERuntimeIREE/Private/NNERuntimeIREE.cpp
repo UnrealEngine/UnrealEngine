@@ -272,13 +272,8 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREECpu::CreateModelData(const 
 	{
 		SCOPED_NAMED_EVENT_TEXT("Validate", FColor::Magenta);
 
-		if (FModelData::IsSameGuidAndVersion(ResultData, GUID, Version))
+		if (FModelData::IsSameGuidAndVersion(ResultData, GUID, Version) && IREEModelData.Load(ResultData))
 		{
-			{
-				FMemoryReaderView Reader(ResultData, /*bIsPersitent =*/ true);
-				IREEModelData.Serialize(Reader);
-			}
-
 			check(FileIdString.Equals(IREEModelData.FileId.ToString(EGuidFormats::Digits).ToLower()));
 
 			bNeedCompileMlir = false;
@@ -346,12 +341,11 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREECpu::CreateModelData(const 
 			}
 		}
 
+		if (!IREEModelData.Store(ResultData) || !FFileHelper::SaveArrayToFile(ResultData, *IREEModelDataFilePath))
 		{
-			FMemoryWriter64 Writer(ResultData, /*bIsPersitent =*/ true);
-			IREEModelData.Serialize(Writer);
+			UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to write model data to disk %s"), *IREEModelDataFilePath);
+			return TSharedPtr<UE::NNE::FSharedModelData>();
 		}
-
-		FFileHelper::SaveArrayToFile(ResultData, *IREEModelDataFilePath);
 	}
 
 	// Only stage when cooking
@@ -428,12 +422,11 @@ TSharedPtr<UE::NNE::IModelCPU> UNNERuntimeIREECpu::CreateModelCPU(const TObjectP
 	TSharedPtr<UE::NNE::FSharedModelData> SharedData = ModelData->GetModelData(GetRuntimeName());
 	check(SharedData.IsValid());
 
-	TConstArrayView<uint8> SharedDataView = SharedData->GetView();
-
 	FModelData IREEModelData{};
+	if(!IREEModelData.Load(SharedData->GetView()))
 	{
-		FMemoryReaderView Reader(SharedDataView, /*bIsPersitent =*/ true);
-		IREEModelData.Serialize(Reader);
+		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to load model data %s"), *ModelData->GetFileId().ToString(EGuidFormats::Digits));
+		return TSharedPtr<UE::NNE::IModelCPU>();
 	}
 
 	int32 TargetIndex = -1;
@@ -666,19 +659,13 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 	{
 		SCOPED_NAMED_EVENT_TEXT("Validate", FColor::Magenta);
 
+		FNNERuntimeIREEModelDataHeaderRDG Header{};
 		TUniquePtr<FArchive> FileReader(IFileManager::Get().CreateFileReader(*IREEModelDataFilePath));
-		if (FileReader && FModelData::IsSameGuidAndVersion(*FileReader, GUID, Version))
+		if (FileReader && FModelData::ReadHeaderAndIsSameGuidAndVersion(*FileReader, GUID, Version, Header))
 		{
-			FileReader->Seek(0);
-			bNeedCompileMlir = false;
-
-			FNNERuntimeIREEModelDataHeaderRDG Header = FModelData::ReadHeader(*FileReader);
-
 			check(FileIdString.Equals(Header.FileId.ToString(EGuidFormats::Digits).ToLower()));
 
-			bNeedCompileMlir |= Header.GUID != GUID;
-			bNeedCompileMlir |= Header.Version != Version;
-
+			bNeedCompileMlir = false;
 			for (EShaderPlatform ShaderPlatform : ShaderPlatforms)
 			{
 				const FString ShaderPlatformName = LexToString(ShaderPlatform);
@@ -746,15 +733,10 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 			}
 		}
 
-		{
-			FMemoryWriter64 Writer(ResultData, /*bIsPersitent =*/ true);
-			IREEModelData.Serialize(Writer);
-		}
-
-		if (!FFileHelper::SaveArrayToFile(ResultData, *IREEModelDataFilePath))
+		if (!IREEModelData.Store(ResultData) || !FFileHelper::SaveArrayToFile(ResultData, *IREEModelDataFilePath))
 		{
 			UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg failed to write model data to disk %s"), *IREEModelDataFilePath);
-			return {};
+			return TSharedPtr<UE::NNE::FSharedModelData>();
 		}
 	}
 	else
@@ -762,13 +744,13 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const 
 		if (!FFileHelper::LoadFileToArray(ResultData, *IREEModelDataFilePath))
 		{
 			UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg failed to read model data from disk %s"), *IREEModelDataFilePath);
-			return {};
+			return TSharedPtr<UE::NNE::FSharedModelData>();
 		}
 	}
 
 	return MakeShared<UE::NNE::FSharedModelData>(MakeSharedBufferFromArray(MoveTemp(ResultData)), 0);
 #else
-	return {};
+	return TSharedPtr<UE::NNE::FSharedModelData>();
 #endif // WITH_EDITOR
 }
 
@@ -790,13 +772,12 @@ UNNERuntimeIREERdg::ECanCreateModelRDGStatus UNNERuntimeIREERdg::CanCreateModelR
 		return ECanCreateModelRDGStatus::Fail;
 	}
 
+	FNNERuntimeIREEModelDataHeaderRDG Header{};
 	FMemoryReaderView Reader(SharedData->GetView(), /*bIsPersitent =*/ true);
-	if (!FModelData::IsSameGuidAndVersion(Reader, GUID, Version))
+	if (!FModelData::ReadHeaderAndIsSameGuidAndVersion(Reader, GUID, Version, Header))
 	{
 		return ECanCreateModelRDGStatus::Fail;
 	}
-	Reader.Seek(0);
-	FNNERuntimeIREEModelDataHeaderRDG Header = FModelData::ReadHeader(Reader);
 
 	const FString ShaderPlatformName = LexToString(GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel]);
 	if (Header.ShaderPlatforms.Find(ShaderPlatformName) == INDEX_NONE)
@@ -824,12 +805,11 @@ TSharedPtr<UE::NNE::IModelRDG> UNNERuntimeIREERdg::CreateModelRDG(const TObjectP
 	TSharedPtr<UE::NNE::FSharedModelData> SharedData = ModelData->GetModelData(GetRuntimeName());
 	check(SharedData.IsValid());
 
-	TConstArrayView<uint8> SharedDataView = SharedData->GetView();
-
 	FModelData IREEModelData{};
+	if (!IREEModelData.Load(SharedData->GetView()))
 	{
-		FMemoryReaderView Reader(SharedDataView, /*bIsPersitent =*/ true);
-		IREEModelData.Serialize(Reader);
+		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg failed to load model data %s"), *ModelData->GetFileId().ToString(EGuidFormats::Digits));
+		return TSharedPtr<UE::NNE::IModelRDG>();
 	}
 	
 	const FString ShaderPlatformName = LexToString(GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel]);

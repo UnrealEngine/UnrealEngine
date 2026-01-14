@@ -14,12 +14,24 @@
 namespace UE::NNERuntimeIREE::CPU::Private
 {
 	/**
-	 * IREE model data class.
+	 * IREECpu model data class.
 	 */
 	class FModelData
 	{
 	public:
-		void Serialize(FArchive& Ar);
+		/**
+		 * Loads this model from Data that was produced using the Store method
+		 *
+		 * @return true if loading was successfull, false otherwise, this leaves the object in an undefined state
+		 */
+		bool Load(TConstArrayView64<uint8> Data);
+
+		/**
+		* Serializes this model into Data
+		*
+		* @return true if storing was successfull, false otherwise
+		*/
+		bool Store(TArray64<uint8>& Data);
 
 		/**
 		 * Check data for matching Guid and Version without deserializing everything.
@@ -50,11 +62,14 @@ namespace UE::NNERuntimeIREE::CPU::Private
 		 * Compiler output.
 		 */
 		FNNERuntimeIREECompilerResultCPU CompilerResult;
+
+	private:
+		void Serialize(FArchive& Ar);
 	};
 } // UE::NNERuntimeIREE::CPU::Private
 
 /**
- * IREE model data header RDG struct.
+ * IREERdg model data header struct.
  */
 USTRUCT()
 struct FNNERuntimeIREEModelDataHeaderRDG
@@ -89,19 +104,29 @@ struct FNNERuntimeIREEModelDataHeaderRDG
 namespace UE::NNERuntimeIREE::RDG::Private
 {
 	/**
-	 * IREE model data RDG class.
+	 * IREERdg model data class.
 	 */
 	class FModelData
 	{
 	public:
-		void Serialize(FArchive& Ar);
+		/**
+		 * Loads this model from Data that was produced using the Store method
+		 *
+		 * @return true if loading was successfull, false otherwise, this leaves the object in an undefined state
+		 */
+		bool Load(TConstArrayView64<uint8> Data);
 
 		/**
-		 * Check data for matching Guid and Version with only deserializing the header
-		 */
-		static bool IsSameGuidAndVersion(FArchive& Ar, FGuid Guid, int32 Version);
+		* Serializes this model into Data
+		*
+		* @return true if storing was successfull, false otherwise
+		*/
+		bool Store(TArray64<uint8>& Data);
 
-		static FNNERuntimeIREEModelDataHeaderRDG ReadHeader(FArchive& Ar);
+		/**
+		 * Gets Header without loading entire ModelData and checks for matching Guid and Version
+		 */
+		static bool ReadHeaderAndIsSameGuidAndVersion(FArchive& Ar, FGuid Guid, int32 Version, FNNERuntimeIREEModelDataHeaderRDG& OutHeader);
 
 		/**
 		 * Model data header.
@@ -117,5 +142,8 @@ namespace UE::NNERuntimeIREE::RDG::Private
 		 * Compiler output.
 		 */
 		FIREECompilerRDGResult CompilerResult;
+
+	private:
+		void Serialize(FArchive& Ar);
 	};
 } // UE::NNERuntimeIREE::RDG::Private

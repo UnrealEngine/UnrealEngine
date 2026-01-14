@@ -4,6 +4,8 @@
 
 #include "Containers/Array.h"
 #include "NNE.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 
 namespace UE::NNERuntimeIREE
 {
@@ -18,19 +20,27 @@ namespace UE::NNERuntimeIREE
 			FNNERuntimeIREECompilerResultCPU::StaticStruct()->SerializeBin(Ar, &CompilerResult);
 		}
 
+		bool FModelData::Load(TConstArrayView64<uint8> Data)
+		{
+			FMemoryReaderView Reader(Data, /*bIsPersitent =*/ true);
+			Serialize(Reader);
+			return !Reader.IsError();
+		}
+
+		bool FModelData::Store(TArray64<uint8>& Data)
+		{
+			FMemoryWriter64 Writer(Data, /*bIsPersitent =*/ true);
+			Serialize(Writer);
+			return !Writer.IsError();
+		}
+
 		bool FModelData::IsSameGuidAndVersion(TConstArrayView64<uint8> Data, FGuid Guid, int32 Version)
 		{
-			int32 GuidSize = sizeof(FModelData::GUID);
-			int32 VersionSize = sizeof(FModelData::Version);
-			if (Data.Num() <= GuidSize + VersionSize)
-			{
-				return false;
-			}
-
-			bool bResult = FGenericPlatformMemory::Memcmp(&(Data[0]), &Guid, GuidSize) == 0;
-			bResult &= FGenericPlatformMemory::Memcmp(&(Data[GuidSize]), &Version, VersionSize) == 0;
-
-			return bResult;
+			FModelData ModelData{};
+			FMemoryReaderView Reader(Data, /*bIsPersitent =*/ true);
+			Reader << ModelData.GUID;
+			Reader << ModelData.Version;
+			return !Reader.IsError() && Guid == ModelData.GUID && Version == ModelData.Version;
 		}
 	} // CPU::Private
 
@@ -43,17 +53,24 @@ namespace UE::NNERuntimeIREE
 			FIREECompilerRDGResult::StaticStruct()->SerializeBin(Ar, &CompilerResult);
 		}
 
-		FNNERuntimeIREEModelDataHeaderRDG FModelData::ReadHeader(FArchive& Ar)
+		bool FModelData::Load(TConstArrayView64<uint8> Data)
 		{
-			FNNERuntimeIREEModelDataHeaderRDG Header{};
-			FNNERuntimeIREEModelDataHeaderRDG::StaticStruct()->SerializeBin(Ar, &Header);
-			return Header;
+			FMemoryReaderView Reader(Data, /*bIsPersitent =*/ true);
+			Serialize(Reader);
+			return !Reader.IsError();
 		}
 
-		bool FModelData::IsSameGuidAndVersion(FArchive& Ar, FGuid Guid, int32 Version)
+		bool FModelData::Store(TArray64<uint8>& Data)
 		{
-			FNNERuntimeIREEModelDataHeaderRDG Header = ReadHeader(Ar);
-			return Guid == Header.GUID && Version == Header.Version && !Ar.IsError();
+			FMemoryWriter64 Writer(Data, /*bIsPersitent =*/ true);
+			Serialize(Writer);
+			return !Writer.IsError();
+		}
+
+		bool FModelData::ReadHeaderAndIsSameGuidAndVersion(FArchive& Ar, FGuid Guid, int32 Version, FNNERuntimeIREEModelDataHeaderRDG& OutHeader)
+		{
+			FNNERuntimeIREEModelDataHeaderRDG::StaticStruct()->SerializeBin(Ar, &OutHeader);
+			return !Ar.IsError() && Guid == OutHeader.GUID && Version == OutHeader.Version;
 		}
 	} // RDG::Private
-} //UE::NNERuntimeIREE
+} // UE::NNERuntimeIREE
