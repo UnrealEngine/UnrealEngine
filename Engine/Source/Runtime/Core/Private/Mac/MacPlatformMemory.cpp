@@ -173,12 +173,16 @@ FPlatformMemoryStats FMacPlatformMemory::GetStats()
 {
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
 
-	static FPlatformMemoryStats MemoryStats;
+	static FPlatformMemoryStats MemoryStats{};
 
 	// Gather platform memory stats.
-	vm_statistics Stats;
+	vm_statistics64 Stats;
 	mach_msg_type_number_t StatsSize = sizeof(Stats);
-	host_statistics(mach_host_self(), HOST_VM_INFO, (host_info_t)&Stats, &StatsSize);
+	if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info_t)&Stats, &StatsSize) != KERN_SUCCESS)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Failed to fetch vm statistics"));
+		return MemoryStats;
+	}
 	uint64_t FreeMem = (Stats.free_count + Stats.inactive_count) * MemoryConstants.PageSize;
 	MemoryStats.AvailablePhysical = FreeMem;
 	
@@ -189,10 +193,18 @@ FPlatformMemoryStats FMacPlatformMemory::GetStats()
 	MemoryStats.AvailableVirtual = FreeMem + SwapUsage.xsu_avail;
 
 	// Just get memory information for the process and report the working set instead
-	mach_task_basic_info_data_t TaskInfo;
-	mach_msg_type_number_t TaskInfoCount = MACH_TASK_BASIC_INFO_COUNT;
-	task_info( mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&TaskInfo, &TaskInfoCount );
-	MemoryStats.UsedPhysical = TaskInfo.resident_size;
+	task_vm_info TaskInfo;
+	mach_msg_type_number_t TaskInfoCount = sizeof(TaskInfo);
+	if (task_info( mach_task_self(), TASK_VM_INFO, (task_info_t)&TaskInfo, &TaskInfoCount ) != KERN_SUCCESS)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Failed to fetch vm statistics"));
+		return MemoryStats;
+	}
+	
+	// we want to use phys_footprint instead of resident size as phys_footprint 
+	// represents our application's total memory footprint rather than the memory
+	// that's just in RAM right now (which can vary drastically depending on memory pressure)
+	MemoryStats.UsedPhysical = TaskInfo.phys_footprint;
 	if(MemoryStats.UsedPhysical > MemoryStats.PeakUsedPhysical)
 	{
 		MemoryStats.PeakUsedPhysical = MemoryStats.UsedPhysical;
