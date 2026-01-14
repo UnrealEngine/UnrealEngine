@@ -151,42 +151,42 @@ namespace UE::Mutable::Private
 {
 
 	TSharedRef<CodeRunner> CodeRunner::Create(
+		const TSharedRef<FLiveInstance>& InLiveInstance,
 		const FSettings& InSettings,
 		FSystem* InSystem,
 		EExecutionStrategy InExecutionStrategy,
-		const TSharedPtr<const FModel>& InModel,
 		const FParameters* InParams,
 		OP::ADDRESS At,
 		uint32 InLODMask,
 		uint8 ExecutionOptions,
 		bool bForceLazy,
-		FScheduledOp::EType Type,
-		const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider)
+		FScheduledOp::EType Type)
 	{
-		return MakeShared<CodeRunner>(FPrivateToken {},
-				InSettings, InSystem, InExecutionStrategy, InModel, InParams, At, InLODMask, ExecutionOptions, bForceLazy, Type, ExternalResourceProvider);
+		return MakeShared<CodeRunner>(InLiveInstance, FPrivateToken {},
+				InSettings, InSystem, InExecutionStrategy,  InParams, At, InLODMask, ExecutionOptions, bForceLazy, Type);
 	}
 
 
-    CodeRunner::CodeRunner(FPrivateToken PrivateToken, 
+    CodeRunner::CodeRunner(
+		const TSharedRef<FLiveInstance>& InLiveInstance,
+    	FPrivateToken PrivateToken, 
 		const FSettings& InSettings,
 		FSystem* InSystem,
 		EExecutionStrategy InExecutionStrategy,
-		const TSharedPtr<const FModel>& InModel,
 		const FParameters* InParams,
 		OP::ADDRESS At,
 		uint32 InLodMask,
 		uint8 ExecutionOptions,
 		bool bForceLazy,
-		FScheduledOp::EType Type,
-		const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider)
+		FScheduledOp::EType Type)
 		: Settings(InSettings)
+		, LiveInstance(InLiveInstance)
 		, ExecutionStrategy(InExecutionStrategy)
 		, System(InSystem)
-		, Model(InModel)
+		, Model(InLiveInstance->Model)
 		, Params(InParams)
 		, LODMask(InLodMask)
-		, ExternalResourceProvider(ExternalResourceProvider)
+		, ExternalResourceProvider(InLiveInstance->ExternalResourceProvider)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunner_Create)
 		const FProgram& Program = Model->Program;
@@ -217,7 +217,7 @@ namespace UE::Mutable::Private
 
 	FProgramCache& CodeRunner::GetMemory()
     {
-		return *System->WorkingMemoryManager.CurrentInstanceCache;
+		return *LiveInstance->Cache;
 	}
 
 
@@ -529,6 +529,8 @@ namespace UE::Mutable::Private
         {
         case EOpType::IN_ADDSTRING:
         {
+        	MUTABLE_CPUPROFILER_SCOPE(IN_ADDSTRING);
+        		
 			OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>( Item.At );
             switch ( Item.Stage )
             {
@@ -574,6 +576,8 @@ namespace UE::Mutable::Private
 
         case EOpType::IN_ADDCOMPONENT:
         {
+        	MUTABLE_CPUPROFILER_SCOPE(IN_ADDCOMPONENT);
+        		
 			OP::InstanceAddComponentArgs Args = Program.GetOpArgs<OP::InstanceAddComponentArgs>(Item.At);
             switch (Item.Stage)
             {
@@ -624,6 +628,8 @@ namespace UE::Mutable::Private
 
         case EOpType::IN_ADDSURFACE:
         {
+        	MUTABLE_CPUPROFILER_SCOPE(IN_ADDSURFACE);
+        		
 			OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
             switch (Item.Stage)
             {
@@ -691,6 +697,8 @@ namespace UE::Mutable::Private
 
         case EOpType::IN_ADDLOD:
         {
+        	MUTABLE_CPUPROFILER_SCOPE(IN_ADDLOD);
+        		
 			const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
 			uint8 LODCount;
@@ -769,6 +777,8 @@ namespace UE::Mutable::Private
 
 		case EOpType::IN_ADDEXTENSIONDATA:
 		{
+        	MUTABLE_CPUPROFILER_SCOPE(IN_ADDEXTENSIONDATA);
+        		
 			OP::InstanceAddExtensionDataArgs Args = Program.GetOpArgs<OP::InstanceAddExtensionDataArgs>(Item.At);
 			switch (Item.Stage)
 			{
@@ -841,6 +851,8 @@ namespace UE::Mutable::Private
         {
         case EOpType::IN_ADDMESH:
         {
+        	MUTABLE_CPUPROFILER_SCOPE(IN_ADDMESH);
+        		
 			OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
             switch (Item.Stage)
             {
@@ -864,7 +876,7 @@ namespace UE::Mutable::Private
 
                 if ( Args.value )
                 {
-					FMeshId MeshId = FSystem::GetMeshId(System->WorkingMemoryManager.CurrentMeshIdRegistry, InModel, InParams, Args.value);
+					FMeshId MeshId = FSystem::GetMeshId(LiveInstance->MeshIdRegistry, InModel, InParams, Args.value);
 					OP::ADDRESS NameAd = Args.name;
 					check(NameAd < (uint32)Program.ConstantStrings.Num());
 					const FString& Name = Program.ConstantStrings[NameAd];
@@ -882,6 +894,8 @@ namespace UE::Mutable::Private
 
         case EOpType::IN_ADDOVERLAYMATERIAL:
         	{
+        		MUTABLE_CPUPROFILER_SCOPE(IN_ADDOVERLAYMATERIAL);
+        		
         		OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Item.At);
         		switch (Item.Stage)
         		{
@@ -909,7 +923,7 @@ namespace UE::Mutable::Private
 
         				if (Args.Material)
         				{
-        					FMaterialId MaterialId = FSystem::GetMaterialId(System->WorkingMemoryManager.CurrentMaterialIdRegistry, InModel, InParams, Args.Material);
+        					FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, InModel, InParams, Args.Material);
         					Result->SetOverlayMaterialId(0, MaterialId);
         				}
 
@@ -926,6 +940,8 @@ namespace UE::Mutable::Private
 
         case EOpType::IN_ADDOVERRIDEMATERIAL:
         	{
+        		MUTABLE_CPUPROFILER_SCOPE(IN_ADDOVERRIDEMATERIAL);
+        		
         		OP::InstanceAddOverrideMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddOverrideMaterialArgs>(Item.At);
         		switch (Item.Stage)
         		{
@@ -953,7 +969,7 @@ namespace UE::Mutable::Private
 
         				if (Args.Material)
         				{
-        					FMaterialId MaterialId = FSystem::GetMaterialId(System->WorkingMemoryManager.CurrentMaterialIdRegistry, InModel, InParams, Args.Material);
+        					FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, InModel, InParams, Args.Material);
         					const FString& SlotName = Program.ConstantStrings[Args.SlotName];
         					Result->AddOverrideMaterial(0, FName(SlotName), MaterialId);
         				}
@@ -971,6 +987,8 @@ namespace UE::Mutable::Private
         	
         case EOpType::IN_ADDMATERIAL:
         	{
+        		MUTABLE_CPUPROFILER_SCOPE(IN_ADDMATERIAL);
+        		
         		OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Item.At);
         		switch (Item.Stage)
         		{
@@ -997,7 +1015,7 @@ namespace UE::Mutable::Private
 
         				if (Args.Material)
         				{
-        					FMaterialId MaterialId = FSystem::GetMaterialId(System->WorkingMemoryManager.CurrentMaterialIdRegistry, InModel, InParams, Args.Material);
+        					FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, InModel, InParams, Args.Material);
 							Result->SetMaterialId(0, 0, 0, MaterialId);
         				}
 
@@ -1014,6 +1032,8 @@ namespace UE::Mutable::Private
 
 		case EOpType::IN_ADDSKELETALMESH:
         	{
+        		MUTABLE_CPUPROFILER_SCOPE(IN_ADDSKELETALMESH);
+        		
         		OP::InstanceAddArgs Args = Program.GetOpArgs<OP::InstanceAddArgs>(Item.At);
         		switch (Item.Stage)
         		{
@@ -1047,7 +1067,7 @@ namespace UE::Mutable::Private
 
         				if (Args.value)
         				{
-        					FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(System->WorkingMemoryManager.CurrentSkeletalMeshIdRegistry, InModel, InParams, Args.value);
+        					FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(LiveInstance->SkeletalMeshIdRegistry, InModel, InParams, Args.value);
         					Instance->SetSkeletalMeshId(0, SkeletalMeshId);
         				}
 						
@@ -1081,6 +1101,8 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_CONSTANT:
         {
+        	MUTABLE_CPUPROFILER_SCOPE(ME_CONSTANT);
+        		
 			OP::MeshConstantArgs Args = Program.GetOpArgs<OP::MeshConstantArgs>(Item.At);
 			EMeshContentFlags MeshContentFlags = (EMeshContentFlags)Item.ExecutionOptions;
 
@@ -1101,6 +1123,8 @@ namespace UE::Mutable::Private
 
         case EOpType::IM_CONSTANT:
         {
+        	MUTABLE_CPUPROFILER_SCOPE(IM_CONSTANT);
+        		
 			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
 
 			int32 MipsToSkip = Item.ExecutionOptions;
@@ -1124,6 +1148,8 @@ namespace UE::Mutable::Private
 
 		case EOpType::ED_CONSTANT:
 		{
+        	MUTABLE_CPUPROFILER_SCOPE(ED_CONSTANT);
+        		
 			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
 
 			// Assume the ROM has been loaded previously
@@ -1138,6 +1164,8 @@ namespace UE::Mutable::Private
 
 		case EOpType::MI_CONSTANT:
 		{
+        	MUTABLE_CPUPROFILER_SCOPE(MI_CONSTANT);
+        		
 			OP::MaterialConstantArgs Args = Program.GetOpArgs<OP::MaterialConstantArgs>(Item.At);
 
         	TManagedPtr<const FMaterial> SourceConst = Program.ConstantMaterials[Args.Value];
@@ -6700,6 +6728,8 @@ namespace UE::Mutable::Private
 			
 		case EOpType::MI_MODIFY:
 		{
+			MUTABLE_CPUPROFILER_SCOPE(RunCodeMaterial_MI_MODIFY);
+				
 			OP::MaterialModifyArgs Args = Program.GetOpArgs<OP::MaterialModifyArgs>(Item.At);
 			int32 ParameterCount = Args.NumParameters;
 
@@ -7398,12 +7428,12 @@ namespace UE::Mutable::Private
 
 			case EDataType::Mesh:
 				RunCode_Mesh(Item, InModel.Get());
-				System->WorkingMemoryManager.EnsureBudgetBelow(0);
+				EnsureBudgetBelow(0);
 				break;
 
 			case EDataType::Image:
 				RunCode_Image(Item, pParams, InModel.Get());
-				System->WorkingMemoryManager.EnsureBudgetBelow(0);
+				EnsureBudgetBelow(0);
 				break;
 
 			case EDataType::Layout:

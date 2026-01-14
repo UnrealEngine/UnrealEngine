@@ -494,9 +494,13 @@ namespace UE::Mutable::Private
 			return uint32_t(m_usedRangeIndices.Num()) - 1;
 		}
 
+		
+		void Prepare(const FProgram& InProgram, int32 InState);
+
+		
 		void Init(uint32 Size)
 		{
-			// This clear would prevent live update cache reusal
+			// This clear would prevent live update cache reuse
 			//OpExecutionData.clear();
 
 			OpExecutionData.resize(Size);
@@ -678,7 +682,7 @@ namespace UE::Mutable::Private
 			return Data->DataTypeIndex;
 		}
 
-		FVector4f GetColour(FCacheAddress Address)
+		FVector4f GetColor(FCacheAddress Address)
 		{
 			if (!Address.At) 
 			{
@@ -1492,12 +1496,13 @@ namespace UE::Mutable::Private
 		uint64 UpdatedParameters = 0;
 
 		/** Cached data for the generation of this instance. */
-		TSharedPtr<FProgramCache> Cache;
+		TSharedRef<FProgramCache> Cache = MakeShared<FProgramCache>();
 
 		TSharedPtr<FMeshIdRegistry> MeshIdRegistry;
 		TSharedPtr<FImageIdRegistry> ImageIdRegistry;
 		TSharedPtr<FMaterialIdRegistry> MaterialIdRegistry;
 		TSharedPtr<FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry;
+		
 		TSharedPtr<FExternalResourceProvider> ExternalResourceProvider;
 		TSharedPtr<FPassthroughObjectLoader> PassthroughObjectLoader;
 	};
@@ -1514,10 +1519,10 @@ namespace UE::Mutable::Private
 		template<class KeyType, class ValueType>
 		using TMemoryTrackedMap = TMap<KeyType, ValueType, FDefaultMemoryTrackingSetAllocator<MemoryCounter>>;
 
-		/** Cached traking for streamed model data for one model. */
+		/** Cached tracking for streamed model data for one model. */
         struct FModelCacheEntry
         {
-            /** Model who's data is being tracked. */
+            /** Model whose data is being tracked. */
             TWeakPtr<const FModel> Model;
 
             /** For each model rom, the last time its streamed data was used. */
@@ -1526,13 +1531,11 @@ namespace UE::Mutable::Private
 			/** Count of pending operations for every rom index. */
 			TMemoryTrackedArray<uint16> PendingOpsPerRom;
         };
-
-		FLiveInstance CurrentLiveInstance;
-
+    	
 		/** Maximum working memory that mutable should be using. */
 		int64 BudgetBytes = 0;
 
-		/** Maximum excess memory reached suring the current operation. */
+		/** Maximum excess memory reached during the current operation. */
 		int64 BudgetExcessBytes = 0;
     	
 		/** This value is used to track the order of loading of roms. */
@@ -1544,39 +1547,14 @@ namespace UE::Mutable::Private
 		/** Data for each mutable instance that is being updated. */
 		TMemoryTrackedArray<TWeakPtr<FLiveInstance>> LiveInstances;
 
-		/** Temporary reference to the memory of the current instance being updated. Only valid during a mutable "atomic" operation, like a BeginUpdate or a GetImage. */
-		TSharedPtr<FProgramCache> CurrentInstanceCache;
-
-    	TSharedPtr<FMeshIdRegistry> CurrentMeshIdRegistry;
-    	
-		TSharedPtr<FImageIdRegistry> CurrentImageIdRegistry;
-
-    	TSharedPtr<FMaterialIdRegistry> CurrentMaterialIdRegistry;
-
-    	TSharedPtr<FSkeletalMeshIdRegistry> CurrentSkeletalMeshIdRegistry;
-
-    	/** Only valid in initial generation. We can not load UObjects while streaming. */
-    	TSharedPtr<FPassthroughObjectLoader> CurrentPassthroughObjectLoader;
-    	
-		/** Resources that have been used in the past, but haven't been deallocated because they still fitted the memory budget and they could be reused. */
-		TMemoryTrackedArray<TSharedPtr<FImage>> PooledImages;
-
-		/** List of intermediate resources that are not soterd anywhere yet. They are still locally referenced by code. */
-		TMemoryTrackedArray<TSharedPtr<const FImage>> TempImages;
-		TMemoryTrackedArray<TSharedPtr<const FMesh>> TempMeshes;
-
-		/** List of resources that are currently in any cache position, and the number of positions they are in. */
-		TMemoryTrackedMap<TSharedPtr<const FResource>, int32> CacheResources;
-
 		/** Given a mutable model, find or create its rom cache. */
 		FModelCacheEntry* FindModelCache(const FModel*);
 		FModelCacheEntry& FindOrAddModelCache(const TSharedPtr<const FModel>&);
 
         /** Make sure the working memory is below the internal budget, even counting with the passed additional memory. 
-		* An optional function can be passed to "block" the unload of certain roms of data.
 		* Return true if it succeeded, false otherwise.
 		*/
-		bool EnsureBudgetBelow(uint64 AdditionalMemory);
+		bool EnsureBudgetBelow(uint64 AdditionalMemory, const TSharedPtr<FProgramCache>& InCurrentCache);
 		
 		/** Return true if the memory budget is 90% full. */
 		bool IsMemoryBudgetFull() const;
@@ -1585,125 +1563,8 @@ namespace UE::Mutable::Private
 		int64 GetCurrentMemoryBytes() const;
 
         /** Register that a specific rom has been requested and update the heuristics to keep it in memory. */
-        void MarkRomUsed( int32 RomIndex, const TSharedPtr<const FModel>& );
-
-		/** */
-		[[nodiscard]] TManagedPtr<FImage> CreateImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType Init)
-		{
-			CheckRunnerThread();
-
-			uint32 DataSize = FImage::CalculateDataSize(SizeX, SizeY, Lods, Format);
-
-			//TODO: 
-
-			// Make room in the budget
-			EnsureBudgetBelow(DataSize);
-
-			// Create it
-			TManagedPtr<FImage> Result = MakeManaged<FImage>(SizeX, SizeY, Lods, Format, Init);
-
-			return Result;
-		}
-
-		/** Ref will be nulled and relesed in any case. */
-		[[nodiscard]] TManagedPtr<FImage> CloneOrTakeOver(TManagedPtr<const FImage>&& Resource)
-		{
-			CheckRunnerThread();
-	
-			TManagedPtr<FImage> Result;
-			if (!Resource.IsUniqueReference())
-			{
-				uint32 DataSize = Resource->GetDataSize();
-				EnsureBudgetBelow(DataSize);
-
-				Result = Resource->Clone();
-			}
-			else
-			{
-				Result = ConstCastManagedPtr<FImage>(Resource);
-			}
-
-			Resource = nullptr;
-			return Result;
-		}
-
-
-		[[nodiscard]] TManagedPtr<FMesh> CreateMesh(int32 BudgetReserveSize)
-		{
-			CheckRunnerThread();
-
-			EnsureBudgetBelow(BudgetReserveSize);
-
-			TManagedPtr<FMesh> Result = MakeManaged<FMesh>();
-
-			return Result;
-		}
-
-		[[nodiscard]] TManagedPtr<FMesh> CloneOrTakeOver(TManagedPtr<const FMesh>&& Resource)
-		{
-			CheckRunnerThread();
-
-			TManagedPtr<FMesh> Result;
-			if (!Resource.IsUniqueReference())
-			{
-				const int32 ResourceDataSize = Resource->GetDataSize();
-				Result = CreateMesh(ResourceDataSize); 
-				Result->CopyFrom(*Resource);
-			}
-			else
-			{
-				Result = ConstCastManagedPtr<FMesh>(Resource);
-			}
-
-			Resource = nullptr;
-			return Result;
-		}
-
-		/** */
-		[[nodiscard]] TManagedPtr<const FMesh> LoadMesh(const FCacheAddress& From)
-		{
-			TManagedPtr<const FMesh> Result = CurrentInstanceCache->GetMesh(From);
-			return Result;
-		}
-
-    	/** */
-    	[[nodiscard]] TManagedPtr<const FSkeletalMesh> LoadSkeletalMesh(const FCacheAddress& From)
-		{
-			TManagedPtr<const FSkeletalMesh> Result = CurrentInstanceCache->GetSkeletalMesh(From);
-			return Result;
-		}
+		void MarkRomUsed( int32 RomIndex, const TSharedPtr<const FModel>& );
     	
-
-		/** */
-		[[nodiscard]] TManagedPtr<const FImage> LoadImage(const FCacheAddress& From)
-		{
-			return CurrentInstanceCache->GetImage(From);
-		}
-
-
-    	/** */
-    	[[nodiscard]] TManagedPtr<const FMaterial> LoadMaterial(const FCacheAddress& From)
-		{
-			TManagedPtr<const FMaterial> Result = CurrentInstanceCache->GetMaterial(From);
-			return Result;
-		}
-
-		/** */
-		void StoreImage(const FCacheAddress& To, const TManagedPtr<const FImage>& Resource)
-		{
-			CurrentInstanceCache->SetImage(To, Resource);
-		}
-
-		void StoreMesh(const FCacheAddress& To, const TManagedPtr<const FMesh>& Resource)
-		{
-			//Resource->CheckIntegrity();
-			CurrentInstanceCache->SetMesh(To, Resource);
-		}
-
-    	void StoreMaterial(const FCacheAddress& To, const TManagedPtr<const FMaterial>& Resource)
-		{
-			CurrentInstanceCache->SetMaterial(To, Resource);
-		}
 
 		int32 GetRomBytes() const;
 
@@ -1778,13 +1639,11 @@ namespace UE::Mutable::Private
 		 * Remove all intermediate data (big and small) from the memory except for the one that has been explicitely
 		 * marked as state cache.
 		 */
-		void ClearCacheLayer0()
+		void ClearCacheLayer0(const TSharedRef<FProgramCache>& InInstanceCache)
 		{
-			check(CurrentInstanceCache);
-
 			MUTABLE_CPUPROFILER_SCOPE(ClearLayer0);
 
-			CodeContainer<FProgramCache::FOpExecutionData>::iterator it = CurrentInstanceCache->OpExecutionData.begin();
+			CodeContainer<FProgramCache::FOpExecutionData>::iterator it = InInstanceCache->OpExecutionData.begin();
 			for (; it.IsValid(); ++it)
 			{
 				FProgramCache::FOpExecutionData& Data = *it;
@@ -1797,33 +1656,33 @@ namespace UE::Mutable::Private
 				{
 				case EDataType::Image:
 				{
-					CurrentInstanceCache->ImageResults[Data.DataTypeIndex] = nullptr;
-					CurrentInstanceCache->StrongImageResults[Data.DataTypeIndex] = nullptr;
+					InInstanceCache->ImageResults[Data.DataTypeIndex] = nullptr;
+					InInstanceCache->StrongImageResults[Data.DataTypeIndex] = nullptr;
 					break;
 				}
 
 				case EDataType::Mesh:
 				{
-					CurrentInstanceCache->MeshResults[Data.DataTypeIndex] = nullptr;
-					CurrentInstanceCache->StrongMeshResults[Data.DataTypeIndex] = nullptr;
+					InInstanceCache->MeshResults[Data.DataTypeIndex] = nullptr;
+					InInstanceCache->StrongMeshResults[Data.DataTypeIndex] = nullptr;
 					break;
 				}
 
 				case EDataType::SkeletalMesh:
 				{
-					CurrentInstanceCache->SkeletalMeshResults[Data.DataTypeIndex] = nullptr;
+					InInstanceCache->SkeletalMeshResults[Data.DataTypeIndex] = nullptr;
 					break;
 				}
 
 				case EDataType::Layout:
 				{
-					CurrentInstanceCache->LayoutResults[Data.DataTypeIndex] = nullptr;
+					InInstanceCache->LayoutResults[Data.DataTypeIndex] = nullptr;
 					break;
 				}
 
 				case EDataType::Instance:
 				{
-					CurrentInstanceCache->InstanceResults[Data.DataTypeIndex] = nullptr;
+					InInstanceCache->InstanceResults[Data.DataTypeIndex] = nullptr;
 					break;
 				}
 
@@ -1840,11 +1699,11 @@ namespace UE::Mutable::Private
 		/** Remove all intermediate data (big and small) from the memory including the one that has been explicitely
 		* marked as state cache.
 		*/
-		void ClearCacheLayer1()
+		void ClearCacheLayer1(const TSharedRef<FProgramCache>& InInstanceCache)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(ClearLayer1);
 
-			CodeContainer<FProgramCache::FOpExecutionData>::iterator it = CurrentInstanceCache->OpExecutionData.begin();
+			CodeContainer<FProgramCache::FOpExecutionData>::iterator it = InInstanceCache->OpExecutionData.begin();
 			for (; it.IsValid(); ++it)
 			{
 				FProgramCache::FOpExecutionData& Data = *it;
@@ -1853,34 +1712,34 @@ namespace UE::Mutable::Private
 				Data.IsValueValid = false;
 			}
 
-			for (TManagedWeakPtr<const FImage>& Value : CurrentInstanceCache->ImageResults)
+			for (TManagedWeakPtr<const FImage>& Value : InInstanceCache->ImageResults)
 			{
 				Value = nullptr;
 			}
 
-			for (TManagedPtr<const FImage>& Value : CurrentInstanceCache->StrongImageResults)
-			{
-				Value = nullptr;
-			}
-
-
-			for (TManagedWeakPtr<const FSkeletalMesh>& Value : CurrentInstanceCache->SkeletalMeshResults)
-			{
-				Value = nullptr;
-			}
-
-			for (TManagedPtr<const FMesh>& Value : CurrentInstanceCache->StrongMeshResults)
+			for (TManagedPtr<const FImage>& Value : InInstanceCache->StrongImageResults)
 			{
 				Value = nullptr;
 			}
 
 
-			for (TManagedWeakPtr<const FLayout>& Value : CurrentInstanceCache->LayoutResults)
+			for (TManagedWeakPtr<const FSkeletalMesh>& Value : InInstanceCache->SkeletalMeshResults)
 			{
 				Value = nullptr;
 			}
 
-			for (TManagedWeakPtr<const FInstance>& Value : CurrentInstanceCache->InstanceResults)
+			for (TManagedPtr<const FMesh>& Value : InInstanceCache->StrongMeshResults)
+			{
+				Value = nullptr;
+			}
+
+
+			for (TManagedWeakPtr<const FLayout>& Value : InInstanceCache->LayoutResults)
+			{
+				Value = nullptr;
+			}
+
+			for (TManagedWeakPtr<const FInstance>& Value : InInstanceCache->InstanceResults)
 			{
 				Value = nullptr;
 			}
@@ -1953,15 +1812,9 @@ namespace UE::Mutable::Private
 
 
 		/** This is a development-only check to make sure calls to resource management happen in the correct thread. */
-		FORCEINLINE void EndRunnerThread()
+		FORCEINLINE void EndRunnerThread(const TSharedRef<FLiveInstance>& InLiveInstance)
 		{
-			CurrentInstanceCache->CheckHitCountsCleared();
-
-			// If this check fails it means some operation is not correctly handling resource management and didn't release
-			// a resource it created.
-			// This should be reported and reviewed, but it is not fatal. Some unnecessary memory may be used temporarily.
-			ensure(TempImages.Num() == 0);
-			ensure(TempMeshes.Num() == 0);
+			InLiveInstance->Cache->CheckHitCountsCleared();
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			// If this check fails it means have not set up correctly all the paths to debug threading for resource management.
@@ -2008,15 +1861,27 @@ namespace UE::Mutable::Private
         //! A call to NewInstance must be paired to a call to ReleasesInstance when the instance is
         //! no longer needed.
         UE_API TSharedRef<FLiveInstance> NewInstance(const TSharedPtr<const FModel>& Model,
+		const TSharedPtr<UE::Mutable::Private::FMeshIdRegistry>& InMeshIdRegistry,
+		const TSharedPtr<UE::Mutable::Private::FImageIdRegistry>& InImageIdRegistry,
+		const TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry>& InMaterialIdRegistry,
+		const TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
         	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
         	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader);
-		
+
+		/** 
+		 * Create a ready to use new FLiveInstance to be used during the mutable build operations. It will not be taken into consideration for any update operation
+		 * as the life cycle of the returned object is expected to be short and contained during the compilation operation.
+		 * It does not require further initialization as it is fully capable of operating as is.
+		 */
+		UE_API TSharedRef<FLiveInstance> NewBuildInstance(const TSharedPtr<const FModel>& InModel, 
+			const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider);
+				
         //! \brief Update an instance with a new parameter set and/or state.
         //!
         //! \warning a call to BeginUpdate must be paired with a call to EndUpdate once the returned
         //! data has been processed.
-        //! \param InstanceID The id of the instance to update, as created by a NewInstance call.
-        //! \param Params The parameters that customise this instance.
+        //! \param LiveInstance The instance to update, as created by a NewInstance call.
+        //! \param InParams The parameters that customize this instance.
         //! \param StateIndex The index of the state this instance will be set to. The states range
         //! from 0 to Model::GetStateCount-1
         //! \param LodMask Bitmask selecting the levels of detail to build (i-th bit selects i-th lod).
@@ -2026,21 +1891,13 @@ namespace UE::Mutable::Private
 		//!
 		//! Very fast. Can be called in the Game Thread.
 		UE_API TManagedPtr<const FInstance> BeginUpdate_GameThread(const TSharedRef<FLiveInstance>& LiveInstance,
-			const TSharedPtr<const FParameters>& Params,
-			const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
-			const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
-			const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry,
-			const TSharedPtr<FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
+			const TSharedPtr<const FParameters>& InParams,
 			int32 StateIndex,
 			uint32 LodMask);
 
 		/** Potentially expensive. Must be called in the Mutable Thread. */
 		UE_API TManagedPtr<const FInstance> BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance,
 			const TSharedPtr<const FParameters>& InParams,
-			const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
-			const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
-			const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry,
-			const TSharedPtr<FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
 			int32 InStateIndex,
 			uint32 InLodMask);
 		
@@ -2102,25 +1959,22 @@ namespace UE::Mutable::Private
         FSystem& operator=( FSystem&& ) = delete;
 		
 		/** This method can be used to internally prepare for code execution. */
-		MUTABLERUNTIME_API void BeginBuild(const TSharedPtr<const FModel>&,
-			const TSharedPtr<FMeshIdRegistry>&,
-			const TSharedPtr<FImageIdRegistry>&,
-			const TSharedPtr<FMaterialIdRegistry>&,
-			const TSharedPtr<FSkeletalMeshIdRegistry>&);
+		MUTABLERUNTIME_API void BeginBuild(const TSharedPtr<const FModel>&);
     	
 		MUTABLERUNTIME_API void EndBuild();
 
-		MUTABLERUNTIME_API bool BuildBool(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS) ;
-		MUTABLERUNTIME_API int32 BuildInt(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS) ;
-		MUTABLERUNTIME_API float BuildScalar(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS) ;
-		MUTABLERUNTIME_API FVector4f BuildColour(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS) ;
-		MUTABLERUNTIME_API TManagedPtr<const String> BuildString(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS) ;
-		MUTABLERUNTIME_API TManagedPtr<const FImage> BuildImage(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS, int32 MipsToSkip);
-		MUTABLERUNTIME_API TManagedPtr<const FMesh> BuildMesh(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS, EMeshContentFlags MeshContentFilter);
-		MUTABLERUNTIME_API TManagedPtr<const FInstance> BuildInstance(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS);
-		MUTABLERUNTIME_API TManagedPtr<const FLayout> BuildLayout(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS) ;
-    	MUTABLERUNTIME_API FProjector BuildProjector(const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider, const TSharedPtr<const FModel>&, const FParameters*, OP::ADDRESS) ;
-    	
+		MUTABLERUNTIME_API bool BuildBool(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress) ;
+		MUTABLERUNTIME_API int32 BuildInt(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress) ;
+		MUTABLERUNTIME_API float BuildScalar(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress) ;
+		MUTABLERUNTIME_API FVector4f BuildColor(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress) ;
+		MUTABLERUNTIME_API TManagedPtr<const String> BuildString(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress) ;
+		MUTABLERUNTIME_API TManagedPtr<const FImage> BuildImage(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress, int32 MipsToSkip);
+		MUTABLERUNTIME_API TManagedPtr<const FMesh> BuildMesh(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InRootAddress, EMeshContentFlags MeshContentFilter);
+		MUTABLERUNTIME_API TManagedPtr<const FInstance> BuildInstance(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress);
+		MUTABLERUNTIME_API TManagedPtr<const FLayout> BuildLayout(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress) ;
+		MUTABLERUNTIME_API FProjector BuildProjector(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress) ;
+		
+		
         FSettings Settings;
 
         //! Data streaming interface, if any.
@@ -2139,14 +1993,11 @@ namespace UE::Mutable::Private
 		bool CheckUpdatedParameters(const TSharedRef<FLiveInstance>& LiveInstance, const TSharedPtr<const FParameters>&, uint64& OutUpdatedParameters );
 		
 		void RunCode(
-			const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
-			const TSharedPtr<const FModel>&,
+			const TSharedRef<FLiveInstance>& InLiveInstance,
 			const FParameters*,
 			OP::ADDRESS,
 			uint32 LODs = AllLODs,
 			uint8 ExecutionOptions = 0);
-
-		void PrepareCache(const FModel*, int32 State);
 
 		//! Update some mutable core unreal stats.
 		void UpdateStats();

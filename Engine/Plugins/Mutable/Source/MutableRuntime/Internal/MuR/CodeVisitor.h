@@ -219,15 +219,16 @@ namespace UE::Mutable::Private
         DiscreteCoveredCodeVisitorBase
             (
                 FSystem* InSystem,
-                const TSharedPtr<const FModel>& InModel,
+                const TSharedRef<FLiveInstance>& InLiveInstance,
                 const TSharedPtr<const FParameters>& InParams,
                 unsigned InLodMask,
                 bool bSkipResources=false
             )
-            : PARENT(bSkipResources)
+            : PARENT(bSkipResources) , 
+    		LiveInstance(InLiveInstance)
         {
             System = InSystem;
-            Model = InModel;
+            Model = InLiveInstance->Model;
             Params = InParams.Get();
             LODMask = InLodMask;
 
@@ -272,7 +273,7 @@ namespace UE::Mutable::Private
 
                 if (Args.condition)
                 {
-					bValue = System->BuildBool(nullptr, Model, Params, Args.condition);
+					bValue = System->BuildBool(LiveInstance, Params, Args.condition);
                 }
 
                 if (bValue)
@@ -315,7 +316,7 @@ namespace UE::Mutable::Private
 
                     PARENT::RecurseWithCurrentState( VarAddress );
 
-                    int32 Var = System->BuildInt(nullptr, Model, Params, VarAddress );
+                    int32 Var = System->BuildInt(LiveInstance, Params, VarAddress );
 
 					OP::ADDRESS ValueAt = DefAddress;
 
@@ -448,6 +449,7 @@ namespace UE::Mutable::Private
     protected:
         FSystem* System = nullptr;
 		TSharedPtr<const FModel> Model;
+    	TSharedRef<FLiveInstance> LiveInstance;
         const FParameters* Params = nullptr;
         uint32 LODMask = 0;
     };
@@ -477,11 +479,11 @@ namespace UE::Mutable::Private
         UniqueDiscreteCoveredCodeVisitor
             (
                 FSystem* InSystem,
-				const TSharedPtr<const FModel>& InModel,
+				const TSharedRef<FLiveInstance>& InLiveInstance,
                 const TSharedPtr<const FParameters>& InParams,
                 uint32 InLodMask
             )
-            : PARENT(InSystem, InModel, InParams, InLodMask )
+            : PARENT(InSystem, InLiveInstance, InParams, InLodMask )
         {
         }
 

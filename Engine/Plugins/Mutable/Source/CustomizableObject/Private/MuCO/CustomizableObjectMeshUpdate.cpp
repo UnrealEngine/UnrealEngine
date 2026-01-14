@@ -245,7 +245,14 @@ namespace impl
 #endif
 
 		// For now, we are forcing the recreation of mutable-side instances with every update.
-		TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance = System->NewInstance(Model, OperationData->ExternalResourceProvider, nullptr);
+		TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance = System->NewInstance(
+			Model, 
+			OperationData->MeshIdRegistry,
+			OperationData->ImageIdRegistry,
+			OperationData->MaterialIdRegistry,
+			OperationData->SkeletalMeshIdRegistry,
+			OperationData->ExternalResourceProvider, 
+			nullptr);
 
 		// LOD mask, set to all ones to build all LODs
 		const uint32 LODMask = 0xFFFFFFFF;
@@ -253,10 +260,6 @@ namespace impl
 		// Main instance generation step
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = System->BeginUpdate_MutableThread(LiveInstance,
 			OperationData->Parameters,
-			OperationData->MeshIdRegistry,
-			OperationData->ImageIdRegistry,
-			OperationData->MaterialIdRegistry,
-			OperationData->SkeletalMeshIdRegistry,
 			OperationData->State,
 			LODMask);
 		

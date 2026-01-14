@@ -2234,7 +2234,7 @@ namespace impl
 					TSharedRef<FInstanceUpdateData::FImage>& Image = Context->InstanceUpdateData.Images.Add_GetRef(MakeShared<FInstanceUpdateData::FImage>());
 					Image->ParameterName = ImageParameter.Key.ParameterName;
 					Image->MaterialLayer = ImageParameter.Key.LayerIndex;
-					Image->ImageID = UE::Mutable::Private::FSystem::GetImageId(Context->ImageIdRegistry, Context->Model, Context->Parameters.Get(), Address);
+					Image->ImageID = UE::Mutable::Private::FSystem::GetImageId(Context->LiveInstance->ImageIdRegistry, Context->Model, Context->Parameters.Get(), Address);
 					Image->FullImageSizeX = 0;
 					Image->FullImageSizeY = 0;
 					Image->BaseMip = 0;
@@ -2274,10 +2274,6 @@ namespace impl
 		
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = OperationData->MutableSystem->BeginUpdate_MutableThread(OperationData->LiveInstance.ToSharedRef(),
 			OperationData->Parameters,
-			OperationData->MeshIdRegistry,
-			OperationData->ImageIdRegistry,
-			OperationData->MaterialIdRegistry,
-			OperationData->SkeletalMeshIdRegistry,
 			OperationData->GetCapturedDescriptor().GetState(),
 			UE::Mutable::Private::FSystem::AllLODs);
 
@@ -3035,10 +3031,6 @@ namespace impl
 		Operation->bUseResueTextureCache = Operation->bUseCaches && Operation->bNeverStream && CVarEnableMutableReuseInstanceTextures.GetValueOnGameThread();
 		
 		Operation->Model = ObjectPrivate->GetModel().ToSharedRef();
-		Operation->MeshIdRegistry = ObjectPrivate->MeshIdRegistry;
-		Operation->ImageIdRegistry = ObjectPrivate->ImageIdRegistry;
-		Operation->MaterialIdRegistry = ObjectPrivate->MaterialIdRegistry;
-		Operation->SkeletalMeshIdRegistry = ObjectPrivate->SkeletalMeshIdRegistry;
 
 		UE::Tasks::FTask CacheRuntimeTexturesEvent = UE::Tasks::MakeCompletedTask<void>();
 
@@ -3174,20 +3166,26 @@ namespace impl
 			
 			if (!Operation->LiveInstance)
 			{
-				Operation->LiveInstance = MutableSystem->NewInstance(Operation->Model, Operation->ExternalResourceProvider, Operation->PassthroughObjectLoader);
+				Operation->LiveInstance = MutableSystem->NewInstance(
+					Operation->Model, 
+					ObjectPrivate->MeshIdRegistry,
+					ObjectPrivate->ImageIdRegistry,
+					ObjectPrivate->MaterialIdRegistry,
+					ObjectPrivate->SkeletalMeshIdRegistry,
+					Operation->ExternalResourceProvider, 
+					Operation->PassthroughObjectLoader);
+			}
+			else
+			{
+				Operation->LiveInstance->ExternalResourceProvider = Operation->ExternalResourceProvider;
+				Operation->LiveInstance->PassthroughObjectLoader = Operation->PassthroughObjectLoader;
 			}
 
 			Instance->GetPrivate()->LiveInstance = Operation->bLiveUpdateMode ? Operation->LiveInstance : nullptr;
 			
-			Operation->LiveInstance->ExternalResourceProvider = Operation->ExternalResourceProvider;
-			Operation->LiveInstance->PassthroughObjectLoader = Operation->PassthroughObjectLoader;
-			
-			Operation->MutableInstance = MutableSystem->BeginUpdate_GameThread(Operation->LiveInstance.ToSharedRef(),
+			Operation->MutableInstance = MutableSystem->BeginUpdate_GameThread(
+				Operation->LiveInstance.ToSharedRef(),
 				Operation->Parameters,
-				Operation->MeshIdRegistry,
-				Operation->ImageIdRegistry,
-				Operation->MaterialIdRegistry,
-				Operation->SkeletalMeshIdRegistry,
 				Operation->GetCapturedDescriptor().GetState(),
 				UE::Mutable::Private::FSystem::AllLODs);
 		}
@@ -3343,19 +3341,19 @@ namespace impl
 void UCustomizableObjectSystemPrivate::UpdateTick(const bool bBlocking)
 {
 	NumSkeletalMeshes = 0;
-	
+
 	for (TObjectIterator<UCustomizableObjectInstance> Instance; Instance; ++Instance)
-	{
+{
 		if (!IsValid(*Instance))
-		{
+	{
 			continue;
 		}
 
 		NumSkeletalMeshes += Instance->GetPrivate()->SkeletalMeshes.Num();
-	}
+				}
 
 	FMutableUpdateCandidate* LODUpdateCandidateFound = nullptr;
-	
+
 	for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsageItr; CustomizableObjectInstanceUsageItr; ++CustomizableObjectInstanceUsageItr)
 	{
 		TObjectPtr<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsage = *CustomizableObjectInstanceUsageItr;
@@ -3586,7 +3584,7 @@ void UCustomizableObjectSystemPrivate::UpdateTick(const bool bBlocking)
 		GetPublic()->DiscardInstances();
 	}
 	
-	LogBenchmarkUtil.UpdateStats(); // Must to be the last thing to perform
+	LogBenchmarkUtil.UpdateStats(); // Must be the last thing to perform
 
 	if (!bIsMutableEnabled && !CurrentMutableOperation)
 	{
@@ -3651,14 +3649,14 @@ int32 UCustomizableObjectSystemPrivate::GetRemainingWork() const
 	{
 		return 0;
 	}
-	
+
 	if (IsEngineExitRequested())
-	{	
+	{
 		return 0;
 	}
-	
+
 	int32 RemainingWork = 0;
-	
+
 	// Do not tick if the CookCommandlet is running.
 	if (!IsRunningCookCommandlet())
 	{
@@ -3666,7 +3664,7 @@ int32 UCustomizableObjectSystemPrivate::GetRemainingWork() const
 			   MutablePendingInstanceWork.Num() +
 			   bPendingLODUpdate;
 	}
-
+	
 	RemainingWork = MutableTaskGraph.GetRemainingWork();
 
 	if (ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())

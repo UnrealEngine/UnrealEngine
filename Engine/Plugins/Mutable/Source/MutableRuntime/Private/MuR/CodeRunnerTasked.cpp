@@ -72,7 +72,7 @@ namespace UE::Mutable::Private
 			// We need to increase hit count unconditionally for Full execution. 
 			if (Dep.Type == FScheduledOp::EType::Full)
 			{
-				System->WorkingMemoryManager.CurrentInstanceCache->IncreaseHitCount(At);
+				LiveInstance->Cache->IncreaseHitCount(At);
 			}
 
 			if (!Dep.At)
@@ -255,8 +255,8 @@ namespace UE::Mutable::Private
 				{
 				//case EExecutionStrategy::MinimizeMemory:
 				//{
-				//	// TODO: Prioritize operation strages that have a negative memory delta somehow (the result uses less memory than the inputs)
-				//  // An attempt to do this with an heurisitc estimation per-stage of each operation in a static table was tested in the past but maybe
+				//	// TODO: Prioritize operation stages that have a negative memory delta somehow (the result uses less memory than the inputs)
+				//  // An attempt to do this with an heuristic estimation per-stage of each operation in a static table was tested in the past but maybe
 				//  // there are better ways. 
 				//	break;
 				//}
@@ -564,7 +564,7 @@ namespace UE::Mutable::Private
 		if (IsCompressedFormat(InitialFormat))
 		{
 			EImageFormat UncompressedFormat = GetUncompressedFormat(InitialFormat);
-			TManagedPtr<FImage> Formatted = Runner->CreateImage( Base->GetSizeX(), Base->GetSizeY(), Base->GetLODCount(), UncompressedFormat, EInitializationType::NotInitialized );
+			TManagedPtr<FImage> Formatted = Runner->CreateImage(Base->GetSizeX(), Base->GetSizeY(), Base->GetLODCount(), UncompressedFormat, EInitializationType::NotInitialized );
 			bool bSuccess = false;
 			ImOp.ImagePixelFormat(bSuccess, ImageCompressionQuality, Formatted.Get(), Base.Get());
 			check(bSuccess); // Decompression cannot fail
@@ -1970,7 +1970,7 @@ namespace UE::Mutable::Private
 		bOutFailed = false;
 
 		const FProgram& Program = Runner->Model->Program;
-		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->System->WorkingMemoryManager.FindModelCache(Runner->Model.Get());
+		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->GetModelCache();
 		
 		TArray<UE::Tasks::FTask, TInlineAllocator<4>> ReadCompleteEvents;
 		ReadCompleteEvents.Reserve(4); 
@@ -2058,8 +2058,8 @@ namespace UE::Mutable::Private
 
 			// Free roms if necessary
 			{
-				Runner->System->WorkingMemoryManager.MarkRomUsed(RomIndex, Runner->Model);
-				Runner->System->WorkingMemoryManager.EnsureBudgetBelow(RomSize);
+				Runner->MarkRomUsed(RomIndex);
+				Runner->EnsureBudgetBelow(RomSize);
 			}
 
 			const int32 SizeBefore = RomLoadOp.m_streamBuffer.GetAllocatedSize();
@@ -2108,7 +2108,7 @@ namespace UE::Mutable::Private
 		}
 
 		const FProgram& Program = Runner->Model->Program;
-		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->System->WorkingMemoryManager.FindModelCache(Runner->Model.Get());
+		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->GetModelCache();
 		
 		bool bSomeMissingData = false;
 		for (const int32 RomIndex : RomIndices)
@@ -2153,7 +2153,7 @@ namespace UE::Mutable::Private
 			{
 				check(RomIndex < Program.Roms.Num());
 
-				Runner->System->WorkingMemoryManager.MarkRomUsed(RomIndex, Runner->Model);
+				Runner->MarkRomUsed(RomIndex);
 				--ModelCache->PendingOpsPerRom[RomIndex];
 
 				if (DebugRom && (DebugRomAll || RomIndex == DebugRomIndex))
@@ -2182,7 +2182,7 @@ namespace UE::Mutable::Private
 
 		const FProgram& Program = Runner->Model->Program;
 
-		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->System->WorkingMemoryManager.FindModelCache(Runner->Model.Get());
+		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->GetModelCache();
 
 		TArray<UE::Tasks::FTask> ReadCompleteEvents;
 
@@ -2228,8 +2228,8 @@ namespace UE::Mutable::Private
 
 			// Free roms if necessary
 			{
-				Runner->System->WorkingMemoryManager.MarkRomUsed(RomIndex, Runner->Model);
-				Runner->System->WorkingMemoryManager.EnsureBudgetBelow(RomSize);
+				Runner->MarkRomUsed(RomIndex);
+				Runner->EnsureBudgetBelow(RomSize);
 			}
 
 			const int32 SizeBefore = RomLoadOp.m_streamBuffer.GetAllocatedSize();
@@ -2278,7 +2278,7 @@ namespace UE::Mutable::Private
 
 		const FProgram& Program = Runner->Model->Program;
 		
-		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->System->WorkingMemoryManager.FindModelCache(Runner->Model.Get());
+		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->GetModelCache();
 
 		bool bSomeMissingData = false;
 
@@ -2330,10 +2330,10 @@ namespace UE::Mutable::Private
 					continue;
 				}
 
-				int32 RomIndex = ImageConstantResourceIndex.Index;
+				const int32 RomIndex = ImageConstantResourceIndex.Index;
 				check(RomIndex < Program.Roms.Num());
 
-				Runner->System->WorkingMemoryManager.MarkRomUsed(RomIndex, Runner->Model);
+				Runner->MarkRomUsed(RomIndex);
 				--ModelCache->PendingOpsPerRom[RomIndex];
 
 				if (DebugRom && (DebugRomAll || RomIndex == DebugRomIndex))
@@ -2759,6 +2759,19 @@ namespace UE::Mutable::Private
 		}
 
 		return Issued;
+	}
+
+	void CodeRunner::MarkRomUsed(int32 InRomIndex)
+	{
+		check(Model)
+		System->WorkingMemoryManager.MarkRomUsed(InRomIndex, Model);
+	}
+
+	
+	FWorkingMemoryManager::FModelCacheEntry* CodeRunner::GetModelCache() const
+	{
+		check(Model)
+		return System->WorkingMemoryManager.FindModelCache(Model.Get());
 	}
 
 } // namespace UE::Mutable::Private

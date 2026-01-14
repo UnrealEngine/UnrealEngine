@@ -243,14 +243,12 @@ private:
 };
 
 
-void SMutableInstanceViewer::Construct(const FArguments& InArgs, const TSharedPtr<FUnrealMutableResourceProvider>& InExternalResourceProvider)
+void SMutableInstanceViewer::Construct(const FArguments& InArgs)
 {
 	// Splitter values
 	constexpr float TablesSplitterValue = 0.5f;
 	constexpr float ViewportSplitterValue = 0.5f;
-
-	ExternalResourceProvider = InExternalResourceProvider;
-
+	
 	ChildSlot
 	[
 		SNew(SSplitter)
@@ -285,7 +283,7 @@ FString ToString(const UE::Mutable::Private::TPassthroughObjectPtr<UObject>& Pas
 
 
 
-void SMutableInstanceViewer::SetInstance(const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance>& InInstance, const TSharedPtr<const UE::Mutable::Private::FModel>& Model, const TSharedPtr<const UE::Mutable::Private::FParameters>& Parameters, UE::Mutable::Private::FSystem& System)
+void SMutableInstanceViewer::SetInstance(const TSharedRef<UE::Mutable::Private::FLiveInstance> InLiveInstance, const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance>& InInstance, const TSharedPtr<const UE::Mutable::Private::FParameters>& Parameters, UE::Mutable::Private::FSystem& System)
 {
 	if (InInstance != MutableInstance)
 	{
@@ -320,10 +318,11 @@ void SMutableInstanceViewer::SetInstance(const UE::Mutable::Private::TManagedPtr
 					// Generate the mesh to get some data
 					if (MeshId)
 					{
+						check(InLiveInstance->ExternalResourceProvider)
+						
 						UE::Mutable::Private::OP::ADDRESS MeshRootAddress = MeshId.GetKey()->Address;
 						UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = System.BuildMesh(
-								ExternalResourceProvider,
-								Model, 
+								InLiveInstance,
 								Parameters.Get(), 
 								MeshRootAddress, 
 								UE::Mutable::Private::EMeshContentFlags::AllFlags);

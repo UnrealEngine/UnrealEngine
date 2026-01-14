@@ -59,17 +59,16 @@ public:
 	SLATE_END_ARGS()
 
 	/** Builds the widget */
-	void Construct(const FArguments& InArgs, const TSharedPtr<FUnrealMutableResourceProvider>& InExternalResourceProvider);
+	void Construct(const FArguments& InArgs);
 
 	/** Set the Mutable Instance to be used for this widget */
-	void SetInstance(const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance>&, const TSharedPtr<const UE::Mutable::Private::FModel>&, const TSharedPtr<const UE::Mutable::Private::FParameters>&, UE::Mutable::Private::FSystem&);
+	void SetInstance(const TSharedRef<UE::Mutable::Private::FLiveInstance> InLiveInstance, const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance>&, const TSharedPtr<const UE::Mutable::Private::FParameters>&, UE::Mutable::Private::FSystem&);
 	
 	/** */
 	TSharedRef<SWidget> GenerateLODsListView(const TSharedPtr<TArray<TSharedPtr<FMutableInstanceViewerLODElement>>>& InBufferChannelElements);
 	TSharedRef<SWidget> GenerateSurfaceListView(const TSharedPtr<TArray<TSharedPtr<FMutableInstanceViewerSurfaceElement>>>& InBufferChannelElements);
 
 private:
-	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
 	
 	/** Data backend for the widget. It represents the Instance that is being "displayed" */
 	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> MutableInstance = nullptr;

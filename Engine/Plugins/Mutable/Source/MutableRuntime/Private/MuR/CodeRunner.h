@@ -4,23 +4,16 @@
 
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
-#include "HAL/PlatformCrt.h"
-#include "HAL/PlatformMath.h"
 #include "MuR/Image.h"
 #include "MuR/Layout.h"
 #include "MuR/Operations.h"
-#include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Serialisation.h"
 #include "MuR/Settings.h"
 #include "MuR/System.h"
-#include "MuR/System.h"
-#include "MuR/Types.h"
 #include "Tasks/Task.h"
-#include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Tuple.h"
-#include "Containers/StaticArray.h"
 #include "Concepts/SameAs.h"
 
 namespace UE::Mutable::Private::MemoryCounters
@@ -45,32 +38,31 @@ namespace  UE::Mutable::Private
 
 	public:
 		static TSharedRef<CodeRunner> Create(
+				const TSharedRef<FLiveInstance>& InLiveInstance,
 				const FSettings&, 
 				FSystem*, 
 				EExecutionStrategy,
-				const TSharedPtr<const FModel>&, 
 				const FParameters* Params,
 				OP::ADDRESS At,
 				uint32 LodMask,
 				uint8 ExecutionOptions,
 				bool bForceLazy,
-				FScheduledOp::EType Type,
-				const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider);
+				FScheduledOp::EType Type);
 
     	// Private constructor to prevent stack allocation. In general we can not call AsShared() if the lifetime is
 		// bounded.
-		explicit CodeRunner(FPrivateToken, 
+		explicit CodeRunner(
+			const TSharedRef<FLiveInstance>& InLiveInstance,	
+			FPrivateToken, 
 			const FSettings&, 
 			FSystem*, 
 			EExecutionStrategy,
-			const TSharedPtr<const FModel>&, 
 			const FParameters* Params,
 			OP::ADDRESS At,
 			uint32 LodMask,
 			uint8 ExecutionOptions,
 			bool bForceLazy,
-			FScheduledOp::EType Type,
-			const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider);
+			FScheduledOp::EType Type);
 
     protected:
 		struct FProfileContext
@@ -138,7 +130,7 @@ namespace  UE::Mutable::Private
         void RunCode_Instance(const FScheduledOp&, const FModel*, uint32 LodMask);
         void RunCode_InstanceAddResource(const FScheduledOp&, const TSharedPtr<const FModel>& Model, const FParameters* );
 
-		/** Return false incase of failure. */
+		/** Return false in case of failure. */
         bool RunCode_ConstantResource(const FScheduledOp&, const FModel* );
 
         void RunCode_Mesh(const FScheduledOp&, const FModel* );
@@ -175,6 +167,10 @@ namespace  UE::Mutable::Private
 
 		/** Settings that may affect the execution of some operations, like image conversion quality. */
 		FSettings Settings;
+    	
+    	/** Instance whose data is being used by this runner.*/
+    	const TSharedRef<FLiveInstance> LiveInstance;
+
 	public:
         /** 
 		 * Heap of intermediate data pushed by some instructions and referred by others.
@@ -385,195 +381,229 @@ namespace  UE::Mutable::Private
 
 	public:
 
-		inline bool LoadBool(const FCacheAddress& From)
+		inline bool LoadBool(const FCacheAddress& From) const
 		{
-			return System->WorkingMemoryManager.CurrentInstanceCache->GetBool(From);
+			return LiveInstance->Cache->GetBool(From);
 		}
 
-		inline float LoadInt(const FCacheAddress& From)
+		inline float LoadInt(const FCacheAddress& From) const
 		{
-			return System->WorkingMemoryManager.CurrentInstanceCache->GetInt(From);
+			return LiveInstance->Cache->GetInt(From);
 		}
 
-		inline float LoadScalar(const FCacheAddress& From)
+		inline float LoadScalar(const FCacheAddress& From) const
 		{
-			return System->WorkingMemoryManager.CurrentInstanceCache->GetScalar(From);
+			return LiveInstance->Cache->GetScalar(From);
 		}
 
-		inline FVector4f LoadColor(const FCacheAddress& From)
+		inline FVector4f LoadColor(const FCacheAddress& From) const
 		{
-			return System->WorkingMemoryManager.CurrentInstanceCache->GetColour(From);
+			return LiveInstance->Cache->GetColor(From);
 		}
 
-    	inline FMatrix44f LoadMatrix(const FCacheAddress& From)
-		{
-			return System->WorkingMemoryManager.CurrentInstanceCache->GetMatrix(From);
+    	inline FMatrix44f LoadMatrix(const FCacheAddress& From) const
+	    {
+			return LiveInstance->Cache->GetMatrix(From);
 		}
 
-		inline TManagedPtr<const FMaterial> LoadMaterial(const FCacheAddress& From)
+		inline TManagedPtr<const FMaterial> LoadMaterial(const FCacheAddress& From) const
 		{
-			return System->WorkingMemoryManager.CurrentInstanceCache->GetMaterial(From);
+			return LiveInstance->Cache->GetMaterial(From);
 		}
 
-		inline TManagedPtr<const String> LoadString(const FCacheAddress& From)
+		inline TManagedPtr<const String> LoadString(const FCacheAddress& From) const
 		{
-			return System->WorkingMemoryManager.CurrentInstanceCache->GetString(From);
+			return LiveInstance->Cache->GetString(From);
 		}
 
-		inline FProjector LoadProjector(const FCacheAddress& From)
+		inline FProjector LoadProjector(const FCacheAddress& From) const
 		{
-			return System->WorkingMemoryManager.CurrentInstanceCache->GetProjector(From);
+			return LiveInstance->Cache->GetProjector(From);
 		}
 
-		inline TManagedPtr<const FMesh> LoadMesh(const FCacheAddress& From)
+		inline TManagedPtr<const FMesh> LoadMesh(const FCacheAddress& From) const
 		{
-			return System->WorkingMemoryManager.LoadMesh(From);
+			return LiveInstance->Cache->GetMesh(From);
 		}
 
-    	inline TManagedPtr<const FSkeletalMesh> LoadSkeletalMesh(const FCacheAddress& From)
-		{
-			return System->WorkingMemoryManager.CurrentInstanceCache->GetSkeletalMesh(From);
+    	inline TManagedPtr<const FSkeletalMesh> LoadSkeletalMesh(const FCacheAddress& From) const
+	    {
+			return LiveInstance->Cache->GetSkeletalMesh(From);
 		}
     	
-		inline TManagedPtr<const FImage> LoadImage(const FCacheAddress& From)
+		inline TManagedPtr<const FImage> LoadImage(const FCacheAddress& From) const
 		{
-			return System->WorkingMemoryManager.LoadImage(From);
+			return LiveInstance->Cache->GetImage(From);
 		}
 
-		inline TManagedPtr<const FLayout> LoadLayout(const FCacheAddress& From)
+		inline TManagedPtr<const FLayout> LoadLayout(const FCacheAddress& From) const
 		{
-			return System->WorkingMemoryManager.CurrentInstanceCache->GetLayout(From);
+			return LiveInstance->Cache->GetLayout(From);
 		}
 
-		inline TManagedPtr<const FInstance> LoadInstance(const FCacheAddress& From)
+		inline TManagedPtr<const FInstance> LoadInstance(const FCacheAddress& From) const
 		{
-			return System->WorkingMemoryManager.CurrentInstanceCache->GetInstance(From);
+			return LiveInstance->Cache->GetInstance(From);
 		}
 
-		inline TManagedPtr<const FExtensionData> LoadExtensionData(const FCacheAddress& From)
+		inline TManagedPtr<const FExtensionData> LoadExtensionData(const FCacheAddress& From) const
 		{
-			return System->WorkingMemoryManager.CurrentInstanceCache->GetExtensionData(From);
+			return LiveInstance->Cache->GetExtensionData(From);
 		}
     	
-    	inline TManagedPtr<const FInstancedStruct> LoadInstancedStruct(const FCacheAddress& From)
-		{
-			return System->WorkingMemoryManager.CurrentInstanceCache->GetInstancedStruct(From);
+    	inline TManagedPtr<const FInstancedStruct> LoadInstancedStruct(const FCacheAddress& From) const
+	    {
+			return LiveInstance->Cache->GetInstancedStruct(From);
 		}
 
 		inline void StoreValidDesc(const FCacheAddress& To)
 		{
-			System->WorkingMemoryManager.CurrentInstanceCache->SetValidDesc(To);
+			LiveInstance->Cache->SetValidDesc(To);
 		}
 
 		inline void StoreBool(const FCacheAddress& To, bool Value)
 		{
-			System->WorkingMemoryManager.CurrentInstanceCache->SetBool(To, Value);
+			LiveInstance->Cache->SetBool(To, Value);
 		}
 
 		inline void StoreInt(const FCacheAddress& To, int32 Value)
 		{
-			System->WorkingMemoryManager.CurrentInstanceCache->SetInt(To, Value);
+			LiveInstance->Cache->SetInt(To, Value);
 		}
 
 		inline void StoreScalar(const FCacheAddress& To, float Value)
 		{
-			System->WorkingMemoryManager.CurrentInstanceCache->SetScalar(To, Value);
+			LiveInstance->Cache->SetScalar(To, Value);
 		}
 
 		inline void StoreString(const FCacheAddress& To, TManagedPtr<const String> Value)
 		{
-			System->WorkingMemoryManager.CurrentInstanceCache->SetString(To, Value);
+			LiveInstance->Cache->SetString(To, Value);
 		}
 
 		inline void StoreColor(const FCacheAddress& To, const FVector4f& Value)
 		{
-			System->WorkingMemoryManager.CurrentInstanceCache->SetColour(To, Value);
+			LiveInstance->Cache->SetColour(To, Value);
 		}
 
     	inline void StoreMatrix(const FCacheAddress& To, const FMatrix44f& Value)
 		{
-			System->WorkingMemoryManager.CurrentInstanceCache->SetMatrix(To, Value);
+			LiveInstance->Cache->SetMatrix(To, Value);
 		}
 
 		inline void StoreMaterial(const FCacheAddress& To, TManagedPtr<const FMaterial> Value)
 		{
-			System->WorkingMemoryManager.CurrentInstanceCache->SetMaterial(To, Value);
+			LiveInstance->Cache->SetMaterial(To, Value);
 		}
     	
 		inline void StoreProjector(const FCacheAddress& To, const FProjector& Value)
 		{
-			System->WorkingMemoryManager.CurrentInstanceCache->SetProjector(To, Value);
+			LiveInstance->Cache->SetProjector(To, Value);
 		}
 
 		inline void StoreMesh(const FCacheAddress& To, const TManagedPtr<const FMesh>& Resource)
 		{
-			System->WorkingMemoryManager.StoreMesh(To, Resource);
+			LiveInstance->Cache->SetMesh(To, Resource);
 		}
 
     	inline void StoreSkeletalMesh(const FCacheAddress& To, TManagedPtr<const FSkeletalMesh> Resource)
 		{
-			System->WorkingMemoryManager.CurrentInstanceCache->SetSkeletalMesh(To, Resource);
+			LiveInstance->Cache->SetSkeletalMesh(To, Resource);
 		}
     	
 		inline void StoreImage(const FCacheAddress& To, const TManagedPtr<const FImage>& Resource)
 		{
-			System->WorkingMemoryManager.StoreImage(To, Resource);
+			LiveInstance->Cache->SetImage(To, Resource);
 		}
 
 		inline void StoreLayout(const FCacheAddress& To, const TManagedPtr<const FLayout>& Resource)
 		{
-			System->WorkingMemoryManager.CurrentInstanceCache->SetLayout(To, Resource);
+			LiveInstance->Cache->SetLayout(To, Resource);
 		}
 
 		inline void StoreInstance(const FCacheAddress& To, const TManagedPtr<const FInstance>& Resource)
 		{
-			System->WorkingMemoryManager.CurrentInstanceCache->SetInstance(To, Resource);
+			LiveInstance->Cache->SetInstance(To, Resource);
 		}
 
 		inline void StoreExtensionData(const FCacheAddress& To, const TManagedPtr<const FExtensionData>& Resource)
 		{
-			System->WorkingMemoryManager.CurrentInstanceCache->SetExtensionData(To, Resource.ToStrongRef());
+			LiveInstance->Cache->SetExtensionData(To, Resource.ToStrongRef());
 		}
 
 		inline void StoreInstancedStruct(const FCacheAddress& To, const TManagedPtr<const FInstancedStruct>& Resource)
 		{
-			System->WorkingMemoryManager.CurrentInstanceCache->SetInstancedStruct(To, Resource.ToStrongRef());
+			LiveInstance->Cache->SetInstancedStruct(To, Resource.ToStrongRef());
 		}
     	
 		inline TManagedPtr<FImage> CreateImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType Init)
 		{
-			TManagedPtr<FImage> Result = System->WorkingMemoryManager.CreateImage(SizeX, SizeY, Lods, Format, Init);
+			TManagedPtr<FImage> Result = CreateImageImp(SizeX, SizeY, Lods, Format, Init);
 			return Result;
 		}
 
-		TManagedPtr<FImage> CreateImageLike(const FImage* Ref, EInitializationType Init)
+		TManagedPtr<FImage> CreateImageLike( const FImage* Ref, EInitializationType Init)
 		{
-			TManagedPtr<FImage> Result = System->WorkingMemoryManager.CreateImage(Ref->GetSizeX(), Ref->GetSizeY(), Ref->GetLODCount(), Ref->GetFormat(), Init);
+			TManagedPtr<FImage> Result = CreateImageImp(Ref->GetSizeX(), Ref->GetSizeY(), Ref->GetLODCount(), Ref->GetFormat(), Init);
 			return Result;
 		}
 
-		inline TManagedPtr<FImage> CloneOrTakeOver(TManagedPtr<const FImage>&& Ref)
+		inline TManagedPtr<FImage> CloneOrTakeOver(TManagedPtr<const FImage>&& Resource)
 		{
-			TManagedPtr<FImage> Result = System->WorkingMemoryManager.CloneOrTakeOver(MoveTemp(Ref));
+			System->WorkingMemoryManager.CheckRunnerThread();
+	
+			TManagedPtr<FImage> Result;
+			if (!Resource.IsUniqueReference())
+			{
+				uint32 DataSize = Resource->GetDataSize();
+				EnsureBudgetBelow(DataSize);
+				Result = Resource->Clone();
+			}
+			else
+			{
+				Result = ConstCastManagedPtr<FImage>(Resource);
+			}
+
+			Resource = nullptr;
 			return Result;
 		}
 
 		[[nodiscard]] inline TManagedPtr<FMesh> CreateMesh(int32 BudgetReserveSize = 0)
 		{
-			return System->WorkingMemoryManager.CreateMesh(BudgetReserveSize);
+			System->WorkingMemoryManager.CheckRunnerThread();
+
+			EnsureBudgetBelow(BudgetReserveSize);
+
+			TManagedPtr<FMesh> Result = MakeManaged<FMesh>();
+			return Result;
 		}
 
-		[[nodiscard]] inline TManagedPtr<FMesh> CloneOrTakeOver(TManagedPtr<const FMesh>&& Ref)
+		[[nodiscard]] inline TManagedPtr<FMesh> CloneOrTakeOver(TManagedPtr<const FMesh>&& Resource)
 		{
-			return System->WorkingMemoryManager.CloneOrTakeOver(MoveTemp(Ref));
+			System->WorkingMemoryManager.CheckRunnerThread();
+
+			TManagedPtr<FMesh> Result;
+			if (!Resource.IsUniqueReference())
+			{
+				const int32 ResourceDataSize = Resource->GetDataSize();
+				Result = CreateMesh(ResourceDataSize); 
+				Result->CopyFrom(*Resource);
+			}
+			else
+			{
+				Result = ConstCastManagedPtr<FMesh>(Resource);
+			}
+
+			Resource = nullptr;
+			return Result;
 		}
 
     	template<typename T>
 		TPassthroughObjectPtr<T> FindPassthrough(PASSTHROUGH_ID Id)
 		{
-			if (System->WorkingMemoryManager.CurrentPassthroughObjectLoader)
+			if (LiveInstance->PassthroughObjectLoader)
 			{
-				TPassthroughObjectPtr<T> PassthroughObject = System->WorkingMemoryManager.CurrentPassthroughObjectLoader->Find<T>(Id);
+				TPassthroughObjectPtr<T> PassthroughObject = LiveInstance->PassthroughObjectLoader->Find<T>(Id);
 				check(PassthroughObject); // Object not discovered in the CodeRunnerBegin.
 				
 				return PassthroughObject;
@@ -597,6 +627,30 @@ namespace  UE::Mutable::Private
     	TSharedPtr<FExternalResourceProvider> ExternalResourceProvider;
     
     private:
+    	
+    	inline TManagedPtr<FImage> CreateImageImp(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType Init)
+    	{
+    		System->WorkingMemoryManager.CheckRunnerThread();
+			
+    		// Make room in the budget
+    		uint32 DataSize = FImage::CalculateDataSize(SizeX, SizeY, Lods, Format);
+    		EnsureBudgetBelow(DataSize);
+
+    		// Create it
+    		TManagedPtr<FImage> Result = MakeManaged<FImage>(SizeX, SizeY, Lods, Format, Init);
+    		return Result;
+    	}
+    	
+    	bool EnsureBudgetBelow( uint64 AdditionalMemory ) const
+	    {
+    		check(System)
+    		return System->WorkingMemoryManager.EnsureBudgetBelow(AdditionalMemory, LiveInstance->Cache);
+    	}
+    	
+    	void MarkRomUsed( int32 InRomIndex);
+
+    	FWorkingMemoryManager::FModelCacheEntry* GetModelCache() const;
+    	
     	struct FRomLoadOps
     	{
    		private:

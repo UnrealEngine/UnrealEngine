@@ -194,8 +194,11 @@ namespace UE::Mutable::Private
 			Model->Program.States.Add(state);
 
 			TSharedPtr<FParameters> LocalParams = FModel::NewParameters(Model);
-			System->BeginBuild(Model, nullptr, nullptr, nullptr, nullptr);
 
+			TSharedRef<FLiveInstance> TempLiveInstance = System->NewBuildInstance(Model, nullptr);
+			
+			System->BeginBuild(Model);
+			
 			// Calculate the value and replace this op by a constant
 			switch( DataType )
 			{
@@ -203,7 +206,7 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantMesh);
 
-				TManagedPtr<const FMesh> MeshBuild = System->BuildMesh(nullptr, Model, LocalParams.Get(), at, EMeshContentFlags::AllFlags);
+				TManagedPtr<const FMesh> MeshBuild = System->BuildMesh(TempLiveInstance, LocalParams.Get(), at, EMeshContentFlags::AllFlags);
 
 				if (MeshBuild)
 				{
@@ -220,7 +223,7 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantImage);
 
-				TManagedPtr<const FImage> ImageResult = System->BuildImage(nullptr, Model, LocalParams.Get(), at, 0);
+				TManagedPtr<const FImage> ImageResult = System->BuildImage(TempLiveInstance, LocalParams.Get(), at, 0);
 
 				if (ImageResult)
 				{
@@ -237,7 +240,7 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantLayout);
 
-				TManagedPtr<const FLayout> LayoutResult = System->BuildLayout(nullptr, Model, LocalParams.Get(), at);
+				TManagedPtr<const FLayout> LayoutResult = System->BuildLayout(TempLiveInstance, LocalParams.Get(), at);
 
 				if (LayoutResult)
 				{
@@ -253,7 +256,7 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantBool);
 
-				bool value = System->BuildBool(nullptr, Model, LocalParams.Get(), at);
+				bool value = System->BuildBool(TempLiveInstance, LocalParams.Get(), at);
 				Result = new ASTOpConstantBool(value);
 				break;
 			}
@@ -263,7 +266,7 @@ namespace UE::Mutable::Private
 				MUTABLE_CPUPROFILER_SCOPE(ConstantBool);
 
 				FVector4f ResultColor(0, 0, 0, 0);
-				ResultColor = System->BuildColour(nullptr, Model, LocalParams.Get(), at);
+				ResultColor = System->BuildColor(TempLiveInstance, LocalParams.Get(), at);
 
 				{
 					UE::Mutable::Private::Ptr<ASTOpConstantColor> ConstantOp = new ASTOpConstantColor();
@@ -1099,7 +1102,7 @@ namespace UE::Mutable::Private
 			ASTOp::LogHistogram(roots);
 		}
 
-		// Minimal optimisation of constant subtrees
+		// Minimal optimization of constant subtrees
 		else if ( Options->GetPrivate()->OptimisationOptions.bConstReduction )
 		{
 			// The first duplicated data remover has the special mission of removing

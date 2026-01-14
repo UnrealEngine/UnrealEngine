@@ -562,10 +562,6 @@ public:
 	TSharedPtr<UE::Mutable::Private::FParameters> Parameters; 
 	TSharedPtr<UE::Mutable::Private::FSystem> MutableSystem;
 	TSharedPtr<UE::Mutable::Private::FModel> Model;
-	TSharedPtr<UE::Mutable::Private::FMeshIdRegistry> MeshIdRegistry;
-	TSharedPtr<UE::Mutable::Private::FImageIdRegistry> ImageIdRegistry;
-	TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry> MaterialIdRegistry;
-	TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry;
 	
 	TSharedPtr<UE::Mutable::Private::FLiveInstance> LiveInstance;
 
@@ -802,7 +798,7 @@ public:
 	UE_API int32 GetRemainingWork() const;
 	
 	UCustomizableObjectSystem* GetPublic() const;
-
+	
 	EUpdateRequired IsUpdateRequired(const UCustomizableObjectInstance& Instance, bool bOnlyUpdateIfNotGenerated, bool bOnlyUpdateIfLOD, bool bIgnoreCloseDist) const;
 
 	EQueuePriorityType GetUpdatePriority(const UCustomizableObjectInstance& Instance, bool bForceHighPriority) const;
@@ -817,7 +813,7 @@ public:
 
 	/** Updated at the beginning of each tick. */
 	int32 GetNumSkeletalMeshes() const;
-	
+
 	bool bReplaceDiscardedWithReferenceMesh = false;
 	
 	bool bSupport16BitBoneIndex = false;
@@ -856,7 +852,7 @@ public:
 	int32 NumSkeletalMeshes = 0;
 
 	bool bAutoCompileCommandletEnabled = false;
-	
+
 	bool bPendingLODUpdate = false;
 
 	UPROPERTY()

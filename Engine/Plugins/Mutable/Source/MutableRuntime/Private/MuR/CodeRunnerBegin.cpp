@@ -13,27 +13,20 @@
 namespace UE::Mutable::Private
 {
 	CodeRunnerBegin::CodeRunnerBegin(
-			const TSharedPtr<const FModel>& InModel,
+			const TSharedRef<FLiveInstance>& InLiveInstance,
 			const TSharedPtr<const FParameters>& InParams,
-			const TSharedPtr<FProgramCache>& InProgramCache,
-			const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
-			const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
-			const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry,
-			const TSharedPtr<FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
-			const TSharedPtr<FPassthroughObjectLoader>& InPassthroughObjectLoader,
-			const FScheduledOpInline& InRoot,
 			uint32 InLodMask) :
-		Model(InModel),
+		Model(InLiveInstance->Model),
 		Params(InParams),
-		Program(InModel->Program),
+		Program(InLiveInstance->Model->Program),
 		LodMask(InLodMask),
-		Executed(InModel->Program.OpAddress.Num()),
-		ProgramCache(InProgramCache),
-		MeshIdRegistry(InMeshIdRegistry),
-		ImageIdRegistry(InImageIdRegistry),
-		MaterialIdRegistry(InMaterialIdRegistry),
-		SkeletalMeshIdRegistry(InSkeletalMeshIdRegistry),
-		PassthroughObjectLoader(InPassthroughObjectLoader)
+		Executed(InLiveInstance->Model->Program.OpAddress.Num()),
+		ProgramCache(InLiveInstance->Cache),
+		MeshIdRegistry(InLiveInstance->MeshIdRegistry),
+		ImageIdRegistry(InLiveInstance->ImageIdRegistry),
+		MaterialIdRegistry(InLiveInstance->MaterialIdRegistry),
+		SkeletalMeshIdRegistry(InLiveInstance->SkeletalMeshIdRegistry),
+		PassthroughObjectLoader(InLiveInstance->PassthroughObjectLoader)
 	{
 	}
 

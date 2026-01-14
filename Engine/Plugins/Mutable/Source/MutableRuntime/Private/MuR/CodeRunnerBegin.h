@@ -110,15 +110,8 @@ namespace UE::Mutable::Private
 	{
 	public:
 		MUTABLERUNTIME_API CodeRunnerBegin(
-			const TSharedPtr<const FModel>& InModel,
+			const TSharedRef<FLiveInstance>& InLiveInstance,
 			const TSharedPtr<const FParameters>& InParams,
-			const TSharedPtr<FProgramCache>& InProgramCache,
-			const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
-			const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
-			const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry,
-			const TSharedPtr<FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
-			const TSharedPtr<FPassthroughObjectLoader>& InPassthroughObjectLoader,
-			const FScheduledOpInline& InRoot,
 			uint32 InLodMask);
 
 		TManagedPtr<const FInstance> RunCode(const FScheduledOpInline& Root);

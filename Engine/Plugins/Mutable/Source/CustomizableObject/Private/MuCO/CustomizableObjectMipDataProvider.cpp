@@ -106,7 +106,7 @@ namespace Impl
 
 		auto EndUpdateImage = [](TSharedPtr<FMutableImageOperationData>& OperationData)
 		{
-			// The request could be cancelled in parallel from CancelAsyncTasks and its value be changed
+			// The request could be canceled in parallel from CancelAsyncTasks and its value be changed
 			// between reading it and actually running Decrement() and RescheduleCallback(), so lock
 			FScopeLock Lock(&OperationData->CounterTaskLock);
 			if (!OperationData->bIsCancelled)
@@ -131,8 +131,15 @@ namespace Impl
 #endif
 
 		// For now, we are forcing the recreation of mutable-side instances with every update.
-		TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance = System->NewInstance(Model, OperationData->UpdateContext->ExternalResourceProvider, nullptr);
-
+		TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance = System->NewInstance(
+			Model,
+			OperationData->UpdateContext->MeshIdRegistry,
+			OperationData->UpdateContext->ImageIdRegistry,
+			OperationData->UpdateContext->MaterialIdRegistry,
+			OperationData->UpdateContext->SkeletalMeshIdRegistry,
+			OperationData->UpdateContext->ExternalResourceProvider, 
+			nullptr);
+		
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance;
 
 		// Main instance generation step
@@ -142,10 +149,6 @@ namespace Impl
 
 			Instance = System->BeginUpdate_MutableThread(LiveInstance,
 				OperationData->UpdateContext->Parameters,
-				OperationData->UpdateContext->MeshIdRegistry,
-				OperationData->UpdateContext->ImageIdRegistry,
-				OperationData->UpdateContext->MaterialIdRegistry,
-				OperationData->UpdateContext->SkeletalMeshIdRegistry,
 				OperationData->UpdateContext->State,
 				LODMask);
 			
