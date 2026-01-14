@@ -80,7 +80,7 @@ struct TStructOpsTypeTraits<FTargetingRequestHandle> : public TStructOpsTypeTrai
 *
 *	A set of tasks to be used by targeting requests to find/processes targets
 */
-USTRUCT(BlueprintType)
+USTRUCT(MinimalAPI, BlueprintType)
 struct FTargetingTaskSet
 {
 	GENERATED_BODY()
