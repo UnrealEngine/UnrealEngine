@@ -19,10 +19,7 @@
 		{
 			"Name": "SubtitlesAndClosedCaptions",
 			"Type": "Runtime",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "SubtitlesAndClosedCaptionsEditor",
