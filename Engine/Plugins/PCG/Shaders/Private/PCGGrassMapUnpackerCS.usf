@@ -51,7 +51,8 @@ RWTexture2D<float> OutUnpackedHeight;
 
 StructuredBuffer<int> InComponentHeightOffsets;
 StructuredBuffer<int2> InComponentGrassmapOffsetAndChannels;
-int InNumGlobalGrassTypes;
+StructuredBuffer<int> InOutputIndexToExportIndex;
+int InNumExportedGrassTypes;
 
 int4 InLinearTileIndexToComponentIndex[PCG_MAX_NUM_LANDSCAPE_COMPONENTS]; // Only x component used, 16 byte alignment on arrays
 uint2 InNumTiles;
@@ -63,16 +64,16 @@ uint4 InWindow; // xy == Window start coord, zw = Window end coord
 
 // Dispatch group count is ((InWindow.zw - InWindow.xy + 1) / 8, Max(1, NumGrassMaps)).
 [numthreads(THREADGROUPSIZE_X, THREADGROUPSIZE_Y, THREADGROUPSIZE_Z)]
-void PCGGrassMapUnpacker_CS(const uint3 WindowCoord_Slice : SV_DispatchThreadID)
+void PCGGrassMapUnpacker_CS(const uint3 WindowCoord_OutputSlice : SV_DispatchThreadID)
 {
-	const uint2 WindowCoord = WindowCoord_Slice.xy;
+	const uint2 WindowCoord = WindowCoord_OutputSlice.xy;
 	const uint2 FullCoord = InWindow.xy + WindowCoord;
 	if (any(FullCoord > InWindow.zw))
 	{
 		return;
 	}
 
-	const uint Slice = WindowCoord_Slice.z;
+	const uint OutputSlice = WindowCoord_OutputSlice.z;
 
 	// The rendered landscape components in the input are not in any particular order, so lookup which component index for this output tile.
 	// Clamp because we are dividing by resolution-1 and last col/row of texture will overflow.
@@ -85,19 +86,19 @@ void PCGGrassMapUnpacker_CS(const uint3 WindowCoord_Slice : SV_DispatchThreadID)
 	if (ComponentIndex == -1)
 	{
 		// First layer of threads also deals with height.
-		if (InOutputHeight == 1 && Slice == 0)
+		if (InOutputHeight == 1 && OutputSlice == 0)
 		{
 			OutUnpackedHeight[WindowCoord] = 0.0f;
 		}
 
-		OutUnpackedGrassMaps[uint3(WindowCoord, Slice)] = 0.0f;
+		OutUnpackedGrassMaps[uint3(WindowCoord, OutputSlice)] = 0.0f;
 		return;
 	}
 
 	const uint2 LocalTileCoords = uint2(FullCoord.x - TileCoords.x * (InLandscapeComponentResolution - 1), FullCoord.y - TileCoords.y * (InLandscapeComponentResolution - 1));
 
 	// Heights. The first layer threads also deal with height.
-	if (InOutputHeight == 1 && Slice == 0)
+	if (InOutputHeight == 1 && OutputSlice == 0)
 	{
 		const int ComponentXOffset = InComponentHeightOffsets[ComponentIndex];
 
@@ -108,7 +109,8 @@ void PCGGrassMapUnpacker_CS(const uint3 WindowCoord_Slice : SV_DispatchThreadID)
 	}
 
 	// Coordinates into input height & grass maps (see packing above).
-	const int2 ComponentAndGrassXOffsetAndChannel = InComponentGrassmapOffsetAndChannels[ComponentIndex * InNumGlobalGrassTypes + Slice];
+	const int ExportSlice = InOutputIndexToExportIndex[OutputSlice];
+	const int2 ComponentAndGrassXOffsetAndChannel = (ExportSlice > -1) ? InComponentGrassmapOffsetAndChannels[ComponentIndex * InNumExportedGrassTypes + ExportSlice] : -1;
 	if (ComponentAndGrassXOffsetAndChannel.x != -1)
 	{
 		const uint ComponentXOffset = ComponentAndGrassXOffsetAndChannel.x;
@@ -118,14 +120,19 @@ void PCGGrassMapUnpacker_CS(const uint3 WindowCoord_Slice : SV_DispatchThreadID)
 		const uint2 InputCoords = uint2(LocalTileCoords.x + ComponentXOffset, LocalTileCoords.y);
 
 		// Grass maps
-		OutUnpackedGrassMaps[uint3(WindowCoord, Slice)] = InPackedGrassMaps[InputCoords][ExportChannelIndex];
+		OutUnpackedGrassMaps[uint3(WindowCoord, OutputSlice)] = InPackedGrassMaps[InputCoords][ExportChannelIndex];
 
 		// TODO: position of height data can move around based on slices, so also needs to be in mapping somehow
 		// Heights. The first layer threads also deal with height.
-		if (InOutputHeight == 1 && Slice == 0)
+		if (InOutputHeight == 1 && OutputSlice == 0)
 		{
 			const float RelativeHeight = (UnpackHeight(InPackedGrassMaps[InputCoords].xy) - LANDSCAPE_MID_VALUE) * InLandscapeGridScale.z * TERRAIN_ZSCALE;
 			OutUnpackedHeight[WindowCoord] = RelativeHeight + InLandscapeLocationZ;
 		}
+	}
+	else
+	{
+		// Grass map was not exported, write 0. Happens if for example user specifies a grass type name that isn't present on any of the landscape components.
+		OutUnpackedGrassMaps[uint3(WindowCoord, OutputSlice)] = 0.0f;
 	}
 }

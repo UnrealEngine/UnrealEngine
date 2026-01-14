@@ -63,9 +63,13 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bOverrideFromInput", PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
 	FPCGAttributePropertyInputSelector GrassTypesAttribute;
 
-	/** If toggled, will only generate grass types which are not selected. */
+	/** Only generate grass types which are not selected. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	bool bExcludeSelectedGrassTypes = true;
+
+	/** Output texture data for each selected grass type. Outputs black for grass types that are not present. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "!bExcludeSelectedGrassTypes"))
+	bool bOutputDataForEachSelectedGrassType = false;
 
 	/** Skip CPU readback of emitted textures during initialization of the texture datas. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
@@ -99,12 +103,14 @@ public:
 	TRefCountPtr<IPooledRenderTarget> HeightHandle = nullptr;
 	TRefCountPtr<IPooledRenderTarget> GrassMapHandle = nullptr;
 
-	/** List of the grass types selected for generation. We have to hold their texture index as well, since
-	 * this array could be sparse, but the actual texture array we produce will always have all the grass types.
-	 */
-	TArray<TTuple<TWeakObjectPtr<ULandscapeGrassType>, /*TextureIndex=*/int32>> SelectedGrassTypes;
+	/** The grass types passed to the grass exporter. Each of these grass types is present on at least one of the landscape components. */
+	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypesToExport;
 
-	TArray<TObjectPtr<ULandscapeGrassType>> GlobalGrassTypes;
+	/** The grass types to output from the node. Grass types that were not present on the overlapping landscape components will emit empty/black texture data. */
+	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypesToOutput;
+
+	/** Maps output grass type indices to exported grass type indices. */
+	TArray<int32> OutputIndexToExportIndex;
 
 	TWeakObjectPtr<ALandscape> Landscape;
 	TArray<TWeakObjectPtr<ULandscapeComponent>> LandscapeComponents;
@@ -134,6 +140,8 @@ public:
 
 	FTransform OutputTextureTransform;
 
+	TObjectPtr<UTexture> BlackTexture;
+
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
 
@@ -143,6 +151,10 @@ public:
 	int32 NumGrassTypes = 0;
 	UE_DEPRECATED(5.8, "Use Landscape")
 	TWeakObjectPtr<ALandscapeProxy> LandscapeProxy = nullptr;
+	UE_DEPRECATED(5.8, "No longer used")
+	TArray<TTuple<TWeakObjectPtr<ULandscapeGrassType>, int32>> SelectedGrassTypes;
+	UE_DEPRECATED(5.8, "No longer used")
+	TArray<TObjectPtr<ULandscapeGrassType>> GlobalGrassTypes;
 };
 
 class FPCGGenerateLandscapeTexturesElement : public IPCGElement

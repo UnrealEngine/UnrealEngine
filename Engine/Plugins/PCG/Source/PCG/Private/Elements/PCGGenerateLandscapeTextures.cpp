@@ -68,6 +68,7 @@ UPCGGenerateLandscapeTexturesSettings::UPCGGenerateLandscapeTexturesSettings()
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
 	{
 		bGenerateHeightMap = true;
+		bOutputDataForEachSelectedGrassType = true;
 	}
 }
 
@@ -157,10 +158,12 @@ EPCGChangeType UPCGGenerateLandscapeTexturesSettings::GetChangeTypeForProperty(c
 }
 #endif // WITH_EDITOR
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FPCGGenerateLandscapeTexturesContext::~FPCGGenerateLandscapeTexturesContext()
 {
 	delete LandscapeGrassWeightExporter;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FPCGGenerateLandscapeTexturesContext::AddExtraStructReferencedObjects(FReferenceCollector& Collector)
 {
@@ -169,26 +172,20 @@ void FPCGGenerateLandscapeTexturesContext::AddExtraStructReferencedObjects(FRefe
 		Collector.AddReferencedObject(HeightTextureData);
 	}
 
-	for (TObjectPtr<UPCGTextureData>& Data : GrassMapTextureDatas)
-	{
-		if (Data)
-		{
-			Collector.AddReferencedObject(Data);
-		}
-	}
-
 	if (GrassMapTextureArrayData)
 	{
 		Collector.AddReferencedObject(GrassMapTextureArrayData);
 	}
 
-	for (TObjectPtr<UTexture>& Texture : TexturesToStream)
+	if (BlackTexture)
 	{
-		if (Texture)
-		{
-			Collector.AddReferencedObject(Texture);
-		}
+		Collector.AddReferencedObject(BlackTexture);
 	}
+
+	Collector.AddReferencedObjects(GrassMapTextureDatas);
+	Collector.AddReferencedObjects(TexturesToStream);
+	Collector.AddReferencedObjects(GrassTypesToExport);
+	Collector.AddReferencedObjects(GrassTypesToOutput);
 }
 
 void FPCGGenerateLandscapeTexturesElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
@@ -286,8 +283,19 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			}
 		}
 
+		// If we're using an inclusion list, initialize the grass types to output to nulls, one for each selection entry. The entries will be replaced as grass types are encountered below.
+		const bool bOutputDataForEachSelectedGrassType = !Settings->bExcludeSelectedGrassTypes && Settings->bOutputDataForEachSelectedGrassType;
+		if (bOutputDataForEachSelectedGrassType)
+		{
+			Context->GrassTypesToOutput.SetNum(SelectedGrassTypes.Num());
+
+			Context->OutputIndexToExportIndex.SetNumUninitialized(SelectedGrassTypes.Num());
+			FMemory::Memset(Context->OutputIndexToExportIndex.GetData(), -1, Context->OutputIndexToExportIndex.Num() * Context->OutputIndexToExportIndex.GetTypeSize());
+		}
+
 		const FBox GenerationBounds = ExecutionSource->GetExecutionState().GetBounds();
 		TArray<ULandscapeComponent*> OverlappingComponents;
+		TSet<TObjectPtr<ULandscapeGrassType>> ProcessedGrassTypes;
 
 		for (const TSoftObjectPtr<ALandscapeProxy>& LandscapeProxyPtr : LandscapeData->Landscapes)
 		{
@@ -334,9 +342,44 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 							break;
 						}
 
-						for (auto& GrassType : LandscapeComponent->GetGrassTypes())
+						FString GrassName; // Used in loop but hoisted for efficiency
+
+						for (const TObjectPtr<ULandscapeGrassType>& GrassType : LandscapeComponent->GetGrassTypes())
 						{
-							Context->GlobalGrassTypes.AddUnique(GrassType);
+							if (ProcessedGrassTypes.Contains(GrassType))
+							{
+								continue;
+							}
+
+							ProcessedGrassTypes.Add(GrassType);
+
+							GrassType->GetName(GrassName);
+							const int32 IndexInSelection = SelectedGrassTypes.IndexOfByKey(GrassName);
+							const bool bIsSelectedLayer = IndexInSelection != INDEX_NONE;
+
+							// Register the grass type if it is included or not excluded.
+							if (bIsSelectedLayer != Settings->bExcludeSelectedGrassTypes)
+							{
+								const int32 SizeBefore = Context->GrassTypesToExport.Num();
+								Context->GrassTypesToExport.AddUnique(GrassType);
+
+								// Update grass type lists if this grass type is newly added.
+								if (Context->GrassTypesToExport.Num() > SizeBefore)
+								{
+									if (bOutputDataForEachSelectedGrassType)
+									{
+										// If we need to follow the prescribed list of grass types, fill in the entry here.
+										Context->GrassTypesToOutput[IndexInSelection] = GrassType;
+										Context->OutputIndexToExportIndex[IndexInSelection] = Context->GrassTypesToExport.Num() - 1;
+									}
+									else
+									{
+										// Otherwise build list of grass types as we encounter them, if they are not filtered out by the include/exclude list.
+										Context->GrassTypesToOutput.Add(GrassType);
+										Context->OutputIndexToExportIndex.Add(Context->GrassTypesToExport.Num() - 1);
+									}
+								}
+							}
 						}
 
 						LandscapeComponent->UpdateGrassTypes();
@@ -385,26 +428,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			}
 		}
 
-		// Filter grass types based on selected/excluded.
-		FString GrassTypeName;
-		GrassTypeName.Reserve(256);
-
-		for (int GrassTypeIndex = 0; GrassTypeIndex < Context->GlobalGrassTypes.Num(); ++GrassTypeIndex)
-		{
-			if (const TObjectPtr<ULandscapeGrassType>& GrassType = Context->GlobalGrassTypes[GrassTypeIndex])
-			{
-				GrassType->GetName(GrassTypeName);
-
-				const bool bIsSelectedLayer = SelectedGrassTypes.Contains(GrassTypeName);
-
-				if (bIsSelectedLayer != Settings->bExcludeSelectedGrassTypes)
-				{
-					Context->SelectedGrassTypes.Emplace(GrassType, GrassTypeIndex);
-				}
-			}
-		}
-
-		if (!Context->Landscape.Get() || Context->LandscapeComponents.IsEmpty() || (Context->SelectedGrassTypes.IsEmpty() && !Settings->bGenerateHeightMap))
+		if (!Context->Landscape.Get() || Context->LandscapeComponents.IsEmpty() || (Context->GrassTypesToOutput.IsEmpty() && !Settings->bGenerateHeightMap))
 		{
 			return true;
 		}
@@ -427,7 +451,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 						Context->TexturesToStream.Add(HeightMap);
 					}
 
-					if (Context->GlobalGrassTypes.Num() > 0)
+					if (Context->GrassTypesToOutput.Num() > 0)
 					{
 						const ERHIFeatureLevel::Type FeatureLevel = World->GetFeatureLevel();
 						for (UTexture2D* WeightmapTexture : LandscapeComponent->GetRenderedWeightmapTexturesForFeatureLevel(FeatureLevel))
@@ -551,7 +575,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 		}
 
 		UE::Landscape::Grass::EGrassWeightExporterFlags Flags = UE::Landscape::Grass::EGrassWeightExporterFlags::None;
-		if (!Context->GlobalGrassTypes.IsEmpty())
+		if (!Context->GrassTypesToExport.IsEmpty())
 		{
 			Flags |= UE::Landscape::Grass::EGrassWeightExporterFlags::NeedsGrassmap;
 		}
@@ -564,7 +588,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			Landscape, 
 			LandscapeComponents,
 			Flags,
-			Context->GlobalGrassTypes, 
+			Context->GrassTypesToExport,
 			/*InRequestedHeightMips = */{});
 
 		const FIntPoint& OutputTextureSize = Context->LandscapeGrassWeightExporter->GetTargetSize();
@@ -639,6 +663,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			, LandscapeComponentExtent=Context->LandscapeComponentExtent
 			, LandscapeTileCoords = MoveTemp(LandscapeTileCoords)
 			, LandscapeComponentKeys = MoveTemp(LandscapeComponentKeys)
+			, OutputIndexToExportIndex = MoveTemp(Context->OutputIndexToExportIndex)
 			, LandscapeComponentResolution
 			, LandscapeGridScale
 			, LandscapeZ
@@ -673,7 +698,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			Context->LandscapeGrassWeightExporter->RenderLandscapeComponentToTexture_RenderThread(GraphBuilder, GrassMapTexture);
 
 			// Must have at least one slice to be a valid resource.
-			const uint32 NumOutputSlices = FMath::Max(Context->GlobalGrassTypes.Num(), 1);
+			const uint32 NumOutputSlices = FMath::Max(Context->GrassTypesToOutput.Num(), 1);
 
 			FRDGTextureDesc GrassHeightMapDesc = FRDGTextureDesc::Create2D(
 				bGenerateHeightMap ? OutputResolution : FIntPoint(1, 1), // No default system texture usable for UAV, so always create but with 1x1 resolution
@@ -706,7 +731,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			Parameters->InLandscapeComponentResolution = LandscapeComponentResolution;
 			Parameters->InOutputHeight = bGenerateHeightMap ? 1u : 0u;
 			Parameters->InWindow = FUintVector4(WindowStart.X, WindowStart.Y, WindowEnd.X, WindowEnd.Y);
-			Parameters->InNumGlobalGrassTypes = Context->GlobalGrassTypes.Num();
+			Parameters->InNumExportedGrassTypes = Context->GrassTypesToExport.Num();
 
 			// Initialize to invalid component indices.
 			for (int Index = 0; Index < FPCGGrassMapUnpackerCS::MaxNumLandscapeComponents; ++Index)
@@ -748,20 +773,20 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			Parameters->InComponentHeightOffsets = GraphBuilder.CreateSRV(ComponentHeightOffsetsBuffer);
 
 			FRDGBufferRef ComponentGrassmapOffsetAndChannelsBuffer;
-			if (!Context->GlobalGrassTypes.IsEmpty())
+			if (!Context->GrassTypesToExport.IsEmpty())
 			{
 				// For each component, for each grass type, X offset for where to find the grass data in the grass texture (.x) and on which channel (.y)
 				//  It's possible a grass map is absent from a given component, in which case, the offset and channel will be set to -1
 				TArray<FIntVector2> ComponentGrassmapOffsetAndChannels;
-				ComponentGrassmapOffsetAndChannels.Reserve(LandscapeComponentKeys.Num() * Context->GlobalGrassTypes.Num());
+				ComponentGrassmapOffsetAndChannels.Reserve(LandscapeComponentKeys.Num() * Context->GrassTypesToExport.Num());
 				for (int32 ComponentIndex = 0; ComponentIndex < LandscapeComponentKeys.Num(); ++ComponentIndex)
 				{
-					for (int32 GrassmapIndex = 0; GrassmapIndex < Context->GlobalGrassTypes.Num(); ++GrassmapIndex)
+					for (int32 GrassmapIndex = 0; GrassmapIndex < Context->GrassTypesToExport.Num(); ++GrassmapIndex)
 					{
 						FIntVector2& ComponentGrassmapOffsetAndChannel = ComponentGrassmapOffsetAndChannels.Add_GetRef(FIntVector2(-1, -1));
 
 						TValueOrError<TPair<FIntRect /*OutputRect*/, uint8 /*ChannelIndex*/>, FLandscapeGrassWeightExporter_RenderThread::EGrassmapTextureInfoError> TextureInfo =
-							Context->LandscapeGrassWeightExporter->GetTextureInfoForGrass(LandscapeComponentKeys[ComponentIndex], Context->GlobalGrassTypes[GrassmapIndex]);
+							Context->LandscapeGrassWeightExporter->GetTextureInfoForGrass(LandscapeComponentKeys[ComponentIndex], Context->GrassTypesToExport[GrassmapIndex]);
 						if (TextureInfo.HasError())
 						{
 							// It can fail, but only if that's because the grass map is absent from this component
@@ -776,7 +801,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 						}
 					}
 				}
-				check(ComponentGrassmapOffsetAndChannels.Num() == LandscapeComponentKeys.Num() * Context->GlobalGrassTypes.Num());
+				check(ComponentGrassmapOffsetAndChannels.Num() == LandscapeComponentKeys.Num() * Context->GrassTypesToExport.Num());
 				ComponentGrassmapOffsetAndChannelsBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("PCGGenerateLandscapeTexturesComponentGrassmapOffsetAndChannels"), ComponentGrassmapOffsetAndChannels);
 			}
 			else
@@ -784,6 +809,17 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 				ComponentGrassmapOffsetAndChannelsBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FIntVector2));;
 			}
 			Parameters->InComponentGrassmapOffsetAndChannels = GraphBuilder.CreateSRV(ComponentGrassmapOffsetAndChannelsBuffer);
+
+			FRDGBufferRef OutputIndexToExportIndexBuffer;
+			if (!OutputIndexToExportIndex.IsEmpty())
+			{
+				OutputIndexToExportIndexBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("PCGGenerateLandscapeTexturesOutputIndexToExportIndex"), OutputIndexToExportIndex);
+			}
+			else
+			{
+				OutputIndexToExportIndexBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(int32));
+			}
+			Parameters->InOutputIndexToExportIndex = GraphBuilder.CreateSRV(OutputIndexToExportIndexBuffer);
 
 			TShaderMapRef<FPCGGrassMapUnpackerCS> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
 			const int GroupCountX = FMath::DivideAndRoundUp<int>(OutputResolution.X, FPCGGrassMapUnpackerCS::ThreadGroupDim);
@@ -847,7 +883,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 		else
 		{
 			// Create the texture data objects if they haven't been created already. There should be one per selected grass type.
-			for (int DataIndex = 0; DataIndex < Context->SelectedGrassTypes.Num(); ++DataIndex)
+			for (int DataIndex = 0; DataIndex < Context->GrassTypesToOutput.Num(); ++DataIndex)
 			{
 				Context->GrassMapTextureDatas.Add(FPCGContext::NewObject_AnyThread<UPCGTextureData>(Context));
 			}
@@ -880,18 +916,37 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 		}
 		else
 		{
-			for (int DataIndex = 0; DataIndex < Context->SelectedGrassTypes.Num(); ++DataIndex)
+			for (int DataIndex = 0; DataIndex < Context->GrassTypesToOutput.Num(); ++DataIndex)
 			{
 				check(Context->GrassMapTextureDatas.IsValidIndex(DataIndex));
 				UPCGTextureData* TextureData = Context->GrassMapTextureDatas[DataIndex];
 				check(TextureData);
 
-				// Poll initialize (fine to be called even when initialization was already complete).
-				bAllTexturesInitialized &= TextureData->Initialize(
-					Context->GrassMapHandle,
-					/*TextureIndex=*/Context->SelectedGrassTypes[DataIndex].Get<1>(),
-					Context->OutputTextureTransform,
-					Settings->bSkipReadbackToCPU);
+				const int32 ExportIndex = Context->GrassTypesToOutput[DataIndex] ? Context->GrassTypesToExport.IndexOfByKey(Context->GrassTypesToOutput[DataIndex]) : INDEX_NONE;
+
+				if (ExportIndex != INDEX_NONE)
+				{
+					// Poll initialize (fine to be called even when initialization was already complete).
+					bAllTexturesInitialized &= TextureData->Initialize(
+						Context->GrassMapHandle,
+						/*TextureIndex=*/DataIndex,
+						Context->OutputTextureTransform,
+						Settings->bSkipReadbackToCPU);
+				}
+				else
+				{
+					if (!Context->BlackTexture)
+					{
+						// Expectation is this case should be rare, and black texture generally always loaded.
+						Context->BlackTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+					}
+
+					bAllTexturesInitialized &= TextureData->Initialize(
+						Context->BlackTexture,
+						/*TextureIndex=*/0,
+						Context->OutputTextureTransform,
+						Settings->bSkipReadbackToCPU);
+				}
 			}
 		}
 	}
@@ -946,7 +1001,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 	}
 	else
 	{
-		for (int DataIndex = 0; DataIndex < Context->SelectedGrassTypes.Num(); ++DataIndex)
+		for (int DataIndex = 0; DataIndex < Context->GrassTypesToOutput.Num(); ++DataIndex)
 		{
 			check(Context->GrassMapTextureDatas.IsValidIndex(DataIndex));
 			UPCGTextureData* TextureData = Context->GrassMapTextureDatas[DataIndex];
@@ -964,7 +1019,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 
 			FString GrassTypeName = TEXT("");
 
-			if (ULandscapeGrassType* GrassType = Context->SelectedGrassTypes[DataIndex].Get<0>().Get())
+			if (ULandscapeGrassType* GrassType = Context->GrassTypesToOutput[DataIndex].Get())
 			{
 				GrassType->GetName(GrassTypeName);
 			}
@@ -972,6 +1027,11 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 			if (!GrassTypeName.IsEmpty())
 			{
 				OutTaggedData.Tags.Add(PCGComputeHelpers::GetPrefixedDataLabel(GrassTypeName));
+			}
+			else if (!Settings->bExcludeSelectedGrassTypes && Settings->SelectedGrassTypes.IsValidIndex(DataIndex))
+			{
+				// We are using inclusion list, look up name
+				OutTaggedData.Tags.Add(PCGComputeHelpers::GetPrefixedDataLabel(Settings->SelectedGrassTypes[DataIndex]));
 			}
 			else
 			{
