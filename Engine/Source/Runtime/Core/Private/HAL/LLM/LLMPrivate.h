@@ -10,14 +10,12 @@
 #include "Containers/Set.h"
 #include "Containers/SortedMap.h"
 #include "HAL/CriticalSection.h"
-#include "HAL/LLM/AllocationGroup.h"
 #include "HAL/LLM/LLMPrivateDefines.h"
 #include "HAL/LLM/MemoryUtils.h"
 #include "HAL/PlatformMutex.h"
 #include "Misc/Optional.h"
 #include "Misc/ScopeRWLock.h"
 #include "ProfilingDebugging/CsvProfiler.h"
-#include "Templates/Function.h"
 
 void GlobalRegisterTagDeclaration(FLLMTagDeclaration& TagDeclaration);
 
@@ -274,7 +272,6 @@ private:
 	FArchive* Archive;
 	double LastWriteTime;
 	int32 WriteCount;
-	int32 HeaderMaxSize;
 	ELLMTracker Tracker;
 	bool bRegisteredFlushDelegate;
 };
@@ -323,49 +320,36 @@ class FLLMThreadState
 {
 public:
 	FLLMThreadState();
-	~FLLMThreadState();
 
 	void Clear();
 
 	void PushTag(const FTagData* TagData, ELLMTagSet TagSet);
 	void PopTag(ELLMTagSet TagSet);
 	const FTagData* GetTopTag(ELLMTagSet TagSet) const;
-	void TrackAllocation(const void* Ptr, int64 Size, FLLMGlobals& LLMRef, ELLMTracker Tracker,
-		ELLMAllocType AllocType, bool bTrackInMemPro, FAllocationGroup*& OutGroup);
-	FAllocationGroupTrackingData& FindOrAddTrackingData(const FActiveTags& ActiveTags,
-		FAllocationGroup* AllocationGroup);
+	void TrackAllocation(const void* Ptr, int64 Size, ELLMTracker Tracker, ELLMAllocType AllocType,
+		const FTagData* TagData, const FTagData* AssetTagData, const FTagData* AssetClassTagData, const FTagData* UObjectClassesTagData, bool bTrackInMemPro);
 	void TrackFree(const void* Ptr, int64 Size, ELLMTracker Tracker, ELLMAllocType AllocType,
-		FAllocationGroup* AllocationGroup, bool bTrackInMemPro);
-	void TrackMemory(int64 Amount, FLLMGlobals& LLMRef, ELLMTracker Tracker, ELLMAllocType AllocType,
+		const FTagData* TagData, const FTagData* AssetTagData, const FTagData* AssetClassTagData, const FTagData* UObjectClassesTagData, bool bTrackInMemPro);
+	void TrackMemory(int64 Amount, ELLMTracker Tracker, ELLMAllocType AllocType,
 		const FTagData* TagData);
-	void TrackMoved(const void* Dest, const void* Source, int64 Size, ELLMTracker Tracker,
-		FAllocationGroup* AllocationGroup);
+	void TrackMoved(const void* Dest, const void* Source, int64 Size, ELLMTracker Tracker, const FTagData* TagData);
+	void IncrTag(const FTagData* Tag, int64 Amount);
 
-	void LockSharedData(bool bLock);
-	void FetchAndClearTagSizes(FMapActiveTagsToAllocationGroupTrackingData& OutDatas, int64* OutAllocTypeAmounts,
-		EPruningLevel PruningLevel);
+	void PropagateChildSizesToParents();
+	void OnTagsResorted(FTagDataArray& OldTagDatas);
+	void LockTags(bool bLock);
+	void FetchAndClearTagSizes(FTrackerTagSizeMap& TagSizes, int64* InAllocTypeAmounts, bool bTrimAllocations);
 
 	void ClearAllocTypeAmounts();
 
-	FActiveTags GetActiveTags(FLLMGlobals& LLMRef) const;
-	void BeginActiveSetsChange(
-		TArray<FAllocationGroupTrackingData, FDefaultLLMAllocator>& AllocationGroupTrackingDatas);
-	void EndActiveSetsChange(const FActiveTags& NewDefaults,
-		TArray<FAllocationGroupTrackingData, FDefaultLLMAllocator>& AllocationGroupTrackingDatas);
-
-	// Either LLMRef.AllocationGroupsMutex or this->ThreadAllocationGroupsMutex must be held around read/write
-	// of ActiveTagsToTrackingData and AllocTypeAmounts, because the Update thread enters a write lock on those
-	// two locks (AllocationGroupsMutex entered first) when read/writing ActiveTagsToTrackingData and
-	// AllocTypeAmounts from the update thread. ThreadAllocationGroupsMutex should be preferred when possible to avoid
-	// blocking other threads. All other data on FLLMThreadState are accessed only from the thread that owns the
+	// AllocationsLock must be held around read/write of Allocations and AllocTypeAmounts, because these are read/write
+	// from the Update thread. All other data on FLLMThreadState are accessed only from the thread that owns the
 	// FLLMThreadState and do not require a lock.
-	// These locks are also used to implement our contract that we guarantee for the Update thread's modification
-	// of TagDatas and AllocationGroups which it does while holding FLLMTracker::LockAllThreadsSharedData: we must not
-	// dereference any FTagData* or FAllocationGroup* held by the FLLMThreadState unless we have entered the global
-	// AllocationGroupsMutex.
+	// AllocationsLock is also used to guarantee our contract provided to FLLMTracker::LockAllThreadTags: We must not
+	// dereference any FTagData* held by the FLLMThreadState unless we have entered AllocationsLock.
 	FConstTagDataArray TagStack[static_cast<int32>(ELLMTagSet::Max)];
-	FMapActiveTagsToAllocationGroupTrackingData ActiveTagsToTrackingData;
-	UE::FPlatformRecursiveMutex ThreadAllocationGroupsMutex;
+	FThreadTagSizeMap Allocations;
+	FCriticalSection AllocationsLock;
 
 	int8 PausedCounter[(int32)ELLMAllocType::Count];
 	int64 AllocTypeAmounts[(int32)ELLMAllocType::Count];
@@ -426,18 +410,47 @@ public:
 	struct FLowLevelAllocInfo
 	{
 	public:
-		void SetGroup(FAllocationGroup* AllocationGroup);
-		FAllocationGroup* GetGroup(FLLMGlobals& InLLMRef) const;
-		int32 GetCompressedTag() const;
+		FLowLevelAllocInfo();
+
+		static int32 GetIndexFromTagSet(ELLMTagSet InTagSet);
+
+		void SetTag(const FTagData* InTag, FLLMGlobals& InLLMRef
+#if LLM_ALLOW_ASSETS_TAGS || LLM_ALLOW_UOBJECTCLASSES_TAGS
+			, ELLMTagSet InTagSet = ELLMTagSet::None
+#endif
+		);
+
+		const FTagData* GetTag(FLLMGlobals& InLLMRef
+#if LLM_ALLOW_ASSETS_TAGS || LLM_ALLOW_UOBJECTCLASSES_TAGS
+			, ELLMTagSet InTagSet = ELLMTagSet::None
+#endif
+		) const;
+
+#if LLM_ENABLED_FULL_TAGS
+		int32 GetCompressedTag(ELLMTagSet InTagSet = ELLMTagSet::None) const;
+		void SetCompressedTag(int32 InTag, ELLMTagSet InTagSet = ELLMTagSet::None);
+#else
+		ELLMTag GetCompressedTag();
+		void SetCompressedTag(ELLMTag InTag);
+#endif
 
 	private:
-#if LLM_ALLOW_NAMES_TAGS
-		// Even with name-based tags we are still partially compressed - the allocation records the AllocationGroup's
-		// index (4 bytes) rather than the full AllocationGroup pointer (8 bytes).
-		int32 Group = -1;
+#if LLM_ENABLED_FULL_TAGS
+		// Even with arbitrary tags we are still partially compressed - the allocation records the tag's index
+		// (4 bytes) rather than the full tag pointer (8 bytes) or the tag's name (12 bytes).
+#if !LLM_ALLOW_ASSETS_TAGS && !LLM_ALLOW_UOBJECTCLASSES_TAGS
+		int32 Tag = 0;
+#else
+		int32 Tag[LLM_TAGSET_MAX];
+
+		static_assert(LLM_TAGSET_MAX <= 3,
+			"Incrementing the maximum amount of TagSet enums that can be defined at the same time adds 4 bytes of LLM overhead memory FOR EVERY ACTIVE ALLOCATION (e.g. 10 million * 4 == 40 million bytes). "
+			"Do not add them without measuring the cost of the overhead in the cook and runtime of large projects.");
+#endif // LLM_ALLOW_ASSETS_TAGS
 #else
 		ELLMTag Tag = ELLMTag::Untagged;
 #endif
+		static const int32 InvalidCompressedTagValue = -1;
 	};
 
 	typedef LLMMap<PointerKey, uint32, FLowLevelAllocInfo, LLMNumAllocsType> FLLMAllocMap;  // pointer, size, info, Capacity SizeType
@@ -446,13 +459,8 @@ public:
 	void Update();
 	void UpdateThreads();
 	void OnTagsResorted(FTagDataArray& OldTagDatas);
-	void LockAllThreadsSharedData(bool bLock);
-	void BeginActiveSetsChange(
-		TArray<TArray<FAllocationGroupTrackingData, FDefaultLLMAllocator>, FDefaultLLMAllocator>& ThreadStateAllocationGroupTrackingDatas);
-	void EndActiveSetsChange(const FActiveTags& NewDefaults,
-		TArray<TArray<FAllocationGroupTrackingData, FDefaultLLMAllocator>, FDefaultLLMAllocator>& ThreadStateAllocationGroupTrackingDatas);
+	void LockAllThreadTags(bool bLock);
 
-	void FetchAndClearTagSizes(bool bUpdatePruning);
 	void CaptureTagSnapshot();
 	void ClearTagSnapshot();
 
@@ -478,19 +486,12 @@ public:
 		return TrackedTotal;
 	}
 
-	/**
-	 * Slow function for callers that need to examine every allocation. Thread-safe. Call outside of any LLM locks, and
-	 * in callback do not call LLM functions or allocate normally (use LLM internal allocator instead).
-	 */
-	void EnumerateAllocations(TFunctionRef<void(void* Ptr, int64 Size, FAllocationGroup* Group)> Callback);
-
 protected:
 	FLLMThreadState* GetOrCreateState();
 	FLLMThreadState* GetState();
-	void TrackAllocationInActiveTags(const void* Ptr, int64 Size, ELLMAllocType AllocType, FLLMThreadState* State, bool bTrackInMemPro);
+	void TrackAllocation(const void* Ptr, int64 Size, const FTagData* ActiveTagData, ELLMAllocType AllocType, FLLMThreadState* State, bool bTrackInMemPro);
 	void TrackMemoryOfActiveTag(int64 Amount, const FTagData* TagData, ELLMAllocType AllocType, FLLMThreadState* State);
-	void FetchAndClearTagSizes_UpdateGroupAllocs(FAllocationGroup& AllocationGroup,
-		const FAllocationGroupTrackingData& TrackingData, EPruningLevel PruningLevel);
+
 	FLLMGlobals& LLMRef;
 
 	ELLMTracker Tracker;
@@ -592,10 +593,7 @@ public:
 	void FinishInitializeInner();
 
 	// Functions for use by types within LLMPrivate
-	/** Accessor for the singleton FLLMGlobals for LLM code that does not already have a reference to it. */
 	static FLLMGlobals& GetInner();
-	/** Return the index in FActiveTags structures that corresponds to TagSet, or -1 if TagSet is not enabled. */
-	int32 GetIndexInFActiveTags(ELLMTagSet TagSet);
 
 private:
 	FLLMGlobals();
@@ -621,17 +619,12 @@ private:
 	* Creates the subset of tags necessary to record allocations during GMalloc and FName construction
 	*/
 	void BootstrapTagDatas();
-	void BootstrapAllocationGroups();
 	void InitializeTagDatas_SetLLMTagNames();
 	void InitializeTagDatas_FinishRegister();
 	void InitializeTagDatas();
 	void ClearTagDatas();
-	void ClearAllocationGroups();
-	void OnActiveSetsInitialized(const FTagData* DefaultTags[static_cast<uint8>(ELLMTagSet::Max)]);
 	void RegisterTagDeclaration(FLLMTagDeclaration& TagDeclaration);
-	FTagData& RegisterTagData(FName Name, FName DisplayName, FName ParentName, FName StatName, FName SummaryStatName,
-		bool bHasEnumTag, ELLMTag EnumTag, bool bIsStatTag, ETagReferenceSource ReferenceSource,
-		ELLMTagSet TagSet = ELLMTagSet::None);
+	FTagData& RegisterTagData(FName Name, FName DisplayName, FName ParentName, FName StatName, FName SummaryStatName, bool bHasEnumTag, ELLMTag EnumTag, bool bIsStatTag, ETagReferenceSource ReferenceSource, ELLMTagSet TagSet = ELLMTagSet::None);
 	/** Construct if not yet done the data on the given FTagData that relies on the presence of other TagDatas */
 	void FinishConstruct(FTagData* TagData, ETagReferenceSource ReferenceSource);
 	void ReportDuplicateTagName(FTagData* TagData, ETagReferenceSource ReferenceSource);
@@ -646,9 +639,6 @@ private:
 		ETagReferenceSource ReferenceSource = ETagReferenceSource::FunctionAPI);
 	const FTagData* FindTagData(FName Name, ELLMTagSet TagSet,
 		ETagReferenceSource ReferenceSource = ETagReferenceSource::FunctionAPI);
-	const FTagData* FindOrAddDefaultTagData(ELLMTagSet TagSet);
-	FAllocationGroup* FindOrAddAllocationGroup(const UE::LLMPrivate::FActiveTags& ActiveTags);
-	FAllocationGroup* FindAllocationGroupForCompressedAllocInfo(ELLMTag Tag);
 
 	friend class ::FLLMPauseScope;
 	friend class ::FLLMScope;
@@ -670,27 +660,12 @@ private:
 	FTagDataNameMap* TagDataNameMap;
 	/** Array to Map from ELLMTag to the TagData for that tag, used to handle LLM_SCOPE with ELLMTag */
 	FTagData** TagDataEnumMap;
-	/** All AllocationGroups that have been constructed, indexed by AllocationGroup->GetIndex() */
-	FAllocationGroupArray* AllocationGroups;
-	/** AllocationGroups that were pruned and reset, used as an allocation pool. */
-	FAllocationGroupArray* AllocationGroupsFreeList;
-	/** AllocationGroups that have 0 refcount and should be considered for pruning. */
-	FAllocationGroupSet* AllocationGroupsUnreferencedSet;
-	/** Mapping from TagSetValue to AllocationGroup, only contains active AllocationGroups. */
-	FMapActiveTagsToAllocationGroup* ActiveTagsToAllocationGroup;
 
 	UE::LLMPrivate::FTagFilter* TraceTagFilter;
 
 	FLLMTracker* Trackers[static_cast<int32>(ELLMTracker::Max)];
 
 	mutable UE::FPlatformSharedMutex TagDataMutex;
-	/**
-	 * Guards ActiveTagsToAllocationGroup, AllocationGroupsFreeList, and AllocationGroupsUnreferencedSet. Potentially
-	 * read-locked or write-locked on every allocation; threads cache the read of the containers to avoid contention.
-	 **/
-	mutable UE::FPlatformSharedMutex AllocationGroupsMutex;
-	/** Guards AllocationGroups. Read-locked on every call to Free, so we avoid write-locking it whenever possible .*/
-	mutable UE::FPlatformSharedMutex AllocationGroupsIndexMutex;
 	UE::FPlatformRecursiveMutex UpdateMutex;
 	UE::FPlatformRecursiveMutex BootstrapMutex;
 

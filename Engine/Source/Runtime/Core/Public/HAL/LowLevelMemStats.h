@@ -53,10 +53,9 @@
 #endif //ENABLE_LOW_LEVEL_MEM_TRACKER && STATS
 
 /**
- * LLM require-Stats scope macros. These are noops if LLM or STATS is defined out, and when defined in, are inactive unless
- * toggled on by LLM command line options.
+ * LLM Stat scope macros (these are noops if LLM is disabled or if LLM stat tags are disabled)
  */
-#if ENABLE_LOW_LEVEL_MEM_TRACKER && STATS
+#if ENABLE_LOW_LEVEL_MEM_TRACKER && LLM_ENABLED_STAT_TAGS
 #define LLM_SCOPED_TAG_WITH_STAT(Stat, Tracker) FLLMScope SCOPE_NAME(GET_STATFNAME(Stat), true /* bIsStatTag */, ELLMTagSet::None, Tracker);
 #define LLM_SCOPED_TAG_WITH_STAT_IN_SET(Stat, Set, Tracker) FLLMScope SCOPE_NAME(GET_STATFNAME(Stat), true /* bIsStatTag */, Set, Tracker);
 #define LLM_SCOPED_TAG_WITH_STAT_NAME(StatName, Tracker) FLLMScope SCOPE_NAME(StatName, true /* bIsStatTag */, ELLMTagSet::None, Tracker);
@@ -66,6 +65,20 @@
 #define LLM_SCOPED_SINGLE_STAT_TAG(Stat) DECLARE_LLM_MEMORY_STAT(TEXT(#Stat), Stat, STATGROUP_LLMFULL); LLM_SCOPED_TAG_WITH_STAT(Stat, ELLMTracker::Default);
 #define LLM_SCOPED_SINGLE_STAT_TAG_IN_SET(Stat, Set) DECLARE_LLM_MEMORY_STAT(TEXT(#Stat), Stat, STATGROUP_LLMFULL); LLM_SCOPED_TAG_WITH_STAT_IN_SET(Stat, Set, ELLMTracker::Default);
 #define LLM_SCOPED_PAUSE_TRACKING_WITH_STAT_AND_AMOUNT(Stat, Amount, Tracker) FLLMPauseScope SCOPE_NAME(GET_STATFNAME(Stat), true /* bIsStatTag */, Amount, Tracker, ELLMAllocType::None);
+#define LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Object, Set) LLM_SCOPE_DYNAMIC(FName(*Object->GetPathName()), \
+					ELLMTracker::Default, Set, FLLMDynamicTagConstructorStatString(Object->GetPathName()))
+#define LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(ObjectPath, Set) LLM_SCOPE_DYNAMIC(ObjectPath, \
+					ELLMTracker::Default, Set, FLLMDynamicTagConstructorStatString((ObjectPath).ToString()))
+
+// special stat pushing to update threads after each asset when tracking assets
+// Currently this is unused, but we may use it for optimizations later
+#if LLM_ALLOW_ASSETS_TAGS
+//#define LLM_PUSH_STATS_FOR_ASSET_TAGS() if (FLowLevelMemTracker::Get().IsTagSetActive(ELLMTagSet::Assets)) {}
+#define LLM_PUSH_STATS_FOR_ASSET_TAGS()
+#else
+#define LLM_PUSH_STATS_FOR_ASSET_TAGS()
+#endif
+
 #else
 #define LLM_SCOPED_TAG_WITH_STAT(...)
 #define LLM_SCOPED_TAG_WITH_STAT_IN_SET(...)
@@ -76,32 +89,10 @@
 #define LLM_SCOPED_SINGLE_STAT_TAG(...)
 #define LLM_SCOPED_SINGLE_STAT_TAG_IN_SET(...)
 #define LLM_SCOPED_PAUSE_TRACKING_WITH_STAT_AND_AMOUNT(...)
-#endif
-
-/**
- * LLM optionally-use-Stats scope macros. These are active even if STATS is defined out; they still create LLM tag
- * scopes. If STATS is defined in, they also create a STAT matching the tag (if their tagset is active in LLM). They
- * are noops if LLM is defined out. When defined in, they are inactive unless toggled on by LLM command line options.
- */
-#if ENABLE_LOW_LEVEL_MEM_TRACKER
-
-#define LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Object, Set) LLM_SCOPE_DYNAMIC(FName(*Object->GetPathName()), \
-					ELLMTracker::Default, Set, FLLMDynamicTagConstructorStatString(Object->GetPathName()))
-#define LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(ObjectPath, Set) LLM_SCOPE_DYNAMIC(ObjectPath, \
-					ELLMTracker::Default, Set, FLLMDynamicTagConstructorStatString((ObjectPath).ToString()))
-
-// Macro to update threads after each asset when tracking assets
-// Currently this is unused, but we may use it for optimizations later
-//#define LLM_PUSH_STATS_FOR_ASSET_TAGS() if (FLowLevelMemTracker::Get().IsTagSetActive(ELLMTagSet::Assets)) {}
-#define LLM_PUSH_STATS_FOR_ASSET_TAGS()
-
-#else // ENABLE_LOW_LEVEL_MEM_TRACKER
-
 #define LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(...)
 #define LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH_FNAME(...)
 #define LLM_PUSH_STATS_FOR_ASSET_TAGS()
-
-#endif // else !ENABLE_LOW_LEVEL_MEM_TRACKER
+#endif
 
 #define LLM_SCOPED_TAG_WITH_OBJECT_IN_SET(Object, Set) UE_DEPRECATED_MACRO(5.3, "Use LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH instead") LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Object, Set);
 
