@@ -7,9 +7,6 @@
 #include "NNERuntimeIREECompiler.h"
 #include "NNERuntimeIREEMetaData.h"
 #include "NNETypes.h"
-#include "UObject/Class.h"
-
-#include "NNERuntimeIREEModelData.generated.h"
 
 namespace UE::NNERuntimeIREE::CPU::Private
 {
@@ -56,7 +53,7 @@ namespace UE::NNERuntimeIREE::CPU::Private
 		/**
 		 * Module meta data.
 		 */
-		UE::NNERuntimeIREE::FModuleMetaData ModuleMetaData;
+		FModuleMetaData ModuleMetaData;
 
 		/**
 		 * Compiler output.
@@ -68,41 +65,37 @@ namespace UE::NNERuntimeIREE::CPU::Private
 	};
 } // UE::NNERuntimeIREE::CPU::Private
 
-/**
- * IREERdg model data header struct.
- */
-USTRUCT()
-struct FNNERuntimeIREEModelDataHeaderRDG
-{
-	GENERATED_BODY()
-
-	/**
-	 * A Guid that uniquely identifies this IREE model data.
-	 */
-	UPROPERTY()
-	FGuid GUID;
-
-	/**
-	 * Current version of this IREE model data.
-	 */
-	UPROPERTY()
-	int32 Version = 0;
-
-	/**
-	 * A Guid that uniquely identifies the model.
-	 */
-	UPROPERTY()
-	FGuid FileId;
-
-	/**
-	 * List of shader platforms supported by this IREE model data.
-	 */
-	UPROPERTY()
-	TArray<FString> ShaderPlatforms;
-};
 
 namespace UE::NNERuntimeIREE::RDG::Private
 {
+	/**
+	 * IREERdg model data header struct.
+	 */
+	struct FModelDataHeader
+	{
+		void Serialize(FArchive& Ar);
+
+		/**
+		 * A Guid that uniquely identifies this IREE model data.
+		 */
+		FGuid GUID;
+
+		/**
+		 * Current version of this IREE model data.
+		 */
+		int32 Version = 0;
+
+		/**
+		 * A Guid that uniquely identifies the model.
+		 */
+		FGuid FileId;
+
+		/**
+		 * List of shader platforms supported by this IREE model data.
+		 */
+		TArray<FString> ShaderPlatforms;
+	};
+
 	/**
 	 * IREERdg model data class.
 	 */
@@ -126,17 +119,17 @@ namespace UE::NNERuntimeIREE::RDG::Private
 		/**
 		 * Gets Header without loading entire ModelData and checks for matching Guid and Version
 		 */
-		static bool ReadHeaderAndIsSameGuidAndVersion(FArchive& Ar, FGuid Guid, int32 Version, FNNERuntimeIREEModelDataHeaderRDG& OutHeader);
+		static bool ReadHeaderAndIsSameGuidAndVersion(FArchive& Ar, FGuid Guid, int32 Version, FModelDataHeader& OutHeader);
 
 		/**
 		 * Model data header.
 		 */
-		FNNERuntimeIREEModelDataHeaderRDG Header;
+		FModelDataHeader Header;
 
 		/**
 		 * Module meta data.
 		 */
-		UE::NNERuntimeIREE::FModuleMetaData ModuleMetaData;
+		FModuleMetaData ModuleMetaData;
 
 		/**
 		 * Compiler output.

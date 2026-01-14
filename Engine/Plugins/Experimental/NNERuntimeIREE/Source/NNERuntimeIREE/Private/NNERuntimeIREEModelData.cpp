@@ -46,9 +46,17 @@ namespace UE::NNERuntimeIREE
 
 	namespace RDG::Private
 	{
+		void FModelDataHeader::Serialize(FArchive& Ar)
+		{
+			Ar << GUID;
+			Ar << Version;
+			Ar << FileId;
+			Ar << ShaderPlatforms;
+		}
+
 		void FModelData::Serialize(FArchive& Ar)
 		{
-			FNNERuntimeIREEModelDataHeaderRDG::StaticStruct()->SerializeBin(Ar, &Header);
+			Header.Serialize(Ar);
 			ModuleMetaData.Serialize(Ar);
 			FIREECompilerRDGResult::StaticStruct()->SerializeBin(Ar, &CompilerResult);
 		}
@@ -67,9 +75,9 @@ namespace UE::NNERuntimeIREE
 			return !Writer.IsError();
 		}
 
-		bool FModelData::ReadHeaderAndIsSameGuidAndVersion(FArchive& Ar, FGuid Guid, int32 Version, FNNERuntimeIREEModelDataHeaderRDG& OutHeader)
+		bool FModelData::ReadHeaderAndIsSameGuidAndVersion(FArchive& Ar, FGuid Guid, int32 Version, FModelDataHeader& OutHeader)
 		{
-			FNNERuntimeIREEModelDataHeaderRDG::StaticStruct()->SerializeBin(Ar, &OutHeader);
+			OutHeader.Serialize(Ar);
 			return !Ar.IsError() && Guid == OutHeader.GUID && Version == OutHeader.Version;
 		}
 	} // RDG::Private
