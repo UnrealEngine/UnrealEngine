@@ -74,7 +74,10 @@ ECHO =========================================
 SET "TARGET_IREE_FOLDER=%UE_PLUGIN_ROOT%\Source\ThirdParty\IREE"
 SET "BINARIES_FOLDER=%UE_PLUGIN_ROOT%\Binaries\ThirdParty\IREE\Windows"
 
-CALL :CP "%BUILD_DIR%\iree-compiler\llvm-project\bin" "%BINARIES_FOLDER%" clang++.exe ld.lld.exe
+CALL :CP "%BUILD_DIR%\iree-compiler\llvm-project\bin" "%BINARIES_FOLDER%" lld-link.exe llvm-lib.exe llvm-objdump.exe
+IF ERRORLEVEL 1 GOTO :fail
+
+CALL :CP "%BUILD_DIR%\iree-compiler\llvm-project\lib\clang\21\lib\windows" "%BINARIES_FOLDER%" clang_rt.builtins-x86_64.lib
 IF ERRORLEVEL 1 GOTO :fail
 
 CALL :CP "%BUILD_DIR%\iree-compiler\tools" "%BINARIES_FOLDER%" iree-compile.exe IREECompiler.dll

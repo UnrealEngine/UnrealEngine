@@ -115,6 +115,17 @@ IF NOT EXIST "%BUILD_DIR%\iree" (
 	ECHO Done.
 
 
+	:: Patch llvm-project
+	ECHO Apply git patch to llvm-project
+	CD "%BUILD_DIR%\iree\third_party\llvm-project"
+	
+	git apply "%UE_PATCHES_DIR%\Windows\llvm-project_compiler-rt_for_msvc_fix.patch"
+	IF ERRORLEVEL 1 GOTO :fail
+	
+	CD ..\..\..\..
+	ECHO Done.
+
+
 	:: Patch SPIRV-Cross
 	ECHO Check for "%SPIRV_CROSS_DIR%"
 	IF EXIST "%SPIRV_CROSS_DIR%" (
@@ -145,6 +156,7 @@ IF NOT EXIST "%BUILD_DIR%\iree-compiler" (
 	SETLOCAL
 	CALL "%VCVARSALL_PATH%" x64 %WIN_SDK_FOR_IREE% -vcvars_ver=%VC_TOOLSET%
 	cmake -G Ninja -B "%BUILD_DIR%\iree-compiler" "%BUILD_DIR%\iree" ^
+		-DLLVM_ENABLE_RUNTIMES=compiler-rt ^
 		-DCMAKE_BUILD_TYPE=%BUILD_TYPE% ^
 		-DIREE_CMAKE_PLUGIN_PATHS="%IREE_CMAKE_PLUGIN_PATH%" ^
 		-DIREE_ENABLE_CPUINFO=OFF ^
@@ -167,6 +179,10 @@ IF NOT EXIST "%BUILD_DIR%\iree-compiler" (
 	cmake --build "%BUILD_DIR%\iree-compiler"
 	IF ERRORLEVEL 1 (ENDLOCAL & GOTO :fail )
 
+	:: Build builtins target separately (clang_rt.builtins-x86_64.lib)
+	cmake --build "%BUILD_DIR%\iree-compiler" --target builtins
+	IF ERRORLEVEL 1 (ENDLOCAL & GOTO :fail )
+
 	ENDLOCAL
 
 	ECHO:
@@ -181,6 +197,10 @@ IF NOT EXIST "%BUILD_DIR%\iree-compiler" (
 	CALL "%VCVARSALL_PATH%" x64 %WIN_SDK_FOR_IREE% -vcvars_ver=%VC_TOOLSET%
 
 	cmake --build "%BUILD_DIR%\iree-compiler"
+	IF ERRORLEVEL 1 (ENDLOCAL & GOTO :fail )
+
+	:: Build builtins target separately (clang_rt.builtins-x86_64.lib)
+	cmake --build "%BUILD_DIR%\iree-compiler" --target builtins
 	IF ERRORLEVEL 1 (ENDLOCAL & GOTO :fail )
 	
 	ENDLOCAL
