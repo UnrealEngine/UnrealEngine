@@ -48,6 +48,7 @@ struct VArray : VArrayBase
 		return VArray::New(Context, 0, EArrayType::None);
 	}
 
+	static constexpr bool SerializeIdentity = false;
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VArray*& This, FStructuredArchiveVisitor& Visitor) { SerializeLayoutImpl<VArray>(Context, This, Visitor); }
 
 private:
