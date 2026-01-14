@@ -33,19 +33,14 @@
 #include "TextureImportSettings.h"
 #include "ImageCoreUtils.h"
 
+#include "TextureAssetActionsBP.h"
+
 #define LOCTEXT_NAMESPACE "TextureAssetActions"
 
-namespace
+namespace UE
 {
-
-enum class ETextureAction
+namespace TextureAssetActionsInternal
 {
-	Invalid = 0,
-	Resize,
-	ResizePow2,
-	ConvertTo8bit,
-	JPEG
-};
 
 enum class EAssetActionStatus
 {
@@ -660,9 +655,12 @@ TSharedRef<SWidget> STextureAssetList::CreateAssetLine(int index, const UTexture
 	return Result;
 }
 
-static void DoResizeTextureSourceToPowerOfTwo(UTexture * Texture)
+bool UE::TextureAssetActionsInternal::ResizeTextureSourceToPowerOfTwo(UTexture * Texture)
 {
-	check( ! Texture->Source.AreAllBlocksPowerOfTwo() ); // already filtered for
+	if ( Texture->Source.AreAllBlocksPowerOfTwo() )
+	{
+		return false;
+	}
 
 	const FIntPoint BeforeSourceSize = Texture->Source.GetLogicalSize();
 
@@ -671,7 +669,7 @@ static void DoResizeTextureSourceToPowerOfTwo(UTexture * Texture)
 		UE_LOG(LogTexture, Display, TEXT("Texture (%s) did not resize."), *Texture->GetName());
 
 		// did not resize, but may have done PreEditChange
-		return;
+		return false;
 	}
 	
 	const FIntPoint AfterSourceSize = Texture->Source.GetLogicalSize();
@@ -701,9 +699,13 @@ static void DoResizeTextureSourceToPowerOfTwo(UTexture * Texture)
 
 	// ResizeTextureSourceDataToNearestPowerOfTwo did the PreEditChange
 	Texture->PostEditChange();
+
+	return true;
 }
 
-static void DoResizeTextureSource(UTexture * Texture,int TargetSize)
+// resizes to <= TargetSize
+//	if size was already <= TargetSize , no change is made and we return false
+bool UE::TextureAssetActionsInternal::ResizeTextureSource(UTexture * Texture,int TargetSize)
 {
 	// we do the resizing considering only mip/LOD/build settings for the running Editor platform (eg. Windows)
 	const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
@@ -721,7 +723,7 @@ static void DoResizeTextureSource(UTexture * Texture,int TargetSize)
 		UE_LOG(LogTexture, Display, TEXT("Texture (%s) did not resize."), *Texture->GetName());
 
 		// did not resize, but may have done PreEditChange
-		return;
+		return false;
 	}
 	
 	const FIntPoint AfterSourceSize = Texture->Source.GetLogicalSize();
@@ -762,6 +764,8 @@ static void DoResizeTextureSource(UTexture * Texture,int TargetSize)
 
 	// DownsizeTextureSourceData did the PreEditChange
 	Texture->PostEditChange();
+
+	return true;
 }
 
 static ETextureSourceFormat GetReducedTextureSourceFormat(const TextureCompressionSettings TC,const ETextureSourceFormat InTSF,const bool NormalMapsKeep16bits)
@@ -888,19 +892,18 @@ static ETextureSourceFormat GetReducedTextureSourceFormat(const TextureCompressi
 	}
 }
 
-static void DoConvertTo8bitTextureSource(UTexture * Texture,bool NormalMapsKeep16bits)
+bool UE::TextureAssetActionsInternal::ConvertTo8bitTextureSource(UTexture * Texture,bool NormalMapsKeep16bits)
 {
 	if ( Texture->Source.GetNumLayers() > 1 )
 	{
-		check(0);
-		return;
+		return false;
 	}
 
 	ETextureSourceFormat InTSF = Texture->Source.GetFormat();
 	ETextureSourceFormat OutTSF = GetReducedTextureSourceFormat(Texture->CompressionSettings,InTSF,NormalMapsKeep16bits);
 	if ( InTSF == OutTSF )
 	{
-		return;
+		return false;
 	}
 	
 	UE_LOG(LogTexture, Display, TEXT("Texture (%s) changing format from %s to %s, TC = %s"), 
@@ -911,10 +914,12 @@ static void DoConvertTo8bitTextureSource(UTexture * Texture,bool NormalMapsKeep1
 		);
 
 	// calls Pre/PostEditChange :
-	UE::TextureUtilitiesCommon::Experimental::ChangeTextureSourceFormat(Texture,OutTSF);	
+	UE::TextureUtilitiesCommon::Experimental::ChangeTextureSourceFormat(Texture,OutTSF);
+
+	return true;
 }
 
-static void DoCompressTextureSourceWithJPEG(UTexture * Texture)
+bool UE::TextureAssetActionsInternal::CompressTextureSourceWithJPEG(UTexture * Texture)
 {
 	// calls Pre/PostEditChange :
 	bool bDid = UE::TextureUtilitiesCommon::Experimental::CompressTextureSourceWithJPEG(Texture);
@@ -923,6 +928,8 @@ static void DoCompressTextureSourceWithJPEG(UTexture * Texture)
 		*Texture->GetName() ,
 		bDid ? TEXT("was changed to JPEG compression.") : TEXT("was not changed.")
 		);
+
+	return bDid;
 }
 
 void STextureAssetList::DoAction()
@@ -963,22 +970,203 @@ void STextureAssetList::DoAction()
 		switch(Action)
 		{
 		case ETextureAction::Resize:
-			DoResizeTextureSource(Texture,ThresholdValue);
+			UE::TextureAssetActionsInternal::ResizeTextureSource(Texture,ThresholdValue);
 			break;
 		case ETextureAction::ResizePow2:
-			DoResizeTextureSourceToPowerOfTwo(Texture);
+			UE::TextureAssetActionsInternal::ResizeTextureSourceToPowerOfTwo(Texture);
 			break;
 		case ETextureAction::ConvertTo8bit:
-			DoConvertTo8bitTextureSource(Texture,bNormalMapsKeep16bits);
+			UE::TextureAssetActionsInternal::ConvertTo8bitTextureSource(Texture,bNormalMapsKeep16bits);
 			break;
 		case ETextureAction::JPEG:
-			DoCompressTextureSourceWithJPEG(Texture);
+			UE::TextureAssetActionsInternal::CompressTextureSourceWithJPEG(Texture);
 			break;
 		default:
 			check(0);
 			break;
 		}
 	}
+}
+
+static EAssetActionStatus GetTextureFilterStatus(UTexture * Texture, ETextureAction Action, int ThresholdValue,
+		bool bNormalMapsKeep16bits,
+		FString & EnabledActionString,
+		FString & DescriptionString )
+{
+	EAssetActionStatus Status = EAssetActionStatus::Enabled; 
+				
+	ETextureClass Class = Texture->GetTextureClass();
+		
+	// first filter for exclusions that apply to all actions
+	//	don't query anything in Source until you check IsValid
+	if ( Class != ETextureClass::TwoD &&
+		Class != ETextureClass::Cube &&
+		Class != ETextureClass::Array &&
+		Class != ETextureClass::CubeArray &&
+		Class != ETextureClass::Volume )
+	{
+		// rendertarget, dynamic, or unknown
+		Status = EAssetActionStatus::WrongType;
+	}
+	else if ( ! Texture->Source.IsValid() )
+	{
+		Status = EAssetActionStatus::NoSource;
+	}
+	else if ( Texture->Source.GetNumLayers() != 1 ) // only 1 layer textures
+	{
+		Status = EAssetActionStatus::HasLayers;
+	}
+	else if ( Texture->Source.GetNumMips() != 1 && Texture->MipGenSettings == TMGS_LeaveExistingMips )
+	{
+		Status = EAssetActionStatus::HasMipsLeaveExisting;
+	}
+	else
+	{
+		// don't prep Description text until after Source IsValid check
+
+		// GetLogicalSize = sum of udim blocks
+		const FIntPoint SourceSize = Texture->Source.GetLogicalSize();
+		const ETextureSourceFormat InTSF = Texture->Source.GetFormat();
+
+		DescriptionString = FString::Printf(TEXT("%dx%d %s"),SourceSize.X,SourceSize.Y,
+			ERawImageFormat::GetName( FImageCoreUtils::ConvertToRawImageFormat(InTSF) ));
+		if ( Texture->VirtualTextureStreaming )
+		{
+			DescriptionString += FString(TEXT(" VT"));
+		}
+		if ( Texture->Source.GetSourceCompression() == ETextureSourceCompressionFormat::TSCF_JPEG )
+		{
+			DescriptionString += FString(TEXT(" JPEG"));
+		}
+		
+		// per-Action filters :
+		if( Action == ETextureAction::Resize || Action == ETextureAction::ResizePow2 )
+		{
+			int MaxSize = FMath::Max(SourceSize.X,SourceSize.Y);
+
+			if ( Class != ETextureClass::TwoD && Class != ETextureClass::Cube )
+			{
+				// Resize only supports 2d and Cube for now, no arrays or volumes
+				Status = EAssetActionStatus::WrongType;
+			}
+			else if ( Action == ETextureAction::ResizePow2 && Texture->Source.AreAllBlocksPowerOfTwo() )
+			{
+				Status = EAssetActionStatus::AlreadyPow2;
+			}
+			else if ( MaxSize <= ThresholdValue )
+			{
+				Status = EAssetActionStatus::UnderSized;
+			}
+			else
+			{
+				// could fill EnabledActionString
+				// hard to get size we will output exactly right
+			}
+		}
+		else if ( Action == ETextureAction::ConvertTo8bit )
+		{
+			ETextureSourceFormat OutTSF = GetReducedTextureSourceFormat(Texture->CompressionSettings,InTSF,bNormalMapsKeep16bits);
+			if ( InTSF == OutTSF )
+			{
+				Status = EAssetActionStatus::Already8bit;
+			}
+			else if ( Texture->Source.GetSourceCompression() == ETextureSourceCompressionFormat::TSCF_JPEG )
+			{
+				// JPEG is already 8 bit; we don't want to try to change RGB JPEG to G8, just leave it alone
+				Status = EAssetActionStatus::DontChangeJPEG;
+			}
+			else
+			{
+				// @@ NOTE : ThresholdValue not checked!
+
+				// Enabled!
+				EnabledActionString = FString::Printf(TEXT("TC=%s will convert to %s"),
+					*StaticEnum<TextureCompressionSettings>()->GetDisplayNameTextByValue(Texture->CompressionSettings).ToString(),
+					ERawImageFormat::GetName( FImageCoreUtils::ConvertToRawImageFormat( OutTSF ) ) );
+			}
+		}
+		else if ( Action == ETextureAction::JPEG )
+		{
+			if ( Class != ETextureClass::TwoD || Texture->Source.GetNumBlocks() > 1 || Texture->Source.GetNumSlices() > 1 )
+			{
+				// JPEG only supports 2d
+				// Blocked/UDIM doesn't support JPEG
+				Status = EAssetActionStatus::WrongType;
+			}
+			else if ( Texture->Source.GetSourceCompression() == ETextureSourceCompressionFormat::TSCF_JPEG )
+			{
+				// Already JPEG
+				Status = EAssetActionStatus::DontChangeJPEG;
+			}
+			else if ( InTSF != TSF_BGRA8 && InTSF != TSF_G8 )
+			{
+				Status = EAssetActionStatus::MustBe8BitForJPEG;
+			}
+			else if ( SourceSize.X < 16 || SourceSize.Y < 16 )
+			{
+				// hard-coded requirement of at least 16 in both dimensions for JPEG
+				Status = EAssetActionStatus::UnderSized;
+			}
+			else if ( (int64)SourceSize.X*SourceSize.Y < (int64)ThresholdValue*ThresholdValue ) // pixel count
+			{
+				Status = EAssetActionStatus::UnderSized;
+			}
+			else
+			{
+				// enabled!
+			}				
+		}
+		else
+		{
+			check(0);
+		}
+	}
+
+	return Status;
+}
+
+bool UE::TextureAssetActionsInternal::GetTextureFilterEnabled( UTexture * Texture, ETextureAction Action, int ThresholdValue,
+		bool bNormalMapsKeep16bits , bool * bOutExcludedBecauseAlreadySatisfied)
+{
+	FString EnabledActionString;
+	FString DescriptionString;
+
+	EAssetActionStatus Status = GetTextureFilterStatus( Texture, Action, ThresholdValue, bNormalMapsKeep16bits,
+		EnabledActionString, DescriptionString );
+
+	// Special returns for the exclusions that are due to the target already being in the desired state
+	//  return another bool or trinary enum to indicate these
+
+	bool bDummy;
+	if ( bOutExcludedBecauseAlreadySatisfied == nullptr )
+	{
+		bOutExcludedBecauseAlreadySatisfied = &bDummy;
+	}
+
+	if ( Action == ETextureAction::Resize && Status == EAssetActionStatus::UnderSized )
+	{
+		*bOutExcludedBecauseAlreadySatisfied = true;
+		return false;
+	}
+	if ( Action == ETextureAction::ResizePow2 && Status == EAssetActionStatus::AlreadyPow2 )
+	{
+		*bOutExcludedBecauseAlreadySatisfied = true;
+		return false;
+	}
+	if ( Action == ETextureAction::ConvertTo8bit && Status == EAssetActionStatus::Already8bit )
+	{
+		*bOutExcludedBecauseAlreadySatisfied = true;
+		return false;
+	}
+	if ( Action == ETextureAction::JPEG && Status == EAssetActionStatus::DontChangeJPEG )
+	{
+		*bOutExcludedBecauseAlreadySatisfied = true;
+		return false;
+	}
+	
+	*bOutExcludedBecauseAlreadySatisfied = false;
+
+	return ( Status == EAssetActionStatus::Enabled );
 }
 
 void STextureAssetList::UpdateList()
@@ -993,136 +1181,12 @@ void STextureAssetList::UpdateList()
 	{
 		TextureListEntry & Entry = TextureList[Index];
 		UTexture * Texture = Entry.Texture;
-
-		EAssetActionStatus Status = EAssetActionStatus::Enabled; 
 		
 		FString EnabledActionString;
 		FString DescriptionString;
-		
-		ETextureClass Class = Texture->GetTextureClass();
-		
-		// first filter for exclusions that apply to all actions
-		//	don't query anything in Source until you check IsValid
-		if ( Class != ETextureClass::TwoD &&
-			Class != ETextureClass::Cube &&
-			Class != ETextureClass::Array &&
-			Class != ETextureClass::CubeArray &&
-			Class != ETextureClass::Volume )
-		{
-			// rendertarget, dynamic, or unknown
-			Status = EAssetActionStatus::WrongType;
-		}
-		else if ( ! Texture->Source.IsValid() )
-		{
-			Status = EAssetActionStatus::NoSource;
-		}
-		else if ( Texture->Source.GetNumLayers() != 1 ) // only 1 layer textures
-		{
-			Status = EAssetActionStatus::HasLayers;
-		}
-		else if ( Texture->Source.GetNumMips() != 1 && Texture->MipGenSettings == TMGS_LeaveExistingMips )
-		{
-			Status = EAssetActionStatus::HasMipsLeaveExisting;
-		}
-		else
-		{
-			// don't prep Description text until after Source IsValid check
 
-			// GetLogicalSize = sum of udim blocks
-			const FIntPoint SourceSize = Texture->Source.GetLogicalSize();
-			const ETextureSourceFormat InTSF = Texture->Source.GetFormat();
-
-			DescriptionString = FString::Printf(TEXT("%dx%d %s"),SourceSize.X,SourceSize.Y,
-				ERawImageFormat::GetName( FImageCoreUtils::ConvertToRawImageFormat(InTSF) ));
-			if ( Texture->VirtualTextureStreaming )
-			{
-				DescriptionString += FString(TEXT(" VT"));
-			}
-			if ( Texture->Source.GetSourceCompression() == ETextureSourceCompressionFormat::TSCF_JPEG )
-			{
-				DescriptionString += FString(TEXT(" JPEG"));
-			}
-		
-			// per-Action filters :
-			if( Action == ETextureAction::Resize || Action == ETextureAction::ResizePow2 )
-			{
-				int MaxSize = FMath::Max(SourceSize.X,SourceSize.Y);
-
-				if ( Class != ETextureClass::TwoD && Class != ETextureClass::Cube )
-				{
-					// Resize only supports 2d and Cube for now, no arrays or volumes
-					Status = EAssetActionStatus::WrongType;
-				}
-				else if ( Action == ETextureAction::ResizePow2 && Texture->Source.AreAllBlocksPowerOfTwo() )
-				{
-					Status = EAssetActionStatus::AlreadyPow2;
-				}
-				else if ( MaxSize <= ThresholdValue )
-				{
-					Status = EAssetActionStatus::UnderSized;
-				}
-				else
-				{
-					// could fill EnabledActionString
-					// hard to get size we will output exactly right
-				}
-			}
-			else if ( Action == ETextureAction::ConvertTo8bit )
-			{
-				ETextureSourceFormat OutTSF = GetReducedTextureSourceFormat(Texture->CompressionSettings,InTSF,bNormalMapsKeep16bits);
-				if ( InTSF == OutTSF )
-				{
-					Status = EAssetActionStatus::Already8bit;
-				}
-				else if ( Texture->Source.GetSourceCompression() == ETextureSourceCompressionFormat::TSCF_JPEG )
-				{
-					// JPEG is already 8 bit; we don't want to try to change RGB JPEG to G8, just leave it alone
-					Status = EAssetActionStatus::DontChangeJPEG;
-				}
-				else
-				{
-					// Enabled!
-					EnabledActionString = FString::Printf(TEXT("TC=%s will convert to %s"),
-						*StaticEnum<TextureCompressionSettings>()->GetDisplayNameTextByValue(Texture->CompressionSettings).ToString(),
-						ERawImageFormat::GetName( FImageCoreUtils::ConvertToRawImageFormat( OutTSF ) ) );
-				}
-			}
-			else if ( Action == ETextureAction::JPEG )
-			{
-				if ( Class != ETextureClass::TwoD || Texture->Source.GetNumBlocks() > 1 || Texture->Source.GetNumSlices() > 1 )
-				{
-					// JPEG only supports 2d
-					// Blocked/UDIM doesn't support JPEG
-					Status = EAssetActionStatus::WrongType;
-				}
-				else if ( Texture->Source.GetSourceCompression() == ETextureSourceCompressionFormat::TSCF_JPEG )
-				{
-					// Already JPEG
-					Status = EAssetActionStatus::DontChangeJPEG;
-				}
-				else if ( InTSF != TSF_BGRA8 && InTSF != TSF_G8 )
-				{
-					Status = EAssetActionStatus::MustBe8BitForJPEG;
-				}
-				else if ( SourceSize.X < 16 || SourceSize.Y < 16 )
-				{
-					// hard-coded requirement of at least 16 in both dimensions
-					Status = EAssetActionStatus::UnderSized;
-				}
-				else if ( (int64)SourceSize.X*SourceSize.Y < (int64)ThresholdValue*ThresholdValue ) // pixel count
-				{
-					Status = EAssetActionStatus::UnderSized;
-				}
-				else
-				{
-					// enabled!
-				}				
-			}
-			else
-			{
-				check(0);
-			}
-		}
+		EAssetActionStatus Status = GetTextureFilterStatus( Texture, Action, ThresholdValue, bNormalMapsKeep16bits,
+			EnabledActionString, DescriptionString );
 
 		Entry.IsEnabled = ( Status == EAssetActionStatus::Enabled );
 
@@ -1263,28 +1327,29 @@ STextureActionDlg::EResult STextureActionDlg::ShowModal()
 }
 
 }; // namespace
+}; // namespace
 
 void UE::TextureAssetActions::TextureSource_Resize_WithDialog(const TArray<UTexture*> & InTextures)
 {
-	STextureActionDlg Dlg(InTextures,ETextureAction::Resize);
+	UE::TextureAssetActionsInternal::STextureActionDlg Dlg(InTextures,UE::TextureAssetActionsInternal::ETextureAction::Resize);
 	Dlg.ShowModal();
 }
 
 void UE::TextureAssetActions::TextureSource_ConvertTo8bit_WithDialog(const TArray<UTexture*> & InTextures)
 {
-	STextureActionDlg Dlg(InTextures,ETextureAction::ConvertTo8bit);
+	UE::TextureAssetActionsInternal::STextureActionDlg Dlg(InTextures,UE::TextureAssetActionsInternal::ETextureAction::ConvertTo8bit);
 	Dlg.ShowModal();
 }
 
 void UE::TextureAssetActions::TextureSource_JPEG_WithDialog(const TArray<UTexture*> & InTextures)
 {
-	STextureActionDlg Dlg(InTextures,ETextureAction::JPEG);
+	UE::TextureAssetActionsInternal::STextureActionDlg Dlg(InTextures,UE::TextureAssetActionsInternal::ETextureAction::JPEG);
 	Dlg.ShowModal();
 }
 
 void UE::TextureAssetActions::TextureSource_ResizeToPowerOfTwo_WithDialog(const TArray<UTexture*> & InTextures)
 {
-	STextureActionDlg Dlg(InTextures,ETextureAction::ResizePow2);
+	UE::TextureAssetActionsInternal::STextureActionDlg Dlg(InTextures,UE::TextureAssetActionsInternal::ETextureAction::ResizePow2);
 	Dlg.ShowModal();
 }
 
