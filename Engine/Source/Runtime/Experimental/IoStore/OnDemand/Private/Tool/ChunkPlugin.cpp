@@ -612,6 +612,8 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 	FChunkPluginSettings Settings;
 	if (!SettingsFile.IsEmpty())
 	{
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Loading settings file '%s'..."), *SettingsFile);
+
 		TUniquePtr<FArchive> Ar(FileMgr.CreateFileReader(*SettingsFile));
 		if (!Ar || Ar->IsError())
 		{
@@ -667,12 +669,12 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 					Output << LINE_TERMINATOR << "->\t'" << Package << "'";
 				}
 
-				UE_LOG(LogIoStoreOnDemand, Log, TEXT("Package Set contains %d entries"), Packages.Num());
-				UE_LOG(LogIoStoreOnDemand, Display, TEXT("%hs"), *Output);
+				UE_LOGF(LogIoStoreOnDemand, Display, "TEST: Before Large Message");
+				UE_LOGF(LogIoStoreOnDemand, Display, "%hs", *Output);
+				UE_LOGF(LogIoStoreOnDemand, Display, "TEST: After Large Message");
 #endif
-				
-
 				Settings.PackageSets.Add(FString(Pair.Key), MoveTemp(Packages));
+				UE_LOGF(LogIoStoreOnDemand, Display, "Processed %d package set entries", Packages.Num());
 			}
 		}
 	}
