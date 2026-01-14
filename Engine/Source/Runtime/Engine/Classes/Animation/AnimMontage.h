@@ -79,15 +79,15 @@ public:
  * Each slot data referenced by Animation Slot 
  * contains slot name, and animation data 
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FSlotAnimationTrack
 {
 	GENERATED_USTRUCT_BODY()
 
-	UPROPERTY(EditAnywhere, Category=Slot)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category=Slot)
 	FName SlotName;
 
-	UPROPERTY(EditAnywhere, Category=Slot)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category=Slot)
 	FAnimTrack AnimTrack;
 
 	ENGINE_API FSlotAnimationTrack();
@@ -695,7 +695,7 @@ class UAnimMontage : public UAnimCompositeBase
 	TArray<FCompositeSection> CompositeSections;
 	
 	// slot data, each slot contains anim track
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = "Montage")
 	TArray<struct FSlotAnimationTrack> SlotAnimTracks;
 
 #if WITH_EDITORONLY_DATA
