@@ -174,7 +174,7 @@ private:
 	void RemoveOverridenVariablesNotInDataflowAsset();
 
 private:
-	void SetVariableOverrideAndNotify(const FGuid& PropertyID, bool bOverrideState);
+	DATAFLOWENGINE_API void SetVariableOverrideAndNotify(const FGuid& PropertyID, bool bOverrideState);
 
 	template<typename T, typename TWriteElementFunction>
 	bool OverrideVariableArrayAndNotify(FInstancedPropertyBag& InVariables, FName InVariableName, const TArray<T>& InValues, const TWriteElementFunction& InWriteElementFunction)
