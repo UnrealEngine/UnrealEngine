@@ -70,10 +70,18 @@ public:
 	 * by your network card.
 	 *
 	 * Adjust this value higher or lower depending on your network capacity.
-	 *
 	 */
-	UPROPERTY(config, EditAnywhere, Category=Transport, AdvancedDisplay)
+	UPROPERTY(config, EditAnywhere, Category=Transport, meta = (ClampMin="0.01", ClampMax="100.0"), AdvancedDisplay)
 	float MaxSendRate = 1.0f;
+
+	static constexpr float MaxSendRate_Min = 0.01;
+	static constexpr float MaxSendRate_Max = 100.0;
+
+	/** Accessor that ensures MaxSendRate is clamped to the expected bounds. */
+	float GetMaxSendRate() const
+	{
+		return FMath::Clamp<float>(MaxSendRate, MaxSendRate_Min, MaxSendRate_Max);
+	}
 
 	/** The number of consecutive attempt the auto repair routine will try to repair. */
 	UPROPERTY(config, EditAnywhere, Category = Transport, AdvancedDisplay)

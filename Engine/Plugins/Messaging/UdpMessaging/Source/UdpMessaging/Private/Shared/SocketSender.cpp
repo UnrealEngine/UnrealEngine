@@ -22,6 +22,7 @@ FSocketSender::FSocketSender(FSocket* InSocket, const TCHAR* InDescription, cons
 	, bStopping(false)
 	, WaitTime(InOptions.WaitTime)
 	, Description(InDescription)
+	, TokenBucket(InOptions.BytesPerSec, InOptions.MaxBurstBytes)
 {
 	check(Socket != nullptr);
 	check(Socket->GetSocketType() == SOCKTYPE_Datagram);
@@ -125,11 +126,29 @@ FSocketSender::EUpdateResult FSocketSender::Update(const FTimespan& InSocketWait
 
 		SCOPED_MESSAGING_TRACE(UdpMessaging_FSocketSender_Update);
 
-		TMpscQueue<FPacket>& Queue = !PrioritySendQueue.IsEmpty() ? PrioritySendQueue : SendQueue;
+		const bool bIsPriority = !PrioritySendQueue.IsEmpty();
+		TMpscQueue<FPacket>& Queue = bIsPriority ? PrioritySendQueue : SendQueue;
 
 		const FPacket* Packet = Queue.Peek();
 		const FIPv4Endpoint Recipient = Packet->Recipient;
 		const int32 PacketNumBytes = Packet->Data->Num();
+
+		const int32 TokenBytes = PacketNumBytes + PacketHeaderBytes;
+		const bool bConsumedTokens = TokenBucket.TryConsume(TokenBytes);
+		if (!bConsumedTokens && !bIsPriority)
+		{
+			if (!ensure(TokenBytes <= TokenBucket.Max()))
+			{
+				UE_LOGFMT(LogUdpMessaging, Error,
+					"Packet size {TokenBytes} exceeds max burst size {MaxBytes}",
+					TokenBytes, TokenBucket.Max());
+
+				return EUpdateResult::Fatal;
+			}
+
+			return EUpdateResult::Retry;
+		}
+
 		int32 SentNumBytes = 0;
 		const bool bSendResult =
 			Socket->SendTo(Packet->Data->GetData(), PacketNumBytes, SentNumBytes, *Recipient.ToInternetAddr());
@@ -138,6 +157,12 @@ FSocketSender::EUpdateResult FSocketSender::Update(const FTimespan& InSocketWait
 
 		if (!bSendResult)
 		{
+			if (bConsumedTokens)
+			{
+				// Refund tokens that never actually egressed.
+				TokenBucket.Credit(TokenBytes);
+			}
+
 			SocketError = SocketSubsystem->GetLastErrorCode();
 			if (SocketError == SE_EWOULDBLOCK || SocketError == SE_ENOBUFS || SocketError == SE_EINTR)
 			{

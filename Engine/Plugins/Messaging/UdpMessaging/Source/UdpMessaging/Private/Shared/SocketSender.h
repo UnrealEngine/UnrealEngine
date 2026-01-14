@@ -7,6 +7,7 @@
 #include "HAL/Runnable.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "Misc/SingleThreadRunnable.h"
+#include "Shared/TokenBucket.h"
 #include "Templates/SharedPointer.h"
 
 
@@ -65,6 +66,12 @@ public:
 
 		/** Datagram payload size for UDP segmentation offload; 0 disables USO. Ignored if unsupported. */
 		uint16 SegmentOffloadSize = 0;
+
+		/** Token bucket: steady state send bytes per second / replenishment rate. */
+		int64 BytesPerSec = 100 * 1024 * 1024;
+
+		/** Token bucket: max bucket reserve capacity. */
+		int64 MaxBurstBytes = 10 * 1024 * 1024;
 
 		FOptions()
 		{
@@ -172,6 +179,9 @@ private:
 
 	/** Datagram payload size for segmentation offload. 0 means disabled or unsupported. */
 	uint16 SegmentOffloadSize;
+
+	/** Token bucket for egress shaping. */
+	FLockFreeTokenBucket TokenBucket;
 };
 
 } // namespace UE::UdpMessaging

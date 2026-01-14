@@ -354,10 +354,15 @@ bool FUdpMessageProcessor::Init()
 		const UUdpMessagingSettings* Settings = GetDefault<UUdpMessagingSettings>();
 
 		UE::UdpMessaging::FSocketSender::FOptions SenderOpts;
+
 		SenderOpts.SegmentOffloadSize =
 			Settings->bSegmentationOffload
 			? (Settings->GetMaxPacketSize() - UE::UdpMessaging::PacketHeaderBytes)
 			: 0;
+
+		const uint64 OneGbitPerSecondInBytes = 125000000;
+		SenderOpts.BytesPerSec = GetDefault<UUdpMessagingSettings>()->GetMaxSendRate() * OneGbitPerSecondInBytes;
+		SenderOpts.MaxBurstBytes = SenderOpts.BytesPerSec * 0.1; // Absorbs 100ms jitter
 
 		SocketSender = MakeUnique<UE::UdpMessaging::FSocketSender>(Socket, TEXT("FUdpMessageProcessor.Sender"), SenderOpts);
 
@@ -1155,12 +1160,6 @@ void FUdpMessageProcessor::RemoveKnownNode(const FGuid& NodeId)
 	KnownNodes.Remove(NodeId);
 }
 
-int32 GetMaxSendRate()
-{
-	const uint32 OneGbitPerSecondInBytes = 125000000;
-	return static_cast< uint32 > ( GetDefault<UUdpMessagingSettings>()->MaxSendRate * OneGbitPerSecondInBytes );
-}
-
 bool HasTimedOut(const FUdpMessagingTime& ReceivedTime, const FUdpMessagingTime& CurrentTime)
 {
 	const float TimeoutInSeconds = GetDefault<UUdpMessagingSettings>()->ConnectionTimeoutPeriod;
@@ -1774,10 +1773,6 @@ bool FUdpMessageProcessor::UpdateReassemblers(FNodeInfo& NodeInfo)
 	}
 
 	const FUdpMessagingTime StaleLastSegmentTime = FUdpMessagingTime::Now() - StaleReassemblyInterval;
-	const uint32 MaxSendRate = GetMaxSendRate();
-	double DeltaSeconds = DeltaTime.GetTotalSeconds();
-	const int32 MaxSendRateDelta = MaxSendRate * DeltaSeconds;
-	int32 MaxNodeByteSend = (MaxSendRateDelta) / KnownNodes.Num();
 
 	for (TMap<int32, TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>>::TIterator It(NodeInfo.ReassembledMessages); It; ++It)
 	{
