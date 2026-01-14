@@ -143,6 +143,9 @@ namespace uba
 					else if (name.Equals(TCV("/NODEFAULTLIB")))
 					{
 					}
+					else if (name.StartsWith(TCV("/ALTERNATENAME")))
+					{
+					}
 					else if (name.Equals(TCV("/LTCG")))
 					{
 					}
