@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "UAFLayerStack_EditorData.h"
 #include "AnimGraphUncookedOnlyUtils.h"
 #include "UAFLayerStack.h"
