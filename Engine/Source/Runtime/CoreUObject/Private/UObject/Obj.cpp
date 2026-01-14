@@ -4684,7 +4684,7 @@ COREUOBJECT_API TArray<const TCHAR*> ParsePropertyFlags(EPropertyFlags InFlags)
 		TEXT("CPF_NativeAccessSpecifierProtected"),
 		TEXT("CPF_NativeAccessSpecifierPrivate"),
 		TEXT("CPF_SkipSerialization"),
-		TEXT("CPF_TObjectPtr")
+		TEXT("CPF_TObjectPtr"),
 		TEXT("CPF_ExperimentalOverridableLogic"),
 		TEXT("CPF_ExperimentalAlwaysOverriden"),
 		TEXT("CPF_ExperimentalNeverOverriden"),
