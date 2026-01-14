@@ -74,21 +74,28 @@ namespace EpicGames.Core
 		public List<LogEvent> Events { get; }
 
 		/// <summary>
+		/// Match is complete
+		/// </summary>
+		public bool IsComplete { get; }
+		
+		/// <summary>
 		/// Constructor
 		/// </summary>
-		public LogEventMatch(LogEventPriority priority, LogEvent logEvent)
+		public LogEventMatch(LogEventPriority priority, LogEvent logEvent, bool isComplete)
 		{
 			Priority = priority;
 			Events = [logEvent];
+			IsComplete = isComplete;
 		}
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public LogEventMatch(LogEventPriority priority, IEnumerable<LogEvent> events)
+		public LogEventMatch(LogEventPriority priority, IEnumerable<LogEvent> events, bool isComplete)
 		{
 			Priority = priority;
 			Events = events.ToList();
+			IsComplete = isComplete;
 		}
 	}
 
@@ -196,6 +203,16 @@ namespace EpicGames.Core
 		/// </summary>
 		int _linesParsed = 0;
 
+		/// <summary>
+		/// Incomplete matcher being processed
+		/// </summary>
+		ILogEventMatcher? _incompleteMatcher;
+		
+		/// <summary>
+		/// Incomplete event count being processed
+		/// </summary>
+		int _incompleteEventCount;
+		
 		/// <summary>
 		/// Public accessor for the logger
 		/// </summary>
@@ -619,62 +636,54 @@ namespace EpicGames.Core
 		{
 			_activeTimer.Start();
 			int startLineCount = _buffer.Length;
-			while (_buffer.Length > 0)
+			if (ProcessIncomplete(bFlush))
 			{
-				// Try to match an event
-				List<LogEvent>? events = null;
-				string line = _buffer[0]!;
-				if (line == null)
+				while (_buffer.Length > 0)
 				{
-					line = "";
-				}
-
-				if (HandleLogEventParserCommand(line))
-				{
-					continue;
-				}
-
-				if (Regex.IsMatch(line, "<-- Suspend Log Parsing -->", RegexOptions.IgnoreCase))
-				{
-					_matchingEnabled--;
-				}
-				else if (Regex.IsMatch(line, "<-- Resume Log Parsing -->", RegexOptions.IgnoreCase))
-				{
-					_matchingEnabled++;
-				}
-				else if (_matchingEnabled >= 0 && disableMatching == false)
-				{
-					events = MatchEvent();
-				}
-
-				// Bail out if we need more data
-				if (_buffer.Length < 1024 && !bFlush && _buffer.NeedMoreData)
-				{
-					break;
-				}
-
-				// If we did match something, check if it's not negated by an ignore pattern. We typically have relatively few errors and many more ignore patterns than matchers, so it's quicker 
-				// to check them in response to an identified error than to treat them as matchers of their own.
-				if (events != null)
-				{
-					foreach (Regex ignorePattern in IgnorePatterns)
+					string? line = _buffer[0];
+					if (line == null)
 					{
-						if (ignorePattern.IsMatch(line))
+						line = "";
+					}
+					else if (HandleLogEventParserCommand(line))
+					{
+						continue;
+					}
+					else if (Regex.IsMatch(line, "<-- Suspend Log Parsing -->", RegexOptions.IgnoreCase))
+					{
+						_matchingEnabled--;
+					}
+					else if (Regex.IsMatch(line, "<-- Resume Log Parsing -->", RegexOptions.IgnoreCase))
+					{
+						_matchingEnabled++;
+					}
+					else if (_matchingEnabled >= 0 && !disableMatching)
+					{
+						(ILogEventMatcher? matcher, LogEventMatch? match) = MatchEvent();
+						// Report the error to the listeners
+						// If we did match something, check if it's not negated by an ignore pattern. We typically have relatively few errors and many more ignore patterns than matchers, so it's quicker 
+						// to check them in response to an identified error than to treat them as matchers of their own.
+						if (match != null && !IgnorePatterns.Any(ignorePattern => ignorePattern.IsMatch(line)))
 						{
-							events = null;
-							break;
+							// Bail out if we need more data, or match is incomplete
+							if (_buffer.Length < 1024 && !bFlush && (_buffer.NeedMoreData || !match.IsComplete))
+							{
+								if (!_buffer.NeedMoreData)
+								{
+									WriteEvents(match.Events);
+									Debug.Assert(matcher != null);
+									_incompleteMatcher = matcher;
+									_incompleteEventCount = match.Events.Count;
+								}
+								break;
+							}
+
+							WriteEvents(match.Events);
+							_buffer.Advance(match.Events.Count);
+							continue;
 						}
 					}
-				}
 
-				// Report the error to the listeners
-				if (events != null)
-				{
-					WriteEvents(events);
-					_buffer.Advance(events.Count);
-				}
-				else
-				{
 					_logger.Log(LogLevel.Information, KnownLogEvents.None, line, null, (state, exception) => state);
 					_buffer.MoveNext();
 				}
@@ -702,39 +711,65 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Process any incomplete match
+		/// </summary>
+		/// <param name="bFlush">Whether we've reached the end of the stream</param>
+		/// <returns>Whether it finished processing the incomplete match</returns>
+		bool ProcessIncomplete(bool bFlush)
+		{
+			if (_incompleteMatcher != null)
+			{
+				LogEventMatch match = _incompleteMatcher.Match(_buffer)!;
+				Debug.Assert(match.Events.Count >= _incompleteEventCount);
+				WriteEvents(match.Events.Skip(_incompleteEventCount));
+
+				// Bail out if we need more data
+				if (_buffer.Length < 1024 && !bFlush && !match.IsComplete)
+				{
+					_incompleteEventCount = match.Events.Count;
+					return false;
+				}
+
+				_incompleteMatcher = null;
+				_incompleteEventCount = 0;
+				_buffer.Advance(match.Events.Count);
+			}
+
+			return true;
+		}
+		
+		/// <summary>
 		/// Try to match an event from the current buffer
 		/// </summary>
-		/// <returns>The matched event</returns>
-		private List<LogEvent>? MatchEvent()
+		/// <returns>The matcher and the match</returns>
+		private (ILogEventMatcher?, LogEventMatch?) MatchEvent()
 		{
+			ILogEventMatcher? currentMatcher = null;
 			LogEventMatch? currentMatch = null;
 			foreach (ILogEventMatcher matcher in _enabledMatchers)
 			{
-				LogEventMatch? match = null;
 				try
 				{
-					match = matcher.Match(_buffer);
+					LogEventMatch? match = matcher.Match(_buffer);
+					if (match != null && (currentMatch == null || match.Priority > currentMatch.Priority))
+					{
+						currentMatcher = matcher;
+						currentMatch = match;
+					}
 				}
 				catch (Exception ex)
 				{
 					_logger.LogWarning(KnownLogEvents.Systemic_LogEventMatcher, ex, "Exception while parsing log events with {Type}. Buffer size {Length}.", matcher.GetType().Name, _buffer.Length);
 				}
-				if (match != null)
-				{
-					if (currentMatch == null || match.Priority > currentMatch.Priority)
-					{
-						currentMatch = match;
-					}
-				}
 			}
-			return currentMatch?.Events;
+			return (currentMatcher, currentMatch);
 		}
 
 		/// <summary>
 		/// Writes an event to the log
 		/// </summary>
 		/// <param name="logEvents">The event to write</param>
-		protected virtual void WriteEvents(List<LogEvent> logEvents)
+		protected virtual void WriteEvents(IEnumerable<LogEvent> logEvents)
 		{
 			foreach (LogEvent logEvent in logEvents)
 			{
