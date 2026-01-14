@@ -1,4 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+#ifdef __OODLE2_H_INCLUDED__
+
 #ifndef __OOEX_H__
 #define __OOEX_H__
 
@@ -203,3 +205,5 @@ static inline void ooex_put32_le(OO_U8 * ptr, OO_U32 val)
 //===========================================================
 
 #endif // __OOEX_H__
+
+#endif // __OODLE2_H_INCLUDED__
