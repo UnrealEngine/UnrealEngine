@@ -50,6 +50,7 @@ namespace UnrealBuildTool.Rules
 					"EditorFramework",
 					"UnrealEd",
 					"WorkspaceMenuStructure",
+					"ToolMenus",
 					"ToolWidgets",
 				}
 			);

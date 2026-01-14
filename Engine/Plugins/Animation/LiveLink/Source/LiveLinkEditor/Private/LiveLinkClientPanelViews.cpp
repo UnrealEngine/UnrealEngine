@@ -8,6 +8,9 @@
 #include "Editor.h"
 #include "EditorFontGlyphs.h"
 #include "Features/IModularFeatures.h"
+#include "Filters/FilterBase.h"
+#include "Filters/GenericFilter.h"
+#include "Filters/SBasicFilterBar.h"
 #include "Framework/Commands/UICommandList.h"
 #include "IDetailsView.h"
 #include "ILiveLinkClient.h"
@@ -31,13 +34,13 @@
 #include "SPositiveActionButton.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "ToolMenus.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/STextEntryPopup.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
-
 
 #define LOCTEXT_NAMESPACE "LiveLinkClientPanel.PanelViews"
 
@@ -50,6 +53,69 @@ namespace SourceListUI
 	static const FName ActionsColumnName(TEXT("Action"));
 };
 
+
+/**
+ * Widget for the filter bar, needs to be a subclass that overrides MakeAddFilterMenu to give the filter bar its own unique menu name,
+ * otherwise the editor will get confused with any other basic filter bar used elsewhere.
+ */
+template<typename TFilterType>
+class SLiveLinkFilterBar : public SBasicFilterBar<TFilterType>
+{
+	using Super = SBasicFilterBar<TFilterType>;
+
+public:
+
+	using FOnFilterChanged = typename SBasicFilterBar<TFilterType>::FOnFilterChanged;
+	using FCreateTextFilter = typename SBasicFilterBar<TFilterType>::FCreateTextFilter;
+
+	SLATE_BEGIN_ARGS(SLiveLinkFilterBar)
+		{
+		}
+		SLATE_EVENT(SLiveLinkFilterBar<TFilterType>::FOnFilterChanged, OnFilterChanged)
+		SLATE_ARGUMENT(TArray<TSharedRef<FFilterBase<TFilterType>>>, CustomFilters)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs)
+	{
+		typename SBasicFilterBar<TFilterType>::FArguments Args;
+		Args._OnFilterChanged = InArgs._OnFilterChanged;
+		Args._CustomFilters = InArgs._CustomFilters;
+		Args._UseSectionsForCategories = true;
+
+		SBasicFilterBar<TFilterType>::Construct(Args.FilterPillStyle(EFilterPillStyle::Basic));
+	}
+
+private:
+	virtual TSharedRef<SWidget> MakeAddFilterMenu() override
+	{
+		const FName FilterMenuName = "LiveLinkFilterBar.FilterMenu";
+		if (!UToolMenus::Get()->IsMenuRegistered(FilterMenuName))
+		{
+			UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(FilterMenuName);
+			Menu->bShouldCloseWindowAfterMenuSelection = true;
+			Menu->bCloseSelfOnly = true;
+
+			Menu->AddDynamicSection(NAME_None, FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+				{
+					if (UFilterBarContext* Context = InMenu->FindContext<UFilterBarContext>())
+					{
+						Context->PopulateFilterMenu.ExecuteIfBound(InMenu);
+						Context->OnExtendAddFilterMenu.ExecuteIfBound(InMenu);
+					}
+				}));
+		}
+
+		UFilterBarContext* FilterBarContext = NewObject<UFilterBarContext>();
+		FilterBarContext->PopulateFilterMenu = FOnPopulateAddFilterMenu::CreateLambda([this](UToolMenu* Menu)
+			{
+				Super::PopulateCommonFilterSections(Menu);
+				Super::PopulateCustomFilters(Menu);
+			});
+		FToolMenuContext ToolMenuContext(FilterBarContext);
+
+		return UToolMenus::Get()->GenerateWidget(FilterMenuName, ToolMenuContext);
+	}
+};
 
 /** Dialog to create a new virtual subject */
 class SVirtualSubjectCreateDialog : public SCompoundWidget
@@ -611,22 +677,28 @@ FLiveLinkSubjectUIEntry::FLiveLinkSubjectUIEntry(const FLiveLinkSubjectKey& InSu
 	: SubjectKey(InSubjectKey)
 	, Client(InClient)
 {
-	Type = bInIsSource ? ELiveLinkEntryType::Source : ELiveLinkEntryType::Subject;
-
-	if (InClient)
+	if (Client)
 	{
-		bIsVirtualSubject = InClient->IsVirtualSubject(InSubjectKey);
+		bIsVirtualSubject = Client->IsVirtualSubject(InSubjectKey);
 
 		// LiveLinkClient doesn't have a concept of playback sources since they're a LiveLinkHub concept.
 		// We could replace this by allowing sources to modify their appearance in the source list.
 		bIsPlaybackSource = IsSource() && Client->GetSourceSettings(SubjectKey.Source)->GetName().Contains(TEXT("Playback"));
 	}
+
+	Type = bInIsSource ? ELiveLinkEntryType::Source : ELiveLinkEntryType::Subject;
 }
 
 FLiveLinkSubjectUIEntry::FLiveLinkSubjectUIEntry(FLiveLinkClient* InClient, ELiveLinkEntryType InType)
 	: Client(InClient)
 	, Type(InType)
 {
+	if (Client)
+	{
+		// LiveLinkClient doesn't have a concept of playback sources since they're a LiveLinkHub concept.
+		// We could replace this by allowing sources to modify their appearance in the source list.
+		bIsPlaybackSource = IsSource() && Client->GetSourceSettings(SubjectKey.Source)->GetName().Contains(TEXT("Playback"));
+	}
 }
 
 bool FLiveLinkSubjectUIEntry::IsSubject() const
@@ -772,6 +844,11 @@ void FLiveLinkSubjectUIEntry::PauseSubject()
 bool FLiveLinkSubjectUIEntry::IsPaused() const
 {
 	return Client->GetSubjectState(SubjectKey.SubjectName) == ELiveLinkSubjectState::Paused;
+}
+
+void FLiveLinkSubjectUIEntry::GetFilterText(TArray<FString>& OutStrings) const
+{
+	OutStrings.Add(GetItemText().ToString());
 }
 
 class SLiveLinkClientPanelSubjectRow : public SMultiColumnTableRow<FLiveLinkSubjectUIEntryPtr>
@@ -1214,10 +1291,6 @@ void FLiveLinkSourcesView::CreateSourcesListView(const TSharedPtr<FUICommandList
 		[
 			SAssignNew(FilterSearchBox, SLiveLinkFilterSearchBox<FLiveLinkSourceUIEntryPtr>)
 			.ItemSource(&SourceData)
-			.OnGatherItems_Lambda([this](TArray<FLiveLinkSourceUIEntryPtr>& Items)
-				{
-					Items.Append(SourceData);
-				})
 			.OnUpdateFilteredList_Lambda([this](const TArray<FLiveLinkSourceUIEntryPtr>& FilteredItems)
 				{
 					FilteredList = FilteredItems;
@@ -1407,7 +1480,18 @@ TSharedRef<ITableRow> FLiveLinkSubjectsView::MakeTreeRowWidget(FLiveLinkSubjectU
 
 void FLiveLinkSubjectsView::GetChildrenForInfo(FLiveLinkSubjectUIEntryPtr InInfo, TArray< FLiveLinkSubjectUIEntryPtr >& OutChildren)
 {
-	OutChildren = InInfo->Children;
+	if (InInfo)
+	{
+		OutChildren.Reserve(InInfo->Children.Num());
+
+		for (const FLiveLinkSubjectUIEntryPtr& Entry : InInfo->Children)
+		{
+			if (Entry && !Entry->bFilteredOut)
+			{
+				OutChildren.Add(Entry);
+			}
+		}
+	}
 }
 
 TSharedPtr<SWidget> FLiveLinkSubjectsView::OnOpenVirtualSubjectContextMenu(TSharedPtr<FUICommandList> InCommandList)
@@ -1669,6 +1753,16 @@ void FLiveLinkSubjectsView::HandlePauseSubject()
 
 TSharedRef<SWidget> FLiveLinkSubjectsView::GetWidget()
 {
+	InitializeFilters();
+
+	TSharedPtr<SLayeredImage> FilterImage = SNew(SLayeredImage)
+		.Image(FAppStyle::Get().GetBrush("Icons.Filter"))
+		.ColorAndOpacity(FSlateColor::UseForeground());
+
+	FilterBar = SNew(SLiveLinkFilterBar<FFilterType>)
+		.CustomFilters(CustomFilters)
+		.OnFilterChanged(this, &FLiveLinkSubjectsView::OnFilterChanged);
+
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.Padding(FMargin(4.0, 8.0, 4.0, 6.0))
@@ -1690,18 +1784,8 @@ TSharedRef<SWidget> FLiveLinkSubjectsView::GetWidget()
 			.Padding(FMargin(4.0, 2.0))
 			.FillWidth(1.0f)
 			[
-				SAssignNew(FilterSearchBox, SLiveLinkFilterSearchBox<FLiveLinkSubjectUIEntryPtr>)
+				SAssignNew(FilterSearchBox, SLiveLinkFilterSearchBox<FLiveLinkSubjectUIEntryPtr>, FilterBar)
 					.ItemSource(&SubjectData)
-					.OnGatherItems_Lambda([this](TArray<FLiveLinkSubjectUIEntryPtr>& Items)
-						{
-							for (FLiveLinkSubjectUIEntryPtr Source : SubjectData)
-							{
-								for (FLiveLinkSubjectUIEntryPtr Subject : Source->Children)
-								{
-									Items.Add(Subject);
-								}
-							}
-						})
 					.OnUpdateFilteredList_Lambda([this](const TArray<FLiveLinkSubjectUIEntryPtr>& FilteredItems)
 						{
 							FilteredList = FilteredItems;
@@ -1709,10 +1793,20 @@ TSharedRef<SWidget> FLiveLinkSubjectsView::GetWidget()
 							for (const FLiveLinkSubjectUIEntryPtr& Item : FilteredList)
 							{
 								SubjectsTreeView->SetItemExpansion(Item, true);
+								for (const FLiveLinkSubjectUIEntryPtr& Child : Item->Children)
+								{
+									SubjectsTreeView->SetItemExpansion(Child, true);
+								}
 							}
 
 							SubjectsTreeView->RequestListRefresh();
 						})
+			]
+			+ SHorizontalBox::Slot()
+			.Padding(FMargin(4.0, 2.0))
+			.AutoWidth()
+			[
+				SLiveLinkFilterBar<FFilterType>::MakeAddFilterButton(FilterBar.ToSharedRef())
 			]
 		]
 		+ SVerticalBox::Slot()
@@ -1833,5 +1927,55 @@ TSharedRef<SWidget> FLiveLinkSourcesView::OnGenerateSourceMenu()
 	return MenuBuilder.MakeWidget();
 }
 
+void FLiveLinkSubjectsView::InitializeFilters()
+{
+	CustomFilters.Reset();
+
+	// Basic filters, for filtering out sources, subjects and devices.
+	{
+		TSharedPtr<FFilterCategory> BasicFiltersCategory = MakeShared<FFilterCategory>(LOCTEXT("BasicFiltersCategory", "Basic"), FText::GetEmpty());
+
+		TSharedRef<FGenericFilter<FFilterType>> SourcesFilter = MakeShared<FGenericFilter<FFilterType>>(
+			BasicFiltersCategory,
+			TEXT("SourcesFilter"),
+			LOCTEXT("SourcesFilterName", "Sources"),
+			FGenericFilter<FFilterType>::FOnItemFiltered::CreateLambda([](FFilterType InItem)
+				{
+					return InItem && InItem->IsSource();
+				}));
+
+		SourcesFilter->SetToolTipText(LOCTEXT("SourcesFilter", "Only show sources"));
+		CustomFilters.Add(SourcesFilter);
+
+		TSharedRef<FGenericFilter<FFilterType>> SubjectsFilter = MakeShared<FGenericFilter<FFilterType>>(
+			BasicFiltersCategory,
+			TEXT("SubjectsFilter"),
+			LOCTEXT("SubjectsFilterName", "Subjects"),
+			FGenericFilter<FFilterType>::FOnItemFiltered::CreateLambda([](FFilterType InItem)
+				{
+					return InItem && InItem->IsSubject();
+				}));
+
+		SubjectsFilter->SetToolTipText(LOCTEXT("SubjectsFilter", "Only show subjects"));
+		CustomFilters.Add(SubjectsFilter);
+
+		TSharedRef<FGenericFilter<FFilterType>> DevicesFilter = MakeShared<FGenericFilter<FFilterType>>(
+			BasicFiltersCategory,
+			TEXT("DevicesFilter"),
+			LOCTEXT("DevicesFilterName", "Devices"),
+			FGenericFilter<FFilterType>::FOnItemFiltered::CreateLambda([](FFilterType InItem)
+				{
+					return InItem && InItem->IsDevice();
+				}));
+
+		SubjectsFilter->SetToolTipText(LOCTEXT("DevicesFilter", "Only show devices"));
+		CustomFilters.Add(DevicesFilter);
+	}
+}
+
+void FLiveLinkSubjectsView::OnFilterChanged()
+{
+	FilterSearchBox->Update();
+}
 
 #undef LOCTEXT_NAMESPACE /**LiveLinkClientPanel*/

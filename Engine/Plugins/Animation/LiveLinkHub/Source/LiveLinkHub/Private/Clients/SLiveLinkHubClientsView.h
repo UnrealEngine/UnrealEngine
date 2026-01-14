@@ -148,6 +148,8 @@ public:
 	FLiveLinkHubClientId ClientId;
 	/** ClientsModel used to retrieve information about clients/subjects. */
 	TWeakPtr<ILiveLinkHubClientsModel> ClientsModel;
+	/** Whether this client has been filtered out. */
+	bool bFilteredOut = false;
 };
 
 /** Holds a client row's data. */
@@ -481,10 +483,6 @@ public:
 				[
 					SAssignNew(FilterSearchBox, SLiveLinkFilterSearchBox<FClientTreeItemPtr>)
 					.ItemSource(&Clients)
-					.OnGatherItems_Lambda([this](TArray<FClientTreeItemPtr>& Items)
-						{
-							Items.Append(Clients);
-						})
 					.OnUpdateFilteredList_Lambda([this](const TArray<FClientTreeItemPtr>& FilteredItems)
 						{
 							FilteredList = FilteredItems;

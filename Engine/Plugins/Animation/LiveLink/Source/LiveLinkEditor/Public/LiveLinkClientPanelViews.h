@@ -33,6 +33,12 @@ class SLiveLinkDataView;
 class STableViewBase;
 class SWidget;
 
+template <typename TFilterType>
+class SLiveLinkFilterBar;
+
+template <typename TFilterType>
+class FFilterBase;
+
 typedef TSharedPtr<FLiveLinkSourceUIEntry> FLiveLinkSourceUIEntryPtr;
 typedef TSharedPtr<FLiveLinkSubjectUIEntry> FLiveLinkSubjectUIEntryPtr;
 
@@ -69,8 +75,12 @@ struct FLiveLinkSubjectUIEntry
 	TWeakObjectPtr<class ULiveLinkDevice> WeakDevice;
 	// What type of item this row represents.
 	ELiveLinkEntryType Type = ELiveLinkEntryType::Subject;
+
 	// Children (if this entry represents a source instead of a specific subject
 	TArray<TSharedPtr<FLiveLinkSubjectUIEntry>> Children;
+
+	// Whether the item should be hidden since it's been filtered out.
+	bool bFilteredOut = false;
 
 	// Whether the subject entry is a subject
 	bool IsSubject() const;
@@ -105,7 +115,7 @@ struct FLiveLinkSubjectUIEntry
 	// Returns whether a subject is currently paused.
 	bool IsPaused() const;
 	// Get item string representation for filtering.
-	void GetFilterText(TArray<FString>& OutStrings) const { OutStrings.Add(SubjectKey.SubjectName.Name.ToString()); }
+	void GetFilterText(TArray<FString>& OutStrings) const;
 
 private:
 	// Whether the subject is virtual
@@ -146,11 +156,15 @@ public:
 		OutStrings.Add(GetSourceType().ToString());
 	}
 
+	// Whether the item should be hidden since it's been filtered out.
+	bool bFilteredOut = false;
+
 private:
 	// GUID of the source
 	FGuid EntryGuid;
 	// Pointer to the livelink client
 	FLiveLinkClient* Client = nullptr;
+
 };
 
 namespace UE::LiveLink
@@ -225,6 +239,9 @@ class FLiveLinkSubjectsView : public TSharedFromThis<FLiveLinkSubjectsView>
 public:
 	DECLARE_DELEGATE_TwoParams(FOnSubjectSelectionChanged, FLiveLinkSubjectUIEntryPtr, ESelectInfo::Type);
 
+	using FFilterType = FLiveLinkSubjectUIEntryPtr;
+	using FMediaTreeFilter = TTextFilter<FFilterType>;
+
 	struct FSubjectsViewArgs
 	{
 		TAttribute<bool> bInReadOnly;
@@ -272,6 +289,14 @@ private:
 	TSharedPtr<SWidget> OnCombinedListOpenContextMenu(TSharedPtr<FUICommandList> InCommandList);
 	// Populates entries for the Add combo button.
 	TSharedRef<SWidget> OnGenerateAddMenuEntries();
+	// Initialize default filters for the list view.
+	void InitializeFilters();
+	// Triggers a refresh of the filtered elements when the filter changes.
+	void OnFilterChanged();
+	// Sources, Subjects and Devices filters.
+	TArray<TSharedRef<FFilterBase<FFilterType>>> CustomFilters;
+	// Filter bar widget. Necessary to create the Add filter button, but it's not actually displayed in the LiveLink UI. 
+	TSharedPtr<SLiveLinkFilterBar<FFilterType>> FilterBar;
 
 public:
 	// Subject tree widget
