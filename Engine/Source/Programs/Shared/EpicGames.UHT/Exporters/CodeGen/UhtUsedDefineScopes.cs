@@ -464,7 +464,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			foreach (UhtDefineScope defineScope in instances.EnumerateDefinedScopes())
 			{
-				builder.Append('\t').AppendMacroName(generator, outerType, macroSuffix, defineScope).Append(" \\\r\n");
+				builder.Append('\t').AppendMacroName(generator.FileId, outerType.GetMacroLineNumber(), macroSuffix, defineScope, true).Append(" \\\r\n");
 			}
 			return builder;
 		}
@@ -485,7 +485,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			if (instances.SoleScope == UhtDefineScope.None)
 			{
-				using UhtMacroCreator macro = new(builder, generator, outerType, macroSuffix, UhtDefineScope.None);
+				using UhtMacroCreator macro = new(builder, generator, outerType, macroSuffix);
 				appendAction(builder, instances.Instances);
 			}
 			else
@@ -506,7 +506,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						builder.Append("#else\r\n");
 					}
-					using (UhtMacroCreator macro = new(builder, generator, outerType, macroSuffix, UhtDefineScope.None))
+					using (UhtMacroCreator macro = new(builder, generator, outerType, macroSuffix))
 					{
 						appendAction(builder, instances.Instances.Where(x => (x.DefineScope & ~defineScope) == 0));
 					}

@@ -663,44 +663,65 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 	internal static class UhtHaederCodeGeneratorStringBuilderExtensions
 	{
-		public static StringBuilder AppendMacroName(this StringBuilder builder, string fileId, int lineNumber, string macroSuffix, UhtDefineScope defineScope = UhtDefineScope.None, bool includeSuffix = true)
+		public static int GetMacroLineNumber(this UhtType type)
+		{
+			return type switch
+			{
+				UhtClass classObj => classObj.GeneratedBodyLineNumber,
+				UhtScriptStruct scriptStruct => scriptStruct.MacroDeclaredLineNumber,
+				UhtFunction function => function.MacroLineNumber,
+				_ => throw new UhtException(type, "Can not use given type to create a macro"),
+			};
+		}
+
+		public static string GetScopeSuffix(this UhtDefineScope definedScope)
+		{
+			return definedScope switch
+			{
+				UhtDefineScope.None => "",
+				UhtDefineScope.EditorOnlyData => "_EOD",
+				UhtDefineScope.Editor => "_EDITOR",
+				UhtDefineScope.Tests => "_TESTS",
+				UhtDefineScope.VerseVM => "_VM",
+				UhtDefineScope.VerseBPVM => "_BPVM",
+				_ => $"_{(int)definedScope}",
+			};
+		}
+
+		public static StringBuilder AppendMacroName(this StringBuilder builder, string fileId, int lineNumber, string macroSuffix)
 		{
 			builder.Append(fileId).Append('_').Append(lineNumber).Append('_').Append(macroSuffix);
-			if (includeSuffix)
-			{
-				// TODO: Both flags should never be set at once, so keeping older codegen here.
-				// Should this list be expanded for the other define scopes??
-				if (defineScope.HasAnyFlags(UhtDefineScope.EditorOnlyData | UhtDefineScope.Editor))
-				{
-					builder.Append("_EOD");
-				}
-			}
 			return builder;
 		}
 
-		public static StringBuilder AppendMacroName(this StringBuilder builder, UhtHeaderCodeGenerator generator, int lineNumber, string macroSuffix, UhtDefineScope defineScope = UhtDefineScope.None, bool includeSuffix = true)
+		public static StringBuilder AppendMacroName(this StringBuilder builder, UhtHeaderCodeGenerator generator, int lineNumber, string macroSuffix)
 		{
-			return builder.AppendMacroName(generator.FileId, lineNumber, macroSuffix, defineScope, includeSuffix);
+			return builder.AppendMacroName(generator.FileId, lineNumber, macroSuffix);
 		}
 
-		public static StringBuilder AppendMacroName(this StringBuilder builder, UhtHeaderCodeGenerator generator, UhtType type, string macroSuffix, UhtDefineScope defineScope = UhtDefineScope.None, bool includeSuffix = true)
+		public static StringBuilder AppendMacroName(this StringBuilder builder, UhtHeaderCodeGenerator generator, UhtType type, string macroSuffix)
 		{
-			if (type is UhtClass classObj)
+			return builder.AppendMacroName(generator, type.GetMacroLineNumber(), macroSuffix);
+		}
+
+		/// <summary>
+		/// Append the macro name including an optional suffix to uniquely identify a define scope
+		/// </summary>
+		/// <param name="builder"></param>
+		/// <param name="fileId"></param>
+		/// <param name="lineNumber"></param>
+		/// <param name="macroSuffix"></param>
+		/// <param name="defineScope"></param>
+		/// <param name="includeSuffix"></param>
+		/// <returns></returns>
+		public static StringBuilder AppendMacroName(this StringBuilder builder, string fileId, int lineNumber, string macroSuffix, UhtDefineScope defineScope, bool includeSuffix)
+		{
+			builder.AppendMacroName(fileId, lineNumber, macroSuffix);
+			if (includeSuffix && defineScope != UhtDefineScope.None)
 			{
-				return builder.AppendMacroName(generator, classObj.GeneratedBodyLineNumber, macroSuffix, defineScope, includeSuffix);
+				builder.Append(defineScope.GetScopeSuffix());
 			}
-			else if (type is UhtScriptStruct scriptStruct)
-			{
-				return builder.AppendMacroName(generator, scriptStruct.MacroDeclaredLineNumber, macroSuffix, defineScope, includeSuffix);
-			}
-			else if (type is UhtFunction function)
-			{
-				return builder.AppendMacroName(generator, function.MacroLineNumber, macroSuffix, defineScope, includeSuffix);
-			}
-			else
-			{
-				throw new UhtException(type, "Can not use given type to create a macro");
-			}
+			return builder;
 		}
 
 		/// <summary>
