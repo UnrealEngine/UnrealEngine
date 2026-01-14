@@ -4,6 +4,7 @@
 #include "UObject/Class.h"
 #include "UObject/RemoteObjectPrivate.h"
 #include "UObject/RemoteObjectPathName.h"
+#include "UObject/UObjectHash.h"
 
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 
