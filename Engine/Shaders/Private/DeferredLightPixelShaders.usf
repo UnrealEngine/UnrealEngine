@@ -116,7 +116,12 @@ uint bLightingChannelEnabled;
 uint GetLightingChannelMask(float2 UV)
 {
 	uint2 IntegerUV = UV * View.BufferSizeAndInvSize.xy;
-	return bLightingChannelEnabled ? LightingChannelsTexture.Load(uint3(IntegerUV, 0)).x : 0xFFu;
+	uint Out = 0xFFu;
+	IF_UBERSHADER(bLightingChannelEnabled)
+	{
+		Out = LightingChannelsTexture.Load(uint3(IntegerUV, 0)).x;
+	}
+	return Out;
 }
 
 float GetExposure()
@@ -179,14 +184,14 @@ float3 GetAtmosphereAndCloudAttenuation(float3 StableTranslatedLargeWorldPositio
 	float3 Out = 1;
 
 	#if USE_ATMOSPHERE_TRANSMITTANCE
-	if (bAtmosphereTransmittanceEnabled)
+	IF_UBERSHADER(bAtmosphereTransmittanceEnabled)
 	{
 		Out *= GetAtmosphericLightTransmittance(StableTranslatedLargeWorldPosition, ScreenUV, DeferredLightUniforms.Direction.xyz);
 	}
 	#endif
 
 	#if USE_CLOUD_TRANSMITTANCE
-	if (bCloudShadowEnabled)
+	IF_UBERSHADER(bCloudShadowEnabled)
 	{
 		float OutOpticalDepth = 0.0f;
 		Out *= lerp(1.0f, GetCloudVolumetricShadow(StableTranslatedLargeWorldPosition, CloudShadowmapTranslatedWorldToLightClipMatrix, CloudShadowmapFarDepthKm, CloudShadowmapTexture, CloudShadowmapSampler, OutOpticalDepth), CloudShadowmapStrength);

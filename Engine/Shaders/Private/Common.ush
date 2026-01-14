@@ -2519,3 +2519,15 @@ float4 GatherDepth(Texture2D Texture, float2 UV)
 #endif
 
 #endif // SUPPORTS_INDEPENDENT_SAMPLERS
+
+// ---------------------------------------------------- Ubershader
+
+#ifndef UBERSHADER
+#define UBERSHADER 0
+#endif
+
+#if UBERSHADER
+#define IF_UBERSHADER(X) if(X)
+#else
+#define IF_UBERSHADER(X)
+#endif
