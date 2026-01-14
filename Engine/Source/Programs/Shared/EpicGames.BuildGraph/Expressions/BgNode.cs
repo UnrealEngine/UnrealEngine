@@ -99,10 +99,10 @@ namespace EpicGames.BuildGraph.Expressions
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BgNode(BgThunk thunk, BgAgent agent)
+		public BgNode(BgThunk thunk, BgAgent agent, BgString? name = null)
 			: base(BgExprFlags.ForceFragment)
 		{
-			Name = GetDefaultNodeName(thunk);
+			Name = name ?? GetDefaultNodeName(thunk);
 			Thunk = thunk;
 			Agent = agent;
 			DefaultOutput = new BgFileSetFromNodeOutputExpr(this, 0);
@@ -343,8 +343,8 @@ namespace EpicGames.BuildGraph.Expressions
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BgNode(BgThunk<T> thunk, BgAgent agent)
-			: base(thunk, agent)
+		public BgNode(BgThunk<T> thunk, BgAgent agent, BgString? name = null)
+			: base(thunk, agent, name)
 		{
 			Output = CreateOutput();
 		}
@@ -433,6 +433,19 @@ namespace EpicGames.BuildGraph.Expressions
 			BgThunk thunk = BgThunk.Create(func);
 			return new BgNode(thunk, agent);
 		}
+		
+		/// <summary>
+		/// Creates a node builder for the given agent
+		/// </summary>
+		/// <param name="agent">Agent to run the node</param>
+		/// <param name="name"></param>
+		/// <param name="func">Function to execute</param>
+		/// <returns>Node builder</returns>
+		public static BgNode AddNode(this BgAgent agent, BgString name, Expression<Func<BgContext, Task>> func)
+		{
+			BgThunk thunk = BgThunk.Create(func);
+			return new BgNode(thunk, agent, name);
+		}
 
 		/// <summary>
 		/// Creates a node builder for the given agent
@@ -444,6 +457,19 @@ namespace EpicGames.BuildGraph.Expressions
 		{
 			BgThunk<T> thunk = BgThunk.Create(func);
 			return new BgNode<T>(thunk, agent);
+		}
+		
+		/// <summary>
+		/// Creates a node builder for the given agent
+		/// </summary>
+		/// <param name="agent">Agent to run the node</param>
+		/// <param name="name"></param>
+		/// <param name="func">Function to execute</param>
+		/// <returns>Node builder</returns>
+		public static BgNode<T> AddNode<T>(this BgAgent agent, BgString name, Expression<Func<BgContext, Task<T>>> func)
+		{
+			BgThunk<T> thunk = BgThunk.Create(func);
+			return new BgNode<T>(thunk, agent, name);
 		}
 
 		/// <summary>

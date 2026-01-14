@@ -78,6 +78,16 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Creates a file tree from a given file
+		/// </summary>
+		/// <param name="file">File to add</param>
+		/// <returns>Tree containing the given files</returns>
+		public static FileSet FromFile(FileReference file)
+		{
+			return FromFiles([(file.GetFileName(), file)]);
+		}
+
+		/// <summary>
 		/// Creates a file tree from a given set of files
 		/// </summary>
 		/// <param name="directory">Base directory for the fileset</param>
@@ -318,7 +328,6 @@ namespace EpicGames.Core
 
 		/// <inheritdoc/>
 		public override IEnumerable<KeyValuePair<string, FileSet>> EnumerateDirectories() => _directoryInfo.EnumerateDirectories().Select(x => KeyValuePair.Create<string, FileSet>(x.Name, new FileSetFromDirectory(x, $"{Path}{x.Name}/")));
-
 	}
 
 	/// <summary>
