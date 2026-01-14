@@ -307,8 +307,11 @@ private:
 
 	bool bDefaultOverridden = false;
 	bool bStaticOverridden = false;
+	
 	FSkinWeightProfileStack DefaultProfileStack;
 
 	FSkinWeightReadbackData ReadbackData;
+	
+	mutable bool bEmittedOverrideWarning = false;
 };
 
