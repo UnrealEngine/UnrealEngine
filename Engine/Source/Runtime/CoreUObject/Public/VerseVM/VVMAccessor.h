@@ -91,7 +91,7 @@ private:
 		{
 			new (Getter) TWriteBarrier<VUniqueString>{};
 		}
-		for (TWriteBarrier<VUniqueString>* Setter = GetSettersBegin(); Setter != GetGettersEnd(); ++Setter)
+		for (TWriteBarrier<VUniqueString>* Setter = GetSettersBegin(); Setter != GetSettersEnd(); ++Setter)
 		{
 			new (Setter) TWriteBarrier<VUniqueString>{};
 		}
@@ -111,6 +111,7 @@ struct VAccessChain : VHeapValue
 
 	AUTORTFM_DISABLE static VAccessChain& New(FAllocationContext Context, VAccessor* InAccessor, VValue InSelf)
 	{
+		checkSlow(InAccessor != nullptr);
 		FLayout Layout = CalcLayout(InAccessor->NumAccessors);
 		return *new (Context.AllocateFastCell(Layout.TotalSize)) VAccessChain(Context, InAccessor, InSelf);
 	}
@@ -172,7 +173,6 @@ private:
 		, Accessor(Context, InAccessor)
 		, Self(Context, InSelf)
 	{
-		checkSlow(Accessor.Get() != nullptr);
 		for (TWriteBarrier<VValue>* Arg = GetChainBegin(); Arg != GetChainEnd(); ++Arg)
 		{
 			new (Arg) TWriteBarrier<VValue>{};
