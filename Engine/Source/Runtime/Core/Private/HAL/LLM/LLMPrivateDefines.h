@@ -7,17 +7,14 @@
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 
 // Private defines configuring LLM; see also public defines in LowLevelMemTracker.h
-// LLM_ALLOW_NAMES_TAGS: Set to 1 to allow arbitrary FNames to be used as tags, at the cost of more LLM memory usage per allocation. Set to 0 to store only the top-level ELLMTag for each allocation.
-// LLM_SCOPES always use FNames for the definition of their tag
-// Storing these tags on each allocation however requires 4 bytes per allocation
-// To reduce the memory overhead of LLM, this can be reduced to 1 byte per allocation at the cost of showing only the top-level 256 Tags; tags are replaced with their containing toplevel tag during allocation.
-// This setting is ignored if features requiring more information per allocation (LLM_ALLOW_STATS, LLM_ALLOW_ASSETS_TAGS) are enabled
+
+// LLM_ALLOW_NAMES_TAGS: Set to 0 to reduce memory per allocation from 20 bytes to 17 bytes, at the cost of a reduced
+// set of tags. Only ELLMTags will be displayed; all Name-based tags will be merged into their parent ELLMTag; most
+// of them will be merged into the catch-all CustomName tag. LLMTagSets and tags created by the Stat system are not
+// available when this setting is disabled.
 #ifndef LLM_ALLOW_NAMES_TAGS
 #define LLM_ALLOW_NAMES_TAGS 1
 #endif
-
-// Enable storing the full tag for each alloc if (1) arbitrary names tags are allowed or (2) Stats are allowed (stats use names tags) or (3) Asset tags are allowed (assets use names tags)
-#define LLM_ENABLED_FULL_TAGS (LLM_ALLOW_NAMES_TAGS || LLM_ALLOW_STATS || LLM_ALLOW_ASSETS_TAGS)
 
 // Whether to enable running with reduced threads. This is currently enabled because the engine crashes with -norenderthread
 #define LLM_ENABLED_REDUCE_THREADS 0
@@ -44,15 +41,21 @@
 
 #define LLM_CSV_PROFILER_WRITER_ENABLED CSV_PROFILER_STATS
 
-static_assert(static_cast<uint32>(ELLMTagSet::Max) == 4, "You added a new TagSet, please update the #ifs below");
-#if LLM_ALLOW_ASSETS_TAGS
-#define LLM_TAGSET_MAX 3
-#else
-#define LLM_TAGSET_MAX 2
-#endif
-
 namespace UE::LLMPrivate
 {
+
+// PruneUpdatesForTrackingData must be >= 2 for behavior correctness, see comment in
+// FLLMTracker::FetchAndClearTagSizes.
+constexpr int32 PruneUpdatesForTrackingData = 5;
+constexpr int32 PruneUpdatesForGroup = 5;
+constexpr float PrunePopulationRatioForTrackingData = 2.5f;
+
+enum class EPruningLevel : uint8
+{
+	None,
+	Default,
+	Max,
+};
 
 enum class ETagReferenceSource : uint8
 {

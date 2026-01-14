@@ -18,36 +18,26 @@
 #endif
 #define ENABLE_LOW_LEVEL_MEM_TRACKER (LLM_ENABLED_IN_CONFIG && PLATFORM_SUPPORTS_LLM)
 
+// Deprecated defines no longer used
+#ifndef LLM_ALLOW_ASSETS_TAGS
+#define LLM_ALLOW_ASSETS_TAGS ENABLE_LOW_LEVEL_MEM_TRACKER
+#endif
+#ifndef  LLM_ALLOW_UOBJECTCLASSES_TAGS
+#define LLM_ALLOW_UOBJECTCLASSES_TAGS ENABLE_LOW_LEVEL_MEM_TRACKER
+#endif
+#ifndef LLM_ALLOW_STATS
+#define LLM_ALLOW_STATS ENABLE_LOW_LEVEL_MEM_TRACKER
+#endif
+#define LLM_ENABLED_STAT_TAGS ENABLE_LOW_LEVEL_MEM_TRACKER
+
+// Define LLM macros to refer to the implementation class if LLM is compiled in, otherwise define them to NOOP.
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 
-// Public defines configuring LLM; see also private defines in LowLevelMemTracker.cpp
-
-// LLM_ALLOW_ASSETS_TAGS: Set to 1 to enable run-time toggling of AssetTags reporting, 0 to disable.
-// Enabling the define causes extra cputime costs to track costs even when AssetTags are toggled off.
-// When defined on, the feature can be toggled on at runtime with commandline -llmtagsets=assets.
+// Notes about LLM CommandLine options
+// LLMTagSets: Assets: the feature can be toggled on at runtime with commandline -llmtagsets=assets.
 // Toggling the feature on causes a huge number of stat ids to be created and has a high cputime cost.
-// When defined on and runtime-toggled on, AssetTags report the asset that is in scope for each allocation
+// When toggled on, AssetTags report the asset that is in scope for each allocation
 // LLM Assets can be viewed in game using 'Stat LLMAssets'.
-#ifndef LLM_ALLOW_ASSETS_TAGS
-	#define LLM_ALLOW_ASSETS_TAGS 0
-#endif
-
-// LLM_ALLOW_UOBJECTCLASSES_TAGS will be enabled when LLM_ALLOW_ASSETS_TAGS is not
-// The intent is to avoid the amount of memory overhead by having 3 active TagSet at once.
-#ifndef LLM_ALLOW_UOBJECTCLASSES_TAGS
-	#define LLM_ALLOW_UOBJECTCLASSES_TAGS !LLM_ALLOW_ASSETS_TAGS
-#endif
-
-// LLM_ALLOW_STATS: Set to 1 to allow stats to be used as tags, 0 to disable.
-// When enabled LLM_SCOPED_TAG_WITH_STAT macros are enabled and create an LLM tag per stat at the cost of more LLM
-// memory usage per allocation. Turning this on uses the same amount of memory per allocation as LLM_ALLOW_NAMES_TAGS.
-// Turning both of them on has no extra cost.
-#ifndef LLM_ALLOW_STATS
-	#define LLM_ALLOW_STATS 0
-#endif
-
-// Enable stat tags if: (1) Stats or (2) Asset tags are allowed (asset tags use the stat macros to record asset scopes)
-#define LLM_ENABLED_STAT_TAGS (LLM_ALLOW_STATS || LLM_ALLOW_ASSETS_TAGS)
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -138,7 +128,7 @@ enum class ELLMTagSet : uint8
 	AssetClasses,
 	UObjectClasses,
 	
-	Max, // note: see FLowLevelMemTracker::ShouldReduceThreads and IsAssetTagForAssets if you add any asset-style tagsets
+	Max, // note: update functions that handle ELLMTagSets if you add any new tagsets
 };
 
 namespace UE::LLM
@@ -915,14 +905,6 @@ inline bool FLowLevelMemTracker::IsEnabled()
 }
 
 #else
-
-#ifndef LLM_ALLOW_ASSETS_TAGS
-	#define LLM_ALLOW_ASSETS_TAGS 0
-#endif
-
-#ifndef LLM_ALLOW_UOBJECTCLASSES_TAGS
-	#define LLM_ALLOW_UOBJECTCLASSES_TAGS 0
-#endif
 
 #define LLM(...)
 #define LLM_IF_ENABLED(...)
