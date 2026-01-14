@@ -57,7 +57,7 @@ struct VFailureContext : VCell
 	FTrail Trail;
 	FTransaction Transaction;
 
-	static VFailureContext& New(
+	AUTORTFM_DISABLE static VFailureContext& New(
 		FAllocationContext Context,
 		VTask* Task,
 		VFailureContext* Parent,

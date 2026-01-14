@@ -73,7 +73,7 @@ struct VBuffer : TAux<void>
 
 	VBuffer() = default;
 
-	VBuffer(FAllocationContext Context, uint32 NumValues, uint32 Capacity, EArrayType Type)
+	AUTORTFM_DISABLE VBuffer(FAllocationContext Context, uint32 NumValues, uint32 Capacity, EArrayType Type)
 	{
 		V_DIE_IF(Type == EArrayType::None);
 		V_DIE_UNLESS(Capacity >= NumValues);
@@ -353,7 +353,7 @@ protected:
 	}
 
 	template <EWriteMode WriteMode = EWriteMode::Default>
-	void ConvertDataToVValues(FAllocationContext Context, uint32 NewCapacity);
+	AUTORTFM_DISABLE void ConvertDataToVValues(FAllocationContext Context, uint32 NewCapacity);
 
 public:
 	uint32 Num() const { return Buffer.Get().Num(); }
@@ -363,10 +363,10 @@ public:
 	VValue GetValue(uint32 Index);
 	const VValue GetValue(uint32 Index) const;
 
-	template <EWriteMode WriteMode = EWriteMode::Default>
-	void SetValue(FAllocationContext, uint32 Index, VValue);
-	void SetValue(FAllocationContext Context, uint32 Index, VValue Value);
-	void SetValueTransactionally(FAllocationContext Context, uint32 Index, VValue Value);
+	template <EWriteMode WriteMode = EWriteMode::NonTransactional>
+	AUTORTFM_DISABLE void SetValue(FAllocationContext, uint32 Index, VValue);
+	AUTORTFM_DISABLE void SetValue(FAllocationContext Context, uint32 Index, VValue Value);
+	AUTORTFM_DISABLE void SetValueTransactionally(FAllocationContext Context, uint32 Index, VValue Value);
 	template <EWriteMode WriteMode = EWriteMode::Default>
 	void SetVValue(FAllocationContext Context, uint32 Index, VValue Value)
 	{

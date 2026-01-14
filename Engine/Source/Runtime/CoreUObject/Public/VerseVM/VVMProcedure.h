@@ -139,7 +139,7 @@ struct VProcedure : VCell
 		return GetConstantsBegin()[ConstantIndex.Index].Get();
 	}
 
-	static VProcedure& NewUninitialized(
+	AUTORTFM_DISABLE static VProcedure& NewUninitialized(
 		FAllocationContext Context,
 		uint32 NumNamedParameters,
 		uint32 NumConstants,
@@ -217,7 +217,7 @@ private:
 		return CalcLayout(NumNamedParameters, NumConstants, NumOpBytes, NumOperands, NumLabels, NumUnwindEdges, NumOpLocations, NumRegisterNames);
 	}
 
-	VProcedure(
+	AUTORTFM_DISABLE VProcedure(
 		FAllocationContext Context,
 		uint32 InNumNamedParameters,
 		uint32 InNumConstants,

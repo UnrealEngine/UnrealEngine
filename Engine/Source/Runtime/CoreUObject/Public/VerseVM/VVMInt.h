@@ -36,13 +36,13 @@ struct VInt : VValue
 	{
 	}
 	VInt(int64) = delete; // nb: use a constructor that takes F*Context explicitly
-	VInt(FAllocationContext Context, int64 Int64)
+	AUTORTFM_DISABLE VInt(FAllocationContext Context, int64 Int64)
 		: VValue(Int64 >= INT32_MIN && Int64 <= INT32_MAX
 					 ? VValue::FromInt32(static_cast<int32>(Int64))
 					 : VHeapInt::FromInt64(Context, Int64))
 	{
 	}
-	VInt(VHeapInt& N)
+	AUTORTFM_DISABLE VInt(VHeapInt& N)
 		: VValue(N.IsInt32()
 					 ? VValue::FromInt32(N.AsInt32())
 					 : VValue(N))
@@ -77,41 +77,41 @@ struct VInt : VValue
 
 	VFloat ConvertToFloat() const;
 
-	static VInt Add(FAllocationContext Context, VInt Lhs, VInt Rhs);
-	static VInt Sub(FAllocationContext Context, VInt Lhs, VInt Rhs);
-	static VInt Mul(FAllocationContext Context, VInt Lhs, VInt Rhs);
-	static VInt Div(FAllocationContext Context, VInt Lhs, VInt Rhs, bool* bOutHasNonZeroRemainder = nullptr);
-	static VInt Mod(FAllocationContext Context, VInt Lhs, VInt Rhs);
-	static VInt Neg(FAllocationContext Context, VInt N);
-	static VInt Abs(FAllocationContext Context, VInt N);
-	static bool Eq(FAllocationContext Context, VInt Lhs, VInt Rhs);
-	static bool Eq(FAllocationContext Context, VInt Lhs, VValue Rhs);
-	static bool Gt(FAllocationContext Context, VInt Lhs, VInt Rhs);
-	static bool Lt(FAllocationContext Context, VInt Lhs, VInt Rhs);
-	static bool Gte(FAllocationContext Context, VInt Lhs, VInt Rhs);
-	static bool Lte(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static VInt Add(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static VInt Sub(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static VInt Mul(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static VInt Div(FAllocationContext Context, VInt Lhs, VInt Rhs, bool* bOutHasNonZeroRemainder = nullptr);
+	AUTORTFM_DISABLE static VInt Mod(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static VInt Neg(FAllocationContext Context, VInt N);
+	AUTORTFM_DISABLE static VInt Abs(FAllocationContext Context, VInt N);
+	AUTORTFM_DISABLE static bool Eq(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static bool Eq(FAllocationContext Context, VInt Lhs, VValue Rhs);
+	AUTORTFM_DISABLE static bool Gt(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static bool Lt(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static bool Gte(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static bool Lte(FAllocationContext Context, VInt Lhs, VInt Rhs);
 
 	friend uint32 GetTypeHash(VInt Int);
 
-	COREUOBJECT_API void AppendDecimalToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context) const;
-	COREUOBJECT_API void AppendHexToString(FUtf8StringBuilderBase& Builder) const;
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FAllocationContext Context, EValueJSONFormat Format) const;
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendDecimalToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context) const;
+	AUTORTFM_DISABLE COREUOBJECT_API void AppendHexToString(FUtf8StringBuilderBase& Builder) const;
+	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FAllocationContext Context, EValueJSONFormat Format) const;
 
 private:
 	VFloat ConvertToFloatSlowPath() const;
 
-	static VInt AddSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
-	static VInt SubSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
-	static VInt MulSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
-	static VInt DivSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs, bool* bOutHasNonZeroRemainder);
-	static VInt ModSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
-	static VInt NegSlowPath(FAllocationContext Context, VInt N);
-	static VInt AbsSlowPath(FAllocationContext Context, VInt N);
-	static bool EqSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
-	static bool LtSlowPath(FAllocationContext, VInt Lhs, VInt Rhs);
-	static bool GtSlowPath(FAllocationContext, VInt Lhs, VInt Rhs);
-	static bool LteSlowPath(FAllocationContext, VInt Lhs, VInt Rhs);
-	static bool GteSlowPath(FAllocationContext, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static VInt AddSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static VInt SubSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static VInt MulSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static VInt DivSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs, bool* bOutHasNonZeroRemainder);
+	AUTORTFM_DISABLE static VInt ModSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static VInt NegSlowPath(FAllocationContext Context, VInt N);
+	AUTORTFM_DISABLE static VInt AbsSlowPath(FAllocationContext Context, VInt N);
+	AUTORTFM_DISABLE static bool EqSlowPath(FAllocationContext Context, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static bool LtSlowPath(FAllocationContext, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static bool GtSlowPath(FAllocationContext, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static bool LteSlowPath(FAllocationContext, VInt Lhs, VInt Rhs);
+	AUTORTFM_DISABLE static bool GteSlowPath(FAllocationContext, VInt Lhs, VInt Rhs);
 
 	static VHeapInt& AsHeapInt(FAllocationContext, VInt N);
 };

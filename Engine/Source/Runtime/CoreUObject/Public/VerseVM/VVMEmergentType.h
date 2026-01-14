@@ -30,22 +30,22 @@ struct VEmergentType final : VCell
 	// A cache of types made when calling `MarkFieldAsCreated`
 	TWriteBarrier<VMap> CachedFieldTransitions;
 
-	static VEmergentType* New(FAllocationContext Context, VType* Type, VCppClassInfo* CppClassInfo)
+	AUTORTFM_DISABLE static VEmergentType* New(FAllocationContext Context, VType* Type, VCppClassInfo* CppClassInfo)
 	{
 		return new (Context.AllocateEmergentType(sizeof(VEmergentType))) VEmergentType(Context, VEmergentTypeCreator::EmergentTypeForEmergentType.Get(), Type, CppClassInfo);
 	}
 
-	static VEmergentType* New(FAllocationContext Context, VShape* InShape, VType* Type, VCppClassInfo* CppClassInfo)
+	AUTORTFM_DISABLE static VEmergentType* New(FAllocationContext Context, VShape* InShape, VType* Type, VCppClassInfo* CppClassInfo)
 	{
 		return new (Context.AllocateEmergentType(sizeof(VEmergentType))) VEmergentType(Context, InShape, VEmergentTypeCreator::EmergentTypeForEmergentType.Get(), Type, CppClassInfo);
 	}
 
-	static VEmergentType* New(FAllocationContext Context, const VEmergentType* Other, const VBitMap* InCreatedFields)
+	AUTORTFM_DISABLE static VEmergentType* New(FAllocationContext Context, const VEmergentType* Other, const VBitMap* InCreatedFields)
 	{
 		return new (Context.AllocateEmergentType(sizeof(VEmergentType))) VEmergentType(Context, Other, InCreatedFields);
 	}
 
-	VEmergentType& GetOrCreateMeltTransition(FAllocationContext Context)
+	AUTORTFM_DISABLE VEmergentType& GetOrCreateMeltTransition(FAllocationContext Context)
 	{
 		if (VEmergentType* Transition = MeltTransition.Get())
 		{
@@ -64,7 +64,7 @@ struct VEmergentType final : VCell
 		return EmergentType.Shape.Get() == InShape && EmergentType.Type.Get() == Type && EmergentType.CppClassInfo == CppClassInfo;
 	}
 
-	static bool Equals(FAllocationContext Context, const VEmergentType& EmergentType, const VEmergentType* Other, const VBitMap* InCreatedFields);
+	AUTORTFM_DISABLE static bool Equals(FAllocationContext Context, const VEmergentType& EmergentType, const VEmergentType* Other, const VBitMap* InCreatedFields);
 
 	friend uint32 GetTypeHash(const VEmergentType& EmergentType)
 	{
@@ -84,34 +84,34 @@ private:
 	friend class VEmergentTypeCreator;
 
 	// Need this for the EmergentType of EmergentType.
-	static VEmergentType* NewIncomplete(FAllocationContext Context, VCppClassInfo* CppClassInfo)
+	AUTORTFM_DISABLE static VEmergentType* NewIncomplete(FAllocationContext Context, VCppClassInfo* CppClassInfo)
 	{
 		return new (Context.AllocateEmergentType(sizeof(VEmergentType))) VEmergentType(Context, CppClassInfo);
 	}
 
-	VEmergentType& GetOrCreateMeltTransitionSlow(FAllocationContext);
+	AUTORTFM_DISABLE VEmergentType& GetOrCreateMeltTransitionSlow(FAllocationContext);
 
 	void SetEmergentType(FAccessContext Context, VEmergentType* EmergentType)
 	{
 		VCell::SetEmergentType(Context, EmergentType);
 	}
 
-	VEmergentType(FAllocationContext Context, VCppClassInfo* CppClassInfo)
+	AUTORTFM_DISABLE VEmergentType(FAllocationContext Context, VCppClassInfo* CppClassInfo)
 		: VCell()
 		, CppClassInfo(CppClassInfo)
 	{
 	}
 
-	VEmergentType(FAllocationContext Context, VEmergentType* EmergentType, VType* T, VCppClassInfo* CppClassInfo)
+	AUTORTFM_DISABLE VEmergentType(FAllocationContext Context, VEmergentType* EmergentType, VType* T, VCppClassInfo* CppClassInfo)
 		: VCell(Context, EmergentType)
 		, Type(Context, T)
 		, CppClassInfo(CppClassInfo)
 	{
 	}
 
-	VEmergentType(FAllocationContext Context, VShape* InShape, VEmergentType* EmergentType, VType* InType, VCppClassInfo* InCppClassInfo);
+	AUTORTFM_DISABLE VEmergentType(FAllocationContext Context, VShape* InShape, VEmergentType* EmergentType, VType* InType, VCppClassInfo* InCppClassInfo);
 
-	VEmergentType(FAllocationContext Context, const VEmergentType* Other, const VBitMap* InCreatedFields);
+	AUTORTFM_DISABLE VEmergentType(FAllocationContext Context, const VEmergentType* Other, const VBitMap* InCreatedFields);
 };
 
 }; // namespace Verse

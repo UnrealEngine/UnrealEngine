@@ -24,17 +24,17 @@ struct VProgram : VCell
 	uint32 NumPackages() const { return PackageMap.Num(); }
 	const VUniqueString& GetPackageName(uint32 Index) const { return PackageMap.GetName(Index); }
 	VPackage& GetPackage(uint32 Index) const { return PackageMap.GetCell<VPackage>(Index); }
-	COREUOBJECT_API void AddPackage(FAllocationContext Context, VUniqueString& Name, VPackage& Package);
+	AUTORTFM_DISABLE COREUOBJECT_API void AddPackage(FAllocationContext Context, VUniqueString& Name, VPackage& Package);
 	COREUOBJECT_API void RemovePackage(FUtf8StringView VersePackageName);
 	VPackage* LookupPackage(FUtf8StringView VersePackageName) const { return PackageMap.LookupCell<VPackage>(VersePackageName); }
 	VPackage* LookupPackageByFName(FName VersePackageName) const { return PackageMap.LookupCellByFName<VPackage>(VersePackageName); }
 
 	// Will overwrite existing entry if exists
-	COREUOBJECT_API void AddTupleType(FAllocationContext Context, VUniqueString& MangledName, VTupleType& TupleType);
+	AUTORTFM_DISABLE COREUOBJECT_API void AddTupleType(FAllocationContext Context, VUniqueString& MangledName, VTupleType& TupleType);
 	COREUOBJECT_API VTupleType* LookupTupleType(FAccessContext Context, VUniqueString& MangledName) const;
 
 	// Will overwrite existing entry if exists
-	COREUOBJECT_API void AddImport(FAllocationContext Context, VNamedType& TypeWithImport);
+	AUTORTFM_DISABLE COREUOBJECT_API void AddImport(FAllocationContext Context, VNamedType& TypeWithImport);
 	COREUOBJECT_API VNamedType* LookupImport(FAllocationContext Context, UField* ImportedType) const;
 	COREUOBJECT_API VShape* LookupShape(FAllocationContext Context, UField* ImportedType) const;
 	VPackage* LookupPackage(FAllocationContext Context, UPackage* Package);
@@ -49,13 +49,13 @@ struct VProgram : VCell
 
 	COREUOBJECT_API void Reset(FAllocationContext Context);
 
-	static VProgram& New(FAllocationContext Context, uint32 Capacity)
+	AUTORTFM_DISABLE static VProgram& New(FAllocationContext Context, uint32 Capacity)
 	{
 		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VProgram))) VProgram(Context, Capacity);
 	}
 
 private:
-	VProgram(FAllocationContext Context, uint32 Capacity)
+	AUTORTFM_DISABLE VProgram(FAllocationContext Context, uint32 Capacity)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, PackageMap(Context, Capacity)
 	{

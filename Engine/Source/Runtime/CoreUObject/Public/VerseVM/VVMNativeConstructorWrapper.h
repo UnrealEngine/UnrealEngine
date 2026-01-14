@@ -39,8 +39,8 @@ struct VNativeConstructorWrapper : VCell
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
-	COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VClass& Class, VNativeStruct& NativeStruct);
-	COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VClass& Class, UObject* NativeObject);
+	AUTORTFM_DISABLE COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VClass& Class, VNativeStruct& NativeStruct);
+	AUTORTFM_DISABLE COREUOBJECT_API static VNativeConstructorWrapper& New(FAllocationContext Context, VClass& Class, UObject* NativeObject);
 
 	AUTORTFM_DISABLE bool CreateFieldCached(FAllocationContext Context, FCreateFieldCacheCase Cache);
 	AUTORTFM_DISABLE bool CreateField(FAllocationContext Context, VUniqueString& FieldName, FCreateFieldCacheCase* OutCacheCase = nullptr);
@@ -73,8 +73,8 @@ struct VNativeConstructorWrapper : VCell
 private:
 	friend class FInterpreter;
 
-	VNativeConstructorWrapper(FAllocationContext Context, VClass& Class, VNativeStruct& NativeStruct, VShape* Shape, int32 NumFields);
-	VNativeConstructorWrapper(FAllocationContext Context, VClass& Class, UObject* NativeObject, VShape* Shape, int32 NumFields);
+	AUTORTFM_DISABLE VNativeConstructorWrapper(FAllocationContext Context, VClass& Class, VNativeStruct& NativeStruct, VShape* Shape, int32 NumFields);
+	AUTORTFM_DISABLE VNativeConstructorWrapper(FAllocationContext Context, VClass& Class, UObject* NativeObject, VShape* Shape, int32 NumFields);
 
 	/// This should either be a `VNativeStruct`/`UObject` wrapped in a `VValue`.
 	TWriteBarrier<VValue> NativeObject;

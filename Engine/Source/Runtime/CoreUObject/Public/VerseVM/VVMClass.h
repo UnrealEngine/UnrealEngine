@@ -123,7 +123,7 @@ struct VArchetype : VCell
 	uint32 NumEntries;
 	VEntry Entries[];
 
-	static VArchetype& New(FAllocationContext Context, VValue InNextArchetype, const TArray<VEntry>& InEntries);
+	AUTORTFM_DISABLE static VArchetype& New(FAllocationContext Context, VValue InNextArchetype, const TArray<VEntry>& InEntries);
 
 	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
@@ -131,7 +131,7 @@ struct VArchetype : VCell
 	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 	/// This loads the method that matches the given name. If it does not exist, returns `VValue()`.
-	COREUOBJECT_API VValue LoadFunction(FAllocationContext Context, VUniqueString& FieldName, VValue SelfObject);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue LoadFunction(FAllocationContext Context, VUniqueString& FieldName, VValue SelfObject);
 
 private:
 	static VArchetype& NewUninitialized(FAllocationContext Context, const uint32 InNumEntries)
@@ -191,9 +191,9 @@ struct VClass : VNamedType
 	/// Allocates a new `VValueObject` that has enough space to accommodate the entries in the archetype.
 	AUTORTFM_DISABLE COREUOBJECT_API VValueObject& NewVObject(FAllocationContext Context, VArchetype& InArchetype);
 	/// Allocates a new `VValueObject` of a known emergent type.
-	COREUOBJECT_API VValueObject& NewVObjectOfEmergentType(FAllocationContext Context, VEmergentType& EmergentType);
+	AUTORTFM_DISABLE COREUOBJECT_API VValueObject& NewVObjectOfEmergentType(FAllocationContext Context, VEmergentType& EmergentType);
 
-	COREUOBJECT_API VNativeConstructorWrapper& NewNativeStruct(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API VNativeConstructorWrapper& NewNativeStruct(FAllocationContext Context);
 
 	/// Allocate a new VNativeStruct and move an existing struct into it
 	template <class CppStructType>
@@ -203,8 +203,8 @@ struct VClass : VNamedType
 	AUTORTFM_DISABLE COREUOBJECT_API FOpResult NewUObject(FAllocationContext Context, VArchetype& InArchetype);
 
 	AUTORTFM_DISABLE VEmergentType& GetOrCreateEmergentTypeForVObject(FAllocationContext Context, VCppClassInfo* CppClassInfo, VArchetype& InArchetype);
-	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context);
-	VEmergentType& GetOrCreateEmergentTypeForNativeConstructorWrapper(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context);
+	AUTORTFM_DISABLE VEmergentType& GetOrCreateEmergentTypeForNativeConstructorWrapper(FAllocationContext Context);
 	COREUOBJECT_API UStruct* GetOrCreateNativeType(FAllocationContext Context);
 
 	/**
@@ -248,7 +248,7 @@ struct VClass : VNamedType
 	AUTORTFM_DISABLE COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);
 
 private:
-	COREUOBJECT_API VClass(
+	AUTORTFM_DISABLE COREUOBJECT_API VClass(
 		FAllocationContext Context,
 		VPackage* InPackageScope,
 		VArray* InRelativePath,
@@ -264,11 +264,11 @@ private:
 		VProcedure& InConstructor,
 		VProcedure* InBlocks);
 
-	COREUOBJECT_API VClass(FAllocationContext Context, int32 NumInherited);
+	AUTORTFM_DISABLE COREUOBJECT_API VClass(FAllocationContext Context, int32 NumInherited);
 
 	/// Walks a chain of archetypes recursively, calling FieldCallbackProc for each entry.
 	/// BaseIndex is added to the entry indices passed to FieldCallbackProc; initial callers probably just want 0.
-	static void WalkArchetypeFields(
+	AUTORTFM_DISABLE static void WalkArchetypeFields(
 		FAllocationContext Context,
 		VArchetype& InArchetype,
 		VClass& InClass,
@@ -278,17 +278,17 @@ private:
 		TFunction<void(VArchetype::VEntry&, int32, VClass&)> FieldCallbackProc);
 
 	/// Creates an associated UClass or UScriptStruct for this VClass
-	VShape* BindNativeClass(FAllocationContext Context, bool bImported);
+	AUTORTFM_DISABLE VShape* BindNativeClass(FAllocationContext Context, bool bImported);
 
 	void CommonPrepare(FAllocationContext Context, FInitOrValidateUStruct& InitOrValidate, UStruct* Type);
 	void Prepare(FAllocationContext Context, FInitOrValidateUVerseStruct& InitOrValidate, UVerseStruct* Type);
 	void Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& InitOrValidate, UVerseClass* Type);
 
-	VShape* CreateShapeForUStruct(
+	AUTORTFM_DISABLE VShape* CreateShapeForUStruct(
 		FAllocationContext Context,
 		TFunction<FProperty*(VArchetype::VEntry&, int32)>&& CreateProperty,
 		TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction);
-	VShape* CreateShapeForExistingUStruct(FAllocationContext Context);
+	AUTORTFM_DISABLE VShape* CreateShapeForExistingUStruct(FAllocationContext Context);
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
 
 	AUTORTFM_DISABLE FOpResult ConstructNativeDefaultObject(FRunningContext Context, bool bRequireConcreteEffectToken);

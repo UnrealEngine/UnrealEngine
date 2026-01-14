@@ -72,7 +72,7 @@ struct VRefRareData : VCell
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> EmergentType;
 
-	static VRefRareData& New(FAllocationContext Context, VValue Domain)
+	AUTORTFM_DISABLE static VRefRareData& New(FAllocationContext Context, VValue Domain)
 	{
 		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VRefRareData))) VRefRareData{Context, Domain};
 	}
@@ -100,7 +100,7 @@ struct VRefRareData : VCell
 	}
 
 private:
-	explicit VRefRareData(FAllocationContext Context, VValue Domain)
+	AUTORTFM_DISABLE explicit VRefRareData(FAllocationContext Context, VValue Domain)
 		: VCell{Context, &EmergentType.Get(Context)}
 		, Domain{Context, Domain}
 	{
@@ -133,7 +133,7 @@ struct VRef : VHeapValue
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VRef& New(FAllocationContext Context, VValue Domain = {})
+	AUTORTFM_DISABLE static VRef& New(FAllocationContext Context, VValue Domain = {})
 	{
 		return *new (Context.AllocateFastCell(sizeof(VRef))) VRef(Context, Domain);
 	}
@@ -163,9 +163,9 @@ struct VRef : VHeapValue
 
 	VTask* GetLiveTask() const;
 
-	void SetLiveTask(FAllocationContext, VTask*);
+	AUTORTFM_DISABLE void SetLiveTask(FAllocationContext, VTask*);
 
-	void AddAwaitTask(FAllocationContext, VTask&, const FOp&);
+	AUTORTFM_DISABLE void AddAwaitTask(FAllocationContext, VTask&, const FOp&);
 
 	template <typename UnaryFunction>
 	void ForEachAwaitTask(UnaryFunction F) const

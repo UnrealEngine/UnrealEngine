@@ -14,9 +14,10 @@
 namespace Verse
 {
 
-template <EWriteMode WriteMode /* = EWriteMode::Default */>
+template <EWriteMode WriteMode /* = EWriteMode::NonTransactional */>
 inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 {
+	static_assert(WriteMode != EWriteMode::Default, "Use EWriteMode::NonTransactional or EWriteMode::Transactional");
 	if (!GetData())
 	{
 		uint32 Num = 0;

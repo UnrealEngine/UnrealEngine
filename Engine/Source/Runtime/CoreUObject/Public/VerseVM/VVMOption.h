@@ -21,7 +21,7 @@ struct VOption : VType
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VOption& New(FAllocationContext Context, VValue InValue)
+	AUTORTFM_DISABLE static VOption& New(FAllocationContext Context, VValue InValue)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VOption))) VOption(Context, InValue);
 	}
@@ -51,7 +51,7 @@ struct VOption : VType
 	static constexpr bool InstancedCell = true;
 
 private:
-	VOption(FAllocationContext Context, VValue InValue)
+	AUTORTFM_DISABLE VOption(FAllocationContext Context, VValue InValue)
 		: VType(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Value(Context, InValue)
 	{

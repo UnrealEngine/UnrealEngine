@@ -209,7 +209,7 @@ private:
 	//~ End UObject interface
 
 	//~ Begin UStruct interface
-	COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
+	AUTORTFM_DISABLE COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
 	COREUOBJECT_API virtual void PreloadChildren(FArchive& Ar) override;
 	COREUOBJECT_API virtual FString GetAuthoredNameForField(const FField* Field) const override;
 	//~ End UStruct interface

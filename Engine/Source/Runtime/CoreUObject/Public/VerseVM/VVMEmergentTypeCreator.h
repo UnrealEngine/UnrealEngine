@@ -4,7 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "HAL/Platform.h"
+#include "AutoRTFM/Defines.h"
 
 namespace Verse
 {
@@ -32,9 +32,9 @@ class VEmergentTypeCreator
 	VEmergentTypeCreator() = delete;
 
 public:
-	COREUOBJECT_API static void Initialize(FAllocationContext Context);
-	COREUOBJECT_API static VEmergentType* GetOrCreate(FAllocationContext Context, VType* Type, VCppClassInfo* CppClassInfo);
-	COREUOBJECT_API static VEmergentType* GetOrCreate(FAllocationContext Context, VShape* InShape, VType* Type, VCppClassInfo* CppClassInfo);
+	AUTORTFM_DISABLE COREUOBJECT_API static void Initialize(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API static VEmergentType* GetOrCreate(FAllocationContext Context, VType* Type, VCppClassInfo* CppClassInfo);
+	AUTORTFM_DISABLE COREUOBJECT_API static VEmergentType* GetOrCreate(FAllocationContext Context, VShape* InShape, VType* Type, VCppClassInfo* CppClassInfo);
 
 	COREUOBJECT_API static TGlobalHeapPtr<VEmergentType> EmergentTypeForEmergentType;
 	COREUOBJECT_API static TGlobalHeapPtr<VEmergentType> EmergentTypeForTrivialType;

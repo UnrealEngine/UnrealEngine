@@ -481,7 +481,7 @@ struct FContextImpl
 	COREUOBJECT_API static void AttachedDebugger();
 	COREUOBJECT_API static void DetachedDebugger();
 
-	COREUOBJECT_API VPackage* SetCurrentPackage(VPackage* Package);
+	AUTORTFM_DISABLE COREUOBJECT_API VPackage* SetCurrentPackage(VPackage* Package);
 	VPackage* GetCurrentPackage()
 	{
 #if WITH_EDITORONLY_DATA

@@ -106,9 +106,10 @@ inline void VArrayBase::ConvertDataToVValues(FAllocationContext Context, uint32 
 	}
 }
 
-template <EWriteMode WriteMode /* = EWriteMode::Default */>
+template <EWriteMode WriteMode /* = EWriteMode::NonTransactional */>
 inline void VArrayBase::SetValue(FAllocationContext Context, uint32 Index, VValue Value)
 {
+	static_assert(WriteMode != EWriteMode::Default, "Use EWriteMode::NonTransactional or EWriteMode::Transactional");
 	checkSlow(Index < Capacity());
 	EArrayType ArrayType = GetArrayType();
 	if (ArrayType == EArrayType::VValue)
@@ -143,7 +144,7 @@ inline void VArrayBase::SetValue(FAllocationContext Context, uint32 Index, VValu
 
 inline void VArrayBase::SetValue(FAllocationContext Context, uint32 Index, VValue Value)
 {
-	SetValue<EWriteMode::Default>(Context, Index, Value);
+	SetValue<EWriteMode::NonTransactional>(Context, Index, Value);
 }
 
 inline void VArrayBase::SetValueTransactionally(FAllocationContext Context, uint32 Index, VValue Value)

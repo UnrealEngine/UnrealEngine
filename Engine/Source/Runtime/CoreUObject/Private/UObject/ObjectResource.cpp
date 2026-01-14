@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/ObjectResource.h"
+
+#include "AutoRTFM.h"
 #include "UObject/Class.h"
 #include "Templates/Casts.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -478,6 +480,8 @@ void operator<<(FStructuredArchive::FSlot Slot, FCellExport& E)
 	Record << SA_VALUE(TEXT("VersePath"), VersePath);
 	if (BaseArchive.IsLoading())
 	{
+		AutoRTFM::UnreachableIfClosed("VerseVM does not support serialization in the closed");
+
 		E.CppClassInfo = Verse::VCppClassInfoRegistry::GetCppClassInfo(*CppClassInfo.ToString());
 
 		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
@@ -528,6 +532,8 @@ void operator<<(FStructuredArchive::FSlot Slot, FCellImport& I)
 	Record << SA_VALUE(TEXT("VersePath"), VersePath);
 	if (BaseArchive.IsLoading())
 	{
+		AutoRTFM::UnreachableIfClosed("VerseVM does not support serialization in the closed");
+
 		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
 		I.VersePath = &Verse::VUniqueString::New(Context, VersePath);
 	}

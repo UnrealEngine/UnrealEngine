@@ -79,9 +79,9 @@ struct VTask : VValueObject
 	TWriteBarrier<VTask> NextTask;
 
 	AUTORTFM_DISABLE COREUOBJECT_API static void BindStruct(FAllocationContext Context, VClass& TaskClass);
-	COREUOBJECT_API static void BindStructTrivial(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API static void BindStructTrivial(FAllocationContext Context);
 
-	static VTask& New(FAllocationContext Context, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent)
+	AUTORTFM_DISABLE static VTask& New(FAllocationContext Context, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent)
 	{
 		VEmergentType& TaskEmergentType = *EmergentType;
 		uint64 NumIndexedFields = TaskEmergentType.Shape->NumIndexedFields;
@@ -231,7 +231,7 @@ struct VTask : VValueObject
 		VFrame* Frame;
 		VRestValue* ReturnSlot;
 	};
-	COREUOBJECT_API static FCallerSpec MakeFrameForSpawn(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API static FCallerSpec MakeFrameForSpawn(FAllocationContext Context);
 
 	AUTORTFM_DISABLE COREUOBJECT_API static void InitializeGlobals(FAllocationContext Context);
 
@@ -246,7 +246,7 @@ private:
 		__MAX
 	};
 
-	COREUOBJECT_API VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent);
+	AUTORTFM_DISABLE COREUOBJECT_API VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent);
 
 	AUTORTFM_DISABLE COREUOBJECT_API void Await(FAllocationContext Context, VTaskNativeHook& Hook);
 

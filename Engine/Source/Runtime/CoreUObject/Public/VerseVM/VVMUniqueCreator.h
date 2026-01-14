@@ -54,7 +54,7 @@ public:
 	VUniqueCreator() = default;
 
 	template <typename SubType, typename... ArgumentTypes>
-	Type* GetOrCreate(FAllocationContext Context, ArgumentTypes... Arguments)
+	AUTORTFM_DISABLE Type* GetOrCreate(FAllocationContext Context, ArgumentTypes... Arguments)
 	{
 		static_assert(std::is_base_of_v<Type, SubType>);
 		// This lock acquisition is *almost* wrong. If this UniqueCreator ever participated in census or a fixpoint,

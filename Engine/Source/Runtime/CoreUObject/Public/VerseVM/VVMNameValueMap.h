@@ -15,7 +15,7 @@ namespace Verse
 // A helper struct that maps strings to VValues
 struct VNameValueMap
 {
-	VNameValueMap(FAllocationContext Context, uint32 Capacity)
+	AUTORTFM_DISABLE VNameValueMap(FAllocationContext Context, uint32 Capacity)
 		: NameAndValues(Context, &VMutableArray::New(Context, 0, Capacity, EArrayType::VValue))
 	{
 	}

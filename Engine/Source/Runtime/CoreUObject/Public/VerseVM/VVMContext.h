@@ -806,53 +806,53 @@ struct FAllocationContext : FAccessContext
 
 	// It's preferable to call this instead of using Allocate(FHeap::FastSpace) because it's faster. However, it's not wrong to say
 	// Allocate(FHeap::FastSpace).
-	std::byte* AllocateFastCell(size_t NumBytes) const
+	AUTORTFM_DISABLE std::byte* AllocateFastCell(size_t NumBytes) const
 	{
 		CheckInvariants();
 		return GetImpl()->AllocateFastCell(NumBytes);
 	}
 
-	std::byte* TryAllocateFastCell(size_t NumBytes) const
+	AUTORTFM_DISABLE std::byte* TryAllocateFastCell(size_t NumBytes) const
 	{
 		CheckInvariants();
 		return GetImpl()->TryAllocateFastCell(NumBytes);
 	}
 
-	std::byte* AllocateAuxCell(size_t NumBytes) const
+	AUTORTFM_DISABLE std::byte* AllocateAuxCell(size_t NumBytes) const
 	{
 		CheckInvariants();
 		return GetImpl()->AllocateAuxCell(NumBytes);
 	}
 
-	std::byte* TryAllocateAuxCell(size_t NumBytes) const
+	AUTORTFM_DISABLE std::byte* TryAllocateAuxCell(size_t NumBytes) const
 	{
 		CheckInvariants();
 		return GetImpl()->TryAllocateAuxCell(NumBytes);
 	}
 
 	// Special reservation for EmergentTypes where offset fits in 32 bits.
-	std::byte* AllocateEmergentType(size_t NumBytes) const
+	AUTORTFM_DISABLE std::byte* AllocateEmergentType(size_t NumBytes) const
 	{
 		CheckInvariants();
 		return FHeap::EmergentSpace->Allocate(NumBytes);
 	}
 
-	std::byte* TryAllocate(FSubspace* Subspace, size_t NumBytes) const
+	AUTORTFM_DISABLE std::byte* TryAllocate(FSubspace* Subspace, size_t NumBytes) const
 	{
 		CheckInvariants();
 		return Subspace->TryAllocate(NumBytes);
 	}
-	std::byte* TryAllocate(FSubspace* Subspace, size_t NumBytes, size_t Alignment) const
+	AUTORTFM_DISABLE std::byte* TryAllocate(FSubspace* Subspace, size_t NumBytes, size_t Alignment) const
 	{
 		CheckInvariants();
 		return Subspace->TryAllocate(NumBytes, Alignment);
 	}
-	std::byte* Allocate(FSubspace* Subspace, size_t NumBytes) const
+	AUTORTFM_DISABLE std::byte* Allocate(FSubspace* Subspace, size_t NumBytes) const
 	{
 		CheckInvariants();
 		return Subspace->Allocate(NumBytes);
 	}
-	std::byte* Allocate(FSubspace* Subspace, size_t NumBytes, size_t Alignment) const
+	AUTORTFM_DISABLE std::byte* Allocate(FSubspace* Subspace, size_t NumBytes, size_t Alignment) const
 	{
 		CheckInvariants();
 		return Subspace->Allocate(NumBytes, Alignment);

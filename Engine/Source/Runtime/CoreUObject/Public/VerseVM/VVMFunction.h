@@ -46,19 +46,19 @@ struct VFunction : VHeapValue
 	AUTORTFM_DISABLE COREUOBJECT_API FOpResult InvokeWithSelf(FRunningContext Context, VValue Self, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {}, bool bRequireConcreteEffectToken = true);
 	AUTORTFM_DISABLE COREUOBJECT_API static FOpResult Spawn(FRunningContext Context, VValue Callee, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {});
 
-	static VFunction& New(FAllocationContext Context, VProcedure& Procedure, VValue Self, VScope* ParentScope = nullptr)
+	AUTORTFM_DISABLE static VFunction& New(FAllocationContext Context, VProcedure& Procedure, VValue Self, VScope* ParentScope = nullptr)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, &Procedure, Self, ParentScope);
 	}
 
 	/// Use this when you're constructing a function where you passing captures to it for its lexical scope - i.e. a
 	/// method that binds `Self` lazily at runtime, but captures `(super:)` in its current scope.
-	static VFunction& NewUnbound(FAllocationContext Context, VProcedure& Procedure, VScope& InScope)
+	AUTORTFM_DISABLE static VFunction& NewUnbound(FAllocationContext Context, VProcedure& Procedure, VScope& InScope)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, &Procedure, VValue(), &InScope);
 	}
 
-	VFunction& Bind(FAllocationContext Context, VValue InSelf)
+	AUTORTFM_DISABLE VFunction& Bind(FAllocationContext Context, VValue InSelf)
 	{
 		checkf(!HasSelf(), TEXT("Attempting to bind `Self` to a `VFunction` that already has it set; this is probably a mistake in the code generation."));
 		checkf(ParentScope, TEXT("The function should already have had its scope set; this is probably a mistake in the code generation."));
@@ -78,7 +78,7 @@ struct VFunction : VHeapValue
 	static constexpr bool InstancedCell = true;
 
 private:
-	VFunction(FAllocationContext Context, VProcedure* InFunction, VValue InSelf, VScope* InParentScope)
+	AUTORTFM_DISABLE VFunction(FAllocationContext Context, VProcedure* InFunction, VValue InSelf, VScope* InParentScope)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Procedure(Context, InFunction)
 		, Self(Context, InSelf)

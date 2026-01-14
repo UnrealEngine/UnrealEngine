@@ -71,7 +71,7 @@ public:
 
 	// UStruct implementation
 	/** Creates the field/property links and gets structure ready for use at runtime */
-	COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
+	AUTORTFM_DISABLE COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
 	COREUOBJECT_API virtual FString GetAuthoredNameForField(const FField* Field) const override;
 
 	// UScriptStruct implementation

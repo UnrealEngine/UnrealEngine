@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMIntInline.h"
 #include "VerseVM/VVMEnumerator.h"
@@ -24,6 +25,7 @@ V_FORCEINLINE VValue VRestValue::Get(FAllocationContext Context)
 {
 	if (UNLIKELY(Value.Get().IsRoot()))
 	{
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 		return GetSlow(Context);
 	}
 	return Value.Get().Follow();

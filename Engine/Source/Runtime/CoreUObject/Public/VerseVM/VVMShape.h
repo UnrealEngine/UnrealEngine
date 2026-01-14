@@ -100,7 +100,7 @@ struct VShape : VCell
 
 	/// Create a new shape. Note that indices for offset-based fields will be discarded and the fields given re-ordered
 	/// indices as part of the new shape created.
-	COREUOBJECT_API static VShape* New(FAllocationContext Context, FieldsMap&& InFields);
+	AUTORTFM_DISABLE COREUOBJECT_API static VShape* New(FAllocationContext Context, FieldsMap&& InFields);
 
 	const VEntry* GetField(const VUniqueString& Name) const;
 	const VEntry& GetField(int32 FieldIndex) const;
@@ -117,11 +117,11 @@ struct VShape : VCell
 
 	bool operator==(const VShape& Other) const;
 
-	VShape& CopyToMeltedShape(FAllocationContext);
+	AUTORTFM_DISABLE VShape& CopyToMeltedShape(FAllocationContext);
 
 	FieldsMap::TIterator CreateFieldsIterator() { return Fields.CreateIterator(); }
 
-	VShape(FAllocationContext Context, FieldsMap&& InFields);
+	AUTORTFM_DISABLE VShape(FAllocationContext Context, FieldsMap&& InFields);
 
 	/// Mapping of the field names to their data in the layout.
 	/// This should not be mutated after initialization; if this needs to be modified, you

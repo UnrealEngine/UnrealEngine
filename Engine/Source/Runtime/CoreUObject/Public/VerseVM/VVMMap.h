@@ -160,7 +160,7 @@ public:
 
 	// These `new` calls are templated so as to avoid boilerplate News/Ctors in VMapBase's subclasses.
 	template <typename MapType>
-	static MapType& New(FAllocationContext Context, uint32 InitialCapacity = 0)
+	AUTORTFM_DISABLE static MapType& New(FAllocationContext Context, uint32 InitialCapacity = 0)
 	{
 		std::byte* Cell = Context.AllocateFastCell(sizeof(MapType));
 		VEmergentType& EmergentType = MapType::GlobalTrivialEmergentType.Get(Context);
@@ -245,7 +245,7 @@ struct VPersistentMap : VMutableMap
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VMutableMap);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VPersistentMap& New(FAllocationContext Context, FString Path, VValue ValueType);
+	AUTORTFM_DISABLE static VPersistentMap& New(FAllocationContext Context, FString Path, VValue ValueType);
 
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VPersistentMap*& This, FStructuredArchiveVisitor& Visitor);
 
@@ -260,9 +260,9 @@ struct VPersistentMap : VMutableMap
 	TMap<VValue, VValue> UpdatedPairs;
 
 private:
-	static VPersistentMap& New(FAllocationContext Context);
+	AUTORTFM_DISABLE static VPersistentMap& New(FAllocationContext Context);
 
-	VPersistentMap(FAllocationContext Context)
+	AUTORTFM_DISABLE VPersistentMap(FAllocationContext Context)
 		: VMutableMap(Context, 0, &GlobalTrivialEmergentType.Get(Context))
 	{
 	}

@@ -59,7 +59,7 @@ private:
 	/// There's no virtual destructor since `TLazyInitialized` is never destroyed and this is meant to be a global string pool.
 	VStringInternPool() = default;
 
-	COREUOBJECT_API VUniqueString& Intern(FAllocationContext Context, FUtf8StringView String);
+	AUTORTFM_DISABLE COREUOBJECT_API VUniqueString& Intern(FAllocationContext Context, FUtf8StringView String);
 
 	/// This gives the string intern pool the ability to conduct census on its own to clear references to the strings.
 	COREUOBJECT_API virtual void ConductCensus() override;
@@ -83,7 +83,7 @@ struct VUniqueString final : VArray
 	 * Creates a new unique string if it does not already exist.
 	 * Subsequent calls to this function with the same string will return a reference to the string that already exists in the string intern pool.
 	 */
-	static VUniqueString& New(FAllocationContext Context, FUtf8StringView String)
+	AUTORTFM_DISABLE static VUniqueString& New(FAllocationContext Context, FUtf8StringView String)
 	{
 		return StringPool->Intern(Context, String);
 	}
@@ -104,7 +104,7 @@ struct VUniqueString final : VArray
 	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
-	static VUniqueString& Make(FAllocationContext Context, FUtf8StringView String)
+	AUTORTFM_DISABLE static VUniqueString& Make(FAllocationContext Context, FUtf8StringView String)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VUniqueString))) VUniqueString(Context, String);
 	}
@@ -172,7 +172,7 @@ private:
 	static SetType FormSet(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
 	VUniqueStringSet(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
 
-	static VUniqueStringSet& Make(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
+	AUTORTFM_DISABLE static VUniqueStringSet& Make(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
 	static bool Equals(const TSet<VUniqueString*>& A, const TSet<VUniqueString*>& B);
 
 	/// Global unique string set pool. This has to be wrapped in a `TLazyInitialized` so that the Verse heap is first
@@ -241,7 +241,7 @@ private:
 	VUniqueStringSetInternPool() = default;
 
 	/// Retrieves an existing string set from the set pool if it exists or creates a new one and returns it.
-	COREUOBJECT_API VUniqueStringSet& Intern(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
+	AUTORTFM_DISABLE COREUOBJECT_API VUniqueStringSet& Intern(FAllocationContext Context, const TSet<VUniqueString*>& InSet);
 
 	/// This gives the pool the ability to conduct census on its own to clear references to the sets.
 	COREUOBJECT_API virtual void ConductCensus() override;

@@ -19,7 +19,7 @@ struct VValueObject : VObject
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	/// Allocate a new object with the given shape, populated with placeholders
-	static VValueObject& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType);
+	AUTORTFM_DISABLE static VValueObject& NewUninitialized(FAllocationContext Context, VEmergentType& InEmergentType);
 
 	bool CreateFieldCached(FAllocationContext Context, FCreateFieldCacheCase Cache);
 	AUTORTFM_DISABLE bool CreateField(FAllocationContext Context, VUniqueString& Name, FCreateFieldCacheCase* OutCacheCase = nullptr);
@@ -27,9 +27,9 @@ struct VValueObject : VObject
 protected:
 	friend class FInterpreter;
 
-	static std::byte* AllocateCell(FAllocationContext Context, VCppClassInfo& CppClassInfo, uint64 NumIndexedFields);
+	AUTORTFM_DISABLE static std::byte* AllocateCell(FAllocationContext Context, VCppClassInfo& CppClassInfo, uint64 NumIndexedFields);
 
-	VValueObject(FAllocationContext Context, VEmergentType& InEmergentType);
+	AUTORTFM_DISABLE VValueObject(FAllocationContext Context, VEmergentType& InEmergentType);
 
 	AUTORTFM_DISABLE ECompares EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	uint32 GetTypeHashImpl();

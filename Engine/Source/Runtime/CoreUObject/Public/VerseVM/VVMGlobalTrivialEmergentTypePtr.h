@@ -18,7 +18,7 @@ struct FGlobalTrivialEmergentTypePtr
 	FGlobalTrivialEmergentTypePtr() = default;
 
 protected:
-	VEmergentType& Get(FAllocationContext Context, VCppClassInfo* ClassInfo, bool bWithShape)
+	AUTORTFM_DISABLE VEmergentType& Get(FAllocationContext Context, VCppClassInfo* ClassInfo, bool bWithShape)
 	{
 		VEmergentType* Result = EmergentType.load(std::memory_order_relaxed);
 		std::atomic_signal_fence(std::memory_order_seq_cst);
@@ -32,7 +32,7 @@ protected:
 		}
 	}
 
-	COREUOBJECT_API VEmergentType& GetSlow(FAllocationContext Context, VCppClassInfo* ClassInfo, bool bWithShape);
+	AUTORTFM_DISABLE COREUOBJECT_API VEmergentType& GetSlow(FAllocationContext Context, VCppClassInfo* ClassInfo, bool bWithShape);
 
 	std::atomic<VEmergentType*> EmergentType = nullptr;
 };
@@ -42,7 +42,7 @@ struct TGlobalTrivialEmergentTypePtr : public FGlobalTrivialEmergentTypePtr
 {
 	TGlobalTrivialEmergentTypePtr() = default;
 
-	VEmergentType& Get(FAllocationContext Context, bool bWithShape = false)
+	AUTORTFM_DISABLE VEmergentType& Get(FAllocationContext Context, bool bWithShape = false)
 	{
 		return FGlobalTrivialEmergentTypePtr::Get(Context, ClassInfo, bWithShape);
 	}

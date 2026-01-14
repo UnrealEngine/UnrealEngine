@@ -41,12 +41,12 @@ struct VNativeFunction : VHeapValue
 	TWriteBarrier<VUniqueString> Name;
 	TWriteBarrier<VValue> Self;
 
-	static VNativeFunction& New(FAllocationContext Context, uint32 NumPositionalParameters, FThunkFn Thunk, VUniqueString& InName, VValue InSelf)
+	AUTORTFM_DISABLE static VNativeFunction& New(FAllocationContext Context, uint32 NumPositionalParameters, FThunkFn Thunk, VUniqueString& InName, VValue InSelf)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VNativeFunction))) VNativeFunction(Context, NumPositionalParameters, Thunk, &InName, InSelf);
 	}
 
-	VNativeFunction& Bind(FAllocationContext Context, VValue InSelf)
+	AUTORTFM_DISABLE VNativeFunction& Bind(FAllocationContext Context, VValue InSelf)
 	{
 		checkf(!HasSelf(), TEXT("Attempting to bind `Self` to a `VNativeFunction` that already has it set; this is probably a mistake in the code generation."));
 		return VNativeFunction::New(Context, NumPositionalParameters, Thunk, *Name, InSelf);
@@ -64,7 +64,7 @@ struct VNativeFunction : VHeapValue
 	static constexpr bool InstancedCell = true;
 
 private:
-	VNativeFunction(FAllocationContext Context, uint32 InNumPositionalParameters, FThunkFn InThunk, VUniqueString* InName, VValue InSelf)
+	AUTORTFM_DISABLE VNativeFunction(FAllocationContext Context, uint32 InNumPositionalParameters, FThunkFn InThunk, VUniqueString* InName, VValue InSelf)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
 		, NumPositionalParameters(InNumPositionalParameters)
 		, Thunk(InThunk)

@@ -59,8 +59,6 @@ inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& I
 	using StructType = typename TDecay<CppStructType>::Type;
 	checkSlow(sizeof(StructType) == GetUScriptStruct(InEmergentType)->GetStructureSize());
 
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	SetIsStruct();
 	void* Data = GetData(*InEmergentType.CppClassInfo);
 
@@ -74,8 +72,6 @@ inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& I
 inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType)
 	: VObject(Context, InEmergentType)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	SetIsStruct();
 
 	UScriptStruct* ScriptStruct = GetUScriptStruct(InEmergentType);

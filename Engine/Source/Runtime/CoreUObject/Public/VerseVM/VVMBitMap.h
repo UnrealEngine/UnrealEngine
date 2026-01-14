@@ -20,8 +20,8 @@ struct VBitMap
 	// one must call init after default construction before using other functionality otherwise one is likely to crash
 	VBitMap() = default;
 
-	VBitMap(FAllocationContext Context, uint32 InSize, bool bSet = false) { Init(Context, InSize, bSet); }
-	VBitMap(FAllocationContext Context, const VBitMap& Other)
+	AUTORTFM_DISABLE VBitMap(FAllocationContext Context, uint32 InSize, bool bSet = false) { Init(Context, InSize, bSet); }
+	AUTORTFM_DISABLE VBitMap(FAllocationContext Context, const VBitMap& Other)
 	{
 		if (VHeapInt* HeapInt = Other.Storage.Get().DynamicCast<VHeapInt>())
 		{
@@ -33,7 +33,7 @@ struct VBitMap
 		}
 	}
 
-	void Init(FAllocationContext Context, uint32 InSize, bool bSet = false)
+	AUTORTFM_DISABLE void Init(FAllocationContext Context, uint32 InSize, bool bSet = false)
 	{
 		if (InSize < NumDigitBits)
 		{
@@ -61,7 +61,7 @@ struct VBitMap
 		}
 	}
 
-	bool Equals(FAllocationContext Context, const VBitMap& Other) const
+	AUTORTFM_DISABLE bool Equals(FAllocationContext Context, const VBitMap& Other) const
 	{
 		if (!Storage || !Other.Storage)
 		{

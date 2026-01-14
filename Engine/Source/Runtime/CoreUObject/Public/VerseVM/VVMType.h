@@ -34,7 +34,7 @@ struct VTrivialType : VType
 
 	COREUOBJECT_API static TGlobalHeapPtr<VTrivialType> Singleton;
 
-	static void Initialize(FAllocationContext Context);
+	AUTORTFM_DISABLE static void Initialize(FAllocationContext Context);
 
 private:
 	VTrivialType(FAllocationContext Context);
@@ -50,13 +50,13 @@ private:
 	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, V##Name##Type*& This, FStructuredArchiveVisitor& Visitor);                                                                               \
 	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);                                                                                                              \
                                                                                                                                                                                                                       \
-	static void Initialize(FAllocationContext Context);                                                                                                                                                               \
+	AUTORTFM_DISABLE static void Initialize(FAllocationContext Context);                                                                                                                                              \
                                                                                                                                                                                                                       \
 	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs); \
 	AUTORTFM_DISABLE COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);                                                                                    \
                                                                                                                                                                                                                       \
 private:                                                                                                                                                                                                              \
-	V##Name##Type(FAllocationContext Context)
+	AUTORTFM_DISABLE V##Name##Type(FAllocationContext Context)
 
 #define DECLARE_PRIMITIVE_TYPE(Name)       \
 	struct V##Name##Type : VType           \
@@ -72,7 +72,7 @@ private:                                                                        
                                                                                                                                                                                                                           \
 		TWriteBarrier<VValue> Fields(DECLARE_STRUCTURAL_TYPE_FIELD);                                                                                                                                                      \
                                                                                                                                                                                                                           \
-		static V##Name##Type& New(FAllocationContext Context, Fields(DECLARE_STRUCTURAL_TYPE_PARAM))                                                                                                                      \
+		AUTORTFM_DISABLE static V##Name##Type& New(FAllocationContext Context, Fields(DECLARE_STRUCTURAL_TYPE_PARAM))                                                                                                     \
 		{                                                                                                                                                                                                                 \
 			return *new (Context.AllocateFastCell(sizeof(V##Name##Type))) V##Name##Type(Context, Fields(NAME_STRUCTURAL_TYPE_PARAM));                                                                                     \
 		}                                                                                                                                                                                                                 \

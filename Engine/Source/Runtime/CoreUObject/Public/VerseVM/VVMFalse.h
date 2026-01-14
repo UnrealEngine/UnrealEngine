@@ -19,21 +19,21 @@ struct VFalse : VType
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static void InitializeGlobals(FAllocationContext Context);
+	AUTORTFM_DISABLE static void InitializeGlobals(FAllocationContext Context);
 
 	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
 	static constexpr bool SerializeIdentity = false;
-	COREUOBJECT_API static void SerializeLayout(FAllocationContext Context, VFalse*& This, FStructuredArchiveVisitor& Visitor);
-	COREUOBJECT_API void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE COREUOBJECT_API static void SerializeLayout(FAllocationContext Context, VFalse*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE COREUOBJECT_API void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
-	VFalse(FAllocationContext Context)
+	AUTORTFM_DISABLE VFalse(FAllocationContext Context)
 		: VType(Context, &GlobalTrivialEmergentType.Get(Context))
 	{
 	}
 
-	static VFalse& New(FAllocationContext Context)
+	AUTORTFM_DISABLE static VFalse& New(FAllocationContext Context)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VFalse))) VFalse(Context);
 	}

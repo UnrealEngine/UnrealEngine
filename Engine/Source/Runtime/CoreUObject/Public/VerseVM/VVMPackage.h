@@ -52,11 +52,11 @@ struct VPackage : VCell
 	template <typename CellType>
 	CellType* LookupDefinition(FUtf8StringView Path) const { return Definitions.LookupCell<CellType>(Path); }
 
-	COREUOBJECT_API void NotifyUsedTupleType(FAllocationContext Context, VTupleType* TupleType);
+	AUTORTFM_DISABLE COREUOBJECT_API void NotifyUsedTupleType(FAllocationContext Context, VTupleType* TupleType);
 	template <typename FunctorType> // FunctorType is (VTupleType*) -> void
 	void ForEachUsedTupleType(FunctorType&& Functor);
 
-	COREUOBJECT_API void NotifyUsedImport(FAllocationContext Context, VNamedType* TypeWithImport);
+	AUTORTFM_DISABLE COREUOBJECT_API void NotifyUsedImport(FAllocationContext Context, VNamedType* TypeWithImport);
 	template <typename FunctorType> // FunctorType is (VNamedType*) -> void
 	void ForEachUsedImport(FunctorType&& Functor);
 
@@ -66,7 +66,7 @@ struct VPackage : VCell
 	COREUOBJECT_API void ApplyRedirects();
 	COREUOBJECT_API void ResetRedirects();
 
-	static VPackage& New(FAllocationContext Context, VUniqueString& Name, VUniqueString& RootPath, uint32 Capacity)
+	AUTORTFM_DISABLE static VPackage& New(FAllocationContext Context, VUniqueString& Name, VUniqueString& RootPath, uint32 Capacity)
 	{
 		return *new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VPackage))) VPackage(Context, &Name, &RootPath, Capacity);
 	}
@@ -79,7 +79,7 @@ struct VPackage : VCell
 private:
 	friend struct VIntrinsics;
 
-	COREUOBJECT_API VPackage(FAllocationContext Context, VUniqueString* InName, VUniqueString* InRootPath, uint32 Capacity);
+	AUTORTFM_DISABLE COREUOBJECT_API VPackage(FAllocationContext Context, VUniqueString* InName, VUniqueString* InRootPath, uint32 Capacity);
 	~VPackage();
 
 	TWriteBarrier<VUniqueString> Name;

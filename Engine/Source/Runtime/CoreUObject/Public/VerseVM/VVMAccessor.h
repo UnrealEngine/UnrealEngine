@@ -109,13 +109,13 @@ struct VAccessChain : VHeapValue
 	TWriteBarrier<VAccessor> Accessor;
 	TWriteBarrier<VValue> Self;
 
-	static VAccessChain& New(FAllocationContext Context, VAccessor* InAccessor, VValue InSelf)
+	AUTORTFM_DISABLE static VAccessChain& New(FAllocationContext Context, VAccessor* InAccessor, VValue InSelf)
 	{
 		FLayout Layout = CalcLayout(InAccessor->NumAccessors);
 		return *new (Context.AllocateFastCell(Layout.TotalSize)) VAccessChain(Context, InAccessor, InSelf);
 	}
 
-	static VAccessChain& New(FAllocationContext Context, VAccessChain& Other, VValue Value)
+	AUTORTFM_DISABLE static VAccessChain& New(FAllocationContext Context, VAccessChain& Other, VValue Value)
 	{
 		FLayout Layout = CalcLayout(Other.Accessor->NumAccessors);
 		return *new (Context.AllocateFastCell(Layout.TotalSize)) VAccessChain(Context, Other, Value);
@@ -166,7 +166,7 @@ private:
 		return CalcLayout(Accessor->NumAccessors);
 	}
 
-	VAccessChain(FAllocationContext Context, VAccessor* InAccessor, VValue InSelf)
+	AUTORTFM_DISABLE VAccessChain(FAllocationContext Context, VAccessor* InAccessor, VValue InSelf)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
 		, ChainNum(0)
 		, Accessor(Context, InAccessor)
@@ -180,7 +180,7 @@ private:
 		Add(Context, *AccessorEnum.Get());
 	}
 
-	VAccessChain(FAllocationContext Context, VAccessChain& Other, VValue Value)
+	AUTORTFM_DISABLE VAccessChain(FAllocationContext Context, VAccessChain& Other, VValue Value)
 		: VAccessChain(Context, Other.Accessor.Get(), Other.Self.Get())
 	{
 		ChainNum = Other.ChainNum;
@@ -204,7 +204,7 @@ struct VAccessorSuspension : VCell
 	TWriteBarrier<VAccessChain> Ref;
 	TWriteBarrier<VValue> Value;
 
-	static VAccessorSuspension& New(FAllocationContext Context, VAccessChain& Ref, VValue Value)
+	AUTORTFM_DISABLE static VAccessorSuspension& New(FAllocationContext Context, VAccessChain& Ref, VValue Value)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VAccessorSuspension))) VAccessorSuspension(Context, Ref, Value);
 	}

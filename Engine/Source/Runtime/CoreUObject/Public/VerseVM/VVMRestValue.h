@@ -109,11 +109,11 @@ struct VRestValue
 		return Value.Get();
 	}
 
-	COREUOBJECT_API VValue GetSlow(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue GetSlow(FAllocationContext Context);
 
 	VValue GetTransactionally(FAllocationContext Context);
 
-	COREUOBJECT_API VValue GetSlowTransactionally(FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API VValue GetSlowTransactionally(FAllocationContext Context);
 
 	bool IsUninitialized() const
 	{

@@ -45,9 +45,9 @@ struct VNamedType : VType
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 protected:
-	COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InPackage, VArray* InRelativePath, VArray* InBaseName, VArray* InAttributeIndices, VArray* InAttributes, VValue InImportType, bool bInNativeBound);
+	AUTORTFM_DISABLE COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InPackage, VArray* InRelativePath, VArray* InBaseName, VArray* InAttributeIndices, VArray* InAttributes, VValue InImportType, bool bInNativeBound);
 
-	COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType);
+	AUTORTFM_DISABLE COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType);
 
 	// The Verse path identifying this type, split into package, path, and name.
 

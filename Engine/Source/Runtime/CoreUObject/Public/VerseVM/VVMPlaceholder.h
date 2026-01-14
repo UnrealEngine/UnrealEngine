@@ -25,7 +25,7 @@ struct VPlaceholder : public VCell
 
 	TWriteBarrier<VValue> Value;
 
-	static VPlaceholder& New(FAllocationContext Context, uint16 SplitDepth)
+	AUTORTFM_DISABLE static VPlaceholder& New(FAllocationContext Context, uint16 SplitDepth)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VPlaceholder))) VPlaceholder(Context, SplitDepth);
 	}
@@ -132,7 +132,7 @@ private:
 
 	void SetModeTrailed(FAllocationContext Context, FTrail& Trail, EMode InMode);
 
-	VPlaceholder(FAllocationContext Context, uint16 InputSplitDepth)
+	AUTORTFM_DISABLE VPlaceholder(FAllocationContext Context, uint16 InputSplitDepth)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 	{
 		checkSlow(SplitDepth() == InputSplitDepth);

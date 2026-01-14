@@ -498,7 +498,7 @@ VHeapInt* VHeapInt::CreateFrom(FAllocationContext Context, int64 Value)
 	return CreateFromImpl(Context, UnsignedValue, Sign);
 }
 
-static VHeapInt* Zero(FAllocationContext Context)
+AUTORTFM_DISABLE static VHeapInt* Zero(FAllocationContext Context)
 {
 	return VHeapInt::CreateZero(Context);
 }
