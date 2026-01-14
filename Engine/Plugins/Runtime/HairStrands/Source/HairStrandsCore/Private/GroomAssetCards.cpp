@@ -26,7 +26,7 @@ void FHairGroupCardsTextures::SetLayout(EHairTextureLayout InLayout)
 
 void FHairGroupCardsTextures::SetTexture(int32 SlotIdx, UTexture2D* Texture)
 {
-	check(SlotIdx < Textures.Num());
+	check(Textures.IsValidIndex(SlotIdx));
 	Textures[SlotIdx] = Texture;
 }
 
@@ -60,7 +60,7 @@ bool FHairGroupsCardsSourceDescription::HasMeshChanged() const
 #if WITH_EDITORONLY_DATA
 	if (ImportedMesh)
 	{
-		return ImportedMeshKey == GetMeshKey();
+		return ImportedMeshKey != GetMeshKey();
 	}
 #endif
 	return false;

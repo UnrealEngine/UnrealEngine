@@ -44,7 +44,7 @@ bool FHairGroupsMeshesSourceDescription::HasMeshChanged() const
 #if WITH_EDITORONLY_DATA
 	if (ImportedMesh)
 	{
-		return ImportedMeshKey == GetMeshKey();
+		return ImportedMeshKey != GetMeshKey();
 	}
 #endif
 	return false;
