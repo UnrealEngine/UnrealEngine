@@ -1381,7 +1381,7 @@ void FLevelEditorToolBar::RegisterLevelEditorToolBar( const TSharedRef<FUIComman
 								TSharedPtr<FUICommandInfo> EditorModeCommand =
 									FInputBindingManager::Get().FindCommandInContext(Commands.GetContextName(), EditorModeCommandName);
 
-								if (Mode.IsVisible())
+								if (Mode.IsVisible() && EditorModeCommand.IsValid())
 								{
 									CommandInfos.Add(EditorModeCommand);
 								}
