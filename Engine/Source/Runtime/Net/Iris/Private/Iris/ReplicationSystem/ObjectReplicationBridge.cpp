@@ -1420,24 +1420,24 @@ void UObjectReplicationBridge::DetachRootObjectFromRemote(FNetRefHandle RootObje
 			.Reason = DetachReason,
 		};
 
-		// Tell the root object he will lose this subobject
-		RootObjectFactory->SubObjectDetachedFromReplication(DetachContext, SubObjectDetachContext);
-
-		// Now ask the subobject's factory to handle the detachment
-		if (UNetObjectFactory* SubObjectFactory = GetNetFactory(SubObjectData.NetFactoryId))
-		{
-			/*PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (bCallDeprecatedFunctions)
-			{
-				SubObjectFactory->DetachedFromReplication(SubObjectDestroyContext);
-			}
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS*/
-
-			SubObjectFactory->DetachedFromReplication(DetachContext, SubObjectDetachContext);
-		}
-		
 		if (DetachReason != EDetachReason::Migrated)
 		{
+			// Tell the root object he will lose this subobject
+			RootObjectFactory->SubObjectDetachedFromReplication(DetachContext, SubObjectDetachContext);
+
+			// Now ask the subobject's factory to handle the detachment
+			if (UNetObjectFactory* SubObjectFactory = GetNetFactory(SubObjectData.NetFactoryId))
+			{
+				/*PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				if (bCallDeprecatedFunctions)
+				{
+					SubObjectFactory->DetachedFromReplication(SubObjectDestroyContext);
+				}
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS*/
+
+				SubObjectFactory->DetachedFromReplication(DetachContext, SubObjectDetachContext);
+			}
+
 			UnregisterInstance(SubObjectHandle);
 		}
 	}
@@ -1470,13 +1470,14 @@ void UObjectReplicationBridge::DetachRootObjectFromRemote(FNetRefHandle RootObje
 		.DetachedObjectHandle = RootObjectHandle,
 		.Reason = DetachReason,
 	};
-	RootObjectFactory->DetachedFromReplication(DetachContext, {});
 
 	// Migrated objects need to keep the Handle->Pointer binding alive since proxies reuse pointers instead of recreating them. This won't be required in the future if proxies simply do not instantiate a local instance and use protocol data directly.
 	if (DetachReason == EDetachReason::Migrated)
 	{
-        return;
+		return;
 	}
+
+	RootObjectFactory->DetachedFromReplication(DetachContext, {});
 
 	UnregisterInstance(RootObjectHandle);
 }
@@ -1569,14 +1570,14 @@ void UObjectReplicationBridge::DetachSubObjectFromRemote(FNetRefHandle DetachedS
 
 		RootObjectFactory->SubObjectDetachedFromReplication(DetachContext, SubObjectDetachContext);
 	}
-	
-	SubObjectFactory->DetachedFromReplication(DetachContext, SubObjectDetachContext);
 
 	// Migrated objects need to keep the Handle->Pointer binding alive since proxies reuse pointers instead of recreating them. This won't be required in the future if proxies simply do not instantiate a local instance and use protocol data directly.
 	if (DetachReason == EDetachReason::Migrated)
 	{
 		return;
 	}
+
+	SubObjectFactory->DetachedFromReplication(DetachContext, SubObjectDetachContext);
 
 	UnregisterInstance(DetachedSubObjectHandle);
 }
