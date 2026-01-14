@@ -2941,8 +2941,7 @@ bool UGroomAsset::CacheMeshesData(uint32 GroupIndex)
 	// * If data is available, populate LOD data
 	// * Otherwise build the LOD data
 	FHairGroupPlatformData& HairGroupData = GetHairGroupsPlatformData()[GroupIndex];
-	TArray<uint8> DerivedData;
-	if (GetDerivedDataCacheRef().GetSynchronous(*DerivedDataKey, DerivedData, GetPathName()))
+	if (Data)
 	{
 		UE_CLOG(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, TEXT("[Groom/DDC] Meshes - Found (Groom:%s Group:%d)."), *GetName(), GroupIndex);
 
