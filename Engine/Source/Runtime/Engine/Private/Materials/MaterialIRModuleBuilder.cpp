@@ -93,7 +93,7 @@ struct FMaterialIRModuleBuilderImpl
 		this->Module = InModule;
 
 		// Setup the Builder implementation
-		ValueAnalyzer.Setup(Builder->Material, Module, &Module->CompilationOutput,  Builder->TargetInsights);
+		ValueAnalyzer.Setup(Builder->MaterialInterface, Module, &Module->CompilationOutput,  Builder->TargetInsights);
 
 		// Empty the module and set it up
 		Module->Empty();
@@ -113,9 +113,10 @@ struct FMaterialIRModuleBuilderImpl
 
 		// Setup the emitter and initialize it
 		Emitter.BuilderImpl = this;
-		Emitter.Material = Builder->Material;
+		Emitter.MaterialInterface = Builder->MaterialInterface;
+		Emitter.BaseMaterial = Builder->MaterialInterface->GetBaseMaterial();
 		Emitter.Module = Module;
-		Emitter.StaticParameterSet = &Builder->StaticParameters;
+		Emitter.StaticParameterSet = Builder->StaticParameters;
 		Emitter.SubstrateTranslatorData = &SubstrateTranslatorData;
 		Emitter.Initialize();
 
@@ -134,18 +135,18 @@ struct FMaterialIRModuleBuilderImpl
 		{
 			SubstrateTranslatorData.SubstrateCompilationConfig = *SubstrateCompilationConfig;
 		}
-		SubstrateTranslatorData.Initialize(Builder->Material->GetMaterialResource(Module->ShaderPlatform), Module->CompilationOutput, nullptr, &Emitter);
+		SubstrateTranslatorData.Initialize(Builder->MaterialInterface->GetMaterialResource(Module->ShaderPlatform), Module->CompilationOutput, nullptr, &Emitter);
 
 		FMaterialShadingModelField MaterialShadingModels;
 		// If the material gets its shading model from material expressions and we have compiled one or more shading model expressions already, 
 		// then use that shading model field instead. It's the most optimal set of shading models
-		if (Builder->Material->IsShadingModelFromMaterialExpression())// && ShadingModelsFromCompilation.IsValid())
+		if (Builder->MaterialInterface->IsShadingModelFromMaterialExpression())// && ShadingModelsFromCompilation.IsValid())
 		{
 			check(false); // SUBSTRATE_TODO add support for that case.
 		}
 		else
 		{
-			MaterialShadingModels = Builder->Material->GetShadingModels();
+			MaterialShadingModels = Builder->MaterialInterface->GetShadingModels();
 			UMaterialInterface::FilterOutPlatformShadingModels(Module->ShaderPlatform, MaterialShadingModels);
 		}
 
@@ -158,7 +159,7 @@ struct FMaterialIRModuleBuilderImpl
 	void Step_PushRootExpressionDependencies()
 	{
 		//If we are processing from the Material Attributes output node, push the dependency here.
-		if (Builder->Material->bUseMaterialAttributes)
+		if (Builder->MaterialInterface->GetMaterial()->bUseMaterialAttributes)
 		{
 			FMaterialInputDescription Input;
 			GetExpressionInputDescription(MP_MaterialAttributes, Input);
@@ -179,7 +180,7 @@ struct FMaterialIRModuleBuilderImpl
 
 		// Push the custom output expressions to the dependency queue too.
 		TArray<UMaterialExpressionCustomOutput*> CustomOutputs;
-		Builder->Material->GetAllCustomOutputExpressions(CustomOutputs);
+		Builder->MaterialInterface->GetMaterial()->GetAllCustomOutputExpressions(CustomOutputs);
 		for (UMaterialExpressionCustomOutput* Expression : CustomOutputs)
 		{
 			PushDependency(Expression);
@@ -321,7 +322,7 @@ struct FMaterialIRModuleBuilderImpl
 			PushDependency(It.Input->Expression);
 		}
 
-		// Named reroute usage nodes should make add their declaration as dependency, as they
+		// Named reroute usage nodes should add their declaration as dependency, as they
 		// do not have any direct input (they simply forward to the declaration input).
 		if (auto NamedReroute = Cast<UMaterialExpressionNamedRerouteUsage>(Emitter.Expression))
 		{
@@ -644,7 +645,7 @@ struct FMaterialIRModuleBuilderImpl
 		// First, if the material is flagged to use the material attributes aggregate, read its value now
 		// so that we can extract its individual attributes later.
 		MIR::FValue* MaterialAttributesValue = nullptr;
-		if (Builder->Material->bUseMaterialAttributes)
+		if (Builder->MaterialInterface->GetMaterial()->bUseMaterialAttributes)
 		{
 			FMaterialInputDescription InputDesc;
 			GetExpressionInputDescription(MP_MaterialAttributes, InputDesc);
@@ -741,8 +742,8 @@ struct FMaterialIRModuleBuilderImpl
 
 			// Add support for lerp to selection color for PC development builds.
 			if (Property == MP_EmissiveColor &&
-				Builder->Material->MaterialDomain != MD_Volume &&
-				UE::MaterialTranslatorUtils::IsDevelopmentFeatureEnabled(NAME_SelectionColor, Module->GetShaderPlatform(), Builder->Material))
+				Builder->MaterialInterface->GetMaterial()->MaterialDomain != MD_Volume &&
+				UE::MaterialTranslatorUtils::IsDevelopmentFeatureEnabled(NAME_SelectionColor, Module->GetShaderPlatform(), Builder->MaterialInterface->GetMaterial()))
 			{
 				FMaterialParameterMetadata ParameterMetadata{ FMaterialParameterValue(FLinearColor::Transparent) };
 				MIR::FValue* SelectionColor = Emitter.Parameter(NAME_SelectionColor, ParameterMetadata);
@@ -756,7 +757,7 @@ struct FMaterialIRModuleBuilderImpl
 			Emitter.Private_SetMaterialOutput(Property, PropertyValue);
 
 			// Finally, push this connection insight
-			PushConnectionInsight(Builder->Material, (int32)Property, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, PropertyValue->Type);
+			PushConnectionInsight(Builder->MaterialInterface->GetMaterial(), (int32)Property, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, PropertyValue->Type);
 		}
 
 		return Module->IsValid();
@@ -793,7 +794,7 @@ struct FMaterialIRModuleBuilderImpl
 				const bool bHasSSS = SSSProfile != nullptr;
 				const bool bHasAnisotropy = EditorOnlyData->Anisotropy.IsConnected();
 
-				FrontMaterialPropertyValue = UMaterialExpressionSubstrateShadingModels::BuildCommon(Emitter, Builder->Material,
+				FrontMaterialPropertyValue = UMaterialExpressionSubstrateShadingModels::BuildCommon(Emitter, Emitter.BaseMaterial,
 					EditorOnlyData->BaseColor, EditorOnlyData->Specular, EditorOnlyData->Metallic, EditorOnlyData->Roughness, EditorOnlyData->EmissiveColor,
 					EditorOnlyData->Opacity, EditorOnlyData->SubsurfaceColor, EditorOnlyData->ClearCoat, EditorOnlyData->ClearCoatRoughness,
 					EditorOnlyData->ShadingModelFromMaterialExpression, MaterialInterface->GetShadingModels().GetFirstShadingModel(),
@@ -912,7 +913,7 @@ struct FMaterialIRModuleBuilderImpl
 		}
 		else
 		{
-			bool bResult = Builder->Material->GetExpressionInputDescription(Property, Input);
+			bool bResult = Builder->MaterialInterface->GetMaterial()->GetExpressionInputDescription(Property, Input);
 			/**
 			* MP_SubsurfaceColor is currently hacked in the old translator to float4, 
 			* but we rely on default types (i.e.float3) for default values in the material editor output.
@@ -1056,9 +1057,9 @@ struct FMaterialIRModuleBuilderImpl
 	bool Step_PerformModuleWideAnalysis()
 	{
 		// If the material doesn't use expression shading models, or they aren't valid, initialize the shading models to the ones from the material.
-		if (!ValueAnalyzer.Material->IsShadingModelFromMaterialExpression() || !Module->ShadingModelsFromCompilation.IsValid())
+		if (!Builder->MaterialInterface->IsShadingModelFromMaterialExpression() || !Module->ShadingModelsFromCompilation.IsValid())
 		{
-			Module->ShadingModelsFromCompilation = ValueAnalyzer.Material->GetShadingModels();
+			Module->ShadingModelsFromCompilation = Builder->MaterialInterface->GetShadingModels();
 			UMaterialInterface::FilterOutPlatformShadingModels(Module->GetShaderPlatform(), Module->ShadingModelsFromCompilation);
 		}
 
@@ -1096,7 +1097,7 @@ struct FMaterialIRModuleBuilderImpl
 		// todo: We want the usage on the MaterialInstance if that exists. 
 		// See FMaterialResource::IsUsedWithInstancedStaticMeshes() which is used at the same point in the old translator.
 		// This is one case of several where the old translator works by having a FMaterial instead of just the UMaterial.
-		const bool bUsedWithInstancedStaticMeshes = ValueAnalyzer.Material->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes);
+		const bool bUsedWithInstancedStaticMeshes = Builder->MaterialInterface->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes);
 
 		KeepDefineConditionally(TEXT("USES_PER_INSTANCE_CUSTOM_DATA"), bUsedWithInstancedStaticMeshes);
 		KeepDefineConditionally(TEXT("NEEDS_PER_INSTANCE_RANDOM_PS"), bUsedWithInstancedStaticMeshes);
@@ -1112,7 +1113,7 @@ struct FMaterialIRModuleBuilderImpl
 		if (Module->EnvironmentDefines.Contains(TEXT("MIR.SceneDepth")))
 		{
 			// @todo-jason.hoerner - Support for material instance blend mode overrides needed.
-			if (ValueAnalyzer.Material->MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(ValueAnalyzer.Material->BlendMode))
+			if (Builder->MaterialInterface->GetMaterial()->MaterialDomain != MD_PostProcess && !IsTranslucentBlendMode(Builder->MaterialInterface->GetMaterial()->BlendMode))
 			{
 				Module->AddError(nullptr, TEXT("Only transparent or postprocess materials can read from scene depth."));
 			}
@@ -1152,17 +1153,28 @@ struct FMaterialIRModuleBuilderImpl
 		CompilationOutput.bUsesWorldPositionOffset 	= MaterialPropertyHasNonZeroValue(MP_WorldPositionOffset);
 		CompilationOutput.bUsesPixelDepthOffset 	= MaterialPropertyHasNonZeroValue(MP_PixelDepthOffset);
 		CompilationOutput.bUsesAnisotropy 			= MaterialPropertyHasNonZeroValue(MP_Anisotropy);
+		
+		// Check if displacement is actually used (disable if it was left at the default, invalid constant value of -1)
+		CompilationOutput.bUsesDisplacement 		= DoesPlatformSupportNanite(Module->GetShaderPlatform()) && Builder->MaterialInterface->IsTessellationEnabled() && MaterialPropertyHasNonZeroValue(MP_Displacement);
 
 		// bModifiesMeshPosition
-		// @todo-jason.hoerner - Fill in CompilationOutput.bUsesDisplacement.
-		// @todo-jason.hoerner - Custom output support.
-		const bool bHasFirstPersonOutput = false;  // (CustomOutputsBitmask & FMaterialAttributeDefinitionMap::GetBitmask(FirstPersonInterpolationAlphaGuid)) != 0;
+		// @massimo.tristano this kind of logic should be moved to the first person custom output expression Build() function
+		bool bHasFirstPersonOutput = false;
+		for (const MIR::FSetMaterialOutput* Output : Module->GetCustomOutputs())
+		{
+			if (Output->Name == TEXTVIEW("FirstPersonOutput"))
+			{
+				bHasFirstPersonOutput = true;
+				break;
+			}
+		}
+		
 		CompilationOutput.bModifiesMeshPosition = CompilationOutput.bUsesPixelDepthOffset || CompilationOutput.bUsesWorldPositionOffset || CompilationOutput.bUsesDisplacement || bHasFirstPersonOutput;
 		
 		// Run a final material compilation output validation and report any error reported.
 		TArray<FString> ValidationErrors;
 		UE::MaterialTranslatorUtils::FinalCompileValidation(
-			ValueAnalyzer.Material,
+			Builder->MaterialInterface->GetMaterial(),
 			CompilationOutput,
 			Module->GetCompiledShadingModels(),
 			Module->GetBlendMode(),
@@ -1173,41 +1185,6 @@ struct FMaterialIRModuleBuilderImpl
 		for (const FString& ValidationError : ValidationErrors)
 		{
 			Module->AddError(nullptr, *ValidationError);
-		}
-	}
-
-	void Step_FinalizeArtifacts()
-	{
-		// Finalize the material insights debug information
-		GenerateDebugInsights();
-	}
-
-	void GenerateDebugInsights()
-	{
-		if (!Builder->Material->MaterialInsight)
-		{
-			return;
-		}
-
-		// Dump the module IR to string and store it inside the material insights.
-		Builder->Material->MaterialInsight.Get()->IRString = MIR::DebugDumpIR(Builder->Material->GetFullName(), *Module);
-		
-		// Dump the requested debugging information
-		switch (CVarMaterialIRDebugDumpLevel.GetValueOnGameThread())
-		{
-			case 2:
-			{
-				MIR::DebugDumpIRUseGraph(*Module);
-				// fallthrough
-			}
-
-			case 1:
-			{
-				// Save the dump to file
-				FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), "Materials", TEXT("IRDump.txt"));
-				FFileHelper::SaveStringToFile(Builder->Material->MaterialInsight.Get()->IRString, *FilePath);
-				// fallthrough
-			}
 		}
 	}
 
@@ -1286,6 +1263,41 @@ struct FMaterialIRModuleBuilderImpl
 						InstructionStack.Push(UseInstr);
 					}
 				}
+			}
+		}
+	}
+
+	void Step_FinalizeArtifacts()
+	{
+		// Finalize the material insights debug information
+		GenerateDebugInsights();
+	}
+
+	void GenerateDebugInsights()
+	{
+		if (!Builder->TargetInsights)
+		{
+			return;
+		}
+
+		// Dump the module IR to string and store it inside the material insights.
+		Builder->TargetInsights->IRString = MIR::DebugDumpIR(Builder->MaterialInterface->GetFullName(), *Module);
+		
+		// Dump the requested debugging information
+		switch (CVarMaterialIRDebugDumpLevel.GetValueOnGameThread())
+		{
+			case 2:
+			{
+				MIR::DebugDumpIRUseGraph(*Module);
+				// fallthrough
+			}
+
+			case 1:
+			{
+				// Save the dump to file
+				FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), "Materials", TEXT("IRDump.txt"));
+				FFileHelper::SaveStringToFile(Builder->TargetInsights->IRString, *FilePath);
+				// fallthrough
 			}
 		}
 	}

@@ -80,9 +80,9 @@ FStringView FMaterialIRModule::InternString(FStringView InString)
 	return { String, InString.Len() };
 }
 
-void FMaterialIRModule::AddError(UMaterialExpression* Expression, FString Message)
+void FMaterialIRModule::AddError(UMaterialExpression* Source, FString Message)
 {
-	Errors.Push({ Expression, MoveTemp(Message) });
+	Errors.Push({ Source, MoveTemp(Message) });
 }
 
 int32 FMaterialIRModule::FindOrAddParameterCollection(UMaterialParameterCollection* ParameterCollection)

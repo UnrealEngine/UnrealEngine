@@ -11,15 +11,10 @@
 
 /* Forward declarations */
 
-class FMaterial;
-class FMaterialIRModule;
-class ITargetPlatform;
-class UMaterial;
-class UMaterialAggregate;
-class UMaterialExpression;
-class UMaterialExpressionMaterialFunctionCall;
-class UTexture;
 enum EMaterialProperty : int;
+enum EMaterialDomain : int;
+enum EMaterialUsage : int;
+
 struct FExpressionInput;
 struct FExpressionOutput;
 struct FMaterialAggregateAttribute;
@@ -29,6 +24,15 @@ struct FMaterialIRModuleBuilder;
 struct FMaterialIRModuleBuilderImpl;
 struct FShaderCompilerEnvironment;
 struct FStaticParameterSet;
+
+class FMaterial;
+class FMaterialIRModule;
+class ITargetPlatform;
+class UMaterial;
+class UMaterialAggregate;
+class UMaterialExpression;
+class UMaterialExpressionMaterialFunctionCall;
+class UTexture;
 
 namespace Substrate
 {

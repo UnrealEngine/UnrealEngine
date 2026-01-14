@@ -3479,13 +3479,13 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 
 	// Build the material
 	FMaterialIRModuleBuilder Builder = {
-		.Material = GetMaterialInterface()->GetMaterial(),
+		.MaterialInterface = GetMaterialInterface(),
 		.ShaderPlatform = GetShaderPlatform(),
 		.TargetPlatform = InTargetPlatform,
 		.FeatureLevel = InShaderMapId.FeatureLevel,
 		.QualityLevel = InShaderMapId.QualityLevel,
 		.BlendMode = GetBlendMode(),
-		.StaticParameters = InStaticParameters,
+		.StaticParameters = &InStaticParameters,
 		.TargetInsights = GetMaterialInterface()->MaterialInsight.Get(),
 		.PreviewExpression = GetMaterialGraphNodePreviewExpression()
 	};

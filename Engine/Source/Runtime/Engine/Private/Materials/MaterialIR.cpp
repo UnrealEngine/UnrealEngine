@@ -30,6 +30,7 @@ const TCHAR* LexToString(EValueKind Kind)
 	switch (Kind)
 	{
 		case VK_Poison: return TEXT("Poison");
+		case VK_AnalysisError: return TEXT("AnalysisError");
 		case VK_Constant: return TEXT("Constant");
 		case VK_ExternalInput: return TEXT("ExternalInput");
 		case VK_MaterialParameterCollection: return TEXT("MaterialParameterCollection");
@@ -102,6 +103,7 @@ uint32 FValue::GetSizeInBytes() const
 	switch (Kind)
 	{
 		case VK_Poison: return sizeof(FPoison);
+		case VK_AnalysisError: return sizeof(FAnalysisError);
 		case VK_Constant: return sizeof(FConstant);
 		case VK_ExternalInput: return sizeof(FExternalInput);
 		case VK_MaterialParameterCollection: return sizeof(FMaterialParameterCollection);
@@ -595,6 +597,8 @@ const TCHAR* LexToString(EExternalInput Input)
 		case EExternalInput::GlobalDistanceField: return TEXT("GlobalDistanceField");
 		case EExternalInput::DynamicParticleParameterIndex: return TEXT("DynamicParticleParameterIndex");
 		case EExternalInput::CompilingPreviousFrame: return TEXT("CompilingPreviousFrame");
+		case EExternalInput::DistanceCullFade: return TEXT("GetDistanceCullFade()");
+
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -611,17 +615,8 @@ FType GetExternalInputType(EExternalInput Id)
 		case EExternalInput::ViewMaterialTextureMipBias:
 		case EExternalInput::ViewMaterialTextureDerivativeMultiply:
 		case EExternalInput::GlobalDistanceField:						// Type is arbitrary, value not actually used, only as a flag for value analyzer
-			 return FType::MakeFloatScalar();
-
-		case EExternalInput::ActorPosition_Absolute:
-		case EExternalInput::ObjectPosition_Absolute:
-		case EExternalInput::WorldPosition_Absolute:
-		case EExternalInput::WorldPosition_AbsoluteNoOffsets:
-		case EExternalInput::WorldPosition_Absolute_Ddx:				// Technically these derivatives are not LWC, but the emitter needs them to be for evaluation of
-		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddx:		// analytic derivative expressions.  So we cast them to LWC on load.  The shader compiler should
-		case EExternalInput::WorldPosition_Absolute_Ddy:				// be able to optimize the math (the tile offsets will all be zero, cancelling things out).
-		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddy:
-			return FType::MakeDoubleVector(3);
+		case EExternalInput::DistanceCullFade:
+			return FType::MakeFloatScalar();
 
 		case EExternalInput::ActorPosition_CameraRelative:
 		case EExternalInput::ObjectPosition_CameraRelative:
@@ -644,6 +639,16 @@ FType GetExternalInputType(EExternalInput Id)
 		case EExternalInput::LocalPosition_Primitive_Ddy:
 		case EExternalInput::LocalPosition_PrimitiveNoOffsets_Ddy:
 			return FType::MakeFloatVector(3);
+
+		case EExternalInput::ActorPosition_Absolute:
+		case EExternalInput::ObjectPosition_Absolute:
+		case EExternalInput::WorldPosition_Absolute:
+		case EExternalInput::WorldPosition_AbsoluteNoOffsets:
+		case EExternalInput::WorldPosition_Absolute_Ddx:				// Technically these derivatives are not LWC, but the emitter needs them to be for evaluation of
+		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddx:		// analytic derivative expressions.  So we cast them to LWC on load.  The shader compiler should
+		case EExternalInput::WorldPosition_Absolute_Ddy:				// be able to optimize the math (the tile offsets will all be zero, cancelling things out).
+		case EExternalInput::WorldPosition_AbsoluteNoOffsets_Ddy:
+			return FType::MakeDoubleVector(3);
 
 		case EExternalInput::DynamicParticleParameterIndex:
 			return FType::MakeIntScalar();
@@ -902,6 +907,7 @@ const TCHAR* LexToString(EOperator Op)
 		case BO_BitShiftRight: return TEXT("BitShiftRight");
 		case BO_BitwiseAnd: return TEXT("BitwiseAnd");
 		case BO_BitwiseOr: return TEXT("BitwiseOr");
+		case BO_BitwiseXor: return TEXT("BitwiseXor");
 		case BO_Cross: return TEXT("Cross");
 		case BO_Distance: return TEXT("Distance");
 		case BO_Divide: return TEXT("Divide");

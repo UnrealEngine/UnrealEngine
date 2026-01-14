@@ -23,10 +23,10 @@ public:
 	// Represents an error encountered during material processing.
 	struct FError
 	{
-		// The expression that caused the error.
+		// The material expression from which this error originates.
 		UMaterialExpression* Expression;
 
-		// Description of the error.
+		// A textual description of the error.
 		FString Message;
 	};
 
@@ -112,6 +112,7 @@ public:
 
 	// Retrieves the material compilation output.
 	const FMaterialCompilationOutput& GetCompilationOutput() const { return CompilationOutput; }
+	FMaterialCompilationOutput& GetCompilationOutput() { return CompilationOutput; }
 
 	// Adds a new entry point with specified name, stage and optionally the expected number of evaluated output values hint.
 	int32 AddEntryPoint(FStringView Name, MIR::EStage Stage, int32 NumOutputsHint = 0);
@@ -143,6 +144,9 @@ public:
 
 	// Returns a list of all environment define names this module requires to be enabled for shader compilation. @massimo.tristano refactor this
 	const TSet<FName>& GetEnvironmentDefines() const { return EnvironmentDefines; }
+
+	// Adds an environment define.
+	void AddEnvironmentDefine(FName Name) { EnvironmentDefines.Add(Name); }
 
 	// Temporary. @massimo.tristano refactor this
 	TArray<TPair<FName, int32>> GetIntegerEnvironmentDefines() const { return IntegerEnvironmentDefines; }
@@ -190,7 +194,7 @@ public:
 	TArrayView<const FError> GetErrors() const { return Errors; }
 
 	// Reports a translation error.
-	void AddError(UMaterialExpression* Expression, FString Message);
+	void AddError(UMaterialExpression* Source, FString Message);
 	
 	// Allocates a chunk of memory using the module's internal memory block, to be used
 	// by the user as they see fit.
@@ -262,9 +266,8 @@ private:
 	TArray<FString> UserStrings;
 
 	// Environment define names for shader compilation in this module.
+	// @massimo.tristano refactor this into a better way to carry output flags from the builder to the backend.
 	TSet<FName> EnvironmentDefines;
-
-	// Temporary array of integer defines. @massimo.tristano refactor this into a better way to carry output flags from the builder to the backend.
 	TArray<TPair<FName, int32>> IntegerEnvironmentDefines;
 
 	// Parameter collections referenced by this module.
@@ -282,6 +285,8 @@ private:
 	// List of compilation errors.
 	TArray<FError> Errors;
 
+	// @massimo.tristano remove these friends and instead add the necessary public facing
+	// non-const accessors
 	friend MIR::FEmitter;
 	friend FMaterialIRModuleBuilder;
 	friend FMaterialIRModuleBuilderImpl;

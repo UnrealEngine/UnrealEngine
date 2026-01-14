@@ -71,6 +71,7 @@ enum class EMaterialExpressionOperatorKind
 	Modulo,
 	BitwiseAnd,
 	BitwiseOr,
+	BitwiseXor,
 	BitShiftLeft,
 	BitShiftRight,
 	ATan2,

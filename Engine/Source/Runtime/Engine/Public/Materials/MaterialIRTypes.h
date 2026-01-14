@@ -41,6 +41,12 @@ enum class EScalarKind : uint8
 	Double,	// Large World Coordinates type.
 };
 
+// Returns the larger scalar kind between A and B.
+static inline constexpr EScalarKind GetCommonScalarKind(EScalarKind A, EScalarKind B)
+{
+	return FMath::Max(A, B);
+}
+
 // Returns whether the specified scalar kind supports arithmetic operators (plus, minus, etc).
 bool ScalarKindIsArithmetic(EScalarKind Kind);
 
@@ -71,10 +77,10 @@ struct FPrimitive
 	// Returns whether this type is a primitive scalar (1x1).
 	bool IsScalar() const { return NumComponents() == 1; }
 	
-	// Returns whether this primitive type is a column vector (rows > 1, columns = 1).
+	// Returns whether this primitive type is a row vector (rows = 1, columns > 1).
 	bool IsRowVector() const { return NumRows == 1 && NumColumns > 1; }
 
-	// Returns whether this primitive type is a row vector (rows = 1, columns > 1).
+	// Returns whether this primitive type is a column vector  (rows > 1, columns = 1).
 	bool IsColumnVector() const { return NumRows > 1 && NumColumns == 1; }
 	
 	// Returns whether this primitive type is a matrix (rows > 1, columns > 1).
@@ -239,6 +245,9 @@ struct FType
 
 	// Returns true if the given type is a vector primitive.
 	bool IsVector() const { return Is(ETypeKind::Primitive) && Primitive.IsRowVector(); }
+
+	// Returns true if the given type is a vector primitive of given components.
+	bool IsVector(int32 NumComponents) const { return Is(ETypeKind::Primitive) && Primitive.IsRowVector() && Primitive.NumComponents() == NumComponents; }
 
 	// Returns whether this type is a Material Parameter Collection object.
 	bool IsParameterCollection() const { return Kind == ETypeKind::ParameterCollection; }

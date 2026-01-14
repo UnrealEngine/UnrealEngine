@@ -105,6 +105,10 @@ struct FValueRef
 
 	// Creates a poison version of the current reference (same input, but poison value).
 	FValueRef ToPoison() const;
+
+	// Equality/inequality operators
+	bool operator==(const FValueRef Other) const { return Value == Other.Value; }
+	bool operator!=(const FValueRef Other) const { return Value != Other.Value; }
 	
 	// The referenced value.
 	FValue* Value{};
@@ -356,6 +360,9 @@ public:
 	FValueRef InputDefaultFloat3(const FExpressionInput* Input, UE::Math::TVector<TFloat> Default);
 	FValueRef InputDefaultFloat4(const FExpressionInput* Input, UE::Math::TVector4<TFloat> Default);
 
+	// Try read the value flowing into given Input, and if not present use Default instead.
+	FValueRef InputDefault(const FExpressionInput* Input, FValueRef Default);
+
 	// Retrieves the value from the given input of given type kind.
 	// If the value is missing or its type does not have the given kind, it reports an error and returns poison.
 	FValueRef CheckTypeIsKind(FValueRef Value, ETypeKind Kind);
@@ -378,6 +385,10 @@ public:
 	// Validates that the value is a vector. If not, reports error and returns poison.
 	FValueRef CheckIsVector(FValueRef Value);
 
+	// Validates that the value is a vector of number of components between specified min/max.
+	// If not, reports error and returns poison.
+	FValueRef CheckIsVector(FValueRef Value, int32 MinNumComponents, int32 MaxNumComponents);
+
 	// Validates that the value is either a scalar or a vector. Reports error and returns poison otherwise.
 	FValueRef CheckIsScalarOrVector(FValueRef Value);
 	
@@ -391,6 +402,15 @@ public:
 	// Validates that the value is of an aggregate type. If not, reports error and returns poison.
 	FValueRef CheckIsAggregate(FValueRef Value, const UMaterialAggregate* Aggregate = nullptr);
 
+	// Checks that the material domain is any of the ones specified.
+	void CheckMaterialDomainIsAnyOf(TConstArrayView<EMaterialDomain> Domains);
+
+	// Checks that the material has the specified usage flag.
+	void CheckMaterialHasUsageFlag(EMaterialUsage UsageFlag);
+
+	// Checks that the material feature level is equal or greater than the one specified.
+	void CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::Type FeatureLevel);
+
 	// Casts the value flowing into this input to a constant boolean and returns it.
 	// If the value is missing, or is not a constant boolean it reports an error and returns false.
 	bool ToConstantBool(FValueRef Value);
@@ -403,8 +423,8 @@ public:
 	// Flows given `Value` out of given expression `ExpressionOutput`.
 	FEmitter& Output(const FExpressionOutput* ExpressionOutput, FValueRef Value);
 
-	// Flows given `Value` out of given expression output list. Each output applies its respective mask.
-	FEmitter& Outputs(const TConstArrayView<FExpressionOutput>& ExpressionOutputs, FValueRef Value);
+	// Flows given `Value` out of all outputs in the current expression.
+	FEmitter& OutputsWithComponentMask(FValueRef Value);
 	
 	/*------------------------------- Constants emission -------------------------------*/
 
@@ -473,6 +493,13 @@ public:
 	// Emits the poison value.
 	FValueRef Poison();
 
+	// Emits an analysis error value.
+	// The purpose of this value is to report an error during analysis if the analyzer
+	// proves that the value is effectively used. This value is useful when combined with
+	// others, especially the StageSwitch instruction in order to gate off certain operations
+	// on specific stage.
+	FValueRef AnalysisError(FType Type, FStringView Message);
+
 	// Emits an external input value of given input Id and returns it.
 	FValueRef ExternalInput(EExternalInput Id, uint32 UserData = 0);
 
@@ -520,23 +547,21 @@ public:
 	// you cast each output argument to the desired type before calling this function.
 	void SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Args, EMaterialOutputStage Stage);
 	
-	// Emits a 2D column vector from X and Y values.
-	FValueRef Vector2(FValueRef InX, FValueRef InY);
+	// Emits a 2D column vector from X and Y scalars.
+	FValueRef Vector2(FValueRef X, FValueRef Y);
 
-	// Emits a 3D vector from a 2D vector (XY) and a Z value.
-	FValueRef Vector3(FValueRef InXY, FValueRef InZ);
+	// Emits a 3D column vector concatenating A, B and C components.
+	// Note: A, B and C can be scalars or vectors, but the sum of all components from A, B and possibly C must be 3.
+	FValueRef Vector3(FValueRef A, FValueRef B, FValueRef C = {});
 
-	// Emits a 3D vector from separate X, Y, and Z values.
-	FValueRef Vector3(FValueRef InX, FValueRef InY, FValueRef InZ);
+	// Emits a 4D column vector concatenating A, B, C and D components.
+	// Note: A, B, C and D can be scalars or vectors, but the sum of all components from A, B and possibly C and D must be 4.
+	FValueRef Vector4(FValueRef A, FValueRef B, FValueRef C = {}, FValueRef D = {});
 
-	// Emits a 4D vector from a 3D vector (XYZ) and a W value.
-	FValueRef Vector4(FValueRef InXYZ, FValueRef InW);
-
-	// Emits a 4D vector from a 2D vector (XY), a Z value, and a W value.
-	FValueRef Vector4(FValueRef InXY, FValueRef InZ, FValueRef InW);
-
-	// Emits a 4D vector from separate X, Y, Z, and W values.
-	FValueRef Vector4(FValueRef InX, FValueRef InY, FValueRef InZ, FValueRef InW);
+	// Emits a vector putting together all the components of given arguments.
+	// Arguments can be individual scalars or vectors themselves, but the concatenation of all their components cannot exceed 4 dimensions.
+	// Example: calling this function with a (float, float2) will result in a float3.
+	FValueRef Vector(FValueRef A, FValueRef B, FValueRef C = {}, FValueRef D = {});
 
 	// Constructs an aggregate value using the provided aggregate definition.
 	// The resulting value has default-initialized attributes.
@@ -697,7 +722,13 @@ public:
 	// @param InputValues An array of input values required by the HLSL code.
 	// @param ValueFlags Flags that specify additional properties for this value (default is None).
 	// @param UsedGraphProperties Properties used during graph processing (default is None).
-	FValueRef InlineHLSL(FType Type, FStringView Code, TConstArrayView<FValueRef> InputValues = {}, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None);
+	FValueRef InlineHLSL(FType Type, FStringView Code, TConstArrayView<FValueRef> InputValues = {}, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None, FInlineHLSL::TOnAnalyzeCallback OnAnalyze = {}, uintptr_t OnAnalyzeUserData = {});
+
+	// Emit a new HLSL function inline within the material shader based on an external code declaration.
+	// @param InExternalCodeDeclarationName The name of the external HLSL code declaration to use for emission.
+	// @param InputValues An array of input values required by the HLSL code.
+	// @param UsedGraphProperties Properties used during graph processing (default is None).
+	FValueRef InlineHLSL(FName InExternalCodeDeclarationName, TConstArrayView<FValueRef> InputValues = {}, EValueFlags ValueFlags = EValueFlags::None, EGraphProperties UsedGraphProperties = EGraphProperties::None);
 
 	// Emit a new HLSL function inline within the material shader based on an external code declaration.
 	// @param InExternalCodeDeclaration The external HLSL code declaration to use for emission.
@@ -792,6 +823,7 @@ public:
 	FValueRef Divide(FValueRef A, FValueRef B) { return Operator(BO_Divide, A, B); }
 	FValueRef BitwiseAnd(FValueRef A, FValueRef B) { return Operator(BO_BitwiseAnd, A, B); }
 	FValueRef BitwiseOr(FValueRef A, FValueRef B) { return Operator(BO_BitwiseOr, A, B); }
+	FValueRef BitwiseXor(FValueRef A, FValueRef B) { return Operator(BO_BitwiseXor, A, B); }
 	FValueRef BitShiftLeft(FValueRef A, FValueRef B) { return Operator(BO_BitShiftLeft, A, B); }
 	FValueRef BitShiftRight(FValueRef A, FValueRef B) { return Operator(BO_BitShiftRight, A, B); }
 	FValueRef Fmod(FValueRef A, FValueRef B) { return Operator(BO_Fmod, A, B); }
@@ -811,11 +843,24 @@ public:
 	FValueRef Select(FValueRef A, FValueRef B, FValueRef C) { return Operator(TO_Select, A, B, C); }
 	FValueRef Smoothstep(FValueRef A, FValueRef B, FValueRef C) { return Operator(TO_Smoothstep, A, B, C); }
 
-	/*-------------------------- Pass through accessors ---------------------------*/
+	/*---------------------------- Pass through accessors -----------------------------*/
+
+	// Returns the shader platform the source material is translating for.
 	EShaderPlatform GetShaderPlatform() const;
+	
+	// Returns the target platform the source material is translating for.
 	const ITargetPlatform* GetTargetPlatform() const;
+	
+	// Returns the target feature level the source material is translating for. 
 	ERHIFeatureLevel::Type GetFeatureLevel() const;
+
+	// Returns the target quality level the source material is translating for. 
 	EMaterialQualityLevel::Type GetQualityLevel() const;
+	
+	// Returns the source material interface. 
+	const UMaterialInterface* GetMaterialInterface() const { return MaterialInterface; }
+
+	// Returns the Substrate translator data in use.
 	Substrate::FSubstrateTranslatorData* GetSubstrateTranslatorData() const;
 
 	// Internal
@@ -838,8 +883,11 @@ private:
 	// Pointer to the builder internal implementation.
 	FMaterialIRModuleBuilderImpl* BuilderImpl{};
 
-	// The material being translated.
-	UMaterial* Material{};
+	// The material interface being translated.
+	UMaterialInterface* MaterialInterface{};
+
+	// The base material of the interface being translated (could be different from the interface if the interface is a material instance).
+	UMaterial* BaseMaterial{};
 
 	// The IR module being built.
 	FMaterialIRModule* Module{};

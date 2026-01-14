@@ -1454,6 +1454,9 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 				case MIR::BO_Subtract:
 				case MIR::BO_Divide:
 				case MIR::BO_Modulo:
+				case MIR::BO_BitwiseAnd:
+				case MIR::BO_BitwiseOr:
+				case MIR::BO_BitwiseXor:
 					bOperatorIsInfix = true;
 					break;
 
@@ -1477,6 +1480,9 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 				case MIR::BO_Multiply: OpString = TEXTVIEW("*"); break;
 				case MIR::BO_NotEquals: OpString = TEXTVIEW("!="); break;
 				case MIR::BO_Subtract: OpString = TEXTVIEW("-"); break;
+				case MIR::BO_BitwiseAnd: OpString = TEXTVIEW("&"); break;
+				case MIR::BO_BitwiseOr: OpString = TEXTVIEW("|"); break;
+				case MIR::BO_BitwiseXor: OpString = TEXTVIEW("^"); break;
 				default: UE_MIR_UNREACHABLE();
 			}
 
@@ -1550,6 +1556,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 					case MIR::UO_ATan: OpString = TEXTVIEW("atan"); break;
 					case MIR::UO_ATanFast: OpString = TEXTVIEW("atanFast"); break;
 					case MIR::UO_ATanh: OpString = TEXTVIEW("atanh"); break;
+					case MIR::UO_BitwiseNot: OpString = TEXTVIEW("~"); break;
 					case MIR::UO_Ceil: OpString = TEXTVIEW("ceil"); break;
 					case MIR::UO_Cos: OpString = TEXTVIEW("cos"); break;
 					case MIR::UO_Cosh: OpString = TEXTVIEW("cosh"); break;
@@ -1565,6 +1572,7 @@ struct FPrivate : FMaterialIRToHLSLTranslation
 					case MIR::UO_Logarithm10: OpString = TEXTVIEW("log10"); break;
 					case MIR::UO_Logarithm2: OpString = TEXTVIEW("log2"); break;
 					case MIR::UO_Negate: OpString = TEXTVIEW("-"); break;
+					case MIR::UO_Not: OpString = TEXTVIEW("!"); break;
 					case MIR::UO_Reciprocal: OpString = TEXTVIEW("rcp"); break;
 					case MIR::UO_Round: OpString = TEXTVIEW("round"); break;
 					case MIR::UO_Rsqrt: OpString = TEXTVIEW("rsqrt"); break;

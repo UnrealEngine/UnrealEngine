@@ -8,6 +8,7 @@
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialAggregate.h"
+#include "Materials/MaterialInterface.h"
 #include "Shader/Preshader2.h"
 #include "Shader/ShaderTypes.h"
 #include "MaterialShared.h"
@@ -581,9 +582,15 @@ FValueRef FEmitter::InputDefaultFloat4(const FExpressionInput* Input, UE::Math::
 	return Value ? Value : Value.To(ConstantFloat4(Default));
 }
 
+FValueRef FEmitter::InputDefault(const FExpressionInput* Input, FValueRef Default)
+{
+	FValueRef Value = TryInput(Input);
+	return Value ? Value : Default;
+}
+
 FValueRef FEmitter::CheckTypeIsKind(FValueRef Value, ETypeKind Kind)
 {
-	if (Value.IsValid() && Value->Type.Is(Kind))
+	if (Value.IsValid() && !Value->Type.Is(Kind))
 	{
 		Errorf(Value, TEXT("Expected a '%s' value, got a '%s' instead."), TypeKindToString(Kind), *Value->Type.GetSpelling());
 		return Value.ToPoison();
@@ -651,6 +658,28 @@ FValueRef FEmitter::CheckIsVector(FValueRef Value)
 	return Value;
 }
 
+FValueRef FEmitter::CheckIsVector(FValueRef Value, int32 MinNumComponents, int32 MaxNumComponents)
+{
+	Value = CheckIsVector(Value);
+	if (Value.IsValid())
+	{
+		int32 NumComponents = Value->Type.AsPrimitive()->NumComponents();
+		if (NumComponents < MinNumComponents)
+		{
+			(MinNumComponents == MaxNumComponents) 
+			? Errorf(Value, TEXT("Expected a vector value of exactly %d components, got a '%s' instead."), MinNumComponents, *Value->Type.GetSpelling())
+			: Errorf(Value, TEXT("Expected a vector value of at least %d components, got a '%s' instead."), MinNumComponents, *Value->Type.GetSpelling());
+			return Value.ToPoison();
+		}
+		if (NumComponents > MaxNumComponents)
+		{
+			Errorf(Value, TEXT("Expected a vector value of at most %d components, got a '%s' instead."), MaxNumComponents, *Value->Type.GetSpelling());
+			return Value.ToPoison();
+		}
+	}
+	return Value;
+}
+
 FValueRef FEmitter::CheckIsScalarOrVector(FValueRef Value)
 {
 	if (Value.IsValid() && (!Value->Type.AsPrimitive() || Value->Type.GetPrimitive().IsMatrix()))
@@ -700,6 +729,50 @@ FValueRef FEmitter::CheckIsAggregate(FValueRef Value, const UMaterialAggregate* 
 	return Value;
 }
 
+void FEmitter::CheckMaterialDomainIsAnyOf(TConstArrayView<EMaterialDomain> Domains)
+{
+	if (Domains.Contains(BaseMaterial->MaterialDomain))
+	{
+		return;
+	}
+
+	// Report the error message.
+	FString ErrorMessage = TEXT("Expression does not support material domain '");
+	ErrorMessage += StaticEnum<EMaterialDomain>()->GetValueAsString(BaseMaterial->MaterialDomain);
+	ErrorMessage += TEXTVIEW("' (supported are ");
+
+	for (int32 i = 0; i < Domains.Num(); ++i)
+	{
+		if (i > 0)
+		{
+			ErrorMessage += TEXTVIEW(", ");
+		}
+		ErrorMessage += StaticEnum<EMaterialDomain>()->GetValueAsString(Domains[i]);
+	}
+	ErrorMessage += TEXTVIEW(")");
+
+	Error(ErrorMessage);
+}
+
+void FEmitter::CheckMaterialHasUsageFlag(EMaterialUsage UsageFlag)
+{
+	if (!MaterialInterface->GetUsageByFlag(UsageFlag))
+	{
+		Errorf(TEXT("This expression requires the material to enable usage flags %s."), *StaticEnum<EMaterialUsage>()->GetValueAsString(UsageFlag));
+	}
+}
+
+void FEmitter::CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::Type MinFeatureLevel)
+{
+	if (GetFeatureLevel() < MinFeatureLevel)
+	{
+		FString FeatureLevelName, MinFeatureLevelName;
+		GetFeatureLevelName(GetFeatureLevel(), FeatureLevelName);
+		GetFeatureLevelName(MinFeatureLevel, MinFeatureLevelName);
+		Errorf(TEXT("Expression not supported with feature level %s. %s or higher required."), *FeatureLevelName, *MinFeatureLevelName);
+	}
+}
+
 bool FEmitter::ToConstantBool(FValueRef Value)
 {
 	if (!Value.IsValid())
@@ -728,15 +801,6 @@ FEmitter& FEmitter::Output(int32 OutputIndex, FValueRef Value)
 	return *this;
 }
 
-FEmitter& FEmitter::Output(const FExpressionOutput* ExpressionOutput, FValueRef Value)
-{
-	if (Value)
-	{
-		Internal::BindValueToExpressionOutput(BuilderImpl, ExpressionOutput, Value);
-	}
-	return *this;
-}
-
 static MIR::FSwizzleMask GetSwizzleMaskFromExpressionOutputMask(const FExpressionOutput& ExpressionOutput)
 {
 	MIR::FSwizzleMask SwizzleMask;
@@ -759,13 +823,27 @@ static MIR::FSwizzleMask GetSwizzleMaskFromExpressionOutputMask(const FExpressio
 	return SwizzleMask;
 }
 
-FEmitter& FEmitter::Outputs(const TConstArrayView<FExpressionOutput>& ExpressionOutputs, FValueRef Value)
+FEmitter& FEmitter::Output(const FExpressionOutput* ExpressionOutput, FValueRef Value)
 {
-	for (const FExpressionOutput& CurrentOutput : ExpressionOutputs)
+	if (Value.IsValid())
 	{
-		// Apply component swizzling for each expression output but use unmodified input value if swizzling is redundant (i.e. XYZW vector)
-		const MIR::FSwizzleMask SwizzleMask = GetSwizzleMaskFromExpressionOutputMask(CurrentOutput);
-		Output(&CurrentOutput, SwizzleMask.IsXYZW() ? Value : Swizzle(Value, SwizzleMask));
+		Internal::BindValueToExpressionOutput(BuilderImpl, ExpressionOutput, Value);
+	}
+	return *this;
+}
+
+FEmitter& FEmitter::OutputsWithComponentMask(FValueRef Value)
+{
+	for (const FExpressionOutput& ExpressionOutput : Expression->GetOutputs())
+	{
+		// Get the swizzle mask from this expression output component mask
+		FSwizzleMask SwizzleMask = GetSwizzleMaskFromExpressionOutputMask(ExpressionOutput);
+
+		// Apply the output's swizzle mask to the value
+		FValueRef OutputValue = SwizzleMask.NumComponents > 0 ? Swizzle(Value, SwizzleMask) : Value;
+
+		// Bind the resulting value to the output
+		Output(&ExpressionOutput, OutputValue);
 	}
 	return *this;
 }
@@ -980,6 +1058,14 @@ FValueRef FEmitter::Poison()
 		UE_DEBUG_BREAK();
 	}
 	return FPoison::Get();
+}
+
+FValueRef FEmitter::AnalysisError(FType Type, FStringView Message)
+{
+	FAnalysisError* Error = EmitNew<FAnalysisError>(*this, Type);
+	Error->Expression = Expression;
+	Error->Message = Module->InternString(Message);
+	return Error;
 }
 
 FValueRef FEmitter::ExternalInput(EExternalInput Id, uint32 UserData)
@@ -1261,7 +1347,7 @@ FValueRef FEmitter::PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FVa
 	FPreshaderParameter Prototype = MakePrototype<FPreshaderParameter>(Type);
 	Prototype.SourceParameter = SourceParameter;
 	Prototype.Opcode = Opcode;
-	Prototype.TextureIndex = Material->GetReferencedTextures().Find(SourceParameterTexture);
+	Prototype.TextureIndex = MaterialInterface->GetReferencedTextures().Find(SourceParameterTexture);
 	Prototype.Payload = MoveTemp(Payload);
 	return EmitPrototype(*this, Prototype);
 }
@@ -1392,179 +1478,164 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 	}
 }
 
-FValueRef FEmitter::Vector2(FValueRef InX, FValueRef InY)
+static void InvalidVectorConstructionError(FEmitter& Em, int32 DesiredVectorDimensions, FValueRef A, FValueRef B, FValueRef C = {}, FValueRef D = {})
 {
-	if (IsAnyNotValid(InX, InY))
+	if (C.IsValid() && D.IsValid())
+	{
+		Em.Errorf(TEXT("Cannot construct a %dD vector from concatenating primitive values of %d, %d, %d and %d dimensions"), DesiredVectorDimensions,
+				  A->Type.GetPrimitive().NumComponents(), 
+				  B->Type.GetPrimitive().NumComponents(), 
+				  C->Type.GetPrimitive().NumComponents(), 
+				  D->Type.GetPrimitive().NumComponents());
+	}
+	else if (C.IsValid())
+	{
+		Em.Errorf(TEXT("Cannot construct a %dD vector from concatenating primitive values of %d, %d and %d dimensions"), DesiredVectorDimensions,
+				  A->Type.GetPrimitive().NumComponents(), 
+				  B->Type.GetPrimitive().NumComponents(), 
+				  C->Type.GetPrimitive().NumComponents());
+	}
+	else
+	{
+		Em.Errorf(TEXT("Cannot construct a %dD vector from concatenating primitive values of %d and %d dimensions"), DesiredVectorDimensions,
+				  A->Type.GetPrimitive().NumComponents(), 
+				  B->Type.GetPrimitive().NumComponents());
+	}
+}
+
+FValueRef FEmitter::Vector2(FValueRef X, FValueRef Y)
+{
+	// Vector2 has only one constructor from two scalars, for better error reporting, check arguments are scalars first.
+	X = CheckIsScalar(X);
+	Y = CheckIsScalar(Y);
+
+	FValueRef Result = Vector(X, Y);
+	if (Result.IsValid() && Result->Type.AsPrimitive()->NumComponents() != 2)
+	{
+		InvalidVectorConstructionError(*this, 2, X, Y);
+		return Poison();
+	}
+	return Result;
+}
+
+FValueRef FEmitter::Vector3(FValueRef A, FValueRef B, FValueRef C)
+{
+	FValueRef Result = Vector(A, B, C);
+	if (Result.IsValid() && Result->Type.AsPrimitive()->NumComponents() != 3)
+	{
+		InvalidVectorConstructionError(*this, 3, A, B, C);
+		return Poison();
+	}
+	return Result;
+}
+
+FValueRef FEmitter::Vector4(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
+{
+	FValueRef Result = Vector(A, B, C, D);
+	if (Result.IsValid() && Result->Type.AsPrimitive()->NumComponents() != 4)
+	{
+		InvalidVectorConstructionError(*this, 4, A, B, C, D);
+		return Poison();
+	}
+	return Result;
+}
+
+FValueRef FEmitter::Vector(FValueRef A, FValueRef B, FValueRef C, FValueRef D)
+{
+	check(!D || C); // If D is provided, then C must be provided too.
+
+	// First verify that all given arguments are scalars or vectors
+	if (CheckIsScalarOrVector(A).IsPoison() || CheckIsScalarOrVector(B).IsPoison() || CheckIsScalarOrVector(C).IsPoison() || CheckIsScalarOrVector(D).IsPoison())
 	{
 		return Poison();
 	}
 
-	// TODO: replace these checks with casts instead
-	check(InX->Type.IsScalar());
-	check(InX->Type == InY->Type);
+	FPrimitive APrimType = *A->Type.AsPrimitive();
+	FPrimitive BPrimType = *B->Type.AsPrimitive();
+	TOptional<FPrimitive> CPrimType = C.IsValid() ? C->Type.AsPrimitive() : TOptional<FPrimitive>{};
+	TOptional<FPrimitive> DPrimType = D.IsValid() ? D->Type.AsPrimitive() : TOptional<FPrimitive>{};
 
-	TComposite<2> Vector = MakePrototype<TComposite<2>>(FType::MakeVector(InX->Type.GetPrimitive().ScalarKind, 2));
+	// Then compute the common scalar kind
+	EScalarKind CommonScalarKind = GetCommonScalarKind(APrimType.ScalarKind, BPrimType.ScalarKind);
+	if (CPrimType)
+	{
+		CommonScalarKind = GetCommonScalarKind(CommonScalarKind, CPrimType->ScalarKind);
+		if (DPrimType)
+		{
+			CommonScalarKind = GetCommonScalarKind(CommonScalarKind, DPrimType->ScalarKind);
+		}
+	}
 
-	TArrayView<FValue*> Components = Vector.GetMutableComponents();
-	Components[0] = InX;
-	Components[1] = InY;
+	// Cast all given arguments to the common scalar kind
+	A = CastToScalarKind(A, CommonScalarKind);
+	B = CastToScalarKind(B, CommonScalarKind);
+	C = CastToScalarKind(C, CommonScalarKind);
+	D = CastToScalarKind(D, CommonScalarKind);
 
-	FValueRef Value = EmitPrototype(*this, Vector);
+	if (A.IsPoison() || B.IsPoison() || C.IsPoison() || D.IsPoison())
+	{
+		return Poison();
+	}
+
+	int32 NumComponents = APrimType.NumComponents() + BPrimType.NumComponents();
+	if (CPrimType)
+	{
+		NumComponents += CPrimType->NumComponents();
+		if (DPrimType)
+		{
+			NumComponents += DPrimType->NumComponents();
+		}
+	}
 	
-	// If all components source inputs match, refer to the same input in the vector value too (for debugging purposes).
-	if (InX.Input == InY.Input)
+	if (NumComponents > 4)
 	{
-		Value.Input = InX.Input;
-	}
-
-	return Value;
-}
-
-FValueRef FEmitter::Vector3(FValueRef InXY, FValueRef InZ)
-{
-	if (IsAnyNotValid(InXY, InZ))
-	{
+		Errorf(TEXT("Cannot create a vector of more than 4 components (%d provided)"), NumComponents);
 		return Poison();
 	}
 
-	// TODO: replace these checks with casts instead
-	check(InXY->Type.IsVector() && InXY->Type.GetPrimitive().NumComponents() == 2);
-	check(InZ->Type.IsPrimitive() && InZ->Type.GetPrimitive().ScalarKind == InXY->Type.GetPrimitive().ScalarKind);
+	// Make the result vector
+	FType ResultType = FType::MakeVector(CommonScalarKind, NumComponents);
 
-	TComposite<3> Vector = MakePrototype<TComposite<3>>(FType::MakeVector(InXY->Type.GetPrimitive().ScalarKind, 3));
-	TArrayView<FValue*> Components = Vector.GetMutableComponents();
-	Components[0] = Subscript(InXY, 0);
-	Components[1] = Subscript(InXY, 1);
-	Components[2] = InZ;
+	// Allocate the result composite prototype
+	FComposite* Result = MakeCompositePrototype(*this, ResultType, NumComponents);
 
-	FValueRef Value = EmitPrototype(*this, Vector);
-
-	// If all components source inputs match, refer to the same input in the vector value too (for debugging purposes).
-	if (InXY.Input == InZ.Input )
+	// Copy arguments components over to the result composite
+	int32 ComponentIndex = 0;
+	for (int32 i = 0; i < APrimType.NumComponents(); ++i)
 	{
-		Value.Input = InXY.Input;
-	}
-
-	return Value;
-}
-
-FValueRef FEmitter::Vector3(FValueRef InX, FValueRef InY, FValueRef InZ)
-{
-	if (IsAnyNotValid(InX, InY, InZ))
-	{
-		return Poison();
+		Result->GetMutableComponents()[ComponentIndex++] = Subscript(A, i);
 	}
 	
-	// TODO: replace these checks with casts instead
-	check(InX->Type.IsScalar());
-	check(InX->Type == InY->Type);
-	check(InY->Type == InZ->Type);
-
-	TComposite<3> Vector = MakePrototype<TComposite<3>>(FType::MakeVector(InX->Type.GetPrimitive().ScalarKind, 3));
-	TArrayView<FValue*> Components = Vector.GetMutableComponents();
-	Components[0] = InX;
-	Components[1] = InY;
-	Components[2] = InZ;
-
-	FValueRef Value = EmitPrototype(*this, Vector);
-
-	// If all components source inputs match, refer to the same input in the vector value too (for debugging purposes).
-	if (InX.Input == InY.Input && InX.Input == InZ.Input)
+	for (int32 i = 0; i < BPrimType.NumComponents(); ++i)
 	{
-		Value.Input = InX.Input;
+		Result->GetMutableComponents()[ComponentIndex++] = Subscript(B, i);
 	}
 
-	return Value;
-}
-
-FValueRef FEmitter::Vector4(FValueRef InXYZ, FValueRef InW)
-{
-	if (IsAnyNotValid(InXYZ, InW))
+	if (C.IsValid())
 	{
-		return Poison();
+		for (int32 i = 0; i < CPrimType->NumComponents(); ++i)
+		{
+			Result->GetMutableComponents()[ComponentIndex++] = Subscript(C, i);
+		}
+		if (D.IsValid())
+		{
+			for (int32 i = 0; i < DPrimType->NumComponents(); ++i)
+			{
+				Result->GetMutableComponents()[ComponentIndex++] = Subscript(D, i);
+			}
+		}
+
 	}
 
-	// TODO: replace these checks with casts instead
-	check(InXYZ->Type.IsVector() && InXYZ->Type.GetPrimitive().NumComponents() == 3);
-	check(InW->Type.IsPrimitive() && InW->Type.GetPrimitive().ScalarKind == InXYZ->Type.GetPrimitive().ScalarKind);
+	FValueRef ResultRef = EmitPrototype(*this, *Result);
 
-	TComposite<4> Vector = MakePrototype<TComposite<4>>(FType::MakeVector(InXYZ->Type.GetPrimitive().ScalarKind, 4));
-	TArrayView<FValue*> Components = Vector.GetMutableComponents();
-	Components[0] = Subscript(InXYZ, 0);
-	Components[1] = Subscript(InXYZ, 1);
-	Components[2] = Subscript(InXYZ, 2);
-	Components[3] = InW;
-
-	FValueRef Value = EmitPrototype(*this, Vector);
-
-	// If all components source inputs match, refer to the same input in the vector value too (for debugging purposes).
-	if (InXYZ.Input == InW.Input)
+	// If all arguments come from the same expression input, propagate the input to the result value ref.
+	if (A.Input == B.Input && (!C || A.Input == C.Input) && (!D || A.Input == D.Input))
 	{
-		Value.Input = InXYZ.Input;
+		ResultRef.Input = A.Input;
 	}
 
-	return Value;
-}
-
-FValueRef FEmitter::Vector4(FValueRef InXY, FValueRef InZ, FValueRef InW)
-{
-	if (IsAnyNotValid(InXY, InZ, InW))
-	{
-		return Poison();
-	}
-
-	// TODO: replace these checks with casts instead
-	check(InXY->Type.IsVector() && InXY->Type.GetPrimitive().NumComponents() == 2);
-	check(InZ->Type.IsPrimitive() && InZ->Type.GetPrimitive().ScalarKind == InXY->Type.GetPrimitive().ScalarKind);
-	check(InW->Type.IsPrimitive() && InW->Type.GetPrimitive().ScalarKind == InXY->Type.GetPrimitive().ScalarKind);
-
-	TComposite<4> Vector = MakePrototype<TComposite<4>>(FType::MakeVector(InXY->Type.GetPrimitive().ScalarKind, 4));
-	TArrayView<FValue*> Components = Vector.GetMutableComponents();
-	Components[0] = Subscript(InXY, 0);
-	Components[1] = Subscript(InXY, 1);
-	Components[2] = InZ;
-	Components[3] = InW;
-
-	FValueRef Value = EmitPrototype(*this, Vector);
-
-	// If all components source inputs match, refer to the same input in the vector value too (for debugging purposes).
-	if (InXY.Input == InZ.Input && InXY.Input == InW.Input)
-	{
-		Value.Input = InXY.Input;
-	}
-
-	return Value;
-}
-
-FValueRef FEmitter::Vector4(FValueRef InX, FValueRef InY, FValueRef InZ, FValueRef InW)
-{
-	if (IsAnyNotValid(InX, InY, InZ, InW))
-	{
-		return Poison();
-	}
-
-	// TODO: replace these checks with casts instead
-	check(InX->Type.IsScalar());
-	check(InX->Type == InY->Type);
-	check(InY->Type == InZ->Type);
-	check(InZ->Type == InW->Type);
-
-	TComposite<4> Vector = MakePrototype<TComposite<4>>(FType::MakeVector(InX->Type.GetPrimitive().ScalarKind, 4));
-	TArrayView<FValue*> Components = Vector.GetMutableComponents();
-	Components[0] = InX;
-	Components[1] = InY;
-	Components[2] = InZ;
-	Components[3] = InW;
-
-	FValueRef Value = EmitPrototype(*this, Vector);
-
-	// If all components source inputs match, refer to the same input in the vector value too (for debugging purposes).
-	if (InX.Input == InY.Input && InX.Input == InZ.Input && InX.Input == InW.Input)
-	{
-		Value.Input = InX.Input;
-	}
-
-	return Value;
+	return ResultRef;
 }
 
 FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate)
@@ -1572,7 +1643,7 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate)
 	return Aggregate(InAggregate, {}, TConstArrayView<FValueRef>{});
 }
 
-static FValueRef EmitAttributeDefaultValue(FEmitter& Emitter, const UMaterial* Material, const FMaterialAggregateAttribute& Attribute)
+static FValueRef EmitAttributeDefaultValue(FEmitter& Emitter, const UMaterialInterface* Material, const FMaterialAggregateAttribute& Attribute)
 {
 	switch (Attribute.Type)
 	{
@@ -1630,7 +1701,7 @@ FValueRef FEmitter::Aggregate(const UMaterialAggregate* InAggregate, FValueRef I
 		else
 		{
 			// ...otherwise construct the default value as indicated in the attribute.
-			Components[i] = EmitAttributeDefaultValue(*this, Material, InAggregate->Attributes[i]);
+			Components[i] = EmitAttributeDefaultValue(*this, MaterialInterface, InAggregate->Attributes[i]);
 		}
 	}
 
@@ -1817,6 +1888,7 @@ static T FoldScalarOperator(FEmitter& Emitter, EOperator Operator, T A, T B, T C
 			case BO_Or: return A | B;
 			case BO_BitwiseAnd: return A & B;
 			case BO_BitwiseOr: return A | B;
+			case BO_BitwiseXor: return A ^ B;
 			case BO_BitShiftLeft: return A << B;
 			case BO_BitShiftRight: return A >> B;
 			case BO_Modulo: return A % B;
@@ -1900,9 +1972,9 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			{
 				return Emitter.Negate(B);
 			}
-			else if (A->Equals(B))
+			else if (A == B)
 			{
-				return Emitter.ConstantZero(A->Type.GetPrimitive().ScalarKind);
+				return Emitter.ConstantZero(ResultType.GetPrimitive().ScalarKind);
 			}
 			break;
 
@@ -1932,19 +2004,19 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			{
 				return A;
 			}
-			else if (A->Equals(B))
+			else if (A == B)
 			{
-				return Emitter.ConstantOne(A->Type.GetPrimitive().ScalarKind);
+				return Emitter.ConstantOne(ResultType.GetPrimitive().ScalarKind);
 			}
 			break;
 
 		case BO_Modulo:
 			if (A->AreAllNearlyZero() || B->AreAllNearlyOne())
 			{
-				return Emitter.ConstantZero(A->Type.GetPrimitive().ScalarKind);
+				return Emitter.ConstantZero(ResultType.GetPrimitive().ScalarKind);
 			}
 			break;
-
+			
 		case BO_BitwiseAnd:
 			if (A->AreAllExactlyZero())
 			{
@@ -1953,6 +2025,10 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			else if (B->AreAllExactlyZero())
 			{
 				return B;
+			}
+			else if (A == B)
+			{
+				return A;
 			}
 			break;
 
@@ -1964,6 +2040,25 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			else if (B->AreAllExactlyZero())
 			{
 				return A;
+			}
+			else if (A == B)
+			{
+				return A;
+			}
+			break;
+
+		case BO_BitwiseXor:
+			if (A->AreAllExactlyZero())
+			{
+				return B;
+			}
+			else if (B->AreAllExactlyZero())
+			{
+				return A;
+			}
+			else if (A == B)
+			{
+				return Emitter.ConstantZero(ResultType.GetPrimitive().ScalarKind);
 			}
 			break;
 
@@ -1997,7 +2092,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			else if (B->AreAllNearlyZero())
 			{
 				// If the exponent is 0.
-				return Emitter.ConstantOne(A->Type.GetPrimitive().ScalarKind);
+				return Emitter.ConstantOne(ResultType.GetPrimitive().ScalarKind);
 			}
 			else if (B->AreAllExactlyOne())
 			{
@@ -2013,7 +2108,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 				B = {};
 				C = {};
 			}
-			else if (B->Equals(C))
+			else if (B == C)
 			{
 				return B;
 			}
@@ -2028,7 +2123,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			{
 				return B;
 			}
-			else if (A->Equals(B))
+			else if (A == B)
 			{
 				return A;
 			}
@@ -2043,7 +2138,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			{
 				return C;
 			}
-			else if (B->Equals(C))
+			else if (B == C)
 			{
 				return B;
 			}
@@ -2268,6 +2363,7 @@ static const FOperatorSignature* GetOperatorSignature(EOperator Op)
 		S[BO_Modulo] 					= BinaryArithmetic;
 		S[BO_BitwiseAnd]				= BinaryInteger;
 		S[BO_BitwiseOr]					= BinaryInteger;
+		S[BO_BitwiseXor]				= BinaryInteger;
 		S[BO_BitShiftLeft]				= BinaryInteger;
 		S[BO_BitShiftRight]				= BinaryInteger;
 
@@ -3380,7 +3476,9 @@ FValueRef FEmitter::StageSwitch(FType Type, TConstArrayView<FValueRef> ValuePerS
 	FStageSwitch Prototype = MakePrototype<FStageSwitch>(Type);
 	for (int i = 0; i < ValuePerStage.Num(); ++i)
 	{
-		Prototype.Args[i] = ValuePerStage[i];
+		Prototype.Args[i] = ValuePerStage[i]
+			? ValuePerStage[i]
+			: AnalysisError(Type, FString::Printf(TEXT("This operation is not supported in shader stage '%s'."), Module->GetEntryPoint(i).Name.GetData()));
 	}
 	return EmitPrototype(*this, Prototype);
 }
@@ -3906,6 +4004,7 @@ static FValue* DifferentiateOperator(FEmitter& E, FOperator* Op, EDerivativeAxis
 		case BO_Modulo:
 		case BO_BitwiseAnd:
 		case BO_BitwiseOr:
+		case BO_BitwiseXor:
 		case BO_BitShiftLeft:
 		case BO_BitShiftRight:
 		case BO_Step:
@@ -4036,13 +4135,17 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 	}
 }
 
-static FValueRef EmitInlineHLSL(FEmitter& Emitter, FType Type, const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, FStringView Code, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
+static FValueRef EmitInlineHLSL(FEmitter& Emitter, FType Type, const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration,
+								FStringView Code, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties,
+								FInlineHLSL::TOnAnalyzeCallback OnAnalyze = {}, uintptr_t OnAnalyzeUserData = {})
 {
 	FInlineHLSL Prototype = MakePrototype<FInlineHLSL>(Type);
 	Prototype.Type = Type;
 	Prototype.Flags = ValueFlags;
 	Prototype.GraphProperties = UsedGraphProperties;
-	
+	Prototype.OnAnalyze = OnAnalyze;
+	Prototype.OnAnalyzeUserData = OnAnalyzeUserData;
+
 	if (InExternalCodeDeclaration)
 	{
 		check(Code.IsEmpty());
@@ -4067,14 +4170,26 @@ static FValueRef EmitInlineHLSL(FEmitter& Emitter, FType Type, const FMaterialEx
 	return EmitPrototype(Emitter, Prototype);
 }
 
-FValueRef FEmitter::InlineHLSL(FType Type, FStringView Code, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
+FValueRef FEmitter::InlineHLSL(FType Type, FStringView Code, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties, FInlineHLSL::TOnAnalyzeCallback OnAnalyze, uintptr_t OnAnalyzeUserData)
 {
 	if (IsAnyNotValid(InputValues))
 	{
 		return Poison();
 	}
 	
-	return EmitInlineHLSL(*this, Type, nullptr, Module->InternString(Code), InputValues, ValueFlags | EValueFlags::HasDynamicHLSLCode, UsedGraphProperties);
+	return EmitInlineHLSL(*this, Type, nullptr, Module->InternString(Code), InputValues, ValueFlags | EValueFlags::HasDynamicHLSLCode, UsedGraphProperties, OnAnalyze, OnAnalyzeUserData);
+}
+
+FValueRef FEmitter::InlineHLSL(FName InExternalCodeDeclarationName, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)
+{
+	const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = MaterialExternalCodeRegistry::Get().FindExternalCode(InExternalCodeDeclarationName);
+	if (!ExternalCodeDeclaration)
+	{
+		Errorf(TEXT("Missing external code declaration for '%s'"), *InExternalCodeDeclarationName.ToString());
+		return Poison();
+	}
+
+	return InlineHLSL(ExternalCodeDeclaration, InputValues, ValueFlags, UsedGraphProperties);
 }
 
 FValueRef FEmitter::InlineHLSL(const FMaterialExternalCodeDeclaration* InExternalCodeDeclaration, TConstArrayView<FValueRef> InputValues, EValueFlags ValueFlags, EGraphProperties UsedGraphProperties)

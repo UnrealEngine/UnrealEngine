@@ -55,7 +55,7 @@ struct FMaterialIRValueAnalyzer
 	};
 
 	// Resets the analyzer to process a new translation run.
-	void Setup(UMaterial* InMaterial, FMaterialIRModule* InModule, FMaterialCompilationOutput* InCompilationOutput, FMaterialInsights* InInsights = nullptr);
+	void Setup(UMaterialInterface* InMaterialInterface, FMaterialIRModule* InModule, FMaterialCompilationOutput* InCompilationOutput, FMaterialInsights* InInsights = nullptr);
 		
 	// Performs stage-agnostic analysis on the given value.
 	void Analyze(MIR::FValue* Value);
@@ -67,7 +67,7 @@ struct FMaterialIRValueAnalyzer
 	UE::Shader::FPreshaderData& GetPreshaderData() { return CompilationOutput->UniformExpressionSet.UniformPreshaderData; }
 
 	// The material being built.
-	UMaterial* Material{};
+	UMaterialInterface* MaterialInterface{};
 	
 	// The destination module that will contain the result of material translation.
 	FMaterialIRModule* Module{};

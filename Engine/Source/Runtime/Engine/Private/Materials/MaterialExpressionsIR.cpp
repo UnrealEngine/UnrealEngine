@@ -255,6 +255,8 @@
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
 #include "Materials/MaterialExpressionSubsurfaceMediumMaterialOutput.h"
+#include "Materials/MaterialExpressionPostVolumeUserFlagTest.h"
+#include "Materials/MaterialExpressionBindlessSwitch.h"
 #include "Materials/MaterialExpressionSubstrate.h"
 #include "MaterialShared.h"
 #include "Misc/MemStackUtility.h"
@@ -264,11 +266,55 @@
 #include "ColorManagement/ColorSpace.h"
 #include "SubstrateTranslatorCommon.h"
 #include "Engine/SubsurfaceProfile.h"
-
 #include "Materials/MaterialIREmitter.h"
+#include "Materials/MaterialIRModule.h"
 
 using FValueRef = MIR::FValueRef;
 using namespace Substrate;
+
+/* Helper functions to emit inline HLSL instructions */
+
+static FValueRef MaterialExpressionExternalCodeBase_EmitInlineHLSL(MIR::FEmitter& Em, const UMaterialExpressionExternalCodeBase& InExpression, int32 InExternalCodeIdentifierIndex, TConstArrayView<FValueRef> InArguments = {}, MIR::EValueFlags ValueFlags = MIR::EValueFlags::None)
+{
+	checkf(InExternalCodeIdentifierIndex >= 0 && InExternalCodeIdentifierIndex < InExpression.ExternalCodeIdentifiers.Num(),
+		   TEXT("External code identifier index (%d) out of bounds; Upper bound is %d"), InExternalCodeIdentifierIndex, InExpression.ExternalCodeIdentifiers.Num());
+
+	const FName ExternalCodeIdentifier = InExpression.ExternalCodeIdentifiers[InExternalCodeIdentifierIndex];
+	const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = MaterialExternalCodeRegistry::Get().FindExternalCode(ExternalCodeIdentifier);
+	if (!ExternalCodeDeclaration)
+	{
+		Em.Errorf(TEXT("Missing external code declaration for '%s' [Index=%d]"), *ExternalCodeIdentifier.ToString(), InExternalCodeIdentifierIndex);
+		return {};
+	}
+
+	return Em.InlineHLSL(ExternalCodeDeclaration, InArguments, ValueFlags);
+}
+
+static void BuildInlineHLSLOutput(MIR::FEmitter& Em, UMaterialExpressionExternalCodeBase& InExpression, TConstArrayView<FValueRef> InArguments)
+{
+	// If the external code expression has only one identifier, evaluate it and flow its result to all expression outputs.
+	if (InExpression.ExternalCodeIdentifiers.Num() == 1)
+	{
+		Em.OutputsWithComponentMask(MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, InExpression, 0, InArguments));
+	}
+	else
+	{
+		// Make sure the number of identifiers perfectly matches the number of expression outputs.
+		if (InExpression.ExternalCodeIdentifiers.Num() != InExpression.GetOutputs().Num())
+		{
+			Em.Errorf(TEXT("Internal Error: The number of external code identifiers (%d) does not match the number of expression outputs (%d) in expression '%s'.")
+					  , InExpression.ExternalCodeIdentifiers.Num(), InExpression.GetOutputs().Num(), *InExpression.GetName());
+			return;
+		}
+
+		// Evaluate each external code identifier separately and flow it to its own matching expression output only.
+		for (int32 OutputIndex = 0; OutputIndex < InExpression.ExternalCodeIdentifiers.Num(); ++OutputIndex)
+		{
+			Em.Output(OutputIndex, MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, InExpression, OutputIndex, InArguments));
+		}
+	}
+}
+
 
 static FName NAME_CameraVector("CameraVector");
 
@@ -492,8 +538,10 @@ void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Em)
 	Em.Output(0, bCondition ? AValue : BValue);
 }
 
-static void EmitEffectiveInputOrError(MIR::FEmitter& Em, FExpressionInput* EffectiveInput, FString& Error)
+void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::Build(MIR::FEmitter& Em)
 {
+	FString Error;
+	FExpressionInput* EffectiveInput = GetEffectiveInput(Em.GetShaderPlatform(), Error);
 	if (!EffectiveInput)
 	{
 		Em.Error(Error);
@@ -501,12 +549,6 @@ static void EmitEffectiveInputOrError(MIR::FEmitter& Em, FExpressionInput* Effec
 	}
 
 	Em.Output(0, Em.Input(EffectiveInput));
-}
-
-void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::Build(MIR::FEmitter& Em)
-{
-	FString Error;
-	EmitEffectiveInputOrError(Em, GetEffectiveInput(Em.GetShaderPlatform(), Error), Error);
 }
 
 void UMaterialExpressionDistanceFieldsRenderingSwitch::Build(MIR::FEmitter& Em)
@@ -612,18 +654,6 @@ void UMaterialExpressionVirtualTextureFeatureSwitch::Build(MIR::FEmitter& Em)
 	Em.Output(0, UseVirtualTexturing(Em.GetShaderPlatform()) ? YesValue : NoValue);
 }
 
-static FValueRef EmitInlineHLSL(MIR::FEmitter& Em, FName ExternalCodeIdentifier, TConstArrayView<FValueRef> InArguments = {})
-{
-	const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = MaterialExternalCodeRegistry::Get().FindExternalCode(ExternalCodeIdentifier);
-	if (!ExternalCodeDeclaration)
-	{
-		Em.Errorf(TEXT("Missing external code declaration for '%s'"), *ExternalCodeIdentifier.ToString());
-		return {};
-	}
-
-	return Em.InlineHLSL(ExternalCodeDeclaration, InArguments);
-}
-
 static void EmitExternalCodeConditionalReplace(MIR::FEmitter& Em, FName ExternalCodeIdentifier, FExpressionInput& Default, FExpressionInput& Replace, const TCHAR* DefaultDesc, const TCHAR* ReplaceDesc)
 {
 	FValueRef DefaultValue = Em.Input(&Default);
@@ -636,23 +666,19 @@ static void EmitExternalCodeConditionalReplace(MIR::FEmitter& Em, FName External
 	DefaultValue = Em.Cast(DefaultValue, CommonType);
 	ReplaceValue = Em.Cast(ReplaceValue, CommonType);
 
-	Em.Output(0, Em.Branch(EmitInlineHLSL(Em, ExternalCodeIdentifier), ReplaceValue, DefaultValue));
+	Em.Output(0, Em.Branch(Em.InlineHLSL(ExternalCodeIdentifier), ReplaceValue, DefaultValue));
 }
 
 static FValueRef EmitVertexNormal(MIR::FEmitter& Em)
 {
-	/*
-		static FName NAME_VertexNormal("VertexNormal");
-		NormalValue = EmitInlineHLSL(Em, NAME_VertexNormal);
-	*/
-	static FName NAME_VertexNormal("VertexNormal");
-	return EmitInlineHLSL(Em, NAME_VertexNormal);
+	static const FName NAME_VertexNormal("VertexNormal");
+	return Em.InlineHLSL(NAME_VertexNormal);
 }
 
 static FValueRef EmitVertexTangent(MIR::FEmitter& Em)
 {
-	static FName NAME_VertexTangent("VertexTangent");
-	return EmitInlineHLSL(Em, NAME_VertexTangent);
+	static const FName NAME_VertexTangent("VertexTangent");
+	return Em.InlineHLSL(NAME_VertexTangent);
 }
 
 #define REPLACE_INPUTS(DEFAULT, REPLACE) DEFAULT, REPLACE, TEXT(#DEFAULT), TEXT(#REPLACE)
@@ -934,39 +960,6 @@ void UMaterialExpressionSquareRoot::Build(MIR::FEmitter& Em)
 	Em.Output(0, Em.Sqrt(Em.Input(&Input)));
 }
 
-static FValueRef EmitInlineHLSL(MIR::FEmitter& Em, const UMaterialExpressionExternalCodeBase& InExternalCodeExpression, int32 InExternalCodeIdentifierIndex, TConstArrayView<FValueRef> InArguments = {}, MIR::EValueFlags ValueFlags = MIR::EValueFlags::None)
-{
-	checkf(InExternalCodeIdentifierIndex >= 0 && InExternalCodeIdentifierIndex < InExternalCodeExpression.ExternalCodeIdentifiers.Num(),
-		TEXT("External code identifier index (%d) out of bounds; Upper bound is %d"), InExternalCodeIdentifierIndex, InExternalCodeExpression.ExternalCodeIdentifiers.Num());
-
-	const FName ExternalCodeIdentifier = InExternalCodeExpression.ExternalCodeIdentifiers[InExternalCodeIdentifierIndex];
-	const FMaterialExternalCodeDeclaration* ExternalCodeDeclaration = MaterialExternalCodeRegistry::Get().FindExternalCode(ExternalCodeIdentifier);
-	if (!ExternalCodeDeclaration)
-	{
-		Em.Errorf(TEXT("Missing external code declaration for '%s' [Index=%d]"), *ExternalCodeIdentifier.ToString(), InExternalCodeIdentifierIndex);
-		return {};
-	}
-
-	return Em.InlineHLSL(ExternalCodeDeclaration, InArguments, ValueFlags);
-}
-
-static void BuildInlineHLSLOutput(MIR::FEmitter& Em, const UMaterialExpressionExternalCodeBase& InExternalCodeExpression, TConstArrayView<FValueRef> InArguments)
-{
-	// If there are multiple output pins but only one external code identifier, use it for all outputs and let the emitter handle the swizzling.
-	// This is used for output pins that map to component swizzling, e.g. R, G, B, RGB, RGBA
-	if (InExternalCodeExpression.Outputs.Num() > 1 && InExternalCodeExpression.ExternalCodeIdentifiers.Num() == 1)
-	{
-		Em.Outputs(InExternalCodeExpression.Outputs, EmitInlineHLSL(Em, InExternalCodeExpression, 0, InArguments));
-	}
-	else
-	{
-		for (int32 OutputIndex = 0; OutputIndex < InExternalCodeExpression.ExternalCodeIdentifiers.Num(); ++OutputIndex)
-		{
-			Em.Output(OutputIndex, EmitInlineHLSL(Em, InExternalCodeExpression, OutputIndex, InArguments));
-		}
-	}
-}
-
 void UMaterialExpressionExternalCodeBase::Build(MIR::FEmitter& Em)
 {
 	BuildInlineHLSLOutput(Em, *this, {});
@@ -1068,7 +1061,7 @@ void UMaterialExpressionEyeAdaptationInverse::Build(MIR::FEmitter& Em)
 	check(ExternalCodeIdentifiers.Num() == 1);
 	FValueRef LightValue = Em.CastToFloat(Em.InputDefaultFloat(&LightValueInput, 1.0f), 3);
 	FValueRef AlphaValue = Em.CastToFloat(Em.InputDefaultFloat(&AlphaInput, 1.0f), 1);
-	FValueRef MultiplierValue = EmitInlineHLSL(Em, *this, 0, { AlphaValue });
+	FValueRef MultiplierValue = MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, *this, 0, { AlphaValue });
 	Em.Output(0, Em.Multiply(LightValue, MultiplierValue));
 }
 
@@ -1461,15 +1454,17 @@ static void EmitParticleSubUV(MIR::FEmitter& Em, UMaterialExpressionTextureSampl
 	static FName NAME_ParticleSubUVCoords1("ParticleSubUVCoords1");
 	static FName NAME_ParticleSubUVLerp("ParticleSubUVLerp");
 
-	FValueRef TexCoords0 = DummyDependency ? EmitInlineHLSL(Em, NAME_ParticleSubUVCoords0, { DummyDependency }) : EmitInlineHLSL(Em, NAME_ParticleSubUVCoords0);
+	FValueRef TexCoords0 = DummyDependency
+		? Em.InlineHLSL(NAME_ParticleSubUVCoords0, { DummyDependency })
+		: Em.InlineHLSL(NAME_ParticleSubUVCoords0);
 	FValueRef Sample0 = BuildTextureSample(Em, Expr, TextureValue, TextureType, TexCoords0, bAutomaticViewMipBias);
 
 	if (bBlend)
 	{
-		FValueRef TexCoords1 = EmitInlineHLSL(Em, NAME_ParticleSubUVCoords1);
+		FValueRef TexCoords1 = Em.InlineHLSL(NAME_ParticleSubUVCoords1);
 		FValueRef Sample1 = BuildTextureSample(Em, Expr, TextureValue, TextureType, TexCoords1, bAutomaticViewMipBias);
 
-		FValueRef SubImageLerp = EmitInlineHLSL(Em, NAME_ParticleSubUVLerp);
+		FValueRef SubImageLerp = Em.InlineHLSL(NAME_ParticleSubUVLerp);
 
 		Sample0 = Em.Lerp(Sample0, Sample1, SubImageLerp);
 	}
@@ -1663,14 +1658,14 @@ void UMaterialExpressionFontSample::Build(MIR::FEmitter& Em)
 			return;
 		}
 
-		Em.Outputs(Outputs,
-			Em.TextureSample(
-				Em.TextureObject(Texture, ExpectedSamplerType),
-				Em.ExternalInput(MIR::TexCoordIndexToExternalInput(0)),
-				false,
-				{ SSM_FromTextureAsset, ExpectedSamplerType }
-			)
+		FValueRef OutputValue = Em.TextureSample(
+			Em.TextureObject(Texture, ExpectedSamplerType),
+			Em.ExternalInput(MIR::TexCoordIndexToExternalInput(0)),
+			false,
+			{ SSM_FromTextureAsset, ExpectedSamplerType }
 		);
+
+		Em.OutputsWithComponentMask(OutputValue);
 	}
 }
 #endif
@@ -1704,14 +1699,14 @@ void UMaterialExpressionFontSampleParameter::Build(MIR::FEmitter& Em)
 			return;
 		}
 
-		Em.Outputs(Outputs,
-			Em.TextureSample(
-				TextureParameter,
-				Em.ExternalInput(MIR::TexCoordIndexToExternalInput(0)),
-				false,
-				{ SSM_FromTextureAsset, ExpectedSamplerType }
-			)
+		FValueRef OutputValue = Em.TextureSample(
+			TextureParameter,
+			Em.ExternalInput(MIR::TexCoordIndexToExternalInput(0)),
+			false,
+			{ SSM_FromTextureAsset, ExpectedSamplerType }
 		);
+
+		Em.OutputsWithComponentMask(OutputValue);
 	}
 }
 #endif
@@ -1742,7 +1737,7 @@ static MIR::FValueRef BuildConstantVector(MIR::FEmitter& Em, TArrayView<float> I
 
 static FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionIncludedOffsets WorldPositionShaderOffset);
 
-static FValueRef EmitTransformVectorBase(
+static FValueRef EmitTransformVector(
 	MIR::FEmitter& Em, FValueRef InputValue, EMaterialCommonBasis TransformSourceBasis, EMaterialCommonBasis TransformDestBasis,
 	bool bIsPositionTransform, MIR::FValueRef PeriodicWorldTileSizeValue, MIR::FValueRef FirstPersonInterpolationAlphaValue);
 
@@ -1855,7 +1850,7 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 			{
 				//TODO: optimize by calculating translated world to VT directly.
 				//This requires some more work as the transform is currently fed in through a preshader variable, which is cached.
-				MIR::FValueRef AbsWorldPosIndex = EmitTransformVectorBase(Em, WorldPositionValue, EMaterialCommonBasis::MCB_TranslatedWorld, EMaterialCommonBasis::MCB_World, true, {}, {});
+				MIR::FValueRef AbsWorldPosIndex = EmitTransformVector(Em, WorldPositionValue, EMaterialCommonBasis::MCB_TranslatedWorld, EMaterialCommonBasis::MCB_World, true, {}, {});
 
 				MIR::FValueRef P0 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0];
 				MIR::FValueRef P1 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1];
@@ -2064,10 +2059,9 @@ static FValueRef EmitPeriodicWorldPositionOrigin(MIR::FEmitter& Em, FValueRef Ti
 	return Em.InlineHLSL(TileScaleIndexValue->Type, PeriodicWorldOriginFunctionName, { TileScaleIndexValue });
 }
 
-// Emits inline HLSL from an external code declaration that does not take any parameters.
 static FValueRef EmitFixedExternalCode(MIR::FEmitter& Em, FName InExternalCodeIdentifier)
 {
-	return Em.InlineHLSL(MaterialExternalCodeRegistry::Get().FindExternalCode(InExternalCodeIdentifier), {}, MIR::EValueFlags::SubstituteTags);
+	return Em.InlineHLSL(InExternalCodeIdentifier, {}, MIR::EValueFlags::SubstituteTags);
 }
 
 static FValueRef EmitMatrixCastTo3x3(MIR::FEmitter& Em, FValueRef MatrixValue)
@@ -2112,8 +2106,7 @@ static FValueRef EmitMultiplyLWCMatrix(MIR::FEmitter& Em, FValueRef VectorValue,
 		: Em.InlineHLSL(VectorValue->Type, TEXTVIEW("WSMultiplyVector($0, $1)"), { VectorValue, MatrixValue });
 }
 
-static FValueRef EmitTransformVectorBase(
-	MIR::FEmitter& Em, FValueRef InputValue, EMaterialCommonBasis TransformSourceBasis, EMaterialCommonBasis TransformDestBasis,
+static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EMaterialCommonBasis TransformSourceBasis, EMaterialCommonBasis TransformDestBasis,
 	bool bIsPositionTransform, MIR::FValueRef PeriodicWorldTileSizeValue, MIR::FValueRef FirstPersonInterpolationAlphaValue)
 {
 	// Construct float3(0,0,x) out of the input if it is a scalar
@@ -2143,7 +2136,7 @@ static FValueRef EmitTransformVectorBase(
 			check(!bIsPositionTransform);
 			if (TransformDestBasis == MCB_World)
 			{
-				return Em.MatrixMultiply(InputValue, EmitFixedExternalCode(Em, TEXT("TangentToWorld")));
+				return Em.MatrixMultiply(InputValue, Em.InlineHLSL(TEXT("TangentToWorld")));
 			}
 			// else use MCB_World as intermediary basis
 			break;
@@ -2341,20 +2334,20 @@ static FValueRef EmitTransformVectorBase(
 	check(IntermediaryBasis != TransformDestBasis);
 
 	// Use intermediary basis
-	FValueRef IntermediaryBasisA = EmitTransformVectorBase(Em, InputValue, TransformSourceBasis, IntermediaryBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
-	FValueRef IntermediaryBasisB = EmitTransformVectorBase(Em, IntermediaryBasisA, IntermediaryBasis, TransformDestBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
+	FValueRef IntermediaryBasisA = EmitTransformVector(Em, InputValue, TransformSourceBasis, IntermediaryBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
+	FValueRef IntermediaryBasisB = EmitTransformVector(Em, IntermediaryBasisA, IntermediaryBasis, TransformDestBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
 
 	return IntermediaryBasisB;
 }
 
-static void BuildTransformVectorBase(
+static void BuildTransformVector(
 	MIR::FEmitter& Em, const FExpressionInput* Input, EMaterialCommonBasis TransformSourceBasis, EMaterialCommonBasis TransformDestBasis,
 	bool bIsPositionTransform, MIR::FValueRef PeriodicWorldTileSizeValue, MIR::FValueRef FirstPersonInterpolationAlphaValue)
 {
 	FValueRef InputValue = Em.CheckIsPrimitive(Em.Input(Input));
 	UE_MIR_CHECKPOINT(Em);
 
-	FValueRef OutputValue = EmitTransformVectorBase(Em, InputValue, TransformSourceBasis, TransformDestBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
+	FValueRef OutputValue = EmitTransformVector(Em, InputValue, TransformSourceBasis, TransformDestBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
 
 	if (TransformSourceBasis == MCB_World && bIsPositionTransform)
 	{
@@ -2377,7 +2370,7 @@ void UMaterialExpressionTransform::Build(MIR::FEmitter& Em)
 	const EMaterialCommonBasis TransformDestBasis = UE::MaterialTranslatorUtils::GetMaterialCommonBasis(TransformType);
 
 	constexpr bool bIsPositionTransform = false;
-	BuildTransformVectorBase(Em, &Input, TransformSourceBasis, TransformDestBasis, bIsPositionTransform, {}, {});
+	BuildTransformVector(Em, &Input, TransformSourceBasis, TransformDestBasis, bIsPositionTransform, {}, {});
 }
 
 void UMaterialExpressionTransformPosition::Build(MIR::FEmitter& Em)
@@ -2396,7 +2389,7 @@ void UMaterialExpressionTransformPosition::Build(MIR::FEmitter& Em)
 	const EMaterialCommonBasis TransformDestBasis = UE::MaterialTranslatorUtils::GetMaterialCommonBasis(TransformType);
 
 	constexpr bool bIsPositionTransform = true;
-	BuildTransformVectorBase(Em, &Input, TransformSourceBasis, TransformDestBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
+	BuildTransformVector(Em, &Input, TransformSourceBasis, TransformDestBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
 }
 
 void UMaterialExpressionReroute::Build(MIR::FEmitter& Em)
@@ -2911,7 +2904,7 @@ static FValueRef EmitLocalPosition(MIR::FEmitter& Em, ELocalPositionOrigin Local
 	if (LocalOrigin == ELocalPositionOrigin::InstancePreSkinning)
 	{
 		static FName NAME_PreSkinnedPosition("PreSkinnedPosition");
-		return EmitInlineHLSL(Em, NAME_PreSkinnedPosition);
+		return Em.InlineHLSL(NAME_PreSkinnedPosition);
 	}
 
 	// Otherwise, there's a 2x2 configuration of Origin and Offset type.  Given that ELocalPositionOrigin::InstancePreSkinning is unused, valid origin values are 0 or 2,
@@ -3470,7 +3463,7 @@ void UMaterialExpressionAtmosphericFogColor::Build(MIR::FEmitter& Em)
 {
 	// This node is deprecated in favor of UMaterialExpressionSkyAtmosphereAerialPerspective, and falls through to the newer expression
 	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
-	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { PositionValue }));
+	Em.Output(0, MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, *this, 0, { PositionValue }));
 }
 
 void UMaterialExpressionBlackBody::Build(MIR::FEmitter& Em)
@@ -3486,7 +3479,7 @@ void UMaterialExpressionDepthFade::Build(MIR::FEmitter& Em)
 	FValueRef FadeDistanceValue = Em.Max(Em.InputDefaultFloat(&FadeDistance, FadeDistanceDefault), Em.ConstantFloat(UE_DELTA));
 
 	static FName NAME_PixelDepth("PixelDepth");
-	FValueRef PixelDepth = EmitInlineHLSL(Em, NAME_PixelDepth);
+	FValueRef PixelDepth = Em.InlineHLSL(NAME_PixelDepth);
 	// On mobile scene depth is limited to 65500 
 	// to avoid false fading on objects that are close or exceed this limit we clamp pixel depth to (65500 - FadeDistance)
 	if (Em.GetFeatureLevel() <= ERHIFeatureLevel::ES3_1)
@@ -3520,7 +3513,7 @@ void UMaterialExpressionDistanceFieldApproxAO::Build(MIR::FEmitter& Em)
 	if (!NormalValue)
 	{
 		static FName NAME_VertexNormal("VertexNormal");
-		NormalValue = EmitInlineHLSL(Em, NAME_VertexNormal);
+		NormalValue = Em.InlineHLSL(NAME_VertexNormal);
 	}
 
 	FValueRef BaseDistanceValue = Em.InputDefaultFloat(&BaseDistance, BaseDistanceDefault);
@@ -3593,7 +3586,7 @@ void UMaterialExpressionFresnel::Build(MIR::FEmitter& Em)
 		NormalArg = Em.InlineHLSL(MIR::FType::MakeFloatVector(3), TEXTVIEW("Parameters.WorldNormal"), {}, MIR::EValueFlags::None, MIR::EGraphProperties::ReadsPixelNormal);
 	}
 
-	FValueRef DotArg = Em.Dot(NormalArg, EmitInlineHLSL(Em, NAME_CameraVector));
+	FValueRef DotArg = Em.Dot(NormalArg, Em.InlineHLSL(NAME_CameraVector));
 	FValueRef MaxArg = Em.Max(Em.ConstantFloat(0.f), DotArg);
 	FValueRef MinusArg = Em.Subtract(Em.ConstantFloat(1.f), MaxArg);
 	FValueRef ExponentArg = Em.InputDefaultFloat(&ExponentIn, Exponent);
@@ -3622,13 +3615,13 @@ void UMaterialExpressionReflectionVectorWS::Build(MIR::FEmitter& Em)
 		}
 
 		// Normal * dot(Normal, CameraVector) * 2.0 - CameraVector;
-		FValueRef CameraVector = EmitInlineHLSL(Em, NAME_CameraVector);
+		FValueRef CameraVector = Em.InlineHLSL(NAME_CameraVector);
 		Em.Output(0, Em.Subtract(Em.Multiply(NormalValue, Em.Multiply(Em.Dot(NormalValue, CameraVector), Em.ConstantFloat(2.0f))), CameraVector));
 	}
 	else
 	{
 		static FName NAME_ReflectionVector("ReflectionVector");
-		Em.Output(0, EmitInlineHLSL(Em, NAME_ReflectionVector));
+		Em.Output(0, Em.InlineHLSL(NAME_ReflectionVector));
 	}
 }
 
@@ -3695,12 +3688,12 @@ void UMaterialExpressionRotator::Build(MIR::FEmitter& Em)
 void UMaterialExpressionSkyAtmosphereAerialPerspective::Build(MIR::FEmitter& Em)
 {
 	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
-	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { PositionValue }));
+	Em.Output(0, MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, *this, 0, { PositionValue }));
 }
 
 void UMaterialExpressionSkyAtmosphereLightDirection::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { Em.ConstantInt(LightIndex) }));
+	Em.Output(0, MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, *this, 0, { Em.ConstantInt(LightIndex) }));
 }
 
 void UMaterialExpressionSkyAtmosphereLightDiskLuminance::Build(MIR::FEmitter& Em)
@@ -3715,18 +3708,18 @@ void UMaterialExpressionSkyAtmosphereLightDiskLuminance::Build(MIR::FEmitter& Em
 	{
 		CosHalfDiskRadius = Em.ConstantFloat(-1.0f);
 	}
-	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { Em.ConstantInt(LightIndex), CosHalfDiskRadius }));
+	Em.Output(0, MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, *this, 0, { Em.ConstantInt(LightIndex), CosHalfDiskRadius }));
 }
 
 void UMaterialExpressionSkyAtmosphereLightIlluminance::Build(MIR::FEmitter& Em)
 {
 	FValueRef PositionValue = EmitWorldPositionOrDefault(Em, Em.TryInput(&WorldPosition), WorldPositionOriginType);
-	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { PositionValue, Em.ConstantInt(LightIndex) }));
+	Em.Output(0, MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, *this, 0, { PositionValue, Em.ConstantInt(LightIndex) }));
 }
 
 void UMaterialExpressionSkyAtmosphereLightIlluminanceOnGround::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { Em.ConstantInt(LightIndex) }));
+	Em.Output(0, MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, *this, 0, { Em.ConstantInt(LightIndex) }));
 }
 
 void UMaterialExpressionSkyAtmosphereViewLuminance::Build(MIR::FEmitter& Em)
@@ -3734,9 +3727,9 @@ void UMaterialExpressionSkyAtmosphereViewLuminance::Build(MIR::FEmitter& Em)
 	FValueRef WorldDirectionValue = Em.TryInput(&WorldDirection);
 	if (!WorldDirectionValue)
 	{
-		WorldDirectionValue = Em.Multiply(Em.ConstantFloat(-1.0f), EmitInlineHLSL(Em, NAME_CameraVector));
+		WorldDirectionValue = Em.Multiply(Em.ConstantFloat(-1.0f), Em.InlineHLSL(NAME_CameraVector));
 	}
-	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { WorldDirectionValue }));
+	Em.Output(0, MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, *this, 0, { WorldDirectionValue }));
 }
 
 void UMaterialExpressionSkyLightEnvMapSample::Build(MIR::FEmitter& Em)
@@ -3749,7 +3742,7 @@ void UMaterialExpressionSkyLightEnvMapSample::Build(MIR::FEmitter& Em)
 	FValueRef DirectionValue = Em.InputDefaultFloat3(&Direction, FVector3f(0.0f, 0.0f, 1.0f));
 	FValueRef RoughnessValue = Em.InputDefaultFloat(&Roughness, 0.0f);
 
-	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { DirectionValue, RoughnessValue }));
+	Em.Output(0, MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, *this, 0, { DirectionValue, RoughnessValue }));
 }
 
 void UMaterialExpressionSphereMask::Build(MIR::FEmitter& Em)
@@ -3931,10 +3924,10 @@ void UMaterialExpressionBounds::Build(MIR::FEmitter& Em)
 	static_assert(MEILB_PreSkinnedLocal == 2);
 
 	int32 OutputOffset = Type * 4;
-	Em.Output(0, EmitInlineHLSL(Em, *this, OutputOffset + 0));
-	Em.Output(1, EmitInlineHLSL(Em, *this, OutputOffset + 1));
-	Em.Output(2, EmitInlineHLSL(Em, *this, OutputOffset + 2));
-	Em.Output(3, EmitInlineHLSL(Em, *this, OutputOffset + 3));
+	Em.Output(0, MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, *this, OutputOffset + 0));
+	Em.Output(1, MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, *this, OutputOffset + 1));
+	Em.Output(2, MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, *this, OutputOffset + 2));
+	Em.Output(3, MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, *this, OutputOffset + 3));
 }
 
 void UMaterialExpressionBumpOffset::Build(MIR::FEmitter& Em)
@@ -3950,7 +3943,7 @@ void UMaterialExpressionBumpOffset::Build(MIR::FEmitter& Em)
 	Em.Output(0,
 		Em.Add(
 			Em.Multiply(
-				Em.Swizzle(EmitTransformVectorBase(Em, EmitInlineHLSL(Em, NAME_CameraVector), MCB_World, MCB_Tangent, false, nullptr, nullptr), MIR::FSwizzleMask(MIR::EVectorComponent::X, MIR::EVectorComponent::Y)),
+				Em.Swizzle(EmitTransformVector(Em, Em.InlineHLSL(NAME_CameraVector), MCB_World, MCB_Tangent, false, nullptr, nullptr), MIR::FSwizzleMask(MIR::EVectorComponent::X, MIR::EVectorComponent::Y)),
 				Em.Add(
 					Em.Multiply(
 						HeightRatioArg,
@@ -3985,7 +3978,7 @@ void UMaterialExpressionNoise::Build(MIR::FEmitter& Em)
 	if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
 	{
 		// LWC_TODO: add support for translated world positions in the corresponding HLSL function
-		PositionInput = EmitTransformVectorBase(Em, PositionInput, MCB_TranslatedWorld, MCB_World, true, nullptr, nullptr);
+		PositionInput = EmitTransformVector(Em, PositionInput, MCB_TranslatedWorld, MCB_World, true, {}, {});
 	}
 
 	FValueRef FilterWidthInput = Em.InputDefaultFloat(&FilterWidth, 0.0f);
@@ -4024,7 +4017,7 @@ void UMaterialExpressionVectorNoise::Build(MIR::FEmitter& Em)
 	if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
 	{
 		// LWC_TODO: add support for translated world positions in the corresponding HLSL function
-		PositionInput = EmitTransformVectorBase(Em, PositionInput, MCB_TranslatedWorld, MCB_World, true, nullptr, nullptr);
+		PositionInput = EmitTransformVector(Em, PositionInput, MCB_TranslatedWorld, MCB_World, true, {}, {});
 	}
 
 	// LWC_TODO - maybe possible/useful to add LWC-aware noise functions
@@ -4092,7 +4085,7 @@ void UMaterialExpressionParticlePositionWS::Build(MIR::FEmitter& Em)
 	int32 ExternalCodeIndex = OriginType == EPositionOrigin::Absolute ? 0 : 1;
 	MIR::FType ResultType = OriginType == EPositionOrigin::Absolute ? MIR::FType::MakeDoubleVector(3) : MIR::FType::MakeFloatVector(3);
 
-	Em.Output(0, EmitInlineHLSL(Em, *this, ExternalCodeIndex, {}, MIR::EValueFlags::SubstituteTags));
+	Em.Output(0, MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, *this, ExternalCodeIndex, {}, MIR::EValueFlags::SubstituteTags));
 }
 
 void UMaterialExpressionPerInstanceCustomData::Build(MIR::FEmitter& Em)
@@ -4100,7 +4093,7 @@ void UMaterialExpressionPerInstanceCustomData::Build(MIR::FEmitter& Em)
 	FValueRef DataIndexArgument = Em.ConstantInt(DataIndex);
 	FValueRef DefaultArgument = Em.InputDefaultFloat(&DefaultValue, ConstDefaultValue);
 
-	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { DataIndexArgument, DefaultArgument }));
+	Em.Output(0, MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, *this, 0, { DataIndexArgument, DefaultArgument }));
 }
 
 void UMaterialExpressionPerInstanceCustomData3Vector::Build(MIR::FEmitter& Em)
@@ -4108,7 +4101,7 @@ void UMaterialExpressionPerInstanceCustomData3Vector::Build(MIR::FEmitter& Em)
 	FValueRef DataIndexArgument = Em.ConstantInt(DataIndex);
 	FValueRef DefaultArgument = Em.InputDefaultFloat3(&DefaultValue, FVector3f(ConstDefaultValue.R, ConstDefaultValue.G, ConstDefaultValue.B));
 
-	Em.Output(0, EmitInlineHLSL(Em, *this, 0, { DataIndexArgument, DefaultArgument }));
+	Em.Output(0, MaterialExpressionExternalCodeBase_EmitInlineHLSL(Em, *this, 0, { DataIndexArgument, DefaultArgument }));
 }
 
 void UMaterialExpressionPreviousFrameSwitch::Build(MIR::FEmitter& Em)
@@ -4319,6 +4312,13 @@ void UMaterialExpressionThinTranslucentMaterialOutput::Build(MIR::FEmitter& Em)
 	Em.SetCustomOutputs(TEXTVIEW("ThinTranslucentMaterialOutput"), OutputValues, MIR::MaterialOutputStage_Pixel);
 }
 
+void UMaterialExpressionVolumetricAdvancedMaterialInput::Build(MIR::FEmitter& Em)
+{
+	FValueRef VolumeSampleConservativeDensity = Em.InlineHLSL(TEXT("GetVolumeSampleConservativeDensity"));
+	Em.Output(0, Em.CastToFloat(VolumeSampleConservativeDensity, 3));
+	Em.Output(1, VolumeSampleConservativeDensity);
+}
+
 void UMaterialExpressionVolumetricAdvancedMaterialOutput::Build(MIR::FEmitter& Em)
 {
 	FValueRef OutputValues[] =
@@ -4342,6 +4342,487 @@ void UMaterialExpressionAbsorptionMediumMaterialOutput::Build(MIR::FEmitter& Em)
 	};
 	Em.SetCustomOutputs(TEXTVIEW("AbsorptionMediumMaterialOutput"), OutputValues, MIR::MaterialOutputStage_Pixel);
 }
+
+void UMaterialExpressionDecalMipmapLevel::Build(MIR::FEmitter& Em)
+{
+	Em.CheckMaterialDomainIsAnyOf({ MD_DeferredDecal });
+
+	FValueRef TextureSizeValue = Em.CastToFloat(Em.InputDefaultFloat2(&TextureSize, { ConstWidth, ConstHeight }), 2);
+	BuildInlineHLSLOutput(Em, *this, { TextureSizeValue });
+}
+
+void UMaterialExpressionDepthOfFieldFunction::Build(MIR::FEmitter& Em)
+{
+	FValueRef DepthValue = Em.CastToFloat(Em.TryInput(&Depth), 1);
+	if (!DepthValue)
+	{
+		DepthValue = Em.InlineHLSL(FName("PixelDepth"));
+	}
+
+	UE_MIR_CHECKPOINT(Em);
+	BuildInlineHLSLOutput(Em, *this, { DepthValue, Em.ConstantInt((MIR::TInteger)FunctionValue) });
+}
+
+void UMaterialExpressionDistanceCullFade::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.ExternalInput(MIR::EExternalInput::DistanceCullFade));
+}
+
+void UMaterialExpressionGIReplace::Build(MIR::FEmitter& Em)
+{
+	FValueRef DefaultValue = Em.Input(&Default);
+	UE_MIR_CHECKPOINT(Em);
+
+	// Note: StaticIndirect is unused.
+	FValueRef LocalDynamicIndirectValue = Em.InputDefault(&DynamicIndirect, DefaultValue);
+	FValueRef GIReplaceStateValue = Em.InlineHLSL(MIR::FType::MakeBoolScalar(), TEXT("GetGIReplaceState()"));
+
+	Em.Output(0, Em.Branch(GIReplaceStateValue, LocalDynamicIndirectValue, DefaultValue));
+}
+
+void UMaterialExpressionHsvToRgb::Build(MIR::FEmitter& Em)
+{
+    FValueRef InputValue = Em.CastToFloatKind(Em.Input(&Input));
+    UE_MIR_CHECKPOINT(Em);
+
+    MIR::FPrimitive Primitive = *InputValue->Type.AsPrimitive();
+    if ((!Primitive.IsRowVector() && !Primitive.IsColumnVector()) || Primitive.NumComponents() < 3)
+    {
+        Em.Error(InputValue, TEXT("Expected a 3D or 4D vector."));
+        return;
+    }
+
+    FValueRef H = Em.Subscript(InputValue, 0);
+    FValueRef S = Em.Subscript(InputValue, 1);
+    FValueRef V = Em.Subscript(InputValue, 2);
+
+    FValueRef One   = Em.ConstantFloat(1.0f);
+    FValueRef Two   = Em.ConstantFloat(2.0f);
+    FValueRef Three = Em.ConstantFloat(3.0f);
+    FValueRef Four  = Em.ConstantFloat(4.0f);
+    FValueRef Six   = Em.ConstantFloat(6.0f);
+
+    FValueRef HTimesSix = Em.Multiply(H, Six);
+
+    // R = abs(H * 6 - 3) - 1;
+    FValueRef R = Em.Subtract(Em.Abs(Em.Subtract(HTimesSix, Three)), One);
+
+    // G = 2 - abs(H * 6 - 2);
+    FValueRef G = Em.Subtract(Two, Em.Abs(Em.Subtract(HTimesSix, Two)));
+
+    // B = 2 - abs(H * 6 - 4);
+    FValueRef B = Em.Subtract(Two, Em.Abs(Em.Subtract(HTimesSix, Four)));
+
+    // RGB = saturate(float3(R, G, B));
+    FValueRef RGB = Em.Saturate(Em.Vector3(R, G, B));
+
+    // RGB = ((RGB - 1) * S + 1) * V;
+    RGB = Em.Multiply(
+        Em.Add(Em.Multiply(Em.Subtract(RGB, One), S), One),
+        V
+    );
+
+    if (Primitive.NumComponents() == 4)
+    {
+        RGB = Em.Vector4(RGB, Em.Subscript(InputValue, 3));
+    }
+
+    if (Primitive.IsColumnVector())
+    {
+        RGB = Em.Transpose(RGB);
+    }
+
+    Em.Output(0, RGB);
+}
+
+void UMaterialExpressionMaterialProxyReplace::Build(MIR::FEmitter& Em)
+{
+	// New translator does not have the concept of "proxy". Simply pass through the realtime input.
+	Em.Output(0, Em.Input(&Realtime));
+}
+
+void UMaterialExpressionPathTracingBufferTexture::Build(MIR::FEmitter& Em)
+{
+	Em.CheckMaterialDomainIsAnyOf({ MD_PostProcess });
+	UE_MIR_CHECKPOINT(Em);
+
+	FValueRef CoordinatesValue = Em.TryInput(&Coordinates);
+	if (!CoordinatesValue)
+	{
+		CoordinatesValue = Em.InlineHLSL(MIR::FType::MakeFloatVector(2), TEXT("GetDefaultPathTracingBufferTextureUV(Parameters, 0)"));
+	}
+	CoordinatesValue = Em.CastToFloat(CoordinatesValue, 2);
+
+	FValueRef PathTracingBufferTextureIndexValue = Em.ConstantInt(PathTracingBufferTextureId);
+
+	FValueRef OutputValue = Em.InlineHLSL(
+		MIR::FType::MakeFloatVector(4),
+		TEXTVIEW("MaterialExpressionPathTracingBufferTextureLookup(Parameters, $0, $1)"),
+		{ CoordinatesValue, PathTracingBufferTextureIndexValue },
+		MIR::EValueFlags::None, MIR::EGraphProperties::None,
+		[](FMaterialIRModule* Module, uintptr_t PathTracingBufferTextureId)
+		{
+			Module->GetCompilationOutput().SetIsPathTracingBufferTextureUsed((int32)PathTracingBufferTextureId);
+		},
+		PathTracingBufferTextureId);
+
+	Em.Output(0, OutputValue);
+}
+
+void UMaterialExpressionPostVolumeUserFlagTest::Build(MIR::FEmitter& Em)
+{
+	FValueRef BitIndexValue = Em.TryInput(&BitIndex); 
+	if (!BitIndexValue)
+	{
+		if (ConstBitIndex < 0)
+		{
+			Em.Error(TEXTVIEW("Invalid constant bit index provided."));
+			return;
+		}
+		BitIndexValue = Em.ConstantInt(ConstBitIndex);
+	}
+
+	FValueRef OutputValue = Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("PostVolumeUserFlagTest($0)"), { BitIndexValue });
+	Em.Output(0, OutputValue);
+}
+
+void UMaterialExpressionPreSkinnedLocalBounds::Build(MIR::FEmitter& Em)
+{
+	Em.CheckMaterialDomainIsAnyOf( { MD_Surface, MD_Volume });
+	UE_MIR_CHECKPOINT(Em);
+
+	Em.Output(0, Em.InlineHLSL(TEXT("PreSkinnedLocalBoundsHalf"))); // Half extents
+	Em.Output(1, Em.InlineHLSL(TEXT("PreSkinnedLocalBoundsFull"))); // Full extents
+	Em.Output(2, Em.InlineHLSL(TEXT("PreSkinnedLocalBoundsMin")));  // Min point
+	Em.Output(3, Em.InlineHLSL(TEXT("PreSkinnedLocalBoundsMax")));  // Max point
+}
+
+static void EmitRayOrPathTracingQualitySwitch(MIR::FEmitter& Em, FStringView ConditionHLSL, FValueRef NormalValue, FValueRef TracedValue)
+{
+	if (!NormalValue && !TracedValue)
+	{
+		Em.Error(TEXT("Neither Normal nor PathTraced inputs are provided."));
+		return;
+	}
+
+	FValueRef OutputValue;
+	if (!NormalValue)
+	{
+		OutputValue = TracedValue;
+	}
+	else if (!TracedValue)
+	{
+		OutputValue = NormalValue;
+	}
+	else
+	{
+		FValueRef ConditionValue = Em.InlineHLSL(MIR::FType::MakeBoolScalar(), ConditionHLSL);
+		OutputValue = Em.Branch(ConditionValue, TracedValue, NormalValue);
+	}
+
+	Em.Output(0, OutputValue);
+}
+
+void UMaterialExpressionRayTracingQualitySwitch::Build(MIR::FEmitter& Em)
+{
+	FValueRef NormalValue = Em.TryInput(&Normal);
+	FValueRef RayTracedValue = FDataDrivenShaderPlatformInfo::GetSupportsRayTracing(Em.GetShaderPlatform()) ? Em.TryInput(&RayTraced) : FValueRef{};
+	EmitRayOrPathTracingQualitySwitch(Em, TEXTVIEW("GetRayTracingQualitySwitch()"), NormalValue, RayTracedValue);
+}
+
+void UMaterialExpressionPathTracingQualitySwitch::Build(MIR::FEmitter& Em)
+{
+	FValueRef NormalValue = Em.TryInput(&Normal);
+	FValueRef PathTracedValue = Em.TryInput(&PathTraced);
+	EmitRayOrPathTracingQualitySwitch(Em, TEXTVIEW("GetPathTracingQualitySwitch()"), NormalValue, PathTracedValue);
+}
+
+void UMaterialExpressionPathTracingRayTypeSwitch::Build(MIR::FEmitter& Em)
+{
+	FValueRef MainValue = Em.Input(&Main);
+	UE_MIR_CHECKPOINT(Em);
+
+	// compile all arguments (its ok if some of these are not connected, the will default to using Main)
+	FValueRef ShadowValue = Em.TryInput(&Shadow);
+	FValueRef DiffuseValue = Em.TryInput(&IndirectDiffuse);
+	FValueRef SpecularValue = Em.TryInput(&IndirectSpecular);
+	FValueRef VolumeValue = Em.TryInput(&IndirectVolume);
+
+	// return Compiler->PathTracingRayTypeSwitch(ArgMain, ArgShadow, ArgDiffuse, ArgSpecular, ArgVolume);
+		
+	FValueRef OutputValue;
+	OutputValue = Em.Branch(Em.InlineHLSL(MIR::FType::MakeBoolScalar(), TEXTVIEW("GetPathTracingIsShadow()")), ShadowValue ? ShadowValue : MainValue, MainValue);
+	OutputValue = Em.Branch(Em.InlineHLSL(MIR::FType::MakeBoolScalar(), TEXTVIEW("GetPathTracingIsIndirectDiffuse()")), DiffuseValue ? DiffuseValue : MainValue, OutputValue);
+	OutputValue = Em.Branch(Em.InlineHLSL(MIR::FType::MakeBoolScalar(), TEXTVIEW("GetPathTracingIsIndirectSpecular()")), SpecularValue ? SpecularValue : MainValue, OutputValue);
+	OutputValue = Em.Branch(Em.InlineHLSL(MIR::FType::MakeBoolScalar(), TEXTVIEW("GetPathTracingIsIndirectVolume()")), VolumeValue ? VolumeValue : MainValue, OutputValue);
+	
+	Em.Output(0, OutputValue);
+}
+
+void UMaterialExpressionBindlessSwitch::Build(MIR::FEmitter& Em)
+{
+	FValueRef OutputValue;
+	switch (UE::ShaderCompiler::GetBindlessConfiguration(Em.GetShaderPlatform()))
+	{
+		case ERHIBindlessConfiguration::Disabled:
+			OutputValue = Em.Input(&Default);
+			break;
+		case ERHIBindlessConfiguration::Minimal: 
+		case ERHIBindlessConfiguration::All:
+			OutputValue = Em.Input(&Bindless);
+			break;
+		case ERHIBindlessConfiguration::RayTracing:
+			OutputValue = Em.Input(&Bindless); // @massimo.tristano todo
+			break;
+	}
+	Em.Output(0, OutputValue);
+}
+
+static FValueRef EmitSamplePhysicsField(MIR::FEmitter& Em, FExpressionInput* PositionInput, EPositionOrigin PositionOriginType, EFieldOutputType OutputType, const int32 TargetIndex)
+{
+	FValueRef PositionValue = Em.TryInput(PositionInput);
+	if (!PositionValue)
+	{
+		PositionValue = EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(PositionOriginType));
+	}
+
+	if (Em.GetFeatureLevel() == ERHIFeatureLevel::ES3_1)
+	{
+		// TODO: add physics field sampling to mobile
+		if (OutputType == Field_Output_Vector)
+		{
+			return Em.ConstantFloat3({ 0.0f, 0.0f, 0.0f });
+		}
+		else if (OutputType == Field_Output_Scalar || OutputType == Field_Output_Integer)
+		{
+			return Em.ConstantFloat(0.0f);
+		}
+	}
+
+	Em.CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::SM5);
+	if (Em.CurrentExpressionHasErrors())
+	{
+		return Em.Poison();
+	}
+
+	if (PositionOriginType == EPositionOrigin::CameraRelative)
+	{
+		// LWC_TODO: support translated-world coordinates
+		PositionValue = EmitTransformVector(Em, PositionValue, MCB_TranslatedWorld, MCB_World, true, {}, {});
+	}
+
+	// Cast the position to al float3
+	PositionValue = Em.Cast(PositionValue, MIR::FType::MakeFloatVector(3));
+
+	// Make a constant integer value from the target index.
+	FValueRef TargetIndexValue = Em.ConstantInt(TargetIndex);
+
+	// LWC_TODO: LWC aware physics field
+	if (OutputType == Field_Output_Vector)
+	{
+		return Em.InlineHLSL(MIR::FType::MakeFloatVector(3), TEXTVIEW("MatPhysicsField_SamplePhysicsVectorField($0, $1)"), { PositionValue, TargetIndexValue });
+	}
+	else if (OutputType == Field_Output_Scalar)
+	{
+		return Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("MatPhysicsField_SamplePhysicsScalarField($0, $1)"), { PositionValue, TargetIndexValue });
+	}
+	else if (OutputType == Field_Output_Integer)
+	{
+		return Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("MatPhysicsField_SamplePhysicsIntegerField($0, $1)"), { PositionValue, TargetIndexValue });
+	}
+	else
+	{
+		checkf(false, TEXT("Unsupported output type."));
+		return Em.Poison();
+	}
+}
+
+void UMaterialExpressionSamplePhysicsIntegerField::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, EmitSamplePhysicsField(Em, &WorldPosition, WorldPositionOriginType, Field_Output_Integer, FieldTarget));
+}
+
+void UMaterialExpressionSamplePhysicsScalarField::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, EmitSamplePhysicsField(Em, &WorldPosition, WorldPositionOriginType, Field_Output_Scalar, FieldTarget));
+}
+
+void UMaterialExpressionSamplePhysicsVectorField::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, EmitSamplePhysicsField(Em, &WorldPosition, WorldPositionOriginType, Field_Output_Vector, FieldTarget));
+}
+
+void UMaterialExpressionSobol::Build(MIR::FEmitter& Em)
+{
+	// Construct the following expression:
+	// floor(Cell) + float2(SobolIndex(SobolPixel(Cell), Index) ^ (Seed * 0x10000) & 0xffff) / float(0x10000)
+
+	FValueRef CellValue   = Em.CastToFloat(Em.InputDefaultFloat2(&Cell, { 0.f, 0.f }), 2);   // float2
+	FValueRef IndexValue  = Em.InputDefaultInt(&Index, ConstIndex);                          // int
+	FValueRef SeedValue   = Em.CastToFloat(Em.InputDefaultFloat2(&Seed, {(float)ConstSeed.X, (float)ConstSeed.Y }), 2); // float2
+	FValueRef SobolBits   = Em.InlineHLSL(MIR::FType::MakeIntVector(2), TEXT("SobolIndex(SobolPixel(uint2($0)), uint($1))"), { CellValue, IndexValue });
+	FValueRef SeedUint    = Em.CastToInt(Em.Multiply(SeedValue,Em.ConstantFloat(65536.0f)), 2);
+	FValueRef MaskedBits  = Em.BitwiseAnd(Em.BitwiseXor(SobolBits, SeedUint), Em.ConstantInt(0xffff));
+	FValueRef Normalized  = Em.Divide(Em.CastToFloat(MaskedBits, 2), Em.ConstantFloat(65536.0f));
+	FValueRef Result      = Em.Add(Em.Floor(CellValue), Normalized);
+
+	Em.Output(0, Result);
+}
+
+void UMaterialExpressionSpeedTree::Build(MIR::FEmitter& Em)
+{
+	if (Em.GetMaterialInterface()->GetUsageByFlag(MATUSAGE_SkeletalMesh))
+	{
+		Em.Error(TEXT("SpeedTree node not currently supported for Skeletal Meshes, please disable usage flag."));
+		return;
+	}
+
+	FValueRef GeometryValue = Em.CastToInt(Em.InputDefaultInt(&GeometryInput, GeometryType), 1);
+	FValueRef WindValue = Em.CastToInt(Em.InputDefaultInt(&WindInput, WindType), 1);
+	FValueRef LODValue = Em.CastToInt(Em.InputDefaultInt(&LODInput, LODType), 1);
+	FValueRef ExtraBendValue = Em.CastToVector(Em.TryInput(&ExtraBendWS), 3);
+	FValueRef UseExtraBendValue = Em.ConstantBool(ExtraBendValue);
+	FValueRef BillboardThresholdValue = Em.ConstantFloat(BillboardThreshold);
+
+	if (!ExtraBendValue)
+	{
+		ExtraBendValue = Em.ConstantFloat3({ 0.f, 0.f, 0.f });
+	}
+ 
+	// Only generate previous frame's computations if required and opted-in
+	FStringView InlineCode = TEXTVIEW("Get<PREV>SpeedTreeVertexOffset(Parameters, $0, $1, $2, $3, $4, $5)");
+	if (bAccurateWindVelocities)
+	{
+		InlineCode = TEXTVIEW("GetSpeedTreeVertexOffset(Parameters, $0, $1, $2, $3, $4, $5)");
+	}
+
+	FValueRef ResultValue = Em.InlineHLSL(
+		MIR::FType::MakeFloatVector(3),
+		InlineCode,
+		{ GeometryValue, WindValue, LODValue, BillboardThresholdValue, UseExtraBendValue, ExtraBendValue },
+		MIR::EValueFlags::None, MIR::EGraphProperties::None,
+		[](FMaterialIRModule* Module, uintptr_t)
+		{
+			Module->AddEnvironmentDefine(TEXT("USES_SPEEDTREE"));
+			Module->GetStatistics().NumVertexTexCoords = FMath::Max(Module->GetStatistics().NumVertexTexCoords, 8);
+		});
+
+	TStaticArray<FValueRef, MIR::EStage::NumStages> ValuePerStage = {};
+	ValuePerStage[MIR::EStage::Stage_Vertex] = ResultValue;
+
+	Em.Output(0, Em.StageSwitch(MIR::FType::MakeFloatVector(3), ValuePerStage));
+}
+
+void UMaterialExpressionSRGBColorToWorkingColorSpace::Build(MIR::FEmitter& Em)
+{
+	FValueRef ColorValue = Em.CheckIsVector(Em.Input(&Input), 3, 4);
+	FValueRef ResultValue = ColorValue;
+
+	UE_MIR_CHECKPOINT(Em);
+
+	if (!UE::Color::FColorSpace::GetWorking().IsSRGB())
+	{
+		const UE::Color::FColorSpaceTransform& Transform = UE::Color::FColorSpaceTransform::GetSRGBToWorkingColorSpace();
+
+		FValueRef R = Em.Dot(ColorValue, Em.ConstantFloat3({ (float)Transform.M[0][0], (float)Transform.M[1][0], (float)Transform.M[2][0] }));
+		FValueRef G = Em.Dot(ColorValue, Em.ConstantFloat3({ (float)Transform.M[0][1], (float)Transform.M[1][1], (float)Transform.M[2][1] }));
+		FValueRef B = Em.Dot(ColorValue, Em.ConstantFloat3({ (float)Transform.M[0][2], (float)Transform.M[1][2], (float)Transform.M[2][2] }));
+		
+		ResultValue = ColorValue->Type.IsVector(4)
+			? Em.Vector4(R, G, B, Em.Subscript(ColorValue, 3)) // We preserve the original alpha when applicable
+			: Em.Vector3(R, G, B);
+	}
+
+	Em.Output(0, ResultValue);
+}
+
+void UMaterialExpressionTemporalSobol::Build(MIR::FEmitter& Em)
+{
+	// The logic in this function implements this expression
+	// (float2(SobolIndex(SobolPixel(uint2(Parameters.SvPosition.xy)), uint(View.StateFrameIndexMod8 + 8 * $0)) ^ (uint2($1 * 0x10000) & 0xffff)) / 0x10000)
+
+    FValueRef IndexValue = Em.CastToInt(Em.InputDefaultInt(&Index, ConstIndex), 1);
+    FValueRef SeedValue  = Em.CastToFloat(Em.InputDefaultFloat2(&Seed, { (float)ConstSeed.X, (float)ConstSeed.Y }), 2);
+    FValueRef FrameMod8  = Em.InlineHLSL(MIR::FType::MakeIntScalar(), TEXT("uint(View.StateFrameIndexMod8)"));
+
+    // View.StateFrameIndexMod8 + 8 * Index
+    FValueRef FrameIndex  = Em.Add(FrameMod8, Em.Multiply(IndexValue, Em.ConstantInt(8)));
+
+    // SobolIndex(SobolPixel(uint2(Parameters.SvPosition.xy)), FrameIndexU)
+    FValueRef Sobol = Em.InlineHLSL(MIR::FType::MakeIntVector(2), TEXT("SobolIndex(SobolPixel(uint2(Parameters.SvPosition.xy)), uint($0))"), { FrameIndex });
+
+	// uint2(SeedValue * 0x10000) & 0xffff)
+	FValueRef Scale      = Em.ConstantFloat(65536.0f); // 0x1000
+    FValueRef SeedScaled = Em.Multiply(SeedValue, Scale);
+    FValueRef SeedMasked = Em.BitwiseAnd(Em.CastToInt(SeedScaled, 2), Em.ConstantInt2({ 0xffff, 0xffff }));
+
+	Sobol = Em.CastToFloat(Em.BitwiseXor(Sobol, SeedMasked), 2);
+	Sobol = Em.Divide(Sobol, Scale);
+
+    Em.Output(0, Sobol);
+}
+
+void UMaterialExpressionNeuralNetworkInput::Build(MIR::FEmitter& Em)
+{
+	int32 CodeInput = INDEX_NONE;
+	bool bUseTextureAsInput = NeuralIndexType == ENeuralIndexType::NIT_TextureIndex;
+
+	FValueRef CoordinatesValue = Em.TryInput(&Coordinates);
+	if (CoordinatesValue)
+	{
+		if (bUseTextureAsInput)
+		{
+			CoordinatesValue = Em.Swizzle(CoordinatesValue, MIR::FSwizzleMask { MIR::EVectorComponent::Y, MIR::EVectorComponent::Z, MIR::EVectorComponent::W });
+			CoordinatesValue = Em.Vector4(Em.ConstantFloat(-1.0f), CoordinatesValue);
+		}
+	}
+	else
+	{
+		FValueRef ViewportUV = Em.InlineHLSL(TEXT("ViewportUV"));
+		float     BatchIndex = bUseTextureAsInput ? -1.0f : 0.0f;
+		CoordinatesValue     = Em.Vector4(Em.ConstantFloat2({ BatchIndex, 0.0f }), ViewportUV);
+	}
+
+	FValueRef OutputValues[] =
+	{
+		CoordinatesValue, 
+		Em.CastToFloat(Em.InputDefaultFloat3(&Input0, { 0.5f, 0.5f, 0.5f }), 3), 
+		Em.CastToFloat(Em.InputDefaultFloat(&Mask, 1.0f), 1)
+	};
+
+	Em.SetCustomOutputs(TEXTVIEW("NeuralInput"), OutputValues, MIR::MaterialOutputStage_Pixel);
+}
+
+void UMaterialExpressionNeuralNetworkOutput::Build(MIR::FEmitter& Em)
+{
+	Em.CheckMaterialDomainIsAnyOf({ MD_PostProcess });
+	UE_MIR_CHECKPOINT(Em);
+
+	FValueRef ViewportUV = Em.CastToFloat(Em.TryInput(&Coordinates), 2);
+	UE_MIR_CHECKPOINT(Em);
+
+	FValueRef BufferIndex = ViewportUV;
+
+	if (!ViewportUV)
+	{
+		ViewportUV = Em.InlineHLSL(TEXT("ViewportUV"));
+		BufferIndex = Em.Vector(Em.ConstantFloat2({ 0.0f, 0.0f }), ViewportUV);
+	}
+
+	BufferIndex = Em.CastToFloat(BufferIndex, 4);
+
+	// @massimo.tristano another note on this. do we need this in the new translator?
+	// AddEstimatedTextureSample();
+
+	static const auto EnableWithNeuralNetworks = [] (FMaterialIRModule* Module, uintptr_t)
+	{
+		Module->GetCompilationOutput().bUsedWithNeuralNetworks = true;
+	};
+
+	Em.Output(0, Em.InlineHLSL(MIR::FType::MakeFloatVector(4), TEXTVIEW("NeuralTextureOutput(Parameters,$0)"), { ViewportUV }, {}, {}, EnableWithNeuralNetworks));
+	Em.Output(1, Em.InlineHLSL(MIR::FType::MakeFloatVector(4), TEXTVIEW("NeuralBufferOutput(Parameters,$0)"), { BufferIndex }, {}, {}, EnableWithNeuralNetworks));
+}
+
 
 ////////////////////
 //  Substrate IR  //
@@ -4461,12 +4942,11 @@ static FValueRef TransformNormalFromRequestedBasisToWorld(MIR::FEmitter& Em, UMa
 	if (IsTangentSpaceNormal(Material))
 	{
 		// See TransformTangentNormalToWorld definitions in MaterialTemplate.ush
-		return EmitTransformVectorBase(Em, NormalArg, MCB_Tangent, MCB_World, false, nullptr, nullptr);
+		return EmitTransformVector(Em, NormalArg, MCB_Tangent, MCB_World, false, {}, {});
 	}
 	// Normalize
 	return NormalArg = Em.Multiply(NormalArg, Em.Rsqrt(Em.Dot(NormalArg, NormalArg)));
 }
-
 
 // The compilation of an expression can sometimes lead to a INDEX_NONE code chunk when editing material graphs 
 // or when the node is inside a material function, linked to an input pin of the material function and that input is not plugged in to anything.
@@ -5111,15 +5591,15 @@ void UMaterialExpressionSubstrateHorizontalMixing::Build(MIR::FEmitter& Em)
 
 		// The tangent is optional so we treat it differently if INDEX_NONE is specified
 		FValueRef NewTangentArg;
-		if (ForegroundBasis.BasisInfo.TangentArg != nullptr && BackgroundBasis.BasisInfo.TangentArg != nullptr)
+		if (ForegroundBasis.BasisInfo.TangentArg && BackgroundBasis.BasisInfo.TangentArg)
 		{
 			NewTangentArg = SubstrateBlendNormal(Em, BackgroundBasis.BasisInfo.TangentArg, ForegroundBasis.BasisInfo.TangentArg, NormalMixArg);
 		}
-		else if (ForegroundBasis.BasisInfo.TangentArg != nullptr)
+		else if (ForegroundBasis.BasisInfo.TangentArg)
 		{
 			NewTangentArg = ForegroundBasis.BasisInfo.TangentArg;
 		}
-		else if (BackgroundBasis.BasisInfo.TangentArg != nullptr)
+		else if (BackgroundBasis.BasisInfo.TangentArg)
 		{
 			NewTangentArg = BackgroundBasis.BasisInfo.TangentArg;
 		}
@@ -5134,7 +5614,7 @@ void UMaterialExpressionSubstrateHorizontalMixing::Build(MIR::FEmitter& Em)
 			Em.Errorf(TEXT("Invalid Horizontal operator Foreground, Background, Mix or NormalMix input."));
 		}
 
-		FValueRef CameraVectorArg = EmitInlineHLSL(Em, NAME_CameraVector);
+		FValueRef CameraVectorArg = Em.InlineHLSL(NAME_CameraVector);
 		FValueRef BackgroundNoV = Em.Saturate(Em.Dot(BackgroundBasis.BasisInfo.NormalArg, CameraVectorArg));
 		FValueRef ForegroundNoV = Em.Saturate(Em.Dot(ForegroundBasis.BasisInfo.NormalArg, CameraVectorArg));
 
@@ -5258,15 +5738,15 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 
 		// The tangent is optional so we treat it differently if INDEX_NONE is specified
 		FValueRef NewTangentArg;
-		if (TopBasis.BasisInfo.TangentArg != nullptr && BaseBasis.BasisInfo.TangentArg != nullptr)
+		if (TopBasis.BasisInfo.TangentArg && BaseBasis.BasisInfo.TangentArg)
 		{
 			NewTangentArg = SubstrateBlendNormal(Em, BaseBasis.BasisInfo.TangentArg, TopBasis.BasisInfo.TangentArg, NormalMixArg);
 		}
-		else if (TopBasis.BasisInfo.TangentArg != nullptr)
+		else if (TopBasis.BasisInfo.TangentArg)
 		{
 			NewTangentArg = TopBasis.BasisInfo.TangentArg;
 		}
-		else if (BaseBasis.BasisInfo.TangentArg != nullptr)
+		else if (BaseBasis.BasisInfo.TangentArg)
 		{
 			NewTangentArg = BaseBasis.BasisInfo.TangentArg;
 		}
@@ -5280,7 +5760,7 @@ void UMaterialExpressionSubstrateVerticalLayering::Build(MIR::FEmitter& Em)
 			Em.Errorf(TEXT("Invalid Vertical operator Base, Top, Thickness or NormalMix input."));
 		}
 
-		FValueRef CameraVectorArg = EmitInlineHLSL(Em, NAME_CameraVector);
+		FValueRef CameraVectorArg = Em.InlineHLSL(NAME_CameraVector);
 		FValueRef TopNoV = Em.Saturate(Em.Dot(TopBasis.BasisInfo.NormalArg, CameraVectorArg));
 		FValueRef BaseNoV = Em.Saturate(Em.Dot(BaseBasis.BasisInfo.NormalArg, CameraVectorArg));
 

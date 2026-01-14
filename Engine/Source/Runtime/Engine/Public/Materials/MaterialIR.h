@@ -101,6 +101,7 @@ enum EValueKind
 	// Values
 
 	VK_Poison,
+	VK_AnalysisError,
 	VK_Constant,
 	VK_ExternalInput,
 	VK_MaterialParameterCollection,
@@ -307,6 +308,20 @@ struct FPoison : TValue<VK_Poison>
 	static FPoison* Get();
 };
 
+// A utility value whose sole purpose is to report a semantic error if and when it is analyzed.
+// This value is used to mark an invalid path, for example, in combination with StageSwitch, to ensure
+// that a value is only available in a subset of stages.
+// Note: this error is reported only if this value is analyzed. If the builder determines that this value
+// does not contribute to the final output, no error is reported (since the value will not be analyzed either).
+struct FAnalysisError : TValue<VK_AnalysisError>
+{
+	// The expression originating the invalid operation.
+	UMaterialExpression* Expression;
+
+	// The error message.
+	FSimpleStringView Message;
+};
+
 // The integer type used inside MIR.
 using TInteger = int64_t;
 
@@ -447,7 +462,8 @@ enum class EExternalInput
 	GlobalDistanceField,					// Flag to mark that global distance fields are used, for value analyzer step.  Doesn't generate code.
 	DynamicParticleParameterIndex,			// UserData stores the parameter index.
 	CompilingPreviousFrame,					// Boolean value bCompilingPreviousFrame, set when compiling the vertex shader WorldPositionOffsets for the previous frame.
-
+	DistanceCullFade,
+	
 	Count,
 };
 
@@ -737,8 +753,12 @@ struct FInlineHLSL : TInstruction<VK_InlineHLSL, 0>
 	// Array of argument values.
 	FValue* Arguments[MaxNumArguments];
 
-	// Number of arguments from another expression node.
-	int32 NumArguments;
+	// Custom analysis function.
+	using TOnAnalyzeCallback = void ( *)(FMaterialIRModule*, uintptr_t UserData);
+	TOnAnalyzeCallback OnAnalyze;
+
+	// User specified data passed to the OnAnalyze callback.
+	uintptr_t OnAnalyzeUserData;
 
 	union
 	{
@@ -748,6 +768,9 @@ struct FInlineHLSL : TInstruction<VK_InlineHLSL, 0>
 		// The arbitrary inlined HLSL code snippet
 		FSimpleStringView Code;
 	};
+
+	// Number of arguments from another expression node.
+	int32 NumArguments;
 };
 
 // Material IR representation of the FSubstrateData shader parameter to transition legacy materials into Substrate.
@@ -949,6 +972,7 @@ enum EOperator
 	BO_Modulo,
 	BO_BitwiseAnd,
 	BO_BitwiseOr,
+	BO_BitwiseXor,
 	BO_BitShiftLeft,
 	BO_BitShiftRight,
 	

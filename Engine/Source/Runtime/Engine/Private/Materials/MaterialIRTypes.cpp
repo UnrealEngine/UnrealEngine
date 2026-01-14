@@ -281,47 +281,46 @@ UE::Shader::EValueType FType::ToValueType() const
 {
 	using namespace UE::Shader;
 
-	if (AsPrimitive())
+	switch (Kind)
 	{
-		if (Primitive.IsMatrix())
-		{
-			if (Primitive.NumRows == 4 && Primitive.NumColumns == 4)
+		case ETypeKind::Primitive:
+			if (Primitive.IsMatrix())
 			{
-				if (Primitive.ScalarKind == EScalarKind::Float)
+				if (Primitive.NumRows == 4 && Primitive.NumColumns == 4)
 				{
-					return EValueType::Float4x4;
+					if (Primitive.ScalarKind == EScalarKind::Float)
+					{
+						return EValueType::Float4x4;
+					}
+					else if (Primitive.ScalarKind == EScalarKind::Double)
+					{
+						return Primitive.bIsLWCInverseMatrix ? EValueType::DoubleInverse4x4 : EValueType::Double4x4;
+					}
+					else
+					{
+						return EValueType::Numeric4x4;
+					}
 				}
-				else if (Primitive.ScalarKind == EScalarKind::Double)
-				{
-					return Primitive.bIsLWCInverseMatrix ? EValueType::DoubleInverse4x4 : EValueType::Double4x4;
-				}
-				else
-				{
-					return EValueType::Numeric4x4;
-				}
+
+				return EValueType::Any;
 			}
 
-			return EValueType::Any;
-		}
+			check(Primitive.NumRows < 4 && Primitive.NumColumns <= 4);
 
-		check(Primitive.NumRows < 4 && Primitive.NumColumns <= 4);
+			switch (Primitive.ScalarKind)
+			{
+				case EScalarKind::Bool: return (EValueType)((int)EValueType::Bool1 + Primitive.NumColumns - 1);
+				case EScalarKind::Int: 	return (EValueType)((int)EValueType::Int1 + Primitive.NumColumns - 1);
+				case EScalarKind::Float: return (EValueType)((int)EValueType::Float1 + Primitive.NumColumns - 1);
+				case EScalarKind::Double:	return (EValueType)((int)EValueType::Double1 + Primitive.NumColumns - 1);
+				default: UE_MIR_UNREACHABLE();
+			}
 
-		switch (Primitive.ScalarKind)
-		{
-			case EScalarKind::Bool: return (EValueType)((int)EValueType::Bool1 + Primitive.NumColumns - 1);
-			case EScalarKind::Int: 	return (EValueType)((int)EValueType::Int1 + Primitive.NumColumns - 1);
-			case EScalarKind::Float: return (EValueType)((int)EValueType::Float1 + Primitive.NumColumns - 1);
-			case EScalarKind::Double:	return (EValueType)((int)EValueType::Double1 + Primitive.NumColumns - 1);
-			default: UE_MIR_UNREACHABLE();
-		}
-	}
-	else if (Is(ETypeKind::Aggregate))
-	{
-		return EValueType::Struct;
-	}
-	else
-	{
-		return EValueType::Object;
+		case ETypeKind::Aggregate:
+			return EValueType::Struct;
+
+		default:
+			return EValueType::Object;
 	}
 }
 
