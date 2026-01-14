@@ -236,15 +236,9 @@ FEvaluateOutput Evaluate(
 		
 	#if HAIRSTRANDS_HAS_NORMAL_CONNECTED
 	  #if MATERIAL_TANGENTSPACENORMAL 
-		// Convert the tangent space input tangent 
-		// * from a frame with Z/(0,0,1) being up and Y/(0,1,0) being the main tangent direction (called green)
-		// * to   a frame with Y/(0,1,0) being up and Z/(0,0,1) being the main tangent direction (called blue)
 		// Tangent is in world space. First transform it into local space prior rotation)
 		float3 LocalTangent = mul(Tangent, transpose(MaterialParameters.TangentToWorld));
-		const float3 TangentSpaceGreen = LocalTangent;
-		const float3 TangentSpaceBlue = float3(-TangentSpaceGreen.x, TangentSpaceGreen.z, TangentSpaceGreen.y);
-		OutSample.Tangent = mul(TangentSpaceBlue, MaterialParameters.TangentToWorld);
-		OutSample.Tangent = normalize(OutSample.Tangent);
+		OutSample.Tangent = normalize(mul(RotateLocalHairTangent(LocalTangent), MaterialParameters.TangentToWorld));
 	  #else // Tangent in World space (likely provided by the HairAttributes node)
 		OutSample.Tangent = Tangent;
 	  #endif
@@ -262,13 +256,7 @@ FEvaluateOutput Evaluate(
 
 	#if HAIRSTRANDS_HAS_NORMAL_CONNECTED
 	  #if MATERIAL_TANGENTSPACENORMAL 
-		// Convert the tangent space input tangent 
-		// * from a frame with Z/(0,0,1) being up and Y/(0,1,0) being the main tangent direction (called green)
-		// * to   a frame with Y/(0,1,0) being up and Z/(0,0,1) being the main tangent direction (called blue)
-		const float3 TangentSpaceGreen = Tangent;
-		const float3 TangentSpaceBlue = float3(-TangentSpaceGreen.x, TangentSpaceGreen.z, TangentSpaceGreen.y);
-		OutSample.Tangent = mul(TangentSpaceBlue, MaterialParameters.TangentToWorld);
-		OutSample.Tangent = normalize(OutSample.Tangent);
+		OutSample.Tangent = normalize(mul(RotateLocalHairTangent(Tangent), MaterialParameters.TangentToWorld));
 	  #else // Tangent in World space (likely provided by the HairAttributes node)
 		OutSample.Tangent = Tangent;
 	  #endif

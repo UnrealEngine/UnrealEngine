@@ -10,6 +10,12 @@
 
 // Shared routines
 
+// wrapper function to get hair strand direction, it is encoded in `WorldSmoothNormal` in offline path tracer
+float3 GetHairTangent(in const FPathTracingPayload Payload)
+{
+	return Payload.WorldSmoothNormal;
+}
+
 float3x3 GetHairBasis(float3 T_World, float3 V_World)
 {
 	// a convenient basis for hair shading calculations:
@@ -50,7 +56,7 @@ FMaterialSample Hair_SampleMaterial(
 	FPathTracingPayload Payload,
 	float3 RandSample)
 {
-	float3x3 HairBasis = GetHairBasis(Payload.WorldTangent, V_World);
+	const float3x3 HairBasis = GetHairBasis(GetHairTangent(Payload), V_World);
 
 	// sample a random position across the width of the fiber
 	const float h = 2 * RandSample.x - 1;
@@ -76,7 +82,7 @@ FMaterialEval Hair_EvalMaterial(
 	float2 DiffuseSpecularScale
 )
 {
-	const float3x3 HairBasis = GetHairBasis(Payload.WorldTangent, V_World);
+	const float3x3 HairBasis = GetHairBasis(GetHairTangent(Payload), V_World);
 
 	const float3 L = mul(HairBasis, L_World);
 
@@ -291,7 +297,7 @@ FMaterialSample Hair_SampleMaterial(
 	FPathTracingPayload Payload,
 	float3 RandSample)
 {
-	const float3x3 HairBasis = GetHairBasis(Payload.WorldTangent, V_World);
+	const float3x3 HairBasis = GetHairBasis(GetHairTangent(Payload), V_World);
 
 	const float3 V = mul(HairBasis, V_World); // TODO: simplify this since HairBasis is already sort of aligned with V ?
 	const float h = 2 * Payload.GetHairPrimitiveUV().y - 1; // remap back to [-1,1]
@@ -369,7 +375,7 @@ FMaterialEval Hair_EvalMaterial(
 	float2 DiffuseSpecularScale
 )
 {
-	const float3x3 HairBasis = GetHairBasis(Payload.WorldTangent, V_World);
+	const float3x3 HairBasis = GetHairBasis(GetHairTangent(Payload), V_World);
 
 	const float3 V = mul(HairBasis, V_World);
 	const float3 L = mul(HairBasis, L_World);

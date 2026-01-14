@@ -147,6 +147,29 @@ FVertexInfo GetVertexInfo(FVertexFactoryInput Input)
 	return VertexInfo;
 }
 
+float3 RotateLocalHairTangent(float3 In)
+{
+	// Convert the tangent space input tangent 
+	// * from a frame with Z/(0,0,1) being up and Y/(0,1,0) being the main tangent direction (called green)
+	// * to   a frame with Y/(0,1,0) being up and Z/(0,0,1) being the main tangent direction (called blue)
+	return float3(-In.x, In.z, In.y);
+}
+
+// Unlike AssembleTangentToWorld, this helper first adjusts the TangentToWorld0 direction
+// using TangentToWorld2 to ensure they are perpendicular before constructing the matrix.
+half3x3 AssembleTangentToWorldForHairStrand(half3 TangentToWorld0, half4 TangentToWorld2)
+{
+	// Derive the third basis vector off of the other two.
+	// Flip based on the determinant sign
+	const half3 TangentToWorld1 = normalize(cross(TangentToWorld2.xyz,TangentToWorld0) * TangentToWorld2.w);
+
+	// Correct TangentToWorld0 direct in case it is not perpendicular.
+	const half3 CorrectedTangentToWorld0 = normalize(cross(TangentToWorld1, TangentToWorld2.xyz));
+
+	// Transform from tangent space to world space
+	return half3x3(CorrectedTangentToWorld0, TangentToWorld1, TangentToWorld2.xyz);
+}
+
 #if RAYHITGROUPSHADER
 FVertexFactoryInput LoadVertexFactoryInputForHGS(uint TriangleIndex, int VertexIndex)
 {
@@ -286,7 +309,7 @@ FMaterialPixelParameters GetMaterialPixelParameters(FVertexFactoryInterpolantsVS
 	half4 TangentToWorld2 = GetTangentToWorld2(Interpolants);
 	Result.UnMirrored = TangentToWorld2.w;
 
-	Result.TangentToWorld = AssembleTangentToWorld( TangentToWorld0, TangentToWorld2 );
+	Result.TangentToWorld = AssembleTangentToWorldForHairStrand( TangentToWorld0, TangentToWorld2 );
 #if USE_WORLDVERTEXNORMAL_CENTER_INTERPOLATION
 	Result.WorldVertexNormal_Center = Interpolants.TangentToWorld2_Center.xyz;
 #endif
@@ -644,7 +667,7 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 	float3 TangentToWorld2 = normalize(lerp(TangentToWorld_V0[2], TangentToWorld_V1[2], UCoord));
 	float TangentSign = lerp(TangentSign_V0, TangentSign_V1, UCoord) * GetPrimitive_DeterminantSign_FromFlags(SceneData.Primitive.Flags);
 
-	Result.TangentToWorld = AssembleTangentToWorld(TangentToWorld0, float4(TangentToWorld2, TangentSign));
+	Result.TangentToWorld = AssembleTangentToWorldForHairStrand(TangentToWorld0, float4(TangentToWorld2, TangentSign));
 
 	// compute a smooth ribbon normal based on the tangent vector
 	float3 T = Result.TangentToWorld[2];

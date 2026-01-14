@@ -884,11 +884,10 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #endif	
 
 #if HAIR_STRAND_MESH_FACTORY
-	Payload.WorldSmoothNormal = Payload.WorldNormal = Payload.WorldGeoNormal;
+	Payload.WorldNormal = Payload.WorldGeoNormal;
 	Payload.WorldTangent = MaterialParameters.TangentToWorld[2];
-	// Take into account per-pixel normal shading variation
-	// Note: For hair shading the tangent is actually stored as the normal input
-	Payload.WorldTangent = normalize(MaterialParameters.WorldNormal);
+	// Repurpose WorldSmoothNormal to encode hair strand direction
+	Payload.WorldSmoothNormal = normalize(MaterialParameters.WorldNormal);
 #endif
 
 #if PATH_TRACER_USE_VOLUMETRIC_SHADING_MODEL

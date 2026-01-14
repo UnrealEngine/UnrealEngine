@@ -4268,6 +4268,10 @@ float GetRoughnessFromNormalCurvature(FMaterialPixelParameters InMaterialParamet
 #endif
 }
 
+#if HAIR_STRAND_MESH_FACTORY
+float3 RotateLocalHairTangent(float3 In);
+#endif
+
 SHADER_PUSH_WARNINGS_STATE
 SHADER_DISABLE_WARNINGS
 
@@ -4313,6 +4317,10 @@ SHADER_POP_WARNINGS_STATE
 	float3 MaterialNormal = GetMaterialNormal(Parameters, PixelMaterialInputs);
 
 #if MATERIAL_TANGENTSPACENORMAL
+
+#if RAYHITGROUPSHADER && HAIR_STRAND_MESH_FACTORY && HAIRSTRANDS_HAS_NORMAL_CONNECTED
+	MaterialNormal = RotateLocalHairTangent(MaterialNormal);
+#endif
 
 #if FEATURE_LEVEL >= FEATURE_LEVEL_SM4
 	// Mobile will rely on only the final normalize for performance
@@ -4381,6 +4389,10 @@ SHADER_POP_WARNINGS_STATE
 	float3 MaterialNormal = GetMaterialNormal(Parameters, PixelMaterialInputs);
 
 #if MATERIAL_TANGENTSPACENORMAL
+
+#if RAYHITGROUPSHADER && HAIR_STRAND_MESH_FACTORY && HAIRSTRANDS_HAS_NORMAL_CONNECTED
+	MaterialNormal = RotateLocalHairTangent(MaterialNormal);
+#endif
 
 #if FEATURE_LEVEL >= FEATURE_LEVEL_SM4
 	// Mobile will rely on only the final normalize for performance
