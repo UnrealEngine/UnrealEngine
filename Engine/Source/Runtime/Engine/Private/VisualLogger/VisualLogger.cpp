@@ -1128,8 +1128,7 @@ void FVisualLogger::CleanupRedirects()
 	{
 		if (!It.Value().IsValid())
 		{
-			FObjectKey Obj = It.Key();
-			ChildToOwnerMap.Remove(Obj);
+			It.RemoveCurrent();
 		}
 	}
 }
