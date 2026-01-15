@@ -22,8 +22,6 @@ public:
 	static UE_API FChaosClothAssetEditorStyle& Get();
 
 private:
-	static UE_API FString InContent(const FString& RelativePath, const ANSICHAR* Extension);
-
 	UE_API FChaosClothAssetEditorStyle();
 	UE_API ~FChaosClothAssetEditorStyle();
 };

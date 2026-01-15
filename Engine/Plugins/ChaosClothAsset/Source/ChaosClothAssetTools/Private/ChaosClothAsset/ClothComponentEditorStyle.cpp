@@ -11,16 +11,15 @@ namespace UE::Chaos::ClothAsset
 	FClothComponentEditorStyle::FClothComponentEditorStyle()
 		: FSlateStyleSet("ClothComponentEditorStyle")
 	{
-		TSharedPtr<IPlugin> ChaosClothAssetPlugin = IPluginManager::Get().FindPlugin("ChaosClothAssetEditor");
-		if (ChaosClothAssetPlugin.IsValid())
+		if (const TSharedPtr<IPlugin> ChaosClothAssetPlugin = IPluginManager::Get().GetModuleOwnerPlugin(UE_MODULE_NAME))
 		{
 			SetContentRoot(ChaosClothAssetPlugin->GetBaseDir() / TEXT("Resources"));
 
 			Set("ClassIcon.ChaosClothComponent", new FSlateVectorImageBrush(RootToContentDir(TEXT("ClothAsset_16.svg")), FVector2D(16)));
 			Set("ClassThumbnail.ChaosClothComponent", new FSlateVectorImageBrush(RootToContentDir(TEXT("ClothAsset_64.svg")), FVector2D(64)));
 
-			FSlateStyleRegistry::RegisterSlateStyle(*this);
 		}
+		FSlateStyleRegistry::RegisterSlateStyle(*this);
 	}
 
 	FClothComponentEditorStyle::~FClothComponentEditorStyle()
