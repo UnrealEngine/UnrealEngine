@@ -168,6 +168,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Lens Component")
 	UE_API void SetApplyDistortion(bool bApply);
 
+	/** Get whether the camera overscan is overriden. */
+	UFUNCTION(BlueprintPure, Category = "Lens Component")
+	UE_API bool GetOverrideCameraOverscan() const;
+
+	/** Set whether the camera overscan should be overriden. */
+	UFUNCTION(BlueprintCallable, Category = "Lens Component")
+	UE_API void SetOverrideCameraOverscan(bool bOverride);
+
 	/** Get the current lens model */
 	UFUNCTION(BlueprintPure, Category = "Lens Component")
 	UE_API TSubclassOf<ULensModel> GetLensModel() const;
@@ -275,6 +283,9 @@ private:
 	/** Set the original transform of the tracked component (and also the location and rotation vectors) */
 	UE_API void SetOriginalTrackedComponentTransform(const FTransform& NewTransform);
 
+	/** Convenience function to restore the camera overscan defaults. */
+	void RestoreCameraOverscanDefaults();
+
 protected:
 	/** Lens File used to drive distortion with current camera settings */
 	UPROPERTY(EditAnywhere, Category="Lens File", meta=(ShowOnlyInnerProperties))
@@ -307,11 +318,10 @@ protected:
 	/**
 	 * If checked, the camera's overscan value will be driven by the lens component to automatically compensate for distortion. 
 	 * The camera's overscan crop property will also be driven based on the distortion rendering mode:
-	 *   Disabled for Post Process Material
-	 *   Enabled for Scene View Extension
-	 * Note: The camera's overscan properties will not be automatically reset when the "Apply Distortion" or "Override Camera Overscan" properties are disabled
+	 *   Disabled for Post Process Material or pass after tonemap
+	 *   Enabled for Temporal Super Resolution
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Distortion")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter = GetOverrideCameraOverscan, Setter = SetOverrideCameraOverscan, Category = "Distortion")
 	bool bOverrideCameraOverscan = true;
 
 	/** The current lens model used for distortion */
@@ -323,7 +333,7 @@ protected:
 	FLensDistortionState DistortionState;
 
 	/** Whether to scale the computed overscan by the overscan percentage */
-	UPROPERTY(AdvancedDisplay, BlueprintReadWrite, Category = "Distortion", meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = "Distortion", meta = (InlineEditConditionToggle))
 	bool bScaleOverscan = false;
 
 	/** The percentage of the computed overscan that should be applied to the target camera */

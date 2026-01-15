@@ -5,10 +5,12 @@
 #include "CineCameraComponent.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "CameraCalibrationSettings.h"
 #include "Containers/DynamicRHIResourceArray.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "GlobalShader.h"
 #include "PostProcess/LensDistortion.h"
+#include "PostProcess/PostProcessMaterialInputs.h"
 #include "RHIResourceUtils.h"
 #include "ScreenPass.h"
 #include "ShaderParameterStruct.h"
@@ -27,13 +29,14 @@ FLensDistortionSceneViewExtension::FLensDistortionSceneViewExtension(const FAuto
 {
 }
 
-void FLensDistortionSceneViewExtension::UpdateDistortionState_AnyThread(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState, ULensDistortionModelHandlerBase* LensDistortionHandler)
+void FLensDistortionSceneViewExtension::UpdateDistortionState_AnyThread(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState, ULensDistortionModelHandlerBase* LensDistortionHandler, EDistortionRenderingMode InRenderingMode)
 {
 	FScopeLock ScopeLock(&DistortionStateMapCriticalSection);
 
 	FCameraDistortionProxy CamProxy;
 	CamProxy.Params = DistortionState;
 	CamProxy.LensDistortionHandler = LensDistortionHandler;
+	CamProxy.RenderingMode = InRenderingMode;
 
 	if (UCameraComponent* Component = CameraActor->GetCameraComponent())
 	{
@@ -526,6 +529,11 @@ void FLensDistortionSceneViewExtension::RecenterSTDisplacementMap_RenderThread(F
 }
 
 
+int32 FLensDistortionSceneViewExtension::GetPriority() const
+{
+	return GetDefault<UCameraCalibrationSettings>()->GetSceneViewExtensionPriority();
+}
+
 void FLensDistortionSceneViewExtension::PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
 {
 	FLensDistortionLUT ViewDistortionLUT;
@@ -541,6 +549,11 @@ bool FLensDistortionSceneViewExtension::RenderViewDistortionLUT(FRDGBuilder& Gra
 	FScopeLock ScopeLock(&DistortionStateMapCriticalSection);
 	const FCameraDistortionProxy* Proxy = DistortionStateMap.Find(InViewActorID);
 	if (!Proxy)
+	{
+		return false;
+	}
+
+	if (Proxy->RenderingMode != EDistortionRenderingMode::TemporalSuperResolution)
 	{
 		return false;
 	}
@@ -662,4 +675,39 @@ bool FLensDistortionSceneViewExtension::RenderViewDistortionLUT(FRDGBuilder& Gra
 	CropDisplacementMap_RenderThread(GraphBuilder, DistortionMapWithOverscan, ForwardDistortionMap);
 
 	return true;
+}
+
+void FLensDistortionSceneViewExtension::SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& InView, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled)
+{
+	if (PassId == EPostProcessingPass::Tonemap)
+	{
+		FScopeLock ScopeLock(&DistortionStateMapCriticalSection);
+
+		const FCameraDistortionProxy* Proxy = DistortionStateMap.Find(InView.ViewActor.ActorUniqueId);
+		
+		if (Proxy && Proxy->RenderingMode == EDistortionRenderingMode::PassAfterTonemap)
+		{
+			TStrongObjectPtr<ULensDistortionModelHandlerBase> ModelHandler = Proxy->LensDistortionHandler.Pin();
+			
+			if (ModelHandler.IsValid())
+			{
+				UMaterialInterface* LensDistortionMaterial = ModelHandler->GetDistortionMID();
+
+				InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FLensDistortionSceneViewExtension::PostProcessPassAfterTonemap_RenderThread, LensDistortionMaterial));
+			}
+		}
+	}
+}
+
+FScreenPassTexture FLensDistortionSceneViewExtension::PostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& InOutInputs, UMaterialInterface* LensDistortionMaterial)
+{
+	if (IsValid(LensDistortionMaterial))
+	{
+		// Note: Plugin material could be entirely replaced by shaders should we deprecate the blendable EDistortionRenderingMode::PostProcessMaterial path.
+		return AddPostProcessMaterialPass(GraphBuilder, InView, InOutInputs, LensDistortionMaterial);
+	}
+	else
+	{
+		return InOutInputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
+	}
 }

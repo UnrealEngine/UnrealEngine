@@ -81,6 +81,9 @@ public:
 	/** Returns true if the calibration dataset import and export featuers are enabled, false otherwise */
 	bool IsCalibrationDatasetImportExportEnabled() const { return bEnableCalibrationDatasetImportExport; }
 
+	/** Returns the scene view extension priority ranking. */
+	int32 GetSceneViewExtensionPriority() const { return SceneViewExtensionPriority; }
+
 #if WITH_EDITOR
 protected:
 	FOnDisplacementMapResolutionChanged DisplacementMapResolutionChangedDelegate;
@@ -131,6 +134,10 @@ private:
 	/** Setting to toggle the calibration dataset import and export features */
 	UPROPERTY(config, EditAnywhere, Category = "Settings")
 	bool bEnableCalibrationDatasetImportExport = true;
+
+	/** Lens distortion (scene view extension) post-processing priority, which defaults to before OpenColorIO. */
+	UPROPERTY(config, EditAnywhere, Category = Settings, AdvancedDisplay)
+	int32 SceneViewExtensionPriority;
 
 private:
 	/** Delegate handle to run after the engine is initialized */
