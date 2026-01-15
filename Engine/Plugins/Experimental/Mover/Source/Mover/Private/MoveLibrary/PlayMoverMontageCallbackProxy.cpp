@@ -20,7 +20,17 @@ UPlayMoverMontageCallbackProxy* UPlayMoverMontageCallbackProxy::CreateProxyObjec
 	float StartingPosition,
 	FName StartingSection)
 {
-	USkeletalMeshComponent* SkelMeshComp = InMoverComponent ? InMoverComponent->GetOwner()->GetComponentByClass<USkeletalMeshComponent>() : nullptr;
+	USkeletalMeshComponent* SkelMeshComp = nullptr; 
+	
+	if (InMoverComponent)
+	{
+		SkelMeshComp = Cast<USkeletalMeshComponent>(InMoverComponent->GetPrimaryVisualComponent());
+
+		if (!SkelMeshComp)
+		{
+			SkelMeshComp = InMoverComponent->GetOwner()->GetComponentByClass<USkeletalMeshComponent>();
+		}
+	}
 
 	UPlayMoverMontageCallbackProxy* Proxy = NewObject<UPlayMoverMontageCallbackProxy>();
 	Proxy->SetFlags(RF_StrongRefOnFrame);
