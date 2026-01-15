@@ -18,8 +18,6 @@ public class Subsonic : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"CoreUObject",
-				"Engine",
 			}
 		);
 	}

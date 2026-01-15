@@ -12,22 +12,12 @@ public class SubsonicEditor : ModuleRules
 			new string[]
 			{
 				"Core",
-				"CoreUObject"
 			}
 		);
 			
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"AssetDefinition",
-				"AudioEditor",
-				"AudioWidgets",
-				"ContentBrowser",
-				"PropertyEditor",
-				"Slate",
-				"SlateCore",
-				"Subsonic",
-				"UnrealEd"
 			}
 		);
 	}
