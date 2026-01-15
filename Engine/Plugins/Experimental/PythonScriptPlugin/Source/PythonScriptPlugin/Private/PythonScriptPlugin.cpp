@@ -54,6 +54,7 @@
 #include "Tasks/Task.h"
 #include "Misc/MessageDialog.h"
 #include "AssetViewUtils.h"
+#include "IAssetTools.h"
 #include "IContentBrowserDataModule.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserFileDataCore.h"
@@ -96,6 +97,9 @@ FPyObjectPtr MakeEmptyArgvList()
 
 static bool bIsPythonLifeCycleDynamic = false;
 static FAutoConsoleVariableRef CVarIsPythonLifeCycleDynamic(TEXT("Engine.Python.IsPythonLifeCycleDynamic"), bIsPythonLifeCycleDynamic, TEXT("If true python will not be initialized on boot in the editor. This allow the project to control when python should be initialized or not."), ECVF_ReadOnly);
+
+static bool bIsPythonInRestrictiveMode = false;
+static FAutoConsoleVariableRef CVarIsPythonInRestrictiveMode(TEXT("Engine.Python.IsPythonInRestrictiveMode"), bIsPythonInRestrictiveMode, TEXT("If true python will be initialized in the restrive mode of the editor. This allow the project to control what is acessible to Python and is still a work in progress."));
 
 static bool bIsEnabledByDefault = true;
 static FAutoConsoleVariableRef CVarIsPythonEnabledByDefault(TEXT("Engine.Python.IsEnabledByDefault"), bIsEnabledByDefault, TEXT("True if Python is enabled by default (after checking any command line overrides), or False if it should be considered disabled. This must be set prior to OnPostEngineInit."));
@@ -1614,12 +1618,38 @@ void FPythonScriptPlugin::RunStartupScripts()
 		}
 	};
 
+	TSharedRef<FPathPermissionList>& WritableFolderPermissionList = IAssetTools::Get().GetWritableFolderPermissionList();
+	auto FilePathPassPermisionList = [WritableFolderPermissionList](const FString& FilenamePath) -> bool
+		{
+#if WITH_EDITOR
+			if (!UE::Python::Private::bIsPythonInRestrictiveMode)
+			{
+				return true;
+			}
+
+			bool bIsPathPermitted = false;
+
+			FString OutPackagePath;
+			if (FPackageName::TryConvertFilenameToLongPackageName(FilenamePath, OutPackagePath))
+			{
+				// Writable content folders sort of act as a working user space.
+				bIsPathPermitted = WritableFolderPermissionList->PassesStartsWithFilter(OutPackagePath);
+			}
+
+			return bIsPathPermitted;
+		
+#else // WITH_EDITOR
+			return true;
+#endif
+		};
+
+
 	FScopedSlowTask Progress(PySysPaths.Num() + GetDefault<UPythonScriptPluginSettings>()->StartupScripts.Num(), LOCTEXT("PythonScriptPluginInitScripts", "Running Python start-up scripts..."), true);
 	Progress.MakeDialogDelayed(0.1f);
 	for (const FString& PySysPath : PySysPaths)
 	{
 		const FString PotentialFilePath = PySysPath / TEXT("init_unreal.py");
-		if (FPaths::FileExists(PotentialFilePath))
+		if (FilePathPassPermisionList(PotentialFilePath) && FPaths::FileExists(PotentialFilePath))
 		{
 			FText StartupScriptInfoText = FText::Format(LOCTEXT("PythonScriptPluginInitScripts_Running", "Running start-up script {0}..."), FText::FromString(PotentialFilePath));
 			Progress.EnterProgressFrame(1.0f, StartupScriptInfoText);
@@ -1635,10 +1665,14 @@ void FPythonScriptPlugin::RunStartupScripts()
 
 	for (const FString& StartupScript : GetDefault<UPythonScriptPluginSettings>()->StartupScripts)
 	{
-		FText StartupScriptInfoText = FText::Format(LOCTEXT("PythonScriptPluginInitScripts_Running", "Running start-up script {0}..."), FText::FromString(StartupScript));
-		Progress.EnterProgressFrame(1.0f, StartupScriptInfoText);
+		// We will probably need to extend the permission list to include something like a allowlist for those startup if they get added to the shipping version of UEFN
+		if (FilePathPassPermisionList(StartupScript))
+		{
+			FText StartupScriptInfoText = FText::Format(LOCTEXT("PythonScriptPluginInitScripts_Running", "Running start-up script {0}..."), FText::FromString(StartupScript));
+			Progress.EnterProgressFrame(1.0f, StartupScriptInfoText);
 
-		RunTimedStartupScript(StartupScript, StartupScriptInfoText, /*bRunAsFile*/false);
+			RunTimedStartupScript(StartupScript, StartupScriptInfoText, /*bRunAsFile*/false);
+		}
 	}
 
 	// Run any deferred commands now
