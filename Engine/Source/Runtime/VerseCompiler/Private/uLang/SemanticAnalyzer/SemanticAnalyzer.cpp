@@ -14872,7 +14872,7 @@ private:
         return nullptr;
     }
 
-    void AnalyzeFilterBlock(const char* ScopeName, CExprCodeBlock& FilterBlock, const SExprCtx& ExprCtx, bool bFirstMustBeIterator, bool bRequireCanFail)
+    void AnalyzeFilterBlock(const char* ScopeName, CExprCodeBlock& FilterBlock, const SExprCtx& ExprCtx, bool bIsInsideFor)
     {
         if (!FilterBlock._AssociatedScope.IsValid())
         {
@@ -14885,7 +14885,7 @@ private:
         // Analyze the statements in the filter block.
         for (int32_t StatementIndex = 0; StatementIndex < FilterBlock.GetSubExprs().Num(); ++StatementIndex)
         {
-            FilterBlock.ReplaceSubExpr(AnalyzeFilterExpressionAst(ScopeName, Move(FilterBlock.GetSubExprs()[StatementIndex]), SubExprCtx, bFirstMustBeIterator && StatementIndex == 0, bRequireCanFail), StatementIndex);
+            FilterBlock.ReplaceSubExpr(AnalyzeFilterExpressionAst(ScopeName, Move(FilterBlock.GetSubExprs()[StatementIndex]), SubExprCtx, bIsInsideFor && StatementIndex == 0, bIsInsideFor), StatementIndex);
         }
     }
 
@@ -14899,7 +14899,7 @@ private:
         }
 
         // Analyze the condition subexpression.
-        AnalyzeFilterBlock("if", *If.GetCondition(), ExprCtx.WithDecides().WithResultIsIgnored(), false, false);
+        AnalyzeFilterBlock("if", *If.GetCondition(), ExprCtx.WithDecides().WithResultIsIgnored(), false);
         // Verify that condition subexpression can fail.
         RequireExpressionCanFail(*If.GetCondition(), "the 'if' condition clause");
 
@@ -14971,7 +14971,7 @@ private:
 
         // Create CodeBlock
         Iteration->_Filters = TSRef<CExprCodeBlock>::New(Move(OfClause.Exprs()));
-        AnalyzeFilterBlock(ScopeName.AsCString(), *Iteration->_Filters, ExprCtx.WithDecides().WithResultIsIgnored(), true, true);
+        AnalyzeFilterBlock(ScopeName.AsCString(), *Iteration->_Filters, ExprCtx.WithDecides().WithResultIsIgnored(), true);
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Analyze body
@@ -15473,7 +15473,7 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<CExpressionBase> AnalyzeFilterExpressionAst(const char* ScopeName, TSRef<CExpressionBase>&& AstNode, const SExprCtx& ExprCtx, bool bExpectGenerator, bool bRequireCanFail)
+    TSRef<CExpressionBase> AnalyzeFilterExpressionAst(const char* ScopeName, TSRef<CExpressionBase>&& AstNode, const SExprCtx& ExprCtx, bool bExpectGenerator, bool bIsInsideFor)
     {
         bool bIsDefinition = AstNode->GetNodeType() == EAstNodeType::Definition;
         if (bIsDefinition)
@@ -15702,6 +15702,88 @@ private:
                 }
                 return Move(AstNode);
             }
+
+            // When 'if' got iterators it also fixed an incorrect binding behaviour in the implementation of 'for'.
+            // This is here to restore that error if uploaded before
+            if (!VerseFN::UploadedAtFNVersion::IfWithIterations(_Context._Package->_UploadedAtFNVersion) && DefinitionAst.Element() && DefinitionAst.Element()->GetNodeType() == EAstNodeType::Identifier_Unresolved && DefinitionAst.Value())
+            {
+                // We know RHS is "unresolved_identifier := <expr>" with possibly an explicit type.
+                // and it isn't an iterator
+
+                if (bExpectGenerator)
+                {
+                    AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName));
+                }
+
+                // This is the error, we analyze the rhs before the lhs.
+                if (TSPtr<CExpressionBase> NewRhsAst = AnalyzeExpressionAst(DefinitionAst.Value().AsRef(), ExprCtx.WithDecides().WithResultIsIterated()))
+                {
+                    DefinitionAst.SetValue(Move(NewRhsAst.AsRef()));
+                }
+
+                const CTypeBase* ValueType = DefinitionAst.Value()->GetResultType(*_Program);
+                if (!ValueType)
+                {
+                    AppendGlitch(FindMappedVstNode(DefinitionAst), EDiagnostic::ErrSemantic_ExpectedIterationIterable);
+                }
+
+                if (ValueType && DefinitionAst.ValueDomain())
+                {
+                    // We have a legal range and ValueDomain is set, check that they agree on type.
+                    auto AnalyzeType = [this, &DefinitionAst, ValueType]()
+                        {
+                            if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DefinitionAst.ValueDomain().AsRef(), SExprCtx::Default().WithResultIsUsedAsType()))
+                            {
+                                DefinitionAst.SetValueDomain(MoveIfPossible(NewTypeAst.AsRef()));
+                            }
+
+                            const TSPtr<CExpressionBase>& TypeAst = DefinitionAst.ValueDomain();
+                            const CTypeBase* DesiredValueType = GetTypeNegativeType(*TypeAst)._Type;
+                            ValidateNonAttributeType(DesiredValueType, TypeAst->GetMappedVstNode());
+
+                            if (!Constrain(ValueType, DesiredValueType))
+                            {
+                                AppendGlitch(
+                                    DefinitionAst,
+                                    EDiagnostic::ErrSemantic_IncompatibleArgument,
+                                    CUTF8String("The definition's right hand type `%s` is not compatible with the expected type `%s`"
+                                        , ValueType->AsCode().AsCString()
+                                        , DesiredValueType->AsCode().AsCString())
+                                );
+                            }
+                        };
+                    EnqueueDeferredTask(Deferred_ValidateType, Move(AnalyzeType));
+                }
+
+                // Analyze the LHS of the definition, must be an unresolved identifier here.
+                CExprIdentifierUnresolved& Identifier = static_cast<CExprIdentifierUnresolved&>(*DefinitionAst.Element());
+                ValidateDefinitionIdentifier(Identifier, *_Context._Scope);
+
+                // Create the value definition.
+                TSRef<CDataDefinition> ValueDefinition = _Context._Scope->CreateDataDefinition(Identifier._Symbol);
+                ValueDefinition->SetType(ValueType ? ValueType : _Program->GetDefaultUnknownType());
+
+                // Analyze the qualifier of the definition, if any.
+                EnqueueDeferredTask(Deferred_Type,
+                    [this, ValueDefinition, &DefinitionAst, Qualifier = Identifier.Qualifier(), ExprCtx]()
+                    {
+                        TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &ValueDefinition->_EnclosingScope);
+                        AnalyzeDefinitionQualifier(Qualifier, *ValueDefinition, DefinitionAst, ExprCtx);
+                    });
+
+                // Require that the iteration value definition is unambiguous.
+                RequireUnambiguousDefinition(*ValueDefinition, "iteration variable");
+
+                // Replace the unresolved identifier node with a resolved identifier that references the definition.
+                DefinitionAst.SetElement(ReplaceMapping(Identifier, TSRef<CExprIdentifierData>::New(*_Program, *ValueDefinition)));
+
+                // Transform the CExprDefinition to a CExprDataDefinition.
+                return ReplaceMapping(DefinitionAst, TSRef<CExprDataDefinition>::New(
+                    Move(ValueDefinition),
+                    DefinitionAst.TakeElement(),
+                    DefinitionAst.TakeValueDomain(),
+                    MoveIfPossible(DefinitionAst.TakeValue())));
+            }
         }
 
         TSRef<CExpressionBase> Condition = Move(AstNode);
@@ -15714,7 +15796,7 @@ private:
         {
             AppendGlitch(Condition->GetMappedVstNode(), EDiagnostic::ErrSemantic_ExpectIterable, CUTF8String("First argument to %s must be a generator, X:=range, X:array, or X:map", ScopeName));
         }
-        else if (!bIsDefinition && bRequireCanFail)
+        else if (!bIsDefinition && bIsInsideFor)
         {
             RequireExpressionCanFail(*Condition, CUTF8String("the '%s' filter expression", ScopeName).AsCString());
         }
