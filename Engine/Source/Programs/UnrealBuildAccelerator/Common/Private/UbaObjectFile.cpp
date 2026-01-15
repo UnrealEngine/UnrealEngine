@@ -17,6 +17,7 @@ namespace uba
 
 	ObjectFile* ObjectFile::OpenAndParse(Logger& logger, ObjectFileParseMode parseMode, const tchar* filename)
 	{
+		UBA_ASSERT(*filename);
 		auto file = new FileAccessor(logger, filename);
 		auto fileGuard = MakeGuard([&]() { delete file; });
 
@@ -280,6 +281,7 @@ namespace uba
 
 	bool SymbolFile::ParseFile(Logger& logger, const tchar* filename)
 	{
+		UBA_ASSERT(*filename);
 		FileAccessor symFile(logger, filename);
 		if (!symFile.OpenMemoryRead())
 			return false;
