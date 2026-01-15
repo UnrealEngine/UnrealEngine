@@ -2,6 +2,7 @@
 
 #include "AutoRTFM.h"
 #include "AutoRTFM/Testing.h"
+#include "AutoRTFM/AutoRTFMTestingUE.h"
 #include "CoreMinimal.h"
 #include "Misc/EventPool.h"
 #include "Misc/LazySingleton.h"
@@ -178,10 +179,12 @@ int RunTests(int ArgC, const char* ArgV[])
 	return Result;
 }
 
-int main(int ArgC, const char* ArgV[])
+AUTORTFM_DISABLE int main(int ArgC, const char* ArgV[])
 {
+	AutoRTFM::Testing::PrintCallstackOnCrash();
+
 	int Result = RunTests(ArgC, ArgV);
-	
+
 #if 0 // Memory leak detection disabled - see FORT-794390
 	if (0 == Result && !CheckNoMemoryLeaks() )
 	{
