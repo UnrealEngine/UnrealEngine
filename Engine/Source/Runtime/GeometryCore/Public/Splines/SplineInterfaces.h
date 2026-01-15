@@ -15,7 +15,7 @@ namespace Spline
 
 // Forward declarations
 class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") ISplineInterface;
-template <typename ValueType> class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") TSplineInterface;
+template <typename VALUETYPE> class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") TSplineInterface;
 
 /**
  * Enumeration for out-of-bounds handling modes
@@ -87,13 +87,13 @@ public:
  * Typed interface for splines with a specific value type
  * Provides evaluation and other type-specific functionality
  */
-template <typename InValueType>
+template <typename VALUETYPE>
 class TSplineInterface : public ISplineInterface
 {
     static FString TypeName;
 
 public:
-    using ValueType = InValueType;
+    typedef VALUETYPE ValueType;
 
     /**
      * Default constructor - ensures value type name is set
@@ -103,7 +103,7 @@ public:
         // Ensure the value type name is initialized if not already
         if (TypeName.IsEmpty())
         {
-            TypeName = TSplineValueTypeTraits<ValueType>::Name;
+            TypeName = TSplineValueTypeTraits<VALUETYPE>::Name;
         }
     }
     
@@ -234,8 +234,8 @@ protected:
 };
 
 // Initialize static member
-template <typename ValueType>
-inline FString TSplineInterface<ValueType>::TypeName;
+template <typename VALUETYPE>
+inline FString TSplineInterface<VALUETYPE>::TypeName;
 
 } // namespace Spline
 } // namespace Geometry
