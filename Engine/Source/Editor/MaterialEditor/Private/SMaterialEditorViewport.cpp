@@ -354,6 +354,12 @@ bool SMaterialEditor3DPreviewViewport::SetPreviewAsset(UObject* InAsset)
 		return false;
 	}
 
+	if (PreviewMeshComponent == InAsset)
+	{
+		// No change
+		return true;
+	}
+
 	// Unregister the current component
 	if (PreviewMeshComponent != nullptr)
 	{
