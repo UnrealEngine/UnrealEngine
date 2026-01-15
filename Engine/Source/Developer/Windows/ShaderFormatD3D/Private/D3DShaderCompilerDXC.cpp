@@ -365,72 +365,6 @@ public:
 	}
 };
 
-class FDxcMalloc final : public IMalloc
-{
-	std::atomic<ULONG> RefCount{ 1 };
-
-public:
-
-	// IMalloc
-
-	void* STDCALL Alloc(SIZE_T cb) override
-	{
-		cb = FMath::Max(SIZE_T(1), cb);
-		return FMemory::Malloc(cb);
-	}
-
-	void* STDCALL Realloc(void* pv, SIZE_T cb) override
-	{
-		cb = FMath::Max(SIZE_T(1), cb);
-		return FMemory::Realloc(pv, cb);
-	}
-
-	void STDCALL Free(void* pv) override
-	{
-		return FMemory::Free(pv);
-	}
-
-	SIZE_T STDCALL GetSize(void* pv) override
-	{
-		return FMemory::GetAllocSize(pv);
-	}
-
-	int STDCALL DidAlloc(void* pv) override
-	{
-		return 1; // assume that all allocation queries coming from DXC belong to our allocator
-	}
-
-	void STDCALL HeapMinimize() override
-	{
-		// nothing
-	}
-
-	// IUnknown
-
-	ULONG STDCALL AddRef() override
-	{
-		return ++RefCount;
-	}
-
-	ULONG STDCALL Release() override
-	{
-		check(RefCount > 0);
-		return --RefCount;
-	}
-
-	HRESULT STDCALL QueryInterface(REFIID iid, void** ppvObject) override
-	{
-		checkNoEntry(); // We do not expect or support QI on DXC allocator replacement
-		return ERROR_NOINTERFACE;
-	}
-};
-
-static IMalloc* GetDxcMalloc()
-{
-	static FDxcMalloc Instance;
-	return &Instance;
-}
-
 
 static dxc::DxcDllSupport& GetDxcDllHelper()
 {
@@ -595,7 +529,7 @@ static HRESULT RemoveReflectionData(dxc::DxcDllSupport& DxcDllHelper, TRefCountP
 	TRefCountPtr<IDxcContainerBuilder> Builder;
 	TRefCountPtr<IDxcBlob> StrippedDxil;
 
-	VERIFYHRESULT(DxcDllHelper.CreateInstance2(GetDxcMalloc(), CLSID_DxcContainerBuilder, Builder.GetInitReference()));
+	VERIFYHRESULT(DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcContainerBuilder, Builder.GetInitReference()));
 	VERIFYHRESULT(Builder->Load(Dxil));
 
 	HRESULT Res = Builder->RemovePart(DXC_PART_REFLECTION_DATA);
@@ -625,10 +559,10 @@ static HRESULT D3DCompileToDxil(const char* SourceText, const FDxcArguments& Arg
 	dxc::DxcDllSupport& DxcDllHelper = GetDxcDllHelper();
 
 	TRefCountPtr<IDxcCompiler3> Compiler;
-	VERIFYHRESULT(DxcDllHelper.CreateInstance2(GetDxcMalloc(), CLSID_DxcCompiler, Compiler.GetInitReference()));
+	VERIFYHRESULT(DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcCompiler, Compiler.GetInitReference()));
 
 	TRefCountPtr<IDxcLibrary> Library;
-	VERIFYHRESULT(DxcDllHelper.CreateInstance2(GetDxcMalloc(), CLSID_DxcLibrary, Library.GetInitReference()));
+	VERIFYHRESULT(DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcLibrary, Library.GetInitReference()));
 
 	TRefCountPtr<IDxcBlobEncoding> TextBlob;
 	VERIFYHRESULT(Library->CreateBlobWithEncodingFromPinned((LPBYTE)SourceText, FCStringAnsi::Strlen(SourceText), CP_UTF8, TextBlob.GetInitReference()));
@@ -654,7 +588,7 @@ static HRESULT D3DCompileToDxil(const char* SourceText, const FDxcArguments& Arg
 		{
 			// https://www.wihlidal.com/blog/pipeline/2018-09-16-dxil-signing-post-compile/
 			TRefCountPtr<IDxcValidator> Validator;
-			VERIFYHRESULT(DxcDllHelper.CreateInstance2(GetDxcMalloc(), CLSID_DxcValidator, Validator.GetInitReference()));
+			VERIFYHRESULT(DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcValidator, Validator.GetInitReference()));
 
 		#if 0
 			struct FDxilMinimalHeader
@@ -892,7 +826,7 @@ bool CompileAndProcessD3DShaderDXC(
 
 		dxc::DxcDllSupport& DxcDllHelper = GetDxcDllHelper();
 		TRefCountPtr<IDxcUtils> Utils;
-		VERIFYHRESULT(DxcDllHelper.CreateInstance2(GetDxcMalloc(), CLSID_DxcUtils, Utils.GetInitReference()));
+		VERIFYHRESULT(DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcUtils, Utils.GetInitReference()));
 		DxcBuffer ReflBuffer = { 0 };
 		ReflBuffer.Ptr = ReflectionBlob->GetBufferPointer();
 		ReflBuffer.Size = ReflectionBlob->GetBufferSize();
@@ -902,7 +836,7 @@ bool CompileAndProcessD3DShaderDXC(
 		if ((Input.Target.GetFrequency() == SF_Compute || Input.Target.GetFrequency() == SF_WorkGraphComputeNode) && Input.Environment.CompilerFlags.Contains(CFLAG_CheckForDerivativeOps))
 		{
 			TRefCountPtr<IDxcContainerReflection> ContainerRefl;
-			VERIFYHRESULT(DxcDllHelper.CreateInstance2(GetDxcMalloc(), CLSID_DxcContainerReflection, ContainerRefl.GetInitReference()));
+			VERIFYHRESULT(DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcContainerReflection, ContainerRefl.GetInitReference()));
 			VERIFYHRESULT(ContainerRefl->Load(ShaderBlob));
 
 			uint32 PartCount = 0;

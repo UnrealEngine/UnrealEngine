@@ -5,6 +5,8 @@
 #include "ShaderCompilerDefinitions.h"
 #include "Containers/AnsiString.h"
 
+#include "ShaderCompilerCommonInternal.h"
+
 #if PLATFORM_MAC || PLATFORM_WINDOWS || PLATFORM_LINUX
 THIRD_PARTY_INCLUDES_START
 	#include "ShaderConductor/ShaderConductor.hpp"
@@ -573,6 +575,9 @@ namespace CrossCompiler
 	FShaderConductorContext::FShaderConductorContext()
 		: Intermediates(new FShaderConductorIntermediates())
 	{
+#if PLATFORM_WINDOWS
+		ShaderConductor::Compiler::OverrideAllocator(UE::ShaderCompilerCommon::GetDxcMalloc());
+#endif
 	}
 
 	FShaderConductorContext::~FShaderConductorContext()

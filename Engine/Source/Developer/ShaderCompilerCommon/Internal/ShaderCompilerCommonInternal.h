@@ -6,6 +6,12 @@
 #include "ShaderCompilerCore.h"
 #include "HlslParserInternal.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <objidl.h>  // For IMalloc
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
 namespace UE::ShaderCompilerCommon
 {
 
@@ -28,5 +34,9 @@ namespace UE::ShaderCompilerCommon
 		TConstArrayView<UE::HlslParser::FScopedDeclarations> InScopedDeclarations = {}
 	);
 
+#if PLATFORM_WINDOWS
+	// Get an IMalloc to overload DXC's allocator with our own in Windows
+	extern SHADERCOMPILERCOMMON_API IMalloc* GetDxcMalloc();
+#endif
 }
 

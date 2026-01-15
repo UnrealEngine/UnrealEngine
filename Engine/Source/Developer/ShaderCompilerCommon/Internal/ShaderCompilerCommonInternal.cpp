@@ -67,5 +67,73 @@ bool RemoveUnusedInputs(
 	}
 }
 
+#if PLATFORM_WINDOWS
+class FDxcMalloc final : public IMalloc
+{
+	std::atomic<ULONG> RefCount{ 1 };
+
+public:
+
+	// IMalloc
+
+	void* STDCALL Alloc(SIZE_T cb) override
+	{
+		cb = FMath::Max(SIZE_T(1), cb);
+		return FMemory::Malloc(cb);
+	}
+
+	void* STDCALL Realloc(void* pv, SIZE_T cb) override
+	{
+		cb = FMath::Max(SIZE_T(1), cb);
+		return FMemory::Realloc(pv, cb);
+	}
+
+	void STDCALL Free(void* pv) override
+	{
+		return FMemory::Free(pv);
+	}
+
+	SIZE_T STDCALL GetSize(void* pv) override
+	{
+		return FMemory::GetAllocSize(pv);
+	}
+
+	int STDCALL DidAlloc(void* pv) override
+	{
+		return 1; // assume that all allocation queries coming from DXC belong to our allocator
+	}
+
+	void STDCALL HeapMinimize() override
+	{
+		// nothing
+	}
+
+	// IUnknown
+
+	ULONG STDCALL AddRef() override
+	{
+		return ++RefCount;
+	}
+
+	ULONG STDCALL Release() override
+	{
+		check(RefCount > 0);
+		return --RefCount;
+	}
+
+	HRESULT STDCALL QueryInterface(REFIID iid, void** ppvObject) override
+	{
+		checkNoEntry(); // We do not expect or support QI on DXC allocator replacement
+		return ERROR_NOINTERFACE;
+	}
+};
+
+IMalloc* GetDxcMalloc()
+{
+	static FDxcMalloc Instance;
+	return &Instance;
+}
+#endif // PLATFORM_WINDOWS
+
 } // UE::ShaderCompilerCommon
 

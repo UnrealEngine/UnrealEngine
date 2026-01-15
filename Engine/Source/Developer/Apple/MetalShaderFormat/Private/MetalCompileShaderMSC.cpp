@@ -16,6 +16,7 @@
 #include "SpirvReflectCommon.h"
 #include "ShaderParameterParser.h"
 #include "Containers/AnsiString.h"
+#include "ShaderCompilerCommonInternal.h"
 
 #include <regex>
 
@@ -340,72 +341,6 @@ static dxc::DxcDllSupport& GetDxcDllHelper()
 	static DxcDllHelper DllHelper;
 	return DllHelper.DxcDllSupport;
 }
-
-class FDxcMalloc final : public IMalloc
-{
-	std::atomic<ULONG> RefCount{ 1 };
-
-public:
-
-	// IMalloc
-
-	void* STDCALL Alloc(SIZE_T cb) override
-	{
-		cb = FMath::Max(SIZE_T(1), cb);
-		return FMemory::Malloc(cb);
-	}
-
-	void* STDCALL Realloc(void* pv, SIZE_T cb) override
-	{
-		cb = FMath::Max(SIZE_T(1), cb);
-		return FMemory::Realloc(pv, cb);
-	}
-
-	void STDCALL Free(void* pv) override
-	{
-		return FMemory::Free(pv);
-	}
-
-	SIZE_T STDCALL GetSize(void* pv) override
-	{
-		return FMemory::GetAllocSize(pv);
-	}
-
-	int STDCALL DidAlloc(void* pv) override
-	{
-		return 1; // assume that all allocation queries coming from DXC belong to our allocator
-	}
-
-	void STDCALL HeapMinimize() override
-	{
-		// nothing
-	}
-
-	// IUnknown
-
-	ULONG STDCALL AddRef() override
-	{
-		return ++RefCount;
-	}
-
-	ULONG STDCALL Release() override
-	{
-		check(RefCount > 0);
-		return --RefCount;
-	}
-
-	HRESULT STDCALL QueryInterface(REFIID iid, void** ppvObject) override
-	{
-		checkNoEntry(); // We do not expect or support QI on DXC allocator replacement
-		return ERROR_NOINTERFACE;
-	}
-};
-
-static IMalloc* GetDxcMalloc()
-{
-	static FDxcMalloc Instance;
-	return &Instance;
-}
 #endif // PLATFORM_WINDOWS
 
 static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflection, const FShaderCompilerInput& Input, const FShaderParameterParser& ShaderParameterParser, FShaderCompilerOutput& Output, CrossCompiler::FHlslccHeaderWriter& CCHeaderWriter, FMetalShaderOutputMetaData& OutputData, uint32& NumCBVs, uint32& NumInstructions)
@@ -416,7 +351,7 @@ static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflec
 	HRESULT Result = DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(Utils.GetInitReference()));
 #elif PLATFORM_WINDOWS
 	dxc::DxcDllSupport& DxcDllHelper = GetDxcDllHelper();
-	HRESULT Result = DxcDllHelper.CreateInstance2(GetDxcMalloc(), CLSID_DxcUtils, Utils.GetInitReference());
+	HRESULT Result = DxcDllHelper.CreateInstance2(UE::ShaderCompilerCommon::GetDxcMalloc(), CLSID_DxcUtils, Utils.GetInitReference());
 #endif
 	if (!SUCCEEDED(Result))
 	{
