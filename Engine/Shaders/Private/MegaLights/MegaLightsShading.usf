@@ -184,6 +184,8 @@ float EstimateShadingConfidence(float WeightRatioSum)
 	return 0.0;
 }
 
+#ifdef ShadeLightSamplesCS
+
 /**
  * Upsample light samples and apply all lights per pixel to affected tiles
  */
@@ -540,6 +542,10 @@ void ShadeLightSamplesCS(
 	}
 }
 
+#endif // ShadeLightSamplesCS
+
+#ifdef ClearResolvedLightingCS
+
 /**
  * Clear some data for empty tiles, which won't be processed by ShadeLightSamplesCS
  */
@@ -562,3 +568,5 @@ void ClearResolvedLightingCS(
 		}
 	}
 }
+
+#endif // ClearResolvedLightingCS

@@ -351,8 +351,20 @@ namespace MegaLights
 
 	bool IsUsingClosestHZB(const FSceneViewFamily& ViewFamily)
 	{
-		return IsEnabled(ViewFamily)
-			&& (UseScreenTraces(EMegaLightsInput::GBuffer) || UseScreenTraces(EMegaLightsInput::HairStrands));
+		if (!IsEnabled(ViewFamily))
+		{
+			return false;
+		}
+
+		for (int32 InputType = 0; InputType < int32(EMegaLightsInput::Count); ++InputType)
+		{
+			if (UseScreenTraces(EMegaLightsInput(InputType)))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	bool IsUsingGlobalSDF(const FSceneViewFamily& ViewFamily)
@@ -1185,9 +1197,7 @@ void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracing(const FV
 
 	if (MegaLights::UseHardwareRayTracing(*View.Family) && MaterialMode != MegaLights::EMaterialMode::Disabled)
 	{
-		const bool bAnyDebugModeActive = MegaLights::GetDebugMode(EMegaLightsInput::GBuffer) != 0
-			|| MegaLights::GetDebugMode(EMegaLightsInput::HairStrands) != 0
-			|| MegaLights::IsVisualizeRaysEnabled();
+		const bool bAnyDebugModeActive = MegaLights::IsAnyDebugModeActive();
 
 		for (int32 DebugModeIt = 0; DebugModeIt < 2; ++DebugModeIt)
 		{
@@ -1222,9 +1232,7 @@ void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingLumenMate
 
 	if (MegaLights::UseHardwareRayTracing(*View.Family) && !MegaLights::UseInlineHardwareRayTracing(*View.Family))
 	{
-		const bool bAnyDebugModeActive = MegaLights::GetDebugMode(EMegaLightsInput::GBuffer) != 0
-			|| MegaLights::GetDebugMode(EMegaLightsInput::HairStrands) != 0
-			|| MegaLights::IsVisualizeRaysEnabled();
+		const bool bAnyDebugModeActive = MegaLights::IsAnyDebugModeActive();
 
 		// Opaque
 		for (int32 DebugModeIt = 0; DebugModeIt < 2; ++DebugModeIt)

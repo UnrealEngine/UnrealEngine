@@ -177,8 +177,11 @@ namespace MegaLights
 	bool UseWaveOps(EShaderPlatform ShaderPlatform);
 	EPixelFormat GetLightingDataFormat();
 
+	FMegaLightsViewState::FResources& GetViewState(const FViewInfo& View, EMegaLightsInput InputType);
+
 	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex, EShaderPlatform InPlatform);
 	int32 GetDebugMode(EMegaLightsInput Input);
+	bool IsAnyDebugModeActive();
 	int32 GetDebugTileClassificationMode();
 	EMegaLightsDebugTarget GetVisualizeLightComplexityTarget(const FViewInfo& View);
 	bool ShouldShowLightSamplingCostHeatmap(const FViewInfo& View, EMegaLightsInput InputType);

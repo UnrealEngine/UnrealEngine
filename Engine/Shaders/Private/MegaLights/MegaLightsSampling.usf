@@ -273,6 +273,8 @@ void SampleDirectionalLight(
 		DebugContext);
 }
 
+#ifdef GenerateLightSamplesCS
+
 #if DEBUG_MODE
 groupshared int SharedGridCellLightCount[2];
 groupshared int SharedLightLoopIterationCount[2];
@@ -719,6 +721,10 @@ void GenerateLightSamplesCS(
 	}
 }
 
+#endif // GenerateLightSamplesCS
+
+#ifdef ClearLightSamplesCS
+
 /**
  * Clear data for empty tiles, which won't be processed by GenerateLightSamplesCS
  */
@@ -748,3 +754,5 @@ void ClearLightSamplesCS(
 		}
 	}
 }
+
+#endif // ClearLightSamplesCS

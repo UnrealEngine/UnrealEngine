@@ -613,7 +613,7 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 
 		if (View.ViewState)
 		{
-			MegaLightsViewState = InputType == EMegaLightsInput::HairStrands ? &View.ViewState->MegaLights.HairStrands : &View.ViewState->MegaLights.GBuffer;
+			MegaLightsViewState = &MegaLights::GetViewState(View, InputType);
 
 			if (bVisualizeLightComplexityDump && MegaLightsViewState->DumpLightDataReadback)
 			{
@@ -880,7 +880,7 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 	{
 		if (View.ViewState)
 		{
-			FMegaLightsViewState::FResources& MegaLightsViewState = InputType == EMegaLightsInput::HairStrands ? View.ViewState->MegaLights.HairStrands : View.ViewState->MegaLights.GBuffer;
+			FMegaLightsViewState::FResources& MegaLightsViewState = MegaLights::GetViewState(View, InputType);
 
 			MegaLightsViewState.GeneralPurposeState = nullptr;
 			MegaLightsViewState.FrozenLightData = nullptr;

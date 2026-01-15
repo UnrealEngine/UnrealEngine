@@ -333,5 +333,7 @@ void DenoiserSpatialCS(
 			}
 		}
 	}
+	#else
+		#error "Missing DenoiserSpatialCS definition for INPUT_TYPE."
 	#endif
 }

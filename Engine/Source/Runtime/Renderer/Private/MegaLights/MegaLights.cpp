@@ -707,7 +707,8 @@ namespace MegaLights
 		}
 		else
 		{
-			return GetDownsampleFactorXY(EMegaLightsInput::Count, ShaderPlatform);
+			checkf(false, TEXT("MegaLight::GetDownsampleFactorXY not implemented"));
+			return FIntPoint(1, 1);
 		}
 	}
 
@@ -749,6 +750,23 @@ namespace MegaLights
 		}
 	}
 
+	FMegaLightsViewState::FResources& GetViewState(const FViewInfo& View, EMegaLightsInput InputType)
+	{
+		static FMegaLightsViewState::FResources DummyState;
+
+		if (View.ViewState)
+		{
+			switch (InputType)
+			{
+			case EMegaLightsInput::GBuffer: return View.ViewState->MegaLights.GBuffer;
+			case EMegaLightsInput::HairStrands: return View.ViewState->MegaLights.HairStrands;
+			default: checkf(false, TEXT("MegaLight::GetViewState not implemented for InputType")); return DummyState;
+			};
+		}
+
+		return DummyState;
+	}
+
 	int32 GetVisualizeLightLoopIterationsMode()
 	{
 		return FMath::Clamp(CVarMegaLightsDebugVisualizeLightLoopIterations.GetValueOnRenderThread(), 0, 2);
@@ -767,8 +785,19 @@ namespace MegaLights
 		{
 			case EMegaLightsInput::GBuffer: return CVarMegaLightsDebug.GetValueOnRenderThread();
 			case EMegaLightsInput::HairStrands: return CVarMegaLightsDebugHairStrands.GetValueOnRenderThread();
+			default: checkf(false, TEXT("MegaLight::GetDebugMode not implemented")); return 0;
 		};
-		return 0;
+	}
+
+	bool IsAnyDebugModeActive()
+	{
+		bool bAnyDebugModeActive = MegaLights::IsVisualizeRaysEnabled();
+		for (int32 InputType = 0; InputType < int32(EMegaLightsInput::Count); ++InputType)
+		{
+			bAnyDebugModeActive |= MegaLights::GetDebugMode(EMegaLightsInput(InputType)) != 0;
+		}
+
+		return bAnyDebugModeActive;
 	}
 
 	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex, EShaderPlatform InPlatform)
@@ -1172,17 +1201,18 @@ FRDGTextureRef FMegaLightsViewContext::TileClassificationMark(uint32 ShadingPass
 	FrontLayerTranslucencyGBuffer.FrontLayerTranslucencyNormal = nullptr;
 	FrontLayerTranslucencyGBuffer.FrontLayerTranslucencySceneDepth = nullptr;
 
-	StochasticLighting::EMaterialSource MaterialSource;
+	StochasticLighting::EMaterialSource MaterialSource = StochasticLighting::EMaterialSource::MAX;
 	switch (InputType)
 	{
+	case EMegaLightsInput::GBuffer:
+		MaterialSource = StochasticLighting::EMaterialSource::GBuffer;
+		break;
 	case EMegaLightsInput::HairStrands:
 		MaterialSource = StochasticLighting::EMaterialSource::HairStrands;
 		break;
 	default:
 		checkNoEntry();
-	case EMegaLightsInput::GBuffer:
-		MaterialSource = StochasticLighting::EMaterialSource::GBuffer;
-		break;
+		return nullptr;
 	}
 
 	FRDGTextureRef MegaLightsTileBitmask = GraphBuilder.CreateTexture(
@@ -1393,7 +1423,7 @@ void FMegaLightsViewContext::SetupStageOne(
 
 	if (View.ViewState)
 	{
-		const FMegaLightsViewState::FResources& MegaLightsViewState = InputType == EMegaLightsInput::HairStrands ? View.ViewState->MegaLights.HairStrands : View.ViewState->MegaLights.GBuffer;
+		const FMegaLightsViewState::FResources& MegaLightsViewState = MegaLights::GetViewState(View, InputType);
 		const FStochasticLightingViewState& StochasticLightingViewState = View.ViewState->StochasticLighting;
 
 		if (!View.bCameraCut 
@@ -1406,7 +1436,20 @@ void FMegaLightsViewContext::SetupStageOne(
 			HistoryVolumeVisibleLightHashViewSizeInTiles = MegaLightsViewState.HistoryVolumeVisibleLightHashViewSizeInTiles;
 			HistoryTranslucencyVolumeVisibleLightHashSizeInTiles = MegaLightsViewState.HistoryTranslucencyVolumeVisibleLightHashSizeInTiles;
 
-			if (InputType == EMegaLightsInput::HairStrands)
+			if (InputType == EMegaLightsInput::GBuffer)
+			{
+				// GBuffer uses StochasticLightingViewState
+				if (StochasticLightingViewState.SceneDepthHistory)
+				{
+					SceneDepthHistory = GraphBuilder.RegisterExternalTexture(StochasticLightingViewState.SceneDepthHistory);
+				}
+
+				if (StochasticLightingViewState.SceneNormalHistory)
+				{
+					SceneNormalAndShadingHistory = GraphBuilder.RegisterExternalTexture(StochasticLightingViewState.SceneNormalHistory);
+				}
+			}
+			else
 			{
 				if (MegaLightsViewState.SceneDepthHistory)
 				{
@@ -1416,18 +1459,6 @@ void FMegaLightsViewContext::SetupStageOne(
 				if (MegaLightsViewState.SceneNormalHistory)
 				{
 					SceneNormalAndShadingHistory = GraphBuilder.RegisterExternalTexture(MegaLightsViewState.SceneNormalHistory);
-				}
-			}
-			else
-			{
-				if (StochasticLightingViewState.SceneDepthHistory)
-				{
-					SceneDepthHistory = GraphBuilder.RegisterExternalTexture(StochasticLightingViewState.SceneDepthHistory);
-				}
-
-				if (StochasticLightingViewState.SceneNormalHistory)
-				{
-					SceneNormalAndShadingHistory = GraphBuilder.RegisterExternalTexture(StochasticLightingViewState.SceneNormalHistory);
 				}
 			}
 
@@ -1710,7 +1741,19 @@ void FMegaLightsViewContext::SetupStageTwo(
 	{
 		FRDGTextureRef MegaLightsTileBitmask = nullptr;
 
-		if (InputType == EMegaLightsInput::HairStrands)
+		if (InputType == EMegaLightsInput::GBuffer)
+		{
+			// Opaque was already tile classified
+			MegaLightsTileBitmask = LumenFrameTemporaries.MegaLightsTileBitmask.GetRenderTarget();
+			check(LumenFrameTemporaries.HistoryScreenParameters[ViewIndex]);
+			HistoryScreenParameters = *LumenFrameTemporaries.HistoryScreenParameters[ViewIndex];
+			HistoryScreenParameters.EncodedHistoryScreenCoordTexture = LumenFrameTemporaries.EncodedHistoryScreenCoord.GetRenderTarget();
+			HistoryScreenParameters.PackedPixelDataTexture = LumenFrameTemporaries.MegaLightsPackedPixelData.GetRenderTarget();
+			
+			// NormalHistory is a copy of current frame normal and will be used as history next frame
+			SceneWorldNormal = LumenFrameTemporaries.NormalHistory.GetRenderTarget();
+		}
+		else if (InputType == EMegaLightsInput::HairStrands)
 		{
 			// Create SceneDepth/SceneWorldNormal for populating history data
 			FRDGTextureDesc HairDepthDesc = DownsampledSceneDepth->Desc;
@@ -1744,15 +1787,7 @@ void FMegaLightsViewContext::SetupStageTwo(
 		}
 		else
 		{
-			// Opaque was already tile classified
-			MegaLightsTileBitmask = LumenFrameTemporaries.MegaLightsTileBitmask.GetRenderTarget();
-			check(LumenFrameTemporaries.HistoryScreenParameters[ViewIndex]);
-			HistoryScreenParameters = *LumenFrameTemporaries.HistoryScreenParameters[ViewIndex];
-			HistoryScreenParameters.EncodedHistoryScreenCoordTexture = LumenFrameTemporaries.EncodedHistoryScreenCoord.GetRenderTarget();
-			HistoryScreenParameters.PackedPixelDataTexture = LumenFrameTemporaries.MegaLightsPackedPixelData.GetRenderTarget();
-
-			// NormalHistory is a copy of current frame normal and will be used as history next frame
-			SceneWorldNormal = LumenFrameTemporaries.NormalHistory.GetRenderTarget();
+			checkNoEntry();
 		}
 
 		{
@@ -1841,12 +1876,7 @@ void FMegaLightsViewContext::MarkVSMPages(
 {
 	if (bUseVSM && MegaLights::IsMarkingVSMPages())
 	{
-		// TODO: VSM marking for hair strands
-		if (InputType == EMegaLightsInput::HairStrands)
-		{
-			UE_LOG(LogRenderer, Warning, TEXT("MegaLights VSM marking is not yet implemented for HairStrands. Disable with r.MegaLights.VSM.MarkPages."));
-		}
-		else
+		if (InputType == EMegaLightsInput::GBuffer)
 		{
 			MegaLights::MarkVSMPages(
 				View, ViewIndex,
@@ -1857,6 +1887,15 @@ void FMegaLightsViewContext::MarkVSMPages(
 				LightSampleRays,
 				MegaLightsParameters,
 				InputType);
+		}
+		else if (InputType == EMegaLightsInput::HairStrands)
+		{
+			// TODO: VSM marking for hair strands
+			UE_LOG(LogRenderer, Warning, TEXT("MegaLights VSM marking is not yet implemented for HairStrands. Disable with r.MegaLights.VSM.MarkPages."));
+		}
+		else
+		{
+			checkNoEntry();
 		}
 	}
 }
@@ -2064,7 +2103,7 @@ TSharedPtr<FMegaLightsFrameTemporaries> FDeferredShadingSceneRenderer::CreateMeg
 			bUseVSM);
 
 		FMegaLightsViewContext& ViewContext = MegaLightsFrameTemporaries->ViewContexts.Add_GetRef(InitContext);
-		FMegaLightsViewContext& ViewContextsHairStrands = MegaLightsFrameTemporaries->ViewContextsHairStrands.Add_GetRef(InitContext);
+		FMegaLightsViewContext& ViewContextHairStrands = MegaLightsFrameTemporaries->ViewContextsHairStrands.Add_GetRef(InitContext);
 
 		ViewContext.SetupStageOne(
 			ShouldRenderVolumetricFog(),
@@ -2124,7 +2163,7 @@ void FDeferredShadingSceneRenderer::GenerateMegaLightsSamples(
 		const bool bHairStrands = HairStrands::HasViewHairStrandsData(View) && CVarMegaLightsEnableHairStrands.GetValueOnRenderThread() > 0;
 		
 		FMegaLightsViewContext& ViewContext = MegaLightsFrameTemporaries->ViewContexts[ViewIndex];
-		FMegaLightsViewContext& ViewContextsHairStrands = MegaLightsFrameTemporaries->ViewContextsHairStrands[ViewIndex];
+		FMegaLightsViewContext& ViewContextHairStrands = MegaLightsFrameTemporaries->ViewContextsHairStrands[ViewIndex];
 
 		{
 			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bHairStrands, "GBuffer");
@@ -2146,17 +2185,17 @@ void FDeferredShadingSceneRenderer::GenerateMegaLightsSamples(
 		{
 			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bHairStrands, "HairStrands");
 
-			ViewContextsHairStrands.SetupStageOne(
+			ViewContextHairStrands.SetupStageOne(
 				false /*bShouldRenderVolumetricFog*/,
 				false /*bShouldRenderTranslucencyVolume*/,
 				MegaLightsFrameTemporaries->BlueNoiseUniformBuffer,
 				EMegaLightsInput::HairStrands);
 
-			ViewContextsHairStrands.SetupStageTwo(LightingChannelsTexture, LumenFrameTemporaries, ComputePassFlags);
+			ViewContextHairStrands.SetupStageTwo(LightingChannelsTexture, LumenFrameTemporaries, ComputePassFlags);
 
-			ViewContextsHairStrands.GenerateSamples(LightingChannelsTexture, 0 /* ShadingPassIndex */, ComputePassFlags);
+			ViewContextHairStrands.GenerateSamples(LightingChannelsTexture, 0 /* ShadingPassIndex */, ComputePassFlags);
 
-			ViewContextsHairStrands.MarkVSMPages(VirtualShadowMapArray);
+			ViewContextHairStrands.MarkVSMPages(VirtualShadowMapArray);
 		}
 	}
 

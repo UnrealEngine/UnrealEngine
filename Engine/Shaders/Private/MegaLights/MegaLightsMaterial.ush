@@ -26,10 +26,6 @@
 #define INPUT_TYPE_GBUFFER 0
 #define INPUT_TYPE_HAIRSTRANDS 1
 
-#ifndef INPUT_TYPE
-	#define INPUT_TYPE INPUT_TYPE_GBUFFER
-#endif
-
 struct FMegaLightsMaterial
 {
 	float  Depth;
@@ -101,6 +97,7 @@ struct FMegaLightsMaterial
 	#endif
 };
 
+#ifdef INPUT_TYPE
 FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForceSimpleShading = false, uint SampleIt=0)
 #if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 {
@@ -322,6 +319,9 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 
 	return Out;
 }
+#else
+	#error "Missing LoadMaterial definition for INPUT_TYPE."
+#endif
 #endif
 
 struct FDenoisingModulateFactors

@@ -382,7 +382,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 
 	if (View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
 	{
-		FMegaLightsViewState::FResources& MegaLightsViewState = InputType == EMegaLightsInput::HairStrands ? View.ViewState->MegaLights.HairStrands : View.ViewState->MegaLights.GBuffer;
+		FMegaLightsViewState::FResources& MegaLightsViewState = MegaLights::GetViewState(View, InputType);
 
 		MegaLightsViewState.HistoryVisibleLightHashViewMinInTiles = VisibleLightHashViewMinInTiles;
 		MegaLightsViewState.HistoryVisibleLightHashViewSizeInTiles = VisibleLightHashViewSizeInTiles;
@@ -436,8 +436,9 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 			MegaLightsViewState.TranslucencyVolume1VisibleLightHashHistory = nullptr;
 		}
 
-		// Scene Depth/Normal history
-		if (InputType == EMegaLightsInput::HairStrands)
+		// Extract Scene Depth/Normal history
+		// GBuffer uses StochasticLightingViewState so we can skip extracting history resources here
+		if (InputType != EMegaLightsInput::GBuffer)
 		{
 			if (SceneDepth)
 			{
