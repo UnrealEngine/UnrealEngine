@@ -2232,6 +2232,24 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 		ensureMsgf(bArchetypeReinstanced, TEXT("Reinstancing non-actor (%s); failed to resolve archetype object - property values may be lost."), *OldObject->GetPathName());
 	}
 
+	// Prepares OldObject for cleanup and adds an entry for NewUObject to the replacement map.
+	auto ReplaceObjectHelper_Finalize = [&OldToNewInstanceMap](UObject* OldObject, UObject* NewUObject)
+	{
+		OldObject->ClearFlags(RF_Standalone);
+		OldObject->RemoveFromRoot();
+		OldObject->MarkAsGarbage();
+		ForEachObjectWithOuter(OldObject,
+			[](UObject* ObjectInOuter)
+			{
+				ObjectInOuter->ClearFlags(RF_Standalone);
+				ObjectInOuter->RemoveFromRoot();
+				ObjectInOuter->MarkAsGarbage();
+			}
+		, true, RF_NoFlags, EInternalObjectFlags::Garbage);
+
+		OldToNewInstanceMap.Add(OldObject, NewUObject);
+	};
+
 	EObjectFlags OldFlags = OldObject->GetFlags();
 	UPackage* OldExternalPackage = OldObject->GetExternalPackage();
 
@@ -2275,8 +2293,27 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 		// Check to make sure our original outer hasn't already been reinstanced:
 		if (UObject* const* ReinstancedOuter = OldToNewInstanceMap.Find(DestinationOuter))
 		{
-			// Our outer has been replaced, use the newer object:
-			DestinationOuter = *ReinstancedOuter;
+			if (*ReinstancedOuter != nullptr)
+			{
+				// Our outer has been replaced, use the newer object:
+				DestinationOuter = *ReinstancedOuter;
+			}
+			else
+			{	
+				// Our outer has been replaced with NULL, which implies that it was not reinstanced, but we may have added it to the map to ensure that references to it get replaced with NULL (see ReplaceInstancesOfClass_Inner).
+				if (UNLIKELY(IsValid(DestinationOuter)))
+				{
+					// The outer is still valid, so we'll reuse it as the scope for reinstancing the old object below. This would generally not be expected, so emit a warning, but allow it to pass just in case, to avoid losing data.
+					UE_LOG(LogBlueprint, Warning, TEXT("ReplaceObjectHelper(): OldObject (%s) has an outer that was replaced with NULL, but is still valid for instancing."), *GetFullNameSafe(OldObject));
+				}
+				else
+				{
+					// The outer is either missing or pending garbage collection, so there is no need to replace inner objects at this scope. But we do need to update the replacement map so any references to it are replaced with NULL.
+					UE_LOG(LogBlueprint, Log, TEXT("ReplaceObjectHelper(): OldObject (%s) will not be replaced because its outer is no longer valid and was not reinstanced."), *GetFullNameSafe(OldObject));
+					ReplaceObjectHelper_Finalize(OldObject, nullptr);
+					return;
+				}
+			}
 
 			// since we're changing the destination outer, make sure that there's no chance of collision with
 			// another object:
@@ -2291,6 +2328,9 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 					REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 			}
 		}
+
+		// Expected to be non-NULL at this point.
+		checkf(DestinationOuter != nullptr, TEXT("Attempting to reinstance OldObject (%s) with a NULL DestinationOuter."), *GetFullNameSafe(OldObject));
 
 		FObjectInstancingGraph PrePopulatedInstancingGraph;
 		const bool bUsePrePopulatedInstancingGraph = PrePopulateInstancingGraphForArchetype(PrePopulatedInstancingGraph, OldObject, NewArchetype, &OldToNewInstanceMap);
@@ -2346,19 +2386,7 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 		}
 	}
 
-	OldObject->ClearFlags(RF_Standalone);
-	OldObject->RemoveFromRoot();
-	OldObject->MarkAsGarbage();
-	ForEachObjectWithOuter(OldObject, 
-		[](UObject* ObjectInOuter)
-		{
-			ObjectInOuter->ClearFlags(RF_Standalone);
-			ObjectInOuter->RemoveFromRoot();
-			ObjectInOuter->MarkAsGarbage();
-		}
-		, true, RF_NoFlags, EInternalObjectFlags::Garbage);
-
-	OldToNewInstanceMap.Add(OldObject, NewUObject);
+	ReplaceObjectHelper_Finalize(OldObject, NewUObject);
 
 	if (bIsComponent)
 	{
