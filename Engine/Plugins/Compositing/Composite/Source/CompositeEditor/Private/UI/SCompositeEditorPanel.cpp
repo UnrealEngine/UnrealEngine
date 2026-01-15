@@ -63,6 +63,23 @@ public:
 	{
 		PropertyHandle = InPropertyHandle;
 
+		XPropertyHandle = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIntPoint, X));
+		YPropertyHandle = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIntPoint, Y));
+
+		FIntPoint InitialResolution = FIntPoint::ZeroValue;
+		FPropertyAccess::Result XResult = XPropertyHandle->GetValue(InitialResolution.X);
+		FPropertyAccess::Result YResult = YPropertyHandle->GetValue(InitialResolution.Y);
+
+		int32 InitialResolutionIndex = NamedResolutions.IndexOfByPredicate([&InitialResolution](const FNamedResolutionPtr& NamedResolution)
+		{
+			return NamedResolution->Resolution == InitialResolution;
+		});
+
+		if (InitialResolutionIndex == INDEX_NONE)
+		{
+			InitialResolutionIndex = NamedResolutions.Num() - 1;
+		}
+		
 		InHeaderRow
 		.NameContent()
 		[
@@ -80,7 +97,7 @@ public:
 					.ToolTipText(InItem->ToolTip);
 			})
 			.OnSelectionChanged(this, &FResolutionTypeCustomization::SetResolution)
-			.InitiallySelectedItem(NamedResolutions[1])
+			.InitiallySelectedItem(NamedResolutions[InitialResolutionIndex])
 			[
 				SNew(STextBlock)
 				.Font(IDetailLayoutBuilder::GetDetailFont())
@@ -100,9 +117,6 @@ public:
 
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& InChildBuilder, IPropertyTypeCustomizationUtils& InCustomizationUtils) override
 	{
-		XPropertyHandle = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIntPoint, X));
-		YPropertyHandle = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIntPoint, Y));
-
 		InChildBuilder.AddCustomRow(InPropertyHandle->GetPropertyDisplayName())
 		.NameContent()
 		[
