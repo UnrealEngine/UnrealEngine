@@ -140,8 +140,8 @@ static void EditableGroomGroupToHairDescription(FHairDescription& OutHairDescrip
 	bool bHasTripleWeights = false;
 	for (const FEditableHairStrand& Strands : In)
 	{
-		bHasTripleWeights = Strands.GuideIDs[0] != -1 && Strands.GuideIDs[1] != -1 && Strands.GuideIDs[2] != -1;
-		bHasSingleWeights = Strands.GuideIDs[0] != -1;
+		bHasTripleWeights = bHasTripleWeights || (Strands.GuideIDs[0] != -1 && Strands.GuideIDs[1] != -1 && Strands.GuideIDs[2] != -1);
+		bHasSingleWeights = bHasSingleWeights || (Strands.GuideIDs[0] != -1);
 	}
 
 	for (const FEditableHairStrand& Strands : In)
