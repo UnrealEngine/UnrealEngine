@@ -204,7 +204,9 @@ bool FDisplayClusterRenderTargetManager::AllocateRenderFrameResources(FViewport*
 						TSharedPtr<FDisplayClusterViewportResource, ESPMode::ThreadSafe>& ReallocResource = ViewportIt->GetViewportResourcesImpl(EDisplayClusterViewportResource::InputShaderResources)[ContextNum];
 						if (!ReallocResource.IsValid() || !EnumHasAnyFlags(ReallocResource->GetResourceState(), EDisplayClusterViewportResourceState::DisableReallocate))
 						{
-							ReallocResource = ResourcesPool->AllocateResource(EmptyString, ContextSize, CustomFormat, EDisplayClusterViewportResourceSettingsFlags::ResolveTargetableTexture | CustomFlags);
+							ReallocResource = ResourcesPool->AllocateResource(EmptyString, ContextSize, CustomFormat,
+								EDisplayClusterViewportResourceSettingsFlags::RenderTargetableTexture // 'InputShader' resource can be used as RTT.
+								| EDisplayClusterViewportResourceSettingsFlags::ResolveTargetableTexture | CustomFlags);
 							ImplViewportTextureResourceLogging(ViewportIt, ContextNum, TEXT("InputShader"), ViewportIt->GetViewportResources(EDisplayClusterViewportResource::InputShaderResources)[ContextNum]);
 						}
 					}

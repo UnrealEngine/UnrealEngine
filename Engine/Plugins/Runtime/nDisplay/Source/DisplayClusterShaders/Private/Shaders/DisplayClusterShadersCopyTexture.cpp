@@ -381,6 +381,11 @@ namespace UE::DisplayClusterShaders::Private
 				return false;
 			}
 
+#if UE_BUILD_DEBUG
+			// Dest should be RTT (debug purpose)
+			check(EnumHasAnyFlags(DestTexture->GetDesc().Flags, ETextureCreateFlags::RenderTargetable));
+#endif
+
 			const FIntPoint& SrcTextureSize = SrcTexture->GetDesc().Extent;
 			const FIntPoint& DestTextureSize = DestTexture->GetDesc().Extent;
 
