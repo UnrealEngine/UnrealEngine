@@ -30,8 +30,8 @@ namespace UE::Editor::Outliner
 
 		// TEDS UI info
 		TArray<TWeakObjectPtr<const UScriptStruct>> ColumnTypes;
-		TSharedPtr<FTypedElementWidgetConstructor> HeaderWidgetConstructor;
-		TSharedPtr<FTypedElementWidgetConstructor> CellWidgetConstructor;
+		DataStorage::IUiProvider::FWidgetConstructorPtr HeaderWidgetConstructor;
+		DataStorage::IUiProvider::FWidgetConstructorPtr CellWidgetConstructor;
 
 		// Fallbacks to work with legacy columns
 		TSharedPtr<ISceneOutlinerColumn> FallbackColumn;

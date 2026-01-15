@@ -496,11 +496,11 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateThumbnailWid
 {
 	using namespace UE::Editor::DataStorage;
 
-	TSharedPtr<FTypedElementWidgetConstructor> OutThumbnailWidgetConstructorPtr;
+	IUiProvider::FWidgetConstructorPtr OutThumbnailWidgetConstructorPtr;
 
-	auto AssignThumbnailWidgetToColumn = [&OutThumbnailWidgetConstructorPtr] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+	auto AssignThumbnailWidgetToColumn = [&OutThumbnailWidgetConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 	{
-		OutThumbnailWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+		OutThumbnailWidgetConstructorPtr = WidgetConstructor;
 		return false;
 	};
 	
@@ -573,11 +573,11 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateItemTypeWidg
 {
 	using namespace UE::Editor::DataStorage;
 
-	TSharedPtr<FTypedElementWidgetConstructor> OutItemTypeWidgetConstructorPtr;
+	IUiProvider::FWidgetConstructorPtr OutItemTypeWidgetConstructorPtr;
 
-	auto AssignItemTypeWidgetToColumn = [&OutItemTypeWidgetConstructorPtr] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+	auto AssignItemTypeWidgetToColumn = [&OutItemTypeWidgetConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 	{
-		OutItemTypeWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+		OutItemTypeWidgetConstructorPtr = MoveTemp(WidgetConstructor);;
 		return false;
 	};
 

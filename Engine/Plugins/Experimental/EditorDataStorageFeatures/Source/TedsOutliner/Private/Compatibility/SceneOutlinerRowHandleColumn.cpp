@@ -27,9 +27,8 @@ FSceneOutlinerRowHandleColumn::FSceneOutlinerRowHandleColumn(ISceneOutliner& Sce
 void FSceneOutlinerRowHandleColumn::CreateWidgetConstructor()
 {
 	using namespace UE::Editor::DataStorage;
-	auto AssignWidgetToColumn = [this](TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+	auto AssignWidgetToColumn = [this](IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 	{
-		TSharedPtr<FTypedElementWidgetConstructor> WidgetConstructor(Constructor.Release());
 		TableViewerColumn = MakeShared<FTedsTableViewerColumn>(TEXT("Row Handle"), WidgetConstructor);
 		return false;
 	};

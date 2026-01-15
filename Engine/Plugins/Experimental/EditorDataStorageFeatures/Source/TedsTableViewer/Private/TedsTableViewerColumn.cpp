@@ -20,8 +20,8 @@
 
 namespace UE::Editor::DataStorage
 {
-	FTedsTableViewerColumn::FTedsTableViewerColumn(const FName& InColumnName, const TSharedPtr<FTypedElementWidgetConstructor>& InCellWidgetConstructor,
-		const TArray<TWeakObjectPtr<const UScriptStruct>>& InMatchedColumns, const TSharedPtr<FTypedElementWidgetConstructor>& InHeaderWidgetConstructor,
+	FTedsTableViewerColumn::FTedsTableViewerColumn(const FName& InColumnName, const IUiProvider::FWidgetConstructorPtr& InCellWidgetConstructor,
+		const TArray<TWeakObjectPtr<const UScriptStruct>>& InMatchedColumns, const IUiProvider::FWidgetConstructorPtr& InHeaderWidgetConstructor,
 		const FMetaData& InWidgetMetaData, const TArray<TSharedPtr<FColumnMetaData>>& InColumnMetaData)
 		: ColumnName(InColumnName)
 		, CellWidgetConstructor(InCellWidgetConstructor)
@@ -64,7 +64,7 @@ namespace UE::Editor::DataStorage
 	{
 		TSharedPtr<SWidget> RowWidget;
 
-		if (Storage->IsRowAssigned(InRowHandle))
+		if (CellWidgetConstructor && Storage->IsRowAssigned(InRowHandle))
 		{
 			const RowHandle UiRowHandle = Storage->AddRow(Storage->FindTable(TableViewerUtils::GetWidgetTableName()));
 
@@ -322,6 +322,11 @@ namespace UE::Editor::DataStorage
 
 	void FTedsTableViewerColumn::UpdateWidgets()
 	{
+		if (!CellWidgetConstructor)
+		{
+			return;
+		}
+		
 		// Remove any widget rows that don't actually need an update
 		RowsToUpdate = RowsToUpdate.FilterByPredicate([this](const TPair<RowHandle, bool>& Pair) -> bool
 		{

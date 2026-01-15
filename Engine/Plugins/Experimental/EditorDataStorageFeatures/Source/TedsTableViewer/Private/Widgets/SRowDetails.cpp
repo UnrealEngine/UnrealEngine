@@ -80,9 +80,9 @@ namespace UE::Editor::DataStorage
 			
 			DataStorageUi->CreateWidgetConstructors(PurposeRow, IUiProvider::EMatchApproach::LongestMatch,
 					Columns, {}, [this, Row](
-						TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> Columns)
+						IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> Columns)
 					{
-						Items.Add(MakeShared<FRowDetailsItem>(nullptr, MoveTemp(Constructor), Row));
+						Items.Add(MakeShared<FRowDetailsItem>(nullptr, MoveTemp(WidgetConstructor), Row));
 						return true;
 					});
 			
@@ -93,7 +93,7 @@ namespace UE::Editor::DataStorage
 				{
 					DataStorageUi->CreateWidgetConstructors(DataStorageUi->FindPurpose(DataStorageUi->GetDefaultWidgetPurposeID()), {},
 						[this, Column, Row](
-							TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> Columns)
+							IUiProvider::FWidgetConstructorPtr Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> Columns)
 						{
 							Items.Add(MakeShared<FRowDetailsItem>(Column, MoveTemp(Constructor), Row));
 							return true;
@@ -176,7 +176,7 @@ namespace UE::Editor::DataStorage
 
 	// FRowDetailsItem
 	FRowDetailsItem::FRowDetailsItem(const TWeakObjectPtr<const UScriptStruct>& InColumnType,
-		TUniquePtr<FTypedElementWidgetConstructor> InWidgetConstructor, RowHandle InRow)
+		IUiProvider::FWidgetConstructorPtr InWidgetConstructor, RowHandle InRow)
 		: ColumnType(InColumnType)
 		, WidgetConstructor(MoveTemp(InWidgetConstructor))
 		, Row(InRow)

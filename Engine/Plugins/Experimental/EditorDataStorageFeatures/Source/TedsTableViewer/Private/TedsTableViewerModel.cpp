@@ -229,11 +229,9 @@ namespace UE::Editor::DataStorage
 		
 		// Lambda to create the constructor for a given list of columns
 		auto ColumnConstructor = [this, &IndexOffset, &NewColumnMap, HeaderWidgetPurposeRow](
-			TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumns)
+			IUiProvider::FWidgetConstructorPtr CellConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumns)
 			{
-				TSharedPtr<FTypedElementWidgetConstructor> CellConstructor(Constructor.Release());
-
-				TSharedPtr<FTypedElementWidgetConstructor> HeaderConstructor =
+				IUiProvider::FWidgetConstructorPtr HeaderConstructor =
 					TableViewerUtils::CreateHeaderWidgetConstructor(*StorageUi, FColumnsMetaDataView(ColumnMetaData), MatchedColumns, HeaderWidgetPurposeRow);
 			
 				FName NameId = TableViewerUtils::FindLongestMatchingName(MatchedColumns, IndexOffset);

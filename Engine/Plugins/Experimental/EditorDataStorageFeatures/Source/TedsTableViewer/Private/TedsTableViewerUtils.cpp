@@ -105,22 +105,22 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 		return VerifiedColumnTypes;
 	}
 
-	TSharedPtr<FTypedElementWidgetConstructor> CreateHeaderWidgetConstructor(IUiProvider& StorageUi,
+	IUiProvider::FWidgetConstructorPtr CreateHeaderWidgetConstructor(IUiProvider& StorageUi,
 		const FMetaDataView& InMetaData, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes, RowHandle PurposeRow)
 	{
 		using MatchApproach = IUiProvider::EMatchApproach;
 
 		TArray<TWeakObjectPtr<const UScriptStruct>> VerifiedColumnTypes = CreateVerifiedColumnTypeArray(ColumnTypes);
-		TSharedPtr<FTypedElementWidgetConstructor> Constructor = nullptr;
+		IUiProvider::FWidgetConstructorPtr Constructor = nullptr;
 
 		StorageUi.CreateWidgetConstructors(PurposeRow, MatchApproach::ExactMatch, VerifiedColumnTypes, InMetaData,
-				[&Constructor, ColumnTypes](
-					TUniquePtr<FTypedElementWidgetConstructor> CreatedConstructor, 
+				[&Constructor, VerifiedColumnTypes](
+					IUiProvider::FWidgetConstructorPtr WidgetConstructor, 
 					TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumnTypes)
 				{
-					if (ColumnTypes.Num() == MatchedColumnTypes.Num())
+					if (VerifiedColumnTypes.Num() == MatchedColumnTypes.Num())
 					{
-						Constructor = TSharedPtr<FTypedElementWidgetConstructor>(CreatedConstructor.Release());
+						Constructor = MoveTemp(WidgetConstructor);
 					}
 					// Either this was the exact match so no need to search further or the longest possible chain didn't match so the next ones will 
 					// always be shorter in both cases just return.

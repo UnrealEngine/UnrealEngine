@@ -101,10 +101,9 @@ namespace UE::Editor::DataStorage
 		// of columns
 		TSharedPtr<FTedsTableViewerColumn> Column;
 		
-		auto AssignWidgetToColumn = [&Column](TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> InMatchedColumns)
+		auto AssignWidgetToColumn = [&Column](IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> InMatchedColumns)
 		{
 			TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumnsCopy(InMatchedColumns);
-			TSharedPtr<FTypedElementWidgetConstructor> WidgetConstructor(Constructor.Release());
 			Column = MakeShared<FTedsTableViewerColumn>(TEXT("TileView"), WidgetConstructor, MatchedColumnsCopy);
 			return false;
 		};

@@ -86,7 +86,7 @@ namespace UE::Editor::DataStorage::Widgets
 				// First we set the widget reference on the column
 				WidgetReferenceColumn->Widget = InContent;
 
-				if (TSharedPtr<FTypedElementWidgetConstructor> Constructor = WidgetReferenceColumn->WidgetConstructor.Pin())
+				if (IUiProvider::FWidgetConstructorPtr Constructor = WidgetReferenceColumn->WidgetConstructor.Pin())
 				{
 					TConstArrayView<const UScriptStruct*> AdditionalColumns = Constructor->GetAdditionalColumnsList();
 					

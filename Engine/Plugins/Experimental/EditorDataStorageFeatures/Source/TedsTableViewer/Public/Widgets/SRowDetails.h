@@ -23,12 +23,12 @@ namespace UE::Editor::DataStorage
 		TWeakObjectPtr<const UScriptStruct> ColumnType;
 
 		// Widget for the column
-		TUniquePtr<FTypedElementWidgetConstructor> WidgetConstructor;
+		IUiProvider::FWidgetConstructorPtr WidgetConstructor;
 		
 		RowHandle Row = InvalidRowHandle;
 		RowHandle WidgetRow = InvalidRowHandle;
 
-		FRowDetailsItem(const TWeakObjectPtr<const UScriptStruct>& InColumnType, TUniquePtr<FTypedElementWidgetConstructor> InWidgetConstructor,
+		FRowDetailsItem(const TWeakObjectPtr<const UScriptStruct>& InColumnType, IUiProvider::FWidgetConstructorPtr InWidgetConstructor,
 			RowHandle InRow);
 	};
 	

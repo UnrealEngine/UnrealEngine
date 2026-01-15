@@ -69,18 +69,18 @@ TSharedPtr<SWidget> FContentBrowserListViewNameWidgetConstructor::CreateWidget(U
 			ParentWidgetRowHandle = ParentWidgetRow->Parent;
 		}
 
-		TSharedPtr<FTypedElementWidgetConstructor> OutThumbnailWidgetConstructorPtr;
-		TSharedPtr<FTypedElementWidgetConstructor> OutLabelWidgetConstructorPtr;
+		IUiProvider::FWidgetConstructorPtr OutThumbnailWidgetConstructorPtr;
+		IUiProvider::FWidgetConstructorPtr OutLabelWidgetConstructorPtr;
 
-		auto AssignThumbnailWidgetToColumn = [&OutThumbnailWidgetConstructorPtr] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+		auto AssignThumbnailWidgetToColumn = [&OutThumbnailWidgetConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 		{
-			OutThumbnailWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+			OutThumbnailWidgetConstructorPtr = MoveTemp(WidgetConstructor);;
 			return false;
 		};
 
-		auto AssignLabelWidgetToColumn = [&OutLabelWidgetConstructorPtr] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+		auto AssignLabelWidgetToColumn = [&OutLabelWidgetConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 		{
-			OutLabelWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+			OutLabelWidgetConstructorPtr = MoveTemp(WidgetConstructor);;
 			return false;
 		};
 

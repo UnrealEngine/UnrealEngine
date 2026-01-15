@@ -108,7 +108,7 @@ namespace QueryUtils
 
 namespace LabelWidgetUtils
 {
-	static TUniquePtr<FTypedElementWidgetConstructor> CreateLabelWidgetConstructorInternal(
+	static IUiProvider::FWidgetConstructorPtr CreateLabelWidgetConstructorInternal(
 			const DataStorage::ICoreProvider& Storage,
 			DataStorage::IUiProvider& StorageUi,
 			const DataStorage::IUiProvider::FPurposeID& Purpose,
@@ -121,11 +121,11 @@ namespace LabelWidgetUtils
 			ColumnTypes.Add(&ColumnType);
 		});
 	
-		TUniquePtr<FTypedElementWidgetConstructor> WidgetConstructor;
+		IUiProvider::FWidgetConstructorPtr WidgetConstructor;
 		StorageUi.CreateWidgetConstructors(StorageUi.FindPurpose(Purpose), DataStorage::IUiProvider::EMatchApproach::LongestMatch, ColumnTypes, {},
-			[&WidgetConstructor](TUniquePtr<FTypedElementWidgetConstructor> CreatedConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+			[&WidgetConstructor](IUiProvider::FWidgetConstructorPtr InWidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 			{
-				WidgetConstructor = MoveTemp(CreatedConstructor);
+				WidgetConstructor = MoveTemp(InWidgetConstructor);
 				// Either this was the exact match so no need to search further or the longest possible chain didn't match so the next ones will 
 				// always be shorter in both cases just return.
 				return false;
@@ -404,7 +404,7 @@ TSharedRef<SWidget> FTedsOutlinerImpl::CreateLabelWidget(
 	const STableRow<FSceneOutlinerTreeItemPtr>& RowItem,
 	bool bInteractable)
 {
-	TUniquePtr<FTypedElementWidgetConstructor> WidgetConstructor = LabelWidgetUtils::CreateLabelWidgetConstructorInternal(Storage, StorageUi, Purpose, TargetRow);
+	IUiProvider::FWidgetConstructorPtr WidgetConstructor = LabelWidgetUtils::CreateLabelWidgetConstructorInternal(Storage, StorageUi, Purpose, TargetRow);
 	if (!WidgetConstructor)
 	{
 		return SNullWidget::NullWidget;
@@ -572,10 +572,8 @@ void FTedsOutlinerImpl::RegenerateColumns()
 
 	int32 IndexOffset = 0;
 	auto ColumnConstructor = [this, ColumnQueryColumn, TedsOutlinerColumn, MetaDataView, &IndexOffset, HeaderPurposeRow, Dealiaser](
-		TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes)
+		IUiProvider::FWidgetConstructorPtr CellConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes)
 		{
-			TSharedPtr<FTypedElementWidgetConstructor> CellConstructor(Constructor.Release());
-
 			/* If we have a fallback column for this query, remove it, take over it's priority and 
 			 * replace it with the TEDS column. But also allow the TEDS-Outliner column to fallback to it for
 			 * data not in TEDS yet.
@@ -603,7 +601,7 @@ void FTedsOutlinerImpl::RegenerateColumns()
 					FCreateSceneOutlinerColumn::CreateLambda(
 						[this, ColumnQueryColumn, TedsOutlinerColumn, MetaDataView, NameId, &ColumnTypes, CellConstructor, FallbackColumnPtr, HeaderPurposeRow, Dealiaser](ISceneOutliner&)
 						{
-							TSharedPtr<FTypedElementWidgetConstructor> HeaderConstructor = 
+							IUiProvider::FWidgetConstructorPtr HeaderConstructor = 
 								UE::Editor::DataStorage::TableViewerUtils::CreateHeaderWidgetConstructor(*StorageUi, MetaDataView, ColumnTypes, HeaderPurposeRow);
 
 							DataStorage::FTedsTableViewerColumn::FSortHandler SortDelegates

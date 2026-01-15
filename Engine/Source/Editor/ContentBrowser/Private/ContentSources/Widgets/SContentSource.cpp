@@ -61,11 +61,11 @@ namespace UE::Editor::ContentBrowser
 		using namespace UE::Editor::DataStorage;
 
 		// Otherwise we display any widget constructors registered for the "ContentBrowser.AssetView" purpose currently
-		TSharedPtr<FTypedElementWidgetConstructor> AssetViewWidgetConstructor;
+		IUiProvider::FWidgetConstructorPtr AssetViewWidgetConstructor;
 
-		auto AssignWidgetToColumn = [&AssetViewWidgetConstructor] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+		auto AssignWidgetToColumn = [&AssetViewWidgetConstructor] (IUiProvider::FWidgetConstructorPtr Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 		{
-			AssetViewWidgetConstructor = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+			AssetViewWidgetConstructor = MoveTemp(Constructor);;
 			return false;
 		};
 

@@ -49,10 +49,10 @@ TSharedPtr<SWidget> FAssetPreviewBaseInfoWidgetConstructor::CreateWidget(UE::Edi
 	{
 		const FName NamePurposeTableName = TEXT("Editor_WidgetTable");
 
-		TSharedPtr<FTypedElementWidgetConstructor> OutNameWidgetConstructorPtr;
-		auto AssignNameWidgetToColumn = [&OutNameWidgetConstructorPtr] (TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+		IUiProvider::FWidgetConstructorPtr OutNameWidgetConstructorPtr;
+		auto AssignNameWidgetToColumn = [&OutNameWidgetConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 		{
-			OutNameWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>(Constructor.Release());
+			OutNameWidgetConstructorPtr = MoveTemp(WidgetConstructor);;
 			return false;
 		};
 
@@ -90,20 +90,23 @@ TSharedPtr<SWidget> FAssetPreviewBaseInfoWidgetConstructor::CreateWidget(UE::Edi
 	FText AssetClassName = FText::GetEmpty();
 	if (DataStorage->HasColumns<FAssetTag>(TargetRow))
 	{
-		FAssetData AssetData = DataStorage->GetColumn<FAssetDataColumn_Experimental>(TargetRow)->AssetData;
-		if (const UClass* AssetClass = AssetData.GetClass())
+		if (FAssetDataColumn_Experimental* AssetDataColumn = DataStorage->GetColumn<FAssetDataColumn_Experimental>(TargetRow))
 		{
-			AssetClassName = AssetClass->GetDisplayNameText();
-			Icon = FSlateIconFinder::FindIconForClass(AssetClass);
+			FAssetData AssetData = AssetDataColumn->AssetData;
+			if (const UClass* AssetClass = AssetData.GetClass())
+			{
+				AssetClassName = AssetClass->GetDisplayNameText();
+				Icon = FSlateIconFinder::FindIconForClass(AssetClass);
 
-			if (DataStorage->HasColumns<FSlateColorColumn>(TargetRow))
-			{
-				IconColor = DataStorage->GetColumn<FSlateColorColumn>(TargetRow)->Color;
-			}
-			// If no Color is set use the Class specific one
-			else if (const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(AssetClass))
-			{
-				IconColor = AssetDefinition->GetAssetColor();
+				if (DataStorage->HasColumns<FSlateColorColumn>(TargetRow))
+				{
+					IconColor = DataStorage->GetColumn<FSlateColorColumn>(TargetRow)->Color;
+				}
+				// If no Color is set use the Class specific one
+				else if (const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(AssetClass))
+				{
+					IconColor = AssetDefinition->GetAssetColor();
+				}
 			}
 		}
 	}

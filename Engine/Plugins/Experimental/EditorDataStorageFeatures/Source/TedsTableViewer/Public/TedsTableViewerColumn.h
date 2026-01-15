@@ -31,9 +31,9 @@ namespace UE::Editor::DataStorage
 
 		TEDSTABLEVIEWER_API FTedsTableViewerColumn(
 			const FName& ColumnName, // The unique ID of this column
-			const TSharedPtr<FTypedElementWidgetConstructor>& InCellWidgetConstructor, // The widget constructor to use for this column
+			const IUiProvider::FWidgetConstructorPtr& InCellWidgetConstructor, // The widget constructor to use for this column
 			const TArray<TWeakObjectPtr<const UScriptStruct>>& InMatchedColumns = {}, // An optional list of matched Teds columns 
-			const TSharedPtr<FTypedElementWidgetConstructor>& InHeaderWidgetConstructor = nullptr, // Optional constructor to use for the header widget
+			const IUiProvider::FWidgetConstructorPtr& InHeaderWidgetConstructor = nullptr, // Optional constructor to use for the header widget
 			const FMetaData& MetaData = FMetaData(), // Optional generic metadata to use when constructing widgets
 			const TArray<TSharedPtr<FColumnMetaData>>& ColumnMetaData = {});  // Optional metadata specific to the matched columns
 
@@ -92,8 +92,8 @@ namespace UE::Editor::DataStorage
 		FName ColumnName;
 
 		// Widget Constructors
-		TSharedPtr<FTypedElementWidgetConstructor> CellWidgetConstructor;
-		TSharedPtr<FTypedElementWidgetConstructor> HeaderWidgetConstructor;
+		IUiProvider::FWidgetConstructorPtr CellWidgetConstructor;
+		IUiProvider::FWidgetConstructorPtr HeaderWidgetConstructor;
 
 		// Teds Columns this widget constructor matched with
 		TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumns;

@@ -223,9 +223,8 @@ namespace UE::Editor::DataStorage::Debug
 
 	void SDiscoveryDebuggerTab::CreateRowHandleColumn()
 	{
-		auto AssignWidgetToColumn = [this](TUniquePtr<FTypedElementWidgetConstructor> Constructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+		auto AssignWidgetToColumn = [this](IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
 			{
-				TSharedPtr<FTypedElementWidgetConstructor> WidgetConstructor(Constructor.Release());
 				RowHandleColumn = MakeShared<FTedsTableViewerColumn>(TEXT("Row Handle"), WidgetConstructor);
 				return false;
 			};

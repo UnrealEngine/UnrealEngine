@@ -381,8 +381,9 @@ namespace UE::Editor::DataStorage
 			TYPEDELEMENTFRAMEWORK_API FName ToString() const;
 		};
 
+		using FWidgetConstructorPtr = TSharedPtr<FTypedElementWidgetConstructor>;
 		using WidgetCreatedCallback = TFunctionRef<void(const TSharedRef<SWidget>& NewWidget, UE::Editor::DataStorage::RowHandle Row)>;
-		using WidgetConstructorCallback = TFunctionRef<bool(TUniquePtr<FTypedElementWidgetConstructor>, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)>;
+		using WidgetConstructionCallback = TFunctionRef<bool(FWidgetConstructorPtr, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)>;
 		using WidgetPurposeCallback = TFunctionRef<void(FName, EPurposeType, const FText&)>;
 		using PropertySorterConstructorCallback = 
 			TFunction<TSharedPtr<const FColumnSorterInterface>(TWeakObjectPtr<const UScriptStruct> ColumnType, const FProperty& Property)>;
@@ -501,7 +502,7 @@ namespace UE::Editor::DataStorage
 		 * If no factories were found for the requested purpose, the purpose's parent chain will be traversed to try and find an ancestor purpose with factories
 		 */
 		virtual void CreateWidgetConstructors(RowHandle PurposeRow, 
-			const FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) = 0;
+			const FMetaDataView& Arguments, const WidgetConstructionCallback& Callback) = 0;
 	
 		/** 
 		 * Finds matching widget constructors for provided columns, preferring longer matches over shorter matches.
@@ -513,7 +514,7 @@ namespace UE::Editor::DataStorage
 		 * the remaining columns
 		 */
 		virtual void CreateWidgetConstructors(RowHandle PurposeRow, EMatchApproach MatchApproach, TArray<TWeakObjectPtr<const UScriptStruct>>& Columns,
-			const FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) = 0;
+			const FMetaDataView& Arguments, const WidgetConstructionCallback& Callback) = 0;
 	
 		/**
 		 * Creates all the widgets registered under the provided purpose. This may be a large number of widgets for a wide name
@@ -590,6 +591,20 @@ namespace UE::Editor::DataStorage
 		 * Please replace use of the functions below with the recommended replacements.
 		 */
 
+		// Old widget constructor callback that takes in a UniquePtr, all new code should use the new WidgetConstructionCallback instead
+		using WidgetConstructorCallback UE_DEPRECATED(5.8, "Use the new WidgetConstructionCallback alias instead") =
+			TFunctionRef<bool(TUniquePtr<FTypedElementWidgetConstructor>, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)>;
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		
+		UE_DEPRECATED(5.8, "Use the overload that uses the new WidgetConstructionCallback instead")
+		virtual void CreateWidgetConstructors(RowHandle PurposeRow, 
+			const FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) = 0;
+
+		UE_DEPRECATED(5.8, "Use the overload that uses the new WidgetConstructionCallback instead")
+		virtual void CreateWidgetConstructors(RowHandle PurposeRow, EMatchApproach MatchApproach, TArray<TWeakObjectPtr<const UScriptStruct>>& Columns,
+			const FMetaDataView& Arguments, const WidgetConstructorCallback& Callback) = 0;
+		
 		UE_DEPRECATED(5.7, "Registering Widget Factories by instance is not supported anymore, register them by type instead")
 		virtual bool RegisterWidgetFactory(RowHandle PurposeRow, TUniquePtr<FTypedElementWidgetConstructor>&& Constructor) = 0;
 	
@@ -630,7 +645,8 @@ namespace UE::Editor::DataStorage
 
 		UE_DEPRECATED(5.6, "Use the version that takes in PurposeRowHandle instead. FindPurpose() to lookup row handle by PurposeID")
 		virtual void ConstructWidgets(FName Purpose, const FMetaDataView& Arguments, const WidgetCreatedCallback& ConstructionCallback) = 0;
-
+		
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
 	using FWidgetConstructor = FTypedElementWidgetConstructor;
