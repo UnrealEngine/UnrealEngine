@@ -1182,27 +1182,34 @@ public:
 	/**
 	 * Templated helper class to define a typedef for user's method pointer, then used below
 	 */
-	template <bool bConst, typename UserClass>
+	template <bool bConst, typename UserClass, typename... VarTypes>
 	struct TMethodPtrResolver
 	{
+		// The decay_t means that captured payloads will need to be passed by value, including things like FString.  Will need a mapping for that.
 		using FMethodPtr = std::conditional_t<
 			bConst,
-			RetValType(UserClass::*)(ParamTypes... Params) const,
-			RetValType(UserClass::*)(ParamTypes... Params)
+			RetValType(UserClass::*)(ParamTypes... Params, std::decay_t<VarTypes>...) const,
+			RetValType(UserClass::*)(ParamTypes... Params, std::decay_t<VarTypes>...)
 		>;
 	};
 
 private:
 	template <typename UserClass, typename... VarTypes>
-	void BindDynamicImpl(const UserClass* InUserObject, FName InFunctionName)
+	void BindDynamicImpl(const UserClass* InUserObject, FName InFunctionName, VarTypes&&... Vars)
 	{
+		static_assert(UE_USE_DYNAMIC_DELEGATE_PAYLOADS || sizeof...(VarTypes) == 0, "Payload support for dynamic delegates is disabled");
+
 		check(InUserObject);
 
 		// NOTE: If you hit a compile error on the following line, it means you're trying to use a non-UObject type
 		//       with this delegate, which is not supported
 		const UObject* UserObject = Cast<UObject>(InUserObject);
 
-		this->BindProtected(UserObject, InFunctionName);
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		this->template BindProtected<RetValType(ParamTypes..., std::decay_t<VarTypes>...)>(UserObject, InFunctionName, Forward<VarTypes>(Vars)...);
+#else
+		this->BindProtected(UserObject, InFunctionName, Forward<VarTypes>(Vars)...);
+#endif
 
 		ensureMsgf(this->IsBound(), TEXT("Unable to bind delegate to '%s' (function might not be marked as a UFUNCTION or object may be pending kill)"), *InFunctionName.ToString());
 	}
@@ -1220,27 +1227,27 @@ public:
 	 *
 	 * NOTE:  We're not actually using the incoming method pointer.  We simply require it for type-safety reasons.
 	 */
-	template <typename UserClass>
-	UE_REWRITE void __Internal_BindDynamic(UserClass* InUserObject, typename TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_BindDynamic(UserClass* InUserObject, typename TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
 		UE_STATIC_DEPRECATE(5.8, std::is_const_v<UserClass>, "Binding a delegate with a const object pointer and non-const function is deprecated.");
-		this->BindDynamicImpl(InUserObject, InFunctionName);
+		this->BindDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template <typename UserClass>
-	UE_REWRITE void __Internal_BindDynamic(TObjectPtr<UserClass> InUserObject, typename TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_BindDynamic(TObjectPtr<UserClass> InUserObject, typename TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
 		UE_STATIC_DEPRECATE(5.8, std::is_const_v<UserClass>, "Binding a delegate with a const object pointer and non-const function is deprecated.");
-		this->BindDynamicImpl(ToRawPtr(InUserObject), InFunctionName);
+		this->BindDynamicImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template <typename UserClass>
-	UE_REWRITE void __Internal_BindDynamic(UserClass* InUserObject, typename TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_BindDynamic(UserClass* InUserObject, typename TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		this->BindDynamicImpl(InUserObject, InFunctionName);
+		this->BindDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template <typename UserClass>
-	UE_REWRITE void __Internal_BindDynamic(TObjectPtr<UserClass> InUserObject, typename TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_BindDynamic(TObjectPtr<UserClass> InUserObject, typename TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		this->BindDynamicImpl(ToRawPtr(InUserObject), InFunctionName);
+		this->BindDynamicImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 	}
 
 	/** Execute the delegate.  If the function pointer is not valid, an error will occur. */
@@ -1293,11 +1300,13 @@ public:
 	{ }
 
 private:
-	template <typename UserClass>
-	bool IsAlreadyBoundImpl(UserClass* InUserObject, FName InFunctionName) const
+	template <typename UserClass, typename... VarTypes>
+	bool IsAlreadyBoundImpl(const UserClass* InUserObject, FName InFunctionName, VarTypes&&... Vars) const
 	{
+		static_assert(UE_USE_DYNAMIC_DELEGATE_PAYLOADS || sizeof...(VarTypes) == 0, "Payload support for dynamic delegates is disabled");
+
 		check(InUserObject);
-		return this->Contains(InUserObject, InFunctionName);
+		return this->Contains(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 	}
 
 public:
@@ -1314,35 +1323,37 @@ public:
 	 *
 	 * NOTE:  We're not actually using the incoming method pointer.  We simply require it for type-safety reasons.
 	 */
-	template <typename UserClass>
-	UE_REWRITE bool __Internal_IsAlreadyBound(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName) const
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE bool __Internal_IsAlreadyBound(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars) const
 	{
-		return this->IsAlreadyBoundImpl(InUserObject, InFunctionName);
+		return this->IsAlreadyBoundImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template <typename UserClass>
-	UE_REWRITE bool __Internal_IsAlreadyBound(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName) const
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE bool __Internal_IsAlreadyBound(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars) const
 	{
-		return this->IsAlreadyBoundImpl(ToRawPtr(InUserObject), InFunctionName);
+		return this->IsAlreadyBoundImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template <typename UserClass>
-	UE_REWRITE bool __Internal_IsAlreadyBound(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName) const
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE bool __Internal_IsAlreadyBound(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars) const
 	{
-		return this->IsAlreadyBoundImpl(InUserObject, InFunctionName);
+		return this->IsAlreadyBoundImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template <typename UserClass>
-	UE_REWRITE bool __Internal_IsAlreadyBound(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName) const
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE bool __Internal_IsAlreadyBound(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars) const
 	{
-		return this->IsAlreadyBoundImpl(ToRawPtr(InUserObject), InFunctionName);
+		return this->IsAlreadyBoundImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 	}
 
 private:
-	template <typename UserClass>
-	void AddDynamicImpl(const UserClass* InUserObject, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	void AddDynamicImpl(const UserClass* InUserObject, FName InFunctionName, VarTypes&&... Vars)
 	{
+		static_assert(UE_USE_DYNAMIC_DELEGATE_PAYLOADS || sizeof...(VarTypes) == 0, "Payload support for dynamic delegates is disabled");
+
 		check(InUserObject);
 
 		FDelegate NewDelegate;
-		NewDelegate.BindDynamicImpl(InUserObject, InFunctionName);
+		NewDelegate.BindDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 
 		this->Add(NewDelegate);
 	}
@@ -1360,37 +1371,39 @@ public:
 	 *
 	 * NOTE:  We're not actually using the incoming method pointer.  We simply require it for type-safety reasons.
 	 */
-	template <typename UserClass>
-	UE_REWRITE void __Internal_AddDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_AddDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
 		UE_STATIC_DEPRECATE(5.8, std::is_const_v<UserClass>, "Binding a delegate with a const object pointer and non-const function is deprecated.");
-		this->AddDynamicImpl(InUserObject, InFunctionName);
+		this->AddDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template <typename UserClass>
-	UE_REWRITE void __Internal_AddDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_AddDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
 		UE_STATIC_DEPRECATE(5.8, std::is_const_v<UserClass>, "Binding a delegate with a const object pointer and non-const function is deprecated.");
-		this->AddDynamicImpl(ToRawPtr(InUserObject), InFunctionName);
+		this->AddDynamicImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template <typename UserClass>
-	UE_REWRITE void __Internal_AddDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_AddDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		this->AddDynamicImpl(InUserObject, InFunctionName);
+		this->AddDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template <typename UserClass>
-	UE_REWRITE void __Internal_AddDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_AddDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		this->AddDynamicImpl(ToRawPtr(InUserObject), InFunctionName);
+		this->AddDynamicImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 	}
 
 private:
-	template <typename UserClass>
-	void AddUniqueDynamicImpl(const UserClass* InUserObject, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	void AddUniqueDynamicImpl(const UserClass* InUserObject, FName InFunctionName, VarTypes&&... Vars)
 	{
+		static_assert(UE_USE_DYNAMIC_DELEGATE_PAYLOADS || sizeof...(VarTypes) == 0, "Payload support for dynamic delegates is disabled");
+
 		check(InUserObject);
 
 		FDelegate NewDelegate;
-		NewDelegate.BindDynamicImpl(InUserObject, InFunctionName);
+		NewDelegate.BindDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 
 		this->AddUnique(NewDelegate);
 	}
@@ -1408,36 +1421,38 @@ public:
 	 *
 	 * NOTE:  We're not actually using the incoming method pointer.  We simply require it for type-safety reasons.
 	 */
-	template <typename UserClass>
-	UE_REWRITE void __Internal_AddUniqueDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_AddUniqueDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
 		UE_STATIC_DEPRECATE(5.8, std::is_const_v<UserClass>, "Binding a delegate with a const object pointer and non-const function is deprecated.");
-		this->AddUniqueDynamicImpl(InUserObject, InFunctionName);
+		this->AddUniqueDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template <typename UserClass>
-	UE_REWRITE void __Internal_AddUniqueDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_AddUniqueDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
 		UE_STATIC_DEPRECATE(5.8, std::is_const_v<UserClass>, "Binding a delegate with a const object pointer and non-const function is deprecated.");
-		this->AddUniqueDynamicImpl(ToRawPtr(InUserObject), InFunctionName);
+		this->AddUniqueDynamicImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template <typename UserClass>
-	UE_REWRITE void __Internal_AddUniqueDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_AddUniqueDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		this->AddUniqueDynamicImpl(InUserObject, InFunctionName);
+		this->AddUniqueDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template <typename UserClass>
-	UE_REWRITE void __Internal_AddUniqueDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_AddUniqueDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		this->AddUniqueDynamicImpl(ToRawPtr(InUserObject), InFunctionName);
+		this->AddUniqueDynamicImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 	}
 
 private:
-	template <typename UserClass>
-	void RemoveDynamicImpl(const UserClass* InUserObject, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	void RemoveDynamicImpl(const UserClass* InUserObject, FName InFunctionName, VarTypes&&... Vars)
 	{
+		static_assert(UE_USE_DYNAMIC_DELEGATE_PAYLOADS || sizeof...(VarTypes) == 0, "Payload support for dynamic delegates is disabled");
+
 		check(InUserObject);
 
-		this->Remove(InUserObject, InFunctionName);
+		this->Remove(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 	}
 
 public:
@@ -1453,25 +1468,25 @@ public:
 	 *
 	 * NOTE:  We're not actually using the incoming method pointer.  We simply require it for type-safety reasons.
 	 */
-	template <typename UserClass>
-	UE_REWRITE void __Internal_RemoveDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_RemoveDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		this->RemoveDynamicImpl(InUserObject, InFunctionName);
+		this->RemoveDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template <typename UserClass>
-	UE_REWRITE void __Internal_RemoveDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_RemoveDynamic( TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<false, UserClass, VarTypes&&...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		this->RemoveDynamicImpl(ToRawPtr(InUserObject), InFunctionName);
+		this->RemoveDynamicImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template <typename UserClass>
-	UE_REWRITE void __Internal_RemoveDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_RemoveDynamic(UserClass* InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass, VarTypes...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		this->RemoveDynamicImpl(InUserObject, InFunctionName);
+		this->RemoveDynamicImpl(InUserObject, InFunctionName, Forward<VarTypes>(Vars)...);
 	}
-	template <typename UserClass>
-	UE_REWRITE void __Internal_RemoveDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass>::FMethodPtr InMethodPtr, FName InFunctionName)
+	template <typename UserClass, typename... VarTypes>
+	UE_REWRITE void __Internal_RemoveDynamic(TObjectPtr<UserClass> InUserObject, typename FDelegate::template TMethodPtrResolver<true, UserClass, VarTypes&&...>::FMethodPtr InMethodPtr, FName InFunctionName, VarTypes&&... Vars)
 	{
-		this->RemoveDynamicImpl(ToRawPtr(InUserObject), InFunctionName);
+		this->RemoveDynamicImpl(ToRawPtr(InUserObject), InFunctionName, Forward<VarTypes>(Vars)...);
 	}
 
 	/** Broadcasts this delegate to all bound objects, except to those that may have expired */

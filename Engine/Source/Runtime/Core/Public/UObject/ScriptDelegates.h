@@ -26,6 +26,12 @@
 	#endif
 #endif
 
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+	#include "Concepts/Arithmetic.h"
+	#include "Concepts/UObject.h"
+	#include "Templates/Tuple.h"
+#endif
+
 namespace UE::Core::Private
 {
 	template <typename InThreadSafetyMode>
@@ -38,6 +44,125 @@ namespace UE::Core::Private
 		using ThreadSafetyMode = InThreadSafetyMode;
 		using UnicastThreadSafetyModeForMulticasts = FNotThreadSafeNotCheckedDelegateMode;
 	};
+
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+	// Can't use TWeakObjectPtr directly here, so take a guess it being one by checking for one of its unique members
+	template <typename T>
+	concept CWeakPointerish =
+		requires(const T& Ptr)
+		{
+			Ptr.HasSameIndexAndSerialNumber(Ptr);
+		};
+
+	// This trait defines how different dynamic delegate payload arguments are captured.
+	// If the trait is not specialized for a particular type, that type is not currently supported as a payload argument.
+	template <typename T>
+	struct TDynamicDelegateParamPayloadCaptureType;
+
+	// Reference and cv-qualified arguments are captured by value and unqualified.
+	template <typename T>
+	struct TDynamicDelegateParamPayloadCaptureType<T&> : TDynamicDelegateParamPayloadCaptureType<T>
+	{
+	};
+	template <typename T>
+	struct TDynamicDelegateParamPayloadCaptureType<const T&> : TDynamicDelegateParamPayloadCaptureType<T>
+	{
+	};
+	template <typename T>
+	struct TDynamicDelegateParamPayloadCaptureType<const T> : TDynamicDelegateParamPayloadCaptureType<T>
+	{
+	};
+
+	// Allowed:
+	// - UObject pointers.
+	// - TWeakObjectPtr.
+	// - Numeric types.
+	// - void (only for return types, not parameters, but C++ will stop you having a void parameter before getting here)
+	// - Strings and FNames.
+	template <UE::CUObject T>    struct TDynamicDelegateParamPayloadCaptureType<T*>          { using Type = T*; };
+	template <UE::CArithmetic T> struct TDynamicDelegateParamPayloadCaptureType<T>           { using Type = T; };
+	template <CWeakPointerish T> struct TDynamicDelegateParamPayloadCaptureType<T>           { using Type = T; };
+	template <>                  struct TDynamicDelegateParamPayloadCaptureType<void>        { using Type = void; };
+	template <>                  struct TDynamicDelegateParamPayloadCaptureType<FAnsiString> { using Type = FAnsiString; };
+	template <>                  struct TDynamicDelegateParamPayloadCaptureType<FString>     { using Type = FString; };
+	template <>                  struct TDynamicDelegateParamPayloadCaptureType<FUtf8String> { using Type = FUtf8String; };
+	template <>                  struct TDynamicDelegateParamPayloadCaptureType<FName>       { using Type = FName; };
+
+	template <typename T>
+	using TDynamicDelegateParamPayloadCaptureType_T = typename TDynamicDelegateParamPayloadCaptureType<T>::Type;
+
+	// An interface to a dynamic delegate payload.  Type-erases payload operations.
+	template <typename WeakPtrType>
+	struct IDynamicDelegatePayload
+	{
+		// Calls ObjectPtr->ProcessEvent(Function, ParametersPlusPayload...) on ObjectPtr. 
+		virtual void ProcessEvent(WeakPtrType ObjectPtr, UFunction* Function, void* Parameters) const = 0;
+
+		virtual ~IDynamicDelegatePayload() = 0;
+	};
+
+	template <typename WeakPtrType>
+	UE_REWRITE IDynamicDelegatePayload<WeakPtrType>::~IDynamicDelegatePayload() = default;
+
+	template <typename WeakPtrType, typename MemFnType, typename... VarTypes>
+	struct TDynamicDelegatePayload;
+
+	template <typename WeakPtrType, typename... ParamTypes, typename... VarTypes>
+	struct TDynamicDelegatePayload<WeakPtrType, void(ParamTypes...), VarTypes...> : IDynamicDelegatePayload<WeakPtrType>
+	{
+		static_assert(sizeof...(VarTypes) != 0, "Allocating an object to hold an empty payload is wasteful");
+
+		template <typename... ArgTypes>
+		[[nodiscard]] UE_REWRITE explicit TDynamicDelegatePayload(ArgTypes&&... Args)
+			: Payload((ArgTypes&&)Args...)
+		{
+		}
+
+		void ProcessEvent(WeakPtrType ObjectPtr, UFunction* Function, void* Parameters) const override
+		{
+			// The incoming Parameters will point to a block of arguments which were passed to the dynamic delegate
+			// invocation.  These will be combined with the payload in order to produce a new parameters struct to
+			// be passed to the ProcessEvent call.
+
+			// If the payload replaces every argument, just pass the tuple itself as it should be the same layout.
+			if constexpr (sizeof...(ParamTypes) == sizeof...(VarTypes))
+			{
+				ObjectPtr.Get()->ProcessEvent(Function, (void*)&Payload);
+			}
+			// ... otherwise we need to combine Params and Payload into a single struct
+			else
+			{
+				using FullTupleType   = TTuple<std::decay_t<ParamTypes>...>;
+				using ParamsTupleType = TTuplePopBack_T<TTuple<std::decay_t<ParamTypes>...>, sizeof...(VarTypes)>;
+				using VarsTupleType   = TTuple<std::decay_t<VarTypes>...>;
+
+				((ParamsTupleType*)Parameters)->ApplyBefore(
+					[&Payload = Payload, ObjectPtr, Function](auto&&... Params)
+					{
+						Payload.ApplyAfter(
+							[&Payload = Payload, ObjectPtr, Function](auto&&... ParamsAndVars)
+							{
+								FullTupleType NewParameters(Forward<decltype(ParamsAndVars)>(ParamsAndVars)...);
+								ObjectPtr.Get()->ProcessEvent(Function, &NewParameters);
+							},
+							Forward<decltype(Params)>(Params)...
+						);
+					}
+				);
+			}
+		}
+
+	private:
+		// Mutable because ProcessEvent takes a non-const param pointer
+		mutable TTuple<VarTypes...> Payload;
+	};
+
+	template <typename WeakPtrType, typename BoundFuncType, typename... VarTypes>
+	UE_REWRITE TSharedPtr<const IDynamicDelegatePayload<WeakPtrType>> MakeDynamicDelegatePayload(VarTypes&&... Vars)
+	{
+		return MakeShared<TDynamicDelegatePayload<WeakPtrType, BoundFuncType, TDynamicDelegateParamPayloadCaptureType_T<VarTypes>...>>(Forward<VarTypes>(Vars)...);
+	}
+#endif
 
 	// Describes a type which is constructible with a ForceInit argument.
 	template <typename T>
@@ -205,7 +330,8 @@ public:
 	TScriptDelegate() 
 		: Object( nullptr )
 		, FunctionName( NAME_None )
-	{ }
+	{
+	}
 
 	TScriptDelegate(const TScriptDelegate& Other)
 	{
@@ -213,23 +339,40 @@ public:
 
 		Object = Other.Object;
 		FunctionName = Other.FunctionName;
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		Payload = Other.Payload;
+#endif
 	}
+
+	// TODO: We could add move operations to avoid the refcount bump of payloads, but it
+	// would require resetting the object and function name too.  This could break existing
+	// code which is relying on execute-after-move.  We don't want to support that, but we
+	// need a deprecation strategy.
 
 	TScriptDelegate& operator=(const TScriptDelegate& Other)
 	{
 		WeakPtrType OtherObject;
 		FName OtherFunctionName;
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		TSharedPtr<const UE::Core::Private::IDynamicDelegatePayload<WeakPtrType>> OtherPayload;
+#endif
 
 		{
 			FReadAccessScope OtherReadScope = Other.GetReadAccessScope();
 			OtherObject = Other.Object;
 			OtherFunctionName = Other.FunctionName;
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+			OtherPayload = Other.Payload;
+#endif
 		}
 
 		{
 			FWriteAccessScope WriteScope = GetWriteAccessScope();
 			Object = OtherObject;
 			FunctionName = OtherFunctionName;
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+			Payload = MoveTemp(OtherPayload);
+#endif
 		}
 
 		return *this;
@@ -265,6 +408,7 @@ public:
 
 		Object = InObject;
 		FunctionName = InFunctionName;
+		// TODO: Add payload support?  We don't have the dynamic delegate signature here to create a payload.
 	}
 
 	/** 
@@ -325,6 +469,9 @@ public:
 
 		Object = nullptr;
 		FunctionName = NAME_None;
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		Payload = nullptr;
+#endif
 	}
 
 	/**
@@ -346,6 +493,7 @@ public:
 		if( IsBound() )
 		{
 			FReadAccessScope ReadScope = GetReadAccessScope();
+			// TODO: Stringify payloads?
 			return ((UObjectTemplate*)GetUObject())->GetPathName() + TEXT(".") + GetFunctionName().ToString();
 		}
 		return TEXT( "<Unbound>" );
@@ -357,6 +505,7 @@ public:
 		FReadAccessScope ReadScope = D.GetReadAccessScope();
 
 		Ar << D.Object << D.FunctionName;
+		// TODO: Serialize payload
 		return Ar;
 	}
 
@@ -367,6 +516,7 @@ public:
 
 		FStructuredArchive::FRecord Record = Slot.EnterRecord();
 		Record << SA_VALUE(TEXT("Object"), D.Object) << SA_VALUE(TEXT("FunctionName"),D.FunctionName);
+		// TODO: Serialize payload
 	}
 
 	/** Comparison operators */
@@ -386,6 +536,7 @@ public:
 		{
 			FReadAccessScope ThisReadScope = GetReadAccessScope();
 			bResult = Object == OtherObject && FunctionName == OtherFunctionName;
+			// TODO: Compare payloads
 		}
 
 		return bResult;
@@ -514,13 +665,23 @@ public:
 		}
 
 		// Execute the delegate!
-		ObjectPtr->ProcessEvent(Function, Parameters);
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		if (this->Payload)
+		{
+			Payload->ProcessEvent(ObjectPtr, Function, Parameters);
+		}
+		else
+#endif
+		{
+			ObjectPtr->ProcessEvent(Function, Parameters);
+		}
 	}
 
 	[[nodiscard]] friend uint32 GetTypeHash(const TScriptDelegate& Delegate)
 	{
 		FReadAccessScope ReadScope = Delegate.GetReadAccessScope();
 
+		// TODO: Hash payloads
 		return HashCombine(GetTypeHash(Delegate.Object), GetTypeHash(Delegate.GetFunctionName()));
 	}
 
@@ -534,16 +695,32 @@ public:
 		TScriptDelegate Copy;
 		Copy.Object = Other.Object;
 		Copy.FunctionName = Other.FunctionName;
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		Copy.Payload = Other.Payload;
+#endif
 
 		return Copy;
 	}
 
 protected:
-	void BindProtected(WeakPtrType InObject, FName InFunctionName)
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+	template <typename BoundFuncType, typename... VarTypes>
+	UE_REWRITE void BindProtected(WeakPtrType InObject, FName InFunctionName, VarTypes&&... Vars)
+	{
+		this->Object = InObject;
+		this->FunctionName = InFunctionName;
+		if constexpr (sizeof...(VarTypes) != 0)
+		{
+			this->Payload = UE::Core::Private::MakeDynamicDelegatePayload<WeakPtrType, BoundFuncType>(Forward<VarTypes>(Vars)...);
+		}
+	}
+#else
+	UE_REWRITE void BindProtected(WeakPtrType InObject, FName InFunctionName)
 	{
 		this->Object = InObject;
 		this->FunctionName = InFunctionName;
 	}
+#endif
 
 private:
 	/** The object bound to this delegate, or nullptr if no object is bound */
@@ -551,6 +728,9 @@ private:
 
 	/** Name of the function to call on the bound object */
 	FName FunctionName;
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+	TSharedPtr<const UE::Core::Private::IDynamicDelegatePayload<WeakPtrType>> Payload;
+#endif
 
 	friend struct TIsZeroConstructType<TScriptDelegate>;
 };
@@ -670,6 +850,7 @@ public:
 			FReadAccessScope OtherReadScope = InDelegate.GetReadAccessScope();
 			Object = InDelegate.Object.Get();
 			FunctionName = InDelegate.FunctionName;
+			// TODO: Compare payloads
 		}
 
 		return Contains(Object, FunctionName);
@@ -684,6 +865,8 @@ public:
 	 */
 	bool Contains( const UObject* InObject, FName InFunctionName ) const
 	{
+		// TODO: Accept payloads
+
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
 		return InvocationList.ContainsByPredicate( [=]( const UnicastDelegateType& Delegate ){
@@ -762,6 +945,8 @@ public:
 	 */
 	void Remove( const UObject* InObject, FName InFunctionName )
 	{
+		// TODO: Accept payloads
+
 		FWriteAccessScope WriteScope = GetWriteAccessScope();
 
 		// Remove the delegate
