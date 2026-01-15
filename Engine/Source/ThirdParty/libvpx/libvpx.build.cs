@@ -18,13 +18,28 @@ public class LibVpx : ModuleRules
 		string LibraryPath = LibvpxLibraryPath + "/";
 		string Config = Target.Configuration == UnrealTargetConfiguration.Debug ? "Debug" : "Release";
 
-		if ((Target.Platform == UnrealTargetPlatform.Win64))
+		string PlatformSubdir = Target.Platform.ToString();
+
+		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			// TODO (william.belcher): Do we really need to ship debug binaries?
 			Config = "Release";
-			string PlatformSubdir = Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64";
+			PlatformSubdir = Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64";
 			PublicAdditionalLibraries.Add(Path.Combine(LibvpxLibraryPath, PlatformSubdir, Config, "libvpx.lib"));
-		} 
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Android)
+		{
+			string[] Architectures = [
+				"arm64-v8a",
+				"x86_64",
+			];
+
+			Config = "Release";
+			foreach (string Architecture in Architectures)
+			{
+				PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, PlatformSubdir, Architecture, Config, "libvpx.a"));
+			}
+		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
 			PublicAdditionalLibraries.Add(Path.Combine(LibvpxLibraryPath, "Unix", Target.Architecture.LinuxName, ((Target.LinkType == TargetLinkType.Monolithic) ? "libvpx.a" : "libvpx_fPIC.a")));
@@ -32,6 +47,10 @@ public class LibVpx : ModuleRules
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
 			PublicAdditionalLibraries.Add(Path.Combine(LibvpxLibraryPath, "Mac", ((Target.LinkType == TargetLinkType.Monolithic) ? "libvpx.a" : "libvpx_fPIC.a")));
+		}
+		else if (Target.Platform == UnrealTargetPlatform.IOS)
+		{
+			PublicAdditionalLibraries.Add(Path.Combine(LibvpxLibraryPath, "IOS", "libvpx.a"));
 		}
 		PublicSystemIncludePaths.Add(LibvpxIncludePath);
 	}
