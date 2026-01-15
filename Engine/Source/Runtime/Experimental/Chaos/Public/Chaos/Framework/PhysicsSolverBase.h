@@ -795,13 +795,7 @@ namespace Chaos
 		float GetAsyncInterpolationMultiplier() const { return AsyncMultiplier; }
 
 		/** Check if we can enable debugging informations for network physics */
-		static bool CanDebugNetworkPhysicsPrediction()
-		{
-			static int32 DebugNetworkPhysicsPrediction = 0;
-			static FAutoConsoleVariableRef CVarDebugNetworkPhysicsPrediction(TEXT("np2.DebugNetworkPhysicsPrediction"), DebugNetworkPhysicsPrediction, TEXT("Debugs network physics prediction"));
-
-			return !!DebugNetworkPhysicsPrediction;
-		}
+		CHAOS_API static bool CanDebugNetworkPhysicsPrediction();
 
 		/** Check if network physics is enables or not */
 		static bool IsNetworkPhysicsPredictionEnabled()
@@ -873,13 +867,7 @@ namespace Chaos
 		}
 
 		/** Return the interpolation lerp in case the resim is off */
-		static float NetworkPhysicsInterpolationLerp()
-		{
-			static float NetworkPhysicsPredictionInterpLerp = 0.1f;
-			static FAutoConsoleVariableRef CVarNetworkPhysicsPredictionInterpLerp(TEXT("np2.NetworkPhysicsPredictionInterpLerp"), NetworkPhysicsPredictionInterpLerp, TEXT("State lerp value in between the target state and the current one in case resim is disabled or if the pawn is not possessed (continuous correction)"));
-
-			return NetworkPhysicsPredictionInterpLerp;
-		}
+		static float NetworkPhysicsInterpolationLerp();
 
 		/** Get the standalone solver flag */
 		bool IsStandaloneSolver() const { return bIsStandaloneSolver;}

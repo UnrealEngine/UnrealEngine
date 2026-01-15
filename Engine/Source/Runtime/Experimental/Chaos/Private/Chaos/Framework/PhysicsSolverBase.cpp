@@ -35,6 +35,21 @@ namespace Chaos
 	FAutoConsoleVariableRef CVarResimulateOnSpecifiedStep(TEXT("p.Resim.ResimulateOnSpecifiedStep"), ResimulateOnSpecifiedStep
 		, TEXT("0 = Resimulation can trigger on any physics step. \n -1 or other negative values = Resimulation only happens on the last physics step (if multiple are queued up at the same time). \n N = Resimulation only happens on the specified step or last, whichever comes first (if multiple are queued up at the same time)"));
 
+	/** Check if we can enable debugging informations for network physics */
+	static int32 DebugNetworkPhysicsPrediction = 0;
+	static FAutoConsoleVariableRef CVarDebugNetworkPhysicsPrediction(TEXT("np2.DebugNetworkPhysicsPrediction"), DebugNetworkPhysicsPrediction, TEXT("Debugs network physics prediction"));
+	/*static*/ bool FPhysicsSolverBase::CanDebugNetworkPhysicsPrediction()
+	{
+		return !!DebugNetworkPhysicsPrediction;
+	}
+
+	/** Return the interpolation lerp in case the resim is off */
+	static float NetworkPhysicsPredictionInterpLerp = 0.1f;
+	static FAutoConsoleVariableRef CVarNetworkPhysicsPredictionInterpLerp(TEXT("np2.NetworkPhysicsPredictionInterpLerp"), NetworkPhysicsPredictionInterpLerp, TEXT("State lerp value in between the target state and the current one in case resim is disabled or if the pawn is not possessed (continuous correction)"));
+	/*static*/ float FPhysicsSolverBase::NetworkPhysicsInterpolationLerp()
+	{
+		return NetworkPhysicsPredictionInterpLerp;
+	}
 
 	extern int GSingleThreadedPhysics;
 	void FPhysicsSolverBase::ChangeBufferMode(EMultiBufferMode InBufferMode)
