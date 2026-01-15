@@ -1989,6 +1989,60 @@ TArray< TSharedPtr< SLevelViewport > > SLevelEditor::GetViewports() const
 
 	return OutViewports;
 }
+
+TMap<int32, TArray<TSharedPtr<SLevelViewport>>> SLevelEditor::GetViewportsByTab() const
+{
+	constexpr int32 ExternalViewportIndex = 4;
+
+	TMap< int32, TArray< TSharedPtr< SLevelViewport > > > OutViewports;
+	OutViewports.Reserve(5); // 4 tabs and 1 standalone
+
+	for (int32 TabIndex = 0; TabIndex < ViewportTabs.Num(); ++TabIndex)
+	{
+		TArray< TSharedPtr< SLevelViewport > > TabViewportList;
+		TabViewportList.Reserve(4);
+
+		TSharedPtr<FLevelViewportTabContent> ViewportTab = ViewportTabs[TabIndex].Pin();
+
+		if (ViewportTab.IsValid())
+		{
+			const TMap< FName, TSharedPtr< IEditorViewportLayoutEntity > >* LevelViewports = ViewportTab->GetViewports();
+
+			if (LevelViewports != NULL)
+			{
+				for (auto& Pair : *LevelViewports)
+				{
+					TSharedPtr<SLevelViewport> Viewport = StaticCastSharedPtr<ILevelViewportLayoutEntity>(Pair.Value)->AsLevelViewport();
+					if (Viewport.IsValid())
+					{
+						TabViewportList.Add(Viewport);
+					}
+				}
+			}
+		}
+
+		OutViewports.Add(TabIndex, TabViewportList);
+	}
+
+	// Also add any standalone viewports
+	{
+		TArray< TSharedPtr< SLevelViewport > > StandaloneViewportList;
+		StandaloneViewportList.Reserve(StandaloneViewports.Num());
+
+		for (const TWeakPtr< SLevelViewport >& StandaloneViewportWeakPtr : StandaloneViewports)
+		{
+			const TSharedPtr< SLevelViewport > Viewport = StandaloneViewportWeakPtr.Pin();
+			if (Viewport.IsValid())
+			{
+				StandaloneViewportList.Add(Viewport);
+			}
+		}
+
+		OutViewports.Add(ExternalViewportIndex, StandaloneViewportList);
+	}
+
+	return OutViewports;
+}
  
 TSharedPtr<SLevelViewport> SLevelEditor::GetActiveViewportInterface()
 {

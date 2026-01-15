@@ -76,6 +76,7 @@ public:
 	virtual void SummonLevelViewportViewOptionMenu(const ELevelViewportType ViewOption) override;
 	virtual const TArray< TSharedPtr< class IToolkit > >& GetHostedToolkits() const override;
 	virtual TArray< TSharedPtr< SLevelViewport > > GetViewports() const override;
+	virtual TMap< int32, TArray< TSharedPtr< SLevelViewport > > > GetViewportsByTab() const override;
 	virtual TSharedPtr<SLevelViewport> GetActiveViewportInterface() override;
 	virtual void AppendCommands( const TSharedRef<FUICommandList>& InCommandsToAppend ) override;
 	virtual void AddStandaloneLevelViewport( const TSharedRef<SLevelViewport>& LevelViewport ) override;
