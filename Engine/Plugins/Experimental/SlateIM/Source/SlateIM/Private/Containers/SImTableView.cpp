@@ -400,7 +400,7 @@ const TArray<TSharedRef<FSlateIMTableRow>>& FSlateIMTableBody::GetTableRows() co
 	return Children;
 }
 
-bool FSlateIMTableBody::GetSavedExpansionState(FName InRowId)
+bool FSlateIMTableBody::GetSavedExpansionState(uint32 InRowId) const
 {
 	return ExpandedItems.Contains(InRowId);
 }
@@ -412,9 +412,9 @@ void FSlateIMTableBody::HandleOnExpansionChanged(TSharedRef<FSlateIMTableRow> In
 		return;
 	}
 
-	const FName RowId = InItem->GetRowId();
+	const uint32 RowId = InItem->GetRowId();
 
-	if (RowId.IsNone())
+	if (RowId == 0)
 	{
 		return;
 	}

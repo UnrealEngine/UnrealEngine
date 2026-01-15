@@ -688,7 +688,8 @@ void FSlateIMTestWidget::DrawTables()
 							SlateIM::VAlign(VAlign_Center);
 							SlateIM::Text(TEXT("Country"));
 						}
-						if (SlateIM::BeginTableRowChildren("CanadaChildren"))
+						static constexpr FLazyName CanadaChildren = TEXT("CanadaChildren");
+						if (SlateIM::BeginTableRowChildren(GetTypeHash(CanadaChildren)))
 						{
 							if (SlateIM::NextTableCell())
 							{
@@ -753,7 +754,8 @@ void FSlateIMTestWidget::DrawTables()
 						SlateIM::VAlign(VAlign_Center);
 						SlateIM::Text(TEXT("Country"));
 					}
-					if (SlateIM::BeginTableRowChildren("UnitedStatesChildren"))
+					static const uint32 RowID = FCrc::StrCrc32("UnitedStatesChildren");
+					if (SlateIM::BeginTableRowChildren(RowID))
 					{
 						if (SlateIM::NextTableCell())
 						{

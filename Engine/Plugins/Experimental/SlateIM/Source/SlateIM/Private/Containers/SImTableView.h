@@ -71,8 +71,8 @@ public:
 	virtual void UpdateChild(FSlateIMChild Child, int32 Index, const FSlateIMSlotData& AlignmentData) override;
 	virtual TSharedPtr<SWidget> GetAsWidget() override;
 
-	FName GetRowId() const { return RowId; }
-	void SetRowId(FName InRowId) { RowId = InRowId; }
+	uint32 GetRowId() const { return RowId; }
+	void SetRowId(uint32 InRowId) { RowId = InRowId; }
 
 	void GetChildRows(TArray<TSharedRef<FSlateIMTableRow>>& OutRows) const;
 
@@ -94,7 +94,7 @@ public:
 
 private:
 	// A mix of cell widgets and child rows
-	FName RowId;
+	uint32 RowId = 0;
 	TArray<FSlateIMChild> Children;
 	int32 ColumnCount = 0;
 	TSharedPtr<SImTableView> OwningTable;
@@ -142,14 +142,14 @@ public:
 
 	const TArray<TSharedRef<FSlateIMTableRow>>& GetTableRows() const;
 
-	bool GetSavedExpansionState(FName InRowId);
+	bool GetSavedExpansionState(uint32 InRowId) const;
 
 	void HandleOnExpansionChanged(TSharedRef<FSlateIMTableRow> InItem, bool bInExpanded);
 
 private:
 	TArray<TSharedRef<FSlateIMTableRow>> Children;
 	TSharedPtr<SImTableView> OwningTable;
-	TSet<FName> ExpandedItems;
+	TSet<uint32> ExpandedItems;
 };
 
 // No direct widget representation

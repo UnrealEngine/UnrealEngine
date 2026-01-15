@@ -613,7 +613,7 @@ namespace SlateIM
 		return Row && Row->AreTableRowContentsRequired();
 	}
 
-	bool BeginTableRowChildren(FName ParentRowId)
+	bool BeginTableRowChildren(uint32 ParentRowId)
 	{
 		// TODO - Let caller set default expansion state
 		// TODO - Save and restore expansion state
@@ -634,7 +634,7 @@ namespace SlateIM
 
 		SlateIM::BeginTableRow();
 
-		if (!ParentRowId.IsNone())
+		if (ParentRowId != 0)
 		{
 			if (TSharedPtr<SImTableView> OwningTable = ParentRow->GetOwningTable())
 			{
