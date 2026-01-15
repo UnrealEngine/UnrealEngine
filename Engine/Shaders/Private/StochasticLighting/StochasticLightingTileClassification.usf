@@ -44,6 +44,7 @@ float4 HistorySubPixelGridSizeAndInvSize;
 float LumenHistoryDistanceThreshold;
 float LumenHistoryDistanceThresholdForFoliage;
 float LumenHistoryNormalCosThreshold;
+float MegaLightsHistoryDistanceThreshold;
 uint2 HistoryScreenCoordDecodeShift;
 uint2 DownsampledViewMin2x1;
 uint2 DownsampledViewMin2x2;
@@ -804,6 +805,9 @@ void StochasticLightingTileClassificationMarkCS(
 				#endif
 				}
 
+				const float3 V = normalize(-TranslatedWorldPosition);
+				const float NoV = dot(Material.WorldNormalForPositionBias, V);
+
 				half4 LumenDepthWeights;
 				{
 					float LumenDisocclusionDistanceThreshold = Material.bHasBackfaceDiffuse ? LumenHistoryDistanceThresholdForFoliage : LumenHistoryDistanceThreshold;
@@ -812,13 +816,12 @@ void StochasticLightingTileClassificationMarkCS(
 					const float3 V = normalize(-TranslatedWorldPosition);
 					// Raise the threshold at grazing angles to compensate for TAA jitter causing a depth mismatch dependent on the angle
 					// This also introduces some ghosting around characters, needs a better solution
-					LumenDisocclusionDistanceThreshold /= clamp(saturate(dot(V, Material.WorldNormalForPositionBias)), 0.1f, 1.0f); 
+					LumenDisocclusionDistanceThreshold /= max(0.1, NoV); 
 				#endif
 					LumenDepthWeights = select(DistanceToHistoryValue >= ReprojectedSceneDepth * LumenDisocclusionDistanceThreshold, half(0.0), half(1.0));
 				}
 
-				float MegaLightsDisocclusionDistanceThreshold = 0.1f;
-				half4 MegaLightsDepthWeights = select(DistanceToHistoryValue >= ReprojectedSceneDepth * MegaLightsDisocclusionDistanceThreshold, half(0.0), half(1.0));
+				half4 MegaLightsDepthWeights = select(DistanceToHistoryValue >= ReprojectedSceneDepth * MegaLightsHistoryDistanceThreshold / max(0.1, NoV), half(0.0), half(1.0));
 
 				// Any history neighbor depth valid bit for GenerateLightSamplesCS
 				MegaLightsPackedPixelData.SetAnyHistoryDepthValid(any(MegaLightsDepthWeights > 0.01));

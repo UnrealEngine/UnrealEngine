@@ -189,6 +189,7 @@ namespace MegaLights
 
 	bool SupportsSpatialFilter(EMegaLightsInput InputType);
 
+	float GetTemporalHistoryDistanceThreshold();
 	bool UseSpatialFilter();
 	bool UseTemporalFilter();
 

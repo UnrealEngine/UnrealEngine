@@ -900,6 +900,7 @@ namespace MegaLights
 
 	void SetupTileClassifyParameters(const FViewInfo& View, MegaLights::FTileClassifyParameters& OutParameters)
 	{
+		OutParameters.MegaLightsHistoryDistanceThreshold = MegaLights::GetTemporalHistoryDistanceThreshold();
 		OutParameters.EnableTexturedRectLights = CVarMegaLightsTexturedRectLights.GetValueOnRenderThread();
 	}
 

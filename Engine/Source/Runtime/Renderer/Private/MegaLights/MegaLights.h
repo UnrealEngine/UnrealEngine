@@ -93,6 +93,7 @@ namespace MegaLights
 	void WriteWarnings(const FSceneViewFamily& ViewFamily, FScreenMessageWriter& Writer);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FTileClassifyParameters, )
+		SHADER_PARAMETER(float, MegaLightsHistoryDistanceThreshold)
 		SHADER_PARAMETER(uint32, EnableTexturedRectLights)
 	END_SHADER_PARAMETER_STRUCT()
 
