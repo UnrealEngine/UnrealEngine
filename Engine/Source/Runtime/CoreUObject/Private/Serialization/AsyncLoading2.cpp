@@ -2879,12 +2879,10 @@ struct FPackageImportStore
 		if (GlobalIndex.IsScriptImport())
 		{
 			Cell = GlobalImportStore.FindScriptImportCell(GlobalIndex);
-			check(Cell);
 		}
 		else if (GlobalIndex.IsPackageImport())
 		{
 			Cell = GlobalImportStore.FindPublicExportCell(FPublicExportKey::FromPackageImport(GlobalIndex, Header.ImportedPackageIds, Header.ImportedPublicExportHashes));
-			check(Cell);
 		}
 		else
 		{
@@ -3159,6 +3157,7 @@ public:
 			{
 				FPackageObjectIndex GlobalIndex = HeaderData->CellImportMap[CellImportIndex];
 				Cell = ImportStore->FindOrGetImportCell(*HeaderData, GlobalIndex);
+				check(Cell);
 			}
 			else
 			{
