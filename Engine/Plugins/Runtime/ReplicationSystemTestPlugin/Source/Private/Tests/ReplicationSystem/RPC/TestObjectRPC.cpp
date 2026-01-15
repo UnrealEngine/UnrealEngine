@@ -566,6 +566,9 @@ namespace UE::Net::Private
 
 		ClientObject->ReplicationSystem = Client->GetReplicationSystem();
 
+		// Explicitly set ReliableRPCQueueSize to avoid issues if it is changed as what we want to test is filling the reliable sequence window.
+		TGuardConsoleVariable<int32> CVarOverride(TEXT("net.ReliableRPCQueueSize"), 10000);
+		
 		// Issue enough RPCs to overshoot reliable send window
 		const int32 RPCCount = 10000;
 

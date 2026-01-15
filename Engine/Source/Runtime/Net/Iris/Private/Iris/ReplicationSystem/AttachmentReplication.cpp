@@ -85,6 +85,7 @@ public:
 		// Assume that we won't fit all the attachments unless they can fit in the pre-queue.
 		if (AttachmentCount + PreQueueCount > MaxPreQueueCount)
 		{
+			ensureMsgf(false, TEXT("%u reliable RPCs not enqueued as adding them would exceed the current MaxPreQueueCount (%u)"), AttachmentCount, MaxPreQueueCount);
 			return false;
 		}
 
