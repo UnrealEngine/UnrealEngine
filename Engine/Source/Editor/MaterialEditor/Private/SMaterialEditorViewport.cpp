@@ -843,14 +843,6 @@ bool SMaterialEditor3DPreviewViewport::IsPreviewPrimitiveChecked(EThumbnailPrimT
 
 void SMaterialEditor3DPreviewViewport::ApplySelectedMesh(UObject* InAsset)
 {
-	if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InAsset))
-	{
-		if (PreviewMaterial)
-		{
-			PreviewMaterial->SetMaterialUsage(MATUSAGE_SkeletalMesh);
-		}
-	}
-
 	SetPreviewAsset(InAsset);
 }
 

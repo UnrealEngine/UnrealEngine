@@ -2140,7 +2140,7 @@ bool FMaterialEditor::ApproveSetPreviewAsset(UObject* InAsset)
 	// Only permit the use of a skeletal mesh if the material has SkeletalMesh usage flag.
 	if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InAsset))
 	{
-		if (!Material->GetUsageByFlag(MATUSAGE_SkeletalMesh))
+		if (!Material->CheckMaterialUsage(MATUSAGE_SkeletalMesh))
 		{
 			FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "Error_MaterialEditor_CantPreviewOnSkelMesh", "Can't preview on the specified skeletal mesh because the material has not been compiled with SkeletalMesh usage flag."));
 			bApproved = false;
