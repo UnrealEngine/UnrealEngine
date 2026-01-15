@@ -160,11 +160,12 @@ namespace HordeServer.Telemetry
 		/// <param name="appVersion">Version number of the application</param>
 		/// <param name="appEnvironment">Name of the environment that the sending application is running in</param>
 		/// <param name="uploadType">Type of data being uploaded</param>
+		/// <param name="sessionId">Identifier used to group telemetry within a single session.</param>
 		[HttpPost]
 		[Route("/api/v1/telemetry")]
-		public ActionResult PostEvent([FromBody] PostTelemetryEventStreamRequest request, [FromQuery][Required] string appId, [FromQuery][Required] string appVersion, [FromQuery][Required] string appEnvironment, [FromQuery][Required] TelemetryUploadType uploadType)
+		public ActionResult PostEvent([FromBody] PostTelemetryEventStreamRequest request, [FromQuery][Required] string appId, [FromQuery][Required] string appVersion, [FromQuery][Required] string appEnvironment, [FromQuery][Required] TelemetryUploadType uploadType, [FromQuery] string? sessionId = null)
 		{
-			return PostEvent(TelemetryStoreId.Default, request, appId, appVersion, appEnvironment, uploadType);
+			return PostEvent(TelemetryStoreId.Default, request, appId, appVersion, appEnvironment, uploadType, sessionId);
 		}
 
 		/// <summary>
@@ -176,16 +177,17 @@ namespace HordeServer.Telemetry
 		/// <param name="appVersion">Version number of the application</param>
 		/// <param name="appEnvironment">Name of the environment that the sending application is running in</param>
 		/// <param name="uploadType">Type of data being uploaded</param>
+		/// <param name="sessionId">Identifier used to group telemetry within a single session.</param>
 		[HttpPost]
 		[Route("/api/v1/telemetry/{storeId}")]
-		public ActionResult PostEvent(TelemetryStoreId storeId, [FromBody] PostTelemetryEventStreamRequest request, [FromQuery][Required] string appId, [FromQuery][Required] string appVersion, [FromQuery][Required] string appEnvironment, [FromQuery][Required] TelemetryUploadType uploadType)
+		public ActionResult PostEvent(TelemetryStoreId storeId, [FromBody] PostTelemetryEventStreamRequest request, [FromQuery][Required] string appId, [FromQuery][Required] string appVersion, [FromQuery][Required] string appEnvironment, [FromQuery][Required] TelemetryUploadType uploadType, [FromQuery] string? sessionId = null)
 		{
 			if (uploadType != TelemetryUploadType.EtEventStream)
 			{
 				return BadRequest("Invalid upload type");
 			}
 
-			TelemetryRecordMeta recordMeta = new TelemetryRecordMeta(AppId: appId, AppVersion: appVersion, AppEnvironment: appEnvironment);
+			TelemetryRecordMeta recordMeta = new TelemetryRecordMeta(AppId: appId, AppVersion: appVersion, AppEnvironment: appEnvironment, SessionId: sessionId);
 			foreach (JsonElement eventPayload in request.Events)
 			{
 				_telemetryManager.WriteEvent(storeId, recordMeta, eventPayload);

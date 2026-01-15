@@ -437,16 +437,22 @@ namespace EpicGames.Horde
 		/// <param name="appVersion">The version of the App.</param>
 		/// <param name="appEnvironment">The environment.</param>
 		/// <param name="payloads">A list of payloads to write as telemetry events.</param>
+		/// <param name="sessionId">The session id which this telemetry is a part of.</param>
 		/// <param name="cancellationToken">The cancellation token to use throughout.</param>
 		/// <returns>The HttpResponseMessage.</returns>
 		/// <remarks>BadRequest can be returned under circusmtances where the payload is not serializable (primitive or null payload, <see cref="NotSupportedException"/>, and <see cref="JsonException"/>).</remarks>
-		public async Task<HttpResponseMessage> PostTelemetryAsync(string appId, int appVersion, string appEnvironment, object[] payloads, CancellationToken cancellationToken = default)
+		public async Task<HttpResponseMessage> PostTelemetryAsync(string appId, int appVersion, string appEnvironment, object[] payloads, string? sessionId = null, CancellationToken cancellationToken = default)
 		{
 			QueryStringBuilder queryParams = new QueryStringBuilder();
 			queryParams.Add("appId", appId);
 			queryParams.Add("appVersion", appVersion.ToString());
 			queryParams.Add("appEnvironment", appEnvironment);
 			queryParams.Add("uploadType", "EtEventStream");
+
+			if (!String.IsNullOrEmpty(sessionId))
+			{
+				queryParams.Add("SessionId", sessionId);
+			}
 
 			PostTelemetryEventStreamRequest request = new PostTelemetryEventStreamRequest();
 
@@ -467,7 +473,7 @@ namespace EpicGames.Horde
 					}
 				}
 			}
-			catch(NotSupportedException) // The scenario where a type doesn't contain a JsonConverter.
+			catch (NotSupportedException) // The scenario where a type doesn't contain a JsonConverter.
 			{
 				return new HttpResponseMessage(HttpStatusCode.BadRequest);
 			}
@@ -607,7 +613,7 @@ namespace EpicGames.Horde
 			CommitId? maxChange = null,
 			DateTimeOffset? minCreateTime = null,
 			DateTimeOffset? maxCreateTime = null,
-			bool includePreflight = false,			
+			bool includePreflight = false,
 			int count = 100,
 			CancellationToken cancellationToken = default)
 		{
@@ -649,7 +655,7 @@ namespace EpicGames.Horde
 
 			return GetAsync<List<GetJobResponse>>(_httpClient, queryBuilder.ToString(), cancellationToken);
 		}
-		
+
 		#endregion
 
 		#region Log
