@@ -148,10 +148,10 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 	const FShaderCodeEntry& ShaderEntry = SerializedShaders.GetShaderEntries()[Index];
 
 	// We don't handle compressed shaders here, since typically these are just tiny headers.
-	check(ShaderEntry.Size == ShaderEntry.UncompressedSize);
+	check(!ShaderEntry.IsCompressed());
 
 	const TArrayView<const uint8> Code = MakeArrayView(ShaderCode.GetData() + ShaderEntry.Offset, ShaderEntry.Size);
-	const int32 LibraryIndex = Index / Header.NumShadersPerLibrary;
+	const int32 LibraryIndex = ShaderEntry.GetLibraryIndex() / Header.NumShadersPerLibrary;
 
 	{
 		TUniquePtr<FLazyMetalLib>& LazyLibrary = LazyLibraries[LibraryIndex];
@@ -198,7 +198,7 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 	check(LazyLibraries[LibraryIndex]->Library.get() != nullptr);
 	
 	TRefCountPtr<FRHIShader> Shader;
-	switch (ShaderEntry.Frequency)
+	switch (ShaderEntry.GetFrequency())
 	{
 		case SF_Vertex:
 			Shader = CreateMetalShader<FMetalVertexShader>(Device, Code, LazyLibraries[LibraryIndex]->Library);

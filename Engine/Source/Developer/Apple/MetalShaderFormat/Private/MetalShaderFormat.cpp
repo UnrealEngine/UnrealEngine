@@ -21,6 +21,8 @@
 #include "FileUtilities/ZipArchiveWriter.h"
 #include "MetalShaderCompiler.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Containers/ArrayView.h"
+#include "Templates/Sorting.h"
 
 DEFINE_LOG_CATEGORY(LogMetalCompilerSetup)
 DEFINE_LOG_CATEGORY(LogMetalShaderCompiler)
@@ -52,7 +54,7 @@ extern void OutputMetalDebugData(const FShaderCompilerInput& Input, const FShade
 
 extern bool StripShader_Metal(TArray<uint8>& Code, class FString const& DebugPath, bool const bNative);
 extern uint64 AppendShader_Metal(class FString const& ArchivePath, const FSHAHash& Hash, TArray<uint8>& Code);
-extern bool FinalizeLibrary_Metal(class FName const& Format, class FString const& ArchivePath, class FString const& LibraryPath, TSet<uint64> const& Shaders, class FString const& DebugOutputDir, bool bStripLibs);
+extern bool FinalizeLibrary_Metal(class FName const& Format, class FString const& ArchivePath, class FString const& LibraryPath, TArrayView<const uint64> Shaders, class FString const& DebugOutputDir, bool bStripLibs);
 
 /** Version for shader format, this becomes part of the DDC key. */
 static const FGuid UE_SHADER_METAL_VER = FGuid("B0DC25EF-C34D-437A-94E5-5E5146AF1B9A");
@@ -173,7 +175,8 @@ public:
 		return CanCompileBinaryShaders();
 	}
 
-	virtual bool CreateShaderArchive(FString const& LibraryName,
+	virtual bool CreateShaderArchive(
+		FString const& LibraryName,
 		FName ShaderFormatAndShaderPlatformName,
 		const FString& WorkingDirectory,
 		const FString& OutputDir,
@@ -183,7 +186,7 @@ public:
 		TArray<FString>* OutputFiles) const override final
 	{
 		int32 NumShadersPerLibrary = CVarNumShadersPerLibrary.GetValueOnAnyThread();
-		
+
 		check(LibraryName.Len() > 0);
 
 		TArray<FString> Components;
@@ -213,7 +216,8 @@ public:
 		TArray<uint8> StrippedShaderCode;
 		TArray<uint8> TempShaderCode;
 
-		TArray<TSet<uint64>> SubLibraries;
+		TArray<uint64> AllShaders;
+		AllShaders.SetNumUninitialized(SerializedShaders.GetNumShaders());
 
 		for (int32 ShaderIndex = 0; ShaderIndex < SerializedShaders.GetNumShaders(); ++ShaderIndex)
 		{
@@ -221,35 +225,91 @@ public:
 			StripShader_Metal(TempShaderCode, DebugOutputDir, true);
 
 			uint64 ShaderId = AppendShader_Metal(ArchivePath, SerializedShaders.ShaderHashes[ShaderIndex], TempShaderCode);
-			uint32 LibraryIndex = ShaderIndex / NumShadersPerLibrary;
-
-			if (ShaderId)
-			{
-				if (SubLibraries.Num() <= (int32)LibraryIndex)
-				{
-					SubLibraries.Add(TSet<uint64>());
-				}
-				SubLibraries[LibraryIndex].Add(ShaderId);
-			}
+			AllShaders[ShaderIndex] = ShaderId;
 
 			FShaderCodeEntry& ShaderEntry = SerializedShaders.ShaderEntries[ShaderIndex];
 			ShaderEntry.Size = TempShaderCode.Num();
-			ShaderEntry.UncompressedSize = TempShaderCode.Num();
 
 			StrippedShaderCode.Append(TempShaderCode);
 		}
+		// SerializedShaders archive is finalized later, when we sort out
+		// the duplicated entries.
 
+		// This is used later to lookup the shader code entry by the
+		// original shader index.
+		TArray<uint64> UnsortedAllShaders(AllShaders);
+
+		// Gives us stable ordering, while also clumping all
+		// duplicates together, if any.
+		RadixSort64(AllShaders.GetData(), AllShaders.Num());
+
+		//
+		// As we throw away duplicates, we need to re-calculate
+		// each shader index in the library. That index is serialized
+		// per shader code entry and is used during runtime loading.
+		//
+		// The loop below does both operations.
+		//
+
+		TMap<uint64, uint32> ShaderIdToIndexInLibrary;
+		ShaderIdToIndexInLibrary.Reserve(AllShaders.Num());
+
+		TArray<uint64> UniqueShaders;
+		UniqueShaders.Reserve(AllShaders.Num());
+		{
+			uint64 LastShader = 0;
+			for (uint64 Shader : AllShaders)
+			{
+				if (Shader == LastShader)
+				{
+					continue;
+				}
+				LastShader = Shader;
+
+				ShaderIdToIndexInLibrary.Add(Shader, UniqueShaders.Num());
+				UniqueShaders.Add(Shader);
+			}
+
+			UE_LOG(LogShaders, Display, TEXT("Metallib %s has %d shaders (%d unique)"), *LibraryName, AllShaders.Num(), UniqueShaders.Num());
+			AllShaders.Empty();
+		}
+
+		for (int32 ShaderIndex = 0; ShaderIndex < SerializedShaders.GetNumShaders(); ++ShaderIndex)
+		{
+			uint64 ShaderId = UnsortedAllShaders[ShaderIndex];
+			FShaderCodeEntry& ShaderEntry = SerializedShaders.ShaderEntries[ShaderIndex];
+			ShaderEntry.SetLibraryIndex(ShaderIdToIndexInLibrary[ShaderId]);
+		}
 		SerializedShaders.Finalize();
+
+		TArrayView<const uint64> Workset = MakeArrayView(UniqueShaders.GetData(), UniqueShaders.Num());
+		TArray<TArrayView<const uint64>> SubLibraries;
+		
+		int32 CurrentSubLibrarySize = 0;
+		for (uint64 Shader : UniqueShaders)
+		{
+			++CurrentSubLibrarySize;
+			if (CurrentSubLibrarySize == NumShadersPerLibrary)
+			{
+				SubLibraries.Add(Workset.Left(CurrentSubLibrarySize));
+				Workset.RightChopInline(CurrentSubLibrarySize);
+				CurrentSubLibrarySize = 0;
+			}
+		}
+		if (!Workset.IsEmpty())
+		{
+			SubLibraries.Add(Workset);
+		}
 
 		bool bOK = false;
 		FString LibraryPlatformName = FString::Printf(TEXT("%s_%s"), *LibraryName, *ShaderFormatAndShaderPlatformName.GetPlainNameString());
 		LibraryPlatformName.ToLowerInline();
 		volatile int32 CompiledLibraries = 0;
-		TArray<FGraphEventRef> Tasks;
+		FGraphEventArray Tasks;
 
-		for (uint32 Index = 0; Index < (uint32)SubLibraries.Num(); Index++)
+		for (int32 Index = 0; Index < SubLibraries.Num(); ++Index)
 		{
-			TSet<uint64>& PartialShaders = SubLibraries[Index];
+			const TArrayView<const uint64>& PartialShaders = SubLibraries[Index];
 
 			FString LibraryPath = (OutputDir / LibraryPlatformName) + FString::Printf(TEXT(".%d"), Index) + FMetalCompilerToolchain::MetalLibraryExtension;
 			if (OutputFiles)
@@ -322,11 +382,7 @@ public:
 		Tasks.Add(DebugDataCompletionFence);
 #endif // WITH_ENGINE
 
-		// Wait for tasks
-		for (auto& Task : Tasks)
-		{
-			FTaskGraphInterface::Get().WaitUntilTaskCompletes(Task);
-		}
+		FTaskGraphInterface::Get().WaitUntilTasksComplete(Tasks);
 
 		if (CompiledLibraries == SubLibraries.Num())
 		{

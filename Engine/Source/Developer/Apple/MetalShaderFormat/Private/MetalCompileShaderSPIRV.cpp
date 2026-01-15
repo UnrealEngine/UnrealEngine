@@ -1082,6 +1082,34 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 		}
 		else
 		{
+			if (Options.bEnableFMAPass)
+			{
+				std::string FMADefine = std::string("\n"
+										"template<typename T>\n"
+										"static inline __attribute__((always_inline))\n"
+										"T ue_cross(T x, T y)\n"
+										"{\n"
+										"    metal::float3 fx = metal::float3(x);\n"
+										"    metal::float3 fy = metal::float3(y);\n"
+										"    return T(metal::fma(fx[1], fy[2], -metal::fma(fy[1], fx[2], 0.0)), metal::fma(fx[2], fy[0], -metal::fma(fy[2], fx[0], 0.0)), metal::fma(fx[0], fy[1], -metal::fma(fy[0], fx[1], 0.0)));\n"
+										"}\n"
+										"#define cross ue_cross\n\n"
+										"using namespace metal;"
+										);
+				
+				std::string IncludeString = "using namespace metal;";
+				size_t IncludePos = ResultsTargetDataAsString.find(IncludeString);
+				if (IncludePos != std::string::npos)
+					ResultsTargetDataAsString.replace(IncludePos, IncludeString.length(), FMADefine);
+			}
+
+			// We calculate the CRC of the metal source code before adding comments
+			CRCLen = ResultsTargetDataAsString.length();
+			CRC = FCrc::MemCrc_DEPRECATED(ResultsTargetDataAsString.c_str(), CRCLen);
+			
+			ANSICHAR MainCRC[25];
+			int32 NewLen = FCStringAnsi::Snprintf(MainCRC, 25, "Main_%0.8x_%0.8x(", CRCLen, CRC);
+
 			if (FCStringAnsi::Strstr(ResultsTargetDataAsString.c_str(), "spvBufferSizeConstants"))
 			{
 				CCHeaderWriter.WriteSideTable(TEXT("spvBufferSizeConstants"), SideTableIndex);
@@ -1102,34 +1130,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 			
 			MetalSource = TCHAR_TO_UTF8(*MetaData);
 			MetalSource += ResultsTargetDataAsString;
-			
-			if (Options.bEnableFMAPass)
-			{
-				std::string FMADefine = std::string("\n"
-										"template<typename T>\n"
-										"static inline __attribute__((always_inline))\n"
-										"T ue_cross(T x, T y)\n"
-										"{\n"
-										"    metal::float3 fx = metal::float3(x);\n"
-										"    metal::float3 fy = metal::float3(y);\n"
-										"    return T(metal::fma(fx[1], fy[2], -metal::fma(fy[1], fx[2], 0.0)), metal::fma(fx[2], fy[0], -metal::fma(fy[2], fx[0], 0.0)), metal::fma(fx[0], fy[1], -metal::fma(fy[0], fx[1], 0.0)));\n"
-										"}\n"
-										"#define cross ue_cross\n\n"
-										"using namespace metal;"
-										);
-				
-				std::string IncludeString = "using namespace metal;";
-				size_t IncludePos = MetalSource.find(IncludeString);
-				if (IncludePos != std::string::npos)
-					MetalSource.replace(IncludePos, IncludeString.length(), FMADefine);
-			}
 
-			CRCLen = MetalSource.length();
-			CRC = FCrc::MemCrc_DEPRECATED(MetalSource.c_str(), CRCLen);
-			
-			ANSICHAR MainCRC[25];
-			int32 NewLen = FCStringAnsi::Snprintf(MainCRC, 25, "Main_%0.8x_%0.8x(", CRCLen, CRC);
-			
 			std::string MainEntryPoint = EntryPointNameAnsi + "(";
 			size_t Pos;
 			do

@@ -69,19 +69,71 @@ static FArchive& operator <<(FArchive& Ar, FFileCachePreloadEntry& Ref)
 #endif
 struct FShaderCodeEntry
 {
-	uint64 Offset = 0;
-	uint32 Size = 0;
-	uint32 UncompressedSize = 0;
-	uint8 Frequency;
+	// If the corresponding shader is part of the library,
+	// it is stored uncompressed and assigned an index within
+	// the library.
+	static constexpr uint8  HasLibraryIndexTag   = 1u << SF_NumBits;
+	static constexpr uint32 FrequencyPayloadMask = HasLibraryIndexTag - 1u;
 
+	uint64 Offset   = 0;
+	uint32 Size     = 0;
+	
+	// The active member is specified by the tag stored
+	// in the TagAndFrequency field. Rely on access methods.
+	union
+	{
+		uint32 UncompressedSize_;
+		uint32 LibraryIndex_;
+	};
+	uint8 TagAndFrequency = 0;
+	
 	EShaderFrequency GetFrequency() const
 	{
-		return (EShaderFrequency)Frequency;
+		return (EShaderFrequency)(TagAndFrequency & FrequencyPayloadMask);
 	}
-
+	
+	void SetFrequency(EShaderFrequency Frequency)
+	{
+		check(Frequency <= FrequencyPayloadMask);
+		TagAndFrequency = (TagAndFrequency & HasLibraryIndexTag) | Frequency;
+	}
+	
+	uint32 GetUncompressedSize() const
+	{
+		return IsPartOfLibrary() ? Size : UncompressedSize_;
+	}
+	
+	void SetUncompressedSize(uint32 InUncompressedSize)
+	{
+		check(!IsPartOfLibrary());
+		UncompressedSize_ = InUncompressedSize;
+	}
+	
+	int32 GetLibraryIndex() const
+	{
+		return IsPartOfLibrary() ? LibraryIndex_ : INDEX_NONE;
+	}
+	
+	void SetLibraryIndex(int32 Index)
+	{
+		check(Index >= 0);
+		LibraryIndex_     = Index;
+		TagAndFrequency |= HasLibraryIndexTag;
+	}
+	
+	bool IsCompressed() const
+	{
+		return !IsPartOfLibrary() && Size != GetUncompressedSize();
+	}
+	
+	bool IsPartOfLibrary() const
+	{
+		return (TagAndFrequency & HasLibraryIndexTag) != 0;
+	}
+	
 	friend FArchive& operator <<(FArchive& Ar, FShaderCodeEntry& Ref)
 	{
-		return Ar << Ref.Offset << Ref.Size << Ref.UncompressedSize << Ref.Frequency;
+		return Ar << Ref.Offset << Ref.Size << (Ref.IsPartOfLibrary() ? Ref.LibraryIndex_ : Ref.UncompressedSize_) << Ref.TagAndFrequency;
 	}
 };
 #if USE_MMAPPED_SHADERARCHIVE

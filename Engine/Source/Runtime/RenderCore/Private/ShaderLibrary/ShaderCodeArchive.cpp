@@ -639,14 +639,16 @@ bool ShaderCodeArchive::CompressShaderWithOodle(uint8* OutCompressedShader, int6
 void FSerializedShaderArchive::DecompressShader(int32 Index, const TArray<FSharedBuffer>& ShaderCode, TArray<uint8>& OutDecompressedShader) const
 {
 	const FShaderCodeEntry& Entry = ShaderEntries[Index];
-	OutDecompressedShader.SetNum(Entry.UncompressedSize, EAllowShrinking::No);
-	if (Entry.Size == Entry.UncompressedSize)
+	if (!Entry.IsCompressed())
 	{
-		FMemory::Memcpy(OutDecompressedShader.GetData(), ShaderCode[Index].GetData(), Entry.UncompressedSize);
+		OutDecompressedShader.SetNum(Entry.Size, EAllowShrinking::No);
+		FMemory::Memcpy(OutDecompressedShader.GetData(), ShaderCode[Index].GetData(), Entry.Size);
 	}
 	else
 	{
-		ShaderCodeArchive::DecompressShaderWithOodle(OutDecompressedShader.GetData(), Entry.UncompressedSize, reinterpret_cast<const uint8*>(ShaderCode[Index].GetData()), Entry.Size);
+		uint32 UncompressedSize = Entry.GetUncompressedSize();
+		OutDecompressedShader.SetNum(UncompressedSize, EAllowShrinking::No);
+		ShaderCodeArchive::DecompressShaderWithOodle(OutDecompressedShader.GetData(), UncompressedSize, reinterpret_cast<const uint8*>(ShaderCode[Index].GetData()), Entry.Size);
 	}
 }
 
@@ -1146,12 +1148,13 @@ void FSerializedShaderArchive::CollectStatsAndDebugInfo(FDebugStats& OutDebugSta
 		FMemory::Memzero(OutExtendedDebugStats->CompressedSizePerFrequency);
 		for (const FShaderCodeEntry& ShaderEntry : ShaderEntries)
 		{
-			check(ShaderEntry.Frequency < UE_ARRAY_COUNT(OutExtendedDebugStats->NumShadersPerFrequency));
-			++OutExtendedDebugStats->NumShadersPerFrequency[ShaderEntry.Frequency];
-			check(ShaderEntry.Frequency < UE_ARRAY_COUNT(OutExtendedDebugStats->UncompressedSizePerFrequency));
-			OutExtendedDebugStats->UncompressedSizePerFrequency[ShaderEntry.Frequency] += ShaderEntry.UncompressedSize;
-			check(ShaderEntry.Frequency < UE_ARRAY_COUNT(OutExtendedDebugStats->UncompressedSizePerFrequency));
-			OutExtendedDebugStats->CompressedSizePerFrequency[ShaderEntry.Frequency] += ShaderEntry.Size;
+			EShaderFrequency Frequency = ShaderEntry.GetFrequency();
+			check(Frequency < UE_ARRAY_COUNT(OutExtendedDebugStats->NumShadersPerFrequency));
+			++OutExtendedDebugStats->NumShadersPerFrequency[Frequency];
+			check(Frequency < UE_ARRAY_COUNT(OutExtendedDebugStats->UncompressedSizePerFrequency));
+			OutExtendedDebugStats->UncompressedSizePerFrequency[Frequency] += ShaderEntry.GetUncompressedSize();
+			check(Frequency < UE_ARRAY_COUNT(OutExtendedDebugStats->UncompressedSizePerFrequency));
+			OutExtendedDebugStats->CompressedSizePerFrequency[Frequency] += ShaderEntry.Size;
 		}
 	}
 
@@ -1257,11 +1260,11 @@ void FSerializedShaderArchive::DumpContentsInPlaintext(FString& OutText) const
 			Out << TEXT("\n");
 
 			Out << TEXT("\t\t\tUncompressedSize : ");
-			Out << ShaderEntries[IdxEntry].UncompressedSize;
+			Out << ShaderEntries[IdxEntry].GetUncompressedSize();
 			Out << TEXT("\n");
 
 			Out << TEXT("\t\t\tFrequency : ");
-			Out << ShaderEntries[IdxEntry].Frequency;
+			Out << (uint8)ShaderEntries[IdxEntry].GetFrequency();
 			Out << TEXT("\n");
 
 			Out << TEXT("\t\t}\n");
@@ -1488,7 +1491,7 @@ bool FShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray
 		const FShaderCodeEntry& ShaderEntry = SerializedShaders.GetShaderEntries()[ShaderIndex];
 
 #if RHI_RAYTRACING
-		if (!IsRayTracingAllowed() && !IsCreateShadersOnLoadEnabled() && IsRayTracingShaderFrequency(static_cast<EShaderFrequency>(ShaderEntry.Frequency)))
+		if (!IsRayTracingAllowed() && !IsCreateShadersOnLoadEnabled() && IsRayTracingShaderFrequency(static_cast<EShaderFrequency>(ShaderEntry.GetFrequency())))
 		{
 			ShaderPreloadEntry.bNeverToBePreloaded = 1;
 			continue;
@@ -1613,19 +1616,20 @@ TRefCountPtr<FRHIShader> FShaderCodeArchive::CreateShader(int32 Index, bool bReq
 	}
 
 	const uint8* ShaderCode = (uint8*)ShaderPreloadEntry.Code;
-	if (ShaderEntry.UncompressedSize != ShaderEntry.Size)
+	if (ShaderEntry.IsCompressed())
 	{
-		uint8* UncompressedCode = reinterpret_cast<uint8*>(MemStack.Alloc(ShaderEntry.UncompressedSize, 16));
-		ShaderCodeArchive::DecompressShaderWithOodle(UncompressedCode, ShaderEntry.UncompressedSize, ShaderCode, ShaderEntry.Size);
+		uint32 UncompressedSize = ShaderEntry.GetUncompressedSize();
+		uint8* UncompressedCode = reinterpret_cast<uint8*>(MemStack.Alloc(UncompressedSize, 16));
+		ShaderCodeArchive::DecompressShaderWithOodle(UncompressedCode, UncompressedSize, ShaderCode, ShaderEntry.Size);
 		ShaderCode = (uint8*)UncompressedCode;
 	}
 
 	// detect the breach of contract early
 	ensureAlwaysMsgf(IsInRenderingThread() || GRHISupportsMultithreadedShaderCreation, TEXT("More than one thread is creating shaders, but GRHISupportsMultithreadedShaderCreation is false."));
 
-	const auto ShaderCodeView = MakeArrayView(ShaderCode, ShaderEntry.UncompressedSize);
+	const auto ShaderCodeView = MakeArrayView(ShaderCode, ShaderEntry.GetUncompressedSize());
 	const FSHAHash& ShaderHash = SerializedShaders.GetShaderHashes()[Index];
-	switch (ShaderEntry.Frequency)
+	switch (ShaderEntry.GetFrequency())
 	{
 	case SF_Vertex: Shader = RHICreateVertexShader(ShaderCodeView, ShaderHash); CheckShaderCreation(Shader, Index); break;
 	case SF_Mesh: Shader = RHICreateMeshShader(ShaderCodeView, ShaderHash); CheckShaderCreation(Shader, Index); break;
@@ -1826,7 +1830,7 @@ void FShaderCodeArchiveProcessor::ProcessSerializedShaders(const FSerializedShad
 	for (const FShaderCodeEntry& ShaderEntry : SerializedShaders->GetShaderEntries())
 	{
 		FIoStoreShaderCodeEntry& IoStoreShaderEntry = OutHeader.ShaderEntries.AddDefaulted_GetRef();
-		IoStoreShaderEntry.Frequency = ShaderEntry.Frequency;
+		IoStoreShaderEntry.Frequency = ShaderEntry.GetFrequency();
 	}
 
 	BuildShaderToShadermapsArray();
@@ -2020,7 +2024,7 @@ void FShaderCodeArchiveProcessor::SplitShaderGroupBySize(TArray<uint32>& Current
 	const TArrayView<const FShaderCodeEntry> ShaderEntries = SerializedShaders->GetShaderEntries();
 	for (uint32 ShaderIdx : CurrentShaderGroup)
 	{
-		GroupSize += ShaderEntries[ShaderIdx].UncompressedSize;
+		GroupSize += ShaderEntries[ShaderIdx].GetUncompressedSize();
 	}
 
 	if (LIKELY(GroupSize <= MaxUncompressedShaderGroupSize || CurrentShaderGroup.Num() == 1))
@@ -2045,17 +2049,21 @@ void FShaderCodeArchiveProcessor::SplitShaderGroupBySize(TArray<uint32>& Current
 				const TArrayView<const FShaderCodeEntry> ShaderEntries = SerializedShaders->GetShaderEntries();
 				const FShaderCodeEntry& ShaderEntryA = ShaderEntries[ShaderIndexA];
 				const FShaderCodeEntry& ShaderEntryB = ShaderEntries[ShaderIndexB];
-				if (ShaderEntryA.UncompressedSize != ShaderEntryB.UncompressedSize)
+				uint32 UncompressedSizeA = ShaderEntryA.GetUncompressedSize();
+				uint32 UncompressedSizeB = ShaderEntryB.GetUncompressedSize();
+				if (UncompressedSizeA != UncompressedSizeB)
 				{
-					return ShaderEntryA.UncompressedSize > ShaderEntryB.UncompressedSize;
+					return UncompressedSizeA > UncompressedSizeB;
 				}
 				if (ShaderEntryA.Size != ShaderEntryB.Size)
 				{
 					return ShaderEntryA.Size > ShaderEntryB.Size;
 				}
-				if (ShaderEntryA.Frequency != ShaderEntryB.Frequency)
+				EShaderFrequency FrequencyA = ShaderEntryA.GetFrequency();
+				EShaderFrequency FrequencyB = ShaderEntryB.GetFrequency();
+				if (FrequencyA != FrequencyB)
 				{
-					return ShaderEntryA.Frequency > ShaderEntryB.Frequency;
+					return FrequencyA > FrequencyB;
 				}
 				return ShaderEntryA.Offset > ShaderEntryB.Offset;
 			}
@@ -2074,7 +2082,7 @@ void FShaderCodeArchiveProcessor::SplitShaderGroupBySize(TArray<uint32>& Current
 			}
 
 			NewGroups[SmallestNewGroupIdx].Add(ShaderIdx);
-			NewGroupSizes[SmallestNewGroupIdx] += ShaderEntries[ShaderIdx].UncompressedSize;
+			NewGroupSizes[SmallestNewGroupIdx] += ShaderEntries[ShaderIdx].GetUncompressedSize();
 		}
 
 #if DO_CHECK // sanity checks
@@ -2110,17 +2118,21 @@ void FShaderCodeArchiveProcessor::AddNewShaderGroup(TArray<uint32>& ShaderIndice
 		{
 			const FShaderCodeEntry& ShaderEntryA = SerializedShaders->GetShaderEntries()[ShaderIndexA];
 			const FShaderCodeEntry& ShaderEntryB = SerializedShaders->GetShaderEntries()[ShaderIndexB];
-			if (ShaderEntryA.UncompressedSize != ShaderEntryB.UncompressedSize)
+			uint32 UncompressedSizeA = ShaderEntryA.GetUncompressedSize();
+			uint32 UncompressedSizeB = ShaderEntryB.GetUncompressedSize();
+			if (UncompressedSizeA != UncompressedSizeB)
 			{
-				return ShaderEntryA.UncompressedSize < ShaderEntryB.UncompressedSize;
+				return UncompressedSizeA < UncompressedSizeB;
 			}
 			if (ShaderEntryA.Size != ShaderEntryB.Size)
 			{
 				return ShaderEntryA.Size < ShaderEntryB.Size;
 			}
-			if (ShaderEntryA.Frequency != ShaderEntryB.Frequency)
+			EShaderFrequency FrequencyA = ShaderEntryA.GetFrequency();
+			EShaderFrequency FrequencyB = ShaderEntryB.GetFrequency();
+			if (FrequencyA != FrequencyB)
 			{
-				return ShaderEntryA.Frequency < ShaderEntryB.Frequency;
+				return FrequencyA < FrequencyB;
 			}
 			return ShaderEntryA.Offset < ShaderEntryB.Offset;
 		}
@@ -2149,9 +2161,10 @@ void FShaderCodeArchiveProcessor::AddNewShaderGroup(TArray<uint32>& ShaderIndice
 		// group hash is constructed from hashing the shaders in the group.
 		GroupHasher.Update(ShaderHashes[ShaderIndex].Hash, sizeof(FSHAHash));
 		// shader hash as of now excludes optional data, so we cannot rely on it, especially across the shader formats. Make the group hash a bit more robust by including the shader size in it.
-		GroupHasher.Update(reinterpret_cast<const uint8*>(&ShaderEntries[ShaderIndex].UncompressedSize), sizeof(FShaderCodeEntry::UncompressedSize));
+		uint32 UncompressedSize = ShaderEntries[ShaderIndex].GetUncompressedSize();
+		GroupHasher.Update(reinterpret_cast<const uint8*>(&UncompressedSize), sizeof(UncompressedSize));
 
-		CurrentGroupSize += ShaderEntries[ShaderIndex].UncompressedSize;
+		CurrentGroupSize += UncompressedSize;
 	}
 
 	// Shader hashes cannot be used to uniquely identify across shader formats due to aforementioned exclusion of optional data from it.
@@ -2785,4 +2798,3 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 
 	return Shader;
 }
-

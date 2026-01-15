@@ -202,8 +202,6 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
         // Would be good to check the language version of the library with the archive format here.
         if (Header.Format == ShaderFormatName.GetPlainNameString())
         {
-            check(((SerializedShaders.GetNumShaders() + Header.NumShadersPerLibrary - 1) / Header.NumShadersPerLibrary) == Header.NumLibraries);
-
 			TArray<TUniquePtr<FMetalShaderLibrary::FLazyMetalLib>> LazyLibraries;
 			LazyLibraries.Empty(Header.NumLibraries);
 

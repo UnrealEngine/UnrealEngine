@@ -752,15 +752,16 @@ int32 ExtractShaderFromUshaderbytecode(const FString& UshaderbytecodeName, const
 				if (PtrToShader)
 				{
 					// small shaders might be stored without compression, handle them here
-					if (Entry.Size == Entry.UncompressedSize)
+					if (!Entry.IsCompressed())
 					{
 						FileWriter->Serialize(PtrToShader, Entry.Size);
 					}
 					else
 					{
-						TUniquePtr<uint8[]> Buffer = MakeUnique<uint8[]>(Entry.UncompressedSize);
-						ShaderCodeArchive::DecompressShaderWithOodle(Buffer.Get(), Entry.UncompressedSize, PtrToShader, Entry.Size);
-						FileWriter->Serialize(Buffer.Get(), Entry.UncompressedSize);
+						uint32 UncompressedSize = Entry.GetUncompressedSize();
+						TUniquePtr<uint8[]> Buffer = MakeUnique<uint8[]>(UncompressedSize);
+						ShaderCodeArchive::DecompressShaderWithOodle(Buffer.Get(), UncompressedSize, PtrToShader, Entry.Size);
+						FileWriter->Serialize(Buffer.Get(), UncompressedSize);
 					}
 				}
 			}

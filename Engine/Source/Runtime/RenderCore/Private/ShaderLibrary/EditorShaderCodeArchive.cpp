@@ -101,10 +101,10 @@ int32 FEditorShaderCodeArchive::AddShaderCode(FShaderCodeStats& CodeStats, const
 			{
 				const FShaderCodeResource& SourceShaderResource = Code->ShaderCodeResources[i];
 				FShaderCodeEntry& SerializedShaderEntry = SerializedShaders.ShaderEntries[ShaderIndex];
-				SerializedShaderEntry.Frequency = SourceShaderResource.GetFrequency();
+				SerializedShaderEntry.SetFrequency(SourceShaderResource.GetFrequency());
 				FSharedBuffer CodeBuffer = SourceShaderResource.GetCodeBuffer();
 				SerializedShaderEntry.Size = CodeBuffer.GetSize();
-				SerializedShaderEntry.UncompressedSize = SourceShaderResource.GetUncompressedSize();
+				SerializedShaderEntry.SetUncompressedSize(SourceShaderResource.GetUncompressedSize());
 				check(SerializedShaderEntry.Size > 0);
 				ShaderCode.Add(CodeBuffer);
 				check(ShaderCode.Num() == SerializedShaders.ShaderEntries.Num());

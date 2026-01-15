@@ -177,19 +177,20 @@ public:
 	uint8* LoadAndDecompressShader(uint8* Destination, int32 ShaderIndex) const
 	{
 		const FShaderCodeEntry& IndividuallyCompressedShader = ShaderEntries[ShaderIndex];
+		uint32 UncompressedSize = IndividuallyCompressedShader.GetUncompressedSize();
 		{
 			// small shaders might be stored without compression, handle them here
-			if (IndividuallyCompressedShader.Size == IndividuallyCompressedShader.UncompressedSize)
+			if (IndividuallyCompressedShader.Size == UncompressedSize)
 			{
 				FMemory::Memcpy(Destination, GetShaderCodeDataStart() + IndividuallyCompressedShader.Offset, IndividuallyCompressedShader.Size);
 			}
 			else
 			{
 				// This function will crash if decompression fails.
-				ShaderCodeArchive::DecompressShaderWithOodle(Destination, IndividuallyCompressedShader.UncompressedSize, GetShaderCodeDataStart() + IndividuallyCompressedShader.Offset, IndividuallyCompressedShader.Size);
+				ShaderCodeArchive::DecompressShaderWithOodle(Destination, UncompressedSize, GetShaderCodeDataStart() + IndividuallyCompressedShader.Offset, IndividuallyCompressedShader.Size);
 			}
 		}
-		return Destination + IndividuallyCompressedShader.UncompressedSize;
+		return Destination + UncompressedSize;
 	}
 
 	// Returns a pointer to the start of shader code payload to read from.
@@ -344,7 +345,7 @@ static bool ConvertToIoStoreShaderLibrary(
 			const FShaderCodeEntry& IndividuallyCompressedShader = SerializedShaders.ShaderEntries[ShaderIndex];
 
 			TotalIndividuallyCompressedSize += IndividuallyCompressedShader.Size;
-			TotalUncompressedSizeViaShaders += IndividuallyCompressedShader.UncompressedSize;
+			TotalUncompressedSizeViaShaders += IndividuallyCompressedShader.GetUncompressedSize();
 		}
 	}
 
@@ -664,4 +665,3 @@ void FIoStoreShaderLibraryProcessor::AddAllReferencedShadersToContainerTarget(FC
 }
 
 } // namespace UE::IoStore::Private
-
