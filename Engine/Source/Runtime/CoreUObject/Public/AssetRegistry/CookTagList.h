@@ -46,7 +46,7 @@ struct FCookTagList
 	*/
 	void Add(UObject* InObject, FName InTagName, FString&& InTagValue)
 	{
-		if (!Package || !ensure(InObject->GetOutermost() == Package))
+		if (!Package || !InObject || !ensure(InObject->GetOutermost() == Package))
 		{
 			return;
 		}

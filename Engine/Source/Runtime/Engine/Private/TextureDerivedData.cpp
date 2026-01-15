@@ -3061,6 +3061,7 @@ static void SerializePlatformData(
 			CookTags->Add(Texture, "Size", MoveTemp(DimensionsStr));
 		}
 
+		check(Texture);
 		CookTags->Add(Texture, "Format", FString(GPixelFormats[PlatformData->PixelFormat].Name));
 
 		// Add in diff keys for change detection/blame.
