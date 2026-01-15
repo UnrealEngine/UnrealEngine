@@ -153,7 +153,7 @@ void SMessageBusTestPlanListView::Construct(const FArguments& InArgs)
 			.HAlignHeader(HAlign_Center)
 			.HAlignCell(HAlign_Center)
 			.ManualWidth(20.f)
-			.DefaultLabel(LOCTEXT("HeaderName_ProcessId", ""))
+			.DefaultLabel(FText::GetEmpty())
 		)
 	);
 

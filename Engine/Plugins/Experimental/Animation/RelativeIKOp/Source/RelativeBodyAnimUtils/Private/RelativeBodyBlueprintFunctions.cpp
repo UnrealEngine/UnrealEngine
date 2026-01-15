@@ -94,7 +94,7 @@ void URelativeBodyAnimBlueprintFunctions::BulkUpdatePropBodyModifiers(UPARAM(ref
 		return;
 	}
 	
-	FScopedSlowTask ApplyModifiersTask(static_cast<float>(AnimationList.Num()), LOCTEXT("BulkUpdateProgress", "Updating and applying prop/body modifiers to animation list"));
+	FScopedSlowTask ApplyModifiersTask(static_cast<float>(AnimationList.Num()), LOCTEXT("BulkUpdatePropProgress", "Updating and applying prop/body modifiers to animation list"));
 	ApplyModifiersTask.MakeDialog();
 	for (UAnimSequenceBase* Anim : AnimationList)
 	{

@@ -2368,7 +2368,7 @@ bool ULevelInstanceSubsystem::CanEditLevelInstancePropertyOverrides(const ILevel
 	{
 		if (OutReason)
 		{
-			*OutReason = LOCTEXT("LevelInstanceNotEnabledPropertyOverrides", "Provide an override policy class in your DefaultEngine.ini file.\nFor ex. under [/Script/Engine.LevelInstanceSettings], add PropertyOverridePolicyClass=/Script/Engine.LevelInstancePropertyOverrideSamplePolicy");
+			*OutReason = LOCTEXT("LevelInstanceProvidePolicyClass", "Provide an override policy class in your DefaultEngine.ini file.\nFor ex. under [/Script/Engine.LevelInstanceSettings], add PropertyOverridePolicyClass=/Script/Engine.LevelInstancePropertyOverrideSamplePolicy");
 		}
 		return false;
 	}

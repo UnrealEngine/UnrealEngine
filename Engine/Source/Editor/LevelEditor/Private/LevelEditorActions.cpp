@@ -4343,12 +4343,13 @@ void FLevelEditorCommands::RegisterCommands()
 		);
 	};
 
-	#define AXIS_UI_COMMAND(Command, Axis) MakeAxisUICommand(Command, TEXT(#Command), Axis);
-	
-	AXIS_UI_COMMAND(MirrorActorY, EAxisList::Left)
-	AXIS_UI_COMMAND(MirrorActorZ, EAxisList::Up)
-	AXIS_UI_COMMAND(MirrorActorX, EAxisList::Forward)
-	#undef AXIS_UI_COMMAND
+	#define UI_COMMAND_AXIS(Command, Axis) MakeAxisUICommand(Command, TEXT(#Command), Axis);
+
+	UI_COMMAND_AXIS(MirrorActorY, EAxisList::Left)
+	UI_COMMAND_AXIS(MirrorActorZ, EAxisList::Up)
+	UI_COMMAND_AXIS(MirrorActorX, EAxisList::Forward)
+
+	#undef UI_COMMAND_AXIS
 
 	UI_COMMAND( LockActorMovement, "Lock Actor Movement", "Locks the actor so it cannot be moved", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( DetachFromParent, "Detach", "Detach the actor from its parent", EUserInterfaceActionType::Button, FInputChord() );

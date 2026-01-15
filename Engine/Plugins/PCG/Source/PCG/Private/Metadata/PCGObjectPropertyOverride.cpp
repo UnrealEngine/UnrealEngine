@@ -76,7 +76,7 @@ namespace PCGObjectPropertyOverrideHelpers
 			}
 			else if (InParams.OverridesData.Num() != InParams.TargetObjectToOverrideIndices.Num())
 			{
-				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InconsistentDataCount", "When having one data set per element, it is expected to have the same number of override data than elements, we expected {0} and got {1} data."), InParams.TargetObjectToOverrideIndices.Num(), InParams.OverridesData.Num()), InParams.OptionalContext);
+				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ExpectedSameDataCount", "When having one data set per element, it is expected to have the same number of override data than elements, we expected {0} and got {1} data."), InParams.TargetObjectToOverrideIndices.Num(), InParams.OverridesData.Num()), InParams.OptionalContext);
 				return;
 			}
 		}

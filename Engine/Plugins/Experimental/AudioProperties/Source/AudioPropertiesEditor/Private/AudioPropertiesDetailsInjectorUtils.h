@@ -157,7 +157,7 @@ namespace AudioPropertiesDetailsInjectorUtils
 						return FText::Format(LOCTEXT("OverriddenAudioPropertyDisplayName", "[AudioProperty Override] {0}"), PropertyHandle->GetPropertyDisplayName());
 					}
 
-					return FText::Format(LOCTEXT("OverriddenAudioPropertyDisplayName", "[Local] {0}"), PropertyHandle->GetPropertyDisplayName());
+					return FText::Format(LOCTEXT("OverriddenAudioLocalPropertyDisplayName", "[Local] {0}"), PropertyHandle->GetPropertyDisplayName());
 				})
 				.ToolTip(NameWidgetTooltip)
 				.IsEnabled_Lambda([PropertyHandle, OwnerObject = ObjectsBeingCustomized[0]]()
@@ -174,7 +174,7 @@ namespace AudioPropertiesDetailsInjectorUtils
 	{
 		checkf(ObjectsBeingCustomized.Num() > 0, TEXT("GetSingleEditPropertyNameWidget should be used when editing a single object"))
 
-		FText TooltipFText = LOCTEXT("OverriddenAudioPropertyTooltip", "Property Overridden by one or more properties sheet. Use drop down to select local overrides");
+		FText TooltipFText = LOCTEXT("OverriddenAudioPropertyByOneOrMoreTooltip", "Property Overridden by one or more properties sheet. Use drop down to select local overrides");
 
 		//create a drop-down menu that allows to check which assets in the matrix have local overrides for a specific property
 		TSharedRef<SWidget> PropertyNameWidget = SNew(SHorizontalBox)

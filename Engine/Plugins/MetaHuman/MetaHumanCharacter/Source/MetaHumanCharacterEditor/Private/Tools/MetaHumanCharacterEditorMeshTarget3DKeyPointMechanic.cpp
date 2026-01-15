@@ -585,7 +585,7 @@ bool UMeshTarget3DKeyPointMechanic::OnEndDrag(const FMetaHumanTargetHitResult& I
 			RecreateManipulators();
 			
 			//Remove key point command change
-			CommandChangeDescription = LOCTEXT("AddTargetKeyPointCommandChange", "Remove Key Point");
+			CommandChangeDescription = LOCTEXT("RemoveTargetKeyPointCommandChange", "Remove Key Point");
 			bCommitCommandChange = true;
 		}
 		else

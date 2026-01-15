@@ -151,22 +151,22 @@ void SetupBoneAsCameraForward(FToolMenuSection& Section, TSharedPtr<SAnimationEd
 {
 	TSharedRef<SWidget> XRadioButton = SetupBoneAsCameraAxisRadioButton(ViewportTab,
 		"CameraForwardX",
-		LOCTEXT("BoneAsCameraForwardSection_Label", "X"),
-		LOCTEXT("BoneAsCameraForwardSection_ToolTip", "Select X bone axis to use as camera forward"),
+		LOCTEXT("BoneAsCameraForwardSectionX_Label", "X"),
+		LOCTEXT("BoneAsCameraForwardSectionX_ToolTip", "Select X bone axis to use as camera forward"),
 		FAnimationViewportClient::EDirection::Forward,
 		EAxis::Type::X);
 
 	TSharedRef<SWidget> YRadioButton = SetupBoneAsCameraAxisRadioButton(ViewportTab,
 		"CameraForwardY",
-		LOCTEXT("BoneAsCameraForwardSection_Label", "Y"),
-		LOCTEXT("BoneAsCameraForwardSection_ToolTip", "Select Y bone axis to use as camera forward"),
+		LOCTEXT("BoneAsCameraForwardSectionY_Label", "Y"),
+		LOCTEXT("BoneAsCameraForwardSectionY_ToolTip", "Select Y bone axis to use as camera forward"),
 		FAnimationViewportClient::EDirection::Forward,
 		EAxis::Type::Y);
 
 	TSharedRef<SWidget> ZRadioButton = SetupBoneAsCameraAxisRadioButton(ViewportTab,
 		"CameraForwardZ",
-		LOCTEXT("BoneAsCameraForwardSection_Label", "Z"),
-		LOCTEXT("BoneAsCameraForwardSection_ToolTip", "Select Z bone axis to use as camera forward"),
+		LOCTEXT("BoneAsCameraForwardSectionZ_Label", "Z"),
+		LOCTEXT("BoneAsCameraForwardSectionZ_ToolTip", "Select Z bone axis to use as camera forward"),
 		FAnimationViewportClient::EDirection::Forward,
 		EAxis::Type::Z);
 
@@ -231,22 +231,22 @@ void SetupBoneAsCameraRight(FToolMenuSection& Section, TSharedPtr<SAnimationEdit
 {
 	TSharedRef<SWidget> XRadioButton = SetupBoneAsCameraAxisRadioButton(ViewportTab,
 		"CameraRightX",
-		LOCTEXT("BoneAsCameraRightSection_Label", "X"),
-		LOCTEXT("BoneAsCameraRightSection_ToolTip", "Select X bone axis to use as camera forward"),
+		LOCTEXT("BoneAsCameraRightSectionX_Label", "X"),
+		LOCTEXT("BoneAsCameraRightSectionX_ToolTip", "Select X bone axis to use as camera forward"),
 		FAnimationViewportClient::EDirection::Right,
 		EAxis::Type::X);
 
 	TSharedRef<SWidget> YRadioButton = SetupBoneAsCameraAxisRadioButton(ViewportTab,
 		"CameraRightY",
-		LOCTEXT("BoneAsCameraRightSection_Label", "Y"),
-		LOCTEXT("BoneAsCameraRightSection_ToolTip", "Select Y bone axis to use as camera forward"),
+		LOCTEXT("BoneAsCameraRightSectionY_Label", "Y"),
+		LOCTEXT("BoneAsCameraRightSectionY_ToolTip", "Select Y bone axis to use as camera forward"),
 		FAnimationViewportClient::EDirection::Right,
 		EAxis::Type::Y);
 
 	TSharedRef<SWidget> ZRadioButton = SetupBoneAsCameraAxisRadioButton(ViewportTab,
 		"CameraRightZ",
-		LOCTEXT("BoneAsCameraRightSection_Label", "Z"),
-		LOCTEXT("BoneAsCameraRightSection_ToolTip", "Select Z bone axis to use as camera forward"),
+		LOCTEXT("BoneAsCameraRightSectionZ_Label", "Z"),
+		LOCTEXT("BoneAsCameraRightSectionZ_ToolTip", "Select Z bone axis to use as camera forward"),
 		FAnimationViewportClient::EDirection::Right,
 		EAxis::Type::Z);
 
@@ -310,22 +310,22 @@ void SetupBoneAsCameraUp(FToolMenuSection& Section, TSharedPtr<SAnimationEditorV
 {
 	TSharedRef<SWidget> XRadioButton = SetupBoneAsCameraAxisRadioButton(ViewportTab,
 		"CameraUpX",
-		LOCTEXT("BoneAsCameraUpection_Label", "X"),
-		LOCTEXT("BoneAsCameraUpSection_ToolTip", "Select X bone axis to use as camera forward"),
+		LOCTEXT("BoneAsCameraUpSectionX_Label", "X"),
+		LOCTEXT("BoneAsCameraUpSectionX_ToolTip", "Select X bone axis to use as camera forward"),
 		FAnimationViewportClient::EDirection::Up,
 		EAxis::Type::X);
 
 	TSharedRef<SWidget> YRadioButton = SetupBoneAsCameraAxisRadioButton(ViewportTab,
 		"CameraUpY",
-		LOCTEXT("BoneAsCameraUpSection_Label", "Y"),
-		LOCTEXT("BoneAsCameraUpSection_ToolTip", "Select Y bone axis to use as camera forward"),
+		LOCTEXT("BoneAsCameraUpSectionY_Label", "Y"),
+		LOCTEXT("BoneAsCameraUpSectionY_ToolTip", "Select Y bone axis to use as camera forward"),
 		FAnimationViewportClient::EDirection::Up,
 		EAxis::Type::Y);
 
 	TSharedRef<SWidget> ZRadioButton = SetupBoneAsCameraAxisRadioButton(ViewportTab,
 		"CameraUpZ",
-		LOCTEXT("BoneAsCameraUpSection_Label", "Z"),
-		LOCTEXT("BoneAsCameraUpSection_ToolTip", "Select Z bone axis to use as camera forward"),
+		LOCTEXT("BoneAsCameraUpSectionZ_Label", "Z"),
+		LOCTEXT("BoneAsCameraUpSectionZ_ToolTip", "Select Z bone axis to use as camera forward"),
 		FAnimationViewportClient::EDirection::Up,
 		EAxis::Type::Z);
 

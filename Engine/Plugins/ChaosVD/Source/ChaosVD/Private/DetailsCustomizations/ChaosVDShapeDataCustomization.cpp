@@ -141,7 +141,7 @@ void FChaosVDShapeDataCustomization::CustomizeChildren(TSharedRef<IPropertyHandl
 
 	if (!bFiltersRequireSplitView)
 	{
-		BuildCollisionFilerDataLayout(ECollisionFilterDataType::Query, LOCTEXT("QueryFilterDataRowLabel", "Filter Data"), ParentLayoutBuilder, ECollisionFilterLayoutFlags::StartExpanded);
+		BuildCollisionFilerDataLayout(ECollisionFilterDataType::Query, LOCTEXT("FilterDataLabel", "Filter Data"), ParentLayoutBuilder, ECollisionFilterLayoutFlags::StartExpanded);
 	}
 	else
 	{

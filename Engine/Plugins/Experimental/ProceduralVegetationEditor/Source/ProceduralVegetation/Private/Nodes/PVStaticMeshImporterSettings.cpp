@@ -20,7 +20,7 @@ FText UPVStaticMeshImporterSettings::GetDefaultNodeTitle() const
 
 FText UPVStaticMeshImporterSettings::GetNodeTooltipText() const
 {	
-	return LOCTEXT("NodeTooltip", "");
+	return FText::GetEmpty();
 }
 #endif
 

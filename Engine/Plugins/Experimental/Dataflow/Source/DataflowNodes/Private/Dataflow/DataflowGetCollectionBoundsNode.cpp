@@ -8,7 +8,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowGetCollectionBoundsNode)
 
-#define LOCTEXT_NAMESPACE "DataflowTextureToAttributeNode"
+#define LOCTEXT_NAMESPACE "DataflowGetCollectionBoundsNode"
 
 namespace UE::Dataflow
 {

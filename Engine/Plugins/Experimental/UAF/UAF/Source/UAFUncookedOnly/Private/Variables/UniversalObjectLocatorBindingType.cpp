@@ -724,7 +724,7 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 			FText ValidationError;
 			if (!Validate(Input->BindingData, ValidationError))
 			{
-				FText ValidationErrorReport = FText::Format(LOCTEXT("ValidationErrorFormat", "Variable '{0}': {1}"), FText::FromName(Input->VariableName), ValidationError);
+				FText ValidationErrorReport = FText::Format(LOCTEXT("ValidationErrorReport", "Variable '{0}': {1}"), FText::FromName(Input->VariableName), ValidationError);
 				InSettings.ReportError(ValidationErrorReport.ToString());
 				continue;
 			}

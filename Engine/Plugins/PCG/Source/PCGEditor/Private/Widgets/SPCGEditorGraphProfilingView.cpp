@@ -87,7 +87,7 @@ FText FPCGProfilingTotalData::GetTotalDataSizeInMBLabel() const
 
 FText FPCGProfilingTotalData::GetTotalNumTasksLabel() const
 {
-	return FText::Format(LOCTEXT("GraphTotalDataSizeInMBLabel", "Total Num Tasks: {0}"), TotalNumTasks);
+	return FText::Format(LOCTEXT("GraphTotalNumTasksLabel", "Total Num Tasks: {0}"), TotalNumTasks);
 }
 
 TSharedRef<SWidget> FPCGProfilingTotalData::MakeOptionsWidget()
@@ -125,9 +125,9 @@ TSharedRef<SWidget> FPCGProfilingTotalData::OnOptionsMenu()
 	};
 
 	AddEntry(LOCTEXT("TotalTimeOption", "Show Total Time"), &bShowTotalTime);
-	AddEntry(LOCTEXT("TotalTimeOption", "Show Total Wall Time"), &bShowTotalWallTime);
-	AddEntry(LOCTEXT("TotalTimeOption", "Show Total Data Size"), &bShowTotalDataSize);
-	AddEntry(LOCTEXT("TotalTimeOption", "Show Total Num Tasks"), &bShowTotalTasks);
+	AddEntry(LOCTEXT("TotalWallTimeOption", "Show Total Wall Time"), &bShowTotalWallTime);
+	AddEntry(LOCTEXT("TotalDataSizeOption", "Show Total Data Size"), &bShowTotalDataSize);
+	AddEntry(LOCTEXT("TotalNumTasksOption", "Show Total Num Tasks"), &bShowTotalTasks);
 
 	return MenuBuilder.MakeWidget();
 }

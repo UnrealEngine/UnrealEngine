@@ -1019,7 +1019,7 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 					// Add some logging if we have un-expected output pin
 					if (DuplicatedTaggedData.Pin != PCGPinConstants::DefaultOutputLabel && !Settings->ExpectedPins.IsEmpty() && !Settings->ExpectedPins.Contains(TaggedData.Pin))
 					{
-						PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidOutputPinPCGComponentData", "Component '{0}' on actor '{1}' has data from an unexpected output pin: '{2}'.\nMaybe the data is outdated, try regenerate this component to refresh its output data"),
+						PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidComponentOutputPinPCGComponentData", "Component '{0}' on actor '{1}' has data from an unexpected output pin: '{2}'.\nMaybe the data is outdated, try regenerate this component to refresh its output data"),
 							FText::FromString(Component->GetName()),
 							FText::FromString(PCGLog::GetExecutionSourceName(Component, /*bUseLabel=*/true)),
 							FText::FromName(TaggedData.Pin)), Context);
@@ -1051,7 +1051,7 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 					// Add some logging if we have un-expected output pin
 					if (DuplicatedTaggedData.Pin != PCGPinConstants::DefaultOutputLabel && !Settings->ExpectedPins.IsEmpty() && !Settings->ExpectedPins.Contains(TaggedData.Pin))
 					{
-						PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidOutputPinPCGComponentData", 
+						PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidIsolatedActorOutputPinPCGComponentData", 
 							"Isolated actor '{0}' has data from an unexpected output pin: '{1}'.\nMaybe the data is outdated, try regenerate this component to refresh its output data"),
 							FText::FromName(FoundActor->GetFName()),
 							FText::FromName(TaggedData.Pin)), Context);

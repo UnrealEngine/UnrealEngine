@@ -2704,7 +2704,7 @@ namespace Metasound
 								FEditorCommands::Get().ToggleShowGraph,
 								NAME_None,
 								TAttribute<FText>::CreateSPLambda(this, [this]() { return AssetEditorPrivate::bShowGraphOverride
-									? LOCTEXT("ShowGraphLabel", "Hide Graph")
+									? LOCTEXT("HideGraphLabel", "Hide Graph")
 									: LOCTEXT("ShowGraphLabel", "Show Graph");
 								}),
 								TAttribute<FText>(),

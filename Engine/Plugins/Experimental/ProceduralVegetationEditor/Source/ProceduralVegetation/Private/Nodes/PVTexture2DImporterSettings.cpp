@@ -18,7 +18,7 @@ FText UPVTexture2DImporterSettings::GetDefaultNodeTitle() const
 
 FText UPVTexture2DImporterSettings::GetNodeTooltipText() const
 {	
-	return LOCTEXT("NodeTooltip", "");
+	return FText::GetEmpty();
 }
 #endif
 
