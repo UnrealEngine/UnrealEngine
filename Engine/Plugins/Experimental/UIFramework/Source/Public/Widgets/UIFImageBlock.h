@@ -56,7 +56,7 @@ public:
 	UE_API UUIFrameworkImageBlock();
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
-	UE_API void SetMaterial(TSoftObjectPtr<UMaterialInterface> Material);
+	UE_API virtual void SetMaterial(TSoftObjectPtr<UMaterialInterface> Material);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
 	TSoftObjectPtr<UObject> GeResourceObject() const
