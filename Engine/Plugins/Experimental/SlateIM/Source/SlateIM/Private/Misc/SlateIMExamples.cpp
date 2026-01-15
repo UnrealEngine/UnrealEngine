@@ -19,8 +19,10 @@
 #include "SLevelViewport.h"
 #endif
 #if WITH_ENGINE
+#include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
+#include "Materials/Material.h"
 #endif
 
 namespace SlateIM::Private
@@ -910,6 +912,10 @@ void FSlateIMTestWidget::DrawTables()
 
 void FSlateIMTestWidget::DrawGraphs()
 {
+	SlateIM::VAlign(VAlign_Fill);
+	SlateIM::Padding(0);
+	SlateIM::BeginVerticalStack();
+
 	SCOPED_NAMED_EVENT_TEXT("Graphs", FColorList::Goldenrod);
 	SlateIM::BeginHorizontalStack();
 	{
@@ -974,6 +980,115 @@ void FSlateIMTestWidget::DrawGraphs()
 		SlateIM::EndVerticalStack();
 	}
 	SlateIM::EndHorizontalStack();
+
+#if WITH_ENGINE
+	SCOPED_NAMED_EVENT_TEXT("CanvasRenderTarget", FColorList::Goldenrod);
+
+	FCanvasIcon Icon;
+	Icon.Texture = GreenIcon.LoadSynchronous();
+
+	SlateIM::Canvas::BeginCanvas(100, 100, { .UpdateType = SlateIM::Canvas::ECanvasUpdateType::Invalidation });
+
+	// Allows for caching of textures and materials after the first draw call.
+	if (CanvasRenderCount < 2)
+	{
+		SlateIM::Canvas::Invalidate();
+		++CanvasRenderCount;
+	}
+
+	SlateIM::Canvas::DrawPolygon(
+		nullptr,
+		{ 50, 100 },
+		{ 35, 35 },
+		36
+	);
+
+	SlateIM::Canvas::DrawIcon(Icon, { 18, 65 });
+	SlateIM::Canvas::DrawLine({ 0, 60 }, { 100, 60 }, 1.f, FLinearColor::Red);
+
+	SlateIM::Canvas::DrawTexture(
+		RedIcon.LoadSynchronous(),
+		{ 75, 10 },
+		{ 30, 40 },
+		{ .UVSize = {0.75, 1} }
+	);
+
+	UMaterial* MaterialLeft = TSoftObjectPtr<UMaterial>(FSoftObjectPath(TEXT("/Script/Engine.Material'/Engine/EngineMaterials/ColorGradingWheel.ColorGradingWheel'"))).LoadSynchronous();
+	
+	SlateIM::Canvas::DrawMaterial(
+		MaterialLeft,
+		{ 0, 10 },
+		{ 30, 40 },
+		{ .UVPosition = {0.25, 0}, .UVSize = {0.75, 1} }
+	);
+
+	UFont* EngineFont = TSoftObjectPtr<UFont>(FSoftObjectPath(TEXT("/Script/Engine.Font'/Engine/EngineFonts/RobotoTiny.RobotoTiny'"))).LoadSynchronous();
+
+	SlateIM::Canvas::DrawText(
+		EngineFont,
+		TEXT("Canvas"),
+		{ 50, 15 },
+		{
+			.Scale = {1.0, 1.0},
+			.ShadowColor = FLinearColor(0.5, 0.5, 0.5, 1.f),
+			.bCentreX = true
+		}
+	);
+
+	SlateIM::Canvas::DrawText(
+		EngineFont,
+		TEXT("Hi!"),
+		{ 40, 30 },
+		{ 1.5, 1.5 }
+	);
+
+	SlateIM::Canvas::DrawBox(
+		{ 0, 0 },
+		{ 100, 100 },
+		2,
+		FLinearColor::Blue
+	);
+
+	UTexture2D* TriangleTexture = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/Script/Engine.Texture2D'/Engine/EngineMaterials/ColorGradingWheelGradient.ColorGradingWheelGradient'"))).LoadSynchronous();
+
+	TSharedRef<TArray<FCanvasUVTri>> TextureTriangles = MakeShared<TArray<FCanvasUVTri>>();
+	{
+		FCanvasUVTri& Triangle = TextureTriangles->AddDefaulted_GetRef();
+		Triangle.V0_Color = FLinearColor::White;
+		Triangle.V0_UV = { 0, 0 };
+		Triangle.V0_Pos = { 5, 70 };
+		Triangle.V1_Color = FLinearColor::White;
+		Triangle.V1_UV = { 0, 1 };
+		Triangle.V1_Pos = { 25, 70 };
+		Triangle.V2_Color = FLinearColor::White;
+		Triangle.V2_UV = { 1, 0 };
+		Triangle.V2_Pos = { 5, 90 };
+	}
+
+	SlateIM::Canvas::DrawTriangles(TriangleTexture, TextureTriangles);
+
+	UMaterial* TriangleMaterial = TSoftObjectPtr<UMaterial>(FSoftObjectPath(TEXT("/Script/Engine.Material'/Engine/EngineMaterials/ColorGradingWheel.ColorGradingWheel'"))).LoadSynchronous();
+
+	TSharedRef<TArray<FCanvasUVTri>> MaterialTriangles = MakeShared<TArray<FCanvasUVTri>>();
+	{
+		FCanvasUVTri& Triangle = MaterialTriangles->AddDefaulted_GetRef();
+		Triangle.V0_Color = FLinearColor::White;
+		Triangle.V0_UV = { 0, 0 };
+		Triangle.V0_Pos = { 75, 70 };
+		Triangle.V1_Color = FLinearColor::White;
+		Triangle.V1_UV = { 1, 0 };
+		Triangle.V1_Pos = { 95, 70 };
+		Triangle.V2_Color = FLinearColor::White;
+		Triangle.V2_UV = { 1, 1 };
+		Triangle.V2_Pos = { 95, 90 };
+	}
+
+	SlateIM::Canvas::DrawMaterialTriangles(TriangleMaterial, MaterialTriangles);
+
+	SlateIM::Canvas::EndCanvas();
+#endif
+
+	SlateIM::EndVerticalStack();
 }
 
 void FSlateIMTestWidget::DrawInputs()

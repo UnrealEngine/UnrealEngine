@@ -15,6 +15,30 @@
 
 namespace SlateIM
 {
+	void BeginContainer()
+	{
+		TSharedPtr<SImCompoundWidget> ContainerWidget;
+
+		// Note widget scope must fall out of scope before we push container or else we are pushing this new container into itself instead of into its parent
+		{
+			FWidgetScope<SImCompoundWidget> Scope;
+			ContainerWidget = Scope.GetWidget();
+
+			if (!ContainerWidget)
+			{
+				ContainerWidget = SNew(SImCompoundWidget);
+				Scope.UpdateWidget(ContainerWidget);
+			}
+		}
+
+		FSlateIMManager::Get().PushContainer(FContainerNode(ContainerWidget));
+	}
+
+	void EndContainer()
+	{
+		FSlateIMManager::Get().PopContainer<SImCompoundWidget>();
+	}
+
 	void BeginStack(EOrientation Orientation)
 	{
 		TSharedPtr<SImStackBox> ContainerWidget;

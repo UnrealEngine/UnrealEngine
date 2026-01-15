@@ -5,19 +5,28 @@
 #include "Layout/Margin.h"
 #include "Modules/ModuleInterface.h"
 #include "Styling/SlateColor.h"
+#include "Styling/StyleColors.h"
 #include "Textures/SlateIcon.h"
 #include "Types/SlateEnums.h"
 #include "Widgets/Layout/Anchors.h"
+#if WITH_ENGINE
+#include "Engine/EngineTypes.h"
+#endif
 
 #if WITH_EDITOR
 class IAssetViewport;
 #endif
 #if WITH_ENGINE
+class FCanvasItem;
+class UCanvas;
+class UFont;
 class UGameViewportClient;
 class ULocalPlayer;
 class UMaterialInterface;
 class UTextureRenderTarget2D;
+class UTexture;
 class UTexture2D;
+struct FCanvasIcon;
 #endif
 
 struct FButtonStyle;
@@ -860,5 +869,277 @@ namespace SlateIM
 	 */
 	SLATEIM_API float GetKeyAnalogValue(const FKey& InKey);
 #pragma endregion Inputs
+
+#pragma region Canvas
+#if WITH_ENGINE
+	namespace Canvas
+	{
+		enum class ECanvasUpdateType : uint8
+		{
+			/** Redraw the canvas every frame. */
+			EveryFrame,
+
+			/**
+			 * Only redraw when specifically invalidated.
+			 * Warning: Textures and materials may not be rendered correctly if they are not loaded or shaders are not cached.
+			 */
+			Invalidation
+
+			/** TODO: Automatically redraw when the hash of the draw queue changes. */
+			// HashChange
+		};
+
+		struct FCanvasParams
+		{
+			FSlateColor ColorAndOpacity = FSlateColor(EStyleColor::White);
+			FVector2D DesiredSize = FVector2D::ZeroVector;
+			UObject* WorldContext = nullptr;
+			ECanvasUpdateType UpdateType = ECanvasUpdateType::EveryFrame;
+		};
+
+		/**
+		 * Begin queueing commands to draw to a canvas render target.
+		 * 
+		 * @param Width The width of the canvas in pixels.
+		 * @param Height The height of the canvas in pixels.
+		 * @param ColorAndOpacity (optional) Tint applied to the resulting image.
+		 * @param DesiredSize (optional) The size of the image drawn in the UI. This may be different from the size of the canvas.
+		 * @param WorldContext (optional) The world related to the canvas being drawn, if any.
+		 */
+		void BeginCanvas(int32 Width, int32 Height, const FCanvasParams& CanvasParams = FCanvasParams());
+
+		/**
+		 * Ends the currently drawn canvas and executes all queued commands.
+		 */
+		void EndCanvas();
+
+		/**
+		 * Invalidate the current canvas, forcing a redraw if its UpdateType is set to Invalidation.
+		 */
+		void Invalidate();
+
+		/** Sets the position of the lower-right corner of the clipping region of the canvas */
+		void SetClip(const FVector2f& ClipPosition);
+
+		/** Sets the draw color of the canvas. */
+		void SetDrawColor(const FLinearColor& Color);
+		void SetDrawColor(const FColor& Color);
+
+		/**
+		 * Queue drawing a canvas item to the canvas.
+		 * 
+		 * @param Item The canvas item to draw. The item *must* stay in scope until EndCanvas().
+		 * @param CanvasPosition (optional) The position to draw the item on the canvas.
+		 */
+		void DrawItem(TSharedRef<FCanvasItem> ItemPtr, const FVector2f& CanvasPosition = FVector2f::ZeroVector);
+
+		/**
+		 * Queue drawing a canvas icon (texture) to the canvas.
+		 * 
+		 * @param Icon The icon to draw. The texture draw area is in pixels.
+		 * @param CanvasPosition (optional) The position of the icon on the canvas, in pixels.
+		 * @param Scale (optional) The scale of the icon.
+		 */
+		void DrawIcon(const FCanvasIcon& Icon, const FVector2f& CanvasPosition = FVector2f::ZeroVector, const FVector2f& Scale = FVector2f::UnitVector);
+
+		/**
+		 * Queue drawing a line to the canvas.
+		 * 
+		 * @param CanvasPositionA One end of the line on the canvas, in pixels.
+		 * @param CanvasPositionB The other end of the line on the canvas, in pixels.
+		 * @param Thickness (optional) The thickness of the line in pixels.
+		 * @param RenderColor (optional) The color of the line.
+		 */
+		void DrawLine(const FVector2D& CanvasPositionA, const FVector2D& CanvasPositionB, float Thickness = 1.0f, FLinearColor RenderColor = FLinearColor::White);
+
+		/** 
+		 * Extra optional parameters for rendering tiles (textures and materials.)
+		 */
+		struct FTileRenderParams
+		{
+			// The top left of the area on the tile to draw, in texels.
+			FVector2D UVPosition = FVector2D::ZeroVector;
+
+			// The size of the area on the tile to draw, in texels.
+			FVector2D UVSize = FVector2D::UnitVector;
+
+			// A tint to apply to tile.
+			FLinearColor RenderColor = FLinearColor::White;
+
+			// The blend mode with which to draw the tile.
+			EBlendMode BlendMode = BLEND_Translucent;
+
+			// The rotation of the tile, in degrees.
+			float Rotation = 0.f;
+
+			// The point on the tile around which it is rotated, in texels.
+			FVector2D PivotPoint = FVector2D(0.5, 0.5);
+		};
+
+		/**
+		 * Queue drawing a texture to the canvas.
+		 *
+		 * @param RenderTexture The texture to draw.
+		 * @param CanvasPosition The position of the texture on the canvas, in pixels.
+		 * @param CanvasSize The size of the texture on the canvas, in pixels.
+		 * @param RenderParams (optional) Extra optional parameters for tile drawing.
+		 */
+		void DrawTexture(UTexture* RenderTexture, const FVector2D& CanvasPosition, const FVector2D& CanvasSize, const FTileRenderParams& RenderParams = FTileRenderParams());
+
+		/**
+		 * Queue drawing a material to the canvas.
+		 *
+		 * @param RenderMaterial The material to draw.
+		 * @param CanvasPosition The position of the material on the canvas, in pixels.
+		 * @param CanvasSize The size of the material on the canvas, in pixels.
+		 * @param RenderParams (optional) Extra optional parameters for tile drawing. RenderColor and BlendMode are not used.
+		 */
+		void DrawMaterial(UMaterialInterface* RenderMaterial, const FVector2D& CanvasPosition, const FVector2D& CanvasSize, const FTileRenderParams& RenderParams = FTileRenderParams());
+
+		/**
+		 * Extra optional parameters for rendering text.
+		 */
+		struct FTextRenderParams
+		{
+			// The scale of the text on the canvas.
+			FVector2D Scale = FVector2D(1.0f, 1.0f);
+
+			// The color of the text.
+			FLinearColor RenderColor = FLinearColor::White;
+			
+			// Adjust the distance between letters.
+			float Kerning = 0.0f;
+
+			// The color of the text shadow.
+			FLinearColor ShadowColor = FLinearColor::Black;
+
+			// The offset of the shadow from the text it is shadowing.
+			FVector2D ShadowOffset = FVector2D::UnitVector;
+
+			// If true, the text is centered on the given draw position on the X axis.
+			bool bCentreX = false;
+
+			// If true, the text is centered on the given draw position on the Y axis.
+			bool bCentreY = false;
+
+			// If true, outline the text.
+			bool bOutlined = false;
+
+			// Color of the text outline.
+			FLinearColor OutlineColor = FLinearColor::Black;
+		};
+
+		/**
+		 * Queue drawing text to the canvas.
+		 *
+		 * @param RenderFont The font used to render the text.
+		 * @param RenderText The string to render.
+		 * @param CanvasPosition The position of the text on the canvas, in pixels.
+		 * @param RenderParams Extra optional parameters for rendering the text.
+		 */
+		void DrawText(UFont* RenderFont, const FString& RenderText, const FVector2D& CanvasPosition, const FTextRenderParams& RenderParams);
+
+		/**
+		 * Queue drawing text to the canvas.
+		 * 
+		 * Alternate method allowing the use of FFontRenderInfo.
+		 *
+		 * @param RenderFont The font used to render the text.
+		 * @param RenderText The string to render.
+		 * @param CanvasPosition The position of the text on the canvas, in pixels.
+		 * @param Scale (optional) The scale of the text on the canvas.
+		 * @param RenderInfo (optional) Extra optional parameters for rendering the text.
+		 */
+		void DrawText(UFont* RenderFont, const FString& RenderText, const FVector2f& CanvasPosition, const FVector2f& Scale = FVector2f::UnitVector, const FFontRenderInfo& RenderInfo = FFontRenderInfo());
+
+		/**
+		 * Queue drawing wrapped text to canvas.
+		 * 
+		 * Uses FFontRenderInfo for text effets.
+		 * 
+		 * Text size / wrapping is automatically computed based on the position of the text and the @see SetCanvasClip.
+		 * The default clipping position is the entire canvas. It does not reset between queued calls.
+		 * 
+		 * @param RenderFont The font used to render the text.
+		 * @param RenderText The text to render.
+		 * @param CanvasPosition The position of the text on the canvas, in pixels.
+		 * @param bCenterTextX If true, the text is centered on the given draw position on the X axis.
+		 * @param bCenterTextY If true, the text is centered on the given draw position on the Y axis.
+		 * @param Scale (optional) The scale of the text on the canvas.
+		 * @param RenderInfo (optional) Extra optional parameters for rendering the text.
+		 */
+		void DrawWrappedText(const UFont* RenderFont, const FString& RenderText, const FVector2f& CanvasPosition, bool bCenterTextX, bool bCenterTextY, const FVector2f& Scale = FVector2f::UnitVector, const FFontRenderInfo& RenderInfo = FFontRenderInfo());
+
+		/**
+		 * Extra optional parameters for rendering borders.
+		 * 
+		 * Tile refers to the centre texture.
+		 */
+		struct FBorderRenderParams : FTileRenderParams
+		{
+			// The scale of the border.
+			FVector2D BorderScale = FVector2D(0.1, 0.1);
+
+			// The scale of the background.
+			FVector2D BackgroundScale = FVector2D(0.1, 0.1);
+
+			// Frame corner size, in percent (should be < 0.5f).
+			FVector2D CornerSize = FVector2D::ZeroVector;
+		};
+
+		/**
+		 * Queue drawing a border to the canvas.
+		 * 
+		 * @param BorderTexture The texture for the center of the border.
+		 * @param BackgroundTexture The texture for the background of the border.
+		 * @param LeftBorderTexture The texture for the left of the border.
+		 * @param RightBorderTexture The texture for the right of the border.
+		 * @param TopBorderTexture The texture for the top of the border.
+		 * @param BottomBorderTexture The texture for the bottom of the border.
+		 * @param CanvasPosition The position of the border on the canvas, in pixels.
+		 * @param CanvasSize The size of the border on the canvas, in pixels.
+		 * @param RenderParams (optional) Extra optional params for rendering the border.
+		 */
+		void DrawBorder(UTexture* BorderTexture, UTexture* BackgroundTexture, UTexture* LeftBorderTexture, UTexture* RightBorderTexture, UTexture* TopBorderTexture, UTexture* BottomBorderTexture, const FVector2D& CanvasPosition, const FVector2D& CanvasSize, const FBorderRenderParams& RenderParams = FBorderRenderParams());
+
+		/**
+		 * Queue drawing an unfilled box to the canvas.
+		 * 
+		 * @param CanvasPosition The position of the box on the canvas, in pixels.
+		 * @param CanvasSize The size of the box on the canvas, in pixels.
+		 * @param Thickness (optional) The thicknses of the lines to draw.
+		 * @param RenderColor (optional) The color of the lines to draw.
+		 */
+		void DrawBox(const FVector2D& CanvasPosition, const FVector2D& CanvasSize, float Thickness = 1.0f, FLinearColor RenderColor = FLinearColor::White);
+
+		/**
+		 * Queue drawing a series of texture-filled triangles to the canvas.
+		 * 
+		 * @param RenderTexture The texture to draw with.
+		 * @param Triangles The list of triangles to draw.
+		 */
+		void DrawTriangles(UTexture* RenderTexture, TSharedRef<TArray<FCanvasUVTri>> Triangles);
+
+		/**
+		 * Queue drawing a series of material-filled triangles to the canvas.
+		 *
+		 * @param RenderTexture The texture to draw with.
+		 * @param Triangles The list of triangles to draw.
+		 */
+		void DrawMaterialTriangles(UMaterialInterface* RenderMaterial, TSharedRef<TArray<FCanvasUVTri>> Triangles);
+
+		/**
+		 * Queue drawing a filled polygon to the canvas.
+		 * 
+		 * @param RenderTexture The texture to draw with.
+		 * @param CanvasPosition The position of the center of the polygon on the canvas, in pixels.
+		 * @param Radius The radius of the polygon, in pixels.
+		 * @param NumberOfSides The number of sides of the polygon.
+		 * @param RenderColor (optional) The color of the polygon.
+		 */
+		void DrawPolygon(UTexture* RenderTexture, const FVector2D& CanvasPosition, const FVector2D& Radius, int32 NumberOfSides, FLinearColor RenderColor = FLinearColor::White);
+	}
+#endif // WITH_ENGINE
+#pragma endregion Canvas
 }
 

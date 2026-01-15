@@ -1,6 +1,7 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SlateIM.h"
+#include "SlateIM_Internal.h"
 
 #include "Misc/SlateIMLogging.h"
 #include "Misc/SlateIMManager.h"
@@ -20,27 +21,12 @@
 #if WITH_ENGINE
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Misc/SlateIMSlateResources.h"
 #include "SlateMaterialBrush.h"
 #endif
 
 namespace SlateIM
 {
-	template<typename DataType>
-	struct FSlateIMDataStore : ISlateMetaData
-	{
-		SLATE_METADATA_TYPE(FSlateIMDataStore, ISlateMetaData);
-
-		FSlateIMDataStore(DataType&& InData)
-			: Data(MoveTemp(InData))
-		{}
-
-		FSlateIMDataStore(const DataType& InData)
-			: Data(InData)
-		{}
-
-		DataType Data;
-	};
-	
 	void Text(const FStringView& InText, const FTextBlockStyle* TextStyle /*= nullptr*/)
 	{
 		Text(InText, FSlateColor::UseForeground(), TextStyle);
@@ -179,12 +165,6 @@ namespace SlateIM
 	}
 
 #if WITH_ENGINE
-	struct FPinnedImageResource
-	{
-		FSlateBrush Brush;
-		TStrongObjectPtr<UObject> PinnedResource;
-	};
-	using FUObjectImageResource = FSlateIMDataStore<FPinnedImageResource>;
 	void Image(UTexture2D* ImageTexture, const FSlateColor& ColorAndOpacity, FVector2D DesiredSize)
 	{
 		auto MakeTextureBrush = [ImageTexture]() -> FSlateBrush
