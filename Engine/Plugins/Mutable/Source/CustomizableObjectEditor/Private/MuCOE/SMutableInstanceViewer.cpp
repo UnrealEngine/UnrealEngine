@@ -323,7 +323,6 @@ void SMutableInstanceViewer::SetInstance(const TSharedRef<UE::Mutable::Private::
 						UE::Mutable::Private::OP::ADDRESS MeshRootAddress = MeshId.GetKey()->Address;
 						UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = System.BuildMesh(
 								InLiveInstance,
-								Parameters.Get(), 
 								MeshRootAddress, 
 								UE::Mutable::Private::EMeshContentFlags::AllFlags);
 

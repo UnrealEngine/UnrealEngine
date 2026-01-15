@@ -262,7 +262,7 @@ namespace UE::Mutable::Private
 		WorkingMemoryManager.FindOrAddModelCache(LiveInstance->Model);
 
 		OP::ADDRESS RootAt = Program.States[InStateIndex].Root;
-		RunCode(LiveInstance, InParams.Get(), RootAt, InLodMask);
+		RunCode(LiveInstance, RootAt, InLodMask);
 
 		TManagedPtr<const FInstance> Result = LiveInstance->Cache->GetInstance(FCacheAddress(RootAt, 0, 0));
 
@@ -300,7 +300,7 @@ namespace UE::Mutable::Private
     	}
 
 		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
-		TManagedPtr<const FImage> Result = BuildImage(LiveInstance, LiveInstance->OldParameters.Get(), RootAddress, MipsToSkip);
+		TManagedPtr<const FImage> Result = BuildImage(LiveInstance, RootAddress, MipsToSkip);
 
 		if (!Result)
 		{
@@ -356,9 +356,8 @@ namespace UE::Mutable::Private
 			Context->Runner = CodeRunner::Create(
 				LiveInstance,
 				System->Settings,
-				System,
+				*System,
 				EExecutionStrategy::MinimizeMemory,
-				LiveInstance->OldParameters.Get(),
 				RootAddress, FSystem::AllLODs,
 				MipsToSkip,
 				false,
@@ -439,9 +438,8 @@ namespace UE::Mutable::Private
 			TSharedRef<CodeRunner> Runner = CodeRunner::Create(
 					LiveInstance,
 					Settings,
-					this,
+					*this,
 					EExecutionStrategy::MinimizeMemory,
-					LiveInstance->OldParameters.Get(),
 					RootAddress,
 					FSystem::AllLODs,
 					executionOptions,
@@ -516,9 +514,8 @@ namespace UE::Mutable::Private
 			Context->Runner = CodeRunner::Create(
 			LiveInstance,
 				System->Settings,
-				System,
+				*System,
 				EExecutionStrategy::MinimizeMemory,
-				LiveInstance->OldParameters.Get(),
 				RootAddress,
 				FSystem::AllLODs,
 				ExecutionOptions,
@@ -559,7 +556,6 @@ namespace UE::Mutable::Private
 		OP::ADDRESS RootAddress = MeshId.GetKey()->Address;
 		TManagedPtr<const FMesh> Result = BuildMesh(
 			LiveInstance,
-			LiveInstance->OldParameters.Get(),
 			RootAddress,
 			MeshContentFilter);
 
@@ -620,9 +616,8 @@ namespace UE::Mutable::Private
 			Context->Runner = CodeRunner::Create(
 			LiveInstance,
 					System->Settings,
-					System, 
+					*System, 
 					EExecutionStrategy::MinimizeMemory, 
-					LiveInstance->OldParameters.Get(), 
 					RootAddress, 
 					FSystem::AllLODs, 
 					ExecutionOptions, 
@@ -702,9 +697,8 @@ namespace UE::Mutable::Private
 			Context->Runner = CodeRunner::Create(
 			LiveInstance,
 					System->Settings,
-					System, 
+					*System, 
 					EExecutionStrategy::MinimizeMemory, 
-					LiveInstance->OldParameters.Get(), 
 					RootAddress, 
 					FSystem::AllLODs, 
 					static_cast<uint8>(SkeletalMeshContentFilter), 
@@ -784,9 +778,8 @@ namespace UE::Mutable::Private
 			Context->Runner = CodeRunner::Create(
 			LiveInstance,
 					System->Settings,
-					System, 
+					*System, 
 					EExecutionStrategy::MinimizeMemory, 
-					LiveInstance->OldParameters.Get(), 
 					RootAddress, 
 					FSystem::AllLODs, 
 					0,
@@ -870,9 +863,8 @@ namespace UE::Mutable::Private
         RelevantParameterVisitor(
                 FSystem* InSystem,
 				const TSharedRef<FLiveInstance>& InLiveInstance,
-                const TSharedPtr<const FParameters>& InParams,
                 TArray<uint32>& OutRelevantParameters) :
-				UniqueDiscreteCoveredCodeVisitor<>(InSystem, InLiveInstance, InParams, FSystem::AllLODs),
+				UniqueDiscreteCoveredCodeVisitor<>(InSystem, InLiveInstance, FSystem::AllLODs),
 		    	RelevantParameters(OutRelevantParameters)
         {
 			const OP::ADDRESS At = InLiveInstance->Model->Program.States[0].Root;
@@ -912,13 +904,11 @@ namespace UE::Mutable::Private
     };
 
 	
-    void FSystem::GetParameterRelevancy(const TSharedRef<FLiveInstance>& LiveInstance,
-    	const TSharedPtr<const FParameters>& FParameters,
-        TArray<uint32>& OutRelevantParameters)
+    void FSystem::GetParameterRelevancy(const TSharedRef<FLiveInstance>& LiveInstance, TArray<uint32>& OutRelevantParameters)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
     	
-		RelevantParameterVisitor visitor(this, LiveInstance, FParameters, OutRelevantParameters);
+		RelevantParameterVisitor visitor(this, LiveInstance, OutRelevantParameters);
     }
 
 	
@@ -982,7 +972,6 @@ namespace UE::Mutable::Private
 
 	void FSystem::RunCode(
 		const TSharedRef<FLiveInstance>& InLiveInstance,
-		const FParameters* InParameters,
 		OP::ADDRESS InCodeRoot,
 		uint32 InLODs,
 		uint8 ExecutionOptions)
@@ -990,9 +979,8 @@ namespace UE::Mutable::Private
 		TSharedRef<CodeRunner> Runner = CodeRunner::Create(
 			InLiveInstance,
 			Settings,
-			this,
+			*this,
 			EExecutionStrategy::MinimizeMemory,
-			InParameters,
 			InCodeRoot,
 			InLODs,
 			ExecutionOptions,
@@ -1006,11 +994,11 @@ namespace UE::Mutable::Private
 	}
 	
 	
-	bool FSystem::BuildBool(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress)
+	bool FSystem::BuildBool(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
     {
     	WorkingMemoryManager.BeginRunnerThread();
     	
-    	RunCode(InLiveInstance, InParameters, InAddress);
+    	RunCode(InLiveInstance, InAddress);
 	
     	bool bResult = false;
     	if (!bUnrecoverableError)
@@ -1024,11 +1012,11 @@ namespace UE::Mutable::Private
     }
 	
 	
-	int32 FSystem::BuildInt(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress)
+	int32 FSystem::BuildInt(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
 	{
 		WorkingMemoryManager.BeginRunnerThread();
     	
-		RunCode(InLiveInstance, InParameters, InAddress);
+		RunCode(InLiveInstance, InAddress);
 
 		int32 Result = 0;
 		if (!bUnrecoverableError)
@@ -1042,11 +1030,11 @@ namespace UE::Mutable::Private
 	}
 
 	
-	float FSystem::BuildScalar(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress)
+	float FSystem::BuildScalar(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
 	{
     	WorkingMemoryManager.BeginRunnerThread();
     	
-    	RunCode(InLiveInstance, InParameters, InAddress);
+    	RunCode(InLiveInstance, InAddress);
 
     	float Result = 0.0f;		
     	if (!bUnrecoverableError)
@@ -1060,7 +1048,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	FVector4f FSystem::BuildColor(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress)
+	FVector4f FSystem::BuildColor(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
 	{
 		WorkingMemoryManager.BeginRunnerThread();
 
@@ -1069,7 +1057,7 @@ namespace UE::Mutable::Private
 		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->Program.GetOpType(InAddress);
 		if (GetOpDataType(OpType) == EDataType::Color)
 		{
-			RunCode(InLiveInstance, InParameters, InAddress);
+			RunCode(InLiveInstance, InAddress);
 			if (!bUnrecoverableError)
 			{
 				Result = InLiveInstance->Cache->GetColor(FCacheAddress(InAddress, 0, 0));
@@ -1082,11 +1070,11 @@ namespace UE::Mutable::Private
 	}
 
 	
-	FProjector FSystem::BuildProjector(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress)
+	FProjector FSystem::BuildProjector(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
 	{
 		WorkingMemoryManager.BeginRunnerThread();
     	
-    	RunCode(InLiveInstance, InParameters, InAddress);
+    	RunCode(InLiveInstance, InAddress);
 
 		FProjector Result;
 		if (!bUnrecoverableError)
@@ -1100,7 +1088,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	TManagedPtr<const FImage> FSystem::BuildImage(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress, int32 MipsToSkip)
+	TManagedPtr<const FImage> FSystem::BuildImage(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress, int32 MipsToSkip)
 	{
 		WorkingMemoryManager.BeginRunnerThread();
 
@@ -1109,7 +1097,7 @@ namespace UE::Mutable::Private
 		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->Program.GetOpType(InAddress);
 		if (GetOpDataType(OpType) == EDataType::Image)
 		{
-			RunCode(InLiveInstance, InParameters, InAddress, FSystem::AllLODs, uint8(MipsToSkip));
+			RunCode(InLiveInstance, InAddress, FSystem::AllLODs, uint8(MipsToSkip));
 			if (!bUnrecoverableError)
 			{
 				Result = InLiveInstance->Cache->GetImage(FCacheAddress(InAddress, 0, MipsToSkip));
@@ -1122,7 +1110,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	TManagedPtr<const FMesh> FSystem::BuildMesh(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InRootAddress, EMeshContentFlags MeshContentFilter)
+	TManagedPtr<const FMesh> FSystem::BuildMesh(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InRootAddress, EMeshContentFlags MeshContentFilter)
 	{
 		WorkingMemoryManager.BeginRunnerThread();
 
@@ -1132,7 +1120,7 @@ namespace UE::Mutable::Private
 		if (GetOpDataType(OpType) == EDataType::Mesh)
 		{
 			const uint8 ExecutionOptions = static_cast<uint8>(MeshContentFilter);
-			RunCode(InLiveInstance, InParameters, InRootAddress, FSystem::AllLODs, ExecutionOptions);
+			RunCode(InLiveInstance, InRootAddress, FSystem::AllLODs, ExecutionOptions);
 			if (!bUnrecoverableError)
 			{
 				Result = InLiveInstance->Cache->GetMesh(FCacheAddress(InRootAddress, 0, ExecutionOptions));
@@ -1145,7 +1133,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	TManagedPtr<const FInstance> FSystem::BuildInstance(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress)
+	TManagedPtr<const FInstance> FSystem::BuildInstance(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
 	{
 		WorkingMemoryManager.BeginRunnerThread();
 
@@ -1154,7 +1142,7 @@ namespace UE::Mutable::Private
 		UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->Program.GetOpType(InAddress);
 		if (GetOpDataType(OpType) == EDataType::Instance)
 		{
-			RunCode(InLiveInstance, InParameters, InAddress);
+			RunCode(InLiveInstance, InAddress);
 			if (!bUnrecoverableError)
 			{
 				Result = InLiveInstance->Cache->GetInstance(FCacheAddress(InAddress, 0, 0));
@@ -1167,7 +1155,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	TManagedPtr<const FLayout> FSystem::BuildLayout(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress)
+	TManagedPtr<const FLayout> FSystem::BuildLayout(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
 	{
 		WorkingMemoryManager.BeginRunnerThread();
 
@@ -1178,7 +1166,7 @@ namespace UE::Mutable::Private
 			UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->Program.GetOpType(InAddress);
 			if (GetOpDataType(OpType) == EDataType::Layout)
 			{
-				RunCode(InLiveInstance, InParameters, InAddress);
+				RunCode(InLiveInstance, InAddress);
 				if (!bUnrecoverableError)
 				{
 					Result = InLiveInstance->Cache->GetLayout(FCacheAddress(InAddress, 0, 0));
@@ -1192,7 +1180,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	TManagedPtr<const String> FSystem::BuildString(const TSharedRef<FLiveInstance>& InLiveInstance, const FParameters* InParameters, OP::ADDRESS InAddress)
+	TManagedPtr<const String> FSystem::BuildString(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress)
 	{
 		WorkingMemoryManager.BeginRunnerThread();
 
@@ -1203,7 +1191,7 @@ namespace UE::Mutable::Private
 			UE::Mutable::Private::EOpType OpType = InLiveInstance->Model->Program.GetOpType(InAddress);
 			if (GetOpDataType(OpType) == EDataType::String)
 			{
-				RunCode(InLiveInstance, InParameters, InAddress);
+				RunCode(InLiveInstance, InAddress);
 				if (!bUnrecoverableError)
 				{
 					Result = InLiveInstance->Cache->GetString(FCacheAddress(InAddress, 0, 0));
@@ -1681,16 +1669,11 @@ namespace UE::Mutable::Private
 	}
 
 
-	void GetResourceKey(const TSharedPtr<const FModel>& Model, const FParameters* Params, uint32 ParamListIndex, OP::ADDRESS RootAt, TMemoryTrackedArray<uint8>& ParameterValuesBlob)
+	void GetResourceKey(const FModel& Model, const FParameters& Params, uint32 ParamListIndex, OP::ADDRESS RootAt, TMemoryTrackedArray<uint8>& ParameterValuesBlob)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GetResourceKey);
     	
-		if (!Model)
-		{
-			return;
-		}
-
-		const FProgram& Program = Model->Program;
+		const FProgram& Program = Model.Program;
 
 		// Find the list of relevant parameters
 		const TArray<uint16>* RelevantParams = nullptr;
@@ -1707,7 +1690,7 @@ namespace UE::Mutable::Private
 		// Generate the relevant parameters blob
 		FBitWriterResourceKey Blob(2048*8, true);
 
-		const TArray<FParameterDesc>& ParamDescs = Params->Model->Program.Parameters;
+		const TArray<FParameterDesc>& ParamDescs = Params.Model->Program.Parameters;
 
 		// First make a mask with a bit for each relevant parameter. It will be on for parameters included in the blob.
 		// A parameter will be excluded from the blob if it has the default value, and no multivalues.
@@ -1717,11 +1700,11 @@ namespace UE::Mutable::Private
 			for (int32 IndexIndex = 0; IndexIndex < RelevantParams->Num(); ++IndexIndex)
 			{
 				int32 ParamIndex = (*RelevantParams)[IndexIndex];
-				bool bInclude = Params->HasMultipleValues(ParamIndex);
+				bool bInclude = Params.HasMultipleValues(ParamIndex);
 				if (!bInclude)
 				{
 					bInclude = !(
-						Params->Values[ParamIndex]
+						Params.Values[ParamIndex]
 						==
 						ParamDescs[ParamIndex].DefaultValue
 						);
@@ -1746,12 +1729,12 @@ namespace UE::Mutable::Private
 			switch (Program.Parameters[ParamIndex].Type)
 			{
 			case EParameterType::Bool:
-				Blob.WriteBit(Params->Values[ParamIndex].Get<FParamBoolType>() ? 1 : 0);
+				Blob.WriteBit(Params.Values[ParamIndex].Get<FParamBoolType>() ? 1 : 0);
 
 				// Multi-values
-				if (Params->HasMultipleValues(ParamIndex))
+				if (Params.HasMultipleValues(ParamIndex))
 				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params->MultiValues[ParamIndex];
+					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
 					AddMultiValueKeys(Blob, Multi);
 					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
@@ -1763,11 +1746,11 @@ namespace UE::Mutable::Private
 			case EParameterType::Int:
 			{
 				int32 MaxValue = ParamDescs[ParamIndex].PossibleValues.Num();
-				int32 Value = Params->Values[ParamIndex].Get<FParamIntType>();
+				int32 Value = Params.Values[ParamIndex].Get<FParamIntType>();
 				if (MaxValue)
 				{
 					// It is an enum
-					uint32 LimitedValue = FMath::Clamp( Params->GetIntValueIndex(ParamIndex,Value), 0, MaxValue-1 );
+					uint32 LimitedValue = FMath::Clamp( Params.GetIntValueIndex(ParamIndex,Value), 0, MaxValue-1 );
 					Blob.SerializeInt(LimitedValue, uint32(MaxValue));
 				}
 				else
@@ -1778,9 +1761,9 @@ namespace UE::Mutable::Private
 				}
 
 				// Multi-values
-				if (Params->HasMultipleValues(ParamIndex))
+				if (Params.HasMultipleValues(ParamIndex))
 				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params->MultiValues[ParamIndex];
+					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
 					AddMultiValueKeys(Blob, Multi);
 					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
@@ -1804,12 +1787,12 @@ namespace UE::Mutable::Private
 
 			case EParameterType::Float:
 				DataSize = sizeof(FParamFloatType);
-				Blob.Serialize(&const_cast<FParameters*>(Params)->Values[ParamIndex].Get<FParamFloatType>(), DataSize);
+				Blob.Serialize(&const_cast<FParameters*>(&Params)->Values[ParamIndex].Get<FParamFloatType>(), DataSize);
 
 				// Multi-values
-				if (Params->HasMultipleValues(ParamIndex))
+				if (Params.HasMultipleValues(ParamIndex))
 				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params->MultiValues[ParamIndex];
+					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
 					AddMultiValueKeys(Blob, Multi);
 					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
@@ -1820,12 +1803,12 @@ namespace UE::Mutable::Private
 
 			case EParameterType::Color:
 				DataSize = sizeof(FParamColorType);
-				Blob.Serialize(&const_cast<FParameters*>(Params)->Values[ParamIndex].Get<FParamColorType>(), DataSize);
+				Blob.Serialize(&const_cast<FParameters*>(&Params)->Values[ParamIndex].Get<FParamColorType>(), DataSize);
 
 				// Multi-values
-				if (Params->HasMultipleValues(ParamIndex))
+				if (Params.HasMultipleValues(ParamIndex))
 				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params->MultiValues[ParamIndex];
+					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
 					AddMultiValueKeys(Blob, Multi);
 					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
@@ -1837,7 +1820,7 @@ namespace UE::Mutable::Private
 			case EParameterType::Projector:
 			{
 				FPackedNormal TempVec;
-				const FProjector& Value = Params->Values[ParamIndex].Get<FParamProjectorType>();
+				const FProjector& Value = Params.Values[ParamIndex].Get<FParamProjectorType>();
 				Blob.Serialize((void*)&Value.position, sizeof(FVector3f));
 				TempVec = FPackedNormal(Value.direction);
 				Blob.Serialize(&TempVec, sizeof(FPackedNormal));
@@ -1847,9 +1830,9 @@ namespace UE::Mutable::Private
 				Blob.Serialize((void*)&Value.projectionAngle, sizeof(float));
 
 				// Multi-values
-				if (Params->HasMultipleValues(ParamIndex))
+				if (Params.HasMultipleValues(ParamIndex))
 				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params->MultiValues[ParamIndex];
+					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
 					AddMultiValueKeys(Blob, Multi);
 					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
@@ -1868,14 +1851,14 @@ namespace UE::Mutable::Private
 
 			case EParameterType::Texture:
 			{
-				TStrongObjectPtr<UTexture> Object = Params->Values[ParamIndex].Get<FParamTextureType>();
+				TStrongObjectPtr<UTexture> Object = Params.Values[ParamIndex].Get<FParamTextureType>();
 				FString Path = Object ? Object->GetPathName() : FString();
 				Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
 
 				// Multi-values
-				if (Params->HasMultipleValues(ParamIndex))
+				if (Params.HasMultipleValues(ParamIndex))
 				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params->MultiValues[ParamIndex];
+					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
 					AddMultiValueKeys(Blob, Multi);
 					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
@@ -1889,14 +1872,14 @@ namespace UE::Mutable::Private
 
 			case EParameterType::SkeletalMesh:
 			{
-				TStrongObjectPtr<USkeletalMesh> Object = Params->Values[ParamIndex].Get<FParamSkeletalMeshType>();
+				TStrongObjectPtr<USkeletalMesh> Object = Params.Values[ParamIndex].Get<FParamSkeletalMeshType>();
 				FString Path = Object ? Object->GetPathName() : FString();
 				Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
 
 				// Multi-values
-				if (Params->HasMultipleValues(ParamIndex))
+				if (Params.HasMultipleValues(ParamIndex))
 				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params->MultiValues[ParamIndex];
+					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
 					AddMultiValueKeys(Blob, Multi);
 					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
@@ -1910,14 +1893,14 @@ namespace UE::Mutable::Private
 
 			case EParameterType::Material:
 			{
-				TStrongObjectPtr<UMaterialInterface> Object = Params->Values[ParamIndex].Get<FParamMaterialType>();
+				TStrongObjectPtr<UMaterialInterface> Object = Params.Values[ParamIndex].Get<FParamMaterialType>();
 				FString Path = Object ? Object->GetPathName() : FString();
 				Blob.Serialize(GetData(Path), Path.Len() * sizeof(FString::ElementType));
 
 				// Multi-values
-				if (Params->HasMultipleValues(ParamIndex))
+				if (Params.HasMultipleValues(ParamIndex))
 				{
-					const TMap< TArray<int32>, FParameterValue >& Multi = Params->MultiValues[ParamIndex];
+					const TMap< TArray<int32>, FParameterValue >& Multi = Params.MultiValues[ParamIndex];
 					AddMultiValueKeys(Blob, Multi);
 					for (const TPair< TArray<int32>, FParameterValue >& v : Multi)
 					{
@@ -1933,13 +1916,13 @@ namespace UE::Mutable::Private
 			{
 				DataSize = sizeof(FMatrix44f);
 
-				const FMatrix44f& Value = Params->Values[ParamIndex].Get<FParamMatrixType>();
+				const FMatrix44f& Value = Params.Values[ParamIndex].Get<FParamMatrixType>();
 				Blob.Serialize((void*)&Value, DataSize);
 
 				// Multi-values
-				if (Params->HasMultipleValues(ParamIndex))
+				if (Params.HasMultipleValues(ParamIndex))
 				{
-					const TMap<TArray<int32>, FParameterValue>& Multi = Params->MultiValues[ParamIndex];
+					const TMap<TArray<int32>, FParameterValue>& Multi = Params.MultiValues[ParamIndex];
 					AddMultiValueKeys(Blob, Multi);
 					for (const TPair<TArray<int32>, FParameterValue>& MultiValuePair : Multi)
 					{
@@ -1952,15 +1935,15 @@ namespace UE::Mutable::Private
 
 			case EParameterType::InstancedStruct:
 			{
-				const FParamInstancedStructType& Value = Params->Values[ParamIndex].Get<FParamInstancedStructType>();
+				const FParamInstancedStructType& Value = Params.Values[ParamIndex].Get<FParamInstancedStructType>();
 
 				FInstancedStruct* ValueInstancedStruct = const_cast<FInstancedStruct*>(Value.Get());
 				ValueInstancedStruct->Serialize(Blob);
 
 				// Multi-values
-				if (Params->HasMultipleValues(ParamIndex))
+				if (Params.HasMultipleValues(ParamIndex))
 				{
-					const TMap<TArray<int32>, FParameterValue>& Multi = Params->MultiValues[ParamIndex];
+					const TMap<TArray<int32>, FParameterValue>& Multi = Params.MultiValues[ParamIndex];
 					AddMultiValueKeys(Blob, Multi);
 					for (const TPair<TArray<int32>, FParameterValue>& MultiValuePair : Multi)
 					{
@@ -1985,14 +1968,14 @@ namespace UE::Mutable::Private
 	}
 
 
-	FMeshId FSystem::GetMeshId(const TSharedPtr<FMeshIdRegistry>& Registry, const TSharedPtr<const FModel>& Model, const FParameters* Params, OP::ADDRESS RootAt)
+	FMeshId FSystem::GetMeshId(const TSharedPtr<FMeshIdRegistry>& Registry, const FModel& Model, const FParameters& Params, OP::ADDRESS RootAt)
     {
     	check(Registry)
     	
     	FGeneratedMeshKey NewKey;
     	NewKey.Address = RootAt;
 
-    	const int32* Result = Model->Program.RelevantParameterList.Find(RootAt);
+    	const int32* Result = Model.Program.RelevantParameterList.Find(RootAt);
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
 		GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
 
@@ -2000,14 +1983,14 @@ namespace UE::Mutable::Private
     }
 	
     	
-	FImageId FSystem::GetImageId(const TSharedPtr<FImageIdRegistry>& Registry, const TSharedPtr<const FModel>& Model, const FParameters* Params, OP::ADDRESS RootAt)
+	FImageId FSystem::GetImageId(const TSharedPtr<FImageIdRegistry>& Registry, const FModel& Model, const FParameters& Params, OP::ADDRESS RootAt)
     {
     	check(Registry)
     
     	FGeneratedImageKey NewKey;
     	NewKey.Address = RootAt;
 
-    	const int32* Result = Model->Program.RelevantParameterList.Find(RootAt);
+    	const int32* Result = Model.Program.RelevantParameterList.Find(RootAt);
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
     	GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
 
@@ -2015,14 +1998,14 @@ namespace UE::Mutable::Private
     }
 
 	
-	FMaterialId FSystem::GetMaterialId(const TSharedPtr<FMaterialIdRegistry>& Registry, const TSharedPtr<const FModel>& Model, const FParameters* Params, OP::ADDRESS RootAt)
+	FMaterialId FSystem::GetMaterialId(const TSharedPtr<FMaterialIdRegistry>& Registry, const FModel& Model, const FParameters& Params, OP::ADDRESS RootAt)
     {
     	check(Registry)
     
     	FGeneratedMaterialKey NewKey;
     	NewKey.Address = RootAt;
 
-    	const int32* Result = Model->Program.RelevantParameterList.Find(RootAt);
+    	const int32* Result = Model.Program.RelevantParameterList.Find(RootAt);
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
     	GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
 
@@ -2030,14 +2013,14 @@ namespace UE::Mutable::Private
     }
 
 	
-	FSkeletalMeshId FSystem::GetSkeletalMeshId(const TSharedPtr<FSkeletalMeshIdRegistry>& Registry, const TSharedPtr<const FModel>& Model, const FParameters* Params, OP::ADDRESS RootAt)
+	FSkeletalMeshId FSystem::GetSkeletalMeshId(const TSharedPtr<FSkeletalMeshIdRegistry>& Registry, const FModel& Model, const FParameters& Params, OP::ADDRESS RootAt)
 	{
 		check(Registry)
 	
     	FGeneratedSkeletalMeshKey NewKey;
     	NewKey.Address = RootAt;
 
-    	const int32* Result = Model->Program.RelevantParameterList.Find(RootAt);
+    	const int32* Result = Model.Program.RelevantParameterList.Find(RootAt);
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE; 
     	GetResourceKey(Model, Params, ParamListIndex, RootAt, NewKey.ParameterValuesBlob);
 

@@ -853,7 +853,7 @@ namespace UE::Mutable::Private
 							
 							if (Args.value)
 							{
-								FMeshId MeshId = FSystem::GetMeshId(MeshIdRegistry, Model, Params.Get(), Args.value);
+								FMeshId MeshId = FSystem::GetMeshId(MeshIdRegistry, *Model.Get(), *Params.Get(), Args.value);
 								OP::ADDRESS NameAd = Args.name;
 								check(NameAd < (uint32)Program.ConstantStrings.Num());
 								const FString& Name = Program.ConstantStrings[NameAd];
@@ -908,7 +908,7 @@ namespace UE::Mutable::Private
 
 							if (Args.Material)
 							{
-        						FMaterialId MaterialId = FSystem::GetMaterialId(MaterialIdRegistry, Model, Params.Get(), Args.Material);
+        						FMaterialId MaterialId = FSystem::GetMaterialId(MaterialIdRegistry, *Model.Get(), *Params.Get(), Args.Material);
 								Instance->SetMaterialId(0, 0, 0, MaterialId);
 
 								LoadMaterial(Args.Material);
@@ -961,7 +961,7 @@ namespace UE::Mutable::Private
 
 							if (Args.Material)
 							{
-        						FMaterialId MaterialId = FSystem::GetMaterialId(MaterialIdRegistry, Model, Params.Get(), Args.Material);
+        						FMaterialId MaterialId = FSystem::GetMaterialId(MaterialIdRegistry, *Model.Get(), *Params.Get(), Args.Material);
 								Instance->SetOverlayMaterialId(0, MaterialId);
 
 								// Pop Material
@@ -1013,7 +1013,7 @@ namespace UE::Mutable::Private
 
 							if (Args.Material)
 							{
-								FMaterialId MaterialId = FSystem::GetMaterialId(MaterialIdRegistry, Model, Params.Get(), Args.Material);
+								FMaterialId MaterialId = FSystem::GetMaterialId(MaterialIdRegistry, *Model.Get(), *Params.Get(), Args.Material);
 								const FString& SlotName = Program.ConstantStrings[Args.SlotName];
 								Instance->AddOverrideMaterial(0, FName(SlotName), MaterialId);
 
@@ -1327,7 +1327,7 @@ namespace UE::Mutable::Private
 							
 							if (Args.value)
 							{
-        						FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(SkeletalMeshIdRegistry, Model, Params.Get(), Args.value);
+        						FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(SkeletalMeshIdRegistry, *Model.Get(), *Params.Get(), Args.value);
 								Instance->SetSkeletalMeshId(0, SkeletalMeshId);
 							}
 							

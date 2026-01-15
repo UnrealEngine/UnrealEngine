@@ -220,7 +220,6 @@ namespace UE::Mutable::Private
             (
                 FSystem* InSystem,
                 const TSharedRef<FLiveInstance>& InLiveInstance,
-                const TSharedPtr<const FParameters>& InParams,
                 unsigned InLodMask,
                 bool bSkipResources=false
             )
@@ -229,7 +228,6 @@ namespace UE::Mutable::Private
         {
             System = InSystem;
             Model = InLiveInstance->Model;
-            Params = InParams.Get();
             LODMask = InLodMask;
 
             // Visiting state
@@ -273,7 +271,7 @@ namespace UE::Mutable::Private
 
                 if (Args.condition)
                 {
-					bValue = System->BuildBool(LiveInstance, Params, Args.condition);
+					bValue = System->BuildBool(LiveInstance, Args.condition);
                 }
 
                 if (bValue)
@@ -316,7 +314,7 @@ namespace UE::Mutable::Private
 
                     PARENT::RecurseWithCurrentState( VarAddress );
 
-                    int32 Var = System->BuildInt(LiveInstance, Params, VarAddress );
+                    int32 Var = System->BuildInt(LiveInstance, VarAddress );
 
 					OP::ADDRESS ValueAt = DefAddress;
 
@@ -450,7 +448,6 @@ namespace UE::Mutable::Private
         FSystem* System = nullptr;
 		TSharedPtr<const FModel> Model;
     	TSharedRef<FLiveInstance> LiveInstance;
-        const FParameters* Params = nullptr;
         uint32 LODMask = 0;
     };
 
@@ -480,10 +477,9 @@ namespace UE::Mutable::Private
             (
                 FSystem* InSystem,
 				const TSharedRef<FLiveInstance>& InLiveInstance,
-                const TSharedPtr<const FParameters>& InParams,
                 uint32 InLodMask
             )
-            : PARENT(InSystem, InLiveInstance, InParams, InLodMask )
+            : PARENT(InSystem, InLiveInstance, InLodMask)
         {
         }
 

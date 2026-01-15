@@ -196,6 +196,7 @@ namespace UE::Mutable::Private
 			TSharedPtr<FParameters> LocalParams = FModel::NewParameters(Model);
 
 			TSharedRef<FLiveInstance> TempLiveInstance = System->NewBuildInstance(Model, nullptr);
+			TempLiveInstance->OldParameters = LocalParams;
 			
 			System->BeginBuild(Model);
 			
@@ -206,7 +207,7 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantMesh);
 
-				TManagedPtr<const FMesh> MeshBuild = System->BuildMesh(TempLiveInstance, LocalParams.Get(), at, EMeshContentFlags::AllFlags);
+				TManagedPtr<const FMesh> MeshBuild = System->BuildMesh(TempLiveInstance, at, EMeshContentFlags::AllFlags);
 
 				if (MeshBuild)
 				{
@@ -223,7 +224,7 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantImage);
 
-				TManagedPtr<const FImage> ImageResult = System->BuildImage(TempLiveInstance, LocalParams.Get(), at, 0);
+				TManagedPtr<const FImage> ImageResult = System->BuildImage(TempLiveInstance, at, 0);
 
 				if (ImageResult)
 				{
@@ -240,7 +241,7 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantLayout);
 
-				TManagedPtr<const FLayout> LayoutResult = System->BuildLayout(TempLiveInstance, LocalParams.Get(), at);
+				TManagedPtr<const FLayout> LayoutResult = System->BuildLayout(TempLiveInstance, at);
 
 				if (LayoutResult)
 				{
@@ -256,7 +257,7 @@ namespace UE::Mutable::Private
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ConstantBool);
 
-				bool value = System->BuildBool(TempLiveInstance, LocalParams.Get(), at);
+				bool value = System->BuildBool(TempLiveInstance, at);
 				Result = new ASTOpConstantBool(value);
 				break;
 			}
@@ -266,7 +267,7 @@ namespace UE::Mutable::Private
 				MUTABLE_CPUPROFILER_SCOPE(ConstantBool);
 
 				FVector4f ResultColor(0, 0, 0, 0);
-				ResultColor = System->BuildColor(TempLiveInstance, LocalParams.Get(), at);
+				ResultColor = System->BuildColor(TempLiveInstance, at);
 
 				{
 					UE::Mutable::Private::Ptr<ASTOpConstantColor> ConstantOp = new ASTOpConstantColor();

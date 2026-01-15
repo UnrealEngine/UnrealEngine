@@ -162,9 +162,8 @@ namespace UE::Mutable::Private
 	TSharedRef<CodeRunner> CodeRunner::Create(
 		const TSharedRef<FLiveInstance>& InLiveInstance,
 		const FSettings& InSettings,
-		FSystem* InSystem,
+		FSystem& InSystem,
 		EExecutionStrategy InExecutionStrategy,
-		const FParameters* InParams,
 		OP::ADDRESS At,
 		uint32 InLODMask,
 		uint8 ExecutionOptions,
@@ -172,7 +171,7 @@ namespace UE::Mutable::Private
 		FScheduledOp::EType Type)
 	{
 		return MakeShared<CodeRunner>(InLiveInstance, FPrivateToken {},
-				InSettings, InSystem, InExecutionStrategy,  InParams, At, InLODMask, ExecutionOptions, bForceLazy, Type);
+				InSettings, InSystem, InExecutionStrategy, At, InLODMask, ExecutionOptions, bForceLazy, Type);
 	}
 
 
@@ -180,9 +179,8 @@ namespace UE::Mutable::Private
 		const TSharedRef<FLiveInstance>& InLiveInstance,
     	FPrivateToken PrivateToken, 
 		const FSettings& InSettings,
-		FSystem* InSystem,
+		FSystem& InSystem,
 		EExecutionStrategy InExecutionStrategy,
-		const FParameters* InParams,
 		OP::ADDRESS At,
 		uint32 InLodMask,
 		uint8 ExecutionOptions,
@@ -192,15 +190,14 @@ namespace UE::Mutable::Private
 		, LiveInstance(InLiveInstance)
 		, ExecutionStrategy(InExecutionStrategy)
 		, System(InSystem)
-		, Model(InLiveInstance->Model)
-		, Params(InParams)
+		, Model(*InLiveInstance->Model.Get())
+		, Program(InLiveInstance->Model->Program)
+		, Parameters(*InLiveInstance->OldParameters)
 		, LODMask(InLodMask)
 		, ExternalResourceProvider(InLiveInstance->ExternalResourceProvider)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunner_Create)
-		const FProgram& Program = Model->Program;
 		ScheduledStagePerOp.resize(Program.OpAddress.Num());
-
 		
 		if (Type == FScheduledOp::EType::ImageDesc)
 		{
@@ -289,8 +286,6 @@ namespace UE::Mutable::Private
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GetExternalImageDesc);
 
-		check(System);
-
 		if (ExternalResourceProvider)
 		{
 			return ExternalResourceProvider->GetImageDesc(Image);
@@ -306,12 +301,10 @@ namespace UE::Mutable::Private
 
 	
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Conditional( const FScheduledOp& Item, const FModel* InModel )
+    void CodeRunner::RunCode_Conditional( const FScheduledOp& Item)
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Conditional);
-
-		const FProgram& Program = Model->Program;
-
+		
 		EOpType type = Program.GetOpType(Item.At);
 		OP::ConditionalArgs Args = Program.GetOpArgs<OP::ConditionalArgs>(Item.At);
 
@@ -381,10 +374,8 @@ namespace UE::Mutable::Private
 
 
 	//---------------------------------------------------------------------------------------------
-	void CodeRunner::RunCode_Switch(const FScheduledOp& Item, const FModel* InModel )
+	void CodeRunner::RunCode_Switch(const FScheduledOp& Item)
 	{
-		const FProgram& Program = Model->Program;
-
 		EOpType Type = Program.GetOpType(Item.At);
 
 		const uint8* Data = Program.GetOpArgsPointer(Item.At);
@@ -527,12 +518,10 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Instance(const FScheduledOp& Item, const FModel* InModel, uint32 lodMask )
+    void CodeRunner::RunCode_Instance(const FScheduledOp& Item, uint32 lodMask)
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Instance);
-
-		const FProgram& Program = Model->Program;
-
+		
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
         {
@@ -844,17 +833,10 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_InstanceAddResource(const FScheduledOp& Item, const TSharedPtr<const FModel>& InModel, const FParameters* InParams )
+    void CodeRunner::RunCode_InstanceAddResource(const FScheduledOp& Item)
     {
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_InstanceAddResource);
-
-		if (!InModel || !System)
-		{
-			return;
-		}
-
-		const FProgram& Program = Model->Program;
-
+		
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
         {
@@ -885,7 +867,7 @@ namespace UE::Mutable::Private
 
                 if ( Args.value )
                 {
-					FMeshId MeshId = FSystem::GetMeshId(LiveInstance->MeshIdRegistry, InModel, InParams, Args.value);
+					FMeshId MeshId = FSystem::GetMeshId(LiveInstance->MeshIdRegistry, Model, Parameters, Args.value);
 					OP::ADDRESS NameAd = Args.name;
 					check(NameAd < (uint32)Program.ConstantStrings.Num());
 					const FString& Name = Program.ConstantStrings[NameAd];
@@ -932,7 +914,7 @@ namespace UE::Mutable::Private
 
         				if (Args.Material)
         				{
-        					FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, InModel, InParams, Args.Material);
+        					FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, Model, Parameters, Args.Material);
         					Result->SetOverlayMaterialId(0, MaterialId);
         				}
 
@@ -978,7 +960,7 @@ namespace UE::Mutable::Private
 
         				if (Args.Material)
         				{
-        					FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, InModel, InParams, Args.Material);
+        					FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, Model, Parameters, Args.Material);
         					const FString& SlotName = Program.ConstantStrings[Args.SlotName];
         					Result->AddOverrideMaterial(0, FName(SlotName), MaterialId);
         				}
@@ -1024,7 +1006,7 @@ namespace UE::Mutable::Private
 
         				if (Args.Material)
         				{
-        					FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, InModel, InParams, Args.Material);
+        					FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, Model, Parameters, Args.Material);
 							Result->SetMaterialId(0, 0, 0, MaterialId);
         				}
 
@@ -1076,7 +1058,7 @@ namespace UE::Mutable::Private
 
         				if (Args.value)
         				{
-        					FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(LiveInstance->SkeletalMeshIdRegistry, InModel, InParams, Args.value);
+        					FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(LiveInstance->SkeletalMeshIdRegistry, Model, Parameters, Args.value);
         					Instance->SetSkeletalMeshId(0, SkeletalMeshId);
         				}
 						
@@ -1098,12 +1080,10 @@ namespace UE::Mutable::Private
 	
 
     //---------------------------------------------------------------------------------------------
-    bool CodeRunner::RunCode_ConstantResource(const FScheduledOp& Item, const FModel* InModel)
+    bool CodeRunner::RunCode_ConstantResource(const FScheduledOp& Item)
     {
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Constant);
-
-		const FProgram& Program = Model->Program;
-
+		
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
         {
@@ -1200,13 +1180,12 @@ namespace UE::Mutable::Private
 		return true;
     }
 
-	void CodeRunner::RunCode_Mesh(const FScheduledOp& Item, const FModel* InModel )
+	void CodeRunner::RunCode_Mesh(const FScheduledOp& Item)
     {
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Mesh);
 
 		check((EMeshContentFlags)Item.ExecutionOptions != EMeshContentFlags::None); 
 
-		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
 
@@ -2108,7 +2087,7 @@ namespace UE::Mutable::Private
 				{
 					TManagedPtr<const FMesh> Source = LoadMesh(FCacheAddress(Args.Source, Item));
 					
-					check(Args.MorphShape < (uint32)InModel->Program.ConstantShapes.Num());
+					check(Args.MorphShape < (uint32)Program.ConstantShapes.Num());
 
 					// Should be an ellipse
 					const FShape& MorphShape = Program.ConstantShapes[Args.MorphShape];
@@ -2120,7 +2099,7 @@ namespace UE::Mutable::Private
 
 					if (Args.VertexSelectionType == EClipVertexSelectionType::Shape)
 					{
-						check(Args.VertexSelectionShapeOrBone < (uint32)InModel->Program.ConstantShapes.Num());
+						check(Args.VertexSelectionShapeOrBone < (uint32)Program.ConstantShapes.Num());
 
 						// Should be None or an axis aligned box
 						const FShape& SelectionShape = Program.ConstantShapes[Args.VertexSelectionShapeOrBone];
@@ -3357,14 +3336,12 @@ namespace UE::Mutable::Private
 		}
 	}
 
-    void CodeRunner::RunCode_Image(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
+    void CodeRunner::RunCode_Image(const FScheduledOp& Item)
     {
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Image);
 
 		FImageOperator ImOp = MakeImageOperator(this);
-
-		const FProgram& Program = Model->Program;
-
+		
 		EOpType type = Program.GetOpType(Item.At);
 		switch (type)
         {
@@ -3469,7 +3446,7 @@ namespace UE::Mutable::Private
 
                     // We support both integers and scalars here, which is not common.
                     // \todo: review if this is necessary or we can enforce it at compile time.
-                    EDataType RangeSizeType = GetOpDataType( InModel->Program.GetOpType(Args.rangeSize) );
+                    EDataType RangeSizeType = GetOpDataType(Program.GetOpType(Args.rangeSize) );
                     if (RangeSizeType == EDataType::Int)
                     {
 						Iterations = LoadInt(RangeAddress);
@@ -4930,7 +4907,7 @@ namespace UE::Mutable::Private
         {
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
-			UTexture* Image = pParams->GetTextureValue(Args.variable, Index.Get());
+			UTexture* Image = Parameters.GetTextureValue(Args.variable, Index.Get());
 
        		TPassthroughObjectPtr<UTexture> ExternalObject(Image);
 			TManagedPtr<FImage> Result = FImage::CreateAsReference(ExternalObject, FImageDesc(), false);
@@ -5910,15 +5887,14 @@ namespace UE::Mutable::Private
 	
 	TSharedPtr<FRangeIndex> CodeRunner::BuildCurrentOpRangeIndex(const FScheduledOp& Item, int32 ParameterIndex)
 	{
-		return UE::Mutable::Private::BuildCurrentOpRangeIndex(Item, *Params, *Model.Get(), GetMemory(), ParameterIndex);
+		return UE::Mutable::Private::BuildCurrentOpRangeIndex(Item, Parameters, Model, GetMemory(), ParameterIndex);
 	}
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Bool(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
+    void CodeRunner::RunCode_Bool(const FScheduledOp& Item)
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Bool);
 
-		const FProgram& Program = Model->Program;
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
         {
@@ -5936,7 +5912,7 @@ namespace UE::Mutable::Private
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
             bool result = false;
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
-            result = pParams->GetBoolValue( Args.variable, Index.Get() );
+            result = Parameters.GetBoolValue( Args.variable, Index.Get() );
             StoreBool( Item, result );
             break;
         }
@@ -6127,11 +6103,9 @@ namespace UE::Mutable::Private
     }
 	
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Int(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
+    void CodeRunner::RunCode_Int(const FScheduledOp& Item)
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Int);
-
-		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
@@ -6149,17 +6123,15 @@ namespace UE::Mutable::Private
         {
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
-            int32 result = pParams->GetIntValue( Args.variable, Index.Get());
+            int32 result = Parameters.GetIntValue( Args.variable, Index.Get());
 
             // Check that the value is actually valid. Otherwise set the default.
-            if ( pParams->GetIntPossibleValueCount( Args.variable ) )
+            if ( Parameters.GetIntPossibleValueCount( Args.variable ) )
             {
                 bool valid = false;
-                for ( int32 i=0;
-                      (!valid) && i<pParams->GetIntPossibleValueCount( Args.variable );
-                      ++i )
+                for (int32 ValueIndex = 0; !valid && ValueIndex < Parameters.GetIntPossibleValueCount(Args.variable); ++ValueIndex)
                 {
-                    if ( result == pParams->GetIntPossibleValue( Args.variable, i ) )
+                    if ( result == Parameters.GetIntPossibleValue( Args.variable, ValueIndex ))
                     {
                         valid = true;
                     }
@@ -6167,7 +6139,7 @@ namespace UE::Mutable::Private
 
                 if (!valid)
                 {
-                    result = pParams->GetIntPossibleValue( Args.variable, 0 );
+                    result = Parameters.GetIntPossibleValue( Args.variable, 0 );
                 }
             }
 
@@ -6182,11 +6154,9 @@ namespace UE::Mutable::Private
     }
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Scalar(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
+    void CodeRunner::RunCode_Scalar(const FScheduledOp& Item)
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Scalar);
-
-		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
@@ -6204,7 +6174,7 @@ namespace UE::Mutable::Private
         {
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
-            float result = pParams->GetFloatValue( Args.variable, Index.Get());
+            float result = Parameters.GetFloatValue( Args.variable, Index.Get());
             StoreScalar( Item, result );
             break;
         }
@@ -6360,11 +6330,9 @@ namespace UE::Mutable::Private
     }
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_String(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
+    void CodeRunner::RunCode_String(const FScheduledOp& Item)
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_String );
-
-		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType( Item.At );
         switch ( type )
@@ -6373,7 +6341,7 @@ namespace UE::Mutable::Private
         case EOpType::ST_CONSTANT:
         {
 			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>( Item.At );
-            check( Args.value < (uint32)InModel->Program.ConstantStrings.Num() );
+            check( Args.value < (uint32)Program.ConstantStrings.Num() );
 
             const FString& Result = Program.ConstantStrings[Args.value];
             StoreString( Item, MakeManaged<String>(Result) );
@@ -6386,7 +6354,7 @@ namespace UE::Mutable::Private
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>( Item.At );
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
 			FString Result;
-			pParams->GetStringValue(Args.variable, Result, Index.Get());
+			Parameters.GetStringValue(Args.variable, Result, Index.Get());
             StoreString( Item, MakeManaged<String>(Result) );
             break;
         }
@@ -6399,11 +6367,9 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Colour(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
+    void CodeRunner::RunCode_Colour(const FScheduledOp& Item)
     {
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Colour);
-
-		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
 
@@ -6422,7 +6388,7 @@ namespace UE::Mutable::Private
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
             FVector4f V;
-            pParams->GetColourValue( Args.variable, V, Index.Get());
+            Parameters.GetColourValue( Args.variable, V, Index.Get());
             StoreColor( Item, V );
             break;
         }
@@ -6710,11 +6676,9 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Projector(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
+    void CodeRunner::RunCode_Projector(const FScheduledOp& Item)
     {
         MUTABLE_CPUPROFILER_SCOPE(RunCode_Projector);
-
-		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
@@ -6732,7 +6696,7 @@ namespace UE::Mutable::Private
         {
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
-            FProjector Result = pParams->GetProjectorValue(Args.variable,Index.Get());
+            FProjector Result = Parameters.GetProjectorValue(Args.variable,Index.Get());
 
             // The type cannot be changed, take it from the default value
             const FProjector& def = Program.Parameters[Args.variable].DefaultValue.Get<FParamProjectorType>();
@@ -6749,11 +6713,9 @@ namespace UE::Mutable::Private
     }
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Matrix(const FScheduledOp& Item, const FParameters* pParams, const FModel* InModel )
+    void CodeRunner::RunCode_Matrix(const FScheduledOp& Item)
     {
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Transform);
-
-		const FProgram& Program = Model->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
 
@@ -6771,7 +6733,7 @@ namespace UE::Mutable::Private
 				OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
 				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex( Item, Args.variable );
 				FMatrix44f Value;
-				pParams->GetMatrixValue( Args.variable, Value, Index.Get());
+				Parameters.GetMatrixValue( Args.variable, Value, Index.Get());
 				StoreMatrix( Item, Value );
 				break;
 			}
@@ -6779,12 +6741,10 @@ namespace UE::Mutable::Private
     }
 
 	//---------------------------------------------------------------------------------------------
-	void CodeRunner::RunCode_Material(const FScheduledOp& Item, const FParameters* InParams, const FModel* InModel)
+	void CodeRunner::RunCode_Material(const FScheduledOp& Item)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(RunCode_Material);
-
-		const FProgram& Program = Model->Program;
-
+		
 		EOpType type = Program.GetOpType(Item.At);
 
 		switch (type)
@@ -6797,7 +6757,7 @@ namespace UE::Mutable::Private
 			OP::MaterialParameterArgs Args = Program.GetOpArgs<OP::MaterialParameterArgs >(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.Variable);
 
-			UMaterialInterface* MaterialInterface = InParams->GetMaterialValue(Args.Variable, Index.Get());
+			UMaterialInterface* MaterialInterface = Parameters.GetMaterialValue(Args.Variable, Index.Get());
 			TManagedPtr<FMaterial> Material = MakeManaged<FMaterial>();
 			
 			Material->PassthroughObject = TPassthroughObjectPtr(MaterialInterface);
@@ -7090,11 +7050,9 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode_Layout(const FScheduledOp& Item, const FModel* InModel )
+    void CodeRunner::RunCode_Layout(const FScheduledOp& Item)
     {
-        //MUTABLE_CPUPROFILER_SCOPE(RunCode_Layout);
-
-		const FProgram& Program = Model->Program;
+        MUTABLE_CPUPROFILER_SCOPE(RunCode_Layout);
 
 		EOpType type = Program.GetOpType(Item.At);
         switch (type)
@@ -7103,7 +7061,7 @@ namespace UE::Mutable::Private
         case EOpType::LA_CONSTANT:
         {
 			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
-            check( Args.value < (uint32)InModel->Program.ConstantLayouts.Num() );
+            check( Args.value < (uint32)Program.ConstantLayouts.Num() );
 
             TManagedPtr<const FLayout> Result = Program.ConstantLayouts[ Args.value ];
             StoreLayout(Item, Result);
@@ -7262,12 +7220,10 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    void CodeRunner::RunCode( const FScheduledOp& Item, const FParameters* pParams, const TSharedPtr<const FModel>& InModel, uint32 LodMask, bool& bOutFailed)
+    void CodeRunner::RunCode(const FScheduledOp& Item, uint32 LodMask, bool& bOutFailed)
     {
 		//UE_LOG( LogMutableCore, Log, TEXT("Running :%5d , %d "), Item.At, Item.Stage );
 		check( Item.Type == FScheduledOp::EType::Full );
-		
-		const FProgram& Program = InModel->Program;
 
 		EOpType type = Program.GetOpType(Item.At);
 		//UE_LOG(LogMutableCore, Log, TEXT("Running :%5d , %d, of type %d "), Item.At, Item.Stage, type);
@@ -7275,7 +7231,7 @@ namespace UE::Mutable::Private
 		// Very spammy, for debugging purposes.
 		//if (System)
 		//{
-		//	System->WorkingMemoryManager.LogWorkingMemory( this );
+		//	System.WorkingMemoryManager.LogWorkingMemory( this );
 		//}
 
 		switch ( type )
@@ -7292,14 +7248,14 @@ namespace UE::Mutable::Private
         case EOpType::IN_CONDITIONAL:
 		case EOpType::ED_CONDITIONAL:
 		case EOpType::MI_CONDITIONAL:
-            RunCode_Conditional(Item, InModel.Get());
+            RunCode_Conditional(Item);
             break;
 
         case EOpType::ME_CONSTANT:
 		case EOpType::IM_CONSTANT:
 		case EOpType::ED_CONSTANT:
 		case EOpType::MI_CONSTANT:
-            RunCode_ConstantResource(Item, InModel.Get());
+            RunCode_ConstantResource(Item);
             break;
 
         case EOpType::NU_SWITCH:
@@ -7311,7 +7267,7 @@ namespace UE::Mutable::Private
         case EOpType::IN_SWITCH:
 		case EOpType::ED_SWITCH:
 		case EOpType::MI_SWITCH:
-            RunCode_Switch(Item, InModel.Get());
+            RunCode_Switch(Item);
             break;
 
         case EOpType::IN_ADDMESH:
@@ -7319,7 +7275,7 @@ namespace UE::Mutable::Private
         case EOpType::IN_ADDOVERLAYMATERIAL:
         case EOpType::IN_ADDOVERRIDEMATERIAL:
     	case EOpType::IN_ADDSKELETALMESH:
-            RunCode_InstanceAddResource(Item, InModel, pParams);
+            RunCode_InstanceAddResource(Item);
             break;
 
 		case EOpType::SC_EXTERNAL:
@@ -7525,7 +7481,7 @@ namespace UE::Mutable::Private
 			{
 				OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
 				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
-				TManagedPtr<const FInstancedStruct> Result = pParams->GetInstancedStructValue(Args.variable, Index.Get());
+				TManagedPtr<const FInstancedStruct> Result = Parameters.GetInstancedStructValue(Args.variable, Index.Get());
 				StoreInstancedStruct(Item, Result);
 
 				break;
@@ -7535,7 +7491,7 @@ namespace UE::Mutable::Private
 			{
 				OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
 				TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
-				USkeletalMesh* SkeletalMesh = pParams->GetSkeletalMeshValue(Args.variable, Index.Get());
+				USkeletalMesh* SkeletalMesh = Parameters.GetSkeletalMeshValue(Args.variable, Index.Get());
 
 				TManagedPtr<FSkeletalMesh> Result = MakeManaged<FSkeletalMesh>();
 				Result->PassthroughObject = TPassthroughObjectPtr<USkeletalMesh>(SkeletalMesh);
@@ -7550,53 +7506,53 @@ namespace UE::Mutable::Private
 			switch (DataType)
 			{
 			case EDataType::Instance:
-				RunCode_Instance(Item, InModel.Get(), LodMask);
+				RunCode_Instance(Item, LodMask);
 				break;
 
 			case EDataType::Mesh:
-				RunCode_Mesh(Item, InModel.Get());
+				RunCode_Mesh(Item);
 				EnsureBudgetBelow(0);
 				break;
 
 			case EDataType::Image:
-				RunCode_Image(Item, pParams, InModel.Get());
+				RunCode_Image(Item);
 				EnsureBudgetBelow(0);
 				break;
 
 			case EDataType::Layout:
-				RunCode_Layout(Item, InModel.Get());
+				RunCode_Layout(Item);
 				break;
 
 			case EDataType::Bool:
-				RunCode_Bool(Item, pParams, InModel.Get());
+				RunCode_Bool(Item);
 				break;
 
 			case EDataType::Scalar:
-				RunCode_Scalar(Item, pParams, InModel.Get());
+				RunCode_Scalar(Item);
 				break;
 
 			case EDataType::String:
-				RunCode_String(Item, pParams, InModel.Get());
+				RunCode_String(Item);
 				break;
 
 			case EDataType::Int:
-				RunCode_Int(Item, pParams, InModel.Get());
+				RunCode_Int(Item);
 				break;
 
 			case EDataType::Projector:
-				RunCode_Projector(Item, pParams, InModel.Get());
+				RunCode_Projector(Item);
 				break;
 
 			case EDataType::Color:
-				RunCode_Colour(Item, pParams, InModel.Get());
+				RunCode_Colour(Item);
 				break;
 
 			case EDataType::Matrix:
-				RunCode_Matrix(Item, pParams, InModel.Get());
+				RunCode_Matrix(Item);
 				break;
 
 			case EDataType::Material:
-				RunCode_Material(Item, pParams, InModel.Get());
+				RunCode_Material(Item);
 				break;
 				
 			default:
@@ -7611,12 +7567,10 @@ namespace UE::Mutable::Private
     }
 
 	
-	void CodeRunner::RunCodeImageDesc(const FScheduledOp& Item, const FParameters* pParams)
+	void CodeRunner::RunCodeImageDesc(const FScheduledOp& Item)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(RunCodeImageDesc);
 		check(Item.Type == FScheduledOp::EType::ImageDesc);
-
-		const FProgram& Program = Model->Program;
 
 		EOpType Type = Program.GetOpType(Item.At);
 		switch (Type)
@@ -7653,7 +7607,7 @@ namespace UE::Mutable::Private
 					else
 					{
 						uint32 RomId = CurrentIndex.Index;
-						bIsLODAvailable = System->StreamInterface->DoesBlockExist(Model.Get(), RomId);
+						bIsLODAvailable = System.StreamInterface->DoesBlockExist(&Model, RomId);
 					}
 
 					if (bIsLODAvailable)
@@ -7722,7 +7676,7 @@ namespace UE::Mutable::Private
 			check(Item.Stage == 0);
 
 			OP::ParameterArgs Args = Program.GetOpArgs<OP::ParameterArgs>(Item.At);
-			UTexture* Image = pParams->GetTextureValue(Args.variable);
+			UTexture* Image = Parameters.GetTextureValue(Args.variable);
 
 			FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);
 			Result = GetExternalImageDesc(Image);
@@ -8821,7 +8775,7 @@ namespace UE::Mutable::Private
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.MaterialParameter);
 
 			// Get material parameter from the array of parameters
-			UMaterialInterface* MaterialInterface = pParams->GetMaterialValue(Args.MaterialParameter, Index.Get());
+			UMaterialInterface* MaterialInterface = Parameters.GetMaterialValue(Args.MaterialParameter, Index.Get());
 
 			// Get the texture parameter name
 			check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
@@ -8872,7 +8826,7 @@ namespace UE::Mutable::Private
 				return New;
 			},
 
-			Runner->System->ImagePixelFormatOverride
+			Runner->System.ImagePixelFormatOverride
 		);
 	}
 }

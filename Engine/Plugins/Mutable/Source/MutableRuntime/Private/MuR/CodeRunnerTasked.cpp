@@ -110,7 +110,7 @@ namespace UE::Mutable::Private
 		else
 		{
 			// We could wait. Let's see if we have enough memory to issue tasks anyway.
-			bool bHaveEnoughMemory = !System->WorkingMemoryManager.IsMemoryBudgetFull();
+			bool bHaveEnoughMemory = !System.WorkingMemoryManager.IsMemoryBudgetFull();
 			if (bHaveEnoughMemory)
 			{
 				return  true;
@@ -272,7 +272,7 @@ namespace UE::Mutable::Private
 				// Special processing in case it is an ImageDesc operation
 				if (Item.Type == FScheduledOp::EType::ImageDesc)
 				{
-					RunCodeImageDesc(Item, Params);
+					RunCodeImageDesc(Item);
 					continue;
 				}
 
@@ -304,7 +304,7 @@ namespace UE::Mutable::Private
 				{
 					// Run immediately
 					bool bFailed = false;
-					RunCode(Item, Params, Model, LODMask, bFailed);
+					RunCode(Item, LODMask, bFailed);
 					if (bFailed)
 					{
 						return AbortRun();
@@ -321,7 +321,7 @@ namespace UE::Mutable::Private
 				if (ProfileContext)
 				{
 					++ProfileContext->NumRunOps;
-					++ProfileContext->RunOpsPerType[int32(Model->Program.GetOpType(Item.At))];
+					++ProfileContext->RunOpsPerType[int32(LiveInstance->Model->Program.GetOpType(Item.At))];
 				}
 			}
 
@@ -399,12 +399,12 @@ namespace UE::Mutable::Private
 						}
 					}
 
-					System->WorkingMemoryManager.InvalidateRunnerThread();
+					System.WorkingMemoryManager.InvalidateRunnerThread();
 
 					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CodeRunnerFromIssuedTasksTask"),
 						[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
 						{
-							Runner->System->WorkingMemoryManager.ResetRunnerThread();
+							Runner->System.WorkingMemoryManager.ResetRunnerThread();
 
 							constexpr bool bForceInlineExecution = false;
 							Runner->Run(MoveTemp(ProfileContext), bForceInlineExecution);
@@ -433,12 +433,12 @@ namespace UE::Mutable::Private
 			{
 				if (FTimespan::FromSeconds(FPlatformTime::Seconds()) > TimeOut)
 				{
-					System->WorkingMemoryManager.InvalidateRunnerThread();
+					System.WorkingMemoryManager.InvalidateRunnerThread();
 
 					UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("CodeRunnerFromTimeoutTask"),
 						[Runner = AsShared(), ProfileContext = MoveTemp(ProfileContext)]() mutable
 						{
-							Runner->System->WorkingMemoryManager.ResetRunnerThread();
+							Runner->System.WorkingMemoryManager.ResetRunnerThread();
 
 							constexpr bool bForceInlineExecution = false;
 							Runner->Run(MoveTemp(ProfileContext), bForceInlineExecution);
@@ -1116,7 +1116,7 @@ namespace UE::Mutable::Private
 			return false;
 		}
 
-		ImagePixelFormatFunc = Runner->System->ImagePixelFormatOverride;
+		ImagePixelFormatFunc = Runner->System.ImagePixelFormatOverride;
 
 		// Create destination data
 		Result = Runner->CreateImage(Base->GetSizeX(), Base->GetSizeY(), Base->GetLODCount(), TargetFormat, EInitializationType::NotInitialized);
@@ -1233,7 +1233,7 @@ namespace UE::Mutable::Private
 		FImageOperator ImOp = MakeImageOperator(Runner);
 		ImOp.ImageMipmap_PrepareScratch(Result.Get(), StartLevel, LevelCount, Scratch);
 
-		ImagePixelFormatFunc = Runner->System->ImagePixelFormatOverride;
+		ImagePixelFormatFunc = Runner->System.ImagePixelFormatOverride;
 
 		return true;
 	}
@@ -1560,7 +1560,7 @@ namespace UE::Mutable::Private
 
 		Result = Runner->CreateImage( destSize[0], destSize[1], Lods, Base->GetFormat(), EInitializationType::NotInitialized );
 
-		ImagePixelFormatFunc = Runner->System->ImagePixelFormatOverride;
+		ImagePixelFormatFunc = Runner->System.ImagePixelFormatOverride;
 
 		return true;
 	}
@@ -1681,7 +1681,7 @@ namespace UE::Mutable::Private
 
 		Result = Runner->CreateImage(DestSize[0], DestSize[1], Lods, Base->GetFormat(), EInitializationType::NotInitialized);
 
-		ImagePixelFormatFunc = Runner->System->ImagePixelFormatOverride;
+		ImagePixelFormatFunc = Runner->System.ImagePixelFormatOverride;
 
 		return true;
 	}
@@ -1907,7 +1907,7 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		ImagePixelFormatFunc = Runner->System->ImagePixelFormatOverride;
+		ImagePixelFormatFunc = Runner->System.ImagePixelFormatOverride;
 
 		return true;
 	}
@@ -1962,14 +1962,14 @@ namespace UE::Mutable::Private
 		// This runs in the mutable Runner thread
 		MUTABLE_CPUPROFILER_SCOPE(FLoadMeshRomTask_Prepare);
 
-		if (!Runner || !Runner->System)
+		if (!Runner)
 		{
 			return false;
 		}
 
 		bOutFailed = false;
 
-		const FProgram& Program = Runner->Model->Program;
+		const FProgram& LocalProgram = Runner->Program;
 		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->GetModelCache();
 		
 		TArray<UE::Tasks::FTask, TInlineAllocator<4>> ReadCompleteEvents;
@@ -2017,7 +2017,7 @@ namespace UE::Mutable::Private
 		for (const int32 MeshContentRomIndex : RomsToLoad)
 		{
 			FConstantResourceIndex CurrentIndex = 
-					Program.ConstantMeshContentIndices[MeshContentRomIndex + FirstIndex];
+					LocalProgram.ConstantMeshContentIndices[MeshContentRomIndex + FirstIndex];
 
 			if (!CurrentIndex.Streamable)
 			{
@@ -2027,7 +2027,7 @@ namespace UE::Mutable::Private
 
 			int32 RomIndex = CurrentIndex.Index;
 
-			check(RomIndex < Program.Roms.Num());
+			check(RomIndex < LocalProgram.Roms.Num());
 
 			++ModelCache->PendingOpsPerRom[RomIndex];
 
@@ -2036,7 +2036,7 @@ namespace UE::Mutable::Private
 				UE_LOG(LogMutableCore, Log, TEXT("Preparing rom %d, now peding ops is %d."), RomIndex, ModelCache->PendingOpsPerRom[RomIndex]);
 			}
 
-			if (Program.IsRomLoaded(RomIndex))
+			if (LocalProgram.IsRomLoaded(RomIndex))
 			{
 				continue;
 			}
@@ -2051,9 +2051,9 @@ namespace UE::Mutable::Private
 
 			FRomLoadOp& RomLoadOp = Runner->RomLoadOps.Create(RomIndex);
 			
-			check(Runner->System->StreamInterface);
+			check(Runner->System.StreamInterface);
 
-			const uint32 RomSize = Program.Roms[RomIndex].Size;
+			const uint32 RomSize = LocalProgram.Roms[RomIndex].Size;
 			check(RomSize > 0);
 
 			// Free roms if necessary
@@ -2077,7 +2077,7 @@ namespace UE::Mutable::Private
 
 		
 			const uint32 RomId = RomIndex;
-			RomLoadOp.m_streamID = Runner->System->StreamInterface->BeginReadBlock(Runner->Model.Get(), RomId, RomLoadOp.m_streamBuffer.GetData(), RomSize, EDataType::Mesh, &Callback);
+			RomLoadOp.m_streamID = Runner->System.StreamInterface->BeginReadBlock(&Runner->Model, RomId, RomLoadOp.m_streamBuffer.GetData(), RomSize, EDataType::Mesh, &Callback);
 			if (RomLoadOp.m_streamID < 0)
 			{
 				bOutFailed = true;
@@ -2102,12 +2102,12 @@ namespace UE::Mutable::Private
 		// This runs in the Runner thread
 		MUTABLE_CPUPROFILER_SCOPE(FLoadMeshRomTask_Complete);
 
-		if (!Runner || !Runner->System)
+		if (!Runner)
 		{
 			return false;
 		}
 
-		const FProgram& Program = Runner->Model->Program;
+		const FProgram& LocalProgram = Runner->Program;
 		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->GetModelCache();
 		
 		bool bSomeMissingData = false;
@@ -2116,7 +2116,7 @@ namespace UE::Mutable::Private
 			// Since task could be reordered, we need to make sure we end the rom read before continuing
 			if (FRomLoadOp* RomLoadOp = Runner->RomLoadOps.Find(RomIndex))
 			{				
-				bool bSuccess = Runner->System->StreamInterface->EndRead(RomLoadOp->m_streamID);
+				bool bSuccess = Runner->System.StreamInterface->EndRead(RomLoadOp->m_streamID);
 
 				MUTABLE_CPUPROFILER_SCOPE(Unserialise);
 
@@ -2127,7 +2127,7 @@ namespace UE::Mutable::Private
 
 					TManagedPtr<FMesh> Value = FMesh::StaticUnserialise(Arch);
 
-					Program.SetMeshRomValue(RomIndex, Value);
+					LocalProgram.SetMeshRomValue(RomIndex, Value);
 				}
 				else
 				{
@@ -2145,13 +2145,13 @@ namespace UE::Mutable::Private
 		}
 
 		// Process the constant op normally, now that the rom is loaded.	
-		bool bSuccess = Runner->RunCode_ConstantResource(Op, Runner->Model.Get());
+		bool bSuccess = Runner->RunCode_ConstantResource(Op);
 
 		if (bSuccess)
 		{
 			for (int32 RomIndex : RomIndices)
 			{
-				check(RomIndex < Program.Roms.Num());
+				check(RomIndex < LocalProgram.Roms.Num());
 
 				Runner->MarkRomUsed(RomIndex);
 				--ModelCache->PendingOpsPerRom[RomIndex];
@@ -2171,7 +2171,7 @@ namespace UE::Mutable::Private
 	//---------------------------------------------------------------------------------------------
 	bool CodeRunner::FLoadImageRomsTask::Prepare(CodeRunner* Runner, bool& bOutFailed )
 	{
-		if (!Runner || !Runner->System)
+		if (!Runner)
 		{
 			return false;
 		}
@@ -2180,7 +2180,7 @@ namespace UE::Mutable::Private
 		MUTABLE_CPUPROFILER_SCOPE(FLoadImageRomsTask_Prepare);
 		bOutFailed = false;
 
-		const FProgram& Program = Runner->Model->Program;
+		const FProgram& LocalProgram = Runner->Program;
 
 		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->GetModelCache();
 
@@ -2190,7 +2190,7 @@ namespace UE::Mutable::Private
 
 		for (int32 ImageIndex = ImageIndexBegin; ImageIndex < ImageIndexEnd; ++ImageIndex)
 		{
-			const FConstantResourceIndex ImageConstantResourceIndex = Program.ConstantImageLODIndices[ImageIndex];
+			const FConstantResourceIndex ImageConstantResourceIndex = LocalProgram.ConstantImageLODIndices[ImageIndex];
 
 			if (!ImageConstantResourceIndex.Streamable)
 			{
@@ -2199,14 +2199,14 @@ namespace UE::Mutable::Private
 			}
 
 			int32 RomIndex = ImageConstantResourceIndex.Index;
-			check(RomIndex < Program.Roms.Num());
+			check(RomIndex < LocalProgram.Roms.Num());
 
 			++ModelCache->PendingOpsPerRom[RomIndex];
 
 			if (DebugRom && (DebugRomAll || RomIndex == DebugRomIndex))
 				UE_LOG(LogMutableCore, Log, TEXT("Preparing rom %d, now peding ops is %d."), RomIndex, ModelCache->PendingOpsPerRom[RomIndex]);
 
-			if (Program.IsRomLoaded(RomIndex))
+			if (LocalProgram.IsRomLoaded(RomIndex))
 			{
 				continue;
 			}
@@ -2221,9 +2221,9 @@ namespace UE::Mutable::Private
 
 			FRomLoadOp& RomLoadOp = Runner->RomLoadOps.Create(RomIndex);
 			
-			check(Runner->System->StreamInterface);
+			check(Runner->System.StreamInterface);
 
-			const uint32 RomSize = Program.Roms[RomIndex].Size;
+			const uint32 RomSize = LocalProgram.Roms[RomIndex].Size;
 			check(RomSize > 0);
 
 			// Free roms if necessary
@@ -2246,7 +2246,7 @@ namespace UE::Mutable::Private
 			};
 			
 			const uint32 RomId = RomIndex;
-			RomLoadOp.m_streamID = Runner->System->StreamInterface->BeginReadBlock(Runner->Model.Get(), RomId, RomLoadOp.m_streamBuffer.GetData(), RomSize, EDataType::Image, &Callback);
+			RomLoadOp.m_streamID = Runner->System.StreamInterface->BeginReadBlock(&Runner->Model, RomId, RomLoadOp.m_streamBuffer.GetData(), RomSize, EDataType::Image, &Callback);
 			if (RomLoadOp.m_streamID < 0)
 			{
 				bOutFailed = true;
@@ -2271,12 +2271,12 @@ namespace UE::Mutable::Private
 		// This runs in the Runner thread
 		MUTABLE_CPUPROFILER_SCOPE(FLoadImageRomsTask_Complete);
 
-		if (!Runner || !Runner->System)
+		if (!Runner)
 		{
 			return false;
 		}
 
-		const FProgram& Program = Runner->Model->Program;
+		const FProgram& LocalProgram = Runner->Program;
 		
 		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->GetModelCache();
 
@@ -2287,7 +2287,7 @@ namespace UE::Mutable::Private
 			// Since task could be reordered, we need to make sure we end the rom read before continuing
 			if (FRomLoadOp* RomLoadOp = Runner->RomLoadOps.Find(RomIndex))
 			{				
-				bool bSuccess = Runner->System->StreamInterface->EndRead(RomLoadOp->m_streamID);
+				bool bSuccess = Runner->System.StreamInterface->EndRead(RomLoadOp->m_streamID);
 
 				MUTABLE_CPUPROFILER_SCOPE(Unserialise);
 
@@ -2298,7 +2298,7 @@ namespace UE::Mutable::Private
 
 					TManagedPtr<FImage> Value = FImage::StaticUnserialise(Arch);
 
-					Program.SetImageRomValue(RomIndex, Value);
+					LocalProgram.SetImageRomValue(RomIndex, Value);
 				}
 				else
 				{
@@ -2316,13 +2316,13 @@ namespace UE::Mutable::Private
 		}
 
 		// Process the constant op normally, now that the rom is loaded.	
-		bool bSuccess = Runner->RunCode_ConstantResource(Op, Runner->Model.Get());
+		bool bSuccess = Runner->RunCode_ConstantResource(Op);
 
 		if (bSuccess)
 		{
 			for (int32 ImageIndex = ImageIndexBegin; ImageIndex < ImageIndexEnd; ++ImageIndex)
 			{
-				FConstantResourceIndex ImageConstantResourceIndex = Program.ConstantImageLODIndices[ImageIndex];
+				FConstantResourceIndex ImageConstantResourceIndex = LocalProgram.ConstantImageLODIndices[ImageIndex];
 
 				if (!ImageConstantResourceIndex.Streamable)
 				{
@@ -2331,7 +2331,7 @@ namespace UE::Mutable::Private
 				}
 
 				const int32 RomIndex = ImageConstantResourceIndex.Index;
-				check(RomIndex < Program.Roms.Num());
+				check(RomIndex < LocalProgram.Roms.Num());
 
 				Runner->MarkRomUsed(RomIndex);
 				--ModelCache->PendingOpsPerRom[RomIndex];
@@ -2495,9 +2495,7 @@ namespace UE::Mutable::Private
 	TSharedPtr<CodeRunner::FIssuedTask> CodeRunner::IssueOp(FScheduledOp Item)
 	{
 		TSharedPtr<FIssuedTask> Issued;
-
-		const FProgram& Program = Model->Program;
-
+		
 		EOpType type = Program.GetOpType(Item.At);
 
 		switch (type)
@@ -2586,7 +2584,7 @@ namespace UE::Mutable::Private
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.MaterialParameter);
 
 			// Get material parameter from the array of parameters
-			UMaterialInterface* Material = Params->GetMaterialValue(Args.MaterialParameter, Index.Get());
+			UMaterialInterface* Material = Parameters.GetMaterialValue(Args.MaterialParameter, Index.Get());
 
 			// Get the texture parameter name
 			check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
@@ -2613,7 +2611,7 @@ namespace UE::Mutable::Private
 
 		case EOpType::IM_REFERENCE:
 		{
-			OP::ResourceReferenceArgs Args = Model->Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
+			OP::ResourceReferenceArgs Args = Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
 
 			// We only convert references to images if indicated in the operation.
 			if (Args.ForceLoad)
@@ -2763,15 +2761,13 @@ namespace UE::Mutable::Private
 
 	void CodeRunner::MarkRomUsed(int32 InRomIndex)
 	{
-		check(Model)
-		System->WorkingMemoryManager.MarkRomUsed(InRomIndex, Model);
+		System.WorkingMemoryManager.MarkRomUsed(InRomIndex, LiveInstance->Model);
 	}
 
 	
 	FWorkingMemoryManager::FModelCacheEntry* CodeRunner::GetModelCache() const
 	{
-		check(Model)
-		return System->WorkingMemoryManager.FindModelCache(Model.Get());
+		return System.WorkingMemoryManager.FindModelCache(&Model);
 	}
 
 } // namespace UE::Mutable::Private

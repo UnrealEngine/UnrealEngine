@@ -39,10 +39,9 @@ namespace  UE::Mutable::Private
 	public:
 		static TSharedRef<CodeRunner> Create(
 				const TSharedRef<FLiveInstance>& InLiveInstance,
-				const FSettings&, 
-				FSystem*, 
+				const FSettings& InSettings, 
+				FSystem& InSystem, 
 				EExecutionStrategy,
-				const FParameters* Params,
 				OP::ADDRESS At,
 				uint32 LodMask,
 				uint8 ExecutionOptions,
@@ -54,10 +53,9 @@ namespace  UE::Mutable::Private
 		explicit CodeRunner(
 			const TSharedRef<FLiveInstance>& InLiveInstance,	
 			FPrivateToken, 
-			const FSettings&, 
-			FSystem*, 
+			const FSettings& InSettings, 
+			FSystem& InSystem, 
 			EExecutionStrategy,
-			const FParameters* Params,
 			OP::ADDRESS At,
 			uint32 LodMask,
 			uint8 ExecutionOptions,
@@ -125,29 +123,29 @@ namespace  UE::Mutable::Private
     	
         TSharedPtr<FRangeIndex> BuildCurrentOpRangeIndex( const FScheduledOp&, int32 ParameterIndex);
 
-        void RunCode( const FScheduledOp&, const FParameters*, const TSharedPtr<const FModel>&, uint32 LodMask, bool& bOutFailed);
+        void RunCode( const FScheduledOp&, uint32 LodMask, bool& bOutFailed);
 
-        void RunCode_Conditional(const FScheduledOp&, const FModel* );
-        void RunCode_Switch(const FScheduledOp&, const FModel* );
-        void RunCode_Instance(const FScheduledOp&, const FModel*, uint32 LodMask);
-        void RunCode_InstanceAddResource(const FScheduledOp&, const TSharedPtr<const FModel>& Model, const FParameters* );
+        void RunCode_Conditional(const FScheduledOp&);
+        void RunCode_Switch(const FScheduledOp&);
+        void RunCode_Instance(const FScheduledOp&, uint32 LodMask);
+        void RunCode_InstanceAddResource(const FScheduledOp&);
 
 		/** Return false in case of failure. */
-        bool RunCode_ConstantResource(const FScheduledOp&, const FModel* );
+        bool RunCode_ConstantResource(const FScheduledOp&);
 
-        void RunCode_Mesh(const FScheduledOp&, const FModel* );
-        void RunCode_Image(const FScheduledOp&, const FParameters*, const FModel* );
-        void RunCode_Layout(const FScheduledOp&, const FModel* );
-        void RunCode_Bool(const FScheduledOp&, const FParameters*, const FModel* );
-        void RunCode_Int(const FScheduledOp&, const FParameters*, const FModel* );
-        void RunCode_Scalar(const FScheduledOp&, const FParameters*, const FModel* );
-        void RunCode_String(const FScheduledOp&, const FParameters*, const FModel* );
-        void RunCode_Colour(const FScheduledOp&, const FParameters*, const FModel* );
-        void RunCode_Projector(const FScheduledOp&, const FParameters*, const FModel* );
-        void RunCode_Matrix(const FScheduledOp&, const FParameters*, const FModel* );
-    	void RunCode_Material(const FScheduledOp&, const FParameters*, const FModel* );
+        void RunCode_Mesh(const FScheduledOp&);
+        void RunCode_Image(const FScheduledOp&);
+        void RunCode_Layout(const FScheduledOp&);
+        void RunCode_Bool(const FScheduledOp&);
+        void RunCode_Int(const FScheduledOp&);
+        void RunCode_Scalar(const FScheduledOp&);
+        void RunCode_String(const FScheduledOp&);
+        void RunCode_Colour(const FScheduledOp&);
+        void RunCode_Projector(const FScheduledOp&);
+        void RunCode_Matrix(const FScheduledOp&);
+    	void RunCode_Material(const FScheduledOp&);
 
-    	void RunCodeImageDesc(const FScheduledOp&, const FParameters*);
+    	void RunCodeImageDesc(const FScheduledOp&);
     
 	public:
 		struct FExternalResourceId
@@ -552,7 +550,7 @@ namespace  UE::Mutable::Private
 
 		inline TManagedPtr<FImage> CloneOrTakeOver(TManagedPtr<const FImage>&& Resource)
 		{
-			System->WorkingMemoryManager.CheckRunnerThread();
+			System.WorkingMemoryManager.CheckRunnerThread();
 	
 			TManagedPtr<FImage> Result;
 			if (!Resource.IsUniqueReference())
@@ -572,7 +570,7 @@ namespace  UE::Mutable::Private
 
 		[[nodiscard]] inline TManagedPtr<FMesh> CreateMesh(int32 BudgetReserveSize = 0)
 		{
-			System->WorkingMemoryManager.CheckRunnerThread();
+			System.WorkingMemoryManager.CheckRunnerThread();
 
 			EnsureBudgetBelow(BudgetReserveSize);
 
@@ -582,7 +580,7 @@ namespace  UE::Mutable::Private
 
 		[[nodiscard]] inline TManagedPtr<FMesh> CloneOrTakeOver(TManagedPtr<const FMesh>&& Resource)
 		{
-			System->WorkingMemoryManager.CheckRunnerThread();
+			System.WorkingMemoryManager.CheckRunnerThread();
 
 			TManagedPtr<FMesh> Result;
 			if (!Resource.IsUniqueReference())
@@ -621,9 +619,14 @@ namespace  UE::Mutable::Private
 		*/
 		bool bUnrecoverableError = false;
 
-		FSystem* System = nullptr;
-		TSharedPtr<const FModel> Model = nullptr;
-		const FParameters* Params = nullptr;
+		FSystem& System;
+    	
+    	// Dereference optimization. LiveInstance keeps them alive.
+		const FModel& Model;
+		const FProgram& Program;
+		const FParameters& Parameters;
+    	
+    public:
 		uint32 LODMask = 0;
 
     	TSharedPtr<FExternalResourceProvider> ExternalResourceProvider;
@@ -632,7 +635,7 @@ namespace  UE::Mutable::Private
     	
     	inline TManagedPtr<FImage> CreateImageImp(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType Init)
     	{
-    		System->WorkingMemoryManager.CheckRunnerThread();
+    		System.WorkingMemoryManager.CheckRunnerThread();
 			
     		// Make room in the budget
     		uint32 DataSize = FImage::CalculateDataSize(SizeX, SizeY, Lods, Format);
@@ -645,8 +648,7 @@ namespace  UE::Mutable::Private
     	
     	bool EnsureBudgetBelow( uint64 AdditionalMemory ) const
 	    {
-    		check(System)
-    		return System->WorkingMemoryManager.EnsureBudgetBelow(AdditionalMemory, LiveInstance->Cache);
+    		return System.WorkingMemoryManager.EnsureBudgetBelow(AdditionalMemory, LiveInstance->Cache);
     	}
     	
     	void MarkRomUsed( int32 InRomIndex);
