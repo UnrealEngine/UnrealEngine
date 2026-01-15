@@ -1075,7 +1075,7 @@ static int32 DetermineCodecTypeFromDCR_hvcc(Electra::FCodecTypeFormat& InOut)
 			vid.Profile.Constraints = dcr.GetGeneralConstraintIndicatorFlags();
 			vid.Profile.CompatibilityFlags = dcr.GetGeneralProfileCompatibilityFlags();
 			InOut.CSD = dcr.GetCodecSpecificData();
-			int32 FourCC = InOut.CSD.IsEmpty() ? Make4CC('h','v','c','1') : Make4CC('h','e','v','1');
+			int32 FourCC = !InOut.CSD.IsEmpty() ? Make4CC('h','v','c','1') : Make4CC('h','e','v','1');
 			if (InOut.FourCC && InOut.FourCC != FourCC)
 			{
 				UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x from HEVCDecoderConfigurationRecord"), InOut.FourCC, FourCC);

@@ -30,12 +30,16 @@ public:
 
 	bool Configure(const FConfiguration& InConfiguration) override;
 	int32 AddTrack(const FTrackSpec& InTrackSpec) override;
+	bool AddTrackReference(int32 InTrackIndexToAddReferenceTo, int32 InTrackIndexBeingReferenced, uint32 InReferenceType) override;
 	bool Start(FRequestTrackDataDelegate InSampleRequestDelegate, FStatusDelegate InStatusDelegate) override;
 	bool AddTrackSample(int32 InTrack, const FTrackSample& InTrackSample) override;
 	bool StopAndClose() override;
 	FString GetLastError() override
 	{ return LastError; }
 private:
+	using FReferencedTrackIndexList = TArray<int32>;
+	using FTrackReferences = TMap<uint32 /*ReferenceType*/, FReferencedTrackIndexList>;
+
 	struct FTrackMuxBoxes
 	{
 		MP4MuxerBoxes::FBoxTREX* TREX = nullptr;
@@ -111,6 +115,7 @@ private:
 
 	FConfiguration Configuration;
 	TArray<FTrackSpec> TrackSpecs;
+	TMap<int32, FTrackReferences> TrackReferences;
 	FRequestTrackDataDelegate SampleRequestDelegate;
 	FStatusDelegate StatusDelegate;
 	FString LastError;
@@ -213,6 +218,29 @@ int32 FMP4RawMuxer::AddTrack(const FTrackSpec& InTrackSpec)
 
 	TrackSpecs.Emplace(InTrackSpec);
 	return TrackSpecs.Num() - 1;
+}
+
+bool FMP4RawMuxer::AddTrackReference(int32 InTrackIndexToAddReferenceTo, int32 InTrackIndexBeingReferenced, uint32 InReferenceType)
+{
+	if (InTrackIndexToAddReferenceTo < 0 || InTrackIndexToAddReferenceTo >= TrackSpecs.Num())
+	{
+		SetError(TEXT("Invalid track index to add a reference to"));
+		return false;
+	}
+	if (InTrackIndexBeingReferenced < 0 || InTrackIndexBeingReferenced >= TrackSpecs.Num())
+	{
+		SetError(TEXT("Invalid index of referenced track"));
+		return false;
+	}
+	FTrackReferences& IdxRef = TrackReferences.FindOrAdd(InTrackIndexToAddReferenceTo);
+	FReferencedTrackIndexList& RefList = IdxRef.FindOrAdd(InReferenceType);
+	if (RefList.Contains(InTrackIndexBeingReferenced))
+	{
+		SetError(TEXT("Track has already been referenced before"));
+		return false;
+	}
+	RefList.Emplace(InTrackIndexBeingReferenced);
+	return true;
 }
 
 
@@ -351,6 +379,8 @@ bool FMP4RawMuxer::WriteFileStart()
 	{
 		bool bIsVideo = false;
 		bool bIsAudio = false;
+		bool bIsTimecode = false;
+		bool bIsOpaque = false;
 
 		MP4MuxerBoxes::FBoxTRAK* TRAK = new MP4MuxerBoxes::FBoxTRAK;
 		MOOV->AddChild(TRAK);
@@ -377,9 +407,45 @@ bool FMP4RawMuxer::WriteFileStart()
 		}
 		else if (TrackSpecs[TrackIdx].Properties.IsType<FTrackSpec::FAudio>())
 		{
-			auto const& vid = TrackSpecs[TrackIdx].Properties.Get<FTrackSpec::FAudio>();
+			//auto const& aud = TrackSpecs[TrackIdx].Properties.Get<FTrackSpec::FAudio>();
 			TKHD->SetVolume(1);
 			bIsAudio = true;
+		}
+		else if (TrackSpecs[TrackIdx].Properties.IsType<FTrackSpec::FTimecode>())
+		{
+			bIsTimecode = true;
+		}
+		else if (TrackSpecs[TrackIdx].Properties.IsType<FTrackSpec::FOpaqueData>())
+		{
+			auto const& op = TrackSpecs[TrackIdx].Properties.Get<FTrackSpec::FOpaqueData>();
+			TKHD->SetMatrix(op.matrix);
+			TKHD->SetWidthRaw(op.width);
+			TKHD->SetHeightRaw(op.height);
+			TKHD->SetVolumeRaw(op.volume);
+			TKHD->SetCustomFlags(op.flags);
+			bIsOpaque = true;
+		}
+		else
+		{
+			unimplemented();
+		}
+
+		// Does this track reference anything?
+		const FTrackReferences* TrackRefs = TrackReferences.Find(TrackIdx);
+		if (TrackRefs)
+		{
+			MP4MuxerBoxes::FBoxTREF* TREF = new MP4MuxerBoxes::FBoxTREF;
+			TRAK->AddChild(TREF);
+			for(auto &TrRefIt : *TrackRefs)
+			{
+				MP4MuxerBoxes::FBoxTREFType* TREFType = new MP4MuxerBoxes::FBoxTREFType;
+				TREFType->SetReferenceType(TrRefIt.Key);
+				for(int32 i=0, iMax=TrRefIt.Value.Num(); i<iMax; ++i)
+				{
+					TREFType->AddReferencedTrackNumber(1 + TrRefIt.Value[i]);
+				}
+				TREF->AddChild(TREFType);
+			}
 		}
 
 		// TREX ?
@@ -436,6 +502,22 @@ bool FMP4RawMuxer::WriteFileStart()
 			MP4MuxerBoxes::FBoxSMHD* SMHD = new MP4MuxerBoxes::FBoxSMHD;
 			MINF->AddChild(SMHD);
 		}
+		else if (bIsTimecode)
+		{
+			HDLR->SetHandlerType(MP4MuxerBoxes::BoxAtom('t','m','c','d'));
+			HDLR->SetName(TEXT("TimeCodeHandler"));
+			MP4MuxerBoxes::FBoxNMHD* NMHD = new MP4MuxerBoxes::FBoxNMHD;
+			MINF->AddChild(NMHD);
+		}
+		else if (bIsOpaque)
+		{
+			auto const& op = TrackSpecs[TrackIdx].Properties.Get<FTrackSpec::FOpaqueData>();
+			HDLR->SetHandlerType(op.mdia_hdlr_Type);
+			HDLR->SetName(op.mdia_hdlr_Name);
+			MP4MuxerBoxes::FBoxOpaqueData* MediaHeader = new MP4MuxerBoxes::FBoxOpaqueData(op.minf_MediaHeader_Type);
+			MediaHeader->SetRawBoxData(op.minf_MediaHeader_RawBoxData);
+			MINF->AddChild(MediaHeader);
+		}
 		else
 		{
 			unimplemented();
@@ -488,6 +570,25 @@ bool FMP4RawMuxer::WriteFileStart()
 			Audio->SetChannelCount(aud.NumberOfChannels);
 			Audio->SetAdditionalBoxes(TrackSpecs[TrackIdx].SampleEntryBoxes);
 			STSD->AddChild(Audio);
+		}
+		else if (bIsTimecode)
+		{
+			auto const& tc = TrackSpecs[TrackIdx].Properties.Get<FTrackSpec::FTimecode>();
+			MP4MuxerBoxes::FBoxTimecodeSampleEntry* Timecode = new MP4MuxerBoxes::FBoxTimecodeSampleEntry(TrackSpecs[TrackIdx].SampleEntryFormat);
+			Timecode->SetTimescale(tc.Timescale);
+			Timecode->SetFrameDuration(tc.FrameDuration);
+			Timecode->SetFramesPerSecond(tc.FramesPerSecond);
+			Timecode->SetDropFrame(tc.bDropFrame);
+			Timecode->SetMax24Hours(tc.bMax24Hours);
+			Timecode->SetAllowNegativeTimes(tc.bAllowNegativeTimes);
+			STSD->AddChild(Timecode);
+		}
+		else if (bIsOpaque)
+		{
+			auto const& od = TrackSpecs[TrackIdx].Properties.Get<FTrackSpec::FOpaqueData>();
+			MP4MuxerBoxes::FBoxOpaqueData* SampleEntry = new MP4MuxerBoxes::FBoxOpaqueData(TrackSpecs[TrackIdx].SampleEntryFormat);
+			SampleEntry->SetRawBoxData(od.stsd_SampleEntry_RawBoxData);
+			STSD->AddChild(SampleEntry);
 		}
 		else
 		{
@@ -773,10 +874,16 @@ bool FMP4RawMuxer::AddTrackSample(int32 InTrack, const FTrackSample& InTrackSamp
 		uint32 Duration = InTrackSample.Duration ? InTrackSample.Duration : TrackSpecs[InTrack].ConstantSampleDuration;
 		const bool bIsKeyframeOnly = TrackSpecs[InTrack].bIsAllKeyframes;
 		bool bIsKeyframe = bIsKeyframeOnly ? true : InTrackSample.bIsKeyframe;
-		if (Duration == 0)
-		{
-			return SetError(FString::Printf(TEXT("Sample duration must not be zero or less")));
-		}
+		/*
+			Zero duration _may_ be set for the very last sample only. We don't really know if this is the last sample
+			(unless `InTrackSample.bIsFinalSample` is set, which is does not have to be) so we cannot reliably detect
+			this to be valid or not.
+
+			if (Duration == 0)
+			{
+				return SetError(FString::Printf(TEXT("Sample duration must not be zero or less")));
+			}
+		*/
 		// There is no version of a `stsz`, `stz2` or `trun` that would allow for a single AU to be larger than 4GiB (32 bits)
 		if (InTrackSample.Data.NumBytes() > 0xffffffffU)
 		{

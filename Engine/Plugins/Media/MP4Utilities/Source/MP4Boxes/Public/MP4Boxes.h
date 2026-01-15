@@ -135,15 +135,20 @@ namespace MP4Boxes
 		{ return !!(GetFlags() & 8); }
 
 		/**
-			* Returns the duration of this track, measured in the timescale of the `mvhd` box.
-			* This is just the value as stored in the box. You need to apply the timescale yourself.
-			*/
+		 * Returns the duration of this track, measured in the timescale of the `mvhd` box.
+		 * This is just the value as stored in the box. You need to apply the timescale yourself.
+		 */
 		UE_API int64 GetDuration();
 
 		UE_API uint32 GetTrackID();
 
 		UE_API uint16 GetWidth();
 		UE_API uint16 GetHeight();
+
+		UE_API TArray<int32> GetMatrix();
+		UE_API uint32 GetWidthRaw();
+		UE_API uint32 GetHeightRaw();
+		UE_API uint16 GetVolumeRaw();
 	protected:
 		FMP4BoxTKHD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 			: FMP4BoxBase(InParent, InBoxInfo)
@@ -416,6 +421,7 @@ namespace MP4Boxes
 			Subtitles,
 			QTFFTimecode,
 			TimedMetadata,
+			TimedText,
 			Unsupported
 		};
 		virtual ESampleType GetSampleType()
@@ -490,6 +496,7 @@ namespace MP4Boxes
 		UE_API uint16 GetHeight();
 		UE_API uint16 GetFrameCount();
 		UE_API uint16 GetDepth();
+		UE_API FString GetCompressorName();
 	protected:
 		FMP4BoxVisualSampleEntry(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 			: FMP4BoxSampleEntry(InParent, InBoxInfo)
@@ -522,6 +529,50 @@ namespace MP4Boxes
 		UE_API uint32 GetConstLPCMFramesPerAudioPacket();
 	protected:
 		FMP4BoxAudioSampleEntry(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
+			: FMP4BoxSampleEntry(InParent, InBoxInfo)
+		{ }
+		void ParseIfRequired();
+		struct FParsed;
+		TPimplPtr<FParsed> Parsed;
+	};
+
+
+	/**
+	 * XML subtitle sample entry
+	 * ISO/IEC 14496-12:2022 - 12.6.3 Sample entry
+	 */
+	class FMP4BoxXMLSubtitleSampleEntry : public FMP4BoxSampleEntry
+	{
+	public:
+		static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
+		{ return MakeShareable<FMP4BoxXMLSubtitleSampleEntry>(new FMP4BoxXMLSubtitleSampleEntry(InParent, InBoxInfo)); }
+		virtual ~FMP4BoxXMLSubtitleSampleEntry() = default;
+		ESampleType GetSampleType() override;
+		uint16 GetDataReferenceIndex() override;
+	protected:
+		FMP4BoxXMLSubtitleSampleEntry(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
+			: FMP4BoxSampleEntry(InParent, InBoxInfo)
+		{ }
+		void ParseIfRequired();
+		struct FParsed;
+		TPimplPtr<FParsed> Parsed;
+	};
+
+
+	/**
+	 * WebVTT sample entry
+	 * ISO/IEC 14496-30:2018 - 6.5 Sample entry format
+	 */
+	class FMP4BoxWVTTSampleEntry : public FMP4BoxSampleEntry
+	{
+	public:
+		static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
+		{ return MakeShareable<FMP4BoxWVTTSampleEntry>(new FMP4BoxWVTTSampleEntry(InParent, InBoxInfo)); }
+		virtual ~FMP4BoxWVTTSampleEntry() = default;
+		ESampleType GetSampleType() override;
+		uint16 GetDataReferenceIndex() override;
+	protected:
+		FMP4BoxWVTTSampleEntry(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 			: FMP4BoxSampleEntry(InParent, InBoxInfo)
 		{ }
 		void ParseIfRequired();
@@ -575,8 +626,7 @@ namespace MP4Boxes
 		static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 		{ return MakeShareable<FMP4BoxTX3GSampleEntry>(new FMP4BoxTX3GSampleEntry(InParent, InBoxInfo)); }
 		virtual ~FMP4BoxTX3GSampleEntry() = default;
-		ESampleType GetSampleType() override
-		{ return ESampleType::Subtitles; }
+		ESampleType GetSampleType() override;
 		uint16 GetDataReferenceIndex() override;
 	protected:
 		FMP4BoxTX3GSampleEntry(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
@@ -1096,9 +1146,9 @@ namespace MP4Boxes
 		{ return MakeShareable<FMP4BoxMEHD>(new FMP4BoxMEHD(InParent, InBoxInfo)); }
 		virtual ~FMP4BoxMEHD() = default;
 		/**
-			* Returns the fragment duration in the timescale of the `mvhd` box.
-			* This is just the value as stored in the box. You need to apply the timescale yourself.
-			*/
+		 * Returns the fragment duration in the timescale of the `mvhd` box.
+		 * This is just the value as stored in the box. You need to apply the timescale yourself.
+		 */
 		UE_API int64 GetFragmentDuration();
 	protected:
 		FMP4BoxMEHD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
@@ -1437,6 +1487,23 @@ namespace MP4Boxes
 
 
 	/**
+	 * `sthd` box
+	 * ISO/IEC 14496-12:2022 - 12.6.2 Subtitle media header
+	 */
+	class FMP4BoxSTHD : public FMP4BoxBase
+	{
+	public:
+		static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
+		{ return MakeShareable<FMP4BoxSTHD>(new FMP4BoxSTHD(InParent, InBoxInfo)); }
+		virtual ~FMP4BoxSTHD() = default;
+	protected:
+		FMP4BoxSTHD(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
+			: FMP4BoxBase(InParent, InBoxInfo)
+		{ }
+	};
+
+
+	/**
 	 * `nmhd` box
 	 * ISO/IEC 14496-12:2022 - 8.4.5.2 Null media header box
 	 */
@@ -1741,6 +1808,28 @@ namespace MP4Boxes
 		UE_API TConstArrayView<uint8> GetAV1CodecConfigurationRecord();
 	protected:
 		FMP4BoxAV1C(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
+			: FMP4BoxBase(InParent, InBoxInfo)
+		{ }
+		void ParseIfRequired();
+		struct FParsed;
+		TPimplPtr<FParsed> Parsed;
+	};
+
+
+	/**
+	 * `apvC` box
+	 * APV Codec ISO Media File Format Binding
+	 * See: https://github.com/AcademySoftwareFoundation/openapv/blob/main/readme/apv_isobmff.md#apv-codec-configuration-box
+	 */
+	class FMP4BoxAPVC : public FMP4BoxBase
+	{
+	public:
+		static TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
+		{ return MakeShareable<FMP4BoxAPVC>(new FMP4BoxAPVC(InParent, InBoxInfo)); }
+		virtual ~FMP4BoxAPVC() = default;
+		UE_API TConstArrayView<uint8> GetAVPCCodecConfigurationRecord();
+	protected:
+		FMP4BoxAPVC(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 			: FMP4BoxBase(InParent, InBoxInfo)
 		{ }
 		void ParseIfRequired();

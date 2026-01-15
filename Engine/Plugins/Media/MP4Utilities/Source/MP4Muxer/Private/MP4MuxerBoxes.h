@@ -250,19 +250,31 @@ public:
 	{ Height = InHeight << 16; }
 	void SetVolume(uint8 InVolume)
 	{ Volume = (uint16)InVolume << 8; }
+	void SetWidthRaw(uint32 InWidth)
+	{ Width = InWidth; }
+	void SetHeightRaw(uint32 InHeight)
+	{ Height = InHeight; }
+	void SetVolumeRaw(int16 InVolume)
+	{ Volume = (uint16)InVolume; }
 	void SetLayer(uint16 InLayer)
 	{ Layer = InLayer; }
 	void SetAlternateGroup(uint16 InAlternateGroup)
 	{ AlternateGroup = InAlternateGroup; }
+	void SetMatrix(const int32 InMatrix[9])
+	{ FMemory::Memcpy(Matrix, InMatrix, sizeof(Matrix)); }
+	void SetCustomFlags(uint32 InFlags)
+	{ CustomFlags = InFlags & ~3U; }
 
 	bool BuildData(const FBoxBuilderData& InOutBuilderData) override;
 
 	bool UpdateDuration(uint64 InDuration);
 	bool RewriteChanges(FRewriteBoxChangeDelegate InRewriteBoxChangeDelegate) override;
 protected:
+	int32 Matrix[9] { 0x00010000,0,0,0,0x00010000,0,0,0,0x40000000 };
 	uint64 CreationTime = 0;
 	uint64 ModificationTime = 0;
 	uint64 Duration = 0;
+	uint32 CustomFlags = 0;
 	uint32 TrackID = 0;
 	uint32 Width = 0;
 	uint32 Height = 0;
@@ -377,6 +389,16 @@ protected:
 };
 
 
+class FBoxNMHD : public FBoxFull
+{
+public:
+	FBoxNMHD() : FBoxFull(BoxAtom('n','m','h','d'))
+	{ }
+	virtual ~FBoxNMHD() = default;
+protected:
+};
+
+
 class FBoxDINF : public FBoxBase
 {
 public:
@@ -469,6 +491,39 @@ public:
 protected:
 	uint32 SampleRate = 0;
 	uint16 ChannelCount = 0;
+};
+
+
+class FBoxTimecodeSampleEntry : public FBoxSampleEntry
+{
+public:
+	FBoxTimecodeSampleEntry(uint32 InFormat) : FBoxSampleEntry(InFormat)
+	{ }
+	virtual ~FBoxTimecodeSampleEntry() = default;
+
+	void SetTimescale(int32 InTimescale)
+	{ Timescale = InTimescale; }
+	void SetFrameDuration(int32 InFrameDuration)
+	{ FrameDuration = InFrameDuration; }
+	void SetFramesPerSecond(int8 InFramesPerSecond)
+	{ FramesPerSecond = InFramesPerSecond; }
+	void SetDropFrame(bool bInDropFrame)
+	{ bDropFrame = bInDropFrame; }
+	void SetMax24Hours(bool bInMax24h)
+	{ bMax24Hours = bInMax24h; }
+	void SetAllowNegativeTimes(bool bInAllowNegativeTimes)
+	{ bAllowNegativeTimes = bInAllowNegativeTimes; }
+
+	bool BuildData(const FBoxBuilderData& InOutBuilderData) override;
+protected:
+	// These values are defined to be signed integers!
+	int32 Timescale = 0;
+	int32 FrameDuration = 0;
+	int8 FramesPerSecond = 0;
+
+	bool bDropFrame = false;
+	bool bMax24Hours = false;
+	bool bAllowNegativeTimes = false;
 };
 
 
@@ -611,7 +666,11 @@ public:
 	void SetConstantSampleSize(uint32 InConstantSampleSize)
 	{ ConstantSampleSize = InConstantSampleSize; }
 	void AddSampleSize(uint32 InSampleSize)
-	{ SampleSizes.Emplace(InSampleSize); LargestSampleSize = InSampleSize > LargestSampleSize ? InSampleSize : LargestSampleSize; }
+	{
+		bHasVaryingSizes = bHasVaryingSizes || (!SampleSizes.IsEmpty() && SampleSizes[SampleSizes.Num()-1] != InSampleSize);
+		SampleSizes.Emplace(InSampleSize);
+		LargestSampleSize = InSampleSize > LargestSampleSize ? InSampleSize : LargestSampleSize;
+	}
 	uint32 GetNumberOfSamples() const
 	{ return SampleSizes.Num(); }
 	bool BuildData(const FBoxBuilderData& InOutBuilderData) override;
@@ -619,6 +678,7 @@ protected:
 	TChunkedArray<uint32, 240> SampleSizes;
 	uint32 ConstantSampleSize = 0;
 	uint32 LargestSampleSize = 0;
+	bool bHasVaryingSizes = false;
 	bool bUseSmallSizeBox = false;
 };
 
@@ -979,6 +1039,46 @@ protected:
 };
 
 
+class FBoxTREF : public FBoxBase
+{
+public:
+	FBoxTREF() : FBoxBase(BoxAtom('t','r','e','f'))
+	{ }
+	virtual ~FBoxTREF() = default;
+protected:
+};
+
+class FBoxTREFType : public FBoxBase
+{
+public:
+	FBoxTREFType() : FBoxBase(0)
+	{ }
+	virtual ~FBoxTREFType() = default;
+
+	void SetReferenceType(uint32 InReferenceType)
+	{ ReferenceType = InReferenceType; }
+	void AddReferencedTrackNumber(uint32 InReferencedTrackNumber)
+	{ ReferencedTrackNumbers.Emplace(InReferencedTrackNumber); }
+	bool BuildData(const FBoxBuilderData& InOutBuilderData) override;
+protected:
+	uint32 ReferenceType = 0;
+	TArray<uint32> ReferencedTrackNumbers;
+};
+
+
+class FBoxOpaqueData : public FBoxBase
+{
+public:
+	FBoxOpaqueData(uint32 InType) : FBoxBase(InType)
+	{ }
+	virtual ~FBoxOpaqueData() = default;
+
+	void SetRawBoxData(TConstArrayView<uint8> InRawBoxData)
+	{ RawBoxData = InRawBoxData; }
+	bool BuildData(const FBoxBuilderData& InOutBuilderData) override;
+protected:
+	TArray<uint8> RawBoxData;
+};
 
 }
 

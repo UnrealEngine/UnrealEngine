@@ -10,6 +10,7 @@
 #include "Misc/Timespan.h"
 #include "Misc/FrameRate.h"
 #include "Misc/TVariant.h"
+#include "Misc/Optional.h"
 
 
 #define UE_API MP4MUXER_API
@@ -55,6 +56,77 @@ public:
 			uint32 SamplingRate = 0;
 			uint16 NumberOfChannels = 0;
 		};
+		struct FTimecode
+		{
+			/*
+				Timecode is always written as `tmcd` so this are its parameters
+				See https://developer.apple.com/documentation/quicktime-file-format/timecode_sample_description
+				Please note that the "tape counter" flag is no longer mentioned in https://developer.apple.com/library/archive/technotes/tn2310/_index.html
+				and the technote seems to suggest that only frame counter values are written.
+				Also see https://developer.apple.com/documentation/coremedia/time-code-flags?changes=_5_3&language=objc
+				As such the deprecated "counter" flag (value was 0x8) will not be written.
+
+				You can write timecode tracks with as many samples as the associated video track or write
+				only single timecode sample that is associated with the first video frame.
+				This is what most writing programs do since the timecode of subsequent frames simply
+				follows from the first and videos usually do not have discontinuties.
+				When writing multiple video tracks and their associated timecode tracks you need to add
+				a reference to the timecode track to the video by calling `AddTrackReference()`.
+				If there is only a single timecode track that applies to all video tracks (or there is
+				only one video track) you should still associate the tracks but this is not strictly
+				necessary.
+			*/
+			bool bDropFrame = false;
+			bool bMax24Hours = false;
+			bool bAllowNegativeTimes = false;
+			// These values are defined to be signed integers!
+			int32 Timescale = 0;
+			int32 FrameDuration = 0;
+			int8 FramesPerSecond = 0;
+		};
+		struct FOpaqueData
+		{
+			/*
+				Arbitrary data can be written into the file as long as it conforms to the general
+				ISO/IEC 14496-12 sample structure.
+
+				This is useful if you want to add subtitle data where each of the formats like
+				`tx3g`, `wvtt` or `stpp` all use different handlers, media headers and data layout.
+				You can write any data of course provided that it does not contain offsets into
+				your data that depend on the position of any data written to the file, because
+				offsets cannot be adjusted by this writer for opaque data.
+
+				Since this writer only writes raw data in the first place, constructing the
+				boxes for any opaque data falls onto your application as well.
+			*/
+
+			// Values to put into the `tkhd` box.
+			int32 matrix[9] { 0x00010000,0,0,0,0x00010000,0,0,0,0x40000000 };
+			uint32 width = 0;
+			uint32 height = 0;
+			uint32 flags = 0;	// the track's `bEnabled` and `bInMovie` will overwrite what is set here.
+			int16 volume = 0;
+
+
+			// Type of handler to write to the `mdia`/`hdlr` box.
+			uint32 mdia_hdlr_Type = 0;
+			// Name of the handler to write to the `mdia`/`hdlr` box.
+			FString mdia_hdlr_Name;
+
+			// Type of media header box to write into the `minf` box (eg `nmhd`)
+			uint32 minf_MediaHeader_Type = 0;
+			// Raw data of the media header box (excluding the box size and box type)
+			// to write into the `minf` box.
+			// If this box is a full box, then the raw data needs to include the version and flags
+			// right before the payload.
+			TArray<uint8> minf_MediaHeader_RawBoxData;
+
+			// Raw `SampleEntry` (ISO/IEC 14496-12:2022 - 8.5.2.2 Syntax) data
+			// (excluding the box size and box type) to write into the `stsd` box.
+			// This sample entry data MUST include the base `SampleEntry` data members!
+			// The sample entry type is given by the track's `SampleEntryFormat` parameter (see below).
+			TArray<uint8> stsd_SampleEntry_RawBoxData;
+		};
 
 		/**
 		 * ISO/IEC 14496-12 Section 8.5.2.1 "format"
@@ -86,11 +158,11 @@ public:
 		/**
 		 * Track type specific values that need to be set.
 		 * The type this variant contains determines if the track contains
-		 * video or audio.
+		 * video, audio, timecode or other.
 		 * The values in these structures are written as-is and should
 		 * therefore be set correctly.
 		 */
-		TVariant<FVideo,FAudio> Properties;
+		TVariant<FVideo,FAudio,FTimecode,FOpaqueData> Properties;
 
 		/**
 		 * Additional pre-built boxes to be added to the sample type
@@ -176,6 +248,17 @@ public:
 	 * cannot be added.
 	 */
 	virtual int32 AddTrack(const FTrackSpec& InTrackSpec) = 0;
+
+	/**
+	 * Adds a track reference.
+	 * This is usually only done for timecode tracks being referenced by one or more video tracks.
+	 * See ISO/IEC 14496-12:2022 section 8.3.3 Track reference box
+	 * Example:
+	 *  If you added a video track (track index 1) and a timecode track (track index 3) and you
+	 *  wish the video to reference the timecode track you call
+	 *  AddTrackReference(1, 3, MakeBoxAtom('t','m','c','d'))
+	 */
+	virtual bool AddTrackReference(int32 InTrackIndexToAddReferenceTo, int32 InTrackIndexBeingReferenced, uint32 InReferenceType) = 0;
 
 	/**
 	 * State value reported to the registered `FStatusDelegate`.

@@ -409,6 +409,7 @@ bool FBoxTKHD::BuildData(const FBoxBuilderData& InOutBuilderData)
 	// Any of the values require a version 1 box?
 	Version = (CreationTime > 0xffffffffU || ModificationTime > 0xffffffffU || (Duration != ~((uint64)0) && Duration > 0xffffffffU)) ? 1 : 0;
 
+	Flags |= CustomFlags;
 	FBoxFull::BuildData(InOutBuilderData);
 	FBoxDataWriter dw(CompiledBoxData);
 	if (Version == 1)
@@ -434,16 +435,16 @@ bool FBoxTKHD::BuildData(const FBoxBuilderData& InOutBuilderData)
 	dw.PutAlignedValue(AlternateGroup);
 	dw.PutAlignedValue(Volume);
 	dw.PutAlignedValue((uint16)0);
-	// unity matrix
-	dw.PutAlignedValue((uint32)0x10000);
-	dw.PutAlignedValue((uint32)0);
-	dw.PutAlignedValue((uint32)0);
-	dw.PutAlignedValue((uint32)0);
-	dw.PutAlignedValue((uint32)0x10000);
-	dw.PutAlignedValue((uint32)0);
-	dw.PutAlignedValue((uint32)0);
-	dw.PutAlignedValue((uint32)0x10000);
-	dw.PutAlignedValue((uint32)0x40000000);
+	// matrix
+	dw.PutAlignedValue(Matrix[0]);
+	dw.PutAlignedValue(Matrix[1]);
+	dw.PutAlignedValue(Matrix[2]);
+	dw.PutAlignedValue(Matrix[3]);
+	dw.PutAlignedValue(Matrix[4]);
+	dw.PutAlignedValue(Matrix[5]);
+	dw.PutAlignedValue(Matrix[6]);
+	dw.PutAlignedValue(Matrix[7]);
+	dw.PutAlignedValue(Matrix[8]);
 	dw.PutAlignedValue(Width);
 	dw.PutAlignedValue(Height);
 	Size = dw.GetBytePosition();
@@ -707,6 +708,31 @@ bool FBoxAudioSampleEntry::BuildData(const FBoxBuilderData& InOutBuilderData)
 }
 
 
+bool FBoxTimecodeSampleEntry::BuildData(const FBoxBuilderData& InOutBuilderData)
+{
+	FBoxSampleEntry::BuildData(InOutBuilderData);
+	FBoxDataWriter dw(CompiledBoxData);
+	uint32 tcFlags = 0;
+	tcFlags |= bDropFrame ? 0x1U : 0x0U;
+	tcFlags |= bMax24Hours ? 0x2U : 0x0U;
+	tcFlags |= bAllowNegativeTimes ? 0x4U : 0x0U;
+	// Note: Do not set flag 0x8 to indicate counter values.
+	//  It is always counter values nowadays.
+	dw.PutAlignedValue((uint32)0);				// reserved
+	dw.PutAlignedValue(tcFlags);
+	dw.PutAlignedValue((uint32)Timescale);
+	dw.PutAlignedValue((uint32)FrameDuration);
+	dw.PutAlignedValue((uint8)FramesPerSecond);
+	dw.PutAlignedValue((uint8)0U);				// reserved
+	for(int32 i=0; i<AdditionalBoxes.Num(); ++i)
+	{
+		dw.PutAlignedArray(AdditionalBoxes[i]);
+	}
+	Size = dw.GetBytePosition();
+	return true;
+}
+
+
 bool FBoxSTSD::BuildData(const FBoxBuilderData& InOutBuilderData)
 {
 	FBoxFull::BuildData(InOutBuilderData);
@@ -836,10 +862,14 @@ bool FBoxSTSZ::BuildData(const FBoxBuilderData& InOutBuilderData)
 	{
 		FBoxFull::BuildData(InOutBuilderData);
 		FBoxDataWriter dw(CompiledBoxData);
+		if (ConstantSampleSize == 0 && !bHasVaryingSizes && SampleSizes.Num())
+		{
+			ConstantSampleSize = SampleSizes[0];
+		}
 		dw.PutAlignedValue(ConstantSampleSize);
+		dw.PutAlignedValue((uint32)SampleSizes.Num());
 		if (ConstantSampleSize == 0)
 		{
-			dw.PutAlignedValue((uint32)SampleSizes.Num());
 			for(int32 i=0,iMax=SampleSizes.Num(); i<iMax; ++i)
 			{
 				dw.PutAlignedValue(SampleSizes[i]);
@@ -1245,6 +1275,31 @@ bool FBoxNAME::BuildData(const FBoxBuilderData& InOutBuilderData)
 	FBoxFull::BuildData(InOutBuilderData);
 	FBoxDataWriter dw(CompiledBoxData);
 	dw.PutAlignedArray(UTF8Data);
+	Size = dw.GetBytePosition();
+	return true;
+}
+
+
+bool FBoxTREFType::BuildData(const FBoxBuilderData& InOutBuilderData)
+{
+	FBoxBase::SetType(ReferenceType);
+	FBoxBase::BuildData(InOutBuilderData);
+	FBoxDataWriter dw(CompiledBoxData);
+	for(int32 i=0; i<ReferencedTrackNumbers.Num(); ++i)
+	{
+		dw.PutAlignedValue(ReferencedTrackNumbers[i]);
+	}
+	Size = dw.GetBytePosition();
+	return true;
+}
+
+
+bool FBoxOpaqueData::BuildData(const FBoxBuilderData& InOutBuilderData)
+{
+	//FBoxBase::SetType(ReferenceType);
+	FBoxBase::BuildData(InOutBuilderData);
+	FBoxDataWriter dw(CompiledBoxData);
+	dw.PutAlignedArray(RawBoxData);
 	Size = dw.GetBytePosition();
 	return true;
 }

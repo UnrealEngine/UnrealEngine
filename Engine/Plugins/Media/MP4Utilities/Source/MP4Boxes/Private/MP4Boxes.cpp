@@ -59,6 +59,7 @@ namespace MP4Boxes
 /****************************************************************************************************************************************************/
 	struct FMP4BoxTKHD::FParsed
 	{
+		TArray<int32> Matrix;
 		int64 Duration = 0;
 		uint32 Flags = 0;
 		uint32 TrackID = 0;
@@ -66,6 +67,7 @@ namespace MP4Boxes
 		uint32 Height = 0;
 		int16 Layer = 0;
 		int16 AlternateGroup = 0;
+		int16 Volume = 0;
 		uint8 Version = 0;
 	};
 	void FMP4BoxTKHD::ParseIfRequired()
@@ -101,7 +103,16 @@ namespace MP4Boxes
 		Parsed->Layer = (int16) Value16;
 		ar.Read(Value16);
 		Parsed->AlternateGroup = (int16) Value16;
-		ar.SkipBytes(4 + 9*4);				// `volume`, `reserved` and `matrix`
+		ar.Read(Value16);
+		Parsed->Volume = (int16) Value16;
+		ar.SkipBytes(2);					// `reserved`
+		Parsed->Matrix.SetNumUninitialized(9);
+		for(int32 i=0; i<9; ++i)
+		{
+			uint32 Value32;
+			ar.Read(Value32);
+			Parsed->Matrix[i] = (int32) Value32;
+		}
 		ar.Read(Parsed->Width);
 		ar.Read(Parsed->Height);
 	}
@@ -135,6 +146,28 @@ namespace MP4Boxes
 		ParseIfRequired();
 		return Parsed->Height >> 16;
 	}
+
+	TArray<int32> FMP4BoxTKHD::GetMatrix()
+	{
+		ParseIfRequired();
+		return Parsed->Matrix;
+	}
+	uint32 FMP4BoxTKHD::GetWidthRaw()
+	{
+		ParseIfRequired();
+		return Parsed->Width;
+	}
+	uint32 FMP4BoxTKHD::GetHeightRaw()
+	{
+		ParseIfRequired();
+		return Parsed->Height;
+	}
+	uint16 FMP4BoxTKHD::GetVolumeRaw()
+	{
+		ParseIfRequired();
+		return Parsed->Volume;
+	}
+
 
 /****************************************************************************************************************************************************/
 
@@ -420,6 +453,11 @@ namespace MP4Boxes
 				Parsed->SampleType = FMP4BoxSampleEntry::ESampleType::TimedMetadata;
 				break;
 			}
+			case MP4Utilities::MakeBoxAtom('t','e','x','t'):
+			{
+				Parsed->SampleType = FMP4BoxSampleEntry::ESampleType::TimedText;
+				break;
+			}
 			case MP4Utilities::MakeBoxAtom('s','b','t','l'):
 			case MP4Utilities::MakeBoxAtom('s','u','b','t'):
 			{
@@ -467,12 +505,23 @@ namespace MP4Boxes
 					break;
 				}
 				case FMP4BoxSampleEntry::ESampleType::Subtitles:
+				case FMP4BoxSampleEntry::ESampleType::TimedText:
 				{
 					switch(bi.Type)
 					{
 						case MP4Utilities::MakeBoxAtom('t','x','3','g'):
 						{
 							SampleEntry = FMP4BoxTX3GSampleEntry::Create(AsWeak(), bi);
+							break;
+						}
+						case MP4Utilities::MakeBoxAtom('s','t','p','p'):
+						{
+							SampleEntry = FMP4BoxXMLSubtitleSampleEntry::Create(AsWeak(), bi);
+							break;
+						}
+						case MP4Utilities::MakeBoxAtom('w','v','t','t'):
+						{
+							SampleEntry = FMP4BoxWVTTSampleEntry::Create(AsWeak(), bi);
 							break;
 						}
 						default:
@@ -570,7 +619,8 @@ namespace MP4Boxes
 
 	struct FMP4BoxVisualSampleEntry::FParsed
 	{
-		uint8 CompressorName[32] {};
+		FString CompressorName;
+		uint8 CompressorNameData[32] {};
 		uint16 DataReferenceIndex = 0;
 		uint16 Width = 0;
 		uint16 Height = 0;
@@ -594,9 +644,13 @@ namespace MP4Boxes
 		ar.Read(Parsed->Height);
 		ar.SkipBytes(12);		// `horizresolution`, `vertresolution`, `reserved`
 		ar.Read(Parsed->FrameCount);
-		ar.ReadBytes(Parsed->CompressorName, 32);
+		ar.ReadBytes(Parsed->CompressorNameData, 32);
 		ar.Read(Parsed->Depth);
 		ar.SkipBytes(2);		// `pre_defined`
+		if (Parsed->CompressorNameData[0] && Parsed->CompressorNameData[0] < 32)
+		{
+			Parsed->CompressorName = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(Parsed->CompressorNameData + 1), Parsed->CompressorNameData[0]);
+		}
 		// There can now be additional boxes following, most notably `pasp` and `clap`.
 		ProcessBoxChildrenRecursively(ar, BoxInfo);
 	}
@@ -626,6 +680,12 @@ namespace MP4Boxes
 		ParseIfRequired();
 		return Parsed->Depth;
 	}
+	FString FMP4BoxVisualSampleEntry::GetCompressorName()
+	{
+		ParseIfRequired();
+		return Parsed->CompressorName;
+	}
+
 
 /****************************************************************************************************************************************************/
 
@@ -776,6 +836,115 @@ namespace MP4Boxes
 
 /****************************************************************************************************************************************************/
 
+	struct FMP4BoxXMLSubtitleSampleEntry::FParsed
+	{
+		ESampleType SampleType = ESampleType::Subtitles;
+		uint16 DataReferenceIndex = 0;
+	};
+	void FMP4BoxXMLSubtitleSampleEntry::ParseIfRequired()
+	{
+		if (Parsed.IsValid())
+		{
+			return;
+		}
+		Parsed = MakePimpl<FParsed>();
+		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
+		// Members of the generic `SampleEntry` class
+		ar.SkipBytes(6);
+		ar.Read(Parsed->DataReferenceIndex);
+/*
+	typedefs:
+		utf8list: null-terminated list of space-separated UTF-8 strings
+		utf8string: UTF-8 string as defined in IETF RFC 3629, null-terminated.
+	box members:
+		utf8list namespace;
+		utf8list schema_location; // optional
+		utf8list auxiliary_mime_types;
+		// optional, required if auxiliary resources are present
+
+		// TX3GSampleEntry follows
+		ar.SkipBytes(4);		// `reserved`
+		ar.Read(Parsed->Flags);
+		ar.Read(Parsed->Timescale);
+		ar.Read(Parsed->FrameDuration);
+		ar.Read(Parsed->NumberOfFrames);
+		ar.SkipBytes(1);		// `reserved`
+		// There can now be additional boxes following.
+		ProcessBoxChildrenRecursively(ar, BoxInfo);
+*/
+
+		uint32 HandlerType = 0;
+		auto MDIABox = FindParentBox<FMP4BoxMDIA>(MP4Utilities::MakeBoxAtom('m','d','i','a'));
+		if (MDIABox.IsValid())
+		{
+			auto HDLRBox = MDIABox->FindBoxRecursive<FMP4BoxHDLR>(MP4Utilities::MakeBoxAtom('h','d','l','r'), 1);
+			HandlerType = HDLRBox.IsValid() ? HDLRBox->GetHandlerType() : 0;
+		}
+		Parsed->SampleType = HandlerType == MP4Utilities::MakeBoxAtom('t','e','x','t') ? ESampleType::TimedText : ESampleType::Subtitles;
+	}
+
+	FMP4BoxSampleEntry::ESampleType FMP4BoxXMLSubtitleSampleEntry::GetSampleType()
+	{
+		ParseIfRequired();
+		return Parsed->SampleType;
+	}
+
+	uint16 FMP4BoxXMLSubtitleSampleEntry::GetDataReferenceIndex()
+	{
+		ParseIfRequired();
+		return Parsed->DataReferenceIndex;
+	}
+
+/****************************************************************************************************************************************************/
+
+	struct FMP4BoxWVTTSampleEntry::FParsed
+	{
+		ESampleType SampleType = ESampleType::Subtitles;
+		uint16 DataReferenceIndex = 0;
+	};
+	void FMP4BoxWVTTSampleEntry::ParseIfRequired()
+	{
+		if (Parsed.IsValid())
+		{
+			return;
+		}
+		Parsed = MakePimpl<FParsed>();
+		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
+		// Members of the generic `SampleEntry` class
+		ar.SkipBytes(6);
+		ar.Read(Parsed->DataReferenceIndex);
+		/*
+			These boxes follow
+				WebVTTConfigurationBox config;
+				WebVTTSourceLabelBox label; // recommended
+				MPEG4BitRateBox (); // optional
+		*/
+		ProcessBoxChildrenRecursively(ar, BoxInfo);
+
+		uint32 HandlerType = 0;
+		auto MDIABox = FindParentBox<FMP4BoxMDIA>(MP4Utilities::MakeBoxAtom('m','d','i','a'));
+		if (MDIABox.IsValid())
+		{
+			auto HDLRBox = MDIABox->FindBoxRecursive<FMP4BoxHDLR>(MP4Utilities::MakeBoxAtom('h','d','l','r'), 1);
+			HandlerType = HDLRBox.IsValid() ? HDLRBox->GetHandlerType() : 0;
+		}
+		Parsed->SampleType = HandlerType == MP4Utilities::MakeBoxAtom('t','e','x','t') ? ESampleType::TimedText : ESampleType::Subtitles;
+	}
+
+	FMP4BoxSampleEntry::ESampleType FMP4BoxWVTTSampleEntry::GetSampleType()
+	{
+		ParseIfRequired();
+		return Parsed->SampleType;
+	}
+
+	uint16 FMP4BoxWVTTSampleEntry::GetDataReferenceIndex()
+	{
+		ParseIfRequired();
+		return Parsed->DataReferenceIndex;
+	}
+
+/****************************************************************************************************************************************************/
+
 	struct FMP4BoxQTFFTimecodeSampleEntry::FParsed
 	{
 		uint32 Flags = 0;
@@ -836,6 +1005,7 @@ namespace MP4Boxes
 
 	struct FMP4BoxTX3GSampleEntry::FParsed
 	{
+		ESampleType SampleType = ESampleType::Subtitles;
 		uint16 DataReferenceIndex = 0;
 	};
 	void FMP4BoxTX3GSampleEntry::ParseIfRequired()
@@ -860,6 +1030,20 @@ namespace MP4Boxes
 		// There can now be additional boxes following.
 		ProcessBoxChildrenRecursively(ar, BoxInfo);
 */
+		uint32 HandlerType = 0;
+		auto MDIABox = FindParentBox<FMP4BoxMDIA>(MP4Utilities::MakeBoxAtom('m','d','i','a'));
+		if (MDIABox.IsValid())
+		{
+			auto HDLRBox = MDIABox->FindBoxRecursive<FMP4BoxHDLR>(MP4Utilities::MakeBoxAtom('h','d','l','r'), 1);
+			HandlerType = HDLRBox.IsValid() ? HDLRBox->GetHandlerType() : 0;
+		}
+		Parsed->SampleType = HandlerType == MP4Utilities::MakeBoxAtom('t','e','x','t') ? ESampleType::TimedText : ESampleType::Subtitles;
+	}
+
+	FMP4BoxSampleEntry::ESampleType FMP4BoxTX3GSampleEntry::GetSampleType()
+	{
+		ParseIfRequired();
+		return Parsed->SampleType;
 	}
 
 	uint16 FMP4BoxTX3GSampleEntry::GetDataReferenceIndex()
@@ -961,6 +1145,29 @@ namespace MP4Boxes
 	{
 		ParseIfRequired();
 		return Parsed->AV1CodecConfigurationRecord;
+	}
+
+/****************************************************************************************************************************************************/
+
+	struct FMP4BoxAPVC::FParsed
+	{
+		TConstArrayView<uint8> APVCodecConfigurationRecord;
+	};
+	void FMP4BoxAPVC::ParseIfRequired()
+	{
+		if (Parsed.IsValid())
+		{
+			return;
+		}
+		Parsed = MakePimpl<FParsed>();
+		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
+		Parsed->APVCodecConfigurationRecord = MakeConstArrayView(ar.GetCurrentDataPointer(), ar.GetNumBytesRemaining());
+	}
+
+	TConstArrayView<uint8> FMP4BoxAPVC::GetAVPCCodecConfigurationRecord()
+	{
+		ParseIfRequired();
+		return Parsed->APVCodecConfigurationRecord;
 	}
 
 /****************************************************************************************************************************************************/
@@ -2700,6 +2907,7 @@ namespace MP4Boxes
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('v','m','h','d'), &FMP4BoxVMHD::Create);
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('s','m','h','d'), &FMP4BoxSMHD::Create);
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('n','m','h','d'), &FMP4BoxNMHD::Create);
+		FactoryMap.Add(MP4Utilities::MakeBoxAtom('s','t','h','d'), &FMP4BoxSTHD::Create);
 
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('g','m','h','d'), &FMP4BoxGMHD::Create);
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('t','a','p','t'), &FMP4BoxTAPT::Create);
@@ -2741,6 +2949,7 @@ namespace MP4Boxes
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('d','O','p','s'), &FMP4BoxDOPS::Create);
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('v','p','c','C'), &FMP4BoxVPCC::Create);
 		FactoryMap.Add(MP4Utilities::MakeBoxAtom('a','v','1','C'), &FMP4BoxAV1C::Create);
+		FactoryMap.Add(MP4Utilities::MakeBoxAtom('a','p','v','C'), &FMP4BoxAPVC::Create);
 	}
 	TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> FMP4BoxFactory::Create(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 	{

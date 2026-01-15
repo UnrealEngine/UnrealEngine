@@ -490,6 +490,11 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 				UE_LOG(LogElectraProtron, Warning, TEXT("No decoder to handle sample type \"%s\" of track #%u, ignoring this track."), *CodecInfo.RFC6381, TrackID);
 			}
 		}
+		else if (CodecInfo.Type == Electra::FCodecTypeFormat::EType::Subtitle)
+		{
+			// TODO: Check with the subtitle decoder factory if this format can be decoded.
+			UE_LOG(LogElectraProtron, Verbose, TEXT("Subtitles in track #%u are not handled right now, ignoring this track."), TrackID);
+		}
 	}
 
 	Duration = MovieDuration.GetAsTimespan();
@@ -607,8 +612,8 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 		{
 			auto CTIMBox = UdtaBox->FindBoxRecursive<MP4Boxes::FMP4BoxBase>(MP4Utilities::MakeBoxAtom(0xa9U,'T','I','M'), 0);
 			auto CTSCBox = UdtaBox->FindBoxRecursive<MP4Boxes::FMP4BoxBase>(MP4Utilities::MakeBoxAtom(0xa9U,'T','S','C'), 0);
-			//auto CTSZBox = UdtaBox->FindBoxRecursive<MP4Boxes::FMP4BoxBase>(MP4Utilities::MakeBoxAtom(0xa9U,'T','S','Z'), 0);
-			if (CTIMBox.IsValid() && CTSCBox.IsValid())
+			auto CTSZBox = UdtaBox->FindBoxRecursive<MP4Boxes::FMP4BoxBase>(MP4Utilities::MakeBoxAtom(0xa9U,'T','S','Z'), 0);
+			if (CTIMBox.IsValid() && CTSCBox.IsValid() && CTSZBox.IsValid())
 			{
 				auto GetValue = [](const TSharedPtr<MP4Boxes::FMP4BoxBase, ESPMode::ThreadSafe>& InBox) -> FString
 				{
@@ -627,7 +632,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 				FTrackInfo::FFirstSampleTimecode tc;
 				FFrameRate fr;
 				tc.Timecode = GetValue(CTIMBox);
-				tc.Framerate = GetValue(CTSCBox);
+				tc.Framerate = FString::Printf(TEXT("%s/%s"), *GetValue(CTSCBox), *GetValue(CTSZBox));
 				TOptional<FTimecode> ptc = FTimecode::ParseTimecode(tc.Timecode);
 				if (ptc.IsSet() && TryParseString(fr, *tc.Framerate))
 				{
@@ -885,6 +890,52 @@ void FElectraProtronPlayer::FImpl::GetTrackCodecInfo(Electra::FCodecTypeFormat& 
 			}
 		}
 
+	}
+	else if (SampleType == MP4Boxes::FMP4BoxSampleEntry::ESampleType::Subtitles || SampleType == MP4Boxes::FMP4BoxSampleEntry::ESampleType::TimedText)
+	{
+		TArray<TSharedPtr<MP4Boxes::FMP4BoxSampleEntry, ESPMode::ThreadSafe>> Subtitles;
+		Stsd->GetSampleDescriptions(Subtitles);
+		if (Subtitles.Num() != 1)
+		{
+			if (Subtitles.IsEmpty())
+			{
+				UE_LOG(LogElectraProtron, Warning, TEXT("No subtitle sample entry found in `stsd` box, ignoring track #%u."), InTrackID);
+			}
+			else
+			{
+				UE_LOG(LogElectraProtron, Warning, TEXT("More than one subtitle sample entry found in `stsd` box, ignoring track #%u."), InTrackID);
+			}
+			return;
+		}
+
+		switch(Subtitles[0]->GetType())
+		{
+			case MP4Utilities::MakeBoxAtom('e','n','c','t'):
+			case MP4Utilities::MakeBoxAtom('e','n','c','u'):
+			{
+				bIsEncrypted = true;
+				break;
+			}
+			default:
+			{
+				OutCodecInfo.Type = Electra::FCodecTypeFormat::EType::Subtitle;
+				OutCodecInfo.FourCC = Subtitles[0]->GetType();
+				OutCodecInfo.Properties.Emplace<Electra::FCodecTypeFormat::FSubtitle>();
+				Electra::FCodecTypeFormat::FSubtitle& csub = OutCodecInfo.Properties.Get<Electra::FCodecTypeFormat::FSubtitle>();
+				for(auto& Ch : Subtitles[0]->GetChildren())
+				{
+					OutCodecInfo.ExtraBoxes.Emplace(Ch->GetType(), Ch->GetBoxData());
+				}
+			/*
+				if (!CodecFormatUtils->PrepareCodecTypeFormat(OutCodecInfo, IElectraCodecFormatUtilsModularFeature::FCodecTypeFormatParams()))
+				{
+					UE_LOG(LogElectraProtron, Warning, TEXT("Failed to prepare the codec format type, ignoring track #%u."), InTrackID);
+					return;
+				}
+			*/
+				break;
+			}
+		}
 	}
 	else if (SampleType == MP4Boxes::FMP4BoxSampleEntry::ESampleType::QTFFTimecode)
 	{
