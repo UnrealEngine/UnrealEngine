@@ -62,6 +62,9 @@ void FAnalyticsSpan::Start(const TArray<FAnalyticsEventAttribute>& AdditionalAtt
 	EndTime			= FDateTime::UtcNow();
 	Duration		= 0;	
 	IsActive		= true;
+
+	// Always add the Span GUID to the attributes so we can join this span to other events
+	Attributes.Add(FAnalyticsEventAttribute(TEXT("Span_GUID"), Guid.ToString()));
 }
 
 bool FAnalyticsSpan::GetIsActive() const
@@ -91,7 +94,6 @@ void FAnalyticsSpan::End(const TArray<FAnalyticsEventAttribute>& AdditionalAttri
 
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("SchemaVersion"), SpanSchemaVersion));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Span_Name"), Name.ToString()));
-	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Span_GUID"), Guid.ToString()));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Span_ThreadId"), ThreadId));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Span_Depth"), StackDepth));
 	EventAttributes.Add(FAnalyticsEventAttribute(TEXT("Span_StartUTC"), StartTime.ToUnixTimestampDecimal()));
