@@ -9,6 +9,7 @@ class FDisplayClusterViewportConfiguration;
 class FDisplayClusterViewport;
 class AActor;
 struct FDisplayClusterConfigurationICVFX_VisibilityList;
+struct FDisplayClusterConfigurationICVFX_CameraSettings;
 
 /**
 * Visibility configuration helper class.
@@ -16,8 +17,8 @@ struct FDisplayClusterConfigurationICVFX_VisibilityList;
 class FDisplayClusterViewportConfigurationHelpers_Visibility
 {
 public:
-	// Update ShowOnly list for DstViewport
-	static void UpdateShowOnlyList_ICVFX(FDisplayClusterViewport& DstViewport, const FDisplayClusterConfigurationICVFX_VisibilityList& InVisibilityList);
+	// Update ShowOnly list for 3D-LC and CK viewports
+	static void UpdateShowOnlyList_ICVFX(FDisplayClusterViewport& DstViewport, const FDisplayClusterConfigurationICVFX_VisibilityList& InVisibilityList, const FDisplayClusterConfigurationICVFX_CameraSettings* InCameraSettings = nullptr);
 
 	// Update hide lists for DstViewports (lightcards, chromakey, stage settings hide list, outer viewports hide list, etc)
 	static void UpdateHideList_ICVFX(FDisplayClusterViewportConfiguration& InConfiguration, TArray<TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>>& DstViewports);

@@ -138,25 +138,35 @@ namespace UE::DisplayCluster::Configuration::VisibilityHelpers
 	}
 };
 
-void FDisplayClusterViewportConfigurationHelpers_Visibility::UpdateShowOnlyList_ICVFX(FDisplayClusterViewport& DstViewport, const FDisplayClusterConfigurationICVFX_VisibilityList& InVisibilityList)
+void FDisplayClusterViewportConfigurationHelpers_Visibility::UpdateShowOnlyList_ICVFX(
+	FDisplayClusterViewport& DstViewport,
+	const FDisplayClusterConfigurationICVFX_VisibilityList& InVisibilityList,
+	const FDisplayClusterConfigurationICVFX_CameraSettings* InCameraSettings)
 {
 	TSet<FPrimitiveComponentId> ComponentsList;
 	UE::DisplayCluster::Configuration::VisibilityHelpers::ImplCollectComponentsFromVisibilityList(*DstViewport.Configuration, InVisibilityList, ComponentsList, &DstViewport);
 
-	// Create show-only list for LC/CK viewports
+	// Create show-only list for 3D-LC/CK viewports
 	DstViewport.GetVisibilitySettingsImpl().SetVisibilityModeAndComponentsList(EDisplayClusterViewport_VisibilityMode::ShowOnly, ComponentsList);
 
-	// Update exclude list for LC/CK viewports
-	const FString& ParentViewportId = DstViewport.GetRenderSettings().GetParentViewportId();
-	if (!ParentViewportId.IsEmpty())
+	const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = DstViewport.Configuration->GetStageSettings();
+	ADisplayClusterRootActor* ConfigurationRootActor = DstViewport.Configuration->GetRootActor(EDisplayClusterRootActorType::Configuration);
+	if (!StageSettings || !ConfigurationRootActor)
 	{
-		const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = DstViewport.Configuration->GetStageSettings();
-		ADisplayClusterRootActor* ConfigurationRootActor = DstViewport.Configuration->GetRootActor(EDisplayClusterRootActorType::Configuration);
-		if (!StageSettings || !ConfigurationRootActor)
-		{
-			return;
-		}
+		return;
+	}
 
+	// Exclude entire cluster HideList
+	TSet<FPrimitiveComponentId> EntireClusterHiddenComponentsList;
+	UE::DisplayCluster::Configuration::VisibilityHelpers::ImplCollectComponentsFromVisibilityList(
+		DstViewport.Configuration.Get(), StageSettings->HideList, EntireClusterHiddenComponentsList);
+	DstViewport.GetVisibilitySettingsImpl().AddExcludedComponents(EntireClusterHiddenComponentsList);
+
+	// Update exclude list for 3D-LC viewports
+	const FString& ParentViewportId = DstViewport.GetRenderSettings().GetParentViewportId();
+	const bool bLightcardViewport = EnumHasAnyFlags(DstViewport.GetRenderSettingsICVFX().RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Lightcard);
+	if (bLightcardViewport && !ParentViewportId.IsEmpty())
+	{
 		// Exclude Outer viewport HideList
 		TSet<FPrimitiveComponentId> OuterViewportHiddenComponentsList;
 		UE::DisplayCluster::Configuration::VisibilityHelpers::ImplCollectComponentsFromVisibilityList(
@@ -174,6 +184,17 @@ void FDisplayClusterViewportConfigurationHelpers_Visibility::UpdateShowOnlyList_
 
 			DstViewport.GetVisibilitySettingsImpl().AddExcludedComponents(PerViewportHiddenComponentsList);
 		}
+	}
+
+	// Update exclude list for CK viewports
+	const bool bChromakeyViewport = EnumHasAnyFlags(DstViewport.GetRenderSettingsICVFX().RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::Chromakey);
+	if (bChromakeyViewport && InCameraSettings)
+	{
+		// Exclude camera HideList
+		TSet<FPrimitiveComponentId> CameraHiddenComponentsList;
+		UE::DisplayCluster::Configuration::VisibilityHelpers::ImplCollectComponentsFromVisibilityList(
+			DstViewport.Configuration.Get(), InCameraSettings->CameraHideList, CameraHiddenComponentsList);
+		DstViewport.GetVisibilitySettingsImpl().AddExcludedComponents(CameraHiddenComponentsList);
 	}
 }
 
@@ -194,6 +215,7 @@ void FDisplayClusterViewportConfigurationHelpers_Visibility::UpdateHideList_ICVF
 	{
 		TSet<FPrimitiveComponentId> ComponentsList;
 
+		// Entire cluster HideList
 		UE::DisplayCluster::Configuration::VisibilityHelpers::ImplCollectComponentsFromVisibilityList(InConfiguration, StageSettings->HideList, ComponentsList);
 
 		// Hide lightcard
