@@ -955,7 +955,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 
 				AppendFieldNotify(builder, classObj);
-				AppendAutoGettersSetters(builder, classObj, autoGetterSetterProperties);
+				AppendAutoGettersSetters(builder, classObj, api, autoGetterSetterProperties);
 				AppendProlog(builder, classObj);
 				AppendGeneratedBodyMacroBlock(builder, classObj, classObj, usesLegacy, rpcFunctions, verseNativeCallableFunctions,
 					autoGetterSetterProperties, sparseScriptStructs.Any(), sparseProperties, getterSetterProperties, hasCallbacks,
@@ -1078,7 +1078,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				});
 		}
 
-		private StringBuilder AppendAutoGettersSetters(StringBuilder builder, UhtClass classObj, UhtUsedDefineScopes<UhtProperty> autoGetterSetterProperties)
+		private StringBuilder AppendAutoGettersSetters(StringBuilder builder, UhtClass classObj, string api, UhtUsedDefineScopes<UhtProperty> autoGetterSetterProperties)
 		{
 			if (autoGetterSetterProperties.IsEmpty)
 			{
@@ -1093,12 +1093,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedAuto))
 						{
 							string getterCallText = property.Getter ?? "Get" + property.SourceName;
-							builder.Append('\t').AppendPropertyText(property, UhtPropertyTextType.GetterRetVal).Append(getterCallText).Append("() const; \\\r\n");
+							builder.Append('\t').Append(api).AppendPropertyText(property, UhtPropertyTextType.GetterRetVal).Append(getterCallText).Append("() const; \\\r\n");
 						}
 						if (property.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.SetterSpecifiedAuto))
 						{
 							string setterCallText = property.Setter ?? "Set" + property.SourceName;
-							builder.Append("\tvoid ").Append(setterCallText).Append('(').AppendPropertyText(property, UhtPropertyTextType.SetterParameterArgType).Append("InValue").Append("); \\\r\n");
+							builder.Append('\t').Append(api).Append("void ").Append(setterCallText).Append('(').AppendPropertyText(property, UhtPropertyTextType.SetterParameterArgType).Append("InValue").Append("); \\\r\n");
 						}
 					}
 				});
