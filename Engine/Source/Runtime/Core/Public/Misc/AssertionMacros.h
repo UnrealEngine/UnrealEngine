@@ -397,9 +397,9 @@ RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgType
 		}
 	};
 
-	CORE_API bool UE_COLD UE_DEBUG_SECTION VARARGS CheckEnsureFailed(bool bAlways, const std::atomic<uint8>& bExecuted);
+	CORE_API bool UE_COLD UE_DEBUG_SECTION CheckEnsureFailed(bool bAlways, std::atomic<uint8>& bExecuted, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr);
+	CORE_API bool UE_COLD UE_DEBUG_SECTION CheckEnsureFailed(bool bAlways, const std::atomic<uint8>& bExecuted);
 	CORE_API bool UE_COLD UE_DEBUG_SECTION VARARGS EnsureFailed(std::atomic<uint8>& bExecuted, const FStaticEnsureRecord* Ensure, ...);
-	CORE_API bool UE_COLD UE_DEBUG_SECTION ExecCheckImplInternal(std::atomic<uint8>& bExecuted, bool bAlways, const ANSICHAR* File, int32 Line, const ANSICHAR* Expr);
 
 	} // UE::Assert::Private
 
@@ -434,9 +434,9 @@ RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgType
 		( \
 			LIKELY(!!(InExpression)) || \
 			( \
-				::UE::Assert::Private::ExecCheckImplInternal( \
-					::bGEnsureHasExecuted<FileLineHashForEnsure(__FILE__, __LINE__)>, \
+				::UE::Assert::Private::CheckEnsureFailed( \
 					Always, \
+					::bGEnsureHasExecuted<FileLineHashForEnsure(__FILE__, __LINE__)>, \
 					__FILE__, \
 					__LINE__, \
 					#InExpression \
