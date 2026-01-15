@@ -39,6 +39,13 @@ class ANavigationData;
 struct FSmartObjectValidationContext;
 struct FTargetingRequestHandle;
 
+namespace UE::SmartObject
+{
+	using FSlotIndicesArray = TArray<int32, TInlineAllocator<16>>;
+	using FDefinitionFilterCache = TMap<const USmartObjectDefinition*, FSlotIndicesArray>;
+	struct FPropertyBindingCache;
+}
+
 #if WITH_EDITOR
 /** Called when an event related to the main collection occured. */
 DECLARE_MULTICAST_DELEGATE(FOnMainCollectionEvent);
@@ -1232,13 +1239,19 @@ protected:
 		OnSlotChangedInternal(SmartObjectRuntime, Slot, SlotHandle, Reason, Payload, ChangedTag);
 	}
 
-	/** Goes through all defined slots of smart object represented by SmartObjectRuntime and finds the ones matching the filter. */
+	/** 
+	 * Goes through all defined slots of smart object represented by SmartObjectRuntime and finds the ones matching the filter. 
+	 * @param DefinitionFilterCache (optional) cache for definition filter results, keyed by Definition pointer. Avoids redundant FindMatchingSlotDefinitionIndicesInternal calls when multiple objects share the same definition.
+	 * @param PropertyCache (optional) cache for property binding layouts, keyed by (UserData type, Schema). Avoids TFieldIterator reflection overhead when multiple objects use the same UserData struct.
+	*/
 	SMARTOBJECTSMODULE_API void FindSlotsInternal(
 		const FSmartObjectHandle Handle,
 		const FSmartObjectRuntime& SmartObjectRuntime,
 		const FSmartObjectRequestFilter& Filter,
-		 TArray<FSmartObjectSlotHandle>& OutResults,
-		 const FConstStructView UserData) const;
+		TArray<FSmartObjectSlotHandle>& OutResults,
+		const FConstStructView UserData, 
+		UE::SmartObject::FDefinitionFilterCache* DefinitionFilterCache = nullptr,
+		UE::SmartObject::FPropertyBindingCache* PropertyCache = nullptr) const;
 	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
 	void FindSlots(
 		const FSmartObjectHandle Handle,
@@ -1251,12 +1264,10 @@ protected:
 	}
 
 	/** Applies filter on provided definition and fills OutValidIndices with indices of all valid slots. */
+	static SMARTOBJECTSMODULE_API void FindMatchingSlotDefinitionIndicesInternal(const USmartObjectDefinition& Definition, const FSmartObjectRequestFilter& Filter, UE::SmartObject::FSlotIndicesArray& OutValidIndices);
+
+	UE_DEPRECATED(5.8, "Use the version with UE::SmartObject::FSlotIndicesArray.")
 	static SMARTOBJECTSMODULE_API void FindMatchingSlotDefinitionIndicesInternal(const USmartObjectDefinition& Definition, const FSmartObjectRequestFilter& Filter, TArray<int32>& OutValidIndices);
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	static void FindMatchingSlotDefinitionIndices(const USmartObjectDefinition& Definition, const FSmartObjectRequestFilter& Filter, TArray<int32>& OutValidIndices)
-	{
-		FindMatchingSlotDefinitionIndicesInternal(Definition, Filter, OutValidIndices);
-	}
 
 	SMARTOBJECTSMODULE_API void ExecuteOnSlotFilteredBySelectionConditions(
 		const TConstStridedView<FSmartObjectSlotHandle> SlotsToFilter,
@@ -1464,7 +1475,7 @@ protected:
 	 * @param ContextData The context data to fill
 	 * @param UserData Additional data that could be provided to bind values in the conditions evaluation context
 	 */
-	SMARTOBJECTSMODULE_API void BindPropertiesFromStructInternal(FWorldConditionContextData& ContextData, const FConstStructView& UserData) const;
+	SMARTOBJECTSMODULE_API void BindPropertiesFromStructInternal(FWorldConditionContextData& ContextData, const FConstStructView& UserData, UE::SmartObject::FPropertyBindingCache* PropertyCache = nullptr) const;
 	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
 	void BindPropertiesFromStruct(FWorldConditionContextData& ContextData, const FConstStructView& UserData) const
 	{

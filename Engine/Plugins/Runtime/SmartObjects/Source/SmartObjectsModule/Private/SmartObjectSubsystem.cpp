@@ -125,6 +125,20 @@ namespace UE::SmartObject
 			? Owner->GetOwner() // Get path relative to the owner's owner to get a good compromise between not enough and too many details 
 			: nullptr); // Get fully qualified pathname
 	}
+
+	/** Cache for property binding layouts for BindPropertiesFromStructInternal. */
+	struct FPropertyBindingCache
+	{
+		struct FPropertyMapping
+		{
+			const FProperty* Property = nullptr;
+			FWorldConditionContextDataRef ContextRef;
+			bool bIsStructProperty = false;
+			const UScriptStruct* StructType = nullptr;
+		};
+
+		TMap<TPair<const UScriptStruct*, const UWorldConditionSchema*>, TArray<FPropertyMapping>> Cache;
+	};
 } // UE::SmartObject
 
 
@@ -1139,14 +1153,41 @@ void USmartObjectSubsystem::SetupConditionContextCommonDataInternal(FWorldCondit
 		TEXT("Expecting USmartObjectWorldConditionSchema::SubsystemRef to be valid."));
 }
 
-void USmartObjectSubsystem::BindPropertiesFromStructInternal(FWorldConditionContextData& ContextData, const FConstStructView& UserData) const
+void USmartObjectSubsystem::BindPropertiesFromStructInternal(FWorldConditionContextData& ContextData, const FConstStructView& UserData, UE::SmartObject::FPropertyBindingCache* PropertyCache) const
 {
 	const UWorldConditionSchema* Schema = ContextData.GetSchema();
 	check(Schema);
+	const UScriptStruct* ScriptStruct = UserData.GetScriptStruct();
+	const uint8* Memory = UserData.GetMemory();
 
-	// @todo SO: could create a cache of layouts since user data types shouldn't vary much
+	// Check cache first
+	if (PropertyCache)
+	{
+		if (TArray<UE::SmartObject::FPropertyBindingCache::FPropertyMapping>* CachedMappings = PropertyCache->Cache.Find(MakeTuple(ScriptStruct, Schema)))
+		{
+			// Use cached mappings - skip reflection
+			for (const UE::SmartObject::FPropertyBindingCache::FPropertyMapping& Mapping : *CachedMappings)
+			{
+				if (Mapping.bIsStructProperty)
+				{
+					const FConstStructView StructView(Mapping.StructType, Memory + Mapping.Property->GetOffset_ForInternal());
+					ContextData.SetContextData(Mapping.ContextRef, StructView);
+				}
+				else
+				{
+					const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Mapping.Property);
+					const UObject* Object = ObjectProperty->GetObjectPropertyValue(Memory + Mapping.Property->GetOffset_ForInternal());
+					ContextData.SetContextData(Mapping.ContextRef, Object);
+				}
+			}
+
+			return;
+		}
+	}
+
 	// @todo SO: consider moving this into FWorldConditionContextData
 
+	TArray<UE::SmartObject::FPropertyBindingCache::FPropertyMapping> NewMappings;
 	for (TFieldIterator<FProperty> It(UserData.GetScriptStruct()); It; ++It)
 	{
 		const FProperty* Property = *It;
@@ -1155,8 +1196,14 @@ void USmartObjectSubsystem::BindPropertiesFromStructInternal(FWorldConditionCont
 			const FWorldConditionContextDataRef Ref = Schema->GetContextDataRefByName(Property->GetFName(), StructProperty->Struct);
 			if (Ref.IsValid())
 			{
-				const FConstStructView StructView(StructProperty->Struct, UserData.GetMemory() + Property->GetOffset_ForInternal());
+				const FConstStructView StructView(StructProperty->Struct, Memory + Property->GetOffset_ForInternal());
 				ContextData.SetContextData(Ref, StructView);
+
+				if (PropertyCache)
+				{
+					NewMappings.Add(
+						{ .Property = Property, .ContextRef = Ref, .bIsStructProperty = true, .StructType = StructProperty->Struct });
+				}
 			}
 		}
 		else if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
@@ -1164,10 +1211,22 @@ void USmartObjectSubsystem::BindPropertiesFromStructInternal(FWorldConditionCont
 			const FWorldConditionContextDataRef Ref = Schema->GetContextDataRefByName(Property->GetFName(), ObjectProperty->PropertyClass);
 			if (Ref.IsValid())
 			{
-				const UObject* Object = ObjectProperty->GetObjectPropertyValue(UserData.GetMemory() + Property->GetOffset_ForInternal());
+				const UObject* Object = ObjectProperty->GetObjectPropertyValue(Memory + Property->GetOffset_ForInternal());
 				ContextData.SetContextData(Ref, Object);
+
+				if (PropertyCache)
+				{
+					NewMappings.Add(
+						{ .Property = Property, .ContextRef = Ref, .bIsStructProperty = false, .StructType = nullptr });
+				}
 			}
 		}
+	}
+	
+	// Store in cache
+	if (PropertyCache)
+	{
+		PropertyCache->Cache.Add(MakeTuple(ScriptStruct, Schema), MoveTemp(NewMappings));
 	}
 }
 
@@ -2532,7 +2591,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
-void USmartObjectSubsystem::FindSlotsInternal(const FSmartObjectHandle Handle, const FSmartObjectRuntime& SmartObjectRuntime, const FSmartObjectRequestFilter& Filter, TArray<FSmartObjectSlotHandle>& OutResults, const FConstStructView UserData) const
+void USmartObjectSubsystem::FindSlotsInternal(const FSmartObjectHandle Handle, const FSmartObjectRuntime& SmartObjectRuntime, const FSmartObjectRequestFilter& Filter, TArray<FSmartObjectSlotHandle>& OutResults, const FConstStructView UserData, UE::SmartObject::FDefinitionFilterCache* DefinitionFilterCache, UE::SmartObject::FPropertyBindingCache* PropertyCache) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SmartObject_FilterSlots");
 
@@ -2554,12 +2613,22 @@ void USmartObjectSubsystem::FindSlotsInternal(const FSmartObjectHandle Handle, c
 	}
 
 	// Apply definition level filtering (Tags and BehaviorDefinition)
-	// This could be improved to cache results between a single query against multiple instances of the same definition
-	TArray<int32> ValidSlotIndices;
-	FindMatchingSlotDefinitionIndicesInternal(Definition, Filter, ValidSlotIndices);
-	if (ValidSlotIndices.IsEmpty())
+	UE::SmartObject::FSlotIndicesArray ValidSlotIndices;
+	if (DefinitionFilterCache)
 	{
-		return;
+		if (UE::SmartObject::FSlotIndicesArray* CachedIndices = DefinitionFilterCache->Find(&Definition))
+		{
+			ValidSlotIndices = *CachedIndices;
+		}
+		else
+		{
+			FindMatchingSlotDefinitionIndicesInternal(Definition, Filter, ValidSlotIndices);
+			DefinitionFilterCache->Add(&Definition, { ValidSlotIndices });
+		}
+	}
+	else
+	{
+		FindMatchingSlotDefinitionIndicesInternal(Definition, Filter, ValidSlotIndices);
 	}
 
 	FWorldConditionContextData ConditionContextData;
@@ -2569,7 +2638,7 @@ void USmartObjectSubsystem::FindSlotsInternal(const FSmartObjectHandle Handle, c
 	SetupConditionContextCommonDataInternal(ConditionContextData, SmartObjectRuntime);
 
 	// Setup additional data related to requester
-	BindPropertiesFromStructInternal(ConditionContextData, UserData);
+	BindPropertiesFromStructInternal(ConditionContextData, UserData, PropertyCache);
 
 	// Check object conditions.
 	if (Filter.bShouldEvaluateConditions && !EvaluateObjectConditionsInternal(ConditionContextData, SmartObjectRuntime))
@@ -2605,7 +2674,7 @@ void USmartObjectSubsystem::FindSlotsInternal(const FSmartObjectHandle Handle, c
 	}
 }
 
-void USmartObjectSubsystem::FindMatchingSlotDefinitionIndicesInternal(const USmartObjectDefinition& Definition, const FSmartObjectRequestFilter& Filter, TArray<int32>& OutValidIndices)
+void USmartObjectSubsystem::FindMatchingSlotDefinitionIndicesInternal(const USmartObjectDefinition& Definition, const FSmartObjectRequestFilter& Filter, UE::SmartObject::FSlotIndicesArray& OutValidIndices)
 {
 	const ESmartObjectTagFilteringPolicy UserTagsFilteringPolicy = Definition.GetUserTagsFilteringPolicy();
 
@@ -2674,6 +2743,14 @@ void USmartObjectSubsystem::FindMatchingSlotDefinitionIndicesInternal(const USma
 	}
 }
 
+void USmartObjectSubsystem::FindMatchingSlotDefinitionIndicesInternal(const USmartObjectDefinition& Definition, const FSmartObjectRequestFilter& Filter, TArray<int32>& OutValidIndices)
+{
+	UE::SmartObject::FSlotIndicesArray InlineValidIndices;
+	FindMatchingSlotDefinitionIndicesInternal(Definition, Filter, InlineValidIndices);
+
+	OutValidIndices = InlineValidIndices;
+}
+
 FSmartObjectRequestResult USmartObjectSubsystem::FindSmartObject(const FSmartObjectRequest& Request, const FConstStructView UserData) const
 {
 	TArray<FSmartObjectRequestResult> Results;
@@ -2710,7 +2787,10 @@ bool USmartObjectSubsystem::FindSmartObjects(const FSmartObjectRequest& Request,
 
 	checkf(SpacePartition != nullptr, TEXT("Space partition is expected to be valid since we use the plugins default in OnWorldComponentsUpdated."));
 	SpacePartition->Find(Request.QueryBox, QueryResults);
-
+	
+	TArray<FSmartObjectSlotHandle> SlotHandles;
+	UE::SmartObject::FDefinitionFilterCache DefinitionFilterCache;
+	UE::SmartObject::FPropertyBindingCache PropertyBindingCache;
 	for (const FSmartObjectHandle SmartObjectHandle : QueryResults)
 	{
 		const FSmartObjectRuntime* SmartObjectRuntime = GetRuntimeInstanceInternal(SmartObjectHandle);
@@ -2721,13 +2801,13 @@ bool USmartObjectSubsystem::FindSmartObjects(const FSmartObjectRequest& Request,
 			continue;
 		}
 
-		TArray<FSmartObjectSlotHandle> SlotHandles;
-		FindSlotsInternal(SmartObjectHandle, *SmartObjectRuntime, Filter, SlotHandles, UserData);
+		FindSlotsInternal(SmartObjectHandle, *SmartObjectRuntime, Filter, SlotHandles, UserData, &DefinitionFilterCache, &PropertyBindingCache);
 		OutResults.Reserve(OutResults.Num() + SlotHandles.Num());
 		for (FSmartObjectSlotHandle SlotHandle: SlotHandles)
 		{
 			OutResults.Emplace(SmartObjectHandle, SlotHandle);
 		}
+		SlotHandles.Reset();
 	}
 
 	return (OutResults.Num() > 0);
