@@ -36,22 +36,16 @@ namespace UE::Mutable::Private
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableRoot(const UCustomizableObject* Object, FMutableGraphGenerationContext& GenerationContext);
 
 
-class FCustomizableObjectCompiler : public TSharedFromThis<FCustomizableObjectCompiler>, public FTickableEditorObject, public FTickableCookObject, public FTickableGameObject, public FGCObject
+class FCustomizableObjectCompiler : public TSharedFromThis<FCustomizableObjectCompiler>, public FGCObject
 {
 public:
 	/** Check for pending compilation process. Returns true if an object has been updated. */
-	bool Tick(bool bBlocking = false);
-	int32 GetNumRemainingWork() const;
-
-	// FTickableGameObject interface
-	virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Conditional; };
-	virtual bool IsTickable() const override;
-	virtual void Tick( float InDeltaTime ) override;
-	virtual TStatId GetStatId() const override;
-
-	// FTickableCookObject interface
-	virtual void TickCook(float DeltaTime, bool bCookCompete) override;
+	void Tick(bool bBlocking = false);
 	
+	int32 GetRemainingWork() const;
+	
+	int32 GetNumCompileRequests() const;
+
 	/** Generate the Mutable Graph from the Unreal Graph. */
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> Export(UCustomizableObject* Object, const FCompilationOptions& Options, 
 		TArray<TSoftObjectPtr<const UTexture>>& OutRuntimeReferencedTextures, 
