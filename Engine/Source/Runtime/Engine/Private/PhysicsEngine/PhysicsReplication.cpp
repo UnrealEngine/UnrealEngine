@@ -409,6 +409,17 @@ void FPhysicsReplication::RemoveReplicatedTarget(UPrimitiveComponent* Component)
 	
 	// Remove from FPhysicsObject flow
 	Chaos::FConstPhysicsObjectHandle PhysicsObject = Component->GetPhysicsObjectByName(NAME_None);
+	RemoveReplicatedTarget(PhysicsObject);
+}
+
+void FPhysicsReplication::RemoveReplicatedTarget(Chaos::FConstPhysicsObjectHandle PhysicsObject)
+{
+	// Remove from FPhysicsObject flow
+	if (!PhysicsObject)
+	{
+		return;
+	}
+
 	FReplicatedPhysicsTarget Target(PhysicsObject); // This creates a new but empty target and when it tries to update the current target in the async flow it will remove it from replication since it's empty.
 	ReplicatedTargetsQueue.Add(Target);
 }

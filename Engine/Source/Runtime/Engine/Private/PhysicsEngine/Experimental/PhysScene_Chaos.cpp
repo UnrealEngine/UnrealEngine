@@ -1440,7 +1440,22 @@ const FRigidBodyState* FPhysScene_Chaos::GetStateFromReplicationCache(UPrimitive
 	// Create the physics replication cache if not already created
 	CreatePhysicsReplicationCache();
 
-	return PhysicsReplicationCache->GetStateFromReplicationCache(RootComponent, ServerFrame);
+	if (Chaos::FPhysicsObjectHandle PhysicsObject = RootComponent->GetPhysicsObjectByName(NAME_None))
+	{
+		return GetStateFromReplicationCache(PhysicsObject, ServerFrame);
+	}
+
+	ServerFrame = -1;
+	return nullptr;
+}
+
+
+const FRigidBodyState* FPhysScene_Chaos::GetStateFromReplicationCache(Chaos::FPhysicsObjectHandle PhysicsObject, int& ServerFrame)
+{
+	// Create the physics replication cache if not already created
+	CreatePhysicsReplicationCache();
+
+	return PhysicsReplicationCache->GetStateFromReplicationCache(PhysicsObject, ServerFrame);
 }
 
 void FPhysScene_Chaos::RegisterForReplicationCache(UPrimitiveComponent* RootComponent)

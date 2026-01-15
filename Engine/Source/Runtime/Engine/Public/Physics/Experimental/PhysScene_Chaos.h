@@ -290,6 +290,9 @@ public:
 	/** Get cached state for replication, if no state is cached RegisterForReplicationCache() is called */
 	ENGINE_API const FRigidBodyState* GetStateFromReplicationCache(UPrimitiveComponent* RootComponent, int& ServerFrame);
 	
+	/** Get cached state for replication, if no state is cached RegisterForReplicationCache() is called */
+	ENGINE_API const FRigidBodyState* GetStateFromReplicationCache(Chaos::FPhysicsObjectHandle PhysicsObject, int& ServerFrame);
+
 	/** Register a component for physics replication state caching, the component will deregister automatically if cache is not accessed within timelimit set by CVar: np2.ReplicationCache.LingerForNSeconds */
 	ENGINE_API void RegisterForReplicationCache(UPrimitiveComponent* RootComponent);
 
