@@ -41,7 +41,8 @@ void UGeometryCollectionBlueprintLibrary::SetCustomDepthStencil(UGeometryCollect
 {
 	if (IGeometryCollectionCustomDataInterface* CustomRenderer = GetCustomRenderer(GeometryCollectionComponent))
 	{
-		CustomRenderer->SetRenderCustomDepthStencil(GeometryCollectionComponent, bEnable, CustomStencilValue);
+		CustomRenderer->SetRenderCustomDepthStencil(bEnable, CustomStencilValue);
+		GeometryCollectionComponent->RefreshCustomRenderer();
 	}
 }
 

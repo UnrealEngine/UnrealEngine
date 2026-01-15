@@ -93,5 +93,5 @@ public:
 	virtual void SetCustomInstanceData(FName CustomDataName, float CustomDataValue) = 0;
 
 	/** Enable or disable custom depth writing and, if enabled, the value written to the stencil buffer. The value will be set for all instances the renderer is spawning. */
-	virtual void SetRenderCustomDepthStencil(UGeometryCollectionComponent* GeometryCollectionComponent, bool bEnable, int32 CustomStencilValue) = 0;
+	virtual void SetRenderCustomDepthStencil(bool bEnable, int32 CustomStencilValue) = 0;
 };
