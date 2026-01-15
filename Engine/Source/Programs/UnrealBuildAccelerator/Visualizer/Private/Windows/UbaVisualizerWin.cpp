@@ -802,7 +802,7 @@ namespace uba
 					//if (!m_traceView.finished && m_scrollPosX <= minScroll)
 					//	m_autoScroll = true;
 
-					if (oldBoxHeight < newBoxHeight)
+					if (oldBoxHeight != newBoxHeight)
 						DirtyBitmaps(true);
 					else if (m_config.ShowReadWriteColors)
 						for (auto& session : m_traceView.sessions)
