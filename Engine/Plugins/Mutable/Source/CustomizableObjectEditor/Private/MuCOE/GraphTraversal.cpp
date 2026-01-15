@@ -808,6 +808,11 @@ void GetNodeGroupObjectNodeMappingImmersive(UCustomizableObject* Object, IAssetR
 		}
 	}
 	
+	if (ArrayReferenceNames.IsEmpty())
+	{
+		return;
+	}
+
 	Filter.ClassPaths.Add(UCustomizableObject::StaticClass()->GetClassPathName());
 	
 	TArray<FAssetData> ArrayAssetData;
