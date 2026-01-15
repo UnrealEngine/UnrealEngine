@@ -907,10 +907,10 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 
-	static bool Def(FRunningContext Context, FTrail& Trail, VValue ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
+	static ECompares Def(FRunningContext Context, FTrail& Trail, VValue ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
 	{
 		// The comparison returns equal if we encounter a placeholder
-		ECompares Cmp = VValue::Equal(Context, ResultSlot, Value, [&](VValue Left, VValue Right) {
+		return VValue::Equal(Context, ResultSlot, Value, [&](VValue Left, VValue Right) {
 			// Given how the interpreter is structured, we know these must be resolved
 			// to placeholders. They can't be pointing to values or we should be using
 			// the value they point to.
@@ -934,20 +934,19 @@ class AUTORTFM_DISABLE FInterpreter
 				AddSuspension(Context, SuspensionsToFire, Right.GetRootPlaceholder().SetValue(Context, Left));
 			}
 		});
-		return Cmp == ECompares::Eq;
 	}
 
-	bool Def(FTrail& Trail, VValue ResultSlot, VValue Value)
+	ECompares Def(FTrail& Trail, VValue ResultSlot, VValue Value)
 	{
 		return Def(Context, Trail, ResultSlot, Value, UnblockedSuspensionQueue);
 	}
 
-	bool Def(FTrail& Trail, const TWriteBarrier<VValue>& ResultSlot, VValue Value)
+	ECompares Def(FTrail& Trail, const TWriteBarrier<VValue>& ResultSlot, VValue Value)
 	{
 		return Def(Trail, GetOperand(ResultSlot), Value);
 	}
 
-	V_FORCEINLINE static bool Def(FRunningContext Context, FTrail& Trail, VRestValue& ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
+	V_FORCEINLINE static ECompares Def(FRunningContext Context, FTrail& Trail, VRestValue& ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
 	{
 		// TODO: This needs to consider split depth eventually.
 		if (LIKELY(ResultSlot.CanDefQuickly()))
@@ -955,39 +954,39 @@ class AUTORTFM_DISABLE FInterpreter
 			// Note: once `Move` no longer immediately follows `Reset`, this
 			// `Set` will need to be `SetTrailed`.
 			ResultSlot.Set(Context, Value);
-			return true;
+			return ECompares::Eq;
 		}
 		return Def(Context, Trail, ResultSlot.Get(Context), Value, SuspensionsToFire);
 	}
 
-	V_FORCEINLINE bool Def(FTrail& Trail, VRestValue& ResultSlot, VValue Value)
+	V_FORCEINLINE ECompares Def(FTrail& Trail, VRestValue& ResultSlot, VValue Value)
 	{
 		return Def(Context, Trail, ResultSlot, Value, UnblockedSuspensionQueue);
 	}
 
-	V_FORCEINLINE static bool DefTrailed(FRunningContext Context, FTrail& Trail, VRestValue& ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
+	V_FORCEINLINE static ECompares DefTrailed(FRunningContext Context, FTrail& Trail, VRestValue& ResultSlot, VValue Value, VSuspension*& SuspensionsToFire)
 	{
 		// TODO: This needs to consider split depth eventually.
 		if (LIKELY(ResultSlot.CanDefQuickly()))
 		{
 			ResultSlot.SetTrailed(Context, Trail, Value);
-			return true;
+			return ECompares::Eq;
 		}
 		return Def(Context, Trail, ResultSlot.Get(Context), Value, SuspensionsToFire);
 	}
 
-	V_FORCEINLINE bool DefTrailed(FTrail& Trail, VRestValue& ResultSlot, VValue Value)
+	V_FORCEINLINE ECompares DefTrailed(FTrail& Trail, VRestValue& ResultSlot, VValue Value)
 	{
 		return DefTrailed(Context, Trail, ResultSlot, Value, UnblockedSuspensionQueue);
 	}
 
-	V_FORCEINLINE bool Def(FTrail& Trail, FRegisterIndex ResultSlot, VValue Value)
+	V_FORCEINLINE ECompares Def(FTrail& Trail, FRegisterIndex ResultSlot, VValue Value)
 	{
 		return Def(Trail, State.Frame->Registers[ResultSlot.Index], Value);
 	}
 
 	// Never used as an actual instruction operand- just for CallSetter to ignore a return value.
-	V_FORCEINLINE bool Def(FTrail& Trail, VRestValue* ResultSlot, VValue Value)
+	V_FORCEINLINE ECompares Def(FTrail& Trail, VRestValue* ResultSlot, VValue Value)
 	{
 		if (ResultSlot)
 		{
@@ -995,11 +994,11 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		else
 		{
-			return true;
+			return ECompares::Eq;
 		}
 	}
 
-	static bool Def(FRunningContext Context, FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value, VSuspension*& SuspensionsToFire)
+	static ECompares Def(FRunningContext Context, FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value, VSuspension*& SuspensionsToFire)
 	{
 		if (ReturnSlot.Kind == VReturnSlot::EReturnKind::RestValue)
 		{
@@ -1009,7 +1008,7 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 			else
 			{
-				return true;
+				return ECompares::Eq;
 			}
 		}
 		else
@@ -1019,7 +1018,7 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 
-	bool Def(FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value)
+	ECompares Def(FTrail& Trail, VReturnSlot& ReturnSlot, VValue Value)
 	{
 		return Def(Context, Trail, ReturnSlot, Value, UnblockedSuspensionQueue);
 	}
@@ -1419,10 +1418,19 @@ class AUTORTFM_DISABLE FInterpreter
 		ENQUEUE_SUSPENSION(Value);       \
 	}
 
-#define DEF(Result, Value)                    \
-	if (!Def(GetTrailFor(Op), Result, Value)) \
-	{                                         \
-		FAIL();                               \
+#define DEF(Result, Value)                       \
+	switch (Def(GetTrailFor(Op), Result, Value)) \
+	{                                            \
+		case ECompares::Eq:                      \
+			break;                               \
+		case ECompares::Neq:                     \
+			FAIL();                              \
+		case ECompares::Undecidable:             \
+			V_DIE("Undecidable unification");    \
+		case ECompares::RuntimeError:            \
+			RUNTIME_ERROR();                     \
+		default:                                 \
+			VERSE_UNREACHABLE();                 \
 	}
 
 #define OP_RESULT_HELPER(Result)                  \
@@ -3005,8 +3013,8 @@ class AUTORTFM_DISABLE FInterpreter
 
 		if (StructShape)
 		{
-			const bool bEqual = DefTrailed(GetTrailFor(Op), *StructShape, *Shape);
-			V_DIE_UNLESS(bEqual);
+			ECompares Compares = DefTrailed(GetTrailFor(Op), *StructShape, *Shape);
+			V_DIE_UNLESS(Compares == ECompares::Eq);
 
 			if (GUObjectArray.IsDisregardForGC(Struct))
 			{
@@ -3351,8 +3359,8 @@ class AUTORTFM_DISABLE FInterpreter
 
 						UVerseClass::RenameDefaultSubobjects(Object);
 
-						bool bEqual = DefTrailed(GetTrailFor(Op), VerseClass->ConstructedDefaultObject, Object);
-						V_DIE_UNLESS(bEqual);
+						ECompares Compares = DefTrailed(GetTrailFor(Op), VerseClass->ConstructedDefaultObject, Object);
+						V_DIE_UNLESS(Compares == ECompares::Eq);
 					}
 				}
 			}
@@ -5385,11 +5393,31 @@ class AUTORTFM_DISABLE FInterpreter
 	BEGIN_OP_CASE(Move)
 	{
 		// TODO SOL-4459: This doesn't work with leniency and failure. For example,
-		// if both Dest/Source are placeholders, failure will never be associated
-		// to this Move, but that can't be right.
+		// if both Dest/Source are placeholders of split depth not of the current
+		// context, a suspension should be enqueued on both `Dest` and `Source`.
 		DEF(Op.Dest, GetOperand(Op.Source));
 	}
 	END_OP_CASE(Move)
+
+	BEGIN_OP_CASE(MoveNonComparable)
+	{
+		// TODO SOL-4459: This doesn't work with leniency and failure. For example,
+		// if both Dest/Source are placeholders of split depth not of the current
+		// context, a suspension should be enqueued on both `Dest` and `Source`.
+		switch (Def(GetTrailFor(Op), Op.Dest, GetOperand(Op.Source)))
+		{
+			case ECompares::Eq:
+				break;
+			case ECompares::Neq:
+			case ECompares::Undecidable:
+				FAIL();
+			case ECompares::RuntimeError:
+				RUNTIME_ERROR();
+			default:
+				VERSE_UNREACHABLE();
+		}
+	}
+	END_OP_CASE(MoveNonComparable)
 
 	BEGIN_OP_CASE(ResetNonTrailed)
 	{
@@ -5714,7 +5742,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 			ResumeAwaiter(Awaiter);
 			Task->ExecNativeDefer(Context);
-			if (!Def(GetTrailFor(Op), Task->ResumeSlot, Result))
+			if (Def(GetTrailFor(Op), Task->ResumeSlot, Result) != ECompares::Eq)
 			{
 				V_DIE("Failed unifying the result of `Await` or `Cancel`");
 			}
@@ -6594,10 +6622,20 @@ public:
 		Task.ExecNativeDefer(Context);
 
 		bool bExecute = true;
-		if (!FInterpreter::Def(Context, Interpreter.FailureContext()->Trail, Task.ResumeSlot, ResumeArgument, Interpreter.UnblockedSuspensionQueue))
+		switch (FInterpreter::Def(Context, Interpreter.FailureContext()->Trail, Task.ResumeSlot, ResumeArgument, Interpreter.UnblockedSuspensionQueue))
 		{
-			Interpreter.Fail(*Interpreter.FailureContext());
-			bExecute = Interpreter.UnwindIfNeeded();
+			case ECompares::Eq:
+				break;
+			case ECompares::Neq:
+				Interpreter.Fail(*Interpreter.FailureContext());
+				bExecute = Interpreter.UnwindIfNeeded();
+				break;
+			case ECompares::Undecidable:
+				V_DIE("Undecidable unification");
+			case ECompares::RuntimeError:
+				return FOpResult::Error;
+			default:
+				VERSE_UNREACHABLE();
 		}
 
 		FOpResult::EKind Result = FOpResult::Return;

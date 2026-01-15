@@ -119,8 +119,7 @@ void VCell::ConductCensusImpl()
 
 ECompares VCell::EqualImpl(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder)
 {
-	V_DIE("VCell subtype without `EqualImpl` override called! Either this type should have an override "
-		  "if comparable OR a non-comparable type is being compared which is an error.");
+	return ECompares::Undecidable;
 }
 
 uint32 VCell::GetTypeHashImpl()

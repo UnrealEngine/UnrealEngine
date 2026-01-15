@@ -866,6 +866,10 @@ namespace UnrealBuildTool
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Source", Role.Use);
 
+			Inst("MoveNonComparable")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Source", Role.Use);
+
 			// Reset and ResetNonTrailed must have identical layout.  See
 			// AnalyzeAndTransformResets.
 			Inst("Reset")

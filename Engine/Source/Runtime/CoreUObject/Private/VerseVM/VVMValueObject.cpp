@@ -30,7 +30,30 @@ ECompares VValueObject::EqualImpl(FAllocationContext Context, VCell* Other, cons
 {
 	if (!IsStruct())
 	{
-		return (this == Other) ? ECompares::Eq : ECompares::Neq;
+		// Consider X = X to decidably succeed.  This matches `VValue::Equal`.
+		if (this == Other)
+		{
+			return ECompares::Eq;
+		}
+		VValueObject* OtherValueObject = Other->DynamicCast<VValueObject>();
+		if (!OtherValueObject)
+		{
+			return ECompares::Neq;
+		}
+		if (OtherValueObject->IsStruct())
+		{
+			return ECompares::Neq;
+		}
+		VClass& Class = GetClass();
+		if (&Class != &OtherValueObject->GetClass())
+		{
+			return ECompares::Neq;
+		}
+		if (Class.IsUnique())
+		{
+			return ECompares::Neq;
+		}
+		return ECompares::Undecidable;
 	}
 
 	if (!Other->IsA<VObject>())

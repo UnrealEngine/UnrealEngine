@@ -171,6 +171,7 @@ struct VClass : VNamedType
 		Predicts = 1 << 8,
 		PersonaConstructible = 1 << 9,
 		CustomAttribute = 1 << 10,
+		Unique = 1 << 11,
 	};
 
 	EKind GetKind() const { return Kind; }
@@ -182,6 +183,7 @@ struct VClass : VNamedType
 	bool IsNativeStructWithObjectReferences() const { return EnumHasAllFlags(Flags, EFlags::NativeStructWithObjectReferences); }
 	bool IsPredicts() const { return EnumHasAllFlags(Flags, EFlags::Predicts); }
 	bool IsPersonaConstructible() const { return EnumHasAllFlags(Flags, EFlags::PersonaConstructible); }
+	bool IsUnique() const { return EnumHasAllFlags(Flags, EFlags::Unique); }
 
 	TArrayView<TWriteBarrier<VClass>> GetInherited() { return {Inherited, NumInherited}; }
 	VArchetype& GetArchetype() const { return *Archetype; }

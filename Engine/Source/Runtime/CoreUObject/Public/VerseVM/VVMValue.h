@@ -45,6 +45,7 @@ enum class ECompares : uint8
 {
 	Neq,
 	Eq,
+	Undecidable,
 	RuntimeError,
 };
 

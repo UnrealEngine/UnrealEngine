@@ -164,7 +164,7 @@ EComparability CInterface::GetComparability(CVisitSet& VisitSet) const
 // Only callable Phase > Deferred_Attributes
 bool CInterface::IsUnique() const
 {
-    if (_EffectAttributable.HasAttributeClass(GetProgram()._uniqueClass, GetProgram()))
+    if (_GeneralizedInterface->_EffectAttributable.HasAttributeClass(GetProgram()._uniqueClass, GetProgram()))
     {
         return true;
     }

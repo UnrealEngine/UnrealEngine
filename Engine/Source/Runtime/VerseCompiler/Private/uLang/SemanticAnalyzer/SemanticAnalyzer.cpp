@@ -18625,18 +18625,6 @@ private:
                         DataDefAst->SetValue(Move(NewValue.AsRef()));
                     }
 
-                    if (DataDefAst->_DataMember->IsLiveValue())
-                    {
-                        const CTypeBase* ValueType = DataDefAst->Value()->GetResultType(*_Program);
-                        if (!Constrain(DataDefAst->Value()->GetResultType(*_Program), &_Program->_comparableType))
-                        {
-                            AppendGlitch(
-                                *DataDefAst,
-                                EDiagnostic::ErrSemantic_IncompatibleArgument,
-                                CUTF8String("`live` requires a `comparable` right-hand side.  This right-hand side is of type %s.", *ValueType->AsCode()));
-                        }
-                    }
-
                     if (DataDefAst->_DataMember->IsVar() || DataDefAst->_DataMember->IsLive())
                     {
                         DataDefAst->SetValue(TSRef<CExprNewPointer>::New(
@@ -20021,18 +20009,6 @@ private:
                 "This assignment expects", "the assigned value"))
             {
                 Assignment.SetRhs(Move(NewRhs.AsRef()));
-            }
-
-            if (bIsLive)
-            {
-                const CTypeBase* RhsType = Assignment.Rhs()->GetResultType(*_Program);
-                if (!Constrain(RhsType, &_Program->_comparableType))
-                {
-                    AppendGlitch(
-                        Assignment,
-                        EDiagnostic::ErrSemantic_IncompatibleArgument,
-                        CUTF8String("`set live` requires a `comparable` right-hand side.  This right-hand side is of type %s.", *RhsType->AsCode()));
-                }
             }
 
             SEffectSet RequiredEffects = EffectSets::Transacts;
