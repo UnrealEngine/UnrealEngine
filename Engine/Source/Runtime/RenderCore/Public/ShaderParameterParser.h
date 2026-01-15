@@ -36,6 +36,15 @@ enum class EShaderParameterParserConfigurationFlags
 };
 ENUM_CLASS_FLAGS(EShaderParameterParserConfigurationFlags)
 
+enum class EParsedShaderParameterFlags : uint8
+{
+	None                = 0,
+	GloballyCoherent    = 1 << 0,
+	WasInRootParameters = 1 << 1,
+	IsGlobalParameter   = 1 << 2,
+};
+ENUM_CLASS_FLAGS(EParsedShaderParameterFlags)
+
 /** Validates and moves all the shader loose data parameter defined in the root scope of the shader into the root uniform buffer. */
 class FShaderParameterParser
 {
@@ -84,27 +93,20 @@ public:
 
 	struct FParsedShaderParameter
 	{
-	public:
 		/** Original information about the member. */
-		TEnumAsByte<EUniformBufferBaseType> BaseType{ UBMT_INVALID };
-		TEnumAsByte<EShaderPrecisionModifier::Type> PrecisionModifier{ EShaderPrecisionModifier::Invalid };
+		EUniformBufferBaseType BaseType{ UBMT_INVALID };
+		EShaderPrecisionModifier::Type PrecisionModifier{ EShaderPrecisionModifier::Invalid };
 		uint32 NumRows = 0u;
 		uint32 NumColumns = 0u;
 		uint32 MemberSize = 0u;
+
+		/** Offset the member should be in the constant buffer. */
+		int32 ConstantBufferOffset = 0;
 
 		/** Information found about the member when parsing the preprocessed code. */
 		FStringView ParsedName; /** View into FShaderParameterParser::OriginalParsedShader */
 		FStringView ParsedType; /** View into FShaderParameterParser::OriginalParsedShader */
 		FStringView ParsedArraySize; /** View into FShaderParameterParser::OriginalParsedShader */
-
-		/** Offset the member should be in the constant buffer. */
-		int32 ConstantBufferOffset = 0;
-
-		/* Returns whether the shader parameter has been found when parsing. */
-		bool IsFound() const
-		{
-			return !ParsedType.IsEmpty();
-		}
 
 		int32 ParsedPragmaLineOffset = 0;
 		int32 ParsedLineOffset = 0;
@@ -113,15 +115,18 @@ public:
 		int32 ParsedCharOffsetStart = INDEX_NONE;
 		int32 ParsedCharOffsetEnd = INDEX_NONE;
 
+		/** Only set when parameter needs to be moved to the root constant buffer. */
+		EShaderParameterType RootCBParameterType{};
+
 		EBindlessConversionType BindlessConversionType{};
-		EShaderParameterType ConstantBufferParameterType{};
-
-		bool bGloballyCoherent = false;
-		bool bIsBindable = false;
-
 		EShaderCodeResourceBindingType ParsedTypeDecl = EShaderCodeResourceBindingType::Invalid;
+		EParsedShaderParameterFlags Flags{};
 
-		friend class FShaderParameterParser;
+		/* Returns whether the shader parameter has been found when parsing. */
+		bool IsFound() const
+		{
+			return !ParsedType.IsEmpty();
+		}
 	};
 
 	FShaderParameterParser() = delete;
@@ -245,8 +250,8 @@ protected:
 
 	bool bBindlessEnabled = false;
 
-	/** Indicates that parameters should be moved to the root cosntant buffer. */
-	bool bNeedToMoveToRootConstantBuffer = false;
+	/** Indicates that parameters should be moved to the root constant buffer. */
+	bool bMoveGlobalsToRootCB = false;
 
 	/** Indicates that parameters were actually moved to the root constant buffer. */
 	bool bMovedLoosedParametersToRootConstantBuffer = false;
