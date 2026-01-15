@@ -39,7 +39,7 @@ namespace Nanite
 
 		void RequestUpdates(const TMap<uint32, uint32>& InUpdateRequests);
 
-		void Update();
+		void Update(FRHICommandListBase& RHICmdList);
 
 		void UpdateStreaming(FRDGBuilder& GraphBuilder, TConstArrayView<FViewInfo> Views, FSceneUniformBuffer& SceneUniformBuffer, FIntPoint RasterTextureSize);
 

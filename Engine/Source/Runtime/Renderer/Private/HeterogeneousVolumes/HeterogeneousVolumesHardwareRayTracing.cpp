@@ -170,7 +170,7 @@ void GenerateRayTracingGeometryInstance(
 
 	GeometryInitializer.Segments.Add(Segment);
 	GeometryInitializer.TotalPrimitiveCount = Segment.NumPrimitives;
-	RayTracingGeometries.Add(RHICreateRayTracingGeometry(GeometryInitializer));
+	RayTracingGeometries.Add(GraphBuilder.RHICmdList.CreateRayTracingGeometry(GeometryInitializer));
 	RayTracingTransforms.Add(HeterogeneousVolumeInterface->GetLocalToWorld());
 }
 

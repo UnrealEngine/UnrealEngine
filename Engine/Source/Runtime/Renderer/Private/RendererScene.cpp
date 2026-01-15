@@ -6453,7 +6453,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	if (IsRayTracingEnabled(GetShaderPlatform()))
 	{
 		// Nanite raytracing manager update must run before GPUScene update since it can modify primitive data
-		Nanite::GRayTracingManager.Update();
+		Nanite::GRayTracingManager.Update(GraphBuilder.RHICmdList);
 	}
 #endif
 

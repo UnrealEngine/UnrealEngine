@@ -954,7 +954,7 @@ namespace Nanite
 		ToUpdate.Empty();
 	}
 
-	void FRayTracingManager::Update()
+	void FRayTracingManager::Update(FRHICommandListBase& RHICmdList)
 	{
 		const bool bUsingNaniteRayTracing = GetRayTracingMode() != ERayTracingMode::Fallback;
 
@@ -1128,7 +1128,7 @@ namespace Nanite
 						Initializer.TotalPrimitiveCount += Segment.NumPrimitives;
 					}
 
-					FRayTracingGeometryRHIRef RayTracingGeometryRHI = RHICreateRayTracingGeometry(Initializer);
+					FRayTracingGeometryRHIRef RayTracingGeometryRHI = RHICmdList.CreateRayTracingGeometry(Initializer);
 
 					if (ScheduledBuildsNumPrimitives < GNaniteRayTracingMaxBuiltPrimitivesPerFrame)
 					{
