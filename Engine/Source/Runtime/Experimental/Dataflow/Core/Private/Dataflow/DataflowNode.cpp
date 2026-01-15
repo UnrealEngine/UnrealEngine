@@ -1611,6 +1611,15 @@ bool FDataflowNode::SetOutputConcreteType(const UE::Dataflow::FConnectionReferen
 	return SetConnectionConcreteType(FindOutput(OutputReference), NewType);
 }
 
+bool FDataflowNode::SetOutputConnectionConcreteType(FDataflowConnection* Output, FName NewType)
+{
+	if (Output && Output->GetOwningNode() == this && Output->GetDirection() == UE::Dataflow::FPin::EDirection::OUTPUT)
+	{
+		return SetConnectionConcreteType(Output, NewType);
+	}
+	return false;
+}
+
 bool FDataflowNode::SetAllConnectionConcreteType(FName NewType)
 {
 	bool bChanged = false;

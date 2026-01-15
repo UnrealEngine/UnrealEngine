@@ -110,6 +110,52 @@ void UDataflowSchema::GetContextMenuActions(class UToolMenu* Menu, class UGraphN
 		{
 			if (FDataflowConnection* Connection = UDataflowEdNode::GetConnectionFromPin(Context->Pin))
 			{
+				if (Connection->IsAnyType() && !Connection->IsTypeLocked())
+				{
+					TArray<FName> SupportedTypes;
+					Connection->GetSupportedTypes(SupportedTypes);
+					if (SupportedTypes.Num() > 0)
+					{
+						FToolMenuSection& Section = Menu->AddSection("DataflowSchema_PinContextMenu_SectionTypes", LOCTEXT("DataflowSchema_PinContextMenu_SectionTypes_Text", "Compatible Types"));
+						for (FName SupportedType : SupportedTypes)
+						{
+							Section.AddMenuEntry(
+								SupportedType,
+								FText::Format(LOCTEXT("PinConvertType_Label", "Convert to {0}"), FText::FromName(SupportedType)),
+								FText::Format(LOCTEXT("PinConvertType_Tooltip", "Convert the output type {0}"), FText::FromName(SupportedType)),
+								FSlateIcon(),
+								FUIAction(
+									// Fine to capture raw pointers because the lifetime of teh menu is shorter than the connection and node lifetime
+									FExecuteAction::CreateLambda([SupportedType, Connection, EdNode]()
+										{
+											if (FDataflowNode* Node = Connection->GetOwningNode())
+											{
+												Node->SetOutputConnectionConcreteType(Connection, SupportedType);
+												Node->NotifyConnectionTypeChanged(Connection);
+
+												// teh context only gives a const node, but we need to update the pins 
+												if (UDataflowEdNode* MutableEdNode = const_cast<UDataflowEdNode*>(EdNode))
+												{
+													MutableEdNode->UpdatePinsFromDataflowNode();
+												}
+											}
+										}),
+									// Fine to capture raw pointers because the lifetime of teh menu is shorter than the connection and node lifetime
+									FCanExecuteAction::CreateLambda([SupportedType, Connection]()
+										{
+											return (Connection 
+												&& !Connection->IsTypeLocked() 
+												&& !Connection->IsConnected() 
+												&& Connection->GetType() != SupportedType
+												&& !Connection->IsAnytypeDependencyConnected()
+												);
+										})
+								)
+							);
+						}
+					}
+				}
+
 				FToolMenuSection& Section = Menu->AddSection("DataflowSchema_PinContextMenu_SectionDebug", LOCTEXT("DataflowSchema_PinContextMenu_SectionDebug_Text", "Debug"));
 				const bool bConnectionWatched = EdNode->IsConnectionWatched(*Connection);
 				Section.AddMenuEntry(bConnectionWatched? FGraphEditorCommands::Get().StopWatchingPin: FGraphEditorCommands::Get().StartWatchingPin);

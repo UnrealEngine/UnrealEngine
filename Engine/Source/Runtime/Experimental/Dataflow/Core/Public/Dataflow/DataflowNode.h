@@ -786,6 +786,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// returns true if the output type was changed successfully
 	DATAFLOWCORE_API bool SetOutputConcreteType(const UE::Dataflow::FConnectionReference& OutputReference, FName NewType);
 
+	// returns true if the output type was changed successfully
+	DATAFLOWCORE_API bool SetOutputConnectionConcreteType(FDataflowConnection* Output, FName NewType);
+
 	/** Check if any connection matching a specific type dependency group are connected */
 	DATAFLOWCORE_API bool IsAnytypeDependencyConnected(FName DependencyGroup, const FDataflowConnection* IgnoreConnection = nullptr) const;
 

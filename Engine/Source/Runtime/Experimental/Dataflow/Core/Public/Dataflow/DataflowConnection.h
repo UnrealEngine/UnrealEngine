@@ -270,6 +270,13 @@ public:
 	DATAFLOWCORE_API void SetTypePolicy(IDataflowTypePolicy* InTypePolicy);
 	DATAFLOWCORE_API bool SupportsType(FName InType) const;
 
+	/**
+	* return the short list of supported types
+	* if the type of the connection is a broad anytype and that the list of supported type is not finite, then nothing is returned
+	*/
+	DATAFLOWCORE_API void GetSupportedTypes(TArray<FName>& OutSupportedTypes) const;
+
+
 	DATAFLOWCORE_API FDataflowConnection& SetTypeDependencyGroup(FName DependencyGroupName);
 	FName GetTypeDependencyGroup() const { return TypeDependencyGroup;	}
 

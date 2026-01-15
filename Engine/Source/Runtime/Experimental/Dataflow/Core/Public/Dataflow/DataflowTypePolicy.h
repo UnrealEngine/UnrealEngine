@@ -104,7 +104,12 @@ UE_DATAFLOW_POLICY_DECLARE_TYPENAME(FDataflowCurveSelection)
 
 struct IDataflowTypePolicy
 {
+	// Check if a specific type if supported 
 	virtual bool SupportsType(FName Type) const = 0;
+
+	// Add the supported list of types if there's a short list of them 
+	// for full anytype, no types will be added to the array
+	virtual void GetSupportedTypes(TArray<FName>& OutSupportedTypes) const {};
 };
 
 struct FDataflowAllTypesPolicy : public IDataflowTypePolicy
@@ -139,6 +144,16 @@ struct TDataflowSingleTypePolicy : public IDataflowTypePolicy
 	static bool SupportsTypeStatic(FName InType)
 	{
 		return (InType == TypeName);
+	}
+
+	virtual void GetSupportedTypes(TArray<FName>& OutSupportedTypes) const override
+	{
+		GetSupportedTypesStatic(OutSupportedTypes);
+	}
+
+	static void GetSupportedTypesStatic(TArray<FName>& OutSupportedTypes)
+	{
+		OutSupportedTypes.Add(TypeName);
 	}
 
 	template <typename TVisitor>
@@ -199,6 +214,12 @@ struct TDataflowMultiTypePolicy<T, TTypes...>: public TDataflowMultiTypePolicy<T
 	{
 		return TDataflowSingleTypePolicy<T>::SupportsTypeStatic(InType)
 			|| Super::SupportsTypeStatic(InType);
+	}
+
+	virtual void GetSupportedTypes(TArray<FName>& OutSupportedTypes) const override
+	{
+		Super::GetSupportedTypes(OutSupportedTypes);
+		TDataflowSingleTypePolicy<T>::GetSupportedTypesStatic(OutSupportedTypes);
 	}
 
 	template <typename TVisitor>

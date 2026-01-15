@@ -129,6 +129,14 @@ bool FDataflowConnection::SupportsType(FName InType) const
 	return (InType == GetType());
 }
 
+void FDataflowConnection::GetSupportedTypes(TArray<FName>& OutSupportedTypes) const
+{
+	if (bIsAnyType && TypePolicy)
+	{
+		TypePolicy->GetSupportedTypes(OutSupportedTypes);
+	}
+}
+
 void FDataflowConnection::ForceTypeDependencyGroup(FName InTypeDependencyGroup)
 {
 	if (IsAnyType())
