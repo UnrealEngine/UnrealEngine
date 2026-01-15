@@ -13,4 +13,5 @@ class UUAFLayeringEditorMode : public UEdMode
 public:
 	const static FEditorModeID EM_UAFLayeringMode;
 	
+	UUAFLayeringEditorMode();
 };
