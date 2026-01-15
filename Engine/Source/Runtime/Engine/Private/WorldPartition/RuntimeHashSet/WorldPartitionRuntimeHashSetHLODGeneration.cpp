@@ -256,28 +256,9 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 				StandaloneHLODWorldPartition->SetDefaultHLODLayer(nullptr);
 
 				// Create RuntimePartitions setup in the Standalone HLOD world based on the source world
-				if (UWorldPartitionRuntimeHashSet* SourceWorldHash = Cast<UWorldPartitionRuntimeHashSet>(WorldPartition->RuntimeHash))
+				if (!StandaloneHLODWorldPartition->RuntimeHash->CopyGridSetupFrom(WorldPartition->RuntimeHash))
 				{
-					if (UWorldPartitionRuntimeHashSet* StandaloneHLODWorldHash = Cast<UWorldPartitionRuntimeHashSet>(StandaloneHLODWorld->GetWorldPartition()->RuntimeHash))
-					{
-						TArray<FRuntimePartitionDesc>& StandaloneHLODWorldRuntimePartitions = StandaloneHLODWorldHash->RuntimePartitions;
-						StandaloneHLODWorldRuntimePartitions.Empty();
-						
-						for (FRuntimePartitionDesc& SourcePartitionDesc : SourceWorldHash->RuntimePartitions)
-						{
-							FRuntimePartitionDesc& PartitionDesc = StandaloneHLODWorldRuntimePartitions.AddDefaulted_GetRef();
-							PartitionDesc.Name = SourcePartitionDesc.Name;
-							PartitionDesc.MainLayer = DuplicateObject<URuntimePartition>(SourcePartitionDesc.MainLayer, StandaloneHLODWorldHash);
-
-							for (FRuntimePartitionHLODSetup& SourceHLODSetup : SourcePartitionDesc.HLODSetups)
-							{
-								FRuntimePartitionHLODSetup& HLODSetup = PartitionDesc.HLODSetups.AddDefaulted_GetRef();
-								HLODSetup.Name = SourceHLODSetup.Name;
-								HLODSetup.HLODLayers = SourceHLODSetup.HLODLayers;
-								HLODSetup.PartitionLayer = DuplicateObject<URuntimePartition>(SourceHLODSetup.PartitionLayer, StandaloneHLODWorldHash);
-							}
-						}
-					}
+					UE_LOG(LogWorldPartition, Warning, TEXT("Standalone HLOD World Init - failed to copy grid setup from the source world"));
 				}
 
 				// Save World Data Layers Package

@@ -1243,6 +1243,45 @@ int32 UWorldPartitionRuntimeHashSet::ComputeHLODHierarchyDepth() const
 	return MaxHLODDepth;
 }
 
+FName UWorldPartitionRuntimeHashSet::ResolveRuntimeGridNameForHLODLayer(FName RuntimeGrid, const FSoftObjectPath& HLODLayerPath) const
+{
+	if (const URuntimePartition* RuntimePartition = ResolveRuntimePartitionForHLODLayer(RuntimeGrid, HLODLayerPath))
+	{
+		if (!RuntimePartition->SupportsHLODs())
+		{
+			return NAME_None;
+		}
+
+		return FName(RuntimeGrid.ToString() + TEXT(":") + RuntimePartition->Name.ToString());
+	}
+	return NAME_None;
+}
+
+bool UWorldPartitionRuntimeHashSet::CopyGridSetupFrom(const UWorldPartitionRuntimeHash* Other)
+{
+	if (const UWorldPartitionRuntimeHashSet* OtherHashSet = Cast<UWorldPartitionRuntimeHashSet>(Other))
+	{
+		RuntimePartitions.Empty();
+
+		for (const FRuntimePartitionDesc& SourcePartitionDesc : OtherHashSet->RuntimePartitions)
+		{
+			FRuntimePartitionDesc& PartitionDesc = RuntimePartitions.AddDefaulted_GetRef();
+			PartitionDesc.Name = SourcePartitionDesc.Name;
+			PartitionDesc.MainLayer = DuplicateObject<URuntimePartition>(SourcePartitionDesc.MainLayer, this);
+
+			for (const FRuntimePartitionHLODSetup& SourceHLODSetup : SourcePartitionDesc.HLODSetups)
+			{
+				FRuntimePartitionHLODSetup& HLODSetup = PartitionDesc.HLODSetups.AddDefaulted_GetRef();
+				HLODSetup.Name = SourceHLODSetup.Name;
+				HLODSetup.HLODLayers = SourceHLODSetup.HLODLayers;
+				HLODSetup.PartitionLayer = DuplicateObject<URuntimePartition>(SourceHLODSetup.PartitionLayer, this);
+			}
+		}
+		return true;
+	}
+	return false;
+}
+
 UWorldPartitionRuntimeHashSet::FCellUniqueId UWorldPartitionRuntimeHashSet::GetCellUniqueId(const URuntimePartition::FCellDescInstance& InCellDescInstance) const
 {
 	FCellUniqueId CellUniqueId;

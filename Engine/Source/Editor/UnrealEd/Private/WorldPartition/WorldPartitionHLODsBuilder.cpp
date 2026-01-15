@@ -51,7 +51,7 @@
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilitiesModule.h"
 #include "WorldPartition/HLOD/StandaloneHLODSubsystem.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
-#include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
+#include "WorldPartition/WorldPartitionRuntimeHash.h"
 
 #include "NavSystemConfigOverride.h"
 
@@ -355,23 +355,20 @@ bool UWorldPartitionHLODsBuilder::ShouldProcessAdditionalWorlds(UWorld* InWorld,
 	}
 
 	UWorldPartition* WP = InWorld->GetWorldPartition();
-	if (WP && WP->HasStandaloneHLOD())
+	if (WP && WP->HasStandaloneHLOD() && WP->RuntimeHash)
 	{
-		if (const UWorldPartitionRuntimeHashSet* WorldPartitionRuntimeHashSet = Cast<UWorldPartitionRuntimeHashSet>(WP->RuntimeHash))
+		FString FolderPath, PackagePrefix;
+		UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODFolderPathAndPackagePrefix(InWorld->GetPackage()->GetName(), FolderPath, PackagePrefix);
+
+		int32 HLODDepth = WP->RuntimeHash->ComputeHLODHierarchyDepth();
+
+		for (int32 HLODSetupIndex = 0; HLODSetupIndex < HLODDepth; HLODSetupIndex++)
 		{
-			FString FolderPath, PackagePrefix;
-			UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODFolderPathAndPackagePrefix(InWorld->GetPackage()->GetName(), FolderPath, PackagePrefix);
-
-			int32 HLODDepth = WorldPartitionRuntimeHashSet->ComputeHLODHierarchyDepth();
-
-			for (int32 HLODSetupIndex = 0; HLODSetupIndex < HLODDepth; HLODSetupIndex++)
-			{
-				const FString HLODLevelPackageName = FString::Printf(TEXT("%s/%s%d"), *FolderPath, *PackagePrefix, HLODSetupIndex);
-				OutPackageNames.Add(HLODLevelPackageName);
-			}
-
-			return true;
+			const FString HLODLevelPackageName = FString::Printf(TEXT("%s/%s%d"), *FolderPath, *PackagePrefix, HLODSetupIndex);
+			OutPackageNames.Add(HLODLevelPackageName);
 		}
+
+		return true;
 	}
 	return false;
 }

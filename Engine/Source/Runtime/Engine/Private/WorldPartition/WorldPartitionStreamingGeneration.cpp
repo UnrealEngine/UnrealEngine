@@ -41,7 +41,6 @@
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/StandaloneHLODActor.h"
 #include "WorldPartition/HLOD/StandaloneHLODSubsystem.h"
-#include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
 #include "WorldPartition/RuntimeHashSet/RuntimePartitionPersistent.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "WorldPartition/WorldPartitionRuntimeContainerResolving.h"
@@ -830,21 +829,10 @@ class FWorldPartitionStreamingGenerator
 
 	FName GetResolvedRuntimeGridForHLODLayer(FName RuntimeGrid, const FSoftObjectPath& HLODLayerPath) const
 	{
-		if (WorldPartitionContext)
+		if (WorldPartitionContext && WorldPartitionContext->RuntimeHash)
 		{
-			if (const UWorldPartitionRuntimeHashSet* HashSet = Cast<UWorldPartitionRuntimeHashSet>(WorldPartitionContext->RuntimeHash))
-			{
-				if (const URuntimePartition* RuntimePartition = HashSet->ResolveRuntimePartitionForHLODLayer(RuntimeGrid, HLODLayerPath))
-				{
-					if (RuntimePartition->IsA<URuntimePartitionPersistent>())
-					{
-						return NAME_None;
-					}
-					
-					FName GridName = RuntimeGrid.IsNone() ? DefaultGrid : RuntimeGrid;
-					return FName(GridName.ToString() + TEXT(":") + RuntimePartition->Name.ToString());
-				}
-			}
+			FName GridName = RuntimeGrid.IsNone() ? DefaultGrid : RuntimeGrid;
+			return WorldPartitionContext->RuntimeHash->ResolveRuntimeGridNameForHLODLayer(GridName, HLODLayerPath);
 		}
 		return NAME_None;
 	}

@@ -205,6 +205,10 @@ class UWorldPartitionRuntimeHash : public UObject
 	virtual FName GetDefaultGrid() const { return NAME_None; }
 	virtual bool IsValidGrid(FName GridName, const UClass* ActorClass) const { return false; }
 	virtual bool IsValidHLODLayer(FName GridName, const FSoftObjectPath& HLODLayerPath) const { return false; }
+	virtual void ForEachHLODLayer(TFunctionRef<bool(FName, FName, int32)> Func) const {}; // RuntimePartitionName, HLODSetupName, HLODSetupIndex
+	virtual int32 ComputeHLODHierarchyDepth() const { return 0; }
+	virtual FName ResolveRuntimeGridNameForHLODLayer(FName RuntimeGrid, const FSoftObjectPath& HLODLayerPath) const { return NAME_None; }
+	virtual bool CopyGridSetupFrom(const UWorldPartitionRuntimeHash* Other) { return false; }
 	virtual void DrawPreview() const {}
 
 	virtual bool HasStreamingContent() const { return false; }

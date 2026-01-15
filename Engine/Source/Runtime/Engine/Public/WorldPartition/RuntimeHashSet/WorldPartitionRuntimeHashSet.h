@@ -177,8 +177,6 @@ public:
 	ENGINE_API virtual void Draw3D(const TArray<FWorldPartitionStreamingSource>& Sources) const override;
 	ENGINE_API virtual const FGuid* GetStandaloneHLODActorSourceCellOverride(const FGuid& InActorGuid) const override;
 	ENGINE_API virtual const FGuid* GetCustomHLODActorSourceCellOverride(const FGuid& InActorGuid) const override;
-	ENGINE_API void ForEachHLODLayer(TFunctionRef<bool(FName, FName, int32)> Func) const; // RuntimePartitionName, HLODSetupName, HLODSetupIndex
-	ENGINE_API int32 ComputeHLODHierarchyDepth() const;
 
 #if WITH_EDITOR
 	// Streaming generation interface
@@ -190,6 +188,10 @@ public:
 	ENGINE_API virtual bool IsValidGrid(FName GridName, const UClass* ActorClass) const override;
 	ENGINE_API virtual bool IsValidHLODLayer(FName GridName, const FSoftObjectPath& HLODLayerPath) const override;
 	ENGINE_API virtual void DumpStateLog(FHierarchicalLogArchive& Ar) const override;
+	ENGINE_API virtual void ForEachHLODLayer(TFunctionRef<bool(FName, FName, int32)> Func) const override; // RuntimePartitionName, HLODSetupName, HLODSetupIndex
+	ENGINE_API virtual int32 ComputeHLODHierarchyDepth() const override;
+	ENGINE_API virtual FName ResolveRuntimeGridNameForHLODLayer(FName RuntimeGrid, const FSoftObjectPath& HLODLayerPath) const override;
+	ENGINE_API virtual bool CopyGridSetupFrom(const UWorldPartitionRuntimeHash* Other) override;
 #endif
 
 	// Helpers
