@@ -1125,7 +1125,7 @@ static EAssetActionStatus GetTextureFilterStatus(UTexture * Texture, ETextureAct
 	return Status;
 }
 
-bool UE::TextureAssetActionsInternal::GetTextureFilterEnabled( UTexture * Texture, ETextureAction Action, int ThresholdValue,
+bool GetTextureFilterEnabled( UTexture * Texture, ETextureAction Action, int ThresholdValue,
 		bool bNormalMapsKeep16bits , bool * bOutExcludedBecauseAlreadySatisfied)
 {
 	FString EnabledActionString;
