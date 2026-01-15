@@ -28,7 +28,8 @@ public:
 		, _OnValueChanged()
 		, _CtrlMultiplier(0.1f)
 		, _PreventThrottling(false)
-	{ }
+		, _ProcessMouseMoveImmediate(false)
+		{ }
 	
 		/** The current color selected by the user */
 		SLATE_ATTRIBUTE(FLinearColor, SelectedColor)
@@ -47,6 +48,9 @@ public:
 
 		/** If refresh requests for the viewport should happen for all value changes **/
 		SLATE_ARGUMENT(bool, PreventThrottling)
+
+		/** If mouse inputs should be processed immediately. This should be used when spawned in a Modal. */
+		SLATE_ARGUMENT(bool, ProcessMouseMoveImmediate)
 
 	SLATE_END_ARGS()
 	
@@ -113,6 +117,9 @@ private:
 
 	/** If refresh requests for the viewport should happen for all value changes **/
 	bool bPreventThrottling = false;
+
+	/** If mouse inputs should be processed immediately. This should be used when spawned in a Modal. */
+	bool bProcessMouseMoveImmediate = false;
 
 	/** Last Geometry to use after dragging. */
 	FGeometry LastGeometry;

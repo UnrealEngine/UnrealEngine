@@ -30,6 +30,7 @@ public:
 		, _OnValueChanged()
 		, _CtrlMultiplier(0.1f)
 		, _PreventThrottling(false)
+		, _ProcessMouseMoveImmediate(false)
 	{ }
 	
 		/** The current color selected by the user. */
@@ -50,8 +51,11 @@ public:
 		/** Multiplier to use when ctrl is held down */
 		SLATE_ATTRIBUTE(float, CtrlMultiplier)
 
-		/** If refresh requests for the viewport should happen for all value changes **/
+		/** If refresh requests for the viewport should happen for all value changes. */
 		SLATE_ARGUMENT(bool, PreventThrottling)
+
+		/** If mouse inputs should be processed immediately. This should be used when spawned in a Modal. */
+		SLATE_ARGUMENT(bool, ProcessMouseMoveImmediate)
 
 	SLATE_END_ARGS()
 	
@@ -104,6 +108,9 @@ protected:
 
 	/** If refresh requests for the viewport should happen for all value changes **/
 	bool bPreventThrottling = false;
+
+	/** If mouse inputs should be processed immediately. This should be used when spawned in a Modal. */
+	bool bProcessMouseMoveImmediate = false;
 
 private:
 

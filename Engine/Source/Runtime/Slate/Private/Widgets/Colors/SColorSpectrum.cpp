@@ -26,6 +26,7 @@ void SColorSpectrum::Construct( const FArguments& InArgs )
 	OnMouseCaptureEnd = InArgs._OnMouseCaptureEnd;
 	OnValueChanged = InArgs._OnValueChanged;
 	bPreventThrottling = InArgs._PreventThrottling;
+	bProcessMouseMoveImmediate = InArgs._ProcessMouseMoveImmediate;
 
 	CtrlMultiplier = InArgs._CtrlMultiplier;
 }
@@ -104,10 +105,17 @@ FReply SColorSpectrum::OnMouseMove( const FGeometry& MyGeometry, const FPointerE
 		LastSpectrumPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 	}
 
-	bHighPrecision = MouseEvent.IsControlDown();
-	LastGeometry = MyGeometry;
-	LastMouseEvent = MouseEvent;
+	if (bProcessMouseMoveImmediate)
+	{
+		ProcessMouseAction(MyGeometry, MouseEvent);
+	}
+	else
+	{
+		LastGeometry = MyGeometry;
+		LastMouseEvent = MouseEvent;
+	}
 
+	bHighPrecision = MouseEvent.IsControlDown();
 	if (bHighPrecision && !FSlateApplicationBase::Get().GetPlatformApplication()->IsUsingHighPrecisionMouseMode())
 	{
 		return FReply::Handled().UseHighPrecisionMouseMovement(SharedThis(this));
@@ -118,7 +126,7 @@ FReply SColorSpectrum::OnMouseMove( const FGeometry& MyGeometry, const FPointerE
 
 void SColorSpectrum::OnFinishedPointerInput()
 {
-	if (bDragging && !LastMouseEvent.GetCursorDelta().IsNearlyZero())
+	if (bDragging && !LastMouseEvent.GetCursorDelta().IsNearlyZero() && !bProcessMouseMoveImmediate)
 	{
 		ProcessMouseAction(LastGeometry, LastMouseEvent);
 		LastGeometry = FGeometry();
