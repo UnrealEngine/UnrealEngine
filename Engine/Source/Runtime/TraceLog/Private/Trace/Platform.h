@@ -34,8 +34,11 @@ TRACELOG_API uint64 TimeGetRelativeTimestamp();
 ////////////////////////////////////////////////////////////////////////////////
 UPTRINT	TcpSocketConnect(const ANSICHAR* Host, uint16 Port);
 UPTRINT	TcpSocketListen(uint16 Port);
-int32	TcpSocketAccept(UPTRINT Socket, UPTRINT& Out);
+int32	TcpSocketAccept(UPTRINT Socket, UPTRINT& Out, bool bAsNonBlocking = false);
 bool	TcpSocketHasData(UPTRINT Socket);
+int		TcpSocketNative(UPTRINT Socket);
+bool	TcpSocketPeerName(UPTRINT Socket, char* Name, uint32 NameSize);
+bool	TcpSocketSetNonBlocking(UPTRINT Socket, bool bNonBlocking);
 
 ////////////////////////////////////////////////////////////////////////////////
 int32	IoRead(UPTRINT Handle, void* Data, uint32 Size);
