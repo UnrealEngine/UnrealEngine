@@ -44,7 +44,7 @@ struct FHairStrandsVoxelData
 	FIntVector Resolution;
 	TArray<FData> Datas;
 
-	// Return the (closest) group index corresponding to position P
+	// Return the (closest) FData corresponding to position P
 	FData GetData(const FVector3f& P) const;
 	bool IsValid() const { return Datas.Num() > 0; }
 };
