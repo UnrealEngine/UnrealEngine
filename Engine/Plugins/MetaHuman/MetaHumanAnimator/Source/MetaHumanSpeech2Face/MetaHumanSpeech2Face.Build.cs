@@ -30,7 +30,6 @@ public class MetaHumanSpeech2Face : ModuleRules
 			"MetaHumanCore",
 			"SignalProcessing",
 			"MetaHumanCoreTech",
-			"MetaHumanFaceContourTracker",
 		});
 
 		if (Target.bBuildEditor == true)

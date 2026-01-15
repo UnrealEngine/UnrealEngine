@@ -2,12 +2,13 @@
 
 #include "AssetDefinition_MetaHumanFaceContourTracker.h"
 #include "MetaHumanFaceContourTrackerAsset.h"
+#include "MetaHumanCoreEditorModule.h"
 #include "MetaHumanAuthoringObjects.h"
 #include "Misc/MessageDialog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MetaHumanFaceContourTracker)
 
-#define LOCTEXT_NAMESPACE "AssetDefinition_MetaHumanFaceContourTracker"
+#define LOCTEXT_NAMESPACE "MetaHumanAuthoringObjects"
 
 FText UAssetDefinition_MetaHumanFaceContourTracker::GetAssetDisplayName() const
 {
@@ -26,10 +27,7 @@ TSoftClassPtr<UObject> UAssetDefinition_MetaHumanFaceContourTracker::GetAssetCla
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetaHumanFaceContourTracker::GetAssetCategories() const
 {
-	const FAssetCategoryPath MetaHumanAssetCategoryPath{ LOCTEXT("MetaHumanAssetCategoryLabel", "MetaHuman") };
-	const FAssetCategoryPath MetaHumanAdvancedAssetCategoryPath{ MetaHumanAssetCategoryPath.GetCategoryText(), LOCTEXT("MetaHumanAdvancedAssetCategoryLabel", "Advanced") };
-	static FAssetCategoryPath Categories[] = { MetaHumanAdvancedAssetCategoryPath };
-	return Categories;
+	return FModuleManager::GetModuleChecked<IMetaHumanCoreEditorModule>(TEXT("MetaHumanCoreEditor")).GetMetaHumanAdvancedAssetCategoryPath();
 }
 
 EAssetCommandResult UAssetDefinition_MetaHumanFaceContourTracker::OpenAssets(const FAssetOpenArgs& InOpenArgs) const

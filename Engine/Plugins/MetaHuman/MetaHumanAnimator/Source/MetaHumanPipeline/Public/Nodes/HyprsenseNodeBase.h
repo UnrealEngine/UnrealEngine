@@ -12,7 +12,7 @@
 #include "NNERuntimeGPU.h"
 #include "NNERuntimeCPU.h"
 
-#define UE_API METAHUMANLANDMARKTRACKING_API
+#define UE_API METAHUMANPIPELINE_API
 
 class UNeuralNetwork;
 

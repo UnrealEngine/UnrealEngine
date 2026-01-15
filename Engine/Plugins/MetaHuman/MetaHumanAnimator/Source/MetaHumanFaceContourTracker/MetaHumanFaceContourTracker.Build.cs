@@ -9,14 +9,15 @@ public class MetaHumanFaceContourTracker : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",
 			"CoreUObject",
-			"NNE"
+			"NNE",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Engine",
 			"Slate",
 			"SlateCore",
-			"Projects"
+			"Projects",
+			"MetaHumanCore",
 		});
 	}
 }
