@@ -444,6 +444,9 @@ public:
 		PushCommandsTask = {};
 	}
 
+	// This method is added for StateStream purposes and not to change to much code
+	ENGINE_API void PushChangesToStream();
+
 	// Call to insert a task to push commands when the game thread task completes.
 	ENGINE_API UE::Tasks::FTask AddPushCommandsTask(const UE::Tasks::FTask& PrerequisiteTask);
 
