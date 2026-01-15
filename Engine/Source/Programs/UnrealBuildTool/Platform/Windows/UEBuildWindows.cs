@@ -597,8 +597,7 @@ namespace UnrealBuildTool
 		public string? ModuleDefinitionFile;
 
 		/// <summary>
-		/// Specifies the path to a manifest file for the linker to embed. Defaults to the manifest in Engine/Build/Windows/Resources. Can be assigned to null
-		/// if the target wants to specify its own manifest.
+		/// Specifies the path to a manifest file for the linker to embed. Defaults to the manifest in Engine/Build/Windows/Resources.
 		/// </summary>
 		public string? ManifestFile;
 
@@ -730,6 +729,12 @@ namespace UnrealBuildTool
 		[RequiresUniqueBuildEnvironment]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings")]
 		public int DefaultStackSizeCommit;
+
+		/// <summary>
+		/// Whether the embedded manifest will indicate the application is DPI aware
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings")]
+		public bool bForceHighDPIInGameMode = false;
 
 		/// <summary>
 		/// Max number of slots FWindowsPlatformTLS::AllocTlsSlot can allocate.
@@ -949,13 +954,6 @@ namespace UnrealBuildTool
 		internal WindowsTargetRules(TargetRules Target)
 		{
 			this.Target = Target;
-
-			string Platform = Target.Platform.ToString();
-			if (Target.Platform == UnrealTargetPlatform.Win64 && !Target.Architecture.bIsX64)
-			{
-				Platform += "-arm64";
-			}
-			ManifestFile = FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "Resources", String.Format("Default-{0}.manifest", Platform)).FullName;
 		}
 	}
 
@@ -1315,7 +1313,7 @@ namespace UnrealBuildTool
 				Target.WindowsPlatform.Compiler = WindowsCompiler.Default;
 			}
 
-			if (Target.WindowsPlatform.bEnableInstrumentation) 
+			if (Target.WindowsPlatform.bEnableInstrumentation)
 			{
 				Target.WindowsPlatform.Compiler = WindowsCompiler.ClangInstrument;
 
@@ -1483,6 +1481,26 @@ namespace UnrealBuildTool
 			if (Target.WindowsPlatform.bEnableAddressSanitizer)
 			{
 				Target.StaticAllocator = StaticAllocatorType.Ansi;
+			}
+
+			if (Target.WindowsPlatform.ManifestFile == null)
+			{
+				string Suffix = Target.Platform.ToString();
+				switch (Target.Type)
+				{
+					case TargetType.Game:
+					case TargetType.Client:
+						if (Target.WindowsPlatform.bForceHighDPIInGameMode)
+						{
+							Suffix += "-dpiaware";
+						}
+						break;
+				}
+				if (Target.Platform == UnrealTargetPlatform.Win64 && !Target.Architecture.bIsX64)
+				{
+					Suffix += "-arm64";
+				}
+				Target.WindowsPlatform.ManifestFile = FileReference.Combine(Unreal.EngineDirectory, "Build", "Windows", "Resources", String.Format("Default-{0}.manifest", Suffix)).FullName;
 			}
 		}
 

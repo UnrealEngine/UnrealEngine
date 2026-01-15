@@ -25,9 +25,9 @@
     </application>
   </compatibility>
 
-  <!-- Allow paths longer than MAX_PATH (also requires enabling per-system via group policy or registry entry) -->
   <asmv3:application>
     <windowsSettings xmlns:ws2="http://schemas.microsoft.com/SMI/2016/WindowsSettings">
+      <!-- Allow paths longer than MAX_PATH (also requires enabling per-system via group policy or registry entry) -->
       <ws2:longPathAware>true</ws2:longPathAware>
     </windowsSettings>
   </asmv3:application>
