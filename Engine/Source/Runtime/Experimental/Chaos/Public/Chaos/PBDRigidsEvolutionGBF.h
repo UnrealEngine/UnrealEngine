@@ -181,8 +181,9 @@ namespace Chaos
 		/**
 		* Set the kinematic target for a particle. This will exist for only one tick - a new target must be set for the next tick if required.
 		* If called on a dynamic object, is equivalent to SetParticleTransform with bIsTeleport=false
+		* Returns true if the particle has been added to the moving kinematic particles list or the the active list.
 		*/
-		CHAOS_API void SetParticleKinematicTarget(FGeometryParticleHandle* ParticleHandle, const FKinematicTarget& NewKinematicTarget);
+		CHAOS_API bool SetParticleKinematicTarget(FGeometryParticleHandle* ParticleHandle, const FKinematicTarget& NewKinematicTarget);
 
 		/*
 		 * [EXPERIMENTAL] Apply a momentumless correction to the particle transform, usually as a result of a server correction.
