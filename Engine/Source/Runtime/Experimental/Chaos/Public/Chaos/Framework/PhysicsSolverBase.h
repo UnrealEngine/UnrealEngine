@@ -867,7 +867,7 @@ namespace Chaos
 		}
 
 		/** Return the interpolation lerp in case the resim is off */
-		static float NetworkPhysicsInterpolationLerp();
+		CHAOS_API static float NetworkPhysicsInterpolationLerp();
 
 		/** Get the standalone solver flag */
 		bool IsStandaloneSolver() const { return bIsStandaloneSolver;}
