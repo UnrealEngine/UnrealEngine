@@ -1919,7 +1919,7 @@ bool UGroomBindingAsset::RemoveHairGroupResourcesToDelete(FHairGroupResource& Ou
 FName UGroomBindingAsset::GetHairGroupResourcesMemberName()
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return GET_MEMBER_NAME_CHECKED(UGroomBindingAsset, GroupInfos);
+	return GET_MEMBER_NAME_CHECKED(UGroomBindingAsset, HairGroupResources);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
