@@ -13,7 +13,7 @@
 
 #include "SupressWarnings.h"
 
-#define UE_API METAHUMANPIPELINE_API
+#define UE_API METAHUMANLANDMARKTRACKING_API
 
 class UNeuralNetwork;
 

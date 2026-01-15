@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/SoftObjectPtr.h"
 
-#define UE_API METAHUMANCORE_API
+#define UE_API METAHUMANFACECONTOURTRACKER_API
 
 
 

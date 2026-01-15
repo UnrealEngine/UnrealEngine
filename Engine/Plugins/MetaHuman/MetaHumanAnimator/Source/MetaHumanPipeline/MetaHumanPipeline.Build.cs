@@ -14,6 +14,7 @@ public class MetaHumanPipeline : ModuleRules
 			"MetaHumanCoreTech",
 			"MetaHumanCoreTechLib",
 			"MetaHumanPipelineCore",
+			"MetaHumanLandmarkTracking",
 			"MeshTrackerInterface",
 		});
 

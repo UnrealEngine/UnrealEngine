@@ -15,9 +15,8 @@ public class MetaHumanFaceContourTrackerEditor : ModuleRules
 			"CoreUObject",
 			"UnrealEd",
 			"AssetDefinition",
-			"MetaHumanCoreEditor",
 			"MetaHumanFaceContourTracker",
-			"MetaHumanCore",
+			"MetaHumanLandmarkTracking"
 		});
 	}
 }

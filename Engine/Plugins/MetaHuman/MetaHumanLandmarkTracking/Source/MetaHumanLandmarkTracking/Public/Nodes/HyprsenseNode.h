@@ -3,7 +3,7 @@
 #pragma once
 #include "Nodes/HyprsenseNodeBase.h"
 
-#define UE_API METAHUMANPIPELINE_API
+#define UE_API METAHUMANLANDMARKTRACKING_API
 
 namespace UE::MetaHuman::Pipeline
 {
