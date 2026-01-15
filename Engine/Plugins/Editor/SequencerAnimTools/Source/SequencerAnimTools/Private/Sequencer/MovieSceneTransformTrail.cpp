@@ -1504,17 +1504,17 @@ bool FMovieSceneControlRigTransformTrail::ApplyDelta(const FVector& Pos, const F
 		IMovieScenePlayer* Player = GetSequencer().Get();
 
 		FMovieSceneSequenceTransform RootToLocalTransform = GetSequencer()->GetFocusedMovieSceneSequenceTransform();
-		FMovieSceneInverseSequenceTransform LocalToRootTransform = RootToLocalTransform.Inverse();
 
-		auto EvalControlRig = [&Context,&LocalToRootTransform, Pos, TickResolution, ControlRig,Player, ControlElement, this](FTrailKeyInfo* KeyInfo)
+		auto EvalControlRig = [&Context,&RootToLocalTransform, Pos, TickResolution, ControlRig,Player, ControlElement, this](FTrailKeyInfo* KeyInfo)
 		{
 			if (KeyInfo)
 			{
-				Context.LocalTime = TickResolution.AsSeconds(FFrameTime(KeyInfo->FrameNumber));
-				Context.KeyMask = (uint32)EControlRigContextChannelToKey::Translation;
+				//the keys are in warped time which is what we want to set the control rig values with, but we want to evaluate in unwarped time
 				FFrameTime GlobalTime(KeyInfo->FrameNumber);
-				GlobalTime = LocalToRootTransform.TryTransformTime(GlobalTime).Get(GlobalTime); //player evals in root time so need to go back to it.
-
+				GlobalTime = RootToLocalTransform.TransformTime(GlobalTime);
+				Context.LocalTime = TickResolution.AsSeconds(GlobalTime);
+				Context.KeyMask = (uint32)EControlRigContextChannelToKey::Translation;
+				GlobalTime = RootToLocalTransform.Inverse().TryTransformTime(GlobalTime).Get(GlobalTime);//back to unwarped
 				FMovieSceneContext MovieSceneContext = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, TickResolution), Player->GetPlaybackStatus()).SetHasJumped(true);
 
 				FTransform NewTransform(KeyInfo->Transform);

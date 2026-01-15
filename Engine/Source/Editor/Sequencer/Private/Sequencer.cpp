@@ -1252,6 +1252,11 @@ FMovieSceneSequenceTransform FSequencer::GetFocusedMovieSceneSequenceTransform()
 	return RootToWarpedLocalTransform;
 }
 
+FMovieSceneSequenceTransform FSequencer::GetFocusedMovieSceneSequenceTransformUnwarped() const
+{
+	return RootToUnwarpedLocalTransform;
+}
+
 UMovieSceneSequence* FSequencer::GetFocusedMovieSceneSequence() const
 {
 	// the last item is the focused movie scene

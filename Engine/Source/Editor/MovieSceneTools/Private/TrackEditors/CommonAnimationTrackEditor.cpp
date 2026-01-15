@@ -1515,7 +1515,7 @@ void FCommonAnimationTrackEditor::OnSequencerSaved(ISequencer& )
 				UMovieSceneSequence* MovieSceneSequence = SequencerPtr->GetFocusedMovieSceneSequence();
 				UMovieSceneSequence* RootMovieSceneSequence = SequencerPtr->GetRootMovieSceneSequence();
 				FMovieSceneSequenceIDRef Template = SequencerPtr->GetFocusedTemplateID();
-				FMovieSceneSequenceTransform RootToLocalTransform = SequencerPtr->GetFocusedMovieSceneSequenceTransform();
+				FMovieSceneSequenceTransform RootToLocalTransform = SequencerPtr->GetFocusedMovieSceneSequenceTransformUnwarped();
 				//if in subsquence and we want to, turn on ShouldEvaluateSubSequencesInIsolation, use the following object for that
 				{
 					UE::Sequencer::FSequencerBakingSetupRestore RestoreBaking(SequencerPtr);
@@ -1724,7 +1724,7 @@ bool FCommonAnimationTrackEditor::CreateAnimationSequence(const TArray<UObject*>
 				TSharedPtr<ISequencer> ParentSequencer = GetSequencer();
 				UMovieSceneSequence* MovieSceneSequence = ParentSequencer->GetFocusedMovieSceneSequence();
 				UMovieSceneSequence* RootMovieSceneSequence = ParentSequencer->GetRootMovieSceneSequence();
-				FMovieSceneSequenceTransform RootToLocalTransform = ParentSequencer->GetFocusedMovieSceneSequenceTransform();
+				FMovieSceneSequenceTransform RootToLocalTransform = ParentSequencer->GetFocusedMovieSceneSequenceTransformUnwarped();
 				//if in subsquence and we want to, turn on ShouldEvaluateSubSequencesInIsolation, use the following object for that
 				{
 					UE::Sequencer::FSequencerBakingSetupRestore RestoreBaking(ParentSequencer);

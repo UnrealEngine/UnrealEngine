@@ -1206,7 +1206,7 @@ bool UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(UAnimSeq
 			AnimSequence->SetSkeleton(SkeletalMeshComp->GetSkeletalMeshAsset()->GetSkeleton());
 
 			UMovieSceneSequence* RootMovieSceneSequence = ParentSequencer->GetRootMovieSceneSequence();
-			FMovieSceneSequenceTransform RootToLocalTransform = ParentSequencer->GetFocusedMovieSceneSequenceTransform();
+			FMovieSceneSequenceTransform RootToLocalTransform = ParentSequencer->GetFocusedMovieSceneSequenceTransformUnwarped();
 			FAnimExportSequenceParameters AESQ;
 			AESQ.Player = Player;
 			AESQ.RootToLocalTransform = RootToLocalTransform;
@@ -1631,7 +1631,7 @@ TArray<FArrayOfRigControlValues> UControlRigSequencerEditorLibrary::GetControlVa
 	{
 		Player = Sequencer.Get();
 		Template = Sequencer->GetFocusedTemplateID();
-		RootToLocalTransform = Sequencer->GetFocusedMovieSceneSequenceTransform();
+		RootToLocalTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped();
 	}
 	else
 	{
@@ -1731,7 +1731,7 @@ static bool GetControlRigValues(ISequencer* Sequencer, UControlRig* ControlRig, 
 	if (Sequencer->GetFocusedMovieSceneSequence())
 	{
 		FMovieSceneSequenceIDRef Template = Sequencer->GetFocusedTemplateID();
-		FMovieSceneSequenceTransform RootToLocalTransform = Sequencer->GetFocusedMovieSceneSequenceTransform();
+		FMovieSceneSequenceTransform RootToLocalTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped();
 		bool bGood = LocalGetControlRigControlValues(Sequencer, Sequencer->GetFocusedMovieSceneSequence(), Template, RootToLocalTransform,
 			ControlRig, ControlName,TimeUnit, Frames, OutValues);
 		Sequencer->RequestEvaluate();
@@ -1749,7 +1749,7 @@ static bool GetControlRigValue(ISequencer* Sequencer, UControlRig* ControlRig, c
 		Frames.Add(Frame);
 		TArray<FRigControlValue> OutValues;
 		FMovieSceneSequenceIDRef Template = Sequencer->GetFocusedTemplateID();
-		FMovieSceneSequenceTransform RootToLocalTransform = Sequencer->GetFocusedMovieSceneSequenceTransform();
+		FMovieSceneSequenceTransform RootToLocalTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped();
 		bool bVal = LocalGetControlRigControlValues(Sequencer, Sequencer->GetFocusedMovieSceneSequence(), Template, RootToLocalTransform,
 			ControlRig, ControlName,TimeUnit, Frames, OutValues);
 		if (bVal)
@@ -3140,7 +3140,7 @@ bool UControlRigSequencerEditorLibrary::ExportFBXFromControlRigSection(ULevelSeq
 		{
 			if (const TSharedPtr<ISequencer> Sequencer = LevelSequenceEditor->GetSequencer())
 			{
-				RootToLocalTransform = Sequencer->GetFocusedMovieSceneSequenceTransform();
+				RootToLocalTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped();
 			}
 		}
 	}

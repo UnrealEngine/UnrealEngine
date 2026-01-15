@@ -119,7 +119,7 @@ void FCompensationEvaluator::ComputeLocalTransforms(UWorld* InWorld, const FEval
 	static constexpr bool bSorted = true;
 	const TArray<ConstraintPtr> AllConstraints = Controller.GetAllConstraints(bSorted);
 
-	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
 
 	const bool bCreatedBeforeCurrentFrame = InEvalParams.OptCurrentFrame.IsSet();
 	const bool bPropagateRelative = InEvalParams.bPropagateRelative;
@@ -339,7 +339,7 @@ void FCompensationEvaluator::ComputeLocalTransformsForBaking(UWorld* InWorld, co
 	const FMovieSceneToolsAnimationBakingWrapper BakingWrapper(MovieScene);
 	BakingWrapper.Start();
 	
-	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
 
 	{
 		const float DisplayRate = static_cast<float>(MovieScene->GetDisplayRate().AsDecimal());
@@ -478,7 +478,7 @@ void FCompensationEvaluator::ComputeLocalTransformsBeforeDeletion(UWorld* InWorl
 	const FMovieSceneToolsAnimationBakingWrapper BakingWrapper(MovieScene);
 	BakingWrapper.Start();
 	
-	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
 
 	for (int32 Index = 0; Index < NumFrames; ++Index)
 	{
@@ -559,7 +559,7 @@ void FCompensationEvaluator::ComputeCompensation(UWorld* InWorld, const TSharedP
 	const FMovieSceneToolsAnimationBakingWrapper BakingWrapper(MovieScene);
 	BakingWrapper.Start();
 
-	FMovieSceneInverseSequenceTransform LocalToRootTransform = InSequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+	FMovieSceneInverseSequenceTransform LocalToRootTransform = InSequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
 
 	auto EvaluateAt = [Handle = this->Handle, InSequencer, &AllConstraints, &BakingWrapper, &LocalToRootTransform](FFrameNumber InFrame)
 	{
@@ -659,7 +659,7 @@ void FCompensationEvaluator::CacheTransforms(UWorld* InWorld, const FEvalParamet
 
 	const FMovieSceneToolsAnimationBakingWrapper BakingWrapper(MovieScene);
 
-	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+	FMovieSceneInverseSequenceTransform LocalToRootTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
 
 	auto EvaluateAt = [&](FFrameNumber InFrame)
 	{

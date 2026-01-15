@@ -483,7 +483,7 @@ void FComponentConstraintChannelInterface::RecomposeTransforms(
 		FDecompositionQuery Query;
 		Query.Object   = SceneComponent;
 		Query.bConvertFromSourceEntityIDs = false;  // We already pass the children entity IDs
-		FMovieSceneSequenceTransform RootToLocalTransform = InSequencer->GetFocusedMovieSceneSequenceTransform();
+		FMovieSceneSequenceTransform RootToLocalTransform = InSequencer->GetFocusedMovieSceneSequenceTransformUnwarped();
 		FMovieSceneInverseSequenceTransform LocalToRootTransform = RootToLocalTransform.Inverse();
 
 		// add keys

@@ -2341,7 +2341,7 @@ private:
 		FMovieSceneSequenceTransform RootToLocalTransform;
 		if (Sequencer.IsValid())
 		{
-			RootToLocalTransform = Sequencer.Pin()->GetFocusedMovieSceneSequenceTransform();
+			RootToLocalTransform = Sequencer.Pin()->GetFocusedMovieSceneSequenceTransformUnwarped();
 		}
 
 		const bool bValid = MovieSceneToolHelpers::ExportFBXFromControlRigChannels(
@@ -5220,7 +5220,7 @@ void MovieSceneToolHelpers::RunSequencerTasks(
 	
 	FFrameRate TickResolution = MovieScene->GetTickResolution();
 	FMovieSceneRootEvaluationTemplateInstance& EvaluationTemplate = Sequencer->GetEvaluationTemplate();
-	const FMovieSceneInverseSequenceTransform InverseSequenceTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+	const FMovieSceneInverseSequenceTransform InverseSequenceTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
 	
 	FMovieSceneToolsAnimationBakingWrapper BakeWrapper(MovieScene);
 	BakeWrapper.Start();
@@ -5280,7 +5280,7 @@ void MovieSceneToolHelpers::RunSequencerTask(
 	
 	FFrameRate TickResolution = MovieScene->GetTickResolution();
 	FMovieSceneRootEvaluationTemplateInstance& EvaluationTemplate = Sequencer->GetEvaluationTemplate();
-	const FMovieSceneInverseSequenceTransform InverseSequenceTransform = Sequencer->GetFocusedMovieSceneSequenceTransform().Inverse();
+	const FMovieSceneInverseSequenceTransform InverseSequenceTransform = Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped().Inverse();
 	
 	FMovieSceneToolsAnimationBakingWrapper BakeWrapper(MovieScene);
 	BakeWrapper.Start();
@@ -5375,7 +5375,7 @@ void MovieSceneToolHelpers::GetActorWorldTransforms(ISequencer* Sequencer, const
 	{
 		if (Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->FindTrack<UMovieScene3DTransformTrack>(ObjectHandle))
 		{
-			GetSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransform(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
+			GetSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
 			return;
 		}
 	}
@@ -5385,18 +5385,18 @@ void MovieSceneToolHelpers::GetActorWorldTransforms(ISequencer* Sequencer, const
 	{
 		if (Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->FindTrack<UMovieScene3DTransformTrack>(ObjectHandle))
 		{
-			GetSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransform(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
+			GetSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
 			return;
 		}
 	}
 	if (bAvoidEvaluates)
 	{
 		TArray<FFrameNumber> NoFrame; //this will make sure we don't evaluate
-		GetNonSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransform(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, NoFrame, OutWorldTransforms);
+		GetNonSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, NoFrame, OutWorldTransforms);
 	}
 	else
 	{
-		GetNonSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransform(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
+		GetNonSequencerActorWorldTransforms(Sequencer, Sequencer->GetFocusedMovieSceneSequenceTransformUnwarped(), Sequencer->GetFocusedMovieSceneSequence(), Template, ActorSelection, Frames, OutWorldTransforms);
 	}
 }
 

@@ -267,8 +267,11 @@ public:
 	/** @return Returns the MovieScene that is currently focused for editing by the sequencer.  This can change at any time. */
 	virtual UMovieSceneSequence* GetFocusedMovieSceneSequence() const = 0;
 
-	/**@return Returns the time transform from the focused sequence back to the root*/
+	/**@return Returns the time transform from the focused sequence back to the root, this includes global time warp*/
 	virtual FMovieSceneSequenceTransform GetFocusedMovieSceneSequenceTransform() const = 0;
+
+	/**@return Returns the time transform from the focused sequence back to the root, without timewarp, to be used for example when baking and we need to pass time for evaluation*/
+	virtual FMovieSceneSequenceTransform GetFocusedMovieSceneSequenceTransformUnwarped() const = 0;
 
 	/**@return Returns the timewrap transform that local time to warped-local-time */
 	virtual FMovieSceneSequenceTransform GetLocalTimeWarpTransform() const = 0;
