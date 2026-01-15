@@ -49,6 +49,33 @@ private:
 	TMap<FString, FSoftObjectPath> ObjectMap;
 };
 
+class FRigVMPluginsPrefixCache : public TSharedFromThis<FRigVMPluginsPrefixCache>
+{
+
+public:
+	UE_API static TSharedRef<FRigVMPluginsPrefixCache> Get();
+	UE_API virtual ~FRigVMPluginsPrefixCache();
+	
+	UE_API FString GetPluginName(const UObject* InObject) const;
+	UE_API void Refresh();
+
+private:
+	UE_API FRigVMPluginsPrefixCache();
+	
+	FRigVMPluginsPrefixCache(const FRigVMPluginsPrefixCache&) = delete;
+	FRigVMPluginsPrefixCache& operator=(const FRigVMPluginsPrefixCache&) = delete;
+	
+	UE_API void OnPluginMounted(IPlugin& InPlugin);
+	UE_API void OnPluginUnmounted(IPlugin& InPlugin);
+	
+	TMap<FString, FString> CachedPluginPrefixes;
+	bool bInitialized = false;
+	mutable FRWLock CacheLock;
+	
+	template <typename ObjectType, ESPMode Mode>
+	friend class SharedPointerInternals::TIntrusiveReferenceController;
+};
+
 namespace RigVMTypeUtils
 {
 	constexpr TCHAR TArrayPrefix[] = TEXT("TArray<");
@@ -278,7 +305,7 @@ namespace RigVMTypeUtils
 
 	RIGVM_API bool AreCompatible(const FProperty* InSourceProperty, const FProperty* InTargetProperty);
 
-	RIGVM_API FString GetPluginName(const UObject* InObject, TMap<FString,FString>& InOutPluginPrefixes);
+	RIGVM_API FString GetPluginName(const UObject* InObject);
 	RIGVM_API TArray<FString> GetPluginModulePrefixes(const IPlugin& InPlugin);
 
 	RIGVM_API bool CPPTypeFromExternalVariable(const FRigVMExternalVariable& InExternalVariable, FString& OutCPPType, UObject** OutCPPTypeObject);

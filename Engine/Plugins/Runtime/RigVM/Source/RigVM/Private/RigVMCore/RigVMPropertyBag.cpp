@@ -312,12 +312,11 @@ void FRigVMPropertyBag::GetUserDefinedDependencies(TArray<const UObject*>& OutDe
 	});
 }
 
-void FRigVMPropertyBag::GetRequiredPlugins(TArray<FString>& OutPlugins, TMap<FString,FString>& OutPluginPrefixes) const
+void FRigVMPropertyBag::GetRequiredPlugins(TArray<FString>& OutPlugins) const
 {
-	TMap<FString,FString> PluginPrefixes;
-	ForEachObjectDependency([&OutPlugins, &PluginPrefixes](const UObject* Dependency)
+	ForEachObjectDependency([&OutPlugins](const UObject* Dependency)
 	{
-		const FString PluginName = RigVMTypeUtils::GetPluginName(Dependency, PluginPrefixes);
+		const FString PluginName = RigVMTypeUtils::GetPluginName(Dependency);
 		if (!PluginName.IsEmpty())
 		{
 			OutPlugins.AddUnique(PluginName);

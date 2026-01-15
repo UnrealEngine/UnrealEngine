@@ -3926,13 +3926,12 @@ void UControlRig::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Cont
 
 	if (const URigHierarchy* Hierarchy = GetHierarchy())
 	{
-		TMap<FString,FString> AllPluginPrefixes;
 		for (int32 Index = 0; Index < Hierarchy->ElementComponents.Num(); Index++)
 		{
 			if(Hierarchy->ElementComponents[Index].IsValid())
 			{
 				const FRigBaseComponent* Component = Hierarchy->ElementComponents[Index].GetPtr<FRigBaseComponent>();
-				const FString PluginName = RigVMTypeUtils::GetPluginName(Component->GetScriptStruct(), AllPluginPrefixes);
+				const FString PluginName = RigVMTypeUtils::GetPluginName(Component->GetScriptStruct());
 				if (!PluginName.IsEmpty())
 				{
 					RequiredPlugins.AddUnique(PluginName);

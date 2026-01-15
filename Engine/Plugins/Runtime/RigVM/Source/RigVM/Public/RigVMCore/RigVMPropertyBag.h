@@ -114,7 +114,7 @@ struct FRigVMPropertyBag : public FInstancedPropertyBag
 	UE_API bool Serialize(FArchive& Ar);
 	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector);
 	UE_API void GetUserDefinedDependencies(TArray<const UObject*>& OutDependencies) const;
-	UE_API void GetRequiredPlugins(TArray<FString>& OutPlugins, TMap<FString,FString>& OutPluginPrefixes) const;
+	UE_API void GetRequiredPlugins(TArray<FString>& OutPlugins) const;
 
 	friend FArchive& operator<<(FArchive& Ar, FRigVMPropertyBag& P)
 	{

@@ -1198,11 +1198,10 @@ const TArray<FString>& URigVMHost::GetRequiredPlugins() const
 
 void URigVMHost::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InContext)
 {
-	TMap<FString,FString> AllPluginPrefixes;
 	RequiredPlugins.Reset();
 	if (VM)
 	{
-		VM->GetRequiredPlugins(RequiredPlugins, AllPluginPrefixes);
+		VM->GetRequiredPlugins(RequiredPlugins);
 	}
 
 	const TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariables();
@@ -1212,7 +1211,7 @@ void URigVMHost::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InCon
 		{
 			continue;
 		}
-		const FString PluginName = RigVMTypeUtils::GetPluginName(ExternalVariable.GetCPPTypeObject(), AllPluginPrefixes);
+		const FString PluginName = RigVMTypeUtils::GetPluginName(ExternalVariable.GetCPPTypeObject());
 		if (!PluginName.IsEmpty())
 		{
 			RequiredPlugins.AddUnique(PluginName);

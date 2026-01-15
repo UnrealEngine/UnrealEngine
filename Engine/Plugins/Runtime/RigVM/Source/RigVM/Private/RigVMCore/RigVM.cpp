@@ -3472,10 +3472,10 @@ TArray<const UObject*> URigVM::GetUserDefinedDependencies(const TArray<const FRi
 	return Dependencies;
 }
 
-void URigVM::GetRequiredPlugins(TArray<FString>& OutPlugins, TMap<FString, FString>& OutPluginPrefixes)
+void URigVM::GetRequiredPlugins(TArray<FString>& OutPlugins)
 {
-	GetDefaultMemoryByType(ERigVMMemoryType::Literal)->GetRequiredPlugins(OutPlugins, OutPluginPrefixes);
-	GetDefaultMemoryByType(ERigVMMemoryType::Work)->GetRequiredPlugins(OutPlugins, OutPluginPrefixes);
+	GetDefaultMemoryByType(ERigVMMemoryType::Literal)->GetRequiredPlugins(OutPlugins);
+	GetDefaultMemoryByType(ERigVMMemoryType::Work)->GetRequiredPlugins(OutPlugins);
 
 	ResolveFunctionsIfRequired();
 
@@ -3497,11 +3497,11 @@ void URigVM::GetRequiredPlugins(TArray<FString>& OutPlugins, TMap<FString, FStri
 		FString PluginName;
 		if (Function->Struct)
 		{
-			PluginName = RigVMTypeUtils::GetPluginName(Function->Struct, OutPluginPrefixes);
+			PluginName = RigVMTypeUtils::GetPluginName(Function->Struct);
 		}
 		else if (Function->Factory && Function->Factory->GetScriptStruct())
 		{
-			PluginName = RigVMTypeUtils::GetPluginName(Function->Factory->GetScriptStruct(), OutPluginPrefixes);
+			PluginName = RigVMTypeUtils::GetPluginName(Function->Factory->GetScriptStruct());
 		}
 		if (!PluginName.IsEmpty())
 		{

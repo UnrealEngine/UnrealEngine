@@ -14,6 +14,10 @@
 #include "UObject/LinkerLoad.h"
 #include "Interfaces/IPluginManager.h"
 
+
+static FDelayedAutoRegisterHelper GRigVMPluginPrefixCacheInit(EDelayedRegisterRunPhase::EndOfEngineInit,
+	[]() { FRigVMPluginsPrefixCache::Get()->Refresh(); });
+
 namespace RigVMTypeUtils
 {
 	const TCHAR BoolType[] = TEXT("bool");
@@ -604,56 +608,14 @@ bool RigVMTypeUtils::AreCompatible(const FProperty* InSourceProperty, const FPro
 	return bCompatible;
 }
 
-FString RigVMTypeUtils::GetPluginName(const UObject* InObject, TMap<FString,FString>& InOutPluginPrefixes)
+FString RigVMTypeUtils::GetPluginName(const UObject* InObject)
 {
 	if(!InObject)
 	{
 		return FString();
 	}
 	
-	if (InOutPluginPrefixes.IsEmpty())
-	{
-		TArray<TSharedRef<IPlugin>> Plugins = IPluginManager::Get().GetDiscoveredPlugins();
-		for (const TSharedRef<IPlugin>& Plugin : Plugins)
-		{
-			const TArray<FString> Prefixes = GetPluginModulePrefixes(Plugin.Get());
-			for (const FString& Prefix : Prefixes)
-			{
-				InOutPluginPrefixes.Add(Prefix, Plugin->GetName());
-			}
-		}
-	}
-
-	const FString Path = FSoftObjectPath(InObject).ToString();
-	if (Path.IsEmpty())
-	{
-		return FString();
-	}
-	
-	static const FString ScriptPrefix = TEXT("/Script/");
-	if (Path.StartsWith(ScriptPrefix))
-	{
-		int32 PeriodPos = INDEX_NONE;
-		if (Path.FindChar(TEXT('.'), PeriodPos))
-		{
-			if (const FString* PluginName = InOutPluginPrefixes.Find(Path.Left(PeriodPos + 1)))
-			{
-				return *PluginName;
-			}
-		}
-	}
-	else
-	{
-		const int32 SecondSlashPos = Path.Find(TEXT("/"), ESearchCase::IgnoreCase, ESearchDir::FromStart, 1);
-		if (SecondSlashPos != INDEX_NONE)
-		{
-			if (const FString* PluginName = InOutPluginPrefixes.Find(Path.Left(SecondSlashPos + 1)))
-			{
-				return *PluginName;
-			}
-		}
-	}
-	return FString();
+	return FRigVMPluginsPrefixCache::Get()->GetPluginName(InObject);
 }
 
 TArray<FString> RigVMTypeUtils::GetPluginModulePrefixes(const IPlugin& InPlugin)
@@ -733,4 +695,104 @@ bool RigVMTypeUtils::CPPTypeFromExternalVariable(const FRigVMExternalVariable& I
 	}
 		
 	return true;
+}
+
+TSharedRef<FRigVMPluginsPrefixCache> FRigVMPluginsPrefixCache::Get()
+{
+	static TSharedRef<FRigVMPluginsPrefixCache> sPluginsCache = MakeShared<FRigVMPluginsPrefixCache>();
+	static bool bDelegatesRegistered = false;
+	if (!bDelegatesRegistered)
+	{
+		IPluginManager& PluginManager = IPluginManager::Get();
+		
+		PluginManager.OnNewPluginMounted().AddSP(sPluginsCache, &FRigVMPluginsPrefixCache::OnPluginMounted);
+		PluginManager.OnPluginUnmounted().AddSP(sPluginsCache, &FRigVMPluginsPrefixCache::OnPluginUnmounted);
+		
+		bDelegatesRegistered = true;
+	}
+	return sPluginsCache;
+}
+
+FString FRigVMPluginsPrefixCache::GetPluginName(const UObject* InObject) const
+{
+	if (!bInitialized)
+	{
+		const_cast<FRigVMPluginsPrefixCache*>(this)->Refresh();
+	}
+	
+	const FString Path = FSoftObjectPath(InObject).ToString();
+	if (Path.IsEmpty())
+	{
+		return FString();
+	}
+	
+	FReadScopeLock ReadLock(CacheLock);
+	
+	static const FString ScriptPrefix = TEXT("/Script/");
+	if (Path.StartsWith(ScriptPrefix))
+	{
+		int32 PeriodPos = INDEX_NONE;
+		if (Path.FindChar(TEXT('.'), PeriodPos))
+		{
+			if (const FString* PluginName = CachedPluginPrefixes.Find(Path.Left(PeriodPos + 1)))
+			{
+				return *PluginName;
+			}
+		}
+	}
+	else
+	{
+		const int32 SecondSlashPos = Path.Find(TEXT("/"), ESearchCase::IgnoreCase, ESearchDir::FromStart, 1);
+		if (SecondSlashPos != INDEX_NONE)
+		{
+			if (const FString* PluginName = CachedPluginPrefixes.Find(Path.Left(SecondSlashPos + 1)))
+			{
+				return *PluginName;
+			}
+		}
+	}
+	
+	return FString();
+}
+
+void FRigVMPluginsPrefixCache::Refresh()
+{
+	FWriteScopeLock WriteLock(CacheLock);
+	
+	CachedPluginPrefixes.Reset();
+	
+	TArray<TSharedRef<IPlugin>> Plugins = IPluginManager::Get().GetDiscoveredPlugins();
+	for (const TSharedRef<IPlugin>& Plugin : Plugins)
+	{
+		const TArray<FString> Prefixes = RigVMTypeUtils::GetPluginModulePrefixes(Plugin.Get());
+		for (const FString& Prefix : Prefixes)
+		{
+			CachedPluginPrefixes.Add(Prefix, Plugin->GetName());
+		}
+	}
+	
+	bInitialized = true;
+}
+
+FRigVMPluginsPrefixCache::FRigVMPluginsPrefixCache()
+	: bInitialized(false)
+{
+	
+}
+
+FRigVMPluginsPrefixCache::~FRigVMPluginsPrefixCache()
+{
+	IPluginManager& PluginManager = IPluginManager::Get();
+	PluginManager.OnNewPluginMounted().RemoveAll(this);
+	PluginManager.OnPluginUnmounted().RemoveAll(this);
+}
+
+void FRigVMPluginsPrefixCache::OnPluginMounted(IPlugin& InPlugin)
+{
+	Refresh();
+}
+
+void FRigVMPluginsPrefixCache::OnPluginUnmounted(IPlugin& InPlugin)
+{
+	Refresh();
 }
