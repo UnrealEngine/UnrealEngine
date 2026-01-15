@@ -12,6 +12,7 @@
 #include "Animation/AnimSequence.h"
 #include "EvaluationVM/Tasks/PushAnimSequenceKeyframe.h"
 #include "ObjectAsTraceIdProxyArchiveReader.h"
+#include "Component/AnimNextComponent.h"
 #include "Widgets/SCanvas.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Colors/SColorBlock.h"
@@ -24,8 +25,7 @@ namespace UE::UAF::Editor
 {
 FName FSequenceInfoTrackCreator::GetTargetTypeNameInternal() const
 {
-	static const FName ObjectName("AnimNextComponent");
-	return ObjectName;
+	return UUAFComponent::StaticClass()->GetFName();
 }
 
 

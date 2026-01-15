@@ -946,10 +946,10 @@ void SAnimGraphSchematicView::RefreshDetails(const TArray<TSharedRef<FAnimGraphS
 	}
 }
 
+#if WITH_ENGINE
 FName FAnimGraphSchematicTrackCreator::GetTargetTypeNameInternal() const
 {
-	static FName TargetTypeName = "AnimInstance";
-	return TargetTypeName;
+	return UAnimInstance::StaticClass()->GetFName();
 }
 
 FName FAnimGraphSchematicTrackCreator::GetNameInternal() const
@@ -966,6 +966,7 @@ TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FAnimGraphSchematicTrackCreator
 {
 	return MakeShared<FAnimGraphSchematicTrack>(InObjectId.GetMainId());
 }
+#endif // WITH_ENGINE
 
 FText FAnimGraphSchematicTrack::GetDisplayNameInternal() const
 {
@@ -1017,6 +1018,7 @@ bool FAnimGraphSchematicTrack::UpdateInternal()
 	return false;
 }
 
+#if WITH_ENGINE
 bool FAnimGraphSchematicTrackCreator::HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const
 {
 	const TraceServices::IAnalysisSession* AnalysisSession = IRewindDebugger::Instance()->GetAnalysisSession();
@@ -1033,5 +1035,6 @@ bool FAnimGraphSchematicTrackCreator::HasDebugInfoInternal(const RewindDebugger:
 	
 	return bHasData;
 }
+#endif // WITH_ENGINE
 
 #undef LOCTEXT_NAMESPACE

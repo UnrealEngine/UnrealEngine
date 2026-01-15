@@ -66,7 +66,8 @@ namespace RewindDebugger
 		/** Count of recorded properties for traced object at the start of recording */
 		int64 TotalPropertyCountAtStart;
 	};
-	
+
+#if WITH_ENGINE
 	/**
 	 * Used to automatically create an FPropertiesTrack in Rewind Debugger
 	 */
@@ -80,4 +81,5 @@ namespace RewindDebugger
 		virtual bool HasDebugInfoInternal(const FObjectId& InObjectId) const override;
 		/** End IRewindDebuggerTrackCreator interface */
 	};
+#endif // WITH_ENGINE
 }

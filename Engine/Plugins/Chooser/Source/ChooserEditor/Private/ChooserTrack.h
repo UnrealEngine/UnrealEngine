@@ -63,7 +63,7 @@ private:
 	TArray<TSharedPtr<FChooserTrack>> Children;
 };
 
-
+#if WITH_ENGINE
 class FChoosersTrackCreator : public RewindDebugger::IRewindDebuggerTrackCreator
 {
 private:
@@ -73,5 +73,6 @@ private:
 	virtual TSharedPtr<RewindDebugger::FRewindDebuggerTrack> CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const override;
 	virtual bool HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const override;
 };
+#endif // WITH_ENGINE
 
 }

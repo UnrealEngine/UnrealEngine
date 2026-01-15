@@ -2,7 +2,9 @@
 #pragma once
 
 #include "FieldNotificationId.h"
+#if WITH_ENGINE
 #include "IRewindDebuggerTrackCreator.h"
+#endif // WITH_ENGINE
 #include "RewindDebuggerTrack.h"
 #include "Textures/SlateIcon.h"
 #include "SEventTimelineView.h"
@@ -64,6 +66,7 @@ private:
 };
 
 
+#if WITH_ENGINE
 class FTracksCreator : public RewindDebugger::IRewindDebuggerTrackCreator
 {
 private:
@@ -73,5 +76,6 @@ private:
 	virtual TSharedPtr<RewindDebugger::FRewindDebuggerTrack> CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const override;
 	virtual bool HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const override;
 };
+#endif // WITH_ENGINE
 
 } // namespace

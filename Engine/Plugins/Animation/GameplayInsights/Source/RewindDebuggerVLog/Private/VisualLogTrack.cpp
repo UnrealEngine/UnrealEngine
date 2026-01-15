@@ -286,8 +286,7 @@ TSharedPtr<SWidget> FVisualLogTrack::GetDetailsViewInternal()
 //----------------------------------------------------------------------//
 FName FVisualLogTrackCreator::GetTargetTypeNameInternal() const
 {
-	static const FName TargetTypeName("Object");
-	return TargetTypeName;
+	return UObject::StaticClass()->GetFName();
 }
 
 FName FVisualLogTrackCreator::GetNameInternal() const

@@ -10,6 +10,7 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "ObjectAsTraceIdProxyArchiveReader.h"
+#include "Component/AnimNextComponent.h"
 #include "Serialization/ObjectReader.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EvaluationProgramTrack)
@@ -24,8 +25,7 @@ static const FName AnimNextModulesName("AnimNextModules");
 
  FName FEvaluationProgramTrackCreator::GetTargetTypeNameInternal() const
  {
- 	static const FName ObjectName("AnimNextComponent");
-	return ObjectName;
+	return UUAFComponent::StaticClass()->GetFName();
 }
 
 	

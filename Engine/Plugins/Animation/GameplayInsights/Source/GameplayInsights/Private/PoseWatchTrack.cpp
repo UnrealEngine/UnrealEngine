@@ -240,8 +240,7 @@ TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> FPoseWatchTrack::GetChildrenIn
 
 FName FPoseWatchesTrackCreator::GetTargetTypeNameInternal() const
 {
-	static const FName AnimInstanceName("AnimInstance");
-	return AnimInstanceName;
+	return UAnimInstance::StaticClass()->GetFName();
 }
 	
 static const FName PoseWatchesName("PoseWatches");

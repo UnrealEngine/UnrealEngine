@@ -418,10 +418,10 @@ bool FBlendWeightTrack::HandleDoubleClickInternal()
 	return false;
 }
 
+#if WITH_ENGINE
 FName FBlendWeightsTrackCreator::GetTargetTypeNameInternal() const
 {
-	static const FName TargetTypeName = "AnimInstance";
-	return TargetTypeName;
+	return UAnimInstance::StaticClass()->GetFName();
 }
 	
 static const FName BlendWeightsName("BlendWeights");
@@ -457,6 +457,7 @@ bool FBlendWeightsTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId
 	
 	return bHasData;
 }
+#endif // #if WITH_ENGINE
 
 }
 #undef LOCTEXT_NAMESPACE

@@ -20,7 +20,9 @@ namespace UnrealBuildTool.Rules
 					"RigVMDeveloper",
 					"RigVM",
 					"Slate",
-					"SlateCore",
+					"SlateCore", 
+					"RewindDebuggerInterface", 
+					"PoseSearchEditor",
 				}
 			);
 		}

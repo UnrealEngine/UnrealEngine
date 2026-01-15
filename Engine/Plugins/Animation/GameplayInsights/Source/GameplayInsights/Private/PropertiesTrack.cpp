@@ -285,11 +285,10 @@ namespace RewindDebugger
 	///////////////////////////////////////////////////////////////////////////////
 	// Properties Track Creator
 	///////////////////////////////////////////////////////////////////////////////
-	
+#if WITH_ENGINE
 	FName FPropertiesTrackCreator::GetTargetTypeNameInternal() const
 	{
-		static const FName TargetTypeName("Object");
-		return TargetTypeName;
+		return UObject::StaticClass()->GetFName();
 	}
 
 	static const FName PropertiesTrackCreatorName("PropertyWatch");
@@ -333,6 +332,7 @@ namespace RewindDebugger
 
 		return bHasData;
 	}
+#endif // WITH_ENGINE
 		
 }
 
