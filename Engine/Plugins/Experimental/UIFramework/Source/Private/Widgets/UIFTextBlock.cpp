@@ -32,6 +32,7 @@ void UUIFrameworkTextBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, TextColor, Params);
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, Justification, Params);
 	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, OverflowPolicy, Params);
+	DOREPLIFETIME_WITH_PARAMS_FAST(ThisClass, Wrapping, Params);
 }
 
 void UUIFrameworkTextBase::SetText(const FLocalizableMessage& InMessage)
@@ -74,6 +75,16 @@ void UUIFrameworkTextBase::SetTextSize(float InTextSize)
 	}
 }
 
+void UUIFrameworkTextBase::SetWrapping(bool InWrapping)
+{
+	if (Wrapping != InWrapping)
+	{
+		Wrapping = InWrapping;
+		MARK_PROPERTY_DIRTY_FROM_NAME(ThisClass, Wrapping, this);
+		ForceNetUpdate();
+	}
+}
+
 void UUIFrameworkTextBase::SetJustification(ETextJustify::Type InJustification)
 {
 	if (Justification != InJustification)
@@ -100,6 +111,7 @@ void UUIFrameworkTextBase::LocalOnUMGWidgetCreated()
 	SetTextToWidget(Text);
 	SetTextColorToWidget(TextColor);
 	SetTextSizeToWidget(TextSize);
+	SetWrappingToWidget(Wrapping);
 	SetJustificationToWidget(Justification);
 	SetOverflowPolicyToWidget(OverflowPolicy);
 }
@@ -127,6 +139,14 @@ void UUIFrameworkTextBase::OnRep_TextSize()
 	if (LocalGetUMGWidget())
 	{
 		SetTextSizeToWidget(TextSize);
+	}
+}
+
+void UUIFrameworkTextBase::OnRep_Wrapping()
+{
+	if (LocalGetUMGWidget())
+	{
+		SetWrappingToWidget(Wrapping);
 	}
 }
 
@@ -218,6 +238,11 @@ void UUIFrameworkTextBlock::SetTextSizeToWidget(float InValue)
 	FSlateFontInfo CurrentFontInfo = TextBlock->GetFont();
 	CurrentFontInfo.Size = InValue;
 	TextBlock->SetFont(CurrentFontInfo);
+}
+
+void UUIFrameworkTextBlock::SetWrappingToWidget(bool InValue)
+{
+	CastChecked<UTextBlock>(LocalGetUMGWidget())->SetAutoWrapText(InValue);
 }
 
 void UUIFrameworkTextBlock::SetTextColorToWidget(FLinearColor InValue)

@@ -53,6 +53,15 @@ public:
 	}
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
+	UE_API void SetWrapping(bool InWrapping);
+
+	UFUNCTION(BlueprintCallable, Category = "UI Framework")
+	bool GetWrapping() const
+	{
+		return Wrapping;
+	}
+
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
 	UE_API void SetJustification(ETextJustify::Type Justification);
 
 	UFUNCTION(BlueprintCallable, Category = "UI Framework")
@@ -83,6 +92,9 @@ private:
 	UE_API void OnRep_TextSize();
 
 	UFUNCTION()
+	UE_API void OnRep_Wrapping();
+
+	UFUNCTION()
 	UE_API void OnRep_Justification();
 
 	UFUNCTION()
@@ -98,6 +110,9 @@ protected:
 	{
 	}
 	virtual void SetTextSizeToWidget(float)
+	{
+	}
+	virtual void SetWrappingToWidget(bool)
 	{
 	}
 	virtual void SetJustificationToWidget(ETextJustify::Type)
@@ -119,6 +134,9 @@ private:
 
 	UPROPERTY(ReplicatedUsing = OnRep_TextSize)
 	float TextSize = 24.0;
+
+	UPROPERTY(ReplicatedUsing = OnRep_Wrapping)
+	bool Wrapping = false;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Justification)
 	TEnumAsByte<ETextJustify::Type> Justification;
@@ -170,6 +188,7 @@ protected:
 	UE_API virtual void SetOverflowPolicyToWidget(ETextOverflowPolicy) override;
 	UE_API virtual void SetTextColorToWidget(FLinearColor) override;
 	UE_API virtual void SetTextSizeToWidget(float) override;
+	UE_API virtual void SetWrappingToWidget(bool) override;
 	UE_API virtual void SetShadowOffsetToWidget(FVector2f);
 	UE_API virtual void SetShadowColorToWidget(FLinearColor);
 
