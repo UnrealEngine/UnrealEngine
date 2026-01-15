@@ -315,6 +315,8 @@ FORCENOINLINE void FSharedRecursiveMutex::LockSharedSlow(Core::Private::FSharedR
 void FSharedRecursiveMutex::UnlockShared(Core::Private::FSharedRecursiveMutexLink& Link)
 {
 	Link.Pop();
+	// C++ SharedMutex requires that UnlockShared() synchronizes-with subsequent Lock() operations.
+	// This requirement necessitates the use of release memory order or stronger.
 	const uint32 LastState = State.fetch_sub(1 << SharedLockCountShift, std::memory_order_release);
 	checkSlow(LastState & SharedLockCountMask);
 	constexpr uint32 WakeState = MayHaveWaitingLockFlag | (1 << SharedLockCountShift);
