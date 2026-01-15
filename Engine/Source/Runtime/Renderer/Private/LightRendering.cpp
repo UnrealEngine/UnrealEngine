@@ -985,7 +985,8 @@ class FDeferredLightPS : public FGlobalShader
 			PermutationVector.Get< FAtmosphereTransmittance >() ||
 			PermutationVector.Get< FCloudTransmittance >() ||
 			PermutationVector.Get< FAnistropicMaterials >() ||
-			PermutationVector.Get< FVirtualShadowMapMask >()))
+			PermutationVector.Get< FVirtualShadowMapMask >() || 
+			PermutationVector.Get< FUbershader >()))
 		{
 			return false;
 		}
@@ -1128,6 +1129,7 @@ class FDeferredLightPS : public FGlobalShader
 			PermutationVector.Set< FAnistropicMaterials >(false);
 			PermutationVector.Set< FVirtualShadowMapMask >(false);
 			PermutationVector.Set< FHairComplexTransmittance >(false);
+			PermutationVector.Set< FUbershader >(false);
 		}
 
 		if (Substrate::IsSubstrateEnabled())
