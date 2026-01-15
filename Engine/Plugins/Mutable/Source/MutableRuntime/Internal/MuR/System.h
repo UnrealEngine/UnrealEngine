@@ -764,12 +764,7 @@ namespace UE::Mutable::Private
 				return nullptr;
 			}
 
-			// Aborted Runs may not have stored the data type of the Address operation
-			if (Data->DataType != EDataType::Instance)
-			{
-				return nullptr;
-			}
-
+			check(Data->DataType == EDataType::Instance)
 			TManagedPtr<const FInstance> Result = InstanceResults[Data->DataTypeIndex].Pin();
 
 			// We need to decrease the hit-count even if the result is null.

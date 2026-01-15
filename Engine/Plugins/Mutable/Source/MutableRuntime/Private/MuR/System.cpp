@@ -264,11 +264,15 @@ namespace UE::Mutable::Private
 		OP::ADDRESS RootAt = Program.States[InStateIndex].Root;
 		RunCode(LiveInstance, RootAt, InLodMask);
 
-		TManagedPtr<const FInstance> Result = LiveInstance->Cache->GetInstance(FCacheAddress(RootAt, 0, 0));
+		TManagedPtr<const FInstance> Result;
+
+		if (!bUnrecoverableError)
+		{
+			Result = LiveInstance->Cache->GetInstance(FCacheAddress(RootAt, 0, 0));
+		}
 
 		// Debug check to see if we managed the op-hit-counts correctly
 		LiveInstance->Cache->CheckHitCountsCleared();
-
 		LiveInstance->Instance = Result;
 
     	if (!Result)
