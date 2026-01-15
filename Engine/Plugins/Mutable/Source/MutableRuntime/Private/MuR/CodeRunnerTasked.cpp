@@ -303,11 +303,10 @@ namespace UE::Mutable::Private
 				else
 				{
 					// Run immediately
-					bool bFailed = false;
-					RunCode(Item, LODMask, bFailed);
-					if (bFailed)
+					RunCode(Item, LODMask);
+					if (bUnrecoverableError)
 					{
-						return AbortRun();
+						return;
 					}
 
 					if (ScheduledStagePerOp[Item] == Item.Stage + 1)

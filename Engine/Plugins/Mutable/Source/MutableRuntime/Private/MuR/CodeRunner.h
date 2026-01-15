@@ -123,7 +123,7 @@ namespace  UE::Mutable::Private
     	
         TSharedPtr<FRangeIndex> BuildCurrentOpRangeIndex( const FScheduledOp&, int32 ParameterIndex);
 
-        void RunCode( const FScheduledOp&, uint32 LodMask, bool& bOutFailed);
+        void RunCode( const FScheduledOp&, uint32 LodMask);
 
         void RunCode_Conditional(const FScheduledOp&);
         void RunCode_Switch(const FScheduledOp&);
