@@ -374,7 +374,7 @@ void ShadeLightSamplesCS(
 
 											if (Material.GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE)
 											{
-												// Follow CalcTransmissionThickness() computations
+												// Follow CalculateEncodedOpticalDepth() computations
 												const FTransmissionProfileParams TransmissionParams = GetTransmissionProfileParams(ExtractSubsurfaceProfileInt(Material.GBuffer));
 												const float DepthScale = TransmissionParams.ExtinctionScale * 3.1f;
 												LightAttenuation.w = 1.0f - saturate(TransmissionDistance * DepthScale / SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE);

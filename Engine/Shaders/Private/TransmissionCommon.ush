@@ -51,14 +51,14 @@ float4 GetTransmissionProfile(uint SubsurfaceProfileInt, float Thickness)
 	return Texture2DSampleLevel(View.SSProfilesTexture, View.SSProfilesTransmissionSampler, uv, 0);
 }
 
-float EncodeThickness(float Thickness)
+float EncodeOpticalDepthToShadowMask(float OpticalDepth, float MaxOpticalDepth = SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE)
 {
-	return 1 - Thickness;
+	return 1 - (OpticalDepth / MaxOpticalDepth);
 }
 
-float DecodeThickness(float Thickness)
+float DecodeOpticalDepthFromShadowMask(float EncodedOpticalDepth)
 {
-	return 1 - Thickness;
+	return (1 - EncodedOpticalDepth) * SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE;
 }
 
 #include "FastMath.ush"

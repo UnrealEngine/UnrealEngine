@@ -148,14 +148,14 @@ float PCF1x1(float2 Fraction, float4 Values00)
 	return lerp(HorizontalLerp00.x, HorizontalLerp00.y, Fraction.y);
 }
 
-float4 CalculateOcclusion(float4 ShadowmapDepth, FPCFSamplerSettings Settings)
+float4 CalculateShadowVisibilityTransmittanceFactor(float4 ShadowmapDepth, FPCFSamplerSettings Settings)
 {
 	if (Settings.bSubsurface)
 	{
 		float4 OccluderDistance = max(Settings.SceneDepth - ShadowmapDepth, 0);
-		float4 Occlusion = GetSubSurfaceTransmission(OccluderDistance, Settings.DensityMulConstant);
+		float4 Transmittance = GetSubSurfaceTransmission(OccluderDistance, Settings.DensityMulConstant);
 		// Never shadow from depths that were never written to (max depth value)
-		return select(ShadowmapDepth > .99f, 1.0f, Occlusion);
+		return select(ShadowmapDepth > .99f, 1.0f, Transmittance);
 	}
 	else
 	{
@@ -179,7 +179,7 @@ float4 CalculateOcclusion(float4 ShadowmapDepth, FPCFSamplerSettings Settings)
 	}
 }
 
-float3 CalculateOcclusion(float3 ShadowmapDepth, FPCFSamplerSettings Settings)
+float3 CalculateShadowVisibilityTransmittanceFactor(float3 ShadowmapDepth, FPCFSamplerSettings Settings)
 {
 	if (Settings.bSubsurface)
 	{
@@ -187,9 +187,10 @@ float3 CalculateOcclusion(float3 ShadowmapDepth, FPCFSamplerSettings Settings)
 		// This assumes that anything between this subsurface pixel and the light was also a subsurface material,
 		// As a result, subsurface materials receive leaked light based on how transparent they are
 		float3 Thickness = max(Settings.SceneDepth - ShadowmapDepth, 0);
-		float3 Occlusion = saturate(FastExp(-Thickness * Settings.DensityMulConstant));
+		float3 OpticalDepth = Thickness * Settings.DensityMulConstant;
+		float3 Transmittance = saturate(FastExp(-OpticalDepth));
 		// Never shadow from depths that were never written to (max depth value)
-		return select(ShadowmapDepth > .99f, 1.0, Occlusion);
+		return select(ShadowmapDepth > .99f, 1.0, Transmittance);
 	}
 	else
 	{
@@ -219,7 +220,7 @@ float3 FetchRowOfThree(float2 Sample00TexelCenter, float VerticalOffset, FPCFSam
 	Values.x = Texture2DSampleLevel(Settings.ShadowDepthTexture, Settings.ShadowDepthTextureSampler, (Sample00TexelCenter + float2(0, VerticalOffset)) * Settings.ShadowBufferSize.zw, 0).r;
 	Values.y = Texture2DSampleLevel(Settings.ShadowDepthTexture, Settings.ShadowDepthTextureSampler, (Sample00TexelCenter + float2(1, VerticalOffset)) * Settings.ShadowBufferSize.zw, 0).r;
 	Values.z = Texture2DSampleLevel(Settings.ShadowDepthTexture, Settings.ShadowDepthTextureSampler, (Sample00TexelCenter + float2(2, VerticalOffset)) * Settings.ShadowBufferSize.zw, 0).r;	
-	return CalculateOcclusion(Values, Settings);
+	return CalculateShadowVisibilityTransmittanceFactor(Values, Settings);
 }
 
 float4 FetchRowOfFour(float2 Sample00TexelCenter, float VerticalOffset, FPCFSamplerSettings Settings)
@@ -229,7 +230,7 @@ float4 FetchRowOfFour(float2 Sample00TexelCenter, float VerticalOffset, FPCFSamp
 	Values.y = Texture2DSampleLevel(Settings.ShadowDepthTexture, Settings.ShadowDepthTextureSampler, (Sample00TexelCenter + float2(1, VerticalOffset)) * Settings.ShadowBufferSize.zw, 0).r;
 	Values.z = Texture2DSampleLevel(Settings.ShadowDepthTexture, Settings.ShadowDepthTextureSampler, (Sample00TexelCenter + float2(2, VerticalOffset)) * Settings.ShadowBufferSize.zw, 0).r;
 	Values.w = Texture2DSampleLevel(Settings.ShadowDepthTexture, Settings.ShadowDepthTextureSampler, (Sample00TexelCenter + float2(3, VerticalOffset)) * Settings.ShadowBufferSize.zw, 0).r;
-	return CalculateOcclusion(Values, Settings);
+	return CalculateShadowVisibilityTransmittanceFactor(Values, Settings);
 }
 
 float3 FetchRowOfThreeAfterFour(float2 Sample00TexelCenter, float VerticalOffset, FPCFSamplerSettings Settings)
@@ -238,7 +239,7 @@ float3 FetchRowOfThreeAfterFour(float2 Sample00TexelCenter, float VerticalOffset
 	Values.x = Texture2DSampleLevel(Settings.ShadowDepthTexture, Settings.ShadowDepthTextureSampler, (Sample00TexelCenter + float2(4, VerticalOffset)) * Settings.ShadowBufferSize.zw, 0).r;
 	Values.y = Texture2DSampleLevel(Settings.ShadowDepthTexture, Settings.ShadowDepthTextureSampler, (Sample00TexelCenter + float2(5, VerticalOffset)) * Settings.ShadowBufferSize.zw, 0).r;
 	Values.z = Texture2DSampleLevel(Settings.ShadowDepthTexture, Settings.ShadowDepthTextureSampler, (Sample00TexelCenter + float2(6, VerticalOffset)) * Settings.ShadowBufferSize.zw, 0).r;
-	return CalculateOcclusion(Values, Settings);
+	return CalculateShadowVisibilityTransmittanceFactor(Values, Settings);
 }
 
 float Manual3x3PCF(float2 ShadowPosition, FPCFSamplerSettings Settings)
@@ -252,10 +253,10 @@ float Manual3x3PCF(float2 ShadowPosition, FPCFSamplerSettings Settings)
 		// Gather4 samples "at the following locations: (-,+),(+,+),(+,-),(-,-), where the magnitude of the deltas are always half a texel" - DX11 Func. Spec.
 		// So we need to offset to the centre of the 2x2 grid we want to sample.
 		float2 SamplePos = (TexelCorner + 1.0f) * Settings.ShadowBufferSize.zw;	// bias to get reliable texel center content
-		float4 SampleValues0 = CalculateOcclusion(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(-1, -1)), Settings);
-		float4 SampleValues1 = CalculateOcclusion(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(1, -1)), Settings);
-		float4 SampleValues2 = CalculateOcclusion(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(-1, 1)), Settings);
-		float4 SampleValues3 = CalculateOcclusion(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(1, 1)), Settings);
+		float4 SampleValues0 = CalculateShadowVisibilityTransmittanceFactor(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(-1, -1)), Settings);
+		float4 SampleValues1 = CalculateShadowVisibilityTransmittanceFactor(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(1, -1)), Settings);
+		float4 SampleValues2 = CalculateShadowVisibilityTransmittanceFactor(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(-1, 1)), Settings);
+		float4 SampleValues3 = CalculateShadowVisibilityTransmittanceFactor(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(1, 1)), Settings);
 		return PCF3x3gather(Fraction, SampleValues0, SampleValues1, SampleValues2, SampleValues3);
 	}
 }
@@ -269,23 +270,23 @@ float Manual5x5PCF(float2 ShadowPosition, FPCFSamplerSettings Settings)
 	// So we need to offset to the centre of the 2x2 grid we want to sample.
 	float2 SamplePos = (floor(TexelPos) + 1.0f) * Settings.ShadowBufferSize.zw;	// bias to get reliable texel center content
 
-	float4 Values00 = CalculateOcclusion(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(-2, -2)), Settings);
-	float4 Values20 = CalculateOcclusion(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(0, -2)), Settings);
-	float4 Values40 = CalculateOcclusion(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(2, -2)), Settings);
+	float4 Values00 = CalculateShadowVisibilityTransmittanceFactor(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(-2, -2)), Settings);
+	float4 Values20 = CalculateShadowVisibilityTransmittanceFactor(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(0, -2)), Settings);
+	float4 Values40 = CalculateShadowVisibilityTransmittanceFactor(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(2, -2)), Settings);
 
 	float2 Row0 = HorizontalPCF5x2(Fraction, Values00, Values20, Values40);
 	float Results = Row0.x * (1.0f - Fraction.y) + Row0.y;
 
-	float4 Values02 = CalculateOcclusion(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(-2, 0)), Settings);
-	float4 Values22 = CalculateOcclusion(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(0, 0)), Settings);
-	float4 Values42 = CalculateOcclusion(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(2, 0)), Settings);
+	float4 Values02 = CalculateShadowVisibilityTransmittanceFactor(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(-2, 0)), Settings);
+	float4 Values22 = CalculateShadowVisibilityTransmittanceFactor(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(0, 0)), Settings);
+	float4 Values42 = CalculateShadowVisibilityTransmittanceFactor(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(2, 0)), Settings);
 
 	float2 Row1 = HorizontalPCF5x2(Fraction, Values02, Values22, Values42);
 	Results += Row1.x + Row1.y;
 
-	float4 Values04 = CalculateOcclusion(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(-2, 2)), Settings);
-	float4 Values24 = CalculateOcclusion(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(0, 2)), Settings);
-	float4 Values44 = CalculateOcclusion(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(2, 2)), Settings);
+	float4 Values04 = CalculateShadowVisibilityTransmittanceFactor(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(-2, 2)), Settings);
+	float4 Values24 = CalculateShadowVisibilityTransmittanceFactor(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(0, 2)), Settings);
+	float4 Values44 = CalculateShadowVisibilityTransmittanceFactor(Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, SamplePos, int2(2, 2)), Settings);
 
 	float2 Row2 = HorizontalPCF5x2(Fraction, Values04, Values24, Values44);
 	Results += Row2.x + Row2.y * Fraction.y;
@@ -328,7 +329,7 @@ float Manuax2PCF(float2 ShadowPosition, FPCFSamplerSettings Settings)
 float ManualNoFiltering(float2 ShadowPosition, FPCFSamplerSettings Settings)
 {
 	// very low quality but very good performance, useful to profile, 1 sample, not using gather4
-	return CalculateOcclusion(Texture2DSampleLevel(Settings.ShadowDepthTexture, Settings.ShadowDepthTextureSampler, ShadowPosition, 0).rrr, Settings).r;
+	return CalculateShadowVisibilityTransmittanceFactor(Texture2DSampleLevel(Settings.ShadowDepthTexture, Settings.ShadowDepthTextureSampler, ShadowPosition, 0).rrr, Settings).r;
 }
 
 float Manual1x1PCF(float2 ShadowPosition, FPCFSamplerSettings Settings)
@@ -344,7 +345,7 @@ float Manual1x1PCF(float2 ShadowPosition, FPCFSamplerSettings Settings)
 	float2 QuadCenter = floor(TexelPos) + 1.0f;	
 	Samples = Settings.ShadowDepthTexture.Gather(Settings.ShadowDepthTextureSampler, QuadCenter * Settings.ShadowBufferSize.zw);
 
-	float4 Values00 = CalculateOcclusion(Samples, Settings);
+	float4 Values00 = CalculateShadowVisibilityTransmittanceFactor(Samples, Settings);
 	return PCF1x1(Fraction, Values00);
 }
 

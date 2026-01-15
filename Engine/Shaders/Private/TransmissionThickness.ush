@@ -3,12 +3,10 @@
 #pragma once 
 
 /*=============================================================================
-	TransmissionThickness.ush: Calc Transmission Thickness shaders.
+	TransmissionThickness.ush: functions to calculate optical depth required to evaluate transmission in shadow shaders.
 =============================================================================*/
 #include "TransmissionCommon.ush"
-/*-------------------------------------------------------------------------------
-Functions for Transmission Thickness
--------------------------------------------------------------------------------*/
+
 float4x4 ScreenToShadowMatrix;
 
 // x is start, z is end,From 1 to 32 sample
@@ -102,18 +100,25 @@ float CalcShadowLinearDepth(float shadowDepth, float2 param)
 	return 1.0f / (shadowDepth * param.x - param.y);
 }
 
-float CalculateThickness(float ShadowmapDepth, float SceneDepth, float DensityMulConstant, float NormalScale, float NoL)
+// OpticalDepth = depth * extinction. Extinction is oftened, wrongly, referred to as Density in UE legacy shading models.
+float CalculateOpticalDepth(float ShadowmapDepth, float SceneDepth, float Extinction, float NormalScale, float NoL)
 {
 	// Determine the distance that the light traveled through the subsurface object
 	// This assumes that anything between this subsurface pixel and the light was also a subsurface material,
 	// As a result, subsurface materials receive leaked light based on how transparent they are
-	float Thickness = (SceneDepth - ShadowmapDepth) * DensityMulConstant;
-	Thickness = clamp(abs(Thickness > 0 ? Thickness + NormalScale : max(0.0, Thickness * NoL + NormalScale)), 0.15, 5) + 0.25;
+	float Thickness = (SceneDepth - ShadowmapDepth);	// unit = cm
+	
+	// Calculate optical depth from the distance travel inside a medium with a given Extinction.
+	float OpticalDepth = Thickness * Extinction;		// unitless
+
+	// Manipulate optical depth based on NoL and normal.
+	OpticalDepth = clamp(abs(OpticalDepth > 0 ? OpticalDepth + NormalScale : max(0.0, OpticalDepth * NoL + NormalScale)), 0.15, 5) + 0.25;
 	// Never shadow from depths that were never written to (max depth value)
-	return Thickness;
+
+	return OpticalDepth;
 }
 
-float CalcTransmissionThickness(float3 ViewPos, float3 LightPos, float3 WorldNormal, FTransmissionProfileParams TransmissionParams, FPCFSamplerSettings Settings)
+float CalculateEncodedOpticalDepth(float3 ViewPos, float3 LightPos, float3 WorldNormal, FTransmissionProfileParams TransmissionParams, FPCFSamplerSettings Settings)
 {
 	///Get -NoL, maybe unnecessary.
 	float4 HomogeneousWorldPosition = mul(float4(ViewPos.xyz, 1), DFHackToFloat(PrimaryView.ScreenToWorld));
@@ -128,7 +133,7 @@ float CalcTransmissionThickness(float3 ViewPos, float3 LightPos, float3 WorldNor
 
 	//Shrink world position with neg worldNormal to get thickness
 	//These scalar const is based on adjust expericence.
-	float DepthScale = TransmissionParams.ExtinctionScale * 3.1f;
+	float Extinction = TransmissionParams.ExtinctionScale * 3.1f;
 	float NormalScale = TransmissionParams.NormalScale * 0.5;
 
 	float ShadowFilterRadius = ShadowBufferSize.w;
@@ -138,13 +143,11 @@ float CalcTransmissionThickness(float3 ViewPos, float3 LightPos, float3 WorldNor
 
 
 	ShrinkedScreenPos.xy = ShrinkedScreenPos.xy / ShrinkedScreenPos.w;
-	float DensityMulConstant = DepthScale * ProjectionDepthBiasParameters.w;
-
+	float ExtinctionTimesDepthScale = Extinction * ProjectionDepthBiasParameters.w;
 
 	Settings.SceneDepth = (1.0f - ShrinkedScreenPos.z) + ProjectionDepthBiasParameters.x;
-	//Alpha is the thickness.
 
-	float ThicknessSum = 0.0;
+	float OpticalDepthSum = 0.0;
 	uint PoissonMethod = 4;
 	float SampleNum = PoissonStartAndEnd[PoissonMethod].y - PoissonStartAndEnd[PoissonMethod].x;
 
@@ -153,21 +156,21 @@ float CalcTransmissionThickness(float3 ViewPos, float3 LightPos, float3 WorldNor
 		float2 DeltUv = PoissonDisk[i] * ShadowFilterRadius;
 		float2 ShadowUv = ShrinkedScreenPos.xy + DeltUv;
 		float ShadowmapDepth = Texture2DSampleLevel(Settings.ShadowDepthTexture, Settings.ShadowDepthTextureSampler, ShadowUv.xy, 0).r;
-		float Thickness = CalculateThickness(ShadowmapDepth, Settings.SceneDepth, DensityMulConstant, NormalScale, NoL);
-		ThicknessSum += (Thickness);
+		float OpticalDepth = CalculateOpticalDepth(ShadowmapDepth, Settings.SceneDepth, ExtinctionTimesDepthScale, NormalScale, NoL);
+		OpticalDepthSum += (OpticalDepth);
 	}
-	float Thickness = ThicknessSum / SampleNum;
+	float OpticalDepth = OpticalDepthSum / SampleNum;
 
-	return EncodeThickness(Thickness / SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE);
+	return EncodeOpticalDepthToShadowMask(OpticalDepth);
 
 }
 
 
 
 /** Computes thickness for a given world position from a cubemap shadowmap used on a point light. */
-float CalcTransmissionThickness(float3 WorldNormal, FTransmissionProfileParams TransmissionParams, float3 WorldSampleToLightVec, float2 ProjParam, float LightInvRadius, float DepthBias)
+float CalculateEncodedOpticalDepth(float3 WorldNormal, FTransmissionProfileParams TransmissionParams, float3 WorldSampleToLightVec, float2 ProjParam, float LightInvRadius, float DepthBias)
 {
-	float Thickness = 1;
+	float OpticalDepth = 1;
 
 	float DepthScale = TransmissionParams.ExtinctionScale * 3.1f;
 	float NormalScale = TransmissionParams.NormalScale * 0.5;
@@ -196,10 +199,11 @@ float CalcTransmissionThickness(float3 WorldNormal, FTransmissionProfileParams T
 		float ShadowDepthBias = -DepthBias / ShadowPosition.w;
 		
 		//Shadow Depth range Near to far, so no need mul far here.
-		float DensityMulConstant = TransmissionParams.ExtinctionScale * (10.0f / LightInvRadius);
+		float Extinction = TransmissionParams.ExtinctionScale;
+		float ExtinctionTimesDepthScale = Extinction * (10.0f / LightInvRadius);
 		float SceneDepth = CalcShadowLinearDepth(CompareDistance + ShadowDepthBias, ProjParam) * LightInvRadius;
 
-		Thickness = 0;
+		OpticalDepth = 0;
 
 		UNROLL for (int i = 0; i < 5; ++i)
 		{
@@ -211,10 +215,10 @@ float CalcTransmissionThickness(float3 WorldNormal, FTransmissionProfileParams T
             float ShadowSample = TextureCubeSampleDepthLevel(ShadowDepthCubeTexture, ShadowDepthTextureSampler, SamplePos, 0.0);
 	#endif
 			float ShadowDepth = CalcShadowLinearDepth(ShadowSample, ProjParam) * LightInvRadius;
-			Thickness += CalculateThickness(ShadowDepth, SceneDepth, DensityMulConstant, NormalScale, NoL);
+			OpticalDepth += CalculateOpticalDepth(ShadowDepth, SceneDepth, ExtinctionTimesDepthScale, NormalScale, NoL);
 		}
-		Thickness /= 5;
+		OpticalDepth /= 5;
 
 	}
-	return EncodeThickness(Thickness / SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE);
+	return EncodeOpticalDepthToShadowMask(OpticalDepth);
 }

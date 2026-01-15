@@ -614,7 +614,11 @@ FOcclusionResult ComputeOcclusion(
 		Out.TransmissionDistance += NormalScale;
 
 		// Conversion to raster model: 1.0 - (distance / SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE).
-		Out.TransmissionDistance = saturate(EncodeThickness(Out.TransmissionDistance / MaxTransmissionDistance));
+		// Originally, the max distance is SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE = 5cm. 
+		// In the raster path, we can change the extinction scale to make thin region more translucent, e.g. around ears.
+		// This does not work for ray tracing as ExtinctionScale in the Subsurface profile is not taking effect in this path.
+		// With MaxTransmissionDistance = SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE / ExtinctionScale, we can achieve the same transmission effects.
+		Out.TransmissionDistance = saturate(EncodeOpticalDepthToShadowMask(Out.TransmissionDistance, MaxTransmissionDistance));
 	}
 	else if (ShadingDesc.bIsSubsurface || ShadingDesc.bIsHair)
 	{

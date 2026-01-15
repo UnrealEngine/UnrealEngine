@@ -176,7 +176,7 @@ void Main(
 	float PerObjectDistanceFadeFraction = 1.0f - saturate((LightSpacePixelDepthForSSS - PerObjectShadowFadeStart) * InvPerObjectShadowFadeLength);
 
 	float Shadow = 1;
-	float SSSTransmission = 1;
+	float SSSTransmittanceOrOpticalDepth = 1;
 	
 	float BlendFactor = 1;
 	
@@ -354,17 +354,22 @@ void Main(
 				float3 WorldNormal = GBufferData.WorldNormal;
 				FTransmissionProfileParams TransmissionParams = GetTransmissionProfileParams(ExtractSubsurfaceProfileInt(GBufferData));
 			#endif // SUBSTRATE_GBUFFER_FORMAT==1
-				SSSTransmission = CalcTransmissionThickness(ScreenPosition.xyz, LightPositionAndInvRadius.xyz, WorldNormal, TransmissionParams, Settings);
+
+				// This branch is taken by SSSProfile and Substrate per pixel SSS.
+				// => SSSTransmittanceOrOpticalDepth stores the result of CalculateEncodedOpticalDepth() evaluating OpticalDepth.
+				SSSTransmittanceOrOpticalDepth = CalculateEncodedOpticalDepth(ScreenPosition.xyz, LightPositionAndInvRadius.xyz, WorldNormal, TransmissionParams, Settings);
 			}
 			else
 			#endif
 			{
-				// This branch is taken by Subsurface shading model (Wrap for Substrate)
-				// ideally we use a larger filter kernel for SSSbut as Gather4 makes that harder
-				SSSTransmission = ManualPCF(ShadowPosition.xy, Settings);
+				// This branch is taken by Subsurface shading model (Wrap for Substrate). 
+				// => SSSTransmittanceOrOpticalDepth stores the result of ManualPCF() evaluating Transmittance.
+				SSSTransmittanceOrOpticalDepth = ManualPCF(ShadowPosition.xy, Settings);
 			}
 
-			SSSTransmission = ApplyPCFOverBlurCorrection(SSSTransmission);
+			// Legacy code maintained: here we have a square applied over the transmittance curve or encoded optical depth... 
+			// This could help reduce banding artefact, but since the square is not decoded in the lighting side, it is just wrong or here for an unknown reason now.
+			SSSTransmittanceOrOpticalDepth = ApplyPCFOverBlurCorrection(SSSTransmittanceOrOpticalDepth);
 		}
 
 	#endif
@@ -393,10 +398,10 @@ void Main(
 	// Write into all channels, the write mask will constrain to the correct one
 	OutColor = EncodeLightAttenuation(FadedShadow);
 #else
-	float FadedSSSShadow = lerp(1.0f, SSSTransmission, ShadowFadeFraction * PerObjectDistanceFadeFraction);
+	float FadedSSSTransmittanceOrOpticalDepth = lerp(1.0f, SSSTransmittanceOrOpticalDepth, ShadowFadeFraction * PerObjectDistanceFadeFraction);
 
 	// the channel assignment is documented in ShadowRendering.cpp (look for Light Attenuation channel assignment)
-	OutColor = EncodeLightAttenuation(half4(FadedShadow, FadedSSSShadow, FadedShadow, FadedSSSShadow));
+	OutColor = EncodeLightAttenuation(half4(FadedShadow, FadedSSSTransmittanceOrOpticalDepth, FadedShadow, FadedSSSTransmittanceOrOpticalDepth));
 #endif
 
 	#if USE_FADE_PLANE || SUBPIXEL_SHADOW
@@ -509,7 +514,7 @@ void MainOnePassPointLightPS(
 #endif
 
 #if USE_TRANSMISSION
-	float Thickness = 1.0f;
+	float EncodedOpticalDepth = 1.0f;
 
 #if SUBSTRATE_GBUFFER_FORMAT==1
 
@@ -549,8 +554,8 @@ void MainOnePassPointLightPS(
 	//if bSubsurface get SSS shadow,else opaque shadow.
 	if (IsSubsurfaceProfile)
 	{
-		Thickness = CalcTransmissionThickness(WorldNormal, TransmissionParams, WorldSampleToLightVec, PointLightProjParameters, LightPositionAndInvRadius.w, 0);
+		EncodedOpticalDepth = CalculateEncodedOpticalDepth(WorldNormal, TransmissionParams, WorldSampleToLightVec, PointLightProjParameters, LightPositionAndInvRadius.w, 0);
 	}
-	OutColor.a = IsSubsurfaceProfile ? EncodeLightAttenuation(Thickness) : OutColor.b;
+	OutColor.a = IsSubsurfaceProfile ? EncodeLightAttenuation(EncodedOpticalDepth) : OutColor.b;
 #endif // USE_TRANSMISSION
 }

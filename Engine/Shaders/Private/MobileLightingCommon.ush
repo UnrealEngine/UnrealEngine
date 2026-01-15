@@ -56,24 +56,6 @@
 #define REFLECTION_COMPOSITE_HAS_BOX_CAPTURES 1
 #include "ReflectionEnvironmentComposite.ush"
 
-half GetSurfaceShadow(FGBufferData GBuffer, FShadowTerms ShadowTerms)
-{
-	if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE)
-	{
-		return 1.0f;
-	}
-	return ShadowTerms.SurfaceShadow;
-}
-
-half GetTransmissionShadow(FGBufferData GBuffer, FShadowTerms ShadowTerms)
-{
-	if (GBuffer.ShadingModelID == GBuffer.ShadingModelID == SHADINGMODELID_EYE)
-	{
-		return 1.0f;
-	}
-	return ShadowTerms.TransmissionShadow;
-}
-
 half3 SafeGetOutColor(half3 OutColor)
 {
 	// Sky materials can result in high luminance values, e.g. the sun disk. 

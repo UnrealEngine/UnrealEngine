@@ -98,9 +98,13 @@ void GetShadowTermsBase(
 	if (LightData.ShadowedBits)
 	{
 		// Remapping the light attenuation buffer (see ShadowRendering.cpp)
-
-		// LightAttenuation: Light function + per-object shadows in z, per-object SSS shadowing in w, 
-		// Whole scene directional light shadows in x, whole scene directional light SSS shadows in y
+		//
+		// LightAttenuation is decoded unprocessed ShadowMask for this pixel: (GetPerPixelLightAttenuation from GetLightAttenuationFromShadow) 
+		// X - Whole scene directional light shadows
+		// Y - Whole scene directional light SSS shadows
+		// Z - Light function + per-object shadows
+		// W - per-object SSS shadows
+		//
 		// Get static shadowing from the appropriate GBuffer channel
 #if ALLOW_STATIC_LIGHTING
 		half UsesStaticShadowMap = dot(LightData.ShadowMapChannelMask, half4(1, 1, 1, 1));

@@ -757,6 +757,7 @@ FRHIBlendState* FProjectedShadowInfo::GetBlendStateForProjection(
 	}
 	else
 	{
+		// See also GetShadowTermsBase from DeferredLightingCommon.ush.
 		// Light Attenuation channel assignment:
 		//  R:     WholeSceneShadows, non SSS
 		//  G:     WholeSceneShadows,     SSS

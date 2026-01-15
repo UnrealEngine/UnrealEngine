@@ -645,10 +645,8 @@ FDirectLighting SubsurfaceProfileBxDF( FGBufferData GBuffer, half3 N, half3 V, F
 	const uint ProfileId = ExtractSubsurfaceProfileInt(GBuffer);
 	FTransmissionProfileParams TransmissionParams = GetTransmissionProfileParams(ProfileId);
 
-	float Thickness = Shadow.TransmissionThickness;
-	Thickness = DecodeThickness(Thickness);
-	Thickness *= SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE;
-	float3 Profile = GetTransmissionProfile(ProfileId, Thickness).rgb;
+	float ShadowOpticalDepth= DecodeOpticalDepthFromShadowMask(Shadow.TransmissionThickness);
+	float3 Profile = GetTransmissionProfile(ProfileId, ShadowOpticalDepth).rgb; // GetTransmissionProfile Thickness input is optical depth?
 
 	float3 RefracV = refract(V, -N, TransmissionParams.OneOverIOR);
 	float PhaseFunction = ApproximateHG( dot(-AreaLight.DiffuseL, RefracV), TransmissionParams.ScatteringDistribution );

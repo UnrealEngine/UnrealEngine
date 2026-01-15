@@ -935,7 +935,10 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			#if SUBSTRATE_SSS_TRANSMISSION
 			if (bIsSubsurfaceDiffusionProfile || bIsSubsurfaceDiffusionMFP)
 			{
-				float ThicknessInCm = DecodeThickness(ShadowTerms.TransmissionThickness) * SSSS_MAX_TRANSMISSION_PROFILE_DISTANCE;
+				const float ShadowOpticalDepth = DecodeOpticalDepthFromShadowMask(ShadowTerms.TransmissionThickness);
+
+				// TODO: we end up with optical depth here but it seems SSS GetTransmissionProfile or GetBurleyTransmission expect Thickness in centimeters. A bad naming case?
+				float ThicknessInCm = ShadowOpticalDepth;
 
 				float3 TransmissionThroughput = 1.0f;
 				float PhaseFunction = 0.0f;
