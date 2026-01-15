@@ -28,7 +28,7 @@ struct VObject : VHeapValue
 
 	bool IsStruct() { return IsDeeplyMutable(); }
 	void SetIsStruct() { SetIsDeeplyMutable(); }
-	
+
 	// `TBinaryFunction` should be invocable with `(declval<FUtf8StringView>(), declval<FOpResult>())`.
 	template <typename TBinaryFunction>
 	bool AllFields(FAllocationContext Context, TBinaryFunction);
@@ -41,7 +41,7 @@ struct VObject : VHeapValue
 	void VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Visitor);
 
 	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
-	
+
 	AUTORTFM_DISABLE COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs);
 
 protected:
