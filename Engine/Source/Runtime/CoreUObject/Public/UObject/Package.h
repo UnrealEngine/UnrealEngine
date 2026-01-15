@@ -469,6 +469,12 @@ public:
 	/** Packages are never assets */
 	virtual bool IsAsset() const override { return false; }
 
+	bool IsInstanced() const
+	{
+		const FName LoadedPathName = LoadedPath.GetPackageFName();
+		return !LoadedPathName.IsNone() && (LoadedPathName != GetFName());
+	}
+
 #if WITH_EDITOR
 	/**
 	 *  Functionality to support SoftGC in the cooker. When activated by the cooker, objects in
