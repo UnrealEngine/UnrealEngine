@@ -44,45 +44,48 @@ TArray<TSharedRef<FMediaViewerLibraryItem>> FLevelEditorViewportGroup::GetLevelE
 		return LevelEditorViewportItems;
 	}
 
-	TArray<TSharedPtr<SLevelViewport>> Viewports = LevelEditor->GetViewports();
+	TMap<int32, TArray<TSharedPtr<SLevelViewport>>> Viewports = LevelEditor->GetViewportsByTab();
 	
 	TSet<FGuid> AddedViewportIds;
 	AddedViewportIds.Reserve(Viewports.Num());
 
-	for (int32 Index = 0; Index < Viewports.Num(); ++Index)
+	for (const TPair<int32, TArray<TSharedPtr<SLevelViewport>>>& ViewportTabPair : Viewports)
 	{
-		TSharedPtr<FSceneViewport> ActiveViewport = Viewports[Index]->GetSharedActiveViewport();
-
-		if (!ActiveViewport.IsValid())
+		for (int32 Index = 0; Index < ViewportTabPair.Value.Num(); ++Index)
 		{
-			continue;
-		}
+			TSharedPtr<FSceneViewport> ActiveViewport = ViewportTabPair.Value[Index]->GetSharedActiveViewport();
 
-		const FIntPoint Size = ActiveViewport->GetSize();
+			if (!ActiveViewport.IsValid())
+			{
+				continue;
+			}
 
-		if (Size.X < 2 || Size.Y < 2)
-		{
-			continue;
-		}
+			const FIntPoint Size = ActiveViewport->GetSize();
 
-		const FString ConfigKey = Viewports[Index]->GetConfigKey().ToString();
+			if (Size.X < 2 || Size.Y < 2)
+			{
+				continue;
+			}
 
-		const FGuid ViewportId = FLevelEditorViewportImageViewer::FItem::GetIdForViewport(
-			ConfigKey,
-			/* Create id if invalid */ false
-		);
+			const FString ConfigKey = FString::FromInt(ViewportTabPair.Key) + TEXT("_") + ViewportTabPair.Value[Index]->GetConfigKey().ToString();
 
-		bool bAlreadyInSet = false;
-		AddedViewportIds.Add(ViewportId, &bAlreadyInSet);
+			const FGuid ViewportId = FLevelEditorViewportImageViewer::FItem::GetIdForViewport(
+				ConfigKey,
+				/* Create id if invalid */ false
+			);
 
-		if (bAlreadyInSet)
-		{
-			continue;
-		}
+			bool bAlreadyInSet = false;
+			AddedViewportIds.Add(ViewportId, &bAlreadyInSet);
 
-		if (ViewportId.IsValid())
-		{
-			LevelEditorViewportItems.Add(MakeShared<FLevelEditorViewportImageViewer::FItem>(ViewportId, ConfigKey));
+			if (bAlreadyInSet)
+			{
+				continue;
+			}
+
+			if (ViewportId.IsValid())
+			{
+				LevelEditorViewportItems.Add(MakeShared<FLevelEditorViewportImageViewer::FItem>(ViewportId, ConfigKey));
+			}
 		}
 	}
 
