@@ -545,6 +545,8 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 {
 	UE_LOG(LogModuleManager, Verbose, TEXT("InternalLoadLibrary: '%s' ('%s')"), *ModuleName.ToString(), *LibraryToLoad);
 
+	LLM_SCOPE_BYNAME(TEXT("Modules"));
+
 	void* Handle = nullptr;
 
 #if CPUPROFILERTRACE_ENABLED
