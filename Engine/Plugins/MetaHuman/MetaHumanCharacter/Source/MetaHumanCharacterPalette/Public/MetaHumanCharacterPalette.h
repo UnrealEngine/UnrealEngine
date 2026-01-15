@@ -205,10 +205,7 @@ public:
 	[[nodiscard]] bool TryResolveItemPipeline(const FMetaHumanPaletteItemPath& ItemPath, const UMetaHumanItemPipeline*& OutPipeline) const;
 
 	/** Provides const access to the items array */
-	const TArray<FMetaHumanCharacterPaletteItem>& GetItems() const
-	{
-		return Items;
-	}
+	const TArray<FMetaHumanCharacterPaletteItem>& GetItems() const;
 	
 	virtual const UMetaHumanCharacterPipeline* GetPalettePipeline() const
 		PURE_VIRTUAL(UMetaHumanCharacterPalette::GetPalettePipeline, return nullptr;);

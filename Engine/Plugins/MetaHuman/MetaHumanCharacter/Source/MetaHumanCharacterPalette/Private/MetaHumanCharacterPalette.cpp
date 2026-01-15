@@ -257,6 +257,11 @@ FName UMetaHumanCharacterPalette::GenerateUniqueVariationName(const FMetaHumanPa
 }
 #endif // WITH_EDITOR
 
+const TArray<FMetaHumanCharacterPaletteItem>& UMetaHumanCharacterPalette::GetItems() const
+{
+	return Items;
+}
+
 bool UMetaHumanCharacterPalette::ContainsItem(const FMetaHumanPaletteItemKey& Key) const
 {
 	return Items.ContainsByPredicate([&Key](const FMetaHumanCharacterPaletteItem& Item)
