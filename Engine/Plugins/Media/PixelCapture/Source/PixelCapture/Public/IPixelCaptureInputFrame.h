@@ -4,7 +4,6 @@
 
 #include "PixelCaptureFrameMetadata.h"
 #include "HAL/PlatformTime.h"
-#include "rtc_base/time_utils.h"
 
 /**
  * The base interface that is fed into the capture system. This wrapper is fed into the
@@ -14,9 +13,16 @@
 class IPixelCaptureInputFrame
 {
 public:
-	IPixelCaptureInputFrame() { Metadata.SourceTime = rtc::TimeMillis(); }
+	IPixelCaptureInputFrame() 
+	{ 
+		Metadata.SourceTime = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64()); 
+	}
 
-	IPixelCaptureInputFrame(TSharedPtr<FPixelCaptureUserData> UserData) { Metadata.SourceTime = rtc::TimeMillis(); Metadata.UserData = UserData; }
+	IPixelCaptureInputFrame(TSharedPtr<FPixelCaptureUserData> UserData) 
+	{ 
+		Metadata.SourceTime = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64()); 
+		Metadata.UserData = UserData; 
+	}
 
 	virtual ~IPixelCaptureInputFrame() = default;
 
