@@ -21,9 +21,6 @@
 #include "StateTreeDelegate.h"
 #include "Customizations/StateTreeEditorNodeUtils.h"
 
-#include "StructUtils/UserDefinedStruct.h"
-#include "StructUtilsEditorUtils.h"
-
 namespace UE::StateTree
 {
 	struct FCompileNodeContext : ICompileNodeContext
@@ -681,48 +678,9 @@ UStateTreeState* FStateTreeCompiler::GetState(const FGuid& StateID) const
 
 bool FStateTreeCompiler::CreateParameters()
 {
-	// Copy parameters from EditorData
+	// Copy parameters from EditorData	
+	StateTree->Parameters = EditorData->GetRootParametersPropertyBag();
 	StateTree->ParameterDataType = EditorData->Schema->GetGlobalParameterDataType();
-
-	if (StateTree->ParameterDataType == EStateTreeParameterDataType::GlobalParameterData)
-	{
-		StateTree->Parameters = EditorData->GetRootParametersPropertyBag();
-
-		// Copy parameters from EditorData
-		const FInstancedPropertyBag& PropertyBag = EditorData->GetRootParametersPropertyBag();
-		if (UUserDefinedStruct* UDS = Cast<UUserDefinedStruct>(StateTree->GlobalParametersStruct))
-		{
-			UE::StructUtils::UpdateUserDefinedStructFromDescs(UDS, PropertyBag);
-		}
-		else
-		{
-			// The linker loads and saves in alphabetic order inside the same package. Add a _ to load/save the UDS before the StateTree.
-			const FName UDSName = *FString::Printf(TEXT("_%s_DefaultParameters"), *StateTree->GetName());
-			TValueOrError<UUserDefinedStruct*, void> NewUDS = UE::StructUtils::CreateUserDefinedStructFromDescs(StateTree->GetPackage(), PropertyBag, UDSName);
-			StateTree->GlobalParametersStruct = NewUDS.HasValue() ? NewUDS.GetValue() : nullptr;
-		}
-
-		if (StateTree->GlobalParametersStruct == nullptr)
-		{
-			Log.Reportf(EMessageSeverity::Error, TEXT("Failed to create the global parameters type."));
-			return false;
-		}
-
-		StateTree->GlobalParameters = StateTree->GlobalParametersStruct;
-
-		// The layout should match because the bindings are expected to work.
-		if (!UE::StructUtils::TheSameLayout(PropertyBag, StateTree->GlobalParameters))
-		{
-			Log.Reportf(EMessageSeverity::Warning, TEXT("The generated user defined struct do not matches with the editor version."));
-			return false;
-		}
-	}
-	else
-	{
-		StateTree->Parameters.Reset();
-		StateTree->GlobalParameters = nullptr;
-		StateTree->GlobalParametersStruct = nullptr;
-	}
 
 	// Mark parameters as binding source
 	const EStateTreeDataSourceType GlobalParameterDataType = UE::StateTree::CastToDataSourceType(StateTree->ParameterDataType);
