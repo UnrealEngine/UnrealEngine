@@ -4510,6 +4510,8 @@ export type ServerPluginInfoResponse = {
 	description?: string;
 	loaded: boolean,
 	version?: string;
+	/// List of ACL actions the current user has for this plugin
+	userAcls?: string[];
 };
 
 export type GetServerInfoResponse = {

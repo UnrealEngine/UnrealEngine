@@ -250,7 +250,8 @@ namespace EpicGames.Horde.Server
 	/// <param name="Description">Optional description of the plugin</param>
 	/// <param name="Loaded">Whether the plugin is loaded</param>
 	/// <param name="Version">The version of the plugin assembly</param>
-	public record ServerPluginInfoResponse(string Name, string? Description, bool Loaded, string? Version = null);
+	/// <param name="UserAcls">List of ACL actions the current user has for this plugin</param>
+	public record ServerPluginInfoResponse(string Name, string? Description, bool Loaded, string? Version = null, string[]? UserAcls = null);
 
 }
 

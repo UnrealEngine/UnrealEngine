@@ -13,7 +13,7 @@ import { VersionModal } from './VersionModal';
 import { getHordeTheme } from '../styles/theme';
 import { getHordeStyling } from '../styles/Styles';
 import { ArtifactQueryState, FindArtifactsModal } from './artifacts/ArtifactsSearch';
-import { getHordePlugins, MountType } from 'hordePlugins';
+import { getHordePlugins, getFilteredMounts, MountType } from 'hordePlugins';
 import { SupportModal } from './SupportModal';
 
 const getStyles = () => {
@@ -442,30 +442,19 @@ export const TopNav: React.FC<{ suppressServer?: boolean }> = observer(({ suppre
 
       let serviceItems: IContextualMenuItem[] = [];
 
-      // get the plugins which mount into the tools bar
-      const plugins = getHordePlugins().filter(p => p.mount?.type === MountType.TopNav || p.mounts?.find(m => m.type === MountType.TopNav));
+      // get the plugins and their filtered mounts (based on user ACLs)
+      const plugins = getHordePlugins();
 
-      // Add plugin topnav mount points
+      // Add plugin topnav mount points (filtered by user ACLs)
       plugins.forEach(p => {
-         if (p.mount) {
-            serviceItems.push({
-               key: `admin_plugin_${p.mount!.text}`,
-               text: p.mount!.text,
-               link: p.mount!.route
-            });      
-         }
-
-         p.mounts?.forEach( m => {
-            if (m.type !== MountType.TopNav) {
-               return;
-            }
-
+         const mounts = getFilteredMounts(p).filter(m => m.type === MountType.TopNav);
+         mounts.forEach(m => {
             serviceItems.push({
                key: `admin_plugin_${m.text}`,
                text: m.text,
                link: m.route
-            });      
-         })
+            });
+         });
       })
 
       if (features?.showTests !== false) {

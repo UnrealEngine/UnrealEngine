@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { RouteObject } from "react-router-dom";
+import { ServerPluginInfoResponse } from "horde/backend/Api";
 
 // Routes => components
 // backend queries
@@ -15,6 +16,8 @@ export type Mount = {
    context?: string;
    text: string;
    route: string;
+   // ACLs required to show this mount point (all must be present)
+   requiredAcls?: string[];
 }
 
 export type HordePlugin = {
@@ -25,6 +28,10 @@ export type HordePlugin = {
    // multiple plugin mount points
    mounts?: Mount[];
    enabled?: boolean;
+   // ACLs required to enable the entire plugin (all must be present)
+   requiredAcls?: string[];
+   // User's ACLs for this plugin (populated from server response)
+   userAcls?: string[];
 }
 
 const plugins: HordePlugin[] = [];
@@ -38,10 +45,41 @@ export function registerHordePlugin(plugin: HordePlugin) {
    plugins.push(plugin);
 }
 
-export function enableHordePlugins(ids: string[]) {
-   const set = new Set(ids);
+/**
+ * Enables plugins based on server plugin info, checking both loaded status and ACL requirements.
+ *
+ * ACL semantics from server:
+ * - undefined/null: Plugin doesn't implement dashboard ACLs (no restrictions)
+ * - empty array []: Plugin uses ACLs but user has no permissions
+ * - non-empty array: User's granted ACL actions for this plugin
+ *
+ * @param serverPlugins Plugin information from the server, including user's ACLs
+ */
+export function enableHordePlugins(serverPlugins: ServerPluginInfoResponse[]) {
+   // Use lowercase keys for case-insensitive matching between frontend plugin IDs and server plugin names
+   const pluginMap = new Map(serverPlugins.map(p => [p.name.toLowerCase(), p]));
+
    plugins.forEach(p => {
-      p.enabled = set.has(p.id)
+      const serverPlugin = pluginMap.get(p.id.toLowerCase());
+
+      // Plugin must be loaded on the server
+      if (!serverPlugin?.loaded) {
+         p.enabled = false;
+         p.userAcls = undefined;
+         return;
+      }
+
+      // Store the user's ACLs for this plugin (undefined means no ACL restrictions)
+      p.userAcls = serverPlugin.userAcls;
+
+      // Check plugin-level ACL requirements
+      if (p.requiredAcls?.length) {
+         const userAclSet = new Set(serverPlugin.userAcls ?? []);
+         const hasAllRequired = p.requiredAcls.every(acl => userAclSet.has(acl));
+         p.enabled = hasAllRequired;
+      } else {
+         p.enabled = true;
+      }
    });
 }
 
@@ -49,3 +87,21 @@ export function getHordePlugins(): HordePlugin[] {
    return plugins.filter(p => !!p.enabled);
 }
 
+/**
+ * Gets the filtered mounts for a plugin based on the user's ACLs
+ * @param plugin The plugin to get mounts for
+ * @returns Array of mounts the user has access to
+ */
+export function getFilteredMounts(plugin: HordePlugin): Mount[] {
+   const allMounts = plugin.mounts ?? (plugin.mount ? [plugin.mount] : []);
+   const userAclSet = new Set(plugin.userAcls ?? []);
+
+   return allMounts.filter(mount => {
+      // If no required ACLs, mount is visible to all
+      if (!mount.requiredAcls?.length) {
+         return true;
+      }
+      // All required ACLs must be present
+      return mount.requiredAcls.every(acl => userAclSet.has(acl));
+   });
+}

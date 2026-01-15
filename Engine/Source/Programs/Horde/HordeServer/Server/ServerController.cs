@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde;
+using EpicGames.Horde.Acls;
 using EpicGames.Horde.Server;
 using HordeServer.Plugins;
 using HordeServer.Utilities;
@@ -77,10 +78,58 @@ namespace HordeServer.Server
 
 			response.Plugins = _pluginCollection.LoadedPlugins.ConvertAll(plugin => {
 				FileVersionInfo pluginVersion = FileVersionInfo.GetVersionInfo(plugin.Assembly.Location);
-				return new ServerPluginInfoResponse(plugin.Metadata.Name.ToString(), plugin.Metadata.Description, true, pluginVersion.ProductVersion ?? String.Empty);
+				string[]? userAcls = GetUserAclsForPlugin(plugin);
+				return new ServerPluginInfoResponse(plugin.Metadata.Name.ToString(), plugin.Metadata.Description, true, pluginVersion.ProductVersion ?? String.Empty, userAcls);
 			}).ToArray();
 
 			return response;
+		}
+
+		/// <summary>
+		/// Gets the list of ACL actions the current user has for a given plugin.
+		/// Returns null if plugin doesn't support dashboard ACLs, or an array (possibly empty)
+		/// of the user's granted ACL actions if it does.
+		/// </summary>
+		private string[]? GetUserAclsForPlugin(ILoadedPlugin plugin)
+		{
+			// Only return ACLs if the user is authenticated
+			if (User?.Identity?.IsAuthenticated != true)
+			{
+				return null;
+			}
+
+			// Check if the plugin config implements IPluginDashboardAcls
+			if (!_globalConfig.Value.Plugins.TryGetValue(plugin.Name, out IPluginConfig? pluginConfig))
+			{
+				return null;
+			}
+
+			if (pluginConfig is not IPluginDashboardAcls dashboardAcls)
+			{
+				return null;
+			}
+
+			// Get the dashboard-relevant ACL actions and check which ones the user has
+			AclAction[] actions = dashboardAcls.GetDashboardAclActions();
+
+			// Admin users get all dashboard ACL actions
+			if (User.HasAdminClaim())
+			{
+				return [.. actions.Select(a => a.Name)];
+			}
+
+			List<string> userAcls = [];
+
+			foreach (AclAction action in actions)
+			{
+				if (dashboardAcls.AuthorizeDashboardAction(action, User))
+				{
+					userAcls.Add(action.Name);
+				}
+			}
+
+			// Return the array (possibly empty) - this distinguishes from plugins that don't use ACLs (null)
+			return userAcls.ToArray();
 		}
 
 		/// <summary>

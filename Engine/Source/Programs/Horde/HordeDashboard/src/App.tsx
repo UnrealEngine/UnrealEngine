@@ -125,7 +125,7 @@ const Main: React.FC = () => {
       console.log("No Enabled Plugins")
    }
 
-   enableHordePlugins(enabledPlugins.map(p => p.name));
+   enableHordePlugins(enabledPlugins);
    const plugins = getHordePlugins();
 
    plugins.forEach(p => {
