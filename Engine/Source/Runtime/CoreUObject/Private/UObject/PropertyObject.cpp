@@ -287,13 +287,25 @@ void FObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value,
 
 void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void* Value, UObject* CurrentValue, UObject* ObjectValue, EObjectPropertyOptions Options /*= EObjectPropertyOptions::None*/, const void* Defaults /*= nullptr*/) const
 {
+	// Query the thread context to see if we're serializing an IDO.
+	auto IsSerializingInstanceDataObject = []()
+	{
+#if WITH_EDITORONLY_DATA
+		const FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+		return SerializeContext ? SerializeContext->bImpersonateProperties : false;
+#else
+		return false;
+#endif
+	};
+
 	// Make sure non-nullable properties don't end up with null values.
 	if (!(Options & EObjectPropertyOptions::AllowNullValuesOnNonNullableProperty) &&
 		!ObjectValue && HasAnyPropertyFlags(CPF_NonNullable) &&
 		!SerializingArchive.IsSerializingDefaults() && // null values when Serializing CDOs are allowed, they will be fixed up later
 		!SerializingArchive.IsSaving() && // Constructing new objects when saving may confuse package saving code (new import/export created after import/export collection pass)
 		!SerializingArchive.IsTransacting() && // Don't create new objects when loading from the transaction buffer
-		!SerializingArchive.IsCountingMemory())
+		!SerializingArchive.IsCountingMemory() &&
+		!IsSerializingInstanceDataObject()) // Don't create new objects when serializing IDOs, they instead mirror the instanced object's graph
 	{
 		UObject* DefaultValue = nullptr;
 
