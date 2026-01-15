@@ -648,6 +648,16 @@ public:
 		return Slot->GetUserData();
 	}
 
+	/** 
+	 * @return the world transform. Must be only called on valid slots. 
+	 * Method will fail a check if called on an invalid SlotView
+	 */
+	FTransform GetWorldTransform() const
+	{
+		checkf(IsValid(), TEXT("WorldTransform can only be accessed through a valid SlotView"));
+		return Slot->GetSlotWorldTransform(Runtime->GetTransform());
+	}
+
 protected:
 	friend class USmartObjectSubsystem;
 
