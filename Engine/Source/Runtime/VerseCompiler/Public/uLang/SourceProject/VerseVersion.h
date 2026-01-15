@@ -22,6 +22,7 @@ namespace Verse
         static constexpr uint32_t V2 = 2;
         // Changes in V2 (note that more may be added as long as LatestStable < V2):
         static constexpr uint32_t CommentsAreNotContentInStrings = V2;
+        static constexpr uint32_t NoOctalLiterals = V2;
 
         static constexpr uint32_t LatestStable = V1;
         static constexpr uint32_t LatestUnstable = V2;

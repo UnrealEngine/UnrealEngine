@@ -11024,10 +11024,36 @@ private:
             const CUTF8String& String = VstNode->As<Vst::IntLiteral>().GetSourceText();
             char* StringEnd = nullptr;
 
+            // Explicitly specify the base; otherwise strtoull will infer that a leading zero means octal.
+            int Base = 10;
+            if (String.ByteLen() >= 2 && String[0] == '0' && String[1] == Cases<'x', 'X'>)
+            {
+                Base = 16;
+            }
+
             // If the number is prefixed with a negative sign, then bIsNegative is passed into 
             // this function and the only thing we parse here is the magnitude, so we use the 
             // unsigned conversion function and figure out if the number is in range later.
-            const unsigned long long ValueMagnitude = ::strtoull(String.AsCString(), &StringEnd, 0);
+            const unsigned long long CorrectValueMagnitude = ::strtoull(String.AsCString(), &StringEnd, Base);
+
+            unsigned long long ValueMagnitude;
+            if (_Context._Package->_EffectiveVerseVersion >= Verse::Version::NoOctalLiterals)
+            {
+                ValueMagnitude = CorrectValueMagnitude;
+            }
+            else
+            {
+                // In previous versions, we passed Base=0 to strtoull, which caused it to interpret leading zeroes as octal.
+                // Reproduce that legacy behavior here, and warn if updating the language version will break it.
+                errno = 0;
+                const unsigned long long PossiblyOctalValueMagnitude = ::strtoull(String.AsCString(), &StringEnd, 0);
+                if (PossiblyOctalValueMagnitude != CorrectValueMagnitude)
+                {
+                    AppendGlitch(NumLiteralAst, EDiagnostic::WarnSemantic_DeprecatedOctalLiteral);
+                }
+
+                ValueMagnitude = PossiblyOctalValueMagnitude;
+            }
 
             bool bIsInRange = true;
 
