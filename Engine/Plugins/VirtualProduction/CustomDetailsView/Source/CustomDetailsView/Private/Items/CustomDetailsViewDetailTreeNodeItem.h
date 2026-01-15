@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Items/CustomDetailsViewItemBase.h"
+#include "CustomDetailsView/Private/Items/CustomDetailsViewItemBase.h"
 #include "Containers/Array.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Layout/Visibility.h"

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Items/CustomDetailsViewItemBase.h"
+#include "CustomDetailsView/Private/Items/CustomDetailsViewItemBase.h"
 #include "Items/ICustomDetailsViewCustomItem.h"
 
 class FText;

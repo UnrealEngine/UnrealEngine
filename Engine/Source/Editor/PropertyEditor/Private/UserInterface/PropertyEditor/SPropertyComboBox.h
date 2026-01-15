@@ -12,7 +12,7 @@
 #include "Styling/AppStyle.h"
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"
-#include "UserInterface/PropertyEditor/PropertyEditorConstants.h"
+#include "Editor/PropertyEditor/Private/UserInterface/PropertyEditor/PropertyEditorConstants.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SComboBox.h"
 
@@ -48,7 +48,7 @@ public:
 	 *	Sets the currently selected item for the combo box.
 	 *	@param InSelectedItem			The name of the item to select.
 	 */
-	void SetSelectedItem( const FString& InSelectedItem );
+	DLLEXPORT void SetSelectedItem( const FString& InSelectedItem );
 
 	/** 
 	 *	Sets the item list for the combo box.
