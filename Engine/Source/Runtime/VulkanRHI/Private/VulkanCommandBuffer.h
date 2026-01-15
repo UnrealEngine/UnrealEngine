@@ -15,6 +15,7 @@ class FVulkanCommandBufferPool;
 class FVulkanContextCommon;
 class FVulkanQueue;
 class FVulkanQueryPool;
+class FVulkanShader;
 struct FVulkanBeginRenderPassInfo;
 struct FGfxPipelineDesc;
 
@@ -166,6 +167,10 @@ public:
 
 	void SetUnusedGraphicsDynamicStates();
 
+	void BindPipeline(VkPipelineBindPoint BindPoint, VkPipeline PipelineHandle);
+	void BindGraphicsShaderObjects(TArrayView<FVulkanShader*> VulkanShaders);
+	void BindComputeShaderObject(FVulkanShader* VulkanShader);
+
 private:
 	VkCommandBuffer CommandBufferHandle = VK_NULL_HANDLE;
 	double SubmittedTime = 0.0f;
@@ -173,6 +178,10 @@ private:
 	void Reset();
 
 	FVulkanCommandBufferPool& CommandBufferPool;
+
+	VkPipeline CurrentPipelineHandle = VK_NULL_HANDLE;
+	VkShaderEXT CurrentComputeShaderObject = VK_NULL_HANDLE;
+	VkShaderEXT CurrentGraphicsShaderObjects[ShaderStage::NumGraphicsStages] = { VK_NULL_HANDLE };
 
 	TArray<VkEvent> EndedBarrierEvents;
 

@@ -717,7 +717,7 @@ public:
 		return *Layout;
 	}
 
-	void Bind(VkCommandBuffer CmdBuffer);
+	void Bind(FVulkanCommandBuffer& CommandBuffer);
 
 	bool UsesBindless() const
 	{
@@ -744,7 +744,7 @@ public:
 		return *Layout;
 	}
 
-	void Bind(VkCommandBuffer CmdBuffer);
+	void Bind(FVulkanCommandBuffer& CommandBuffer);
 
 	const uint64 GetShaderKey(EShaderFrequency Frequency) const
 	{

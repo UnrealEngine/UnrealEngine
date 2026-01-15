@@ -55,6 +55,10 @@ void FVulkanCommandBuffer::AllocMemory()
 	bHasStencilRef = 0;
 	State = EState::ReadyForBegin;
 
+	CurrentPipelineHandle = VK_NULL_HANDLE;
+	CurrentComputeShaderObject = VK_NULL_HANDLE;
+	FMemory::Memzero(CurrentGraphicsShaderObjects);
+
 	INC_DWORD_STAT(STAT_VulkanNumCmdBuffers);
 }
 
@@ -265,6 +269,10 @@ void FVulkanCommandBuffer::Reset()
 		CurrentScissors.Empty();
 		CurrentStencilRef = 0;
 
+		CurrentPipelineHandle = VK_NULL_HANDLE;
+		CurrentComputeShaderObject = VK_NULL_HANDLE;
+		FMemory::Memzero(CurrentGraphicsShaderObjects);
+
 		for (VkEvent BarrierEvent : EndedBarrierEvents)
 		{
 			Device.ReleaseBarrierEvent(BarrierEvent);
@@ -273,6 +281,84 @@ void FVulkanCommandBuffer::Reset()
 
 		// Change state at the end to be safe
 		State = EState::NeedReset;
+	}
+}
+
+void FVulkanCommandBuffer::BindPipeline(VkPipelineBindPoint BindPoint, VkPipeline PipelineHandle)
+{
+	if (PipelineHandle != CurrentPipelineHandle)
+	{
+		VulkanRHI::vkCmdBindPipeline(CommandBufferHandle, BindPoint, PipelineHandle);
+		CurrentPipelineHandle = PipelineHandle;
+	}
+}
+
+void FVulkanCommandBuffer::BindGraphicsShaderObjects(TArrayView<FVulkanShader*> VulkanShaders)
+{
+	check(VulkanShaders.Num() == ShaderStage::NumGraphicsStages);
+	VkShaderStageFlagBits ShaderStages[ShaderStage::NumGraphicsStages];
+	VkShaderEXT ShaderObjectHandles[ShaderStage::NumGraphicsStages] = { VK_NULL_HANDLE };
+
+	uint32 ChangeCount = 0;
+	auto AddStage = [this, &ChangeCount, &ShaderStages, &ShaderObjectHandles, &VulkanShaders](ShaderStage::EStage Stage, VkShaderStageFlagBits StageFlag)
+	{
+
+		FVulkanShader* VulkanShader = VulkanShaders[Stage];
+		if (VulkanShader)
+		{
+			VulkanShader->WaitForAsyncCompile();
+			ShaderObjectHandles[ChangeCount] = VulkanShader->GetShaderObject();
+		}
+		else
+		{
+			ShaderObjectHandles[ChangeCount] = VK_NULL_HANDLE;
+		}
+
+		if (CurrentGraphicsShaderObjects[Stage] != ShaderObjectHandles[ChangeCount])
+		{
+			ShaderStages[ChangeCount] = StageFlag;
+			CurrentGraphicsShaderObjects[Stage] = ShaderObjectHandles[ChangeCount];
+			ChangeCount++;
+		}
+	};
+
+	AddStage(ShaderStage::Vertex, VK_SHADER_STAGE_VERTEX_BIT);
+	AddStage(ShaderStage::Pixel, VK_SHADER_STAGE_FRAGMENT_BIT);
+
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+	if (Device.GetPhysicalDeviceFeatures().Core_1_0.geometryShader)
+	{
+		AddStage(ShaderStage::Geometry, VK_SHADER_STAGE_GEOMETRY_BIT);
+	}
+#endif
+
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+	if (Device.GetOptionalExtensions().HasEXTMeshShader)
+	{
+		AddStage(ShaderStage::Mesh, VK_SHADER_STAGE_MESH_BIT_EXT);
+		AddStage(ShaderStage::Task, VK_SHADER_STAGE_TASK_BIT_EXT);
+	}
+#endif
+
+	if (ChangeCount > 0)
+	{
+		VulkanRHI::vkCmdBindShadersEXT(CommandBufferHandle, ChangeCount, ShaderStages, ShaderObjectHandles);
+	}
+}
+
+void FVulkanCommandBuffer::BindComputeShaderObject(FVulkanShader* VulkanShader)
+{
+	check(VulkanShader);
+	VulkanShader->WaitForAsyncCompile();
+
+	static const VkShaderStageFlagBits ShaderStage = VK_SHADER_STAGE_COMPUTE_BIT;
+	const VkShaderEXT ShaderObjectHandle = VulkanShader->GetShaderObject();
+	check(ShaderObjectHandle);
+
+	if (CurrentComputeShaderObject != ShaderObjectHandle)
+	{
+		VulkanRHI::vkCmdBindShadersEXT(CommandBufferHandle, 1, &ShaderStage, &ShaderObjectHandle);
+		CurrentComputeShaderObject = ShaderObjectHandle;
 	}
 }
 

@@ -3179,28 +3179,29 @@ void FVulkanGraphicsPipelineState::DeleteVkPipeline(bool bImmediate)
 	Device->PipelineStateCache->LRUCheckNotInside(this);
 }
 
-void FVulkanGraphicsPipelineState::Bind(VkCommandBuffer CmdBuffer)
+void FVulkanGraphicsPipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
 {
 	if (Device->SupportsShaderObjects())
 	{
-		Device->GetShaderObjectManager()->BindGraphicsShaderObjects(CmdBuffer, VulkanShaders);
+		CommandBuffer.BindGraphicsShaderObjects(VulkanShaders);
 	}
 	else
 	{
-		VulkanRHI::vkCmdBindPipeline(CmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, VulkanPipeline);
+		CommandBuffer.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, VulkanPipeline);
 	}
 }
 
-void FVulkanComputePipeline::Bind(VkCommandBuffer CmdBuffer)
+void FVulkanComputePipeline::Bind(FVulkanCommandBuffer& CommandBuffer)
 {
 	if (Device->SupportsShaderObjects())
 	{
 		check(ComputeShader.IsValid());
-		Device->GetShaderObjectManager()->BindComputeShaderObject(CmdBuffer, ResourceCast(GetComputeShader()));
+		FVulkanShader* VulkanShader = ResourceCast(GetComputeShader());
+		CommandBuffer.BindComputeShaderObject(VulkanShader);
 	}
 	else
 	{
-		VulkanRHI::vkCmdBindPipeline(CmdBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, Pipeline);
+		CommandBuffer.BindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, Pipeline);
 	}
 }
 

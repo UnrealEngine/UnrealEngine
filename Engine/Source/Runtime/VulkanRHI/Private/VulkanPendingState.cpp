@@ -340,7 +340,7 @@ void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& C
 	if (CurrentPipeline->UsesBindless())
 	{
 		CurrentState->UpdateBindlessDescriptors(Context);
-		CurrentPipeline->Bind(Context.GetCommandBuffer().GetHandle());
+		CurrentPipeline->Bind(Context.GetCommandBuffer());
 	}
 	else
 	{
@@ -351,11 +351,10 @@ void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandListContext& C
 		SCOPE_CYCLE_COUNTER(STAT_VulkanPipelineBind);
 #endif
 
-		const VkCommandBuffer CommandBufferHandle = Context.GetCommandBuffer().GetHandle();
-		CurrentPipeline->Bind(CommandBufferHandle);
+		CurrentPipeline->Bind(Context.GetCommandBuffer());
 		if (bHasDescriptorSets)
 		{
-			CurrentState->BindDescriptorSets(CommandBufferHandle);
+			CurrentState->BindDescriptorSets(Context.GetCommandBuffer().GetHandle());
 		}
 	}
 }

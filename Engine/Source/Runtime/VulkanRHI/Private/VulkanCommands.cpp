@@ -614,7 +614,7 @@ void FVulkanCommandListContext::RHISetGraphicsPipelineState(FRHIGraphicsPipeline
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 		SCOPE_CYCLE_COUNTER(STAT_VulkanPipelineBind);
 #endif
-		PendingGfxState->Bind(CommandBuffer.GetHandle());
+		PendingGfxState->Bind(CommandBuffer);
 		CommandBuffer.bHasPipeline = true;
 	}
 

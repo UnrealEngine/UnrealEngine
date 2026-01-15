@@ -19,9 +19,6 @@ public:
 	void CreateShaderObject(FVulkanShader& VulkanShader);
 	bool CreateLinkedShaderObjects(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
 
-	void BindGraphicsShaderObjects(VkCommandBuffer CommandBufferHandle, TArrayView<FVulkanShader*> VulkanShaders);
-	void BindComputeShaderObject(VkCommandBuffer CommandBufferHandle, FVulkanShader* VulkanShader);
-
 private:
 	VkShaderStageFlags GetPossibleNextStages(VkShaderStageFlagBits Stage);
 	void InternalCreateShaderObject(FVulkanShader& VulkanShader);

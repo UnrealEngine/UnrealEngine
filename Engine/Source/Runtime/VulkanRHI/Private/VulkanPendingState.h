@@ -208,9 +208,9 @@ public:
 		bDirtyVertexStreams = true;
 	}
 
-	void Bind(VkCommandBuffer CmdBuffer)
+	void Bind(FVulkanCommandBuffer& CommandBuffer)
 	{
-		CurrentPipeline->Bind(CmdBuffer);
+		CurrentPipeline->Bind(CommandBuffer);
 	}
 
 	FVulkanPackedUniformBufferState& GetUniformBuffers(uint8 Stage)
