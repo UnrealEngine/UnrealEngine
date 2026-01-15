@@ -147,7 +147,7 @@ void UMetaSoundRandomizerViewModel::SetSounds(TArray<TObjectPtr<USoundWave>> InS
 {
 	if (Builder)
 	{
-		FMetaSoundRandomizerDocumentConfiguration::RemoveInvalidSounds(Builder->GetConstBuilder(), InSounds);
+		FMetaSoundRandomizerDocumentConfiguration::RemoveInvalidSounds(Builder->GetConstBuilder(), true /* bRemoveNullEntries */, InSounds);
 		if (UE_MVVM_SET_PROPERTY_VALUE(Sounds, InSounds))
 		{
 			Builder->SetConfigurationProperties<FMetaSoundRandomizerDocumentConfiguration>([this](FMetaSoundRandomizerDocumentConfiguration& RandomConfig)

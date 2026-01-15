@@ -36,9 +36,9 @@ struct FMetaSoundRandomizerDocumentConfiguration : public FMetaSoundFrontendDocu
 	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
 	UE_API virtual void OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder) override;
 
-	// Helper function to remove sounds that cannot be referenced by randomizer (i.e. the given parent builder's MetaSound
-	// if it is a source or child class types of USoundWave). Returns true if sounds were removed, false if not.
-	UE_API static bool RemoveInvalidSounds(const FMetaSoundFrontendDocumentBuilder& ParentBuilder, TArray<TObjectPtr<USoundWave>>& OutSounds);
+	// Helper function to remove sounds that cannot be referenced by randomizer (i.e. if the sounds are not exactly of type USoundWave
+	// or, optionally, if the underlying pointer is null). Returns true if sounds were removed, false if not.
+	UE_API static bool RemoveInvalidSounds(const FMetaSoundFrontendDocumentBuilder& ParentBuilder, bool bRemoveNullEntries, TArray<TObjectPtr<USoundWave>>& OutSounds);
 #endif // WITH_EDITOR
 
 public:
