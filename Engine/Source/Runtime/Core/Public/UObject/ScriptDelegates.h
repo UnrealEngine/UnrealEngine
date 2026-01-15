@@ -539,15 +539,18 @@ public:
 	}
 
 protected:
+	void BindProtected(WeakPtrType InObject, FName InFunctionName)
+	{
+		this->Object = InObject;
+		this->FunctionName = InFunctionName;
+	}
 
+private:
 	/** The object bound to this delegate, or nullptr if no object is bound */
 	WeakPtrType Object;
 
 	/** Name of the function to call on the bound object */
 	FName FunctionName;
-
-	// 
-	friend class FCallDelegateHelper;
 
 	friend struct TIsZeroConstructType<TScriptDelegate>;
 };
