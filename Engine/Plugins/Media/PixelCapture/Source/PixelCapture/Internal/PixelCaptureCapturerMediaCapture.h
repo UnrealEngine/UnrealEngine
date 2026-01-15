@@ -104,14 +104,14 @@ protected:
 
 	virtual bool SupportsAnyThreadCapture() const
 	{
-#if PLATFORM_APPLE
-		// On Apple, Media Capture must capture cpu frames on the render thread.
+#if PLATFORM_MAC
+		// On Mac, Media Capture must capture cpu frames on the render thread.
 		// This is because MediaCapture Lock_Unsafe uses RHIMapStagingSurface
 		// which needs to run on the rendering thread with Metal.
 		return Format == PixelCaptureBufferFormat::FORMAT_RHI;
-#else  // PLATFORM_APPLE
+#else  // PLATFORM_MAC
 		return true;
-#endif // PLATFORM_APPLE
+#endif // PLATFORM_MAC
 	}
 
 	UE_API virtual ETextureCreateFlags GetOutputTextureFlags() const override;

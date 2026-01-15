@@ -115,7 +115,7 @@ inline void CopyTextureRDG(FRHICommandListImmediate& RHICmdList, FTextureRHIRef 
 		// The todo is here because there has to be a better way to achieve what we want without
 		// all of this song and dance.
 
-#if PLATFORM_APPLE
+#if PLATFORM_MAC
 		// Create a staging texture that is the same size and format as the final.
 		FRDGTextureRef StagingTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(OutputTexture->Desc.Extent.X, OutputTexture->Desc.Extent.Y), OutputTexture->Desc.Format, OutputTexture->Desc.ClearValue, ETextureCreateFlags::RenderTargetable), TEXT("PixelCaptureCopy Staging"));
 		FScreenPassTextureViewport StagingViewport(StagingTexture);
@@ -141,7 +141,7 @@ inline void CopyTextureRDG(FRHICommandListImmediate& RHICmdList, FTextureRHIRef 
 		FModifyAlphaSwizzleRgbaPS::FParameters* PixelShaderParameters = PixelShader->AllocateAndSetParameters(
 			GraphBuilder,
 			InputTexture,
-#if PLATFORM_APPLE
+#if PLATFORM_MAC
 			StagingTexture
 #else
 			OutputTexture
@@ -155,7 +155,7 @@ inline void CopyTextureRDG(FRHICommandListImmediate& RHICmdList, FTextureRHIRef 
 			GraphBuilder,
 			RDG_EVENT_NAME("PixelCapturerSwizzle"),
 			FScreenPassViewInfo(),
-#if PLATFORM_APPLE
+#if PLATFORM_MAC
 			StagingViewport,
 #else
 			OutputViewport,
@@ -166,7 +166,7 @@ inline void CopyTextureRDG(FRHICommandListImmediate& RHICmdList, FTextureRHIRef 
 			PixelShader,
 			PixelShaderParameters);
 
-#if PLATFORM_APPLE
+#if PLATFORM_MAC
 		// Now we can be certain the formats are the same and size are the same. simple copy
 		AddDrawTexturePass(
 			GraphBuilder,

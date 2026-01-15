@@ -57,8 +57,6 @@ IPixelCaptureOutputFrame* FPixelCaptureCapturerI420ToRHI::CreateOutputBuffer(int
 		TextureDesc.AddFlags(ETextureCreateFlags::SRGB);
 	}
 
-#if !PLATFORM_ANDROID
-	// TODO (william.belcher): Android doesn't seem to like the External/Shared flags - investigate further
 	if (RHIGetInterfaceType() == ERHIInterfaceType::Vulkan)
 	{
 		TextureDesc.AddFlags(ETextureCreateFlags::External);
@@ -67,7 +65,6 @@ IPixelCaptureOutputFrame* FPixelCaptureCapturerI420ToRHI::CreateOutputBuffer(int
 	{
 		TextureDesc.AddFlags(ETextureCreateFlags::Shared);
 	}
-#endif
 
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 	return new FPixelCaptureOutputFrameRHI(RHICmdList.CreateTexture(TextureDesc));

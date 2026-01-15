@@ -86,12 +86,6 @@ void UPixelCaptureMediaCapture::OnFrameCaptured_RenderingThread(
 	OnFrameCaptured_AnyThread(InBaseData, InUserData, ResourceData);
 }
 
-#if PLATFORM_IOS
-BEGIN_SHADER_PARAMETER_STRUCT(FWriteFenceParameters,)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, Texture)
-END_SHADER_PARAMETER_STRUCT()
-#endif // PLATFORM_IOS
-
 void UPixelCaptureMediaCapture::OnCustomCapture_RenderingThread(
 	FRDGBuilder&										   GraphBuilder,
 	const FCaptureBaseData&								   InBaseData,
@@ -105,22 +99,7 @@ void UPixelCaptureMediaCapture::OnCustomCapture_RenderingThread(
 	FGPUFenceRHIRef Fence = GDynamicRHI->RHICreateGPUFence(TEXT("UPixelCaptureMediaCapture Fence"));
 	if (UseExperimentalScheduling() && ShouldCaptureRHIResource())
 	{
-#if PLATFORM_IOS
-		// On iOS, GetRHI is not valid to be called unless the resource has been added.
-		// This allows bAllowRHIAccess to be set so that GetRHI can be called
-		FWriteFenceParameters* PassParams = GraphBuilder.AllocParameters<FWriteFenceParameters>();
-		PassParams->Texture = OutputTexture;
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("UPixelCaptureMediaCapture AddFence"),
-			PassParams,
-			ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,								
-			[this, PassParams, Fence](FRDGAsyncTask, FRHICommandList& RHICmdList) {
-				Fences.Add(reinterpret_cast<uintptr_t>(PassParams->Texture->GetRHI()), Fence);
-			}
-		);
-#else // PLATFORM_IOS
 		Fences.Add(reinterpret_cast<uintptr_t>(OutputTexture->GetRHI()), Fence);
-#endif // PLATFORM_IOS
 	}
 
 	bool bRequiresFormatConversion = InSourceTexture->Desc.Format != OutputTexture->Desc.Format;
@@ -138,7 +117,7 @@ void UPixelCaptureMediaCapture::OnCustomCapture_RenderingThread(
 	}
 	else
 	{
-#if PLATFORM_APPLE
+#if PLATFORM_MAC
 		// Create a staging texture that is the same size and format as the final.
 		FRDGTextureRef			   StagingTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(OutputTexture->Desc.Extent.X, OutputTexture->Desc.Extent.Y), OutputTexture->Desc.Format, OutputTexture->Desc.ClearValue, ETextureCreateFlags::RenderTargetable), TEXT("PixelStreamingMediaIOCapture Staging"));
 		FScreenPassTextureViewport StagingViewport(StagingTexture);
@@ -162,7 +141,7 @@ void UPixelCaptureMediaCapture::OnCustomCapture_RenderingThread(
 		FModifyAlphaSwizzleRgbaPS::FParameters*	 PixelShaderParameters = PixelShader->AllocateAndSetParameters(
 			 GraphBuilder,
 			 InSourceTexture,
-#if PLATFORM_APPLE
+#if PLATFORM_MAC
 			StagingTexture
 #else
 			OutputTexture
@@ -176,7 +155,7 @@ void UPixelCaptureMediaCapture::OnCustomCapture_RenderingThread(
 			GraphBuilder,
 			RDG_EVENT_NAME("PixelStreamingEpicRtcMediaIOCapture Swizzle"),
 			FScreenPassViewInfo(),
-#if PLATFORM_APPLE
+#if PLATFORM_MAC
 			StagingViewport,
 #else
 			OutputViewport,
@@ -187,7 +166,7 @@ void UPixelCaptureMediaCapture::OnCustomCapture_RenderingThread(
 			PixelShader,
 			PixelShaderParameters);
 
-#if PLATFORM_APPLE
+#if PLATFORM_MAC
 		// Now we can be certain the formats are the same and size are the same. simple copy
 		AddDrawTexturePass(
 			GraphBuilder,
@@ -210,7 +189,7 @@ void UPixelCaptureMediaCapture::OnCustomCapture_RenderingThread(
 
 ETextureCreateFlags UPixelCaptureMediaCapture::GetOutputTextureFlags() const
 {
-#if PLATFORM_APPLE
+#if PLATFORM_MAC
 	return TexCreate_CPUReadback;
 #else
 	ETextureCreateFlags Flags = TexCreate_RenderTargetable | TexCreate_UAV;
@@ -235,19 +214,8 @@ ETextureCreateFlags UPixelCaptureMediaCapture::GetOutputTextureFlags() const
 
 void UPixelCaptureMediaCapture::WaitForGPU(FRHITexture* InRHITexture)
 {
-	constexpr double SleepTimeSeconds = 50 * 1E-6;
 	FGPUFenceRHIRef Fence;
-	
-#if PLATFORM_IOS
-	const double MaxWaitTime = FPlatformTime::Seconds() + 0.1;
-	while (!Fences.RemoveAndCopyValue(reinterpret_cast<uintptr_t>(InRHITexture), Fence) && FPlatformTime::Seconds() < MaxWaitTime)
-	{
-		FPlatformProcess::SleepNoStats(SleepTimeSeconds);
-	}
-	if (!Fence.IsValid())
-#else // PLATFORM_IOS
 	if (!Fences.RemoveAndCopyValue(reinterpret_cast<uintptr_t>(InRHITexture), Fence))
-#endif // PLATFORM_IOS
 	{
 		UE_LOGFMT(LogPixelCapture, Error, "UPixelCaptureMediaCapture::WaitForGPU: No associating fence!");
 		return;
@@ -255,6 +223,7 @@ void UPixelCaptureMediaCapture::WaitForGPU(FRHITexture* InRHITexture)
 
 	while (!Fence->Poll())
 	{
+		constexpr float SleepTimeSeconds = 50 * 1E-6;
 		FPlatformProcess::SleepNoStats(SleepTimeSeconds);
 	}
 }
