@@ -68,6 +68,9 @@ void addCoalignTests()
     ADD_TEST(testCoalignOneSidedError(11111, 5000, 4096));
     ADD_TEST(testCoalignOneSidedError(6422642, 40, 256));
     ADD_TEST(testCoalignOneSided(6422648, 40, 256, 6423808));
+    ADD_TEST(testCoalignOneSided(12, 1, 16, 16));
+    ADD_TEST(testCoalignOneSided(12, 1, 89, 89));
+    ADD_TEST(testCoalignOneSided(93, 1, 89, 89*2));
     ADD_TEST(testCoalign(500, 155, 999, 1024, 61415));
     ADD_TEST(testCoalign(6426, 531, 24, 647, 219357));
 }

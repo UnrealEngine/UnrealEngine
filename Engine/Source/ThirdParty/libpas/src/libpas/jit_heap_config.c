@@ -217,8 +217,11 @@ void* jit_small_bitfit_allocate_page(
 {
     PAS_UNUSED_PARAM(heap);
     PAS_UNUSED_PARAM(transaction);
-    return (void*)allocate_committed_from_fresh(
-        JIT_SMALL_PAGE_SIZE, pas_alignment_create_traditional(JIT_SMALL_PAGE_SIZE)).begin;
+
+    pas_allocation_result(*allocate_fn)(size_t,pas_alignment) =
+        (JIT_HEAP_CONFIG.mmap_capability == pas_may_not_mmap_or_commit) ? allocate_from_fresh : allocate_committed_from_fresh;
+
+    return (void*)allocate_fn(JIT_SMALL_PAGE_SIZE, pas_alignment_create_traditional(JIT_SMALL_PAGE_SIZE)).begin;
 }
 
 pas_page_base* jit_small_bitfit_create_page_header(
@@ -240,8 +243,11 @@ void* jit_medium_bitfit_allocate_page(
 {
     PAS_UNUSED_PARAM(heap);
     PAS_UNUSED_PARAM(transaction);
-    return (void*)allocate_committed_from_fresh(
-        JIT_MEDIUM_PAGE_SIZE, pas_alignment_create_traditional(JIT_MEDIUM_PAGE_SIZE)).begin;
+
+    pas_allocation_result(*allocate_fn)(size_t,pas_alignment) =
+        (JIT_HEAP_CONFIG.mmap_capability == pas_may_not_mmap_or_commit) ? allocate_from_fresh : allocate_committed_from_fresh;
+
+    return (void*)allocate_fn(JIT_MEDIUM_PAGE_SIZE, pas_alignment_create_traditional(JIT_MEDIUM_PAGE_SIZE)).begin;
 }
 
 pas_page_base* jit_medium_bitfit_create_page_header(
