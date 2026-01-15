@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ChooserTypes.h"
 #include "CoreTypes.h"
 #include "UAF/UAFAssetData.h"
 
@@ -23,4 +24,8 @@ struct FUAFGraphFactoryAsset_Chooser : public FUAFGraphFactoryAsset
 
 	UPROPERTY(EditAnywhere, Category = Chooser)
 	TObjectPtr<const UUAFAnimChooserTable> ChooserTable;
+
+	// How often the chooser should be evaluated
+	UPROPERTY(EditAnywhere, Category = Settings)
+    EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnBecomeRelevant;
 };

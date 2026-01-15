@@ -32,6 +32,11 @@ public:
 	{
 		Chooser = InChooser;
 	}
+	
+	void SetEvaluationFrequency(EChooserEvaluationFrequency InEvaluationFrequency)
+	{
+		EvaluationFrequency = InEvaluationFrequency;
+	}
 
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \

@@ -44,6 +44,7 @@ public:
 					ensure(InContext.AccessStruct<FChooserPlayerData>([&AssetData, &InContext](FChooserPlayerData& InStruct)
 					{
 						InStruct.SetChooser(AssetData.ChooserTable);
+						InStruct.SetEvaluationFrequency(AssetData.EvaluationFrequency);
 					}));
 				});
 		}

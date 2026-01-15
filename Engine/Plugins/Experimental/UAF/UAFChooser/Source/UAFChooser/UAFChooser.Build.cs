@@ -6,7 +6,7 @@ namespace UnrealBuildTool.Rules
 	{
 		public UAFChooser(ReadOnlyTargetRules Target) : base(Target)
 		{
-			PublicDependencyModuleNames.AddRange(new string[] { "UAF" });
+			PublicDependencyModuleNames.AddRange(new string[] { "UAF", "Chooser"});
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
