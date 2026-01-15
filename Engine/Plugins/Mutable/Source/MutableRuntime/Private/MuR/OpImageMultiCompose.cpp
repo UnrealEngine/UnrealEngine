@@ -140,7 +140,7 @@ namespace OpImageMultiComposeInternal
 				(DstRect.Width()  != SrcRect.Width()) |
 				(DstRect.Height() != SrcRect.Height());
 
-		const bool bDirectDecompression = !bNeedsResize                                &
+		const bool bDirectDecompression = (!bNeedsResize)                              &
 				(FormatInfo.SrcDecompressedFormat == FormatInfo.DstDecompressedFormat) &
 				(FormatInfo.DstDecompressedFormat == Base.GetFormat())                 &
 				(FormatInfo.SrcDecompressedFormat != Source.GetFormat());
