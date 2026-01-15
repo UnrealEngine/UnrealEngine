@@ -25,6 +25,10 @@ struct FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, Category=Setup, meta=(ReinitializeOnEdit))
 	FBoneReference TargetPelvisBone;
 
+	/** Blend from motion scaled by the size of the character, to the absolute delta motion from the source.
+	 * NOTE: Typically, this is only applied to vertical motion (Z) to prevent dampening the pelvis bob on short characters. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scaled or Absolute", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1.0"))
+	FVector BlendToAbsoluteOffset = FVector::ZeroVector;
 
 	/** Range 0 to 1. Default is 0. Set to a value of 1 to turn the pelvis floor constraint ON.
 	 * When ON, the floor constraint will adjust the vertical Pelvis motion separately according to the following rules:
@@ -42,6 +46,17 @@ struct FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSettingsBase
 	 * NOTE: Adjust this until the green dot is located roughly at the crotch of the character. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = FloorConstraint)
 	double TargetCrotchOffset = 0.0f;
+
+	/** When true, the effect of the floor constraint decays as the pelvis gets further from the floor.
+	 * NOTE: This can help avoid over dampening vertical motion on the pelvis when retargeting to characters that are shorter than the source. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = FloorConstraint)
+	bool bUseGroundFalloff = false;
+	
+	/** Controls the height at which the floor constraint will begin blending in as a percentage of the pelvis height in the retarget pose.
+	 * NOTE: Use this to prevent the floor constraint from dampening vertical pelvis motion at normal standing heights.
+	 * At 1, the constraint is active at normal standing height. At 0.1, the constraint will only activate when within 10% of the height off the floor. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = FloorConstraint, meta = (ClampMin = "0.1", ClampMax = "1.0", UIMin = "0.1", UIMax = "1.0"))
+	double GroundFalloffHeightPercent = 0.9f;
 	
 	/** Range 0 to 1. Default 1. Blends the amount of retargeted pelvis rotation to apply.
 	*  At 0 the pelvis is left at the rotation from the retarget pose.
@@ -145,7 +160,6 @@ struct FPelvisSource
 	float InitialHeightInverse;
 	FVector InitialPosition;
 	FVector CurrentPosition;
-	FVector CurrentPositionNormalized;
 	FQuat CurrentRotation;
 };
 
@@ -218,9 +232,7 @@ private:
 		const FTargetSkeleton& TargetSkeleton,
 		FIKRigLogger& Log);
 	
-	void EncodePose(const TArray<FTransform> &SourceGlobalPose);
-	
-	void DecodePose(FTransform& OutPelvisGlobalPose);
+	void RetargetPelvisTransform(const TArray<FTransform>& SourceGlobalPose, FTransform& OutPelvisGlobalPose);
 
 	// transient work data
 	FPelvisSource Source;

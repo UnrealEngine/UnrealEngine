@@ -122,17 +122,15 @@ void FIKRetargetPelvisMotionOp::Run(
 	const TArray<FTransform>& InSourceGlobalPose,
 	TArray<FTransform>& OutTargetGlobalPose)
 {
-	EncodePose(InSourceGlobalPose);
-
-	FTransform PelvisGlobal;
-	DecodePose(PelvisGlobal);
+	FTransform NewPelvisGlobal;
+	RetargetPelvisTransform(InSourceGlobalPose, NewPelvisGlobal);
 	
-	// update global transforms below root
+	// update global transforms below pelvis
 	FTargetSkeleton& TargetSkeleton = Processor.GetTargetSkeleton();
-	TargetSkeleton.SetGlobalTransformAndUpdateChildren(Target.BoneIndex, PelvisGlobal, TargetSkeleton.OutputGlobalPose);
+	TargetSkeleton.SetGlobalTransformAndUpdateChildren(Target.BoneIndex, NewPelvisGlobal, TargetSkeleton.OutputGlobalPose);
 
 #if WITH_EDITOR
-	CurrentPelvisTransform = PelvisGlobal;
+	CurrentPelvisTransform = NewPelvisGlobal;
 #endif
 }
 
@@ -288,16 +286,15 @@ void FIKRetargetPelvisMotionOp::Reset()
 	Target = FPelvisTarget();
 }
 
-void FIKRetargetPelvisMotionOp::EncodePose(const TArray<FTransform>& SourceGlobalPose)
+void FIKRetargetPelvisMotionOp::RetargetPelvisTransform(
+	const TArray<FTransform>& SourceGlobalPose,
+	FTransform& OutPelvisGlobalPose)
 {
+	// get source pelvis transform
 	const FTransform& SourceTransform = SourceGlobalPose[Source.BoneIndex];
 	Source.CurrentPosition = SourceTransform.GetTranslation();
-	Source.CurrentPositionNormalized = Source.CurrentPosition * Source.InitialHeightInverse;
-	Source.CurrentRotation = SourceTransform.GetRotation();	
-}
-
-void FIKRetargetPelvisMotionOp::DecodePose(FTransform& OutPelvisGlobalPose)
-{
+	Source.CurrentRotation = SourceTransform.GetRotation();
+	
 	// retarget rotation
 	// NOTE: rotation must be done before translation to get proper orientation for local position offsets
 	FQuat Rotation;
@@ -323,31 +320,47 @@ void FIKRetargetPelvisMotionOp::DecodePose(FTransform& OutPelvisGlobalPose)
 	// retarget position
 	FVector Position;
 	{
-		// generate basic pelvis position by scaling the normalized position by root height
-		FVector RetargetedPosition = Source.CurrentPositionNormalized * Target.InitialHeight;
-		Position = RetargetedPosition;
+		// generate pelvis motion scaled by the relative height ratio of the target to the source height
+		// ie, if source is 2x taller than target, motion is scaled by 0.5
+		const FVector NormalizedSourcePosition = Source.CurrentPosition * Source.InitialHeightInverse;
+		const FVector PositionScaled = NormalizedSourcePosition * Target.InitialHeight;
+
+		// generate pelvis motion as absolute delta
+		const FVector AbsoluteDelta = Source.CurrentPosition - Source.InitialPosition;
+		const FVector PositionAbsolute = Target.InitialPosition + AbsoluteDelta;
+
+		// blend between scaled and absolute motion
+		Position = FMath::Lerp(PositionScaled, PositionAbsolute, Settings.BlendToAbsoluteOffset);
 
 		// apply crotch-to-floor constraint
 		if (!FMath::IsNearlyZero(Settings.FloorConstraintWeight))
 		{
 			if (Source.CurrentPosition.Z <= Source.InitialPosition.Z)
 			{
+				// calculate the constrained height as a proportional target height relative to the source
 				const float SourceInitialCrotchHeight = Source.InitialPosition.Z - Settings.SourceCrotchOffset;
 				const float SourceCurrentCrotchHeight = Source.CurrentPosition.Z - Settings.SourceCrotchOffset;
 				const float SourceCrotchHeightPercent = SourceCurrentCrotchHeight * (1.0f / FMath::Max(1.0f, SourceInitialCrotchHeight));
 				const float TargetInitialCrotchHeight = Target.InitialPosition.Z - Settings.TargetCrotchOffset;
 				const float TargetCurrentCrotchHeight = TargetInitialCrotchHeight * SourceCrotchHeightPercent;
-				const float ConstrainedHeight = TargetCurrentCrotchHeight + Settings.TargetCrotchOffset; 
-				RetargetedPosition.Z = Position.Z = FMath::Lerp(Position.Z, ConstrainedHeight, Settings.FloorConstraintWeight);
+				const float ConstrainedHeight = TargetCurrentCrotchHeight + Settings.TargetCrotchOffset;
+
+				// optionally apply ground proximity falloff to the floor constraint weight
+				float FinalWeight = Settings.FloorConstraintWeight;
+				if (Settings.bUseGroundFalloff)
+				{
+					// get how close we are to the ground (1.0 = Touching Floor, 0.0 = Standing)
+					const float FalloffStartHeight = Target.InitialHeight * Settings.GroundFalloffHeightPercent;
+					const float ProximityFalloff = 1.0f - FMath::Clamp(Position.Z, 0.0f, FalloffStartHeight) / FalloffStartHeight;
+					FinalWeight *= ProximityFalloff;
+				}
+				
+				Position.Z = FMath::Lerp(Position.Z, ConstrainedHeight, FinalWeight);
 			}
-			else
-			{
-				const float InitialSourceTargetDelta = Target.InitialPosition.Z - Source.InitialPosition.Z;
-				const float ConstrainedHeight = Source.CurrentPosition.Z + InitialSourceTargetDelta;
-				RetargetedPosition.Z = Position.Z = FMath::Lerp(Position.Z, ConstrainedHeight, Settings.FloorConstraintWeight);
-			}
-			
 		}
+
+		// record the retargeted position before applying any modifications
+		const FVector RetargetedPosition = Position;
 		
 		// blend the pelvis position towards the source pelvis position
 		const FVector PerAxisAlpha = Settings.BlendToSourceTranslation * Settings.BlendToSourceTranslationWeights;
