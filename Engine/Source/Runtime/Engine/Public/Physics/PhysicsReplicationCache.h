@@ -22,11 +22,8 @@ public:
 	
 	virtual ~FPhysicsReplicationCache();
 
-	/** Get cached state for replication */
+	/** Get cached state for replication, if no state is cached RegisterForReplicationCache() is called */
 	const FRigidBodyState* GetStateFromReplicationCache(UPrimitiveComponent* RootComponent, int32& OutSolverFrame);
-
-	/** Get cached state for replication */
-	const FRigidBodyState* GetStateFromReplicationCache(Chaos::FPhysicsObjectHandle PhysicsObject, int32& OutSolverFrame);
 
 	/** Register a component for physics replication state caching, the component will unregister automatically if cache is not accessed within time limit set by CVar: np2.ReplicationCache.LingerForNSeconds */
 	void RegisterForReplicationCache(UPrimitiveComponent* RootComponent);

@@ -188,19 +188,6 @@ struct FRepMovement
 		ServerFrame = InServerFrame;
 	}
 
-	void FillFrom(const FRigidBodyState& RBState, const UObject* const Object = nullptr, int32 InServerFrame = 0)
-	{
-		//TODO: Get Rebase stuff working with Entities
-		//Location = RebaseOntoZeroOrigin(RBState.Position, Actor);
-		Location = RBState.Position;
-		Rotation = RBState.Quaternion.Rotator();
-		LinearVelocity = RBState.LinVel;
-		AngularVelocity = RBState.AngVel;
-		bSimulatedPhysicSleep = (RBState.Flags & ERigidBodyFlags::Sleeping) != 0;
-		bRepPhysics = true;
-		ServerFrame = InServerFrame;
-	}
-
 	void CopyTo(FRigidBodyState& RBState, const AActor* const Actor = nullptr) const
 	{
 		RBState.Position = RebaseOntoLocalOrigin(Location, Actor);
@@ -208,18 +195,6 @@ struct FRepMovement
 		RBState.LinVel = LinearVelocity;
 		RBState.AngVel = AngularVelocity;
 		RBState.Flags = 
-			(decltype(FRigidBodyState::Flags))(bSimulatedPhysicSleep ? ERigidBodyFlags::Sleeping : ERigidBodyFlags::None)
-			| ERigidBodyFlags::NeedsUpdate
-			| (decltype(FRigidBodyState::Flags))(bRepPhysics ? ERigidBodyFlags::RepPhysics : ERigidBodyFlags::None);
-	}
-
-	void CopyTo(FRigidBodyState& RBState, const UObject* const Object = nullptr) const
-	{
-		RBState.Position = Location;
-		RBState.Quaternion = Rotation.Quaternion();
-		RBState.LinVel = LinearVelocity;
-		RBState.AngVel = AngularVelocity;
-		RBState.Flags =
 			(decltype(FRigidBodyState::Flags))(bSimulatedPhysicSleep ? ERigidBodyFlags::Sleeping : ERigidBodyFlags::None)
 			| ERigidBodyFlags::NeedsUpdate
 			| (decltype(FRigidBodyState::Flags))(bRepPhysics ? ERigidBodyFlags::RepPhysics : ERigidBodyFlags::None);

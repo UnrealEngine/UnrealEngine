@@ -326,14 +326,12 @@ public:
 
 	/** Sets the latest replicated target for a body instance */
 	ENGINE_API virtual void SetReplicatedTarget(UPrimitiveComponent* Component, FName BoneName, const FRigidBodyState& ReplicatedTarget, int32 ServerFrame) override;
-
+private:
 	ENGINE_API void SetReplicatedTarget(Chaos::FConstPhysicsObjectHandle PhysicsObject, const FRigidBodyState& ReplicatedTarget, int32 ServerFrame, EPhysicsReplicationMode ReplicationMode = EPhysicsReplicationMode::Default);
 
+public:
 	/** Remove the replicated target*/
 	ENGINE_API virtual void RemoveReplicatedTarget(UPrimitiveComponent* Component) override;
-
-	/** Remove the replicated target*/
-	ENGINE_API void RemoveReplicatedTarget(Chaos::FConstPhysicsObjectHandle PhysicsObject);
 
 	virtual int32 GetNetworkPhysicsTickOffset() const override { return NetworkPhysicsTickOffset; }
 

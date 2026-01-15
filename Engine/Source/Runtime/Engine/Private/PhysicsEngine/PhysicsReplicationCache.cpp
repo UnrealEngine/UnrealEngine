@@ -46,22 +46,6 @@ FPhysicsReplicationCache::~FPhysicsReplicationCache()
 
 const FRigidBodyState* FPhysicsReplicationCache::GetStateFromReplicationCache(UPrimitiveComponent* RootComponent, int32& OutSolverFrame)
 {
-	if (!RootComponent)
-	{
-		OutSolverFrame = 0;
-		return nullptr;
-	}
-
-	if (Chaos::FPhysicsObjectHandle PhysicsObject = RootComponent->GetPhysicsObjectByName(NAME_None))
-	{
-		return GetStateFromReplicationCache(PhysicsObject, OutSolverFrame);
-	}
-	
-	return nullptr;
-}
-
-const FRigidBodyState* FPhysicsReplicationCache::GetStateFromReplicationCache(Chaos::FPhysicsObjectHandle PhysicsObject, int32& OutSolverFrame)
-{
 	FRigidBodyState* ReplicationState = nullptr;
 	OutSolverFrame = 0;
 
@@ -74,7 +58,7 @@ const FRigidBodyState* FPhysicsReplicationCache::GetStateFromReplicationCache(Ch
 	ProcessAsyncOutput();
 
 	// Get the state for specified component or register for replication cache
-	if (PhysicsObject)
+	if (Chaos::FPhysicsObjectHandle PhysicsObject = RootComponent->GetPhysicsObjectByName(NAME_None))
 	{
 		if (FPhysicsReplicationCacheAsyncInput* AsyncInput = AsyncPhysicsReplicationCache->GetProducerInputData_External())
 		{
