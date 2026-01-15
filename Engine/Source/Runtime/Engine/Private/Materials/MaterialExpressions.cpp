@@ -1929,7 +1929,13 @@ uint32 UMaterialExpression::GetOutputType(int32 OutputIndex)
 		return CompositeResultOutput;
 	}
 
-	FExpressionOutput& Output = GetOutputs()[OutputIndex];
+	TArray<FExpressionOutput>& CurrentOutputs = GetOutputs();
+	if (!CurrentOutputs.IsValidIndex(OutputIndex))
+	{
+		return MCT_Unknown;
+	}
+
+	FExpressionOutput& Output = CurrentOutputs[OutputIndex];
 	if (Output.Mask)
 	{
 		int32 MaskChannelCount = (Output.MaskR ? 1 : 0)
@@ -8672,10 +8678,10 @@ bool UMaterialExpressionStaticSwitchParameter::IsResultMaterialAttributes(int32 
 {
 	check(OutputIndex == 0);
 
-	// Both A and B must be connected in a parameter. 
-	// Because of this, MA output will be valid only if both are MAs
-	return ((A.GetTracedInput().Expression && A.Expression->IsResultMaterialAttributes(A.OutputIndex)) &&
-		(B.GetTracedInput().Expression && B.Expression->IsResultMaterialAttributes(B.OutputIndex)));
+	const bool bAIsMaterialAttributes = (A.GetTracedInput().Expression && A.Expression->IsResultMaterialAttributes(A.OutputIndex));
+	const bool bBIsMaterialAttributes = (B.GetTracedInput().Expression && B.Expression->IsResultMaterialAttributes(B.OutputIndex));
+
+	return bAIsMaterialAttributes || bBIsMaterialAttributes;
 }
 
 EMaterialValueType GetRealInputValueType(const FExpressionInput& InExpression)
@@ -8716,6 +8722,7 @@ EMaterialValueType UMaterialExpressionStaticSwitchParameter::GetInputValueType(i
 
 	return MCT_Unknown;
 }
+
 
 EMaterialValueType UMaterialExpressionStaticSwitchParameter::GetOutputValueType(int32 OutputIndex)
 {
