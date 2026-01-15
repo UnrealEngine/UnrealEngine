@@ -1461,6 +1461,18 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 				{
 					UWorld* BoundObjectWorld = BoundObject->GetWorld();
 					
+					USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(FControlRigObjectBinding::GetBindableObject(BoundObject));
+					auto MarkRigForEvaluationIfAdditive = [ControlRig, SkeletalMeshComponent]()
+					{
+						if (TransformableHandleUtils::SkipTicking())
+						{
+							if (SkeletalMeshComponent && ControlRig && ControlRig->IsAdditive())
+							{
+								TransformableHandleUtils::MarkComponentForEvaluation(SkeletalMeshComponent);
+							}
+						}
+					};
+										
 					TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = Player.GetSharedPlaybackState();
 					for (FConstraintAndActiveValue& ConstraintValue : ConstraintsValues)
 					{
@@ -1479,6 +1491,8 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 
 							if (TransformConstraint && ConstraintValue.Value && TransformableHandleUtils::SkipTicking())
 							{
+								MarkRigForEvaluationIfAdditive();
+								
 								if (UTransformableComponentHandle* ParentHandle = Cast<UTransformableComponentHandle>(TransformConstraint->ParentTRSHandle))
 								{
 									constexpr bool bRecursive = true;

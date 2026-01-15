@@ -1148,6 +1148,18 @@ struct FEvaluateBaseControlRigs
 
 		FMovieSceneSequenceID SequenceID = OptSequenceID ? *OptSequenceID : MovieSceneSequenceID::Root;
 
+		USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(FControlRigObjectBinding::GetBindableObject(BoundObject));
+		auto MarkRigForEvaluationIfAdditive = [ControlRig, SkeletalMeshComponent]()
+		{
+			if (TransformableHandleUtils::SkipTicking())
+			{
+				if (SkeletalMeshComponent && ControlRig && ControlRig->IsAdditive())
+				{
+					TransformableHandleUtils::MarkComponentForEvaluation(SkeletalMeshComponent);
+				}
+			}
+		};
+		
 		for (const FConstraintAndActiveChannel& ConstraintAndActiveChannel : InOutBaseEvalData.Section->GetConstraintsChannels())
 		{
 			bool Value = false;
@@ -1167,6 +1179,8 @@ struct FEvaluateBaseControlRigs
 
 				if (TransformConstraint && Value && TransformableHandleUtils::SkipTicking())
 				{
+					MarkRigForEvaluationIfAdditive();
+					
 					if (UTransformableComponentHandle* ParentHandle = Cast<UTransformableComponentHandle>(TransformConstraint->ParentTRSHandle))
 					{
 						constexpr bool bRecursive = true;
