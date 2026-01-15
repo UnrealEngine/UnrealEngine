@@ -476,21 +476,13 @@ bool FDisplayClusterViewportConfiguration::ImplUpdateConfiguration(EDisplayClust
 	return true;
 }
 
-void FDisplayClusterViewportConfiguration::ImplUpdateConfigurationVisibility() const
+void FDisplayClusterViewportConfiguration::ImplUpdateConfigurationVisibility()
 {
-	ADisplayClusterRootActor* SceneRootActor = GetRootActor(EDisplayClusterRootActorType::Scene);
-	FDisplayClusterViewportManager* ViewportManager = GetViewportManagerImpl();
+	RootActorHidePrimitivesList.Reset();
 
 	// Hide root actor components for all viewports
-	TSet<FPrimitiveComponentId> RootActorHidePrimitivesList;
-	if (ViewportManager && SceneRootActor && SceneRootActor->GetHiddenInGamePrimitives(RootActorHidePrimitivesList))
+	if (ADisplayClusterRootActor* SceneRootActor = GetRootActor(EDisplayClusterRootActorType::Scene))
 	{
-		for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : ViewportManager->ImplGetCurrentRenderFrameViewports())
-		{
-			if (ViewportIt.IsValid())
-			{
-				ViewportIt->GetVisibilitySettingsImpl().SetRootActorHideList(RootActorHidePrimitivesList);
-			}
-		}
+		SceneRootActor->GetHiddenInGamePrimitives(RootActorHidePrimitivesList);
 	}
 }

@@ -348,7 +348,7 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 	if(RenderSettings.CaptureMode == EDisplayClusterViewportCaptureMode::MoviePipeline)
 	{
 		// Apply visibility settigns to view
-		VisibilitySettings.SetupSceneView(InOutView);
+		VisibilitySettings.SetupSceneView(*this, InOutView);
 
 		return;
 	}
@@ -380,7 +380,7 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 	}
 
 	// Apply visibility settigns to view
-	VisibilitySettings.SetupSceneView(InOutView);
+	VisibilitySettings.SetupSceneView(*this, InOutView);
 
 	// Handle Motion blur parameters
 	CameraMotionBlur.SetupSceneView(Contexts[ContextNum], InOutView);

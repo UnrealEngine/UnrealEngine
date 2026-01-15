@@ -8,8 +8,10 @@
 #include "EngineUtils.h"
 #include "SceneView.h"
 
-void FDisplayClusterViewport_VisibilitySettings::SetupSceneView(FSceneView& InOutView) const
+void FDisplayClusterViewport_VisibilitySettings::SetupSceneView(const FDisplayClusterViewport& Owner, FSceneView& InOutView) const
 {
+	const TSet<FPrimitiveComponentId>& RootActorHidePrimitivesList = Owner.Configuration->GetRootActorHidePrimitivesList();
+
 	switch (VisibilityMode)
 	{
 	case EDisplayClusterViewport_VisibilityMode::ShowOnly:
@@ -23,6 +25,12 @@ void FDisplayClusterViewport_VisibilitySettings::SetupSceneView(FSceneView& InOu
 				continue;
 			}
 
+			// Except components from the exclude list
+			if (ExcludedComponents.Contains(ComponentId))
+			{
+				continue;
+			}
+
 			InOutView.ShowOnlyPrimitives->Add(ComponentId);
 		}
 
@@ -30,6 +38,23 @@ void FDisplayClusterViewport_VisibilitySettings::SetupSceneView(FSceneView& InOu
 	}
 	case EDisplayClusterViewport_VisibilityMode::Hide:
 	{
+		// If ExcludedComponents is used, filter ComponentsList.
+		if (!ExcludedComponents.IsEmpty())
+		{
+			for (const FPrimitiveComponentId& ComponentId : ComponentsList)
+			{
+				// Except components from the exclude list
+				if (ExcludedComponents.Contains(ComponentId))
+				{
+					continue;
+				}
+
+				InOutView.HiddenPrimitives.Add(ComponentId);
+			}
+
+			break;
+		}
+
 		InOutView.HiddenPrimitives.Append(ComponentsList);
 		break;
 	}

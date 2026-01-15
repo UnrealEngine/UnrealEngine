@@ -175,6 +175,12 @@ public:
 	/** Returns the DCRA name or an empty string. */
 	FString GetRootActorName() const;
 
+	/** Returns a list of hidden RootActor primitives. */
+	const TSet<FPrimitiveComponentId>& GetRootActorHidePrimitivesList() const
+	{
+		return RootActorHidePrimitivesList;
+	}
+
 private:
 	/** Update configuration implementation.
 	* 
@@ -186,7 +192,7 @@ private:
 	bool ImplUpdateConfiguration(EDisplayClusterRenderFrameMode InRenderMode, const UWorld* InWorld, const FString& InClusterNodeId, const TArray<FString>* InViewportNames);
 
 	/** Hide DCRA components for nDisplay rendering.*/
-	void ImplUpdateConfigurationVisibility() const;
+	void ImplUpdateConfigurationVisibility();
 
 	/** Set current world.*/
 	void SetCurrentWorldImpl(const UWorld* InWorld);
@@ -220,4 +226,7 @@ private:
 
 	// Pointer to the current world to be rendered in.
 	TWeakObjectPtr<UWorld> CurrentWorldRef;
+
+	// Additional hide primitives list from root actor
+	TSet<FPrimitiveComponentId> RootActorHidePrimitivesList;
 };

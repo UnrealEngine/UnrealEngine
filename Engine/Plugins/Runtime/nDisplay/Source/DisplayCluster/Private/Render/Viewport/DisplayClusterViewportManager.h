@@ -171,6 +171,18 @@ public:
 	}
 
 	// internal use only
+
+	/**
+	* Find viewport object by name [Game thread func]
+	*
+	* @param ViewportId - Viewport name
+	* @return - viewport object ref, or nullptr
+	*/
+	inline FDisplayClusterViewport* FindViewportByName(const FString& InViewportId) const
+	{
+		return ImplFindViewport(InViewportId).Get();
+	}
+
 	FDisplayClusterViewport* CreateViewport(const FString& ViewportId, const class UDisplayClusterConfigurationViewport& ConfigurationViewport);
 	FDisplayClusterViewport* CreateViewport(const FString& ViewportId, const TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe>& InProjectionPolicy);
 	bool                     DeleteViewport(const FString& ViewportId);

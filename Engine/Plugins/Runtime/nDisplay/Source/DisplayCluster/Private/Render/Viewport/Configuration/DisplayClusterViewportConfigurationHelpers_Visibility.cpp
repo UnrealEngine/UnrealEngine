@@ -143,7 +143,38 @@ void FDisplayClusterViewportConfigurationHelpers_Visibility::UpdateShowOnlyList_
 	TSet<FPrimitiveComponentId> ComponentsList;
 	UE::DisplayCluster::Configuration::VisibilityHelpers::ImplCollectComponentsFromVisibilityList(*DstViewport.Configuration, InVisibilityList, ComponentsList, &DstViewport);
 
+	// Create show-only list for LC/CK viewports
 	DstViewport.GetVisibilitySettingsImpl().SetVisibilityModeAndComponentsList(EDisplayClusterViewport_VisibilityMode::ShowOnly, ComponentsList);
+
+	// Update exclude list for LC/CK viewports
+	const FString& ParentViewportId = DstViewport.GetRenderSettings().GetParentViewportId();
+	if (!ParentViewportId.IsEmpty())
+	{
+		const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = DstViewport.Configuration->GetStageSettings();
+		ADisplayClusterRootActor* ConfigurationRootActor = DstViewport.Configuration->GetRootActor(EDisplayClusterRootActorType::Configuration);
+		if (!StageSettings || !ConfigurationRootActor)
+		{
+			return;
+		}
+
+		// Exclude Outer viewport HideList
+		TSet<FPrimitiveComponentId> OuterViewportHiddenComponentsList;
+		UE::DisplayCluster::Configuration::VisibilityHelpers::ImplCollectComponentsFromVisibilityList(
+			DstViewport.Configuration.Get(), StageSettings->OuterViewportHideList, OuterViewportHiddenComponentsList);
+		DstViewport.GetVisibilitySettingsImpl().AddExcludedComponents(OuterViewportHiddenComponentsList);
+
+		// Exclude Per-viewport HideList
+		const UDisplayClusterConfigurationData* ConfigData = ConfigurationRootActor->GetConfigData();
+		if (const UDisplayClusterConfigurationViewport* ViewportCfg = ConfigData
+			? ConfigData->GetViewport(DstViewport.ClusterNodeId, ParentViewportId) : nullptr)
+		{
+			TSet<FPrimitiveComponentId> PerViewportHiddenComponentsList;
+			UE::DisplayCluster::Configuration::VisibilityHelpers::ImplCollectComponentsFromVisibilityList(
+				DstViewport.Configuration.Get(), ViewportCfg->RenderSettings.HiddenContent, PerViewportHiddenComponentsList);
+
+			DstViewport.GetVisibilitySettingsImpl().AddExcludedComponents(PerViewportHiddenComponentsList);
+		}
+	}
 }
 
 void FDisplayClusterViewportConfigurationHelpers_Visibility::AppendHideList_ICVFX(FDisplayClusterViewport& DstViewport, const FDisplayClusterConfigurationICVFX_VisibilityList& InHideList)
