@@ -2864,7 +2864,8 @@ namespace NFORDenoise
 		}
 		else
 		{
-			AddCopyTexturePass(GraphBuilder, FilteredImages[0], DenoisedRadiance);
+			// Support different 4 channel format texture copy
+			AddCopyMirroredTexturePass(GraphBuilder, FilteredImages[0], DenoisedRadiance);
 		}
 
 		{
