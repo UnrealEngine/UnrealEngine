@@ -10,6 +10,16 @@ using static AutomationTool.ProcessResult;
 namespace Gauntlet
 {
 	/// <summary>
+	/// Linux Implementation of the Linux Platform Support
+	/// </summary>
+	public class LinuxPlatformSupport : TargetPlatformSupportBase
+	{
+		public override UnrealTargetPlatform? Platform => UnrealTargetPlatform.Linux;
+		public override bool IsHostMountingSupported() => true;
+		public override string GetHostMountedPath(string Path) => Path;
+	}
+
+	/// <summary>
 	/// Linux implementation of a device to run applications
 	/// </summary>
 	public class TargetDeviceLinux : TargetDeviceDesktopCommon

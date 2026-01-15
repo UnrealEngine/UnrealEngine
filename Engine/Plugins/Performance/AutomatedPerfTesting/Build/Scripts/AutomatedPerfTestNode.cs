@@ -346,7 +346,8 @@ namespace AutomatedPerfTest
 			TConfigClass Config = GetCachedConfiguration();
 			string OutputPath = GetPerformanceReportArtifactOutputPath(Platform);
 			HordeJobLink = Globals.Params.ParseValue("JobDetails", "");
-			string DataSourceName = GetConfiguration().DataSourceName;
+			string DataSourceName = Config.DataSourceName;
+
 			string PRSReportLink = "";
 
 			// Always render reshape reports, failed tests may contain validation of interest
@@ -906,9 +907,9 @@ namespace AutomatedPerfTest
 			if (Config.DoBuildZenStreaming)
 			{
 				Config.TestID = "APTZen";
-				string ZenHost = Config.ZenStoreHost;
+				string ZenHost = Globals.Params.ParseValue("ZenStoreHost", "any");
 
-				if(Config.DoLocalZenTest)
+				if (Globals.Params.ParseParam("DoLocalZenTest"))
                 {
                     ZenHost = UnrealHelpers.GetHostIpAddress();
                 }

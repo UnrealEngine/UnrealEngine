@@ -146,7 +146,6 @@
 	<Option Name="PreTargetTestsExtendFile" DefaultValue="" Description="For extend the AdditionalPreTestNodes Macro" />
 	<Macro Name="PreTargetTests" />
 	<Do If="'$(PreTargetTestsExtendFile)' != ''">
-		<Error Message="$(PreTargetTestsExtendFile) does not seem to exist" If="!Exists('$(DoBuildZenStreaming)')" />
 		<Include Script="$(PreTargetTestsExtendFile)" />
 	</Do>
 

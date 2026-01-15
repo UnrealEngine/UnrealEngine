@@ -78,7 +78,7 @@
 	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.TargetAutomation(RunTest=Group:Project)" If="$(RunProjectTests)" />
 	<Property Name="DefaultEditorTestList" Value="$(DefaultEditorTestList)+UE.EditorAutomation(RunTest=Group:Project)" If="$(RunProjectTests)" />
 
-	<Include Script="../../../../Engine/Build/Graph/Tasks/Inc/TestConfigs.xml" />
+	<Include Script="$(RootDir)/Engine/Build/Graph/Tasks/Inc/TestConfigs.xml" />
 	<Expand Name="AllowTestOnPlatforms" TestName="UE.CookOnTheFly(Map=L_Expanse)" Platforms="Win64" />
 	<Expand Name="AllowTestOnPlatforms" TestName="UE.CookByTheBook(Map=L_Expanse)" Platforms="Win64" />
 	<Expand Name="AllowTestOnPlatforms" TestName="UE.FastCookByTheBook(Map=L_Expanse)" Platforms="Win64" />
@@ -115,7 +115,7 @@
 	<Property Name="NullOSSPlatforms" Value="Android" />
 
 	<!-- This will declare an aggregate called BuildAndTest Lyra -->
-	<Include Script="../../../../Engine/Build/Graph/Tasks/BuildAndTestProject.xml" />
+	<Include Script="$(RootDir)/Engine/Build/Graph/Tasks/BuildAndTestProject.xml" />
 
 	<!-- Add BuildAndTest project target node as the base requirement.  We append items to BuildAndTestExtendedRequirements, that need to be performed. -->
 	<Property Name="BuildAndTestExtendedRequirements" Value="BuildAndTest $(ProjectName)"/>
