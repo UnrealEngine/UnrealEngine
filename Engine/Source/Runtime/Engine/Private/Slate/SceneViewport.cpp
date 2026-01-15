@@ -1473,7 +1473,8 @@ static void EnsureValidFullscreenResolution(const FMonitorInfo& Monitor, uint32&
 	bool bFound = false;
 	for (FScreenResolutionRHI ScreenResolution : ResArray)
 	{
-		if ((bFound = ScreenResolution.Width == NewWindowSizeX && ScreenResolution.Height == NewWindowSizeY))
+		bFound = ScreenResolution.Width == NewWindowSizeX && ScreenResolution.Height == NewWindowSizeY;
+		if (bFound)
 		{
 			break;
 		}
