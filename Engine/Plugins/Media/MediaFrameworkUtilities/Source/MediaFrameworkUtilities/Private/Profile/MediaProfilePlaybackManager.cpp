@@ -1210,6 +1210,11 @@ UMediaPlayer* UMediaProfilePlaybackManager::FindOrCreateMediaPlayerForIndex(int3
 	if (!MediaSourcePlayers.Contains(InMediaSourceIndex))
 	{
 		UMediaPlayer* NewMediaPlayer = NewObject<UMediaPlayer>(this);
+
+#if WITH_EDITOR
+		NewMediaPlayer->AffectedByPIEHandling = false;
+#endif
+		
 		MediaSourcePlayers.Add(InMediaSourceIndex, NewMediaPlayer);
 	}
 
