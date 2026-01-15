@@ -250,21 +250,8 @@ public:
 	{
 	}
 	
-	// beware this is duplicated between TargetPlatformBase and TargetPlatformControlsBase
 	virtual void GetTextureFormatModuleHints(TArray<FName>& OutModuleNames) const override
 	{
-		// these are the default texture format modules, since many platforms 
-		OutModuleNames.Add(TEXT("TextureFormatUncompressed"));
-		OutModuleNames.Add(TEXT("TextureFormatDXT"));
-		OutModuleNames.Add(TEXT("TextureFormatIntelISPCTexComp"));
-		OutModuleNames.Add(TEXT("TextureFormatOodle"));
-
-		// there is a possible optional format module name in the ini (alternate texture compressor)
-		FString TextureCompressionFormat;
-		if (GetConfigSystem()->GetString(TEXT("AlternateTextureCompression"), TEXT("TextureCompressionFormat"), TextureCompressionFormat, GEngineIni))
-		{
-			OutModuleNames.Add(*TextureCompressionFormat);
-		}
 	}
 	
 	// beware this is duplicated between TargetPlatformBase and TargetPlatformControlsBase

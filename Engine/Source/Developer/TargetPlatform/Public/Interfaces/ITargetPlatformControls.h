@@ -364,9 +364,7 @@ public:
 	virtual void GetAllTextureFormats(TArray<FName>& OutFormats) const = 0;
 
 	/**
-	 * Gets a list of modules that may contain the GetAllTextureFormats. This is optional -
-	 * if any required texture format isn't found in this list, then it will use the old path
-	 * of loading all texture format modules to gather all available texture formats
+	 * GetTextureFormatModuleHints is not used and should be deleted
 	 */
 	virtual void GetTextureFormatModuleHints(TArray<FName>& OutModuleNames) const = 0;
 
