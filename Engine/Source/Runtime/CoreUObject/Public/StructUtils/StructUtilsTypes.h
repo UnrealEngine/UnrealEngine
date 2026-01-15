@@ -12,6 +12,7 @@ struct FSharedStruct;
 struct FConstSharedStruct;
 struct FStructView;
 struct FConstStructView;
+struct FInstancedPropertyBag;
 struct FInstancedStruct;
 class FReferenceCollector;
 class UUserDefinedStruct;
@@ -68,6 +69,13 @@ namespace UE::StructUtils
 		|| std::is_same_v<FSharedStruct, T>
 		|| std::is_same_v<FConstSharedStruct, T>
 		|| std::is_same_v<FInstancedStruct, T>;
+
+	/**
+	 * Whether an FInstancedPropertyBag and an UScriptStruct have exactly the same memory layout.
+	 * The struct UPropertyBag might not be generated if there are no properties in the struct.
+	 * In that case, it matches if the UScriptStruct also doesn’t have properties.
+	 */
+	extern UE_API bool TheSameLayout(const FInstancedPropertyBag& A, const UScriptStruct* B);
 }
 
 /* Predicate useful to find a struct of a specific type in an container */

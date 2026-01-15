@@ -3,6 +3,7 @@
 #include "StructUtils/StructUtilsTypes.h"
 #include "Hash/CityHash.h"
 #include "Serialization/ArchiveCrc32.h"
+#include "StructUtils/PropertyBag.h"
 #include "StructUtils/StructView.h"
 #include "StructUtils/SharedStruct.h"
 #include "StructUtils/UserDefinedStruct.h"
@@ -233,5 +234,16 @@ namespace UE::StructUtils
 	uint64 GetStructHash64(const FConstSharedStruct& SharedView)
 	{
 		return GetStructHash64Helper(SharedView);
+	}
+
+	bool TheSameLayout(const FInstancedPropertyBag& A, const UScriptStruct* B)
+	{
+		// Both invalid or Both empty.
+		if (!A.IsValid())
+		{
+			return B == nullptr || B->PropertyLink == nullptr;
+		}
+
+		return FStructUtils::TheSameLayout(A.GetPropertyBagStruct(), B);
 	}
 }

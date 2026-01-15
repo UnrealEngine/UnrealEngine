@@ -17,7 +17,8 @@ namespace UE::StructUtils::Private
 		UUserDefinedStruct* Struct = NewObject<UUserDefinedStruct>(InOuter, Name, RF_Transactional | RF_Public);
 		check(Struct);
 
-		Struct->EditorData = NewObject<UUserDefinedStructEditorData>(Struct, FName(), RF_Transactional);
+		UUserDefinedStructEditorData* UDSEditorData = NewObject<UUserDefinedStructEditorData>(Struct, FName(), RF_Transactional);
+		Struct->EditorData = UDSEditorData;
 		check(Struct->EditorData);
 
 		Struct->Guid = FGuid::NewGuid();
@@ -25,8 +26,9 @@ namespace UE::StructUtils::Private
 		Struct->Bind();
 		constexpr bool bRelinkExistingProperties = true;
 		Struct->StaticLink(bRelinkExistingProperties);
+		UDSEditorData->RecreateDefaultInstance();
 
-		Struct->Status = UDSS_Error;
+		Struct->Status = UDSS_UpToDate;
 		return Struct;
 	}
 
@@ -86,23 +88,23 @@ namespace UE::StructUtils
 {
 	TValueOrError<UUserDefinedStruct*, void> CreateUserDefinedStructFromDescs(TNotNull<UObject*> UDSPackage, const FInstancedPropertyBag& PropertyBag, FName UserDefinedStructName)
 	{
-		if (!PropertyBag.IsValid())
-		{
-			return MakeValue(nullptr);
-		}
-
 		if (Private::FindUserDefinedStruct(UDSPackage, UserDefinedStructName))
 		{
 			return MakeError();
 		}
 
+		TNotNull<UUserDefinedStruct*> UserDefinedStruct = Private::CreateUserDefinedStruct(UDSPackage, UserDefinedStructName);
+		if (!PropertyBag.IsValid())
+		{
+			return MakeValue(UserDefinedStruct);
+		}
+
 		TArrayView<const FPropertyBagPropertyDesc> PropertyDescs = PropertyBag.GetPropertyBagStruct()->GetPropertyDescs();
 		if (PropertyDescs.IsEmpty())
 		{
-			return MakeValue(nullptr);
+			return MakeValue(UserDefinedStruct);
 		}
 
-		TNotNull<UUserDefinedStruct*> UserDefinedStruct = Private::CreateUserDefinedStruct(UDSPackage, UserDefinedStructName);
 		TNotNull<UUserDefinedStructEditorData*> EditorData = CastChecked<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData);
 		EditorData->VariablesDescriptions = Private::GetPropertyDescs(PropertyBag, PropertyDescs);
 		FStructureEditorUtils::CompileStructure(UserDefinedStruct);
