@@ -107,10 +107,12 @@ namespace  UE::Mutable::Private
 
 				struct
 				{
-					int32 NextHeapIndex;
-					bool bHasBlocksToCompose;
-					uint8 SourceLOD;
-					uint8 SourceNumLODs;
+					uint16 NumElemsToProcess;
+					uint8 SourceLOD : 7;
+					uint8 bHasBlocksToCompose : 1;
+					
+					uint8 SourceNumLODs : 7;
+					uint8 bSplitInMultipleIterations : 1;
 				} MultiCompose;
 
 			};

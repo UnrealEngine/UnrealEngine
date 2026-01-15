@@ -109,7 +109,16 @@ static FAutoConsoleVariableRef CVarUseImageTransformVectorImpl (
 	bUseImageTransformVectorImpl,
 	TEXT("If set to true, enables the vectorized implementation of the image transform pixel processing."),
 	ECVF_Default);
+
+int32 MaxWorkerThreadsForIterativeOpExec = 4;
+static FAutoConsoleVariableRef CVarMaxWorkerThreadsForIterativeOpExec(
+	TEXT("mutable.MaxWorkerThreadsForIterativeOpExec"),
+	MaxWorkerThreadsForIterativeOpExec,
+	TEXT("Sets the maximum number of worker threads to consider executing the iterative variant of an operation.")
+	TEXT("A value of -1 forces the iterative op execution, a value 0 prevents the iterative variant to be used."),
+	ECVF_Default);
 }
+
 
 #if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
 
@@ -4125,6 +4134,8 @@ namespace UE::Mutable::Private
 			}
 			case 1:
 			{
+				MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageMultiCompose_1);
+
 				TManagedPtr<const FLayout> ComposeLayout =
 					LoadLayout(FCacheAddress(Args.Layout, FScheduledOp::FromOpAndOptions(Args.Layout, Item, 0)));
 
@@ -4142,33 +4153,40 @@ namespace UE::Mutable::Private
 					}
 				}
 
-				FScheduledOpData SourceData;
-				SourceData.Resource = SourceLayout;
+				int32 HeapIndex = HeapData.Emplace();
+				HeapData.Emplace();
+				HeapData.Emplace();
+				HeapData.Emplace();
 
-				FScheduledOpData Data;
-				Data.Resource = ComposeLayout;
-				Data.MultiCompose.NextHeapIndex = HeapData.Add(SourceData);
-				Data.MultiCompose.bHasBlocksToCompose = bHasBlocksToCompose;
-				int32 DataPos = HeapData.Add(Data);
+				HeapData[HeapIndex + 0].MultiCompose.bSplitInMultipleIterations = 
+						MaxWorkerThreadsForIterativeOpExec < 0 || 
+						(int32)LowLevelTasks::FScheduler::Get().GetNumWorkers() < MaxWorkerThreadsForIterativeOpExec;
+
+				HeapData[HeapIndex + 0].MultiCompose.bHasBlocksToCompose = bHasBlocksToCompose;
+				HeapData[HeapIndex + 0].Resource = ComposeLayout;
+
+				HeapData[HeapIndex + 1].Resource = SourceLayout;
 
 				if (bHasBlocksToCompose)
 				{
-					AddOp(FScheduledOp(Item.At, Item, 2, DataPos), FScheduledOp(Args.Base, Item));
+					AddOp(FScheduledOp(Item.At, Item, 2, HeapIndex), FScheduledOp(Args.Base, Item));
 				}
 				else
 				{
 					// Jump directly to stage 3, no need to load the source image.
-					AddOp(FScheduledOp(Item.At, Item, 3, DataPos), FScheduledOp(Args.Base, Item));
+					AddOp(FScheduledOp(Item.At, Item, 3, HeapIndex), FScheduledOp(Args.Base, Item));
 				}
 
 				break;
 			}
 			case 2:
 			{
-				FScheduledOpData& Data = HeapData[Item.CustomState];
+				MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageMultiCompose_2);
+
+				FScheduledOpData& Data = HeapData[Item.CustomState + 0];
 				TManagedPtr<const FLayout> ComposeLayout = StaticCastManagedPtr<const FLayout>(Data.Resource);
 
-				FScheduledOpData& SourceData = HeapData[Data.MultiCompose.NextHeapIndex];
+				FScheduledOpData& SourceData = HeapData[Item.CustomState + 1];
 				TManagedPtr<const FLayout> SourceLayout = StaticCastManagedPtr<const FLayout>(SourceData.Resource);
 
 				FIntVector2 SourceLayoutGridSize = SourceLayout->GetGridSize();
@@ -4235,18 +4253,18 @@ namespace UE::Mutable::Private
 			}
 			case 3:
 			{
-				MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageMultiCompose);
+				MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageMultiCompose_3);
+
+				FScheduledOpData& Data = HeapData[Item.CustomState + 0];
+				TManagedPtr<const FLayout> ComposeLayout = StaticCastManagedPtr<const FLayout>(Data.Resource);
+
+				FScheduledOpData& SourceData = HeapData[Item.CustomState + 1];
+				TManagedPtr<const FLayout> SourceLayout = StaticCastManagedPtr<const FLayout>(SourceData.Resource);
 
 				TManagedPtr<const FImage> BaseImage = LoadImage(FCacheAddress(Args.Base, Item));
 
-				FScheduledOpData& Data = HeapData[Item.CustomState];
 				if (BaseImage && Data.MultiCompose.bHasBlocksToCompose)
 				{
-					TManagedPtr<const FLayout> ComposeLayout = StaticCastManagedPtr<const FLayout>(Data.Resource);
-
-					FScheduledOpData& SourceData = HeapData[Data.MultiCompose.NextHeapIndex];
-					TManagedPtr<const FLayout> SourceLayout = StaticCastManagedPtr<const FLayout>(SourceData.Resource);
-
 					int32 SourceImageLOD = Data.MultiCompose.SourceLOD;
 
 					TManagedPtr<const FImage> SourceImage = 
@@ -4268,8 +4286,6 @@ namespace UE::Mutable::Private
 							SourceImage = Resized;	
 						}
 
-						TManagedPtr<FImage> Result = CloneOrTakeOver(MoveTemp(BaseImage));
-
 						FIntVector2 SourceLayoutGridSize = SourceLayout->GetGridSize();
 						FIntVector2 ComposeLayoutGridSize = ComposeLayout->GetGridSize();
 
@@ -4278,13 +4294,10 @@ namespace UE::Mutable::Private
 								SourceImage->GetSizeY() / SourceLayoutGridSize.Y);
 
 						FIntVector2 ComposeLayoutGridSizeInPixels = FIntVector2(
-								Result->GetSizeX() / ComposeLayoutGridSize.X,
-								Result->GetSizeY() / ComposeLayoutGridSize.Y);
+								BaseImage->GetSizeX() / ComposeLayoutGridSize.X,
+								BaseImage->GetSizeY() / ComposeLayoutGridSize.Y);
 
-						TArray<FIntRect, TInlineAllocator<16>> SrcRects;
-						TArray<FIntRect, TInlineAllocator<16>> DstRects;
-						TArray<int32,    TInlineAllocator<16>> SelectedLODForRect;
-
+						Data.MultiCompose.NumElemsToProcess = 0;
 						int32 NumSrcLODsNeeded = 1;
 						for (const FLayoutBlock& SrcBlock : SourceLayout->Blocks)
 						{
@@ -4293,13 +4306,13 @@ namespace UE::Mutable::Private
 							if (FoundDstBlockIndex >= 0)
 							{
 								const FLayoutBlock& DstBlock = ComposeLayout->Blocks[FoundDstBlockIndex];
-								FIntRect& SrcRectInPixels = SrcRects.Emplace_GetRef(
+								FIntRect SrcRectInPixels = FIntRect(
 										SrcBlock.Min.X * SourceLayoutGridSizeInPixels.X, 
 										SrcBlock.Min.Y * SourceLayoutGridSizeInPixels.Y, 
 										(SrcBlock.Min.X + SrcBlock.Size.X) * SourceLayoutGridSizeInPixels.X, 
 										(SrcBlock.Min.Y + SrcBlock.Size.Y) * SourceLayoutGridSizeInPixels.Y);
 
-								FIntRect& DstRectInPixels = DstRects.Emplace_GetRef(
+								FIntRect DstRectInPixels = FIntRect(
 										DstBlock.Min.X * ComposeLayoutGridSizeInPixels.X, 
 										DstBlock.Min.Y * ComposeLayoutGridSizeInPixels.Y, 
 										(DstBlock.Min.X + DstBlock.Size.X) * ComposeLayoutGridSizeInPixels.X, 
@@ -4311,24 +4324,13 @@ namespace UE::Mutable::Private
 								int32 SelectedLOD = FMath::FloorToInt32(BestLODForRect + LODRoundTolerance);
 
 								NumSrcLODsNeeded = FMath::Max(SelectedLOD + 1, NumSrcLODsNeeded);
-								SelectedLODForRect.Emplace(SelectedLOD);
-							}
-						}
-
-						// Fix src rect sizes for the selected LOD.
-						for (int32 RectIndex = SrcRects.Num() - 1; RectIndex >= 0; --RectIndex)
-						{
-							int32 SelectedLOD = SelectedLODForRect[RectIndex];
-
-							for (int32 LODIndex = 0; LODIndex < SelectedLOD; ++LODIndex)
-							{
-								SrcRects[RectIndex] = FIntRect::DivideAndRoundUp(SrcRects[RectIndex], 2);
-							}
+								++Data.MultiCompose.NumElemsToProcess;		
+							}	
 						}
 
 						if (SourceImage->GetLODCount() < NumSrcLODsNeeded)
 						{
-							MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageTransform_BilinearMipGen);
+							MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageMultiCompose_BilinearMipGen);
 
 							TManagedPtr<FImage> OwnedSource = CloneOrTakeOver(MoveTemp(SourceImage));
 							OwnedSource->DataStorage.SetNumLODs(NumSrcLODsNeeded);
@@ -4338,28 +4340,153 @@ namespace UE::Mutable::Private
 							//ImageMipmapInPlace(0, OwnedSource.Get(), FMipmapGenerationSettings{});
 
 							SourceImage = OwnedSource;
-						}	
+						}
 
-						ImageMultiCompose(*Result, *SourceImage, DstRects, SrcRects, SelectedLODForRect, Settings.ImageCompressionQuality);
-						Result->DataStorage.SetNumLODs(1);
+						HeapData[Item.CustomState + 2].Resource = SourceImage; 
+						HeapData[Item.CustomState + 3].Resource = CloneOrTakeOver(MoveTemp(BaseImage)); 
 
-						StoreImage(Item, Result);
+						AddOp(FScheduledOp(Item.At, Item, 4, Item.CustomState));
 					}
 					else
 					{
 						StoreImage(Item, BaseImage);
+
+						HeapData[Item.CustomState + 0].Resource = nullptr;
+						HeapData[Item.CustomState + 1].Resource = nullptr;
+						HeapData[Item.CustomState + 2].Resource = nullptr;
+						HeapData[Item.CustomState + 3].Resource = nullptr;
 					}
 				}
 				else
 				{
 					StoreImage(Item, BaseImage);
+
+					HeapData[Item.CustomState + 0].Resource = nullptr;
+					HeapData[Item.CustomState + 1].Resource = nullptr;
+					HeapData[Item.CustomState + 2].Resource = nullptr;
+					HeapData[Item.CustomState + 3].Resource = nullptr;
 				}
 
 				break;
 			}
 
 			default:
-				check(false);
+			{
+				check(Item.Stage >= 4);
+
+				MUTABLE_CPUPROFILER_SCOPE(RunCode_ImageMultiCompose_Iters);
+
+				FScheduledOpData& Data = HeapData[Item.CustomState + 0];
+				FScheduledOpData& ComposeLayoutData = Data;
+				FScheduledOpData& SourceLayoutData  = HeapData[Item.CustomState + 1];
+				FScheduledOpData& SourceImageData   = HeapData[Item.CustomState + 2];
+				FScheduledOpData& ResultImageData   = HeapData[Item.CustomState + 3];
+				
+				TManagedPtr<const FLayout> ComposeLayout = StaticCastManagedPtr<const FLayout>(ComposeLayoutData.Resource);
+				TManagedPtr<const FLayout> SourceLayout = StaticCastManagedPtr<const FLayout>(SourceLayoutData.Resource);
+				TManagedPtr<const FImage> SourceImage = StaticCastManagedPtr<const FImage>(SourceImageData.Resource);
+				TManagedPtr<FImage> ResultImage = ConstCastManagedPtr<FImage>(StaticCastManagedPtr<const FImage>(ResultImageData.Resource));
+
+				check(SourceImage);
+				check(ResultImage);
+
+				int32 IterationBegin = 0;
+				int32 IterationEnd = IterationBegin + Data.MultiCompose.NumElemsToProcess;
+
+				if (Data.MultiCompose.bSplitInMultipleIterations)
+				{
+					const int32 CurrentIteration = Item.Stage - 4;
+					constexpr int32 MaxIterations = FScheduledOp::MaxNumStages - 4;
+					const int32 ElemsPerIter = FMath::DivideAndRoundUp<int32>(Data.MultiCompose.NumElemsToProcess, MaxIterations);
+
+					IterationBegin = CurrentIteration*ElemsPerIter; 
+					IterationEnd = FMath::Min<int32>(IterationBegin + ElemsPerIter, Data.MultiCompose.NumElemsToProcess);
+				}
+
+				int32 SourceImageLOD = Data.MultiCompose.SourceLOD;
+
+				FIntVector2 SourceLayoutGridSize = SourceLayout->GetGridSize();
+				FIntVector2 ComposeLayoutGridSize = ComposeLayout->GetGridSize();
+
+				FIntVector2 SourceLayoutGridSizeInPixels = FIntVector2(
+						SourceImage->GetSizeX() / SourceLayoutGridSize.X,
+						SourceImage->GetSizeY() / SourceLayoutGridSize.Y);
+
+				FIntVector2 ComposeLayoutGridSizeInPixels = FIntVector2(
+						ResultImage->GetSizeX() / ComposeLayoutGridSize.X,
+						ResultImage->GetSizeY() / ComposeLayoutGridSize.Y);
+
+				TArray<FIntRect, TInlineAllocator<16>> SrcRects;
+				TArray<FIntRect, TInlineAllocator<16>> DstRects;
+				TArray<int32,    TInlineAllocator<16>> SelectedLODForRect;
+
+				int32 ElemIndex = 0;
+				int32 NumSrcLODsNeeded = 1;
+				for (const FLayoutBlock& SrcBlock : SourceLayout->Blocks)
+				{
+					int32 FoundDstBlockIndex = ComposeLayout->FindBlock(SrcBlock.Id);
+
+					if (FoundDstBlockIndex >= 0)
+					{
+						if (ElemIndex >= IterationBegin && ElemIndex < IterationEnd)
+						{
+							const FLayoutBlock& DstBlock = ComposeLayout->Blocks[FoundDstBlockIndex];
+							FIntRect& SrcRectInPixels = SrcRects.Emplace_GetRef(
+									SrcBlock.Min.X * SourceLayoutGridSizeInPixels.X, 
+									SrcBlock.Min.Y * SourceLayoutGridSizeInPixels.Y, 
+									(SrcBlock.Min.X + SrcBlock.Size.X) * SourceLayoutGridSizeInPixels.X, 
+									(SrcBlock.Min.Y + SrcBlock.Size.Y) * SourceLayoutGridSizeInPixels.Y);
+
+							FIntRect& DstRectInPixels = DstRects.Emplace_GetRef(
+									DstBlock.Min.X * ComposeLayoutGridSizeInPixels.X, 
+									DstBlock.Min.Y * ComposeLayoutGridSizeInPixels.Y, 
+									(DstBlock.Min.X + DstBlock.Size.X) * ComposeLayoutGridSizeInPixels.X, 
+									(DstBlock.Min.Y + DstBlock.Size.Y) * ComposeLayoutGridSizeInPixels.Y);
+
+							float BestLODForRect = FMath::Max(0.0f,
+									ImageMultiComposeComputeBestLODForSrcRect(DstRectInPixels, SrcRectInPixels));
+							
+							int32 SelectedLOD = FMath::FloorToInt32(BestLODForRect + LODRoundTolerance);
+
+							NumSrcLODsNeeded = FMath::Max(SelectedLOD + 1, NumSrcLODsNeeded);
+							SelectedLODForRect.Emplace(SelectedLOD);
+						}
+
+						if (++ElemIndex >= IterationEnd)
+						{
+							break;
+						}
+					}
+				}
+
+				// Fix src rect sizes for the selected LOD.
+				for (int32 RectIndex = SrcRects.Num() - 1; RectIndex >= 0; --RectIndex)
+				{
+					int32 SelectedLOD = SelectedLODForRect[RectIndex];
+
+					for (int32 LODIndex = 0; LODIndex < SelectedLOD; ++LODIndex)
+					{
+						SrcRects[RectIndex] = FIntRect::DivideAndRoundUp(SrcRects[RectIndex], 2);
+					}
+				}
+
+				ImageMultiCompose(*ResultImage, *SourceImage, DstRects, SrcRects, SelectedLODForRect, Settings.ImageCompressionQuality);
+				ResultImage->DataStorage.SetNumLODs(1);
+
+				if (ElemIndex >= Data.MultiCompose.NumElemsToProcess)
+				{
+					HeapData[Item.CustomState + 0].Resource = nullptr;
+					HeapData[Item.CustomState + 1].Resource = nullptr;
+					HeapData[Item.CustomState + 2].Resource = nullptr;
+					HeapData[Item.CustomState + 3].Resource = nullptr;
+
+					StoreImage(Item, ResultImage);
+				}
+				else
+				{
+					AddOp(FScheduledOp(Item.At, Item, Item.Stage + 1, Item.CustomState));
+				}
+			}
 			}	
 
 			break;

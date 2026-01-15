@@ -13,6 +13,9 @@ namespace UE::Mutable::Private
 	/** This structure stores the data about an ongoing mutable operation that needs to be executed. */
 	struct FScheduledOp
 	{
+		static constexpr int32 NumStageBits = 6;
+		static constexpr int32 MaxNumStages = (1 << NumStageBits) - 1;
+
 		inline FScheduledOp() = default;
 
 		inline FScheduledOp(OP::ADDRESS InAt, const FScheduledOp& InOpTemplate, uint8 InStage = 0, uint32 InCustomState = 0)
@@ -23,7 +26,7 @@ namespace UE::Mutable::Private
 			, Stage(InStage)
 			, Type(InOpTemplate.Type)
 		{
-			check(InStage < ((1 << 6) - 1));
+			check(InStage <= MaxNumStages);
 		}
 
 		static inline FScheduledOp FromOpAndOptions(OP::ADDRESS InAt, const FScheduledOp& InOpTemplate, uint8 InExecutionOptions)
@@ -60,7 +63,7 @@ namespace UE::Mutable::Private
 		//! Internal stage of the operation.
 		//! Stage 0 is usually scheduling of children, and 1 is execution. Some instructions
 		//! may have more steges to schedule children that are optional for execution, etc.
-		uint8 Stage      : 6 = 0;
+		uint8 Stage      : NumStageBits = 0;
 
 		uint8 bForceLazy : 1 = 0;
 

@@ -133,17 +133,23 @@ namespace OpImageMultiComposeInternal
 				((DstRect.Max.Y % FormatInfo.Dst.PixelsPerBlockY) == 0);
 
 		const bool bUncompressedFormatMissmatch =
-				FormatInfo.SrcDecompressedFormat != FormatInfo.DstDecompressedFormat && 
-				FormatInfo.SrcDecompressedFormat == Source.GetFormat() && FormatInfo.DstDecompressedFormat == Base.GetFormat();
+				(FormatInfo.SrcDecompressedFormat != FormatInfo.DstDecompressedFormat) &
+				((FormatInfo.SrcDecompressedFormat == Source.GetFormat()) & (FormatInfo.DstDecompressedFormat == Base.GetFormat()));
 
 		const bool bNeedsResize = 
 				(DstRect.Width()  != SrcRect.Width()) |
 				(DstRect.Height() != SrcRect.Height());
 
+		const bool bDirectDecompression = !bNeedsResize                                &
+				(FormatInfo.SrcDecompressedFormat == FormatInfo.DstDecompressedFormat) &
+				(FormatInfo.DstDecompressedFormat == Base.GetFormat())                 &
+				(FormatInfo.SrcDecompressedFormat != Source.GetFormat());
+
 		const bool bNeedsSrcDecompression = 
 				(bNeedsResize & (FormatInfo.SrcDecompressedFormat != Source.GetFormat())) |
 				(!(bIsSrcCompressionRectAligned & bIsDstCompressionRectAligned))          |
-				bUncompressedFormatMissmatch;
+				(bUncompressedFormatMissmatch)                                            |
+				(bDirectDecompression);
 
 		const bool bNeedsDstDecompression =
 				(bNeedsResize & (FormatInfo.DstDecompressedFormat != Base.GetFormat())) |
@@ -564,6 +570,7 @@ namespace OpImageMultiComposeInternal
 							FormatInfo.DstDecompressionFunc(FromSize, ToSize, SubSize, FromPtr, ToPtr);	
 						}
 
+						bool bDstDataAlreadySet = false;
 						if (EnumHasAnyFlags(WorkingSubImages.ActiveStages, EActiveStages::SrcDecompression))
 						{
 							MUTABLE_CPUPROFILER_SCOPE(ImageMultiCompose_SrcDecompression);
@@ -588,8 +595,11 @@ namespace OpImageMultiComposeInternal
 
 								FormatInfo.SrcDecompressionFunc(FromSize, ToSize, SubSize, FromPtr, ToPtr);
 							}
+
+							bDstDataAlreadySet = !EnumHasAnyFlags(ActiveStages, EActiveStages::DstCompression | EActiveStages::Resize);
 						}
 
+						if (!bDstDataAlreadySet)
 						{
 							TConstSubImage<uint8> ConstDecSrc = WorkingSubImages.DecSrc.ToConst();
 
@@ -616,7 +626,7 @@ namespace OpImageMultiComposeInternal
 								FormatInfo.ResizeFunc(OneOverScalingFactor, WorkingSubImages.SrcSubPixelOffset, 
 										StageDst.Size, StageDst.SubSize, StageSrc.Size, StageSrc.SubSize, ToPtr, FromPtr);	
 							}
-							else 
+							else
 							{
 								MUTABLE_CPUPROFILER_SCOPE(ImageMultiCompose_Copy);
 								CopySubImage(StageDst, StageSrc);
