@@ -742,5 +742,8 @@ FORTNITE_MAIN_VERSION(RootMotionModifierRotationOffset, 242)
 // Update PolyBezierSpline internal storage structure to use 3 control points per segment instead of 4
 FORTNITE_MAIN_VERSION(PolyBezierSplineAnchorTripleLayout, 243)
 
+// Repairing verse data where we introduced -0.0 value when we flipped the coordinate system
+FORTNITE_MAIN_VERSION(VerseRepairDataWithMinusZeroValue, 244)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
