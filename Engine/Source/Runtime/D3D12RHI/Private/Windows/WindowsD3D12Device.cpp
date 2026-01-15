@@ -647,10 +647,10 @@ bool FD3D12DynamicRHI::SetupDisplayHDRMetaData()
 				DisplayInformation.MinimumLuminanceInNits = OutputDesc.MinLuminance;
 				DisplayInformation.MaximumLuminanceInNits = OutputDesc.MaxLuminance ?
 					OutputDesc.MaxLuminance :
-					(bDisplaySupportsHDROutput ? 1499.f : 100.f);
+					(bDisplaySupportsHDROutput ? 1000.f : 100.f);
 				DisplayInformation.MaximumFullFrameLuminanceInNits = OutputDesc.MaxFullFrameLuminance ?
 					OutputDesc.MaxFullFrameLuminance :
-					(bDisplaySupportsHDROutput ? 799.f : 100.f);
+					(bDisplaySupportsHDROutput ? 600.f : 100.f);
 				const bool bIsGamutValid = OutputDesc.RedPrimary[0] && OutputDesc.RedPrimary[1] &&
 					OutputDesc.GreenPrimary[0] && OutputDesc.GreenPrimary[1] &&
 					OutputDesc.BluePrimary[0] && OutputDesc.BluePrimary[1] &&
