@@ -1238,7 +1238,11 @@ void FCustomizableObjectEditorModule::Tick(bool bBlocking)
 			}
 			
 			if (bHierarchyLoaded)
-			{
+			{	
+				// Traversing the graph upwards does not take into account Group Object Nodes. 
+				// A Child Object may reference a parent but not a Group Object. This can cause the loaded CO to not appear in the Related objects. Added manually to fix this.
+				RelatedObjects.Add(Object);
+				
 				for (UCustomizableObject* RelatedObject : RelatedObjects)
 				{
 					if (ObjectsPendingLoad.Remove(TStrongObjectPtr(RelatedObject)))
