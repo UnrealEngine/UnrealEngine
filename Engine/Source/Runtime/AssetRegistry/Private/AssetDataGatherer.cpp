@@ -4002,7 +4002,7 @@ uint32 FAssetDataGatherer::Run()
 	constexpr float PausedSleepTime = 0.005f;
 	LLM_SCOPE(ELLMTag::AssetRegistry);
 
-	while (!IsStopped)
+	while (!IsStopped || IsCacheSaveReady())
 	{
 		bool bShouldRequestAssetRegistryTick = false;
 		ETickResult TickResult = InnerTickLoop(false /* bInSynchronousTick */, true /* bContributeToCacheSave */,
@@ -4136,7 +4136,7 @@ bool FAssetDataGatherer::ShouldBackgroundGatherThreadPauseGathering(bool& bOutGa
 {
 	FGathererScopeLock ResultsScopeLock(&ResultsLock); // bIsIdle requires the lock
 	bOutGathererIsIdle = bIsIdle;
-	return !IsStopped && !IsSaveRequested() && (IsGatheringPaused || bIsIdle);
+	return !IsStopped && !IsCacheSaveReady() && (IsGatheringPaused || bIsIdle);
 }
 
 UE::AssetRegistry::Impl::EGatherStatus FAssetDataGatherer::TryTickOnBackgroundThread()
@@ -5198,25 +5198,30 @@ void FAssetDataGatherer::ConsumeCacheFiles(TArray<UE::AssetDataGather::Private::
 	AssetResults.Reserve(DiskCachedAssetDataMap.Num());
 }
 
-void FAssetDataGatherer::TryReserveSaveCache(bool& bOutShouldSave, TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave)
+bool FAssetDataGatherer::IsCacheSaveReady() const
 {
 	using namespace UE::AssetDataGather::Private;
 
-	bOutShouldSave = false;
 	double SaveAsyncCacheStartTime = 0.0;
-	if (!IsSaveRequested(&SaveAsyncCacheStartTime))
+	if (bIsSavingAsyncCache || !IsCacheSaveRequested(&SaveAsyncCacheStartTime))
 	{
-		return;
+		return false;
 	}
-	if (bIsSavingAsyncCache)
-	{
-		// we are already saving
-		return;
-	}
+
 	if (!IsStopped.load(std::memory_order_relaxed) && (FPlatformTime::Seconds() - SaveAsyncCacheStartTime) < FGatherSettings::MinSecondsToElapseBeforeCacheWrite)
 	{
-		// A delayed save request was made but we haven't waited long enough to start the save yet. 
+		// A delayed save request was made but we haven't waited long enough to start the save yet so we aren't ready.
 		// However if we are stopped, ignore the timer and handle the save request immediately
+		return false;
+	}
+	return true;
+}
+
+void FAssetDataGatherer::TryReserveSaveCache(bool& bOutShouldSave, TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave)
+{
+	bOutShouldSave = false;
+	if (!IsCacheSaveReady())
+	{
 		return;
 	}
 	CHECK_IS_LOCKED_CURRENT_THREAD(TickLock);

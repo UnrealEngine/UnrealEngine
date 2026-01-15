@@ -195,7 +195,12 @@ public:
 	* Sets OutSaveRequestTime to the time the save was requested (value may 
 	* be negative to indicate a save should occur immediately), zero otherwise.
 	*/
-	bool IsSaveRequested(double* OutSaveRequestTime = nullptr) const;
+	bool IsCacheSaveRequested(double* OutSaveRequestTime = nullptr) const;
+	/**
+	* Returns true when a save has been requested and is ready to be handled. Delayed save requests are ready once
+	* FGatherSettings::MinSecondsToElapseBeforeCacheWrite seconds have elapsed since the time of the save request. 
+	*/
+	bool IsCacheSaveReady() const;
 
 	// Controlling Async behavior
 
@@ -626,7 +631,7 @@ private:
 // Inline implementations
 ///////////////////////////////////////////////////////
 
-inline bool FAssetDataGatherer::IsSaveRequested(double* OutSaveRequestTime) const
+inline bool FAssetDataGatherer::IsCacheSaveRequested(double* OutSaveRequestTime) const
 {
 	double LocalSaveAsyncCacheStartTime = DelayedSaveAsyncCacheStartTime.load(std::memory_order_relaxed);
 	if (OutSaveRequestTime)
