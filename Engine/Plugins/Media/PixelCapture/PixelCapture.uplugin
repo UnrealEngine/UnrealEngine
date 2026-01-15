@@ -19,14 +19,14 @@
 			"Name": "PixelCapture",
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault",
-			"PlatformAllowList": [ "Win64", "Linux", "Mac" ],
+			"PlatformAllowList": [ "Win64", "Linux", "Mac", "Android", "IOS" ],
 			"TargetDenyList": [ "Server" ]
 		},
 		{
             "Name": "PixelCaptureShaders",
             "Type": "Runtime",
             "LoadingPhase": "PostConfigInit",
-            "PlatformAllowList": [ "Win64", "Linux", "Mac" ],
+            "PlatformAllowList": [ "Win64", "Linux", "Mac", "Android", "IOS" ],
             "TargetDenyList": [ "Server" ]
 		}
 	],

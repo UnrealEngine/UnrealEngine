@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(new string[] {
 				"RHI",
 				"MediaIOCore",
+				"WebRTC",
 			});
 
 			PrivateDependencyModuleNames.AddRange(new string[] {
@@ -26,7 +27,6 @@ namespace UnrealBuildTool.Rules
 				"PixelCaptureShaders",
 				"RenderCore",
 				"Renderer",
-				"WebRTC",
 			});
 		}
 	}
