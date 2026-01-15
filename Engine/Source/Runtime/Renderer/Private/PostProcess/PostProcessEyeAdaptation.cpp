@@ -727,7 +727,8 @@ void FSceneViewState::SetExposureCompensationCurve(UCurveFloat* NewCurve)
 
 	if (ExposureCompensationCurveLUT.Curve_GameThread != NewCurve)
 	{
-		if (ExposureCompensationCurveLUT.Curve_GameThread != nullptr)
+		if (ExposureCompensationCurveLUT.Curve_GameThread.IsValid()
+			&& ExposureCompensationCurveLUT.CurveUpdateDelegateHandle.IsValid())
 		{
 			ExposureCompensationCurveLUT.Curve_GameThread->OnUpdateCurve.Remove(ExposureCompensationCurveLUT.CurveUpdateDelegateHandle);
 			ExposureCompensationCurveLUT.CurveUpdateDelegateHandle.Reset();
@@ -735,7 +736,7 @@ void FSceneViewState::SetExposureCompensationCurve(UCurveFloat* NewCurve)
 
 		ExposureCompensationCurveLUT.Curve_GameThread = NewCurve;
 
-		if (ExposureCompensationCurveLUT.Curve_GameThread != nullptr)
+		if (ExposureCompensationCurveLUT.Curve_GameThread.IsValid())
 		{
 			ExposureCompensationCurveLUT.CurveUpdateDelegateHandle = ExposureCompensationCurveLUT.Curve_GameThread->OnUpdateCurve.AddLambda([](UCurveBase* /*Curve*/, EPropertyChangeType::Type /*ChangeType*/) { BumpGlobalExposureCompensationCurveLUTVersion(); });
 		}

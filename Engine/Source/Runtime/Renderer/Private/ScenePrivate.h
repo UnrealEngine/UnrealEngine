@@ -936,7 +936,7 @@ private:
 		FTextureRHIRef Texture;
 		UCurveFloat* Curve = nullptr;
 #if WITH_EDITORONLY_DATA
-		UCurveFloat* Curve_GameThread = nullptr;
+		TWeakObjectPtr<UCurveFloat> Curve_GameThread = nullptr;
 		FDelegateHandle CurveUpdateDelegateHandle;
 		uint32 Version = 0;
 #endif

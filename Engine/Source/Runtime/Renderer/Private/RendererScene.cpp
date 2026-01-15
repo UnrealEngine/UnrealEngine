@@ -417,7 +417,8 @@ FSceneViewState::~FSceneViewState()
 	}
 
 #if WITH_EDITORONLY_DATA
-	if (ExposureCompensationCurveLUT.Curve_GameThread != nullptr)
+	if (ExposureCompensationCurveLUT.Curve_GameThread.IsValid()
+		&& ExposureCompensationCurveLUT.CurveUpdateDelegateHandle.IsValid())
 	{
 		ExposureCompensationCurveLUT.Curve_GameThread->OnUpdateCurve.Remove(ExposureCompensationCurveLUT.CurveUpdateDelegateHandle);
 		ExposureCompensationCurveLUT.CurveUpdateDelegateHandle.Reset();
