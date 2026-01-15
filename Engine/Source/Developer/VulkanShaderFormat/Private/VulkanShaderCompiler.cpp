@@ -12,6 +12,7 @@
 #include "VulkanThirdParty.h"
 #include "VulkanBackend.h"
 #include "VulkanShaderResources.h"
+#include "ShaderSDCE.h"
 
 #include "SpirVShaderCompiler.inl"
 
@@ -294,6 +295,9 @@ void CompileVulkanShader(const FShaderCompilerInput& Input, const FShaderPreproc
 	FString EntryPointName = Input.EntryPointName;
 	FString PreprocessedSource(InPreprocessOutput.GetSourceViewWide());
 
+	// Perform symbolic elimination
+	const bool bSDCEMinified = UE::ShaderMinifier::SDCE::MinifyInPlace(Input, InPreprocessOutput, PreprocessedSource);
+
 	TMap<FStringView, FStringView> ReplacedGlobals; // Note: these FStringView point to memory in FShaderParameterParser
 	FVulkanShaderParameterParserPlatformConfiguration PlatformConfiguration(Input, ReplacedGlobals);
 	FShaderParameterParser ShaderParameterParser(PlatformConfiguration);
@@ -323,7 +327,7 @@ void CompileVulkanShader(const FShaderCompilerInput& Input, const FShaderPreproc
 		InternalState.ShaderRecordGlobalsSize = ConvertGlobalsToShaderRecord(Input, ShaderParameterParser, ReplacedGlobals, PreprocessedSource, Output);
 	}
 
-	if (ShaderParameterParser.DidModifyShader() || InternalState.AllBindlessUBs.Num() || InternalState.ShaderRecordGlobalsSize || InternalState.PushConstantUBs.Num())
+	if (ShaderParameterParser.DidModifyShader() || bSDCEMinified || InternalState.AllBindlessUBs.Num() || InternalState.ShaderRecordGlobalsSize || InternalState.PushConstantUBs.Num())
 	{
 		Output.ModifiedShaderSource = PreprocessedSource;
 	}
