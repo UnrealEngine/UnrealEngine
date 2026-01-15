@@ -266,15 +266,17 @@ bool FDisplayClusterWarpBlend_GeometryProxy::ImplUpdateFrustumGeometryCache_Warp
 		}
 
 		// Update cache
-		FDisplayClusterWarpBlendMath_WarpMap DataHelper(*(WarpMapTexture.Get()));
+		FDisplayClusterWarpBlendMath_WarpMap DataHelper(WarpMapTexture.ToSharedRef());
+		if (DataHelper.CanBeUsed())
+		{
+			GeometryCache.AABBox = DataHelper.GetAABBox();
+			GeometryCache.SurfaceViewNormal = DataHelper.GetSurfaceViewNormal();
+			GeometryCache.SurfaceViewPlane = DataHelper.GetSurfaceViewPlane();
 
-		GeometryCache.AABBox = DataHelper.GetAABBox();
-		GeometryCache.SurfaceViewNormal = DataHelper.GetSurfaceViewNormal();
-		GeometryCache.SurfaceViewPlane  = DataHelper.GetSurfaceViewPlane();
+			bIsGeometryCacheValid = true;
 
-		bIsGeometryCacheValid = true;
-
-		return true;
+			return true;
+		}
 	}
 
 	bIsGeometryCacheValid = false;
@@ -334,10 +336,7 @@ bool FDisplayClusterWarpBlend_GeometryProxy::UpdateFrustumGeometryLOD(const FInt
 		case EDisplayClusterWarpFrustumGeometryType::WarpMap:
 		{
 			// Generate valid points for texturebox method:
-			FDisplayClusterWarpBlendMath_WarpMap DataHelper(*(WarpMapTexture.Get()));
-			DataHelper.BuildIndexLOD(InSizeLOD.X, InSizeLOD.Y, GeometryCache.IndexLOD);
-
-			return true;
+			return FDisplayClusterWarpBlendMath_WarpMap(WarpMapTexture.ToSharedRef()).BuildIndexLOD(InSizeLOD, GeometryCache.IndexLOD);
 		}
 		default:
 			break;

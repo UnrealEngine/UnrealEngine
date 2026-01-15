@@ -177,9 +177,16 @@ bool FDisplayClusterWarpBlendMath_Frustum::ImplCalcFrustumProjection_WarpMap(con
 	const TSharedPtr<IDisplayClusterRender_Texture, ESPMode::ThreadSafe>& WarpMapTexture = GeometryContext.GeometryProxy.WarpMapTexture;
 	if (const FVector4f* SourcePts = (FVector4f*)(WarpMapTexture.IsValid() ? WarpMapTexture->GetData() : nullptr))
 	{
+		const FIntPoint WarpMapTextureSize(WarpMapTexture->GetWidth(), WarpMapTexture->GetHeight());
+		if (WarpMapTextureSize.GetMin() < 2)
+		{
+			// Minimal texture size should be at least 2x2
+			return false;
+		}
+
 		bool bAllPointsInFrustum = true;
 
-		const int32 PointsAmount = WarpMapTexture->GetWidth() * WarpMapTexture->GetHeight();
+		const int32 PointsAmount = WarpMapTextureSize.X * WarpMapTextureSize.Y;
 
 		switch (WarpData.FrustumType)
 		{
