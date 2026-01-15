@@ -246,10 +246,10 @@ bool FInertializationTrack::HandleDoubleClickInternal()
 	return false;
 }
 
-#if WITH_ENGINE
 FName FInertializationsTrackCreator::GetTargetTypeNameInternal() const
 {
-	return UAnimInstance::StaticClass()->GetFName();
+	static const FName TargetTypeName = "AnimInstance";
+	return TargetTypeName;
 }
 
 static const FName InertializationsName("Inertializations");
@@ -284,7 +284,6 @@ bool FInertializationsTrackCreator::HasDebugInfoInternal(const FObjectId& InObje
 
 	return false;
 }
-#endif // WITH_ENGINE
 
 }
 #undef LOCTEXT_NAMESPACE

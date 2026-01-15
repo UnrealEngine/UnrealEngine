@@ -16,7 +16,6 @@ namespace UE::StateTreeDebugger
 {
 class SFrameEventsView;
 
-#if WITH_ENGINE
 /**
  * RewindDebugger track creator for StateTree instances
  */
@@ -33,7 +32,6 @@ protected:
 	virtual bool HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const override;
 	virtual bool IsCreatingPrimaryChildTrackInternal() const override;
 };
-#endif // WITH_ENGINE
 
 /**
  * RewindDebugger track representing a single StateTree instance

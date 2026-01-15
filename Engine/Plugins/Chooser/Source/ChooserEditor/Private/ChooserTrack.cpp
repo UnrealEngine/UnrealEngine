@@ -163,9 +163,10 @@ TSharedPtr<SWidget> FChooserTrack::GetTimelineViewInternal()
 
 static const FName ChoosersName("Choosers");
 
-FName FChoosersTrackCreator::GetTargetTypeNameInternal() const
-{
-	return UObject::StaticClass()->GetFName();
+ FName FChoosersTrackCreator::GetTargetTypeNameInternal() const
+ {
+ 	static const FName ObjectName("Object");
+	return ObjectName;
 }
 	
 FName FChoosersTrackCreator::GetNameInternal() const

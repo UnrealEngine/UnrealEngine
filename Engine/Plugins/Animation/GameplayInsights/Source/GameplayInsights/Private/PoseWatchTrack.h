@@ -83,7 +83,7 @@ private:
 	TArray<TSharedPtr<FPoseWatchTrack>> Children;
 };
 
-#if WITH_ENGINE
+
 class FPoseWatchesTrackCreator : public IRewindDebuggerTrackCreator
 {
 private:
@@ -93,7 +93,6 @@ private:
 	virtual TSharedPtr<FRewindDebuggerTrack> CreateTrackInternal(const FObjectId& InObjectId) const override;
 	virtual bool HasDebugInfoInternal(const FObjectId& InObjectId) const override;
 };
-#endif // WITH_ENGINE
 
 }
 

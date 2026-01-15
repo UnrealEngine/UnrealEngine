@@ -83,7 +83,6 @@ private:
 	TArray<TSharedPtr<FRewindDebuggerTrack>> Children;
 };
 
-#if WITH_ENGINE
 /**
  * Factory class to create RigVM rewind debugger tracks
  */
@@ -96,7 +95,6 @@ private:
 	virtual TSharedPtr<RewindDebugger::FRewindDebuggerTrack> CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const override;
 	virtual bool HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const override;
 };
-#endif // WITH_ENGINE
 
 #undef UE_API
 

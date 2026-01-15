@@ -80,8 +80,7 @@ private:
 	uint64 ObjectId;
 	TArray<TSharedPtr<FBlendWeightTrack>> Children;
 };
-
-#if WITH_ENGINE
+	
 class FBlendWeightsTrackCreator : public IRewindDebuggerTrackCreator
 {
 public:
@@ -91,6 +90,5 @@ public:
 	virtual TSharedPtr<FRewindDebuggerTrack> CreateTrackInternal(const FObjectId& InObjectId) const override;
 	virtual bool HasDebugInfoInternal(const FObjectId& InObjectId) const override;
 };
-#endif
 
 }

@@ -95,7 +95,6 @@ private:
 	TArray<TSharedPtr<FVisualLogCategoryTrack>> Children;
 };
 
-#if WITH_ENGINE
 /**
  * Track creator for VisualLogger recorded entries
  */
@@ -107,6 +106,5 @@ class FVisualLogTrackCreator : public IRewindDebuggerTrackCreator
 	virtual TSharedPtr<FRewindDebuggerTrack> CreateTrackInternal(const FObjectId& InObjectId) const override;
 	virtual bool HasDebugInfoInternal(const FObjectId& InObjectId) const override;
 };
-#endif // WITH_ENGINE
 
 }

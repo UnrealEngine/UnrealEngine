@@ -228,7 +228,8 @@ TConstArrayView<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>> FObjectTrack::
 
 FName FTracksCreator::GetTargetTypeNameInternal() const
 {
-	return UObject::StaticClass()->GetFName();
+	static const FName ObjectName("Object");
+	return ObjectName;
 }
 
 FName FTracksCreator::GetNameInternal() const

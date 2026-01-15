@@ -54,9 +54,6 @@ IModularFeature* FModularFeatures::GetModularFeatureImplementation( const FName 
 
 void FModularFeatures::RegisterModularFeature( const FName Type, IModularFeature* ModularFeature )
 {
-	check(ModularFeature != nullptr);
-	check(Type.IsValid());
-
 	UE::TScopeLock ScopeLock(ModularFeaturesMapCriticalSection);
 
 	ModularFeaturesMap.AddUnique( Type, ModularFeature );
@@ -66,9 +63,6 @@ void FModularFeatures::RegisterModularFeature( const FName Type, IModularFeature
 
 void FModularFeatures::UnregisterModularFeature( const FName Type, IModularFeature* ModularFeature )
 {
-	check(ModularFeature != nullptr);
-	check(Type.IsValid());
-
 	UE::TScopeLock ScopeLock(ModularFeaturesMapCriticalSection);
 
 	ModularFeaturesMap.RemoveSingle( Type, ModularFeature );

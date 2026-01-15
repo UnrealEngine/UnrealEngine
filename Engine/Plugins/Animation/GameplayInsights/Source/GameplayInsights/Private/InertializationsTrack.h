@@ -61,8 +61,7 @@ private:
 	uint64 ObjectId = INDEX_NONE;
 	TArray<TSharedPtr<FInertializationTrack>> Children;
 };
-
-#if WITH_ENGINE
+	
 class FInertializationsTrackCreator : public IRewindDebuggerTrackCreator
 {
 public:
@@ -72,6 +71,5 @@ public:
 	virtual TSharedPtr<FRewindDebuggerTrack> CreateTrackInternal(const FObjectId& InObjectId) const override;
 	virtual bool HasDebugInfoInternal(const FObjectId& InObjectId) const override;
 };
-#endif // WITH_ENGINE
 
 }

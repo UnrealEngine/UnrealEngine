@@ -6,9 +6,6 @@
 #include "GameplayProvider.h"
 #include "AnimationProvider.h"
 #include "SAnimationCurvesView.h"
-#if WITH_ENGINE
-#include "Components/SkeletalMeshComponent.h"
-#endif // WITH_ENGINE
 
 #define LOCTEXT_NAMESPACE "AnimCurvesTrack"
 
@@ -214,11 +211,13 @@ TSharedPtr<SWidget> FAnimCurveTrack::GetTimelineViewInternal()
 		.CurveData_Raw(this, &FAnimCurveTrack::GetCurveData);
 }
 
-#if WITH_ENGINE
+
 static const FName AnimationCurvesName("AnimationCurves");
+
 FName FAnimationCurvesTrackCreator::GetTargetTypeNameInternal() const
 {
-	return USkeletalMeshComponent::StaticClass()->GetFName();
+	static const FName SkelMeshName("SkeletalMeshComponent");
+	return SkelMeshName;
 }
 	
 FName FAnimationCurvesTrackCreator::GetNameInternal() const
@@ -251,8 +250,8 @@ bool FAnimationCurvesTrackCreator::HasDebugInfoInternal(const FObjectId& InObjec
 	}
 	return bHasData;
 }
-#endif // WITH_ENGINE
 
+	
 }
 
 #undef LOCTEXT_NAMESPACE

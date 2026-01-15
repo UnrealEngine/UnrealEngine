@@ -79,7 +79,7 @@ private:
 	TArray<FPropertyBagPropertyDesc> PropertyDescriptions;
 };
 
-#if WITH_ENGINE
+
 class FAnimNextModuleTrackCreator : public RewindDebugger::IRewindDebuggerTrackCreator
 {
 private:
@@ -99,7 +99,6 @@ private:
 		return true;
 	}
 };
-#endif // WITH_ENGINE
 
 }
 #endif // UAF_TRACE_ENABLED

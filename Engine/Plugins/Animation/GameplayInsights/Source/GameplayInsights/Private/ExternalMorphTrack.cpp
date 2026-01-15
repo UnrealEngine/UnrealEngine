@@ -6,9 +6,6 @@
 #include "GameplayProvider.h"
 #include "AnimationProvider.h"
 #include "SAnimationCurvesView.h"
-#if WITH_ENGINE
-#include "Components/SkeletalMeshComponent.h"
-#endif //WITH_ENGINE 
 
 #define LOCTEXT_NAMESPACE "ExternalMorphTrack"
 
@@ -265,10 +262,11 @@ namespace RewindDebugger
 	}
 
 	//----------------------------------------------------------------------------------------------
-#if WITH_ENGINE
+
 	FName FExternalMorphSetGroupTrackCreator::GetTargetTypeNameInternal() const
 	{
-		return USkeletalMeshComponent::StaticClass()->GetFName();
+		static const FName SkelMeshName("SkeletalMeshComponent");
+		return SkelMeshName;
 	}
 	
 	static const FName ExternalMorphSetName("ExternalMorphSetGroup");
@@ -298,7 +296,6 @@ namespace RewindDebugger
 		}
 		return false;
 	}
-#endif // WITH_ENGINE
 }
 
 #undef LOCTEXT_NAMESPACE

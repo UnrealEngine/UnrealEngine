@@ -20,7 +20,6 @@
 #include "Trace/PoseSearchTraceAnalyzer.h"
 #include "Trace/PoseSearchTraceModule.h"
 #include "PoseSearchColumnEditor.h"
-#include "PoseSearchDebuggerTrackCreator.h"
 
 DEFINE_LOG_CATEGORY(LogPoseSearchEditor);
 
@@ -42,6 +41,7 @@ private:
 	
 	/** Creates the track for the Rewind Debugger */
 	TSharedPtr<FDebuggerTrackCreator> DebuggerTrackCreator;
+	TSharedPtr<FAnimNextDebuggerTrackCreator> AnimNextDebuggerTrackCreator;
 
 	/** Enables dedicated PoseSearch trace module */
 	TSharedPtr<FTraceModule> TraceModule;
@@ -68,8 +68,10 @@ void FEditorModule::StartupModule()
 		FDebugger::Initialize();
 		TraceModule = MakeShared<FTraceModule>();
 		DebuggerTrackCreator = MakeShared<FDebuggerTrackCreator>();
+		AnimNextDebuggerTrackCreator = MakeShared<FAnimNextDebuggerTrackCreator>();
 		
 		IModularFeatures::Get().RegisterModularFeature(FDebuggerTrackCreator::ModularFeatureName, DebuggerTrackCreator.Get());
+		IModularFeatures::Get().RegisterModularFeature(FDebuggerTrackCreator::ModularFeatureName, AnimNextDebuggerTrackCreator.Get());
 		IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, TraceModule.Get());
 		
 		// Register Ed Modes used by PoseSearchDatabase and PoseSearchInteractionAsset
@@ -101,16 +103,8 @@ void FEditorModule::ShutdownModule()
 
 	// Unregister Asset Editor Commands
 	FDatabaseEditorCommands::Unregister();
-
-	if (DebuggerTrackCreator.Get() != nullptr)
-	{
-		IModularFeatures::Get().UnregisterModularFeature(FDebuggerTrackCreator::ModularFeatureName, DebuggerTrackCreator.Get());
-	}
-
-	if (TraceModule.Get() != nullptr)
-	{
-		IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, TraceModule.Get());
-	}
+	
+	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, TraceModule.Get());
 	FDebugger::Shutdown();
 }
 
