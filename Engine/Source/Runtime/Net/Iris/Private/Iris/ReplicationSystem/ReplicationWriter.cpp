@@ -594,7 +594,8 @@ void FReplicationWriter::StartReplication(uint32 InternalIndex)
 	Info.IsDestructionInfo = bIsDestructionInfo;
 	Info.IsCreationConfirmed = 0U;
 	Info.TearOff = Data.bTearOff;
-	Info.FlushFlags = GetDefaultFlushFlags();
+	// If object is marked for flush we set the FlushFlags_FlushState in addition to the default ones.
+	Info.FlushFlags = GetDefaultFlushFlags() | (Data.bFlush ? EFlushFlags::FlushFlags_FlushState : EFlushFlags::FlushFlags_None);
 	Info.SubObjectPendingDestroy = 0U;
 	Info.IsDeltaCompressionEnabled = BaselineManager->GetDeltaCompressionStatus(InternalIndex) == ENetObjectDeltaCompressionStatus::Allow ? 1U : 0U;
 	Info.LastAckedBaselineIndex = FDeltaCompressionBaselineManager::InvalidBaselineIndex;
@@ -2155,9 +2156,9 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 			if (Info.TearOff)
 			{
 				// Check that all subobjects are ready to be torn off too.
-				const bool bAllSubObjectsAreReadyToBeTornOff = [this]()
+				const bool bAllSubObjectsAreReadyToBeTornOff = [this, InternalIndex]()
 				{
-					for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjectInternalIndicesView())
+					for (const FInternalNetRefIndex SubObjectIndex : NetRefHandleManager->GetSubObjects(InternalIndex))
 					{
 						FReplicationInfo& SubObjectInfo = ReplicatedObjects[SubObjectIndex];
 						if (SubObjectInfo.GetState() == EReplicatedObjectState::WaitOnFlush)
@@ -2183,6 +2184,8 @@ uint32 FReplicationWriter::WriteRootObjectsPendingDestroy(FNetSerializationConte
 					ObjectsWithDirtyChanges.SetBit(InternalIndex);
 					Info.HasDirtySubObjects = 1;
 				}
+				// Either we are waiting for flush or we are PendingTearOff.
+				continue;
 			}
 			else
 			{
@@ -2351,6 +2354,29 @@ bool FReplicationWriter::CanSendObject(uint32 InternalIndex) const
 {
 	const FReplicationInfo& Info = GetReplicationInfo(InternalIndex);
 	const EReplicatedObjectState State = Info.GetState();
+
+	if (State == EReplicatedObjectState::PendingCreate)
+	{
+		// We cannot replicate the same netrefhandle using different internal indices.
+		const FNetRefHandleManager::FReplicatedObjectData& Data = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);		
+		for (const FInternalNetRefIndex& PendingDestroyIndex : NetRefHandleManager->GetInternalIndicesReplicatingNetRefHandle(Data.RefHandle))
+		{
+			// If we find the current InternalIndex we know that we can start replicating object identified by it.
+			if (PendingDestroyIndex == InternalIndex)
+			{
+				break;
+			}
+
+			const FReplicationInfo& PendingDestroyInfo = GetReplicationInfo(PendingDestroyIndex);
+			const EReplicatedObjectState PendingDestroyState = PendingDestroyInfo.GetState();
+				
+			if (PendingDestroyState != EReplicatedObjectState::Invalid)
+			{
+				UE_NET_REPLICATIONWRITER_WARN_IF_CANNOT_SEND(TEXT("Waiting on previous instance %s to finish replication."), *NetRefHandleManager->PrintObjectFromIndex(PendingDestroyIndex));
+				return false;
+			}				
+		}
+	}
 
 	// Currently we do wait for CreateConfirmation before sending more data
 	// We might want to change this and allow "bombing" creation info until we get confirmation to minimize latency
@@ -2785,7 +2811,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 					}
 					else
 					{
-						bWriteSuccess = FBridgeSerialization::WriteNetRefHandleCreationInfo(ReplicationBridge, BridgeContext, NetRefHandle);
+						bWriteSuccess = FBridgeSerialization::WriteNetRefHandleCreationInfo(ReplicationBridge, BridgeContext, NetRefHandle, InternalIndex);
 					}
 
 					// We need to send creation info, so if we fail we skip this object for now

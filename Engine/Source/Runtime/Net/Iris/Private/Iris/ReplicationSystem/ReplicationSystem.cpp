@@ -848,6 +848,26 @@ public:
 	}
 }; // end class FReplicationSystemImpl
 
+void FReplicationSystemInternal::RemoveFromAllGroups(FInternalNetRefIndex ObjectInternalIndex)
+{
+	uint32 NumGroupMemberShips = 0;
+	if (AreFilterChangesBlocked())
+	{
+		ensureMsgf(false, TEXT("Setting filter conditions is not yet supported during this operation. Filter condition on %s failed."), *NetRefHandleManager.PrintObjectFromIndex(ObjectInternalIndex));
+		return;
+	}
+
+	// We copy the membership array as it is modified during removal
+	TArray<FNetObjectGroupHandle> CopiedGroupHandles;
+	Groups.GetGroupHandlesOfNetObject(ObjectInternalIndex, CopiedGroupHandles);
+
+	for (FNetObjectGroupHandle GroupHandle : CopiedGroupHandles)
+	{
+		Groups.RemoveFromGroup(GroupHandle, ObjectInternalIndex);
+		Filtering.NotifyObjectRemovedFromGroup(GroupHandle, ObjectInternalIndex);
+	}	
+}
+
 } // end namespace UE::Net::Private
 
 UReplicationSystem::UReplicationSystem()
@@ -1805,27 +1825,9 @@ void UReplicationSystem::RemoveFromAllGroups(FNetRefHandle Handle)
 	using namespace UE::Net::Private;
 
 	FNetRefHandleManager& NetRefHandleManager = Impl->ReplicationSystemInternal.GetNetRefHandleManager();
-	FNetObjectGroups& Groups = Impl->ReplicationSystemInternal.GetGroups();
-	FReplicationFiltering& Filtering = Impl->ReplicationSystemInternal.GetFiltering();
-
-	uint32 NumGroupMemberShips = 0;
 	const FInternalNetRefIndex ObjectInternalIndex = NetRefHandleManager.GetInternalIndex(Handle);
 
-	if (Impl->ReplicationSystemInternal.AreFilterChangesBlocked())
-	{
-		ensureMsgf(false, TEXT("Setting filter conditions is not yet supported during this operation. Filter condition on %s (%s) failed."), *GetNameSafe(NetRefHandleManager.GetReplicatedObjectInstance(ObjectInternalIndex)), *Handle.ToString());
-		return;
-	}
-
-	// We copy the membership array as it is modified during removal
-	TArray<FNetObjectGroupHandle> CopiedGroupHandles;
-	Groups.GetGroupHandlesOfNetObject(ObjectInternalIndex, CopiedGroupHandles);
-
-	for (FNetObjectGroupHandle GroupHandle : CopiedGroupHandles)
-	{
-		Groups.RemoveFromGroup(GroupHandle, ObjectInternalIndex);
-		Filtering.NotifyObjectRemovedFromGroup(GroupHandle, ObjectInternalIndex);
-	}	
+	Impl->ReplicationSystemInternal.RemoveFromAllGroups(ObjectInternalIndex);
 }
 
 bool UReplicationSystem::IsInGroup(FNetObjectGroupHandle GroupHandle, FNetRefHandle Handle) const
@@ -2094,7 +2096,10 @@ void UReplicationSystem::SetIsNetTemporary(FNetRefHandle Handle)
 void UReplicationSystem::TearOffNextUpdate(FNetRefHandle Handle)
 {
 	constexpr EEndReplicationFlags DestroyFlags = EEndReplicationFlags::TearOff | EEndReplicationFlags::ClearNetPushId;
-	Impl->ReplicationSystemInternal.GetReplicationBridge()->AddPendingEndReplication(Handle, DestroyFlags);
+	if (const uint32 InternalObjectIndex = Impl->ReplicationSystemInternal.GetNetRefHandleManager().GetInternalIndex(Handle))
+	{
+		Impl->ReplicationSystemInternal.GetReplicationBridge()->AddPendingEndReplication(Handle, InternalObjectIndex, DestroyFlags);
+	}
 }
 
 void UReplicationSystem::ForceNetUpdate(FNetRefHandle Handle)

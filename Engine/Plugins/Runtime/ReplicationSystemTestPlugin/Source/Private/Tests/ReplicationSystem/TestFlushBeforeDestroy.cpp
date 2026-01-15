@@ -15,6 +15,19 @@ namespace UE::Net::Private
 
 class FTestFlushBeforeDestroyFixture : public FPartialNetBlobTestFixture
 {
+public:
+
+	void EnqueueAttachmentToClients(const TArrayView<FReplicationSystemTestClient*const>& TargetClients, FNetRefHandle TargetNetRefHandle)
+	{
+		constexpr uint32 PayloadBitCount = 24;
+		const TRefCountPtr<FNetObjectAttachment>& Attachment = MockNetObjectAttachmentHandler->CreateReliableNetObjectAttachment(PayloadBitCount);
+		FNetObjectReference AttachmentTarget = FObjectReferenceCache::MakeNetObjectReference(TargetNetRefHandle);
+
+		for (FReplicationSystemTestClient* Client : TargetClients)
+		{
+			Server->GetReplicationSystem()->QueueNetObjectAttachment(Client->ConnectionIdOnServer, AttachmentTarget, Attachment);
+		}
+	}
 };
 
 UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestReliableAttachmentFlushedBeforeDestroy)
@@ -82,6 +95,69 @@ UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestObjectCreatedAndDestroye
 
 	// Verify that object is destroyed
 	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle), nullptr);
+}
+
+UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestObjectCreatedAndDestroyedSameFrameReplicatesIfFlushedWithPacketLoss)
+{
+	FReplicationSystemTestClient* Client = CreateClient();
+	RegisterNetBlobHandlers(Client);
+
+	// Create and start to replicate object
+	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
+	FNetRefHandle ObjectHandle = ServerObject->NetRefHandle;
+
+	// Destroy object indicating that it should be flushed that is that the final state should be replicated to all clients with the object in scope, this invalidates the creationinfo which has to be cached in order for this to work.
+	Server->DestroyObject(ServerObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Send update, dropping data
+	Server->UpdateAndSend({Client}, false);
+
+	// Send update, it should send the data.
+	Server->UpdateAndSend({Client});
+
+	// Verify that object is created
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle), nullptr);
+
+	// Deliver a packet, make sure that object is destroyed on the client.
+	Server->UpdateAndSend({Client});
+
+	// Verify that object is destroyed
+	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle), nullptr);
+}
+
+UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestObjectAddedToScopeReplicatesIfFlushed)
+{
+	FReplicationSystemTestClient* Client = CreateClient();
+	RegisterNetBlobHandlers(Client);
+
+	// Create and start to replicate object
+	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
+	FNetRefHandle ObjectHandle = ServerObject->NetRefHandle;
+
+	// Destroy object indicating that it should be flushed that is that the final state should be replicated to all clients with the object in scope, this invalidates the creationinfo which has to be cached in order for this to work.
+	Server->DestroyObject(ServerObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Update without sending, should add the object marked for flush to the clients scope
+	Server->NetUpdate();
+	Server->PostSendUpdate();
+
+	// Create another client
+	FReplicationSystemTestClient* Client2 = CreateClient();
+	RegisterNetBlobHandlers(Client2);
+
+	// Send update, we expect the flushed object to be sent to the first client but not the one that joined after the flushed object was removed from scope.
+	Server->UpdateAndSend({Client, Client2});
+
+	// Verify that object is created on client but not on client2
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle), nullptr);
+	UE_NET_ASSERT_EQ(Client2->GetReplicationBridge()->GetReplicatedObject(ObjectHandle), nullptr);
+
+	// Deliver a packet, make sure that object is destroyed on the client.
+	Server->UpdateAndSend({Client, Client2});
+
+	// Verify that object does not exist on any of the clients
+	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle), nullptr);
+	UE_NET_ASSERT_EQ(Client2->GetReplicationBridge()->GetReplicatedObject(ObjectHandle), nullptr);
 }
 
 UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestObjectAndSubObjectCreatedAndDestroyedSameFrameReplicatesIfFlushed)
@@ -1642,7 +1718,6 @@ UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestTearOffAndFilterOutInSam
 {
 	// Uncomment the verbosiy override scopes and enable UE_NET_ENABLE_REPLICATIONWRITER_LOG to track down issues if test fails.
 	//LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Verbose);
-	//LOG_SCOPE_VERBOSITY_OVERRIDE(LogIrisBridge, ELogVerbosity::Verbose);
 
 	FTestEnsureScope EnsureScope;
 
@@ -1823,7 +1898,6 @@ UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestTearOffOfObjectNotInScop
 {
 	// Uncomment the verbosiy override scopes and enable UE_NET_ENABLE_REPLICATIONWRITER_LOG to track down issues if test fails.
 	//LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Verbose);
-	//LOG_SCOPE_VERBOSITY_OVERRIDE(LogIrisBridge, ELogVerbosity::Verbose);
 
 	FTestEnsureScope EnsureScope;
 
@@ -1878,9 +1952,9 @@ UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestTearOffOfObjectNotInScop
 	Server->SendTo(Client);
 	Server->PostSendUpdate();
 
-	// At this point we're expecting Root in WaitOnFlush, SubObject0 in PendingDestroy and SubObject1 in WaitOnCreateConfirmation.
+	// At this point we're expecting Root in WaitOnFlush due to going out of scope, SubObject0 in PendingDestroy and SubObject1 in WaitOnCreateConfirmation.
 	
-	// Tear off 
+	// Tear off while not in scope with unacked data in flight
 	Server->ReplicationSystem->TearOffNextUpdate(ServerObject->NetRefHandle);
 
 	Server->NetUpdate();
@@ -1897,10 +1971,9 @@ UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestTearOffOfObjectNotInScop
 		}
 	}
 
-	// Send update
+	// Send and deliver a couple of packets
 	Server->UpdateAndSend({Client});
-
-	// Send update
+	Server->UpdateAndSend({Client});
 	Server->UpdateAndSend({Client});
 
 	// Verify all objects are unresolvable on the client
@@ -2120,4 +2193,445 @@ UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestSubObjectStateIsNotSentW
 	UE_NET_ASSERT_FALSE(Client->IsValidNetRefHandle(SubObjectHandle));
 }
 
+UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestDynamicStartFlushStartReplicatesAsNewObject)
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Verbose);
+
+	FReplicationSystemTestClient* Client = CreateClient();
+	RegisterNetBlobHandlers(Client);
+
+	// Create and start to replicate object
+	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
+	FNetRefHandle OriginalObjectHandle = ServerObject->NetRefHandle;
+
+	// Stop replicating object using flush
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Should not be resolvable by handle
+	UE_NET_ASSERT_EQ(Server->GetReplicationBridge()->GetReplicatedObject(OriginalObjectHandle), nullptr);
+
+	// Since this is a dynamic object, we expect a new handle to be assigned.
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	// Should get new handle
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle != OriginalObjectHandle);
+
+	// New handle should be resolvable 
+	UE_NET_ASSERT_NE(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+
+	// Send update, it should send the data.
+	Server->UpdateAndSend({Client});
+
+	// Verify that first instance of object is created
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(OriginalObjectHandle), nullptr);
+	// Verify that new instance of object is created 
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+
+	// Deliver a packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that object is now destroyed
+	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(OriginalObjectHandle), nullptr);
+	// Verify that new instance of object is not destroyed
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+
+	// Destroy object
+	Server->DestroyObject(ServerObject, EEndReplicationFlags::Destroy);
+
+	// Deliver a packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that object now is destroyed
+	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
 }
+
+UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestDynamicStartStopStartAfterUpdateReplicatesAsNewObject)
+{
+	//LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Verbose);
+
+	FReplicationSystemTestClient* Client = CreateClient();
+	RegisterNetBlobHandlers(Client);
+
+	// Create and start to replicate object
+	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
+	FNetRefHandle OriginalServerObjectHandle = ServerObject->NetRefHandle;
+
+	// Stop replicating object using flush and without invalidating the server object.
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Send update, it should send the data.
+	Server->UpdateAndSend({Client});
+
+	// Verify that object is created which it should as we requested a flush.
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(OriginalServerObjectHandle), nullptr);
+
+	// Now we start replicating the same object again
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	// Which should get a new handle as it is dynamic.
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle != OriginalServerObjectHandle);
+
+	// Send update, it should send the data.
+	Server->UpdateAndSend({Client});
+
+	// Verify that original instance is destroyed on client
+	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(OriginalServerObjectHandle), nullptr);
+
+	// Verify that new instance of object is created
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+}
+
+UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestDynamicStartStopStartAfterUpdateReplicatesAsNewObjectWithPacketLoss)
+{
+	//LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Verbose);
+
+	FReplicationSystemTestClient* Client = CreateClient();
+	RegisterNetBlobHandlers(Client);
+
+	// Create and start to replicate object
+	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
+	FNetRefHandle OriginalServerObjectHandle = ServerObject->NetRefHandle;
+
+	// Create reliable attachment to ServerObject to initiate proper flush, can be removed when UE-358165 is fixed.
+	EnqueueAttachmentToClients({Client}, ServerObject->NetRefHandle);
+
+	// Stop replicating object that should be flushed due to reliable-rpc and without invalidating the server object.
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Send update, but drop the packet
+	Server->UpdateAndSend({Client}, false);
+
+	// Now we start replicating the same object instance again, 
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	// Which should get a new handle as it is dynamic.
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle != OriginalServerObjectHandle);
+
+	Server->UpdateAndSend({Client});
+
+	// This can be surprising, but due to how dynamic objects work (that they get assigned a new NetRefHandle every time we start replication on the server) we will see both instances represented on the client
+
+	// Verify that object is created which it should as we requested a flush.
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(OriginalServerObjectHandle), nullptr);
+
+	// Verify that new instance of object is created
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+
+	Server->UpdateAndSend({Client});
+
+	// Now we expect everything to reflect the server state.
+
+	// Verify that original instance is destroyed on client
+	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(OriginalServerObjectHandle), nullptr);
+
+	// Verify that new instance of object is created
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+}
+
+UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestDynamicSubObjectStartStopStartReplicatesAsNewObject)
+{
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Create and start to replicate object
+	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
+	FNetRefHandle ObjectHandle = ServerObject->NetRefHandle;
+	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ObjectHandle, 0, 0);
+	FNetRefHandle OriginalSubObjectHandle = ServerSubObject->NetRefHandle;
+
+	// Stop replicating SubObject but reuse instance indicating that it should be flushed i.e. that the final state should be replicated to all clients scoping the object during the next NetUpdate.
+	Server->ReplicationBridge->EndReplication(ServerSubObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Start replicating SubObject again canceling the stop replication request
+	Server->ReplicationBridge->BeginReplication(ServerSubObject);
+
+	// Expect new handle as it is a dynamic instance
+	UE_NET_ASSERT_TRUE(ServerSubObject->NetRefHandle != OriginalSubObjectHandle);
+
+	Server->UpdateAndSend({Client});
+
+	// Verify that objects are created
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle) != nullptr);
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(OriginalSubObjectHandle) != nullptr);
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) != nullptr);
+
+	Server->UpdateAndSend({Client});
+
+	// Verify that objects still exists
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle) != nullptr);
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) != nullptr);
+
+	// But original subobject is destroyed
+	UE_NET_ASSERT_FALSE(Client->GetReplicationBridge()->GetReplicatedObject(OriginalSubObjectHandle) != nullptr);
+}
+
+UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestDynamicSubObjectStartStopStartSameFrameReplicatesAsNewObject)
+{
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Create and start to replicate object
+	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
+	FNetRefHandle ObjectHandle = ServerObject->NetRefHandle;
+	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ObjectHandle, 0, 0);
+	const FNetRefHandle OriginalSubObjectHandle = ServerSubObject->NetRefHandle;
+
+	// Stop replicating SubObject but keep server instance
+	Server->ReplicationBridge->EndReplication(ServerSubObject, EEndReplicationFlags::Destroy);
+
+	// Start replicating SubObject again, will be assigned new Handle as it is dynamic
+	Server->ReplicationBridge->BeginReplication(ServerSubObject);
+	const FNetRefHandle SubObjectHandle = ServerSubObject->NetRefHandle;
+
+	// Expect new handle
+	UE_NET_ASSERT_TRUE(ServerSubObject->NetRefHandle != OriginalSubObjectHandle);
+
+	Server->UpdateAndSend({Client});
+
+	// Verify that objects are created
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle) != nullptr);
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(SubObjectHandle) != nullptr);
+	// OriginalSubObjectHandle was never relevant for scoping so it will not be created.
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(OriginalSubObjectHandle) == nullptr);
+
+	Server->UpdateAndSend({Client});
+
+	// Verify that objects still exists
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle) != nullptr);
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(SubObjectHandle) != nullptr);
+}
+
+UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestDynamicSubObjectStartFlushStartSameFrameReplicatesAsNewObject)
+{
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Create and start to replicate object
+	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
+	FNetRefHandle ObjectHandle = ServerObject->NetRefHandle;
+	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ObjectHandle, 0, 0);
+	FNetRefHandle OriginalSubObjectHandle = ServerSubObject->NetRefHandle;
+
+	// Stop replicating SubObject but reuse instance indicating that it should be flushed that is that the final state should be replicated to all clients scoping the object this frame
+	Server->ReplicationBridge->EndReplication(ServerSubObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Start replicating SubObject
+	Server->ReplicationBridge->BeginReplication(ServerSubObject);
+
+	Server->UpdateAndSend({Client});
+
+	// Verify that objects are created
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle) != nullptr);
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(OriginalSubObjectHandle) != nullptr);
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) != nullptr);
+
+	Server->UpdateAndSend({Client});
+
+	// Verify that original subobject is destroyed
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle) != nullptr);
+	UE_NET_ASSERT_FALSE(Client->GetReplicationBridge()->GetReplicatedObject(OriginalSubObjectHandle) != nullptr);
+	UE_NET_ASSERT_TRUE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle) != nullptr);
+}
+
+UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestStableObjectStartFlushStartAfterNextUpdate)
+{
+	//LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Verbose);
+
+	const TCHAR* StableObjectName = TEXT("StableObjectName");
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add clients
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Create stably named object on both server and clients
+	UTestReplicatedIrisObject* ServerObject = Server->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+	UTestReplicatedIrisObject* ClientObject = Client->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsValid());
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsStatic());
+
+	// Create and start to replicate object
+	FNetRefHandle OriginalServerObjectHandle = ServerObject->NetRefHandle;
+
+	ServerObject->IntA = 1;
+
+	// Stop replicating object using flush and without invalidating the server object.
+	// Flush means that we send the final state and attachments to the clients.
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Flush);
+
+	// After the update, the server will mark the flushed NetObject/NetRefHandle as destroyed.
+	Server->UpdateAndSend({Client});
+
+	// Verify that object is created which it should as we requested a flush.
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(OriginalServerObjectHandle)) == ClientObject);
+	UE_NET_ASSERT_EQ(ClientObject->IntA, 1);
+
+	// Now we start replicating the same object again, which will be assigned a new internal index.
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	// As this is a static handle we expect the same handle to be used
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle == OriginalServerObjectHandle);
+
+	ServerObject->IntA = 2;
+
+	// This update will send the actual destroy of the original (flushed) instance.
+	Server->UpdateAndSend({Client});
+
+	// Verify that original instance is no longer considered replicated
+	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(OriginalServerObjectHandle), nullptr);
+
+	// Now that know that the client has destroyed the NetObject for the flushed instance we expect the enw instance to replicate.
+	Server->UpdateAndSend({Client});
+
+	// Verify that NetRefHandle is now considered replicated again
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObject);
+	UE_NET_ASSERT_EQ(ClientObject->IntA, 2);
+}
+
+UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestStableObjectCreatedAndDestroyedAndRestartedAfterNextUpdateReplicatesIfFlushedWithDroppedData)
+{
+	//LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Verbose);
+
+	const TCHAR* StableObjectName = TEXT("StableObjectName");
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add clients
+	FReplicationSystemTestClient* Client = CreateClient();
+	RegisterNetBlobHandlers(Client);
+
+	// Create stably named object on both server and clients
+	UTestReplicatedIrisObject* ServerObject = Server->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+	UTestReplicatedIrisObject* ClientObject = Client->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsValid());
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsStatic());
+
+	// Create and start to replicate object
+	FNetRefHandle OriginalServerObjectHandle = ServerObject->NetRefHandle;
+
+	ServerObject->IntA = 1;
+
+	// Create reliable attachment to ServerObject to initiate proper flush, can be removed when UE-358165 is fixed.
+	EnqueueAttachmentToClients({Client}, ServerObject->NetRefHandle);
+	
+	// Stop replicating object using flush and without invalidating the server object.
+	// Flush means that we send the final state and attachments to the clients.
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Flush);
+
+	// After the update, the server will mark the flushed NetObject/NetRefHandle as destroyed.
+	// Note: that we drop the data
+	Server->UpdateAndSend({Client}, false);
+
+	// Now we start replicating the same object again, which will be assigned a new internal index.
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	ServerObject->IntA = 2;
+
+	// As this is a static handle we expect the same handle to be used
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle == OriginalServerObjectHandle);
+
+	// After the update, the server will mark the flushed NetObject/NetRefHandle as destroyed.
+	// Note: that we drop the data
+	Server->UpdateAndSend({Client});
+
+	// Verify that object is created which it should as we requested a flush, even after dropping the packet containing the original create request
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(OriginalServerObjectHandle)) == ClientObject);
+	UE_NET_ASSERT_EQ(ClientObject->IntA, 1);
+
+	// This update will send the actual destroy of the original (flushed) instance.
+	Server->UpdateAndSend({Client});
+
+	// Verify that original instance is no longer considered replicated
+	UE_NET_ASSERT_EQ(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(OriginalServerObjectHandle)), nullptr);
+
+	// Now that know that the client has destroyed the NetObject for the flushed instance we expect the new instance to replicate.
+	Server->UpdateAndSend({Client});
+
+	// Verify that NetRefHandle is now considered replicated again
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObject);
+	UE_NET_ASSERT_EQ(ClientObject->IntA, 2);
+}
+
+UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestStateFlushedDoesNotPickupStateChangesAfterFlush)
+{
+	FReplicationSystemTestClient* Client = CreateClient();
+	RegisterNetBlobHandlers(Client);
+
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0, 0);
+	FNetRefHandle ObjectHandle = ServerObject->NetRefHandle;
+	
+	Server->UpdateAndSend({Client});
+	
+	// Verify that object is created
+	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle), nullptr);
+
+	// Modify state
+	ServerObject->IntA = 1;
+
+	// Destroy object with flush flag which should flush the state before destroying the object
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Modify state, this should not be sent
+	ServerObject->IntA = 2;
+
+	Server->UpdateAndSend({Client});
+
+	UTestReplicatedIrisObject* ClientObject = Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle));
+
+	// Verify that object is created
+	UE_NET_ASSERT_NE(ClientObject, nullptr);
+
+	// Verify that we got the expected state
+	UE_NET_ASSERT_EQ(ClientObject->IntA, 1);
+
+	// Deliver a packet. Should destroy the object on the client unless that was done
+	Server->UpdateAndSend({Client});
+
+	// Verify that object is destroyed
+	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle), nullptr);
+}
+
+UE_NET_TEST_FIXTURE(FTestFlushBeforeDestroyFixture, TestStateFlushedDoesNotAccecptNewSubObjectAfterFlush)
+{
+	FReplicationSystemTestClient* Client = CreateClient();
+	RegisterNetBlobHandlers(Client);
+
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0, 0);
+	FNetRefHandle ObjectHandle = ServerObject->NetRefHandle;
+
+	// Modify state
+	ServerObject->IntA = 1;
+
+	// Destroy object with flush flag which should flush the state before destroying the object
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Destroy | EEndReplicationFlags::Flush);
+
+	// Modify state
+	ServerObject->IntA = 2;
+
+	// Add SubObject
+	{
+		// This should ensure so we add a scope to suppress it
+		FTestEnsureScope EnsureScope;
+
+		UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+		FNetRefHandle SubObjectHandle = ServerSubObject->NetRefHandle;
+
+		UE_NET_ASSERT_FALSE(SubObjectHandle.IsValid());
+	}
+		
+	Server->UpdateAndSend({Client});
+
+	// Verify that object is created and that we got the expected state
+	{
+		UTestReplicatedIrisObject* ClientObject = Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle));
+		UE_NET_ASSERT_NE(ClientObject, nullptr);
+		// Verify that we got the expected state
+		UE_NET_ASSERT_EQ(ClientObject->IntA, 1);
+	}
+
+	Server->UpdateAndSend({Client});
+
+	// Verify that object is destroyed
+	UE_NET_ASSERT_EQ(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ObjectHandle)), nullptr);
+}
+
+} // End of namespace

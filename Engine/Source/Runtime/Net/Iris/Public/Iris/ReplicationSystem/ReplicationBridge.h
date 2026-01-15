@@ -222,7 +222,7 @@ protected:
 	IRISCORE_API void InternalDetachInstanceFromNetRefHandle(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex);
 
 	/** Destroy the handle and all internal book keeping associated with it. */
-	IRISCORE_API void InternalDestroyNetObject(FNetRefHandle Handle);
+	IRISCORE_API void InternalDestroyNetObject(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex);
 	
 	/** Add SubObjectHandle as SubObject to OwnerHandle. */
 	IRISCORE_API void InternalAddSubObject(FNetRefHandle OwnerHandle, FNetRefHandle SubObjectHandle, FNetRefHandle InsertRelativeToSubObjectHandle, UE::Net::ESubObjectInsertionOrder InsertionOrder);
@@ -282,7 +282,7 @@ private:
 
 	// Adds the Handle to the list of handles pending deferred EndReplication, if bIsImmediate is true the object will be destroyed after the next update, otherwise
 	// it will be kept around until the handle is no longer ref-counted by any connection. It will however be removed from the set of scopeable objects after the first update so new connections will not add it to their scope.
-	void AddPendingEndReplication(FNetRefHandle Handle, EEndReplicationFlags DestroyFlags, EPendingEndReplicationImmediate Immediate = EPendingEndReplicationImmediate::No);
+	void AddPendingEndReplication(FNetRefHandle Handle, UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EEndReplicationFlags DestroyFlags, EPendingEndReplicationImmediate Immediate = EPendingEndReplicationImmediate::No);
 
 	void CallPreSendUpdate(float DeltaSeconds);
 	void CallPreSendUpdateSingleHandle(FNetRefHandle Handle);
@@ -296,18 +296,15 @@ private:
 
 private:
 
-	void InternalFlushStateData(UE::Net::FNetSerializationContext& SerializationContext, UE::Net::Private::FChangeMaskCache& ChangeMaskCache, UE::Net::FNetBitStreamWriter& ChangeMaskWriter, uint32 InternalObjectIndex);
+	void InternalFlushStateData(UE::Net::FNetSerializationContext& SerializationContext, UE::Net::Private::FChangeMaskCache& ChangeMaskCache, UE::Net::FNetBitStreamWriter& ChangeMaskWriter, UE::Net::Private::FInternalNetRefIndex InternalObjectIndex);
 	// Internal method to copy state data for Handle
-	void InternalFlushStateData(FNetRefHandle Handle);
+	void InternalFlushStateData(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex);
 
 	// Internal method to copy state data for Handle and any SubObjects and mark them as being torn-off
 	void InternalTearOff(FNetRefHandle OwnerHandle);
 
-	// Destroy all SubObjects owned by provided handle
-	void InternalDestroySubObjects(FNetRefHandle OwnerHandle, EEndReplicationFlags Flags);
-
-	// Internal method to stop replication by filtering out the replicated object. Then once it is no longer replicating to any client it will be destroyed.
-	void InternalRequestAsyncStopReplication(FNetRefHandle Handle, EEndReplicationFlags Flags);
+	// Internal method to stop replication by filtering out the replicated object. Once it is no longer replicating to any client it will be destroyed.
+	void InternalRequestAsyncStopReplication(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex, EEndReplicationFlags Flags);
 
 	/**
 	 * Called from ReplicationSystem when a streaming container is about to unload.
@@ -315,10 +312,20 @@ private:
 	 */
 	void NotifyStreamingContainerUnload(const UObject* Container);
 
+	void RemoveFromAllGroups(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex);
+
+	// Destroy is split into two phases in order to support replicating data for objects where the external representation might have been destroyed.
+	void InternalStartDestroyLocalSubObjects(UE::Net::Private::FInternalNetRefIndex InternalIndex, EEndReplicationFlags Flags);
+	void InternalFinishDestroyLocalSubObjects(UE::Net::Private::FInternalNetRefIndex InternalIndex, EEndReplicationFlags Flags);
+	void InternalStartDestroyLocalObject(UE::Net::Private::FInternalNetRefIndex InternalIndex, EEndReplicationFlags Flags);
+	void InternalFinishDestroyLocalObject(UE::Net::Private::FInternalNetRefIndex InternalIndex, EEndReplicationFlags Flags);
+
+	// Destroy local NetObject associated with handle
 	void DestroyLocalNetHandle(FNetRefHandle Handle, EEndReplicationFlags Flags);
 
-	// Tear-off all handles in the PendingTearOff list that has not yet been torn-off
-	void TearOffHandlesPendingTearOff();
+	// Update handles pending end replication before we try to anything with them
+	// Detach invalid objects, tear-off handle pending tear off that has not yet been torn-off
+	void PreUpdateHandlesPendingEndReplication();
 
 	// Update all the handles pending EndReplication
 	void UpdateHandlesPendingEndReplication();
@@ -354,9 +361,16 @@ private:
 
 	struct FPendingEndReplicationInfo
 	{
-		FPendingEndReplicationInfo(FNetRefHandle InHandle, EEndReplicationFlags InEndReplicationFlags, EPendingEndReplicationImmediate InImmediate) : Handle(InHandle), EndReplicationFlags(InEndReplicationFlags), Immediate(InImmediate) {}
+		FPendingEndReplicationInfo(FNetRefHandle InHandle, UE::Net::Private::FInternalNetRefIndex InObjectIndex, EEndReplicationFlags InEndReplicationFlags, EPendingEndReplicationImmediate InImmediate)
+		: Handle(InHandle)
+		, ObjectIndex(InObjectIndex)
+		, EndReplicationFlags(InEndReplicationFlags)
+		, Immediate(InImmediate)
+		{
+		}
 
 		FNetRefHandle Handle;
+		UE::Net::Private::FInternalNetRefIndex ObjectIndex;
 		EEndReplicationFlags EndReplicationFlags;
 		EPendingEndReplicationImmediate Immediate;
 	};

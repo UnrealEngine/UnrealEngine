@@ -435,43 +435,34 @@ void UObjectReplicationBridge::RemoveDestructionInfosForGroup(UE::Net::FNetObjec
 		FNetObjectGroup* Group = Groups->GetGroup(GroupHandle);
 		check(Group);
 
-		TArray<FNetRefHandle, TInlineAllocator<384>> ObjectsToRemove;	
 		TArray<FInternalNetRefIndex, TInlineAllocator<384>> ObjectIndicesToRemove;	
-		for (uint32 InternalObjectIndex : MakeArrayView(Group->Members))
+		for (FInternalNetRefIndex InternalObjectIndex : MakeArrayView(Group->Members))
 		{
 			if (NetRefHandleManager->IsDestroyedStartupObject(InternalObjectIndex))
 			{
 				const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex);
 				if (StaticObjectsPendingDestroy.Remove(ObjectData.RefHandle))
 				{
-					ObjectsToRemove.Add(ObjectData.RefHandle);
 					ObjectIndicesToRemove.Add(InternalObjectIndex);
 				}
 			}
 		}
 
-		for (FNetRefHandle Handle : MakeArrayView(ObjectsToRemove))
+		// Destroy NetObjects and remove from WorldLocations
+		for (FInternalNetRefIndex InternalObjectIndex : MakeArrayView(ObjectIndicesToRemove))
 		{
-			NetRefHandleManager->DestroyNetObject(Handle);
-		}
-
-		for (FInternalNetRefIndex InternalReplicationIndex : MakeArrayView(ObjectIndicesToRemove))
-		{
-			WorldLocations.RemoveObjectInfoCache(InternalReplicationIndex);
+			NetRefHandleManager->DestroyNetObjectByIndex(InternalObjectIndex);
+			WorldLocations.RemoveObjectInfoCache(InternalObjectIndex);
 		}
 	}
 	else
 	{
-		// We should remove all destruction infos and objects
-		for (const auto& It : StaticObjectsPendingDestroy)
+		// Destroy NetObjects and remove from WorldLocations
+		for (const TPair<FNetRefHandle, UE::Net::Private::FStaticDestructionInfo>& It : StaticObjectsPendingDestroy)
 		{
-			NetRefHandleManager->DestroyNetObject(It.Key);
-		}
-
-		// Remove from WorldLocations
-		for (const auto& It : StaticObjectsPendingDestroy)
-		{
-			WorldLocations.RemoveObjectInfoCache(It.Value.InternalReplicationIndex);
+			const UE::Net::Private::FInternalNetRefIndex InternalObjectIndex = It.Value.InternalReplicationIndex;
+			NetRefHandleManager->DestroyNetObjectByIndex(InternalObjectIndex);
+			WorldLocations.RemoveObjectInfoCache(InternalObjectIndex);
 		}
 
 		StaticObjectsPendingDestroy.Empty();
@@ -493,7 +484,7 @@ void UObjectReplicationBridge::RemoveDestructionInfo(UE::Net::Private::FInternal
 	{
 		FWorldLocations& WorldLocations = GetReplicationSystem()->GetReplicationSystemInternal()->GetWorldLocations();
 
-		NetRefHandleManager->DestroyNetObject(ObjectData.RefHandle);
+		NetRefHandleManager->DestroyNetObjectByIndex(InternalObjectIndex);
 		WorldLocations.RemoveObjectInfoCache(InternalObjectIndex);
 	}
 }
@@ -581,6 +572,14 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::GetReplicatedRefHandle(FNetHand
 	}
 
 	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectInternalIndex);
+
+	// We do not consider objects pending stop due to flush or tearoff to be replicated to prevent unwanted API calls.
+	const bool bPendingStopDueToFlushOrTearOff = ObjectData.bTearOff || ObjectData.bFlush;
+	if (bPendingStopDueToFlushOrTearOff)
+	{
+		return FNetRefHandle::GetInvalid();
+	}
+
 	return ObjectData.RefHandle;
 }
 
@@ -1104,7 +1103,7 @@ void UObjectReplicationBridge::DestroyNetObjectFromRemote(UE::Net::Private::FInt
 	InternalDetachInstanceFromNetRefHandle(InternalObjectIndex);
 	
 	// Destroy the NetRefHandle
-	InternalDestroyNetObject(DestroyedObjectHandle);
+	InternalDestroyNetObject(InternalObjectIndex);
 }
 
 void UObjectReplicationBridge::SetSubObjectDormancyStatus(FNetRefHandle SubObjectRefHandle, FNetRefHandle OwnerRefHandle)
@@ -1229,7 +1228,7 @@ void UObjectReplicationBridge::RemoveCreationDependencyLink(FNetRefHandle Parent
 	GetReplicationSystem()->GetReplicationSystemInternal()->GetNetRefHandleManager().RemoveCreationDependency(Parent, Child);
 }
 
-bool UObjectReplicationBridge::WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle)
+bool UObjectReplicationBridge::WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle, UE::Net::Private::FInternalNetRefIndex InternalObjectIndex)
 {
 	UE_IRIS_PARALLEL_EXPR(FScopeLock ScopeLock(&WriteNetRefHandleCreationCS));
 	using namespace UE::Net;
@@ -1237,21 +1236,30 @@ bool UObjectReplicationBridge::WriteNetRefHandleCreationInfo(FReplicationBridgeS
 
 	check(!Context.bIsDestructionInfo);
 
+	// Validate that this is a legit object that we can write creation info for
+	if (!NetRefHandleManager->IsLocal(InternalObjectIndex))
+	{
+		UE_LOG_OBJECTREPLICATIONBRIDGE(Error, TEXT("WriteNetRefHandleCreationInfo: Cannot write creationinfo for %s ( InternalIndex: %u ), since it is no longer a valid object."), *Handle.ToString(), InternalObjectIndex);
+		ensureMsgf(false, TEXT("Cannot write creationinfo for %s ( InternalIndex: %u ), since it is no longer a valid object."), *Handle.ToString(), InternalObjectIndex);
+		return false;
+	}
+
+	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalObjectIndex);
+
 	// If there is a cached header for this handle, use it!
-	if (TUniquePtr<const FNetObjectCreationHeader>* CachedHeader = CachedCreationHeaders.Find(Handle))
+	if (const FNetObjectCreationHeader* Header = ObjectData.bHasCachedCreationInfo ? NetRefHandleManager->GetCachedCreationInfo(InternalObjectIndex) : nullptr)
 	{
 		//TODO: Right now cached creation data is only for destroyed or torn-off objects so the data can be considered const
 		//      If we eventually use it to store actively replicated objects, some creation data will want to be updated
 		//	    before being sent.  We should add a trait and a NetObjectFactory::UpdateCachedData to do so.
 
-		const FNetObjectCreationHeader* Header = CachedHeader->Get();
 		UNetObjectFactory* Factory = GetNetFactory(Header->GetNetFactoryId());
 		UE_LOG_BRIDGEID(LogIris, Verbose, TEXT("WriteNetRefHandleCreationInfo (cached) for %s : Factory: %s (id:%u) Header: %s"), *Handle.ToString(), *GetNameSafe(Factory), Header->GetNetFactoryId(), *Header->ToString());
 		return Factory->WriteHeader(Handle, Context.SerializationContext, Header);
 	}
-	
+
 	// Find the ProtocolId
-	const UE::Net::FReplicationProtocol* Protocol = GetReplicationSystem()->GetReplicationProtocol(Handle);
+	const UE::Net::FReplicationProtocol* Protocol = ObjectData.Protocol;
 	if (!Protocol)
 	{
 		UE_LOG_OBJECTREPLICATIONBRIDGE(Error, TEXT("WriteNetRefHandleCreationInfo: Cannot write creationinfo for %s, since protocol has been detached"), *Handle.ToString());
@@ -1259,14 +1267,6 @@ bool UObjectReplicationBridge::WriteNetRefHandleCreationInfo(FReplicationBridgeS
 		return false;
 	}
 
-	const FInternalNetRefIndex ObjectIndex = NetRefHandleManager->GetInternalIndex(Handle);
-	if (ObjectIndex == FNetRefHandleManager::InvalidInternalIndex)
-	{
-		UE_LOG_BRIDGEID(LogIris, Error, TEXT("WriteNetRefHandleCreationInfo: Cannot write creationinfo for %s: No internal index assigned to it"), *Handle.ToString());
-		return false;
-	}
-
-	const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(ObjectIndex);
 	const FNetObjectFactoryId FactoryId = ObjectData.NetFactoryId;
 
 	UNetObjectFactory* Factory = GetNetFactory(FactoryId);
@@ -1314,7 +1314,7 @@ bool UObjectReplicationBridge::CacheNetRefHandleCreationInfo(FNetRefHandle Handl
 		return false;
 	}
 	
-	CachedCreationHeaders.Add(Handle, MoveTemp(Header));
+	NetRefHandleManager->StoreCachedCreationInfo(ObjectIndex, MoveTemp(Header));
 	return true;
 }
 
@@ -1684,7 +1684,6 @@ void UObjectReplicationBridge::DetachSubObjectInstancesFromRemote(UE::Net::Priva
 void UObjectReplicationBridge::DetachInstance(FNetRefHandle RefHandle)
 {
 	UnregisterInstance(RefHandle);
-	CachedCreationHeaders.Remove(RefHandle);
 	Super::DetachInstance(RefHandle);
 }
 

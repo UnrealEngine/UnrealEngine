@@ -1234,7 +1234,45 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffImmedi
 	// TearOff the object before first replication
 	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::TearOff);
 
+	// Send and do not deliver packet
+	Server->UpdateAndSend({Client}, false);
+
 	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Client should have created a object
+	UE_NET_ASSERT_EQ(NumObjectsCreatedOnClientBeforeReplication + 1, Client->CreatedObjects.Num());
+
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+
+	// We should be able to get the object from the created objects array to validate the state
+	UTestReplicatedIrisObject* ClientObjectThatWillBeTornOff = Cast<UTestReplicatedIrisObject>(Client->CreatedObjects[NumObjectsCreatedOnClientBeforeReplication].Get());
+
+	// Verify that we replicated the expected state
+	UE_NET_ASSERT_EQ(ServerObject->IntA, ClientObjectThatWillBeTornOff->IntA);
+}
+
+// Test TearOff for new object and resend if not fitting in packet, this requires creation info to be cached and that we retain object in scope
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestTearOffImmediateOnNewlyCreatedObjectIfNotSentOnFirstUpdate)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// We should not have any created objects
+	const int32 NumObjectsCreatedOnClientBeforeReplication = Client->CreatedObjects.Num();
+
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0,0);
+
+	// Set state
+	ServerObject->IntA = 1;
+
+	// TearOff the object before first replication
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::TearOff);
+
+	// Send and do not deliver packet
 	Server->UpdateAndSend({Client}, false);
 
 	// Send and deliver packet
@@ -1657,16 +1695,19 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestCreatingSubob
 		{
 			LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Error);
 			ServerSubObject1 = Server->CreateSubObject(ServerObject->NetRefHandle);
-			UE_NET_ASSERT_EQ(EnsureScope.GetCount(), 0);
+
+			// We expect an ensure here, as the object should not longer be considered replicated.
+			// Cannot really rely on ensure counts as other tests might affect it if the same ensure has already been triggered...
+			//UE_NET_ASSERT_EQ(EnsureScope.GetCount(), 1);
+
+			// The subobject should not start replicating.
+			UE_NET_ASSERT_FALSE(ServerSubObject1->NetRefHandle.IsValid());
 		}
-
-		// The subobject should not start replicating.
-		UE_NET_ASSERT_FALSE(ServerSubObject1->NetRefHandle.IsValid());
-
-		// Send and deliver packet
-		Server->UpdateAndSend({ Client });
-		UE_NET_ASSERT_EQ(EnsureScope.GetCount(), 0);
 	}
+
+	// Send and deliver packet
+	Server->UpdateAndSend({ Client });
+
 }
 
 // Test dropped creation of subobject dirties owner
@@ -2728,7 +2769,83 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDynamicObject
 	UE_NET_ASSERT_NE(OriginalServerHandle, ServerObject->NetRefHandle);	
 }
 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDynamicObjectAsyncStopReplicationAndFlushWitTwoClients)
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDynamicObjectAsyncStopReplicationForSubObject)
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Verbose);
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Create dynamic object
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject<UTestReplicatedIrisObject>();
+
+	// Create subobject
+	UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	const FNetRefHandle ServerSubObjectRefHandle = ServerSubObject->NetRefHandle;
+
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsValid());
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsDynamic());
+
+	const FNetRefHandle OriginalServerSubObjectHandle = ServerSubObject->NetRefHandle;
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// We expect object to exist on both server and client
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UReplicatedTestObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UReplicatedTestObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle)) != nullptr);
+
+	// Stop replication of subobject using async path
+	Server->ReplicationBridge->EndReplication(ServerSubObject, EEndReplicationFlags::AllowAsyncStopReplication | EEndReplicationFlags::Destroy);
+
+	// Should be pending stop replication
+	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsPendingStopReplication(ServerSubObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsReplicatedHandle(ServerSubObject->NetRefHandle));
+	
+	// This should cancel the async stop replication and keep replicating the object using the same handle
+	Server->ReplicationBridge->BeginReplication(ServerObject->NetRefHandle, ServerSubObject);
+
+	// Verify that we did not get a new handle
+	UE_NET_ASSERT_EQ(OriginalServerSubObjectHandle, ServerSubObject->NetRefHandle);
+	UE_NET_ASSERT_TRUE(Server->ReplicationBridge->IsReplicatedHandle(ServerSubObject->NetRefHandle));
+
+	// Should not be pending stop replication
+	UE_NET_ASSERT_FALSE(Server->ReplicationBridge->IsPendingStopReplication(ServerSubObject->NetRefHandle));
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+		
+	// We expect object to exist on both server and client
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UReplicatedTestObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UReplicatedTestObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle)) != nullptr);
+
+	// Stop replication using async path
+	Server->ReplicationBridge->EndReplication(ServerSubObject, EEndReplicationFlags::AllowAsyncStopReplication | EEndReplicationFlags::Destroy);
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// We expect Object to still exist on client and server
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+
+	// We expect SubObject to no longer exist on client and server
+	UE_NET_ASSERT_TRUE(Cast<UReplicatedTestObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle)) == nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UReplicatedTestObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle)) == nullptr);
+
+	// This should start replicating the object again using a new handle, as the object have completed the async stop replication.
+	Server->ReplicationBridge->BeginReplication(ServerObject->NetRefHandle, ServerSubObject);
+
+	UE_NET_ASSERT_NE(OriginalServerSubObjectHandle, ServerSubObject->NetRefHandle);	
+}
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDynamicObjectAsyncStopReplicationWitTwoClients)
 {
 	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
 
@@ -2747,7 +2864,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDynamicObject
 	// Send and deliver packet to clients
 	Server->UpdateAndSend(Clients);
 
-	// The object should now exist on all clients
+	// The object should now exist on all clients and server
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
@@ -2779,7 +2896,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDynamicObject
 	// Send and deliver packet to clients
 	Server->UpdateAndSend(Clients);
 
-	// The object should now exist on all clients
+	// The object should now exist on all clients again
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
@@ -2816,6 +2933,236 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestDynamicObject
 	// New instance of dynamic object should exist on all clients
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
 	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+}
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStablyNamedObjectStartStopStartReplicationWithTwoClients)
+{
+	//LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Verbose);
+
+	const TCHAR* StableObjectName = TEXT("StableObjectName");
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add clients
+	CreateClient();
+	CreateClient();
+
+	// Create stably named object on both server and clients
+	UTestReplicatedIrisObject* ServerObject = Server->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+	TArray<UTestReplicatedIrisObject*> ClientObjects;
+	ClientObjects.Add(Clients[0]->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName));
+	ClientObjects.Add(Clients[1]->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName));
+
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsValid());
+	UE_NET_ASSERT_TRUE(ServerObject->NetRefHandle.IsStatic());
+
+	// Set some data so that we can identify the "incarnation"
+	ServerObject->IntA = 1;
+
+	// Send and deliver packet to first client but not to the other
+	Server->UpdateAndSend({Clients[0]});
+
+	// We expect object to exist on server and clients[0]
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[0]);
+	UE_NET_ASSERT_FALSE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[1]);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+
+	// Stop replication, not asking for a destroy as we do not want the client to destroy the instances.
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::None);
+
+	// Should no longer be considered replicated
+	UE_NET_ASSERT_FALSE(Server->ReplicationBridge->IsReplicatedHandle(ServerObject->NetRefHandle));
+	
+	// Start replication again, but since we are starting to replicate an object already replicating to some clients there will have to ask the clients to conform the destroy before we can replicate the new instance.
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	// Set some data so that we can identify the "incarnation"
+	ServerObject->IntA = 2;
+
+	// Object should exist on server...but in its next incarnation, so replication will restart
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+
+	// Send and deliver packet to both clients
+	Server->UpdateAndSend(Clients);
+
+	// As we already was replicating the object we need to wait for the clients to confirm this before we replicate a new instance of the same object,
+	// In this case as we had replicated the old instance to client[0] but not to client[1] so client[0] will have the old instance be destroyed while the client[1] will receive the new instnace
+	UE_NET_ASSERT_FALSE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[0]);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[1]);
+
+	// Client[0] should have received the data from the first instance
+	UE_NET_ASSERT_EQ(ClientObjects[0]->IntA, 1);
+	// Client[1] should have received the data from got the latest instance
+	UE_NET_ASSERT_EQ(ClientObjects[1]->IntA, 2);
+
+	// Set some data so that we can identify the "incarnation"
+	ServerObject->IntA = 3;
+	
+	// Send and deliver packet to both clients
+	Server->UpdateAndSend(Clients);
+
+	// New instance should now have been replicated to both clients
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[0]);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[1]);
+
+	// Both clients are now expected to have received the latest state.
+	UE_NET_ASSERT_EQ(ClientObjects[0]->IntA, 3);
+	UE_NET_ASSERT_EQ(ClientObjects[1]->IntA, 3);
+ 
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::None);
+
+	// Update and send to all 
+	Server->UpdateAndSend(Clients);
+
+	// Object should now be destroyed on all clients and server
+	UE_NET_ASSERT_FALSE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[0]);
+	UE_NET_ASSERT_FALSE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[1]);
+	UE_NET_ASSERT_FALSE(Cast<UTestReplicatedIrisObject>(Server->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) != nullptr);
+}
+
+/** Test combinations of start / stop / start for stable object using flush. */
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStableStartFlushStartStopStartReplication)
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Verbose);
+
+	const TCHAR* StableObjectName = TEXT("StableObjectName");
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add client
+	CreateClient();
+
+	// Create stably named object on both server and clients
+	UTestReplicatedIrisObject* ServerObject = Server->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+	TArray<UTestReplicatedIrisObject*> ClientObjects;
+	ClientObjects.Add(Clients[0]->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName));
+
+	// Test multiple start stop during same frame
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	Server->UpdateAndSend(Clients);
+
+	ServerObject->IntA = 33;
+
+	// Stop replicating using flush
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Flush);
+
+	// Start replicating again
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	ServerObject->IntA = 44;
+
+	// Stop replication, without flush, we do not expect to see this state on the client
+	Server->ReplicationBridge->EndReplication(ServerObject);
+
+	// Start replicating again
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	ServerObject->IntA = 55;
+
+	// Stop replicating using flush
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Flush);
+
+	// Start replication again. As we have issued multiple start/stops on the same stable object requesting flush it will take a few updates for the final incarnation to be replicated.
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+	ServerObject->IntA = 66;
+
+	Server->UpdateAndSend(Clients);
+
+	// We expect the first flushed incarnation to have been created
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[0]);
+	UE_NET_ASSERT_EQ(ClientObjects[0]->IntA, 33);
+
+	Server->UpdateAndSend(Clients);
+
+	// Should be destroyed
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+
+	Server->UpdateAndSend(Clients);
+
+	// We expect the next flushed incarnation to have been created
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[0]);
+	UE_NET_ASSERT_EQ(ClientObjects[0]->IntA, 55);
+
+	Server->UpdateAndSend(Clients);
+
+	// Should be destroyed
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+
+	Server->UpdateAndSend(Clients);
+
+	// We expect the final flushed incarnation to have been created
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[0]);
+	UE_NET_ASSERT_EQ(ClientObjects[0]->IntA, 66);
+}
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestStablyNamedObjectMultiStartStopStartReplicationWithTwoClients)
+{
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogIris, ELogVerbosity::Verbose);
+
+	const TCHAR* StableObjectName = TEXT("StableObjectName");
+
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+
+	// Add clients
+	CreateClient();
+
+	// Create stably named object on both server and client
+	UTestReplicatedIrisObject* ServerObject = Server->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName);
+	TArray<UTestReplicatedIrisObject*> ClientObjects;
+	ClientObjects.Add(Clients[0]->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName));
+
+	// Test multiple start stop during same frame
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	// Update and send to all 
+	Server->UpdateAndSend(Clients);
+
+	ServerObject->IntA = 33;
+	// As we use flush, state will be captured immediately, and connections already scoping object will initiate flush.
+	Server->ReplicationBridge->EndReplication(ServerObject, EEndReplicationFlags::Flush);
+
+	// As we used flush, begin/start replication using the same internal index.
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+
+	ServerObject->IntA = 55;
+
+	// Stop replication: Note: That this will fully detach instance from NetObject
+	Server->ReplicationBridge->EndReplication(ServerObject);
+
+	// Start replication again. As we are still replicating the first incarnation, there will be some latency before the last state is replicated as a new NetObject.
+	Server->ReplicationBridge->BeginReplication(ServerObject);
+	ServerObject->IntA = 66;
+
+	// Late join client 1, as it joined before the NetUpdate and we used flush on the original incarnation should be added to its scope as well.
+	CreateClient();
+	ClientObjects.Add(Clients[1]->CreateStablyNamedObject<UTestReplicatedIrisObject>(StableObjectName));
+
+	Server->UpdateAndSend(Clients);
+	
+	// Should exist on both clients, with he same state
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[0]);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[1]);
+
+	// We expect the flushed state for both clients
+	UE_NET_ASSERT_EQ(ClientObjects[0]->IntA, 33);
+	UE_NET_ASSERT_EQ(ClientObjects[1]->IntA, 33);
+
+	Server->UpdateAndSend(Clients);
+
+	// Now we expect first incarnation to have been destroyed
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == nullptr);
+
+	Server->UpdateAndSend(Clients);
+
+	// Should now exist on both clients
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[0]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[0]);
+	UE_NET_ASSERT_TRUE(Cast<UTestReplicatedIrisObject>(Clients[1]->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle)) == ClientObjects[1]);
+
+	// We expect the latest state should be delivered
+	UE_NET_ASSERT_EQ(ClientObjects[0]->IntA, 66);
+	UE_NET_ASSERT_EQ(ClientObjects[1]->IntA, 66);
 }
 
 } // end namespace UE::Net::Private

@@ -568,8 +568,9 @@ private:
 	 * Write data required to instantiate NetObject remotely to bitstream.
 	 * @param Context The serialization context parameters.
 	 * @param Handle The handle of the object to write creation data for.
+	 * @param InternalObjectIndex the internalindex we are currently writing creation info for.
 	 */
-	bool WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle);
+	bool WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle, UE::Net::Private::FInternalNetRefIndex InternalObjectIndex);
 
 	/**
 	 * Client only function that executes the EndReplication request by the authority
@@ -657,9 +658,6 @@ private:
 
 	// Type stats
 	TMap<FName, FName> ClassesWithTypeStats;
-
-	// When we flush objects, we might need to defer sending creation info.
-	TMap<FNetRefHandle, TUniquePtr<const UE::Net::FNetObjectCreationHeader>> CachedCreationHeaders;
 
 	// Track the static objects that are destroyed so clients can be told to delete them after loading the container
 	TMap<FNetRefHandle, UE::Net::Private::FStaticDestructionInfo> StaticObjectsPendingDestroy;
@@ -777,9 +775,9 @@ private:
 	friend class FReplicationReader;
 	friend UNetObjectFactory;
 
-	static bool WriteNetRefHandleCreationInfo(UObjectReplicationBridge* Bridge, FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle)
+	static bool WriteNetRefHandleCreationInfo(UObjectReplicationBridge* Bridge, FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle, FInternalNetRefIndex InternalObjectIndex)
 	{
-		return Bridge->WriteNetRefHandleCreationInfo(Context, Handle);
+		return Bridge->WriteNetRefHandleCreationInfo(Context, Handle, InternalObjectIndex);
 	}
 
 	static const UE::Net::Private::FStaticDestructionInfo* GetStaticDestructionInfo(UObjectReplicationBridge* Bridge, UE::Net::FNetRefHandle Handle)

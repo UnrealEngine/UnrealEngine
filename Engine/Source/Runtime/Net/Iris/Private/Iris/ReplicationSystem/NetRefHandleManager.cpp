@@ -283,7 +283,8 @@ FInternalNetRefIndex FNetRefHandleManager::InternalCreateNetObject(const FNetRef
 				}
 				else
 				{
-					UE_LOG(LogIris, Warning, TEXT("NetRefHandleManager::InternalCreateNetObject Created NetObject %s for object already replicated as %s marked for destroy. This can lead to issues on clients. Only supported if using AsyncStopReplication."), *NetRefHandle.ToString(), *PrintObjectFromIndex(PendingDestroyInfo.InternalIndex));	
+					UE_LOG(LogIris, Verbose, TEXT("NetRefHandleManager::InternalCreateNetObject Created NetObject %s for object already replicated as %s marked for destroy."), *NetRefHandle.ToString(), *PrintObjectFromIndex(PendingDestroyInfo.InternalIndex));	
+					break;
 				}
 			}
 		}
@@ -574,6 +575,12 @@ void FNetRefHandleManager::InternalDestroyNetObject(FInternalNetRefIndex Interna
 	// Clear pointer to state buffer
 	ReplicatedObjectStateBuffers[InternalIndex] = nullptr;
 
+	// Remove cached creation header.
+	if (Data.bHasCachedCreationInfo)
+	{
+		CachedCreationHeaders.Remove(InternalIndex);
+	}
+
 	UE_NET_TRACE_NETHANDLE_DESTROYED(Data.RefHandle);
 
 	Data.Reset();
@@ -639,22 +646,44 @@ void FNetRefHandleManager::RemoveFromScope(FInternalNetRefIndex InternalIndex)
 	}
 }
 
-void FNetRefHandleManager::DestroyNetObject(FNetRefHandle RefHandle)
+void FNetRefHandleManager::DestroyNetObjectByIndex(FInternalNetRefIndex InternalIndex, bool bKeepInScopeAndMarkForFlush)
 {
-	FInternalNetRefIndex InternalIndex = RefHandleToInternalIndex.FindAndRemoveChecked(RefHandle);
 	if (ensure(AssignedInternalIndices.GetBit(InternalIndex)))
 	{
 		FReplicatedObjectData& Data = ReplicatedObjectData[InternalIndex];
-		check(Data.RefHandle == RefHandle);
 
-		// Remove mapping from global handle to internal index
-		NetHandleToInternalIndex.Remove(Data.NetHandle);
+		// If object already is marked for flush, we only need to remove it from scope.
+		if (!Data.bFlush)
+		{
+			// Just to catch misuse by bad code.
+			FInternalNetRefIndex FoundInternalIndex = RefHandleToInternalIndex.FindAndRemoveChecked(Data.RefHandle);
+			if (FoundInternalIndex != InternalIndex)
+			{
+				UE_LOG(LogIris, Error, TEXT("FNetRefHandleManager::DestroyNetObjectByIndex: Trying to destroy NetObject with conflicting InternalIndex: ( %u ) != ( %u) . Please fix calling code."), InternalIndex, FoundInternalIndex);
+				ensureMsgf(false, TEXT("Trying to destroy NetObject with conflicting InternalIndex"));
+				return;
+			}
+			
+			// Remove mapping from global handle to internal index
+			NetHandleToInternalIndex.Remove(Data.NetHandle);
 
-		// Remove from scopable objects if not already done
-		GlobalScopableInternalIndices.ClearBit(InternalIndex);
+			// We always defer the actual destroy
+			PendingDestroyInfos.Emplace(InternalIndex, Data.RefHandle);
 
-		// We always defer the actual destroy
-		PendingDestroyInfos.Emplace(InternalIndex, RefHandle);
+			// Before we can start replicating this RefHandle again, we need to first finish replication of previous incarnations of the object.
+			InternalIndicesReplicatingNetRefHandle.FindOrAdd(Data.RefHandle).Add(InternalIndex);
+		}
+
+		if (bKeepInScopeAndMarkForFlush)
+		{
+			// Mark as flush
+			Data.bFlush = true;
+		}
+		else
+		{
+			// Remove from scopable objects if not already done
+			GlobalScopableInternalIndices.ClearBit(InternalIndex);
+		}
 	}
 }
 
@@ -675,6 +704,17 @@ void FNetRefHandleManager::DestroyObjectsPendingDestroy()
 			FreedInternalIndices.Add(InternalIndex);
 
 			InternalDestroyNetObject(InternalIndex);
+
+			// Remove InternalIndex from array of objects replicating the same handle
+			if (TArray<FInternalNetRefIndex, TInlineAllocator<2>>* Entry = InternalIndicesReplicatingNetRefHandle.Find(PendingDestroyInfos[It].RefHandle))
+			{
+				Entry->Remove(InternalIndex);
+				if (Entry->IsEmpty())
+				{
+					InternalIndicesReplicatingNetRefHandle.Remove(PendingDestroyInfos[It].RefHandle);
+				}
+			}
+
 			PendingDestroyInfos.RemoveAtSwap(It);
 		}
 	}
@@ -1267,6 +1307,53 @@ void FNetRefHandleManager::AddReferencedObjects(FReferenceCollector& Collector)
 		Collector.AddReferencedObject(Object);
 	}
 }
+
+void FNetRefHandleManager::StoreCachedCreationInfo(FInternalNetRefIndex InternalIndex, TUniquePtr<FNetObjectCreationHeader>&& Header)
+{
+	if (InternalIndex != InvalidInternalIndex)
+	{
+		FReplicatedObjectData& ObjectData = GetReplicatedObjectDataNoCheck(InternalIndex);
+		ObjectData.bHasCachedCreationInfo = 1U;
+		CachedCreationHeaders.Add(InternalIndex, MoveTemp(Header));
+	}
+}
+
+void FNetRefHandleManager::ClearCachedCreationInfo(FInternalNetRefIndex InternalIndex)
+{
+	if (InternalIndex != InvalidInternalIndex)
+	{
+		FReplicatedObjectData& ObjectData = GetReplicatedObjectDataNoCheck(InternalIndex);
+		ObjectData.bHasCachedCreationInfo = 0U;
+		CachedCreationHeaders.Remove(InternalIndex);
+	}
+}
+
+const FNetObjectCreationHeader* FNetRefHandleManager::GetCachedCreationInfo(FInternalNetRefIndex InternalIndex) const
+{
+	if (const TUniquePtr<const FNetObjectCreationHeader>* CachedHeader = CachedCreationHeaders.Find(InternalIndex))
+	{
+		return CachedHeader->Get();
+	}
+	else
+	{
+		return nullptr;
+	}
+}
+
+
+TConstArrayView<FInternalNetRefIndex> FNetRefHandleManager::GetInternalIndicesReplicatingNetRefHandle(FNetRefHandle NetRefHandle) const
+{
+	const TArray<FInternalNetRefIndex, TInlineAllocator<2>>* Entry = InternalIndicesReplicatingNetRefHandle.Find(NetRefHandle);
+	if (!Entry)
+	{
+		return MakeConstArrayView<FInternalNetRefIndex>(nullptr, 0);
+	}
+	else
+	{
+		return MakeConstArrayView(*Entry);
+	}
+}
+
 
 FNetRefHandle FNetRefHandleManager::MakeNetRefHandle(uint64 Id, uint32 ReplicationSystemId)
 {

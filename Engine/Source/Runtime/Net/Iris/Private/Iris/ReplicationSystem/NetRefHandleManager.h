@@ -16,6 +16,7 @@
 
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"
 #include "Iris/ReplicationSystem/NetDependencyData.h"
+#include "Iris/ReplicationSystem/NetObjectFactory.h"
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "Iris/ReplicationSystem/NetRefHandleManagerTypes.h"
@@ -119,6 +120,7 @@ public:
 
 		uint16 bShouldPropagateChangedStates : 1U = 0;
 		uint16 bTearOff : 1U = 0;
+		uint16 bFlush : 1U = 0;
 		uint16 bIsDependentObject : 1U = 0;
 		uint16 bHasDependentObjects : 1U = 0;
 		uint16 bAllowDestroyInstanceFromRemote : 1U = 0;
@@ -222,7 +224,7 @@ public:
 	// Reset state of object tracked as internal index.
 	void ResetDestroyedStartupObject(FInternalNetRefIndex InternalIndex);
 	
-	void DestroyNetObject(FNetRefHandle Handle);
+	void DestroyNetObjectByIndex(FInternalNetRefIndex InternalIndex, bool bKeepInScopeAndMarkForFlush = false);
 
 	// Mark object as no longer scopable, object will be removed from scope for all connections
 	void RemoveFromScope(FInternalNetRefIndex InternalIndex);
@@ -434,6 +436,18 @@ public:
 	using FOnInternalNetRefIndicesFreed = TMulticastDelegate<void(const TConstArrayView<FInternalNetRefIndex>& FreedIndices)>;
 	FOnInternalNetRefIndicesFreed::RegistrationType& GetOnInternalNetRefIndicesFreedDelegate() const { return OnInternalNetRefIndicesFreed; };
 
+	/** Store cached creation info allowing us to send data for objects for which we no longer has an instance */
+	void StoreCachedCreationInfo(FInternalNetRefIndex, TUniquePtr<FNetObjectCreationHeader>&& Header);
+
+	/** Get cached creation header */
+	const FNetObjectCreationHeader* GetCachedCreationInfo(FInternalNetRefIndex InternalIndex) const;
+
+	/** Clear cached creation info  */
+	void ClearCachedCreationInfo(FInternalNetRefIndex InternalIndex);
+
+	/** Get internal indices if more than one internal indices are replicating the same NetRefHandle during flush. */
+	TConstArrayView<FInternalNetRefIndex> GetInternalIndicesReplicatingNetRefHandle(FNetRefHandle NetRefHandle) const;
+
 public:
 
 	// Iterate over all dependent objects and their dependent objects
@@ -610,6 +624,13 @@ private:
 
 	// Track NetBitArrays owned by the NetRefHandleManager so they can automatically be resized.
 	TArray<FNetBitArray*> OwnedNetBitArrays;
+
+	// Track previous use of internal indices that are still replicating data for the same handle to avoid having multiple internal objects replicating the same external object.
+	TMap<FNetRefHandle, TArray<FInternalNetRefIndex, TInlineAllocator<2>>> InternalIndicesReplicatingNetRefHandle;
+
+	// When we flush objects, we might need to defer sending creation info.
+	TMap<FInternalNetRefIndex, TUniquePtr<const UE::Net::FNetObjectCreationHeader>> CachedCreationHeaders;
+
 #if UE_SUPPORT_PARALLEL_IRIS
 	// Protects parallel access to NextHandleId and RefHandleToInternalIndex when allocating NetRefHandles
 	FTransactionallySafeCriticalSection HandleSerialCriticalSection;
