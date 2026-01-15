@@ -391,6 +391,7 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 		Ar << bMaterialVolumetricAdvancedAdvancedGroundContribution;
 		Ar << bMaterialVolumetricCloudEmptySpaceSkippingOutput;
 		Ar << bDualSourceColorBlendingEnabled;
+		Ar << SubstrateDefines;
 		Ar << NumCustomizedUVs;
 		Ar << bTextureSampleDebug;
 		Ar << bMaterialEnableTranslucentLocalLightShadow;
