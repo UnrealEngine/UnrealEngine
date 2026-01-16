@@ -12,6 +12,7 @@
 #include "LumenTracingUtils.h"
 #include "ShaderPrintParameters.h"
 #include "LumenRadiosity.h"
+#include "TextureFallbacksRDG.h"
 
 static TAutoConsoleVariable<int32> CVarLumenSceneLightingForceFullUpdate(
 	TEXT("r.LumenScene.Lighting.ForceLightingUpdate"),
@@ -187,7 +188,7 @@ void Lumen::CombineLumenSceneLighting(
 	PassParameters->OpacityAtlas = FrameTemporaries.OpacityAtlas;
 	PassParameters->EmissiveAtlas = FrameTemporaries.EmissiveAtlas;
 	PassParameters->DirectLightingAtlas = FrameTemporaries.DirectLightingAtlas;
-	PassParameters->IndirectLightingAtlas = FrameTemporaries.IndirectLightingAtlas ? FrameTemporaries.IndirectLightingAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
+	PassParameters->IndirectLightingAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
 	PassParameters->BilinearClampedSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	PassParameters->CardTiles = GraphBuilder.CreateSRV(CardTileUpdateContext.CardTiles);
 	PassParameters->RWFinalLightingAtlas = GraphBuilder.CreateUAV(FrameTemporaries.FinalLightingAtlas);

@@ -17,6 +17,7 @@
 #include "DistanceFieldAmbientOcclusion.h"
 #include "LumenTracingUtils.h"
 #include "LumenRadianceCache.h"
+#include "TextureFallbacksRDG.h"
 
 #if RHI_RAYTRACING
 
@@ -319,26 +320,6 @@ namespace LumenTranslucencyVolumeRadianceCache
 
 const static uint32 MaxTranslucencyVolumeConeDirections = 64;
 
-FRDGTextureRef OrDefault2dTextureIfNull(FRDGBuilder& GraphBuilder, FRDGTextureRef Texture)
-{
-	return Texture ? Texture : GSystemTextures.GetBlackDummy(GraphBuilder);
-}
-
-FRDGTextureRef OrDefault2dArrayTextureIfNull(FRDGBuilder& GraphBuilder, FRDGTextureRef Texture)
-{
-    return Texture ? Texture : GSystemTextures.GetBlackArrayDummy(GraphBuilder);
-}
-
-FRDGTextureRef OrDefault3dTextureIfNull(FRDGBuilder& GraphBuilder, FRDGTextureRef Texture)
-{
-	return Texture ? Texture : GSystemTextures.GetVolumetricBlackDummy(GraphBuilder);
-}
-
-FRDGTextureRef OrDefault3dUintTextureIfNull(FRDGBuilder& GraphBuilder, FRDGTextureRef Texture)
-{
-	return Texture ? Texture: GSystemTextures.GetVolumetricBlackUintDummy(GraphBuilder);
-}
-
 float GetLumenReflectionSpecularScale();
 float GetLumenReflectionContrast();
 FLumenTranslucencyLightingParameters GetLumenTranslucencyLightingParameters(
@@ -356,13 +337,13 @@ FLumenTranslucencyLightingParameters GetLumenTranslucencyLightingParameters(
 		Parameters.RadianceCacheInterpolationParameters.RadianceCacheInputs.FinalProbeResolution = 0;
 	}
 
-	Parameters.RadianceCacheInterpolationParameters.RadianceProbeIndirectionTexture = OrDefault3dUintTextureIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceProbeIndirectionTexture);
-	Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalRadianceAtlas = OrDefault2dTextureIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalRadianceAtlas);
-	Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalSkyVisibilityAtlas = OrDefault2dTextureIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalSkyVisibilityAtlas);
-	Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalIrradianceAtlas = OrDefault2dTextureIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalIrradianceAtlas);
-	Parameters.RadianceCacheInterpolationParameters.RadianceCacheProbeOcclusionAtlas = OrDefault2dTextureIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheProbeOcclusionAtlas);
-	Parameters.RadianceCacheInterpolationParameters.RadianceCacheProbeValidAtlas = OrDefault2dTextureIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheProbeValidAtlas);
-	Parameters.RadianceCacheInterpolationParameters.RadianceCacheDepthAtlas = OrDefault2dTextureIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheDepthAtlas);
+	Parameters.RadianceCacheInterpolationParameters.RadianceProbeIndirectionTexture = OrBlack3DUintIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceProbeIndirectionTexture);
+	Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalRadianceAtlas = OrBlack2DIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalRadianceAtlas);
+	Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalSkyVisibilityAtlas = OrBlack2DIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalSkyVisibilityAtlas);
+	Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalIrradianceAtlas = OrBlack2DIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheFinalIrradianceAtlas);
+	Parameters.RadianceCacheInterpolationParameters.RadianceCacheProbeOcclusionAtlas = OrBlack2DIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheProbeOcclusionAtlas);
+	Parameters.RadianceCacheInterpolationParameters.RadianceCacheProbeValidAtlas = OrBlack2DIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheProbeValidAtlas);
+	Parameters.RadianceCacheInterpolationParameters.RadianceCacheDepthAtlas = OrBlack2DIfNull(GraphBuilder, Parameters.RadianceCacheInterpolationParameters.RadianceCacheDepthAtlas);
 	
 	if (!Parameters.RadianceCacheInterpolationParameters.ProbeWorldOffset)
 	{
@@ -371,9 +352,9 @@ FLumenTranslucencyLightingParameters GetLumenTranslucencyLightingParameters(
 
 	Parameters.FrontLayerTranslucencyReflectionParameters.Enabled = LumenFrontLayerTranslucency.bEnabled ? 1 : 0;
 	Parameters.FrontLayerTranslucencyReflectionParameters.RelativeDepthThreshold = LumenFrontLayerTranslucency.RelativeDepthThreshold;
-	Parameters.FrontLayerTranslucencyReflectionParameters.Radiance = OrDefault2dArrayTextureIfNull(GraphBuilder, LumenFrontLayerTranslucency.Radiance);
-	Parameters.FrontLayerTranslucencyReflectionParameters.Normal = OrDefault2dTextureIfNull(GraphBuilder, LumenFrontLayerTranslucency.Normal);
-	Parameters.FrontLayerTranslucencyReflectionParameters.SceneDepth = OrDefault2dTextureIfNull(GraphBuilder, LumenFrontLayerTranslucency.SceneDepth);
+	Parameters.FrontLayerTranslucencyReflectionParameters.Radiance = OrBlack2DArrayIfNull(GraphBuilder, LumenFrontLayerTranslucency.Radiance);
+	Parameters.FrontLayerTranslucencyReflectionParameters.Normal = OrBlack2DIfNull(GraphBuilder, LumenFrontLayerTranslucency.Normal);
+	Parameters.FrontLayerTranslucencyReflectionParameters.SceneDepth = OrBlack2DIfNull(GraphBuilder, LumenFrontLayerTranslucency.SceneDepth);
 	Parameters.FrontLayerTranslucencyReflectionParameters.SpecularScale = GetLumenReflectionSpecularScale();
 	Parameters.FrontLayerTranslucencyReflectionParameters.Contrast = GetLumenReflectionContrast();
 

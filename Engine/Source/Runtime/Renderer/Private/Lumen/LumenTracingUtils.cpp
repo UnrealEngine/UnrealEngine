@@ -4,6 +4,7 @@
 #include "ScenePrivate.h"
 #include "SceneRendering.h"
 #include "SystemTextures.h"
+#include "TextureFallbacksRDG.h"
 
 static TAutoConsoleVariable<float> CVarLumenSkylightLeakingRoughness(
 	TEXT("r.Lumen.SkylightLeaking.Roughness"),
@@ -104,9 +105,9 @@ void GetLumenCardTracingParameters(
 	TracingParameters.SurfaceCacheUpdateFrameIndex = Scene->GetLumenSceneData(View)->GetSurfaceCacheUpdateFrameIndex();
 
 	// Lumen surface cache atlas
-	TracingParameters.DirectLightingAtlas = FrameTemporaries.DirectLightingAtlas ? FrameTemporaries.DirectLightingAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
-	TracingParameters.IndirectLightingAtlas = FrameTemporaries.IndirectLightingAtlas ? FrameTemporaries.IndirectLightingAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
-	TracingParameters.FinalLightingAtlas = FrameTemporaries.FinalLightingAtlas ? FrameTemporaries.FinalLightingAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
+	TracingParameters.DirectLightingAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.DirectLightingAtlas);
+	TracingParameters.IndirectLightingAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.IndirectLightingAtlas);
+	TracingParameters.FinalLightingAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.FinalLightingAtlas);
 	if (FrameTemporaries.TileShadowDownsampleFactorAtlas)
 	{
 		TracingParameters.TileShadowDownsampleFactorAtlasForResampling = GraphBuilder.CreateSRV(FrameTemporaries.TileShadowDownsampleFactorAtlas, PF_R32G32B32A32_UINT);
@@ -117,11 +118,11 @@ void GetLumenCardTracingParameters(
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(DummyBuffer, PF_R32G32B32A32_UINT), 0);
 		TracingParameters.TileShadowDownsampleFactorAtlasForResampling = GraphBuilder.CreateSRV(DummyBuffer, PF_R32G32B32A32_UINT);
 	}
-	TracingParameters.AlbedoAtlas = FrameTemporaries.AlbedoAtlas ? FrameTemporaries.AlbedoAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
-	TracingParameters.OpacityAtlas = FrameTemporaries.OpacityAtlas ? FrameTemporaries.OpacityAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
-	TracingParameters.NormalAtlas = FrameTemporaries.NormalAtlas ? FrameTemporaries.NormalAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
-	TracingParameters.EmissiveAtlas = FrameTemporaries.EmissiveAtlas ? FrameTemporaries.EmissiveAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
-	TracingParameters.DepthAtlas = FrameTemporaries.DepthAtlas ? FrameTemporaries.DepthAtlas : GSystemTextures.GetBlackDummy(GraphBuilder);
+	TracingParameters.AlbedoAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.AlbedoAtlas);
+	TracingParameters.OpacityAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.OpacityAtlas);
+	TracingParameters.NormalAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.NormalAtlas);
+	TracingParameters.EmissiveAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.EmissiveAtlas);
+	TracingParameters.DepthAtlas = OrBlack2DIfNull(GraphBuilder, FrameTemporaries.DepthAtlas);
 
 	if (View.GlobalDistanceFieldInfo.PageObjectGridBuffer)
 	{
