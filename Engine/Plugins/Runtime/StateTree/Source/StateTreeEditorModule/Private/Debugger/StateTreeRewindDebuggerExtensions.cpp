@@ -6,6 +6,8 @@
 #include "Debugger/StateTreeTraceTypes.h"
 #include "StateTreeDelegates.h"
 #include "IRewindDebugger.h"
+#include "TraceServices/Model/AnalysisSession.h"
+#include "TraceServices/Model/Frames.h"
 
 namespace UE::StateTreeDebugger
 {
