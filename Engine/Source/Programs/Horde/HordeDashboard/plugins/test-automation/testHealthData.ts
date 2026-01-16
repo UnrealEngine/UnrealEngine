@@ -263,6 +263,14 @@ export class TestHealthItem {
         this.setUpdated();
     }
 
+    get user() {
+        return this.audit?.userId;
+    }
+
+    get userInputDate() {
+        return this.audit?.userInputDate;
+    }
+
     get owner() {
         return this.audit?.owner;
     }

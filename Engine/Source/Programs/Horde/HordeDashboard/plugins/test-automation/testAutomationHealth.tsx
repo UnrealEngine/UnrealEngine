@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DetailsList, FontIcon, IColumn, IconButton, Label, Modal, SelectionMode, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, DetailsListLayoutMode, Spinner, SpinnerSize, Toggle, DatePicker, ComboBox, IComboBoxOption, FocusZone, FocusZoneTabbableElements, FocusTrapCallout, PrimaryButton, DefaultButton, TooltipHost, TooltipOverflowMode, SuggestionItemType, TooltipDelay } from "@fluentui/react";
+import { DetailsList, FontIcon, IColumn, IconButton, Label, Modal, SelectionMode, Stack, Text, HoverCard, HoverCardType, IPlainCardProps, DirectionalHint, DetailsListLayoutMode, Spinner, SpinnerSize, Toggle, DatePicker, ComboBox, IComboBoxOption, FocusZone, FocusZoneTabbableElements, FocusTrapCallout, PrimaryButton, DefaultButton, TooltipHost, TooltipOverflowMode, TooltipDelay, Link } from "@fluentui/react";
 import { MetadataRef, TestDataHandler, TestNameRef, TestSessionResult } from "./testData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { observer } from "mobx-react-lite";
@@ -65,8 +65,10 @@ const renderTestTitle = (item: TestHealthItem): JSX.Element => {
             </HoverCard>
 }
 
-const onRenderExplainCard = (explainData: TestHealthExplain): JSX.Element => {
+const onRenderExplainCard = (item: TestHealthItem): JSX.Element => {
+    const explainData: TestHealthExplain = item.healthExplain!;
     return <Stack style={{pointerEvents: 'none', padding: 10}} tokens={{childrenGap: 5}}>
+                {!!item.underAudit && <Stack style={{ padding: 4, borderRadius: 4, backgroundColor: booleanColors.get(true) }}><Text>Under Audit</Text></Stack>}
                 {!!explainData.successRate && <Text>{explainData.successRate}% Success</Text>}
                 {!!explainData.failureRate &&
                     <Stack>
@@ -81,12 +83,12 @@ const onRenderExplainCard = (explainData: TestHealthExplain): JSX.Element => {
 const renderHealthBadge = (item: TestHealthItem, width?: number): JSX.Element => {
     const StatusCardProps: IPlainCardProps | undefined = item.healthExplain? {
         onRenderPlainCard: onRenderExplainCard,
-        renderData: item.healthExplain,
+        renderData: item,
         directionalHint: DirectionalHint.rightCenter,
         calloutProps: { isBeakVisible: true }
     } : { onRenderPlainCard: () => null /** empty card */ };
     return <HoverCard plainCardProps={StatusCardProps} type={HoverCardType.plain} cardOpenDelay={20} sticky={false}>
-                <Stack style={{backgroundColor: healthBadgeBackground(), padding: 3, borderRadius: 4, width: width, height: 24, cursor: 'inherited'}} horizontal verticalAlign="center" title={item.health} tokens={{childrenGap: 3}} horizontalAlign="center">
+                <Stack style={{backgroundColor: item.underAudit? booleanColors.get(true) : healthBadgeBackground(), padding: 3, borderRadius: 4, width: width, height: 24, cursor: 'inherited'}} horizontal verticalAlign="center" title={item.health} tokens={{childrenGap: 3}} horizontalAlign="center">
                     {new Array(healthStars.get(item.health)).fill(1).map((_, i) => <FontIcon key={`star-${i}`} style={{ fontSize: 11, color: healthColors.get(item.health) }} iconName="Star" />)}
                 </Stack>
             </HoverCard>
@@ -537,6 +539,9 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
 
     useEffect(() => {
         let userIds: string[] = [];
+        if (test.user) {
+            userIds.push(test.user);
+        }
         if (test.owner) {
             userIds.push(test.owner);
         }
@@ -739,36 +744,55 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                             </Stack>
                         </Stack>
 
-                        <Stack style={{padding: '4px 12px', backgroundColor: booleanColors.get(test.underAudit)}}>
-                            <Stack horizontal tokens={{childrenGap: 6}} verticalAlign="center">
-                                <Toggle
-                                    key={`under-audit-${test.updated}`}
-                                    label="Under Audit"
-                                    checked={test.underAudit}
-                                    onChange={(_, checked) => {test.underAudit = !!checked}}
-                                    inlineLabel
-                                    onText="Yes" offText="No"
-                                />
-                                <Stack horizontal horizontalAlign="start" tokens={{childrenGap: 6}} grow>
-                                    <Label>Last date: </Label>
-                                    <DatePicker
-                                        key={`last-audit-${test.updated}`}
-                                        styles={{root: { width: 150 }}}
-                                        placeholder="Select a date... "
-                                        value={test.lastAuditDate}
-                                        onSelectDate={(date) => test.lastAuditDate = (date ?? undefined)}
+                        <Stack tokens={{childrenGap: 4}}>
+                            <Stack style={{padding: '4px 12px', backgroundColor: booleanColors.get(test.underAudit)}}>
+                                <Stack horizontal tokens={{childrenGap: 6}} verticalAlign="center">
+                                    <Toggle
+                                        key={`under-audit-${test.updated}`}
+                                        label="Under Audit"
+                                        checked={test.underAudit}
+                                        onChange={(_, checked) => {test.underAudit = !!checked}}
+                                        inlineLabel
+                                        onText="Yes" offText="No"
                                     />
+                                    <Stack horizontal horizontalAlign="start" tokens={{childrenGap: 6}}>
+                                        <Label>Last date: </Label>
+                                        <DatePicker
+                                            key={`last-audit-${test.updated}`}
+                                            styles={{root: { width: 150 }}}
+                                            placeholder="Select a date... "
+                                            value={test.lastAuditDate}
+                                            onSelectDate={(date) => test.lastAuditDate = (date ?? undefined)}
+                                        />
+                                    </Stack>
                                 </Stack>
+                                <EditableTextField
+                                    key={`notes-${test.updated}`}
+                                    label="Notes"
+                                    text={test.notes}
+                                    onChange={(value) => test.notes = value}
+                                    multiline
+                                    placeholder="add notes"
+                                    loaded={handler.queryAuditsLoading}
+                                />
                             </Stack>
-                            <EditableTextField
-                                key={`notes-${test.updated}`}
-                                label="Notes"
-                                text={test.notes}
-                                onChange={(value) => test.notes = value}
-                                multiline
-                                placeholder="add notes"
-                                loaded={handler.queryAuditsLoading}
-                            />
+                            
+                            <Stack horizontal horizontalAlign="end" verticalAlign="center" tokens={{childrenGap: 6}} style={{cursor: 'default'}} grow>
+                                {!!test.user &&
+                                    <Stack horizontal verticalAlign="center" tokens={{childrenGap: 6}} >
+                                        <Label style={{fontSize: 12}}>Last update by: </Label>
+                                        <TooltipHost content={`on ${getShortNiceTime(test.userInputDate)}`} delay={TooltipDelay.zero}>
+                                            <Stack style={{...healthStyles.userTag, padding: '1px 7px'}} verticalAlign="center" horizontal>
+                                                <Text variant="small" style={{color:textEmphasisColor(), whiteSpace: 'nowrap'}}>{usersInfoCache.getInfo(test.user)?.name ?? <Spinner size={SpinnerSize.xSmall} />}</Text>
+                                            </Stack>
+                                        </TooltipHost>
+                                    </Stack>
+                                }
+                                {!test.user && <Text style={{color: textEmphasisColor()}} variant="small">no user update</Text>}
+                                <Link href={`/test-automation/log/${test.nameRef.id}`} target="_blank">
+                                    <FontIcon iconName="TimeEntry" style={{cursor: 'pointer', fontSize: 17, padding: 2}} title="open audit log"/>
+                                </Link>
+                            </Stack>
                         </Stack>
 
                     </Stack>
