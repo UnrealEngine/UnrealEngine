@@ -140,7 +140,7 @@ namespace uba
 		SessionStats& Stats();
 
 		struct BinaryModule { TString name; TString path; u32 fileAttributes = 0; bool isSystem = false; u32 minOsVersion = 0; };
-		bool GetBinaryModules(Vector<BinaryModule>& out, const tchar* application);
+		bool GetBinaryModules(Vector<BinaryModule>& out, const tchar* application, bool isLinuxBinary);
 		void Free(Vector<BinaryModule>& v);
 		bool IsRarelyRead(ProcessImpl& process, const StringView& fileName) const;
 		bool IsMaybeReadAfterWritten(ProcessImpl& process, const StringView& fileName) const;
@@ -192,7 +192,7 @@ namespace uba
 		virtual bool CustomMessage(Process& process, BinaryReader& reader, BinaryWriter& writer);
 		virtual bool SHGetKnownFolderPath(Process& process, BinaryReader& reader, BinaryWriter& writer);
 		virtual bool HostRun(BinaryReader& reader, BinaryWriter& writer);
-		virtual bool GetSymbols(const tchar* application, bool isArm, BinaryReader& reader, BinaryWriter& writer);
+		virtual bool GetSymbols(const tchar* application, bool isLinux, bool isArm, BinaryReader& reader, BinaryWriter& writer);
 		virtual bool CheckRemapping(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer);
 		virtual bool RunSpecialProgram(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer);
 		virtual void FileEntryAdded(StringKey fileNameKey, u64 lastWritten, u64 size);
@@ -210,7 +210,7 @@ namespace uba
 		void AddEnvironmentVariableNoLock(StringView key, StringView value);
 		bool WriteDirectoryEntriesInternal(DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh, u32& outTableOffset);
 		void WriteDirectoryEntriesRecursive(const StringKey& dirKey, StringView dirPath, u32& outTableOffset);
-		bool CopyImports(Vector<BinaryModule>& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const char* const* loaderPaths);
+		bool CopyImports(Vector<BinaryModule>& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary);
 		bool CreateProcessJobObject();
 		void EnsureDirectoryTableMemory(u64 neededSize);
 		void GetSessionInfo(StringBufferBase& out);
@@ -326,7 +326,7 @@ namespace uba
 		Atomic<u64> m_fileIndexCounter = 8000000000;
 
 		FixedSizeFileMappingAllocator m_processCommunicationAllocator;
-		std::string m_detoursLibrary[2]; // x64 and arm64
+		std::string m_detoursLibrary[2][2]; // [nonlinux/linux][x64/arm64]
 
 		Futex m_processStatsLock;
 		ProcessStats m_processStats;

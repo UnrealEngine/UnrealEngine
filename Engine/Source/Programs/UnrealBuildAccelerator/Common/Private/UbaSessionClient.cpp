@@ -469,7 +469,7 @@ namespace uba
 		{
 			StackBinaryWriter<256> writer;
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetApplication, writer);
-			writer.WriteU32(processId);
+			writer.WriteBool(IsLinux);
 			writer.WriteString(application);
 			if (!msg.Send(reader, m_stats.getApplicationMsg))
 				return false;
@@ -1340,6 +1340,7 @@ namespace uba
 		writer.WriteString(m_name.data);
 		writer.WriteU32(SessionNetworkVersion);
 		writer.WriteBool(IsRunningArm());
+		writer.WriteBool(IsLinux);
 
 		CasKey keys[2];
 		if (m_useBinariesAsVersion)
@@ -1438,9 +1439,9 @@ namespace uba
 			#if PLATFORM_WINDOWS
 			char dll[1024];
 			detoursFile[i].Parse(dll, sizeof_array(dll));
-			m_detoursLibrary[i] = dll;
+			m_detoursLibrary[IsLinux][i] = dll;
 			#else
-			m_detoursLibrary[i] = detoursFile[i].data;
+			m_detoursLibrary[IsLinux][i] = detoursFile[i].data;
 			#endif
 		}
 
@@ -1786,7 +1787,7 @@ namespace uba
 				{
 					BinaryReader stackReader(cs.data.data(), 0, cs.data.size());
 					StackBinaryWriter<SendMaxSize> stackWriter;
-					GetSymbols(UBA_AGENT_EXECUTABLE, IsArmBinary, stackReader, stackWriter);
+					GetSymbols(UBA_AGENT_EXECUTABLE, IsLinux, IsArmBinary, stackReader, stackWriter);
 					BinaryReader resultReader(stackWriter.GetData(), 0, stackWriter.GetPosition());
 					TString infoString = resultReader.ReadString();
 					m_logger.Info(TC("%s%s"), cs.desc.c_str(), infoString.c_str());
@@ -2850,11 +2851,12 @@ namespace uba
 		return true;
 	}
 
-	bool SessionClient::GetSymbols(const tchar* application, bool isArm, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionClient::GetSymbols(const tchar* application, bool isLinux, bool isArm, BinaryReader& reader, BinaryWriter& writer)
 	{
 		StackBinaryWriter<SendMaxSize> msgWriter;
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetSymbols, msgWriter);
 		msgWriter.WriteString(application);
+		msgWriter.WriteBool(isLinux);
 		msgWriter.WriteBool(isArm);
 		u32 size = reader.ReadU32();
 		msgWriter.WriteU32(size);

@@ -1102,7 +1102,7 @@ namespace uba
 				StringBuffer<> error;
 				bool printImports = true;
 				BinaryInfo info;
-				if (!ParseBinary(application, StringView(application).GetPath(), info, [&](const tchar* import, bool isKnown, const char* const* loaderPaths)
+				if (!ParseBinary(application, StringView(application).GetPath(), info, [&](const tchar* import, bool isKnown, const tchar* const* loaderPaths)
 				{
 					if (printImports)
 					{

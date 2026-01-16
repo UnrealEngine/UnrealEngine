@@ -637,7 +637,7 @@ namespace uba
 		bool importKernel = false;
 		StringBuffer<> error;
 		BinaryInfo info;
-		ParseBinary(path, {}, info, [&](const tchar* import, bool isKnown, const char* const* importLoaderPaths)
+		ParseBinary(path, {}, info, [&](const tchar* import, bool isKnown, const tchar* const* importLoaderPaths)
 		{
 			importKernel |= isKnown && Contains(import, TC("KERNEL32.dll"));
 		}, error);

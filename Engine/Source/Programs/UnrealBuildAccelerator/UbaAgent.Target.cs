@@ -65,6 +65,7 @@ public class UbaAgentTarget : TargetRules
 				"UBA_DETOURS_LIBRARY=L\"UbaDetours.dll\"",
 				"UBA_AGENT_EXECUTABLE=L\"UbaAgent.exe\"",
 				"UBA_DETOURS_LIBRARY_ANSI=\"UbaDetours.dll\"",
+				"UBA_DETOURS_LIBRARY_LINUX=\"libUbaDetours.so\"",
 			});
 		}
 		else
@@ -115,6 +116,7 @@ public class UbaAgentTarget : TargetRules
 			Rules.GlobalDefinitions.AddRange(new string[] {
 				"UBA_DETOURS_LIBRARY=\"libUbaDetours.dylib\"",
 				"UBA_AGENT_EXECUTABLE=\"UbaAgent\"",
+				"UBA_DETOURS_LIBRARY_LINUX=\"libUbaDetours.so\"",
 			});
 		}
 		else

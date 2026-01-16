@@ -1,42 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaObjectFileElf.h"
+#include "UbaElf.h"
 #include "UbaFileAccessor.h"
 
 namespace uba
 {
-	struct Elf64Header
-	{
-		unsigned char	e_ident[16];	// Magic number and other info
-		u16	e_type;			// Object file type
-		u16	e_machine;		// Architecture
-		u32	e_version;		// Object file version
-		u64	e_entry;		// Entry point virtual address
-		u64	e_phoff;		// Program header table file offset
-		u64	e_shoff;		// Section header table file offset
-		u32	e_flags;		// Processor-specific flags
-		u16	e_ehsize;		// ELF header size in bytes
-		u16	e_phentsize;	// Program header table entry size
-		u16	e_phnum;		// Program header table entry count
-		u16	e_shentsize;	// Section header table entry size
-		u16	e_shnum;		// Section header table entry count
-		u16	e_shstrndx;		// Section header string table index
-	};
-
-	struct Elf64SectionHeader
-	{
-		u32	sh_name;		// Section name (string tbl index)
-		u32	sh_type;		// Section type
-		u64	sh_flags;		// Section flags
-		u64	sh_addr;		// Section virtual addr at execution
-		u64	sh_offset;		// Section file offset
-		u64	sh_size;		// Section size in bytes
-		u32	sh_link;		// Link to another section
-		u32	sh_info;		// Additional section information
-		u64	sh_addralign;	// Section alignment
-		u64	sh_entsize;		// Entry size if section holds table
-	};
-
 	struct Elf64Sym
 	{
 		u32	st_name;		// Symbol name (string tbl index)
@@ -128,7 +97,7 @@ namespace uba
 
 	bool ObjectFileElf::Parse(Logger& logger, ObjectFileParseMode parseMode, const tchar* hint)
 	{
-		auto& header = *(Elf64Header*)m_data;
+		auto& header = *(Elf64FileHeader*)m_data;
 		if (header.e_ident[4] != 2) // 64-bit  (1 is 32-bit)
 			return false;
 		if (header.e_ident[5] != 1) // Little endian
@@ -247,8 +216,8 @@ namespace uba
 
 	bool ObjectFileElf::CreateExtraFile(Logger& logger, const StringView& platform, MemoryBlock& memoryBlock, const AllExternalImports& allExternalImports, const AllInternalImports& allInternalImports, const AllExports& allExports, bool includeExportsInFile)
 	{
-		u8* data = (u8*)memoryBlock.Allocate(sizeof(Elf64Header) + sizeof(Elf64SectionHeader) + 1, 1, TC(""));
-		auto& header = *(Elf64Header*)data;
+		u8* data = (u8*)memoryBlock.Allocate(sizeof(Elf64FileHeader) + sizeof(Elf64SectionHeader) + 1, 1, TC(""));
+		auto& header = *(Elf64FileHeader*)data;
 
 		header.e_ident[0] = 0x7f;
 		header.e_ident[1] = 'E';
@@ -261,19 +230,19 @@ namespace uba
 		header.e_type = 1;
 		header.e_machine = EM_X86_64;
 		header.e_version = 1;
-		header.e_ehsize = sizeof(Elf64Header);
+		header.e_ehsize = sizeof(Elf64FileHeader);
 		header.e_flags = 0;//0x04000000;
-		header.e_shoff = sizeof(Elf64Header);
+		header.e_shoff = sizeof(Elf64FileHeader);
 		header.e_shentsize = sizeof(Elf64SectionHeader);
 		header.e_shnum = 1;
 		header.e_shstrndx = 0;
 
-		auto& section = *(Elf64SectionHeader*)(data + sizeof(Elf64Header));
+		auto& section = *(Elf64SectionHeader*)(data + sizeof(Elf64FileHeader));
 		section.sh_name = 0;
 		section.sh_type = 3;
 		section.sh_flags = 0;//0xC35d00;
 		section.sh_addralign = 1;
-		section.sh_offset = sizeof(Elf64Header) + sizeof(Elf64SectionHeader);
+		section.sh_offset = sizeof(Elf64FileHeader) + sizeof(Elf64SectionHeader);
 		section.sh_size = 1;
 		return true;
 	}

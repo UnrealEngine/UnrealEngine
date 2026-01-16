@@ -20,6 +20,10 @@
 extern char **environ;
 #endif
 
+#if !PLATFORM_LINUX
+#include "UbaLinuxBinDependencyParser.h"
+#endif
+
 #if UBA_USE_NATIVE_MAC_SEMAPHORES
 #include <mach/mach.h>
 #include <mach/semaphore.h>
@@ -1661,7 +1665,7 @@ namespace uba
 		return WithVfs(rootsHandle, !entry.locals.empty());
 	}
 
-	bool Session::CopyImports(Vector<BinaryModule>& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const char* const* loaderPaths)
+	bool Session::CopyImports(Vector<BinaryModule>& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary)
 	{
 		if (!handledImports.insert(library).second)
 			return true;
@@ -1729,15 +1733,30 @@ namespace uba
 		if (isInSystemFolder && IsKnownSystemFile(applicationName))
 			return true;
 
+		#if PLATFORM_WINDOWS
+		if (isLinuxBinary)
+			temp3.Replace(PathSeparator, NonPathSeparator);
+		#endif
+
 		BinaryModule& binaryModule = out.emplace_back(library, temp3.ToString(), attr, isInSystemFolder);(void)binaryModule;
 
 		StringBuffer<> errorStr;
 		BinaryInfo info;
-		if (!ParseBinary(temp3, ToView(applicationDir), info, [&](const tchar* importName, bool isKnown, const char* const* importLoaderPaths)
+		auto handleImport = [&](const tchar* importName, bool isKnown, const tchar* const* importLoaderPaths)
 			{
 				if (result && !isKnown)
-					result = CopyImports(out, importName, applicationDir, applicationDirEnd, handledImports, importLoaderPaths);
-			}, errorStr))
+					result = CopyImports(out, importName, applicationDir, applicationDirEnd, handledImports, importLoaderPaths, isLinuxBinary);
+			};
+
+		bool parseRes;
+		#if !PLATFORM_LINUX
+		if (isLinuxBinary)
+			parseRes = linux::ParseBinary(temp3, ToView(applicationDir), info, handleImport, errorStr);
+		else
+		#endif
+			parseRes = ParseBinary(temp3, ToView(applicationDir), info, handleImport, errorStr);
+
+		if (!parseRes)
 			return m_logger.Error(TC("Failed to parse binary %s for imports"), temp3.data);
 
 		if (errorStr.count)
@@ -2876,7 +2895,7 @@ namespace uba
 		logger.EndScope();
 	}
 
-	bool Session::GetBinaryModules(Vector<BinaryModule>& out, const tchar* application)
+	bool Session::GetBinaryModules(Vector<BinaryModule>& out, const tchar* application, bool isLinuxBinary)
 	{
 		const tchar* applicationName = application;
 
@@ -2890,7 +2909,7 @@ namespace uba
 		tchar* applicationDirEnd = applicationDir + applicationDirLen;
 
 		UnorderedSet<TString> handledImports;
-		return CopyImports(out, applicationName, applicationDir, applicationDirEnd, handledImports, nullptr);
+		return CopyImports(out, applicationName, applicationDir, applicationDirEnd, handledImports, nullptr, isLinuxBinary);
 	}
 
 	void Session::Free(Vector<BinaryModule>& v)
@@ -3712,12 +3731,12 @@ namespace uba
 		return true;
 	}
 
-	bool Session::GetSymbols(const tchar* application, bool isArm, BinaryReader& reader, BinaryWriter& writer)
+	bool Session::GetSymbols(const tchar* application, bool isLinux, bool isArm, BinaryReader& reader, BinaryWriter& writer)
 	{
 		StringBuffer<256> detoursLibPath;
 		StringBuffer<256> alternativeLibPath;
 
-		detoursLibPath.Append(m_detoursLibrary[IsArmBinary].c_str()).Resize(detoursLibPath.Last(PathSeparator) - detoursLibPath.data);
+		detoursLibPath.Append(m_detoursLibrary[IsLinux][IsArmBinary].c_str()).Resize(detoursLibPath.Last(PathSeparator) - detoursLibPath.data);
 		GetAlternativeUbaPath(m_logger, alternativeLibPath, detoursLibPath, IsArmBinary);
 
 		StringView searchPaths[3] = { detoursLibPath, alternativeLibPath, {} };

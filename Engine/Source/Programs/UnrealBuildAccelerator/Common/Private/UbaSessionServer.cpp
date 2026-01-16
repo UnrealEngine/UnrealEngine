@@ -10,6 +10,9 @@
 #include "UbaScheduler.h"
 #include "UbaStorage.h"
 
+// Temp hack to test running linux application from windows. (I have manually copied gcc to d:\\temp)
+#define UBA_TEST_LINUX_HELPING_WINDOWS 0
+
 namespace uba
 {
 	struct SessionServer::ReceivedFile
@@ -168,6 +171,31 @@ namespace uba
 		return true;
 	}
 
+#if !PLATFORM_LINUX
+	bool GetLinuxDir(Logger& logger, StringBufferBase& dir, bool reportError)
+	{
+		// UBT has the path win-x64/native or win-arm64/native
+		bool isUbtPath = dir.EndsWith(TCV("native"));
+		if (isUbtPath)
+		{
+			const tchar* runtimesDir = IsWindows ? TC("\\runtimes\\") : TC("/runtimes/");
+			const tchar* pos = nullptr;
+			if (!dir.Contains(runtimesDir, true, &pos))
+				return false;
+			dir.Resize(pos - dir.data + 10).Append(TCV("linux-x64")).Append(PathSeparator).Append(TCV("native"));
+		}
+		else
+		{
+			const tchar* platformStr = IsWindows ? TC("\\Win64\\") : TC("/Mac/");
+			const tchar* pos = nullptr;
+			if (!dir.Contains(platformStr, true, &pos))
+				return false;
+			dir.Resize(pos - dir.data + 1).Append(TCV("Linux")).Append(PathSeparator).Append(TCV("UnrealBuildAccelerator"));
+		}
+		return true;
+	}
+#endif
+
 	SessionServer::SessionServer(const SessionServerCreateInfo& info, const u8* environment, u32 environmentSize)
 	:	Session(info, TC("UbaSessionServer"), false, info.server)
 	,	m_server(info.server)
@@ -231,7 +259,7 @@ namespace uba
 		m_localEnvironmentVariables.insert(TC("TMPDIR"));
 		#endif
 
-		StringBuffer<> detoursFile;
+		StringBuffer<512> detoursFile;
 		if (!GetDirectoryOfCurrentModule(m_logger, detoursFile))
 		{
 			UBA_ASSERT(false);
@@ -241,17 +269,28 @@ namespace uba
 
 		detoursFile.Append(PathSeparator).Append(UBA_DETOURS_LIBRARY);
 		
-		#if PLATFORM_WINDOWS
 		char temp[1024];
+
+		#if !PLATFORM_LINUX
+		StringBuffer<512> detoursFileLinux;
+		detoursFileLinux.AppendDir(detoursFile);
+		if (GetLinuxDir(m_logger, detoursFileLinux, false))
+		{
+			detoursFileLinux.Append(PathSeparator).Append(UBA_DETOURS_LIBRARY_LINUX).Parse(temp, sizeof_array(temp));
+			m_detoursLibrary[true][false] = temp;
+		}
+		#endif
+
+		#if PLATFORM_WINDOWS
 		detoursFile.Parse(temp, sizeof_array(temp));
-		m_detoursLibrary[IsArmBinary] = temp;
+		m_detoursLibrary[IsLinux][IsArmBinary] = temp;
 		if (GetCrossArchitectureDir(m_logger, detoursFile.Resize(dirLength), false))
 		{
 			detoursFile.Append(PathSeparator).Append(UBA_DETOURS_LIBRARY).Parse(temp, sizeof_array(temp));
-			m_detoursLibrary[!IsArmBinary] = temp;
+			m_detoursLibrary[IsLinux][!IsArmBinary] = temp;
 		}
 		#else
-		m_detoursLibrary[IsArmBinary] = detoursFile.data;
+		m_detoursLibrary[IsLinux][IsArmBinary] = detoursFile.data;
 		#endif
 
 		m_trace.SetThreadUpdateCallback([this]() { TraceSessionUpdate(); }, info.traceIntervalMs);
@@ -261,6 +300,10 @@ namespace uba
 			UBA_SHIPPING_ASSERT(false);
 			return;
 		}
+
+		#if UBA_TEST_LINUX_HELPING_WINDOWS
+		RegisterCrossArchitectureMapping(TC("d:\\temp\\dummy"), TC("d:\\temp\\gcc"));
+		#endif
 	}
 
 	SessionServer::~SessionServer()
@@ -420,6 +463,12 @@ namespace uba
 		RemoteProcess* remoteProcess = new RemoteProcess(this, startInfo, processId, weight);
 
 		auto rules = GetRules(remoteProcess->m_startInfo);
+
+		#if UBA_TEST_LINUX_HELPING_WINDOWS
+		remoteProcess->m_startInfo.applicationStr = TC("d:\\temp\\dummy");
+		remoteProcess->m_startInfo.application = remoteProcess->m_startInfo.applicationStr.c_str();
+		allowCrossArchitecture = true;
+		#endif
 
 		remoteProcess->m_startInfo.rules = rules;
 		remoteProcess->m_allowCrossArchitecture = allowCrossArchitecture;
@@ -903,8 +952,11 @@ namespace uba
 		reader.ReadString(name);
 		u32 clientVersion = reader.ReadU32();
 		bool isClientArm = false;
+		bool isClientLinux = false;
 		if (clientVersion >= 36)
 			isClientArm = reader.ReadBool();
+		if (clientVersion >= 49)
+			isClientLinux = reader.ReadBool();
 
 		m_logger.Detail(TC("Client session %s connected (Id: %u, Uid: %s%s)"), name.data, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str, (isClientArm ? TC(", IsArm: true") : TC("")));
 
@@ -918,8 +970,8 @@ namespace uba
 		{
 			SCOPED_FUTEX(m_binKeysLock, lock);
 
-			detoursBinaryKey[0] = m_detoursBinaryKey[0];
-			detoursBinaryKey[1] = m_detoursBinaryKey[1];
+			detoursBinaryKey[0] = m_detoursBinaryKey[isClientLinux][0];
+			detoursBinaryKey[1] = m_detoursBinaryKey[isClientLinux][1];
 
 			StringBuffer<> detoursLib;
 			bool deferCreation = true;
@@ -929,14 +981,15 @@ namespace uba
 			{
 				if (detoursBinaryKey[i] != CasKeyZero)
 					continue;
-				detoursLib.Clear().Append(m_detoursLibrary[i].c_str());
+				detoursLib.Clear().Append(m_detoursLibrary[isClientLinux][i].c_str());
 				if (!m_storage.StoreCasFile(detoursBinaryKey[i], detoursLib.data, CasKeyZero, deferCreation) || detoursBinaryKey[i] == CasKeyZero)
 					return m_logger.Error(TC("Failed to create cas for %s"), detoursLib.data);
-				m_detoursBinaryKey[i] = detoursBinaryKey[i];
+				m_detoursBinaryKey[isClientLinux][i] = detoursBinaryKey[i];
 			}
 
 			if (binAsVersion && agentBinaryKey == CasKeyZero)
 			{
+				UBA_ASSERT(IsLinux == isClientLinux);
 				StringBuffer<> agentDir;
 				if (!GetDirectoryOfCurrentModule(m_logger, agentDir))
 					return false;
@@ -1008,6 +1061,7 @@ namespace uba
 		session.processSlotCount = processSlotCount;
 		session.dedicated = dedicated;
 		session.isArm = isClientArm;
+		session.isLinux = isClientLinux;
 		session.memAvail = memAvail;
 		session.memTotal = memTotal;
 		session.cpuLoad = cpuLoad;
@@ -1017,9 +1071,9 @@ namespace uba
 		if (!InitializeNameToHashTable())
 			return false;
 
-		writer.WriteCasKey(m_detoursBinaryKey[0]);
+		writer.WriteCasKey(m_detoursBinaryKey[isClientLinux][0]);
 		if (isClientArm)
-			writer.WriteCasKey(m_detoursBinaryKey[1]);
+			writer.WriteCasKey(m_detoursBinaryKey[isClientLinux][1]);
 		writer.WriteBool(m_resetCas);
 		writer.WriteU32(sessionId);
 		writer.WriteU32(m_uiLanguage);
@@ -1148,9 +1202,15 @@ namespace uba
 
 	bool SessionServer::HandleGetApplication(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
-		u32 processId = reader.ReadU32(); (void)processId;
+		bool isClientLinux = reader.ReadBool();
 		StringBuffer<> applicationName;
 		reader.ReadString(applicationName);
+
+		#if UBA_TEST_LINUX_HELPING_WINDOWS
+		if (isClientLinux && applicationName.Equals(TCV("/usr/bin/gcc")))
+			applicationName.Clear().Append(TCV("d:\\temp\\gcc"));
+		#endif
+
 		StringKey applicationKey = ToStringKeyLower(applicationName);
 
 		SCOPED_FUTEX(m_applicationDataLock, lock);
@@ -1167,7 +1227,7 @@ namespace uba
 
 		u64 startPos = writer.GetPosition();
 		Vector<BinaryModule> modules;
-		if (!GetBinaryModules(modules, applicationName.data))
+		if (!GetBinaryModules(modules, applicationName.data, isClientLinux))
 			return false;
 
 		#if PLATFORM_WINDOWS
@@ -1188,10 +1248,25 @@ namespace uba
 		for (BinaryModule& m : modules)
 		{
 			CasKey casKey;
-			if (!StoreCasFile(casKey, StringKeyZero, m.path.c_str()))
+			const tchar* path = m.path.c_str();
+			u32 fileAttributes = m.fileAttributes;
+
+			#if PLATFORM_WINDOWS
+			TString tmp;
+			if (isClientLinux)
+			{
+				bool execute = true;
+				tmp = m.path;
+				Replace(tmp.data(), NonPathSeparator, PathSeparator);
+				path = tmp.c_str();
+				fileAttributes = 0644 | (execute ? 0100 : 0);
+			}
+			#endif
+
+			if (!StoreCasFile(casKey, StringKeyZero, path))
 				return false;
 			writer.WriteString(m.path);
-			writer.WriteU32(m.fileAttributes);
+			writer.WriteU32(fileAttributes);
 			writer.WriteBool(m.isSystem);
 			writer.WriteCasKey(casKey);
 			#if PLATFORM_MAC
@@ -1582,6 +1657,7 @@ namespace uba
 		auto processesLostRace = std::move(session.processesLostRace);
 		sessionsLock.Leave();
 
+		bool isCrossPlatform = IsLinux != session.isLinux;
 		bool isCrossArchitecture = IsArmBinary != session.isArm;
 
 		u32 weight32 = reader.ReadU32();
@@ -1604,7 +1680,8 @@ namespace uba
 			auto& startInfo = process->m_startInfo;
 
 			StringBuffer<> applicationOverride;
-			if (isCrossArchitecture)
+
+			if (isCrossArchitecture || isCrossPlatform)
 			{
 				auto returnProcess = [&]()
 				{
@@ -1641,6 +1718,11 @@ namespace uba
 					}
 				}
 
+				#if UBA_TEST_LINUX_HELPING_WINDOWS // PLATFORM_WINDOWS
+				applicationOverride.Clear().Append(TCV("/usr/bin/gcc"));
+				startInfo.workingDirStr = TC("/usr/bin");
+				startInfo.workingDir = startInfo.workingDirStr.c_str();
+				#endif
 			}
 
 			ProcessAdded(*process, sessionId);
@@ -2842,6 +2924,7 @@ namespace uba
 	bool SessionServer::HandleGetSymbols(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
 		TString application = reader.ReadString();
+		bool isClientLinux = reader.ReadBool();
 		bool isClientArm = reader.ReadBool();
 
 		if (IsArmBinary != isClientArm)
@@ -2850,7 +2933,7 @@ namespace uba
 			return true;
 		}
 
-		GetSymbols(application.c_str(), isClientArm, reader, writer);
+		GetSymbols(application.c_str(), isClientLinux, isClientArm, reader, writer);
 
 		if constexpr (DownloadDebugSymbols)
 		{

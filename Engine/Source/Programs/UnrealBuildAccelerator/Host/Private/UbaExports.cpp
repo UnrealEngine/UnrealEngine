@@ -1142,7 +1142,7 @@ extern "C"
 #if PLATFORM_WINDOWS
 		uba::StringBuffer<> errors;
 		uba::BinaryInfo info;
-		uba::ParseBinary(uba::ToView(binary), {}, info, [&](const uba::tchar* importName, bool isKnown, const char* const* importLoaderPaths) { func(importName, userData); }, errors);
+		uba::ParseBinary(uba::ToView(binary), {}, info, [&](const uba::tchar* importName, bool isKnown, const uba::tchar* const* importLoaderPaths) { func(importName, userData); }, errors);
 #else
 		UBA_ASSERT(false);
 #endif

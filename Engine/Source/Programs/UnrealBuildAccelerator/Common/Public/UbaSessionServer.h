@@ -166,8 +166,8 @@ namespace uba
 		u32 m_connectionCount = 0;
 
 		Futex m_binKeysLock;
-		CasKey m_detoursBinaryKey[2];
-		CasKey m_agentBinaryKey[2];
+		CasKey m_detoursBinaryKey[2][2]; // [platform][isarm]
+		CasKey m_agentBinaryKey[2]; // [isarm]
 
 		struct ClientSession
 		{
@@ -191,6 +191,7 @@ namespace uba
 			bool crashdump = false;
 			bool hasNotification = false;
 			bool isArm = false;
+			bool isLinux = false; // Only used for non-linux
 		};
 		Vector<ClientSession*> m_clientSessions;
 

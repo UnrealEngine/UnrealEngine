@@ -1317,8 +1317,8 @@ namespace uba
 
 		auto& process = *(ProcessImpl*)h.m_process;
 
-		const char* detoursLib = m_session.m_detoursLibrary[IsArmBinary].c_str();
-		u32 detoursLibLen = u32(m_session.m_detoursLibrary[IsArmBinary].size());
+		const char* detoursLib = m_session.m_detoursLibrary[IsLinux][IsArmBinary].c_str();
+		u32 detoursLibLen = u32(m_session.m_detoursLibrary[IsLinux][IsArmBinary].size());
 
 		writer.WriteU32(childProcessId);
 		writer.WriteU32(info.rules->index);
@@ -1620,7 +1620,7 @@ namespace uba
 
 	bool ProcessImpl::HandleResolveCallstack(BinaryReader& reader, BinaryWriter& writer)
 	{
-		m_session.GetSymbols(m_startInfo.application, m_isArmBinary, reader, writer);
+		m_session.GetSymbols(m_startInfo.application, IsLinux, m_isArmBinary, reader, writer);
 		return true;
 	}
 
@@ -1788,7 +1788,7 @@ namespace uba
 					allowCustomAllocator = false;
 			}
 
-			const char* detoursLib = m_session.m_detoursLibrary[m_isArmBinary].c_str();
+			const char* detoursLib = m_session.m_detoursLibrary[IsLinux][m_isArmBinary].c_str();
 			if (!*detoursLib)
 				detoursLib = UBA_DETOURS_LIBRARY_ANSI;
 
@@ -2200,7 +2200,7 @@ namespace uba
 
 			if (m_detourEnabled)
 			{
-				const char* detoursLib = m_session.m_detoursLibrary[IsArmBinary].c_str();
+				const char* detoursLib = m_session.m_detoursLibrary[IsLinux][IsArmBinary].c_str();
 				if (*detoursLib)
 				{
 #if PLATFORM_LINUX

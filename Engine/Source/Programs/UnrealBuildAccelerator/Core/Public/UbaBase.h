@@ -21,11 +21,13 @@ namespace uba
 
 	#if PLATFORM_WINDOWS
 	inline constexpr bool IsWindows = true;
+	inline constexpr bool IsLinux = false;
 	using tchar = wchar_t;
 	#define TC(x) L##x
 	#define PERCENT_HS L"%hs"
 	#else
 	inline constexpr bool IsWindows = false;
+	inline constexpr bool IsLinux = PLATFORM_LINUX != 0;
 	using tchar = char;
 	#define TC(x) x
 	#define PERCENT_HS "%s"
