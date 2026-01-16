@@ -725,13 +725,6 @@ public:
 		RHI->RHIGetDisplaysInformation(OutDisplayInformation);
 	}
 
-	// Only relevant with an RHI thread, this advances the backbuffer for the purpose of GetViewportBackBuffer
-	// FlushType: Thread safe
-	virtual void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport, bool bPresent) override final
-	{
-		RHI->RHIAdvanceFrameForGetViewportBackBuffer(Viewport, bPresent);
-	}
-
 	virtual void RHIAcquireThreadOwnership() override final
 	{
 		RHI->RHIAcquireThreadOwnership();
@@ -767,6 +760,11 @@ public:
 	{
 		// Default implementation for RHIs that cannot change formats on the fly
 		RHI->RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen, PreferredPixelFormat);
+	}
+
+	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, const FRHIPresentArgs& PresentArgs) override final
+	{
+		RHI->RHIEndDrawingViewport(RHICmdList, Viewport, PresentArgs);
 	}
 
 	virtual EPixelFormat RHIPreferredPixelFormatHint(EPixelFormat PreferredPixelFormat) override final

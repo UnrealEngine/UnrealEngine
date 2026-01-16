@@ -989,15 +989,18 @@ void FRHICommandListExecutor::FSubmitState::Dispatch(FRHICommandListBase* CmdLis
 			GRHICommandList.LastMutate = CmdList->LastLockFenceCommand->Fence;
 		}
 
-		//
-		// Don't start new translations until all prior submissions have been made.
-		// This is because work inside RHIEndFrame needs to complete on the RHI thread before any new translates can start.
-		// 
-		// Also some RHI commands directly submit to GPU queues from within the RHI (during RHICmdList translation).
-		// Not waiting for prior submits means these internal submissions can happen out-of-order with respect to other translations.
-		// E.g. some platform implementations of EndDrawingViewport() submit directly to the GPU to perform the flip / present.
-		//
-		Prereqs.Add(GRHICommandList.LastSubmit);
+		if (!GRHIGlobals.SupportsConcurrentTranslateAndSubmit)
+		{
+			//
+			// Don't start new translations until all prior submissions have been made.
+			// This is because work inside RHIEndFrame needs to complete on the RHI thread before any new translates can start.
+			// 
+			// Also some RHI commands directly submit to GPU queues from within the RHI (during RHICmdList translation).
+			// Not waiting for prior submits means these internal submissions can happen out-of-order with respect to other translations.
+			// E.g. some platform implementations of EndDrawingViewport() submit directly to the GPU to perform the flip / present.
+			//
+			Prereqs.Add(GRHICommandList.LastSubmit);
+		}
 
 		CurrentTranslateJob->EnqueueTranslateTask(MoveTemp(Prereqs),
 			[TranslateJob = CurrentTranslateJob, CmdList]()
@@ -1858,28 +1861,11 @@ void FRHICommandListImmediate::UnStallRHIThread()
 
 void FRHICommandListImmediate::EndDrawingViewport(FRHIViewport* Viewport, const FRHIPresentArgs& InPresentArgs)
 {
-	// Make sure all prior graphics and async compute work has been submitted.
-	// This is necessary because platform RHIs often submit additional work on the graphics queue during present, and we need to ensure we won't deadlock on async work that wasn't yet submitted by the renderer.
-	// In future, Present() itself should be an enqueued / recorded command, and platform RHIs should never implicitly submit graphics or async compute work.
+	RHI_BREADCRUMB_EVENT(*this, "EndDrawingViewport");
+	GDynamicRHI->RHIEndDrawingViewport(*this, Viewport, InPresentArgs);
+
+	// Dispatch to ensure any swapchain present commands enqueued by the platform RHI above are executed in a timely manner.
 	ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
-
-	check(IsImmediate() && IsInRenderingThread());
-	if (Bypass())
-	{
-		GetContext().RHIEndDrawingViewport(Viewport, InPresentArgs);
-	}
-	else
-	{
-		ALLOC_COMMAND(FRHICommandEndDrawingViewport)(Viewport, InPresentArgs);
-
-		// if we aren't running an RHIThread, there is no good reason to buffer this frame advance stuff and that complicates state management, so flush everything out now
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_EndDrawingViewport_Dispatch);
-			ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
-		}
-	}
-
-	GDynamicRHI->RHIAdvanceFrameForGetViewportBackBuffer(Viewport, InPresentArgs.bPresent);
 }
 
 void FRHICommandListImmediate::EndFrame()

@@ -28,7 +28,6 @@ struct FRHICommandDrawPrimitive;
 struct FRHICommandDrawPrimitiveIndirect;
 struct FRHICommandMultiDrawPrimitiveIndirect;
 struct FRHICommandSetDepthBounds;
-struct FRHICommandEndDrawingViewport;
 struct FRHICommandEndOcclusionQueryBatch;
 struct FRHICommandEndRenderQuery;
 struct FRHICommandSetBlendFactor;
@@ -538,10 +537,4 @@ void FRHICommandSetBindingsOnShaderBindingTable::Execute(FRHICommandListBase& Cm
 	FRHIRayTracingPipelineState* RayTracingPipelineState = GetRHIRayTracingPipelineState(Pipeline);
 
 	INTERNAL_DECORATOR(RHISetBindingsOnShaderBindingTable)(SBT, RayTracingPipelineState, NumBindings, Bindings, BindingType);
-}
-
-void FRHICommandEndDrawingViewport::Execute(FRHICommandListBase& CmdList)
-{
-	RHISTAT(EndDrawingViewport);
-	INTERNAL_DECORATOR(RHIEndDrawingViewport)(Viewport, PresentArgs);
 }

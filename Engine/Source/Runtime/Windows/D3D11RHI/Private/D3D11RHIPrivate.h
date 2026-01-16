@@ -290,7 +290,6 @@ public:
 	D3D11RHI_API virtual FTextureRHIRef RHIGetViewportBackBuffer(FRHIViewport* Viewport) final override;
 	D3D11RHI_API virtual void RHIAliasTextureResources(FTextureRHIRef& DestTexture, FTextureRHIRef& SrcTexture) final override;
 	D3D11RHI_API virtual FTextureRHIRef RHICreateAliasedTexture(FTextureRHIRef& SourceTexture) final override;
-	D3D11RHI_API virtual void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport, bool bPresent) final override;
 	D3D11RHI_API virtual void RHIFlushResources() final override;
 	D3D11RHI_API virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat) override;
 	D3D11RHI_API virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen) final override;
@@ -329,7 +328,7 @@ public:
 	D3D11RHI_API virtual void RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 	D3D11RHI_API virtual void RHIEndRenderQuery  (FRHIRenderQuery* RenderQuery) final override;
 
-	D3D11RHI_API virtual void RHIEndDrawingViewport(FRHIViewport* Viewport, const FRHIPresentArgs& InPresentArgs) final override;
+	D3D11RHI_API virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, const FRHIPresentArgs& PresentArgs) final override;
 	D3D11RHI_API virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) final override;
 	D3D11RHI_API virtual void RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* VertexBuffer, uint32 Offset) final override;
 	D3D11RHI_API virtual void RHISetRasterizerState(FRHIRasterizerState* NewState) final override;
@@ -571,9 +570,6 @@ protected:
 	int32 MaxBoundVertexBufferIndex;
 	uint32 NumSimultaneousRenderTargets;
 	uint32 NumUAVs;
-
-	/** Internal frame counter that just counts calls to Present */
-	uint32 PresentCounter;
 
 	// Render queries that should be polled by the RHI thread.
 	struct

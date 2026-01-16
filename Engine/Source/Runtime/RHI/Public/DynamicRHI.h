@@ -687,10 +687,6 @@ public:
 	// Check if PSO Initializers are the same used during PSO Precaching (only compare data relevant for the RHI specific PSO)
 	RHI_API virtual bool RHIMatchPrecachePSOInitializers(const FGraphicsPipelineStateInitializer& LHS, const FGraphicsPipelineStateInitializer& RHS);
 
-	// Only relevant with an RHI thread, this advances the backbuffer for the purpose of GetViewportBackBuffer
-	// FlushType: Thread safe
-	virtual void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport, bool bPresent) = 0;
-
 	//
 	// Acquires or releases ownership of the platform-specific rendering context for the calling thread.
 	// Only required by OpenGL RHI.
@@ -715,6 +711,9 @@ public:
 		// Default implementation for RHIs that cannot change formats on the fly
 		RHIResizeViewport(Viewport, SizeX, SizeY, bIsFullscreen);
 	}
+
+	// Enqueues the presentation of the given viewport, and advances the viewport's swapchain to the next available back buffer.
+	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, FRHIPresentArgs const& PresentArgs) = 0;
 
 	// Return preferred pixel format if given format is unsupported.
 	virtual EPixelFormat RHIPreferredPixelFormatHint(EPixelFormat PreferredPixelFormat)
@@ -1282,7 +1281,6 @@ inline uint32 RHIGetHTilePlatformConfig(const FRHITextureDesc& DepthDesc)
 UE_DEPRECATED(5.7, "RHIAdvanceFrameForGetViewportBackBuffer is deprecated. This happens automatically when RHIEndDrawingViewport is called. Remove calls to this function.")
 inline void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport)
 {
-	return GDynamicRHI->RHIAdvanceFrameForGetViewportBackBuffer(Viewport, true);
 }
 
 RHI_API uint32 RHIGetGPUFrameCycles(uint32 GPUIndex = 0);

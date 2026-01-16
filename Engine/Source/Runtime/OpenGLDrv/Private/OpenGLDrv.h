@@ -159,7 +159,6 @@ public:
 	UE_API virtual FTextureRHIRef RHIGetViewportBackBuffer(FRHIViewport* Viewport) final override;
 	UE_API virtual void RHIAliasTextureResources(FTextureRHIRef& DestTextureRHI, FTextureRHIRef& SrcTextureRHI) final override;
 	UE_API virtual FTextureRHIRef RHICreateAliasedTexture(FTextureRHIRef& SourceTexture) final override;
-	UE_API virtual void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport, bool bPresent) final override;
 	UE_API virtual void RHIAcquireThreadOwnership() final override;
 	UE_API virtual void RHIReleaseThreadOwnership() final override;
 	UE_API virtual void RHIFlushResources() final override;
@@ -195,7 +194,7 @@ public:
 	UE_API virtual void RHIBeginRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 	UE_API virtual void RHIEndRenderQuery(FRHIRenderQuery* RenderQuery) final override;
 
-	UE_API virtual void RHIEndDrawingViewport(FRHIViewport* Viewport, const FRHIPresentArgs& InPresentArgs) final override;
+	UE_API virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, const FRHIPresentArgs& PresentArgs) final override;
 	UE_API virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) final override;
 	UE_API virtual void RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* VertexBuffer, uint32 Offset) final override;
 	UE_API virtual void RHISetRasterizerState(FRHIRasterizerState* NewState) final override;

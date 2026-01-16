@@ -1199,11 +1199,9 @@ void FMetalDynamicRHI::RHITick( float DeltaTime )
  *	Viewport functions.
  *=============================================================================*/
 
-void FMetalRHICommandContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI, const FRHIPresentArgs& InPresentArgs)
+void FMetalRHICommandContext::EndDrawingViewport(FMetalViewport* Viewport, const FRHIPresentArgs& InPresentArgs)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
-    
-	FMetalViewport* Viewport = ResourceCast(ViewportRHI);
 
 	// enqueue a present if desired
 	static bool const bOffscreenOnly = FParse::Param(FCommandLine::Get(), TEXT("MetalOffscreenOnly"));
@@ -1255,6 +1253,30 @@ void FMetalRHICommandContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI, c
 	Viewport->ReleaseDrawable();
 }
 
+void FMetalDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* ViewportRHI, const FRHIPresentArgs& PresentArgs)
+{
+	//
+	// Make sure all prior graphics and async compute work has been submitted. This is necessary because Metal RHI handles the present from inside the below lambda.
+	// Since the present is not yet pipelined via payloads etc, we must ensure prior work has been handed to RHISubmitCommandLists before we translate the lambda.
+	//
+	// In future, Present() itself should be an enqueued command, and platform RHIs should never implicitly send commands to the GPU queues during RHI translation.
+	// All GPU work should be submitted via RHISubmitCommandLists.
+	//
+	// This is also why there is a task dependency between RHI translate and RHI submission tasks in RHICommandList.cpp.
+	// See GRHIGlobals.SupportsConcurrentTranslateAndSubmit
+	//
+	RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+
+	{
+		FRHICommandListScopedPipeline PipelineScope(RHICmdList, ERHIPipeline::Graphics);
+	    RHICmdList.EnqueueLambda(TEXT("RHIEndDrawingViewport"), [ViewportRHI, PresentArgs](FRHICommandListImmediate& ExecutingCmdList)
+	    {
+			FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(ExecutingCmdList);
+			Context.EndDrawingViewport(ResourceCast(ViewportRHI), PresentArgs);
+	    });
+	}
+}
+
 FTextureRHIRef FMetalDynamicRHI::RHIGetViewportBackBuffer(FRHIViewport* ViewportRHI)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
@@ -1269,8 +1291,4 @@ FTextureRHIRef FMetalDynamicRHI::RHIGetViewportBackBufferAtLayerIndex(FRHIViewpo
 	
 	FMetalViewport* Viewport = ResourceCast(ViewportRHI);
 	return FTextureRHIRef(Viewport->GetBackBuffer(EMetalViewportAccessRenderer, DrawLayerIndex).GetReference());
-}
-
-void FMetalDynamicRHI::RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* ViewportRHI, bool bPresent)
-{
 }

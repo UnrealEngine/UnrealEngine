@@ -53,7 +53,6 @@ FD3D11DynamicRHI::FD3D11DynamicRHI(IDXGIFactory1* InDXGIFactory1, D3D_FEATURE_LE
 	, CurrentDepthTexture(NULL)
 	, NumSimultaneousRenderTargets(0)
 	, NumUAVs(0)
-	, PresentCounter(0)
 	, CurrentDSVAccessType(FExclusiveDepthStencil::DepthWrite_StencilWrite)
 	, bDiscardSharedConstants(false)
 	, Adapter(InAdapter)

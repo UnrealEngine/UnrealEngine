@@ -528,6 +528,14 @@ struct FRHIGlobals
 	***/
 	bool SupportsParallelRHIExecute = false;
 	
+	/** 
+	  * If true, RHI submit tasks (those that call RHISubmitCommandLists) are allowed to run concurrently with subsequent RHI translation tasks.
+	  * This is only possible with RHIs that correctly pipeline viewport presentation, and don't implicitly submit GPU work from within RHI translate tasks.
+	  * 
+	  * If false, future RHI translate tasks cannot start until all prior RHI submit tasks have completed. Submit tasks run in isolation on the RHI thread.
+	  */
+	bool SupportsConcurrentTranslateAndSubmit = false;
+
 	/** Enables support for platforms that use render passes to split command list translation across multiple threads. For platforms that require
 	   dependencies on Parent/Child command lists i.e. requiring translation of children to be complete before finishing translation of the
 	   parent, should use ParallelRHIExecuteChildWait and/or ParallelRHIExecuteParentWait */

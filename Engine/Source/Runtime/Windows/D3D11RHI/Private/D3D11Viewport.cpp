@@ -780,88 +780,91 @@ void FD3D11DynamicRHI::RHITick( float DeltaTime )
  *	Viewport functions.
  *=============================================================================*/
 
-void FD3D11DynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI, const FRHIPresentArgs& InPresentArgs)
+void FD3D11DynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* ViewportRHI, const FRHIPresentArgs& PresentArgs)
 {
-	++PresentCounter;
-	FD3D11Viewport* Viewport = ResourceCast(ViewportRHI);
-
-	SCOPE_CYCLE_COUNTER(STAT_D3D11PresentTime);
-
-	// Clear references the device might have to resources.
-	CurrentDepthTexture = NULL;
-	CurrentDepthStencilTarget = NULL;
-	CurrentDSVAccessType = FExclusiveDepthStencil::DepthWrite_StencilWrite;
-	CurrentRenderTargets[0] = NULL;
-	for(uint32 RenderTargetIndex = 1;RenderTargetIndex < D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT;++RenderTargetIndex)
+	//
+	// Since D3D11 RHI does not implement parallel translation, we can enqueue the present from within an RHI command lambda.
+	// This will run after all prior work that has already been recorded by the renderer, on the RHI thread.
+	//
+	RHICmdList.EnqueueLambda(TEXT("RHIEndDrawingViewport"), [this, ViewportRHI, PresentArgs](FRHICommandListImmediate&)
 	{
-		CurrentRenderTargets[RenderTargetIndex] = NULL;
-	}
+		FD3D11Viewport* Viewport = ResourceCast(ViewportRHI);
 
-	ClearAllShaderResources();
+		SCOPE_CYCLE_COUNTER(STAT_D3D11PresentTime);
 
-	CommitRenderTargetsAndUAVs();
+		// Clear references the device might have to resources.
+		CurrentDepthTexture = nullptr;
+		CurrentDepthStencilTarget = nullptr;
+		CurrentDSVAccessType = FExclusiveDepthStencil::DepthWrite_StencilWrite;
+		CurrentRenderTargets[0] = nullptr;
 
-	StateCache.SetVertexShader(nullptr);
+		for (uint32 RenderTargetIndex = 1; RenderTargetIndex < D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT; ++RenderTargetIndex)
+		{
+			CurrentRenderTargets[RenderTargetIndex] = nullptr;
+		}
 
-	uint16 NullStreamStrides[MaxVertexElementCount] = {0};
-	StateCache.SetStreamStrides(NullStreamStrides);
-	for (uint32 StreamIndex = 0; StreamIndex < MaxVertexElementCount; ++StreamIndex)
-	{
-		StateCache.SetStreamSource(nullptr, StreamIndex, 0, 0);
-	}
+		ClearAllShaderResources();
 
-	StateCache.SetIndexBuffer(nullptr, DXGI_FORMAT_R16_UINT, 0);
+		CommitRenderTargetsAndUAVs();
+
+		StateCache.SetVertexShader(nullptr);
+
+		uint16 NullStreamStrides[MaxVertexElementCount] = {0};
+		StateCache.SetStreamStrides(NullStreamStrides);
+		for (uint32 StreamIndex = 0; StreamIndex < MaxVertexElementCount; ++StreamIndex)
+		{
+			StateCache.SetStreamSource(nullptr, StreamIndex, 0, 0);
+		}
+
+		StateCache.SetIndexBuffer(nullptr, DXGI_FORMAT_R16_UINT, 0);
 	
-	CurrentResourceBoundAsIB = nullptr;
-	FMemory::Memzero(CurrentResourcesBoundAsVBs, sizeof(CurrentResourcesBoundAsVBs));
-	MaxBoundVertexBufferIndex = INDEX_NONE;
+		CurrentResourceBoundAsIB = nullptr;
+		FMemory::Memzero(CurrentResourcesBoundAsVBs, sizeof(CurrentResourcesBoundAsVBs));
+		MaxBoundVertexBufferIndex = INDEX_NONE;
 	
-	StateCache.SetPixelShader(nullptr);
-	StateCache.SetGeometryShader(nullptr);
-	// Compute Shader is set to NULL after each Dispatch call, so no need to clear it here
+		StateCache.SetPixelShader(nullptr);
+		StateCache.SetGeometryShader(nullptr);
+		// Compute Shader is set to nullptr after each Dispatch call, so no need to clear it here
 
-	bool bNativelyPresented = true;
-	if (InPresentArgs.bPresent)
-	{
-		bNativelyPresented = Viewport->Present(*this, InPresentArgs.bLockToVsync);
-	}
-
-	if (bNativelyPresented)
-	{ 
-		static const auto CFinishFrameVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FinishCurrentFrame"));
-		int32 FinishCurrentFrame = CFinishFrameVar->GetValueOnRenderThread();
-
-		if (FinishCurrentFrame == 0)
+		bool bNativelyPresented = true;
+		if (PresentArgs.bPresent)
 		{
-			// Wait for the GPU to finish rendering the previous frame before finishing this frame.
+			bNativelyPresented = Viewport->Present(*this, PresentArgs.bLockToVsync);
+		}
+
+		if (bNativelyPresented)
+		{ 
+			static const auto CFinishFrameVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FinishCurrentFrame"));
+			int32 FinishCurrentFrame = CFinishFrameVar->GetValueOnRenderThread();
+
+			if (FinishCurrentFrame == 0)
+			{
+				// Wait for the GPU to finish rendering the previous frame before finishing this frame.
+				Viewport->WaitForFrameEventCompletion();
+				Viewport->IssueFrameEvent();
+			}
+			else if (FinishCurrentFrame > 0)
+			{
+				// Finish current frame immediately to reduce latency
+				Viewport->IssueFrameEvent();
+				Viewport->WaitForFrameEventCompletion();
+			}
+			else if (FinishCurrentFrame < 0)
+			{
+				//No frame wait
+			}
+		}
+
+		// If the input latency timer has been triggered, block until the GPU is completely
+		// finished displaying this frame and calculate the delta time.
+		if ( GInputLatencyTimer.RenderThreadTrigger )
+		{
 			Viewport->WaitForFrameEventCompletion();
-			Viewport->IssueFrameEvent();
+			uint32 EndTime = FPlatformTime::Cycles();
+			GInputLatencyTimer.DeltaTime = EndTime - GInputLatencyTimer.StartTime;
+			GInputLatencyTimer.RenderThreadTrigger = false;
 		}
-		else if (FinishCurrentFrame > 0)
-		{
-			// Finish current frame immediately to reduce latency
-			Viewport->IssueFrameEvent();
-			Viewport->WaitForFrameEventCompletion();
-		}
-		else if (FinishCurrentFrame < 0)
-		{
-			//No frame wait
-		}
-	}
-
-	// If the input latency timer has been triggered, block until the GPU is completely
-	// finished displaying this frame and calculate the delta time.
-	if ( GInputLatencyTimer.RenderThreadTrigger )
-	{
-		Viewport->WaitForFrameEventCompletion();
-		uint32 EndTime = FPlatformTime::Cycles();
-		GInputLatencyTimer.DeltaTime = EndTime - GInputLatencyTimer.StartTime;
-		GInputLatencyTimer.RenderThreadTrigger = false;
-	}
-}
-
-void FD3D11DynamicRHI::RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport, bool bPresent)
-{
+	});
 }
 
 FTextureRHIRef FD3D11DynamicRHI::RHIGetViewportBackBuffer(FRHIViewport* ViewportRHI)

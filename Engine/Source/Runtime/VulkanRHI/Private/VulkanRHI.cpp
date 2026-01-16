@@ -1249,21 +1249,42 @@ FVulkanTiming::FVulkanTiming(FVulkanQueue& InQueue)
 {
 }
 
-void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI, const FRHIPresentArgs& InPresentArgs)
+void FVulkanDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* ViewportRHI, const FRHIPresentArgs& PresentArgs)
 {
-	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanMisc);
-	//FRCLog::Printf(FString::Printf(TEXT("FVulkanCommandListContext::RHIEndDrawingViewport()")));
-	check(IsImmediate());
-	FVulkanViewport* Viewport = ResourceCast(ViewportRHI);
+	//
+	// Make sure all prior graphics and async compute work has been submitted. This is necessary because Vulkan RHI handles the present from inside the below lambda.
+	// Since the present is not yet pipelined via payloads etc, we must ensure prior work has been handed to RHISubmitCommandLists before we translate the lambda.
+	//
+	// In future, Present() itself should be an enqueued command, and platform RHIs should never implicitly send commands to the GPU queues during RHI translation.
+	// All GPU work should be submitted via RHISubmitCommandLists.
+	//
+	// This is also why there is a task dependency between RHI translate and RHI submission tasks in RHICommandList.cpp.
+	// See GRHIGlobals.SupportsConcurrentTranslateAndSubmit
+	//
+	RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
 
-	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
-	check(!CommandBuffer.HasEnded() && !CommandBuffer.IsInsideRenderPass());
-
-	const bool bNativePresent = Viewport->Present(*this, InPresentArgs.bLockToVsync);
-	if (bNativePresent)
 	{
-		//#todo-rco: Check for r.FinishCurrentFrame
+		FRHICommandListScopedPipeline PipelineScope(RHICmdList, ERHIPipeline::Graphics);
+		RHICmdList.EnqueueLambda(TEXT("RHIEndDrawingViewport"), [ViewportRHI, PresentArgs](FRHICommandListImmediate& ExecutingCmdList)
+		{
+			LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanMisc);
+			FVulkanViewport* Viewport = ResourceCast(ViewportRHI);
+
+			FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(ExecutingCmdList);
+
+			FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
+			check(!CommandBuffer.HasEnded() && !CommandBuffer.IsInsideRenderPass());
+
+			const bool bNativePresent = Viewport->Present(Context, PresentArgs.bLockToVsync);
+			if (bNativePresent)
+			{
+				//#todo-rco: Check for r.FinishCurrentFrame
+			}
+		});
 	}
+
+	// Switch to the next viewport back buffer
+	ResourceCast(ViewportRHI)->AdvanceBackBufferFrame(RHICmdList);
 }
 
 #if WITH_RHI_BREADCRUMBS

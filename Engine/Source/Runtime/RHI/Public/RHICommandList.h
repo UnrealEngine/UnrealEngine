@@ -2273,19 +2273,6 @@ FRHICOMMAND_MACRO(FRHICommandPostExternalCommandsReset)
 	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
 };
 
-FRHICOMMAND_MACRO(FRHICommandEndDrawingViewport)
-{
-	FRHIViewport* Viewport;
-	FRHIPresentArgs PresentArgs;
-
-	inline FRHICommandEndDrawingViewport(FRHIViewport* InViewport, const FRHIPresentArgs& InPresentArgs)
-		: Viewport(InViewport)
-		, PresentArgs(InPresentArgs)
-	{
-	}
-	RHI_EXECUTE_API void Execute(FRHICommandListBase& CmdList);
-};
-
 FRHICOMMAND_MACRO(FRHICommandCopyBufferRegion)
 {
 	FRHIBuffer* DestBuffer;

@@ -883,72 +883,86 @@ void FD3D12DynamicRHI::RHITick(float DeltaTime)
  *	Viewport functions.
  *=============================================================================*/
 
-void FD3D12CommandContextBase::RHIEndDrawingViewport(FRHIViewport* ViewportRHI, const FRHIPresentArgs& InPresentArgs)
+void FD3D12DynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* ViewportRHI, const FRHIPresentArgs& PresentArgs)
 {
-	FD3D12Viewport* Viewport = FD3D12DynamicRHI::ResourceCast(ViewportRHI);
-	SCOPE_CYCLE_COUNTER(STAT_D3D12PresentTime);
+	//
+	// Make sure all prior graphics and async compute work has been submitted. This is necessary because D3D12 RHI handles the present from inside the below lambda.
+	// Since the present is not yet pipelined via payloads etc, we must ensure prior work has been handed to RHISubmitCommandLists before we translate the lambda.
+	//
+	// In future, Present() itself should be an enqueued command, and platform RHIs should never implicitly send commands to the GPU queues during RHI translation.
+	// All GPU work should be submitted via RHISubmitCommandLists.
+	//
+	// This is also why there is a task dependency between RHI translate and RHI submission tasks in RHICommandList.cpp.
+	// See GRHIGlobals.SupportsConcurrentTranslateAndSubmit
+	//
+	RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+
+	{
+		FRHICommandListScopedPipeline PipelineScope(RHICmdList, ERHIPipeline::Graphics);
+		RHICmdList.EnqueueLambda(TEXT("RHIEndDrawingViewport"), [this, ViewportRHI, PresentArgs](FRHICommandListImmediate& ExecutingCmdList)
+		{
+			FD3D12CommandContextBase& Context = FD3D12CommandContextBase::Get(ExecutingCmdList);
+
+			FD3D12Viewport* Viewport = FD3D12DynamicRHI::ResourceCast(ViewportRHI);
+			SCOPE_CYCLE_COUNTER(STAT_D3D12PresentTime);
+
+		#if !UE_BUILD_SHIPPING
+			if (RHIConsoleVariables::LogViewportEvents)
+			{
+				const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
+				UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: RHIEndDrawingViewport (Viewport %#016llx: BackBuffer %#016llx: CmdList: %016llx)"),
+					ThreadName.GetCharArray().GetData(),
+					Viewport,
+					Viewport->GetBackBuffer_RHIThread(),
+					Context.GetSingleDeviceContext(0)->BaseCommandList().GetNoRefCount()
+				);
+			}
+		#endif
+
+			const bool bNativelyPresented = Viewport->EndRendering(Context, PresentArgs);
+
+			if (bNativelyPresented || GUseSubmissionThreadPresent)
+			{
+				FRenderThreadIdleScope Scope(ERenderThreadIdleTypes::WaitingForAllOtherSleep);
+				static const auto CFinishFrameVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FinishCurrentFrame"));
+
+				int32 FinishCurrentFrame = CFinishFrameVar->GetValueOnRenderThread();
+
+				if (FinishCurrentFrame == 0)
+				{
+					// Wait for the GPU to finish rendering the previous frame before finishing this frame.
+					Viewport->WaitForFrameEventCompletion();
+					Viewport->IssueFrameEvent();
+				}
+				else if (FinishCurrentFrame > 0)
+				{
+					// Finish current frame immediately to reduce latency
+					Viewport->IssueFrameEvent();
+					Viewport->WaitForFrameEventCompletion();
+				}
+				else if (FinishCurrentFrame < 0)
+				{
+					//No frame wait
+				}
+			}
+
+			// If the input latency timer has been triggered, block until the GPU is completely
+			// finished displaying this frame and calculate the delta time.
+			if (GInputLatencyTimer.RenderThreadTrigger)
+			{
+				Viewport->WaitForFrameEventCompletion();
+				uint32 EndTime = FPlatformTime::Cycles();
+				GInputLatencyTimer.DeltaTime = EndTime - GInputLatencyTimer.StartTime;
+				GInputLatencyTimer.RenderThreadTrigger = false;
+			}
+		});
+	}
 
 #if !UE_BUILD_SHIPPING
 	if (RHIConsoleVariables::LogViewportEvents)
 	{
 		const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-		UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: RHIEndDrawingViewport (Viewport %#016llx: BackBuffer %#016llx: CmdList: %016llx)"),
-			ThreadName.GetCharArray().GetData(),
-			Viewport,
-			Viewport->GetBackBuffer_RHIThread(),
-			GetSingleDeviceContext(0)->BaseCommandList().GetNoRefCount()
-		);
-	}
-#endif
-
-	const bool bNativelyPresented = Viewport->EndRendering(*this, InPresentArgs);
-
-	if ((bNativelyPresented) || (GUseSubmissionThreadPresent))
-	{
-		FRenderThreadIdleScope Scope(ERenderThreadIdleTypes::WaitingForAllOtherSleep);
-		static const auto CFinishFrameVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FinishCurrentFrame"));
-
-		int32 FinishCurrentFrame = CFinishFrameVar->GetValueOnRenderThread();
-
-		if (FinishCurrentFrame == 0)
-		{
-			// Wait for the GPU to finish rendering the previous frame before finishing this frame.
-			Viewport->WaitForFrameEventCompletion();
-			Viewport->IssueFrameEvent();
-		}
-		else if (FinishCurrentFrame > 0)
-		{
-			// Finish current frame immediately to reduce latency
-			Viewport->IssueFrameEvent();
-			Viewport->WaitForFrameEventCompletion();
-		}
-		else if (FinishCurrentFrame < 0)
-		{
-			//No frame wait
-		}
-
-	}
-
-	// If the input latency timer has been triggered, block until the GPU is completely
-	// finished displaying this frame and calculate the delta time.
-	if (GInputLatencyTimer.RenderThreadTrigger)
-	{
-		Viewport->WaitForFrameEventCompletion();
-		uint32 EndTime = FPlatformTime::Cycles();
-		GInputLatencyTimer.DeltaTime = EndTime - GInputLatencyTimer.StartTime;
-		GInputLatencyTimer.RenderThreadTrigger = false;
-	}
-}
-
-void FD3D12DynamicRHI::RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* ViewportRHI, bool bPresent)
-{
-	check(IsInRenderingThread());
-
-#if !UE_BUILD_SHIPPING
-	if (RHIConsoleVariables::LogViewportEvents)
-	{
-		const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-		UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: RHIAdvanceFrameForGetViewportBackBuffer"), ThreadName.GetCharArray().GetData());
+		UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: RHIEndDrawingViewport"), ThreadName.GetCharArray().GetData());
 	}
 #endif
 
@@ -958,8 +972,7 @@ void FD3D12DynamicRHI::RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Vie
 	// But advance the expected present GPU index so the next call to RHIGetViewportNextPresentGPUIndex returns the expected GPU index for the next present.
 	// Warning: when present fails or is not called on the RHIThread then this might not be in sync but RHI thread will fix up the correct state
 	//          Present doesn't happen so shouldn't matter that the index was wrong then
-	FD3D12Viewport* Viewport = FD3D12DynamicRHI::ResourceCast(ViewportRHI);
-	Viewport->AdvanceExpectedBackBufferIndex_RenderThread();
+	ResourceCast(ViewportRHI)->AdvanceExpectedBackBufferIndex_RenderThread();
 }
 
 uint32 FD3D12DynamicRHI::RHIGetViewportNextPresentGPUIndex(FRHIViewport* ViewportRHI)

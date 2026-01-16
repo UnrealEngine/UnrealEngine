@@ -409,7 +409,7 @@ public:
 		return true; 
 	}
 
-	virtual void RHIEndDrawingViewport(FRHIViewport* Viewport, const FRHIPresentArgs& InPresentArgs) final override
+	virtual void RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* Viewport, const FRHIPresentArgs& PresentArgs) final override
 	{
 	}
 
@@ -425,10 +425,6 @@ public:
 	virtual void RHIEndFrame(const FRHIEndFrameArgs& Args) final override;
 
 	virtual void RHIAliasTextureResources(FTextureRHIRef& DestTexture, FTextureRHIRef& SrcTexture) final override
-	{
-
-	}
-	virtual void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport, bool bPresent) final override
 	{
 
 	}

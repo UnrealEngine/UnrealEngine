@@ -109,83 +109,85 @@ void FOpenGLDynamicRHI::RHITick( float DeltaTime )
  *	Viewport functions.
  *=============================================================================*/
 
-void FOpenGLDynamicRHI::RHIEndDrawingViewport(FRHIViewport* ViewportRHI, const FRHIPresentArgs& InPresentArgs)
+void FOpenGLDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdList, FRHIViewport* ViewportRHI, const FRHIPresentArgs& PresentArgs)
 {
-	VERIFY_GL_SCOPE();
-
-	FOpenGLViewport* Viewport = ResourceCast(ViewportRHI);
-
-	SCOPE_CYCLE_COUNTER(STAT_OpenGLPresentTime);
+	//
+	// Since OpenGL RHI does not implement parallel translation, we can enqueue the present from within an RHI command lambda.
+	// This will run after all prior work that has already been recorded by the renderer, on the RHI thread.
+	//
+	RHICmdList.EnqueueLambda(TEXT("RHIEndDrawingViewport"), [this, ViewportRHI, PresentArgs](FRHICommandListImmediate&)
 	{
-		FRenderThreadIdleScope IdleScope(ERenderThreadIdleTypes::WaitingForGPUPresent);
+		VERIFY_GL_SCOPE();
 
-		FOpenGLTexture* BackBuffer = Viewport->GetBackBuffer();
+		FOpenGLViewport* Viewport = ResourceCast(ViewportRHI);
 
-		if (ContextState.bScissorEnabled)
+		SCOPE_CYCLE_COUNTER(STAT_OpenGLPresentTime);
 		{
-			ContextState.bScissorEnabled = false;
-			glDisable(GL_SCISSOR_TEST);
-		}
+			FRenderThreadIdleScope IdleScope(ERenderThreadIdleTypes::WaitingForGPUPresent);
 
-		bool bNeedFinishFrame = PlatformBlitToViewport(*this, PlatformDevice,
-			*Viewport, 
-			BackBuffer->GetSizeX(),
-			BackBuffer->GetSizeY(),
-			InPresentArgs.bPresent,
-			InPresentArgs.bLockToVsync
-		);
+			FOpenGLTexture* BackBuffer = Viewport->GetBackBuffer();
 
-		// Always consider the Framebuffer in the rendering context dirty after the blit
-		ContextState.Framebuffer = -1;
-
-		if (bNeedFinishFrame)
-		{
-			static const auto CFinishFrameVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FinishCurrentFrame"));
-			int32 FinishCurrentFrame = CFinishFrameVar->GetValueOnRenderThread();
-
-			if (FinishCurrentFrame == 0)
+			if (ContextState.bScissorEnabled)
 			{
-				// Wait for the GPU to finish rendering the previous frame before finishing this frame.
-				Viewport->WaitForFrameEventCompletion();
-				Viewport->IssueFrameEvent();
+				ContextState.bScissorEnabled = false;
+				glDisable(GL_SCISSOR_TEST);
 			}
-			else if (FinishCurrentFrame > 0)
+
+			bool bNeedFinishFrame = PlatformBlitToViewport(*this, PlatformDevice,
+				*Viewport, 
+				BackBuffer->GetSizeX(),
+				BackBuffer->GetSizeY(),
+				PresentArgs.bPresent,
+				PresentArgs.bLockToVsync
+			);
+
+			// Always consider the Framebuffer in the rendering context dirty after the blit
+			ContextState.Framebuffer = -1;
+
+			if (bNeedFinishFrame)
 			{
-				// Finish current frame immediately to reduce latency
-				Viewport->IssueFrameEvent();
-				Viewport->WaitForFrameEventCompletion();
+				static const auto CFinishFrameVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FinishCurrentFrame"));
+				int32 FinishCurrentFrame = CFinishFrameVar->GetValueOnRenderThread();
+
+				if (FinishCurrentFrame == 0)
+				{
+					// Wait for the GPU to finish rendering the previous frame before finishing this frame.
+					Viewport->WaitForFrameEventCompletion();
+					Viewport->IssueFrameEvent();
+				}
+				else if (FinishCurrentFrame > 0)
+				{
+					// Finish current frame immediately to reduce latency
+					Viewport->IssueFrameEvent();
+					Viewport->WaitForFrameEventCompletion();
+				}
+				else if (FinishCurrentFrame < 0)
+				{
+					//No frame wait
+				}
 			}
-			else if (FinishCurrentFrame < 0)
-			{
-				//No frame wait
-			}
-		}
 		
-		// If the input latency timer has been triggered, block until the GPU is completely
-		// finished displaying this frame and calculate the delta time.
-		if ( GInputLatencyTimer.RenderThreadTrigger )
-		{
-			Viewport->WaitForFrameEventCompletion();
-			uint32 EndTime = FPlatformTime::Cycles();
-			GInputLatencyTimer.DeltaTime = EndTime - GInputLatencyTimer.StartTime;
-			GInputLatencyTimer.RenderThreadTrigger = false;
+			// If the input latency timer has been triggered, block until the GPU is completely
+			// finished displaying this frame and calculate the delta time.
+			if ( GInputLatencyTimer.RenderThreadTrigger )
+			{
+				Viewport->WaitForFrameEventCompletion();
+				uint32 EndTime = FPlatformTime::Cycles();
+				GInputLatencyTimer.DeltaTime = EndTime - GInputLatencyTimer.StartTime;
+				GInputLatencyTimer.RenderThreadTrigger = false;
+			}
 		}
-	}
 
-	EndFrameTick();
+		EndFrameTick();
 
-	CheckForGLErrors();
+		CheckForGLErrors();
+	});
 }
-
 
 FTextureRHIRef FOpenGLDynamicRHI::RHIGetViewportBackBuffer(FRHIViewport* ViewportRHI)
 {
 	FOpenGLViewport* Viewport = ResourceCast(ViewportRHI);
 	return Viewport->GetBackBuffer();
-}
-
-void FOpenGLDynamicRHI::RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport, bool bPresent)
-{
 }
 
 

@@ -758,12 +758,6 @@ public:
 		RHIContext->RHIEndRenderQuery(RenderQuery);
 	}
 
-	// This method is queued with an RHIThread, otherwise it will flush after it is queued; without an RHI thread there is no benefit to queuing this frame advance commands
-	virtual void RHIEndDrawingViewport(FRHIViewport* Viewport, const FRHIPresentArgs& InPresentArgs) override final
-	{
-		RHIContext->RHIEndDrawingViewport(Viewport, InPresentArgs);
-	}
-
 	virtual void RHISetStreamSource(uint32 StreamIndex, FRHIBuffer* VertexBuffer, uint32 Offset) override final
 	{
 		//#todo-rco: Decide if this is needed or not...
