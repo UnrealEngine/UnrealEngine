@@ -48,7 +48,7 @@ struct FAnimNextModifyCurveTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(Category=Settings, EditAnywhere)
 	EAnimNext_ModifyCurveApplyMode ApplyMode = EAnimNext_ModifyCurveApplyMode::Add;
 
-	UPROPERTY(Category=Settings, EditAnywhere, meta=(Inline, Hidden))
+	UPROPERTY(Category=Settings, EditAnywhere)
 	TArray<FModifyCurveParameters> ModifyCurveParameters;
 
 	UPROPERTY(Category=Settings, EditAnywhere, meta=(ClampMin=0, ClampMax=1))
@@ -57,6 +57,7 @@ struct FAnimNextModifyCurveTraitSharedData : public FAnimNextTraitSharedData
 #define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 	GeneratorMacro(ApplyMode) \
 	GeneratorMacro(Alpha) \
+	GeneratorMacro(ModifyCurveParameters) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextModifyCurveTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 #undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
@@ -78,8 +79,6 @@ namespace UE::UAF
 
 		struct FInstanceData : FTrait::FInstanceData
 		{
-			float Alpha = 1.0f;
-			
 #if ENABLE_ANIM_DEBUG 
 			/** Debug Object for VisualLogger */
 			TObjectPtr<const UObject> HostObject = nullptr;
@@ -98,7 +97,7 @@ struct FModifyCurveTask : public FAnimNextEvaluationTask
 
 	DECLARE_ANIM_EVALUATION_TASK(FModifyCurveTask)
 
-	static FModifyCurveTask Make(UE::UAF::FModifyCurveTrait::FInstanceData* InstanceData, const UE::UAF::FModifyCurveTrait::FSharedData* SharedData);
+	static FModifyCurveTask Make(float Alpha, EAnimNext_ModifyCurveApplyMode ApplyMode, TConstArrayView<FModifyCurveParameters> CurveParameters);
 
 	// Task entry point
 	virtual void Execute(UE::UAF::FEvaluationVM& VM) const override;
@@ -106,6 +105,7 @@ struct FModifyCurveTask : public FAnimNextEvaluationTask
 private:
 	static float ProcessCurveOperation(float CurrentValue, float NewValue, float Alpha, EAnimNext_ModifyCurveApplyMode ApplyMode);
 
-	UE::UAF::FModifyCurveTrait::FInstanceData* InstanceData = nullptr;
-	const UE::UAF::FModifyCurveTrait::FSharedData* SharedData = nullptr;
+	float Alpha = 1.0f;
+	EAnimNext_ModifyCurveApplyMode ApplyMode = EAnimNext_ModifyCurveApplyMode::Add;
+	TArray<FModifyCurveParameters, TInlineAllocator<8>> ModifyCurveParameters;
 };
