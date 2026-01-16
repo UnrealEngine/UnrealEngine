@@ -22,6 +22,7 @@ namespace UE::AIAssistant
 		FToolsetLibraryWrapper(UClass* LibraryClass) : ToolsetClass(LibraryClass)
 		{
 			GenerateToolCallObjects();
+			ToolsetName = ToolsetClass.Pin() ? ToolsetClass->GetName() : FString();
 		}
 
 		// Executes a tool with the given name and JSON input, returning a future with the JSON
@@ -35,7 +36,7 @@ namespace UE::AIAssistant
 		// Returns the name of the toolset
 		virtual FString GetToolsetName() const override
 		{
-			return ToolsetClass.Pin() ? ToolsetClass->GetName() : FString();
+			return ToolsetName;
 		}
 
 		// Returns the version of the toolset
@@ -70,6 +71,10 @@ namespace UE::AIAssistant
 
 		// The wrapped toolset function library
 		TWeakObjectPtr<UClass> ToolsetClass;
+
+		// Cached tooolset name to allow unregistering even when the wrapped toolset class is no longer
+		// available.
+		FString ToolsetName;
 
 		// Map of valid tool names to tool call objects.
 		TMap<FString, TSharedPtr<FObjectFunctionToolCall>> Tools;
