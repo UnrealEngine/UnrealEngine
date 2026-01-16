@@ -2,6 +2,7 @@
 
 #include "CompositePassBaseCustomization.h"
 
+#include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "Passes/CompositePassBase.h"
 
@@ -13,6 +14,11 @@ TSharedRef<IDetailCustomization> FCompositePassBaseCustomization::MakeInstance()
 }
 
 void FCompositePassBaseCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
+{
+	CustomizeIsEnabledProperty(DetailLayout);
+}
+
+void FCompositePassBaseCustomization::CustomizeIsEnabledProperty(IDetailLayoutBuilder& DetailLayout, bool bInPlace)
 {
 	TArray<TWeakObjectPtr<UObject>> Objects;
 	DetailLayout.GetObjectsBeingCustomized(Objects);
@@ -31,8 +37,20 @@ void FCompositePassBaseCustomization::CustomizeDetails(IDetailLayoutBuilder& Det
 		ObjectTypeName = LOCTEXT("AllPassesLabel", "All Passes");
 	}
 	
-	TSharedPtr<IPropertyHandle> EnabledHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassBase, bIsEnabled));
-	DetailLayout.EditDefaultProperty(EnabledHandle)->DisplayName(FText::Format(LOCTEXT("PassEnabledLabelFormat", "Enable {0}"), ObjectTypeName));
+	TSharedPtr<IPropertyHandle> EnabledHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UCompositePassBase, bIsEnabled), UCompositePassBase::StaticClass());
+
+	IDetailPropertyRow* PropertyRow;
+	if (bInPlace)
+	{
+		PropertyRow = DetailLayout.EditDefaultProperty(EnabledHandle);
+	}
+	else
+	{
+		IDetailCategoryBuilder& DefaultCategory = DetailLayout.EditCategoryAllowNone(NAME_None);
+		PropertyRow = &DefaultCategory.AddProperty(EnabledHandle);
+	}
+
+	PropertyRow->DisplayName(FText::Format(LOCTEXT("PassEnabledLabelFormat", "Enable {0}"), ObjectTypeName));
 }
 
 #undef LOCTEXT_NAMESPACE

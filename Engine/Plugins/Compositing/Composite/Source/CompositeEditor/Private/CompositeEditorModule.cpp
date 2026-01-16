@@ -28,11 +28,13 @@
 #include "Customizations/CompositeLayerShadowReflectionCustomization.h"
 #include "Customizations/CompositeLayerSingleLightShadowCustomization.h"
 #include "Customizations/CompositeDepthMeshComponentCustomization.h"
+#include "Customizations/CompositePassColorKeyerCustomization.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Layers/CompositeLayerSceneCapture.h"
 #include "Layers/CompositeLayerShadowReflection.h"
 #include "Layers/CompositeLayerSingleLightShadow.h"
 #include "Passes/CompositePassColorGrading.h"
+#include "Passes/CompositePassColorKeyer.h"
 #include "UI/SCompositeEditorPanel.h"
 
 #define LOCTEXT_NAMESPACE "CompositeEditorModule"
@@ -274,6 +276,11 @@ void FCompositeEditorModule::RegisterCustomizations()
 	PropertyModule.RegisterCustomClassLayout(
 		UCompositeDepthMeshComponent::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeDepthMeshComponentCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
+		UCompositePassColorKeyer::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositePassColorKeyerCustomization::MakeInstance)
 	);
 }
 

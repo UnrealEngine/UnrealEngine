@@ -7,6 +7,7 @@
 #include "PixelShaderUtils.h"
 #include "SystemTextures.h"
 #include "TextureResource.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 #if WITH_EDITOR
 #include "Application/ThrottleManager.h"
@@ -243,10 +244,30 @@ bool UCompositePassColorKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl&
 	Proxy->DenoiseMethod = DenoiseMethod;
 	Proxy->bInvertAlpha = bInvertAlpha;
 	Proxy->Visualization = Visualization;
-	Proxy->CleanPlateWeakPtr = CleanPlate;
+
+	if (KeyerSource == ECompositeKeyerSource::CleanPlate)
+	{
+		Proxy->CleanPlateWeakPtr = CleanPlate;
+	}
 
 	OutProxy = Proxy;
 	return true;
+}
+
+void UCompositePassColorKeyer::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	// Set the initial value of KeyerSource to old behavior that assumed clean plate texture should be used if set
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::CompositePassKeyerSource)
+	{
+		if (CleanPlate != nullptr)
+		{
+			KeyerSource = ECompositeKeyerSource::CleanPlate;
+		}
+	}
+#endif
 }
 
 #if WITH_EDITOR

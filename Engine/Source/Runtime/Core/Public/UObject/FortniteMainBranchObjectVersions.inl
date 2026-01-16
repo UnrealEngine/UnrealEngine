@@ -745,5 +745,8 @@ FORTNITE_MAIN_VERSION(PolyBezierSplineAnchorTripleLayout, 243)
 // Repairing verse data where we introduced -0.0 value when we flipped the coordinate system
 FORTNITE_MAIN_VERSION(VerseRepairDataWithMinusZeroValue, 244)
 
+// Add new enum property to composite (plugin) UCompositePassColorKeyer to control keying settings
+FORTNITE_MAIN_VERSION(CompositePassKeyerSource, 245)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

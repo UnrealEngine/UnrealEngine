@@ -34,6 +34,12 @@ enum class ECompositeDenoiseMethod : uint8
 	Median3x3 UMETA(DisplayName = "Median 3x3"),
 };
 
+UENUM(BlueprintType)
+enum class ECompositeKeyerSource : uint8
+{
+	Color,
+	CleanPlate
+};
 
 /**
  * Color keyer with clean plate & spill removal support.
@@ -52,6 +58,8 @@ public:
 
 	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
 
+	UE_API virtual void PostLoad() override;
+	
 #if WITH_EDITOR
 	UE_API virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -62,17 +70,26 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
 	ECompositeColorKeyerScreenType ScreenType;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (PropertyGroup = "Keyer Settings"))
+	ECompositeKeyerSource KeyerSource;
+	
 	/** Static background key color.*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (OnlyUpdateOnInteractionEnd, EditCondition = "CleanPlate == nullptr"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (PropertyGroup = "Keyer Settings", OnlyUpdateOnInteractionEnd, EditCondition = "KeyerSource == ECompositeKeyerSource::Color", EditConditionHides))
 	FLinearColor KeyColor;
 
 	/**
 	 * Clean plate background for calculating color differences per pixel, instead of the static key color.
 	 * Resolution must match the composite actor render resolution.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (PropertyGroup = "Keyer Settings", OnlyUpdateOnInteractionEnd, EditCondition = "KeyerSource == ECompositeKeyerSource::CleanPlate", EditConditionHides))
 	TObjectPtr<UTexture> CleanPlate;
 
+#if WITH_EDITORONLY_DATA
+	/** Setting that controls how long to delay before capturing a clean plate */
+	UPROPERTY(EditAnywhere, Category = "", meta = (PropertyGroup = "Keyer Settings", EditCondition = "KeyerSource == ECompositeKeyerSource::CleanPlate", EditConditionHides, ClampMin=0.0, UIMin=0.0, ClampMax=60.0, UIMax=60.0))
+	float CleanPlateCountdown = 0.0f;
+#endif
+	
 	/** Weight of the foreground red channel contributing to the key matte hardness. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", meta = (UIMin = 0.0f, UIMax = 1.0f, EditCondition = "ScreenType != ECompositeColorKeyerScreenType::Red"))
 	float RedWeight;
@@ -98,11 +115,11 @@ public:
 	float DevignetteStrength;
 
 	/** When enabled, we undo devignetting before outputting the keyed plate. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", AdvancedDisplay)
 	bool bPreserveVignetteAfterKey;
 
 	/** Denoising method applied before the keyer. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", AdvancedDisplay)
 	ECompositeDenoiseMethod DenoiseMethod;
 
 	/** Vizualize the alpha key or fill. */
@@ -110,13 +127,16 @@ public:
 	ECompositeColorKeyerVisualization Visualization;
 
 	/** Invert the alpha key. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", AdvancedDisplay)
 	bool bInvertAlpha;
 
 #if WITH_EDITOR
 	/** Flag tracking whether we disabled throttling to later restore it. */
 	bool bEditorThrottleDisabled = false;
 #endif
+
+private:
+	friend class FCompositePassColorKeyerCustomization;
 };
 
 #undef UE_API
