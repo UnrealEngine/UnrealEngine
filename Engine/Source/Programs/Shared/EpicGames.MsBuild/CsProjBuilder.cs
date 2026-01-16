@@ -25,7 +25,7 @@ namespace EpicGames.MsBuild
 	{
 		static FileReference ConstructBuildRecordPath(CsProjBuildHook hook, FileReference projectPath, IEnumerable<DirectoryReference> baseDirectories)
 		{
-			DirectoryReference basePath = null;
+			DirectoryReference? basePath = null;
 
 			foreach (DirectoryReference scriptFolder in baseDirectories)
 			{
@@ -190,9 +190,13 @@ namespace EpicGames.MsBuild
 			stopwatch.Restart();
 			Parallel.ForEach(projects.Values, (project) =>
 			{
+				if (String.IsNullOrEmpty(project.FullPath))
+				{
+					return;
+				}
 				string targetPath = Path.GetRelativePath(project.DirectoryPath, project.ExpandString(project.GetPropertyValue("TargetPath")));
 
-				FileReference projectPath = FileReference.FromString(project.FullPath);
+				FileReference projectPath = new FileReference(project.FullPath);
 				FileReference buildRecordPath = ConstructBuildRecordPath(hook, projectPath, baseDirectories);
 
 				CsProjBuildRecord buildRecord = new CsProjBuildRecord()
@@ -265,8 +269,8 @@ namespace EpicGames.MsBuild
 				Dictionary<DirectoryReference, HashSet<FileReference>> outputPaths = [];
 				foreach (CsProjBuildRecordEntry entry in buildRecords.Values)
 				{
-					DirectoryReference outputDirectory = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.TargetPath).Directory;
-					FileReference projectPath = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.ProjectPath);
+					DirectoryReference outputDirectory = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.TargetPath!).Directory;
+					FileReference projectPath = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.ProjectPath!);
 					if (!outputPaths.TryAdd(outputDirectory, [projectPath]))
 					{
 						outputPaths[outputDirectory].Add(projectPath);
@@ -318,7 +322,7 @@ namespace EpicGames.MsBuild
 			Parallel.ForEach(buildRecords.Values, entry =>
 			{
 				// Update the target times
-				FileReference fullPath = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.TargetPath);
+				FileReference fullPath = FileReference.Combine(entry.ProjectFile.Directory, entry.BuildRecord.TargetPath!);
 				entry.BuildRecord.TargetBuildTime = FileReference.GetLastWriteTime(fullPath);
 			});
 
@@ -327,8 +331,8 @@ namespace EpicGames.MsBuild
 			{
 				foreach (CsProjBuildRecordRef referencedProject in entry.BuildRecord.ProjectReferencesAndTimes)
 				{
-					FileReference refProjectPath = new(Path.GetFullPath(referencedProject.ProjectPath, entry.ProjectFile.Directory.FullName));
-					if (buildRecords.TryGetValue(refProjectPath, out CsProjBuildRecordEntry refEntry))
+					FileReference refProjectPath = new(Path.GetFullPath(referencedProject.ProjectPath!, entry.ProjectFile.Directory.FullName));
+					if (buildRecords.TryGetValue(refProjectPath, out CsProjBuildRecordEntry? refEntry))
 					{
 						referencedProject.TargetBuildTime = refEntry.BuildRecord.TargetBuildTime;
 					}

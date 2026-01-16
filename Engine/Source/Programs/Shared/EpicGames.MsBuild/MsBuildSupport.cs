@@ -36,24 +36,24 @@ public static class MsBuildSupport
 
 			// Find our bundled dotnet SDK
 			List<string> listOfSdks = [];
-			ProcessStartInfo startInfo = new ProcessStartInfo
 			{
-				FileName = hook.DotnetPath.FullName,
-				RedirectStandardOutput = true,
-				UseShellExecute = false,
-				ArgumentList = { "--list-sdks" }
-			};
-			startInfo.EnvironmentVariables["DOTNET_MULTILEVEL_LOOKUP"] = "0"; // use only the bundled dotnet installation - ignore any other/system dotnet install
+				ProcessStartInfo startInfo = new ProcessStartInfo
+				{
+					FileName = hook.DotnetPath.FullName,
+					RedirectStandardOutput = true,
+					UseShellExecute = false,
+					ArgumentList = { "--list-sdks" }
+				};
+				startInfo.EnvironmentVariables["DOTNET_MULTILEVEL_LOOKUP"] = "0"; // use only the bundled dotnet installation - ignore any other/system dotnet install
 
-			Process dotnetProcess = Process.Start(startInfo);
-			{
-				string line;
+				using Process? dotnetProcess = Process.Start(startInfo) ?? throw new Exception("Failed to start dotnet process");
+				string? line;
 				while ((line = dotnetProcess.StandardOutput.ReadLine()) != null)
 				{
 					listOfSdks.Add(line);
 				}
+				dotnetProcess.WaitForExit();
 			}
-			dotnetProcess.WaitForExit();
 
 			if (listOfSdks.Count != 1)
 			{
