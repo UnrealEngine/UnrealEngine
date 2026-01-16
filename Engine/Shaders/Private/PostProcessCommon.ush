@@ -135,33 +135,102 @@ half3 ColorCorrection(half3 InLDRColor)
 	return MappingPolynomial.x * (InLDRColor * InLDRColor) + MappingPolynomial.y * InLDRColor + MappingPolynomial.z;
 }
 
+// See EVignetteType
+#define VIGNETTE_TYPE_COSINE_FOURTH_LAW (0)
+#define VIGNETTE_TYPE_TEXTURE			(1)
+#define VIGNETTE_TYPE_OVAL				(2)
+
+void PackVignetteParameters(out float4 OutVignetteParams0, out float4 OutVignetteParams1, out float OutVignetteParams2, float Intensity)
+{
+	float3 Color	= float3(1.0, 1.0, 1.0);
+	float2 Center	= float2(0.5, 0.5);
+	float2 InvSize	= float2(1.0, 1.0);
+	float Softness	= 1.0;
+
+	OutVignetteParams0.x	= Intensity;
+	OutVignetteParams0.yzw	= Color;
+	OutVignetteParams1.xy	= Center;
+	OutVignetteParams1.zw	= InvSize;
+	OutVignetteParams2		= Softness;
+}
 
 // Generate a mask to darken the screen borders.
 // (Camera artifact and artistic effect)
 // @param VignetteCircleSpacePos from VignetteSpace()
-float ComputeVignetteMask(float2 VignetteCircleSpacePos, float Intensity)
+float3 ComputeVignetteMask(
+	float2 VignetteCircleSpacePos, 
+	uint VignetteType, 
+	float4 VignetteParams0, 
+	float4 VignetteParams1, 
+	float  VignetteParams2
+#if USE_VIGNETTE_TEXTURE
+	, Texture2D VignetteTexture
+	, SamplerState TextureSampler
+#endif
+)
 {
-	// Natural vignetting
-	// cosine-fourth law
-	VignetteCircleSpacePos *= Intensity;
-	float Tan2Angle = dot( VignetteCircleSpacePos, VignetteCircleSpacePos );
-	float Cos4Angle = Square( rcp( Tan2Angle + 1 ) );
-	return Cos4Angle;
+	float Intensity = VignetteParams0.x;
+	float3 Color	= VignetteParams0.yzw;
+	float2 Center	= VignetteParams1.xy - 0.5;
+	float2 InvSize	= VignetteParams1.zw;
+	float Softness	= VignetteParams2;
+
+	float Weight = 1.0;
+	BRANCH
+	if (Intensity <= 0)
+	{ }
+	else if (VignetteType == VIGNETTE_TYPE_COSINE_FOURTH_LAW)
+	{
+		VignetteCircleSpacePos -= Center;
+		VignetteCircleSpacePos *= Intensity;
+		float Tan2Angle = dot(VignetteCircleSpacePos, VignetteCircleSpacePos);
+		float Cos4Angle = Square(rcp(Tan2Angle + 1));
+		Weight = Cos4Angle;
+	}
+#if USE_VIGNETTE_TEXTURE
+	else if (VignetteType == VIGNETTE_TYPE_TEXTURE)
+	{
+		Weight = VignetteTexture.SampleLevel(TextureSampler, (InvSize * VignetteCircleSpacePos - Center) * 0.5 + 0.5, 0).r;
+		Weight = lerp(1.0, Weight, Intensity);
+	}
+#endif
+	else
+	{
+		float2 Position = InvSize * VignetteCircleSpacePos;
+
+		float Distance = 0;
+		if (VignetteType == VIGNETTE_TYPE_OVAL)
+		{
+			Distance = length2(Position - Center);
+		}
+
+		Weight = pow(saturate(1.0 - Distance), Softness);
+		Weight = lerp(1.0, Weight, Intensity);
+	}
+
+	return lerp(Color, (float3)1, Weight);
 }
 
 // Scale {-1 to 1} of the viewport space to vignette circle space.
 // Vignette space is scaled such that regardless of viewport aspect ratio, 
 // corners are at the same brightness on a circle.
-float2 VignetteSpace(float2 Pos, float AspectRatio)
+float2 VignetteSpace(float2 Pos, uint VignetteType, float AspectRatio)
 {
-	// could be optimized but this computation should be done in the vertex shader (3 or 4 vertices)
-	float Scale = sqrt(2.0) / sqrt(1.0 + AspectRatio * AspectRatio);
-	return Pos * float2(1.0, AspectRatio) * Scale;
+	if (VignetteType == VIGNETTE_TYPE_TEXTURE)
+	{
+		float InvAspectRatio = rcp(AspectRatio);
+		return Pos * float2(saturate(InvAspectRatio), saturate(AspectRatio));
+	}
+	else
+	{
+		float Scale = sqrt(2.0) / sqrt(1.0 + AspectRatio * AspectRatio);
+		return Pos * float2(1.0, AspectRatio) * Scale;
+	}
 }
 
-float2 VignetteSpace(float2 Pos)
+float2 VignetteSpace(float2 Pos, uint VignetteType)
 {
-	return VignetteSpace(Pos, ViewportSize.y * ViewportSize.z);
+	return VignetteSpace(Pos, VignetteType, ViewportSize.y * ViewportSize.z);
 }
 
 half4 UnwrappedTexture3DSample( Texture2D Texture, SamplerState Sampler, float3 UVW, float Size, float InvSize )

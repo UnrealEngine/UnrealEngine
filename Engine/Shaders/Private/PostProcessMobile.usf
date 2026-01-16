@@ -1150,7 +1150,6 @@ void SunMergeVS_Mobile(
 	in FStereoVSInput StereoInput,
 	out float2 OutTexCoord : TEXCOORD0,
 	out float4 OutSunShaftUVs[4] : TEXCOORD1,
-	out float2 OutVignetteSpace : TEXCOORD5,
 	out FStereoVSOutput StereoOutput,
 	out float4 OutPosition : SV_POSITION
 	)
@@ -1166,8 +1165,6 @@ void SunMergeVS_Mobile(
 	OutSunShaftUVs[2].zw = SunShaftRect(OutPosition.xy, 1.0 - SUN_P5 * SUN_M);
 	OutSunShaftUVs[3].xy = SunShaftRect(OutPosition.xy, 1.0 - SUN_P6 * SUN_M);
 	OutSunShaftUVs[3].zw = float2(0.0, 0.0);
-
-    OutVignetteSpace = VignetteSpace(OutPosition.xy);
 }
 
 #undef SUN_M
@@ -1187,7 +1184,6 @@ float4 SunMergeBloomUpTextureSizeAndInvSize;
 void SunMergePS_Mobile(
 	float2 InUV : TEXCOORD0,
 	float4 InSunShaftUVs[4] : TEXCOORD1,
-	float2 InVignetteSpace : TEXCOORD5,
 	in FStereoPSInput StereoInput,
 	out HALF4_TYPE OutColor : SV_Target0
 	)

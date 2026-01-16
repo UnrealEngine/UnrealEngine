@@ -1689,6 +1689,12 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		LERP_PP(LensFlareBokehSize);
 		LERP_PP(LensFlareThreshold);
 		LERP_PP(VignetteIntensity);
+		SET_PP(VignetteType);
+		LERP_PP(VignetteCenter);
+		LERP_PP(VignetteColor);
+		LERP_PP(VignetteSize);
+		LERP_PP(VignetteSoftness);
+		SET_PP(VignetteTexture);
 		LERP_PP(Sharpen);
 		LERP_PP(FilmGrainIntensity);
 		LERP_PP(FilmGrainIntensityShadows);

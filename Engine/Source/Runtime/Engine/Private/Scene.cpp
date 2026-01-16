@@ -538,6 +538,11 @@ FPostProcessSettings::FPostProcessSettings()
 	LensFlareBokehSize = 3.0f;
 	LensFlareThreshold = 8.0f;
 	VignetteIntensity = 0.4f;
+	VignetteType = EVignetteType::CosineFourthLaw;
+	VignetteCenter = FVector2f(0.5f, 0.5f);
+	VignetteColor = FLinearColor::Black;
+	VignetteSize = FVector2f(1.0f, 1.0f);
+	VignetteSoftness = 5.0f;
 	Sharpen = 0.0f;
 	GrainIntensity_DEPRECATED = 0.0f;
 	GrainJitter_DEPRECATED = 0.0f;

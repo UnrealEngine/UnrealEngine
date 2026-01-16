@@ -83,17 +83,19 @@ struct FOutputLuminance
 namespace TonemapperPermutation
 {
 // Shared permutation dimensions between deferred and mobile renderer.
-class FTonemapperGammaOnlyDim      : SHADER_PERMUTATION_BOOL("USE_GAMMA_ONLY");
-class FTonemapperLocalExposureDim  : SHADER_PERMUTATION_INT("LOCAL_EXPOSURE_MODE", 3);
-class FTonemapperSharpenDim        : SHADER_PERMUTATION_BOOL("USE_SHARPEN");
-class FTonemapperFilmGrainDim      : SHADER_PERMUTATION_BOOL("USE_FILM_GRAIN");
-class FTonemapperMsaaDim           : SHADER_PERMUTATION_BOOL("METAL_MSAA_HDR_DECODE");
-class FTonemapperAlphaChannelDim   : SHADER_PERMUTATION_BOOL("DIM_ALPHA_CHANNEL");
+class FTonemapperGammaOnlyDim      	: SHADER_PERMUTATION_BOOL("USE_GAMMA_ONLY");
+class FTonemapperLocalExposureDim  	: SHADER_PERMUTATION_INT("LOCAL_EXPOSURE_MODE", 3);
+class FTonemapperSharpenDim        	: SHADER_PERMUTATION_BOOL("USE_SHARPEN");
+class FTonemapperFilmGrainDim      	: SHADER_PERMUTATION_BOOL("USE_FILM_GRAIN");
+class FTonemapperVignetteTextureDim	: SHADER_PERMUTATION_BOOL("USE_VIGNETTE_TEXTURE");
+class FTonemapperMsaaDim           	: SHADER_PERMUTATION_BOOL("METAL_MSAA_HDR_DECODE");
+class FTonemapperAlphaChannelDim   	: SHADER_PERMUTATION_BOOL("DIM_ALPHA_CHANNEL");
 using FCommonDomain = TShaderPermutationDomain<
 	FTonemapperGammaOnlyDim,
 	FTonemapperLocalExposureDim,
 	FTonemapperSharpenDim,
 	FTonemapperFilmGrainDim,
+	FTonemapperVignetteTextureDim,
 	FTonemapperMsaaDim,
 	FTonemapperAlphaChannelDim>;
 
@@ -111,8 +113,10 @@ bool ShouldCompileCommonPermutation(const FGlobalShaderPermutationParameters& Pa
 		return !PermutationVector.Get<FTonemapperLocalExposureDim>() &&
 			!PermutationVector.Get<FTonemapperSharpenDim>() &&
 			!PermutationVector.Get<FTonemapperFilmGrainDim>() &&
+			!PermutationVector.Get<FTonemapperVignetteTextureDim>() &&
 			!PermutationVector.Get<FTonemapperMsaaDim>();
 	}
+
 	return true;
 }
 
@@ -144,6 +148,7 @@ FCommonDomain BuildCommonPermutationDomain(const FViewInfo& View, bool bGammaOnl
 	PermutationVector.Set<FTonemapperFilmGrainDim>(View.FinalPostProcessSettings.FilmGrainIntensity > 0.0f && View.FilmGrainTexture != nullptr);
 	PermutationVector.Set<FTonemapperSharpenDim>(GetSharpenSetting(Settings) > 0.0f);
 	PermutationVector.Set<FTonemapperMsaaDim>(bMetalMSAAHDRDecode);
+	PermutationVector.Set<FTonemapperVignetteTextureDim>(View.FinalPostProcessSettings.VignetteType == EVignetteType::Texture);
 
 	if (bLocalExposure)
 	{
@@ -178,13 +183,19 @@ FDesktopDomain RemapPermutation(FDesktopDomain PermutationVector, ERHIFeatureLev
 		return PermutationVector;
 	}
 
-	bool bFallbackToSlowest = CommonPermutationVector.Get<FTonemapperFilmGrainDim>();
+	bool bFallbackToSlowest = CommonPermutationVector.Get<FTonemapperFilmGrainDim>() || CommonPermutationVector.Get<FTonemapperVignetteTextureDim>();
 	if (bFallbackToSlowest)
 	{
 		CommonPermutationVector.Set<FTonemapperFilmGrainDim>(true);
+		CommonPermutationVector.Set<FTonemapperVignetteTextureDim>(true);
 		CommonPermutationVector.Set<FTonemapperSharpenDim>(true);
 
 		PermutationVector.Set<FTonemapperColorFringeDim>(true);
+	}
+
+	if (FeatureLevel <= ERHIFeatureLevel::SM5)
+	{
+		CommonPermutationVector.Set<FTonemapperVignetteTextureDim>(false);
 	}
 
 	if (FeatureLevel < ERHIFeatureLevel::SM5)
@@ -337,15 +348,22 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTonemapParameters, )
 	SHADER_PARAMETER(FVector4f, ColorScale0)
 	SHADER_PARAMETER(FVector4f, BloomDirtMaskTint)
 	SHADER_PARAMETER(FVector4f, ChromaticAberrationParams)
-	SHADER_PARAMETER(FVector4f, TonemapperParams)
 	SHADER_PARAMETER(FVector4f, LensPrincipalPointOffsetScale)
 	SHADER_PARAMETER(FVector4f, LensPrincipalPointOffsetScaleInverse)
+	SHADER_PARAMETER(float, SharpenDiv6)
 	SHADER_PARAMETER(float, LUTSize)
 	SHADER_PARAMETER(float, InvLUTSize)
 	SHADER_PARAMETER(float, LUTScale)
 	SHADER_PARAMETER(float, LUTOffset)
 	SHADER_PARAMETER(float, EditorNITLevel)
 	SHADER_PARAMETER(float, BackbufferQuantizationDithering)
+
+	SHADER_PARAMETER(FVector4f, VignetteParams0)
+	SHADER_PARAMETER(FVector4f, VignetteParams1)
+	SHADER_PARAMETER(float, 	VignetteParams2)
+	SHADER_PARAMETER(uint32,	VignetteType)
+	SHADER_PARAMETER_TEXTURE(Texture2D, VignetteTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, VignetteTextureSampler)
 END_SHADER_PARAMETER_STRUCT()
 
 class FFilmGrainReduceCS : public FGlobalShader
@@ -833,8 +851,28 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 	CommonParameters.ColorGradingLUTSampler = BilinearClampSampler;
 	CommonParameters.ColorScale0 = PostProcessSettings.SceneColorTint;
 	CommonParameters.ChromaticAberrationParams = ChromaticAberrationParams;
-	CommonParameters.TonemapperParams = FVector4f(PostProcessSettings.VignetteIntensity, SharpenDiv6, 0.0f, 0.0f);
+	CommonParameters.SharpenDiv6 = SharpenDiv6;
 	CommonParameters.EditorNITLevel = EditorNITLevel;
+
+	CommonParameters.VignetteType = (uint32)PostProcessSettings.VignetteType;
+	CommonParameters.VignetteParams0 = FVector4f(PostProcessSettings.VignetteIntensity, PostProcessSettings.VignetteColor.R, PostProcessSettings.VignetteColor.G, PostProcessSettings.VignetteColor.B);
+	CommonParameters.VignetteParams1 = FVector4f(
+		PostProcessSettings.VignetteCenter.X, 
+		PostProcessSettings.VignetteCenter.Y, 
+		1.0f / FMath::Max(0.001, PostProcessSettings.VignetteSize.X), 
+		1.0f / FMath::Max(0.001, PostProcessSettings.VignetteSize.Y));
+	CommonParameters.VignetteParams2 = PostProcessSettings.VignetteSoftness;
+	CommonParameters.VignetteTexture = GWhiteTexture->TextureRHI;
+	CommonParameters.VignetteTextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+	if (PostProcessSettings.VignetteType == EVignetteType::Texture && PostProcessSettings.VignetteTexture)
+	{
+		FTextureResource* VignetteTextureResource = PostProcessSettings.VignetteTexture->GetResource();
+
+		if (VignetteTextureResource && VignetteTextureResource->TextureRHI)
+		{
+			CommonParameters.VignetteTexture = VignetteTextureResource->TextureRHI;
+		}
+	}
 
 	CommonParameters.FilmSlope = PostProcessSettings.FilmSlope;
 	CommonParameters.FilmToe = PostProcessSettings.FilmToe;

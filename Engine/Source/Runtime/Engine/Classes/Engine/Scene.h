@@ -127,6 +127,14 @@ enum class EReflectedAndRefractedRayTracedShadows : uint8
 	Area_shadows	UMETA(DisplayName = "Area Shadows"),
 };
 
+UENUM()
+enum class EVignetteType : uint8
+{
+	CosineFourthLaw	= 0 UMETA(DisplayName = "Cosine Fourth Law (Default)"),
+	Texture			= 1 UMETA(DisplayName = "Texture"),
+	Oval			= 2 UMETA(DisplayName = "Oval")
+};
+
 USTRUCT(BlueprintType)
 struct FColorGradePerRangeSettings
 {
@@ -1002,6 +1010,24 @@ struct FPostProcessSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_VignetteIntensity:1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_VignetteType:1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_VignetteCenter:1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_VignetteColor:1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_VignetteSize:1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_VignetteSoftness:1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
+	uint8 bOverride_VignetteTexture:1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_Sharpen:1;
@@ -2084,6 +2110,30 @@ struct FPostProcessSettings
 	/** 0..1 0=off/no vignette .. 1=strong vignette */
 	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Image Effects", meta=(UIMin = "0.0", UIMax = "1.0", editcondition = "bOverride_VignetteIntensity"))
 	float VignetteIntensity;
+
+	/** The shape type of the vignette */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Lens|Image Effects", AdvancedDisplay, meta=(editcondition = "bOverride_VignetteType"))
+	EVignetteType VignetteType;
+
+	/** Position of the vignette center in UV space.  */
+	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Image Effects", AdvancedDisplay, meta=(UIMin = "0.0", UIMax = "1.0", editcondition = "bOverride_VignetteCenter"))
+	FVector2f VignetteCenter;
+
+	/** Color multiplied with areas that are masked by the vignette. Default is black. */
+	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Image Effects", AdvancedDisplay, meta=(editcondition = "bOverride_VignetteColor"))
+	FLinearColor VignetteColor;
+
+	/** Scale of the vignette shape in screenspace. Can be used to scale vignette anamorphically. Default is 1. */
+	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Image Effects", AdvancedDisplay, meta=(ClampMin = "0.0", UIMin = "0.1", UIMax = "2.0", editcondition = "bOverride_VignetteSize"))
+	FVector2f VignetteSize;
+
+	/** The softness of the transition from opaque to transparant on the edge of the vignette shape. */
+	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Image Effects", AdvancedDisplay, meta=(ClampMin = "0.001", UIMax = "10.0", editcondition = "bOverride_VignetteSoftness"))
+	float VignetteSoftness;
+
+	/** Defines the shape of the vignette when VignetteType is set to Texture */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Lens|Image Effects", AdvancedDisplay, meta=(editcondition = "bOverride_VignetteTexture", DisplayName = "Vignette Texture"))
+	TObjectPtr<class UTexture> VignetteTexture;
 
 	/** Controls the strength of image sharpening applied during tonemapping. */
 	UPROPERTY(interp, BlueprintReadWrite, Category = "Lens|Image Effects", meta = (ClampMin = "0.0", ClampMax = "10.0", UIMin = "0.0", UIMax = "2.0", editcondition = "bOverride_Sharpen"))
