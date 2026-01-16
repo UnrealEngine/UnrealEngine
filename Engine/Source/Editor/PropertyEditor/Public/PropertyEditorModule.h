@@ -454,6 +454,9 @@ public:
 	DECLARE_EVENT(PropertyEditorModule, FPropertyEditorOpenedEvent);
 	virtual FPropertyEditorOpenedEvent& OnPropertyEditorOpened() { return PropertyEditorOpened; }
 
+	DECLARE_EVENT_OneParam(PropertyEditorModule, FOnPropertyMatrixAssetsSaved, const TArray<UObject*>&);
+	virtual FOnPropertyMatrixAssetsSaved& OnPropertyMatrixAssetsSaved() { return PropertyMatrixAssetsSaved; }
+
 	const FCustomDetailLayoutNameMap& GetClassNameToDetailLayoutNameMap() const { return ClassNameToDetailLayoutNameMap; }
 
 	/** Get the global row extension generators. */
@@ -514,6 +517,8 @@ private:
 	TMap<FName, TSharedPtr<FClassSectionMapping>> ClassSectionMappings;
 	/** Event to be called when a property editor is opened */
 	FPropertyEditorOpenedEvent PropertyEditorOpened;
+	/** Event to be called when assets are saved in bulk from the property matrix editor. */
+	FOnPropertyMatrixAssetsSaved PropertyMatrixAssetsSaved;
 	/** Mapping of registered floating UStructs to their struct proxy so they show correctly in the details panel */
 	TMap<FName, FStructProperty*> RegisteredStructToProxyMap;
 	/** Shared thumbnail pool used by property row generators */

@@ -48,6 +48,8 @@ public:
 
 	virtual bool IsPrimaryEditor() const override{ return false; };
 
+	virtual void OnAssetsSaved(const TArray<UObject*>& SavedObjects) override;
+
 public:
 
 	static TSharedRef<FPropertyEditorToolkit> CreateEditor( const EToolkitMode::Type Mode, const TSharedPtr< IToolkitHost >& InitToolkitHost, UObject* ObjectToEdit );

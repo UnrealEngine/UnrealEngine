@@ -369,6 +369,11 @@ bool FPropertyEditorToolkit::TableHasCustomColumns() const
 	return PropertyPathsAddedAsColumns.Num() > 0;
 }
 
+void FPropertyEditorToolkit::OnAssetsSaved(const TArray<UObject*>& SavedObjects)
+{
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	PropertyEditorModule.OnPropertyMatrixAssetsSaved().Broadcast(SavedObjects);
+}
 
 bool FPropertyEditorToolkit::IsExposedAsColumn( const TWeakPtr< IPropertyTreeRow >& Row ) const
 {
