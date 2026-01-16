@@ -220,6 +220,12 @@ namespace UE
 	namespace Sequencer
 	{
 
+	static bool bEvaluateOnUndo = true;
+	static FAutoConsoleVariableRef CVarEvaluateOnUndo(
+		TEXT("Sequencer.EvaluateOnUndo"),
+		bEvaluateOnUndo,
+		TEXT("Enable/disable Sequencer evaluating on undo/redo"));
+
 		struct FDeferredSignedObjectChangeHandler : UE::MovieScene::IDeferredSignedObjectChangeHandler
 		{
 			FDeferredSignedObjectChangeHandler()
@@ -6302,7 +6308,10 @@ bool FSequencer::MatchesContext(const FTransactionContext& InContext, const TArr
 
 void FSequencer::PostUndo(bool bSuccess)
 {
-	NotifyMovieSceneDataChanged( EMovieSceneDataChangeType::Unknown );
+	if (UE::Sequencer::bEvaluateOnUndo)
+	{
+		NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::Unknown);
+	}
 	SynchronizeSequencerSelectionWithExternalSelection();
 	OnNodeGroupsCollectionChanged();
 
