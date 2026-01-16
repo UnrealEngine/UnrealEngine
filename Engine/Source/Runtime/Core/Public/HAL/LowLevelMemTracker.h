@@ -124,9 +124,20 @@ enum class ELLMTracker : uint8
 enum class ELLMTagSet : uint8
 {
 	None,
+	/** Create tag for each Asset, and assign allocations for any UObject in a package to the package's asset. */
 	Assets,
+	/**
+	 * Create tag for each UObject class, and assign allocations for any UObject in a package to the class of the
+	 * package's asset.
+	 */
 	AssetClasses,
+	/** Create tag for each UObject class, and assign allocations for any UObject to the class of the UObject. */
 	UObjectClasses,
+	/**
+	 * Create two tags - Code or Content. Assign allocations for any UObject to the Content tag; assign allocations
+	 * shared by multiple objects or unrelated to UObjects to the Code tag.
+	 */
+	CodeOrContent,
 	
 	Max, // note: update functions that handle ELLMTagSets if you add any new tagsets
 };
@@ -404,16 +415,23 @@ extern CORE_API const FName LLMGetUntaggedTagName(ELLMTagSet TagSet);
 
 /**
  * Define a tag which can be used in LLM_SCOPE_BYTAG or referenced by name in other LLM_SCOPEs.
- * @param UniqueNameWithUnderscores - Modified version of the name of the tag. Used for looking up by name,
+ * @param UniqueNameWithUnderscores - Token useable as c++ variable name.
+ *        Modified version of the name of the tag. Used for looking up by name,
  *        must be unique across all tags passed to LLM_DEFINE_TAG, LLM_SCOPE, or ELLMTag.
  *        The modification: the usual separator / for parents must be replaced with _ in LLM_DEFINE_TAGs.
- * @param DisplayName - (Optional) - The name to display when tracing the tag; joined with "/" to the name of its
+ * @param DisplayName - (Optional) - FName
+*         The name to display when tracing the tag; joined with "/" to the name of its
  *        parent if it has a parent, or NAME_None to use the UniqueName.
- * @param ParentTagName - (Optional) - The unique name of the parent tag, or NAME_None if it has no parent.
- * @param StatName - (Optional) - The name of the stat to populate with this tag's amount when publishing LLM data each
+ * @param ParentTagName - (Optional) - FName
+ *        The unique name of the parent tag, or NAME_None if it has no parent.
+ * @param StatName - (Optional) - FName
+ *        The name of the stat to populate with this tag's amount when publishing LLM data each
  *        frame, or NAME_None if no stat should be populated.
- * @param SummaryStatName - (Optional) - The name of the stat group to add on this tag's amount when publishing LLM
+ * @param SummaryStatName - (Optional) - FName
+ *        The name of the stat group to add on this tag's amount when publishing LLM
  *        data each frame, or NAME_None if no stat group should be added to.
+ * @param TagSet - (Optional) - ELLMTagSet
+ *        The TagSet the FName is assigned to. Default is ELLMTagSet::None.
  */
 #define LLM_DEFINE_TAG(UniqueNameWithUnderscores, ...) FLLMTagDeclaration UE_JOIN(LLMTagDeclaration_, UniqueNameWithUnderscores)(TEXT(#UniqueNameWithUnderscores), ##__VA_ARGS__)
 
@@ -749,6 +767,7 @@ protected:
 	// All fields other than bEnabled are not initialized by constructor unless bEnabled is true
 	ELLMTracker Tracker;
 	bool bEnabled = false;  // Needs to be a uint8 rather than a bitfield to minimize ALU operations
+	bool bPushedCodeOrContent = false;
 	ELLMTagSet TagSet;
 };
 
@@ -814,6 +833,7 @@ protected:
 
 	// All fields other than bEnabled are not initialized by constructor unless bEnabled is true
 	const UE::LLMPrivate::FTagData* TagData;
+	const UE::LLMPrivate::FTagData* CodeOrContentTagData;
 	ELLMTracker Tracker;
 	bool bEnabled = false; // Needs to be a uint8 rather than a bitfield to minimize ALU operations
 	ELLMTagSet TagSet;

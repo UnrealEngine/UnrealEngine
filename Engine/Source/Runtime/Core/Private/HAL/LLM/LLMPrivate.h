@@ -262,21 +262,33 @@ private:
 	void Write(FStringView Text);
 	static const TCHAR* GetTrackerCsvName(ELLMTracker InTracker);
 
-	bool CreateArchive();
-	bool UpdateColumns(const FTrackerTagSizeMap& TagSizes);
-	void WriteHeader(const FTagData* OverrideTrackedTotalTagData, const FTagData* OverrideUntaggedTagData);
+	bool CreateArchive(FLLMGlobals& LLMRef);
+	bool UpdateColumns(FLLMGlobals& LLMRef, const FTrackerTagSizeMap& TagSizes);
+	void WriteHeader(FLLMGlobals& LLMRef, const FTagData* OverrideTrackedTotalTagData, const FTagData* OverrideUntaggedTagData);
 	void AddRow(FLLMGlobals& LLMRef, const FTrackerTagSizeMap& TagSizes,
 		const FTagData* OverrideTrackedTotalName, const FTagData* OverrideUntaggedName, int64 TrackedTotal,
 		UE::LLM::ESizeParams SizeParams);
 
-	FConstTagDataArray Columns;
-	TLLMSet<const FTagData*> ExistingColumns;
+	struct FColumnKey
+	{
+		const FTagData* SystemsTag = nullptr;
+		const FTagData* CodeOrContentTag = nullptr;
+		bool operator==(const FColumnKey& Other) const;
+	};
+	friend uint32 GetTypeHash(const FColumnKey& Key);
+	struct FColumnData
+	{
+		int64 Size = 0;
+		bool bInitialized = false;
+	};
+	TLLMMap<FColumnKey, FColumnData> Columns;
 	FArchive* Archive;
 	double LastWriteTime;
 	int32 WriteCount;
 	int32 HeaderMaxSize;
 	ELLMTracker Tracker;
 	bool bRegisteredFlushDelegate;
+	bool bRecordingCodeOrContent;
 };
 
 /** Outputs the LLM tags and sizes to TraceLog events. */
@@ -558,6 +570,8 @@ public:
 	void SetProgramSizeInner(uint64 InProgramSize);
 	bool ExecInner(const TCHAR* Cmd, FOutputDevice& Ar);
 	bool IsTagSetActiveInner(ELLMTagSet Set);
+	bool IsTagSetScopeActiveInner(ELLMTagSet Set);
+	bool IsTagSetRecordingActiveInner(ELLMTagSet Set);
 	bool ShouldReduceThreadsInner();
 	const FTagData* GetActiveTagDataInner(ELLMTracker Tracker, ELLMTagSet TagSet = ELLMTagSet::None);
 	void RegisterPlatformTagInner(int32 Tag, const TCHAR* Name, FName StatName, FName SummaryStatName, int32 ParentTag = -1);
@@ -647,6 +661,8 @@ private:
 	const FTagData* FindTagData(FName Name, ELLMTagSet TagSet,
 		ETagReferenceSource ReferenceSource = ETagReferenceSource::FunctionAPI);
 	const FTagData* FindOrAddDefaultTagData(ELLMTagSet TagSet);
+	const FTagData* FindOrAddCodeOrContentCodeTagData();
+	const FTagData* FindOrAddCodeOrContentContentTagData();
 	FAllocationGroup* FindOrAddAllocationGroup(const UE::LLMPrivate::FActiveTags& ActiveTags);
 	FAllocationGroup* FindAllocationGroupForCompressedAllocInfo(ELLMTag Tag);
 

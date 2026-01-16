@@ -22,6 +22,7 @@
 	DECLARE_STATS_GROUP(TEXT("LLM Overhead"), STATGROUP_LLMOverhead, STATCAT_Advanced);
 	DECLARE_STATS_GROUP(TEXT("LLM Assets"), STATGROUP_LLMAssets, STATCAT_Advanced);
 	DECLARE_STATS_GROUP(TEXT("LLM UObjects"), STATGROUP_LLMUObjects, STATCAT_Advanced);
+	DECLARE_STATS_GROUP(TEXT("LLM CodeOrContent"), STATGROUP_LLMCodeOrContent, STATCAT_Advanced);
 
 	/*
 	* LLM Summary stats referenced by ELLMTagNames
