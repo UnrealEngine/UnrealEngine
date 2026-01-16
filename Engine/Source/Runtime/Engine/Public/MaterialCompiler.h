@@ -566,6 +566,8 @@ public:
 	virtual int32 InvLerp(int32 X,int32 Y,int32 A) = 0;
 
 	virtual int32 ComponentMask(int32 Vector,bool R,bool G,bool B,bool A) = 0;
+	virtual int32 VectorComponent(int32 Vector, int32 Component) = 0;
+	virtual int32 BitfieldExtract(int32 Value, int32 BitOffset, int32 BitCount) = 0;
 	virtual int32 AppendVector(int32 A,int32 B) = 0;
 	virtual int32 TransformVector(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, FTransformParameters& Parameters, int32 A) = 0;
 	virtual int32 TransformPosition(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, FTransformParameters& Parameters, int32 A) = 0;
@@ -1149,6 +1151,8 @@ public:
 	virtual int32 InvLerp(int32 X, int32 Y, int32 A) override { return Compiler->InvLerp(X, Y, A); }
 
 	virtual int32 ComponentMask(int32 Vector, bool R, bool G, bool B, bool A) override { return Compiler->ComponentMask(Vector, R, G, B, A); }
+	virtual int32 VectorComponent(int32 Vector, int32 Component) override { return Compiler->VectorComponent(Vector, Component); }
+	virtual int32 BitfieldExtract(int32 Value, int32 BitOffset, int32 BitCount) override { return Compiler->BitfieldExtract(Value, BitOffset, BitCount); }
 	virtual int32 AppendVector(int32 A, int32 B) override { return Compiler->AppendVector(A, B); }
 	virtual int32 TransformVector(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, FTransformParameters& Parameters, int32 A) override
 	{

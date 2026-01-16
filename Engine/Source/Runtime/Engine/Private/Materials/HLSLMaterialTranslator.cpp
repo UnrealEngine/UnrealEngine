@@ -10668,6 +10668,67 @@ static FString ComponentMaskLWC(const FString& SourceString, EMaterialValueType 
 	return Result;
 }
 
+int32 FHLSLMaterialTranslator::VectorComponent(int32 Vector, int32 Component)
+{
+	if ((Vector == INDEX_NONE) || (Component == INDEX_NONE))
+	{
+		return INDEX_NONE;
+	}
+	EMaterialValueType VectorType = GetParameterType(Vector);
+	EMaterialValueType ComponentType = GetParameterType(Component);
+	if (!(VectorType & (MCT_Float2 | MCT_Float3 | MCT_Float4 | MCT_UInt2 | MCT_UInt3 | MCT_UInt4)))
+	{
+		return Errorf(TEXT("Vector type is invalid (%s: %s) for VectorComponent instruction"), *GetParameterCode(Vector), DescribeType(VectorType));
+	}
+	if (!(ComponentType & (MCT_Float1 | MCT_UInt1)))
+	{
+		return Errorf(TEXT("Component type is invalid (%s: %s) for VectorComponent instruction"), *GetParameterCode(Component), DescribeType(ComponentType));
+	}
+
+	EMaterialValueType ResultType = (VectorType & MCT_Float ? MCT_Float1 : MCT_UInt1);
+
+	return AddCodeChunk(ResultType, TEXT("%s[int(%s)]"), *GetParameterCode(Vector), *GetParameterCode(Component));
+}
+
+int32 FHLSLMaterialTranslator::BitfieldExtract(int32 Value, int32 BitOffset, int32 BitCount)
+{
+	if ((Value == INDEX_NONE) || (BitOffset == INDEX_NONE) || (BitCount == INDEX_NONE))
+	{
+		return INDEX_NONE;
+	}
+	EMaterialValueType ValueType = GetParameterType(Value);
+	EMaterialValueType BitOffsetType = GetParameterType(BitOffset);
+	EMaterialValueType BitCountType = GetParameterType(BitCount);
+	if (!(ValueType & (MCT_Float1 | MCT_UInt1)))
+	{
+		return Errorf(TEXT("Value type is invalid (%s: %s) for BitfieldExtract instruction"), *GetParameterCode(Value), DescribeType(ValueType));
+	}
+	if (!(BitOffsetType & (MCT_Float1 | MCT_UInt1)))
+	{
+		return Errorf(TEXT("BitOffset type is invalid (%s: %s) for BitfieldExtract instruction"), *GetParameterCode(BitOffset), DescribeType(BitOffsetType));
+	}
+	if (!(BitCountType & (MCT_Float1 | MCT_UInt1)))
+	{
+		return Errorf(TEXT("BitCount type is invalid (%s: %s) for BitfieldExtract instruction"), *GetParameterCode(BitCount), DescribeType(BitCountType));
+	}
+
+	int32 Mask_IDX = AddCodeChunk(MCT_UInt1, TEXT("~(0xffffffff << uint(%s))"), *GetParameterCode(BitCount));
+
+	int32 IntValue_IDX = Value;
+	if (ValueType & MCT_Float1)
+	{
+		IntValue_IDX = AddCodeChunk(MCT_UInt1, TEXT("asuint(%s)"), *GetParameterCode(Value));
+	}
+
+	int32 IntBitOffset_IDX = BitOffset;
+	if (BitOffsetType & MCT_Float1)
+	{
+		IntBitOffset_IDX = AddCodeChunk(MCT_UInt1, TEXT("uint(%s)"), *GetParameterCode(BitOffset));
+	}
+
+	return AddCodeChunk(MCT_UInt1, TEXT("(%s >> %s) & %s"), *GetParameterCode(IntValue_IDX), *GetParameterCode(IntBitOffset_IDX), *GetParameterCode(Mask_IDX));
+}
+
 int32 FHLSLMaterialTranslator::ComponentMask(int32 Vector,bool R,bool G,bool B,bool A)
 {
 	if(Vector == INDEX_NONE)
