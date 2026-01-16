@@ -3,20 +3,30 @@
 #include "SubAssemblySection.h"
 
 #include "CineAssembly.h"
-#include "IDetailsView.h"
-#include "MovieSceneSubAssemblySectionCustomization.h"
 
 #define LOCTEXT_NAMESPACE "CineAssemblySchemaSubSection"
 
-FSubAssemblySection::FSubAssemblySection(TSharedPtr<ISequencer> InSequencer, UMovieSceneSubAssemblySection* InSection)
-	: TSubSectionMixin(InSequencer, *CastChecked<UMovieSceneSubSection>(InSection))
-	, MovieSceneSubAssemblySection(InSection)
+FSubAssemblySection::FSubAssemblySection(TSharedPtr<ISequencer> InSequencer, UMovieSceneSubSection& InSectionObject)
+	: TSubSectionMixin(InSequencer, *CastChecked<UMovieSceneSubSection>(&InSectionObject))
+	, SectionObject(InSectionObject)
 {
+	// If the Section's Sequence is owned by a Schema, then this section represents a template for a new sequence, not a reference to an existing one
+	if (UMovieSceneSequence* Sequence = SectionObject.GetSequence())
+	{
+		if (Sequence->GetTypedOuter<UCineAssemblySchema>())
+		{
+			bIsTemplateSection = true;
+		}
+		else
+		{
+			bIsTemplateSection = false;
+		}
+	}
 }
 
 UMovieSceneSection* FSubAssemblySection::GetSectionObject()
 {
-	return MovieSceneSubAssemblySection;
+	return &SectionObject;
 }
 
 FText FSubAssemblySection::GetSectionTitle() const
@@ -39,6 +49,7 @@ TSharedRef<SWidget> FSubAssemblySection::GenerateSectionWidget()
 				.ShouldEvaluateTokens(false)
 				.DisplayTokenIcon(false)
 				.DisplayBorderImage(false)
+				.IsReadOnly(!bIsTemplateSection)
 				.Text(this, &FSubAssemblySection::GetSectionText)
 				.OnTextCommitted(this, &FSubAssemblySection::SetSectionText)
 		]
@@ -53,12 +64,27 @@ TSharedRef<SWidget> FSubAssemblySection::GenerateSectionWidget()
 		];
 }
 
+int32 FSubAssemblySection::OnPaintSection(FSequencerSectionPainter& InPainter) const
+{
+	TSubSectionMixin<>::OnPaintSection(InPainter);
+
+	// Add a specific tint to Template Sections to more easily distinguish them from Reference Sections
+	if (bIsTemplateSection)
+	{
+		const FColor CineAssemblyAssetColor = FColor(229, 45, 113);
+		return InPainter.PaintSectionBackground(CineAssemblyAssetColor);
+	}
+
+	return InPainter.PaintSectionBackground();
+}
+
 FReply FSubAssemblySection::OnSectionDoubleClicked(const FGeometry& SectionGeometry, const FPointerEvent& MouseEvent)
 {
 	// TODO: Check the geometry to determine what double clicking should do.
 	// If double clicking on the Naming Token Textbox, it should allow the user to rename the section.
 	// If double clicking anywhere else, and the Section's sequence is a "Schema Template", then it should open that Schema in a separate window.
-	if (MovieSceneSubAssemblySection->IsTemplateSection())
+
+	if (bIsTemplateSection && (SectionObject.GetSequence() != nullptr))
 	{
 		EditableTextBlock->EnterEditingMode();
 	}
@@ -68,55 +94,51 @@ FReply FSubAssemblySection::OnSectionDoubleClicked(const FGeometry& SectionGeome
 
 FText FSubAssemblySection::GetSectionText() const
 {
-	if (MovieSceneSubAssemblySection->IsTemplateSection())
+	UMovieSceneSequence* Sequence = SectionObject.GetSequence();
+	if (!Sequence)
 	{
-		return MovieSceneSubAssemblySection->NewSequenceName;
+		return FText::GetEmpty();
 	}
 
-	return MovieSceneSubAssemblySection->GetSequence() ? MovieSceneSubAssemblySection->GetSequence()->GetDisplayName() : FText::GetEmpty();
+	if (bIsTemplateSection)
+	{
+		// Template sections will display the (potentially tokenized) name of the assembly template
+		if (UCineAssembly* CineAssembly = Cast<UCineAssembly>(Sequence))
+		{
+			return FText::FromString(CineAssembly->AssemblyName.Template);
+		}
+	}
+
+	// Reference sections simply display the name of the referenced sequence
+	return Sequence->GetDisplayName();
 }
 
 void FSubAssemblySection::SetSectionText(const FText& InText, ETextCommit::Type InCommitType)
 {
-	if (MovieSceneSubAssemblySection->IsTemplateSection())
+	if (UCineAssembly* CineAssembly = Cast<UCineAssembly>(SectionObject.GetSequence()))
 	{
-		MovieSceneSubAssemblySection->NewSequenceName = InText;
+		CineAssembly->AssemblyName.Template = InText.ToString();
 	}
 }
 
 FText FSubAssemblySection::GetOriginText() const
 {
-	if (MovieSceneSubAssemblySection->IsTemplateSection())
+	if (bIsTemplateSection)
 	{
-		if (UObject* TemplateObject = MovieSceneSubAssemblySection->GetAssemblyTemplate())
+		// The origin text of a template section indicates the name of the original sequence that was used as the template
+		if (UCineAssembly* CineAssembly = Cast<UCineAssembly>(SectionObject.GetSequence()))
 		{
-			return FText::Format(LOCTEXT("TemplateOriginText", "from {0}"), FText::FromString(TemplateObject->GetName()));
+			FText TemplateOriginText = CineAssembly->AssemblyName.Resolved;
+			if (!TemplateOriginText.IsEmpty())
+			{
+				return FText::Format(LOCTEXT("TemplateOriginText", "from {0}"), TemplateOriginText);
+			}
 		}
 		return FText::GetEmpty();
 	}
 
 	// The origin text of a reference section simply indicates to the user that the sequence is a reference
 	return LOCTEXT("ReferenceText", "Reference");
-}
-
-void FSubAssemblySection::CustomizePropertiesDetailsView(TSharedRef<IDetailsView> DetailsView, const FSequencerSectionPropertyDetailsViewCustomizationParams& InParams) const
-{
-	DetailsView->RegisterInstancedCustomPropertyLayout(UMovieSceneSubAssemblySection::StaticClass(), FOnGetDetailCustomizationInstance::CreateStatic(&FSubAssemblySectionDetailCustomization::MakeInstance));
-}
-
-void FSubAssemblySection::BuildSectionContextMenu(FMenuBuilder& MenuBuilder, const FGuid& ObjectBinding)
-{
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("RenameAction", "Rename"),
-		LOCTEXT("RenameActionTooltip", "Rename the new sequence that will be created from this section"),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda([this]() { EditableTextBlock->EnterEditingMode(); }),
-			FCanExecuteAction::CreateLambda([this]() { return MovieSceneSubAssemblySection->IsTemplateSection(); })
-		),
-		NAME_None,
-		EUserInterfaceActionType::None
-	);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -71,15 +71,6 @@ void UCineAssemblySchema::PostLoad()
 	}
 }
 
-FString UCineAssemblySchema::GetDefaultAssemblyName() const
-{
-	if (DefaultAssemblyName.IsEmpty())
-	{
-		return TEXT("New") + SchemaName;
-	}
-	return DefaultAssemblyName;
-}
-
 bool UCineAssemblySchema::SupportsRename() const
 {
 	return bSupportsRename;

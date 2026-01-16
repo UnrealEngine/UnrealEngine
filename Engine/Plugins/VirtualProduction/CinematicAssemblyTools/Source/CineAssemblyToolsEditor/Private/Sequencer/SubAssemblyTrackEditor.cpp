@@ -6,7 +6,6 @@
 #include "CineAssemblySchema.h"
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
-#include "MovieSceneSubAssemblySection.h"
 #include "MovieSceneSubAssemblyTrack.h"
 #include "MovieSceneToolsProjectSettings.h"
 #include "MVVM/Extensions/ITrackExtension.h"
@@ -56,8 +55,8 @@ bool FSubAssemblyTrackEditor::SupportsSequence(UMovieSceneSequence* InSequence) 
 
 TSharedRef<ISequencerSection> FSubAssemblyTrackEditor::MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding)
 {
-	UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(&SectionObject);
-	return MakeShared<FSubAssemblySection>(GetSequencer(), SubAssemblySection);
+	UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(&SectionObject);
+	return MakeShared<FSubAssemblySection>(GetSequencer(), *SubSection);
 }
 
 TSharedPtr<SWidget> FSubAssemblyTrackEditor::BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params)
@@ -147,7 +146,7 @@ void FSubAssemblyTrackEditor::AddNewSequenceSubMenu(FMenuBuilder& MenuBuilder, U
 		LOCTEXT("EmptySequence", "Empty Sequence"),
 		LOCTEXT("EmptySequenceTooltip", "Add a new blank Sequence to this track"),
 		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateRaw(this, &FSubAssemblyTrackEditor::AddNewSequenceToTrack, Track, (UObject*)nullptr))
+		FUIAction(FExecuteAction::CreateRaw(this, &FSubAssemblyTrackEditor::AddEmptySequence, Track))
 	);
 }
 
@@ -202,29 +201,16 @@ TSharedRef<SWidget> FSubAssemblyTrackEditor::BuildAssetPicker(UMovieSceneSubAsse
 		];
 }
 
-void FSubAssemblyTrackEditor::AddNewSequenceToTrack(UMovieSceneSubAssemblyTrack* Track, UObject* TemplateObject)
+void FSubAssemblyTrackEditor::AddEmptySequence(UMovieSceneSubAssemblyTrack* Track)
 {
-	// Create a new empty Assembly and add it to the that can be added to the SubAssemblyTrack
-	UCineAssembly* NewAssembly = NewObject<UCineAssembly>();
-	NewAssembly->Initialize();
-
+	UCineAssembly* NewAssembly = CreateCineAssemblyFromTemplate(nullptr);
 	FSubTrackEditor::AddSequenceToTrack(NewAssembly, Track);
-
-	// Find the SubAssemblySection in the Track that was just created (i.e. whose Sequence matches the one just created) and set its Assembly Template to be the input template object
-	for (UMovieSceneSection* Section : Track->GetAllSections())
-	{
-		UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(Section);
-		if (SubAssemblySection->GetSequence() == NewAssembly)
-		{
-			SubAssemblySection->SetAssemblyTemplate(TemplateObject);
-			break;
-		}
-	}
 }
 
 void FSubAssemblyTrackEditor::OnAssetSelectedAsTemplate(const FAssetData& AssetData, UMovieSceneSubAssemblyTrack* Track)
 {
-	AddNewSequenceToTrack(Track, AssetData.GetAsset());
+	UCineAssembly* NewAssembly = CreateCineAssemblyFromTemplate(AssetData.GetAsset());
+	FSubTrackEditor::AddSequenceToTrack(NewAssembly, Track);
 }
 
 void FSubAssemblyTrackEditor::OnAssetEnterPressedAsTemplate(const TArray<FAssetData>& AssetData, UMovieSceneSubAssemblyTrack* Track)
@@ -249,6 +235,43 @@ void FSubAssemblyTrackEditor::OnAssetEnterPressedAsReference(const TArray<FAsset
 	{
 		OnAssetSelectedAsReference(AssetData[0], Track);
 	}
+}
+
+UCineAssembly* FSubAssemblyTrackEditor::CreateCineAssemblyFromTemplate(UObject* TemplateObject)
+{
+	// Get the Schema Template Sequence being edited by the Schema Sequencer, as well as a pointer to the Schema itself
+	UMovieSceneSequence* SchemaTemplateSequence = GetSequencer()->GetFocusedMovieSceneSequence();
+	UCineAssemblySchema* Schema = SchemaTemplateSequence->GetTypedOuter<UCineAssemblySchema>();
+
+	// Create a new Assembly, owned by the Schema, and parented to the Schema Template Sequence
+	UCineAssembly* NewAssembly = NewObject<UCineAssembly>(Schema, NAME_None);
+	NewAssembly->SetParentAssembly(Schema->TemplateSequence);
+
+	if (UCineAssemblySchema* SchemaTemplate = Cast<UCineAssemblySchema>(TemplateObject))
+	{
+		NewAssembly->Initialize();
+		NewAssembly->SetSchema(SchemaTemplate);
+		NewAssembly->AssemblyName.Resolved = FText::FromString(SchemaTemplate->SchemaName);
+	}
+	else if (UCineAssembly* AssemblyTemplate = Cast<UCineAssembly>(TemplateObject))
+	{
+		NewAssembly->InitializeFromTemplate(AssemblyTemplate);
+		NewAssembly->AssemblyName = AssemblyTemplate->AssemblyName;
+	}
+	else if (ULevelSequence* SequenceTemplate = Cast<ULevelSequence>(TemplateObject))
+	{
+		NewAssembly->InitializeFromTemplate(SequenceTemplate);
+		NewAssembly->AssemblyName.Template = SequenceTemplate->GetDisplayName().ToString();
+		NewAssembly->AssemblyName.Resolved = FText::GetEmpty();
+	}
+	else
+	{
+		NewAssembly->Initialize();
+		NewAssembly->AssemblyName.Template = TEXT("NewAssembly");
+		NewAssembly->AssemblyName.Resolved = FText::GetEmpty();
+	}
+
+	return NewAssembly;
 }
 
 #undef LOCTEXT_NAMESPACE

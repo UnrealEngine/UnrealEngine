@@ -73,9 +73,6 @@ public:
 	/** Get the unique ID of this schema */
 	CINEASSEMBLYTOOLS_API FGuid GetSchemaGuid() const;
 
-	/** Get the default name for a new Assembly made from this schema */
-	CINEASSEMBLYTOOLS_API FString GetDefaultAssemblyName() const;
-
 	/** Whether or not this schema can be renamed */
 	CINEASSEMBLYTOOLS_API bool SupportsRename() const;
 
