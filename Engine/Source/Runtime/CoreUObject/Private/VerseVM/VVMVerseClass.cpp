@@ -621,6 +621,7 @@ struct FInitializedPropertyVisitor
 		}
 
 		bool bIsInCDO = true;
+		bool bIsCreatedByCDO = Property->HasAnyPropertyFlags(CPF_RequiredParm);
 
 		const UStruct* OwnerType = PropertyPath.Top().ParentStructType;
 
@@ -631,6 +632,15 @@ struct FInitializedPropertyVisitor
 			if (OwnerObject)
 			{
 				bIsInCDO = OwnerObject->IsInOuter(CDO);
+
+				// When this property has a default, then the property itself is already considered initialized.
+				// However, if the outer CDO has overridden that default, it may contain additional subobjects
+				// that need to be visited, in case they have any required properties.
+				if (!bIsCreatedByCDO)
+				{
+					const UClass* OwnerClass = CastChecked<UClass>(OwnerType);
+					bIsCreatedByCDO = OwnerObject->GetArchetype() == OwnerClass->GetDefaultObject(false);
+				}
 			}
 		}
 
@@ -643,7 +653,7 @@ struct FInitializedPropertyVisitor
 
 		VisitedPropOwners.Add(PropOwner);
 
-		if (bIsInCDO && Property->HasAnyPropertyFlags(CPF_RequiredParm))
+		if (bIsInCDO && bIsCreatedByCDO)
 		{
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 			if (const FVRestValueProperty* VerseProperty = CastField<FVRestValueProperty>(Property))
