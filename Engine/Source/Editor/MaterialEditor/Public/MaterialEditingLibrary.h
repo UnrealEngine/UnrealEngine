@@ -523,8 +523,8 @@ public:
 	static UE_API UMaterialInterface* GetNaniteOverrideMaterial(UMaterialInterface* Material);
 
 private:
-	static UE_API void RecompileMaterialInternal(FMaterialUpdateContext& UpdateContext, UMaterial* Material);
-	static UE_API void UpdateMaterialFunctionInternal(FMaterialUpdateContext& UpdateContext, UMaterialFunctionInterface* MaterialFunction, UMaterial* PreviewMaterial);
+	static void RecompileMaterialInternal(const TArray<UMaterial*>& Material, const FOnItemComplete* OnItemComplete);
+	static void UpdateMaterialFunctionInternal(FMaterialUpdateContext& UpdateContext, UMaterialFunctionInterface* MaterialFunction, UMaterial* PreviewMaterial);
 };
 
 #undef UE_API

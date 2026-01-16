@@ -698,15 +698,10 @@ void UMaterialEditingLibrary::SetBaseMaterialUsage(UMaterial* Material, EMateria
 		return;
 	}
 
-	{
-		FMaterialUpdateContext UpdateContext;
-		Material->SetUsageByFlag(Usage, bValue);
-		RecompileMaterialInternal(UpdateContext, Material);
-	}
+	Material->SetUsageByFlag(Usage, bValue);
+	RecompileMaterialInternal( { Material }, nullptr);
 
 	FEditorSupportDelegates::MaterialUsageFlagsChanged.Broadcast(Material, Usage);
-
-	RebuildMaterialInstanceEditors(Material);
 }
 
 bool UMaterialEditingLibrary::HasMaterialUsageOverride(UMaterialInstanceConstant* MaterialInstance, EMaterialUsage Usage)
@@ -804,32 +799,55 @@ bool UMaterialEditingLibrary::ConnectMaterialExpressions(UMaterialExpression* Fr
 }
 
 
-void UMaterialEditingLibrary::RecompileMaterialInternal(FMaterialUpdateContext& UpdateContext, UMaterial* Material)
+void UMaterialEditingLibrary::RecompileMaterialInternal(const TArray<UMaterial*>& Materials, const FOnItemComplete* OnItemComplete)
 {
-	UpdateContext.AddMaterial(Material);
-
-	// Propagate the change to this material
-	Material->PreEditChange(nullptr);
-	Material->PostEditChange();
-
-	Material->MarkPackageDirty();
-
-	// Force particle components to update their view relevance.
-	for (TObjectIterator<UParticleSystemComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+	// 1. Update all children Material Instances via the update context
 	{
-		It->bIsViewRelevanceDirty = true;
-	}
+		FMaterialUpdateContext UpdateContext;
 
-	// Update parameter names on any child material instances
-	for (TObjectIterator<UMaterialInstance> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
-	{
-		if (It->Parent == Material)
+		for (UMaterial* Material : Materials)
 		{
-			It->UpdateParameterNames();
+			if (ensureAsRuntimeWarning(Material != nullptr))
+			{
+				UpdateContext.AddMaterial(Material);
+
+				// Propagate the change to this material
+				Material->PreEditChange(nullptr);
+				Material->PostEditChange();
+
+				Material->MarkPackageDirty();
+
+				// Force particle components to update their view relevance.
+				for (TObjectIterator<UParticleSystemComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+				{
+					It->bIsViewRelevanceDirty = true;
+				}
+
+				// Update parameter names on any child material instances
+				for (TObjectIterator<UMaterialInstance> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+				{
+					if (It->Parent == Material)
+					{
+						It->UpdateParameterNames();
+					}
+				}
+
+				if (OnItemComplete)
+				{
+					OnItemComplete->Execute();
+				}
+			}
 		}
 	}
 
-	UMaterialEditingLibrary::RebuildMaterialInstanceEditors(Material);
+	// 2. Once the MIs are updated, update the opened MI Editors.
+	for (UMaterial* Material : Materials)
+	{
+		if (Material)
+		{
+			UMaterialEditingLibrary::RebuildMaterialInstanceEditors(Material);
+		}
+	}
 }
 
 void UMaterialEditingLibrary::RecompileMaterial(UMaterial* Material)
@@ -839,12 +857,7 @@ void UMaterialEditingLibrary::RecompileMaterial(UMaterial* Material)
 		return;
 	}
 
-	{
-		// Create a material update context so we can safely update materials using this function.
-		FMaterialUpdateContext UpdateContext;
-
-		RecompileMaterialInternal(UpdateContext, Material);
-	}
+	RecompileMaterialInternal( { Material }, nullptr);
 
 	// Update the world's viewports
 	FEditorDelegates::RefreshEditor.Broadcast();
@@ -861,19 +874,7 @@ void UMaterialEditingLibrary::RecompileMaterials(TArray<UMaterial*>& Materials, 
 		return;
 	}
 
-	{
-		// Create a material update context so we can safely update materials using this function.
-		FMaterialUpdateContext UpdateContext;
-
-		for (UMaterial* Material : Materials)
-		{
-			if (ensureAsRuntimeWarning(Material != nullptr))
-			{
-				RecompileMaterialInternal(UpdateContext, Material);
-				OnItemComplete.Execute();
-			}
-		}
-	}
+	RecompileMaterialInternal(Materials, &OnItemComplete);
 
 	// Update the world's viewports
 	FEditorDelegates::RefreshEditor.Broadcast();
