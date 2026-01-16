@@ -66,7 +66,11 @@ void FModularFeatures::RegisterModularFeature( const FName Type, IModularFeature
 
 void FModularFeatures::UnregisterModularFeature( const FName Type, IModularFeature* ModularFeature )
 {
-	check(ModularFeature != nullptr);
+	if(ModularFeature == nullptr)
+	{
+		return;
+	}
+
 	check(Type.IsValid());
 
 	UE::TScopeLock ScopeLock(ModularFeaturesMapCriticalSection);
