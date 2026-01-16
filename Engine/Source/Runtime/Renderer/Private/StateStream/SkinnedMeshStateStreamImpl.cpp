@@ -5,6 +5,7 @@
 #include "Rendering/RenderCommandPipes.h"
 #include "ScenePrivate.h"
 #include "SkeletalMeshSceneProxy.h"
+#include "SkeletalMeshUpdater.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "StateStreamCreator.h"
@@ -201,8 +202,18 @@ void FSkinnedMeshStateStreamImpl::Render_OnDestroy(const FSkinnedMeshStaticState
 {
 	if (Object)
 	{
+		Object->MeshObject->ReleaseResources();
 		Object->Release();
+		Object = nullptr;
 	}
+}
+
+void FSkinnedMeshStateStreamImpl::Render_PostUpdate()
+{
+	TStateStream<FSkinnedMeshStateStreamSettings>::Render_PostUpdate();
+
+	// TODO: Get rid of this entirely.. no need to create these queues of stuff when it can be done directly render side
+	Scene.GetSkeletalMeshUpdater()->PushChangesToStream();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

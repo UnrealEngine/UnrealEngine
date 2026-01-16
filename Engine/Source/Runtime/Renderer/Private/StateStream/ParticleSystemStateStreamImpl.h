@@ -148,6 +148,7 @@ public:
 	virtual void Render_PostUpdate() override {}
 	virtual void Render_Exit() override {}
 	virtual void Render_GarbageCollect() override {}
+	virtual void Render_Enable(bool Enable) override {};
 	virtual uint32 GetId() override { return ParticleSystemStateStreamId; }
 
 	FParticleSystemStateStreamCascade* CascadeBackend = nullptr;

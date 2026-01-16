@@ -22,6 +22,7 @@ public:
 	virtual void Render_PostUpdate() = 0;
 	virtual void Render_Exit() = 0;
 	virtual void Render_GarbageCollect() = 0;
+	virtual void Render_Enable(bool Enable) = 0;
 
 	virtual uint32 GetId() = 0;
 

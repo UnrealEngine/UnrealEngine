@@ -61,6 +61,7 @@ public:
 	virtual void Render_PostUpdate() override;
 	virtual void Render_Exit() override;
 	virtual void Render_GarbageCollect() override;
+	virtual void Render_Enable(bool enable) override;
 
 	virtual const TCHAR* GetDebugName() override;
 	virtual void DebugRender(IStateStreamDebugRenderer& Renderer) override;
@@ -138,6 +139,8 @@ private:
 
 	FTick* RendTick = nullptr; // Last used tick for rendering.
 	StateStreamTime RendTime = 0; // Last used time for rendering
+	bool RendEnabledRequested = true;
+	bool RendEnabled = true;
 
 	TArray<FInstance*> DeferredDestroys;
 
@@ -356,8 +359,69 @@ uint32 TStateStream<Settings>::GetId()
 template<typename Settings>
 void TStateStream<Settings>::Render_Update(StateStreamTime AbsoluteTime)
 {
-	if (!NewestAvailableTick || AbsoluteTime == RendTime)
+	bool Requested = RendEnabledRequested;
+	if (Requested != RendEnabled)
+	{
+		RendEnabled = Requested;
+		if (RendEnabled)
+		{
+			// Figure out which tick to use and recreate instances
+			check(NewestAvailableTick);
+			FTick* Tick = NewestAvailableTick;
+			while (true)
+			{
+				if (AbsoluteTime >= Tick->Time || !Tick->PrevTick)
+				{
+					break;
+				}
+				Tick = Tick->PrevTick;
+			}
+
+			RendTick = Tick;
+			RendTime = AbsoluteTime;
+
+			for (uint32 InstanceIndex = 0, E = RendTick->DynamicStates.Num(); InstanceIndex != E; ++InstanceIndex)
+			{
+				FInstance& Instance = Instances[InstanceIndex];
+				if (Instance.CreateTick > Tick->Index || Instance.DeleteTick <= Tick->Index)
+				{
+					continue;
+				}
+				check(!Instance.RendDynamicState.IsSet());
+				uint32 DynamicStateIndex = Tick->DynamicStates[InstanceIndex];
+				FStateStreamCopyContext Context;
+				Instance.RendDynamicState.Emplace(Context, DynamicStates[DynamicStateIndex]);
+				Render_OnCreateInline(Instance.StaticState, *Instance.RendDynamicState, Instance.UserData, false);
+			}
+		}
+		else if (RendTick)
+		{
+			// Cleanup all instances
+			for (uint32 InstanceIndex = 0, E = RendTick->DynamicStates.Num(); InstanceIndex != E; ++InstanceIndex)
+			{
+				FInstance& Instance = Instances[InstanceIndex];
+				if (!Instance.RendDynamicState)
+				{
+					continue;
+				}
+				Render_OnDestroyInline(Instance.StaticState, *Instance.RendDynamicState, Instance.UserData);
+				Instance.RendDynamicState.Reset();
+				checkf(!Instance.UserData, TEXT("Make sure to clear UserData in Render_OnDestroy"));
+			}
+			RendTick = nullptr;
+		}
 		return;
+	}
+	else if (!RendEnabled)
+	{
+		return;
+	}
+
+	if (!NewestAvailableTick || AbsoluteTime == RendTime)
+	{
+		return;
+	}
+
 	check(AbsoluteTime > RendTime); // Only play forward for now
 
 	uint32 PrevTick = 0;
@@ -429,6 +493,7 @@ void TStateStream<Settings>::Render_PostUpdate()
 	{
 		Render_OnDestroyInline(Instance->StaticState, *Instance->RendDynamicState, Instance->UserData);
 		Instance->RendDynamicState.Reset();
+		checkf(!Instance->UserData, TEXT("Make sure to clear UserData in Render_OnDestroy"));
 	}
 	DeferredDestroys.SetNum(0);
 }
@@ -456,6 +521,9 @@ void TStateStream<Settings>::Render_GarbageCollect()
 	if (RendTick && RendTick->Time != RendTime && RendTick->PrevTick)
 		RendTickUsed = RendTick->PrevTick;
 	
+	if (!RendTickUsed)
+		RendTickUsed = OldestAvailableTick->NextTick;
+
 	FTick* Tick = OldestAvailableTick;
 	while (Tick != RendTickUsed)
 	{
@@ -508,6 +576,12 @@ void TStateStream<Settings>::Render_GarbageCollect()
 	}
 	OldestAvailableTick = Tick;
 
+}
+
+template<typename Settings>
+void TStateStream<Settings>::Render_Enable(bool Enable)
+{
+	RendEnabledRequested = Enable;
 }
 
 template<typename Settings>
@@ -655,6 +729,7 @@ void TStateStream<Settings>::ApplyChanges(const FTick& Tick, StateStreamTime Tim
 	{
 		Render_OnDestroyInline(Instance->StaticState, *Instance->RendDynamicState, Instance->UserData);
 		Instance->RendDynamicState.Reset();
+		checkf(!Instance->UserData, TEXT("Make sure to clear UserData in Render_OnDestroy"));
 	}
 }
 

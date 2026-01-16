@@ -125,6 +125,7 @@ void FStaticMeshStateStreamImpl::Render_OnDestroy(const FStaticMeshStaticState& 
 	if (UserData)
 	{
 		UserData->Release();
+		UserData = nullptr;
 	}
 }
 

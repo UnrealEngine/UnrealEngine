@@ -4,6 +4,8 @@
 #include "StateStreamCreator.h"
 #include "StateStreamDebugRenderer.h"
 
+#define STATE_STREAM_DEBUG_CREATE_DESTROY 0
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FStateStreamManagerImpl::Game_BeginTick()
@@ -74,6 +76,15 @@ void FStateStreamManagerImpl::Render_RegisterDependency(IStateStream& From, ISta
 
 void FStateStreamManagerImpl::Render_Update(double AbsoluteTime)
 {
+#if STATE_STREAM_DEBUG_CREATE_DESTROY
+	static uint32 Counter = 0;
+	++Counter;
+	for (const StateStreamRec& Rec : StateStreams)
+	{
+		Rec.Stream->Render_Enable(((Counter/100) % 2) ? true : false);
+	}
+#endif
+
 	for (const StateStreamRec& Rec : StateStreams)
 	{
 		Rec.Stream->Render_Update(AbsoluteTime);
