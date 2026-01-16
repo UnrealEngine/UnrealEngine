@@ -32,6 +32,52 @@ public:
 	FDataflowTextureTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
+/*
+* Get a texture asset
+*/
+USTRUCT(meta = (DataflowTerminal))
+struct FDataflowGetTextureAssetNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowGetTextureAssetNode, "GetTextureAsset", "Image", "")
+
+private:
+	UPROPERTY(EditAnywhere, Category = Asset, meta = (DataflowOutput))
+	TObjectPtr<UTexture2D> TextureAsset = nullptr;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FDataflowGetTextureAssetNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+	virtual bool SupportsAssetProperty(UObject* Asset) const override;
+	virtual void SetAssetProperty(UObject* Asset) override;
+};
+
+/*
+* Get a texture asset from a path
+*/
+USTRUCT(meta = (DataflowTerminal))
+struct FDataflowGetTextureAssetFromPathNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowGetTextureAssetFromPathNode, "GetTextureAssetFromPath", "Image", "Path String")
+
+private:
+	UPROPERTY(EditAnywhere, Category = Asset, meta = (DataflowInput))
+	FString TexturePath;
+
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<UTexture2D> TextureAsset = nullptr;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FDataflowGetTextureAssetFromPathNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+	virtual bool SupportsAssetProperty(UObject* Asset) const override;
+	virtual void SetAssetProperty(UObject* Asset) override;
+};
 
 /**
 * Import a texture asset as an image. Texture must have CPU availability.
