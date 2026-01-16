@@ -870,7 +870,10 @@ void UCustomizableInstancePrivate::TickUpdateCloseCustomizableObjects(UCustomiza
 	{
 		if (ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get())
 		{
-			EditorModule->CompileCustomizableObject(*Object, nullptr, true, false);
+			FCompileParams CompileParams;
+			CompileParams.bSkipIfCompiled = true;
+			
+			EditorModule->CompileCustomizableObject(*Object, &CompileParams, true, false);
 		}
 	}
 #endif
