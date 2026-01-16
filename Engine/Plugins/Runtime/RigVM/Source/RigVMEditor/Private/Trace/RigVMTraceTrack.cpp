@@ -4,6 +4,7 @@
 #include "RigVMTraceProvider.h"
 #include "RigVMTraceAnalyzer.h"
 #include "DetailLayoutBuilder.h"
+#include "RigVMHost.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 
@@ -262,8 +263,7 @@ TConstArrayView<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>> FRewindDebugge
 
 FName FRewindDebuggerRigVMTrackCreator::GetTargetTypeNameInternal() const
 {
-	static const FLazyName RigVMHostName("RigVMHost");
-	return RigVMHostName;
+	return URigVMHost::StaticClass()->GetFName();
 }
 	
 FName FRewindDebuggerRigVMTrackCreator::GetNameInternal() const

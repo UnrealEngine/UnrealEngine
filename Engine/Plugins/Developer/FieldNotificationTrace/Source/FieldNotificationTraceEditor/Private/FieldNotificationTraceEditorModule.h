@@ -27,7 +27,9 @@ public:
 private:
 	FRewindDebuggerExtension RewindDebuggerExtension;
 	FRewindDebuggerRuntimeExtension RewindDebuggerRuntimeExtension;
+#if WITH_ENGINE
 	FTracksCreator TrackCreator;
+#endif // WITH_ENGINE 
 	FTraceServiceModule TraceModule;
 };
 

@@ -97,6 +97,7 @@ namespace RewindDebugger
 	};
 
 
+#if WITH_ENGINE
 	// The creator for the external morph set track.
 	class FExternalMorphSetGroupTrackCreator
 		: public IRewindDebuggerTrackCreator
@@ -110,5 +111,6 @@ namespace RewindDebugger
 		virtual bool HasDebugInfoInternal(const FObjectId& InObjectId) const override;
 		// ~END IRewindDebuggerTrackCreator overrides.
 	};
+#endif // WITH_ENGINE
 
 }	// namespace RewindDebugger

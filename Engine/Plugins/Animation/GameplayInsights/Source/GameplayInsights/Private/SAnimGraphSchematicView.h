@@ -139,6 +139,7 @@ private:
 	uint64 AnimInstanceId;
 };
 
+#if WITH_ENGINE
 class FAnimGraphSchematicTrackCreator : public RewindDebugger::IRewindDebuggerTrackCreator
 {
 public:
@@ -148,3 +149,4 @@ public:
 	virtual TSharedPtr<RewindDebugger::FRewindDebuggerTrack> CreateTrackInternal(const RewindDebugger::FObjectId& InObjectId) const override;
 	virtual bool HasDebugInfoInternal(const RewindDebugger::FObjectId& InObjectId) const override;
 };
+#endif // WITH_ENGINE

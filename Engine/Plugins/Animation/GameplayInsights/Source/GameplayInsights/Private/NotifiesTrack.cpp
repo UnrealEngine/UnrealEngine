@@ -6,6 +6,9 @@
 #include "GameplayProvider.h"
 #include "AnimationProvider.h"
 #include "SNotifiesView.h"
+#if WITH_ENGINE
+#include "Animation/AnimInstance.h"
+#endif // WITH_ENGINE
 
 #define LOCTEXT_NAMESPACE "NotifiesTrack"
 
@@ -151,11 +154,10 @@ TSharedPtr<SWidget> FNotifyTrack::GetTimelineViewInternal()
 }
 
 static const FName NotifiesName("Notifies");
-
+#if WITH_ENGINE
 FName FNotifiesTrackCreator::GetTargetTypeNameInternal() const
 {
-	static const FName AnimInstanceName("AnimInstance");
-	return AnimInstanceName;
+	return UAnimInstance::StaticClass()->GetFName();
 }
 	
 FName FNotifiesTrackCreator::GetNameInternal() const
@@ -168,12 +170,11 @@ void FNotifiesTrackCreator::GetTrackTypesInternal(TArray<FRewindDebuggerTrackTyp
 	Types.Add({ NotifiesName, LOCTEXT("Notifies", "Notifies") });
 }
 
-
 TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FNotifiesTrackCreator::CreateTrackInternal(const FObjectId& InObjectId) const
 {
 	return MakeShared<RewindDebugger::FNotifiesTrack>(InObjectId.GetMainId());
 }
-
+#endif // WITH_ENGINE
 		
 FNotifiesTrack::FNotifiesTrack(uint64 InObjectId) :
 	ObjectId(InObjectId)
@@ -261,6 +262,7 @@ TConstArrayView<TSharedPtr<FRewindDebuggerTrack>> FNotifiesTrack::GetChildrenInt
 	return MakeConstArrayView<TSharedPtr<FRewindDebuggerTrack>>(reinterpret_cast<const TSharedPtr<FRewindDebuggerTrack>*>(Children.GetData()), Children.Num());
 }
 
+#if WITH_ENGINE
 bool FNotifiesTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FNotifiesTrack::HasDebugInfoInternal);
@@ -277,7 +279,7 @@ bool FNotifiesTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) co
 	}
 	return bHasData;
 }
-
+#endif // WITH_ENGINE
 	
 }
 

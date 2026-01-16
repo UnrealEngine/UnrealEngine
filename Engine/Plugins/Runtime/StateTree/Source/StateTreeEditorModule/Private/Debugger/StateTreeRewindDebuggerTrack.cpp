@@ -56,8 +56,7 @@ bool FRewindDebuggerTrackCreator::IsCreatingPrimaryChildTrackInternal() const
 
 FName FRewindDebuggerTrackCreator::GetTargetTypeNameInternal() const
 {
-	static const FName AssociatedObjectName("StateTreeInstanceData");
-	return AssociatedObjectName;
+	return FStateTreeInstanceData::StaticStruct()->GetFName();
 }
 
 //----------------------------------------------------------------------//

@@ -376,13 +376,18 @@ bool FMontageTrack::HandleDoubleClickInternal()
 	return false;
 }
 
-FName FMontagesTrackCreator::GetTargetTypeNameInternal() const
+static const FName MontagesName("Montages");
+FName FMontagesTrack::GetNameInternal() const
 {
-	static const FName TargetTypeName = "AnimInstance";
-	return TargetTypeName;
+	return MontagesName;
 }
 
-static const FName MontagesName("Montages");
+#if WITH_ENGINE
+FName FMontagesTrackCreator::GetTargetTypeNameInternal() const
+{
+	return UAnimInstance::StaticClass()->GetFName();
+}
+
 FName FMontagesTrackCreator::GetNameInternal() const
 {
 	return MontagesName;
@@ -391,11 +396,6 @@ FName FMontagesTrackCreator::GetNameInternal() const
 void FMontagesTrackCreator::GetTrackTypesInternal(TArray<FRewindDebuggerTrackType>& Types) const 
 {
 	Types.Add({MontagesName, LOCTEXT("Montages", "Montages")});
-}
-	
-FName FMontagesTrack::GetNameInternal() const
-{
-	return MontagesName;
 }
 
 TSharedPtr<RewindDebugger::FRewindDebuggerTrack> FMontagesTrackCreator::CreateTrackInternal(const FObjectId& InObjectId) const
@@ -419,6 +419,7 @@ bool FMontagesTrackCreator::HasDebugInfoInternal(const FObjectId& InObjectId) co
 	
 	return bHasData;
 }
+#endif // WITH_ENGINE
 
 }
 #undef LOCTEXT_NAMESPACE

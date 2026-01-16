@@ -14,6 +14,7 @@
 #include "Modules/ModuleManager.h"
 #include "ObjectAsTraceIdProxyArchiveReader.h"
 #include "PropertyEditorModule.h"
+#include "UAFAssetInstance.h"
 #include "Serialization/MemoryReader.h"
 #include "StructUtils/PropertyBag.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -27,8 +28,7 @@ static const FName AnimNextModulesName("AnimNextModules");
 
 FName FAnimNextModuleTrackCreator::GetTargetTypeNameInternal() const
 {
-	static const FName ObjectName("UAFAssetInstance");
-	return ObjectName;
+	return FUAFAssetInstance::StaticStruct()->GetFName();
 }
 
 FText FAnimNextModuleTrack::GetDisplayNameInternal() const
