@@ -66,6 +66,11 @@
 			"Name": "ColorGrading",
 			"TargetAllowList": [ "Editor" ],
 			"Enabled": true
+		},
+		{
+			"Name": "EditorScriptingUtilities",
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
 		}
 	]
 }
