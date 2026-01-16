@@ -7,6 +7,7 @@ import React, { useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useBackend } from "../backend";
 import { GetLabelStateResponse, GetStepResponse, JobData, JobState, JobStepOutcome, LabelOutcome, LabelState, StepData, StreamData } from "../backend/Api";
+import { CommitCache } from "../backend/CommitCache";
 import dashboard from "../backend/Dashboard";
 import { JobHandler } from "../backend/JobHandler";
 import { filterJob, JobFilterSimple } from "../base/utilities/filter";
@@ -55,7 +56,8 @@ const customStyles = mergeStyleSets({
 });
 
 
-const jobHandler = new JobHandler(true, 300);
+const commitCache = new CommitCache();
+const jobHandler = new JobHandler(true, 300, commitCache);
 
 const JobFilterPanel: React.FC = () => {
 
@@ -85,6 +87,7 @@ const JobViewAllInner: React.FC<{ filter: JobFilterSimple }> = observer(({ filte
    // subscribe
    if (jobHandler.updated) { }
    if (jobFilter.updated) { }
+   if (commitCache.updated) { }
 
    const stream = projectStore.streamById(streamId);
 
@@ -291,8 +294,8 @@ const JobViewAllInner: React.FC<{ filter: JobFilterSimple }> = observer(({ filte
       }
 
       if (column!.name === "Change") {
-
-         return <ChangeButton job={job} />;
+         const commit = streamId ? commitCache.getCommit(streamId, job.change!) : undefined;
+         return <ChangeButton job={job} commit={commit} />;
 
       }
 

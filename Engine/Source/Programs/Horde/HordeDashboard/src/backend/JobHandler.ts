@@ -4,6 +4,7 @@ import { action, makeObservable, observable } from 'mobx';
 import moment from 'moment';
 import backend from '../backend';
 import { JobData, JobState, JobStepOutcome, JobStreamQuery, StreamData } from '../backend/Api';
+import { CommitCache } from './CommitCache';
 
 export type FilterStatus = "Running" | "Complete" | "Succeeded" | "Failed" | "Cancelled" | "Waiting";
 
@@ -12,10 +13,11 @@ const jobsRefreshTime = 10000;
 
 export class JobHandler {
 
-    constructor(includeBatches: boolean = false, jobLimit?: number) {
+    constructor(includeBatches: boolean = false, jobLimit?: number, commitCache?: CommitCache) {
         makeObservable(this);
         this.includeBatches = includeBatches;
         this.jobLimit = jobLimit;
+        this.commitCache = commitCache;
     }
 
 
@@ -172,6 +174,12 @@ export class JobHandler {
                 wasUpdated = true;
             }
 
+            // Populate commit cache with change numbers from jobs
+            if (this.commitCache && this.stream) {
+                const changes = [...new Set(this.jobs.map(j => j.change).filter(change => !!change))] as number[];
+                await this.commitCache.set(this.stream.id, changes);
+            }
+
         } catch (reason) {
             console.log(reason);
         } finally {
@@ -299,6 +307,7 @@ export class JobHandler {
     private preflightStartedByUserId?: string;
 
     private jobLimit?: number;
+    private commitCache?: CommitCache;
 
     initial = true;
 

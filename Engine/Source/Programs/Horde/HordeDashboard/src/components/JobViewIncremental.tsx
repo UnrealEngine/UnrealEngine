@@ -43,8 +43,8 @@ type JobGroup = {
 }
 
 const commitCache = new CommitCache();
+const jobHandler = new JobHandler(false, undefined, commitCache);
 
- 
 const buildColumns = (jobTab: JobsTabData, streamId: string): IColumn[] => {
 
    const startedByName = jobTab.showNames ? "Started By" : "Change";
@@ -178,8 +178,6 @@ const sortJobGroups = (items: JobItem[]): [JobItem[], JobGroup[]] => {
    return [nitems, groups];
 };
 
-const jobHandler = new JobHandler();
-
 const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ tab, filter }) => {
 
    const { streamId } = useParams<{ streamId: string }>();
@@ -242,9 +240,6 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ 
 
       return filterJob(j, filter.filterKeyword, additionKeywords)
    });
-
-   const changes = jobs.map(j => j.change).filter(change => !!change) as number[];
-   commitCache.set(streamId, changes);
 
    jobItems = jobs.map(j => {
 

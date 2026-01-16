@@ -7,6 +7,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useBackend } from '../backend';
 import { GetJobsTabLabelColumnResponse, GetJobsTabParameterColumnResponse, GetLabelStateResponse, JobData, JobsTabColumnType, JobsTabData, JobState, LabelOutcome, LabelState, StreamData } from '../backend/Api';
+import { CommitCache } from '../backend/CommitCache';
 import dashboard from '../backend/Dashboard';
 import { JobHandler } from '../backend/JobHandler';
 import { filterJob, JobFilterSimple } from '../base/utilities/filter';
@@ -174,7 +175,8 @@ const sortJobGroups = (items: JobItem[]): [JobItem[], JobGroup[]] => {
    return [nitems, groups];
 };
 
-const jobHandler = new JobHandler();
+const commitCache = new CommitCache();
+const jobHandler = new JobHandler(false, undefined, commitCache);
 
 const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ tab, filter }) => {
 
@@ -199,6 +201,7 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ 
 
    // @todo: this pattern is becoming annoying, have to reference once in render for observable to see
    if (jobHandler.updated) { }
+   if (commitCache.updated) { }
 
    if (!streamId || !stream || !projectStore.streamById(streamId)) {
       console.error("bad stream id setting up JobList");
@@ -437,7 +440,7 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ 
 
    };
 
-   function onRenderItemColumnInner(item: JobItem, index?: number, column?: IColumn) {
+   function onRenderItemColumnInner(item: JobItem, _index?: number, column?: IColumn) {
 
       const fieldContent = item[column!.fieldName as keyof JobItem] as string;
 
@@ -480,10 +483,12 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple }> = observer(({ 
 
       }
 
+      const commit = streamId ? commitCache.getCommit(streamId, item.job.change!) : undefined;
+
       switch (column!.key) {
 
          case 'Change':
-            return <ChangeButton job={item.job} />;
+            return <ChangeButton job={item.job} commit={commit} />;
 
          case 'Status':
             return <Stack style={style} verticalAlign="center" verticalFill={true} horizontalAlign={"center"}>{renderDetailStatus(item.job)}</Stack>;
