@@ -581,20 +581,6 @@ void URecastNavMeshDataChunk::GetTiles(const FPImplRecastNavMesh* NavMeshImpl, c
 }
 #endif // WITH_RECAST
 
-// Deprecated
-void URecastNavMeshDataChunk::GetTilesBounds(const FPImplRecastNavMesh& NavMeshImpl, const TArray<int32>& TileIndices, FBox& OutBounds) const
-{
-	OutBounds.Init();
-#if WITH_RECAST
-	TArray<uint32> TileUnsignedIndices;
-	TileUnsignedIndices.Append(TileIndices);
-
-	TArray<FNavTileRef> TileRefs;
-	FNavTileRef::DeprecatedMakeTileRefsFromTileIds(&NavMeshImpl, TileUnsignedIndices, TileRefs);
-	GetTilesBounds(NavMeshImpl, TileRefs, OutBounds);
-#endif // WITH_RECAST
-}
-
 #if WITH_RECAST
 void URecastNavMeshDataChunk::GetTilesBounds(const FPImplRecastNavMesh& NavMeshImpl, const TArray<FNavTileRef>& TileRefs, FBox& OutBounds) const
 {

@@ -99,10 +99,6 @@ class URecastNavMeshDataChunk : public UNavigationDataChunk
 	/** Const accessor to the list of tiles in the data chunk. */
 	const TArray<FRecastTileData>& GetTiles() const { return Tiles; }
 
-	/** Returns the AABB for the given tiles. */
-	UE_DEPRECATED(5.5, "Use the version of this function that takes an array of FNavTileRefs instead.")
-	NAVIGATIONSYSTEM_API void GetTilesBounds(const FPImplRecastNavMesh& NavMeshImpl, const TArray<int32>& TileIndices, FBox& OutBounds) const;
-
 #if WITH_RECAST
 	/** Returns the AABB for the given tiles. */
 	NAVIGATIONSYSTEM_API void GetTilesBounds(const FPImplRecastNavMesh& NavMeshImpl, const TArray<FNavTileRef>& TileRefs, FBox& OutBounds) const;

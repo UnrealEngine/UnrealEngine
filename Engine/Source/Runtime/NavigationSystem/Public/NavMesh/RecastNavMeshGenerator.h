@@ -512,40 +512,6 @@ protected:
 #endif
 
 	/** Deprecated functions */
-	UE_DEPRECATED(5.5, "Use the new version without RasterContext instead.")
-	NAVIGATIONSYSTEM_API bool CreateHeightField(FNavMeshBuildContext& BuildContext, FTileRasterizationContext& RasterContext);
-	UE_DEPRECATED(5.5, "Use the new version without RasterContext instead.")
-	NAVIGATIONSYSTEM_API void GenerateRecastFilter(FNavMeshBuildContext& BuildContext, FTileRasterizationContext& RasterContext);
-	UE_DEPRECATED(5.5, "Use the new version without RasterContext instead.")
-	NAVIGATIONSYSTEM_API ETimeSliceWorkResult GenerateRecastFilterTimeSliced(FNavMeshBuildContext& BuildContext, FTileRasterizationContext& RasterContext);
-	UE_DEPRECATED(5.5, "Use the new version without RasterContext instead.")
-	NAVIGATIONSYSTEM_API bool BuildCompactHeightField(FNavMeshBuildContext& BuildContext, FTileRasterizationContext& RasterContext);
-	UE_DEPRECATED(5.5, "Use the new version without RasterContext instead.")
-	NAVIGATIONSYSTEM_API bool RecastErodeWalkable(FNavMeshBuildContext& BuildContext, FTileRasterizationContext& RasterContext);
-	UE_DEPRECATED(5.5, "This function was not handling the indices order correctly and is replaced by RasterizeGeometryTransformCoordsAndFlipIndices.")
-	NAVIGATIONSYSTEM_API void RasterizeGeometryTransformCoords(const TArray<FVector::FReal>& Coords, const FTransform& LocalToWorld);
-	UE_DEPRECATED(5.5, "Use the overload with dtLinkBuilderData instead.")
-	NAVIGATIONSYSTEM_API virtual bool GenerateCompressedLayers(FNavMeshBuildContext& BuildContext);
-	UE_DEPRECATED(5.5, "Use the overload with dtLinkBuilderData instead.")
-	NAVIGATIONSYSTEM_API bool GenerateNavigationDataLayer(FNavMeshBuildContext& BuildContext, FTileCacheCompressor& TileCompressor, FTileCacheAllocator& GenNavAllocator, FTileGenerationContext& GenerationContext, int32 LayerIdx);
-	UE_DEPRECATED(5.5, "Use the overload with dtLinkBuilderData instead.")
-	NAVIGATIONSYSTEM_API ETimeSliceWorkResult GenerateNavigationDataTimeSliced(FNavMeshBuildContext& BuildContext);
-	UE_DEPRECATED(5.5, "Use the overload with dtLinkBuilderData instead.")
-	NAVIGATIONSYSTEM_API bool GenerateNavigationData(FNavMeshBuildContext& BuildContext);
-	UE_DEPRECATED(5.5, "Use the version taking a const reference on FNavigationRelevantData.")
-	NAVIGATIONSYSTEM_API void ValidateAndAppendGeometry(const TSharedRef<FNavigationRelevantData, ESPMode::ThreadSafe>& ElementData, const FCompositeNavModifier& InModifier);
-	UE_DEPRECATED(5.6, "Please use the overload with the added CoordBounds.")
-	NAVIGATIONSYSTEM_API ETimeSliceWorkResult RasterizeGeometryRecastTimeSliced(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext);
-	UE_DEPRECATED(5.6, "Please use the overload with the added CoordBounds.")
-	NAVIGATIONSYSTEM_API void RasterizeGeometryRecast(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext);
-	UE_DEPRECATED(5.6, "Please use the overload with the added CoordBounds.")
-	NAVIGATIONSYSTEM_API void RasterizeGeometryTransformCoordsAndFlipIndices(const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FTransform& LocalToWorld);
-	UE_DEPRECATED(5.6, "Please use the overload with the added CoordBounds.")
-	NAVIGATIONSYSTEM_API ETimeSliceWorkResult RasterizeGeometryTimeSliced(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FTransform& LocalToWorld, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext);
-	UE_DEPRECATED(5.6, "Please use the overload with the added CoordBounds.")
-	NAVIGATIONSYSTEM_API void RasterizeGeometry(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FTransform& LocalToWorld, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext);
-	UE_DEPRECATED(5.6, "Please use the overload with the added RecastBounds.")
-	NAVIGATIONSYSTEM_API void PrepareVoxelCache(const TNavStatArray<uint8>& RawCollisionCache, const FCompositeNavModifier& InModifier, TNavStatArray<rcSpanCache>& SpanData);
 	UE_DEPRECATED(5.8, "Please use the overload with the added BuildContext.")
 	NAVIGATIONSYSTEM_API void MarkDynamicAreas(dtTileCacheLayer& Layer);
 	UE_DEPRECATED(5.8, "Please use the overload with the added BuildContext.")
@@ -869,38 +835,6 @@ public:
 	NAVIGATIONSYSTEM_API virtual void GrabDebugSnapshot(struct FVisualLogEntry* Snapshot, const FBox& BoundingBox, const FName& CategoryName, ELogVerbosity::Type Verbosity) const override;
 #endif
 
-	UE_DEPRECATED(5.5, "Use FRecastGeometryExport::ExportElementGeometry.")
-	static NAVIGATIONSYSTEM_API void ExportNavRelevantObjectGeometry(INavRelevantInterface& InOutNavRelevantInterface, FNavigationRelevantData& OutData);
-	UE_DEPRECATED(5.5, "Use FRecastGeometryExport::ExportVertexSoupGeometry.")
-	static NAVIGATIONSYSTEM_API void ExportVertexSoupGeometry(const TArray<FVector>& InVerts, FNavigationRelevantData& OutData);
-
-	UE_DEPRECATED(5.5, "Use FRecastGeometryExport::ExportRigidBodyGeometry.")
-	static NAVIGATIONSYSTEM_API void ExportRigidBodyGeometry(UBodySetup& InOutBodySetup,
-		TNavStatArray<FVector>& OutVertexBuffer,
-		TNavStatArray<int32>& OutIndexBuffer,
-		FBox& OutBounds,
-		const FTransform& LocalToWorld = FTransform::Identity);
-
-	UE_DEPRECATED(5.5, "Use FRecastGeometryExport::ExportRigidBodyGeometry.")
-	static NAVIGATIONSYSTEM_API void ExportRigidBodyGeometry(
-		UBodySetup& InOutBodySetup,
-		TNavStatArray<FVector>& OutTriMeshVertexBuffer,
-		TNavStatArray<int32>& OutTriMeshIndexBuffer,
-		TNavStatArray<FVector>& OutConvexVertexBuffer,
-		TNavStatArray<int32>& OutConvexIndexBuffer,
-		TNavStatArray<int32>& OutShapeBuffer,
-		FBox& OutBounds,
-		const FTransform& LocalToWorld = FTransform::Identity);
-
-	UE_DEPRECATED(5.5, "Use FRecastGeometryExport::ExportAggregatedGeometry.")
-	static NAVIGATIONSYSTEM_API void ExportAggregatedGeometry(
-		const FKAggregateGeom& AggGeom,
-		TNavStatArray<FVector>& OutConvexVertexBuffer,
-		TNavStatArray<int32>& OutConvexIndexBuffer,
-		TNavStatArray<int32>& OutShapeBuffer,
-		FBox& OutBounds,
-		const FTransform& LocalToWorld = FTransform::Identity);
-
 #if UE_ENABLE_DEBUG_DRAWING
 	/** Converts data encoded in EncodedData.CollisionData to FNavDebugMeshData format */
 	static NAVIGATIONSYSTEM_API void GetDebugGeometry(const FNavigationRelevantData& EncodedData, FNavDebugMeshData& DebugMeshData);
@@ -1032,14 +966,6 @@ protected:
 		TSharedRef<T> TileGenerator = MakeShareable(new T(*this, Coord, PendingTileCreationTime));
 		TileGenerator->Setup(*this, DirtyAreas);
 		return TileGenerator;
-	}
-
-	UE_DEPRECATED(5.5, "Use BBoxGrowthLow and BBoxGrowthHigh properties instead.")
-	void SetBBoxGrowth(const FVector& InBBox)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		BBoxGrowth = InBBox;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FBox GrowDirtyBounds(const FBox& BBox, bool bIncludeAgentHeight) const;

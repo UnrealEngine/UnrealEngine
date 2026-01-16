@@ -2242,36 +2242,6 @@ void FRecastTileGenerator::GatherNavigationDataGeometry(const TSharedRef<FNaviga
 	}
 }
 
-// Deprecated
-bool FRecastTileGenerator::CreateHeightField(FNavMeshBuildContext& BuildContext, FTileRasterizationContext& RasterContext)
-{
-	return CreateHeightField(BuildContext);
-}
-
-// Deprecated
-void FRecastTileGenerator::GenerateRecastFilter(FNavMeshBuildContext& BuildContext, FTileRasterizationContext& RasterContext)
-{
-	GenerateRecastFilter(BuildContext);
-}
-
-// Deprecated
-ETimeSliceWorkResult FRecastTileGenerator::GenerateRecastFilterTimeSliced(FNavMeshBuildContext& BuildContext, FTileRasterizationContext& RasterContext)
-{
-	return GenerateRecastFilterTimeSliced(BuildContext);
-}
-
-// Deprecated
-bool FRecastTileGenerator::BuildCompactHeightField(FNavMeshBuildContext& BuildContext, FTileRasterizationContext& RasterContext)
-{
-	return BuildCompactHeightField(BuildContext);
-}
-
-// Deprecated
-bool FRecastTileGenerator::RecastErodeWalkable(FNavMeshBuildContext& BuildContext, FTileRasterizationContext& RasterContext)
-{
-	return RecastErodeWalkable(BuildContext);
-}
-
 void FRecastTileGenerator::ApplyVoxelFilter(rcHeightfield* HF, FVector::FReal WalkableRadius)
 {
 	SCOPE_CYCLE_COUNTER(STAT_Navigation_TileVoxelFilteringAsync);
@@ -2387,12 +2357,6 @@ void FRecastTileGenerator::InitRasterizationMaskArray(const rcHeightfield* InSol
 	OutRasterizationMasks.SetNumUninitialized(CellCount);
 	const uint8 AllowAllFlags = 0xFF;
 	FMemory::Memset(OutRasterizationMasks.GetData(), AllowAllFlags, CellCount*sizeof(TInlineMaskArray::ElementType));
-}
-
-// Deprecated
-void FRecastTileGenerator::PrepareVoxelCache(const TNavStatArray<uint8>& RawCollisionCache, const FCompositeNavModifier& InModifier, TNavStatArray<rcSpanCache>& SpanData)
-{
-	return PrepareVoxelCache(RawCollisionCache, FBox(ForceInit), InModifier, SpanData);
 }
 
 // Deprecated
@@ -2581,11 +2545,6 @@ void FRecastTileGenerator::ValidateAndAppendGeometry(const FNavigationRelevantDa
 	{
 		AppendGeometry(ElementData, InModifier, ElementData.NavDataPerInstanceTransformDelegate);
 	}
-}
-
-void FRecastTileGenerator::ValidateAndAppendGeometry(const TSharedRef<FNavigationRelevantData, ESPMode::ThreadSafe>& ElementData, const FCompositeNavModifier& InModifier)
-{
-	ValidateAndAppendGeometry(ElementData.Get(), InModifier);
 }
 
 void FRecastTileGenerator::AppendGeometry(const FNavigationRelevantData& ElementData, const FCompositeNavModifier& InModifier, const FNavDataPerInstanceTransformDelegate& InTransformsDelegate)
@@ -2813,12 +2772,6 @@ bool FRecastTileGenerator::CreateHeightField(FNavMeshBuildContext& BuildContext)
 	return true;
 }
 
-// Deprecated
-ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryRecastTimeSliced(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext)
-{
-	return RasterizeGeometryRecastTimeSliced(BuildContext, Coords, Indices, FBox(ForceInit), RasterizationFlags, RasterContext);
-}
-
 ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryRecastTimeSliced(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Navigation_RasterizeGeometryRecast);
@@ -2886,12 +2839,6 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryRecastTimeSliced(FNa
 	return ETimeSliceWorkResult::Succeeded;
 }
 
-// Deprecated
-void FRecastTileGenerator::RasterizeGeometryRecast(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext)
-{
-	return RasterizeGeometryRecast(BuildContext, Coords, Indices, FBox(ForceInit), RasterizationFlags, RasterContext);
-}
-
 void FRecastTileGenerator::RasterizeGeometryRecast(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Navigation_RasterizeGeometryRecast);
@@ -2941,12 +2888,6 @@ void FRecastTileGenerator::RasterizeGeometryRecast(FNavMeshBuildContext& BuildCo
 	RasterizeGeomRecastTriAreas.Reset();
 }
 
-// Deprecated
-void FRecastTileGenerator::RasterizeGeometryTransformCoordsAndFlipIndices(const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FTransform& LocalToWorld)
-{
-	return RasterizeGeometryTransformCoordsAndFlipIndices(Coords, Indices, FBox(ForceInit), LocalToWorld);
-}
-
 void FRecastTileGenerator::RasterizeGeometryTransformCoordsAndFlipIndices(const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, const FTransform& LocalToWorld)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Navigation_RasterizeGeometryTransformCoordsAndFlipIndices);
@@ -2986,34 +2927,6 @@ void FRecastTileGenerator::RasterizeGeometryTransformCoordsAndFlipIndices(const 
 	{
 		RasterizeGeometryWorldRecastCoordsBounds = Recast2UnrealBox(CoordsBounds).TransformBy(LocalToRecastWorld);
 	}
-}
-
-// Deprecated
-void FRecastTileGenerator::RasterizeGeometryTransformCoords(const TArray<FVector::FReal>& Coords, const FTransform& LocalToWorld)
-{
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_Navigation_RasterizeGeometryTransformCoords);
-
-	RasterizeGeometryWorldRecastCoords.SetNumUninitialized(Coords.Num(), EAllowShrinking::No);
-	RasterizeGeometryWorldRecastCoordsBounds = FBox(ForceInit);
-
-	FMatrix LocalToRecastWorld = LocalToWorld.ToMatrixWithScale()*Unreal2RecastMatrix();
-
-	// Convert geometry to recast world space
-	for (int32 i = 0; i < Coords.Num(); i+=3)
-	{
-		// collision cache stores coordinates in recast space, convert them to unreal and transform to recast world space
-		FVector WorldRecastCoord = LocalToRecastWorld.TransformPosition(Recast2UnrealPoint(&Coords[i]));
-
-		RasterizeGeometryWorldRecastCoords[i+0] = WorldRecastCoord.X;
-		RasterizeGeometryWorldRecastCoords[i+1] = WorldRecastCoord.Y;
-		RasterizeGeometryWorldRecastCoords[i+2] = WorldRecastCoord.Z;
-	}
-}
-
-// Deprecated
-ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryTimeSliced(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FTransform& LocalToWorld, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext)
-{
-	return RasterizeGeometryTimeSliced(BuildContext, Coords, Indices, FBox(ForceInit), LocalToWorld, RasterizationFlags, RasterContext);
 }
 
 ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryTimeSliced(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, const FTransform& LocalToWorld, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext)
@@ -3058,11 +2971,6 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryTimeSliced(FNavMeshB
 	}
 	}
 	return WorkResult;
-}
-
-void FRecastTileGenerator::RasterizeGeometry(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FTransform& LocalToWorld, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext)
-{
-	return RasterizeGeometry(BuildContext, Coords, Indices, FBox(ForceInit), LocalToWorld, RasterizationFlags, RasterContext);
 }
 
 void FRecastTileGenerator::RasterizeGeometry(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, const FTransform& LocalToWorld, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext)
@@ -3660,34 +3568,6 @@ ETimeSliceWorkResult FRecastTileGenerator::GenerateCompressedLayersTimeSliced(FN
 	}
 
 	return ETimeSliceWorkResult::Succeeded;
-}
-
-// Deprecated
-bool FRecastTileGenerator::GenerateCompressedLayers(FNavMeshBuildContext& BuildContext)
-{
-	dtLinkBuilderData LinBuilderData;
-	return GenerateCompressedLayers(BuildContext, LinBuilderData);
-}
-
-// Deprecated
-bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& BuildContext, FTileCacheCompressor& TileCompressor, FTileCacheAllocator& GenNavAllocator, FTileGenerationContext& GenerationContext, int32 LayerIdx)
-{
-	dtLinkBuilderData LinBuilderData;
-	return GenerateNavigationDataLayer(BuildContext, TileCompressor, GenNavAllocator, GenerationContext, LinBuilderData, LayerIdx);
-}
-
-// Deprecated
-ETimeSliceWorkResult FRecastTileGenerator::GenerateNavigationDataTimeSliced(FNavMeshBuildContext& BuildContext)
-{
-	dtLinkBuilderData LinBuilderData;
-	return GenerateNavigationDataTimeSliced(BuildContext, LinBuilderData);
-}
-
-// Deprecated
-bool FRecastTileGenerator::GenerateNavigationData(FNavMeshBuildContext& BuildContext)
-{
-	dtLinkBuilderData LinBuilderData;
-	return GenerateNavigationData(BuildContext, LinBuilderData);
 }
 
 namespace UE::NavMesh::Private
@@ -7559,13 +7439,6 @@ void FRecastNavMeshGenerator::GetDebugGeometry(const FNavigationRelevantData& En
 }
 #endif // !UE_BUILD_SHIPPING
 
-// Deprecated
-void FRecastNavMeshGenerator::ExportNavRelevantObjectGeometry(INavRelevantInterface& InOutNavRelevantInterface, FNavigationRelevantData& OutData)
-{
-	const TSharedRef<const FNavigationElement> TmpElement = FNavigationElement::CreateFromNavRelevantInterface(InOutNavRelevantInterface);
-	FRecastGeometryExport::ExportElementGeometry(TmpElement.Get(), OutData);
-}
-
 void FRecastGeometryExport::ExportElementGeometry(const FNavigationElement& InElement, FNavigationRelevantData& OutData)
 {
 	FRecastGeometryExport GeomExport(OutData);
@@ -7577,12 +7450,6 @@ void FRecastGeometryExport::ExportElementGeometry(const FNavigationElement& InEl
 	
 	RecastGeometryExport::ConvertCoordDataToRecast(GeomExport.VertexBuffer);
 	RecastGeometryExport::StoreCollisionCache(GeomExport);
-}
-
-// Deprecated
-void FRecastNavMeshGenerator::ExportVertexSoupGeometry(const TArray<FVector>& InVerts, FNavigationRelevantData& OutData)
-{
-	FRecastGeometryExport::ExportVertexSoupGeometry(InVerts, OutData);
 }
 
 void FRecastGeometryExport::ExportVertexSoupGeometry(const TArray<FVector>& InVerts, FNavigationRelevantData& OutData)
@@ -7597,18 +7464,6 @@ void FRecastGeometryExport::ExportVertexSoupGeometry(const TArray<FVector>& InVe
 	RecastGeometryExport::StoreCollisionCache(GeomExport);
 }
 
-
-// Deprecated
-void FRecastNavMeshGenerator::ExportRigidBodyGeometry(
-	UBodySetup& InOutBodySetup,
-	TNavStatArray<FVector>& OutVertexBuffer,
-	TNavStatArray<int32>& OutIndexBuffer,
-	FBox& OutBounds,
-	const FTransform& LocalToWorld)
-{
-	FRecastGeometryExport::ExportRigidBodyGeometry(InOutBodySetup, OutVertexBuffer, OutIndexBuffer, OutBounds, LocalToWorld);
-}
-
 void FRecastGeometryExport::ExportRigidBodyGeometry(UBodySetup& InOutBodySetup, TNavStatArray<FVector>& OutVertexBuffer, TNavStatArray<int32>& OutIndexBuffer, FBox& OutBounds, const FTransform& LocalToWorld)
 {
 	TNavStatArray<FVector::FReal> VertCoords;
@@ -7619,29 +7474,6 @@ void FRecastGeometryExport::ExportRigidBodyGeometry(UBodySetup& InOutBodySetup, 
 	{
 		OutVertexBuffer.Add(FVector(VertCoords[i + 0], VertCoords[i + 1], VertCoords[i + 2]));
 	}
-}
-
-
-// Deprecated
-void FRecastNavMeshGenerator::ExportRigidBodyGeometry(
-	UBodySetup& InOutBodySetup,
-	TNavStatArray<FVector>& OutTriMeshVertexBuffer,
-	TNavStatArray<int32>& OutTriMeshIndexBuffer,
-	TNavStatArray<FVector>& OutConvexVertexBuffer,
-	TNavStatArray<int32>& OutConvexIndexBuffer,
-	TNavStatArray<int32>& OutShapeBuffer,
-	FBox& OutBounds,
-	const FTransform& LocalToWorld)
-{
-	FRecastGeometryExport::ExportRigidBodyGeometry(
-		InOutBodySetup,
-		OutTriMeshVertexBuffer,
-		OutTriMeshIndexBuffer,
-		OutConvexVertexBuffer,
-		OutConvexIndexBuffer,
-		OutShapeBuffer,
-		OutBounds,
-		LocalToWorld);
 }
 
 void FRecastGeometryExport::ExportRigidBodyGeometry(UBodySetup& InOutBodySetup, TNavStatArray<FVector>& OutTriMeshVertexBuffer, TNavStatArray<int32>& OutTriMeshIndexBuffer, TNavStatArray<FVector>& OutConvexVertexBuffer, TNavStatArray<int32>& OutConvexIndexBuffer, TNavStatArray<int32>& OutShapeBuffer, FBox& OutBounds, const FTransform& LocalToWorld)
@@ -7669,18 +7501,6 @@ void FRecastGeometryExport::ExportRigidBodyGeometry(UBodySetup& InOutBodySetup, 
 	{
 		OutConvexVertexBuffer.Add(FVector(VertCoords[i + 0], VertCoords[i + 1], VertCoords[i + 2]));
 	}
-}
-
-// Deprecated
-void FRecastNavMeshGenerator::ExportAggregatedGeometry(
-	const FKAggregateGeom& AggGeom,
-	TNavStatArray<FVector>& OutConvexVertexBuffer,
-	TNavStatArray<int32>& OutConvexIndexBuffer,
-	TNavStatArray<int32>& OutShapeBuffer,
-	FBox& OutBounds,
-	const FTransform& LocalToWorld)
-{
-	FRecastGeometryExport::ExportAggregatedGeometry(AggGeom, OutConvexVertexBuffer, OutConvexIndexBuffer, OutShapeBuffer, OutBounds, LocalToWorld);
 }
 
 void FRecastGeometryExport::ExportAggregatedGeometry(const FKAggregateGeom& AggGeom, TNavStatArray<FVector>& OutConvexVertexBuffer, TNavStatArray<int32>& OutConvexIndexBuffer, TNavStatArray<int32>& OutShapeBuffer, FBox& OutBounds, const FTransform& LocalToWorld)

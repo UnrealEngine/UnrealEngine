@@ -3339,56 +3339,6 @@ FBox FPImplRecastNavMesh::GetNavMeshBounds() const
 	return Bbox;
 }
 
-// Deprecated
-FBox FPImplRecastNavMesh::GetNavMeshTileBounds(int32 TileIndex) const
-{
-	FBox Bbox(ForceInit);
-
-	if (DetourNavMesh && TileIndex >= 0 && TileIndex < DetourNavMesh->getMaxTiles())
-	{
-		// workaround for privacy issue in the recast API
-		dtNavMesh const* const ConstRecastNavMesh = DetourNavMesh;
-
-		dtMeshTile const* const Tile = ConstRecastNavMesh->getTile(TileIndex);
-		if (Tile)
-		{
-			dtMeshHeader const* const Header = Tile->header;
-			if (Header)
-			{
-				Bbox = Recast2UnrealBox(Header->bmin, Header->bmax);
-			}
-		}
-	}
-
-	return Bbox;
-}
-
-// Deprecated
-/** Retrieves XY coordinates of tile specified by index */
-bool FPImplRecastNavMesh::GetNavMeshTileXY(int32 TileIndex, int32& OutX, int32& OutY, int32& OutLayer) const
-{
-	if (DetourNavMesh && TileIndex >= 0 && TileIndex < DetourNavMesh->getMaxTiles())
-	{
-		// workaround for privacy issue in the recast API
-		dtNavMesh const* const ConstRecastNavMesh = DetourNavMesh;
-
-		dtMeshTile const* const Tile = ConstRecastNavMesh->getTile(TileIndex);
-		if (Tile)
-		{
-			dtMeshHeader const* const Header = Tile->header;
-			if (Header)
-			{
-				OutX = Header->x;
-				OutY = Header->y;
-				OutLayer = Header->layer;
-				return true;
-			}
-		}
-	}
-
-	return false;
-}
-
 bool FPImplRecastNavMesh::GetNavMeshTileXY(const FVector& Point, int32& OutX, int32& OutY) const
 {
 	if (DetourNavMesh)
@@ -3407,42 +3357,6 @@ bool FPImplRecastNavMesh::GetNavMeshTileXY(const FVector& Point, int32& OutX, in
 	}
 
 	return false;
-}
-
-// Deprecated
-void FPImplRecastNavMesh::GetNavMeshTilesAt(int32 TileX, int32 TileY, TArray<int32>& Indices) const
-{
-	if (DetourNavMesh)
-	{
-		// workaround for privacy issue in the recast API
-		dtNavMesh const* const ConstRecastNavMesh = DetourNavMesh;
-
-		const int32 MaxTiles = ConstRecastNavMesh->getTileCountAt(TileX, TileY);
-		TArray<const dtMeshTile*> Tiles;
-		Tiles.AddZeroed(MaxTiles);
-
-		const int32 NumTiles = ConstRecastNavMesh->getTilesAt(TileX, TileY, Tiles.GetData(), MaxTiles);
-		for (int32 i = 0; i < NumTiles; i++)
-		{
-			dtTileRef TileRef = ConstRecastNavMesh->getTileRef(Tiles[i]);
-			if (TileRef)
-			{
-				const int32 TileIndex = (int32)ConstRecastNavMesh->decodePolyIdTile(TileRef);
-				Indices.Add(TileIndex);
-			}
-		}
-	}
-}
-
-// Deprecated
-void FPImplRecastNavMesh::GetNavMeshTilesIn(const TArray<FBox>& InclusionBounds, TArray<int32>& Indices) const
-{
-	TArray<FNavTileRef> Refs;
-	GetNavMeshTilesIn(InclusionBounds, Refs);
-
-	TArray<uint32> UnsignedIndices;
-	FNavTileRef::DeprecatedGetTileIdsFromNavTileRefs(this, Refs, UnsignedIndices);
-	Indices.Append(UnsignedIndices);
 }
 
 void FPImplRecastNavMesh::GetNavMeshTilesIn(const TArray<FBox>& InclusionBounds, TArray<FNavTileRef>& OutRefs) const
