@@ -3,7 +3,6 @@
 
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMGlobalHeapCensusRoot.h"
-#include "VerseVM/VVMLazyInitialized.h"
 #include "VerseVM/VVMWeakBarrier.h"
 
 namespace Verse
@@ -49,18 +48,13 @@ public:
 	COREUOBJECT_API void AddSessionMap(const FMapProperty*, UObject* Container);
 
 #if WITH_VERSE_VM
-	static FSession& GetSession()
-	{
-		return Session.Get();
-	}
+	COREUOBJECT_API static FSession& GetSession();
 
 	COREUOBJECT_API void AddSessionMap(FRunningContext Context, VRef& SessionMap);
 
 	COREUOBJECT_API void ConductCensus() override;
 
 private:
-	COREUOBJECT_API static TLazyInitialized<FSession> Session;
-
 	UE::FMutex CensusMutex;
 	TArray<TWeakBarrier<VRef>> SessionMapVRefs;
 #else

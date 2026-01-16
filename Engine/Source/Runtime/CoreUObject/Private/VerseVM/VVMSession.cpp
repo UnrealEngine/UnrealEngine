@@ -5,12 +5,17 @@
 #include "VerseVM/Inline/VVMRefInline.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMMap.h"
+#include "VerseVM/VVMNeverDestroyed.h"
 #include "VerseVM/VVMRef.h"
 
 namespace Verse
 {
 #if WITH_VERSE_VM
-TLazyInitialized<FSession> FSession::Session;
+FSession& FSession::GetSession()
+{
+	static TNeverDestroyed<FSession> Session;
+	return Session.Get();
+}
 #else
 TSharedPtr<FSession> FSession::Session(new FSession());
 #endif
