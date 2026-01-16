@@ -503,6 +503,8 @@ void FLandscapeGrassWeightExporter_RenderThread::RenderLandscapeComponentToTextu
 
 void FLandscapeGrassWeightExporter_RenderThread::RenderLandscapeComponentToTexture_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextureRef OutputTexture)
 {
+	RDG_EVENT_SCOPE(GraphBuilder, "RenderLandscapeComponentToTexture");
+
 	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(nullptr, SceneInterface, FEngineShowFlags(ESFIM_Game))
 		.SetTime(FGameTime::GetTimeSinceAppStart()));
 

@@ -134,6 +134,8 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 				TRefCountPtr<IPooledRenderTarget> OutputTextureExported;
 
 				{
+					RDG_EVENT_SCOPE(GraphBuilder, "PCGDownsampleTexture");
+
 #if !UE_BUILD_SHIPPING
 					RenderCaptureInterface::FScopedCapture RenderCapture(PCGDownsampleTexture::TriggerGPUCaptureDispatchIndex > 0, GraphBuilder, TEXT("PCGDownsampleTexture"));
 					PCGDownsampleTexture::TriggerGPUCaptureDispatchIndex = FMath::Max(PCGDownsampleTexture::TriggerGPUCaptureDispatchIndex - 1, 0);
