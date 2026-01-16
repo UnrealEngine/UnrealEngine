@@ -5,6 +5,10 @@
 #include "UbaElf.h"
 #include "UbaStringBuffer.h"
 
+#if PLATFORM_MAC
+#include "UbaMacBinDependencyParser.h"
+#endif
+
 #if !defined(UBA_IS_DETOURED_INCLUDE)
 #define TRUE_WRAPPER(func) func
 #endif
@@ -67,7 +71,7 @@ namespace uba
 		printf("FINDIMPORTS: %s\n", filePath.data);
 		#endif
 
-		#if PLATFORM_LINUX
+		#if !PLATFORM_WINDOWS
 		int fd = TRUE_WRAPPER(open)(filePath.data, O_RDONLY);
 		if (fd == -1)
 			return outError.Appendf("Open failed for file %s", filePath.data).ToFalse();

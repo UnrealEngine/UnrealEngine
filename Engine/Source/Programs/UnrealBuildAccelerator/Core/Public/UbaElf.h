@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "UbaBase.h"
+
 namespace uba
 {
 	struct Elf64FileHeader
@@ -65,7 +67,7 @@ namespace uba
 
 	struct Elf64Dyn
 	{
-		int64_t d_tag;		// Dynamic entry type
+		s64 d_tag;		// Dynamic entry type
 		union
 		{
 			u64 d_val;  /* Integer value */
