@@ -65,4 +65,25 @@ void FActorReferencePropertyTrackEditor::GenerateKeysFromPropertyChanged(const F
 	}
 }
 
+void FActorReferencePropertyTrackEditor::OnAnimatedPropertyChanged(const FPropertyChangedParams& PropertyChangedParams)
+{
+	// When the changed object is a spawnable, force a manual key so that the change will generate an actor reference track. 
+	// Otherwise, the object will get referenced by an unstable soft object ptr.
+	FPropertyChangedParams NewPropertyChangedParams(PropertyChangedParams);
+
+	AActor* NewReferencedActor = Cast<AActor>(PropertyChangedParams.GetPropertyValue<UObject*>());
+	if (NewReferencedActor != nullptr)
+	{
+		TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+
+		TOptional<FMovieSceneSpawnableAnnotation> Spawnable = FMovieSceneSpawnableAnnotation::Find(NewReferencedActor);
+		if (Spawnable.IsSet())
+		{
+			NewPropertyChangedParams.KeyMode = ESequencerKeyMode::ManualKey;
+		}
+	}
+
+	FPropertyTrackEditor::OnAnimatedPropertyChanged(NewPropertyChangedParams);
+}
+
 #undef LOCTEXT_NAMESPACE
