@@ -3897,6 +3897,10 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 #if WITH_COREUOBJECT
 	if (GUObjectArray.IsOpenForDisregardForGC())
 	{
+		// Flushing async loading before closing the DisregardForGC window to avoid having packages that start async loading before the window is closed
+		// contain assets that are created after the window is closed.
+		FlushAsyncLoading();
+
 		SCOPED_BOOT_TIMING("CloseDisregardForGC");
 		GUObjectArray.CloseDisregardForGC();
 	}
