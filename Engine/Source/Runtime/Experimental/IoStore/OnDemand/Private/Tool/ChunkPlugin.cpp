@@ -312,15 +312,7 @@ static int32 ChunkContainer(const FString& ContainerUTocPath, EOnDemandTocFlags 
 
 	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Processing container '%s'"), *ContainerUTocPath);
 
-
 	FOnDemandToc& OnDemandToc = Output.GetToc(TocFlags);
-
-	/*TArray<FString> ContainerFileList;
-	ContainerFileReader.GetFilenames(ContainerFileList);
-	for (const FString& File : ContainerFileList)
-	{
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Found file in container '%s'"), *File);
-	}*/
 
 	const uint32 BlockSize = ContainerFileReader.GetCompressionBlockSize();
 	if (OnDemandToc.Header.BlockSize == 0)
