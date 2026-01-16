@@ -741,6 +741,7 @@ static UObject* MakeEmptyInstance(UObject* Obj, FName Name)
 	Params.Name = Name;
 	Params.SetFlags = Obj->GetFlags();
 	Params.Template = Obj->GetArchetype();
+	Params.ExternalPackage = (Params.SetFlags & RF_HasExternalPackage) ? Obj->GetExternalPackage() : nullptr;
 	Params.bAssumeTemplateIsArchetype = true;
 	Params.bCopyTransientsFromClassDefaults = !(Params.SetFlags & RF_ClassDefaultObject);
 	UObject* Result = StaticConstructObject_Internal(Params);
@@ -1301,6 +1302,28 @@ struct FLinkerPropertyBindings : TCustomPropertyBindings<FLinkerPropertyBatch>
 	TCustomPropertyBinding<FSoftObjectPath, FLinkerPropertyBatch> SoftObjectPath;
 };
 
+static UPackage* PinPackage(UPackage* Package)
+{
+	if (Package)
+	{
+		Package->AddRef();
+	}
+	return Package;
+}
+
+static UPackage* PinObjects(UPackage* Package)
+{
+	if (Package)
+	{
+		ForEachObjectWithPackage(Package, [](UObject* Obj)
+		{
+			Obj->AddRef();
+			return true;
+		});
+	}
+	return Package;
+}
+
 struct FPlainPropsLinkerSandbox
 {
 	static constexpr uint32 LoadFlags = (LOAD_Async | LOAD_NoVerify | LOAD_SkipLoadImportedPackages);
@@ -1435,9 +1458,9 @@ struct FPlainPropsLinkerSandbox
 			}
 			UE_LOGFMT(LogPlainPropsUObject, Log, " Mounting baseline for {Package}...", NewPackageName);
 			TUniquePtr<FMountedLinker> MountedInstance(new FMountedLinker(*SavedData, NewPackageName));
-			UPackage* Package = MountedInstance->Package;
+			UPackage* Out = MountedInstance->Package;
 			MountedBaselinePackages.Emplace(NewPackageName, MoveTemp(MountedInstance));
-			return Package;
+			return PinPackage(Out);
 		}
 		return nullptr;
 	}
@@ -1453,9 +1476,9 @@ struct FPlainPropsLinkerSandbox
 			}
 			UE_LOGFMT(LogPlainPropsUObject, Log, " Mounting plainprops for {Package}...", NewPackageName);
 			TUniquePtr<FMountedLinkerBatch> MountedInstance(new FMountedLinkerBatch(*SavedData, NewPackageName));
-			UPackage* Package = MountedInstance->MountedLinker.Package;
+			UPackage* Out = MountedInstance->MountedLinker.Package;
 			MountedPlainpropsPackages.Add(NewPackageName, MoveTemp(MountedInstance));
-			return Package;
+			return PinPackage(Out);
 		}
 		return nullptr;
 	}
@@ -1474,7 +1497,8 @@ struct FPlainPropsLinkerSandbox
 			FMountedLinker& MountedLinker = **MountedLinkerPtr;
 
 			UE_LOGFMT(LogPlainPropsUObject, Log, " Loading baseline for {Package}...", MountedLinker.PackageName);
-			return LoadPackage(MountedLinker.Package, MountedLinker.PackagePath, LoadFlags);
+			UPackage* Out = LoadPackage(MountedLinker.Package, MountedLinker.PackagePath, LoadFlags);
+			return PinObjects(Out);
 		}
 		return nullptr;
 	}
@@ -1486,7 +1510,8 @@ struct FPlainPropsLinkerSandbox
 			FMountedLinkerBatch& LinkerBatch = **LinkerBatchPtr;
 
 			UE_LOGFMT(LogPlainPropsUObject, Log, " Loading PlainProps for {Package}...", LinkerBatch.MountedLinker.PackageName);
-			return LoadPackage(LinkerBatch.MountedLinker.Package, LinkerBatch.MountedLinker.PackagePath, LoadFlags);
+			UPackage* Out = LoadPackage(LinkerBatch.MountedLinker.Package, LinkerBatch.MountedLinker.PackagePath, LoadFlags);
+			return PinObjects(Out);
 		}
 
 		return nullptr;
@@ -2048,7 +2073,7 @@ int32 RoundtripViaLinkerBatch(
 	TRACE_CPUPROFILER_EVENT_SCOPE(RoundtripViaLinkerBatch);
 
 	TArray<FName> PackageNames;
-	TArray<UPackage*> OriginalPackages;
+	TArray<UPackage*> SavedPackages;
 	TArray<UPackage*> BaselinePackages;
 	TArray<UPackage*> PlainPropsPackages;
 
@@ -2069,6 +2094,7 @@ int32 RoundtripViaLinkerBatch(
 		}
 
 		// Filter out in-memory packages
+		// and pin the remaining packages and their objects because UPackage::Save may trigger GC after bp compilation
 		for (UObject* PackageObj : AllPackages)
 		{
 			if (!PackageObj->HasAnyFlags(RF_WasLoaded))
@@ -2080,11 +2106,12 @@ int32 RoundtripViaLinkerBatch(
 			{
 				continue;
 			}
-			OriginalPackages.Add(Package);
-			PackageNames.Add(Package->GetFName());
+			SavedPackages.Add(Package);
+			PinPackage(Package);
+			PinObjects(Package);
 		}
 	}
-	const int32 NumPackages = OriginalPackages.Num();
+	int32 NumPackages = SavedPackages.Num();
 
 	FPlainPropsLinkerSandbox::SavedPackages.Reserve(NumPackages);
 	FPlainPropsLinkerSandbox::MountedBaselinePackages.Reserve(NumPackages);
@@ -2096,8 +2123,9 @@ int32 RoundtripViaLinkerBatch(
 		FScopeSaveTestPackage SaveScope;
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(SavePackages);
-		for (UPackage* Package : OriginalPackages)
+		for (TArray<UPackage*>::TIterator It(SavedPackages); It; ++It)
 		{
+			UPackage* Package = *It;
 			UObject* Asset = Package->FindAssetInPackage();
 			FSavePackageArgs SaveArgs;
 			SaveArgs.TopLevelFlags = RF_Standalone;
@@ -2108,8 +2136,17 @@ int32 RoundtripViaLinkerBatch(
 				SaveArgs.SaveFlags |= SAVE_Unversioned_Properties;
 			}
 			FString SaveFilename = GetSavePackageFilename(Package);
-			UPackage::Save(Package, Asset, *SaveFilename, SaveArgs);
+			FSavePackageResultStruct Result = UPackage::Save(Package, Asset, *SaveFilename, SaveArgs);
+			if (Result.Result == ESavePackageResult::Success)
+			{
+				PackageNames.Add(Package->GetFName());
+			}
+			else
+			{
+				It.RemoveCurrent();
+			}
 		}
+		NumPackages = SavedPackages.Num();
 	}
 
 	// Roundtrip to text, also dumping all packages as yaml to disk
@@ -2133,9 +2170,9 @@ int32 RoundtripViaLinkerBatch(
 		TBitArray<> InstancedSet;
 		InstancedSet.Reserve(NumPackages);
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(DropOriginalPackages);
-			UE_LOGFMT(LogPlainPropsUObject, Display, "Dropping {Num} original packages...", NumPackages);
-			DropPackages(CopyTemp(OriginalPackages), DropPackagesFunc);
+			TRACE_CPUPROFILER_EVENT_SCOPE(DropSavedPackages);
+			UE_LOGFMT(LogPlainPropsUObject, Display, "Dropping {Num} saved packages...", NumPackages);
+			DropPackages(CopyTemp(SavedPackages), DropPackagesFunc);
 			// Some packages may have been reloaded as a result of the drop package callbacks,
 			// mark that these should be loaded as instanced packages, i.e. with new unique in-memory package names
 			for (FName PackageName : PackageNames)

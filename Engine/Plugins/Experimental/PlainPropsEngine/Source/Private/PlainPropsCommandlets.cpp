@@ -5,12 +5,14 @@
 #include "PlainPropsRoundtripTest.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Engine/World.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/PackageReload.h"
+#include "UObject/UObjectIterator.h"
 
 #if WITH_EDITOR
 #include "Engine/AssetManager.h"
@@ -176,6 +178,34 @@ static void DropPackages(TArray<UPackage*>&& Packages, int32 NewNumber)
 	}
 }
 
+// ALevelEntity::PreSaveFromRoot called during save requires a verse::level_entity
+// that is created from PreRegisterAllComponents.
+static void InitWorlds()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(InitWorlds);
+
+	// Code inspired by UCookOnTheFlyServer::ValidateSourcePackage
+	FWorldInitializationValues IVS;
+	IVS.AllowAudioPlayback(false);
+	IVS.RequiresHitProxies(false);
+	IVS.ShouldSimulatePhysics(false);
+	IVS.EnableTraceCollision(true);
+	IVS.SetTransactional(false);
+	IVS.CreateWorldPartition(true);
+	IVS.CreateAISystem(false);
+	IVS.CreateNavigation(false);
+
+	for (TObjectIterator<UWorld> It; It; ++It)
+	{
+		if (!It->bIsWorldInitialized)
+		{
+			UE_LOGFMT(LogPlainPropsEngine, Log, "Init world {World}...", It->GetFName());
+			It->InitWorld(IVS);
+			It->UpdateWorldComponents(true, true);
+		}
+	}
+}
+
 //////////////////////////////////////////////////////////////////////////
 
 UTestPlainPropsCommandlet::UTestPlainPropsCommandlet(const FObjectInitializer& Init)
@@ -255,10 +285,10 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 		FlushAsyncLoading();
 		(*GFlushStreamingFunc)();
 	}
-	UE_LOGFMT(LogPlainPropsEngine, Display, "Starting test...");
 
-	UE_LOGFMT(LogPlainPropsEngine, Display, "Binding types to PlainProps schemas...");
-	
+	UE_LOGFMT(LogPlainPropsEngine, Display, "Init worlds ...");
+	InitWorlds();
+
 	EBindMode Mode = EBindMode::All;
 	if (Params.Find("-bind=source") != INDEX_NONE)
 	{
@@ -275,6 +305,7 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 		BatchType = EBatchType::Linker;
 	}
 
+	UE_LOGFMT(LogPlainPropsEngine, Display, "Binding types to PlainProps schemas...");
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(BindAllTypes);
 		SchemaBindAllTypes(Mode, BatchType);
@@ -304,6 +335,8 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 		Options = ERoundtrip::TextMemory | ERoundtrip::TextStable;
 	}
 
+	UE_LOGFMT(LogPlainPropsEngine, Display, "Starting roundtrip test...");
+	
 	// Roundtrip
 	if (BatchType == EBatchType::Linker)
 	{
