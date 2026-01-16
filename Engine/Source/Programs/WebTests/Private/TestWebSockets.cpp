@@ -150,6 +150,27 @@ TEST_CASE_METHOD(FRunUntilQuitRequestedFixture, "WebSockets can connect then sen
 	WebSocket->Connect();
 }
 
+TEST_CASE_METHOD(FRunUntilQuitRequestedFixture, "WebSockets can be closed by server", WEBSOCKETS_TAG)
+{
+	TSharedPtr<IWebSocket> WebSocket = WebSocketsModule->CreateWebSocket(FString::Format(TEXT("{0}/close_on_receive_message/"), { *UrlWebSocketsTests() }));
+
+	WebSocket->OnConnected().AddLambda([this, WebSocket](){
+		WebSocket->Send(TEXT("close me"));
+	});
+
+	WebSocket->OnClosed().AddLambda([this, WebSocket](int32 StatusCode, const FString& /* Reason */, bool /* bWasClean */){
+		CHECK(StatusCode == 1000); // 1000 means default normal closure
+		bQuitRequested = true;
+	});
+
+	WebSocket->OnConnectionError().AddLambda([this, WebSocket](const FString& /* Error */){
+		CHECK(false);
+		bQuitRequested = true;
+	});
+
+	WebSocket->Connect();
+}
+
 TEST_CASE_METHOD(FRunUntilQuitRequestedFixture, "WebSockets module can shut down when there are still websockets connections", WEBSOCKETS_TAG)
 {
 	DisableWarningsInThisTest();
