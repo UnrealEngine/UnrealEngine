@@ -155,12 +155,11 @@ namespace UnrealGameSync.Forms
 			// SyncBaseContentConfirmationWindow
 			// 
 			AutoScaleMode = System.Windows.Forms.AutoScaleMode.None;
-			AutoSize = true;
-			AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
-			ClientSize = new System.Drawing.Size(528, 95);
+			ClientSize = new System.Drawing.Size(620, 200);
 			Controls.Add(tableLayoutPanel1);
-			FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
+			FormBorderStyle = System.Windows.Forms.FormBorderStyle.Sizable;
 			Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
+			MinimumSize = new System.Drawing.Size(400, 180);
 			Name = "SyncBaseContentConfirmationWindow";
 			Text = "Warning";
 			flowLayoutPanel1.ResumeLayout(false);
