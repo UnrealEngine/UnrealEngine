@@ -815,7 +815,7 @@ struct FHeapRedirectCallbacks
 };
 
 #if UE_AUTORTFM
-void RegisterHeapRedirectCallbacks(FHeapRedirectCallbacks Callbacks);
+UE_AUTORTFM_API void RegisterHeapRedirectCallbacks(FHeapRedirectCallbacks Callbacks);
 #else
 UE_AUTORTFM_CRITICAL_INLINE void RegisterHeapRedirectCallbacks(FHeapRedirectCallbacks /*Callbacks*/) {}
 #endif

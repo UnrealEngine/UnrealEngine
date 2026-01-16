@@ -557,7 +557,7 @@ public:
 	/**
 	 * Called when an object is about to be migrated and after it's been migrated to another process.
 	 */
-	virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext);
+	COREUOBJECT_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext);
 
 	virtual bool IsMigrationRoot() const { return false; }
 #endif

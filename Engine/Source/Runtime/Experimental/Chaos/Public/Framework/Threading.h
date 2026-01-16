@@ -1154,7 +1154,7 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 		void (*WriteUnlock)(FPhysSceneLockRemoteObject*) = nullptr;
 	};
 
-	extern FPhysSceneLockCallbacks GPhysSceneLockRemoteObjectCallbacks;
+	CHAOS_API extern FPhysSceneLockCallbacks GPhysSceneLockRemoteObjectCallbacks;
 
 	struct FPhysSceneLockRemoteObject
 	{

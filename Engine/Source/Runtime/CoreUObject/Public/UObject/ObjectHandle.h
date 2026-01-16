@@ -223,7 +223,18 @@ namespace UE::CoreUObject::Private
 
 		explicit constexpr FRemoteObjectHandlePrivate(const UObject* Object)
 		{
-			AssignFromObjectPointer(Object);
+			UE_IF_CONSTEVAL
+			{
+				// ensure that the handle type is zero so that we can just
+				// copy the pointer in and not need to worry about the
+				// bit representation which isn't knowable at compile time
+				static_assert((uint8)ERemoteObjectHandleType::ObjectPointer == 0);
+				Pointer = Object;
+			}
+			else
+			{
+				AssignFromObjectPointer(Object);
+			}
 		}
 
 		explicit FRemoteObjectHandlePrivate(const UE::RemoteObject::Handle::FRemoteObjectStub* RemoteInfo)
@@ -231,26 +242,35 @@ namespace UE::CoreUObject::Private
 			AssignFromStubPointer(RemoteInfo);
 		}
 
-		FRemoteObjectHandlePrivate& operator=(const FRemoteObjectHandlePrivate& Rhs)
+		constexpr FRemoteObjectHandlePrivate& operator=(const FRemoteObjectHandlePrivate& Rhs)
 		{
-			// special rules for assignment:
-			// if this handle is on the RemoteHeap then we are only
-			// allowed to store it as a RemoteId
-			
-			if (Rhs.ExtractHandleType() == ERemoteObjectHandleType::RemoteId)
+			UE_IF_CONSTEVAL
 			{
-				// if Rhs is already encoded as a RemoteId, just copy the payload
-				Payload = Rhs.Payload;
-			}
-			else if (!RemoteObject::IsPointerOnRemoteHeap(this))
-			{
-				// if this handle is not on the remote heap, just copy the payload
+				// the remote heap doesn't exist at compile time so we can always
+				// just copy the payload
 				Payload = Rhs.Payload;
 			}
 			else
 			{
-				// otherwise get the RemoteId from the Rhs and assign from that
-				AssignFromRemoteId(Rhs.GetRemoteId());
+				// special rules for assignment:
+				// if this handle is on the RemoteHeap then we are only
+				// allowed to store it as a RemoteId
+			
+				if (Rhs.ExtractHandleType() == ERemoteObjectHandleType::RemoteId)
+				{
+					// if Rhs is already encoded as a RemoteId, just copy the payload
+					Payload = Rhs.Payload;
+				}
+				else if (!RemoteObject::IsPointerOnRemoteHeap(this))
+				{
+					// if this handle is not on the remote heap, just copy the payload
+					Payload = Rhs.Payload;
+				}
+				else
+				{
+					// otherwise get the RemoteId from the Rhs and assign from that
+					AssignFromRemoteId(Rhs.GetRemoteId());
+				}
 			}
 
 			return *this;

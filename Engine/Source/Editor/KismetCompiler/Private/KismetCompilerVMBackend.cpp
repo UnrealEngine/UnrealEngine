@@ -98,7 +98,7 @@ public:
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 		ScriptPointerType D = (ScriptPointerType)Res.GetHandle().PointerOrRef;
 #elif UE_WITH_REMOTE_OBJECT_HANDLE
-		ScriptPointerType D = (ScriptPointerType)Res.GetHandle().PointerOrHandle;
+		ScriptPointerType D = (ScriptPointerType)Res.GetHandle().Payload;
 #else
 		ScriptPointerType D = (ScriptPointerType)Res.GetHandle();
 #endif
