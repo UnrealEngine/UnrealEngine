@@ -199,10 +199,11 @@ void CreatePolyBezierWithFooAttributes()
     }
 
     // Add another segment to the main spline
-    Spline.GetSpline().AppendBezierSegment(
-		FVector(150, 50, 0),   // First control point
-		FVector(150, -50, 0),  // Second control point 
-		FVector(200, 0, 0)     // End point
+
+	Spline.GetSpline().AppendAnchor( FPolyBezierSpline3d::FAnchor(
+		FVector(150, -50, 0),  // In Handle
+		FVector(200, 0, 0),    // Anchor Point
+		FVector(200, 100, 0))  // Out Handle
 	);
 
     // Add another value directly to the BSpline

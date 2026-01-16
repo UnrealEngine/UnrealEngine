@@ -16,7 +16,7 @@ namespace Spline
 {
 
 struct UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") FKnot;
-template <typename VALUETYPE, int32 DEGREE> class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") TBSpline;
+template <typename ValueType, int32 Degree> class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") TBSpline;
 	
 enum class UE_EXPERIMENTAL(5.7, "New spline APIs are experimental.") EParameterizationPolicy
 {
@@ -119,22 +119,22 @@ struct BSplineNameSelector<3>
 	static constexpr const TCHAR* Name = TEXT("BSpline3");
 };
 
-template <typename VALUETYPE, int32 DEGREE>
+template <typename InValueType, int32 InDegree>
 class TBSpline
-	: public TSplineInterface<VALUETYPE>,
-	  private TSelfRegisteringSpline<TBSpline<VALUETYPE, DEGREE>, VALUETYPE>
+	: public TSplineInterface<InValueType>,
+	  private TSelfRegisteringSpline<TBSpline<InValueType, InDegree>, InValueType>
 {
 public:
-	static constexpr int32 Degree = DEGREE;
-	using ValueType = typename TSplineInterface<VALUETYPE>::ValueType;
+	using ValueType = InValueType;
 
+	static constexpr int32 Degree = InDegree;
 	static constexpr int32 WindowSize = Degree + 1;
 	using FWindow = TStaticArray<const ValueType*, WindowSize>;
 	using FWindowStore = TStaticArray<ValueType, WindowSize>;
 	
 	DECLARE_SPLINE_TYPE_ID(
-		BSplineNameSelector<DEGREE>::Name,
-		*TSplineValueTypeTraits<VALUETYPE>::Name
+		BSplineNameSelector<Degree>::Name,
+		*TSplineValueTypeTraits<ValueType>::Name
 	);
 
 	TBSpline() = default;
@@ -238,7 +238,7 @@ public:
 
 	virtual TUniquePtr<ISplineInterface> Clone() const override
 	{
-		TUniquePtr<TBSpline<VALUETYPE, DEGREE>> Clone = MakeUnique<TBSpline<VALUETYPE, DEGREE>>();
+		TUniquePtr<TBSpline<ValueType, Degree>> Clone = MakeUnique<TBSpline<ValueType, Degree>>();
 
 		// Copy all member variables
 		Clone->Values = this->Values;
@@ -641,9 +641,9 @@ protected:
 	/**
 	 * Inserts a knot at the specified parameter value
 	 * @param InKnot - Knot to insert
-	 * @return true if knot insertion was successful, false otherwise.
+	 * @return index of new knot if knot insertion was successful, INDEX_NONE otherwise.
 	 */
-	bool InsertKnot(FKnot InKnot)
+	int32 InsertKnot(FKnot InKnot)
 	{
 		// Binary search the knot vector:
 
@@ -657,7 +657,7 @@ protected:
 			if (PairKnots[Mid].Value == InKnot.Value)
 			{
 				UE_LOG(LogSpline, Warning, TEXT("Knot insertion failed, knot already exists!"));
-				return false;
+				return INDEX_NONE;
 			}
 			else if (PairKnots[Mid].Value < InKnot.Value)
 			{
@@ -669,10 +669,8 @@ protected:
 			}
 		}
 
-		PairKnots.Insert(InKnot, Low);
 		MarkFlatKnotsCacheDirty();
-
-		return true;
+		return PairKnots.Insert(InKnot, Low);
 	}
 
 	struct FValidKnotSearchParams
