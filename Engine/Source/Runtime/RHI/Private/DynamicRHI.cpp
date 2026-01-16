@@ -413,6 +413,8 @@ void RHIInit(bool bHasEditorToken)
 	CSV_METADATA(TEXT("RHIName"), GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1 ? *(FString(GDynamicRHI->GetName()) + TEXT("_ES31")) : GDynamicRHI->GetName());
 	CSV_METADATA(TEXT("RHIFeatureLevel"), *LexToString(GMaxRHIFeatureLevel));
 	CSV_METADATA(TEXT("ShaderPlatform"), *LexToString(GetFeatureLevelShaderPlatform(GMaxRHIFeatureLevel)));
+	CSV_METADATA(TEXT("GPU"), *GRHIGlobals.GpuInfo.AdapterName.TrimStartAndEnd());
+	CSV_METADATA(TEXT("GPUDriver"), *GRHIGlobals.GpuInfo.AdapterUserDriverVersion.TrimStartAndEnd());
 }
 
 void RHIPostInit(const TArray<uint32>& InPixelFormatByteWidth)
