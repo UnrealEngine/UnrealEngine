@@ -55,7 +55,7 @@ public:
 	FMovieSceneBaseCacheParams* ParamsPtr = nullptr;
 	
 	/** Get Frame Time as Animation Time*/
-	MOVIESCENETRACKS_API virtual float MapTimeToAnimation(float ComponentDuration, FFrameTime InPosition, FFrameRate InFrameRate) const;
+	MOVIESCENETRACKS_API virtual float MapTimeToAnimation(float ComponentDuration, FFrameTime InPosition, FFrameRate InTickResolution) const;
 	MOVIESCENETRACKS_API virtual TOptional<TRange<FFrameNumber> > GetAutoSizeRange() const override;
 	
 protected:

@@ -85,16 +85,16 @@ FMovieSceneSequenceTransform FMovieSceneSkeletalAnimationParams::MakeTransform(c
 	return TimingParams.MakeTransform(OuterFrameRate, OuterRange, SequenceLength, OverrideSequence->RateScale);
 }
 
-double FMovieSceneSkeletalAnimationParams::MapTimeToAnimation(const UMovieSceneSection* InSection, FFrameTime InPosition, FFrameRate InFrameRate, UAnimSequenceBase* OverrideSequence) const
+double FMovieSceneSkeletalAnimationParams::MapTimeToAnimation(const UMovieSceneSection* InSection, FFrameTime InPosition, FFrameRate InTickResolution, UAnimSequenceBase* OverrideSequence) const
 {
 	const FFrameNumber SectionStartTime = InSection->GetInclusiveStartFrame();
 	const FFrameNumber SectionEndTime = InSection->GetExclusiveEndFrame();
-	return MapTimeToAnimation(SectionStartTime, SectionEndTime, InPosition, InFrameRate, OverrideSequence);
+	return MapTimeToAnimation(SectionStartTime, SectionEndTime, InPosition, InTickResolution, OverrideSequence);
 }
 
-double FMovieSceneSkeletalAnimationParams::MapTimeToAnimation(FFrameNumber InSectionStartTime, FFrameNumber InSectionEndTime, FFrameTime InPosition, FFrameRate InFrameRate, UAnimSequenceBase* OverrideSequence) const
+double FMovieSceneSkeletalAnimationParams::MapTimeToAnimation(FFrameNumber InSectionStartTime, FFrameNumber InSectionEndTime, FFrameTime InPosition, FFrameRate InTickResolution, UAnimSequenceBase* OverrideSequence) const
 {
-	return MakeTransform(InFrameRate, TRange<FFrameNumber>(InSectionStartTime, InSectionEndTime), OverrideSequence).TransformTime(InPosition).AsDecimal();
+	return MakeTransform(InTickResolution, TRange<FFrameNumber>(InSectionStartTime, InSectionEndTime), OverrideSequence).TransformTime(InPosition).AsDecimal();
 }
 
 UMovieSceneSkeletalAnimationSection::UMovieSceneSkeletalAnimationSection( const FObjectInitializer& ObjectInitializer )
@@ -473,9 +473,9 @@ void UMovieSceneSkeletalAnimationSection::GetSnapTimes(TArray<FFrameNumber>& Out
 	}
 }
 
-double UMovieSceneSkeletalAnimationSection::MapTimeToAnimation(FFrameTime InPosition, FFrameRate InFrameRate) const
+double UMovieSceneSkeletalAnimationSection::MapTimeToAnimation(FFrameTime InPosition, FFrameRate InTickResolution) const
 {
-	return Params.MapTimeToAnimation(this, InPosition, InFrameRate);
+	return Params.MapTimeToAnimation(this, InPosition, InTickResolution);
 }
 
 float UMovieSceneSkeletalAnimationSection::GetTotalWeightValue(FFrameTime InTime) const
@@ -641,7 +641,7 @@ void UMovieSceneSkeletalAnimationSection::GetRootMotion(FFrameTime CurrentTime, 
 	}
 }
 
-bool UMovieSceneSkeletalAnimationSection::GetRootMotionVelocity(FFrameTime PreviousTime, FFrameTime CurrentTime, FFrameRate FrameRate, 
+bool UMovieSceneSkeletalAnimationSection::GetRootMotionVelocity(FFrameTime PreviousTime, FFrameTime CurrentTime, FFrameRate InTickResolution,
 	FTransform& OutVelocity, float& OutWeight) const
 {
 	UAnimSequence* AnimSequence = Cast<UAnimSequence>(Params.Animation);
@@ -652,8 +652,8 @@ bool UMovieSceneSkeletalAnimationSection::GetRootMotionVelocity(FFrameTime Previ
 		OutWeight = ManualWeight * EvaluateEasing(CurrentTime);
 		//mz todo we should be able to cache the PreviousTimeSeconds;
 		//mz todo need to get the starting value.
-		float PreviousTimeSeconds = static_cast<float>(MapTimeToAnimation(PreviousTime, FrameRate));
-		float CurrentTimeSeconds  = static_cast<float>(MapTimeToAnimation(CurrentTime, FrameRate));
+		float PreviousTimeSeconds = static_cast<float>(MapTimeToAnimation(PreviousTime, InTickResolution));
+		float CurrentTimeSeconds  = static_cast<float>(MapTimeToAnimation(CurrentTime, InTickResolution));
 		OutVelocity = AnimSequence->ExtractRootMotionFromRange(PreviousTimeSeconds, CurrentTimeSeconds, FAnimExtractContext());
 		return true;
 	}
@@ -889,7 +889,7 @@ void UMovieSceneSkeletalAnimationSection::ClearMatchedOffsetTransforms()
 }
 
 
-void UMovieSceneSkeletalAnimationSection::MatchSectionByBoneTransform(USkeletalMeshComponent* SkelMeshComp, FFrameTime CurrentFrame, FFrameRate FrameRate,
+void UMovieSceneSkeletalAnimationSection::MatchSectionByBoneTransform(USkeletalMeshComponent* SkelMeshComp, FFrameTime CurrentFrame, FFrameRate InTickResolution,
 	const FName& BoneName)
 {
 	MatchedBoneName = BoneName;
@@ -903,7 +903,7 @@ void UMovieSceneSkeletalAnimationSection::MatchSectionByBoneTransform(USkeletalM
 		FVector PreviousMatchedLocationOffset = MatchedLocationOffset;
 		FRotator PreviousMatchedRotationOffset = MatchedRotationOffset;
 
-		Track->MatchSectionByBoneTransform(bMatchWithPrevious,SkelMeshComp, this, CurrentFrame, FrameRate, BoneName, DiffTransform,DiffTranslate,DiffRotate);
+		Track->MatchSectionByBoneTransform(bMatchWithPrevious,SkelMeshComp, this, CurrentFrame, InTickResolution, BoneName, DiffTransform,DiffTranslate,DiffRotate);
 
 		MatchedLocationOffset = bMatchTranslation ? DiffTranslate : FVector::ZeroVector;
 		MatchedRotationOffset = DiffRotate.Rotator();

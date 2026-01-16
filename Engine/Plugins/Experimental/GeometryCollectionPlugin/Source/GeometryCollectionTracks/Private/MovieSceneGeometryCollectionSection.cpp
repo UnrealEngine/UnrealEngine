@@ -146,10 +146,10 @@ void UMovieSceneGeometryCollectionSection::GetSnapTimes(TArray<FFrameNumber>& Ou
 	}
 }
 
-float UMovieSceneGeometryCollectionSection::MapTimeToAnimation(FFrameTime InPosition, FFrameRate InFrameRate) const
+float UMovieSceneGeometryCollectionSection::MapTimeToAnimation(FFrameTime InPosition, FFrameRate InTickResolution) const
 {
 	FMovieSceneGeometryCollectionSectionTemplateParameters TemplateParams(Params, GetInclusiveStartFrame(), GetExclusiveEndFrame());
-	return TemplateParams.MapTimeToAnimation(InPosition, InFrameRate);
+	return TemplateParams.MapTimeToAnimation(InPosition, InTickResolution);
 }
 
 

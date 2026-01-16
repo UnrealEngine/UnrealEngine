@@ -118,10 +118,10 @@ void UMovieSceneGroomCacheSection::GetSnapTimes(TArray<FFrameNumber>& OutSnapTim
 	}
 }
 
-float UMovieSceneGroomCacheSection::MapTimeToAnimation(float ComponentDuration, FFrameTime InPosition, FFrameRate InFrameRate) const
+float UMovieSceneGroomCacheSection::MapTimeToAnimation(float ComponentDuration, FFrameTime InPosition, FFrameRate InTickResolution) const
 {
 	FMovieSceneGroomCacheSectionTemplateParameters TemplateParams(Params, GetInclusiveStartFrame(), GetExclusiveEndFrame());
-	return TemplateParams.MapTimeToAnimation(ComponentDuration, InPosition, InFrameRate);
+	return TemplateParams.MapTimeToAnimation(ComponentDuration, InPosition, InTickResolution);
 }
 
 

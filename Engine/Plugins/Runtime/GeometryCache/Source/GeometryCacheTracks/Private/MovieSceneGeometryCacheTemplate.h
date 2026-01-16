@@ -18,7 +18,7 @@ struct FMovieSceneGeometryCacheSectionTemplateParameters : public FMovieSceneGeo
 		, SectionEndTime(InSectionEndTime)
 	{}
 
-	float MapTimeToAnimation(float ComponentDuration, FFrameTime InPosition, FFrameRate InFrameRate) const;
+	float MapTimeToAnimation(float ComponentDuration, FFrameTime InPosition, FFrameRate InTickResolution) const;
 
 	UPROPERTY()
 	FFrameNumber SectionStartTime;

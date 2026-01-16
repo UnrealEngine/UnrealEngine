@@ -79,7 +79,7 @@ public:
 	FMovieSceneGeometryCollectionParams Params;
 
 	/** Get Frame Time as Animation Time*/
-    virtual float MapTimeToAnimation(FFrameTime InPosition, FFrameRate InFrameRate) const;
+    virtual float MapTimeToAnimation(FFrameTime InPosition, FFrameRate InTickResolution) const;
 
 protected:
 	//~ UMovieSceneSection interface

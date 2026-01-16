@@ -947,7 +947,7 @@ static ESkelAnimRotationOrder FindBestRotationOrder(bool bMatchRoll, bool bMatch
 	return ESkelAnimRotationOrder::XYZ;
 }
 
-void UMovieSceneCommonAnimationTrack::MatchSectionByBoneTransform(bool bMatchWithPrevious, USkeletalMeshComponent* SkelMeshComp, UMovieSceneSkeletalAnimationSection* CurrentSection, FFrameTime CurrentFrame, FFrameRate FrameRate,
+void UMovieSceneCommonAnimationTrack::MatchSectionByBoneTransform(bool bMatchWithPrevious, USkeletalMeshComponent* SkelMeshComp, UMovieSceneSkeletalAnimationSection* CurrentSection, FFrameTime CurrentFrame, FFrameRate InTickResolution,
 	const FName& BoneName, FTransform& SecondSectionRootDiff, FVector& TranslationDiff, FQuat& RotationDiff) //add options for z and for rotation.
 {
 	SortSections();
@@ -979,13 +979,13 @@ void UMovieSceneCommonAnimationTrack::MatchSectionByBoneTransform(bool bMatchWit
 
 		if (FirstAnimSequence && SecondAnimSequence)
 		{
-			double FirstSectionTime = FirstSection->MapTimeToAnimation(CurrentFrame, FrameRate);
+			double FirstSectionTime = FirstSection->MapTimeToAnimation(CurrentFrame, InTickResolution);
 			//use same index for all
 			int32 Index = CurrentSection->SetBoneIndexForRootMotionCalculations(bBlendFirstChildOfRoot);
 			FCompactPoseBoneIndex ParentIndex(Index);
 			
 			FTransform  FirstTransform = GetTransformForBoneRelativeToIndex(FirstAnimSequence, SkelMeshComp, BoneName, ParentIndex, FirstSectionTime);
-			double SecondSectionTime = CurrentSection->MapTimeToAnimation(CurrentFrame, FrameRate);
+			double SecondSectionTime = CurrentSection->MapTimeToAnimation(CurrentFrame, InTickResolution);
 			FTransform  SecondTransform = GetTransformForBoneRelativeToIndex(SecondAnimSequence, SkelMeshComp, BoneName, ParentIndex,SecondSectionTime);
 			//Need to match the translations and rotations here 
 			//First need to get the correct rotation order based upon what's matching, otherwise if not all are matched 
@@ -1049,9 +1049,9 @@ void UMovieSceneCommonAnimationTrack::MatchSectionByBoneTransform(bool bMatchWit
 			//use same index for all
 			int32 Index = CurrentSection->SetBoneIndexForRootMotionCalculations(bBlendFirstChildOfRoot);
 			FCompactPoseBoneIndex ParentIndex(Index);
-			float FirstSectionTime = static_cast<float>(CurrentSection->MapTimeToAnimation(CurrentFrame, FrameRate));
+			float FirstSectionTime = static_cast<float>(CurrentSection->MapTimeToAnimation(CurrentFrame, InTickResolution));
 			FTransform  FirstTransform = GetTransformForBoneRelativeToIndex(FirstAnimSequence, SkelMeshComp, BoneName,ParentIndex, FirstSectionTime);
-			float SecondSectionTime = static_cast<float>(SecondSection->MapTimeToAnimation(CurrentFrame, FrameRate));
+			float SecondSectionTime = static_cast<float>(SecondSection->MapTimeToAnimation(CurrentFrame, InTickResolution));
 			FTransform  SecondTransform = GetTransformForBoneRelativeToIndex(SecondAnimSequence, SkelMeshComp, BoneName,ParentIndex, SecondSectionTime);
 
 			//Need to match the translations and rotations here 

@@ -97,7 +97,7 @@ public:
 	UE_API void SetRootMotionsDirty();
 	UE_API void SetUpRootMotions(bool bForce);
 	UE_API TOptional<FTransform>  GetRootMotion(FFrameTime CurrentTime);
-	UE_API void MatchSectionByBoneTransform(bool bMatchWithPrevious, USkeletalMeshComponent* SkelMeshComp, UMovieSceneSkeletalAnimationSection* CurrentSection, FFrameTime CurrentFrame, FFrameRate FrameRate,
+	UE_API void MatchSectionByBoneTransform(bool bMatchWithPrevious, USkeletalMeshComponent* SkelMeshComp, UMovieSceneSkeletalAnimationSection* CurrentSection, FFrameTime CurrentFrame, FFrameRate InTickResolution,
 		const FName& BoneName, FTransform& SecondSectionRootDiff, FVector& TranslationDiff, FQuat& RotationDiff); //add options for z and for rotation.
 #if WITH_EDITORONLY_DATA
 	UE_API void ToggleShowRootMotionTrail();

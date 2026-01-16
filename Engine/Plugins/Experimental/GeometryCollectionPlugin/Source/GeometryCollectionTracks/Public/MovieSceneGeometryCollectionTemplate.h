@@ -20,7 +20,7 @@ struct FMovieSceneGeometryCollectionSectionTemplateParameters : public FMovieSce
 		, SectionEndTime(InSectionEndTime)
 	{}
 
-	float MapTimeToAnimation(FFrameTime InPosition, FFrameRate InFrameRate) const;
+	float MapTimeToAnimation(FFrameTime InPosition, FFrameRate InTickResolution) const;
 
 	UPROPERTY()
 	FFrameNumber SectionStartTime;

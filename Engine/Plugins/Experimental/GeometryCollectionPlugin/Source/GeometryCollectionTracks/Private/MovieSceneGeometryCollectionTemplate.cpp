@@ -122,23 +122,23 @@ void FMovieSceneGeometryCollectionSectionTemplate::Evaluate(const FMovieSceneEva
 	ExecutionTokens.Add(FGeometryCollectionExecutionToken(Params));
 }
 
-float FMovieSceneGeometryCollectionSectionTemplateParameters::MapTimeToAnimation(FFrameTime InPosition, FFrameRate InFrameRate) const
+float FMovieSceneGeometryCollectionSectionTemplateParameters::MapTimeToAnimation(FFrameTime InPosition, FFrameRate InTickResolution) const
 {
 	InPosition = FMath::Clamp(InPosition, FFrameTime(SectionStartTime), FFrameTime(SectionEndTime-1));
 
 	const float SectionPlayRate = PlayRate;
 	const float AnimPlayRate = FMath::IsNearlyZero(SectionPlayRate) ? 1.0f : SectionPlayRate;
 
-	const float SeqLength = GetSequenceLength() - InFrameRate.AsSeconds(StartFrameOffset + EndFrameOffset);
+	const float SeqLength = GetSequenceLength() - InTickResolution.AsSeconds(StartFrameOffset + EndFrameOffset);
 
-	float AnimPosition = FFrameTime::FromDecimal((InPosition - SectionStartTime).AsDecimal() * AnimPlayRate) / InFrameRate;
+	float AnimPosition = FFrameTime::FromDecimal((InPosition - SectionStartTime).AsDecimal() * AnimPlayRate) / InTickResolution;
 	if (SeqLength > 0.f)
 	{
 		// We don't support looping right now as it confuses the scrub with the current cache evaluation, just clamp so it holds on the
 		// last frame.
 		AnimPosition = FMath::Clamp(AnimPosition, AnimPosition, SeqLength);
 	}
-	AnimPosition += InFrameRate.AsSeconds(StartFrameOffset);
+	AnimPosition += InTickResolution.AsSeconds(StartFrameOffset);
 	// if (bReverse)
 	// {
 	// 	AnimPosition = (SeqLength - (AnimPosition - InFrameRate.AsSeconds(StartFrameOffset))) + InFrameRate.AsSeconds(StartFrameOffset);
