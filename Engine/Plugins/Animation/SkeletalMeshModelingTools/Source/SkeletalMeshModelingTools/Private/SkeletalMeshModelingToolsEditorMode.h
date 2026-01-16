@@ -4,17 +4,18 @@
 
 #include "CoreMinimal.h"
 #include "EdMode.h"
+#include "GizmoEdModeInterface.h"
+#include "ModelingSelectionInteraction.h"
 #include "SkeletalMeshModelingModeToolExtensions.h"
 #include "SkeletalMeshNotifier.h"
 #include "ToolContextInterfaces.h"
 #include "Interfaces/ISKMBackedDynaMeshComponentProvider.h"
-#include "Animation/DebugSkelMeshComponent.h"
 #include "Changes/ValueWatcher.h"
-#include "Misc/Change.h"
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
 
 #include "SkeletalMeshModelingToolsEditorMode.generated.h"
 
+class USkeletalMeshGeometrySelectionTransformTweaker;
 class FSkeletalMeshModelingToolsEditorModeToolkit;
 
 class USkeletalMeshEditingCache;
@@ -35,6 +36,7 @@ class USkeletonModifier;
 class UGeometrySelectionManager;
 class UModelingSelectionInteraction;
 class UInteractiveCommand;
+class USkeletalMesh;
 
 namespace UE
 {
@@ -71,7 +73,8 @@ private:
 UCLASS()
 class USkeletalMeshModelingToolsEditorMode : 
 	public UBaseLegacyWidgetEdMode,
-	public ISkeletalMeshBackedDynamicMeshComponentProvider 
+	public ISkeletalMeshBackedDynamicMeshComponentProvider,
+	public IGizmoEdModeInterface
 {
 	GENERATED_BODY()
 public:
@@ -94,8 +97,8 @@ public:
 	virtual bool ComputeBoundingBoxForViewportFocus(AActor* Actor, UPrimitiveComponent* PrimitiveComponent, FBox& InOutBox) const override;
 	virtual bool UsesToolkits() const override { return true; }
 	virtual bool ShouldToolStartBeAllowed(const FString& ToolIdentifier) const override;
-	virtual bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
-	virtual bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
+	// virtual bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
+	// virtual bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	virtual bool InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale) override;
 	virtual void DrawHUD(FEditorViewportClient* ViewportClient, FViewport* Viewport, const FSceneView* View, FCanvas* Canvas) override;
 	virtual bool AllowWidgetMove() override;
@@ -111,6 +114,10 @@ public:
 	// ISkeletalMeshBackedDynamicMeshComponentProvider
 	virtual USkeletalMeshBackedDynamicMeshComponent* GetComponent(UObject* SourceObject) override;
 	bool ShouldCommitToSkeletalMeshOnToolCommit() override;
+
+	// IGizmoEdModeInterface
+	virtual bool BeginTransform(const FGizmoState& InState) override;
+	virtual bool EndTransform(const FGizmoState& InState) override;
 	
 	// binding
 	TSharedPtr<ISkeletalMeshEditorBinding> GetModeBinding();
@@ -214,22 +221,31 @@ private:
 	void ToggleSkeletalMeshBoneManipulation(bool bEnable);
 	bool IsSkeletalMeshBoneManipulationEnabled();
 
+	struct FDesiredSkeletonState
+	{
+		bool bVisible = true;
+		bool bManipulation = true;
+		friend bool operator==(const FDesiredSkeletonState&, const FDesiredSkeletonState&) = default;
+	};
+
+	FDesiredSkeletonState DesiredSkeletonState;
+	
 	// A dummy read-only modifier to host the current edited skeleton for RefSkeletonTree UI
 	UPROPERTY(NonTransactional)
 	TObjectPtr<USkeletonModifier> SkeletonReader = nullptr;
 
 	TValueWatcher<int32> CacheChangeCountWatcher;
 	
-	struct FSkeletonTreeHostState
+	struct FSkeletonTreeHostStateFactors
 	{
 		bool bEnableDynamicMeshSkeleton = false;
 		bool bIsUsingToolSkeletonWidget = false;
 		bool bActiveToolModifiesSkeleton = false;
-		friend bool operator==(const FSkeletonTreeHostState&, const FSkeletonTreeHostState&) = default;
+		friend bool operator==(const FSkeletonTreeHostStateFactors&, const FSkeletonTreeHostStateFactors&) = default;
 	};
 	
 	// Decides which skeleton tree widget to show to the user
-	TValueWatcher<FSkeletonTreeHostState> SkeletonTreeHostStateWatcher;
+	TValueWatcher<FSkeletonTreeHostStateFactors> SkeletonTreeHostStateUpdater;
 	TValueWatcher<int32> CacheSkeletonChangeCountWatcher;
 
 	bool bIsUsingToolSkeletonWidget = false;
@@ -257,14 +273,34 @@ private:
 	TObjectPtr<UGeometrySelectionManager> SelectionManager;
 
 	UPROPERTY(NonTransactional)
-	TObjectPtr<UModelingSelectionInteraction> SelectionInteraction;
+	TObjectPtr<USkeletalMeshGeometrySelectionTransformTweaker> SelectionTransformTweaker;
 
-	bool bEnableSelection = true;
+	bool bAllowGeometrySelection = true;
 
 	void InitializeGeometrySelectionSystems();
 	void PopulateViewportToolbar();
 	void RemoveViewportToolbarExtensions();
-	
+
+	// Used to keep the command objects alive
 	UPROPERTY(NonTransactional)
 	TArray<TObjectPtr<UInteractiveCommand>> ModelingModeCommands;
+
+	FDelegateHandle BuildViewportInteractionsDelegateHandle;
+
+	TValueWatcher<bool> GeometrySelectionStateWatcher;
+
+	bool IsGeometrySelectionActive() const;
+	bool HasActiveGeometrySelection() const;
+	void ToggleGeometrySelectionViewportInteractions(bool bEnable);
+
+	struct FSkeletonStateFactors
+	{
+		bool bIsGeometrySelectionActive = false;
+		FDesiredSkeletonState DesiredSkeletonState;
+		friend bool operator==(const FSkeletonStateFactors&, const FSkeletonStateFactors&) = default;
+	};
+	FSkeletonStateFactors GetSkeletonStateFactors();
+
+	TValueWatcher<FSkeletonStateFactors> SkeletonStateUpdater;
+	
 };

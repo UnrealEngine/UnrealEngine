@@ -53,6 +53,8 @@ void FSkeletalMeshEditingCacheNotifier::HandleNotification(const TArray<FName>& 
 
 void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InSkeletalMeshComponent, EMeshLODIdentifier InLOD, const FDelegates& InDelegates)
 {
+	SetFlags(RF_Transactional);
+	
 	Delegates = InDelegates;
 	SkeletalMeshComponent = InSkeletalMeshComponent;
 	
@@ -135,19 +137,19 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 			},
 		GetEditingMeshComponent()->GetChangeCount());
 
-	DynamicMeshStateWatcher.Initialize(
+	DynamicMeshStateUpdater.Initialize(
 		[this]()
 			{
-				FDynamicMeshState State;
-				State.ChangeCount = GetEditingMeshComponent()->GetChangeCount();
-				State.bForceEnable = bForceEnableDynamicMesh;
-				return State;
+				FDynamicMeshStateFactors Factors;
+				Factors.ChangeCount = GetEditingMeshComponent()->GetChangeCount();
+				Factors.bForceEnable = bForceEnableDynamicMesh;
+				return Factors;
 			},
-		[this](FDynamicMeshState State)
+		[this](FDynamicMeshStateFactors Factors)
 			{
-				bIsDynamicMeshEnabled = State.bForceEnable || State.ChangeCount > 0;
+				bIsDynamicMeshEnabled = Factors.bForceEnable || Factors.ChangeCount > 0;
 			},
-		FDynamicMeshState(GetEditingMeshComponent()->GetChangeCount(), bForceEnableDynamicMesh));
+		FDynamicMeshStateFactors(GetEditingMeshComponent()->GetChangeCount(), bForceEnableDynamicMesh));
 	
 	SkeletonChangeCountWatcher.Initialize(
 		[this]()
@@ -180,65 +182,65 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 			},
 		GetEditingMeshComponent()->GetSkeletonChangeTracker().GetChangeCount());
 
-	MeshVisibilityWatcher.Initialize(
+	MeshVisibilityUpdater.Initialize(
 		[this]()
 			{
-				FMeshVisibilityState State;
-				State.bIsDynamicMeshEnabled = bIsDynamicMeshEnabled;
-				State.bCacheVisibility = bCacheVisibility;
-				return State;
+				FMeshVisibilityFactors Factors;
+				Factors.bIsDynamicMeshEnabled = bIsDynamicMeshEnabled;
+				Factors.bCacheVisibility = bCacheVisibility;
+				return Factors;
 			},
-		[this](FMeshVisibilityState State)
+		[this](FMeshVisibilityFactors Factors)
 			{
 				PreviewMesh->SetVisible(
-					State.bIsDynamicMeshEnabled && State.bCacheVisibility);
+					Factors.bIsDynamicMeshEnabled && Factors.bCacheVisibility);
 
 				if (SkeletalMeshComponent.IsValid())
 				{
 					SkeletalMeshComponent->SetVisibility(
-						!State.bIsDynamicMeshEnabled && State.bCacheVisibility);
+						!Factors.bIsDynamicMeshEnabled && Factors.bCacheVisibility);
 				}
 			},
-		FMeshVisibilityState(bIsDynamicMeshEnabled, bCacheVisibility));
+		FMeshVisibilityFactors(bIsDynamicMeshEnabled, bCacheVisibility));
 
-	SkeletonVisibilityWatcher.Initialize(
+	SkeletonVisibilityUpdater.Initialize(
 		[this]()
 			{
-				FSkeletonVisibilityState State;
-				State.bIsDynamicMeshSkeletonEnabled = bIsDynamicMeshSkeletonEnabled;
-				State.CacheSkeletonDrawMode = CacheSkeletonDrawMode;
-				return State;
+				FSkeletonVisibilityFactors Factors;
+				Factors.bIsDynamicMeshSkeletonEnabled = bIsDynamicMeshSkeletonEnabled;
+				Factors.CacheSkeletonDrawMode = CacheSkeletonDrawMode;
+				return Factors;
 			},
-		[this](FSkeletonVisibilityState State)
+		[this](FSkeletonVisibilityFactors Factors)
 			{
-				if (State.bIsDynamicMeshSkeletonEnabled)
+				if (Factors.bIsDynamicMeshSkeletonEnabled)
 				{
-					DynamicMeshSkeletonDrawMode = State.CacheSkeletonDrawMode;
+					DynamicMeshSkeletonDrawMode = Factors.CacheSkeletonDrawMode;
 					SetSkeletalMeshSkeletonDrawMode(ESkeletonDrawMode::Hidden);
 				}
 				else
 				{
 					DynamicMeshSkeletonDrawMode = ESkeletonDrawMode::Hidden;
-					SetSkeletalMeshSkeletonDrawMode(State.CacheSkeletonDrawMode);
+					SetSkeletalMeshSkeletonDrawMode(Factors.CacheSkeletonDrawMode);
 				}
 			},
-		FSkeletonVisibilityState(bIsDynamicMeshSkeletonEnabled, CacheSkeletonDrawMode)
+		FSkeletonVisibilityFactors(bIsDynamicMeshSkeletonEnabled, CacheSkeletonDrawMode)
 	);
 
-	BoneManipulationWatcher.Initialize(
+	BoneManipulationUpdater.Initialize(
 		[this]()
 			{
-				FBoneManipulationState State;
-				State.bIsDynamicMeshSkeletonEnabled = bIsDynamicMeshSkeletonEnabled;
-				State.bCacheBoneManipulation = bCacheBoneManipulation;
-				return State;
+				FBoneManipulationFactors Factors;
+				Factors.bIsDynamicMeshSkeletonEnabled = bIsDynamicMeshSkeletonEnabled;
+				Factors.bCacheBoneManipulation = bCacheBoneManipulation;
+				return Factors;
 			},
-		[this](FBoneManipulationState State)
+		[this](FBoneManipulationFactors Factors)
 			{
 				Delegates.ToggleSkeletalMeshBoneManipulationDelegate.ExecuteIfBound(
-					!State.bIsDynamicMeshSkeletonEnabled && bCacheBoneManipulation);
+					!Factors.bIsDynamicMeshSkeletonEnabled && bCacheBoneManipulation);
 			},
-		FBoneManipulationState(bIsDynamicMeshSkeletonEnabled, bCacheBoneManipulation)
+		FBoneManipulationFactors(bIsDynamicMeshSkeletonEnabled, bCacheBoneManipulation)
 	);
 
 	PreviewMeshVisibilityWatcher.Initialize(
@@ -311,11 +313,11 @@ void USkeletalMeshEditingCache::DiscardChanges()
 void USkeletalMeshEditingCache::Tick()
 {
 	ChangeCountWatcher.CheckAndUpdate();
-	DynamicMeshStateWatcher.CheckAndUpdate();
+	DynamicMeshStateUpdater.CheckAndUpdate();
 	SkeletonChangeCountWatcher.CheckAndUpdate();
-	MeshVisibilityWatcher.CheckAndUpdate();
-	SkeletonVisibilityWatcher.CheckAndUpdate();
-	BoneManipulationWatcher.CheckAndUpdate();
+	MeshVisibilityUpdater.CheckAndUpdate();
+	SkeletonVisibilityUpdater.CheckAndUpdate();
+	BoneManipulationUpdater.CheckAndUpdate();
 	PreviewMeshVisibilityWatcher.CheckAndUpdate();
 	
 	if (bIsDynamicMeshEnabled)
@@ -511,22 +513,15 @@ FTransform USkeletalMeshEditingCache::GetTransform()
 	return PreviewMesh->GetTransform();
 }
 
-void USkeletalMeshEditingCache::HideSkeleton()
-{
-	SavedSkeletonDrawMode = CacheSkeletonDrawMode;
-	CacheSkeletonDrawMode = ESkeletonDrawMode::Hidden;
-}
-
-void USkeletalMeshEditingCache::ShowSkeleton()
-{
-	CacheSkeletonDrawMode = SavedSkeletonDrawMode;
-}
-
 void USkeletalMeshEditingCache::ToggleBoneManipulation(bool bEnable)
 {
 	bCacheBoneManipulation = bEnable;
 }
 
+void USkeletalMeshEditingCache::SetSkeletonDrawMode(ESkeletonDrawMode InSkeletonDrawMode)
+{
+	CacheSkeletonDrawMode = InSkeletonDrawMode;
+}
 
 bool USkeletalMeshEditingCache::IsDynamicMeshSkeletonEnabled() const
 {
@@ -633,11 +628,7 @@ void USkeletalMeshEditingCache::HandleSetMorphTargetWeight(FName MorphTarget, fl
 		return;
 	}
 
-	if (GUndo)
-	{
-		SetFlags(RF_Transactional);
-		Modify();
-	}
+	Modify();
 	
 	MorphTargetOverrides.Emplace(MorphTarget, Weight);
 	
@@ -664,11 +655,7 @@ bool USkeletalMeshEditingCache::GetMorphTargetAutoFill(FName Name)
 
 void USkeletalMeshEditingCache::HandleSetMorphTargetAutoFill(FName Name, bool bAutoFill, float PreviousOverrideWeight)
 {
-	if (GUndo)
-	{
-		SetFlags(RF_Transactional);
-		Modify();
-	}
+	Modify();
 	
 	if (bAutoFill)
 	{

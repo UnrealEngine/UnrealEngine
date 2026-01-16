@@ -18,6 +18,14 @@
 // We are leaving the code in this cpp file, defined out, so that it is easier to bring back if/when the stylus plugin is improved.
 
 #include "SkeletalMeshModelingToolsModule.h"
+#include "Selection/SKMGeometrySelectionTransformTweaker.h"
+#include "ViewportInteractions/SKMModelingToolsClickSelection.h"
+#include "ViewportInteractions/SKMModelingToolsGeometryClickSelection.h"
+#include "ViewportInteractions/SKMModelingToolsGeometryFrustumSelection.h"
+#include "ViewportInteractions/SKMModelingToolsGeometryHoverInteraction.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "ViewportInteractions/ViewportInteractionsUtilities.h"
+#include "ViewportInteractions/ViewportMoveYawInteraction.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshModelingToolsEditorMode)
@@ -31,13 +39,13 @@
 #include "AnimationEditorViewportClient.h"
 #include "ToolTargets/SkeletalMeshComponentToolTarget.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 
 #include "ConvertToPolygonsTool.h"
 #include "DeformMeshPolygonsTool.h"
 #include "DisplaceMeshTool.h"
 #include "DynamicMeshSculptTool.h"
 #include "EditMeshPolygonsTool.h"
-#include "EditorInteractiveGizmoManager.h"
 #include "HoleFillTool.h"
 #include "IPersonaPreviewScene.h"
 #include "IPersonaToolkit.h"
@@ -74,11 +82,8 @@
 #include "ToolTargets/SkeletalMeshToolTarget.h"
 #include "ToolTargets/SKMBackedDynaMeshComponentToolTarget.h"
 
-#include "ModelingSelectionInteraction.h"
 #include "ModelingToolsEditorModeSettings.h"
-#include "Selection/DynamicMeshSelector.h"
 #include "Selection/GeometrySelectionManager.h"
-#include "UnrealWidget.h"
 #include "ModelingToolsEditorModeStyle.h"
 #include "ToolMenus.h"
 #include "SkeletalMeshToolMenuContext.h"
@@ -380,6 +385,35 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 
 	InitializeGeometrySelectionSystems();
 	PopulateViewportToolbar();
+
+	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext = GetModeManager()->GetInteractiveToolsContext())
+	{
+		ModeManagerInteractiveToolsContext->SetViewportInteractionsEnabled(true);
+
+		BuildViewportInteractionsDelegateHandle = ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().AddLambda([WeakThis = TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode>(this)](UViewportInteractionsBehaviorSource* Source)
+		{
+			UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(Source);
+			Source->AddInteraction<USkeletalMeshModelingToolsClickSelection>();
+				
+			check(WeakThis.IsValid());
+			USkeletalMeshModelingToolsGeometryFrustumSelection* GeometryFrustumSelection = Source->AddInteraction<
+				USkeletalMeshModelingToolsGeometryFrustumSelection>();
+			GeometryFrustumSelection->BindSelectionManager(WeakThis->SelectionManager);
+
+			USkeletalMeshModelingToolsGeometryClickSelection* GeometryClickSelection = Source->AddInteraction<
+				USkeletalMeshModelingToolsGeometryClickSelection>();
+			GeometryClickSelection->BindSelectionManager(WeakThis->SelectionManager);
+
+			USkeletalMeshModelingToolsGeometryHoverInteraction* GeometryHoverInteraction = Source->AddInteraction<
+				USkeletalMeshModelingToolsGeometryHoverInteraction>();
+			GeometryHoverInteraction->BindSelectionManager(WeakThis->SelectionManager);
+				
+			// Since viewport interactions are rebuilt whenever an editor mode is changed (including modes that can coexists like the persona skeleton selection edit mode)
+			// we have to check again to make sure the correct interactions are enabled when that happens
+			WeakThis->ToggleGeometrySelectionViewportInteractions(WeakThis->IsGeometrySelectionActive());
+		});
+	}
+
 	
 	CacheChangeCountWatcher.Initialize(
 		[this]()
@@ -393,19 +427,20 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 		[&](int32 ChangeCount)
 			{
 				TypedToolkit.Pin()->RefreshMorphTargetManager();
+				SelectionTransformTweaker->UpdateSelectionFrameTransform();
 			},
 		0);
 	
-	SkeletonTreeHostStateWatcher.Initialize(
+	SkeletonTreeHostStateUpdater.Initialize(
 		[this]()
 			{
-				FSkeletonTreeHostState State;
+				FSkeletonTreeHostStateFactors State;
 				State.bEnableDynamicMeshSkeleton = GetCurrentEditingCache() ? GetCurrentEditingCache()->IsDynamicMeshSkeletonEnabled() : false;
 				State.bIsUsingToolSkeletonWidget = bIsUsingToolSkeletonWidget;
 				State.bActiveToolModifiesSkeleton = bActiveToolModifiesSkeleton;
 				return State;
 			},
-		[this](const FSkeletonTreeHostState& State)
+		[this](const FSkeletonTreeHostStateFactors& State)
 			{
 				if (TypedToolkit.IsValid())
 				{
@@ -442,7 +477,7 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 					}
 				}
 			},
-		FSkeletonTreeHostState());
+		FSkeletonTreeHostStateFactors());
 	
 	CacheSkeletonChangeCountWatcher.Initialize(
 		[this]()
@@ -462,7 +497,50 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 				}
 			},
 		0);
+
+	GeometrySelectionStateWatcher.Initialize(
+		[this]()
+			{
+				return IsGeometrySelectionActive();
+			},
+		[this](bool InActive)
+			{
+				if (GetCurrentEditingCache())
+				{
+					GetCurrentEditingCache()->ToggleForceEnableDynamicMesh(InActive);
+				}
+				DesiredSkeletonState.bManipulation = !InActive;
+				ToggleGeometrySelectionViewportInteractions(InActive);
+			},
+		IsGeometrySelectionActive());
 	
+	SkeletonStateUpdater.Initialize(
+		[this]()
+			{
+				return GetSkeletonStateFactors();
+			},
+		[this](FSkeletonStateFactors InFactors)
+			{
+				if (GetCurrentEditingCache())
+				{
+					const bool bManipulation = !InFactors.bIsGeometrySelectionActive && InFactors.DesiredSkeletonState.bManipulation;
+					GetCurrentEditingCache()->ToggleBoneManipulation(bManipulation);
+
+					ESkeletonDrawMode SkeletonDrawMode = ESkeletonDrawMode::Hidden; 
+					if (InFactors.DesiredSkeletonState.bVisible)
+					{
+						SkeletonDrawMode = ESkeletonDrawMode::Default;
+						
+						if (InFactors.bIsGeometrySelectionActive)
+						{
+							SkeletonDrawMode = ESkeletonDrawMode::GreyedOut;
+						}
+					}
+					GetCurrentEditingCache()->SetSkeletonDrawMode(SkeletonDrawMode);
+					
+				}
+			},
+		GetSkeletonStateFactors());
 }
 
 UDebugSkelMeshComponent* USkeletalMeshModelingToolsEditorMode::GetSkelMeshComponent() const
@@ -521,10 +599,7 @@ void USkeletalMeshModelingToolsEditorMode::UnbindToolSkeletonTree()
 
 void USkeletalMeshModelingToolsEditorMode::ToggleBoneManipulation(bool bEnable)
 {
-	if (GetCurrentEditingCache())
-	{
-		GetCurrentEditingCache()->ToggleBoneManipulation(bEnable);
-	}
+	DesiredSkeletonState.bManipulation = bEnable;
 }
 
 USkeletonModifier* USkeletalMeshModelingToolsEditorMode::GetSkeletonReader()
@@ -639,16 +714,15 @@ void USkeletalMeshModelingToolsEditorMode::HandleSetMorphTargetAutoFill(FName Mo
 
 void USkeletalMeshModelingToolsEditorMode::Exit()
 {
-	RemoveViewportToolbarExtensions();
-	
-	// shutdown selection interaction
-	if (SelectionInteraction != nullptr)
+	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext = GetModeManager()->GetInteractiveToolsContext())
 	{
-		SelectionInteraction->Shutdown();
-		GetInteractiveToolsContext()->InputRouter->ForceTerminateSource(SelectionInteraction);
-		GetInteractiveToolsContext()->InputRouter->DeregisterSource(SelectionInteraction);
-		SelectionInteraction = nullptr;
+		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().Remove(BuildViewportInteractionsDelegateHandle);
 	}
+	
+	RemoveViewportToolbarExtensions();
+
+
+	SelectionTransformTweaker->Shutdown();
 	
 	// Shutdown SelectionManager. Wait until after Tool shutdown in case some restore-selection
 	// is involved (although since we are exiting Mode this currently would never matter)
@@ -800,6 +874,10 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 		SelectorFactory->Init(this);
 		SelectionManager->RegisterSelectorFactory(MoveTemp(SelectorFactory));
 	}
+
+	SelectionTransformTweaker= NewObject<USkeletalMeshGeometrySelectionTransformTweaker>();
+	SelectionTransformTweaker->Setup(SelectionManager);
+	
 	const UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetDefault<UModelingToolsModeCustomizationSettings>();
 	
 	// Colors initialized here any time Modeling mode is entered
@@ -828,72 +906,10 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 
 
 
-	// Set up the selection interaction
-	SelectionInteraction = NewObject<UModelingSelectionInteraction>(GetToolManager());
-	SelectionInteraction->Initialize(SelectionManager,
-		[WeakThis]()
-			{
-				if (!WeakThis.IsValid())
-				{
-					return false;
-				}
-				return WeakThis->bEnableSelection;
-			},
-		[WeakThis](const FInputDeviceRay& DeviceRay)
-			{
-				// Because the editor gizmo does not participate in InputRouter behavior system, in some input behaviors
-				// we need to filter out clicks on the gizmo. This function can do this check.
-				if ( WeakThis.IsValid() && WeakThis->ShouldDrawWidget() )
-				{
-					if (FViewport* FocusedViewport = WeakThis->GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport())
-					{
-						HHitProxy* HitResult = FocusedViewport->GetHitProxy(DeviceRay.ScreenPosition.X, DeviceRay.ScreenPosition.Y);
-						if (HitResult && HitResult->IsA(HWidgetAxis::StaticGetType()))
-						{
-							return true;
-						}
-					}
-				}
-				return false;
-			});
-	GetInteractiveToolsContext()->InputRouter->RegisterSource(SelectionInteraction);
 
 	GetInteractiveToolsContext()->OnRender.AddUObject(this, &USkeletalMeshModelingToolsEditorMode::OnToolContextRender);
 	GetInteractiveToolsContext()->OnDrawHUD.AddUObject(this, &USkeletalMeshModelingToolsEditorMode::OnToolContextDrawHUD);
 
-	// Register Drag Modes
-	auto MakeDragModeOptionAction = [WeakThis](EModelingSelectionInteraction_DragMode DragMode)
-		{
-			return FUIAction(
-				FExecuteAction::CreateLambda([WeakThis, DragMode]
-				{
-					if (!WeakThis.IsValid())
-					{
-						return;
-					}
-						
-					WeakThis->SelectionInteraction->SetActiveDragMode(DragMode);
-					UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
-					ModelingEditorSettings->LastMeshSelectionDragMode = static_cast<int>(DragMode);
-					ModelingEditorSettings->SaveConfig();
-				}),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateLambda([WeakThis, DragMode]()
-				{
-					if (!WeakThis.IsValid())
-					{
-						return false;
-					}
-
-					return WeakThis->SelectionInteraction->GetActiveDragMode() == DragMode;
-				}));
-		};
-
-	// Map drag mode commands
-	CommandList->MapAction(ToolManagerCommands.SelectionDragMode_None,
-		MakeDragModeOptionAction(EModelingSelectionInteraction_DragMode::NoDragInteraction));
-	CommandList->MapAction(ToolManagerCommands.SelectionDragMode_Path,
-		MakeDragModeOptionAction(EModelingSelectionInteraction_DragMode::PathInteraction));
 
 	// Register Frame Modes
 	auto ToggleFromGeometryAction = [WeakThis](EModelingSelectionInteraction_LocalFrameMode LocalFrameMode)
@@ -905,7 +921,7 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 					{
 						return;
 					}
-					WeakThis->SelectionInteraction->SetLocalFrameMode(LocalFrameMode);
+					WeakThis->SelectionTransformTweaker->SetLocalFrameMode(LocalFrameMode);
 					UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
 					ModelingEditorSettings->LastMeshSelectionLocalFrameMode = static_cast<int>(LocalFrameMode);
 					ModelingEditorSettings->SaveConfig();
@@ -917,7 +933,7 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 					{
 						return false;
 					}
-					return WeakThis->SelectionInteraction->GetLocalFrameMode() == LocalFrameMode;
+					return WeakThis->SelectionTransformTweaker->GetLocalFrameMode() == LocalFrameMode;
 				}));
 		};
 	
@@ -954,9 +970,11 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 			FExecuteAction::CreateLambda([WeakThis, TopoMode, ElementMode]() {
 				if ( WeakThis.IsValid() && WeakThis->GetToolManager() && WeakThis->GetToolManager()->GetContextTransactionsAPI())
 				{
-					WeakThis->GetToolManager()->GetContextTransactionsAPI()->BeginUndoTransaction(LOCTEXT("ChangeSelectionMode", "Selection Mode"));
+					IToolsContextTransactionsAPI* TransactionsAPI = WeakThis->GetToolManager()->GetContextTransactionsAPI();
+					TransactionsAPI->BeginUndoTransaction(LOCTEXT("ChangeSelectionMode", "Selection Mode"));
 					WeakThis->SelectionManager->SetMeshSelectionTypeAndMode(ElementMode, TopoMode,  TopoMode != UGeometrySelectionManager::EMeshTopologyMode::None);
-					WeakThis->GetToolManager()->GetContextTransactionsAPI()->EndUndoTransaction();
+					TransactionsAPI->EndUndoTransaction();
+					
 					if (UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>())
 					{
 						ModelingEditorSettings->LastMeshSelectionTopologyMode = static_cast<int>(TopoMode);
@@ -964,11 +982,7 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 						ModelingEditorSettings->SaveConfig();
 					}
 					
-					if (WeakThis->GetCurrentEditingCache())
-					{
-						const bool bElementSelectionEnabled = TopoMode != UGeometrySelectionManager::EMeshTopologyMode::None;
-						WeakThis->GetCurrentEditingCache()->ToggleForceEnableDynamicMesh(bElementSelectionEnabled);
-					}
+					
 				}
 			}),
 			FCanExecuteAction::CreateLambda([WeakThis]()
@@ -977,7 +991,7 @@ void USkeletalMeshModelingToolsEditorMode::InitializeGeometrySelectionSystems()
 				{
 					return false;
 				}
-				return WeakThis->bEnableSelection;
+				return WeakThis->bAllowGeometrySelection;
 			}),
 			FIsActionChecked::CreateLambda([WeakThis, TopoMode, ElementMode]()
 				{
@@ -1061,18 +1075,6 @@ void USkeletalMeshModelingToolsEditorMode::PopulateViewportToolbar()
 						FModelingToolsManagerCommands::Get().BeginSelectionAction_Contract, CommandList));
 				}
 
-				// Section for Drag Mode setting
-				{
-					FToolMenuSection& DragModeSection =
-						Submenu->FindOrAddSection("Drag Mode", LOCTEXT("DragModeLabel", "Drag Mode"));
-					DragModeSection.AddEntry(
-						FToolMenuEntry::InitMenuEntryWithCommandList(
-							FModelingToolsManagerCommands::Get().SelectionDragMode_None, CommandList));
-					DragModeSection.AddEntry(
-						FToolMenuEntry::InitMenuEntryWithCommandList(
-							FModelingToolsManagerCommands::Get().SelectionDragMode_Path, CommandList));
-				}
-
 				
 				// Section for Local Frame Mode setting
 				{
@@ -1121,6 +1123,41 @@ void USkeletalMeshModelingToolsEditorMode::RemoveViewportToolbarExtensions()
 	UToolMenus::Get()->UnregisterOwnerByName(SkeletalMeshModelingToolsEditorModeLocals::ViewportToolbarExtensionOwnerName);
 }
 
+bool USkeletalMeshModelingToolsEditorMode::IsGeometrySelectionActive() const
+{
+	return bAllowGeometrySelection && SelectionManager->GetMeshTopologyMode() != UGeometrySelectionManager::EMeshTopologyMode::None;
+}
+
+bool USkeletalMeshModelingToolsEditorMode::HasActiveGeometrySelection() const
+{
+	return IsGeometrySelectionActive() && SelectionManager->HasSelection();
+}
+
+void USkeletalMeshModelingToolsEditorMode::ToggleGeometrySelectionViewportInteractions(bool bEnable)
+{
+	if (GetModeManager()->GetInteractiveToolsContext()->UsesViewportInteractions())
+	{
+		UViewportInteractionsBehaviorSource* BehaviorSource = GetModeManager()->GetInteractiveToolsContext()->GetViewportInteractionsBehaviorSource();
+		
+		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryFrustumSelection::StaticClass())->SetEnabled(bEnable);
+		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryClickSelection::StaticClass())->SetEnabled(bEnable);
+		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsGeometryHoverInteraction::StaticClass())->SetEnabled(bEnable);
+				
+		BehaviorSource->FindInteraction(USkeletalMeshModelingToolsClickSelection::StaticClass())->SetEnabled(!bEnable);
+		BehaviorSource->FindInteraction(UViewportMoveYawInteraction::StaticClass())->SetEnabled(!bEnable);	
+	}	
+}
+
+
+USkeletalMeshModelingToolsEditorMode::FSkeletonStateFactors USkeletalMeshModelingToolsEditorMode::GetSkeletonStateFactors()
+{
+	FSkeletonStateFactors Factors;
+	Factors.bIsGeometrySelectionActive = IsGeometrySelectionActive();
+	Factors.DesiredSkeletonState = DesiredSkeletonState;
+
+	return Factors;
+}
+
 void USkeletalMeshModelingToolsEditorMode::CreateToolkit()
 {
 	TSharedPtr<FSkeletalMeshModelingToolsEditorModeToolkit> NewToolKit = MakeShareable(new FSkeletalMeshModelingToolsEditorModeToolkit);
@@ -1148,8 +1185,10 @@ void USkeletalMeshModelingToolsEditorMode::Tick(FEditorViewportClient* ViewportC
 	}
 
 	CacheChangeCountWatcher.CheckAndUpdate();
-	SkeletonTreeHostStateWatcher.CheckAndUpdate();
+	SkeletonTreeHostStateUpdater.CheckAndUpdate();
 	CacheSkeletonChangeCountWatcher.CheckAndUpdate();
+	GeometrySelectionStateWatcher.CheckAndUpdate();
+	SkeletonStateUpdater.CheckAndUpdate();
 }
 
 bool USkeletalMeshModelingToolsEditorMode::HandleClick(FEditorViewportClient* InViewportClient, HHitProxy *HitProxy, const FViewportClick &Click)
@@ -1266,7 +1305,7 @@ void USkeletalMeshModelingToolsEditorMode::OnToolPostBuild( UInteractiveToolMana
 	ToggleBoneManipulation(false);
 
 	// Disable element selection modes while tool is active
-	bEnableSelection = false;
+	bAllowGeometrySelection = false;
 }
 
 void USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus(UInteractiveToolManager* Manager, UInteractiveTool* Tool,
@@ -1281,29 +1320,17 @@ void USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus(UInteractiveToo
 	
 	ToggleBoneManipulation(true);
 
-	bEnableSelection = true;
+	bAllowGeometrySelection = true;
 }
 
 void USkeletalMeshModelingToolsEditorMode::OnToolContextRender(IToolsContextRenderAPI* ToolsContextRenderAPI)
 {
-	if (SelectionInteraction)
-	{
-		SelectionInteraction->Render(ToolsContextRenderAPI);
-
-		// Bake in transform changes. Note that if we do this in OnToolsContextTick, it will 
-		// still block rendering updates if it is too expensive, unless it is only done every second Tick
-		SelectionInteraction->ApplyPendingTransformInteractions();
-	}
-	
 	SelectionManager->DebugRender(ToolsContextRenderAPI);
 }
 
 void USkeletalMeshModelingToolsEditorMode::OnToolContextDrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* ToolsContextRenderAPI)
 {
-	if (SelectionInteraction)
-	{
-		SelectionInteraction->DrawHUD(Canvas, ToolsContextRenderAPI);
-	}	
+
 }
 
 bool USkeletalMeshModelingToolsEditorMode::ShouldToolStartBeAllowed(const FString& ToolIdentifier) const
@@ -1313,52 +1340,22 @@ bool USkeletalMeshModelingToolsEditorMode::ShouldToolStartBeAllowed(const FStrin
 	return true;
 }
 
-bool USkeletalMeshModelingToolsEditorMode::StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport)
-{
-	if (GetCurrentEditingCache() && GetCurrentEditingCache()->IsDynamicMeshBoneManipulationEnabled())
-	{
-		if (GetCurrentEditingCache()->GetFirstSelectedBoneIndex() != INDEX_NONE)
-		{
-			const UE::Widget::EWidgetMode WidgetMode = InViewportClient->GetWidgetMode();
 
-			// we also allow undo/redo of bone manipulations
-			if (WidgetMode == UE::Widget::WM_Rotate)
-			{
-				GEditor->BeginTransaction(LOCTEXT("RotateBone", "Rotate Bone"));
-			}
-			else
-			{
-				GEditor->BeginTransaction(LOCTEXT("TranslateBone", "Translate Bone"));
-			}
-
-			GetCurrentEditingCache()->GetSkeletonPoser()->BeginPoseChange();
-			return true;
-		}
-	}
-	
-	return false;
-}
-
-bool USkeletalMeshModelingToolsEditorMode::EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport)
-{
-	if (GetCurrentEditingCache() && GetCurrentEditingCache()->GetSkeletonPoser()->IsRecordingPoseChange())
-	{
-		GetCurrentEditingCache()->GetSkeletonPoser()->EndPoseChange();
-		
-		GEditor->EndTransaction();
-		return true;
-	}
-	return false;
-}
 
 bool USkeletalMeshModelingToolsEditorMode::InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag,
 	FRotator& InRot, FVector& InScale)
 {
+	const ECoordSystem CoordSystem = InViewportClient->GetWidgetCoordSystemSpace();	
+	if (SelectionTransformTweaker->IsEditingTransform())
+	{
+		SelectionTransformTweaker->TweakTransform(InDrag, InRot, InScale, CoordSystem == COORD_World);
+	}
+	
 	if (GetCurrentEditingCache() && GetCurrentEditingCache()->GetSkeletonPoser()->IsRecordingPoseChange())
 	{
 		// Actually change bone transform
 		const EAxisList::Type CurrentAxis = InViewportClient->GetCurrentWidgetAxis();
-		const ECoordSystem CoordSystem = InViewportClient->GetWidgetCoordSystemSpace();
+		
 		if (CurrentAxis != EAxisList::Type::None)
 		{
 			URefSkeletonPoser* Poser = GetCurrentEditingCache()->GetSkeletonPoser();
@@ -1427,6 +1424,11 @@ void USkeletalMeshModelingToolsEditorMode::DrawHUD(FEditorViewportClient* Viewpo
 
 bool USkeletalMeshModelingToolsEditorMode::AllowWidgetMove()
 {
+	if (HasActiveGeometrySelection())
+	{
+		return true;
+	}
+	
 	if (GetCurrentEditingCache() && GetCurrentEditingCache()->IsDynamicMeshSkeletonEnabled())
 	{
 		return ShouldDrawWidget();
@@ -1436,6 +1438,11 @@ bool USkeletalMeshModelingToolsEditorMode::AllowWidgetMove()
 
 bool USkeletalMeshModelingToolsEditorMode::ShouldDrawWidget() const
 {
+	if (HasActiveGeometrySelection())
+	{
+		return true;
+	}
+	
 	if (GetCurrentEditingCache() && GetCurrentEditingCache()->IsDynamicMeshSkeletonEnabled())
 	{
 		if (GetCurrentEditingCache()->IsDynamicMeshBoneManipulationEnabled() && GetCurrentEditingCache()->GetFirstSelectedBoneIndex() != INDEX_NONE )
@@ -1452,6 +1459,10 @@ bool USkeletalMeshModelingToolsEditorMode::ShouldDrawWidget() const
 bool USkeletalMeshModelingToolsEditorMode::UsesTransformWidget() const
 {
 	// This function determines if the GetWidgetLocation() of this editor mode should be used
+	if (HasActiveGeometrySelection())
+	{
+		return true;
+	}
 	
 	if (GetCurrentEditingCache() && GetCurrentEditingCache()->IsDynamicMeshSkeletonEnabled())
 	{
@@ -1463,6 +1474,11 @@ bool USkeletalMeshModelingToolsEditorMode::UsesTransformWidget() const
 
 FVector USkeletalMeshModelingToolsEditorMode::GetWidgetLocation() const
 {
+	if (HasActiveGeometrySelection())
+	{
+		return SelectionTransformTweaker->GetSelectionFrameTransform().GetLocation();
+	}
+	
 	if (GetCurrentEditingCache() && GetCurrentEditingCache()->IsDynamicMeshSkeletonEnabled())
 	{
 		int32 BoneIndex = GetCurrentEditingCache()->GetFirstSelectedBoneIndex();
@@ -1487,6 +1503,12 @@ FVector USkeletalMeshModelingToolsEditorMode::GetWidgetLocation() const
 
 bool USkeletalMeshModelingToolsEditorMode::GetCustomDrawingCoordinateSystem(FMatrix& InMatrix, void* InData)
 {
+	if (HasActiveGeometrySelection())
+	{
+		InMatrix = SelectionTransformTweaker->GetSelectionFrameTransform().ToMatrixNoScale().RemoveTranslation();
+		return true;
+	}
+	
 	if (GetCurrentEditingCache() && GetCurrentEditingCache()->IsDynamicMeshSkeletonEnabled())
 	{
 		const bool bIsParentMode = Owner ? Owner->GetCoordSystem() == COORD_Parent : false;
@@ -1520,6 +1542,11 @@ bool USkeletalMeshModelingToolsEditorMode::GetCustomDrawingCoordinateSystem(FMat
 
 bool USkeletalMeshModelingToolsEditorMode::GetCustomInputCoordinateSystem(FMatrix& InMatrix, void* InData)
 {
+	if (HasActiveGeometrySelection())
+	{
+		return GetCustomDrawingCoordinateSystem(InMatrix, InData);	
+	}
+	
 	if (GetCurrentEditingCache() && GetCurrentEditingCache()->IsDynamicMeshSkeletonEnabled())
 	{
 		return GetCustomDrawingCoordinateSystem(InMatrix, InData);
@@ -1542,6 +1569,44 @@ bool USkeletalMeshModelingToolsEditorMode::ShouldCommitToSkeletalMeshOnToolCommi
 {
 	return ApplyMode == EApplyMode::ApplyOnToolExit;
 }
+
+bool USkeletalMeshModelingToolsEditorMode::BeginTransform(const FGizmoState& InState)
+{
+	if (HasActiveGeometrySelection())
+	{
+		SelectionTransformTweaker->BeginTransformEdit();
+	}
+	
+	if (GetCurrentEditingCache() && GetCurrentEditingCache()->IsDynamicMeshBoneManipulationEnabled())
+	{
+		if (GetCurrentEditingCache()->GetFirstSelectedBoneIndex() != INDEX_NONE)
+		{
+			GetCurrentEditingCache()->GetSkeletonPoser()->BeginPoseChange();
+			return true;
+		}
+	}
+	
+	return false;
+}
+
+bool USkeletalMeshModelingToolsEditorMode::EndTransform(const FGizmoState& InState)
+{
+	if (SelectionTransformTweaker->IsEditingTransform())
+	{
+		SelectionTransformTweaker->EndTransformEdit();
+
+		return true;
+	}
+	
+	if (GetCurrentEditingCache() && GetCurrentEditingCache()->GetSkeletonPoser()->IsRecordingPoseChange())
+	{
+		GetCurrentEditingCache()->GetSkeletonPoser()->EndPoseChange();
+		
+		return true;
+	}
+	return false;	
+}
+
 
 TSharedPtr<ISkeletalMeshEditorBinding> USkeletalMeshModelingToolsEditorMode::GetModeBinding()
 {
@@ -1774,20 +1839,12 @@ void USkeletalMeshModelingToolsEditorMode::SetApplyMode(EApplyMode InApplyMode)
 
 void USkeletalMeshModelingToolsEditorMode::HideSkeletonForTool()
 {
-	if (!GetCurrentEditingCache())
-	{
-		return;
-	}	
-	GetCurrentEditingCache()->HideSkeleton();
+	DesiredSkeletonState.bVisible = false;
 }
 
 void USkeletalMeshModelingToolsEditorMode::ShowSkeletonForTool()
 {
-	if (!GetCurrentEditingCache())
-	{
-		return;
-	}
-	GetCurrentEditingCache()->ShowSkeleton();
+	DesiredSkeletonState.bVisible = true;
 }
 
 ISkeletalMeshEditingInterface* USkeletalMeshModelingToolsEditorMode::GetSkeletonInterface(UInteractiveTool* InTool)

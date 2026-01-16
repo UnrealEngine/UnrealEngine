@@ -76,9 +76,9 @@ public:
 	const TArray<FTransform>& GetComponentSpaceBoneTransforms() const;
 	FTransform GetTransform();
 
-	void HideSkeleton();
-	void ShowSkeleton();
 	void ToggleBoneManipulation(bool bEnable);
+	void SetSkeletonDrawMode(ESkeletonDrawMode InSkeletonDrawMode);
+	
 	bool IsDynamicMeshSkeletonEnabled() const;
 	bool IsDynamicMeshBoneManipulationEnabled() const;
 	int32 GetFirstSelectedBoneIndex() const;
@@ -130,48 +130,48 @@ protected:
 
 	bool bForceEnableDynamicMesh = false;
 	
-	struct FDynamicMeshState
+	struct FDynamicMeshStateFactors
 	{
 		int32 ChangeCount = 0;
 		bool bForceEnable = false;
-		friend bool operator==(const FDynamicMeshState&, const FDynamicMeshState&) = default;	
+		friend bool operator==(const FDynamicMeshStateFactors&, const FDynamicMeshStateFactors&) = default;	
 	};
 	
-	TValueWatcher<FDynamicMeshState> DynamicMeshStateWatcher;
+	TValueWatcher<FDynamicMeshStateFactors> DynamicMeshStateUpdater;
 	bool bIsDynamicMeshEnabled = false;
 
 
 	TValueWatcher<int32> SkeletonChangeCountWatcher;
 	bool bIsDynamicMeshSkeletonEnabled = false;
 
-	struct FMeshVisibilityState
+	struct FMeshVisibilityFactors
 	{
 		bool bIsDynamicMeshEnabled= false;
 		bool bCacheVisibility = true;
-		friend bool operator==(const FMeshVisibilityState&, const FMeshVisibilityState&) = default;
+		friend bool operator==(const FMeshVisibilityFactors&, const FMeshVisibilityFactors&) = default;
 	};
 
-	TValueWatcher<FMeshVisibilityState> MeshVisibilityWatcher;
+	TValueWatcher<FMeshVisibilityFactors> MeshVisibilityUpdater;
 
 
-	struct FSkeletonVisibilityState
+	struct FSkeletonVisibilityFactors
 	{
 		bool bIsDynamicMeshSkeletonEnabled = false;
 		ESkeletonDrawMode CacheSkeletonDrawMode = ESkeletonDrawMode::Default;
-		friend bool operator==(const FSkeletonVisibilityState&, const FSkeletonVisibilityState&) = default;
+		friend bool operator==(const FSkeletonVisibilityFactors&, const FSkeletonVisibilityFactors&) = default;
 	};
 	
-	TValueWatcher<FSkeletonVisibilityState> SkeletonVisibilityWatcher;
+	TValueWatcher<FSkeletonVisibilityFactors> SkeletonVisibilityUpdater;
 
 
-	struct FBoneManipulationState
+	struct FBoneManipulationFactors
 	{
 		bool bIsDynamicMeshSkeletonEnabled = false;
 		bool bCacheBoneManipulation = true;
-		friend bool operator==(const FBoneManipulationState&, const FBoneManipulationState&) = default;
+		friend bool operator==(const FBoneManipulationFactors&, const FBoneManipulationFactors&) = default;
 	};
 	
-	TValueWatcher<FBoneManipulationState> BoneManipulationWatcher;
+	TValueWatcher<FBoneManipulationFactors> BoneManipulationUpdater;
 	
 	TValueWatcher<bool> PreviewMeshVisibilityWatcher;
 
@@ -206,8 +206,6 @@ protected:
 	void SetSkeletalMeshSkeletonDrawMode(ESkeletonDrawMode DrawMode) const;
 	ESkeletonDrawMode GetCurrentSkeletonDrawMode() const;
 	
-	ESkeletonDrawMode SavedSkeletonDrawMode = ESkeletonDrawMode::Default;
-
 	FLinearColor GetDefaultBoneColor(int32 BoneIndex) const;
 
 	UDebugSkelMeshComponent* GetDebugSkelMeshComponent() const;
