@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Modules/ModuleManager.h"
+#include "ThirdParty/UECurl.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogZenModule, Log, All);
 
 class FZenModule
 	: public IModuleInterface
@@ -10,7 +13,17 @@ public:
 	virtual void StartupModule() override
 	{
 		FModuleManager::Get().LoadModuleChecked(TEXT("Sockets"));
+		CURLcode InitResult = (CURLcode)UE::Curl::ConditionalInitialize(InitializeData);
+		if (InitResult != CURLE_OK)
+		{
+			UE_LOG(LogZenModule, Warning, TEXT("FZenModule could not initialize libcurl (result=%d)."), (int32)InitResult);
+		}
 	}
+	virtual void ShutdownModule() override
+	{
+		UE::Curl::ConditionalShutdown(InitializeData);
+	}
+	UE::Curl::FCurlInitializeData InitializeData;
 };
 
-IMPLEMENT_MODULE(FDefaultModuleImpl, Zen)
+IMPLEMENT_MODULE(FZenModule, Zen)

@@ -22,7 +22,6 @@
 #if PLATFORM_MICROSOFT
 #	include "Microsoft/HideMicrosoftPlatformTypes.h"
 #endif
-#include "ThirdParty/UECurl.h"
 
 #include "Logging/LogMacros.h"
 #include "Compression/CompressedBuffer.h"
@@ -43,13 +42,6 @@
 LLM_DEFINE_TAG(ZenDDC, NAME_None, TEXT("DDCBackend"));
 
 DEFINE_LOG_CATEGORY_STATIC(LogZenHttp, Log, All);
-
-namespace UE::Curl
-{
-
-static FCurlInitializeData InitializeData;
-
-}
 
 namespace UE::Zen {
 
@@ -75,11 +67,6 @@ namespace UE::Zen {
 		, Domain(InEndpoint.GetURL())
 		, Endpoint(InEndpoint)
 	{
-		CURLcode InitResult = (CURLcode)UE::Curl::ConditionalInitialize(UE::Curl::InitializeData);
-		if (InitResult != CURLE_OK)
-		{
-			UE_LOG(LogZenHttp, Warning, TEXT("FZenHttpRequest could not initialize libcurl (result=%d)."), (int32)InitResult);
-		}
 		Curl = curl_easy_init();
 		Reset();
 	}

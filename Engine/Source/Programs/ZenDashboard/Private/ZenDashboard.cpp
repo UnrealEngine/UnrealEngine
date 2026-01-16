@@ -24,7 +24,6 @@
 #include "SZenServiceStatus.h"
 #include "SZenWorkspaces.h"
 #include "Tasks/Task.h"
-#include "ThirdParty/UECurl.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SButton.h"
@@ -587,24 +586,31 @@ public:
 			Shell_NotifyIcon(NIM_ADD, &NotifyIconData);
 		}
 #endif
+		double DeltaTime = 0.0;
+		double LastTime = FPlatformTime::Seconds();
+		const float IdealFrameTime = 1.0f / 60;
+		const float BackgroundFrameTime = 1.0f / 4;
 
 		// loop until the app is ready to quit
 		while (!IsEngineExitRequested())
 		{
 			BeginExitIfRequested();
 
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+			FTSTicker::GetCoreTicker().Tick(DeltaTime);
 			Slate.PumpMessages();
 			Slate.Tick();
 
-			FPlatformProcess::Sleep(1.0f / 30.0f);
+			const float FrameTime = !FPlatformApplicationMisc::IsThisApplicationForeground() && (FPlatformTime::Seconds() - FSlateApplication::Get().GetLastUserInteractionTime()) > 5 ? BackgroundFrameTime : IdealFrameTime;
+			FPlatformProcess::Sleep(FMath::Max<float>(0.f, FrameTime - static_cast<float>(FPlatformTime::Seconds() - LastTime)));
 
-			// Execute all the main thread tasks
-			FScopeLock Lock(&CriticalSection);
-			for (FSimpleDelegate& MainThreadTask : MainThreadTasks)
-			{
-				MainThreadTask.Execute();
-			}
-			MainThreadTasks.Empty();
+			DeltaTime = FPlatformTime::Seconds() - LastTime;
+			LastTime = FPlatformTime::Seconds();
+
+			UE::Stats::FStats::AdvanceFrame(false);
+			FCoreDelegates::OnEndFrame.Broadcast();
+
+			GFrameCounter++;
 		}
 
 #if UE_ZENDASHBOARD_SYSTRAY && PLATFORM_WINDOWS
@@ -769,8 +775,6 @@ int ZenDashboardMain(const TCHAR* CmdLine)
 
 	// Initialize high DPI mode
 	FSlateApplication::InitHighDPI(true);
-	UE::Curl::FCurlInitializeData CurlInitializeData{};
-	UE::Curl::ConditionalInitialize(CurlInitializeData);
 
 	{
 		// Create the platform slate application (what FSlateApplication::Get() returns)
@@ -808,7 +812,6 @@ int ZenDashboardMain(const TCHAR* CmdLine)
 
 		// Close down the Slate application
 		FSlateApplication::Shutdown();
-		UE::Curl::ConditionalShutdown(CurlInitializeData);
 	}
 
 	return true;

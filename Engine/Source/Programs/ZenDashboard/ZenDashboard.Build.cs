@@ -14,14 +14,15 @@ public class ZenDashboard : ModuleRules
 			{
 				"ApplicationCore",
 				"Core",
+				"HTTP",
 				"Json",
 				"Projects",
 				"Slate",
 				"SlateCore",
+				"SSL",
 				"StandaloneRenderer",
 				"StorageServerWidgets",
-				"Zen",
-				"HTTP"
+				"Zen"
 			});
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
