@@ -3,16 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Async/Future.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "Editor.h"
-#include "Misc/Variant.h"
-#include "Templates/SharedPointer.h"
-
-#include "AIAssistantLog.h"
-#include "AIAssistantSubsystem.h"
-#include "AIAssistantToolsetRegistry.h"
-#include "AIAssistantToolsetHandler.h"
 
 #include "AIAssistantBPToolsetRegistry.generated.h"
 
@@ -24,62 +15,30 @@ class AIASSISTANT_API UAIAssistantToolsetRegistry : public UBlueprintFunctionLib
 
 public:
 
+	// Register a Blueprint function library class as a toolset.
+	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
+	static void RegisterToolsetClass(UClass* InToolsetClass);
+
+	// Unregister a Blueprint function library class as a toolset.
+	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
+	static void UnregisterToolsetClass(UClass* InToolsetClass);
+
+ 	// Return whether a toolset class is already registered.
 	UFUNCTION(BlueprintPure, Category="ToolsetRegistry")
-	static bool IsToolsetRegistered(const FString& ToolsetName)
-	{
-		auto AssistantSubsystem = UAIAssistantSubsystem::Get(TEXT("IsToolsetRegistered"));
-		return AssistantSubsystem.HasValue() &&
-			static_cast<bool>(AssistantSubsystem.GetValue()->ToolsetRegistry.Find(ToolsetName));
-	}
+	static bool IsToolsetClassRegistered(UClass* InToolsetClass);
 
+ 	// Return whether a toolset is already registered by name.
+	UFUNCTION(BlueprintPure, Category="ToolsetRegistry")
+	static bool IsToolsetRegistered(const FString& InToolsetName);
+
+	// Execute a registered tool given a toolset and tool name as if it was being executed by the Assistant.
+	// Meant for use while testing.
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
-	static void UnregisterToolsetByName(const FString& ToolsetName)
-	{
-		auto AssistantSubsystem = UAIAssistantSubsystem::Get(TEXT("UnregisterToolsetByName"));
-		if (AssistantSubsystem.HasValue())
-		{
-			TSharedPtr<UE::AIAssistant::IToolsetHandler>* PtrToHandler =
-				AssistantSubsystem.GetValue()->ToolsetRegistry.Find(ToolsetName);
-			if (PtrToHandler)
-			{
-				TSharedPtr<UE::AIAssistant::IToolsetHandler> Handler = *PtrToHandler;
-				UE_LOG(LogAIAssistant, Display, TEXT("Unregistering Toolset %s"), *ToolsetName);
-				AssistantSubsystem.GetValue()->ToolsetRegistry.UnregisterToolset(Handler);
-			}
-		}
-	}
+	static void ExecuteTool(
+		const FString& ToolsetName, const FString& ToolName, const FString& JsonInput, FString& OutResult, FString& OutError);
 
-	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
-	static void ExecuteTool(const FString& ToolsetName, const FString& ToolName, const FString& JsonInput,
-							FString& OutResult, FString& OutError)
-	{
-		OutResult.Empty();
-		OutError.Empty();
-
-		auto AssistantSubsystem = UAIAssistantSubsystem::Get(TEXT("ExecuteTool"));
-		if (AssistantSubsystem.HasError())
-		{
-			OutError = AssistantSubsystem.StealError();
-			return;
-		}
-
-		if (AssistantSubsystem.HasValue())
-		{
-			UE::AIAssistant::FToolDescriptor ToolDescriptor;
-			ToolDescriptor.ToolsetName = ToolsetName;
-			ToolDescriptor.ToolName = ToolName;
-			TFuture<TValueOrError<FString, FString>> Future =
-				AssistantSubsystem.GetValue()->ToolsetRegistry.ExecuteTool(ToolDescriptor, JsonInput);
-			// TODO: Block for now, will do proper async handling soon.
-			TValueOrError<FString, FString> Result = Future.Get();
-			if (Result.HasError())
-			{
-				OutError = Result.StealError();
-			}
-			else if (Result.HasValue())
-			{
-				OutResult = Result.StealValue();
-			}
-		}
-	}
+	// Get toolset JSON schema for a toolset class.
+	// Meant for use while testing.
+	UFUNCTION(BlueprintPure, Category="ToolsetRegistry")
+	static FString GetToolsetJsonSchema(UClass* InToolsetClass);
 };
