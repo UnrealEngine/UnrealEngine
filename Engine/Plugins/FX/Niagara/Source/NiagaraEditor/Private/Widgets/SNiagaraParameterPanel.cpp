@@ -460,12 +460,13 @@ TSharedRef<SWidget> SNiagaraParameterPanel::OnGenerateWidgetForItem(const FNiaga
 		TMap<FName, TArray<FNiagaraParameterReferencePath>> PathByParent;
 		for (const FNiagaraParameterReferencePath& Path : Item.ReferencePaths)
 		{
-			if (const UNiagaraGraph* NiagaraGraph = Path.SourceGraph.Get())
+			if (const UObject* SourceObject = Path.SourceObject.Get())
 			{
-				FName ParentName = NiagaraGraph->GetFName();
-				if (NiagaraGraph->GetOwningEmitter().Emitter)
+				FName ParentName = SourceObject->GetFName();
+				const UNiagaraGraph* SourceGraph = Cast<const UNiagaraGraph>(SourceObject);
+				if (SourceGraph && SourceGraph->GetOwningEmitter().Emitter)
 				{
-					ParentName = NiagaraGraph->GetOwningEmitter().Emitter.GetFName();
+					ParentName = SourceGraph->GetOwningEmitter().Emitter.GetFName();
 				}
 				PathByParent.FindOrAdd(ParentName).Add(Path);
 			}

@@ -522,16 +522,18 @@ const UNiagaraStackEntry::FCollectedUsageData& UNiagaraStackStatelessModuleItem:
 		CachedCollectedUsageData = FCollectedUsageData();
 
 		INiagaraParameterPanelViewModel* ParamVM = GetSystemViewModel()->GetParameterPanelViewModel();
-		UNiagaraStatelessModule* StatelessModule = StatelessModuleWeak.Get();
-		if ( ParamVM && StatelessModule )
+		const UNiagaraStatelessModule* StatelessModule = StatelessModuleWeak.Get();
+		const UNiagaraStatelessEmitter* StatelessEmitter = StatelessModule ? StatelessModule->GetTypedOuter<const UNiagaraStatelessEmitter>() : nullptr;
+		if ( ParamVM && StatelessModule && StatelessEmitter )
 		{
-			FNiagaraDistributionBase::ForEachParameterBinding(
+			StatelessEmitter->GatherSimulationAttributeReferences(
 				StatelessModule,
-				[this, &ParamVM](const FNiagaraVariableBase& Variable)
+				[this, &ParamVM](FName WhereForm, const FNiagaraVariableBase& Variable, bool bRead, bool bWrite)
 				{
 					if (ParamVM->IsVariableSelected(Variable))
 					{
-						CachedCollectedUsageData.GetValue().bHasReferencedParameterRead = true;
+						CachedCollectedUsageData.GetValue().bHasReferencedParameterRead |= bRead;
+						CachedCollectedUsageData.GetValue().bHasReferencedParameterWrite |= bWrite;
 					}
 				}
 			);

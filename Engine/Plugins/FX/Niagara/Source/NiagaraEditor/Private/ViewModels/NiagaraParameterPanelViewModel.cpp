@@ -10,6 +10,7 @@
 #include "NiagaraEditorModule.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraEmitter.h"
+#include "Stateless/NiagaraStatelessEmitter.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraGraph.h"
 #include "NiagaraNodeAssignment.h"
@@ -825,7 +826,6 @@ void FNiagaraSystemToolkitParameterPanelViewModel::Cleanup()
 	for (TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel : SystemViewModel->GetEmitterHandleViewModels())
 	{
 		FNiagaraEmitterHandle* EmitterHandle = EmitterHandleViewModel->GetEmitterHandle();
-		//-TODO:Stateless: Add Stateless support
 		FVersionedNiagaraEmitterData* EmitterData = EmitterHandle ? EmitterHandle->GetEmitterData() : nullptr;
 		if (EmitterData)
 		{
@@ -929,7 +929,6 @@ void FNiagaraSystemToolkitParameterPanelViewModel::Init(const FSystemToolkitUICo
 	{
 		if (FNiagaraEmitterHandle* EmitterHandle = EmitterHandleViewModel->GetEmitterHandle())
 		{
-			//-TODO:Stateless: Add Stateless support?
 			if (EmitterHandle->GetEmitterData() == nullptr)
 			{
 				continue;
@@ -1890,7 +1889,9 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 	TArray<UNiagaraGraph*> AllGraphs = GetAllGraphsConst();
 	
 	TArray<UNiagaraGraph*> GraphsToCheck;
-	if(SystemViewModel->GetSelectionViewModel()->GetSystemIsSelected() == false && SystemViewModel->GetSelectionViewModel()->GetSelectedEmitterHandleIds().Num() == 0)
+	
+	UNiagaraSystemSelectionViewModel* SelectionViewModel = SystemViewModel->GetSelectionViewModel();
+	if(SelectionViewModel->GetSystemIsSelected() == false && SelectionViewModel->GetSelectedEmitterHandleIds().Num() == 0)
 	{	
 		GraphsToCheck = AllGraphs;
 	}
@@ -2035,7 +2036,7 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 				auto AddReadReference = [GraphToCheck](const FNiagaraParameterMapHistory::FReadHistory& History, FNiagaraParameterPanelItem& Item)
 				{
 					FNiagaraParameterReferencePath Source;
-					Source.SourceGraph = GraphToCheck;
+					Source.SourceObject = GraphToCheck;
 					Source.ModuleName = History.ReadPin.ModuleName;
 					if (Source.ModuleName == NAME_None && History.ReadPin.Pin->LinkedTo.Num() > 0)
 					{
@@ -2084,10 +2085,7 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 						// ignore writes from map get nodes, as it's just the default value pin
 						return;
 					}
-					FNiagaraParameterReferencePath Source;
-					Source.SourceGraph = GraphToCheck;
-					Source.ModuleName = History.ModuleName;
-					Item.AddToWriteCount(Source);
+					Item.AddToWriteCount(FNiagaraParameterReferencePath(GraphToCheck, History.ModuleName));
 				};
 
 				const TArray<FName>& CustomIterationSourceNamespaces = Builder.Histories[0].IterationNamespaceOverridesEncountered;
@@ -2186,40 +2184,101 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 			}
 		}
 
+		// Stateless emitter usage
+		for (const TSharedRef<FNiagaraEmitterHandleViewModel>& EmitterViewModel : SystemViewModel->GetEmitterHandleViewModels())
+		{
+			FNiagaraEmitterHandle* EmitterHandle = EmitterViewModel->GetEmitterHandle();
+			UNiagaraStatelessEmitter* StatelessEmitter = EmitterHandle && EmitterHandle->GetEmitterMode() == ENiagaraEmitterMode::Stateless ? EmitterHandle->GetStatelessEmitter() : nullptr;
+			if (StatelessEmitter == nullptr)
+			{
+				continue;
+			}
+
+			if (SelectionViewModel->GetSelectedEmitterHandleIds().Num() != 0)
+			{
+				if (!SelectionViewModel->GetSelectedEmitterHandleIds().Contains(EmitterHandle->GetId()))
+				{
+					continue;
+				}
+			}
+
+			StatelessEmitter->GatherSimulationAttributeReferences(
+				[&](FName OwnerName, const FNiagaraVariableBase& Variable, bool bRead, bool bWrite)
+				{
+					if (VisitedInvalidParameters.Contains(Variable))
+					{
+						return;
+					}
+
+					FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(Variable);
+					if (ItemPtr == nullptr)
+					{
+						UNiagaraScriptVariable* ScriptVariable = NewObject<UNiagaraScriptVariable>(GetTransientPackage());
+						ScriptVariable->AddToRoot();
+						ScriptVariable->Init(Variable, FNiagaraVariableMetaData());
+						TransientParameterToScriptVarMap.Add(Variable, ScriptVariable);
+
+						FNiagaraNamespaceMetadata CandidateNamespaceMetaData = FNiagaraEditorUtilities::GetNamespaceMetaDataForVariableName(Variable.GetName());
+						if (CachedCurrentCategories.Contains(FNiagaraParameterPanelCategory(CandidateNamespaceMetaData)) == false)
+						{
+							VisitedInvalidParameters.Add(Variable);
+							return;
+						}
+
+						FNiagaraParameterPanelItem Item;
+						Item.ScriptVariable = ScriptVariable;
+						Item.NamespaceMetaData = CandidateNamespaceMetaData;
+						ItemPtr = &VisitedParameterToItemMap.Add(Variable, Item);
+					}
+
+					if (bRead)
+					{
+						ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(StatelessEmitter, OwnerName));
+					}
+					if (bWrite)
+					{
+						ItemPtr->AddToWriteCount(FNiagaraParameterReferencePath(StatelessEmitter, OwnerName));
+					}
+				}
+			);
+		}
+
 		// Add active renderers usage variables to the counts
 		for (TSharedRef<FNiagaraEmitterHandleViewModel> EmitterVMS : SystemViewModel->GetEmitterHandleViewModels())
 		{
 			if (EmitterVMS.Get().IsValid() && EmitterVMS.Get().GetIsEnabled() && EmitterVMS.Get().GetEmitterHandle())
 			{
-				if (FVersionedNiagaraEmitterData* ED = EmitterVMS.Get().GetEmitterHandle()->GetEmitterData())
+				FNiagaraEmitterHandle* EmitterHandle = EmitterVMS.Get().GetEmitterHandle();
+				UObject* SourceObject = EmitterHandle->GetEmitterBase();
+				if (const FVersionedNiagaraEmitterData* EmitterData = EmitterVMS.Get().GetEmitterHandle()->GetEmitterData())
 				{
-					FNiagaraAliasContext ResolveAliasesContext(FNiagaraAliasContext::ERapidIterationParameterMode::EmitterOrParticleScript);
-					ResolveAliasesContext.ChangeEmitterNameToEmitter(EmitterVMS.Get().GetEmitterHandle()->GetUniqueInstanceName());
-					
-					ED->ForEachEnabledRenderer(
-						[&](UNiagaraRendererProperties* RenderProperties)
-						{
-							for (const FNiagaraVariableAttributeBinding* Binding : RenderProperties->GetAttributeBindings())
-							{
-								FNiagaraVariable BoundAttribute = RenderProperties->GetBoundAttribute(Binding);
-								if (BoundAttribute.IsValid())
-								{
-									BoundAttribute = FNiagaraUtilities::ResolveAliases(BoundAttribute, ResolveAliasesContext);
+					SourceObject = Cast<UNiagaraScriptSource>(EmitterData->GraphSource)->NodeGraph;
+				}
 
-									if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(BoundAttribute))
-									{
-										// This variable has already been registered, increment the reference count. Otherwise, it is 
-										// not a live binding and we can skip.
-										FNiagaraParameterReferencePath Source;
-										Source.SourceGraph = Cast<UNiagaraScriptSource>(ED->GraphSource)->NodeGraph;
-										Source.ModuleName = FName(RenderProperties->GetWidgetDisplayName().ToString() + " (" + Binding->GetDataSetBindableVariable().GetName().ToString() + " Binding)");
-										ItemPtr->AddToReadCount(Source);
-									}
+				FNiagaraAliasContext ResolveAliasesContext(FNiagaraAliasContext::ERapidIterationParameterMode::EmitterOrParticleScript);
+				ResolveAliasesContext.ChangeEmitterNameToEmitter(EmitterHandle->GetUniqueInstanceName());
+
+				EmitterHandle->ForEachEnabledRendererWithIndex(
+					[&](const UNiagaraRendererProperties* RenderProperties, int32 RendererIndex)
+					{
+						for (const FNiagaraVariableAttributeBinding* Binding : RenderProperties->GetAttributeBindings())
+						{
+							FNiagaraVariable BoundAttribute = RenderProperties->GetBoundAttribute(Binding);
+							if (BoundAttribute.IsValid())
+							{
+								BoundAttribute = FNiagaraUtilities::ResolveAliases(BoundAttribute, ResolveAliasesContext);
+
+								if (FNiagaraParameterPanelItem* ItemPtr = VisitedParameterToItemMap.Find(BoundAttribute))
+								{
+									// This variable has already been registered, increment the reference count. Otherwise, it is 
+									// not a live binding and we can skip.
+									const FName SourceModuleName(RenderProperties->GetWidgetDisplayName().ToString() + " (" + Binding->GetDataSetBindableVariable().GetName().ToString() + " Binding)");
+									ItemPtr->AddToReadCount(FNiagaraParameterReferencePath(SourceObject, SourceModuleName));
 								}
 							}
 						}
-					);
-				}
+					}
+				);
 			}
 		}
 
@@ -2529,7 +2588,6 @@ void FNiagaraSystemToolkitParameterPanelViewModel::ReconcileOnGraphChangedBindin
 		{
 			TArray<UNiagaraScript*> EmitterScripts;
 			const bool bCompilableOnly = false;
-			//-TODO:Stateless: Add Stateless support?
 			if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandle->GetEmitterData())
 			{
 				EmitterData->GetScripts(EmitterScripts, bCompilableOnly);

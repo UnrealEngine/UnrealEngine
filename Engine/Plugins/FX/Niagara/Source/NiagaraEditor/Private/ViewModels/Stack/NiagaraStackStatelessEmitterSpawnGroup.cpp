@@ -392,16 +392,17 @@ const UNiagaraStackEntry::FCollectedUsageData& UNiagaraStackStatelessEmitterSpaw
 
 		INiagaraParameterPanelViewModel* ParamVM = GetSystemViewModel()->GetParameterPanelViewModel();
 		FNiagaraStatelessSpawnInfo* SpawnInfo = GetSpawnInfo();
-		if (SpawnInfo && ParamVM)
+		UNiagaraStatelessEmitter* StatelessEmitter = GetStatelessEmitter();
+		if (StatelessEmitter && SpawnInfo && ParamVM)
 		{
-			FNiagaraDistributionBase::ForEachParameterBinding(
-				FNiagaraStatelessSpawnInfo::StaticStruct(),
-				SpawnInfo,
-				[this, &ParamVM](const FNiagaraVariableBase& Variable)
+			StatelessEmitter->GatherSimulationAttributeReferences(
+				*SpawnInfo,
+				[this, &ParamVM](FName WhereForm, const FNiagaraVariableBase& Variable, bool bRead, bool bWrite)
 				{
 					if (ParamVM->IsVariableSelected(Variable))
 					{
-						CachedCollectedUsageData.GetValue().bHasReferencedParameterRead = true;
+						CachedCollectedUsageData.GetValue().bHasReferencedParameterRead |= bRead;
+						CachedCollectedUsageData.GetValue().bHasReferencedParameterWrite |= bWrite;
 					}
 				}
 			);

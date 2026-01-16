@@ -250,6 +250,71 @@ void UNiagaraStatelessEmitter::HandleVariableRemoved(const FNiagaraVariable& InO
 	//	FNiagaraSystemUpdateContext UpdateCtx(FVersionedNiagaraEmitter(this, EmitterVersion), true);
 	//}
 }
+
+void UNiagaraStatelessEmitter::GatherSimulationAttributeReferences(const FNiagaraStatelessSpawnInfo& SpawnInfo, TFunction<void(FName, const FNiagaraVariableBase&, bool, bool)> ReferenceFound) const
+{
+	FNiagaraDistributionBase::ForEachParameterBinding(
+		FNiagaraStatelessSpawnInfo::StaticStruct(),
+		&SpawnInfo,
+		[&ReferenceFound, &SpawnInfo](const FNiagaraVariableBase& Variable)
+		{
+			const UEnum* SpawnTypeEnum = StaticEnum<ENiagaraStatelessSpawnInfoType>();
+			const FName SpawnTypeName(*SpawnTypeEnum->GetDisplayNameTextByValue(int64(SpawnInfo.Type)).ToString());
+			ReferenceFound(SpawnTypeName, Variable, true, false);
+		}
+	);
+}
+
+void UNiagaraStatelessEmitter::GatherSimulationAttributeReferences(const UNiagaraStatelessModule* Module, TFunction<void(FName, const FNiagaraVariableBase&, bool, bool)> ReferenceFound) const
+{
+	if (StatelessEmitterData == nullptr || !StatelessEmitterData->ParticleDataSetCompiledData.IsValid() || !Module || !Module->IsModuleEnabled())
+	{
+		return;
+	}
+
+	FNiagaraDistributionBase::ForEachParameterBinding(
+		Module,
+		[this, Module, &ReferenceFound](const FNiagaraVariableBase& Variable)
+		{
+			const FText ModuleDisplayText = Module->GetClass()->GetDisplayNameText();
+			ReferenceFound(FName(*ModuleDisplayText.ToString()), Variable, true, false);
+		}
+	);
+
+	// Gather particle data read / writes
+	TArray<FNiagaraVariableBase> ModuleOutputVariables;
+	Module->GetOutputVariables(ModuleOutputVariables, UNiagaraStatelessModule::EVariableFilter::Used);
+
+	for (const FNiagaraVariableBase& DataSetVariable : StatelessEmitterData->ParticleDataSetCompiledData->Variables)
+	{
+		if (!ModuleOutputVariables.Contains(DataSetVariable))
+		{
+			continue;
+		}
+
+		FNameBuilder VariableNameBuilder;
+		FNiagaraConstants::ParticleAttributeNamespace.ToString(VariableNameBuilder);
+		VariableNameBuilder.AppendChar('.');
+		DataSetVariable.GetName().AppendString(VariableNameBuilder);
+
+		const FNiagaraVariableBase ParticleVariable(DataSetVariable.GetType(), FName(VariableNameBuilder.ToString()));
+		const FText ModuleDisplayText = Module->GetClass()->GetDisplayNameText();
+		ReferenceFound(FName(*ModuleDisplayText.ToString()), ParticleVariable, false, true);
+	}
+}
+
+void UNiagaraStatelessEmitter::GatherSimulationAttributeReferences(TFunction<void(FName, const FNiagaraVariableBase&, bool, bool)> ReferenceFound) const
+{
+	for (const FNiagaraStatelessSpawnInfo& SpawnInfo : SpawnInfos)
+	{
+		GatherSimulationAttributeReferences(SpawnInfo, ReferenceFound);
+	}
+
+	for (const UNiagaraStatelessModule* Module : Modules)
+	{
+		GatherSimulationAttributeReferences(Module, ReferenceFound);
+	}
+}
 #endif
 
 #if WITH_EDITOR

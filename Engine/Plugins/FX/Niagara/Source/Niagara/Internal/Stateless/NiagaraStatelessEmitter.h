@@ -58,6 +58,11 @@ public:
 	//~End UNiagaraEmitterBase Interface
 
 #if WITH_EDITOR
+	// Callback is owner name, variable, read, write
+	NIAGARA_API void GatherSimulationAttributeReferences(const FNiagaraStatelessSpawnInfo& SpawnInfo, TFunction<void(FName, const FNiagaraVariableBase&, bool, bool)> ReferenceFound) const;
+	NIAGARA_API void GatherSimulationAttributeReferences(const UNiagaraStatelessModule* Module, TFunction<void(FName, const FNiagaraVariableBase&, bool, bool)> ReferenceFound) const;
+	NIAGARA_API void GatherSimulationAttributeReferences(TFunction<void(FName, const FNiagaraVariableBase&, bool, bool)> ReferenceFound) const;
+
 	FOnTemplateChanged& GetOnTemplateChanged() { return OnTemplateChanged; }
 
 protected:
