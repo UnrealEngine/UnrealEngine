@@ -256,8 +256,6 @@ namespace UE::NNERuntimeIREE
 				CompilerArguments.ReplaceInline(*FString("${OBJECT_PATH}"), *(FString("\"") + ObjectFilePath + "\""));
 				CompilerArguments.ReplaceInline(*FString("${VMFB_PATH}"), *(FString("\"") + VmfbFilePath + "\""));
 				CompilerArguments.ReplaceInline(*FString("${INPUT_PATH}"), *(FString("\"") + InputFilePath + "\""));
-				CompilerArguments.ReplaceInline(*FString("${PLUGIN_DIR}"), *PluginDir);
-				CompilerArguments.ReplaceInline(*FString("${PROJECT_DIR}"), *FPaths::ProjectDir());
 
 				{
 					SCOPED_NAMED_EVENT_TEXT("Compile", FColor::Magenta);
@@ -288,8 +286,6 @@ namespace UE::NNERuntimeIREE
 				}
 				LinkerArguments.ReplaceInline(*FString("${OBJECT_PATH}"), *(FString("\"") + ObjectFilePath + "\""));
 				LinkerArguments.ReplaceInline(*FString("${SHARED_LIB_PATH}"), *(FString("\"") + SharedLibFilePath + "\""));
-				LinkerArguments.ReplaceInline(*FString("${PLUGIN_DIR}"), *PluginDir);
-				LinkerArguments.ReplaceInline(*FString("${PROJECT_DIR}"), *FPaths::ProjectDir());
 
 				{
 					SCOPED_NAMED_EVENT_TEXT("Link", FColor::Magenta);
