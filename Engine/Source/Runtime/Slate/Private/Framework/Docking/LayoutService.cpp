@@ -120,7 +120,9 @@ static FString GetLayoutStringFromIni(const FString& LayoutString, bool& bOutIsJ
 	return LayoutString
 		.Replace(TEXT("("), TEXT("{"))
 		.Replace(TEXT(")"), TEXT("}"))
-		.Replace(TEXT("\\") LINE_TERMINATOR, LINE_TERMINATOR);
+		// Consider line terminators from any supported platform, as the ini may have been saved on a different platform.
+		.Replace(TEXT("\\\n"), LINE_TERMINATOR)
+		.Replace(TEXT("\\\r\n"), LINE_TERMINATOR);
 }
 
 
