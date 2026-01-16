@@ -79,6 +79,7 @@ std::atomic<uint64> AssetObjectSerialNumber(1);
 int32 UnsafeToMigrateObjects = 0; // This should go into TLS
 int32 GForceReturnObjectHandles = 0; // This should go into TLS
 int32 GInitRemoteServerIdBeforeUObjectInit = 0; // Initializes remote server id before UObject system is initialized
+thread_local bool GIsTransactionallyPostMigratingObjects = false;
 
 class FRemoteObjectStubMap : private TMap<FRemoteObjectId, UE::RemoteObject::Handle::FRemoteObjectStub*>
 {
@@ -206,6 +207,24 @@ public:
 	{
 		FRemoteObjectPathName** PathName = AssetPaths.Find(ObjectId);
 		return PathName ? *PathName : nullptr;
+	}
+
+	void ForEachStubWithMigratedData(TFunctionRef<bool(UE::RemoteObject::Handle::FRemoteObjectStub*)> Operation)
+	{
+		using namespace UE::RemoteObject::Handle;
+
+		UE::TScopeLock MapLock(ObjectMapCritical);
+		for (TPair<FRemoteObjectId,FRemoteObjectStub*>& Pair : RemoteObjects)
+		{
+			FRemoteObjectStub* Stub = Pair.Value;
+			if (Stub->MigratedData && !Stub->MigratedData->bCompleted)
+			{
+				if (!Operation(Stub))
+				{
+					return;
+				}
+			}
+		}
 	}
 };
 FRemoteObjectMaps* ObjectMaps = nullptr;
@@ -451,6 +470,20 @@ FScopedForceReturnObjectHandles::~FScopedForceReturnObjectHandles()
 	check(Private::GForceReturnObjectHandles >= 0);
 }
 
+void ForEachStubWithMigratedData(TFunctionRef<bool(UE::RemoteObject::Handle::FRemoteObjectStub*)> Operation)
+{
+	if (ObjectMaps)
+	{
+		ObjectMaps->ForEachStubWithMigratedData(Operation);
+	}
+}
+
+void SetTransactionallyPostMigratingObjects(bool bIsPostMigrating)
+{
+	checkf(IsInGameThread(), TEXT("Starting to transactionally post migrate objects outside of the game thread. This is not supported."))
+	GIsTransactionallyPostMigratingObjects = bIsPostMigrating;
+}
+
 } // namespace UE::RemoteObject::Private
 
 namespace UE::RemoteObject::Handle
@@ -506,56 +539,82 @@ FRemoteObjectStub::FRemoteObjectStub(UObject* Object)
 	}
 }
 
-bool IsRemote(FRemoteObjectId ObjectId)
+EResidence GetResidence(FRemoteObjectId ObjectId)
 {
 	using namespace UE::RemoteObject::Private;
 
-	if (!ObjectId.IsValid())
+	if (!ObjectId.IsValid() || !UE::RemoteObject::Private::ObjectMaps)
 	{
-		return false;
+		return EResidence::Local;
 	}
 
 	if (UObject* Object = StaticFindObjectFastInternal(ObjectId))
 	{
-		return IsRemote(Object);
+		return GetResidence(Object);
 	}
 
 	// if a stub exists but we don't have the object's memory (the UObject doesn't exist) then the object must be remote
-	if (FindRemoteObjectStub(ObjectId))
+	if (UE::RemoteObject::Handle::FRemoteObjectStub* Stub = FindRemoteObjectStub(ObjectId))
 	{
-		return true;
+		return Stub->MigratedData ? EResidence::LocalNotReady : EResidence::Remote;
 	}
 
 	const FRemoteServerId ServerId = ObjectId.GetServerId();
 	// Invalid server Id means local native classes which are created before a server has a chance to have an id assigned
-	return ServerId.IsValid() && !ServerId.IsLocal() && !ServerId.IsAsset();
+	return (ServerId.IsValid() && !ServerId.IsLocal() && !ServerId.IsAsset()) ? EResidence::Remote : EResidence::Local;
 }
 
-bool IsRemote(const FRemoteObjectStub* Stub)
+EResidence GetResidence(const FRemoteObjectStub* Stub)
 {
 	if (!Stub)
 	{
-		return false;
+		return EResidence::Local;
 	}
 
 	if (UObject* Object = StaticFindObjectFastInternal(Stub->Id))
 	{
-		return IsRemote(Object);
+		return GetResidence(Object);
 	}
 
-	// Similar to the above IsRemote(ObjectId): if a stub exists but we don't have the object's memory (the UObject doesn't exist) then the object must be remote
-	return true;
+	// Similar to the above GetResidence(ObjectId): if a stub exists but we don't have the object's memory (the UObject doesn't exist) then the object must be remote
+	return Stub->MigratedData ? EResidence::LocalNotReady : EResidence::Remote;
+}
+
+EResidence GetResidence(const UObject* Object)
+{
+	using namespace UE::RemoteObject::Private;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (!Object || !UE::RemoteObject::Private::ObjectMaps)
+	{
+		return EResidence::Local;
+	}
+	const int32 InternalIndex = GUObjectArray.ObjectToIndex(Object);
+	const bool bIsRemote = InternalIndex >= 0 && GUObjectArray.IndexToObject(InternalIndex)->HasAnyFlags(EInternalObjectFlags::Remote);
+	if (!bIsRemote)
+	{
+		UE::RemoteObject::Handle::FRemoteObjectStub* Stub = FindRemoteObjectStub(FRemoteObjectId(Object));
+		return Stub && Stub->MigratedData ? EResidence::LocalNotReady : EResidence::Local;
+	}
+	return EResidence::Remote;
+#else
+	return EResidence::Local;
+#endif
+}
+
+bool IsRemote(FRemoteObjectId ObjectId)
+{
+	return GetResidence(ObjectId) == EResidence::Remote;
+}
+
+bool IsRemote(const FRemoteObjectStub* Stub)
+{
+	return GetResidence(Stub) == EResidence::Remote;
 }
 
 bool IsRemote(const UObject* Object)
 {
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	const int32 InternalIndex = GUObjectArray.ObjectToIndex(Object);
-	const bool bIsRemote = InternalIndex >= 0 && GUObjectArray.IndexToObject(InternalIndex)->HasAnyFlags(EInternalObjectFlags::Remote);
-	return bIsRemote;
-#else
-	return false;
-#endif
+	return GetResidence(Object) == EResidence::Remote;
 }
 
 bool IsOwned(const UObject* Object)
@@ -656,7 +715,7 @@ FRemoteObjectId GetRemoteObjectId(TFunctionRef<const UObject*()> CodeThatReturns
 #endif
 }
 
-UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefType /*= ERemoteReferenceType::Strong*/)
+UObject* ResolveObject(FRemoteObjectStub* Stub, ERemoteReferenceType RefType /*= ERemoteReferenceType::Strong*/)
 {
 	using namespace UE::RemoteExecutor;
 	using namespace UE::RemoteObject::Transfer;
@@ -683,7 +742,24 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefTy
 		return Object;
 	}
 
-	bool bRemoteObject = !Object || IsRemote(Object);
+	if (Stub->MigratedData)
+	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		if (IsForceReturnObjectHandles())
+		{
+			// Re-encode this as the FObjectHandle (which has bitfield rules)
+			return reinterpret_cast<UObject*>(FObjectHandle(Stub).Payload);
+		}
+#endif
+
+		TransactionallyMigrateObjects(Stub->MigratedData);
+	
+		Object = StaticFindObjectFastInternal(Stub->Id);
+		checkf(Object, TEXT("Tried to migrate %s from migrated data but the object does not exist"), *Stub->Id.ToString());
+		return Object;
+	}
+
+	bool bRemoteObject = !Object || GetResidence(Object) == EResidence::Remote;
 	if (bRemoteObject)
 	{
 		#if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -703,7 +779,7 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefTy
 
 		// if running non-transactionally, object migrated immediately, so we just re-resolve
 		Object = StaticFindObjectFastInternal(Stub->Id);
-		bRemoteObject = !Object || IsRemote(Object);
+		bRemoteObject = !Object || GetResidence(Object) == EResidence::Remote;
 		checkf(IsSpeculationMode() || !bRemoteObject, TEXT("Failed to resolve remote object %s, either this code is not running in a transaction and should be, or the transaction failed to abort"), *Stub->Id.ToString());
 	}
 
@@ -759,6 +835,11 @@ bool CanResolveObject(FRemoteObjectId ObjectId, ECanResolveObjectBehavior CanRes
 
 	if (FRemoteObjectStub* Stub = ObjectMaps->FindStub(ObjectId))
 	{
+		if (Stub->MigratedData)
+		{
+			return true;
+		}
+
 		// A stub exists so the object memory is not local but we can (attempt to) migrate it back if:
 		// 1. It's not already Garbage (unless we're allowing a migration of Garbage objects)
 		if (CanResolveObjectBehavior == ECanResolveObjectBehavior::CannotResolveGarbageObjects && Stub->bWasGarbage)
@@ -807,6 +888,15 @@ UClass* GetClass(FRemoteObjectId ObjectId, ERemoteObjectGetClassBehavior GetClas
 	return nullptr;
 }
 
+FRemoteObjectStub* DebugFindRemoteObjectStub(FRemoteObjectId ObjectId)
+{
+	return UE::RemoteObject::Private::FindRemoteObjectStub(ObjectId);
+}
+
+bool IsTransactionallyPostMigratingObjects()
+{
+	return UE::RemoteObject::Private::GIsTransactionallyPostMigratingObjects;
+}
 
 } // namespace UE::RemoteObject::Handle
 
@@ -943,7 +1033,7 @@ namespace UE::CoreUObject::Private
 		return GetRemoteId() == RHS.GetRemoteId();
 	}
 
-	const UE::RemoteObject::Handle::FRemoteObjectStub* UE::CoreUObject::Private::FRemoteObjectHandlePrivate::ToStub() const
+	UE::RemoteObject::Handle::FRemoteObjectStub* UE::CoreUObject::Private::FRemoteObjectHandlePrivate::ToStub() const
 	{
 		using namespace UE::RemoteObject::Handle;
 
@@ -1196,9 +1286,10 @@ FString FRemoteObjectId::ToString(ERemoteIdToStringVerbosity InVerbosityOverride
 
 		if (Verbosity >= (int32)ERemoteIdToStringVerbosity::FullNameAttributes)
 		{
-			if (IsRemote(*this))
+			EResidence Residence = GetResidence(*this);
+			if (Residence != EResidence::Local)
 			{
-				AdditionalInfo += TEXT(" (remote)");
+				AdditionalInfo += FString::Printf(TEXT(" (%s)"), EnumToString(Residence));
 			}
 			if (IsOwned(*this))
 			{

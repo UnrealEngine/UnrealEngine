@@ -35,7 +35,7 @@ void FWeakObjectPtr::operator=(FObjectPtr ObjectPtr)
 		ObjectRemoteId = ObjectPtr.GetRemoteId();
 
 		// if the object is local, fill in the index and serial number immediately
-		if (!ObjectPtr.IsRemote())
+		if (ObjectPtr.GetResidence() == EResidence::Local)
 #endif
 		{
 			const UObject* Object = ObjectPtr.Get();
@@ -237,8 +237,8 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 	UObject* ResolvedObject = StaticFindObjectFastInternal(RemoteId);
 
 	if (ResolvedObject)
-	{		
-		if (UE::RemoteObject::Handle::IsRemote(ResolvedObject))
+	{
+		if (UE::RemoteObject::Handle::GetResidence(ResolvedObject) != EResidence::Local)
 		{
 			// Object memory is still on this server but it's marked as remote so we need to resolve it
 			ResolvedObject = ResolveObject(ResolvedObject, ERemoteReferenceType::Weak);

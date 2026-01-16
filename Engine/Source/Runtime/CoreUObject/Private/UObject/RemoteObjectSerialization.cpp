@@ -410,12 +410,13 @@ public:
 	static FRemoteObjectReferenceInfo GetReferenceInfo(const FObjectPtr& ObjPtr, UObject* InRootObject)
 	{
 		using namespace UE::RemoteObject;
+		using namespace UE::RemoteObject::Handle;
 
 		FRemoteObjectReferenceInfo Info;
 		Info.Id = ObjPtr.GetRemoteId();
 		if (ObjPtr)
 		{
-			if (!ObjPtr.IsRemote())
+			if (ObjPtr.GetResidence() == EResidence::Local)
 			{
 				Info.Object = ObjPtr.Get();
 				Info.bIsSubobject = Info.Object->IsIn(InRootObject);
@@ -491,11 +492,12 @@ protected:
 	{
 		using namespace UE::CoreUObject::Private;
 		using namespace UE::RemoteObject::Private;
+		using namespace UE::RemoteObject::Handle;
 
 		FRemoteObjectReferenceInfo Info = GetReferenceInfo(ObjPtr);
 		WriteObjectReference(Info);
 
-		if (ObjPtr && !ObjPtr.IsRemote())
+		if (ObjPtr && ObjPtr.GetResidence() == EResidence::Local)
 		{
 			UObject* Object = ObjPtr.Get();
 
@@ -619,10 +621,11 @@ public:
 	virtual FArchive& operator<<(FSoftObjectPath& Value) override { return FArchiveUObject::SerializeSoftObjectPath(*this, Value); }
 	virtual FArchive& operator<<(FWeakObjectPtr& Value) override
 	{
+		using namespace UE::RemoteObject::Handle;
 		FObjectPtr Ptr;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		const FRemoteObjectId WeakPtrId = Value.GetRemoteId();
-		if (UE::RemoteObject::Handle::IsRemote(WeakPtrId))
+		if (GetResidence(WeakPtrId) != EResidence::Local)
 		{
 			Ptr = FObjectPtr(WeakPtrId);
 		}
@@ -774,6 +777,7 @@ class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader
 	ERemoteReferenceType ReadObjectReference(FObjectPtr& Value)
 	{
 		using namespace UE::RemoteObject::Private;
+		using namespace UE::RemoteObject::Handle;
 
 		ERemoteReferenceType Type;		
 		*this << Type;
@@ -796,7 +800,7 @@ class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader
 				// In some situations (like resetting an object to its archetype state) we might want to preserve
 				// references to remote objects because we might end up migrating them mid-deserialization 
 				// Overwriting them could also potentially discard any changes made to them on another server
-				if (EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::PreserveRemoteReferences) && Value.IsRemote())
+				if (EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::PreserveRemoteReferences) && Value.GetResidence() != EResidence::Local)
 				{
 					bNeedsResolvingWithId = false;
 				}
@@ -817,7 +821,7 @@ class FArchiveRemoteObjectReader : public TArchiveRemoteObjectBase<FMemoryReader
 				// If the serialized reference was not found in memory or if the reference was serialized as id-only 
 				// keep it as an unresolved ObjectPtr and store a pointer to it so that we can try to resolve it after all objects have been deserialize
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-				if (!EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::PreserveRemoteReferences) || !Value.IsRemote())
+				if (!EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::PreserveRemoteReferences) || Value.GetResidence() == EResidence::Local)
 				{
 					FObjectHandle Handle = FObjectHandle::FromIdNoResolve(ObjId);
 					Value = FObjectPtr(Handle);
@@ -853,7 +857,7 @@ public:
 	{
 		FObjectPtr Value;
 		ReadObjectReference(Value);
-		check(!Value.IsRemote());
+		check(Value.GetResidence() == EResidence::Local);
 		Obj = Value.Get();
 		return *this;
 	}
@@ -877,10 +881,12 @@ public:
 	virtual FArchive& operator<<(FSoftObjectPath& Value) override { return FArchiveUObject::SerializeSoftObjectPath(*this, Value); }
 	virtual FArchive& operator<<(FWeakObjectPtr& Value) override 
 	{
+		using namespace UE::RemoteObject::Handle;
+
 		FObjectPtr Ptr;
 		ReadObjectReference(Ptr);
 
-		if (!Ptr.IsRemote())
+		if (Ptr.GetResidence() == EResidence::Local)
 		{
 			Value = Ptr.Get();
 		}
@@ -937,7 +943,7 @@ public:
 
 	virtual FArchive& operator<<(FObjectPtr& Value) override
 	{
-		if (Value.IsRemote())
+		if (Value.GetResidence() == EResidence::Remote)
 		{
 			PatchObjectReference(Value);
 		}
@@ -998,7 +1004,7 @@ FRemoteObjectConstructionOverrides::FRemoteObjectConstructionOverrides(const FRe
 	}
 }
 
-UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemoteObjectHeader& Header, ERemoteObjectSerializationFlags DeserializeFlags)
+UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemoteObjectHeader& Header, ERemoteObjectSerializationFlags DeserializeFlags, const FUObjectMigrationContext* MigrationContext)
 {
 	using namespace UE::RemoteObject::Handle;
 	using namespace UE::RemoteObject::Private;
@@ -1006,7 +1012,7 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 	UClass* Class = CastChecked<UClass>(Header.Class.Get());
 	UObject* Outer = nullptr;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	if (!Header.Outer.IsRemote())
+	if (Header.Outer.GetResidence() == EResidence::Local)
 	{
 		Outer = Header.Outer.Get();
 	}
@@ -1040,10 +1046,13 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 		}
 	}
 
-	// If not or the object is marked as remote (which means we brought it back before it was GC'd) (re)construct it
+	// Note that although we expect all deserialized objects to be remote or to not exist, we might be deserializing a default subobject (component) created in it's owner (Outer) constructor 
+	// in which case it would not be marked as remote. In this case we don't need to re-construct an object that was created in one of the previous calls to ConstructRemoteObject.
+	const bool bIsRemote = (MigrationContext ? MigrationContext->GetResidence(SerializedObjectId) : GetResidence(Object)) == EResidence::Remote;
+	// If not or the object is marked as remote (which means we brought it back before it was GC'd) (re)construct it.	
 	// Unless we explcitly want to re-use existing (valid / not marked as garbage) objects and skip re-construction to avoid side-effects
 	// Note that even then an object may not exist on this server (it could've been constructed on a different server when its owner was migrated or was simply GC'd)
-	const bool bSkipConstruction = IsValid(Object) && (!IsRemote(Object) || EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::UseExistingObjects));
+	const bool bSkipConstruction = IsValid(Object) && (!bIsRemote || EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::UseExistingObjects));
 	if (!bSkipConstruction)
 	{
 		FStaticConstructObjectParameters Params(Class);
@@ -1063,6 +1072,15 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 			Object = StaticConstructObject_Internal(Params);
 		}
 	}
+	else if (MigrationContext)
+	{
+		UE_CLOG(MigrationContext->GetObjectMigrationRecvType(SerializedObjectId) == EObjectMigrationRecvType::Borrowed,
+			LogRemoteSerialization, Warning, TEXT("Received a borrowed object that was not reconstructed %s (IsValid: %s, Residence: %s, UseExistingObjects: %s)"), *SerializedObjectId.ToString(),
+			IsValid(Object) ? TEXT("yes") : TEXT("no"),
+			EnumToString(MigrationContext->GetResidence(SerializedObjectId)),
+			EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::UseExistingObjects) ? TEXT("yes") : TEXT("no")
+		);
+	}
 
 	if (!Object)
 	{
@@ -1072,7 +1090,11 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 	checkf(FRemoteObjectId(Object) == SerializedObjectId, TEXT("Created an object with a different ID:%s than requested:%s"), *FRemoteObjectId(Object).ToString(), *SerializedObjectId.ToString());
 
 	MarkAsLocal(Object);
-
+	if (UE::RemoteObject::Handle::FRemoteObjectStub* Stub = UE::RemoteObject::Private::FindRemoteObjectStub(SerializedObjectId))
+	{
+		// If we don't reset the migrated data immediatetly we will enter an infinite recursion when trying to resolve this object's inner object's outer (this Object)
+		Stub->MigratedData = nullptr;
+	}
 	// Update internal flags on the migrated object. It's possible the object being migrated already existed in memory on this server and had the EInternalObjectFlags::Garbage flag set.
 	// Unless the migrated version also had this flag set we need to clear it.
 	// It's also possible that the local object didn't have this flag set but the migrated one has so we need to set it on this server too (it's not impossible to migrate objects marked as garbage)
@@ -1193,7 +1215,7 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 		Ar.SetMigratingRemoteObjects(true);
 		SerializeObjectDataInternal(Ar, InObject, RequestedObjectId, OutObjects);
 	}
-
+	checkf(ObjectData.SerializedObjectHeaders.Num(), TEXT("Serialized object data for object %s is empty"), *RequestedObjectId.ToString());
 	return MoveTemp(ObjectData);
 }
 
@@ -1311,7 +1333,7 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 			}
 		}
 
-		const bool bReturningBorrowedObject = GResetBorrowedObjects && IsOwned(ObjectData.GetRootSerializedObjectId());
+		const bool bReturningBorrowedObject = GResetBorrowedObjects && (MigrationContext && MigrationContext->IsOwned(ObjectData.GetRootSerializedObjectId()));
 		if (bReturningBorrowedObject)
 		{
 			// Root object is owned by this server so we're receiving an object that was borrowed by another server.
@@ -1332,7 +1354,7 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 			{
 				FRemoteObjectId SerializedObjectId = ObjectData.GetRemoteObjectId(ObjectHeader.RemoteId);
 				OutObjectRemoteIds.Add(SerializedObjectId);
-				OutObjects.Add(ConstructRemoteObject(ObjectData, ObjectHeader, DeserializeFlags));
+				OutObjects.Add(ConstructRemoteObject(ObjectData, ObjectHeader, DeserializeFlags, MigrationContext));
 			}
 
 			checkf(OutObjectRemoteIds.Num() == ObjectData.SerializedObjectHeaders.Num(), TEXT("The number of constructed object ids (%d) does not match the number of serialized object headers (%d)"), OutObjectRemoteIds.Num(), ObjectData.SerializedObjectHeaders.Num());

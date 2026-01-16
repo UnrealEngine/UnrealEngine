@@ -8977,12 +8977,12 @@ void UNetDriver::UpdateNetworkStats()
 							if (Connection->PlayerController && Connection->PlayerController->PlayerState)
 							{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-								if (Connection->PlayerController.IsRemote())
+								if (Connection->PlayerController.GetResidence() == EResidence::Remote)
 								{
 									ensureMsgf(false, TEXT("Expecting the Connection's PlayerController to be locally owned by now"));
 									continue;
 								}
-								else if (Connection->PlayerController->PlayerState.IsRemote())
+								else if (Connection->PlayerController->PlayerState.GetResidence() == EResidence::Remote)
 								{
 									continue;
 								}

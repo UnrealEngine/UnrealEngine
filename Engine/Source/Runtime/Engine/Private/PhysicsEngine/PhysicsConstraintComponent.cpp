@@ -61,7 +61,7 @@ UPrimitiveComponent* UPhysicsConstraintComponent::GetComponentInternal(EConstrai
 		if(OverrideComponent1.IsValid())
 		{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-			if (OverrideComponent1.IsRemote() && !AutoRTFM::IsClosed())
+			if (OverrideComponent1.GetResidence() == EResidence::Remote && !AutoRTFM::IsClosed())
 			{
 				ensureMsgf(false, TEXT("UPhysicsConstraintComponent::GetComponentInternal: Frame1 Component is remote. Simulation result is not guaranteed."));
 				return NULL;
@@ -72,7 +72,7 @@ UPrimitiveComponent* UPhysicsConstraintComponent::GetComponentInternal(EConstrai
 
 		ComponentName = ComponentName1.ComponentName;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		if (ConstraintActor1.IsRemote() && !AutoRTFM::IsClosed())
+		if (ConstraintActor1.GetResidence() == EResidence::Remote && !AutoRTFM::IsClosed())
 		{
 			ensureMsgf(false, TEXT("UPhysicsConstraintComponent::GetComponentInternal: Frame1 Actor is remote. Simulation result is not guaranteed."));
 			return NULL;
@@ -87,7 +87,7 @@ UPrimitiveComponent* UPhysicsConstraintComponent::GetComponentInternal(EConstrai
 		if(OverrideComponent2.IsValid())
 		{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-			if (OverrideComponent2.IsRemote() && !AutoRTFM::IsClosed())
+			if (OverrideComponent2.GetResidence() == EResidence::Remote && !AutoRTFM::IsClosed())
 			{
 				ensureMsgf(false, TEXT("UPhysicsConstraintComponent::GetComponentInternal: Frame2 Component is remote. Simulation result is not guaranteed."));
 				return NULL;
@@ -98,7 +98,7 @@ UPrimitiveComponent* UPhysicsConstraintComponent::GetComponentInternal(EConstrai
 
 		ComponentName = ComponentName2.ComponentName;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		if (ConstraintActor2.IsRemote() && !AutoRTFM::IsClosed())
+		if (ConstraintActor2.GetResidence() == EResidence::Remote && !AutoRTFM::IsClosed())
 		{
 			ensureMsgf(false, TEXT("UPhysicsConstraintComponent::GetComponentInternal: Frame2 Actor is remote. Simulation result is not guaranteed."));
 			return NULL;
@@ -850,7 +850,7 @@ void UPhysicsConstraintComponent::MigratePhysicsState(FArchive& Ar)
 
 bool UPhysicsConstraintComponent::AreConstrainedComponentsInSameActor() const
 {
-	if (OverrideComponent1.IsRemote() || OverrideComponent2.IsRemote())
+	if (OverrideComponent1.GetResidence() == EResidence::Remote || OverrideComponent2.GetResidence() == EResidence::Remote)
 	{
 		return false;
 	}
@@ -873,7 +873,7 @@ bool UPhysicsConstraintComponent::AreConstrainedComponentsInSameActor() const
 
 	if (ConstraintActor1 != NULL)
 	{
-		if (ConstraintActor1.IsRemote())
+		if (ConstraintActor1.GetResidence() == EResidence::Remote)
 		{
 			return false;
 		}
@@ -885,7 +885,7 @@ bool UPhysicsConstraintComponent::AreConstrainedComponentsInSameActor() const
 
 	if (ConstraintActor2 != NULL)
 	{
-		if (ConstraintActor2.IsRemote())
+		if (ConstraintActor2.GetResidence() == EResidence::Remote)
 		{
 			return false;
 		}

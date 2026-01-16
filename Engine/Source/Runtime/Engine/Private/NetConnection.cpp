@@ -3088,8 +3088,8 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 		if (PlayerController)
 		{
 			// PlayerController is valid and local (as opposed to currently loaned out)
-			UE_CLOG(PlayerController.IsRemote(), LogNet, Warning, TEXT("%hs: PlayerController is unexpectedly a RemoteObject"), __func__);
-			if (!PlayerController.IsRemote())
+			UE_CLOG(PlayerController.GetResidence() == EResidence::Remote, LogNet, Warning, TEXT("%hs: PlayerController is unexpectedly a RemoteObject"), __func__);
+			if (PlayerController.GetResidence() != EResidence::Remote)
 			{
 				double PlayerFacingPing = RTTExclFrame;
 				switch(EPingType(CVarPingPlayerFacingPingType.GetValueOnAnyThread()))

@@ -159,7 +159,7 @@ void AGameplayDebuggerPlayerManager::UpdateAuthReplicators()
 	{
 		FGameplayDebuggerPlayerData& TestData = PlayerData[Idx];
 
-		if (IsValid(TestData.Replicator) && TestData.Replicator->GetReplicationOwner().IsRemote())
+		if (IsValid(TestData.Replicator) && TestData.Replicator->GetReplicationOwner().GetResidence() == EResidence::Remote)
 		{
 			continue;
 		}

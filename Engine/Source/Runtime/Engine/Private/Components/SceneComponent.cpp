@@ -3960,7 +3960,7 @@ void USceneComponent::Serialize(FArchive& Ar)
 		{
 			TObjectPtr<USceneComponent>& Child = AttachChildren[Index];
 
-			if (ensureMsgf(!Child.IsRemote(), TEXT("About to save a Remote Attached Child in %s"), *GetFullNameSafe(this)))
+			if (ensureMsgf(Child.GetResidence() != EResidence::Remote, TEXT("About to save a Remote Attached Child in %s"), *GetFullNameSafe(this)))
 			{
 				if (Child->GetOwner() != GetOwner())
 				{
@@ -4007,7 +4007,7 @@ void USceneComponent::Serialize(FArchive& Ar)
 		{
 			for (TObjectPtr<USceneComponent>& Child : AttachChildren)
 			{
-				ensureMsgf(!Child.IsRemote(), TEXT("Loaded a Remote Attached Child in %s"), *GetFullNameSafe(this));
+				ensureMsgf(Child.GetResidence() != EResidence::Remote, TEXT("Loaded a Remote Attached Child in %s"), *GetFullNameSafe(this));
 			}
 		}
 	}

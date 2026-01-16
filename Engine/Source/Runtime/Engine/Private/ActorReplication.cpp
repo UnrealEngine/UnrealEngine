@@ -1110,7 +1110,7 @@ void AActor::UpdateOwningNetConnection()
 		{
 			for (TObjectPtr<AActor>& ActorChildPtr : Actor->Children)
 			{
-				if (!ActorChildPtr.IsRemote())
+				if (ActorChildPtr.GetResidence() != EResidence::Remote)
 				{
 					AActor* ActorChild = ActorChildPtr;
 					EveryChildren.Push(ActorChild);

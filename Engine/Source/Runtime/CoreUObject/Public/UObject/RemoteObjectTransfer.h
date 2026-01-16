@@ -220,6 +220,12 @@ namespace UE::RemoteObject::Transfer
 	COREUOBJECT_API void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId);
 
 	/**
+	* Deserializes objects (possibly creating them in the process) using data from a remote server and a migration context inside of a transaction
+	* @param MigratedData Data received from a remote server coupled with the migration context struct
+	*/
+	void TransactionallyMigrateObjects(TRefCountPtr<FTransactionalMigrationData> MigratedData);
+
+	/**
 	* Reports code that touches a resident object
 	*/
 	COREUOBJECT_API void TouchResidentObject(UObject* Object);
@@ -259,6 +265,11 @@ namespace UE::RemoteObject::Transfer
 
 	COREUOBJECT_API void InitRemoteObjectTransfer();
 
+	/**
+	* Returns object data that has not yet been deserialized on this server to their respective owners
+	*/
+	COREUOBJECT_API int32 ReturnObjectDataToOwnedServers();
+
 	/** Delegate that transfers object data to another server */
 	extern COREUOBJECT_API TDelegate<void(const FMigrateSendParams& /*Params*/)> RemoteObjectTransferDelegate;
 
@@ -276,7 +287,7 @@ namespace UE::RemoteObject::Transfer
 	extern COREUOBJECT_API TMulticastDelegate<void(const TArray<UObject*>& /*ReceivedObjects*/, const FRemoteObjectData& /*ObjectData*/, const FUObjectMigrationContext& /*MigrationContext*/)> OnObjectsReceivedDelegate;
 
 	/** Delegate executed when object data has been migrated to another server */
-	extern COREUOBJECT_API TMulticastDelegate<void(const TSet<UObject*>& /*SentObjects*/,  const FRemoteObjectData& /*ObjectData*/, const FUObjectMigrationContext& /*MigrationContext*/)> OnObjectsSentDelegate;
+	extern COREUOBJECT_API TMulticastDelegate<void(const TSet<TObjectPtr<UObject>>& /*SentObjects*/,  const FRemoteObjectData& /*ObjectData*/, const FUObjectMigrationContext& /*MigrationContext*/)> OnObjectsSentDelegate;
 
 	/** Delegate executed when object data has been loaded from disk */
 	extern COREUOBJECT_API TMulticastDelegate<void(const TArray<UObject*>& /*LoadedObjects*/, const FRemoteObjectData& /*ObjectData*/, const FUObjectMigrationContext& /*MigrationContext*/)> OnObjectsLoadedFromDiskDelegate;
@@ -344,9 +355,16 @@ public:
 	{
 		return ServerId;
 	}
+
+	UE_FORCEINLINE_HINT EResidence GetResidence() const
+	{
+		return UE::RemoteObject::Handle::GetResidence(ObjectId);
+	}
+
+	UE_DEPRECATED(5.8, "Use GetResidence(ObjectId) instead.")
 	UE_FORCEINLINE_HINT bool IsRemote() const
 	{
-		return UE::RemoteObject::Handle::IsRemote(ObjectId);
+		return GetResidence() == EResidence::Remote;
 	}
 
 	COREUOBJECT_API bool Serialize(FArchive& Ar);

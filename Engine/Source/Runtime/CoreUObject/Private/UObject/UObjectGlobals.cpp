@@ -3628,7 +3628,7 @@ UObject* StaticAllocateObject
 		// Subobjects are always created in the constructor, no need to re-create them here unless their archetype != CDO or they're blueprint generated or they're remote
 		if (!bCreatingCDO && (!bCanRecycleSubobjects || !Obj->IsDefaultSubobject()
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-			|| UE::RemoteObject::Handle::IsRemote(Obj)
+			|| (UE::RemoteObject::Handle::GetResidence(Obj) == EResidence::Remote)
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 			))
 		{

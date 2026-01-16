@@ -261,7 +261,7 @@ namespace UE::CoreUObject::Private
 		COREUOBJECT_API void AssignFromObjectPointer(const UObject* Value);
 		COREUOBJECT_API void AssignFromRemoteId(FRemoteObjectId Value);
 
-		COREUOBJECT_API const UE::RemoteObject::Handle::FRemoteObjectStub* ToStub() const;
+		COREUOBJECT_API UE::RemoteObject::Handle::FRemoteObjectStub* ToStub() const;
 
 		COREUOBJECT_API FRemoteObjectId GetRemoteId() const;
 
@@ -339,7 +339,7 @@ inline bool IsObjectHandleResolved(FObjectHandle Handle)
 			return true;
 		}
 
-		return !UE::RemoteObject::Handle::IsRemote(ReadObjectHandlePointerNoCheck(Handle));
+		return UE::RemoteObject::Handle::GetResidence(ReadObjectHandlePointerNoCheck(Handle)) == EResidence::Local;
 	}
 
 	return false;
@@ -366,6 +366,7 @@ inline bool IsObjectHandleResolved_ForGC(FObjectHandle Handle)
  * nullptr counts as not remote
  * all handles are not remote when remote handles are not enabled
  */
+UE_DEPRECATED(5.8, "Use GetObjectHandleResidence() instead.")
 inline bool IsObjectHandleRemote(FObjectHandle Handle)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -386,6 +387,31 @@ inline bool IsObjectHandleRemote(FObjectHandle Handle)
 	}
 #endif
 	return false;
+}
+
+/* checks the residence of the object represented by the specified handle.
+ * nullptr counts as local
+ * all handles are local when remote handles are not enabled
+ */
+inline EResidence GetObjectHandleResidence(FObjectHandle Handle)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	using namespace UE::CoreUObject::Private;
+
+	switch (Handle.ExtractHandleType())
+	{
+	case ERemoteObjectHandleType::ObjectPointer:
+		return UE::RemoteObject::Handle::GetResidence(Handle.ExtractObjectPointer());
+	case ERemoteObjectHandleType::StubPointer:
+		return UE::RemoteObject::Handle::GetResidence(Handle.ExtractStubPointer());
+	case ERemoteObjectHandleType::RemoteId:
+		return UE::RemoteObject::Handle::GetResidence(Handle.ToStub());
+	default:
+		checkf(false, TEXT("Unexpected remote object handle type"));
+		break;
+	}
+#endif
+	return EResidence::Local;
 }
 
 /* return true if a handle is type safe.
@@ -649,6 +675,10 @@ namespace UE::CoreUObject::Private
 		else if (LocalHandle.ExtractHandleType() == ERemoteObjectHandleType::ObjectPointer)
 		{
 			ResolvedObject = const_cast<UObject*>(LocalHandle.ExtractObjectPointer());
+			if (ResolvedObject != nullptr && UE::RemoteObject::Handle::GetResidence(ResolvedObject) != EResidence::Local)
+			{
+				ResolvedObject = UE::RemoteObject::Handle::ResolveObject(ResolvedObject);
+			}
 		}
 
 		// do not overwrite the internal handle if it is on the remote heap, it must

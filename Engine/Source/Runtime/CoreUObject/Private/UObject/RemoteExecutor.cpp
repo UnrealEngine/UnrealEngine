@@ -43,6 +43,24 @@ TMulticastDelegate<void(FRemoteTransactionId)> OnTransactionReleasedDelegate;
 
 TDelegate<void(FName /*Text*/)> OnRegionBeginDelegate;
 TDelegate<void(const FString& /*Text*/)> OnRegionEndDelegate;
+
+
+const TCHAR* EnumToString(ERemoteExecutorAbortReason AbortReason)
+{
+	switch (AbortReason)
+	{
+	case ERemoteExecutorAbortReason::Unspecified:
+		return TEXT("Unspecified");
+	case ERemoteExecutorAbortReason::RequiresDependencies:
+		return TEXT("RequiresDependencies");
+	case ERemoteExecutorAbortReason::AbandonWork:
+		return TEXT("AbandonWork");
+	default:
+		checkf(false, TEXT("EnumToString: Unknown abort reason"));
+		break;
+	};
+	return TEXT("");
+}
 }
 
 FArchive& operator<<(FArchive& Ar, FRemoteTransactionId& Id)
@@ -104,6 +122,7 @@ class FRemoteExecutor
 	uint32 NextTransactionRequestId = 0;
 
 	TArray<FRemoteExecutorWork> PendingWorks;
+	TArray<FRemoteExecutorWork> PendingMigrationWorks;
 	TArray<FRemoteExecutorWorkList> PendingWorkLists;
 
 	// GRemoteExecutorForcedNetPumpIterationCount controls how many iterations
@@ -162,6 +181,19 @@ public:
 		}
 	}
 
+	void EnqueueMigrationWork(FName InWorkName, FRemoteWorkPriority InWorkPriority, int32 InWorkListIndex, const TFunction<void(void)>& InWork)
+	{
+		FRemoteExecutorWork& NewWork = PendingMigrationWorks.Emplace_GetRef();
+		NewWork.Name = InWorkName;
+		NewWork.Priority = InWorkPriority;
+		NewWork.Work = InWork;
+		NewWork.bIsTransactional = true;
+		NewWork.RequestId = GenerateNextTransactionId();
+		NewWork.WorkListIndex = InWorkListIndex;
+
+		UE::RemoteExecutor::OnTransactionQueuedDelegate.Broadcast(NewWork.RequestId, NewWork.Name);
+	}
+
 	void EnqueueWorkList(FName WorkName, FRemoteWorkPriority InWorkPriority, bool bIsTransactional, const TArray<TFunction<void(void)>>& InWorkList)
 	{
 		FRemoteExecutorWorkList& NewWorkList = PendingWorkLists.Emplace_GetRef();
@@ -176,9 +208,9 @@ public:
 	{
 		check(ExecutingWork == nullptr);
 
-		if ((PendingWorks.Num() > 0) || (PendingWorkLists.Num() > 0))
+		if ((PendingWorks.Num() > 0) || (PendingWorkLists.Num() > 0) || (PendingMigrationWorks.Num() > 0))
 		{
-			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("ExecutePendingWork BEGIN with %d work items and %d work lists"), PendingWorks.Num(), PendingWorkLists.Num());
+			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("ExecutePendingWork BEGIN with %d work items, %d migration items and %d work lists"), PendingWorks.Num(), PendingMigrationWorks.Num(), PendingWorkLists.Num());
 		}
 
 		auto EnqueueFirstWorkFromList = [this](int32 WorkListIndex) -> void
@@ -299,6 +331,12 @@ public:
 				}
 
 				continue;
+			}
+
+			if (PendingMigrationWorks.Num())
+			{
+				PendingMigrationWorks += PendingWorks;
+				PendingWorks = MoveTemp(PendingMigrationWorks);
 			}
 
 			// enqueue the first work item from any new work lists
@@ -452,8 +490,10 @@ public:
 								// You can set a breakpoint inside the abort handler below to see what caused the abort,
 								// or you can rely on the log output which only catches livelocks
 								const uint32 ExecutionAttempts = ExecutingWork->ExecutionAttempts;
-								UE_AUTORTFM_ONABORT(ExecutionAttempts)
+								UE_AUTORTFM_ONABORT(ExecutionAttempts, this)
 								{
+									UE_LOG(LogRemoteExec, VeryVerbose, TEXT("Transaction %s Aborted: %s: %s"), *ExecutingWork->Name.ToString(), EnumToString(AbortReason), *AbortReasonDescription);
+
 									constexpr uint32 MaxExecutionAttemptsBeforeLivelockWarning = 500;
 									if ((ExecutionAttempts >= MaxExecutionAttemptsBeforeLivelockWarning) && (ExecutionAttempts % MaxExecutionAttemptsBeforeLivelockWarning) == 0)
 									{
@@ -1143,6 +1183,17 @@ void EnqueueWork(FName WorkName, bool bIsTransactional, const TFunction<void(voi
 	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(FRemoteServerId::GetLocalServerId(), GRemoteExecutor.GenerateNextTransactionId());
 	EnqueueWorkWithExplicitPriority(WorkName, RootWorkPriority, bIsTransactional, InWork);
 }
+
+void EnqueueMigrationWork(FName WorkName, const TFunction<void(void)>& InWork)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(FRemoteServerId::GetLocalServerId(), GRemoteExecutor.GenerateNextTransactionId());
+	GRemoteExecutor.EnqueueMigrationWork(WorkName, RootWorkPriority, INDEX_NONE, InWork);
+#else
+	InWork();
+#endif
+}
+
 
 void EnqueueWorkListWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, bool bIsTransactional, const TArray<TFunction<void(void)>>& InWorkList)
 {

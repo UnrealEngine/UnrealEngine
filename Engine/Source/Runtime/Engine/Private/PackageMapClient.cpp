@@ -1127,7 +1127,7 @@ FNetworkGUID UPackageMapClient::InternalLoadObject( FArchive & Ar, UObject *& Ob
 		if (Object == nullptr)
 		{
 			FRemoteObjectId RemoteObjectId = FNetGUIDCache::GetRemoteObjectIdFromNetworkGUID(NetGUID);
-			if (UE::RemoteObject::Handle::IsRemote(RemoteObjectId))
+			if (UE::RemoteObject::Handle::GetResidence(RemoteObjectId) != EResidence::Local)
 			{
 				if (AutoRTFM::IsTransactional())
 				{
@@ -3759,7 +3759,7 @@ UObject* FNetGUIDCache::GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const
 
 	if (CacheObjectPtr->Object.IsValid()
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		&& !UE::RemoteObject::Handle::IsRemote(FWeakObjectPtr(CacheObjectPtr->Object).GetRemoteId())
+		&& (UE::RemoteObject::Handle::GetResidence(FWeakObjectPtr(CacheObjectPtr->Object).GetRemoteId()) != EResidence::Remote)
 #endif
 		)
 	{

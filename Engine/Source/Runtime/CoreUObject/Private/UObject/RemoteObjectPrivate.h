@@ -7,10 +7,23 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
+#include "UObject/UObjectMigrationContext.h"
+#include "UObject/RemoteObjectTransfer.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogRemoteObject, Display, All);
 
 struct FRemoteObjectPathName;
+
+/** Structure that contains object data and migration context for deserializing and PostMigrating objects inside of a transaction */
+struct FTransactionalMigrationData : public FRefCountedObject
+{
+	/** Serialized data of the migrated objects */
+	FRemoteObjectData Data;
+	/** The context for the migrated objects */
+	FUObjectMigrationContext Context;
+	/** If true, the data has been fully deserialized and should no longer be used */
+	bool bCompleted = false;
+};
 
 namespace UE::RemoteObject::Private
 {
@@ -140,6 +153,16 @@ namespace UE::RemoteObject::Private
 		}
 		return false;
 	}
+
+	/**
+	* Calls the provided function for each of the internally stored stubs that references valid migration data
+	*/
+	void ForEachStubWithMigratedData(TFunctionRef<bool(UE::RemoteObject::Handle::FRemoteObjectStub*)> Operation);
+
+	/**
+	* Sets an internal flag indicating if the current thread is transactionally deserializing and PostMigrating objects
+	*/
+	void SetTransactionallyPostMigratingObjects(bool bIsPostMigrating);
 }
 
 namespace UE::RemoteObject::Transfer::Private

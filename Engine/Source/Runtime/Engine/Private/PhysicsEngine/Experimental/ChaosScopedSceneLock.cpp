@@ -186,7 +186,7 @@ void FScopedSceneLock_Chaos::LockScene()
 	case EPhysicsInterfaceScopedLockType::Write:
 		{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-			if (TransactionMode == EPhysicsInterfaceScopedTransactionMode::MultiServer)
+			if (TransactionMode == EPhysicsInterfaceScopedTransactionMode::MultiServer && !Chaos::Private::FDstmScopedWriteLockInvalidationIgnore::WriteLocksInvalidationAreIgnored())
 			{
 				UE::RemoteExecutor::TransactionRequiresMultiServerCommit(TEXT("Physics Write Lock"));
 			}
@@ -307,3 +307,27 @@ FScopedSceneLockWithContext_Chaos::FScopedSceneLockWithContext_Chaos(FPhysicsCon
 #endif
 	LockSceneForConstraint(InConstraintHandle);
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+namespace Chaos::Private
+{
+	thread_local bool bIgnoreWriteLockInvalidation = false;
+
+	FDstmScopedWriteLockInvalidationIgnore::FDstmScopedWriteLockInvalidationIgnore(bool bIgnore)
+	{
+		bOldState = bIgnoreWriteLockInvalidation;
+		bIgnoreWriteLockInvalidation = bIgnore;
+	}
+
+	FDstmScopedWriteLockInvalidationIgnore::~FDstmScopedWriteLockInvalidationIgnore()
+	{
+		bIgnoreWriteLockInvalidation = bOldState;
+	}
+
+	bool FDstmScopedWriteLockInvalidationIgnore::WriteLocksInvalidationAreIgnored()
+	{
+		return bIgnoreWriteLockInvalidation || UE::RemoteObject::Handle::IsTransactionallyPostMigratingObjects();
+	}
+} // namespace Chaos::Private
+
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE

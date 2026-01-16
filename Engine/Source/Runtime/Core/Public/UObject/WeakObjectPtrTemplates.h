@@ -9,6 +9,7 @@
 #include "Misc/UEOps.h"
 #include "UObject/WeakObjectPtrTemplatesFwd.h"
 #include "UObject/StrongObjectPtrTemplatesFwd.h"
+#include "UObject/RemoteObjectCore.h"
 
 #include <type_traits>
 
@@ -300,9 +301,15 @@ public:
 	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
+	UE_DEPRECATED(5.8, "Use GetResidence() instead.")
 	[[nodiscard]] FORCEINLINE bool IsRemote() const
 	{
-		return WeakPtr.IsRemote();
+		return WeakPtr.GetResidence() == EResidence::Remote;
+	}
+
+	[[nodiscard]] FORCEINLINE EResidence GetResidence() const
+	{
+		return WeakPtr.GetResidence();
 	}
 
 	/**

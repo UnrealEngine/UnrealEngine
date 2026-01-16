@@ -16,6 +16,30 @@ EObjectMigrationRecvType FUObjectMigrationContext::GetObjectMigrationRecvType(co
 	return GetObjectMigrationRecvType(FRemoteObjectId { Object });
 }
 
+const FUObjectMigrationContext::FMigratedObjectStatus& FUObjectMigrationContext::CacheObjectStatus(FRemoteObjectId InObjectId) const
+{
+	if (const FMigratedObjectStatus* CachedStatus = CachedObjectStatus.Find(InObjectId))
+	{
+		checkf(CachedStatus->bIsOwned == UE::RemoteObject::Handle::IsOwned(InObjectId), TEXT("Ownership changed after it was first cached (was owned: %s, is owned: %s"),
+			CachedStatus->bIsOwned ? TEXT("yes") : TEXT("no"),
+			UE::RemoteObject::Handle::IsOwned(InObjectId) ? TEXT("yes") : TEXT("no"));
+		checkf(CachedStatus->Residence == UE::RemoteObject::Handle::GetResidence(InObjectId), TEXT("Residence changed after it was first cached (was: %s, now: %s)"),
+			EnumToString(CachedStatus->Residence),
+			EnumToString(UE::RemoteObject::Handle::GetResidence(InObjectId)));
+		return *CachedStatus;
+	}
+
+	return CachedObjectStatus.Add(InObjectId, { UE::RemoteObject::Handle::IsOwned(InObjectId), UE::RemoteObject::Handle::GetResidence(InObjectId) });
+}
+
+void FUObjectMigrationContext::CacheObjectStatus(const FRemoteObjectData& ObjectData)
+{
+	for (FRemoteObjectId SerializedId : ObjectData)
+	{
+		CacheObjectStatus(SerializedId);
+	}
+}
+
 EObjectMigrationRecvType FUObjectMigrationContext::GetObjectMigrationRecvType(FRemoteObjectId InObjectId) const
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -25,7 +49,7 @@ EObjectMigrationRecvType FUObjectMigrationContext::GetObjectMigrationRecvType(FR
 	}
 
 	const FRemoteServerId LocalServerId = FRemoteServerId::GetLocalServerId();
-	const bool bAlreadyOwns = UE::RemoteObject::Handle::IsOwned(InObjectId);
+	const bool bAlreadyOwns = IsOwned(InObjectId);
 
 	const bool bAssignOwnership = !bAlreadyOwns && (OwnerServerId == LocalServerId);
 	const bool bReturnLoan = bAlreadyOwns && ensureMsgf(OwnerServerId == LocalServerId, TEXT("We are receiving object %s that we own, so the data we received should affirm we are the owner."), *InObjectId.ToString());
@@ -63,8 +87,7 @@ EObjectMigrationSendType FUObjectMigrationContext::GetObjectMigrationSendType(FR
 	}
 
 	const FRemoteServerId LocalServerId = FRemoteServerId::GetLocalServerId();
-	const bool bCurrentlyOwns = UE::RemoteObject::Handle::IsOwned(InObjectId);
-
+	const bool bCurrentlyOwns = CacheObjectStatus(InObjectId).bIsOwned;
 	const bool bOwnershipTransfer = (OwnerServerId == RemoteServerId) && bCurrentlyOwns;
 	const bool bReturnBorrowed = (OwnerServerId == RemoteServerId) && !bCurrentlyOwns;
 

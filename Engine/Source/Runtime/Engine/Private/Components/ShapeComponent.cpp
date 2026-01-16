@@ -114,7 +114,7 @@ void UShapeComponent::Serialize(FArchive& Ar)
 		// So null it out here so we don't end up with that runtime CDO SubObject from another server.
 		// If we migrated, it would show up as a RemoteObject and crash since its Outer is the CDO.
 		// Note: We should ban CDO mutation on runtime objects. This is never safe due to delta serialization.
-		if (ShapeBodySetup.IsRemote())
+		if (ShapeBodySetup.GetResidence() == EResidence::Remote)
 		{
 			ShapeBodySetup = nullptr;
 		}

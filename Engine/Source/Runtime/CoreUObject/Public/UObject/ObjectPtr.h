@@ -200,8 +200,11 @@ public:
 	/**
 	 * FObjectPtr::IsRemote is only used when UE_WITH_REMOTE_OBJECT_HANDLE is true, and is mutually exclusive with other uses of unresolved FObjectPtr.
 	 * When using UE_WITH_REMOTE_OBJECT_HANDLE, unresolved FObjectPtrs mean the object is not locally available and is present on another server, see @RemoteObject.h
-	*/
-	[[nodiscard]] FORCEINLINE bool IsRemote() const { return IsObjectHandleRemote(Handle); }
+	*/	
+	[[nodiscard]] FORCEINLINE EResidence GetResidence() const { return GetObjectHandleResidence(Handle); }
+
+	UE_DEPRECATED(5.8, "Use GetResidence() instead.")
+	[[nodiscard]] FORCEINLINE bool IsRemote() const { return GetResidence() == EResidence::Remote; }
 
 	// Gets the PathName of the object without resolving the object reference.
 	// @TODO OBJPTR: Deprecate this.
@@ -746,9 +749,16 @@ public:
 	{
 		return ObjectPtr.IsResolved();
 	}
+	UE_DEPRECATED(5.8, "Use GetResidence() instead.")
 	[[nodiscard]] FORCEINLINE bool IsRemote() const 
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return ObjectPtr.IsRemote();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	[[nodiscard]] FORCEINLINE EResidence GetResidence() const
+	{
+		return ObjectPtr.GetResidence();
 	}
 	[[nodiscard]] FORCEINLINE FString GetPath() const 
 	{
@@ -1281,7 +1291,7 @@ template <typename T>
 [[nodiscard]] FORCEINLINE TWeakObjectPtr<T> MakeWeakObjectPtr(TObjectPtr<T> Ptr)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	if (Ptr.IsRemote())
+	if (Ptr.GetResidence() != EResidence::Local)
 	{
 		return TWeakObjectPtr<T>(Ptr.GetRemoteId());
 	}

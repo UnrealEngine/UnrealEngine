@@ -255,6 +255,8 @@ namespace
 	*/
 	bool IsTimerTargetResident(const FTimerUnifiedDelegate& TimerDelegate)
 	{
+		using namespace UE::RemoteObject::Handle;
+
 		FRemoteObjectId RemoteObjectId = UE::RemoteObject::Handle::GetRemoteObjectId([&TimerDelegate]()
 		{
 			const UObject* TargetObject;
@@ -278,7 +280,7 @@ namespace
 			return TargetObject;
 		});
 
-		return !UE::RemoteObject::Handle::IsRemote(RemoteObjectId);
+		return GetResidence(RemoteObjectId) == EResidence::Local;
 	}
 	#endif
 }

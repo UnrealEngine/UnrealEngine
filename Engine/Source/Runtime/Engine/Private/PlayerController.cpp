@@ -5039,7 +5039,7 @@ static void UpdateNetConnectionControllerPosition(UNetConnection* NetConnection)
 	bool bNoPawnPlayerControllerPositionSet = false;
 	if (ControllerActor)
 	{
-		if (NetConnection->ViewTarget.IsRemote())
+		if (NetConnection->ViewTarget.GetResidence() == EResidence::Remote)
 		{
 			UE_LOG(LogPlayerController, Warning, TEXT("UpdateNetConnectionControllerPosition: Incoming ViewTarget is remote."));
 		}

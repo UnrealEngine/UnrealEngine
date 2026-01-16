@@ -716,6 +716,8 @@ void UActorComponent::PostLoad()
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& MigrationContext)
 {
+	Super::PostMigrate(MigrationContext);
+
 	// We want to be able to store "annotations" (metadata) about this Component while we loan it out, so that
 	// when we have the loan returned to us, we can check what has changed...
 	struct FLoanedState
@@ -1725,7 +1727,7 @@ void FActorComponentTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick T
 FString FActorComponentTickFunction::DiagnosticMessage()
 {
 #if	UE_WITH_REMOTE_OBJECT_HANDLE
-	return (!Target.IsRemote() ? Target->GetFullName() : Target.GetRemoteId().ToString()) + TEXT("[TickComponent]");
+	return (Target.GetResidence() != EResidence::Remote ? Target->GetFullName() : Target.GetRemoteId().ToString()) + TEXT("[TickComponent]");
 #else
 	return Target->GetFullName() + TEXT("[TickComponent]");
 #endif

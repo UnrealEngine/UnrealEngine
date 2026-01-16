@@ -332,11 +332,26 @@ public:
 	/**
 	* Returns true if the object this weak pointer represents is owned by another server
 	*/
+	UE_FORCEINLINE_HINT EResidence GetResidence() const
+	{
+		return UE::RemoteObject::Handle::GetResidence(ObjectRemoteId);
+	}
+
+	/**
+	* Returns true if the object this weak pointer represents is owned by another server
+	*/
+	UE_DEPRECATED(5.8, "Use GetResidence() instead.")
 	UE_FORCEINLINE_HINT bool IsRemote() const
 	{
-		return UE::RemoteObject::Handle::IsRemote(ObjectRemoteId);
+		return GetResidence() == EResidence::Remote;
 	}
 #else
+	UE_FORCEINLINE_HINT EResidence GetResidence() const
+	{
+		return EResidence::Local;
+	}
+
+	UE_DEPRECATED(5.8, "Use GetResidence() instead.")
 	UE_FORCEINLINE_HINT bool IsRemote() const
 	{
 		return false;

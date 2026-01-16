@@ -574,7 +574,7 @@ void UWorld::ProcessLevelStreamingVolumes(FVector* OverrideViewLocation)
 	bool bStreamingVolumesAreRelevant = false;
 	for (FConstPlayerControllerIterator Iterator = GetPlayerControllerIterator(); Iterator; ++Iterator)
 	{
-		if (!Iterator->IsRemote())
+		if (Iterator->GetResidence() != EResidence::Remote)
 		{
 			APlayerController* PlayerActor = Iterator->Get();
 			if (PlayerActor && PlayerActor->bIsUsingStreamingVolumes)
@@ -619,7 +619,7 @@ void UWorld::ProcessLevelStreamingVolumes(FVector* OverrideViewLocation)
 		// volumes that contain player viewpoints.
 		for( FConstPlayerControllerIterator Iterator = GetPlayerControllerIterator(); Iterator; ++Iterator )
 		{
-			if (Iterator->IsRemote())
+			if (Iterator->GetResidence() == EResidence::Remote)
 			{
 				continue;
 			}
@@ -1806,7 +1806,7 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 				// Update cameras last. This needs to be done before NetUpdates, and after all actors have been ticked.
 				for( FConstPlayerControllerIterator Iterator = GetPlayerControllerIterator(); Iterator; ++Iterator )
 				{
-					if (Iterator->IsRemote())
+					if (Iterator->GetResidence() == EResidence::Remote)
 					{
 						continue;
 					}

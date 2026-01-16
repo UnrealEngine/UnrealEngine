@@ -3,11 +3,14 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "UObject/RemoteObjectCore.h"
 #include "UObject/RemoteObjectTypes.h"
 #include "UObject/ObjectMacros.h"
+#include "Templates/RefCounting.h"
 
 class UObject;
 class UClass;
+struct FTransactionalMigrationData;
 
 /**
  * Remote objects are unique UObjects that are referenced by a local server instance but their memory is actually owned by (exists on) another server.
@@ -56,14 +59,15 @@ namespace UE::RemoteObject::Handle
 		COREUOBJECT_API UClass* GetClass() const;
 	};
 
-	// Structure that holds basic information about a remote object
-	// This is what FObjectPtr that references a remote object actually points to after the remote object's memory has been claimed by GC
+	// Structure that holds basic information about an object that has been migrated (from or to the local server)
+	// This is what FObjectPtr that references a remote object actually points to after the remote object's memory has been claimed by GC or before the remote object has been resolved.
 	struct FRemoteObjectStub
 	{
 		FRemoteObjectId Id;
 		FRemoteObjectId OuterId;
 		FName Name;
 		FRemoteObjectClass Class;
+		TRefCountPtr<FTransactionalMigrationData> MigratedData;
 		bool bWasGarbage = false;
 
 		/** SerialNumber this object had on this server */
@@ -113,7 +117,7 @@ namespace UE::RemoteObject::Handle
 	* @param RefType Reference type that wants to resolve an object
 	* @return Resolved object
 	*/
-	COREUOBJECT_API UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefType = ERemoteReferenceType::Strong);
+	COREUOBJECT_API UObject* ResolveObject(FRemoteObjectStub* Stub, ERemoteReferenceType RefType = ERemoteReferenceType::Strong);
 
 	/**
 	* Resolves a remote object, aborting the active transaction if the object is unavailable
@@ -140,21 +144,45 @@ namespace UE::RemoteObject::Handle
 	COREUOBJECT_API bool CanResolveObject(FRemoteObjectId ObjectId, ECanResolveObjectBehavior CanResolveObjectBehavior);
 
 	/**
+	* Gets the current residency of an object
+	* @param ObjectId Id of the object to check
+	* @return Residency of the object
+	*/
+	COREUOBJECT_API EResidence GetResidence(FRemoteObjectId ObjectId);
+
+	/**
+	* Gets the current residency of an object
+	* @param Stub Remote object stub representing the object to check
+	* @return Residency of the object
+	*/
+	COREUOBJECT_API EResidence GetResidence(const FRemoteObjectStub* Stub);
+
+	/**
+	* Gets the current residency of an object
+	* @param Object Object whose residency is to be checked
+	* @return Residency of the object
+	*/
+	COREUOBJECT_API EResidence GetResidence(const UObject* Object);
+
+	/**
 	* Checks if an object associated with the specified unique id is remote
 	* @return True if an object associated with the specified unique id is remote
 	*/
+	UE_DEPRECATED(5.8, "Use GetResidence(ObjectId) instead.")
 	COREUOBJECT_API bool IsRemote(FRemoteObjectId ObjectId);
 
 	/**
 	* Checks if an object associated with the specified stub is remote
 	* @return True if an object associated with the specified stub is remote
 	*/
+	UE_DEPRECATED(5.8, "Use GetResidence(Stub) instead.")
 	COREUOBJECT_API bool IsRemote(const FRemoteObjectStub* Stub);
 
 	/**
 	* Checks if an object (memory that has not yet been GC'd) is remote
 	* @return True if the object is remote
 	*/
+	UE_DEPRECATED(5.8, "Use GetResidence(Object) instead.")
 	COREUOBJECT_API bool IsRemote(const UObject* Object);
 
 	/**
@@ -188,4 +216,9 @@ namespace UE::RemoteObject::Handle
 	* Sets the owner server id for a locally resident object
 	*/
 	COREUOBJECT_API void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId);
+
+	/**
+	* Checks if the current callstack is inside of a transactional PostMigrate step of migrating objects to this server
+	*/
+	COREUOBJECT_API bool IsTransactionallyPostMigratingObjects();
 }
