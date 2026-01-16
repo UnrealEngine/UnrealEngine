@@ -844,8 +844,6 @@ namespace Gauntlet
 			{
 				lock (Mutex)
 				{
-					// Making sure app is in foreground and no alerts present. 
-					AppiumContainer.VerifyAppInForeground(IOSInstall.PackageName);
 					AppiumContainer.CancelAppleSignOnAlert(IOSInstall.PackageName);
 				}
 			}
