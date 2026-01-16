@@ -83,7 +83,10 @@ AUTORTFM_DISABLE static LONG WINAPI CrashHandler(_EXCEPTION_POINTERS* Info)
 		default:
 			return EXCEPTION_CONTINUE_SEARCH;
 	}
-	void* ProgramCounter = reinterpret_cast<void*>(Info->ContextRecord->Rip);
+	void* ProgramCounter = nullptr;
+#if AUTORTFM_ARCHITECTURE_X64
+	ProgramCounter = reinterpret_cast<void*>(Info->ContextRecord->Rip);
+#endif // TODO: ARM64.
 	GCrashHandlerCallback(FCrashInfo{.Kind = Kind, .ProgramCounter = ProgramCounter});
 	return EXCEPTION_CONTINUE_SEARCH;
 }
