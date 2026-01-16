@@ -72,7 +72,7 @@ namespace UnrealBuildTool.Rules
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "FBX");
 
 			// ufbx
-			string UfbxDir = Path.GetFullPath(Path.Combine(ModuleDirectory, "..", "ThirdParty", "uFBX", "0.18.2"));
+			string UfbxDir = Path.GetFullPath(Path.Combine(ModuleDirectory, "..", "ThirdParty", "uFBX", "0.21.2"));
 			PublicSystemIncludePaths.Add(UfbxDir);
 			PublicDebugVisualizerPaths.Add(Path.Combine(UfbxDir, "misc", "ufbx.natvis"));
 			// Allow compilation of ufbx.c with newer Windows SDK(10.0.26100) where INFINITY is defined as (float)1e+300 which caused

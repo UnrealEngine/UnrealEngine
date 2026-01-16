@@ -109775,6 +109775,8 @@
     <File Name="Engine/Plugins/Interchange/Runtime/Content/Pipelines/DefaultUSDPipeline.uasset" Hash="db44dac586191ff2c22c2e4534337ebad2eb5e61" />
     <File Name="Engine/Plugins/Interchange/Runtime/Content/Pipelines/DefaultUSDSceneAssetsPipeline.uasset" Hash="3ea50ed974a77d16c5b6f7c0a76ad7313146058c" />
     <File Name="Engine/Plugins/Interchange/Runtime/Source/Parsers/ThirdParty/uFBX/0.18.2/misc/ufbx.natvis" Hash="27f1215103dfeb3e1ee1ab316812df3e576bb222" />
+    <File Name="Engine/Plugins/Interchange/Runtime/Source/Parsers/ThirdParty/uFBX/0.21.2/misc/ufbx.natvis" Hash="27f1215103dfeb3e1ee1ab316812df3e576bb222" />
+    <File Name="Engine/Plugins/Interchange/Runtime/Source/Parsers/ThirdParty/uFBX/0.21.2/misc/ufbxi.natvis" Hash="a41a757353dbf358704aa852e66490691422e8da" />
     <File Name="Engine/Plugins/Interchange/Runtime/Source/ThirdParty/Draco/lib/Linux/libdraco.a" Hash="20ffa455fac039e24464701d263398006695c6e9" />
     <File Name="Engine/Plugins/Interchange/Runtime/Source/ThirdParty/Draco/lib/MacOS/libdraco.a" Hash="f5f8200c6977a5330f15d78817353b42162201b8" />
     <File Name="Engine/Plugins/Interchange/Runtime/Source/ThirdParty/Draco/lib/Win64/Arm64/draco.lib" Hash="7dffaf538915e99f241f6ed8b9caa0c89c6dd6e5" />
@@ -206147,6 +206149,7 @@
     <Blob Hash="a4182b6a2ddfde4d958547dbb4c9851d62b271a7" Size="1602" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="574579" />
     <Blob Hash="a419b6a1c9b279e95709261243f7a7a4182dba22" Size="841174" PackHash="d194e172519e5399f010ff8c3fc3158fa3c10fa4" PackOffset="8" />
     <Blob Hash="a41a4ea955b11b3f60ac13086beea31c9b273ca7" Size="1412" PackHash="2ebdcf3d1abefdbb7ffbefb3402589eafc015860" PackOffset="82892" />
+    <Blob Hash="a41a757353dbf358704aa852e66490691422e8da" Size="5004" PackHash="0cc3d7762d6277fcf696c50b69f7fa33429c5f10" PackOffset="8" />
     <Blob Hash="a41bbc118c90fb5de8e42d9b06024cbd494252d2" Size="1174" PackHash="c4b15be0266ba35ace5ba147609548b8c8783ddb" PackOffset="1898527" />
     <Blob Hash="a41e17149d9c45022b5b9dcb1fbc8cfb24ff6472" Size="1713" PackHash="15db06f7417070b4e1c260e66b9f1248a1458e36" PackOffset="2054160" />
     <Blob Hash="a41e7c4231e25c82d4892c4da4a60f83c1569d72" Size="970" PackHash="e7514c72d31ba8ec7315df29ad4261663567312c" PackOffset="831850" />
@@ -240186,6 +240189,7 @@
     <Pack Hash="0cb7a2e3111c8122eb00e96a2d40af30a5569ab3" Size="2097156" CompressedSize="839224" RemotePath="UnrealEngine-48322403" />
     <Pack Hash="0cb9525fa971dee3d50ccd3b6dedf4a81d58ca09" Size="32974" CompressedSize="8344" RemotePath="UnrealEngine-26220823" />
     <Pack Hash="0cc3275b0e12a3a0e765c1ed202337fcf6fac167" Size="13323600" CompressedSize="2745093" RemotePath="UnrealEngine-25328963" />
+    <Pack Hash="0cc3d7762d6277fcf696c50b69f7fa33429c5f10" Size="5012" CompressedSize="1051" RemotePath="UnrealEngine-49879163" />
     <Pack Hash="0cc5610b6eaeac133259825054f08837d4386ffe" Size="1349059" CompressedSize="177992" RemotePath="UnrealEngine-42247509" />
     <Pack Hash="0cc5c641a6c45e3857d03f4937f0587913a878a6" Size="2196" CompressedSize="520" RemotePath="UnrealEngine-38036906" />
     <Pack Hash="0ccaae22c22b53fdebdde0ba8826f2ccdc31619f" Size="3650422" CompressedSize="650091" RemotePath="UnrealEngine-47383905" />
