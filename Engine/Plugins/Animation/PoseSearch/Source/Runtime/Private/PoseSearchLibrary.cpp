@@ -1371,6 +1371,13 @@ void UPoseSearchLibrary::MotionMatch(
 		SearchContext.SetAssetsToConsiderSet(CurrentAssetsToConsider);
 	}
 	SearchContext.SetAssetIndexesToConsiderPerDatabase(CurrentAssetIndexesToConsiderPerDatabase);
+
+#if WITH_EDITOR && !NO_LOGGING
+	if (SearchContext.IsAsyncBuildIndexInProgress())
+	{
+		UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchLibrary::MotionMatch - some searches have been skipped, since databases AsyncBuildIndex are in still in progress or failed"));
+	}
+#endif // WITH_EDITOR && !NO_LOGGING
 }
 
 const FAnimNode_PoseSearchHistoryCollector_Base* UPoseSearchLibrary::FindPoseHistoryNode(
