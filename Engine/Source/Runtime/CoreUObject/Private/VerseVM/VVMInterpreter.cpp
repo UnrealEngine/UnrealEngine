@@ -3732,17 +3732,36 @@ class AUTORTFM_DISABLE FInterpreter
 		// shape/constructor.
 		VScope& Scope = ScopeOperand.StaticCast<VScope>().GetRootScope();
 		V_DIE_UNLESS(Scope.NumCaptures == 1);
-		VValue SuperClassValue = Scope.Captures[0].Get();
-		REQUIRE_CONCRETE(SuperClassValue);
-		VClass& SuperClass = SuperClassValue.StaticCast<VClass>();
+
+		VValue ArchetypeValue = Scope.Captures[0].Get();
+		REQUIRE_CONCRETE(ArchetypeValue);
+		VArchetype& Archetype = ArchetypeValue.StaticCast<VArchetype>();
+		VValue ArchetypeClassValue = Archetype.Class.Get(Context);
+		REQUIRE_CONCRETE(ArchetypeClassValue);
+		VClass& ArchetypeClass = ArchetypeClassValue.StaticCast<VClass>();
 
 		VValue FunctionWithSelf;
-		VArchetype* CurrentArchetype = &SuperClass.GetArchetype();
-		while (CurrentArchetype && !FunctionWithSelf)
-		{
-			FunctionWithSelf = CurrentArchetype->LoadFunction(Context, FieldName, SelfOperand);
-			CurrentArchetype = CurrentArchetype->NextArchetype.Get(Context).DynamicCast<VArchetype>();
-		}
+		int32 BaseIndex{0};
+		VClass::WalkArchetypeFields(Context,
+			Archetype,
+			ArchetypeClass,
+			Archetype.NextArchetype.Get(Context).DynamicCast<Verse::VArchetype>(),
+			BaseIndex,
+			{},
+			[&](VArchetype::VEntry& Entry, int32, VClass& Class) {
+				if (&Class == &ArchetypeClass)
+				{
+					return;
+				}
+
+				if (!FunctionWithSelf)
+				{
+					// TODO: we'll probably want to teach
+					//       `WalkArchetypeFields` how to stop iterating
+					FunctionWithSelf = Class.Archetype->LoadFunction(Context, FieldName, SelfOperand);
+				}
+			});
+
 		V_DIE_UNLESS(FunctionWithSelf);
 		DEF(Op.Dest, FunctionWithSelf);
 

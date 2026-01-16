@@ -22,7 +22,7 @@ struct VScope : VCell
 	TWriteBarrier<VValue> Captures[];
 
 	static VScope& New(FAllocationContext, VScope* ParentScope, uint32 NumCaptures);
-	static VScope& New(FAllocationContext, VClass* SuperClass);
+	static VScope& New(FAllocationContext, VArchetype& Archetype);
 	static VScope& New(FAllocationContext Context);
 	static VScope& NewUninitialized(FAllocationContext, uint32 NumCaptures);
 

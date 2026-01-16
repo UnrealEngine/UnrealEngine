@@ -252,7 +252,7 @@ VClass::VClass(
 	// The class body, and methods defined within it, are bare `VProcedure`s with no `VScope` yet.
 	// Give them access to the lexical scope of the class definition (currently just `(super:)`).
 	// When they are eventually invoked, they will be further augmented with a `Self` value.
-	VScope& ClassScope = VScope::New(Context, SuperClass);
+	VScope& ClassScope = VScope::New(Context, *Archetype);
 	Constructor.Set(Context, VFunction::NewUnbound(Context, InConstructor, ClassScope));
 	if (!CVarUObjectLeniency.GetValueOnAnyThread())
 	{

@@ -20,14 +20,10 @@ inline VScope& VScope::New(FAllocationContext Context, VScope* ParentScope, uint
 	return *new (Context.AllocateFastCell(NumBytes(NumCaptures))) VScope{Context, ParentScope, NumCaptures};
 }
 
-inline VScope& VScope::New(FAllocationContext Context, VClass* SuperClass)
+inline VScope& VScope::New(FAllocationContext Context, VArchetype& Archetype)
 {
-	if (!SuperClass)
-	{
-		return New(Context);
-	}
 	VScope& Scope = New(Context, nullptr, 1);
-	Scope.Captures[0].Set(Context, *SuperClass);
+	Scope.Captures[0].Set(Context, Archetype);
 	return Scope;
 }
 
