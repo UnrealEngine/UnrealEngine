@@ -754,7 +754,7 @@ void FSlateIMTestWidget::DrawTables()
 						SlateIM::VAlign(VAlign_Center);
 						SlateIM::Text(TEXT("Country"));
 					}
-					static const uint32 RowID = FCrc::StrCrc32("UnitedStatesChildren");
+					constexpr uint32 RowID = UE::HashStringFNV1a32("UnitedStatesChildren");
 					if (SlateIM::BeginTableRowChildren(RowID))
 					{
 						if (SlateIM::NextTableCell())
