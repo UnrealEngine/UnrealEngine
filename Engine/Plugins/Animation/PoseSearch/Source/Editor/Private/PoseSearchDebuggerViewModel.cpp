@@ -14,6 +14,7 @@
 #include "PoseSearch/PoseSearchDerivedData.h"
 #include "PoseSearch/PoseSearchSchema.h"
 #include "Trace/PoseSearchTraceProvider.h"
+#include "TraceServices/Model/Frames.h"
 
 namespace UE::PoseSearch
 {

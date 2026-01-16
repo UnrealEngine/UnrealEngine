@@ -19,6 +19,7 @@
 #include "SceneOutlinerPublicTypes.h"
 #include "SSceneOutliner.h"
 #include "TraceServices/Model/AnalysisSession.h"
+#include "TraceServices/Model/Frames.h"
 #include "UAF/Workspace/IDebugObjectSelector.h"
 #include "UAF/Workspace/RewindDebuggerExtension.h"
 #include "Variables/Outliner/VariablesOutlinerColumns.h"

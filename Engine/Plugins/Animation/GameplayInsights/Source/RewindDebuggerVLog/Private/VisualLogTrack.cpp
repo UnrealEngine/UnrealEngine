@@ -6,6 +6,7 @@
 #include "PropertyEditorModule.h"
 #include "VisualLoggerProvider.h"
 #include "SVisualLoggerTableRow.h"
+#include "TraceServices/Model/Frames.h"
 #include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "VisualLogTrack"

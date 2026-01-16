@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequenceInfoTrack.h"
 
@@ -13,6 +13,7 @@
 #include "EvaluationVM/Tasks/PushAnimSequenceKeyframe.h"
 #include "ObjectAsTraceIdProxyArchiveReader.h"
 #include "Component/AnimNextComponent.h"
+#include "TraceServices/Model/Frames.h"
 #include "Widgets/SCanvas.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Colors/SColorBlock.h"

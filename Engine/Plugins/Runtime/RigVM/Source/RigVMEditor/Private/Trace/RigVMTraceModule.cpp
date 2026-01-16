@@ -3,6 +3,7 @@
 #include "Trace/RigVMTraceModule.h"
 #include "RigVMTraceProvider.h"
 #include "RigVMTraceAnalyzer.h"
+#include "TraceServices/Model/Frames.h"
 
 #if RIGVM_TRACE_ENABLED
 

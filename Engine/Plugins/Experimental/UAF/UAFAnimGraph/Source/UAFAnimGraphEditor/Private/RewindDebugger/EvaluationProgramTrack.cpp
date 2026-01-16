@@ -12,6 +12,7 @@
 #include "ObjectAsTraceIdProxyArchiveReader.h"
 #include "Component/AnimNextComponent.h"
 #include "Serialization/ObjectReader.h"
+#include "TraceServices/Model/Frames.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EvaluationProgramTrack)
 

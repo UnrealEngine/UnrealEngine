@@ -6,6 +6,7 @@
 #include "ChooserProvider.h"
 #include "GameFramework/Actor.h"
 #include "IGameplayProvider.h"
+#include "TraceServices/Model/Frames.h"
 
 FRewindDebuggerChooser::FRewindDebuggerChooser()
 {

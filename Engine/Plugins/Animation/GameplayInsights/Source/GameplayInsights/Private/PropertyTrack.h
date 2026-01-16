@@ -5,6 +5,11 @@
 #include "RewindDebuggerTrack.h"
 #include "IGameplayProvider.h"
 
+namespace TraceServices
+{
+struct FFrame;
+}
+
 namespace RewindDebugger
 {
 	class FPropertiesTrack;

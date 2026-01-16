@@ -3,7 +3,7 @@
 #include "FieldNotificationRewindDebugger.h"
 #include "FieldNotificationTraceProvider.h"
 #include "IRewindDebugger.h"
-//#include "IGameplayProvider.h"
+#include "TraceServices/Model/Frames.h"
 
 namespace UE::FieldNotification
 {

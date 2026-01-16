@@ -5,6 +5,7 @@
 #include "RigVMTraceAnalyzer.h"
 #include "DetailLayoutBuilder.h"
 #include "RigVMHost.h"
+#include "TraceServices/Model/Frames.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 

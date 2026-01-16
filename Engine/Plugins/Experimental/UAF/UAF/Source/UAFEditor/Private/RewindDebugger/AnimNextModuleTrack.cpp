@@ -18,6 +18,7 @@
 #include "Serialization/MemoryReader.h"
 #include "StructUtils/PropertyBag.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "TraceServices/Model/Frames.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextModuleTrack"
 
