@@ -95,7 +95,7 @@ TSharedRef<SWidget> SNiagaraDebuggerMeshCapture::MakeToolbar()
 			FCanExecuteAction::CreateSP(this, &SNiagaraDebuggerMeshCapture::CanCaptureSelected)
 		),
 		NAME_None,
-		LOCTEXT("CaptureSelected", "Captured Selected"),
+		LOCTEXT("CaptureSelected", "Capture Selected"),
 		LOCTEXT("CaptureSelectedTooltip", "Captures the visible Niagara components that are children of the outliner selection.")
 	);
 
@@ -105,7 +105,7 @@ TSharedRef<SWidget> SNiagaraDebuggerMeshCapture::MakeToolbar()
 			FCanExecuteAction::CreateSP(this, &SNiagaraDebuggerMeshCapture::CanCaptureAll)
 		),
 		NAME_None,
-		LOCTEXT("CaptureAll", "Captured All"),
+		LOCTEXT("CaptureAll", "Capture All"),
 		LOCTEXT("CaptureAllTooltip", "Captures all the visible Niagara components that are next rendered to the scene.")
 	);
 

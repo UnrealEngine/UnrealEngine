@@ -53,6 +53,7 @@ namespace NiagaraRendererReadback
 	{
 		bool													bExportMaterials = true;
 		bool													bApplyWPO = false;
+		bool													bWorldSpace = true;
 		bool													bCaptureAllPrimitives = false;
 		TOptional<int>											ViewIndexToCapture;
 		FNiagaraRendererReadbackResult							Result;
@@ -79,7 +80,7 @@ namespace NiagaraRendererReadback
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	void ExportMeshBatch(FRHICommandList& RHICmdList, FScene* Scene, ERHIFeatureLevel::Type FeatureLevel, const FReadbackMeshBatch& ReadbackMeshBatch, bool bApplyWPO, const FNiagaraRendererReadbackResult& VertexLayout, FRDGBufferUAV* VertexBufferUAV)
+	void ExportMeshBatch(FRHICommandList& RHICmdList, FScene* Scene, ERHIFeatureLevel::Type FeatureLevel, const FReadbackMeshBatch& ReadbackMeshBatch, bool bApplyWPO, bool bWorldSpace, const FNiagaraRendererReadbackResult& VertexLayout, FRDGBufferUAV* VertexBufferUAV)
 	{
 		const FMeshBatch& MeshBatch = ReadbackMeshBatch.MeshBatch;
 
@@ -129,6 +130,7 @@ namespace NiagaraRendererReadback
 			SingleShaderBindings.Add(Shader->NumInstances,				ReadbackMeshBatch.NumInstances);
 			SingleShaderBindings.Add(Shader->NumVerticesPerInstance,	ReadbackMeshBatch.NumVerticesPerInstance);
 			SingleShaderBindings.Add(Shader->bApplyWPO,					bApplyWPO ? 1 : 0);
+			SingleShaderBindings.Add(Shader->bWorldSpace,				bWorldSpace ? 1 : 0);
 
 			SingleShaderBindings.Add(Shader->VertexStride,				VertexLayout.VertexStride);
 			SingleShaderBindings.Add(Shader->VertexPositionOffset,		VertexLayout.VertexPositionOffset);
@@ -262,7 +264,7 @@ namespace NiagaraRendererReadback
 
 							for (const FReadbackMeshBatch& ReadbackMeshBatch : Request->MeshBatches)
 							{
-								ExportMeshBatch(RHICmdList, Scene, FeatureLevel, ReadbackMeshBatch, Request->bApplyWPO, Request->Result, PassParameters->RWVertexBuffer);
+								ExportMeshBatch(RHICmdList, Scene, FeatureLevel, ReadbackMeshBatch, Request->bApplyWPO, Request->bWorldSpace, Request->Result, PassParameters->RWVertexBuffer);
 							}
 						}
 					);
@@ -417,6 +419,7 @@ namespace NiagaraRendererReadback
 		// Copy over parameters
 		ReadbackRequest->bExportMaterials	= Parameters.bExportMaterials;
 		ReadbackRequest->bApplyWPO			= Parameters.bApplyWPO;
+		ReadbackRequest->bWorldSpace		= Parameters.CoordinateSpace == ENiagaraRendererReadbackCoordinateSpace::World;
 		ReadbackRequest->ViewIndexToCapture	= Parameters.ViewIndexToCapture;
 
 		// Build Vertex Output

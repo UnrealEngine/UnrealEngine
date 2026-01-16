@@ -57,6 +57,7 @@ public:
 	LAYOUT_FIELD(FShaderParameter,			NumInstances);
 	LAYOUT_FIELD(FShaderParameter,			NumVerticesPerInstance);
 	LAYOUT_FIELD(FShaderParameter,			bApplyWPO);
+	LAYOUT_FIELD(FShaderParameter,			bWorldSpace);
 	LAYOUT_FIELD(FShaderParameter,			SectionInfoOutputOffset);
 
 	LAYOUT_FIELD(FShaderParameter,			VertexStride);

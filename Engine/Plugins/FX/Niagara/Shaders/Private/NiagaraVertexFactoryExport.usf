@@ -15,6 +15,7 @@ uint IsIndirectDraw;
 uint NumInstances;
 uint NumVerticesPerInstance;
 uint bApplyWPO;
+uint bWorldSpace;
 uint SectionInfoOutputOffset;
 
 uint VertexStride;
@@ -113,10 +114,22 @@ void VertexFactoryExportCS(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV
 		MaterialWPO = MakeFinite(GetMaterialWorldPositionOffset(VertexParameters));
 	}
 
-	//-TODO: LWC issues
-	OutputPosition(VertexIndex, NiagaraVertexFactoryExport_GetPosition(Input, VFIntermediates) + MaterialWPO);
-	OutputColor(VertexIndex, NiagaraVertexFactoryExport_GetColor(Input, VFIntermediates));
-	OutputTangentBasis(VertexIndex, NiagaraVertexFactoryExport_GetTangentBasis(Input, VFIntermediates));
+	const FLWCVector3 VertexPosition = NiagaraVertexFactoryExport_GetPosition(Input, VFIntermediates);
+	const float4 VertexColor = NiagaraVertexFactoryExport_GetColor(Input, VFIntermediates);
+	const float3x3 VertexTangentBasis = NiagaraVertexFactoryExport_GetTangentBasis(Input, VFIntermediates);
+	if (bWorldSpace)
+	{
+		OutputPosition(VertexIndex, LWCToFloat(VertexPosition) + MaterialWPO);
+		OutputTangentBasis(VertexIndex, VertexTangentBasis);
+	}
+	else
+	{
+		const FLWCInverseMatrix WorldToLocal = DFToTileOffset(GetPrimitiveDataFromUniformBuffer().WorldToLocal);
+		OutputPosition(VertexIndex, LWCMultiply(VertexPosition, WorldToLocal) + MaterialWPO);
+		OutputTangentBasis(VertexIndex, mul(VertexTangentBasis, (float3x3)WorldToLocal.M));
+	}
+	OutputColor(VertexIndex, VertexColor);
+	
 	for ( uint i=0; i < VertexTexCoordNum; ++i )
 	{
 		OutputTexCoord(VertexIndex, i, NiagaraVertexFactoryExport_GetTexCoord(Input, VFIntermediates, i));

@@ -856,14 +856,18 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 	return Intermediates;
 }
 
-float3 ConstructWorldPosition(FVertexFactoryInput Input, FRibbonPositionIntermediates Intermediates, FLWCVector3 PreViewTranslation)
+FLWCVector3 ConstructWorldPositionLWC(FVertexFactoryInput Input, FRibbonPositionIntermediates Intermediates)
 {
 	const float2 SliceVertexPositions = UnpackParticleVertexPosition(Input.InterpVtxId);
 	const float3 Offset = ((Intermediates.GeoRight * SliceVertexPositions.xxx) + (Intermediates.GeoUp * SliceVertexPositions.yyy)) * Intermediates.RibbonWidth.xxx;
-	const FLWCVector3 Pos = LWCAdd(LWCAdd(Intermediates.Position, LWCPromote(Offset)), PreViewTranslation);
-		
-	// Intermediates are already in world space, only need to account for the translation around view origin.
-	return LWCToFloat(Pos);
+	return LWCAdd(Intermediates.Position, LWCPromote(Offset));
+}
+
+float3 ConstructWorldPosition(FVertexFactoryInput Input, FRibbonPositionIntermediates Intermediates, FLWCVector3 PreViewTranslation)
+{
+	const FLWCVector3 WorldPosition = ConstructWorldPositionLWC(Input, Intermediates);
+	const FLWCVector3 TranslatedPosition = LWCAdd(WorldPosition, PreViewTranslation);
+	return LWCToFloat(TranslatedPosition);
 }
 
 float4 VertexFactoryGetWorldPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
@@ -1139,9 +1143,9 @@ uint NiagaraVertexFactoryExport_GetIndirectVertexCount()
 	return NiagaraRibbonVFLooseParameters.IndirectDrawOutput[NiagaraRibbonVFLooseParameters.IndirectDrawOutputOffset + INDEX_GEN_DRAW_INDIRECT_OFFSET + 0];
 }
 
-float3 NiagaraVertexFactoryExport_GetPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
+FLWCVector3 NiagaraVertexFactoryExport_GetPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
 {
-	return ConstructWorldPosition(Input, Intermediates.Current, LWCPromote(float3(0,0,0)));
+	return ConstructWorldPositionLWC(Input, Intermediates.Current);
 }
 
 float4 NiagaraVertexFactoryExport_GetColor(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)

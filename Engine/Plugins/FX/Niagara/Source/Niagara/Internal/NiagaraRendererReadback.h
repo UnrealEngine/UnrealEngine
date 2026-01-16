@@ -18,10 +18,28 @@ class FSceneView;
 	#define WITH_NIAGARA_RENDERER_READBACK WITH_EDITOR
 #endif
 
+UENUM()
+enum class ENiagaraRendererReadbackCoordinateSpace : uint8
+{
+	/**
+	Data is captured in world space.
+	large world coordinates will be truncated.
+	*/
+	World,
+	/** 
+	Data is captured in local space to the primitive.
+	*/
+	Local,
+};
+
 USTRUCT(BlueprintType)
 struct FNiagaraRendererReadbackParameters
 {
 	GENERATED_BODY()
+
+	// What coordinate space to use when capturing positions / tangents / etc.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
+	ENiagaraRendererReadbackCoordinateSpace CoordinateSpace = ENiagaraRendererReadbackCoordinateSpace::World;
 
 	// When enabled vertex positions will be exported
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")

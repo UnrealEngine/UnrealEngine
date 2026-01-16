@@ -1373,12 +1373,9 @@ uint NiagaraVertexFactoryExport_GetIndirectVertexCount()
 	return NumVertices * NumInstances;
 }
 
-float3 NiagaraVertexFactoryExport_GetPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
+FLWCVector3 NiagaraVertexFactoryExport_GetPosition(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)
 {
-	//FLWCVector3 Origin = LWCGetOrigin(DFToTileOffset(GetPrimitiveDataFromUniformBuffer().LocalToWorld));
-	//return LWCToFloat(LWCSubtract(Intermediates.VertexWorldPosition, Origin));
-
-	return LWCToFloat(Intermediates.VertexWorldPosition);
+	return Intermediates.VertexWorldPosition;
 }
 
 float4 NiagaraVertexFactoryExport_GetColor(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates)

@@ -22,6 +22,7 @@ FNiagaraVertexFactoryExportCS::FNiagaraVertexFactoryExportCS(const FMeshMaterial
 	NumInstances.Bind(Initializer.ParameterMap, TEXT("NumInstances"));
 	NumVerticesPerInstance.Bind(Initializer.ParameterMap, TEXT("NumVerticesPerInstance"));
 	bApplyWPO.Bind(Initializer.ParameterMap, TEXT("bApplyWPO"));
+	bWorldSpace.Bind(Initializer.ParameterMap, TEXT("bWorldSpace"));
 	SectionInfoOutputOffset.Bind(Initializer.ParameterMap, TEXT("SectionInfoOutputOffset"));
 
 	VertexStride.Bind(Initializer.ParameterMap, TEXT("VertexStride"));
