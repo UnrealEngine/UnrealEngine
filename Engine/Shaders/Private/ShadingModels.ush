@@ -92,9 +92,18 @@ struct FDirectLighting
 
 struct FShadowTerms
 {
+	// This is the surface shadow from opaque.
 	half	SurfaceShadow;
+
+	// This is the surface shadow from opaque multiplied by transmittance from subsurface elements.
 	half	TransmissionShadow;
-	half	TransmissionThickness;
+
+	// This can be OpticalThickness or Transmittance depending (see ShadowProjectionPixelShader.usf and GetShadowTermsBase(...)).
+	// Shading model - Subsurface			=> Transmittance in [0, 1]
+	// Shading model - Subsurface Profile	=> Encoded OpticalThickness to be decoded using DecodeOpticalDepthFromShadowMask.
+	// Substrate	 - Per Pixel MFP		=> Same as Subsurface Profile.
+	half	TransmittanceOrOpticalThickness;
+
 	FHairTransmittanceData HairTransmittance;
 };
 
@@ -645,7 +654,7 @@ FDirectLighting SubsurfaceProfileBxDF( FGBufferData GBuffer, half3 N, half3 V, F
 	const uint ProfileId = ExtractSubsurfaceProfileInt(GBuffer);
 	FTransmissionProfileParams TransmissionParams = GetTransmissionProfileParams(ProfileId);
 
-	float ShadowOpticalDepth= DecodeOpticalDepthFromShadowMask(Shadow.TransmissionThickness);
+	float ShadowOpticalDepth= DecodeOpticalDepthFromShadowMask(Shadow.TransmittanceOrOpticalThickness);
 	float3 Profile = GetTransmissionProfile(ProfileId, ShadowOpticalDepth).rgb; // GetTransmissionProfile Thickness input is optical depth?
 
 	float3 RefracV = refract(V, -N, TransmissionParams.OneOverIOR);
@@ -735,7 +744,8 @@ FDirectLighting SubsurfaceBxDF(FGBufferData GBuffer, half3 N, half3 V, FAreaLigh
 	const half3 TransmittedColor = HSV_2_LinearRGB(half3(LinearRGB_2_HSV(RawTransmittedColor).xy, LinearRGB_2_HSV(SubsurfaceColor).z));
 
 	// lerp to never exceed 1 (energy conserving)
-	Lighting.Transmission = AreaLight.FalloffColor * (AreaLight.Falloff * lerp(BackScatter, 1, InScatter)) * lerp(TransmittedColor, SubsurfaceColor, Shadow.TransmissionThickness);
+	const float SubsurfaceTransmittance = Shadow.TransmittanceOrOpticalThickness;
+	Lighting.Transmission = AreaLight.FalloffColor * (AreaLight.Falloff * lerp(BackScatter, 1, InScatter)) * lerp(TransmittedColor, SubsurfaceColor, SubsurfaceTransmittance);
 
 	return Lighting;
 }

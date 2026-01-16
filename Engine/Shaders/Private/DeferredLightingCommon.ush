@@ -122,7 +122,7 @@ void GetShadowTermsBase(
 			//@todo - how to do static shadowing of SSS correctly?
 			OutShadow.TransmissionShadow = LightAttenuation.w * StaticShadowing;
 
-			OutShadow.TransmissionThickness = LightAttenuation.w;
+			OutShadow.TransmittanceOrOpticalThickness = LightAttenuation.w;
 		}
 		else
 		{
@@ -140,7 +140,7 @@ void GetShadowTermsBase(
 			OutShadow.TransmissionShadow *= LightAttenuation.z;
 
 			// Need this min or backscattering will leak when in shadow which cast by non perobject shadow(Only for directional light)
-			OutShadow.TransmissionThickness = min(LightAttenuation.y, LightAttenuation.w);
+			OutShadow.TransmittanceOrOpticalThickness = min(LightAttenuation.y, LightAttenuation.w);
 		}
 	}
 
@@ -346,7 +346,7 @@ FLightAccumulator AccumulateDynamicLighting(
 		FShadowTerms Shadow;
 		Shadow.SurfaceShadow = AmbientOcclusion;
 		Shadow.TransmissionShadow = 1;
-		Shadow.TransmissionThickness = 1;
+		Shadow.TransmittanceOrOpticalThickness = 1;
 		Shadow.HairTransmittance.OpaqueVisibility = 1;
 		const float ContactShadowOpacity = GBuffer.CustomData.a;
 		GetShadowTerms(GBuffer.Depth, GBuffer.PrecomputedShadowFactors, GBuffer.ShadingModelID, ContactShadowOpacity,
