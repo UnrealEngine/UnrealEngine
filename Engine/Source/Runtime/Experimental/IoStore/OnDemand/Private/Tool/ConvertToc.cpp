@@ -1,0 +1,300 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if defined(UE_WITH_IAS_TOOL)
+
+#include "Command.h"
+
+#include "HAL/FileManager.h"
+#include "IO/IoChunkId.h"
+#include "IO/IoContainerMeta.h"
+#include "IO/IoStoreOnDemand.h"
+#include "IO/OnDemandToc.h"
+#include "IO/PackageId.h"
+#include "IO/Serialization/OnDemandContainerToc.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/StringBuilder.h"
+#include "Serialization/CompactBinarySerialization.h"
+#include "Serialization/CompactBinaryWriter.h"
+
+namespace UE::IoStore::Tool
+{
+
+////////////////////////////////////////////////////////////////////////////////
+static FIoChunkId GetPackageChunkId(const FIoChunkId& ChunkId, FPackageId& OutPackageId)
+{
+	FMemory::Memcpy(&OutPackageId, &ChunkId, sizeof(FPackageId));
+
+	if (ChunkId.GetChunkType() == EIoChunkType::ExportBundleData)
+	{
+		return ChunkId;
+	}
+
+	return CreatePackageDataChunkId(OutPackageId);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+static FIoChunkId GetPackageChunkId(const FIoChunkId& ChunkId)
+{
+	FPackageId Unused;
+	return GetPackageChunkId(ChunkId, Unused);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+class FContainerMeta
+{
+public:
+	FUtf8StringView			GetFilename(
+								const FIoChunkId& ChunkId,
+								FUtf8StringBuilderBase& OutFilename,
+								FUtf8StringView& OutContainerName);
+	FUtf8StringView			GetFilename(
+								const FIoChunkId& ChunkId,
+								FUtf8StringBuilderBase& OutFilename);
+	static FContainerMeta	Load(const FString& Directory);
+
+private:
+	TArray<FIoContainerMetaReader> Readers;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+FUtf8StringView FContainerMeta::GetFilename(
+	const FIoChunkId& ChunkId,
+	FUtf8StringBuilderBase& OutFilename,
+	FUtf8StringView& OutContainerName)
+{
+	OutFilename.Reset();
+	for (FIoContainerMetaReader& Reader : Readers)
+	{
+		FUtf8StringView Filename = Reader.GetFilename(ChunkId, OutFilename, OutContainerName);
+		if (!Filename.IsEmpty())
+		{
+			return Filename;
+		}
+	}
+
+	return FUtf8StringView();
+}
+
+FUtf8StringView FContainerMeta::GetFilename(
+	const FIoChunkId& ChunkId,
+	FUtf8StringBuilderBase& OutFilename)
+{
+	FUtf8StringView Unused;
+	return GetFilename(ChunkId, OutFilename, Unused);
+}
+
+FContainerMeta FContainerMeta::Load(const FString& Directory)
+{
+	FContainerMeta	OutMeta;
+	TArray<FString> MetaFiles;
+
+	IFileManager& Ifm = IFileManager::Get();
+	Ifm.FindFiles(MetaFiles, *Directory, TEXT(".umeta"));
+
+	for (const FString& Filename : MetaFiles)
+	{
+		const FString	FullPath = Directory / Filename;
+		const bool		bMemoryMap = false;
+
+		if (TIoStatusOr<FIoContainerMetaReader> Status = FIoContainerMetaReader::Load(FullPath, bMemoryMap); Status.IsOk())
+		{
+			OutMeta.Readers.Add(Status.ConsumeValueOrDie());
+		}
+		else
+		{
+			UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Failed to load container meta '%s'"), *FullPath);
+		}
+	}
+
+	return OutMeta;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+static int32 ConvertTocCommandEntry(const FContext& Context)
+{
+	using namespace UE::IoStore::Serialization;
+	using namespace UE::IoStore::Serialization::V1;
+	using FChunkEntry = UE::IoStore::Serialization::V1::FOnDemandChunkEntry;
+
+	GPrintLogCategory = GPrintLogVerbosity = false;
+	GPrintLogTimes = ELogTimes::None;
+
+	FString FilePath = FString(Context.Get<FStringView>(TEXT("-Path")));
+	if (FilePath.IsEmpty())
+	{
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Invalid filename"));
+		return -1;
+	}
+
+	FString OutFilePath = FString(Context.Get<FStringView>(TEXT("-Out")));
+	if (OutFilePath.IsEmpty())
+	{
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Invalid JSON output filename"));
+		return -1;
+	}
+
+	const FString Ext = FPaths::GetExtension(OutFilePath).ToLower();
+	if (Ext != TEXT("json") && Ext != TEXT("csv"))
+	{
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Invalid output file extension"));
+		return -1;
+	}
+
+	IFileManager& Ifm = IFileManager::Get();
+
+	TIoStatusOr<FOnDemandTocReader> MaybeReader = FOnDemandTocReader::Read(FilePath);
+	if (!MaybeReader.IsOk())
+	{
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to read on-demand TOC '%s', reason: %s"),
+			*FilePath, *MaybeReader.Status().ToString());
+		return -1;
+	}
+
+	FOnDemandTocReader	Reader = MaybeReader.ConsumeValueOrDie();
+	FContainerMeta		ContainerMeta = FContainerMeta::Load(FPaths::GetPath(FilePath));
+
+	if (Ext == TEXT("json"))
+	{
+		FCbWriter Writer;
+		Writer.BeginObject();
+		{
+			Writer.BeginObject(UTF8TEXTVIEW("Header"));
+			Writer.AddString(UTF8TEXTVIEW("CreationTime"), Reader.CreationTime().ToString());
+			Writer.AddString(UTF8TEXTVIEW("BuildVersion"), Reader.BuildVersion());
+			Writer.AddString(UTF8TEXTVIEW("TargetPlatform"), Reader.TargetPlatform());
+			Writer.AddString(UTF8TEXTVIEW("ChunksDirectory"), Reader.ChunksDirectory());
+			Writer.EndObject();
+
+			Writer.BeginArray(UTF8TEXTVIEW("Containers"));
+			for (const FOnDemandContainerEntry& ContainerEntry : Reader.Containers())
+			{
+				FOnDemandTocStorage Storage;
+				TIoStatusOr<FOnDemandContainerTocView> MaybeContainerView =
+					Reader.ReadContainer(ContainerEntry, Storage, EOnDemandTocReaderOptions::None);
+
+				if (MaybeContainerView.IsOk() == false)
+				{
+					UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to read on-demand container TOC '%s', reason: %s"),
+						*FilePath, *MaybeContainerView.Status().ToString());
+					return -1;
+				}
+
+				FOnDemandContainerTocView ContainerView = MaybeContainerView.ConsumeValueOrDie();
+
+				Writer.BeginObject();
+				{
+					Writer.AddString(UTF8TEXTVIEW("ContainerName"), ContainerView.Header.ContainerName());
+					Writer.AddString(UTF8TEXTVIEW("ContainerId"), LexToString(ContainerView.Header.ContainerId()));
+					Writer.AddInteger(UTF8TEXTVIEW("ContainerFlags"), uint32(ContainerView.Header.ContainerFlags()));
+					Writer.AddString(UTF8TEXTVIEW("EncryptionKeyGuid"), ContainerView.Header.EncryptionKeyGuid().ToString());
+					Writer.AddInteger(UTF8TEXTVIEW("BlockSize"), ContainerView.Header.BlockSize());
+
+					TUtf8StringBuilder<512> Sb;
+					Writer.BeginArray(UTF8TEXTVIEW("ChunkEntries"));
+					for (int32 Idx = 0; const FIoChunkId& ChunkId : ContainerView.ChunkIds)
+					{
+						FUtf8StringView		Filename = ContainerMeta.GetFilename(GetPackageChunkId(ChunkId), Sb);
+						const FChunkEntry&	ChunkEntry = ContainerView.ChunkEntries[Idx++];
+						Writer.BeginObject();
+						{
+							Writer.AddString(UTF8TEXTVIEW("Filename"), Filename);
+							Writer.AddString(UTF8TEXTVIEW("ChunkId"), LexToString(ChunkId));
+							Writer.AddString(UTF8TEXTVIEW("Hash"), LexToString(ChunkEntry.Hash));
+							Writer.AddInteger(UTF8TEXTVIEW("RawSize"), ChunkEntry.RawSize);
+							Writer.AddInteger(UTF8TEXTVIEW("EncodedSize"), ChunkEntry.EncodedSize);
+							Writer.AddInteger(UTF8TEXTVIEW("BlockOffset"), ChunkEntry.BlockInfo.Offset());
+							Writer.AddInteger(UTF8TEXTVIEW("BlockCount"), ChunkEntry.BlockInfo.Count());
+							if (ChunkEntry.BlockInfo.Count() == 1)
+							{
+								Writer.AddInteger(UTF8TEXTVIEW("BlockSize"), ChunkEntry.BlockInfo.Size());
+								Writer.AddInteger(UTF8TEXTVIEW("BlockHash"), ChunkEntry.BlockInfo.Hash());
+							}
+						}
+						Writer.EndObject();
+					}
+					Writer.EndArray();
+				}
+				Writer.EndObject();
+			}
+			Writer.EndArray();
+		}
+		Writer.EndObject();
+
+		TStringBuilder<4096> Json;
+		CompactBinaryToJson(Writer.Save().AsObject(), Json);
+
+		if (!FFileHelper::SaveStringToFile(Json.ToView(), *OutFilePath, FFileHelper::EEncodingOptions::ForceUTF8))
+		{
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to save JSON '%s'"), *OutFilePath);
+			return -1;
+		}
+	}
+	else
+	{
+		TUniquePtr<FArchive> Ar(Ifm.CreateFileWriter(*OutFilePath));
+		if (!Ar.IsValid())
+		{
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to open '%s' for writing"), *OutFilePath);
+			return -1;
+		}
+
+		Ar->Logf(TEXT("Platform, ContainerName, ChunkId, PackageId, Hash, Size, CompressedSize, Filename"));
+		for (const FOnDemandContainerEntry& ContainerEntry : Reader.Containers())
+		{
+			FOnDemandTocStorage Storage;
+			TIoStatusOr<FOnDemandContainerTocView> MaybeContainerView =
+				Reader.ReadContainer(ContainerEntry, Storage, EOnDemandTocReaderOptions::None);
+
+			if (MaybeContainerView.IsOk() == false)
+			{
+				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to read on-demand container TOC '%s', reason: %s"),
+					*FilePath, *MaybeContainerView.Status().ToString());
+				return -1;
+			}
+
+			FOnDemandContainerTocView ContainerView = MaybeContainerView.ConsumeValueOrDie();
+
+			TUtf8StringBuilder<512> Sb;
+			for (int32 Idx = 0; const FIoChunkId& ChunkId : ContainerView.ChunkIds)
+			{
+				FPackageId			PackageId;
+				FUtf8StringView		Filename = ContainerMeta.GetFilename(GetPackageChunkId(ChunkId, PackageId), Sb);
+				const FChunkEntry&	ChunkEntry = ContainerView.ChunkEntries[Idx++];
+				FString				ContainerFullName = FString(ContainerView.Header.ContainerName());
+
+				FString PakChunk, Platform;
+				ContainerFullName.Split(TEXT("-"), &PakChunk, &Platform, ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+
+				Ar->Logf(TEXT("%s, %s, %s, %s, %s, %u, %u, %s"),
+					*Platform,
+					*PakChunk,
+					*LexToString(ChunkId),
+					*LexToString(PackageId),
+					*LexToString(ChunkEntry.Hash),
+					ChunkEntry.RawSize,
+					ChunkEntry.EncodedSize,
+					*FString(Filename));
+			}
+		}
+	}
+
+	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Saved '%s'"), *OutFilePath);
+
+	return 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+static FCommand ConvertTocCommand(
+	ConvertTocCommandEntry,
+	TEXT("ConvertToc"),
+	TEXT("Converts an on-demand TOC file to JSON or CSV"),
+	{
+		TArgument<FStringView>(TEXT("-Path"), TEXT("Path to a .uondemandtoc file")),
+		TArgument<FStringView>(TEXT("-Out"), TEXT("Output file path"))
+	}
+);
+
+} // namespace UE::IoStore::Tool
+
+#endif // UE_WITH_IAS_TOOL
