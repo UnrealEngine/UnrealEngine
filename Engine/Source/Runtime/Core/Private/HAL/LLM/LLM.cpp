@@ -3076,7 +3076,6 @@ FTagData& FLLMGlobals::RegisterTagData(FName Name, FName DisplayName, FName Pare
 	{
 		// We set LLM UniqueName = <TheEntireString> and LLM DisplayName = StatDisplayName.
 		// Stat tags do not specify their parent, and their parent is set to the CustomName aggregator.
-		LLMCheck(DisplayName.IsNone());
 		LLMCheck(ParentName.IsNone());
 		if (DisplayName.IsNone())
 		{
