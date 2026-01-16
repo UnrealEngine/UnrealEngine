@@ -581,7 +581,7 @@ void FWaterBodyMeshBuilder::UpdateStaticMesh(UStaticMesh* WaterMesh, const FMesh
 	FStaticMeshSourceModel& SrcModel = WaterMesh->GetSourceModel(0);
 	SrcModel.BuildSettings.bRecomputeNormals = true;
 	SrcModel.BuildSettings.bRecomputeTangents = true;
-	SrcModel.BuildSettings.bRemoveDegenerates = false;
+	SrcModel.BuildSettings.bRemoveDegenerates = true;
 	SrcModel.BuildSettings.bUseHighPrecisionTangentBasis = false;
 	SrcModel.BuildSettings.bUseFullPrecisionUVs = bIsConservativeRasterMesh; // CR mesh stores vertex positions in the UVs and needs full 32bit precision
 	SrcModel.BuildSettings.bGenerateLightmapUVs = false;

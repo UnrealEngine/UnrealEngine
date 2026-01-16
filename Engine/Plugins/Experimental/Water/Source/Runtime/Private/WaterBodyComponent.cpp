@@ -1793,10 +1793,6 @@ void UWaterBodyComponent::PostLoad()
 	}
 
 #if WITH_EDITOR
-	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::WaterBodyStaticMeshComponents)
-	{
-		UpdateWaterBodyRenderData();
-	}
 	RegisterOnUpdateWavesData(GetWaterWaves(), /* bRegister = */true);
 
 	if (IsTemplate() && ((OwningWaterZone != nullptr) || (!OwningWaterZone.GetAssetName().IsEmpty())))
@@ -1822,6 +1818,8 @@ void UWaterBodyComponent::PostLoad()
 		OwningWaterZone.Reset();
 	}
 
+	
+	bool bNotifyModifiedPackage = false;
 	// If the detail mode of the water body component or the water spline component are ever not DM_Low,
 	// depending on per platform project settings they may be culled out in a cooked build for certain platforms
 	// breaking our assumptions that the waterbodycomponent/watersplinecomponent should always be present in game.
@@ -1836,8 +1834,19 @@ void UWaterBodyComponent::PostLoad()
 		{
 			SplineComp->DetailMode = DM_Low;
 		}
+		bNotifyModifiedPackage = true;
+	}
+	
+	if (GetLinkerCustomVersion(FWaterCustomVersion::GUID) < FWaterCustomVersion::RebuildWaterMeshDataTSetChange)
+	{
+		UpdateWaterBodyRenderData();
 
-		// Push the request to the user that they should mark this modified water package as dirty and resave it to persist the DetailMode change.
+		bNotifyModifiedPackage = true;
+	}
+
+	// Push the request to the user that they should mark this modified water package as dirty and resave it to persist the DetailMode change.
+	if (bNotifyModifiedPackage)
+	{
 		const IWaterModuleInterface& WaterModule = FModuleManager::GetModuleChecked<IWaterModuleInterface>("Water");
 		if (IWaterEditorServices* WaterEditorServices = WaterModule.GetWaterEditorServices())
 		{

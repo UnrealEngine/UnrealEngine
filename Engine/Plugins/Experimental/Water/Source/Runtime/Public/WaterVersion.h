@@ -30,6 +30,8 @@ struct FWaterCustomVersion
 		MoveWaterMPCParamsToWaterMesh,
 		// Moved where the default water info material is assigned to prevent blocking async load thread
 		DefaultWaterInfoMaterialAssignmentMoved,
+		// Rebuild water render data to ensure no meshes from the broken tset change were serialized
+		RebuildWaterMeshDataTSetChange,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
