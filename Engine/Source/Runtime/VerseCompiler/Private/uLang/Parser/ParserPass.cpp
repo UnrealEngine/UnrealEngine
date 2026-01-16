@@ -989,7 +989,6 @@ namespace uLang
         result_t Char8(const snippet& Snippet, char8 Char8) const
         {
             return TSRef<CharLiteral>::New(
-                CUTF8StringView((UTF8Char*)&Char8, (UTF8Char*)&Char8 + 1),  //AsStringView(Snippet.Text),
                 CharLiteral::EFormat::UTF8CodeUnit,
                 (char32)Char8,
                 AsLocus(Snippet));
@@ -998,15 +997,28 @@ namespace uLang
         //-------------------------------------------------------------------------------------------------
         result_t Char32(const snippet& Snippet, char32 Char32, bool bCode, bool bBackslash) const
         {
-            // $Revisit - could store predetermined Char32, bCode, and bBackslash
-            SUTF8CodePoint CodePoint = CUnicode::EncodeUTF8(Char32);
-            return TSRef<CharLiteral>::New(
-                CUTF8StringView(CodePoint.Units, CodePoint.Units + CodePoint.NumUnits),
-                (!bCode && CodePoint.NumUnits == 1)
-                    ? CharLiteral::EFormat::UTF8CodeUnit
-                    : CharLiteral::EFormat::UnicodeCodePoint,
-                Char32,
-                AsLocus(Snippet));
+            // Produce an error for Unicode surrogate code points, which are not Unicode scalars.
+            if (Char32 >= 0xD800 && Char32 <= 0xDFFF)
+            {
+                return NewGlitch(AsLocus(Snippet), EDiagnostic::ErrSyntax_CharacterLiteralIsNotUnicodeScalar);
+            }
+
+            CharLiteral::EFormat Format;
+            if (bBackslash)
+            {
+                ULANG_ASSERT(!bCode && Char32 <= 0x7F);
+                Format = CharLiteral::EFormat::EscapedCode;
+            }
+            else if (bCode)
+            {
+                Format = CharLiteral::EFormat::UnicodeScalarCode;
+            }
+            else
+            {
+                Format = Char32 <= 0x7F ? CharLiteral::EFormat::ASCII : CharLiteral::EFormat::UnicodeScalar;
+            }
+
+            return TSRef<CharLiteral>::New(Format, Char32, AsLocus(Snippet));
         }
 
         //-------------------------------------------------------------------------------------------------

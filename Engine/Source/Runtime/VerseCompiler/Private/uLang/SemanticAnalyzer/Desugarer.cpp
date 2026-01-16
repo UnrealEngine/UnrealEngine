@@ -1537,35 +1537,23 @@ private:
 
     TSRef<CExpressionBase> DesugarCharLiteral(const Vst::CharLiteral& CharLiteralNode)
     {
-        const CUTF8String& String = CharLiteralNode.GetSourceText();
-        if (String.ByteLen() == 0)
+        CExprChar::EType Type;
+        switch (CharLiteralNode._Format)
         {
-            AppendGlitch(&CharLiteralNode, EDiagnostic::ErrSemantic_CharLiteralDoesNotContainOneChar);
-            return AddMapping(CharLiteralNode, TSRef<CExprError>::New());
-        }
-
-        if (CharLiteralNode._Format == Vst::CharLiteral::EFormat::UTF8CodeUnit)
-        {
-            // interpret the single byte literally as a code unit
-            return AddMapping(CharLiteralNode, TSRef<CExprChar>::New(String[0], CExprChar::EType::UTF8CodeUnit));
-        }
-        else if (CharLiteralNode._Format == Vst::CharLiteral::EFormat::UnicodeCodePoint)
-        {
-            // decode utf8 to unicode code point
-            SUniCodePointLength CodePointAndLength;
-            CodePointAndLength = CUnicode::DecodeUTF8((UTF8Char*)String.AsCString(), String.ByteLen());
-
-            if (CodePointAndLength._ByteLengthUTF8 != uint32_t(String.ByteLen()))
-            {
-                AppendGlitch(&CharLiteralNode, EDiagnostic::ErrSemantic_CharLiteralDoesNotContainOneChar);
-            }
-
-            return AddMapping(CharLiteralNode, TSRef<CExprChar>::New(CodePointAndLength._CodePoint, CExprChar::EType::UnicodeCodePoint));
-        }
-        else
-        {
+        case Vst::CharLiteral::EFormat::ASCII:
+        case Vst::CharLiteral::EFormat::UTF8CodeUnit:
+        case Vst::CharLiteral::EFormat::EscapedCode:
+            Type = CExprChar::EType::UTF8CodeUnit;
+            break;
+        case Vst::CharLiteral::EFormat::UnicodeScalar:
+        case Vst::CharLiteral::EFormat::UnicodeScalarCode:
+            Type = CExprChar::EType::UnicodeCodePoint;
+            break;
+        default:
             ULANG_UNREACHABLE();
         }
+
+        return AddMapping(CharLiteralNode, TSRef<CExprChar>::New(CharLiteralNode._Value, Type));
     }
 
     // The extra optional VstNode parameter is used when the string literal is created from a temporary StringLiteralNode. 

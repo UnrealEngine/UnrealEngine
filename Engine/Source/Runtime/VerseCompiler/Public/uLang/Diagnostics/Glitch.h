@@ -101,6 +101,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3107, Error,   ErrSyntax_MalformedProjectFile,                "") \
     v(3108, Error,   ErrSyntax_MalformedModuleFile,                 "") \
     v(3109, Error,   ErrSyntax_UnrecognizedFloatBitWidth,           "When using a float `f` suffix, the bit width must be specified explicitly. Use `f64` (the only currently acceptable usage) or omit a float suffix if a decimal part is present - i.e. `42f64` or `42.0`") \
+    v(3110, Error,   ErrSyntax_CharacterLiteralIsNotUnicodeScalar,  "Character literals must be Unicode scalars, which exclude the surrogate code points 0uD800..0uDFFF.") \
     /* Semantic errors */ \
     v(3500, Error,   ErrSemantic_Internal,                          "Encountered an internal error (e.g. a malformed syntax node).") \
     v(3501, Error,   ErrSemantic_Placeholder,                       "A placeholder is present. Code cannot be executed.") \
@@ -176,7 +177,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3572, Error,   ErrSemantic_ConstructorFunctionBody,           "Constructor function body must be an archetype instantiation.") \
     v(3573, Error,   ErrSemantic_ConstructorFunctionBodyResultType, "Constructor function result type must exactly match contained archetype instantiation.") \
     v(3574, Error,   ErrSemantic_NoSuperclass,                      "Class `[CurrentClass]` does not have a superclass.") \
-    v(3575, Error,   ErrSemantic_CharLiteralDoesNotContainOneChar,  "Character literal doesn't contain exactly one character.") \
+ /* v(3575, Error,   **UNUSED**,                                    "") */ \
     v(3576, Error,   ErrSemantic_FailedResolveOfGenericsSignature,  "Failed to resolve the generic call signature from the call site context.") \
     v(3577, Error,   ErrSemantic_UnexpectedExpression,              "Unexpected expression") \
     v(3578, Error,   ErrSemantic_ExpectedExprs,                     "Expected one or more expressions in the code block body and found none.") \

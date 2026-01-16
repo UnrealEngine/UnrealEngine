@@ -1290,40 +1290,7 @@ namespace Verse
 
         void visit(const Vst::CharLiteral& node)
         {
-            switch (char32_t Char = node._Value)
-            {
-            case '\t': os.Append("'\\t'"); break;
-            case '\n': os.Append("'\\n'"); break;
-            case '\r': os.Append("'\\r'"); break;
-            case '"':
-            case '&':
-            case '\'':
-            case '<':
-            case '>':
-            case '\\':
-            case '{':
-            case '}':
-            case '~':
-                os.Append("'\\");
-                os.Append((char8_t)Char);
-                os.Append('\'');
-                break;
-            default:
-                if (Char >= 32 && Char < 128)
-                {
-                    os.Append('\'');
-                    os.Append((char8_t)Char);
-                    os.Append('\'');
-                }
-                else if (node._Format == Vst::CharLiteral::EFormat::UTF8CodeUnit)
-                {
-                    os.Append(uLang::CUTF8String("0o%02X", Char));
-                }
-                else
-                {
-                    os.Append(uLang::CUTF8String("0u%05X", Char));
-                }
-            }
+            os.Append(node.ToString());
         }
 
         void visit(const Vst::StringLiteral& node)
@@ -2741,7 +2708,7 @@ namespace Verse
 
         TSRef<Node> CharLiteral::CloneNode() const
         {
-            TSRef<CharLiteral> NewNode = TSRef<CharLiteral>::New(GetSourceText(), _Format, _Value, _Whence);
+            TSRef<CharLiteral> NewNode = TSRef<CharLiteral>::New(_Format, _Value, _Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;
@@ -2916,6 +2883,47 @@ namespace Verse
             CloneNodeFields(NewNode);
 
             return NewNode;
+        }
+
+        CUTF8String CharLiteral::ToString() const
+        {
+            CUTF8StringBuilder Result;
+            switch (_Format)
+            {
+            case Vst::CharLiteral::EFormat::ASCII:
+                Result.Append('\'');
+                Result.Append(static_cast<char8_t>(_Value));
+                Result.Append('\'');
+                break;
+            case Vst::CharLiteral::EFormat::UnicodeScalar:
+            {
+                uLang::SUTF8CodePoint CodePoint = uLang::CUnicode::EncodeUTF8(_Value);
+                Result.Append('\'');
+                Result.Append(uLang::CUTF8StringView(CodePoint.Units, CodePoint.Units + CodePoint.NumUnits));
+                Result.Append('\'');
+                break;
+            }
+            case Vst::CharLiteral::EFormat::EscapedCode:
+                Result.Append("'\\");
+                switch (char32_t Char = _Value)
+                {
+                case '\t': Result.Append('t'); break;
+                case '\n': Result.Append('n'); break;
+                case '\r': Result.Append('r'); break;
+                default: Result.Append(static_cast<char8_t>(_Value)); break; // All other escape codes are 1:1 with an escaped ASCII character.
+                }
+                Result.Append('\'');
+                break;
+            case Vst::CharLiteral::EFormat::UTF8CodeUnit:
+                Result.Append(uLang::CUTF8String("0o%02X", static_cast<uint32_t>(_Value)));
+                break;
+            case Vst::CharLiteral::EFormat::UnicodeScalarCode:
+                Result.Append(uLang::CUTF8String("0u%05X", static_cast<uint32_t>(_Value)));
+                break;
+            default:
+                ULANG_UNREACHABLE();
+            }
+            return Result.MoveToString();
         }
 
         // If any of these types change size, we should be sure to update the

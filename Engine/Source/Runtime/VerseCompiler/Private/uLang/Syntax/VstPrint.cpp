@@ -670,40 +670,7 @@ namespace Verse
 
         void visit(const Vst::CharLiteral& node)
         {
-            switch (char32_t Char = node._Value)
-            {
-            case '\t': os.Append("'\\t'"); break;
-            case '\n': os.Append("'\\n'"); break;
-            case '\r': os.Append("'\\r'"); break;
-            case '"':
-            case '&':
-            case '\'':
-            case '<':
-            case '>':
-            case '\\':
-            case '{':
-            case '}':
-            case '~':
-                os.Append("'\\");
-                os.Append((char8_t)Char);
-                os.Append('\'');
-                break;
-            default:
-                if (Char >= 32 && Char < 128)
-                {
-                    os.Append('\'');
-                    os.Append((char8_t)Char);
-                    os.Append('\'');
-                }
-                else if (node._Format == Vst::CharLiteral::EFormat::UTF8CodeUnit)
-                {
-                    os.Append(uLang::CUTF8String("0o%02X", Char));
-                }
-                else
-                {
-                    os.Append(uLang::CUTF8String("0u%05X", Char));
-                }
-            }
+            os.Append(node.ToString());
         }
 
         void visit(const Vst::StringLiteral& node)

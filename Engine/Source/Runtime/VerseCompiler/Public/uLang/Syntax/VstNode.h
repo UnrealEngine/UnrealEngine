@@ -1769,26 +1769,31 @@ namespace Vst
         VERSECOMPILER_API TSRef<Node> CloneNode() const override;
     };
 
-    struct CharLiteral : public CAtom
+    struct CharLiteral : public Node
     {
         static const Vst::NodeType StaticType = NodeType::CharLiteral;
 
         enum class EFormat
         {
-            UTF8CodeUnit,    // char8
-            UnicodeCodePoint // char32
+            ASCII,             // 'a'
+            UnicodeScalar,     // '😀'
+            UTF8CodeUnit,      // 0oXX
+            UnicodeScalarCode, // 0uXXXXX
+            EscapedCode,       // \t \r ...
         };
 
         EFormat _Format;
-        char32_t _Value;
+        uint32_t _Value;
 
-        CharLiteral(const CUTF8StringView& InSourceText, EFormat Format, char32_t Value, const SLocus& Whence)
-            : CAtom(InSourceText, StaticType, Whence)
+        CharLiteral(EFormat Format, char32_t Value, const SLocus& Whence)
+            : Node(StaticType, Whence)
             , _Format(Format)
             , _Value(Value)
         {}
 
         VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+
+        VERSECOMPILER_API CUTF8String ToString() const;
     };
 
     struct StringLiteral : public CAtom
