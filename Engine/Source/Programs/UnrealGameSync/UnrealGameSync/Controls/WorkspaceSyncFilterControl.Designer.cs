@@ -47,7 +47,7 @@ namespace UnrealGameSync.Controls
 		{
 			components = new System.ComponentModel.Container();
 			ViewGroupBox = new GroupBox();
-			tableLayoutPanel2 = new TableLayoutPanel();
+			CustomViewTableLayoutPanel = new TableLayoutPanel();
 			ViewDataGrid = new DataGridView();
 			CustomViewsHeaderPanel = new FlowLayoutPanel();
 			CopyCustomViewsToClipboard = new Button();
@@ -73,7 +73,7 @@ namespace UnrealGameSync.Controls
 			CategoriesToolTip = new ToolTip(components);
 			SyncBaseContentToolTip = new ToolTip(components);
 			ViewGroupBox.SuspendLayout();
-			tableLayoutPanel2.SuspendLayout();
+			CustomViewTableLayoutPanel.SuspendLayout();
 			((System.ComponentModel.ISupportInitialize)ViewDataGrid).BeginInit();
 			CustomViewsHeaderPanel.SuspendLayout();
 			CategoriesGroupBox.SuspendLayout();
@@ -91,7 +91,7 @@ namespace UnrealGameSync.Controls
 			// 
 			// ViewGroupBox
 			// 
-			ViewGroupBox.Controls.Add(tableLayoutPanel2);
+			ViewGroupBox.Controls.Add(CustomViewTableLayoutPanel);
 			ViewGroupBox.Controls.Add(SyntaxButton);
 			ViewGroupBox.Dock = DockStyle.Fill;
 			ViewGroupBox.Location = new System.Drawing.Point(0, 0);
@@ -103,20 +103,20 @@ namespace UnrealGameSync.Controls
 			ViewGroupBox.TabStop = false;
 			ViewGroupBox.Text = "Custom View";
 			// 
-			// tableLayoutPanel2
+			// CustomViewTableLayoutPanel
 			// 
-			tableLayoutPanel2.ColumnCount = 1;
-			tableLayoutPanel2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-			tableLayoutPanel2.Controls.Add(ViewDataGrid, 0, 1);
-			tableLayoutPanel2.Controls.Add(CustomViewsHeaderPanel, 0, 0);
-			tableLayoutPanel2.Dock = DockStyle.Fill;
-			tableLayoutPanel2.Location = new System.Drawing.Point(16, 23);
-			tableLayoutPanel2.Name = "tableLayoutPanel2";
-			tableLayoutPanel2.RowCount = 2;
-			tableLayoutPanel2.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
-			tableLayoutPanel2.RowStyles.Add(new RowStyle());
-			tableLayoutPanel2.Size = new System.Drawing.Size(976, 281);
-			tableLayoutPanel2.TabIndex = 8;
+			CustomViewTableLayoutPanel.ColumnCount = 1;
+			CustomViewTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+			CustomViewTableLayoutPanel.Controls.Add(ViewDataGrid, 0, 1);
+			CustomViewTableLayoutPanel.Controls.Add(CustomViewsHeaderPanel, 0, 0);
+			CustomViewTableLayoutPanel.Dock = DockStyle.Fill;
+			CustomViewTableLayoutPanel.Location = new System.Drawing.Point(16, 23);
+			CustomViewTableLayoutPanel.Name = "CustomViewTableLayoutPanel";
+			CustomViewTableLayoutPanel.RowCount = 2;
+			CustomViewTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 45F));
+			CustomViewTableLayoutPanel.RowStyles.Add(new RowStyle());
+			CustomViewTableLayoutPanel.Size = new System.Drawing.Size(976, 281);
+			CustomViewTableLayoutPanel.TabIndex = 8;
 			// 
 			// ViewDataGrid
 			// 
@@ -124,13 +124,15 @@ namespace UnrealGameSync.Controls
 			ViewDataGrid.BackgroundColor = System.Drawing.SystemColors.Window;
 			ViewDataGrid.BorderStyle = BorderStyle.None;
 			ViewDataGrid.CellBorderStyle = DataGridViewCellBorderStyle.None;
+			ViewDataGrid.ColumnHeadersHeight = 29;
 			ViewDataGrid.Dock = DockStyle.Fill;
 			ViewDataGrid.Font = new System.Drawing.Font("Courier New", 8F);
 			ViewDataGrid.ImeMode = ImeMode.Off;
-			ViewDataGrid.Location = new System.Drawing.Point(2, 38);
+			ViewDataGrid.Location = new System.Drawing.Point(2, 47);
 			ViewDataGrid.Margin = new Padding(2);
 			ViewDataGrid.MultiSelect = false;
 			ViewDataGrid.Name = "ViewDataGrid";
+			ViewDataGrid.RowHeadersWidth = 51;
 			ViewDataGrid.RowHeadersWidthSizeMode = DataGridViewRowHeadersWidthSizeMode.DisableResizing;
 			ViewDataGrid.RowTemplate.Height = 18;
 			ViewDataGrid.RowTemplate.Resizable = DataGridViewTriState.False;
@@ -147,14 +149,15 @@ namespace UnrealGameSync.Controls
 			CustomViewsHeaderPanel.Dock = DockStyle.Fill;
 			CustomViewsHeaderPanel.Location = new System.Drawing.Point(3, 3);
 			CustomViewsHeaderPanel.Name = "CustomViewsHeaderPanel";
-			CustomViewsHeaderPanel.Size = new System.Drawing.Size(970, 30);
+			CustomViewsHeaderPanel.Size = new System.Drawing.Size(970, 39);
 			CustomViewsHeaderPanel.TabIndex = 7;
 			// 
 			// CopyCustomViewsToClipboard
 			// 
+			CopyCustomViewsToClipboard.AutoSize = true;
 			CopyCustomViewsToClipboard.Location = new System.Drawing.Point(3, 3);
 			CopyCustomViewsToClipboard.Name = "CopyCustomViewsToClipboard";
-			CopyCustomViewsToClipboard.Size = new System.Drawing.Size(75, 23);
+			CopyCustomViewsToClipboard.Size = new System.Drawing.Size(75, 29);
 			CopyCustomViewsToClipboard.TabIndex = 0;
 			CopyCustomViewsToClipboard.Text = "copy";
 			CopyCustomViewsToClipboard.UseVisualStyleBackColor = true;
@@ -162,9 +165,10 @@ namespace UnrealGameSync.Controls
 			// 
 			// PasteCustomViewsToClipboard
 			// 
+			PasteCustomViewsToClipboard.AutoSize = true;
 			PasteCustomViewsToClipboard.Location = new System.Drawing.Point(84, 3);
 			PasteCustomViewsToClipboard.Name = "PasteCustomViewsToClipboard";
-			PasteCustomViewsToClipboard.Size = new System.Drawing.Size(75, 23);
+			PasteCustomViewsToClipboard.Size = new System.Drawing.Size(75, 29);
 			PasteCustomViewsToClipboard.TabIndex = 1;
 			PasteCustomViewsToClipboard.Text = "paste";
 			PasteCustomViewsToClipboard.UseVisualStyleBackColor = true;
@@ -172,9 +176,10 @@ namespace UnrealGameSync.Controls
 			// 
 			// ClearCustomViewsToClipboard
 			// 
+			ClearCustomViewsToClipboard.AutoSize = true;
 			ClearCustomViewsToClipboard.Location = new System.Drawing.Point(165, 3);
 			ClearCustomViewsToClipboard.Name = "ClearCustomViewsToClipboard";
-			ClearCustomViewsToClipboard.Size = new System.Drawing.Size(75, 23);
+			ClearCustomViewsToClipboard.Size = new System.Drawing.Size(75, 29);
 			ClearCustomViewsToClipboard.TabIndex = 2;
 			ClearCustomViewsToClipboard.Text = "clear";
 			ClearCustomViewsToClipboard.UseVisualStyleBackColor = true;
@@ -197,11 +202,11 @@ namespace UnrealGameSync.Controls
 			CategoriesGroupBox.AutoSizeMode = AutoSizeMode.GrowAndShrink;
 			CategoriesGroupBox.Controls.Add(CategoriesTableLayoutPanel);
 			CategoriesGroupBox.Dock = DockStyle.Fill;
-			CategoriesGroupBox.Location = new System.Drawing.Point(0, 139);
+			CategoriesGroupBox.Location = new System.Drawing.Point(0, 145);
 			CategoriesGroupBox.Margin = new Padding(0, 3, 0, 0);
 			CategoriesGroupBox.Name = "CategoriesGroupBox";
 			CategoriesGroupBox.Padding = new Padding(16, 8, 16, 8);
-			CategoriesGroupBox.Size = new System.Drawing.Size(1008, 323);
+			CategoriesGroupBox.Size = new System.Drawing.Size(1008, 317);
 			CategoriesGroupBox.TabIndex = 4;
 			CategoriesGroupBox.TabStop = false;
 			CategoriesGroupBox.Text = "Categories";
@@ -218,7 +223,7 @@ namespace UnrealGameSync.Controls
 			CategoriesTableLayoutPanel.RowCount = 2;
 			CategoriesTableLayoutPanel.RowStyles.Add(new RowStyle());
 			CategoriesTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-			CategoriesTableLayoutPanel.Size = new System.Drawing.Size(976, 292);
+			CategoriesTableLayoutPanel.Size = new System.Drawing.Size(976, 286);
 			CategoriesTableLayoutPanel.TabIndex = 10;
 			// 
 			// CategoriesCheckList
@@ -230,7 +235,7 @@ namespace UnrealGameSync.Controls
 			CategoriesCheckList.IntegralHeight = false;
 			CategoriesCheckList.Location = new System.Drawing.Point(3, 26);
 			CategoriesCheckList.Name = "CategoriesCheckList";
-			CategoriesCheckList.Size = new System.Drawing.Size(970, 263);
+			CategoriesCheckList.Size = new System.Drawing.Size(970, 257);
 			CategoriesCheckList.Sorted = true;
 			CategoriesCheckList.TabIndex = 1;
 			// 
@@ -261,7 +266,7 @@ namespace UnrealGameSync.Controls
 			// 
 			PresetNameLabel.Anchor = AnchorStyles.Left | AnchorStyles.Right;
 			PresetNameLabel.AutoSize = true;
-			PresetNameLabel.Location = new System.Drawing.Point(3, 7);
+			PresetNameLabel.Location = new System.Drawing.Point(3, 8);
 			PresetNameLabel.Name = "PresetNameLabel";
 			PresetNameLabel.Size = new System.Drawing.Size(38, 13);
 			PresetNameLabel.TabIndex = 0;
@@ -323,7 +328,7 @@ namespace UnrealGameSync.Controls
 			groupBox1.Margin = new Padding(0, 3, 0, 3);
 			groupBox1.Name = "groupBox1";
 			groupBox1.Padding = new Padding(16, 8, 16, 8);
-			groupBox1.Size = new System.Drawing.Size(1008, 130);
+			groupBox1.Size = new System.Drawing.Size(1008, 136);
 			groupBox1.TabIndex = 8;
 			groupBox1.TabStop = false;
 			groupBox1.Text = "General";
@@ -346,14 +351,14 @@ namespace UnrealGameSync.Controls
 			tableLayoutPanel3.RowStyles.Add(new RowStyle(SizeType.Percent, 33.3333321F));
 			tableLayoutPanel3.RowStyles.Add(new RowStyle(SizeType.Percent, 33.3333321F));
 			tableLayoutPanel3.RowStyles.Add(new RowStyle(SizeType.Percent, 33.3333321F));
-			tableLayoutPanel3.Size = new System.Drawing.Size(976, 99);
+			tableLayoutPanel3.Size = new System.Drawing.Size(976, 105);
 			tableLayoutPanel3.TabIndex = 96;
 			// 
 			// SyncLocalProjects
 			// 
 			SyncLocalProjects.Anchor = AnchorStyles.Left;
 			SyncLocalProjects.AutoSize = true;
-			SyncLocalProjects.Location = new System.Drawing.Point(491, 7);
+			SyncLocalProjects.Location = new System.Drawing.Point(491, 8);
 			SyncLocalProjects.Name = "SyncLocalProjects";
 			SyncLocalProjects.Size = new System.Drawing.Size(120, 17);
 			SyncLocalProjects.TabIndex = 9;
@@ -364,7 +369,7 @@ namespace UnrealGameSync.Controls
 			// 
 			SyncAllProjects.Anchor = AnchorStyles.Left;
 			SyncAllProjects.AutoSize = true;
-			SyncAllProjects.Location = new System.Drawing.Point(3, 7);
+			SyncAllProjects.Location = new System.Drawing.Point(3, 8);
 			SyncAllProjects.Name = "SyncAllProjects";
 			SyncAllProjects.Size = new System.Drawing.Size(158, 17);
 			SyncAllProjects.TabIndex = 6;
@@ -375,7 +380,7 @@ namespace UnrealGameSync.Controls
 			// 
 			IncludeAllProjectsInSolution.Anchor = AnchorStyles.Left;
 			IncludeAllProjectsInSolution.AutoSize = true;
-			IncludeAllProjectsInSolution.Location = new System.Drawing.Point(3, 39);
+			IncludeAllProjectsInSolution.Location = new System.Drawing.Point(3, 42);
 			IncludeAllProjectsInSolution.Name = "IncludeAllProjectsInSolution";
 			IncludeAllProjectsInSolution.Size = new System.Drawing.Size(220, 17);
 			IncludeAllProjectsInSolution.TabIndex = 7;
@@ -386,7 +391,7 @@ namespace UnrealGameSync.Controls
 			// 
 			GenerateUprojectSpecificSolution.Anchor = AnchorStyles.Left;
 			GenerateUprojectSpecificSolution.AutoSize = true;
-			GenerateUprojectSpecificSolution.Location = new System.Drawing.Point(491, 39);
+			GenerateUprojectSpecificSolution.Location = new System.Drawing.Point(491, 42);
 			GenerateUprojectSpecificSolution.Name = "GenerateUprojectSpecificSolution";
 			GenerateUprojectSpecificSolution.Size = new System.Drawing.Size(252, 17);
 			GenerateUprojectSpecificSolution.TabIndex = 8;
@@ -399,9 +404,9 @@ namespace UnrealGameSync.Controls
 			flowLayoutPanel3.Controls.Add(PresetNameLabel);
 			flowLayoutPanel3.Controls.Add(PresetComboBox);
 			flowLayoutPanel3.Dock = DockStyle.Fill;
-			flowLayoutPanel3.Location = new System.Drawing.Point(3, 67);
+			flowLayoutPanel3.Location = new System.Drawing.Point(3, 71);
 			flowLayoutPanel3.Name = "flowLayoutPanel3";
-			flowLayoutPanel3.Size = new System.Drawing.Size(482, 29);
+			flowLayoutPanel3.Size = new System.Drawing.Size(482, 31);
 			flowLayoutPanel3.TabIndex = 10;
 			// 
 			// CategoriesToolTip
@@ -420,9 +425,10 @@ namespace UnrealGameSync.Controls
 			Size = new System.Drawing.Size(1022, 800);
 			ViewGroupBox.ResumeLayout(false);
 			ViewGroupBox.PerformLayout();
-			tableLayoutPanel2.ResumeLayout(false);
+			CustomViewTableLayoutPanel.ResumeLayout(false);
 			((System.ComponentModel.ISupportInitialize)ViewDataGrid).EndInit();
 			CustomViewsHeaderPanel.ResumeLayout(false);
+			CustomViewsHeaderPanel.PerformLayout();
 			CategoriesGroupBox.ResumeLayout(false);
 			CategoriesTableLayoutPanel.ResumeLayout(false);
 			CategoriesTableLayoutPanel.PerformLayout();
@@ -450,14 +456,14 @@ namespace UnrealGameSync.Controls
 		private System.Windows.Forms.GroupBox CategoriesGroupBox;
 		private System.Windows.Forms.SplitContainer SplitContainer;
 		private System.Windows.Forms.LinkLabel SyntaxButton;
-		private System.Windows.Forms.DataGridView ViewDataGrid;
+		public System.Windows.Forms.DataGridView ViewDataGrid;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel1;
 		private System.Windows.Forms.GroupBox groupBox1;
 		public System.Windows.Forms.CheckBox SyncAllProjects;
 		public System.Windows.Forms.CheckBox IncludeAllProjectsInSolution;
 		public System.Windows.Forms.CheckBox GenerateUprojectSpecificSolution;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel3;
-		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel2;
+		private System.Windows.Forms.TableLayoutPanel CustomViewTableLayoutPanel;
 		public CheckBox SyncLocalProjects;
 		private Label PresetNameLabel;
 		public ComboBox PresetComboBox;

@@ -69,7 +69,8 @@ namespace UnrealGameSync
 		private readonly bool _forceDefaultPreset;
 		private readonly IDictionary<string, Preset> _availablePresets;
 		private readonly ConfigSection? _perforceSection;
-		
+		private readonly ISet<string> _baseContentPaths;
+
 		public FilterSettings GlobalFilter;
 		public FilterSettings WorkspaceFilter;
 		
@@ -90,6 +91,8 @@ namespace UnrealGameSync
 			InitializeComponent(defaultToWorkspaceView);
 			Font = new System.Drawing.Font("Segoe UI", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
 
+			
+
 			_userWorkspaceSettings = userWorkspaceSettings;
 			_userProjectSettings = userProjectSettings;
 			_uniqueIdToCategory = uniqueIdToCategory;
@@ -98,7 +101,8 @@ namespace UnrealGameSync
 			_forceDefaultPreset = forceDefaultPreset;
 			_availablePresets = roles;
 			_perforceSection = perforceSection;
-			
+			_baseContentPaths = baseContentPaths;
+
 			GlobalFilter = globalFilter;
 			WorkspaceFilter = workspaceFilter;
 
@@ -149,11 +153,17 @@ namespace UnrealGameSync
 			WorkspaceControl.SyncBaseContentCheckBox.AutoCheck = false;
 			WorkspaceControl.SyncBaseContentCheckBox.Visible = true;
 
-			
+			WorkspaceControl.ViewDataGrid.ReadOnly = false;
+
 			if (_userWorkspaceSettings.ProjectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
 			{
 				WorkspaceControl.SyncBaseContentCheckBox.Checked = _userWorkspaceSettings.SyncBaseContent;
 				SetReadonlyFlag(WorkspaceControl.CategoriesCheckList, !_userWorkspaceSettings.SyncBaseContent);
+
+				if (!_userWorkspaceSettings.SyncBaseContent)
+				{
+					WorkspaceControl.ViewDataGrid.ReadOnly = true;
+				}
 
 				if (baseContentPaths.Any())
 				{
@@ -166,7 +176,7 @@ namespace UnrealGameSync
 						WorkspaceControl.SyncBaseContentCheckBox.AutoCheck = false;
 						WorkspaceControl.SyncBaseContentToolTipTitle = "Sync Base Content";
 						WorkspaceControl.SyncBaseContentToolTipContent =
-							$"The following paths are synced.{baseContentPathsStr}";
+							$"The following paths are synced.\n{baseContentPathsStr}";
 					}
 					else
 					{
@@ -175,7 +185,7 @@ namespace UnrealGameSync
 						WorkspaceControl.SyncBaseContentToolTipContent =
 							"Allow wider content such as Fortnite assets to be synced rather than just UEFN project content.\n"+
 							"Warning: Once enabled this cannot be unchecked, meaning you will need to create a new workspace to return to only syncing UEFN project content.\n" + 
-							$"The following paths will be synced.{baseContentPathsStr}";
+							$"The following paths will be synced.\n{baseContentPathsStr}";
 					}
 				}
 				else
@@ -197,8 +207,22 @@ namespace UnrealGameSync
 
 		private void SyncBaseContentCheckBox_CheckStateChanged(object? sender, EventArgs e)
 		{
+			// add popup here to confirm enabling it
+			if (WorkspaceControl.SyncBaseContentCheckBox.Checked)
+			{
+				using SyncBaseContentConfirmationWindow form = new SyncBaseContentConfirmationWindow(String.Join('\n', _baseContentPaths));
+
+				if (form.ShowDialog() == DialogResult.Cancel)
+				{
+					WorkspaceControl.SyncBaseContentCheckBox.Checked = false;
+					return;
+				}
+			}
+
 			bool isReadOnly = !WorkspaceControl.SyncBaseContentCheckBox.Checked;
 			SetReadonlyFlag(WorkspaceControl.CategoriesCheckList, !WorkspaceControl.SyncBaseContentCheckBox.Checked);
+
+			WorkspaceControl.ViewDataGrid.ReadOnly = isReadOnly;
 
 			if (isReadOnly)
 			{
@@ -498,10 +522,17 @@ namespace UnrealGameSync
 		{
 			GetSettings(out FilterSettings newGlobalFilter, out FilterSettings newWorkspaceFilter);
 
-			string[] filter = UserSettings.GetCombinedSyncFilter(_uniqueIdToCategory, _currentPreset, _availablePresets, newGlobalFilter, newWorkspaceFilter, _perforceSection);
-			if (filter.Length == 0)
+			List<string> filter = new List<string>();
+
+			if (WorkspaceControl.SyncBaseContentCheckBox.Checked)
 			{
-				filter = new string[] { "All files will be synced." };
+				filter.AddRange(_baseContentPaths);
+			}
+
+			filter.AddRange(GlobalSettingsFile.GetCombinedSyncFilter(_uniqueIdToCategory, _currentPreset, _availablePresets, newGlobalFilter, newWorkspaceFilter, _perforceSection));
+			if (filter.Count == 0)
+			{
+				filter.Add("All files will be synced.");
 			}
 			
 #pragma warning disable CA2000 // Dispose objects before losing scope

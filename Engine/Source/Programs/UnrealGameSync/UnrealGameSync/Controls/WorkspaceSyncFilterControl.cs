@@ -14,6 +14,7 @@ namespace UnrealGameSync.Controls
 	public partial class WorkspaceSyncFilterControl : UserControl
 	{
 		private int _categoriesCheckListHoverIndex = -1;
+
 		private Timer _categoriesCheckListTooltipTimer { get; } = new Timer { Interval = 300 };
 
 		private Timer _syncBaseContentTooltipTimer { get; } = new Timer { Interval = 300 };
@@ -135,6 +136,12 @@ namespace UnrealGameSync.Controls
 				{
 					if (property.GetValue(item) is string toolTip)
 					{
+						if (SyncBaseContentCheckBox.Checked == false)
+						{
+							toolTip = $"{toolTip}\n\n" +
+									  $@"(Click the Sync Base Content checkbox to allow enabling/disabling of sync categories.)";
+						}
+
 						CategoriesToolTip.ToolTipTitle = item.ToString();
 						CategoriesToolTip.SetToolTip(CategoriesCheckList, toolTip);
 					}
