@@ -801,9 +801,14 @@ namespace uba
 		}
 	}
 
-	void SessionServer::RegisterCrossArchitectureMapping(const tchar* from, const tchar* to)
+	bool SessionServer::RegisterCrossArchitectureMapping(const tchar* from, const tchar* to)
 	{
+		if (!IsAbsolutePath(from))
+			return m_logger.Error(TC("Must register absolute paths for cross mapping (%s)"), from);
+		if (!IsAbsolutePath(to))
+			return m_logger.Error(TC("Must register absolute paths for cross mapping (%s)"), to);
 		m_crossArchitectureMappings.emplace_back(CrossArchitectureMapping{from, to});
+		return true;
 	}
 
 	void SessionServer::SetOuterScheduler(Scheduler* scheduler)
@@ -1099,7 +1104,9 @@ namespace uba
 
 	bool SessionServer::HandleEnsureBinaryFile(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
-		bool clientIsArm = reader.ReadBool();
+		bool isClientLinux = reader.ReadBool();
+		bool isClientArm = reader.ReadBool();
+
 		StringBuffer<> fileName;
 		reader.ReadString(fileName);
 		StringKey fileNameKey = reader.ReadStringKey();
@@ -1130,9 +1137,11 @@ namespace uba
 		CasKey casKey = CasKeyZero;
 		StringBuffer<> absoluteFile;
 
-		auto FixCrossArchitecture = [this, clientIsArm](StringBuffer<>& absoluteFile)
+		bool isCross = isClientLinux != IsLinux || isClientArm != IsArmBinary;
+
+		auto FixCrossArchitecture = [this, isCross](StringBuffer<>& absoluteFile)
 			{
-				if (clientIsArm == IsArmBinary)
+				if (!isCross)
 					return;
 				for (auto& mapping : m_crossArchitectureMappings)
 					if (absoluteFile.StartsWith(mapping.from.c_str()))
@@ -2926,6 +2935,12 @@ namespace uba
 		TString application = reader.ReadString();
 		bool isClientLinux = reader.ReadBool();
 		bool isClientArm = reader.ReadBool();
+
+		if (IsLinux != isClientLinux)
+		{
+			writer.WriteString(TC("Can't resolve callstack on cross platforms"));
+			return true;
+		}
 
 		if (IsArmBinary != isClientArm)
 		{

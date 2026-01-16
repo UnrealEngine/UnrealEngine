@@ -81,8 +81,8 @@ namespace uba
 		logger.Info(TC("   -loop=<count>           Loop the commandline <count> number of times. Will exit when/if it fails"));
 		logger.Info(TC("   -workdir=<dir>          Working directory"));
 		logger.Info(TC("   -config=<file>          Config file that contains options for various systems"));
-		logger.Info(TC("   -vfs=<virtual>;<local>  Will convert virtual path to local under the hood. Can have multiple -vfs"));
-		logger.Info(TC("   -cross=<virtual>;<local> Will add cross architecture/platform entries. Can have multiple -cross"));
+		logger.Info(TC("   -vfs=<virtual>;<local>  Will convert virtual path to local under the hood. Can have multiple -vfs."));
+		logger.Info(TC("   -cross=<from>;<to>.     Will add cross architecture/platform entries. Can have multiple -cross."));
 		logger.Info(TC("   -checkcas               Check so all cas entries are correct. Combine with -deleteCas to delete bad ones"));
 		logger.Info(TC("   -checkfiletable         Check so file table has correct cas stored. if bad entries it is enough to delete 'casdb' file"));
 		logger.Info(TC("   -checkcloud             Check if we are inside cloud and output information about cloud"));
@@ -322,7 +322,7 @@ namespace uba
 						return PrintHelp(TC("-vfs needs a value"));
 					const tchar* semi = value.First(';');
 					if (!semi)
-						return PrintHelp(TC("-vfs needs a semicolon between virtual and local path"));
+						return PrintHelp(TC("-vfs needs a semicolon between virtual and local path (And don't forget quotes around value)"));
 					u32 semiPos = u32(semi - value.data);
 					vfsEntries.push_back({StringView(value.data, semiPos).ToString(), StringView(value).Skip(semiPos + 1).ToString()});
 				}
@@ -332,7 +332,7 @@ namespace uba
 						return PrintHelp(TC("-cross needs a value"));
 					const tchar* semi = value.First(';');
 					if (!semi)
-						return PrintHelp(TC("-cross needs a semicolon between virtual and local path"));
+						return PrintHelp(TC("-cross needs a semicolon between paths (And don't forget quotes around value)"));
 					u32 semiPos = u32(semi - value.data);
 					crossEntries.push_back({StringView(value.data, semiPos).ToString(), StringView(value).Skip(semiPos + 1).ToString()});
 				}
@@ -1312,7 +1312,8 @@ namespace uba
 			}
 
 			for (CrossEntry& entry : crossEntries)
-				sessionServer.RegisterCrossArchitectureMapping(entry.from.c_str(), entry.to.c_str());
+				if (!sessionServer.RegisterCrossArchitectureMapping(entry.from.c_str(), entry.to.c_str()))
+					return false;
 
 			if (isRemote || useScheduler)
 			{

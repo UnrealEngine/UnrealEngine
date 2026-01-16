@@ -333,6 +333,7 @@ namespace uba
 			UBA_ASSERT(fileNameKey == StringKeyZero);
 			StackBinaryWriter<1024> writer;
 			NetworkMessage msg(m_client, ServiceId, SessionMessageType_EnsureBinaryFile, writer);
+			writer.WriteBool(IsLinux);
 			writer.WriteBool(IsRunningArm());
 			writer.WriteString(fileName);
 			writer.WriteStringKey(fileNameKey);

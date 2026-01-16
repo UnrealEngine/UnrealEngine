@@ -85,7 +85,7 @@ namespace uba
 		void UnregisterNetworkTrafficProvider(u64 key);
 
 		// Register mappings for cross architecture helpers (helpers with different architecture will use the mapping)
-		void RegisterCrossArchitectureMapping(const tchar* from, const tchar* to);
+		bool RegisterCrossArchitectureMapping(const tchar* from, const tchar* to);
 
 		void SetOuterScheduler(Scheduler* scheduler);
 		Scheduler* GetOuterScheduler();
