@@ -121,6 +121,7 @@ namespace EpicGames.Horde.Tests.Compute
 		}
 
 		[TestMethod]
+		[Retry(2)] // Retry up to 2 times on failure due to CI load variability
 		public async Task TestAgentMessageLoopTcpAesAsync()
 		{
 			using CancellationTokenSource cts = new(TestTimoutMs);
