@@ -15,6 +15,6 @@ struct FVisibleInEditorColumn final : public FEditorDataStorageColumn
 	GENERATED_BODY()
 
 public:
-
+	UPROPERTY()
 	bool bIsVisibleInEditor = true;
 };
