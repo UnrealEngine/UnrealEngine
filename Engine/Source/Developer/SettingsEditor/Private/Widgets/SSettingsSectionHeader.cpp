@@ -117,23 +117,23 @@ void SSettingsSectionHeader::Construct(const FArguments& InArgs, const UObject* 
 					.AutoWidth()
 					.Padding(8.0f, 0.0f, 0.0f, 0.0f)
 					[
-						// export button
-						SNew(SButton)
-						.IsEnabled(this, &SSettingsSectionHeader::HandleExportButtonEnabled)
-						.OnClicked(this, &SSettingsSectionHeader::HandleExportButtonClicked)
-						.Text(LOCTEXT("ExportButtonText", "Export..."))
-						.ToolTipText(LOCTEXT("ExportButtonTooltip", "Export these settings to a file on your computer"))
-					]
-					+SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(8.0f, 0.0f, 0.0f, 0.0f)
-					[
 						// import button
 						SNew(SButton)
 						.IsEnabled(this, &SSettingsSectionHeader::HandleImportButtonEnabled)
 						.OnClicked(this, &SSettingsSectionHeader::HandleImportButtonClicked)
 						.Text(LOCTEXT("ImportButtonText", "Import..."))
 						.ToolTipText(LOCTEXT("ImportButtonTooltip", "Import these settings from a file on your computer"))
+					]
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(8.0f, 0.0f, 0.0f, 0.0f)
+					[
+						// export button
+						SNew(SButton)
+						.IsEnabled(this, &SSettingsSectionHeader::HandleExportButtonEnabled)
+						.OnClicked(this, &SSettingsSectionHeader::HandleExportButtonClicked)
+						.Text(LOCTEXT("ExportButtonText", "Export..."))
+						.ToolTipText(LOCTEXT("ExportButtonTooltip", "Export these settings to a file on your computer"))
 					]
 					+SHorizontalBox::Slot()
 					.AutoWidth()

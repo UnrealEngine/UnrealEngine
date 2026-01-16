@@ -24,6 +24,9 @@
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/SSettingsSectionHeader.h"
 #include "SSettingsEditorCheckoutNotice.h"
+#include "ToolMenuEntry.h"
+#include "ToolMenus.h"
+#include "ToolMenu.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformFile.h"
 #include "Containers/Ticker.h"
@@ -32,6 +35,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/MessageDialog.h"
+#include "Models/SettingsEditorMenuContext.h"
 
 #define LOCTEXT_NAMESPACE "SSettingsEditor"
 
@@ -43,35 +47,6 @@ SSettingsEditor::~SSettingsEditor()
 	Model->OnSelectionChanged().RemoveAll(this);
 	SettingsContainer->OnCategoryModified().RemoveAll(this);
 	FInternationalization::Get().OnCultureChanged().RemoveAll(this);
-}
-
-void SSettingsEditor::HandleSearchTermsChanged(const ISettingsEditorModule::FSearchTerm& InNewSearchTerm)
-{
-	if (InNewSearchTerm.ContainerName != SettingsContainer->GetName() || QuickSearchFiltersAdded.Contains(InNewSearchTerm.Key))
-	{
-		return;
-	}
-
-	QuickSearchFiltersAdded.Add(InNewSearchTerm.Key);
-
-	const FString SearchKey = InNewSearchTerm.Key;
-	SearchFiltersBox->AddSlot()
-	.Padding(0.f)
-    [
-    	SNew(SBox)
-    	.Padding(0.f, 8.f, 8.f, 8.f)
-    	[
-    		SNew(SCheckBox)
-    		.Style(FAppStyle::Get(), "DetailsView.SectionButton")
-    		.OnCheckStateChanged(this, &SSettingsEditor::OnSearchFilterButtonClicked, SearchKey)
-    		.IsChecked(this, &SSettingsEditor::IsSearchFilterButtonActive, SearchKey)
-    		[
-    			SNew(STextBlock)
-				.Text(FText::FromString(SearchKey))
-    			.ToolTipText(LOCTEXT("SearchFilterToolTip", "Toggles this search filter on/off"))
-    		]
-    	]
-    ];
 }
 
 
@@ -119,9 +94,28 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 	TSharedPtr<FSettingsDetailRootObjectCustomization> RootObjectCustomization = MakeShareable(new FSettingsDetailRootObjectCustomization(Model, SettingsView.ToSharedRef()));
 	RootObjectCustomization->Initialize();
 	SettingsView->SetRootObjectCustomizationInstance(RootObjectCustomization);
+	
+	const FName SettingsEditorToolbarName = TEXT("SettingsEditor.SearchToolbar");
+	UToolMenus* ToolMenus = UToolMenus::Get();
+	if (!ToolMenus->IsMenuRegistered(SettingsEditorToolbarName))
+	{
+		UToolMenu* const SettingsToolbarMenu = ToolMenus->RegisterMenu(
+			SettingsEditorToolbarName, NAME_None /* parent */, EMultiBoxType::SlimHorizontalToolBar
+		);
+
+		SettingsToolbarMenu->StyleName = "NoBackgroundViewportToolbar";
+		SettingsToolbarMenu->bSeparateSections = false;
+		SettingsToolbarMenu->AddDynamicSection(
+			TEXT("Filters"), 
+			FNewToolMenuDelegate::CreateStatic(&SSettingsEditor::FillSettingsFiltersSection)
+		);
+	}
+
+	USettingsEditorMenuContext* MenuContext = NewObject<USettingsEditorMenuContext>();
+	MenuContext->SettingsEditorWeak = SharedThis(this);
+	const TSharedRef<SWidget> MenuWidget = ToolMenus->GenerateWidget(SettingsEditorToolbarName, FToolMenuContext(MenuContext));
 
 	TSharedPtr<SScrollBox> ScrollBox;
-
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -177,6 +171,7 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 					.Padding(0.f, 0.f, 0.f, 0.f)
 					[
 						SAssignNew(SearchBox, SAssetSearchBox)
+						.SuggestionListHeight(50.f)
 						.HintText(LOCTEXT("FilterSearch", "Search..."))
 						.ShowSearchHistory(true)
 						.ToolTipText(this, &SSettingsEditor::GetSearchToolTipText)
@@ -192,30 +187,29 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 					.VAlign(VAlign_Center)
 					.Padding(8.0f, 0.0f, 0.0f, 0.0f)
 					[
-						// Export button
-						SNew(SButton)
-						.OnClicked(this, &SSettingsEditor::HandleExportButtonClicked)
-						.Text(LOCTEXT("ExportButtonText", "Export..."))
-						.ToolTipText(LOCTEXT("ExportAllButtonTooltip", "Export all editor settings to a file on your computer"))
-					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(8.0f, 0.0f, 6.0f, 0.0f)
-					[
 						// Import button
 						SNew(SButton)
 						.OnClicked(this, &SSettingsEditor::HandleImportButtonClicked)
 						.Text(LOCTEXT("ImportButtonText", "Import..."))
 						.ToolTipText(LOCTEXT("ImportAllButtonTooltip", "Import all editor settings from a file on your computer"))
 					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(8.0f, 0.0f, 6.0f, 0.0f)
+					[
+						// Export button
+						SNew(SButton)
+						.OnClicked(this, &SSettingsEditor::HandleExportButtonClicked)
+						.Text(LOCTEXT("ExportButtonText", "Export..."))
+						.ToolTipText(LOCTEXT("ExportAllButtonTooltip", "Export all editor settings to a file on your computer"))
+					]
 				]
 				+ SVerticalBox::Slot()
+				.Padding(0.f, 4.f)
 				.AutoHeight()
 				[
-					SAssignNew(SearchFiltersBox, SScrollBox)
-                    .Orientation(EOrientation::Orient_Horizontal)
-                    .ScrollBarThickness(FVector2D(1.f))
+					MenuWidget
 				]
 				+ SVerticalBox::Slot()
 				.FillHeight(1.0f)
@@ -238,12 +232,6 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 	FInternationalization::Get().OnCultureChanged().AddSP(this, &SSettingsEditor::HandleCultureChanged);
 	Model->OnSelectionChanged().AddSP(this, &SSettingsEditor::HandleModelSelectionChanged);
 	SettingsContainer->OnCategoryModified().AddSP(this, &SSettingsEditor::HandleSettingsContainerCategoryModified);
-	
-	// Update quick filters keys based on new search terms registered
-	if (ISettingsEditorModule* SettingsEditorModule = FModuleManager::GetModulePtr<ISettingsEditorModule>(TEXT("SettingsEditor")))
-	{
-		SettingsEditorModule->OnSearchTermsChanged().AddSP(this, &SSettingsEditor::HandleSearchTermsChanged);
-	}
 
 	ReloadCategories();
 }
@@ -863,14 +851,16 @@ void SSettingsEditor::OnAssetSearchSuggestionFilter(const FText& InText, TArray<
 		return;
 	}
 
+	static const FText SettingsCategory = LOCTEXT("SettingsEditor", "Settings");
+	static const FTextFormat SearchFormat = INVTEXT("{0}={1}");
 	const FString ActiveSearch = InText.ToString();
-	const FText SettingsCategory = LOCTEXT("SettingsEditor", "Settings");
 	for (const TPair<FString, TSet<FString>>& SearchTerm : *SearchTerms)
 	{
 		if (ActiveSearch.Contains(SearchTerm.Key) || SearchTerm.Key.Contains(ActiveSearch))
 		{
-			FString SearchSuggestion = SearchTerm.Key + TEXT("=");
-			OutSuggestion.Add(FAssetSearchBoxSuggestion(SearchSuggestion, FText::FromString(SearchSuggestion), SettingsCategory));
+			FString SearchSuggestion = SearchTerm.Key.ToLower() + TEXT("=");
+			FText SearchSuggestionLabel = FText::FormatOrdered(SearchFormat, FText::FromString(SearchTerm.Key), FText::GetEmpty());
+			OutSuggestion.Add(FAssetSearchBoxSuggestion(SearchSuggestion, SearchSuggestionLabel, SettingsCategory));
 			FString SearchCopy = ActiveSearch;
 			SearchCopy.RemoveFromStart(SearchSuggestion);
 
@@ -878,8 +868,9 @@ void SSettingsEditor::OnAssetSearchSuggestionFilter(const FText& InText, TArray<
 			{
 				if (SearchCopy.IsEmpty() || SearchValue.StartsWith(SearchCopy))
 				{
-					SearchSuggestion = SearchTerm.Key + TEXT("=") + SearchValue;
-					OutSuggestion.Add(FAssetSearchBoxSuggestion(SearchSuggestion, FText::FromString(SearchSuggestion), SettingsCategory));
+					SearchSuggestion = SearchTerm.Key.ToLower() + TEXT("=") + SearchValue;
+					SearchSuggestionLabel = FText::FormatOrdered(SearchFormat, FText::FromString(SearchTerm.Key), FText::FromString(SearchValue));
+					OutSuggestion.Add(FAssetSearchBoxSuggestion(SearchSuggestion, SearchSuggestionLabel, SettingsCategory));
 				}
 			}
 		}
@@ -913,15 +904,91 @@ FText SSettingsEditor::OnAssetSearchSuggestionChosen(const FText& InText, const 
 	return FText::FromString(CurrentSearch);
 }
 
-ECheckBoxState SSettingsEditor::IsSearchFilterButtonActive(FString InFilter) const
+void SSettingsEditor::FillSettingsFiltersSection(UToolMenu* InMenu)
 {
-	const FString ActiveSearch = SearchBox->GetText().ToString();
-	return ActiveSearch.StartsWith(InFilter) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	if (!InMenu)
+	{
+		return;
+	}
+
+	const USettingsEditorMenuContext* Context = InMenu->FindContext<USettingsEditorMenuContext>();
+	if (!Context)
+	{
+		return;
+	}
+
+	const TSharedPtr<SSettingsEditor> SettingsEditor = Context->GetSettingsEditor();
+	if (!SettingsEditor)
+	{
+		return;
+	}
+
+	const ISettingsEditorModule* SettingsEditorModule = FModuleManager::GetModulePtr<ISettingsEditorModule>(TEXT("SettingsEditor"));
+	if (!SettingsEditorModule || !SettingsEditor->SettingsContainer)
+	{
+		return;
+	}
+
+	const TMap<FString, TSet<FString>>* SearchTerms = SettingsEditorModule->FindSearchTerms(SettingsEditor->SettingsContainer->GetName());
+	if (!SearchTerms)
+	{
+		return;
+	}
+
+	FToolMenuSection& FiltersSection = InMenu->FindOrAddSection("Filters", LOCTEXT("FiltersLabel", "Filters"));
+	for (const TPair<FString, TSet<FString>>& SearchTerm : *SearchTerms)
+	{
+		FiltersSection
+			.AddEntry(CreateFiltersCheckboxEntry(Context, SearchTerm.Key, SearchTerm.Value))
+			.SetShowInToolbarTopLevel(true);
+	}
 }
 
-void SSettingsEditor::OnSearchFilterButtonClicked(ECheckBoxState InState, FString InFilter)
+FToolMenuEntry SSettingsEditor::CreateFiltersCheckboxEntry(const USettingsEditorMenuContext* InContext, const FString& InKey, const TSet<FString>& InValues)
 {
-	if (InState == ECheckBoxState::Checked)
+	const TSharedPtr<SSettingsEditor> SettingsEditor = InContext->GetSettingsEditor();
+	checkf(SettingsEditor.IsValid(), TEXT("SettingsEditor must be valid"))
+
+	FUIAction FilterAction;
+	FilterAction.ExecuteAction = FExecuteAction::CreateSP(SettingsEditor.Get(), &SSettingsEditor::ToggleSearchFilterAction, InKey);
+	FilterAction.GetActionCheckState = FGetActionCheckState::CreateSP(SettingsEditor.Get(), &SSettingsEditor::IsSearchFilterActive, InKey, /** Equals */false);
+
+	FToolMenuEntry FilterEntry = FToolMenuEntry::InitSubMenu(
+		FName(InKey),
+		FText::FromString(InKey),
+		LOCTEXT("SearchFilterToolTip", "Toggles this search filter on/off"),
+		FNewToolMenuDelegate::CreateLambda([SettingsEditor, InKey, InValues](UToolMenu* InSubmenu)
+		{
+			FToolMenuSection& FiltersSubSection = InSubmenu->FindOrAddSection(FName(InKey), FText::FromString(InKey));
+			for (const FString& Value : InValues)
+			{
+				const FString SearchTerm = InKey + TEXT("=") + Value;
+				FiltersSubSection.AddMenuEntry(
+					NAME_None,
+					FText::FromString(Value.TrimChar('"')),
+					LOCTEXT("SetFilterToolTip", "Apply search filter with this value"),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateSP(SettingsEditor.Get(), &SSettingsEditor::SetSearchFilter, SearchTerm),
+						FCanExecuteAction(),
+						FGetActionCheckState::CreateSP(SettingsEditor.Get(), &SSettingsEditor::IsSearchFilterActive, SearchTerm, /** Equals */true)
+					),
+					EUserInterfaceActionType::RadioButton
+				);
+			}
+		}),
+		FilterAction,
+		EUserInterfaceActionType::ToggleButton
+	);
+
+	FilterEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Filter");
+
+	return FilterEntry;
+}
+
+void SSettingsEditor::ToggleSearchFilterAction(FString InFilter)
+{
+	if (IsSearchFilterActive(InFilter, /** Equals */false) == ECheckBoxState::Unchecked)
 	{
 		SearchBox->SetText(FText::FromString(InFilter + TEXT("=")));
 	}
@@ -929,6 +996,18 @@ void SSettingsEditor::OnSearchFilterButtonClicked(ECheckBoxState InState, FStrin
 	{
 		SearchBox->SetText(FText::GetEmpty());
 	}
+}
+
+ECheckBoxState SSettingsEditor::IsSearchFilterActive(FString InFilter, bool bInStrictCompare)
+{
+	const FString ActiveSearch = SearchBox->GetText().ToString();
+	const bool bSearchFilterActive = bInStrictCompare ? ActiveSearch.Equals(InFilter) : ActiveSearch.StartsWith(InFilter);
+	return bSearchFilterActive ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void SSettingsEditor::SetSearchFilter(FString InSearchTerm)
+{
+	SearchBox->SetText(FText::FromString(InSearchTerm));
 }
 
 bool SSettingsEditor::HandleSettingsViewEnabled() const

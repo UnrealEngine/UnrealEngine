@@ -204,12 +204,16 @@ public:
 			return;
 		}
 
+		bool bAlreadyRegistered = false;
 		SearchTerms
 			.FindOrAdd(InSearchTerm.ContainerName)
-			.FindOrAdd(InSearchTerm.Key.ToLower())
-			.Add(InSearchTerm.Value);
+			.FindOrAdd(InSearchTerm.Key)
+			.Add(InSearchTerm.Value, &bAlreadyRegistered);
 
-		OnSearchTermsChangedDelegate.Broadcast(InSearchTerm);
+		if (!bAlreadyRegistered)
+		{
+			OnSearchTermsChangedDelegate.Broadcast(InSearchTerm);
+		}
 	}
 	
 	virtual FOnSearchTermsChanged::RegistrationType& OnSearchTermsChanged() override

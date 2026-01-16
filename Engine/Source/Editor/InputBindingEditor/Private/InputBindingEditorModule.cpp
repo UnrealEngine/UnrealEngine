@@ -229,21 +229,29 @@ public:
 		FInputBindingManager& InputBindingManager = FInputBindingManager::Get();
 		
 		ISettingsEditorModule* SettingsEditorModule = FModuleManager::GetModulePtr<ISettingsEditorModule>(TEXT("SettingsEditor"));
-		const FString SearchKey = TEXT("keybind");
 		FName SearchContext = NAME_None;
 		if (TSharedPtr<IDetailsView> DetailsView = DetailBuilder->GetDetailsViewSharedPtr())
 		{
 			SearchContext = DetailsView->GetIdentifier();
 		}
 
+		static const FText SearchKeyKeybindUnbound = LOCTEXT("SearchKeyKeybindUnbound", "Unbound");
+		static const FText SearchKeyKeybind = LOCTEXT("SearchKeyKeybind", "KeyBind");
+		static const FText SearchKeyContext = LOCTEXT("SearchKeyContext", "Context");
+		static const FTextFormat TokenCombineFormat = INVTEXT("{0} {1}");
+		static const FTextFormat TokenDelimiter = INVTEXT("\"{0}\"");
+		static const FTextFormat SearchFormat = INVTEXT("{0}={1}");
 		for (TSharedPtr<FChordTreeItem>& TreeItem : ContextList)
 		{
 			check(TreeItem->IsContext());
 
-			IDetailCategoryBuilder& CategoryBuilder = DetailBuilder->EditCategory(TreeItem->GetBindingContext()->GetContextName(), TreeItem->GetBindingContext()->GetContextDesc());
+			FName BindingContextName = TreeItem->GetBindingContext()->GetContextName();
+			const FText& BindingContextLabel = TreeItem->GetBindingContext()->GetContextDesc();
+
+			IDetailCategoryBuilder& CategoryBuilder = DetailBuilder->EditCategory(BindingContextName, BindingContextLabel);
 
 			TArray<TSharedPtr<FUICommandInfo>> Commands;
-			InputBindingManager.GetCommandInfosFromContext(TreeItem->GetBindingContext()->GetContextName(), Commands);
+			InputBindingManager.GetCommandInfosFromContext(BindingContextName, Commands);
 
 			// Filter to allowed bindings
 			Commands.RemoveAll([&InputBindingManager](const TSharedPtr<FUICommandInfo>& CommandInfo)
@@ -254,7 +262,6 @@ public:
 			Commands.Sort(FChordSort(true, false));
 
 			TMap<FName, IDetailGroup*> BundleMap;
-
 			for(TSharedPtr<FUICommandInfo>& CommandInfo : Commands)
 			{
 				FDetailWidgetRow* Row = nullptr;
@@ -287,23 +294,19 @@ public:
 					Row = &CategoryBuilder.AddCustomRow(CommandInfo->GetLabel());
 				}
 
-				// Set up search filter (for i.e. keybind=F)
-				const TSharedRef<const FInputChord> FirstInputChord = CommandInfo->GetActiveChord(EMultipleKeyBindingIndex::Primary);
-				const TSharedRef<const FInputChord> SecondInputChord = CommandInfo->GetActiveChord(EMultipleKeyBindingIndex::Secondary);
-
-				const bool bFirstChordValid = FirstInputChord->IsValidChord();
-				const bool bSecondChordValid = SecondInputChord->IsValidChord();
-
-				if (bFirstChordValid || bSecondChordValid)
 				{
-					static const FTextFormat KeyFormat = LOCTEXT("SearchKeyFilter", "keybind={0}");
-					static const FTextFormat TokenCombineFormat = INVTEXT("{0} {1}");
+					// Set up search filter (for i.e. keybind="F")
+					const TSharedRef<const FInputChord> FirstInputChord = CommandInfo->GetActiveChord(EMultipleKeyBindingIndex::Primary);
+					const TSharedRef<const FInputChord> SecondInputChord = CommandInfo->GetActiveChord(EMultipleKeyBindingIndex::Secondary);
+
+					const bool bFirstChordValid = FirstInputChord->IsValidChord();
+					const bool bSecondChordValid = SecondInputChord->IsValidChord();
 
 					FText FirstKeyFilter, SecondKeyFilter;
 					if (bFirstChordValid)
 					{
-						FText InputText = FirstInputChord->GetInputText();
-						FirstKeyFilter = FText::FormatOrdered(KeyFormat, InputText);
+						const FText InputText = FText::FormatOrdered(TokenDelimiter, FirstInputChord->GetInputText());
+						FirstKeyFilter = FText::FormatOrdered(SearchFormat, SearchKeyKeybind.ToLower(), InputText);
 
 						// Register search key and value for settings editor suggestions
 						if (SettingsEditorModule)
@@ -311,7 +314,7 @@ public:
 							ISettingsEditorModule::FSearchTerm SearchTerm
 							{
 								.ContainerName = SearchContext,
-								.Key = SearchKey,
+								.Key = SearchKeyKeybind.ToString(),
 								.Value = InputText.ToString()
 							};
 							SettingsEditorModule->RegisterSearchTerm(SearchTerm);
@@ -320,8 +323,8 @@ public:
 
 					if (bSecondChordValid)
 					{
-						FText InputText = SecondInputChord->GetInputText();
-						SecondKeyFilter = FText::FormatOrdered(KeyFormat, InputText);
+						const FText InputText = FText::FormatOrdered(TokenDelimiter, SecondInputChord->GetInputText());
+						SecondKeyFilter = FText::FormatOrdered(SearchFormat, SearchKeyKeybind.ToLower(), InputText);
 
 						// Register search key and value for settings editor suggestions
 						if (SettingsEditorModule)
@@ -329,7 +332,7 @@ public:
 							ISettingsEditorModule::FSearchTerm SearchTerm
 							{
 								.ContainerName = SearchContext,
-								.Key = SearchKey,
+								.Key = SearchKeyKeybind.ToString(),
 								.Value = InputText.ToString()
 							};
 							SettingsEditorModule->RegisterSearchTerm(SearchTerm);
@@ -340,10 +343,48 @@ public:
 						? FText::FormatOrdered(TokenCombineFormat, FirstKeyFilter, SecondKeyFilter)
 						: (bFirstChordValid ? FirstKeyFilter : SecondKeyFilter);
 
+					// Allow search for unbound commands like this : keybind=unbound
+					if (FilterText.IsEmpty())
+					{
+						FilterText = FText::FormatOrdered(SearchFormat, SearchKeyKeybind.ToLower(), SearchKeyKeybindUnbound.ToLower());
+
+						// Register search key and value for settings editor suggestions
+						if (SettingsEditorModule)
+						{
+							ISettingsEditorModule::FSearchTerm SearchTerm
+							{
+								.ContainerName = SearchContext,
+								.Key = SearchKeyKeybind.ToString(),
+								.Value = SearchKeyKeybindUnbound.ToString()
+							};
+							SettingsEditorModule->RegisterSearchTerm(SearchTerm);
+						}
+					}
+
 					// Command label and similar string might already be stored
 					if (!Row->FilterTextString.IsEmpty())
 					{
 						FilterText = FText::FormatOrdered(TokenCombineFormat, Row->FilterTextString, FilterText);
+					}
+
+					// Append command binding context
+					{
+						FText BindingContext = FText::FormatOrdered(TokenDelimiter, FText::FromName(BindingContextName));
+						
+						// Register search key and value for settings editor suggestions
+						if (SettingsEditorModule)
+						{
+							ISettingsEditorModule::FSearchTerm SearchTerm
+							{
+								.ContainerName = SearchContext,
+								.Key = SearchKeyContext.ToString(),
+								.Value = BindingContext.ToString()
+							};
+							SettingsEditorModule->RegisterSearchTerm(SearchTerm);
+						}
+
+						BindingContext = FText::FormatOrdered(SearchFormat, SearchKeyContext.ToLower(), BindingContext);
+						FilterText = FText::FormatOrdered(TokenCombineFormat, FilterText, BindingContext);
 					}
 
 					Row->FilterString(FilterText);

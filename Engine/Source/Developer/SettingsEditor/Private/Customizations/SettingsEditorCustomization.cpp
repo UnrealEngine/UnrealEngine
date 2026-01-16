@@ -10,6 +10,8 @@
 #include "Modules/ModuleManager.h"
 #include "UObject/Package.h"
 
+#define LOCTEXT_NAMESPACE "SettingsEditorCustomization"
+
 TSharedRef<IDetailCustomization> FSettingsEditorCustomization::MakeInstance()
 {
 	return MakeShared<FSettingsEditorCustomization>();
@@ -75,13 +77,15 @@ void FSettingsEditorCustomization::CustomizeDetails(IDetailLayoutBuilder& InDeta
 	InDetailLayoutBuilder.GetObjectsBeingCustomized(SettingsObjects);
 	
 	ISettingsEditorModule* SettingsEditorModule = FModuleManager::GetModulePtr<ISettingsEditorModule>(TEXT("SettingsEditor"));
-	const FString SearchKey = TEXT("cvar");
 	FName SearchContext = NAME_None;
 	if (const TSharedPtr<IDetailsView> DetailsView = InDetailLayoutBuilder.GetDetailsViewSharedPtr())
 	{
 		SearchContext = DetailsView->GetIdentifier();
 	}
 
+	static const FText SearchKeyCVar = LOCTEXT("SearchKeyCVar", "CVar");
+	static const FTextFormat SearchFormat = INVTEXT("{0}={1}");
+	static const FTextFormat TokenDelimiter = INVTEXT("\"{0}\"");
 	for (const TWeakObjectPtr<UObject>& SettingsObject : SettingsObjects)
 	{
 		TStrongObjectPtr<UObject> PinnedSettingsObject = SettingsObject.Pin();
@@ -124,26 +128,29 @@ void FSettingsEditorCustomization::CustomizeDetails(IDetailLayoutBuilder& InDeta
 					PropertyHandle->CreatePropertyValueWidget()
 				];
 
-				// Allow searching of cvar in settings editor (for i.e. cvar=r.vsync)
-				Row.FilterString(FText::FromString(TEXT("cvar=") + CVar));
-
 				// Override reset to default
-				Row.OverrideResetToDefault(FResetToDefaultOverride::Create(
-					FIsResetToDefaultVisible::CreateSP(this, &FSettingsEditorCustomization::IsResetToDefaultVisible),
-					FResetToDefaultHandler::CreateSP(this, &FSettingsEditorCustomization::OnResetToDefault))
-				);
-				
+                Row.OverrideResetToDefault(FResetToDefaultOverride::Create(
+                	FIsResetToDefaultVisible::CreateSP(this, &FSettingsEditorCustomization::IsResetToDefaultVisible),
+                	FResetToDefaultHandler::CreateSP(this, &FSettingsEditorCustomization::OnResetToDefault))
+                );
+
+				// Allow searching of cvar in settings editor (for i.e. cvar="r.vsync")
+				FText FilterText = FText::FormatOrdered(TokenDelimiter, FText::FromString(CVar));
+
 				// Register search key and value for settings editor suggestions
 				if (SettingsEditorModule)
 				{
 					ISettingsEditorModule::FSearchTerm SearchTerm
 					{
 						.ContainerName = SearchContext,
-						.Key = SearchKey,
-						.Value = CVar
+						.Key = SearchKeyCVar.ToString(),
+						.Value = FilterText.ToString()
 					};
 					SettingsEditorModule->RegisterSearchTerm(SearchTerm);
 				}
+
+				FilterText = FText::FormatOrdered(SearchFormat, SearchKeyCVar.ToLower(), FilterText);
+				Row.FilterString(FilterText);
 			}
 			else
 			{
@@ -326,3 +333,5 @@ void FSettingsEditorCustomization::ResetDefaultPropertyValues(IDetailLayoutBuild
 		DefaultPropertyValues.Add(PropertyHandle->GetProperty()->GetFName(), DefaultValue);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

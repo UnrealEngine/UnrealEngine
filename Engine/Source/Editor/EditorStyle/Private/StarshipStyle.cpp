@@ -2731,6 +2731,27 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 			Set("ViewportToolbar.SplitComboButton", SplitComboButton);
 		}
 
+		// Variant with no background
+		{
+			FToolBarStyle ViewportToolbarNoBackground(ViewportToolbarStyle);
+			ViewportToolbarNoBackground.SetBackground(FSlateNoResource());
+			ViewportToolbarNoBackground.BackgroundPadding = FMargin(0.f);
+			Set("NoBackgroundViewportToolbar", ViewportToolbarNoBackground);
+			Set("NoBackgroundViewportToolbar.Button.Start", ButtonStyleStart);
+            Set("NoBackgroundViewportToolbar.Button.Middle", ButtonStyleMiddle);
+            Set("NoBackgroundViewportToolbar.Button.End", ButtonStyleEnd);
+            
+            Set("NoBackgroundViewportToolbar.ToggleButton.Start", ToggleButtonStyleStart);
+            Set("NoBackgroundViewportToolbar.ToggleButton.Middle", ToggleButtonStyleMiddle);
+            Set("NoBackgroundViewportToolbar.ToggleButton.End", ToggleButtonStyleEnd);
+            
+            // Ensure split buttons don't have rounded corners on the inside
+            Set("NoBackgroundViewportToolbar.SplitToggleButton", ToggleButtonStyleStart);
+            FComboButtonStyle SplitComboButton = ViewportToolbarStyle.ComboButtonStyle;
+            SplitComboButton.ButtonStyle = ButtonStyleEnd;
+            Set("NoBackgroundViewportToolbar.SplitComboButton", SplitComboButton);
+		}
+
 		// Special styling for top-level raised buttons.
 		FToolBarStyle ViewportToolbarRaisedStyle = ViewportToolbarStyle;
 		{

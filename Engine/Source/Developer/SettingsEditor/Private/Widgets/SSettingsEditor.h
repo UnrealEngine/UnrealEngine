@@ -11,7 +11,6 @@
 #include "Layout/Visibility.h"
 #include "Misc/NotifyHook.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Widgets/SWidget.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SOverlay.h"
 
@@ -19,8 +18,12 @@ class IDetailsView;
 class SAssetSearchBox;
 class SScrollBox;
 class SVerticalBox;
+class USettingsEditorMenuContext;
+class UToolMenu;
+enum class ECheckBoxState : uint8;
 struct FAssetSearchBoxSuggestion;
 struct FPropertyChangedEvent;
+struct FToolMenuEntry;
 
 /**
  * Implements an editor widget for settings.
@@ -88,6 +91,8 @@ protected:
 
 
 private:
+	static void FillSettingsFiltersSection(UToolMenu* InMenu);
+	static FToolMenuEntry CreateFiltersCheckboxEntry(const USettingsEditorMenuContext* InContext, const FString& InKey, const TSet<FString>& InValues);
 
 	/** Callback for when the user's culture has changed. */
 	void HandleCultureChanged();
@@ -133,10 +138,10 @@ private:
 	void OnSearchTextCommitted(const FText& InText, ETextCommit::Type InType);
 	void OnAssetSearchSuggestionFilter(const FText& InText, TArray<FAssetSearchBoxSuggestion>& OutSuggestion, FText& OutText);
 	FText OnAssetSearchSuggestionChosen(const FText& InText, const FString& InSuggestion);
-	void HandleSearchTermsChanged(const ISettingsEditorModule::FSearchTerm& InNewSearchTerm);
-	
-	ECheckBoxState IsSearchFilterButtonActive(FString InFilter) const;
-	void OnSearchFilterButtonClicked(ECheckBoxState InState, FString InFilter);
+
+	void ToggleSearchFilterAction(FString InFilter);
+	ECheckBoxState IsSearchFilterActive(FString InFilter, bool bInStrictCompare);
+	void SetSearchFilter(FString InSearchTerm);
 
 	/** Holds the vertical box for settings categories. */
 	TSharedPtr<SVerticalBox> CategoriesBox;
@@ -164,10 +169,4 @@ private:
 
 	/** Actual search box with suggestions */
 	TSharedPtr<SAssetSearchBox> SearchBox;
-
-	/** Used to store quick filters checkboxes representing the keys of the suggestions (cvar, keybind, ...) */
-	TSharedPtr<SScrollBox> SearchFiltersBox;
-	
-	/** Used to keep track of the search filters added */
-	TSet<FString> QuickSearchFiltersAdded;
 };
