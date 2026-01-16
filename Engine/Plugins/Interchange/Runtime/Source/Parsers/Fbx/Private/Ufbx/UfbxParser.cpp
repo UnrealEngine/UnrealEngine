@@ -49,13 +49,16 @@ FUfbxParser::FUfbxParser(TWeakObjectPtr<UInterchangeResultsContainer> InResultsC
 		NodeNames.bUseNodeRules = true;
 
 		BoneNames.DefaultName = TEXT("Node");
+		BoneNames.bUseNCL = false;
 		BoneNames.bIsJoint = true;
 
 		MeshNames.DefaultName = TEXT("Mesh");
 
 		CameraNames.DefaultName = TEXT("Camera");
+		CameraNames.bUseNCL = false;
 
 		LightNames.DefaultName =  TEXT("Light");
+		LightNames.bUseNCL = false;
 
 		MaterialNames.DefaultName = TEXT("Material");
 

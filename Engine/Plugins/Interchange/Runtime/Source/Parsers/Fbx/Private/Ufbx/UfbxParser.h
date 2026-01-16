@@ -318,8 +318,11 @@ namespace UE::Interchange::Private
 			 * @param bOverrideUseNCL whether to use '_ncl_' suffix when making unique name, or just add a number
 			 * @return 
 			 */
-			FString MakeUniqueName(const ufbx_element& Element, const FString& BaseName, bool bOverrideUseNCL=false) const 
+			FString MakeUniqueName(const ufbx_element& Element, const FString& BaseName) const 
 			{
+
+				bool bOverrideUseNCL = BaseName.IsEmpty();
+
 				// Fix base name, non-node elements might need to have namespace removed
 				const FString FixedBaseName = [&]
 					{

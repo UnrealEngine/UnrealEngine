@@ -708,22 +708,14 @@ namespace UE::Interchange::Private
 		{
 			FString BaseName = Parser.GetElementNameRaw(Node->element);
 
-			bool bUseNCL = false;
 
-			if (BaseName.IsEmpty())
+			if (Node->is_root)
 			{
-				if (Node->is_root)
-				{
-					// ufbx doesn't forcefully initialize root node name, so in case it's empty - set it
-					BaseName = TEXT("RootNode");
-				}
-				else
-				{
-					bUseNCL = true;
-				}
+				// ufbx doesn't forcefully initialize root node name, so in case it's empty - set it
+				BaseName = TEXT("RootNode");
 			}
 
-			Parser.NodeNames.MakeUniqueName(Node->element, BaseName, bUseNCL);
+			Parser.NodeNames.MakeUniqueName(Node->element, BaseName);
 		}
 
 		TArray<UnrealNodeInfo> UnrealNodeInfos;
