@@ -54,9 +54,6 @@ private:
 	/** Callback when one or more assets are selected in the asset picker as a reference to add to the track */
 	void OnAssetEnterPressedAsReference(const TArray<FAssetData>& AssetData, UMovieSceneSubAssemblyTrack* Track);
 
-	/** Creates a new empty Assembly (no schema) and adds it to the Track */
-	void AddEmptySequence(UMovieSceneSubAssemblyTrack* Track);
-
-	/** Creates a new CineAssembly and initializes it using the input Template object, which can be null */
-	UCineAssembly* CreateCineAssemblyFromTemplate(UObject* TemplateObject);
+	/** Creates and adds a new sequence to the input Track, then finds the newly created SubAssemblySection and assigns the input TemplateObject to it */
+	void AddNewSequenceToTrack(UMovieSceneSubAssemblyTrack* Track, UObject* TemplateObject);
 };
