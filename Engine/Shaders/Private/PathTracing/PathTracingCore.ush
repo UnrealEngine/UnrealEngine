@@ -71,7 +71,6 @@ uint MISMode;
 uint VolumeMISMode;
 
 uint ApproximateCaustics;
-uint EnableCameraBackfaceCulling;
 uint SamplerType;
 uint EnableDBuffer;
 uint ApplyDiffuseSpecularOverrides;
@@ -474,7 +473,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 {
 	const bool bIsCameraRay = Bounce == 0;
 	const bool bLastBounce = Bounce == MaxBounces;
-	const uint RayFlags = bIsCameraRay && EnableCameraBackfaceCulling ? RAY_FLAG_CULL_BACK_FACING_TRIANGLES : 0;
+	const uint RayFlags = bIsCameraRay ? RAY_FLAG_CULL_BACK_FACING_TRIANGLES : 0;
 	const bool bUseCameraRayType = !PathState.HasMadeContributionScatter();
 	uint InstanceInclusionMask = bUseCameraRayType ? PATHTRACER_MASK_CAMERA : PATHTRACER_MASK_INDIRECT;
 	if (length2(PathState.Ray.Origin) < Pow2(PATH_TRACING_SKIP_HAIR_DISTANCE))

@@ -129,7 +129,6 @@ static const uint MaxBounces = 32;
 static const uint MISMode = 2;
 
 static const uint ApproximateCaustics = 1;
-static const uint EnableCameraBackfaceCulling = 0;
 static const uint EnableEmissive = 1;
 static const float MaxNormalBias = 0.1;
 
@@ -159,7 +158,7 @@ bool IsInvalidSurfaceHit(FPathTracingPayload Payload)
 
 FPathTracingPayload TraceTransparentRay(FRayDesc Ray, bool IsCameraRay, bool LastBounce, bool IncludeEmission, uint2 LaunchIndex, uint NumLights, inout RandomSequence RandSequence, inout float3 PathThroughput, inout float3 Radiance)
 {
-	const uint RayFlags = IsCameraRay && EnableCameraBackfaceCulling ? RAY_FLAG_CULL_BACK_FACING_TRIANGLES : 0;
+	const uint RayFlags = 0;
 	const uint MissShaderIndex = 0;
 	float SelectionWeightSum = 0;
 	float3 PayloadThroughput = PathThroughput;
