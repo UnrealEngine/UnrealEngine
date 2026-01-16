@@ -459,10 +459,10 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 		// Store the stop replication reason
 		ObjectData.InternalDetachReason = EInternalDetachReason::Normal;
 
-		if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::Migrated))
+		if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::ProxyReuse))
 		{
-			ObjectData.CloseReason = ECloseReplicationReason::Migrated;
-			ObjectData.InternalDetachReason = EInternalDetachReason::Migrated;
+			ObjectData.CloseReason = ECloseReplicationReason::ProxyReuse;
+			ObjectData.InternalDetachReason = EInternalDetachReason::ProxyReuse;
 		}
 
 		if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::TearOff))

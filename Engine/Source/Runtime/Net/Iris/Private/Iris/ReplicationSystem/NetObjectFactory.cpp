@@ -190,11 +190,6 @@ const TCHAR* LexToString(UE::Net::EDetachReason Reason)
 			return TEXT("TornOff");
 		} break;
 
-		case EDetachReason::Migrated:
-		{
-			return TEXT("Migrated");
-		} break;
-
 		case EDetachReason::RootObjectStillRelevant:
 		{
 			return TEXT("RootObjectStillRelevant");

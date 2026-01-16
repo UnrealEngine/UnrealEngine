@@ -207,8 +207,8 @@ UE_NET_TEST_FIXTURE(FReplicationSystemProxyTestFixture, ReuseObjectPropertyRepli
 	UE_NET_ASSERT_EQ(Server1RootObject->NetRefHandle.GetId(), Server2RootObject->NetRefHandle.GetId());
 	UE_NET_ASSERT_EQ(Server1SubObject->NetRefHandle.GetId(), Server2SubObject->NetRefHandle.GetId());
 
-	Server1->DestroyObject(Server1SubObject, EEndReplicationFlags::Migrated);
-	Server1->DestroyObject(Server1RootObject, EEndReplicationFlags::Migrated);
+	Server1->DestroyObject(Server1SubObject, EEndReplicationFlags::ProxyReuse);
+	Server1->DestroyObject(Server1RootObject, EEndReplicationFlags::ProxyReuse);
 	Server1RootObject = nullptr;
 	Server1SubObject = nullptr;
 
@@ -325,8 +325,10 @@ UE_NET_TEST_FIXTURE(FReplicationSystemProxyTestFixture, ReuseObjectDestruction)
 	UE_NET_ASSERT_EQ(Server1RootObject->NetRefHandle.GetId(), Server2RootObject->NetRefHandle.GetId());
 	UE_NET_ASSERT_EQ(Server1SubObject->NetRefHandle.GetId(), Server2SubObject->NetRefHandle.GetId());
 
-	Server1->DestroyObject(Server1RootObject, EEndReplicationFlags::Migrated);
+	Server1->DestroyObject(Server1SubObject, EEndReplicationFlags::ProxyReuse);
+	Server1->DestroyObject(Server1RootObject, EEndReplicationFlags::ProxyReuse);
 	Server1RootObject = nullptr;
+	Server1SubObject = nullptr;
 
 	// Send and deliver packet, servers -> proxy
 	UpdateAndSendServerToAllProxies(Server1);

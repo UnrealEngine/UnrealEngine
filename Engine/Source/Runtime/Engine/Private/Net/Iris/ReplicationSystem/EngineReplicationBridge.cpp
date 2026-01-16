@@ -651,14 +651,14 @@ EEndReplicationFlags UEngineReplicationBridge::ConvertToEndReplicationFlags(UE::
 	using namespace UE::Net;
 
 	EEndReplicationFlags EndReplicationFlags = EEndReplicationFlags::None;
-	if (StopReplicatingReason == EStopReplicatingReason::Destroyed || StopReplicatingReason == EStopReplicatingReason::Migrated)
+	if (StopReplicatingReason == EStopReplicatingReason::Destroyed || StopReplicatingReason == EStopReplicatingReason::ProxyReuse)
 	{
 		EndReplicationFlags |= EEndReplicationFlags::Destroy | EEndReplicationFlags::DestroyNetHandle | EEndReplicationFlags::ClearNetPushId;
 	}
 	
-	if (StopReplicatingReason == EStopReplicatingReason::Migrated)
+	if (StopReplicatingReason == EStopReplicatingReason::ProxyReuse)
 	{
-		EndReplicationFlags |= EEndReplicationFlags::Migrated;
+		EndReplicationFlags |= EEndReplicationFlags::ProxyReuse;
 	}
 
 	// If we are shutting down we do not need to validate that we are not detaching remote instances by accident.

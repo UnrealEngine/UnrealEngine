@@ -985,9 +985,10 @@ UE::Net::EDetachReason ConvertDetachReasonFromInternalToPublic(UE::Net::Private:
 			return EDetachReason::StaticDestroyed;
 		} break;
 
-		case EInternalDetachReason::Migrated:
+		case EInternalDetachReason::ProxyReuse:
 		{
-			return EDetachReason::Migrated;
+			// ProxyReuse isn't currently exposed to factories
+			ensureMsgf(false, TEXT("ProxyReuse isn't a public DetachReason"));
 		} break;
 
 		case EInternalDetachReason::TornOff:
@@ -1061,41 +1062,45 @@ void UObjectReplicationBridge::DestroyNetObjectFromRemote(UE::Net::Private::FInt
 		}
 	}
 
-	// Convert from internal to public reason
-	EDetachReason PublicDetachReason = ConvertDetachReasonFromInternalToPublic(InternalDetachReason);
-
-	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("DestroyNetObjectFromRemote for %s | InternalReason: %s | PublicReason: %s |  DestroyReason: %s | DestroyFlags: %s "), *NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex), LexToString(InternalDetachReason), LexToString(PublicDetachReason), LexToString(DestroyReason), LexToString(DestroyFlags) );
-
-	const FNetRefHandle DestroyedObjectHandle = ObjectData.RefHandle;
-	ensureMsgf(DestroyedObjectHandle.IsValid(), TEXT("Object with InternalIndex assigned an invalid handle: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex));
-	if (!DestroyedObjectHandle.IsValid())
+	// Reused objects need to keep the Handle->Pointer binding alive since proxies reuse pointers instead of recreating them. This won't be required in the future if proxies simply do not instantiate a local instance and use protocol data directly.
+	if (InternalDetachReason != EInternalDetachReason::ProxyReuse)
 	{
-		return;
-	}
+		// Convert from internal to public reason
+		EDetachReason PublicDetachReason = ConvertDetachReasonFromInternalToPublic(InternalDetachReason);
 
-	if (UE::Net::IsUsingNewDetachAPI() == false)
-	{
-		// if a root object is detaching, we want to detach all subobjects first to ensure we execute expected callbacks
-		// We keep tracking them internally
-		if (ObjectData.IsRootObject())
+		UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("DestroyNetObjectFromRemote for %s | InternalReason: %s | PublicReason: %s |  DestroyReason: %s | DestroyFlags: %s "), *NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex), LexToString(InternalDetachReason), LexToString(PublicDetachReason), LexToString(DestroyReason), LexToString(DestroyFlags));
+
+		const FNetRefHandle DestroyedObjectHandle = ObjectData.RefHandle;
+		ensureMsgf(DestroyedObjectHandle.IsValid(), TEXT("Object with InternalIndex assigned an invalid handle: %s"), *NetRefHandleManager->PrintObjectFromIndex(InternalObjectIndex));
+		if (!DestroyedObjectHandle.IsValid())
 		{
-			DetachSubObjectInstancesFromRemote(InternalObjectIndex, DestroyReason, DestroyFlags);
+			return;
 		}
-		
-		// Tell factories to take care of the detached object.
-		DetachInstanceFromRemote(DestroyedObjectHandle, DestroyReason, DestroyFlags, ObjectData.NetFactoryId);
-	}
-	else
-	{
-		if (ObjectData.IsRootObject())
+
+		if (UE::Net::IsUsingNewDetachAPI() == false)
 		{
-			//TODO: Test how Iris behaves if a subobject is destroyed with a different reason (tearoff, etc.) from it's root object and we receive both the destruction messages at the same or different time.
-			//It feels like the root object reason migh always have priority over everything else ?
-			DetachRootObjectFromRemote(DestroyedObjectHandle, PublicDetachReason, ObjectData.NetFactoryId);
+			// if a root object is detaching, we want to detach all subobjects first to ensure we execute expected callbacks
+			// We keep tracking them internally
+			if (ObjectData.IsRootObject())
+			{
+				DetachSubObjectInstancesFromRemote(InternalObjectIndex, DestroyReason, DestroyFlags);
+			}
+
+			// Tell factories to take care of the detached object.
+			DetachInstanceFromRemote(DestroyedObjectHandle, DestroyReason, DestroyFlags, ObjectData.NetFactoryId);
 		}
 		else
 		{
-			DetachSubObjectFromRemote(DestroyedObjectHandle, PublicDetachReason, ObjectData.NetFactoryId);
+			if (ObjectData.IsRootObject())
+			{
+				//TODO: Test how Iris behaves if a subobject is destroyed with a different reason (tearoff, etc.) from it's root object and we receive both the destruction messages at the same or different time.
+				//It feels like the root object reason migh always have priority over everything else ?
+				DetachRootObjectFromRemote(DestroyedObjectHandle, PublicDetachReason, ObjectData.NetFactoryId);
+			}
+			else
+			{
+				DetachSubObjectFromRemote(DestroyedObjectHandle, PublicDetachReason, ObjectData.NetFactoryId);
+			}
 		}
 	}
 
@@ -1404,7 +1409,7 @@ void UObjectReplicationBridge::DetachRootObjectFromRemote(FNetRefHandle RootObje
 			// The deprecated functions would only be called if these conditions are met.
 			const bool bCallDeprecatedFunctions = SubObjectDestroyContext.DestroyedInstance != nullptr &&
 											SubObjectDestroyContext.RootObject != nullptr &&
-											DestroyReason != EReplicationBridgeDestroyInstanceReason::Migrated;
+											DestroyReason != EReplicationBridgeDestroyInstanceReason::ProxyReuse;
 			if (bCallDeprecatedFunctions)
 			{
 				RootObjectFactory->SubObjectDetachedFromReplication(SubObjectDestroyContext);
@@ -1420,26 +1425,23 @@ void UObjectReplicationBridge::DetachRootObjectFromRemote(FNetRefHandle RootObje
 			.Reason = DetachReason,
 		};
 
-		if (DetachReason != EDetachReason::Migrated)
+		// Tell the root object he will lose this subobject
+		RootObjectFactory->SubObjectDetachedFromReplication(DetachContext, SubObjectDetachContext);
+
+		// Now ask the subobject's factory to handle the detachment
+		if (UNetObjectFactory* SubObjectFactory = GetNetFactory(SubObjectData.NetFactoryId))
 		{
-			// Tell the root object he will lose this subobject
-			RootObjectFactory->SubObjectDetachedFromReplication(DetachContext, SubObjectDetachContext);
-
-			// Now ask the subobject's factory to handle the detachment
-			if (UNetObjectFactory* SubObjectFactory = GetNetFactory(SubObjectData.NetFactoryId))
+			/*PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			if (bCallDeprecatedFunctions)
 			{
-				/*PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				if (bCallDeprecatedFunctions)
-				{
-					SubObjectFactory->DetachedFromReplication(SubObjectDestroyContext);
-				}
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS*/
-
-				SubObjectFactory->DetachedFromReplication(DetachContext, SubObjectDetachContext);
+				SubObjectFactory->DetachedFromReplication(SubObjectDestroyContext);
 			}
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS*/
 
-			UnregisterInstance(SubObjectHandle);
+			SubObjectFactory->DetachedFromReplication(DetachContext, SubObjectDetachContext);
 		}
+
+		UnregisterInstance(SubObjectHandle);
 	}
 
 	// Now that subobjects have been detached, handle the root object itself
@@ -1456,7 +1458,7 @@ void UObjectReplicationBridge::DetachRootObjectFromRemote(FNetRefHandle RootObje
 			.DestroyFlags = DestroyFlags,
 		};
 		if (DestroyContext.DestroyedInstance != nullptr &&
-			DestroyReason != EReplicationBridgeDestroyInstanceReason::Migrated)
+			DestroyReason != EReplicationBridgeDestroyInstanceReason::ProxyReuse)
 		{
 			RootObjectFactory->DetachedFromReplication(DestroyContext);
 		}
@@ -1470,12 +1472,6 @@ void UObjectReplicationBridge::DetachRootObjectFromRemote(FNetRefHandle RootObje
 		.DetachedObjectHandle = RootObjectHandle,
 		.Reason = DetachReason,
 	};
-
-	// Migrated objects need to keep the Handle->Pointer binding alive since proxies reuse pointers instead of recreating them. This won't be required in the future if proxies simply do not instantiate a local instance and use protocol data directly.
-	if (DetachReason == EDetachReason::Migrated)
-	{
-		return;
-	}
 
 	RootObjectFactory->DetachedFromReplication(DetachContext, {});
 
@@ -1559,7 +1555,7 @@ void UObjectReplicationBridge::DetachSubObjectFromRemote(FNetRefHandle DetachedS
 			const bool bCallDeprecatedFunctions =
 				SubObjectDestroyContext.DestroyedInstance != nullptr &&
 				SubObjectDestroyContext.RootObject != nullptr &&
-				DestroyReason != EReplicationBridgeDestroyInstanceReason::Migrated;
+				DestroyReason != EReplicationBridgeDestroyInstanceReason::ProxyReuse;
 			if (bCallDeprecatedFunctions)
 			{
 				RootObjectFactory->SubObjectDetachedFromReplication(SubObjectDestroyContext);
@@ -1569,12 +1565,6 @@ void UObjectReplicationBridge::DetachSubObjectFromRemote(FNetRefHandle DetachedS
 		*/
 
 		RootObjectFactory->SubObjectDetachedFromReplication(DetachContext, SubObjectDetachContext);
-	}
-
-	// Migrated objects need to keep the Handle->Pointer binding alive since proxies reuse pointers instead of recreating them. This won't be required in the future if proxies simply do not instantiate a local instance and use protocol data directly.
-	if (DetachReason == EDetachReason::Migrated)
-	{
-		return;
 	}
 
 	SubObjectFactory->DetachedFromReplication(DetachContext, SubObjectDetachContext);
@@ -1625,7 +1615,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Now ask the object's factory to handle the detachment
 		if (ensureMsgf(NetFactoryId != InvalidNetObjectFactoryId, TEXT("Received invalid netfactory for %s: %s"), *Handle.ToString(), *GetPathNameSafe(DestroyContext.DestroyedInstance)))
 		{
-			if (DestroyReason != EReplicationBridgeDestroyInstanceReason::Migrated)
+			if (DestroyReason != EReplicationBridgeDestroyInstanceReason::ProxyReuse)
 			{
 				if (UNetObjectFactory* Factory = GetNetFactory(NetFactoryId))
 				{
@@ -1636,7 +1626,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	if (DestroyReason != EReplicationBridgeDestroyInstanceReason::Migrated)
+	if (DestroyReason != EReplicationBridgeDestroyInstanceReason::ProxyReuse)
 	{
 		UnregisterInstance(Handle);
 	}

@@ -631,9 +631,9 @@ void FReplicationReader::EndReplication(FInternalNetRefIndex InternalIndex, bool
 	{
 		DestroyReason = EReplicationBridgeDestroyInstanceReason::TearOff;
 	}
-	else if (CloseReason == ECloseReplicationReason::Migrated)
+	else if (CloseReason == ECloseReplicationReason::ProxyReuse)
 	{
-		DestroyReason = EReplicationBridgeDestroyInstanceReason::Migrated;
+		DestroyReason = EReplicationBridgeDestroyInstanceReason::ProxyReuse;
 	}
 	else if (bDestroyInstance)
 	{

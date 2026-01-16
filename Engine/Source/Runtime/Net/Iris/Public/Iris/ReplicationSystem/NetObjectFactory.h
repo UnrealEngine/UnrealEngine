@@ -39,9 +39,6 @@ enum class EDetachReason : uint32
 	/** Object is being torn off permanently */
 	TornOff,
 
-	/** Object is migrating */
-	Migrated,
-
 	/** Special entry used in FSubObjectDetachContext when the root object stays relevant. */
 	RootObjectStillRelevant,
 

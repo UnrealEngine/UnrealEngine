@@ -40,8 +40,8 @@ enum class EStopReplicatingReason : uint32
 	RemovedFromWorld,
 	/** When the application is being exited. */
 	Quit,
-	/** When an actor is moved from one game server to another. */
-	Migrated,
+	/** An object is removed from a server but the client should keep it and maintain its internal data, expecting to receive object updates from another server later. Only supported by clients with replication systems configured to use UE::Net::EProxyType::Backend. */
+	ProxyReuse,
 };
 
 ENGINE_API const TCHAR* LexToString(EStopReplicatingReason Reason);

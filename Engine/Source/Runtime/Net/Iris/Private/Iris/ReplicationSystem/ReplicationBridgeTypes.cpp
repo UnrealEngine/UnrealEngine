@@ -42,10 +42,10 @@ FString LexToString(EEndReplicationFlags EndReplicationFlags)
 		if (!Flags.IsEmpty()) { Flags += TEXT(','); };
 		Flags += TEXT("SkipPendingEndReplicationValidation");
 	}
-	if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::Migrated))
+	if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::ProxyReuse))
 	{
 		if (!Flags.IsEmpty()) { Flags += TEXT(','); };
-		Flags += TEXT("Migrated");
+		Flags += TEXT("ProxyReuse");
 	}
 	if (EnumHasAnyFlags(EndReplicationFlags, EEndReplicationFlags::AllowAsyncStopReplication))
 	{
@@ -72,9 +72,9 @@ const TCHAR* LexToString(EReplicationBridgeDestroyInstanceReason Reason)
 	{
 		return TEXT("Destroy");
 	}
-	case EReplicationBridgeDestroyInstanceReason::Migrated:
+	case EReplicationBridgeDestroyInstanceReason::ProxyReuse:
 	{
-		return TEXT("Migrated");
+		return TEXT("ProxyReuse");
 	}
 	default:
 	{

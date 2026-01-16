@@ -70,8 +70,8 @@ ENUM_CLASS_FLAGS(ERemoveDependentObjectFlags);
 enum class ECloseReplicationReason : uint8
 {
 	None = 0,
-	/** When an actor is migrated from one game server to another. */
-	Migrated = 1U,
+	/** An object is removed from a server but the client should keep it and maintain its internal data, expecting to receive object updates from another server later. Only supported by clients with replication systems configured to use UE::Net::EProxyType::Backend. */
+	ProxyReuse = 1U,
 	/** The number of bits required to hold the largest value above. */
 	MaxBits = 1U
 };

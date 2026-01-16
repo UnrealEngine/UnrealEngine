@@ -30,8 +30,8 @@ enum class EInternalDetachReason : uint8
 	NotRelevant,
 	/** When a stable replicated object is destroyed even when the client loads it locally. */
 	StaticDestroyed,
-	/** When a replicated object is migrated from one game server to another. */
-	Migrated,
+	/** An object is removed from a server but the client should keep it and maintain its internal data, expecting to receive object updates from another server later. Only supported by clients with replication systems configured to use UE::Net::EProxyType::Backend. */
+	ProxyReuse,
 	/** When a replicated object is torn off by the authority. */
 	TornOff,
 	/** Add new entries above this one. */

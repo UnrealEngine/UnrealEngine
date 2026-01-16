@@ -1360,7 +1360,7 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 		if (MigrationSendType == EObjectMigrationSendType::ReassignOwnership)
 		{
 			FStopReplicatingActorParams StopRepParams(EEndPlayReason::Destroyed);
-			StopRepParams.StopReplicatingReason = UE::Net::EStopReplicatingReason::Migrated;
+			StopRepParams.StopReplicatingReason = UE::Net::EStopReplicatingReason::ProxyReuse;
 			UE::Net::FDeferredReplicationSystemCalls::StopReplicatingActorDefer(this, StopRepParams);
 		}
 	}

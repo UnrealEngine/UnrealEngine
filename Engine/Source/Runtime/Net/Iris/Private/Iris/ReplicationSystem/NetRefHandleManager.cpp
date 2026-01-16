@@ -52,8 +52,8 @@ const TCHAR* LexToString(EInternalDetachReason DetachReason)
 			return TEXT("NotRelevant");
 		case EInternalDetachReason::StaticDestroyed:
 			return TEXT("StaticDestroyed");
-		case EInternalDetachReason::Migrated:
-			return TEXT("Migrated");
+		case EInternalDetachReason::ProxyReuse:
+			return TEXT("ProxyReuse");
 		case EInternalDetachReason::TornOff:
 			return TEXT("TornOff");
 		case EInternalDetachReason::Max:

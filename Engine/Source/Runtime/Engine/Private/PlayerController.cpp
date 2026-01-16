@@ -5082,7 +5082,7 @@ void APlayerController::PostMigrate(const FUObjectMigrationContext& MigrationCon
 		if (NetDriver->GetReplicationSystem())
 		{
 			FStopReplicatingActorParams StopRepParams(EEndPlayReason::Destroyed);
-			StopRepParams.StopReplicatingReason = UE::Net::EStopReplicatingReason::Migrated;
+			StopRepParams.StopReplicatingReason = UE::Net::EStopReplicatingReason::ProxyReuse;
 			UE::Net::FDeferredReplicationSystemCalls::StopReplicatingActorDefer(Actor, StopRepParams);
 		}
 		else
