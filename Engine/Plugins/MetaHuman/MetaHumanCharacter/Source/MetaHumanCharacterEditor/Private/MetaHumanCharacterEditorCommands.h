@@ -118,3 +118,27 @@ public:
 	TSharedPtr<FUICommandInfo> LoadPipelineTools;
 	TSharedPtr<FUICommandInfo> BeginPipelineTool;
 };
+
+class FMetaHumanCharacterEditorViewportToolbarCommands : public TCommands<FMetaHumanCharacterEditorViewportToolbarCommands>
+{
+public:
+	FMetaHumanCharacterEditorViewportToolbarCommands();
+
+	virtual void RegisterCommands() override;
+
+	TSharedPtr<FUICommandInfo> PerspectiveProjection;
+	TSharedPtr<FUICommandInfo> OrthographicProjection;
+
+	TSharedPtr<FUICommandInfo> FocusFace;
+	TSharedPtr<FUICommandInfo> FocusBody;
+	TSharedPtr<FUICommandInfo> FocusFar;
+
+	TSharedPtr<FUICommandInfo> OrthoTop;
+	TSharedPtr<FUICommandInfo> OrthoBottom;
+	TSharedPtr<FUICommandInfo> OrthoLeft;
+	TSharedPtr<FUICommandInfo> OrthoRight;
+	TSharedPtr<FUICommandInfo> OrthoFront;
+	TSharedPtr<FUICommandInfo> OrthoBack;
+
+
+};

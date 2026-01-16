@@ -161,6 +161,7 @@ void FMetaHumanCharacterEditorModule::StartupModule()
 	FMetaHumanCharacterEditorCommands::Register();
 	FMetaHumanCharacterEditorDebugCommands::Register();
 	FMetaHumanCharacterEditorToolCommands::Register();
+	FMetaHumanCharacterEditorViewportToolbarCommands::Register();
 
 	FMetaHumanCharacterEditorStyle::Register();
 
@@ -175,6 +176,7 @@ void FMetaHumanCharacterEditorModule::ShutdownModule()
 	FMetaHumanCharacterEditorCommands::Unregister();
 	FMetaHumanCharacterEditorDebugCommands::Unregister();
 	FMetaHumanCharacterEditorToolCommands::Unregister();
+	FMetaHumanCharacterEditorViewportToolbarCommands::Unregister();
 	FMetaHumanCharacterEditorStyle::Unregister();
 	if (UObjectInitialized())
 	{

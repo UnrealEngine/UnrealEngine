@@ -8,6 +8,7 @@
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEditorStyle.h"
+#include "MetaHumanCharacterEditorCommands.h"
 
 #include "EditorViewportCommands.h"
 #include "Widgets/Layout/SBox.h"
@@ -44,6 +45,7 @@ TSharedPtr<SWidget> SMetaHumanCharacterEditorViewport::BuildViewportToolbar()
 
 		// Add the right-aligned part of the viewport toolbar.
 		{
+		// TODO: Switch to AddSubmenu calls because we don't need dynamic entries for no reason
 			FToolMenuSection& RightSection = ViewportToolbarMenu->AddSection("Right");
 			RightSection.Alignment = EToolMenuSectionAlign::Last;
 			RightSection.AddEntry(CreatePreviewMaterialSubmenu());
@@ -74,6 +76,100 @@ TSharedPtr<SWidget> SMetaHumanCharacterEditorViewport::BuildViewportToolbar()
 TSharedRef<FMetaHumanCharacterViewportClient> SMetaHumanCharacterEditorViewport::GetMetaHumanCharacterEditorViewportClient() const
 {
 	return StaticCastSharedPtr<FMetaHumanCharacterViewportClient>(Client).ToSharedRef();
+}
+
+void SMetaHumanCharacterEditorViewport::BindCommands()
+{
+ 	const FMetaHumanCharacterEditorViewportToolbarCommands& Commands = FMetaHumanCharacterEditorViewportToolbarCommands::Get();
+
+	CommandList->MapAction(
+		Commands.PerspectiveProjection,
+		FExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorViewport::SetProjectionPerspective),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SMetaHumanCharacterEditorViewport::IsProjectionChecked, EMetaHumanCharacterProjectionMode::Perspective)
+	);
+
+	CommandList->MapAction(
+		Commands.OrthographicProjection,
+		FExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorViewport::SetProjectionOrthographic),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SMetaHumanCharacterEditorViewport::IsProjectionChecked, EMetaHumanCharacterProjectionMode::Orthographic)
+	);
+
+	CommandList->MapAction(
+		Commands.FocusFace,
+		FExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorViewport::FocusOnFrame, EMetaHumanCharacterCameraFrame::Face),
+		FCanExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorViewport::IsProjectionChecked, EMetaHumanCharacterProjectionMode::Perspective)
+	);
+	CommandList->MapAction(
+		Commands.FocusBody,
+		FExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorViewport::FocusOnFrame, EMetaHumanCharacterCameraFrame::Body),
+		FCanExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorViewport::IsProjectionChecked, EMetaHumanCharacterProjectionMode::Perspective)
+	);
+	CommandList->MapAction(
+		Commands.FocusFar,
+		FExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorViewport::FocusOnFrame, EMetaHumanCharacterCameraFrame::Far),
+		FCanExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorViewport::IsProjectionChecked, EMetaHumanCharacterProjectionMode::Perspective)
+	);
+
+	auto MapOrtho = [&](TSharedPtr<FUICommandInfo> Cmd, EMetaHumanCharacterCameraOrthoView View)
+		{
+			CommandList->MapAction(
+				Cmd,
+				FExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorViewport::SetOrthoView, View),
+				FCanExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorViewport::IsProjectionChecked, EMetaHumanCharacterProjectionMode::Orthographic),
+				FIsActionChecked::CreateSP(this, &SMetaHumanCharacterEditorViewport::IsOrthoViewChecked, View)
+			);
+		};
+
+	MapOrtho(Commands.OrthoTop, EMetaHumanCharacterCameraOrthoView::Top);
+	MapOrtho(Commands.OrthoBottom, EMetaHumanCharacterCameraOrthoView::Bottom);
+	MapOrtho(Commands.OrthoLeft, EMetaHumanCharacterCameraOrthoView::Left);
+	MapOrtho(Commands.OrthoRight, EMetaHumanCharacterCameraOrthoView::Right);
+	MapOrtho(Commands.OrthoFront, EMetaHumanCharacterCameraOrthoView::Front);
+	MapOrtho(Commands.OrthoBack, EMetaHumanCharacterCameraOrthoView::Back);
+
+	SAssetEditorViewport::BindCommands();
+}
+
+void SMetaHumanCharacterEditorViewport::SetProjectionPerspective()
+{
+	GetMetaHumanCharacterEditorViewportClient()->SwitchProjection(EMetaHumanCharacterProjectionMode::Perspective);
+}
+
+void SMetaHumanCharacterEditorViewport::SetProjectionOrthographic()
+{
+	GetMetaHumanCharacterEditorViewportClient()->SwitchProjection(EMetaHumanCharacterProjectionMode::Orthographic);
+}
+
+void SMetaHumanCharacterEditorViewport::FocusOnFrame(EMetaHumanCharacterCameraFrame FrameToFocus)
+{
+	GetMetaHumanCharacterEditorViewportClient()->FocusOnSelectedFrame(FrameToFocus, /*bInRotate*/ true);
+}
+
+void SMetaHumanCharacterEditorViewport::SetOrthoView(EMetaHumanCharacterCameraOrthoView OrthoView)
+{
+	GetMetaHumanCharacterEditorViewportClient()->SetOrthoView(OrthoView);
+}
+
+bool SMetaHumanCharacterEditorViewport::IsProjectionChecked(EMetaHumanCharacterProjectionMode Mode) const
+{
+	if (UMetaHumanCharacter* Character = GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+	{
+		return Character->ViewportSettings.CameraMode == Mode;
+	}
+
+	return false;
+}
+
+bool SMetaHumanCharacterEditorViewport::IsOrthoViewChecked(EMetaHumanCharacterCameraOrthoView View) const
+{
+	if (UMetaHumanCharacter* Character = GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+	{
+		return Character->ViewportSettings.OrthoView == View;
+	}
+
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

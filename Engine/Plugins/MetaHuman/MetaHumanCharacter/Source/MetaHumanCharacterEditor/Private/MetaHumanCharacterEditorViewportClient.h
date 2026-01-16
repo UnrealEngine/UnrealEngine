@@ -9,6 +9,8 @@ class UMetaHumanCharacter;
 class IMetaHumanCharacterEditorActorInterface;
 enum class EMetaHumanCharacterCameraFrame : uint8;
 enum class EMetaHumanCharacterRenderingQuality : uint8;
+enum class EMetaHumanCharacterCameraOrthoView : uint8;
+enum class EMetaHumanCharacterProjectionMode : uint8;
 
 class FMetaHumanCharacterViewportClient : public FEditorViewportClient
 {
@@ -36,7 +38,9 @@ public:
 	TWeakInterfacePtr<IMetaHumanCharacterEditorActorInterface> WeakCharacterActor;
 	TWeakObjectPtr<UMetaHumanCharacter> WeakCharacter;
 
+	void SwitchProjection(EMetaHumanCharacterProjectionMode ProjectionMode);
 	void FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate);
+	void SetOrthoView(EMetaHumanCharacterCameraOrthoView OrthoView);
 	void SetAutoFocusToSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate);
 	void RescheduleFocus();
 

@@ -151,4 +151,31 @@ void FMetaHumanCharacterEditorToolCommands::GetToolDefaultObjectList(TArray<UInt
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorCostumeTool>());
 }
 
+FMetaHumanCharacterEditorViewportToolbarCommands::FMetaHumanCharacterEditorViewportToolbarCommands()
+	: TCommands<FMetaHumanCharacterEditorViewportToolbarCommands>(
+		TEXT("MetaHumanCharacterEditorViewportToolbar"),
+		LOCTEXT("MetaHumanCharacterEditorViewportToolbarCommandsContext", "MetaHumanh Character Editor Viewport Toolbar commands"),
+		NAME_None,
+		FMetaHumanCharacterEditorStyle::Get().GetStyleSetName()
+	)
+{
+}
+
+void FMetaHumanCharacterEditorViewportToolbarCommands::RegisterCommands()
+{
+	UI_COMMAND(PerspectiveProjection, "Perspective", "Use perspective projection", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(OrthographicProjection, "Orthographic", "Use orthographic projection", EUserInterfaceActionType::RadioButton, FInputChord{});
+
+	UI_COMMAND(FocusFace, "Face", "Focus camera on character face.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(FocusBody, "Body", "Focus camera on character body", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(FocusFar, "Far", "Far out look at the character", EUserInterfaceActionType::Button, FInputChord());
+
+	UI_COMMAND(OrthoTop, "Top", "Orthographic top view", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(OrthoBottom, "Bottom", "Orthographic bottom view", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(OrthoLeft, "Left", "Orthographic left view", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(OrthoRight, "Right", "Orthographic right view", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(OrthoFront, "Front", "Orthographic front view", EUserInterfaceActionType::RadioButton, FInputChord());
+	UI_COMMAND(OrthoBack, "Back", "Orthographic back view", EUserInterfaceActionType::RadioButton, FInputChord());
+}
+
 #undef LOCTEXT_NAMESPACE

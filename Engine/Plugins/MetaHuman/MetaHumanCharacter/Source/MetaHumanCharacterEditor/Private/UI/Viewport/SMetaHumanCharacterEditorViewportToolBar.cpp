@@ -17,6 +17,7 @@
 #include "MetaHumanCharacterEditorStyle.h"
 #include "SMetaHumanCharacterEditorViewport.h"
 #include "MetaHumanCharacterEditorViewportClient.h"
+#include "MetaHumanCharacterEditorCommands.h"
 
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
@@ -378,39 +379,6 @@ FToolMenuEntry CreateEnvironmentSubmenu()
 	);
 }
 
-void PopulateCameraSelectionMenu(UToolMenu* InMenu)
-{
-	TWeakPtr<SMetaHumanCharacterEditorViewport> WeakMetaHumanCharacterEditorViewport = GetMetaHumanCharacterEditorViewportFromContext(InMenu->FindContext<UUnrealEdViewportToolbarContext>());
-	if (!WeakMetaHumanCharacterEditorViewport.IsValid())
-	{
-		return;
-	}
-
-	FToolMenuSection& CameraSelectionSection = InMenu->FindOrAddSection("MetaHumanCharacterEditorViewport_CameraSelection", LOCTEXT("CameraSwitchSubmenuLabel", "Camera Switching"));
-
-	for (EMetaHumanCharacterCameraFrame FrameOption : TEnumRange<EMetaHumanCharacterCameraFrame>())
-	{
-		const bool Rotate = false;
-		CameraSelectionSection.AddMenuEntry(
-			NAME_None,
-			UEnum::GetDisplayValueAsText(FrameOption),
-			UEnum::GetDisplayValueAsText(FrameOption),
-			FSlateIcon(),
-			FUIAction(
-				FExecuteAction::CreateLambda([WeakMetaHumanCharacterEditorViewport, FrameOption]() {
-					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-					{
-						check(MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.IsValid());
-						MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->FocusOnSelectedFrame(FrameOption, /*bInRotate*/ Rotate);
-					}}),
-				FCanExecuteAction()
-			),
-			EUserInterfaceActionType::Button
-		);
-
-	}
-}
-
 FToolMenuEntry CreateCameraSelectionSubmenu()
 {
 	return FToolMenuEntry::InitDynamicEntry(
@@ -425,7 +393,10 @@ FToolMenuEntry CreateCameraSelectionSubmenu()
 					{
 						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
 						{
-							return UEnum::GetDisplayValueAsText(MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter->ViewportSettings.CameraFrame);
+							if(UMetaHumanCharacter* Character = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
+							{
+								return UEnum::GetDisplayValueAsText(Character->ViewportSettings.CameraMode);
+							}
 						}
 						return LOCTEXT("CameraSelectionSubmenuLabel", "Camera Selection");
 					}
@@ -436,15 +407,41 @@ FToolMenuEntry CreateCameraSelectionSubmenu()
 					Label,
 					LOCTEXT("CameraSelectionSubmenuTooltip", "Select camera framing"),
 					FNewToolMenuDelegate::CreateLambda(
-						[](UToolMenu* Submenu) -> void
+						[WeakMetaHumanCharacterEditorViewport](UToolMenu* Submenu) -> void
 						{
-							PopulateCameraSelectionMenu(Submenu);
+							const FMetaHumanCharacterEditorViewportToolbarCommands& Commands = FMetaHumanCharacterEditorViewportToolbarCommands::Get();
+
+							{
+								FToolMenuSection& ProjectionSection = Submenu->AddSection("Projection", LOCTEXT("ProjectionSelection", "Projection"));
+								ProjectionSection.AddMenuEntry(Commands.PerspectiveProjection);
+								ProjectionSection.AddMenuEntry(Commands.OrthographicProjection);
+							}
+
+							{
+								FToolMenuSection& PerspectiveSection = Submenu->AddSection("Perspective", LOCTEXT("PerspectiveProjection","Perspective"));
+
+								PerspectiveSection.AddMenuEntry(Commands.FocusFace);
+								PerspectiveSection.AddMenuEntry(Commands.FocusBody);
+								PerspectiveSection.AddMenuEntry(Commands.FocusFar);
+							}
+
+							{
+								FToolMenuSection& OrthoSection = Submenu->AddSection("Orthographic", LOCTEXT("OrthographicProjection", "Orthographic"));
+
+								OrthoSection.AddMenuEntry(Commands.OrthoTop);
+								OrthoSection.AddMenuEntry(Commands.OrthoBottom);
+								OrthoSection.AddMenuEntry(Commands.OrthoLeft);
+								OrthoSection.AddMenuEntry(Commands.OrthoRight);
+								OrthoSection.AddMenuEntry(Commands.OrthoFront);
+								OrthoSection.AddMenuEntry(Commands.OrthoBack);
+							}
 						}
 					),
 					false,
 					FSlateIcon(FMetaHumanCharacterEditorStyle::Get().GetStyleSetName(), "Viewport.Icons.Camera")
 				);
 				Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
+
 			}
 		)
 	);
