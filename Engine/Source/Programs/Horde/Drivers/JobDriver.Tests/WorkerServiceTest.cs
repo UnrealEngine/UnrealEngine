@@ -82,7 +82,7 @@ namespace JobDriver.Tests
 					return JobStepOutcome.Success;
 				});
 
-				await Assert.ThrowsExceptionAsync<TaskCanceledException>(() => executor.ExecuteStepAsync(
+				await Assert.ThrowsExactlyAsync<TaskCanceledException>(() => executor.ExecuteStepAsync(
 					null!, NullLogger.Instance, cancelSource.Token, stepCancelSource.Token));
 			}
 

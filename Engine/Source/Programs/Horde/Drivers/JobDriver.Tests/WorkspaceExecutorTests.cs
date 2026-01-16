@@ -61,7 +61,7 @@ public class WorkspaceExecutorTests
 	[TestMethod]
 	public void Factory()
 	{
-		Assert.ThrowsException<ArgumentException>(() => GetMaterializer(new RpcJobOptions(), new RpcAgentWorkspace(), []));
+		Assert.ThrowsExactly<ArgumentException>(() => GetMaterializer(new RpcJobOptions(), new RpcAgentWorkspace(), []));
 		
 		AssertWm(ManagedWorkspace, "", "");
 		AssertWm(ManagedWorkspace, "mAnaGedWorkSpace", "");
