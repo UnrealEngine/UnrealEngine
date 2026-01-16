@@ -77,7 +77,10 @@ namespace UE::Mutable::Private
 	TRACE_DECLARE_INT_COUNTER(MutableRuntime_MemTotal,		TEXT("MutableRuntime/MemTotal"));
 	TRACE_DECLARE_INT_COUNTER(MutableRuntime_MemBudget,		TEXT("MutableRuntime/MemBudget"));
 
-   
+
+	uint64 FSystem::RomTick = 0;
+
+	
     FSystem::FSystem(const FSettings& InSettings)
     {
     	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
@@ -257,10 +260,7 @@ namespace UE::Mutable::Private
 		// Prepare instance cache
     	LiveInstance->Cache->Prepare(Program, InStateIndex);
 		LiveInstance->OldParameters = InParams->Clone();
-
-		// Ensure the model cache has been created
-		WorkingMemoryManager.FindOrAddModelCache(LiveInstance->Model);
-
+    	
 		OP::ADDRESS RootAt = Program.States[InStateIndex].Root;
 		RunCode(LiveInstance, RootAt, InLodMask);
 
@@ -841,18 +841,12 @@ namespace UE::Mutable::Private
 
 		if (bClearRoms)
 		{
-			for (FWorkingMemoryManager::FModelCacheEntry& ModelCache : WorkingMemoryManager.CachePerModel)
-			{
-				if (const TSharedPtr<const FModel> CacheModel = ModelCache.Model.Pin())
-				{
-					const FProgram& Program = CacheModel->Program;
+			const FProgram& Program = LiveInstance->Model->Program;
 
-					for (int32 RomIndex = 0; RomIndex < Program.Roms.Num(); ++RomIndex)
-					{
-						Program.UnloadRom(RomIndex);
-					}
-				}
-			}	
+			for (int32 RomIndex = 0; RomIndex < Program.Roms.Num(); ++RomIndex)
+			{
+				Program.UnloadRom(RomIndex);
+			}
 		}
 		
 		UpdateStats();
@@ -959,19 +953,6 @@ namespace UE::Mutable::Private
 
         return bFullBuild;
     }
-
-
-	void FSystem::BeginBuild(const TSharedPtr<const FModel>& InModel)
-	{
-		// Ensure the model cache has been created
-		WorkingMemoryManager.FindOrAddModelCache(InModel);
-	}
-
-
-	void FSystem::EndBuild()
-	{
-
-	}
 
 
 	void FSystem::RunCode(
@@ -1337,58 +1318,6 @@ namespace UE::Mutable::Private
 	}
 	
 
-	FWorkingMemoryManager::FModelCacheEntry* FWorkingMemoryManager::FindModelCache(const FModel* InModel)
-	{
-		check(InModel);
-
-		for (FModelCacheEntry& c : CachePerModel)
-		{
-			if (TSharedPtr<const FModel> Candidate = c.Model.Pin())
-			{
-				if (Candidate.Get() == InModel)
-				{
-					return &c;
-				}
-			}
-		}
-
-		return nullptr;
-	}
-
-   
-	FWorkingMemoryManager::FModelCacheEntry& FWorkingMemoryManager::FindOrAddModelCache(const TSharedPtr<const FModel>& InModel)
-    {
-        check(InModel);
-
-		// First clean stray data for models that may have been unloaded.
-		for (int32 CacheIndex=0; CacheIndex<CachePerModel.Num(); )
-		{
-			if (!CachePerModel[CacheIndex].Model.Pin())
-			{
-				CachePerModel.RemoveAtSwap(CacheIndex);
-			}
-			else
-			{
-				++CacheIndex;
-			}
-		}
-
-
-		FModelCacheEntry* ExistingCache = FindModelCache(InModel.Get());
-		if (ExistingCache)
-		{
-			return *ExistingCache;
-		}        
-
-        // Not found. Add new
-		FModelCacheEntry n;
-        n.Model = TWeakPtr<const FModel>(InModel);
-		n.PendingOpsPerRom.SetNum(InModel->Program.Roms.Num());
-    	n.RomWeights.SetNumZeroed(InModel->Program.Roms.Num());
-    	CachePerModel.Add(n);
-        return CachePerModel.Last();
-    }
-
 
 	int64 FWorkingMemoryManager::GetCurrentMemoryBytes() const
 	{
@@ -1448,38 +1377,39 @@ namespace UE::Mutable::Private
 			Candidates.Reserve(512);
 
 			SSIZE_T RomBytes = 0;
-			for (FModelCacheEntry& ModelCache : CachePerModel)
+			for (TWeakPtr<FLiveInstance>& WeakLiveInstance : LiveInstances)
 			{
-				TSharedPtr<const FModel> CacheModel = ModelCache.Model.Pin();
-				if (CacheModel)
+				TSharedPtr<FLiveInstance> LiveInstance = WeakLiveInstance.Pin();
+				if (!LiveInstance)
 				{
-					const FProgram& Program = CacheModel->Program;
-					check(ModelCache.RomWeights.Num() == Program.Roms.Num());
+					continue;
+				}
+				
+				const FProgram& Program = LiveInstance->Model->Program;
 	
-					check(Program.LoadedMemTrackedRoms.GetMaxIndex() <= Program.Roms.Num());
+				check(Program.LoadedMemTrackedRoms.GetMaxIndex() <= Program.Roms.Num());
 
-					for (TSparseArray<uint8>::TConstIterator Iter = Program.LoadedMemTrackedRoms.CreateConstIterator(); Iter; ++Iter)
+				for (TSparseArray<uint8>::TConstIterator Iter = Program.LoadedMemTrackedRoms.CreateConstIterator(); Iter; ++Iter)
+				{
+					const int32 RomIndex = Iter.GetIndex();
+
+					const FRomDataRuntime& Rom = Program.Roms[RomIndex];
+					check(Program.IsRomLoaded(RomIndex));
+					check(Rom.ResourceType == (uint32)*Iter);
+
+					RomBytes += Program.GetRomBytes(RomIndex);
+
+					// We cannot unload a rom if some operation is expecting it.
+					const bool bIsRomLocked = Program.PendingOpsPerRom.IsValidIndex(RomIndex) && 
+											  Program.PendingOpsPerRom[RomIndex] > 0;
+					if (!bIsRomLocked)
 					{
-						const int32 RomIndex = Iter.GetIndex();
+						constexpr float FactorWeight = 100.0f;
+						constexpr float FactorTime = -1.0f;
+						float Priority = FactorWeight * float(Program.RomWeights[RomIndex].Get<0>()) +
+										 FactorTime * float(FSystem::RomTick - Program.RomWeights[RomIndex].Get<1>());
 
-						const FRomDataRuntime& Rom = Program.Roms[RomIndex];
-						check(Program.IsRomLoaded(RomIndex));
-						check(Rom.ResourceType == (uint32)*Iter);
-
-						RomBytes += CacheModel->Program.GetRomBytes(RomIndex);
-
-						// We cannot unload a rom if some operation is expecting it.
-						const bool bIsRomLocked = ModelCache.PendingOpsPerRom.IsValidIndex(RomIndex) && 
-												  ModelCache.PendingOpsPerRom[RomIndex] > 0;
-						if (!bIsRomLocked)
-						{
-							constexpr float FactorWeight = 100.0f;
-							constexpr float FactorTime = -1.0f;
-							float Priority = FactorWeight * float(ModelCache.RomWeights[RomIndex].Get<0>()) +
-											 FactorTime * float((RomTick - ModelCache.RomWeights[RomIndex].Get<1>()));
-
-							Candidates.Emplace(Priority, FRomRef{ CacheModel.Get(), RomIndex });
-						}
+						Candidates.Emplace(Priority, FRomRef{ LiveInstance->Model.Get(), RomIndex });
 					}
 				}
 			}
@@ -1635,29 +1565,7 @@ namespace UE::Mutable::Private
 
         return bFinished;
     }
-
-   
-    void FWorkingMemoryManager::MarkRomUsed( int32 romIndex, const TSharedPtr<const FModel>& pModel )
-    {
-        check(pModel);
-
-        // If budget is zero, we don't unload anything here, and we assume it is managed somewhere else.
-        if (!BudgetBytes)
-        {
-            return;
-        }
-
-        ++RomTick;
-
-        // Update current cache
-        {
-			FModelCacheEntry* ModelCache = FindModelCache(pModel.Get());
-        	
-            ModelCache->RomWeights[romIndex].Key++;
-            ModelCache->RomWeights[romIndex].Value = RomTick;
-        }
-    }
-
+	
 
 	static void AddMultiValueKeys(FBitWriter& Blob, const TMap< TArray<int32>, FParameterValue >& Multi)
 	{

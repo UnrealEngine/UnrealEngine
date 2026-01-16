@@ -665,6 +665,9 @@ namespace UE::Mutable::Private
 		// Pack data
 		m_pD->GenerateRoms(Result.Get(), LinkerOptions.AdditionalData );
 
+		Program.PendingOpsPerRom.SetNum(Program.Roms.Num());
+		Program.RomWeights.SetNumZeroed(Program.Roms.Num());
+		
 		// We are not touching the program anymore. Ensure we are not wasting memory.
 		Program.Roms.Shrink();
 		Program.ConstantImageLODsPermanent.Shrink();

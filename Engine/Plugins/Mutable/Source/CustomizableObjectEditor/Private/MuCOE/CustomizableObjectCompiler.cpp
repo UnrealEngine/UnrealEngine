@@ -1106,7 +1106,7 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 
 		if (PlatformData->Model)
 		{
-			PlatformData->Model->UnloadRoms();
+			PlatformData->Model->Program.UnloadRoms();
 		}
 
 		if (!CurrentOptions.bIsCooking)
@@ -1628,7 +1628,7 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 	// At this point it is assumed that all data goes into a single file.
 	if (Model)
 	{
-		const int32 NumStreamingFiles = Model->GetRomCount();
+		const int32 NumStreamingFiles = Model->Program.GetRomCount();
 
 		TMap<uint32, FMutableStreamableBlock>& ModelStreamables = PlatformData->ModelStreamableBulkData->ModelStreamables;
 		ModelStreamables.Empty(NumStreamingFiles);
@@ -1636,8 +1636,8 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 		uint64 Offset = 0;
 		for (int32 FileIndex = 0; FileIndex < NumStreamingFiles; ++FileIndex)
 		{
-			const uint32 ResourceSize = Model->GetRomSize(FileIndex);
-			EMutableFileFlags Flags = Model->IsRomHighRes(FileIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
+			const uint32 ResourceSize = Model->Program.GetRomSize(FileIndex);
+			EMutableFileFlags Flags = Model->Program.IsRomHighRes(FileIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
 			ModelStreamables.Add(FileIndex, FMutableStreamableBlock{ .FileId = 0, .Flags = uint16(Flags), .Offset = Offset });
 			Offset += ResourceSize;
 		}

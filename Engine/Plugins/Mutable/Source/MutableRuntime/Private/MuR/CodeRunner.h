@@ -651,9 +651,6 @@ namespace  UE::Mutable::Private
     		return System.WorkingMemoryManager.EnsureBudgetBelow(AdditionalMemory, LiveInstance->Cache);
     	}
     	
-    	void MarkRomUsed( int32 InRomIndex);
-
-    	FWorkingMemoryManager::FModelCacheEntry* GetModelCache() const;
     	
     	struct FRomLoadOps
     	{

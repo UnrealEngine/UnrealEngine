@@ -198,8 +198,6 @@ namespace UE::Mutable::Private
 			TSharedRef<FLiveInstance> TempLiveInstance = System->NewBuildInstance(Model, nullptr);
 			TempLiveInstance->OldParameters = LocalParams;
 			
-			System->BeginBuild(Model);
-			
 			// Calculate the value and replace this op by a constant
 			switch( DataType )
 			{
@@ -287,10 +285,7 @@ namespace UE::Mutable::Private
 			default:
 				break;
 			}
-
-			System->EndBuild();
 		}
-
 	};
 
 

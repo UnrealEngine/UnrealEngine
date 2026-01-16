@@ -2616,12 +2616,12 @@ namespace UE::Mutable::Private
 			// Add High-res textures to the Optional bucket
 			OptionalBucket.Categories.Add({ FFileCategoryID(EStreamableDataType::Model, uint16(UE::Mutable::Private::EDataType::Image), uint16(EMutableFileFlags::HighRes)), 0, 0, 0});
 
-			const int32 NumRoms = Model->GetRomCount();
+			const int32 NumRoms = Model->Program.GetRomCount();
 			for (int32 RomIndex = 0; RomIndex < NumRoms; ++RomIndex)
 			{
-				const uint32 BlockSize = Model->GetRomSize(RomIndex);
-				const uint16 BlockResourceType = Model->IsMeshData(RomIndex) ? uint16(UE::Mutable::Private::EDataType::Mesh) : uint16(UE::Mutable::Private::EDataType::Image);
-				const EMutableFileFlags BlockFlags = Model->IsRomHighRes(RomIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
+				const uint32 BlockSize = Model->Program.GetRomSize(RomIndex);
+				const uint16 BlockResourceType = Model->Program.GetRomDataType(RomIndex) == ERomDataType::Mesh ? uint16(UE::Mutable::Private::EDataType::Mesh) : uint16(UE::Mutable::Private::EDataType::Image);
+				const EMutableFileFlags BlockFlags = Model->Program.IsRomHighRes(RomIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
 
 				FFileCategoryID CategoryID = { EStreamableDataType::Model, BlockResourceType, uint16(BlockFlags) };
 				TPair<FFileBucket&, FFileCategory&> It = FindOrAddCategory(FileBuckets, DefaultBucket, CategoryID); // Add block to an existing or new category
@@ -2979,23 +2979,23 @@ namespace UE::Mutable::Private
 		}
 
 		// Root nodes by flags.
-		const uint32 NumRoms = Model->GetRomCount();
+		const uint32 NumRoms = Model->Program.GetRomCount();
 		TMap<FFileCategoryID, FClassifyNode> RootNode;
 
 		// Create blocks data.
 		{
 			for (uint32 RomIndex = 0; RomIndex < NumRoms; ++RomIndex)
 			{
-				uint32 SourceBlockId = Model->GetRomSourceId(RomIndex);
-				const uint32 BlockSize = Model->GetRomSize(RomIndex);
+				uint32 SourceBlockId = Model->Program.GetRomSourceId(RomIndex);
+				const uint32 BlockSize = Model->Program.GetRomSize(RomIndex);
 				
 				uint16 BlockResourceType = 0;
 				EMutableFileFlags BlockFlags = EMutableFileFlags::None;
 				// TODO: Temp. Remove after unifying generated output files code between editor an package. UE-222777 
 				if (bUseRomTypeAndFlagsToFilter)
 				{
-					BlockResourceType = Model->IsMeshData(RomIndex) ? uint16(UE::Mutable::Private::EDataType::Mesh) : uint16(UE::Mutable::Private::EDataType::Image);
-					BlockFlags = Model->IsRomHighRes(RomIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
+					BlockResourceType = Model->Program.GetRomDataType(RomIndex) == ERomDataType::Mesh ? uint16(UE::Mutable::Private::EDataType::Mesh) : uint16(UE::Mutable::Private::EDataType::Image);
+					BlockFlags = Model->Program.IsRomHighRes(RomIndex) ? EMutableFileFlags::HighRes : EMutableFileFlags::None;
 				}
 
 				FFileCategoryID CurrentCategory = { EStreamableDataType::Model, BlockResourceType, uint16(BlockFlags) };

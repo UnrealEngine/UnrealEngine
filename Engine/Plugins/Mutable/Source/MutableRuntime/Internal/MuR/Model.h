@@ -30,7 +30,6 @@ namespace UE::Mutable::Private
 	class FInputArchive;
 	class FModelWriter;
 	class FOutputArchive;
-	class FSystem;
     class FModelParametersGenerator;
 
 	
@@ -189,13 +188,7 @@ namespace UE::Mutable::Private
     //!
     struct FProgram
     {
-        FProgram()
-        {
-            // Add the null instruction at address 0.
-            // TODO: Will do it in the linker
-            AppendCode( ByteCode, EOpType::NONE );
-            OpAddress.Add(0);
-        }
+        UE_API FProgram();
 
         struct FState
         {
@@ -223,68 +216,21 @@ namespace UE::Mutable::Private
 			TArray< TPair<OP::ADDRESS,uint64> > m_dynamicResources;
 
             /** */
-            inline void Serialise( FOutputArchive& arch ) const
-            {
-                arch << Name;
-                arch << Root;
-                arch << m_runtimeParameters;
-                arch << m_updateCache;
-                arch << m_dynamicResources;
-            }
+            void Serialise(FOutputArchive& Arch) const;
 
             /** */
-            inline void Unserialise( FInputArchive& arch )
-            {
-                arch >> Name;
-                arch >> Root;
-                arch >> m_runtimeParameters;
-                arch >> m_updateCache;
-                arch >> m_dynamicResources;
-            }
+            void Unserialise(FInputArchive& Arch);
 
             /** Returns the mask of parameters (from the runtime parameter list of this state) including the parameters that 
 			* are relevant for the dynamic resource at the given address.
 			*/
-            uint64 IsDynamic( OP::ADDRESS at ) const
-            {
-                uint64 res = 0;
-
-                for ( int32 i=0; i<m_dynamicResources.Num(); ++i )
-                {
-                    if ( m_dynamicResources[i].Key==at )
-                    {
-                        res = m_dynamicResources[i].Value;
-						break;
-                    }
-                }
-
-                return res;
-            }
+            uint64 IsDynamic(OP::ADDRESS At) const;
 
             /** */
-            bool IsUpdateCache( OP::ADDRESS at ) const
-            {
-                bool res = false;
-
-                for (int32 i=0; !res && i<m_updateCache.Num(); ++i )
-                {
-                    if ( m_updateCache[i]==at )
-                    {
-                        res = true;
-                    }
-                }
-
-                return res;
-            }
+            bool IsUpdateCache(OP::ADDRESS at) const;
 
             /** */ 
-            void AddUpdateCache( OP::ADDRESS at )
-            {
-                if ( !IsUpdateCache(at) )
-                {
-                    m_updateCache.Add( at );
-                }
-            }
+            void AddUpdateCache(OP::ADDRESS At);
         };
 
         /** Location in the ByteCode of the beginning of each operation */
@@ -402,370 +348,81 @@ namespace UE::Mutable::Private
 		 */
 		bool bIsValid = true;
 #endif
-        /** */
-        void Serialise(FOutputArchive& Arch) const
-        {
-            Arch << OpAddress;
-            Arch << ByteCode;
-            Arch << States;
-			Arch << Roms;
-			Arch << RomsCompileData;
-			Arch << ConstantImageLODsPermanent;
-			Arch << ConstantImageLODIndices;
-			Arch << ConstantImages;
-			Arch << ConstantMeshesPermanent;
-			Arch << ConstantMeshContentIndices;
-			Arch << ConstantMeshes;
-			Arch << ConstantExtensionData;
-			Arch << ConstantStrings;
-			Arch << ConstantUInt32Lists;
-			Arch << ConstantUInt64Lists;
-            Arch << ConstantLayouts;
-            Arch << ConstantProjectors;
-			Arch << ConstantMatrices;
-			Arch << ConstantShapes;
-            Arch << ConstantCurves;
-            Arch << ConstantSkeletons;
-            Arch << Parameters;
-            Arch << Ranges;
-            Arch << ParameterLists;
-            Arch << RelevantParameterList;
-			Arch << ConstantMaterials;
-        }
+    	
+    	/** For each model rom, the last time its streamed data was used. */
+    	mutable TMemoryTrackedArray<TPair<uint64, uint64>> RomWeights;
 
-        /** */
-        void Unserialise(FInputArchive& Arch)
-        {
-            Arch >> OpAddress;
-            Arch >> ByteCode;
-            Arch >> States;
-			Arch >> Roms;
-			Arch >> RomsCompileData;
-			Arch >> ConstantImageLODsPermanent;
-			Arch >> ConstantImageLODIndices;
-			Arch >> ConstantImages;
-			Arch >> ConstantMeshesPermanent;
-			Arch >> ConstantMeshContentIndices;
-			Arch >> ConstantMeshes;
-			Arch >> ConstantExtensionData;
-			Arch >> ConstantStrings;
-			Arch >> ConstantUInt32Lists;
-			Arch >> ConstantUInt64Lists;
-            Arch >> ConstantLayouts;
-            Arch >> ConstantProjectors;
-			Arch >> ConstantMatrices;
-			Arch >> ConstantShapes;
-            Arch >> ConstantCurves;
-            Arch >> ConstantSkeletons;
-            Arch >> Parameters;
-            Arch >> Ranges;
-            Arch >> ParameterLists;
-            Arch >> RelevantParameterList;
-            Arch >> ConstantMaterials;
-        }
+    	/** Count of pending operations for every rom index. */
+    	mutable TMemoryTrackedArray<uint16> PendingOpsPerRom;
+    	
+        UE_API void Serialise(FOutputArchive& Arch) const;
+
+        void Unserialise(FInputArchive& Arch);
 
         /** Debug method that logs the top used instruction types. */
         void LogHistogram() const;
 
+    	UE_API uint32 GetRomSize(int32 Index) const;
+    	
 		/** Return true if the given ROM is loaded. */
-		FORCEINLINE bool IsRomLoaded(int32 RomIndex) const
-		{
-			switch (Roms[RomIndex].ResourceType)
-			{
-				case uint32(ERomDataType::Image):
-					return ConstantImageLODsStreamed.Contains(RomIndex);
-				case uint32(ERomDataType::Mesh):
-					return ConstantMeshesStreamed.Contains(RomIndex);
-				//TODO(Max): Make materials loadable and unloadable from a rom
-				default:
-					check(false);
-					break;
-			}
+		bool IsRomLoaded(int32 RomIndex) const;
 
-			return false;
-		}
+        UE_API int32 GetRomCount() const;
 
+#if WITH_EDITOR
+    	UE_API uint32 GetRomSourceId(int32 Index) const;
+#endif
+
+    	UE_API ERomDataType GetRomDataType(int32 Index) const;
+
+    	UE_API bool IsRomHighRes(int32 Index) const;
+   
+    	/** 
+		 * Returns the ConstantImageIndex LODIndex rom id. In case ConstantImageIndex does not have LODIndex 
+		 * returns -1.
+		 */
+    	UE_API int32 GetConstantImageRomId(int32 ConstantImageIndex, int32 LODIndex) const;
+    	
+    	UE_API void UnloadRoms() const;
+    	
 		/** Unload a rom resource. 
 		* If a pointer to a size is passed in OutDataSize, the value will be set with the size of the unloaded rom.
 		*/
-		FORCEINLINE void UnloadRom(int32 RomIndex, int32* OutDataSize=nullptr) const
-		{
-			if (DebugRom && (DebugRomAll||RomIndex == DebugRomIndex))
-				UE_LOG(LogMutableCore, Log, TEXT("Unloading rom %d."), RomIndex);
+        void UnloadRom(int32 RomIndex, int32* OutDataSize=nullptr) const;
 
-			if (LoadedMemTrackedRoms.IsValidIndex(RomIndex))
-			{
-				LoadedMemTrackedRoms.RemoveAt(RomIndex);
-			}
+        int32 GetRomBytes(int32 RomIndex) const;
 
-			switch (Roms[RomIndex].ResourceType)
-			{
-			case uint32(ERomDataType::Image):
-			{
-				TManagedPtr<const FImage> Data;
-				ConstantImageLODsStreamed.RemoveAndCopyValue(RomIndex, Data);
-				if (OutDataSize && Data)
-				{
-					*OutDataSize = Data->GetDataSize();
-				}
-				break;
-			}
-			case uint32(ERomDataType::Mesh):
-			{
-				TManagedPtr<const FMesh> Data;
-				ConstantMeshesStreamed.RemoveAndCopyValue(RomIndex, Data);
-				if (OutDataSize && Data)
-				{
-					*OutDataSize = Data->GetDataSize();
-				}
-				break;
-			}
-			//TODO(Max): Make materials loadable and unloadable from a rom
-			default:
-				check(false);
-				break;
-			}
-		}
+        void SetMeshRomValue(uint32 RomIndex, const TManagedPtr<FMesh>& Value) const;
 
-		FORCEINLINE SSIZE_T GetRomBytes(int32 RomIndex) const
-		{
-			SSIZE_T Result = 0;
-			switch (Roms[RomIndex].ResourceType)
-			{
-			case uint32(ERomDataType::Image):
-			{
-				const TManagedPtr<const FImage>* Data = ConstantImageLODsStreamed.Find(RomIndex);
-				if (Data)
-				{
-					Result = (*Data)->GetDataSize();
-				}
-				break;
-			}
-			case uint32(ERomDataType::Mesh):
-			{
-				const TManagedPtr<const FMesh>* Data = ConstantMeshesStreamed.Find(RomIndex);
-				if (Data)
-				{
-					Result = (*Data)->GetDataSize();
-				}
-				break;
-			}
-			//TODO(Max): Make materials loadable and unloadable from a rom
-			default:
-				check(false);
-				break;
-			}
+        void SetImageRomValue(uint32 RomIndex, const TManagedPtr<FImage>& Value) const;
+    	
+        UE_API OP::CONSTANT_EXTENSIONDATA_INDEX AddConstant(const TManagedPtr<const FExtensionData>& Data);
+    	
+        UE_API OP::ADDRESS AddConstant(const TManagedPtr<const FLayout>& Layout);
+    	
+        UE_API OP::ADDRESS AddConstant(const TManagedPtr<const FSkeleton>& Skeleton);
+    	
+        UE_API OP::ADDRESS AddConstant(const TManagedPtr<const FPhysicsBody>& PhysicsBody);
+    	
+        UE_API OP::CONSTANT_STRING_INDEX AddConstant(const FString& Str);
+    	
+        UE_API OP::ADDRESS AddConstant(const TArray<uint32>& UInt32List);
+    	
+        UE_API  OP::ADDRESS AddConstant(const TArray<uint64>& UInt64List);
+    	
+        UE_API OP::ADDRESS AddConstant(const TArray<FString>& StringList);
 
-			return Result;
-		}
-
-		FORCEINLINE void SetMeshRomValue(uint32 RomIndex, const TManagedPtr<FMesh>& Value) const
-		{
-			check(Roms[RomIndex].ResourceType == uint32(ERomDataType::Mesh));
-			check(!ConstantMeshesStreamed.Contains(RomIndex));
-
-			LoadedMemTrackedRoms.EmplaceAt(RomIndex, (uint8)Roms[RomIndex].ResourceType);
-			ConstantMeshesStreamed.Add(RomIndex, Value);
-		}
-
-		FORCEINLINE void SetImageRomValue(uint32 RomIndex, const TManagedPtr<FImage>& Value) const
-		{
-			check(Roms[RomIndex].ResourceType == uint32(ERomDataType::Image));
-			check(!ConstantImageLODsStreamed.Contains(RomIndex));
-
-			LoadedMemTrackedRoms.EmplaceAt(RomIndex, (uint8)Roms[RomIndex].ResourceType);
-			ConstantImageLODsStreamed.Add(RomIndex, Value);
-		}
-
-		OP::ADDRESS AddConstant(TManagedPtr<const FExtensionData> Data)
-		{
-			// Ensure unique
-			for (int32 Index = 0; Index < ConstantExtensionData.Num(); Index++)
-			{
-				const FExtensionData* Candidate = ConstantExtensionData[Index].Data.Get();
-				if (*Candidate == *Data)
-				{
-					return Index;
-				}
-			}
-
-			FExtensionDataConstant& NewConstant = ConstantExtensionData.AddDefaulted_GetRef();
-			NewConstant.Data = Data;
-
-			return ConstantExtensionData.Num() - 1;
-		}
-
-		OP::ADDRESS AddConstant( TManagedPtr<const FLayout> pLayout )
-        {
-            // Ensure unique
-            for (int32 i=0; i<ConstantLayouts.Num(); ++i)
-            {
-                if (ConstantLayouts[i]==pLayout)
-                {
-                    return (OP::ADDRESS)i;
-                }
-            }
-
-            OP::ADDRESS index = OP::ADDRESS( ConstantLayouts.Num() );
-            ConstantLayouts.Add( pLayout );
-            return index;
-        }
-
-        OP::ADDRESS AddConstant(const TManagedPtr<const FSkeleton>& Skeleton )
-        {
-            // Ensure unique
-            for ( int32 i=0; i<ConstantSkeletons.Num(); ++i)
-            {
-                if ( ConstantSkeletons[i]== Skeleton
-                     ||
-                     *ConstantSkeletons[i]==*Skeleton
-                     )
-                {
-                    return (OP::ADDRESS)i;
-                }
-            }
-
-            OP::ADDRESS index = OP::ADDRESS( ConstantSkeletons.Num() );
-            ConstantSkeletons.Add(Skeleton);
-            return index;
-        }
-
-        OP::ADDRESS AddConstant(const TManagedPtr<const FPhysicsBody>& PhysicsBody)
-        {
-            // Ensure unique
-            for (int32 i = 0; i < ConstantPhysicsBodies.Num(); ++i)
-            {
-                if (ConstantPhysicsBodies[i] == PhysicsBody || *ConstantPhysicsBodies[i] == *PhysicsBody )
-                {
-                    return (OP::ADDRESS)i;
-                }
-            }
-
-            OP::ADDRESS index = OP::ADDRESS(ConstantPhysicsBodies.Num());
-            ConstantPhysicsBodies.Add(PhysicsBody);
-            return index;
-        }
-
-        OP::CONSTANT_STRING_INDEX AddConstant(const FString& Str)
-        {     
-			return (OP::CONSTANT_STRING_INDEX)ConstantStrings.AddUnique(Str);
-        }
-		
-		OP::ADDRESS AddConstant(const TArray<uint32>& UInt32List)
-		{
-			return (OP::ADDRESS)ConstantUInt32Lists.AddUnique(UInt32List);
-		}
-
-		OP::ADDRESS AddConstant(const TArray<uint64>& UInt64List)
-		{
-			return (OP::ADDRESS)ConstantUInt64Lists.AddUnique(UInt64List);
-		}
-
-		OP::ADDRESS AddConstant(const TArray<FString>& StringList)
-		{
-			const int32 NumStrings = StringList.Num();
-
-			TArray<uint32> StringAddrs;
-			StringAddrs.SetNum(NumStrings);
-
-			for (int32 StringIndex = 0; StringIndex < NumStrings; ++StringIndex)
-			{
-				StringAddrs[StringIndex] = AddConstant(StringList[StringIndex]);
-			}
-
-			return (OP::ADDRESS)AddConstant(StringAddrs);
-		}
-
-        OP::ADDRESS AddConstant( const FMatrix44f& m )
-        {
-            // Ensure unique
-            for (int32 i=0; i<ConstantMatrices.Num(); ++i)
-            {
-                if (ConstantMatrices[i]==m)
-                {
-                    return (OP::ADDRESS)i;
-                }
-            }
-
-            OP::ADDRESS index = OP::ADDRESS( ConstantMatrices.Num() );
-            ConstantMatrices.Add( m );
-            return index;
-        }
-
-        OP::ADDRESS AddConstant( const FShape& m )
-        {
-            // Ensure unique
-            for (int32 i=0; i<ConstantShapes.Num(); ++i)
-            {
-                if (ConstantShapes[i]==m)
-                {
-                    return (OP::ADDRESS)i;
-                }
-            }
-
-            OP::ADDRESS index = OP::ADDRESS( ConstantShapes.Num() );
-            ConstantShapes.Add( m );
-            return index;
-        }
-
-        OP::ADDRESS AddConstant( const FProjector& m )
-        {
-            // Ensure unique
-            for (int32 i=0; i<ConstantProjectors.Num(); ++i)
-            {
-                if (ConstantProjectors[i]==m)
-                {
-                    return (OP::ADDRESS)i;
-                }
-            }
-
-            OP::ADDRESS index = OP::ADDRESS( ConstantProjectors.Num() );
-            ConstantProjectors.Add( m );
-            return index;
-        }
-
-        OP::ADDRESS AddConstant( const FRichCurve& m )
-        {
-            OP::ADDRESS index = OP::ADDRESS( ConstantCurves.AddUnique( m ) );
-            return index;
-        }
-
-		OP::ADDRESS AddConstant(const TManagedPtr<const FMaterial>& Material)
-		{
-			for (int32 Index=0; Index<ConstantMaterials.Num(); ++Index)
-			{
-				if (ConstantMaterials[Index] == Material || *ConstantMaterials[Index] == *Material)
-				{
-					return static_cast<OP::ADDRESS>(Index);
-				}
-			}
-
-			OP::ADDRESS Index = static_cast<OP::ADDRESS>(ConstantMaterials.Num());
-			ConstantMaterials.Add(Material);
-			return Index;
-		}
-
-		inline TManagedPtr<const FImage> GetImageLOD(FConstantResourceIndex Index) const
-		{
-			TManagedPtr<const FImage> Mip;
-			if (!Index.Streamable)
-			{
-				if (ConstantImageLODsPermanent.IsValidIndex(Index.Index))
-				{
-					Mip = ConstantImageLODsPermanent[Index.Index];
-				}
-			}
-			else
-			{
-				const TManagedPtr<const FImage>* Found = ConstantImageLODsStreamed.Find(Index.Index);
-				if (Found)
-				{
-					Mip = *Found;
-				}
-			}
-
-			return Mip;
-		}
+        UE_API OP::CONSTANT_MATRIX_INDEX AddConstant(const FMatrix44f& Constant);
+    	
+        UE_API OP::CONSTANT_SHAPE_INDEX AddConstant(const FShape& Constant);
+    	
+        UE_API OP::ADDRESS AddConstant(const FProjector& Constant);
+    	
+        UE_API OP::ADDRESS AddConstant(const FRichCurve& Constant);
+    	
+        UE_API OP::ADDRESS AddConstant(const TManagedPtr<const FMaterial>& Material);
+    	
+        UE_API TManagedPtr<const FImage> GetImageLOD(FConstantResourceIndex Index) const;
 
         /** Get a constant image, assuming at least some mips are loaded. The image constant will be composed with lodaded mips if necessary. */
 		template <typename CreateImageFunc>
@@ -1111,28 +768,12 @@ namespace UE::Mutable::Private
 			OutMesh = Result;
 		}
 
-		void GetExtensionDataConstant(int32 ConstantIndex, TManagedPtr<const FExtensionData>& Result) const
-		{
-			const FExtensionDataConstant& Constant = ConstantExtensionData[ConstantIndex];
+		void GetExtensionDataConstant(int32 ConstantIndex, TManagedPtr<const FExtensionData>& Result) const;
 
-			check(Constant.Data);
-
-			Result = Constant.Data;
-		}
-
-        FORCEINLINE EOpType GetOpType( OP::ADDRESS at ) const
-        {
-            if (at>=OP::ADDRESS(OpAddress.Num())) return EOpType::NONE;
-
-            EOpType result;
-            uint64 byteCodeAddress = OpAddress[at];
-			FMemory::Memcpy( &result, &ByteCode[byteCodeAddress], sizeof(EOpType) );
-            check( result<EOpType::COUNT);
-            return result;
-        }
-
-		template<typename ARGS>
-		inline const ARGS GetOpArgs(OP::ADDRESS at) const
+        UE_API EOpType GetOpType(OP::ADDRESS At) const;
+    	
+        template<typename ARGS>
+		ARGS GetOpArgs(OP::ADDRESS at) const
 		{
 			ARGS result;
 			uint64 byteCodeAddress = OpAddress[at];
@@ -1142,28 +783,18 @@ namespace UE::Mutable::Private
 		}
 
 		template<typename ARGS>
-		inline void SetOpArgs(OP::ADDRESS at, const ARGS& Args)
+		void SetOpArgs(OP::ADDRESS At, const ARGS& Args)
 		{
-			uint64 byteCodeAddress = OpAddress[at];
+			uint64 byteCodeAddress = OpAddress[At];
 			byteCodeAddress += sizeof(EOpType);
 			FMemory::Memcpy(&ByteCode[byteCodeAddress], &Args, sizeof(ARGS));
 		}
 
-        inline const uint8* GetOpArgsPointer( OP::ADDRESS at ) const
-        {
-            uint64 byteCodeAddress = OpAddress[at];
-            byteCodeAddress += sizeof(EOpType);
-            const uint8* pData = (const uint8*)&ByteCode[byteCodeAddress];
-            return pData;
-        }
+        UE_API const uint8* GetOpArgsPointer(OP::ADDRESS At) const;
+    	
+        uint8* GetOpArgsPointer(OP::ADDRESS At);
 
-        inline uint8* GetOpArgsPointer( OP::ADDRESS at )
-        {
-            uint64 byteCodeAddress = OpAddress[at];
-            byteCodeAddress += sizeof(EOpType);
-            uint8* pData = (uint8*)&ByteCode[byteCodeAddress];
-            return pData;
-        }
+        void MarkRomUsed(int32 RomIndex) const;
     };
 
 	
@@ -1177,22 +808,16 @@ namespace UE::Mutable::Private
 		static UE_API void Serialise(const FModel*, FOutputArchive&);
 		static UE_API TSharedPtr<FModel> StaticUnserialise(FInputArchive&);
     	
-    	void Serialise(FOutputArchive& arch) const
-    	{
-    		arch << Program;
-    	}
+    	void Serialise(FOutputArchive& Arch) const;
 
-    	void Unserialise(FInputArchive& arch)
-    	{
-    		arch >> Program;
-    	}
+		void Unserialise(FInputArchive& Arch);
 
 		/** Special serialise operation that serialises the data in separate "files". An object
          * with the ModelStreamer interface is responsible of storing this data and providing
 		 * the "file" concept. 
 		 * If bDropData is set to true, the rom data will be freed as it is serialized.
 		 */
-        static UE_API void Serialise( FModel*, FModelWriter&, bool bDropData=false );
+        static UE_API void Serialise(FModel* Model, FModelWriter& Streamer, bool bDropData = false);
 
 		//! Return true if the model has external data in other files. This kind of models will
 		//! require data streaming when used.
@@ -1277,26 +902,6 @@ namespace UE::Mutable::Private
         //! \param OutScale Pointer to the projector-space scaling of the projector.
     	UE_API void GetProjectorDefaultValue(int32 Index, EProjectorType* OutProjectionType, FVector3f* OutPos,
     	 	FVector3f* OutDir, FVector3f* OutUp, FVector3f* OutScale, float* OutProjectionAngle) const;
-
-    	UE_API int32 GetRomCount() const;
-
-#if WITH_EDITOR
-		UE_API uint32 GetRomSourceId(int32 Index) const;
-#endif
-
-		UE_API uint32 GetRomSize(int32 Index) const;
-
-		UE_API bool IsMeshData(int32 Index) const;
-
-		UE_API bool IsRomHighRes(int32 Index) const;
-   
-		/** 
-		 * Returns the ConstantImageIndex LODIndex rom id. In case ConstantImageIndex does not have LODIndex 
-		 * returns -1.
-		 */
-    	UE_API int32 GetConstantImageRomId(int32 ConstantImageIndex, int32 LODIndex) const;
-    	
-    	UE_API void UnloadRoms();
     	
     	FProgram Program;
 	};

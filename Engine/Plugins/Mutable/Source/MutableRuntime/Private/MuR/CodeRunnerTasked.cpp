@@ -1969,7 +1969,6 @@ namespace UE::Mutable::Private
 		bOutFailed = false;
 
 		const FProgram& LocalProgram = Runner->Program;
-		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->GetModelCache();
 		
 		TArray<UE::Tasks::FTask, TInlineAllocator<4>> ReadCompleteEvents;
 		ReadCompleteEvents.Reserve(4); 
@@ -2028,11 +2027,11 @@ namespace UE::Mutable::Private
 
 			check(RomIndex < LocalProgram.Roms.Num());
 
-			++ModelCache->PendingOpsPerRom[RomIndex];
+			++LocalProgram.PendingOpsPerRom[RomIndex];
 
 			if (DebugRom && (DebugRomAll || RomIndex == DebugRomIndex))
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("Preparing rom %d, now peding ops is %d."), RomIndex, ModelCache->PendingOpsPerRom[RomIndex]);
+				UE_LOG(LogMutableCore, Log, TEXT("Preparing rom %d, now peding ops is %d."), RomIndex, LocalProgram.PendingOpsPerRom[RomIndex]);
 			}
 
 			if (LocalProgram.IsRomLoaded(RomIndex))
@@ -2057,7 +2056,7 @@ namespace UE::Mutable::Private
 
 			// Free roms if necessary
 			{
-				Runner->MarkRomUsed(RomIndex);
+				LocalProgram.MarkRomUsed(RomIndex);
 				Runner->EnsureBudgetBelow(RomSize);
 			}
 
@@ -2101,13 +2100,12 @@ namespace UE::Mutable::Private
 		// This runs in the Runner thread
 		MUTABLE_CPUPROFILER_SCOPE(FLoadMeshRomTask_Complete);
 
+		const FProgram& LocalProgram = Runner->Program;
+		
 		if (!Runner)
 		{
 			return false;
 		}
-
-		const FProgram& LocalProgram = Runner->Program;
-		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->GetModelCache();
 		
 		bool bSomeMissingData = false;
 		for (const int32 RomIndex : RomIndices)
@@ -2152,12 +2150,12 @@ namespace UE::Mutable::Private
 			{
 				check(RomIndex < LocalProgram.Roms.Num());
 
-				Runner->MarkRomUsed(RomIndex);
-				--ModelCache->PendingOpsPerRom[RomIndex];
+				Runner->Model.Program.MarkRomUsed(RomIndex);
+				--LocalProgram.PendingOpsPerRom[RomIndex];
 
 				if (DebugRom && (DebugRomAll || RomIndex == DebugRomIndex))
 				{
-					UE_LOG(LogMutableCore, Log, TEXT("FLoadMeshRomsTask::Complete rom %d, now peding ops is %d."), RomIndex, ModelCache->PendingOpsPerRom[RomIndex]);
+					UE_LOG(LogMutableCore, Log, TEXT("FLoadMeshRomsTask::Complete rom %d, now peding ops is %d."), RomIndex, LocalProgram.PendingOpsPerRom[RomIndex]);
 				}
 			}
 		}
@@ -2180,9 +2178,7 @@ namespace UE::Mutable::Private
 		bOutFailed = false;
 
 		const FProgram& LocalProgram = Runner->Program;
-
-		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->GetModelCache();
-
+		
 		TArray<UE::Tasks::FTask> ReadCompleteEvents;
 
 		ReadCompleteEvents.Reserve(FMath::Max(0, ImageIndexEnd - ImageIndexBegin));
@@ -2200,10 +2196,10 @@ namespace UE::Mutable::Private
 			int32 RomIndex = ImageConstantResourceIndex.Index;
 			check(RomIndex < LocalProgram.Roms.Num());
 
-			++ModelCache->PendingOpsPerRom[RomIndex];
+			++LocalProgram.PendingOpsPerRom[RomIndex];
 
 			if (DebugRom && (DebugRomAll || RomIndex == DebugRomIndex))
-				UE_LOG(LogMutableCore, Log, TEXT("Preparing rom %d, now peding ops is %d."), RomIndex, ModelCache->PendingOpsPerRom[RomIndex]);
+				UE_LOG(LogMutableCore, Log, TEXT("Preparing rom %d, now peding ops is %d."), RomIndex, LocalProgram.PendingOpsPerRom[RomIndex]);
 
 			if (LocalProgram.IsRomLoaded(RomIndex))
 			{
@@ -2227,7 +2223,7 @@ namespace UE::Mutable::Private
 
 			// Free roms if necessary
 			{
-				Runner->MarkRomUsed(RomIndex);
+				Runner->Model.Program.MarkRomUsed(RomIndex);
 				Runner->EnsureBudgetBelow(RomSize);
 			}
 
@@ -2277,8 +2273,6 @@ namespace UE::Mutable::Private
 
 		const FProgram& LocalProgram = Runner->Program;
 		
-		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->GetModelCache();
-
 		bool bSomeMissingData = false;
 
 		for (const int32 RomIndex : RomIndices)
@@ -2332,12 +2326,12 @@ namespace UE::Mutable::Private
 				const int32 RomIndex = ImageConstantResourceIndex.Index;
 				check(RomIndex < LocalProgram.Roms.Num());
 
-				Runner->MarkRomUsed(RomIndex);
-				--ModelCache->PendingOpsPerRom[RomIndex];
+				Runner->Model.Program.MarkRomUsed(RomIndex);
+				--LocalProgram.PendingOpsPerRom[RomIndex];
 
 				if (DebugRom && (DebugRomAll || RomIndex == DebugRomIndex))
 				{
-					UE_LOG(LogMutableCore, Log, TEXT("FLoadImageRomsTask::Complete rom %d, now peding ops is %d."), RomIndex, ModelCache->PendingOpsPerRom[RomIndex]);
+					UE_LOG(LogMutableCore, Log, TEXT("FLoadImageRomsTask::Complete rom %d, now peding ops is %d."), RomIndex, LocalProgram.PendingOpsPerRom[RomIndex]);
 				}
 			}
 		}
@@ -2757,16 +2751,4 @@ namespace UE::Mutable::Private
 
 		return Issued;
 	}
-
-	void CodeRunner::MarkRomUsed(int32 InRomIndex)
-	{
-		System.WorkingMemoryManager.MarkRomUsed(InRomIndex, LiveInstance->Model);
-	}
-
-	
-	FWorkingMemoryManager::FModelCacheEntry* CodeRunner::GetModelCache() const
-	{
-		return System.WorkingMemoryManager.FindModelCache(&Model);
-	}
-
 } // namespace UE::Mutable::Private

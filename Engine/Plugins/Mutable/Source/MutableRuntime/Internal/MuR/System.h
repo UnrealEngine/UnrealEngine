@@ -12,7 +12,6 @@
 #include "MuR/MemoryCounters.h"
 #include "MuR/Operations.h"
 #include "MuR/MutableString.h"
-#include "MuR/Model.h"
 #include "MuR/Material.h"
 #include "MuR/Parameters.h"
 #include "MuR/MutableTrace.h"
@@ -1517,39 +1516,16 @@ namespace UE::Mutable::Private
 		using TMemoryTrackedArray = TArray<Type, FDefaultMemoryTrackingAllocator<MemoryCounter>>;
 
 		template<class KeyType, class ValueType>
-		using TMemoryTrackedMap = TMap<KeyType, ValueType, FDefaultMemoryTrackingSetAllocator<MemoryCounter>>;
+		using TMemoryTrackedMap = TMap<KeyType, ValueType, FDefaultMemoryTrackingSetAllocator<MemoryCounter>>;    	
 
-		/** Cached tracking for streamed model data for one model. */
-        struct FModelCacheEntry
-        {
-            /** Model whose data is being tracked. */
-            TWeakPtr<const FModel> Model;
-
-            /** For each model rom, the last time its streamed data was used. */
-            TMemoryTrackedArray<TPair<uint64, uint64>> RomWeights;
-
-			/** Count of pending operations for every rom index. */
-			TMemoryTrackedArray<uint16> PendingOpsPerRom;
-        };
-    	
 		/** Maximum working memory that mutable should be using. */
 		int64 BudgetBytes = 0;
 
 		/** Maximum excess memory reached during the current operation. */
 		int64 BudgetExcessBytes = 0;
     	
-		/** This value is used to track the order of loading of roms. */
-        uint64 RomTick = 0;
-
-		/** Control info for the per-model cache of streamed data. */
-        TMemoryTrackedArray<FModelCacheEntry> CachePerModel;
-
 		/** Data for each mutable instance that is being updated. */
 		TMemoryTrackedArray<TWeakPtr<FLiveInstance>> LiveInstances;
-
-		/** Given a mutable model, find or create its rom cache. */
-		FModelCacheEntry* FindModelCache(const FModel*);
-		FModelCacheEntry& FindOrAddModelCache(const TSharedPtr<const FModel>&);
 
         /** Make sure the working memory is below the internal budget, even counting with the passed additional memory. 
 		* Return true if it succeeded, false otherwise.
@@ -1561,10 +1537,6 @@ namespace UE::Mutable::Private
 
 		/** Calculate the current usage of memory as used to calculate the budget. */
 		int64 GetCurrentMemoryBytes() const;
-
-        /** Register that a specific rom has been requested and update the heuristics to keep it in memory. */
-		void MarkRomUsed( int32 RomIndex, const TSharedPtr<const FModel>& );
-    	
 
 		int32 GetRomBytes() const;
 
@@ -1956,11 +1928,6 @@ namespace UE::Mutable::Private
         FSystem( FSystem&& ) = delete;
         FSystem& operator=( FSystem&& ) = delete;
 		
-		/** This method can be used to internally prepare for code execution. */
-		MUTABLERUNTIME_API void BeginBuild(const TSharedPtr<const FModel>&);
-    	
-		MUTABLERUNTIME_API void EndBuild();
-
 		MUTABLERUNTIME_API bool BuildBool(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress) ;
 		MUTABLERUNTIME_API int32 BuildInt(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress) ;
 		MUTABLERUNTIME_API float BuildScalar(const TSharedRef<FLiveInstance>& InLiveInstance, OP::ADDRESS InAddress) ;
@@ -1988,6 +1955,9 @@ namespace UE::Mutable::Private
 
 		FWorkingMemoryManager WorkingMemoryManager;
 
+		/** Increased each time a rom is loaded. Used to keep track of which roms to evict. */
+		static uint64 RomTick;
+		
 		bool CheckUpdatedParameters(const TSharedRef<FLiveInstance>& LiveInstance, const TSharedPtr<const FParameters>&, uint64& OutUpdatedParameters );
 		
 		void RunCode(

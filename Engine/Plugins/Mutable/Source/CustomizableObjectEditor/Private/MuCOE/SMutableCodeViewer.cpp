@@ -2897,7 +2897,6 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 	UE::Mutable::Private::FSettings Settings;
 	const TSharedPtr<UE::Mutable::Private::FSystem> System = MakeShared<UE::Mutable::Private::FSystem>(Settings);
 
-	System->BeginBuild(MutableModel);
 	TSharedRef<UE::Mutable::Private::FLiveInstance> TempLiveInstance = System->NewBuildInstance(MutableModel, ExternalResourceProvider);
 	TempLiveInstance->OldParameters = PreviewParameters;
 	
@@ -3000,8 +2999,6 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		// There is no viewer for this type.
 		break;
 	}
-
-	System->EndBuild();
 }
 
 
@@ -3010,14 +3007,11 @@ UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> SMutableCo
 	UE::Mutable::Private::FSettings Settings;
 	const TSharedPtr<UE::Mutable::Private::FSystem> System = MakeShared<UE::Mutable::Private::FSystem>(Settings);
 	
-	System->BeginBuild(MutableModel);
 	
 	TSharedRef<UE::Mutable::Private::FLiveInstance> TempLiveInstance = System->NewBuildInstance(MutableModel, ExternalResourceProvider);
 	TempLiveInstance->OldParameters = PreviewParameters;
 	
-	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> MutableImage = System->BuildImage(TempLiveInstance, TargetOpAddress, 0);
-	System->EndBuild();
-	
+	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage> MutableImage = System->BuildImage(TempLiveInstance, TargetOpAddress, 0);	
 	return MutableImage;
 }
 
