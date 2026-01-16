@@ -186,13 +186,24 @@ namespace UE::AIAssistant
 			TObjectPtr<UFunction> Function = *FuncIt;
 			if (Function)
 			{
+				bool bValidFunction = true;
+
 				// Skip functions marked as for internal use only.
 				if (Function->HasMetaData(TEXT("BlueprintInternalUseOnly")))
 				{
-					continue;
+					bValidFunction = false;
 				}
 
-				ValidTools.Add(Function);
+				// Skip functions unless they are public and static.
+				if (!Function->HasAllFunctionFlags(FUNC_Public | FUNC_Static))
+				{
+					bValidFunction = false;
+				}
+
+				if (bValidFunction)
+				{
+					ValidTools.Add(Function);
+				}
 			}
 		}
 		return ValidTools;

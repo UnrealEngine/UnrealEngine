@@ -559,6 +559,32 @@ bool FAIAssistantToolsetExecuteToolWithBadInput::RunTest(const FString& UnusedPa
 	return true;
 }
 
+// Test that a toolset doesn't include private, internal and non-static methods.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantToolsetValidateToolMethods,
+	"AI.Assistant.Toolset.ValidateToolMethods",
+	AIAssistantTest::Flags)
+
+bool FAIAssistantToolsetValidateToolMethods::RunTest(const FString& UnusedParameters)
+{
+	ToolsetRegistryContainer Container(UFakeToolsetWithPrivateMethods::StaticClass());
+	TSharedPtr<UE::AIAssistant::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
+	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid()))
+	{
+		return false;
+	}
+
+	TArray<FString> ToolNames = Toolset->GetToolNames();
+
+	if (!TestEqual("Only one valid tool should be included", ToolNames.Num(), 1))
+	{
+		return false;
+	}
+	TestEqual("Only \"SimpleTool\" should be valid tool", ToolNames[0], FString("SimpleTool"));
+
+	return true;
+}
+
 // Run python tests
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantToolsetPythonTests,

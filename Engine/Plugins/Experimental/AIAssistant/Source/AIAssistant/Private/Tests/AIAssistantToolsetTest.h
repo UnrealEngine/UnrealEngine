@@ -112,3 +112,33 @@ public:
 };
 
 static TSharedPtr<FJsonObject> GetFakeToolsetWithSetParamsExpectedSchema();
+
+/** Fake Toolset with private and non-static methods. */
+UCLASS(Blueprintable)
+class UFakeToolsetWithPrivateMethods : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Simple tool that does nothing. */
+	UFUNCTION(BlueprintCallable, Category=Fake)
+	static FString SimpleTool(const FString& InString)
+	{
+		return InString;
+	}
+
+	/** UFunction for internal use, should not be marked as tool. */
+	UFUNCTION(meta=(BlueprintInternalUseOnly=true))
+	static void SimpleInternalMethod() {}
+
+	/** UFunction non-static method, should not be marked as tool. */
+	UFUNCTION()
+	void SimpleNonStaticMethod() {}
+
+
+private:
+	/** UFunction private method, should not be marked as tool. */
+	UFUNCTION()
+	static void SimplePrivateMethod() {}
+};
