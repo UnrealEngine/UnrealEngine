@@ -296,6 +296,7 @@ protected:
 	ENGINE_API virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
 	ENGINE_API virtual void SendRenderTransform_Concurrent() override;
 	ENGINE_API virtual void DestroyRenderState_Concurrent() override;
+	ENGINE_API virtual void OnUnregister() override;
 	//~ End UActorComponent Interface.
 
 	ENGINE_API void AddFogIfNeeded();

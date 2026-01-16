@@ -150,6 +150,14 @@ void UExponentialHeightFogComponent::DestroyRenderState_Concurrent()
 	GetWorld()->Scene->RemoveExponentialHeightFog(uint64(this));
 }
 
+void UExponentialHeightFogComponent::OnUnregister()
+{
+	Super::OnUnregister();
+	#if WITH_STATE_STREAM_ACTOR
+	Handle = {};
+	#endif
+}
+
 #if WITH_EDITOR
 
 bool UExponentialHeightFogComponent::CanEditChange(const FProperty* InProperty) const
