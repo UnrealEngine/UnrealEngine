@@ -67,7 +67,7 @@ public class AppContainerTests
 		using AppContainer ac = AppContainer.Create(containerName, DisplayName, Description);
 		using AppContainer sameAc = AppContainer.Create(containerName, DisplayName, Description);
 
-		Assert.ThrowsException<AppContainerException>(() =>
+		Assert.ThrowsExactly<AppContainerException>(() =>
 		{
 			using AppContainer errored = AppContainer.Create(containerName, DisplayName, Description, true);
 		});

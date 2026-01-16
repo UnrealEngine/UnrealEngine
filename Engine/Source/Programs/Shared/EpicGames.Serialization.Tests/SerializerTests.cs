@@ -116,8 +116,8 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void EmptyObjectSerializationTest()
 		{
-			Assert.ThrowsException<CbEmptyClassException>(() => CbSerializer.Serialize(new EmptyObject()));
-			Assert.ThrowsException<CbEmptyClassException>(() => CbSerializer.Deserialize<EmptyObject>(CbField.Empty));
+			Assert.ThrowsExactly<CbEmptyClassException>(() => CbSerializer.Serialize(new EmptyObject()));
+			Assert.ThrowsExactly<CbEmptyClassException>(() => CbSerializer.Deserialize<EmptyObject>(CbField.Empty));
 
 			EmptyObjectWithAttribute obj2 = new EmptyObjectWithAttribute();
 			CbObject cbObj2 = CbSerializer.Serialize(obj2);

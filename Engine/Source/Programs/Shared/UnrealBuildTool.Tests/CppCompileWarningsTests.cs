@@ -24,7 +24,7 @@ namespace UnrealBuildTool.Tests
 			}
 		}
 
-		[DataTestMethod]
+		[TestMethod]
 		[DataRow(WarningLevel.Default, null, true, WarningLevel.Default)]                   // Null applied, no overwrite
 		[DataRow(WarningLevel.Default, WarningLevel.Off, true, WarningLevel.Off)]           // Overwrite with Off
 		[DataRow(WarningLevel.Default, WarningLevel.Warning, true, WarningLevel.Warning)]   // Overwrite with Warning

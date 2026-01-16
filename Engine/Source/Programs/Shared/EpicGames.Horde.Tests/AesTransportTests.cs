@@ -158,7 +158,7 @@ public sealed class AesTransportTests : IAsyncDisposable
 	[TestMethod]
 	public async Task Constructor_InvalidKeyLength_ThrowsArgumentExceptionAsync()
 	{
-		await Assert.ThrowsExceptionAsync<ArgumentException>(async () =>
+		await Assert.ThrowsExactlyAsync<ArgumentException>(async () =>
 		{
 			byte[] invalidKey = new byte[16];
 			await using AesTransport _ = new(_memoryTransport, invalidKey);

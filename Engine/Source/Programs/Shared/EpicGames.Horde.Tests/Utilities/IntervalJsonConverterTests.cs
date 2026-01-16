@@ -61,7 +61,7 @@ namespace EpicGames.Horde.Tests.Utilities
 
 		void TestInvalid(string text)
 		{
-			Assert.ThrowsException<JsonException>(() => JsonSerializer.Deserialize<TestClass>(text, _options));
+			Assert.ThrowsExactly<JsonException>(() => JsonSerializer.Deserialize<TestClass>(text, _options));
 		}
 	}
 }

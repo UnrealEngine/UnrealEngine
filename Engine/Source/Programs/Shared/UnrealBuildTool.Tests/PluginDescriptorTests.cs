@@ -53,7 +53,7 @@ namespace UnrealBuildTool.Tests
 			string json = CreateUpluginWithMissingVersion();
 			string filename = "MissingFileVersionField.uplugin";
 			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
-			Assert.ThrowsException<BuildException>(() => PluginDescriptor.FromFile(fileToWrite));
+			Assert.ThrowsExactly<BuildException>(() => PluginDescriptor.FromFile(fileToWrite));
 		}
 
 		[TestMethod]
@@ -62,7 +62,7 @@ namespace UnrealBuildTool.Tests
 			string json = CreateUpluginWithInvalidVersion();
 			string filename = "InvalidFileVersionField.uplugin";
 			FileReference fileToWrite = CreateTempUPluginFile(filename, json);
-			Assert.ThrowsException<BuildException>(() => PluginDescriptor.FromFile(fileToWrite));
+			Assert.ThrowsExactly<BuildException>(() => PluginDescriptor.FromFile(fileToWrite));
 		}
 
 		[TestMethod]

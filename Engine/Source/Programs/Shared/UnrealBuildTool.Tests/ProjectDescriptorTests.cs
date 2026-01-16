@@ -35,7 +35,7 @@ namespace UnrealBuildTool.Tests
 
 		private static void CheckExceptionContainsError(SafeTestFile uprojectFile, params string[] requiredTexts)
 		{
-			Exception ex = Assert.ThrowsException<Exception>(() => ProjectDescriptor.FromFile(uprojectFile));
+			Exception ex = Assert.ThrowsExactly<Exception>(() => ProjectDescriptor.FromFile(uprojectFile));
 			Assert.IsNotNull(ex.InnerException);
 			Assert.AreEqual(ex.InnerException.GetType(), typeof(BuildLogEventException));
 			BuildLogEventException inner = (BuildLogEventException)ex.InnerException;

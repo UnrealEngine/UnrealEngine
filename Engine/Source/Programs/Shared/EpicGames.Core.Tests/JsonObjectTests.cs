@@ -54,18 +54,16 @@ namespace EpicGames.Core.Tests
 		}
 
 		[TestMethod]
-		[ExpectedException(typeof(JsonException), AllowDerivedTypes = true)]
 		public void ParseInvalidJsonText()
 		{
 			MakeTestJsonTextInvalid();
-			JsonObject.Parse(_testJsonText);
+			Assert.Throws<JsonException>(() => JsonObject.Parse(_testJsonText));
 		}
 
 		[TestMethod]
-		[ExpectedException(typeof(JsonException), AllowDerivedTypes = true)]
 		public void ParseEmptyText()
 		{
-			JsonObject.Parse("");
+			Assert.Throws<JsonException>(() => JsonObject.Parse(""));
 		}
 
 		[TestMethod]
@@ -102,20 +100,18 @@ namespace EpicGames.Core.Tests
 		}
 
 		[TestMethod]
-		[ExpectedException(typeof(JsonException), AllowDerivedTypes = true)]
 		public void ReadInvalidJsonText()
 		{
 			MakeTestJsonTextInvalid();
 			FileReference inputFileReference = CreateTempJsonFile("Invalid.json", _testJsonText);
-			JsonObject.Read(inputFileReference);
+			Assert.Throws<JsonException>(() => JsonObject.Read(inputFileReference));
 		}
 
 		[TestMethod]
-		[ExpectedException(typeof(JsonException), AllowDerivedTypes = true)]
 		public void ReadEmptyJsonText()
 		{
 			FileReference inputFileReference = CreateTempJsonFile("Empty.json", "");
-			JsonObject.Read(inputFileReference);
+			Assert.Throws<JsonException>(() => JsonObject.Read(inputFileReference));
 		}
 
 		[TestMethod]
@@ -162,7 +158,7 @@ namespace EpicGames.Core.Tests
 		{
 			string fieldName = "Invalid";
 			int correctValue = _validJsonDataSource.Hp;
-			Assert.ThrowsException<JsonException>(() => _validTestObject.GetIntegerField(fieldName));
+			Assert.ThrowsExactly<JsonException>(() => _validTestObject.GetIntegerField(fieldName));
 			int outValue;
 			Assert.IsFalse(_validTestObject.TryGetIntegerField(fieldName, out outValue));
 			Assert.AreNotEqual(correctValue, outValue);
@@ -184,7 +180,7 @@ namespace EpicGames.Core.Tests
 		{
 			string fieldName = "Invalid";
 			string correctValue = _validJsonDataSource.Name;
-			Assert.ThrowsException<JsonException>(() => _validTestObject.GetStringField(fieldName));
+			Assert.ThrowsExactly<JsonException>(() => _validTestObject.GetStringField(fieldName));
 			string? outValue;
 			Assert.IsFalse(_validTestObject.TryGetStringField(fieldName, out outValue));
 			Assert.AreNotEqual(correctValue, outValue);
@@ -206,7 +202,7 @@ namespace EpicGames.Core.Tests
 		public void GetObjectInvalidField()
 		{
 			string fieldName = "Invalid";
-			Assert.ThrowsException<JsonException>(() => _validTestObject.GetObjectField(fieldName));
+			Assert.ThrowsExactly<JsonException>(() => _validTestObject.GetObjectField(fieldName));
 			JsonObject? outValue;
 			Assert.IsFalse(_validTestObject.TryGetObjectField(fieldName, out outValue));
 			Assert.IsNull(outValue);
@@ -228,7 +224,7 @@ namespace EpicGames.Core.Tests
 		public void GetObjectArrayInvalidField()
 		{
 			string fieldName = "Invalid";
-			Assert.ThrowsException<JsonException>(() => _validTestObject.GetObjectArrayField(fieldName));
+			Assert.ThrowsExactly<JsonException>(() => _validTestObject.GetObjectArrayField(fieldName));
 			JsonObject[]? outValue;
 			Assert.IsFalse(_validTestObject.TryGetObjectArrayField(fieldName, out outValue));
 			Assert.IsNull(outValue);
@@ -251,7 +247,7 @@ namespace EpicGames.Core.Tests
 		{
 			string fieldName = "Invalid";
 			string[] correctValue = [.. _validJsonDataSource.Skills];
-			Assert.ThrowsException<JsonException>(() => _validTestObject.GetStringArrayField(fieldName));
+			Assert.ThrowsExactly<JsonException>(() => _validTestObject.GetStringArrayField(fieldName));
 			string[]? outValue;
 			Assert.IsFalse(_validTestObject.TryGetStringArrayField(fieldName, out outValue));
 			Assert.IsNull(outValue);
@@ -273,7 +269,7 @@ namespace EpicGames.Core.Tests
 		{
 			string fieldName = "Invalid";
 			StatusEffect correctValue = _validJsonDataSource.CurrentStatusEffect;
-			Assert.ThrowsException<JsonException>(() => _validTestObject.GetEnumField<StatusEffect>(fieldName));
+			Assert.ThrowsExactly<JsonException>(() => _validTestObject.GetEnumField<StatusEffect>(fieldName));
 			StatusEffect outValue;
 			Assert.IsFalse(_validTestObject.TryGetEnumField<StatusEffect>(fieldName, out outValue));
 			Assert.AreEqual(outValue, default);
@@ -315,7 +311,7 @@ namespace EpicGames.Core.Tests
 		public void GetBoolInvalidField()
 		{
 			string fieldName = "Invalid";
-			Assert.ThrowsException<JsonException>(() => _validTestObject.GetBoolField(fieldName));
+			Assert.ThrowsExactly<JsonException>(() => _validTestObject.GetBoolField(fieldName));
 			bool outValue = false;
 			Assert.IsFalse(_validTestObject.TryGetBoolField(fieldName, out outValue));
 			Assert.IsFalse(outValue);

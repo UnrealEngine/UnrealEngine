@@ -404,9 +404,10 @@ namespace EpicGames.Horde.Tests.Storage
 
 				IHashedBlobRef<DirectoryNode> rootRef = await writer.WriteBlobAsync(root);
 				await store.AddRefAsync(new RefName("test"), rootRef);
-
-				await CheckLargeFileTreeAsync(root, data);
 			}
+
+			// Verify the data after writer is flushed/disposed
+			await CheckLargeFileTreeAsync(root, data);
 
 			// Check we can read it back in
 			{

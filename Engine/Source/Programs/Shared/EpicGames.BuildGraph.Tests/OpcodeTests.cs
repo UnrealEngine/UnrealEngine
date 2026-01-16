@@ -379,7 +379,7 @@ namespace EpicGames.BuildGraph.Tests
 			object result2 = Evaluate(BgEnum<TestEnum>.Parse(nameof(TestEnum.ValueIs456)));
 			Assert.AreEqual((int)TestEnum.ValueIs456, result2);
 
-			Assert.ThrowsException<InvalidDataException>(() => Evaluate(BgEnum<TestEnum>.Parse("Other")));
+			Assert.ThrowsExactly<InvalidDataException>(() => Evaluate(BgEnum<TestEnum>.Parse("Other")));
 		}
 
 		[TestMethod]
@@ -533,7 +533,7 @@ namespace EpicGames.BuildGraph.Tests
 		[TestMethod]
 		public void Throw()
 		{
-			Assert.ThrowsException<BgBytecodeException>(() => Evaluate(BgExpr.Throw<BgInt>("this is an exception")));
+			Assert.ThrowsExactly<BgBytecodeException>(() => Evaluate(BgExpr.Throw<BgInt>("this is an exception")));
 		}
 
 		static Task NativeMethod(BgInt a, BgString b, int c, string d) => throw new NotImplementedException();

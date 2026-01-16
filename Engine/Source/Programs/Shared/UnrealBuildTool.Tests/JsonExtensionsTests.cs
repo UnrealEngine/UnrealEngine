@@ -32,7 +32,7 @@ namespace UnrealBuildTool.Tests
 			JsonObject json = new JsonObject();
 			json.AddOrSetFieldValue("New", [TestEnum.A, TestEnum.B]);
 			json.AddOrSetFieldValue("Old", [TestEnum.A, TestEnum.B]);
-			BuildLogEventException ex = Assert.ThrowsException<BuildLogEventException>(
+			BuildLogEventException ex = Assert.ThrowsExactly<BuildLogEventException>(
 				() => json.GetEnumArrayFieldWithDeprecatedFallback<TestEnum>("New", "Old"));
 			StringAssert.Contains(ex.Message, "New", StringComparison.Ordinal);
 			StringAssert.Contains(ex.Message, "Old", StringComparison.Ordinal);
@@ -61,7 +61,7 @@ namespace UnrealBuildTool.Tests
 		{
 			JsonObject json = new JsonObject();
 			json.AddOrSetFieldValue("New", ["A", "B", "C", "BadItem1", "BadItem2"]);
-			BuildLogEventException ex = Assert.ThrowsException<BuildLogEventException>(
+			BuildLogEventException ex = Assert.ThrowsExactly<BuildLogEventException>(
 				() => json.GetEnumArrayFieldWithDeprecatedFallback<TestEnum>("New", "Old"));
 			StringAssert.Contains(ex.Message, "New", StringComparison.Ordinal);
 			StringAssert.Contains(ex.Message, "BadItem1", StringComparison.Ordinal);
@@ -73,7 +73,7 @@ namespace UnrealBuildTool.Tests
 		{
 			JsonObject json = new JsonObject();
 			json.AddOrSetFieldValue("Old", ["A", "B", "C", "BadItem1", "BadItem2"]);
-			BuildLogEventException ex = Assert.ThrowsException<BuildLogEventException>(
+			BuildLogEventException ex = Assert.ThrowsExactly<BuildLogEventException>(
 				() => json.GetEnumArrayFieldWithDeprecatedFallback<TestEnum>("New", "Old"));
 			StringAssert.Contains(ex.Message, "Old", StringComparison.Ordinal);
 			StringAssert.Contains(ex.Message, "BadItem1", StringComparison.Ordinal);
@@ -85,7 +85,7 @@ namespace UnrealBuildTool.Tests
 		{
 			JsonObject json = new JsonObject();
 			json.AddOrSetFieldValue("New", "A");
-			BuildLogEventException ex = Assert.ThrowsException<BuildLogEventException>(
+			BuildLogEventException ex = Assert.ThrowsExactly<BuildLogEventException>(
 				() => json.GetEnumArrayFieldWithDeprecatedFallback<TestEnum>("New", "Old"));
 			StringAssert.Contains(ex.Message, "New", StringComparison.Ordinal);
 		}

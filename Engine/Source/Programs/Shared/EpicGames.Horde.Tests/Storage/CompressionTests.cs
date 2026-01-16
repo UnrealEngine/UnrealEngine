@@ -13,7 +13,6 @@ namespace EpicGames.Horde.Tests.Storage
 	public class CompressionTests
 	{
 		[TestMethod]
-		[DataTestMethod]
 		[DataRow(BundleCompressionFormat.LZ4)]
 		[DataRow(BundleCompressionFormat.Gzip)]
 		[DataRow(BundleCompressionFormat.Brotli)]
@@ -30,7 +29,6 @@ namespace EpicGames.Horde.Tests.Storage
 		}
 
 		[TestMethod]
-		[DataTestMethod]
 		[DataRow(BundleCompressionFormat.LZ4)]
 		[DataRow(BundleCompressionFormat.Gzip)]
 		[DataRow(BundleCompressionFormat.Brotli)]
