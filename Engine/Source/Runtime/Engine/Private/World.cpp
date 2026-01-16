@@ -6315,7 +6315,10 @@ void UWorld::CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bo
 	ClearWorldComponents();
 
 #if WITH_STATE_STREAM
-	StateStreamManager->Game_EndTick(RealTimeSeconds);
+	if (StateStreamManager)
+	{
+		StateStreamManager->Game_EndTick(RealTimeSeconds);
+	}
 #endif
 
 	if (bCleanupResources && PersistentLevel)

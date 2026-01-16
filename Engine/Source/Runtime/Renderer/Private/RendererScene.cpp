@@ -4272,10 +4272,12 @@ void FScene::ReleaseUnusedPersistentSBTs()
 void FScene::EndFrame(FRHICommandListImmediate& RHICmdList)
 {
 	// Performs a final update of any queued scene primitives in the case where the scene wasn't rendered to avoid a build-up of queued data that is never flushed.
+#if !WITH_STATE_STREAM
 	if (LastUpdateFrameCounter != GFrameCounterRenderThread)
 	{
 		UpdateAllPrimitiveSceneInfos(RHICmdList);
 	}
+#endif
 
 #if RHI_RAYTRACING
 	ReleaseUnusedPersistentSBTs();
@@ -4319,29 +4321,34 @@ void FScene::Release()
 
 	UE::RenderCommandPipe::FSyncScope SyncScope;
 
-#if WITH_STATE_STREAM
-	FStateStreamManagerImpl* StateStreamManager = static_cast<FStateStreamManagerImpl*>(World->GetStateStreamManager());
-#endif
+	FScene* Scene = this;
 
+#if WITH_STATE_STREAM
+	if (FStateStreamManagerImpl* StateStreamManager = static_cast<FStateStreamManagerImpl*>(World->GetStateStreamManager()))
+	{
+		ENQUEUE_RENDER_COMMAND(FReleaseStateStream)(
+			[Scene, StateStreamManager](FRHICommandListImmediate& RHICmdList)
+			{
+				StateStreamManager->Render_Exit();
+				GetRendererModule().FreeStateStream(StateStreamManager);
+				if (FSkeletalMeshUpdater* Smu = Scene->SkeletalMeshUpdater)
+				{
+					Smu->Shutdown();
+				}
+			});
+	}
+	else
+#endif
 	if (SkeletalMeshUpdater)
 	{
 		SkeletalMeshUpdater->Shutdown();
 	}
 
 	// Send a command to the rendering thread to release the scene.
-	FScene* Scene = this;
 	ENQUEUE_RENDER_COMMAND(FReleaseCommand)(
 		[Scene
-#if WITH_STATE_STREAM
-		, StateStreamManager
-#endif
 		](FRHICommandListImmediate& RHICmdList)
 		{
-#if WITH_STATE_STREAM
-			StateStreamManager->Render_Exit();
-			GetRendererModule().FreeStateStream(StateStreamManager);
-#endif
-
 			// Flush any remaining batched primitive update commands before deleting the scene.
 			FUpdateParameters UpdateParameters;
 			UpdateParameters.bDestruction = true;
