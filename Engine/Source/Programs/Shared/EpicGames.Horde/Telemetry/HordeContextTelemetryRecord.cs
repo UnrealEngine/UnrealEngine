@@ -202,11 +202,11 @@ namespace EpicGames.Horde.Telemetry
 
 		#region -- Private Api --
 
-		private static T? TryCreate<T>(string? value, Func<string, T?> creationDelegate)
+		private static T? TryCreate<T>(string? value, Func<string, T> creationDelegate) where T: struct
 		{
 			if(String.IsNullOrEmpty(value))
 			{
-				return default!;
+				return null;
 			}
 
 			try 
@@ -215,7 +215,7 @@ namespace EpicGames.Horde.Telemetry
 			}
 			catch
 			{
-				return default!;
+				return null;
 			}
 		}
 

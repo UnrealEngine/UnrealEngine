@@ -39,9 +39,18 @@ namespace EpicGames.Analytics
 				foreach (PropertyInfo prop in props)
 				{
 					ColumnAttribute? columnAttr = prop.GetCustomAttribute<ColumnAttribute>();
-					if (columnAttr != null && columnAttr.Name != null)
+
+					if (columnAttr != null)
 					{
-						columnKeys.Add(columnAttr.Name.ToUpperInvariant());
+						// Safely fall back to the column key being the prop name if no name attribute.
+						if (String.IsNullOrEmpty(columnAttr.Name))
+						{
+							columnKeys.Add(prop.Name.ToUpperInvariant());
+						}
+						else
+						{
+							columnKeys.Add(columnAttr.Name.ToUpperInvariant());
+						}
 						propertyKeys.Add(prop.Name.ToUpperInvariant());
 					}
 				}
