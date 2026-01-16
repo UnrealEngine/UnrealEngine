@@ -399,15 +399,12 @@ void UInterchangeGenericMeshPipeline::PostLoad()
 	{
 		bCollision = bImportCollision_DEPRECATED;
 	}
-
-	if (!bCombineStaticMeshes_DEPRECATED)
-	{
-		CombineStaticMeshesBehavior = EInterchangeCombineStaticMeshesBehavior::DoNotCombine;
-	}
-	else if (bCombineStaticMeshes_DEPRECATED)
+	
+	if (bCombineStaticMeshes_DEPRECATED && CombineStaticMeshesBehavior == EInterchangeCombineStaticMeshesBehavior::DoNotCombine)
 	{
 		CombineStaticMeshesBehavior = EInterchangeCombineStaticMeshesBehavior::All;
 	}
+	
 }
 
 UInterchangePipelineMeshesUtilities* UInterchangeGenericMeshPipeline::CreateMeshPipelineUtilities(UInterchangeBaseNodeContainer* InBaseNodeContainer
