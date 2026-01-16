@@ -3,6 +3,7 @@
 using System;
 using System.Collections;
 using System.ComponentModel.DataAnnotations.Schema;
+using EpicGames.Horde.Telemetry;
 
 namespace EpicGames.Analytics.PerformanceTrends
 {
@@ -43,10 +44,28 @@ namespace EpicGames.Analytics.PerformanceTrends
 
 			foreach (DictionaryEntry entry in source)
 			{
-				if (entry.Key is string key)
+				if (entry.Key is string sourceKey)
 				{
-					string sanitizedKey = key.Replace("<", "_lt_", StringComparison.Ordinal).Replace(">", "_gt_", StringComparison.Ordinal);
-					sanitized[sanitizedKey] = entry.Value;
+					string sanitizedKey = sourceKey.Trim().Replace("/", "_", StringComparison.Ordinal)
+							.Replace(" ", "_", StringComparison.Ordinal)
+							.Replace("<", "_lt_", StringComparison.Ordinal)
+							.Replace(">", "_gt_", StringComparison.Ordinal);
+
+					// Verify that after sanitization we don't already have this sourceKey, otherwise suffix the sourceKey.
+					string finalKey = sanitizedKey;
+					bool wasSanitized = sourceKey != finalKey;
+					int suffix = 1;
+
+					// If we have actually sanitized, it means we are at risk of flattening an existing sourceKey.
+					// Check to see whether the final sourceKey already exists within our source; if so it means we created a sanitized sourceKey that overwrites something existing (because we know we've sanitized).
+					// Check to see that we also haven't generated a sanitized sourceKey that overlaps with another sanitized sourceKey.
+					while (wasSanitized && (source.ContainsKey(finalKey) || sanitized.ContainsKey(finalKey)))
+					{
+						suffix++;
+						finalKey = $"{sanitizedKey}_{suffix}";
+					}
+
+					sanitized[finalKey] = entry.Value;
 				}
 				else
 				{
@@ -100,26 +119,26 @@ namespace EpicGames.Analytics.PerformanceTrends
 	/// <summary>
 	/// Abstract record that describes the shared metadata for performance trend telemetry.
 	/// </summary>
-	public abstract record PerformanceTrendTelemetry : AbstractTelemetryRecord
+	public abstract record PerformanceTrendTelemetry : HordeContextTelemetryRecord
 	{
 		#region -- Public Members --
 
 		/// <summary>
 		/// The engine version of the telemetry.
 		/// </summary>
-		[Column("engine_version")]
+		[Column("engineversion")]
 		public string? EngineVersion { get; init; }
 
 		/// <summary>
 		/// The engine release version of the telemetry.
 		/// </summary>
-		[Column("engine_release_version")]
+		[Column("enginereleaseversion")]
 		public string? EngineReleaseVersion { get; init; }
 
 		/// <summary>
 		/// The build version of the telemetry.
 		/// </summary>
-		[Column("build_version")]
+		[Column("buildversion")]
 		public string? BuildVersion { get; init; }
 
 		/// <summary>
@@ -131,34 +150,52 @@ namespace EpicGames.Analytics.PerformanceTrends
 		/// <summary>
 		/// The test id for the telemetry, if applicable.
 		/// </summary>
-		[Column("test_id")]
+		[Column("testid")]
 		public string? TestId { get; init; }
 
 		/// <summary>
 		/// The test name for the telemetry, if applicable.
 		/// </summary>
-		[Column("test_name")]
+		[Column("testname")]
 		public string? TestName { get; init; }
 
 		/// <summary>
 		/// The test config name for the telemetry, if applicable.
 		/// </summary>
-		[Column("test_config_name")]
+		[Column("testconfigname")]
 		public string? TestConfigName { get; init; }
 
 		/// <summary>
 		/// The test type, if applicable.
 		/// </summary>
-		[Column("gauntlet_test_type")]
+		[Column("gauntlettesttype")]
 		public string? GauntletTestType { get; init; }
 
 		/// <summary>
 		/// The sub test type, if applicable.
 		/// </summary>
-		[Column("gauntlet_sub_test")]
+		[Column("gauntletsubtest")]
 		public string? GauntletSubTest { get; init; }
 
+		/// <summary>
+		/// Thether this represents collated data, or not.
+		/// </summary>
+		[Column("collated")]
+		public bool Collated { get; init; }
+
+		/// <summary>
+		/// Summary table name.
+		/// </summary>
+		[Column("summary_name")]
+		public string? SummaryName { get; init; }
+
 		#endregion -- Public Members --
+
+		/// <summary>
+		/// No arg constructor for ORM construction.
+		/// </summary>
+		/// <remarks>Used for ORM instantiation.</remarks>
+		protected PerformanceTrendTelemetry() : base() { }
 
 		/// <summary>
 		/// Constructor.
@@ -166,7 +203,20 @@ namespace EpicGames.Analytics.PerformanceTrends
 		/// <param name="source">The source table to construct the telemetry record from.</param>
 		/// <param name="eventName">The event name.</param>
 		/// <param name="schemaVersion">The schema version of the telemetry.</param>
-		protected PerformanceTrendTelemetry(Hashtable source, string eventName, int schemaVersion) : base(eventName, schemaVersion)
+		/// <param name="sessionId">The id used to correlate telemetry emitted in the same session.</param>
+		/// <param name="sessionLabel">The label used to correlate telemetry emitted across multiple sessions.</param>
+		/// <param name="isBuildMachine">True whether this is a build machine context, false otherwise.</param>
+		/// <param name="hordeUrlStr">The horde url.</param>
+		/// <param name="streamId">The stream id.</param>
+		/// <param name="templateId">The template id.</param>
+		/// <param name="jobId">The Horde job id.</param>
+		/// <param name="stepId">The Horde step id.</param>
+		/// <param name="commitId">The commitId.</param>
+		/// <param name="summaryName">The summary name.</param>
+		/// <param name="collated">Whether this record represents pre-aggregation.</param>
+#pragma warning disable CA1054 // URI-like parameters should not be strings
+		protected PerformanceTrendTelemetry(Hashtable source, string eventName, int schemaVersion, string? sessionId, string? sessionLabel, bool isBuildMachine, string? hordeUrlStr, string? streamId, string? templateId, string? jobId, string? stepId, int? commitId, string summaryName, bool collated) : base(eventName, schemaVersion, sessionId, sessionLabel, isBuildMachine, hordeUrlStr, streamId, templateId, jobId, stepId, commitId)
+#pragma warning restore CA1054 // URI-like parameters should not be strings
 		{
 			if (source == null)
 			{
@@ -182,6 +232,8 @@ namespace EpicGames.Analytics.PerformanceTrends
 			TestConfigName = GetString(source, StandardTelemetryMetadata.TestConfigName);
 			GauntletTestType = GetString(source, StandardTelemetryMetadata.GauntletTestType);
 			GauntletSubTest = GetString(source, StandardTelemetryMetadata.GauntletSubTest);
+			SummaryName = summaryName;
+			Collated = collated;
 		}
 
 		#region -- Private API --
