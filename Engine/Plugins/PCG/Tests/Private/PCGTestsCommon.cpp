@@ -22,14 +22,18 @@ namespace PCGTests
 		return FPCGContext::NewPointData_AnyThread(GetContext());
 	}
 
-	FPCGTestsLogOutputDevice::FPCGTestsLogOutputDevice(): ThreadID(FPlatformTLS::GetCurrentThreadId())
+	FPCGTestsLogOutputDevice::FPCGTestsLogOutputDevice(bool bInSuppressErrors):
+		bSuppressErrors(bInSuppressErrors),
+		OldContext(GWarn)
 	{
+		GWarn = this;
 		GLog->AddOutputDevice(this);
 	}
 
 	FPCGTestsLogOutputDevice::~FPCGTestsLogOutputDevice()
 	{
 		GLog->RemoveOutputDevice(this);
+		GWarn = OldContext;
 	}
 
 	void FPCGTestsLogOutputDevice::Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category)
@@ -44,6 +48,14 @@ namespace PCGTests
 			{
 				NbMessageReceived.Add(Verbosity, 1);
 			}
+			if (!bSuppressErrors)
+			{
+				OldContext->Serialize(V, Verbosity, Category);
+			}
+		}
+		else
+		{
+			OldContext->Serialize(V, Verbosity, Category);
 		}
 	}
 }

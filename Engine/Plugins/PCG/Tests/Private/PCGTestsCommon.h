@@ -8,6 +8,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/matchers/catch_matchers_all.hpp>
 
+#include "Misc/FeedbackContext.h"
+
 class FPCGModule;
 class UPCGBasePointData;
 
@@ -109,9 +111,9 @@ protected:
 };
 	
 /** Utility class to gather errors and warnings*/
-struct FPCGTestsLogOutputDevice : public FOutputDevice
+struct FPCGTestsLogOutputDevice : public FFeedbackContext
 {
-	FPCGTestsLogOutputDevice();
+	explicit FPCGTestsLogOutputDevice(bool bInSuppressErrors);
 
 	virtual ~FPCGTestsLogOutputDevice();
 
@@ -121,9 +123,10 @@ struct FPCGTestsLogOutputDevice : public FOutputDevice
 	virtual bool CanBeUsedOnAnyThread() const override { return true; }
 	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override;
 
+	bool bSuppressErrors;
+	FFeedbackContext* OldContext = nullptr;
 	using MessageMap = TMap<ELogVerbosity::Type, int32>;
 	MessageMap NbMessageReceived;
-	const uint32 ThreadID;
 };
 	
 /** Base templated class to execute a PCG element.*/
@@ -146,6 +149,22 @@ public:
 	}
 
 	virtual FPCGContext* GetContext() override {return Context.Get();};
+	
+	class FSuppressErrorsScope
+	{
+		public:
+		explicit FSuppressErrorsScope(FPCGSingleElementBaseTest& InTestReference): TestReference(InTestReference)
+		{
+			TestReference.bSuppressErrors = true;
+		}
+		~FSuppressErrorsScope()
+		{
+			TestReference.bSuppressErrors = false;
+		}
+		
+	private:
+		FPCGSingleElementBaseTest& TestReference;
+	};
 
 	void ExecuteElement()
 	{
@@ -154,7 +173,7 @@ public:
 		Context->InitializeSettings();
 		Context->AsyncState.NumAvailableTasks = 1;
 		
-		PCGTests::FPCGTestsLogOutputDevice LogCapture;
+		PCGTests::FPCGTestsLogOutputDevice LogCapture(bSuppressErrors);
 
 		while (!TestElement->Execute(Context.Get()))
 		{
@@ -168,6 +187,7 @@ public:
 	FPCGElementPtr TestElement;
 	FPCGDataCollection InputData;
 	TUniquePtr<FPCGContext> Context;
+	bool bSuppressErrors = false;
 	int NumErrors = 0;
 	int NumWarnings = 0;
 };	

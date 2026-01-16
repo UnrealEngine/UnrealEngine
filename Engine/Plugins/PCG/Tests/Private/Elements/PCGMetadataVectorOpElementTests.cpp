@@ -285,6 +285,7 @@ TEST_CASE_METHOD(PCGTests::FPCGVectorOpsBaseTest, "PCG::VectorOps::RotatorBetwee
 		TArray<FVector4> InputB = GenerateValues<FVector4>(FVector4{1, 1, 0, 1}, FVector4{0, 1, 0, 1}, 5);
 
 		
+		FSuppressErrorsScope SuppressErrors(*this);
 		RunTest(TestParams(EPCGMetadataVectorOperation::RotatorBetweenVectors, GenerateParamData<FVector4>({InputA,InputB})));
 		CHECK(NumErrors > 0);
 	}
@@ -357,6 +358,7 @@ TEST_CASE_METHOD(PCGTests::FPCGVectorOpsBaseTest, "PCG::VectorOps::EulerBetweenV
 		TArray<FVector4> InputB = GenerateValues<FVector4>(FVector4{1, 1, 0, 1}, FVector4{0, 1, 0, 1}, 5);
 
 		
+		FSuppressErrorsScope SuppressErrors(*this);
 		RunTest(TestParams(EPCGMetadataVectorOperation::EulerBetweenVectors, GenerateParamData<FVector4>({InputA,InputB})));
 		CHECK(NumErrors > 0);
 	}
@@ -407,7 +409,8 @@ TEST_CASE_METHOD(PCGTests::FPCGVectorOpsBaseTest, "PCG::VectorOps::AngleBetween2
 		{
 			TArray<FVector> InputA = GenerateValues<FVector>(FVector{0, 1, 0}, FVector{1, 0, 1}, 5);
 			TArray<FVector> InputB = GenerateValues<FVector>(FVector{1, 1, 0}, FVector{1, 0, 1}, 5);
-		
+			
+			FSuppressErrorsScope SuppressErrors(*this);
 			RunTest(TestParams(EPCGMetadataVectorOperation::AngleBetweenVector2D, GenerateParamData<FVector>({InputA,InputB})));
 			CHECK(NumErrors > 0);
 		}
@@ -416,6 +419,7 @@ TEST_CASE_METHOD(PCGTests::FPCGVectorOpsBaseTest, "PCG::VectorOps::AngleBetween2
 			TArray<FVector4> InputA = GenerateValues<FVector4>(FVector4{0, 1, 0, 1}, FVector4{1, 1, 0, 1}, 5);
 			TArray<FVector4> InputB = GenerateValues<FVector4>(FVector4{1, 1, 0, 1}, FVector4{0, 1, 0, 1}, 5);
 		
+			FSuppressErrorsScope SuppressErrors(*this);
 			RunTest(TestParams(EPCGMetadataVectorOperation::AngleBetweenVector2D, GenerateParamData<FVector4>({InputA,InputB})));
 			CHECK(NumErrors > 0);
 		}
