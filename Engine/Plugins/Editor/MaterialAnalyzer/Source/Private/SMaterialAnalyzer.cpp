@@ -48,11 +48,6 @@ SMaterialAnalyzer::SMaterialAnalyzer()
 	BasePropertyOverrideNames.Add(TEXT("bOverride_OutputTranslucentVelocity"), TEXT("bOutputTranslucentVelocity"));
 	BasePropertyOverrideNames.Add(TEXT("bOverride_bHasPixelAnimation"), TEXT("bHasPixelAnimation"));
 	BasePropertyOverrideNames.Add(TEXT("bOverride_bEnableTessellation"), TEXT("bEnableTessellation"));
-	BasePropertyOverrideNames.Add(TEXT("bOverride_DisplacementScaling"), TEXT("DisplacementScaling"));
-	BasePropertyOverrideNames.Add(TEXT("bOverride_bEnableDisplacementFade"), TEXT("bEnableDisplacementFade"));
-	BasePropertyOverrideNames.Add(TEXT("bOverride_DisplacementFadeRange"), TEXT("DisplacementFadeRange"));
-	BasePropertyOverrideNames.Add(TEXT("bOverride_MaxWorldPositionOffsetDisplacement"), TEXT("MaxWorldPositionOffsetDisplacement"));
-	BasePropertyOverrideNames.Add(TEXT("bOverride_CompatibleWithLumenCardSharing"), TEXT("bCompatibleWithLumenCardSharing"));
 }
 
 SMaterialAnalyzer::~SMaterialAnalyzer()
@@ -1076,46 +1071,6 @@ void FAnalyzeMaterialTreeAsyncTask::DoWork()
 			if (CurrentMaterialInstance)
 			{
 				bIsOverridden = CurrentMaterialInstance->BasePropertyOverrides.bOverride_bEnableTessellation;
-			}
-		}
-		else if (BasePropertyOverrideName.Key.IsEqual(TEXT("bOverride_DisplacementScaling")))
-		{
-			TempValue = CurrentMaterialInterface->GetDisplacementScaling().Magnitude;
-			if (CurrentMaterialInstance)
-			{
-				bIsOverridden = CurrentMaterialInstance->BasePropertyOverrides.bOverride_DisplacementScaling;
-			}
-		}
-		else if (BasePropertyOverrideName.Key.IsEqual(TEXT("bOverride_bEnableDisplacementFade")))
-		{
-			TempValue = CurrentMaterialInterface->IsDisplacementFadeEnabled();
-			if (CurrentMaterialInstance)
-			{
-				bIsOverridden = CurrentMaterialInstance->BasePropertyOverrides.bOverride_bEnableDisplacementFade;
-			}
-		}
-		else if (BasePropertyOverrideName.Key.IsEqual(TEXT("bOverride_DisplacementFadeRange")))
-		{
-			TempValue = CurrentMaterialInterface->GetDisplacementFadeRange().EndSizePixels;
-			if (CurrentMaterialInstance)
-			{
-				bIsOverridden = CurrentMaterialInstance->BasePropertyOverrides.bOverride_DisplacementFadeRange;
-			}
-		}
-		else if (BasePropertyOverrideName.Key.IsEqual(TEXT("bOverride_MaxWorldPositionOffsetDisplacement")))
-		{
-			TempValue = CurrentMaterialInterface->GetMaxWorldPositionOffsetDisplacement();
-			if (CurrentMaterialInstance)
-			{
-				bIsOverridden = CurrentMaterialInstance->BasePropertyOverrides.bOverride_MaxWorldPositionOffsetDisplacement;
-			}
-		}
-		else if (BasePropertyOverrideName.Key.IsEqual(TEXT("bOverride_CompatibleWithLumenCardSharing")))
-		{
-			TempValue = (float)CurrentMaterialInterface->IsCompatibleWithLumenCardSharing();
-			if (CurrentMaterialInstance)
-			{
-				bIsOverridden = CurrentMaterialInstance->BasePropertyOverrides.bOverride_CompatibleWithLumenCardSharing;
 			}
 		}
 

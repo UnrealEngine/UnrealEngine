@@ -4646,8 +4646,9 @@ void UMaterialInstance::UpdateStaticPermutation(const FStaticParameterSet& NewPa
 	const bool bHasBasePropertyOverrides = HasOverridenBaseProperties();
 
 	const bool bWantsStaticPermutationResource = Parent && (!CompareParameters.IsEmpty() || bHasBasePropertyOverrides);
+	const bool bRecacheShaders = (bHasStaticPermutationResource != bWantsStaticPermutationResource) || bParamsHaveChanged || (bBasePropertyOverridesHaveChanged && bWantsStaticPermutationResource) || bForceStaticPermutationUpdate;
 
-	if (bHasStaticPermutationResource != bWantsStaticPermutationResource || bParamsHaveChanged || (bBasePropertyOverridesHaveChanged && bWantsStaticPermutationResource) || bForceStaticPermutationUpdate)
+	if (bRecacheShaders)
 	{
 		// This will flush the rendering thread which is necessary before changing bHasStaticPermutationResource, since the RT is reading from that directly
 		FlushRenderingCommands();
@@ -4660,6 +4661,14 @@ void UMaterialInstance::UpdateStaticPermutation(const FStaticParameterSet& NewPa
 		CacheResourceShadersForRendering(EMaterialShaderPrecompileMode::None);
 		RecacheUniformExpressions(true);
 
+		ValidateStaticPermutationAllowed();
+	}
+
+	// Not all base property overrides trigger a static permutation but changing them still requires render state recreation.
+	const bool bAddToUpdateContext = bRecacheShaders || bBasePropertyOverridesHaveChanged;
+
+	if (bAddToUpdateContext)
+	{
 		if (MaterialUpdateContext != nullptr)
 		{
 			MaterialUpdateContext->AddMaterialInstance(this);
@@ -4670,8 +4679,6 @@ void UMaterialInstance::UpdateStaticPermutation(const FStaticParameterSet& NewPa
 			FMaterialUpdateContext LocalMaterialUpdateContext(FMaterialUpdateContext::EOptions::RecreateRenderStates);
 			LocalMaterialUpdateContext.AddMaterialInstance(this);
 		}
-
-		ValidateStaticPermutationAllowed();
 	}
 }
 
@@ -5136,6 +5143,7 @@ bool UMaterialInstance::HasOverridenBaseProperties() const
 		return false;
 	}
 
+	// Note that we only return true for BaseProperties that need to trigger a static permutation.
 	return
 		GetBlendMode() != Parent->GetBlendMode() ||
 		GetShadingModels() != Parent->GetShadingModels() ||
@@ -5146,11 +5154,7 @@ bool UMaterialInstance::HasOverridenBaseProperties() const
 		IsTranslucencyWritingVelocity() != Parent->IsTranslucencyWritingVelocity() ||
 		HasPixelAnimation() != Parent->HasPixelAnimation() ||
 		IsTessellationEnabled() != Parent->IsTessellationEnabled() ||
-		GetDisplacementScaling() != Parent->GetDisplacementScaling() ||
-		IsDisplacementFadeEnabled() != Parent->IsDisplacementFadeEnabled() ||
-		GetDisplacementFadeRange() != Parent->GetDisplacementFadeRange() ||
 		!FMath::IsNearlyEqual(GetOpacityMaskClipValue(), Parent->GetOpacityMaskClipValue()) ||
-		!FMath::IsNearlyEqual(GetMaxWorldPositionOffsetDisplacement(), Parent->GetMaxWorldPositionOffsetDisplacement()) ||
 		GetUsageFlags() != Parent->GetUsageFlags();
 }
 
@@ -5160,7 +5164,8 @@ FString UMaterialInstance::GetBasePropertyOverrideString() const
 	FString BasePropString;
 	if (HasOverridenBaseProperties())
 	{
-		BasePropString.Appendf(TEXT("bOverride_OpacityMaskClipValue_%d, "), FMath::IsNearlyEqual(GetOpacityMaskClipValue(), Parent->GetOpacityMaskClipValue()));
+		// Only append information for the BaseProperties that cause a static permutation and are checked in HasOverridenBaseProperties().
+		BasePropString.Appendf(TEXT("bOverride_OpacityMaskClipValue_%d, "), !FMath::IsNearlyEqual(GetOpacityMaskClipValue(), Parent->GetOpacityMaskClipValue()));
 		BasePropString.Appendf(TEXT("bOverride_BlendMode_%d, "), (GetBlendMode() != Parent->GetBlendMode()));
 		BasePropString.Appendf(TEXT("bOverride_ShadingModel_%d, "), (GetShadingModels() != Parent->GetShadingModels()));
 		BasePropString.Appendf(TEXT("bOverride_TwoSided_%d, "), (IsTwoSided() != Parent->IsTwoSided()));
@@ -5170,10 +5175,6 @@ FString UMaterialInstance::GetBasePropertyOverrideString() const
 		BasePropString.Appendf(TEXT("bOverride_OutputTranslucentVelocity_%d "), (IsTranslucencyWritingVelocity() != Parent->IsTranslucencyWritingVelocity()));
 		BasePropString.Appendf(TEXT("bOverride_bHasPixelAnimation_%d "), (HasPixelAnimation() != Parent->HasPixelAnimation()));
 		BasePropString.Appendf(TEXT("bOverride_bEnableTessellation_%d "), (IsTessellationEnabled() != Parent->IsTessellationEnabled()));
-		BasePropString.Appendf(TEXT("bOverride_DisplacementScaling_%d "), (GetDisplacementScaling() != Parent->GetDisplacementScaling()));
-		BasePropString.Appendf(TEXT("bOverride_bEnableDisplacementFade_%d "), (IsDisplacementFadeEnabled() != Parent->IsDisplacementFadeEnabled()));
-		BasePropString.Appendf(TEXT("bOverride_DisplacementFadeRange_%d "), (GetDisplacementFadeRange() != Parent->GetDisplacementFadeRange()));
-		BasePropString.Appendf(TEXT("bOverride_MaxWorldPositionOffsetDisplacement_%d "), (GetMaxWorldPositionOffsetDisplacement() != Parent->GetMaxWorldPositionOffsetDisplacement()));
 		BasePropString.Appendf(TEXT("bOverride_UsageFlags_%d "), (GetUsageFlags() != Parent->GetUsageFlags()));
 	}
 	return BasePropString;
