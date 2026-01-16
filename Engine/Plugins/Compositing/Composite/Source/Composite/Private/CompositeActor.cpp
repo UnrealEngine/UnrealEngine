@@ -815,7 +815,10 @@ void ACompositeActor::DestroySceneCaptures(const UCompositeLayerBase* InLayer)
 #if WITH_EDITOR
 	if (bComponentRemoved)
 	{
-		FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor").BroadcastComponentsEdited();
+		if (FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor"))
+		{
+			LevelEditorModule->BroadcastComponentsEdited();
+		}
 	}
 #endif
 }
