@@ -1083,14 +1083,15 @@ namespace UnrealBuildTool
 				int[] prereqActionsSortIndex = [.. action.PrerequisiteActions.Select(a => a.SortIndex)];
 				bool enableDetour = !ForceLocalNoDetour(action) && action.bCanExecuteInUBA;
 				bool canRunRemotely = CanRunRemotely(action);
-
+				bool canCrossArchitecture = action.bCanExecuteInUBACrossArchitecture;
+				bool canCrossPlatform = canCrossArchitecture;
 				(byte[]? knownInputs, uint knownInputsCount) = BuildKnownInputs(action);
 
 				uint bucket = GetCacheBucket(logger, action);
 				uint memoryGroup = GetMemoryGroup(action);
 				ulong predictedMemoryUsage = 0; // uba would do a better job scheduling if we knew approx memory usage
 				ProcessUserData userData = new ProcessUserData() { Action = action };
-				scheduler.EnqueueProcess(startInfo, action.Weight, enableDetour, canRunRemotely, prereqActionsSortIndex, knownInputs, knownInputsCount, bucket, memoryGroup, predictedMemoryUsage, userData);
+				scheduler.EnqueueProcess(startInfo, action.Weight, enableDetour, canRunRemotely, canCrossArchitecture, canCrossPlatform, prereqActionsSortIndex, knownInputs, knownInputsCount, bucket, memoryGroup, predictedMemoryUsage, userData);
 
 				++totalActions;
 				cacheTotalActions += bucket != 0 ? 0 : 1;
