@@ -27,7 +27,7 @@ FDataflowColorCommonRenderSettings::FDataflowColorCommonRenderSettings()
 	ColorRamp.SetColorAtTime(0.0f, FLinearColor::Red, bOnlyRGB);
 	ColorRamp.SetColorAtTime(0.25f, FLinearColor::Yellow, bOnlyRGB);
 	ColorRamp.SetColorAtTime(0.5f, FLinearColor::Green, bOnlyRGB);
-	ColorRamp.SetColorAtTime(0.75f, FLinearColor::White, bOnlyRGB);
+	ColorRamp.SetColorAtTime(0.75f, FLinearColor(FColor::Purple), bOnlyRGB);
 	ColorRamp.SetColorAtTime(1.0f, FLinearColor::Blue, bOnlyRGB);
 }
 
@@ -219,7 +219,84 @@ namespace UE::Dataflow::Rendering
 				float DeltaY = (InCenter.Y - InComponentBoundingBox.Min.Y) / (InComponentBoundingBox.Max.Y - InComponentBoundingBox.Min.Y);
 				float DeltaZ = (InCenter.Z - InComponentBoundingBox.Min.Z) / (InComponentBoundingBox.Max.Z - InComponentBoundingBox.Min.Z);
 
-				Color = FLinearColor(DeltaX, 1.f - DeltaY, DeltaZ);
+				switch (InSettings.PermutationIndex)
+				{
+				case 0:
+					Color = FLinearColor(DeltaX, DeltaY, DeltaZ);
+					break;
+				case 1:
+					Color = FLinearColor(DeltaX, 1.f - DeltaY, DeltaZ);
+					break;
+				case 2:
+					Color = FLinearColor(DeltaX, DeltaY, 1.f - DeltaZ);
+					break;
+				case 3:
+					Color = FLinearColor(DeltaX, 1.f - DeltaY, 1.f - DeltaZ);
+					break;
+				case 4:
+					Color = FLinearColor(DeltaX, DeltaZ, DeltaY);
+					break;
+				case 5:
+					Color = FLinearColor(DeltaX, 1.f - DeltaZ, DeltaY);
+					break;
+				case 6:
+					Color = FLinearColor(DeltaX, DeltaZ, 1.f - DeltaY);
+					break;
+				case 7:
+					Color = FLinearColor(DeltaX, 1.f - DeltaZ, 1.f - DeltaY);
+					break;
+				case 8:
+					Color = FLinearColor(DeltaY, DeltaX, DeltaZ);
+					break;
+				case 9:
+					Color = FLinearColor(DeltaY, 1.f - DeltaX, DeltaZ);
+					break;
+				case 10:
+					Color = FLinearColor(DeltaY, DeltaX, 1.f - DeltaZ);
+					break;
+				case 11:
+					Color = FLinearColor(DeltaY, 1.f - DeltaX, 1.f - DeltaZ);
+					break;
+				case 12:
+					Color = FLinearColor(DeltaY, DeltaZ, DeltaX);
+					break;
+				case 13:
+					Color = FLinearColor(DeltaY, 1.f - DeltaZ, DeltaX);
+					break;
+				case 14:
+					Color = FLinearColor(DeltaY, DeltaZ, 1.f - DeltaX);
+					break;
+				case 15:
+					Color = FLinearColor(DeltaY, 1.f - DeltaZ, 1.f - DeltaX);
+					break;
+				case 16:
+					Color = FLinearColor(DeltaZ, DeltaX, DeltaY);
+					break;
+				case 17:
+					Color = FLinearColor(DeltaZ, 1.f - DeltaX, DeltaY);
+					break;
+				case 18:
+					Color = FLinearColor(DeltaZ, DeltaX, 1.f - DeltaY);
+					break;
+				case 19:
+					Color = FLinearColor(DeltaZ, 1.f - DeltaX, 1.f - DeltaY);
+					break;
+				case 20:
+					Color = FLinearColor(DeltaZ, DeltaY, DeltaX);
+					break;
+				case 21:
+					Color = FLinearColor(DeltaZ, 1.f - DeltaY, DeltaX);
+					break;
+				case 22:
+					Color = FLinearColor(DeltaZ, DeltaY, 1.f - DeltaX);
+					break;
+				case 23:
+					Color = FLinearColor(DeltaZ, 1.f - DeltaY, 1.f - DeltaX);
+					break;
+				default:
+					Color = FLinearColor(DeltaX, DeltaY, DeltaZ);
+					break;
+				}
 			}
 		}
 

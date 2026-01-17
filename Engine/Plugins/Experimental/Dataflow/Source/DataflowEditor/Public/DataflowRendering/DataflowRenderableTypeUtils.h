@@ -28,6 +28,25 @@ enum class EDataflowColorMethodType : uint8
 };
 
 USTRUCT()
+struct FDataflowSimpleColorCommonRenderSettings
+{
+	GENERATED_BODY()
+
+public:
+	/** Display surface as wireframe */
+	UPROPERTY(EditAnywhere, Category = "Color")
+	bool bWireframe = false;
+
+	/** Transparency */
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (UIMin = 0, ClampMin = 0, UIMax = 1, ClampMax = 1))
+	float Transparency = 0.f;
+
+	/** Constant color */
+	UPROPERTY(EditAnywhere, Category = "ConstantColor")
+	FLinearColor Color = FLinearColor::White;
+};
+
+USTRUCT()
 struct FDataflowColorCommonRenderSettings
 {
 	GENERATED_BODY()
@@ -39,13 +58,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Color")
 	bool bWireframe = false;
 
-	/** Method for coloring the boxes */
-	UPROPERTY(EditAnywhere, Category = "Color")
-	EDataflowColorMethodType ColorMethod = EDataflowColorMethodType::Constant;
-
 	/** Transparency */
 	UPROPERTY(EditAnywhere, Category = "Color", meta = (UIMin = 0, ClampMin = 0, UIMax = 1, ClampMax = 1))
 	float Transparency = 0.f;
+
+	/** Method for coloring the boxes */
+	UPROPERTY(EditAnywhere, Category = "Color")
+	EDataflowColorMethodType ColorMethod = EDataflowColorMethodType::Constant;
 
 	/** Constant color */
 	UPROPERTY(EditAnywhere, Category = "ConstantColor", meta = (EditCondition = "ColorMethod == EDataflowColorMethodType::Constant"))
@@ -66,6 +85,12 @@ public:
 	/** Color ramp for colorin by scale */
 	UPROPERTY(EditAnywhere, Category = "ColorBySize", meta = (EditCondition = "ColorMethod == EDataflowColorMethodType::BySize"))
 	FLinearColorRamp ColorRamp;
+
+	/** The normalized position of the center of the object in the component bounding box is computed.
+		Then the X or 1-X, Y or 1-Y, Z or 1-Z of the normalized position is set to the (R,G,B) values. 
+		There are 32 different permutation. The index specifies which one gets used. */
+	UPROPERTY(EditAnywhere, Category = "ColorByBoundingBox", meta = (UIMin = 0, UIMax = 23, EditCondition = "ColorMethod == EDataflowColorMethodType::BoundingBox"))
+	int32 PermutationIndex = 0;
 };
 
 namespace UE::Geometry

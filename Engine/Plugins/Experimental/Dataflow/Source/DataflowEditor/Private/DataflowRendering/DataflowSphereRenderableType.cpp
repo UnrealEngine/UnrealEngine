@@ -29,6 +29,7 @@ namespace UE::Dataflow::Private
 		UE_DATAFLOW_IRENDERABLE_PRIMARY_TYPE(FSphere, Sphere);
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(Surface);
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(FDataflowConstruction3DViewMode);
+		UE_DATAFLOW_IRENDERABLE_SETTINGS(UDataflowSphereRenderSettings);
 
 		virtual void GetPrimitiveComponents(const FRenderableTypeInstance& Instance, FRenderableComponents& OutComponents) const override
 		{
@@ -49,10 +50,23 @@ namespace UE::Dataflow::Private
 
 					Component->SetWorldTransform(SphereTransform);
 
-					UMaterialInterface* Material = UE::Dataflow::RenderMaterial::GetDataflowColorMaterial();
-					if (Material)
+					const UDataflowSphereRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowSphereRenderSettings>();
+					if (Settings)
 					{
-						Component->SetMaterial(0, Material);
+						UMaterialInterface* Material = Settings->ColorSettings.bWireframe
+							? UE::Dataflow::RenderMaterial::GetDataflowColorWireframeMaterial()
+							: UE::Dataflow::RenderMaterial::GetDataflowColorMaterial();
+						if (Material)
+						{
+							UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(Material, Component);
+							if (MaterialInstance)
+							{
+								Component->SetMaterial(0, MaterialInstance);
+
+								MaterialInstance->SetVectorParameterValue(FName("Color"), Settings->ColorSettings.Color);
+								MaterialInstance->SetScalarParameterValue(FName("Transparency"), Settings->ColorSettings.Transparency);
+							}
+						}
 					}
 				}
 			}
