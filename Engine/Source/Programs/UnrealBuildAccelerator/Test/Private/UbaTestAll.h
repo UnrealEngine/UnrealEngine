@@ -59,6 +59,8 @@ namespace uba
 		UBA_TEST(TestRemoteDirectoryTable) \
 		UBA_TEST(TestThreads) \
 		UBA_TEST(TestImageDigestStream) \
+		UBA_TEST(TestLocalScheduleReuse) \
+		UBA_TEST(TestRemoteScheduleReuse) \
 		UBA_TEST_EXTRA \
 
 #define UBA_POSIX_TESTS \
@@ -69,8 +71,6 @@ namespace uba
 		UBA_TEST(TestLogLines) \
 		UBA_TEST(TestLogLinesNoDetour) \
 		UBA_TEST(TestLocalSchedule) \
-		UBA_TEST(TestLocalScheduleReuse) \
-		UBA_TEST(TestRemoteScheduleReuse) \
 		UBA_TEST(TestCacheClientAndServer) \
 		UBA_TEST(TestRemoteDetouredClang) \
 
