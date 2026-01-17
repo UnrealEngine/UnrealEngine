@@ -24,6 +24,13 @@ public:
 		return InString;
 	}
 
+	/** Simple tool that does nothing and returns nothing. */
+	UFUNCTION(BlueprintCallable, Category=Fake)
+	static void SimpleNoReturnTool(const FString& InString)
+	{
+		return;
+	}
+
 	/** UFunction for internal use, should not be marked as tool. */
 	UFUNCTION(meta=(BlueprintInternalUseOnly=true))
 	static void SimpleInternalMethod() { }

@@ -132,17 +132,21 @@ namespace UE::AIAssistant
 			return;
 		}
 
-		if (!ToolCallResult.HasValue())
+		if (ToolCallResult.HasValue())
 		{
-			OutError = FString::Printf(TEXT("No return value from executing tool %s"), *ToolName);
+			ToolCallReturnValue = ToolCallResult.StealValue();
+		}
+		else
+		{
+			OutError = FString::Printf(TEXT("Invalid return value from executing tool %s"), *ToolName);
 			return;
 		}
 
-		ToolCallReturnValue = ToolCallResult.StealValue();
 		if (!ToolCallReturnValue.IsValid())
 		{
-			OutError = FString::Printf(TEXT("No return value from executing tool %s"), *ToolName);
-			return;
+			// There was a returned value, but it was null.
+			ToolCallReturnValue = MakeShared<FJsonObject>();
+			ToolCallReturnValue->SetStringField(FString("returnValue"), FString("null"));
 		}
 
 		if (!FJsonSerializer::Serialize(

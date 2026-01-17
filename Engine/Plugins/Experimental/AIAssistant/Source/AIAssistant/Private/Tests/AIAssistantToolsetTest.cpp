@@ -67,25 +67,46 @@ TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema()
 	FJsonDomBuilder::FObject SchemaBuilder = MakeSchemaBuilder(
 		FString(TEXT("FakeToolset")), FString("1.0"), FString(TEXT("Fake Toolset that does nothing.")));
 
-	FJsonDomBuilder::FObject InputSchema = MakeSchema();
-	FJsonDomBuilder::FObject Properties;
-
-	FString ParamName = TEXT("inString");
-
-	Properties.Set(ParamName, MakeProperty(TEXT("string")));
-	AddPropertiesToSchema(InputSchema, Properties);
-	AddRequiredListToSchema(InputSchema, TArray<FString>({ParamName}));
-
-	FJsonDomBuilder::FObject OutputSchema = MakeSchema();
-	AddPropertiesToSchema(OutputSchema, MakeNamedProperty(ReturnValueName, TEXT("string")));
-	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
-
-	FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
-		TEXT("FakeToolset.SimpleTool"), TEXT("Simple tool that does nothing."),
-		InputSchema, OutputSchema);
 
 	FJsonDomBuilder::FArray ToolsArray;
-	AddToolSchema(SchemaBuilder, ToolsArray, ToolEntry);
+	// Add SimpleTool
+	{
+		FJsonDomBuilder::FObject InputSchema = MakeSchema();
+		FJsonDomBuilder::FObject Properties;
+
+		FString ParamName = TEXT("inString");
+		Properties.Set(ParamName, MakeProperty(TEXT("string")));
+		AddPropertiesToSchema(InputSchema, Properties);
+		AddRequiredListToSchema(InputSchema, TArray<FString>({ParamName}));
+
+		FJsonDomBuilder::FObject OutputSchema = MakeSchema();
+		AddPropertiesToSchema(OutputSchema, MakeNamedProperty(ReturnValueName, TEXT("string")));
+		AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
+
+		FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
+			TEXT("FakeToolset.SimpleTool"), TEXT("Simple tool that does nothing."),
+			InputSchema, OutputSchema);
+
+		AddToolSchema(SchemaBuilder, ToolsArray, ToolEntry);
+	}
+
+	// Add SimpleNoReturnTool
+	{
+		FJsonDomBuilder::FObject InputSchema = MakeSchema();
+		FJsonDomBuilder::FObject Properties;
+
+		FString ParamName = TEXT("inString");
+		Properties.Set(ParamName, MakeProperty(TEXT("string")));
+		AddPropertiesToSchema(InputSchema, Properties);
+		AddRequiredListToSchema(InputSchema, TArray<FString>({ParamName}));
+
+		FJsonDomBuilder::FObject ToolEntry;
+		ToolEntry.Set(TEXT("description"), TEXT("Simple tool that does nothing and returns nothing."));
+		ToolEntry.Set(TEXT("name"), TEXT("FakeToolset.SimpleNoReturnTool"));
+		ToolEntry.Set(TEXT("inputSchema"), InputSchema);
+
+		AddToolSchema(SchemaBuilder, ToolsArray, ToolEntry);
+	}
 
 	return SchemaBuilder.AsJsonObject();
 }
@@ -511,6 +532,30 @@ bool FAIAssistantToolsetExecuteToolUnregisteredToolset::RunTest(const FString& U
 	UAIAssistantToolsetRegistry::ExecuteTool(
 		FakeToolsetName, FakeToolName, FakeToolsetInput, Result, Error);
 	TestFalse("Tool execution with unregistered toolset returns error", Error.IsEmpty());
+	return true;
+}
+
+// Test that invoking a tool that doesn't return anything doesn't raise errors.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantToolsetExecuteToolWithNoReturn,
+	"AI.Assistant.Toolset.ExecuteToolWithNoReturn",
+	AIAssistantTest::Flags)
+
+bool FAIAssistantToolsetExecuteToolWithNoReturn::RunTest(const FString& UnusedParameters)
+{
+	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
+	TSharedPtr<UE::AIAssistant::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
+	TestTrue("Valid toolset handler returned", Toolset.IsValid());
+
+	FString Result;
+	FString Error;
+	UAIAssistantToolsetRegistry::ExecuteTool(
+		FakeToolsetName, FString("SimpleNoReturnTool"), FakeToolsetInput, Result, Error);
+	TestTrue("Tool execution with no return value runs without error", Error.IsEmpty());
+
+	FString ExpectedOutput = FString(TEXT(R"({"returnValue":"null"})"));
+	TestEqual("Tool execution returns expected output", Result, ExpectedOutput);
+
 	return true;
 }
 
