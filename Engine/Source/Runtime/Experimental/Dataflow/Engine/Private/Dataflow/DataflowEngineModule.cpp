@@ -6,6 +6,7 @@
 #include "Modules/ModuleManager.h"
 
 #include "Dataflow/DataflowTextureAssetNodes.h"
+#include "Dataflow/DataflowAssetPathNodes.h"
 #include "Dataflow/DataflowVariableNodes.h"
 #include "Dataflow/DataflowSubGraphNodes.h"
 
@@ -21,6 +22,7 @@ public:
 	virtual void StartupModule() override
 	{
 		UE::Dataflow::RegisterTextureAssetNodes();
+		UE::Dataflow::RegisterAssetPathNodes();
 		UE::Dataflow::RegisterVariableNodes();
 		UE::Dataflow::RegisterSubGraphNodes();
 	}
