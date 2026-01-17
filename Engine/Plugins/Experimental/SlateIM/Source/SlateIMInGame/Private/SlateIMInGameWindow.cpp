@@ -18,7 +18,14 @@ ASlateIMInGameWindow::ASlateIMInGameWindow(const FName& InWindowName, const FStr
 
 void ASlateIMInGameWindow::DrawWidget(const float DeltaTime)
 {
-	const bool bIsDrawingWindow = SlateIM::BeginWindowRoot(WindowName, WindowTitle, WindowSize);
+	const bool bIsDrawingWindow = SlateIM::BeginWindowRoot(
+		WindowName,
+		{
+			.WindowTitle = WindowTitle,
+			.WindowSize = WindowSize
+		}
+	);
+
 	if (bIsDrawingWindow)
 	{
 		DrawContent(DeltaTime);
