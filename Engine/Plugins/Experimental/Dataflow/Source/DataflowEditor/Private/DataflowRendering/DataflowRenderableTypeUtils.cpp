@@ -3,6 +3,7 @@
 #include "DataflowRendering/DataflowRenderableTypeUtils.h"
 #include "DataflowRendering/DataflowRenderableComponents.h"
 #include "DataflowRendering/DataflowRenderableTypeInstance.h"
+#include "Dataflow/DataflowEngineUtil.h"
 
 #include "Components/DynamicMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -19,6 +20,16 @@
 #include "StaticMeshAttributes.h"
 
 #include "Dataflow/DataflowEditorStyle.h"
+
+FDataflowColorCommonRenderSettings::FDataflowColorCommonRenderSettings()
+{
+	constexpr bool bOnlyRGB = true;
+	ColorRamp.SetColorAtTime(0.0f, FLinearColor::Red, bOnlyRGB);
+	ColorRamp.SetColorAtTime(0.25f, FLinearColor::Yellow, bOnlyRGB);
+	ColorRamp.SetColorAtTime(0.5f, FLinearColor::Green, bOnlyRGB);
+	ColorRamp.SetColorAtTime(0.75f, FLinearColor::White, bOnlyRGB);
+	ColorRamp.SetColorAtTime(1.0f, FLinearColor::Blue, bOnlyRGB);
+}
 
 namespace UE::Dataflow::Rendering
 {
@@ -146,6 +157,7 @@ namespace UE::Dataflow::Rendering
 	}
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+	
 	UDynamicMeshComponent* AddDynamicMeshComponent(UE::Geometry::FDynamicMesh3&& DynamicMesh, FRenderableComponents& OutComponents)
 	{
 		if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>())
@@ -157,9 +169,60 @@ namespace UE::Dataflow::Rendering
 	}
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+	
 	int32 GetUVChannelFromInstance(const FRenderableTypeInstance& Instance, int32 DefaultValue)
 	{
 		const static FName DataflowUVChannelName(TEXT("DataflowUVChannel"));
 		return Instance.GetOutputValueByType<int32>(DefaultValue, DataflowUVChannelName);
+	}
+
+	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	FLinearColor GetColor(const int32 InIdx, const FBox& InComponentBoundingBox, const FVector& InCenter, float InSize,
+		const FDataflowColorCommonRenderSettings& InSettings)
+	{
+		FLinearColor Color = FLinearColor::White;
+
+		if (InSettings.ColorMethod == EDataflowColorMethodType::Constant)
+		{
+			Color = InSettings.Color;
+		}
+		else if (InSettings.ColorMethod == EDataflowColorMethodType::Random)
+		{
+			Color = UE::Dataflow::Color::GetRandomColor(InSettings.RandomSeed, InIdx);
+		}
+		else if (InSettings.ColorMethod == EDataflowColorMethodType::BySize)
+		{
+			if (InSize < InSettings.SizeMin)
+			{
+				InSize = InSettings.SizeMin;
+			}
+			else if (InSize > InSettings.SizeMax)
+			{
+				InSize = InSettings.SizeMax;
+			}
+
+			if (InSettings.SizeMax - InSettings.SizeMin > UE_SMALL_NUMBER)
+			{
+				float NormSize = (InSize - InSettings.SizeMin) / (InSettings.SizeMax - InSettings.SizeMin);
+
+				Color = InSettings.ColorRamp.GetLinearColorValue(NormSize);
+			}
+		}
+		else if (InSettings.ColorMethod == EDataflowColorMethodType::BoundingBox)
+		{
+			if (InComponentBoundingBox.GetExtent().X > UE_SMALL_NUMBER &&
+				InComponentBoundingBox.GetExtent().Y > UE_SMALL_NUMBER &&
+				InComponentBoundingBox.GetExtent().Z > UE_SMALL_NUMBER)
+			{
+				float DeltaX = (InCenter.X - InComponentBoundingBox.Min.X) / (InComponentBoundingBox.Max.X - InComponentBoundingBox.Min.X);
+				float DeltaY = (InCenter.Y - InComponentBoundingBox.Min.Y) / (InComponentBoundingBox.Max.Y - InComponentBoundingBox.Min.Y);
+				float DeltaZ = (InCenter.Z - InComponentBoundingBox.Min.Z) / (InComponentBoundingBox.Max.Z - InComponentBoundingBox.Min.Z);
+
+				Color = FLinearColor(DeltaX, 1.f - DeltaY, DeltaZ);
+			}
+		}
+
+		return Color;
 	}
 }

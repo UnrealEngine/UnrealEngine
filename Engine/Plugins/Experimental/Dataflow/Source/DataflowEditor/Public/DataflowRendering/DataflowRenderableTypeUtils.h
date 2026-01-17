@@ -3,6 +3,9 @@
 #pragma once
 
 #include "Templates/SharedPointer.h"
+#include "Curves/LinearColorRamp.h"
+
+#include "DataflowRenderableTypeUtils.generated.h"
 
 struct FManagedArrayCollection;
 struct FMeshDescription;
@@ -11,8 +14,59 @@ class UDynamicMeshComponent;
 class USkeletalMesh;
 class UStaticMesh;
 class UMaterial;
+class UDataflowBoxArrayRenderSettings;
 
 #define UE_API DATAFLOWEDITOR_API
+
+UENUM(BlueprintType)
+enum class EDataflowColorMethodType : uint8
+{
+	Constant UMETA(DisplayName = "Constant"),
+	Random UMETA(DisplayName = "Random"),
+	BySize UMETA(DisplayName = "By Size"),
+	BoundingBox UMETA(DisplayName = "BoundinBox")
+};
+
+USTRUCT()
+struct FDataflowColorCommonRenderSettings
+{
+	GENERATED_BODY()
+
+public:
+	FDataflowColorCommonRenderSettings();
+
+	/** Display surface as wireframe */
+	UPROPERTY(EditAnywhere, Category = "Color")
+	bool bWireframe = false;
+
+	/** Method for coloring the boxes */
+	UPROPERTY(EditAnywhere, Category = "Color")
+	EDataflowColorMethodType ColorMethod = EDataflowColorMethodType::Constant;
+
+	/** Transparency */
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (UIMin = 0, ClampMin = 0, UIMax = 1, ClampMax = 1))
+	float Transparency = 0.f;
+
+	/** Constant color */
+	UPROPERTY(EditAnywhere, Category = "ConstantColor", meta = (EditCondition = "ColorMethod == EDataflowColorMethodType::Constant"))
+	FLinearColor Color = FLinearColor::White;
+
+	/** Seed for the random color */
+	UPROPERTY(EditAnywhere, Category = "RandomColor", meta = (UIMin = 0, EditCondition = "ColorMethod == EDataflowColorMethodType::Random"))
+	int32 RandomSeed = 0;
+
+	/** Minimum size */
+	UPROPERTY(EditAnywhere, Category = "ColorBySize", meta = (UIMin = 0, ClampMin = 0, EditCondition = "ColorMethod == EDataflowColorMethodType::BySize"))
+	float SizeMin = 1.f;
+
+	/** Maximum size */
+	UPROPERTY(EditAnywhere, Category = "ColorBySize", meta = (UIMin = 0, ClampMin = 0, EditCondition = "ColorMethod == EDataflowColorMethodType::BySize"))
+	float SizeMax = 100.f;
+
+	/** Color ramp for colorin by scale */
+	UPROPERTY(EditAnywhere, Category = "ColorBySize", meta = (EditCondition = "ColorMethod == EDataflowColorMethodType::BySize"))
+	FLinearColorRamp ColorRamp;
+};
 
 namespace UE::Geometry
 {
@@ -64,6 +118,9 @@ namespace UE::Dataflow
 		}
 
 		int32 GetUVChannelFromInstance(const FRenderableTypeInstance& Instance, int32 DefaultValue = 0);
+
+		FLinearColor GetColor(const int32 InIdx, const FBox& InComponentBoundingBox, const FVector& InCenter, float InSize,
+			const FDataflowColorCommonRenderSettings& InSettings);
 	}
 }
 

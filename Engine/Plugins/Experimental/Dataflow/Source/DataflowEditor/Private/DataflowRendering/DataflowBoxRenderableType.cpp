@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DataflowRendering/DataflowBoxRenderableType.h"
+#include "DataflowRendering/DataflowRenderableTypeUtils.h"
 
 #include "Components/BoxComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 
 #include "Dataflow/DataflowRenderingViewMode.h"
+#include "Dataflow/DataflowEngineUtil.h"
 
 #include "DataflowRendering/DataflowRenderableComponents.h"
 #include "DataflowRendering/DataflowRenderableType.h"
@@ -16,6 +18,8 @@
 #include "Engine/StaticMesh.h"
 
 #include "UObject/ObjectPtr.h"
+
+#include "Materials/MaterialInstanceDynamic.h"
 
 namespace UE::Dataflow::Private
 {
@@ -33,10 +37,25 @@ namespace UE::Dataflow::Private
 
 			static const FName BoxComponentName = TEXT("Box");
 
-			if (UBoxComponent* Component = OutComponents.AddNewComponent<UBoxComponent>(BoxComponentName))
+			UStaticMesh* BoxMesh = UE::Dataflow::RenderGeometry::GetDataflowBox();
+			if (BoxMesh)
 			{
-				Component->SetWorldLocation(Box.GetCenter());
-				Component->SetBoxExtent(Box.GetExtent());
+				if (UStaticMeshComponent* Component = OutComponents.AddNewComponent<UStaticMeshComponent>(BoxComponentName))
+				{
+					Component->SetStaticMesh(BoxMesh);
+
+					FTransform BoxTransform;
+					BoxTransform.SetTranslation(Box.GetCenter());
+					BoxTransform.SetScale3D(Box.GetExtent() / 50.f);
+
+					Component->SetWorldTransform(BoxTransform);
+
+					UMaterialInterface* Material = UE::Dataflow::RenderMaterial::GetDataflowColorMaterial();
+					if (Material)
+					{
+						Component->SetMaterial(0, Material);
+					}
+				}
 			}
 		}
 	};
@@ -48,52 +67,95 @@ namespace UE::Dataflow::Private
 		UE_DATAFLOW_IRENDERABLE_PRIMARY_TYPE(TArray<FBox>, BoxArray);
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(Surface);
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(FDataflowConstruction3DViewMode);
+		UE_DATAFLOW_IRENDERABLE_SETTINGS(UDataflowBoxArrayRenderSettings);
 
 		virtual void GetPrimitiveComponents(const FRenderableTypeInstance& Instance, FRenderableComponents& OutComponents) const override
 		{
-			UStaticMesh* BoxMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+			UStaticMesh* BoxMesh = UE::Dataflow::RenderGeometry::GetDataflowBox();
 			if (BoxMesh)
 			{
 				const TArray<FBox>& BoxArray = GetBoxArray(Instance, {});
 
-				static const FName BoxArrayComponentName = TEXT("BoxArray");
-
-				const int32 NumBoxes = BoxArray.Num();
-
-				UInstancedStaticMeshComponent* ISMComponent = OutComponents.AddNewComponent<UInstancedStaticMeshComponent>(BoxArrayComponentName);
-				ISMComponent->PreAllocateInstancesMemory(NumBoxes);
-				ISMComponent->SetStaticMesh(BoxMesh);
-
-				//for (int32 Idx = 0; Idx < NumBoxes; ++Idx)
-				//{
-				//	const FBox& Box = BoxArray[Idx];
-
-				//	FTransform BoxTransform;
-				//	BoxTransform.SetTranslation(Box.GetCenter());
-				//	BoxTransform.SetScale3D(Box.GetExtent() / 50.f);
-
-				//	ISMComponent->instance
-				//}
-				for (const FBox& Box : BoxArray)
+				if (BoxArray.Num())
 				{
-					FTransform BoxTransform;
-					BoxTransform.SetTranslation(Box.GetCenter());
-					BoxTransform.SetScale3D(Box.GetExtent() / 50.f);
+					static const FName BoxArrayComponentName = TEXT("BoxArray");
 
-					ISMComponent->AddInstance(BoxTransform);
+					const int32 NumBoxes = BoxArray.Num();
+
+					UInstancedStaticMeshComponent* ISMComponent = OutComponents.AddNewComponent<UInstancedStaticMeshComponent>(BoxArrayComponentName);
+					if (ISMComponent)
+					{
+						ISMComponent->PreAllocateInstancesMemory(NumBoxes);
+						ISMComponent->SetStaticMesh(BoxMesh);
+
+						FBox ComponentBoundingBox;
+						for (const FBox& Box : BoxArray)
+						{
+							ComponentBoundingBox += Box;
+
+							FTransform BoxTransform;
+							BoxTransform.SetTranslation(Box.GetCenter());
+							BoxTransform.SetScale3D(Box.GetExtent() / 50.f);
+
+							ISMComponent->AddInstance(BoxTransform);
+						}
+
+						ISMComponent->SetNumCustomDataFloats(3); // RGB
+
+						const UDataflowBoxArrayRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowBoxArrayRenderSettings>();
+						if (Settings)
+						{
+							UMaterialInterface* Material = Settings->ColorSettings.bWireframe
+								? UE::Dataflow::RenderMaterial::GetDataflowColorWireframeMaterial()
+								: UE::Dataflow::RenderMaterial::GetDataflowColorMaterial();
+							if (Material)
+							{
+								UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(Material, ISMComponent);
+								if (MaterialInstance)
+								{
+									ISMComponent->SetMaterial(0, MaterialInstance);
+
+									MaterialInstance->SetScalarParameterValue(FName("Transparency"), Settings->ColorSettings.Transparency);
+
+									TArray<float> Colors; // NumInstances * 3
+									Colors.Init(1.0, BoxArray.Num() * 3);
+
+									int32 Idx = 0;
+									for (const FBox& Box : BoxArray)
+									{
+										FLinearColor Color = UE::Dataflow::Rendering::GetColor(Idx,
+											ComponentBoundingBox,
+											Box.GetCenter(),
+											2.0 * Box.GetExtent().GetMax(),
+											Settings->ColorSettings);
+
+										Colors[3 * Idx + 0] = Color.R;
+										Colors[3 * Idx + 1] = Color.G;
+										Colors[3 * Idx + 2] = Color.B;
+
+										Idx++;
+									}
+
+									ISMComponent->SetCustomData(0, BoxArray.Num() - 1, Colors);
+								}
+							}
+						}
+					}
 				}
 			}
 		}
 	};
+}
 
-	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+namespace UE::Dataflow::Private
+{
 	void RegisterBoxRenderableTypes()
 	{
 		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FBoxSurfaceRenderableType);
 		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FBoxArraySurfaceRenderableType);
 	}
-
-	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
 }
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////

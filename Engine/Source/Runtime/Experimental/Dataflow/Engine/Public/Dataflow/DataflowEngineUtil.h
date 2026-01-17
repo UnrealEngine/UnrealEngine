@@ -15,6 +15,9 @@
 #include "UObject/Object.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UnrealTypePrivate.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
+
 
 #define UE_API DATAFLOWENGINE_API
 
@@ -91,6 +94,18 @@ namespace UE::Dataflow
 		UE_API FPropertyBagPropertyDesc GetPropertyBagPropertyDescFromDataflowType(const FName Name, const FName Type);
 		UE_API FPropertyBagPropertyDesc GetPropertyBagPropertyDescFromDataflowConnection(const FDataflowConnection& Connection);
 		UE_API FName MakeUniqueNameForPropertyBag(FName OriginalName, const FInstancedPropertyBag& PropertyBag);
+	}
+
+	namespace RenderGeometry
+	{
+		UE_API UStaticMesh* GetDataflowBox();
+		UE_API UStaticMesh* GetDataflowSphere();
+	}
+
+	namespace RenderMaterial
+	{
+		UE_API UMaterialInterface* GetDataflowColorMaterial();
+		UE_API UMaterialInterface* GetDataflowColorWireframeMaterial();
 	}
 }
 

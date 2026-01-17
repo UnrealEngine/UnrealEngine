@@ -198,5 +198,39 @@ namespace UE::Dataflow
 			return NewName;
 		}
 	}
+
+	namespace RenderGeometry
+	{
+		UStaticMesh* GetDataflowBox()
+		{
+			const FStringView Path = TEXT("/Engine/EditorMeshes/Dataflow/SM_Dataflow_Box.SM_Dataflow_Box");
+
+			return LoadObject<UStaticMesh>(nullptr, Path);
+		}
+
+		UStaticMesh* GetDataflowSphere()
+		{
+			const FStringView Path = TEXT("/Engine/EditorMeshes/Dataflow/SM_Dataflow_Sphere.SM_Dataflow_Sphere");
+		
+			return LoadObject<UStaticMesh>(nullptr, Path);
+		}
+	}
+
+	namespace RenderMaterial
+	{
+		UMaterialInterface* GetDataflowColorMaterial()
+		{
+			const FStringView Path = TEXT("/Engine/EditorMaterials/Dataflow/M_Dataflow_Color.M_Dataflow_Color");
+
+			return LoadObject<UMaterialInterface>(nullptr, Path);
+		}
+
+		UMaterialInterface* GetDataflowColorWireframeMaterial()
+		{
+			const FStringView Path = TEXT("/Engine/EditorMaterials/Dataflow/M_Dataflow_Color_Wireframe.M_Dataflow_Color_Wireframe");
+
+			return LoadObject<UMaterialInterface>(nullptr, Path);
+		}
+	}
 }
 
