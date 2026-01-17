@@ -522,7 +522,13 @@ void TStateStream<Settings>::Render_GarbageCollect()
 		RendTickUsed = RendTick->PrevTick;
 	
 	if (!RendTickUsed)
+	{
 		RendTickUsed = OldestAvailableTick->NextTick;
+		if (!RendTickUsed)
+		{
+			return;
+		}
+	}
 
 	FTick* Tick = OldestAvailableTick;
 	while (Tick != RendTickUsed)
