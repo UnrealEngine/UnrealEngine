@@ -681,7 +681,7 @@ namespace uba
 		return true;
 	}
 
-	void SessionServer::SetRemoteProcessSlotAvailableEvent(const Function<void(bool isCrossArchitecture)>& remoteProcessSlotAvailableEvent)
+	void SessionServer::SetRemoteProcessSlotAvailableEvent(const RemoteProcessAvailableCallback& remoteProcessSlotAvailableEvent)
 	{
 		SCOPED_WRITE_LOCK(m_remoteProcessSlotAvailableEventLock, lock);
 		m_remoteProcessSlotAvailableEvent = remoteProcessSlotAvailableEvent;
@@ -2411,7 +2411,7 @@ namespace uba
 			if (hasCalledCallback)
 				return nullptr;
 
-			m_remoteProcessSlotAvailableEvent(IsArmBinary != session.isArm);
+			m_remoteProcessSlotAvailableEvent(IsArmBinary != session.isArm, IsLinux != session.isLinux);
 			hasCalledCallback = true;
 		}
 		return nullptr;

@@ -58,6 +58,8 @@ namespace uba
 		float weight = 1.0f; // Weight of process. This is used towards max local processors. If a process is multithreaded it is likely it's weight should be more than 1.0
 		bool canDetour = true; // If true, uba will detour the process. If false it will just create pipes for std out and then run the process as-is.
 		bool canExecuteRemotely = true; // If true, this process can run on other machines, if false it will always be executed locally
+		bool canCrossArchitecture = false; // If true, this process can run on other architecture
+		bool canCrossPlatform = false; // If true, this process can run on other platform.
 
 		const void* knownInputs = nullptr; // knownInputs is a memory block with null terminated tchar strings followed by an empty null terminated string to end.
 		u32 knownInputsBytes = 0; // knownInputsBytes is the total size in bytes of knownInputs
@@ -131,13 +133,13 @@ namespace uba
 		void SkipAllQueued();
 		bool ProcessReturned(Process& process, bool isLocal);
 		void HandleCacheMissed(u32 processIndex);
-		void RemoteSlotAvailable(bool isCrossArchitecture);
+		void RemoteSlotAvailable(bool isCrossArchitecture, bool isCrossPlatform);
 		void ProcessExited(ExitProcessInfo* info, const ProcessHandle& handle);
 		bool CanRun();
 		u32 PopCache();
-		u32 PopProcess(bool isLocal, RunStatus& outPrevStatus, bool forReuse);
+		u32 PopProcess(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform, RunStatus& outPrevStatus, bool forReuse);
 		bool RunCacheQuery();
-		bool RunQueuedProcess(bool isLocal);
+		bool RunQueuedProcess(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform);
 		bool RaceRemoteProcess();
 		bool HandleGetNextProcess(Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& prevStats, u32 timeoutMs);
 		void ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache, bool forReuse);
@@ -171,6 +173,8 @@ namespace uba
 			RunStatus runStatus;
 			bool canDetour;
 			bool canExecuteRemotely;
+			bool canCrossArchitecture;
+			bool canCrossPlatform;
 		};
 
 		Futex m_processEntriesLock;

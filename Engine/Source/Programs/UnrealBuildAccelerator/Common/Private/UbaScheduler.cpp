@@ -234,7 +234,7 @@ namespace uba
 	void Scheduler::Start()
 	{
 		m_session.SetRemoteProcessReturnedEvent([this](Process& process) { ProcessReturned(process, false); });
-		m_session.SetRemoteProcessSlotAvailableEvent([this](bool isCrossArchitecture) { RemoteSlotAvailable(isCrossArchitecture); });
+		m_session.SetRemoteProcessSlotAvailableEvent([this](bool isCrossArchitecture, bool isCrossPlatform) { RemoteSlotAvailable(isCrossArchitecture, isCrossPlatform); });
 
 		if (!m_cacheClients.empty())
 			m_cacheWorkManager = new WorkManagerImpl(m_maxParallelCacheQueries, TC("UbaSchedCach"));
@@ -378,6 +378,8 @@ namespace uba
 		bool useCache = info.cacheBucketId && !m_cacheClients.empty() && rules->IsCacheable();
 		bool canDetour = info.canDetour;
 		bool canExecuteRemotely = info.canExecuteRemotely && info.canDetour;
+		bool canCrossArchitecture = info.canCrossArchitecture;
+		bool canCrossPlatform = info.canCrossPlatform;
 
 		info2->trackInputs |= m_writeTrackedInputs;
 
@@ -406,6 +408,8 @@ namespace uba
 		entry.cacheStatus = useCache ? CacheStatus_QueuedForTest : CacheStatus_Failed;
 		entry.canDetour = canDetour;
 		entry.canExecuteRemotely = canExecuteRemotely;
+		entry.canCrossArchitecture = canCrossArchitecture;
+		entry.canCrossPlatform = canCrossPlatform;
 		lock.Leave();
 
 		++m_totalProcesses;
@@ -518,7 +522,7 @@ namespace uba
 			while (RunCacheQuery())
 				;
 
-			while (RunQueuedProcess(true))
+			while (RunQueuedProcess(true, false, false))
 				;
 		}
 	}
@@ -653,10 +657,9 @@ namespace uba
 		m_updateThreadWakeup.Set();
 	}
 
-	void Scheduler::RemoteSlotAvailable(bool isCrossArchitecture)
+	void Scheduler::RemoteSlotAvailable(bool isCrossArchitecture, bool isCrossPlatform)
 	{
-		UBA_ASSERTF(!isCrossArchitecture, TC("Cross architecture code path not implemented"));
-		if (RunQueuedProcess(false))
+		if (RunQueuedProcess(false, isCrossArchitecture, isCrossPlatform))
 			return;
 		if (!m_allowDisableRemoteExecution)
 			return;
@@ -845,7 +848,7 @@ namespace uba
 		return entryToProcess;
 	}
 
-	u32 Scheduler::PopProcess(bool isLocal, RunStatus& outPrevStatus, bool forReuse)
+	u32 Scheduler::PopProcess(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform, RunStatus& outPrevStatus, bool forReuse)
 	{
 		float activeWeight = m_activeLocalProcessWeight;
 		float maxWeight = float(m_maxLocalProcessors);
@@ -894,6 +897,8 @@ namespace uba
 			else
 			{
 				if (!entry.canExecuteRemotely)
+					continue;
+				if (isCrossArchitecture && !entry.canCrossArchitecture || isCrossPlatform && !entry.canCrossPlatform)
 					continue;
 			}
 
@@ -1062,13 +1067,13 @@ namespace uba
 		return true;
 	}
 
-	bool Scheduler::RunQueuedProcess(bool isLocal)
+	bool Scheduler::RunQueuedProcess(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform)
 	{
 		while (true)
 		{
 			RunStatus prevStatus;
 			SCOPED_FUTEX(m_processEntriesLock, lock);
-			u32 indexToRun = PopProcess(isLocal, prevStatus, false);
+			u32 indexToRun = PopProcess(isLocal, isCrossArchitecture, isCrossPlatform, prevStatus, false);
 			if (indexToRun == ~0u)
 			{
 				lock.Leave();
@@ -1216,7 +1221,7 @@ namespace uba
 		{
 			RunStatus prevStatus;
 			SCOPED_FUTEX(m_processEntriesLock, lock);
-			u32 indexToRun = PopProcess(isLocal, prevStatus, forReuse);
+			u32 indexToRun = PopProcess(isLocal, false, false, prevStatus, forReuse);
 			if (indexToRun == ~0u)
 			{
 				u64 usedTimeMs = TimeToMs(GetTime() - startTime);

@@ -44,7 +44,8 @@ namespace uba
 		bool GetCasKeyFromTrackedInputs(CasKey& out, const tchar* fileName, const tchar* workingDir, const u8* data, u32 dataLen);
 
 		// Callback that will be called when a client is asking for processes to run. All remotes frequently ask for processes to run if they have free process slots
-		void SetRemoteProcessSlotAvailableEvent(const Function<void(bool isCrossArchitecture)>& remoteProcessSlotAvailableEvent);
+		using RemoteProcessAvailableCallback = Function<void(bool isCrossArchitecture, bool isCrossPlatform)>;
+		void SetRemoteProcessSlotAvailableEvent(const RemoteProcessAvailableCallback& remoteProcessSlotAvailableEvent);
 
 		// Callback that is called when process is returned. This could be because a client unexpectedly disconnected or is running out of memory
 		void SetRemoteProcessReturnedEvent(const Function<void(Process&)>& remoteProcessReturnedEvent);
@@ -150,7 +151,7 @@ namespace uba
 		static constexpr u8 ServiceId = SessionServiceId;
 
 		ReaderWriterLock m_remoteProcessSlotAvailableEventLock;
-		Function<void(bool isCrossArchitecture)> m_remoteProcessSlotAvailableEvent;
+		RemoteProcessAvailableCallback m_remoteProcessSlotAvailableEvent;
 
 		ReaderWriterLock m_remoteProcessReturnedEventLock;
 		Function<void(Process&)> m_remoteProcessReturnedEvent;
