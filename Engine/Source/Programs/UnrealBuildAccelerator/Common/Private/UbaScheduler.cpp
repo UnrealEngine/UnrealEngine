@@ -898,7 +898,7 @@ namespace uba
 			{
 				if (!entry.canExecuteRemotely)
 					continue;
-				if (isCrossArchitecture && !entry.canCrossArchitecture || isCrossPlatform && !entry.canCrossPlatform)
+				if ((isCrossArchitecture && !entry.canCrossArchitecture) || (isCrossPlatform && !entry.canCrossPlatform))
 					continue;
 			}
 
