@@ -17,7 +17,7 @@ RPC_STATUS Detoured_RpcBindingFromStringBindingW(RPC_WSTR StringBinding, RPC_BIN
 	/*
 	if (g_runningRemote && Contains((wchar_t*)StringBinding, L"mspdb"))
 	{
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+		SCOPED_FUTEX(g_communicationLock, pcs);
 		BinaryWriter writer;
 		writer.WriteByte(MessageType_RpcCommunication);
 		writer.WriteByte(1);

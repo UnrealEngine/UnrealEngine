@@ -2594,7 +2594,7 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 
 			DEBUG_LOG_DETOURED(L"MapViewOfFileEx", L"%llu Size %llu (%s) -> 0x%llx", uintptr_t(hFileMappingObject), dwNumberOfBytesToMap, HandleToName(hFileMappingObject), u64(mem));
 
-			SCOPED_WRITE_LOCK(g_mappedFileTable.m_memLookupLock, lock);
+			SCOPED_FUTEX(g_mappedFileTable.m_memLookupLock, lock);
 			auto& entry = g_mappedFileTable.m_memLookup[mem];
 			if (!entry.handle)
 			{
@@ -2628,7 +2628,7 @@ BOOL Detoured_UnmapViewOfFileEx(PVOID lpBaseAddress, ULONG UnmapFlags)
 	DETOURED_CALL(UnmapViewOfFileEx);
 
 	{
-		SCOPED_WRITE_LOCK(g_mappedFileTable.m_memLookupLock, lock);
+		SCOPED_FUTEX(g_mappedFileTable.m_memLookupLock, lock);
 		auto it = g_mappedFileTable.m_memLookup.find(lpBaseAddress);
 		if (it != g_mappedFileTable.m_memLookup.end())
 		{

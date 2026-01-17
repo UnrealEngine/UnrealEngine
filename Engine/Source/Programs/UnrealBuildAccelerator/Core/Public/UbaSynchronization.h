@@ -40,6 +40,8 @@ namespace uba
 		void Enter() const;
 		void Leave() const;
 
+		bool TryEnter() const;
+
 	private:
 		#if PLATFORM_WINDOWS
 		u64 data[5];

@@ -239,7 +239,7 @@ namespace uba
 
 	void Rpc_UpdateTables()
 	{
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+		SCOPED_FUTEX(g_communicationLock, pcs);
 		u32 directoryTableSize;
 		u32 fileMappingTableSize;
 		bool done;
@@ -265,7 +265,7 @@ namespace uba
 
 	void Rpc_GetWrittenFiles()
 	{
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+		SCOPED_FUTEX(g_communicationLock, pcs);
 		Rpc_GetWrittenFilesNoLock(true);
 	}
 

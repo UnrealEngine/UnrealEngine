@@ -85,7 +85,7 @@ namespace uba
 		u32 m_memPosition = 0;
 		ReaderWriterLock m_lookupLock;
 		GrowingUnorderedMap<StringKey, FileInfo> m_lookup;
-		ReaderWriterLock m_memLookupLock;
+		Futex m_memLookupLock;
 		struct Entry { int refCount = 0; DetouredHandle* handle = nullptr; };
 		UnorderedMap<const void*, Entry> m_memLookup;
 	};

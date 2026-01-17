@@ -936,7 +936,7 @@ UBA_EXPORT int UBA_WRAPPER(mkdir)(const char* path, mode_t mode)
 
 	{
 		TimerScope ts(g_stats.createFile);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+		SCOPED_FUTEX(g_communicationLock, pcs);
 		BinaryWriter writer;
 		writer.WriteByte(MessageType_CreateDirectory);
 		writer.WriteStringKey(pathNameKey);
@@ -976,7 +976,7 @@ UBA_EXPORT int UBA_WRAPPER(rmdir)(const char* path)
 
 	{
 		TimerScope ts(g_stats.deleteFile);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+		SCOPED_FUTEX(g_communicationLock, pcs);
 		BinaryWriter writer;
 		writer.WriteByte(MessageType_RemoveDirectory);
 		writer.WriteStringKey(pathNameKey);
@@ -1762,7 +1762,7 @@ UBA_EXPORT int UBA_WRAPPER(rename)(const char* oldpath, const char* newpath)
 	bool result;
 	{
 		TimerScope ts(g_stats.moveFile);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+		SCOPED_FUTEX(g_communicationLock, pcs);
 		BinaryWriter writer;
 		writer.WriteByte(MessageType_MoveFile);
 		writer.WriteStringKey(oldKey);
@@ -1826,7 +1826,7 @@ UBA_EXPORT int UBA_WRAPPER(chmod)(const char* pathname, mode_t mode)
 	u32 errorCode;
 	{
 		TimerScope ts(g_stats.chmod);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+		SCOPED_FUTEX(g_communicationLock, pcs);
 		BinaryWriter writer;
 		writer.WriteByte(MessageType_Chmod);
 		writer.WriteStringKey(key);
@@ -1928,7 +1928,7 @@ int Shared_DeleteFile(const char* funcName, const char* pathname)
 	{
 		u32 closeId = 0;
 		TimerScope ts(g_stats.deleteFile);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+		SCOPED_FUTEX(g_communicationLock, pcs);
 		BinaryWriter writer;
 		writer.WriteByte(MessageType_DeleteFile);
 		writer.WriteString(fixedName);
@@ -2027,7 +2027,7 @@ bool ExecuteHostRun(StringBufferBase& out, const char* const* argv, bool removeL
 		DEBUG_LOG_DETOURED("HostRun", "%s", command.data)
 	}
 	TimerScope ts(g_stats.getFullFileName);
-	SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+	SCOPED_FUTEX(g_communicationLock, pcs);
 	BinaryWriter writer;
 	writer.WriteByte(MessageType_HostRun);
 	u16& size = *(u16*)writer.AllocWrite(2);
@@ -2187,7 +2187,7 @@ int shared_posix_spawn(pid_t* pid, const char* path, const posix_spawn_file_acti
 	
 	{
 		TimerScope ts(g_stats.createProcess);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+		SCOPED_FUTEX(g_communicationLock, pcs);
 
 		const char* pwd = "";
 		//while (char* env = envp[i++])
@@ -2277,7 +2277,7 @@ int shared_posix_spawn(pid_t* pid, const char* path, const posix_spawn_file_acti
 
 	{
 		TimerScope ts(g_stats.createProcess);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+		SCOPED_FUTEX(g_communicationLock, pcs);
 		BinaryWriter writer;
 		writer.WriteByte(MessageType_StartProcess);
 		writer.WriteU32(processId);
@@ -2495,7 +2495,7 @@ int Internal_execve(const char* pathname, char* const _Nullable argv[], char* co
 
 	{
 		TimerScope ts(g_stats.createProcess);
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+		SCOPED_FUTEX(g_communicationLock, pcs);
 		BinaryWriter writer;
 		writer.WriteByte(MessageType_ExitChildProcess);
 		writer.WriteU32(pid);
@@ -2866,7 +2866,7 @@ namespace uba
 
 		{
 			TimerScope ts(g_stats.init);
-			SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+			SCOPED_FUTEX(g_communicationLock, pcs);
 			BinaryWriter writer;
 			writer.WriteByte(MessageType_Init);
 			writer.Flush();
@@ -3102,7 +3102,7 @@ extern "C"
 		u32 overlayFilesSize = 0;
 		u32 directoryTableSize = 0;
 		{
-			SCOPED_WRITE_LOCK(g_communicationLock, pcs);
+			SCOPED_FUTEX(g_communicationLock, pcs);
 			BinaryWriter writer;
 			writer.WriteByte(MessageType_GetNextProcess);
 			writer.WriteU32(prevExitCode);

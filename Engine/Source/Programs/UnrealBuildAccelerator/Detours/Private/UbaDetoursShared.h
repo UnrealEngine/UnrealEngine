@@ -64,7 +64,7 @@ namespace uba
 	extern ProcessStats& g_stats;
 	extern KernelStats& g_kernelStats;
 	extern bool g_conEnabled[2]; // 0=stderr, 1=stdout
-	extern ReaderWriterLock& g_communicationLock;
+	extern Futex& g_communicationLock;
 	extern MemoryBlock& g_memoryBlock;
 	extern DirectoryTable& g_directoryTable;
 	extern MappedFileTable& g_mappedFileTable;
@@ -145,7 +145,7 @@ namespace uba
 	#define RPC_MESSAGE(messageName, timerName) \
 		DEBUG_LOG(TC("RPC_MESSAGE %s"), TC(#messageName)); \
 		TimerScope ts(g_stats.timerName); \
-		SCOPED_WRITE_LOCK(g_communicationLock, pcs); \
+		SCOPED_FUTEX(g_communicationLock, pcs); \
 		BinaryWriter writer; \
 		writer.WriteByte(MessageType_##messageName);
 

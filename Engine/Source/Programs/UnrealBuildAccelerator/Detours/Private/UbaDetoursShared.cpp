@@ -15,7 +15,7 @@ namespace uba
 	VARIABLE_MEM(StringBuffer<512>, g_virtualApplicationDir);
 	VARIABLE_MEM(ProcessStats, g_stats);
 	VARIABLE_MEM(KernelStats, g_kernelStats);
-	VARIABLE_MEM(ReaderWriterLock, g_communicationLock);
+	VARIABLE_MEM(Futex, g_communicationLock);
 	VARIABLE_MEM(StringBuffer<256>, g_logName);
 	VARIABLE_MEM(StringBuffer<512>, g_virtualWorkingDir);
 	VARIABLE_MEM(StringBuffer<256>, g_exeDir);

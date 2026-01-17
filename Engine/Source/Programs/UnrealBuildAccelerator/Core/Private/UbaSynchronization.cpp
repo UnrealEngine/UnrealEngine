@@ -69,6 +69,19 @@ namespace uba
 		#endif
 	}
 
+	bool CriticalSection::TryEnter() const
+	{
+		#if PLATFORM_WINDOWS
+		return TryEnterCriticalSection((CRITICAL_SECTION*)&data);
+		#else
+		int res = pthread_mutex_trylock((pthread_mutex_t*)data);(void)res;
+		if (res == 0)
+			return true;
+		UBA_ASSERTF(res == EBUSY, TC("pthread_mutex_lock failed: %i"), res);
+		return false;
+		#endif
+	}
+
 	ReaderWriterLock::ReaderWriterLock()
 	{
 		#if PLATFORM_WINDOWS
