@@ -55,12 +55,14 @@ FDataflowTextureTerminalNode::FDataflowTextureTerminalNode(const UE::Dataflow::F
 	RegisterInputConnection(&Image);
 	RegisterInputConnection(&TextureAsset);
 	RegisterOutputConnection(&Image, &Image);
+	RegisterOutputConnection(&TextureAsset, &TextureAsset);
 }
 
 void FDataflowTextureTerminalNode::Evaluate(UE::Dataflow::FContext& Context) const
 {
-	// forward values
 	SafeForwardInput(Context, &Image, &Image);
+	TObjectPtr<UTexture2D> OutTexture = GetValue(Context, &TextureAsset);
+	SetValue(Context, OutTexture, &TextureAsset);
 }
 
 

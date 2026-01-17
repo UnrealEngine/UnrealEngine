@@ -63,6 +63,7 @@ namespace UnrealBuildTool.Rules
 					"GeometryFramework",
 					"GraphEditor",
 					"InputCore",
+					"ImageCore",
 					"InteractiveToolsFramework",
 					"LevelEditor",
 					"MeshDescription",

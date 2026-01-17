@@ -22,7 +22,7 @@ private:
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Image"))
 	FDataflowImage Image;
 
-	UPROPERTY(EditAnywhere, Category = Asset, meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category = Asset, meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "TextureAsset"))
 	TObjectPtr<UTexture2D> TextureAsset = nullptr;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
