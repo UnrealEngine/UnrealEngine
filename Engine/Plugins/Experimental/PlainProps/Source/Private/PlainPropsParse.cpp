@@ -958,7 +958,11 @@ void FYamlTokenizer::SetLastError(FUtf8StringView Message)
 	LastError.Reset();
 	if (Message.Len())
 	{
-		LastError.Appendf("'%s' in line %u: '%s'", *Print(Message), ReadLine.LineNumber, *Print(ReadLine.FullView));
+		LastError.Appendf("'%.*s' in line %u: '%.*s'",
+			Message.Len(), Message.GetData(),
+			ReadLine.LineNumber,
+			ReadLine.FullView.Len(),
+			ReadLine.FullView.GetData());
 	}
 }
 
