@@ -430,7 +430,10 @@ TEST_CASE_NAMED(FProjectsLoadingProjectDescriptorTests, "System::Engine::Project
 	REQUIRE(Descriptor.Description == TEXT("Description goes here"));
 	REQUIRE(Descriptor.bIsEnterpriseProject == true);
 	REQUIRE(Descriptor.bDisableEnginePluginsByDefault == true);
-	REQUIRE(Descriptor.GetAdditionalPluginDirectories().Num() == 1);
+	if (FPlatformProperties::RequiresCookedData() || WITH_EDITOR || (IS_PROGRAM && WITH_PLUGIN_SUPPORT))
+	{
+		REQUIRE(Descriptor.GetAdditionalPluginDirectories().Num() == 1);
+	}
 #if WITH_EDITOR	
 	REQUIRE(Descriptor.GetAdditionalRootDirectories().Num() == 1);
 #endif
