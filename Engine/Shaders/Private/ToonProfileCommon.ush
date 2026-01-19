@@ -2,10 +2,7 @@
 
 #pragma once
 
-#define TOON_PROFILE_DIFFUSE_RAMP_Y		0
-#define TOON_PROFILE_SPECULAR_RAMP_Y	1
-#define TOON_PROFILE_PARAMETERS_Y		2
-#define TOON_PROFILE_DIFFUSE_DITHER_Y	3
+#include "/Engine/Shared/ToonProfileDefinitions.h"
 
 float3 EvaluateToonProfileRamp(in float ToonProfileId, in float NoL, in float TOON_PROFILE_RAMP)
 {

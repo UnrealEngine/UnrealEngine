@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Engine/ToonProfile.h"
+#include "ToonProfileDefinitions.h"
 #include "Engine/Texture2D.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Math/Float16.h"
@@ -307,7 +308,7 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 
 		// See ToonProfileCommon.ush
 		const uint32 ResolutionX = ToonProfileResolution;
-		const uint32 ResolutionY =  3 + ToonProfileResolution; // row for ramps, parameters and 2d dithering patterns. // SUBSTRATE_TODO shared offset header
+		const uint32 ResolutionY = TOON_PROFILE_DIFFUSE_DITHER_Y + ToonProfileResolution; // row for ramps, parameters and 2d dithering patterns. // SUBSTRATE_TODO shared offset header
 
 		// 1. Create atlas texture
 		const FIntPoint ToonProfileResolution2D = FIntPoint(ToonProfileResolution, ResolutionY);
