@@ -247,8 +247,7 @@ FEdGraphPinType GetPropertyDescAsPin(const FPropertyBagPropertyDesc& Desc)
 			OutCategory = UEdGraphSchema_K2::PC_Text;
 			break;
 		case EPropertyBagPropertyType::Enum:
-			// @todo: some pin coloring is not correct due to this (byte-as-enum vs enum). 
-			OutCategory = UEdGraphSchema_K2::PC_Enum;
+			OutCategory = UEdGraphSchema_K2::PC_Byte;
 			OutSubCategoryObject = const_cast<UObject*>(TypeObject.Get());
 			break;
 		case EPropertyBagPropertyType::Struct:

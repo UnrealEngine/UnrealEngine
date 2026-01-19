@@ -13,12 +13,25 @@ struct FPropertyBagPropertyDesc;
 
 namespace UE::StructUtils
 {
+	struct FCreateUserDefinedStructArgs
+	{
+		/** The default UserDefinedStruct flags. */
+		EObjectFlags UserDefinedStructFlags = RF_Transactional | RF_Public;
+		/** Add the BlueprintType metadata to the struct. */
+		bool bIsBlueprintType = true;
+		/**
+		 * The UserDefinedStruct editor appends the property ID to the property name.
+		 * Whether the newly created User Defined Struct should reproduce the same behavior.
+		 */
+		bool bAddPropertyIDToPropertyName = false;
+	};
+
+
 	/**
 	 * @return a new user defined struct created from a property bag.
 	 * Fails if the name is already used by another asset or if the asset could not be created.
-	 * When the property bag is empty, no user defined struct will be created.
 	 */
-	UE_API TValueOrError<UUserDefinedStruct*, void> CreateUserDefinedStructFromDescs(TNotNull<UObject*> UserDefinedStructOuter, const FInstancedPropertyBag& PropertyBag, FName UserDefinedStructName);
+	UE_API TValueOrError<UUserDefinedStruct*, void> CreateUserDefinedStructFromDescs(TNotNull<UObject*> UserDefinedStructOuter, const FInstancedPropertyBag& PropertyBag, FName UserDefinedStructName, const FCreateUserDefinedStructArgs& Args);
 
 	/**
 	 * Update, if needed, an existing user defined struct to have the exact same properties and default value as the property bag.

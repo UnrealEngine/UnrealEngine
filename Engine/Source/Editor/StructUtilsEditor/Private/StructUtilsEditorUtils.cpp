@@ -12,9 +12,11 @@
 
 namespace UE::StructUtils::Private
 {
-	TNotNull<UUserDefinedStruct*> CreateUserDefinedStruct(TNotNull<UObject*> InOuter, FName Name)
+	const FName NAME_GeneratePropertyWithoutID = "GeneratePropertyWithoutID";
+
+	TNotNull<UUserDefinedStruct*> CreateUserDefinedStruct(TNotNull<UObject*> InOuter, FName Name, const FCreateUserDefinedStructArgs& Args)
 	{
-		UUserDefinedStruct* Struct = NewObject<UUserDefinedStruct>(InOuter, Name, RF_Transactional | RF_Public);
+		UUserDefinedStruct* Struct = NewObject<UUserDefinedStruct>(InOuter, Name, Args.UserDefinedStructFlags);
 		check(Struct);
 
 		UUserDefinedStructEditorData* UDSEditorData = NewObject<UUserDefinedStructEditorData>(Struct, FName(), RF_Transactional);
@@ -22,7 +24,15 @@ namespace UE::StructUtils::Private
 		check(Struct->EditorData);
 
 		Struct->Guid = FGuid::NewGuid();
-		Struct->SetMetaData(TEXT("BlueprintType"), TEXT("true"));
+		if (Args.bIsBlueprintType)
+		{
+			Struct->SetMetaData("BlueprintType", TEXT("true"));
+		}
+		if (!Args.bAddPropertyIDToPropertyName)
+		{
+			Struct->SetMetaData(NAME_GeneratePropertyWithoutID, TEXT("true"));
+		}
+
 		Struct->Bind();
 		constexpr bool bRelinkExistingProperties = true;
 		Struct->StaticLink(bRelinkExistingProperties);
@@ -45,23 +55,27 @@ namespace UE::StructUtils::Private
 			&& A.DefaultValue == B.DefaultValue;
 	}
 
-	FStructVariableDescription CreateUserDefinedVariableFromDesc(const FPropertyBagPropertyDesc& PropertyDesc)
+	FStructVariableDescription CreateUserDefinedVariableFromDesc(const FPropertyBagPropertyDesc& PropertyDesc, bool bNameWithID)
 	{
 		const FEdGraphPinType GraphPin = UE::StructUtils::GetPropertyDescAsPin(PropertyDesc);
 
 		FStructVariableDescription Result;
 		Result.SetPinType(GraphPin);
 		Result.FriendlyName = PropertyDesc.Name.ToString();
-		// FMemberVariableNameHelper adds the ID to the name.
-		Result.VarName = *FString::Printf(TEXT("%s_%s"), *Result.FriendlyName, *PropertyDesc.ID.ToString(EGuidFormats::Digits));
+		Result.VarName = PropertyDesc.Name;
+		if (bNameWithID)
+		{
+			// FMemberVariableNameHelper adds the ID to the name.
+			Result.VarName = *FString::Printf(TEXT("%s_%s"), *Result.FriendlyName, *PropertyDesc.ID.ToString(EGuidFormats::Digits));
+		}
 		Result.VarGuid = PropertyDesc.ID;
 
 		return Result;
 	}
 
-	FStructVariableDescription CreateUserDefinedVariableFromDesc(const FInstancedPropertyBag& PropertyBag, const FPropertyBagPropertyDesc& PropertyDesc)
+	FStructVariableDescription CreateUserDefinedVariableFromDesc(const FInstancedPropertyBag& PropertyBag, const FPropertyBagPropertyDesc& PropertyDesc, bool bNameWithID)
 	{
-		FStructVariableDescription Result = CreateUserDefinedVariableFromDesc(PropertyDesc);
+		FStructVariableDescription Result = CreateUserDefinedVariableFromDesc(PropertyDesc, bNameWithID);
 		if (const FProperty* Property = PropertyBag.GetValue().GetScriptStruct()->FindPropertyByName(PropertyDesc.Name))
 		{
 			UObject* OwningObject = const_cast<UScriptStruct*>(PropertyBag.GetValue().GetScriptStruct());
@@ -71,14 +85,14 @@ namespace UE::StructUtils::Private
 		return Result;
 	}
 
-	TArray<FStructVariableDescription> GetPropertyDescs(const FInstancedPropertyBag& PropertyBag, const TArrayView<const FPropertyBagPropertyDesc>  PropertyDescs)
+	TArray<FStructVariableDescription> GetPropertyDescs(const FInstancedPropertyBag& PropertyBag, const TArrayView<const FPropertyBagPropertyDesc>  PropertyDescs, bool bNameWithID)
 	{
 		TArray<FStructVariableDescription> VariablesDescriptions;
 		VariablesDescriptions.Reserve(PropertyDescs.Num());
 		TArray<FPropertyBagPropertyDesc> SanitizedPropertyDescs = UPropertyBag::SanitizePropertyDescs(PropertyDescs);
 		for (const FPropertyBagPropertyDesc& Desc : SanitizedPropertyDescs)
 		{
-			VariablesDescriptions.Add(CreateUserDefinedVariableFromDesc(PropertyBag, Desc));
+			VariablesDescriptions.Add(CreateUserDefinedVariableFromDesc(PropertyBag, Desc, bNameWithID));
 		}
 		return VariablesDescriptions;
 	}
@@ -86,14 +100,14 @@ namespace UE::StructUtils::Private
 
 namespace UE::StructUtils
 {
-	TValueOrError<UUserDefinedStruct*, void> CreateUserDefinedStructFromDescs(TNotNull<UObject*> UDSPackage, const FInstancedPropertyBag& PropertyBag, FName UserDefinedStructName)
+	TValueOrError<UUserDefinedStruct*, void> CreateUserDefinedStructFromDescs(TNotNull<UObject*> UDSPackage, const FInstancedPropertyBag& PropertyBag, FName UserDefinedStructName, const FCreateUserDefinedStructArgs& Args)
 	{
 		if (Private::FindUserDefinedStruct(UDSPackage, UserDefinedStructName))
 		{
 			return MakeError();
 		}
 
-		TNotNull<UUserDefinedStruct*> UserDefinedStruct = Private::CreateUserDefinedStruct(UDSPackage, UserDefinedStructName);
+		TNotNull<UUserDefinedStruct*> UserDefinedStruct = Private::CreateUserDefinedStruct(UDSPackage, UserDefinedStructName, Args);
 		if (!PropertyBag.IsValid())
 		{
 			return MakeValue(UserDefinedStruct);
@@ -106,7 +120,7 @@ namespace UE::StructUtils
 		}
 
 		TNotNull<UUserDefinedStructEditorData*> EditorData = CastChecked<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData);
-		EditorData->VariablesDescriptions = Private::GetPropertyDescs(PropertyBag, PropertyDescs);
+		EditorData->VariablesDescriptions = Private::GetPropertyDescs(PropertyBag, PropertyDescs, Args.bAddPropertyIDToPropertyName);
 		FStructureEditorUtils::CompileStructure(UserDefinedStruct);
 
 		return MakeValue(UserDefinedStruct);
@@ -124,7 +138,8 @@ namespace UE::StructUtils
 				PropertyDescs = PropertyBag.GetPropertyBagStruct()->GetPropertyDescs();
 			}
 
-			TArray<FStructVariableDescription> VariablesDescriptions = Private::GetPropertyDescs(PropertyBag, PropertyDescs);
+			const bool bNameWithoutID = UserDefinedStruct->GetMetaData(Private::NAME_GeneratePropertyWithoutID) == TEXT("true");
+			TArray<FStructVariableDescription> VariablesDescriptions = Private::GetPropertyDescs(PropertyBag, PropertyDescs, !bNameWithoutID);
 			bEqual = EditorData->VariablesDescriptions.Num() == VariablesDescriptions.Num();
 			if (bEqual)
 			{

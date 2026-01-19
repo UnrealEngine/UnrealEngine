@@ -109,7 +109,7 @@ namespace UE::StructUtils::Private
 
 		UUserDefinedStruct* UserDefinedStruct = nullptr;
 		{
-			TValueOrError<UUserDefinedStruct*, void> Result = UE::StructUtils::CreateUserDefinedStructFromDescs(UDSContainer.Get(), BagA, "UDS");
+			TValueOrError<UUserDefinedStruct*, void> Result = UE::StructUtils::CreateUserDefinedStructFromDescs(UDSContainer.Get(), BagA, "UDS", UE::StructUtils::FCreateUserDefinedStructArgs());
 
 			UTEST_TRUE("UUserDefinedStruct created", Result.HasValue());
 			UserDefinedStruct = Result.GetValue();
@@ -245,7 +245,7 @@ namespace UE::StructUtils::Private
 
 		UUserDefinedStruct* UserDefinedStruct = nullptr;
 		{
-			TValueOrError<UUserDefinedStruct*, void> Result = UE::StructUtils::CreateUserDefinedStructFromDescs(UDSContainer.Get(), BagA, "UDS");
+			TValueOrError<UUserDefinedStruct*, void> Result = UE::StructUtils::CreateUserDefinedStructFromDescs(UDSContainer.Get(), BagA, "UDS", UE::StructUtils::FCreateUserDefinedStructArgs());
 
 			UTEST_TRUE("UUserDefinedStruct created", Result.HasValue());
 			UserDefinedStruct = Result.GetValue();
@@ -367,7 +367,7 @@ namespace UE::StructUtils::Private
 		// Create UDS
 		UUserDefinedStruct* UserDefinedStruct = nullptr;
 		{
-			TValueOrError<UUserDefinedStruct*, void> Result = UE::StructUtils::CreateUserDefinedStructFromDescs(UDSContainer.Get(), BagA, "UDS");
+			TValueOrError<UUserDefinedStruct*, void> Result = UE::StructUtils::CreateUserDefinedStructFromDescs(UDSContainer.Get(), BagA, "UDS", UE::StructUtils::FCreateUserDefinedStructArgs());
 
 			UTEST_TRUE("UUserDefinedStruct created", Result.HasValue());
 			UserDefinedStruct = Result.GetValue();
