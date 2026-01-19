@@ -71,13 +71,13 @@ void SFunctionsView::OnEditorDataModified(UUAFRigVMAssetEditorData* InEditorData
 	switch(InType)
 	{
 	case EAnimNextEditorDataNotifType::UndoRedo:
-	case EAnimNextEditorDataNotifType::EntryAdded:
 	case EAnimNextEditorDataNotifType::VariableCategoryChanged:
 	case EAnimNextEditorDataNotifType::CategoryAdded:
 	case EAnimNextEditorDataNotifType::CategoryChanged:
 	case EAnimNextEditorDataNotifType::CategoryRemoved:
 		FunctionsOutliner->FullRefresh();
 		break;
+	case EAnimNextEditorDataNotifType::EntryAdded:
 	case EAnimNextEditorDataNotifType::EntryRemoved:
 		FunctionsOutliner->UpdateAssets();
 		break;
