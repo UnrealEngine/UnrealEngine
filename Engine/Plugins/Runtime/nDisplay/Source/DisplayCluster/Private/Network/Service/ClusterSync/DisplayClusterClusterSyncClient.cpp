@@ -147,7 +147,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetTimeData(double& 
 	FString StrDeltaTime;
 	if (!Response->GetTextArg(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, DisplayClusterClusterSyncStrings::GetTimeData::ArgDeltaTime, StrDeltaTime))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't extract parameter: %s"), DisplayClusterClusterSyncStrings::GetTimeData::ArgDeltaTime);
+		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't extract parameter: %s"), *DisplayClusterClusterSyncStrings::GetTimeData::ArgDeltaTime);
 		return EDisplayClusterCommResult::WrongResponseData;
 	}
 
@@ -157,7 +157,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetTimeData(double& 
 	FString StrGameTime;
 	if (!Response->GetTextArg(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, DisplayClusterClusterSyncStrings::GetTimeData::ArgGameTime, StrGameTime))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't extract parameter: %s"), DisplayClusterClusterSyncStrings::GetTimeData::ArgGameTime);
+		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't extract parameter: %s"), *DisplayClusterClusterSyncStrings::GetTimeData::ArgGameTime);
 		return EDisplayClusterCommResult::WrongResponseData;
 	}
 
@@ -168,7 +168,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetTimeData(double& 
 	bool bIsFrameTimeValid = false;
 	if (!Response->GetTextArg(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, DisplayClusterClusterSyncStrings::GetTimeData::ArgIsFrameTimeValid, bIsFrameTimeValid))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't extract parameter: %s"), DisplayClusterClusterSyncStrings::GetTimeData::ArgIsFrameTimeValid);
+		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't extract parameter: %s"), *DisplayClusterClusterSyncStrings::GetTimeData::ArgIsFrameTimeValid);
 		return EDisplayClusterCommResult::WrongResponseData;
 	}
 
@@ -177,7 +177,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetTimeData(double& 
 		FQualifiedFrameTime NewFrameTime;
 		if (!Response->GetTextArg(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, DisplayClusterClusterSyncStrings::GetTimeData::ArgFrameTime, NewFrameTime))
 		{
-			UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't extract parameter: %s"), DisplayClusterClusterSyncStrings::GetTimeData::ArgFrameTime);
+			UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't extract parameter: %s"), *DisplayClusterClusterSyncStrings::GetTimeData::ArgFrameTime);
 			return EDisplayClusterCommResult::WrongResponseData;
 		}
 
@@ -264,6 +264,34 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetNativeInputData(T
 
 	// Extract data from response packet
 	OutNativeInputData = Response->GetTextArgs(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory);
+
+	return Response->GetCommResult();
+}
+
+EDisplayClusterCommResult FDisplayClusterClusterSyncClient::PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData)
+{
+	static const TSharedPtr<FDisplayClusterPacketInternal> Request = MakeShared<FDisplayClusterPacketInternal>(
+		DisplayClusterClusterSyncStrings::PropagateStatesData::Name,
+		DisplayClusterClusterSyncStrings::TypeRequest,
+		DisplayClusterClusterSyncStrings::ProtocolName);
+
+	Request->SetBinArg(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, DisplayClusterClusterSyncStrings::PropagateStatesData::ArgLocalStatesData, InLocalStatesData);
+
+	TSharedPtr<FDisplayClusterPacketInternal> Response;
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(CLN_CS::PropagateStatesData);
+		Response = SendRecvPacket(Request);
+	}
+
+	if (!Response)
+	{
+		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		return EDisplayClusterCommResult::NetworkError;
+	}
+
+	// Extract data from response packet
+	Response->GetBinArg(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, DisplayClusterClusterSyncStrings::PropagateStatesData::ArgClusterStatesData, OutClusterStatesData);
 
 	return Response->GetCommResult();
 }

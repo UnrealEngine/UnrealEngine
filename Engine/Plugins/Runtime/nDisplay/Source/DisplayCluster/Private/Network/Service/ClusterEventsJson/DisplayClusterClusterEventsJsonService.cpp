@@ -33,8 +33,7 @@ FDisplayClusterClusterEventsJsonService::~FDisplayClusterClusterEventsJsonServic
 
 FString FDisplayClusterClusterEventsJsonService::GetProtocolName() const
 {
-	static const FString ProtocolName(DisplayClusterClusterEventsJsonStrings::ProtocolName);
-	return ProtocolName;
+	return DisplayClusterClusterEventsJsonStrings::ProtocolName;
 }
 
 TSharedPtr<IDisplayClusterSession> FDisplayClusterClusterEventsJsonService::CreateSession(FDisplayClusterSessionInfo& SessionInfo)
@@ -82,21 +81,21 @@ typename IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::
 
 	bool MandatoryFieldsExist = true;
 
-	if (!Request->GetJsonData()->HasField(FString(DisplayClusterClusterEventsJsonStrings::ArgName)))
+	if (!Request->GetJsonData()->HasField(DisplayClusterClusterEventsJsonStrings::ArgName))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Json packet doesn't have a mandatory field: %s"), DisplayClusterClusterEventsJsonStrings::ArgName);
+		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Json packet doesn't have a mandatory field: %s"), *DisplayClusterClusterEventsJsonStrings::ArgName);
 		return IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::ReturnType();
 	}
 
-	if (!Request->GetJsonData()->HasField(FString(DisplayClusterClusterEventsJsonStrings::ArgType)))
+	if (!Request->GetJsonData()->HasField(DisplayClusterClusterEventsJsonStrings::ArgType))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Json packet doesn't have a mandatory field: %s"), DisplayClusterClusterEventsJsonStrings::ArgType);
+		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Json packet doesn't have a mandatory field: %s"), *DisplayClusterClusterEventsJsonStrings::ArgType);
 		return IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::ReturnType();
 	}
 
-	if (!Request->GetJsonData()->HasField(FString(DisplayClusterClusterEventsJsonStrings::ArgCategory)))
+	if (!Request->GetJsonData()->HasField(DisplayClusterClusterEventsJsonStrings::ArgCategory))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Json packet doesn't have a mandatory field: %s"), DisplayClusterClusterEventsJsonStrings::ArgCategory);
+		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Json packet doesn't have a mandatory field: %s"), *DisplayClusterClusterEventsJsonStrings::ArgCategory);
 		return IDisplayClusterSessionPacketHandler<FDisplayClusterPacketJson, false>::ReturnType();
 	}
 

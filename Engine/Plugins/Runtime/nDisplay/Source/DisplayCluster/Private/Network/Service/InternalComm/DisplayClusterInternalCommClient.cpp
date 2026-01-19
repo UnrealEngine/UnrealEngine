@@ -90,7 +90,7 @@ EDisplayClusterCommResult FDisplayClusterInternalCommClient::GatherServicesHosti
 		TArray<uint8> ResponseData;
 		if (!Response->GetBinArg(DisplayClusterInternalCommStrings::ArgumentsDefaultCategory, DisplayClusterInternalCommStrings::GatherServicesHostingInfo::ArgClusterHostingInfo, ResponseData))
 		{
-			UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't extract parameter: %s"), DisplayClusterInternalCommStrings::GatherServicesHostingInfo::ArgClusterHostingInfo);
+			UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't extract parameter: %s"), *DisplayClusterInternalCommStrings::GatherServicesHostingInfo::ArgClusterHostingInfo);
 			return EDisplayClusterCommResult::WrongResponseData;
 		}
 
@@ -133,15 +133,15 @@ EDisplayClusterCommResult FDisplayClusterInternalCommClient::PostFailureNegotiat
 		Response = SendRecvPacket(Request);
 	}
 
-	// Extract response data
-	InOutRecoveryData.Reset();
-	Response->GetBinArg(DisplayClusterInternalCommStrings::ArgumentsDefaultCategory, DisplayClusterInternalCommStrings::PostFailureNegotiate::ArgRecoveryData, InOutRecoveryData);
-
 	if (!Response)
 	{
 		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
+
+	// Extract response data
+	InOutRecoveryData.Reset();
+	Response->GetBinArg(DisplayClusterInternalCommStrings::ArgumentsDefaultCategory, DisplayClusterInternalCommStrings::PostFailureNegotiate::ArgRecoveryData, InOutRecoveryData);
 
 	return Response->GetCommResult();
 }

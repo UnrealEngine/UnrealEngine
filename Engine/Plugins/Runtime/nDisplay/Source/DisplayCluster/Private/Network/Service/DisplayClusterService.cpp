@@ -111,6 +111,6 @@ bool FDisplayClusterService::IsLocalRequest() const
 	static const FString ThisNodeId = GDisplayCluster->GetClusterMgr()->GetNodeId();
 
 	// Check if this session belongs to this node. If so, it's a local request.
-	const bool bLocalRequest = ThisNodeId.Equals(GetSessionInfoCache().NodeId.Get(TEXT("")), ESearchCase::IgnoreCase);
+	const bool bLocalRequest = ThisNodeId.Equals(GetSessionInfoCache().NodeId.Get(FString()), ESearchCase::IgnoreCase);
 	return bLocalRequest;
 }

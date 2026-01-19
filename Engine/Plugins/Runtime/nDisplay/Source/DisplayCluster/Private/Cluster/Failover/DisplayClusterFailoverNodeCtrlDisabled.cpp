@@ -63,6 +63,11 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlDisabled::GetNativeInpu
 	return EDisplayClusterCommResult::NotAllowed;
 }
 
+EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlDisabled::PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData)
+{
+	return EDisplayClusterCommResult::NotAllowed;
+}
+
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // IDisplayClusterProtocolRenderSync

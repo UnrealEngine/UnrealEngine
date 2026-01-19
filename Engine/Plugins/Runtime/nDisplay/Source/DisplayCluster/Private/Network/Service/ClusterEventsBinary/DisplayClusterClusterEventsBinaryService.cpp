@@ -31,8 +31,7 @@ FDisplayClusterClusterEventsBinaryService::~FDisplayClusterClusterEventsBinarySe
 
 FString FDisplayClusterClusterEventsBinaryService::GetProtocolName() const
 {
-	static const FString ProtocolName(DisplayClusterClusterEventsBinaryStrings::ProtocolName);
-	return ProtocolName;
+	return DisplayClusterClusterEventsBinaryStrings::ProtocolName;
 }
 
 TSharedPtr<IDisplayClusterSession> FDisplayClusterClusterEventsBinaryService::CreateSession(FDisplayClusterSessionInfo& SessionInfo)

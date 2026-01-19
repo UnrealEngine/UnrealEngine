@@ -104,8 +104,7 @@ void FDisplayClusterInternalCommService::Shutdown()
 
 FString FDisplayClusterInternalCommService::GetProtocolName() const
 {
-	static const FString ProtocolName(DisplayClusterInternalCommStrings::ProtocolName);
-	return ProtocolName;
+	return DisplayClusterInternalCommStrings::ProtocolName;
 }
 
 void FDisplayClusterInternalCommService::KillSession(const FString& NodeId)
@@ -249,7 +248,8 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterInternalCommService::Pr
 	UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("%s - Processing packet: %s"), *GetName(), *Request->ToLogString());
 
 	// Check protocol and type
-	if (Request->GetProtocol() != DisplayClusterInternalCommStrings::ProtocolName || Request->GetType() != DisplayClusterInternalCommStrings::TypeRequest)
+	if (!Request->GetProtocol().Equals(DisplayClusterInternalCommStrings::ProtocolName, ESearchCase::IgnoreCase) ||
+		!Request->GetType().Equals(DisplayClusterInternalCommStrings::TypeRequest, ESearchCase::IgnoreCase))
 	{
 		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Unsupported packet type: %s"), *GetName(), *Request->ToLogString());
 		return nullptr;

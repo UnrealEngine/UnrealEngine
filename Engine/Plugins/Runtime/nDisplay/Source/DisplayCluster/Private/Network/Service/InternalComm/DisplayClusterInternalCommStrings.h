@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "HAL/Platform.h"
+#include "CoreMinimal.h"
 
 
 /**
@@ -10,34 +10,34 @@
  */
 namespace DisplayClusterInternalCommStrings
 {
-	constexpr static const TCHAR* ProtocolName = TEXT("InternalComm");
-	
-	constexpr static const TCHAR* TypeRequest  = TEXT("Request");
-	constexpr static const TCHAR* TypeResponse = TEXT("Response");
+	extern const FString ProtocolName;
 
-	constexpr static const TCHAR* ArgumentsDefaultCategory = TEXT("IC");
+	extern const FString TypeRequest;
+	extern const FString TypeResponse;
+
+	extern const FString ArgumentsDefaultCategory;
 
 	namespace GatherServicesHostingInfo
 	{
-		constexpr static const TCHAR* Name = TEXT("GatherServicesHostingInfo");
+		extern const FString Name;
 
-		constexpr static const TCHAR* ArgNodeHostingInfo    = TEXT("NodeHostingInfo");
-		constexpr static const TCHAR* ArgClusterHostingInfo = TEXT("ClusterHostingInfo");
+		extern const FString ArgNodeHostingInfo;
+		extern const FString ArgClusterHostingInfo;
 	}
 
 	namespace PostFailureNegotiate
 	{
-		constexpr static const TCHAR* Name = TEXT("PostFailureNegotiate");
+		extern const FString Name;
 
-		constexpr static const TCHAR* ArgSyncStateData = TEXT("SyncState");
-		constexpr static const TCHAR* ArgRecoveryData  = TEXT("RecoveryData");
+		extern const FString ArgSyncStateData;
+		extern const FString ArgRecoveryData;
 	}
 
 	namespace RequestNodeDrop
 	{
-		constexpr static const TCHAR* Name = TEXT("RequestNodeDrop");
+		extern const FString Name;
 
-		constexpr static const TCHAR* ArgNodeId     = TEXT("NodeId");
-		constexpr static const TCHAR* ArgDropReason = TEXT("DropReason");
+		extern const FString ArgNodeId;
+		extern const FString ArgDropReason;
 	}
 };

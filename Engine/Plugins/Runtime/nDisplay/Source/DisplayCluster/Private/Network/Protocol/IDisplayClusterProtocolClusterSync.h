@@ -44,4 +44,7 @@ public:
 
 	/** Native UE input syncrhonization */
 	virtual EDisplayClusterCommResult GetNativeInputData(TMap<FString, FString>& OutNativeInputData) = 0;
+
+	/** Custom states synchronization */
+	virtual EDisplayClusterCommResult PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData) = 0;
 };

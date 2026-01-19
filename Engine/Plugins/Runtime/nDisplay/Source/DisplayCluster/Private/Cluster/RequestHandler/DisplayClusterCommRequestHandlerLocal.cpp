@@ -101,3 +101,9 @@ EDisplayClusterCommResult FDisplayClusterCommRequestHandlerLocal::GetNativeInput
 
 	return EDisplayClusterCommResult::Ok;
 }
+
+EDisplayClusterCommResult FDisplayClusterCommRequestHandlerLocal::PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData)
+{
+	// Not used currently
+	return EDisplayClusterCommResult::NotImplemented;
+}

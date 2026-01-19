@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "HAL/Platform.h"
+#include "CoreMinimal.h"
 
 
 /**
@@ -10,54 +10,53 @@
  */
 namespace DisplayClusterGenericBarrierStrings
 {
-	constexpr static const TCHAR* ProtocolName = TEXT("GenericBarrier");
+	extern const FString ProtocolName;
 
-	constexpr static const TCHAR* TypeRequest  = TEXT("Request");
-	constexpr static const TCHAR* TypeResponse = TEXT("Response");
+	extern const FString TypeRequest;
+	extern const FString TypeResponse;
 
-	constexpr static const TCHAR* ArgumentsDefaultCategory = TEXT("GB");
+	extern const FString ArgumentsDefaultCategory;
 
 	// Shared arguments
-	constexpr static const TCHAR* ArgBarrierId = TEXT("BarrierId");
-	constexpr static const TCHAR* ArgResult    = TEXT("CtrlResult");
-
+	extern const FString ArgBarrierId;
+	extern const FString ArgResult;
 
 	namespace CreateBarrier
 	{
-		constexpr static const TCHAR* Name = TEXT("CreateBarrier");
+		extern const FString Name;
 
-		constexpr static const TCHAR* ArgCallers = TEXT("SyncCallers");
-		constexpr static const TCHAR* ArgTimeout = TEXT("Timeout");
+		extern const FString ArgCallers;
+		extern const FString ArgTimeout;
 	}
 
 	namespace WaitUntilBarrierIsCreated
 	{
-		constexpr static const TCHAR* Name = TEXT("WaitUntilBarrierIsCreated");
+		extern const FString Name;
 	}
 
 	namespace IsBarrierAvailable
 	{
-		constexpr static const TCHAR* Name = TEXT("IsBarrierAvailable");
+		extern const FString Name;
 	}
 
 	namespace ReleaseBarrier
 	{
-		constexpr static const TCHAR* Name = TEXT("ReleaseBarrier");
+		extern const FString Name;
 	}
 
 	namespace SyncOnBarrier
 	{
-		constexpr static const TCHAR* Name = TEXT("Sync");
+		extern const FString Name;
 
-		constexpr static const TCHAR* ArgCallerId = TEXT("CallerId");
+		extern const FString ArgCallerId;
 	}
 
 	namespace SyncOnBarrierWithData
 	{
-		constexpr static const TCHAR* Name = TEXT("SyncWithData");
+		extern const FString Name;
 
-		constexpr static const TCHAR* ArgCallerId     = TEXT("CallerId");
-		constexpr static const TCHAR* ArgRequestData  = TEXT("ReqData");
-		constexpr static const TCHAR* ArgResponseData = TEXT("RespData");
+		extern const FString ArgCallerId;
+		extern const FString ArgRequestData;
+		extern const FString ArgResponseData;
 	}
 };

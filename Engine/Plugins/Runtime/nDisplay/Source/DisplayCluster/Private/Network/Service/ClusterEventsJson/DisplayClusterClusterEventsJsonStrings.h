@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "HAL/Platform.h"
+#include "CoreMinimal.h"
 
 
 /**
@@ -10,10 +10,10 @@
  */
 namespace DisplayClusterClusterEventsJsonStrings
 {
-	constexpr static const TCHAR* ProtocolName = TEXT("EventsJSON");
-	constexpr static const TCHAR* TypeRequest  = TEXT("Request");
+	extern const FString ProtocolName;
+	extern const FString TypeRequest;
 
-	constexpr static auto ArgName       = TEXT("Name");
-	constexpr static auto ArgType       = TEXT("Type");
-	constexpr static auto ArgCategory   = TEXT("Category");
+	extern const FString ArgName;
+	extern const FString ArgType;
+	extern const FString ArgCategory;
 };

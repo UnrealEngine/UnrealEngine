@@ -98,3 +98,9 @@ EDisplayClusterCommResult FDisplayClusterCommRequestHandlerRemote::GetNativeInpu
 
 	return EDisplayClusterCommResult::Ok;
 }
+
+EDisplayClusterCommResult FDisplayClusterCommRequestHandlerRemote::PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData)
+{
+	// Not used currently
+	return EDisplayClusterCommResult::NotImplemented;
+}

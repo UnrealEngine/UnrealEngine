@@ -12,6 +12,8 @@
 #include "Cluster/Controller/DisplayClusterClusterNodeCtrlEditor.h"
 #include "Cluster/Controller/DisplayClusterClusterNodeCtrlMain.h"
 
+#include "Cluster/CustomStates/IDisplayClusterCustomState.h"
+
 #include "Cluster/Failover/DisplayClusterFailoverNodeCtrlDisabled.h"
 #include "Cluster/Failover/DisplayClusterFailoverNodeCtrlEditor.h"
 #include "Cluster/Failover/DisplayClusterFailoverNodeCtrlMain.h"
@@ -31,10 +33,25 @@
 #include "Misc/DisplayClusterTypesConverter.h"
 #include "Misc/ScopeLock.h"
 
+#include "Serialization/Archive.h"
 #include "UObject/Interface.h"
 
 #include "DisplayClusterConfigurationTypes.h"
 #include "IDisplayClusterCallbacks.h"
+
+
+namespace UE::nDisplay::DisplayCluster::Private
+{
+	static bool GIsCustomStatesPropagationEnabled = true;
+	static FAutoConsoleVariableRef CVarDisplayClusterOptimizeResourcesOnOffscreenNodes(
+		TEXT("nDisplay.Cluster.CustomStatesPropagation.Enabled"),
+		GIsCustomStatesPropagationEnabled,
+		TEXT("Whether states synchronization is required (consumes a bit of traffic)\n")
+		TEXT("0 : Disabled\n")
+		TEXT("1 : Enabled\n"),
+		ECVF_Default
+	);
+}
 
 
 FDisplayClusterClusterManager::FDisplayClusterClusterManager()
@@ -239,6 +256,9 @@ void FDisplayClusterClusterManager::EndFrame(uint64 FrameNum)
 
 void FDisplayClusterClusterManager::PreTick(float DeltaSeconds)
 {
+	// Sync custom states
+	SyncStates();
+
 	// Sync cluster objects (PreTick)
 	SyncObjects(EDisplayClusterSyncGroup::PreTick);
 
@@ -352,6 +372,49 @@ void FDisplayClusterClusterManager::UnregisterSyncObject(IDisplayClusterClusterS
 
 		UE_LOG(LogDisplayClusterCluster, Log, TEXT("Unregistered sync object: %s"), *SyncObj->GetSyncId());
 	}
+}
+
+bool FDisplayClusterClusterManager::RegisterCustomState(const FName& UniqueStateName, TSharedPtr<IDisplayClusterCustomState>& StateVariable)
+{
+	if (!StateVariable.IsValid())
+	{
+		return false;
+	}
+
+	// Name duplication is not allowed
+	if (IsCustomStateRegistered(UniqueStateName))
+	{
+		return false;
+	}
+
+	// Store for future replication
+	{
+		FScopeLock Lock(&CustomStatesCS);
+		CustomStates.Emplace(UniqueStateName, StateVariable);
+	}
+
+	return true;
+}
+
+bool FDisplayClusterClusterManager::UnregisterCustomState(const FName& UniqueStateName)
+{
+	FScopeLock Lock(&CustomStatesCS);
+	const int32 NumRemovedPairs = CustomStates.Remove(UniqueStateName);
+	return NumRemovedPairs > 0;
+}
+
+TSet<FName> FDisplayClusterClusterManager::GetRegisteredCustomStateNames() const
+{
+	FScopeLock Lock(&CustomStatesCS);
+	TSet<FName> Output;
+	CustomStates.GetKeys(Output);
+	return Output;
+}
+
+bool FDisplayClusterClusterManager::IsCustomStateRegistered(const FName& UniqueStateName) const
+{
+	FScopeLock Lock(&CustomStatesCS);
+	return CustomStates.Contains(UniqueStateName);
 }
 
 TSharedRef<IDisplayClusterGenericBarriersClient> FDisplayClusterClusterManager::CreateGenericBarriersClient()
@@ -616,6 +679,33 @@ void FDisplayClusterClusterManager::ImportTimeData(const double& InDeltaTime, co
 		FApp::InvalidateCurrentFrameTime();
 		UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("DisplayCluster timecode: Invalid"));
 	}
+}
+
+void FDisplayClusterClusterManager::SyncStates()
+{
+	// Skip states syncrhonization if disabled by a cvar
+	if (!UE::nDisplay::DisplayCluster::Private::GIsCustomStatesPropagationEnabled)
+	{
+		return;
+	}
+
+	FScopeLock Lock(&CustomStatesCS);
+
+	// Update frame bound data before propagating local updates
+	AdvanceFrameOnCustomStates();
+
+	// Prepare request data. All local states will be serialized into a request buffer.
+	TArray<uint8> StatesRequestData;
+	GenerateLocalStatesPropagationData(StatesRequestData);
+
+	// Propagate our local states, and receive the states of entire cluster
+	TArray<uint8> StatesResponse;
+	UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Downloading cluster states data (custom states)..."));
+	GetNetApi().GetClusterSyncAPI()->PropagateStatesData(StatesRequestData, StatesResponse);
+	UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Downloading finished. %d bytes received (custom states)."), StatesResponse.Num());
+
+	// Deserialize the response, and propagate updates among local state instances
+	ProcessClusterStatesData(StatesResponse);
 }
 
 void FDisplayClusterClusterManager::SyncObjects(EDisplayClusterSyncGroup InSyncGroup)
@@ -1089,5 +1179,107 @@ void FDisplayClusterClusterManager::OnClusterNodeFailed(const FString& FailedNod
 	{
 		FScopeLock Lock(&ActiveClusterNodeIdsCS);
 		ActiveClusterNodeIds.Remove(FailedNodeId);
+	}
+}
+
+void FDisplayClusterClusterManager::AdvanceFrameOnCustomStates()
+{
+	FScopeLock Lock(&CustomStatesCS);
+
+	for (const TPair<FName, TSharedPtr<IDisplayClusterCustomState>>& CustomState : CustomStates)
+	{
+		CustomState.Value->AdvanceFrame();
+	}
+}
+
+void FDisplayClusterClusterManager::GenerateLocalStatesPropagationData(TArray<uint8>& OutLocalStatesData)
+{
+	FScopeLock Lock(&CustomStatesCS);
+
+	OutLocalStatesData.Reset();
+	FMemoryWriter DataWriter(OutLocalStatesData);
+
+	// States num
+	{
+		int32 StatesNum = CustomStates.Num();
+		DataWriter << StatesNum;
+	}
+
+	// States data
+	{
+		for (TPair<FName, TSharedPtr<IDisplayClusterCustomState>>& CustomState : CustomStates)
+		{
+			// Serialize the sate instance into a blob
+			CustomState.Value->Lock();
+			UE::nDisplay::Cluster::Private::FCustomStateRequestBlob StateBlob(CustomState.Value);
+			CustomState.Value->Unlock();
+
+			// Write this blob to the buffer
+			StateBlob.Serialize(DataWriter);
+		}
+	}
+}
+
+void FDisplayClusterClusterManager::ProcessClusterStatesData(const TArray<uint8>& ClusterStatesData)
+{
+	// Just skip if there is no input data
+	if (ClusterStatesData.Num() <= 0)
+	{
+		return;
+	}
+
+	FMemoryReader DataReader(ClusterStatesData);
+
+	// Read states num
+	int32 StatesNum = 0;
+	DataReader << StatesNum;
+	if (StatesNum <= 0)
+	{
+		checkSlow(StatesNum < 0);
+		return;
+	}
+
+	// Clear data & reserve memory
+	TArray<FClusterStateBlob> ClusterStatesDataMap;
+	ClusterStatesDataMap.Reserve(StatesNum);
+
+	// Read states
+	for (int32 StateIdx = 0; StateIdx < StatesNum; ++StateIdx)
+	{
+		FClusterStateBlob StateBlob;
+		StateBlob.Serialize(DataReader);
+		ClusterStatesDataMap.Add(MoveTemp(StateBlob));
+	}
+
+	// Propagate the updates locally
+	{
+		FScopeLock Lock(&CustomStatesCS);
+
+		// Iterate through all cluster states
+		for (FClusterStateBlob& ClusterState : ClusterStatesDataMap)
+		{
+			// If this state exists locally, let it update itself
+			if (TSharedPtr<IDisplayClusterCustomState>* FoundState = CustomStates.Find(ClusterState.StateName))
+			{
+				// Final data to pass to the local state instance
+				TMap<FName, TArray<uint8>> CompatibleStates;
+
+				// The type of local state data
+				const FName LocalStateType = (*FoundState)->GetType();
+
+				// Iterate through all the states we have received
+				for (TPair<FName, TPair<FName, TArray<uint8>>>& NodeState : ClusterState.NodeStates)
+				{
+					// If types match
+					if (LocalStateType == NodeState.Value.Key)
+					{
+						CompatibleStates.Emplace(NodeState.Key, MoveTemp(NodeState.Value.Value));
+					}
+				}
+
+				// Finally, let the state instance update itself
+				(*FoundState)->Update(CompatibleStates);
+			}
+		}
 	}
 }

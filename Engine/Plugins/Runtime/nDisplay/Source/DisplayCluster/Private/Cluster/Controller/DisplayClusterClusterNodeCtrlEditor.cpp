@@ -120,6 +120,12 @@ EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlEditor::GetNativeInputDa
 	return EDisplayClusterCommResult::Ok;
 }
 
+EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlEditor::PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData)
+{
+	// PIE stub
+	return EDisplayClusterCommResult::Ok;
+}
+
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 // IDisplayClusterProtocolRenderSync

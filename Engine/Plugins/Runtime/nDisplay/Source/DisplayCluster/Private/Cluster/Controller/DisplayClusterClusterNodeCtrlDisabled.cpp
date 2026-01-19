@@ -83,6 +83,11 @@ EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlDisabled::GetNativeInput
 	return EDisplayClusterCommResult::NotAllowed;
 }
 
+EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlDisabled::PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData)
+{
+	return EDisplayClusterCommResult::NotAllowed;
+}
+
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 // IDisplayClusterProtocolRenderSync

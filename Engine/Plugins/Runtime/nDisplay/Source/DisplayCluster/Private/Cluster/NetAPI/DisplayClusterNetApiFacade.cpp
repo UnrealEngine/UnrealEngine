@@ -53,35 +53,35 @@ public:
 	/** Failover transaction for WaitForGameStart */
 	virtual EDisplayClusterCommResult WaitForGameStart() override
 	{
-		check(IsInGameThread());
+		checkSlow(IsInGameThread());
 		return GetFailoverController()->WaitForGameStart();
 	}
 
 	/** Failover transaction for WaitForFrameStart */
 	virtual EDisplayClusterCommResult WaitForFrameStart() override
 	{
-		check(IsInGameThread());
+		checkSlow(IsInGameThread());
 		return GetFailoverController()->WaitForFrameStart();
 	}
 
 	/** Failover transaction for WaitForFrameEnd */
 	virtual EDisplayClusterCommResult WaitForFrameEnd() override
 	{
-		check(IsInGameThread());
+		checkSlow(IsInGameThread());
 		return GetFailoverController()->WaitForFrameEnd();
 	}
 
 	/** Failover transaction for GetTimeData */
 	virtual EDisplayClusterCommResult GetTimeData(double& OutDeltaTime, double& OutGameTime, TOptional<FQualifiedFrameTime>& OutFrameTime) override
 	{
-		check(IsInGameThread());
+		checkSlow(IsInGameThread());
 		return GetFailoverController()->GetTimeData(OutDeltaTime, OutGameTime, OutFrameTime);
 	}
 
 	/** Failover transaction for GetObjectsData */
 	virtual EDisplayClusterCommResult GetObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData) override
 	{
-		check(IsInGameThread());
+		checkSlow(IsInGameThread());
 		return GetFailoverController()->GetObjectsData(InSyncGroup, OutObjectsData);
 	}
 
@@ -90,15 +90,22 @@ public:
 		TArray<TSharedPtr<FDisplayClusterClusterEventJson>>& OutJsonEvents,
 		TArray<TSharedPtr<FDisplayClusterClusterEventBinary>>& OutBinaryEvents) override
 	{
-		check(IsInGameThread());
+		checkSlow(IsInGameThread());
 		return GetFailoverController()->GetEventsData(OutJsonEvents, OutBinaryEvents);
 	}
 
 	/** Failover transaction for GetNativeInputData */
 	virtual EDisplayClusterCommResult GetNativeInputData(TMap<FString, FString>& OutNativeInputData) override
 	{
-		check(IsInGameThread());
+		checkSlow(IsInGameThread());
 		return GetFailoverController()->GetNativeInputData(OutNativeInputData);
+	}
+
+	/** Failover transaction for PropagateStatesData */
+	virtual EDisplayClusterCommResult PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData) override
+	{
+		checkSlow(IsInGameThread());
+		return GetFailoverController()->PropagateStatesData(InLocalStatesData, OutClusterStatesData);
 	}
 
 	//~ End IDisplayClusterProtocolClusterSync

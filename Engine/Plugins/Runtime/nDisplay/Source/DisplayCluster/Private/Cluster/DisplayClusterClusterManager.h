@@ -4,6 +4,7 @@
 
 #include "Cluster/IPDisplayClusterClusterManager.h"
 #include "Cluster/DisplayClusterClusterEvent.h"
+#include "Cluster/CustomStates/DisplayClusterCustomStateHelpers.h"
 #include "HAL/Event.h"
 #include "Misc/Optional.h"
 #include "Misc/QualifiedFrameTime.h"
@@ -62,6 +63,11 @@ public:
 	virtual void RegisterSyncObject(IDisplayClusterClusterSyncObject* SyncObj, EDisplayClusterSyncGroup SyncGroup) override;
 	virtual void UnregisterSyncObject(IDisplayClusterClusterSyncObject* SyncObj) override;
 
+	virtual bool RegisterCustomState(const FName& UniqueStateName, TSharedPtr<IDisplayClusterCustomState>& StateVariable) override;
+	virtual bool UnregisterCustomState(const FName& UniqueStateName) override;
+	virtual TSet<FName> GetRegisteredCustomStateNames() const override;
+	virtual bool IsCustomStateRegistered(const FName& UniqueStateName) const override;
+
 	virtual TSharedRef<IDisplayClusterGenericBarriersClient> CreateGenericBarriersClient() override;
 
 	virtual void AddClusterEventListener(TScriptInterface<IDisplayClusterClusterEventListener>) override;
@@ -96,6 +102,9 @@ public:
 	virtual void CacheTimeData() override;
 	virtual void ExportTimeData(      double& OutDeltaTime,      double& OutGameTime,      TOptional<FQualifiedFrameTime>& OutFrameTime) override;
 	virtual void ImportTimeData(const double& InDeltaTime, const double& InGameTime, const TOptional<FQualifiedFrameTime>& InFrameTime) override;
+
+	// Sync states
+	virtual void SyncStates() override;
 
 	// Sync objects
 	virtual void SyncObjects(EDisplayClusterSyncGroup SyncGroup) override;
@@ -157,6 +166,27 @@ private:
 
 	/** Handles node failure events */
 	void OnClusterNodeFailed(const FString& FailedNodeId);
+
+private:
+
+	using FClusterStateBlob = UE::nDisplay::Cluster::Private::FCustomStateResponseBlob;
+
+	/** Updates frame bound data on the state instances */
+	void AdvanceFrameOnCustomStates();
+
+	/**
+	 * Serializes local cluster states before propagation
+	 * 
+	 * @param OutLocalStatesData - [out] Serialized state of all local state instanfces
+	 */
+	void GenerateLocalStatesPropagationData(TArray<uint8>& OutLocalStatesData);
+
+	/**
+	 * Deserializes response data, and propagate the updates among local state instances
+	 * 
+	 * @param ClusterStatesData - Serialized state of all states from every node
+	 */
+	void ProcessClusterStatesData(const TArray<uint8>& ClusterStatesData);
 
 private:
 
@@ -238,4 +268,8 @@ private:
 	// Cluster event listeners
 	mutable FCriticalSection ClusterEventListenersCS;
 	TArray<TScriptInterface<IDisplayClusterClusterEventListener>> ClusterEventListeners;
+
+	// Custom states
+	mutable FCriticalSection CustomStatesCS;
+	TMap<FName, TSharedPtr<IDisplayClusterCustomState>> CustomStates;
 };

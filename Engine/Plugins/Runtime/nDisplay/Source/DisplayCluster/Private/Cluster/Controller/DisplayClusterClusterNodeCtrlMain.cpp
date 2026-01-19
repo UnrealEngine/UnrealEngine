@@ -350,6 +350,16 @@ EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlMain::GetNativeInputData
 	return EDisplayClusterCommResult::InternalError;
 }
 
+EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlMain::PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData)
+{
+	if (const TSharedPtr<FNodeClientSet>& ClientSet = GetActiveClientSet())
+	{
+		return ClientSet->ClusterSyncClient->PropagateStatesData(InLocalStatesData, OutClusterStatesData);
+	}
+
+	return EDisplayClusterCommResult::InternalError;
+}
+
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 // IDisplayClusterProtocolRenderSync

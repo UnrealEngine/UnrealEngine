@@ -371,6 +371,23 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::GetNativeInputDat
 	return CommResult;
 }
 
+EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData)
+{
+	static const FName TxnName     = TEXT("PropagateStatesData");
+	static const FName BarrierName = TEXT("SyncStatesBarrier");
+
+	const EDisplayClusterCommResult CommResult = ProcessTransactionSYNC(
+		TxnName,
+		BarrierName,
+		ThisNodeIdName,
+		[&]() -> EDisplayClusterCommResult // OpSendReq
+		{
+			return GetNodeController()->PropagateStatesData(InLocalStatesData, OutClusterStatesData);
+		});
+
+	return CommResult;
+}
+
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // IDisplayClusterProtocolRenderSync

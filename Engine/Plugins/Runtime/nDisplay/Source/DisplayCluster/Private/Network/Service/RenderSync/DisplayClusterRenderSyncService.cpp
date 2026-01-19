@@ -64,8 +64,7 @@ void FDisplayClusterRenderSyncService::Shutdown()
 
 FString FDisplayClusterRenderSyncService::GetProtocolName() const
 {
-	static const FString ProtocolName(DisplayClusterRenderSyncStrings::ProtocolName);
-	return ProtocolName;
+	return DisplayClusterRenderSyncStrings::ProtocolName;
 }
 
 void FDisplayClusterRenderSyncService::KillSession(const FString& NodeId)
@@ -282,7 +281,8 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterRenderSyncService::Proc
 	UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("%s - Processing packet: %s"), *GetName(), *Request->ToLogString());
 
 	// Check protocol and type
-	if (Request->GetProtocol() != DisplayClusterRenderSyncStrings::ProtocolName || Request->GetType() != DisplayClusterRenderSyncStrings::TypeRequest)
+	if (!Request->GetProtocol().Equals(DisplayClusterRenderSyncStrings::ProtocolName, ESearchCase::IgnoreCase) ||
+		!Request->GetType().Equals(DisplayClusterRenderSyncStrings::TypeRequest, ESearchCase::IgnoreCase))
 	{
 		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Unsupported packet type: %s"), *GetName(), *Request->ToLogString());
 		return nullptr;
@@ -315,7 +315,7 @@ EDisplayClusterCommResult FDisplayClusterRenderSyncService::SynchronizeOnBarrier
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_RS::SyncOnBarrier);
 
-	const FString NodeId = GetSessionInfoCache().NodeId.Get(TEXT(""));
+	const FString NodeId = GetSessionInfoCache().NodeId.Get(FString());
 
 	IDisplayClusterBarrier* Barrier = GetBarrierForNode(NodeId);
 	if (ensureMsgf(Barrier, TEXT("%s could not find a barrier for node '%s'"), *GetName(), *NodeId))

@@ -75,6 +75,12 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlEditor::GetNativeInputD
 	return GetNodeController()->GetNativeInputData(OutNativeInputData);
 }
 
+EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlEditor::PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData)
+{
+	// `Editor` failover controller doesn't perform any validations, just forward the call
+	return GetNodeController()->PropagateStatesData(InLocalStatesData, OutClusterStatesData);
+}
+
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // IDisplayClusterProtocolRenderSync

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "HAL/Platform.h"
+#include "CoreMinimal.h"
 
 
 /**
@@ -10,15 +10,15 @@
  */
 namespace DisplayClusterRenderSyncStrings
 {
-	constexpr static const TCHAR* ProtocolName = TEXT("RenderSync");
+	extern const FString ProtocolName;
 
-	constexpr static const TCHAR* TypeRequest  = TEXT("Request");
-	constexpr static const TCHAR* TypeResponse = TEXT("Response");
+	extern const FString TypeRequest;
+	extern const FString TypeResponse;
 
-	constexpr static const TCHAR* ArgumentsDefaultCategory = TEXT("RS");
+	extern const FString ArgumentsDefaultCategory;
 
 	namespace SynchronizeOnBarrier
 	{
-		constexpr static const TCHAR* Name = TEXT("SyncOnBarrier");
+		extern const FString Name;
 	};
 };

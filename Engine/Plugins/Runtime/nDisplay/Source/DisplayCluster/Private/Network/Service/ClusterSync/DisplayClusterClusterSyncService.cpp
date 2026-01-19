@@ -7,9 +7,12 @@
 #include "DisplayClusterEnums.h"
 #include "IDisplayCluster.h"
 
+#include "Async/ParallelFor.h"
+
 #include "Cluster/DisplayClusterClusterEvent.h"
 #include "Cluster/IPDisplayClusterClusterManager.h"
 #include "Cluster/Controller/IDisplayClusterClusterNodeController.h"
+#include "Cluster/CustomStates/DisplayClusterCustomStateHelpers.h"
 #include "Cluster/Failover/DisplayClusterCommDataCache.h"
 #include "Cluster/RequestHandler/DisplayClusterCommRequestHandlerLocal.h"
 #include "Cluster/RequestHandler/DisplayClusterCommRequestHandlerRemote.h"
@@ -58,6 +61,7 @@ FDisplayClusterClusterSyncService::FDisplayClusterClusterSyncService(const FName
 		BarrierGameStart.Reset( FDisplayClusterBarrierFactory::CreateBarrier(TEXT("GameStart_barrier"),  NodeIds, NetworkSettings.GameStartBarrierTimeout));
 		BarrierFrameStart.Reset(FDisplayClusterBarrierFactory::CreateBarrier(TEXT("FrameStart_barrier"), NodeIds, NetworkSettings.FrameStartBarrierTimeout));
 		BarrierFrameEnd.Reset(  FDisplayClusterBarrierFactory::CreateBarrier(TEXT("FrameEnd_barrier"),   NodeIds, NetworkSettings.FrameEndBarrierTimeout));
+		BarrierStatesSync.Reset(FDisplayClusterBarrierFactory::CreateBarrier(TEXT("StatesSync_barrier"), NodeIds, NetworkSettings.FrameStartBarrierTimeout));
 	}
 	else
 	{
@@ -67,12 +71,14 @@ FDisplayClusterClusterSyncService::FDisplayClusterClusterSyncService(const FName
 		BarrierGameStart.Reset( FDisplayClusterBarrierFactory::CreateBarrier(TEXT("GameStart_barrier"),  NodeIds, DefaultNetworkSettings.GameStartBarrierTimeout));
 		BarrierFrameStart.Reset(FDisplayClusterBarrierFactory::CreateBarrier(TEXT("FrameStart_barrier"), NodeIds, DefaultNetworkSettings.FrameStartBarrierTimeout));
 		BarrierFrameEnd.Reset(  FDisplayClusterBarrierFactory::CreateBarrier(TEXT("FrameEnd_barrier"),   NodeIds, DefaultNetworkSettings.FrameEndBarrierTimeout));
+		BarrierStatesSync.Reset(FDisplayClusterBarrierFactory::CreateBarrier(TEXT("StatesSync_barrier"), NodeIds, DefaultNetworkSettings.FrameStartBarrierTimeout));
 	}
 
 	// Put the barriers into an aux container
 	ServiceBarriers.Emplace(BarrierGameStart->GetName(),  &BarrierGameStart);
 	ServiceBarriers.Emplace(BarrierFrameStart->GetName(), &BarrierFrameStart);
 	ServiceBarriers.Emplace(BarrierFrameEnd->GetName(),   &BarrierFrameEnd);
+	ServiceBarriers.Emplace(BarrierStatesSync->GetName(), &BarrierStatesSync);
 
 	// Subscribe for barrier timeout events
 	for (TPair<FString, TUniquePtr<IDisplayClusterBarrier>*>& BarrierIt : ServiceBarriers)
@@ -82,6 +88,9 @@ FDisplayClusterClusterSyncService::FDisplayClusterClusterSyncService(const FName
 
 	// Subscribe for SessionClosed events
 	OnSessionClosed().AddRaw(this, &FDisplayClusterClusterSyncService::ProcessSessionClosed);
+
+	// Add sync function that will be responsible for parsing requests, generating and propagating state responses
+	BarrierStatesSync->GetPreSyncEndDelegate().BindRaw(this, &FDisplayClusterClusterSyncService::OnStatesSync);
 }
 
 FDisplayClusterClusterSyncService::~FDisplayClusterClusterSyncService()
@@ -91,6 +100,9 @@ FDisplayClusterClusterSyncService::~FDisplayClusterClusterSyncService()
 	{
 		(*BarrierIt.Value)->OnBarrierTimeout().RemoveAll(this);
 	}
+
+	// Reset states sync delegate
+	BarrierStatesSync->GetPreSyncEndDelegate().Unbind();
 
 	// Unsubscribe from SessionClosed notifications
 	OnSessionClosed().RemoveAll(this);
@@ -125,8 +137,7 @@ void FDisplayClusterClusterSyncService::Shutdown()
 
 FString FDisplayClusterClusterSyncService::GetProtocolName() const
 {
-	static const FString ProtocolName(DisplayClusterClusterSyncStrings::ProtocolName);
-	return ProtocolName;
+	return DisplayClusterClusterSyncStrings::ProtocolName;
 }
 
 void FDisplayClusterClusterSyncService::KillSession(const FString& NodeId)
@@ -221,6 +232,134 @@ void FDisplayClusterClusterSyncService::ShutdownImpl()
 	}
 }
 
+void FDisplayClusterClusterSyncService::OnStatesSync(FDisplayClusterBarrierPreSyncEndDelegateData& SyncData)
+{
+	using namespace UE::nDisplay::Cluster::Private;
+
+	// Cluster nodes num
+	const int32 NodesNum = SyncData.RequestData.Num();
+
+	// Intermediate input data. Array of cluster nodes, each one has its own state-to-data map.
+	TArray<TMap<FName, FCustomStateRequestBlob>> InputData;
+	InputData.AddDefaulted(NodesNum);
+
+	// Generate indexed node Ids for safe access from parallel jobs
+	TArray<FString> NodeIds;
+	SyncData.RequestData.GenerateKeyArray(NodeIds);
+
+	// Pre-generate node names to avoid local names generation
+	TArray<FName> NodeNames;
+	NodeNames.Reserve(NodeIds.Num());
+	for(const FString& NodeId : NodeIds)
+	{
+		NodeNames.Add(*NodeId);
+	}
+
+	// Make sure the response map has pre-allocated all the keys so it can be const while processed in parallel
+	for (const FString& NodeId : NodeIds)
+	{
+		SyncData.ResponseData.Emplace(NodeId);
+	}
+
+	// Per-node request parsing
+	ParallelFor(
+		NodesNum,
+		[
+			NodeIds = static_cast<const TArray<FString>&>(NodeIds),
+			Request = SyncData.RequestData,
+			&InputData
+		](int32 JobIndex)
+		{
+			// Deserialize request from a single cluster node
+			const TArray<uint8>& NodeRequestData = Request.FindChecked(NodeIds[JobIndex]);
+			FMemoryReader DataReader(NodeRequestData);
+
+			// Read states num
+			int32 StatesNum = 0;
+			DataReader << StatesNum;
+
+			// Deserialize all the blobs
+			for (int32 StateIdx = 0; StateIdx < StatesNum; ++StateIdx)
+			{
+				FCustomStateRequestBlob StateBlob;
+				StateBlob.Serialize(DataReader);
+				InputData[JobIndex].Emplace(StateBlob.StateName, MoveTemp(StateBlob));
+			}
+		});
+
+	// Intermediate output data. Array of cluster nodes, each one has its own NodeId-to-StateName-to-StateData map.
+	TArray<TMap<FName, FCustomStateResponseBlob>> OutputData;
+	OutputData.AddDefaulted(NodesNum);
+
+	// Per-node response generating
+	ParallelFor(
+		NodesNum,
+		[
+			NodesNum,
+			NodeIds   = static_cast<const TArray<FString>&>(NodeIds),
+			NodeNames = static_cast<const TArray<FName>&>(NodeNames),
+			InputData = static_cast<const TArray<TMap<FName, FCustomStateRequestBlob>>&>(InputData),
+			&OutputData,
+			&ResponseContainer = SyncData.ResponseData
+		](int32 JobIndex)
+		{
+			// Iterate through the states available on the node that is being processed currently (destination states)
+			const TMap<FName, FCustomStateRequestBlob>& DstNode = InputData[JobIndex];
+			for (const TPair<FName, FCustomStateRequestBlob>& DstState : DstNode)
+			{
+				// Iterate through every node to collect all the data we want to grab
+				for (int32 SrcNodeIdx = 0; SrcNodeIdx < NodesNum; ++SrcNodeIdx)
+				{
+					// Don't send data back. So far, it's not expected that any sender's data
+					// can be changed on the server side. Therefore no need to waste traffic
+					// on sending this data back. But this may change in the future.
+					if (SrcNodeIdx == JobIndex)
+					{
+						continue;
+					}
+
+					// Node ID that we want to grab data from
+					const FName& SrcNodeName = NodeNames[SrcNodeIdx];
+
+					// If destination state wants to get update for the source node
+					if (!DstState.Value.bCustomUpstream || DstState.Value.UpstreamNodes.Contains(SrcNodeName))
+					{
+						// If the source node has registered the same state ...
+						if (const FCustomStateRequestBlob* const FoundSrcBlob = InputData[SrcNodeIdx].Find(DstState.Key))
+						{
+							// ... and exposed it
+							if (FoundSrcBlob->bExposesData)
+							{
+								// Then it needs to be sent to the destination
+								FCustomStateResponseBlob& ResponseBlob = OutputData[JobIndex].FindOrAdd(DstState.Key);
+								ResponseBlob.StateName = DstState.Key;
+								ResponseBlob.NodeStates.Emplace(SrcNodeName, MakeTuple(FoundSrcBlob->StateType, FoundSrcBlob->StateData));
+							}
+						}
+					}
+				}
+			}
+
+			// Response buffer for current node (JobIndex)
+			const FString NodeId = NodeIds[JobIndex];
+			TArray<uint8>& ResponseBuffer = ResponseContainer.FindChecked(NodeId);
+			FMemoryWriter DataWriter(ResponseBuffer);
+
+			// Response data for current node
+			TMap<FName, FCustomStateResponseBlob>& OutputMap = OutputData[JobIndex];
+
+			// Write states num
+			int32 NumStates = OutputMap.Num();
+			DataWriter << NumStates;
+
+			// Write states
+			for (TPair<FName, FCustomStateResponseBlob>& SrcState : OutputMap)
+			{
+				SrcState.Value.Serialize(DataWriter);
+			}
+		});
+}
+
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 // IDisplayClusterSessionPacketHandler
@@ -240,7 +379,8 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterClusterSyncService::Pro
 	UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("%s - Processing packet: %s"), *GetName(), *Request->ToLogString());
 
 	// Check protocol and type
-	if (Request->GetProtocol() != DisplayClusterClusterSyncStrings::ProtocolName || Request->GetType() != DisplayClusterClusterSyncStrings::TypeRequest)
+	if (!Request->GetProtocol().Equals(DisplayClusterClusterSyncStrings::ProtocolName, ESearchCase::IgnoreCase) ||
+		!Request->GetType().Equals(DisplayClusterClusterSyncStrings::TypeRequest, ESearchCase::IgnoreCase))
 	{
 		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Unsupported packet type: %s"), *GetName(), *Request->ToLogString());
 		return nullptr;
@@ -342,6 +482,21 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterClusterSyncService::Pro
 
 		return Response;
 	}
+	else if (ReqName.Equals(DisplayClusterClusterSyncStrings::PropagateStatesData::Name, ESearchCase::IgnoreCase))
+	{
+		TArray<uint8> NodeStatesData;
+
+		Request->GetBinArg(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, DisplayClusterClusterSyncStrings::PropagateStatesData::ArgLocalStatesData, NodeStatesData);
+
+		TArray<uint8> ClusterStatesData;
+		const EDisplayClusterCommResult CommResult = PropagateStatesData(NodeStatesData, ClusterStatesData);
+
+		Response->SetBinArg(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, DisplayClusterClusterSyncStrings::PropagateStatesData::ArgClusterStatesData, ClusterStatesData);
+
+		Response->SetCommResult(CommResult);
+
+		return Response;
+	}
 
 	// Being here means that we have no appropriate dispatch logic for this packet
 	UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("%s - No dispatcher found for packet '%s'"), *GetName(), *Request->GetName());
@@ -357,7 +512,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncService::WaitForGameStart()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_CS::WaitForGameStart);
 
-	const FString CachedNodeId = GetSessionInfoCache().NodeId.Get(TEXT(""));
+	const FString CachedNodeId = GetSessionInfoCache().NodeId.Get(FString());
 	BarrierGameStart->Wait(CachedNodeId);
 	return EDisplayClusterCommResult::Ok;
 }
@@ -366,7 +521,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncService::WaitForFrameStart()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_CS::WaitForFrameStart);
 
-	const FString CachedNodeId = GetSessionInfoCache().NodeId.Get(TEXT(""));
+	const FString CachedNodeId = GetSessionInfoCache().NodeId.Get(FString());
 	BarrierFrameStart->Wait(CachedNodeId);
 	return EDisplayClusterCommResult::Ok;
 }
@@ -375,7 +530,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncService::WaitForFrameEnd()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_CS::WaitForFrameEnd);
 
-	const FString CachedNodeId = GetSessionInfoCache().NodeId.Get(TEXT(""));
+	const FString CachedNodeId = GetSessionInfoCache().NodeId.Get(FString());
 	BarrierFrameEnd->Wait(CachedNodeId);
 	return EDisplayClusterCommResult::Ok;
 }
@@ -422,4 +577,13 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncService::GetNativeInputData(
 		static_cast<FDisplayClusterCommRequestHandlerBase&>(FDisplayClusterCommRequestHandlerRemote::Get()));
 
 	return Handler.GetNativeInputData(OutNativeInputData);
+}
+
+EDisplayClusterCommResult FDisplayClusterClusterSyncService::PropagateStatesData(const TArray<uint8>& InLocalStatesData, TArray<uint8>& OutClusterStatesData)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_CS::PropagateStatesData);
+
+	const FString CachedNodeId = GetSessionInfoCache().NodeId.Get(FString());
+	BarrierStatesSync->WaitWithData(CachedNodeId, InLocalStatesData, OutClusterStatesData);
+	return EDisplayClusterCommResult::Ok;
 }

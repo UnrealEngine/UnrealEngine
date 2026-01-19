@@ -65,6 +65,11 @@ public: // Time data sync
 	/** Import time data from external source */
 	virtual void ImportTimeData(const double& InDeltaTime, const double& InGameTime, const TOptional<FQualifiedFrameTime>& InFrameTime) = 0;
 
+public: // Custom states
+
+	/** Custom states synchronization (procedure entry point) */
+	virtual void SyncStates() = 0;
+
 public: // Objects sync
 
 	/** Custom objects synchronization (procedure entry point) */

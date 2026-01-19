@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "HAL/Platform.h"
+#include "CoreMinimal.h"
 
 
 /**
@@ -10,6 +10,6 @@
  */
 namespace DisplayClusterClusterEventsBinaryStrings
 {
-	constexpr static const TCHAR* ProtocolName = TEXT("EventsBinary");
-	constexpr static const TCHAR* TypeRequest  = TEXT("Request");
+	extern const FString ProtocolName;
+	extern const FString TypeRequest;
 };
