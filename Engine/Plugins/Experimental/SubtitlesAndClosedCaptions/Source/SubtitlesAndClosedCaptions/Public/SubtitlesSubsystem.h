@@ -6,6 +6,7 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Math/Color.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 
 #include "SubtitleWidget.h"
 

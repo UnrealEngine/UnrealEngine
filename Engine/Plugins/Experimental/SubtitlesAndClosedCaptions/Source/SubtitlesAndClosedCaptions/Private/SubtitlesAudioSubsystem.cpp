@@ -6,6 +6,7 @@
 #include "Sound/DialogueSoundWaveProxy.h"
 #include "Sound/SoundCue.h"
 #include "Sound/SoundNodeDialoguePlayer.h"
+#include "Subtitles/SubtitlesAndClosedCaptionsTypes.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitlesAudioSubsystem)
@@ -78,6 +79,10 @@ void USubtitlesAudioSubsystem::NotifyActiveSoundDeleting(const FActiveSound& Act
 				for (const FSubtitleAssetData& Subtitle : Subtitles->Subtitles)
 				{
 					const bool bUseDurationProperty = (Subtitle.SubtitleDurationType == ESubtitleDurationType::UseDurationProperty);
+					// If not using sound duration, subtitles continue to play instead of stopping:
+					// Their duration is completely decoupled from the sound's.
+
+					// ...but if Using the sound's duration: Stop All subtitles.
 					if (!bUseDurationProperty)
 					{
 						FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.ExecuteIfBound(Subtitle);

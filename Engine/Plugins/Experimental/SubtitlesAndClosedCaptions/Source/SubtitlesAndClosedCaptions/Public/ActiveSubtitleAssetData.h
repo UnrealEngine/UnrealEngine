@@ -5,7 +5,7 @@
 struct FSubtitleAssetData;
 
 #include "Engine/TimerHandle.h"
-#include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
+#include "Subtitles/SubtitlesAndClosedCaptionsTypes.h"
 #include "UObject/ObjectPtr.h"
 
 #include "ActiveSubtitleAssetData.generated.h"

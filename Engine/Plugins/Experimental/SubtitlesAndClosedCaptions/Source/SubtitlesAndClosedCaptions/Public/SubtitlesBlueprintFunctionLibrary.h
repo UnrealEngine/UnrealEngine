@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
+#include "Subtitles/SubtitlesAndClosedCaptionsTypes.h"
 #include "SubtitlesBlueprintFunctionLibrary.generated.h"
 
 #define UE_API SUBTITLESANDCLOSEDCAPTIONS_API

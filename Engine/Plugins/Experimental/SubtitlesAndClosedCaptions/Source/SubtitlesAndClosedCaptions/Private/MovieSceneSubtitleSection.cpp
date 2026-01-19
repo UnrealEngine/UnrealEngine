@@ -9,6 +9,7 @@
 #include "MovieSceneSubtitleComponentTypes.h"
 #include "SubtitleDataComponent.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
+#include "Subtitles/SubtitlesAndClosedCaptionsTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSubtitleSection)
 

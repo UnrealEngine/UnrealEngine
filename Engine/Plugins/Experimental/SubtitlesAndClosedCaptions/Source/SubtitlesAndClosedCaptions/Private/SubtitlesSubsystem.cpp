@@ -14,6 +14,7 @@
 #include "Styling/CoreStyle.h"
 #include "SubtitlesAndClosedCaptionsModule.h"
 #include "SubtitlesSettings.h"
+#include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
 #include "UObject/ObjectMacros.h"
@@ -171,7 +172,10 @@ void USubtitlesSubsystem::AddAndDisplaySubtitle(FActiveSubtitleAssetData& NewAct
 	if (ShouldAddSubtitle)
 	{
 		ActiveSubtitles.Add(MoveTemp(NewActiveSubtitle));
-		ActiveSubtitles.StableSort([](const FActiveSubtitleAssetData& Lhs, const FActiveSubtitleAssetData& Rhs) { return Lhs.Subtitle.Priority > Rhs.Subtitle.Priority; });
+
+		// Sort by priority, but also prefer newer subtitles with a delayed start.
+		ActiveSubtitles.StableSort([](const FActiveSubtitleAssetData& Lhs, const FActiveSubtitleAssetData& Rhs)
+			{ return (Lhs.Subtitle.Priority > Rhs.Subtitle.Priority) || (Lhs.Subtitle.StartOffset > 0 && (Lhs.Subtitle.Priority == Rhs.Subtitle.Priority)); });
 
 		UpdateWidgetData();
 	}
@@ -242,9 +246,13 @@ void USubtitlesSubsystem::ReplaceWidget(const TSoftClassPtr<USubtitleWidget>& Ne
 void USubtitlesSubsystem::RemoveActiveSubtitle(const FSubtitleAssetData& Subtitle)
 {
 	bool bSuccessfullyRemoved = false;
-	int32 FirstRemovedIndex = Algo::StableRemoveIf(ActiveSubtitles, [&Subtitle](const FActiveSubtitleAssetData& ActiveSubtitle) {return ActiveSubtitle.Subtitle == Subtitle; });
 
 	FTimerManager& TimerManager = GetWorldRef().GetTimerManager();
+
+	// Remove currently-queued subtitles
+	const int32 FirstRemovedIndex = Algo::StableRemoveIf(ActiveSubtitles, 
+		[&Subtitle](const FActiveSubtitleAssetData& ActiveSubtitle) {return ActiveSubtitle.Subtitle == Subtitle; }
+	);
 	for (int32 Index = FirstRemovedIndex; Index < ActiveSubtitles.Num(); ++Index)
 	{
 		TimerManager.ClearTimer(ActiveSubtitles[Index].DurationTimerHandle);
@@ -264,19 +272,21 @@ void USubtitlesSubsystem::RemoveActiveSubtitle(const FSubtitleAssetData& Subtitl
 			SubtitleWidget->StartDisplayingSubtitle(HighestPrioritySubtitle);
 		}
 	}
-	else if(!IsValid(SubtitleWidget))
+	else if (!IsValid(SubtitleWidget))
 	{
 		UE_LOG(LogSubtitlesAndClosedCaptions, Warning, TEXT("Can't remove subtitles because there isn't a valid UMG widget."));
 	}
 
-	// Also remove delayed-start subtitles using this asset.
-	FirstRemovedIndex = Algo::RemoveIf(DelayedSubtitles, [&Subtitle](const FActiveSubtitleAssetData& DelayedSubtitle) {return DelayedSubtitle.Subtitle == Subtitle; });
+	// Remove delayed-start subtitles that haven't been queued yet that also use this asset.
+	const int32 FirstRemovedActiveIndex = Algo::RemoveIf(DelayedSubtitles,
+		[&Subtitle](const FActiveSubtitleAssetData& DelayedSubtitle) {return DelayedSubtitle.Subtitle == Subtitle; }
+	);
 
-	for (int32 Index = FirstRemovedIndex; Index < DelayedSubtitles.Num(); ++Index)
+	for (int32 Index = FirstRemovedActiveIndex; Index < DelayedSubtitles.Num(); ++Index)
 	{
 		TimerManager.ClearTimer(DelayedSubtitles[Index].DurationTimerHandle);
 	}
-	DelayedSubtitles.SetNum(FirstRemovedIndex);
+	DelayedSubtitles.SetNum(FirstRemovedActiveIndex);
 }
 
 bool USubtitlesSubsystem::TryCreateUMGWidgetFromAsset(const TSoftClassPtr<USubtitleWidget>& WidgetToUse)

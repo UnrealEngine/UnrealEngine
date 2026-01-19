@@ -14,6 +14,7 @@
 #include "MovieSceneSubtitleSection.h"
 #include "SubtitleDataComponent.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
+#include "Subtitles/SubtitlesAndClosedCaptionsTypes.h"
 
 #include "MovieSceneSubtitlesSystem.generated.h"
 

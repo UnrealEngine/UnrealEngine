@@ -4,6 +4,7 @@
 
 #include "Engine/Engine.h"
 #include "Subsystems/SubsystemBlueprintLibrary.h"
+#include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 #include "SubtitlesSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitlesBlueprintFunctionLibrary)

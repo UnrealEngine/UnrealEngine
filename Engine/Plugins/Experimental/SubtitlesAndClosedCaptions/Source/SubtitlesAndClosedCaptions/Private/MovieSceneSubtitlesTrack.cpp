@@ -6,6 +6,7 @@
 #include "MovieSceneCommonHelpers.h"
 #include "MovieSceneSubtitleSection.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
+#include "Subtitles/SubtitlesAndClosedCaptionsTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSubtitlesTrack)
 
