@@ -2411,6 +2411,7 @@ public:
 	virtual bool IsUsedWithNeuralNetworks() const { return false; }
 	virtual bool IsUsedWithMeshDeformer() const { return false; }
 	virtual bool IsUsedWithStaticMesh() const { return true; }
+	virtual bool HasAnyUsage() const { return true; }
 	virtual bool IsFullyRough() const { return false; }
 	virtual bool GetForceCompatibleWithLightFunctionAtlas() const { return false; }
 	virtual bool UseNormalCurvatureToRoughness() const { return false; }
@@ -3224,6 +3225,7 @@ public:
 	ENGINE_API virtual bool IsUsedWithVolumetricCloud() const override;
 	ENGINE_API virtual bool IsUsedWithHeterogeneousVolumes() const override;
 	ENGINE_API virtual bool IsUsedWithStaticMesh() const override;
+	ENGINE_API virtual bool HasAnyUsage() const override;
 	ENGINE_API virtual bool SamplesMaterialCache() const override;
 	ENGINE_API virtual bool HasMaterialCacheOutput() const override;
 	ENGINE_API virtual bool IsFullyRough() const override;

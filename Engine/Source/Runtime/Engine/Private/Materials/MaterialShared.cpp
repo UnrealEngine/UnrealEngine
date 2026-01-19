@@ -1495,13 +1495,40 @@ void FMaterial::SerializeInlineShaderMap(FArchive& Ar, const FName& SerializingA
 			}
 			else
 			{
-				UE_LOG(LogMaterial, Warning, TEXT("Cooking a material resource (in %s hierarchy) that doesn't have a valid ShaderMap! %s"),
-					*GetFriendlyName(),
-					(GameThreadShaderMap == nullptr) ? TEXT("Shadermap pointer is null.") :
-						!GameThreadShaderMap->CompiledSuccessfully() ? 
-							TEXT("Shadermap exists but wasn't compiled successfully (yet?)") :
-							TEXT("Shadermap exists but has no shaders")
-					);
+				bool bShouldWarn = true;
+				FString InvalidShadermapReason;
+				
+				if (!GameThreadShaderMap)
+				{
+					InvalidShadermapReason += TEXT("Shadermap pointer is null.");
+				}
+				else
+				{
+					if (!GameThreadShaderMap->CompiledSuccessfully())
+					{
+						InvalidShadermapReason += TEXT("Shadermap exists but wasn't compiled successfully (yet?)");
+					}
+					else
+					{
+						if (HasAnyUsage())
+						{
+							InvalidShadermapReason += TEXT("Shadermap exists, has usage flags but has no shaders");
+						}
+						else
+						{
+							UE_LOG(LogMaterial, Log, TEXT("Material resource (in %s hierarchy) has no usage flags and will have an empty ShaderMap."),
+								*GetFriendlyName());
+							bShouldWarn = false;
+						}
+					}
+
+				}
+
+				if (bShouldWarn)
+				{
+					UE_LOG(LogMaterial, Warning, TEXT("Cooking a material resource (in %s hierarchy) that doesn't have a valid ShaderMap! %s"),
+						*GetFriendlyName(), *InvalidShadermapReason);
+				}
 			}
 #else
 			UE_LOG(LogMaterial, Fatal, TEXT("Internal error: cooking outside the editor is not possible."));
@@ -1864,6 +1891,11 @@ bool FMaterialResource::IsUsedWithHeterogeneousVolumes() const
 bool FMaterialResource::IsUsedWithStaticMesh() const
 {
 	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_StaticMesh) : Material->GetUsageByFlag(MATUSAGE_StaticMesh);
+}
+
+bool FMaterialResource::HasAnyUsage() const
+{
+	return MaterialInstance ? (MaterialInstance->GetUsageFlags() != 0) : (Material->GetUsageFlags() != 0);
 }
 
 bool FMaterialResource::SamplesMaterialCache() const
