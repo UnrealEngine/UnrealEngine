@@ -11044,6 +11044,47 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 		GAllowMultithreadedLoading = bConfigValue;
 	}
 
+	// Support blanket removal of async loading and multithreaded loading for commandlet if desired.
+	if (IsRunningCommandlet())
+	{
+		if (GConfig->GetBool(SectionName, TEXT("s.NoCommandletAsyncLoading"), bConfigValue, GEngineIni) && bConfigValue)
+		{
+			FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled = false;
+		}
+
+		if (GConfig->GetBool(SectionName, TEXT("s.NoCommandletMultithreadedLoading"), bConfigValue, GEngineIni) && bConfigValue)
+		{
+			GAllowMultithreadedLoading = false;
+		}
+	}
+
+	// A bit more constrained on the cook only case if we want async loading in some commandlet that aren't cook related
+	if (IsRunningCookCommandlet())
+	{
+		if (GConfig->GetBool(SectionName, TEXT("s.NoCookCommandletAsyncLoading"), bConfigValue, GEngineIni) && bConfigValue)
+		{
+			FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled = false;
+		}
+
+		if (GConfig->GetBool(SectionName, TEXT("s.NoCookCommandletMultithreadedLoading"), bConfigValue, GEngineIni) && bConfigValue)
+		{
+			GAllowMultithreadedLoading = false;
+		}
+	}
+
+#if WITH_EDITOR
+	if (FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled)
+	{
+		const TCHAR* FlushStreamingOnGCStr = TEXT("gc.FlushStreamingOnGC");
+		IConsoleVariable* FlushStreamingOnGCVar = IConsoleManager::Get().FindConsoleVariable(FlushStreamingOnGCStr);
+		check(FlushStreamingOnGCVar);
+		const int CurrentFlushStreamingOnGCValue = FlushStreamingOnGCVar->GetInt();
+
+		UE_CLOG(CurrentFlushStreamingOnGCValue == 0, LogStreaming, Display, TEXT("Using AsyncLoadingThread in Editor; forcing %s=1"), FlushStreamingOnGCStr);
+		FlushStreamingOnGCVar->Set(1);
+	}
+#endif
+
 	UE_LOG(LogStreaming, Log, TEXT("AsyncLoading2 - Created: Event Driven Loader: %s, Async Loading Thread: %s, Async Post Load: %s"),
 		GEventDrivenLoaderEnabled ? TEXT("true") : TEXT("false"),
 		FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled ? TEXT("true") : TEXT("false"),
