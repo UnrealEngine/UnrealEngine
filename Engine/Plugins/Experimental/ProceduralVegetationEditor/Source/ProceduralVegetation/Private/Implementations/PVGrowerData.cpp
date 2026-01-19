@@ -54,7 +54,7 @@ int32 UPVGrowerData::GetPointIndex(int32 BudNumber)
 	return BudNumberIndexMap[BudNumber];
 }
 
-TObjectPtr<UPVGrowerPoint> UPVGrowerData::GetPoint(int32 BudNumber)
+TObjectPtr<UPVGrowerPoint> UPVGrowerData::GetPoint(int32 BudNumber) const
 {
 	if (!BudNumberIndexMap.Contains(BudNumber))
 	{

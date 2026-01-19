@@ -336,7 +336,7 @@ public:
 	
 	int32 GetPointIndex(int32 BudNumber);
 	
-	TObjectPtr<UPVGrowerPoint> GetPoint(int32 BudNumber);
+	TObjectPtr<UPVGrowerPoint> GetPoint(int32 BudNumber) const;
 
 	int32 GetPrimitiveIndex(int32 BranchNumber) const;
 

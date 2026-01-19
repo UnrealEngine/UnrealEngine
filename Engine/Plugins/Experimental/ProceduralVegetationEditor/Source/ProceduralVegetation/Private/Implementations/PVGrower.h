@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "PVGrowerParams.h"
 #include "PVGrowerData.h"
+#include "PVLightDetection.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "PVGrower.generated.h"
 
@@ -104,6 +105,10 @@ public:
 	void ExecuteGrowthCycle(uint32 Cycle, UPVGrowerData* Skeleton) const;
 	
 	void UpdateAge(UPVGrowerData* Skeleton) const;
+	
+	void DetectLight(UPVGrowerData* Skeleton) const;
+	
+	void ProcessPointLightData(UPVGrowerData* Skeleton, const TArray<FPVPointLightVectorData>& PointLightData) const;
 
 	void CreateSprout(uint32 Cycle, UPVGrowerData* Skeleton) const;
 

@@ -4,10 +4,12 @@
 #include <random>
 
 #include "ProceduralVegetationModule.h"
+#include "Algo/Accumulate.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Implementations/PVSeedGenerator.h"
+#include "Implementations/PVLightDetection.h"
 #include "UObject/Package.h"
 #define LOCTEXT_NAMESPACE "Grower"
 
@@ -291,6 +293,7 @@ void FPVGrower::ExecuteGrowthCycle(uint32 Cycle, UPVGrowerData* Skeleton) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Grower::ExecuteGrowthCycle);
 	UpdateAge(Skeleton);
+	DetectLight(Skeleton);
 	CreateSprout(Cycle, Skeleton);
 }
 
@@ -301,6 +304,111 @@ void FPVGrower::UpdateAge(UPVGrowerData* Skeleton) const
 		const FPVBudStatus& Status = Point->Bud.Status;
 		Point->Bud.Development.BudAge = Point->Bud.Development.BudAge + 1;
 		Point->Bud.Development.BranchAge = Point->Bud.Development.BranchAge + 1;
+	}
+}
+
+void FPVGrower::DetectLight(UPVGrowerData* Skeleton) const
+{
+	TArray<FPVPointLightVectorData> PointLightData = FPVLightDetection::ExecuteLightDetection(FPVLightDetection::BuildPVCollisionDataSkeleton(Skeleton),
+		FPVLightDetection::BuildPVRayOriginData(Skeleton));
+
+	if (!PointLightData.IsEmpty())
+	{
+		ProcessPointLightData(Skeleton, PointLightData);
+	}
+}
+
+void FPVGrower::ProcessPointLightData(UPVGrowerData* Skeleton, const TArray<FPVPointLightVectorData>& PointLightData) const
+{
+	for (const FPVPointLightVectorData& Data : PointLightData)
+	{
+		UPVGrowerPoint* Point = Skeleton->GetPoint(Data.PointNumber);
+		check(Point);
+		if(Point)
+		{
+			Point->Bud.LightDetected.Available = Data.LightAvailable;
+			Point->Bud.Direction.LightOptimal = FVector(Data.LightOptimalDirection);
+			Point->Bud.Direction.LightSubOptimal = FVector(Data.LightSubOptimalDirection);
+		}
+		//Figure out what bud light collision is and set it
+		//Point->Bud.LightDetected.Collision = ?
+	}
+
+	TMap<int, float> BranchLights;
+	TArray<int> BranchPrims;
+
+	// Get Initial Branch Light
+	for (auto Primitive : Skeleton->Primitives)
+	{
+	    BranchPrims.Add(Primitive->BranchNumber);
+	    float LightAvailable = 0.0;
+		int NumTriggeredPoints = 0;
+	    for (auto BudNumber: Primitive->BranchBuds)
+	    {
+	    	UPVGrowerPoint* Point = Skeleton->GetPoint(BudNumber);
+	    	check(Point);
+	    	
+	        if (Point && Point->Bud.Status.Triggered == 0)
+	        {
+	        	LightAvailable += Point->Bud.LightDetected.Available;
+	        	NumTriggeredPoints++;
+	        }
+	    }
+	    float BranchLight = NumTriggeredPoints == 0 ? LightAvailable : LightAvailable / NumTriggeredPoints;
+	   BranchLights.Add(Primitive->BranchNumber, BranchLight);
+	}
+
+	// Append Child Light
+	Algo::Reverse(BranchPrims);
+	for (int Prim: BranchPrims)
+	{
+		UPVGrowerPrimitive* Primitive = Skeleton->GetPrimitive(Prim);
+		check(Primitive);
+		
+	    float BranchLight = BranchLights[Prim];
+	    TArray<float> ChildBranchLightArray;
+		ChildBranchLightArray.Add(BranchLight);
+	    
+	    if (Primitive->Children.Num() > 1)
+	    {
+	        for(int32 Child: Primitive->Children)
+	    	{
+	        	float* ChildLight = BranchLights.Find(Child);
+	        	if (ChildLight)
+	        	{
+	        		ChildBranchLightArray.Add(*ChildLight);
+	        	}
+	        	else
+	        	{
+	        		UE_LOG(LogProceduralVegetation, Log, TEXT("Child Light not found for Child Branch %i"), Child);
+	        	}
+	        }
+	        
+	        Algo::Sort(ChildBranchLightArray);
+	    	Algo::Reverse(ChildBranchLightArray);
+	    	ChildBranchLightArray.RemoveAt(ChildBranchLightArray.Num()-1);
+	    }
+	    
+	    BranchLight = ChildBranchLightArray.Num() > 0 ? Algo::Accumulate(ChildBranchLightArray, 0.0) / ChildBranchLightArray.Num() : 0;
+	    BranchLights[Prim] = BranchLight;
+	}
+
+	// Set Attributes
+	for (int Prim: BranchPrims)
+	{
+		UPVGrowerPrimitive* Primitive = Skeleton->GetPrimitive(Prim);
+		check(Primitive);
+		
+	    float BranchLight = BranchLights[Prim];
+	    
+	    for(int PointIndex :  Primitive->BranchBuds)
+		{
+	    	UPVGrowerPoint* Point = Skeleton->GetPoint(PointIndex);
+	    	check(Point);
+	    	Point->Bud.LightDetected.Branch = BranchLight;
+	    }
+	    
+		//Primitive->BranchLight = BranchLight;
 	}
 }
 
@@ -708,6 +816,7 @@ void FPVGrower::ApicalGrowthCycle(TArray<UPVGrowerPoint*> Sprouts, uint32 Cycle,
 			
 			FVector LightDirection = FMath::Lerp(BudLightOptimalDirection,BudLightSubOptimalDirection,ApicalPhototropismBias);
 			NextApicalDirection = FMath::Lerp(NextApicalDirection,LightDirection,ApicalPhototropism);
+			NextApicalDirection.Normalize();
 			
 			//Set Guide Direction
 			/*if(foundGuide==1 && useGuide==1){

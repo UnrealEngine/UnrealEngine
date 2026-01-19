@@ -29,7 +29,9 @@ namespace UnrealBuildTool.Rules
 					"ModelingComponents",
 					"PCG",
 					"RenderCore",
-					"StaticMeshDescription"
+					"StaticMeshDescription",
+					"RHI",
+					"Projects"
 				}
 			);
 		}

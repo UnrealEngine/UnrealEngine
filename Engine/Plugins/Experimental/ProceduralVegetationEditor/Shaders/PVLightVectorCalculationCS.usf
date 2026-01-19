@@ -1,0 +1,80 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#include "/Engine/Public/Platform.ush"
+
+struct PVLightDetectionData
+{
+	int PointNumber;
+	int RayNumber;
+	float3 Direction;
+	float LightValue;
+	int Hits;
+	int FaliureType;
+};
+
+struct PVPointLightVectorData
+{
+	int PointNumber;
+	float LightAvailable;
+	float3 LightOptimalDirection;
+	float3 LightSubOptimalDirection;
+};
+
+StructuredBuffer<PVLightDetectionData> LightDetectionData;
+StructuredBuffer<float3> Rays;
+RWStructuredBuffer<PVPointLightVectorData> PointLightVectorData;
+
+[numthreads(1,1,1)]
+void MainCS(uint3 DTid : SV_DispatchThreadID, uint3 GTid : SV_GroupThreadID, uint3 Gid : SV_GroupID)
+{
+	int NumRays = 64;
+	float MaxLight = -1.0f;
+	float TotalLight = 0.0f;
+	float3 LightOptimalDirection = float3(0,0,1);
+	float3 LightSubOptimalDirection = float3(0,0,0);
+	int NumSubOptimalDirections = 0;
+	float OptimalDot = 0.0f;
+	
+	for (int r =0 ; r < NumRays; r++)
+	{
+		int LightDetectionDataIndex = (DTid.x * NumRays) + r;
+		float LightValue = LightDetectionData[LightDetectionDataIndex].LightValue;
+		float3 RayDirection = Rays[r];//LightDetectionData[LightDetectionDataIndex].Direction;
+		float Dot = dot(float3(0,0,1), RayDirection);
+		TotalLight += clamp(LightValue, 0.0f, 1.0f);
+		if (LightValue >= MaxLight && Dot > OptimalDot)
+		{
+			OptimalDot = Dot;
+			MaxLight = LightValue;
+			LightOptimalDirection = RayDirection;
+		}
+
+		if (LightDetectionData[LightDetectionDataIndex].Hits > 0)
+		{
+			LightSubOptimalDirection += -RayDirection;
+			NumSubOptimalDirections++;
+		}
+	}
+
+	if (NumSubOptimalDirections > 0)
+	{
+		LightSubOptimalDirection /= NumSubOptimalDirections;
+		if (length(LightSubOptimalDirection) < 0.0001)
+		{
+			LightSubOptimalDirection = lerp(LightSubOptimalDirection, LightOptimalDirection, 0.5);
+		}
+	}
+	else
+	{
+		LightSubOptimalDirection = LightOptimalDirection;
+	}
+
+	LightSubOptimalDirection = normalize(LightSubOptimalDirection);
+
+	float AvailableLight = TotalLight / NumRays;
+	AvailableLight = lerp(0,1, AvailableLight / 0.674108);
+	
+	PointLightVectorData[DTid.x].LightAvailable = AvailableLight;
+	PointLightVectorData[DTid.x].LightOptimalDirection = LightOptimalDirection;
+	PointLightVectorData[DTid.x].LightSubOptimalDirection = LightSubOptimalDirection;
+	PointLightVectorData[DTid.x].PointNumber = LightDetectionData[DTid.x * NumRays].PointNumber;
+}
