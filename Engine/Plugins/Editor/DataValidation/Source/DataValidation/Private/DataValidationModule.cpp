@@ -15,6 +15,8 @@
 #include "EditorValidatorBase.h"
 #include "EditorValidator_Material.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
+#include "HAL/IConsoleManager.h"
+#include "LoadExternalObjectsForValidation.h"
 #include "Logging/MessageLog.h"
 #include "UObject/ICookInfo.h"
 
@@ -32,6 +34,21 @@
 
 #define LOCTEXT_NAMESPACE "DataValidationModule"
 
+namespace DataValidationOptions
+{
+	static bool bLoadExternalObjectsForCookValidation = true;
+	static FAutoConsoleVariableRef CVarLoadExternalObjectsForCookValidation(
+		TEXT("DataValidation.LoadExternalObjectsForCookValidation"),
+		bLoadExternalObjectsForCookValidation,
+		TEXT("True to load any external objects (eg, actors) prior to running cook-time validation on the asset"));
+
+	static bool bReportCookValidationStats = true;
+	static FAutoConsoleVariableRef CVarReportCookValidationStats(
+		TEXT("DataValidation.ReportCookValidationStats"),
+		bReportCookValidationStats,
+		TEXT("True to report post-cook statistics for each validator"));
+}
+
 class FDataValidationModule : public IDataValidationModule
 {
 	// Begin IModuleInterface
@@ -47,6 +64,8 @@ class FDataValidationModule : public IDataValidationModule
 private:
 	void OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext);
 
+	void OnCookStarted(UE::Cook::ICookInfo& CookInfo);
+	void OnCookFinished(UE::Cook::ICookInfo& CookInfo);
 	EDataValidationResult OnValidateSourcePackageDuringCook(UPackage* Package, FDataValidationContext& ValidationContext);
 
 	// Adds Asset and any assets it depends on to the set DependentAssets
@@ -55,12 +74,16 @@ private:
 	void RegisterMenus();
 	static FText Menu_ValidateDataGetTitle();
 	static void Menu_ValidateData();
+
+	TMap<FTopLevelAssetPath, FValidatorStatistics> CookValidationStats;
 };
 
 IMPLEMENT_MODULE(FDataValidationModule, DataValidation)
 
 void FDataValidationModule::StartupModule()
 {	
+	UE::Cook::FDelegates::CookStarted.AddRaw(this, &FDataValidationModule::OnCookStarted);
+	UE::Cook::FDelegates::CookFinished.AddRaw(this, &FDataValidationModule::OnCookFinished);
 	UE::Cook::FDelegates::ValidateSourcePackage.BindRaw(this, &FDataValidationModule::OnValidateSourcePackageDuringCook);
 
 	if (!IsRunningCommandlet() && !IsRunningGame() && FSlateApplication::IsInitialized())
@@ -84,6 +107,8 @@ void FDataValidationModule::StartupModule()
 
 void FDataValidationModule::ShutdownModule()
 {
+	UE::Cook::FDelegates::CookStarted.RemoveAll(this);
+	UE::Cook::FDelegates::CookFinished.RemoveAll(this);
 	UE::Cook::FDelegates::ValidateSourcePackage.Unbind();
 
 	if (!IsRunningCommandlet() && !IsRunningGame() && !IsRunningDedicatedServer())
@@ -381,26 +406,59 @@ void FDataValidationModule::OnPackageSaved(const FString& PackageFileName, UPack
 	}
 }
 
+void FDataValidationModule::OnCookStarted(UE::Cook::ICookInfo& CookInfo)
+{
+	using namespace UE::Cook;
+
+	if (EnumHasAnyFlags(CookInfo.GetCookValidationOptions(), ECookValidationOptions::RunAssetValidation))
+	{
+		// Log the enabled validators
+		// This will also preload any BP-based validators before we start the main cook
+		if (UEditorValidatorSubsystem* EditorValidationSubsystem = GEditor->GetEditorSubsystem<UEditorValidatorSubsystem>())
+		{
+			int32 NumEnabledValidators = 0;
+
+			UE_LOG(LogContentValidation, Display, TEXT("Enabled validators:"));
+			EditorValidationSubsystem->ForEachEnabledValidator([&NumEnabledValidators](UEditorValidatorBase* Validator)
+			{
+				++NumEnabledValidators;
+				UE_LOG(LogContentValidation, Display, TEXT("\t%s"), *Validator->GetClass()->GetClassPathName().ToString());
+				return true;
+			});
+
+			CookValidationStats.Reserve(NumEnabledValidators);
+		}
+	}
+}
+
+void FDataValidationModule::OnCookFinished(UE::Cook::ICookInfo& CookInfo)
+{
+	using namespace UE::Cook;
+
+	if (DataValidationOptions::bReportCookValidationStats && EnumHasAnyFlags(CookInfo.GetCookValidationOptions(), ECookValidationOptions::RunAssetValidation))
+	{
+		// Report the validators, slowest to fastest
+		CookValidationStats.ValueSort([](const FValidatorStatistics& One, const FValidatorStatistics& Two)
+			{
+				return One.TotalDurationSeconds > Two.TotalDurationSeconds;
+			});
+
+		UE_LOG(LogContentValidation, Display, TEXT("Validation stats:"));
+		for (const TTuple<FTopLevelAssetPath, FValidatorStatistics> CookValidationStatsPair : CookValidationStats)
+		{
+			UE_LOG(LogContentValidation, Display, TEXT("\t%s validated %d assets in %f seconds"), *CookValidationStatsPair.Key.ToString(), CookValidationStatsPair.Value.AssetsValidated, CookValidationStatsPair.Value.TotalDurationSeconds);
+		}
+	}
+
+	CookValidationStats.Reset();
+}
+
 EDataValidationResult FDataValidationModule::OnValidateSourcePackageDuringCook(UPackage* Package, FDataValidationContext& ValidationContext)
 {
 	EDataValidationResult FinalValidationResult = EDataValidationResult::NotValidated;
 
 	if (UEditorValidatorSubsystem* EditorValidationSubsystem = GEditor->GetEditorSubsystem<UEditorValidatorSubsystem>())
 	{
-		// Log the enabled set of validators, but only once
-		{
-			static const bool LogValidatorsListOnce = [EditorValidationSubsystem]()
-			{
-				UE_LOG(LogContentValidation, Display, TEXT("Enabled validators:"));
-				EditorValidationSubsystem->ForEachEnabledValidator([](UEditorValidatorBase* Validator)
-				{
-					UE_LOG(LogContentValidation, Display, TEXT("\t%s"), *Validator->GetClass()->GetClassPathName().ToString());
-					return true;
-				});
-				return true;
-			}();
-		}
-
 		TArray<FAssetData> AssetList;
 		IAssetRegistry::GetChecked().GetAssetsByPackageName(Package->GetFName(), AssetList);
 
@@ -431,8 +489,10 @@ EDataValidationResult FDataValidationModule::OnValidateSourcePackageDuringCook(U
 						->AddToken(FAssetDataToken::Create(AssetData))
 						->AddToken(FTextToken::Create(LOCTEXT("Data.ValidatingAsset", "Validating asset")));
 
+					UE::DataValidation::FScopedLoadExternalObjects ExternalObjectsLoader(Asset, ValidationContext, DataValidationOptions::bLoadExternalObjectsForCookValidation);
+
 					UE::DataValidation::FScopedLogMessageGatherer LogGatherer;
-					EDataValidationResult ValidationResult = EditorValidationSubsystem->IsObjectValidWithContext(Asset, ValidationContext);
+					EDataValidationResult ValidationResult = EditorValidationSubsystem->ValidateObjectInternal(AssetData, Asset, ValidationContext, DataValidationOptions::bReportCookValidationStats ? &CookValidationStats : nullptr);
 
 					TArray<FString> LogWarnings;
 					TArray<FString> LogErrors;

@@ -33,6 +33,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/ScopeExit.h"
 #include "PackageTools.h"
+#include "ProfilingDebugging/ScopedTimers.h"
 #include "TelemetryRouter.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/TopLevelAssetPath.h"
@@ -449,12 +450,29 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateObjectInternal(
 		{
 			UE_LOG(LogContentValidation, Verbose, TEXT("Validating '%s' with '%s'..."), *InObject->GetPathName(), *Validator->GetClass()->GetName());
 			GInitRunaway(); // Reset runaway counter, as ValidateLoadedAsset may be implemented in a BP and could overflow the runaway count due to being called in a loop
-			EDataValidationResult NewResult = Validator->ValidateLoadedAsset(InAssetData, InObject, InContext);
-			if (NewResult != EDataValidationResult::NotValidated && ValidatorStatistics)
+
+			EDataValidationResult NewResult = EDataValidationResult::NotValidated;
+			if (ValidatorStatistics)
 			{
-				ValidatorStatistics->FindOrAdd(FTopLevelAssetPath(Validator->GetClass())).AssetsValidated++;
+				double ValidationDuration = 0.0;
+				{
+					FScopedDurationTimer ValidationTimer(ValidationDuration);
+					NewResult = Validator->ValidateLoadedAsset(InAssetData, InObject, InContext);
+				}
+
+				FValidatorStatistics& ThisValidatorStats = ValidatorStatistics->FindOrAdd(Validator->GetClass()->GetClassPathName());
+				if (NewResult != EDataValidationResult::NotValidated)
+				{
+					ThisValidatorStats.AssetsValidated++;
+				}
+				ThisValidatorStats.TotalDurationSeconds += ValidationDuration;
+			}
+			else
+			{
+				NewResult = Validator->ValidateLoadedAsset(InAssetData, InObject, InContext);
 			}
 			Result = CombineDataValidationResults(Result, NewResult);
+
 			return true;
 		});
 	}

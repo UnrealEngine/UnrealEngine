@@ -82,6 +82,10 @@ struct FValidatorStatistics
 	/** Number of assets that this validator marked as needing validation e.g. because a dependency changed */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Validation")
 	int32 AssetsAddedForValidation = 0;
+
+	/** Total time (in seconds) that this validator spent validating assets */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Validation")
+	double TotalDurationSeconds = 0.0;
 };
 
 USTRUCT(BlueprintType)
@@ -488,6 +492,7 @@ private:
 	void RemoveValidator_Internal(UEditorValidatorBase* InValidator);
 	void RemoveValidator_Internal(FTopLevelAssetPath InValidatorClass);
 protected:
+	friend class FDataValidationModule;
 
 	/** 
 	 * Validate a set of assets, adding the results to the log/output of a higher level task (e.g. changelist validation).
