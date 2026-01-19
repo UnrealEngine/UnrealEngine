@@ -96,14 +96,14 @@ namespace UE::Audio::Insights
 		// e.g. NumChunksFromStart = 0u will return the chunk with the earliest messages in the cache
 		UE_API const FAudioCachedMessageChunk* const GetChunk(const uint32 NumChunksFromStart) const;
 
-		// Find the closest message to a timestamp in the cache for a specific message type
+		// Find the closest message to a timestamp in the cache for a specific message type and where predicate returns true.
 		// Will look backwards from the chosen timestamp until a message is found
-		// @param ID: When overloaded, the search algorithm will only return messages that have a matching ID.
-		//			  If left at INDEX_NONE, the search algorithm will return the closest message irrespective of ID
+		// @param Predicate: A callable that returns a BooleanTestable value.
+		//					 E.g. [](const T& InMessage){ return InMessage.GetID() == 10; }
 		// @param BackOutTimestamp: When iterating backwards, if a chunk is detected with an end timestamp less than
 		//							the backout timestamp, the search is canceled and this returns nullptr
-		template<TIsCacheableMessage T>
-		const T* FindClosestMessage(const FName& MessageID, const double Timestamp, const uint64 ID = INDEX_NONE, const double BackOutTimestamp = -1.0) const
+		template<TIsCacheableMessage T, typename Predicate>
+		const T* FindClosestMessageByPredicate(const FName& MessageID, const double Timestamp, Predicate Pred, const double BackOutTimestamp = -1.0) const
 		{
 			uint32 ReadIndex = INDEX_NONE;
 			for (uint32 Index = 0u; Index < Cache.Capacity(); ++Index)
@@ -132,7 +132,7 @@ namespace UE::Audio::Insights
 					break;
 				}
 
-				if (const T* FoundMessage = Chunk.FindClosestMessage<T>(MessageID, Timestamp, ID))
+				if (const T* FoundMessage = Chunk.FindClosestMessageByPredicate<T>(MessageID, Timestamp, Pred))
 				{
 					return FoundMessage;
 				}
@@ -153,6 +153,24 @@ namespace UE::Audio::Insights
 			}
 
 			return nullptr;
+		}
+
+		// Find the closest message to a timestamp in the cache for a specific message type
+		// Will look backwards from the chosen timestamp until a message is found
+		// @param ID: When overloaded, the search algorithm will only return messages that have a matching ID.
+		//			  If left at INDEX_NONE, the search algorithm will return the closest message irrespective of ID
+		// @param BackOutTimestamp: When iterating backwards, if a chunk is detected with an end timestamp less than
+		//							the backout timestamp, the search is canceled and this returns nullptr
+		template<TIsCacheableMessage T>
+		const T* FindClosestMessage(const FName& MessageID, const double Timestamp, const uint64 ID = INDEX_NONE, const double BackOutTimestamp = -1.0) const
+		{
+			return FindClosestMessageByPredicate<T>(MessageID,
+				Timestamp,
+				[ID](const T& InMessage)
+				{
+					return (ID == INDEX_NONE) || (InMessage.GetID() == ID);
+				},
+				BackOutTimestamp);
 		}
 
 		// Iterates the cache over a chosen timestamp range for a specific message ID
