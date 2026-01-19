@@ -2106,7 +2106,7 @@ bool FUnixPlatformProcess::ExecProcess(const TCHAR* URL, const TCHAR* Params, in
 		{
 			ReadPipeToStr(PipeReadStdOut, OutStdOut);
 			ReadPipeToStr(PipeReadStdErr, OutStdErr);
-			FPlatformProcess::Sleep(0.5);
+			FPlatformProcess::Sleep(0.0);
 		}
 
 		// Read the remainder
@@ -2124,8 +2124,6 @@ bool FUnixPlatformProcess::ExecProcess(const TCHAR* URL, const TCHAR* Params, in
 				bReadingStdErr = false;
 			}
 		}
-
-		FPlatformProcess::Sleep(0.5);
 
 		bInvoked = true;
 		bool bGotReturnCode = FPlatformProcess::GetProcReturnCode(ProcHandle, &ReturnCode);
