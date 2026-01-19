@@ -1271,6 +1271,59 @@ static FRangeBinding AllocateArrayBinding(FArrayProperty* Property)
 	return FRangeBinding(*Out, ESizeType::S32);
 }
 
+class FRangeBindingAllocator
+{
+public:
+	TConstArrayView<FRangeBinding> Clone(FRangeBinding Head, TConstArrayView<FRangeBinding> Tail)
+	{
+		if (Tail.Num() == 0)
+		{
+			return MakeArrayView(&Ranges.Add_GetRef(Head), 1);
+		}
+		
+		// Ensure contiguous out range by padding up with dummy tail slice
+		static constexpr uint32 PageMax = decltype(Ranges)::MaxPerPage();
+		const int32 OutNum = 1 + Tail.Num();
+		check(OutNum <= PageMax);
+		const int32 NewPages = Align(Ranges.Num() + OutNum, PageMax) / PageMax;
+		if (NewPages > Ranges.NumPages() && !Ranges.IsEmpty())
+		{
+			int32 NumPad = Align(Ranges.Num(), PageMax) - Ranges.Num();
+			Ranges.Append(Tail.Slice(0, NumPad));
+			check(Ranges.Num() % PageMax == 0);
+		}
+
+		const FRangeBinding* OutData = &Ranges.Add_GetRef(Head);
+		Ranges.Append(Tail);
+		return MakeArrayView(OutData, OutNum);
+	}
+
+	TConstArrayView<FRangeBinding> Clone(TConstArrayView<FRangeBinding> Src)
+	{
+		if (Src.Num())
+		{
+			return Clone(Src[0], Src.RightChop(1));
+		}
+		return {};
+	}
+
+	void Reset()
+	{
+		Ranges.Reset();
+	}
+
+	void Empty()
+	{
+		Ranges.Empty();
+	}
+
+private:
+	TPagedArray<FRangeBinding, 1024> Ranges;
+};
+
+static FRangeBindingAllocator GScratchRanges;
+static FRangeBindingAllocator GRanges;
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 // Helpers to avoid using leaf FProperty instances after binding
@@ -2281,6 +2334,10 @@ public:
 		FDeclId DeclId = Param.IsLowered() ? GUE.Names.IndexDeclId(DeclType) : LowerCast(BindId);
 
 		DeltaBindNew(Property, Elem, {BindId, DeclId});
+		if (Elem.RangeBindings.Num())
+		{
+			Elem.RangeBindings = GRanges.Clone(Elem.RangeBindings);
+		}
 		return Bindings.Emplace(Elem, BindId);
 	}
 };
@@ -2990,6 +3047,10 @@ public:
 
 		// Todo: Ownership / memory leak
 		const IItemRangeBinding* Out = bIntrusive ? new FIntrusiveOptionalBinding(Inner) : BindNew(Inner);
+		if (Key.RangeBindings.Num())
+		{
+			Key.RangeBindings = GRanges.Clone(Key.RangeBindings);
+		}
 		return Bindings.Emplace(Key, FRangeBinding(*Out, ESizeType::Uni));
 	}
 };
@@ -2998,12 +3059,38 @@ static FOptionalBindings GOptionals;
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 
+// Temporary unsafe helper for Verse::FNativeString that uses a FUtf8String wrapped in a TSharedPtr
+template<class StringType>
+struct TStringPtrBinding : TStringBinding<StringType>
+{
+	using TStringBinding<StringType>::TStringBinding;
+	
+	virtual void SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const override
+	{
+		const void** Ptr = reinterpret_cast<const void**>(const_cast<void*>(Range));
+		TStringBinding<StringType>::SaveLeaves(*Ptr, Out);
+	}
+
+	virtual void LoadLeaves(void* Range, FLeafRangeLoadView Items) const override
+	{
+		void** Ptr = reinterpret_cast<void**>(Range);
+		TStringBinding<StringType>::LoadLeaves(*Ptr, Items);
+	}
+
+	virtual bool DiffLeaves(const void* RangeA, const void* RangeB) const override
+	{
+		const void** A = reinterpret_cast<const void**>(const_cast<void*>(RangeA));
+		const void** B = reinterpret_cast<const void**>(const_cast<void*>(RangeB));
+		return TStringBinding<StringType>::DiffLeaves(*A, *B);
+	}
+};
+
 struct FStringBindings
 {
 	TStringBinding<FString>			TCharInstance{GUE.Typenames.String};
 	TStringBinding<FUtf8String>		Utf8Instance{GUE.Typenames.Utf8String};
 	TStringBinding<FAnsiString>		AnsiInstance{GUE.Typenames.AnsiString};
-	TStringBinding<FUtf8String>		VerseInstance{GUE.Typenames.VerseString}; // Bypass Verse::FNativeString for now
+	TStringPtrBinding<FUtf8String>	VerseInstance{GUE.Typenames.VerseString}; // Bypass Verse::FNativeString for now, it uses a FUtf8String in wrapped in a TSharedPtr
 	FRangeBinding					TChar{TCharInstance, DefaultRangeMax};
 	FRangeBinding					Utf8{Utf8Instance, DefaultRangeMax};
 	FRangeBinding					Ansi{AnsiInstance, DefaultRangeMax};
@@ -3105,7 +3192,6 @@ private:
 	FOptionalDeclId									Super;
 	TOptional<FScopeId>								OwnerScope;
 	const EMemberPresence							Occupancy;
-	TPagedArray<FRangeBinding, 1024>				Ranges;
 	TArray<FMemberId, TInlineAllocator<64>>			Names;
 	TArray<FMemberBinding, TInlineAllocator<64>>	Members;
 	TArray<FMemberSpec, TInlineAllocator<64>>		Specs;
@@ -3114,30 +3200,6 @@ private:
 	const FName										VerseFunctionProperty{"VerseFunctionProperty"};
 	const FName										VerseDynamicProperty{"VerseDynamicProperty"};
 	const FName										ReferenceProperty{"ReferenceProperty"}; // Verse reference + FProperty*
-
-	TConstArrayView<FRangeBinding> AllocateRangeBindings(FRangeBinding Head, TConstArrayView<FRangeBinding> Tail)
-	{
-		if (Tail.Num() == 0)
-		{
-			return MakeArrayView(&Ranges.Add_GetRef(Head), 1);
-		}
-		
-		// Ensure contiguous out range by padding up with dummy tail slice
-		static constexpr uint32 PageMax = decltype(Ranges)::MaxPerPage();
-		const int32 OutNum = 1 + Tail.Num();
-		check(OutNum <= PageMax);
-		const int32 NewPages = Align(Ranges.Num() + OutNum, PageMax) / PageMax;
-		if (NewPages > Ranges.NumPages() && !Ranges.IsEmpty())
-		{
-			int32 NumPad = Align(Ranges.Num(), PageMax) - Ranges.Num();
-			Ranges.Append(Tail.Slice(0, NumPad));
-			check(Ranges.Num() % PageMax == 0);
-		}
-
-		const FRangeBinding* OutData = &Ranges.Add_GetRef(Head);
-		Ranges.Append(Tail);
-		return MakeArrayView(OutData, OutNum);
-	}
 
 	static FMemberBinding Todo(FProperty* Property)
 	{
@@ -3159,15 +3221,16 @@ private:
 	{
 		if (Inner.InnermostType.IsLeaf() && Inner.InnermostType.AsLeaf().Bind.Type == ELeafBindType::BitfieldBool)
 		{
-			UE_LOGFMT(LogPlainPropsUObject, Warning, "Property '{Property}' is a '{Container}' of bitfield bools, which make no sense. Binding as range of bools.", 
-				Property->GetFName(), GUE.Debug.Print(RangeBinding.GetBindName()));
+			UE_LOGFMT(LogPlainPropsUObject, Warning,
+				"Property '{Property}' in '{Owner}' is a '{Container}' of bitfield bools, which make no sense. Binding as range of bools.", 
+				Property->GetFName(), *Property->GetOwnerStruct()->GetPathName(), GUE.Debug.Print(RangeBinding.GetBindName()));
 			Inner.InnermostType = FMemberBindType(ReflectArithmetic<bool>);
 		}
 
 		FMemberBinding Out(Property->GetOffset_ForInternal());
 		Out.InnermostType = Inner.InnermostType;
 		Out.InnermostId = Inner.InnermostId;
-		Out.RangeBindings = AllocateRangeBindings(RangeBinding, Inner.RangeBindings);
+		Out.RangeBindings = GScratchRanges.Clone(RangeBinding, Inner.RangeBindings);
 		return Out;
 	}
 
@@ -3380,7 +3443,7 @@ private:
 			// Todo: Ownership / memory leak
 			const FStaticArrayBinding& ItemBinding = *new FStaticArrayBinding(ArrayDim, ElementSize);
 			ESizeType SizeType = ArrayDim < 256 ? ESizeType::U8 : ((ArrayDim < 65536) ? ESizeType::U16 : ESizeType::U32);
-			Out.RangeBindings =	AllocateRangeBindings(FRangeBinding(ItemBinding, SizeType), Out.RangeBindings);
+			Out.RangeBindings =	GScratchRanges.Clone(FRangeBinding(ItemBinding, SizeType), Out.RangeBindings);
 		}
 		else
 		{
@@ -3628,7 +3691,9 @@ void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType)
 		}
 
 		BindStruct(Id, Struct);
+		GScratchRanges.Reset();
 	}
+	GScratchRanges.Empty();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

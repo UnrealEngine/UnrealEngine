@@ -472,10 +472,6 @@ struct FLoadPlanner
 				Mapping.LoadId = { Idx };
 				Mapping.Id = FBindId(RuntimeIds[Idx]);
 				CreatePlan(Mapping);
-				if (IsBound(Plans[Mapping.ReadId.Idx]))
-				{
-					UnboundSaveIds.Remove(Mapping.ReadId);
-				}
 			}
 		}
 
@@ -573,7 +569,7 @@ private:
 			check(OutReadId[-1].Idx < Batch.NumReadSchemas);
 		}
 
-		// Copy cloned subset schemas and patch up new plan pointers
+		// Copy cloned subset schemas and patch up new plans
 		if (SubsetSchemaData.Num() > 0)
 		{
 			// Allocate new subset data and add it to the linked list of dynamic allocations
@@ -603,6 +599,16 @@ private:
 			}
 			check(It == (uint8*)OutSubsetData + SubsetSchemaData.Num());
 			check(It == (uint8*)Ptr + Bytes);
+		}
+		else // simply patch up new plans
+		{
+			for (uint32 Idx = 0; Idx < NumPlans; ++Idx)
+			{
+				if (IsBound(Plans[Idx]))
+				{
+					Batch.Plans[Idx] = Plans[Idx];
+				}
+			}
 		}
 
 		Batch.NumPlans = NumPlans;
@@ -977,7 +983,7 @@ private:
 		}
 		
 		// Check all schema members are contiguous leaves
-		const uint32* OffsetIt = To.GetOffsets() + SkipToIdx;
+		const uint32* OffsetIt = To.GetOffsets() + SkipToIdx + To.HasSuper();
 		const uint32 StartPos = *OffsetIt;
 		uint32 EndPos = *OffsetIt;
 		for (FMemberType Member : From.GetMemberTypes())
@@ -985,7 +991,7 @@ private:
 			// Note: By adding FStructType::IsDense flag and some struct size lookup, memcpying of nested non-dynamic non-custom-bound structs might be possible
 			uint32 Offset = *OffsetIt++;
 			if (Offset != EndPos ||	// Non-contiguous or padded
-				Member.IsStruct() || // Nested dtructs have a skippable size prefix that can't be memcopied
+				Member.IsStruct() || // Nested structs have a skippable size prefix that can't be memcopied
 				Member.AsLeaf().Type == ELeafType::Bool) // bool values are stored as bits, see FBitCacheReader
 			{
 				return NullOpt;
