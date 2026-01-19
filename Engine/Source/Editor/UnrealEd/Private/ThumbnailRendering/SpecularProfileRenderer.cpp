@@ -37,3 +37,13 @@ void USpecularProfileRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 Wi
 		TextItem.Draw(Canvas);
 	}
 }
+
+bool USpecularProfileRenderer::CanVisualizeAsset(UObject* Object)
+{
+	return true;
+}
+
+EThumbnailRenderFrequency USpecularProfileRenderer::GetThumbnailRenderFrequency(UObject* Object) const
+{
+	return EThumbnailRenderFrequency::OnAssetSave;
+}

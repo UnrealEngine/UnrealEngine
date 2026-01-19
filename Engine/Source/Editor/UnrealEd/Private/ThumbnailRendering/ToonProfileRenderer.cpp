@@ -41,3 +41,13 @@ void UToonProfileRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 Width,
 		TextItem.Draw(Canvas);
 	}
 }
+
+bool UToonProfileRenderer::CanVisualizeAsset(UObject* Object)
+{
+	return true;
+}
+
+EThumbnailRenderFrequency UToonProfileRenderer::GetThumbnailRenderFrequency(UObject* Object) const
+{
+	return EThumbnailRenderFrequency::OnAssetSave;
+}

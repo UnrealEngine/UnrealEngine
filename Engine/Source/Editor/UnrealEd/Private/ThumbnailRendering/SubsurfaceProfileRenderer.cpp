@@ -39,3 +39,13 @@ void USubsurfaceProfileRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 
 		TextItem.Draw(Canvas);
 	}
 }
+
+bool USubsurfaceProfileRenderer::CanVisualizeAsset(UObject* Object)
+{
+	return true;
+}
+
+EThumbnailRenderFrequency USubsurfaceProfileRenderer::GetThumbnailRenderFrequency(UObject* Object) const
+{
+	return EThumbnailRenderFrequency::OnAssetSave;
+}
