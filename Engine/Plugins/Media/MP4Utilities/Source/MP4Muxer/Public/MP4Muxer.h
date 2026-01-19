@@ -209,7 +209,11 @@ public:
 	{
 		enum class EMuxMode
 		{
+			// Standard file, `moov` box at the end.
 			Standard,
+			// Optimized file, `moov` box in front. Requires a temporary file and a 2nd cleanup pass.
+			WebOptimized,
+			// Fragmented file
 			Fragmented,
 		};
 
@@ -217,6 +221,24 @@ public:
 		 * Filename of the file to write.
 		 */
 		FString OutputFilename;
+
+		/**
+		 * Filename for the temporary file in `WebOptimized` mode.
+		 * It will be deleted after optimization unless an error occurred
+		 * or you have aborted muxing by calling `StopAndClose()`.
+		 */
+		FString TemporaryFilename;
+
+		/**
+		 * Size of the temporary buffer used to read-write data to and from
+		 * during the optimization phase in `WebOptimized` mode.
+		 * Data of the unoptimized file is read into this buffer and written
+		 * into the optimized file from here. The larger the buffer the
+		 * fewer read/writes are necessary.
+		 * If kept at zero a suitable buffer size is chosen automatically.
+		 * This is only allocated in `WebOptimized` mode.
+		 */
+		uint32 TemporaryOptimizationBufferSize = 0;
 
 		/**
 		 * Whether to write a standard mp4 (`moov` box will be placed at the end) or
@@ -235,6 +257,19 @@ public:
 		 * needs to collect and keep, requiring more memory.
 		 */
 		FTimespan InterleaveDuration;
+
+
+		/**
+		 * Optional progress delegate to invoke periodically during the optimization
+		 * phase in `WebOptimized` mode.
+		 * There is no progress delegate for `Standard` or `Fragmented` mode since
+		 * the muxer does no know how many samples will be written.
+		 * If you want to display progress you can do this during the muxing process
+		 * by tracking which sample number (out of however many, which you should know)
+		 * is currently being written into the file.
+		 */
+		DECLARE_DELEGATE_OneParam(FOptimizeProgressDelegate, float /*PrecentComplete*/);
+		FOptimizeProgressDelegate OptimizeProgressDelegate;
 	};
 
 	/**
@@ -265,7 +300,9 @@ public:
 	 */
 	enum class EStatus
 	{
+		// Failure.
 		Failed,
+		// Multiplexing completed successfully.
 		Finished
 	};
 	DECLARE_DELEGATE_OneParam(FStatusDelegate, EStatus /*Status*/);
@@ -317,6 +354,12 @@ public:
 	 *   message by calling `GetLastError()`.
 	 *   When muxing is complete and the file has been successully written the `FStatusDelegate`
 	 *   will be invoked with an `EStatus::Finished`.
+	 *
+	 *   If you abort muxing by calling `StopAndClose()` the `FStatusDelegate` will not be invoked.
+	 *
+	 *   If an error occurs the partially written file will be left in place and not be
+	 *   deleted. This is true for the temporary file in `WebOptimized` mode as well,
+	 *   which is only deleted if the optimization step has finished successfully.
 	 */
 	virtual bool Start(FRequestTrackDataDelegate InSampleRequestDelegate, FStatusDelegate InStatusDelegate) = 0;
 
@@ -326,7 +369,6 @@ public:
 	 * during the muxing process.
 	 * All members should be set correctly as no plausibility checks
 	 * are performed except for
-	 *  - `Duration` not being zero or less
 	 *  - `Data.Num()` being less than 2^32. A single sample cannot
 	 *     be larger than 4 GiB in an ISO/IEC 14496-12:2022 file.
 	 */
@@ -351,6 +393,7 @@ public:
 		 * Presentation duration of this sample, given in the tracks timescale units.
 		 * Must not be zero unless a constant duration has been set for the track
 		 * which must not be zero.
+		 * The value may be zero for the last sample although this is not recommended.
 		 * This value is the most important value as it is written to the `stts`
 		 * box directly and their relative sum determines the decode time (DTS).
 		 */
@@ -417,7 +460,6 @@ public:
 	 * Returns a human readable error message if muxing failed.
 	 */
 	virtual FString GetLastError() = 0;
-
 };
 
 #undef UE_API

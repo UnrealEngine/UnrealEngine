@@ -33,6 +33,7 @@ public:
 	FBoxBase(uint32 InType) : Type(InType)
 	{ }
 	virtual ~FBoxBase();
+	virtual void ClearBuiltBoxData();
 	virtual bool BuildData(const FBoxBuilderData& InOutBuilderData);
 	virtual void CalculateBoxSizes();
 	void AddChild(FBoxBase* InChild)
@@ -73,6 +74,8 @@ public:
 		}
 		return true;
 	}
+	int64 GetSize() const
+	{ return Size; }
 	const TArray<uint8>& GetCompiledBoxData() const
 	{ return CompiledBoxData; }
 	// Gets set while writing
@@ -98,6 +101,7 @@ protected:
 	TArray<uint8> CompiledBoxData;
 	uint32 CompiledBoxData_Offset_Size = 0;
 	int64 AbsoluteFileOffset = -1;
+	bool bWasBuilt = false;
 };
 
 class FBoxFull : public FBoxBase
@@ -137,7 +141,6 @@ protected:
 	uint32 MinorVersion = 0;
 	TArray<uint32> CompatibleBrands;
 	int64 MajorBrandPatchOffset = -1;
-	bool bWasBuilt = false;
 };
 
 
@@ -209,7 +212,6 @@ protected:
 	uint32 NextTrackID = 0;
 	int64 TimescalePatchOffset = -1;
 	int64 DurationPatchOffset = -1;
-	bool bWasBuilt = false;
 };
 
 
@@ -282,7 +284,6 @@ protected:
 	uint16 Layer = 0;
 	uint16 AlternateGroup = 0;
 	int64 DurationPatchOffset = -1;
-	bool bWasBuilt = false;
 };
 
 
@@ -329,7 +330,6 @@ protected:
 	uint32 Timescale = 0;
 	uint8 LanguageCode[3] {};
 	int64 DurationPatchOffset = -1;
-	bool bWasBuilt = false;
 };
 
 
@@ -699,6 +699,13 @@ public:
 	}
 	uint32 GetNumberOfChunkOffsets() const
 	{ return ChunkOffsets.Num(); }
+	const TChunkedArray<int64, 32>& GetChunkOffsets() const
+	{ return ChunkOffsets; }
+	bool Needs64Bits() const
+	{ return bNeeds64Bits; }
+	void Force64Bits()
+	{ bNeeds64Bits = true; }
+	bool AddFileOffset(int64 InOffsetToAdd);
 	bool BuildData(const FBoxBuilderData& InOutBuilderData) override;
 protected:
 	TChunkedArray<int64, 32> ChunkOffsets;
@@ -730,7 +737,6 @@ public:
 protected:
 	uint64 FragmentDuration = 0;
 	int64 FragmentDurationPatchOffset = -1;
-	bool bWasBuilt = false;
 };
 
 
@@ -829,7 +835,6 @@ protected:
 	TOptional<uint32> default_sample_size;
 	TOptional<uint32> default_sample_flags;
 	int64 BaseDataPatchOffset = -1;
-	bool bWasBuilt = false;
 };
 
 
@@ -994,7 +999,6 @@ protected:
 	uint64 EditDuration = 0;
 	int64 MediaTime = 0;
 	int64 EditDurationPatchOffset = -1;
-	bool bWasBuilt = false;
 };
 
 

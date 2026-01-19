@@ -211,6 +211,19 @@ FBoxBase::~FBoxBase()
 }
 
 
+void FBoxBase::ClearBuiltBoxData()
+{
+	for(int32 i=0; i<Children.Num(); ++i)
+	{
+		Children[i]->ClearBuiltBoxData();
+	}
+	Size = 0;
+	CompiledBoxData.Empty();
+	CompiledBoxData_Offset_Size = 0;
+	AbsoluteFileOffset = -1;
+	bWasBuilt = false;
+}
+
 bool FBoxBase::BuildData(const FBoxBuilderData& InOutBuilderData)
 {
 	// Build children recursively first.
@@ -880,6 +893,20 @@ bool FBoxSTSZ::BuildData(const FBoxBuilderData& InOutBuilderData)
 	return true;
 }
 
+
+bool FBoxSTCO::AddFileOffset(int64 InOffsetToAdd)
+{
+	for(int32 i=0, iMax=ChunkOffsets.Num(); i<iMax; ++i)
+	{
+		int64 Offset = ChunkOffsets[i] + InOffsetToAdd;
+		if (Offset < 0 || (!bNeeds64Bits && Offset > 0xffffffff))
+		{
+			return false;
+		}
+		ChunkOffsets[i] = Offset;
+	}
+	return true;
+}
 
 bool FBoxSTCO::BuildData(const FBoxBuilderData& InOutBuilderData)
 {

@@ -473,7 +473,6 @@ namespace MP4Boxes
 		// Unsupported sample type. No need to continue parsing.
 		if (Parsed->SampleType == FMP4BoxSampleEntry::ESampleType::Unsupported)
 		{
-			check(!"TODO");
 			return;
 		}
 		uint32 EntryCount;

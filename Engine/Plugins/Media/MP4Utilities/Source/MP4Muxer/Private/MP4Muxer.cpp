@@ -97,7 +97,7 @@ private:
 	}
 	bool SetWriteError()
 	{
-		return SetError(FString::Printf(TEXT("Could not write to file \"%s\"."), *Configuration.OutputFilename));
+		return SetError(FString::Printf(TEXT("Could not write to file \"%s\"."), *FilenameWritingNow));
 	}
 	bool SetUpdateError(const TCHAR* InWhat, const TCHAR* InBox)
 	{
@@ -112,12 +112,15 @@ private:
 	bool WriteAccumulatedSamples();
 	bool WriteFileEnd();
 	bool WriteUpdate(int64 InFilePosition, TConstArrayView<uint8> InData);
+	bool RewriteWebOptimizedFile();
+	void ClearUpdateBoxes();
 
 	FConfiguration Configuration;
 	TArray<FTrackSpec> TrackSpecs;
 	TMap<int32, FTrackReferences> TrackReferences;
 	FRequestTrackDataDelegate SampleRequestDelegate;
 	FStatusDelegate StatusDelegate;
+	FString FilenameWritingNow;
 	FString LastError;
 	bool bFailed = false;
 	bool bTerminate = false;
@@ -125,6 +128,7 @@ private:
 	FEvent* WorkerEvent = nullptr;
 	IFileHandle* FileHandle = nullptr;
 	int64 FileOffsetOfStandardMDAT = -1;
+	int64 FileEndOffsetOfStandardMDAT = -1;
 	uint32 FragmentSequenceNumber = 0;
 	bool bWroteMOOV = false;
 
@@ -196,6 +200,10 @@ bool FMP4RawMuxer::Configure(const FConfiguration& InConfiguration)
 	if (Configuration.InterleaveDuration.GetTicks() == 0)
 	{
 		Configuration.InterleaveDuration = FTimespan::FromMilliseconds(500);
+	}
+	if (Configuration.MuxMode == FConfiguration::EMuxMode::WebOptimized && Configuration.TemporaryFilename.IsEmpty())
+	{
+		return SetError(FString::Printf(TEXT("WebOptimized mode requires a temporary file.")));
 	}
 
 	RewriteChangeDelegate.BindRaw(this, &FMP4RawMuxer::WriteUpdate);
@@ -322,7 +330,7 @@ bool FMP4RawMuxer::WriteFileStart()
 	FileLevelBoxes->AddChild(FTYP.Get());
 	MinimumMajorISOBrand = WrittenMajorISOBrand;
 	MP4MuxerBoxes::FBoxMDAT* MDAT = nullptr;
-	if (Configuration.MuxMode == IMP4RawMuxer::FConfiguration::EMuxMode::Standard)
+	if (Configuration.MuxMode != IMP4RawMuxer::FConfiguration::EMuxMode::Fragmented)
 	{
 		// We may need additional 8 bytes if the following `mdat` exceeds 4GiB,
 		// so we insert a `free` box with no additional zero bytes as this box size is 8 bytes.
@@ -599,7 +607,7 @@ bool FMP4RawMuxer::WriteFileStart()
 		MP4MuxerBoxes::FBoxSTTS* STTS = new MP4MuxerBoxes::FBoxSTTS;
 		TrackChunkSamples[TrackIdx].TrackMuxBoxes.STTS = STTS;
 		STBL->AddChild(STTS);
-		if (Configuration.MuxMode == IMP4RawMuxer::FConfiguration::EMuxMode::Standard)
+		if (Configuration.MuxMode != IMP4RawMuxer::FConfiguration::EMuxMode::Fragmented)
 		{
 			if (!TrackSpecs[TrackIdx].bIsAllKeyframes)
 			{
@@ -623,7 +631,7 @@ bool FMP4RawMuxer::WriteFileStart()
 		TrackChunkSamples[TrackIdx].TrackMuxBoxes.STCO = STCO;
 		STBL->AddChild(STCO);
 		// Sub-sample information? These go into the `stbl` for standard files and into the `traf` for fragmented files.
-		if (Configuration.MuxMode == IMP4RawMuxer::FConfiguration::EMuxMode::Standard && TrackSpecs[TrackIdx].SubSampleFlags.IsSet())
+		if (Configuration.MuxMode != IMP4RawMuxer::FConfiguration::EMuxMode::Fragmented && TrackSpecs[TrackIdx].SubSampleFlags.IsSet())
 		{
 			MP4MuxerBoxes::FBoxSUBS* SUBS = new MP4MuxerBoxes::FBoxSUBS;
 			TrackChunkSamples[TrackIdx].TrackMuxBoxes.SUBS = SUBS;
@@ -735,7 +743,7 @@ bool FMP4RawMuxer::WriteFileEnd()
 	}
 
 	// In standard mode the `moov` box has not been built yet. Do it and write it out.
-	if (Configuration.MuxMode == IMP4RawMuxer::FConfiguration::EMuxMode::Standard)
+	if (Configuration.MuxMode != IMP4RawMuxer::FConfiguration::EMuxMode::Fragmented)
 	{
 		// Check to see if we really need to write composition offsets for the tracks.
 		for(auto &tcs : TrackChunkSamples)
@@ -754,10 +762,52 @@ bool FMP4RawMuxer::WriteFileEnd()
 			}
 		}
 
+		// Check if any chunk offset box requires 64 bits. If one do then
+		// we set all to require 64 bits.
+		bool bUsing64BitChunkOffsets = false;
+		for(auto &tcs : TrackChunkSamples)
+		{
+			if (tcs.TrackMuxBoxes.STCO->Needs64Bits())
+			{
+				bUsing64BitChunkOffsets = true;
+				for(auto &tcs64 : TrackChunkSamples)
+				{
+					tcs64.TrackMuxBoxes.STCO->Force64Bits();
+				}
+				break;
+			}
+		}
+
+		// Remember the file position where we will write the `moov` box.
+		check(FileHandle->Tell() == FilePosAtEnd);
+		int64 FilePosWhereMoovStarts = FilePosAtEnd;
 
 		MP4MuxerBoxes::FBoxBuilderData builderData;
 		MOOV->BuildData(builderData);
 		MOOV->CalculateBoxSizes();
+		int64 MoovSize = MOOV->GetSize();
+		// Check if in WebOptimized mode the size of the file (mdat and moov (and others) combined)
+		// exceeds 4 GiB. If so we have to use 64 bit chunk offsets then because the `moov` will com
+		// before the `mdat` and thus all chunk offsets get larger and may not fit into 32 bits any more.
+		if (Configuration.MuxMode == IMP4RawMuxer::FConfiguration::EMuxMode::WebOptimized)
+		{
+			FileEndOffsetOfStandardMDAT = FilePosAtEnd;
+
+			int64 TotalFileSize = FilePosWhereMoovStarts + MoovSize;
+			const int32 kExtraSpace = 65536;
+			if (bUsing64BitChunkOffsets == false && (TotalFileSize + kExtraSpace) >= 0xffffffff)
+			{
+				for(auto &tcs64 : TrackChunkSamples)
+				{
+					tcs64.TrackMuxBoxes.STCO->Force64Bits();
+				}
+				// Rebuild the box tree.
+				MOOV->ClearBuiltBoxData();
+				MOOV->BuildData(builderData);
+				MOOV->CalculateBoxSizes();
+			}
+		}
+
 		bool bWriteOk = MOOV->VisitForWriting([&](MP4MuxerBoxes::FBoxBase* InBox)
 		{
 			InBox->SetAbsoluteFileOffset(FileHandle->Tell());
@@ -771,10 +821,9 @@ bool FMP4RawMuxer::WriteFileEnd()
 		// Get the final size of the `mdat` box.
 		const int64 SizeForMDATBox = FilePosAtEnd - FileOffsetOfStandardMDAT;
 		TArray<uint8> MDATBox;
-		int64 RewriteFileAt = FileOffsetOfStandardMDAT;
 		if (SizeForMDATBox > 0xffffffffU)
 		{
-			RewriteFileAt -= 8;
+			FileOffsetOfStandardMDAT -= 8;
 			MDATBox.SetNumZeroed(16);
 			uint32* bd = (uint32*)MDATBox.GetData();
 			*bd++ = MP4MuxerBoxes::EndianSwap((uint32)1U);
@@ -789,7 +838,7 @@ bool FMP4RawMuxer::WriteFileEnd()
 			*bd++ = MP4MuxerBoxes::EndianSwap((uint32)SizeForMDATBox);
 			*bd++ = MP4MuxerBoxes::EndianSwap(MP4MuxerBoxes::BoxAtom('m','d','a','t'));
 		}
-		bWriteOk = FileHandle->Seek(RewriteFileAt) && FileHandle->Write(MDATBox.GetData(), MDATBox.Num()) && FileHandle->Seek(FilePosAtEnd);
+		bWriteOk = FileHandle->Seek(FileOffsetOfStandardMDAT) && FileHandle->Write(MDATBox.GetData(), MDATBox.Num()) && FileHandle->Seek(FilePosAtEnd);
 		if (!bWriteOk)
 		{
 			return SetWriteError();
@@ -818,12 +867,6 @@ bool FMP4RawMuxer::WriteFileEnd()
 			return SetWriteError();
 		}
 	}
-
-	// Drop the boxes we needed for updating.
-	MOOV.Reset();
-	FTYP.Reset();
-	MVHD = nullptr;
-	MEHD = nullptr;
 	return true;
 }
 
@@ -930,7 +973,7 @@ bool FMP4RawMuxer::WriteAccumulatedSamples()
 		return true;
 	}
 	// Write standard or fragmented.
-	bool bOk = Configuration.MuxMode == IMP4RawMuxer::FConfiguration::EMuxMode::Standard ? WriteAccumulatedSamplesStandard() : WriteAccumulatedSamplesFragmented();
+	bool bOk = Configuration.MuxMode != IMP4RawMuxer::FConfiguration::EMuxMode::Fragmented ? WriteAccumulatedSamplesStandard() : WriteAccumulatedSamplesFragmented();
 	// Dump the samples that were written.
 	for(auto &tcs : TrackChunkSamples)
 	{
@@ -1279,13 +1322,125 @@ bool FMP4RawMuxer::WriteAccumulatedSamplesFragmented()
 }
 
 
-uint32 FMP4RawMuxer::Run()
+bool FMP4RawMuxer::RewriteWebOptimizedFile()
 {
-	// Open the file
-	FileHandle = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*Configuration.OutputFilename, false, false);
+	FilenameWritingNow = Configuration.OutputFilename;
+	FileHandle = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*FilenameWritingNow, false, false);
 	if (!FileHandle)
 	{
-		SetError(FString::Printf(TEXT("Could not open file \"%s\" for writing."), *Configuration.OutputFilename));
+		return SetError(FString::Printf(TEXT("Could not open file \"%s\" for writing."), *FilenameWritingNow));
+	}
+
+	// Write the `ftyp` box
+	bool bWriteOk = FTYP->VisitForWriting([&](MP4MuxerBoxes::FBoxBase* InBox)
+	{
+		InBox->SetAbsoluteFileOffset(FileHandle->Tell());
+		return InBox->GetCompiledBoxData().Num() ? FileHandle->Write(InBox->GetCompiledBoxData().GetData(), InBox->GetCompiledBoxData().Num()) : true;
+	});
+	if (!bWriteOk)
+	{
+		return SetWriteError();
+	}
+
+	// Write the `moov` box
+	int64 MoovBoxSizeNow = MOOV->GetSize();
+	int64 MoovBoxFileOffset = FileHandle->Tell();
+	int64 MoovBoxFileEndOffset = MoovBoxFileOffset + MOOV->GetSize();
+
+	// Update all file chunk offsets
+	int64 OffsetToAdd = MoovBoxFileEndOffset - FileOffsetOfStandardMDAT;
+	for(auto &tcs64 : TrackChunkSamples)
+	{
+		if (!tcs64.TrackMuxBoxes.STCO->AddFileOffset(OffsetToAdd))
+		{
+			return SetError(FString::Printf(TEXT("Invalid chunk offset while optimizing file \"%s\"."), *FilenameWritingNow));
+		}
+	}
+	// Rebuild the box tree.
+	MP4MuxerBoxes::FBoxBuilderData builderData;
+	MOOV->ClearBuiltBoxData();
+	MOOV->BuildData(builderData);
+	MOOV->CalculateBoxSizes();
+	int64 NewMoovBoxSize = MOOV->GetSize();
+	if (NewMoovBoxSize != MoovBoxSizeNow)
+	{
+		return SetError(FString::Printf(TEXT("Size of `moov` box changed while optimizing file \"%s\"."), *FilenameWritingNow));
+	}
+	bWriteOk = MOOV->VisitForWriting([&](MP4MuxerBoxes::FBoxBase* InBox)
+	{
+		InBox->SetAbsoluteFileOffset(FileHandle->Tell());
+		return InBox->GetCompiledBoxData().Num() ? FileHandle->Write(InBox->GetCompiledBoxData().GetData(), InBox->GetCompiledBoxData().Num()) : true;
+	});
+	if (!bWriteOk)
+	{
+		return SetWriteError();
+	}
+
+	// Copy the `mdat`
+	uint32 kTempBufferSize = Configuration.TemporaryOptimizationBufferSize ? Configuration.TemporaryOptimizationBufferSize : 32 * 1024 * 1024;
+	uint8* TempBuffer = reinterpret_cast<uint8*>(FMemory::Malloc(kTempBufferSize));
+	if (!TempBuffer)
+	{
+		return SetError(FString::Printf(TEXT("Could not allocate temporary optimization buffer.")));
+	}
+
+	IFileHandle* SourceFileHandle = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*Configuration.TemporaryFilename);
+	if (!SourceFileHandle)
+	{
+		FMemory::Free(TempBuffer);
+		return SetError(FString::Printf(TEXT("Failed to open temporary file \"%s\" for reading."), *Configuration.TemporaryFilename));
+	}
+	SourceFileHandle->Seek(FileOffsetOfStandardMDAT);
+	int64 SizeToRewrite = FileEndOffsetOfStandardMDAT - FileOffsetOfStandardMDAT;
+	int64 SizeToCopy = SizeToRewrite;
+	while(SizeToCopy > 0 && !bTerminate)
+	{
+		int64 Percentage = SizeToRewrite ? (10000 * (SizeToRewrite - SizeToCopy)) / SizeToRewrite : 0;
+		Configuration.OptimizeProgressDelegate.ExecuteIfBound((float)Percentage / 100.0);
+
+		int64 NumToRead = SizeToCopy > kTempBufferSize ? kTempBufferSize : SizeToCopy;
+		if (!SourceFileHandle->Read(TempBuffer, NumToRead))
+		{
+			delete SourceFileHandle;
+			FMemory::Free(TempBuffer);
+			return SetError(FString::Printf(TEXT("Failed to read from temporary file \"%s\" while optimizing."), *Configuration.TemporaryFilename));
+		}
+		if (!FileHandle->Write(TempBuffer, NumToRead))
+		{
+			delete SourceFileHandle;
+			FMemory::Free(TempBuffer);
+			return SetError(FString::Printf(TEXT("Failed to write to file \"%s\" while optimizing."), *FilenameWritingNow));
+		}
+		SizeToCopy -= NumToRead;
+	}
+	delete SourceFileHandle;
+	FMemory::Free(TempBuffer);
+	if (!bTerminate)
+	{
+		Configuration.OptimizeProgressDelegate.ExecuteIfBound((float)100.0f);
+		// Delete the temp file.
+		FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*Configuration.TemporaryFilename);
+	}
+	return true;
+}
+
+void FMP4RawMuxer::ClearUpdateBoxes()
+{
+	// Drop the boxes we needed for updating.
+	MOOV.Reset();
+	FTYP.Reset();
+	MVHD = nullptr;
+	MEHD = nullptr;
+}
+
+uint32 FMP4RawMuxer::Run()
+{
+	// Open the file. Temporary one for WebOptimized mode, final output for regular or fragmented mode.
+	FilenameWritingNow = Configuration.MuxMode == FConfiguration::EMuxMode::WebOptimized ? Configuration.TemporaryFilename : Configuration.OutputFilename;
+	FileHandle = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*FilenameWritingNow, false, false);
+	if (!FileHandle)
+	{
+		SetError(FString::Printf(TEXT("Could not open file \"%s\" for writing."), *FilenameWritingNow));
 		StatusDelegate.ExecuteIfBound(EStatus::Failed);
 	}
 	else if (!WriteFileStart())
@@ -1334,15 +1489,25 @@ uint32 FMP4RawMuxer::Run()
 			{
 				bool bOk = WriteFileEnd();
 				CloseFile();
-				if (bOk)
+				if (bOk && Configuration.MuxMode == FConfiguration::EMuxMode::WebOptimized)
 				{
-					StatusDelegate.ExecuteIfBound(EStatus::Finished);
+					// Rewrite optimized file.
+					bOk = RewriteWebOptimizedFile();
+					CloseFile();
 				}
-				else
+				ClearUpdateBoxes();
+				if (!bTerminate)
 				{
-					StatusDelegate.ExecuteIfBound(EStatus::Failed);
+					if (bOk)
+					{
+						StatusDelegate.ExecuteIfBound(EStatus::Finished);
+					}
+					else
+					{
+						StatusDelegate.ExecuteIfBound(EStatus::Failed);
+					}
+					bIsDone = true;
 				}
-				bIsDone = true;
 			}
 		}
 	}
