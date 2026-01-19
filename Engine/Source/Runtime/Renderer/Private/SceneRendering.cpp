@@ -1860,10 +1860,10 @@ void FViewInfo::SetupUniformBufferParameters(
 		ViewUniformShaderParameters.ToonProfileTextureSizeAndInvSize = FVector4f(TextureSize.X, TextureSize.Y, 1.0f / TextureSize.X, 1.0f / TextureSize.Y);
 
 		// See ToonProfile.usf for the baking/sampling description.
-		const float  ToonProfileDiffuseDitherPatternFullResolution = ViewUniformShaderParameters.ToonProfileTextureSizeAndInvSize.X;
-		const float  ToonProfileDiffuseDitherPatternBakeResolution = ToonProfileDiffuseDitherPatternFullResolution - 2.0f;
-		const float  ToonProfileDiffuseDitherPatternBakeResolutionInv = 1.0f / ToonProfileDiffuseDitherPatternBakeResolution;
-		ViewUniformShaderParameters.ToonProfileDiffuseDitherPatternSizeAndInvSize = FVector2f(ToonProfileDiffuseDitherPatternBakeResolution, ToonProfileDiffuseDitherPatternBakeResolutionInv);
+		const float  ToonProfileDitherPatternFullResolution = ViewUniformShaderParameters.ToonProfileTextureSizeAndInvSize.X;
+		const float  ToonProfileDitherPatternBakeResolution = ToonProfileDitherPatternFullResolution - 2.0f;
+		const float  ToonProfileDitherPatternBakeResolutionInv = 1.0f / ToonProfileDitherPatternBakeResolution;
+		ViewUniformShaderParameters.ToonProfileDitherPatternSizeAndInvSize = FVector2f(ToonProfileDitherPatternBakeResolution, ToonProfileDitherPatternBakeResolutionInv);
 
 		ViewUniformShaderParameters.ToonProfileTexture = Texture;
 		ViewUniformShaderParameters.ToonProfileSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();

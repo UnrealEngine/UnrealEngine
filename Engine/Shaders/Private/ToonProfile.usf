@@ -12,10 +12,16 @@ uint ToonProfileIndex;
 float DiffuseDitherPatternStrength;
 float DiffuseDitherPatternSize;
 
+float SpecularDitherPatternStrength;
+float SpecularDitherPatternSize;
+
 RWTexture2DArray<float4>	ToonProfileTexture;
 
 Texture2D<float4>			DiffuseDitherPattern;
 SamplerState				DiffuseDitherPatternSampler;
+
+Texture2D<float4>			SpecularDitherPattern;
+SamplerState				SpecularDitherPatternSampler;
 
 Buffer<float4>				DiffuseRampBufferSRV;
 Buffer<float4>				SpecularRampBufferSRV;
@@ -43,14 +49,14 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		{
 			if (PixelPos.x == 0)
 			{
-				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(DiffuseDitherPatternStrength, DiffuseDitherPatternSize, 0.0f, 0.0f);
+				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(DiffuseDitherPatternStrength, DiffuseDitherPatternSize, SpecularDitherPatternStrength, SpecularDitherPatternSize);
 			}
 			else
 			{
 				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = DefaultColor;
 			}
 		}
-		else if (PixelPos.y >= TOON_PROFILE_DIFFUSE_DITHER_Y && PixelPos.y <= uint(TOON_PROFILE_DIFFUSE_DITHER_Y + ProfileResolution))
+		else if (PixelPos.y >= TOON_PROFILE_DITHERPATTERN_Y && PixelPos.y <= uint(TOON_PROFILE_DITHERPATTERN_Y + ProfileResolution))
 		{
 		/*
 			For a Toon profile of full resolution N, we render an edge of 1 texel all around to make sure the texture is repeatable, marked `e` below.
@@ -75,7 +81,7 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			| e | e | e | e | e | e | e | e |
 		0,1 --------------------------------- 1,1
 		*/
-			const float2 FullOrigin = float2(0.0f, TOON_PROFILE_DIFFUSE_DITHER_Y);
+			const float2 FullOrigin = float2(0.0f, TOON_PROFILE_DITHERPATTERN_Y);
 			const float2 BakeOrigin = FullOrigin + 1.0f;
 
 			const float  BakeResolution = ProfileResolution - 2.0f;
@@ -84,7 +90,9 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			const float2 FullCoord  = float2(PixelPos.xy) + 0.5f.xx;
 			const float2 FullUVs    = (FullCoord - BakeOrigin) * BakeResolutionInv;
 
-			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = DiffuseDitherPattern.SampleLevel(DiffuseDitherPatternSampler, FullUVs, 0);
+			const float DiffuseDitherPatternValue  = DiffuseDitherPattern.SampleLevel (DiffuseDitherPatternSampler,  FullUVs, 0.0f).x;
+			const float SpecularDitherPatternValue = SpecularDitherPattern.SampleLevel(SpecularDitherPatternSampler, FullUVs, 0.0f).y;
+			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(DiffuseDitherPatternValue, SpecularDitherPatternValue, 0.0f, 0.0f);
 		}
 		else
 		{

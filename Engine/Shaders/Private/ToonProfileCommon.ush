@@ -29,6 +29,8 @@ struct FToonProfileEvaluateSettings
 {
 	float DiffuseDitherPatternStrength;
 	float DiffuseDitherPatternSize;
+	float SpecularDitherPatternStrength;
+	float SpecularDitherPatternSize;
 };
 
 FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfileId)
@@ -40,8 +42,10 @@ FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfile
 	float4 Data = View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0);
 
 	FToonProfileEvaluateSettings Ret;
-	Ret.DiffuseDitherPatternStrength = Data.x;
-	Ret.DiffuseDitherPatternSize = Data.y;
+	Ret.DiffuseDitherPatternStrength	= Data.x;
+	Ret.DiffuseDitherPatternSize		= Data.y;
+	Ret.SpecularDitherPatternStrength	= Data.z;
+	Ret.SpecularDitherPatternSize		= Data.w;
 	return Ret;
 }
 
@@ -55,10 +59,10 @@ float EvaluateToonProfileDiffuseDither(in float ToonProfileId, in float2 ScreenU
 
 		// See ToonProfile.usf for the baking/sampling description.
 
-		const float2 FullOrigin = float2(0.0f, TOON_PROFILE_DIFFUSE_DITHER_Y);
+		const float2 FullOrigin = float2(0.0f, TOON_PROFILE_DITHERPATTERN_Y);
 		const float2 BakeOrigin = FullOrigin + 1.0f;
 		
-		const float2 BakeCoords        = BakeOrigin + UVs * View.ToonProfileDiffuseDitherPatternSizeAndInvSize.x;
+		const float2 BakeCoords        = BakeOrigin + UVs * View.ToonProfileDitherPatternSizeAndInvSize.x;
 
 		const float3 ToonProfileCoord = float3(
 			BakeCoords.xy * View.ToonProfileTextureSizeAndInvSize.zw,
@@ -66,6 +70,31 @@ float EvaluateToonProfileDiffuseDither(in float ToonProfileId, in float2 ScreenU
 		);
 
 		return ToonProfileEvaluateSettings.DiffuseDitherPatternStrength * (View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0).x * 2.0f - 1.0f);
+	}
+	return 0.0f;
+}
+
+float EvaluateToonProfileSpecularDither(in float ToonProfileId, in float2 ScreenUV, in FToonProfileEvaluateSettings ToonProfileEvaluateSettings)
+{
+	if (ToonProfileEvaluateSettings.SpecularDitherPatternStrength > 0.0f)
+	{
+		float2 UVs = ScreenUV * (1.0f / ToonProfileEvaluateSettings.SpecularDitherPatternSize);	// Project the pattern on screen as a percentage of it.
+		UVs.y *= View.ViewSizeAndInvSize.y * View.ViewSizeAndInvSize.z;							// Make sure the pattern square shape is enforced on screen.
+		UVs = frac(UVs);																		// Pattern wrap repetition.
+
+		// See ToonProfile.usf for the baking/sampling description.
+
+		const float2 FullOrigin = float2(0.0f, TOON_PROFILE_DITHERPATTERN_Y);
+		const float2 BakeOrigin = FullOrigin + 1.0f;
+		
+		const float2 BakeCoords = BakeOrigin + UVs * View.ToonProfileDitherPatternSizeAndInvSize.x;
+
+		const float3 ToonProfileCoord = float3(
+			BakeCoords.xy * View.ToonProfileTextureSizeAndInvSize.zw,
+			ToonProfileId
+		);
+
+		return ToonProfileEvaluateSettings.SpecularDitherPatternStrength * (View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0).y * 2.0f - 1.0f);
 	}
 	return 0.0f;
 }
