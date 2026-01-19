@@ -425,6 +425,14 @@ FSlateInvalidationResult FSlateInvalidationRoot::PaintInvalidationRoot(const FSl
 		Result.bRepaintedWidgets = PaintFastPath(Context);
 	}
 
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	if (!bNeedsSlowPath)
+	{
+		// In case widgets were added during Slow Path or PrePass, we need to recheck if we can call ProcessPreUpdate
+		bNeedsSlowPath = !GetRootWidget()->SupportsInvalidationRecursive(SWidget::EInvalidationStrategy::UseCachedValue);
+	}
+#endif
+
 	// Once everything is painted and ticked, new widget (SListView, SRichBox, SScrollBox) might have created new widget in both SlowPath and FastPath
 	// It might create a 1 frame hitch because the widget is in the cached and should not.
 	if (!bNeedsSlowPath && WidgetsNeedingPreUpdate->Num() > 0)
