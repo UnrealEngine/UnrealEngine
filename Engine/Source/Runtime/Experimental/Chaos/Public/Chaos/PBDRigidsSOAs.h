@@ -12,6 +12,29 @@ namespace CVars
 	extern CHAOS_API bool bRemoveParticleFromMovingKinematicsOnDisable;
 	extern CHAOS_API bool bChaosSolverCheckParticleViews;
 }
+	
+namespace Private
+{
+	// The goal of that function is to reorder a particle view per category in place without reallocation in O(N). 
+	// The different categories should not overlap (example : kinematic vs dynamic vs static...)
+	template<typename CategoryFunc>
+	FORCEINLINE void ReorderParticleView(TArrayView<FPBDRigidParticleHandle*>& ParticlesView, const CategoryFunc& CategoryTrigger, int32& CategoryOffset)
+	{		
+		const int32 NumParticles = ParticlesView.Num();
+		for (int32 ParticleIndex = CategoryOffset; ParticleIndex < NumParticles; ++ParticleIndex)
+		{
+			if (CategoryTrigger(ParticlesView[ParticleIndex]))
+			{
+				if (ParticleIndex != CategoryOffset)
+				{
+					Swap(ParticlesView[ParticleIndex], ParticlesView[CategoryOffset]);
+				}
+				++CategoryOffset;
+			}
+		}
+	}
+}
+
 
 // A helper function to get the debug name for a particle or "UNKNOWN" when debug names are unavailable
 template<typename TParticleType>
@@ -143,10 +166,20 @@ public:
 	{
 		return ParticleToIndex.Contains(Particle);
 	}
-
-	template <typename TParticle1>
-	void Insert(const TArray<TParticle1*>& ParticlesToInsert)
+	
+	/** Check if the particle handle has a type compatible with the map array */
+	bool HasValidType(FPBDRigidParticleHandle* ParticleHandle)
 	{
+		return ParticleHandle && (ParticleHandle->GetParticleType() >= TParticleType::StaticType());
+	}
+	
+	/** Add a list of particles to the map array in O(k) */
+	void Insert(const TArrayView<FPBDRigidParticleHandle*>& ParticlesToInsert)
+	{
+		if (ParticlesToInsert.IsEmpty())
+		{
+			return;
+		}
 		TArray<bool> Contains;
 		Contains.AddZeroed(ParticlesToInsert.Num());
 
@@ -154,19 +187,22 @@ public:
 		int32 NextIdx = ParticleArray.Num();
 		for (int32 Idx = 0; Idx < ParticlesToInsert.Num(); ++Idx)
 		{
-			auto Particle = ParticlesToInsert[Idx];
-			Contains[Idx] = ParticleToIndex.Contains(Particle);
-			if (!Contains[Idx])
+			if (HasValidType(ParticlesToInsert[Idx]))
 			{
-				ParticleToIndex.Add(Particle, NextIdx++);
+				TParticleType* Particle = static_cast<TParticleType*>(ParticlesToInsert[Idx]);
+				Contains[Idx] = ParticleToIndex.Contains(Particle);
+				if (!Contains[Idx])
+				{
+					ParticleToIndex.Add(Particle, NextIdx++);
+				}
 			}
 		}
 		ParticleArray.Reserve(ParticleArray.Num() + NextIdx - ParticleArray.Num());
 		for (int32 Idx = 0; Idx < ParticlesToInsert.Num(); ++Idx)
 		{
-			if (!Contains[Idx])
+			if (!Contains[Idx] && HasValidType(ParticlesToInsert[Idx]))
 			{
-				auto Particle = ParticlesToInsert[Idx];
+				TParticleType* Particle = static_cast<TParticleType*>(ParticlesToInsert[Idx]);
 				ParticleArray.Add(Particle);
 			}
 		}
@@ -179,6 +215,34 @@ public:
 			ParticleToIndex.Add(Particle, ParticleArray.Num());
 			ParticleArray.Add(Particle);
 		}
+	}
+
+	/** Remove a list of particles from the map array in O(k) (Find, RemoveAtSwap and Remove are O(1)) */
+	void Remove(const TArrayView<FPBDRigidParticleHandle*>& ParticlesToRemove)
+	{
+		if (ParticlesToRemove.IsEmpty())
+		{
+			return;
+		}
+		for (int32 Idx = 0; Idx < ParticlesToRemove.Num(); ++Idx)
+		{
+			if (HasValidType(ParticlesToRemove[Idx]))
+			{
+				const TParticleType* Particle = static_cast<TParticleType*>(ParticlesToRemove[Idx]);
+				if (int32* IdxPtr = ParticleToIndex.Find(Particle))
+				{
+					int32 ParticleIdx = *IdxPtr;
+					ParticleArray.RemoveAtSwap(ParticleIdx, EAllowShrinking::No);
+					if (ParticleIdx < ParticleArray.Num())
+					{
+						//update swapped element with new index
+						ParticleToIndex[ParticleArray[ParticleIdx]] = ParticleIdx;
+					}
+					ParticleToIndex.Remove(Particle);
+				}
+			}
+		}
+		ParticleArray.Shrink();
 	}
 
 	void Remove(TParticleType* Particle)
@@ -415,25 +479,45 @@ public:
 	{
 		TransientDirtyMapArray.Reset();
 	}
-
-	// @todo(chaos): keep track of which views may be dirty and lazily update them
-	// rather than calling UpdateViews all the time
-	void MarkTransientDirtyParticle(FGeometryParticleHandle* Particle, const bool bUpdateViews = true)
+	void MarkTransientDirtyParticles(TArrayView<FPBDRigidParticleHandle*>& RigidParticles, const bool bUpdateViews = true)
 	{
-		if(FPBDRigidParticleHandle* Rigid =  Particle->CastToRigidParticle())
+		if (!RigidParticles.IsEmpty())
 		{
-			//if active it's already in the dirty view
-			if (!ActiveParticlesMapArray.Contains(Rigid) && !MovingKinematicsMapArray.Contains(Rigid))
-			{
-				AddToList(Rigid, TransientDirtyMapArray);
+			int32 ParticleOffset = 0;
+			
+			// The particles in [0-ParticleOffset) will be the enabled ones switching to the new state
+			Private::ReorderParticleView(RigidParticles, [this](FPBDRigidParticleHandle* RigidParticle) -> bool 
+				{ return (!ActiveParticlesMapArray.Contains(RigidParticle) && !MovingKinematicsMapArray.Contains(RigidParticle));},ParticleOffset);	
 		
-				CheckParticleViewMask(Particle);
-
+			const int32 NumTransients = ParticleOffset;
+			if (NumTransients > 0)
+			{
+				// Mark transient particles dirty
+				TArrayView<FPBDRigidParticleHandle*> TransientParticles(&RigidParticles[0], NumTransients);
+				AddToList(TransientParticles, TransientDirtyMapArray);
+			
+				for (FPBDRigidParticleHandle* Particle : TransientParticles)
+				{
+					CheckParticleViewMask(Particle);
+				}
+			
 				if (bUpdateViews)
 				{
 					UpdateViews();
 				}
 			}
+		}
+	}
+	
+
+	// @todo(chaos): keep track of which views may be dirty and lazily update them
+	// rather than calling UpdateViews all the time
+	void MarkTransientDirtyParticle(FGeometryParticleHandle* GeometryParticle, const bool bUpdateViews = true)
+	{
+		if(FPBDRigidParticleHandle* RigidParticle =  GeometryParticle->CastToRigidParticle())
+		{
+			TArrayView<FPBDRigidParticleHandle*> RigidParticles(&RigidParticle, 1);
+			MarkTransientDirtyParticles(RigidParticles, bUpdateViews);
 		}
 	}
 
@@ -691,127 +775,248 @@ public:
 		UpdateViews();
 	}
 
-	void SetDynamicParticleSOA(FPBDRigidParticleHandle* Particle)
+	template<typename T, int d>
+	void MoveParticlesToSOA(TArrayView<FPBDRigidParticleHandle*>& RigidParticles, TGeometryParticles<T, d>& ToSOA)
 	{
-		const EObjectStateType State = Particle->ObjectState();
-
-		if (Particle->Disabled())
+		if (!RigidParticles.IsEmpty() && RigidParticles[0])
 		{
-			Particle->MoveToSOA(*DynamicDisabledParticles);
-			RemoveFromActiveArray(Particle->CastToRigidParticle(), /*bStillDirty=*/ false);
-			if (CVars::bRemoveParticleFromMovingKinematicsOnDisable)
+			int32 ParticleOffset = 0;
+			TGeometryParticles<T, d>* FromSOA = RigidParticles[0]->GeometryParticles;
+			
+			// Only allocation in the SetObjectState pipeline but we need to transfer particles->indices anyway
+			TArray<int32> ParticleIndices;
+			ParticleIndices.Init(0, RigidParticles.Num());
+			
+			while (ParticleOffset < RigidParticles.Num())
 			{
-				RemoveFromList(Particle, MovingKinematicsMapArray);
+				const uint32 PreviousOffset = ParticleOffset;
+			
+				// Reorder all the particles that have the same SOA as the FromSOA among the remaining ones 
+				// [ParticleOffset+1...RigidParticles.Num()] and push them at the front of the array
+				Private::ReorderParticleView(RigidParticles, [&FromSOA](FPBDRigidParticleHandle* RigidParticle) -> bool
+					{
+						return RigidParticle && (RigidParticle->GeometryParticles == FromSOA);
+					}, ParticleOffset);
+				
+				if (FromSOA != &ToSOA)
+				{
+					// Fill partially the particle indices that we want to move to the target SOA
+					for (int32 ViewIndex = PreviousOffset; ViewIndex < ParticleOffset; ++ViewIndex)
+					{
+						ParticleIndices[ViewIndex] = RigidParticles[ViewIndex]->ParticleIdx;
+					}
+					// Build the particle indices view used to update the SOAs
+					const int32 NumParticles = ParticleOffset - PreviousOffset;
+					TArrayView<int32> IndicesView(&ParticleIndices[PreviousOffset], NumParticles);
+					
+					// For each SOA move the particles to the target SOA
+					uint32 OffsetIndex = ToSOA.Size();
+					FromSOA->MoveToOtherParticles(IndicesView, ToSOA);
+					check(ToSOA.Size() == (OffsetIndex + NumParticles))
+	
+					// Update the particle indices for the removed/added particles
+					for(int32 GeometryIndex : IndicesView)
+					{
+						// Particles that have been moved with the swap should be updated with the right index
+						if (static_cast<uint32>(GeometryIndex) < FromSOA->Size())
+						{
+							FromSOA->Handle(GeometryIndex)->ParticleIdx = GeometryIndex;
+						}
+						// Particles SOA index and mask are updated
+						if(OffsetIndex < ToSOA.Size())
+						{ 
+							ToSOA.Handle(OffsetIndex)->ParticleIdx = OffsetIndex;
+							ToSOA.Handle(OffsetIndex)->GeometryParticles = &ToSOA;
+							
+							ToSOA.ListMask(OffsetIndex) &= ~FromSOA->GetContainerListMask();
+							ToSOA.ListMask(OffsetIndex) |= ToSOA.GetContainerListMask();
+						}
+						++OffsetIndex;
+					}
+				}
+				if (ParticleOffset < RigidParticles.Num())
+				{
+					FromSOA = RigidParticles[ParticleOffset]->GeometryParticles;
+				}
 			}
 		}
-		else
+	}
+	
+	/** Update active particles SOAs, list and views */
+	void UpdateActiveParticlesSOA(TArrayView<FPBDRigidParticleHandle*>& RigidParticles, const EObjectStateType ObjectState, int32& ParticleOffset)
+	{	
+		ParticleOffset = 0;
+		
+		// The particles in [0-ParticleOffset) will be the disabled one whereas the [ParticleOffset,NumParticles) will be the enabled
+		Private::ReorderParticleView(RigidParticles, [](FPBDRigidParticleHandle* RigidParticle) -> bool 
+			{ return RigidParticle && RigidParticle->Disabled(); },ParticleOffset);
+		
+		const int32 NumDisabled = ParticleOffset;
+		if (NumDisabled > 0)
 		{
-			if (Particle->ObjectState() != EObjectStateType::Dynamic)
+			TArrayView<FPBDRigidParticleHandle*> DisabledParticles(&RigidParticles[0], NumDisabled);
+			
+			RemoveFromActiveArray(DisabledParticles, /*bStillDirty=*/ false);
+			if (CVars::bRemoveParticleFromMovingKinematicsOnDisable)
 			{
-				RemoveFromActiveArray(Particle->CastToRigidParticle(), /*bStillDirty=*/true);
+				RemoveFromList(DisabledParticles, MovingKinematicsMapArray);
+			}
+		}
+		
+		const int32 NumEnabled= RigidParticles.Num()-ParticleOffset;
+		if (NumEnabled > 0)
+		{
+			TArrayView<FPBDRigidParticleHandle*> EnabledParticles(&RigidParticles[ParticleOffset], NumEnabled);
+			if (ObjectState != EObjectStateType::Dynamic)
+			{
+				RemoveFromActiveArray(EnabledParticles, /*bStillDirty=*/true);
 			}
 			else
 			{
-				AddToActiveArray(Particle->CastToRigidParticle());
+				AddToActiveArray(EnabledParticles);
 			}
 
-			if (Particle->ObjectState() != EObjectStateType::Kinematic)
+			if (ObjectState != EObjectStateType::Kinematic)
 			{
-				RemoveFromList(Particle, MovingKinematicsMapArray);
+				RemoveFromList(EnabledParticles, MovingKinematicsMapArray);
 			}
+		}
+	}
+	/** Function to be executed after the particles are moved to the dynamic/clustered SOAs */
+	void PostMoveParticlesSOA(TArrayView<FPBDRigidParticleHandle*>& RigidParticles, const bool bUpdateViews)
+	{
+		// Check if the view mask is correct only for no shipping build
+		for(FPBDRigidParticleHandle* RigidParticle : RigidParticles)
+		{ 
+			CheckParticleViewMask(RigidParticle);
+		}
 
-			if (Particle->Type == EParticleType::Clustered)
+		// Update the views if necessary
+		if(bUpdateViews)
+		{ 
+			UpdateViews();
+		}
+	}
+
+	/** Update dynamic particles SOAs, list and views */
+	void SetDynamicParticlesSOA(TArrayView<FPBDRigidParticleHandle*>& RigidParticles, const EObjectStateType ObjectState, const bool bUpdateViews)
+	{
+        int32 ParticleOffset = 0;
+		
+		// Update the active particles SOA
+		UpdateActiveParticlesSOA(RigidParticles, ObjectState, ParticleOffset);
+		
+		const int32 NumDisabled = ParticleOffset;
+		if (NumDisabled > 0)
+		{
+			// For disabled particles move them into the dynamic disabled SOA
+			TArrayView<FPBDRigidParticleHandle*> DisabledParticles(&RigidParticles[0], NumDisabled);
+			MoveParticlesToSOA(DisabledParticles, *DynamicDisabledParticles);
+		}
+		
+		const int32 NumEnabled = RigidParticles.Num()-ParticleOffset;
+		if (NumEnabled > 0)
+		{
+			TArrayView<FPBDRigidParticleHandle*> EnabledParticles(&RigidParticles[ParticleOffset], NumEnabled);
+			// For enabled particles move to dynamic/kinematic SOA. No sleeping/static ones so default to dynamic.
+			switch (ObjectState)
 			{
-				Particle->MoveToSOA(*ClusteredParticles);
-				if (bResimulating)
-				{
-					RemoveFromList(Particle, ResimDynamicKinematicParticles);
-					AddToList(Particle, ResimDynamicParticles);
-				}
-			}
-			else if (Particle->Type == EParticleType::GeometryCollection)
-			{
-				Particle->MoveToSOA(*GeometryCollectionParticles);
-				if (bResimulating)
-				{
-					RemoveFromList(Particle, ResimDynamicKinematicParticles);
-					AddToList(Particle, ResimDynamicParticles);
-				}
-			}
-			else
-			{
-				// Move to appropriate dynamic SOA
-				switch (State)
-				{
 				case EObjectStateType::Kinematic:
-					Particle->MoveToSOA(*DynamicKinematicParticles);
+					MoveParticlesToSOA(EnabledParticles, *DynamicKinematicParticles);
 					if (bResimulating)
 					{
-						RemoveFromList(Particle, ResimDynamicParticles);
-						AddToList(Particle, ResimDynamicKinematicParticles);
+						RemoveFromList(EnabledParticles, ResimDynamicParticles);
+						AddToList(EnabledParticles, ResimDynamicKinematicParticles);
 					}
 					break;
 
 				case EObjectStateType::Dynamic:
-					Particle->MoveToSOA(*DynamicParticles);
+				default : // TODO: Special SOAs for sleeping and static particles?
+					MoveParticlesToSOA(EnabledParticles, *DynamicParticles);
 					if (bResimulating)
 					{
-						RemoveFromList(Particle, ResimDynamicKinematicParticles);
-						AddToList(Particle, ResimDynamicParticles);
+						RemoveFromList(EnabledParticles, ResimDynamicKinematicParticles);
+						AddToList(EnabledParticles, ResimDynamicParticles);
 					}
 					break;
-
-				default:
-					// TODO: Special SOAs for sleeping and static particles?
-					Particle->MoveToSOA(*DynamicParticles);
-					if (bResimulating)
-					{
-						RemoveFromList(Particle, ResimDynamicKinematicParticles);
-						AddToList(Particle, ResimDynamicParticles);
-					}
-					break;
-				}
 			}
 		}
+		PostMoveParticlesSOA(RigidParticles, bUpdateViews);
+	}
 
-		CheckParticleViewMask(Particle);
+	/** Update dynamic particle SOAs, list and views */
+	void SetDynamicParticleSOA(FPBDRigidParticleHandle* RigidParticle)
+	{
+		if (RigidParticle)
+		{
+			TArrayView<FPBDRigidParticleHandle*> RigidParticles(&RigidParticle, 1);
+			SetDynamicParticlesSOA(RigidParticles, RigidParticle->ObjectState(), true);
+		}
+	}
+	
+	template<typename SOAType>
+	void UpdateClusteredParticlesSOA(TArrayView<FPBDRigidParticleHandle*>& RigidParticles, 
+		const EObjectStateType ObjectState, SOAType& ClusteredSOA, int32& ParticleOffset)
+	{
+		MoveParticlesToSOA(RigidParticles, ClusteredSOA);
 
-		UpdateViews();
+		if (bResimulating)
+		{
+			RemoveFromList(RigidParticles, ResimDynamicKinematicParticles);
+			AddToList(RigidParticles, ResimDynamicParticles);
+		}
+		
+		ParticleOffset = 0;
+		UpdateActiveParticlesSOA(RigidParticles, ObjectState, ParticleOffset);
+	}
+
+	/** Update clustered particle SOAs, list and views */
+	void SetClusteredParticlesSOA(TArrayView<FPBDRigidParticleHandle*>& RigidParticles, const EObjectStateType ObjectState, const bool bUpdateViews, const bool bIsSleeping = false)
+	{
+		int32 ParticleOffset = 0;
+		
+		// The particles in [0-ParticleOffset) will be the geometry collection ones one whereas the [ParticleOffset,NumParticles) will be the others
+		Private::ReorderParticleView(RigidParticles, [](FPBDRigidParticleHandle* RigidParticle) -> bool 
+			{ return RigidParticle && (RigidParticle->CastToGeometryCollection() != nullptr);}, ParticleOffset); 
+	
+		const int32 NumGeometryCollection = ParticleOffset;
+		if (NumGeometryCollection)
+		{
+			TArrayView<FPBDRigidParticleHandle*> GCParticles(&RigidParticles[0], NumGeometryCollection);
+			UpdateClusteredParticlesSOA(GCParticles, ObjectState, *GeometryCollectionParticles, ParticleOffset);
+			RemoveGeometryCollectionParticles(GCParticles);
+			
+			const int32 NumEnabled = GCParticles.Num() - ParticleOffset;
+			if (NumEnabled > 0)
+			{
+				TArrayView<FPBDRigidParticleHandle*> EnabledParticles(&GCParticles[ParticleOffset], NumEnabled);
+				InsertGeometryCollectionParticles(EnabledParticles, false, false, ObjectState);	
+			}		
+		}
+	
+		const int32 NumClustered = RigidParticles.Num()-NumGeometryCollection;
+		if (NumClustered)
+		{
+			TArrayView<FPBDRigidParticleHandle*> CLParticles(&RigidParticles[NumGeometryCollection], NumClustered);
+			UpdateClusteredParticlesSOA(CLParticles, ObjectState, *ClusteredParticles, ParticleOffset);
+			RemoveClusteredParticles(CLParticles);
+			
+			const int32 NumEnabled = CLParticles.Num() - ParticleOffset;
+			if (NumEnabled > 0)
+			{
+				TArrayView<FPBDRigidParticleHandle*> EnabledParticles(&CLParticles[ParticleOffset], NumEnabled);
+				InsertClusteredParticles(EnabledParticles, false, ObjectState);	
+			}		
+		}
+		PostMoveParticlesSOA(RigidParticles, bUpdateViews);
 	}
 
 	void SetClusteredParticleSOA(FPBDRigidClusteredParticleHandle* ClusteredParticle)
 	{
-		if (ClusteredParticle->ObjectState() != EObjectStateType::Kinematic)
-		{
-			RemoveFromList(ClusteredParticle, MovingKinematicsMapArray);
-		}
-
-		if (TPBDGeometryCollectionParticleHandle<FReal, 3>* GCParticle = ClusteredParticle->CastToGeometryCollection())
-		{
-			// Geometry collection particles have their own arrays which are also included in the active view
-			RemoveGeometryCollectionParticle(GCParticle);
-			InsertGeometryCollectionParticle(GCParticle);
-		}
-		else 
-		{ 
-			check(ClusteredParticle->GetParticleType() != Chaos::EParticleType::GeometryCollection);
-			RemoveClusteredParticle(ClusteredParticle);
-			InsertClusteredParticle(ClusteredParticle);
-		}
-
-		// Cluster particle must go in the active array because the Cluster arrays are not in the active view
-		if (ClusteredParticle->ObjectState() != EObjectStateType::Dynamic || ClusteredParticle->Disabled())
-		{
-			RemoveFromActiveArray(ClusteredParticle->CastToRigidParticle(), /*bStillDirty=*/true);
-		}
-		else
-		{
-			AddToActiveArray(ClusteredParticle->CastToRigidParticle());
-		}
-
-		CheckParticleViewMask(ClusteredParticle);
+		FPBDRigidParticleHandle* RigidParticle = static_cast<FPBDRigidParticleHandle*>(ClusteredParticle);
+		TArrayView<FPBDRigidParticleHandle*> RigidParticles(&RigidParticle, 1);
 		
-		UpdateViews();
+		SetClusteredParticlesSOA(RigidParticles, ClusteredParticle->ObjectState(), true, ClusteredParticle->Sleeping());
 	}
 
 	void MarkMovingKinematic(FKinematicGeometryParticleHandle* Particle)
@@ -972,38 +1177,53 @@ public:
 	const TArray<FPBDGeometryCollectionParticleHandle*>& GetSleepingGeometryCollectionArray() const { return SleepingGeometryCollectionArray.GetArray(); }
 	const TArray<FPBDGeometryCollectionParticleHandle*>& GetDynamicGeometryCollectionArray() const { return DynamicGeometryCollectionArray.GetArray(); }
 
-	void InsertGeometryCollectionParticle(TPBDGeometryCollectionParticleHandle<FReal, 3>* GCParticle)
+	void InsertGeometryCollectionParticles(const TArrayView<FPBDRigidParticleHandle*>& RigidParticles, const bool bIsDisabled, const bool bIsSleeping, const EObjectStateType ObjectState)
 	{
-		if (!GCParticle->Disabled())
+		if (!bIsDisabled)
 		{
-			const Chaos::EObjectStateType State = GCParticle->Sleeping() ? Chaos::EObjectStateType::Sleeping : GCParticle->ObjectState();
+			const Chaos::EObjectStateType State = bIsSleeping ? Chaos::EObjectStateType::Sleeping : ObjectState;
 			switch (State)
 			{
-			case EObjectStateType::Uninitialized:
-				ensure(false); // we should probably not be here 
-				break;
-			case EObjectStateType::Static:
-				AddToList(GCParticle, StaticGeometryCollectionArray);
-				break;
-			case EObjectStateType::Kinematic:
-				AddToList(GCParticle, KinematicGeometryCollectionArray);
-				break;
-			case EObjectStateType::Dynamic:
-				AddToList(GCParticle, DynamicGeometryCollectionArray);
-				break;
-			case EObjectStateType::Sleeping:
-				AddToList(GCParticle, SleepingGeometryCollectionArray);
-				break;
+				case EObjectStateType::Uninitialized:
+					ensure(false); // we should probably not be here 
+					break;
+				case EObjectStateType::Static:
+					AddToList(RigidParticles, StaticGeometryCollectionArray);
+					break;
+				case EObjectStateType::Kinematic:
+					AddToList(RigidParticles, KinematicGeometryCollectionArray);
+					break;
+				case EObjectStateType::Dynamic:
+					AddToList(RigidParticles, DynamicGeometryCollectionArray);
+					break;
+				case EObjectStateType::Sleeping:
+					AddToList(RigidParticles, SleepingGeometryCollectionArray);
+					break;
+				default : 
+					break;
 			}
 		}
 	}
 
+	void InsertGeometryCollectionParticle(TPBDGeometryCollectionParticleHandle<FReal, 3>* GCParticle)
+	{
+		FPBDRigidParticleHandle* RigidParticle = static_cast<FPBDRigidParticleHandle*>(GCParticle);
+		InsertGeometryCollectionParticles(MakeArrayView<FPBDRigidParticleHandle*>(&RigidParticle, 1), 
+			GCParticle->Disabled(), GCParticle->Sleeping(), GCParticle->ObjectState());
+	}
+
+	void RemoveGeometryCollectionParticles(const TArrayView<FPBDRigidParticleHandle*>& GCParticles)
+	{
+		RemoveFromList(GCParticles, StaticGeometryCollectionArray);
+		RemoveFromList(GCParticles, KinematicGeometryCollectionArray);
+		RemoveFromList(GCParticles, SleepingGeometryCollectionArray);
+		RemoveFromList(GCParticles, DynamicGeometryCollectionArray);
+	}
+
 	void RemoveGeometryCollectionParticle(TPBDGeometryCollectionParticleHandle<FReal, 3>* GCParticle)
 	{
-		RemoveFromList(GCParticle, StaticGeometryCollectionArray);
-		RemoveFromList(GCParticle, KinematicGeometryCollectionArray);
-		RemoveFromList(GCParticle, SleepingGeometryCollectionArray);
-		RemoveFromList(GCParticle, DynamicGeometryCollectionArray);
+		FPBDRigidParticleHandle* RigidParticle = static_cast<FPBDRigidParticleHandle*>(GCParticle);
+		RemoveGeometryCollectionParticles(MakeArrayView<FPBDRigidParticleHandle*>(&RigidParticle, 1));
 	}
 
 	const auto& GetClusteredParticles() const { return *ClusteredParticles; }
@@ -1029,21 +1249,10 @@ private:
 
 	// Initialize the list mask for all particle containers and lists
 	CHAOS_API void SetContainerListMasks();
-
-	// Add a particle to the specified SOA/List and update its ListMask
-	template<typename TListType, typename TParticleHandleType>
-	void AddToList(TParticleHandleType* Particle, TListType& List)
-	{
-		//if (!Particle->IsInAnyList(List.GetContainerListMask()))
-		{
-			Particle->AddToLists(List.GetContainerListMask());
-			List.Insert(Particle);
-		}
-	}
-
+	
 	// Add a set of particles to the specified SOA/List and update their ListMasks
 	template<typename TListType, typename TParticleHandleType>
-	void AddToList(const TArray<TParticleHandleType*> Particles, TListType& List)
+	void AddToList(const TArrayView<TParticleHandleType*> Particles, TListType& List)
 	{
 		check(List.GetContainerListMask() != EGeometryParticleListMask::None);
 
@@ -1054,17 +1263,33 @@ private:
 		List.Insert(Particles);
 	}
 
+	// Add a particle to the specified SOA/List and update its ListMask
+	template<typename TListType, typename TParticleHandleType>
+	void AddToList(TParticleHandleType* Particle, TListType& List)
+	{
+		AddToList(MakeArrayView<TParticleHandleType*>(&Particle, 1), List);
+	}
+	
+	// Remove a set of particles from the specified SOA/List and update their ListMask
+	template<typename TListType, typename TParticleHandleType>
+	void RemoveFromList(const TArrayView<TParticleHandleType*>& Particles, TListType& List)
+	{
+		check(List.GetContainerListMask() != EGeometryParticleListMask::None);
+
+		for (TParticleHandleType* Particle : Particles)
+		{
+			Particle->RemoveFromLists(List.GetContainerListMask());
+		}
+		List.Remove(Particles);
+	}
+
 	// Remove a particle from the specified SOA/List and update its ListMask
 	template<typename TListType, typename TParticleHandleType>
 	void RemoveFromList(TParticleHandleType* Particle, TListType& List)
 	{
 		check(List.GetContainerListMask() != EGeometryParticleListMask::None);
-
-		//if (Particle->IsInAnyList(List.GetContainerListMask()))
-		{
-			Particle->RemoveFromLists(List.GetContainerListMask());
-			List.Remove(Particle);
-		}
+		Particle->RemoveFromLists(List.GetContainerListMask());
+		List.Remove(Particle);
 	}
 
 	// Check that the particles in an SOA have the appropriate bit set in their ListMask
@@ -1145,7 +1370,7 @@ private:
 		return ReturnHandles;
 	}
 	
-	void AddToActiveArray(const TArray<FPBDRigidParticleHandle*>& Particles)
+	void AddToActiveArray(const TArrayView<FPBDRigidParticleHandle*>& Particles)
 	{
 		AddToList(Particles, ActiveParticlesMapArray);
 
@@ -1163,40 +1388,47 @@ private:
 
 	void AddToActiveArray(FPBDRigidParticleHandle* Particle)
 	{
-		AddToList(Particle, ActiveParticlesMapArray);
-
-		if (bResimulating)
-		{
-			AddToList(Particle, ResimActiveParticlesMapArray);
-		}
-
-		//dirty contains Active so make sure no duplicates
-		RemoveFromList(Particle, TransientDirtyMapArray);
+		TArrayView<FPBDRigidParticleHandle*> RigidParticles(&Particle, 1);
+		AddToActiveArray(RigidParticles);
 	}
 
-	void RemoveFromActiveArray(FPBDRigidParticleHandle* Particle, bool bStillDirty)
+	void RemoveFromActiveArray(TArrayView<FPBDRigidParticleHandle*>& RigidParticles, bool bStillDirty)
 	{
-		RemoveFromList(Particle, ActiveParticlesMapArray);
+		RemoveFromList(RigidParticles, ActiveParticlesMapArray);
 
 		if (bResimulating)
 		{
-			RemoveFromList(Particle, ResimActiveParticlesMapArray);
+			RemoveFromList(RigidParticles, ResimActiveParticlesMapArray);
 		}
 
-		if(bStillDirty)
+		if (bStillDirty)
 		{
-			if(!MovingKinematicsMapArray.Contains(Particle))
-			{ 
-				//no longer active, but still dirty
-				AddToList(Particle, TransientDirtyMapArray);
+			int32 ParticleOffset = 0;
+			
+			// The particles in [0-ParticleOffset) will be the enabled ones switching to the new state
+			Private::ReorderParticleView(RigidParticles, [this](FPBDRigidParticleHandle* RigidParticle) -> bool 
+				{ return !MovingKinematicsMapArray.Contains(RigidParticle);},ParticleOffset);	
+		
+			const int32 NumTransients = ParticleOffset;
+			if (NumTransients > 0)
+			{
+				// Mark transient particles dirty
+				TArrayView<FPBDRigidParticleHandle*> TransientParticles(&RigidParticles[0], NumTransients);
+				AddToList(TransientParticles, TransientDirtyMapArray);
 			}
 		}
 		else
 		{
 			//might have already been removed from active from a previous call
 			//but now removing and don't want it dirty either
-			RemoveFromList(Particle, TransientDirtyMapArray);
+			RemoveFromList(RigidParticles, TransientDirtyMapArray);
 		}
+	}
+
+	void RemoveFromActiveArray(FPBDRigidParticleHandle* Particle, bool bStillDirty)
+	{
+		TArrayView<FPBDRigidParticleHandle*> RigidParticles(&Particle, 1);
+		RemoveFromActiveArray(RigidParticles, bStillDirty);
 	}
 	
 	//should be called whenever particles are added / removed / reordered
@@ -1204,40 +1436,60 @@ private:
 
 	void InsertClusteredParticle(FPBDRigidClusteredParticleHandle* ClusteredParticle)
 	{
-		if (!ClusteredParticle->Disabled())
-		{
-			switch (ClusteredParticle->ObjectState())
-			{
-			case EObjectStateType::Uninitialized:
-				ensure(false); // we should probably not be here 
-				break;
-			case EObjectStateType::Static:
-				AddToList(ClusteredParticle, StaticClusteredMapArray);
-				break;
-			case EObjectStateType::Kinematic:
-				AddToList(ClusteredParticle, KinematicClusteredMapArray);
-				break;
-			case EObjectStateType::Dynamic:
-			case EObjectStateType::Sleeping:
-				AddToList(ClusteredParticle, DynamicClusteredMapArray);
-				break;
-			}
-		}
+		FPBDRigidParticleHandle* RigidParticle = static_cast<FPBDRigidParticleHandle*>(ClusteredParticle);
+		TArrayView<FPBDRigidParticleHandle*> ClusteredParticlesView(&RigidParticle, 1);
+		
+		InsertClusteredParticles(ClusteredParticlesView, ClusteredParticle->Disabled(), ClusteredParticle->ObjectState());
 	}
 
-	void InsertClusteredParticles(const TArray<FPBDRigidClusteredParticleHandle*>& ClusteredParticleArray)
+	void InsertClusteredParticles(const TArray<FPBDRigidClusteredParticleHandle*>& Particles)
 	{
-		for (FPBDRigidClusteredParticleHandle* ClusteredParticle : ClusteredParticleArray)
+		// We still need to loop over each particle since each one of them could have different object state 
+		// and could potentially be disabled
+		for (FPBDRigidClusteredParticleHandle* ClusteredParticle : Particles)
 		{
 			InsertClusteredParticle(ClusteredParticle);
 		}
 	}
 
+	void InsertClusteredParticles(const TArrayView<FPBDRigidParticleHandle*>& RigidParticles, const bool bIsDisabled, const EObjectStateType ObjectState)
+	{
+		if (!bIsDisabled)
+		{
+			switch (ObjectState)
+			{
+				case EObjectStateType::Uninitialized:
+					ensure(false); // we should probably not be here 
+					break;
+				case EObjectStateType::Static:
+					AddToList(RigidParticles, StaticClusteredMapArray);
+					break;
+				case EObjectStateType::Kinematic:
+					AddToList(RigidParticles, KinematicClusteredMapArray);
+					break;
+				case EObjectStateType::Dynamic:
+				case EObjectStateType::Sleeping:
+					AddToList(RigidParticles, DynamicClusteredMapArray);
+					break;
+				default : 
+					break;
+			}
+		}
+	}
+
 	void RemoveClusteredParticle(FPBDRigidClusteredParticleHandle* ClusteredParticle)
 	{
-		RemoveFromList(ClusteredParticle, StaticClusteredMapArray);
-		RemoveFromList(ClusteredParticle, KinematicClusteredMapArray);
-		RemoveFromList(ClusteredParticle, DynamicClusteredMapArray);
+		FPBDRigidParticleHandle* RigidParticle = static_cast<FPBDRigidParticleHandle*>(ClusteredParticle);
+		TArrayView<FPBDRigidParticleHandle*> ClusteredParticlesView(&RigidParticle, 1);
+		
+		RemoveClusteredParticles(ClusteredParticlesView);
+	}
+
+	void RemoveClusteredParticles(const TArrayView<FPBDRigidParticleHandle*>& RigidParticles)
+	{
+		RemoveFromList(RigidParticles, StaticClusteredMapArray);
+		RemoveFromList(RigidParticles, KinematicClusteredMapArray);
+		RemoveFromList(RigidParticles, DynamicClusteredMapArray);
 	}
 
 	//Organized by SOA type

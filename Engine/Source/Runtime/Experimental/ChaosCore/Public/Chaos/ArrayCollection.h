@@ -3,6 +3,7 @@
 
 #include "Chaos/Array.h"
 #include "Chaos/ArrayCollectionArrayBase.h"
+#include "Chaos/ArrayCollectionArray.h"
 
 namespace Chaos
 {
@@ -143,6 +144,72 @@ protected:
 		}
 		++Other.MSize;
 		--MSize;
+	}
+	/** Move collection data from one array to another one */
+	void MoveToOtherArrayCollection(const TArrayView<int32>& Indices, TArrayCollection& Other)
+	{
+		if (Indices.Num() <= static_cast<int32>(MSize))
+		{
+			for(int32 Index : Indices)
+			{
+				if (static_cast<uint32>(Index) >= MSize)
+				{
+					return;
+				}
+			}
+			if(MArrays.Num() == Other.MArrays.Num())
+			{ 
+				bool bCanAddIndices = false;
+
+				// For each collection arrays add data to the new array
+				for (int32 ArrayIdx = 0; ArrayIdx < MArrays.Num(); ++ArrayIdx)
+				{
+					if(MArrays[ArrayIdx] && Other.MArrays[ArrayIdx])
+					{ 
+						MArrays[ArrayIdx]->MoveToOtherArray(Indices, *Other.MArrays[ArrayIdx], false);
+						bCanAddIndices = true;
+					}
+				}
+				// Update the old collection size if at least one array has been moved
+				if(bCanAddIndices)
+				{
+					Other.MSize += Indices.Num();
+				}
+			}
+				
+			// For each collection arrays remove data from the old array
+			RemoveAtSwapLambda(static_cast<uint32>(MSize), Indices, [this](const int32 RemovedIndex)
+			{
+				// Lambda function to remove at swap the data for a given index
+				for (int32 ArrayIdx = 0; ArrayIdx < MArrays.Num(); ++ArrayIdx)
+				{
+					if(MArrays[ArrayIdx])
+					{ 
+						// The remove at swap from the TArrayCollectionArray is not shrinking the array which is 
+						// necessary for the algorithm to work. Array could potentially be shrinked just after.
+						MArrays[ArrayIdx]->RemoveAtSwap(RemovedIndex);
+							
+					}
+				}
+			});
+
+			bool bCanRemoveIndices = false;
+
+			// Lambda function to shrink the collection arrays a the end of removal
+			for (int32 ArrayIdx = 0; ArrayIdx < MArrays.Num(); ++ArrayIdx)
+			{
+				if(MArrays[ArrayIdx])
+				{ 
+					MArrays[ArrayIdx]->Shrink();
+					bCanRemoveIndices = true;
+				}
+			}
+			// Update the new collection size if at least one array has been moved
+			if(bCanRemoveIndices)
+			{
+				MSize -= Indices.Num();
+			}
+		}
 	}
 
 private:

@@ -2266,6 +2266,18 @@ private:
 	// Properties for EResimFrameValidation::IslandValidation logic
 	TArray<const Private::FPBDIsland*> IslandValidationIslands;
 	TArray<const FGeometryParticleHandle*> IslandValidationIslandParticles;
+	
+	/** Frozen dynamic particle handles to be used when unfreezing  */
+	TArray<FPBDRigidParticleHandle*> FrozenDynamicHandles;
+	
+	/** Frozen sleeping particle handles to be used when unfreezing  */
+	TArray<FPBDRigidParticleHandle*> FrozenSleepingHandles;
+	
+	/** Frozen static particle handles to be used when unfreezing  */
+	TArray<FPBDRigidParticleHandle*> FrozenStaticHandles;
+	
+	/** Frozen kinematic particle handles to be used when unfreezing  */
+	TArray<FPBDRigidParticleHandle*> FrozenKinematicHandles;
 
 	TSet<const FGeometryParticleHandle*> ParticlesToForceResimAsFollower;
 

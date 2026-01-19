@@ -33,7 +33,7 @@ namespace Chaos
 		static FAutoConsoleVariableRef CVarBubbleResimEnableCheapFreeze(
 			TEXT("p.Chaos.BubbleResim.EnableCheapFreeze"),
 			BubbleResimEnableCheapFreeze,
-			TEXT("Use SetObjectStateLowLevel instead of going through the evolution to modify the object state, to freeze/unfreeze a particle"));
+			TEXT("Use batched SetObjectState version instead of going through every single particles to modify the object state, to freeze/unfreeze a particle"));
 
 		float BubbleResimExtraSweptDistance = 10.0f;
 		static FAutoConsoleVariableRef CVarBubbleResimExtraSweptDistance(
@@ -671,29 +671,37 @@ void FRewindData::FreezeParticlesOutsideResimBubbles()
 	}
 
 	FrozenParticles.Reserve(ParticlesToFreezeInResim.Num());
+
+	TArray<FPBDRigidParticleHandle*> ParticleHandles;
+	if (Chaos::ResimConsoleVars::BubbleResimEnableCheapFreeze)
+	{
+		ParticleHandles.Reserve(ParticlesToFreezeInResim.Num());
+	}
+	const EObjectStateType FrozenObjectState = (ResimConsoleVars::BubbleResimFreezeMode == 0) ? EObjectStateType::Static : EObjectStateType::Kinematic;
 	for (int32 ParticleToFreezeIndex = 0; ParticleToFreezeIndex < ParticlesToFreezeInResim.Num(); ++ParticleToFreezeIndex)
 	{
 		FPBDRigidParticleHandle* RigidParticleHandle = ParticlesToFreezeInResim[ParticleToFreezeIndex];
 		if (IPhysicsProxyBase* PhysicsProxy = RigidParticleHandle->PhysicsProxy())
 		{
 			FrozenParticles.Add({PhysicsProxy, RigidParticleHandle->ObjectState()});
-		}
-		EObjectStateType FrozenObjectState = (ResimConsoleVars::BubbleResimFreezeMode == 0) ? EObjectStateType::Static : EObjectStateType::Kinematic;
-		if (Chaos::ResimConsoleVars::BubbleResimEnableCheapFreeze)
-		{
-			RigidParticleHandle->SetObjectStateLowLevel(FrozenObjectState);
-		}
-		else
-		{
-			// This is too slow, e.g. it calls UpdateViews every time, but it might be more correct
-			// TODO: extract the minimum of what's needed from SetParticleObjectState
-			Evolution->SetParticleObjectState(RigidParticleHandle, FrozenObjectState); 
+
+			if (Chaos::ResimConsoleVars::BubbleResimEnableCheapFreeze)
+			{
+				ParticleHandles.Add(RigidParticleHandle);
+			}
+			else
+			{
+				// This is too slow, e.g. it calls UpdateViews every time, but it might be more correct
+				// TODO: extract the minimum of what's needed from SetParticleObjectState
+				Evolution->SetParticleObjectState(RigidParticleHandle, FrozenObjectState); 
+			}
 		}
 	}
 	if (Chaos::ResimConsoleVars::BubbleResimEnableCheapFreeze)
 	{
-		QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_UpdateDirtyViews);
-		Evolution->GetParticles().UpdateDirtyViews();
+		QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_UpdateObjectsState);
+		TArrayView<FPBDRigidParticleHandle*> DynamicParticles(ParticleHandles.GetData(), ParticleHandles.Num());
+		Evolution->SetParticlesObjectState(DynamicParticles, FrozenObjectState, true);
 	}
 }
 
@@ -705,9 +713,18 @@ void FRewindData::UnfreezeParticlesOutsideResimBubbles()
 	}
 	
 	FPBDRigidsEvolution* Evolution = Solver->GetEvolution();
+	
 	// Revert to pre-resim object state
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_RevertObjectState);
+		
+		if(Chaos::ResimConsoleVars::BubbleResimEnableCheapFreeze)
+		{
+			FrozenDynamicHandles.Reset(FrozenParticles.Num());
+			FrozenSleepingHandles.Reset(FrozenParticles.Num());
+			FrozenStaticHandles.Reset(FrozenParticles.Num());
+			FrozenKinematicHandles.Reset(FrozenParticles.Num());
+		}
 		for (TPair<Chaos::FPhysicsProxyHandle, EObjectStateType>& FrozenParticle : FrozenParticles)
 		{
 			if (IPhysicsProxyBase* Proxy = FrozenParticle.Key.Get())
@@ -720,9 +737,22 @@ void FRewindData::UnfreezeParticlesOutsideResimBubbles()
 					{
 						if (Chaos::ResimConsoleVars::BubbleResimEnableCheapFreeze)
 						{
-							RigidParticleHandle->SetObjectStateLowLevel(PreResimObjectState);
-							QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_AddToIslandManager);
-							Evolution->GetIslandManager().AddParticle(RigidParticleHandle);
+							if(PreResimObjectState == EObjectStateType::Dynamic)
+							{
+								FrozenDynamicHandles.Add(RigidParticleHandle);
+							}
+							else if(PreResimObjectState == EObjectStateType::Sleeping)
+							{
+								FrozenSleepingHandles.Add(RigidParticleHandle);
+							}
+							if (PreResimObjectState == EObjectStateType::Static)
+							{
+								FrozenStaticHandles.Add(RigidParticleHandle);
+							}
+							else if (PreResimObjectState == EObjectStateType::Kinematic)
+							{
+								FrozenKinematicHandles.Add(RigidParticleHandle);
+							}
 						}
 						else
 						{
@@ -741,6 +771,19 @@ void FRewindData::UnfreezeParticlesOutsideResimBubbles()
 			}
 		}
 	}
+	if (Chaos::ResimConsoleVars::BubbleResimEnableCheapFreeze)
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_ReportObjectsState);
+		
+		// Update the frozen particles handles with the value pre-resim
+		Evolution->SetParticlesObjectState(FrozenDynamicHandles, EObjectStateType::Dynamic, false);
+		Evolution->SetParticlesObjectState(FrozenSleepingHandles, EObjectStateType::Sleeping, false);
+		Evolution->SetParticlesObjectState(FrozenStaticHandles, EObjectStateType::Static, false);
+		Evolution->SetParticlesObjectState(FrozenKinematicHandles, EObjectStateType::Kinematic, false);
+	
+		// Update the dirty views
+		Evolution->GetParticles().UpdateDirtyViews();
+	}
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_MarkAllFrozenInResimByDefault);
 		// Mark all particles as frozen in resim (default value)
@@ -749,11 +792,6 @@ void FRewindData::UnfreezeParticlesOutsideResimBubbles()
 		{
 			Particle.SetResimType(EResimType::FrozenDuringResim);
 		}
-	}
-	if (Chaos::ResimConsoleVars::BubbleResimEnableCheapFreeze)
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_UpdateDirtyViews);
-		Evolution->GetParticles().UpdateDirtyViews();
 	}
 	// Empty frozen particles so we can start from scratch on the next rewind/resims
 	FrozenParticles.Empty();

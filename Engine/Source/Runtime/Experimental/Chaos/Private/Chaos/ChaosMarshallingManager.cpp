@@ -297,6 +297,15 @@ void FChaosMarshallingManager::SetHistoryLength_Internal(int32 InHistoryLength)
 	}
 }
 
+void FChaosMarshallingManager::DebugHistory_Internal(int32 NumFrames)
+{
+	const int32 UseNumFrames = FMath::Min(NumFrames, HistoryQueue_Internal.Num());
+	for (int32 Idx = 0; Idx < UseNumFrames; ++Idx)
+	{
+		UE_LOG(LogChaos, Log, TEXT("					History internal[%d] at frame %d"), Idx, HistoryQueue_Internal[Idx]->InternalStep);
+	}
+}
+
 TArray<FPushPhysicsData*> FChaosMarshallingManager::StealHistory_Internal(int32 NumFrames)
 {
 	ensure(NumFrames <= HistoryQueue_Internal.Num());

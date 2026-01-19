@@ -1631,7 +1631,7 @@ public:
 	const TPBDRigidClusteredParticleHandleImp<T, d, true>* Handle() const { return PBDRigidClusteredParticles->Handle(ParticleIdx); }
 	TPBDRigidClusteredParticleHandleImp<T, d, true>* Handle() { return PBDRigidClusteredParticles->Handle(ParticleIdx); }
 
-	static constexpr EParticleType StaticType() { return EParticleType::Rigid; }
+	static constexpr EParticleType StaticType() { return EParticleType::Clustered; }
 
 	int32 TransientParticleIndex() const { return ParticleIdx; }
 

@@ -1128,69 +1128,131 @@ namespace Chaos
 		BroadPhaseConfig.BroadphaseType = DefaultBroadphaseType;
 	}
 
-	void FPBDRigidsEvolutionBase::SetParticleObjectState(FPBDRigidParticleHandle* Particle, EObjectStateType ObjectState)
+	void FPBDRigidsEvolutionBase::SetParticlesObjectState(TArrayView<FPBDRigidParticleHandle*> RigidParticles, 
+		const EObjectStateType ObjectState, const bool bUpdateViews)
 	{
-		const EObjectStateType InitialState = Particle->ObjectState();
-		const bool bWasDynamic = (InitialState == EObjectStateType::Dynamic) || (InitialState == EObjectStateType::Sleeping);
+		if (RigidParticles.IsEmpty())
+		{
+			return;
+		}
 		const bool bIsDynamic = (ObjectState == EObjectStateType::Dynamic) || (ObjectState == EObjectStateType::Sleeping);
 		const bool bIsSleeping = (ObjectState == EObjectStateType::Sleeping);
-
-		Particle->SetObjectStateLowLevel(ObjectState);
-
-		// Put the particle into the correct array. This will change the location of the particle data
-		if (auto ClusteredParticle = Particle->CastToClustered())
+		
+		// Sorting algorithm are modifying the array view in place and is O(N-ParticleOffset), N being the view size
+		int32 ParticleOffset = 0;
+		
+		// The particles in [0-ParticleOffset) will be the valid ones the [ParticleOffset,NumParticles) will be the others
+		Private::ReorderParticleView(RigidParticles, [](FPBDRigidParticleHandle* RigidParticle) -> bool 
+			{ return (RigidParticle != nullptr);},ParticleOffset);
+		
+		const int32 NumValids = ParticleOffset;
+		if (NumValids > 0)
 		{
-			Particles.SetClusteredParticleSOA(ClusteredParticle);
+			TArrayView<FPBDRigidParticleHandle*> ValidParticles(&RigidParticles[0], NumValids);
+			ParticleOffset = 0;
+
+			// The particles in [0-ParticleOffset) will be the clustered one whereas the [ParticleOffset,NumParticles) will be the others
+			Private::ReorderParticleView(ValidParticles, [](FPBDRigidParticleHandle* RigidParticle) -> bool
+				{ return (RigidParticle->CastToClustered() != nullptr);}, ParticleOffset);
+		
+			// Move particles to clustered SOA
+			const int32 NumClustered = ParticleOffset;
+			if(NumClustered > 0)
+			{
+				TArrayView<FPBDRigidParticleHandle*> ClusteredParticles(&ValidParticles[0], NumClustered);
+				Particles.SetClusteredParticlesSOA(ClusteredParticles, ObjectState, false);
+			}
+		
+			// Move particles to dynamics SOA
+			const int32 NumDynamics = ValidParticles.Num()-NumClustered;
+			if (NumDynamics > 0)
+			{
+				TArrayView<FPBDRigidParticleHandle*> DynamicParticles(&ValidParticles[NumClustered], NumDynamics);
+				Particles.SetDynamicParticlesSOA(DynamicParticles, ObjectState, false);
+			}
 		}
-		else
+		
+		ParticleOffset = 0;
+			
+		// The particles in [0-ParticleOffset) will be the enabled ones switching to the new state
+		Private::ReorderParticleView(RigidParticles, [&ObjectState](FPBDRigidParticleHandle* RigidParticle) -> bool 
+			{ return RigidParticle && (RigidParticle->ObjectState() != ObjectState && !RigidParticle->Disabled());}, ParticleOffset);	
+		
+		const int32 NumTransients = ParticleOffset;
+		if (NumTransients > 0)
 		{
-			Particles.SetDynamicParticleSOA(Particle);
-		}
-
-		if (InitialState != ObjectState && !Particle->Disabled())
-		{
-			// If we were just put to sleep or made kinematic, we should still report info back to GT
-			// @todo(chaos): why? add reason to the comments
+			// Mark transient particles dirty
+			TArrayView<FPBDRigidParticleHandle*> TransientParticles(&RigidParticles[0], NumTransients);
 			if (ObjectState != EObjectStateType::Dynamic)
 			{
-				Particles.MarkTransientDirtyParticle(Particle);
+				Particles.MarkTransientDirtyParticles(TransientParticles, false);
 			}
-
-			// Reset the sleep counter when the state changes
-			// NOTE: this sleep counter is only used for particles
-			// that are not in the graph (have no constraints on them)
-			if (bIsDynamic)
+			
+			for (FPBDRigidParticleHandle* Particle : TransientParticles)
 			{
-				Particle->SetSleepCounter(0);
-			}
+				if (Particle)
+				{
+					// Reset the sleep counter when the state changes
+					// NOTE: this sleep counter is only used for particles
+					// that are not in the graph (have no constraints on them)
+					if (bIsDynamic)
+					{
+						Particle->SetSleepCounter(0);
+					}
 
-			// If all particles in an island are explicitly put to sleep, the island and all its
-			// constraints need to sleep at the start of the next tick. This is because we don't
-			// detect collisions on sleeping particles, and we destroy collisions that are 
-			// awake and were not updated this tick.
-			if (bIsSleeping)
+					// If all particles in an island are explicitly put to sleep, the island and all its
+					// constraints need to sleep at the start of the next tick. This is because we don't
+					// detect collisions on sleeping particles, and we destroy collisions that are 
+					// awake and were not updated this tick.
+					if (bIsSleeping)
+					{
+						IslandManager.SleepParticle(Particle);
+					}
+
+					// If we are not kinematic, the MovingKinematic flag should be cleared
+					// If we are kinematic and are (or become) moving, the flag will be updated in ApplyKinematicTargets
+					// Either way, we can reset the flag here
+					Particle->ClearIsMovingKinematic();
+				}
+			}
+		}
+		
+		if(bUpdateViews)
+		{ 
+			Particles.UpdateDirtyViews();
+		}
+		
+		// Modify particle object state
+		int32 ParticleIndex = 0;
+		for (FPBDRigidParticleHandle* Particle : RigidParticles)
+		{
+			if (Particle)
 			{
-				IslandManager.SleepParticle(Particle);
+				const bool bWasDynamic = (Particle->ObjectState() == EObjectStateType::Dynamic) || (Particle->ObjectState() == EObjectStateType::Sleeping);
+			
+				// If we are now dynamic and enabled, we need to be in the graph if not already there. We may not be
+				// because Kinematic particles are only in the graph if referenced by a constraint.
+				if (bIsDynamic && !bWasDynamic && !Particle->Disabled())
+				{
+					IslandManager.AddParticle(Particle);
+				}
+
+				// If we switched to/from dynamic the inertia conditioning may need to be refreshed
+				if (Particle->InertiaConditioningEnabled() && (bWasDynamic != bIsDynamic))
+				{
+					Particle->SetInertiaConditioningDirty();
+				}
+				
+				// Change the low level object state 
+				Particle->SetObjectStateLowLevel(ObjectState);
 			}
-
-			// If we are not kinematic, the MovingKinematic flag should be cleared
-			// If we are kinematic and are (or become) moving, the flag will be updated in ApplyKinematicTargets
-			// Either way, we can reset the flag here
-			Particle->ClearIsMovingKinematic();
 		}
-
-		// If we are now dynamic and enabled, we need to be in the graph if not already there. We may not be
-		// because Kinematic particles are only in the graph if referenced by a constraint.
-		if (bIsDynamic && !bWasDynamic && !Particle->Disabled())
-		{
-			IslandManager.AddParticle(Particle);
-		}
-
-		// If we switched to/from dynamic the inertia conditioning may need to be refreshed
-		if (Particle->InertiaConditioningEnabled() && (bWasDynamic != bIsDynamic))
-		{
-			Particle->SetInertiaConditioningDirty();
-		}
+	}
+	
+	void FPBDRigidsEvolutionBase::SetParticleObjectState(FPBDRigidParticleHandle* Particle, EObjectStateType ObjectState)
+	{
+		TArrayView<FPBDRigidParticleHandle*> RigidParticles(&Particle, 1);
+		SetParticlesObjectState(RigidParticles, ObjectState, true);
 	}
 
 	void FPBDRigidsEvolutionBase::WakeParticle(FPBDRigidParticleHandle* Particle)

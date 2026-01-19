@@ -636,6 +636,9 @@ public:
 	}
 
 	CHAOS_API void SetParticleObjectState(FPBDRigidParticleHandle* Particle, EObjectStateType ObjectState);
+	
+	/** Change the object state for a list of particles */
+	CHAOS_API void SetParticlesObjectState(TArrayView<FPBDRigidParticleHandle*> Particles, const EObjectStateType ObjectState, const bool bUpdateViews);
 
 	// Wake a dynamic particle and reset sleep counters for its island
 	CHAOS_API void WakeParticle(FPBDRigidParticleHandle* Particle);

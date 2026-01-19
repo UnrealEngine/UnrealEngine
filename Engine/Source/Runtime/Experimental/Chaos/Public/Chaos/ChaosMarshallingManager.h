@@ -483,6 +483,9 @@ public:
 	/** Returns the history buffer of the latest NumFrames. The history that comes before these frames is discarded*/
 	CHAOS_API TArray<FPushPhysicsData*> StealHistory_Internal(int32 NumFrames);
 
+	/** Debug and print the history buffer of the latest NumFrames. */
+	CHAOS_API void DebugHistory_Internal(int32 NumFrames);
+
 	/** Return the size of the history queue */
 	int32 GetNumHistory_Internal() const {return HistoryQueue_Internal.Num();}
 

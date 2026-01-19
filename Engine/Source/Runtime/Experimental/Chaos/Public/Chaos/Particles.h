@@ -93,6 +93,13 @@ namespace Chaos
 			MoveToOtherArrayCollection(Idx, Other);
 			IncrementDirtyValidation();
 		}
+		
+		/** Move particle from one SOA to another one given a list of particle indices */
+		void MoveToOtherParticles(const TArrayView<int32>& Indices, TParticles<T, d>& Other)
+		{
+			MoveToOtherArrayCollection(Indices, Other);
+			AddDirtyValidation(Indices.Num());
+		}
 
 		void Resize(const int32 Num)
 		{
@@ -210,6 +217,14 @@ namespace Chaos
 		{
 #if PARTICLE_ITERATOR_RANGED_FOR_CHECK
 			++MDirtyValidationCount;
+#endif
+		}
+
+		/** Increase the dirty validation count by NumDirty */
+		void AddDirtyValidation(const int32 NumDirty)
+		{
+#if PARTICLE_ITERATOR_RANGED_FOR_CHECK
+			MDirtyValidationCount += NumDirty;
 #endif
 		}
 
