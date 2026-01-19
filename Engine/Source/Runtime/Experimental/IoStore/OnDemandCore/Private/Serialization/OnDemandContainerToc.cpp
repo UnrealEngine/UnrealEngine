@@ -124,9 +124,9 @@ public:
 				TConstArrayView<FIoBlockHash>	LegacyBlockHashes = LegacyContainerBlockHashes.Mid(LegacyEntry.BlockOffset, LegacyEntry.BlockCount);
 
 				ChunkIds.Add(LegacyEntry.ChunkId);
-				
+
 				FOnDemandChunkBlockInfo ChunkBlockInfo =
-					FOnDemandChunkBlockInfo::FromOffsetAndCount(LegacyEntry.BlockOffset, LegacyEntry.BlockCount);
+					FOnDemandChunkBlockInfo::FromOffsetAndCount(uint32(BlockSizes.Num()), LegacyEntry.BlockCount);
 
 				// If the chunk only has a single compression block, the size and block hash are encoded into the chunk entry
 				if (LegacyBlockSizes.Num() > 1)
@@ -175,7 +175,8 @@ public:
 			ContainerEntry.TagSetCount			= TagSets.Num();
 			ContainerEntry.TagSetIndicesCount	= TagSetIndices.Num();
 			ContainerEntry.UTocHash				= LegacyContainer.UTocHash;
-			ContainerEntry.ContainerFlags 		= LegacyContainer.ContainerFlags;
+			ContainerEntry.ContainerFlags		= Toc.Header.Flags;
+			ContainerEntry.FileContainerFlags 	= LegacyContainer.ContainerFlags;
 
 			if (LegacyContainer.EncryptionKeyGuid.IsEmpty() == false)
 			{
@@ -309,9 +310,9 @@ namespace V1
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-EIoContainerFlags FOnDemandContainerTocHeaderView::ContainerFlags() const
+EIoContainerFlags FOnDemandContainerTocHeaderView::FileContainerFlags() const
 {
-	return static_cast<EIoContainerFlags>(ContainerEntry->ContainerFlags);
+	return static_cast<EIoContainerFlags>(ContainerEntry->FileContainerFlags);
 }
 
 FUtf8StringView	FOnDemandContainerTocHeaderView::GetString(FOnDemandStringEntry StringEntry) const
