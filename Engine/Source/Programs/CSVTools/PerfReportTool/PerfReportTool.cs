@@ -24,7 +24,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.265.0";
+		private static string VersionString = "4.266.0";
 
 		public static string Get() { return VersionString; }
 	};
@@ -216,6 +216,8 @@ namespace PerfReportTool
 			"  -summaryTableDataToTelemetry : publish the summary table as a telemetry event.\n" +
 			"  -summaryTableDataToTelemetryVerbose : publish the verbose form of every row data (without summary table filter).\n" +
 			"     Will also emit summary table data.\n" +
+			"  -telemetrySessionLabel <label>: \n" +
+			"     Optional label to include on all telemetry emissions.\n" +
 			"\n" +
 			"Performance args for bulk mode:\n" +
 			"  -precacheCount <n> : number of CSV files to precache in the lookahead cache (0 for no precache)\n" +
@@ -455,6 +457,7 @@ namespace PerfReportTool
 
 			bool summaryTableDataToTelemetryVerbose = GetBoolArg("summaryTableDataToTelemetryVerbose");
 			bool summaryTableDataToTelemetry = GetBoolArg("summaryTableDataToTelemetry") || summaryTableDataToTelemetryVerbose;
+			string telemetrySessionLabel = GetArg("telemetrySessionLabel", null);
 
 			if (summaryJsonOutPath != null)
 			{
@@ -735,7 +738,7 @@ namespace PerfReportTool
 							// Emit telemetry if enabled
 							if (summaryTableDataToTelemetryVerbose)
 							{
-								Telemetry.EnqueuePostSummaryTableMetricEvent(rowData);
+								Telemetry.EnqueuePostSummaryTableMetricEvent(rowData, telemetrySessionLabel);
 							}
 
 							perfLog.LogTiming("  AddRowData");
@@ -808,11 +811,11 @@ namespace PerfReportTool
 				SummaryTableInfo tableInfo = GetTableInfo(summaryTableName, customSummaryTableFilter, customSummaryTableRowSort);
 				if (!bCollateTableOnly)
 				{
-					WriteSummaryTableReport(outputDir, summaryTableFilename, summaryTable, tableInfo, false, bCsvTable, bSpreadsheetFriendlyStrings, null);
+					WriteSummaryTableReport(outputDir, summaryTableFilename, summaryTable, tableInfo, false, bCsvTable, bSpreadsheetFriendlyStrings, null, telemetrySessionLabel);
 				}
 				if (bCollateTable)
 				{
-					WriteSummaryTableReport(outputDir, collatedTableFilename, summaryTable, tableInfo, true, bCsvTable, bSpreadsheetFriendlyStrings, weightByColumnName);
+					WriteSummaryTableReport(outputDir, collatedTableFilename, summaryTable, tableInfo, true, bCsvTable, bSpreadsheetFriendlyStrings, weightByColumnName, telemetrySessionLabel);
 				}
 
 				// EmailTable is hardcoded to use the condensed type
@@ -886,7 +889,7 @@ namespace PerfReportTool
 			WriteSummaryTableReport(outputDir, filenameWithoutExtension, table, tableInfo, bCollated, bToCSV, bSpreadsheetFriendlyStrings, weightByColumnName);
 		}
 
-		void WriteSummaryTableReport(string outputDir, string filenameWithoutExtension, SummaryTable table, SummaryTableInfo tableInfo, bool bCollated, bool bToCSV, bool bSpreadsheetFriendlyStrings, string weightByColumnNameOverride)
+		void WriteSummaryTableReport(string outputDir, string filenameWithoutExtension, SummaryTable table, SummaryTableInfo tableInfo, bool bCollated, bool bToCSV, bool bSpreadsheetFriendlyStrings, string weightByColumnNameOverride, string telemetrySessionLabel = null)
 		{
 			string weightByColumnName = weightByColumnNameOverride != null ? weightByColumnNameOverride : tableInfo.weightByColumn;
 			if (GetBoolArg("noWeightedAvg"))
@@ -997,7 +1000,7 @@ namespace PerfReportTool
 				}
 
 				string summaryTableName = GetArg("summaryTable", null);
-				Telemetry.EnqueuePostSummaryTableMetricEvent(summaryTableName, reconstitutedTable, bCollated);
+				Telemetry.EnqueuePostSummaryTableMetricEvent(summaryTableName, reconstitutedTable, bCollated, telemetrySessionLabel);
 			}
 		}
 
