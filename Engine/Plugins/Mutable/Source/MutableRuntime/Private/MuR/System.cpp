@@ -162,6 +162,7 @@ namespace UE::Mutable::Private
 
 	
     TSharedRef<FLiveInstance> FSystem::NewBuildInstance(const TSharedPtr<const FModel>& InModel,
+		const TSharedPtr<const FParameters>& InParameters,
 	    const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider)
     {
     	MUTABLE_CPUPROFILER_SCOPE(NewBuildInstance);
@@ -171,6 +172,7 @@ namespace UE::Mutable::Private
     	
     	TSharedRef<FLiveInstance> InstanceData = MakeShared<FLiveInstance>();
     	InstanceData->Instance = nullptr;
+    	InstanceData->Parameters = InParameters;
     	InstanceData->Model = InModel;
     	InstanceData->State = -1;
     	InstanceData->ExternalResourceProvider = ExternalResourceProvider;
@@ -187,19 +189,17 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    TManagedPtr<const FInstance> FSystem::BeginUpdate_GameThread(const TSharedRef<FLiveInstance>& LiveInstance,
-                                     const TSharedPtr<const FParameters>& InParams,
-									 int32 InStateIndex,
-                                     uint32 InLodMask)
+    TManagedPtr<const FInstance> FSystem::BeginUpdate_GameThread(const TSharedRef<FLiveInstance>& LiveInstance,uint32 InLodMask)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(BeginUpdate_GameThread);
 
-		check(InParams);
+		check(LiveInstance->Parameters);
 
-    	CodeRunnerBegin Runner(LiveInstance, InParams, InLodMask);
+    	CodeRunnerBegin Runner(LiveInstance, InLodMask);
 
-    	FScheduledOpInline Root(LiveInstance->Model->Program.States[InStateIndex].Root, 0, 0, true);
+    	check(LiveInstance->State >= 0);
+    	FScheduledOpInline Root(LiveInstance->Model->Program.States[LiveInstance->State].Root, 0, 0, true);
     	TManagedPtr<const FInstance> Result = Runner.RunCode(FScheduledOpInline(Root, 0));
     	if (!Result)
     	{
@@ -212,15 +212,15 @@ namespace UE::Mutable::Private
 
 	
     TManagedPtr<const FInstance> FSystem::BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance,
-		const TSharedPtr<const FParameters>& InParams,
-		int32 InStateIndex,
+		const TSharedPtr<const FParameters>& InOldParameters,
+		int32 InOldState,
 		uint32 InLodMask)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(BeginUpdate_MutableThread);
 		TRACE_COUNTER_INCREMENT(MutableRuntime_Updates);
 
-		if (!InParams)
+		if (!LiveInstance->Parameters)
 		{
 			UE_LOG(LogMutableCore, Error, TEXT("Invalid parameters in mutable update."));
 			return nullptr;
@@ -228,7 +228,9 @@ namespace UE::Mutable::Private
 
 		const FProgram& Program = LiveInstance->Model->Program;
 
-		bool bValidState = InStateIndex >= 0 && InStateIndex < (int32)Program.States.Num();
+    	const int32 NewState = LiveInstance->State;
+    	
+		bool bValidState = NewState >= 0 && NewState < (int32)Program.States.Num();
 		if (!bValidState)
 		{
 			UE_LOG(LogMutableCore, Error, TEXT("Invalid state in mutable update."));
@@ -237,31 +239,24 @@ namespace UE::Mutable::Private
 
 		// This may free resources that allow us to use less memory.
 		LiveInstance->Instance = nullptr;
-
-		bool bFullBuild = (InStateIndex != LiveInstance->State);
-
-		LiveInstance->State = InStateIndex;
-
-		// If we changed parameters that are not in this state, we need to rebuild all.
-		if (!bFullBuild)
+    	
+    	// Remove cached data
 		{
-			bFullBuild = CheckUpdatedParameters(LiveInstance, InParams, LiveInstance->UpdatedParameters);
-		}
-
-		// Remove cached data
-		WorkingMemoryManager.ClearCacheLayer0(LiveInstance->Cache);
-		if (bFullBuild)
-		{
-			WorkingMemoryManager.ClearCacheLayer1(LiveInstance->Cache);
+			LiveInstance->Cache->ClearLayer0();
+    	
+			// If we changed the state or the parameters that are not in this state, we need to rebuild all.
+			if (InOldState != NewState || CheckUpdatedParameters(LiveInstance, InOldParameters))
+			{
+				LiveInstance->Cache->ClearLayer1();
+			}
 		}
 
 		WorkingMemoryManager.BeginRunnerThread();
     	
 		// Prepare instance cache
-    	LiveInstance->Cache->Prepare(Program, InStateIndex);
-		LiveInstance->OldParameters = InParams->Clone();
+    	LiveInstance->Cache->Prepare(Program, NewState);
     	
-		OP::ADDRESS RootAt = Program.States[InStateIndex].Root;
+		OP::ADDRESS RootAt = Program.States[NewState].Root;
 		RunCode(LiveInstance, RootAt, InLodMask);
 
 		TManagedPtr<const FInstance> Result;
@@ -829,11 +824,11 @@ namespace UE::Mutable::Private
 
 		// We don't want to clear the cache layer 1 because it contains data that can be useful for a 
 		// future update (same states, just runtime parameters changed).
-		//WorkingMemoryManager.ClearCacheLayer1();
+		//LiveInstance->Cache->ClearLayer1();
 
 		// We need to clear the layer 0 cache, because it contains data that is only valid for the current 
 		// parameter values (unless it is data marked as state cache)
-		WorkingMemoryManager.ClearCacheLayer0(LiveInstance->Cache);
+		LiveInstance->Cache->ClearLayer0();
 		
 		// Reduce the cache until it fits the limit.
 		// Not providing a cache at this point as there is no need of keeping the cache active anymore
@@ -910,45 +905,34 @@ namespace UE::Mutable::Private
     }
 
 	
-	bool FSystem::CheckUpdatedParameters(const TSharedRef<FLiveInstance>& LiveInstance,
-                                 const TSharedPtr<const FParameters>& Params,
-                                 uint64& UpdatedParameters)
+	bool FSystem::CheckUpdatedParameters(const TSharedRef<FLiveInstance>& LiveInstance, const TSharedPtr<const FParameters>& InOldParameters)
     {
         bool bFullBuild = false;
 
-		if (!LiveInstance->OldParameters)
+		if (!LiveInstance->Parameters || !InOldParameters)
 		{
-			UpdatedParameters = AllParametersMask;
 			return true;
 		}
 
+    	const TSharedPtr<const FParameters> NewParameters = LiveInstance->Parameters.ToSharedRef();
+
         // check what parameters have changed
-		UpdatedParameters = 0;
         const FProgram& Program = LiveInstance->Model->Program;
-        const TArray<int>& runtimeParams = Program.States[ LiveInstance->State ].m_runtimeParameters;
+        const TArray<int>& RuntimeParameters = Program.States[ LiveInstance->State ].m_runtimeParameters;
 
-        check( Params->GetCount() == (int)Program.Parameters.Num() );
-        check( !LiveInstance->OldParameters
-			||
-			Params->GetCount() == LiveInstance->OldParameters->GetCount() );
+        check( NewParameters->GetCount() == (int32)Program.Parameters.Num() );
+        check( NewParameters->GetCount() == NewParameters->GetCount() );
 
-        for ( int32 p=0; p<Program.Parameters.Num() && !bFullBuild; ++p )
+        for ( int32 ParameterIndex=0; ParameterIndex<Program.Parameters.Num() ; ++ParameterIndex )
         {
-            bool isRuntime = runtimeParams.Contains( p );
-            bool changed = !Params->HasSameValue( p, LiveInstance->OldParameters, p );
+            const bool bIsRuntimeParameter = RuntimeParameters.Contains( ParameterIndex );
+            const bool bHasChanged = !NewParameters->HasSameValue( ParameterIndex, InOldParameters, ParameterIndex );
 
-            if (changed && isRuntime)
-            {
-				uint64 runtimeIndex = runtimeParams.IndexOfByKey(p);
-				UpdatedParameters |= uint64(1) << runtimeIndex;
-            }
-            else if (changed)
-            {
-                // A non-runtime parameter has changed, we need a full build.
-                // TODO: report, or log somehow.
-				bFullBuild = true;
-                UpdatedParameters = AllParametersMask;
-            }
+        	if (bHasChanged && !bIsRuntimeParameter)
+        	{
+        		bFullBuild = true;
+        		break;
+        	}
         }
 
         return bFullBuild;

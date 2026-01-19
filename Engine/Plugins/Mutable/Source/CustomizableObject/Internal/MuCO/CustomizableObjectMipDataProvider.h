@@ -6,7 +6,6 @@
 #include "MuCO/FMutableTaskGraph.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Engine/TextureMipDataProviderFactory.h"
-#include "MuCO/CustomizableObjectSystem.h"
 #include "MuR/Image.h"
 #include "Streaming/TextureMipDataProvider.h"
 
@@ -32,6 +31,12 @@ class FMutableUpdateImageContext
 {
 public:
 
+	FMutableUpdateImageContext(TSharedRef<UE::Mutable::Private::FLiveInstance> InLiveInstance)
+		: LiveInstance(InLiveInstance)
+	{
+		
+	}
+	
 	// Benchmarking Utility data (it may not always be present)
 	FString CapturedDescriptor;
 	bool bLevelBegunPlay = false;
@@ -41,22 +46,12 @@ public:
 
 	FName CustomizableObjectName;
 
+	TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance;
+	
 	TSharedPtr<UE::Mutable::Private::FSystem> System;
-	TSharedPtr<UE::Mutable::Private::FModel> Model;
-
-	TSharedPtr<UE::Mutable::Private::FMeshIdRegistry> MeshIdRegistry;
-	TSharedPtr<UE::Mutable::Private::FImageIdRegistry> ImageIdRegistry;
-	TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry> MaterialIdRegistry;
-	TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry;
-
-	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
 
 	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
 	
-	TSharedPtr<const UE::Mutable::Private::FParameters> Parameters;
-	int32 State = -1;
-
-	TArray<TSharedPtr<const UE::Mutable::Private::FImage>> ImageParameterValues;
 };
 
 

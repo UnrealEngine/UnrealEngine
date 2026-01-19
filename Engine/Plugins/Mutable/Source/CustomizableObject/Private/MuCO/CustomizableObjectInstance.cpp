@@ -5491,7 +5491,7 @@ UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const i
 	FTextureCache& TextureCache = Context->Object->GetPrivate()->TextureCache;
 
 	FString CurrentState = Context->Instance->GetCurrentState();
-	bool bNeverStream = Context->bNeverStream;
+	bool bNeverStream = Context->bNeverStreamMips;
 
 	check((bNeverStream && Context->MipsToSkip == 0) ||
 		(!bNeverStream && Context->MipsToSkip >= 0));
@@ -5609,7 +5609,7 @@ UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const i
 				}
 			}
 				
-			//if (!bNeverStream) // No need to check bNeverStream. In that case, the texture won't use 
+			//if (!bNeverStreamMips) // No need to check bNeverStreamMips. In that case, the texture won't use 
 			// the MutableMipDataProviderFactory anyway and it's needed for detecting Mutable textures elsewhere
 			UMutableTextureMipDataProviderFactory* MutableMipDataProviderFactory = Cast<UMutableTextureMipDataProviderFactory>(Texture->GetAssetUserDataOfClass(UMutableTextureMipDataProviderFactory::StaticClass()));
 			if (!MutableMipDataProviderFactory)
@@ -5828,7 +5828,7 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 		}
 		else
 		{
-			// Add it to the CO cache. Currently we do not have one for Materials.
+			// Add it to the CO cache. Currently, we do not have one for Materials.
 		}
 	}
 
@@ -5849,19 +5849,12 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 	const UModelResources& ModelResources = *CustomizableObject->GetPrivate()->GetModelResources();
 	
 	// Prepare the data to store in order to regenerate resources for this instance (usually texture mips).
-	TSharedRef<FMutableUpdateImageContext> UpdateImageContext = MakeShared<FMutableUpdateImageContext>();
+	check(Context->LiveInstance)
+	TSharedRef<FMutableUpdateImageContext> UpdateImageContext = MakeShared<FMutableUpdateImageContext>(Context->LiveInstance.ToSharedRef());
+	UpdateImageContext->System = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;
 	UpdateImageContext->CustomizableObjectPathName = CustomizableObject->GetPathName();
 	UpdateImageContext->InstancePathName = Public->GetPathName();
-	UpdateImageContext->System = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;
-	UpdateImageContext->Model = Context->Model;
-	UpdateImageContext->MeshIdRegistry = CustomizableObject->GetPrivate()->MeshIdRegistry;
-	UpdateImageContext->ImageIdRegistry = CustomizableObject->GetPrivate()->ImageIdRegistry;
-    UpdateImageContext->MaterialIdRegistry = CustomizableObject->GetPrivate()->MaterialIdRegistry,
-    UpdateImageContext->SkeletalMeshIdRegistry = CustomizableObject->GetPrivate()->SkeletalMeshIdRegistry,
-	UpdateImageContext->ExternalResourceProvider = Context->ExternalResourceProvider;
 	UpdateImageContext->ModelStreamableBulkData = CustomizableObject->GetPrivate()->GetModelStreamableBulkData();
-	UpdateImageContext->Parameters = Context->Parameters;
-	UpdateImageContext->State = Context->GetCapturedDescriptor().GetState();
 
 	// Cache the descriptor as a string if we want to later report it using our benchmark utility. 
 	if (FLogBenchmarkUtil::IsBenchmarkingReportingEnabled())

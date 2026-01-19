@@ -195,8 +195,7 @@ namespace UE::Mutable::Private
 
 			TSharedPtr<FParameters> LocalParams = FModel::NewParameters(Model);
 
-			TSharedRef<FLiveInstance> TempLiveInstance = System->NewBuildInstance(Model, nullptr);
-			TempLiveInstance->OldParameters = LocalParams;
+			TSharedRef<FLiveInstance> TempLiveInstance = System->NewBuildInstance(Model, LocalParams,  nullptr);
 			
 			// Calculate the value and replace this op by a constant
 			switch( DataType )

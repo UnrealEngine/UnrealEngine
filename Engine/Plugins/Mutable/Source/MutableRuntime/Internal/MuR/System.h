@@ -614,6 +614,25 @@ namespace UE::Mutable::Private
 			uint32 CodeSize = OpExecutionData.size_code();
 			OpExecutionData.clear();
 			OpExecutionData.resize(CodeSize);
+			
+			LayoutResults.Empty();
+			InstanceResults.Empty();
+			StringResults.Empty();
+			ExtensionDataResults.Empty();
+			InstancedStructResults.Empty();
+			MaterialResults.Empty();
+			SkeletalMeshResults.Empty();
+
+			ImageResults.Empty();
+			MeshResults.Empty();
+		
+			/** Storage for strong references. Size of Strong Results is the same as the weak. */
+			StrongImageResults.Empty();
+			StrongMeshResults.Empty();
+
+			ColorResults.Empty();
+			ProjectorResults.Empty();
+			MatrixResults.Empty();
 		}
 
 
@@ -629,6 +648,122 @@ namespace UE::Mutable::Private
 		}
 
 
+		/** 
+		 * Remove all intermediate data (big and small) from the memory except for the one that has been explicitly
+		 * marked as state cache.
+		 */
+		void ClearLayer0()
+		{
+			MUTABLE_CPUPROFILER_SCOPE(ClearLayer0);
+
+			CodeContainer<FProgramCache::FOpExecutionData>::iterator it = OpExecutionData.begin();
+			for (; it.IsValid(); ++it)
+			{
+				FProgramCache::FOpExecutionData& Data = *it;
+				if (!Data.DataTypeIndex || Data.IsCacheLocked)
+				{
+					continue;
+				}
+
+				switch (Data.DataType)
+				{
+				case EDataType::Image:
+				{
+					check(ImageResults.Num() && StrongImageResults.Num());
+					ImageResults[Data.DataTypeIndex] = nullptr;
+					StrongImageResults[Data.DataTypeIndex] = nullptr;
+					break;
+				}
+
+				case EDataType::Mesh:
+				{
+					check(MeshResults.Num() && StrongMeshResults.Num());
+					MeshResults[Data.DataTypeIndex] = nullptr;
+					StrongMeshResults[Data.DataTypeIndex] = nullptr;
+					break;
+				}
+
+				case EDataType::SkeletalMesh:
+				{
+					check(SkeletalMeshResults.Num());
+					SkeletalMeshResults[Data.DataTypeIndex] = nullptr;
+					break;
+				}
+
+				case EDataType::Layout:
+				{
+					check(LayoutResults.Num());
+					LayoutResults[Data.DataTypeIndex] = nullptr;
+					break;
+				}
+
+				case EDataType::Instance:
+				{
+					check(InstanceResults.Num());
+					InstanceResults[Data.DataTypeIndex] = nullptr;
+					break;
+				}
+
+				default:
+					break;
+				}
+
+				Data.OpHitCount = 0;
+				Data.IsValueValid = false;
+			}
+		}
+
+
+		/** Remove all intermediate data (big and small) from the memory including the one that has been explicitly
+		* marked as state cache.
+		*/
+		void ClearLayer1()
+		{
+			MUTABLE_CPUPROFILER_SCOPE(ClearLayer1);
+
+			CodeContainer<FProgramCache::FOpExecutionData>::iterator it = OpExecutionData.begin();
+			for (; it.IsValid(); ++it)
+			{
+				FProgramCache::FOpExecutionData& Data = *it;
+				
+				Data.OpHitCount = 0;
+				Data.IsValueValid = false;
+			}
+
+			for (TManagedWeakPtr<const FImage>& Value : ImageResults)
+			{
+				Value = nullptr;
+			}
+
+			for (TManagedPtr<const FImage>& Value : StrongImageResults)
+			{
+				Value = nullptr;
+			}
+			
+			
+			for (TManagedWeakPtr<const FSkeletalMesh>& Value : SkeletalMeshResults)
+			{
+				Value = nullptr;
+			}
+
+			for (TManagedPtr<const FMesh>& Value : StrongMeshResults)
+			{
+				Value = nullptr;
+			}
+			
+
+			for (TManagedWeakPtr<const FLayout>& Value : LayoutResults)
+			{
+				Value = nullptr;
+			}
+
+			for (TManagedWeakPtr<const FInstance>& Value : InstanceResults)
+			{
+				Value = nullptr;
+			}
+		}
+		
+		
 		bool GetBool(FCacheAddress Address)
 		{
 			if (!Address.At) 
@@ -1487,13 +1622,8 @@ namespace UE::Mutable::Private
 		TManagedPtr<const FInstance> Instance;
 		TSharedPtr<const FModel> Model;
 
-		TSharedPtr<const FParameters> OldParameters;
+		TSharedPtr<const FParameters> Parameters;
 		
-		/** Mask of the parameters that have changed since the last update.
-		* Every bit represents a state parameter.
-		*/
-		uint64 UpdatedParameters = 0;
-
 		/** Cached data for the generation of this instance. */
 		TSharedRef<FProgramCache> Cache = MakeShared<FProgramCache>();
 
@@ -1516,7 +1646,7 @@ namespace UE::Mutable::Private
 		using TMemoryTrackedArray = TArray<Type, FDefaultMemoryTrackingAllocator<MemoryCounter>>;
 
 		template<class KeyType, class ValueType>
-		using TMemoryTrackedMap = TMap<KeyType, ValueType, FDefaultMemoryTrackingSetAllocator<MemoryCounter>>;    	
+		using TMemoryTrackedMap = TMap<KeyType, ValueType, FDefaultMemoryTrackingSetAllocator<MemoryCounter>>;
 
 		/** Maximum working memory that mutable should be using. */
 		int64 BudgetBytes = 0;
@@ -1606,116 +1736,6 @@ namespace UE::Mutable::Private
 
     		return Result;
     	}
-
-		/** 
-		 * Remove all intermediate data (big and small) from the memory except for the one that has been explicitely
-		 * marked as state cache.
-		 */
-		void ClearCacheLayer0(const TSharedRef<FProgramCache>& InInstanceCache)
-		{
-			MUTABLE_CPUPROFILER_SCOPE(ClearLayer0);
-
-			CodeContainer<FProgramCache::FOpExecutionData>::iterator it = InInstanceCache->OpExecutionData.begin();
-			for (; it.IsValid(); ++it)
-			{
-				FProgramCache::FOpExecutionData& Data = *it;
-				if (!Data.DataTypeIndex || Data.IsCacheLocked)
-				{
-					continue;
-				}
-
-				switch (Data.DataType)
-				{
-				case EDataType::Image:
-				{
-					InInstanceCache->ImageResults[Data.DataTypeIndex] = nullptr;
-					InInstanceCache->StrongImageResults[Data.DataTypeIndex] = nullptr;
-					break;
-				}
-
-				case EDataType::Mesh:
-				{
-					InInstanceCache->MeshResults[Data.DataTypeIndex] = nullptr;
-					InInstanceCache->StrongMeshResults[Data.DataTypeIndex] = nullptr;
-					break;
-				}
-
-				case EDataType::SkeletalMesh:
-				{
-					InInstanceCache->SkeletalMeshResults[Data.DataTypeIndex] = nullptr;
-					break;
-				}
-
-				case EDataType::Layout:
-				{
-					InInstanceCache->LayoutResults[Data.DataTypeIndex] = nullptr;
-					break;
-				}
-
-				case EDataType::Instance:
-				{
-					InInstanceCache->InstanceResults[Data.DataTypeIndex] = nullptr;
-					break;
-				}
-
-				default:
-					break;
-				}
-
-				Data.OpHitCount = 0;
-				Data.IsValueValid = false;
-			}
-		}
-
-
-		/** Remove all intermediate data (big and small) from the memory including the one that has been explicitely
-		* marked as state cache.
-		*/
-		void ClearCacheLayer1(const TSharedRef<FProgramCache>& InInstanceCache)
-		{
-			MUTABLE_CPUPROFILER_SCOPE(ClearLayer1);
-
-			CodeContainer<FProgramCache::FOpExecutionData>::iterator it = InInstanceCache->OpExecutionData.begin();
-			for (; it.IsValid(); ++it)
-			{
-				FProgramCache::FOpExecutionData& Data = *it;
-				
-				Data.OpHitCount = 0;
-				Data.IsValueValid = false;
-			}
-
-			for (TManagedWeakPtr<const FImage>& Value : InInstanceCache->ImageResults)
-			{
-				Value = nullptr;
-			}
-
-			for (TManagedPtr<const FImage>& Value : InInstanceCache->StrongImageResults)
-			{
-				Value = nullptr;
-			}
-
-
-			for (TManagedWeakPtr<const FSkeletalMesh>& Value : InInstanceCache->SkeletalMeshResults)
-			{
-				Value = nullptr;
-			}
-
-			for (TManagedPtr<const FMesh>& Value : InInstanceCache->StrongMeshResults)
-			{
-				Value = nullptr;
-			}
-
-
-			for (TManagedWeakPtr<const FLayout>& Value : InInstanceCache->LayoutResults)
-			{
-				Value = nullptr;
-			}
-
-			for (TManagedWeakPtr<const FInstance>& Value : InInstanceCache->InstanceResults)
-			{
-				Value = nullptr;
-			}
-		}
 
 
 		void LogWorkingMemory(const class CodeRunner* CurrentRunner) const;
@@ -1846,6 +1866,7 @@ namespace UE::Mutable::Private
 		 * It does not require further initialization as it is fully capable of operating as is.
 		 */
 		UE_API TSharedRef<FLiveInstance> NewBuildInstance(const TSharedPtr<const FModel>& InModel, 
+			const TSharedPtr<const FParameters>& InParameters,
 			const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider);
 				
         //! \brief Update an instance with a new parameter set and/or state.
@@ -1862,15 +1883,12 @@ namespace UE::Mutable::Private
         //! the same instanceID parameter.
 		//!
 		//! Very fast. Can be called in the Game Thread.
-		UE_API TManagedPtr<const FInstance> BeginUpdate_GameThread(const TSharedRef<FLiveInstance>& LiveInstance,
-			const TSharedPtr<const FParameters>& InParams,
-			int32 StateIndex,
-			uint32 LodMask);
+		UE_API TManagedPtr<const FInstance> BeginUpdate_GameThread(const TSharedRef<FLiveInstance>& LiveInstance, uint32 LodMask);
 
 		/** Potentially expensive. Must be called in the Mutable Thread. */
 		UE_API TManagedPtr<const FInstance> BeginUpdate_MutableThread(const TSharedRef<FLiveInstance>& LiveInstance,
-			const TSharedPtr<const FParameters>& InParams,
-			int32 InStateIndex,
+			const TSharedPtr<const FParameters>& InOldParameters,
+			int32 InOldState,
 			uint32 InLodMask);
 		
 		//! Only valid between BeginUpdate and EndUpdate
@@ -1958,7 +1976,7 @@ namespace UE::Mutable::Private
 		/** Increased each time a rom is loaded. Used to keep track of which roms to evict. */
 		static uint64 RomTick;
 		
-		bool CheckUpdatedParameters(const TSharedRef<FLiveInstance>& LiveInstance, const TSharedPtr<const FParameters>&, uint64& OutUpdatedParameters );
+		bool CheckUpdatedParameters(const TSharedRef<FLiveInstance>& LiveInstance, const TSharedPtr<const FParameters>&);
 		
 		void RunCode(
 			const TSharedRef<FLiveInstance>& InLiveInstance,

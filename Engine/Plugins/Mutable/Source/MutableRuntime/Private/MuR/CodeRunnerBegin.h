@@ -111,7 +111,6 @@ namespace UE::Mutable::Private
 	public:
 		MUTABLERUNTIME_API CodeRunnerBegin(
 			const TSharedRef<FLiveInstance>& InLiveInstance,
-			const TSharedPtr<const FParameters>& InParams,
 			uint32 InLodMask);
 
 		TManagedPtr<const FInstance> RunCode(const FScheduledOpInline& Root);

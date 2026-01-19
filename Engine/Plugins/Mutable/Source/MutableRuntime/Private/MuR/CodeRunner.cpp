@@ -192,7 +192,7 @@ namespace UE::Mutable::Private
 		, System(InSystem)
 		, Model(*InLiveInstance->Model.Get())
 		, Program(InLiveInstance->Model->Program)
-		, Parameters(*InLiveInstance->OldParameters)
+		, Parameters(*InLiveInstance->Parameters)
 		, LODMask(InLodMask)
 		, ExternalResourceProvider(InLiveInstance->ExternalResourceProvider)
 	{

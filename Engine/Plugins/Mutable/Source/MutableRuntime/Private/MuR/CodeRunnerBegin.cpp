@@ -14,10 +14,9 @@ namespace UE::Mutable::Private
 {
 	CodeRunnerBegin::CodeRunnerBegin(
 			const TSharedRef<FLiveInstance>& InLiveInstance,
-			const TSharedPtr<const FParameters>& InParams,
 			uint32 InLodMask) :
 		Model(InLiveInstance->Model),
-		Params(InParams),
+		Params(InLiveInstance->Parameters),
 		Program(InLiveInstance->Model->Program),
 		LodMask(InLodMask),
 		Executed(InLiveInstance->Model->Program.OpAddress.Num()),

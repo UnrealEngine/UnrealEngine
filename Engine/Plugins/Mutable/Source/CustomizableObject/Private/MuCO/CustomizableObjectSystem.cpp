@@ -163,6 +163,12 @@ TAutoConsoleVariable<bool> CVarMutableHighPriorityLoading(
 	true,
 	TEXT("If enabled, the request to load additional assets will have high priority."));
 
+TAutoConsoleVariable<bool> CVarReuseLiveInstanceCacheBetweenUpdates (
+	TEXT("mutable.ReuseLiveInstanceCacheBetweenUpdates"),
+	false,
+	TEXT("If set to true, the program cache will be kept untouched between calls to the BeginUpdate_mutableThread. If set to false, then the LiveInstance program cache will be fully cleared between calls to the mentioned method."),	
+	ECVF_Default
+);
 
 int32 UCustomizableObjectSystemPrivate::SkeletalMeshMinLodQualityLevel = -1;
 
@@ -2272,11 +2278,21 @@ namespace impl
 			OperationData->MutableSystem->SetImagePixelConversionOverride( OperationData->PixelFormatOverride );
 		}
 		
+		// Prevent the usage of the already cached elements by fully clearing the cache.
+		if (!CVarReuseLiveInstanceCacheBetweenUpdates.GetValueOnAnyThread())
+		{
+			OperationData->LiveInstance->Cache->Clear();
+		}
+		
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance = OperationData->MutableSystem->BeginUpdate_MutableThread(OperationData->LiveInstance.ToSharedRef(),
-			OperationData->Parameters,
-			OperationData->GetCapturedDescriptor().GetState(),
+			OperationData->OldParameters,
+			OperationData->OldState,
 			UE::Mutable::Private::FSystem::AllLODs);
 
+		// This data is no longer useful
+		OperationData->OldParameters = nullptr;
+		OperationData->OldState = -1;
+		
 		OperationData->MutableInstance = Instance;
 		
 		const bool bForceGeometryGeneration = CVarForceGeometryOnFirstGeneration.GetValueOnAnyThread();
@@ -3014,21 +3030,21 @@ namespace impl
 #endif
 			)
 		{
-			Operation->bNeverStream = true;
+			Operation->bNeverStreamMips = true;
 		}
 		else
 		{
-			Operation->bNeverStream = StateData ? StateData->bDisableTextureStreaming : false;
+			Operation->bNeverStreamMips = StateData ? StateData->bDisableTextureStreaming : false;
 		}
 #else
-		Operation->bNeverStream = true;
+		Operation->bNeverStreamMips = true;
 #endif
 	
-		Operation->MipsToSkip = !Operation->bNeverStream ? 255 : 0; // // 0 means generate all mips. 255 means skip all possible mips until only UTexture::GetStaticMinTextureResidentMipCount() are left
+		Operation->MipsToSkip = !Operation->bNeverStreamMips ? 255 : 0; // // 0 means generate all mips. 255 means skip all possible mips until only UTexture::GetStaticMinTextureResidentMipCount() are left
 		
 		Operation->bUseCaches = Operation->bKeepOwnershipOfGeneratedResources && !Operation->bBake && !FLogBenchmarkUtil::IsBenchmarkingReportingEnabled();
 		Operation->bUseMeshCache = Operation->bUseCaches && Object->bEnableMeshCache && !Operation->bLiveUpdateMode && CVarEnableMeshCache.GetValueOnAnyThread(true);
-		Operation->bUseResueTextureCache = Operation->bUseCaches && Operation->bNeverStream && CVarEnableMutableReuseInstanceTextures.GetValueOnGameThread();
+		Operation->bUseResueTextureCache = Operation->bUseCaches && Operation->bNeverStreamMips && CVarEnableMutableReuseInstanceTextures.GetValueOnGameThread();
 		
 		Operation->Model = ObjectPrivate->GetModel().ToSharedRef();
 
@@ -3156,37 +3172,47 @@ namespace impl
 
 			Operation->bLiveUpdateMode = SystemPrivate->EnableMutableLiveUpdate && (StateData ? StateData->bLiveUpdateMode : false);
 		
-			if (Operation->bLiveUpdateMode && (!Operation->bNeverStream || Operation->MipsToSkip > 0))
+			// todo : make the stream settings in Operation respond to the settings in Operation->bLiveUpdateMode
+			if (Operation->bLiveUpdateMode && 
+				(Operation->bStreamMeshLODs || !Operation->bNeverStreamMips || Operation->MipsToSkip > 0))
 			{
-				UE_LOG(LogMutable, Warning, TEXT("Instance LiveUpdateMode does not yet support progressive streaming of Mutable textures. Disabling LiveUpdateMode for this update."));
+				UE_LOG(LogMutable, Warning, TEXT("Instance LiveUpdateMode does not yet support progressive streaming of Mutable textures or meshes. Disabling LiveUpdateMode for this update."));
 				Operation->bLiveUpdateMode = false;
 			}
+
+			Operation->LiveInstance = MutableSystem->NewInstance(
+				Operation->Model,
+				ObjectPrivate->MeshIdRegistry,
+				ObjectPrivate->ImageIdRegistry,
+				ObjectPrivate->MaterialIdRegistry,
+				ObjectPrivate->SkeletalMeshIdRegistry,
+				Operation->ExternalResourceProvider,
+				Operation->PassthroughObjectLoader);
 			
-			Operation->LiveInstance = Operation->bLiveUpdateMode ? Instance->GetPrivate()->LiveInstance : nullptr;
+			Operation->LiveInstance->Parameters = Operation->Parameters;
+			Operation->LiveInstance->State = Operation->GetCapturedDescriptor().GetState();
 			
-			if (!Operation->LiveInstance)
+			if (Operation->bLiveUpdateMode)
 			{
-				Operation->LiveInstance = MutableSystem->NewInstance(
-					Operation->Model, 
-					ObjectPrivate->MeshIdRegistry,
-					ObjectPrivate->ImageIdRegistry,
-					ObjectPrivate->MaterialIdRegistry,
-					ObjectPrivate->SkeletalMeshIdRegistry,
-					Operation->ExternalResourceProvider, 
-					Operation->PassthroughObjectLoader);
+				if (Instance->GetPrivate()->LiveInstance.IsValid())
+				{
+					// Reuse the cache of the live instance that was added during a previous update
+					Operation->LiveInstance->Cache = Instance->GetPrivate()->LiveInstance->Cache;
+				
+					// Keep the old params and state to be able to later determine if the reused cache requires clearing before being used
+					Operation->OldParameters = Instance->GetPrivate()->LiveInstance->Parameters;
+					Operation->OldState = Instance->GetPrivate()->LiveInstance->State;
+				}
+				
+				Instance->GetPrivate()->LiveInstance = Operation->LiveInstance;
 			}
 			else
 			{
-				Operation->LiveInstance->ExternalResourceProvider = Operation->ExternalResourceProvider;
-				Operation->LiveInstance->PassthroughObjectLoader = Operation->PassthroughObjectLoader;
+				Instance->GetPrivate()->LiveInstance = nullptr;
 			}
-
-			Instance->GetPrivate()->LiveInstance = Operation->bLiveUpdateMode ? Operation->LiveInstance : nullptr;
 			
 			Operation->MutableInstance = MutableSystem->BeginUpdate_GameThread(
 				Operation->LiveInstance.ToSharedRef(),
-				Operation->Parameters,
-				Operation->GetCapturedDescriptor().GetState(),
 				UE::Mutable::Private::FSystem::AllLODs);
 		}
 		
@@ -4248,7 +4274,7 @@ void LoadClothing(FMutableStreamRequest& MutableDataStreamer, const UE::Mutable:
 			}
 			else
 			{
-				UE_LOG(LogMutable, Error, TEXT("Invalid streamed clothing data block [%d] found."), TypedResourceId.Id);
+				UE_LOG(LogMutable, Error, TEXT("Invalid streamed clothing data block [%llu] found."), TypedResourceId.Id);
 			}
 		}
 	}

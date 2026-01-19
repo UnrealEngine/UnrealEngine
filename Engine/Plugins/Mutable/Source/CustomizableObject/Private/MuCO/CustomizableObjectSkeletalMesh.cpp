@@ -25,17 +25,6 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 	// Debug info
 	CustomizableObjectPathName = GetNameSafe(&CustomizableObject);
 
-	// Init properties
-	Model = CustomizableObject.GetPrivate()->GetModel();
-	MeshIdRegistry = CustomizableObject.GetPrivate()->MeshIdRegistry;
-	ImageIdRegistry = CustomizableObject.GetPrivate()->ImageIdRegistry;
-	MaterialIdRegistry = CustomizableObject.GetPrivate()->MaterialIdRegistry;
-	SkeletalMeshIdRegistry = CustomizableObject.GetPrivate()->SkeletalMeshIdRegistry;
-	ExternalResourceProvider = InOperationData->ExternalResourceProvider;
-
-	Parameters = InOperationData->Parameters;
-	State = InOperationData->GetCapturedDescriptor().GetState();
-
 	MeshIDs.Init({}, MAX_MESH_LOD_COUNT);
 	SurfaceIDs.SetNum(MAX_MESH_LOD_COUNT);
 
@@ -59,6 +48,20 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 
 	const UModelResources& ModelResources = CustomizableObject.GetPrivate()->GetModelResourcesChecked();
 
+	{
+		// Init properties
+		check(InOperationData->LiveInstance.IsValid());
+		UpdateMeshContext = MakeShared<FMutableUpdateMeshContext>(InOperationData->LiveInstance.ToSharedRef());
+
+		// This must run in the mutable thread.
+		check(UCustomizableObjectSystem::IsCreated());
+		UpdateMeshContext->System = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;
+		UpdateMeshContext->ModelStreamableBulkData = ModelStreamableBulkData;
+		
+		UpdateMeshContext->MeshIDs = MeshIDs;
+		UpdateMeshContext->Meshes.SetNum(MeshIDs.Num());
+	}
+	
 	for (const FSkinWeightProfileInfo& SkinWeightProfile : GetSkinWeightProfiles())
 	{
 		const FMutableSkinWeightProfileInfo* ProfileInfo = ModelResources.SkinWeightProfilesInfo.FindByPredicate(
@@ -88,7 +91,7 @@ bool UCustomizableObjectSkeletalMesh::StreamIn(int32 NewMipCount, bool bHighPrio
 			? FRenderAssetUpdate::TT_Async
 			: FRenderAssetUpdate::TT_Render;
 
-		PendingUpdate = new FCustomizableObjectMeshStreamIn(this, CreateResourcesThread, ModelStreamableBulkData);
+		PendingUpdate = new FCustomizableObjectMeshStreamIn(this, CreateResourcesThread);
 
 		return !PendingUpdate->IsCancelled();
 	}

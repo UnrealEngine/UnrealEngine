@@ -944,7 +944,7 @@ namespace UE::Mutable::Private
                         case EParameterType::Projector:
                         {
 //							float m[16];
-//							OldParameters->GetProjectorValue( p, m );
+//							Parameters->GetProjectorValue( p, m );
                             pRes->Values[thisP].Set<FParamProjectorType>(OldParameters->Values[p].Get<FParamProjectorType>());
                             break;
                         }

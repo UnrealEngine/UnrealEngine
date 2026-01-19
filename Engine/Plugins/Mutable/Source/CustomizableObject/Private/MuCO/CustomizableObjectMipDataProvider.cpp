@@ -4,6 +4,7 @@
 
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectInstance.h"
+#include "MuCO/CustomizableObjectSystem.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/MutableStreamRequest.h"
 #include "MuCO/UnrealMutableImageProvider.h"
@@ -91,8 +92,8 @@ namespace Impl
 		// This runs in a worker thread.
 		check(OperationData.IsValid());
 		check(OperationData->UpdateContext->System);
-		check(OperationData->UpdateContext->Model);
-		check(OperationData->UpdateContext->Parameters);
+		check(OperationData->UpdateContext->LiveInstance->Model);
+		check(OperationData->UpdateContext->LiveInstance->Parameters);
 
 		if (!OperationData.IsValid())
 		{
@@ -100,9 +101,11 @@ namespace Impl
 		}
 
 		TRACE_BEGIN_REGION(UE_MUTABLE_MIPDATA_PROVIDER_UPDATE_IMAGE_REGION);
+
+		const TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance = OperationData->UpdateContext->LiveInstance;
 		
 		TSharedPtr<UE::Mutable::Private::FSystem> System = OperationData->UpdateContext->System;
-		const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model = OperationData->UpdateContext->Model;
+		const TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model = LiveInstance->Model;
 
 		auto EndUpdateImage = [](TSharedPtr<FMutableImageOperationData>& OperationData)
 		{
@@ -129,27 +132,23 @@ namespace Impl
 			return;
 		}
 #endif
-
-		// For now, we are forcing the recreation of mutable-side instances with every update.
-		TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance = System->NewInstance(
-			Model,
-			OperationData->UpdateContext->MeshIdRegistry,
-			OperationData->UpdateContext->ImageIdRegistry,
-			OperationData->UpdateContext->MaterialIdRegistry,
-			OperationData->UpdateContext->SkeletalMeshIdRegistry,
-			OperationData->UpdateContext->ExternalResourceProvider, 
-			nullptr);
 		
 		UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FInstance> Instance;
 
 		// Main instance generation step
 		{
 			// LOD mask, set to all ones to build all LODs
-			uint32 LODMask = 0xFFFFFFFF;
-
+			constexpr uint32 LODMask = 0xFFFFFFFF;
+			
+			// Prevent the usage of the already cached elements by fully clearing the cache.
+			if (!CVarReuseLiveInstanceCacheBetweenUpdates.GetValueOnAnyThread())
+			{
+				LiveInstance->Cache->Clear();
+			}
+			
 			Instance = System->BeginUpdate_MutableThread(LiveInstance,
-				OperationData->UpdateContext->Parameters,
-				OperationData->UpdateContext->State,
+				LiveInstance->Parameters,
+				LiveInstance->State,
 				LODMask);
 			
 			check(Instance);
@@ -160,7 +159,7 @@ namespace Impl
 		UE::Tasks::TTask<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FImage>> GetImageTask = System->GetImage({}, LiveInstance, ImageRef.ImageID, ImageRef.BaseMip + OperationData->MipsToSkip);
 
 		UE::Tasks::AddNested(UE::Tasks::Launch(TEXT("MipDataProvider_EndUpdateImagesTask"),
-				[System, OperationData, LiveInstance, StartTime, GetImageTask, EndUpdateImage]() mutable
+				[System, OperationData, StartTime, GetImageTask, EndUpdateImage]() mutable
 				{
 					check(GetImageTask.IsCompleted());
 
@@ -168,8 +167,8 @@ namespace Impl
 
 					check(ResultImage);
 
-					int32 FullMipCount = ResultImage->GetMipmapCount(ResultImage->GetSizeX(), ResultImage->GetSizeY());
-					int32 RealMipCount = ResultImage->GetLODCount();
+					const int32 FullMipCount = ResultImage->GetMipmapCount(ResultImage->GetSizeX(), ResultImage->GetSizeY());
+					const int32 RealMipCount = ResultImage->GetLODCount();
 
 					// Did we fail to generate the entire mipchain (if we have mips at all)?
 					bool bForceMipchain = (RealMipCount != 1) && (RealMipCount != FullMipCount);
@@ -205,7 +204,7 @@ namespace Impl
 					{
 						MUTABLE_CPUPROFILER_SCOPE(EndUpdate);
 						const bool bClearRoms = UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd();
-						System->EndUpdate(LiveInstance, bClearRoms);
+						System->EndUpdate(OperationData->UpdateContext->LiveInstance, bClearRoms);
 					}
 
 					if (FLogBenchmarkUtil::IsBenchmarkingReportingEnabled())
@@ -357,7 +356,7 @@ int32 FMutableTextureMipDataProvider::GetMips(const FTextureUpdateContext& Conte
 
 			uint32 MaxBlockSize = 0;
 
-			TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model = UpdateContext->Model;
+			TSharedPtr<const UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model = UpdateContext->LiveInstance->Model;
 			check(Model);
 
 			if (!OperationData->Levels.IsEmpty())

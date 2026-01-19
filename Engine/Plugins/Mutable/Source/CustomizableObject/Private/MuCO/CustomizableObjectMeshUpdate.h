@@ -24,19 +24,17 @@ namespace UE::Mutable::Private
 
 struct FMutableUpdateMeshContext
 {
+	FMutableUpdateMeshContext(const TSharedRef<UE::Mutable::Private::FLiveInstance>& InLiveInstance)
+		: LiveInstance(InLiveInstance)
+	{
+		
+	}
+	
 	TSharedPtr<UE::Mutable::Private::FSystem> System;
-	TSharedPtr<UE::Mutable::Private::FModel> Model;
-	TSharedPtr<UE::Mutable::Private::FMeshIdRegistry> MeshIdRegistry;
-	TSharedPtr<UE::Mutable::Private::FImageIdRegistry> ImageIdRegistry;
-	TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry> MaterialIdRegistry;
-	TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry;
-	TSharedPtr<FUnrealMutableResourceProvider> ExternalResourceProvider;
-	TSharedPtr<const UE::Mutable::Private::FParameters> Parameters;
+	TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance;
 
 	TSharedPtr<FModelStreamableBulkData> ModelStreamableBulkData;
 	
-	int32 State = -1;
-
 	// IDs of the meshes to generate per LOD.
 	TArray<UE::Mutable::Private::FMeshId> MeshIDs;
 
@@ -49,7 +47,8 @@ struct FMutableUpdateMeshContext
 	/** Serialized data per block. */
 	TMap<uint32, FClothingMeshData> ClothingMeshData;
 
-	UE::Tasks::FTaskEvent Event = UE::Tasks::FTaskEvent(TEXT("Task_Mutable_UpdateMesh_End"));
+	/** Task setup during the nominal operation of the mesh streaming system. It will be null in non-streaming operation. */
+	TSharedPtr<UE::Tasks::FTaskEvent> MeshStreamingPrerequisite;
 
 	/** SkeletalMesh */
 	/** The resident first LOD resource index.With domain = [0, ResourceState.NumLODs[.NOT THE ASSET LOD INDEX! */ 
@@ -73,8 +72,7 @@ class FCustomizableObjectMeshStreamIn : public FSkeletalMeshStreamIn
 public:
 	FCustomizableObjectMeshStreamIn(
 		const UCustomizableObjectSkeletalMesh* InMesh,
-		EThreadType CreateResourcesThread,
-		const TSharedPtr<FModelStreamableBulkData>& ModelStreamableBulkData);
+		EThreadType CreateResourcesThread);
 
 	void OnUpdateMeshFinished();
 
