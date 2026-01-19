@@ -282,19 +282,46 @@ public:
 		Ar.CountBytes(Num() * sizeof(ElementType), Max() * sizeof(ElementType));
 	}
 
+	/**
+	 * Returns maximum number of elements in array before reallocation.
+	 *
+	 * @returns Maximum number of elements in array before reallocation.
+	 */
 	[[nodiscard]] UE_FORCEINLINE_HINT SizeType Max() const
 	{
 		return Pages.Num() * PageTraits::Capacity;
 	}
 
+	/**
+	 * Returns number of elements in array.
+	 *
+	 * @returns Number of elements in array.
+	 */
 	[[nodiscard]] UE_FORCEINLINE_HINT SizeType Num() const
 	{
 		return Count;
 	}
 
-	[[nodiscard]] UE_FORCEINLINE_HINT SizeType NumPages() const
+	/**
+	 * Returns maximum number of pages before reallocation.
+	 *
+	 * @returns Returns maximum number of pages before reallocation.
+	 */
+	[[nodiscard]] UE_FORCEINLINE_HINT SizeType MaxPages() const
 	{
 		return Pages.Num();
+	}
+
+	/**
+	 * Returns number of pages used for the number of elements in array.
+	 *
+	 * @returns Returns number of pages used for the number of elements in array.
+	 */
+	[[nodiscard]] UE_FORCEINLINE_HINT SizeType NumPages() const
+	{
+		SizeType NumPages = NumRequiredPages(Count);
+		checkSlow(static_cast<int32>(NumPages) <= Pages.Num());
+		return NumPages;
 	}
 
 	[[nodiscard]] UE_FORCEINLINE_HINT bool IsValidIndex(SizeType Index) const

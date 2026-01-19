@@ -1259,9 +1259,9 @@ public:
 	}
 
 	/**
-	 * Returns maximum number of elements in array.
+	 * Returns maximum number of elements in array before reallocation.
 	 *
-	 * @returns Maximum number of elements in array.
+	 * @returns Maximum number of elements in array before reallocation.
 	 * @see GetSlack
 	 */
 	[[nodiscard]] UE_REWRITE SizeType Max() const
