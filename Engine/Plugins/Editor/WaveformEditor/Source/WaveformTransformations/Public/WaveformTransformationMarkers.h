@@ -131,7 +131,7 @@ public:
 	UE_API void CycleMarkerLoopRegion(ELoopModificationControls Modification);
 
 	static UE_API int64 GetFramesToNextZeroCrossing(int64 StartFrame, int64 EndFrame, const TArray<float>& PCMArray, bool bCheckIncrementing, float NoiseThreshold, int ChannelCount);
-	static UE_API int64 CheckZeroCrossingFrame(int64 CurrentFrame, const TArray<float>& PCMArray, bool& bAllFramesPositiveLastFrame, bool& bAllFramesNegativeLastFrame, bool& bAllFramesLowNoiseLastFrame, float NoiseThreshold, int ChannelCount);
+	static UE_API int64 CheckZeroCrossingFrame(int64 CurrentSample, const TArray<float>& PCMArray, bool& bAllSamplesPositiveLastHighNoise, bool& bAllSamplesNegativeLastHighNoise, float NoiseThreshold, int ChannelCount);
 
 	UE_API bool IsLoopRegionActive() const;
 	UE_API void SetLoopPreviewing();

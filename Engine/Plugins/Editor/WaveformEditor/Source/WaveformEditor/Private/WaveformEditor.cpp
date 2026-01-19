@@ -699,15 +699,18 @@ void FWaveformEditor::SkipToNextZeroCrossing()
 {
 	check(SoundWave != nullptr);
 
-	const int64 StartSample = static_cast<int64>(TransportCoordinator->GetPlayBackRatioFromFocusPoint(TransportCoordinator->GetFocusPoint()) * SoundWave->TotalSamples);
 	TArray<float> PCMArray = WaveformView.DataProvider->GetTransformedPCMData();
+	int64 StartFrame = FMath::Min(static_cast<int64>(TransportCoordinator->GetPlayBackRatioFromFocusPoint(TransportCoordinator->GetFocusPoint()) * SoundWave->GetNumFrames()), static_cast<int64>(SoundWave->GetNumFrames()-1));
 
 	const UWaveformEditorTransformationsSettings* TransformationsSettings = GetWaveformEditorTransformationsSettings();
 	check(TransformationsSettings);
 
 	const float NoiseThresholdValue = powf(10.0f, TransformationsSettings->NoiseThreshold / 20.0f);
 
-	const int64 FramesToMove = UWaveformTransformationMarkers::GetFramesToNextZeroCrossing(StartSample, SoundWave->TotalSamples, PCMArray, true, NoiseThresholdValue, SoundWave->NumChannels);
+	check(PCMArray.Num() > 0);
+	check(SoundWave->NumChannels > 0);
+
+	const int64 FramesToMove = UWaveformTransformationMarkers::GetFramesToNextZeroCrossing(StartFrame, SoundWave->GetNumFrames()-1, PCMArray, true, NoiseThresholdValue, SoundWave->NumChannels);
 
 	float ActiveDuration = TransformationChainConfig.EndTime - TransformationChainConfig.StartTime;
 	if (ActiveDuration <= 0.0f)
@@ -719,7 +722,8 @@ void FWaveformEditor::SkipToNextZeroCrossing()
 	check(TransformationChainConfig.SampleRate > 0);
 
 	const float ActiveDurationInFrames = ActiveDuration * TransformationChainConfig.SampleRate;
-	const float AdjustedNewPlaybackFramePosition = FMath::Max((StartSample + FramesToMove) - TransformationChainConfig.StartTime * TransformationChainConfig.SampleRate, 0.0f);
+	const float AdjustedNewPlaybackFramePosition = FMath::Max((StartFrame + FramesToMove) - 
+		(TransformationChainConfig.StartTime * TransformationChainConfig.SampleRate), 0.0f);
 	const float ZoomedRatio = TransportCoordinator->ConvertAbsoluteRatioToZoomed(AdjustedNewPlaybackFramePosition / ActiveDurationInFrames);
 
 	HandlePlayheadScrub(ZoomedRatio, false);
