@@ -49,6 +49,11 @@
 #include "Render/Viewport/IDisplayClusterViewportManager.h"
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrame.h"
 
+#if WITH_STATE_STREAM
+#include "StateStreamDebugRenderer.h"
+#include "StateStreamManager.h"
+#endif
+
 
 // Debug feature to synchronize and force all external resources to be transferred cross GPU at the end of graph execution.
 // May be useful for testing cross GPU synchronization logic.
@@ -743,9 +748,9 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 		public:
 			FStateStreamDebugRenderer(FViewport* V, UCanvas* C) : Viewport(V), Canvas(C) {}
 
-			virtual void DrawText(const FStringView& Text) override
+			virtual void DrawText(const FStringView& Text, const FColor& Color) override
 			{
-				Canvas->SetDrawColor(FColor::Orange);
+				Canvas->SetDrawColor(Color);
 				Canvas->DrawText(GEngine->GetSmallFont(), Text, 100, Y);
 				Y += 20;
 			}

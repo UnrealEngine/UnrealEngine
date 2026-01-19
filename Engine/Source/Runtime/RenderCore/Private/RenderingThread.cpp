@@ -32,6 +32,7 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Async/TaskTrace.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "StateStreamManagerImpl.h"
 #include "HAL/ThreadManager.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Async/ParallelFor.h"
@@ -2421,6 +2422,18 @@ void FRenderCommandPipe::ExecuteCommands(UE::RenderCommandPipe::FCommandList& Co
 
 	UE::RenderCommandPipe::ReplayingPipe = PreviousReplayingPipe;
 }
+
+//////////////////////////////////////////////////////////////////////////
+
+#if WITH_STATE_STREAM
+void FRenderCommandDispatcher::RegisterDebugCommand(const FString CommandName)
+{
+	if (IsInGameThread() || IsInParallelGameThread())
+	{
+		FStateStreamManagerImpl::GetDebugRenderCommands().AddDebugElements(CommandName, 1);
+	}
+}
+#endif
 
 //////////////////////////////////////////////////////////////////////////
 

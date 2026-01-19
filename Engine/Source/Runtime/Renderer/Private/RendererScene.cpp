@@ -1360,6 +1360,20 @@ template<class T>
 void FScene::BatchAddPrimitivesInternal(TArrayView<T*> InPrimitives)
 {
 	check(InPrimitives.Num() > 0);
+	
+#if WITH_STATE_STREAM
+	if (IsInGameThread() || IsInParallelGameThread())
+	{
+		if (FStateStreamManagerImpl* StateStreamManager = static_cast<FStateStreamManagerImpl*>(World->GetStateStreamManager()))
+		{
+			if (UObject* PrimitiveObject = ToUObject(InPrimitives.Last()))
+			{
+				const FString ObjectType = PrimitiveObject->GetClass()->GetFName().ToString();
+				StateStreamManager->GetDebugSceneProxies().AddDebugElements(ObjectType, InPrimitives.Num());
+			}
+		}
+	}
+#endif
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	// If detailed per-tag asset memory stats are active, don't batch primitives, so the memory tags can be independent

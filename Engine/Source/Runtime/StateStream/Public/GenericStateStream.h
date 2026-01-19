@@ -9,9 +9,24 @@
 #include "StateStreamDebugRenderer.h"
 #include "StateStreamDefinitions.h"
 #include "StateStreamStore.h"
+#include "ProfilingDebugging/CountersTrace.h"
+
+// State stream stat group
+DECLARE_STATS_GROUP(TEXT("StateStream"), STATGROUP_StateStream, STATCAT_Advanced);
+
+// Declare state stream counter to the stat system and to unreal insights 
+#define DECLARE_STATESTREAM_COUNTER_STATS(Name, Group) \
+	DECLARE_DWORD_COUNTER_STAT(TEXT(#Group) TEXT("|") TEXT(#Name), STAT_StateStream_Counters_##Group##_##Name, STATGROUP_StateStream) \
+	TRACE_DECLARE_INT_COUNTER(StateStream_Counters_##Group##_##Name, TEXT("StateStream/") TEXT(#Group) TEXT("/") TEXT(#Name));
+
+// Define state stream counter to the stat system and to unreal insights 
+#define DEFINE_STATESTREAM_COUNTER_STATS(Name, Group, Value) \
+	SET_DWORD_STAT(STAT_StateStream_Counters_##Group##_##Name, Value); \
+	TRACE_COUNTER_SET(StateStream_Counters_##Group##_##Name, Value)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// Settings struct - Can be inherited to set settings on statestream
+// Settings struct - Can be inherited to set settings on state stream. It mainly contains all the data types used 
+// by state stream (static state / dynamic state / handle type / interface type) + id and debug name
 
 template<typename TInterfaceType, typename TUserDataType = void>
 struct TStateStreamSettings
@@ -22,7 +37,6 @@ struct TStateStreamSettings
 	static inline constexpr const TCHAR* DebugName = InterfaceType::Handle::DebugName;
 	static inline constexpr bool SkipCreatingDeletes = false;
 };
-
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // TStateStream is a generic implementation of IStateStream that contains all the boiler plate code
@@ -41,37 +55,40 @@ public:
 	using FUserDataType = typename Settings::UserDataType;
 	enum { Id = Settings::Id };
 
-	// InterfaceType
+	//~ Begin InterfaceType interface
 	virtual FHandle Game_CreateInstance(const FStaticState& Ss, const FDynamicState& Ds) override final;
+	//~ End InterfaceType interface
 
-	// IStateStreamHandleOwner (used by state stream handles on game side)
+	//~ Begin IStateStreamHandleOwner interface (used by state stream handles on game side)
 	virtual void Game_AddRef(uint32 HandleId) override final;
 	virtual void Game_Release(uint32 HandleId) override final;
 	virtual void Game_Update(uint32 HandleId, const void* Ds, double TimeFactor, uint64 UserData) override;
 	virtual void* Game_Edit(uint32 HandleId, double TimeFactor, uint64 UserData) override;
 	virtual void* Render_GetUserData(uint32 HandleId) override final;
+	//~ End IStateStreamHandleOwner interface
 	
-	// IStateStream (used by StateStreamManagerImpl)
+	//~ Begin IStateStream interface (used by StateStreamManagerImpl)
 	virtual void Game_BeginTick() override;
 	virtual void Game_EndTick(StateStreamTime AbsoluteTime) override;
 	virtual void Game_Exit() override;
 	virtual void* Game_GetVoidPointer() override;
-	virtual uint32 GetId() override;
+	virtual void Game_DebugRender(IStateStreamDebugRenderer& Renderer) override;
 	virtual void Render_Update(StateStreamTime AbsoluteTime) override;
 	virtual void Render_PostUpdate() override;
 	virtual void Render_Exit() override;
 	virtual void Render_GarbageCollect() override;
-	virtual void Render_Enable(bool enable) override;
-
+	virtual void Render_Enable(bool Enable) override;
 	virtual const TCHAR* GetDebugName() override;
-	virtual void DebugRender(IStateStreamDebugRenderer& Renderer) override;
+	virtual uint32 GetId() override;
+	//~ End IStateStream interface
 
-
+	// Get the instance user data on the render side
 	FUserDataType*& Render_GetUserData(const FHandle& Handle);
+	
+	// Get the instance interpolated dynamic state on the render side
 	const FDynamicState& Render_GetDynamicState(const FHandle& Handle);
-
-
-	// Specialize to do custom things
+	
+	// Specialize to do custom things when state has been created / updated or destroyed
 	virtual void Render_OnCreate(const FStaticState& Ss, const FDynamicState& Ds, FUserDataType*& UserData, bool IsDestroyedInSameFrame) {}
 	virtual void Render_OnUpdate(const FStaticState& Ss, const FDynamicState& Ds, FUserDataType*& UserData) {}
 	virtual void Render_OnDestroy(const FStaticState& Ss, const FDynamicState& Ds, FUserDataType*& UserData) {}
@@ -81,27 +98,17 @@ public:
 	void Render_OnUpdateInline(const FStaticState& Ss, const FDynamicState& Ds, FUserDataType*& UserData) { Render_OnUpdate(Ss, Ds, UserData); }
 	void Render_OnDestroyInline(const FStaticState& Ss, const FDynamicState& Ds, FUserDataType*& UserData) { Render_OnDestroy(Ss, Ds, UserData); }
 	
-	// For unit tests
+	// Get the used instance counts within the streams
 	uint32 GetUsedInstancesCount() const { return Instances.GetUsedCount(); }
-	uint32 GetUsedDynamicstatesCount() const { return DynamicStates.GetUsedCount(); }
+	
+	// Get the used dynamic states within the streams
+	uint32 GetUsedDynamicStatesCount() const { return DynamicStates.GetUsedCount(); }
 
 	TStateStream() = default;
 	~TStateStream() = default;
 
 protected:
-	FDynamicState& Edit(uint32 HandleId, double TimeFactor);
-
-	template<typename InDynamicState>
-	void Update(uint32 HandleId, const InDynamicState& Ds, double TimeFactor);
-
-private:
-	struct FTick;
-
-	void ApplyChanges(const FTick& Tick, StateStreamTime Time, uint32 PrevTickIndex, StateStreamTime PrevTime, const TBitArray<>& ModifiedInstances);
-
-	template<typename T>
-	void MakeInternal(T& State);
-
+	
 	// Information about instance.
 	struct FInstance
 	{
@@ -114,56 +121,88 @@ private:
 		TOptional<FDynamicState> RendDynamicState;
 		FUserDataType* UserData = nullptr;
 	};
-
-	TStateStreamStore<FInstance> Instances;
-
+	
 	// Tick produced by game side.
 	struct FTick
 	{
-		TArray<uint32> DynamicStates; // Contains index of all instances existing in tick (some might have been destroyed but index not reused)
+		TArray<uint32> DynamicStates; // Contains for each instance the index of the dynamic states used by this tick (some might have been destroyed but index not reused)
 		TBitArray<> ModifiedInstances; // Contains bits saying which of the instances that have been modified in this tick.
 		FTick* PrevTick = nullptr; // Tick with earlier time
 		FTick* NextTick = nullptr; // Tick with newer time
 		StateStreamTime Time = 0; // Time Tick finished
 		uint32 Index = 0; // Index of tick (created by TickCounter)
 	};
+	
+	// Get the dynamic state to be edited on GT in between begin/end tick
+	FDynamicState& Edit(uint32 HandleId, double TimeFactor);
 
+	// Update the editable dynamic state
+	template<typename InDynamicState>
+	void Update(uint32 HandleId, const InDynamicState& Ds, double TimeFactor);
+
+	// Interpolate and set the render dynamic states + call create / update / destroy callbacks. Called from the Render_Update
+	void ApplyChanges(const FTick& Tick, StateStreamTime Time, uint32 PrevTickIndex, StateStreamTime PrevTime, const TBitArray<>& ModifiedInstances);
+
+	// Make the state internal in case it has been released by its owner
+	template<typename T>
+	void MakeInternal(T& State);
+
+	// Lock in order to write into the current tick
 	FRWLock CurrentTickLock;
-	FTick* CurrentTick = nullptr; // Tick being worked on in game
-	FTick* OldestAvailableTick = nullptr; // Newest finished tick available to rendering
-	FTick* NewestAvailableTick = nullptr; // Newest finished tick available to rendering
+	
+	// Tick being worked on in game
+	FTick* CurrentTick = nullptr; 
+	
+	// Oldest finished tick available to rendering
+	FTick* OldestAvailableTick = nullptr; 
+	
+	// Newest finished tick available to rendering
+	FTick* NewestAvailableTick = nullptr; 
 
+	// Instances registered in the state stream 
+	TStateStreamStore<FInstance> Instances;
+	
+	// Dynamic states that will be referenced in the different ticks 
 	TStateStreamStore<FDynamicState> DynamicStates; // Store for dynamic states.
 
+	// Tick counter used to increment tick indices
 	uint32 TickCounter = 1;
 
-	FTick* RendTick = nullptr; // Last used tick for rendering.
-	StateStreamTime RendTime = 0; // Last used time for rendering
+	// Last used tick for rendering.
+	FTick* RendTick = nullptr; 
+	
+	// Last used time for rendering
+	StateStreamTime RendTime = 0;
+	
+	// Boolean to trigger the render update 
 	bool RendEnabledRequested = true;
+	
+	// Check if the render update has been enabled or not
 	bool RendEnabled = true;
 
+	// List of instances to be destroyed
 	TArray<FInstance*> DeferredDestroys;
 
 	TStateStream(const TStateStream&) = delete;
 	TStateStream& operator=(const TStateStream&) = delete;
 };
 
-
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// Implementation
 
 template<typename Settings>
 typename TStateStream<Settings>::FHandle TStateStream<Settings>::Game_CreateInstance(const FStaticState& Ss, const FDynamicState& Ds)
 {
 	check(CurrentTick);
 
-	uint32 InstanceIndex = Instances.Emplace(Ss, 1, CurrentTick->Index);
-
-	uint32 DynamicStateIndex = DynamicStates.Add(Ds);
+	// We usually have several dynamic states stored for each instance
+	// and consecutive  ticks could refer the same dynamic state if nothing changed
+	const uint32 InstanceIndex = Instances.Emplace(Ss, 1, CurrentTick->Index);
+	const uint32 DynamicStateIndex = DynamicStates.Add(Ds);
 
 	CurrentTickLock.WriteLock();
 
-	if (uint32(CurrentTick->DynamicStates.Num()) <= InstanceIndex)
+	// We make sure the current tick dynamic states / instances have at least the stream instances size
+	if (static_cast<uint32>(CurrentTick->DynamicStates.Num()) <= InstanceIndex)
 	{
 		CurrentTick->DynamicStates.SetNum(InstanceIndex + 1);
 		CurrentTick->ModifiedInstances.SetNum(InstanceIndex + 1, false);
@@ -200,6 +239,8 @@ void TStateStream<Settings>::Game_Release(uint32 HandleId)
 		return;
 	}
 
+	// If no more refs we are going to delete the tick store its index onto the delete tick
+	// the static and dynamic states should be made internal 
 	Instance.DeleteTick = CurrentTick->Index;
 	MakeInternal(Instance.StaticState);
 
@@ -228,7 +269,6 @@ void* TStateStream<Settings>::Game_Edit(uint32 HandleId, double TimeFactor, uint
 	return &Edit(HandleId, TimeFactor);
 }
 
-
 template<typename Settings>
 typename TStateStream<Settings>::FDynamicState& TStateStream<Settings>::Edit(uint32 HandleId, double TimeFactor)
 {
@@ -244,12 +284,16 @@ typename TStateStream<Settings>::FDynamicState& TStateStream<Settings>::Edit(uin
 
 	if (CurrentTick->ModifiedInstances[InstanceIndex])
 	{
+		// If the instance had already been modified just return the 
+		// current tick dynamic states for that instance
 		uint32 DsIndex = CurrentTick->DynamicStates[InstanceIndex];
 		CurrentTickLock.ReadUnlock();
 		DsState = &DynamicStates[DsIndex];
 	}
 	else
 	{
+		// If not modified, create a new dynamic state and reference 
+		// it in the current tick ones. 
 		uint32& IndexRef = CurrentTick->DynamicStates[InstanceIndex];
 		uint32 OldIndex = IndexRef;
 		CurrentTick->ModifiedInstances[InstanceIndex] = true;
@@ -260,6 +304,9 @@ typename TStateStream<Settings>::FDynamicState& TStateStream<Settings>::Edit(uin
 
 		FDynamicState& OldDs = DynamicStates[OldIndex];
 		DsState = new (DsPtr) FDynamicState(OldDs);
+		
+		// Why do wee need to make the old state internal since 
+		// this state could still be referenced by previous ticks?
 		MakeInternal(OldDs);
 	}
 	return *DsState;
@@ -286,6 +333,8 @@ void TStateStream<Settings>::Update(uint32 HandleId, const InDynamicState& Ds, d
 	*/
 	FStateStreamCopyContext Context;
 	Context.IsInternal = 0;
+	
+	// Get the editable state and apply the input dynamic state
 	InDynamicState& DsState = Edit(HandleId, TimeFactor);
 	DsState.Apply(Context, Ds);
 }
@@ -302,10 +351,14 @@ template<typename Settings>
 void TStateStream<Settings>::Game_BeginTick()
 {
 	check(!CurrentTick);
+	
+	// The new current tick for that stream is being created
 	CurrentTick = new FTick();
 	CurrentTick->Index = TickCounter++;
 	if (NewestAvailableTick)
 	{
+		// We copy bu default the list of dynamic states referenced by the last available tick 
+		// in case no instances will change and set the modified flag to false
 		CurrentTick->DynamicStates = NewestAvailableTick->DynamicStates;
 		CurrentTick->ModifiedInstances.SetNum(CurrentTick->DynamicStates.Num(), false);
 	}
@@ -328,6 +381,8 @@ void TStateStream<Settings>::Game_EndTick(StateStreamTime AbsoluteTime)
 		OldestAvailableTick = CurrentTick;
 	}
 		
+	// the current tick is being reset and the newest one available to rendering 
+	// is getting updated
 	NewestAvailableTick = CurrentTick;
 	CurrentTick = nullptr;
 }
@@ -363,6 +418,10 @@ void TStateStream<Settings>::Render_Update(StateStreamTime AbsoluteTime)
 	if (Requested != RendEnabled)
 	{
 		RendEnabled = Requested;
+		
+		// If the render update is enable and if it has changed we are in creation mode
+		// We need to find the tick with previous time lower than the requested absolute time
+		// and use it to fill the render dynamic state
 		if (RendEnabled)
 		{
 			// Figure out which tick to use and recreate instances
@@ -390,10 +449,14 @@ void TStateStream<Settings>::Render_Update(StateStreamTime AbsoluteTime)
 				check(!Instance.RendDynamicState.IsSet());
 				uint32 DynamicStateIndex = Tick->DynamicStates[InstanceIndex];
 				FStateStreamCopyContext Context;
+				
+				// Why do we use the render dynamic state from the prev tick and not interpolate from prev->next?
 				Instance.RendDynamicState.Emplace(Context, DynamicStates[DynamicStateIndex]);
 				Render_OnCreateInline(Instance.StaticState, *Instance.RendDynamicState, Instance.UserData, false);
 			}
 		}
+		// If the render update is disable and if it has changed we are in deletion mode
+		// We need to to reset all th instances render dynamic state
 		else if (RendTick)
 		{
 			// Cleanup all instances
@@ -597,7 +660,7 @@ const TCHAR* TStateStream<Settings>::GetDebugName()
 }
 
 template<typename Settings>
-void TStateStream<Settings>::DebugRender(IStateStreamDebugRenderer& Renderer)
+void TStateStream<Settings>::Game_DebugRender(IStateStreamDebugRenderer& Renderer)
 {
 	TStringBuilder<1024> DebugLine;
 	uint32 ModifiedCount = 0;
@@ -605,8 +668,8 @@ void TStateStream<Settings>::DebugRender(IStateStreamDebugRenderer& Renderer)
 	{
 		ModifiedCount = Tick->ModifiedInstances.CountSetBits();
 	}
-	DebugLine.Appendf(TEXT("%s   Num: %u  Changed: %u"), GetDebugName(), Instances.GetUsedCount(), ModifiedCount);
-	Renderer.DrawText(*DebugLine);
+	DebugLine.Appendf(TEXT("State stream : [%s | %u/%u modified]"), GetDebugName(), ModifiedCount, Instances.GetUsedCount());
+	Renderer.DrawText(*DebugLine, FColor::Orange);
 }
 
 template<typename Settings>
@@ -686,7 +749,7 @@ void TStateStream<Settings>::ApplyChanges(const FTick& Tick, StateStreamTime Tim
 			
 			StateStreamTime DeltaTime = Tick.Time - PrevTick.Time;
 			StateStreamTime TimeInTo = Time - PrevTick.Time;
-			double Factor = double(TimeInTo) / DeltaTime;
+			double Factor = (DeltaTime == 0.0) ? 0.0f : double(TimeInTo) / DeltaTime;
 
 			FDynamicState& From = DynamicStates[FromIndex];
 			FDynamicState& To = DynamicStates[ToIndex];

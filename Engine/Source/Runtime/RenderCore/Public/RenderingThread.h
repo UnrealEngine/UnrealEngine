@@ -858,7 +858,7 @@ class FRenderCommandList final : public TConcurrentLinearObject<FRenderCommandLi
 	friend class FRenderCommandPipe;
 	friend class FRenderThreadCommandPipe;
 	friend class FRenderCommandDispatcher;
-
+	
 	static thread_local FRenderCommandList* InstanceTLS;
 	static RENDERCORE_API FRenderCommandList* GetInstanceTLS();
 	static RENDERCORE_API FRenderCommandList* SetInstanceTLS(FRenderCommandList* CommandList);
@@ -1094,6 +1094,12 @@ private:
 
 class FRenderCommandDispatcher
 {
+private : 
+#if WITH_STATE_STREAM
+	/** Register the debug command to state stream */
+	RENDERCORE_API static void RegisterDebugCommand(const FString CommandName);
+#endif
+	
 public:
 	/**
 	 * Call to submit a command list into a parent command list or render command pipes. If the parent command list is null the recording instance
@@ -1108,7 +1114,9 @@ public:
 	template <typename RenderCommandTag>
 	static void Enqueue(TUniqueFunction<void(FRHICommandListImmediate&)>&& Function)
 	{
-#if !WITH_STATE_STREAM
+#if WITH_STATE_STREAM
+		RegisterDebugCommand(FString(RenderCommandTag::Get().GetName()));
+#else
 		if (FRenderCommandList* CommandList = FRenderCommandList::GetInstanceTLS())
 		{
 			CommandList->Enqueue<RenderCommandTag>(MoveTemp(Function));
@@ -1122,7 +1130,9 @@ public:
 	template <typename RenderCommandTag>
 	static void Enqueue(FRenderCommandPipe* Pipe, FRenderCommandPipe::FCommandListFunction&& Function)
 	{
-#if !WITH_STATE_STREAM
+#if WITH_STATE_STREAM
+		RegisterDebugCommand(FString(RenderCommandTag::Get().GetName()));
+#else
 		if (FRenderCommandList* CommandList = FRenderCommandList::GetInstanceTLS())
 		{
 			CommandList->Enqueue<RenderCommandTag>(Pipe, MoveTemp(Function));
@@ -1147,7 +1157,9 @@ public:
 	template <typename RenderCommandTag>
 	static void Enqueue(FRenderCommandPipe* Pipe, FRenderCommandPipe::FEmptyFunction&& Function)
 	{
-#if !WITH_STATE_STREAM
+#if WITH_STATE_STREAM
+		RegisterDebugCommand(FString(RenderCommandTag::Get().GetName()));
+#else
 		if (FRenderCommandList* CommandListSet = FRenderCommandList::GetInstanceTLS())
 		{
 			CommandListSet->Enqueue<RenderCommandTag>(Pipe, MoveTemp(Function));
