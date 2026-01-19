@@ -516,7 +516,7 @@ namespace UE::MetaHuman
 			FName TextureName = GeneratedTexturePair.Key;
 			TSoftObjectPtr<UTexture> GeneratedTexture = GeneratedTexturePair.Value;
 
-			if (UTexture2D* ActualTexture = CastChecked<UTexture2D>(GeneratedTexture.LoadSynchronous()))
+			if (UTexture2D* ActualTexture = Cast<UTexture2D>(GeneratedTexture.LoadSynchronous()))
 			{
 				FImage Image;
 				if (FImageUtils::GetTexture2DSourceImage(ActualTexture, Image))
@@ -565,10 +565,17 @@ namespace UE::MetaHuman
 				else
 				{
 					FMessageLog(UE::MetaHuman::MessageLogName)
-						.Error(LOCTEXT("DCCExportFailure_InvalidGeneratedTexture", "No source data for the generated baked texture"))
+						.Error(FText::Format(LOCTEXT("DCCExportFailure_NoSourceData", "No source data for the generated baked texture '{0}'"), FText::FromName(TextureName)))
 						->AddToken(FUObjectToken::Create(ActualTexture));
 					bResult = false;
 				}
+			}
+			else
+			{
+				FMessageLog(UE::MetaHuman::MessageLogName)
+					.Error(FText::Format(LOCTEXT("DCCExportFailure_FailedToLoadGeneratedTexture", "Couldn't find baked texture '{0}'. This should have been produced by the texture graph."),
+						   FText::FromName(TextureName)));
+				bResult = false;
 			}
 		}
 
