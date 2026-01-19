@@ -21,7 +21,8 @@
 #include "CompositionLighting/PostProcessDeferredDecals.h"
 #include "DBufferTextures.h"
 
-extern void RenderDeferredDecalsMobile(FRHICommandList& RHICmdList, const FScene& Scene, const FViewInfo& View, EDecalRenderStage DecalRenderStage, EDecalRenderTargetMode RenderTargetMode);
+
+
 
 static bool DoesPlatformSupportDecals(EShaderPlatform ShaderPlatform)
 {
@@ -44,7 +45,7 @@ static bool DoesPlatformSupportDecals(EShaderPlatform ShaderPlatform)
 	return true;
 }
 
-void FMobileSceneRenderer::RenderDecals(FRHICommandList& RHICmdList, FViewInfo& View, const FInstanceCullingDrawParams* InstanceCullingDrawParams)
+void FMobileSceneRenderer::RenderDecals(FRHICommandList& RHICmdList, FViewInfo& View, const FDecalViewInfo& DecalViewInfo, const FInstanceCullingDrawParams* InstanceCullingDrawParams)
 {
 	if (!DoesPlatformSupportDecals(View.GetShaderPlatform()) || !ViewFamily.EngineShowFlags.Decals || View.bIsPlanarReflection)
 	{
@@ -54,12 +55,8 @@ void FMobileSceneRenderer::RenderDecals(FRHICommandList& RHICmdList, FViewInfo& 
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RenderDecals);
 	SCOPE_CYCLE_COUNTER(STAT_DecalsDrawTime);
 
-	const bool bIsMobileDeferred = IsMobileDeferredShadingEnabled(View.GetShaderPlatform());
-	const EDecalRenderStage DecalRenderStage = bRequiresDBufferDecals ? EDecalRenderStage::Emissive : bIsMobileDeferred ? EDecalRenderStage::MobileBeforeLighting : EDecalRenderStage::Mobile;
-	const EDecalRenderTargetMode RenderTargetMode = bIsMobileDeferred ? EDecalRenderTargetMode::SceneColorAndGBuffer : EDecalRenderTargetMode::SceneColor;
-
 	// Mesh decals
-	EMeshPass::Type DecalMeshPassType = DecalRendering::GetMeshPassType(RenderTargetMode);
+	EMeshPass::Type DecalMeshPassType = DecalRendering::GetMeshPassType(DecalViewInfo.RenderTargetMode);
 	if (HasAnyDraw(View.ParallelMeshDrawCommandPasses[DecalMeshPassType]))
 	{
 		RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1);
@@ -67,26 +64,27 @@ void FMobileSceneRenderer::RenderDecals(FRHICommandList& RHICmdList, FViewInfo& 
 	}
 
 	// Deferred decals
-	if (Scene->Decals.Num() > 0)
+	if (DecalVisibilityTaskData != nullptr)
 	{
 		SCOPED_DRAW_EVENT(RHICmdList, Decals);
-		RenderDeferredDecalsMobile(RHICmdList, *Scene, View, DecalRenderStage, RenderTargetMode);
+		RenderDeferredDecalsMobile(RHICmdList, View, DecalViewInfo);
 	}
 }
 
-void RenderDeferredDecalsMobile(FRHICommandList& RHICmdList, const FScene& Scene, const FViewInfo& View, EDecalRenderStage DecalRenderStage, EDecalRenderTargetMode RenderTargetMode)
+void FMobileSceneRenderer::RenderDeferredDecalsMobile(FRHICommandList& RHICmdList, const FViewInfo& View, const FDecalViewInfo& DecalViewInfo)
 {
-	FVisibleDecalList VisibleDecals;
+	TConstArrayView<const FVisibleDecal*> RelevantDecals = DecalVisibilityTaskData->FinishRelevantDecals(DecalViewInfo.ViewIndex, DecalViewInfo.RenderStage);
 	FRelevantDecalList SortedDecals;
 
-	if (!Scene.Decals.IsEmpty())
+	for (const FVisibleDecal* VisibleDecal : RelevantDecals)
 	{
-		VisibleDecals = DecalRendering::BuildVisibleDecalList(Scene.Decals, View);
-
-		// Build a list of decals that need to be rendered for this view
-		SortedDecals = DecalRendering::BuildRelevantDecalList(VisibleDecals, DecalRenderStage);
-		INC_DWORD_STAT_BY(STAT_Decals, SortedDecals.Num());
+		if (DecalViewInfo.RenderTargetMode == DecalRendering::GetRenderTargetMode(View.GetShaderPlatform(), VisibleDecal->BlendDesc, DecalViewInfo.RenderStage))
+		{
+			SortedDecals.Add(VisibleDecal);
+		}
 	}
+	INC_DWORD_STAT_BY(STAT_Decals, SortedDecals.Num());
+	
 
 	if (SortedDecals.Num() > 0)
 	{
@@ -132,10 +130,10 @@ void RenderDeferredDecalsMobile(FRHICommandList& RHICmdList, const FScene& Scene
 					StencilRef, 0x00>::GetRHI();
 			}
 
-			GraphicsPSOInit.BlendState = DecalRendering::GetDecalBlendState(VisibleDecal.BlendDesc, DecalRenderStage, RenderTargetMode);
+			GraphicsPSOInit.BlendState = DecalRendering::GetDecalBlendState(VisibleDecal.BlendDesc, DecalViewInfo.RenderStage, DecalViewInfo.RenderTargetMode);
 
 			// Set shader params
-			DecalRendering::SetShader(RHICmdList, GraphicsPSOInit, StencilRef, View, VisibleDecal, DecalRenderStage, FrustumComponentToClip, &Scene);
+			DecalRendering::SetShader(RHICmdList, GraphicsPSOInit, StencilRef, View, VisibleDecal, DecalViewInfo.RenderStage, FrustumComponentToClip, Scene);
 
 			RHICmdList.DrawIndexedPrimitive(GetUnitCubeIndexBuffer(), 0, 0, 8, 0, UE_ARRAY_COUNT(GCubeIndices) / 3, View.GetStereoPassInstanceFactor());
 		}
@@ -149,18 +147,20 @@ void FMobileSceneRenderer::RenderDBuffer(FRDGBuilder& GraphBuilder, FSceneTextur
 
 	const EShaderPlatform Platform = GetViewFamilyInfo(Views).GetShaderPlatform();
 
-	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
-	{
-		FViewInfo& View = Views[ViewIndex];
-
-		if (!View.ShouldRenderView())
+	if (DecalVisibilityTaskData != nullptr)
+	{ 
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 		{
-			continue;
-		}
+			FViewInfo& View = Views[ViewIndex];
 
-		FVisibleDecalList VisibleDecals = DecalRendering::BuildVisibleDecalList(Scene->Decals, View);
-		FRelevantDecalList SortedDecals = DecalRendering::BuildRelevantDecalList(VisibleDecals, EDecalRenderStage::BeforeBasePass);
-		FDeferredDecalPassTextures DecalPassTextures = GetDeferredDecalPassTextures(GraphBuilder, View, SceneTextures, &DBufferTextures, EDecalRenderStage::BeforeBasePass);
-		AddDeferredDecalPass(GraphBuilder, View, SortedDecals, DecalPassTextures, InstanceCullingManager, EDecalRenderStage::BeforeBasePass);
+			if (!View.ShouldRenderView())
+			{
+				continue;
+			}
+
+			TConstArrayView<const FVisibleDecal*> SortedDecals = DecalVisibilityTaskData->FinishRelevantDecals(ViewIndex, EDecalRenderStage::BeforeBasePass);
+			FDeferredDecalPassTextures DecalPassTextures = GetDeferredDecalPassTextures(GraphBuilder, View, SceneTextures, &DBufferTextures, EDecalRenderStage::BeforeBasePass);
+			AddDeferredDecalPass(GraphBuilder, View, SortedDecals, DecalPassTextures, InstanceCullingManager, EDecalRenderStage::BeforeBasePass);
+		}
 	}
 }

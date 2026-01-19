@@ -57,6 +57,8 @@
 #include "SceneExtensions.h"
 #include "PostProcess/LensDistortion.h"
 #include "DepthRendering.h"
+#include "DecalRenderingShared.h"
+#include "DecalRenderingCommon.h"
 
 #if RHI_RAYTRACING
 #include "RayTracing/RayTracingScene.h"
@@ -2917,7 +2919,8 @@ protected:
 
 
 	/** Renders decals. */
-	void RenderDecals(FRHICommandList& RHICmdList, FViewInfo& View, const FInstanceCullingDrawParams* InstanceCullingDrawParams);
+	void RenderDecals(FRHICommandList& RHICmdList, FViewInfo& View, const FDecalViewInfo& DecalViewInfo, const FInstanceCullingDrawParams* InstanceCullingDrawParams);
+	void RenderDeferredDecalsMobile(FRHICommandList& RHICmdList, const FViewInfo& View, const FDecalViewInfo& DecalViewInfo);
 	void RenderDBuffer(FRDGBuilder& GraphBuilder, FSceneTextures& SceneTextures, FDBufferTextures& DBufferTextures, FInstanceCullingManager& InstanceCullingManager);
 
 	/** Renders the atmospheric and height fog */
@@ -2940,7 +2943,7 @@ protected:
 	
 	void RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, FSceneTextures& SceneTextures, const FSortedLightSetSceneInfo& SortedLightSet, FMobileBasePassTextures& BasePassTextures, FInstanceCullingManager& InstanceCullingManager);
 	void RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FSceneTextures& SceneTextures, const FSortedLightSetSceneInfo& SortedLightSet, FMobileBasePassTextures& BasePassTextures, FInstanceCullingManager& InstanceCullingManager);
-	void RenderDeferredMultiPassDecals(FRDGBuilder& GraphBuilder, FViewInfo& View, FInstanceCullingManager& InstanceCullingManager, FRenderTargetBindingSlots& BasePassRenderTargets);
+	void RenderDeferredMultiPassDecals(FRDGBuilder& GraphBuilder, FViewInfo& View, uint32 ViewIndex, FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager);
 
 	void RenderStereoMotionVectors(FRDGBuilder& GraphBuilder, FViewInfo& View, const FSceneTextures& SceneTextures, FInstanceCullingManager& InstanceCullingManager);
 	bool HasStereoMotionVectorRenderTargets(const FSceneTextures& SceneTextures);
@@ -2983,7 +2986,7 @@ private:
 	bool bEnableDistanceFieldAO;
 	ETranslucencyPass::Type StandardTranslucencyPass;
 	EMeshPass::Type StandardTranslucencyMeshPass;
-
+	FDecalVisibilityTaskData* DecalVisibilityTaskData = nullptr;
 	const FViewInfo* CachedView = nullptr;
 };
 

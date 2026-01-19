@@ -141,6 +141,18 @@ private:
 	RDG_FRIEND_ALLOCATOR_FRIEND(FDecalVisibilityTaskData);
 };
 
+struct FDecalViewInfo
+{
+	FDecalViewInfo(int32 InViewIndex, EDecalRenderStage InRenderStage, EDecalRenderTargetMode InRenderTargetMode) :
+		ViewIndex(InViewIndex),
+		RenderStage(InRenderStage),
+		RenderTargetMode(InRenderTargetMode)
+	{
+	}
+	int32 ViewIndex;
+	EDecalRenderStage RenderStage;
+	EDecalRenderTargetMode RenderTargetMode;
+};
 /**
  * Shared deferred decal functionality.
  */

@@ -20,6 +20,12 @@ namespace DecalRendering
 	inline bool IsAlphaHoldoutBlendMode(const FDecalBlendDesc& In)		{ return IsAlphaHoldoutBlendMode((EBlendMode)In.BlendMode); }
 	inline bool IsModulateBlendMode(const FDecalBlendDesc& In)			{ return IsModulateBlendMode((EBlendMode)In.BlendMode); }
 	inline bool IsAlphaCompositeBlendMode(const FDecalBlendDesc& In)	{ return IsAlphaCompositeBlendMode((EBlendMode)In.BlendMode); }
+	
+	/** Used at cook and runtime time to determine whether decals support normal G-Buffer sampling (requires Deferred MultiPass mode). */
+	static bool MobileSupportDecalNormalSampling(const FStaticShaderPlatform Platform)
+	{
+		return IsMobileDeferredShadingEnabled(Platform) && !MobileAllowFramebufferFetch(Platform);
+	}
 
 	/** Finalize the initialization of FDecalBlendDesc after BlendMode and bWrite flags have all been set. */
 	void FinalizeBlendDesc(EShaderPlatform Platform, FDecalBlendDesc& Desc)
@@ -201,7 +207,7 @@ namespace DecalRendering
 			EDecalRenderStage DecalRenderStage = (EDecalRenderStage)DecalRenderStageNum;
 			if (IsCompatibleWithRenderStage(DecalBlendDesc, DecalRenderStage))
 			{
-				EDecalRenderTargetMode DecalRenderTargetMode = GetRenderTargetMode(DecalBlendDesc, DecalRenderStage);
+				EDecalRenderTargetMode DecalRenderTargetMode = GetRenderTargetMode(ShaderPlatform, DecalBlendDesc, DecalRenderStage);
 				Mask |= (1 << (uint32)DecalRenderTargetMode);
 			}
 		}
@@ -244,9 +250,8 @@ namespace DecalRendering
 			case EDecalRenderTargetMode::DBuffer:
 				return EDecalRenderStage::BeforeBasePass;
 			case EDecalRenderTargetMode::SceneColorAndGBuffer:
-				return (ShadingPath == EShadingPath::Deferred) ? EDecalRenderStage::BeforeLighting : EDecalRenderStage::MobileBeforeLighting;
 			case EDecalRenderTargetMode::SceneColorAndGBufferNoNormal:
-				return EDecalRenderStage::BeforeLighting;
+				return (ShadingPath == EShadingPath::Deferred) ? EDecalRenderStage::BeforeLighting : EDecalRenderStage::MobileBeforeLighting;
 			case EDecalRenderTargetMode::SceneColor:
 				return (ShadingPath == EShadingPath::Deferred) ? EDecalRenderStage::Emissive : EDecalRenderStage::Mobile;
 			case EDecalRenderTargetMode::AmbientOcclusion:
@@ -256,25 +261,46 @@ namespace DecalRendering
 		return EDecalRenderStage::None;
 	}
 
-	EDecalRenderTargetMode GetRenderTargetMode(FDecalBlendDesc DecalBlendDesc, EDecalRenderStage DecalRenderStage)
+	EDecalRenderTargetMode GetRenderTargetMode(EShaderPlatform Platform, FDecalBlendDesc DecalBlendDesc, EDecalRenderStage DecalRenderStage)
 	{
-		switch(DecalRenderStage)
+		switch (DecalRenderStage)
 		{
-			case EDecalRenderStage::BeforeBasePass:
-				return EDecalRenderTargetMode::DBuffer;
-			case EDecalRenderStage::BeforeLighting:
-				return DecalBlendDesc.bWriteNormal ? EDecalRenderTargetMode::SceneColorAndGBuffer : EDecalRenderTargetMode::SceneColorAndGBufferNoNormal;
-			case EDecalRenderStage::Mobile:
-				return EDecalRenderTargetMode::SceneColor;
-			case EDecalRenderStage::MobileBeforeLighting:
-				return EDecalRenderTargetMode::SceneColorAndGBuffer;
-			case EDecalRenderStage::Emissive:
-				return EDecalRenderTargetMode::SceneColor;
-			case EDecalRenderStage::AmbientOcclusion:
-				return EDecalRenderTargetMode::AmbientOcclusion;
+		case EDecalRenderStage::BeforeBasePass:
+			return EDecalRenderTargetMode::DBuffer;
+		case EDecalRenderStage::BeforeLighting:
+			return DecalBlendDesc.bWriteNormal ? EDecalRenderTargetMode::SceneColorAndGBuffer : EDecalRenderTargetMode::SceneColorAndGBufferNoNormal;
+		case EDecalRenderStage::Mobile:
+			return EDecalRenderTargetMode::SceneColor;
+		case EDecalRenderStage::MobileBeforeLighting:
+			return (MobileSupportDecalNormalSampling(Platform) && !DecalBlendDesc.bWriteNormal) ? EDecalRenderTargetMode::SceneColorAndGBufferNoNormal : EDecalRenderTargetMode::SceneColorAndGBuffer;
+		case EDecalRenderStage::Emissive:
+			return EDecalRenderTargetMode::SceneColor;
+		case EDecalRenderStage::AmbientOcclusion:
+			return EDecalRenderTargetMode::AmbientOcclusion;
 		}
 
 		return EDecalRenderTargetMode::None;
+	}
+
+	const TCHAR* GetRenderTargetModeName(EDecalRenderTargetMode DecalRenderTargetMode)
+	{
+		switch (DecalRenderTargetMode)
+		{
+		case EDecalRenderTargetMode::DBuffer:
+			return TEXT("DBuffer");
+		case EDecalRenderTargetMode::SceneColorAndGBuffer:
+			return TEXT("SceneColorAndGBuffer");
+		case EDecalRenderTargetMode::SceneColorAndGBufferNoNormal:
+			return TEXT("SceneColorAndGBufferNoNormal");
+		case EDecalRenderTargetMode::SceneColor:
+			return TEXT("SceneColor");
+		case EDecalRenderTargetMode::AmbientOcclusion:
+			return TEXT("AmbientOcclusion");
+		default:
+			break;
+		}
+
+		return TEXT("None");
 	}
 
 	uint32 GetRenderTargetCount(FDecalBlendDesc DecalBlendDesc, EDecalRenderTargetMode RenderTargetMode)
@@ -962,7 +988,7 @@ namespace DecalRendering
 		DecalRenderStage = DecalRenderStage != EDecalRenderStage::None ? DecalRenderStage : GetBaseRenderStage(DecalBlendDesc);
 		check(DecalRenderStage != EDecalRenderStage::None);
 
-		const EDecalRenderTargetMode RenderTargetMode = GetRenderTargetMode(DecalBlendDesc, DecalRenderStage);
+		const EDecalRenderTargetMode RenderTargetMode = GetRenderTargetMode(Platform, DecalBlendDesc, DecalRenderStage);
 		check(RenderTargetMode != EDecalRenderTargetMode::None);
 
 		const uint32 RenderTargetCount = GetRenderTargetCount(DecalBlendDesc, RenderTargetMode);

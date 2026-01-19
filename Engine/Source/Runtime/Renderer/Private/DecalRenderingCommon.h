@@ -99,8 +99,12 @@ namespace DecalRendering
 	/** Returns the main render stage for a decal (does not include the emissive, and AO stages). Can return EDecalRenderStage::None if there is no valid main render stage. */
 	EDecalRenderStage GetBaseRenderStage(FDecalBlendDesc DecalBlendDesc);
 
-	/** Get the render target mode that a decal uses for a given stage. Can return EDecalRenderTargetMode::None if there is no valid render target mode. */
-	EDecalRenderTargetMode GetRenderTargetMode(FDecalBlendDesc DecalBlendDesc, EDecalRenderStage DecalRenderStage);
+	/** Get the render target mode that a decal uses for a given stage at runtime and at cook time. Can return EDecalRenderTargetMode::None if there is no valid render target mode. */
+	EDecalRenderTargetMode GetRenderTargetMode(EShaderPlatform Platform, FDecalBlendDesc DecalBlendDesc, EDecalRenderStage DecalRenderStage);
+
+	/** Get the render target mode string */
+	const TCHAR* GetRenderTargetModeName(EDecalRenderTargetMode DecalRenderTargetMode);
+
 
 	/** Setup a mask for each render target mode where the material should render to */
 	uint8 GetDecalRenderTargetModeMask(const FMaterial& Material, ERHIFeatureLevel::Type FeatureLevel);
