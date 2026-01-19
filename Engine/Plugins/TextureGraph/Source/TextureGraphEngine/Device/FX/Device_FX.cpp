@@ -710,7 +710,7 @@ int32 Device_FX::InitRTResource(TexPtr TextureObj, UTextureRenderTarget* RT)
 	UE_LOG(LogDevice, Verbose, TEXT("New RT allocation: %s %llu [Ptr: 0x%p, Size: %ux%u]"), *TextureObj->GetDescriptor().Name,
 		TextureObj->GetDescriptor().Format_HashValue(), RT, RTRes->GetSizeX(), RTRes->GetSizeY());
 	
-	FTextureRHIRef RHITexture = RTRes->GetShaderResourceTexture();
+	FTextureRHIRef RHITexture = RTRes->GetTextureRHI();
 	check(RHITexture);
 	RHICmdList.BindDebugLabelName(RHITexture, *TextureObj->GetDescriptor().Name);
 	

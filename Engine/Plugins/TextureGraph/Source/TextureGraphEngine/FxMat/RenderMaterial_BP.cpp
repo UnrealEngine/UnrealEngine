@@ -275,17 +275,16 @@ void RenderMaterial_BP::BlitTo(FRHICommandListImmediate& RHI, UTextureRenderTarg
 	if (!MaterialInstanceValidated)
 		return;
 
-	if (!MeshObj)
+	if (!MeshObj && RT)
 	{
-		FTextureRenderTarget2DResource* RTRes = (FTextureRenderTarget2DResource*)RT->GetRenderTargetResource();
+		FTextureRenderTargetResource* RTRes = RT->GetRenderTargetResource();
 		check(RTRes);
 
-		FTextureRHIRef TextureRHI = RTRes->GetShaderResourceTexture();
+		FTextureRHIRef TextureRHI = RTRes->GetTextureRHI();
 		check(TextureRHI);
 
 		TextureRHI->SetName(FName(*RT->GetName()));
 
-		check(RT);
 		std::static_pointer_cast<FxMaterial_QuadDrawMaterial>(FXMaterialObj)->MyBlit(RHI, RT, TextureRHI, MeshObj, TargetId);
 	}
 	else

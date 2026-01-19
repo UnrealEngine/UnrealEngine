@@ -392,11 +392,10 @@ void Tex::InitRT(bool ForceFloat /* = false */)
 	RT->bCanCreateUAV = Desc.bUAV;
 	RT->RenderTargetFormat = TextureHelper::GetRenderTargetFormatFromPixelFormat(Desc.Format);
 	RT->OverrideFormat = Desc.Format;
-	RT->SizeX = Desc.Width;
-	RT->SizeY = Desc.Height;
 	RT->LODBias = 0;
-
+	RT->InitAutoFormat(Desc.Width, Desc.Height);
 	RT->UpdateResource();
+	FlushRenderingCommands();
 }
 
 FString Tex::GetReferencerName() const
