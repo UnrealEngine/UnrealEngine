@@ -301,7 +301,7 @@ bool FHairStrandsViewStateData::ReadPositionsChanged()
 namespace HairStrands
 {
 
-TRDGUniformBufferRef<FHairStrandsViewUniformParameters> CreateDefaultHairStrandsViewUniformBuffer(FRDGBuilder& GraphBuilder, FViewInfo& View)
+TRDGUniformBufferRef<FHairStrandsViewUniformParameters> CreateDefaultHairStrandsViewUniformBuffer(FRDGBuilder& GraphBuilder)
 {
 	return InternalCreateHairStrandsViewUniformBuffer(GraphBuilder, nullptr);
 }
@@ -309,6 +309,51 @@ TRDGUniformBufferRef<FHairStrandsViewUniformParameters> CreateDefaultHairStrands
 TRDGUniformBufferRef<FHairStrandsViewUniformParameters> BindHairStrandsViewUniformParameters(const FViewInfo& View)
 {
 	return View.HairStrandsViewData.UniformBuffer;
+}
+
+TRDGUniformBufferRef<FVirtualVoxelParameters> CreateDefaultHairStrandsVoxelUniformBuffer(FRDGBuilder& GraphBuilder)
+{
+	FRDGBufferSRVRef DummyBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, 4u, 0u), PF_R32_UINT);
+	FRDGBufferSRVRef DummyStructuredBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, 4u, 0u), PF_R32_UINT);
+
+	FVirtualVoxelParameters* Out = GraphBuilder.AllocParameters<FVirtualVoxelParameters>();
+	Out->Common.PageCountResolution = FIntVector::ZeroValue;
+	Out->Common.CPUMinVoxelWorldSize = 0.f;
+	Out->Common.PageTextureResolution = FIntVector::ZeroValue;
+	Out->Common.PageCount = 0;
+	Out->Common.PageResolution = 0;
+	Out->Common.PageResolutionLog2 = 0;
+	Out->Common.PageIndexCount = 0;
+	Out->Common.IndirectDispatchGroupSize = 0;
+	Out->Common.NodeDescCount = 0;
+	Out->Common.JitterMode = 0;
+	Out->Common.DensityScale = 0;
+	Out->Common.DensityScale_AO = 0;
+	Out->Common.DensityScale_Shadow = 0;
+	Out->Common.DensityScale_Transmittance = 0;
+	Out->Common.DensityScale_Environment = 0;
+	Out->Common.DensityScale_Raytracing = 0;
+	Out->Common.DepthBiasScale_Shadow = 0;
+	Out->Common.DepthBiasScale_Transmittance = 0;
+	Out->Common.DepthBiasScale_Environment = 0;
+	Out->Common.SteppingScale_Shadow = 0;
+	Out->Common.SteppingScale_Transmittance = 0;
+	Out->Common.SteppingScale_Environment = 0;
+	Out->Common.SteppingScale_Raytracing = 0;
+	Out->Common.HairCoveragePixelRadiusAtDepth1 = 0;
+	Out->Common.Raytracing_ShadowOcclusionThreshold = 0;
+	Out->Common.Raytracing_SkyOcclusionThreshold = 0;
+	Out->Common.TranslatedWorldOffset = FVector3f::ZeroVector;
+	Out->Common.TranslatedWorldOffsetStereoCorrection = FVector3f::ZeroVector;
+	Out->Common.AllocationFeedbackEnable = 0;
+	Out->Common.AllocatedPageCountBuffer = DummyBuffer;
+	Out->Common.PageIndexBuffer = DummyBuffer;
+	Out->Common.PageIndexCoordBuffer = DummyBuffer;
+	Out->Common.NodeDescBuffer = DummyStructuredBuffer;
+	Out->Common.CurrGPUMinVoxelSize = DummyBuffer;
+	Out->Common.NextGPUMinVoxelSize = DummyBuffer;
+	Out->PageTexture = GSystemTextures.GetVolumetricBlackDummy(GraphBuilder);
+	return GraphBuilder.CreateUniformBuffer(Out);
 }
 
 TRDGUniformBufferRef<FVirtualVoxelParameters> BindHairStrandsVoxelUniformParameters(const FViewInfo& View)
