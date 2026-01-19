@@ -209,6 +209,8 @@ private:
 	
 	void GetRandomAngle(FPVRandomAngleParams& OutRandomAngle, int Generation) const;
 
+	static float GetLengthFromTrunk(const UPVGrowerPoint* InPoint, float NextElongation);
+
 private:
 
 	UPROPERTY(EditAnywhere , Category = "Grower")

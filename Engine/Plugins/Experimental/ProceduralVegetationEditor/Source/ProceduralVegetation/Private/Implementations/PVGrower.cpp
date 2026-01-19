@@ -739,7 +739,9 @@ void FPVGrower::ApicalGrowthCycle(TArray<UPVGrowerPoint*> Sprouts, uint32 Cycle,
 			float CytokininRandomValue = CytokininRandomStream.FRand() * CytokininBuildup;
 			float NewCytokininValue = Sprout->Bud.HarmoneLevels.Cykininin + FMath::Lerp(CytokininBuildup,CytokininRandomValue,CytokininRandom);
 			NewCytokininValue = FMath::Clamp(NewCytokininValue,0,1);
-			
+
+			check(Sprout->NextAxialElongations.IsValidIndex(0));
+				
 			// Create New Shoot
 			FVector OldPos = Sprout->Position;
 			FVector NewPos = OldPos + (NextApicalDirection * Sprout->NextAxialElongations[0]);
@@ -760,7 +762,7 @@ void FPVGrower::ApicalGrowthCycle(TArray<UPVGrowerPoint*> Sprouts, uint32 Cycle,
 			NewPoint->LengthFromRoot = NewPoint->Bud.LateralMeristem.RootDistance;
 			if(Sprout->Bud.Development.Generation > 1)
 			{
-				NewPoint->LengthFromTrunk = FMath::Abs(NewPoint->LengthFromRoot - Sprout->NextAxialElongations[0]);
+				NewPoint->LengthFromTrunk = GetLengthFromTrunk(Sprout, Sprout->NextAxialElongations[0]);
 			}
 			// Set Old Shoot Attributes
 			Sprout->Bud.Status.ApicalMeristem = 0;
@@ -935,6 +937,8 @@ void FPVGrower::AxillaryGrowthCycle(TArray<UPVGrowerPoint*> Sprouts, uint32 Cycl
 				BaseAxillaryDirection = RotationDihedral.RotateVector(BaseAxillaryDirection);
 				BaseUpVector = RotationDihedral.RotateVector(BaseUpVector);
 
+				check(Sprout->NextAxialElongations.IsValidIndex(i));
+				
 				//Create New Sprouts
 				FVector OldPosition = Sprout->Position;
 				FVector NewPosition = OldPosition + (BaseApicalDirection * Sprout->NextAxialElongations[i]);
@@ -942,7 +946,6 @@ void FPVGrower::AxillaryGrowthCycle(TArray<UPVGrowerPoint*> Sprouts, uint32 Cycl
 				float ParentDot = FVector::DotProduct(BaseApicalDirection, Bud.Direction.Apical);
 				float AdjustedLateralMultiplier = Bud.LateralMeristem.Multiplier * (1/float(NumTriggered));
 				float LateralMultiplier = FMath::Lerp(Bud.LateralMeristem.Multiplier,AdjustedLateralMultiplier,LateralParams.WhorledImpact);
-				
 				// ------------- Set New Attributes --------------//
 				UPVGrowerPoint* NewPoint = NewObject<UPVGrowerPoint>(Skeleton, UPVGrowerPoint::StaticClass(), NAME_None, RF_Transactional);
 				//int NewMeristem = addpoint(0,newPos);
@@ -955,12 +958,12 @@ void FPVGrower::AxillaryGrowthCycle(TArray<UPVGrowerPoint*> Sprouts, uint32 Cycl
 				NewPoint->Bud.HarmoneLevels = FPVBudHarmoneLevels{1,1,Sprout->Bud.HarmoneLevels.Ethylene,BranchingLocal.RadicalAuxin,0,0};
 				NewPoint->Bud.Development = FPVBudDevelopment{Sprout->Bud.Development.Generation + 1,0,0,0,0,0};
 				NewPoint->Bud.Direction = FPVBudDirection{BaseApicalDirection, BaseAxillaryDirection, BaseApicalDirection, BaseApicalDirection, BaseApicalDirection, BaseUpVector};
-				NewPoint->Bud.LateralMeristem = FPVBudLateralMeristem(0,LateralMultiplier,0,0,ParentDot,(Sprout->LengthFromRoot + Sprout->NextAxialElongations[0]),0);
+				NewPoint->Bud.LateralMeristem = FPVBudLateralMeristem(0,LateralMultiplier,0,0,ParentDot,(Sprout->LengthFromRoot + Sprout->NextAxialElongations[i]),0);
 				NewPoint->LengthFromRoot = NewPoint->Bud.LateralMeristem.RootDistance;
 
-				if(Generation > 1)
+				if(Sprout->Bud.Development.Generation > 1)
 				{
-					NewPoint->LengthFromTrunk = FMath::Abs(NewPoint->LengthFromRoot - Sprout->NextAxialElongations[0]);
+					NewPoint->LengthFromTrunk = GetLengthFromTrunk(Sprout, Sprout->NextAxialElongations[i]);
 				}
 				
 				NewPoint->SeedInfo = Sprout->SeedInfo;
@@ -1097,6 +1100,8 @@ void FPVGrower::CodominantSprouting(UPVGrowerPoint* Sprout, UPVGrowerData* Skele
         FVector BaseAxillaryDirection = CodominantAxillaryDirection;
         FVector BaseUpVector = CodominantUpVecDirection;
 
+    	check(Sprout->NextAxialElongations.IsValidIndex(i));
+		
     	//Create New Sprouts
 		FVector OldPosition = Sprout->Position;
 		FVector NewPosition = OldPosition + (BaseApicalDirection * Sprout->NextAxialElongations[i]);
@@ -1106,8 +1111,8 @@ void FPVGrower::CodominantSprouting(UPVGrowerPoint* Sprout, UPVGrowerData* Skele
 		float ParentDot = FVector::DotProduct(BaseApicalDirection, Bud.Direction.Apical);
 		float AdjustedLateralMultiplier = Bud.LateralMeristem.Multiplier * (1/float(NumTriggered));
 		float LateralMultiplier = FMath::Lerp(Bud.LateralMeristem.Multiplier,AdjustedLateralMultiplier,LateralParams.WhorledImpact);
-		
-		// ------------- Set New Attributes --------------//
+
+    	// ------------- Set New Attributes --------------//
 		UPVGrowerPoint* NewPoint = NewObject<UPVGrowerPoint>(Skeleton, UPVGrowerPoint::StaticClass(), NAME_None, RF_Transactional);
 		//int NewMeristem = addpoint(0,newPos);
 		//int SourceInternodePrim = pointprims(0,@ptnum)[0];
@@ -1119,12 +1124,13 @@ void FPVGrower::CodominantSprouting(UPVGrowerPoint* Sprout, UPVGrowerData* Skele
 		NewPoint->Bud.HarmoneLevels = FPVBudHarmoneLevels{1,1,Bud.HarmoneLevels.AxillaryInhibition,Bud.HarmoneLevels.Radical / 2.0f,0,0};
 		NewPoint->Bud.Development = FPVBudDevelopment{Sprout->Bud.Development.Generation + 1,0,Bud.Development.BranchAge,0,0,0};
 		NewPoint->Bud.Direction = FPVBudDirection{BaseApicalDirection, BaseAxillaryDirection, BaseApicalDirection, BaseApicalDirection, BaseApicalDirection, BaseUpVector};
-		NewPoint->Bud.LateralMeristem = FPVBudLateralMeristem(0,LateralMultiplier,0,0,ParentDot,(Sprout->LengthFromRoot + Sprout->NextAxialElongations[0]),0);
+		NewPoint->Bud.LateralMeristem = FPVBudLateralMeristem(0,LateralMultiplier,0,0,ParentDot,(Sprout->LengthFromRoot + Sprout->NextAxialElongations[i]),0);
     	NewPoint->LengthFromRoot = NewPoint->Bud.LateralMeristem.RootDistance;
     	if(Sprout->Bud.Development.Generation > 1)
     	{
-    		NewPoint->LengthFromTrunk = FMath::Abs(NewPoint->LengthFromRoot - Sprout->NextAxialElongations[0]);
+    		NewPoint->LengthFromTrunk = GetLengthFromTrunk(Sprout, Sprout->NextAxialElongations[i]);
     	}
+    	
     	NewPoint->SeedInfo = Sprout->SeedInfo;
     	check(Sprout->Primitive);
     	NewPoint->Neighbors.Add(Sprout);
@@ -2515,6 +2521,12 @@ void FPVGrower::GetRandomAngle(FPVRandomAngleParams& OutRandomAngle, int Generat
 	}
 
 	OutRandomAngle = RandomAngle;
+}
+
+float FPVGrower::GetLengthFromTrunk(const UPVGrowerPoint* InPoint, float NextElongation)
+{
+	check(InPoint);
+	return InPoint->LengthFromTrunk + NextElongation;
 }
 
 #undef LOCTEXT_NAMESPACE
