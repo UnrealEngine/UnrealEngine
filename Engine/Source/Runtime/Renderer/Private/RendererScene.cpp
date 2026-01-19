@@ -1183,6 +1183,13 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 	checkf((uint32)FeatureLevel < (uint32)ERHIFeatureLevel::Num, TEXT("World provided an invalid feature level (%d) to FScene."), FeatureLevel);
 	checkf(GShaderPlatformForFeatureLevel[FeatureLevel] != SP_NumPlatforms, TEXT("Invalid feature level %s for platform (max feature level %s)"), *LexToString(FeatureLevel), *LexToString(GMaxRHIFeatureLevel));
 
+	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InFeatureLevel);
+	for (int32 NanitePass = 0; NanitePass < ENaniteMeshPass::Num; ++NanitePass)
+	{
+		const bool bBasePass = (ENaniteMeshPass::Type)NanitePass == ENaniteMeshPass::BasePass;	// Only basepass for now
+		NaniteShadingPipelines[NanitePass].Init(UseNaniteBindlessShading(ShaderPlatform) && bBasePass);
+	}
+
 	GPUScene.SetEnabled(FeatureLevel);
 
 	if (GPUScene.IsEnabled())

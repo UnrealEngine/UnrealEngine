@@ -297,8 +297,9 @@ class FShadingBinBuildCS : public FNaniteGlobalShader
 	class FGatherStatsDim : SHADER_PERMUTATION_BOOL("GATHER_STATS");
 	class FVariableRateDim : SHADER_PERMUTATION_BOOL("VARIABLE_SHADING_RATE");
 	class FOptimizeWriteMaskDim : SHADER_PERMUTATION_BOOL("OPTIMIZE_WRITE_MASK");
-	class FNumExports : SHADER_PERMUTATION_RANGE_INT("NUM_EXPORTS", 1, MaxSimultaneousRenderTargets);
-	using FPermutationDomain = TShaderPermutationDomain<FBuildPassDim, FTechniqueDim, FGatherStatsDim, FVariableRateDim, FOptimizeWriteMaskDim, FNumExports>;
+	class FNumExportsDim : SHADER_PERMUTATION_RANGE_INT("NUM_EXPORTS", 1, MaxSimultaneousRenderTargets);
+	class FBindlessDim : SHADER_PERMUTATION_BOOL("BINDLESS");
+	using FPermutationDomain = TShaderPermutationDomain<FBuildPassDim, FTechniqueDim, FGatherStatsDim, FVariableRateDim, FOptimizeWriteMaskDim, FNumExportsDim, FBindlessDim>;
 
 	FShadingBinBuildCS() = default;
 	FShadingBinBuildCS(const ShaderMetaType::CompiledShaderInitializerType & Initializer)
@@ -338,9 +339,15 @@ class FShadingBinBuildCS : public FNaniteGlobalShader
 			return false;
 		}
 
-		if (!PermutationVector.Get<FOptimizeWriteMaskDim>() && PermutationVector.Get<FNumExports>() > 1)
+		if (!PermutationVector.Get<FOptimizeWriteMaskDim>() && PermutationVector.Get<FNumExportsDim>() > 1)
 		{
 			// The NUM_EXPORTS perm is only valid when optimizing the write mask.
+			return false;
+		}
+
+		if (PermutationVector.Get<FBindlessDim>() &&
+			!(NaniteBindlessShadingSupported() && IsBindlessEnabledForAnyGraphics(UE::ShaderCompiler::GetBindlessConfiguration(Parameters.Platform))))
+		{
 			return false;
 		}
 
@@ -350,6 +357,8 @@ class FShadingBinBuildCS : public FNaniteGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("NANITE_BINDLESS_SHADING_SUPPORTED"), NaniteBindlessShadingSupported());	// Unused, but forces rebuild when cvar changes
+		OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -357,7 +366,7 @@ class FShadingBinBuildCS : public FNaniteGlobalShader
 		SHADER_PARAMETER(uint32, ValidWriteMask)
 		SHADER_PARAMETER(FUint32Vector2, DispatchOffsetTL)
 		SHADER_PARAMETER(uint32, ShadingBinCount)
-		SHADER_PARAMETER(uint32, ShadingBinDataByteOffset)
+		SHADER_PARAMETER(uint32, ShadingGroupCount)
 		SHADER_PARAMETER(uint32, ShadingRateTileSizeBits)
 		SHADER_PARAMETER(uint32, DummyZero)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, ShadingRateImage)
@@ -367,8 +376,9 @@ class FShadingBinBuildCS : public FNaniteGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTextureMetadata, OutCMaskBuffer, [MaxSimultaneousRenderTargets])
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteShadingBinStats>, OutShadingBinStats)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutShadingBinData)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutShadingBinArgs)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutShadingDispatchArgs)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteShadingBinScatterCounters>, OutShadingBinScatterCounters)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutThreadGroupData)
 	END_SHADER_PARAMETER_STRUCT()
 
 private:
@@ -377,34 +387,83 @@ private:
 };
 IMPLEMENT_GLOBAL_SHADER(FShadingBinBuildCS, "/Engine/Private/Nanite/NaniteShadeBinning.usf", "ShadingBinBuildCS", SF_Compute);
 
+class FShadingGroupCS : public FNaniteGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FShadingGroupCS);
+	SHADER_USE_PARAMETER_STRUCT(FShadingGroupCS, FNaniteGlobalShader);
+
+	class FBinPassDim : SHADER_PERMUTATION_SPARSE_INT("SHADING_BIN_PASS", NANITE_SHADING_BIN_GROUP_COUNT, NANITE_SHADING_BIN_GROUP_RESERVE);
+	using FPermutationDomain = TShaderPermutationDomain<FBinPassDim>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return DoesPlatformSupportNanite(Parameters.Platform) && NaniteBindlessShadingSupported() && IsBindlessEnabledForAnyGraphics(UE::ShaderCompiler::GetBindlessConfiguration(Parameters.Platform));
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("NANITE_BINDLESS_SHADING_SUPPORTED"), NaniteBindlessShadingSupported());	// Unused, but forces rebuild when cvar changes
+		OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
+	}
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, ShadingBinCount)
+		SHADER_PARAMETER(uint32, ShadingGroupCount)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutShadingBinData)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteShadingBinScatterCounters>, OutShadingBinScatterCounters)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteShadingGroupMeta>, OutShadingGroupMeta)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteShadingGroupAllocator>, OutShadingGroupAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutShadingDispatchArgs)
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FShadingGroupCS, "/Engine/Private/Nanite/NaniteShadeBinning.usf", "ShadingGroupCS", SF_Compute);
+
+
 class FShadingBinReserveCS : public FNaniteGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FShadingBinReserveCS);
 	SHADER_USE_PARAMETER_STRUCT(FShadingBinReserveCS, FNaniteGlobalShader);
 
 	class FGatherStatsDim : SHADER_PERMUTATION_BOOL("GATHER_STATS");
-	using FPermutationDomain = TShaderPermutationDomain<FGatherStatsDim>;
+	class FBindlessDim : SHADER_PERMUTATION_BOOL("BINDLESS");
+	using FPermutationDomain = TShaderPermutationDomain<FGatherStatsDim, FBindlessDim>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return DoesPlatformSupportNanite(Parameters.Platform);
+		if (!DoesPlatformSupportNanite(Parameters.Platform))
+		{
+			return false;
+		}
+
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FBindlessDim>() && 
+			!(NaniteBindlessShadingSupported() && IsBindlessEnabledForAnyGraphics(UE::ShaderCompiler::GetBindlessConfiguration(Parameters.Platform))))
+		{
+			return false;
+		}
+
+		return true;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("SHADING_BIN_PASS"), NANITE_SHADING_BIN_RESERVE);
+		OutEnvironment.SetDefine(TEXT("NANITE_BINDLESS_SHADING_SUPPORTED"), NaniteBindlessShadingSupported());	// Unused, but forces rebuild when cvar changes
+		OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, ShadingBinCount)
-		SHADER_PARAMETER(uint32, ShadingBinDataByteOffset)
+		SHADER_PARAMETER(uint32, ShadingGroupCount)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteShadingBinStats>, OutShadingBinStats)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutShadingBinData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, OutShadingBinAllocator)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutShadingBinArgs)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutShadingDispatchArgs)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteShadingBinScatterCounters>, OutShadingBinScatterCounters)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteShadingBinScatterRanges>, OutShadingBinScatterRanges)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteShadingGroupMeta>, OutShadingGroupMeta)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FShadingBinReserveCS, "/Engine/Private/Nanite/NaniteShadeBinning.usf", "ShadingBinReserveCS", SF_Compute);
@@ -427,6 +486,7 @@ class FShadingBinValidateCS : public FNaniteGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, ShadingBinCount)
+		SHADER_PARAMETER(uint32, ShadingGroupCount)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, OutShadingBinData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteShadingBinScatterCounters>, OutShadingBinScatterCounters)
 	END_SHADER_PARAMETER_STRUCT()
@@ -436,7 +496,7 @@ IMPLEMENT_GLOBAL_SHADER(FShadingBinValidateCS, "/Engine/Private/Nanite/NaniteSha
 IMPLEMENT_UNIFORM_BUFFER_STRUCT_EX(FComputeShadingOutputs, "ComputeShadingOutputs", FShaderParametersMetadata::EUsageFlags::NeedsReflectedMembers|FShaderParametersMetadata::EUsageFlags::ManuallyBoundByPass);
 
 BEGIN_SHADER_PARAMETER_STRUCT(FNaniteShadingPassParameters, )
-	RDG_BUFFER_ACCESS(ShadingBinArgs, ERHIAccess::IndirectArgs)
+	RDG_BUFFER_ACCESS(ShadingDispatchArgs, ERHIAccess::IndirectArgs)
 
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)	// To access VTFeedbackBuffer
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
@@ -451,8 +511,8 @@ class FClearCMaskRectCS : public FNaniteGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FClearCMaskRectCS);
 
-	class FNumExports : SHADER_PERMUTATION_RANGE_INT("NUM_EXPORTS", 1, MaxSimultaneousRenderTargets);
-	using FPermutationDomain = TShaderPermutationDomain<FNumExports>;
+	class FNumExportsDim : SHADER_PERMUTATION_RANGE_INT("NUM_EXPORTS", 1, MaxSimultaneousRenderTargets);
+	using FPermutationDomain = TShaderPermutationDomain<FNumExportsDim>;
 
 	FClearCMaskRectCS() = default;
 	FClearCMaskRectCS(const ShaderMetaType::CompiledShaderInitializerType & Initializer)
@@ -516,14 +576,18 @@ void BuildShadingCommands(FRDGBuilder& GraphBuilder, FScene& Scene, ENaniteMeshP
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::BuildShadingCommands);
 		const auto& Pipelines = ShadingPipelines.GetShadingPipelineMap();
+		const auto& PipelineGroups = ShadingPipelines.GetShadingPipelineGroupMap();
 		const EShaderPlatform ShaderPlatform = Scene.GetShaderPlatform();
 
-		ShadingCommands.SetupTask = GraphBuilder.AddSetupTask([&ShadingCommands, &Pipelines, ShaderPlatform]
+		const bool bBindless = ShadingPipelines.UseBindless();
+
+		ShadingCommands.SetupTask = GraphBuilder.AddSetupTask([&ShadingCommands, &Pipelines, &PipelineGroups, ShaderPlatform, bBindless]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::BuildShadingCommandsMetadata);
 			ShadingCommands.MaxShadingBin = 0u;
 			ShadingCommands.BoundTargetMask = 0x0u;
-			ShadingCommands.NumCommands = Pipelines.Num();
+			ShadingCommands.NumCommands = bBindless ? PipelineGroups.Num() : Pipelines.Num();
+			ShadingCommands.bBindless = bBindless;
 
 			for (const auto& Iter : Pipelines)
 			{
@@ -531,15 +595,30 @@ void BuildShadingCommands(FRDGBuilder& GraphBuilder, FScene& Scene, ENaniteMeshP
 				ShadingCommands.MaxShadingBin = FMath::Max<uint32>(ShadingCommands.MaxShadingBin, uint32(Entry.BinIndex));
 				ShadingCommands.BoundTargetMask |= Entry.ShadingPipeline->BoundTargetMask;
 			}
+			const uint32 NumShadingBins = ShadingCommands.MaxShadingBin + 1u;
 
-			ShadingCommands.MetaBufferData.SetNumZeroed(ShadingCommands.MaxShadingBin + 1u);
+			ShadingCommands.MaxShadingGroup = 0u;
+			for (const auto& Iter : PipelineGroups)
+			{
+				const FNaniteShadingGroupEntry& Entry = Iter.Value;
+				ShadingCommands.MaxShadingGroup = FMath::Max<uint32>(ShadingCommands.MaxShadingGroup, uint32(Entry.GroupIndex));
+			}
+			const uint32 NumShadingGroups = ShadingCommands.MaxShadingGroup + 1u;
+
+			check(NANITE_SHADING_BIN_META_BYTES % 16 == 0)
+			ShadingCommands.BinMetaData.SetNumZeroed(NumShadingGroups + NumShadingBins * NANITE_SHADING_BIN_META_BYTES / 16);
+			FUintVector4* GroupMetaData = ShadingCommands.BinMetaData.GetData();
+			FNaniteShadingBinMeta* BinMetaData = (FNaniteShadingBinMeta*)(ShadingCommands.BinMetaData.GetData() + NumShadingGroups);
 
 			for (const auto& Iter : Pipelines)
 			{
 				const FNaniteShadingEntry& Entry = Iter.Value;
-				FUintVector4& MetaEntry = ShadingCommands.MetaBufferData[Entry.BinIndex];
-				// Note: .XYZ are populated by the GPU during shade binning
-				MetaEntry.W = Entry.ShadingPipeline->MaterialBitFlags;
+				FNaniteShadingBinMeta& MetaEntry = BinMetaData[Entry.BinIndex];
+				
+				MetaEntry.MaterialFlags = Entry.ShadingPipeline->MaterialBitFlags;
+				MetaEntry.ShadingGroup = Entry.GroupIndex;
+				MetaEntry.MaterialCBIndex = Entry.ShadingPipeline->MaterialCBIndex;
+				MetaEntry.QuadBinning = Entry.ShadingPipeline->bNoDerivativeOps ? 0u : 1u;
 			}
 
 			// Create Shader Bundle
@@ -548,7 +627,8 @@ void BuildShadingCommands(FRDGBuilder& GraphBuilder, FScene& Scene, ENaniteMeshP
 				FShaderBundleCreateInfo CreateInfo;
 				CreateInfo.ArgOffset = 0u;
 				CreateInfo.ArgStride = 16u;
-				CreateInfo.NumRecords = ShadingCommands.MaxShadingBin + 1u;
+				CreateInfo.NumRecords = bBindless ? NumShadingGroups : NumShadingBins;
+
 				CreateInfo.Mode = ERHIShaderBundleMode::CS;
 				ShadingCommands.ShaderBundle = RHICreateShaderBundle(CreateInfo);
 				check(ShadingCommands.ShaderBundle != nullptr);
@@ -559,25 +639,45 @@ void BuildShadingCommands(FRDGBuilder& GraphBuilder, FScene& Scene, ENaniteMeshP
 			}
 		});
 
-		ShadingCommands.BuildCommandsTask = GraphBuilder.AddSetupTask([&Pipelines, &Commands = ShadingCommands.Commands, &CommandLookup = ShadingCommands.CommandLookup]
+		ShadingCommands.BuildCommandsTask = GraphBuilder.AddSetupTask([&Commands = ShadingCommands.Commands, &CommandLookup = ShadingCommands.CommandLookup, &Pipelines, &PipelineGroups, bBindless]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Nanite::BuildShadingCommandsTask);
 			Commands.Reset();
-			Commands.Reserve(Pipelines.Num());
-
-			uint32 MaxShadingBin = 0;
-
-			for (const auto& Iter : Pipelines)
+		
+			if (bBindless)
 			{
-				FNaniteShadingCommand& ShadingCommand = Commands.AddDefaulted_GetRef();
-				const FNaniteShadingEntry& Entry = Iter.Value;
-				ShadingCommand.Pipeline = Entry.ShadingPipeline;
-				ShadingCommand.ShadingBin = Entry.BinIndex;
+				Commands.Reserve(PipelineGroups.Num());
 
-				MaxShadingBin = FMath::Max<uint32>(MaxShadingBin, uint32(Entry.BinIndex));
+				uint32 MaxShadingGroup = 0;
+				for (const auto& Iter : PipelineGroups)
+				{
+					FNaniteShadingCommand& ShadingCommand = Commands.AddDefaulted_GetRef();
+					const FNaniteShadingGroupEntry& Entry = Iter.Value;
+					ShadingCommand.PipelineGroup = Entry.ShadingPipelineGroup;
+					ShadingCommand.Pipeline = *Entry.ShadingPipelineGroup->Pipelines.CreateConstIterator();
+					ShadingCommand.ArgsIndex = Entry.GroupIndex;
+
+					MaxShadingGroup = FMath::Max<uint32>(MaxShadingGroup, uint32(Entry.GroupIndex));
+				}
+				CommandLookup.SetNumZeroed(MaxShadingGroup + 1);
 			}
+			else
+			{
+				Commands.Reserve(Pipelines.Num());
 
-			CommandLookup.SetNumZeroed(MaxShadingBin + 1);
+				uint32 MaxShadingBin = 0;
+				for (const auto& Iter : Pipelines)
+				{
+					FNaniteShadingCommand& ShadingCommand = Commands.AddDefaulted_GetRef();
+					const FNaniteShadingEntry& Entry = Iter.Value;
+					ShadingCommand.Pipeline = Entry.ShadingPipeline;
+					ShadingCommand.ArgsIndex = Entry.BinIndex;
+
+					MaxShadingBin = FMath::Max<uint32>(MaxShadingBin, uint32(Entry.BinIndex));
+				}
+
+				CommandLookup.SetNumZeroed(MaxShadingBin + 1);
+			}
 
 			if (GNaniteComputeMaterialsSort != 0)
 			{
@@ -599,14 +699,14 @@ void BuildShadingCommands(FRDGBuilder& GraphBuilder, FScene& Scene, ENaniteMeshP
 					}
 
 					// Sort indirect arg memory location in ascending order to help minimize cache misses on the indirect args
-					return A.ShadingBin < B.ShadingBin;
+					return A.ArgsIndex < B.ArgsIndex;
 				});
 			}
 
 			for (int32 CommandIndex = 0; CommandIndex < Commands.Num(); ++CommandIndex)
 			{
 				const FNaniteShadingCommand& ShadingCommand = Commands[CommandIndex];
-				CommandLookup[ShadingCommand.ShadingBin] = CommandIndex;
+				CommandLookup[ShadingCommand.ArgsIndex] = CommandIndex;
 			}
 
 		}, ShadingCommands.SetupTask);
@@ -775,6 +875,11 @@ bool LoadBasePassPipeline(
 		UE::MeshPassUtils::SetupComputeBindings(BasePassShader, &Scene, FeatureLevel, SceneProxy, *MaterialProxy, *ShadingPipeline.Material, ShaderElementData, *ShadingPipeline.ShaderBindings);
 
 		ShadingPipeline.ShaderBindingsHash = ShadingPipeline.ShaderBindings->GetDynamicInstancingHash();
+
+		// TODO: Is there a more sensible way to get to the Material CB?
+		ShadingPipeline.MaterialUB = MaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer;
+		FRHIDescriptorHandle Handle = ShadingPipeline.MaterialUB->GetBindlessHandle();
+		ShadingPipeline.MaterialCBIndex = Handle.IsValid() ? Handle.GetIndex() : 0xFFFFFFFFu;
 	}
 
 	return bLoaded;
@@ -792,17 +897,31 @@ inline void RecordShadingParameters(
 	FRHIBatchedShaderParameters& BatchedParameters,
 	FNaniteShadingCommand& ShadingCommand,
 	const FShadingConfig& ShadingConfig,
-	const uint32 DataByteOffset,
+	const uint32 NumShadingBins,
+	const uint32 NumShadingGroups,
 	const FUint32Vector4& ViewRect,
 	TUniformBufferRef<FComputeShadingOutputs> OutputTargetsBuffer
 )
 {
-	const bool bNoDerivativeOps = !!ShadingCommand.Pipeline->bNoDerivativeOps;
+	ShadingCommand.PassData.X = ShadingCommand.ArgsIndex;	// Shading Bin / Shading Group
+	ShadingCommand.PassData.Y = NumShadingGroups;
+	ShadingCommand.PassData.Z = NumShadingBins;
+	ShadingCommand.PassData.W = (ShadingCommand.Pipeline->bNoDerivativeOps != 0u ? 0u : 1u) | (ShadingConfig.bHighPrecision ? 2u : 0u);
 
-	ShadingCommand.PassData.X = ShadingCommand.ShadingBin; // Active Shading Bin
-	ShadingCommand.PassData.Y = bNoDerivativeOps ? 0 /* Pixel Binning */ : 1 /* Quad Binning */;
-	ShadingCommand.PassData.Z = ShadingConfig.bHighPrecision ? 1 : 0;
-	ShadingCommand.PassData.W = DataByteOffset;
+	const bool bBindless = ShadingCommand.IsBindless();
+	if (bBindless)
+	{
+		for (const auto& GroupPipeline : ShadingCommand.PipelineGroup->Pipelines)
+		{
+			if (FRHIUniformBuffer* MaterialUB = GroupPipeline->MaterialUB)
+			{
+				if (MaterialUB->GetBindlessHandle().IsValid())
+				{
+					BatchedParameters.SetBindlessShaderUniformBuffer(MaterialUB);
+				}
+			}
+		}
+	}
 
 	ShadingCommand.Pipeline->ShaderBindings->SetParameters(BatchedParameters);
 
@@ -831,7 +950,7 @@ inline void RecordShadingCommand(
 	SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, SWShading, !!ShadingConfig.bShowDrawEvents &&  ShadingCommand.Pipeline->bVoxel, TEXT("%s (Voxels)"),	GetShadingMaterialName(ShadingCommand.Pipeline->MaterialProxy));
 #endif
 
-	const uint32 IndirectOffset = (ShadingCommand.ShadingBin * IndirectArgStride);
+	const uint32 IndirectOffset = (ShadingCommand.ArgsIndex * IndirectArgStride);
 
 	FRHIComputeShader* ComputeShaderRHI = ShadingCommand.Pipeline->ComputeShader;
 	SetComputePipelineState(RHICmdList, ComputeShaderRHI);
@@ -911,8 +1030,8 @@ static TSharedPtr<FNaniteShadingPassIntermediates> CreateNaniteShadingPassInterm
 
 	TSharedPtr<FNaniteShadingPassIntermediates> Intermediates = MakeShared<FNaniteShadingPassIntermediates>();
 
-	ShadingPassParameters->ShadingBinArgs->MarkResourceAsUsed();
-	Intermediates->IndirectArgsBuffer = ShadingPassParameters->ShadingBinArgs->GetIndirectRHICallBuffer();
+	ShadingPassParameters->ShadingDispatchArgs->MarkResourceAsUsed();
+	Intermediates->IndirectArgsBuffer = ShadingPassParameters->ShadingDispatchArgs->GetIndirectRHICallBuffer();
 
 	const auto GetOutputTargetRHI = [](const FRDGTextureUAVRef OutputTarget)
 	{
@@ -946,13 +1065,38 @@ static TSharedPtr<FNaniteShadingPassIntermediates> CreateNaniteShadingPassInterm
 	return Intermediates;
 };
 
+inline bool IsCommandVisible(FNaniteShadingCommand& ShadingCommand, const FNaniteShadingPassIntermediates& Intermediates)
+{
+	if (Intermediates.VisibilityData.IsEmpty())
+	{
+		return true;
+	}
+
+	if (ShadingCommand.IsBindless())
+	{
+		for (const uint32 ShadingBin : ShadingCommand.PipelineGroup->PipelineShadingBins)
+		{
+			if (Intermediates.VisibilityData.AccessCorrespondingBit(FRelativeBitReference(ShadingBin)))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+	else
+	{
+		const uint32 ShadingBin = ShadingCommand.ArgsIndex;
+		return Intermediates.VisibilityData.AccessCorrespondingBit(FRelativeBitReference(ShadingBin));
+	}
+}
+
+
 static void DispatchComputeShaderBundle(
 	FRHIComputeCommandList& RHICmdList,
 	FNaniteShadingCommands& ShadingCommands,
 	const FShadingConfig& ShadingConfig,
 	const FShaderBundleRHIRef& ShaderBundle,
 	const FNaniteShadingPassIntermediates& Intermediates,
-	uint32 DataByteOffset,
 	int32 PSOCollectorIndex,
 	EParallelForFlags ParallelForFlags = EParallelForFlags::None)
 {
@@ -965,6 +1109,8 @@ static void DispatchComputeShaderBundle(
 
 		std::atomic<uint32> PendingPSOs{ 0u };
 
+		const bool bBindless = ShadingCommands.bBindless;
+
 		TArray<FRHIBatchedShaderParametersAllocator*, SceneRenderingAllocator> Allocators;
 
 		ParallelForWithTaskContext(TEXT("RecordShadingCommands"), Allocators, ShadingCommands.Commands.Num(), 1,
@@ -976,18 +1122,22 @@ static void DispatchComputeShaderBundle(
 			[&](FRHIBatchedShaderParametersAllocator* ParameterAllocator, int32 CommandIndex)
 			{
 				FNaniteShadingCommand& ShadingCommand = ShadingCommands.Commands[CommandIndex];
-				ShadingCommand.bVisible = Intermediates.VisibilityData.IsEmpty() || Intermediates.VisibilityData.AccessCorrespondingBit(FRelativeBitReference(ShadingCommand.ShadingBin));
+				ShadingCommand.bVisible = IsCommandVisible(ShadingCommand, Intermediates);
+
+				const uint32 DispatchIndex = ShadingCommand.ArgsIndex;
 								
 				if (ShadingCommand.bVisible && PrepareShadingCommand(ShadingCommand, PSOCollectorIndex))
 				{
-					FRHIShaderBundleComputeDispatch& Dispatch = Command.Dispatches[ShadingCommand.ShadingBin];
+					FRHIShaderBundleComputeDispatch& Dispatch = Command.Dispatches[DispatchIndex];
+					const uint32 NumShadingBins = ShadingCommands.MaxShadingBin + 1;
+					const uint32 NumShadingGroups = ShadingCommands.MaxShadingGroup + 1;
 
-					Dispatch.RecordIndex = ShadingCommand.ShadingBin;
+					Dispatch.RecordIndex = DispatchIndex;
 					Dispatch.Parameters.Emplace(*ParameterAllocator);
-					RecordShadingParameters(*Dispatch.Parameters, ShadingCommand, ShadingConfig, DataByteOffset, Intermediates.ViewRect, Intermediates.ShadingOutputs);
+					RecordShadingParameters(*Dispatch.Parameters, ShadingCommand, ShadingConfig, NumShadingBins, NumShadingGroups, Intermediates.ViewRect, Intermediates.ShadingOutputs);
 					Dispatch.Parameters->Finish();
-					Dispatch.Shader = ShadingCommand.Pipeline->ComputeShader;
-					Dispatch.WorkGraphShader = ShadingCommand.Pipeline->WorkGraphShader;
+					Dispatch.Shader				= bBindless ? ShadingCommand.PipelineGroup->ComputeShader : ShadingCommand.Pipeline->ComputeShader;
+					Dispatch.WorkGraphShader	= bBindless ? ShadingCommand.PipelineGroup->WorkGraphShader : ShadingCommand.Pipeline->WorkGraphShader;
 					Dispatch.Constants = ShadingCommand.PassData;
 					Dispatch.PipelineState = Dispatch.Shader ? FindComputePipelineState(Dispatch.Shader) : nullptr;
 
@@ -999,7 +1149,7 @@ static void DispatchComputeShaderBundle(
 				else
 				{
 					// TODO: Optimization: Send partial dispatch lists, but for now we'll leave the record index invalid so bundle dispatch skips it
-					Command.Dispatches[ShadingCommand.ShadingBin].RecordIndex = ~uint32(0u);
+					Command.Dispatches[DispatchIndex].RecordIndex = ~uint32(0u);
 				}
 			}
 		);
@@ -1059,7 +1209,7 @@ FNaniteShadingPassParameters CreateNaniteShadingPassParams(
 {
 	FNaniteShadingPassParameters Result;
 
-	Result.ShadingBinArgs = ShadeBinning.ShadingBinArgs;
+	Result.ShadingDispatchArgs = ShadeBinning.ShadingDispatchArgs;
 
 	// NaniteRaster Uniform Buffer
 	{
@@ -1097,6 +1247,15 @@ FNaniteShadingPassParameters CreateNaniteShadingPassParams(
 		UniformParameters->InViews = GraphBuilder.CreateSRV(ViewsBuffer);
 
 		UniformParameters->ShadingBinData = GraphBuilder.CreateSRV(ShadeBinning.ShadingBinData);
+
+		if(ShadeBinning.ThreadGroupData)
+		{
+			UniformParameters->ThreadGroupData = GraphBuilder.CreateSRV(ShadeBinning.ThreadGroupData);
+		}
+		else
+		{
+			UniformParameters->ThreadGroupData = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
+		}
 
 		Result.NaniteShading = GraphBuilder.CreateUniformBuffer(UniformParameters);
 	}
@@ -1209,8 +1368,7 @@ void DispatchBasePass(
 
 	ShadingCommands.SetupTask.Wait();
 
-	const uint32 ShadingBinCount = ShadingCommands.NumCommands;
-	if (ShadingBinCount == 0u)
+	if (ShadingCommands.NumCommands == 0u)
 	{
 		return;
 	}
@@ -1346,7 +1504,7 @@ void DispatchBasePass(
 			RDG_EVENT_NAME("ShadeGBufferCS"),
 			ShadingPassParameters,
 			ERDGPassFlags::Compute,
-			[ShadingPassParameters, &ShadingCommands, ShadingConfig, ShaderBundle, IndirectArgsStride, DataByteOffset = Binning.DataByteOffset, VisibilityQuery, &View, ViewRect]
+			[ShadingPassParameters, &ShadingCommands, ShadingConfig, ShaderBundle, IndirectArgsStride, VisibilityQuery, &View, ViewRect]
 			(FRDGDispatchPassBuilder& DispatchPassBuilder)
 		{
 			TSharedPtr<FNaniteShadingPassIntermediates> Intermediates = CreateNaniteShadingPassIntermediates(ShadingPassParameters, ShadingCommands, VisibilityQuery, ViewRect);
@@ -1355,11 +1513,11 @@ void DispatchBasePass(
 			{
 				FRHICommandList* RHICmdListTask = DispatchPassBuilder.CreateCommandList();
 
-				UE::Tasks::Launch(UE_SOURCE_LOCATION, [RHICmdListTask, Intermediates = MoveTemp(Intermediates), &ShadingCommands, ShaderBundle, ViewRect, DataByteOffset, ShadingConfig]
+				UE::Tasks::Launch(UE_SOURCE_LOCATION, [RHICmdListTask, Intermediates = MoveTemp(Intermediates), &ShadingCommands, ShaderBundle, ViewRect, ShadingConfig]
 				{
 					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 					TRACE_CPUPROFILER_EVENT_SCOPE(RecordBundleShadingCommandsTask);
-					DispatchComputeShaderBundle(*RHICmdListTask, ShadingCommands, ShadingConfig, ShaderBundle, *Intermediates, DataByteOffset, PSOCollectorIndex);
+					DispatchComputeShaderBundle(*RHICmdListTask, ShadingCommands, ShadingConfig, ShaderBundle, *Intermediates, PSOCollectorIndex);
 					RHICmdListTask->FinishRecording();
 				});
 			}
@@ -1379,7 +1537,7 @@ void DispatchBasePass(
 
 					FRHICommandList* RHICmdListTask = DispatchPassBuilder.CreateCommandList();
 
-					UE::Tasks::Launch(UE_SOURCE_LOCATION, [RHICmdListTask, &ShadingCommands, Intermediates = Intermediates, IndirectArgsStride, DataByteOffset, StartIndex, NumCommands, ShadingConfig]
+					UE::Tasks::Launch(UE_SOURCE_LOCATION, [RHICmdListTask, &ShadingCommands, Intermediates = Intermediates, IndirectArgsStride, StartIndex, NumCommands, ShadingConfig]
 					{
 						FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 						TRACE_CPUPROFILER_EVENT_SCOPE(RecordShadingCommandsTask);
@@ -1387,7 +1545,8 @@ void DispatchBasePass(
 						for (int32 CommandIndex = 0; CommandIndex < NumCommands; ++CommandIndex)
 						{
 							FNaniteShadingCommand& ShadingCommand = ShadingCommands.Commands[StartIndex + CommandIndex];
-							ShadingCommand.bVisible = Intermediates->VisibilityData.IsEmpty() || Intermediates->VisibilityData.AccessCorrespondingBit(FRelativeBitReference(ShadingCommand.ShadingBin));
+							ShadingCommand.bVisible = IsCommandVisible(ShadingCommand, *Intermediates);
+
 							if (ShadingCommand.bVisible && PrepareShadingCommand(ShadingCommand, PSOCollectorIndex))
 							{
 								FRHIBatchedShaderParameters& ShadingParameters = RHICmdListTask->GetScratchShaderParameters();
@@ -1396,7 +1555,8 @@ void DispatchBasePass(
 									ShadingParameters,
 									ShadingCommand,
 									ShadingConfig,
-									DataByteOffset,
+									ShadingCommands.MaxShadingBin + 1,
+									ShadingCommands.MaxShadingGroup + 1,
 									Intermediates->ViewRect,
 									Intermediates->ShadingOutputs
 								);
@@ -1424,7 +1584,7 @@ void DispatchBasePass(
 			RDG_EVENT_NAME("ShadeGBufferCS"),
 			ShadingPassParameters,
 			ERDGPassFlags::Compute,
-			[ShadingPassParameters, &ShadingCommands, ShadingConfig, ShaderBundle, IndirectArgsStride, DataByteOffset = Binning.DataByteOffset, VisibilityQuery, &View, ViewRect]
+			[ShadingPassParameters, &ShadingCommands, ShadingConfig, ShaderBundle, IndirectArgsStride, VisibilityQuery, &View, ViewRect]
 			(FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
 			TSharedPtr<FNaniteShadingPassIntermediates> Intermediates = CreateNaniteShadingPassIntermediates(ShadingPassParameters, ShadingCommands, VisibilityQuery, ViewRect);
@@ -1432,18 +1592,18 @@ void DispatchBasePass(
 			if (ShadingConfig.bBundleShading)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(RecordBundleShadingCommands);
-				DispatchComputeShaderBundle(RHICmdList, ShadingCommands, ShadingConfig, ShaderBundle, *Intermediates, DataByteOffset, PSOCollectorIndex, EParallelForFlags::ForceSingleThread);
+				DispatchComputeShaderBundle(RHICmdList, ShadingCommands, ShadingConfig, ShaderBundle, *Intermediates, PSOCollectorIndex, EParallelForFlags::ForceSingleThread);
 			}
 			else
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(RecordShadingCommands);
 				for (FNaniteShadingCommand& ShadingCommand : ShadingCommands.Commands)
 				{
-					ShadingCommand.bVisible = Intermediates->VisibilityData.IsEmpty() || Intermediates->VisibilityData.AccessCorrespondingBit(FRelativeBitReference(ShadingCommand.ShadingBin));
+					ShadingCommand.bVisible = IsCommandVisible(ShadingCommand, *Intermediates);
 					if (ShadingCommand.bVisible && PrepareShadingCommand(ShadingCommand, PSOCollectorIndex))
 					{
 						FRHIBatchedShaderParameters& ShadingParameters = RHICmdList.GetScratchShaderParameters();
-						RecordShadingParameters(ShadingParameters, ShadingCommand, ShadingConfig, DataByteOffset, Intermediates->ViewRect, Intermediates->ShadingOutputs);
+						RecordShadingParameters(ShadingParameters, ShadingCommand, ShadingConfig, ShadingCommands.MaxShadingBin + 1, ShadingCommands.MaxShadingGroup + 1, Intermediates->ViewRect, Intermediates->ShadingOutputs);
 						RecordShadingCommand(RHICmdList, Intermediates->IndirectArgsBuffer, IndirectArgsStride, ShadingConfig, ShadingParameters, ShadingCommand);
 					}
 				}
@@ -1451,7 +1611,7 @@ void DispatchBasePass(
 		});
 	}
 
-	ExtractShadingDebug(GraphBuilder, View, Binning, ShadingBinCount);
+	ExtractShadingDebug(GraphBuilder, View, Binning, ShadingCommands.MaxShadingBin + 1, ShadingCommands.MaxShadingGroup + 1);
 }
 
 FShadeBinning ShadeBinning(
@@ -1469,15 +1629,17 @@ FShadeBinning ShadeBinning(
 	LLM_SCOPE_BYTAG(Nanite);
 	RDG_EVENT_SCOPE(GraphBuilder, "Nanite::ShadeBinning");
 
-	const FSceneTexturesConfig& Config = View.GetSceneTexturesConfig();
-	const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
-
 	if (!ShadingCommands.NumCommands)
 	{
 		return Binning;
 	}
 
-	const FNaniteShadingCommands::FMetaBufferArray& MetaBufferData = ShadingCommands.MetaBufferData;
+	const FSceneTexturesConfig& Config = View.GetSceneTexturesConfig();
+	const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
+
+	const bool bBindless = ShadingCommands.bBindless;
+
+	const FNaniteShadingCommands::FMetaBufferArray& BinMetaData = ShadingCommands.BinMetaData;
 
 	TArray<FRDGTextureRef, TInlineAllocator<MaxSimultaneousRenderTargets>> ValidClearTargets;
 
@@ -1503,6 +1665,9 @@ FShadeBinning ShadeBinning(
 	const uint32 ShadingBinCount = ShadingCommands.MaxShadingBin + 1u;
 	const uint32 ShadingBinCountPow2 = FMath::RoundUpToPowerOfTwo(ShadingBinCount);
 
+	const uint32 ShadingGroupCount = ShadingCommands.MaxShadingGroup + 1u;
+	const uint32 ShadingGroupCountPow2 = FMath::RoundUpToPowerOfTwo(ShadingGroupCount);
+
 	const bool bGatherStats = GNaniteShowStats != 0;
 
 	const FUintVector4 ViewRect = FUintVector4(uint32(InViewRect.Min.X), uint32(InViewRect.Min.Y), uint32(InViewRect.Max.X), uint32(InViewRect.Max.Y));
@@ -1514,27 +1679,28 @@ FShadeBinning ShadeBinning(
 
 	const FUint32Vector2 DispatchOffsetTL = FUint32Vector2(InViewRect.Min.X, InViewRect.Min.Y);
 
-	const uint32 NumBytes_Meta = sizeof(FNaniteShadingBinMeta) * ShadingBinCountPow2;
+	const uint32 NumBytes_Meta = sizeof(FUintVector4) * ShadingGroupCount + sizeof(FNaniteShadingBinMeta) * ShadingBinCount;
 	const uint32 NumBytes_Data = PixelCount * 8;
 
 	FRDGBufferRef ShadingBinMeta = CreateStructuredBuffer(
 		GraphBuilder,
 		TEXT("Nanite.ShadingBinMeta"),
-		sizeof(FNaniteShadingBinMeta),
-		ShadingBinCountPow2,
-		MetaBufferData.GetData(),
-		sizeof(FNaniteShadingBinMeta) * MetaBufferData.Num()
+		sizeof(FUintVector4),
+		NumBytes_Meta / sizeof(FUintVector4),
+		BinMetaData.GetData(),
+		BinMetaData.NumBytes()
 	);
 
-	Binning.DataByteOffset = NumBytes_Meta;
 	Binning.ShadingBinData	= GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(NumBytes_Meta + NumBytes_Data), TEXT("Nanite.ShadingBinData"));
 
 	AddCopyBufferPass(GraphBuilder, Binning.ShadingBinData, 0, ShadingBinMeta, 0, NumBytes_Meta);
 
-	Binning.ShadingBinArgs   = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateRawIndirectDesc(sizeof(FUint32Vector4) * ShadingBinCountPow2), TEXT("Nanite.ShadingBinArgs"));
+	const uint32 ShadingDispatchCountPow2 = bBindless ? ShadingGroupCountPow2 : ShadingBinCountPow2;
+
+	Binning.ShadingDispatchArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateRawIndirectDesc(sizeof(FUint32Vector4) * ShadingDispatchCountPow2), TEXT("Nanite.ShadingDispatchArgs"));
 	Binning.ShadingBinStats  = bGatherStats ? GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FNaniteShadingBinStats), 1u), TEXT("Nanite.ShadingBinStats")) : nullptr;
 
-	FRDGBufferUAVRef ShadingBinArgsUAV  = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(Binning.ShadingBinArgs, PF_R32_UINT));
+	FRDGBufferUAVRef ShadingDispatchArgsUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(Binning.ShadingDispatchArgs, PF_R32_UINT));
 	FRDGBufferUAVRef ShadingBinDataUAV  = GraphBuilder.CreateUAV(Binning.ShadingBinData);
 	FRDGBufferUAVRef ShadingBinStatsUAV = bGatherStats ? GraphBuilder.CreateUAV(Binning.ShadingBinStats) : nullptr;
 
@@ -1568,14 +1734,14 @@ FShadeBinning ShadeBinning(
 		PassParameters->ValidWriteMask = ValidWriteMask;
 		PassParameters->DispatchOffsetTL = bOptimizeWriteMask ? AlignedDispatchOffsetTL : DispatchOffsetTL;
 		PassParameters->ShadingBinCount = ShadingBinCount;
-		PassParameters->ShadingBinDataByteOffset = Binning.DataByteOffset;
+		PassParameters->ShadingGroupCount = ShadingGroupCount;
 		PassParameters->ShadingRateTileSizeBits = GetShadingRateTileSizeBits();
 		PassParameters->DummyZero = 0;
 		PassParameters->ShadingRateImage = GetShadingRateImage(GraphBuilder, View);
 		PassParameters->ShadingMaskSampler = TStaticSamplerState<SF_Point>::GetRHI();
 		PassParameters->ShadingMask = RasterResults.ShadingMask;
 		PassParameters->OutShadingBinData = ShadingBinDataUAV;
-		PassParameters->OutShadingBinArgs = ShadingBinArgsUAV;
+		PassParameters->OutShadingDispatchArgs = ShadingDispatchArgsUAV;
 		PassParameters->OutShadingBinScatterCounters = ShadingBinScatterCountersUAV;
 
 		FShadingBinBuildCS::FPermutationDomain PermutationVector;
@@ -1584,7 +1750,8 @@ FShadeBinning ShadeBinning(
 		PermutationVector.Set<FShadingBinBuildCS::FGatherStatsDim>(bGatherStats);
 		PermutationVector.Set<FShadingBinBuildCS::FVariableRateDim>(bVariableRateShading);
 		PermutationVector.Set<FShadingBinBuildCS::FOptimizeWriteMaskDim>(bOptimizeWriteMask);
-		PermutationVector.Set<FShadingBinBuildCS::FNumExports>(FMath::Max(1, ValidClearTargets.Num()));
+		PermutationVector.Set<FShadingBinBuildCS::FNumExportsDim>(FMath::Max(1, ValidClearTargets.Num()));
+		PermutationVector.Set<FShadingBinBuildCS::FBindlessDim>(bBindless);
 		auto ComputeShader = View.ShaderMap->GetShader<FShadingBinBuildCS>(PermutationVector);
 
 		if (bOptimizeWriteMask)
@@ -1597,7 +1764,7 @@ FShadeBinning ShadeBinning(
 			const bool bWriteSubTiles = GNaniteFastTileClearSubTiles != 0u;
 
 			FClearCMaskRectCS::FPermutationDomain CMaskPermutationVector;
-			CMaskPermutationVector.Set<FClearCMaskRectCS::FNumExports>(FMath::Max(1, ValidClearTargets.Num()));
+			CMaskPermutationVector.Set<FClearCMaskRectCS::FNumExportsDim>(FMath::Max(1, ValidClearTargets.Num()));
 			auto CMaskClearComputeShader = View.ShaderMap->GetShader<FClearCMaskRectCS>(CMaskPermutationVector);
 
 			const FIntPoint InnerTileEnd = FIntPoint(FMath::DivideAndRoundUp(InViewRect.Max.X, 8), FMath::DivideAndRoundUp(InViewRect.Max.Y, 8));
@@ -1735,6 +1902,56 @@ FShadeBinning ShadeBinning(
 		}
 	}
 
+	FRDGBufferRef ShadingGroupMetaBuffer = nullptr;
+	if(bBindless)
+	{	
+		const FIntVector   GroupDispatchDim = FComputeShaderUtils::GetGroupCount(ShadingGroupCount, 64u);
+
+		// Worst case number of thread groups
+		// 8x4 pixel groups with every quad getting emitted 4 times. Each bin gets one extra group for potential padding.
+		const uint32 MaxThreadGroups = FMath::DivideAndRoundUp(InViewRect.Width(), 8) * FMath::DivideAndRoundUp(InViewRect.Height(), 4) * 4 + ShadingBinCount;
+
+		ShadingGroupMetaBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FNaniteShadingGroupMeta), ShadingGroupCountPow2), TEXT("Nanite.ShadingGroupMeta"));
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ShadingGroupMetaBuffer), 0);
+
+		FRDGBufferRef ShadingGroupAllocatorBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(FNaniteShadingGroupAllocator), 1), TEXT("Nanite.ShadingGroupAllocator"));
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ShadingGroupAllocatorBuffer), 0);
+
+		Binning.ThreadGroupData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), MaxThreadGroups), TEXT("Nanite.ThreadGroupData"));
+
+		// Shading Group Allocate
+		{
+			FShadingGroupCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FShadingGroupCS::FParameters>();
+			PassParameters->ShadingBinCount = ShadingBinCount;
+			PassParameters->ShadingGroupCount = ShadingGroupCount;
+			PassParameters->OutShadingBinData = ShadingBinDataUAV;
+			PassParameters->OutShadingBinScatterCounters = ShadingBinScatterCountersUAV;
+			PassParameters->OutShadingGroupMeta = GraphBuilder.CreateUAV(ShadingGroupMetaBuffer);
+
+			FShadingGroupCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FShadingGroupCS::FBinPassDim>(NANITE_SHADING_BIN_GROUP_COUNT);
+			auto ComputeShader = View.ShaderMap->GetShader<FShadingGroupCS>(PermutationVector);
+
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("ShadingGroupCount"), ComputeShader, PassParameters, BinDispatchDim);
+		}
+
+		// Shading Group Reserve
+		{
+			FShadingGroupCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FShadingGroupCS::FParameters>();
+			PassParameters->ShadingGroupCount = ShadingGroupCount;
+			PassParameters->OutShadingBinData = ShadingBinDataUAV;
+			PassParameters->OutShadingGroupMeta = GraphBuilder.CreateUAV(ShadingGroupMetaBuffer);
+			PassParameters->OutShadingGroupAllocator = GraphBuilder.CreateUAV(ShadingGroupAllocatorBuffer);
+			PassParameters->OutShadingDispatchArgs = ShadingDispatchArgsUAV;
+
+			FShadingGroupCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FShadingGroupCS::FBinPassDim>(NANITE_SHADING_BIN_GROUP_RESERVE);
+			auto ComputeShader = View.ShaderMap->GetShader<FShadingGroupCS>(PermutationVector);
+
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("ShadingGroupReserve"), ComputeShader, PassParameters, GroupDispatchDim);
+		}
+	}
+
 	// Shading Bin Reserve
 	{
 		FRDGBufferRef ShadingBinAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 1), TEXT("Nanite.ShadingBinAllocator"));
@@ -1743,17 +1960,22 @@ FShadeBinning ShadeBinning(
 
 		FShadingBinReserveCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FShadingBinReserveCS::FParameters>();
 		PassParameters->ShadingBinCount = ShadingBinCount;
-		PassParameters->ShadingBinDataByteOffset = Binning.DataByteOffset;
+		PassParameters->ShadingGroupCount = ShadingGroupCount;
 		PassParameters->OutShadingBinStats = ShadingBinStatsUAV;
 		PassParameters->OutShadingBinData = ShadingBinDataUAV;
 		PassParameters->OutShadingBinAllocator = ShadingBinAllocatorUAV;
-		PassParameters->OutShadingBinArgs = ShadingBinArgsUAV;
+		PassParameters->OutShadingDispatchArgs = ShadingDispatchArgsUAV;
 		PassParameters->OutShadingBinStats = ShadingBinStatsUAV;
 		PassParameters->OutShadingBinScatterCounters = ShadingBinScatterCountersUAV;
 		PassParameters->OutShadingBinScatterRanges = GraphBuilder.CreateUAV(ShadingBinScatterRangesBuffer);
+		if (ShadingGroupMetaBuffer)
+		{
+			PassParameters->OutShadingGroupMeta = GraphBuilder.CreateUAV(ShadingGroupMetaBuffer);
+		}
 
 		FShadingBinReserveCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FShadingBinReserveCS::FGatherStatsDim>(bGatherStats);
+		PermutationVector.Set<FShadingBinReserveCS::FBindlessDim>(bBindless);
 		auto ComputeShader = View.ShaderMap->GetShader<FShadingBinReserveCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("ShadingReserve"), ComputeShader, PassParameters, BinDispatchDim);
@@ -1765,7 +1987,7 @@ FShadeBinning ShadeBinning(
 		PassParameters->ViewRect = ViewRect;
 		PassParameters->DispatchOffsetTL = AlignedDispatchOffsetTL;
 		PassParameters->ShadingBinCount = ShadingBinCount;
-		PassParameters->ShadingBinDataByteOffset = Binning.DataByteOffset;
+		PassParameters->ShadingGroupCount = ShadingGroupCount;
 		PassParameters->ShadingRateTileSizeBits = GetShadingRateTileSizeBits();
 		PassParameters->DummyZero = 0;
 		PassParameters->ShadingRateImage = GetShadingRateImage(GraphBuilder, View);
@@ -1774,8 +1996,11 @@ FShadeBinning ShadeBinning(
 		PassParameters->ShadingBinScatterRanges = GraphBuilder.CreateSRV(ShadingBinScatterRangesBuffer);
 		PassParameters->OutShadingBinStats = ShadingBinStatsUAV;
 		PassParameters->OutShadingBinData = ShadingBinDataUAV;
-		PassParameters->OutShadingBinArgs = nullptr;
 		PassParameters->OutShadingBinScatterCounters = ShadingBinScatterCountersUAV;
+		if(Binning.ThreadGroupData)
+		{
+			PassParameters->OutThreadGroupData = GraphBuilder.CreateUAV(Binning.ThreadGroupData);
+		}
 
 		FShadingBinBuildCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FShadingBinBuildCS::FBuildPassDim>(NANITE_SHADING_BIN_SCATTER);
@@ -1783,7 +2008,8 @@ FShadeBinning ShadeBinning(
 		PermutationVector.Set<FShadingBinBuildCS::FGatherStatsDim>(bGatherStats);
 		PermutationVector.Set<FShadingBinBuildCS::FVariableRateDim>(bVariableRateShading);
 		PermutationVector.Set<FShadingBinBuildCS::FOptimizeWriteMaskDim>(false);
-		PermutationVector.Set<FShadingBinBuildCS::FNumExports>(1);
+		PermutationVector.Set<FShadingBinBuildCS::FNumExportsDim>(1);
+		PermutationVector.Set<FShadingBinBuildCS::FBindlessDim>(bBindless);
 		auto ComputeShader = View.ShaderMap->GetShader<FShadingBinBuildCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("ShadingScatter"), ComputeShader, PassParameters, AlignedDispatchDim);
@@ -1794,6 +2020,7 @@ FShadeBinning ShadeBinning(
 	{
 		FShadingBinValidateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FShadingBinValidateCS::FParameters>();
 		PassParameters->ShadingBinCount = ShadingBinCount;
+		PassParameters->ShadingGroupCount = ShadingGroupCount;
 		PassParameters->OutShadingBinData = ShadingBinDataUAV;
 		PassParameters->OutShadingBinScatterCounters = ShadingBinScatterCountersUAV;
 
@@ -1997,7 +2224,7 @@ uint32 FNaniteRasterPipeline::GetPipelineHash() const
 uint32 FNaniteRasterPipeline::GetFixedFunctionBinMask() const
 {
 	// Get a mask of the required fixed function features for this pipeline to fall back to a fixed function bin.
-	return (bIsTwoSided  ? NANITE_FIXED_FUNCTION_BIN_TWOSIDED : 0) |
+	return (bIsTwoSided  ? NANITE_FIXED_FUNCTION_BIN_TWOSIDED    : 0) |
 		(bSplineMesh  ? NANITE_FIXED_FUNCTION_BIN_SPLINE      : 0) |
 		(bSkinnedMesh ? NANITE_FIXED_FUNCTION_BIN_SKINNED     : 0) |
 		(bCastShadow  ? NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW : 0) |
@@ -2299,16 +2526,19 @@ bool FNaniteRasterPipelines::ShouldBinRenderInCustomPass(uint16 BinIndex) const
 	return RefCounts.IsValidIndex(ArrayIndex) ? RefCounts[ArrayIndex] > 0 : false;
 }
 
-FNaniteShadingPipelines::FNaniteShadingPipelines()
+
+void FNaniteShadingPipelines::Init(bool bInBindless)
 {
+	bBindless = bInBindless;
+
 	PipelineBins.Reserve(256);
 	PipelineMap.Reserve(256);
-}
 
-FNaniteShadingPipelines::~FNaniteShadingPipelines()
+	if (bBindless)
 {
-	PipelineBins.Reset();
-	PipelineMap.Empty();
+		PipelineGroups.Reserve(256);
+		PipelineGroupMap.Reserve(256);
+	}
 }
 
 uint16 FNaniteShadingPipelines::AllocateBin()
@@ -2343,6 +2573,70 @@ uint32 FNaniteShadingPipelines::GetBinCount() const
 	return PipelineBins.FindLast(true) + 1;
 }
 
+uint16 FNaniteShadingPipelines::AllocateGroup()
+{
+	int32 GroupIndex = PipelineGroups.FindAndSetFirstZeroBit();
+	if (GroupIndex == INDEX_NONE)
+	{
+		GroupIndex = PipelineGroups.Add(true);
+	}
+
+	check(int32(uint16(GroupIndex)) == GroupIndex && PipelineGroups.Num() <= int32(MAX_uint16));
+	return uint16(GroupIndex);
+}
+
+void FNaniteShadingPipelines::ReleaseGroup(uint16 GroupIndex)
+{
+	check(IsGroupAllocated(GroupIndex));
+	if (GroupIndex < PipelineGroups.Num())
+	{
+		PipelineGroups[GroupIndex] = false;
+	}
+}
+
+bool FNaniteShadingPipelines::IsGroupAllocated(uint16 GroupIndex) const
+{
+	return GroupIndex < PipelineGroups.Num() ? PipelineGroups[GroupIndex] : false;
+}
+
+
+void FNaniteShadingPipelines::RegisterGroup(const FNaniteShadingPipelineGroup& InShadingPipelineGroup, int32& GroupId, uint16& GroupIndex)
+{
+	const FShadingHash ShadingPipelineGroupHash = PipelineGroupMap.ComputeHash(InShadingPipelineGroup);
+	FShadingId ShadingGroupId = PipelineGroupMap.FindOrAddIdByHash(ShadingPipelineGroupHash, InShadingPipelineGroup, FNaniteShadingGroupEntry());
+
+	FNaniteShadingGroupEntry& ShadingGroupEntry = PipelineGroupMap.GetByElementId(ShadingGroupId).Value;
+	if (ShadingGroupEntry.ReferenceCount == 0)
+	{
+		// First reference
+		ShadingGroupEntry.ShadingPipelineGroup = MakeShared<FNaniteShadingPipelineGroup>(InShadingPipelineGroup);
+		ShadingGroupEntry.GroupIndex = AllocateGroup();
+	}
+
+	++ShadingGroupEntry.ReferenceCount;
+	
+	GroupId = ShadingGroupId.GetIndex();
+	GroupIndex = ShadingGroupEntry.GroupIndex;
+}
+
+void FNaniteShadingPipelines::UnregisterGroup(int32 GroupId)
+{
+	FShadingId ShadingGroupId(GroupId);
+	check(ShadingGroupId.IsValid());
+
+	FNaniteShadingGroupEntry& ShadingGroupEntry = PipelineGroupMap.GetByElementId(ShadingGroupId).Value;
+
+	check(ShadingGroupEntry.ReferenceCount > 0);
+	const uint32 GroupIndex = ShadingGroupEntry.GroupIndex;
+
+	--ShadingGroupEntry.ReferenceCount;
+	if (ShadingGroupEntry.ReferenceCount == 0)
+	{
+		ReleaseGroup(GroupIndex);
+		PipelineGroupMap.RemoveByElementId(ShadingGroupId);
+	}
+}
+
 FNaniteShadingBin FNaniteShadingPipelines::Register(const FNaniteShadingPipeline& InShadingPipeline)
 {
 	FNaniteShadingBin ShadingBin;
@@ -2357,7 +2651,26 @@ FNaniteShadingBin FNaniteShadingPipelines::Register(const FNaniteShadingPipeline
 		// First reference
 		ShadingEntry.ShadingPipeline = MakeShared<FNaniteShadingPipeline>(InShadingPipeline);
 		ShadingEntry.BinIndex = AllocateBin();
+
+		if(bBindless)
+		{
+			FNaniteShadingPipelineGroup PipelineGroup;
+			PipelineGroup.ShaderBindings = InShadingPipeline.ShaderBindings;
+			PipelineGroup.ShaderBindingsHash = InShadingPipeline.ShaderBindingsHash;
+			PipelineGroup.ComputeShader = InShadingPipeline.ComputeShader;
+			PipelineGroup.WorkGraphShader = InShadingPipeline.WorkGraphShader;
+
+			RegisterGroup(PipelineGroup, ShadingEntry.GroupId, ShadingEntry.GroupIndex);
+		}
+
 		bBuildIdList = true;
+	}
+
+	if(bBindless)
+	{
+		FNaniteShadingGroupEntry& ShadingGroupEntry = PipelineGroupMap.GetByElementId(ShadingEntry.GroupId).Value;
+		ShadingGroupEntry.ShadingPipelineGroup->Pipelines.Add(ShadingEntry.ShadingPipeline);
+		ShadingGroupEntry.ShadingPipelineGroup->PipelineShadingBins.Add(ShadingEntry.BinIndex);
 	}
 
 	++ShadingEntry.ReferenceCount;
@@ -2377,6 +2690,14 @@ void FNaniteShadingPipelines::Unregister(const FNaniteShadingBin& InShadingBin)
 	--ShadingEntry.ReferenceCount;
 	if (ShadingEntry.ReferenceCount == 0)
 	{
+		if(bBindless)
+		{
+			FNaniteShadingGroupEntry& ShadingGroupEntry = PipelineGroupMap.GetByElementId(ShadingEntry.GroupId).Value;
+			ShadingGroupEntry.ShadingPipelineGroup->Pipelines.Remove(ShadingEntry.ShadingPipeline);
+			ShadingGroupEntry.ShadingPipelineGroup->PipelineShadingBins.Remove(ShadingEntry.BinIndex);
+			UnregisterGroup(ShadingEntry.GroupId);
+		}
+
 		ReleaseBin(ShadingEntry.BinIndex);
 		PipelineMap.RemoveByElementId(ShadingBinId);
 		bBuildIdList = true;
@@ -2764,6 +3085,7 @@ void DispatchLumenMeshCapturePass(
 			UniformParameters->ShadingMask					= SystemTextures.Black;
 
 			UniformParameters->ShadingBinData				= GraphBuilder.CreateSRV(ShadingBinData);
+			UniformParameters->ThreadGroupData				= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
 
 			UniformParameters->MultiViewEnabled				= 1;
 			UniformParameters->MultiViewIndices				= GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer<uint32>(GraphBuilder));
@@ -2814,13 +3136,14 @@ void DispatchLumenMeshCapturePass(
 			{
 				const int32 CommandIndex = ShadingCommands.CommandLookup[CapturePass.ShadingBin.BinIndex];
 				FNaniteShadingCommand& ShadingCommand = ShadingCommands.Commands[CommandIndex];
-				check(ShadingCommand.ShadingBin == CapturePass.ShadingBin.BinIndex);
+				check(ShadingCommand.ArgsIndex == CapturePass.ShadingBin.BinIndex);
 				
 				if (!Nanite::PrepareShadingCommand(ShadingCommand, PSOCollectorIndex))
 				{
 					break;
 				}
 
+				const FNaniteShadingPipeline& ShadingPipeline = *ShadingCommand.Pipeline;
 			#if WANTS_DRAW_MESH_EVENTS
 				SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, LumenCS, GShowMaterialDrawEvents != 0 && !ShadingCommand.Pipeline->bVoxel, TEXT("%s [%d tiles]"),				GetShadingMaterialName(ShadingCommand.Pipeline->MaterialProxy), CapturePass.TotalTileCount);
 				SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, LumenCS, GShowMaterialDrawEvents != 0 &&  ShadingCommand.Pipeline->bVoxel, TEXT("%s [%d tiles] (Voxels)"),	GetShadingMaterialName(ShadingCommand.Pipeline->MaterialProxy), CapturePass.TotalTileCount);
@@ -2834,7 +3157,7 @@ void DispatchLumenMeshCapturePass(
 
 				// Record dispatch
 				{
-					FRHIComputeShader* ComputeShaderRHI = ShadingCommand.Pipeline->ComputeShader;
+					FRHIComputeShader* ComputeShaderRHI = ShadingPipeline.ComputeShader;
 					SetComputePipelineState(RHICmdList, ComputeShaderRHI);
 
 					if (GRHISupportsShaderRootConstants)

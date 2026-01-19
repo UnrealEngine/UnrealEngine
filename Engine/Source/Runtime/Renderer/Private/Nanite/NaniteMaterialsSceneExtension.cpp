@@ -328,10 +328,21 @@ void FMaterialsSceneExtension::PostBuildNaniteShadingCommands(
 			DebugViewData.SetNumZeroed(ShadingCommands.MaxShadingBin + 1u);
 			for (const FNaniteShadingCommand& ShadingCommand : ShadingCommands.Commands)
 			{
-				if (ShadingCommand.Pipeline != nullptr)
+				const FNaniteShadingPipeline* ShadingPipeline = ShadingCommand.Pipeline.Get();
+				if (ShadingCommand.IsBindless())
 				{
-					const FNaniteShadingPipeline* ShadingPipeline = ShadingCommand.Pipeline.Get();
-					FNaniteMaterialDebugViewInfo& DebugData = DebugViewData[ShadingCommand.ShadingBin];
+					for (uint32 ShadingBin : ShadingCommand.PipelineGroup->PipelineShadingBins)
+					{
+						FNaniteMaterialDebugViewInfo& DebugData = DebugViewData[ShadingBin];
+
+						// Shading pipelines only run as compute shaders
+						DebugData.InstructionCountCS = ShadingPipeline->InstructionCount;
+						DebugData.LWCComplexityCS = ShadingPipeline->LWCComplexity;
+					}
+				}
+				else
+				{
+					FNaniteMaterialDebugViewInfo& DebugData = DebugViewData[ShadingCommand.ArgsIndex];
 
 					// Shading pipelines only run as compute shaders
 					DebugData.InstructionCountCS = ShadingPipeline->InstructionCount;

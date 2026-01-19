@@ -503,6 +503,9 @@ static FString CreateHLSLUniformBufferDeclaration(const TCHAR* UniformBufferName
 			// Force all ConstantBuffer members to CBO syntax.
 			const FString CBOMembers = FString(*Decl.ConstantBufferMembers).Replace(TEXT("UB_CB_"), TEXT("UB_CBO_"), ESearchCase::CaseSensitive);
 
+
+			Builder.Appendf(TEXT("#define UB_HAS_DECL_%s 1\n"), UniformBufferName);
+
 			Builder.Appendf(
 				TEXT("UB_CBO_DEFINITION_START(%s)\n")
 				TEXT("%s")

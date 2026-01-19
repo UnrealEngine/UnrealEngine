@@ -1401,6 +1401,48 @@ bool NaniteVoxelsSupported()
 	return bAllowNaniteFoliage || bAllowVoxels;
 }
 
+bool NaniteBindlessShadingSupported()
+{
+	static const auto AllowBindlessShading = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AllowBindlessShading"));
+	static const bool bAllowBindlessShading = (AllowBindlessShading && AllowBindlessShading->GetValueOnAnyThread() != 0);
+	return bAllowBindlessShading;
+}
+
+bool NaniteBindlessRasterizationSupported()
+{
+	static const auto AllowBindlessRasterization = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AllowBindlessRasterization"));
+	static const bool bAllowBindlessRasterization = (AllowBindlessRasterization && AllowBindlessRasterization->GetValueOnAnyThread() != 0);
+	return bAllowBindlessRasterization;
+}
+
+bool NaniteBindlessPixelProgrammableSupported()
+{
+	static const auto AllowBindlessPixelProgrammable = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AllowBindlessPixelProgrammable"));
+	static const bool bAllowBindlessPixelProgrammable = (AllowBindlessPixelProgrammable && AllowBindlessPixelProgrammable->GetValueOnAnyThread() != 0);
+	return bAllowBindlessPixelProgrammable && NaniteBindlessRasterizationSupported();
+}
+
+static bool RuntimeBindlessConfigSupportsNanite(EShaderPlatform Platform)
+{
+	if (!FDataDrivenShaderPlatformInfo::GetSupportsBindless(Platform))
+	{
+		return false;
+	}
+
+	const ERHIBindlessConfiguration BindlessConfiguration = RHIGetRuntimeBindlessConfiguration(Platform);
+	return IsBindlessEnabledForAnyGraphics(BindlessConfiguration);
+}
+
+bool UseNaniteBindlessShading(EShaderPlatform Platform)
+{
+	return RuntimeBindlessConfigSupportsNanite(Platform) && NaniteBindlessShadingSupported();
+}
+
+bool UseNaniteBindlessRasterization(EShaderPlatform Platform)
+{
+	return RuntimeBindlessConfigSupportsNanite(Platform) && NaniteBindlessRasterizationSupported();
+}
+
 bool UseNaniteTessellation()
 {
 	static const auto TessellationVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.Tessellation"));
@@ -1412,7 +1454,7 @@ bool UseNaniteTessellation()
 	const bool bComputeRaster = (ComputeRasterVar && ComputeRasterVar->GetValueOnAnyThread() != 0);
 
 	// Tessellation requires programmable and compute raster
-	return bTessellation && ProgrammableVar && bComputeRaster;
+	return bTessellation && bProgrammable && bComputeRaster;
 }
 
 bool DoesRuntimeSupportNanite(EShaderPlatform ShaderPlatform, bool bCheckForAtomicSupport, bool bCheckForProjectSetting)

@@ -21,13 +21,14 @@ struct FRasterContext;
 
 struct FShadeBinning
 {
-	FRDGBufferRef ShadingBinData  = nullptr;
-	FRDGBufferRef ShadingBinArgs  = nullptr;
+	FRDGBufferRef ShadingBinData = nullptr;
 	FRDGBufferRef ShadingBinStats = nullptr;
 
-	FRDGTextureRef FastClearVisualize = nullptr;
+	FRDGBufferRef ShadingDispatchArgs = nullptr;
 
-	uint32 DataByteOffset = 0u;
+	FRDGBufferRef ThreadGroupData = nullptr;
+
+	FRDGTextureRef FastClearVisualize = nullptr;
 };
 
 FShadeBinning ShadeBinning(

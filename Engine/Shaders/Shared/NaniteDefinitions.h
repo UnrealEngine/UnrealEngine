@@ -68,8 +68,8 @@
 
 #define NANITE_POOL_CLUSTER_REF_BITS						(32 - NANITE_CLUSTER_MIN_EXPECTED_GPU_SIZE_BITS)
 
-#define NANITE_MAX_HIERACHY_CHILDREN_BITS					6
-#define NANITE_MAX_HIERACHY_CHILDREN						(1 << NANITE_MAX_HIERACHY_CHILDREN_BITS)
+#define NANITE_MAX_HIERARCHY_CHILDREN_BITS					6
+#define NANITE_MAX_HIERARCHY_CHILDREN						(1 << NANITE_MAX_HIERARCHY_CHILDREN_BITS)
 #define NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS_BITS		12
 #define NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS_MASK		((1 << NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS_BITS) - 1)
 #define NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS			(1 << NANITE_MAX_VIEWS_PER_CULL_RASTERIZE_PASS_BITS)
@@ -219,7 +219,7 @@
 #define NANITE_RENDER_FLAG_HAS_PREV_DRAW_DATA				0x2000
 #define NANITE_RENDER_FLAG_INVALIDATE_VSM_ON_LOD_DELTA		0x4000
 #define NANITE_RENDER_FLAG_WRITE_STATS						0x8000
-#define NANITE_RENDER_FLAG_IS_MATERIAL_CACHE					0x10000
+#define NANITE_RENDER_FLAG_IS_MATERIAL_CACHE				0x10000
 #define NANITE_RENDER_FLAG_DRAW_ONLY_RAYTRACING_FAR_FIELD	0x20000
 
 #define NANITE_MATERIAL_FLAG_WORLD_POSITION_OFFSET			0x1
@@ -235,6 +235,7 @@
 #define NANITE_MATERIAL_FLAG_VERTEX_UVS						0x400
 #define NANITE_MATERIAL_FLAG_VOXEL							0x800
 #define NANITE_MATERIAL_FLAG_FIRST_PERSON_LERP				0x1000
+#define NANITE_MATERIAL_FLAG_USED							0x2000
 
 #define NANITE_TRANSCODE_PASS_INDEPENDENT					0
 #define NANITE_TRANSCODE_PASS_PARENT_DEPENDENT				1
@@ -265,6 +266,7 @@
 #define NANITE_DEBUG_FLAG_WRITE_ASSEMBLY_META						0x400
 
 #define NANITE_INVALID_RASTER_BIN		0xFFFFu
+#define NANITE_INVALID_RASTER_GROUP		0xFFFFu
 
 #define NANITE_RASTER_BIN_INIT			0
 #define NANITE_RASTER_BIN_COUNT			1
@@ -273,11 +275,13 @@
 #define NANITE_RASTER_BIN_DEPTHBLOCK	4
 #define NANITE_RASTER_BIN_FINALIZE		5
 
-#define NANITE_SHADING_BIN_COUNT		0
-#define NANITE_SHADING_BIN_RESERVE		1
-#define NANITE_SHADING_BIN_SCATTER		2
-#define NANITE_SHADING_BIN_VALIDATE		3
-#define NANITE_SHADING_BIN_CMASK_CLEAR	4
+#define NANITE_SHADING_BIN_COUNT			0
+#define NANITE_SHADING_BIN_RESERVE			1
+#define NANITE_SHADING_BIN_SCATTER			2
+#define NANITE_SHADING_BIN_VALIDATE			3
+#define NANITE_SHADING_BIN_CMASK_CLEAR		4
+#define NANITE_SHADING_BIN_GROUP_COUNT		5
+#define NANITE_SHADING_BIN_GROUP_RESERVE	6
 
 // 3x for SW, 1x for padding, 4x for HW
 // These need to be po2 aligned to make sure we don't violate PLATFORM_DISPATCH_INDIRECT_ARGUMENT_BOUNDARY_SIZE
@@ -509,11 +513,13 @@ struct FNaniteStats
 	UINT_TYPE NumLargePageRectClusters;
 	UINT_TYPE NumPrimaryViews;
 	UINT_TYPE NumTotalViews;
-	UINT_TYPE NumTotalRasterBins;
-	UINT_TYPE NumEmptySWRasterBins;
-	UINT_TYPE NumEmptyHWRasterBins;
+	UINT_TYPE NumActiveRasterBins;
+	UINT_TYPE NumActiveRasterGroups;
+	UINT_TYPE NumEmptySWRasterGroups;
+	UINT_TYPE NumEmptyHWRasterGroups;
 	UINT_TYPE NumTotalShadingBins;
-	UINT_TYPE NumEmptyShadingBins;
+	UINT_TYPE NumTotalShadingGroups;
+	UINT_TYPE NumEmptyShadingDispatches;
 	UINT_TYPE NumNanitePixels;
 	UINT_TYPE NumShadedQuads;
 	UINT_TYPE NumShadedPixels;
@@ -569,32 +575,75 @@ struct FNaniteMaterialDisplacementParams
 
 struct FNaniteRasterBinMeta
 {
-	UINT_TYPE BinSWCount;
-	UINT_TYPE BinHWCount;
-	UINT_TYPE ClusterOffset;
-	UINT_TYPE MaterialFlags_DepthBlock;
+	UINT_TYPE GroupIndex;
+	UINT_TYPE MaterialCBIndexVS;
+	UINT_TYPE MaterialCBIndexPS;
+	UINT_TYPE MaterialCBIndexCS;
+	UINT_TYPE MaterialCBIndexVS_Compact;
+	UINT_TYPE MaterialCBIndexCS_Compact;
+
+	UINT_TYPE MaterialFlags;
+	UINT_TYPE Pad;
 
 	FNaniteMaterialDisplacementParams MaterialDisplacementParams;
 };
 
+struct FNaniteRasterGroupMeta
+{
+	UINT_TYPE SWCount;
+	UINT_TYPE HWCount;
+	UINT_TYPE ClusterOffset;
+	UINT_TYPE MaterialFlags_DepthBlock;
+};
+
+struct FNaniteShadingGroupMeta
+{
+	UINT_TYPE ElementDwordCount;
+	UINT_TYPE ElementDwordStart;
+	UINT_TYPE ElementDwordWriteOffset;
+	UINT_TYPE ThreadGroupCount;
+	UINT_TYPE ThreadGroupStart;
+	UINT_TYPE ThreadGroupWriteOffset;
+	UINT_TYPE Pad[2];
+};
+
+struct FNaniteShadingGroupAllocator
+{
+	UINT_TYPE NextElementDword;
+	UINT_TYPE NextThreadGroup;
+	UINT_TYPE Pad[2];
+};
+
 struct FNaniteShadingBinMeta
 {
+	// Common 
 	// Quad/pixel count shaded by bin
 	UINT_TYPE ElementCount;
-
-	UINT_TYPE Pad;
 
 	// Quad/pixel coord range start
 	UINT_TYPE RangeStart;
 
 	// 0:23 Material bit flags, 24:31 Bound Target Mask
 	UINT_TYPE MaterialFlags;
+	
+	// Bindless Only
+	// Shading group index
+	UINT_TYPE ShadingGroup;
+
+	UINT_TYPE MaterialCBIndex;
+	UINT_TYPE FirstThreadGroup;	// Relative to current group
+	UINT_TYPE QuadBinning;
+	UINT_TYPE Pad;
 };
 
 // https://github.com/microsoft/DirectXShaderCompiler/issues/2181
-#define NANITE_SHADING_BIN_META_ELEMENT_COUNT_OFFSET	0u
-#define NANITE_SHADING_BIN_META_RANGE_START_OFFSET		8u
-#define NANITE_SHADING_BIN_META_MATERIAL_FLAGS_OFFSET	12u
+#define NANITE_SHADING_BIN_META_ELEMENT_COUNT_OFFSET		0u
+#define NANITE_SHADING_BIN_META_RANGE_START_OFFSET			4u
+#define NANITE_SHADING_BIN_META_MATERIAL_FLAGS_OFFSET		8u
+#define NANITE_SHADING_BIN_META_SHADING_GROUP_OFFSET		12u
+#define NANITE_SHADING_BIN_META_MATERIAL_CB_INDEX_OFFSET	16u
+#define NANITE_SHADING_BIN_META_FIRST_THREAD_GROUP			20u
+#define NANITE_SHADING_BIN_META_QUAD_BINNING				24u
 
 #if defined(__cplusplus)
 #define NANITE_SHADING_BIN_META_BYTES sizeof(FNaniteShadingBinMeta)
@@ -620,9 +669,8 @@ struct FNaniteShadingBinScatterCounters
 struct FNaniteShadingBinScatterRanges
 {
 	UINT_TYPE RangeStart;
-	UINT_TYPE RangeEnd;
+	UINT_TYPE RangeNum;
 };
-
 
 struct FNaniteShadingBinStats
 {

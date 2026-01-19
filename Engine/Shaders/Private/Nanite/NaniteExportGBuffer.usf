@@ -132,7 +132,7 @@ void EmitSceneDepthPS(
 		{
 			// The cluster may have WPO enabled, but we want to know if WPO is enabled by the material to decide to output velocity
 			const uint RasterBinIndex = GetMaterialRasterBin(Cluster, InstanceData.PrimitiveId, MeshPassIndex, TriIndex, RegularMaterialRasterBinCount, bFallbackRasterBin);
-			const FNaniteMaterialFlags MaterialFlags = UnpackNaniteMaterialFlags(RasterBinMeta[RasterBinIndex].MaterialFlags_DepthBlock & 0xFFFFu);
+			const FNaniteMaterialFlags MaterialFlags = UnpackNaniteMaterialFlags(RasterBinMeta[RasterBinIndex].MaterialFlags);
 			bWPOEnabled &= MaterialFlags.bWorldPositionOffset;
 		}
 

@@ -74,43 +74,79 @@ DISABLE_TARGET_OCCUPANCY_WARNING
 DISABLE_POTENTIALLY_UNINITIALIZED_WARNING
 #endif
 
+#define NANITE_BINDLESS			(UE_BINDLESS_ENABLED && SUPPORTS_BINDLESS_UNIFORM_BUFFER)
+#define NANITE_BINDLESS_EXPORT	(UE_BINDLESS_ENABLED && NANITE_PIXEL_PROGRAMMABLE)
+
+#if PIXELSHADER && NANITE_PIXEL_PROGRAMMABLE && NANITE_BINDLESS
+COMPILER_ALLOW_NON_UNIFORM_DESCRIPTORS
+#endif
+
 HOIST_DESCRIPTORS
 
 #include "/Engine/Public/RootConstants.ush"
 
-uint GetRasterBin() { return GetRootConstant0(); }
+uint GetRasterGroup() { return GetRootConstant0(); }
 
 RWStructuredBuffer<FNaniteStats> OutStatsBuffer;
 StructuredBuffer<FNaniteRasterBinMeta> RasterBinMeta;
+StructuredBuffer<FNaniteRasterGroupMeta> RasterGroupMeta;
 StructuredBuffer<uint2> RasterBinData;
 
-// .x = VisibleIndex
-// .y = RangeStart
-// .z = RangeEnd
-// .w = MaterialFlags
-uint4 FetchSWRasterBin(const uint ClusterIndex)
+#if NANITE_BINDLESS
+void SetBindlessMaterial(uint Index)
 {
-	const uint RasterBinOffset		= RasterBinMeta[GetRasterBin()].ClusterOffset;
-	const uint2 PackedData			= RasterBinData[RasterBinOffset + ClusterIndex].xy;
-	const uint VisibleIndex			= PackedData.x;
-	const uint RangeStart			= PackedData.y >> 16u;
-	const uint RangeEnd				= PackedData.y & 0xFFFFu;
-	return uint4(VisibleIndex, RangeStart, RangeEnd, RasterBinMeta[GetRasterBin()].MaterialFlags_DepthBlock & 0xFFFFu);
+#if USE_MATERIAL_VS_UB
+#if UB_HAS_DECL_MaterialVS
+	MaterialVS = GetMaterialVSConstants(Index);
+#endif
+#else
+#if UB_HAS_DECL_Material
+	Material = GetMaterialConstants(Index);
+#endif
+#endif
 }
+#endif
 
-// .x = VisibleIndex
-// .y = RangeStart
-// .z = RangeEnd
-// .w = MaterialFlags
-uint4 FetchHWRasterBin(const uint ClusterIndex)
+struct FTriRange
 {
-	const uint RasterBinOffset		= RasterBinMeta[GetRasterBin()].ClusterOffset;
-	const uint RasterBinCapacity	= RasterBinMeta[GetRasterBin()].BinSWCount + RasterBinMeta[GetRasterBin()].BinHWCount;
-	const uint2 PackedData			= RasterBinData[RasterBinOffset + ((RasterBinCapacity - 1) - ClusterIndex)].xy; // HW clusters are written from the top
-	const uint VisibleIndex			= PackedData.x;
-	const uint RangeStart			= PackedData.y >> 16u;
-	const uint RangeEnd				= PackedData.y & 0xFFFFu;
-	return uint4(VisibleIndex, RangeStart, RangeEnd, RasterBinMeta[GetRasterBin()].MaterialFlags_DepthBlock & 0xFFFFu);
+	uint Start;
+	uint Num;
+};
+
+struct FClusterRef
+{
+	FTriRange TriRange;
+	uint VisibleIndex;
+	uint MaterialFlags;
+	uint RasterBin;
+};
+
+template<bool bHardware>
+FClusterRef FetchClusterRef(const uint ClusterIndex)
+{
+	const FNaniteRasterGroupMeta GroupMeta = RasterGroupMeta[GetRasterGroup()];
+	const uint RasterBinOffset = GroupMeta.ClusterOffset;
+	
+	uint Offset;
+	if(bHardware)
+	{
+		const uint RasterBinCapacity = GroupMeta.SWCount + GroupMeta.HWCount;
+		Offset = RasterBinOffset + ((RasterBinCapacity - 1) - ClusterIndex);
+	}
+	else
+	{
+		Offset = RasterBinOffset + ClusterIndex;
+	}
+
+	const uint2 PackedData		= RasterBinData[Offset].xy;
+	
+	FClusterRef ClusterRef;
+	ClusterRef.TriRange.Start	= BitFieldExtractU32(PackedData.y, 8, 8);
+	ClusterRef.TriRange.Num		= PackedData.y & 0xFFu;
+	ClusterRef.VisibleIndex		= PackedData.x;
+	ClusterRef.MaterialFlags	= GroupMeta.MaterialFlags_DepthBlock & 0xFFFFu;	// TODO: Could we potentially merge some bins with different material flags?
+	ClusterRef.RasterBin		= PackedData.y >> 16;
+	return ClusterRef;
 }
 
 ViewState ResolveView(FNaniteView NaniteView)
@@ -174,36 +210,6 @@ bool ReverseWindingOrder(FNaniteView NaniteView, FPrimitiveSceneData PrimitiveDa
 
 StructuredBuffer< uint2 >	InTotalPrevDrawClusters;
 Buffer<uint>				InClusterOffsetSWHW;
-
-struct FTriRange
-{
-	uint Start;
-	uint Num;
-};
-
-FTriRange GetIndexAndTriRangeSW( inout uint VisibleIndex )
-{
-	FTriRange Range = { 0, 0 };
-
-	uint4 RasterBin = FetchSWRasterBin(VisibleIndex);
-	VisibleIndex = RasterBin.x;
-	Range.Start = RasterBin.y;
-	Range.Num = RasterBin.z - RasterBin.y;
-
-	return Range;
-}
-
-FTriRange GetIndexAndTriRangeHW( inout uint VisibleIndex )
-{
-	FTriRange Range = { 0, 0 };
-
-	uint4 RasterBin = FetchHWRasterBin(VisibleIndex);
-	VisibleIndex = RasterBin.x;
-	Range.Start = RasterBin.y;
-	Range.Num = RasterBin.z - RasterBin.y;
-
-	return Range;
-}
 
 FRaster CreateRaster( FNaniteView NaniteView, FVisibleCluster VisibleCluster )
 {
@@ -360,12 +366,18 @@ FCachedVertex LoadVertexFromLDS( uint VertexIndex )
 	return Result;
 }
 
-void ClusterRasterize( uint VisibleIndex, uint GroupThreadIndex ) 
+void ClusterRasterize( uint GroupIndex, uint GroupThreadIndex ) 
 {
-	FTriRange TriRange = GetIndexAndTriRangeSW( VisibleIndex );
+	const FClusterRef ClusterRef = FetchClusterRef<false>(GroupIndex);
+	FTriRange TriRange = ClusterRef.TriRange;
+
+#if NANITE_BINDLESS
+	SetBindlessMaterial(USE_MATERIAL_VS_UB ? RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexCS_Compact :
+											 RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexCS);
+#endif
 
 	// Should be all scalar.
-	FVisibleCluster VisibleCluster = GetVisibleCluster( VisibleIndex, VIRTUAL_TEXTURE_TARGET );
+	FVisibleCluster VisibleCluster = GetVisibleCluster( ClusterRef.VisibleIndex, VIRTUAL_TEXTURE_TARGET );
 	
 	FPrimitiveSceneData PrimitiveData;
 	FInstanceSceneData InstanceData;
@@ -400,7 +412,7 @@ void ClusterRasterize( uint VisibleIndex, uint GroupThreadIndex )
 	MaterialShader.VertTransforms 		= CalculateNaniteVertexTransforms( InstanceData, InstanceDynamicData, NaniteView );
 
 #if MATERIAL_SHADER_HAS_DISPLACEMENT
-	MaterialShader.InitDisplacement(RasterBinMeta[GetRasterBin()].MaterialDisplacementParams);
+	MaterialShader.InitDisplacement(RasterBinMeta[ClusterRef.RasterBin].MaterialDisplacementParams);
 #endif
 
 	FRaster Raster = CreateRaster( NaniteView, VisibleCluster );
@@ -462,7 +474,7 @@ void ClusterRasterize( uint VisibleIndex, uint GroupThreadIndex )
 		FDiceTask DiceTask;
 		DiceTask.Raster				= Raster;
 		DiceTask.Shader				= MaterialShader;
-		DiceTask.PixelValue			= ( VisibleIndex + 1 ) << 7;
+		DiceTask.PixelValue			= PackVisPixelX(ClusterRef.VisibleIndex, 0);
 		DiceTask.VisualizeValues	= GetVisualizeValues();
 		DiceTask.UVDensities		= GetMaterialUVDensities( Cluster, InstanceData.PrimitiveId, TriRange.Start );
 		DiceTask.bReverseWinding	= bReverseWindingOrder;
@@ -499,7 +511,7 @@ void ClusterRasterize( uint VisibleIndex, uint GroupThreadIndex )
 		{
 			float3 SplitFactors = min( GetSplitFactors( TessFactors ), ImmediateSplitLimit );
 
-			SplitTask.Init( SplitFactors, VisibleIndex, TriIndex );
+			SplitTask.Init( SplitFactors, ClusterRef.VisibleIndex, TriIndex );
 			NumVerts = SplitTask.TessellatedPatch.GetNumVerts();
 			NumTris  = SplitTask.TessellatedPatch.GetNumTris();
 		}
@@ -512,7 +524,7 @@ void ClusterRasterize( uint VisibleIndex, uint GroupThreadIndex )
 		if( WriteOffset < SplitWorkQueue.Size )
 		{
 			uint4 Encoded;
-			Encoded.x = ( VisibleIndex << 7 ) | TriIndex;
+			Encoded.x = PackClusterIndexAndTriIndex( ClusterRef.VisibleIndex, TriIndex );
 			Encoded.y = BarycentricMax;
 			Encoded.z = BarycentricMax << 16;
 			Encoded.w = 0;
@@ -649,8 +661,7 @@ void ClusterRasterize( uint VisibleIndex, uint GroupThreadIndex )
 
 		if( Tri.bIsValid && bTriValid )
 		{
-			uint PixelValue = (VisibleIndex + 1) << 7;
-			PixelValue |= TriIndex;
+			const uint PixelValue = PackVisPixelX(ClusterRef.VisibleIndex, TriIndex);
 
 			uint2 VisualizeValues = GetVisualizeValues();
 
@@ -741,8 +752,7 @@ void ClusterRasterize( uint VisibleIndex, uint GroupThreadIndex )
 		
 		if( Tri.bIsValid )
 		{
-			uint PixelValue = (VisibleIndex + 1) << 7;
-			PixelValue |= TriIndex;
+			const uint PixelValue = PackVisPixelX(ClusterRef.VisibleIndex, TriIndex);
 
 			uint2 VisualizeValues = GetVisualizeValues();
 
@@ -782,7 +792,7 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 	}
 	const uint ThreadGroupSize	= min(THREADGROUP_SIZE, WaveGetLaneCount());
 	
-	const uint TotalPatches		= RasterBinMeta[GetRasterBin()].BinSWCount;
+	const uint TotalPatches		= RasterGroupMeta[GetRasterGroup()].SWCount;
 
 	const uint PatchStartIndex	= min(GroupID * MaxPatchesPerGroup, TotalPatches);
 	const uint PatchEndIndex	= min(PatchStartIndex + MaxPatchesPerGroup, TotalPatches);
@@ -798,6 +808,7 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 	FNaniteVertTransforms	Patches_VertTransforms;
 	FNaniteTransformedVert	Patches_Verts;
 	float4					Patches_UVDensities;
+	uint					Patches_RasterBin;
 
 	if (GroupThreadIndex < NumPatches * 3u)
 	{
@@ -807,8 +818,8 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 		const uint PatchIndex = PatchStartIndex + LocalPatchIndex;
 		const uint PatchStartLane = LocalPatchIndex * 3;
 		
-		const uint4 RasterBin = FetchSWRasterBin(PatchIndex);
-		const uint VisibleIndex = RasterBin.x;
+		const FClusterRef ClusterRef = FetchClusterRef<false>(PatchIndex);
+		const uint VisibleIndex = ClusterRef.VisibleIndex;
 
 #if NANITE_TESSELLATION_PATCH_REFS
 		const uint2 VisiblePatch = VisiblePatches.Load2(VisibleIndex * 8);
@@ -827,13 +838,19 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 
 		const FNaniteView NaniteView = GetNaniteView(VisibleCluster.ViewId);
 
+		Patches_RasterBin = ClusterRef.RasterBin;
+
 		float LowTessDistance = 0.0f;
-#if USE_DISPLACEMENT
-		 LowTessDistance = CalcDisplacementLowTessDistance(PrimitiveData, Patches_InstanceData, NaniteView);
+#if USES_DISPLACEMENT
+		LowTessDistance = CalcDisplacementLowTessDistance(PrimitiveData, Patches_InstanceData, NaniteView);
 #endif
 		
 #if NANITE_VERTEX_PROGRAMMABLE || NANITE_PIXEL_PROGRAMMABLE
 		ResolvedView = ResolveView(NaniteView);
+
+	#if NANITE_BINDLESS
+		SetBindlessMaterial(RasterBinMeta[Patches_RasterBin].MaterialCBIndexCS);
+	#endif
 #endif
 
 		Patches_InstanceDynamicData = CalculateInstanceDynamicData(NaniteView, Patches_InstanceData);
@@ -885,6 +902,7 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 		const FSplitPatch SplitPatch					= WaveReadLaneAt(Patches_SplitPatch, PatchStartLane);
 		const FTessellatedPatch TessellatedPatch		= WaveReadLaneAt(Patches_TessellatedPatch, PatchStartLane);
 		const float4 UVDensities						= WaveReadLaneAt(Patches_UVDensities, PatchStartLane);
+		const uint RasterBin							= WaveReadLaneAt(Patches_RasterBin, PatchStartLane);
 				
 		// The following values can be used in a shader, but will most likely be dead code eliminated
 		const FInstanceSceneData InstanceData			= WaveReadLaneAt(Patches_InstanceData, PatchStartLane);
@@ -900,7 +918,11 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 		
 		const FNaniteView NaniteView					= GetNaniteView(VisibleCluster.ViewId);
 #if NANITE_VERTEX_PROGRAMMABLE || NANITE_PIXEL_PROGRAMMABLE
-		ResolvedView = ResolveView(NaniteView);
+		ResolvedView	= ResolveView(NaniteView);
+
+	#if NANITE_BINDLESS
+		Material		= GetMaterialConstants(RasterBinMeta[RasterBin].MaterialCBIndexCS);
+	#endif
 #endif
 
 		FMaterialShader MaterialShader;
@@ -918,10 +940,10 @@ void PatchRasterize( uint GroupID, uint GroupThreadIndex )
 
 
 #if MATERIAL_SHADER_HAS_DISPLACEMENT
-		MaterialShader.InitDisplacement(RasterBinMeta[GetRasterBin()].MaterialDisplacementParams);
+		MaterialShader.InitDisplacement(RasterBinMeta[RasterBin].MaterialDisplacementParams);
 #endif
 
-		uint PixelValue = (SplitPatch.VisibleClusterIndex + 1) << 7;
+		uint PixelValue = PackVisPixelX(SplitPatch.VisibleClusterIndex, 0);
 
 		uint NumVerts = TessellatedPatch.GetNumVerts();
 		uint NumTris = TessellatedPatch.GetNumTris();
@@ -1197,7 +1219,7 @@ void ProcessBrickPixelBatchFromQueue(
 															BitFieldExtractU32( SourceBrickMax_VertIndex, 8, 16 ) ) * 0.5f;
 
 	const uint SourceVertIndex					= SourceBrickMax_VertIndex >> 24;
-	const uint SourcePixelValue					= ( ( VisibleIndex + 1 ) << 7 ) | SourceVertIndex;
+	const uint SourcePixelValue					= PackVisPixelX(VisibleIndex, SourceVertIndex);
 
 	FRay Ray;
 	BRANCH
@@ -1597,7 +1619,7 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 		if( BrickIndex >= Cluster.BrickDataNum || NumPixels == 0 )
 			break;
 
-		const uint PixelValue = ( ( VisibleIndex + 1 ) << 7 ) | BrickIndex;
+		const uint PixelValue = PackVisPixelX(VisibleIndex, BrickIndex);
 		int2 PixelPos = MinPixels;
 		while( true )
 		{
@@ -1656,11 +1678,15 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex, FNaniteView N
 	}
 }
 
-void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex )
+void ClusterTraceBricks( uint GroupID, uint GroupThreadIndex )
 {
-	GetIndexAndTriRangeSW( VisibleIndex );
+	const FClusterRef ClusterRef = FetchClusterRef<false>(GroupID);
 
-	FVisibleCluster VisibleCluster = GetVisibleCluster( VisibleIndex, VIRTUAL_TEXTURE_TARGET );
+#if NANITE_BINDLESS
+	SetBindlessMaterial(RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexCS);
+#endif
+
+	FVisibleCluster VisibleCluster = GetVisibleCluster( ClusterRef.VisibleIndex, VIRTUAL_TEXTURE_TARGET );
 	FInstanceSceneData InstanceData = GetInstanceSceneDataUnchecked( VisibleCluster.InstanceId );
 	FNaniteView NaniteView = GetNaniteView( VisibleCluster.ViewId );
 	FCluster Cluster = GetCluster( VisibleCluster.PageIndex, VisibleCluster.ClusterIndex, NANITE_CLUSTER_TYPE_VOXELS );
@@ -1697,14 +1723,14 @@ void ClusterTraceBricks( uint VisibleIndex, uint GroupThreadIndex )
 	BRANCH
     if( bOrtho )
     {
-        ClusterTraceBricks<true>( VisibleIndex, GroupThreadIndex, NaniteView, VisibleCluster, InstanceData, Cluster, Raster, InstanceDynamicData );
+        ClusterTraceBricks<true>( ClusterRef.VisibleIndex, GroupThreadIndex, NaniteView, VisibleCluster, InstanceData, Cluster, Raster, InstanceDynamicData );
     }
     else
     {
-        ClusterTraceBricks<false>( VisibleIndex, GroupThreadIndex, NaniteView, VisibleCluster, InstanceData, Cluster, Raster, InstanceDynamicData );
+        ClusterTraceBricks<false>( ClusterRef.VisibleIndex, GroupThreadIndex, NaniteView, VisibleCluster, InstanceData, Cluster, Raster, InstanceDynamicData );
     }
 }
-#endif
+#endif // NANITE_VOXELS
 
 #if WORKGRAPH_NODE
 [Shader("node")]
@@ -1725,11 +1751,10 @@ void MicropolyRasterize(
 	ClusterTraceBricks( GroupID, GroupIndex );
 #elif PATCHES
 	PatchRasterize( GroupID, GroupIndex );
-#else
+#else // NANITE_TRIANGLES
 	ClusterRasterize( GroupID, GroupIndex );
 #endif
 }
-
 
 #define VERTEX_TO_TRIANGLE_MASKS			(NANITE_PRIM_SHADER && (!DEPTH_ONLY || NANITE_PIXEL_PROGRAMMABLE))
 
@@ -1753,12 +1778,17 @@ struct PrimitiveAttributes
 	uint ArrayIndex;
 	uint LevelOffset;
 	uint4 ViewRect;
+	uint MaterialCBIndex;
 };
 
 struct PrimitiveAttributesPacked
 {
 	// Use uint4 to prevent compiler from erroneously packing per-vertex and per-prim attributes together
-	nointerpolation uint4 PixelValue_ViewId_SwapVW_Mip_ArrayIndex_LevelOffset_ViewRect : TEXCOORD1;
+	nointerpolation uint4 PackedData : TEXCOORD1;
+
+#if NANITE_BINDLESS_EXPORT
+	nointerpolation uint4 MaterialCBIndex : TEXCOORD2; // TODO: Would it make more sense to pack this into PackedData, even if that means spilling something else?
+#endif
 };
 
 struct VSOut
@@ -1821,13 +1851,16 @@ PrimitiveAttributesPacked PackPrimitiveAttributes(PrimitiveAttributes In)
 #endif
 
 	PrimitiveAttributesPacked Out;
-	Out.PixelValue_ViewId_SwapVW_Mip_ArrayIndex_LevelOffset_ViewRect = PackedData;
+	Out.PackedData = PackedData;
+#if NANITE_BINDLESS_EXPORT
+	Out.MaterialCBIndex = In.MaterialCBIndex;
+#endif
 	return Out;
 }
 
 PrimitiveAttributes UnpackPrimitiveAttributes(PrimitiveAttributesPacked In)
 {
-	const uint4 PackedData = In.PixelValue_ViewId_SwapVW_Mip_ArrayIndex_LevelOffset_ViewRect;
+	const uint4 PackedData = In.PackedData;
 	
 	PrimitiveAttributes Out = (PrimitiveAttributes)0;
 	Out.PixelValue = PackedData.x;
@@ -1850,10 +1883,14 @@ PrimitiveAttributes UnpackPrimitiveAttributes(PrimitiveAttributesPacked In)
 	Out.ViewRect.w = BitFieldExtractU32(PackedData.w, 16, 16);
 #endif
 
+#if NANITE_BINDLESS_EXPORT
+	Out.MaterialCBIndex = In.MaterialCBIndex.x;
+#endif
+
 	return Out;
 }
 
-PrimitiveAttributes MakePrimitiveAttributes(FNaniteView NaniteView, FVisibleCluster VisibleCluster, uint PixelValue, bool bReverseWindingOrder)
+PrimitiveAttributes MakePrimitiveAttributes(FNaniteView NaniteView, FVisibleCluster VisibleCluster, uint PixelValue, bool bReverseWindingOrder, uint MaterialCBIndex)
 {
 	PrimitiveAttributes Out = (PrimitiveAttributes)0;
 
@@ -1876,10 +1913,14 @@ PrimitiveAttributes MakePrimitiveAttributes(FNaniteView NaniteView, FVisibleClus
 	Out.ViewRect = NaniteView.ViewRect;
 #endif
 
+#if NANITE_BINDLESS_EXPORT
+	Out.MaterialCBIndex = MaterialCBIndex;
+#endif
+
 	return Out;
 }
 
-VSOut CommonRasterizerVS(FNaniteView NaniteView, FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData, FVisibleCluster VisibleCluster, FCluster Cluster, uint VertIndex, uint PixelValue, bool bReverseWindingOrder)
+VSOut CommonRasterizerVS(FNaniteView NaniteView, FPrimitiveSceneData PrimitiveData, FInstanceSceneData InstanceData, FVisibleCluster VisibleCluster, FCluster Cluster, uint VertIndex, uint PixelValue, bool bReverseWindingOrder, uint MaterialCBIndex, uint RasterBin)
 {
 	VSOut Out;
 
@@ -1895,7 +1936,7 @@ VSOut CommonRasterizerVS(FNaniteView NaniteView, FPrimitiveSceneData PrimitiveDa
 	MaterialShader.VisibleCluster 		= VisibleCluster;
 
 #if MATERIAL_SHADER_HAS_DISPLACEMENT
-	MaterialShader.InitDisplacement(RasterBinMeta[GetRasterBin()].MaterialDisplacementParams);
+	MaterialShader.InitDisplacement(RasterBinMeta[RasterBin].MaterialDisplacementParams);
 	MaterialShader.ApplyFallbackDisplacement(InputVert);
 #endif
 
@@ -1920,7 +1961,7 @@ VSOut CommonRasterizerVS(FNaniteView NaniteView, FPrimitiveSceneData PrimitiveDa
 #endif
 
 #if !NANITE_MESH_SHADER
-	Out.PrimitivePacked = PackPrimitiveAttributes(MakePrimitiveAttributes(NaniteView, VisibleCluster, PixelValue, bReverseWindingOrder));
+	Out.PrimitivePacked = PackPrimitiveAttributes(MakePrimitiveAttributes(NaniteView, VisibleCluster, PixelValue, bReverseWindingOrder, MaterialCBIndex));
 #endif
 
 #if NANITE_PIXEL_PROGRAMMABLE && NUM_TEX_COORD_INTERPOLATORS > 0
@@ -2043,7 +2084,7 @@ PrimitiveOutput HWRasterizeVS(PrimitiveInput Input)
 
 #if NANITE_VERT_REUSE_BATCH
 	const uint GroupThreadID = LaneIndex;
-	uint VisibleIndex = WaveReadLaneAt(Input.Index, 0);
+	uint LocalClusterIndex = WaveReadLaneAt(Input.Index, 0);
 #else
 	const uint GroupThreadID = LaneIndex + Input.WaveIndex * LaneCount;
 
@@ -2054,13 +2095,26 @@ PrimitiveOutput HWRasterizeVS(PrimitiveInput Input)
 	}
 	
 	GroupMemoryBarrierWithGroupSync();
-	uint VisibleIndex = LDS.S.ClusterIndex;
+	uint LocalClusterIndex = LDS.S.ClusterIndex;
 #endif
 
-	FTriRange TriRange = GetIndexAndTriRangeHW( VisibleIndex );
+	const FClusterRef ClusterRef = FetchClusterRef<true>(LocalClusterIndex);
+	FTriRange TriRange = ClusterRef.TriRange;
+
+#if NANITE_BINDLESS
+		SetBindlessMaterial(USE_MATERIAL_VS_UB ? RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS_Compact :
+												 RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS);
+#endif
+
+#if NANITE_BINDLESS_EXPORT
+	const uint MaterialCBIndex = RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexPS;
+#else
+	const uint MaterialCBIndex = 0;
+#endif
+
 
 	// Should be all scalar.
-	FVisibleCluster VisibleCluster = GetVisibleCluster( VisibleIndex, VIRTUAL_TEXTURE_TARGET );
+	FVisibleCluster VisibleCluster = GetVisibleCluster( ClusterRef.VisibleIndex, VIRTUAL_TEXTURE_TARGET );
 	
 	FPrimitiveSceneData PrimitiveData;
 	FInstanceSceneData InstanceData;
@@ -2106,8 +2160,8 @@ PrimitiveOutput HWRasterizeVS(PrimitiveInput Input)
 
 	if (GroupThreadID < NumUniqueVerts)
 	{
-		const uint PixelValue = (VisibleIndex + 1) << 7;
-		PrimOutput.Out = CommonRasterizerVS(NaniteView, PrimitiveData, InstanceData, VisibleCluster, Cluster, LaneVertIndex, PixelValue, bReverseWindingOrder);
+		const uint PixelValue = PackVisPixelX(ClusterRef.VisibleIndex, 0);
+		PrimOutput.Out = CommonRasterizerVS(NaniteView, PrimitiveData, InstanceData, VisibleCluster, Cluster, LaneVertIndex, PixelValue, bReverseWindingOrder, MaterialCBIndex, ClusterRef.RasterBin);
 	}
 
 	if (bTriValid)
@@ -2217,8 +2271,8 @@ PrimitiveOutput HWRasterizeVS(PrimitiveInput Input)
 
 	if (GroupThreadID < NumExportVertices)
 	{
-		const uint PixelValue = ((VisibleIndex + 1) << 7);
-		PrimOutput.Out = CommonRasterizerVS(NaniteView, PrimitiveData, InstanceData, VisibleCluster, Cluster, SrcVertexIndex, PixelValue, bReverseWindingOrder);
+		const uint PixelValue = PackVisPixelX(ClusterRef.VisibleIndex, 0);
+		PrimOutput.Out = CommonRasterizerVS(NaniteView, PrimitiveData, InstanceData, VisibleCluster, Cluster, SrcVertexIndex, PixelValue, bReverseWindingOrder, MaterialCBIndex, ClusterRef.RasterBin);
 	}
 
 #if VERTEX_TO_TRIANGLE_MASKS
@@ -2287,15 +2341,15 @@ void HWRasterizeMS(
 	bool bValidIndex = true;
 
 #if PLATFORM_REQUIRES_UNWRAPPED_MESH_SHADER_ARGS
-	uint VisibleIndex = GroupID.x;
+	uint DrawClusterIndex = GroupID.x;
 #else
 	// Avoid overflowing the 64k limit on single dimension of SV_GroupID
-	uint VisibleIndex = GetUnWrappedDispatchGroupId(GroupID);
+	uint DrawClusterIndex = GetUnWrappedDispatchGroupId(GroupID);
 	BRANCH
 	if (GroupID.y > 0 || GroupID.z > 0)
 	{
 		// Due to wrapping, the visible index can be out of range
-		bValidIndex = (VisibleIndex < RasterBinMeta[GetRasterBin()].BinHWCount);
+		bValidIndex = (DrawClusterIndex < RasterGroupMeta[GetRasterGroup()].HWCount);
 	}
 #endif
 
@@ -2316,12 +2370,25 @@ void HWRasterizeMS(
 	FCluster Cluster;
 	uint LaneVertIndex = 0;
 	bool bReverseWindingOrder = false;
+	FClusterRef ClusterRef = FetchClusterRef<true>(DrawClusterIndex);
+
+#if NANITE_BINDLESS
+	SetBindlessMaterial(USE_MATERIAL_VS_UB ? RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS_Compact :
+											 RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS);
+#endif
+
+#if NANITE_BINDLESS_EXPORT
+	const uint MaterialCBIndex = RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexPS;
+#else
+	const uint MaterialCBIndex = 0;
+#endif
 
 	BRANCH
 	if (bValidIndex)
 	{
-		TriRange = GetIndexAndTriRangeHW(VisibleIndex);
-		VisibleCluster = GetVisibleCluster(VisibleIndex, VIRTUAL_TEXTURE_TARGET);
+		TriRange = ClusterRef.TriRange;
+
+		VisibleCluster = GetVisibleCluster(ClusterRef.VisibleIndex, VIRTUAL_TEXTURE_TARGET);
 		GetNaniteMaterialSceneData(VisibleCluster, PrimitiveData, InstanceData);
 		NaniteView = GetNaniteView(VisibleCluster.ViewId);
 		bReverseWindingOrder = ReverseWindingOrder(NaniteView, PrimitiveData, InstanceData);
@@ -2364,8 +2431,8 @@ void HWRasterizeMS(
 		{
 			MESH_SHADER_WRITE_TRIANGLE(PrimExportIndex, VertIndexes);
 
-			const uint PixelValue = ((VisibleIndex + 1) << 7) | TriIndex;
-			PrimitiveAttributes Attributes = MakePrimitiveAttributes(NaniteView, VisibleCluster, PixelValue, bReverseWindingOrder);
+			const uint PixelValue = PackVisPixelX(ClusterRef.VisibleIndex, TriIndex);
+			PrimitiveAttributes Attributes = MakePrimitiveAttributes(NaniteView, VisibleCluster, PixelValue, bReverseWindingOrder, MaterialCBIndex);
 			PrimitiveAttributesPacked AttributesPacked = PackPrimitiveAttributes(Attributes);
 			MESH_SHADER_WRITE_PRIMITIVE(PrimExportIndex, AttributesPacked);
 		}
@@ -2373,7 +2440,7 @@ void HWRasterizeMS(
 		uint VertExportIndex = GroupThreadID;
 		if (VertExportIndex < Cluster.NumVerts)
 		{
-			VSOut VertexOutput = CommonRasterizerVS(NaniteView, PrimitiveData, InstanceData, VisibleCluster, Cluster, LaneVertIndex, 0u, bReverseWindingOrder);
+			VSOut VertexOutput = CommonRasterizerVS(NaniteView, PrimitiveData, InstanceData, VisibleCluster, Cluster, LaneVertIndex, 0u, bReverseWindingOrder, MaterialCBIndex, ClusterRef.RasterBin);
 			MESH_SHADER_WRITE_VERTEX(VertExportIndex, VertexOutput);
 		}
 
@@ -2381,7 +2448,7 @@ void HWRasterizeMS(
 		VertExportIndex += 128;
 		if (VertExportIndex < Cluster.NumVerts)
 		{
-			VSOut VertexOutput = CommonRasterizerVS(NaniteView, PrimitiveData, InstanceData, VisibleCluster, Cluster, LaneVertIndex + 128, 0u, bReverseWindingOrder);
+			VSOut VertexOutput = CommonRasterizerVS(NaniteView, PrimitiveData, InstanceData, VisibleCluster, Cluster, LaneVertIndex + 128, 0u, bReverseWindingOrder, MaterialCBIndex, ClusterRef.RasterBin);
 			MESH_SHADER_WRITE_VERTEX(VertExportIndex, VertexOutput);
 		}
 	#endif
@@ -2394,10 +2461,24 @@ void HWRasterizeMS(
 
 VSOut HWRasterizeVS(
 	uint VertexID		: SV_VertexID,
-	uint VisibleIndex	: SV_InstanceID
+	uint InstanceID : SV_InstanceID
 	)
 {
-	FTriRange TriRange = GetIndexAndTriRangeHW( VisibleIndex );
+	const FClusterRef ClusterRef = FetchClusterRef<true>(InstanceID);
+	FTriRange TriRange = ClusterRef.TriRange;
+
+#if NANITE_BINDLESS
+	SetBindlessMaterial(USE_MATERIAL_VS_UB ? RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS_Compact :
+											 RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexVS);
+#endif
+
+#if NANITE_BINDLESS_EXPORT
+	const uint MaterialCBIndex = RasterBinMeta[ClusterRef.RasterBin].MaterialCBIndexPS;
+#else
+	const uint MaterialCBIndex = 0;
+#endif
+
+
 
 	uint LocalTriIndex = VertexID / 3;
 	VertexID = VertexID - LocalTriIndex * 3;
@@ -2407,7 +2488,7 @@ VSOut HWRasterizeVS(
 	Out.Position = float4(0,0,0,1);
 #endif
 
-	FVisibleCluster VisibleCluster = GetVisibleCluster( VisibleIndex, VIRTUAL_TEXTURE_TARGET );
+	FVisibleCluster VisibleCluster = GetVisibleCluster( ClusterRef.VisibleIndex, VIRTUAL_TEXTURE_TARGET );
 	
 	FPrimitiveSceneData PrimitiveData;
 	FInstanceSceneData InstanceData;
@@ -2432,8 +2513,8 @@ VSOut HWRasterizeVS(
 		if( bReverseWindingOrder )
 			VertIndexes.yz = VertIndexes.zy;
 
-		const uint PixelValue = ((VisibleIndex + 1) << 7) | TriIndex;
-		Out = CommonRasterizerVS(NaniteView, PrimitiveData, InstanceData, VisibleCluster, Cluster, VertIndexes[VertexID], PixelValue, bReverseWindingOrder);
+		const uint PixelValue = PackVisPixelX(ClusterRef.VisibleIndex, TriIndex);
+		Out = CommonRasterizerVS(NaniteView, PrimitiveData, InstanceData, VisibleCluster, Cluster, VertIndexes[VertexID], PixelValue, bReverseWindingOrder, MaterialCBIndex, ClusterRef.RasterBin);
 #if BARYCENTRIC_MODE_EXPORT
 		const uint VIndex = bReverseWindingOrder ? 2 : 1;
 		Out.BarycentricsUV = float2(VertexID == 0, VertexID == VIndex);
@@ -2497,6 +2578,10 @@ void HWRasterizePS(VSOut In
 	Primitive = UnpackPrimitiveAttributes(PrimitivePacked);
 #else
 	Primitive = UnpackPrimitiveAttributes(In.PrimitivePacked);
+#endif
+
+#if NANITE_BINDLESS
+	SetBindlessMaterial(Primitive.MaterialCBIndex);
 #endif
 
 	uint PixelValue = Primitive.PixelValue;

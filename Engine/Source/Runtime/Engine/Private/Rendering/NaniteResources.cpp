@@ -116,6 +116,29 @@ static TAutoConsoleVariable<int32> CVarNaniteAllowVoxels(
 	TEXT("Whether to enable support for Nanite voxel rasterization"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
+static TAutoConsoleVariable<int32> CVarNaniteAllowBindlessShading(
+	TEXT("r.Nanite.AllowBindlessShading"),
+	0,
+	TEXT("Whether to enable support for Nanite bindless shading.")
+	TEXT("WIP - Don't use yet"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
+static TAutoConsoleVariable<int32> CVarNaniteAllowBindlessRasterization(
+	TEXT("r.Nanite.AllowBindlessRasterization"),
+	0,
+	TEXT("Whether to enable support for Nanite bindless rasterization")
+	TEXT("WIP - Don't use yet"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
+static TAutoConsoleVariable<int32> CVarNaniteAllowBindlessPixelProgrammable(
+	TEXT("r.Nanite.AllowBindlessPixelProgrammable"),
+	0,
+	TEXT("Whether to enable support for Nanite bindless rasterization of pixel programmable materials.\n")
+	TEXT("Enabling this causes divergent descriptor access in the pixel shader, which can increase per-pixel overhead.")
+	TEXT("WIP - Don't use yet"),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly);
+
+
 int32 GNaniteAllowMaskedMaterials = 1;
 FAutoConsoleVariableRef CVarNaniteAllowMaskedMaterials(
 	TEXT("r.Nanite.AllowMaskedMaterials"),
@@ -3580,6 +3603,10 @@ void FNaniteVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShad
 	OutEnvironment.SetDefine(TEXT("NANITE_COMPUTE_SHADE"), 1);
 	OutEnvironment.SetDefine(TEXT("ALWAYS_EVALUATE_WORLD_POSITION_OFFSET"),
 		Parameters.MaterialParameters.bAlwaysEvaluateWorldPositionOffset ? 1 : 0);
+
+	const bool bBasepass = FCString::Stristr(Parameters.ShaderType->GetShaderFilename(), TEXT("BasePass")) != nullptr; // TODO: Only basepass for now
+	const bool bBindless = IsBindlessEnabledForAnyGraphics(UE::ShaderCompiler::GetBindlessConfiguration(Parameters.Platform)) && UseNaniteBindlessShading(Parameters.Platform) && bBasepass;
+	OutEnvironment.SetDefine(TEXT("SUPPORTS_BINDLESS_UNIFORM_BUFFER"), bBindless);
 
 	if (NaniteSplineMeshesSupported())
 	{

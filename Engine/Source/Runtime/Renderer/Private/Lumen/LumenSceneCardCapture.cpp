@@ -249,10 +249,11 @@ void RecordLumenCardParameters(
 	TUniformBufferRef<FLumenCardOutputs> Outputs
 )
 {
+	check(!ShadingCommand.IsBindless());
 	FRHIComputeShader* ComputeShaderRHI = ShadingCommand.Pipeline->ComputeShader;
 	const bool bNoDerivativeOps = !!ShadingCommand.Pipeline->bNoDerivativeOps;
 
-	ShadingCommand.PassData.X = ShadingCommand.ShadingBin; // Active Shading Bin
+	ShadingCommand.PassData.X = ShadingCommand.ArgsIndex; // Active Shading Bin
 	ShadingCommand.PassData.Y = bNoDerivativeOps ? 0 /* Pixel Binning */ : 1 /* Quad Binning */;
 	ShadingCommand.PassData.Z = uint32(ENaniteMeshPass::LumenCardCapture);
 	ShadingCommand.PassData.W = 0; // Unused

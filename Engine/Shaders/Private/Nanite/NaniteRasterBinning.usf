@@ -40,50 +40,51 @@ uint MinSupportedWaveSize;
 uint MaxVisiblePatches;
 uint MaxClusterIndirections;
 
-RWStructuredBuffer<FNaniteRasterBinMeta> OutRasterBinMeta;
-RWStructuredBuffer<uint> OutDepthBuckets;
+RWStructuredBuffer<FNaniteRasterBinMeta>	OutRasterBinMeta;
+RWStructuredBuffer<FNaniteRasterGroupMeta>	OutRasterGroupMeta;
+RWStructuredBuffer<uint>					OutDepthBuckets;
 
 FNaniteMaterialFlags GetRasterBinMaterialFlags(uint BinIndex)
 {
 	FNaniteMaterialFlags Flags = (FNaniteMaterialFlags)0;
 	if (BinIndex != NANITE_INVALID_RASTER_BIN)
 	{
-		Flags = UnpackNaniteMaterialFlags(OutRasterBinMeta[BinIndex].MaterialFlags_DepthBlock & 0xFFFFu);
+		Flags = UnpackNaniteMaterialFlags(OutRasterBinMeta[BinIndex].MaterialFlags);
 	}
 	return Flags;
 }
 
-uint GetRasterBinDepthBlock(uint BinIndex)
+uint GetRasterBinDepthBlock(uint GroupIndex)
 {
-	return OutRasterBinMeta[BinIndex].MaterialFlags_DepthBlock >> 16;
+	return OutRasterGroupMeta[GroupIndex].MaterialFlags_DepthBlock >> 16;
 }
 
-void InitRasterBin(uint BinIndex)
+void InitRasterGroup(uint GroupIndex)
 {
-	OutRasterBinMeta[BinIndex].ClusterOffset	= 0;
-	OutRasterBinMeta[BinIndex].BinSWCount		= 0;
-	OutRasterBinMeta[BinIndex].BinHWCount		= 0;
+	OutRasterGroupMeta[GroupIndex].ClusterOffset	= 0;
+	OutRasterGroupMeta[GroupIndex].SWCount			= 0;
+	OutRasterGroupMeta[GroupIndex].HWCount			= 0;
 }
 
-uint2 GetRasterBinCount(uint BinIndex)
+uint2 GetRasterGroupCount(uint GroupIndex)
 {
-	return uint2(OutRasterBinMeta[BinIndex].BinSWCount, OutRasterBinMeta[BinIndex].BinHWCount);
+	return uint2(OutRasterGroupMeta[GroupIndex].SWCount, OutRasterGroupMeta[GroupIndex].HWCount);
 }
 
-uint GetRasterBinCapacity(uint BinIndex)
+uint GetRasterGroupCapacity(uint GroupIndex)
 {
-	const uint2 BinCount = GetRasterBinCount(BinIndex);
-	return (BinCount.x + BinCount.y);
+	const uint2 GroupCount = GetRasterGroupCount(GroupIndex);
+	return (GroupCount.x + GroupCount.y);
 }
 
-void SetRasterBinOffset(uint BinIndex, uint BinOffset)
+void SetRasterGroupOffset(uint GroupIndex, uint Offset)
 {
-	OutRasterBinMeta[BinIndex].ClusterOffset = BinOffset;
+	OutRasterGroupMeta[GroupIndex].ClusterOffset = Offset;
 }
 
-uint GetRasterBinOffset(uint BinIndex)
+uint GetRasterGroupOffset(uint GroupIndex)
 {
-	return OutRasterBinMeta[BinIndex].ClusterOffset;
+	return OutRasterGroupMeta[GroupIndex].ClusterOffset;
 }
 
 uint GetRemappedRasterBinFromIndex(
@@ -123,25 +124,25 @@ void InitVisiblePatchesArgs()
 
 #if RASTER_BIN_INIT
 
-uint RasterBinCount;
+uint RasterGroupCount;
 
 [numthreads(64, 1, 1)]
-void RasterBinInit(uint RasterBinIndex : SV_DispatchThreadID)
+void RasterGroupInit(uint RasterGroupIndex : SV_DispatchThreadID)
 {
-	if (RasterBinIndex < RasterBinCount)
+	if (RasterGroupIndex < RasterGroupCount)
 	{
-		InitRasterBin(RasterBinIndex);
+		InitRasterGroup(RasterGroupIndex);
 	}
 }
 
 #elif RASTER_BIN_RESERVE
 
-uint RasterBinCount;
+uint RasterGroupCount;
 
 RWStructuredBuffer<uint> OutRangeAllocator;
-RWBuffer<uint> OutRasterBinArgsSWHW;
+RWBuffer<uint> OutRasterGroupArgsSWHW;
 
-uint AllocateRasterBinRange(uint ClusterCount)
+uint AllocateRasterGroupRange(uint ClusterCount)
 {
 	uint RangeStart;
 	WaveInterlockedAdd_(OutRangeAllocator[0], ClusterCount, RangeStart);
@@ -149,53 +150,53 @@ uint AllocateRasterBinRange(uint ClusterCount)
 }
 
 [numthreads(64, 1, 1)]
-void RasterBinReserve(uint RasterBinIndex : SV_DispatchThreadID)
+void RasterGroupReserve(uint RasterGroupIndex : SV_DispatchThreadID)
 {
-	if (RasterBinIndex < RasterBinCount)
+	if (RasterGroupIndex < RasterGroupCount)
 	{
-		const uint RasterBinCapacity = GetRasterBinCapacity(RasterBinIndex);
-		const uint RasterBinOffset = AllocateRasterBinRange(RasterBinCapacity);
-		SetRasterBinOffset(RasterBinIndex, RasterBinOffset);
+		const uint RasterGroupCapacity = GetRasterGroupCapacity(RasterGroupIndex);
+		const uint RasterGroupOffset = AllocateRasterGroupRange(RasterGroupCapacity);
+		SetRasterGroupOffset(RasterGroupIndex, RasterGroupOffset);
 
-		const uint ArgsOffset = (RasterBinIndex * NANITE_RASTERIZER_ARG_COUNT);
-		WriteRasterizerArgsSWHW(OutRasterBinArgsSWHW, ArgsOffset, 0u, 0u);
+		const uint ArgsOffset = (RasterGroupIndex * NANITE_RASTERIZER_ARG_COUNT);
+		WriteRasterizerArgsSWHW(OutRasterGroupArgsSWHW, ArgsOffset, 0u, 0u);
 	}
 }
 
 #elif RASTER_BIN_FINALIZE
 
-uint RasterBinCount;
+uint RasterGroupCount;
 uint FinalizeMode;
 
-RWBuffer<uint> OutRasterBinArgsSWHW;
+RWBuffer<uint> OutRasterGroupArgsSWHW;
 
 [numthreads(64, 1, 1)]
-void RasterBinFinalize(uint RasterBinIndex : SV_DispatchThreadID)
+void RasterGroupFinalize(uint RasterGroupIndex : SV_DispatchThreadID)
 {
-	if (RasterBinIndex < RasterBinCount)
+	if (RasterGroupIndex < RasterGroupCount)
 	{
-		const uint Offset			= (RasterBinIndex * NANITE_RASTERIZER_ARG_COUNT);
+		const uint Offset			= (RasterGroupIndex * NANITE_RASTERIZER_ARG_COUNT);
 		const uint HWCounterIndex	= GetHWClusterCounterIndex(RenderFlags);
 
-		const uint BinOffset = GetRasterBinOffset(RasterBinIndex);
+		const uint GroupOffset = GetRasterGroupOffset(RasterGroupIndex);
 
-		const uint SWClusterCount = OutRasterBinArgsSWHW[Offset + 0u];
-		const uint HWClusterCount = OutRasterBinArgsSWHW[Offset + HWCounterIndex];
+		const uint SWClusterCount = OutRasterGroupArgsSWHW[Offset + 0u];
+		const uint HWClusterCount = OutRasterGroupArgsSWHW[Offset + HWCounterIndex];
 
-		const uint ClampedSWClusterCount = min(BinOffset + SWClusterCount, MaxClusterIndirections) - min(BinOffset, MaxClusterIndirections);
-		const uint ClampedHWClusterCount = min(BinOffset + SWClusterCount + HWClusterCount, MaxClusterIndirections) - min(BinOffset + SWClusterCount, MaxClusterIndirections);
+		const uint ClampedSWClusterCount = min(GroupOffset + SWClusterCount, MaxClusterIndirections) - min(GroupOffset, MaxClusterIndirections);
+		const uint ClampedHWClusterCount = min(GroupOffset + SWClusterCount + HWClusterCount, MaxClusterIndirections) - min(GroupOffset + SWClusterCount, MaxClusterIndirections);
 
-		OutRasterBinMeta[RasterBinIndex].BinSWCount = ClampedSWClusterCount;
-		OutRasterBinMeta[RasterBinIndex].BinHWCount = ClampedHWClusterCount;
+		OutRasterGroupMeta[RasterGroupIndex].SWCount = ClampedSWClusterCount;
+		OutRasterGroupMeta[RasterGroupIndex].HWCount = ClampedHWClusterCount;
 
-		OutRasterBinArgsSWHW[Offset + 0u]			= ClampedSWClusterCount;
+		OutRasterGroupArgsSWHW[Offset + 0u]			= ClampedSWClusterCount;
 		
 		const bool bMeshShader = (RenderFlags & NANITE_RENDER_FLAG_MESH_SHADER) != 0;
 
 		BRANCH
 		if (FinalizeMode == 0 && bMeshShader) // Wrapping
 		{
-		#if !PLATFORM_REQUIRES_UNWRAPPED_MESH_SHADER_ARGS
+#if !PLATFORM_REQUIRES_UNWRAPPED_MESH_SHADER_ARGS
 			// Need to span the launch size across X,Y,Z so any single dimension does not exceed the 64k
 			// limit as per https://microsoft.github.io/DirectX-Specs/d3d/MeshShader.html#dispatchmesh-api
 			// The product of X*Y*Z can be 2^22, so we convert 1D->3D->1D to work around this limitation.
@@ -204,23 +205,23 @@ void RasterBinFinalize(uint RasterBinIndex : SV_DispatchThreadID)
 			const uint3 GroupCount = GetGroupCountWrapped(ClampedHWClusterCount, DimensionLimit.xx);
 
 			// HW: ThreadGroupCountXYZ
-			OutRasterBinArgsSWHW[Offset + 4u] = GroupCount.x;
-			OutRasterBinArgsSWHW[Offset + 5u] = GroupCount.y;
-			OutRasterBinArgsSWHW[Offset + 6u] = GroupCount.z;
-		#else
-			OutRasterBinArgsSWHW[Offset + 4u] = ClampedHWClusterCount;
-		#endif
+			OutRasterGroupArgsSWHW[Offset + 4u] = GroupCount.x;
+			OutRasterGroupArgsSWHW[Offset + 5u] = GroupCount.y;
+			OutRasterGroupArgsSWHW[Offset + 6u] = GroupCount.z;
+#else
+			OutRasterGroupArgsSWHW[Offset + 4u] = ClampedHWClusterCount;
+#endif
 		}
 		else if (FinalizeMode == 1 && bMeshShader) // VK_NV_mesh_shader
 		{
 			// VK_NV_mesh_shader draw indirect command (count, first, <unused>)
 			// https://registry.khronos.org/vulkan/specs/1.3-extensions/man/html/VkDrawMeshTasksIndirectCommandNV.html
-			OutRasterBinArgsSWHW[Offset + 4u] = ClampedHWClusterCount;
-			OutRasterBinArgsSWHW[Offset + 5u] = 0u;
+			OutRasterGroupArgsSWHW[Offset + 4u] = ClampedHWClusterCount;
+			OutRasterGroupArgsSWHW[Offset + 5u] = 0u;
 		}
 		else
 		{
-			OutRasterBinArgsSWHW[Offset + HWCounterIndex] = ClampedHWClusterCount;
+			OutRasterGroupArgsSWHW[Offset + HWCounterIndex] = ClampedHWClusterCount;
 		}
 	}
 }
@@ -229,7 +230,7 @@ void RasterBinFinalize(uint RasterBinIndex : SV_DispatchThreadID)
 
 //TODO: Permute based on wave width for slightly better perf?
 [numthreads(64, 1, 1)]
-void RasterBinDepthBlock(uint DepthBlockIndex : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
+void RasterGroupDepthBlock(uint DepthBlockIndex : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
 {
 	const uint LaneIndex = WaveGetLaneIndex();
 	const uint LaneCount = WaveGetLaneCount();
@@ -265,7 +266,7 @@ uint bUsePrimOrMeshShader;
 uint RegularMaterialRasterBinCount;
 
 #if RASTER_BIN_SCATTER
-RWBuffer<uint> OutRasterBinArgsSWHW;
+RWBuffer<uint> OutRasterGroupArgsSWHW;
 RWStructuredBuffer<uint2> OutRasterBinData;
 #endif
 
@@ -300,30 +301,30 @@ uint DecodeVertReuseBatchInfo(FCluster Cluster, uint BatchInfoOffset, uint Batch
 }
 
 #if RASTER_BIN_COUNT
-void IncrementRasterBinCount(uint BinIndex, bool bSoftware, uint BatchCount, uint FlatDepthBucket)
+void IncrementRasterGroupCount(uint GroupIndex, bool bSoftware, uint BatchCount, uint FlatDepthBucket)
 {
 	// One atomic per lane causes severe contention that ends up dominating execution time.
 
-	// This path uses wave ops to reduce it to one atomic per unique bin in the wave.
+	// This path uses wave ops to reduce it to one atomic per unique group in the wave.
 	// As clusters are allocated in ranges at group granularity (currently ~32 clusters),
-	// the expectation is that most waves will only have one or at most a few unique bins.
+	// the expectation is that most waves will only have one or at most a few unique groups.
 	
 	bool bDone = false;
 	while (WaveActiveAnyTrue(!bDone))
 	{
 		if (!bDone)
 		{
-			const uint UniformBinIndex = WaveReadLaneFirst(BinIndex);
+			const uint UniformGroupIndex = WaveReadLaneFirst(GroupIndex);
 			const bool bUniformSoftware = (bool)WaveReadLaneFirst((uint)bSoftware);
-			if (BinIndex == UniformBinIndex && bSoftware == bUniformSoftware)
+			if (GroupIndex == UniformGroupIndex && bSoftware == bUniformSoftware)
 			{
 				if (bUniformSoftware)
 				{
-					WaveInterlockedAdd(OutRasterBinMeta[UniformBinIndex].BinSWCount, BatchCount);
+					WaveInterlockedAdd(OutRasterGroupMeta[UniformGroupIndex].SWCount, BatchCount);
 				}
 				else
 				{
-					WaveInterlockedAdd(OutRasterBinMeta[UniformBinIndex].BinHWCount, BatchCount);
+					WaveInterlockedAdd(OutRasterGroupMeta[UniformGroupIndex].HWCount, BatchCount);
 				}
 				
 				bDone = true;
@@ -342,10 +343,10 @@ void IncrementRasterBinCount(uint BinIndex, bool bSoftware, uint BatchCount, uin
 #endif
 }
 #elif RASTER_BIN_SCATTER
-uint AllocateRasterBinCluster(uint BinIndex, bool bSoftware, uint BatchCount, uint FlatDepthBucket)
+uint AllocateRasterGroupCluster(uint GroupIndex, bool bSoftware, uint BatchCount, uint FlatDepthBucket)
 {
 	uint ClusterOffset = 0u;
-	uint Offset = (BinIndex * NANITE_RASTERIZER_ARG_COUNT);
+	uint Offset = (GroupIndex * NANITE_RASTERIZER_ARG_COUNT);
 
 	if (!bSoftware)
 	{
@@ -360,13 +361,13 @@ uint AllocateRasterBinCluster(uint BinIndex, bool bSoftware, uint BatchCount, ui
 			const uint UniformOffset = WaveReadLaneFirst(Offset);
 			if (Offset == UniformOffset)
 			{
-				WaveInterlockedAdd_(OutRasterBinArgsSWHW[UniformOffset], BatchCount, ClusterOffset);
+				WaveInterlockedAdd_(OutRasterGroupArgsSWHW[UniformOffset], BatchCount, ClusterOffset);
 				bDone = true;
 			}
 		}
 	}
 
-	const uint2 BinCount = GetRasterBinCount(BinIndex);
+	const uint2 GroupCount = GetRasterGroupCount(GroupIndex);
 #if DEPTH_BUCKETING
 	BRANCH
 	if (FlatDepthBucket != 0xFFFFFFFFu)
@@ -375,39 +376,41 @@ uint AllocateRasterBinCluster(uint BinIndex, bool bSoftware, uint BatchCount, ui
 		// TODO: Does scalarization make sense here? Initial test says no.
 		// TODO: Consider still using the reverse order inside the buckets for slightly better order?
 		InterlockedAdd(OutDepthBuckets[FlatDepthBucket], BatchCount, ClusterOffset);
-		ClusterOffset = (!bSoftware ? BinCount.x : 0u) + ClusterOffset;
+		ClusterOffset = (!bSoftware ? GroupCount.x : 0u) + ClusterOffset;
 	}
 	else
 #endif
 	{
 		if (bSoftware)
 		{
-			ClusterOffset = BinCount.x - ClusterOffset - BatchCount;	// Write clusters in reverse order for better z-test rejection for voxels and masked materials
+			ClusterOffset = GroupCount.x - ClusterOffset - BatchCount;	// Write clusters in reverse order for better z-test rejection for voxels and masked materials
 		}
 		else
 		{
-			ClusterOffset = BinCount.x + ClusterOffset;					// HW cluster list already reversed, so write from beginning
+			ClusterOffset = GroupCount.x + ClusterOffset;					// HW cluster list already reversed, so write from beginning
 		}
 	}
 	
-	return GetRasterBinOffset(BinIndex) + ClusterOffset;
+	return GetRasterGroupOffset(GroupIndex) + ClusterOffset;
 }
 #endif
 
-void ExportRasterBin(uint RasterBin, FNaniteMaterialFlags BinMaterialFlags, uint ClusterIndex, uint RangeStart, uint RangeEnd, uint BatchCount, uint BatchInfoOffset, FCluster Cluster, bool bBatchInfoInlined, bool bSoftware, uint DepthBucket)
+void ExportRasterGroup(uint RasterGroup, uint RasterBin, FNaniteMaterialFlags MaterialFlags, uint ClusterIndex, uint RangeStart, uint RangeEnd, uint BatchCount, uint BatchInfoOffset, FCluster Cluster, bool bBatchInfoInlined, bool bSoftware, uint DepthBucket)
 {
-	if (RasterBin == NANITE_INVALID_RASTER_BIN)
+	if (RasterGroup == NANITE_INVALID_RASTER_GROUP)
 	{
 		return;
 	}
 
-	if (MinSupportedWaveSize < 32 && BinMaterialFlags.bPixelProgrammable)
+	// TODO: Consider resolving RasterGroup in here
+
+	if (MinSupportedWaveSize < 32 && MaterialFlags.bPixelProgrammable)
 	{
 		// SW pixel programmable path requires wave size >= 32. Fall back to HW raster when that is not guaranteed.
 		bSoftware = false;
 	}
 
-	if (!BinMaterialFlags.bNoDerivativeOps)
+	if (!MaterialFlags.bNoDerivativeOps)
 	{
 		// Materials requiring finite differences must run the HW path (SW lanes are processing random triangles)
 		bSoftware = false;
@@ -418,8 +421,8 @@ void ExportRasterBin(uint RasterBin, FNaniteMaterialFlags BinMaterialFlags, uint
 #else
 	const bool bForceBatching = false;
 #endif
-	bool bUseBatch = !bSoftware && bUsePrimOrMeshShader && (bForceBatching || BinMaterialFlags.bVertexProgrammable);
-	if (BinMaterialFlags.bDisplacement)
+	bool bUseBatch = !bSoftware && bUsePrimOrMeshShader && (bForceBatching || MaterialFlags.bVertexProgrammable);
+	if (MaterialFlags.bDisplacement)
 	{
 		// Displacement forces 100% software, and also the vert reuse batching
 		bSoftware = true;
@@ -445,12 +448,12 @@ void ExportRasterBin(uint RasterBin, FNaniteMaterialFlags BinMaterialFlags, uint
 #endif
 
 #if RASTER_BIN_COUNT
-	IncrementRasterBinCount(RasterBin, bSoftware, BatchCount, FlatDepthBucket);
+	IncrementRasterGroupCount(RasterGroup, bSoftware, BatchCount, FlatDepthBucket);
 #elif RASTER_BIN_SCATTER
-	const uint BinClusterMapping = AllocateRasterBinCluster(RasterBin, bSoftware, BatchCount, FlatDepthBucket);
+	const uint GroupClusterMapping = AllocateRasterGroupCluster(RasterGroup, bSoftware, BatchCount, FlatDepthBucket);
 
 	// Trim any overflow exports
-	BatchCount = min(BinClusterMapping + BatchCount, MaxClusterIndirections) - min(BinClusterMapping, MaxClusterIndirections);
+	BatchCount = min(GroupClusterMapping + BatchCount, MaxClusterIndirections) - min(GroupClusterMapping, MaxClusterIndirections);
 
 	for (uint BatchIndex = 0; BatchIndex < BatchCount; ++BatchIndex)
 	{
@@ -459,8 +462,11 @@ void ExportRasterBin(uint RasterBin, FNaniteMaterialFlags BinMaterialFlags, uint
 			uint BatchTriCount = DecodeVertReuseBatchInfo(Cluster, BatchInfoOffset, BatchIndex, bBatchInfoInlined);
 			RangeEnd = RangeStart + BatchTriCount;
 		}
-		OutRasterBinData[BinClusterMapping + BatchIndex].x = ClusterIndex;
-		OutRasterBinData[BinClusterMapping + BatchIndex].y = (RangeStart << 16) | RangeEnd;
+
+		const uint RangeNum = RangeEnd - RangeStart;
+
+		OutRasterBinData[GroupClusterMapping + BatchIndex].x = ClusterIndex;
+		OutRasterBinData[GroupClusterMapping + BatchIndex].y = (RasterBin << 16) | (RangeStart << 8) | RangeNum;
 		RangeStart = RangeEnd;
 	}
 #endif
@@ -525,7 +531,9 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 			bIsDeforming
 		);
 
-		if (RasterBin == NANITE_INVALID_RASTER_BIN)
+		const uint RasterGroup = OutRasterBinMeta[RasterBin].GroupIndex;
+
+		if (RasterGroup == NANITE_INVALID_RASTER_GROUP)
 		{
 			return;
 		}
@@ -538,18 +546,18 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 		{
 			if( !bDone )
 			{
-				const uint UniformBinIndex = WaveReadLaneFirst( RasterBin );
-				if( UniformBinIndex == RasterBin )
+				const uint UniformGroupIndex = WaveReadLaneFirst( RasterGroup );
+				if( UniformGroupIndex == RasterGroup )
 				{
-				#if RASTER_BIN_COUNT
-					WaveInterlockedAddScalar(OutRasterBinMeta[UniformBinIndex].BinSWCount, 1);
+#if RASTER_BIN_COUNT
+					WaveInterlockedAddScalar(OutRasterGroupMeta[UniformGroupIndex].SWCount, 1);
 				#elif RASTER_BIN_SCATTER
-					WaveInterlockedAddScalar_( OutRasterBinArgsSWHW[ UniformBinIndex * NANITE_RASTERIZER_ARG_COUNT + 3 ], 1, IndexInBin );
+					WaveInterlockedAddScalar_( OutRasterGroupArgsSWHW[ UniformGroupIndex * NANITE_RASTERIZER_ARG_COUNT + 3 ], 1, IndexInBin );
 					const uint Num = IndexInBin + WaveActiveCountBits(true);
 					if(WaveIsFirstLane())
 					{
 						const uint NumGroups = (Num + MaxPatchesPerGroup - 1) / MaxPatchesPerGroup;	// Slow integer divide. Fix me?
-						InterlockedMax(OutRasterBinArgsSWHW[ UniformBinIndex * NANITE_RASTERIZER_ARG_COUNT + 0 ], NumGroups);
+						InterlockedMax(OutRasterGroupArgsSWHW[ UniformGroupIndex * NANITE_RASTERIZER_ARG_COUNT + 0 ], NumGroups);
 					}
 				#endif
 					bDone = true;
@@ -558,11 +566,14 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 		}
 
 	#if RASTER_BIN_SCATTER
-		const uint BinMapping = GetRasterBinOffset( RasterBin ) + IndexInBin;
+		const uint Offset = GetRasterGroupOffset( RasterGroup ) + IndexInBin;
 
-		OutRasterBinData[ BinMapping ].x = VisibleIndex;
-		OutRasterBinData[ BinMapping ].y = 0;
-	#endif
+		const uint RangeStart = 0;
+		const uint RangeNum = Cluster.NumTris;
+
+		OutRasterBinData[ Offset ].x = VisibleIndex;
+		OutRasterBinData[ Offset ].y = (RasterBin << 16) | (RangeStart << 8) | RangeNum;
+#endif
 	}
 #else
 	const uint SWClusterCount = InClusterCountSWHW[0].x;
@@ -681,7 +692,8 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 			
 			// The 0th material range is always non-zero length
 			{
-				ExportRasterBin(RasterBin0, BinMaterialFlags0, VisibleClusterIndex, 0u, RasterLen0, BatchCount0, BatchInfoOffset0, Cluster, true, bSoftware, DepthBucket);
+				const uint RasterGroup0 = OutRasterBinMeta[RasterBin0].GroupIndex;
+				ExportRasterGroup(RasterGroup0, RasterBin0, BinMaterialFlags0, VisibleClusterIndex, 0u, RasterLen0, BatchCount0, BatchInfoOffset0, Cluster, true, bSoftware, DepthBucket);
 			}
 
 			BRANCH
@@ -689,7 +701,8 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 			{
 				const uint Range1Start = RasterLen0;
 				const uint Range1End   = Range1Start + RasterLen1;
-				ExportRasterBin(RasterBin1, BinMaterialFlags1, VisibleClusterIndex, Range1Start, Range1End, BatchCount1, BatchInfoOffset1, Cluster, true, bSoftware, DepthBucket);
+				const uint RasterGroup1 = OutRasterBinMeta[RasterBin1].GroupIndex;
+				ExportRasterGroup(RasterGroup1, RasterBin1, BinMaterialFlags1, VisibleClusterIndex, Range1Start, Range1End, BatchCount1, BatchInfoOffset1, Cluster, true, bSoftware, DepthBucket);
 			}
 
 			BRANCH
@@ -697,7 +710,8 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 			{
 				const uint Range2Start = (RasterLen0 + RasterLen1);
 				const uint Range2End   = Range2Start + RasterLen2;
-				ExportRasterBin(RasterBin2, BinMaterialFlags2, VisibleClusterIndex, Range2Start, Range2End, BatchCount2, BatchInfoOffset2, Cluster, true, bSoftware, DepthBucket);
+				const uint RasterGroup2 = OutRasterBinMeta[RasterBin2].GroupIndex;
+				ExportRasterGroup(RasterGroup2, RasterBin2, BinMaterialFlags2, VisibleClusterIndex, Range2Start, Range2End, BatchCount2, BatchInfoOffset2, Cluster, true, bSoftware, DepthBucket);
 			}
 		}
 		else
@@ -743,7 +757,8 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 					BRANCH
 					if (CurrentRangeEnd > 0)
 					{
-						ExportRasterBin(CurrentRangeBin, CurrentBinMaterialFlags, VisibleClusterIndex, CurrentRangeStart, CurrentRangeEnd, CurrentBatchCount, CurrentBatchInfoOffset, Cluster, false, bSoftware, DepthBucket);
+						const uint RasterGroupN = OutRasterBinMeta[RasterBinN].GroupIndex;
+						ExportRasterGroup(RasterGroupN, RasterBinN, CurrentBinMaterialFlags, VisibleClusterIndex, CurrentRangeStart, CurrentRangeEnd, CurrentBatchCount, CurrentBatchInfoOffset, Cluster, false, bSoftware, DepthBucket);
 					}
 
 					CurrentRangeBin   = RasterBinN;
@@ -757,7 +772,8 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 			}
 
 			// Need to flush current range
-			ExportRasterBin(CurrentRangeBin, CurrentBinMaterialFlags, VisibleClusterIndex, CurrentRangeStart, CurrentRangeEnd, CurrentBatchCount, CurrentBatchInfoOffset, Cluster, false, bSoftware, DepthBucket);
+			const uint CurrentRangeGroup = OutRasterBinMeta[CurrentRangeBin].GroupIndex;
+			ExportRasterGroup(CurrentRangeGroup, CurrentRangeBin, CurrentBinMaterialFlags, VisibleClusterIndex, CurrentRangeStart, CurrentRangeEnd, CurrentBatchCount, CurrentBatchInfoOffset, Cluster, false, bSoftware, DepthBucket);
 		}
 	}
 #endif

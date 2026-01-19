@@ -15,17 +15,21 @@
 uint PackedClusterSize;
 
 uint NumMainPassRasterBins;
-uint NumPostPassRasterBins;
+uint NumMainPassRasterGroups;
+uint NumPostPassRasterGroups;
 uint NumShadingBins;
+uint NumShadingGroups;
 
 StructuredBuffer<FQueueState>				QueueState;
 Buffer<uint>								MainPassRasterizeArgsSWHW;
 Buffer<uint>								PostPassRasterizeArgsSWHW;
 
 StructuredBuffer<FNaniteRasterBinMeta>		MainPassRasterBinMeta;
-StructuredBuffer<FNaniteRasterBinMeta>		PostPassRasterBinMeta;
 
-ByteAddressBuffer							ShadingBinArgs;
+StructuredBuffer<FNaniteRasterGroupMeta>	MainPassRasterGroupMeta;
+StructuredBuffer<FNaniteRasterGroupMeta>	PostPassRasterGroupMeta;
+
+ByteAddressBuffer							ShadingDispatchArgs;
 
 ByteAddressBuffer							ShadingBinData;
 StructuredBuffer<FNaniteShadingBinStats>	ShadingBinStats;
@@ -35,7 +39,7 @@ RWStructuredBuffer<FNaniteStats>			OutStatsBuffer;
 
 RWBuffer<uint>								OutClusterStatsArgs;
 RWStructuredBuffer<uint>					OutClusterStats;
-StructuredBuffer<uint>						InClusterStats;
+StructuredBuffer<uint> InClusterStats;
 
 #if SHADER_PRINT_STATS
 
@@ -286,18 +290,23 @@ void PrintStats()
 	Newline(Context);
 
 	Context.Pos.x = ItemX;
-	Print(Context, TEXT("     Total"), FontYellow);
-	PrintLeftAlign(Context, InStatsBuffer[0].NumTotalRasterBins);
+	Print(Context, TEXT("      Bins"), FontYellow);
+	PrintLeftAlign(Context, InStatsBuffer[0].NumActiveRasterBins);
+	Newline(Context);
+
+	Context.Pos.x = ItemX;
+	Print(Context, TEXT("    Groups"), FontYellow);
+	PrintLeftAlign(Context, InStatsBuffer[0].NumActiveRasterGroups);
 	Newline(Context);
 
 	Context.Pos.x = ItemX;
 	Print(Context, TEXT("  SW Empty"), FontYellow);
-	PrintLeftAlign(Context, InStatsBuffer[0].NumEmptySWRasterBins);
+	PrintLeftAlign(Context, InStatsBuffer[0].NumEmptySWRasterGroups);
 	Newline(Context);
 
 	Context.Pos.x = ItemX;
 	Print(Context, TEXT("  HW Empty"), FontYellow);
-	PrintLeftAlign(Context, InStatsBuffer[0].NumEmptyHWRasterBins);
+	PrintLeftAlign(Context, InStatsBuffer[0].NumEmptyHWRasterGroups);
 	Newline(Context);
 
 	Context.Pos.x = ItemX;
@@ -317,13 +326,21 @@ void PrintStats()
 	Newline(Context);
 
 	Context.Pos.x = ItemX;
-	Print(Context, TEXT("     Total"), FontYellow);
+	Print(Context, TEXT("      Bins"), FontYellow);
 	PrintLeftAlign(Context, InStatsBuffer[0].NumTotalShadingBins);
 	Newline(Context);
 
+	if(InStatsBuffer[0].NumTotalShadingGroups != 0xFFFFFFFFu)
+	{
+		Context.Pos.x = ItemX;
+		Print(Context, TEXT("    Groups"), FontYellow);
+		PrintLeftAlign(Context, InStatsBuffer[0].NumTotalShadingGroups);
+		Newline(Context);
+	}
+
 	Context.Pos.x = ItemX;
 	Print(Context, TEXT("     Empty"), FontYellow);
-	PrintLeftAlign(Context, InStatsBuffer[0].NumEmptyShadingBins);
+	PrintLeftAlign(Context, InStatsBuffer[0].NumEmptyShadingDispatches);
 	Newline(Context);
 	Newline(Context);
 
@@ -441,68 +458,67 @@ void CalculateRasterStats()
 	
 	OutStatsBuffer[0].NumAssemblyTransforms	= QueueState[0].AssemblyTransformsWriteOffset;
 
-	uint NumEmptySWRasterBins = 0;
-	uint NumEmptyHWRasterBins = 0;
+	uint NumEmptySWRasterGroups = 0;
+	uint NumEmptyHWRasterGroups = 0;
 
-	uint NumTotalRasterBins = NumMainPassRasterBins;
+	uint NumActiveRasterGroups = 0;
+	uint NumActiveRasterBins = 0;
 	uint NumMainPassIndirections = 0;
 	uint NumPostPassIndirections = 0;
 
 	LOOP
-	for (uint RasterBinIndex = 0; RasterBinIndex < NumMainPassRasterBins; ++RasterBinIndex)
+	for (uint BinIndex = 0; BinIndex < NumMainPassRasterBins; ++BinIndex)
 	{
-		const uint BinSWCount = MainPassRasterBinMeta[RasterBinIndex].BinSWCount;
-		const uint BinHWCount = MainPassRasterBinMeta[RasterBinIndex].BinHWCount;
-
-		if (BinSWCount == 0)
+		if((MainPassRasterBinMeta[BinIndex].MaterialFlags & NANITE_MATERIAL_FLAG_USED) != 0u)
 		{
-			++NumEmptySWRasterBins;
+			NumActiveRasterBins++;
+		#if TWO_PASS_CULLING
+			NumActiveRasterBins++;
+		#endif
 		}
+	}
 
-		if (BinHWCount == 0)
+	LOOP
+	for (uint GroupIndex = 0; GroupIndex < NumMainPassRasterGroups; ++GroupIndex)
+	{
+		if((MainPassRasterGroupMeta[GroupIndex].MaterialFlags_DepthBlock & NANITE_MATERIAL_FLAG_USED) != 0)
 		{
-			++NumEmptyHWRasterBins;
-		}
+			const uint SWCount = MainPassRasterGroupMeta[GroupIndex].SWCount;
+			const uint HWCount = MainPassRasterGroupMeta[GroupIndex].HWCount;
+
+			NumEmptySWRasterGroups += (SWCount != 0u ? 0u : 1u);
+			NumEmptyHWRasterGroups += (HWCount != 0u ? 0u : 1u);
 		
-		const uint BinIndirections = BinSWCount + BinHWCount;
-		if (BinIndirections > 0)
-		{
-			NumMainPassIndirections += BinIndirections;
+			NumMainPassIndirections += SWCount + HWCount;
+			NumActiveRasterGroups++;
 		}
 	}
 
 #if TWO_PASS_CULLING
-	NumTotalRasterBins += NumPostPassRasterBins;
-
 	LOOP
-	for (uint RasterBinIndex = 0; RasterBinIndex < NumPostPassRasterBins; ++RasterBinIndex)
+	for (uint GroupIndex = 0; GroupIndex < NumPostPassRasterGroups; ++GroupIndex)
 	{
-		const uint BinSWCount = PostPassRasterBinMeta[RasterBinIndex].BinSWCount;
-		const uint BinHWCount = PostPassRasterBinMeta[RasterBinIndex].BinHWCount;
-
-		if (BinSWCount == 0)
+		if((PostPassRasterGroupMeta[GroupIndex].MaterialFlags_DepthBlock & NANITE_MATERIAL_FLAG_USED) != 0)
 		{
-			++NumEmptySWRasterBins;
-		}
+			const uint SWCount = PostPassRasterGroupMeta[GroupIndex].SWCount;
+			const uint HWCount = PostPassRasterGroupMeta[GroupIndex].HWCount;
 
-		if (BinHWCount == 0)
-		{
-			++NumEmptyHWRasterBins;
-		}
-
-		const uint BinIndirections = BinSWCount + BinHWCount;
-		if (BinIndirections > 0)
-		{
-			NumPostPassIndirections += BinIndirections;
+			NumEmptySWRasterGroups += (SWCount != 0u ? 0u : 1u);
+			NumEmptyHWRasterGroups += (HWCount != 0u ? 0u : 1u);
+		
+			NumPostPassIndirections += SWCount + HWCount;
+			NumActiveRasterGroups++;
 		}
 	}
 #endif
 
-	OutStatsBuffer[0].NumTotalRasterBins		= NumTotalRasterBins;
-	OutStatsBuffer[0].NumEmptySWRasterBins		= NumEmptySWRasterBins;
-	OutStatsBuffer[0].NumEmptyHWRasterBins		= NumEmptyHWRasterBins;
+	OutStatsBuffer[0].NumActiveRasterBins		= NumActiveRasterBins;	
+	OutStatsBuffer[0].NumActiveRasterGroups		= NumActiveRasterGroups;
+	OutStatsBuffer[0].NumEmptySWRasterGroups	= NumEmptySWRasterGroups;
+	OutStatsBuffer[0].NumEmptyHWRasterGroups	= NumEmptyHWRasterGroups;
 	OutStatsBuffer[0].NumTotalShadingBins		= 0;
-	OutStatsBuffer[0].NumEmptyShadingBins		= 0;
+	OutStatsBuffer[0].NumTotalShadingGroups		= 0;
+	OutStatsBuffer[0].NumEmptyShadingDispatches	= 0;
 	OutStatsBuffer[0].NumShadedQuads			= 0;
 	OutStatsBuffer[0].NumShadedPixels			= 0;
 	OutStatsBuffer[0].NumHelperLanes			= 0;
@@ -513,20 +529,22 @@ void CalculateRasterStats()
 [numthreads(1, 1, 1)]
 void CalculateShadingStats()
 {
-	uint NumEmptyShadingBins = 0;
+	uint NumEmptyShadingDispatches = 0;
 
+	const uint NumShadingDispatches = NumShadingGroups != 0xFFFFFFFFu ? NumShadingGroups : NumShadingBins;
 	LOOP
-	for (uint ShadingBinIndex = 0; ShadingBinIndex < NumShadingBins; ++ShadingBinIndex)
+	for (uint i = 0; i < NumShadingDispatches; ++i)
 	{
 		const uint ArgCount = 4u;
-		if (ShadingBinArgs.Load(ShadingBinIndex * ArgCount * 4u) == 0)
+		if (ShadingDispatchArgs.Load(i * ArgCount * 4u) == 0)
 		{
-			++NumEmptyShadingBins;
+			++NumEmptyShadingDispatches;
 		}
 	}
 
 	OutStatsBuffer[0].NumTotalShadingBins = NumShadingBins;
-	OutStatsBuffer[0].NumEmptyShadingBins = NumEmptyShadingBins;
+	OutStatsBuffer[0].NumTotalShadingGroups = NumShadingGroups;
+	OutStatsBuffer[0].NumEmptyShadingDispatches = NumEmptyShadingDispatches;
 
 	OutStatsBuffer[0].NumNanitePixels = ShadingBinStats[0].TotalNanitePixels;
 	OutStatsBuffer[0].NumShadedQuads  = ShadingBinStats[0].TotalShadedQuads;

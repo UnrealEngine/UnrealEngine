@@ -14,11 +14,13 @@
 #include "MaterialDomain.h"
 #include "MaterialShaderType.h"
 #include "MaterialShader.h"
+#include "MeshPassProcessor.h"
 #include "Misc/ScopeRWLock.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
 #include "LightMapRendering.h" // TODO: Remove with later refactor (moving Nanite shading into its own files)
 #include "RenderUtils.h"
 #include "PrimitiveViewRelevance.h"
+#include "PrimitiveSceneInfo.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogNanite, Warning, All);
 
@@ -229,9 +231,11 @@ struct FVisualizeResult
 struct FBinningData
 {
 	uint32 BinCount = 0;
+	uint32 GroupCount = 0;
 
 	FRDGBufferRef DataBuffer = nullptr;
-	FRDGBufferRef MetaBuffer = nullptr;
+	FRDGBufferRef BinMetaBuffer = nullptr;
+	FRDGBufferRef GroupMetaBuffer = nullptr;
 	FRDGBufferRef IndirectArgs = nullptr;
 };
 
@@ -321,6 +325,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FNaniteShadingUniformParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>,			DbgBuffer32)
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer,		ShadingBinData)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, 	ThreadGroupData)
 
 	// Multi view
 	SHADER_PARAMETER(uint32,												MultiViewEnabled)
@@ -525,6 +530,13 @@ public:
 		
 		// Use the spline mesh texture when possible for performance
 		OutEnvironment.SetDefine(TEXT("USE_SPLINE_MESH_SCENE_RESOURCES"), UseSplineMeshSceneResources(Parameters.Platform));
+
+		const bool bBindless =	!Parameters.MaterialParameters.bIsDefaultMaterial && 
+								IsBindlessEnabledForAnyGraphics(UE::ShaderCompiler::GetBindlessConfiguration(Parameters.Platform)) &&
+								NaniteBindlessRasterizationSupported() &&
+								(NaniteBindlessPixelProgrammableSupported() || !IsPixelProgrammable(Parameters.MaterialParameters));
+		
+		OutEnvironment.SetDefine(TEXT("SUPPORTS_BINDLESS_UNIFORM_BUFFER"), bBindless);
 	}
 };
 
@@ -812,6 +824,7 @@ struct FNaniteShadingPipeline
 	const FMaterial* Material = nullptr;
 	FRHIComputeShader* ComputeShader = nullptr;
 	FRHIWorkGraphShader* WorkGraphShader = nullptr;
+	FRHIUniformBuffer* MaterialUB = nullptr;
 
 #if WITH_DEBUG_VIEW_MODES
 	uint32 InstructionCount = 0;
@@ -821,6 +834,8 @@ struct FNaniteShadingPipeline
 	uint32 BoundTargetMask = 0u;
 	uint32 ShaderBindingsHash = 0u;
 	uint32 MaterialBitFlags = 0x0u;
+	uint32 MaterialCBIndex = INDEX_NONE;
+
 
 	// Shading flags
 	union
@@ -865,6 +880,9 @@ struct FNaniteShadingEntry
 {
 	TSharedPtr<FNaniteShadingPipeline> ShadingPipeline;
 	uint32 ReferenceCount = 0;
+
+	int32	GroupId = INDEX_NONE;
+	uint16	GroupIndex = 0xFFFFu;
 	uint16 BinIndex = 0xFFFFu;
 };
 
@@ -883,6 +901,56 @@ struct FNaniteShadingEntryKeyFuncs : TDefaultMapHashableKeyFuncs<FNaniteShadingP
 
 using FNaniteShadingPipelineMap = Experimental::TRobinHoodHashMap<FNaniteShadingPipeline, FNaniteShadingEntry, FNaniteShadingEntryKeyFuncs>;
 
+struct FNaniteShadingPipelineGroup
+{
+public:
+	// TODO: Clean this up
+	TPimplPtr<FMeshDrawShaderBindings, EPimplPtrMode::DeepCopy> ShaderBindings;
+	uint64 ShaderBindingsHash = 0;
+
+	FRHIComputeShader* ComputeShader = nullptr;
+	FRHIWorkGraphShader* WorkGraphShader = nullptr;
+
+	TSet<TSharedPtr<FNaniteShadingPipeline>> Pipelines;
+	TSet<uint32> PipelineShadingBins;	//TODO: Merge with entry above
+
+	FORCENOINLINE friend uint32 GetTypeHash(const FNaniteShadingPipelineGroup& PipelineGroup)
+	{
+		uint64 Hash = CityHash128to64({ reinterpret_cast<UPTRINT>(PipelineGroup.ComputeShader),
+										reinterpret_cast<UPTRINT>(PipelineGroup.WorkGraphShader) });
+
+		Hash = CityHash128to64({ Hash, PipelineGroup.ShaderBindingsHash });
+		
+		return HashCombineFast(uint32(Hash), uint32(Hash >> 32));
+	}
+};
+
+struct FNaniteShadingGroupEntry
+{
+	TSharedPtr<FNaniteShadingPipelineGroup> ShadingPipelineGroup;
+	uint32 ReferenceCount = 0;
+	uint16 GroupIndex = 0xFFFFu;
+};
+
+struct FNaniteShadingGroupEntryKeyFuncs : TDefaultMapHashableKeyFuncs<FNaniteShadingPipelineGroup, FNaniteShadingGroupEntry, false>
+{
+	static inline bool Matches(KeyInitType A, KeyInitType B)
+	{
+		return
+			A.ComputeShader == B.ComputeShader &&
+			A.WorkGraphShader == B.WorkGraphShader &&
+			A.ShaderBindingsHash == B.ShaderBindingsHash &&
+			A.ShaderBindings->MatchesForDynamicInstancing(*B.ShaderBindings);
+	}
+
+	static inline uint32 GetKeyHash(KeyInitType Key)
+	{
+		return GetTypeHash(Key);
+	}
+};
+
+using FNaniteShadingPipelineGroupMap = Experimental::TRobinHoodHashMap<FNaniteShadingPipelineGroup, FNaniteShadingGroupEntry, FNaniteShadingGroupEntryKeyFuncs>;
+
 class FNaniteShadingPipelines
 {
 public:
@@ -890,8 +958,7 @@ public:
 	typedef Experimental::FHashElementId FShadingId;
 
 public:
-	FNaniteShadingPipelines();
-	~FNaniteShadingPipelines();
+	void Init(bool bInBindless);
 
 	uint16 AllocateBin();
 	void ReleaseBin(uint16 BinIndex);
@@ -908,6 +975,19 @@ public:
 		return PipelineMap;
 	}
 
+	uint16 AllocateGroup();
+	void ReleaseGroup(uint16 GroupIndex);
+
+	bool IsGroupAllocated(uint16 GroupIndex) const;
+
+	void RegisterGroup(const FNaniteShadingPipelineGroup& InShadingPipelineGroup, int32& GroupId, uint16& GroupIndex);
+	void UnregisterGroup(int32 GroupId);
+
+	inline const FNaniteShadingPipelineGroupMap& GetShadingPipelineGroupMap() const
+	{
+		return PipelineGroupMap;
+	}
+
 	bool bBuildCommands = true;
 
 	FPrimitiveViewRelevance CombinedRelevance;
@@ -917,35 +997,48 @@ public:
 
 	void ComputeRelevance(ERHIFeatureLevel::Type InFeatureLevel);
 
+	bool UseBindless() const { return bBindless; }
+
 private:
 	TBitArray<> PipelineBins;
 	FNaniteShadingPipelineMap PipelineMap;
+
+	TBitArray<> PipelineGroups;
+	FNaniteShadingPipelineGroupMap PipelineGroupMap;
+
 	TArray<FShadingId> ShadingIdList;
 	bool bBuildIdList = true;
+	bool bBindless = false;
 };
 
 struct FNaniteShadingCommand
 {
-	TSharedPtr<FNaniteShadingPipeline> Pipeline;
+	TSharedPtr<FNaniteShadingPipeline> Pipeline;	// For groups, this points to first pipeline in the group
+	TSharedPtr<FNaniteShadingPipelineGroup> PipelineGroup;
 	FUint32Vector4 PassData;
-	uint16 ShadingBin = 0xFFFFu;
+	uint16 ArgsIndex = 0xFFFFu;		// Bin/Group index, which is also the index into the indirect args.
 	bool bVisible = true;
 
 	// The PSO precache state - updated at dispatch time and can be used to skip command when still precaching
 	EPSOPrecacheResult PSOPrecacheState = EPSOPrecacheResult::Unknown;
+
+	bool IsBindless() const { return PipelineGroup.IsValid(); }
 };
 
 struct FNaniteShadingCommands
 {
 	using FMetaBufferArray = TArray<FUintVector4, SceneRenderingAllocator>;
 
-	uint32 MaxShadingBin = 0u;
+	int32 MaxShadingBin = INDEX_NONE;
+	int32 MaxShadingGroup = INDEX_NONE;
 	uint32 NumCommands = 0u;
 	uint32 BoundTargetMask = 0x0u;
+	bool bBindless = false;
+
 	FShaderBundleRHIRef ShaderBundle;
 	TArray<FNaniteShadingCommand> Commands;
 	TArray<int32> CommandLookup;
-	FMetaBufferArray MetaBufferData;
+	FMetaBufferArray BinMetaData;
 
 	UE::Tasks::FTask SetupTask;
 	UE::Tasks::FTask BuildCommandsTask;

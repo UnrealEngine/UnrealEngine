@@ -2053,8 +2053,10 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		ResourcesStringPrefix += TEXT(
 			"#if (VERTEXSHADER || MESHSHADER || (SHADER_USES_ONLY_VERTEX_DATA && SHADER_SUPPORTS_MATERIAL_VS_UB))" HLSL_LINE_TERMINATOR
 			"#define __Material_UB_VS__ MaterialVS" HLSL_LINE_TERMINATOR
+			"#define USE_MATERIAL_VS_UB 1" HLSL_LINE_TERMINATOR
 			"#else" HLSL_LINE_TERMINATOR
 			"#define __Material_UB_VS__ Material" HLSL_LINE_TERMINATOR
+			"#define USE_MATERIAL_VS_UB 0" HLSL_LINE_TERMINATOR
 			"#endif" HLSL_LINE_TERMINATOR);
 	}
 	else
@@ -2063,6 +2065,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		// functions, we actually remap __Material_UB_VS__ to the generic Material UB. 
 		// Since the indices are the same for VS-accessed uniforms, we only need to replace the UB name
 		ResourcesStringPrefix += TEXT("#define __Material_UB_VS__ Material" HLSL_LINE_TERMINATOR);
+		ResourcesStringPrefix += TEXT("#define USE_MATERIAL_VS_UB 0" HLSL_LINE_TERMINATOR);
 	}
 
 	ResourcesStringPrefix += GenerateUniformExpressionMacroDefinitions(); 

@@ -222,10 +222,11 @@ class FCalculateShadingStatsCS : public FNaniteGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(uint32, RenderFlags)
 		SHADER_PARAMETER(uint32, NumShadingBins)
+		SHADER_PARAMETER(uint32, NumShadingGroups)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FNaniteStats>, OutStatsBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ShadingBinData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FNaniteShadingBinStats>, ShadingBinStats)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ShadingBinArgs)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ShadingDispatchArgs)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FCalculateShadingStatsCS, "/Engine/Private/Nanite/NanitePrintStats.usf", "CalculateShadingStats", SF_Compute);
@@ -372,7 +373,8 @@ void ExtractShadingDebug(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FShadeBinning& ShadeBinning,
-	uint32 NumShadingBins
+	uint32 NumShadingBins,
+	uint32 NumShadingGroups
 )
 {
 	LLM_SCOPE_BYTAG(Nanite);
@@ -408,15 +410,18 @@ void ExtractShadingDebug(
 	{
 		FCalculateShadingStatsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FCalculateShadingStatsCS::FParameters>();
 
+		const bool bBindless = (ShadeBinning.ThreadGroupData != nullptr);
+
 		PassParameters->RenderFlags = Nanite::GGlobalResources.StatsRenderFlags;
 
 		PassParameters->OutStatsBuffer = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(Nanite::GGlobalResources.GetStatsBufferRef()));
 
 		PassParameters->NumShadingBins = NumShadingBins;
+		PassParameters->NumShadingGroups = bBindless ? NumShadingGroups : 0xFFFFFFFFu;
 
 		PassParameters->ShadingBinData  = GraphBuilder.CreateSRV(ShadeBinning.ShadingBinData);
 		PassParameters->ShadingBinStats = GraphBuilder.CreateSRV(ShadeBinning.ShadingBinStats);
-		PassParameters->ShadingBinArgs = GraphBuilder.CreateSRV(ShadeBinning.ShadingBinArgs);
+		PassParameters->ShadingDispatchArgs = GraphBuilder.CreateSRV(ShadeBinning.ShadingDispatchArgs);
 
 		auto ComputeShader = View.ShaderMap->GetShader<FCalculateShadingStatsCS>();
 

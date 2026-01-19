@@ -24,10 +24,22 @@ DISABLE_TARGET_OCCUPANCY_WARNING
 
 #include "/Engine/Public/RootConstants.ush"
 
-uint GetShadingBin()		{ return GetRootConstant0(); }
-uint GetQuadBinning()		{ return GetRootConstant1(); }
-uint GetHighPrecision()		{ return GetRootConstant2(); }
-uint GetDataByteOffset()	{ return GetRootConstant3(); }
+uint GetShadingGroup()			{ return GetRootConstant0(); }
+uint GetShadingGroupCount()		{ return GetRootConstant1(); }
+uint GetShadingBinCount()		{ return GetRootConstant2(); }
+bool GetQuadBinning()			{ return (GetRootConstant3() & 1u) != 0u; }
+bool GetHighPrecision()			{ return (GetRootConstant3() & 2u) != 0u; }
+
+
+uint GetShadingBinMetaOffset()
+{
+	return GetShadingGroupCount() * 16;
+}
+
+uint GetShadingBinDataOffset()
+{
+	return GetShadingBinMetaOffset() + GetShadingBinCount() * NANITE_SHADING_BIN_META_BYTES;
+}
 
 #define SUBSTRATE_OPAQUE_DEFERRED_ADAPTATIVE_GBUFFER (SUBSTRATE_OPAQUE_DEFERRED && SUBSTRATE_GBUFFER_FORMAT==1)
 
@@ -46,7 +58,7 @@ uint GetDataByteOffset()	{ return GetRootConstant3(); }
 FPixelShaderOut ShadePixel(const float2 SVPositionXY, uint QuadIndex, uint QuadPixelWriteMask, uint2 QuadPixelPos)
 {
 	// Note: Driven by bHighPrecisionGBuffers in GBufferInfo.cpp
-	const bool bHighPrecision = GetHighPrecision() != 0u;
+	const bool bHighPrecision = GetHighPrecision();
 
 #if PIXELSHADEROUTPUT_INTERPOLANTS || PIXELSHADEROUTPUT_BASEPASS
 #if IS_NANITE_PASS
@@ -232,6 +244,11 @@ void ProcessPixel(uint ShadingBin, const uint2 PixelPos, const float2 SVPosition
 	}
 }
 
+FNaniteShadingBinMeta GetShadingBinMeta(uint ShadingBin)
+{
+	return NaniteShading.ShadingBinData.Load<FNaniteShadingBinMeta>(GetShadingBinMetaOffset() + ShadingBin * NANITE_SHADING_BIN_META_BYTES);
+}
+
 #if WORKGRAPH_NODE
 [Shader("node")]
 [NodeLaunch("broadcasting")]
@@ -246,15 +263,30 @@ void MainCS(
 #endif
 )
 {
-	const uint ShadingBin		= GetShadingBin();
-	const bool bQuadBinning		= GetQuadBinning() != 0u;
-	const uint DataByteOffset	= GetDataByteOffset();
+	
+#if UE_BINDLESS_ENABLED && SUPPORTS_BINDLESS_UNIFORM_BUFFER
+	const uint ShadingGroup = GetShadingGroup();
+	
+	const uint ThreadGroupOffset = NaniteShading.ShadingBinData.Load4(ShadingGroup * 16).x;
+	const uint ShadingBin = NaniteShading.ThreadGroupData[ThreadGroupOffset + GroupID];
+	
+	const FNaniteShadingBinMeta ShadingBinMeta = GetShadingBinMeta(ShadingBin);
 
+	Material = GetMaterialConstants(ShadingBinMeta.MaterialCBIndex);
+
+	const uint PixelIndex = ((GroupID - ShadingBinMeta.FirstThreadGroup) * COMPUTE_MATERIAL_GROUP_SIZE) + ThreadIndex;
+#else
+	const uint ShadingBin = GetShadingGroup();	// Shading Group and Bin are the same when bindless is disabled.
+	
+	const FNaniteShadingBinMeta ShadingBinMeta = GetShadingBinMeta(ShadingBin);
+	
 	const uint PixelIndex = (GroupID * COMPUTE_MATERIAL_GROUP_SIZE) + ThreadIndex;
+#endif
 
-	const uint3 ShadingBinMeta = NaniteShading.ShadingBinData.Load3(ShadingBin * NANITE_SHADING_BIN_META_BYTES);
-	const uint ElementCount = ShadingBinMeta.x;
+	const bool bQuadBinning = GetQuadBinning();
+	const uint ElementCount = ShadingBinMeta.ElementCount;
 	const uint ElementIndex = bQuadBinning ? (PixelIndex >> 2) : PixelIndex;
+	const uint DataByteOffset = GetShadingBinDataOffset();
 
 	BRANCH
 	if (ElementIndex >= ElementCount)
@@ -270,7 +302,7 @@ void MainCS(
 	BRANCH
 	if (bQuadBinning)
 	{
-		const uint2 PackedElement = NaniteShading.ShadingBinData.Load2(DataByteOffset + (ShadingBinMeta.z * 4 + ElementIndex * 8));
+		const uint2 PackedElement = NaniteShading.ShadingBinData.Load2(DataByteOffset + (ShadingBinMeta.RangeStart * 4 + ElementIndex * 8));
 
 		const uint CornerIndex = (ThreadIndex & 3u);
 
@@ -285,7 +317,7 @@ void MainCS(
 	else
 	{
 		// See format description in PackShadingPixel(...)
-		uint PackedElement = NaniteShading.ShadingBinData.Load(DataByteOffset + (ShadingBinMeta.z * 4 + ElementIndex * 4));
+		uint PackedElement = NaniteShading.ShadingBinData.Load(DataByteOffset + (ShadingBinMeta.RangeStart * 4 + ElementIndex * 4));
 		
 		VRSShift = uint2(BitFieldExtractU32(PackedElement, 1, 30), BitFieldExtractU32(PackedElement, 1, 31));
 

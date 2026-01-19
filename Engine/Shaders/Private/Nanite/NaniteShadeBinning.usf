@@ -18,18 +18,19 @@ uint ValidWriteMask;
 #endif
 uint2 DispatchOffsetTL;
 uint  ShadingBinCount;
+uint  ShadingGroupCount;
 uint  DummyZero;
 uint  SubTileMatch;
 
-#define SHADING_BIN_COUNT		(SHADING_BIN_PASS == NANITE_SHADING_BIN_COUNT)
-#define SHADING_BIN_RESERVE		(SHADING_BIN_PASS == NANITE_SHADING_BIN_RESERVE)
-#define SHADING_BIN_SCATTER		(SHADING_BIN_PASS == NANITE_SHADING_BIN_SCATTER)
-#define SHADING_BIN_VALIDATE	(SHADING_BIN_PASS == NANITE_SHADING_BIN_VALIDATE)
-#define SHADING_BIN_CMASK_CLEAR	(SHADING_BIN_PASS == NANITE_SHADING_BIN_CMASK_CLEAR)
+#define SHADING_BIN_COUNT			(SHADING_BIN_PASS == NANITE_SHADING_BIN_COUNT)
+#define SHADING_BIN_RESERVE			(SHADING_BIN_PASS == NANITE_SHADING_BIN_RESERVE)
+#define SHADING_BIN_SCATTER			(SHADING_BIN_PASS == NANITE_SHADING_BIN_SCATTER)
+#define SHADING_BIN_VALIDATE		(SHADING_BIN_PASS == NANITE_SHADING_BIN_VALIDATE)
+#define SHADING_BIN_CMASK_CLEAR		(SHADING_BIN_PASS == NANITE_SHADING_BIN_CMASK_CLEAR)
+#define SHADING_BIN_GROUP_COUNT		(SHADING_BIN_PASS == NANITE_SHADING_BIN_GROUP_COUNT)
+#define SHADING_BIN_GROUP_RESERVE	(SHADING_BIN_PASS == NANITE_SHADING_BIN_GROUP_RESERVE)
 
 #define BINNING_THREADS_PER_SHADING_TILE  (COMPUTE_MATERIAL_GROUP_SIZE / 4)
-
-#define GATHER4_OPTIMIZATION 0
 
 #if BINNING_TECHNIQUE == 1
 #define SHADING_BIN_TILE_SIZE_BITS 5
@@ -124,20 +125,29 @@ Texture2D<uint> ShadingRateImage;
 #if SHADING_BIN_COUNT || SHADING_BIN_SCATTER
 Texture2D<uint> ShadingMask;
 SamplerState ShadingMaskSampler;
+RWStructuredBuffer<uint> OutThreadGroupData;
 #endif
 
-// Headers stored at the beginning, followed by bin data starting at ShadingBinDataByteOffset
 RWByteAddressBuffer OutShadingBinData;
-uint ShadingBinDataByteOffset;
+
+uint GetShadingBinMetaOffset()
+{
+	return ShadingGroupCount * 16;
+}
+
+uint GetShadingBinDataOffset()
+{
+	return GetShadingBinMetaOffset() + ShadingBinCount * NANITE_SHADING_BIN_META_BYTES;
+}
 
 FNaniteShadingBinMeta GetShadingBinMeta(uint ShadingBin)
 {
-	return OutShadingBinData.Load<FNaniteShadingBinMeta>(ShadingBin * NANITE_SHADING_BIN_META_BYTES);
+	return OutShadingBinData.Load<FNaniteShadingBinMeta>(GetShadingBinMetaOffset() + ShadingBin * NANITE_SHADING_BIN_META_BYTES);
 }
 
-#if SHADING_BIN_RESERVE
+#if SHADING_BIN_RESERVE || SHADING_BIN_GROUP_RESERVE
 RWStructuredBuffer<uint> OutShadingBinAllocator;
-RWByteAddressBuffer OutShadingBinArgs;
+RWByteAddressBuffer OutShadingDispatchArgs;
 StructuredBuffer<FNaniteShadingBinMeta> ShadingBinMeta;
 #endif
 
@@ -145,7 +155,7 @@ StructuredBuffer<FNaniteShadingBinMeta> ShadingBinMeta;
 RWStructuredBuffer<FNaniteShadingBinStats> OutShadingBinStats;
 #endif
 
-#if SHADING_BIN_COUNT || SHADING_BIN_RESERVE || SHADING_BIN_SCATTER || SHADING_BIN_VALIDATE
+#if SHADING_BIN_COUNT || SHADING_BIN_RESERVE || SHADING_BIN_SCATTER || SHADING_BIN_VALIDATE || SHADING_BIN_GROUP_COUNT
 RWStructuredBuffer<FNaniteShadingBinScatterCounters> OutShadingBinScatterCounters;
 #endif
 
@@ -155,6 +165,11 @@ RWStructuredBuffer<FNaniteShadingBinScatterRanges> OutShadingBinScatterRanges;
 
 #if SHADING_BIN_SCATTER
 StructuredBuffer<FNaniteShadingBinScatterRanges> ShadingBinScatterRanges;
+#endif
+
+#if SHADING_BIN_RESERVE || SHADING_BIN_GROUP_COUNT || SHADING_BIN_GROUP_RESERVE
+RWStructuredBuffer<FNaniteShadingGroupMeta> OutShadingGroupMeta;
+RWStructuredBuffer<FNaniteShadingGroupAllocator> OutShadingGroupAllocator;
 #endif
 
 #if SHADING_BIN_COUNT || SHADING_BIN_SCATTER
@@ -273,6 +288,7 @@ void AllocateElements(uint Bin, uint ThreadIndex, uint QuadFullTileCount, uint Q
 		LooseDataOffset			= (PrefixFullTileCount_LooseCount >> 16);
 	}
 
+	uint TotalElements;
 	if (bSingleWave)
 	{
 		uint WaveFullTileOffset = 0;
@@ -285,6 +301,8 @@ void AllocateElements(uint Bin, uint ThreadIndex, uint QuadFullTileCount, uint Q
 		}
 		FullTileDataOffset += WaveReadLaneFirst(WaveFullTileOffset);
 		LooseDataOffset += WaveReadLaneFirst(WaveLooseOffset);
+		
+		TotalElements = WaveFullTileCount + WaveLooseCount;
 	}
 	else
 	{
@@ -297,12 +315,13 @@ void AllocateElements(uint Bin, uint ThreadIndex, uint QuadFullTileCount, uint Q
 		}
 		GroupMemoryBarrierWithGroupSync();
 
+		const uint TotalFullTileCount = GroupFullTileCount_LooseCount & 0xFFFF;
+		const uint TotalLooseCount = GroupFullTileCount_LooseCount >> 16;
+		TotalElements = TotalFullTileCount + TotalLooseCount;
+		
 		BRANCH
 		if (ThreadIndex == 0)
 		{
-			const uint TotalFullTileCount = GroupFullTileCount_LooseCount & 0xFFFF;
-			const uint TotalLooseCount = GroupFullTileCount_LooseCount >> 16;
-
 			InterlockedAdd(OutShadingBinScatterCounters[Bin].FullTileElementCount, TotalFullTileCount, GroupFullTileOffset);
 			InterlockedAdd(OutShadingBinScatterCounters[Bin].LooseElementCount, TotalLooseCount, GroupLooseOffset);
 		}
@@ -441,15 +460,17 @@ struct FScatterPixelsTask
 		uint LooseDataOffset;
 		AllocateElements<bSingleWave, false>(VotedBin, ThreadIndex, FullTileCount, LooseCount, FullTileDataOffset, LooseDataOffset);
 
-		uint DataWriteOffset;
+		uint PixelOffset;
 		if (bFullTile)
 		{ 
-			DataWriteOffset = ShadingBinDataByteOffset + (ShadingBinScatterRanges[VotedBin].RangeStart + FullTileDataOffset) * 4u;
+			PixelOffset = FullTileDataOffset;
 		}
 		else
 		{
-			DataWriteOffset = ShadingBinDataByteOffset + (ShadingBinScatterRanges[VotedBin].RangeEnd - LooseDataOffset - PixelCount) * 4u;
+			PixelOffset = ShadingBinScatterRanges[VotedBin].RangeNum - LooseDataOffset - PixelCount;
 		}
+				
+		const uint DataWriteOffset = GetShadingBinDataOffset() + (ShadingBinScatterRanges[VotedBin].RangeStart + PixelOffset) * 4u;
 		
 		// Mark bin invalid and store the write offset
 		uint WriteOffsetEncodedAsBinIndex = (INVALID_BIN3 - 1) - DataWriteOffset;
@@ -463,6 +484,24 @@ struct FScatterPixelsTask
 				WriteOffsetEncodedAsBinIndex -= 4;
 			}
 		}
+		
+	#if BINDLESS
+		{
+			// Write ThreadGroupData entry when the pixel data for the first thread in the shading group is written
+			const uint PixelOffsetRoundedUp = (PixelOffset + COMPUTE_MATERIAL_GROUP_SIZE - 1u) & ~(COMPUTE_MATERIAL_GROUP_SIZE - 1u);
+		
+			if(PixelOffsetRoundedUp - PixelOffset < PixelCount)
+			{
+				// TODO: Optimize this. Could Group and Bin offsets be merged ahead of time?
+				const uint GroupIndex		= OutShadingBinData.Load(GetShadingBinMetaOffset() + (VotedBin * NANITE_SHADING_BIN_META_BYTES) + NANITE_SHADING_BIN_META_SHADING_GROUP_OFFSET);
+				uint BinFirstThreadGroup	= OutShadingBinData.Load(GetShadingBinMetaOffset() + (VotedBin * NANITE_SHADING_BIN_META_BYTES) + NANITE_SHADING_BIN_META_FIRST_THREAD_GROUP);		
+				BinFirstThreadGroup += OutShadingBinData.Load(GroupIndex * 16);
+		
+				const uint LocalGroupIndex = PixelOffsetRoundedUp >> COMPUTE_MATERIAL_GROUP_SIZE_BITS;
+				OutThreadGroupData[BinFirstThreadGroup + LocalGroupIndex] = VotedBin;
+			}		
+		}
+	#endif
 	}
 
 	void Finish(int4 ShadingBins)
@@ -627,27 +666,44 @@ struct FScatterQuadsTask
 		if (bWriteQuad)
 		{
 			const uint RangeStart = ShadingBinScatterRanges[VotedBin].RangeStart;
+			const uint RangeNum = ShadingBinScatterRanges[VotedBin].RangeNum;
 
 			const uint2 PackedShadingQuad = PackShadingQuad(QuadTLCoord, VRSShift, OutputWriteMask);
 
 			BRANCH
 			if (bWriteFullTile)
 			{
-				OutShadingBinData.Store2(ShadingBinDataByteOffset + (RangeStart * 4 + FullTileDataOffset * 8), PackedShadingQuad);
+				OutShadingBinData.Store2(GetShadingBinDataOffset() + (RangeStart * 4u + FullTileDataOffset * 8u), PackedShadingQuad);
 			}
 			else
 			{
-				const uint BaseAddress = ShadingBinScatterRanges[VotedBin].RangeEnd;
-				OutShadingBinData.Store2(ShadingBinDataByteOffset + (BaseAddress * 4u - LooseDataOffset * 8u - 8u), PackedShadingQuad);
+				OutShadingBinData.Store2(GetShadingBinDataOffset() + ((RangeStart + RangeNum) * 4u - LooseDataOffset * 8u - 8u), PackedShadingQuad);
 			}
+			
+		#if BINDLESS
+			{
+				// Write ThreadGroupData entry when the quad data for the first thread in the shading group is written
+				const uint QuadOffset = bWriteFullTile ? FullTileDataOffset : (RangeNum/2 - LooseDataOffset - 1u);
+				if((QuadOffset & (COMPUTE_MATERIAL_GROUP_SIZE/4 - 1u)) == 0)
+				{
+					// TODO: Optimize this. Could Group and Bin offsets be merged ahead of time?
+					const uint GroupIndex		= OutShadingBinData.Load(GetShadingBinMetaOffset() + (VotedBin * NANITE_SHADING_BIN_META_BYTES) + NANITE_SHADING_BIN_META_SHADING_GROUP_OFFSET);
+					uint BinFirstThreadGroup	= OutShadingBinData.Load(GetShadingBinMetaOffset() + (VotedBin * NANITE_SHADING_BIN_META_BYTES) + NANITE_SHADING_BIN_META_FIRST_THREAD_GROUP);		
+					BinFirstThreadGroup += OutShadingBinData.Load(GroupIndex * 16);
 
-#if GATHER_STATS
+					const uint LocalGroupIndex = QuadOffset >> (COMPUTE_MATERIAL_GROUP_SIZE_BITS - 2);
+					OutThreadGroupData[BinFirstThreadGroup + LocalGroupIndex] = VotedBin;
+				}
+			}
+		#endif
+
+		#if GATHER_STATS
 			const uint NumHelpers = 4	- ((OutputWriteMask & 0x000Fu) != 0u)
 										- ((OutputWriteMask & 0x00F0u) != 0u)
 										- ((OutputWriteMask & 0x0F00u) != 0u)
 										- ((OutputWriteMask & 0xF000u) != 0u);
 			WaveInterlockedAdd(OutShadingBinStats[0].TotalHelperCount, NumHelpers);
-#endif
+		#endif
 		}
 	}
 
@@ -905,7 +961,8 @@ void ShadingBinReserveCS(uint ShadingBin : SV_DispatchThreadID)
 	if (ShadingBin >= ShadingBinCount)
 		return;
 
-	const FNaniteMaterialFlags MaterialFlags = UnpackNaniteMaterialFlags(GetShadingBinMeta(ShadingBin).MaterialFlags);
+	const FNaniteShadingBinMeta ShadingBinMeta = GetShadingBinMeta(ShadingBin);
+	const FNaniteMaterialFlags MaterialFlags = UnpackNaniteMaterialFlags(ShadingBinMeta.MaterialFlags);
 
 	uint BinPixelCount;
 	if (MaterialFlags.bNoDerivativeOps)
@@ -915,12 +972,18 @@ void ShadingBinReserveCS(uint ShadingBin : SV_DispatchThreadID)
 		if (BinPixelCount > 0)
 		{
 			uint RangeStart;
+		
+		#if BINDLESS
+			InterlockedAdd(OutShadingGroupMeta[ShadingBinMeta.ShadingGroup].ElementDwordWriteOffset, BinPixelCount, RangeStart);
+		#else
 			InterlockedAdd(OutShadingBinAllocator[0], BinPixelCount, RangeStart);
-			OutShadingBinData.Store((ShadingBin * NANITE_SHADING_BIN_META_BYTES) + NANITE_SHADING_BIN_META_RANGE_START_OFFSET, RangeStart);
-			OutShadingBinData.Store((ShadingBin * NANITE_SHADING_BIN_META_BYTES) + NANITE_SHADING_BIN_META_ELEMENT_COUNT_OFFSET, BinPixelCount);
+		#endif
+			
+			OutShadingBinData.Store(GetShadingBinMetaOffset() + (ShadingBin * NANITE_SHADING_BIN_META_BYTES) + NANITE_SHADING_BIN_META_RANGE_START_OFFSET, RangeStart);
+			OutShadingBinData.Store(GetShadingBinMetaOffset() + (ShadingBin * NANITE_SHADING_BIN_META_BYTES) + NANITE_SHADING_BIN_META_ELEMENT_COUNT_OFFSET, BinPixelCount);
 
 			OutShadingBinScatterRanges[ShadingBin].RangeStart = RangeStart;
-			OutShadingBinScatterRanges[ShadingBin].RangeEnd = RangeStart + BinPixelCount;
+			OutShadingBinScatterRanges[ShadingBin].RangeNum = BinPixelCount;
 			OutShadingBinScatterCounters[ShadingBin].LooseElementCount = 0;
 			OutShadingBinScatterCounters[ShadingBin].FullTileElementCount = 0;
 		}
@@ -940,12 +1003,18 @@ void ShadingBinReserveCS(uint ShadingBin : SV_DispatchThreadID)
 		if (BinQuadCount > 0)
 		{
 			uint RangeStart;
+
+		#if BINDLESS
+			InterlockedAdd(OutShadingGroupMeta[ShadingBinMeta.ShadingGroup].ElementDwordWriteOffset, BinQuadCount * 2, RangeStart);
+		#else
 			InterlockedAdd(OutShadingBinAllocator[0], BinQuadCount * 2, RangeStart);
-			OutShadingBinData.Store((ShadingBin * NANITE_SHADING_BIN_META_BYTES) + NANITE_SHADING_BIN_META_RANGE_START_OFFSET, RangeStart);
-			OutShadingBinData.Store((ShadingBin * NANITE_SHADING_BIN_META_BYTES) + NANITE_SHADING_BIN_META_ELEMENT_COUNT_OFFSET, BinQuadCount);
+		#endif
+
+			OutShadingBinData.Store(GetShadingBinMetaOffset() + (ShadingBin * NANITE_SHADING_BIN_META_BYTES) + NANITE_SHADING_BIN_META_RANGE_START_OFFSET, RangeStart);
+			OutShadingBinData.Store(GetShadingBinMetaOffset() + (ShadingBin * NANITE_SHADING_BIN_META_BYTES) + NANITE_SHADING_BIN_META_ELEMENT_COUNT_OFFSET, BinQuadCount);
 
 			OutShadingBinScatterRanges[ShadingBin].RangeStart = RangeStart;
-			OutShadingBinScatterRanges[ShadingBin].RangeEnd = RangeStart + BinQuadCount * 2;
+			OutShadingBinScatterRanges[ShadingBin].RangeNum = BinQuadCount * 2;
 			OutShadingBinScatterCounters[ShadingBin].LooseElementCount = 0;
 			OutShadingBinScatterCounters[ShadingBin].FullTileElementCount = 0;
 		}
@@ -964,12 +1033,14 @@ void ShadingBinReserveCS(uint ShadingBin : SV_DispatchThreadID)
 #endif
 	}
 	
-	uint4 ShadingBinArgs;
-	ShadingBinArgs.x = DivideAndRoundUp(BinPixelCount, COMPUTE_MATERIAL_GROUP_SIZE);	// ThreadGroupCountX
-	ShadingBinArgs.y = 1u;										// ThreadGroupCountY
-	ShadingBinArgs.z = 1u;										// ThreadGroupCountZ
-	ShadingBinArgs.w = 0u;										// Reserved / Unused
-	OutShadingBinArgs.Store4(ShadingBin * 16u, ShadingBinArgs);
+#if !BINDLESS
+	uint4 Args;
+	Args.x = DivideAndRoundUp(BinPixelCount, COMPUTE_MATERIAL_GROUP_SIZE);	// ThreadGroupCountX
+	Args.y = 1u;										// ThreadGroupCountY
+	Args.z = 1u;										// ThreadGroupCountZ
+	Args.w = 0u;										// Reserved / Unused
+	OutShadingDispatchArgs.Store4(ShadingBin * 16u, Args);
+#endif
 }
 #elif SHADING_BIN_VALIDATE
 
@@ -1045,5 +1116,63 @@ void ClearCMaskRectCS(uint2 DispatchThreadID : SV_DispatchThreadID)
 		}
 	}
 }
+#elif SHADING_BIN_GROUP_COUNT
 
+[numthreads(64, 1, 1)]
+void ShadingGroupCS(uint ShadingBin : SV_DispatchThreadID)
+{
+	if (ShadingBin >= ShadingBinCount)
+		return;
+
+	const FNaniteShadingBinMeta ShadingGroupMeta = GetShadingBinMeta(ShadingBin);
+	const uint ShadingGroup = ShadingGroupMeta.ShadingGroup;
+
+	const uint DwordsPerElement = ShadingGroupMeta.QuadBinning ? 2u : 1u;
+	const uint ThreadsPerElement = ShadingGroupMeta.QuadBinning ? 4u : 1u;
+
+	const uint NumElements = OutShadingBinScatterCounters[ShadingBin].FullTileElementCount + OutShadingBinScatterCounters[ShadingBin].LooseElementCount;
+	const uint NumElementDwords = NumElements * DwordsPerElement;
+
+	const uint NumThreadGroups = (NumElements * ThreadsPerElement + COMPUTE_MATERIAL_GROUP_SIZE - 1u) / COMPUTE_MATERIAL_GROUP_SIZE;
+
+	uint FirstThreadGroup;
+	InterlockedAdd(OutShadingGroupMeta[ShadingGroup].ElementDwordCount, NumElementDwords);
+	InterlockedAdd(OutShadingGroupMeta[ShadingGroup].ThreadGroupCount, NumThreadGroups, FirstThreadGroup);
+
+	OutShadingBinData.Store(GetShadingBinMetaOffset() + (ShadingBin * NANITE_SHADING_BIN_META_BYTES) + NANITE_SHADING_BIN_META_FIRST_THREAD_GROUP, FirstThreadGroup);
+}
+#elif SHADING_BIN_GROUP_RESERVE
+
+[numthreads(64, 1, 1)]
+void ShadingGroupCS(uint ShadingGroup : SV_DispatchThreadID)
+{
+	if (ShadingGroup >= ShadingGroupCount)
+		return;
+
+	const uint ElementDwordCount = OutShadingGroupMeta[ShadingGroup].ElementDwordCount;
+	const uint NumThreadGroups = OutShadingGroupMeta[ShadingGroup].ThreadGroupCount;
+	
+	uint ElementDwordStart;
+	InterlockedAdd(OutShadingGroupAllocator[0].NextElementDword, ElementDwordCount, ElementDwordStart);
+
+	uint ThreadGroupStart;
+	InterlockedAdd(OutShadingGroupAllocator[0].NextThreadGroup, NumThreadGroups, ThreadGroupStart);
+
+	OutShadingGroupMeta[ShadingGroup].ElementDwordStart			= ElementDwordStart;
+	OutShadingGroupMeta[ShadingGroup].ElementDwordWriteOffset	= ElementDwordStart;
+
+	OutShadingGroupMeta[ShadingGroup].ThreadGroupCount			= NumThreadGroups;
+	OutShadingGroupMeta[ShadingGroup].ThreadGroupStart			= ThreadGroupStart;
+	OutShadingGroupMeta[ShadingGroup].ThreadGroupWriteOffset	= ThreadGroupStart;
+
+	// ShadingGroup meta
+	OutShadingBinData.Store(ShadingGroup * 16, ThreadGroupStart);
+
+	uint4 Args;
+	Args.x = NumThreadGroups;	// ThreadGroupCountX
+	Args.y = 1u;				// ThreadGroupCountY
+	Args.z = 1u;				// ThreadGroupCountZ
+	Args.w = 0u;				// Reserved / Unused
+	OutShadingDispatchArgs.Store4(ShadingGroup * 16u, Args);
+}
 #endif

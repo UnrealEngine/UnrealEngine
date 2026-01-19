@@ -843,6 +843,43 @@ FShadingMask UnpackShadingMask(uint Packed)
 	return UnpackedMask;
 }
 
+// PackClusterIndexAndTriIndex/UnpackClusterIndexAndTriIndex are used internally by triangle tesselation code
+uint PackClusterIndexAndTriIndex(uint VisibleClusterIndex, uint TriIndex)
+{
+	return (VisibleClusterIndex << 7) | TriIndex;
+}
+
+void UnpackClusterIndexAndTriIndex(uint In, out uint OutVisibleClusterIndex, out uint OutTriIndex)
+{
+	OutVisibleClusterIndex = In >> 7;
+	OutTriIndex = In & 0x7F;
+}
+
+// PackVisPixelX/UnpackVisPixelX/UnpackVisPixel are used by all rasterizers and material evaluation
+uint PackVisPixelX(uint VisibleClusterIndex, uint TriIndex)
+{
+#if NANITE_IMPOSTERS_SUPPORTED
+	return ((VisibleClusterIndex + 1) << 7) | TriIndex;
+#else
+	return ((VisibleClusterIndex + 1) << 8) | TriIndex;
+#endif
+}
+
+bool UnpackVisPixelX(uint Unpacked, out uint OutVisibleClusterIndex, out uint OutTriIndex)
+{
+	bool bOutIsImposter = false;
+	#if NANITE_IMPOSTERS_SUPPORTED
+	OutVisibleClusterIndex = Unpacked >> 7;
+	OutTriIndex = Unpacked & 0x7F;
+	bOutIsImposter = (Unpacked >> 31);
+	#else
+	OutVisibleClusterIndex = Unpacked >> 8;
+	OutTriIndex = Unpacked & 0xFF;
+	#endif
+	OutVisibleClusterIndex--;
+	return bOutIsImposter;
+}
+
 void UnpackVisPixel(
 	UlongType Pixel,
 	out uint DepthInt,
@@ -851,11 +888,9 @@ void UnpackVisPixel(
 	)
 {
 	const uint2 Unpacked = UnpackUlongType(Pixel);
-	VisibleClusterIndex = Unpacked.x >> 7;
-	TriIndex = Unpacked.x & 0x7F;
+	UnpackVisPixelX(Unpacked.x, VisibleClusterIndex, TriIndex);
 	DepthInt = Unpacked.y;
 
-	VisibleClusterIndex--;
 }
 
 void UnpackVisPixel(
@@ -867,16 +902,8 @@ void UnpackVisPixel(
 	)
 {
 	const uint2 Unpacked = UnpackUlongType(Pixel);
-	VisibleClusterIndex = Unpacked.x >> 7;
-	TriIndex = Unpacked.x & 0x7F;
+	bIsImposter = UnpackVisPixelX(Unpacked.x, VisibleClusterIndex, TriIndex);
 	DepthInt = Unpacked.y;
-#if NANITE_IMPOSTERS_SUPPORTED
-	bIsImposter = (Unpacked.x >> 31);
-#else
-	bIsImposter = false;
-#endif
-
-	VisibleClusterIndex--;
 }
 
 void UnpackDbgPixel(

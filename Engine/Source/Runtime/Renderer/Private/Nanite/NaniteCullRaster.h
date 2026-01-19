@@ -99,6 +99,7 @@ struct FRasterResults
 	FRDGBufferRef	AssemblyTransforms	= nullptr;
 	FRDGBufferRef	AssemblyMeta		= nullptr;
 	FRDGBufferRef	RasterBinMeta		= nullptr;
+	FRDGBufferRef	RasterBinDataPost	= nullptr;
 
 	FRDGTextureRef	VisBuffer64			= nullptr;
 	FRDGTextureRef	DbgBuffer64			= nullptr;

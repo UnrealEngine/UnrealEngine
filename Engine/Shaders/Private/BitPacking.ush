@@ -277,7 +277,7 @@ uint ReadBits(uint4 Data, inout uint Position, uint NumBits)
 
 	Position += NumBits;
 
-	uint Mask = ((1u << NumBits) - 1u);
+	uint Mask = NumBits < 32 ? ((1u << NumBits) - 1u) : 0xFFFFFFFFu;
 	return Value & Mask;
 }
 

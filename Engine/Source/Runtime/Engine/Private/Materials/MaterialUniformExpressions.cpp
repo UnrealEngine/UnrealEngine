@@ -450,6 +450,9 @@ static FShaderParametersMetadata* CreateCompactShaderParametersMetadata(FCompact
 
 	CompactUniformExpressions->UniformBufferLayoutInitializer = FRHIUniformBufferLayoutInitializer(UniformBufferLayoutInitializerName);
 
+	FShaderParametersMetadata::EUsageFlags UsageFlags = FShaderParametersMetadata::EUsageFlags::None;
+	EnumAddFlags(UsageFlags, FShaderParametersMetadata::EUsageFlags::BindlessAccessible);
+
 	FShaderParametersMetadata* NewUniformBufferStruct = new FShaderParametersMetadata(
 		FShaderParametersMetadata::EUseCase::DataDrivenUniformBuffer,
 		EUniformBufferBindingFlags::Shader,
@@ -462,7 +465,8 @@ static FShaderParametersMetadata* CreateCompactShaderParametersMetadata(FCompact
 		StructSize,
 		MembersVS,
 		false,
-		&CompactUniformExpressions->UniformBufferLayoutInitializer);
+		&CompactUniformExpressions->UniformBufferLayoutInitializer,
+		UsageFlags);
 
 	// Sort by SrcOffset because the destination buffer is compact
 	Algo::SortBy(CopySegments, &FCompactionMetaDataSegment::SrcOffset);
@@ -961,6 +965,9 @@ TArray<FShaderParametersMetadata*> FUniformExpressionSet::CreateBufferStructs()
 
 	UniformBufferLayoutInitializer = FRHIUniformBufferLayoutInitializer(TEXT("Material"));
 
+	FShaderParametersMetadata::EUsageFlags UsageFlags = FShaderParametersMetadata::EUsageFlags::None;
+	EnumAddFlags(UsageFlags, FShaderParametersMetadata::EUsageFlags::BindlessAccessible);
+
 	FShaderParametersMetadata* UniformBufferStruct = new FShaderParametersMetadata(
 		FShaderParametersMetadata::EUseCase::DataDrivenUniformBuffer,
 		EUniformBufferBindingFlags::Shader,
@@ -973,7 +980,9 @@ TArray<FShaderParametersMetadata*> FUniformExpressionSet::CreateBufferStructs()
 		StructSize,
 		Members,
 		false,
-		&UniformBufferLayoutInitializer);
+		&UniformBufferLayoutInitializer,
+		UsageFlags
+	);
 
 	TArray<FShaderParametersMetadata*> AllUniformBufferStructs;
 	AllUniformBufferStructs.Add(UniformBufferStruct);
