@@ -57,8 +57,8 @@ FD3D12WorkaroundFlags GD3D12WorkaroundFlags;
 
 using namespace D3D12RHI;
 
-FD3D12DynamicRHI::FD3D12DynamicRHI(const TArray<TSharedPtr<FD3D12Adapter>>& ChosenAdaptersIn, bool bInPixEventEnabled)
-	: ChosenAdapters(ChosenAdaptersIn)
+FD3D12DynamicRHI::FD3D12DynamicRHI(TSharedPtr<FD3D12Adapter>& InChosenAdapter, bool bInPixEventEnabled)
+	: ChosenAdapter(InChosenAdapter)
 	, bPixEventEnabled(bInPixEventEnabled)
 	, AmdAgsContext(nullptr)
 	, AmdSupportedExtensionFlags(0)
@@ -256,7 +256,7 @@ FD3D12DynamicRHI::FD3D12DynamicRHI(const TArray<TSharedPtr<FD3D12Adapter>>& Chos
 
 void FD3D12DynamicRHI::PostInit()
 {
-	for (TSharedPtr<FD3D12Adapter>& Adapter : ChosenAdapters)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
 		Adapter->InitializeExplicitDescriptorHeap();
 
@@ -271,16 +271,14 @@ FD3D12DynamicRHI::~FD3D12DynamicRHI()
 {
 	UE_LOG(LogD3D12RHI, Log, TEXT("~FD3D12DynamicRHI"));
 
-	check(ChosenAdapters.Num() == 0);
+	check(!ChosenAdapter.IsValid());
 }
 
 void FD3D12DynamicRHI::ForEachQueue(TFunctionRef<void(FD3D12Queue&)> Callback)
 {
-	for (uint32 AdapterIndex = 0; AdapterIndex < GetNumAdapters(); ++AdapterIndex)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
-		FD3D12Adapter& Adapter = GetAdapter(AdapterIndex);
-
-		for (FD3D12Device* Device : Adapter.GetDevices())
+		for (FD3D12Device* const Device : Adapter->GetDevices())
 		{
 			for (FD3D12Queue& Queue : Device->GetQueues())
 			{
@@ -322,7 +320,7 @@ void FD3D12DynamicRHI::Shutdown()
 	// Ask all initialized FRenderResources to release their RHI resources.
 	FRenderResource::ReleaseRHIForAllResources();
 
-	for (TSharedPtr<FD3D12Adapter>& Adapter : ChosenAdapters)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
 		Adapter->CleanupResources();
 		Adapter->BlockUntilIdle();
@@ -337,7 +335,7 @@ void FD3D12DynamicRHI::Shutdown()
 	check(ObjectsToDelete.Num() == 0);
 
 	// Delete adapters, devices, queues, command contexts etc
-	ChosenAdapters.Empty();
+	ChosenAdapter.Reset();
 
 	check(ObjectsToDelete.Num() == 0);
 
@@ -508,12 +506,9 @@ void FD3D12DynamicRHI::RHIProcessDeleteQueue()
 	}
 
 	// Clear all bound resources since we are about to flush pending deletions.
-
-	for (uint32 AdapterIndex = 0; AdapterIndex < GetNumAdapters(); ++AdapterIndex)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
-		FD3D12Adapter& Adapter = GetAdapter(AdapterIndex);
-
-		for (FD3D12Device* Device : Adapter.GetDevices())
+		for (FD3D12Device* const Device : Adapter->GetDevices())
 		{
 			Device->GetDefaultCommandContext().ClearState(FD3D12ContextCommon::EClearStateMode::TransientOnly);
 		}
@@ -522,7 +517,7 @@ void FD3D12DynamicRHI::RHIProcessDeleteQueue()
 
 void FD3D12DynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmdList)
 {
-	for (auto& Adapter : ChosenAdapters)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
 		Adapter->GetFrameFence().AdvanceTOP();
 	}
@@ -534,7 +529,7 @@ void FD3D12DynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmd
 	RHICmdList.EnqueueLambdaMultiPipe(GetEnabledRHIPipelines(), FRHICommandListBase::EThreadFence::Enabled, TEXT("D3D12 BeginFrame"),
 		[this](FD3D12ContextArray const& Contexts)
 	{
-		for (const TSharedPtr<FD3D12Adapter>& Adapter : ChosenAdapters)
+		if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 		{
 			for (FD3D12Device* const Device : Adapter->GetDevices())
 			{
@@ -556,7 +551,7 @@ void FD3D12DynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmd
 
 void FD3D12DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 {
-	for (auto& Adapter : ChosenAdapters)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
 		Adapter->EndFrame();
 
@@ -618,7 +613,7 @@ TArray<FD3D12MinimalAdapterDesc> FD3D12DynamicRHI::RHIGetAdapterDescs() const
 {
 	TArray<FD3D12MinimalAdapterDesc> Result;
 
-	for (const TSharedPtr<FD3D12Adapter>& Adapter : ChosenAdapters)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
 		FD3D12MinimalAdapterDesc Desc{};
 		Desc.Desc = Adapter->GetDesc().Desc;

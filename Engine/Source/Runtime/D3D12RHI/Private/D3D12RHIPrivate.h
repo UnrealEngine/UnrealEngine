@@ -277,7 +277,7 @@ public:
 	void ForEachQueue(TFunctionRef<void(FD3D12Queue&)> Callback);
 
 	/** Initialization constructor. */
-	FD3D12DynamicRHI(const TArray<TSharedPtr<FD3D12Adapter>>& ChosenAdaptersIn, bool bInPixEventEnabled);
+	FD3D12DynamicRHI(TSharedPtr<FD3D12Adapter>& InChosenAdapter, bool bInPixEventEnabled);
 
 	/** Destructor */
 	virtual ~FD3D12DynamicRHI();
@@ -528,10 +528,10 @@ public:
 	virtual bool HandleSpecialLock(FRHILockTextureResult& Result, FD3D12Texture* InTexture, const FRHILockTextureArgs& Arguments) { return false; }
 	virtual bool HandleSpecialUnlock(FRHICommandListBase& RHICmdList, FD3D12Texture* InTexture, const FRHILockTextureArgs& Arguments) { return false; }
 
-	FD3D12Adapter& GetAdapter(uint32_t Index = 0) { return *ChosenAdapters[Index]; }
-	const FD3D12Adapter& GetAdapter(uint32_t Index = 0) const { return *ChosenAdapters[Index]; }
+	FD3D12Adapter& GetAdapter() { return *ChosenAdapter; }
+	const FD3D12Adapter& GetAdapter() const { return *ChosenAdapter; }
 
-	uint32 GetNumAdapters() const { return ChosenAdapters.Num(); }
+	bool HasAdapter() const { return ChosenAdapter.IsValid(); }
 
 	bool IsPixEventEnabled() const { return bPixEventEnabled; }
 
@@ -546,7 +546,7 @@ public:
 
 protected:
 
-	TArray<TSharedPtr<FD3D12Adapter>> ChosenAdapters;
+	TSharedPtr<FD3D12Adapter> ChosenAdapter;
 
 #if D3D12RHI_SUPPORTS_WIN_PIX
 	void* WinPixGpuCapturerHandle = nullptr;
@@ -705,7 +705,7 @@ private:
 	void* WinPixGpuCapturerHandle = nullptr;
 #endif
 
-	TArray<TSharedPtr<FD3D12Adapter>> ChosenAdapters;
+	TSharedPtr<FD3D12Adapter> ChosenAdapter;
 
 	// set MaxSupportedFeatureLevel and ChosenAdapter
 	void FindAdapter();

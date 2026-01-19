@@ -30,12 +30,11 @@ D3D12Util.h: D3D RHI utility implementation.
 template<typename PerDeviceFunction>
 void FD3D12DynamicRHI::ForEachDevice(ID3D12Device* inDevice, const PerDeviceFunction& pfPerDeviceFunction)
 {
-	for (uint32 AdapterIndex = 0; AdapterIndex < GetNumAdapters(); ++AdapterIndex)
+	if (FD3D12Adapter* const D3D12Adapter = ChosenAdapter.Get())
 	{
-		FD3D12Adapter& D3D12Adapter = GetAdapter(AdapterIndex);
 		for (uint32 GPUIndex : FRHIGPUMask::All())
 		{
-			FD3D12Device* D3D12Device = D3D12Adapter.GetDevice(GPUIndex);
+			FD3D12Device* D3D12Device = D3D12Adapter->GetDevice(GPUIndex);
 			if (inDevice == nullptr || D3D12Device->GetDevice() == inDevice)
 			{
 				pfPerDeviceFunction(D3D12Device);
@@ -765,11 +764,11 @@ void FD3D12DynamicRHI::TerminateOnOutOfMemory(ID3D12Device* InDevice, HRESULT D3
 		}
 	});
 
-	// if InDevice == nullptr, just pick the first available adapter
-	if (!Adapter && GetNumAdapters() == 1)
+	// if InDevice == nullptr, just pick the chosen adapter
+	if (!Adapter && ChosenAdapter.IsValid())
 	{
 		check(!InDevice);
-		Adapter = &GetAdapter(0);
+		Adapter = ChosenAdapter.Get();
 	}
 
 	if (Adapter)

@@ -1455,10 +1455,9 @@ void FD3D12CommandContext::RHIClearMRTImpl(bool* bClearColorArray, int32 NumClea
 // Blocks the CPU until the GPU catches up and goes idle.
 void FD3D12DynamicRHI::RHIBlockUntilGPUIdle()
 {
-	const int32 NumAdapters = ChosenAdapters.Num();
-	for (int32 Index = 0; Index < NumAdapters; ++Index)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
-		GetAdapter(Index).BlockUntilIdle();
+		Adapter->BlockUntilIdle();
 	}
 }
 

@@ -551,7 +551,7 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, D3D_FEATURE_LEVEL M
 static bool SupportsDepthBoundsTest(FD3D12DynamicRHI* D3DRHI)
 {
 	// Determines if the primary adapter supports depth bounds test
-	check(D3DRHI && D3DRHI->GetNumAdapters() >= 1);
+	check(D3DRHI && D3DRHI->HasAdapter());
 
 	return D3DRHI->GetAdapter().IsDepthBoundsTestSupported();
 }
@@ -568,21 +568,13 @@ static UE::Color::FColorSpace MakeColorSpaceFromDXGI(const DXGI_OUTPUT_DESC1& Ou
 bool FD3D12DynamicRHI::SetupDisplayHDRMetaData()
 {
 	// Determines if any displays support HDR
-	check(GetNumAdapters() >= 1);
+	check(HasAdapter());
 
 	TArray<TRefCountPtr<IDXGIAdapter> > DXGIAdapters;
-	bool bStaleAdapters = false;
 
-	const int32 NumAdapters = GetNumAdapters();
-	for (int32 AdapterIndex = 0; AdapterIndex < NumAdapters; ++AdapterIndex)
-	{
-		FD3D12Adapter& CurrentAdapter = GetAdapter(AdapterIndex);
-		DXGIAdapters.Add(GetAdapter(AdapterIndex).GetAdapter());
-		if (CurrentAdapter.GetDXGIFactory2() != nullptr && !CurrentAdapter.GetDXGIFactory2()->IsCurrent())
-		{
-			bStaleAdapters = true;
-		}
-	}
+	FD3D12Adapter& CurrentAdapter = *ChosenAdapter.Get();
+	DXGIAdapters.Add(CurrentAdapter.GetAdapter());
+	const bool bStaleAdapters = CurrentAdapter.GetDXGIFactory2() && !CurrentAdapter.GetDXGIFactory2()->IsCurrent();
 
 #if PLATFORM_WINDOWS
 	// if we found that the list of adapters is stale (changed windows HDR setting), try to update it with the new list
@@ -602,7 +594,6 @@ bool FD3D12DynamicRHI::SetupDisplayHDRMetaData()
 				DXGIAdapters.Add(TempAdapter);
 			}
 		}
-
 	}
 #endif
 
@@ -743,18 +734,18 @@ bool FD3D12DynamicRHIModule::IsSupported(ERHIFeatureLevel::Type RequestedFeature
 	}
 
 	// If not computed yet
-	if (ChosenAdapters.Num() == 0)
+	if (!ChosenAdapter.IsValid())
 	{
 		FindAdapter();
 	}
 
-	if (ChosenAdapters.Num() == 0)
+	if (!ChosenAdapter.IsValid())
 	{
 		UE_LOG(LogD3D12RHI, Log, TEXT("No adapters were found."));
 		return false;
 	}
 
-	const FD3D12Adapter* Adapter = ChosenAdapters[0].Get();
+	const FD3D12Adapter* const Adapter = ChosenAdapter.Get();
 	if (!Adapter || !Adapter->GetDesc().IsValid())
 	{
 		UE_LOG(LogD3D12RHI, Log, TEXT("Adapter was not found"));
@@ -834,7 +825,7 @@ static uint32 CountAdapterOutputs(TRefCountPtr<IDXGIAdapter>& Adapter)
 void FD3D12DynamicRHIModule::FindAdapter()
 {
 	// Once we've chosen one we don't need to do it again.
-	check(ChosenAdapters.Num() == 0);
+	check(!ChosenAdapter.IsValid());
 
 #if !UE_BUILD_SHIPPING
 	if (CVarExperimentalShaderModels.GetValueOnAnyThread() == 1)
@@ -1038,46 +1029,40 @@ void FD3D12DynamicRHIModule::FindAdapter()
 		}
 	}
 
-	TSharedPtr<FD3D12Adapter> NewAdapter;
 	if (bFavorDiscreteAdapter)
 	{
 		// We assume Intel is integrated graphics (slower than discrete) than NVIDIA or AMD cards and rather take a different one
 		if (PreferredAdapter.IsValid())
 		{
-			NewAdapter = TSharedPtr<FD3D12Adapter>(new FWindowsD3D12Adapter(PreferredAdapter));
-			ChosenAdapters.Add(NewAdapter);
+			ChosenAdapter = MakeShareable(new FWindowsD3D12Adapter(PreferredAdapter));
 		}
 		else if (BestMemoryAdapter.IsValid())
 		{
-			NewAdapter = TSharedPtr<FD3D12Adapter>(new FWindowsD3D12Adapter(BestMemoryAdapter));
-			ChosenAdapters.Add(NewAdapter);
+			ChosenAdapter = MakeShareable(new FWindowsD3D12Adapter(BestMemoryAdapter));
 		}
 		else if (FirstDiscreteAdapter.IsValid())
 		{
-			NewAdapter = TSharedPtr<FD3D12Adapter>(new FWindowsD3D12Adapter(FirstDiscreteAdapter));
-			ChosenAdapters.Add(NewAdapter);
+			ChosenAdapter = MakeShareable(new FWindowsD3D12Adapter(FirstDiscreteAdapter));
 		}
 		else
 		{
-			NewAdapter = TSharedPtr<FD3D12Adapter>(new FWindowsD3D12Adapter(FirstAdapter));
-			ChosenAdapters.Add(NewAdapter);
+			ChosenAdapter = MakeShareable(new FWindowsD3D12Adapter(FirstAdapter));
 		}
 	}
 	else
 	{
-		NewAdapter = TSharedPtr<FD3D12Adapter>(new FWindowsD3D12Adapter(FirstAdapter));
-		ChosenAdapters.Add(NewAdapter);
+		ChosenAdapter = MakeShareable(new FWindowsD3D12Adapter(FirstAdapter));
 	}
 
 #if D3D12_CORE_ENABLED
 	UE_LOG(LogD3D12RHI, Log, TEXT("DirectX Agility SDK runtime %s."), CheckIfAgilitySDKLoaded() ? TEXT("found") : TEXT("not found"));
 #endif
 
-	if (ChosenAdapters.Num() > 0 && ChosenAdapters[0]->GetDesc().IsValid())
+	if (ChosenAdapter.IsValid() && ChosenAdapter->GetDesc().IsValid())
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("Chosen D3D12 Adapter Id = %u"), ChosenAdapters[0]->GetAdapterIndex());
+		UE_LOG(LogD3D12RHI, Log, TEXT("Chosen D3D12 Adapter Id = %u"), ChosenAdapter->GetAdapterIndex());
 
-		const DXGI_ADAPTER_DESC& AdapterDesc = ChosenAdapters[0]->GetD3DAdapterDesc();
+		const DXGI_ADAPTER_DESC& AdapterDesc = ChosenAdapter->GetD3DAdapterDesc();
 		GRHIVendorId = AdapterDesc.VendorId;
 		GRHIAdapterName = AdapterDesc.Description;
 		GRHIDeviceId = AdapterDesc.DeviceId;
@@ -1089,19 +1074,6 @@ void FD3D12DynamicRHIModule::FindAdapter()
 	}
 }
 
-static bool DoesAnyAdapterSupportSM6(const TArray<TSharedPtr<FD3D12Adapter>>& Adapters)
-{
-	for (const TSharedPtr<FD3D12Adapter>& Adapter : Adapters)
-	{
-		if (IsAdapterSupported(Adapter.Get(), ERHIFeatureLevel::SM6))
-		{
-			return true;
-		}
-	}
-
-	return false;
-}
-
 FDynamicRHI* FD3D12DynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 {
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES2_REMOVED] = SP_NumPlatforms;
@@ -1109,7 +1081,7 @@ FDynamicRHI* FD3D12DynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type RequestedF
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM4_REMOVED] = SP_NumPlatforms;
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM5] = SP_PCD3D_SM5;
 	GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM6] = SP_NumPlatforms;
-	if (DoesAnyAdapterSupportSM6(ChosenAdapters))
+	if (IsAdapterSupported(ChosenAdapter.Get(), ERHIFeatureLevel::SM6))
 	{
 		GShaderPlatformForFeatureLevel[ERHIFeatureLevel::SM6] = SP_PCD3D_SM6;
 	}
@@ -1141,21 +1113,22 @@ FDynamicRHI* FD3D12DynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type RequestedF
 	bool bPixEventEnabled = false;
 #endif // USE_PIX
 	
-	if (ChosenAdapters.Num() > 0 && ChosenAdapters[0].IsValid())
+	if (ChosenAdapter.IsValid())
 	{
-		const bool bIsIntegrated = ChosenAdapters[0].Get()->GetDesc().bUMA;
+		const FD3D12AdapterDesc& Desc = ChosenAdapter->GetDesc();
+		const bool bIsIntegrated = Desc.bUMA;
 		FGenericCrashContext::SetEngineData(TEXT("RHI.IntegratedGPU"), bIsIntegrated ? TEXT("true") : TEXT("false"));
 		GRHIDeviceIsIntegrated = bIsIntegrated;
-		GRHIDeviceIsUMASeparateVA = ChosenAdapters[0].Get()->GetDesc().bUMA;
-		GRHIDeviceIsCacheCoherentUMA = ChosenAdapters[0].Get()->GetDesc().bCacheCoherentUMA;
-		GRHIDeviceSupportsGPUUploadHeaps = ChosenAdapters[0].Get()->GetDesc().bSupportsGPUUploadHeaps;
+		GRHIDeviceIsUMASeparateVA = Desc.bUMA;
+		GRHIDeviceIsCacheCoherentUMA = Desc.bCacheCoherentUMA;
+		GRHIDeviceSupportsGPUUploadHeaps = Desc.bSupportsGPUUploadHeaps;
 		UE_LOG(LogD3D12RHI, Log, TEXT("Integrated GPU (iGPU): %s"), GRHIDeviceIsIntegrated ? TEXT("true") : TEXT("false"));
 	}
 
 	const FString FeatureLevelString = LexToString(GMaxRHIFeatureLevel);
 	UE_LOG(LogD3D12RHI, Display, TEXT("Creating D3D12 RHI with Max Feature Level %s"), *FeatureLevelString);
 
-	GD3D12RHI = new FD3D12DynamicRHI(ChosenAdapters, bPixEventEnabled);
+	GD3D12RHI = new FD3D12DynamicRHI(ChosenAdapter, bPixEventEnabled);
 #if ENABLE_RHI_VALIDATION
 	if (FParse::Param(FCommandLine::Get(), TEXT("RHIValidation")))
 	{
@@ -1452,9 +1425,9 @@ void FD3D12DynamicRHI::Init()
 	}
 #endif
 
-	// Create a device chain for each of the adapters we have chosen. This could be a single discrete card,
+	// Create a device chain for the adapter we have chosen. This could be a single discrete card,
 	// a set discrete cards linked together (i.e. SLI/Crossfire) an Integrated device or any combination of the above
-	for (TSharedPtr<FD3D12Adapter>& Adapter : ChosenAdapters)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
 		check(Adapter->GetDesc().IsValid());
 		Adapter->InitializeDevices();
@@ -2118,12 +2091,10 @@ static void GetAvailableResolutionsForOutput(IDXGIOutput* Output, FScreenResolut
 bool FD3D12DynamicRHI::RHIGetAvailableResolutions(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate)
 {
 	// TODO: The resolution information can be stale if the adapter's factory isn't current. Use RHIGetAvailableResolutionsForDisplay instead.
-	FD3D12Adapter& ChosenAdapter = GetAdapter();
-
 	HRESULT HResult = S_OK;
 	TRefCountPtr<IDXGIAdapter> Adapter;
 	//TODO: should only be called on display out device
-	HResult = ChosenAdapter.EnumAdapters(Adapter.GetInitReference());
+	HResult = ChosenAdapter->EnumAdapters(Adapter.GetInitReference());
 
 	if (DXGI_ERROR_NOT_FOUND == HResult)
 	{
@@ -2191,8 +2162,7 @@ bool FD3D12DynamicRHI::RHIGetAvailableResolutionsForDisplay(FScreenResolutionArr
 				// Undocumented but assume exclusive only works if the the display is primary, i.e. top-left at (0, 0), or the display is connected to the chosen adapter.
 				if (OutputDesc.DesktopCoordinates.left != 0 || OutputDesc.DesktopCoordinates.top != 0)
 				{
-					const FD3D12Adapter* const ChosenAdapter = ChosenAdapters[0].Get();
-					if (ChosenAdapter)
+					if (ChosenAdapter.IsValid())
 					{
 						const FD3D12AdapterDesc& ChosenDesc = ChosenAdapter->GetDesc();
 						if (ChosenDesc.IsValid())

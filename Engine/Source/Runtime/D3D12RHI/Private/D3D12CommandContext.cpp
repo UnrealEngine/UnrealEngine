@@ -702,7 +702,7 @@ void FD3D12DynamicRHI::UpdateMemoryStats()
 #if PLATFORM_WINDOWS && (STATS || CSV_PROFILER_STATS)
 	SCOPE_CYCLE_COUNTER(STAT_D3DUpdateVideoMemoryStats);
 
-	for (TSharedPtr<FD3D12Adapter> const& Adapter : ChosenAdapters)
+	if (FD3D12Adapter* const Adapter = ChosenAdapter.Get())
 	{
 		// Refresh captured memory stats.
 		const FD3DMemoryStats& MemoryStats = Adapter->CollectMemoryStats();
