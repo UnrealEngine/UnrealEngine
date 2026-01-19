@@ -810,7 +810,7 @@ bool SPCGEditorGraphDebugObjectTree::GetFirstStackFromSelection(const UPCGNode* 
 
 bool SPCGEditorGraphDebugObjectTree::IsOpen() const
 {
-	return PCGEditor.IsValid() && PCGEditor.Pin()->IsPanelCurrentlyForeground(EPCGEditorPanel::DebugObjectTree);
+	return PCGEditor.IsValid() && PCGEditor.Pin()->IsPanelCurrentlyForeground(PCGEditorTabs::DebugObjectID);
 }
 
 FPCGEditorGraphDebugObjectItemPtr SPCGEditorGraphDebugObjectTree::GetFirstDebugObjectFromSelection() const

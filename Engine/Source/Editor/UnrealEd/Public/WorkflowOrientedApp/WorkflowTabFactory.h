@@ -85,6 +85,8 @@ protected:
 	FText ViewMenuDescription;
 	FText ViewMenuTooltip;
 
+	TSharedPtr<FWorkspaceItem> Group;
+
 	TWeakPtr<class FAssetEditorToolkit> HostingApp;
 
 public:

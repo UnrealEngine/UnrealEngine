@@ -20,10 +20,12 @@
 #include "Tests/Determinism/PCGDeterminismTestsCommon.h"
 
 #include "PCGEditorCommands.h"
+#include "PCGEditorDefaultMode.h"
 #include "PCGEditorGraph.h"
 #include "PCGEditorMenuContext.h"
 #include "PCGEditorSettings.h"
 #include "PCGEditorStyle.h"
+#include "PCGEditorTabFactories.h"
 #include "PCGEditorUtils.h"
 #include "Managers/PCGEditorInspectionDataManager.h"
 #include "Nodes/PCGEditorGraphNode.h"
@@ -76,66 +78,41 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "WorkflowOrientedApp/WorkflowTabManager.h"
+#include "WorkflowOrientedApp/WorkflowTabFactory.h"
 
 #define LOCTEXT_NAMESPACE "PCGGraphEditor"
 
 namespace FPCGEditor_private
 {
-	const FName GraphEditorID = FName(TEXT("GraphEditor"));
-	const FName PropertyDetailsID[] = {
-		FName(TEXT("PropertyDetails")),
-		FName(TEXT("PropertyDetails2")),
-		FName(TEXT("PropertyDetails3")),
-		FName(TEXT("PropertyDetails4")) };
-	const FName PaletteID = FName(TEXT("Palette"));
-	const FName DebugObjectID = FName(TEXT("DebugObject"));
-	const FName AttributesID[] = {
-		FName(TEXT("Attributes")),
-		FName(TEXT("Attributes2")),
-		FName(TEXT("Attributes3")),
-		FName(TEXT("Attributes4")) };
-	const FName FindID = FName(TEXT("Find"));
-	const FName DeterminismID = FName(TEXT("Determinism"));
-	const FName ProfilingID = FName(TEXT("Profiling"));
-	const FName LogID = FName(TEXT("Log"));
-	const FName HLSLSourceID = FName(TEXT("HLSLSource"));
-	const FName UserParamsID = FName(TEXT("UserParams"));
-	const FName ViewportID[] = {
-		FName(TEXT("Viewport")),
-		FName(TEXT("Viewport2")),
-		FName(TEXT("Viewport3")),
-		FName(TEXT("Viewport4")) };
-
-	const FText UserParamsTabName = LOCTEXT("UserParamsTab", "Graph Parameters");
-
 	const FName AllDefaultPanels[] =
 	{
-		GraphEditorID,
-		PropertyDetailsID[0],
-		PropertyDetailsID[1],
-		PropertyDetailsID[2],
-		PropertyDetailsID[3],
-		PaletteID,
-		DebugObjectID,
-		AttributesID[0],
-		AttributesID[1],
-		AttributesID[2],
-		AttributesID[3],
-		FindID,
-		DeterminismID,
-		ProfilingID,
-		LogID,
-		HLSLSourceID,
-		UserParamsID,
-		ViewportID[0],
-		ViewportID[1],
-		ViewportID[2],
-		ViewportID[3]
+		PCGEditorTabs::GraphEditorID,
+		PCGEditorTabs::PropertyDetailsID[0],
+		PCGEditorTabs::PropertyDetailsID[1],
+		PCGEditorTabs::PropertyDetailsID[2],
+		PCGEditorTabs::PropertyDetailsID[3],
+		PCGEditorTabs::PaletteID,
+		PCGEditorTabs::DebugObjectID,
+		PCGEditorTabs::AttributesID[0],
+		PCGEditorTabs::AttributesID[1],
+		PCGEditorTabs::AttributesID[2],
+		PCGEditorTabs::AttributesID[3],
+		PCGEditorTabs::FindID,
+		PCGEditorTabs::DeterminismID,
+		PCGEditorTabs::ProfilingID,
+		PCGEditorTabs::LogID,
+		PCGEditorTabs::HLSLSourceID,
+		PCGEditorTabs::UserParamsID,
+		PCGEditorTabs::ViewportID[0],
+		PCGEditorTabs::ViewportID[1],
+		PCGEditorTabs::ViewportID[2],
+		PCGEditorTabs::ViewportID[3]
 	};
 
 	const FName AllRestrictedPanels[] =
 	{
-		HLSLSourceID,
+		PCGEditorTabs::HLSLSourceID,
 	};
 }
 
@@ -190,41 +167,11 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 	PCGGraphBeingEdited->PCGEditorGraph->SetEditor(SharedThis(this));
 	PCGEditorGraph = PCGGraphBeingEdited->PCGEditorGraph;
 
-	for (int PropertyDetailsIndex = 0; PropertyDetailsIndex < 4; ++PropertyDetailsIndex)
-	{
-		TSharedRef<SPCGEditorGraphDetailsView> PropertyDetailsWidget = SNew(SPCGEditorGraphDetailsView);
-		PropertyDetailsWidget->SetEditor(SharedThis(this));
-		PropertyDetailsWidget->SetObject(PCGGraphBeingEdited);
-		PropertyDetailsWidgets.Add(PropertyDetailsWidget);
-	}
-
-	GraphEditorWidget = CreateGraphEditorWidget();
-	PaletteWidget = CreatePaletteWidget();
-	DebugObjectTreeWidget = CreateDebugObjectTreeWidget();
-	FindWidget = CreateFindWidget();
-
-	for (int AttributesIndex = 0; AttributesIndex < FPCGEditorInspectionDataManager::NumberOfEntries; ++AttributesIndex)
-	{
-		const int ViewportEditorPanel = static_cast<int>(EPCGEditorPanel::Viewport1) + AttributesIndex;
-
-		AttributesWidgets.Add(CreateAttributesWidget(AttributesIndex));
-		AttributesWidgets[AttributesIndex]->SetViewportWidget(CreateViewportWidget(), static_cast<EPCGEditorPanel>(ViewportEditorPanel));
-	}
+	GetOrCreateGraphEditorWidget();
+	GetOrCreateNodeSourceWidget();
 	
-	DeterminismWidget = CreateDeterminismWidget();
-	ProfilingWidget = CreateProfilingWidget();
-	LogWidget = CreateLogWidget();
-	NodeSourceWidget = CreateNodeSourceWidget();
-	UserParamsWidget = CreateGraphParamsWidget();
-
 	BindCommands();
 	RegisterToolbar();
-
-	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = GetDefaultLayout();
-
-	const FName PCGGraphEditorAppName = FName(TEXT("PCGEditorApp"));
-
-	InitAssetEditor(InMode, InToolkitHost, PCGGraphEditorAppName, StandaloneDefaultLayout, /*bCreateDefaultStandaloneMenu=*/ true, /*bCreateDefaultToolbar=*/ true, InObjectToEdit);
 
 	PCGGraphBeingEdited->OnGraphChangedDelegate.AddRaw(this, &FPCGEditor::OnGraphChanged);
 	PCGGraphBeingEdited->OnNodeSourceCompiledDelegate.AddRaw(this, &FPCGEditor::OnNodeSourceCompiled);
@@ -258,6 +205,19 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 			PCGEditorGraphNode->SetInspected(false);
 		}
 	}
+
+	DocumentManager = MakeShared<FDocumentTracker>(PCGEditorTabs::PCGEditorDocumentID);
+
+	const FName PCGGraphEditorAppName = FName(TEXT("PCGEditorApp"));
+	InitAssetEditor(InMode, InToolkitHost, PCGGraphEditorAppName, FTabManager::FLayout::NullLayout, /*bCreateDefaultStandaloneMenu=*/ true, /*bCreateDefaultToolbar=*/ true, InObjectToEdit);
+
+	TSharedPtr<FPCGEditor> ThisPtr = SharedThis<FPCGEditor>(this);
+	DocumentManager->Initialize(AsShared());
+
+	// @todo_pcg: add document factories here
+
+	AddApplicationMode(FPCGEditorDefaultMode::StaticName(), MakeShared<FPCGEditorDefaultMode>(ThisPtr));
+	SetCurrentMode(FPCGEditorDefaultMode::StaticName());
 }
 
 UPCGEditorGraph* FPCGEditor::GetPCGEditorGraph()
@@ -330,7 +290,7 @@ void FPCGEditor::UpdateAfterInspectedStackChanged(const FPCGStack& FullStack)
 			const bool bHasBeenGeneratedThisSession = Component && Component->bGenerated && Component->WasGeneratedThisSession();
 			const bool bWasAborted = LastExecutionStatus.IsSet() && LastExecutionStatus.GetValue().Key == Source && LastExecutionStatus.GetValue().Value == EPCGGenerationStatus::Aborted;
 			const bool bWasInspecting = Source->GetExecutionState().GetInspection().IsInspecting();
-			const bool bNeedsInspection = Algo::AnyOf(AttributesWidgets, [](const TSharedPtr<SPCGEditorGraphAttributeListView>& ALV) { return ALV->GetNodeBeingInspected() != nullptr; });
+			const bool bNeedsInspection = Algo::AnyOf(AttributesWidgets, [](const TSharedPtr<SPCGEditorGraphAttributeListView>& ALV) { return ALV.IsValid() && ALV->GetNodeBeingInspected() != nullptr; });
 
 			if (!bHasBeenGeneratedThisSession || (bNeedsInspection && !bWasInspecting))
 			{
@@ -466,7 +426,10 @@ const FPCGStack* FPCGEditor::GetStackBeingInspected() const
 
 void FPCGEditor::SetSourceEditorTargetObject(UObject* InObject)
 {
-	NodeSourceWidget->SetTextProviderObject(InObject);
+	if (NodeSourceWidget.IsValid())
+	{
+		NodeSourceWidget->SetTextProviderObject(InObject);
+	}
 }
 
 void FPCGEditor::JumpToNode(const UEdGraphNode* InNode)
@@ -506,56 +469,58 @@ void FPCGEditor::JumpToNode(const UPCGNode* InNode)
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FName FPCGEditor::GetPanelID(const EPCGEditorPanel Panel) const
 {
 	switch (Panel)
 	{
 		case EPCGEditorPanel::Attributes1:
-			return FPCGEditor_private::AttributesID[0];
+			return PCGEditorTabs::AttributesID[0];
 		case EPCGEditorPanel::Attributes2:
-			return FPCGEditor_private::AttributesID[1];
+			return PCGEditorTabs::AttributesID[1];
 		case EPCGEditorPanel::Attributes3:
-			return FPCGEditor_private::AttributesID[2];
+			return PCGEditorTabs::AttributesID[2];
 		case EPCGEditorPanel::Attributes4:
-			return FPCGEditor_private::AttributesID[3];
+			return PCGEditorTabs::AttributesID[3];
 		case EPCGEditorPanel::DebugObjectTree:
-			return FPCGEditor_private::DebugObjectID;
+			return PCGEditorTabs::DebugObjectID;
 		case EPCGEditorPanel::Determinism:
-			return FPCGEditor_private::DeterminismID;
+			return PCGEditorTabs::DeterminismID;
 		case EPCGEditorPanel::Find:
-			return FPCGEditor_private::FindID;
+			return PCGEditorTabs::FindID;
 		case EPCGEditorPanel::GraphEditor:
-			return FPCGEditor_private::GraphEditorID;
+			return PCGEditorTabs::GraphEditorID;
 		case EPCGEditorPanel::Log:
-			return FPCGEditor_private::LogID;
+			return PCGEditorTabs::LogID;
 		case EPCGEditorPanel::NodePalette:
-			return FPCGEditor_private::PaletteID;
+			return PCGEditorTabs::PaletteID;
 		case EPCGEditorPanel::NodeSource:
-			return FPCGEditor_private::HLSLSourceID;
+			return PCGEditorTabs::HLSLSourceID;
 		case EPCGEditorPanel::Profiling:
-			return FPCGEditor_private::ProfilingID;
+			return PCGEditorTabs::ProfilingID;
 		case EPCGEditorPanel::PropertyDetails1:
-			return FPCGEditor_private::PropertyDetailsID[0];
+			return PCGEditorTabs::PropertyDetailsID[0];
 		case EPCGEditorPanel::PropertyDetails2:
-			return FPCGEditor_private::PropertyDetailsID[1];
+			return PCGEditorTabs::PropertyDetailsID[1];
 		case EPCGEditorPanel::PropertyDetails3:
-			return FPCGEditor_private::PropertyDetailsID[2];
+			return PCGEditorTabs::PropertyDetailsID[2];
 		case EPCGEditorPanel::PropertyDetails4:
-			return FPCGEditor_private::PropertyDetailsID[3];
+			return PCGEditorTabs::PropertyDetailsID[3];
 		case EPCGEditorPanel::UserParams:
-			return FPCGEditor_private::UserParamsID;
+			return PCGEditorTabs::UserParamsID;
 		case EPCGEditorPanel::Viewport1:
-			return FPCGEditor_private::ViewportID[0];
+			return PCGEditorTabs::ViewportID[0];
 		case EPCGEditorPanel::Viewport2:
-			return FPCGEditor_private::ViewportID[1];
+			return PCGEditorTabs::ViewportID[1];
 		case EPCGEditorPanel::Viewport3:
-			return FPCGEditor_private::ViewportID[2];
+			return PCGEditorTabs::ViewportID[2];
 		case EPCGEditorPanel::Viewport4:
-			return FPCGEditor_private::ViewportID[3];
+			return PCGEditorTabs::ViewportID[3];
 		default:
 			return NAME_None;
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FPCGEditor::BringFocusToPanel(FName PanelID) const
 {
@@ -606,87 +571,10 @@ bool FPCGEditor::IsPanelAvailable(const FName PanelID) const
 
 void FPCGEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 {
-	WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("WorkspaceMenu_PCGEditor", "PCG Editor"));
-	TSharedRef<FWorkspaceItem> DetailsGroup = WorkspaceMenuCategory->AddGroup(LOCTEXT("WorkspaceMenu_PCGEditor_Details", "Details"));
-	TSharedRef<FWorkspaceItem> AttributesGroup = WorkspaceMenuCategory->AddGroup(LOCTEXT("WorkspaceMenu_PCGEditor_Attributes", "Attributes"));
-	TSharedRef<FWorkspaceItem> ViewportGroup = WorkspaceMenuCategory->AddGroup(LOCTEXT("WorkspaceMenu_PCGEditor_Viewport", "Data Viewport"));
-	const TSharedRef<FWorkspaceItem>& WorkspaceMenuCategoryRef = WorkspaceMenuCategory.ToSharedRef();
-
 	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
+	FWorkflowCentricApplication::RegisterTabSpawners(InTabManager);
 
-	using SpawnOnTabCallback = decltype(FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_GraphEditor));
-
-	struct TabInfo
-	{
-		FName ID;
-		SpawnOnTabCallback Callback;
-		FText DisplayName;
-		TSharedRef<FWorkspaceItem> Group;
-	};
-
-	TabInfo DefaultTabInfo[] =
-	{
-		{FPCGEditor_private::GraphEditorID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_GraphEditor), LOCTEXT("GraphTab", "Graph"), WorkspaceMenuCategoryRef},
-		{FPCGEditor_private::PropertyDetailsID[0], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_PropertyDetails, 0), LOCTEXT("DetailsTab1", "Details 1"), DetailsGroup},
-		{FPCGEditor_private::PropertyDetailsID[1], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_PropertyDetails, 1), LOCTEXT("DetailsTab2", "Details 2"), DetailsGroup},
-		{FPCGEditor_private::PropertyDetailsID[2], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_PropertyDetails, 2), LOCTEXT("DetailsTab3", "Details 3"), DetailsGroup},
-		{FPCGEditor_private::PropertyDetailsID[3], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_PropertyDetails, 3), LOCTEXT("DetailsTab4", "Details 4"), DetailsGroup},
-		{FPCGEditor_private::PaletteID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Palette), LOCTEXT("PaletteTab", "Palette"), WorkspaceMenuCategoryRef},
-		{FPCGEditor_private::DebugObjectID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_DebugObjectTree), LOCTEXT("DebugTab", "Debug Object Tree"), WorkspaceMenuCategoryRef},
-		{FPCGEditor_private::AttributesID[0], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Attributes, 0), LOCTEXT("AttributesTab1", "Attributes 1"), AttributesGroup},
-		{FPCGEditor_private::AttributesID[1], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Attributes, 1), LOCTEXT("AttributesTab2", "Attributes 2"), AttributesGroup},
-		{FPCGEditor_private::AttributesID[2], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Attributes, 2), LOCTEXT("AttributesTab3", "Attributes 3"), AttributesGroup},
-		{FPCGEditor_private::AttributesID[3], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Attributes, 3), LOCTEXT("AttributesTab4", "Attributes 4"), AttributesGroup},
-		{FPCGEditor_private::FindID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Find), LOCTEXT("FindTab", "Find"), WorkspaceMenuCategoryRef},
-		{FPCGEditor_private::DeterminismID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Determinism), LOCTEXT("DeterminismTab", "Determinism"), WorkspaceMenuCategoryRef},
-		{FPCGEditor_private::ProfilingID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Profiling), LOCTEXT("ProfilingTab", "Profiling"), WorkspaceMenuCategoryRef},
-		{FPCGEditor_private::LogID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Log), LOCTEXT("LogCaptureTab", "Log Capture"), WorkspaceMenuCategoryRef},
-		{FPCGEditor_private::HLSLSourceID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_NodeSource), LOCTEXT("NodeSourceTab", "HLSL Source"), WorkspaceMenuCategoryRef},
-		{FPCGEditor_private::UserParamsID, FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_UserParams), FPCGEditor_private::UserParamsTabName, WorkspaceMenuCategoryRef},
-		{FPCGEditor_private::ViewportID[0], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 0), LOCTEXT("ViewportTab1", "Viewport 1"), ViewportGroup},
-		{FPCGEditor_private::ViewportID[1], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 1), LOCTEXT("ViewportTab2", "Viewport 2"), ViewportGroup},
-		{FPCGEditor_private::ViewportID[2], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 2), LOCTEXT("ViewportTab3", "Viewport 3"), ViewportGroup},
-		{FPCGEditor_private::ViewportID[3], FOnSpawnTab::CreateSP(this, &FPCGEditor::SpawnTab_Viewport, 3), LOCTEXT("ViewportTab4", "Viewport 4"), ViewportGroup},
-	};
-
-	for (const TabInfo& Info : DefaultTabInfo)
-	{
-		if (!IsPanelAvailable(Info.ID))
-		{
-			continue;
-		}
-
-		InTabManager->RegisterTabSpawner(Info.ID, Info.Callback)
-		.SetDisplayName(Info.DisplayName)
-		.SetGroup(Info.Group);
-	}
-}
-
-void FPCGEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
-{
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::GraphEditorID);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::PropertyDetailsID[0]);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::PropertyDetailsID[1]);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::PropertyDetailsID[2]);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::PropertyDetailsID[3]);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::PaletteID);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::DebugObjectID);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::AttributesID[0]);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::AttributesID[1]);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::AttributesID[2]);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::AttributesID[3]);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::FindID);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::DeterminismID);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::ProfilingID);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::LogID);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::HLSLSourceID);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::UserParamsID);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::ViewportID[0]);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::ViewportID[1]);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::ViewportID[2]);
-	InTabManager->UnregisterTabSpawner(FPCGEditor_private::ViewportID[3]);
-
-	FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
+	DocumentManager->SetTabManager(InTabManager);
 }
 
 void FPCGEditor::AddReferencedObjects(FReferenceCollector& Collector)
@@ -698,7 +586,7 @@ void FPCGEditor::AddReferencedObjects(FReferenceCollector& Collector)
 
 	for (TSharedPtr<SPCGEditorGraphAttributeListView> ALV : AttributesWidgets)
 	{
-		if (ALV)
+		if (ALV.IsValid())
 		{
 			ALV->AddReferencedObjects(Collector);
 		}
@@ -747,6 +635,11 @@ void FPCGEditor::PostUndo(bool bSuccess)
 			FSlateApplication::Get().DismissAllMenus();
 		}
 	}
+}
+
+FText FPCGEditor::GetToolkitName() const
+{
+	return PCGGraphBeingEdited->GetDisplayName();
 }
 
 FName FPCGEditor::GetToolkitFName() const
@@ -852,7 +745,7 @@ void FPCGEditor::RegisterToolbarButton(FToolMenuSection& Section, EPCGToolbarBut
 		}
 	case EPCGToolbarButtons::OpenDebugObjectTreeTab:
 		{
-			if (IsPanelAvailable(FPCGEditor_private::DebugObjectID))
+			if (IsPanelAvailable(PCGEditorTabs::DebugObjectID))
 			{
 				Section.AddEntry(FToolMenuEntry::InitToolBarButton(
 					FPCGEditorCommands::Get().OpenDebugObjectTreeTab,
@@ -1014,7 +907,7 @@ void FPCGEditor::OnFind()
 {
 	if (TabManager.IsValid() && FindWidget.IsValid())
 	{
-		TabManager->TryInvokeTab(FPCGEditor_private::FindID);
+		TabManager->TryInvokeTab(FTabId(PCGEditorTabs::FindID));
 		FindWidget->FocusForUse();
 	}
 }
@@ -1025,14 +918,14 @@ void FPCGEditor::OpenDetailsView()
 	{
 		auto InvokeFirstUnlockedTab = [this](bool bVisibleOnly) -> bool
 		{
-			for (int DetailsViewIndex = 0; DetailsViewIndex < PropertyDetailsWidgets.Num(); ++DetailsViewIndex)
+			for (int DetailsViewIndex = 0; DetailsViewIndex < PCGEditorTabs::NumPropertyDetailTabs; ++DetailsViewIndex)
 			{
 				TSharedPtr<SPCGEditorGraphDetailsView> DetailsView = PropertyDetailsWidgets[DetailsViewIndex];
 				if (DetailsView.IsValid() && !DetailsView->IsLocked())
 				{
-					if (!bVisibleOnly || TabManager->FindExistingLiveTab(FPCGEditor_private::PropertyDetailsID[DetailsViewIndex]))
+					if (!bVisibleOnly || TabManager->FindExistingLiveTab(FTabId(PCGEditorTabs::PropertyDetailsID[DetailsViewIndex])))
 					{
-						TabManager->TryInvokeTab(FPCGEditor_private::PropertyDetailsID[DetailsViewIndex]);
+						TabManager->TryInvokeTab(FTabId(PCGEditorTabs::PropertyDetailsID[DetailsViewIndex]));
 						return true;
 					}
 				}
@@ -1049,17 +942,14 @@ void FPCGEditor::OpenDetailsView()
 		// Default to first if they are all locked
 		if (PropertyDetailsWidgets[0].IsValid())
 		{
-			TabManager->TryInvokeTab(FPCGEditor_private::PropertyDetailsID[0]);
+			TabManager->TryInvokeTab(FTabId(PCGEditorTabs::PropertyDetailsID[0]));
 		}
 	}
 }
 
 void FPCGEditor::OnDetailsViewTabClosed(TSharedRef<SDockTab> DockTab, int Index)
 {
-	if (!PropertyDetailsWidgets.IsValidIndex(Index))
-	{
-		return;
-	}
+	check(Index >= 0 && Index < PCGEditorTabs::NumPropertyDetailTabs);
 
 	TSharedPtr<SPCGEditorGraphDetailsView> DetailsView = PropertyDetailsWidgets[Index];
 	if (DetailsView.IsValid() && DetailsView->IsLocked())
@@ -1070,10 +960,7 @@ void FPCGEditor::OnDetailsViewTabClosed(TSharedRef<SDockTab> DockTab, int Index)
 
 void FPCGEditor::OnAttributeListViewTabClosed(TSharedRef<SDockTab> DockTab, int Index)
 {
-	if (!AttributesWidgets.IsValidIndex(Index))
-	{
-		return;
-	}
+	check(Index >= 0 && Index < PCGEditorTabs::NumAttributeTabs);
 
 	TSharedPtr<SPCGEditorGraphAttributeListView> AttributeListView = AttributesWidgets[Index];
 	if (AttributeListView.IsValid())
@@ -1089,10 +976,10 @@ void FPCGEditor::OnAttributeListViewTabClosed(TSharedRef<SDockTab> DockTab, int 
 		if (NodeInspected)
 		{
 			bool bIsStillInspectedOnVisibleTabs = false;
-			for (int OtherTabIndex = 0; OtherTabIndex < AttributesWidgets.Num(); ++OtherTabIndex)
+			for (int OtherTabIndex = 0; OtherTabIndex < PCGEditorTabs::NumAttributeTabs; ++OtherTabIndex)
 			{
 				TSharedPtr<SPCGEditorGraphAttributeListView> ALV = AttributesWidgets[OtherTabIndex];
-				if (ALV.IsValid() && ALV->GetNodeBeingInspected() == NodeInspected && TabManager->FindExistingLiveTab(FPCGEditor_private::AttributesID[OtherTabIndex]))
+				if (ALV.IsValid() && ALV->GetNodeBeingInspected() == NodeInspected && TabManager->FindExistingLiveTab(FTabId(PCGEditorTabs::AttributesID[OtherTabIndex])))
 				{
 					bIsStillInspectedOnVisibleTabs = true;
 					break;
@@ -1117,7 +1004,12 @@ void FPCGEditor::OnAttributeListViewTabClosed(TSharedRef<SDockTab> DockTab, int 
 
 void FPCGEditor::OnViewportViewTabClosed(TSharedRef<SDockTab> DockTab, int Index)
 {
-	AttributesWidgets[Index]->ResetViewport();
+	check(Index >= 0 && Index < PCGEditorTabs::NumAttributeTabs);
+
+	if (AttributesWidgets[Index].IsValid())
+	{
+		AttributesWidgets[Index]->ResetViewport();
+	}
 }
 
 void FPCGEditor::OnPauseAutomaticRegeneration_Clicked()
@@ -1180,12 +1072,12 @@ bool FPCGEditor::IsCurrentlyGenerating() const
 
 bool FPCGEditor::IsDebugObjectTreeTabClosed() const
 {
-	return !TabManager.IsValid() || !TabManager->FindExistingLiveTab(FPCGEditor_private::DebugObjectID).IsValid();
+	return !TabManager.IsValid() || !TabManager->FindExistingLiveTab(FTabId(PCGEditorTabs::DebugObjectID)).IsValid();
 }
 
 void FPCGEditor::OnOpenDebugObjectTreeTab_Clicked()
 {
-	TabManager->TryInvokeTab(FPCGEditor_private::DebugObjectID);
+	TabManager->TryInvokeTab(FTabId(PCGEditorTabs::DebugObjectID));
 }
 
 bool FPCGEditor::CanRunDeterminismNodeTest() const
@@ -1299,7 +1191,7 @@ void FPCGEditor::OnDeterminismNodeTest() const
 	// Give focus to the Determinism Output Tab
 	if (TabManager.IsValid())
 	{
-		TabManager->TryInvokeTab(FPCGEditor_private::DeterminismID);
+		TabManager->TryInvokeTab(FTabId(PCGEditorTabs::DeterminismID));
 	}
 }
 
@@ -1346,7 +1238,7 @@ void FPCGEditor::OnDeterminismGraphTest() const
 	// Give focus to the Determinism Output Tab
 	if (TabManager.IsValid())
 	{
-		TabManager->TryInvokeTab(FPCGEditor_private::DeterminismID);
+		TabManager->TryInvokeTab(FTabId(PCGEditorTabs::DeterminismID));
 	}
 }
 
@@ -1372,7 +1264,10 @@ void FPCGEditor::OnEditGraphSettings()
 
 	for (TSharedPtr<SPCGEditorGraphDetailsView> PropertyDetailsWidget : PropertyDetailsWidgets)
 	{
-		PropertyDetailsWidget->SetObject(PCGGraphBeingEdited);
+		if (PropertyDetailsWidget.IsValid())
+		{
+			PropertyDetailsWidget->SetObject(PCGGraphBeingEdited);
+		}
 	}
 
 	OpenDetailsView();
@@ -1385,13 +1280,18 @@ bool FPCGEditor::IsEditGraphSettingsToggled() const
 		return false;
 	}
 
-	for (int32 WidgetIndex = 0; WidgetIndex < PropertyDetailsWidgets.Num(); ++WidgetIndex)
+	for (int32 WidgetIndex = 0; WidgetIndex < PCGEditorTabs::NumPropertyDetailTabs; ++WidgetIndex)
 	{
+		if (!PropertyDetailsWidgets[WidgetIndex].IsValid())
+		{
+			continue;
+		}
+
 		const TArray<TWeakObjectPtr<UObject>>& SelectedObjects = PropertyDetailsWidgets[WidgetIndex]->GetSelectedObjects();
 		// The only object selected should be the graph. If there is no details view panel open, leave it disabled.
 		if (SelectedObjects.Num() == 1 && SelectedObjects[0] == PCGGraphBeingEdited.Get())
 		{
-			if (const TSharedPtr<SDockTab>& Tab = TabManager->FindExistingLiveTab(FPCGEditor_private::PropertyDetailsID[WidgetIndex]))
+			if (const TSharedPtr<SDockTab>& Tab = TabManager->FindExistingLiveTab(FTabId(PCGEditorTabs::PropertyDetailsID[WidgetIndex])))
 			{
 				if (Tab.IsValid() && Tab->IsForeground())
 				{
@@ -1406,19 +1306,19 @@ bool FPCGEditor::IsEditGraphSettingsToggled() const
 
 void FPCGEditor::OnToggleGraphParamsPanel() const
 {
-	if (IsPanelCurrentlyForeground(EPCGEditorPanel::UserParams))
+	if (IsPanelCurrentlyForeground(PCGEditorTabs::UserParamsID))
 	{
-		CloseGraphPanel(EPCGEditorPanel::UserParams);
+		CloseGraphPanel(PCGEditorTabs::UserParamsID);
 	}
 	else
 	{
-		BringFocusToPanel(EPCGEditorPanel::UserParams);
+		BringFocusToPanel(PCGEditorTabs::UserParamsID);
 	}
 }
 
 bool FPCGEditor::IsToggleGraphParamsToggled() const
 {
-	return IsPanelCurrentlyOpen(EPCGEditorPanel::UserParams);
+	return IsPanelCurrentlyOpen(PCGEditorTabs::UserParamsID);
 }
 
 bool FPCGEditor::CanCollapseNodesInSubgraph() const
@@ -1995,7 +1895,10 @@ void FPCGEditor::SetNodeInspected(UPCGEditorGraphNodeBase* InspectedNode, bool b
 	TArray<UPCGEditorGraphNodeBase*, TInlineAllocator<4>> InspectedNodesBefore;
 	for (TSharedPtr<SPCGEditorGraphAttributeListView> AttributeListView : AttributesWidgets)
 	{
-		InspectedNodesBefore.Add(AttributeListView->GetNodeBeingInspected());
+		if (AttributeListView.IsValid())
+		{
+			InspectedNodesBefore.Add(AttributeListView->GetNodeBeingInspected());
+		}
 	}
 
 	bool bIsInspecting = false;
@@ -2007,7 +1910,7 @@ void FPCGEditor::SetNodeInspected(UPCGEditorGraphNodeBase* InspectedNode, bool b
 
 		for (TSharedPtr<SPCGEditorGraphAttributeListView> AttributeListView : AttributesWidgets)
 		{
-			if (AttributeListView->GetNodeBeingInspected() == InspectedNode)
+			if (AttributeListView.IsValid() && AttributeListView->GetNodeBeingInspected() == InspectedNode)
 			{
 				AttributeListView->SetNodeBeingInspected(nullptr);
 			}
@@ -2019,12 +1922,15 @@ void FPCGEditor::SetNodeInspected(UPCGEditorGraphNodeBase* InspectedNode, bool b
 
 		for (TSharedPtr<SPCGEditorGraphAttributeListView> AttributeListView : AttributesWidgets)
 		{
-			if (!AttributeListView->IsLocked())
+			if (AttributeListView.IsValid())
 			{
-				AttributeListView->SetNodeBeingInspected(InspectedNode);
-			}
+				if (!AttributeListView->IsLocked())
+				{
+					AttributeListView->SetNodeBeingInspected(InspectedNode);
+				}
 
-			InspectedNodesAfter.Add(AttributeListView->GetNodeBeingInspected());
+				InspectedNodesAfter.Add(AttributeListView->GetNodeBeingInspected());
+			}
 		}
 
 		if (InspectedNode && InspectedNodesAfter.Contains(InspectedNode))
@@ -2047,16 +1953,16 @@ void FPCGEditor::SetNodeInspected(UPCGEditorGraphNodeBase* InspectedNode, bool b
 		// Summon the first attribute list view that is inspecting this node
 		auto InvokeFirstTab = [this, InspectedNode](bool bVisibleOnly) -> bool
 		{
-			for (int AttributeListViewIndex = 0; AttributeListViewIndex < AttributesWidgets.Num(); ++AttributeListViewIndex)
+			for (int AttributeListViewIndex = 0; AttributeListViewIndex < PCGEditorTabs::NumAttributeTabs; ++AttributeListViewIndex)
 			{
 				TSharedPtr<SPCGEditorGraphAttributeListView> AttributeListView = AttributesWidgets[AttributeListViewIndex];
-				if (AttributeListView->GetNodeBeingInspected() == InspectedNode)
+				if (AttributeListView.IsValid() && AttributeListView->GetNodeBeingInspected() == InspectedNode)
 				{
-					if (!bVisibleOnly || TabManager->FindExistingLiveTab(FPCGEditor_private::AttributesID[AttributeListViewIndex]))
+					if (!bVisibleOnly || TabManager->FindExistingLiveTab(FTabId(PCGEditorTabs::AttributesID[AttributeListViewIndex])))
 					{
-						if (IsPanelAvailable(FPCGEditor_private::AttributesID[AttributeListViewIndex]))
+						if (IsPanelAvailable(PCGEditorTabs::AttributesID[AttributeListViewIndex]))
 						{
-							GetTabManager()->TryInvokeTab(FPCGEditor_private::AttributesID[AttributeListViewIndex]);
+							GetTabManager()->TryInvokeTab(FTabId(PCGEditorTabs::AttributesID[AttributeListViewIndex]));
 							return true;
 						}
 					}
@@ -2069,9 +1975,9 @@ void FPCGEditor::SetNodeInspected(UPCGEditorGraphNodeBase* InspectedNode, bool b
 		const bool bTabSummoned = (InvokeFirstTab(true) || InvokeFirstTab(false));
 
 		// Default to first if they are all locked
-		if (!bTabSummoned && IsPanelAvailable(FPCGEditor_private::AttributesID[0]))
+		if (!bTabSummoned && IsPanelAvailable(PCGEditorTabs::AttributesID[0]))
 		{
-			GetTabManager()->TryInvokeTab(FPCGEditor_private::AttributesID[0]);
+			GetTabManager()->TryInvokeTab(FTabId(PCGEditorTabs::AttributesID[0]));
 		}
 
 		DebugObjectTreeWidget->SetNodeBeingInspected(PCGNode);
@@ -2805,8 +2711,13 @@ void FPCGEditor::OnCreateComment()
 	}
 }
 
-TSharedRef<SGraphEditor> FPCGEditor::CreateGraphEditorWidget()
+void FPCGEditor::CreateGraphEditorCommands()
 {
+	if (GraphEditorCommands.IsValid())
+	{
+		return;
+	}
+
 	GraphEditorCommands = MakeShareable(new FUICommandList);
 
 	// Editing commands
@@ -2875,26 +2786,55 @@ TSharedRef<SGraphEditor> FPCGEditor::CreateGraphEditorWidget()
 	GraphEditorCommands->MapAction(FGraphEditorCommands::Get().DistributeNodesVertically,
 		FExecuteAction::CreateSP(this, &FPCGEditor::OnDistributeNodesV)
 	);
+}
 
+TSharedRef<SGraphEditor> FPCGEditor::CreateGraphEditorWidget()
+{
+	CreateGraphEditorCommands();
+
+	return CreateGraphEditorWidget(nullptr, PCGEditorGraph);
+}
+
+TSharedRef<SGraphEditor> FPCGEditor::GetOrCreateGraphEditorWidget()
+{
+	if (!GraphEditorWidget.IsValid())
+	{
+		GraphEditorWidget = CreateGraphEditorWidget();
+	}
+
+	return GraphEditorWidget.ToSharedRef();
+}
+
+TSharedRef<SGraphEditor> FPCGEditor::CreateGraphEditorWidget(TSharedPtr<FTabInfo> InTabInfo, UEdGraph* InGraph)
+{
 	SGraphEditor::FGraphEditorEvents InEvents;
 	InEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP(this, &FPCGEditor::OnSelectedNodesChanged);
 	InEvents.OnVerifyTextCommit = FOnNodeVerifyTextCommit::CreateSP(this, &FPCGEditor::OnValidateNodeTitle);
 	InEvents.OnTextCommitted = FOnNodeTextCommitted::CreateSP(this, &FPCGEditor::OnNodeTitleCommitted);
 	InEvents.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &FPCGEditor::OnNodeDoubleClicked);
-	InEvents.OnSpawnNodeByShortcutAtLocation = SGraphEditor::FOnSpawnNodeByShortcutAtLocation::CreateSP(this, &FPCGEditor::OnSpawnNodeByShortcut, PCGEditorGraph);
+	InEvents.OnSpawnNodeByShortcutAtLocation = SGraphEditor::FOnSpawnNodeByShortcutAtLocation::CreateSP(this, &FPCGEditor::OnSpawnNodeByShortcut, Cast<UPCGEditorGraph>(InGraph));
 	InEvents.OnCreateActionMenuAtLocation = SGraphEditor::FOnCreateActionMenuAtLocation::CreateSP(this, &FPCGEditor::OnCreateActionMenuContent);
 
 	return SNew(SGraphEditor)
 		.AdditionalCommands(GraphEditorCommands)
 		.IsEditable(true)
 		.Appearance(GetAppearanceInfo())
-		.GraphToEdit(PCGEditorGraph)
+		.GraphToEdit(InGraph)
 		.GraphEvents(InEvents)
 		.ShowGraphStateOverlay(false);
 }
 
+TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateGraphEditorTabFactory()
+{
+	FPCGGenericTabFactoryParams Params(PCGEditorTabs::GraphEditorID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateGraphEditorWidget(); });
+	Params.Label = LOCTEXT("GraphLabel", "Graph");
+	return MakeShared<FPCGGenericTabFactory>(Params);
+}
+
 void FPCGEditor::OnClose()
 {
+	FWorkflowCentricApplication::OnClose();
+
 	if (PCGEditorGraph)
 	{
 		PCGEditorGraph->OnClose();
@@ -2956,55 +2896,260 @@ void FPCGEditor::InitToolMenuContext(FToolMenuContext& MenuContext)
 	MenuContext.AddObject(Context);
 }
 
-TSharedRef<SPCGEditorGraphNodePalette> FPCGEditor::CreatePaletteWidget()
+void FPCGEditor::SaveEditedObjectState()
 {
-	return SNew(SPCGEditorGraphNodePalette, SharedThis(this));
+	DocumentManager->SaveAllState();
 }
 
-TSharedRef<SPCGEditorGraphDebugObjectTree> FPCGEditor::CreateDebugObjectTreeWidget()
+void FPCGEditor::RestoreEditedObjectState()
 {
-	return SNew(SPCGEditorGraphDebugObjectTree, SharedThis(this));
+	// @todo_pcg: implement
 }
 
-TSharedRef<SPCGEditorGraphFind> FPCGEditor::CreateFindWidget()
+TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreatePaletteTabFactory()
 {
-	return SNew(SPCGEditorGraphFind, SharedThis(this));
+	FPCGGenericTabFactoryParams Params(PCGEditorTabs::PaletteID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreatePaletteWidget(); });
+	Params.Label = LOCTEXT("PaletteLabel", "Palette");
+	return MakeShared<FPCGGenericTabFactory>(Params);
 }
 
-TSharedRef<SPCGEditorGraphAttributeListView> FPCGEditor::CreateAttributesWidget(int32 Index)
+TSharedRef<SPCGEditorGraphNodePalette> FPCGEditor::GetOrCreatePaletteWidget()
 {
-	return SNew(SPCGEditorGraphAttributeListView, SharedThis(this))
-		.WidgetEntryNumber(Index);
+	if (!PaletteWidget.IsValid())
+	{
+		PaletteWidget = SNew(SPCGEditorGraphNodePalette, SharedThis(this));
+	}
+
+	return PaletteWidget.ToSharedRef();
 }
 
-TSharedRef<SPCGEditorGraphDeterminismListView> FPCGEditor::CreateDeterminismWidget()
+TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateDebugObjectTreeTabFactory()
 {
-	return SNew(SPCGEditorGraphDeterminismListView, SharedThis(this));
+	FPCGGenericTabFactoryParams Params(PCGEditorTabs::DebugObjectID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateDebugObjectTreeWidget(); });
+	Params.Label = LOCTEXT("DebugLabel", "Debug Object");
+	return MakeShared<FPCGGenericTabFactory>(Params);
 }
 
-TSharedRef<SPCGEditorGraphProfilingView> FPCGEditor::CreateProfilingWidget()
+TSharedRef<SPCGEditorGraphDebugObjectTree> FPCGEditor::GetOrCreateDebugObjectTreeWidget()
 {
-	return SNew(SPCGEditorGraphProfilingView, SharedThis(this));
+	if (!DebugObjectTreeWidget.IsValid())
+	{
+		DebugObjectTreeWidget = SNew(SPCGEditorGraphDebugObjectTree, SharedThis(this));
+	}
+
+	return DebugObjectTreeWidget.ToSharedRef();
 }
 
-TSharedRef<SPCGEditorGraphLogView> FPCGEditor::CreateLogWidget()
+TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateFindTabFactory()
 {
-	return SNew(SPCGEditorGraphLogView, SharedThis(this));
+	FPCGGenericTabFactoryParams Params(PCGEditorTabs::FindID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateFindWidget(); });
+	Params.Label = LOCTEXT("FindLabel", "Find");
+	return MakeShared<FPCGGenericTabFactory>(Params);
 }
 
-TSharedRef<SPCGEditorNodeSource> FPCGEditor::CreateNodeSourceWidget()
+TSharedRef<SPCGEditorGraphFind> FPCGEditor::GetOrCreateFindWidget()
 {
-	return SNew(SPCGEditorNodeSource);
+	if (!FindWidget.IsValid())
+	{
+		FindWidget = SNew(SPCGEditorGraphFind, SharedThis(this));
+	}
+
+	return FindWidget.ToSharedRef();
 }
 
-TSharedRef<SPCGEditorGraphUserParametersView> FPCGEditor::CreateGraphParamsWidget()
+TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateAttributesTabFactory(int32 Index, TSharedRef<FWorkspaceItem> Group)
 {
-	return SNew(SPCGEditorGraphUserParametersView, SharedThis(this));
+	check(Index >= 0 && Index < PCGEditorTabs::NumAttributeTabs);
+
+	FPCGGenericTabFactoryParams Params(PCGEditorTabs::AttributesID[Index], SharedThis<FPCGEditor>(this), [this, Index]() { return GetOrCreateAttributesWidget(Index); });
+	
+	static FText AttributeText[4] =
+	{
+		LOCTEXT("AttributeLabel1", "Attributes"),
+		LOCTEXT("AttributeLabel2", "Attributes 2"),
+		LOCTEXT("AttributeLabel3", "Attributes 3"),
+		LOCTEXT("AttributeLabel4", "Attributes 4")
+	};
+	
+	Params.Label = AttributeText[Index];
+	Params.Group = Group;
+	return MakeShared<FPCGGenericTabFactory>(Params);
+}
+
+TSharedRef<SPCGEditorGraphAttributeListView> FPCGEditor::GetOrCreateAttributesWidget(int32 Index)
+{
+	check(Index >= 0 && Index < PCGEditorTabs::NumAttributeTabs);
+
+	static_assert(FPCGEditorInspectionDataManager::NumberOfEntries == PCGEditorTabs::NumAttributeTabs, "FPCGEditorInspectionDataManager::NumberOfEntries == PCGEditorTabs::NumAttributeTabs");
+
+	if (!AttributesWidgets[Index].IsValid())
+	{
+		AttributesWidgets[Index] = SNew(SPCGEditorGraphAttributeListView, SharedThis(this))
+			.WidgetEntryNumber(Index);
+		AttributesWidgets[Index]->SetViewportWidget(GetOrCreateViewportWidget(Index), PCGEditorTabs::ViewportID[Index]);
+	}
+
+	return AttributesWidgets[Index].ToSharedRef();
+}
+
+TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateDeterminismTabFactory()
+{
+	FPCGGenericTabFactoryParams Params(PCGEditorTabs::DeterminismID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateDeterminismWidget(); });
+	Params.Label = LOCTEXT("DeterminismLabel", "Determinism");
+	return MakeShared<FPCGGenericTabFactory>(Params);
+}
+
+TSharedRef<SPCGEditorGraphDeterminismListView> FPCGEditor::GetOrCreateDeterminismWidget()
+{
+	if (!DeterminismWidget.IsValid())
+	{
+		DeterminismWidget = SNew(SPCGEditorGraphDeterminismListView, SharedThis(this));
+	}
+
+	return DeterminismWidget.ToSharedRef();
+}
+
+TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateProfilingTabFactory()
+{
+	FPCGGenericTabFactoryParams Params(PCGEditorTabs::ProfilingID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateProfilingWidget(); });
+	Params.Label = LOCTEXT("ProfilingLabel", "Profiling");
+	return MakeShared<FPCGGenericTabFactory>(Params);
+}
+
+TSharedRef<SPCGEditorGraphProfilingView> FPCGEditor::GetOrCreateProfilingWidget()
+{
+	if (!ProfilingWidget.IsValid())
+	{
+		ProfilingWidget = SNew(SPCGEditorGraphProfilingView, SharedThis(this));
+	}
+
+	return ProfilingWidget.ToSharedRef();
+}
+
+TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateLogTabFactory()
+{
+	FPCGGenericTabFactoryParams Params(PCGEditorTabs::LogID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateLogWidget(); });
+	Params.Label = LOCTEXT("FindLog", "Log");
+	return MakeShared<FPCGGenericTabFactory>(Params);
+}
+
+TSharedRef<SPCGEditorGraphLogView> FPCGEditor::GetOrCreateLogWidget()
+{
+	if (!LogWidget.IsValid())
+	{
+		LogWidget = SNew(SPCGEditorGraphLogView, SharedThis(this));
+	}
+
+	return LogWidget.ToSharedRef();
+}
+
+TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateNodeSourceTabFactory()
+{
+	FPCGGenericTabFactoryParams Params(PCGEditorTabs::HLSLSourceID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateNodeSourceWidget(); });
+	Params.Label = LOCTEXT("NodeSourceLabel", "HLSL Source");
+	return MakeShared<FPCGGenericTabFactory>(Params);
+}
+
+TSharedRef<SPCGEditorNodeSource> FPCGEditor::GetOrCreateNodeSourceWidget()
+{
+	if (!NodeSourceWidget.IsValid())
+	{
+		NodeSourceWidget = SNew(SPCGEditorNodeSource);
+	}
+	
+	return NodeSourceWidget.ToSharedRef();
+}
+
+TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateGraphParamsTabFactory()
+{
+	FPCGGenericTabFactoryParams Params(PCGEditorTabs::UserParamsID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateGraphParamsWidget(); });
+	Params.Label = LOCTEXT("UserParamsLabel", "Graph Parameters");
+	return MakeShared<FPCGGenericTabFactory>(Params);
+}
+
+TSharedRef<SPCGEditorGraphUserParametersView> FPCGEditor::GetOrCreateGraphParamsWidget()
+{
+	if (!UserParamsWidget.IsValid())
+	{
+		UserParamsWidget = SNew(SPCGEditorGraphUserParametersView, SharedThis(this));
+	}
+
+	return UserParamsWidget.ToSharedRef();
+}
+
+TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreatePropertyDetailsTabFactory(int32 Index, TSharedRef<FWorkspaceItem> Group)
+{
+	check(Index >= 0 && Index < PCGEditorTabs::NumPropertyDetailTabs);
+
+	FPCGGenericTabFactoryParams Params(PCGEditorTabs::PropertyDetailsID[Index], SharedThis<FPCGEditor>(this), [this, Index]() { return GetOrCreatePropertyDetailsWidget(Index); });
+
+	static FText PropertyDetailText[4] =
+	{
+		LOCTEXT("PropertyDetailsLabel1", "Details"),
+		LOCTEXT("PropertyDetailsLabel2", "Details 2"),
+		LOCTEXT("PropertyDetailsLabel3", "Details 3"),
+		LOCTEXT("PropertyDetailsLabel4", "Details 4")
+	};
+
+	Params.Label = PropertyDetailText[Index];
+	Params.Group = Group;
+	return MakeShared<FPCGGenericTabFactory>(Params);
+}
+
+TSharedRef<SPCGEditorGraphDetailsView> FPCGEditor::GetOrCreatePropertyDetailsWidget(int32 Index)
+{
+	check(Index >= 0 && Index < PCGEditorTabs::NumPropertyDetailTabs);
+
+	if (!PropertyDetailsWidgets[Index].IsValid())
+	{
+		PropertyDetailsWidgets[Index] = SNew(SPCGEditorGraphDetailsView);
+		PropertyDetailsWidgets[Index]->SetEditor(SharedThis(this));
+		PropertyDetailsWidgets[Index]->SetObject(PCGGraphBeingEdited);
+	}
+
+	return PropertyDetailsWidgets[Index].ToSharedRef();
+}
+
+TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateViewportTabFactory(int32 Index, TSharedRef<FWorkspaceItem> Group)
+{
+	check(Index >= 0 && Index < PCGEditorTabs::NumViewportTabs);
+
+	FPCGGenericTabFactoryParams Params(PCGEditorTabs::ViewportID[Index], SharedThis<FPCGEditor>(this), [this, Index]() { return GetOrCreateViewportWidget(Index); });
+
+	static FText ViewportText[4] =
+	{
+		LOCTEXT("ViewportLabel1", "Viewport"),
+		LOCTEXT("ViewportLabel2", "Viewport 2"),
+		LOCTEXT("ViewportLabel3", "Viewport 3"),
+		LOCTEXT("ViewportLabel4", "Viewport 4")
+	};
+
+	Params.Label = ViewportText[Index];
+	Params.Group = Group;
+	return MakeShared<FPCGGenericTabFactory>(Params);
+}
+
+TSharedPtr<SPCGEditorViewport> FPCGEditor::GetViewportWidget(int32 Index) const
+{
+	check(Index >= 0 && Index < PCGEditorTabs::NumViewportTabs);
+	return ViewportWidgets[Index];
 }
 
 TSharedRef<SPCGEditorViewport> FPCGEditor::CreateViewportWidget()
 {
 	return SNew(SPCGEditorViewport);
+}
+
+TSharedRef<SPCGEditorViewport> FPCGEditor::GetOrCreateViewportWidget(int32 Index)
+{
+	check(Index >= 0 && Index < PCGEditorTabs::NumViewportTabs);
+
+	if (!ViewportWidgets[Index].IsValid())
+	{
+		ViewportWidgets[Index] = CreateViewportWidget();
+	}
+
+	return ViewportWidgets[Index].ToSharedRef();
 }
 
 void FPCGEditor::OnSelectedNodesChanged(const TSet<UObject*>& NewSelection)
@@ -3028,7 +3173,10 @@ void FPCGEditor::OnSelectedNodesChanged(const TSet<UObject*>& NewSelection)
 
 	for (TSharedPtr<SPCGEditorGraphDetailsView> PropertyDetailsWidget : PropertyDetailsWidgets)
 	{
-		PropertyDetailsWidget->SetObjects(SelectedObjects, /*bForceRefresh=*/true);
+		if (PropertyDetailsWidget.IsValid())
+		{
+			PropertyDetailsWidget->SetObjects(SelectedObjects, /*bForceRefresh=*/true);
+		}
 	}
 
 	// Give a single selected node with valid settings to the source editor, or give it null so it can clear the UI.
@@ -3261,7 +3409,7 @@ void FPCGEditor::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType Chan
 		if (PaletteWidget)
 		{
 			PaletteWidget->RequestRefresh();
-		}		
+		}
 	}
 
 	if (!!(ChangeType & EPCGChangeType::Edge))
@@ -3361,239 +3509,7 @@ void FPCGEditor::UpdateDefaultExecutionSource()
 
 TSharedRef<FTabManager::FLayout> FPCGEditor::GetDefaultLayout() const
 {
-	return FTabManager::NewLayout("Standalone_PCGGraphEditor_DefaultLayout_v1.0")
-		->AddArea // Main PCG Graph Editor Area
-		(
-			FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
-			->Split // Top Section - Graph, Data Viewport, HLSL Source Editor, and Details View
-			(
-				FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
-				->SetSizeCoefficient(0.65f)
-				->Split // Graph Palette
-				(
-					FTabManager::NewStack()
-					->AddTab(FPCGEditor_private::PaletteID, ETabState::SidebarTab, ESidebarLocation::Left, /*SidebarSizeCoefficient=*/0.13f)
-				)
-				->Split // Data Viewport/HLSL Source Editor
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.2f)
-					->AddTab(FPCGEditor_private::ViewportID[0], ETabState::OpenedTab)
-					->AddTab(FPCGEditor_private::HLSLSourceID, ETabState::OpenedTab)
-					->SetForegroundTab(FPCGEditor_private::ViewportID[0])
-				)
-				->Split // Node Graph
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.6f)
-					->AddTab(FPCGEditor_private::GraphEditorID, ETabState::OpenedTab)
-					->SetHideTabWell(true)
-				)
-				->Split // Details View
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.2f)
-					->AddTab(FPCGEditor_private::PropertyDetailsID[0], ETabState::OpenedTab)
-				)
-			)
-			->Split // Bottom Section - Debug/Params and ALV
-			(
-				FTabManager::NewSplitter()->SetOrientation(Orient_Horizontal)
-				->SetSizeCoefficient(0.35f)
-				->Split
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.2f)
-					->AddTab(FPCGEditor_private::DebugObjectID, ETabState::OpenedTab)
-					->AddTab(FPCGEditor_private::UserParamsID, ETabState::OpenedTab)
-					->SetForegroundTab(FPCGEditor_private::DebugObjectID)
-				)
-				->Split // ALV, Profiling, Find, Determinism
-				(
-					FTabManager::NewStack()
-					->SetSizeCoefficient(0.8f)
-					->SetHideTabWell(false)
-					->AddTab(FPCGEditor_private::AttributesID[0], ETabState::OpenedTab)
-					->AddTab(FPCGEditor_private::ProfilingID, ETabState::OpenedTab)
-					->AddTab(FPCGEditor_private::FindID, ETabState::OpenedTab)
-					->AddTab(FPCGEditor_private::DeterminismID, ETabState::ClosedTab)
-					->SetForegroundTab(FPCGEditor_private::AttributesID[0])
-				)
-			)
-		);
-}
-
-TSharedRef<SDockTab> FPCGEditor::SpawnTab_GraphEditor(const FSpawnTabArgs& Args)
-{
-	return SNew(SDockTab)
-		.Label(LOCTEXT("PCGGraphTitle", "Graph"))
-		.TabColorScale(GetTabColorScale())
-		[
-			GraphEditorWidget.ToSharedRef()
-		];
-}
-
-TSharedRef<SDockTab> FPCGEditor::SpawnTab_PropertyDetails(const FSpawnTabArgs& Args, int PropertyDetailsIndex)
-{
-	TAttribute<FText> Label = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateRaw(this, &FPCGEditor::GetDetailsTabLabel, PropertyDetailsIndex));
-	TSharedPtr<SPCGEditorGraphDetailsView> DetailsView = PropertyDetailsWidgets[PropertyDetailsIndex];
-
-	return SNew(SDockTab)
-		.Label(Label)
-		.OnTabClosed_Raw(this, &FPCGEditor::OnDetailsViewTabClosed, PropertyDetailsIndex)
-		.TabColorScale(GetTabColorScale())
-		[
-			DetailsView.ToSharedRef()
-		];
-}
-
-TSharedRef<SDockTab> FPCGEditor::SpawnTab_Palette(const FSpawnTabArgs& Args)
-{
-	return SNew(SDockTab)
-		.Label(LOCTEXT("PCGPaletteTitle", "Palette"))
-		.TabColorScale(GetTabColorScale())
-		[
-			PaletteWidget.ToSharedRef()
-		];
-}
-
-TSharedRef<SDockTab> FPCGEditor::SpawnTab_DebugObjectTree(const FSpawnTabArgs& Args)
-{
-	return SNew(SDockTab)
-		.Label(LOCTEXT("PCGDebugObjectTitle", "Debug Object"))
-		.TabColorScale(GetTabColorScale())
-		[
-			DebugObjectTreeWidget.ToSharedRef()
-		];
-}
-
-TSharedRef<SDockTab> FPCGEditor::SpawnTab_Attributes(const FSpawnTabArgs& Args, int AttributesIndex)
-{
-	TAttribute<FText> Label = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateRaw(this, &FPCGEditor::GetAttributesTabLabel, AttributesIndex));
-
-	return SNew(SDockTab)
-		.Label(Label)
-		.OnTabClosed_Raw(this, &FPCGEditor::OnAttributeListViewTabClosed, AttributesIndex)
-		.TabColorScale(GetTabColorScale())
-		[
-			AttributesWidgets[AttributesIndex].ToSharedRef()
-		];
-}
-
-TSharedRef<SDockTab> FPCGEditor::SpawnTab_Find(const FSpawnTabArgs& Args)
-{
-	return SNew(SDockTab)
-		.Label(LOCTEXT("PCGFindTitle", "Find"))
-		.TabColorScale(GetTabColorScale())
-		[
-			FindWidget.ToSharedRef()
-		];
-}
-
-TSharedRef<SDockTab> FPCGEditor::SpawnTab_Determinism(const FSpawnTabArgs& Args)
-{
-	return SNew(SDockTab)
-		.Label(LOCTEXT("PCGDeterminismTitle", "Determinism"))
-		.TabColorScale(GetTabColorScale())
-		[
-			DeterminismWidget.ToSharedRef()
-		];
-}
-
-TSharedRef<SDockTab> FPCGEditor::SpawnTab_Profiling(const FSpawnTabArgs& Args)
-{
-	return SNew(SDockTab)
-		.Label(LOCTEXT("PCGProfilingTitle", "Profiling"))
-		.TabColorScale(GetTabColorScale())
-		[
-			ProfilingWidget.ToSharedRef()
-		];
-}
-
-TSharedRef<SDockTab> FPCGEditor::SpawnTab_Log(const FSpawnTabArgs& Args)
-{
-	return SNew(SDockTab)
-		.Label(LOCTEXT("PCGLogTitle", "Log Capture"))
-		.TabColorScale(GetTabColorScale())
-		[
-			LogWidget.ToSharedRef()
-		];
-}
-
-TSharedRef<SDockTab> FPCGEditor::SpawnTab_NodeSource(const FSpawnTabArgs& Args)
-{
-	return SNew(SDockTab)
-		.Label(LOCTEXT("PCGHLSLSourceTitle", "HLSL Source"))
-		.TabColorScale(GetTabColorScale())
-		[
-			NodeSourceWidget.ToSharedRef()
-		];
-}
-
-TSharedRef<SDockTab> FPCGEditor::SpawnTab_UserParams(const FSpawnTabArgs& Args)
-{
-	return SNew(SDockTab)
-		.Label(FPCGEditor_private::UserParamsTabName)
-		.TabColorScale(GetTabColorScale())
-		[
-			UserParamsWidget.ToSharedRef()
-		];
-}
-
-TSharedRef<SDockTab> FPCGEditor::SpawnTab_Viewport(const FSpawnTabArgs& Args, int ViewportIndex)
-{
-	TAttribute<FText> Label = TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateRaw(this, &FPCGEditor::GetViewportTabLabel, ViewportIndex));
-	
-	AttributesWidgets[ViewportIndex]->RequestViewportRefresh();
-
-	return SNew(SDockTab)
-		.Label(Label)
-		.OnTabClosed_Raw(this, &FPCGEditor::OnViewportViewTabClosed, ViewportIndex)
-		.TabColorScale(GetTabColorScale())
-		[
-			AttributesWidgets[ViewportIndex]->GetViewportWidget().ToSharedRef()
-		];
-}
-
-FText FPCGEditor::GetDetailsTabLabel(int DetailsIndex)
-{
-	if (DetailsIndex == 0)
-	{
-		return LOCTEXT("PCGDetailsTitle", "Details");
-	}
-	else
-	{
-		return FText::Format(LOCTEXT("PCGDetailsTitle_Multi", "Details {0}"), DetailsIndex + 1);
-	}
-}
-
-FText FPCGEditor::GetDetailsViewObjectName(int DetailsIndex)
-{
-	return LOCTEXT("PCGDetailsName", "This is a node name placeholder");
-}
-
-FText FPCGEditor::GetAttributesTabLabel(int AttributesIndex)
-{
-	if (AttributesIndex == 0)
-	{
-		return LOCTEXT("PCGAttributesTitle", "Attributes");
-	}
-	else
-	{
-		return FText::Format(LOCTEXT("PCGAttributesTitle_Multi", "Attributes {0}"), AttributesIndex + 1);
-	}
-}
-
-FText FPCGEditor::GetViewportTabLabel(int ViewportIndex)
-{
-	if (ViewportIndex == 0)
-	{
-		return LOCTEXT("PCGViewportTitle", "Data Viewport");
-	}
-	else
-	{
-		return FText::Format(LOCTEXT("PCGViewportTitle_Multi", "Data Viewport {0}"), ViewportIndex + 1);
-	}
+	return PCGEditorDefaultMode::GetTabLayout().ToSharedRef();
 }
 
 #undef LOCTEXT_NAMESPACE

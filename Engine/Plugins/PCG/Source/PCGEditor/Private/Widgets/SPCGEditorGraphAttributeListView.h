@@ -16,7 +16,6 @@
 #include "Widgets/Views/STableRow.h"
 
 enum class EPCGMetadataTypes : uint8;
-enum class EPCGEditorPanel;
 struct FPCGDataCollection;
 struct FPCGInspectionData;
 class FPCGEditor;
@@ -164,7 +163,7 @@ public:
 	void SetIsLocked(bool bInIsLocked) { bIsLocked = bInIsLocked; }
 
 	TSharedPtr<SPCGEditorViewport> GetViewportWidget() const { return ViewportWidget; }
-	void SetViewportWidget(TSharedPtr<SPCGEditorViewport> InViewportWidget, EPCGEditorPanel InViewportEditorPanel);
+	void SetViewportWidget(TSharedPtr<SPCGEditorViewport> InViewportWidget, FName InViewportEditorPanel);
 
 	/** Resets/clears the viewport scene. */
 	void ResetViewport();
@@ -283,8 +282,8 @@ private:
 	/** Data visualization viewport. */
 	TSharedPtr<SPCGEditorViewport> ViewportWidget;
 
-	/** Data visualization viewport editor panel. */
-	EPCGEditorPanel ViewportEditorPanel;
+	/** Data visualization viewport editor panel id. */
+	FName ViewportEditorPanel;
 
 	/** Cached PCGGraphNode being viewed */
 	TWeakObjectPtr<UPCGEditorGraphNodeBase> PCGEditorGraphNode;

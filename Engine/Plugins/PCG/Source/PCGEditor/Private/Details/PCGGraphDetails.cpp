@@ -64,7 +64,7 @@ void FPCGGraphDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 			[PCGEditorWeakPtr]
 			{
 				const TSharedPtr<const FPCGEditor> PCGEditorSharedPtr = PCGEditorWeakPtr.Pin();
-				return (PCGEditorSharedPtr.IsValid() && PCGEditorSharedPtr->IsPanelCurrentlyOpen(EPCGEditorPanel::UserParams)) ? EVisibility::Collapsed : EVisibility::Visible;
+				return (PCGEditorSharedPtr.IsValid() && PCGEditorSharedPtr->IsPanelCurrentlyOpen(PCGEditorTabs::UserParamsID)) ? EVisibility::Collapsed : EVisibility::Visible;
 			}))
 			.ValueContent()
 			.MaxDesiredWidth(120.f)
@@ -81,7 +81,7 @@ void FPCGGraphDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 					{
 						if (const TSharedPtr<const FPCGEditor> SharedPtr = PCGEditorWeakPtr.Pin())
 						{
-							SharedPtr->BringFocusToPanel(EPCGEditorPanel::UserParams);
+							SharedPtr->BringFocusToPanel(PCGEditorTabs::UserParamsID);
 						}
 
 						return FReply::Handled();

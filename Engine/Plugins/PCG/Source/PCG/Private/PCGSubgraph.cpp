@@ -320,8 +320,7 @@ FString UPCGSubgraphSettings::GetAdditionalTitleInformation() const
 
 	if (UPCGGraph* TargetSubgraph = GetSubgraph())
 	{
-		// Use the same transformation than in the palette view to add spaces between uppercase characters
-		return FName::NameToDisplayString(TargetSubgraph->GetName(), /*bIsBool=*/false);
+		return TargetSubgraph->GetDisplayName().ToString();
 	}
 	else
 	{

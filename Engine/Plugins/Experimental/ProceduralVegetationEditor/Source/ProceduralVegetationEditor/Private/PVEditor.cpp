@@ -230,8 +230,8 @@ TSharedRef<FTabManager::FLayout> FPVEditor::GetDefaultLayout() const
 				(
 					FTabManager::NewStack()
 					->SetSizeCoefficient(0.95f)
-					->AddTab(GetPanelID(EPCGEditorPanel::Viewport1), ETabState::OpenedTab)
-					->SetForegroundTab(GetPanelID(EPCGEditorPanel::Viewport1))
+					->AddTab(PCGEditorTabs::ViewportID[0], ETabState::OpenedTab)
+					->SetForegroundTab(FTabId(PCGEditorTabs::ViewportID[0]))
 					->SetHideTabWell(true)
 				)
 			)
@@ -244,15 +244,15 @@ TSharedRef<FTabManager::FLayout> FPVEditor::GetDefaultLayout() const
 				(
 					FTabManager::NewStack()
 					->SetSizeCoefficient(0.6f)
-					->AddTab(GetPanelID(EPCGEditorPanel::GraphEditor), ETabState::OpenedTab)
-					->AddTab(GetPanelID(EPCGEditorPanel::UserParams), ETabState::ClosedTab)
+					->AddTab(PCGEditorTabs::GraphEditorID, ETabState::OpenedTab)
+					->AddTab(PCGEditorTabs::UserParamsID, ETabState::ClosedTab)
 					->SetHideTabWell(true)
 				)
 				->Split
 				(
 					FTabManager::NewStack()
 					->SetSizeCoefficient(0.4f)
-					->AddTab(GetPanelID(EPCGEditorPanel::PropertyDetails1), ETabState::OpenedTab)
+					->AddTab(PCGEditorTabs::PropertyDetailsID[0], ETabState::OpenedTab)
 				)
 			)
 		)
@@ -262,12 +262,12 @@ TSharedRef<FTabManager::FLayout> FPVEditor::GetDefaultLayout() const
 bool FPVEditor::IsPanelAvailable(const FName PanelID) const
 {
 	static TSet<FName> SupportedIDs = {
-		GetPanelID(EPCGEditorPanel::Find),
-		GetPanelID(EPCGEditorPanel::GraphEditor),
-		GetPanelID(EPCGEditorPanel::Log),
-		GetPanelID(EPCGEditorPanel::PropertyDetails1),
-		GetPanelID(EPCGEditorPanel::UserParams),
-		GetPanelID(EPCGEditorPanel::Viewport1)
+		PCGEditorTabs::FindID,
+		PCGEditorTabs::GraphEditorID,
+		PCGEditorTabs::LogID,
+		PCGEditorTabs::PropertyDetailsID[0],
+		PCGEditorTabs::UserParamsID,
+		PCGEditorTabs::ViewportID[0]
 	};
 	return SupportedIDs.Contains(PanelID);
 }
@@ -314,12 +314,14 @@ void FPVEditor::ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode)
 {
 	if (UPVBaseSettings* Settings = GetNodeSettings(InNode))
 	{
-		if (ViewportWidgets.Num() == 0)
+		TSharedPtr<SPVEditorViewport> Viewport = StaticCastSharedPtr<SPVEditorViewport>(GetViewportWidget(0));
+		
+		if (!Viewport.IsValid())
 		{
 			return;
 		}
 
-		ViewportWidgets[0]->OnNodeInspectionChanged(Settings);
+		Viewport->OnNodeInspectionChanged(Settings);
 		
 		NodeBeingInspected = InNode;
 		
@@ -795,18 +797,23 @@ FReply FPVEditor::ExportInternal()
 
 void FPVEditor::UpdateStats()
 {
-	if (ViewportWidgets.IsEmpty() || NodeBeingInspected == nullptr)
+	TSharedPtr<SPVEditorViewport> Viewport = StaticCastSharedPtr<SPVEditorViewport>(GetViewportWidget(0));
+	if (!Viewport.IsValid() || NodeBeingInspected == nullptr)
 	{
 		return;
 	}
 
 	const UPVBaseSettings* NodeBeingInspectedSettings = GetNodeSettings(NodeBeingInspected);
+	if (!NodeBeingInspectedSettings)
+	{
+		return;
+	}
 
 	TArray<FText> OverlayStats;
 	GatherStats(OverlayStats);
-	ViewportWidgets[0]->PopulateStatsOverlayText(OverlayStats);
+	Viewport->PopulateStatsOverlayText(OverlayStats);
 	
-	ViewportWidgets[0]->SetOverlayText(
+	Viewport->SetOverlayText(
 		NodeBeingInspectedSettings->bLockInspection
 		? NodeBeingInspected->GetNodeTitle(ENodeTitleType::FullTitle)
 		: FText::GetEmpty()
@@ -837,14 +844,7 @@ void FPVEditor::OnLockNodeSelection()
 
 TSharedRef<SPCGEditorViewport> FPVEditor::CreateViewportWidget()
 {
-	TSharedPtr<SPVEditorViewport> ViewportWidget;
-	
-	SAssignNew(ViewportWidget, SPVEditorViewport);
-
-	ViewportWidgets.Add(ViewportWidget.ToSharedRef());
-
-	return ViewportWidget.ToSharedRef();
-	
+	return SNew(SPVEditorViewport);
 }
 
 FPCGStack FPVEditor::GetPVDataStack(const UPCGNode* InNode, const UPCGPin*& OutPin) const

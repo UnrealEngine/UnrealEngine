@@ -62,7 +62,6 @@ private:
 	TSharedPtr<FManagedArrayCollection> CollectionBeingInspected = nullptr;
 	TObjectPtr<UPCGEditorGraphNodeBase> NodeBeingInspected = nullptr;
 	
-	TArray<TSharedRef<SPVEditorViewport>> ViewportWidgets;
 	TSharedPtr<SCollectionSpreadSheetWidget> CollectionSpreadSheetWidget;
 
 	TWeakPtr<SDockTab> CollectionSpreadSheetTab;

@@ -29,7 +29,7 @@ void FPCGCustomHLSLSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& Detai
 		const TSharedPtr<const FPCGEditor> PCGEditorSharedPtr = PCGEditorWeakPtr.Pin();
 
 		// Add a "open source editor" button if the source editor tab is not already visible.
-		if (PCGEditorSharedPtr.IsValid() && !PCGEditorSharedPtr->IsPanelCurrentlyOpen(EPCGEditorPanel::NodeSource))
+		if (PCGEditorSharedPtr.IsValid() && !PCGEditorSharedPtr->IsPanelCurrentlyOpen(PCGEditorTabs::HLSLSourceID))
 		{
 			SettingsCategory.AddCustomRow(FText::GetEmpty())
 				.Visibility(
@@ -37,7 +37,7 @@ void FPCGCustomHLSLSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& Detai
 				[PCGEditorWeakPtr]
 				{
 					const TSharedPtr<const FPCGEditor> SharedPtr = PCGEditorWeakPtr.Pin();
-					return (SharedPtr.IsValid() && SharedPtr->IsPanelCurrentlyOpen(EPCGEditorPanel::NodeSource)) ? EVisibility::Collapsed : EVisibility::Visible;
+					return (SharedPtr.IsValid() && SharedPtr->IsPanelCurrentlyOpen(PCGEditorTabs::HLSLSourceID)) ? EVisibility::Collapsed : EVisibility::Visible;
 				}))
 				.ValueContent()
 				.MaxDesiredWidth(120.f)
@@ -53,7 +53,7 @@ void FPCGCustomHLSLSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& Detai
 						{
 							if (const TSharedPtr<const FPCGEditor> SharedPtr = PCGEditorWeakPtr.Pin())
 							{
-								SharedPtr->BringFocusToPanel(EPCGEditorPanel::NodeSource);
+								SharedPtr->BringFocusToPanel(PCGEditorTabs::HLSLSourceID);
 							}
 
 							return FReply::Handled();

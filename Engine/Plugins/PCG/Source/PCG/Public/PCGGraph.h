@@ -135,6 +135,8 @@ public:
 	/** Construct a data that will contain a copy of the UserParameters, in order to freeze them while executing a graph. */
 	UE_API UPCGUserParametersData* ConstructUserParametersData(FPCGContext* InContext) const;
 
+	UE_API virtual FText GetDisplayName() const;
+
 #if WITH_EDITOR
 	FOnPCGGraphChanged OnGraphChangedDelegate;
 	FOnPCGGraphParametersChanged OnGraphParametersChangedDelegate;
@@ -143,7 +145,7 @@ public:
 	virtual TOptional<FText> GetTitleOverride() const { return bOverrideTitle ? Title : TOptional<FText>(); }
 	virtual TOptional<FLinearColor> GetColorOverride() const { return bOverrideColor ? Color : TOptional<FLinearColor>(); }
 	virtual TOptional<FPCGGraphToolData> GetGraphToolData() const { return {}; }
-
+	
 	UE_API static bool IsStandaloneGraphAsset(const FAssetData& InAssetData);
 
 	UFUNCTION()

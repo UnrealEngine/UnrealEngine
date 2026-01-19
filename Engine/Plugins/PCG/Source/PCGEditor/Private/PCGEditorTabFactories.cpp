@@ -1,0 +1,42 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "PCGEditorTabFactories.h"
+
+#include "PCGEditor.h"
+
+#define LOCTEXT_NAMESPACE "PCGGraphEditor"
+
+FPCGGenericTabFactory::FPCGGenericTabFactory(const FPCGGenericTabFactoryParams& InParams)
+	: FWorkflowTabFactory(InParams.Id, InParams.Editor)
+{	
+	EnableTabPadding();
+
+	CreateTabBodyFunc = InParams.CreateTabBodyFunc;
+	check(CreateTabBodyFunc.IsSet());
+
+	bIsSingleton = InParams.bSingleton;
+
+	if (InParams.Label.IsSet())
+	{
+		TabLabel = InParams.Label.GetValue();
+	}
+
+	if (InParams.Icon.IsSet())
+	{
+		TabIcon = InParams.Icon.GetValue();
+	}
+
+	if (InParams.Role.IsSet())
+	{
+		TabRole = InParams.Role.GetValue();
+	}
+
+	Group = InParams.Group;
+}
+
+TSharedRef<SWidget> FPCGGenericTabFactory::CreateTabBody(const FWorkflowTabSpawnInfo& Info) const
+{
+	return CreateTabBodyFunc();
+}
+
+#undef LOCTEXT_NAMESPACE

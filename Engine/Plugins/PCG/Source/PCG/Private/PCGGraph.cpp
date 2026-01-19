@@ -159,6 +159,19 @@ namespace PCGGraphUtils
 * UPCGGraphInterface
 ****************************/
 
+FText UPCGGraphInterface::GetDisplayName() const
+{
+#if WITH_EDITOR
+	TOptional<FText> OverrideTitle = GetTitleOverride();
+	if (OverrideTitle.IsSet())
+	{
+		return OverrideTitle.GetValue();
+	}
+#endif
+
+	return FText::FromString(FName::NameToDisplayString(GetName(), /*bIsBool=*/false));
+}
+
 #if WITH_EDITOR
 bool UPCGGraphInterface::IsStandaloneGraph() const
 {

@@ -9,7 +9,9 @@
 #include "EditorUndoClient.h"
 #include "GraphEditor.h"
 #include "Schema/PCGEditorGraphSchema.h"
-#include "Toolkits/AssetEditorToolkit.h"
+#include "WorkflowOrientedApp/WorkflowCentricApplication.h"
+#include "WorkflowOrientedApp/WorkflowTabFactory.h"
+#include "WorkflowOrientedApp/WorkflowTabManager.h"
 
 class FPCGEditorInspectionDataManager;
 enum class ECheckBoxState : uint8;
@@ -39,10 +41,11 @@ class UPCGEditorGraphNodeBase;
 class UPCGGraph;
 class UPCGSubsystem;
 struct FPCGCompilerDiagnostics;
+class FWorkspaceItem;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnInspectedNodeChanged, UPCGEditorGraphNodeBase*);
 
-enum class EPCGEditorPanel
+enum class UE_DEPRECATED(5.8, "Use PCGEditorTabs instead") EPCGEditorPanel
 {
 	Attributes1,
 	Attributes2,
@@ -78,7 +81,40 @@ enum class EPCGToolbarButtons
 	GraphSettings
 };
 
-class FPCGEditor : public FAssetEditorToolkit, public FGCObject, public FSelfRegisteringEditorUndoClient
+namespace PCGEditorTabs
+{
+	constexpr FLazyName GraphEditorID = TEXT("GraphEditor");
+	constexpr FLazyName PCGEditorDocumentID = TEXT("PCGEditorDocumentID");
+	constexpr FLazyName PropertyDetailsID[] = {
+		TEXT("PropertyDetails"),
+		TEXT("PropertyDetails2"),
+		TEXT("PropertyDetails3"),
+		TEXT("PropertyDetails4") };
+	constexpr FLazyName PaletteID = TEXT("Palette");
+	constexpr FLazyName DebugObjectID = TEXT("DebugObject");
+	constexpr FLazyName AttributesID[] = {
+		TEXT("Attributes"),
+		TEXT("Attributes2"),
+		TEXT("Attributes3"),
+		TEXT("Attributes4") };
+	constexpr FLazyName FindID = TEXT("Find");
+	constexpr FLazyName DeterminismID = TEXT("Determinism");
+	constexpr FLazyName ProfilingID = TEXT("Profiling");
+	constexpr FLazyName LogID = TEXT("Log");
+	constexpr FLazyName HLSLSourceID = TEXT("HLSLSource");
+	constexpr FLazyName UserParamsID = TEXT("UserParams");
+	constexpr FLazyName ViewportID[] = {
+		TEXT("Viewport"),
+		TEXT("Viewport2"),
+		TEXT("Viewport3"),
+		TEXT("Viewport4") };
+
+	constexpr int32 NumPropertyDetailTabs = sizeof(PropertyDetailsID) / sizeof(FLazyName);
+	constexpr int32 NumAttributeTabs = sizeof(AttributesID) / sizeof(FLazyName);
+	constexpr int32 NumViewportTabs = sizeof(ViewportID) / sizeof(FLazyName);
+}
+
+class FPCGEditor : public FWorkflowCentricApplication, public FGCObject, public FSelfRegisteringEditorUndoClient
 {
 public:
 	/** Edits the specified PCGGraph */
@@ -122,16 +158,11 @@ public:
 	PCGEDITOR_API void JumpToNode(const UEdGraphNode* InNode);
 	PCGEDITOR_API void JumpToNode(const UPCGNode* InNode);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** Get the TabID of the editor panel. */
+	UE_DEPRECATED(5.8, "Use PCGEditorTabs directly")
 	PCGEDITOR_API FName GetPanelID(EPCGEditorPanel Panel) const;
-	/** Focuses the user on a specific panel and flashes the tab. */
-	void BringFocusToPanel(EPCGEditorPanel Panel) const { return BringFocusToPanel(GetPanelID(Panel)); }
-	/** Attempts to close the specific panel if it's open. */
-	void CloseGraphPanel(EPCGEditorPanel Panel) const { CloseGraphPanel(GetPanelID(Panel)); }
-	/** Returns true if the selected tab is currently open. */
-	bool IsPanelCurrentlyOpen(EPCGEditorPanel Panel) const { return IsPanelCurrentlyOpen(GetPanelID(Panel)); }
-	/** Returns true if the selected tab is currently open and focused. */
-	bool IsPanelCurrentlyForeground(EPCGEditorPanel Panel) const { return IsPanelCurrentlyForeground(GetPanelID(Panel)); }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Focuses the user on a specific panel and flashes the tab. */
 	PCGEDITOR_API void BringFocusToPanel(const FName PanelID) const;
@@ -151,7 +182,6 @@ public:
 
 	// ~Begin IToolkit interface
 	PCGEDITOR_API virtual void RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
-	PCGEDITOR_API virtual void UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager) override;
 	// ~End IToolkit interface
 
 	// ~Begin FGCObject interface
@@ -169,6 +199,7 @@ public:
 	// ~End FEditorUndoClient interface
 
 	// ~Begin FAssetEditorToolkit interface
+	PCGEDITOR_API virtual FText GetToolkitName() const override;
 	PCGEDITOR_API virtual FName GetToolkitFName() const override;
 	PCGEDITOR_API virtual FText GetBaseToolkitName() const override;
 	PCGEDITOR_API virtual FLinearColor GetWorldCentricTabColorScale() const override;
@@ -176,6 +207,9 @@ public:
 	PCGEDITOR_API virtual void OnClose() override;
 	PCGEDITOR_API virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
 	// ~End FAssetEditorToolkit interface
+
+	PCGEDITOR_API void SaveEditedObjectState();
+	PCGEDITOR_API void RestoreEditedObjectState();
 
 	/**
 	 * Handles spawning a graph node in the current graph using the passed in chord.
@@ -201,6 +235,19 @@ public:
 	PCGEDITOR_API virtual TSubclassOf<UPCGEditorGraphSchema> GetSchemaClass() const;
 
 	UPCGDefaultExecutionSource* GetDefaultExecutionSource() const { return PCGDefaultExecutionSource; }
+
+	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateGraphEditorTabFactory();
+	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreatePaletteTabFactory();
+	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateDebugObjectTreeTabFactory();
+	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateFindTabFactory();
+	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateAttributesTabFactory(int32 Index, TSharedRef<FWorkspaceItem> Group);
+	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateDeterminismTabFactory();
+	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateProfilingTabFactory();
+	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateLogTabFactory();
+	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateNodeSourceTabFactory();
+	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateGraphParamsTabFactory();
+	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreatePropertyDetailsTabFactory(int32 Index, TSharedRef<FWorkspaceItem> Group);
+	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateViewportTabFactory(int32 Index, TSharedRef<FWorkspaceItem> Group);
 
 protected:
 	PCGEDITOR_API virtual TAttribute<FGraphAppearanceInfo> GetAppearanceInfo() const;
@@ -244,13 +291,17 @@ protected:
 	/** Create a new viewport widget. Can be subclassed to have customization around the viewport. */
 	PCGEDITOR_API virtual TSharedRef<SPCGEditorViewport> CreateViewportWidget();
 
+	/** Returns viewport at specified index if it exists, nullptr otherwise */
+	PCGEDITOR_API TSharedPtr<SPCGEditorViewport> GetViewportWidget(int32 Index) const;
+
 	// TO BE REMOVED IN 5.8
 	// @todo_pcg
 	// Temporary boolean to force the Attribute List view to Update even if it is closed. To be set in the Editor Ctor.
 	UE_DEPRECATED(all, "Do not use.")
 	bool bForceRefreshAttributeEvenIfClosed = false;
 
-	friend SPCGEditorGraphAttributeListView;
+	friend class SPCGEditorGraphAttributeListView;
+	friend class FPCGEditorDefaultMode;
 
 private:
 	/** Register PCG specific toolbar for the editor */
@@ -327,7 +378,7 @@ private:
 
 	/** Open panel to view and edit the graph parameters. */
 	void OnToggleGraphParamsPanel() const;
-	/** Is the graph params panel is open. */
+	/** Is the graph params panel open. */
 	bool IsToggleGraphParamsToggled() const;
 
 	/** Select every node in the graph */
@@ -419,35 +470,44 @@ private:
 	void OnDistributeNodesV();
 	void OnCreateComment();
 
-	/** Create new graph editor widget */
+	/** Get or Create new Graph editor widget */
+	TSharedRef<SGraphEditor> GetOrCreateGraphEditorWidget();
+	void CreateGraphEditorCommands();
 	TSharedRef<SGraphEditor> CreateGraphEditorWidget();
+	TSharedRef<SGraphEditor> CreateGraphEditorWidget(TSharedPtr<FTabInfo> InTabInfo, UEdGraph* InGraph);
+	
+	/** Get or Create palette widget */
+	TSharedRef<SPCGEditorGraphNodePalette> GetOrCreatePaletteWidget();
+	
+	/** Get or Create new debug object tree widget */
+	TSharedRef<SPCGEditorGraphDebugObjectTree> GetOrCreateDebugObjectTreeWidget();
 
-	/** Create new palette widget */
-	TSharedRef<SPCGEditorGraphNodePalette> CreatePaletteWidget();
+	/** Get or Create new find widget */
+	TSharedRef<SPCGEditorGraphFind> GetOrCreateFindWidget();
 
-	/** Create new debug object tree widget */
-	TSharedRef<SPCGEditorGraphDebugObjectTree> CreateDebugObjectTreeWidget();
+	/** Get or Create new attributes widget */
+	TSharedRef<SPCGEditorGraphAttributeListView> GetOrCreateAttributesWidget(int32 Index);
 
-	/** Create new find widget */
-	TSharedRef<SPCGEditorGraphFind> CreateFindWidget();
+	/** Get or Create a new determinism tab widget */
+	TSharedRef<SPCGEditorGraphDeterminismListView> GetOrCreateDeterminismWidget();
 
-	/** Create new attributes widget */
-	TSharedRef<SPCGEditorGraphAttributeListView> CreateAttributesWidget(int32 Index);
+	/** Get or Create a new profiling tab widget */
+	TSharedRef<SPCGEditorGraphProfilingView> GetOrCreateProfilingWidget();
 
-	/** Create a new determinism tab widget */
-	TSharedRef<SPCGEditorGraphDeterminismListView> CreateDeterminismWidget();
+	/** Get or Create a new log capture tab widget */
+	TSharedRef<SPCGEditorGraphLogView> GetOrCreateLogWidget();
 
-	/** Create a new profiling tab widget */
-	TSharedRef<SPCGEditorGraphProfilingView> CreateProfilingWidget();
+	/** Get or Create a new node source editor tab widget */
+	TSharedRef<SPCGEditorNodeSource> GetOrCreateNodeSourceWidget();
 
-	/** Create a new log capture tab widget */
-	TSharedRef<SPCGEditorGraphLogView> CreateLogWidget();
+	/** Get or Create a new user graph parameters tab widget */
+	TSharedRef<SPCGEditorGraphUserParametersView> GetOrCreateGraphParamsWidget();
 
-	/** Create a new node source editor tab widget */
-	TSharedRef<SPCGEditorNodeSource> CreateNodeSourceWidget();
+	/** Get or Create a new details tab widget */
+	TSharedRef<SPCGEditorGraphDetailsView> GetOrCreatePropertyDetailsWidget(int32 Index);
 
-	/** Create a new user graph parameters tab widget */
-	TSharedRef<SPCGEditorGraphUserParametersView> CreateGraphParamsWidget();
+	/** Get or Create a new viewport tab widget */
+	TSharedRef<SPCGEditorViewport> GetOrCreateViewportWidget(int32 Index);
 
 	/** Called when the component inspected is generated/cleaned */
 	void OnSourceGenerated(IPCGGraphExecutionSource* InSource);
@@ -488,37 +548,20 @@ private:
 
 	void UpdateDefaultExecutionSource();
 
-	TSharedRef<SDockTab> SpawnTab_GraphEditor(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_PropertyDetails(const FSpawnTabArgs& Args, int PropertyDetailsIndex);
-	TSharedRef<SDockTab> SpawnTab_Palette(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_DebugObjectTree(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_Attributes(const FSpawnTabArgs& Args, int AttributesIndex);
-	TSharedRef<SDockTab> SpawnTab_Find(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_Determinism(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_Profiling(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_Log(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_NodeSource(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_UserParams(const FSpawnTabArgs& Args);
-	TSharedRef<SDockTab> SpawnTab_Viewport(const FSpawnTabArgs& Args, int ViewportIndex);
-
-	FText GetDetailsTabLabel(int DetailsIndex);
-	FText GetDetailsViewObjectName(int DetailsIndex);
-	FText GetAttributesTabLabel(int AttributesIndex);
-	FText GetViewportTabLabel(int ViewportIndex);
-
 	PCGEDITOR_API virtual TSharedRef<FTabManager::FLayout> GetDefaultLayout() const;
 
 	TSharedPtr<SGraphEditor> GraphEditorWidget;
-	TArray<TSharedPtr<SPCGEditorGraphDetailsView>> PropertyDetailsWidgets;
+	TSharedPtr<SPCGEditorGraphDetailsView> PropertyDetailsWidgets[PCGEditorTabs::NumPropertyDetailTabs];
 	TSharedPtr<SPCGEditorGraphNodePalette> PaletteWidget;
 	TSharedPtr<SPCGEditorGraphDebugObjectTree> DebugObjectTreeWidget;
 	TSharedPtr<SPCGEditorGraphFind> FindWidget;
-	TArray<TSharedPtr<SPCGEditorGraphAttributeListView>> AttributesWidgets;
+	TSharedPtr<SPCGEditorGraphAttributeListView> AttributesWidgets[PCGEditorTabs::NumAttributeTabs];
 	TSharedPtr<SPCGEditorGraphDeterminismListView> DeterminismWidget;
 	TSharedPtr<SPCGEditorGraphProfilingView> ProfilingWidget;
 	TSharedPtr<SPCGEditorGraphLogView> LogWidget;
 	TSharedPtr<SPCGEditorNodeSource> NodeSourceWidget;
 	TSharedPtr<SPCGEditorGraphUserParametersView> UserParamsWidget;
+	TSharedPtr<SPCGEditorViewport> ViewportWidgets[PCGEditorTabs::NumViewportTabs];
 
 	TSharedPtr<FUICommandList> GraphEditorCommands;
 
@@ -531,4 +574,7 @@ private:
 	// Keep track of the last execution status to be able to break infinite loop when a source is triggered to be generated by inspection
 	// aborted and re-triggered.
 	TOptional<TPair<const IPCGGraphExecutionSource*, EPCGGenerationStatus>> LastExecutionStatus;
+
+	/** Document manager for workflow tabs */
+	TSharedPtr<FDocumentTracker> DocumentManager;
 };
