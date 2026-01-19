@@ -3,9 +3,11 @@
 #include "NNEModelData.h"
 
 #include "NNE.h"
-#include "Serialization/CustomVersion.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/WeakInterfacePtr.h"
+#include "Serialization/CustomVersion.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NNEModelData)
 
@@ -18,6 +20,7 @@ namespace UE::NNE::ModelData
 		V2 = 2, // Re-arrange fields and store only ModelData in cooked assets
 		V3 = 3, // Adding AdditionalFileData
 		V4 = 4, // Support for > 2GB models
+		V5 = 5, // Adding RuntimeSettings
 		// New versions can be added above this line
 		VersionPlusOne,
 		Latest = VersionPlusOne - 1
@@ -48,37 +51,75 @@ namespace UE::NNE::ModelData
 		return RuntimesAsOneString;
 	}
 
-	inline TSharedPtr<UE::NNE::FSharedModelData> CreateModelData(const FString& RuntimeName, const FString& FileType, const TArray64<uint8>& FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform)
+	enum class ESerializationStatus : uint8
 	{
-		TWeakInterfacePtr<INNERuntime> NNERuntime = UE::NNE::GetRuntime<INNERuntime>(RuntimeName);
-		if (NNERuntime.IsValid())
+		Success = 0,
+		InvalidCustomVersion = 1,
+		NewerCustomVersion = 2,
+		SerializationError = 3,
+	};
+
+	ESerializationStatus DeserializeRuntimeSettings(TConstArrayView64<uint8> InSerializedData, UObject* ModelSetting)
+	{
+		FMemoryReaderView Reader(InSerializedData, /*bIsPersistent*/ true);
+		FCustomVersionContainer Versions;
+		TArray64<uint8> ObjectData;
+		Versions.Serialize(Reader, ECustomVersionSerializationFormat::Optimized);
+		Reader << ObjectData;
+		if (Reader.IsError() || !Reader.AtEnd())
 		{
-			INNERuntime::ECanCreateModelDataStatus CanCreateModelDataStatus = NNERuntime->CanCreateModelData(FileType, FileData, AdditionalFileData, FileId, TargetPlatform);
-			if (CanCreateModelDataStatus == INNERuntime::ECanCreateModelDataStatus::Ok)
+			return ESerializationStatus::SerializationError;
+		}
+		TArray<FCustomVersionDifference> Diffs = FCurrentCustomVersions::Compare(Versions.GetAllVersions(), *ModelSetting->GetFName().ToString());
+		for (FCustomVersionDifference Diff : Diffs)
+		{
+			if (Diff.Type == ECustomVersionDifference::Invalid)
 			{
-				return NNERuntime->CreateModelData(FileType, FileData, AdditionalFileData, FileId, TargetPlatform);
+				return ESerializationStatus::InvalidCustomVersion;
 			}
-			else if (CanCreateModelDataStatus == INNERuntime::ECanCreateModelDataStatus::FailFileIdNotSupported)
+			else if (Diff.Type == ECustomVersionDifference::Newer)
 			{
-				UE_LOG(LogNNE, Display, TEXT("Runtime %s does not support Filetype: %s, skipping the model data creation for model with id %s "), *RuntimeName, *FileType, *FileId.ToString(EGuidFormats::Digits).ToLower());
-			}
-			else
-			{
-				UE_LOG(LogNNE, Warning, TEXT("Runtime %s cannot create the model data with id %s (Filetype: %s)"), *RuntimeName, *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
+				return ESerializationStatus::NewerCustomVersion;
 			}
 		}
-		else
-		{
-			UE_LOG(LogNNE, Error, TEXT("No runtime '%s' found. Valid runtimes are: "), *RuntimeName);
-			TArray<FString> Runtimes = UE::NNE::GetAllRuntimeNames();
-			for (int32 i = 0; i < Runtimes.Num(); i++)
-			{
-				UE_LOG(LogNNE, Error, TEXT("- %s"), *Runtimes[i]);
-			}
-		}
-		return TSharedPtr<UE::NNE::FSharedModelData>();
+		FMemoryReaderView ObjectReader(ObjectData, /*bIsPersistent*/ true);
+		ObjectReader.SetCustomVersions(Versions);
+		ModelSetting->Serialize(ObjectReader);
+		return ObjectReader.IsError() || !ObjectReader.AtEnd() ? ESerializationStatus::SerializationError : ESerializationStatus::Success;
 	}
 
+	ESerializationStatus SerializeRuntimeSettings(UObject* ModelSetting, TArray64<uint8>& OutSerializedData)
+	{
+		TArray64<uint8> ObjectData;
+		FMemoryWriter64 ObjectWriter(ObjectData, /*bIsPersistent*/ true);
+		ModelSetting->Serialize(ObjectWriter);
+		if (ObjectWriter.IsError())
+		{
+			return ESerializationStatus::SerializationError;
+		}
+		FCustomVersionContainer Versions = ObjectWriter.GetCustomVersions();
+		FMemoryWriter64 Writer(OutSerializedData, /*bIsPersistent*/ true);
+		Versions.Serialize(Writer, ECustomVersionSerializationFormat::Optimized);
+		Writer << ObjectData;
+		return Writer.IsError() ? ESerializationStatus::SerializationError : ESerializationStatus::Success;
+	}
+
+	template<class Value> 
+	const FString* FindLongestKeyWithPrefix(const TMap<FString, Value>& Map, const FString& Prefix)
+	{
+		const FString* Result = nullptr;
+		int32 LongestLength = 0;
+		for (const auto& Element : Map)
+		{
+			const FString& Key = Element.Key;
+			if (Key.Len() > LongestLength && Key.StartsWith(Prefix, ESearchCase::CaseSensitive))
+			{
+				LongestLength = Key.Len();
+				Result = &Key;
+			}
+		}
+		return Result;
+	}
 } // UE::NNE::ModelData
 
 namespace UE::NNE
@@ -120,7 +161,7 @@ void UNNEModelData::Serialize(FArchive& Ar)
 		bool bWriteModelData = true;
 		if (Ar.IsCooking())
 		{
-			// Optimize storage: FileData and AdditionalFileData are not required anymore because we have the model and can cook it for every runtime
+			// Optimize storage: FileData, AdditionalFileData and RuntimeSettings are not required anymore because we have the model and can cook it for every runtime
 			TArray<FString> TmpTargetRuntimes;
 			Ar << TmpTargetRuntimes;
 			FString TmpFileType;
@@ -129,6 +170,8 @@ void UNNEModelData::Serialize(FArchive& Ar)
 			Ar << TmpFileData;
 			int32 NumAdditionalFileDataItems = 0;
 			Ar << NumAdditionalFileDataItems;
+			int32 NumRuntimeSettings = 0;
+			Ar << NumRuntimeSettings;
 			FGuid TmpGuid;
 			Ar << TmpGuid;
 
@@ -148,17 +191,9 @@ void UNNEModelData::Serialize(FArchive& Ar)
 					CookRuntimeNames.Append(GetTargetRuntimes());
 				}
 
-				TMap<FString, TConstArrayView64<uint8>> AdditionalFileDataView;
-				TSet<FString> Keys;
-				AdditionalFileData.GetKeys(Keys);
-				for (auto& Key : Keys)
-				{
-					AdditionalFileDataView.Emplace(Key, AdditionalFileData[Key]);
-				}
-
 				for (const FString& RuntimeName : CookRuntimeNames)
 				{
-					TSharedPtr<UE::NNE::FSharedModelData> SharedModelData = UE::NNE::ModelData::CreateModelData(RuntimeName, FileType, FileData, AdditionalFileDataView, FileId, Ar.GetArchiveState().CookingTarget());
+					TSharedPtr<UE::NNE::FSharedModelData> SharedModelData = CreateModelData(RuntimeName, Ar.GetArchiveState().CookingTarget());
 					if (SharedModelData.IsValid() && SharedModelData->GetView().Num() > 0)
 					{
 						ModelData.Add(RuntimeName, SharedModelData);
@@ -175,12 +210,18 @@ void UNNEModelData::Serialize(FArchive& Ar)
 
 			int32 NumAdditionalFileDataItems = AdditionalFileData.Num();
 			Ar << NumAdditionalFileDataItems;
-			TSet<FString> Keys;
-			AdditionalFileData.GetKeys(Keys);
-			for (auto& Key : Keys)
+			for (auto& Element : AdditionalFileData)
 			{
-				Ar << Key;
-				Ar << AdditionalFileData[Key];
+				Ar << Element.Key;
+				Ar << Element.Value;
+			}
+
+			int32 NumRuntimeSettings = RuntimeSettings.Num();
+			Ar << NumRuntimeSettings;
+			for (auto& Element : RuntimeSettings)
+			{
+				Ar << Element.Key;
+				Ar << Element.Value;
 			}
 
 			Ar << FileId;
@@ -222,6 +263,7 @@ void UNNEModelData::Serialize(FArchive& Ar)
 		TObjectPtr<class UAssetImportData> AssetImportData;
 		int32 NumItems = 0;
 		int32 NumAdditionalFileDataItems = 0;
+		int32 NumRuntimeSettings = 0;
 		FString Name;
 		uint32 MemoryAlignment = 0;
 		uint64 DataSize = 0;
@@ -230,7 +272,8 @@ void UNNEModelData::Serialize(FArchive& Ar)
 		void* RawData = nullptr;
 		int32 Index = 0;
 
-		switch (Ar.CustomVer(UE::NNE::ModelData::GUID))
+		const int32 Version = Ar.CustomVer(UE::NNE::ModelData::GUID);
+		switch (Version)
 		{
 		case UE::NNE::ModelData::Version::V0:
 			TargetRuntimes.Empty();
@@ -339,6 +382,39 @@ void UNNEModelData::Serialize(FArchive& Ar)
 			}
 			break;
 
+		case UE::NNE::ModelData::Version::V5:
+			Ar << TargetRuntimes;
+			Ar << FileType;
+			Ar << FileData;
+			Ar << NumAdditionalFileDataItems;
+			AdditionalFileData.Empty();
+			for (Index = 0; Index < NumAdditionalFileDataItems; Index++)
+			{
+				Ar << Name;
+				Ar << Data;
+				AdditionalFileData.Add(Name, Data);
+			}
+			Ar << NumRuntimeSettings;
+			RuntimeSettings.Reset();
+			for (Index = 0; Index < NumRuntimeSettings; Index++)
+			{
+				Ar << Name;
+				Ar << Data;
+				RuntimeSettings.Add(Name, Data);
+			}
+			Ar << FileId;
+			Ar << NumItems;
+			for (Index = 0; Index < NumItems; Index++)
+			{
+				Ar << Name;
+				Ar << MemoryAlignment;
+				Ar << DataSize;
+				RawData = FMemory::Malloc(DataSize, MemoryAlignment);
+				Ar.Serialize(RawData, DataSize);
+				ModelData.Add(Name, MakeShared<UE::NNE::FSharedModelData>(FSharedBuffer::TakeOwnership(RawData, DataSize, FMemory::Free), MemoryAlignment));
+			}
+			break;
+
 		default:
 			UE_LOG(LogNNE, Error, TEXT("Unknown asset version %d: Deserialisation failed, please reimport the original model."), Ar.CustomVer(UE::NNE::ModelData::GUID));
 			break;
@@ -354,8 +430,9 @@ void UNNEModelData::Init(const FString& Type, TConstArrayView64<uint8> Buffer, c
 	AdditionalFileData.Empty();
 	for (auto& Element : AdditionalBuffers)
 	{
-		AdditionalFileData.Emplace(Element.Key, AdditionalBuffers[Element.Key]);
+		AdditionalFileData.Emplace(Element.Key, Element.Value);
 	}
+	RuntimeSettings.Empty();
 	FPlatformMisc::CreateGuid(FileId);
 	ModelData.Empty();
 }
@@ -406,6 +483,103 @@ void UNNEModelData::ClearFileDataAndFileType()
 	AdditionalFileData.Empty();
 }
 
+UNNEModelData::EDeserializeRuntimeSettings UNNEModelData::DeserializeRuntimeSettings(const TMap<FString, TConstArrayView64<uint8>>& InAdditionalFileData, UObject& InOutSettings)
+{
+	using namespace UE::NNE::ModelData;
+	
+	if (const FString* Key = FindLongestKeyWithPrefix(InAdditionalFileData, RuntimeSettingsKeyPrefix))
+	{
+		ESerializationStatus Status = UE::NNE::ModelData::DeserializeRuntimeSettings(InAdditionalFileData[*Key], &InOutSettings);
+		switch (Status)
+		{
+			case ESerializationStatus::Success:
+				return EDeserializeRuntimeSettings::Success;
+			case ESerializationStatus::InvalidCustomVersion:
+				return EDeserializeRuntimeSettings::InvalidCustomVersion;
+			case ESerializationStatus::NewerCustomVersion:
+				return EDeserializeRuntimeSettings::NewerCustomVersion;
+			case ESerializationStatus::SerializationError:
+				return EDeserializeRuntimeSettings::SerializationError;
+			default:
+				checkNoEntry();
+				return EDeserializeRuntimeSettings::SerializationError;
+		}
+	}
+	return EDeserializeRuntimeSettings::Success;
+}
+
+UNNEModelData::EGetRuntimeSettingsStatus UNNEModelData::GetRuntimeSettings(const FString& InRuntimeName, UObject*& OutSettings) const
+{
+	check(!InRuntimeName.IsEmpty());
+
+	using namespace UE::NNE::ModelData;
+
+	TWeakInterfacePtr<INNERuntime> Runtime = UE::NNE::GetRuntime(InRuntimeName);
+	if (!Runtime.IsValid())
+	{
+		return EGetRuntimeSettingsStatus::RuntimeNotFound;
+	}
+	UObject* DefaultSetting = Runtime.Get()->CreateDefaultRuntimeSettings();
+	if (!DefaultSetting)
+	{
+		return EGetRuntimeSettingsStatus::RuntimeUnsupported;
+	}
+	if (const TArray64<uint8>* Data = RuntimeSettings.Find(InRuntimeName))
+	{
+		ESerializationStatus Status = UE::NNE::ModelData::DeserializeRuntimeSettings(*Data, DefaultSetting);
+		if (Status != ESerializationStatus::Success)
+		{
+			switch (Status)
+			{
+				case ESerializationStatus::InvalidCustomVersion:
+					return EGetRuntimeSettingsStatus::InvalidCustomVersion;
+				case ESerializationStatus::NewerCustomVersion:
+					return EGetRuntimeSettingsStatus::NewerCustomVersion;
+				case ESerializationStatus::SerializationError:
+					return EGetRuntimeSettingsStatus::SerializationError;
+				default:
+					checkNoEntry();
+					return EGetRuntimeSettingsStatus::SerializationError;
+			}
+		}
+	}
+	OutSettings = DefaultSetting;
+	return EGetRuntimeSettingsStatus::Success;
+}
+
+UNNEModelData::ESetRuntimeSettingsStatus UNNEModelData::SetRuntimeSettings(const FString& InRuntimeName, UObject& InSettings)
+{
+	check(!InRuntimeName.IsEmpty());
+
+	using namespace UE::NNE::ModelData;
+
+	TWeakInterfacePtr<INNERuntime> Runtime = UE::NNE::GetRuntime(InRuntimeName);
+	if (!Runtime.IsValid())
+	{
+		return ESetRuntimeSettingsStatus::RuntimeNotFound;
+	}
+	UObject* DefaultSetting = Runtime.Get()->CreateDefaultRuntimeSettings();
+	if (!DefaultSetting)
+	{
+		return ESetRuntimeSettingsStatus::RuntimeUnsupported;
+	}
+	if (DefaultSetting->GetClass() != InSettings.GetClass())
+	{
+		return ESetRuntimeSettingsStatus::WrongSettingType;
+	}
+	TArray64<uint8> SerializedSetting;
+	ESerializationStatus Status = SerializeRuntimeSettings(&InSettings, SerializedSetting);
+	if(Status != ESerializationStatus::Success)
+	{
+		check(Status == ESerializationStatus::SerializationError);
+		return ESetRuntimeSettingsStatus::SerializationError;
+	}
+	RuntimeSettings.Add(InRuntimeName, SerializedSetting);
+	// Invalidate model data cache
+	ModelData.Remove(InRuntimeName);
+	return ESetRuntimeSettingsStatus::Success;
+}
+
 FGuid UNNEModelData::GetFileId() const
 {
 	return FileId;
@@ -426,8 +600,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNEModelData::GetModelData(const FString&
 	}
 
 	// Check if we have a local cache hit
-	TSharedPtr<UE::NNE::FSharedModelData>* LocalDataPtr = ModelData.Find(RuntimeName);
-	if (LocalDataPtr)
+	if (TSharedPtr<UE::NNE::FSharedModelData>* LocalDataPtr = ModelData.Find(RuntimeName))
 	{
 		return *LocalDataPtr;
 	}
@@ -439,16 +612,8 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNEModelData::GetModelData(const FString&
 		return TSharedPtr<UE::NNE::FSharedModelData>();
 	}
 
-	TMap<FString, TConstArrayView64<uint8>> AdditionalFileDataView;
-	TSet<FString> Keys;
-	AdditionalFileData.GetKeys(Keys);
-	for (auto& Key : Keys)
-	{
-		AdditionalFileDataView.Emplace(Key, AdditionalFileData[Key]);
-	}
-
 	// Try to create the model
-	TSharedPtr<UE::NNE::FSharedModelData> CreatedData = UE::NNE::ModelData::CreateModelData(RuntimeName, FileType, FileData, AdditionalFileDataView, FileId, nullptr);
+	TSharedPtr<UE::NNE::FSharedModelData> CreatedData = CreateModelData(RuntimeName, nullptr);
 	if (!CreatedData.IsValid() || CreatedData->GetView().Num() < 1)
 	{
 		return TSharedPtr<UE::NNE::FSharedModelData>();
@@ -463,4 +628,55 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNEModelData::GetModelData(const FString&
 void UNNEModelData::ClearModelData()
 {
 	ModelData.Empty();
+}
+
+TSharedPtr<UE::NNE::FSharedModelData> UNNEModelData::CreateModelData(const FString& RuntimeName, const ITargetPlatform* TargetPlatform) const
+{
+	TWeakInterfacePtr<INNERuntime> NNERuntime = UE::NNE::GetRuntime<INNERuntime>(RuntimeName);
+	if (NNERuntime.IsValid())
+	{
+		TMap<FString, TConstArrayView64<uint8>> AdditionalFileDataView;
+		for (auto& Element : AdditionalFileData)
+		{
+			AdditionalFileDataView.Emplace(Element.Key, Element.Value);
+		}
+		if (const TArray64<uint8>* Settings = RuntimeSettings.Find(RuntimeName))
+		{
+			if (const FString* LongestKey = UE::NNE::ModelData::FindLongestKeyWithPrefix(AdditionalFileDataView, RuntimeSettingsKeyPrefix))
+			{
+				FString Key;
+				Key.Reserve(LongestKey->Len() + 1);
+				Key = *LongestKey;
+				Key.AppendChar(TEXT('_'));
+				AdditionalFileDataView.Add(Key, *Settings);
+			}
+			else
+			{
+				AdditionalFileDataView.Add(RuntimeSettingsKeyPrefix, *Settings);
+			}
+		}
+		INNERuntime::ECanCreateModelDataStatus CanCreateModelDataStatus = NNERuntime->CanCreateModelData(FileType, FileData, AdditionalFileDataView, FileId, TargetPlatform);
+		if (CanCreateModelDataStatus == INNERuntime::ECanCreateModelDataStatus::Ok)
+		{
+			return NNERuntime->CreateModelData(FileType, FileData, AdditionalFileDataView, FileId, TargetPlatform);
+		}
+		else if (CanCreateModelDataStatus == INNERuntime::ECanCreateModelDataStatus::FailFileIdNotSupported)
+		{
+			UE_LOG(LogNNE, Display, TEXT("Runtime %s does not support Filetype: %s, skipping the model data creation for model with id %s "), *RuntimeName, *FileType, *FileId.ToString(EGuidFormats::Digits).ToLower());
+		}
+		else
+		{
+			UE_LOG(LogNNE, Warning, TEXT("Runtime %s cannot create the model data with id %s (Filetype: %s)"), *RuntimeName, *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
+		}
+	}
+	else
+	{
+		UE_LOG(LogNNE, Error, TEXT("No runtime '%s' found. Valid runtimes are: "), *RuntimeName);
+		TArray<FString> Runtimes = UE::NNE::GetAllRuntimeNames();
+		for (int32 i = 0; i < Runtimes.Num(); i++)
+		{
+			UE_LOG(LogNNE, Error, TEXT("- %s"), *Runtimes[i]);
+		}
+	}
+	return TSharedPtr<UE::NNE::FSharedModelData>();
 }

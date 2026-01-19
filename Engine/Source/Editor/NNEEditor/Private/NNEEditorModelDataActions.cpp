@@ -2,6 +2,7 @@
 
 #include "NNEEditorModelDataActions.h"
 
+#include "NNE.h"
 #include "NNEEditorModelDataEditorToolkit.h"
 #include "NNEModelData.h"
 
@@ -32,13 +33,22 @@ namespace UE::NNEEditor::Private
 
 	void FModelDataAssetTypeActions::OpenAssetEditor(const TArray<UObject*>& InObjects, TSharedPtr<class IToolkitHost> EditWithinLevelEditor)
 	{
-		for (UObject* Obj : InObjects)
+		TArray<UNNEModelData*> Models;
+		for (UObject* Object : InObjects)
 		{
-			UNNEModelData* ModelData = Cast<UNNEModelData>(Obj);
-			if (ModelData != nullptr)
+			UNNEModelData* Model = Cast<UNNEModelData>(Object);
+			if (Model)
 			{
-				MakeShared<FModelDataEditorToolkit>()->InitEditor(ModelData);
+				Models.Add(Model);
 			}
+			else
+			{
+				UE_LOG(LogNNE, Warning, TEXT("Casting asset to UNNEModelData failed"));
+			}
+		}
+		if (!Models.IsEmpty())
+		{
+			MakeShared<FModelDataEditorToolkit>()->InitEditor(Models);
 		}
 	}
 
