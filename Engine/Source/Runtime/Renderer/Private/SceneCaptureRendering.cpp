@@ -1379,12 +1379,14 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 			SceneRendererCreationFlags |= ESceneRendererCreationFlags::CaptureSceneColor;
 		}
 
-		// Copy temporal AA related settings for main view camera scene capture, to match jitter.  Don't match if the resolution divisor is set,
+		// Copy temporal AA related settings for main view camera scene capture, to match jitter.  Don't match if resolution differs from main view,
 		// if it's set to ignore screen percentage, or if it's final color, which will run its own AA.  For custom render passes (handled above),
 		// computed jitter results are copied from the main view later in FSceneRenderer::PrepareViewStateForVisibility, but this doesn't work
 		// for regular scene captures, because they run in a separate scene renderer before the main view, where the main view's results haven't
 		// been computed yet.
-		if ((CaptureComponent->ShouldRenderWithMainViewCamera() && CaptureComponent->MainViewFamily &&
+		if ((CaptureComponent->MainViewFamily &&
+			CaptureComponent->ShouldRenderWithMainViewCamera() &&
+			CaptureComponent->ShouldRenderWithMainViewResolution() &&
 			CaptureComponent->MainViewResolutionDivisor.X <= 1 && CaptureComponent->MainViewResolutionDivisor.Y <= 1 && !CaptureComponent->ShouldIgnoreScreenPercentage() &&
 			CaptureComponent->CaptureSource != ESceneCaptureSource::SCS_FinalColorLDR &&
 			CaptureComponent->CaptureSource != ESceneCaptureSource::SCS_FinalColorHDR &&
