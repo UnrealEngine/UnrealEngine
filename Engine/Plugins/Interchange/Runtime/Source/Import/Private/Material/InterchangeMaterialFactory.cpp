@@ -1061,7 +1061,9 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFactory::BeginIm
 							if(ParentPath == PreviousParentPath)
 							{
 								SetupReimportedMaterialInstance(*MaterialInstance, *Arguments.NodeContainer, *MaterialInstanceFactoryNode, *PreviousNode);
-								MaterialInstance->UpdateStaticPermutation();
+								FStaticParameterSet StaticParameters;
+								MaterialInstance->GetStaticParameterValues(StaticParameters);
+								MaterialInstance->UpdateStaticPermutation(StaticParameters);
 								bApplyPipelineProperties = false;
 							}
 						}
@@ -1447,6 +1449,11 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 						{
 							Material->DisplacementScaling.Center = DisplacementCenter;
 						}
+
+						if (float DisplacementMagnitude; MaterialFactoryNode->GetCustomDisplacementMagnitude(DisplacementMagnitude))
+						{
+							Material->DisplacementScaling.Magnitude = DisplacementMagnitude;
+						}
 					}
 				}
 			}
@@ -1469,6 +1476,33 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 					if(FExpressionInput* OcclusionInput = Material->GetExpressionInputForProperty(MP_AmbientOcclusion))
 					{
 						OcclusionExpression->ConnectExpression(OcclusionInput, GetOutputIndex(*OcclusionExpression, OutputName));
+					}
+				}
+			}
+		}
+
+		// Refraction
+		if (UInterchangeShaderPortsAPI::HasInput(MaterialFactoryNode, Common::Parameters::Refraction))
+		{
+			FString ExpressionNodeUid;
+			FString OutputName;
+
+			UInterchangeShaderPortsAPI::GetInputConnection(MaterialFactoryNode, Common::Parameters::Refraction.ToString(), ExpressionNodeUid, OutputName);
+
+			const UInterchangeMaterialExpressionFactoryNode* Refraction = Cast<UInterchangeMaterialExpressionFactoryNode>(Arguments.NodeContainer->GetNode(ExpressionNodeUid));
+
+			if (Refraction)
+			{
+				const UInterchangeMaterialExpressionFactoryNode* RefractionNode = Cast<UInterchangeMaterialExpressionFactoryNode>(Arguments.NodeContainer->GetNode(ExpressionNodeUid));
+
+				if (RefractionNode)
+				{
+					if (UMaterialExpression* RefractionExpression = Builder.CreateExpressionsForNode(*RefractionNode))
+					{
+						if (FExpressionInput* RefractionInput = Material->GetExpressionInputForProperty(MP_Refraction))
+						{
+							RefractionExpression->ConnectExpression(RefractionInput, GetOutputIndex(*RefractionExpression, OutputName));
+						}
 					}
 				}
 			}
@@ -1949,6 +1983,11 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 						if (float DisplacementCenter; MaterialFactoryNode->GetCustomDisplacementCenter(DisplacementCenter))
 						{
 							Material->DisplacementScaling.Center = DisplacementCenter;
+						}
+
+						if (float DisplacementMagnitude; MaterialFactoryNode->GetCustomDisplacementMagnitude(DisplacementMagnitude))
+						{
+							Material->DisplacementScaling.Magnitude = DisplacementMagnitude;
 						}
 					}
 				}
