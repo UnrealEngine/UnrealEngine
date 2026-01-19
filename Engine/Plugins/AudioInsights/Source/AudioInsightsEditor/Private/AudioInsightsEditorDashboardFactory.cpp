@@ -744,6 +744,7 @@ namespace UE::Audio::Insights
 						if (AudioInsightsEditorSettings)
 						{
 							AudioInsightsEditorSettings->bOnlyTraceAudioChannels = NewState == ECheckBoxState::Checked;
+							AudioInsightsEditorSettings->SaveConfig();
 
 							IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
 							TraceModule.OnOnlyTraceAudioChannelsStateChanged(AudioInsightsEditorSettings->bOnlyTraceAudioChannels);
