@@ -1279,7 +1279,8 @@ namespace uba
 			writer.WriteBool(m.isSystem);
 			writer.WriteCasKey(casKey);
 			#if PLATFORM_MAC
-			writer.WriteU32(m.minOsVersion);
+			if (!isClientLinux)
+				writer.WriteU32(m.minOsVersion);
 			#endif
 		}
 
