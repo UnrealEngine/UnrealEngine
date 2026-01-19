@@ -98,6 +98,12 @@ namespace UE::Private
 		TEXT("BP.bLogExplicitCompilationRequests"), bLogExplicitCompilationRequests,
 		TEXT("If true, CompileBlueprint will emit a log indicating the class getting recompiled."),
 		ECVF_Default);
+
+	static bool ExternalDataLayerAssetCopyPropertyFilter(FProperty& Property, UObject& Object)
+	{
+		static FName ExternalDataLayerAssetPropertyName(AActor::GetExternalDataLayerAssetPropertyName());
+		return !Object.IsA<AActor>() || (Property.GetFName() != ExternalDataLayerAssetPropertyName);
+	};
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -1544,7 +1550,8 @@ UBlueprint* FKismetEditorUtilities::CreateBlueprintFromActor(const FName Bluepri
 			if (NewBlueprint->GeneratedClass != nullptr)
 			{
 				AActor* CDO = CastChecked<AActor>(NewBlueprint->GeneratedClass->GetDefaultObject());
-				const EditorUtilities::ECopyOptions::Type CopyOptions = (EditorUtilities::ECopyOptions::Type)(EditorUtilities::ECopyOptions::OnlyCopyEditOrInterpProperties | EditorUtilities::ECopyOptions::PropagateChangesToArchetypeInstances | EditorUtilities::ECopyOptions::SkipInstanceOnlyProperties);
+				const EditorUtilities::ECopyOptions::Type CopyOptionFlags = (EditorUtilities::ECopyOptions::Type)(EditorUtilities::ECopyOptions::OnlyCopyEditOrInterpProperties | EditorUtilities::ECopyOptions::PropagateChangesToArchetypeInstances | EditorUtilities::ECopyOptions::SkipInstanceOnlyProperties);
+				const EditorUtilities::FCopyOptions CopyOptions(CopyOptionFlags, UE::Private::ExternalDataLayerAssetCopyPropertyFilter); // Don't allow to copy ExternalDataLayerAsset property to NewBlueprint
 				EditorUtilities::CopyActorProperties(Actor, CDO, CopyOptions);
 
 				if (USceneComponent* DstSceneRoot = CDO->GetRootComponent())
@@ -2200,7 +2207,8 @@ int32 FKismetEditorUtilities::ApplyInstanceChangesToBlueprint(AActor* Actor)
 				AActor* BlueprintCDO = Actor->GetClass()->GetDefaultObject<AActor>();
 				if (BlueprintCDO != NULL)
 				{
-					const EditorUtilities::ECopyOptions::Type CopyOptions = (EditorUtilities::ECopyOptions::Type)(EditorUtilities::ECopyOptions::OnlyCopyEditOrInterpProperties | EditorUtilities::ECopyOptions::PropagateChangesToArchetypeInstances | EditorUtilities::ECopyOptions::SkipInstanceOnlyProperties);
+					const EditorUtilities::ECopyOptions::Type CopyOptionFlags = (EditorUtilities::ECopyOptions::Type)(EditorUtilities::ECopyOptions::OnlyCopyEditOrInterpProperties | EditorUtilities::ECopyOptions::PropagateChangesToArchetypeInstances | EditorUtilities::ECopyOptions::SkipInstanceOnlyProperties);
+					const EditorUtilities::FCopyOptions CopyOptions(CopyOptionFlags, UE::Private::ExternalDataLayerAssetCopyPropertyFilter); // Don't allow to copy ExternalDataLayerAsset property to BlueprintCDO
 					NumChangedProperties = EditorUtilities::CopyActorProperties(Actor, BlueprintCDO, CopyOptions);
 					if (Actor->GetInstanceComponents().Num() > 0)
 					{

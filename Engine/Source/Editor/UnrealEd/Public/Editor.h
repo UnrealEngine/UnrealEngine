@@ -833,7 +833,10 @@ namespace EditorUtilities
 	struct FCopyOptions
 	{
 		/** Implicit construction for an options enumeration */
-		FCopyOptions(const ECopyOptions::Type InFlags) : Flags(InFlags) {}
+		FCopyOptions(const ECopyOptions::Type InFlags, TFunction<bool(FProperty&, UObject&)> InPropertyFilter = TFunction<bool(FProperty&, UObject&)>()) 
+			: Flags(InFlags)
+			, PropertyFilter(InPropertyFilter)
+		{}
 
 		/** Check whether we can copy the specified property */
 		bool CanCopyProperty(FProperty& Property, UObject& Object) const
