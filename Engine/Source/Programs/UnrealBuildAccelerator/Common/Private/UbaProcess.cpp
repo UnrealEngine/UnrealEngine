@@ -2222,6 +2222,8 @@ namespace uba
 				detoursVar.Append("LD_PRELOAD=").Append(detoursLib);
 #else
 				detoursVar.Append("DYLD_INSERT_LIBRARIES=").Append(detoursLib);
+				if (m_runningRemote)
+					ldLibraryPath.Append(TCV("DYLD_LIBRARY_PATH=")).AppendDir(realApplication); // This is needed in case @rpath is "wrong" so it wants to resolve dylibs outside of own directory
 #endif
 
 				processVar.Append("UBA_SESSION_PROCESS=").AppendValue(getpid());
