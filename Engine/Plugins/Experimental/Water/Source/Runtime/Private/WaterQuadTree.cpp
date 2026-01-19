@@ -614,7 +614,7 @@ void FWaterQuadTree::Unlock(bool bPruneRedundantNodes)
 			int32 NumElements = 0;
 		};
 		
-		FQueue Queue(GetMaxLeafCount());
+		FQueue Queue(FMath::Max(NodeData.Nodes.Num(), 1));
 		uint32 NextBreadthFirstIndex = 0;
 		
 		check(BreadthFirstOrder.IsEmpty());
@@ -631,7 +631,7 @@ void FWaterQuadTree::Unlock(bool bPruneRedundantNodes)
 
 			for (uint32 ChildIndex : Node.Children)
 			{
-				if (ChildIndex > 0)
+				if (ChildIndex > 0 && ensure(NodeData.Nodes.IsValidIndex(ChildIndex)))
 				{
 					Queue.Add(ChildIndex);
 				}
