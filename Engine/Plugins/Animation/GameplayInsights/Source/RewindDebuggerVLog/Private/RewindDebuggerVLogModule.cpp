@@ -2,9 +2,10 @@
 
 #include "RewindDebuggerVLogModule.h"
 
-#include "VisualLogTrack.h"
-#include "Modules/ModuleManager.h"
 #include "Features/IModularFeatures.h"
+#include "Modules/ModuleManager.h"
+#include "VisualLogger/VisualLoggerTypes.h"
+#include "VisualLogTrack.h"
 
 #define LOCTEXT_NAMESPACE "RewindDebuggerVLogModule"
 
