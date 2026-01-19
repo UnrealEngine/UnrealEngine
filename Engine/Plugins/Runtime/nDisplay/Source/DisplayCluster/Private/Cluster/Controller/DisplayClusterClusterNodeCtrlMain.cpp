@@ -287,7 +287,7 @@ EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlMain::GetTimeData(double
 	return EDisplayClusterCommResult::InternalError;
 }
 
-EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlMain::GetObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)
+EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlMain::GetObjectsData(EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData)
 {
 	IPDisplayClusterClusterManager* const ClusterMgr = GDisplayCluster->GetPrivateClusterMgr();
 
@@ -329,7 +329,7 @@ EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlMain::GetEventsData(TArr
 	return EDisplayClusterCommResult::InternalError;
 }
 
-EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlMain::GetNativeInputData(TMap<FString, FString>& OutNativeInputData)
+EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlMain::GetNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData)
 {
 	IPDisplayClusterClusterManager* const ClusterMgr = GDisplayCluster->GetPrivateClusterMgr();
 

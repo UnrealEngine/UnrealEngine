@@ -109,8 +109,8 @@ public:
 	// Sync objects
 	virtual void SyncObjects(EDisplayClusterSyncGroup SyncGroup) override;
 	virtual void CacheObjects(EDisplayClusterSyncGroup SyncGroup) override;
-	virtual void ExportObjectsData(const EDisplayClusterSyncGroup InSyncGroup,       TMap<FString, FString>& OutObjectsData) override;
-	virtual void ImportObjectsData(const EDisplayClusterSyncGroup InSyncGroup, const TMap<FString, FString>& InObjectsData) override;
+	virtual void ExportObjectsData(const EDisplayClusterSyncGroup InSyncGroup,       TMap<FString, TArray<uint8>>& OutObjectsData) override;
+	virtual void ImportObjectsData(const EDisplayClusterSyncGroup InSyncGroup, const TMap<FString, TArray<uint8>>& InObjectsData) override;
 
 	// Sync cluster events
 	virtual void SyncEvents()  override;
@@ -119,8 +119,8 @@ public:
 	virtual void ImportEventsData(const TArray<TSharedPtr<FDisplayClusterClusterEventJson>>& InJsonEvents, const TArray<TSharedPtr<FDisplayClusterClusterEventBinary>>& InBinaryEvents) override;
 
 	// Sync native input
-	virtual void ExportNativeInputData(TMap<FString, FString>& OutNativeInputData) override;
-	virtual void ImportNativeInputData(TMap<FString, FString>& InNativeInputData) override;
+	virtual void ExportNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData) override;
+	virtual void ImportNativeInputData(TMap<FString, TArray<uint8>>& InNativeInputData) override;
 
 	//~ End IPDisplayClusterClusterManager
 
@@ -242,11 +242,11 @@ private:
 	mutable FCriticalSection ObjectsToSyncCS;
 	// Sync objects - replication
 	TMap<EDisplayClusterSyncGroup, FEvent*> ObjectsToSyncCacheReadySignals;
-	TMap<EDisplayClusterSyncGroup, TMap<FString, FString>> ObjectsToSyncCache;
+	TMap<EDisplayClusterSyncGroup, TMap<FString, TArray<uint8>>> ObjectsToSyncCache;
 
 	// Native input - replication
 	FEventRef NativeInputCacheReadySignal{ EEventMode::ManualReset };
-	TMap<FString, FString> NativeInputCache;
+	TMap<FString, TArray<uint8>> NativeInputCache;
 
 	// JSON events
 	TMap<bool, TMap<FString, TSharedPtr<FDisplayClusterClusterEventJson>>> ClusterEventsJson;

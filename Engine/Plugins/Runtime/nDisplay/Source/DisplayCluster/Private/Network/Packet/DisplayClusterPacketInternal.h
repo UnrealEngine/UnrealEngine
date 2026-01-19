@@ -3,11 +3,12 @@
 #pragma once
 
 #include "Network/Packet/IDisplayClusterPacket.h"
-#include "Network/DisplayClusterNetworkTypes.h"
-#include "Misc/DisplayClusterTypesConverter.h"
+#include "IDisplayClusterSerializable.h"
 
-class FMemoryWriter;
-class FMemoryReader;
+#include "Misc/DisplayClusterTypesConverter.h"
+#include "Network/DisplayClusterNetworkTypes.h"
+
+class FArchive;
 class FDisplayClusterSocketOperations;
 
 
@@ -16,6 +17,7 @@ class FDisplayClusterSocketOperations;
  */
 class FDisplayClusterPacketInternal
 	: public IDisplayClusterPacket
+	, public IDisplayClusterSerializable
 {
 public:
 	FDisplayClusterPacketInternal()
@@ -109,41 +111,37 @@ public:
 	}
 
 	// Set all text arguments to a specified section
-	void SetTextArgs(const FString& SectionName, const TMap<FString, FString>& Data)
+	void SetTextArgs(const FString& SectionName, TMap<FString, FString> Data)
 	{
-		TextArguments.Emplace(SectionName, Data);
+		TextArguments.Emplace(SectionName, MoveTemp(Data));
 	}
 
 public:
 	// Get specific binary argument from the packet
-	bool GetBinArg(const FString& SectionName, const FString& ArgName, TArray<uint8>& ArgVal)
-	{
-		const TMap<FString, TArray<uint8>>* Section = BinaryArguments.Find(SectionName);
-		if (!Section)
-		{
-			return false;
-		}
-
-		const TArray<uint8>* Value = Section->Find(ArgName);
-		if (!Value)
-		{
-			return false;
-		}
-
-		ArgVal = *Value;
-		return true;
-	}
-
-	// Set new binary argument to the packet
-	void SetBinArg(const FString& SectionName, const FString& ArgName, const TArray<uint8>& ArgVal)
+	bool GetBinArg(const FString& SectionName, const FString& ArgName, TArray<uint8>& ArgVal, bool bKeepData = false)
 	{
 		TMap<FString, TArray<uint8>>* Section = BinaryArguments.Find(SectionName);
 		if (!Section)
 		{
-			Section = &BinaryArguments.Emplace(SectionName);
+			return false;
 		}
 
-		Section->Emplace(ArgName, ArgVal);
+		if (bKeepData)
+		{
+			const TArray<uint8>* Value = Section->Find(ArgName);
+			ArgVal = Value ? *Value : TArray<uint8>();
+			return Value != nullptr;
+		}
+		else
+		{
+			return Section->RemoveAndCopyValue(ArgName, ArgVal);
+		}
+	}
+
+	// Set new binary argument to the packet
+	void SetBinArg(const FString& SectionName, const FString& ArgName, TArray<uint8> ArgVal)
+	{
+		BinaryArguments.FindOrAdd(SectionName).Emplace(ArgName, MoveTemp(ArgVal));
 	}
 
 	// Remove binary argument
@@ -157,16 +155,25 @@ public:
 	}
 
 	// Get all binary arguments of a specified section
-	const TMap<FString, TArray<uint8>> GetBinArgs(const FString& SectionName)
+	TMap<FString, TArray<uint8>> GetBinArgs(const FString& SectionName, bool bKeepData = false)
 	{
-		const TMap<FString, TArray<uint8>>* Section = BinaryArguments.Find(SectionName);
-		return Section ? *Section : TMap<FString, TArray<uint8>>();
+		if (bKeepData)
+		{
+			TMap<FString, TArray<uint8>>* Section = BinaryArguments.Find(SectionName);
+			return Section ? *Section : TMap<FString, TArray<uint8>>();
+		}
+		else
+		{
+			TMap<FString, TArray<uint8>> SectionData;
+			BinaryArguments.RemoveAndCopyValue(SectionName, SectionData);
+			return MoveTemp(SectionData);
+		}
 	}
 
 	// Set all binary arguments to a specified section
-	void SetBinArgs(const FString& SectionName, const TMap<FString, TArray<uint8>>& Data)
+	void SetBinArgs(const FString& SectionName, TMap<FString, TArray<uint8>> Data)
 	{
-		BinaryArguments.Emplace(SectionName, Data);
+		BinaryArguments.Emplace(SectionName, MoveTemp(Data));
 	}
 
 public:
@@ -192,22 +199,15 @@ public:
 		}
 		else
 		{
-			TArray<FString>* Objects = TextObjects.Find(SectionName);
-			OutObjects = (Objects ? MoveTemp(*Objects) : TArray<FString>());
+			TextObjects.RemoveAndCopyValue(SectionName, OutObjects);
 		}
 	}
 
 public:
 	// Adds a binary object to the packet
-	void AddBinObject(const FString& SectionName, const TArray<uint8>& Object)
+	void AddBinObject(const FString& SectionName, TArray<uint8> Object)
 	{
-		TArray<TArray<uint8>>* Section = BinaryObjects.Find(SectionName);
-		if (!Section)
-		{
-			Section = &BinaryObjects.Emplace(SectionName);
-		}
-
-		Section->Add(Object);
+		BinaryObjects.FindOrAdd(SectionName).Add(MoveTemp(Object));
 	}
 
 	// Get all binary objects
@@ -220,23 +220,25 @@ public:
 		}
 		else
 		{
-			TArray<TArray<uint8>>* Objects = BinaryObjects.Find(SectionName);
-			OutObjects = (Objects ? MoveTemp(*Objects) : TArray<TArray<uint8>>());
+			BinaryObjects.RemoveAndCopyValue(SectionName, OutObjects);
 		}
 	}
 
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterPacket
-	//////////////////////////////////////////////////////////////////////////////////////////////
+
+	//~ Begin IDisplayClusterPacket
 	virtual bool SendPacket(FDisplayClusterSocketOperations& SocketOps) override;
 	virtual bool RecvPacket(FDisplayClusterSocketOperations& SocketOps) override;
 	virtual FString ToLogString(bool bDetailed = false) const override;
+	//~ End IDisplayClusterPacket
+
+public:
+
+	//~ Begin IDisplayClusterSerializable
+	virtual void SerializeDC(FArchive& Ar) override;
+	//~ End IDisplayClusterSerializable
 
 protected:
-	// Serialization
-	bool Serialize(FMemoryWriter& Arch);
-	bool Deserialize(FMemoryReader& Arch);
 
 	// Text representation of the whole meessage
 	FString ToString() const;

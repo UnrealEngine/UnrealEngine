@@ -45,9 +45,7 @@ public:
 	virtual bool IsActive() const override;
 	virtual FString GetSyncId() const override;
 	virtual bool IsDirty() const override { return true; };
-	virtual void ClearDirty() override {};
-	virtual FString SerializeToString() const override;
-	virtual bool DeserializeFromString(const FString& Ar) override;
+	virtual void SerializeDC(FArchive& Ar) override;
 	//~ End IDisplayClusterClusterSyncObject interface
 
 	//~ Begin FGCObject interface
@@ -71,12 +69,6 @@ public:
 	void Deactivate();
 
 protected:
-
-	/**
-     * Callback to be notified when LiveLinkClient was ticked so SyncObject can be serialized
-     * @note Only called on Controller
-     */
-	void OnLiveLinkTicked();
 
 	/**
 	 * Hook to beginning of frames to make sure our replicated virtual subjects are the ones enabled
@@ -115,12 +107,6 @@ private:
 
 	/** Cached LiveLinkClient when modular feature is registered */
 	ILiveLinkClient* LiveLinkClient = nullptr;
-
-	//CriticalSection to protect the payload. SerializeToString can be called from other threads than Main Thread
-	mutable FCriticalSection PayloadCriticalSection;
-
-	/** SyncObject uses string to pass around data. This represents binary LiveLinkSubject information converted to string */
-	FString LiveLinkPayload;
 
 	/** List of Subjects that we are replicating across cluster. On Agents, it will actually be added to the LiveLink subject's list */
 	TArray<TObjectPtr<UNDisplayAgentVirtualSubject>> TrackedSubjects;

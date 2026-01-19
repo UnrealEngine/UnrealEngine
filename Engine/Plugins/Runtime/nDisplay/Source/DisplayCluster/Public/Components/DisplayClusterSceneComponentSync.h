@@ -18,15 +18,9 @@ class DISPLAYCLUSTER_API UDisplayClusterSceneComponentSync
 	GENERATED_BODY()
 
 public:
-	UDisplayClusterSceneComponentSync(const FObjectInitializer& ObjectInitializer);
-	
-	virtual ~UDisplayClusterSceneComponentSync()
-	{ }
 
-public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterClusterSyncObject
-	//////////////////////////////////////////////////////////////////////////////////////////////
+	//~ Begin IDisplayClusterClusterSyncObject
+
 	virtual bool IsActive() const override;
 	
 	virtual FString GetSyncId() const override
@@ -39,35 +33,45 @@ public:
 		return true;
 	}
 
-	virtual void ClearDirty() override
-	{ }
+	//~ End IDisplayClusterClusterSyncObject
 
 public:
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	// IDisplayClusterStringSerializable
-	//////////////////////////////////////////////////////////////////////////////////////////////
-	virtual FString SerializeToString() const override;
-	virtual bool    DeserializeFromString(const FString& data) override;
+
+	//~ Begin IDisplayClusterSerializable
+	virtual void SerializeDC(FArchive& Ar) override;
+	//~ End IDisplayClusterSerializable
 
 public:
+
+	//~ Begin USceneComponent
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	//~ End USceneComponent
 
 protected:
+
+	// Generates sync ID of this instance
 	virtual FString GenerateSyncId();
 
+	// Lets children provide their transforms for synchronization
 	virtual FTransform GetSyncTransform() const
-	{ return FTransform(); }
+	{
+		return FTransform();
+	}
 
+	// Lets children update thir transforms with new data
 	virtual void SetSyncTransform(const FTransform& t)
 	{ }
 
 protected:
+
 	// Caching state
 	FVector  LastSyncLoc;
 	FRotator LastSyncRot;
 	FVector  LastSyncScale;
 
 private:
+
+	/** Unique synchronization ID of this instance */
 	FString SyncId;
 };

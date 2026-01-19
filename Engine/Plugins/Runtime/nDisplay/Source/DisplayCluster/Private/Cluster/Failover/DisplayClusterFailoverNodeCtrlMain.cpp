@@ -290,7 +290,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::GetTimeData(doubl
 	return CommResult;
 }
 
-EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::GetObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)
+EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::GetObjectsData(EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData)
 {
 	static const TMap<EDisplayClusterSyncGroup, FName> TxnNames =
 	{
@@ -347,7 +347,7 @@ EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::GetEventsData(
 	return CommResult;
 }
 
-EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::GetNativeInputData(TMap<FString, FString>& OutNativeInputData)
+EDisplayClusterCommResult FDisplayClusterFailoverNodeCtrlMain::GetNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData)
 {
 	static const FName TxnName = TEXT("GetNativeInputData");
 

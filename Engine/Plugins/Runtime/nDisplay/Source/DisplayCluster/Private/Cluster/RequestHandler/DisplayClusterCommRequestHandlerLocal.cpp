@@ -49,7 +49,7 @@ EDisplayClusterCommResult FDisplayClusterCommRequestHandlerLocal::GetTimeData(do
 	return EDisplayClusterCommResult::Ok;
 }
 
-EDisplayClusterCommResult FDisplayClusterCommRequestHandlerLocal::GetObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)
+EDisplayClusterCommResult FDisplayClusterCommRequestHandlerLocal::GetObjectsData(EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData)
 {
 	const TSharedRef<FDisplayClusterCommDataCache> DataCache = GDisplayCluster->GetPrivateClusterMgr()->GetDataCache();
 
@@ -85,7 +85,7 @@ EDisplayClusterCommResult FDisplayClusterCommRequestHandlerLocal::GetEventsData(
 	return EDisplayClusterCommResult::Ok;
 }
 
-EDisplayClusterCommResult FDisplayClusterCommRequestHandlerLocal::GetNativeInputData(TMap<FString, FString>& OutNativeInputData)
+EDisplayClusterCommResult FDisplayClusterCommRequestHandlerLocal::GetNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData)
 {
 	const TSharedRef<FDisplayClusterCommDataCache> DataCache = GDisplayCluster->GetPrivateClusterMgr()->GetDataCache();
 

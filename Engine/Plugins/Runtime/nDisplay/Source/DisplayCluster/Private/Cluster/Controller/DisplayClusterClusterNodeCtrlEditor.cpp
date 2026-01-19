@@ -96,7 +96,7 @@ EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlEditor::GetTimeData(doub
 	return EDisplayClusterCommResult::Ok;
 }
 
-EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlEditor::GetObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)
+EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlEditor::GetObjectsData(EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData)
 {
 	// PIE stub
 	return EDisplayClusterCommResult::Ok;
@@ -114,7 +114,7 @@ EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlEditor::GetEventsData(TA
 	return EDisplayClusterCommResult::InternalError;
 }
 
-EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlEditor::GetNativeInputData(TMap<FString, FString>& OutNativeInputData)
+EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlEditor::GetNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData)
 {
 	// PIE stub
 	return EDisplayClusterCommResult::Ok;

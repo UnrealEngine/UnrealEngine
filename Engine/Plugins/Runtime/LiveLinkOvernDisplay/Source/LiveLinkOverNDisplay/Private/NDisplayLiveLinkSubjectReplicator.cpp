@@ -38,32 +38,20 @@ FString FNDisplayLiveLinkSubjectReplicator::GetSyncId() const
 	return SyncId;
 }
 
-FString FNDisplayLiveLinkSubjectReplicator::SerializeToString() const
+void FNDisplayLiveLinkSubjectReplicator::SerializeDC(FArchive& Ar)
 {
-	//Serialization is done on the controller. Payload was created on LiveLinkTicked callback
-	FScopeLock Lock(&PayloadCriticalSection);
-	const FString ThisFramePayload = LiveLinkPayload;
-	return ThisFramePayload;
-}
-
-bool FNDisplayLiveLinkSubjectReplicator::DeserializeFromString(const FString& Str)
-{
-	// On the primary node (controller), we should skip this. The underlying logic
-	// is not supposed to be called on the primary nodes (controllers).
-	if (IDisplayCluster::Get().GetClusterMgr()->IsPrimary())
+	// Don't deserialize on the primary nodes as those are basically the data sources.
+	// Moreover, the underlying logic is not supposed to be called there.
+	if (Ar.IsLoading())
 	{
-		return true;
+		if (IDisplayCluster::Get().GetClusterMgr()->IsPrimary())
+		{
+			return;
+		}
 	}
 
-	//Deserialization is done on each agent
-	TArray<uint8> TempBytes;
-	TempBytes.AddUninitialized(Str.Len());
-	StringToBytes(Str, TempBytes.GetData(), Str.Len());
-
-	FMemoryReader Ar(TempBytes);
+	// Serialize/deserialize internally
 	OnDataSynchronization(Ar);
-
-	return true;
 }
 
 void FNDisplayLiveLinkSubjectReplicator::AddReferencedObjects(FReferenceCollector& Collector)
@@ -84,12 +72,7 @@ void FNDisplayLiveLinkSubjectReplicator::Initialize()
 
 		if (IDisplayCluster::IsAvailable())
 		{
-			if (IDisplayCluster::Get().GetClusterMgr()->IsPrimary())
-			{
-				//If we're a controller, listen to LiveLinkTicked callback to bundle up the SyncObject. Subjects frames will have been processed at that point.
-				LiveLinkClient->OnLiveLinkTicked().AddRaw(this, &FNDisplayLiveLinkSubjectReplicator::OnLiveLinkTicked);
-			}
-			else if (IDisplayCluster::Get().GetClusterMgr()->IsSecondary())
+			if (IDisplayCluster::Get().GetClusterMgr()->IsSecondary())
 			{
 				IDisplayCluster::Get().GetCallbacks().OnDisplayClusterFailoverPrimaryNodeChanged().AddRaw(this, &FNDisplayLiveLinkSubjectReplicator::OnDisplayClusterPrimaryNodeChanged);
 
@@ -120,7 +103,6 @@ void FNDisplayLiveLinkSubjectReplicator::Release()
 
 	if (LiveLinkClient && IModularFeatures::Get().IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
 	{
-		LiveLinkClient->OnLiveLinkTicked().RemoveAll(this);
 		LiveLinkClient->OnLiveLinkSourceRemoved().RemoveAll(this);
 		LiveLinkClient->RemoveSource(LiveLinkSourceGuid);
 	}
@@ -166,16 +148,6 @@ void FNDisplayLiveLinkSubjectReplicator::Deactivate()
 			ClusterManager->UnregisterSyncObject(this);
 		}
 	}
-}
-
-void FNDisplayLiveLinkSubjectReplicator::OnLiveLinkTicked()
-{
-	TArray<uint8> TempBytes;
-	FMemoryWriter Ar(TempBytes, /*bIsPersistent=*/ true);
-	OnDataSynchronization(Ar);
-
-	FScopeLock Lock(&PayloadCriticalSection);
-	LiveLinkPayload = BytesToString(TempBytes.GetData(), TempBytes.Num());
 }
 
 void FNDisplayLiveLinkSubjectReplicator::OnEngineBeginFrame()

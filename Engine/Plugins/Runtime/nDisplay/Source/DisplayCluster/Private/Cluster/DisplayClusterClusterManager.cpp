@@ -248,7 +248,7 @@ void FDisplayClusterClusterManager::EndFrame(uint64 FrameNum)
 	NativeInputCache.Reset();
 
 	// Reset objects sync cache for all sync groups
-	for (TPair<EDisplayClusterSyncGroup, TMap<FString, FString>>& It : ObjectsToSyncCache)
+	for (TPair<EDisplayClusterSyncGroup, TMap<FString, TArray<uint8>>>& It : ObjectsToSyncCache)
 	{
 		It.Value.Reset();
 	}
@@ -710,7 +710,7 @@ void FDisplayClusterClusterManager::SyncStates()
 
 void FDisplayClusterClusterManager::SyncObjects(EDisplayClusterSyncGroup InSyncGroup)
 {
-	TMap<FString, FString> ObjectsData;
+	TMap<FString, TArray<uint8>> ObjectsData;
 
 	UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Downloading synchronization data (objects)..."));
 	GetNetApi().GetClusterSyncAPI()->GetObjectsData(InSyncGroup, ObjectsData);
@@ -725,7 +725,7 @@ void FDisplayClusterClusterManager::CacheObjects(EDisplayClusterSyncGroup SyncGr
 	FScopeLock Lock(&ObjectsToSyncCS);
 
 	// Cache data for requested sync group
-	if (TMap<FString, FString>* GroupCache = ObjectsToSyncCache.Find(SyncGroup))
+	if (TMap<FString, TArray<uint8>>* GroupCache = ObjectsToSyncCache.Find(SyncGroup))
 	{
 		UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Exporting sync data for sync group: %u, items to sync: %d"), (uint8)SyncGroup, GroupCache->Num());
 
@@ -733,15 +733,23 @@ void FDisplayClusterClusterManager::CacheObjects(EDisplayClusterSyncGroup SyncGr
 		{
 			if (SyncObj && SyncObj->IsActive() && SyncObj->IsDirty())
 			{
-				UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Adding object to sync: %s"), *SyncObj->GetSyncId());
+				// Get ID of the object being serialized
+				FString SyncId = SyncObj->GetSyncId();
+				UE_LOG(LogDisplayClusterCluster, Verbose, TEXT("Adding object to sync: %s"), *SyncId);
 
-				const FString SyncId   = SyncObj->GetSyncId();
-				const FString SyncData = SyncObj->SerializeToString();
+				// Initialize output buffer
+				TArray<uint8> SyncData;
+				constexpr int32 SyncDataReservedBufferSize = 256;
+				SyncData.Reserve(SyncDataReservedBufferSize);
 
-				UE_LOG(LogDisplayClusterCluster, VeryVerbose, TEXT("Sync object: %s - %s"), *SyncId, *SyncData);
+				// Serialize the object
+				FMemoryWriter Writer(SyncData);
+				SyncObj->SerializeDC(Writer);
+
+				UE_LOG(LogDisplayClusterCluster, VeryVerbose, TEXT("Sync object: %s serialized into %d bytes"), *SyncId, SyncData.Num());
 
 				// Cache the object
-				GroupCache->Emplace(SyncId, SyncData);
+				GroupCache->Emplace(MoveTemp(SyncId), MoveTemp(SyncData));
 
 				SyncObj->ClearDirty();
 			}
@@ -754,7 +762,7 @@ void FDisplayClusterClusterManager::CacheObjects(EDisplayClusterSyncGroup SyncGr
 	ObjectsToSyncCacheReadySignals[SyncGroup]->Trigger();
 }
 
-void FDisplayClusterClusterManager::ExportObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)
+void FDisplayClusterClusterManager::ExportObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData)
 {
 	// Wait until primary node provides data
 	ObjectsToSyncCacheReadySignals[InSyncGroup]->Wait();
@@ -762,13 +770,13 @@ void FDisplayClusterClusterManager::ExportObjectsData(const EDisplayClusterSyncG
 	OutObjectsData = ObjectsToSyncCache[InSyncGroup];
 }
 
-void FDisplayClusterClusterManager::ImportObjectsData(const EDisplayClusterSyncGroup InSyncGroup, const TMap<FString, FString>& InObjectsData)
+void FDisplayClusterClusterManager::ImportObjectsData(const EDisplayClusterSyncGroup InSyncGroup, const TMap<FString, TArray<uint8>>& InObjectsData)
 {
 	if (InObjectsData.Num() > 0)
 	{
 		for (auto It = InObjectsData.CreateConstIterator(); It; ++It)
 		{
-			UE_LOG(LogDisplayClusterCluster, VeryVerbose, TEXT("sync-data: %s=%s"), *It->Key, *It->Value);
+			UE_LOG(LogDisplayClusterCluster, VeryVerbose, TEXT("sync-data: %s has %d bytes"), *It->Key, It->Value.Num());
 		}
 
 		FScopeLock Lock(&ObjectsToSyncCS);
@@ -778,20 +786,17 @@ void FDisplayClusterClusterManager::ImportObjectsData(const EDisplayClusterSyncG
 			if (SyncObj && SyncObj->IsActive())
 			{
 				const FString SyncId = SyncObj->GetSyncId();
-				if (!InObjectsData.Contains(SyncId))
+				const TArray<uint8>* const FoundSerializedData = InObjectsData.Find(SyncId);
+
+				// Determine whether any data exists for this object
+				if (!FoundSerializedData)
 				{
 					UE_LOG(LogDisplayClusterCluster, VeryVerbose, TEXT("%s has nothing to update"), *SyncId);
 					continue;
 				}
 
-				if (SyncObj->DeserializeFromString(InObjectsData[SyncId]))
-				{
-					UE_LOG(LogDisplayClusterCluster, VeryVerbose, TEXT("Synchronized object: %s"), *SyncId);
-				}
-				else
-				{
-					UE_LOG(LogDisplayClusterCluster, Error, TEXT("Couldn't apply sync data for sync object %s"), *SyncId);
-				}
+				FMemoryReader Reader(*FoundSerializedData);
+				SyncObj->SerializeDC(Reader);
 			}
 		}
 	}
@@ -896,7 +901,7 @@ void FDisplayClusterClusterManager::ImportEventsData(const TArray<TSharedPtr<FDi
 	}
 }
 
-void FDisplayClusterClusterManager::ImportNativeInputData(TMap<FString, FString>& InNativeInputData)
+void FDisplayClusterClusterManager::ImportNativeInputData(TMap<FString, TArray<uint8>>& InNativeInputData)
 {
 	// Cache input data
 	NativeInputCache = MoveTemp(InNativeInputData);
@@ -907,7 +912,7 @@ void FDisplayClusterClusterManager::ImportNativeInputData(TMap<FString, FString>
 	NativeInputCacheReadySignal->Trigger();
 }
 
-void FDisplayClusterClusterManager::ExportNativeInputData(TMap<FString, FString>& OutNativeInputData)
+void FDisplayClusterClusterManager::ExportNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData)
 {
 	// Wait for data cache to be ready
 	NativeInputCacheReadySignal->Wait();

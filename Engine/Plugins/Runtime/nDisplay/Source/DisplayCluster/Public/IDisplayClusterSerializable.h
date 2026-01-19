@@ -2,19 +2,39 @@
 
 #pragma once
 
-#include "Serialization/MemoryReader.h"
-#include "Serialization/MemoryWriter.h"
+class FArchive;
 
 
 /**
- * Memory serialization interface
+ * nDisplay serialization interface
  */
 class IDisplayClusterSerializable
 {
 public:
+
 	virtual ~IDisplayClusterSerializable() = default;
 
 public:
-	virtual bool Serialize  (FMemoryWriter& ar) = 0;
-	virtual bool Deserialize(FMemoryReader& ar) = 0;
+
+	/**
+	 * Serialize / deserialize method
+	 * 
+	 * Like the common UE serialization approach, this one is used for both serialization and
+	 * deserialization. To avoid any method ambiguity issues with UObject::Serialize, this one
+	 * has the 'DC' postfix. For example, UObject subobjects that also inherit from
+	 * IDisplayClusterSerializable, can safely go like this:
+	 * 
+	 * virtual void SomeUObject::Serialize(FArchive& Ar) override
+	 * {
+	 *    // Serialization implementation
+	 * }
+	 * 
+	 * virtual void SomeUObject::SerializeDC(FArchive& Ar) override
+	 * {
+	 *    Serialize(Ar);
+	 * }
+	 * 
+	 * Or vice versa, call 'SerializeDC' from 'Serialize'.
+	 */
+	virtual void SerializeDC(FArchive& Ar) = 0;
 };

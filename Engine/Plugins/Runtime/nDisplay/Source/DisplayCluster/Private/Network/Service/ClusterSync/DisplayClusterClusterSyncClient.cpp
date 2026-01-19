@@ -187,7 +187,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetTimeData(double& 
 	return Response->GetCommResult();
 }
 
-EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)
+EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetObjectsData(EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData)
 {
 	static TSharedPtr<FDisplayClusterPacketInternal> Request = MakeShared<FDisplayClusterPacketInternal>(
 			DisplayClusterClusterSyncStrings::GetObjectsData::Name,
@@ -210,7 +210,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetObjectsData(const
 	}
 
 	// Extract data from response packet
-	OutObjectsData = Response->GetTextArgs(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory);
+	OutObjectsData = Response->GetBinArgs(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory);
 
 	return Response->GetCommResult();
 }
@@ -242,7 +242,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetEventsData(TArray
 	return Response->GetCommResult();
 }
 
-EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetNativeInputData(TMap<FString, FString>& OutNativeInputData)
+EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData)
 {
 	static const TSharedPtr<FDisplayClusterPacketInternal> Request = MakeShared<FDisplayClusterPacketInternal>(
 			DisplayClusterClusterSyncStrings::GetNativeInputData::Name,
@@ -263,7 +263,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncClient::GetNativeInputData(T
 	}
 
 	// Extract data from response packet
-	OutNativeInputData = Response->GetTextArgs(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory);
+	OutNativeInputData = Response->GetBinArgs(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory);
 
 	return Response->GetCommResult();
 }

@@ -443,14 +443,14 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterClusterSyncService::Pro
 	}
 	else if (ReqName.Equals(DisplayClusterClusterSyncStrings::GetObjectsData::Name, ESearchCase::IgnoreCase))
 	{
-		TMap<FString, FString> ObjectsData;
 		uint8 SyncGroupNum = 0;
 		Request->GetTextArg(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, DisplayClusterClusterSyncStrings::GetObjectsData::ArgSyncGroup, SyncGroupNum);
 		EDisplayClusterSyncGroup SyncGroup = (EDisplayClusterSyncGroup)SyncGroupNum;
 
+		TMap<FString, TArray<uint8>> ObjectsData;
 		const EDisplayClusterCommResult CommResult = GetObjectsData(SyncGroup, ObjectsData);
 
-		Response->SetTextArgs(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, ObjectsData);
+		Response->SetBinArgs(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, MoveTemp(ObjectsData));
 
 		Response->SetCommResult(CommResult);
 
@@ -472,11 +472,11 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterClusterSyncService::Pro
 	}
 	else if (ReqName.Equals(DisplayClusterClusterSyncStrings::GetNativeInputData::Name, ESearchCase::IgnoreCase))
 	{
-		TMap<FString, FString> NativeInputData;
+		TMap<FString, TArray<uint8>> NativeInputData;
 
 		const EDisplayClusterCommResult CommResult = GetNativeInputData(NativeInputData);
 
-		Response->SetTextArgs(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, NativeInputData);
+		Response->SetBinArgs(DisplayClusterClusterSyncStrings::ArgumentsDefaultCategory, MoveTemp(NativeInputData));
 
 		Response->SetCommResult(CommResult);
 
@@ -546,7 +546,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncService::GetTimeData(double&
 	return Handler.GetTimeData(OutDeltaTime, OutGameTime, OutFrameTime);
 }
 
-EDisplayClusterCommResult FDisplayClusterClusterSyncService::GetObjectsData(EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)
+EDisplayClusterCommResult FDisplayClusterClusterSyncService::GetObjectsData(EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_CS::GetObjectsData);
 
@@ -568,7 +568,7 @@ EDisplayClusterCommResult FDisplayClusterClusterSyncService::GetEventsData(TArra
 	return Handler.GetEventsData(OutJsonEvents, OutBinaryEvents);
 }
 
-EDisplayClusterCommResult FDisplayClusterClusterSyncService::GetNativeInputData(TMap<FString, FString>& OutNativeInputData)
+EDisplayClusterCommResult FDisplayClusterClusterSyncService::GetNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SRV_CS::GetNativeInputData);
 

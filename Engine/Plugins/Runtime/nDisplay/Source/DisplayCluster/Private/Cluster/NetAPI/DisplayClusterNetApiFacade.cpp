@@ -79,7 +79,7 @@ public:
 	}
 
 	/** Failover transaction for GetObjectsData */
-	virtual EDisplayClusterCommResult GetObjectsData(const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData) override
+	virtual EDisplayClusterCommResult GetObjectsData(EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData) override
 	{
 		checkSlow(IsInGameThread());
 		return GetFailoverController()->GetObjectsData(InSyncGroup, OutObjectsData);
@@ -95,7 +95,7 @@ public:
 	}
 
 	/** Failover transaction for GetNativeInputData */
-	virtual EDisplayClusterCommResult GetNativeInputData(TMap<FString, FString>& OutNativeInputData) override
+	virtual EDisplayClusterCommResult GetNativeInputData(TMap<FString, TArray<uint8>>& OutNativeInputData) override
 	{
 		checkSlow(IsInGameThread());
 		return GetFailoverController()->GetNativeInputData(OutNativeInputData);

@@ -100,12 +100,12 @@ void FDisplayClusterCommDataCache::Initialize_GetTimeData()
 
 void FDisplayClusterCommDataCache::Initialize_GetObjectsData()
 {
-	GetObjectsData_OpLoad = [this](const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& OutObjectsData)
+	GetObjectsData_OpLoad = [this](const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& OutObjectsData)
 		{
 			OpLoadImpl<FCache_GetObjectsData>(GetObjectsDataSlotName(InSyncGroup), OutObjectsData);
 		};
 
-	GetObjectsData_OpSave = [this](const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, FString>& InObjectsData)
+	GetObjectsData_OpSave = [this](const EDisplayClusterSyncGroup InSyncGroup, TMap<FString, TArray<uint8>>& InObjectsData)
 		{
 			OpSaveImpl<FCache_GetObjectsData>(GetObjectsDataSlotName(InSyncGroup), InObjectsData);
 		};
@@ -144,12 +144,12 @@ void FDisplayClusterCommDataCache::Initialize_GetEventsData()
 
 void FDisplayClusterCommDataCache::Initialize_GetNativeInputData()
 {
-	GetNativeInputData_OpLoad = [this](TMap<FString, FString>& OutNativeInputData)
+	GetNativeInputData_OpLoad = [this](TMap<FString, TArray<uint8>>& OutNativeInputData)
 		{
 			OpLoadImpl<FCache_GetNativeInputData>(UE::nDisplay::Failover::Private::Name_SlotNativeInput, OutNativeInputData);
 		};
 
-	GetNativeInputData_OpSave = [this](TMap<FString, FString>& InNativeInputData)
+	GetNativeInputData_OpSave = [this](TMap<FString, TArray<uint8>>& InNativeInputData)
 		{
 			OpSaveImpl<FCache_GetNativeInputData>(UE::nDisplay::Failover::Private::Name_SlotNativeInput, InNativeInputData);
 		};
@@ -545,9 +545,9 @@ FString FDisplayClusterCommDataCache::FCache_GetObjectsData::ToLogString() const
 
 	Output = FString::Printf(TEXT("OD[%s]: "), bCached ? TEXT("+") : TEXT("-"));
 	int32 Idx = 0;
-	for (const TPair<FString, FString>& DataIt : ObjData)
+	for (const TPair<FString, TArray<uint8>>& DataIt : ObjData)
 	{
-		Output += FString::Printf(TEXT("<%d : %s=%s> "), Idx++, *DataIt.Key, *DataIt.Value);
+		Output += FString::Printf(TEXT("<%d : %s=[%d bytes]> "), Idx++, *DataIt.Key, DataIt.Value.Num());
 	}
 
 	return Output;
@@ -628,9 +628,9 @@ FString FDisplayClusterCommDataCache::FCache_GetNativeInputData::ToLogString() c
 
 	Output = FString::Printf(TEXT("ID[%s]: "), bCached ? TEXT("+") : TEXT("-"));
 	int32 Idx = 0;
-	for (const TPair<FString, FString>& DataIt : NativeInputData)
+	for (const TPair<FString, TArray<uint8>>& DataIt : NativeInputData)
 	{
-		Output += FString::Printf(TEXT("<%d : %s=%s> "), Idx++, *DataIt.Key, *DataIt.Value);
+		Output += FString::Printf(TEXT("<%d : %s -> %d bytes> "), Idx++, *DataIt.Key, DataIt.Value.Num());
 	}
 
 	return Output;

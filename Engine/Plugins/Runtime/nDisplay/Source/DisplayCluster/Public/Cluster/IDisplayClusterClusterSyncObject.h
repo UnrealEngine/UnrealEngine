@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "IDisplayClusterSerializable.h"
 #include "IDisplayClusterStringSerializable.h"
 
 
@@ -9,18 +10,28 @@
  * Synchronizable object interface
  */
 class IDisplayClusterClusterSyncObject
-	: public IDisplayClusterStringSerializable
+	: public IDisplayClusterSerializable
+	, public IDisplayClusterStringSerializable // Deprecated, don't override any of its functions
 {
 public:
+
 	virtual ~IDisplayClusterClusterSyncObject() = default;
 
 public:
-	// Need to sync this object?
+
+	/** Whether an object needs to be syncrhonized on current frame */
 	virtual bool IsActive() const = 0;
-	// Unique ID of synced object
+
+	/** Unique ID of the object being synchronized */
 	virtual FString GetSyncId() const = 0;
-	// Check if object has changed since last ClearDirty call
-	virtual bool IsDirty() const = 0;
-	// Cleans dirty flag making it 'not changed yet'
-	virtual void ClearDirty() = 0;
+
+	/** Whether the object's state has changed since last ClearDirty call */
+	virtual bool IsDirty() const
+	{
+		return false;
+	}
+
+	/** Resets the dirty flag, marking the state as not yet changed */
+	virtual void ClearDirty()
+	{ }
 };

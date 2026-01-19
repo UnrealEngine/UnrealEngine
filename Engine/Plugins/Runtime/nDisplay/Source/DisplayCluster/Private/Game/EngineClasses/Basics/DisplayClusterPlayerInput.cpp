@@ -6,18 +6,20 @@
 #include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterEnums.h"
 
-#include "Components/InputComponent.h"
-
 #include "Cluster/IPDisplayClusterClusterManager.h"
 #include "Cluster/NetAPI/DisplayClusterNetApiFacade.h"
+#include "Components/InputComponent.h"
 #include "Config/IPDisplayClusterConfigManager.h"
+
+#include "Engine/World.h"
 
 #include "Misc/DisplayClusterGlobals.h"
 #include "Misc/DisplayClusterHelpers.h"
 #include "Misc/DisplayClusterLog.h"
 #include "Misc/DisplayClusterTypesConverter.h"
 
-#include "Engine/World.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 
 
 UDisplayClusterPlayerInput::UDisplayClusterPlayerInput()
@@ -56,89 +58,100 @@ void UDisplayClusterPlayerInput::ProcessInputStack(const TArray<UInputComponent*
 	Super::ProcessInputStack(InputComponentStack, DeltaTime, bGamePaused);
 }
 
-bool UDisplayClusterPlayerInput::SerializeKeyStateMap(TMap<FString, FString>& OutKeyStateMap)
+bool UDisplayClusterPlayerInput::SerializeKeyStateMap(TMap<FString, TArray<uint8>>& OutKeyStateMap)
 {
-	const TMap<FKey, FKeyState>& StateMap = GetKeyStateMap();
-	for (auto it = StateMap.CreateConstIterator(); it; ++it)
+	// Serialize each key state individually
+	TMap<FKey, FKeyState>& StateMap = GetKeyStateMap();
+	for (TPair<FKey, FKeyState>& It : StateMap)
 	{
-		const FString KeyName = it->Key.ToString();
+		// Output buffer
+		TArray<uint8> KeyStateBuffer;
+		FMemoryWriter KeyStateWriter(KeyStateBuffer);
 
-		FString StrKeyState;
-		StrKeyState.Reserve(2048);
+		// Serialized simple member variables
+		KeyStateWriter << It.Value.RawValue;
+		KeyStateWriter << It.Value.Value;
+		KeyStateWriter << It.Value.LastUpDownTransitionTime;
+		KeyStateWriter << It.Value.SampleCountAccumulator;
+		KeyStateWriter << It.Value.RawValueAccumulator;
 
-		StrKeyState = FString::Printf(TEXT("%s;%s;%s;%s;%s;%s;%s;%s;%s;"),
-			*DisplayClusterTypesConverter::template ToHexString(it->Value.RawValue),
-			*DisplayClusterTypesConverter::template ToHexString(it->Value.Value),
-			*DisplayClusterTypesConverter::template ToHexString(it->Value.LastUpDownTransitionTime),
-			*DisplayClusterHelpers::str::BoolToStr(it->Value.bDown ? true : false, false),
-			*DisplayClusterHelpers::str::BoolToStr(it->Value.bDownPrevious ? true : false, false),
-			*DisplayClusterHelpers::str::BoolToStr(it->Value.bConsumed ? true : false, false),
-			*DisplayClusterTypesConverter::template ToString(it->Value.PairSampledAxes),
-			*DisplayClusterTypesConverter::template ToString(it->Value.SampleCountAccumulator),
-			*DisplayClusterTypesConverter::template ToHexString(it->Value.RawValueAccumulator));
+		// Serialize the bitfield
+		uint8 BitField = 0;
+		BitField |= (It.Value.bDown           & 0x01) << 0;
+		BitField |= (It.Value.bDownPrevious   & 0x01) << 1;
+		BitField |= (It.Value.bConsumed       & 0x01) << 2;
+		BitField |= (It.Value.bWasJustFlushed & 0x01) << 3;
+		BitField |= (It.Value.PairSampledAxes & 0x07) << 4;
+		KeyStateWriter << BitField;
 
-		for (int i = 0; i < IE_MAX; ++i)
+		// Serialize EventCounts arrays
+		for (int ArrayIdx = 0; ArrayIdx < IE_MAX; ++ArrayIdx)
 		{
-			StrKeyState += FString::Printf(TEXT("%s;"), *DisplayClusterHelpers::str::template ArrayToStr(it->Value.EventCounts[i], FString(","), false));
+			KeyStateWriter << It.Value.EventCounts[ArrayIdx];
 		}
 
-		for (int i = 0; i < IE_MAX; ++i)
+		// Serialize EventAccumulator arrays
+		for (int ArrayIdx = 0; ArrayIdx < IE_MAX; ++ArrayIdx)
 		{
-			StrKeyState += FString::Printf(TEXT("%s;"), *DisplayClusterHelpers::str::template ArrayToStr(it->Value.EventAccumulator[i], FString(","), false));
+			KeyStateWriter << It.Value.EventAccumulator[ArrayIdx];
 		}
 
-		OutKeyStateMap.Emplace(KeyName, StrKeyState);
+		FString KeyName = It.Key.ToString();
+		UE_LOG(LogDisplayClusterGame, VeryVerbose, TEXT("Input data serialized: %s @ %d bytes"), *KeyName, KeyStateBuffer.Num());
+		OutKeyStateMap.Emplace(MoveTemp(KeyName), MoveTemp(KeyStateBuffer));
 	}
 
 	return true;
 }
 
-bool UDisplayClusterPlayerInput::DeserializeKeyStateMap(const TMap<FString, FString>& InKeyStateMap)
+bool UDisplayClusterPlayerInput::DeserializeKeyStateMap(const TMap<FString, TArray<uint8>>& InKeyStateMap)
 {
 	TMap<FKey, FKeyState>& StateMap = GetKeyStateMap();
 
 	// Reset local key state map
 	StateMap.Reset();
 
-	int idx = 0;
-	for (auto it = InKeyStateMap.CreateConstIterator(); it; ++it)
+	// Deserialize each key state individually
+	for (const TPair<FString, TArray<uint8>>& It : InKeyStateMap)
 	{
-		UE_LOG(LogDisplayClusterGame, VeryVerbose, TEXT("Input data [%d]: %s = %s"), idx, *it->Key, *it->Value);
-		++idx;
+		UE_LOG(LogDisplayClusterGame, VeryVerbose, TEXT("Deserializing input data: %s @ %d bytes"), *It.Key, It.Value.Num());
 
-		FKey Key(*it->Key);
+		// Deserialized data
+		FKey Key(*It.Key);
 		FKeyState KeyState;
 
-		TArray<FString> Fields;
-		DisplayClusterHelpers::str::template StrToArray<FString>(it->Value, FString(";"), Fields, false);
+		FMemoryReader KeyStateReader(It.Value);
 
-		KeyState.RawValue                 = DisplayClusterTypesConverter::template FromHexString<FVector>(Fields[0]);
-		KeyState.Value                    = DisplayClusterTypesConverter::template FromHexString<FVector>(Fields[1]);
-		KeyState.LastUpDownTransitionTime = DisplayClusterTypesConverter::template FromHexString<float>(Fields[2]);
-		KeyState.bDown                    = DisplayClusterTypesConverter::template FromString<bool>(Fields[3]) ? 1 : 0;
-		KeyState.bDownPrevious            = DisplayClusterTypesConverter::template FromString<bool>(Fields[4]) ? 1 : 0;
-		KeyState.bConsumed                = DisplayClusterTypesConverter::template FromString<bool>(Fields[5]) ? 1 : 0;
-		KeyState.PairSampledAxes          = DisplayClusterTypesConverter::template FromString<uint8>(Fields[6]);
-		KeyState.SampleCountAccumulator   = DisplayClusterTypesConverter::template FromString<uint8>(Fields[7]);
-		KeyState.RawValueAccumulator      = DisplayClusterTypesConverter::template FromHexString<FVector>(Fields[8]);
+		// Deserialize simple member variables
+		KeyStateReader << KeyState.RawValue;
+		KeyStateReader << KeyState.Value;
+		KeyStateReader << KeyState.LastUpDownTransitionTime;
+		KeyStateReader << KeyState.SampleCountAccumulator;
+		KeyStateReader << KeyState.RawValueAccumulator;
 
-		for (int i = 0; i < IE_MAX; ++i)
+		// Deserialize the bitfield
+		uint8 BitField = 0;
+		KeyStateReader << BitField;
+		KeyState.bDown           = (BitField >> 0) & 0x01;
+		KeyState.bDownPrevious   = (BitField >> 1) & 0x01;
+		KeyState.bConsumed       = (BitField >> 2) & 0x01;
+		KeyState.bWasJustFlushed = (BitField >> 3) & 0x01;
+		KeyState.PairSampledAxes = (BitField >> 4) & 0x07;
+
+		// Deserialize EventCounts arrays
+		for (int ArrayIdx = 0; ArrayIdx < IE_MAX; ++ArrayIdx)
 		{
-			const FString& EventCountsStr = Fields[9 + i];
-			if (!EventCountsStr.IsEmpty())
-			{
-				DisplayClusterHelpers::str::template StrToArray<uint32>(EventCountsStr, FString(","), KeyState.EventCounts[i]);
-			}
+			KeyStateReader << KeyState.EventCounts[ArrayIdx];
+		}
 
-			const FString& EventAccumulatorStr = Fields[9 + IE_MAX + i];
-			if (!EventAccumulatorStr.IsEmpty())
-			{
-				DisplayClusterHelpers::str::template StrToArray<uint32>(Fields[9 + IE_MAX + i], FString(","), KeyState.EventAccumulator[i]);
-			}
+		// Deserialize EventAccumulator arrays
+		for (int ArrayIdx = 0; ArrayIdx < IE_MAX; ++ArrayIdx)
+		{
+			KeyStateReader << KeyState.EventAccumulator[ArrayIdx];
 		}
 
 		// Add incoming data to the local map
-		StateMap.Add(Key, KeyState);
+		StateMap.Emplace(MoveTemp(Key), MoveTemp(KeyState));
 	}
 
 	return true;
@@ -150,7 +163,7 @@ void UDisplayClusterPlayerInput::ProcessPolicy_ReplicatePrimary(const TArray<UIn
 
 	if (IPDisplayClusterClusterManager* const ClusterMgr = GDisplayCluster->GetPrivateClusterMgr())
 	{
-		TMap<FString, FString> KeyStates;
+		TMap<FString, TArray<uint8>> KeyStates;
 
 		// Always cache local inputs whether we're primary or not. If we're secondary now,
 		// we may turn into primary in a moment, and the data would be available for others.
