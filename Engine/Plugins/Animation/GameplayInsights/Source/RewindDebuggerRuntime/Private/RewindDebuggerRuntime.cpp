@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_TRACE_BASED_DEBUGGERS
 
@@ -47,19 +47,6 @@ namespace RewindDebugger
 				.RecordingMode = ERecordingMode::Live,
 				.TransportMode = ETraceTransportMode::TraceServer
 			});
-	}
-
-	static void IterateExtensions(TFunction<void(IRewindDebuggerRuntimeExtension* Extension)> IteratorFunction)
-	{
-		// update extensions
-		IModularFeatures& ModularFeatures = IModularFeatures::Get();
-
-		const int32 NumExtensions = ModularFeatures.GetModularFeatureImplementationCount(IRewindDebuggerRuntimeExtension::ModularFeatureName);
-		for (int32 ExtensionIndex = 0; ExtensionIndex < NumExtensions; ++ExtensionIndex)
-		{
-			IRewindDebuggerRuntimeExtension* Extension = static_cast<IRewindDebuggerRuntimeExtension*>(ModularFeatures.GetModularFeatureImplementation(IRewindDebuggerRuntimeExtension::ModularFeatureName, ExtensionIndex));
-			IteratorFunction(Extension);
-		}
 	}
 
 	void FRewindDebuggerRuntime::OnEnableRequiredTraceChannelsInternal()

@@ -3,8 +3,10 @@
 #if WITH_TRACE_BASED_DEBUGGERS
 
 #include "RewindDebuggerRemoteSessionsHandler.h"
+#include "Features/IModularFeatures.h"
 #include "MessageEndpointBuilder.h"
 #include "RewindDebuggerRuntime/RewindDebuggerRuntime.h"
+#include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
 #include "RewindDebuggerRuntimeModule.h"
 #include "SessionInfo.h"
 
@@ -12,7 +14,7 @@ namespace UE::RewindDebugger
 {
 
 void FSessionsHandler::OnCreatingMessageEndpoint(
-	const TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager>& SessionsManager
+	const TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager>& InSessionsManager
 	, FMessageEndpointBuilder& InEndPointBuilder)
 {
 	InEndPointBuilder
@@ -36,6 +38,14 @@ void FSessionsHandler::OnCreatingMessageEndpoint(
 					}
 				};
 			});
+
+	// Allow extensions to register their message handlers
+	::RewindDebugger::IterateExtensions([&InSessionsManager, &InEndPointBuilder](IRewindDebuggerRuntimeExtension* Extension)
+		{
+			Extension->RegisterMessageHandlers(InSessionsManager, InEndPointBuilder);
+		}
+	);
+
 }
 
 void FSessionsHandler::OnSubscribingMessageTypes(
@@ -50,6 +60,14 @@ void FSessionsHandler::OnSubscribingMessageTypes(
 
 	InMessageEndpoint.Subscribe<FStartRecordingCommand>();
 	InMessageEndpoint.Subscribe<FStopRecordingCommand>();
+
+	// Allow extensions to register their message types
+	::RewindDebugger::IterateExtensions([&InSessionsManager, &InMessageEndpoint](IRewindDebuggerRuntimeExtension* Extension)
+		{
+			Extension->RegisterMessageTypes(InSessionsManager, InMessageEndpoint);
+		}
+	);
+
 }
 
 void FSessionsHandler::OnBuildingFullSessionInfoResponseMessage(

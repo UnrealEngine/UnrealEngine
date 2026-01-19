@@ -1,22 +1,36 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "IRewindDebugger.h"
 #include "IRewindDebuggerExtension.h"
-#include "VLogRenderingActor.h"
-#include "ToolMenu.h"
 // Needed for TStrongObjectPtr which requires complete type
 #include "Engine/Font.h"
 
-// Rewind debugger extension for Visual Logger support
+struct FDebugObjectInfo;
+struct FVisualLogEntry;
+class AVLogRenderingActor;
+class IRewindDebugger;
+class UCanvas;
+class UToolMenu;
 
+namespace UE::TraceBasedDebuggers
+{
+struct FRecordingControls;
+}
+
+namespace UE::RewindDebugger
+{
+struct FLogCategoryVerbosity;
+struct FDebuggerRecordingControls;
+}
+
+/** Rewind debugger extension for Visual Logger support */
 class FRewindDebuggerVLog : public IRewindDebuggerExtension
 {
 public:
 	void OnShowDebugInfo(UCanvas* Canvas, APlayerController* Player);
 	virtual ~FRewindDebuggerVLog();
 
-	virtual FString GetName()
+	virtual FString GetName() override
 	{
 		return TEXT("FRewindDebuggerVLog");
 	}
@@ -47,6 +61,7 @@ private:
 	int32 ScreenTextY = 0;
 
 	FDelegateHandle DelegateHandle;
+	FDelegateHandle ToolMenuRegistrationHandle;
 	TStrongObjectPtr<UFont> MonospaceFont;
 
 	TArray<uint64> DebuggedObjectIds;

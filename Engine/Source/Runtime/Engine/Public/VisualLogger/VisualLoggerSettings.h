@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Engine/DeveloperSettings.h"
-#include "EngineDefines.h"
+#include "VisualLoggerDefines.h"
 #include "VisualLoggerSettings.generated.h"
 
 #define UE_API ENGINE_API
@@ -26,14 +26,16 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Recording")
 	bool bUseVerbosityFilterWhenRecording = false;
 
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
+	UE_API void SetUseVerbosityFilterWhenRecording(bool bEnable);
+
 protected:
 	UE_API virtual void PostInitProperties() override;
 
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
-#endif // ENABLE_VISUAL_LOG
+#endif // UE_DEBUG_RECORDING_ENABLED
 };
 
 #undef UE_API

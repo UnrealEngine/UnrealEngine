@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,32 +6,23 @@
 
 #if UE_DEBUG_RECORDING_ENABLED
 #include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
-#include "VisualLogger/VisualLogger.h"
 
-namespace RewindDebugger
+struct FMessageEndpointBuilder;
+class FMessageEndpoint;
+
+namespace UE::RewindDebugger
 {
-	class FRewindDebuggerVLogRuntime : public IRewindDebuggerRuntimeExtension
-	{
-	public:
-		virtual void RecordingStarted() override
-		{
-			// start recording visual logger data
-			bWasRecording = FVisualLogger::Get().IsRecording();
-			FVisualLogger::Get().SetIsRecordingToTrace(true);
-		}
+class FRewindDebuggerVLogRuntime : public IRewindDebuggerRuntimeExtension
+{
+public:
+	virtual void RecordingStarted() override;
+	virtual void RecordingStopped() override;
+	virtual void RegisterMessageHandlers(const TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager>&, FMessageEndpointBuilder&) override;
+	virtual void RegisterMessageTypes(const TSharedPtr<TraceBasedDebuggers::FRemoteSessionsManager>&, FMessageEndpoint&) override;
 
-		virtual void RecordingStopped() override
-		{
-			// stop recording visual logger data
-			FVisualLogger::Get().SetIsRecordingToTrace(false);
-			if (!bWasRecording)
-			{
-				FVisualLogger::Get().SetIsRecording(false);
-			}
-		}
+private:
+	bool bWasRecording = false;
+};
 
-	private:
-		bool bWasRecording = false;
-	};
 }
 #endif // UE_DEBUG_RECORDING_ENABLED

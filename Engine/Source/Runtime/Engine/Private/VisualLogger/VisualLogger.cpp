@@ -39,10 +39,8 @@ FAutoConsoleCommandWithOutputDevice CmdActivateVerbosityFilterWhenRecording(
 	TEXT("Active log category verbosity will be used to filter out entries to record.\n"),
 	FConsoleCommandWithOutputDeviceDelegate::CreateLambda([](FOutputDevice& OutputDevice)
 		{
-			FVisualLogger::bUseVerbosityFilterWhenRecording = true;
-
-			// Keep setting in sync
-			GetMutableDefault<UVisualLoggerSettings>()->bUseVerbosityFilterWhenRecording = FVisualLogger::bUseVerbosityFilterWhenRecording;
+			GetMutableDefault<UVisualLoggerSettings>()->SetUseVerbosityFilterWhenRecording(true);
+			check(FVisualLogger::bUseVerbosityFilterWhenRecording);
 
 			OutputDevice.Log(ELogVerbosity::Log, TEXT("LogCategory verbosity based filtering is now 'ACTIVE'"));
 		}),
@@ -53,10 +51,8 @@ FAutoConsoleCommandWithOutputDevice CmdDeactivateVerbosityFilterWhenRecording(
 	TEXT("Log category verbosity is deactivated and everything is recorded.\n"),
 	FConsoleCommandWithOutputDeviceDelegate::CreateLambda([](FOutputDevice& OutputDevice)
 		{
-			FVisualLogger::bUseVerbosityFilterWhenRecording = false;
-
-			// Keep setting in sync
-			GetMutableDefault<UVisualLoggerSettings>()->bUseVerbosityFilterWhenRecording = FVisualLogger::bUseVerbosityFilterWhenRecording;
+			GetMutableDefault<UVisualLoggerSettings>()->SetUseVerbosityFilterWhenRecording(false);
+			check(!FVisualLogger::bUseVerbosityFilterWhenRecording);
 
 			OutputDevice.Log(ELogVerbosity::Log, TEXT("LogCategory verbosity based filtering is now 'INACTIVE'"));
 		}),

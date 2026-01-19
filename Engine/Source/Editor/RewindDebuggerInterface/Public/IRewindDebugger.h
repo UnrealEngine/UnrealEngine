@@ -1,22 +1,30 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "CoreMinimal.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 
-#include "RewindDebuggerTypes.h"
-
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "TraceServices/Model/Frames.h"
 #include "UObject/NameTypes.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
+#include "RewindDebuggerTypes.h"
 #include "IRewindDebugger.generated.h"
 
 REWINDDEBUGGERINTERFACE_API DECLARE_LOG_CATEGORY_EXTERN(LogRewindDebugger, Log, All);
 
-namespace TraceServices { class IAnalysisSession; }
+namespace TraceServices
+{
+	class IAnalysisSession;
+}
+
+namespace UE::TraceBasedDebuggers
+{
+	struct FSessionInfo;
+}
+
 namespace RewindDebugger
 {
 	class FRewindDebuggerTrack;
@@ -94,6 +102,12 @@ public:
 
 	/** @return the current visible range in Rewind Debugger recording time units */
 	virtual const TRange<double>& GetCurrentViewRange() const = 0;
+
+	/**
+	 * Returns shared pointer to the selected debug session (PIE or remote).
+	 * @return the currently selected debug session
+	 */
+	virtual TSharedPtr<UE::TraceBasedDebuggers::FSessionInfo> GetSelectedDebugSessionInfo() const = 0;
 
 	/**
 	 * Returns pointer to the current analysis sessions for immediate access.

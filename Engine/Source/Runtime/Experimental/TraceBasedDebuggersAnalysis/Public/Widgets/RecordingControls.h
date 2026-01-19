@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -44,6 +44,9 @@ struct FRecordingControls : TSharedFromThis<FRecordingControls>
 	UE_API void Initialize();
 	UE_API void Deinitialize();
 	UE_API void AddToMenu(FName ExistingMenu);
+
+	/** Return the details about the currently selected session */
+	UE_API TSharedPtr<FSessionInfo> GetCurrentSessionInfo() const;
 
 	/** Delegate executed when recording got started in a given session */
 	FOnSessionEvent OnRecordingStarted;
@@ -105,7 +108,6 @@ protected:
 	virtual const FTraceSessionDescriptor& GetCurrentSessionDescriptorInternal() = 0;
 
 	UE_API void SelectTargetSession(FGuid SessionId);
-	UE_API TSharedPtr<FSessionInfo> GetCurrentSessionInfo() const;
 
 	UE_API void ToggleRecordingState(const TSharedPtr<FSessionInfo>& InSessionInfo);
 	FReply ToggleRecordingState()

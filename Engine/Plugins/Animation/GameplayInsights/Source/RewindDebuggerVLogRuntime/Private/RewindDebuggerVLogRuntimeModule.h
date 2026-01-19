@@ -18,6 +18,6 @@ public:
 	virtual void ShutdownModule() override;
 
 private:
-	RewindDebugger::FRewindDebuggerVLogRuntime VLogExtension;
+	UE::RewindDebugger::FRewindDebuggerVLogRuntime VLogExtension;
 #endif // UE_DEBUG_RECORDING_ENABLED
 };

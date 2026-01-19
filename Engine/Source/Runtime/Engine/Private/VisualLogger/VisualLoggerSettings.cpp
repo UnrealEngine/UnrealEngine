@@ -2,8 +2,14 @@
 
 #include "VisualLogger/VisualLoggerSettings.h"
 
-#if ENABLE_VISUAL_LOG
+#if UE_DEBUG_RECORDING_ENABLED
 #include "VisualLogger/VisualLogger.h"
+
+void UVisualLoggerSettings::SetUseVerbosityFilterWhenRecording(const bool bEnable)
+{
+	bUseVerbosityFilterWhenRecording = bEnable;
+	FVisualLogger::bUseVerbosityFilterWhenRecording = bUseVerbosityFilterWhenRecording;
+}
 
 void UVisualLoggerSettings::PostInitProperties()
 {
@@ -22,8 +28,8 @@ void UVisualLoggerSettings::PostEditChangeProperty(FPropertyChangedEvent& Proper
 	if (PropertyChangedEvent.Property
 		&& PropertyChangedEvent.Property->GetFName() == NAME_UseVerbosityFilterWhenRecording)
 	{
-		FVisualLogger::bUseVerbosityFilterWhenRecording = bUseVerbosityFilterWhenRecording;
+		SetUseVerbosityFilterWhenRecording(bUseVerbosityFilterWhenRecording);
 	}
 }
 #endif // WITH_EDITOR
-#endif // ENABLE_VISUAL_LOG
+#endif // UE_DEBUG_RECORDING_ENABLED

@@ -1048,6 +1048,11 @@ void FRewindDebugger::GetScrubTimeInformation(double InDebugTime, FScrubTimeInfo
 	}
 }
 
+TSharedPtr<UE::TraceBasedDebuggers::FSessionInfo> FRewindDebugger::GetSelectedDebugSessionInfo() const
+{
+	return RecordingControls ? RecordingControls->GetCurrentSessionInfo() : nullptr;
+}
+
 const TraceServices::IAnalysisSession* FRewindDebugger::GetAnalysisSession() const
 {
 	return GetAnalysisSessionAsShared().Get();
