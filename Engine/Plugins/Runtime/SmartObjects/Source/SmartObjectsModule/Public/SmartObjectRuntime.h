@@ -28,8 +28,7 @@ enum class ESmartObjectSlotState : uint8
 	Claimed,
 	/** Slot is claimed and interaction is active */
 	Occupied,
-	/** Slot can no longer be claimed or used since the parent object and its slot are disabled (e.g. instance tags) */
-	Disabled UE_DEPRECATED(5.2, "Use IsEnabled() instead."),
+	Disabled UE_DEPRECATED(all, "Use IsEnabled() instead."),
 };
 
 /**
@@ -104,11 +103,8 @@ struct FSmartObjectClaimHandle
 	FSmartObjectUserHandle UserHandle;
 };
 
-/**
- * Runtime data holding the final slot transform (i.e. parent transform applied on slot local offset and rotation)
- */
 USTRUCT()
-struct UE_DEPRECATED(5.3, "Transform is moved to FSmartObjectRuntimeSlot.") SMARTOBJECTSMODULE_API FSmartObjectSlotTransform : public FSmartObjectSlotStateData
+struct UE_DEPRECATED(all, "Transform is moved to FSmartObjectRuntimeSlot.") SMARTOBJECTSMODULE_API FSmartObjectSlotTransform : public FSmartObjectSlotStateData
 {
 	GENERATED_BODY()
 

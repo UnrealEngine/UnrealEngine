@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -10,9 +10,6 @@
 #include "EngineDefines.h"
 #include "GameplayTagContainer.h"
 #include "StructUtils/InstancedStruct.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Math/Box.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "StructUtils/StructView.h"
 #include "SmartObjectTypes.generated.h"
 
@@ -303,8 +300,6 @@ struct FSmartObjectDefinitionData
 	virtual ~FSmartObjectDefinitionData() = default;
 };
 
-using FSmartObjectSlotDefinitionData UE_DEPRECATED(5.4, "Deprecated struct. Please use FSmartObjectDefinitionData instead.") = FSmartObjectDefinitionData;
-
 /**
  * This is the base struct to inherit from to store custom state data associated to a slot
  */
@@ -360,7 +355,7 @@ public:
  * Helper struct to wrap basic functionalities to store the index of a slot in a SmartObject definition
  */
 USTRUCT(BlueprintType)
-struct UE_DEPRECATED(5.3, "This type is deprecated and no longer being used.") SMARTOBJECTSMODULE_API FSmartObjectSlotIndex
+struct UE_DEPRECATED(all, "This type is deprecated and no longer being used.") SMARTOBJECTSMODULE_API FSmartObjectSlotIndex
 {
 	GENERATED_BODY()
 
@@ -857,12 +852,6 @@ struct FSmartObjectHandleFactory
 	}
 
 	static SMARTOBJECTSMODULE_API FGuid CreateHandleGuidFromComponent(TNotNull<const USmartObjectComponent*> Component);
-
-	UE_DEPRECATED(5.6, "Use CreateHandleFromComponent instead.")
-	static FSmartObjectHandle CreateHandleForComponent(const UWorld& World, const USmartObjectComponent& Component)
-	{
-		return CreateHandleFromComponent(&Component);
-	}
 };
 
 /**

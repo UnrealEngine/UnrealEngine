@@ -16,10 +16,6 @@
 
 #if WITH_EDITORONLY_DATA
 USmartObjectComponent::FOnSmartObjectComponentChanged USmartObjectComponent::OnSmartObjectComponentChanged;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-USmartObjectComponent::FOnSmartObjectChanged USmartObjectComponent::OnSmartObjectChanged;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
 USmartObjectComponent::USmartObjectComponent(const FObjectInitializer& ObjectInitializer)

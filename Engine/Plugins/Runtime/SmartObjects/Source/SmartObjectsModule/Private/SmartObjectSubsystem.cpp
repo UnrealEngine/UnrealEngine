@@ -2081,17 +2081,6 @@ void USmartObjectSubsystem::AddSlotData(const FSmartObjectClaimHandle& ClaimHand
 		}, __FUNCTION__);
 }
 
-FSmartObjectSlotView USmartObjectSubsystem::GetSlotView(const FSmartObjectSlotHandle& SlotHandle) const
-{
-	FSmartObjectSlotView OutSlotView;
-	ExecuteOnValidatedMutableRuntimeAndSlot(SlotHandle,
-		[&OutSlotView, &SlotHandle](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
-		{
-			OutSlotView = FSmartObjectSlotView(SlotHandle, SmartObjectRuntime, Slot);
-		}, __FUNCTION__);
-	return OutSlotView;
-}
-
 bool USmartObjectSubsystem::ReadSlotData(const FSmartObjectSlotHandle& SlotHandle, TFunctionRef<void(FConstSmartObjectSlotView)> Function) const
 {
 	bool bExecuted = false;
@@ -2568,10 +2557,6 @@ void USmartObjectSubsystem::QueryValidatedSlotEntranceLocationsInternal(
 		if (Candidate.EntranceAnnotation)
 		{
 			Result.Tags = Candidate.EntranceAnnotation->Tags;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			// ReSharper disable once CppDeprecatedEntity
-			Result.Tag = Result.Tags.First();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		if (Request.LocationType == ESmartObjectSlotNavigationLocationType::Exit)
@@ -3433,37 +3418,3 @@ void USmartObjectSubsystem::DebugCleanupRuntime()
 }
 
 #endif // WITH_SMARTOBJECT_DEBUG
-
-//----------------------------------------------------------------------//
-// deprecated functions implementations
-//----------------------------------------------------------------------//
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-void USmartObjectSubsystem::BindComponentToSimulation(USmartObjectComponent& SmartObjectComponent)
-{
-	const bool bInstanceFound = ExecuteOnValidatedMutableRuntime(SmartObjectComponent.GetRegisteredHandle(),
-		[this, &SmartObjectComponent](FSmartObjectRuntime& SmartObjectRuntime)
-		{
-			// Simply bind the newly available component to its active runtime instance
-			BindComponentToSimulationInternal(&SmartObjectComponent, SmartObjectRuntime);
-		}, __FUNCTION__);
-
-	ensureAlwaysMsgf(bInstanceFound, TEXT("Unable to bind %s using handle '%s' since an associated runtime doesn't exist."),
-		*UE::SmartObject::DebugGetComponentName(&SmartObjectComponent),
-		*LexToString(SmartObjectComponent.GetRegisteredHandle()));
-}
-
-void USmartObjectSubsystem::UnbindComponentFromSimulation(USmartObjectComponent& SmartObjectComponent)
-{
-	const bool bInstanceFound = ExecuteOnValidatedMutableRuntime(SmartObjectComponent.GetRegisteredHandle(),
-		[this, &SmartObjectComponent](FSmartObjectRuntime& SmartObjectRuntime)
-		{
-			UnbindComponentFromSimulationInternal(&SmartObjectComponent, SmartObjectRuntime);
-		}, __FUNCTION__);
-
-	ensureAlwaysMsgf(bInstanceFound, TEXT("Unable to unbind %s using handle '%s' since an associated runtime doesn't exist."),
-		*UE::SmartObject::DebugGetComponentName(&SmartObjectComponent),
-		*LexToString(SmartObjectComponent.GetRegisteredHandle()));
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

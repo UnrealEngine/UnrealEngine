@@ -96,8 +96,6 @@ struct FSmartObjectDefinitionDataProxy
 #endif	
 };
 
-using FSmartObjectSlotDefinitionDataProxy UE_DEPRECATED(5.4, "Deprecated struct. Please use FSmartObjectDefinitionDataProxy instead.") = FSmartObjectDefinitionDataProxy;
-
 /**
  * Persistent and sharable definition of a smart object slot.
  */
@@ -221,7 +219,7 @@ struct FSmartObjectSlotDefinition
 	TArray<FSmartObjectDefinitionDataProxy> DefinitionData;
 	
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.4, "Use DefinitionData instead.")
+	UE_DEPRECATED(all, "Use DefinitionData instead.")
 	UPROPERTY()
 	TArray<FInstancedStruct> Data_DEPRECATED;
 #endif	
@@ -385,13 +383,11 @@ public:
 	 *	Performs validation for the current definition. The method will return on the first error encountered by default
 	 *	but could go through all validations and report all errors (e.g. when saving the asset errors are reported to the user).
 	 *	An object using an invalid definition will not be registered in the simulation.
-	 *	The result of the validation is stored until next validation and can be retrieved using `IsValid`.
+	 *	The result of the validation is stored until next validation and can be retrieved using `IsDefinitionValid`.
 	 *	@param ErrorsToReport Optional list of error messages that could be provided to report them
 	 *	@return true if the definition is valid
 	 */
 	UE_API bool Validate(TArray<TPair<EMessageSeverity::Type, FText>>* ErrorsToReport = nullptr) const;
-	UE_DEPRECATED(5.6, "Use the version allowing to specify the verbosity.")
-	UE_API bool Validate(TArray<FText>* ErrorsToReport) const;
 
 	/** Provides a description of the definition */
 	friend FString LexToString(const USmartObjectDefinition& Definition)
@@ -409,7 +405,7 @@ public:
 	 * an invalid asset and one that hasn't been validated yet.
 	 * @return true if 'Validate' was called, false otherwise
 	 * @see Validate
-	 * @see IsValidDefinition
+	 * @see IsDefinitionValid
 	 */
 	bool HasBeenValidated() const { return bValid.IsSet(); }
 
@@ -423,18 +419,14 @@ public:
 	 */
 	bool IsDefinitionValid() const { return bValid.Get(false); }
 
-	/** Returns result of the last validation if `Validate` was called; unset otherwise. */
-	UE_DEPRECATED(5.5, "Use IsDefinitionValid that returns a boolean instead.")
-	TOptional<bool> IsValid() const { return bValid; }
-
 #if WITH_EDITORONLY_DATA
 	/** Actor class used for previewing the definition in the asset editor. */
-	UE_DEPRECATED(5.3, "Use ObjectActorClass in PreviewData instead.")
+	UE_DEPRECATED(all, "Use ObjectActorClass in PreviewData instead.")
 	UPROPERTY()
 	TSoftClassPtr<AActor> PreviewClass_DEPRECATED;
 
 	/** Path of the static mesh used for previewing the definition in the asset editor. */
-	UE_DEPRECATED(5.3, "Use ObjectMeshPath in PreviewData instead.")
+	UE_DEPRECATED(all, "Use ObjectMeshPath in PreviewData instead.")
 	UPROPERTY()
 	FSoftObjectPath PreviewMeshPath_DEPRECATED;
 
@@ -458,7 +450,8 @@ public:
 
 		for (const FSmartObjectDefinitionDataProxy& DataProxy : DefinitionData)
 		{
-			if (DataProxy.Data.GetScriptStruct()->IsChildOf(T::StaticStruct()))
+			if (DataProxy.Data.GetScriptStruct()
+				&& DataProxy.Data.GetScriptStruct()->IsChildOf(T::StaticStruct()))
 			{
 				return DataProxy.Data.Get<T>();
 			}
@@ -503,20 +496,11 @@ public:
 	 */
 	USmartObjectDefinition* GetAssetVariation(const FInstancedPropertyBag& Parameters, UWorld* World);
 
-	UE_DEPRECATED(5.6, "Use the overload taking a UWorld as parameter.")
-	USmartObjectDefinition* GetAssetVariation(const FInstancedPropertyBag&)
-	{
-		return nullptr;
-	}
-
 	/**
 	 * Calculates hash of the parameters.
 	 * @return hash calculated for the provided bag of parameters.
 	 */
 	static UE_API uint64 GetVariationParametersHash(const FInstancedPropertyBag& Parameters);
-
-	UE_DEPRECATED(5.6, "Use UE::PropertyBinding::GetPropertyCompatibility instead")
-	static UE_API bool ArePropertiesCompatible(const FProperty* SourceProperty, const FProperty* TargetProperty);
 
 protected:
 
@@ -626,12 +610,12 @@ private:
 	FGameplayTagQuery UserTagFilter;
 
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.6, "Use BindingCollection instead.")
+	UE_DEPRECATED(all, "Use BindingCollection instead.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use BindingCollection instead."))
 	TArray<FSmartObjectDefinitionPropertyBinding> PropertyBindings_DEPRECATED;
 
 	/** This object is available if instance tags match this query; always available if query is empty. */
-	UE_DEPRECATED(5.2, "FWorldCondition_SmartObjectActorTagQuery or FSmartObjectWorldConditionObjectTagQuery used in Preconditions instead.")
+	UE_DEPRECATED(all, "FWorldCondition_SmartObjectActorTagQuery or FSmartObjectWorldConditionObjectTagQuery used in Preconditions instead.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use FWorldCondition_SmartObjectActorTagQuery or FSmartObjectWorldConditionObjectTagQuery in Preconditions instead."))
 	FGameplayTagQuery ObjectTagFilter;
 #endif // WITH_EDITORONLY_DATA

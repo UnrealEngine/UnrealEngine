@@ -5,9 +5,6 @@
 #include "SmartObjectTypes.h"
 #include "EnvironmentQuery/EnvQueryTypes.h"
 #include "EnvironmentQuery/Items/EnvQueryItemType_VectorBase.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "SmartObjectSubsystem.h"
-#endif
 #include "EnvQueryItemType_SmartObject.generated.h"
 
 

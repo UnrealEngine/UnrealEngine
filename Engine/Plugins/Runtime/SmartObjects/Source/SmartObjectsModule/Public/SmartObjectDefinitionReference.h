@@ -47,12 +47,6 @@ struct FSmartObjectDefinitionReference
 	 */
 	UE_API USmartObjectDefinition* GetAssetVariation(UWorld* World) const;
 
-	UE_DEPRECATED(5.6, "Use the overload taking a UWorld as parameter.")
-	USmartObjectDefinition* GetAssetVariation() const
-	{
-		return nullptr;
-	}
-
 	/** Sets the SmartObject Definition asset and synchronize parameters. */
 	void SetSmartObjectDefinition(USmartObjectDefinition* NewSmartObjectDefinition)
 	{
@@ -64,13 +58,6 @@ struct FSmartObjectDefinitionReference
 	const USmartObjectDefinition* GetSmartObjectDefinition() const
 	{
 		return SmartObjectDefinition;
-	}
-
-	/** @return pointer to the referenced SmartObject Definition asset. */
-	UE_DEPRECATED(5.6, "Mutable version of the definition should not accessible and will be removed. Use GetSmartObjectDefinition instead.")
-	USmartObjectDefinition* GetMutableSmartObjectDefinition()
-	{
-		return const_cast<USmartObjectDefinition*>(SmartObjectDefinition.Get());
 	}
 
 	/** @return reference to the parameters for the referenced SmartObject Definition asset. */

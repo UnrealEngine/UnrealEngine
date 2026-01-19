@@ -93,10 +93,10 @@ struct FSmartObjectSlotEntranceAnnotation : public FSmartObjectSlotAnnotation
 
 #if WITH_EDITORONLY_DATA
 	/** Tag that can be used to identify the entry. */
-	UE_DEPRECATED(5.3, "This property has been deprecated. Use EntranceTags instead.")
+	UE_DEPRECATED(all, "This property has been deprecated. Use EntranceTags instead.")
 	UPROPERTY()
 	FGameplayTag Tag_DEPRECATED;
-#endif	
+#endif
 
 	/** Tags that can be used to identify the entry. */
 	UPROPERTY(EditAnywhere, Category="Default")

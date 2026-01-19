@@ -32,24 +32,12 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSmartObjectCollectionEntry& operator=(const FSmartObjectCollectionEntry& Other) = default;
 	FSmartObjectCollectionEntry& operator=(FSmartObjectCollectionEntry&& Other) = default;
 	UE_API FSmartObjectCollectionEntry(const FSmartObjectHandle SmartObjectHandle, TNotNull<USmartObjectComponent*> SmartObjectComponent, const uint32 DefinitionIndex);
-	UE_DEPRECATED(5.6, "Use the constructor taking a pointer to the component instead.")
-	UE_API FSmartObjectCollectionEntry(const FSmartObjectHandle SmartObjectHandle, const USmartObjectComponent& SmartObjectComponent, const uint32 DefinitionIndex);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	const FSmartObjectHandle& GetHandle() const
 	{
 		return Handle;
 	}
-
-#if WITH_EDITORONLY_DATA
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.6, "Use GetComponent instead.")
-	const FSoftObjectPath& GetPath() const
-	{
-		return Path_DEPRECATED;
-	}
-UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif// WITH_EDITORONLY_DATA
 
 	USmartObjectComponent* GetComponent() const;
 
@@ -91,7 +79,7 @@ protected:
 		DefinitionIdx = InDefinitionIndex;
 	}
 
-	UE_DEPRECATED(5.6, "Use Component weak pointer instead.")
+	UE_DEPRECATED(all, "Use Component weak pointer instead.")
 	UPROPERTY()
 	FSoftObjectPath Path_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
@@ -130,46 +118,21 @@ struct FSmartObjectContainer
 	 * Creates a new entry for a given component.
 	 * @param SOComponent SmartObject Component for which a new entry must be created
 	 * @param bOutAlreadyInCollection Output parameter to indicate if an existing entry was returned instead of a newly created one.
-	 * @return Pointer to the created or existing entry. An unset value indicates a registration error.
+	 * @return Pointer to the created or existing entry. A nullptr value indicates a registration error.
 	 */
 	UE_API FSmartObjectCollectionEntry* AddSmartObject(TNotNull<USmartObjectComponent*> SOComponent, bool& bOutAlreadyInCollection);
 
-	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
-	FSmartObjectCollectionEntry* AddSmartObject(USmartObjectComponent& SOComponent, bool& bOutAlreadyInCollection)
-	{
-		return AddSmartObject(&SOComponent, bOutAlreadyInCollection);
-	}
-
 	UE_API bool RemoveSmartObject(TNotNull<USmartObjectComponent*> SOComponent);
 
-	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
-	bool RemoveSmartObject(USmartObjectComponent& SOComponent)
-	{
-		return RemoveSmartObject(&SOComponent);
-	}
-	
 #if WITH_EDITORONLY_DATA
 	/** 
 	 * If SOComponent is already contained by this FSmartObjectContainer instance then data relating to it will get updated 
 	 * @return whether this container instance contains SOComponent
 	 */
 	UE_API bool UpdateSmartObject(TNotNull<const USmartObjectComponent*> SOComponent);
-
-	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
-	bool UpdateSmartObject(const USmartObjectComponent& SOComponent)
-	{
-		return UpdateSmartObject(&SOComponent);
-	}
-
 #endif // WITH_EDITORONLY_DATA
 
 	UE_API USmartObjectComponent* GetSmartObjectComponent(const FSmartObjectHandle SmartObjectHandle) const;
-
-	UE_DEPRECATED(5.6, "Use the overload taking a UWorld as parameter.")
-	const USmartObjectDefinition* GetDefinitionForEntry(const FSmartObjectCollectionEntry& Entry) const
-	{
-		return nullptr;
-	}
 
 	UE_API const USmartObjectDefinition* GetDefinitionForEntry(const FSmartObjectCollectionEntry& Entry, TNotNull<UWorld*> World) const;
 
@@ -208,21 +171,11 @@ protected:
 	// assumes SOComponent to not be part of the collection yet
 	UE_API FSmartObjectCollectionEntry* AddSmartObjectInternal(const FSmartObjectHandle Handle, TNotNull<USmartObjectComponent*> SOComponent);
 
-	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead")
-	FSmartObjectCollectionEntry* AddSmartObjectInternal(const FSmartObjectHandle Handle, const USmartObjectDefinition&, const USmartObjectComponent& SOComponent)
-	{
-		return AddSmartObjectInternal(Handle, const_cast<USmartObjectComponent*>(&SOComponent));
-	}
-
 	UPROPERTY(VisibleAnywhere, Category = SmartObject)
 	FBox Bounds = FBox(ForceInitToZero);
 
 	UPROPERTY(VisibleAnywhere, Category = SmartObject)
 	TArray<FSmartObjectCollectionEntry> CollectionEntries;
-
-	UE_DEPRECATED(5.6, "Use HandleToComponentMappings instead.")
-	UPROPERTY()
-	TMap<FSmartObjectHandle, FSoftObjectPath> RegisteredIdToObjectMap_DEPRECATED;
 
 	UPROPERTY()
 	TMap<FSmartObjectHandle, TObjectPtr<USmartObjectComponent>> HandleToComponentMappings;
@@ -235,6 +188,10 @@ protected:
 	TObjectPtr<const UObject> Owner;
 
 #if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(all, "Use HandleToComponentMappings instead.")
+	UPROPERTY()
+	TMap<FSmartObjectHandle, FSoftObjectPath> RegisteredIdToObjectMap_DEPRECATED;
+
 	FString GetFullName() const
 	{
 		return Owner ? Owner->GetFullName() : TEXT("None");
@@ -243,7 +200,7 @@ protected:
 	UE_API void ConvertDeprecatedDefinitionsToReferences();
 	UE_API void ConvertDeprecatedEntries();
 
-	UE_DEPRECATED(5.6, "Use DefinitionReferences instead.")
+	UE_DEPRECATED(all, "Use DefinitionReferences instead.")
 	UPROPERTY()
 	TArray<TObjectPtr<const USmartObjectDefinition>> Definitions_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
@@ -323,12 +280,6 @@ protected:
 	UE_API void AppendToCollection(const TConstArrayView<USmartObjectComponent*> InComponents);
 
 	UE_API void OnSmartObjectComponentChanged(TNotNull<const USmartObjectComponent*> Instance);
-
-	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
-	void OnSmartObjectComponentChanged(const USmartObjectComponent& Instance)
-	{
-		OnSmartObjectComponentChanged(&Instance);
-	}
 #endif // WITH_EDITOR
 
 	UE_API virtual bool RegisterWithSubsystem(const FString& Context);

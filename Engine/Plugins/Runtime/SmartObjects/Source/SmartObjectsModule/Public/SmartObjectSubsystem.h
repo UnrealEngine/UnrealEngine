@@ -125,9 +125,9 @@ private:
  * Struct used to request slot entry or exit location.
  *
  * When used with actor, it is generally enough to set the UserActor. In that case NavigationData, ValidationFilter,
- * and UserCapsule are queried via the INavAgentInterface and USmartObjectUserComponent on the actor if they are _not_ set.
+ * and UserCapsuleParams are queried via the INavAgentInterface and USmartObjectUserComponent on the actor if they are _not_ set.
  * 
- * If the user actor is not available (e.g. with Mass), then ValidationFilter and UserCapsule must be defined, and if bProjectNavigationLocation is set NavigationData must be valid. 
+ * If the user actor is not available (e.g. with Mass), then ValidationFilter and UserCapsuleParams must be defined, and if bProjectNavigationLocation is set NavigationData must be valid. 
  * 
  * The location validation is done in following order:
  *  - navigation projection
@@ -138,15 +138,6 @@ USTRUCT(BlueprintType)
 struct FSmartObjectSlotEntranceLocationRequest
 {
 	GENERATED_BODY()
-
-	// Macro needed to avoid deprecation errors with "UserCapsule" being copied or created in the default methods
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FSmartObjectSlotEntranceLocationRequest() = default;
-	FSmartObjectSlotEntranceLocationRequest(const FSmartObjectSlotEntranceLocationRequest&) = default;
-	FSmartObjectSlotEntranceLocationRequest(FSmartObjectSlotEntranceLocationRequest&&) = default;
-	FSmartObjectSlotEntranceLocationRequest& operator=(const FSmartObjectSlotEntranceLocationRequest&) = default;
-	FSmartObjectSlotEntranceLocationRequest& operator=(FSmartObjectSlotEntranceLocationRequest&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Actor that is using the smart object slot. (Optional) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SmartObject")
@@ -159,7 +150,7 @@ struct FSmartObjectSlotEntranceLocationRequest
 	/** Navigation data to use for the navigation queries. If not set and UserActor is valid, the navigation data is queried via INavAgentInterface. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SmartObject")
 	TObjectPtr<const ANavigationData> NavigationData = nullptr;
-	
+
 	/** Size of the user of the smart object. If not set and UserActor is valid, the dimensions are queried via INavAgentInterface. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SmartObject")
 	FSmartObjectUserCapsuleParams UserCapsuleParams = FSmartObjectUserCapsuleParams::Invalid;
@@ -203,9 +194,6 @@ struct FSmartObjectSlotEntranceLocationRequest
 	/** If true, the result rotation will only contain rotation around the UP axis (i.e., Yaw only; Pitch and Roll set to 0). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SmartObject")
 	bool bUseUpAxisLockedRotation = false;
-
-	UE_DEPRECATED(5.4, "Use UserCapsuleParams instead.")
-	TOptional<FSmartObjectUserCapsuleParams> UserCapsule;
 };
 
 /**
@@ -216,7 +204,7 @@ struct FSmartObjectSlotEntranceLocationResult
 {
 	GENERATED_BODY()
 
-	// Macro needed to avoid deprecation errors with "Tag" being copied or created in the default methods
+	// Macro needed to avoid deprecation errors with "Tag_DEPRECATED" being copied or created in the default methods
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FSmartObjectSlotEntranceLocationResult() = default;
 	FSmartObjectSlotEntranceLocationResult(const FSmartObjectSlotEntranceLocationResult&) = default;
@@ -244,14 +232,16 @@ struct FSmartObjectSlotEntranceLocationResult
 	/** The expected direction to enter the slot. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "SmartObject")
 	FRotator Rotation = FRotator::ZeroRotator;
-	
+
 	/** Node reference in navigation data (if requested with bProjectNavigationLocation). */
 	NavNodeRef NodeRef = INVALID_NAVNODEREF;
 
+#if WITH_EDITORONLY_DATA
 	/** Gameplay tag associated with the entrance. */
-	UE_DEPRECATED(5.3, "Use Tags instead.")
+	UE_DEPRECATED(all, "Use Tags instead.")
 	UPROPERTY()
-	FGameplayTag Tag;
+	FGameplayTag Tag_DEPRECATED;
+#endif
 
 	/** Gameplay tags associated with the entrance. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "SmartObject")
@@ -398,12 +388,6 @@ public:
 	 */
 	SMARTOBJECTSMODULE_API bool RegisterSmartObject(TNotNull<USmartObjectComponent*> SmartObjectComponent);
 
-	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
-	bool RegisterSmartObject(USmartObjectComponent& SmartObjectComponent)
-	{
-		return RegisterSmartObject(&SmartObjectComponent);
-	}
-
 	/**
 	 * Creates a new smart object runtime instance from an external system.
 	 * @param Definition Smart object definition that the entry will use
@@ -422,12 +406,6 @@ public:
 	 */
 	SMARTOBJECTSMODULE_API bool UnregisterSmartObject(TNotNull<USmartObjectComponent*> SmartObjectComponent);
 
-	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
-	bool UnregisterSmartObject(USmartObjectComponent& SmartObjectComponent)
-	{
-		return UnregisterSmartObject(&SmartObjectComponent);
-	}
-
 	/**
 	 * Unregisters the component from the subsystem, unbinds it from the runtime simulation and removes its runtime data.
 	 * @param SmartObjectComponent Smart object component to remove
@@ -435,33 +413,12 @@ public:
 	 */
 	SMARTOBJECTSMODULE_API bool RemoveSmartObject(TNotNull<USmartObjectComponent*> SmartObjectComponent);
 
-	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
-	bool RemoveSmartObject(USmartObjectComponent& SmartObjectComponent)
-	{
-		return RemoveSmartObject(&SmartObjectComponent);
-	}
-
 	/**
 	 * Removes the smart object runtime data from the simulation, destroys it and unbinds and unregister associated component if any.
 	 * @param Handle Handle to the smart object to destroy
 	 * @return True if the smart object data has been successfully found and destroyed, false otherwise.
 	 */
 	SMARTOBJECTSMODULE_API bool DestroySmartObject(FSmartObjectHandle Handle);
-
-	/**
-	 * Binds a smart object component to an existing instance in the simulation. If a given SmartObjectComponent has not 
-	 * been registered yet an ensure will trigger.
-	 * @param SmartObjectComponent The component to add to the simulation and for which a runtime instance must exist
-	*/
-	UE_DEPRECATED(5.6, "Use RegisterSmartObject instead.")
-	SMARTOBJECTSMODULE_API void BindComponentToSimulation(USmartObjectComponent& SmartObjectComponent);
-
-	/**
-	 * Unbinds a smart object component from an existing instance in the simulation.
-	 * @param SmartObjectComponent The component to remove from the simulation
-	 */
-	UE_DEPRECATED(5.6, "Use UnregisterSmartObject instead.")
-	SMARTOBJECTSMODULE_API void UnbindComponentFromSimulation(USmartObjectComponent& SmartObjectComponent);
 
 	/**
 	 * Updates the smart object transform.
@@ -788,9 +745,6 @@ public:
 	 */
 	SMARTOBJECTSMODULE_API void AddSlotData(const FSmartObjectClaimHandle& ClaimHandle, FConstStructView InData);
 
-	UE_DEPRECATED(5.6, "Use ReadSlotData or MutateSlotData instead.")
-	SMARTOBJECTSMODULE_API FSmartObjectSlotView GetSlotView(const FSmartObjectSlotHandle& SlotHandle) const;
-
 	/**
 	 * Executes the provided function if a valid const view can be created for the provided slot handle.
 	 * In a multithreaded scenario, the method will prevent the slot from being modified
@@ -1040,12 +994,6 @@ protected:
 
 	SMARTOBJECTSMODULE_API bool UnregisterSmartObjectInternal(TNotNull<USmartObjectComponent*> SmartObjectComponent, const bool bDestroyRuntimeState);
 
-	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
-	bool UnregisterSmartObjectInternal(USmartObjectComponent& SmartObjectComponent, const bool bDestroyRuntimeState)
-	{
-		return UnregisterSmartObjectInternal(&SmartObjectComponent, bDestroyRuntimeState);
-	}
-
 	/**
 	 * Callback overridden to gather loaded collections, spawn missing one and set the main collection.
 	 * @note we use this method instead of `Initialize` or `PostInitialize` so active level is set and actors registered.
@@ -1078,24 +1026,12 @@ protected:
 		return RuntimeSmartObjects.Find(SmartObjectHandle);
 	}
 
-	UE_DEPRECATED(5.6, "This method will no longer be exposed, use ExecuteOnValidatedRuntime instead.")
-	FSmartObjectRuntime* GetRuntimeInstance(const FSmartObjectHandle SmartObjectHandle)
-	{
-		return GetRuntimeInstanceInternal(SmartObjectHandle);
-	}
-
 	/**
 	 * Returns the const runtime instance associated to the provided handle
 	 */
 	const FSmartObjectRuntime* GetRuntimeInstanceInternal(const FSmartObjectHandle SmartObjectHandle) const
 	{
 		return RuntimeSmartObjects.Find(SmartObjectHandle);
-	}
-
-	UE_DEPRECATED(5.6, "This method will no longer be exposed, use ExecuteOnValidatedRuntime instead.")
-	const FSmartObjectRuntime* GetRuntimeInstance(const FSmartObjectHandle SmartObjectHandle) const
-	{
-		return GetRuntimeInstanceInternal(SmartObjectHandle);
 	}
 
 	/**
@@ -1118,11 +1054,6 @@ protected:
 	 * @see ExecuteOnValidatedRuntimeAndSlot
 	 */
 	SMARTOBJECTSMODULE_API bool GetValidatedRuntimeAndSlotInternal(const FSmartObjectSlotHandle& SlotHandle, const FSmartObjectRuntime*& OutSmartObjectRuntime, const FSmartObjectRuntimeSlot*& OutSlot, const ANSICHAR* CallingFunctionName) const;
-	UE_DEPRECATED(5.6, "This method will no longer be exposed, use ExecuteOnValidatedRuntimeAndSlot instead.")
-	bool GetValidatedRuntimeAndSlot(const FSmartObjectSlotHandle SlotHandle, const FSmartObjectRuntime*& OutSmartObjectRuntime, const FSmartObjectRuntimeSlot*& OutSlot, const ANSICHAR* CallingFunctionName) const
-	{
-		return GetValidatedRuntimeAndSlotInternal(SlotHandle, OutSmartObjectRuntime, OutSlot, CallingFunctionName);
-	}
 
 	/**
 	 * Executes the provided function using the runtime instance associated to the provided handle.
@@ -1141,11 +1072,6 @@ protected:
 	 * @see ExecuteOnValidatedMutableRuntimeAndSlot
 	 */
 	SMARTOBJECTSMODULE_API bool GetValidatedMutableRuntimeAndSlotInternal(const FSmartObjectSlotHandle& SlotHandle, FSmartObjectRuntime*& OutSmartObjectRuntime, FSmartObjectRuntimeSlot*& OutSlot, const ANSICHAR* CallingFunctionName) const;
-	UE_DEPRECATED(5.6, "This method will no longer be exposed, use ExecuteOnValidatedMutableRuntimeAndSlot instead.")
-	bool GetValidatedMutableRuntimeAndSlot(const FSmartObjectSlotHandle SlotHandle, FSmartObjectRuntime*& OutSmartObjectRuntime, FSmartObjectRuntimeSlot*& OutSlot, const ANSICHAR* CallingFunctionName) const
-	{
-		return GetValidatedMutableRuntimeAndSlotInternal(SlotHandle, OutSmartObjectRuntime, OutSlot, CallingFunctionName);
-	}
 
 	/**
 	 * Executes the provided function using the runtime instance associated to the provided handle.
@@ -1164,11 +1090,6 @@ protected:
 	 * @see ExecuteOnValidatedRuntime
 	 */
 	SMARTOBJECTSMODULE_API const FSmartObjectRuntime* GetValidatedRuntimeInternal(const FSmartObjectHandle Handle, const ANSICHAR* CallingFunctionName) const;
-	UE_DEPRECATED(5.6, "This method will no longer be exposed, use ExecuteOnValidatedRuntime instead.")
-	const FSmartObjectRuntime* GetValidatedRuntime(const FSmartObjectHandle Handle, const ANSICHAR* CallingFunctionName) const
-	{
-		return GetValidatedRuntimeInternal(Handle, CallingFunctionName);
-	}
 
 	/**
 	 * Executes the provided function using the runtime instance associated to the provided handle.
@@ -1187,11 +1108,6 @@ protected:
 	 * @see ExecuteOnValidatedMutableRuntime
 	 */
 	SMARTOBJECTSMODULE_API FSmartObjectRuntime* GetValidatedMutableRuntimeInternal(const FSmartObjectHandle Handle, const ANSICHAR* CallingFunctionName) const;
-	UE_DEPRECATED(5.6, "This method will no longer be exposed, use ExecuteOnValidatedRuntime instead.")
-	FSmartObjectRuntime* GetValidatedMutableRuntime(const FSmartObjectHandle Handle, const ANSICHAR* CallingFunctionName) const
-	{
-		return GetValidatedMutableRuntimeInternal(Handle, CallingFunctionName);
-	}
 
 	/**
 	 * Executes the provided function using the runtime instance associated to the provided handle.
@@ -1205,18 +1121,8 @@ protected:
 	SMARTOBJECTSMODULE_API bool ExecuteOnValidatedMutableRuntime(const FSmartObjectHandle SlotHandle, TFunctionRef<void(FSmartObjectRuntime&)> Function, const ANSICHAR* CallingFunctionName) const;
 
 	static SMARTOBJECTSMODULE_API void AddTagToInstanceInternal(FSmartObjectRuntime& SmartObjectRuntime, const FGameplayTag& Tag);
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	static void AddTagToInstance(FSmartObjectRuntime& SmartObjectRuntime, const FGameplayTag& Tag)
-	{
-		AddTagToInstanceInternal(SmartObjectRuntime, Tag);
-	}
 
 	static SMARTOBJECTSMODULE_API void RemoveTagFromInstanceInternal(FSmartObjectRuntime& SmartObjectRuntime, const FGameplayTag& Tag);
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	static void RemoveTagFromInstance(FSmartObjectRuntime& SmartObjectRuntime, const FGameplayTag& Tag)
-	{
-		RemoveTagFromInstanceInternal(SmartObjectRuntime, Tag);
-	}
 
 	static SMARTOBJECTSMODULE_API void OnSlotChangedInternal(
 		const FSmartObjectRuntime& SmartObjectRuntime,
@@ -1224,20 +1130,7 @@ protected:
 		const FSmartObjectSlotHandle& SlotHandle,
 		const ESmartObjectChangeReason Reason,
 		const FConstStructView Payload = {},
-		const FGameplayTag ChangedTag = FGameplayTag()
-		);
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	static void OnSlotChanged(
-		const FSmartObjectRuntime& SmartObjectRuntime,
-		const FSmartObjectRuntimeSlot& Slot,
-		const FSmartObjectSlotHandle SlotHandle,
-		const ESmartObjectChangeReason Reason,
-		const FConstStructView Payload = {},
-		const FGameplayTag ChangedTag = FGameplayTag()
-		)
-	{
-		OnSlotChangedInternal(SmartObjectRuntime, Slot, SlotHandle, Reason, Payload, ChangedTag);
-	}
+		const FGameplayTag ChangedTag = FGameplayTag());
 
 	/** 
 	 * Goes through all defined slots of smart object represented by SmartObjectRuntime and finds the ones matching the filter. 
@@ -1252,16 +1145,6 @@ protected:
 		const FConstStructView UserData, 
 		UE::SmartObject::FDefinitionFilterCache* DefinitionFilterCache = nullptr,
 		UE::SmartObject::FPropertyBindingCache* PropertyCache = nullptr) const;
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	void FindSlots(
-		const FSmartObjectHandle Handle,
-		const FSmartObjectRuntime& SmartObjectRuntime,
-		const FSmartObjectRequestFilter& Filter,
-		 TArray<FSmartObjectSlotHandle>& OutResults,
-		 const FConstStructView UserData) const
-	{
-		FindSlotsInternal(Handle, SmartObjectRuntime, Filter, OutResults, UserData);
-	}
 
 	/** Applies filter on provided definition and fills OutValidIndices with indices of all valid slots. */
 	static SMARTOBJECTSMODULE_API void FindMatchingSlotDefinitionIndicesInternal(const USmartObjectDefinition& Definition, const FSmartObjectRequestFilter& Filter, UE::SmartObject::FSlotIndicesArray& OutValidIndices);
@@ -1272,45 +1155,19 @@ protected:
 	SMARTOBJECTSMODULE_API void ExecuteOnSlotFilteredBySelectionConditions(
 		const TConstStridedView<FSmartObjectSlotHandle> SlotsToFilter,
 		const FConstStructView UserData,
-		TFunctionRef<void(const int32 /*SlotIndex*/)> Function
-		) const;
+		TFunctionRef<void(const int32 /*SlotIndex*/)> Function) const;
 
 	static SMARTOBJECTSMODULE_API const USmartObjectBehaviorDefinition* GetBehaviorDefinitionInternal(
 		const FSmartObjectRuntime& SmartObjectRuntime,
 		const FSmartObjectSlotHandle& SlotHandle,
-		TSubclassOf<USmartObjectBehaviorDefinition> DefinitionClass
-		);
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	static const USmartObjectBehaviorDefinition* GetBehaviorDefinition(
-		const FSmartObjectRuntime& SmartObjectRuntime,
-		const FSmartObjectSlotHandle SlotHandle,
-		TSubclassOf<USmartObjectBehaviorDefinition> DefinitionClass
-		)
-	{
-		return GetBehaviorDefinitionInternal(SmartObjectRuntime, SlotHandle, DefinitionClass);
-	}
+		TSubclassOf<USmartObjectBehaviorDefinition> DefinitionClass);
 
 	SMARTOBJECTSMODULE_API const USmartObjectBehaviorDefinition* MarkSlotAsOccupiedInternal(
 		FSmartObjectRuntime& SmartObjectRuntime,
 		const FSmartObjectClaimHandle& ClaimHandle,
-		TSubclassOf<USmartObjectBehaviorDefinition> DefinitionClass
-		);
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	const USmartObjectBehaviorDefinition* MarkSlotAsOccupied(
-		FSmartObjectRuntime& SmartObjectRuntime,
-		const FSmartObjectClaimHandle& ClaimHandle,
-		TSubclassOf<USmartObjectBehaviorDefinition> DefinitionClass
-		)
-	{
-		return MarkSlotAsOccupiedInternal(SmartObjectRuntime, ClaimHandle, DefinitionClass);
-	}
+		TSubclassOf<USmartObjectBehaviorDefinition> DefinitionClass);
 
 	SMARTOBJECTSMODULE_API void AbortAllInternal(const FSmartObjectHandle Handle, FSmartObjectRuntime& SmartObjectRuntime) const;
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	void AbortAll(const FSmartObjectHandle Handle, FSmartObjectRuntime& SmartObjectRuntime) const
-	{
-		AbortAllInternal(Handle, SmartObjectRuntime);
-	}
 
 	/** Make sure that all SmartObjectCollection actors from our associated world are registered. */
 	SMARTOBJECTSMODULE_API void RegisterCollectionInstances();
@@ -1323,17 +1180,7 @@ protected:
 	SMARTOBJECTSMODULE_API FSmartObjectRuntime* AddCollectionEntryToSimulationInternal(
 		const FSmartObjectCollectionEntry& Entry,
 		const USmartObjectDefinition& Definition,
-		USmartObjectComponent* OwnerComponent
-		);
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	FSmartObjectRuntime* AddCollectionEntryToSimulation(
-		const FSmartObjectCollectionEntry& Entry,
-		const USmartObjectDefinition& Definition,
-		USmartObjectComponent* OwnerComponent
-		)
-	{
-		return AddCollectionEntryToSimulationInternal(Entry, Definition, OwnerComponent);
-	}
+		USmartObjectComponent* OwnerComponent);
 
 	/*
 	 * Initializes preconditions, adds to the space partition structure using the specified bounds and broadcasts event.
@@ -1350,12 +1197,6 @@ protected:
 	 */
 	SMARTOBJECTSMODULE_API FSmartObjectRuntime* AddComponentToSimulationInternal(TNotNull<USmartObjectComponent*> SmartObjectComponent, const FSmartObjectCollectionEntry& CollectionEntry);
 
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	FSmartObjectRuntime* AddComponentToSimulation(USmartObjectComponent& SmartObjectComponent, const FSmartObjectCollectionEntry& CollectionEntry)
-	{
-		return AddComponentToSimulationInternal(&SmartObjectComponent, CollectionEntry);
-	}
-
 	/**
 	 * Binds a smart object component to an existing instance in the simulation and notifies that it has been bound.
 	 * If a given SmartObjectComponent has not been registered yet an ensure will trigger.
@@ -1363,12 +1204,6 @@ protected:
 	 * @param SmartObjectRuntime Associated runtime structure
 	*/
 	SMARTOBJECTSMODULE_API void BindComponentToSimulationInternal(TNotNull<USmartObjectComponent*> SmartObjectComponent, FSmartObjectRuntime& SmartObjectRuntime) const;
-
-	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
-	void BindComponentToSimulationInternal(USmartObjectComponent& SmartObjectComponent, FSmartObjectRuntime& SmartObjectRuntime) const
-	{
-		return BindComponentToSimulationInternal(&SmartObjectComponent, SmartObjectRuntime);
-	}
 
 	/**
 	 * Unbinds a smart object component from the given FSmartObjectRuntime instance.
@@ -1378,23 +1213,12 @@ protected:
 	 */
 	SMARTOBJECTSMODULE_API void UnbindComponentFromSimulationInternal(TNotNull<USmartObjectComponent*> SmartObjectComponent, FSmartObjectRuntime& SmartObjectRuntime) const;
 
-	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
-	void UnbindComponentFromSimulationInternal(USmartObjectComponent& SmartObjectComponent, FSmartObjectRuntime& SmartObjectRuntime) const
-	{
-		return UnbindComponentFromSimulationInternal(&SmartObjectComponent, SmartObjectRuntime);
-	}
-
 	/**
 	 * Removes a runtime instance from the simulation.
 	 * Note that the component is still registered to the subsystem.
 	 * @return whether the removal was successful
 	 */
 	SMARTOBJECTSMODULE_API bool RemoveRuntimeInstanceFromSimulationInternal(FSmartObjectRuntime& SmartObjectRuntime, USmartObjectComponent* SmartObjectComponent = nullptr);
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	bool RemoveRuntimeInstanceFromSimulation(FSmartObjectRuntime& SmartObjectRuntime, USmartObjectComponent* SmartObjectComponent = nullptr)
-	{
-		return RemoveRuntimeInstanceFromSimulationInternal(SmartObjectRuntime, SmartObjectComponent);
-	}
 
 	/**
 	 * Finds the runtime instance associated to the collection entry and removes it from the simulation.
@@ -1409,12 +1233,6 @@ protected:
 	 */
 	SMARTOBJECTSMODULE_API void RemoveComponentFromSimulation(TNotNull<USmartObjectComponent*> SmartObjectComponent);
 
-	UE_DEPRECATED(5.6, "Use the overload taking a pointer to the component instead.")
-	void RemoveComponentFromSimulation(USmartObjectComponent& SmartObjectComponent)
-	{
-		return RemoveComponentFromSimulation(&SmartObjectComponent);
-	}
-
 	/** Destroy SmartObjectRuntime contents as Handle's representation. */
 	SMARTOBJECTSMODULE_API void DestroyRuntimeInstanceInternal(const FSmartObjectHandle Handle, FSmartObjectRuntime& SmartObjectRuntime);
 
@@ -1425,11 +1243,6 @@ protected:
 	 * @return True if conditions are successfully activated; false otherwise
 	 */
 	SMARTOBJECTSMODULE_API bool ActivateObjectPreconditionsInternal(const FWorldConditionContextData& ContextData, const FSmartObjectRuntime& SmartObjectRuntime) const;
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	bool ActivateObjectPreconditions(const FWorldConditionContextData& ContextData, const FSmartObjectRuntime& SmartObjectRuntime) const
-	{
-		return ActivateObjectPreconditionsInternal(ContextData, SmartObjectRuntime);
-	}
 
 	/**
 	 * Activate preconditions on the specified slot.
@@ -1439,11 +1252,6 @@ protected:
 	 * @return True if all conditions are successfully activated; false otherwise
 	 */
 	SMARTOBJECTSMODULE_API bool ActivateSlotPreconditionsInternal(FWorldConditionContextData& ContextData, const FSmartObjectRuntimeSlot& Slot, const FSmartObjectSlotHandle& SlotHandle) const;
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	bool ActivateSlotPreconditions(FWorldConditionContextData& ContextData, const FSmartObjectRuntimeSlot& Slot, FSmartObjectSlotHandle SlotHandle) const
-	{
-		return ActivateSlotPreconditionsInternal(ContextData, Slot, SlotHandle);
-	}
 
 	/**
 	 * Activate preconditions on the main object and all its slots.
@@ -1452,11 +1260,6 @@ protected:
 	 * @return True if all conditions are successfully activated; false otherwise
 	 */
 	SMARTOBJECTSMODULE_API bool TryActivatePreconditionsInternal(const FSmartObjectRuntime& SmartObjectRuntime) const;
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	bool TryActivatePreconditions(const FSmartObjectRuntime& SmartObjectRuntime) const
-	{
-		return TryActivatePreconditionsInternal(SmartObjectRuntime);
-	}
 
 	/**
 	 * Fills the provided context data with the smart object actor and handle associated to 'SmartObjectRuntime' and the subsystem. 
@@ -1464,11 +1267,6 @@ protected:
 	 * @param SmartObjectRuntime The runtime instance of the smart object for which the context must be filled 
 	 */
 	SMARTOBJECTSMODULE_API void SetupConditionContextCommonDataInternal(FWorldConditionContextData& ContextData, const FSmartObjectRuntime& SmartObjectRuntime) const;
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	void SetupConditionContextCommonData(FWorldConditionContextData& ContextData, const FSmartObjectRuntime& SmartObjectRuntime) const
-	{
-		SetupConditionContextCommonDataInternal(ContextData, SmartObjectRuntime);
-	}
 
 	/**
 	 * Binds properties of the context data to property values of the user data struct when they match type and name.
@@ -1476,11 +1274,6 @@ protected:
 	 * @param UserData Additional data that could be provided to bind values in the conditions evaluation context
 	 */
 	SMARTOBJECTSMODULE_API void BindPropertiesFromStructInternal(FWorldConditionContextData& ContextData, const FConstStructView& UserData, UE::SmartObject::FPropertyBindingCache* PropertyCache = nullptr) const;
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	void BindPropertiesFromStruct(FWorldConditionContextData& ContextData, const FConstStructView& UserData) const
-	{
-		BindPropertiesFromStructInternal(ContextData, UserData);
-	}
 
 	/**
 	 * Use the provided context data that is expected to be already filled by calling 'SetupConditionContextCommonData'
@@ -1494,17 +1287,7 @@ protected:
 	[[nodiscard]] SMARTOBJECTSMODULE_API bool EvaluateSlotConditionsInternal(
 		FWorldConditionContextData& ConditionContextData,
 		const FSmartObjectRuntime& SmartObjectRuntime,
-		const FSmartObjectSlotHandle& SlotHandle
-		) const;
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	[[nodiscard]] bool EvaluateSlotConditions(
-		FWorldConditionContextData& ConditionContextData,
-		const FSmartObjectRuntime& SmartObjectRuntime,
-		const FSmartObjectSlotHandle SlotHandle
-		) const
-	{
-		return EvaluateSlotConditionsInternal(ConditionContextData, SmartObjectRuntime, SlotHandle);
-	}
+		const FSmartObjectSlotHandle& SlotHandle) const;
 
 	/**
 	 * Use the provided context data that is expected to be already filled by calling 'SetupConditionContextCommonData'
@@ -1514,11 +1297,6 @@ protected:
 	 * @return True if all conditions are met; false otherwise
 	 */
 	[[nodiscard]] SMARTOBJECTSMODULE_API bool EvaluateObjectConditionsInternal(const FWorldConditionContextData& ConditionContextData, const FSmartObjectRuntime& SmartObjectRuntime) const;
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	[[nodiscard]] bool EvaluateObjectConditions(const FWorldConditionContextData& ConditionContextData, const FSmartObjectRuntime& SmartObjectRuntime) const
-	{
-		return EvaluateObjectConditionsInternal(ConditionContextData, SmartObjectRuntime);
-	}
 
 	/**
 	 * Internal helper for filter methods to build the list of accepted slots
@@ -1529,19 +1307,7 @@ protected:
 		const FSmartObjectSlotHandle& SlotHandle,
 		FWorldConditionContextData& ContextData,
 		const FConstStructView UserData,
-		TPair<const FSmartObjectRuntime*, bool>& LastEvaluatedRuntime
-		) const;
-	UE_DEPRECATED(5.6, "Use the version with the 'Internal' suffix instead and make sure that the required access detectors are used.")
-	[[nodiscard]] bool EvaluateConditionsForFiltering(
-		const FSmartObjectRuntime& SmartObjectRuntime,
-		const FSmartObjectSlotHandle SlotHandle,
-		FWorldConditionContextData& ContextData,
-		const FConstStructView UserData,
-		TPair<const FSmartObjectRuntime*, bool>& LastEvaluatedRuntime
-		) const
-	{
-		return EvaluateConditionsForFilteringInternal(SmartObjectRuntime, SlotHandle, ContextData, UserData, LastEvaluatedRuntime);
-	}
+		TPair<const FSmartObjectRuntime*, bool>& LastEvaluatedRuntime) const;
 
 	/**
 	 * Finds entrance location for a specific slot. Each slot can be annotated with multiple entrance locations, and the request can be configured to also consider the slot location as one entry.
@@ -1556,8 +1322,7 @@ protected:
 		const FSmartObjectSlotHandle& SlotHandle,
 		const FSmartObjectSlotEntranceHandle& SlotEntranceHandle,
 		const FSmartObjectSlotEntranceLocationRequest& Request,
-		FSmartObjectSlotEntranceLocationResult& OutResult
-		) const;
+		FSmartObjectSlotEntranceLocationResult& OutResult) const;
 
 	/**
 	 * Validates entrance locations for a specific slot. Each slot can be annotated with multiple entrance locations, and the request can be configured to also consider the slot location as one entry.
@@ -1579,8 +1344,7 @@ protected:
 		const FSmartObjectSlotDefinition& SlotDefinition,
 		const FTransform& SlotTransform,
 		const FSmartObjectSlotEntranceHandle& SlotEntranceHandle,
-		TFunctionRef<bool(const FSmartObjectSlotEntranceLocationResult&)> ResultFunc
-		);
+		TFunctionRef<bool(const FSmartObjectSlotEntranceLocationResult&)> ResultFunc);
 
 	/**
 	 * Name of the Space partition class to use.

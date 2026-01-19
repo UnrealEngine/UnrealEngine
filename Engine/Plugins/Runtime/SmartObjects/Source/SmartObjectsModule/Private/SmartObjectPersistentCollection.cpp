@@ -447,7 +447,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		{
 			for (FSmartObjectCollectionEntry& CollectionEntry : CollectionEntries)
 			{
-				if (USmartObjectComponent* Component = Cast<USmartObjectComponent>(CollectionEntry.GetPath().ResolveObject()))
+				if (USmartObjectComponent* Component = Cast<USmartObjectComponent>(CollectionEntry.Path_DEPRECATED.ResolveObject()))
 				{
 					// Component may not be registered yet so enforce Guid validation
 					Component->ValidateGUIDForDeprecation();
