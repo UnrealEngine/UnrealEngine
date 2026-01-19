@@ -588,7 +588,6 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 		}
 		UE_LOG(LogIas, Display, TEXT("Uploading ondemand container '%s'"), *Path);
 
-		const uint32 BlockSize = ContainerFileReader.GetCompressionBlockSize();
 		if (OnDemandToc.Header.BlockSize == 0)
 		{
 			OnDemandToc.Header.BlockSize = ContainerFileReader.GetCompressionBlockSize();
