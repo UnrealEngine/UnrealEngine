@@ -34,7 +34,7 @@ class ISandboxInstance
 public:
 	
 	/** Persists all files. */
-	UE_API void PersistAll();
+	UE_API bool PersistAll();
 	
 	/**
 	 * More advanced version of PersistAll that gives you more control how persisting should occur.

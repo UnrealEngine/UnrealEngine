@@ -11,11 +11,12 @@
 
 namespace UE::FileSandboxCore
 {
-void ISandboxInstance::PersistAll()
+bool ISandboxInstance::PersistAll()
 {
 	const FGatheredFileChanges FileChanges = GatherChangedFiles(EFileChangeGatherFlags::None);
 	const TArray<FString>& ChangedFiles = FileChanges.NonSandboxPaths;
-	PersistSandbox(FPersistArgs{ ChangedFiles });
+	FPersistResult Result = PersistSandbox(FPersistArgs{ ChangedFiles });
+	return Result.PersistStatus == EPersistStatus::Success;
 }
 
 void ISandboxInstance::DiscardAll()
