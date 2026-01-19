@@ -2,10 +2,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
-#include "Components/PrimitiveComponent.h"
 
 #include "PVPlantDescription.generated.h"
+
+class UStaticMesh;
 
 USTRUCT()
 struct FPVBranchDescription
@@ -143,30 +143,4 @@ struct FPVPlantDescription
 	}
 
 	int32 GetNumFoliagePoints() const { return Foliage.GetNumFoliagePoints(); }
-};
-
-// Internal, for debugging only
-UCLASS(BlueprintType)
-class PROCEDURALVEGETATIONEDITOR_API UPVPlantDescriptionDataAsset : public UDataAsset
-{
-	GENERATED_BODY()
-public:
-	UPROPERTY(VisibleAnywhere, Category = "Branch Hierarchy")
-	FPVPlantDescription PlantDescription;
-};
-
-// Internal, for debugging only
-UCLASS(Blueprintable, BlueprintType, meta = (BlueprintSpawnableComponent), MinimalAPI)
-class UPVPlantDescriptionVisualizationComponent : public UPrimitiveComponent
-{
-	GENERATED_BODY()
-public:
-
-	UPROPERTY(EditAnywhere, Category = "Branch Hierarchy Asset")
-	TObjectPtr<UPVPlantDescriptionDataAsset> PlantDescriptionDataAsset;
-
-public:
-
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
-	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 };

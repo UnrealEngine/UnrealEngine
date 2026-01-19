@@ -1610,23 +1610,6 @@ bool PV::Import::Helper::GenerateGrowthDataFromPlantDescription(FManagedArrayCol
 	return true;
 }
 
-bool PV::Import::Helper::GenerateProceduralVegetationPresetFromPlantDescription(const FPVPlantDescription& InPlantDescription, UProceduralVegetationPreset* InOutProceduralVegetationPreset)
-{
-	FManagedArrayCollection Collection;
-	if (!GenerateGrowthDataFromPlantDescription(Collection, InPlantDescription))
-	{
-		return false;
-	}
-
-	InOutProceduralVegetationPreset->Modify();
-	InOutProceduralVegetationPreset->Variants.Reset();
-	InOutProceduralVegetationPreset->Variants.Add(TEXT("Default"), Collection);
-	InOutProceduralVegetationPreset->FillVariationInfo();
-	InOutProceduralVegetationPreset->PostEditChange();
-
-	return true;
-}
-
 void PV::Import::Helper::DistToBranch(const FVector3f& Point, const TArray<FVector3f>& Points, const TArray<int32>& BranchPointIndices, FVector3f& OutClosestPoint, float& OutDistSquared, int32& OutPointIndex)
 {
 	OutClosestPoint = FVector3f::ZeroVector;

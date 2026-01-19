@@ -7,31 +7,32 @@
 #include "HAL/PreprocessorHelpers.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 
-#include "PVMockTree.h"
-#include "PVImportHelpers.h"
-#include "PVImporter_MockTree.h"
+#include "Tests/PVTestsCommon.h"
+#include "Tests/PVMockTree.h"
+#include "Importer/PVImportHelpers.h"
 
 #include "Facades/PVAttributesNames.h"
 #include "Facades/PVPointFacade.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPlantFacade.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogPVTest, Log, All);
+#define PV_IMPORTER_TEST(TestName) PV_SIMPLE_AUTOMATION_TEST(Importer, TestName)
 
-#define PV_IMPORTER_TEST_PRIVATE(TClass, PrettyName, TFlags) \
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(TClass, PrettyName, TFlags) \
-	bool TClass::RunTest(const FString& Parameters)
-
-#define PV_IMPORTER_TEST(TestName) \
-	PV_IMPORTER_TEST_PRIVATE(UE_JOIN(FPVImporter_,TestName), "PVE.Importer." UE_STRINGIZE(TestName), EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+namespace PVMockTree
+{
+	FPVBranchHierarchyDescription CreateBranchHierarchyDescription()
+	{
+		return PV::Import::Helper::CreateBranchHierarchyFromPoints(PVMockTree::Points, PVMockTree::PointsRadii, PVMockTree::BranchPointIndices);
+	}
+}
 
 PV_IMPORTER_TEST(FillGrowthDataFromBranchHierarchyDescription)
 {
-	const TSharedRef<FPVBranchHierarchyDescription> BranchHierarchy = PV::MockTree::CreateBranchHierarchyDescription();
+	const FPVBranchHierarchyDescription BranchHierarchy = PVMockTree::CreateBranchHierarchyDescription();
 
-	const int32 NumBranchPoints = BranchHierarchy->GetNumBranchPoints();
+	const int32 NumBranchPoints = BranchHierarchy.GetNumBranchPoints();
 	const int32 NumFoliagePoints = 0;
-	const int32 NumBranches = BranchHierarchy->GetNumBranches();
+	const int32 NumBranches = BranchHierarchy.GetNumBranches();
 	const int32 NumFoliageMeshes = 0;
 
 	FManagedArrayCollection ExpectedCollection;
@@ -44,39 +45,39 @@ PV_IMPORTER_TEST(FillGrowthDataFromBranchHierarchyDescription)
 	{
 		TManagedArray<FVector3f>& ExpectedPositions = ExpectedPointFacade.ModifyPositions();
 
-		ExpectedPositions[0] = PV::MockTree::Point0;
-		ExpectedPositions[1] = PV::MockTree::Point1;
-		ExpectedPositions[2] = PV::MockTree::Point2;
-		ExpectedPositions[3] = PV::MockTree::Point3;
-		ExpectedPositions[4] = PV::MockTree::Point4;
-		ExpectedPositions[5] = PV::MockTree::Point5;
-		ExpectedPositions[6] = PV::MockTree::Point6;
-		ExpectedPositions[7] = PV::MockTree::Point7;
-		ExpectedPositions[8] = PV::MockTree::Point8;
-		ExpectedPositions[9] = PV::MockTree::Point9;
-		ExpectedPositions[10] = PV::MockTree::Point10;
-		ExpectedPositions[11] = PV::MockTree::Point11;
+		ExpectedPositions[0] = PVMockTree::Point0;
+		ExpectedPositions[1] = PVMockTree::Point1;
+		ExpectedPositions[2] = PVMockTree::Point2;
+		ExpectedPositions[3] = PVMockTree::Point3;
+		ExpectedPositions[4] = PVMockTree::Point4;
+		ExpectedPositions[5] = PVMockTree::Point5;
+		ExpectedPositions[6] = PVMockTree::Point6;
+		ExpectedPositions[7] = PVMockTree::Point7;
+		ExpectedPositions[8] = PVMockTree::Point8;
+		ExpectedPositions[9] = PVMockTree::Point9;
+		ExpectedPositions[10] = PVMockTree::Point10;
+		ExpectedPositions[11] = PVMockTree::Point11;
 	}
 
 	// Init ExpectedBranchFacade
 	{
-		ExpectedBranchFacade.SetPoints(0, PV::MockTree::Branch0_PointIndices);
-		ExpectedBranchFacade.SetPoints(1, PV::MockTree::Branch1_PointIndices);
-		ExpectedBranchFacade.SetPoints(2, PV::MockTree::Branch2_PointIndices);
-		ExpectedBranchFacade.SetPoints(3, PV::MockTree::Branch3_PointIndices);
+		ExpectedBranchFacade.SetPoints(0, PVMockTree::Branch0_PointIndices);
+		ExpectedBranchFacade.SetPoints(1, PVMockTree::Branch1_PointIndices);
+		ExpectedBranchFacade.SetPoints(2, PVMockTree::Branch2_PointIndices);
+		ExpectedBranchFacade.SetPoints(3, PVMockTree::Branch3_PointIndices);
 
 		ExpectedBranchFacade.SetParentBranchNumber(0, 0);
-		ExpectedBranchFacade.SetParentBranchNumber(1, PV::MockTree::Branch0_BranchNumber);
-		ExpectedBranchFacade.SetParentBranchNumber(2, PV::MockTree::Branch1_BranchNumber);
-		ExpectedBranchFacade.SetParentBranchNumber(3, PV::MockTree::Branch0_BranchNumber);
+		ExpectedBranchFacade.SetParentBranchNumber(1, PVMockTree::Branch0_BranchNumber);
+		ExpectedBranchFacade.SetParentBranchNumber(2, PVMockTree::Branch1_BranchNumber);
+		ExpectedBranchFacade.SetParentBranchNumber(3, PVMockTree::Branch0_BranchNumber);
 
 		ExpectedBranchFacade.SetParents(0, { });
-		ExpectedBranchFacade.SetParents(1, { PV::MockTree::Branch0_BranchNumber });
-		ExpectedBranchFacade.SetParents(2, { PV::MockTree::Branch0_BranchNumber, PV::MockTree::Branch1_BranchNumber });
-		ExpectedBranchFacade.SetParents(3, { PV::MockTree::Branch0_BranchNumber });
+		ExpectedBranchFacade.SetParents(1, { PVMockTree::Branch0_BranchNumber });
+		ExpectedBranchFacade.SetParents(2, { PVMockTree::Branch0_BranchNumber, PVMockTree::Branch1_BranchNumber });
+		ExpectedBranchFacade.SetParents(3, { PVMockTree::Branch0_BranchNumber });
 
-		ExpectedBranchFacade.SetChildren(0, { PV::MockTree::Branch1_BranchNumber, PV::MockTree::Branch3_BranchNumber });
-		ExpectedBranchFacade.SetChildren(1, { PV::MockTree::Branch2_BranchNumber });
+		ExpectedBranchFacade.SetChildren(0, { PVMockTree::Branch1_BranchNumber, PVMockTree::Branch3_BranchNumber });
+		ExpectedBranchFacade.SetChildren(1, { PVMockTree::Branch2_BranchNumber });
 		ExpectedBranchFacade.SetChildren(2, { });
 		ExpectedBranchFacade.SetChildren(3, { });
 	}
@@ -87,7 +88,7 @@ PV_IMPORTER_TEST(FillGrowthDataFromBranchHierarchyDescription)
 	UTEST_EQUAL("CorrectNrOfPointsInGroup", ActualCollection.NumElements(PV::GroupNames::PointGroup), NumBranchPoints);
 	UTEST_EQUAL("CorrectNrOfBranchesInGroup", ActualCollection.NumElements(PV::GroupNames::BranchGroup), NumBranches);
 
-	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(ActualCollection, { *BranchHierarchy });
+	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(ActualCollection, { BranchHierarchy });
 
 	const PV::Facades::FPointFacade ActualPointFacade(ActualCollection);
 	const PV::Facades::FBranchFacade ActualBranchFacade(ActualCollection);
@@ -127,34 +128,34 @@ PV_IMPORTER_TEST(FillGrowthDataFromBranchHierarchyDescription)
 
 PV_IMPORTER_TEST(ComputeLengthFromRoot)
 {
-	const TSharedRef<FPVBranchHierarchyDescription> BranchHierarchy = PV::MockTree::CreateBranchHierarchyDescription();
+	const FPVBranchHierarchyDescription BranchHierarchy = PVMockTree::CreateBranchHierarchyDescription();
 
-	const int32 NumBranchPoints = BranchHierarchy->GetNumBranchPoints();
+	const int32 NumBranchPoints = BranchHierarchy.GetNumBranchPoints();
 	const int32 NumFoliagePoints = 0;
-	const int32 NumBranches = BranchHierarchy->GetNumBranches();
+	const int32 NumBranches = BranchHierarchy.GetNumBranches();
 	const int32 NumFoliageMeshes = 0;
 
 	FManagedArrayCollection Collection;
 	PV::Import::Helper::CreateEmptyGrowthData(Collection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
-	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, { *BranchHierarchy });
+	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, { BranchHierarchy });
 
 	PV::Facades::FPointFacade PointFacade(Collection);
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
 	const PV::Facades::FPlantFacade PlantFacade(Collection);
 	PV::Import::Helper::ComputeLengthFromRoot(PointFacade, BranchFacade, PlantFacade);
 
-	UTEST_NEARLY_EQUAL("Point0_LengthFromRoot", PointFacade.GetLengthFromRoot(0), PV::MockTree::Point0_LengthFromRoot, 0.01f);
-	UTEST_NEARLY_EQUAL("Point1_LengthFromRoot", PointFacade.GetLengthFromRoot(1), PV::MockTree::Point1_LengthFromRoot, 0.01f);
-	UTEST_NEARLY_EQUAL("Point2_LengthFromRoot", PointFacade.GetLengthFromRoot(2), PV::MockTree::Point2_LengthFromRoot, 0.01f);
-	UTEST_NEARLY_EQUAL("Point3_LengthFromRoot", PointFacade.GetLengthFromRoot(3), PV::MockTree::Point3_LengthFromRoot, 0.01f);
-	UTEST_NEARLY_EQUAL("Point4_LengthFromRoot", PointFacade.GetLengthFromRoot(4), PV::MockTree::Point4_LengthFromRoot, 0.01f);
-	UTEST_NEARLY_EQUAL("Point5_LengthFromRoot", PointFacade.GetLengthFromRoot(5), PV::MockTree::Point5_LengthFromRoot, 0.01f);
-	UTEST_NEARLY_EQUAL("Point6_LengthFromRoot", PointFacade.GetLengthFromRoot(6), PV::MockTree::Point6_LengthFromRoot, 0.01f);
-	UTEST_NEARLY_EQUAL("Point7_LengthFromRoot", PointFacade.GetLengthFromRoot(7), PV::MockTree::Point7_LengthFromRoot, 0.01f);
-	UTEST_NEARLY_EQUAL("Point8_LengthFromRoot", PointFacade.GetLengthFromRoot(8), PV::MockTree::Point8_LengthFromRoot, 0.01f);
-	UTEST_NEARLY_EQUAL("Point9_LengthFromRoot", PointFacade.GetLengthFromRoot(9), PV::MockTree::Point9_LengthFromRoot, 0.01f);
-	UTEST_NEARLY_EQUAL("Point10_LengthFromRoot", PointFacade.GetLengthFromRoot(10), PV::MockTree::Point10_LengthFromRoot, 0.01f);
-	UTEST_NEARLY_EQUAL("Point11_LengthFromRoot", PointFacade.GetLengthFromRoot(11), PV::MockTree::Point11_LengthFromRoot, 0.01f);
+	UTEST_NEARLY_EQUAL("Point0_LengthFromRoot", PointFacade.GetLengthFromRoot(0), PVMockTree::Point0_LengthFromRoot, 0.01f);
+	UTEST_NEARLY_EQUAL("Point1_LengthFromRoot", PointFacade.GetLengthFromRoot(1), PVMockTree::Point1_LengthFromRoot, 0.01f);
+	UTEST_NEARLY_EQUAL("Point2_LengthFromRoot", PointFacade.GetLengthFromRoot(2), PVMockTree::Point2_LengthFromRoot, 0.01f);
+	UTEST_NEARLY_EQUAL("Point3_LengthFromRoot", PointFacade.GetLengthFromRoot(3), PVMockTree::Point3_LengthFromRoot, 0.01f);
+	UTEST_NEARLY_EQUAL("Point4_LengthFromRoot", PointFacade.GetLengthFromRoot(4), PVMockTree::Point4_LengthFromRoot, 0.01f);
+	UTEST_NEARLY_EQUAL("Point5_LengthFromRoot", PointFacade.GetLengthFromRoot(5), PVMockTree::Point5_LengthFromRoot, 0.01f);
+	UTEST_NEARLY_EQUAL("Point6_LengthFromRoot", PointFacade.GetLengthFromRoot(6), PVMockTree::Point6_LengthFromRoot, 0.01f);
+	UTEST_NEARLY_EQUAL("Point7_LengthFromRoot", PointFacade.GetLengthFromRoot(7), PVMockTree::Point7_LengthFromRoot, 0.01f);
+	UTEST_NEARLY_EQUAL("Point8_LengthFromRoot", PointFacade.GetLengthFromRoot(8), PVMockTree::Point8_LengthFromRoot, 0.01f);
+	UTEST_NEARLY_EQUAL("Point9_LengthFromRoot", PointFacade.GetLengthFromRoot(9), PVMockTree::Point9_LengthFromRoot, 0.01f);
+	UTEST_NEARLY_EQUAL("Point10_LengthFromRoot", PointFacade.GetLengthFromRoot(10), PVMockTree::Point10_LengthFromRoot, 0.01f);
+	UTEST_NEARLY_EQUAL("Point11_LengthFromRoot", PointFacade.GetLengthFromRoot(11), PVMockTree::Point11_LengthFromRoot, 0.01f);
 
 	return true;
 }
@@ -270,15 +271,15 @@ PV_IMPORTER_TEST(ComputeBudDevelopment)
 
 	const int32 ExpectedNumBudDevelopmentValues = 6;
 
-	const TSharedRef<FPVBranchHierarchyDescription> BranchHierarchy = PV::MockTree::CreateBranchHierarchyDescription();
-	const int32 NumBranchPoints = BranchHierarchy->GetNumBranchPoints();
+	const FPVBranchHierarchyDescription BranchHierarchy = PVMockTree::CreateBranchHierarchyDescription();
+	const int32 NumBranchPoints = BranchHierarchy.GetNumBranchPoints();
 	const int32 NumFoliagePoints = 0;
-	const int32 NumBranches = BranchHierarchy->GetNumBranches();
+	const int32 NumBranches = BranchHierarchy.GetNumBranches();
 	const int32 NumFoliageMeshes = 0;
 
 	FManagedArrayCollection Collection;
 	PV::Import::Helper::CreateEmptyGrowthData(Collection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
-	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, { *BranchHierarchy });
+	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, { BranchHierarchy });
 
 	PV::Facades::FPointFacade PointFacade(Collection);
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
@@ -353,30 +354,30 @@ PV_IMPORTER_TEST(ComputeBudDevelopment)
 
 PV_IMPORTER_TEST(ComputeBudDirections)
 {
-	const FVector3f ExpectedApical0 = (PV::MockTree::Point1 - PV::MockTree::Point0).GetSafeNormal();
-	const FVector3f ExpectedApical1 = (PV::MockTree::Point2 - PV::MockTree::Point1).GetSafeNormal();
-	const FVector3f ExpectedApical2 = (PV::MockTree::Point3 - PV::MockTree::Point2).GetSafeNormal();
-	const FVector3f ExpectedApical3 = (PV::MockTree::Point4 - PV::MockTree::Point3).GetSafeNormal();
-	const FVector3f ExpectedApical4 = (PV::MockTree::Point5 - PV::MockTree::Point4).GetSafeNormal();
-	const FVector3f ExpectedApical5 = (PV::MockTree::Point5 - PV::MockTree::Point4).GetSafeNormal();
-	const FVector3f ExpectedApical6 = (PV::MockTree::Point6 - PV::MockTree::Point3).GetSafeNormal();
-	const FVector3f ExpectedApical7 = (PV::MockTree::Point8 - PV::MockTree::Point7).GetSafeNormal();
-	const FVector3f ExpectedApical8 = (PV::MockTree::Point9 - PV::MockTree::Point8).GetSafeNormal();
-	const FVector3f ExpectedApical9 = (PV::MockTree::Point9 - PV::MockTree::Point8).GetSafeNormal();
-	const FVector3f ExpectedApical10 = (PV::MockTree::Point11 - PV::MockTree::Point10).GetSafeNormal();
-	const FVector3f ExpectedApical11 = (PV::MockTree::Point11 - PV::MockTree::Point10).GetSafeNormal();
+	const FVector3f ExpectedApical0 = (PVMockTree::Point1 - PVMockTree::Point0).GetSafeNormal();
+	const FVector3f ExpectedApical1 = (PVMockTree::Point2 - PVMockTree::Point1).GetSafeNormal();
+	const FVector3f ExpectedApical2 = (PVMockTree::Point3 - PVMockTree::Point2).GetSafeNormal();
+	const FVector3f ExpectedApical3 = (PVMockTree::Point4 - PVMockTree::Point3).GetSafeNormal();
+	const FVector3f ExpectedApical4 = (PVMockTree::Point5 - PVMockTree::Point4).GetSafeNormal();
+	const FVector3f ExpectedApical5 = (PVMockTree::Point5 - PVMockTree::Point4).GetSafeNormal();
+	const FVector3f ExpectedApical6 = (PVMockTree::Point6 - PVMockTree::Point3).GetSafeNormal();
+	const FVector3f ExpectedApical7 = (PVMockTree::Point8 - PVMockTree::Point7).GetSafeNormal();
+	const FVector3f ExpectedApical8 = (PVMockTree::Point9 - PVMockTree::Point8).GetSafeNormal();
+	const FVector3f ExpectedApical9 = (PVMockTree::Point9 - PVMockTree::Point8).GetSafeNormal();
+	const FVector3f ExpectedApical10 = (PVMockTree::Point11 - PVMockTree::Point10).GetSafeNormal();
+	const FVector3f ExpectedApical11 = (PVMockTree::Point11 - PVMockTree::Point10).GetSafeNormal();
 
 	const int32 ExpectedNumBudDirectionValues = 6;
 
-	const TSharedRef<FPVBranchHierarchyDescription> BranchHierarchy = PV::MockTree::CreateBranchHierarchyDescription();
-	const int32 NumBranchPoints = BranchHierarchy->GetNumBranchPoints();
+	const FPVBranchHierarchyDescription BranchHierarchy = PVMockTree::CreateBranchHierarchyDescription();
+	const int32 NumBranchPoints = BranchHierarchy.GetNumBranchPoints();
 	const int32 NumFoliagePoints = 0;
-	const int32 NumBranches = BranchHierarchy->GetNumBranches();
+	const int32 NumBranches = BranchHierarchy.GetNumBranches();
 	const int32 NumFoliageMeshes = 0;
 
 	FManagedArrayCollection Collection;
 	PV::Import::Helper::CreateEmptyGrowthData(Collection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
-	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, { *BranchHierarchy });
+	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, { BranchHierarchy });
 
 	PV::Facades::FPointFacade PointFacade(Collection);
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
@@ -416,15 +417,15 @@ PV_IMPORTER_TEST(ComputeBudDirections)
 
 PV_IMPORTER_TEST(SplitFusedPoints)
 {
-	const TSharedRef<FPVBranchHierarchyDescription> BranchHierarchy = PV::MockTree::CreateBranchHierarchyDescription();
-	const int32 NumBranchPoints = BranchHierarchy->GetNumBranchPoints();
+	const FPVBranchHierarchyDescription BranchHierarchy = PVMockTree::CreateBranchHierarchyDescription();
+	const int32 NumBranchPoints = BranchHierarchy.GetNumBranchPoints();
 	const int32 NumFoliagePoints = 0;
-	const int32 NumBranches = BranchHierarchy->GetNumBranches();
+	const int32 NumBranches = BranchHierarchy.GetNumBranches();
 	const int32 NumFoliageMeshes = 0;
 
 	FManagedArrayCollection Collection;
 	PV::Import::Helper::CreateEmptyGrowthData(Collection, NumBranchPoints, NumFoliagePoints, NumBranches, NumFoliageMeshes);
-	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, { *BranchHierarchy });
+	PV::Import::Helper::FillGrowthDataFromBranchHierarchyDescription(Collection, { BranchHierarchy });
 
 	PV::Facades::FPointFacade PointFacade(Collection);
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
@@ -472,13 +473,13 @@ PV_IMPORTER_TEST(SplitFusedPoints)
 
 PV_IMPORTER_TEST(FindRootBranch)
 {
-	const TArray<TArray<int32>>& Branches = PV::MockTree::BranchPointIndices;
-	const int32 RootBranchIndex = PV::Import::Helper::FindRootBranch(PV::MockTree::Points, Branches);
+	const TArray<TArray<int32>>& Branches = PVMockTree::BranchPointIndices;
+	const int32 RootBranchIndex = PV::Import::Helper::FindRootBranch(PVMockTree::Points, Branches);
 
 	UTEST_NOT_EQUAL("ValidRootBranch", RootBranchIndex, int32(INDEX_NONE));
 
 	const TArray<int32> RootBranchIndices = Branches[RootBranchIndex];
-	const FVector3f RootVertex = PV::MockTree::Points[RootBranchIndices[0]];
+	const FVector3f RootVertex = PVMockTree::Points[RootBranchIndices[0]];
 
 	UTEST_NEARLY_EQUAL("CorrectRootBranchLocation", FVector(RootVertex), FVector::ZeroVector, UE_KINDA_SMALL_NUMBER);
 
@@ -490,18 +491,18 @@ PV_IMPORTER_TEST(EstimateBranchHierarchy)
 	// Test standard MockTree
 	{
 		TArray<TArray<int32>> Branches = {
-			PV::MockTree::Branch0_PointIndices,
-			PV::MockTree::Branch1_PointIndices,
-			PV::MockTree::Branch2_PointIndices,
-			PV::MockTree::Branch3_PointIndices
+			PVMockTree::Branch0_PointIndices,
+			PVMockTree::Branch1_PointIndices,
+			PVMockTree::Branch2_PointIndices,
+			PVMockTree::Branch3_PointIndices
 		};
 
 		TArray<int32> ExpectedBranchHierarchy = { -1, 0, 1, 0 };
 
 		// Naive testing of hierarchy
 		{
-			const int32 RootBranchIndex = PV::Import::Helper::FindRootBranch(PV::MockTree::Points, Branches);
-			const TArray<int32> BranchHierarchy = PV::Import::Helper::EstimateBranchHierarchy(PV::MockTree::Points, Branches, RootBranchIndex);
+			const int32 RootBranchIndex = PV::Import::Helper::FindRootBranch(PVMockTree::Points, Branches);
+			const TArray<int32> BranchHierarchy = PV::Import::Helper::EstimateBranchHierarchy(PVMockTree::Points, Branches, RootBranchIndex);
 
 			UTEST_EQUAL("CorrectNrOfBranches", BranchHierarchy.Num(), ExpectedBranchHierarchy.Num());
 			for (int32 i = 0; i < Branches.Num(); ++i)
@@ -522,8 +523,8 @@ PV_IMPORTER_TEST(EstimateBranchHierarchy)
 				}
 			}
 
-			const int32 RootBranchIndex = PV::Import::Helper::FindRootBranch(PV::MockTree::Points, Branches);
-			const TArray<int32> BranchHierarchy = PV::Import::Helper::EstimateBranchHierarchy(PV::MockTree::Points, Branches, RootBranchIndex);
+			const int32 RootBranchIndex = PV::Import::Helper::FindRootBranch(PVMockTree::Points, Branches);
+			const TArray<int32> BranchHierarchy = PV::Import::Helper::EstimateBranchHierarchy(PVMockTree::Points, Branches, RootBranchIndex);
 			
 			UTEST_EQUAL("CorrectNrOfBranches_Reverse", BranchHierarchy.Num(), ExpectedBranchHierarchy.Num());
 			for (int32 i = 0; i < Branches.Num(); ++i)
@@ -537,29 +538,29 @@ PV_IMPORTER_TEST(EstimateBranchHierarchy)
 	{
 		// Add a few branches starting from the same point as another as we want to make sure the algorithm can handle multiple 
 		// branches being at the same distance from the start point of another.
-		TArray<FVector3f> PointsCpy = PV::MockTree::Points;
-		const int32 Point2_1_Index = PointsCpy.Add(PV::MockTree::Point2 + FVector3f(-10, 0, 0));
-		const int32 Point2_2_Index = PointsCpy.Add(PV::MockTree::Point2 + FVector3f(10, 0, 0));
-		const int32 Point2_3_Index = PointsCpy.Add(PV::MockTree::Point2 + FVector3f(-10, 10, 0));
-		const int32 Point2_4_Index = PointsCpy.Add(PV::MockTree::Point2 + FVector3f(10, 10, 0));
-		const int32 Point2_5_Index = PointsCpy.Add(PV::MockTree::Point2 + FVector3f(-10, 10, -10));
-		const int32 Point2_6_Index = PointsCpy.Add(PV::MockTree::Point2 + FVector3f(10, 8, 1));
+		TArray<FVector3f> PointsCpy = PVMockTree::Points;
+		const int32 Point2_1_Index = PointsCpy.Add(PVMockTree::Point2 + FVector3f(-10, 0, 0));
+		const int32 Point2_2_Index = PointsCpy.Add(PVMockTree::Point2 + FVector3f(10, 0, 0));
+		const int32 Point2_3_Index = PointsCpy.Add(PVMockTree::Point2 + FVector3f(-10, 10, 0));
+		const int32 Point2_4_Index = PointsCpy.Add(PVMockTree::Point2 + FVector3f(10, 10, 0));
+		const int32 Point2_5_Index = PointsCpy.Add(PVMockTree::Point2 + FVector3f(-10, 10, -10));
+		const int32 Point2_6_Index = PointsCpy.Add(PVMockTree::Point2 + FVector3f(10, 8, 1));
 
-		const int32 Point8_1_Index = PointsCpy.Add(PV::MockTree::Point8 + FVector3f(10, 0, 0));
-		const int32 Point8_2_Index = PointsCpy.Add(PV::MockTree::Point8 + FVector3f(-10, 0, 0));
-		const int32 Point8_3_Index = PointsCpy.Add(PV::MockTree::Point8 + FVector3f(10, 10, 0));
-		const int32 Point8_4_Index = PointsCpy.Add(PV::MockTree::Point8 + FVector3f(-10, 10, 0));
-		const int32 Point8_5_Index = PointsCpy.Add(PV::MockTree::Point8 + FVector3f(10, 10, 10));
-		const int32 Point8_6_Index = PointsCpy.Add(PV::MockTree::Point8 + FVector3f(-10, 10, 10));
+		const int32 Point8_1_Index = PointsCpy.Add(PVMockTree::Point8 + FVector3f(10, 0, 0));
+		const int32 Point8_2_Index = PointsCpy.Add(PVMockTree::Point8 + FVector3f(-10, 0, 0));
+		const int32 Point8_3_Index = PointsCpy.Add(PVMockTree::Point8 + FVector3f(10, 10, 0));
+		const int32 Point8_4_Index = PointsCpy.Add(PVMockTree::Point8 + FVector3f(-10, 10, 0));
+		const int32 Point8_5_Index = PointsCpy.Add(PVMockTree::Point8 + FVector3f(10, 10, 10));
+		const int32 Point8_6_Index = PointsCpy.Add(PVMockTree::Point8 + FVector3f(-10, 10, 10));
 
-		const int32 Point3_0_Index = PointsCpy.Add(PV::MockTree::Point3 + FVector3f(10, 0, 0));
-		const int32 Point3_1_Index = PointsCpy.Add(PV::MockTree::Point3 + FVector3f(-10, 0, 0));
+		const int32 Point3_0_Index = PointsCpy.Add(PVMockTree::Point3 + FVector3f(10, 0, 0));
+		const int32 Point3_1_Index = PointsCpy.Add(PVMockTree::Point3 + FVector3f(-10, 0, 0));
 
 		TArray<TArray<int32>> Branches = {
-			PV::MockTree::Branch0_PointIndices,
-			PV::MockTree::Branch1_PointIndices,
-			PV::MockTree::Branch2_PointIndices,
-			PV::MockTree::Branch3_PointIndices,
+			PVMockTree::Branch0_PointIndices,
+			PVMockTree::Branch1_PointIndices,
+			PVMockTree::Branch2_PointIndices,
+			PVMockTree::Branch3_PointIndices,
 			{ 2, Point2_1_Index },
 			{ 2, Point2_2_Index },
 			{ 2, Point2_3_Index },
@@ -627,40 +628,40 @@ PV_IMPORTER_TEST(CreateBranchHierarchyFromEdges)
 {
 	FPVBranchHierarchyDescription ExpectedBranchHierarchy;
 	ExpectedBranchHierarchy.RootBranchIndex = 0;
-	ExpectedBranchHierarchy.Points = PV::MockTree::Points;
+	ExpectedBranchHierarchy.Points = PVMockTree::Points;
 
 	FPVBranchDescription& B0 = ExpectedBranchHierarchy.Branches.AddDefaulted_GetRef();
 	B0.BranchIndex = 0;
-	B0.PointIndices = PV::MockTree::Branch0_PointIndices;
+	B0.PointIndices = PVMockTree::Branch0_PointIndices;
 	B0.ParentBranchIndex = -1;
 	B0.ChildBranchIndices = { 1, 3 };
 
 	FPVBranchDescription& B1 = ExpectedBranchHierarchy.Branches.AddDefaulted_GetRef();
 	B1.BranchIndex = 1;
-	B1.PointIndices = PV::MockTree::Branch1_PointIndices;
+	B1.PointIndices = PVMockTree::Branch1_PointIndices;
 	B1.ParentBranchIndex = 0;
 	B1.ChildBranchIndices = { 2 };
 
 	FPVBranchDescription& B2 = ExpectedBranchHierarchy.Branches.AddDefaulted_GetRef();
 	B2.BranchIndex = 2;
-	B2.PointIndices = PV::MockTree::Branch2_PointIndices;
+	B2.PointIndices = PVMockTree::Branch2_PointIndices;
 	B2.ParentBranchIndex = 1;
 	B2.ChildBranchIndices = { };
 
 	FPVBranchDescription& B3 = ExpectedBranchHierarchy.Branches.AddDefaulted_GetRef();
 	B3.BranchIndex = 3;
-	B3.PointIndices = PV::MockTree::Branch3_PointIndices;
+	B3.PointIndices = PVMockTree::Branch3_PointIndices;
 	B3.ParentBranchIndex = 0;
 	B3.ChildBranchIndices = { };
 
-	const TSharedRef<FPVBranchHierarchyDescription> BranchHierarchy = PV::MockTree::CreateBranchHierarchyDescription();
+	const FPVBranchHierarchyDescription BranchHierarchy = PVMockTree::CreateBranchHierarchyDescription();
 
-	UTEST_EQUAL("CorrectRootIndex", BranchHierarchy->RootBranchIndex, ExpectedBranchHierarchy.RootBranchIndex);
-	UTEST_EQUAL("CorrectNrOfBranches", BranchHierarchy->Branches.Num(), ExpectedBranchHierarchy.Branches.Num());
+	UTEST_EQUAL("CorrectRootIndex", BranchHierarchy.RootBranchIndex, ExpectedBranchHierarchy.RootBranchIndex);
+	UTEST_EQUAL("CorrectNrOfBranches", BranchHierarchy.Branches.Num(), ExpectedBranchHierarchy.Branches.Num());
 
-	for (int32 i = 0; i < BranchHierarchy->Branches.Num(); ++i)
+	for (int32 i = 0; i < BranchHierarchy.Branches.Num(); ++i)
 	{
-		const FPVBranchDescription& Branch = BranchHierarchy->Branches[i];
+		const FPVBranchDescription& Branch = BranchHierarchy.Branches[i];
 		const FPVBranchDescription* ExpectedBranchPtr = ExpectedBranchHierarchy.Branches.FindByPredicate([&](const FPVBranchDescription& InBranch) { return InBranch.BranchIndex == Branch.BranchIndex; });
 
 		UTEST_NOT_NULL("ContainsBranchIndex", ExpectedBranchPtr);
@@ -680,8 +681,8 @@ PV_IMPORTER_TEST(CreateBranchHierarchyFromEdges)
 			const int32 ExpectedPointIndex = ExpectedBranch.PointIndices[j];
 			UTEST_EQUAL(BranchName + FString::Printf(TEXT("_CorrectPointIndex %d"), j), PointIndex, ExpectedPointIndex);
 
-			const FVector Point = FVector(BranchHierarchy->Points[PointIndex]);
-			const FVector ExpectedPoint = FVector(ExpectedBranchHierarchy.Points[PointIndex]);
+			const FVector Point = FVector(BranchHierarchy.Points[PointIndex]);
+			const FVector ExpectedPoint = FVector(ExpectedBranchHierarchy.Points[ExpectedPointIndex]);
 			UTEST_NEARLY_EQUAL(BranchName + FString::Printf(TEXT("_CorrectPoint %d"), j), Point, ExpectedPoint, UE_KINDA_SMALL_NUMBER);
 		}
 

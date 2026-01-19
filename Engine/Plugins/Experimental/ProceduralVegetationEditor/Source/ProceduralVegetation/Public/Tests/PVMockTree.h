@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "CoreMinimal.h"
 
 struct FPVBranchHierarchyDescription;
+struct FManagedArrayCollection;
 
-namespace PV::MockTree
+namespace PVMockTree
 {
 	/*
 	* Branch Indices:     Branch Numbers:
@@ -102,6 +105,24 @@ namespace PV::MockTree
 	const TArray<FVector3f> Points = { Point0, Point1, Point2, Point3, Point4, Point5, Point6, Point7, Point8, Point9, Point10, Point11 };
 	const TArray<float> PointsRadii = { Point0_Radius, Point1_Radius, Point2_Radius, Point3_Radius, Point4_Radius, Point5_Radius, Point6_Radius, Point7_Radius, Point8_Radius, Point9_Radius, Point10_Radius, Point11_Radius };
 	const TArray<TArray<int32>> BranchPointIndices = { Branch0_PointIndices, Branch1_PointIndices, Branch2_PointIndices, Branch3_PointIndices };
-
-	extern TSharedRef<FPVBranchHierarchyDescription> CreateBranchHierarchyDescription();
 }
+
+namespace PVMockTreeCollection
+{
+	enum class CompareResult
+	{
+		Success,
+		InvalidCollection,
+		MismatchNrOfPoints,
+		MismatchNrOfBranches,
+		MismatchPointPositions
+	};
+
+	PROCEDURALVEGETATION_API extern const TCHAR* CompareResultToString(CompareResult InValue);
+
+	PROCEDURALVEGETATION_API extern CompareResult Compare(const FManagedArrayCollection& Collection, bool bCheckPointPositions);
+
+	PROCEDURALVEGETATION_API extern TSharedRef<FManagedArrayCollection> CreateCollection();
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

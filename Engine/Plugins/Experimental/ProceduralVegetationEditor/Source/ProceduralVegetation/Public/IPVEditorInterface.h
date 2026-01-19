@@ -19,6 +19,7 @@ namespace PV
 
 		virtual bool ImportGrowthDataFromStaticMesh(const FPVImportStaticMeshParams& InParams, FManagedArrayCollection& OutCollection) = 0;
 		virtual bool ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, FManagedArrayCollection& OutCollection) = 0;
+		virtual TSharedRef<FManagedArrayCollection> CreateMockTreeGrowthDataCollection() const = 0;
 	};
 
 	extern PROCEDURALVEGETATION_API IPVEditorInterface* GPVEditorInterface;
