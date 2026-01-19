@@ -1563,8 +1563,10 @@ bool IsUsingSingleLayerWaterFallback(FStaticShaderPlatform Platform)
 	}
 
 	// Only multi-pass deferred supports SLW rendering
+	// Disabled for GL, as there is not enough samplers
 	if (IsMobileDeferredShadingEnabled(Platform) 
-		&& !FReadOnlyCVARCache::MobileAllowFramebufferFetch(Platform))
+		&& !FReadOnlyCVARCache::MobileAllowFramebufferFetch(Platform)
+		&& !IsOpenGLPlatform(Platform))
 	{
 		return (!CVarWaterSingleLayerMobileFallback || CVarWaterSingleLayerMobileFallback->GetInt() != 0);
 	}

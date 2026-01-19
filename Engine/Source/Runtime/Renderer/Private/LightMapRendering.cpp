@@ -263,6 +263,7 @@ FMobileSingleLayerWaterPolicy::FMobileSingleLayerWaterPolicy()
 bool FMobileSingleLayerWaterPolicy::ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 {
 	return IsMobilePlatform(Parameters.Platform) 
+		&& !IsOpenGLPlatform(Parameters.Platform) // not enough samplers
 		&& IsMobileDeferredShadingEnabled(Parameters.Platform)
 		&& !FReadOnlyCVARCache::MobileAllowFramebufferFetch(Parameters.Platform)
 		&& Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater);
