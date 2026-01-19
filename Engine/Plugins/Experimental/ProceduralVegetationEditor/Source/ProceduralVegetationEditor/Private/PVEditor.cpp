@@ -245,6 +245,7 @@ TSharedRef<FTabManager::FLayout> FPVEditor::GetDefaultLayout() const
 					FTabManager::NewStack()
 					->SetSizeCoefficient(0.6f)
 					->AddTab(GetPanelID(EPCGEditorPanel::GraphEditor), ETabState::OpenedTab)
+					->AddTab(GetPanelID(EPCGEditorPanel::UserParams), ETabState::ClosedTab)
 					->SetHideTabWell(true)
 				)
 				->Split
