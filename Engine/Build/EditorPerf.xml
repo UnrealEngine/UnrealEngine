@@ -159,7 +159,7 @@
 	<Option Name="DisableEditorDomainForZenLoaderTests" DefaultValue="true" Description="Explicitly disables editordomain (-noeditordomain) for zen loader tests"/>
 
 	<!-- Zen Loader tests specifc arguments -->
-	<Property Name="ZenLoaderTestArgs" Value="-zenloader"/>
+	<Property Name="ZenLoaderTestArgs" Value="-zenloader -NoAsyncLoadingThread -dpcvars=s.AllowMultithreadedLoading=0"/>
 	<Property Name="ZenLoaderAsyncTestArgs" Value="$(ZenLoaderTestArgs) -asyncloadingthread -dpcvars=s.AllowMultithreadedLoading=1" />
 	<Property Name="RaceDetectorTestArgs" Value="-racedetector" />
 	
