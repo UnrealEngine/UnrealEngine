@@ -18,6 +18,7 @@
 #include "IStructureDataProvider.h"
 #include "Misc/ConfigCacheIni.h"
 #include "StructUtilsDelegates.h"
+#include "StructUtilsMetadata.h"
 #include "SInstancedStructPicker.h"
 
 #define LOCTEXT_NAMESPACE "StructUtilsEditor"
@@ -283,7 +284,7 @@ void FInstancedStructDataDetails::GetPropertyGroups(
 void FInstancedStructDataDetails::OnStructLayoutChanges()
 {
 	bCanHandleStructValuePostChange = false;
-	OnRegenerateChildren.ExecuteIfBound();
+	bStructChangeDetected = true;
 }
 
 void FInstancedStructDataDetails::OnStructHandlePostChange()
@@ -293,6 +294,7 @@ void FInstancedStructDataDetails::OnStructHandlePostChange()
 		TArray<TWeakObjectPtr<const UStruct>> InstanceTypes = GetInstanceTypes();
 		if (InstanceTypes != CachedInstanceTypes)
 		{
+			bStructChangeDetected = false;
 			OnRegenerateChildren.ExecuteIfBound();
 		}
 	}
@@ -384,8 +386,9 @@ void FInstancedStructDataDetails::Tick(float DeltaTime)
 {
 	// If the instance types change (e.g. due to selecting new struct type), we'll need to update the layout.
 	TArray<TWeakObjectPtr<const UStruct>> InstanceTypes = GetInstanceTypes();
-	if (InstanceTypes != CachedInstanceTypes)
+	if (bStructChangeDetected || InstanceTypes != CachedInstanceTypes)
 	{
+		bStructChangeDetected = false;
 		OnRegenerateChildren.ExecuteIfBound();
 	}
 }
@@ -419,20 +422,23 @@ void FInstancedStructDetails::CustomizeHeader(TSharedRef<class IPropertyHandle> 
 
 	OnObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddSP(this, &FInstancedStructDetails::OnObjectsReinstanced);
 
-	HeaderRow
-		.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FInstancedStructDetails::OnCopyInstancedStruct)))
-		.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FInstancedStructDetails::OnPasteInstancedStruct), FCanExecuteAction::CreateSP(this, &FInstancedStructDetails::CanPasteInstancedStruct)))
-		.NameContent()
-		[
-			StructPropertyHandle->CreatePropertyNameWidget()
-		]
-		.ValueContent()
-		.MinDesiredWidth(250.f)
-		.VAlign(VAlign_Center)
-		[
-			SAssignNew(StructPicker, SInstancedStructPicker, StructProperty, PropUtils)
-		]
-		.IsEnabled(StructProperty->IsEditable());
+	if (!StructProperty->HasMetaData(UE::StructUtils::Metadata::HideStructTypeName) || StructProperty->GetMetaData(UE::StructUtils::Metadata::HideStructTypeName) == TEXT("false"))
+	{
+		HeaderRow
+			.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FInstancedStructDetails::OnCopyInstancedStruct)))
+			.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FInstancedStructDetails::OnPasteInstancedStruct), FCanExecuteAction::CreateSP(this, &FInstancedStructDetails::CanPasteInstancedStruct)))
+			.NameContent()
+			[
+				StructPropertyHandle->CreatePropertyNameWidget()
+			]
+			.ValueContent()
+			.MinDesiredWidth(250.f)
+			.VAlign(VAlign_Center)
+			[
+				SAssignNew(StructPicker, SInstancedStructPicker, StructProperty, PropUtils)
+			]
+			.IsEnabled(StructProperty->IsEditable());
+	}
 }
 
 void FInstancedStructDetails::OnCopyInstancedStruct() const

@@ -27,6 +27,7 @@ namespace UE::StructUtils::Metadata
 	const FLazyName BaseStructName = "BaseStruct";
 	const FLazyName BaseStructFunctionName = "BaseStructFunction";
 	const FLazyName StructTypeConstName = "StructTypeConst";
+	const FLazyName HideStructTypeName = "HideStructType";
 
 	bool AreCategoriesEnabled(const FPropertyBagPropertyDesc& Desc)
 	{

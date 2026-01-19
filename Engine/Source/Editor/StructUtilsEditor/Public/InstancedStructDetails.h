@@ -118,6 +118,8 @@ private:
 
 	/** True if we're allowed to handle a StructValuePostChange */
 	bool bCanHandleStructValuePostChange = false;
+	/** Mark the struct has changed, it requires a rebuild on the next iteration. */
+	bool bStructChangeDetected = false;
 	
 	FDelegateHandle UserDefinedStructReinstancedHandle;
 

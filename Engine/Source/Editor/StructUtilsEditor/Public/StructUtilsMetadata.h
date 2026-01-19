@@ -61,6 +61,9 @@ namespace UE::StructUtils::Metadata
 	/// [PropertyMetadata] StructTypeConst: Determine whether the type of the instanced struct can be changed
 	extern STRUCTUTILSEDITOR_API const FLazyName StructTypeConstName;
 
+	/// [PropertyMetadata] HideStructType: Determine whether the type of the instanced struct is visibled
+	extern STRUCTUTILSEDITOR_API const FLazyName HideStructTypeName;
+
 	/** If organizing by category is enabled for this property. */
 	STRUCTUTILSEDITOR_API bool AreCategoriesEnabled(const FPropertyBagPropertyDesc& Desc);
 	/** Enable category organization for this property. */
