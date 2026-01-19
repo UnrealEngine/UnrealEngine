@@ -2034,8 +2034,6 @@ void UEditorEngine::ToggleBetweenPIEandSIE( bool bNewSession )
 {
 	bIsToggleBetweenPIEandSIEQueued = false;
 
-	FEditorDelegates::OnPreSwitchBeginPIEAndSIE.Broadcast(bIsSimulatingInEditor);
-
 	// The first PIE world context is the one that can toggle between PIE and SIE
 	// Network PIE/SIE toggling is not really meant to be supported.
 	FSlatePlayInEditorInfo * SlateInfoPtr = nullptr;
@@ -2048,10 +2046,14 @@ void UEditorEngine::ToggleBetweenPIEandSIE( bool bNewSession )
 		}
 	}
 
-	if (!SlateInfoPtr)
+	// This is only supported inside SLevelEditor viewports currently
+	if (!SlateInfoPtr || !SlateInfoPtr->DestinationSlateViewport.IsValid())
 	{
+		UE_LOG(LogPlayLevel, Warning, TEXT("Failed to find valid viewport when switching between PIE and SIE."));
 		return;
 	}
+
+	FEditorDelegates::OnPreSwitchBeginPIEAndSIE.Broadcast(bIsSimulatingInEditor);
 
 	if( FEngineAnalytics::IsAvailable() && !bNewSession )
 	{
@@ -2060,94 +2062,89 @@ void UEditorEngine::ToggleBetweenPIEandSIE( bool bNewSession )
 		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.PIE"), TEXT("ToggleBetweenPIEandSIE"), ToggleType );
 	}
 
-	FSlatePlayInEditorInfo & SlatePlayInEditorSession = *SlateInfoPtr;
-
-	// This is only supported inside SLevelEditor viewports currently
+	FSlatePlayInEditorInfo& SlatePlayInEditorSession = *SlateInfoPtr;
 	TSharedPtr<IAssetViewport> LevelViewport = SlatePlayInEditorSession.DestinationSlateViewport.Pin();
-	if( ensure(LevelViewport.IsValid()) )
+	FEditorViewportClient& EditorViewportClient = LevelViewport->GetAssetViewportClient();
+
+	// Toggle to pie if currently simulating
+	if( bIsSimulatingInEditor )
 	{
-		FEditorViewportClient& EditorViewportClient = LevelViewport->GetAssetViewportClient();
+		// The undo system may have a reference to a SIE object that is about to be destroyed, so clear the transactions
+		ResetTransaction( NSLOCTEXT("UnrealEd", "ToggleBetweenPIEandSIE", "Toggle Between PIE and SIE") );
 
-		// Toggle to pie if currently simulating
-		if( bIsSimulatingInEditor )
+		// The Game's viewport needs to know about the change away from simluate before the PC is (potentially) created
+		GameViewport->GetGameViewport()->SetPlayInEditorIsSimulate(false);
+
+		// The editor viewport client wont be visible so temporarily disable it being realtime
+		const bool bShouldBeRealtime = false;
+		const FText SystemDisplayName = LOCTEXT("RealtimeOverrideMessage_PIE", "Play in Editor");
+		// Remove any previous override since we already applied a override when entering PIE
+		EditorViewportClient.RemoveRealtimeOverride(SystemDisplayName);
+		EditorViewportClient.AddRealtimeOverride(bShouldBeRealtime, SystemDisplayName);
+
+		if (!SlatePlayInEditorSession.EditorPlayer.IsValid())
 		{
-			// The undo system may have a reference to a SIE object that is about to be destroyed, so clear the transactions
-			ResetTransaction( NSLOCTEXT("UnrealEd", "ToggleBetweenPIEandSIE", "Toggle Between PIE and SIE") );
+			OnSwitchWorldsForPIE(true);
 
-			// The Game's viewport needs to know about the change away from simluate before the PC is (potentially) created
-			GameViewport->GetGameViewport()->SetPlayInEditorIsSimulate(false);
-
-			// The editor viewport client wont be visible so temporarily disable it being realtime
-			const bool bShouldBeRealtime = false;
-			const FText SystemDisplayName = LOCTEXT("RealtimeOverrideMessage_PIE", "Play in Editor");
-			// Remove any previous override since we already applied a override when entering PIE
-			EditorViewportClient.RemoveRealtimeOverride(SystemDisplayName);
-			EditorViewportClient.AddRealtimeOverride(bShouldBeRealtime, SystemDisplayName);
-
-			if (!SlatePlayInEditorSession.EditorPlayer.IsValid())
+			UWorld* World = GameViewport->GetWorld();
+			AGameModeBase* AuthGameMode = World->GetAuthGameMode();
+			if (AuthGameMode && GameViewport->GetGameInstance())	// If there is no GameMode, we are probably the client and cannot RestartPlayer.
 			{
-				OnSwitchWorldsForPIE(true);
-
-				UWorld* World = GameViewport->GetWorld();
-				AGameModeBase* AuthGameMode = World->GetAuthGameMode();
-				if (AuthGameMode && GameViewport->GetGameInstance())	// If there is no GameMode, we are probably the client and cannot RestartPlayer.
-				{
-					AuthGameMode->SpawnPlayerFromSimulate(EditorViewportClient.GetViewLocation(), EditorViewportClient.GetViewRotation());
-				}
-
-				OnSwitchWorldsForPIE(false);
+				AuthGameMode->SpawnPlayerFromSimulate(EditorViewportClient.GetViewLocation(), EditorViewportClient.GetViewRotation());
 			}
 
-			// A game viewport already exists, tell the level viewport its in to swap to it
-			LevelViewport->SwapViewportsForPlayInEditor();
-
-			// No longer simulating
-			GameViewport->SetIsSimulateInEditorViewport(false);
-			EditorViewportClient.SetIsSimulateInEditorViewport(false);
-
-			FEditorModeRegistry::Get().UnregisterMode(FBuiltinEditorModes::EM_Physics);
-			
-			bIsSimulatingInEditor = false;
+			OnSwitchWorldsForPIE(false);
 		}
-		else
-		{
-			// Swap to simulate from PIE
-			LevelViewport->SwapViewportsForSimulateInEditor();
+
+		// A game viewport already exists, tell the level viewport its in to swap to it
+		LevelViewport->SwapViewportsForPlayInEditor();
+
+		// No longer simulating
+		GameViewport->SetIsSimulateInEditorViewport(false);
+		EditorViewportClient.SetIsSimulateInEditorViewport(false);
+
+		FEditorModeRegistry::Get().UnregisterMode(FBuiltinEditorModes::EM_Physics);
+			
+		bIsSimulatingInEditor = false;
+	}
+	else
+	{
+		// Swap to simulate from PIE
+		LevelViewport->SwapViewportsForSimulateInEditor();
 	
-			GameViewport->SetIsSimulateInEditorViewport(true);
-			GameViewport->GetGameViewport()->SetPlayInEditorIsSimulate(true);
-			EditorViewportClient.SetIsSimulateInEditorViewport(true);
+		GameViewport->SetIsSimulateInEditorViewport(true);
+		GameViewport->GetGameViewport()->SetPlayInEditorIsSimulate(true);
+		EditorViewportClient.SetIsSimulateInEditorViewport(true);
 
 		
-			TSharedRef<FPhysicsManipulationEdModeFactory> Factory = MakeShareable(new FPhysicsManipulationEdModeFactory);
-			FEditorModeRegistry::Get().RegisterMode(FBuiltinEditorModes::EM_Physics, Factory);
+		TSharedRef<FPhysicsManipulationEdModeFactory> Factory = MakeShareable(new FPhysicsManipulationEdModeFactory);
+		FEditorModeRegistry::Get().RegisterMode(FBuiltinEditorModes::EM_Physics, Factory);
 			
-			bIsSimulatingInEditor = true;
+		bIsSimulatingInEditor = true;
 
-			// Make sure the viewport is in real-time mode
-			const bool bShouldBeRealtime = true;
-			const FText SystemDisplayName = LOCTEXT("RealtimeOverrideMessage_PIE", "Play in Editor");
-			// Remove any previous override since we already applied a override when entering PIE
-			EditorViewportClient.RemoveRealtimeOverride(SystemDisplayName);
-			EditorViewportClient.AddRealtimeOverride(bShouldBeRealtime, SystemDisplayName);
+		// Make sure the viewport is in real-time mode
+		const bool bShouldBeRealtime = true;
+		const FText SystemDisplayName = LOCTEXT("RealtimeOverrideMessage_PIE", "Play in Editor");
+		// Remove any previous override since we already applied a override when entering PIE
+		EditorViewportClient.RemoveRealtimeOverride(SystemDisplayName);
+		EditorViewportClient.AddRealtimeOverride(bShouldBeRealtime, SystemDisplayName);
 
-			// The Simulate window should show stats
-			EditorViewportClient.SetShowStats( true );
+		// The Simulate window should show stats
+		EditorViewportClient.SetShowStats( true );
 
-			if ( SlatePlayInEditorSession.EditorPlayer.IsValid() && SlatePlayInEditorSession.EditorPlayer.Get()->PlayerController )
+		if ( SlatePlayInEditorSession.EditorPlayer.IsValid() && SlatePlayInEditorSession.EditorPlayer.Get()->PlayerController )
+		{
+			// Move the editor camera to where the player was.  
+			FVector ViewLocation;
+			FRotator ViewRotation;
+			SlatePlayInEditorSession.EditorPlayer.Get()->PlayerController->GetPlayerViewPoint( ViewLocation, ViewRotation );
+			ViewRotation.Roll = 0.0; // Clear roll since editor camera controls has no way to adjust roll
+			EditorViewportClient.SetViewLocation( ViewLocation );
+
+			if( EditorViewportClient.IsPerspective() )
 			{
-				// Move the editor camera to where the player was.  
-				FVector ViewLocation;
-				FRotator ViewRotation;
-				SlatePlayInEditorSession.EditorPlayer.Get()->PlayerController->GetPlayerViewPoint( ViewLocation, ViewRotation );
-				ViewRotation.Roll = 0.0; // Clear roll since editor camera controls has no way to adjust roll
-				EditorViewportClient.SetViewLocation( ViewLocation );
-
-				if( EditorViewportClient.IsPerspective() )
-				{
-					// Rotation only matters for perspective viewports not orthographic
-					EditorViewportClient.SetViewRotation( ViewRotation );
-				}
+				// Rotation only matters for perspective viewports not orthographic
+				EditorViewportClient.SetViewRotation( ViewRotation );
 			}
 		}
 	}
