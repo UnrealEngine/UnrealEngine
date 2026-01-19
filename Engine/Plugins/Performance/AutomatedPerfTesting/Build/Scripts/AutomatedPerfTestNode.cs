@@ -145,6 +145,11 @@ namespace AutomatedPerfTest
 		private bool GeneratePRSReport = false;
 
 		/// <summary>
+		/// If true, the resulting CSV files will be emitted to Horde Telemetry.
+		/// </summary>
+		private bool GenerateHordeTelemetry = false;
+
+		/// <summary>
 		/// To ensure that PRS report is added only once per report
 		/// </summary>
 		private bool IsPRSAdded = false;
@@ -373,6 +378,7 @@ namespace AutomatedPerfTest
 
 					bool bGeneratedLocalReport = false;
 					bool bGeneratedPRSReport = false;
+					bool bGeneratedHordeTelemetry = false;
 
 					// Local report generation is useful for people conducting tests locally without a centralized server (for A/B testing for instance).
 					// To make it work out of the box, enable by default for non-build machine runs
@@ -404,10 +410,12 @@ namespace AutomatedPerfTest
 							// Recursively grab all the csv files we copied to the temp dir and convert them to binary.
 							List<FileInfo> AllBinaryCsvFiles = ReportGenUtils.CollectAndConvertCsvFilesToBinary(OutputPath);
 							Log.Info("Found {0} valid binary csv files for import.", AllBinaryCsvFiles.Count);
+
 							if (AllBinaryCsvFiles.Count == 0)
 							{
 								throw new AutomationException($"No Csv files found in {OutputPath}");
 							}
+
 
 							// The corresponding log for each csv sits in the same subdirectory as the csv file itself.
 							IEnumerable<CsvImportEntry> ImportEntries = AllBinaryCsvFiles
@@ -475,9 +483,14 @@ namespace AutomatedPerfTest
 						}
 					}
 
-					if (!bGeneratedLocalReport && !bGeneratedPRSReport)
+					if (GenerateHordeTelemetry)
 					{
-						Log.Warning("Did not generate neither local nor a PRS report.");
+						bGeneratedHordeTelemetry = GenerateHordePerfReportTelemetry(Platform, OutputPath);
+					}
+
+					if (!bGeneratedLocalReport && !bGeneratedPRSReport && !bGeneratedHordeTelemetry)
+					{
+						Log.Warning("Did not generate a local report, a PRS report, or emit Horde telemetry.");
 					}
 				}
 			}
@@ -749,6 +762,90 @@ namespace AutomatedPerfTest
 				{
 					Log.Error("PerfReportTool returned error code \"{ErrorCode}\" while generating historic report.", ErrorCode);
 				}
+			}
+
+			return true;
+		}
+
+		/// <summary>
+		/// Emits performance trend telemetry to Horde via Performance Report Tool.
+		/// </summary>
+		/// <param name="Platform">The platform to emit telemetry for.</param>
+		/// <param name="OutputPath">The output path of the csv data.</param>
+		/// <param name="SummaryTable">The summary table to emit data for. Defaults to KeyStats.</param>
+		/// <returns>True if performance telemetry ran successfully, false otherwise.</returns>
+		private bool GenerateHordePerfReportTelemetry(UnrealTargetPlatform Platform, string OutputPath, string SummaryTable = "KeyStats")
+		{
+			var ReportConfigDir = GetCachedConfiguration().ReportConfigDir;
+			if (string.IsNullOrEmpty(ReportConfigDir))
+			{
+				// default to the report types and graphs provided by APT 
+				ReportConfigDir = Path.Combine(Unreal.EngineDirectory.ToString(), "Plugins", "Performance", "AutomatedPerfTesting", "Build", "Scripts", "PerfReport");
+			}
+
+			var DiscoveredCsvs = new List<string>();
+
+			var CsvsPaths = new[]
+			{
+				Path.Combine(OutputPath, "CSV")
+			};
+
+			foreach (var CsvsPath in CsvsPaths)
+			{
+				if (!Directory.Exists(CsvsPath))
+				{
+					Log.Warning($"Directory does not exist: {CsvsPath}");
+					continue;
+				}
+
+				DiscoveredCsvs.AddRange(Directory.GetFiles(CsvsPath, "*.csv.bin", SearchOption.AllDirectories));
+			}
+
+			if (DiscoveredCsvs.Count == 0)
+			{
+				Log.Info($"No .csv.bin files found, attempting CSV -> CSV.BIN conversion on {OutputPath}...");
+
+				List<FileInfo> GeneratedCsvBins = ReportGenUtils.CollectAndConvertCsvFilesToBinary(OutputPath);
+
+				if (GeneratedCsvBins.Count == 0)
+				{
+					Log.Error($"No Csv files found in {OutputPath}");
+
+					return false;
+				}
+
+				DiscoveredCsvs.AddRange(from csvBin in GeneratedCsvBins select csvBin.FullName);
+			}
+
+			// Find the newest csv file and get its directory
+			// (PerfReportTool will only output cached data in -csvdir mode)
+			var NewestFile =
+				(from CsvFile in DiscoveredCsvs
+				 let Timestamp = File.GetCreationTimeUtc(CsvFile)
+				 orderby Timestamp descending
+				 select CsvFile).First();
+			var NewestDir = Path.GetDirectoryName(NewestFile);
+
+			var PlatformNameFilter = Platform == UnrealTargetPlatform.Win64 ? "Windows" : $"{Platform}";
+
+			string[] CsvGenerationArgs = new[]
+			{
+				 $"-csvdir \"{NewestDir}\"",
+				 $"-summaryTable {SummaryTable}",
+				 $"-metadatafilter platform=\"{PlatformNameFilter}\"",
+				 "-nodetailedreports",
+				 "-csvTable",
+				 "-readAllStats",
+				 "-summaryTableDataToTelemetry"
+			};
+
+			string PerfReportToolArgs = string.Join(' ', CsvGenerationArgs);
+			int ErrorCode = ReportGenUtils.RunPerfReportTool(PerfReportToolArgs, ReportConfigDir);
+
+			if (ErrorCode != 0)
+			{
+				Log.Error($"PerfReportTool returned error code \"{ErrorCode}\" while generating detailed report.");
+				return false;
 			}
 
 			return true;
@@ -1203,6 +1300,11 @@ namespace AutomatedPerfTest
 						!Globals.Params.ParseParam("SkipPerfReportServer"))
 			{
 				GeneratePRSReport = true;
+			}
+
+			if(IsBuildMachine && Globals.Params.ParseParam("HordeTelemetry"))
+			{
+				GenerateHordeTelemetry = true;
 			}
 
 			ClientRole.CommandLineParams.Add("AutomatedPerfTest.DoCSVProfiler");
