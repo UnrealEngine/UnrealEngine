@@ -354,6 +354,7 @@ void DeferredLightPixelMain(
 				SubstrateAddressing,
 				SubstratePixelHeader
 			#else
+				PixelPos,
 				GBufferBSDF.BSDF,
 				GBufferBSDF.BSDFTangentBasis,
 				GBufferBSDF.BSDFAO
@@ -598,6 +599,7 @@ void DeferredLightPixelMain(
 			ToLight,
 			LightMask,
 			SubstrateShadowTermInputParameters,
+			PixelCoord,
 			GBufferBSDF.BSDF,
 			GBufferBSDF.BSDFTangentBasis,
 			GBufferBSDF.BSDFAO

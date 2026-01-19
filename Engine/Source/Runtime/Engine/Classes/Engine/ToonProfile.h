@@ -11,6 +11,7 @@
 
 #define MAX_TOON_PROFILE_COUNT 256
 
+class UTexture;
 class UTexture2D;
 class FRDGBuilder;
 class FTextureReference;
@@ -26,13 +27,31 @@ struct FToonProfileStruct
 	/**
 	* Define the diffuse ramp.
 	*/
-	UPROPERTY(Category = "Procedural", EditAnywhere, meta = (AllowZoomOutput = "false", ShowZoomButtons = "false", ViewMinInput = "0", ViewMaxInput = "1", ViewMinOutput = "0", ViewMaxOutput = "1", TimelineLength = "1", ShowInputGridNumbers="false", ShowOutputGridNumbers="false"))
+	UPROPERTY(Category = "Diffuse", EditAnywhere, meta = (AllowZoomOutput = "false", ShowZoomButtons = "false", ViewMinInput = "0", ViewMaxInput = "1", ViewMinOutput = "0", ViewMaxOutput = "1", TimelineLength = "1", ShowInputGridNumbers="false", ShowOutputGridNumbers="false"))
 	FRuntimeCurveLinearColor DiffuseRamp;
+
+	/**
+	 * The diffuse texture dithering pattern. It is recommended for it to be grey scale level in [0, 1], internally remapped to [-1, 1] for positive and negative offset.
+	 */
+	UPROPERTY(Category = "Diffuse", EditAnywhere)
+	TObjectPtr<UTexture> DiffuseDitherPattern;
+
+	/**
+	 * The strength of the offset applied by the dither pattern to the diffuse ramp.
+	 */
+	UPROPERTY(Category = "Diffuse", EditAnywhere, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
+	float DiffuseDitherPatternStrength;
+
+	/**
+	 * The size on screen of the dithering pattern.
+	 */
+	UPROPERTY(Category = "Diffuse", EditAnywhere, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
+	float DiffuseDitherPatternSize;
 
 	/**
 	* Define the specular ramp.
 	*/
-	UPROPERTY(Category = "Procedural", EditAnywhere, meta = (AllowZoomOutput = "false", ShowZoomButtons = "false", ViewMinInput = "0", ViewMaxInput = "1", ViewMinOutput = "0", ViewMaxOutput = "1", TimelineLength = "1", ShowInputGridNumbers="false", ShowOutputGridNumbers="false"))
+	UPROPERTY(Category = "Specular", EditAnywhere, meta = (AllowZoomOutput = "false", ShowZoomButtons = "false", ViewMinInput = "0", ViewMaxInput = "1", ViewMinOutput = "0", ViewMaxOutput = "1", TimelineLength = "1", ShowInputGridNumbers="false", ShowOutputGridNumbers="false"))
 	FRuntimeCurveLinearColor SpecularRamp;
 
 	FToonProfileStruct();

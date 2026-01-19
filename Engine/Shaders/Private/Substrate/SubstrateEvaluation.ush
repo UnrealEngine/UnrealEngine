@@ -191,6 +191,11 @@ FSubstrateBSDFContext SubstrateCreateBSDFContext(FSubstratePixelHeader Substrate
 	return SubstrateCreateBSDFContext(TangentBasis, BSDF, V, L, true, SubstrateAddressing.PixelCoords);
 }
 
+FSubstrateBSDFContext SubstrateCreateBSDFContext(FSubstrateBSDF BSDF, const float3x3 TangentBasis, float3 V, float3 L, uint2 PixelCoords)
+{
+	return SubstrateCreateBSDFContext(TangentBasis, BSDF, V, L, true, PixelCoords);
+}
+
 FSubstrateBSDFContext SubstrateCreateBSDFContext(FSubstrateBSDF BSDF, const float3x3 TangentBasis, float3 V, float3 L)
 {
 	return SubstrateCreateBSDFContext(TangentBasis, BSDF, V, L, true, 0/*SubstrateAddressing.PixelCoords*/);
@@ -1317,8 +1322,14 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 
 			const float ToonProfileId		= TOON_PROFILEID(BSDFContext.BSDF);
 
+			FToonProfileEvaluateSettings ToonEvalSettings = GetToonProfileEvaluateSettings(ToonProfileId);
+
+			const float2 OffsetFraction = float2(0.0f, 0.0f);
+			const float2 ScreenUV = (BSDFContext.PixelCoord - View.ViewRectMinAndSize.xy) * View.ViewSizeAndInvSize.zw;
+			float ToonProfileDiffuseDither = EvaluateToonProfileDiffuseDither(ToonProfileId, ScreenUV, ToonEvalSettings);
+
 			// Diffuse
-			Sample.DiffuseColor				= DiffuseColor * EvaluateToonProfileDiffuseRamp(ToonProfileId, BSDFContext.Context.NoL); // AreaLight.NoL to handle capsule shape?
+			Sample.DiffuseColor				= DiffuseColor * EvaluateToonProfileDiffuseRamp(ToonProfileId, saturate(BSDFContext.Context.NoL + ToonProfileDiffuseDither)); // AreaLight.NoL to handle capsule shape?
 			Sample.DiffusePathValue			= Diffuse_Lambert(Sample.DiffuseColor);
 			Sample.IntegratedDiffuseValue	= ShadowTerms.SurfaceShadow * AreaLight.Falloff * AreaLight.FalloffColor * Sample.DiffusePathValue;
 			

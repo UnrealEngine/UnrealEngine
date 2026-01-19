@@ -9,19 +9,28 @@
 int2 ToonProfileTextureResolution;
 uint ToonProfileIndex;
 
-RWTexture2DArray<float4> ToonProfileTexture;
+float DiffuseDitherPatternStrength;
+float DiffuseDitherPatternSize;
 
-Buffer<float4> DiffuseRampBufferSRV;
-Buffer<float4> SpecularRampBufferSRV;
+RWTexture2DArray<float4>	ToonProfileTexture;
+
+Texture2D<float4>			DiffuseDitherPattern;
+SamplerState				DiffuseDitherPatternSampler;
+
+Buffer<float4>				DiffuseRampBufferSRV;
+Buffer<float4>				SpecularRampBufferSRV;
 
 [numthreads(8, 8, 1)]
 void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
+	const float4 DefaultColor = float4(1, 0, 1, 0);
+
+	const float ProfileResolution = ToonProfileTextureResolution.x;
+	const float ProfileResolutionInv = 1.0f / ProfileResolution;
+
 	const uint2 PixelPos = DispatchThreadId.xy;
 	if (all(PixelPos < uint2(ToonProfileTextureResolution)))
 	{
-		const float2 TexCoord = float2(PixelPos + 0.5f) / float2(ToonProfileTextureResolution);
-
 		if (PixelPos.y == TOON_PROFILE_DIFFUSE_RAMP_Y)
 		{
 			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = DiffuseRampBufferSRV[PixelPos.x];
@@ -30,9 +39,56 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		{
 			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = SpecularRampBufferSRV[PixelPos.x];
 		}
+		else if (PixelPos.y == TOON_PROFILE_PARAMETERS_Y)
+		{
+			if (PixelPos.x == 0)
+			{
+				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(DiffuseDitherPatternStrength, DiffuseDitherPatternSize, 0.0f, 0.0f);
+			}
+			else
+			{
+				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = DefaultColor;
+			}
+		}
+		else if (PixelPos.y >= TOON_PROFILE_DIFFUSE_DITHER_Y && PixelPos.y <= uint(TOON_PROFILE_DIFFUSE_DITHER_Y + ProfileResolution))
+		{
+		/*
+			For a Toon profile of full resolution N, we render an edge of 1 texel all around to make sure the texture is repeatable, marked `e` below.
+			So the actual bake resolution of the dithering pattern is N-2.
+			And The actual sampled texture is the square defined by the `X` below.
+
+		0,0	--------------------------------- 1,0
+			| e | e | e | e | e | e | e | e |
+			----X-----------------------X----
+			| e |	|	|	|	|	|	| e |
+			---------------------------------
+			| e |	|	|	|	|	|	| e |
+			---------------------------------
+			| e |	|	|	|	|	|	| e |
+			---------------------------------
+			| e |	|	|	|	|	|	| e |
+			---------------------------------
+			| e |	|	|	|	|	|	| e |
+			---------------------------------
+			| e |	|	|	|	|	|	| e |
+			----X-----------------------X----
+			| e | e | e | e | e | e | e | e |
+		0,1 --------------------------------- 1,1
+		*/
+			const float2 FullOrigin = float2(0.0f, TOON_PROFILE_DIFFUSE_DITHER_Y);
+			const float2 BakeOrigin = FullOrigin + 1.0f;
+
+			const float  BakeResolution = ProfileResolution - 2.0f;
+			const float  BakeResolutionInv = 1.0f / BakeResolution;
+
+			const float2 FullCoord  = float2(PixelPos.xy) + 0.5f.xx;
+			const float2 FullUVs    = (FullCoord - BakeOrigin) * BakeResolutionInv;
+
+			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = DiffuseDitherPattern.SampleLevel(DiffuseDitherPatternSampler, FullUVs, 0);
+		}
 		else
 		{
-			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(1, 0, 1, 0);
+			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = DefaultColor;
 		}
 	}
 }

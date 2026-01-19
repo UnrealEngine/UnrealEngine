@@ -68,6 +68,7 @@ FSubstrateDeferredLighting SubstrateDeferredLighting(
 	FSubstrateAddressing SubstrateAddressing,
 	FSubstratePixelHeader SubstratePixelHeader
 #else
+	uint2 PixelCoords,
 	FSubstrateBSDF BSDF,
 	float3x3 BSDFTangentBasis,
 	float MaterialAO
@@ -116,7 +117,7 @@ FSubstrateDeferredLighting SubstrateDeferredLighting(
 		FSubstrateBSDF BSDF = UnpackSubstrateBSDF(MaterialBuffer, SubstrateAddressing, SubstratePixelHeader);
 		FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(SubstratePixelHeader, BSDF, SubstrateAddressing, V, L);
 		#else
-		FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(BSDF, BSDFTangentBasis, V, L);
+		FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(BSDF, BSDFTangentBasis, V, L, PixelCoords);
 		#endif
 
 		FShadowTerms BSDFShadowTerms = ShadowTerms;

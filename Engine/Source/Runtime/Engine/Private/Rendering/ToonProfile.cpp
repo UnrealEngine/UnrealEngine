@@ -60,7 +60,14 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(FIntPoint, ToonProfileTextureResolution)
 		SHADER_PARAMETER(uint32, ToonProfileIndex)
+		SHADER_PARAMETER(float, DiffuseDitherPatternStrength)
+		SHADER_PARAMETER(float, DiffuseDitherPatternSize)
+
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, ToonProfileTexture)
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DiffuseDitherPattern)
+		SHADER_PARAMETER_SAMPLER(SamplerState, DiffuseDitherPatternSampler)
+
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, DiffuseRampBufferSRV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, SpecularRampBufferSRV)
 	END_SHADER_PARAMETER_STRUCT()
@@ -298,8 +305,12 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 
 		RDG_EVENT_SCOPE(GraphBuilder, "ToonProfile");
 
+		// See ToonProfileCommon.ush
+		const uint32 ResolutionX = ToonProfileResolution;
+		const uint32 ResolutionY =  3 + ToonProfileResolution; // row for ramps, parameters and 2d dithering patterns. // SUBSTRATE_TODO shared offset header
+
 		// 1. Create atlas texture
-		const FIntPoint ToonProfileResolution2D = FIntPoint(ToonProfileResolution, 8);
+		const FIntPoint ToonProfileResolution2D = FIntPoint(ToonProfileResolution, ResolutionY);
 		const EPixelFormat Format = PF_FloatRGBA;
 		FPooledRenderTargetDesc Desc(FPooledRenderTargetDesc::Create2DArrayDesc(ToonProfileResolution2D, Format, FClearValueBinding::None, TexCreate_None, TexCreate_UAV | TexCreate_ShaderResource, false, ToonProfileCount));
 		GRenderTargetPool.FindFreeElement(RHICmdList, Desc, GToonProfileTextureAtlas, TEXT("ToonProfileTexture"));
@@ -316,12 +327,19 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 		FRDGTextureUAVRef ToonProfileUAVSkipBarrier = GraphBuilder.CreateUAV(ToonProfileTexture, ERDGUnorderedAccessViewFlags::SkipBarrier);
 		for (uint32 LayerIt = 0; LayerIt < ToonProfileCount; ++LayerIt)
 		{
-			const FToonProfileStruct Data = ToonProfileEntries[LayerIt].Settings;
+			const FToonProfileStruct& Data = ToonProfileEntries[LayerIt].Settings;
 
+			FTextureResource* TextureResource = Data.DiffuseDitherPattern ? Data.DiffuseDitherPattern->GetResource() : nullptr;
+			FRHITexture* Texture2DRHI = TextureResource ? TextureResource->GetTexture2DRHI() : nullptr;
+			bool bHasDiffuseDitherPaternTexture = Texture2DRHI != nullptr;
+			Texture2DRHI = Texture2DRHI ? Texture2DRHI : GBlackTexture->TextureRHI->GetTexture2D();
+			
 			FToonProfileUpdateAtlasTileCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FToonProfileUpdateAtlasTileCS::FParameters>();
 			PassParameters->ToonProfileTexture = ToonProfileUAVSkipBarrier;
 			PassParameters->ToonProfileTextureResolution = ToonProfileTexture->Desc.Extent;
 			PassParameters->ToonProfileIndex = LayerIt;
+			PassParameters->DiffuseDitherPatternStrength = bHasDiffuseDitherPaternTexture ? Data.DiffuseDitherPatternStrength : 0.0f;
+			PassParameters->DiffuseDitherPatternSize = Data.DiffuseDitherPatternSize;
 
 			auto CreateBufferFRomCurve = [&](FRuntimeCurveLinearColor ColorCurve)
 			{
@@ -351,6 +369,9 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 
 			FRDGBufferRef SpecularRampBuffer = CreateBufferFRomCurve(Data.SpecularRamp);
 			PassParameters->SpecularRampBufferSRV = GraphBuilder.CreateSRV(SpecularRampBuffer, Format);
+
+			PassParameters->DiffuseDitherPattern = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Texture2DRHI, TEXT("DiffuseDitherPattern")));
+			PassParameters->DiffuseDitherPatternSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
 
 			FToonProfileUpdateAtlasTileCS::FPermutationDomain PermutationVector;
 			TShaderMapRef<FToonProfileUpdateAtlasTileCS> Shader(GlobalShaderMap, PermutationVector);
@@ -421,6 +442,9 @@ FToonProfileStruct::FToonProfileStruct()
 	AddPointToCurve(SpecularRamp, 0.50, 0.0);
 	AddPointToCurve(SpecularRamp, 0.51, 1.0);
 	AddPointToCurve(SpecularRamp, 1.00, 1.0);
+
+	DiffuseDitherPatternStrength = 0.0f;	// By default, skip sampling dither pattern.
+	DiffuseDitherPatternSize = 0.1;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

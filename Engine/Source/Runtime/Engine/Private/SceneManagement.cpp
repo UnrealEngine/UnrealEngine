@@ -1308,6 +1308,7 @@ FViewUniformShaderParameters::FViewUniformShaderParameters()
 
 	// Toon profiles
 	ToonProfileTextureSizeAndInvSize = FVector4f(1.f, 1.f, 1.f, 1.f);
+	ToonProfileDiffuseDitherPatternSizeAndInvSize = FVector2f(1.f, 1.f);
 	ToonProfileTexture = GBlackArrayTexture->TextureRHI;
 	ToonProfileSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
