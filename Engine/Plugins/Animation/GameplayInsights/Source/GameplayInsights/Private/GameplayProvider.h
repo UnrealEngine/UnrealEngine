@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -213,15 +213,18 @@ private:
 	// map from object id to index in ObjectRecordingLifetimes, for lookup
 	TMap<RewindDebugger::FObjectId, uint64> ActiveObjectRecordingLifetimes;
 
+	/** MultiMap from parent object to sub objects, to avoid slow reverse lookups */
+	TMultiMap<RewindDebugger::FObjectId, RewindDebugger::FObjectId> ObjectHierarchy;
+
+	/** The target type specified in the current analysis session */
+	TOptional<EBuildTargetType> TargetType;
+
 	/** Whether we have any data */
 	bool bHasAnyData = false;
 
-	/** Whether we have any data */
+	/** The elapsed world time */
 	double RecordingDuration = 0.0;
 
 	/** Whether we have any object properties */
 	bool bHasObjectProperties = false;
-
-	/** MultiMap from parent object to sub objects, to avoid slow reverse lookups */
-	TMultiMap<RewindDebugger::FObjectId, RewindDebugger::FObjectId> ObjectHierarchy;
 };
