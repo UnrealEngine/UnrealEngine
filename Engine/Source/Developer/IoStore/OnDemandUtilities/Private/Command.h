@@ -2,8 +2,6 @@
 
 #pragma once
 
-#if defined(UE_WITH_IAS_TOOL)
-
 #include <Containers/Array.h>
 #include <Containers/StringConv.h>
 #include <Containers/StringView.h>
@@ -135,5 +133,3 @@ private:
 };
 
 } // namespace UE::IoStore::Tool
-
-#endif // UE_WITH_IAS_TOOL

@@ -12,8 +12,6 @@ public class IasToolTarget : TargetRules
 		LaunchModuleName = "IasTool";
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 
-		GlobalDefinitions.Add("UE_WITH_IAS_TOOL=1");
-
 		bBuildDeveloperTools = false;
 		bBuildWithEditorOnlyData = false;
 		bCompileAgainstApplicationCore = false;

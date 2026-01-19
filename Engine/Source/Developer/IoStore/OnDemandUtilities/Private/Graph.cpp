@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if defined(UE_WITH_IAS_TOOL)
-
 #include "Graph.h"
 #include "Command.h"
 #include "Common.h"
@@ -1129,5 +1127,3 @@ static FCommand QueryGraphCommand(
 );
 
 } // namespace UE::IoStore::Tool
-
-#endif // UE_WITH_IAS_TOOL

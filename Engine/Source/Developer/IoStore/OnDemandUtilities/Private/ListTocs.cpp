@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if defined(UE_WITH_IAS_TOOL)
-
 #include "Command.h"
 
 #include "Async/Mutex.h"
@@ -760,5 +758,3 @@ static FCommand ListTocsCommand(
 );
 
 } // namespace UE::IoStore::Tool
-
-#endif // UE_WITH_IAS_TOOL

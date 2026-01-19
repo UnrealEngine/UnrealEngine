@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if defined(UE_WITH_IAS_TOOL)
-
 #include "CoreTypes.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -122,5 +120,3 @@ private:
 FIoStatus	LoadFromCompactBinary(const FString& Filename, FPackageGraph& OutGraph);
 
 } // namespace UE::IoStore::Tool
-
-#endif // UE_WITH_IAS_TOOL

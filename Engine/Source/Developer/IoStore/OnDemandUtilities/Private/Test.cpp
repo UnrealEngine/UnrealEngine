@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if defined(UE_WITH_IAS_TOOL)
-
 #include "Command.h"
 
 #include "Async/TaskGraphInterfaces.h"
@@ -49,10 +47,12 @@ static int32 TestCommandEntry(const FContext& Context)
 		CommandTest();
 	}
 
+#if IS_PROGRAM
 	if (Only.IsEmpty() || Only == TEXT("cache"))
 	{
 		CacheTests(Context);
 	}
+#endif //IS_PROGRAM
 
 	if (Only.IsEmpty() || Only == TEXT("http"))
 	{
@@ -77,5 +77,3 @@ static FCommand TestCommand(
 
 } // namespace Tool
 } // namespace UE::IoStore
-
-#endif // UE_WITH_IAS_TOOL

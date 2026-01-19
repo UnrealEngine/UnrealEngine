@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if defined(UE_WITH_IAS_TOOL)
-
 #include "UploadQueue.h"
 
 #include <Async/Async.h>
@@ -10,8 +8,8 @@
 #include <IO/IoStoreOnDemand.h>
 #include "S3/S3Client.h"
 
-
-namespace UE::IoStore::Tool {
+namespace UE::IoStore::Tool
+{
 
 
 FUploadQueue::FUploadQueue(UE::FS3Client& InClient, const FString& InBucket, int32 ThreadCount)
@@ -129,8 +127,3 @@ bool FUploadQueue::Flush()
 }
 
 } // namespace UE::IoStore::Tool
-
-
-
-
-#endif // UE_WITH_IAS_TOOL

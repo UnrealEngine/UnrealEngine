@@ -270,16 +270,16 @@ struct FOnDemandContainerTocHeaderView
 			, ContainerEntry(InContainerEntry)
 	{ }
 
-	FUtf8StringView			ContainerName() const { return GetString(ContainerEntry->ContainerName); }
-	FIoContainerId			ContainerId() const { return ContainerEntry->ContainerId; }
-	EContainerFlags			ContainerFlags() const { return static_cast<EContainerFlags>(ContainerEntry->ContainerFlags); }
-	EIoContainerFlags		FileContainerFlags() const;
-	const FGuid&			EncryptionKeyGuid() const { return ContainerEntry->EncryptionKeyGuid; }
-	uint32					BlockSize() const { return ContainerEntry->BlockSize; }
-	UE_API FUtf8StringView	GetString(FOnDemandStringEntry StringEntry) const;
+	FUtf8StringView				ContainerName() const { return GetString(ContainerEntry->ContainerName); }
+	FIoContainerId				ContainerId() const { return ContainerEntry->ContainerId; }
+	EContainerFlags				ContainerFlags() const { return static_cast<EContainerFlags>(ContainerEntry->ContainerFlags); }
+	UE_API EIoContainerFlags	FileContainerFlags() const;
+	const FGuid&				EncryptionKeyGuid() const { return ContainerEntry->EncryptionKeyGuid; }
+	uint32						BlockSize() const { return ContainerEntry->BlockSize; }
+	UE_API FUtf8StringView		GetString(FOnDemandStringEntry StringEntry) const;
 
-	bool					IsValid() const { return Header != nullptr && StringTable != nullptr && ContainerEntry != nullptr; }
-							operator bool() const { return IsValid(); }
+	bool						IsValid() const { return Header != nullptr && StringTable != nullptr && ContainerEntry != nullptr; }
+								operator bool() const { return IsValid(); }
 
 private:
 	const FOnDemandTocHeader*		Header = nullptr;

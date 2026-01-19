@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if defined(UE_WITH_IAS_TOOL)
-
 #include "Command.h"
 
 #include <Containers/UnrealString.h>
@@ -75,7 +73,7 @@ static int32 PurlCommandEntry(const FContext& Context)
 		{
 			FResponse& Response = Status.GetResponse();
 			FAnsiStringView Message = Response.GetStatusMessage();
-			std::printf("%d %.*s\n",
+			std::printf("%u %.*s\n",
 				Response.GetStatusCode(),
 				Message.Len(),
 				Message.GetData()
@@ -172,5 +170,3 @@ static FCommand PurlCommand(
 );
 
 } // namespace UE::IoStore::Tool
-
-#endif // UE_WITH_IAS_TOOL

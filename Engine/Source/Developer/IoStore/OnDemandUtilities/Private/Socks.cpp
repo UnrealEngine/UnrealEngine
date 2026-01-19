@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if defined(UE_WITH_IAS_TOOL) && PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS
 
 #include "CoreGlobals.h"
 #include "Command.h"
@@ -33,6 +33,13 @@ struct FSocks5Stats
 ////////////////////////////////////////////////////////////////////////////////
 static void Socks5Peer(SOCKET Peer, FSocks5Stats* Stats)
 {
+#ifdef _MSC_VER
+	// MSVC's static analysis doesn't see that 'Result' from recv() is checked
+	// to be the exact size of the destination buffer.
+	#pragma warning(push)
+	#pragma warning(disable : 6385)
+#endif // _MSC_VER
+
 	ON_SCOPE_EXIT
 	{
 		closesocket(Peer);
@@ -147,6 +154,10 @@ static void Socks5Peer(SOCKET Peer, FSocks5Stats* Stats)
 			Xfer(Remote, Peer);
 		}
 	}
+
+#ifdef _MSC_VER
+	#pragma warning(pop)
+#endif // _MSC_VER
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -155,7 +166,7 @@ static void Socks5Server(uint32 Port)
 	auto PrintIp = [] (uint32 Ip4)
 	{
 		std::printf(
-			"%3d.%3d.%3d.%3d",
+			"%3u.%3u.%3u.%3u",
 			(Ip4 & 0x00'00'00'ff) >>  0,
 			(Ip4 & 0x00'00'ff'00) >>  8,
 			(Ip4 & 0x00'ff'00'00) >> 16,
@@ -238,7 +249,7 @@ static void Socks5Server(uint32 Port)
 		{
 			std::printf("\x1b[2K\n");
 		}
-		std::printf("\x1b[%dF", uint32(AllStats.Num()) + LineClears + 1);
+		std::printf("\x1b[%uF", uint32(AllStats.Num()) + LineClears + 1);
 
 		const char* SignOfLife = ".oOo";
 		std::printf(
@@ -256,14 +267,12 @@ static void Socks5Server(uint32 Port)
 ////////////////////////////////////////////////////////////////////////////////
 static int32 SocksCommandEntry(const FContext& Context)
 {
-#if PLATFORM_WINDOWS
 	WSADATA WsaData;
 	if (WSAStartup(MAKEWORD(2, 2), &WsaData) == 0x0a9e0493)
 	{
 		return 1;
 	}
 	ON_SCOPE_EXIT { WSACleanup(); };
-#endif
 
 	uint32 Port = Context.Get<uint32>(TEXT("-Port"), 24930u);
 	std::thread(Socks5Server, Port).join();
@@ -283,4 +292,4 @@ static FCommand SocksCommand(
 
 } // namespace UE::IoStore::Tool
 
-#endif // UE_WITH_IAS_TOOL
+#endif // PLATFORM_WINDOWS

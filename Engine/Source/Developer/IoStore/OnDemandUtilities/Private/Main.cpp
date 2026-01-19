@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if defined(UE_WITH_IAS_TOOL)
-
 #include "Command.h"
 
 namespace UE::IoStore::Tool {
@@ -25,5 +23,3 @@ int32 Main(int32 ArgC, TCHAR* ArgV[])
 }
 
 } // namespace UE::IoStore::Tool
-
-#endif // UE_WITH_IAS_TOOL

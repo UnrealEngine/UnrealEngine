@@ -2,9 +2,6 @@
 
 #pragma once
 
-#if defined(UE_WITH_IAS_TOOL)
-
-
 #include "IO/IoBuffer.h"
 
 #include <Async/Future.h>
@@ -14,14 +11,13 @@
 #include <Containers/UnrealString.h>
 #include <String/LexFromString.h>
 
-
-
 namespace UE
 {
 	class FS3Client;
 }
 
-namespace UE::IoStore::Tool {
+namespace UE::IoStore::Tool
+{
 
 ////////////////////////////////////////////////////////////////////////////////
 // s3 upload helper.... 
@@ -55,5 +51,3 @@ private:
 };
 
 } // namespace UE::IoStore::Tool
-
-#endif // UE_WITH_IAS_TOOL

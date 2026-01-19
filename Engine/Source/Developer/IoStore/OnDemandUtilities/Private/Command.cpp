@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if defined(UE_WITH_IAS_TOOL)
-
 #include "Command.h"
 
 #include <Containers/UnrealString.h>
@@ -579,5 +577,3 @@ void CommandTest()
 }
 
 } // namespace UE::IoStore::Tool
-
-#endif // UE_WITH_IAS_TOOL

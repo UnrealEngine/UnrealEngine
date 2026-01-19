@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if defined(UE_WITH_IAS_TOOL)
-
 #include "Command.h"
 
 #include "HAL/FileManager.h"
@@ -387,5 +385,3 @@ static FCommand DownloadCommand(
 );
 
 } // namespace UE::IoStore::Tool
-
-#endif // UE_WITH_IAS_TOOL

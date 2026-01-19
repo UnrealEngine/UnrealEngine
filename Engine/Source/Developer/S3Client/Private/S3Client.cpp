@@ -377,8 +377,6 @@ FS3CredentialsProfileStore FS3CredentialsProfileStore::FromFile(const FString& F
 
 ////////////////////////////////////////////////////////////////////////////////
 
-FS3Response::FS3Response() = default;
-
 FS3Response::FS3Response(const FS3Response& Other) = default;
 
 FS3Response::FS3Response(FS3Response&& Other)
