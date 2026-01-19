@@ -51,7 +51,7 @@ final public class AsyncDownloadRequest {
 			return this; 
 		}
         public Builder SetRequestId(String RequestId) { 
-			this.Id = RequestId; 
+			this.RequestId = RequestId; 
 			return this; 
 		}
         public Builder SetUrls(List<String> Urls) { 
