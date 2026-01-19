@@ -131,6 +131,8 @@ namespace FastGeo
 		return FFastGeoElementType::Invalid;
 	}
 }
+
+UFastGeoWorldPartitionRuntimeCellTransformer* UFastGeoWorldPartitionRuntimeCellTransformer::CurrentTransformer = nullptr;
 #endif
 
 void UFastGeoTransformerSettings::PostLoad()
@@ -313,13 +315,15 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 	}
 
 	check(InLevel);
+	check(!UFastGeoWorldPartitionRuntimeCellTransformer::CurrentTransformer);
+	TGuardValue<UFastGeoWorldPartitionRuntimeCellTransformer*> GuardCurrentTransformer(UFastGeoWorldPartitionRuntimeCellTransformer::CurrentTransformer, this);
 	
 	if (IsDebugMode())
 	{
 		UE_LOG(LogFastGeoStreaming, Log, TEXT("------------------------------------------------------------------------"));
 		UE_LOG(LogFastGeoStreaming, Log, TEXT("- FastGeoStreaming Debug Mode: Transforming Level '%s'"), *InLevel->GetPathName());
 	}
-	
+
 	FTransformationStats Stats;
 	TMap<AActor*, FTransformableActor> TransformableActors;
 	GatherTransformableActors(InLevel->Actors, InLevel, TransformableActors, Stats);
@@ -417,9 +421,9 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::ForEachIgnoredComponentClass(
 {
 	Super::ForEachIgnoredComponentClass(Func);
 
-	const UFastGeoTransformerSettings* EffectiveSettings = GetSettings();
+	const UFastGeoTransformerSettings& EffectiveSettings = GetSettings();
 
-	for (const TSubclassOf<UActorComponent>& IgnoredRemainingComponentClass : EffectiveSettings->IgnoredRemainingComponentClasses)
+	for (const TSubclassOf<UActorComponent>& IgnoredRemainingComponentClass : EffectiveSettings.IgnoredRemainingComponentClasses)
 	{
 		if (!Func(IgnoredRemainingComponentClass))
 		{
@@ -439,9 +443,9 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::ForEachIgnoredExactComponentC
 {
 	Super::ForEachIgnoredExactComponentClass(Func);
 
-	const UFastGeoTransformerSettings* EffectiveSettings = GetSettings();
+	const UFastGeoTransformerSettings& EffectiveSettings = GetSettings();
 
-	for (const TSubclassOf<UActorComponent>& IgnoredRemainingExactComponentClass : EffectiveSettings->IgnoredRemainingExactComponentClasses)
+	for (const TSubclassOf<UActorComponent>& IgnoredRemainingExactComponentClass : EffectiveSettings.IgnoredRemainingExactComponentClasses)
 	{
 		if (!Func(IgnoredRemainingExactComponentClass))
 		{
@@ -614,10 +618,10 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::FTransformationStats::DumpSta
 
 FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedActorClass(AActor* InActor) const
 {
-	const UFastGeoTransformerSettings* EffectiveSettings = GetSettings();
+	const UFastGeoTransformerSettings& EffectiveSettings = GetSettings();
 	UClass* ActorClass = InActor->GetClass();
 
-	for (TSubclassOf<AActor> DisallowedActorClass : EffectiveSettings->DisallowedActorClasses)
+	for (TSubclassOf<AActor> DisallowedActorClass : EffectiveSettings.DisallowedActorClasses)
 	{
 		if (ActorClass->IsChildOf(DisallowedActorClass))
 		{
@@ -633,7 +637,7 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedA
 		}
 	}
 
-	for (TSubclassOf<AActor> DisallowedExactActorClass : EffectiveSettings->DisallowedExactActorClasses)
+	for (TSubclassOf<AActor> DisallowedExactActorClass : EffectiveSettings.DisallowedExactActorClasses)
 	{
 		if (ActorClass == DisallowedExactActorClass)
 		{
@@ -641,7 +645,7 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedA
 		}
 	}
 
-	for (TSubclassOf<AActor> AllowedActorClass : EffectiveSettings->AllowedActorClasses)
+	for (TSubclassOf<AActor> AllowedActorClass : EffectiveSettings.AllowedActorClasses)
 	{
 		if (ActorClass->IsChildOf(AllowedActorClass))
 		{
@@ -657,7 +661,7 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedA
 		}
 	}
 
-	for (TSubclassOf<AActor> AllowedExactActorClass : EffectiveSettings->AllowedExactActorClasses)
+	for (TSubclassOf<AActor> AllowedExactActorClass : EffectiveSettings.AllowedExactActorClasses)
 	{
 		if (ActorClass == AllowedExactActorClass)
 		{
@@ -817,7 +821,7 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 
 FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedComponentClass(UActorComponent* InComponent) const
 {
-	const UFastGeoTransformerSettings* EffectiveSettings = GetSettings();
+	const UFastGeoTransformerSettings& EffectiveSettings = GetSettings();
 
 	FFastGeoElementType FastGeoComponentType = FastGeo::GetFastGeoComponentType(InComponent->GetClass());
 	if (!FastGeoComponentType.IsValid())
@@ -826,7 +830,7 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedC
 	}
 
 	UClass* ComponentClass = InComponent->GetClass();
-	for (TSubclassOf<UActorComponent> DisallowedComponentClass : EffectiveSettings->DisallowedComponentClasses)
+	for (TSubclassOf<UActorComponent> DisallowedComponentClass : EffectiveSettings.DisallowedComponentClasses)
 	{
 		if (ComponentClass->IsChildOf(DisallowedComponentClass))
 		{
@@ -842,7 +846,7 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedC
 		}
 	}
 
-	for (TSubclassOf<UActorComponent> DisallowedExactComponentClass : EffectiveSettings->DisallowedExactComponentClasses)
+	for (TSubclassOf<UActorComponent> DisallowedExactComponentClass : EffectiveSettings.DisallowedExactComponentClasses)
 	{
 		if (ComponentClass == DisallowedExactComponentClass)
 		{
@@ -850,7 +854,7 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedC
 		}
 	}
 
-	for (TSubclassOf<UActorComponent> AllowedComponentClass : EffectiveSettings->AllowedComponentClasses)
+	for (TSubclassOf<UActorComponent> AllowedComponentClass : EffectiveSettings.AllowedComponentClasses)
 	{
 		if (ComponentClass->IsChildOf(AllowedComponentClass))
 		{
@@ -866,7 +870,7 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::IsAllowedC
 		}
 	}
 	
-	for (TSubclassOf<UActorComponent> AllowedExactComponentClass : EffectiveSettings->AllowedExactComponentClasses)
+	for (TSubclassOf<UActorComponent> AllowedExactComponentClass : EffectiveSettings.AllowedExactComponentClasses)
 	{
 		if (ComponentClass == AllowedExactComponentClass)
 		{

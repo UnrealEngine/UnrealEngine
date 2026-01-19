@@ -4941,6 +4941,14 @@ bool UInstancedStaticMeshComponent::IsValidInstance(int32 InstanceIndex) const
 	return PerInstanceSMData.IsValidIndex(InstanceIndex);
 }
 
+void UInstancedStaticMeshComponent::ForEachInstanceMatrix(TFunctionRef<void(const FMatrix&)> Func) const
+{
+	for (const FInstancedStaticMeshInstanceData& InstanceData : PerInstanceSMData)
+	{
+		Func(InstanceData.Transform);
+	}
+}
+
 void UInstancedStaticMeshComponent::SetCullDistances(int32 StartCullDistance, int32 EndCullDistance)
 {
 	if (InstanceStartCullDistance != StartCullDistance || InstanceEndCullDistance != EndCullDistance)

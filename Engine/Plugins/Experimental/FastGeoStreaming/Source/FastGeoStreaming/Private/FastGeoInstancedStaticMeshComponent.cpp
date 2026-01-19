@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FastGeoInstancedStaticMeshComponent.h"
+#include "FastGeoWorldPartitionRuntimeCellTransformer.h"
 #include "FastGeoComponentCluster.h"
 #include "FastGeoContainer.h"
 #include "FastGeoHLOD.h"
@@ -29,7 +30,15 @@ void FFastGeoInstancedStaticMeshComponent::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 
 	// Serialize persistent data from FFastGeoInstancedStaticMeshComponent
-	PerInstanceSMData.BulkSerialize(Ar);
+	Ar << bUseHighPrecisionPerInstanceSMData;
+	if (bUseHighPrecisionPerInstanceSMData)
+	{
+		HighPrecisionPerInstanceSMData.BulkSerialize(Ar);
+	}
+	else
+	{
+		LowPrecisionPerInstanceSMData.BulkSerialize(Ar);
+	}
 	Ar << InstancingRandomSeed;
 	PerInstanceSMCustomData.BulkSerialize(Ar);
 	Ar << AdditionalRandomSeeds;
@@ -57,16 +66,68 @@ void FFastGeoInstancedStaticMeshComponent::InitializeFromComponent(UActorCompone
 	UInstancedStaticMeshComponent* ISMComponent = CastChecked<UInstancedStaticMeshComponent>(Component);
 	SceneProxyDesc.bCollisionEnabled = !!SceneProxyDesc.bCollisionEnabled && !ISMComponent->bDisableCollision;
 	AdditionalRandomSeeds = ISMComponent->AdditionalRandomSeeds;
-	PerInstanceSMData = ISMComponent->PerInstanceSMData;
+	InitializePerInstanceSMData(ISMComponent->PerInstanceSMData);
 	PerInstanceSMCustomData = ISMComponent->PerInstanceSMCustomData;
 	InstancingRandomSeed = ISMComponent->InstancingRandomSeed;
 
 	// ISMC with no instances should never be transformed to FastGeo
-	check(!PerInstanceSMData.IsEmpty());
+	check(GetInstanceCount() > 0);
 
 	LocalBounds = CalculateBounds(EBoundsType::LocalBounds);
 	WorldBounds = CalculateBounds(EBoundsType::WorldBounds);
 	NavigationBounds = CalculateBounds(EBoundsType::NavigationBounds).GetBox();
+}
+
+void FFastGeoInstancedStaticMeshComponent::InitializePerInstanceSMData(const TArray<FInstancedStaticMeshInstanceData>& InPerInstanceSMData)
+{
+	const UFastGeoWorldPartitionRuntimeCellTransformer* Transformer = UFastGeoWorldPartitionRuntimeCellTransformer::GetCurrentTransformer();
+	const UFastGeoTransformerSettings& Settings = Transformer ? Transformer->GetSettings() : *GetDefault<UFastGeoTransformerSettings>();
+	const EFastGeoInstanceStorageMode InstanceStorageMode = Settings.InstanceStorageMode;
+	const float PositionThreshold = Settings.InstanceCompressionSettings.PositionEpsilon;
+	const float RotationThreshold = Settings.InstanceCompressionSettings.RotationEpsilon;
+	const float ScaleThreshold = Settings.InstanceCompressionSettings.ScaleEpsilon;
+	const bool bAutomatic = (InstanceStorageMode == EFastGeoInstanceStorageMode::Auto);
+	bUseHighPrecisionPerInstanceSMData = (InstanceStorageMode == EFastGeoInstanceStorageMode::Full);
+	HighPrecisionPerInstanceSMData.Empty();
+	LowPrecisionPerInstanceSMData.Empty();
+
+	if (!bUseHighPrecisionPerInstanceSMData)
+	{
+		LowPrecisionPerInstanceSMData.Reserve(InPerInstanceSMData.Num());
+		for (const FInstancedStaticMeshInstanceData& InstanceData : InPerInstanceSMData)
+		{
+			const FTransform OrigTransform(InstanceData.Transform);
+			const FTransform3f CompressedTransform(OrigTransform);
+
+			if (bAutomatic)
+			{
+				const FVector OrigLocation = OrigTransform.GetLocation();
+				const FQuat OrigRotation = OrigTransform.GetRotation();
+				const FVector OrigScale = OrigTransform.GetScale3D();
+
+				const FVector NewPos = (FVector)CompressedTransform.GetTranslation();
+				const FQuat NewRot = (FQuat)CompressedTransform.GetRotation();
+				const FVector NewScale = (FVector)CompressedTransform.GetScale3D();
+
+				const bool bPosOk = OrigLocation.Equals(NewPos, PositionThreshold);
+				const bool bRotOk = OrigRotation.Equals(NewRot, RotationThreshold);
+				const bool bScaleOk = OrigScale.Equals(NewScale, ScaleThreshold);
+				if (!bPosOk || !bRotOk || !bScaleOk)
+				{
+					bUseHighPrecisionPerInstanceSMData = true;
+					break;
+				}
+			}
+
+			LowPrecisionPerInstanceSMData.Emplace(CompressedTransform);
+		}
+	}
+
+	if (bUseHighPrecisionPerInstanceSMData)
+	{
+		LowPrecisionPerInstanceSMData.Empty();
+		HighPrecisionPerInstanceSMData = InPerInstanceSMData;
+	}
 }
 
 void FFastGeoInstancedStaticMeshComponent::ResetSceneProxyDescUnsupportedProperties()
@@ -84,6 +145,29 @@ void FFastGeoInstancedStaticMeshComponent::ApplyWorldTransform(const FTransform&
 
 	WorldBounds = CalculateBounds(EBoundsType::WorldBounds);
 	NavigationBounds = CalculateBounds(EBoundsType::NavigationBounds).GetBox();
+}
+
+void FFastGeoInstancedStaticMeshComponent::ForEachInstanceMatrix(TFunctionRef<void(const FMatrix&)> Func) const
+{
+	if (bUseHighPrecisionPerInstanceSMData)
+	{
+		for (const FInstancedStaticMeshInstanceData& InstanceData : HighPrecisionPerInstanceSMData)
+		{
+			Func(InstanceData.Transform);
+		}
+	}
+	else
+	{
+		for (const FTransform3f& Transform: LowPrecisionPerInstanceSMData)
+		{
+			Func(FMatrix(Transform.ToMatrixWithScale()));
+		}
+	}
+}
+
+int32 FFastGeoInstancedStaticMeshComponent::GetInstanceCount() const
+{
+	return bUseHighPrecisionPerInstanceSMData ? HighPrecisionPerInstanceSMData.Num() : LowPrecisionPerInstanceSMData.Num();
 }
 
 void FFastGeoInstancedStaticMeshComponent::BuildInstanceData()
@@ -106,18 +190,19 @@ void FFastGeoInstancedStaticMeshComponent::BuildInstanceData()
 	View.InstanceLocalBounds.Add(InstanceLocalBounds);
 
 	// LocalToPrimitiveRelativeWorld
-	View.InstanceToPrimitiveRelative.Reserve(PerInstanceSMData.Num());
-	for (const auto& SM : PerInstanceSMData)
+	const int32 InstanceCount = GetInstanceCount();
+	View.InstanceToPrimitiveRelative.Reserve(InstanceCount);
+	ForEachInstanceMatrix([&View](const FMatrix& InstanceTransform)
 	{
-		FRenderTransform InstanceToPrimitive = SM.Transform;
+		FRenderTransform InstanceToPrimitive = InstanceTransform;
 		FRenderTransform LocalToPrimitiveRelativeWorld = InstanceToPrimitive * View.PrimitiveToRelativeWorld;
 		LocalToPrimitiveRelativeWorld.Orthogonalize();
 		View.InstanceToPrimitiveRelative.Add(LocalToPrimitiveRelativeWorld);
-	}
+	});
 
 	// InstanceCustomData
 	View.InstanceCustomData = PerInstanceSMCustomData;
-	View.NumCustomDataFloats = PerInstanceSMCustomData.Num() && PerInstanceSMData.Num() ? PerInstanceSMCustomData.Num() / PerInstanceSMData.Num() : 0;
+	View.NumCustomDataFloats = PerInstanceSMCustomData.Num() && InstanceCount ? PerInstanceSMCustomData.Num() / InstanceCount : 0;
 	View.Flags.bHasPerInstanceCustomData = PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceCustomData && View.NumCustomDataFloats != 0;
 	if (!View.Flags.bHasPerInstanceCustomData)
 	{
@@ -126,10 +211,10 @@ void FFastGeoInstancedStaticMeshComponent::BuildInstanceData()
 	}
 
 	// InstanceRandomIDs
-	View.Flags.bHasPerInstanceRandom = PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom && (PerInstanceSMData.Num() > 0);
+	View.Flags.bHasPerInstanceRandom = PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom && (InstanceCount > 0);
 	if (View.Flags.bHasPerInstanceRandom && InstanceRandomIDs.IsEmpty())
 	{
-		InstanceRandomIDs.SetNumZeroed(PerInstanceSMData.Num());
+		InstanceRandomIDs.SetNumZeroed(InstanceCount);
 		FRandomStream RandomStream = FRandomStream(InstancingRandomSeed);
 		auto AdditionalRandomSeedsIt = AdditionalRandomSeeds.CreateIterator();
 		int32 SeedResetIndex = AdditionalRandomSeedsIt ? AdditionalRandomSeedsIt->StartInstanceIndex : INDEX_NONE;
@@ -157,7 +242,7 @@ FPrimitiveSceneProxy* FFastGeoInstancedStaticMeshComponent::CreateStaticMeshScen
 {
 	check(GetWorld());
 	check(SceneProxyDesc.Scene);
-	check(PerInstanceSMData.Num() > 0);
+	check(GetInstanceCount() > 0);
 
 	BuildInstanceData();
 
@@ -266,7 +351,7 @@ void FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies);
 	
-	const int32 NumBodies = PerInstanceSMData.Num();
+	const int32 NumBodies = GetInstanceCount();
 	check(InstanceBodies.Num() == 0);
 	check(SceneProxyDesc.Mobility != EComponentMobility::Movable);
 
@@ -287,26 +372,27 @@ void FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies()
 
 		TArray<FTransform> Transforms;
 		Transforms.Reserve(NumBodies);
-		for (int32 i = 0; i < NumBodies; ++i)
+		int32 InstanceBodyIndex = 0;
+		ForEachInstanceMatrix([this, &InstanceBodyIndex, &Transforms, &InstanceBodiesSanitized](const FMatrix& InstanceTransform)
 		{
-			const FTransform InstanceTM = FTransform(PerInstanceSMData[i].Transform) * WorldTransform;
+			const FTransform InstanceTM = FTransform(InstanceTransform) * WorldTransform;
 			if (InstanceTM.GetScale3D().IsNearlyZero())
 			{
-				InstanceBodies[i] = nullptr;
+				InstanceBodies[InstanceBodyIndex] = nullptr;
 			}
 			else
 			{
 				FBodyInstance* Instance = new FBodyInstance;
-
 				InstanceBodiesSanitized.Add(Instance);
-				InstanceBodies[i] = Instance;
+				InstanceBodies[InstanceBodyIndex] = Instance;
 				Instance->CopyBodyInstancePropertiesFrom(&BodyInstance);
-				Instance->InstanceBodyIndex = i;
+				Instance->InstanceBodyIndex = InstanceBodyIndex;
 				Instance->bAutoWeld = false;
 				Instance->bSimulatePhysics = false;
 				Transforms.Add(InstanceTM);
 			}
-		}
+			++InstanceBodyIndex;
+		});
 
 		if (InstanceBodiesSanitized.Num() > 0)
 		{
@@ -332,7 +418,7 @@ void FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies()
 
 FBoxSphereBounds FFastGeoInstancedStaticMeshComponent::CalculateBounds(EBoundsType BoundsType)
 {
-	if (GetStaticMesh() && PerInstanceSMData.Num() > 0)
+	if (GetStaticMesh() && GetInstanceCount() > 0)
 	{
 		const bool bWorldSpace = (BoundsType != EBoundsType::LocalBounds);
 		const FBox InstanceBounds = (BoundsType == EBoundsType::NavigationBounds) ? FInstancedStaticMeshComponentHelper::GetInstanceNavigationBounds(*this) : GetStaticMesh()->GetBounds().GetBox();
@@ -340,17 +426,17 @@ FBoxSphereBounds FFastGeoInstancedStaticMeshComponent::CalculateBounds(EBoundsTy
 		if (InstanceBounds.IsValid)
 		{
 			FBoxSphereBounds::Builder BoundsBuilder;
-			for (int32 InstanceIndex = 0; InstanceIndex < PerInstanceSMData.Num(); InstanceIndex++)
+			ForEachInstanceMatrix([bWorldSpace, &InstanceBounds, &ComponentTransformMatrix, &BoundsBuilder](const FMatrix& InstanceTransform)
 			{
 				if (bWorldSpace)
 				{
-					BoundsBuilder += InstanceBounds.TransformBy(PerInstanceSMData[InstanceIndex].Transform * ComponentTransformMatrix);
+					BoundsBuilder += InstanceBounds.TransformBy(InstanceTransform * ComponentTransformMatrix);
 				}
 				else
 				{
-					BoundsBuilder += InstanceBounds.TransformBy(PerInstanceSMData[InstanceIndex].Transform);
+					BoundsBuilder += InstanceBounds.TransformBy(InstanceTransform);
 				}
-			}
+			});
 			return BoundsBuilder;
 		}
 	}
@@ -372,7 +458,7 @@ FBox FFastGeoInstancedStaticMeshComponent::GetNavigationBounds() const
 
 bool FFastGeoInstancedStaticMeshComponent::IsNavigationRelevant() const
 {
-	return PerInstanceSMData.Num() > 0 && Super::IsNavigationRelevant();
+	return GetInstanceCount() > 0 && Super::IsNavigationRelevant();
 }
 
 bool FFastGeoInstancedStaticMeshComponent::DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const

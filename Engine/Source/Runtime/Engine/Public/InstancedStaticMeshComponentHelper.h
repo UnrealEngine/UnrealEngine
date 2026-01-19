@@ -151,18 +151,18 @@ void FInstancedStaticMeshComponentHelper::GetNavigationPerInstanceTransforms(con
 	if (InstanceBounds.IsValid)
 	{
 		const FBox LocalAreaBox = AreaBox.InverseTransformBy(Component.GetComponentTransform());
-		for (const auto& InstancedData : Component.PerInstanceSMData)
+		Component.ForEachInstanceMatrix([&Component, &InstanceBounds, &LocalAreaBox, &InstanceData](const FMatrix& InstanceTransform)
 		{
-			const FTransform InstanceToComponent(InstancedData.Transform);
+			const FTransform InstanceToComponent(InstanceTransform);
 			if (!InstanceToComponent.GetScale3D().IsZero())
 			{
-				const FBoxSphereBounds TransformedInstanceBounds = InstanceBounds.TransformBy(InstancedData.Transform);
+				const FBoxSphereBounds TransformedInstanceBounds = InstanceBounds.TransformBy(InstanceTransform);
 				if (LocalAreaBox.Intersect(TransformedInstanceBounds.GetBox()))
 				{
 					InstanceData.Add(InstanceToComponent * Component.GetComponentTransform());
 				}
 			}
-		}
+		});
 	}
 }
 

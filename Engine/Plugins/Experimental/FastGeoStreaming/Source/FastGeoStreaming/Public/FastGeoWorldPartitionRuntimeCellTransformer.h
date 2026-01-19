@@ -41,6 +41,47 @@ private:
 	EFastGeoTransform TransformResult;
 };
 
+/** Defines the memory storage format for FastGeo instance transforms. */
+UENUM()
+enum class EFastGeoInstanceStorageMode : uint8
+{
+	/** 
+ 	 * Automatically selects the storage format by checking if compression causes
+ 	 * precision loss in position, rotation, or scale beyond the allowed thresholds.
+ 	 */
+	Auto,
+	/** 
+	 * Forces using FTransform3f (recommended for most game levels to optimize memory footprint).
+	 */
+	Compressed,
+	/** 
+	 * Forces using FMatrix (Best for absolute accuracy when instances show jitter or scale artifacts).
+	 */
+	Full
+};
+
+/** Threshold values used when transforming InstanceStaticMeshComponent tranforms when 
+  * FastGeo transformer InstanceStorageMode is set to EFastGeoInstanceStorageMode::Auto.
+  */
+USTRUCT()
+struct FASTGEOSTREAMING_API FFastGeoInstanceCompressionSettings
+{
+	GENERATED_BODY()
+
+public:
+	/** Threshold for Position (cm) */
+	UPROPERTY(EditAnywhere, Category = "Instance Precision", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "1.0", Step = "0.001"))
+	float PositionEpsilon = 5e-2f;
+
+	/** Threshold for Rotation */
+	UPROPERTY(EditAnywhere, Category = "Instance Precision", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "0.01", Step = "0.0001"))
+	float RotationEpsilon = 1e-4f;
+
+	/** Threshold for Scale */
+	UPROPERTY(EditAnywhere, Category = "Instance Precision", meta = (ClampMin = "0.0", UIMin = "0.0", UIMax = "0.01", Step = "0.0001"))
+	float ScaleEpsilon = 1e-4f;
+};
+
 // Empty type used to present a Button in the property grid - not actual data
 USTRUCT()
 struct FFastGeoConversionButton
@@ -98,6 +139,13 @@ public:
 	UPROPERTY(EditAnywhere, Category="Settings", meta = (AllowAbstract = "true"))
 	TArray<TSubclassOf<UActorComponent>> IgnoredRemainingExactComponentClasses;
 
+	/** Determines how instance transforms are stored in memory */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	EFastGeoInstanceStorageMode InstanceStorageMode = EFastGeoInstanceStorageMode::Full;
+
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "InstanceStorageMode == EFastGeoInstanceStorageMode::Auto", EditConditionHides))
+	FFastGeoInstanceCompressionSettings InstanceCompressionSettings;
+
 	UPROPERTY(VisibleAnywhere, Category = "Settings", meta = (DisplayName = "Convert settings to reusable Asset"))
 	FFastGeoConversionButton FastGeoConversionButton;
 };
@@ -125,6 +173,9 @@ public:
 	virtual void PreEditChange(FProperty* InPropertyAboutToChange) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 	//~ End UObject Interface.
+
+	/** Used internally to get transformer settings. */
+	static const UFastGeoWorldPartitionRuntimeCellTransformer* GetCurrentTransformer() { return CurrentTransformer; }
 
 protected:
 	/** Whether the actor can be processed by the transformer. */
@@ -171,18 +222,19 @@ public:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	TObjectPtr<UFastGeoTransformerSettings> Settings = nullptr;
+
+	const UFastGeoTransformerSettings& GetSettings() const
+	{
+		check(EmbeddedSettings);
+		return (Settings != nullptr) ? *Settings : *EmbeddedSettings;
+	}
 #endif
 
 protected:
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Instanced, Meta = (EditCondition = "Settings == nullptr", Tooltip = "Fallback only available when no Settings asset is used."), Category = "Settings")
+	UPROPERTY(EditAnywhere, Instanced, NoClear, Meta = (EditCondition = "Settings == nullptr", Tooltip = "Fallback only available when no Settings asset is used."), Category = "Settings")
 	TObjectPtr<UFastGeoTransformerSettings> EmbeddedSettings;
 	
-	const UFastGeoTransformerSettings* GetSettings() const
-	{
-		return (Settings != nullptr) ? Settings : EmbeddedSettings;
-	}
-
 	UPROPERTY(EditAnywhere, Transient, SkipSerialization, Category = "Debug")
 	bool bDebugMode;
 
@@ -247,4 +299,7 @@ protected:
 	UPROPERTY(Config)
 	TArray<TSubclassOf<UActorComponent>> BuiltinIgnoredRemainingExactComponentClasses;
 #endif
+
+private:
+	static UFastGeoWorldPartitionRuntimeCellTransformer* CurrentTransformer;
 };

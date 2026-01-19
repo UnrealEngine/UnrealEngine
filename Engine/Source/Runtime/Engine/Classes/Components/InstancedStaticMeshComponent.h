@@ -455,6 +455,9 @@ public:
 	/** Returns true if RemoveAtSwap is enabled. Derived classes may always return true regardless of whether SetRemoveSwapEnabled() was called. */
 	ENGINE_API virtual bool SupportsRemoveSwap() const;
 
+	/** Iterates on instance transform (FMatrix) */
+	void ForEachInstanceMatrix(TFunctionRef<void(const FMatrix&)> Func) const;
+
 	/** 
 	 * Sets whether to use conservative bounds. 
 	 * This doesn't fully recalculate bounds on instance addition/removal/transform change.

@@ -37,6 +37,9 @@ public:
 	virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const override;
 	//~ End FFastGeoPrimitiveComponent interface
 
+	void ForEachInstanceMatrix(TFunctionRef<void(const FMatrix&)> Func) const;
+	int32 GetInstanceCount() const;
+
 protected:
 	//~ Begin FFastGeoPrimitiveComponent interface
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() override { return SceneProxyDesc; }
@@ -69,10 +72,15 @@ private:
 	FBoxSphereBounds CalculateBounds(EBoundsType BoundsType);
 	void CreateAllInstanceBodies();
 	static TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects(TArray<FBodyInstance*> InInstanceBodies);
+#if WITH_EDITOR
+	void InitializePerInstanceSMData(const TArray<FInstancedStaticMeshInstanceData>& InPerInstanceSMData);
+#endif
 
 private:
 	// Persistent Data
-	TArray<FInstancedStaticMeshInstanceData> PerInstanceSMData;
+	TArray<FInstancedStaticMeshInstanceData> HighPrecisionPerInstanceSMData;
+	TArray<FTransform3f> LowPrecisionPerInstanceSMData;
+	bool bUseHighPrecisionPerInstanceSMData = false;
 	int32 InstancingRandomSeed = 0;
 	TArray<float> PerInstanceSMCustomData;
 	TArray<FInstancedStaticMeshRandomSeed> AdditionalRandomSeeds;
