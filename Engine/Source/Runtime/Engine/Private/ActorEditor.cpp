@@ -1844,6 +1844,8 @@ void AActor::FixupDataLayers(bool bRevertChangesOnLockedDataLayer /*= false*/)
 
 	if (IsTemplate())
 	{
+		// Fixup old data: Template actors should never have an ExternalDataLayerAsset
+		ExternalDataLayerAsset = nullptr;
 		return;
 	}
 
