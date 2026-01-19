@@ -30,6 +30,14 @@ namespace UE::IoStore::Serialization
 {
 
 ///////////////////////////////////////////////////////////////////////////////
+struct FOnDemandFileExt
+{
+	static constexpr const TCHAR* Toc		= TEXT(".uondemandtoc");
+	static constexpr const TCHAR* CloudToc	= TEXT(".iochunktoc");
+	static constexpr const TCHAR* Chunk		= TEXT(".iochunk");
+};
+
+///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandTocSignature
 {
 	static constexpr inline ANSICHAR ExpectedSignature[] = "UE ON-DEMAND TOC";
@@ -320,6 +328,7 @@ public:
 	FUtf8StringView			BuildVersion() const { return GetString(Header->BuildVersion); }
 	FUtf8StringView			TargetPlatform() const { return GetString(Header->TargetPlatform); }
 	FUtf8StringView			ChunksDirectory() const { return GetString(Header->ChunksDirectory); }
+	FUtf8StringView			HostGroupName() const { return GetString(Header->HostGroupName); }
 	FUtf8StringView			CompressionFormat() const { return GetString(Header->CompressionFormat); }
 	UE_API FUtf8StringView	GetString(FOnDemandStringEntry StringEntry) const;
 
@@ -328,7 +337,7 @@ public:
 	UE_API TIoStatusOr<FOnDemandContainerTocView> ReadContainer(
 		const FOnDemandContainerEntry& Container,
 		FOnDemandTocStorage& Storage,
-		EOnDemandTocReaderOptions Options);
+		EOnDemandTocReaderOptions Options) const;
 	UE_API static TIoStatusOr<FOnDemandTocReader> Read(const FString& Filename);
 
 private:

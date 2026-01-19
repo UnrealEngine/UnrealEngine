@@ -339,7 +339,7 @@ FUtf8StringView FOnDemandTocReader::GetString(FOnDemandStringEntry StringEntry) 
 TIoStatusOr<FOnDemandContainerTocView> FOnDemandTocReader::ReadContainer(
 	const FOnDemandContainerEntry& Container,
 	FOnDemandTocStorage& Storage,
-	EOnDemandTocReaderOptions Options)
+	EOnDemandTocReaderOptions Options) const
 {
 	const FOnDemandContainerEntry* Existing = Algo::FindByPredicate(
 		ContainerEntries, [&Container](const FOnDemandContainerEntry& Entry) { return &Entry == &Container; });
