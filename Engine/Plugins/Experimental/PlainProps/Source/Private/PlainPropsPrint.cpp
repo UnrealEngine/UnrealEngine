@@ -258,6 +258,77 @@ void PrintMemberSchema(FUtf8Builder& Out, const FIds& Ids, FMemberSchema Member)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+template <UnsignedIntegral T, bool bFlagIndexing>
+static FNameId GetEnumConstantId(const FEnumSchema& Schema, T Value)
+{
+	using ValueType = decltype(Value);
+
+	TConstArrayView<FNameId> Names = MakeConstArrayView(Schema.Footer, Schema.Num);
+
+	if (Schema.ExplicitConstants)
+	{
+		for (uint32 Idx = 0; ValueType Constant : GetConstants<ValueType>(Schema))
+		{
+			if (Constant == Value)
+			{
+				return Names[Idx];
+			}
+			++Idx;
+		}
+	}
+	else
+	{
+		if constexpr (bFlagIndexing)
+		{
+			Value = 63 - FMath::CountLeadingZeros64(uint64(Value));
+		}
+
+		if (Value < ValueType(Names.Num()))
+		{
+			return Names[Value];
+		}
+	}
+
+	return {};
+}
+
+template <UnsignedIntegral T>
+static void PrintEnumValue(
+	FUtf8StringBuilderBase& Buffer,
+	T Value,
+	const FEnumSchema& Schema,
+	const FBatchIds& Ids)
+{
+	if (Schema.FlagMode == 0)
+	{
+		FNameId ConstantId = GetEnumConstantId<T, false>(Schema, Value);
+		checkf(ConstantId != FNameId(), TEXT("Unknown enum constant value '%lld'"), int64(Value));
+		Ids.AppendString(Buffer, ConstantId);
+		return;
+	}
+
+	if (Value == 0)
+	{
+		Buffer << GLiterals.UnsetFlagEnum;
+		return;
+	}
+
+	using ValueType = decltype(Value);
+	FUtf8StringView Separator;
+	do
+	{
+		ValueType Flag = Value & (~Value + 1);
+		Value ^= Flag;
+		FNameId ConstantId = GetEnumConstantId<T, true>(Schema, Flag);
+		checkf(ConstantId != FNameId(), TEXT("Unknown enum flag value '%llx'"), uint64(Flag));
+		Buffer << Separator;
+		Ids.AppendString(Buffer, ConstantId);
+		Separator = " | ";
+	}
+	while (Value != 0);
+}
+
+///////////////////////////////////////////////////////////////////////////////
 
 struct FMemberSchemaView
 {
@@ -408,10 +479,14 @@ public:
 
 private:
 	void PrintLeaf(FMemberId Id, FLeafView LeafView);
+	template <UnsignedIntegral T>
+	void PrintLeafEnum(FMemberId Id, FLeafView LeafView);
 	void PrintStruct(FOptionalMemberId Id, FStructType StructType, FStructView StructView);
 	void PrintRange(FMemberId Id, FRangeType RangeType, const FRangeView& RangeView);
 
 	void PrintLeaves(FUnpackedLeafType Leaf, const FLeafRangeView& LeafRange);
+	template <UnsignedIntegral T>
+	void PrintLeavesEnum(FUnpackedLeafType Leaf, const FLeafRangeView& LeafRange);
 	void PrintStructs(FStructType StructType, const FStructRangeView& StructRange);
 	void PrintRanges(FRangeType RangeType, const FNestedRangeView& NestedRange);
 
@@ -1009,10 +1084,10 @@ void FMemberPrinter::PrintLeaf(FMemberId Id, FLeafView LeafView)
 	case ELeafType::Enum:
 		switch (LeafView.Leaf.Width)
 		{
-			case ELeafWidth::B8:	TextBuilder.AddValue(LeafView.AsUnderlyingValue<uint8>());  break;
-			case ELeafWidth::B16:	TextBuilder.AddValue(LeafView.AsUnderlyingValue<uint16>()); break;
-			case ELeafWidth::B32:	TextBuilder.AddValue(LeafView.AsUnderlyingValue<uint32>()); break;
-			case ELeafWidth::B64:	TextBuilder.AddValue(LeafView.AsUnderlyingValue<uint64>()); break;
+			case ELeafWidth::B8:	PrintLeafEnum<uint8 >(Id, LeafView); break;
+			case ELeafWidth::B16:	PrintLeafEnum<uint16>(Id, LeafView); break;
+			case ELeafWidth::B32:	PrintLeafEnum<uint32>(Id, LeafView); break;
+			case ELeafWidth::B64:	PrintLeafEnum<uint64>(Id, LeafView); break;
 		}
 		break;
 	case ELeafType::Unicode:
@@ -1021,11 +1096,28 @@ void FMemberPrinter::PrintLeaf(FMemberId Id, FLeafView LeafView)
 			case ELeafWidth::B8:	TextBuilder.AddValue(LeafView.AsChar8());	break;
 			case ELeafWidth::B16:	TextBuilder.AddValue(LeafView.AsChar16());	break;
 			case ELeafWidth::B32:	TextBuilder.AddValue(LeafView.AsChar32());	break;
-			case ELeafWidth::B64:	check(false);									break;
+			case ELeafWidth::B64:	check(false);								break;
 		};
 	}
 
 	PrintSchemaComment(LeafView.Leaf, LeafView.Enum);
+}
+
+template <UnsignedIntegral T>
+void FMemberPrinter::PrintLeafEnum(FMemberId Id, FLeafView LeafView)
+{
+	check(LeafView.Leaf.Type == ELeafType::Enum);
+
+	T Value = LeafView.AsUnderlyingValue<T>();
+
+	FEnumSchemaId EnumSchemaId = LeafView.Enum.Get();
+	const FSchemaBatch& SchemaBatch = Ids.GetSchemas();
+	const FEnumSchema& EnumSchema = ResolveEnumSchema(SchemaBatch, EnumSchemaId);
+
+	TUtf8StringBuilder<64> Buffer;
+	PrintEnumValue(Buffer, Value, EnumSchema, Ids);
+
+	TextBuilder.AddValue(FUtf8StringView(Buffer));
 }
 
 void FMemberPrinter::PrintStruct(FOptionalMemberId MemberId, FStructType StructType, FStructView StructView)
@@ -1094,15 +1186,30 @@ void FMemberPrinter::PrintLeaves(FUnpackedLeafType Leaf, const FLeafRangeView& L
 	case ELeafType::Enum:
 		switch (Leaf.Width)
 		{
-			case ELeafWidth::B8:  for (const uint8&  U : LeafRange.AsUnderlyingValues<uint8>())  { TextBuilder.AddItem(U); } break;
-			case ELeafWidth::B16: for (const uint16& U : LeafRange.AsUnderlyingValues<uint16>()) { TextBuilder.AddItem(U); } break;
-			case ELeafWidth::B32: for (const uint32& U : LeafRange.AsUnderlyingValues<uint32>()) { TextBuilder.AddItem(U); } break;
-			case ELeafWidth::B64: for (const uint64& U : LeafRange.AsUnderlyingValues<uint64>()) { TextBuilder.AddItem(U); } break;
+			case ELeafWidth::B8:  PrintLeavesEnum<uint8 >(Leaf, LeafRange); break;
+			case ELeafWidth::B16: PrintLeavesEnum<uint16>(Leaf, LeafRange); break;
+			case ELeafWidth::B32: PrintLeavesEnum<uint32>(Leaf, LeafRange); break;
+			case ELeafWidth::B64: PrintLeavesEnum<uint64>(Leaf, LeafRange); break;
 		}
 		break;
 	case ELeafType::Unicode:
 		checkf(LeafRange.Num() == 0, TEXT("Should have been handled by PrintUnicodeRangeAsLeaf"));
 		break;
+	}
+}
+
+template <UnsignedIntegral T>
+void FMemberPrinter::PrintLeavesEnum(FUnpackedLeafType Leaf, const FLeafRangeView& LeafRange)
+{
+	FEnumSchemaId EnumSchemaId = GetEnumSchemaId(LeafRange).Get();
+	const FSchemaBatch& SchemaBatch = Ids.GetSchemas();
+	const FEnumSchema& EnumSchema = ResolveEnumSchema(SchemaBatch, EnumSchemaId);
+
+	for (const T Value: LeafRange.AsUnderlyingValues<T>())
+	{
+		TUtf8StringBuilder<128> Buffer;
+		PrintEnumValue(Buffer, Value, EnumSchema, Ids);
+		TextBuilder.AddItem(FUtf8StringView(Buffer));
 	}
 }
 

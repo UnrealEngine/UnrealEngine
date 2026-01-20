@@ -27,6 +27,8 @@ struct FLiterals
 	FAnsiStringView Super = "__super__";
 	FAnsiStringView Dynamic = "__dynamic__";
 
+	FAnsiStringView UnsetFlagEnum = "!UnsetFlagEnum"; // '!' so literal is not a valid identifier
+
 	FAnsiStringView Oob = "ERR_oob";
 
 	FAnsiStringView Ranges[9] = { 

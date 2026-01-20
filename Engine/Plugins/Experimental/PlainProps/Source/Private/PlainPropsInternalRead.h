@@ -15,6 +15,11 @@ inline const uint8*			GetValues(FLeafRangeView Range)		{ return Range.Values; }
 inline FRangeSchema			GetSchema(FRangeView Range)			{ return Range.Schema; }
 inline FMemoryView			GetValues(FRangeView Range)			{ return Range.Values; }
 
+inline FOptionalEnumSchemaId GetEnumSchemaId(FLeafRangeView Range)
+{
+	return Range.Enum;
+}
+
 template<typename MemberType, typename IndexType>
 TConstArrayView<MemberType> GrabInnerRangeTypes(TConstArrayView<MemberType> InnerRangeTypes, IndexType& InOutIdx)
 {

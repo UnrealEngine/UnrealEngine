@@ -456,6 +456,50 @@ FType MakeType(const FTypeTokens& TypeTokens, FTextIndexer& Names)
 
 ////////////////////////////////////////////////////////////////////////////////
 
+template <UnsignedIntegral T>
+static void ParseEnumValue(
+	FUtf8StringView String,
+	T& OutValue,
+	const FParsedEnumSchema& Schema,
+	const FTextIndexer& Names)
+{
+	OutValue = 0;
+
+	if (String == GLiterals.UnsetFlagEnum)
+	{
+		return;
+	}
+
+	while (!String.IsEmpty())
+	{
+		static constexpr FAsciiSet Separators(" |");
+
+		String = FAsciiSet::TrimPrefixWith(String, Separators);
+		FUtf8StringView Element = FAsciiSet::FindPrefixWithout(String, Separators);
+		check(!Element.IsEmpty());
+
+		String = String.Mid(Element.Len());
+
+		bool bEnumeratorFound = false;
+		for (const auto& [Name, Constant] : Schema.Enumerators)
+		{
+			FUtf8StringView NameView = Names.ResolveName(Name);
+			if (NameView != Element)
+			{
+				continue;
+			}
+
+			OutValue |= Constant;
+			bEnumeratorFound = true;
+			break;
+		}
+
+		checkf(bEnumeratorFound, TEXT("Unable to match enumerator '%.*hs'"), String.Len(), String.GetData());
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
 struct FLineInfo
 {
 	FUtf8StringView			View;
@@ -1398,12 +1442,11 @@ void AddMember(FMemberBuilder& Members, FMemberId Id, FUtf8StringView String)
 }
 
 template<UnsignedIntegral T>
-void AddEnum(FMemberBuilder& Members, FMemberId Id, FEnumId Enum, FUtf8StringView String)
+void AddEnum(FMemberBuilder& Members, FMemberId Id, const FParsedEnumSchema& Schema, const FTextIndexer& Names, FUtf8StringView String)
 {
-	if (TOptional<T> Value = Parse<T>(String))
-	{
-		Members.AddEnum(Id, Enum, Value.GetValue());
-	}
+	T Value;
+	ParseEnumValue(String, Value, Schema, Names);
+	Members.AddEnum(Id, Schema.Id, Value);
 }
 
 template<UnsignedIntegral T>
@@ -1491,10 +1534,10 @@ bool FMemberParser::ParseLeaf()
 		case ELeafType::Enum:
 			switch (Leaf.Width)
 			{
-				case ELeafWidth::B8:	AddEnum<uint8 >(MemberBuilder, MemberId, Enum.Get(), String); break;
-				case ELeafWidth::B16:	AddEnum<uint16>(MemberBuilder, MemberId, Enum.Get(), String); break;
-				case ELeafWidth::B32:	AddEnum<uint32>(MemberBuilder, MemberId, Enum.Get(), String); break;
-				case ELeafWidth::B64:	AddEnum<uint64>(MemberBuilder, MemberId, Enum.Get(), String); break;
+				case ELeafWidth::B8:	AddEnum<uint8 >(MemberBuilder, MemberId, ResolveEnumSchema(Schemas, Enum.Get()), Names, String); break;
+				case ELeafWidth::B16:	AddEnum<uint16>(MemberBuilder, MemberId, ResolveEnumSchema(Schemas, Enum.Get()), Names, String); break;
+				case ELeafWidth::B32:	AddEnum<uint32>(MemberBuilder, MemberId, ResolveEnumSchema(Schemas, Enum.Get()), Names, String); break;
+				case ELeafWidth::B64:	AddEnum<uint64>(MemberBuilder, MemberId, ResolveEnumSchema(Schemas, Enum.Get()), Names, String); break;
 			}
 			break;
 		case ELeafType::Unicode:
@@ -1652,7 +1695,8 @@ template<Arithmetic T>
 template<UnsignedIntegral T>
 [[nodiscard]] static FTypedRange ParseEnumRange(
 	FScratchAllocator& Scratch,
-	FEnumId Enum,
+	const FParsedEnumSchema& Schema,
+	const FTextIndexer& Names,
 	ESizeType MaxSize,
 	FScopedTokenReader& RangeTokens)
 {
@@ -1660,12 +1704,12 @@ template<UnsignedIntegral T>
 	while (RangeTokens.HasMore())
 	{
 		FToken Token = RangeTokens.GrabToken();
-		if (TOptional<T> Value = Parse<T>(Token.Value()))
-		{
-			Values.Add(Value.GetValue());
-		}
+		FUtf8StringView String = Token.Value();
+		T Value;
+		ParseEnumValue(String, Value, Schema, Names);
+		Values.Add(Value);
 	}
-	return BuildEnumRange(Scratch, Enum, MaxSize, TConstArrayView<T>(Values));
+	return BuildEnumRange(Scratch, Schema.Id, MaxSize, TConstArrayView<T>(Values));
 }
 
 template<UnsignedIntegral T>
@@ -1740,10 +1784,10 @@ FTypedRange FMemberParser::ParseLeaves(const FMemberSchema& RangeSchema, FScoped
 		case ELeafType::Enum:
 			switch (Leaf.Width)
 			{
-				case ELeafWidth::B8:	TypedRange = ParseEnumRange<uint8 >(Scratch, Enum.Get(), NumType, RangeTokens); break;
-				case ELeafWidth::B16:	TypedRange = ParseEnumRange<uint16>(Scratch, Enum.Get(), NumType, RangeTokens); break;
-				case ELeafWidth::B32:	TypedRange = ParseEnumRange<uint32>(Scratch, Enum.Get(), NumType, RangeTokens); break;
-				case ELeafWidth::B64:	TypedRange = ParseEnumRange<uint64>(Scratch, Enum.Get(), NumType, RangeTokens); break;
+				case ELeafWidth::B8:	TypedRange = ParseEnumRange<uint8 >(Scratch, ResolveEnumSchema(Schemas, Enum.Get()), Names, NumType, RangeTokens); break;
+				case ELeafWidth::B16:	TypedRange = ParseEnumRange<uint16>(Scratch, ResolveEnumSchema(Schemas, Enum.Get()), Names, NumType, RangeTokens); break;
+				case ELeafWidth::B32:	TypedRange = ParseEnumRange<uint32>(Scratch, ResolveEnumSchema(Schemas, Enum.Get()), Names, NumType, RangeTokens); break;
+				case ELeafWidth::B64:	TypedRange = ParseEnumRange<uint64>(Scratch, ResolveEnumSchema(Schemas, Enum.Get()), Names, NumType, RangeTokens); break;
 			}
 			break;
 		case ELeafType::Unicode:

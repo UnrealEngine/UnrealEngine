@@ -538,6 +538,7 @@ private:
 
 	friend FUnpackedLeafType GetType(FLeafRangeView Range);
 	friend const uint8* GetValues(FLeafRangeView Range);
+	friend FOptionalEnumSchemaId GetEnumSchemaId(FLeafRangeView Range);
 };
 
 //////////////////////////////////////////////////////////////////////////
